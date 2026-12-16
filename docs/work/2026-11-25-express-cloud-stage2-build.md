@@ -276,3 +276,9 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 | 13 | 收尾 | 注销云端会话（用户或我们按授权）；lab-stop；测试机1 装回正式版；释放占用 | 三域名回线上、正式 CC 在跑、云端无残留 | 可能：注销 |
 
 结论按「通过 / 不通过 / 没测到（原因）」逐项回填本节，真机记录行按产品地图格式另写。
+
+### 12-16 主会话定：引导卡上选账套不记成公司现用账套
+- 起因：⑨c（11-28）把人在对话里选的账套（`ledger.choose(by="page")`）按公司 + 年度记进 `choices.ACCOUNT_SET`——与网页「这家这一年用哪套」同一个键，也就是公司现用账套（网页采购 / 销售写哪本、主档同步读哪本）。main 之后把单据、收款、Cowork 文件夹任务、回读四张引导卡的账套题都接成 `by="page"`，卡上选一次就会悄悄改掉公司现用账套。重放后补跑流程 `erp.cc.operator.intake.other-book` 红 2 格就是它。
+- 改：`ledger.choose` 分 `PICKER="page"`（右栏选择器，交产品记住）/ `GUIDE="guide"`（引导卡，只设本对话）/ `cc`；四张引导卡改 `by="guide"`。右栏选择器照旧：同期两本都覆盖时记在该年度下（改公司现用，同网页选一次）；这个月一本都不覆盖时记在 `uncovered` 下（只给对话默认用，`target.current` 不读它，不改公司现用）。
+- 同类核对：`by="page"` 的调用方全仓只有这四张卡与右栏选择器接口；LINE 收款按「公司 × 年度」记账套（ERP Express Choice，`collection.service.choose_menu`）是另一条路，不动；验收脚本 `scripts/acceptance/site/cowork_*_post.py` 用 `by="page"` 模拟右栏选择器，Cowork 没声明 `remember_ledger`，不受影响。
+- 流程 `erp.cc.operator.intake.other-book`：只改造数据方式——对话账套改由引导卡设（`by="guide"`），公司现用仍是 T.8；断言不变。

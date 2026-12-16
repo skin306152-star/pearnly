@@ -71,7 +71,7 @@ frappe.db.commit()
 period = day[:7]
 made = sessions.create(project=co, period=period, mode="operator")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", {tag!r})
-chosen = ledger.choose(made["id"], t9)
+chosen = ledger.choose(made["id"], t9, by="guide")  # 引导卡上答的：只设本对话，公司现用仍是 T.8（右栏选择器选的会记成公司现用，12-16 主会话定）
 pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 file = frappe.get_doc({{"doctype": "File", "file_name": "{tag}.png", "is_private": 1, "content": pixel}}).insert()
 lines = [{{"item_type": "goods", "description": "ของสมุด {tag}", "qty": 2, "unit_price": 100, "vat_rate": 7}}]

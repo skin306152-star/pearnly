@@ -6,7 +6,7 @@
 1. 出卡与记答（第 1 期 ``pearnly_guide`` 那张卡，原样搬来，打字路径 ``assistant.guide_tool`` 与引导运行都调这里）：
    :func:`card_for` 按写账前置判定（``write_precheck.api.card``）出题，``write_precheck.guide.build`` 分三档，卡前加「本对话账套」
    与「业务对不上」两题，按本轮语言翻好；:func:`check_answers` 核答案（键在卡上、值在选项里）；:func:`record` 记下
-   （账套 ``ledger.choose(by="page")``、业务题本地判、其余 ``write_precheck.api.record(guided=True)``：卡上没点过的预选不生效）。
+   （账套 ``ledger.choose(by="guide")``，只设本对话、业务题本地判、其余 ``write_precheck.api.record(guided=True)``：卡上没点过的预选不生效）。
 2. 引导运行里的一次（``guide.run`` 按声明的 ``source`` 分到这里）：交文件（声明唯一那步 ``file``）→ 产品 ``intake`` 交识别 →
    产品 ``uploads`` 报识别到哪 → 题卡（1）→ 复核（产品 ``review`` / ``edit``，票面形状照 ``write_precheck.review``）→ 确定 →
    结果（产品 ``result``）。阶段由记录现算（:func:`stage`），读的时候不写库（GET 不提交）。
@@ -350,7 +350,7 @@ def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List
         from pearnly_core.assistant import ledger
 
         session = book["key"][len(LEDGER_PREFIX):]
-        if not chosen or ledger.choose(session, chosen, by="page").get("status") != ledger.SET:
+        if not chosen or ledger.choose(session, chosen, by="guide").get("status") != ledger.SET:
             kept_back = list(doc_ids)
         # 选的账套当场提交：下面交产品记答案要先判卡片，产品「只是看」的回滚会把没提交的账套冲掉（11-19 回滚审计 P1）
         frappe.db.commit()
