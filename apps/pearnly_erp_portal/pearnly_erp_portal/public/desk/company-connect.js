@@ -177,12 +177,6 @@
 			remember();
 			const ticket = ++loading;
 			const start = reset ? 0 : rows.length;
-			if (adapter === CLOUD) {    // 占位：还没有云端 Express 的来源，不取数，显示空状态
-				rows = [];
-				total = 0;
-				paint_tabs();
-				return paint();
-			}
 			const page = await p.call(api + "api_connection_choices", {search, adapter, start, limit: PAGE});
 			if (!dialog || ticket !== loading) return;    // 换了标签 / 搜索：旧的那页不画
 			rows = reset ? page.rows || [] : [...rows, ...(page.rows || [])];

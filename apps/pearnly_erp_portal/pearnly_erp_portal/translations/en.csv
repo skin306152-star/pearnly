@@ -905,6 +905,7 @@ Listing documents,Listing documents
 Listing open invoices,Listing open invoices
 Listing stock counts,Listing stock counts
 Loading...,Loading...
+Local Express,Local Express
 Location,Location
 Location code,Location code
 Locations,Locations
@@ -1649,6 +1650,7 @@ The POS daily total is not in the expected form. Import the POS export again,The
 The Revenue Department replied in an unreadable format,The Revenue Department replied in an unreadable format
 The VAT does not match the 7% rate. Check it and submit again,The VAT does not match the 7% rate. Check it and submit again
 The account set cannot be reached right now. It will be sent automatically once connected.,The account set cannot be reached right now. It will be sent automatically once connected.
+"The account set is missing the product, customer or supplier table","The account set is missing the product, customer or supplier table"
 The account set on this computer is not the registered one. Waiting for another computer.,The account set on this computer is not the registered one. Waiting for another computer.
 The account set selected in the conversation is not connected,The account set selected in the conversation is not connected
 The account you give customers for transfers,The account you give customers for transfers
@@ -2122,6 +2124,7 @@ company.col.warehouseCode,Warehouse code
 company.connect.add,Add from connections
 company.connect.added,Added
 company.connect.expressCloud,Cloud Express
+company.connect.expressLocal,Local Express
 company.connect.title,Select companies
 company.disable,Disable
 company.docPrefixHint,Stored here for now; document numbers still come from the numbering rules
