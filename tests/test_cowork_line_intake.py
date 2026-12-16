@@ -100,7 +100,7 @@ class LineFlowTest(unittest.TestCase):
     def test_target_lists_ready_ones_and_says_why_others_are_not(self):
         flow.start("U1", "tok")
         self.assertEqual(self.labels(), ["MR.ERP", "intake.target.recognizeOnly"[:20], "Cancel"])
-        self.assertIn("• Express: connect.state.notConnected", self.last()["text"])
+        self.assertIn("• company.connect.expressLocal: connect.state.notConnected", self.last()["text"])
 
     def search(self, text):
         return flow.search("U1", text, "tok")
