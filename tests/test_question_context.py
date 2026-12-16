@@ -81,6 +81,17 @@ class QuestionContext(unittest.TestCase):
                      {"kind": "receipt", "subject": "pos|card"}):
             self.assertEqual(qc.question_context(item, fields, "sales")["scope"], qc.BOOK, item)
 
+    def test_book_prefixed_service_vat_is_party_and_per_document_kinds_match_contracts(self):
+        from pearnly_core.write_precheck import contracts
+        fields = {"seller_name": "ร้าน ก", "seller_tax": "0105555000011"}
+        item = {"kind": "service_vat", "subject": choices.service_vat_subject("purchase", "0105555000011", "ร้าน ก", "BOOK1")}
+        self.assertEqual(qc.question_context(item, fields, "purchase")["scope"], qc.PARTY)
+        self.assertEqual(qc._PER_DOCUMENT, contracts.PER_DOCUMENT_KINDS)
+        for kind in contracts.PER_DOCUMENT_KINDS:
+            self.assertEqual(qc.question_context({"kind": kind, "subject": "x"}, fields, "purchase")["scope"], qc.TICKET)
+        sales = {"kind": "service_vat", "subject": choices.sales_service_vat_subject("BOOK1")}
+        self.assertEqual(qc.question_context(sales, IV039, "sales")["scope"], qc.BOOK)
+
     def test_with_context_copies_and_ignores_junk(self):
         items = needed(IV039)
         out = qc.with_context([*items, None, "x"], IV039, "sales")
