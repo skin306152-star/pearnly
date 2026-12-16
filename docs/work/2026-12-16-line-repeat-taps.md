@@ -71,3 +71,26 @@
 - 本机实验栈 `pearnly-lrt-lab` 流程：`erp.line.lane`、`cowork.line.lane`（新增格 ⑥：点下时刻按线上投递 1.7 秒设，2.1 / 2.2 秒连点三下只回第一下、
   再隔 20 秒照常回；取消 0.8 秒双击只回一次；格 ① 同一人同时 10 张全收 10 张卡）、`erp.line.collection`、`erp.line.stocktake`、`erp.line.stocktake.phone` 全过。
 - 没测到：真机（三星 LINE）连点与菜单响应——要用真实官方号与真实投递，由主会话排；线上 LINE 来回 0.55 秒是按线上数据反推，未直接测（不连生产）。
+
+## 共用件连带回归（`scripts/check-impact.py`，共用件 line 18 个入口、transaction 新调用方已登记 not_entries）
+
+| 入口 | 结果 |
+|---|---|
+| erp.line.webhook-sim / cowork.line.webhook-sim / dms.line.webhook-sim | 通过（实验栈 `scripts/smoke/line_flow.py`；实验栈没配 LINE 频道，外壳把令牌换成假的再跑同一脚本：每条都回、三个点不在回复之后） |
+| erp.line.collection | 通过（离线 `test_erp_collection_line` 89 条 + 实验栈流程） |
+| erp.line.stocktake（流程 erp.line.stocktake / .phone） | 通过（实验栈流程） |
+| control.line.channel | 没测到：本次没改频道保存 / 开户 / webhook 地址 |
+| erp.line.chat、cowork.line.chat、dms.line.chat、dms.line.scheduled、dms.roster.line-oa、shared.desk.liff-boot、erp/cowork.line.stocktake.liff-camera、erp/cowork.line.item-questions、erp/cowork.line.precheck-questions、dms.ocr.id-card、dms.execution | 没测到：要真 LINE 官方号与三星真机，由主会话排 |
+
+## 真机记录（产品地图「只能真机」行，被改到的共用层与翻页按钮）
+
+- 真机记录 | cowork.line.postback.cowork_cancel | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | cowork.line.postback.cowork_save | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | cowork.line.postback.precheck | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | dms.line.menu.manual | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | dms.line.stock-report | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | erp.line.menu.manual | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | erp.line.postback.erp_cancel | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | erp.line.postback.erp_item | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | erp.line.postback.erp_save | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | erp.line.postback.precheck | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
