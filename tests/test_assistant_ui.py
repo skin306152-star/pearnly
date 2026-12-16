@@ -1474,7 +1474,7 @@ import "cc-update-env";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server.browser";
-import { blockedLine, ComputerRow, KeepAwakeRows, VersionRow } from "@/components/settings";
+import { blockedLine, ComputerRow, computerCaption, KeepAwakeRows, VersionRow } from "@/components/settings";
 
 const g = globalThis as any;
 const html = (type: any, props: any = null) => renderToStaticMarkup(createElement(type, props));
@@ -1524,6 +1524,19 @@ assert.deepEqual(clicked, ["update", "download"]);
 
 view = row("1.5.2", "none", "");                      // 用「下载新版」手动装上：桌面端清掉记录，回到平常
 assert.deepEqual(view.lines, ["版本", "v1.5.2", "检查更新"]);
+""", lang="zh")
+
+    def test_computers_with_the_same_name_show_who_signed_in_and_when_they_last_reported(self):
+        # 12-16 连接页：同一台电脑的两个 Windows 用户 / 换过设备密钥各登记一台、名字相同；只在同名时带出账号与最后报到，只放值
+        self.run_page(r"""
+const pc = { adapter: "express", device: "PC-02", online: false, version: "1.12.27", folders: [], id: "d1",
+  user: "a@example.com", last_seen: "2026-12-15T11:32:00Z" };
+assert.equal(computerCaption(pc, false), "Express");
+const twin = computerCaption(pc, true);
+assert.match(twin, /^Express · a@example\.com · .+\d\d:\d\d$/);
+assert.equal(computerCaption({ ...pc, user: "", last_seen: "" }, true), "Express");      // 旧服务端没有这两项
+assert.equal(computerCaption({ ...pc, adapter: "mrerp" }, false), "MR.ERP");
+assert.ok(text(html(ComputerRow, { row: pc, twin: true })).includes(twin));
 """, lang="zh")
 
     def test_web_connections_say_it_in_one_line_with_the_time_where_the_reader_is(self):
@@ -3004,7 +3017,20 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertIn("{companyFolders && legacy.length > 0 && (", settings)
         self.assertIn("{!companyFolders && main && main.folders !== null && (", settings)  # 旧桌面版保留旧块
         self.assertIn('onClick={() => void run("folder", "remove_folder", { id: root.member, path: root.path })}', settings)
-        self.assertIn("<Row label={st.expressFolder}>", settings)  # Express 授权留在设置里
+        # Express 授权留在设置里：本地 Express 一行（用户 12-16 每类一行）带「重新查找」「添加文件夹」，点开列已添加的位置
+        local = settings[settings.index("function Connections("):settings.index("export function LinkAction(")]
+        self.assertIn('data-slot="cc-local-express-row"', local)
+        self.assertIn('onClick={() => void run("scan", "rescan")}', local)
+        self.assertIn("{busy === \"add\" ? st.scanning : placesFeature ? st.addFolder : st.change}", local)
+        self.assertIn('<CollapsibleContent data-slot="cc-local-express-folders">', local)
+        # 每类一行：站点那一行并进本地 Express 一行（不再有单独的站点行、「Express 数据文件夹」行）；云端同样可点开
+        self.assertNotIn("<Row label={st.expressFolder}>", local)
+        self.assertIn('{t("localExpress")}', local)
+        self.assertIn('data-slot="cc-local-express-status"', local)
+        self.assertIn('<CollapsibleContent className="cc-settings-years" data-slot="cc-local-place-years">', local)
+        cloud = read("components/cloud-express.tsx")
+        self.assertIn("<Collapsible open={open_ && shown.length > 0} onOpenChange={setOpen_}>", cloud)
+        self.assertIn('const shown = state === "connected" ? places : [];', cloud)
         computer = block(settings, "export function ComputerRow(")
         self.assertNotIn("st.folders", computer)
         self.assertNotIn("row.folders", computer)
@@ -7452,7 +7478,7 @@ assert.deepEqual(sorted(unsentDrafts(items, undefined)), ["b", "c", "d", "e", "f
         # 父项、单选项、勾选项（第 7 轮：单选 / 勾选分成 RadioItem / CheckboxItem 两个）
         self.assertEqual(read("components/assistant-ui/sidebar-group.tsx").count('<Marquee className="min-w-0 flex-1 truncate">{label}</Marquee>'), 3)
         self.assertIn('<Marquee className="typing-dots-label ms-(--cc-dots-gap) min-w-0 truncate" aria-hidden="true">{text}</Marquee>', read("components/assistant-ui/thread.tsx"))
-        self.assertIn('<Marquee className={cn("max-w-(--cc-settings-value-max) truncate text-body"', read("components/settings.tsx"))
+        self.assertIn('<Marquee className="min-w-0 flex-1 truncate text-muted-foreground" title={express}>', read("components/settings.tsx"))
         panel = read("components/results-panel.tsx")
         self.assertIn('"cc-fade-cell border border-line"', panel)
         self.assertIn('className="cc-table border-collapse text-(length:--cc-text-sm)" data-kind="sheet"', panel)  # 最宽 288 由 .cc-table[data-kind="sheet"] 给（V13）

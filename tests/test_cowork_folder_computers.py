@@ -59,9 +59,19 @@ class Computers(unittest.TestCase):
                                      {"name": "C-OLD", "adapter": "mrerp", "enabled": 1}], online={"C-E"})
         self.assertEqual(result, [
             {"adapter": "express", "device": "OFFICE-PC", "online": True, "version": "1.4.0", "folders": [r"D:\\Invoices"],
-             "id": "PC-C-E", "connection": "C-E", "can_remove": False, "link": None},
+             "id": "PC-C-E", "connection": "C-E", "can_remove": False, "user": "", "last_seen": "", "link": None},
             {"adapter": "mrerp", "device": "OLD-PC", "online": False, "version": "1.3.20", "folders": [],
-             "id": "PC-C-OLD", "connection": "C-OLD", "can_remove": False, "link": None}])
+             "id": "PC-C-OLD", "connection": "C-OLD", "can_remove": False, "user": "", "last_seen": "", "link": None}])
+
+    def test_each_row_says_who_signed_in_last_and_when_it_last_reported(self):
+        # 12-16 连接页：同名的几台（同一台电脑的两个 Windows 用户、换过设备密钥）靠这两项分得清；最后报到按 UTC 写成 ISO
+        import datetime
+        seen = datetime.datetime(2026, 12, 15, 11, 32, 0)
+        result = self.run_computers([{"name": "C-E", "adapter": "express", "enabled": 1}],
+                                    members={"C-E": {"PC1": {"online": False, "user": "a@example.com", "last_seen": seen},
+                                                     "PC2": {"online": True}}})
+        self.assertEqual([(row["id"], row["user"], row["last_seen"]) for row in result],
+                         [("PC1", "a@example.com", "2026-12-15T11:32:00Z"), ("PC2", "", "")])
 
     def test_a_cloud_computer_says_which_computer_it_came_through(self):
         """云端 Express（11-15 评估第 6 节）：经桥连上来的电脑这一行带 ``link``（云端 ``{kind, via, host}``），其余 None。"""

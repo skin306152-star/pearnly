@@ -200,6 +200,11 @@ def _reader_view(doc, device="", peer=None):
             "update_blocked": desktop_update.current(blocked, running)}
 
 
+def _utc_text(moment) -> str:
+    """表里存的 UTC 时间 → ``YYYY-MM-DDTHH:MM:SSZ``（网页按本地时区显示）；没有回空串。"""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ") if hasattr(moment, "strftime") else ""
+
+
 def computers():
     """设置里的「电脑」（2026-10-10 起只读的「连接」）：本工作空间里连着电脑的 Express / MR.ERP 连接上的每台电脑（ADR-021
     第 4 批：一台电脑一行）—— 哪台电脑、在不在线、网页可读取的文件夹（10-16 起不再有「常驻」，ADR-021 第 56 条）。连接、加减文件夹只在那台电脑的 CC 桌面端上做
@@ -242,7 +247,9 @@ def computers():
             row = {"adapter": doc.adapter, "device": view["label"], "online": online, "version": view["version"],
                    "folders": [str(item.get("label") or "") for item in view["roots"] if isinstance(item, dict)],
                    "id": device, "connection": doc.name,
-                   "can_remove": device in owners and (owners[device] == actor or bool(manager))}
+                   "can_remove": device in owners and (owners[device] == actor or bool(manager)),
+                   # 同名几台靠这两项分得清（最近登录 CC 的人、最后报到 UTC），网页只在同名时带出（12-16）
+                   "user": peers[device].get("user") or "", "last_seen": _utc_text(peers[device].get("last_seen"))}
             if view.get("update_blocked"):
                 row["update_blocked"] = view["update_blocked"]   # {version, at}：网页如实显示一句
             result.append(row)

@@ -306,10 +306,13 @@ def computers() -> list:
         return []
     moment = datetime.now(timezone.utc).replace(tzinfo=None)  # 表里的时间存 UTC（同 `express.companies.online_devices`）
     rows = frappe.get_all(express_companies.DEVICE, filters={"name": ["in", names]},
-                          fields=["name", "device_label", "companion_version", "last_seen_at"],
+                          fields=["name", "device_label", "companion_version", "last_seen_at", "signed_in_user"],
                           order_by="device_label asc", limit_page_length=express_companies.DEVICES_MAX)
     return [{"adapter": "express", "device": row.device_label or row.name, "online": bool(desktop_contracts.online(row.last_seen_at, moment)),
-             "version": row.companion_version or "", "folders": [], "id": row.name, "can_remove": False} for row in rows]
+             "version": row.companion_version or "", "folders": [], "id": row.name, "can_remove": False,
+             # 同名几台靠这两项分得清（最近登录 CC 的人、最后报到 UTC），网页只在同名时带出（12-16）
+             "user": row.signed_in_user or "",
+             "last_seen": row.last_seen_at.strftime("%Y-%m-%dT%H:%M:%SZ") if row.last_seen_at else ""} for row in rows]
 
 
 # ---------------- 添加公司（从账套建，同 Cowork 的弹窗） ----------------

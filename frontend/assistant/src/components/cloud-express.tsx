@@ -12,9 +12,10 @@
 //                         复制、剩余时间（按 expires 倒计时）；到 0 或配对被拒显示「已过期」+「重新生成」（再调 cloud_pair_begin）；
 //                         cloud_pair_status 报 paired 即收起。命令（含一次性令牌）只在这块的 state 里，不存、不记日志、不发服务端，卸载即丢。
 
-import { CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";
+import { ChevronRightIcon, CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";
 import { type FC, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockFooter,
 } from "@/components/ui/code-block";
@@ -28,6 +29,7 @@ import { Marquee } from "@/components/ui/marquee";
 import { Spinner } from "@/components/ui/spinner";
 import { op, st, t } from "@/i18n";
 import type { Desktop } from "@/lib/desktop";
+import { cn } from "@/lib/utils";
 
 export type CloudState = "idle" | "connecting" | "connected" | "login_failed" | "replaced";
 export type CloudStatus = {
@@ -99,6 +101,8 @@ export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(
 export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [open, setOpen] = useState(false);
+  // 这一行点开（看云端的文件夹）
+  const [open_, setOpen_] = useState(false);
   const [busy, setBusy] = useState(false);
   // 配对块：null = 不显示；数字变了 = 重新挂一块（重新生成命令）
   const [pairing, setPairing] = useState<number | null>(null);
@@ -109,6 +113,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   }, [api, reload]);
   if (!status) return null;
   const { link, state, places } = status;
+  const shown = state === "connected" ? places : [];
   const line = cloudStatusLine(state);
   const pair = () => setPairing((n) => (n ?? 0) + 1);
   const disconnect = () => {
@@ -121,17 +126,22 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   };
   return (
     <>
+      <Collapsible open={open_ && shown.length > 0} onOpenChange={setOpen_}>
       <div data-marquee-host="" className="cc-settings-row" data-slot="cc-cloud-express-row">
-        <CloudIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <Marquee as="div" className="truncate text-body">
-            {link ? `${st.cloudExpress} · ${link.name || link.host}` : st.cloudExpress}
-          </Marquee>
-          <span className="cc-status-line text-caption" data-status={line.tone} data-slot="cc-cloud-express-status">
-            <span className="cc-status-dot" />
-            {line.text}
+        {/* 同本地 Express 一行（用户 12-16）：点开看云端报上来的文件夹 */}
+        <CollapsibleTrigger disabled={!shown.length} className="cc-tap flex min-w-0 flex-1 items-center gap-(--cc-space-12) text-start">
+          <Caret hidden={!shown.length} />
+          <CloudIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <Marquee as="span" className="block truncate text-body">
+              {link ? `${st.cloudExpress} · ${link.name || link.host}` : st.cloudExpress}
+            </Marquee>
+            <span className="cc-status-line text-caption" data-status={line.tone} data-slot="cc-cloud-express-status">
+              <span className="cc-status-dot" />
+              {line.text}
+            </span>
           </span>
-        </div>
+        </CollapsibleTrigger>
         {state !== "connected" && state !== "connecting" && (
           <Button variant="outline" disabled={busy} onClick={() => setOpen(true)} data-slot="cc-cloud-express-connect">
             {st.connect}
@@ -161,16 +171,18 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
         )}
       </div>
       {pairing !== null && <CloudPairing key={pairing} api={api} onDone={() => setPairing(null)} />}
-      {/* 云端那份 CC 报上来的 Express 位置：只读（位置在云端那台电脑上改） */}
-      {state === "connected" &&
-        places.map((path) => (
-          <div data-marquee-host="" key={path} className="cc-settings-row text-body" data-slot="cc-cloud-express-place">
+      {/* 云端那份 CC 报上来的 Express 位置：只读（位置在云端那台电脑上改），收在这一行里 */}
+      <CollapsibleContent>
+      {shown.map((path) => (
+          <div data-marquee-host="" key={path} className="cc-settings-row ps-(--cc-settings-indent) text-body" data-slot="cc-cloud-express-place">
             <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
             <Marquee className="min-w-0 flex-1 truncate" title={path}>
               {path}
             </Marquee>
           </div>
         ))}
+      </CollapsibleContent>
+      </Collapsible>
       {open && (
         <CloudExpressConnect
           api={api}
@@ -343,3 +355,13 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
     </Dialog>
   );
 };
+
+/** 每类一行与位置行开头的展开箭头（打开时转 90°）；hidden 时只占位，让同一列对齐。 */
+export function Caret({ hidden = false }: { hidden?: boolean }) {
+  return (
+    <ChevronRightIcon
+      aria-hidden
+      className={cn("cc-caret size-(--cc-icon-sm) shrink-0 text-muted-foreground", hidden && "invisible")}
+    />
+  );
+}

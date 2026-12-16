@@ -1446,6 +1446,16 @@
     border-bottom: var(--cc-hairline) solid var(--cc-line);
   }
   .cc-settings-row:last-child { border-bottom: 0; }
+  /* 连接页每类一行（用户 12-16）：点开的文件夹行往里缩一个箭头宽；箭头打开时转 90°；年度在文件夹名下换行排开 */
+  .cc-settings-row { --cc-settings-indent: calc(var(--cc-icon-sm) + var(--cc-space-12)); }
+  [data-state="open"] > .cc-caret { rotate: 90deg; }
+  .cc-caret { transition: rotate var(--cc-dur-fast) ease; }
+  .cc-settings-years {
+    display: flex; flex-wrap: wrap; column-gap: var(--cc-space-12); row-gap: var(--cc-space-4);
+    padding-block: var(--cc-space-8); padding-inline-start: calc(3 * (var(--cc-icon-sm) + var(--cc-space-12)));
+    border-bottom: var(--cc-hairline) solid var(--cc-line);
+    color: var(--muted-foreground); font-size: var(--cc-text-caption);
+  }
   .cc-settings-row[data-field] { flex-wrap: wrap; justify-content: space-between; column-gap: var(--cc-space-24); row-gap: var(--cc-space-8); }
   /* 「云端 Express」行下面的配对块（cloud-express.tsx 的 CloudPairing）：命令框占满行宽、框内换行（长命令不撑破设置窗，375 宽也不横向滚动），
      下边细线同一行 */
