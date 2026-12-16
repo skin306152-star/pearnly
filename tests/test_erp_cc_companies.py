@@ -1468,7 +1468,7 @@ class ListingDeclarationTests(unittest.TestCase):
         constants = {node.targets[0].id: ast.literal_eval(node.value) for node in ast.parse(source).body
                      if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
                      and node.targets[0].id in ("KIND", "PERIOD", "SCOPE", "API", "SECTIONS")}
-        self.assertEqual(constants, {"KIND": "company", "PERIOD": True, "SCOPE": True, "API": "pearnly_cowork.companies.api.",
+        self.assertEqual(constants, {"KIND": "company", "PERIOD": True, "SCOPE": False, "API": "pearnly_cowork.companies.api.",
                                      "SECTIONS": ("pending", "month", "notes", "folders", "tasks", "choices", "drafts",
                                                   "create", "rename", "delete", "catalog")})
         # 前端认得的分区与两边声明的一致（frontend/assistant/src/lib/managed-agents/projects.ts 的 Section）
