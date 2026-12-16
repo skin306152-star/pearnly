@@ -198,6 +198,8 @@ def pool_peers(connection, now=None):
             'label': str(row.label or ''), 'targets': route_contracts.targets_of(row.operator_targets),
             'page': str(row.page_device or '')})
         peer['online'] = peer['online'] or _fresh(row.last_seen_at, row.last_seen_generation, row.token_generation, now)
+        if row.last_seen_at and (peer.get('last_seen') is None or row.last_seen_at > peer['last_seen']):
+            peer['last_seen'] = row.last_seen_at   # 任一把密钥最近一次报到（「电脑」列表判死记录、显示最后在线）
         peer['issuers'].add(row.issuer)
         # 最近登录 CC 的人与最后一次报到（UTC，各把密钥取最新）：设置「电脑」里同名的几台靠它分得清（12-16）
         peer.setdefault('user', str(row.signed_in_user or ''))

@@ -2469,3 +2469,4 @@ Cannot read the account set master data	无法读取账套主档	อ่านข
 Pick a date	选择日期	เลือกวันที่	日付を選ぶ
 The collection date cannot be later than today	收款日期不能晚于今天	วันที่รับเงินต้องไม่เกินวันนี้	入金日は本日以前にしてください
 The collection date cannot be later than today	收款日期不能晚于今天	วันที่รับเงินต้องไม่เกินวันนี้	入金日は本日以前にしてください	guide.refused.collection.date_future
+Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
