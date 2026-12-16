@@ -24,7 +24,9 @@ DRAFT_SEP = "@"
 # 读回服务回的「电脑没来领」原因 → 结果卡上一行事实（已有词条）
 WAITING = {"offline": "CC Desktop offline or needs update",
            "update_needed": "CC Desktop offline or needs update",
-           "unreachable": "None of your computers with CC Desktop can open this account set"}
+           "unreachable": "None of your computers with CC Desktop can open this account set",
+           # 账套被独占（Express 整理 / 压缩账套）：服务端放回排队自己再读（`request_contracts.busy_again`，用户 12-16），卡片接着等
+           "account_busy": "operator.report.reason.account_busy"}
 READING = "Reading back the accounting books"
 # 读回失败的原因码（CC 桌面版 `express_read`、读回服务）→ 结果卡上一行已有词条；不在表里的不摆原码，只留「失败」（12-15）
 FAILED = {"account_busy": "operator.report.reason.account_busy",
@@ -32,8 +34,6 @@ FAILED = {"account_busy": "operator.report.reason.account_busy",
           "account_unreadable": "operator.report.reason.account_set_unavailable",
           "account_tables_missing": "operator.report.reason.account_set_unavailable",
           "account_not_allowed": WAITING["unreachable"]}
-# 账套被独占（Express 整理 / 压缩账套）是等得来的：卡上算「等待」不算「失败」（同代录 `stop_exits` 的 account_busy，12-15）
-WAIT_CODES = {"account_busy"}
 
 
 @contextlib.contextmanager
@@ -221,8 +221,9 @@ def result(ctx, draft):
 
 def _failed(code: str) -> dict:
     """读回没读成：原因码换成已有词条——服务端自己的码本就是词条键（``cowork.readback.*``），电脑报上来的按 :data:`FAILED` 换；
-    翻不出来的码不上卡，只留「失败」。账套被占用算等待（不转圈，等用完再点读回）。"""
-    out = {"status": "waiting", "wait": False} if code in WAIT_CODES else {"status": "failed"}
+    翻不出来的码不上卡，只留「失败」。账套被占用时服务端先自己再读（读取中、卡片接着等）；走到这里的 account_busy 是轮数用完，
+    算失败（用户 12-16：系统先自己试，试完才失败）。"""
+    out = {"status": "failed"}
     key = FAILED.get(code, code)
     text = _(key) if key else ""
     if text and text != key or code in FAILED:

@@ -8,7 +8,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-10-13 12:00:00.000000",
- "modified": "2026-12-14 00:00:00.000000",
+ "modified": "2026-12-16 15:00:00.000000",
  "sort_field": "modified",
  "sort_order": "DESC",
  "actions": [],
@@ -37,7 +37,8 @@
   "result_sha256",
   "meta_json",
   "companion_version",
-  "tried_devices"
+  "tried_devices",
+  "busy_rounds"
  ],
  "fields": [
   {
@@ -215,6 +216,13 @@
    "fieldtype": "Small Text",
    "label": "Tried Computers",
    "read_only": 1
+  },
+  {
+   "fieldname": "busy_rounds",
+   "fieldtype": "Int",
+   "label": "Retry Count",
+   "read_only": 1,
+   "default": "0"
   }
  ],
  "permissions": []

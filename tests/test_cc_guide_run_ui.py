@@ -191,6 +191,9 @@ assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "st
 // 识别中（多页文件读十来分钟）也按长的那档，不在页数还在涨时就停取
 assert.equal(waitTries({ ...reviewing, uploads: { wait: true, files: [] } } as any), READING_TRIES);
 assert.equal(waitTries({ ...reviewing, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any), WAIT_TRIES);
+// 结果卡在等电脑读账套（读回；账套被独占时服务端自己再读几轮，12-16）：按长的那档，读完卡片自己换；逐张写入的结果照旧
+assert.equal(waitTries({ ...reviewing, status: "done", result: { status: "queued", wait: true, reason_text: "x" } } as any), READING_TRIES);
+assert.equal(waitTries({ ...reviewing, status: "done", result: { status: "started", wait: true, rows: [{ doc_id: "D1", status: "queued" }] } } as any), WAIT_TRIES);
 assert.equal(businessName("recon"), "对账");
 assert.equal(businessName("collection"), "Collection");
 assert.equal(businessName("unknown_biz"), "unknown_biz");

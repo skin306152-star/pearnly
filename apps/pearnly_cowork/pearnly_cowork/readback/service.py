@@ -267,6 +267,8 @@ def status(name) -> dict:
     if current["status"] in ("failed", "expired"):
         return view(_fail(row.name, current["code"] or current["status"]))
     out = view(row)
+    if current.get("busy"):
+        out["reason"] = "account_busy"  # 账套被独占，请求已放回排队自己再读（`request_contracts.busy_again`）：仍是「读取中」
     if current["status"] == "requested":
         waiting = request_service.waiting(row.connection, KIND, _known_version(row.connection),
                                           account_key=row.account_set_key, user=row.actor)

@@ -225,11 +225,27 @@ def _retry_elsewhere(doc, moment) -> bool:
     candidates = _candidates(doc.kind, doc.book_key, doc.actor, peers)
     if not route_contracts.next_try(candidates, tried, peers):
         return False
+    _requeue(doc, moment, tried, [name for name in candidates if name not in tried])
+    return True
+
+
+def _requeue(doc, moment, tried, ring, **changes):
+    """把领走的这件放回排队（换台重读、账套被独占后再读一轮）：清掉租约与交了一半的字节，叫醒 ``ring`` 这几台。"""
     store.drop(doc.name)
-    doc.update({"status": "requested", "code": "", "tried_devices": json.dumps(sorted(tried)), "requested_at": moment,
-                "lease_handle": None, "lease_device": None, "lease_expires_at": None, "received_bytes": 0})
+    doc.update({"status": "requested", "code": "", "tried_devices": json.dumps(sorted(tried)) if tried else "",
+                "requested_at": moment, "lease_handle": None, "lease_device": None, "lease_expires_at": None,
+                "received_bytes": 0, **changes})
     documents.persist(doc)
-    request_wake.ring([name for name in candidates if name not in tried])
+    request_wake.ring(ring)
+
+
+def _busy_again(doc, moment) -> bool:
+    """电脑报账套被独占（`request_contracts.busy_again`）：放回排队、谁来谁再读一轮（不记成这台试过），回 True；轮数用完回 False。"""
+    if not doc.book_key or not contracts.busy_again(doc.kind, contracts.BUSY_CODE, doc.get("busy_rounds")):
+        return False
+    _requeue(doc, moment, route_contracts.tried_of(doc.tried_devices),
+             _candidates(doc.kind, doc.book_key, doc.actor, devices.peers()),
+             busy_rounds=int(doc.get("busy_rounds") or 0) + 1)
     return True
 
 
@@ -350,6 +366,8 @@ def complete(context, body):
             or doc.lease_device != context.device or not doc.lease_expires_at or doc.lease_expires_at <= moment):
         raise contracts.ContractError("companion.on_demand_stale")
     if not data["ok"]:
+        if data["code"] == contracts.BUSY_CODE and _busy_again(doc, moment):
+            return {"status": "failed"}  # 账套被独占：这件放回排队再读一轮（用户 12-16），这台照常收尾
         if data["code"] not in contracts.SAME_EVERYWHERE and _retry_elsewhere(doc, moment):
             return {"status": "failed"}  # 这台读失败：换一台没试过的电脑接着读（用户 12-14），这台照常收尾
         _close(doc, "failed", data["code"], moment)

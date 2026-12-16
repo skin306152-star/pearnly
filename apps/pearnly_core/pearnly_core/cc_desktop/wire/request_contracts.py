@@ -60,6 +60,21 @@ LOCATION_KEYS = ("account_set", "account_root")
 SHARED_KINDS = ("account_history", "express_masters", "express_marks", "express_ar_open")
 # 电脑报的这几种失败换哪台都一样（参数、大小、位置本身不对），不换台重读（用户 12-14 的「失败换台」只对跟电脑有关的失败）
 SAME_EVERYWHERE = ("params_invalid", "too_large", "path_invalid", "type_not_allowed", "outside_root")
+# 读账套时账套被独占（Express 整理 / 压缩账套；电脑端已隔 3 / 10 / 20 秒试过，`companion express_read.COPY_WAITS`）：是等得来的，
+# 不算失败——服务端把这件放回排队、谁来谁再读（不记成「这台试过」，独占的是账套不是电脑），产品那边照旧「读取中」、卡片接着等
+# （用户 12-16：重试要闭环，系统先自己试）。最多这么多轮：每轮电脑端至少等 33 秒，10 轮约 6 分钟，够 Express 整理 / 压缩完一本
+# 账套；一直独占（有人开着整理窗口没关）就照旧按 account_busy 失败收尾，不让请求和卡片无限期挂着，人用完 Express 再点一次。
+BUSY_CODE = "account_busy"
+BUSY_ROUNDS = 10
+
+
+def busy_again(kind: str, code: str, rounds: Any) -> bool:
+    """电脑交回的这次失败是不是账套被独占、而且还能放回排队再读一轮（:data:`BUSY_ROUNDS`）。只管读账套的种类。"""
+    try:
+        done = int(rounds or 0)
+    except (TypeError, ValueError):
+        done = BUSY_ROUNDS
+    return kind in ACCOUNT_KINDS and code == BUSY_CODE and done < BUSY_ROUNDS
 # 哪种连接的电脑能做哪几种：Express 的电脑都能做；MR.ERP 的小助手成员只读文件夹。
 ADAPTER_KINDS = {"express": KINDS, "mrerp": FOLDER_KINDS + LOG_KINDS}
 STATUSES = ("requested", "leased", "done", "failed", "expired")

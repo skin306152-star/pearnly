@@ -1038,6 +1038,13 @@ class Service(unittest.TestCase):
         self.assertFalse(pathlib.Path(self.folder.name, "private", "cowork_readback", made["readback"]).exists())
         self.assertTrue(pathlib.Path(self.folder.name, "private", "cowork_readback", second["readback"]).exists())
 
+    def test_a_busy_account_set_that_went_back_to_the_queue_is_still_reading_and_says_why(self):
+        # 用户 12-16：账套被独占时请求已放回排队自己再读（`request_contracts.busy_again`）：回读仍是「读取中」、带原因、不落失败
+        made, row = self._start()
+        self.h.requests[row.request].update(status="leased", busy=True)
+        found = self.service.status(made["readback"])
+        self.assertEqual((found["status"], found.get("reason"), found.get("code")), ("reading", "account_busy", None))
+
     def test_failures_and_bad_data_are_kept_as_reasons(self):
         made, row = self._start()
         self.h.requests[row.request].update(status="failed", code="account_busy")

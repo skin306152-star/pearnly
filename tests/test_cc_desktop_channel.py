@@ -26,7 +26,7 @@ import cc_desktop_fake as fake  # noqa: E402
 frappe = fake.install()
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, http_auth, jobs, requests  # noqa: E402
-from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, queue_contracts, route_contracts  # noqa: E402
+from pearnly_core.cc_desktop.wire import ack_rules, link_contracts, queue_contracts, request_contracts, route_contracts  # noqa: E402
 
 SITE = "testerp.localhost"
 KEY_A, KEY_B = "a" * 43, "b" * 43
@@ -1169,6 +1169,20 @@ class DeviceRouting(Base):
         requests.complete(self.here, {"request": again["id"], "handle": again["handle"], "ok": False,
                                       "code": "account_unreadable"})
         self.assertEqual((requests.status(made)["status"], requests.status(made)["code"]), ("failed", "account_unreadable"))
+
+    def test_a_busy_account_set_is_read_again_by_the_same_computer_until_the_rounds_run_out(self):
+        # 用户 12-16：账套被独占（Express 整理 / 压缩账套）放回排队自己再读，不记成这台试过；轮数用完才按失败（换台）收尾
+        _key, made = self.masters()
+        for round_ in range(request_contracts.BUSY_ROUNDS):
+            item = self.take(self.here)
+            self.assertEqual(item["id"], made, round_)
+            requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False,
+                                          "code": "account_busy"})
+            self.assertEqual((requests.status(made)["status"], requests.status(made)["tried"]), ("requested", []))
+        self.assertEqual(fake.STATE.db.table(documents.REQUEST)[made]["busy_rounds"], request_contracts.BUSY_ROUNDS)
+        item = self.take(self.here)
+        requests.complete(self.here, {"request": item["id"], "handle": item["handle"], "ok": False, "code": "account_busy"})
+        self.assertEqual(requests.status(made)["tried"], [self.here.device])
 
     def test_a_failure_that_is_the_same_on_every_computer_is_not_retried(self):
         _key, made = self.masters()

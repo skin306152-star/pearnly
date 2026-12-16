@@ -804,6 +804,31 @@ class DeviceRoutingTests(unittest.TestCase):
         self.failed("CRED-1", self.lease("CRED-1"), code="params_invalid")
         self.assertEqual((self.db.rows[made].status, self.db.rows[made].error_code), ("failed", "params_invalid"))
 
+    def test_a_busy_account_set_goes_back_to_the_queue_for_the_same_computer_until_the_rounds_run_out(self):
+        # 用户 12-16：账套被独占（Express 整理 / 压缩账套）是等得来的，系统先自己再读；不记成这台试过，轮数用完才按失败收尾
+        made = self.readback()
+        for round_ in range(contracts.BUSY_ROUNDS):
+            leased = self.lease("CRED-1")
+            self.assertEqual(leased["id"], made, round_)
+            self.assertEqual(self.failed("CRED-1", leased, code="account_busy"), {"status": "failed"})
+            row = self.db.rows[made]
+            self.assertEqual((row.status, row.error_code, row.tried_devices or "", row.busy_rounds),
+                             ("requested", "", "", round_ + 1))
+            self.assertTrue(self.service.view(row)["busy"])
+        last = self.lease("CRED-1")
+        self.failed("CRED-1", last, code="account_busy")   # 轮数用完：照旧换他另一台读（读失败换台，12-14）
+        self.assertEqual((self.db.rows[made].status, json.loads(self.db.rows[made].tried_devices)), ("requested", ["PC1"]))
+        self.failed("CRED-4", self.lease("CRED-4"), code="account_busy")
+        self.failed("CRED-2", self.lease("CRED-2"), code="account_busy")
+        self.assertEqual((self.db.rows[made].status, self.db.rows[made].error_code), ("failed", "account_busy"))
+
+    def test_only_account_reads_go_back_to_the_queue_when_busy(self):
+        self.assertTrue(contracts.busy_again("express_masters", "account_busy", 0))
+        self.assertFalse(contracts.busy_again("folder_fetch", "account_busy", 0))
+        self.assertFalse(contracts.busy_again("express_read", "account_unreadable", 0))
+        self.assertFalse(contracts.busy_again("express_read", "account_busy", contracts.BUSY_ROUNDS))
+        self.assertFalse(contracts.busy_again("express_read", "account_busy", "x"))
+
     def test_a_shared_read_moves_to_a_colleagues_computer_after_his_fail(self):
         params = {"account_set": self.KEY, "account_root": "", "since": "2025-12-01"}
         made = self.service.create("account_history", "C1", params, "account_history:k1", account_key=self.KEY)["request"]

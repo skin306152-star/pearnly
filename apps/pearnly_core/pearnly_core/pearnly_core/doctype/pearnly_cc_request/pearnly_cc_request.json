@@ -24,7 +24,8 @@
   "result_sha256",
   "meta_json",
   "completed_at",
-  "tried_devices"
+  "tried_devices",
+  "busy_rounds"
  ],
  "fields": [
   {
@@ -162,11 +163,18 @@
    "fieldtype": "Small Text",
    "label": "Tried Computers",
    "read_only": 1
+  },
+  {
+   "fieldname": "busy_rounds",
+   "fieldtype": "Int",
+   "label": "Retry Count",
+   "read_only": 1,
+   "default": "0"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-14 00:00:00.000000",
+ "modified": "2026-12-16 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly CC Request",

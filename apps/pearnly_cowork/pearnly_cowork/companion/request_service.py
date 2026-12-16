@@ -89,7 +89,9 @@ def view(row, now=None) -> dict:
     return {"request": row.name, "kind": row.kind, "status": status, "code": code,
             "received_bytes": int(row.received_bytes or 0), "result_bytes": int(row.result_bytes or 0),
             "params": _json(row.params_json), "meta": _json(row.meta_json),
-            "companion_version": row.companion_version or ""}
+            "companion_version": row.companion_version or "",
+            # 账套被独占、放回排队再读的轮数（`request_contracts.busy_again`）：产品据此在「读取中」时说明是在等账套
+            "busy": bool(row.get("busy_rounds"))}
 
 
 # ── 用户一侧 ────────────────────────────────────────────────────────────────
@@ -408,12 +410,28 @@ def _retry_elsewhere(row, now) -> bool:
     online = {name: route_contracts.Peer(online=bool((peers.get(name) or {}).get("online"))) for name in able}
     if not route_contracts.next_try(able, tried, online):
         return False
+    _requeue(row, now, tried, [name for name in able if name not in tried])
+    return True
+
+
+def _requeue(row, now, tried, ring, **changes):
+    """把领走的这件放回排队（换台重读、账套被独占后再读一轮）：清掉租约与交了一半的字节，叫醒 ``ring`` 这几台。"""
     _later(row.name)  # 这台交了一半的字节：提交以后再删
-    row.update({"status": "requested", "error_code": "", "tried_devices": json.dumps(sorted(tried)), "requested_at": now,
-                "lease_handle": None, "lease_credential": None, "lease_device": None, "leased_at": None,
-                "lease_expires_at": None, "received_bytes": 0, "reader": ""})
+    row.update({"status": "requested", "error_code": "", "tried_devices": json.dumps(sorted(tried)) if tried else "",
+                "requested_at": now, "lease_handle": None, "lease_credential": None, "lease_device": None,
+                "leased_at": None, "lease_expires_at": None, "received_bytes": 0, "reader": "", **changes})
     write(row)
-    request_wake.ring([name for name in able if name not in tried])
+    request_wake.ring(ring)
+
+
+def _busy_again(row, now) -> bool:
+    """电脑报账套被独占（`request_contracts.busy_again`）：放回排队、谁来谁再读一轮（不记成这台试过），回 True；轮数用完回 False。"""
+    if not row.account_key or not contracts.busy_again(row.kind, contracts.BUSY_CODE, row.get("busy_rounds")):
+        return False
+    peers = credentials.pool_peers(row.connection)
+    tried = route_contracts.tried_of(row.get("tried_devices"))
+    _requeue(row, now, tried, _able(row.connection, row.kind, row.actor, row.account_key, peers),
+             busy_rounds=int(row.get("busy_rounds") or 0) + 1)
     return True
 
 
@@ -563,6 +581,8 @@ def complete(context, body) -> dict:
         # 不是这台电脑领的、已经交过、超时被收回：这件不用再交了
         raise contracts.ContractError("companion.on_demand_stale")
     if not data["ok"]:
+        if data["code"] == contracts.BUSY_CODE and _busy_again(row, now):
+            return {"status": "failed"}  # 账套被独占：这件放回排队再读一轮（用户 12-16），这台照常收尾
         if data["code"] in contracts.SAME_EVERYWHERE or not _retry_elsewhere(row, now):  # 这台读失败：换一台没试过的电脑接着读（用户 12-14），都试过才按失败收尾
             _close(row, "failed", data["code"], now)
         return {"status": "failed"}

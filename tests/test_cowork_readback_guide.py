@@ -361,10 +361,15 @@ class Result(Base):
         found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
         self.assertEqual(found, {"status": "failed", "reason_text": "This account set is not on this connection."})
 
-    def test_a_busy_account_set_waits_with_the_existing_reason_not_its_code(self):
+    def test_a_busy_account_set_keeps_waiting_while_it_is_read_again_and_fails_once_the_rounds_run_out(self):
+        # 用户 12-16：服务端放回排队自己再读时仍是「读取中」：卡片带已有原因接着等（wait 为真才会再取）
+        STATE["status"] = {"readback": NAME, "status": "reading", "reason": "account_busy"}
+        found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
+        self.assertEqual(found, {"status": "queued", "wait": True, "reason_text": "Account set in use"})
+        # 轮数用完才落失败，用已有词条、不摆原码
         STATE["status"] = {"readback": NAME, "status": "failed", "code": "account_busy"}
         found = guide.result({**self.CTX, "done": {"readback": NAME, "status": "reading"}}, "")
-        self.assertEqual(found, {"status": "waiting", "wait": False, "reason_text": "Account set in use"})
+        self.assertEqual(found, {"status": "failed", "reason_text": "Account set in use"})
 
     def test_computer_codes_map_to_existing_reasons_and_unknown_codes_stay_off_the_card(self):
         for code, reason in (("account_unreachable", "Account set unavailable"),
