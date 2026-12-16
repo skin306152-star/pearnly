@@ -1272,3 +1272,66 @@ class DialogChoice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartyPerDocument(unittest.TestCase):
+    """同税号几个对方档（12-14 每批必选、不记忆）：CC 卡片上一题的答案（并题键 ``|grp:``）逐张落在每张票自己的键（``|doc:``）上，
+    不进账套记忆；批里不属于这一题的票（别的分店 / 别的对方）跳过。两个方向（客户 / 供应商）同一套。"""
+    TAX = "0105555000011"
+
+    def _docs(self, direction):
+        side = "buyer" if direction == "sales" else "seller"
+        def one(name, number, branch_text, tax=self.TAX):
+            fields = {"direction": direction, f"{side}_name": "ร้าน A", f"{side}_tax": tax, f"{side}_branch": "",
+                      f"{side}_branch_text": branch_text, "invoice_number": number, "document_type": "tax_invoice"}
+            return document(name=name, invoice_no=number, pages=json.dumps([{"fields": fields}]))
+        return {"h1": one("h1", "INV-1", "สาขา บางนา"), "h2": one("h2", "INV-2", "สาขา บางนา"),
+                "h3": one("h3", "INV-3", "สาขา รังสิต"), "h4": one("h4", "INV-4", "สาขา บางนา", tax="0105555000099")}
+
+    def _run(self, direction, rows_for):
+        from pearnly_core.express_rules.push import choices as choice_rules
+
+        module, calls, patcher = load(direction=direction)
+        self.addCleanup(patcher.stop)
+        docs = self._docs(direction)
+        storage = sys.modules["pearnly_cowork.history.storage"]
+        storage.read = lambda name: docs[name]
+        fields = {name: json.loads(doc.pages)[0]["fields"] for name, doc in docs.items()}
+        group = choice_rules.party_group_subject(fields["h1"], direction)
+        own = {name: choice_rules.party_document_subject(fields[name], direction) for name in docs}
+        out = module.remember("CO1", rows_for(group, own))
+        saves = {c[1]: json.loads(c[4]) for c in calls if c[0] == "save"}
+        return out, saves, own
+
+    def _group_answer_lands_on_each_document(self, direction):
+        row = lambda group: {"kind": "party", "subject": group, "value": "C-002", "label": "ร้าน A สาขา บางนา",
+                             "remember": True}
+        out, saves, own = self._run(direction, lambda group, own: {name: [row(group)] for name in ("h1", "h2", "h3", "h4")})
+        # h1、h2 同一题：各记一条、键是自己的；h3（别的分店那一题）、h4（别的税号）不属于这一题，不记
+        self.assertEqual(sorted(saves), ["h1", "h2"])
+        for name in ("h1", "h2"):
+            self.assertEqual(saves[name], [{"kind": "party", "subject": own[name], "value": "C-002",
+                                            "label": "ร้าน A สาขา บางนา"}])
+        self.assertNotEqual(own["h1"], own["h2"])  # 逐张、不并成一条账套记忆
+        self.assertTrue(own["h1"].startswith(direction + "|"))
+        self.assertEqual(out["saved"], 2)
+
+    def test_sales_group_answer_lands_on_each_customer_ticket(self):
+        self._group_answer_lands_on_each_document("sales")
+
+    def test_purchase_group_answer_lands_on_each_supplier_ticket(self):
+        self._group_answer_lands_on_each_document("purchase")
+
+    def _own_key_answer_lands_on_that_document_only(self, direction):
+        out, saves, own = self._run(direction, lambda group, own: {
+            "h1": [{"kind": "party", "subject": own["h1"], "value": "C-001", "label": "", "remember": True}],
+            # 别的票的键带到 h2 上（旧前端把一张的答案带给批里每一张）：不是 h2 的，跳过
+            "h2": [{"kind": "party", "subject": own["h1"], "value": "C-001", "label": "", "remember": True}]})
+        self.assertEqual(saves, {"h1": [{"kind": "party", "subject": own["h1"], "value": "C-001", "label": ""}]})
+        self.assertEqual(out["saved"], 1)
+
+    def test_sales_own_key_answer_lands_on_that_ticket_only(self):
+        self._own_key_answer_lands_on_that_document_only("sales")
+
+    def test_purchase_own_key_answer_lands_on_that_ticket_only(self):
+        self._own_key_answer_lands_on_that_document_only("purchase")
