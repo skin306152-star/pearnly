@@ -2570,6 +2570,7 @@ VAT on receipts and abbreviated tax invoices	收据、简易税票上的税额	�
 Account	科目	รหัสบัญชี	勘定科目	guide.step.folder_task.account
 Department	部门	แผนก	部門	guide.step.folder_task.department
 Stock item not found in Express	Express 中无对应存货	ไม่พบสินค้าใน Express	Express に在庫品目がない場合	guide.step.folder_task.item
+Service VAT basis	服务税口径	เกณฑ์ภาษีบริการ	サービス消費税の基準	guide.step.folder_task.service_vat
 Run on day	每月运行日	วันที่ทำงานประจำเดือน	実行日	guide.step.folder_task.run_day
 Run time	运行时间	เวลาทำงาน	実行時刻	guide.step.folder_task.run_time
 Remind me	提醒	แจ้งเตือน	リマインド	guide.step.folder_task.remind

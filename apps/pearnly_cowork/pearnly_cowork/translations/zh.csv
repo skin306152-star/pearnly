@@ -1672,6 +1672,7 @@ Send anyway,仍然推送
 Send the code from the Cowork page to bind,请发送 Cowork 页面上的绑定码
 Sending was cancelled because the account set was in use. Close Express and send again,账套正被占用，已终止推送，请关闭 Express 后重新推送
 Service,服务
+Service VAT basis,服务税口径
 Service fees,服务费
 Service input VAT,服务品进项税
 Service input VAT basis not set,服务品进项税口径未定
@@ -3602,6 +3603,7 @@ guide.step.folder_task.remind,提醒
 guide.step.folder_task.root,根目录
 guide.step.folder_task.run_day,每月运行日
 guide.step.folder_task.run_time,运行时间
+guide.step.folder_task.service_vat,服务税口径
 guide.step.folder_task.target,入账方式
 guide.step.folder_task.task,定时任务
 guide.step.folder_task.tasks,定时任务

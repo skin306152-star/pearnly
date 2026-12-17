@@ -1672,6 +1672,7 @@ Send anyway,ยืนยันการส่ง
 Send the code from the Cowork page to bind,กรุณาส่งรหัสผูกบัญชีจากหน้า Cowork
 Sending was cancelled because the account set was in use. Close Express and send again,ยกเลิกการส่งแล้วเนื่องจากชุดบัญชีกำลังถูกใช้งาน กรุณาปิด Express แล้วส่งใหม่
 Service,บริการ
+Service VAT basis,เกณฑ์ภาษีบริการ
 Service fees,ค่าบริการ
 Service input VAT,ภาษีซื้อของสินค้าบริการ
 Service input VAT basis not set,ยังไม่ได้กำหนดเกณฑ์ภาษีซื้อของสินค้าบริการ
@@ -3602,6 +3603,7 @@ guide.step.folder_task.remind,แจ้งเตือน
 guide.step.folder_task.root,โฟลเดอร์หลัก
 guide.step.folder_task.run_day,วันที่ทำงานประจำเดือน
 guide.step.folder_task.run_time,เวลาทำงาน
+guide.step.folder_task.service_vat,เกณฑ์ภาษีบริการ
 guide.step.folder_task.target,วิธีลงบัญชี
 guide.step.folder_task.task,งานตามกำหนดเวลา
 guide.step.folder_task.tasks,งานตามกำหนดเวลา
