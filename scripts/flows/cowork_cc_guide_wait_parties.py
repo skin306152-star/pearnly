@@ -1,7 +1,7 @@
 """流程用例：Cowork 版 CC 销售引导（documents 源，直写对话），这份账套有科目表、客户 / 供应商没读到时（12-15 复现：人在 CC 里换了
 所选账套，CC 每拍报新账套的科目表、目录 30 分钟才报一次；以前判「主档好了」、不请电脑读，卡上说「正在读科目表」却没人在读，
 最长等 30 分钟）——复核卡一行等待原因（等电脑读账套）、不算跳过；服务端当场为这份账套排了一次按账套读；对方资料读回后
-（两个同税号客户档）卡片自己转成题卡，先问「客户编号」（同税号几个档每批必选）。
+（两个同税号客户档）卡片自己转成题卡，先问「选择客户」（同税号几个档每批必选）。
 
 造数据同 `cowork_cc_guide_docs_lib`（销售票、本对话账套 T.8），把 T.8 的账套资料换成只有科目表（同心跳只带了科目表）；
 页面打开以后约 75 秒，由跑流程这边把客户 / 供应商记回去（同电脑按账套读回那一处 `pool.put_facts`），看卡片自己转出题。
@@ -14,13 +14,14 @@ import threading
 import cowork_cc_guide_docs_lib as lib
 from cc_lib import JS, placed_case
 
-TITLE = "Cowork 版 CC 销售引导：有科目表没对方资料时当场请电脑读、复核卡列等待原因；读回后卡片自己转出「客户编号」题"
+TITLE = "Cowork 版 CC 销售引导：有科目表没对方资料时当场请电脑读、复核卡列等待原因；读回后卡片自己转出「选择客户」题"
 BUSINESS = "sales"
 PARTIES_BACK_AFTER = 75  # 秒：prepare 之后多久把客户 / 供应商记回去（同 wait-chart 的科目表）
 TWINS = [("ค025-001", "BIG C สาขาซอยประชุม", "00017"), ("ค025-002", "BIG C สาขาบางนา", "00023")]  # 编造
 # 采购版（`cowork_cc_guide_wait_parties_purchase.py`，12-15 主会话：采购方向逐入口补用例）：同一流程，读回的是两个同税号供应商档
 PARTY_LIST = {"sales": "reported_customers", "purchase": "reported_suppliers"}
-QUESTION = {"sales": "客户编号", "purchase": "供应商编号"}
+# 题名按提问重做（12-17）：多档题写「选择客户 / 选择供应商」（`choice.ask.*`），票、对方、管多久在题下一行
+QUESTION = {"sales": "选择客户", "purchase": "选择供应商"}
 
 
 def prepare(lab, manifest, business=BUSINESS):
