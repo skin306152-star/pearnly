@@ -195,7 +195,7 @@ class LineFlowTest(unittest.TestCase):
 
     def _express_to_direction(self):
         flow.start("U1", "tok")
-        self.tap("Express")
+        self.tap("company.connect.expressLocal")  # 本地 Express（12-16 改名，ELC）
         self.search("acme")
         self.tap("2")
         self.tap("intake.dir.sales")
