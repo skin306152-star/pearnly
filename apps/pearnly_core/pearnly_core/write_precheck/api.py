@@ -62,7 +62,15 @@ def card(company, doc_ids, hint="") -> dict:
 def _with_reasons(merged) -> None:
     """每个预选项带 ``why``：预选值的依据，按本轮语言（产品给了选项 ``note`` 用它，否则 ``guide.why.<类>.<来源>`` →
     ``guide.why.<来源>``，同引导卡）。网页待处理等照共用契约「预选没答照写」的出口，确认前卡上把它显示在推荐项下（12-04 ②）。"""
+    from pearnly_core.express_rules.push.question_context import detail
+
     for item in contracts.items_of(merged):
+        if item.get("context"):
+            # 题下那一行与原件（提问重做 12-16）：对方 · 数量 × 单价 · 管多久，各入口同一句
+            item["detail"] = detail(item["context"], str(item.get("kind") or ""), lambda key: str(_(key)))
+            original = str((item["context"].get("doc") or {}).get("original") or "")
+            if original:
+                item["original"] = {"url": original, "label": str(_("intake.nav.original"))}
         if item.get("state") != contracts.PROPOSED or not item.get("value"):
             continue
         option = next((row for row in item.get("options") or () if str(row.get("code") or "") == str(item["value"])), {})

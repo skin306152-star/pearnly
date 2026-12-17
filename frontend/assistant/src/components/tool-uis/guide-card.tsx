@@ -44,6 +44,10 @@ export type GuideQuestion = {
   docs?: string[];
   /** 大列表题：「其他」去服务端搜这一类（科目 / 物料 / 对方…，`write_precheck.api.search`），选中交编码 */
   search?: string;
+  /** 题下那一行（提问重做 12-16，服务端按本轮语言给）：对方 · 这一行「数量 × 单价」· 管多久 */
+  detail?: string;
+  /** 原件地址与说法（服务端给） */
+  original?: { url: string; label: string };
 };
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
 /** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
@@ -187,7 +191,11 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       question: question.title || label,
       header: question.title || label,
       options,
-      ...(question.title && label && !(same && count <= 1) ? { subtitle: count > 1 ? guide.documents(label, count) : label } : {}),
+      required: true,  // 写账要人选的题必选、不出「跳过」（提问重做 12-16 用户）
+      ...((question.title && label && !(same && count <= 1)) || question.detail
+        ? { subtitle: [question.title && label && !(same && count <= 1) ? (count > 1 ? guide.documents(label, count) : label) : "",
+          question.detail ?? ""].filter(Boolean).join(" · ") } : {}),
+      ...(question.original?.url ? { original: question.original } : {}),
       ...(question.search && company ? { search: { company, doc_id: question.docs?.[0] ?? "", kind: question.search } } : {}),
       ...(question.free || (question.search && company) ? {} : { noOther: true }),
     };
