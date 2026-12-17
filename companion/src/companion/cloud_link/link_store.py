@@ -85,6 +85,8 @@ class CloudLink:
     # 云端那份 CC 报过状态没有（11-30）：没报过的连接，第一次连接直接就是安装连接（不先建平常会话）。
     # None = 1.12.30 之前的版本建的连接（文件里没有这一项；桥据隧道盘有没有放过安装文件判断装过没有）；1.12.30 起新建的连接写明 false
     cloud_seen: Optional[bool] = None
+    # 用户选的服务商登录程序（本机 exe 的完整路径，12-17 用户：连接弹窗选登录程序代替手填地址）；旧文件没有这一项
+    program: str = ""
 
     @property
     def device_name(self) -> str:
@@ -105,6 +107,8 @@ class CloudLink:
             raw["halted"] = self.halted
         if self.cloud_seen is not None:
             raw["cloud_seen"] = bool(self.cloud_seen)
+        if self.program:
+            raw["program"] = self.program
         return raw
 
     @classmethod
@@ -131,7 +135,8 @@ class CloudLink:
                    host_name=_label(raw.get("host_name")), via=_label(raw.get("via")), members=tuple(members),
                    tunnel_drive=_drive(raw.get("tunnel_drive")),
                    halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
-                   cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None)
+                   cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None,
+                   program=_program(raw.get("program")))
 
 
 def _account(user, domain) -> str:
@@ -142,6 +147,12 @@ def _account(user, domain) -> str:
 def _label(value) -> str:
     """电脑名一类的显示名：去掉控制字符，截到 60 个字符。"""
     return "".join(ch for ch in str(value or "") if ch >= " " and ch != "\x7f").strip()[:_NAME_LIMIT]
+
+
+def _program(value) -> str:
+    """登录程序路径：只收 .exe、不超过 260 字；不合规当没有。"""
+    text = str(value or "").strip() if isinstance(value, str) else ""
+    return text if text.lower().endswith(".exe") and len(text) <= 260 and "\n" not in text else ""
 
 
 def _drive(value) -> str:
@@ -206,7 +217,8 @@ class LinkStore:
 
     # ── 连接本身 ────────────────────────────────────────────────────────────────
 
-    def save_link(self, *, host: str, port, user: str, domain: str = "", host_name: str = "", via: str = "") -> CloudLink:
+    def save_link(self, *, host: str, port, user: str, domain: str = "", host_name: str = "", via: str = "",
+                  program: str = "") -> CloudLink:
         """新建或改一条云端连接（主机、端口、用户名、域、云端主机名、经哪台电脑）。新建时为云端那台电脑生成一把设备密钥；
         改的时候设备密钥与已登记的令牌照旧。已有另一台主机的连接时抛 :class:`LinkStoreError`（一个桥最多一条）。"""
         try:
@@ -223,10 +235,11 @@ class LinkStore:
 
                 link = CloudLink(host=host, port=port, user=user, domain=domain,
                                  device_cipher=self._protector.protect(new_device_key()),
-                                 host_name=_label(host_name), via=_label(via), cloud_seen=False)
+                                 host_name=_label(host_name), via=_label(via), cloud_seen=False, program=_program(program))
             else:
                 link = replace(current, port=port, user=user, domain=domain,
-                               host_name=_label(host_name) or current.host_name, via=_label(via) or current.via)
+                               host_name=_label(host_name) or current.host_name, via=_label(via) or current.via,
+                               program=_program(program) or current.program)
             self._put(link)
         log.info("云端连接已保存 · 主机=%s", host)
         return link

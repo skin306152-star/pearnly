@@ -4,7 +4,9 @@ r"""桥与云端那份 CC 之间 ``ctl\`` 里的状态 / 命令文件（第二�
     members.json     桥 → 云端  这台云端电脑在哪些站点登记、走哪种通道（不含令牌）
     status.json      云端 → 桥  云端 CC 的版本、成员是否就绪、找到的数据目录与账套数
     rescan.json      桥 → 云端  「重新查找」
-    add-place.json   桥 → 云端  手填一个数据目录
+    add-place.json   桥 → 云端  添加一个数据目录（弹窗里点选或手填）
+    browse.json      桥 → 云端  「添加文件夹」弹窗要看的一层目录（空 = 盘符；结果随 status.json 的 ``browse`` 回，同一编号）
+    remove-place.json 桥 → 云端 移除一个数据目录（同本地 Express 文件夹行的移除）
     uninstall.json   桥 → 云端  「断开」时请云端删我们装的东西（段 ③，``cloud_self.handle_uninstall``）
     uninstalled.json 云端 → 桥  上一条的回执（同一编号：``{code, dir, link}``）
 
@@ -36,10 +38,15 @@ MEMBERS_FILE = "members.json"
 STATUS_FILE = "status.json"
 RESCAN_FILE = "rescan.json"
 ADD_PLACE_FILE = "add-place.json"
+BROWSE_FILE = "browse.json"
+REMOVE_PLACE_FILE = "remove-place.json"
 UNINSTALL_FILE = "uninstall.json"
 UNINSTALLED_FILE = "uninstalled.json"
 KINDS = {"members": MEMBERS_FILE, "status": STATUS_FILE, "rescan": RESCAN_FILE, "add_place": ADD_PLACE_FILE,
-         "uninstall": UNINSTALL_FILE, "uninstalled": UNINSTALLED_FILE}
+         "uninstall": UNINSTALL_FILE, "uninstalled": UNINSTALLED_FILE, "browse": BROWSE_FILE,
+         "remove_place": REMOVE_PLACE_FILE}
+# 桥发给云端、云端照编号做一次的命令种类（``cloud_side.take_commands`` 按这个顺序读）
+COMMANDS = ("rescan", "add_place", "browse", "remove_place")
 FILES = tuple(KINDS.values())
 
 # 原因码

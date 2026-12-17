@@ -94,8 +94,16 @@ REFUSED = json.dumps({"ok": False, "refused": True})
 # 弹窗里填的 password，没填就用本机存的（没存回 password_required），不再弹原生小窗；带 ``inline: true`` 的
 # cloud_operator_authorize（「代录登录」）收 username / password；cloud_status 带 remembered / reason；cloud_rescan /
 # cloud_add_place（D4）。不带 inline 的旧页面照旧弹原生小窗、页面交的密码一概不看。
+# 连接弹窗选服务商登录程序（12-17 用户）不进 FEATURES（没连云端的电脑 state() 要与没有云端功能的版本逐字节相同）：页面看
+# cloud_prefill 带不带 ``program`` 判断（cloud_pick_program 弹原生选文件框、启动它一次，盯本机 Session.rdp 出现 / 变了就通知页面）；
+# 旧桌面版的 cloud_prefill 没有这一项，页面照旧手填地址。
 FEATURES = ("company_folders", "devices", "sites", "express_places", "operator", "mrerp_login", "place_channels",
             "mrerp_login_inline", "connect_dialog")
+# 选了登录程序后盯 Session.rdp 多久（秒）：用户在服务商程序里登录一次要时间；每 2 秒看一次文件时刻
+PROGRAM_WATCH = 900.0
+PROGRAM_WATCH_MS = 2000
+# 「添加文件夹」弹窗等云端回一层目录最多这么久（秒）
+BROWSE_WAIT = 20.0
 
 
 # 段 ③ a 首次自动安装：连上后最多等多久（秒）、起安装连接后最多等配对多久（秒）、轮询间隔（毫秒）
@@ -195,6 +203,12 @@ class TomoBridge(QObject):
         self._set_lang = set_lang
         # pick(标题, 从哪打开) → 选好的文件夹（没选是空串）：默认在本进程弹（以窗口为父）；托盘里经窗口进程弹（WindowHost.pick）
         self._pick = pick or (lambda title, start: QFileDialog.getExistingDirectory(self._window(), title, start))
+        # 选服务商登录程序（只收 .exe）：同上在本进程以窗口为父弹原生选文件框；测试注入
+        self._pick_program = lambda start: QFileDialog.getOpenFileName(self._window(), "", start, "*.exe")[0]
+        self._launch_program = _launch_program
+        self._cloud_program = ""   # 这次在连接弹窗里选的登录程序（完整路径）；连上时存进连接记录
+        self._program_watch = 0    # 盯 Session.rdp 的轮次（换了一轮旧的计时器自己停）
+        self._browse_wait = None   # 「添加文件夹」弹窗在等的那一层目录：(编号, 截止时刻)
         # ask_login(界面语言, 标题词条, 预填用户名) → (用户名, 密码) 或 None：默认在本进程弹（以窗口为父、置前）；托盘里经窗口进程弹
         # （WindowHost.login）。要人输账号密码的原生小窗都走它
         self._ask_login = ask_login or (lambda lang, title_key, user: _local_login(self._window(), lang, title_key, user))
@@ -376,13 +390,13 @@ class TomoBridge(QObject):
             return self._cloud_pending()
         if method == "cloud_token":
             return self._cloud_token(args)
-        if method in ("cloud_prefill", "cloud_connect", "cloud_disconnect", "cloud_forget", "cloud_status"):
+        if method in ("cloud_prefill", "cloud_pick_program", "cloud_connect", "cloud_disconnect", "cloud_forget", "cloud_status"):
             return self._cloud_settings(method, args, lang)
         if method in ("cloud_operator_authorize", "cloud_operator_forget"):
             return self._cloud_operator(method, args, lang)
         if method in ("cloud_pair_begin", "cloud_pair_status"):
             return self._cloud_pair(method, lang)
-        if method in ("cloud_rescan", "cloud_add_place"):
+        if method in ("cloud_rescan", "cloud_add_place", "cloud_browse", "cloud_remove_place"):
             return self._cloud_command(method, args)
         if method == "window":
             # 对话页画的标题栏（同 Claude 桌面端）：最小化 / 最大化 / 关闭 / 拖动 / 缩放（gui_tomo.TomoWindow.window_action）
@@ -530,14 +544,23 @@ class TomoBridge(QObject):
         host = self._cloud_host
         if host is None or not getattr(host, "running", False):
             return {"ok": False, "code": "not_running"}
+        kind = {"cloud_rescan": "rescan", "cloud_add_place": "add_place", "cloud_browse": "browse",
+                "cloud_remove_place": "remove_place"}[method]
+        if kind in ("browse", "remove_place") and getattr(host, "cloud_state", None) is None:
+            # 「添加文件夹」弹窗看目录、文件夹行移除（12-17）：云端那份 CC 没报过状态时不发（弹窗照未就绪显示，不拿旧结果冒充现状）
+            return {"ok": False, "code": "not_ready"}
         payload = {}
-        if method == "cloud_add_place":
+        if kind in ("add_place", "browse", "remove_place"):
             path = str(args.get("path") or "").strip()
-            if not path or len(path) > 260:
+            if (kind != "browse" and not path) or len(path) > 260:
                 return {"ok": False, "code": "invalid"}
             payload = {"path": path}
         try:
-            item_id = host.request("rescan" if method == "cloud_rescan" else "add_place", payload)
+            item_id = host.request(kind, payload)
+            if kind == "browse":
+                # 等云端回这一层最多 BROWSE_WAIT 秒：到点没回，cloud_status 按 timeout 回给弹窗（页面不自己计时）
+                self._browse_wait = (item_id, time.monotonic() + BROWSE_WAIT)
+                self._later(int(BROWSE_WAIT * 1000) + 200, self.changed.emit)
         except Exception as exc:
             log.info("发云端命令失败：%s", type(exc).__name__)
             return {"ok": False, "code": "not_running"}
@@ -912,7 +935,9 @@ class TomoBridge(QObject):
         from .cloud_link import settings_link
 
         if method == "cloud_prefill":
-            return settings_link.prefill(self._cloud_links(), self._session_rdp())
+            return settings_link.prefill(self._cloud_links(), self._session_rdp(), self._cloud_program)
+        if method == "cloud_pick_program":
+            return self._cloud_pick_program()
         if method == "cloud_status":
             host = self._cloud_host
             result = settings_link.status(self._cloud_links(), self._cloud_session(),
@@ -920,6 +945,7 @@ class TomoBridge(QObject):
                                           halted=self._cloud_halted if host is None else None)
             if self._cloud_package_code:
                 result["package"] = self._cloud_package_code
+            self._browse_timed_out(result)
             # 「删除连接」（cloud_forget，11-28 用户：断开只断开，「重新登录」仍免输；删凭据是单独的明确动作）：cloud_disconnect
             # 只停连接、留着连接记录与已存密码（启动不自动连）；cloud_forget 停连接并删连接记录、远程桌面密码与实操登录。
             # 同其它云端动作不进 FEATURES，页面看这一项决定出不出「删除连接」
@@ -994,6 +1020,68 @@ class TomoBridge(QObject):
         for marks in (self._auto_install_tried, self._retry_by_person, self._install_blocked, self._install_logoff):
             marks.difference_update(names)
 
+    def _browse_timed_out(self, result: dict) -> None:
+        """「添加文件夹」弹窗等的那一层目录到点没回（云端那份 CC 旧版不认这条命令、云端卡住）：回包里换成 ``timeout``。"""
+        waiting = getattr(self, "_browse_wait", None)
+        cloud = result.get("cloud") if isinstance(result.get("cloud"), dict) else None
+        if not waiting or cloud is None:
+            return
+        item_id, deadline = waiting
+        if (cloud.get("browse") or {}).get("id") == item_id:
+            self._browse_wait = None
+        elif time.monotonic() >= deadline:
+            cloud["browse"] = {"id": item_id, "code": "timeout", "path": "", "entries": []}
+
+    def _cloud_pick_program(self) -> dict:
+        """（界面线程）连接弹窗「选择… / 更换…」：弹原生选文件框选服务商日常用的登录程序（只收 .exe），启动它一次（不拆、不解密、
+        不传任何参数），再盯本机 ``Session.rdp``：出现或变了就通知页面重取预填（地址 / 端口 / 域从它读）。页面交来的路径一概不看。"""
+        from pathlib import PureWindowsPath
+
+        current = self._cloud_program or next((link.program for link in getattr(self._cloud_links(), "links", None) or ()
+                                               if getattr(link, "program", "")), "")
+        start = str(PureWindowsPath(current).parent) if current else ""
+        picked = str(self._pick_program(start) or "")
+        if not picked:
+            return {"ok": False, "cancelled": True}
+        if not picked.lower().endswith(".exe") or len(picked) > 260:
+            return {"ok": False, "code": "invalid"}
+        self._cloud_program = picked
+        before = self._rdp_stamp()
+        started = False
+        try:
+            started = bool(self._launch_program(picked))
+        except Exception as exc:   # noqa: BLE001 - 起不来照样记下选择，页面照 rdp 有没有显示
+            log.info("启动登录程序失败：%s", type(exc).__name__)
+        log.info("云端登录程序已选 · 已启动=%s", started)
+        self._watch_session_rdp(before)
+        self.changed.emit()
+        return {"ok": True, "program": PureWindowsPath(picked).name, "started": started}
+
+    def _rdp_stamp(self) -> tuple:
+        path = self._session_rdp()
+        try:
+            return (str(path), path.stat().st_mtime_ns) if path is not None else ("", 0)
+        except OSError:
+            return ("", 0)
+
+    def _watch_session_rdp(self, before: tuple) -> None:
+        """（界面线程）每 :data:`PROGRAM_WATCH_MS` 看一次 Session.rdp，出现 / 变了就 ``changed``（页面重取预填）并停；最多
+        :data:`PROGRAM_WATCH` 秒。"""
+        self._program_watch += 1
+        round_no, deadline = self._program_watch, time.monotonic() + PROGRAM_WATCH
+
+        def check() -> None:
+            if round_no != self._program_watch:
+                return
+            if self._rdp_stamp() != before:
+                log.info("Session.rdp 已出现或更新")
+                self.changed.emit()
+                return
+            if time.monotonic() < deadline:
+                self._later(PROGRAM_WATCH_MS, check)
+
+        self._later(PROGRAM_WATCH_MS, check)
+
     def _cloud_connect(self, settings_link, args: dict, lang: str) -> dict:
         """连接 / 重新登录。新页面（``inline``）：密码在弹窗里填，带了就用，没带就用本机存的（没存回 ``password_required``）；
         旧页面：弹原生小窗收账号和密码。"""
@@ -1016,13 +1104,13 @@ class TomoBridge(QObject):
                 return {"ok": False, "cancelled": True}
             user, password = found
             found = None
-        store, session_rdp, via = self._cloud_links(), self._session_rdp(), self._device_name()
+        store, session_rdp, via, program = self._cloud_links(), self._session_rdp(), self._device_name(), self._cloud_program
 
         def work() -> dict:
             nonlocal password
             try:
                 return settings_link.connect(store, new_store=self._cloud_new, session_rdp=session_rdp, host=host,
-                                             port=port, user=user, password=password, via=via)
+                                             port=port, user=user, password=password, via=via, program=program)
             finally:
                 password = ""
 
@@ -1261,6 +1349,20 @@ class TomoBridge(QObject):
     def shutdown(self) -> None:
         self._stop_cloud_host()
         self._probes.shutdown()
+
+
+def _launch_program(path: str) -> bool:
+    """启动服务商登录程序一次（参数列表、不经 shell、工作目录是它自己的文件夹，与 CC 脱离）。不是 Windows 回 False。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    if sys.platform != "win32" or not Path(path).is_file():
+        return False
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([path], cwd=str(Path(path).parent), close_fds=True, creationflags=flags,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
 
 
 def _cloud_store():

@@ -116,7 +116,8 @@ def test_status_is_sealed_with_the_session_and_rewritten_only_when_it_changes(tm
     path = link.ctl_dir / ctl_files.STATUS_FILE
     assert cloud_books.write_status(link, load=lambda: None, payload_of=payload) is True
     got = ctl_files.open_(path.read_bytes(), link.session, "status")[1]
-    assert got == {"version": "1.12.26", "members": "ready", "places": places, "scan": "", "scanned_at": 0, "add": {}}
+    assert got == {"version": "1.12.26", "members": "ready", "places": places, "scan": "", "scanned_at": 0, "add": {},
+                   "browse": {}}
     path.unlink()   # 桥读走了
     assert cloud_books.write_status(link, load=lambda: None, payload_of=payload) is False
     places.append({"path": "E:\\x", "ledgers": 1})
@@ -184,7 +185,7 @@ def test_the_bridge_reads_the_cloud_status_and_shows_places(tmp_path):
     shown = settings_link.status(_saved(tmp_path), None, host.cloud_state)
     assert shown["places"] == [{"path": ROOT, "ledgers": 12}]
     assert shown["cloud"] == {"version": "1.12.26", "members": "ready", "scan": "found", "scanned_at": 1,
-                              "add": {"id": "a" * 32, "code": "ok"}}
+                              "add": {"id": "a" * 32, "code": "ok"}, "browse": {}}
     (host.ctl_dir / ctl_files.STATUS_FILE).write_bytes(ctl_files.seal(protocol.new_session(), "status", {}))
     assert host.pump_state() is False and host.cloud_state == status   # 旧会话的不认
     host.stop()
@@ -231,3 +232,98 @@ def test_bridge_command_actions(tmp_path):
     assert bridge._cloud_command("cloud_add_place", {"path": " " + ROOT + " "}) == {"ok": True, "id": "i"}
     assert bridge._cloud_command("cloud_add_place", {"path": "x" * 300}) == {"ok": False, "code": "invalid"}
     assert sent == [("rescan", {}), ("rescan", {}), ("add_place", {"path": ROOT})]
+
+
+# ── 「添加文件夹」弹窗：在云端主机上点选（12-17 用户）、文件夹行移除 ─────────────
+
+def test_browse_lists_local_drives_then_folders_with_ledger_counts_and_skips_system_folders(tmp_path):
+    link = _link(tmp_path)
+    code = cloud_books.browse(link, "", "a" * 32, drives=lambda: ["C:\\", "D:\\"])
+    assert code == "ok" and link.browse_result == {"id": "a" * 32, "code": "ok", "path": "",
+                                                   "entries": [{"name": "C:", "path": "C:\\", "ledgers": None},
+                                                               {"name": "D:", "path": "D:\\", "ledgers": None}]}
+    tree = {"D:\\CLOUDUSER01": ["ExpressI-Cloud", "Windows", "$tmp", "notes.txt", "Docs"]}
+    dirs = {"D:\\CLOUDUSER01", ROOT, "D:\\CLOUDUSER01\\Windows", "D:\\CLOUDUSER01\\$tmp", "D:\\CLOUDUSER01\\Docs"}
+    code = cloud_books.browse(link, "D:\\CLOUDUSER01\\", "b" * 32, listdir=lambda p: tree[p], is_dir=lambda p: p in dirs,
+                              is_root=lambda p: p == ROOT, ledgers=lambda p: 16)
+    assert code == "ok" and link.browse_result["path"] == "D:\\CLOUDUSER01"
+    assert link.browse_result["entries"] == [{"name": "Docs", "path": "D:\\CLOUDUSER01\\Docs", "ledgers": None},
+                                             {"name": "ExpressI-Cloud", "path": ROOT, "ledgers": 16}]
+
+
+def test_browse_refuses_client_drives_and_missing_folders(tmp_path):
+    link = _link(tmp_path)
+    assert cloud_books.browse(link, "\\\\tsclient\\C", "c" * 32, listdir=lambda p: pytest.fail("listed")) == "not_allowed"
+    assert cloud_books.browse(link, "D:\\gone", "d" * 32, is_dir=lambda p: False) == "bad_path"
+    assert link.browse_result == {"id": "d" * 32, "code": "bad_path", "path": "D:\\gone", "entries": []}
+
+
+def test_browse_marks_more_instead_of_cutting_silently(tmp_path):
+    link = _link(tmp_path)
+    names = [f"F{i:04d}" for i in range(cloud_books.BROWSE_MAX + 5)]
+    cloud_books.browse(link, "D:\\x", "e" * 32, listdir=lambda p: names, is_dir=lambda p: True, is_root=lambda p: False)
+    assert len(link.browse_result["entries"]) == cloud_books.BROWSE_MAX and link.browse_result["more"] is True
+
+
+def test_remove_place_keeps_the_rest_and_never_removes_the_last(tmp_path, monkeypatch):
+    from companion import express_machine
+
+    link = _link(tmp_path)
+    other = "D:\\CLOUDUSER01\\ExpressI-2569"
+    roots = [ROOT, other]
+    monkeypatch.setattr(express_machine, "machine_roots", lambda store: list(roots))
+    applied = []
+    monkeypatch.setattr(cloud_books, "_apply", lambda load, left, link, sync=None: applied.append(left) or "ready")
+    load = lambda: SimpleNamespace(profiles=())  # noqa: E731
+    assert cloud_books.remove_place(link, other.lower() + "\\", load=load) == "ok" and applied == [[ROOT]]
+    roots[:] = [ROOT]
+    assert cloud_books.remove_place(link, ROOT, load=load) == cloud_books.LAST_PLACE and len(applied) == 1
+    assert cloud_books.remove_place(link, "D:\\nope", load=load) == cloud_books.BAD_PATH
+
+
+def test_status_and_summary_carry_the_browse_result(tmp_path):
+    link = _link(tmp_path)
+    link.browse_result = {"id": "f" * 32, "code": "ok", "path": "D:\\", "entries": [{"name": "X", "path": "D:\\X", "ledgers": 3},
+                                                                                {"name": "bad"}]}
+    payload = cloud_books.status_payload(link, None, places_of=lambda store: [], version="1")
+    assert payload["browse"]["id"] == "f" * 32
+    shown = settings_link.cloud_summary(payload)["browse"]
+    assert shown == {"id": "f" * 32, "code": "ok", "path": "D:\\", "entries": [{"name": "X", "path": "D:\\X", "ledgers": 3}]}
+    assert settings_link.cloud_summary({"browse": {"code": "ok"}})["browse"] == {}
+
+
+def test_bridge_browse_and_remove_wait_for_the_cloud_cc(tmp_path):
+    from companion import tomo_bridge
+
+    bridge = tomo_bridge.TomoBridge.__new__(tomo_bridge.TomoBridge)
+    sent = []
+    bridge._cloud_step, bridge._later = "x", lambda ms, fn: None
+    bridge._cloud_host = SimpleNamespace(running=True, cloud_state=None,
+                                         request=lambda kind, payload: sent.append((kind, payload)) or "i")
+    assert bridge._cloud_command("cloud_browse", {"path": ""}) == {"ok": False, "code": "not_ready"}
+    assert bridge._cloud_command("cloud_remove_place", {"path": ROOT}) == {"ok": False, "code": "not_ready"}
+    bridge._cloud_host.cloud_state = {"version": "1"}
+    assert bridge._cloud_command("cloud_browse", {"path": ""}) == {"ok": True, "id": "i"}
+    assert bridge._cloud_command("cloud_remove_place", {"path": ""}) == {"ok": False, "code": "invalid"}
+    assert bridge._cloud_command("cloud_remove_place", {"path": ROOT}) == {"ok": True, "id": "i"}
+    assert sent == [("browse", {"path": ""}), ("remove_place", {"path": ROOT})]
+
+
+def test_a_browse_the_cloud_never_answers_turns_into_a_timeout_for_the_dialog(monkeypatch):
+    from companion import tomo_bridge
+
+    bridge = tomo_bridge.TomoBridge.__new__(tomo_bridge.TomoBridge)
+    clock = [100.0]
+    monkeypatch.setattr(tomo_bridge.time, "monotonic", lambda: clock[0])
+    bridge._cloud_step, bridge._later = "", lambda ms, fn: None
+    bridge._cloud_host = SimpleNamespace(running=True, cloud_state={"version": "1"}, request=lambda kind, payload: "id-9")
+    assert bridge._cloud_command("cloud_browse", {"path": "D:\\"})["id"] == "id-9"
+    result = {"cloud": {"browse": {}}}
+    bridge._browse_timed_out(result)
+    assert result["cloud"]["browse"] == {}   # 还没到点
+    clock[0] += tomo_bridge.BROWSE_WAIT + 1
+    bridge._browse_timed_out(result)
+    assert result["cloud"]["browse"] == {"id": "id-9", "code": "timeout", "path": "", "entries": []}
+    answered = {"cloud": {"browse": {"id": "id-9", "code": "ok", "path": "D:\\", "entries": []}}}
+    bridge._browse_timed_out(answered)
+    assert answered["cloud"]["browse"]["code"] == "ok" and bridge._browse_wait is None

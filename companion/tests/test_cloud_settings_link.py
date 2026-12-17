@@ -83,22 +83,25 @@ def _connect(tmp_path, store=None, **fields):
 
 def test_prefill_reads_only_the_address_from_session_rdp_and_never_a_password(tmp_path):
     found = settings_link.prefill(None, _session_file(tmp_path))
-    assert found == {"ok": True, "host": HOST, "port": 3390, "user": ""}
+    assert found == {"ok": True, "host": HOST, "port": 3390, "user": "", "domain": "example", "program": "", "rdp": True}
     text = json.dumps(found)
     assert "SECRET" not in text and "D08C9DDF" not in text and "password" not in text
 
 
 def test_prefill_without_anything_is_empty(tmp_path):
-    assert settings_link.prefill(None, None) == {"ok": True, "host": "", "port": 3389, "user": ""}
+    assert settings_link.prefill(None, None) == {"ok": True, "host": "", "port": 3389, "user": "", "domain": "", "program": "",
+                                                 "rdp": False}
     broken = tmp_path / "Session.rdp"
     broken.write_bytes(b"domain:s:corp\n")
-    assert settings_link.prefill(_store(tmp_path), broken) == {"ok": True, "host": "", "port": 3389, "user": ""}
+    assert settings_link.prefill(_store(tmp_path), broken) == {"ok": True, "host": "", "port": 3389, "user": "", "domain": "",
+                                                               "program": "", "rdp": False}
 
 
 def test_prefill_prefers_the_saved_link_and_still_has_no_password(tmp_path, vault):
     _connect(tmp_path)
     found = settings_link.prefill(_store(tmp_path), None)
-    assert found == {"ok": True, "host": HOST, "port": 3390, "user": "CLOUDUSER-01"}
+    assert found == {"ok": True, "host": HOST, "port": 3390, "user": "CLOUDUSER-01", "domain": "example", "program": "",
+                     "rdp": False}
     assert PASSWORD not in json.dumps(found)
 
 
@@ -251,7 +254,8 @@ def test_bridge_state_stays_byte_identical_and_no_file_without_a_cloud_link(tmp_
                            "window": {"frameless": True}, "features": list(FEATURES)}, ensure_ascii=False)
     assert bridge.state() == expected
     assert "cloud" not in " ".join(FEATURES)
-    assert json.loads(bridge.call("cloud_prefill", "{}")) == {"ok": True, "host": "", "port": 3389, "user": ""}
+    assert json.loads(bridge.call("cloud_prefill", "{}")) == {"ok": True, "host": "", "port": 3389, "user": "", "domain": "",
+                                                              "program": "", "rdp": False}
     assert json.loads(bridge.call("cloud_status", "{}")) == {"ok": True, "link": None, "state": "idle", "places": [],
                                                               "forget": True, "operator_remembered": False}
     assert _wait(bridge, bridge.call("cloud_disconnect", "{}")) == {"ok": True}
@@ -264,7 +268,8 @@ def test_bridge_connect_status_disconnect_round_trip(tmp_path, vault):
     holder = {"rdp": _session_file(tmp_path), "login": ("CLOUDUSER-01", PASSWORD)}
     bridge = _bridge(tmp_path, holder)
     prefill = bridge.call("cloud_prefill", "{}")
-    assert json.loads(prefill) == {"ok": True, "host": HOST, "port": 3390, "user": ""}
+    assert json.loads(prefill) == {"ok": True, "host": HOST, "port": 3390, "user": "", "domain": "example", "program": "",
+                                   "rdp": True}
     # 页面就算带了密码也不看：账号密码只从原生小窗来，页面上的账号只作预填
     args = {"host": HOST, "port": 3390, "user": "CLOUDUSER-01", "password": "typed-in-page", "lang": "th"}
     reply = bridge.call("cloud_connect", json.dumps(args))
@@ -330,3 +335,41 @@ def test_the_cloud_account_window_goes_through_the_bridge_ask_login_with_its_own
     params = inspect.signature(tomo_bridge.TomoBridge.__init__).parameters
     assert "ask_express_login" not in params and list(params).count("ask_login") == 1
     assert len(i18n._M["cloud_login_title"]) == 4
+
+
+def test_the_chosen_sign_in_program_is_saved_with_the_link_and_shown_by_name(tmp_path, vault):
+    """12-17 用户：连接弹窗选服务商登录程序；连接记录记完整路径，预填只给文件名与有没有 Session.rdp。"""
+    store = _store(tmp_path)
+    program = "C:\\Users\\u\\Desktop\\TSplus-Client.exe"
+    assert settings_link.connect(store, new_store=lambda: store, session_rdp=None, host=HOST, port=3390, user="CLOUDUSER-01",
+                                 password=PASSWORD, program=program)["ok"] is True
+    assert store.get(HOST).program == program
+    assert _store(tmp_path).get(HOST).program == program   # 落盘再读回
+    found = settings_link.prefill(_store(tmp_path), None)
+    assert found["program"] == "TSplus-Client.exe" and found["rdp"] is False and found["host"] == HOST
+    assert settings_link.prefill(None, None, "D:\\x\\Login.exe")["program"] == "Login.exe"
+
+
+def test_pick_program_launches_it_once_and_tells_the_page_when_session_rdp_appears(tmp_path):
+    holder = {}
+    bridge = _bridge(tmp_path, holder)
+    later, launched, changed = [], [], []
+    bridge._later = lambda ms, fn: later.append(fn)
+    bridge.changed.connect(lambda: changed.append(1))
+    bridge._pick_program = lambda start: ""
+    assert json.loads(bridge.call("cloud_pick_program", "{}")) == {"ok": False, "cancelled": True}
+    bridge._pick_program = lambda start: "C:\\x\\notes.txt"
+    assert json.loads(bridge.call("cloud_pick_program", "{}")) == {"ok": False, "code": "invalid"}
+    bridge._pick_program = lambda start: "C:\\Tools\\TSplus-Client.exe"
+    bridge._launch_program = lambda path: launched.append(path) or True
+    assert json.loads(bridge.call("cloud_pick_program", "{}")) == {"ok": True, "program": "TSplus-Client.exe", "started": True}
+    assert launched == ["C:\\Tools\\TSplus-Client.exe"]
+    assert json.loads(bridge.call("cloud_prefill", "{}"))["program"] == "TSplus-Client.exe"
+    before = len(changed)
+    later.pop(0)()            # 还没有 Session.rdp：接着等
+    assert len(changed) == before and len(later) == 1
+    holder["rdp"] = _session_file(tmp_path)
+    later.pop(0)()            # 出现了：通知页面、不再看
+    assert len(changed) == before + 1 and later == []
+    found = json.loads(bridge.call("cloud_prefill", "{}"))
+    assert found["rdp"] is True and found["host"] == HOST and found["domain"] == "example"

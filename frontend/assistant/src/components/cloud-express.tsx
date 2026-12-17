@@ -13,9 +13,10 @@
 //   CloudPairing        — 云端安装命令块（兜底）：桥 cloud_pair_begin 回的一行命令、复制、剩余时间；过期「重新生成」；配好收起。
 // 密码只经本机桥交出，不存页面状态以外的地方、不进地址栏、不发服务端；关弹窗即丢。
 
-import { ChevronRightIcon, CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";
+import { ChevronRightIcon, CloudIcon, FolderIcon, MoreHorizontalIcon, XIcon } from "lucide-react";
 import { type FC, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   AlertDialog,
@@ -43,7 +44,12 @@ import { cn } from "@/lib/utils";
 
 export type CloudState = "idle" | "connecting" | "connected" | "login_failed" | "replaced";
 export type CloudPlace = { path: string; ledgers: number };
-export type CloudSummary = { version: string; members: string; scan: string; add: { id?: string; code?: string } };
+/** 云端那份 CC 回的「添加文件夹」弹窗那一层目录（12-17）：``ledgers`` 是数据根登记的账套数，不是数据根为 null */
+export type CloudEntry = { name: string; path: string; ledgers: number | null };
+export type CloudBrowse = { id: string; code: string; path: string; entries: CloudEntry[] };
+export type CloudSummary = {
+  version: string; members: string; scan: string; scannedAt: number; add: { id?: string; code?: string }; browse: CloudBrowse | null;
+};
 export type CloudStatus = {
   state: CloudState;
   link: { host: string; port: number; user: string; name?: string } | null;
@@ -80,7 +86,9 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
     .filter((item): item is CloudPlace => !!item && typeof item.path === "string" && !!item.path);
   const cloud = value.cloud && typeof value.cloud === "object"
     ? { version: String(value.cloud.version ?? ""), members: String(value.cloud.members ?? ""), scan: String(value.cloud.scan ?? ""),
-        add: value.cloud.add && typeof value.cloud.add === "object" ? value.cloud.add : {} }
+        scannedAt: Number((value.cloud as { scanned_at?: unknown }).scanned_at ?? 0) || 0,
+        add: value.cloud.add && typeof value.cloud.add === "object" ? value.cloud.add : {},
+        browse: browseOf((value.cloud as { browse?: unknown }).browse) }
     : null;
   return {
     state: states.includes(value.state as CloudState) ? (value.state as CloudState) : "idle",
@@ -93,6 +101,36 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
     installBlocked: value.install_blocked === true,
     installLogoff: value.install_logoff === true,
   };
+}
+
+function browseOf(raw: unknown): CloudBrowse | null {
+  const value = (raw ?? {}) as { id?: unknown; code?: unknown; path?: unknown; entries?: unknown };
+  if (typeof value.id !== "string" || !value.id) return null;
+  const entries = (Array.isArray(value.entries) ? value.entries : [])
+    .filter((item): item is CloudEntry => !!item && typeof item.path === "string" && !!item.path && typeof item.name === "string")
+    .map((item) => ({ name: item.name, path: item.path, ledgers: typeof item.ledgers === "number" ? item.ledgers : null }));
+  return { id: value.id, code: String(value.code ?? ""), path: String(value.path ?? ""), entries };
+}
+
+/** 云端主机上的两个路径是不是同一个（Windows：不分大小写、不计末尾的 \）。 */
+export const samePath = (a: string, b: string) =>
+  a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+
+/** 上一层（「D:\\X\\Y」→「D:\\X」，「D:\\X」→「D:\\」，盘符 → 空 = 列盘符）。 */
+export function parentPath(path: string): string {
+  const text = path.replace(/[\\/]+$/, "");
+  const cut = text.lastIndexOf("\\");
+  if (cut < 0) return "";
+  return cut === 2 && text[1] === ":" ? text.slice(0, 3) : text.slice(0, cut);
+}
+
+/** 面包屑：「D:\\X\\Y」→ [D:\\, D:\\X, D:\\X\\Y]。 */
+export function crumbsOf(path: string): { name: string; path: string }[] {
+  const parts = path.replace(/[\\/]+$/, "").split("\\").filter(Boolean);
+  return parts.map((name, index) => {
+    const joined = parts.slice(0, index + 1).join("\\");
+    return { name, path: index === 0 ? `${joined}\\` : joined };
+  });
 }
 
 /** 状态行：字 + 圆点颜色（同电脑列表的 cc-status-line）。登录失败写桥给的同一个原因（同连接弹窗，``loginReason``）。 */
@@ -171,6 +209,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   const [confirming, setConfirming] = useState(false);
   if (!status) return null;
   const { link, state, places, cloud } = status;
+  // 云端那份 CC 报过状态：浏览、移除文件夹才发得出去（没报过时桥回 not_ready）
+  const ready = state === "connected" && !!cloud;
   const line = cloudStatusLine(state, status.reason);
   // 桥替人装云端 CC 时在做哪一步（11-28 用户：等待时要知道在做什么）：只用官方 Spinner + 一行字
   const step = status.step ? (st.cloudStep as Record<string, string>)[status.step] ?? "" : "";
@@ -318,6 +358,19 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
               </Marquee>
               {place.ledgers >= 0 && <div className="text-muted-foreground text-caption">{st.ledgerCount(place.ledgers)}</div>}
             </div>
+            {/* 同本地 Express 文件夹行（12-17 用户）：移除后「添加文件夹」弹窗里它回到可选；只剩一个时不能移除 */}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={st.remove}
+              title={st.remove}
+              disabled={!ready || busy || places.length <= 1}
+              onClick={() => finish(api.call("cloud_remove_place", { path: place.path }))}
+              className="cc-tap"
+              data-slot="cc-cloud-express-remove-place"
+            >
+              <XIcon />
+            </Button>
           </div>
         ))}
         {!places.length && cloud?.members === "no_books" && (
@@ -443,8 +496,12 @@ export const CloudPairing: FC<{ api: Desktop; onDone: () => void }> = ({ api, on
  *  「连接」，结果写在弹窗里；记住了的密码不用再填（桥用存的）。旧桌面版不出密码框，桥弹原生小窗收。 */
 export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolean) => void }> = ({ api, onClose }) => {
   const inline = !!useDesktopFeatures().connectDialog;
+  // 新桌面版（cloud_prefill 带 program，12-17 用户）：地址不手填，选服务商登录程序，地址 / 端口 / 域读它留下的 Session.rdp；
+  // 旧桌面版没有这一项，照旧手填地址
+  const [byProgram, setByProgram] = useState(false);
   const [status] = useCloudStatus(api);
   const [address, setAddress] = useState("");
+  const [program, setProgram] = useState<{ name: string; rdp: boolean; domain: string }>({ name: "", rdp: false, domain: "" });
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [opUser, setOpUser] = useState("");
@@ -459,17 +516,33 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   const passwordInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let alive = true;
-    void api.call("cloud_prefill").then((raw) => {
-      const found = raw as unknown as { ok?: boolean; host?: string; port?: number; user?: string };
-      if (!alive || !found.ok) return;
-      // 人已经开始填了就不盖掉
-      setAddress((now) => now || addressOf(found.host ?? "", found.port));
-      setUser((now) => now || (found.user ?? ""));
-    });
+    const load = () =>
+      void api.call("cloud_prefill").then((raw) => {
+        const found = raw as unknown as {
+          ok?: boolean; host?: string; port?: number; user?: string; domain?: string; program?: string; rdp?: boolean;
+        };
+        if (!alive || !found.ok) return;
+        const fromProgram = typeof found.program === "string";
+        setByProgram(fromProgram);
+        if (fromProgram) {
+          // 地址只来自桥（已存的连接或 Session.rdp），选了程序、登录过一次后桥通知变了，这里重取
+          setAddress(addressOf(found.host ?? "", found.port));
+          setProgram({ name: found.program ?? "", rdp: found.rdp === true, domain: found.domain ?? "" });
+        } else {
+          // 人已经开始填了就不盖掉
+          setAddress((now) => now || addressOf(found.host ?? "", found.port));
+        }
+        setUser((now) => now || (found.user ?? ""));
+      });
+    load();
+    // 选了登录程序、在服务商程序里登录过一次后桥通知变了（Session.rdp 出现）：重取预填
+    const off = api.onChanged(load);
     return () => {
       alive = false;
+      off();
     };
   }, [api]);
+  const pickProgram = () => void api.call("cloud_pick_program");
   // 点了「连接」之后跟着会话：连上就关；登录失败 / 被别处登录挤下就把原因写在弹窗里
   const state = status?.state;
   useEffect(() => {
@@ -527,16 +600,39 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
         </DialogHeader>
         {/* 上半段远程连接、下半段 Express 登录，两个小标题对称（11-30 用户） */}
         {inline && <div className="text-body" data-slot="cc-cloud-express-remote-title">{st.remoteLink}</div>}
-        <Field>
-          <FieldLabel htmlFor="cc-cloud-express-address">{st.address}</FieldLabel>
-          <Input
-            id="cc-cloud-express-address"
-            value={address}
-            autoComplete="off"
-            onChange={(e) => setAddress(e.target.value)}
-            data-slot="cc-cloud-express-address"
-          />
-        </Field>
+        {byProgram ? (
+          <Field>
+            <FieldLabel htmlFor="cc-cloud-express-program">{st.loginProgram}</FieldLabel>
+            <div className="flex items-center gap-(--cc-space-8)">
+              <Input id="cc-cloud-express-program" value={program.name} readOnly className="min-w-0 flex-1"
+                data-slot="cc-cloud-express-program" />
+              <Button variant="outline" onClick={pickProgram} data-slot="cc-cloud-express-pick-program">
+                {program.name ? st.change : st.choose}
+              </Button>
+            </div>
+            {address ? (
+              <Marquee as="div" className="truncate text-muted-foreground text-caption" data-slot="cc-cloud-express-target">
+                {[address, program.domain].filter(Boolean).join(" · ")}
+              </Marquee>
+            ) : (
+              <span className="cc-status-line text-caption" data-status="attention" data-slot="cc-cloud-express-no-rdp">
+                <span className="cc-status-dot" />
+                {st.signInWithProgram}
+              </span>
+            )}
+          </Field>
+        ) : (
+          <Field>
+            <FieldLabel htmlFor="cc-cloud-express-address">{st.address}</FieldLabel>
+            <Input
+              id="cc-cloud-express-address"
+              value={address}
+              autoComplete="off"
+              onChange={(e) => setAddress(e.target.value)}
+              data-slot="cc-cloud-express-address"
+            />
+          </Field>
+        )}
         <Field>
           <FieldLabel htmlFor="cc-cloud-express-user">{st.username}</FieldLabel>
           <Input
@@ -598,13 +694,47 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
   );
 };
 
-/** 「添加文件夹…」：手填云端主机上的数据文件夹，云端那份 CC 去核；按编号等它回的结果（随 cloud_status），不对就写在弹窗里。 */
+/** 「添加文件夹…」（12-17 用户：从云端主机上点选，手填只兜底）：每次打开都请云端那份 CC 现列一层目录（不拿旧结果冒充现状），
+ *  先到自动找到的数据文件夹所在那层；数据文件夹带账套数，已添加的勾上且不能再选（按云端此刻报的数据文件夹判，移除了就回到可选）；
+ *  云端报来的数据文件夹 / 账套数 / 查找时刻变了就重列这一层。选中或手填后交云端核，按编号等它回结果。 */
 export const CloudAddPlace: FC<{ api: Desktop; onClose: () => void }> = ({ api, onClose }) => {
   const [status] = useCloudStatus(api);
+  const ready = status?.state === "connected" && !!status.cloud;
+  const places = status?.places ?? [];
+  const [at, setAt] = useState<string | null>(null);
+  const [asking, setAsking] = useState("");
+  const [listing, setListing] = useState<CloudBrowse | null>(null);
+  const [failed, setFailed] = useState("");
   const [path, setPath] = useState("");
   const [asked, setAsked] = useState("");
   const [error, setError] = useState("");
   const answer = status?.cloud?.add;
+  const browsed = status?.cloud?.browse;
+  const firstPlace = places[0]?.path ?? "";
+  useEffect(() => {
+    if (at === null && ready) setAt(firstPlace ? parentPath(firstPlace) : "");
+  }, [at, ready, firstPlace]);
+  // 云端这边变了（加 / 删数据文件夹、账套数、重新查找）就重列当前这一层
+  const changes = `${places.map((place) => `${place.path}:${place.ledgers}`).join("|")}|${status?.cloud?.scannedAt ?? 0}`;
+  useEffect(() => {
+    if (!ready || at === null) return;
+    let alive = true;
+    setFailed("");
+    void api.call("cloud_browse", { path: at }).then((result) => {
+      if (!alive) return;
+      if (result.ok && typeof result.id === "string") setAsking(result.id);
+      else setFailed(st.pathNotUsable);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, ready, at, changes]);
+  useEffect(() => {
+    if (!asking || browsed?.id !== asking) return;
+    setAsking("");
+    setListing(browsed);
+    setFailed(browsed.code === "ok" ? "" : addPlaceFailure(browsed.code));
+  }, [asking, browsed]);
   useEffect(() => {
     if (!asked || answer?.id !== asked) return;
     const failure = addPlaceFailure(String(answer.code ?? ""));
@@ -618,6 +748,9 @@ export const CloudAddPlace: FC<{ api: Desktop; onClose: () => void }> = ({ api, 
     if (!result.ok || typeof result.id !== "string") return setError(st.pathNotUsable);
     setAsked(result.id);
   };
+  const added = (entry: string) => places.find((place) => samePath(place.path, entry));
+  // 只显示这一层此刻的结果：换了一层、还没回来时不显示上一层的
+  const shown = listing && at !== null && samePath(listing.path, at) ? listing : null;
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent aria-describedby={undefined} data-slot="cc-cloud-add-place-dialog"
@@ -625,9 +758,73 @@ export const CloudAddPlace: FC<{ api: Desktop; onClose: () => void }> = ({ api, 
         <DialogHeader>
           <DialogTitle>{st.addFolder}</DialogTitle>
         </DialogHeader>
+        {!ready ? (
+          status?.state === "connected" ? (
+            <div className="flex items-center gap-(--cc-space-6) text-muted-foreground text-body" data-slot="cc-cloud-add-place-waiting">
+              <Spinner />
+              {st.cloudStep.finding}
+            </div>
+          ) : (
+            <span className="cc-status-line text-body" data-status="offline" data-slot="cc-cloud-add-place-offline">
+              <span className="cc-status-dot" />
+              {st.notConnected}
+            </span>
+          )
+        ) : (
+          <>
+            <nav className="flex min-w-0 flex-wrap items-center gap-(--cc-space-4) text-body" data-slot="cc-cloud-add-place-crumbs">
+              <Button variant="ghost" size="sm" onClick={() => setAt("")}>{st.cloudExpress}</Button>
+              {crumbsOf(at ?? "").map((crumb) => (
+                <span key={crumb.path} className="flex items-center gap-(--cc-space-4)">
+                  <ChevronRightIcon className="size-(--cc-icon-sm) text-muted-foreground" />
+                  <Button variant="ghost" size="sm" onClick={() => setAt(crumb.path)}>{crumb.name}</Button>
+                </span>
+              ))}
+            </nav>
+            <div className="max-h-(--cc-picker-list-h) overflow-y-auto rounded-md border" data-slot="cc-cloud-add-place-list">
+              {asking && !shown && (
+                <div className="flex items-center gap-(--cc-space-6) p-(--cc-space-12) text-muted-foreground text-body">
+                  <Spinner />
+                  {st.scanning}
+                </div>
+              )}
+              {failed && !asking && <p role="alert" className="p-(--cc-space-12) text-danger text-body">{failed}</p>}
+              {shown && !failed && !shown.entries.length && (
+                <p className="p-(--cc-space-12) text-muted-foreground text-body">{st.noFolders}</p>
+              )}
+              {shown && !failed && shown.entries.map((entry) => {
+                const done = added(entry.path);
+                const count = done ? done.ledgers : entry.ledgers;
+                const root = entry.ledgers !== null || !!done;
+                const picked = !done && samePath(path, entry.path);
+                return (
+                  <div data-marquee-host="" key={entry.path} className="cc-settings-row text-body" data-slot="cc-cloud-add-place-entry"
+                    data-added={done ? "" : undefined}>
+                    {root ? (
+                      <Checkbox checked={!!done || picked} disabled={!!done} aria-label={entry.name}
+                        onCheckedChange={(on) => setPath(on ? entry.path : "")} />
+                    ) : (
+                      <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
+                    )}
+                    <Button variant="ghost" className="h-auto min-w-0 flex-1 flex-col items-start" disabled={!!done}
+                      onClick={() => (root ? setPath(picked ? "" : entry.path) : setAt(entry.path))}>
+                      <Marquee as="div" className="max-w-full truncate" title={entry.path}>{entry.name}</Marquee>
+                      {count !== null && count >= 0 && <div className="text-muted-foreground text-caption">{st.ledgerCount(count)}</div>}
+                    </Button>
+                    {!root && (
+                      <Button variant="ghost" size="icon-sm" className="cc-tap" aria-label={entry.name} onClick={() => setAt(entry.path)}>
+                        <ChevronRightIcon />
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
         <Field>
           <FieldLabel htmlFor="cc-cloud-add-place-path">{st.path}</FieldLabel>
-          <Input id="cc-cloud-add-place-path" value={path} autoComplete="off" onChange={(e) => setPath(e.target.value)}
+          <Input id="cc-cloud-add-place-path" value={path} autoComplete="off" disabled={!ready} onChange={(e) => setPath(e.target.value)}
             data-slot="cc-cloud-add-place-path" />
         </Field>
         <DialogFooter>
@@ -636,7 +833,7 @@ export const CloudAddPlace: FC<{ api: Desktop; onClose: () => void }> = ({ api, 
           <Button variant="outline" onClick={onClose}>
             {t("cancel")}
           </Button>
-          <Button disabled={!!asked || !path.trim()} onClick={() => void submit()}>
+          <Button disabled={!ready || !!asked || !path.trim() || !!added(path.trim())} onClick={() => void submit()}>
             {st.addFolder}
           </Button>
         </DialogFooter>

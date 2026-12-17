@@ -136,13 +136,15 @@ class CloudExpressRow(unittest.TestCase):
         text = read(ROW)
         places = text.split("places.map((place) => (", 1)[1].split("))}", 1)[0]
         self.assertIn("st.ledgerCount(place.ledgers)", places)
-        self.assertNotIn("remove", places)
         # 第二车排版（12-16 / 12-17）：「重新查找」「添加文件夹…」在行上的动作组里（同本地那行），点行开合看文件夹（向右缩进一档）
         actions = text.split('data-slot="cc-cloud-express-actions"', 1)[1].split("</div>", 1)[0]
         self.assertIn('data-slot="cc-cloud-express-rescan"', actions)
         self.assertIn('data-slot="cc-cloud-express-add-place"', actions)
         self.assertIn('<CollapsibleContent data-slot="cc-cloud-express-places">', text)
         self.assertIn('className="cc-settings-row ps-(--cc-settings-indent) text-body"', text)
+        # 12-17 用户：同本地 Express 文件夹行，云端文件夹也能移除；只剩一个、云端没就绪时不能移除
+        self.assertIn('onClick={() => finish(api.call("cloud_remove_place", { path: place.path }))}', text)
+        self.assertIn("disabled={!ready || busy || places.length <= 1}", text)
 
     def test_address_helpers(self):
         text = read(ROW)
@@ -158,7 +160,7 @@ class CloudExpressRow(unittest.TestCase):
         self.assertIn('from "@/components/ui/dropdown-menu"', text)
         self.assertIn('from "@/components/ui/input"', text)
         self.assertNotRegex(text, r"<(button|input)(?=[\s>/])")
-        self.assertIn('import { ChevronRightIcon, CloudIcon, FolderIcon, MoreHorizontalIcon } from "lucide-react";', text)
+        self.assertIn('import { ChevronRightIcon, CloudIcon, FolderIcon, MoreHorizontalIcon, XIcon } from "lucide-react";', text)
         self.assertIn('from "@/components/ui/collapsible"', text)
 
     def test_new_words_have_four_languages(self):
@@ -393,3 +395,43 @@ class CloudInstallLogoff(unittest.TestCase):
                     'provider: "ต้องให้ผู้ให้บริการดำเนินการ", logoff: "ออกจากระบบคลาวด์ก่อน" },',
                     'provider: "プロバイダーの対応が必要", logoff: "クラウドからサインアウトしてください" },'):
             self.assertEqual(text.count(row), 1, row)
+
+
+class CloudConnectByProgram(unittest.TestCase):
+    """12-17 用户：连接弹窗「地址」换成「登录程序」，地址 / 端口 / 域读本机 Session.rdp；没有时不让填、提示先登录一次。"""
+
+    def test_new_desktops_pick_the_program_and_old_ones_keep_the_address_box(self):
+        text = read(ROW)
+        self.assertIn('const fromProgram = typeof found.program === "string";', text)
+        self.assertIn('api.call("cloud_pick_program")', text)
+        self.assertIn("{program.name ? st.change : st.choose}", text)
+        self.assertIn('data-slot="cc-cloud-express-address"', text)   # 旧桌面版照旧手填
+        no_rdp = text.split('data-slot="cc-cloud-express-no-rdp"', 1)[1].split("</span>\n            )}", 1)[0]
+        self.assertIn("{st.signInWithProgram}", no_rdp)
+        self.assertNotIn("type=\"number\"", text)   # 端口 / 域不让手填
+        self.assertIn("disabled={progress || !address.trim() || !user.trim()}", text)
+
+
+class CloudAddPlacePicker(unittest.TestCase):
+    """12-17 用户：「添加文件夹」从云端主机上点选；每次打开现取、已添加勾选不可选、移除后回到可选、云端变了跟着刷新。"""
+
+    def test_each_open_asks_the_cloud_and_never_shows_an_old_listing(self):
+        text = read(ROW)
+        dialog = text.split("export const CloudAddPlace", 1)[1]
+        self.assertIn('api.call("cloud_browse", { path: at })', dialog)
+        self.assertIn("const shown = listing && at !== null && samePath(listing.path, at) ? listing : null;", dialog)
+        self.assertIn("}, [api, ready, at, changes]);", dialog)   # 云端数据文件夹 / 账套数 / 查找时刻变了就重列
+        self.assertNotIn("localStorage", dialog)
+
+    def test_added_folders_are_ticked_and_disabled_from_the_live_places(self):
+        dialog = read(ROW).split("export const CloudAddPlace", 1)[1]
+        self.assertIn("const added = (entry: string) => places.find((place) => samePath(place.path, entry));", dialog)
+        self.assertIn("<Checkbox checked={!!done || picked} disabled={!!done}", dialog)
+        self.assertIn("!!added(path.trim())", dialog)
+
+    def test_not_ready_and_offline_use_existing_status_words(self):
+        dialog = read(ROW).split("export const CloudAddPlace", 1)[1]
+        self.assertIn("{st.cloudStep.finding}", dialog)
+        self.assertIn("{st.notConnected}", dialog)
+        self.assertIn("{st.scanning}", dialog)
+        self.assertIn("{st.noFolders}", dialog)
