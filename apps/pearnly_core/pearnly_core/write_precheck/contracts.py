@@ -27,7 +27,6 @@ from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pearnly_core.express_rules.contracts import codes as code_rules
-from pearnly_core.express_rules.push import new_item_negallow
 from pearnly_core.tax_documents.amounts import money
 
 # ── 业务分组（卡片上的顺序）──
@@ -108,6 +107,7 @@ KIND_GROUPS = {
 # party / new_party / account 按方向与归类键分组（见 group_of）；new_party = 新建对方那一题（G-A8：名称、税号、分店，类型与科目收起）
 KINDS = frozenset(KIND_GROUPS) | {"party", "new_party", "account"}
 NEW_ITEM = "__new__"  # 存货题「新建」的值（同写账规则 `express_rules.push.choices.NEW`）
+NEGALLOW = "negallow"  # 「新建」下面那个「允许负库存」勾选（同 `express_rules.push.new_item_negallow.KIND`）
 STOCK_ACCOUNT_PREFIX = "stock:"
 # 只管这一张单的类：改了不记住
 # 引导式录入：明细对不上怎么录、出库成本、新建对方 / 新物料（建档即定）都只管这一张，不记住（覆盖表 A7、A8、A10、A11）
@@ -514,8 +514,7 @@ def expand(card: Mapping[str, Any], answers: Iterable[Mapping[str, Any]]
         document = bool(one) or item["source"] == DOCUMENT
         # 存货题答「新建」时卡上紧跟的「允许负库存」勾选（12-17）：随这一题交来（``negallow`` Y / N），展开成同归类键的一项，
         # 产品按「配上同一批的新建」记（`new_item_negallow.split_answers`）
-        tick = new_item_negallow.answered(answer.get(new_item_negallow.KIND)) \
-            if item["kind"] == "item" and value == NEW_ITEM else ""
+        tick = _negallow_tick(answer) if item["kind"] == "item" and value == NEW_ITEM else ""
         for doc_id in ([one] if one else item["docs"]):
             row = {"kind": item["kind"], "subject": item["subject"], "value": value, "label": item["label"],
                    "remember": item["remember"] and not document}
@@ -523,9 +522,18 @@ def expand(card: Mapping[str, Any], answers: Iterable[Mapping[str, Any]]
                 row["document"] = True
             result.setdefault(doc_id, []).append(row)
             if tick:
-                result[doc_id].append({"kind": new_item_negallow.KIND, "subject": item["subject"], "value": tick,
+                result[doc_id].append({"kind": NEGALLOW, "subject": item["subject"], "value": tick,
                                        "label": item["label"], "remember": True})
     return result, errors
+
+
+def _negallow_tick(answer) -> str:
+    """答案上带的「允许负库存」勾选（Y / N，别的当没带）；没带这一键不导入写账规则（纯契约，替身测试也能跑）。"""
+    if NEGALLOW not in answer:
+        return ""
+    from pearnly_core.express_rules.push import new_item_negallow
+
+    return new_item_negallow.answered(answer.get(NEGALLOW))
 
 
 def _answered(answers) -> set:
