@@ -34,7 +34,7 @@ ERP 连 testerp 实验栈（挂本分支源码）；Cowork 栈 12-16 已停。
 （`masters._requeue_if_dirty` 只认 READY），所以**重连后的 * 不触发补读**，要等 10 分钟看标记或每小时整读。
 实测：第 2 轮放开后手动推进三次（实验栈调度停着，代替每分钟 `advance`），两家公司都停在 failed，没有再读。
 第 1 轮的 69EXP\\TEST 补读到了（10:52:20），是因为昨晚那次失败的读在实验栈里一直没被收尾，状态还在「读取中」时推进碰上了读完。
-修法（未施工，交主会话定）：`_requeue_if_dirty` 对 FAILED 也消费标记并再排一次（失败后只补一次，不循环）；或 CC 断开时不报 *、只在重新盯上时报。约 1 小时 + 单测。
+**已修（主会话 12-17 选服务端修法，分支 pearnly/watch-reconnect-reread）**：每分钟推进 / 后台同步收到读失败时，若读的期间记了「读完再来一轮」，也消费这笔、排回队里再读一次（`express.masters._requeue_if_dirty`，`advance` 的失败分支补上调用）。只补一次：再失败没有新记号就停在失败；够得到的电脑都不在线 / 太旧不排、记号留着；落库本身出错不补读（`land` 只在读好落完后再排）。单测 `tests/test_erp_express_direct.py` 两条、流程 `erp.company.masters.reconnect-reread`。Cowork 同类核对：不用改——每拍心跳的 `ledger_watch.settle` 见变化晚于那次请读、那次已失败就再请读一次，之后不再每拍都读（新单测 `tests/test_cowork_ledger_watch.py` 一条）。真机不再上，1.12.28 发版检查时按本节「白天模拟」的做法复验一次。
 
 ## 3. 收尾（12-17 11:0x）
 

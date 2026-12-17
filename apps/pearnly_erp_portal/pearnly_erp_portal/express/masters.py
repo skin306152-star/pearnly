@@ -268,14 +268,16 @@ def kick(company) -> str:
     return found.get("state") or FAILED
 
 
-def _requeue_if_dirty(company, result) -> None:
+def _requeue_if_dirty(company, result, after_failure=True) -> None:
     """读的这一份之后账套又变了（:func:`kick` 记的）：落完再排一轮。
 
     读失败收尾时同样再排一次（12-17 D6，`docs/work/2026-12-17-ledger-watch-d6.md`）：账套服务器断开那一刻 CC 报的「全部」排的那次读
     必失败（服务器不在），重连后的「全部」赶上它还在读，只记下了这一笔；以前只有读好才消费，重连后的补读要等 10 分钟看标记 /
     每小时整读。只补一次：记号随这次消费掉，再排的那次也失败就停在失败，不空转（服务器还不在时，下一次重连 CC 会再报「全部」）。
-    够得到的电脑都不在线 / 太旧（offline / outdated）不排、记号留着：排了也发不出去，电脑回来时 :func:`advance` 自己排回队里。"""
-    if result.get("state") in (QUEUED, READING, SYNCING, OFFLINE, OUTDATED):
+    够得到的电脑都不在线 / 太旧（offline / outdated）不排、记号留着：排了也发不出去，电脑回来时 :func:`advance` 自己排回队里。
+    ``after_failure=False``：只在读好落完后再排（落库本身出错不是读失败，再读一遍大账套多半同样出错，:func:`land` 用）。"""
+    state = result.get("state")
+    if state in (QUEUED, READING, SYNCING, OFFLINE, OUTDATED) or (state != READY and not after_failure):
         return
     if not frappe.cache.get_value(DIRTY_KEY + company):
         return
@@ -493,7 +495,7 @@ def land(company, book_key, label, since="", company_name=""):
         result = {"state": FAILED, "note": f"{type(error).__name__}: {error}"[:500]}
     _record(company, result)
     _requeue_if_stale(company, result)
-    _requeue_if_dirty(company, result)
+    _requeue_if_dirty(company, result, after_failure=False)
     frappe.db.commit()
     _notify(company, result)
     _next()
