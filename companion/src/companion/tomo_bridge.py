@@ -962,6 +962,8 @@ class TomoBridge(QObject):
                     held["store"], held["session"] = self._cloud_links(), self._cloud_session()
                 if host is None:
                     self._cloud_release_stale(held["store"])   # 没连着就断开：上次强行结束留下的隧道盘也撤掉
+                if forget:
+                    self._forget_install_marks(host, held["store"])
 
             def work() -> dict:
                 if held.get("replaced"):
@@ -976,6 +978,17 @@ class TomoBridge(QObject):
         if method == "cloud_connect":
             return self._cloud_connect(settings_link, args, lang)
         return {"ok": False}
+
+    def _forget_install_marks(self, host, store) -> None:
+        """「移除」后这台主机按新连接算：本进程里记的「试过自动安装 / 待人点重试 / 需服务商处理 / 需先注销」一并清掉（12-16 真机：
+        移除后重填连接，同一进程里不再首装，要重启 CC）。"""
+        names = {str(getattr(host, "host", "") or "")}
+        try:
+            names |= {link.host for link in (store.links if store is not None else ())}
+        except Exception:  # noqa: BLE001 - 读不到连接记录就只清当前宿主那台
+            pass
+        for marks in (self._auto_install_tried, self._retry_by_person, self._install_blocked, self._install_logoff):
+            marks.difference_update(names)
 
     def _cloud_connect(self, settings_link, args: dict, lang: str) -> dict:
         """连接 / 重新登录。新页面（``inline``）：密码在弹窗里填，带了就用，没带就用本机存的（没存回 ``password_required``）；

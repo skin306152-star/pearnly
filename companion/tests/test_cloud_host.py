@@ -565,6 +565,21 @@ def test_bridge_connect_starts_the_host_and_disconnect_stops_it_first(tmp_path, 
     assert log.count(("stop", HOST)) == 2
 
 
+def test_remove_forgets_the_install_marks_so_the_next_connect_installs_again(tmp_path, vault):
+    # 12-16 真机：第一次连接（端口不对）已记「试过自动安装」，移除后重填连接，同一进程里不再首装
+    log, holder = [], {}
+    bridge = _bridge(tmp_path, holder, log)
+    args = json.dumps({"host": HOST, "port": 3390, "user": "CLOUDUSER-01"})
+    _wait(bridge, bridge.call("cloud_connect", args))
+    for marks in (bridge._auto_install_tried, bridge._retry_by_person, bridge._install_blocked, bridge._install_logoff):
+        marks.add(HOST)
+    bridge._auto_install_tried.add("other.example")   # 别的主机的标记不动
+    assert _wait(bridge, bridge.call("cloud_forget", "{}")) == {"ok": True}
+    assert bridge._auto_install_tried == {"other.example"}
+    assert not (bridge._retry_by_person or bridge._install_blocked or bridge._install_logoff)
+    bridge.shutdown()
+
+
 def test_bridge_keeps_the_link_when_the_host_cannot_start(tmp_path, vault):
     log, holder = [], {}
     bridge = _bridge(tmp_path, holder, log, fail=HostUnavailable("x"))
