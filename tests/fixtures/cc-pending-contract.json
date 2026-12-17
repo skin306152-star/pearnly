@@ -35,7 +35,19 @@
       "code": "credit"
      }
     ],
-    "current": ""
+    "current": "",
+    "context": {
+     "doc": {
+      "number": "",
+      "party": "ศรีกรุง เครื่องเขียน",
+      "party_tax": "0105556012345",
+      "direction": "purchase",
+      "original": ""
+     },
+     "line": null,
+     "ask": "payment",
+     "scope": "party"
+    }
    },
    {
     "kind": "account",
@@ -60,6 +72,18 @@
      "value": "5390-99",
      "source": "suggested",
      "note": "guide.why.history"
+    },
+    "context": {
+     "doc": {
+      "number": "",
+      "party": "ศรีกรุง เครื่องเขียน",
+      "party_tax": "0105556012345",
+      "direction": "purchase",
+      "original": ""
+     },
+     "line": null,
+     "ask": "account",
+     "scope": "party"
     }
    }
   ],
