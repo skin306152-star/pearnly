@@ -99,7 +99,7 @@ start = "/desk/pearnly-purchase/{doc}"
 user = "purchase"
 datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
-covers = [
+covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js", 
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
@@ -1294,7 +1294,7 @@ start = "/desk/pearnly-purchase/{doc}"
 user = "purchase"
 datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
-covers = [
+covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js", 
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
 ]
@@ -2231,7 +2231,7 @@ start = "/desk/pearnly-intake"
 user = "admin"
 datasets = ["new"]
 viewports = ["desktop"]
-covers = [
+covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js", 
   "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
   "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
   "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
