@@ -604,6 +604,9 @@ assert.ok(!optionLabel("current_book", { code: BOOK, name: "T.8" }).includes(BOO
 assert.ok(!optionLabel("account_set", { code: BOOK, name: "" }).includes(BOOK));
 // 服务端固定选项的标记码不露出（12-02 线上开始卡物料题「其他」列表露出「@record 只记账」）：只写名称；新建照旧按类说
 assert.equal(optionLabel("item", { code: "@record", name: "只记账" }), "只记账");
+// 对方档「编号 · 名称 · 分店」同引导卡与网页弹窗（提问重做 12-16）；总店 00000 不写
+assert.equal(optionLabel("party", { code: "ม009", name: "มิสเตอร์ โดนัท พระราม 9", branch: "00009" }), "ม009 · มิสเตอร์ โดนัท พระราม 9 · 00009");
+assert.equal(optionLabel("party", { code: "C1", name: "ABC", branch: "00000" }), "C1 · ABC");
 assert.equal(optionLabel("", { code: "@record", name: "只记账" }), "只记账");
 assert.equal(optionLabel("item", { code: "__new__", name: "Add and issue" }), op.option.newItem);
 assert.equal(optionLabel("item", { code: "P-1", name: "Rice" }), "P-1 Rice");
