@@ -99,7 +99,7 @@ class LineItemsTest(unittest.TestCase):
 
     def test_a_card_gets_one_question_listing_the_new_items_and_a_document_without_rows_is_not_asked(self):
         first = self.items.start(self.payload, "H1")
-        self.assertEqual(first["text"].splitlines(), ["Shop · IVH1", "choice.ask.item", "new", "1. Box", "2. Bag"])
+        self.assertEqual(first["text"].splitlines(), ["choice.why.item_expense", "Shop · IVH1", "choice.ask.item", "new", "1. Box", "2. Bag"])
         self.assertEqual(self.labels(first), ["allNew", "allExpense",
                                               "each", "Cancel"])
         self.assertIsNone(self.items.start({}, "H3"))  # 没有要问的行：不问
@@ -137,7 +137,7 @@ class LineItemsTest(unittest.TestCase):
     def test_one_by_one_with_a_typed_search_and_stale_buttons(self):
         first = self.items.start(self.payload, "H1")
         _status, row = self.tap(first, "each")
-        self.assertEqual(row["text"], "Shop · IVH1\nchoice.ask.item\n1/2 · Box")  # 逐项那条也写明哪张票、问什么（12-16）
+        self.assertEqual(row["text"], "choice.why.item_expense\nShop · IVH1\nchoice.ask.item\n1/2 · Box")  # 逐项那条也写明哪张票、问什么（12-16）
         self.assertEqual(self.labels(row), ["newOne", "expenseLine",
                                             "pick", "Cancel"])
         status, stale = self.tap(first, "allNew")  # 整张的按钮已经不是当前这一步
@@ -149,7 +149,7 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(found["text"].splitlines()[1:], ["1. ICE01 Ice cube"])
         status, nxt = self.tap(found, "1")
         self.assertEqual(self.saved[-1][1][0]["value"], "ICE01")
-        self.assertEqual(nxt["text"], "Shop · IVH1\nchoice.ask.item\n2/2 · Bag")
+        self.assertEqual(nxt["text"], "choice.why.item_expense\nShop · IVH1\nchoice.ask.item\n2/2 · Bag")
         self.assertIsNone(self.items.search(self.payload, "ice"))  # 不在选已有存货这一步：交给别的处理
         status, stale = self.tap(row, "newOne")  # 第 1 项的旧按钮：不生效
         self.assertEqual(stale["text"], "This option is no longer current")
@@ -168,9 +168,9 @@ class LineItemsTest(unittest.TestCase):
 
     def test_a_multi_warehouse_book_asks_the_warehouse_once_after_the_lines(self):
         first = self.items.start(self.payload, "H4")
-        self.assertEqual(first["text"].splitlines(), ["Shop · IVH4", "choice.ask.item", "new", "1. Box"])  # 仓库不进新物料清单
+        self.assertEqual(first["text"].splitlines(), ["choice.why.item_expense", "Shop · IVH4", "choice.ask.item", "new", "1. Box"])  # 仓库不进新物料清单
         _status, ask = self.tap(first, "allNew")
-        self.assertEqual(ask["text"].splitlines(), ["Shop · IVH4", "choice.ask.location", "1. 01 Main", "2. 30 Branch"])
+        self.assertEqual(ask["text"].splitlines(), ["choice.why.location", "Shop · IVH4", "choice.ask.location", "1. 01 Main", "2. 30 Branch"])
         self.assertEqual(self.labels(ask), ["01 Main", "30 Branch", "Cancel"])
         status, done = self.tap(ask, "30 Branch")
         self.assertEqual(self.saved[-1], ("H4", [{"kind": "location", "subject": "*", "value": "30", "label": ""}]))
@@ -181,9 +181,9 @@ class LineItemsTest(unittest.TestCase):
     def test_one_by_one_reaches_the_warehouse_question_last(self):
         first = self.items.start(self.payload, "H4")
         _status, row = self.tap(first, "each")
-        self.assertEqual(row["text"], "Shop · IVH4\nchoice.ask.item\n1/1 · Box")
+        self.assertEqual(row["text"], "choice.why.item_expense\nShop · IVH4\nchoice.ask.item\n1/1 · Box")
         _status, ask = self.tap(row, "expenseLine")
-        self.assertEqual(ask["text"].splitlines()[:2], ["Shop · IVH4", "choice.ask.location"])
+        self.assertEqual(ask["text"].splitlines()[:3], ["choice.why.location", "Shop · IVH4", "choice.ask.location"])
         _status, stale = self.tap(row, "newOne")  # 物料那一项的旧按钮：不生效
         self.assertEqual(stale["text"], "This option is no longer current")
         self.tap(ask, "01 Main")

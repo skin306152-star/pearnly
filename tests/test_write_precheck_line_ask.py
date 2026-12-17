@@ -126,6 +126,20 @@ class Render(Fixture):
         self.assertEqual(message["text"], "ABC · INV-1\n付款方式\nABC")
         self.assertEqual(backend.records, [])  # 推荐只是推荐：没点不记
 
+    def test_the_question_description_is_the_first_line(self):
+        """描述句（用户 12-17）：为什么问 + 请做什么，放 LINE 文案第一行（同网页弹窗标题、CC 卡左上角）；词条缺了不露键名。"""
+        TEXTS["choice.why.payment"] = "票面没有写明付款方式，请选择现金或赊账。"
+        try:
+            context = {"doc": {"number": "INV-1", "party": "ABC", "direction": "purchase"}, "ask": "payment", "scope": "party",
+                       "why": "choice.why.payment"}
+            out = self.start(Backend({"d1": [{**PAY, "context": context}]}))
+            self.assertEqual(out["messages"][0]["text"].splitlines()[:2], ["票面没有写明付款方式，请选择现金或赊账。", "ABC · INV-1"])
+        finally:
+            del TEXTS["choice.why.payment"]
+        self.payload = {}
+        out = self.start(Backend({"d1": [{**PAY, "context": {**context, "why": "choice.why.missing"}}]}))
+        self.assertEqual(out["messages"][0]["text"].splitlines()[0], "ABC · INV-1")
+
     def test_whether_question_keeps_its_order_and_has_no_recommendation(self):
         # 「做不做」类照 guide 出的顺序列（不另排），guide 不给推荐
         from pearnly_core.write_precheck import guide

@@ -101,9 +101,13 @@ def _translate(built: Dict[str, Any]) -> Dict[str, Any]:
         question["title"] = _text(question["title_key"], params) or str(params.get("label") or "")
         if question.get("context"):
             # 题下那一行与原件（提问重做 12-16）：对方 · 数量 × 单价 · 管多久，同 LINE、网页
-            from pearnly_core.express_rules.push.question_context import detail
+            from pearnly_core.express_rules.push.question_context import detail, prompt
 
             question["detail"] = detail(question["context"], str(question.get("kind") or ""), lambda key: _text(key, {}))
+            # 描述句（用户 12-17）：卡片左上角放它、取代题名；题名仍留在 ``title``（答过收起那一行用）
+            said = prompt(question["context"], lambda key: _text(key, {}))
+            if said:
+                question["prompt"] = said
             original = str((question["context"].get("doc") or {}).get("original") or "")
             if original:
                 question["original"] = {"url": original, "label": _text("intake.nav.original", {})}

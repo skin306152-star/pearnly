@@ -7,12 +7,14 @@ A DMS customer reference is required; otherwise this link means nothing,ต้�
 A board instance is created only when this is on,สร้างกระดานเมื่อเปิดใช้งานเท่านั้น
 A computer can write it,มีเครื่องที่บันทึกได้
 A conversation cannot be moved to another company.,ไม่สามารถย้ายการสนทนาไปยังบริษัทอื่นได้
+"A customer with a similar name exists. Confirm it is the same one, or create a new one.",มีข้อมูลลูกค้าชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
 A disabled operator cannot issue a bind code; enable them first,พนักงานที่ปิดใช้งานแล้วไม่สามารถสร้างรหัสผูกได้ กรุณาเปิดใช้งานก่อน
 "A human-readable name, e.g. MR.ERP DMS",ชื่อที่แสดง เช่น MR.ERP DMS
 A new record can only start as draft or recognized,ระเบียนใหม่เริ่มได้จาก draft หรือ recognized เท่านั้น
 A new record can only start as uploaded or recognized,ระเบียนใหม่เริ่มได้จาก uploaded หรือ recognized เท่านั้น
 A one-time short code. The user sends it to this tenant's LINE official account to bind.,รหัสสั้นใช้ครั้งเดียว ผู้ใช้ส่งรหัสนี้ไปยังบัญชี LINE Official ของพื้นที่ทำงานนี้เพื่อผูกบัญชี
 A purchase document needs at least one line,เอกสารซื้อต้องมีรายการอย่างน้อยหนึ่งบรรทัด
+"A supplier with a similar name exists. Confirm it is the same one, or create a new one.",มีข้อมูลผู้จำหน่ายชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
 Account,บัญชี
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first","บัญชี ""{0}"" มีการเชื่อมต่อเริ่มต้นอยู่แล้ว ({1}) กรุณายกเลิกการตั้งค่าเริ่มต้นของการเชื่อมต่อนั้นก่อน"
 Account With Write Access,บัญชีที่มีสิทธิ์แก้ไข
@@ -560,12 +562,19 @@ No department,ไม่ระบุแผนก
 No existing customer matched and no DMS customer reference was given: confirm manually first,ไม่พบลูกค้าที่ตรงกันและไม่ได้ระบุรหัสอ้างอิงลูกค้า DMS กรุณายืนยันด้วยตนเองก่อน
 No file was received.,ไม่ได้รับไฟล์
 No invoices found,ไม่พบใบกำกับภาษี
+"No item in ERP matches the name on the document. Select an item, create one, or record the amount only.",ไม่พบสินค้าใน ERP ที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกบัญชีอย่างเดียว
+No item in this account set matches the name on the document. Select an item or create one.,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
+"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.",ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
 No longer available,ไม่มีให้เลือกแล้ว
 No operators yet — add one above,ยังไม่มีพนักงาน กรุณาเพิ่มที่ด้านบน
+No product in this account set matches the name on the document. Select a product or create one.,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
+"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.",ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
 No provisioning target is available; configure one under “Provisioning Target” first,"ไม่มีเป้าหมายการเปิดใช้ที่ใช้ได้ กรุณาตั้งค่าที่ ""เป้าหมายการเปิดใช้"" ก่อน"
 No purchase orders,ไม่มีเอกสารซื้อ
 No recognition result — please re-upload,ไม่มีผลการอ่าน กรุณาอัปโหลดใหม่
 No records,ไม่มีรายการ
+No revenue account has been set for this account set. Select the account for sales.,ชุดบัญชีนี้ยังไม่มีบัญชีรายได้ กรุณาเลือกบัญชีที่จะบันทึกการขาย
+No sales return account has been set for this account set. Select one.,ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก
 No sign-in credentials configured,ยังไม่ได้ตั้งค่าข้อมูลรับรองเข้าสู่ระบบ
 No such local account: {0},ไม่พบบัญชีภายในระบบ: {0}
 No.,เลขที่
@@ -912,7 +921,9 @@ The bind code has expired — please regenerate,รหัสผูกหมด�
 The camera is being used by another app. Close that app and try again.,กล้องกำลังถูกใช้งานโดยแอปอื่น กรุณาปิดแอปนั้นแล้วลองอีกครั้ง
 The control plane is not affected,คอนโทรลเพลนไม่ได้รับผลกระทบ
 The current password is wrong,รหัสผ่านปัจจุบันไม่ถูกต้อง
+The customer records with this tax ID have a different branch from the document. Select one or create one.,สาขาของลูกค้าที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
 "The details are not confirmed yet, so it cannot be pushed to DMS",ข้อมูลยังไม่ได้ยืนยัน จึงไม่สามารถส่งไปยัง DMS ได้
+The document does not say how it was paid. Select cash or credit.,เอกสารไม่ระบุวิธีชำระเงิน กรุณาเลือกเงินสดหรือเงินเชื่อ
 The document number the supplier issued; it must be kept as-is,เลขเอกสารที่ผู้จำหน่ายออก ต้องเก็บตามต้นฉบับ
 The export could not be created.,ไม่สามารถสร้างไฟล์ส่งออกได้
 The file is ready,ไฟล์พร้อมแล้ว
@@ -921,6 +932,7 @@ The identity service returned an error: {0},บริการตัวตนต
 The invoice date is in the future. Correct it and submit again,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 The invoice date looks wrong. Correct it and submit again,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
 The legacy system's product identifier; it becomes a link once product master data lands,รหัสสินค้าของระบบเดิม จะเปลี่ยนเป็นลิงก์เมื่อข้อมูลหลักสินค้าเสร็จ
+"The lines on the document do not add up to the total. Select record the amount only, or do not record.",รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก
 The name is resolved server-side when pinning; the client's value is not trusted,ชื่อถูกถอดฝั่งเซิร์ฟเวอร์ตอนตรึง ไม่เชื่อค่าที่ไคลเอนต์ส่งมา
 "The name the owner uses to tell people apart on this table, e.g. Ming (sales).",ชื่อสำหรับระบุพนักงาน เช่น มิ่ง (ฝ่ายขาย)
 The new password cannot be the same as the current one,รหัสผ่านใหม่ต้องไม่เหมือนรหัสผ่านปัจจุบัน
@@ -935,6 +947,7 @@ The recognition result is not confirmed yet. Refresh later to check.,ยัง�
 The result of each push,ผลลัพธ์ของการส่งแต่ละครั้ง
 The service account could not exchange its token: {0},บัญชีบริการแลกโทเคนไม่สำเร็จ: {0}
 The subscription could not be activated,ไม่สามารถเปิดใช้แพ็กเกจได้
+The supplier records with this tax ID have a different branch from the document. Select one or create one.,สาขาของผู้จำหน่ายที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
 "The target environment is incomplete: URL, realm, client ID and secret are all required","การตั้งค่าสภาพแวดล้อมเป้าหมายไม่ครบ: ต้องกรอกที่อยู่, realm, Client ID และ Secret"
 The test for a duplicate upload of the same document,เกณฑ์ตรวจการอัปโหลดเอกสารเดิมซ้ำ
 The tool failed. Try again later.,เครื่องมือทำงานไม่สำเร็จ โปรดลองอีกครั้งภายหลัง
@@ -949,6 +962,8 @@ This LINE account is not bound to this account on this site. Sign in with your p
 This Operator's Own DMS Credentials,ข้อมูลรับรอง DMS ของพนักงานรายนี้
 "This account has no identity binding, so it cannot change its own password; contact an admin",บัญชีนี้ยังไม่ได้ผูกตัวตน จึงไม่สามารถเปลี่ยนรหัสผ่านด้วยตนเองได้ กรุณาติดต่อผู้ดูแลระบบ
 This account set,ชุดบัญชีนี้
+This account set has several warehouses. Select the warehouse for this line.,ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้
+This account set uses departments. Select the department for this batch.,ชุดบัญชีนี้มีแผนก กรุณาเลือกแผนกของเอกสารชุดนี้
 This action is not supported on this site,เว็บไซต์นี้ไม่รองรับการดำเนินการนี้
 This advisor is no longer in the current DMS list. Please select again.,ไม่พบที่ปรึกษานี้ในรายชื่อ DMS ปัจจุบัน กรุณาเลือกใหม่
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",เบราว์เซอร์ในแอปนี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง
@@ -957,11 +972,14 @@ This attachment is not in this conversation.,ไฟล์แนบนี้ไ�
 This company’s LINE official account is not configured yet.,บริษัทยังไม่ได้ตั้งค่าบัญชี LINE ทางการ
 This connection has no username and password yet.,การเชื่อมต่อนี้ยังไม่มีชื่อผู้ใช้และรหัสผ่าน
 This conversation could not be changed; please try again,แก้ไขบทสนทนาไม่สำเร็จ กรุณาลองใหม่
+This credit purchase has service lines. Select accrual or cash basis for service VAT.,ใบซื้อเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
 This customer,ลูกค้ารายนี้
 This device cannot receive notifications.,อุปกรณ์นี้ไม่สามารถรับการแจ้งเตือนได้
 This document,เอกสารนี้
 This document has already been recorded: {0},เอกสารนี้บันทึกไว้แล้ว: {0}
+This document has {0} items to select,เอกสารนี้มี {0} รายการที่ต้องเลือก
 This document only,เฉพาะเอกสารนี้
+This expense line has no account yet. Select the account to post it to.,รายการค่าใช้จ่ายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
 This file has expired. Export it again.,ไฟล์นี้หมดอายุแล้ว กรุณาส่งออกใหม่
 This identity is already bound to account {0} (record {1}),ตัวตนนี้ผูกกับบัญชี {0} แล้ว (ระเบียน {1})
 This identity is already bound to {0},ตัวตนนี้ผูกกับ {0} แล้ว
@@ -971,8 +989,10 @@ This is not a product barcode,นี่ไม่ใช่บาร์โค้�
 This month,เดือนนี้
 This operator's DMS account,บัญชี DMS ของพนักงานรายนี้
 This operator's DMS password,รหัสผ่าน DMS ของพนักงานรายนี้
+This payment method has no receiving account yet. Select one.,วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก
 This photo could not be read. Save it as JPEG and upload it again.,ไม่สามารถอ่านรูปภาพนี้ได้ กรุณาบันทึกเป็น JPEG แล้วอัปโหลดใหม่
 This proxy entry task has expired. Start a new one.,งานบันทึกแทนนี้หมดอายุแล้ว กรุณาสร้างใหม่
+This receipt shows VAT. Select whether to claim input VAT or record it as an expense.,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 This site has more than one product manifest installed: {0}. One deployment can host only one product.,เว็บไซต์นี้ติดตั้งรายการผลิตภัณฑ์ไว้มากกว่าหนึ่งรายการ: {0} การติดตั้งแต่ละชุดรองรับได้เพียงผลิตภัณฑ์เดียว
 This site has no CC Desktop installer address yet.,ไซต์นี้ยังไม่ได้ตั้งค่าที่อยู่ไฟล์ติดตั้ง CC เดสก์ท็อป
 "This site has no LINE access token configured, so it cannot send messages",เว็บไซต์นี้ยังไม่ได้ตั้งค่า LINE access token จึงไม่สามารถส่งข้อความได้
@@ -980,7 +1000,10 @@ This site has no product manifest installed; it cannot run as a business site.,�
 This site has no product workspace yet,เว็บไซต์นี้ยังไม่ได้สร้างพื้นที่ทำงานของผลิตภัณฑ์
 This submission,การส่งครั้งนี้
 This supplier,ผู้จำหน่ายรายนี้
+This supplier's expenses have no account yet. Select the account to post them to.,ค่าใช้จ่ายของผู้จำหน่ายรายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
 This system address is not allowed; only public addresses can be used.,ไม่อนุญาตให้ใช้ที่อยู่ระบบนี้ รองรับเฉพาะที่อยู่สาธารณะ
+This tax ID has several customer records. Select the one for this document.,เลขผู้เสียภาษีนี้มีข้อมูลลูกค้าหลายรายการ กรุณาเลือกรายการของเอกสารนี้
+This tax ID has several supplier records. Select the one for this document.,เลขผู้เสียภาษีนี้มีข้อมูลผู้จำหน่ายหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 "This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?","ต้องการลบ ""{0}"" ใช่หรือไม่ ระบบจะยกเลิกการผูก LINE และลบการเชื่อมต่อ DMS โดยยังเก็บบันทึกการส่งไว้"
 This username is already in use.,ชื่อผู้ใช้นี้ถูกใช้งานแล้ว
 This year,ปีนี้
@@ -1141,12 +1164,35 @@ choice.ask.receipt,เลือกบัญชีรับเงิน
 choice.ask.supplier,เลือกผู้จำหน่าย
 choice.ctx.customer,ลูกค้า
 choice.ctx.supplier,ผู้จำหน่าย
+choice.manyTitle,เอกสารนี้มี {0} รายการที่ต้องเลือก
 choice.matchTitle,เลือกข้อมูลคู่ค้าที่ตรงกัน
 choice.scope.batch,การส่งครั้งนี้
 choice.scope.book,ชุดบัญชีนี้
 choice.scope.customer,ลูกค้ารายนี้
 choice.scope.supplier,ผู้จำหน่ายรายนี้
 choice.scope.ticket,เฉพาะเอกสารนี้
+choice.why.account_line,รายการค่าใช้จ่ายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
+choice.why.account_party,ค่าใช้จ่ายของผู้จำหน่ายรายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
+choice.why.account_revenue,ชุดบัญชีนี้ยังไม่มีบัญชีรายได้ กรุณาเลือกบัญชีที่จะบันทึกการขาย
+choice.why.customer_branch,สาขาของลูกค้าที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
+choice.why.customer_several,เลขผู้เสียภาษีนี้มีข้อมูลลูกค้าหลายรายการ กรุณาเลือกรายการของเอกสารนี้
+choice.why.customer_similar,มีข้อมูลลูกค้าชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
+choice.why.department,ชุดบัญชีนี้มีแผนก กรุณาเลือกแผนกของเอกสารชุดนี้
+choice.why.detail,รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก
+choice.why.erp_intake,ไม่พบสินค้าใน ERP ที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกบัญชีอย่างเดียว
+choice.why.erp_item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
+choice.why.erp_item_expense,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
+choice.why.item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
+choice.why.item_expense,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
+choice.why.location,ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้
+choice.why.payment,เอกสารไม่ระบุวิธีชำระเงิน กรุณาเลือกเงินสดหรือเงินเชื่อ
+choice.why.receipt,วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก
+choice.why.refund,ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก
+choice.why.service_vat,ใบซื้อเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
+choice.why.supplier_branch,สาขาของผู้จำหน่ายที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
+choice.why.supplier_several,เลขผู้เสียภาษีนี้มีข้อมูลผู้จำหน่ายหลายรายการ กรุณาเลือกรายการของเอกสารนี้
+choice.why.supplier_similar,มีข้อมูลผู้จำหน่ายชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
+choice.why.vat,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก
 common.col.date,วันที่

@@ -242,8 +242,9 @@ export const AskCard: FC<{
     <div className="cc-askq-wrap" onKeyDown={onKey} onKeyDownCapture={onKeyCapture}>
       {frame(
         <Questionnaire noValidate onSubmit={(e) => { e.preventDefault(); primary(); }} data-phase="ask" shortcuts={multi ? undefined : "numbers"}>
-          <QuestionnaireItem key={at} name={`q${at}`} multiple={multi}>
-            <QuestionnaireTitle data-slot="cc-askq-question"><PlainText value={q.question} /></QuestionnaireTitle>
+          {/* 有描述句（用户 12-17）：左上角是描述句、取代题名；手机上原件与翻页挪到卡底与「下一步」同一行（globals.css [data-prompt]） */}
+          <QuestionnaireItem key={at} name={`q${at}`} multiple={multi} data-prompt={q.prompt ? "" : undefined}>
+            <QuestionnaireTitle data-slot="cc-askq-question"><PlainText value={q.prompt || q.question} /></QuestionnaireTitle>
             {(shown.length > 1 || q.original?.url) && (
               <div className="cc-ui-questionnaire-pager" data-slot="cc-askq-pager">
                 {/* 原件（提问重做 12-16）：卡头右侧同级的小图标按钮，不抢题目（用户 12-17「按钮太大」） */}
@@ -258,7 +259,10 @@ export const AskCard: FC<{
                     <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.prev} disabled={place === 0} onClick={() => setPos(place - 1)}>
                       <ChevronLeftIcon />
                     </Button>
-                    <span className="cc-askq-nth cc-ui-questionnaire-progress">{ask.nth(place + 1, shown.length)}</span>
+                    <span className="cc-askq-nth cc-ui-questionnaire-progress">
+                      <span data-slot="cc-askq-nth-long">{ask.nth(place + 1, shown.length)}</span>
+                      <span data-slot="cc-askq-nth-short">{place + 1} / {shown.length}</span>
+                    </span>
                     <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.after} disabled={last} onClick={() => setPos(place + 1)}>
                       <ChevronRightIcon />
                     </Button>

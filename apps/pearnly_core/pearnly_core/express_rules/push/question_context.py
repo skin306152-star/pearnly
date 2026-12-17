@@ -12,14 +12,16 @@
   （ERP 存货叫物料）；
 - ``scope``：选了管多久，按这道题的记忆键定，不另起判断——``ticket`` 仅此张（明细对不上、按票记的题）；``batch`` 本次提交
   （同税号几个对方档：答案记在这张票上，同一次提交里同组沿用）；``party`` 这家对方（存货 / 仓库 / 费用科目 / 付款 / 抵进项 / 服务品口径，
-  键带对方税号或名称，在这份账套里记）；``book`` 此账套（对方档对应、部门、收入科目、收款 / 退货科目）。
+  键带对方税号或名称，在这份账套里记）；``book`` 此账套（对方档对应、部门、收入科目、收款 / 退货科目）；
+- ``why``：为什么问、请做什么的那一句（描述句词条键 ``choice.why.<原因>``，用户 12-17 定稿 17 句）：网页弹窗标题、CC 卡左上角、
+  LINE 文案第一行都用它，各入口不另写说明（:func:`why_key`）。
 """
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from pearnly_core.express_rules.push.choices import (DETAIL, is_document_subject, norm_name, supplier_subject,
-                                                       without_blank_lines)
+from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, REVENUE_SUBJECT, is_document_subject,
+                                                       norm_name, supplier_subject, without_blank_lines)
 
 TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
@@ -87,6 +89,40 @@ def _line(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) ->
             "row": hits[0] + 1, "same_name": len(hits)}
 
 
+# 描述句（用户 12-17 定稿）：题型（对方档按方向分客户 / 供应商）+ 出题原因 → 词条键 ``choice.why.<键>``，四语在共用层术语表
+_WHY_FIXED = {"payment": "payment", "vat": "vat", "service_vat": "service_vat", DETAIL: "detail", LOCATION: "location",
+              "department": "department", "receipt": "receipt", REFUND: "refund"}
+
+
+def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direction: str) -> str:
+    """这道题的描述句词条键（为什么问 + 请做什么，一句）。出题原因按 `choices.resolve` 出题时带的标记认：对方档
+    ``record_subject``（同税号几个档）/ ``similar``（名称相近，含写入时疑似重复）/ 其余（同税号的档分店对不上或记过的档已不在）；
+    存货 ``expense``（进项多一个「记费用」）；ERP 的存货叫物料（``context.ask`` 为 ``erp_item``，由 ERP 改写后调本函数或
+    :func:`with_why`）；科目 收入 / 按行 / 整单。认不出的回空串（各入口照旧只显示题名）。"""
+    kind = _text(item.get("kind"))
+    direction = "sales" if direction == "sales" else "purchase"
+    if kind == "party":
+        who = "customer" if direction == "sales" else "supplier"
+        reason = "several" if item.get("record_subject") else "similar" if item.get("similar") else "branch"
+        return f"choice.why.{who}_{reason}"
+    if kind == "item":
+        return "choice.why.item_expense" if item.get("expense") else "choice.why.item"
+    if kind == "account":
+        if _text(item.get("subject")) == REVENUE_SUBJECT:
+            return "choice.why.account_revenue"
+        return "choice.why.account_line" if _line(item, fields or {}, direction) else "choice.why.account_party"
+    found = _WHY_FIXED.get(kind)
+    return f"choice.why.{found}" if found else ""
+
+
+def with_why(context: Mapping[str, Any], ask: str) -> Dict[str, Any]:
+    """产品把「问什么」改成自己的叫法（ERP 的存货叫物料 ``erp_item``）时，描述句跟着换成同一叫法的那一句。"""
+    out = {**context, "ask": ask}
+    if ask == "erp_item" and str(context.get("why") or "").startswith("choice.why.item"):
+        out["why"] = str(context["why"]).replace("choice.why.item", "choice.why.erp_item", 1)
+    return out
+
+
 def question_context(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direction: str,
                      original: str = "") -> Dict[str, Any]:
     """一道题的上下文（见文件头）。``fields``：这张票的票面（同 `choices.resolve` 收的）；``direction``：sales / purchase。"""
@@ -94,7 +130,7 @@ def question_context(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]
     direction = "sales" if direction == "sales" else "purchase"
     item = item if isinstance(item, Mapping) else {}
     return {"doc": _doc(fields, direction, original), "line": _line(item, fields, direction),
-            "ask": _ask(item, direction), "scope": _scope(item, fields, direction)}
+            "ask": _ask(item, direction), "scope": _scope(item, fields, direction), "why": why_key(item, fields, direction)}
 
 
 def with_context(needed: Iterable[Mapping[str, Any]], fields: Optional[Mapping[str, Any]], direction: str,
@@ -129,4 +165,14 @@ def detail(context: Optional[Mapping[str, Any]], kind: str, say) -> str:
     return " · ".join(part for part in parts if part)
 
 
-__all__ = ["BATCH", "BOOK", "PARTY", "SCOPES", "TICKET", "detail", "question_context", "with_context"]
+def prompt(context: Optional[Mapping[str, Any]], say) -> str:
+    """描述句（用户 12-17）：``context.why`` 按本轮语言翻出来；没有回空串。``say`` 同 :func:`detail`。"""
+    key = _text((context or {}).get("why")) if isinstance(context, Mapping) else ""
+    if not key:
+        return ""
+    text = _text(say(key))
+    return "" if text == key else text  # 词条缺了不把键名露给人
+
+
+__all__ = ["BATCH", "BOOK", "PARTY", "SCOPES", "TICKET", "detail", "prompt", "question_context", "why_key", "with_context",
+           "with_why"]

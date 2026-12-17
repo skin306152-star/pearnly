@@ -46,6 +46,8 @@ export type GuideQuestion = {
   search?: string;
   /** 题下那一行（提问重做 12-16，服务端按本轮语言给）：对方 · 这一行「数量 × 单价」· 管多久 */
   detail?: string;
+  /** 描述句（用户 12-17，服务端按本轮语言给）：卡片左上角，取代题名 */
+  prompt?: string;
   /** 原件地址与说法（服务端给） */
   original?: { url: string; label: string };
 };
@@ -197,6 +199,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
         ? { subtitle: [question.title && label && !(same && count <= 1) ? (count > 1 ? guide.documents(label, count) : label) : "",
           question.detail ?? ""].filter(Boolean).join(" · ") } : {}),
       ...(question.original?.url ? { original: question.original } : {}),
+      ...(question.prompt ? { prompt: question.prompt } : {}),
       ...(question.search && company ? { search: { company, doc_id: question.docs?.[0] ?? "", kind: question.search } } : {}),
       ...(question.free || (question.search && company) ? {} : { noOther: true }),
     };

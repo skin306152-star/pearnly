@@ -231,6 +231,8 @@ def _context(raw) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {"doc": {key: _text(doc.get(key), 300 if key == "original" else 140)
                                    for key in ("number", "party", "direction", "original") if doc.get(key)},
                            "ask": _text(raw.get("ask"), 40), "scope": _text(raw.get("scope"), 20)}
+    if raw.get("why"):
+        out["why"] = _text(raw.get("why"), 60)  # 描述句词条键（用户 12-17）
     if line:
         out["line"] = {"name": _text(line.get("name"), LABEL_MAX), "qty": _text(line.get("qty"), 30),
                        "price": _text(line.get("price"), 30), "row": int(line.get("row") or 0),

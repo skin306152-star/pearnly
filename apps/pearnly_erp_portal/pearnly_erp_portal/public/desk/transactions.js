@@ -189,9 +189,31 @@
 			{fieldtype: "Section Break"},
 		] : [];
 	};
-	const several_of = needed => needed.some(item => item.record_subject || item.context?.scope === "batch");
 	// 要人定的那几项 → 原生下拉（单据上的 Express 弹窗与提交前问共用）
-	const needed_fields = (needed, direction) => [...ticket_head(needed), ...needed.map((item, index) => {
+	/* 描述句（用户 12-17，取代 12-16 的「选择对应档案」）：按 ``context.why`` 分组（同税号几个对方档的题排最前），只有一种时弹窗标题
+	 * 就是它，几种时标题「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。没有描述句的（MR.ERP、旧回包）归一组、不写节标题。 */
+	const choice_groups = needed => {
+		const several = needed.filter(item => item.record_subject || item.context?.scope === "batch");
+		const groups = [];
+		for (const item of [...several, ...needed.filter(item => !several.includes(item))]) {
+			const key = item.context?.why || "";
+			let group = groups.find(row => row.key === key);
+			if (!group) groups.push(group = {key, title: key ? __(key) : "", items: []});
+			group.items.push(item);
+		}
+		return groups;
+	};
+	const choice_title = (needed, fallback) => {
+		const groups = choice_groups(needed);
+		return groups.length > 1 ? __("choice.manyTitle", [needed.length]) : groups[0]?.title || fallback;
+	};
+	const needed_fields = (needed, direction) => {
+		const groups = choice_groups(needed);
+		return [...ticket_head(needed), ...groups.flatMap(group => [
+			...(groups.length > 1 ? [{fieldtype: "Section Break", label: group.title}] : []),
+			...group.items.map(item => needed_field(item, needed.indexOf(item), direction))])];
+	};
+	const needed_field = (item, index, direction) => {
 		const kind = EXPRESS_KINDS[item.kind];
 		const options = item.options.map(option => ({value: option.code,
 			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
@@ -210,7 +232,7 @@
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
 			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]};
-	})];
+	};
 	const answers_of = (needed, values) => needed.map((item, index) =>
 		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]}));
 	// 提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：服务端按写账规则把表单此刻的内容准备一遍，有要人定的
@@ -233,8 +255,8 @@
 			const needed = info.needed;
 			const answers = await new Promise(resolve => {
 				let picked = false;
-				// 有同税号几个对方档的题（只管这一张）：标题「选择对应档案」（用户 12-16），其余照旧「Express」
-				const dialog = p.dialog(several_of(needed) ? __("choice.matchTitle") : __("Express"), needed_fields(needed, direction),
+				// 标题 = 描述句（用户 12-17）；没有描述句的照旧「Express」
+				const dialog = p.dialog(choice_title(needed, __("Express")), needed_fields(needed, direction),
 					__("Save"), async (values, d) => {
 					picked = true;
 					d.hide();
@@ -345,8 +367,8 @@
 		];
 		const action = info.can_answer ? __("Save") : info.can_check ? __("mrerp.unknown.check")
 			: info.can_retry ? __("Retry") : __("Close");
-		// 有同税号几个对方档的题（只管这一张）：标题「选择对应档案」，同提交前那个弹窗（用户 12-16）
-		p.dialog(mrerp_ledger ? "MR.ERP" : several_of(info.needed || []) ? __("choice.matchTitle") : __("Express"), fields, action,
+		// 标题 = 描述句，同提交前那个弹窗（用户 12-17）；没有要答的题照旧「Express」
+		p.dialog(mrerp_ledger ? "MR.ERP" : choice_title(info.needed || [], __("Express")), fields, action,
 			async (values, dialog) => {
 			if (info.can_answer) {
 				await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");

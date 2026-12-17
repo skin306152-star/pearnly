@@ -1024,7 +1024,7 @@ class LineItems(Base):
         messages = self.begin("LI-1")
         self.assertEqual(len(messages), 1)  # 只有提问，卡片等问完
         question = messages[0]
-        self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "choice.ask.erp_item · choice.scope.supplier", "erp.line.items.new", "2. Item 2", "3. Item 3"])
+        self.assertEqual(question["text"].splitlines(), ["choice.why.erp_intake", "Acme · LI-1", "choice.ask.erp_item · choice.scope.supplier", "erp.line.items.new", "2. Item 2", "3. Item 3"])
         self.assertEqual(self.labels(question), [key[:20] for key in ("erp.line.items.allNewIn", "erp.line.items.allNone",
                                                                       "erp.line.items.each", "Cancel")])
 
@@ -1164,7 +1164,7 @@ class LineItems(Base):
         # 取消 = 这张作废（同卡片「取消」），回「已取消」，接着问下一张；作废的这张不出卡
         self.assertEqual(self.cancelled, ["LI-1"])
         self.assertEqual(self.replies[-1][0], {"type": "text", "text": "Cancelled"})
-        self.assertTrue(self.replies[-1][1]["text"].startswith("Acme · LI-2"))
+        self.assertTrue(self.replies[-1][1]["text"].startswith("choice.why.erp_intake\nAcme · LI-2"))  # 描述句在第一行（12-17）
         self.assertNotIn({"card": "LI-1"}, [message for reply in self.replies for message in reply])
 
     def test_more_queued_cards_than_one_reply_holds_are_released_in_batches(self):
@@ -1331,13 +1331,13 @@ class LineItems(Base):
         released = self.replies[-1]
         self.assertEqual(released[:2], [{"card": "LI-1"}, {"card": "LI-2"}])        # LI-2 沿用「只记账」，直接出卡
         self.assertEqual((self.lines("LI-2")[0]["item_type"], self.lines("LI-2")[0]["decided"]), ("service", True))
-        self.assertTrue(released[2]["text"].startswith("Acme · LI-3"))              # LI-3 的 Item 2 是另一件：照问
+        self.assertTrue(released[2]["text"].startswith("choice.why.erp_intake\nAcme · LI-3"))              # LI-3 的 Item 2 是另一件：照问
         self.assertIn("2. Item 2", released[2]["text"])
         self.tap("a=erp_item&v=all_none&n=LI-3")                                     # 这一批答完
         # 下一批（没有排着、也没在问的时候来的票）：上一批的答案不沿用，照问
         self.add("LI-4", [self.row()], warehouse="WH-1")
         question, = self.begin("LI-4")
-        self.assertTrue(question["text"].startswith("Acme · LI-4"))
+        self.assertTrue(question["text"].startswith("choice.why.erp_intake\nAcme · LI-4"))
         self.assertFalse(self.lines("LI-4")[0].get("decided"))
 
     def test_unrelated_words_while_an_item_question_waits_ask_it_again(self):

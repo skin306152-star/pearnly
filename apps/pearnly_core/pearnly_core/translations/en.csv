@@ -7,12 +7,14 @@ A DMS customer reference is required; otherwise this link means nothing,A DMS cu
 A board instance is created only when this is on,A board instance is created only when this is on
 A computer can write it,A computer can write it
 A conversation cannot be moved to another company.,A conversation cannot be moved to another company.
+"A customer with a similar name exists. Confirm it is the same one, or create a new one.","A customer with a similar name exists. Confirm it is the same one, or create a new one."
 A disabled operator cannot issue a bind code; enable them first,A disabled operator cannot issue a bind code; enable them first
 "A human-readable name, e.g. MR.ERP DMS","A human-readable name, e.g. MR.ERP DMS"
 A new record can only start as draft or recognized,A new record can only start as draft or recognized
 A new record can only start as uploaded or recognized,A new record can only start as uploaded or recognized
 A one-time short code. The user sends it to this tenant's LINE official account to bind.,A one-time short code. The user sends it to this tenant's LINE official account to bind.
 A purchase document needs at least one line,A purchase document needs at least one line
+"A supplier with a similar name exists. Confirm it is the same one, or create a new one.","A supplier with a similar name exists. Confirm it is the same one, or create a new one."
 Account,Account
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first","Account ""{0}"" already has a default connection ({1}); clear that one's default first"
 Account With Write Access,Account With Write Access
@@ -559,12 +561,19 @@ No department,No department
 No existing customer matched and no DMS customer reference was given: confirm manually first,No existing customer matched and no DMS customer reference was given: confirm manually first
 No file was received.,No file was received.
 No invoices found,No invoices found
+"No item in ERP matches the name on the document. Select an item, create one, or record the amount only.","No item in ERP matches the name on the document. Select an item, create one, or record the amount only."
+No item in this account set matches the name on the document. Select an item or create one.,No item in this account set matches the name on the document. Select an item or create one.
+"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.","No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
 No longer available,No longer available
 No operators yet — add one above,No operators yet — add one above
+No product in this account set matches the name on the document. Select a product or create one.,No product in this account set matches the name on the document. Select a product or create one.
+"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.","No product in this account set matches the name on the document. Select a product, create one, or record it as an expense."
 No provisioning target is available; configure one under “Provisioning Target” first,No provisioning target is available; configure one under “Provisioning Target” first
 No purchase orders,No purchase orders
 No recognition result — please re-upload,No recognition result — please re-upload
 No records,No records
+No revenue account has been set for this account set. Select the account for sales.,No revenue account has been set for this account set. Select the account for sales.
+No sales return account has been set for this account set. Select one.,No sales return account has been set for this account set. Select one.
 No sign-in credentials configured,No sign-in credentials configured
 No such local account: {0},No such local account: {0}
 No.,No.
@@ -910,7 +919,9 @@ The bind code has expired — please regenerate,The bind code has expired — pl
 The camera is being used by another app. Close that app and try again.,The camera is being used by another app. Close that app and try again.
 The control plane is not affected,The control plane is not affected
 The current password is wrong,The current password is wrong
+The customer records with this tax ID have a different branch from the document. Select one or create one.,The customer records with this tax ID have a different branch from the document. Select one or create one.
 "The details are not confirmed yet, so it cannot be pushed to DMS","The details are not confirmed yet, so it cannot be pushed to DMS"
+The document does not say how it was paid. Select cash or credit.,The document does not say how it was paid. Select cash or credit.
 The document number the supplier issued; it must be kept as-is,The document number the supplier issued; it must be kept as-is
 The export could not be created.,The export could not be created.
 The file is ready,The file is ready
@@ -919,6 +930,7 @@ The identity service returned an error: {0},The identity service returned an err
 The invoice date is in the future. Correct it and submit again,The invoice date is in the future. Correct it and submit again
 The invoice date looks wrong. Correct it and submit again,The invoice date looks wrong. Correct it and submit again
 The legacy system's product identifier; it becomes a link once product master data lands,The legacy system's product identifier; it becomes a link once product master data lands
+"The lines on the document do not add up to the total. Select record the amount only, or do not record.","The lines on the document do not add up to the total. Select record the amount only, or do not record."
 The name is resolved server-side when pinning; the client's value is not trusted,The name is resolved server-side when pinning; the client's value is not trusted
 "The name the owner uses to tell people apart on this table, e.g. Ming (sales).","The name the owner uses to tell people apart on this table, e.g. Ming (sales)."
 The new password cannot be the same as the current one,The new password cannot be the same as the current one
@@ -933,6 +945,7 @@ The recognition result is not confirmed yet. Refresh later to check.,The recogni
 The result of each push,The result of each push
 The service account could not exchange its token: {0},The service account could not exchange its token: {0}
 The subscription could not be activated,The subscription could not be activated
+The supplier records with this tax ID have a different branch from the document. Select one or create one.,The supplier records with this tax ID have a different branch from the document. Select one or create one.
 "The target environment is incomplete: URL, realm, client ID and secret are all required","The target environment is incomplete: URL, realm, client ID and secret are all required"
 The test for a duplicate upload of the same document,The test for a duplicate upload of the same document
 The tool failed. Try again later.,The tool failed. Try again later.
@@ -947,6 +960,8 @@ This LINE account is not bound to this account on this site. Sign in with your p
 This Operator's Own DMS Credentials,This Operator's Own DMS Credentials
 "This account has no identity binding, so it cannot change its own password; contact an admin","This account has no identity binding, so it cannot change its own password; contact an admin"
 This account set,This account set
+This account set has several warehouses. Select the warehouse for this line.,This account set has several warehouses. Select the warehouse for this line.
+This account set uses departments. Select the department for this batch.,This account set uses departments. Select the department for this batch.
 This action is not supported on this site,This action is not supported on this site
 This advisor is no longer in the current DMS list. Please select again.,This advisor is no longer in the current DMS list. Please select again.
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.","This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
@@ -955,11 +970,14 @@ This attachment is not in this conversation.,This attachment is not in this conv
 This company’s LINE official account is not configured yet.,This company’s LINE official account is not configured yet.
 This connection has no username and password yet.,This connection has no username and password yet.
 This conversation could not be changed; please try again,This conversation could not be changed; please try again
+This credit purchase has service lines. Select accrual or cash basis for service VAT.,This credit purchase has service lines. Select accrual or cash basis for service VAT.
 This customer,This customer
 This device cannot receive notifications.,This device cannot receive notifications.
 This document,This document
 This document has already been recorded: {0},This document has already been recorded: {0}
+This document has {0} items to select,This document has {0} items to select
 This document only,This document only
+This expense line has no account yet. Select the account to post it to.,This expense line has no account yet. Select the account to post it to.
 This file has expired. Export it again.,This file has expired. Export it again.
 This identity is already bound to account {0} (record {1}),This identity is already bound to account {0} (record {1})
 This identity is already bound to {0},This identity is already bound to {0}
@@ -969,8 +987,10 @@ This is not a product barcode,This is not a product barcode
 This month,This month
 This operator's DMS account,This operator's DMS account
 This operator's DMS password,This operator's DMS password
+This payment method has no receiving account yet. Select one.,This payment method has no receiving account yet. Select one.
 This photo could not be read. Save it as JPEG and upload it again.,This photo could not be read. Save it as JPEG and upload it again.
 This proxy entry task has expired. Start a new one.,This proxy entry task has expired. Start a new one.
+This receipt shows VAT. Select whether to claim input VAT or record it as an expense.,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
 This site has more than one product manifest installed: {0}. One deployment can host only one product.,This site has more than one product manifest installed: {0}. One deployment can host only one product.
 This site has no CC Desktop installer address yet.,This site has no CC Desktop installer address yet.
 "This site has no LINE access token configured, so it cannot send messages","This site has no LINE access token configured, so it cannot send messages"
@@ -978,7 +998,10 @@ This site has no product manifest installed; it cannot run as a business site.,T
 This site has no product workspace yet,This site has no product workspace yet
 This submission,This submission
 This supplier,This supplier
+This supplier's expenses have no account yet. Select the account to post them to.,This supplier's expenses have no account yet. Select the account to post them to.
 This system address is not allowed; only public addresses can be used.,This system address is not allowed; only public addresses can be used.
+This tax ID has several customer records. Select the one for this document.,This tax ID has several customer records. Select the one for this document.
+This tax ID has several supplier records. Select the one for this document.,This tax ID has several supplier records. Select the one for this document.
 "This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?","This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?"
 This username is already in use.,This username is already in use.
 This year,This year
@@ -1139,12 +1162,35 @@ choice.ask.receipt,Select receiving account
 choice.ask.supplier,Select supplier
 choice.ctx.customer,Customer
 choice.ctx.supplier,Supplier
+choice.manyTitle,This document has {0} items to select
 choice.matchTitle,Choose the matching record
 choice.scope.batch,This submission
 choice.scope.book,This account set
 choice.scope.customer,This customer
 choice.scope.supplier,This supplier
 choice.scope.ticket,This document only
+choice.why.account_line,This expense line has no account yet. Select the account to post it to.
+choice.why.account_party,This supplier's expenses have no account yet. Select the account to post them to.
+choice.why.account_revenue,No revenue account has been set for this account set. Select the account for sales.
+choice.why.customer_branch,The customer records with this tax ID have a different branch from the document. Select one or create one.
+choice.why.customer_several,This tax ID has several customer records. Select the one for this document.
+choice.why.customer_similar,"A customer with a similar name exists. Confirm it is the same one, or create a new one."
+choice.why.department,This account set uses departments. Select the department for this batch.
+choice.why.detail,"The lines on the document do not add up to the total. Select record the amount only, or do not record."
+choice.why.erp_intake,"No item in ERP matches the name on the document. Select an item, create one, or record the amount only."
+choice.why.erp_item,No item in this account set matches the name on the document. Select an item or create one.
+choice.why.erp_item_expense,"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
+choice.why.item,No product in this account set matches the name on the document. Select a product or create one.
+choice.why.item_expense,"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense."
+choice.why.location,This account set has several warehouses. Select the warehouse for this line.
+choice.why.payment,The document does not say how it was paid. Select cash or credit.
+choice.why.receipt,This payment method has no receiving account yet. Select one.
+choice.why.refund,No sales return account has been set for this account set. Select one.
+choice.why.service_vat,This credit purchase has service lines. Select accrual or cash basis for service VAT.
+choice.why.supplier_branch,The supplier records with this tax ID have a different branch from the document. Select one or create one.
+choice.why.supplier_several,This tax ID has several supplier records. Select the one for this document.
+choice.why.supplier_similar,"A supplier with a similar name exists. Confirm it is the same one, or create a new one."
+choice.why.vat,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
 common.backHome,Back to home
 common.cancel,Cancel
 common.col.date,Date
