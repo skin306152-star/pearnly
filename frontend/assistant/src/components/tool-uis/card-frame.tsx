@@ -95,7 +95,7 @@ export const CardLine: FC<{ title: ReactNode; answer: ReactNode; phase: "answere
         <span className="min-w-0 flex-1">{title}</span>
         {detail ? (
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" size="icon-sm" aria-expanded={open} aria-label={String(title ?? "")}
+            <Button type="button" variant="ghost" size="icon-sm" aria-expanded={open} aria-label={typeof title === "string" ? title : undefined}
               data-slot="cc-card-detail-toggle">
               {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
             </Button>

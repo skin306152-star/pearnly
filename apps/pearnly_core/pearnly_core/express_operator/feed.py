@@ -192,7 +192,7 @@ def _round(out, p: str, base: dict, asked: list, anchor, requeued=()) -> str:
     同一题（同对象、同一个 Express 框）只问一次、结果不明的每张一页、其余随提交一起交回。页面按编号去重、先到的为准，
     所以同一轮后到的单并进来时换新编号，这一轮之前出过的编号各补一条「已并入」把旧卡收掉（页面不画）。
     排在开始那一行之后（``anchor``），不排到它上面。这一轮里已有单交回、剩下的还在等（结果不明的还没核对）：编号带上交回的时刻，
-    不与交回前出过、已收掉的编号重名。回这张卡的编号。"""
+    不与交回前出过、已收掉的编号重名。回这一轮用过的编号（最后一个是这张卡）。"""
     asked = sorted(asked, key=lambda item: item["done"])
     later = [item["queued"] for item in requeued if item["done"] >= asked[0]["done"]]
     tail = f"_{_ms(max(later))}" if later else ""
@@ -203,7 +203,7 @@ def _round(out, p: str, base: dict, asked: list, anchor, requeued=()) -> str:
     first = asked[0]["view"]
     out.tool(card, CHOOSE, {**base, **first, "docs": [item["view"] for item in asked]}, max(last, anchor), custom=True, bump=2)
     out.run(card, "awaiting_approval", max(last, anchor), bump=2)
-    return card
+    return ids
 
 
 def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]:
@@ -275,7 +275,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                        is_error=True, bump=2)
 
     # E8 / E9 每张单；E11 要人处理的单；中途交回的卡片收口
-    awaiting, requeued, stopped, asked = [], [], [], []
+    awaiting, requeued, stopped, asked, left = [], [], [], [], []
     # 任务排着、主人一台能写的电脑都没有（未连接 / 够不到账套 / 只有同事的在线）：排队的单写「等待电脑 · 为什么」（单据页同一句），
     # 不只写「排队」（11-16 H 组）；本人有电脑（含关着的）照旧
     owner = str(_get(task, "owner") or "")
@@ -297,9 +297,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                          bump=1)
             if item["done"] and item["done"] < item["queued"]:
                 requeued.append(item)
-                # 交回了：它在过的那张补问卡收口（编号同它停下时那一轮，:func:`_round_id`）；旧编号（每张一张那版）一起收
-                out.answer(_round_id(p, item["done"]), {"answered": True}, item["queued"], bump=2)
-                out.answer(f"{p}c{item['key']}_{_ms(item['done'])}", {"answered": True}, item["queued"], bump=2)
+                out.answer(f"{p}c{item['key']}_{_ms(item['done'])}", {"answered": True}, item["queued"], bump=2)  # 每张一张那版的旧编号
             continue
         code = reason_code(item["raw"])
         unknown = item["raw"] == tasks.RESULT_UNKNOWN
@@ -310,6 +308,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         out.result(f"{use}_r{item['state']}_{_ms(item['done'])}", use, value, item["done"],
                    is_error=item["state"] == "not_done", bump=0)
         if item["state"] != "not_done":
+            if item["done"]:
+                left.append(item)  # 结果不明核对成已入账等：它在过的补问卡要收口
             continue
         if _resumable(item["raw"]):
             stopped.append(item)
@@ -319,8 +319,16 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                                       "result_unknown": unknown}))
 
     # E11 写入中要人处理的单：同一轮并成一张卡（用户 12-16：问题一起冒出来、同一个框问几遍；12-17 定「同一轮并卡、答完自动接着录」）
-    if asked:
-        awaiting.append(_round(out, p, base, asked, anchor, requeued))
+    live = _round(out, p, base, asked, anchor, requeued) if asked else []
+    awaiting += live[-1:]
+    # 交回了（或核对完）的单：它在过的那张补问卡收口。编号按它停下的时刻（:func:`_round_id`，含这一轮有单交回后带上的时刻）；
+    # 此刻这一轮还在用的编号不收（同一次保存里几张单停下的时刻相同）
+    tails = [""] + sorted({f"_{_ms(item['queued'])}" for item in requeued})
+    for item in [*requeued, *left]:
+        for tail in tails:
+            closing = _round_id(p, item["done"]) + tail
+            if closing not in live:
+                out.answer(closing, {"answered": True}, item["queued"] if item in requeued else item["done"], bump=2)
 
     # E12 整批停 → 继续
     if requeued:
