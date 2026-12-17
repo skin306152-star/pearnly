@@ -152,6 +152,7 @@ def advance():
         found = _request(row.name)
         if found["state"] != READING:
             _record(row.name, found)
+            _requeue_if_dirty(row.name, found)  # 读失败收尾时，读的期间又报了变化（重连后的「全部」）：再排一次（12-17 D6）
         elif found["made"]["status"] == "done":
             enqueue(row.name, wait=0)
         elif found["made"]["status"] == "requested" and (gone := requests.waiting(KIND, found["book"]["key"])):
@@ -268,10 +269,18 @@ def kick(company) -> str:
 
 
 def _requeue_if_dirty(company, result) -> None:
-    """读的这一份之后账套又变了（:func:`kick` 记的）：落完再排一轮。"""
-    if result.get("state") == READY and frappe.cache.get_value(DIRTY_KEY + company):
-        frappe.cache.delete_value(DIRTY_KEY + company)
-        queue(company)
+    """读的这一份之后账套又变了（:func:`kick` 记的）：落完再排一轮。
+
+    读失败收尾时同样再排一次（12-17 D6，`docs/work/2026-12-17-ledger-watch-d6.md`）：账套服务器断开那一刻 CC 报的「全部」排的那次读
+    必失败（服务器不在），重连后的「全部」赶上它还在读，只记下了这一笔；以前只有读好才消费，重连后的补读要等 10 分钟看标记 /
+    每小时整读。只补一次：记号随这次消费掉，再排的那次也失败就停在失败，不空转（服务器还不在时，下一次重连 CC 会再报「全部」）。
+    够得到的电脑都不在线 / 太旧（offline / outdated）不排、记号留着：排了也发不出去，电脑回来时 :func:`advance` 自己排回队里。"""
+    if result.get("state") in (QUEUED, READING, SYNCING, OFFLINE, OUTDATED):
+        return
+    if not frappe.cache.get_value(DIRTY_KEY + company):
+        return
+    frappe.cache.delete_value(DIRTY_KEY + company)
+    queue(company)
 
 
 def _mark(made):
