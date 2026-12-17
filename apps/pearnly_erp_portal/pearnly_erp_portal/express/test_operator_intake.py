@@ -148,7 +148,7 @@ class Precheck(Base):
             self.assertEqual(operator.intake_items("CO-1", sale, {"buyer_name": "Big C"})[0]["value"], "")
         self.assertEqual([o["code"] for o in payment["options"]][-1], operator.UNPAID)
         self.assertEqual((line["kind"], line["subject"], line["label"], line["search"], line["value"]),
-                         ("item", "erp-intake:LI-1:0", "Paper A4", "own_products", operator.card_new()))
+                         ("item", "erp-intake:LI-1:0", "Paper A4", "own_products", ""))  # 物料题不预选（12-16 必须点一次）
         self.assertEqual((place["kind"], place["subject"], place["value"]), ("location", "erp-intake:LI-1:warehouse", ""))
         decided = self.doc(lines=[{"decided": True, "item_type": "goods", "product": "P-1"}], warehouse="WH-1", is_paid=0)
         face = {**json.loads(decided.result), "doc_date": "2026-10-02", "due_date": "2026-11-01"}  # 票面赊购 30 天
@@ -168,14 +168,14 @@ class Precheck(Base):
                 patch("pearnly_erp_portal.inventory.warehouses.main_warehouse", return_value="WH-1"), \
                 patch.object(operator, "_intake_accounts", return_value=chart):
             _payment, line, place = operator.intake_items("CO-1", doc, result)
-            self.assertEqual((line["value"], line["source"]), (operator.RECORD_ONLY, "suggested"))
-            self.assertEqual(line["options"][1], {"code": operator.RECORD_ONLY, "name": "Record only",
-                                                  "note": "express.precheck.note.accountName"})
+            # 12-16 用户「存货题不预选，必须点一次」：品名配得上费用科目也不推荐，「只记账」照样是可点的选项
+            self.assertEqual((line["value"], line["source"]), ("", ""))
+            self.assertIn(operator.RECORD_ONLY, [option["code"] for option in line["options"]])
             # 多仓不推荐默认仓（用户 09-24「不要默认仓」，主会话 12-04 定 B）；只有一个仓时预选它
             self.assertEqual((place["value"], place["source"]), ("", ""))
             with patch.object(operator, "_line_history", return_value={"ค่าขนส่งสินค้า": {"kind": "goods", "product": "P-9"}}):
                 _payment, line, _place = operator.intake_items("CO-1", doc, result)
-            self.assertEqual((line["value"], line["source"]), ("P-9", "history"))  # 历史优先于名称
+            self.assertEqual((line["value"], line["source"]), ("", ""))  # 有历史也不预选（12-16）
 
     def test_a_search_only_item_question_keeps_its_search_and_preselect_for_the_before_start_card(self):
         """11-20 线上代录 H3：卡里有新物料行时，物料题（只能搜，没有选项）交给开始前卡片的 needed 丢了 search 与预选，
@@ -187,10 +187,9 @@ class Precheck(Base):
                 patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=frappe.ValidationError("x")):
             row = operator._intake_precheck("CO-1", "I:LI-1")
         item = next(n for n in row["needed"] if n["kind"] == "item")
-        self.assertEqual((item["search"], item["current"]), ("own_products", operator.card_new()))
+        self.assertEqual((item["search"], item["current"]), ("own_products", ""))  # 物料题不预选（12-16）
         # 「新建并入库」「只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机），「选已有」照旧走搜索
         self.assertEqual([option["code"] for option in item["options"]], [operator.card_new(), operator.RECORD_ONLY])
-        self.assertTrue(item["value_label"])
         self.assertNotIn("search", next(n for n in row["needed"] if n["kind"] == "location"))
         from pearnly_erp_portal.express import cc_tools
 
@@ -351,7 +350,7 @@ class Precheck(Base):
             view = operator.intake_own_view("CO-1", "I:LI-7", row)
         self.assertEqual((view["state"], view["ref"]), ("check", "IV1"))
         self.assertEqual([(item["kind"], item["source"]) for item in view["items"]],
-                         [("payment", "remembered"), ("item", "rule"), ("location", "")])
+                         [("payment", "remembered"), ("item", ""), ("location", "")])  # 物料题不预选（12-16）
         row.status = "cancelled"
         self.assertEqual(operator.intake_own_view("CO-1", "I:LI-7", row)["state"], "not_writable")
         # 写账判定：没接 Express 时按「账本 + 对话方式」判、不按来源（11-24）：直写（和 LINE 卡片）给这一份，LINE 的与 CC 对话放进来的
@@ -709,8 +708,11 @@ class AgreedPlanSettlesTheRecord(Base):
 
         items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
         card = card_contracts.merge([{"doc_id": "I:LI-1", "state": "check", "items": items}])
-        self.assertIn("I:LI-1", card_contracts.writable(card))  # 共用契约：预选照预选写，判可写
-        expanded, errors = card_contracts.expand(card, card_contracts.defaults(card))
+        # 物料题不预选（12-16 必须点一次）：人在卡上点了「新建并入库」，其余照预选
+        line = next(item for item in card_contracts.items_of(card) if item["kind"] == "item")
+        answers = [*card_contracts.defaults(card), {"key": line["key"], "value": operator.card_new()}]
+        self.assertIn("I:LI-1", card_contracts.writable(card, answers))
+        expanded, errors = card_contracts.expand(card, answers)
         self.assertEqual(errors, [])
         given = [{**row, "remember": False} for row in expanded["I:LI-1"]]  # 同写入计划交的：只用这一次
         self.assertEqual({row["kind"] for row in given}, {"payment", "item", "location"})
@@ -731,7 +733,9 @@ class AgreedPlanSettlesTheRecord(Base):
 
         items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
         card = card_contracts.merge([{"doc_id": "I:LI-1", "state": "check", "items": items}])
-        expanded, _errors = card_contracts.expand(card, card_contracts.defaults(card))
+        line = next(item for item in card_contracts.items_of(card) if item["kind"] == "item")  # 物料题不预选：人点了新建并入库
+        expanded, _errors = card_contracts.expand(card, [*card_contracts.defaults(card),
+                                                         {"key": line["key"], "value": operator.card_new()}])
         given = [{**row, "remember": False} for row in expanded["I:LI-1"] if row["kind"] != "location"]
         with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]), \
                 patch.object(intake, "submit_chat") as chat:

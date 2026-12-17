@@ -1024,7 +1024,7 @@ class LineItems(Base):
         messages = self.begin("LI-1")
         self.assertEqual(len(messages), 1)  # 只有提问，卡片等问完
         question = messages[0]
-        self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "erp.line.items.new", "2. Item 2", "3. Item 3"])
+        self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "choice.ask.erp_item · choice.scope.supplier", "erp.line.items.new", "2. Item 2", "3. Item 3"])
         self.assertEqual(self.labels(question), [key[:20] for key in ("erp.line.items.allNewIn", "erp.line.items.allNone",
                                                                       "erp.line.items.each", "Cancel")])
 
