@@ -227,3 +227,20 @@ CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 C
 - 测试：`test_cowork_line_items`（新增一条）、`test_cowork_line_ask`（候选检查里跑：全部新建后多一题）、`test_erp_documents_manual`
   （新增一条；另把写在 `unittest.main()` 之后从没跑过的 `LineRecommendation` 挪到前面，现在会跑）。
 - 产品地图：`erp.line.postback.erp_item` 被改到，合入 main 前要一条真机记录（拼车窗口安排）。
+
+## 16. 各入口勾选界面（12-17，叠在提问重做 `pearnly/ask-redo-83c24d` = 8073ff003 之上）
+
+主会话定：界面由本窗口接着做，叠在 ask-redo 上（它之后有调整再变基）；只加勾选框本身，不动出卡时机（`pearnly/cc-card-flow-8b8ce2` 在改）。
+
+| 入口 | 做法 | 交回什么 | 服务端怎么记 |
+|---|---|---|---|
+| Cowork 网页提交弹窗（复核页红条同一个） | `targets.js`：存货题字段后跟原生 `Check`「允许负库存」，`depends_on` 存货题 = `__new__`，默认不勾 | 选了新建的存货：多一条 `{kind: negallow, subject: 同存货题, value: Y / N}` | `save_choices` 收 `negallow`（值只认 Y / N），记进账套记忆 |
+| ERP 网页提交前 Express 弹窗 / 单据上的 Express 弹窗（含出入库、调整、调拨的物料题） | `transactions.js`：物料题（选项里有「新建」）后跟原生 `Check`，`depends_on` = `__new__` | 同上 | `precheck.save` / `api.answer`：`new_item_negallow.split_answers` 只认配上同一批「新建」的勾选，配不上整批拒 |
+| CC 引导卡、代录开始卡（同一个提问卡 AskCard） | 选项可带 `check`：选「新建」后下面出 `components/ui` 勾选框（同「填数字」那种附加输入，选了不自动翻下一题） | 这一题答案带 `negallow: Y / N` | `guide.documents.check_answers` 只给存货题「新建」留这一键 → `contracts.expand` 展开成同归类键一项 → Cowork `precheck_source`（`CHOICE_KINDS` 加 `negallow`）/ ERP `precheck.save`；ERP 收单记录的「ERP 物料」题答「新建并入库」时写进收单行选择并记 Express 物料记忆（`operator.apply_intake_answers` → `line_items.remember_express_negallow`，LINE 同一个函数） |
+| LINE（Cowork / ERP） | 见第 15 节；排版对齐提问重做：「对方 · 单号」/「允许负库存」/ 品名一行 | — | — |
+
+公司页「记住的选择」：类别「允许负库存」、值「是 / 否」（Cowork `companies.choices.VALUE_LABELS`、ERP `cc_service._choice_rows`、CC `company-cards` 的类别表）。
+
+文案：新增 `guide.negallow`（CC 前端四语）；网页与 LINE 用共用层 `express.item.negallow(.yes/.no)`。
+
+截图：`~/pearnly-devtools/negallow-1217/shots/`（CC 组件展示页真组件；Cowork / ERP 本机实验栈 `pearnly-neg-*` 真页面，接口替身给题）。
