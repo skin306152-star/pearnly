@@ -51,6 +51,7 @@ All statuses,All statuses
 All three fields are required,All three fields are required
 Allow DMS queries from LINE,Allow DMS queries from LINE
 Allow LINE to use the camera,Allow LINE to use the camera
+Allow negative stock,Allow negative stock
 Allowed,Allowed
 Amount,Amount
 Amount and VAT differ,Amount and VAT differ
@@ -1273,6 +1274,9 @@ connect.state.notConnected,Not connected
 connect.title,Connect DMS
 connect.yes,Yes
 e.g. Ming (sales),e.g. Ming (sales)
+express.item.negallow,Allow negative stock
+express.item.negallow.no,No
+express.item.negallow.yes,Yes
 express.precheck.note.accountName,Account name matches
 express.precheck.note.bookBasis,Basis used in this account set
 express.precheck.note.mostUsedGroup,Most used fitting group in the account set

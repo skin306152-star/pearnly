@@ -51,6 +51,7 @@ All statuses,全てのステータス
 All three fields are required,3項目とも入力が必要です
 Allow DMS queries from LINE,LINEでの照会機能を許可
 Allow LINE to use the camera,LINE にカメラを許可
+Allow negative stock,マイナス在庫を許可
 Allowed,許可
 Amount,金額
 Amount and VAT differ,金額と税が不一致
@@ -1275,6 +1276,9 @@ connect.state.notConnected,未接続
 connect.title,DMSに接続
 connect.yes,はい
 e.g. Ming (sales),例：ミン（営業）
+express.item.negallow,マイナス在庫を許可
+express.item.negallow.no,いいえ
+express.item.negallow.yes,はい
 express.precheck.note.accountName,勘定科目名が一致
 express.precheck.note.bookBasis,この会計データの基準
 express.precheck.note.mostUsedGroup,会計データで最も使われている適合グループ

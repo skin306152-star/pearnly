@@ -86,9 +86,9 @@ PRODUCT_KEYS = ("code", "name", "kind")
 # 定时 / 整套读回的物料目录另收两键（CC 桌面版 1.12.28 起报，旧版不带）：非库存品挂的成本 / 费用科目 ``account``（ISACC.ACCNUM01）与
 # 收入科目 ``income``（ISACC.ACCNUM03）。没定科目的行按同名物料的科目记（`express_rules.push.choices.catalog_line_accounts`，12-10）。
 # 回执的新建主档行（``new_masters``）仍只带 PRODUCT_KEYS：缺科目的行照今天的口径，下一次读回补上
-# ``negallow``（12-17）：库存品的「允许负库存」STMAS.NEGALLOW。ERP 整套主档读回本来就带；回执新建物料行 1.12.28 起带（写后读回核对，
-# `express_rules.push.new_item_negallow`）；默认口径「账套多数」要用它（Cowork 心跳目录还没报，没报就跟账套）
-PRODUCT_CATALOG_KEYS = PRODUCT_KEYS + ("account", "income", "negallow")
+PRODUCT_CATALOG_KEYS = PRODUCT_KEYS + ("account", "income")
+# 回执新建的物料行另收库存品的「允许负库存」``negallow``（STMAS.NEGALLOW，CC 桌面版 1.12.28 起带，12-17）：写后读回核对
+# （`express_rules.push.new_item_negallow`）用，不进目录判定
 NEW_MASTER_PRODUCT_KEYS = PRODUCT_KEYS + ("negallow",)
 
 CUSTOMER_KEYS = ("code", "name", "tax_id", "kind", "branch")

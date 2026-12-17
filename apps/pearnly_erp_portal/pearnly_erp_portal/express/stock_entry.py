@@ -43,7 +43,7 @@ NEW_ITEM_PAYLOAD_VERSION = 15
 # 载荷带 ``book``（出库按用途写 OU 以外的簿：ZZ 报损 / XS 样品 / PD 生产领料）：CC 桌面版认得它起的版本（companion payload_contract 22）
 STOCK_BOOK_PAYLOAD_VERSION = 22
 # 新建存货的行带「允许负库存」``negallow``（12-17，`new_item_negallow`）：CC 桌面版认得它起的版本（companion payload_contract 25）；
-# 默认口径是「跟账套」时不带键，载荷与以前一样
+# 没勾不带键，载荷与以前一样
 STOCK_NEGALLOW_PAYLOAD_VERSION = 25
 STOCK_BOOK = "stock_book"  # 要人选的那一项：这份账套没有用途对应的那本领用簿，选这份账套里领用类的哪一本（按公司 + 用途记住）
 # 出库用途 → Express 领用类的簿（4-1-1 下的四本，11-18 实录：画面相同、科目随簿）；其他 / 不填是 OU
@@ -288,7 +288,7 @@ def _item_choices(body, data, company):
         value = choices.chosen(company, ITEM, subject)
         if value == NEW:
             line["new_ok"] = True
-            value = new_item_negallow.value_for(negallow.get(subject), products)
+            value = new_item_negallow.value_for(negallow.get(subject))
             if value:
                 line["negallow"] = value
         elif value and value in codes:

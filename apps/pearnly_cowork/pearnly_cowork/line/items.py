@@ -29,6 +29,10 @@ MAX_RESULTS = 12
 ANSWERS_MAX = 15  # 卡上列出的答案最多几行（一张气泡有大小上限）
 # :func:`answer` 回的状态：还在问、这张问完了、点了取消、不是当前的按钮
 PENDING, DONE, CANCELLED, STALE = "asking", "done", "cancelled", "stale"
+# 选了「新建存货」的行接着问「允许负库存」（12-17 用户定：新建的是否允许负库存由人定；是 = 写 Y，否 = 不写、跟账套）。
+# 同一会话（同一批票）里同名的只问一次：答过的按规范品名记在会话载荷 ``SEEN``，后面的票同名直接照记
+NEG_YES, NEG_NO = "ny", "nn"
+SEEN = "items_negallow"
 
 
 def is_step(data) -> bool:
@@ -132,6 +136,52 @@ def _row_question(asking) -> dict:
                                  BUTTON_OF.get(row.get("preselect") or "", "")))
 
 
+def _neg_question(asking) -> dict:
+    index = asking["neg"][0]
+    # 同提问重做（12-16）的排法：哪张票（对方 · 单号）、问什么、哪一行（品名 · 数量 × 单价）
+    head = "\n".join(part for part in (_title(asking["history"]), _("express.item.negallow"),
+                                        _row_text(asking["rows"][index])) if part)
+    return _message(head, [_button(_("express.item.negallow.yes"), v=NEG_YES, i=index),
+                           _button(_("express.item.negallow.no"), v=NEG_NO, i=index)])
+
+
+def _norm(label) -> str:
+    from pearnly_core.express_rules.push.choices import norm_name
+
+    return norm_name(label)
+
+
+def _ask_negallow(payload, asking, indexes, then) -> tuple:
+    """这几行选了新建存货：逐行问「允许负库存」（同一会话答过同名的照记、不再问），问完照 ``then`` 接着走（``location``：多仓问仓；
+    ``next``：逐项选择的下一项）。"""
+    asking["neg"], asking["neg_then"] = list(indexes), then
+    return _next_negallow(payload, asking)
+
+
+def _next_negallow(payload, asking) -> tuple:
+    from pearnly_core.express_rules.push.new_item_negallow import KIND
+
+    seen = payload.setdefault(SEEN, {})
+    while asking.get("neg"):
+        row = asking["rows"][asking["neg"][0]]
+        known = seen.get(_norm(row["label"]))
+        if not known:
+            return PENDING, [_neg_question(asking)]
+        _save(asking, [({**row, "kind": KIND}, known, _("express.item.negallow") if known == "Y" else "")])
+        asking["neg"].pop(0)
+    asking.pop("neg", None)
+    if asking.pop("neg_then", "") == "next":
+        asking["i"] += 1
+        if asking["i"] < len(asking["rows"]):
+            return PENDING, [_row_question(asking)]
+        return DONE, []
+    place = next((index for index, row in enumerate(asking["rows"]) if row.get("kind") == "location"), None)
+    if place is not None:  # 多仓账套：接着问一次仓
+        asking["i"] = place
+        return PENDING, [_location_question(asking)]
+    return DONE, []
+
+
 def _option_label(option) -> str:
     return " ".join(part for part in (option.get("code"), option.get("name")) if part)
 
@@ -176,7 +226,7 @@ def _save(asking, answers):
                                        "label": row["label"]} for row, value, _shown in answers])
     shown = asking.setdefault("answers", [])
     for row, _value, text in answers:
-        if len(shown) < ANSWERS_MAX:
+        if text and len(shown) < ANSWERS_MAX:
             shown.append({"label": str(row["label"] or _("Warehouse")), "value": str(text)})
 
 
@@ -191,6 +241,8 @@ def answer(payload, data) -> tuple:
         return _stale()
     if value == "cancel":
         return CANCELLED, []
+    if asking.get("neg") or value in (NEG_YES, NEG_NO):
+        return _negallow_answer(payload, asking, params, value)
     rows, current = asking["rows"], asking.get("i")
     if value in ("all_new", "all_expense", "each"):
         if current is not None:
@@ -200,20 +252,19 @@ def answer(payload, data) -> tuple:
             return PENDING, [_row_question(asking)]
         shown = _("cowork.line.items.newOne") if value == "all_new" else _("cowork.choice.expenseLine")
         _save(asking, [(row, NEW if value == "all_new" else EXPENSE, shown) for row in _items(rows)])
-        place = next((index for index, row in enumerate(rows) if row.get("kind") == "location"), None)
-        if place is not None:  # 多仓账套：接着问一次仓
-            asking["i"] = place
-            return PENDING, [_location_question(asking)]
-        return DONE, []
+        new_rows = [index for index, row in enumerate(rows) if row.get("kind", "item") == "item"] if value == "all_new" else []
+        return _ask_negallow(payload, asking, new_rows, "location")
     if current is None or str(params.get("i", "")) != str(current):
         return _stale()
     row = rows[current]
     if value == "pick" and row.get("kind", "item") == "item":
         asking["search"] = True
         return PENDING, [_message(_("cowork.line.items.type"), [])]
-    if value in ("new", "expense") and row.get("kind", "item") == "item":
-        new = value == "new"
-        return _answered(asking, NEW if new else EXPENSE, _("cowork.line.items.newOne") if new else _("cowork.choice.expenseLine"))
+    if value == "new" and row.get("kind", "item") == "item":
+        _save(asking, [(row, NEW, _("cowork.line.items.newOne"))])
+        return _ask_negallow(payload, asking, [current], "next")
+    if value == "expense" and row.get("kind", "item") == "item":
+        return _answered(asking, EXPENSE, _("cowork.choice.expenseLine"))
     if value == "loc" and row.get("kind") == "location":
         options = row.get("options") or []
         try:
@@ -230,6 +281,21 @@ def answer(payload, data) -> tuple:
             return _stale()
         return _answered(asking, code, labels[index] if index < len(labels) else code)
     return _stale()
+
+
+def _negallow_answer(payload, asking, params, value) -> tuple:
+    """「允许负库存」那一题的按钮：只认当前在问的那一行。是 = 记 Y（写进 Express），否 = 记 N（不写、跟账套）。"""
+    from pearnly_core.express_rules.push.new_item_negallow import KIND, NO, YES
+
+    queue = asking.get("neg") or []
+    if value not in (NEG_YES, NEG_NO) or not queue or str(params.get("i", "")) != str(queue[0]):
+        return _stale()
+    row = asking["rows"][queue[0]]
+    answer = YES if value == NEG_YES else NO
+    _save(asking, [({**row, "kind": KIND}, answer, _("express.item.negallow") if answer == YES else "")])
+    payload.setdefault(SEEN, {})[_norm(row["label"])] = answer
+    queue.pop(0)
+    return _next_negallow(payload, asking)
 
 
 def _answered(asking, value, shown):

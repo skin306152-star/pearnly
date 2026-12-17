@@ -15,6 +15,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -245,8 +246,6 @@ class Amend(Base):
         self.assertEqual(STATE["posted"], [])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class LineRecommendation(unittest.TestCase):
@@ -285,3 +284,28 @@ class LineRecommendation(unittest.TestCase):
         self.assertEqual(self.values(line_items._question(self.doc, {"step": "rows"})), ["all_new", "all_none", "each", "cancel"])
         self.recs = {0: "P-9", 1: "P-9"}  # 推荐已有物料：排「选已有物料」
         self.assertEqual(self.values(line_items._question(self.doc, {"step": "row", "i": 0}))[0], "pick")
+
+    def test_a_new_goods_line_is_asked_allow_negative_stock_before_the_warehouse_once_per_name(self):
+        """12-17：选了新建并动库存的行，物料都定完后、问仓之前逐行问「允许负库存」（是 = Y，否 = N 不写）；同一会话答过同名照记。"""
+        lines = [{"item_type": "goods", "product": None, "decided": True, "new": True},
+                 {"item_type": "service", "product": None, "decided": True, "new": False}]
+        value = {"lines": lines, "warehouse": None}
+        self.assertEqual(line_items._pending(value), "negallow")
+        self.assertEqual(line_items._negallow_rows(value), [0])  # 只记账的行不问
+        self.doc.line_choices = json.dumps(value)
+        question = line_items._question(self.doc, {"step": "negallow"})
+        self.assertEqual(question["text"].splitlines()[-2:], ["1. ค่าขนส่ง", "express.item.negallow"])
+        self.assertEqual(self.values(question), ["ny", "nn", "cancel"])
+        lines[0]["negallow"] = "N"
+        self.assertEqual(line_items._pending(value), "warehouse")
+        lines[0].pop("negallow")
+        written = []
+        with mock.patch.object(line_items, "_set_negallow", side_effect=lambda doc, payload, index, answer: written.append((index, answer))), \
+                mock.patch.object(line_items, "_norm", side_effect=lambda label: label):
+            line_items._seen_negallow(self.doc, {line_items.NEGALLOW_SEEN: {"ค่าขนส่ง": "Y"}})
+            line_items._seen_negallow(self.doc, {line_items.NEGALLOW_SEEN: {"อื่น": "Y"}})
+        self.assertEqual(written, [(0, "Y")])
+
+
+if __name__ == "__main__":
+    unittest.main()

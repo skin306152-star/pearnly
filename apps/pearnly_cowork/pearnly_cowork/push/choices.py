@@ -32,7 +32,9 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 # :func:`operator_dialogs` 带进载荷 ``operator.dialog_answers``。同子菜单不是写账规则，不进 :func:`remembered`。
 OPERATOR_DIALOG = "operator_dialog"
 OPERATOR_DIALOGS_MAX = 50
-KINDS = RULE_KINDS + (OPERATOR_FORM, DETAIL, OPERATOR_DIALOG)
+# 新建存货的「允许负库存」（``negallow``，值 Y / N，12-17）：按存货题同一个归类键记，只有 Y 进载荷（`express_rules.push.new_item_negallow`）
+NEGALLOW = "negallow"
+KINDS = RULE_KINDS + (OPERATOR_FORM, DETAIL, OPERATOR_DIALOG, NEGALLOW)
 MENU_STOP_PREFIX = "[OPERATOR_MENU_CHOICE]"  # CC 回执的原因码写在推送记录原因开头（``worker._ack_operator``）
 MENU_SCAN_MAX = 50
 DOCTYPE = "Cowork Express Choice"

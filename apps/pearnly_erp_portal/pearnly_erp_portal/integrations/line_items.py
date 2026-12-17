@@ -248,10 +248,25 @@ def _usable_warehouse(name, company):
     return bool(row and row.company == company and row.is_active)
 
 
+# 新建物料的「允许负库存」（12-17 用户定：新建的是否允许负库存由人定；是 = 写 Y，否 = 不写、跟账套）：行上 ``negallow`` 记 Y / N，
+# 同一会话（同一批票）里同名的只问一次（会话 ``NEGALLOW_SEEN``：规范品名 → Y / N）
+NEG_YES, NEG_NO = "ny", "nn"
+NEGALLOW_SEEN = "negallow_seen"
+
+
+def _negallow_rows(value) -> list:
+    """选了新建并动库存、还没答「允许负库存」的行。"""
+    return [index for index, row in enumerate(value["lines"])
+            if row and row.get("decided") and row.get("new") and row.get("item_type") == line_rules.GOODS
+            and row.get("negallow") not in ("Y", "N")]
+
+
 def _pending(value) -> str:
-    """这张还差哪一步：``rows`` 有定不了的行 / ``warehouse`` 有入库行、仓定不下来 / 空 = 不问。"""
+    """这张还差哪一步：``rows`` 有定不了的行 / ``negallow`` 新建的物料没答允许负库存 / ``warehouse`` 有入库行、仓定不下来 / 空 = 不问。"""
     if any(row and not row.get("decided") for row in value["lines"]):
         return "rows"
+    if _negallow_rows(value):
+        return "negallow"
     if not _goods(value):
         return ""
     if not value.get("warehouse"):
@@ -359,6 +374,11 @@ def _question(doc, asking) -> dict | None:
             _button(_moved(doc.direction), v="new", n=name, i=index),
             _button(_("erp.line.tag.none"), v="none", n=name, i=index),
             _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)
+    if step == "negallow":
+        index = _negallow_rows(value)[0]
+        return _message(f"{_title(doc, result)}\n{index + 1}. {_label(result, index)}\n{_('express.item.negallow')}", [
+            _button(_("express.item.negallow.yes"), v=NEG_YES, n=name, i=index),
+            _button(_("express.item.negallow.no"), v=NEG_NO, n=name, i=index)], name)
     if step == "pick":
         return _message(_("erp.line.items.type"), [], name)
     if step == "warehouse":
@@ -406,8 +426,46 @@ def adopt(doc, payload) -> bool:
     return changed
 
 
+def _seen_negallow(doc, payload) -> None:
+    """这一会话里答过同名新建物料的「允许负库存」：照记、不再问。"""
+    seen = payload.get(NEGALLOW_SEEN) or {}
+    value = choices_of(doc)
+    if not seen or not value:
+        return
+    result = _result(doc)
+    for index in _negallow_rows(value):
+        known = seen.get(_norm(_label(result, index)))
+        if known:
+            _set_negallow(doc, payload, index, known)  # loop-query: 一张票的几行新建物料，答过才写
+
+
+def _norm(label) -> str:
+    from pearnly_core.express_rules.push.choices import norm_name
+
+    return norm_name(label)
+
+
+def _set_negallow(doc, payload, index, answer) -> None:
+    """记下这一行新建物料的「允许负库存」：这张收单的行选择，加 Express 物料记忆（同存货题归类键：答一次两份都写，只有 Y 进载荷）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_core.express_rules.push.new_item_negallow import KIND
+    from pearnly_erp_portal.express import choices
+
+    value = choices_of(doc)
+    value["lines"][index]["negallow"] = answer
+    _save_choices(doc.name, value)
+    doc.line_choices = json.dumps(value, ensure_ascii=False)
+    result = _result(doc)
+    label = _label(result, index)
+    tax, party = _party(doc, result)
+    if label and label != "-":
+        choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer, label[:200])
+        payload.setdefault(NEGALLOW_SEEN, {})[_norm(label)] = answer
+
+
 def start(doc, payload) -> dict | None:
     """这张从头问（`line_questions` 一次只交一张）：返回提问（并把进度记进会话 ``payload``），没什么要问回 None。"""
+    _seen_negallow(doc, payload)
     value = choices_of(doc)
     step = _pending(value) if value else ""
     if not step:
@@ -437,6 +495,7 @@ def _finish(line_user_id, payload, reply_token, doc=None, cancelled=None):
 
 def _advance(line_user_id, payload, reply_token, doc):
     """这张的选择改了：还有要问的接着问，问完回卡片。"""
+    _seen_negallow(doc, payload)
     value = choices_of(doc)
     step = _pending(value)
     if not step:
@@ -566,6 +625,11 @@ def answer(line_user_id, user, data, reply_token):
             product = _offered(asking, params)
             if product:
                 return _picked(line_user_id, payload, reply_token, doc, product)
+    if step == "negallow" and value in (NEG_YES, NEG_NO):
+        rows = _negallow_rows(choices_of(doc))
+        if rows and str(params.get("i", "")) == str(rows[0]):
+            _set_negallow(doc, payload, rows[0], "Y" if value == NEG_YES else "N")
+            return _advance(line_user_id, payload, reply_token, doc)
     if step == "warehouse" and value == "w":
         warehouse = _offered(asking, params)
         if warehouse and _usable_warehouse(warehouse, doc.company):
