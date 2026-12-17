@@ -1223,3 +1223,22 @@ Choose a topic to play its video	选择一个主题播放教程视频	เลื�
 No department	不记部门	ไม่ระบุแผนก	部門なし	guide.option.department.__none__
 Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
 Connect Local Express	连接本地 Express	เชื่อมต่อ Express ในเครื่อง	ローカル Express に接続	company.connect.connectLocal
+Choose the matching record	选择对应档案	เลือกข้อมูลคู่ค้าที่ตรงกัน	該当する取引先を選択	choice.matchTitle
+Select product	选择商品	เลือกสินค้า	商品を選択	choice.ask.item
+Select product (ERP)	选择物料	เลือกสินค้า	商品を選択	choice.ask.erp_item
+Select customer	选择客户	เลือกลูกค้า	顧客を選択	choice.ask.customer
+Select supplier	选择供应商	เลือกผู้จำหน่าย	仕入先を選択	choice.ask.supplier
+Select account	选择科目	เลือกรหัสบัญชี	勘定科目を選択	choice.ask.account
+Select payment method	选择付款方式	เลือกวิธีชำระเงิน	支払方法を選択	choice.ask.payment
+Select warehouse	选择仓库	เลือกคลังสินค้า	倉庫を選択	choice.ask.location
+Select department	选择部门	เลือกแผนก	部門を選択	choice.ask.department
+Select receiving account	选择收款科目	เลือกบัญชีรับเงิน	入金勘定を選択	choice.ask.receipt
+This document only	仅此张	เฉพาะเอกสารนี้	この伝票のみ	choice.scope.ticket
+This submission	本次提交	การส่งครั้งนี้	今回の送信	choice.scope.batch
+This customer	此客户	ลูกค้ารายนี้	この顧客	choice.scope.customer
+This supplier	此供应商	ผู้จำหน่ายรายนี้	この仕入先	choice.scope.supplier
+This account set	此账套	ชุดบัญชีนี้	この会計データ	choice.scope.book
+Customer	客户	ลูกค้า	顧客	choice.ctx.customer
+Supplier	供应商	ผู้จำหน่าย	仕入先	choice.ctx.supplier
+Checking page by page	正在逐页核对	กำลังตรวจสอบทีละหน้า	1 ページずつ確認中	intake.submit.checking
+Written page by page once checked	核对无误后逐页写入	ตรวจสอบถูกต้องแล้วจึงบันทึกทีละหน้า	確認後、1 ページずつ書き込みます	intake.submit.checkingNote

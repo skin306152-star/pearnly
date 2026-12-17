@@ -140,6 +140,7 @@ Charges,扣费
 Checked push choices,查看了推送前要选的项
 Checked the proxy entry task,查看了代录任务
 Checked your account,已查看账号信息
+Checking page by page,正在逐页核对
 Checking push choices,正在查看推送前要选的项
 Checking the proxy entry task,正在查看代录任务
 Checking your account,正在查看账号信息
@@ -150,6 +151,7 @@ Choose a topic to play its video,选择一个主题播放教程视频
 Choose an item to continue,选择一项继续
 Choose document menu,选择单据菜单
 Choose the company in Express,请在 Express 中选择公司
+Choose the matching record,选择对应档案
 Chosen before and remembered,上次选过并记住
 Claim,抵扣
 Claiming a push job requires a connection,领取推送任务时必须指定连接
@@ -241,6 +243,7 @@ Current account,当前账号
 Current billing: pay as you go.,当前按量计费。
 Current password,当前密码
 Current plan,当前套餐
+Customer,客户
 Customer Code,客户编号
 Customer Match,客户匹配
 Customer Name,客户名
@@ -795,6 +798,15 @@ Saving push choices,正在保存推送选项
 "Scan to add this account, then send the bind code in LINE.",扫码添加好友，再发送此绑定码。
 Seen At,上报时间
 Select Columns,选择列
+Select account,选择科目
+Select customer,选择客户
+Select department,选择部门
+Select payment method,选择付款方式
+Select product,选择商品
+Select product (ERP),选择物料
+Select receiving account,选择收款科目
+Select supplier,选择供应商
+Select warehouse,选择仓库
 Seller,卖方
 Seller Tax ID,卖方税号
 Server unreachable,服务器无法连接
@@ -936,6 +948,7 @@ This Express write is in progress.,此 Express 写入正在进行中。
 This LINE account is not bound to this account on this site. Sign in with your password.,该 LINE 账号未绑定本站账号，请使用账号密码登录。
 This Operator's Own DMS Credentials,该操作员的 DMS 凭据
 "This account has no identity binding, so it cannot change its own password; contact an admin",当前账号未绑定身份，无法自行修改密码，请联系管理员
+This account set,此账套
 This action is not supported on this site,本站不支持此操作
 This advisor is no longer in the current DMS list. Please select again.,该顾问已不在当前 DMS 名册中，请重新选择。
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",应用内置的浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
@@ -944,9 +957,11 @@ This attachment is not in this conversation.,该附件不在本对话中。
 This company’s LINE official account is not configured yet.,本公司尚未配置 LINE 官方账号。
 This connection has no username and password yet.,此连接未填写账号和密码。
 This conversation could not be changed; please try again,对话修改失败，请重试
+This customer,此客户
 This device cannot receive notifications.,此设备无法接收通知。
 This document,本单
 This document has already been recorded: {0},该单据已录入：{0}
+This document only,仅此张
 This file has expired. Export it again.,此文件已过期，请重新导出。
 This identity is already bound to account {0} (record {1}),该身份已绑定到账号 {0}（记录 {1}）
 This identity is already bound to {0},该身份已绑定到 {0}
@@ -963,6 +978,8 @@ This site has no CC Desktop installer address yet.,本站点未配置 CC 桌面�
 "This site has no LINE access token configured, so it cannot send messages",本站点未配置 LINE access token，无法发送消息
 This site has no product manifest installed; it cannot run as a business site.,本站点没有安装任何产品清单，不能作为业务站点运行
 This site has no product workspace yet,本站点尚未创建产品工作区
+This submission,本次提交
+This supplier,此供应商
 This system address is not allowed; only public addresses can be used.,不允许使用此系统地址，仅支持公网地址。
 "This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?",确定要删除「{0}」吗？将解除 LINE 绑定并移除 DMS 连接，推送记录将保留。
 This username is already in use.,该用户名已被使用。
@@ -1074,6 +1091,7 @@ Writer,写账人
 Writing Key,写入中的账套
 Written At,写入时间
 Written By,写入的电脑
+Written page by page once checked,核对无误后逐页写入
 Wrong ERP username or password. Check it under Connect and try again.,目标 ERP 账号或密码错误，请在「连接」中检查后重试。
 Yes,是
 You're offline,无法连接网络
@@ -1112,6 +1130,23 @@ cc_desktop.job_busy,此 Express 写入正在进行中。
 cc_desktop.job_invalid,Express 写入内容无效。
 cc_desktop.request_invalid,CC 桌面版请求无效。
 cc_desktop.unauthorized,CC 桌面版认证失败。
+choice.ask.account,选择科目
+choice.ask.customer,选择客户
+choice.ask.department,选择部门
+choice.ask.erp_item,选择物料
+choice.ask.item,选择商品
+choice.ask.location,选择仓库
+choice.ask.payment,选择付款方式
+choice.ask.receipt,选择收款科目
+choice.ask.supplier,选择供应商
+choice.ctx.customer,客户
+choice.ctx.supplier,供应商
+choice.matchTitle,选择对应档案
+choice.scope.batch,本次提交
+choice.scope.book,此账套
+choice.scope.customer,此客户
+choice.scope.supplier,此供应商
+choice.scope.ticket,仅此张
 common.backHome,回到首页
 common.cancel,取消
 common.col.date,日期
@@ -1512,6 +1547,8 @@ intake.status.queued,待推送
 intake.status.recognized,已识别
 intake.status.recognizing,识别中
 intake.status.rejected,已退回
+intake.submit.checking,正在逐页核对
+intake.submit.checkingNote,核对无误后逐页写入
 intake.subtitle,核对并确认单据后即可推送。
 intake.target.download,下载 CC 桌面版
 intake.target.recognizeOnly,识别后导出

@@ -374,25 +374,25 @@ def _legacy(view, target) -> dict:
 
 
 def _with_new(item, rows) -> list:
-    """对方 / 物料题的选项加上「新建」（物料题带记费用的再加「记费用」，紧跟在「新建」后）。规则那边已经带了「新建」的
-    （疑似重复的对方档题：已有档在前、末尾新建，`choices.resolve`）不再加第二个（12-05 真机：LINE 出了两个「新建」）。"""
+    """对方 / 物料题的选项加上「新建」（物料题带记费用的再加「记费用」，紧跟在「新建」后），都在已有档之后。规则那边已经带了
+    「新建」的（疑似重复的对方档题，`choices.resolve`）不再加第二个（12-05 真机：LINE 出了两个「新建」）。"""
     from pearnly_core.express_rules.push.choices import EXPENSE, NEW
 
     rows = list(rows)
     if item.get("kind") not in ("item", "party"):
         return rows
-    codes = [str(row.get("code") or "") for row in rows]
-    if NEW not in codes:
-        rows.insert(0, {"code": NEW, "name": ""})
-        codes.insert(0, NEW)
-    if item.get("kind") == "item" and item.get("expense") and EXPENSE not in codes:
-        rows.insert(codes.index(NEW) + 1, {"code": EXPENSE, "name": ""})
+    # 「新建」「记费用」排在已有档之后（提问重做 12-16：各入口同一位置，同网页弹窗与 Frappe 原生链接框末尾的新建；
+    # 候选主体是已有档，新建是兜底，放第一容易一点就建出重复档）
+    rows = [row for row in rows if str(row.get("code") or "") not in (NEW, EXPENSE)]
+    rows.append({"code": NEW, "name": ""})
+    if item.get("kind") == "item" and item.get("expense"):
+        rows.append({"code": EXPENSE, "name": ""})
     return rows
 
 
 def _options(item, shared) -> list:
     kind = item.get("kind")
-    products = shared.get("products_all") if kind == "item" and item.get("expense") else shared.get("products")
+    products = shared.get("products_all") if kind == "item" and item.get("non_stock") else shared.get("products")
     options = item.get("options") or (products if kind == "item" else
                                       shared.get("accounts") if kind in ("account", "receipt") else []) or []
     return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in options
@@ -456,7 +456,7 @@ def _goods_item(doc, loaded, found, decision, kind, posting_from, today):
                                                           posting_kind=None, today=today,
                                                           vat_choice=(decision.get("applied") or {}).get("vat"))):
         return None
-    if any(item.get("kind") == "item" and item.get("expense") for item in decision.get("needed") or ()):
+    if any(item.get("kind") == "item" and item.get("non_stock") for item in decision.get("needed") or ()):
         return None  # 已按行问存货对照（存货 / 新建存货 / 记费用，11-06）：不再整张问「走库存 / 记费用」
     if _lines_settled(found["fields"], (decision.get("applied") or {}).get("kinds")):
         return None  # 每一行都已按行定下（记过的、Express 同名的库存品 / 非库存品）：整张问「走库存 / 记费用」没有意义（测试机 11-09）
@@ -521,7 +521,7 @@ def choice_items(view, fields, direction) -> list:
         if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
             # 同税号几个对方档那一题（``record_subject``，12-14）只在这几个候选里选，不走整张对方表搜索
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
-            entry["search"] = SEARCH_OF[item["kind"]] + ("_all" if item["kind"] == "item" and item.get("expense") else "")
+            entry["search"] = SEARCH_OF[item["kind"]] + ("_all" if item["kind"] == "item" and item.get("non_stock") else "")
             entry["value_label"] = next((row["name"] for row in rows if row["code"] == value), "") or _special_label(value)
             if item["kind"] == "item":
                 # 「新建存货」「记费用」是固定可点的选项（同 LINE 按行追问的按钮，12-04）：大存货表也直接列出，「选已有」走搜索
@@ -570,10 +570,11 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     needle = str(txt or "").strip().casefold()
     matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in rows
                if isinstance(row, dict) and row.get("code") and _search_hit(row, needle, kind)]
+    # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
     if kind in ("products", "products_all", "parties") and not needle:
-        matched.insert(0, {"code": NEW, "name": ""})
-    if kind == "products_all" and not needle:
-        matched.insert(1, {"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
+        matched.append({"code": NEW, "name": ""})
+    if kind == "products_all" and not needle and found["direction"] != "sales":
+        matched.append({"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
     return {"options": matched[start:start + page_length], "more": len(matched) > start + page_length}
 
 

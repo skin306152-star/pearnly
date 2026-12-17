@@ -140,6 +140,7 @@ Charges,Charges
 Checked push choices,Checked push choices
 Checked the proxy entry task,Checked the proxy entry task
 Checked your account,Checked your account
+Checking page by page,Checking page by page
 Checking push choices,Checking push choices
 Checking the proxy entry task,Checking the proxy entry task
 Checking your account,Checking your account
@@ -150,6 +151,7 @@ Choose a topic to play its video,Choose a topic to play its video
 Choose an item to continue,Choose an item to continue
 Choose document menu,Choose document menu
 Choose the company in Express,Choose the company in Express
+Choose the matching record,Choose the matching record
 Chosen before and remembered,Chosen before and remembered
 Claim,Claim
 Claiming a push job requires a connection,Claiming a push job requires a connection
@@ -241,6 +243,7 @@ Current account,Current account
 Current billing: pay as you go.,Current billing: pay as you go.
 Current password,Current password
 Current plan,Current plan
+Customer,Customer
 Customer Code,Customer Code
 Customer Match,Customer Match
 Customer Name,Customer Name
@@ -793,6 +796,15 @@ Saving push choices,Saving push choices
 "Scan to add this account, then send the bind code in LINE.","Scan to add this account, then send the bind code in LINE."
 Seen At,Seen At
 Select Columns,Select Columns
+Select account,Select account
+Select customer,Select customer
+Select department,Select department
+Select payment method,Select payment method
+Select product,Select product
+Select product (ERP),Select product (ERP)
+Select receiving account,Select receiving account
+Select supplier,Select supplier
+Select warehouse,Select warehouse
 Seller,Seller
 Seller Tax ID,Seller Tax ID
 Server unreachable,Server unreachable
@@ -934,6 +946,7 @@ This Express write is in progress.,This Express write is in progress.
 This LINE account is not bound to this account on this site. Sign in with your password.,This LINE account is not bound to this account on this site. Sign in with your password.
 This Operator's Own DMS Credentials,This Operator's Own DMS Credentials
 "This account has no identity binding, so it cannot change its own password; contact an admin","This account has no identity binding, so it cannot change its own password; contact an admin"
+This account set,This account set
 This action is not supported on this site,This action is not supported on this site
 This advisor is no longer in the current DMS list. Please select again.,This advisor is no longer in the current DMS list. Please select again.
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.","This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
@@ -942,9 +955,11 @@ This attachment is not in this conversation.,This attachment is not in this conv
 This company’s LINE official account is not configured yet.,This company’s LINE official account is not configured yet.
 This connection has no username and password yet.,This connection has no username and password yet.
 This conversation could not be changed; please try again,This conversation could not be changed; please try again
+This customer,This customer
 This device cannot receive notifications.,This device cannot receive notifications.
 This document,This document
 This document has already been recorded: {0},This document has already been recorded: {0}
+This document only,This document only
 This file has expired. Export it again.,This file has expired. Export it again.
 This identity is already bound to account {0} (record {1}),This identity is already bound to account {0} (record {1})
 This identity is already bound to {0},This identity is already bound to {0}
@@ -961,6 +976,8 @@ This site has no CC Desktop installer address yet.,This site has no CC Desktop i
 "This site has no LINE access token configured, so it cannot send messages","This site has no LINE access token configured, so it cannot send messages"
 This site has no product manifest installed; it cannot run as a business site.,This site has no product manifest installed; it cannot run as a business site.
 This site has no product workspace yet,This site has no product workspace yet
+This submission,This submission
+This supplier,This supplier
 This system address is not allowed; only public addresses can be used.,This system address is not allowed; only public addresses can be used.
 "This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?","This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?"
 This username is already in use.,This username is already in use.
@@ -1072,6 +1089,7 @@ Writer,Writer
 Writing Key,Writing Key
 Written At,Written At
 Written By,Written By
+Written page by page once checked,Written page by page once checked
 Wrong ERP username or password. Check it under Connect and try again.,Wrong ERP username or password. Check it under Connect and try again.
 Yes,Yes
 You're offline,You're offline
@@ -1110,6 +1128,23 @@ cc_desktop.job_busy,This Express write is in progress.
 cc_desktop.job_invalid,The Express write is invalid.
 cc_desktop.request_invalid,The CC Desktop request is invalid.
 cc_desktop.unauthorized,CC Desktop authentication failed.
+choice.ask.account,Select account
+choice.ask.customer,Select customer
+choice.ask.department,Select department
+choice.ask.erp_item,Select product (ERP)
+choice.ask.item,Select product
+choice.ask.location,Select warehouse
+choice.ask.payment,Select payment method
+choice.ask.receipt,Select receiving account
+choice.ask.supplier,Select supplier
+choice.ctx.customer,Customer
+choice.ctx.supplier,Supplier
+choice.matchTitle,Choose the matching record
+choice.scope.batch,This submission
+choice.scope.book,This account set
+choice.scope.customer,This customer
+choice.scope.supplier,This supplier
+choice.scope.ticket,This document only
 common.backHome,Back to home
 common.cancel,Cancel
 common.col.date,Date
@@ -1510,6 +1545,8 @@ intake.status.queued,Queued to push
 intake.status.recognized,Recognized
 intake.status.recognizing,Recognizing
 intake.status.rejected,Returned
+intake.submit.checking,Checking page by page
+intake.submit.checkingNote,Written page by page once checked
 intake.subtitle,Review and confirm documents before sending.
 intake.target.download,Download CC Desktop
 intake.target.recognizeOnly,Recognize and export

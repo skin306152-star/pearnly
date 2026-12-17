@@ -140,6 +140,7 @@ Charges,課金
 Checked push choices,送信前の選択項目を確認しました
 Checked the proxy entry task,代行入力タスクを確認しました
 Checked your account,アカウント情報を確認しました
+Checking page by page,1 ページずつ確認中
 Checking push choices,送信前の選択項目を確認しています
 Checking the proxy entry task,代行入力タスクを確認しています
 Checking your account,アカウント情報を確認しています
@@ -150,6 +151,7 @@ Choose a topic to play its video,トピックを選ぶと動画を再生しま�
 Choose an item to continue,項目を選んで続けます
 Choose document menu,伝票メニューを選択
 Choose the company in Express,Express で会社を選択してください
+Choose the matching record,該当する取引先を選択
 Chosen before and remembered,前回の選択を記憶
 Claim,控除
 Claiming a push job requires a connection,送信ジョブの取得には接続の指定が必要です
@@ -241,6 +243,7 @@ Current account,現在のアカウント
 Current billing: pay as you go.,現在は従量課金です。
 Current password,現在のパスワード
 Current plan,現在のプラン
+Customer,顧客
 Customer Code,顧客コード
 Customer Match,顧客照合
 Customer Name,顧客名
@@ -795,6 +798,15 @@ Saving push choices,送信の選択を保存しています
 "Scan to add this account, then send the bind code in LINE.",スキャンして友だち追加し、LINEでこの連携コードを送信してください。
 Seen At,報告日時
 Select Columns,列の選択
+Select account,勘定科目を選択
+Select customer,顧客を選択
+Select department,部門を選択
+Select payment method,支払方法を選択
+Select product,商品を選択
+Select product (ERP),商品を選択
+Select receiving account,入金勘定を選択
+Select supplier,仕入先を選択
+Select warehouse,倉庫を選択
 Seller,売り手
 Seller Tax ID,売り手税番号
 Server unreachable,サーバーに接続できません
@@ -936,6 +948,7 @@ This Express write is in progress.,この Express への書き込みは処理中
 This LINE account is not bound to this account on this site. Sign in with your password.,このLINEはこのサイトのこのアカウントに連携されていません。パスワードでログインしてください。
 This Operator's Own DMS Credentials,このオペレーター自身のDMS資格情報
 "This account has no identity binding, so it cannot change its own password; contact an admin",このアカウントはアイデンティティ連携が未登録のため、自分でパスワード変更できません。管理者にご連絡ください
+This account set,この会計データ
 This action is not supported on this site,このサイトではこの操作に対応していません
 This advisor is no longer in the current DMS list. Please select again.,現在のDMS一覧にこの担当者は存在しません。選択し直してください。
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",アプリ内のブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
@@ -944,9 +957,11 @@ This attachment is not in this conversation.,この添付ファイルはこの�
 This company’s LINE official account is not configured yet.,会社のLINE公式アカウントはまだ設定されていません。
 This connection has no username and password yet.,この接続にはユーザー名とパスワードがまだ設定されていません。
 This conversation could not be changed; please try again,会話を変更できませんでした。もう一度お試しください
+This customer,この顧客
 This device cannot receive notifications.,このデバイスでは通知を受け取れません。
 This document,この伝票
 This document has already been recorded: {0},この伝票は既に登録済みです: {0}
+This document only,この伝票のみ
 This file has expired. Export it again.,このファイルは期限切れです。もう一度エクスポートしてください。
 This identity is already bound to account {0} (record {1}),このアイデンティティは既にアカウント {0}（レコード {1}）に紐づいています
 This identity is already bound to {0},このアイデンティティは既に {0} に紐づいています
@@ -963,6 +978,8 @@ This site has no CC Desktop installer address yet.,このサイトには CC デ�
 "This site has no LINE access token configured, so it cannot send messages",このサイトはLINEアクセストークン未設定のため、メッセージを送信できません
 This site has no product manifest installed; it cannot run as a business site.,このサイトには製品マニフェストが入っていないため、業務サイトとして動作できません。
 This site has no product workspace yet,このサイトにはまだ製品ワークスペースがありません
+This submission,今回の送信
+This supplier,この仕入先
 This system address is not allowed; only public addresses can be used.,このシステムアドレスは使用できません。公開アドレスのみ使用できます。
 "This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?",「{0}」のLINE連携を解除しDMS接続も削除します。送信ログは残ります。削除しますか。
 This username is already in use.,このユーザー名は使用されています。
@@ -1074,6 +1091,7 @@ Writer,書き込み担当者
 Writing Key,書き込み中の会計データ
 Written At,書き込み日時
 Written By,書き込んだパソコン
+Written page by page once checked,確認後、1 ページずつ書き込みます
 Wrong ERP username or password. Check it under Connect and try again.,ERP のユーザー名またはパスワードが正しくありません。「接続」で確認して再試行してください。
 Yes,はい
 You're offline,オフラインです
@@ -1112,6 +1130,23 @@ cc_desktop.job_busy,この Express への書き込みは処理中です。
 cc_desktop.job_invalid,Express への書き込み内容が無効です。
 cc_desktop.request_invalid,CC デスクトップのリクエストが無効です。
 cc_desktop.unauthorized,CC デスクトップの認証に失敗しました。
+choice.ask.account,勘定科目を選択
+choice.ask.customer,顧客を選択
+choice.ask.department,部門を選択
+choice.ask.erp_item,商品を選択
+choice.ask.item,商品を選択
+choice.ask.location,倉庫を選択
+choice.ask.payment,支払方法を選択
+choice.ask.receipt,入金勘定を選択
+choice.ask.supplier,仕入先を選択
+choice.ctx.customer,顧客
+choice.ctx.supplier,仕入先
+choice.matchTitle,該当する取引先を選択
+choice.scope.batch,今回の送信
+choice.scope.book,この会計データ
+choice.scope.customer,この顧客
+choice.scope.supplier,この仕入先
+choice.scope.ticket,この伝票のみ
 common.backHome,ホームに戻る
 common.cancel,キャンセル
 common.col.date,日付
@@ -1512,6 +1547,8 @@ intake.status.queued,送信待ち
 intake.status.recognized,読み取り済み
 intake.status.recognizing,読み取り中
 intake.status.rejected,差戻し
+intake.submit.checking,1 ページずつ確認中
+intake.submit.checkingNote,確認後、1 ページずつ書き込みます
 intake.subtitle,内容を確認して確定後、送信してください。
 intake.target.download,CC デスクトップをダウンロード
 intake.target.recognizeOnly,読み取り後にエクスポート

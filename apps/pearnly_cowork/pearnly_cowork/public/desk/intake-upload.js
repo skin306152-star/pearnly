@@ -815,6 +815,10 @@
 			if (from_viewer) return;
 			const first = sheet.findIndex(entry => entry.record === record_name);
 			await preview.show(first >= 0 ? sheet_row() : null, first + 1);
+			// 停在「要选择」的票（网页上关掉过弹窗，或 LINE / 定时任务停下的）：每次点进来同一弹窗自动再弹，关掉仍是失败（用户 12-16）
+			if (!recognize_only && !submitting && current?.name === record_name
+				&& /^choice_needed/.test(String(current.last_push_reason || ""))
+				&& !["success", "pending"].includes(current.last_push_status)) void submit({names: [record_name]});
 		};
 		const pick_invoice = record_name => {
 			if (record_name && record_name !== current?.name) void open_record(record_name);
@@ -927,6 +931,9 @@
 			}
 		};
 
+		/** 整批提交的遮罩字（用户 12-16）：官方转圈（框架样式表的 `spinner-border`）+「正在逐页核对」+ 小字「核对无误后逐页写入」。 */
+		const checking = () => `<span class="spinner-border text-muted" aria-hidden="true"></span><br>${p.escape(t("intake.submit.checking"))}`
+			+ `<br><small class="text-muted">${p.escape(t("intake.submit.checkingNote"))}</small>`;
 		/** 整批提交期间一直是同一层遮罩：只有真要弹窗问人时才撤下（``asking``），问完再盖回；不用问的票不撤，遮罩不逐张闪（12-15）。 */
 		const ask_unfrozen = async ask => {
 			let lifted = false;
@@ -937,7 +944,7 @@
 					frappe.dom.unfreeze();
 				});
 			} finally {
-				if (lifted) frappe.dom.freeze(t("intake.action.queue"));
+				if (lifted) frappe.dom.freeze(checking());
 			}
 		};
 
@@ -955,7 +962,7 @@
 					try {
 						return await p.intake_targets.ask_stock_group(target.connection, account, view);
 					} finally {
-						frappe.dom.freeze(t("intake.action.queue"));
+						frappe.dom.freeze(checking());
 					}
 				})());
 			}
@@ -983,7 +990,7 @@
 							? {connection, args: {account_set_key: picked.account_set_key}, department: picked.department || "",
 								direction: picked.direction || ""} : null;
 					} finally {
-						frappe.dom.freeze(t("intake.action.queue"));
+						frappe.dom.freeze(checking());
 					}
 				})());
 			}
@@ -1095,8 +1102,17 @@
 		/** 提交＝推送（用户 2026-09-26）：右上角点一次，把这一批的票按顺序全部推出去（一张推完再下一张），
 		 *  没有「确认」这一步。推完回列表，状态在列表上看（录入中 / 成功 / 待人工核对）；推不了的原因由服务端
 		 *  记在票上，列表状态图标悬浮可看，这里不弹窗。已经推过或正在推的跳过。 */
+		let submitting = false;
 		const submit = async ({names = batch, extra = {}} = {}) => {
-			if (!names.length) return;
+			if (!names.length || submitting) return;
+			submitting = true;
+			try {
+				await submit_batch({names, extra});
+			} finally {
+				submitting = false;
+			}
+		};
+		const submit_batch = async ({names, extra}) => {
 			if (dirty()) await save_review({quiet: true});
 			const rows = (await p.call(CONNECTIONS + "records", {limit: 100})) || [];
 			const broken = [];  // 只有请求本身出错（网络 / 服务器异常）才会到这里；业务失败都记在票上
@@ -1104,7 +1120,7 @@
 			const accounts = new Map();  // 没记账套的票：连接（没定的为空串）→ 弹窗选的去向（关掉为 null）
 			// 同税号几个对方档（12-14 每批必选、不记忆）：这一次提交里同一题答过一次，同组后面的票照这个答案记在各自票上，不再弹；不存
 			const party_batch = new Map();
-			frappe.dom.freeze(t("intake.action.queue"));
+			frappe.dom.freeze(checking());
 			try {
 				for (const record_name of names) {
 					const record = await detail(record_name);  // 最新版本（刚保存过的也要按新版本推）
@@ -1142,7 +1158,16 @@
 					if (target.connection?.adapter === "express" && target.args.account_set_key && stock
 						&& !(await stock_group_ready(target, asked))) continue;
 					if (target.connection?.adapter === "express" && target.args.account_set_key
-						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch))) continue;
+						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch))) {
+						// 关掉弹窗没选（用户 12-16）：这张票在录入工作台是「失败」，点进去同一弹窗再弹，循环到选完。照常交一次准备，
+						// 服务端按缺的选择记原因 ``choice_needed:<类>``（同定时任务停下的那个），不新造原因；已经是这个原因的不再记一遍
+						if (!/^choice_needed/.test(String(record.last_push_reason || ""))) {
+							await push_call(PUSH + "submit", {...intent, ...extra,
+								request_key: await stable_key("prepare", {...intent, ...extra}, record.last_push_record || "")});
+						}
+						broken.push([record, p.intake_push_reason("choice_needed")]);
+						continue;
+					}
 					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
 						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					// 键里带上一次推送记录：失败后再点提交是新的一次（会重推），连点两下仍是同一次。
@@ -1173,7 +1198,7 @@
 			}
 			await go();
 			if (broken.length) {
-				frappe.msgprint({title: t("intake.action.queue"), indicator: "red", message: broken.map(([record, reason]) =>
+				frappe.msgprint({title: __("Submit"), indicator: "red", message: broken.map(([record, reason]) =>
 					`${p.escape(record.invoice_no || record.name)}：${p.escape(reason)}`).join("<br>")});
 			}
 		};

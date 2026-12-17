@@ -1033,13 +1033,14 @@ def _search_rows(search, direction, data) -> list:
     if search == "parties":
         side = "reported_customers" if direction == "sales" else "reported_suppliers"
         # 税号、分店号只给搜索用（`search_rows`），回给卡片的仍只有编码、名称
-        return new + [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
-                       "tax_id": str(row.get("tax_id") or ""), "branch": str(row.get("branch") or "")}
-                      for row in reported.get(side) or [] if row.get("code")]
+        return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
+                 "tax_id": str(row.get("tax_id") or ""), "branch": str(row.get("branch") or "")}
+                for row in reported.get(side) or [] if row.get("code")] + new
     if search == "products":
-        return new + [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
-                      for row in reported.get("reported_products") or []
-                      if row.get("code") and str(row.get("kind") or "stock") == "stock"]
+        # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）
+        return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
+                for row in reported.get("reported_products") or []
+                if row.get("code") and str(row.get("kind") or "stock") == "stock"] + new
     accounts = facts.accounts_first(reported.get("reported_accounts") or [], f"{direction}|")
     return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in accounts if row.get("code")]
 

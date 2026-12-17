@@ -140,6 +140,7 @@ Charges,รายการหักเงิน
 Checked push choices,ตรวจสอบสิ่งที่ต้องเลือกก่อนส่งแล้ว
 Checked the proxy entry task,ตรวจสอบงานบันทึกแทนแล้ว
 Checked your account,ตรวจสอบข้อมูลบัญชีแล้ว
+Checking page by page,กำลังตรวจสอบทีละหน้า
 Checking push choices,กำลังตรวจสอบสิ่งที่ต้องเลือกก่อนส่ง
 Checking the proxy entry task,กำลังตรวจสอบงานบันทึกแทน
 Checking your account,กำลังตรวจสอบข้อมูลบัญชี
@@ -150,6 +151,7 @@ Choose a topic to play its video,เลือกหัวข้อเพื่�
 Choose an item to continue,เลือกรายการเพื่อดำเนินการต่อ
 Choose document menu,เลือกเมนูเอกสาร
 Choose the company in Express,เลือกบริษัทใน Express
+Choose the matching record,เลือกข้อมูลคู่ค้าที่ตรงกัน
 Chosen before and remembered,เลือกไว้ครั้งก่อนและจำไว้
 Claim,ขอคืน
 Claiming a push job requires a connection,การรับงานส่งต้องระบุการเชื่อมต่อ
@@ -241,6 +243,7 @@ Current account,บัญชีปัจจุบัน
 Current billing: pay as you go.,ปัจจุบันคิดค่าบริการตามการใช้งาน
 Current password,รหัสผ่านปัจจุบัน
 Current plan,แพ็กเกจปัจจุบัน
+Customer,ลูกค้า
 Customer Code,รหัสลูกค้า
 Customer Match,จับคู่ลูกค้า
 Customer Name,ชื่อลูกค้า
@@ -795,6 +798,15 @@ Saving push choices,กำลังบันทึกตัวเลือกก
 "Scan to add this account, then send the bind code in LINE.",สแกนเพื่อเพิ่มเพื่อน แล้วส่งรหัสผูกนี้ใน LINE
 Seen At,เวลารายงาน
 Select Columns,เลือกคอลัมน์
+Select account,เลือกรหัสบัญชี
+Select customer,เลือกลูกค้า
+Select department,เลือกแผนก
+Select payment method,เลือกวิธีชำระเงิน
+Select product,เลือกสินค้า
+Select product (ERP),เลือกสินค้า
+Select receiving account,เลือกบัญชีรับเงิน
+Select supplier,เลือกผู้จำหน่าย
+Select warehouse,เลือกคลังสินค้า
 Seller,ผู้ขาย
 Seller Tax ID,เลขประจำตัวผู้เสียภาษีของผู้ขาย
 Server unreachable,เชื่อมต่อเซิร์ฟเวอร์ไม่ได้
@@ -936,6 +948,7 @@ This Express write is in progress.,กำลังบันทึกลง Expre
 This LINE account is not bound to this account on this site. Sign in with your password.,บัญชี LINE นี้ยังไม่ได้ผูกกับบัญชีของเว็บไซต์นี้ กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน
 This Operator's Own DMS Credentials,ข้อมูลรับรอง DMS ของพนักงานรายนี้
 "This account has no identity binding, so it cannot change its own password; contact an admin",บัญชีนี้ยังไม่ได้ผูกตัวตน จึงไม่สามารถเปลี่ยนรหัสผ่านด้วยตนเองได้ กรุณาติดต่อผู้ดูแลระบบ
+This account set,ชุดบัญชีนี้
 This action is not supported on this site,เว็บไซต์นี้ไม่รองรับการดำเนินการนี้
 This advisor is no longer in the current DMS list. Please select again.,ไม่พบที่ปรึกษานี้ในรายชื่อ DMS ปัจจุบัน กรุณาเลือกใหม่
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",เบราว์เซอร์ในแอปนี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง
@@ -944,9 +957,11 @@ This attachment is not in this conversation.,ไฟล์แนบนี้ไ�
 This company’s LINE official account is not configured yet.,บริษัทยังไม่ได้ตั้งค่าบัญชี LINE ทางการ
 This connection has no username and password yet.,การเชื่อมต่อนี้ยังไม่มีชื่อผู้ใช้และรหัสผ่าน
 This conversation could not be changed; please try again,แก้ไขบทสนทนาไม่สำเร็จ กรุณาลองใหม่
+This customer,ลูกค้ารายนี้
 This device cannot receive notifications.,อุปกรณ์นี้ไม่สามารถรับการแจ้งเตือนได้
 This document,เอกสารนี้
 This document has already been recorded: {0},เอกสารนี้บันทึกไว้แล้ว: {0}
+This document only,เฉพาะเอกสารนี้
 This file has expired. Export it again.,ไฟล์นี้หมดอายุแล้ว กรุณาส่งออกใหม่
 This identity is already bound to account {0} (record {1}),ตัวตนนี้ผูกกับบัญชี {0} แล้ว (ระเบียน {1})
 This identity is already bound to {0},ตัวตนนี้ผูกกับ {0} แล้ว
@@ -963,6 +978,8 @@ This site has no CC Desktop installer address yet.,ไซต์นี้ยั�
 "This site has no LINE access token configured, so it cannot send messages",เว็บไซต์นี้ยังไม่ได้ตั้งค่า LINE access token จึงไม่สามารถส่งข้อความได้
 This site has no product manifest installed; it cannot run as a business site.,เว็บไซต์นี้ไม่ได้ติดตั้งรายการผลิตภัณฑ์ใด ๆ จึงไม่สามารถทำงานเป็นเว็บไซต์ธุรกิจได้
 This site has no product workspace yet,เว็บไซต์นี้ยังไม่ได้สร้างพื้นที่ทำงานของผลิตภัณฑ์
+This submission,การส่งครั้งนี้
+This supplier,ผู้จำหน่ายรายนี้
 This system address is not allowed; only public addresses can be used.,ไม่อนุญาตให้ใช้ที่อยู่ระบบนี้ รองรับเฉพาะที่อยู่สาธารณะ
 "This unlinks ""{0}"" from LINE and removes the DMS connection; push records are kept. Delete?","ต้องการลบ ""{0}"" ใช่หรือไม่ ระบบจะยกเลิกการผูก LINE และลบการเชื่อมต่อ DMS โดยยังเก็บบันทึกการส่งไว้"
 This username is already in use.,ชื่อผู้ใช้นี้ถูกใช้งานแล้ว
@@ -1074,6 +1091,7 @@ Writer,ผู้บันทึกเข้าบัญชี
 Writing Key,ชุดบัญชีที่กำลังบันทึก
 Written At,เวลาบันทึก
 Written By,เครื่องที่บันทึก
+Written page by page once checked,ตรวจสอบถูกต้องแล้วจึงบันทึกทีละหน้า
 Wrong ERP username or password. Check it under Connect and try again.,ชื่อผู้ใช้หรือรหัสผ่าน ERP ไม่ถูกต้อง กรุณาตรวจสอบที่ «เชื่อมต่อ» แล้วลองใหม่
 Yes,ใช่
 You're offline,ไม่มีการเชื่อมต่ออินเทอร์เน็ต
@@ -1112,6 +1130,23 @@ cc_desktop.job_busy,กำลังบันทึกลง Express อยู่
 cc_desktop.job_invalid,ข้อมูลที่จะบันทึกลง Express ไม่ถูกต้อง
 cc_desktop.request_invalid,คำขอของ CC เดสก์ท็อปไม่ถูกต้อง
 cc_desktop.unauthorized,การยืนยันตัวตน CC เดสก์ท็อปไม่สำเร็จ
+choice.ask.account,เลือกรหัสบัญชี
+choice.ask.customer,เลือกลูกค้า
+choice.ask.department,เลือกแผนก
+choice.ask.erp_item,เลือกสินค้า
+choice.ask.item,เลือกสินค้า
+choice.ask.location,เลือกคลังสินค้า
+choice.ask.payment,เลือกวิธีชำระเงิน
+choice.ask.receipt,เลือกบัญชีรับเงิน
+choice.ask.supplier,เลือกผู้จำหน่าย
+choice.ctx.customer,ลูกค้า
+choice.ctx.supplier,ผู้จำหน่าย
+choice.matchTitle,เลือกข้อมูลคู่ค้าที่ตรงกัน
+choice.scope.batch,การส่งครั้งนี้
+choice.scope.book,ชุดบัญชีนี้
+choice.scope.customer,ลูกค้ารายนี้
+choice.scope.supplier,ผู้จำหน่ายรายนี้
+choice.scope.ticket,เฉพาะเอกสารนี้
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก
 common.col.date,วันที่
@@ -1512,6 +1547,8 @@ intake.status.queued,รอส่ง
 intake.status.recognized,อ่านแล้ว
 intake.status.recognizing,กำลังอ่าน
 intake.status.rejected,ตีกลับแล้ว
+intake.submit.checking,กำลังตรวจสอบทีละหน้า
+intake.submit.checkingNote,ตรวจสอบถูกต้องแล้วจึงบันทึกทีละหน้า
 intake.subtitle,ตรวจสอบและยืนยันเอกสารก่อนส่ง
 intake.target.download,ดาวน์โหลด CC เดสก์ท็อป
 intake.target.recognizeOnly,อ่านแล้วส่งออก

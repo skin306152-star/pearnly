@@ -271,10 +271,11 @@ class Collect(unittest.TestCase):
 
         rows = module._with_new({"kind": "party"}, [{"code": "S1", "name": "A"}, {"code": NEW}])
         self.assertEqual([row["code"] for row in rows], ["S1", NEW])
+        # 「新建」「记费用」在已有档之后（12-16 各入口同一位置）
         rows = module._with_new({"kind": "party"}, [{"code": "S1", "name": "A"}])
-        self.assertEqual([row["code"] for row in rows], [NEW, "S1"])
+        self.assertEqual([row["code"] for row in rows], ["S1", NEW])
         rows = module._with_new({"kind": "item", "expense": True}, [{"code": "P1"}])
-        self.assertEqual([row["code"] for row in rows], [NEW, EXPENSE, "P1"])
+        self.assertEqual([row["code"] for row in rows], ["P1", NEW, EXPENSE])
         self.assertEqual(module._with_new({"kind": "account"}, [{"code": "5"}]), [{"code": "5"}])
         # 网页复核页的对方档选择框同一条：规则带的「新建」先滤掉再加一个
         desk = (Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js").read_text()
@@ -297,12 +298,12 @@ class Collect(unittest.TestCase):
         items = self.by_kind(found)
         expected = {"document_policy": ("skip", card.RULE), "goods_posting": ("stock", card.RULE),
                     # 同税号几个对方档不预选（12-14 每批必选）
-                    "party": ("", ""), "item": ("__new__", card.RULE), "account": ("5100", card.SUGGESTED),
+                    "party": ("", ""), "item": ("", ""), "account": ("5100", card.SUGGESTED),
                     "payment": ("cash", card.RULE), "vat": ("expense", card.RULE)}
         self.assertEqual({kind: (items[kind]["value"], items[kind]["source"]) for kind in expected}, expected)
         merged = card.merge([found])
-        # 对方档没有预选（同税号几个档每批必选，12-14）：留在「要选」，其余照预选
-        self.assertTrue(all(item["state"] == (card.OPEN if item["kind"] == "party" else card.PROPOSED)
+        # 对方档没有预选（同税号几个档每批必选，12-14）、存货题不预选（12-16 必须点一次）：留在「要选」，其余照预选
+        self.assertTrue(all(item["state"] == (card.OPEN if item["kind"] in ("party", "item") else card.PROPOSED)
                             for item in card.items_of(merged)))
         self.assertEqual([group["group"] for group in merged["groups"]], ["book", "purchase", "stock", "service", "payment"])
 
@@ -610,27 +611,28 @@ class BigLists(unittest.TestCase):
         self.assertNotIn("options", item)
 
     def test_a_big_item_list_names_the_new_preselect(self):
-        """大存货表只给预选值：预选「新建」带上名称（LINE 按钮、CC 显示预选用，11-19；原来是空、LINE 按钮显示成编码）。"""
+        """大存货表：存货题不预选（12-16 必须点一次），「新建存货」固定可点，「选已有」走搜索。"""
         products = [{"code": f"P{n:03d}", "name": f"สินค้า {n}"} for n in range(30)]
         module, _calls, patcher = load(needed=(ITEM,), config={})
         self.addCleanup(patcher.stop)
         with mock.patch.object(module, "_options", return_value=products):
             item = {i["kind"]: i for i in module.document("h1")["items"]}["item"]
-        self.assertEqual((item["value"], item["value_label"], item["search"]), ("__new__", "guide.option.new", "products"))
+        self.assertEqual((item["value"], item["value_label"], item["search"]), ("", "", "products"))
         self.assertEqual([row["code"] for row in item["options"]], ["__new__"])  # 「新建存货」固定可点（12-04），「选已有」走搜索
 
     def test_a_big_list_line_without_a_posting_kind_offers_new_and_expense_as_options_and_recommends_by_name(self):
-        """12-04（同 ERP 收单的「ERP 物料」题）：大存货表的按行题也直接列「新建存货」「记费用」；品名配得上费用科目推荐「记费用」。"""
+        """12-04（同 ERP 收单的「ERP 物料」题）：大存货表的按行题也直接列「新建存货」「记费用」；12-16 起存货题不预选（必须点一次），
+        品名配得上费用科目也不推荐。"""
         products = [{"code": f"P{n:03d}", "name": f"สินค้า {n}"} for n in range(30)]
         line = {"kind": "item", "subject": "purchase|0105555000011|freight", "label": "ค่าขนส่งสินค้า", "current": "",
-                "expense": True}
+                "expense": True, "non_stock": True}
         module, _calls, patcher = load(needed=(line,), config={},
                                        accounts=[{"code": "5340-01", "name": "ค่าขนส่ง", "type": "5"}])
         self.addCleanup(patcher.stop)
         with mock.patch.object(module, "_options", return_value=products):
             item = {i["kind"]: i for i in module.document("h1")["items"]}["item"]
         self.assertEqual([row["code"] for row in item["options"]], ["__new__", "__expense__"])
-        self.assertEqual((item["value"], item["source"]), ("__expense__", card.SUGGESTED))
+        self.assertEqual((item["value"], item["source"]), ("", ""))
 
     def test_a_small_list_puts_the_recommended_option_first_with_its_note(self):
         # 依据是共用层四语词条（按建议的来源，12-04），不再是建议的英文原句
@@ -655,11 +657,11 @@ class BigLists(unittest.TestCase):
         self.assertEqual((len(last["options"]), last["more"]), (11, False))
         self.assertEqual(module.search("CO1", "h1", "accounts", "บัญชี 2", 0, 20)["options"][0]["code"], "6002")
         self.assertEqual([r["code"] for r in module.search("CO1", "h1", "products", "", 0, 20)["options"]],
-                         ["__new__", "P1"])  # 只列库存品，第一页最前面是新建
+                         ["P1", "__new__"])  # 只列库存品，新建在已有档之后（12-16）
         self.assertEqual([r["code"] for r in module.search("CO1", "h1", "parties", "ร้าน", 0, 20)["options"]], ["S9"])
-        # 没声明过账类型的行（11-06 按行选）：库存品、非库存品都列，前两项是新建存货与记费用
+        # 没声明过账类型的行（11-06 按行选）：库存品、非库存品都列，末尾是新建存货与记费用（12-16）
         self.assertEqual([r["code"] for r in module.search("CO1", "h1", "products_all", "", 0, 20)["options"]],
-                         ["__new__", "__expense__", "P1", "S1"])
+                         ["P1", "S1", "__new__", "__expense__"])
         self.assertEqual([r["code"] for r in module.search("CO1", "h1", "products_all", "fee", 0, 20)["options"]], ["S1"])
 
     def test_guided_unknown_book_asks_stock_or_expense_instead_of_silent_expense(self):
@@ -691,11 +693,12 @@ class BigLists(unittest.TestCase):
 
     def test_per_line_questions_replace_the_whole_document_stock_or_expense_question(self):
         """按行问了存货对照（没声明过账类型的行，11-06）就不再整张问「走库存 / 记费用」；没有按行问的照旧问。"""
-        item = {"kind": "item", "subject": "purchase|0105555000011|box", "label": "Box", "current": "", "expense": True}
+        item = {"kind": "item", "subject": "purchase|0105555000011|box", "label": "Box", "current": "", "expense": True,
+                "non_stock": True}
         module, _calls, patcher = load(needed=(item,), goods=True)
         self.addCleanup(patcher.stop)
         self.assertNotIn("goods_posting", [i["kind"] for i in module.document("h1")["items"]])
-        module, _calls, patcher = load(needed=(dict(item, expense=False),), goods=True)
+        module, _calls, patcher = load(needed=(dict(item, expense=False, non_stock=False),), goods=True)
         self.addCleanup(patcher.stop)
         self.assertIn("goods_posting", [i["kind"] for i in module.document("h1")["items"]])
 
@@ -744,8 +747,8 @@ class BigLists(unittest.TestCase):
         self.addCleanup(patcher.stop)
         entry = {i["kind"]: i for i in module.document("h1")["items"]}["item"]
         codes = [row["code"] for row in entry.get("options") or []]
-        self.assertEqual(codes[:2], ["__new__", "__expense__"])
-        self.assertEqual(entry["value"], "__new__")  # 预选照旧是新建存货（要人点「开始」）
+        self.assertEqual(codes[-2:], ["__new__", "__expense__"])  # 在已有档之后（12-16 各入口同一位置）
+        self.assertEqual(entry["value"], "")  # 存货题不预选（12-16 必须点一次）
         stock = dict(item, expense=False)
         module, _calls, patcher = load(needed=(stock,))
         self.addCleanup(patcher.stop)

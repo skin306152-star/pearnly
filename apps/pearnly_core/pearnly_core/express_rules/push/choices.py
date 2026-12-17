@@ -614,8 +614,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                     elif norm in other_names:
                         kinds[norm] = "service"
                     else:
-                        needed.append({"kind": "item", "subject": key, "label": label, "current": value or "",
-                                       "expense": True})
+                        # 存货题不预选、框留空（用户 12-16「必须点一次」）；没声明的行可选非库存品（``non_stock``，两个方向都要：
+                        # 销项的服务行在 Express 里就是非库存品），「记费用」只给进项（用户 12-15「费用按功能区分」）
+                        needed.append({"kind": "item", "subject": key, "label": label, "current": "",
+                                       "non_stock": True, "expense": direction == "purchase"})
                     continue
             # 库存行（行上或整批声明了存货）：照旧——选过的（含任务默认的「新建」）> Express 同名不问 > 问
             value = chosen("item", key)
@@ -631,8 +633,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 continue  # Express 里有同名存货：小助手照名找得到，不用问
             else:
                 # 整批声明的存货行也可以改成记费用（这一行的选择优先于整批）；行上声明的存货行不给「记费用」
-                needed.append({"kind": "item", "subject": key, "label": label,
-                               "current": "" if value == EXPENSE else value or "", "expense": not own})
+                needed.append({"kind": "item", "subject": key, "label": label, "current": "",
+                               "non_stock": not own, "expense": not own and direction == "purchase"})
     if items:
         applied["items"] = items
     if kinds:

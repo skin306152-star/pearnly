@@ -396,13 +396,42 @@
 	// 服务品进项税口径（12-04 起复核页也问：不问 CC 桌面版写赊购单时拒写 SERVICE_VAT_BASIS_CHOICE）
 	const CHOICE_VALUES = {payment: ["cash", "credit"], vat: ["claim", "expense"], service_vat: ["accrual", "cash_basis"]};
 
+	/* ── 题目说清楚（提问重做 12-16）：每题带服务端共用层算好的 ``context``（`express_rules.push.question_context`）——
+	 * 哪张票（单号 · 对方 · 原件）、哪一行（数量 × 单价）、问什么（题名「选择商品 / 客户 / 供应商…」）、管多久（仅此张 / 本次提交 /
+	 * 此客户或此供应商 / 此账套）。这里只用原生字段摆出来，不拼说明句。旧回包没有 ``context`` 的照旧显示。 */
+	const ASK_KEYS = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.item",
+		account: "choice.ask.account", payment: "choice.ask.payment", location: "choice.ask.location",
+		department: "choice.ask.department", receipt: "choice.ask.receipt"};
+	const scope_text = context => {
+		const scope = context?.scope;
+		if (scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");
+		return ["ticket", "batch", "book"].includes(scope) ? __(`choice.scope.${scope}`) : "";
+	};
+	const amount_text = value => (value === "" || value == null || Number.isNaN(Number(value)) ? String(value ?? "")
+		: format_number(Number(value), null, 2));
+	const line_text = line => (line?.qty && line?.price ? `${String(line.qty).trim()} × ${amount_text(line.price)}` : "");
+	/** 弹窗顶部：这张票的单号、对方（只读，官方字段）与「原件」按钮（新标签页开原件第一页）。 */
+	const ticket_head = doc => (doc ? [
+		{fieldtype: "Data", fieldname: "ticket_no", label: __("intake.field.docNo"), read_only: 1, default: doc.number || ""},
+		{fieldtype: "Column Break"},
+		{fieldtype: "Data", fieldname: "ticket_party", label: __(doc.direction === "sales" ? "choice.ctx.customer" : "choice.ctx.supplier"),
+			read_only: 1, default: doc.party || ""},
+		...(doc.original ? [{fieldtype: "Column Break"}, {fieldtype: "Button", fieldname: "ticket_original",
+			label: __("intake.nav.original"), click: () => window.open(doc.original, "_blank", "noopener")}] : []),
+		{fieldtype: "Section Break"},
+	] : []);
+
 	function choice_field(item, index, view) {
-		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）
+		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）；有上下文时题名直说「选择客户 / 选择商品…」
 		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
-		const label = [__(`cowork.choice.${kind}`), item.label].filter(Boolean).join(" · ");
+		const ask = ASK_KEYS[item.context?.ask || kind];
+		const shown = item.context?.ask && item.kind === "party" ? "" : item.label;  // 对方名已在顶部，对方档题不再写一遍
+		const label = [ask ? __(ask) : __(`cowork.choice.${kind}`), shown].filter(Boolean).join(" · ");
+		const description = [line_text(item.context?.line), scope_text(item.context)].filter(Boolean).join(" · ");
 		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
-		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
+		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined,
+			...(description ? {description} : {})};
 		if (item.kind === "party") {
 			// 规则已带「新建」的（疑似重复的对方档题：已有档在前、末尾新建）不再加第二个（12-05 真机 LINE / 复核页两个「新建」）
 			return {...base, fieldtype: "Select", options: [...(item.options || []).filter(row => row.code !== NEW_CHOICE).map(row => ({value: row.code,
@@ -417,7 +446,7 @@
 			return {...base, fieldtype: "Select", options: CHOICE_VALUES[item.kind].map(value => ({value,
 				label: __(`cowork.choice.${value}`)}))};
 		}
-		const rows = item.kind === "item" ? (item.expense ? view.options?.products_all : view.options?.products) : view.options?.accounts;
+		const rows = item.kind === "item" ? (item.non_stock || item.expense ? view.options?.products_all : view.options?.products) : view.options?.accounts;
 		// 费用科目的建议（服务端 `pearnly_core.write_precheck.account_suggest`）排在清单最前、预选第一项；仍要点「保存」才算选定。
 		const suggested = (item.suggested || []).filter(row => row?.code);
 		const first = new Set(suggested.map(row => row.code));
@@ -464,7 +493,15 @@
 		}
 		asking?.();
 		return new Promise(resolve => {
-			const d = p.dialog(__("cowork.choice.title"), needed.map((item, index) => choice_field(item, index, view)),
+			// 标题按题类（用户 12-16）：有同税号几个对方档题（只管这次提交）→「选择对应档案」；只有按账套记的 →「此账套仅需选择一次」；
+			// 两类都有：标题「选择对应档案」，按账套记的那几题放在原生分节「此账套仅需选择一次」下面
+			const several = needed.filter(item => item.context?.scope === "batch" || item.record_subject);
+			const rest = needed.filter(item => !several.includes(item));
+			const field = item => choice_field(item, needed.indexOf(item), view);
+			const fields = [...ticket_head(needed.find(item => item.context?.doc)?.context?.doc), ...several.map(field),
+				...(several.length && rest.length ? [{fieldtype: "Section Break", label: __("cowork.choice.title")}] : []),
+				...rest.map(field)];
+			const d = p.dialog(__(several.length ? "choice.matchTitle" : "cowork.choice.title"), fields,
 				__("Save"), async values => {
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""}));
