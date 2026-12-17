@@ -47,6 +47,8 @@ def _option(kind: str, option: Mapping[str, Any], recommend: bool, source: str =
     out: Dict[str, Any] = {"code": code}
     if recommend and option.get("recommended"):
         out["recommended"] = True
+    if option.get("hint"):
+        out["hint"] = True  # 历史推荐：只标「推荐」、不选中（用户 12-17 存货题「保留推荐但不预选」）
     if not option.get("note"):
         keys = [f"guide.why.{kind}.{source}", f"guide.why.{source}"] if out.get("recommended") and source else []
         keys.append(f"guide.desc.{kind}.{code}")

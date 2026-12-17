@@ -14,7 +14,7 @@
 // 后两处页面自己出题（ask-shared.ts 的 itemQuestion）。样式只用 globals.css 的 .cc-askq-* 与变量。
 
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, PencilIcon } from "lucide-react";
 import { type FC, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Shortcut } from "@/components/shortcut";
 import { Marquee } from "@/components/ui/marquee";
@@ -244,23 +244,29 @@ export const AskCard: FC<{
         <Questionnaire noValidate onSubmit={(e) => { e.preventDefault(); primary(); }} data-phase="ask" shortcuts={multi ? undefined : "numbers"}>
           <QuestionnaireItem key={at} name={`q${at}`} multiple={multi}>
             <QuestionnaireTitle data-slot="cc-askq-question"><PlainText value={q.question} /></QuestionnaireTitle>
-            {shown.length > 1 && (
+            {(shown.length > 1 || q.original?.url) && (
               <div className="cc-ui-questionnaire-pager" data-slot="cc-askq-pager">
-                <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.prev} disabled={place === 0} onClick={() => setPos(place - 1)}>
-                  <ChevronLeftIcon />
-                </Button>
-                <span className="cc-askq-nth cc-ui-questionnaire-progress">{ask.nth(place + 1, shown.length)}</span>
-                <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.after} disabled={last} onClick={() => setPos(place + 1)}>
-                  <ChevronRightIcon />
-                </Button>
+                {/* 原件（提问重做 12-16）：卡头右侧同级的小图标按钮，不抢题目（用户 12-17「按钮太大」） */}
+                {q.original?.url && (
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label={q.original.label} title={q.original.label} data-slot="cc-askq-original"
+                    onClick={() => window.open(q.original!.url, "_blank", "noopener,noreferrer")}>
+                    <FileTextIcon />
+                  </Button>
+                )}
+                {shown.length > 1 && (
+                  <>
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.prev} disabled={place === 0} onClick={() => setPos(place - 1)}>
+                      <ChevronLeftIcon />
+                    </Button>
+                    <span className="cc-askq-nth cc-ui-questionnaire-progress">{ask.nth(place + 1, shown.length)}</span>
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.after} disabled={last} onClick={() => setPos(place + 1)}>
+                      <ChevronRightIcon />
+                    </Button>
+                  </>
+                )}
               </div>
             )}
             {shownText(q.subtitle) && <QuestionnaireDescription><PlainText value={q.subtitle} /></QuestionnaireDescription>}
-            {q.original?.url && (
-              <Button asChild variant="secondary" size="xs" className="justify-self-start" data-slot="cc-askq-original">
-                <a href={q.original.url} target="_blank" rel="noopener noreferrer">{q.original.label}</a>
-              </Button>
-            )}
             <QuestionnaireChoices aria-label={shownText(q.question)}>
               {q.options.map((o) => (
                 <QuestionnaireChoice key={o.label} value={o.value ?? o.label} checked={state.labels.includes(o.label)} data-slot="cc-askq-option"
@@ -268,7 +274,7 @@ export const AskCard: FC<{
                   onClick={() => { if (!o.entry) pickAndGo(o.label); }}>
                   <span className="flex flex-wrap items-center gap-(--cc-space-8)">
                     <span className="cc-askq-label">{shownLabel(shownText(o.label))}</span>
-                    {isRecommended(o) && <Badge variant="secondary">{guide.recommended}</Badge>}
+                    {(isRecommended(o) || o.hint) && <Badge variant="secondary">{guide.recommended}</Badge>}
                   </span>
                   {shownText(o.description) && <QuestionnaireChoiceDescription className="cc-askq-desc"><PlainText value={o.description} /></QuestionnaireChoiceDescription>}
                 </QuestionnaireChoice>

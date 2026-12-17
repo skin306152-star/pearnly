@@ -20,6 +20,7 @@ import type { PrecheckNeed } from "./operator-shared";
 export { ASK_TOOL } from "@/lib/approval-card";
 /** 一个选项。value：编码（页面 / 服务端出题时给，交回时按它换回）；recommended：推荐项（显示「推荐」徽章、默认选中，引导卡由服务端标）。 */
 export type AskOption = { label: string; description?: string; value?: string; recommended?: boolean;
+  /** 历史推荐：显示「推荐」徽章但不默认选中（用户 12-17 存货题「保留推荐但不预选」）。 */ hint?: boolean;
   /** 选它还要填一个数（A3 四题 11-16：单位题「填换算」、成本题「填单位成本」）：交回「码:数」，数要大于 min_exclusive */
   entry?: { input: "number"; min_exclusive?: string } };
 /** 「其他」接服务端搜索：搜哪类（accounts / products …）、按哪家公司哪张单定账套。 */
@@ -240,9 +241,13 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
   if (item.value) codes.push(item.value);
   for (const o of item.options ?? []) if (codes.length < 4 && !codes.includes(o.code)) codes.push(o.code);
   if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
+  // 历史推荐（这家以前记成的那一项）排在已有档最前、只标徽章不选中；新建等固定项照旧在后（12-17）
+  const hinted = (item.options ?? []).find((o) => o.hint)?.code;
+  if (hinted && !item.value && codes.includes(hinted)) codes.splice(0, codes.length, hinted, ...codes.filter((c) => c !== hinted));
   const options = codes.map((code, i) => ({
     label: i === 0 && item.value ? ask.recommended(name(code)) : name(code),
     description: i === 0 && item.value ? item.why ?? "" : "",
+    ...(code === hinted && !item.value ? { hint: true } : {}),
   }));
   const kind = kindName(item);
   // 说明就是类名本身的（仓库题的说明是「仓库」）不再写第二遍：11-20 线上题目显示「仓库 · 仓库」

@@ -720,13 +720,20 @@ def intake_items(company, doc, result) -> list:
         item = {"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
                 "label": description, "search": "own_products"}
         value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(line_key(description)), line)
+        # 这家这件以前记成的那一项：只标「推荐」、不预选（用户 12-17「保留推荐但不预选」）
+        hint = line_hint(history.get(line_key(description)))
         name = (_new_label(doc.direction) if value == card_new() else _("Record only") if value == RECORD_ONLY
                 else frappe.db.get_value("ERP Product", value, "product_name") or value)  # loop-query: 一张收单的几行，只读推荐的那件物料名
         # 「新建并入库 / 只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机：卡上只有「新建并入库 · 推荐」和「其他」）；
         # 「选已有」走搜索。标题「ERP 物料」：同一张卡上账本那边还会问这一行对应哪个 Express 物料（也是 ``item``，标题「物料」）
         fixed = [{"code": card_new(), "name": _new_label(doc.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}]
-        items.append({**item, "value": value, "value_label": name, "source": source,
-                      "options": [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]})
+        if hint and hint not in (card_new(), RECORD_ONLY):
+            # 推荐的是一件已有物料：排在最前（已有档在前、新建在后），点它就选它；其余已有的照旧走搜索
+            fixed.insert(0, {"code": hint, "name": frappe.db.get_value("ERP Product", hint, "product_name") or hint})  # loop-query: 一张收单的几行
+        options = [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]
+        if hint:
+            options = [{**row, "hint": True} for row in options if row["code"] == hint] + [row for row in options if row["code"] != hint]
+        items.append({**item, "value": value, "value_label": name, "source": source, "options": options})
     # 没定的行（推荐只记账的也算）人可能选「新建并入库」，卡片不会为仓库再出一轮：同一轮就问仓（12-05 真机 R8T-1205-08：推荐只记账
     # 的行改选新建并入库，没问仓、写进主仓）。定成只记账的行不问
     moving = any(line and (not line.get("decided") or line.get("item_type", "goods") == "goods")
@@ -820,6 +827,13 @@ def _line_history(company, direction, result, descriptions) -> dict:
     return found
 
 
+def line_hint(history) -> str:
+    """这家这件以前记成的那一项（物料编码，或「只记账」）：只标推荐、不预选（`preselect.history_hint`，用户 12-17）。"""
+    from pearnly_core.write_precheck import preselect
+
+    return preselect.history_hint(history, RECORD_ONLY)
+
+
 def line_choice(company, direction, result, rows) -> dict:
     """LINE 按行追问各行的推荐（同卡片「ERP 物料」题，`line_proposal`）：``rows`` = ``[(序号, 品名, 这一行此刻的选择)]`` →
     ``{序号: (值, 来源, 依据词条)}``。科目表、行历史循环外一次取回。"""
@@ -827,8 +841,13 @@ def line_choice(company, direction, result, rows) -> dict:
         return {}
     accounts = _intake_accounts(company, result)
     history = _line_history(company, direction, result, [name for _index, name, _line in rows])
-    return {index: line_proposal({"kind": "item", "subject": str(index), "label": name}, direction, result, accounts,
-                                 history.get(line_key(name)), line) for index, name, line in rows}
+    # 物料题不预选（12-16）；LINE 按钮只把这家以前记成的那一项排第一当推荐（用户 12-17「保留推荐但不预选」）
+    found = {}
+    for index, name, line in rows:
+        hint = line_hint(history.get(line_key(name)))
+        found[index] = (hint, "history", "") if hint else line_proposal(
+            {"kind": "item", "subject": str(index), "label": name}, direction, result, accounts, history.get(line_key(name)), line)
+    return found
 
 
 # 付款这一项按「方向 + 对方」归类（同一对方的几张票合成一题、答一次按对方记住），不按每条记录（11-08：24 张同一买方会问 24 遍）。
