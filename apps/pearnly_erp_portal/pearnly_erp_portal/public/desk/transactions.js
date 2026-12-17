@@ -204,7 +204,8 @@
 			...(item.kind.startsWith("mrerp_") && item.label
 				? {label: item.label, description: __(kind?.[direction] || kind || item.kind)}
 				: item.context?.ask && ASK_KEYS[item.context.ask]
-					? {label: __(ASK_KEYS[item.context.ask]), description: [item.kind === "party" ? "" : item.label,
+					// 品名、数量 × 单价、管多久写在题名同一行（字段说明在这版 Desk 里收成 ⓘ 悬浮，看不见）
+					? {label: [__(ASK_KEYS[item.context.ask]), item.kind === "party" ? "" : item.label,
 						line_text(item.context.line), scope_text(item.context)].filter(Boolean).join(" · ")}
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
