@@ -48,9 +48,11 @@ POSTING_KINDS = ("service", "stock")
 # MR.ERP 在入口选付款方式（与「新建录入」同一口径；11-14 起进项也可选现金：现购按现金供应商记账，`mrerp/push/defaults.py`）。
 MRERP_PAYMENTS = {"purchase": ("cash", "credit"), "sales": ("cash", "credit")}
 # 规则可以预先定下的「这一类都这样处理」（与 push/express/choices.py 的选择项同名，对方档除外）
-KINDS = ("payment", "vat", "account", "item", "department")
+# 12-17 加服务税口径（赊购单服务品的进项税口径，取值同 `express_rules.push.service_vat.OPTIONS` 的编码）：没设的照旧停下问
+KINDS = ("payment", "vat", "account", "item", "department", "service_vat")
 PAYMENT_VALUES = ("cash", "credit")
 VAT_VALUES = ("claim", "expense")
+SERVICE_VAT_VALUES = ("accrual", "cash_basis")
 ITEM_VALUES = ("__new__", "ask")
 NEW = "__new__"
 # 收入类科目的 Express 科目类型（GLACC.GROUP）与编号首位
@@ -172,6 +174,8 @@ def defaults(raw: Any, *, direction: str, posting_kind: str, accounts: Optional[
             raise ContractError("cowork.folder.defaults_invalid")
         if kind == "item" and value not in ITEM_VALUES:
             raise ContractError("cowork.folder.defaults_invalid")
+        if kind == "service_vat" and value not in SERVICE_VAT_VALUES:
+            raise ContractError("cowork.folder.defaults_invalid")
         if kind == "account" and accounts is not None and value not in accounts:
             raise ContractError("cowork.folder.defaults_invalid")
         # 「不记部门」（``__none__``，同新建录入那一格，12-15）总在可选里
@@ -184,10 +188,11 @@ def defaults(raw: Any, *, direction: str, posting_kind: str, accounts: Optional[
 def applicable(direction: str, posting_kind: str) -> List[str]:
     """这条规则会遇到哪几类「要人选一次」的决定（与 `push/express/choices.py` 同一组，对方档除外）。
 
-    销项的 ``account`` 是收入科目（用户 2026-10-20）：服务、存货都记收入科目，没设照连接的默认收入科目。"""
+    销项的 ``account`` 是收入科目（用户 2026-10-20）：服务、存货都记收入科目，没设照连接的默认收入科目。
+    ``service_vat`` 只有进项：赊购单有服务行（存货任务的票也可能有）才问；销项的同类题只在引导模式问，任务不会停在那里。"""
     kinds = ["department"]
     if direction == "purchase":
-        kinds += ["payment", "vat"]
+        kinds += ["payment", "vat", "service_vat"]
         if posting_kind == "service":
             kinds.append("account")
     elif direction == "sales":

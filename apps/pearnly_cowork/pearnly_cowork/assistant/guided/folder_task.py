@@ -37,7 +37,9 @@ SWITCH = ((ON, "cowork.folder.remind.on"), (OFF, "cowork.folder.remind.off"))
 VAT = (("claim", "cowork.folder.vat.claim"), ("expense", "cowork.folder.vat.expense"))
 PAYMENT = (("cash", "Cash"), ("credit", "Credit"))
 ITEM = (("__new__", "cowork.folder.item.new"), ("ask", "cowork.folder.item.ask"))
-DEFAULT_KINDS = ("payment", "vat", "account", "department", "item")
+# 服务税口径（12-17）：选项沿用写账规则那道题的词条
+SERVICE_VAT = tuple((code, f"guide.option.service_vat.{code}") for code in ("accrual", "cash_basis"))
+DEFAULT_KINDS = ("payment", "vat", "account", "department", "item", "service_vat")
 REMIND_SLOTS, REMIND_DAYS = 3, 7                           # 同任务服务 `contracts.remind_times` 的上限
 RUN_STATUSES = {ENABLE: (0,), DISABLE: (1,), RUN: (1,)}   # 启用只列停用的；停用、立即运行只列启用中的
 DRAFT_SEP = "@"
@@ -386,6 +388,10 @@ def item_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _fixed(ITEM, codes)
 
 
+def service_vat_options(ctx, txt="", start=0, page_length=20, codes=None):
+    return _fixed(SERVICE_VAT, codes)
+
+
 def _masters(ctx, kind):
     """科目 / 部门（任务表单同一份；销项的科目只列收入类，同任务服务）；科目表还在读回 None。"""
     rows = _form(ctx).get(kind)
@@ -431,6 +437,10 @@ def department_default(ctx):
 
 def item_default(ctx):
     return _suggest(_defaults(ctx).get("item"))
+
+
+def service_vat_default(ctx):
+    return _suggest(_defaults(ctx).get("service_vat"))
 
 
 # ── 日程、提醒、名称 ──────────────────────────────────────────────────────────────
@@ -574,7 +584,7 @@ def _payload(ctx, values) -> dict:
 
 
 DEFAULT_OPTIONS = (("payment", payment_options), ("vat", vat_options), ("account", account_options),
-                   ("department", department_options), ("item", item_options))
+                   ("department", department_options), ("item", item_options), ("service_vat", service_vat_options))
 
 
 def review(ctx, draft) -> dict:
@@ -703,6 +713,10 @@ GUIDES = [
           "when": {"key": "target", "in": ["purchase:service", "purchase:stock"]},
           "options": "pearnly_cowork.assistant.guided.folder_task.vat_options",
           "default": "pearnly_cowork.assistant.guided.folder_task.vat_default"},
+         {"key": "service_vat", "input": "choice", "rule": "always", "required": False, "after": ["target"],
+          "when": {"key": "target", "in": ["purchase:service", "purchase:stock"]},
+          "options": "pearnly_cowork.assistant.guided.folder_task.service_vat_options",
+          "default": "pearnly_cowork.assistant.guided.folder_task.service_vat_default"},
          {"key": "account", "input": "choice", "rule": "always", "search": True, "required": False, "after": ["target"],
           "when": {"key": "target", "in": ["purchase:service", "sales:service", "sales:stock"]},
           "options": "pearnly_cowork.assistant.guided.folder_task.account_options",

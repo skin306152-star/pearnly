@@ -896,7 +896,8 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
   // 默认处理只摆这条任务用得到的项（同服务端 contracts.applicable）；MR.ERP 整段不摆。销项的科目是收入科目，只列收入类
   const sales = direction === "sales";
   const showDefault: Record<string, boolean> = {
-    payment: purchase, vat: purchase, account: (purchase && !stock) || sales, item: stock, department: Boolean(options?.departments?.length),
+    payment: purchase, vat: purchase, service_vat: purchase, account: (purchase && !stock) || sales, item: stock,
+    department: Boolean(options?.departments?.length),
   };
   const accountRows = (options?.accounts || []).filter((r) => !sales || r.income);
   // 换了方向后原来选的科目不在可选里（费用科目留到了销项）：不带去保存
@@ -1131,6 +1132,10 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
                 </Field>
                 <Field label={tr("cowork.folder.default.vat")} hidden={!showDefault.vat}>
                   <Select value={defaults.vat || ""} onChange={(v) => setDefault("vat", v)} options={[{ value: "claim", label: tr("cowork.folder.vat.claim") }, { value: "expense", label: tr("cowork.folder.vat.expense") }]} />
+                </Field>
+                {/* 服务税口径（赊购单服务品，12-17）：题名、选项沿用写账规则那道题的词条 */}
+                <Field label={tr("guide.q.service_vat")} hidden={!showDefault.service_vat}>
+                  <Select value={defaults.service_vat || ""} onChange={(v) => setDefault("service_vat", v)} options={[{ value: "accrual", label: tr("guide.option.service_vat.accrual") }, { value: "cash_basis", label: tr("guide.option.service_vat.cash_basis") }]} />
                 </Field>
                 <Field label={tr("cowork.folder.default.item")} hidden={!showDefault.item}>
                   <Select value={defaults.item || ""} onChange={(v) => setDefault("item", v)} options={[{ value: "__new__", label: tr("cowork.folder.item.new") }, { value: "ask", label: tr("cowork.folder.item.ask") }]} />

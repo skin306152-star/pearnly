@@ -10,6 +10,8 @@
 	const API = "pearnly_cowork.folder_intake.api.";
 	const CONNECTIONS = "pearnly_cowork.connections.api.";
 	const ft = (key, ...args) => __(key, args);
+	// 任务的「这一类都这样处理」（服务端 `folder_intake.contracts.KINDS`）
+	const DEFAULT_KINDS = ["payment", "vat", "account", "department", "item", "service_vat"];
 	// 任务弹窗里的读取（目录、选项）只是为了铺下拉：读不到就下次再铺，不弹错误框打断填写。
 	const quiet = async (method, args) => (await frappe.call({method, args, type: "GET", silent: true})).message;
 	// 1–31 日与月末；当月没有这一天时小助手在当月最后一天跑（`folder_plan._slot`，用户 2026-10-09）。
@@ -225,6 +227,10 @@
 				options: [{value: "claim", label: ft("cowork.folder.vat.claim")}, {value: "expense", label: ft("cowork.folder.vat.expense")}]},
 			{fieldtype: "Select", fieldname: "d_item", label: ft("cowork.folder.default.item"),
 				options: [{value: "__new__", label: ft("cowork.folder.item.new")}, {value: "ask", label: ft("cowork.folder.item.ask")}]},
+			// 服务税口径（赊购单服务品，12-17）：题名、选项沿用写账规则那道题的词条
+			{fieldtype: "Select", fieldname: "d_service_vat", label: ft("guide.q.service_vat"),
+				options: [{value: "accrual", label: ft("guide.option.service_vat.accrual")},
+					{value: "cash_basis", label: ft("guide.option.service_vat.cash_basis")}]},
 			{fieldtype: "Column Break"},
 			{fieldtype: "Select", fieldname: "d_account", label: ft("cowork.folder.default.account"), options: [], max_items: 2000,
 				description_inline: 1},
@@ -243,7 +249,7 @@
 			// MR.ERP 的单据菜单与默认值：没定过就用「新建录入」提交前同一个弹窗问一次，之后自动推送照用。
 			if (!express() && !(await p.intake_targets.mrerp_menu_ready(target, values.account_set_key, values.direction))) return;
 			const defaults = {};
-			for (const kind of ["payment", "vat", "account", "department", "item"]) {
+			for (const kind of DEFAULT_KINDS) {
 				if (express() && !d.fields_dict["d_" + kind].df.hidden && values["d_" + kind]) defaults[kind] = values["d_" + kind];
 			}
 			const {reader, root_id, folder} = folder_parts(values.folder);
@@ -329,8 +335,8 @@
 			const sales = d.get_value("direction") === "sales";
 			d.set_df_property("defaults_section", "hidden", express() ? 0 : 1);
 			// 销项的科目是收入科目（用户 2026-10-20）：只列收入类，只有一个也不自动选（没人设过就照连接的默认收入科目）
-			const show = {payment: purchase, vat: purchase, account: (purchase && !stock) || sales, item: stock,
-				department: Boolean(state.options?.departments?.length)};
+			const show = {payment: purchase, vat: purchase, service_vat: purchase, account: (purchase && !stock) || sales,
+				item: stock, department: Boolean(state.options?.departments?.length)};
 			d.set_df_property("d_account", "label", sales ? ft("cowork.folder.default.income") : ft("cowork.folder.default.account"));
 			for (const [kind, visible] of Object.entries(show)) d.set_df_property("d_" + kind, "hidden", express() && visible ? 0 : 1);
 			// 科目 / 部门这份账套的选项还没读到（打开弹窗时、换账套途中）就不动下拉：否则先被清空，只改了运行时间保存
@@ -499,7 +505,7 @@
 			}
 			if (picked.target) void load_catalog();
 		};
-		for (const kind of ["payment", "vat", "account", "department", "item"]) {
+		for (const kind of DEFAULT_KINDS) {
 			if (rule?.defaults?.[kind]) d.set_value("d_" + kind, rule.defaults[kind]);
 		}
 		paint_targets();

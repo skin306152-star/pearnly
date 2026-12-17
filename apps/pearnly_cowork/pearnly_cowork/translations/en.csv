@@ -1672,6 +1672,7 @@ Send anyway,Send anyway
 Send the code from the Cowork page to bind,Send the code from the Cowork page to bind
 Sending was cancelled because the account set was in use. Close Express and send again,Sending was cancelled because the account set was in use. Close Express and send again
 Service,Service
+Service VAT basis,Service VAT basis
 Service fees,Service fees
 Service input VAT,Service input VAT
 Service input VAT basis not set,Service input VAT basis not set
@@ -3602,6 +3603,7 @@ guide.step.folder_task.remind,Remind me
 guide.step.folder_task.root,Root
 guide.step.folder_task.run_day,Run on day
 guide.step.folder_task.run_time,Run time
+guide.step.folder_task.service_vat,Service VAT basis
 guide.step.folder_task.target,Posting
 guide.step.folder_task.task,Scheduled task
 guide.step.folder_task.tasks,Scheduled tasks

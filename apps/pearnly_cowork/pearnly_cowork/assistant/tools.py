@@ -4497,14 +4497,20 @@ def _task_shown(row, account=None, folder=None) -> dict:
 # 默认处理各类的取值叫法（同任务页的选项）；科目、部门显示「代码 · 名称」
 DEFAULT_VALUE_LABELS = {"payment": PAYMENT_LABELS,
                         "vat": {"claim": "cowork.folder.vat.claim", "expense": "cowork.folder.vat.expense"},
-                        "item": {folder_contracts.NEW: "cowork.folder.item.new", "ask": "cowork.folder.item.ask"}}
+                        "item": {folder_contracts.NEW: "cowork.folder.item.new", "ask": "cowork.folder.item.ask"},
+                        "service_vat": {code: f"guide.option.service_vat.{code}" for code in folder_contracts.SERVICE_VAT_VALUES}}
 REMIND_FIELD = "cowork.folder.field.remind"
 # 销项任务的默认科目是收入科目（用户 2026-10-20）：卡片上换这一项的叫法，取值同一个 ``account``
 INCOME_FIELD = "cowork.folder.default.income"
-PAIRED = tuple(f"cowork.folder.default.{kind}" for kind in folder_contracts.KINDS) + (INCOME_FIELD, REMIND_FIELD)
+# 服务税口径（12-17）的叫法沿用写账规则那道题的题名
+SERVICE_VAT_FIELD = "guide.q.service_vat"
+PAIRED = tuple(f"cowork.folder.default.{kind}" for kind in folder_contracts.KINDS if kind != "service_vat") + (
+    SERVICE_VAT_FIELD, INCOME_FIELD, REMIND_FIELD)
 
 
 def _default_field(kind, direction) -> str:
+    if kind == "service_vat":
+        return SERVICE_VAT_FIELD
     return INCOME_FIELD if kind == "account" and direction == "sales" else f"cowork.folder.default.{kind}"
 
 
@@ -5063,8 +5069,8 @@ FOLDER_TASK_PROPS = {
     "run_time": {"type": "string", "description": "HH:MM, Bangkok time."},
     "defaults": {"type": "object", "additionalProperties": False,
                  "description": "Express only. How this task's documents are handled when the choice comes up; a kind "
-                                "is used only where it applies (payment and vat: purchases; account: service "
-                                "purchases and all sales; item: stock). A kind left out or empty stops and asks the "
+                                "is used only where it applies (payment, vat and service_vat: purchases; account: "
+                                "service purchases and all sales; item: stock). A kind left out or empty stops and asks the "
                                 "first time (a sales task without account uses the connection's default income "
                                 "account). "
                                 "When changing a task, only the kinds given change; an empty string clears one.",
@@ -5086,7 +5092,11 @@ FOLDER_TASK_PROPS = {
                      "item": {"type": "string", "enum": ["__new__", "ask", ""],
                               "description": "A stock item not found: __new__ creates it from the document; ask "
                                              "stops for a choice."},
-                     "department": {"type": "string", "description": "Department code from cowork_folder_task_options."}}},
+                     "department": {"type": "string", "description": "Department code from cowork_folder_task_options."},
+                     "service_vat": {"type": "string", "enum": [*folder_contracts.SERVICE_VAT_VALUES, ""],
+                                     "description": "Purchases: input VAT basis for service lines on credit purchases "
+                                                    "(accrual or cash_basis). Left out, such a document stops for the "
+                                                    "choice when the book's history cannot decide it."}}},
     "remind": {"type": "boolean",
                "description": "Remind the task owner before each run, at remind_times, to put the documents in the "
                               "folder; the reminder is posted in the latest chat it was saved or turned on from. Left "
