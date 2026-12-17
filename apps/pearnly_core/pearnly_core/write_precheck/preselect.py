@@ -324,7 +324,8 @@ def _ruled(value, note=""):
 _DISPATCH = {
     "account_set": lambda item, data: _ruled(str(data.get("writable") or ""), NOTE_WRITABLE),
     "party": _party,
-    "item": _line,
+    # 存货 / 物料题不预选（用户 12-16「不预选，必须点一次」，各入口同一份；`_line` 留给按行推荐的说明与测试，不再进分派）
+    "item": lambda item, data: ("", "", ""),
     "account": _account,
     "payment": _payment,
     "vat": _vat,

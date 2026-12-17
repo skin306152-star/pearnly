@@ -220,12 +220,12 @@ class Collect(Precheck):
         lines = [{"name": "ของใหม่", "code": "", "unit": "ชิ้น", "qty": "1", "price": "300", "amount": "300.00",
                   "loccod": "02", "stock": True}]
         item, = [entry for entry in self.collect(base.doc(items=lines))["items"] if entry["kind"] == "item"]
-        self.assertEqual((item["search"], item["value"]), ("products", C.NEW))
-        self.assertNotIn("options", item)  # 大列表不给选项，只给预选值与搜索类型
+        self.assertEqual((item["search"], item["value"]), ("products", ""))  # 存货 / 物料题不预选（12-16 必须点一次）
+        self.assertNotIn("options", item)  # 大列表不给选项，只给搜索类型
         normalized = card.normalize_item(item)
-        self.assertEqual((normalized["state"], normalized["value"]), (card.PROPOSED, C.NEW))
+        self.assertEqual((normalized["state"], normalized["value"]), (card.OPEN, ""))
 
-    def test_search_pages_on_the_server_by_the_documents_book_and_new_comes_first(self):
+    def test_search_pages_on_the_server_by_the_documents_book_and_new_comes_last(self):
         key, = self.computer([base.book()])
         products = [{"code": f"P{index:03d}", "name": f"สินค้า {index}", "kind": "stock"} for index in range(40)]
         self.masters(key, products=products)
@@ -235,8 +235,10 @@ class Collect(Precheck):
                 mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
                 mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]):
             first = self.precheck.search("CO-1", "P:PI-1", "products", "", 0, 10)
-            self.assertEqual([row["code"] for row in first["options"]][:2], [C.NEW, "P000"])
+            self.assertEqual([row["code"] for row in first["options"]][:1], ["P000"])
             self.assertTrue(first["more"])
+            whole = self.precheck.search("CO-1", "P:PI-1", "products", "", 0, 100)["options"]
+            self.assertEqual(whole[-1]["code"], C.NEW)  # 「新建」在已有档之后（12-16 各入口同一位置）
             found = self.precheck.search("CO-1", "P:PI-1", "products", "สินค้า 3", 0, 50)
             self.assertEqual([row["code"] for row in found["options"]], ["P003", *[f"P{n:03d}" for n in range(30, 40)]])
             self.assertFalse(found["more"])

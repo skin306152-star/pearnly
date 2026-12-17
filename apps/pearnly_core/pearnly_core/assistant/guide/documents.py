@@ -85,12 +85,22 @@ def _text(key: str, params: Mapping[str, Any]) -> str:
     return found
 
 
+def _option_label(kind, option) -> str:
+    """选项上的字。对方档照网页弹窗与 Express 里看到的「编号 · 名称 · 分店」（提问重做 12-16：同税号几个档名称常一样，只写名称
+    分不出）；其余有名称写名称，固定值按词条，都没有写编码。"""
+    code, name = str(option.get("code") or ""), str(option.get("name") or "")
+    if kind == "party" and name and code and code != "__new__":
+        branch = str(option.get("branch") or "")
+        return " · ".join(part for part in (code, name, branch if branch and branch != "00000" else "") if part)
+    return name or _text(option.get("label_key") or "", {}) or code
+
+
 def _translate(built: Dict[str, Any]) -> Dict[str, Any]:
     for question in built["questions"]:
         params = question.get("title_params") or {}
         question["title"] = _text(question["title_key"], params) or str(params.get("label") or "")
         for option in question.get("options") or ():
-            option["label"] = option.get("name") or _text(option.get("label_key") or "", {}) or option["code"]
+            option["label"] = _option_label(question.get("kind"), option)
             if not option.get("note"):
                 # 说明行：推荐来由 / 这个选项是什么（文字键按顺序，翻得到的第一个）；都没有就不出说明行
                 found = next((text for text in (_text(key, {}) for key in option.get("note_keys") or ()) if text), "")

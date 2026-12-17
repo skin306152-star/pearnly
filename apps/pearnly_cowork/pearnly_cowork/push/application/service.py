@@ -34,6 +34,7 @@ from pearnly_core.express_rules.push import payment as payment_rules
 from pearnly_core.express_rules.push import service_vat
 from pearnly_cowork.push.express import pushed as pushed_rules
 from pearnly_core.express_rules.push import written_check
+from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.common import SRC_CATEGORY, resolve_account_sourced
 from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.referenced import unread_lists
@@ -681,6 +682,24 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
     return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
 
 
+def original_url(doc) -> str:
+    """这张票原件第一页的地址（Cowork 自己的私有文件服务 `files.api.page`，同复核页预览）；不是实体页的票没有，回空。"""
+    from urllib.parse import urlencode
+
+    if not doc.get("source_file") or doc.get("source_reference_kind") != "physical_page":
+        return ""
+    raw = doc.get("source_page_indices")
+    try:
+        found = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        found = None
+    # 同 `files.access.page_indices` 的判法（推送域不依赖文件域，架构闸门）：只认从 1 起的整数页码
+    pages = sorted(page for page in found if type(page) is int and page >= 1) if isinstance(found, list) else []
+    if not pages:
+        return ""
+    return "/api/method/pearnly_cowork.files.api.page?" + urlencode({"history_name": doc.name, "physical_page": pages[0]})
+
+
 def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     """`choices_view` 取完数之后的那一段（写账前置判定 `assistant.precheck_source.document` 同一段）→
     (回包, 判定, (入账类型, 来源, 今天))。``fixed`` 是调用方已按 `_fixed` 取好的这张票已定的选择。"""
@@ -705,7 +724,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
         options["products"] = [{"code": row["code"], "name": row.get("name") or ""}
                                for row in config.get("reported_products") or []
                                if isinstance(row, dict) and str(row.get("kind") or "stock") == "stock"][:5000]
-    if any(item.get("kind") == "item" and item.get("expense") for item in decision["needed"]):
+    if any(item.get("kind") == "item" and item.get("non_stock") for item in decision["needed"]):
         # 没声明过账类型的行（11-06 按行选）：库存品、非库存品都能选（选非库存品 = 这一行记费用并挂这件）
         options["products_all"] = [{"code": row["code"], "name": row.get("name") or ""}
                                    for row in config.get("reported_products") or [] if isinstance(row, dict)][:5000]
@@ -722,6 +741,8 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
                                                     accounts=config.get("reported_accounts") or ())
         if value:
             item["preselect"] = {"value": value, "source": source, "note": note}
+    # 每题说清是哪张票、哪一行、问什么、管多久、原件（提问重做 12-16，共用层一处算，各入口照摆）
+    decision["needed"] = question_context.with_context(decision["needed"], fields, direction, original_url(doc))
     result = {"needed": decision["needed"], "options": options, "account_set": target.account_set,
               "masters": masters}
     party = party_field(decision)
