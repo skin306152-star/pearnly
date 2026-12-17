@@ -203,7 +203,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; isLoading: boolean }> = ({ isEmpty, isL
             <PendingSendBubble />
             <BusinessPrompt />
             <GuideRuns />
-            {Tail && <Tail />}
+            {Tail && <TailWhenFree Tail={Tail} />}
           </div>
 
           <ThreadPrimitive.ViewportFooter
@@ -290,6 +290,14 @@ function useGuideRunList(): GuideRun[] {
     return [...byRun.values()].sort((a, b) => open(a) - open(b) || at(a) - at(b) || ms(a.startedAt) - ms(b.startedAt));
   }, [snapshot.guides, started]);
 }
+
+/** 对话末尾「需要处理」框：有引导卡开着（出题 / 复核）时先不出，同一时刻只有一张等人答的卡（12-17：待处理框、引导卡同时问同一张单）；
+ *  引导卡结束后照旧出来（框自己按服务端重取）。 */
+const TailWhenFree: FC<{ Tail: ComponentType }> = ({ Tail }) => {
+  const runs = useGuideRunList();
+  if (runs.some((run) => OPEN_RUN.has(run.status))) return null;
+  return <Tail />;
+};
 
 /** 这段对话的引导卡：before = 某条消息的编号时，画排在那条消息前面的；不给时画排在末尾的。 */
 // map: guide-run
