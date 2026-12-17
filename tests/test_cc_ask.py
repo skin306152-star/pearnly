@@ -329,11 +329,11 @@ class SourceRules(unittest.TestCase):
 
     def test_single_choice_is_numbered_and_moves_on_when_picked(self):
         # B25（照 Claude 实测 card-claude-01/02）：单选题选项前是编号方块（代替圆点，数字键同点）、「其他」是笔形方块；
-        # 鼠标 / 触屏 / 数字键点一下就翻到下一题；方向键移动、最后一题、要填数的选项、多选题不自动翻
+        # 鼠标 / 触屏 / 数字键点一下就翻到下一题；方向键移动、最后一题、要填数 / 带勾选的选项（12-17「新建」下的允许负库存）、多选题不自动翻
         card = read("components/tool-uis/ask-card.tsx")
         self.assertIn('shortcuts={multi ? undefined : "numbers"}', card)
         self.assertIn("onPointerDown={touch}", card)
-        self.assertIn("onClick={() => { if (!o.entry) pickAndGo(o.label); }}", card)
+        self.assertIn("onClick={() => { if (!o.entry && !o.check) pickAndGo(o.label); }}", card)
         self.assertIn("if (q.multiSelect || last || busy || Date.now() - touched.current > PICK_MS) return;", card)
         self.assertIn("if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) touch();", card)
         self.assertIn("onKeyDownCapture={onKeyCapture}", card)   # 问卷部件冒泡时就点了那一项，要在它之前记下
