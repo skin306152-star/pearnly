@@ -283,10 +283,17 @@ def steps(params, camera_code=None):
     ] if params.get("no_computer") else [])
 
 
+# 卡上付款题选项只写名称（12-16：固定值不露编码，`operator-words.optionLabel`）：按页面语言（中文）的名称认回编码，
+# 同服务端 `express.operator.METHOD_LABELS` + 「未付」；旧版「编码 名称」的首词仍认
+PAYMENT_NAMES = {"现金": "cash", "转账": "transfer", "PromptPay": "promptpay", "银行": "bank", "支票": "cheque",
+                 "其他": "other", "未付": "credit"}
+
+
 def _payment_read_back(answered) -> bool:
     """卡上付款题选的编码（cash / transfer …）与服务端读回的收单记录一致、且付款已定（卡上没有付款题的格只看已定）。"""
     stored = answered.get("stored") or {}
-    picked = [a.get("picked") for a in answered.get("asked") or [] if isinstance(a, dict) and "付款" in (a.get("q") or "")]
+    picked = [PAYMENT_NAMES.get(a.get("picked"), a.get("picked")) for a in answered.get("asked") or []
+              if isinstance(a, dict) and "付款" in (a.get("q") or "")]
     if not stored.get("payment_decided"):
         return False
     return all(code and (code == stored.get("payment_method") if stored.get("is_paid") else code == "credit") for code in picked)  # 未付记 credit（express.operator.UNPAID）
