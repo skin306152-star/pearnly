@@ -69,6 +69,10 @@ def _title_key(item: Mapping[str, Any]) -> str:
     return f"guide.q.{item['kind']}"
 
 
+# 有题目上下文时题名用的词条（`choice.ask.<类>`，四语在共用层术语表；ERP 的存货叫物料 ``erp_item``）
+ASK_TITLES = frozenset({"customer", "supplier", "item", "erp_item", "account", "payment", "location", "department", "receipt"})
+
+
 def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
     tier = tier_of(item)
     recommend = tier == HOW
@@ -87,6 +91,13 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
         question["search"] = item["search"]
     if item.get("when"):
         question["when"] = dict(item["when"])
+    context = item.get("context")
+    if context:
+        # 哪张票、哪一行、问什么、管多久（提问重做 12-16）：题名直说「选择商品 / 客户 / 供应商…」（产品自己给了标题的照它），
+        # 其余几格交各入口照摆
+        question["context"] = dict(context)
+        if not item.get("title_key") and context.get("ask") in ASK_TITLES:
+            question["title_key"] = f"choice.ask.{context['ask']}"
     return question
 
 

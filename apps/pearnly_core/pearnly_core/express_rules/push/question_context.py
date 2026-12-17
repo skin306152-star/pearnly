@@ -104,4 +104,29 @@ def with_context(needed: Iterable[Mapping[str, Any]], fields: Optional[Mapping[s
             for item in needed or () if isinstance(item, Mapping)]
 
 
-__all__ = ["BATCH", "BOOK", "PARTY", "SCOPES", "TICKET", "question_context", "with_context"]
+def _price(value) -> str:
+    try:
+        return f"{float(value):,.2f}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def detail(context: Optional[Mapping[str, Any]], kind: str, say) -> str:
+    """题下那一行（各入口同一句，提问重做 12-16）：对方名（对方档题本身就是对方，不写）· 这一行「数量 × 单价」· 管多久。
+    ``say``：按本轮语言翻词条的函数（`frappe._` / LINE 的 backend）。没有上下文回空串。"""
+    if not isinstance(context, Mapping):
+        return ""
+    doc = context.get("doc") if isinstance(context.get("doc"), Mapping) else {}
+    line = context.get("line") if isinstance(context.get("line"), Mapping) else {}
+    parts = [] if kind == "party" else [_text(doc.get("party"))]
+    if line.get("qty") and line.get("price"):
+        parts.append(f"{_text(line['qty'])} × {_price(line['price'])}")
+    scope = context.get("scope")
+    if scope == PARTY:
+        parts.append(say("choice.scope.customer" if doc.get("direction") == "sales" else "choice.scope.supplier"))
+    elif scope in (TICKET, BATCH, BOOK):
+        parts.append(say(f"choice.scope.{scope}"))
+    return " · ".join(part for part in parts if part)
+
+
+__all__ = ["BATCH", "BOOK", "PARTY", "SCOPES", "TICKET", "detail", "question_context", "with_context"]

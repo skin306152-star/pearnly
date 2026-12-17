@@ -256,6 +256,11 @@ export const AskCard: FC<{
               </div>
             )}
             {shownText(q.subtitle) && <QuestionnaireDescription><PlainText value={q.subtitle} /></QuestionnaireDescription>}
+            {q.original?.url && (
+              <Button asChild variant="link" size="xs" data-slot="cc-askq-original">
+                <a href={q.original.url} target="_blank" rel="noopener noreferrer">{q.original.label}</a>
+              </Button>
+            )}
             <QuestionnaireChoices aria-label={shownText(q.question)}>
               {q.options.map((o) => (
                 <QuestionnaireChoice key={o.label} value={o.value ?? o.label} checked={state.labels.includes(o.label)} data-slot="cc-askq-option"
@@ -293,9 +298,11 @@ export const AskCard: FC<{
             </div>
           )}
           <QuestionnaireActions>
-            <Button type="button" variant="secondary" size="xs" className="col-start-2" data-slot="cc-askq-skip" disabled={busy} onClick={skip}>
-              {ask.skip}
-            </Button>
+            {!q.required && (
+              <Button type="button" variant="secondary" size="xs" className="col-start-2" data-slot="cc-askq-skip" disabled={busy} onClick={skip}>
+                {ask.skip}
+              </Button>
+            )}
             <Button type="submit" size="xs" className="col-start-3" data-slot="cc-askq-next" disabled={busy || !answered(state, q)}>
               {last ? ask.submit : ask.next}
               <Shortcut keys="Ctrl↵" />

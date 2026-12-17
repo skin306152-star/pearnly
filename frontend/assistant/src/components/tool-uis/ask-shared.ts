@@ -36,6 +36,10 @@ export type AskQuestion = {
   showIf?: { question: number; labels: string[] };
   /** 题目下面一行灰字（引导卡：这一题管哪家几张单）。 */
   subtitle?: string;
+  /** 必答（提问重做 12-16 用户：CC 上写账要人选的题必选、关不掉）：不出「跳过」，选了才能下一步。 */
+  required?: boolean;
+  /** 原件（提问重做 12-16：看得到是哪张票；服务端给地址与说法，`write_precheck.api._with_reasons` / `guide.documents._translate`）。 */
+  original?: { url: string; label: string };
   /** 不出「其他」（引导卡：选项来自主档、不许自己填的题，服务端定）。 */
   noOther?: boolean;
   /** 「其他」只认从列表里点的一条，打的字不算答了（页面自己出题、交回编码的题：服务端只认编码，打字会被拒）。 */
@@ -188,6 +192,10 @@ export type AskItem = {
   value_label?: string;
   /** 预选值的依据（服务端按本轮语言给，`write_precheck.api._with_reasons`）：显示在推荐项下面（12-04 ②）。 */
   why?: string;
+  /** 题下那一行（提问重做 12-16，服务端按本轮语言给）：对方 · 这一行「数量 × 单价」· 管多久。 */
+  detail?: string;
+  /** 原件地址与说法（服务端给）。 */
+  original?: { url: string; label: string };
   options?: ChoiceOption[];
   search?: string;
   docs: string[];
@@ -242,6 +250,9 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
   return {
     question: [kind, refsText(item.refs), own].filter(Boolean).join(" · "),
     header: kind.slice(0, 12),
+    required: true,
+    ...(item.detail ? { subtitle: item.detail } : {}),
+    ...(item.original?.url ? { original: item.original } : {}),
     multiSelect: false,
     options,
     ...(item.search || item.options?.length ? { pickOnly: true } : {}),
