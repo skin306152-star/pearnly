@@ -75,6 +75,27 @@ class A3ServiceVat(unittest.TestCase):
         self.assertIn("_service_vat(fields, posting_kind, config, applied, needed,", source)
 
 
+class TaskPresetServiceVat(unittest.TestCase):
+    """12-17 真机：定时任务的赊购服务票每张停在「服务税口径」。任务预设经 ``fixed`` 进来就照用、写进载荷；没设照旧停下问。"""
+    FIELDS = purchase(vat="7.00", payment_status="credit", document_type="tax_invoice", buyer_tax="0105550000005",
+                      items=[{"name": "Service", "amount": "100"}])
+    CONFIG = {"reported_suppliers": [
+        {"code": "S1", "name": NAME, "tax_id": TAX, "branch": "00000", "srv": ""},
+        {"code": "S2", "name": "B", "tax_id": "0105550000009", "branch": "00000", "srv": "1"},
+        {"code": "S3", "name": "C", "tax_id": "0105550000008", "branch": "00000", "srv": "2"}]}
+
+    def test_the_task_preset_answers_the_service_vat_question(self):
+        asked = resolve(self.FIELDS, posting_kind="service", config=self.CONFIG, book="BK1")
+        self.assertIn(choices.service_vat.KIND, kinds(asked))
+        for code, written in (("accrual", "1"), ("cash_basis", "2")):
+            with self.subTest(code=code):
+                done = resolve(self.FIELDS, posting_kind="service", config=self.CONFIG, book="BK1",
+                               fixed={choices.service_vat.KIND: code})
+                self.assertNotIn(choices.service_vat.KIND, kinds(done))
+                payload = choices.apply_to_payload({"direction": "purchase"}, done["applied"])
+                self.assertEqual(payload[choices.service_vat.PAYLOAD_KEY], written)
+
+
 class A6Location(unittest.TestCase):
     CONFIG = {"reported_warehouses": [{"code": "01", "main": "1", "used": "1"}, {"code": "02", "used": "1"}],
               "reported_products": [{"code": "ICE01", "name": "Ice", "kind": "stock"}]}
