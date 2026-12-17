@@ -1003,6 +1003,12 @@ class LineItems(Base):
     def press(self, message, index):
         self.tap(message["quickReply"]["items"][index]["action"]["data"])
 
+    def negallow(self, name, index, value="nn"):
+        """新建物料接着问的「允许负库存」（12-17）：点「否」（nn，不写）或「是」（ny）。"""
+        question = self.replies[-1][-1]
+        self.assertEqual(question["text"].splitlines()[-1], "express.item.negallow")
+        self.tap(f"a=erp_item&v={value}&n={name}&i={index}")
+
     def say(self, text):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
@@ -1059,6 +1065,7 @@ class LineItems(Base):
         self.add("LI-1", [self.row(True, product="P1"), self.row()], warehouse="WH-1")
         self.begin("LI-1")
         self.tap("a=erp_item&v=all_new&n=LI-1")
+        self.negallow("LI-1", 1)
         self.assertEqual([(row["item_type"], row["new"], row["decided"]) for row in self.lines("LI-1")],
                          [("goods", False, True), ("goods", True, True)])
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
@@ -1066,7 +1073,7 @@ class LineItems(Base):
         # 答一次两份都写（评估 12-10 ④）：「全部新建」的那一行账本那边的存货对照记成「新建」，账本不再问同一行
         from pearnly_core.express_rules.push import choices as rules
 
-        self.assertEqual([(args[1], args[3]) for args in self.express_items], [("item", rules.NEW)])
+        self.assertEqual([(args[1], args[3]) for args in self.express_items], [("item", rules.NEW), ("negallow", "N")])
 
     def test_one_by_one_with_record_only_and_an_existing_item(self):
         self.add("LI-1", [self.row(), self.row()], warehouse="WH-1")
@@ -1188,6 +1195,7 @@ class LineItems(Base):
                 patch("pearnly_core.line.reply", side_effect=lambda token, messages: record("", messages, token)), \
                 patch("pearnly_core.line.push", side_effect=AssertionError("no paid push")):
             self.tap("a=erp_item&v=all_new&n=LI-1")
+            self.negallow("LI-1", 0)
             first = self.replies[-1]
             self.press(first[4], 0)
         self.assertTrue(sent and all(token and count <= 5 for token, count in sent), sent)   # 全用回复令牌、每次不超过 5 条
@@ -1252,6 +1260,7 @@ class LineItems(Base):
         self.judge.docs["I:LI-1"] = [{**VAT, "subject": "LI-1|freight"}]
         self.begin("LI-1")
         self.tap("a=erp_item&v=all_new&n=LI-1")          # 先答物料
+        self.negallow("LI-1", 1)
         question, = self.replies[-1]                     # 接着是 Express 要人选的那一题，不是卡
         self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "Freight"])
         self.assertEqual(self.labels(question), ["expense", "claim", "Cancel"])  # 推荐排第一
@@ -1276,6 +1285,7 @@ class LineItems(Base):
         self.press(first, 1)
         self.assertIn("a=erp_item", json.dumps(self.replies[-1]))  # 再问物料
         self.tap("a=erp_item&v=all_new&n=LI-1")
+        self.negallow("LI-1", 1)
         question, = self.replies[-1]
         self.assertEqual(question["text"].splitlines(), ["Acme · LI-1", "Freight"])  # 最后其余，供应商编号不再问
         self.press(question, 0)
@@ -1291,6 +1301,7 @@ class LineItems(Base):
                 patch.object(line_questions.frappe, "log_error") as log:
             self.begin("LI-1")
             self.tap("a=erp_item&v=all_new&n=LI-1")
+            self.negallow("LI-1", 1)
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
         failed = [c for c in log.call_args_list if c.kwargs.get("title") == "ERP LINE precheck question failed"]
         self.assertEqual(len(failed), 1)
@@ -1315,8 +1326,29 @@ class LineItems(Base):
         queued, = self.begin("LI-2")
         self.assertEqual(queued["text"], "Queued")       # 按钮挂在「排队中」这一句上，是 LI-1 那道题的
         self.press(queued, 0)                             # 全部新建并入库
+        self.negallow("LI-1", 0)
         self.assertEqual(self.lines("LI-1")[0]["new"], True)
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}, {"card": "LI-2"}])
+
+    def test_a_new_item_asks_allow_negative_stock_once_per_name_in_the_session(self):
+        """12-17：新建并入库的行问「允许负库存」（是 = Y 写进收单行与 Express 物料记忆；否 = N 不写），在问仓之前；旧按钮无效；
+        同一会话里同名的下一张照记、不再问。"""
+        self.add("LI-1", [self.row(), self.row()])
+        self.begin("LI-1")
+        self.tap("a=erp_item&v=all_new&n=LI-1")
+        self.tap("a=erp_item&v=ny&n=LI-1&i=1")              # 不是当前那一行：不生效
+        self.assertEqual(self.last_text(), "This option is no longer current")
+        self.negallow("LI-1", 0, "ny")
+        self.negallow("LI-1", 1)
+        self.assertEqual([row.get("negallow") for row in self.lines("LI-1")], ["Y", "N"])
+        self.assertEqual([(args[1], args[3]) for args in self.express_items if args[1] == "negallow"], [("negallow", "Y"), ("negallow", "N")])
+        self.assertIn("Choose the warehouse", self.replies[-1][-1]["text"])  # 之后才问仓
+        self.press(self.replies[-1][-1], 0)
+        self.add("LI-2", [self.row()], warehouse="WH-1")    # 同一会话，同名 Item 1：照记 Y、不问
+        self.begin("LI-2")
+        self.tap("a=erp_item&v=all_new&n=LI-2")
+        self.assertEqual(self.lines("LI-2")[0].get("negallow"), "Y")
+        self.assertEqual(self.replies[-1], [{"card": "LI-2"}])
 
     def test_the_same_item_answered_once_in_a_batch_is_not_asked_again(self):
         """「问一次记住」（12-03 拼车 E9）：同一批里先答了的物料（同对方同品名），排着的票轮到时照这个答案定下、不再问；
@@ -1348,6 +1380,7 @@ class LineItems(Base):
         again, = self.replies[-1]
         self.assertEqual((again["text"], self.labels(again)), (question["text"], self.labels(question)))
         self.press(again, 0)
+        self.negallow("LI-1", 0)
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
 
     def test_unrelated_words_while_a_precheck_question_waits_ask_it_again(self):
@@ -1396,6 +1429,7 @@ class LineItems(Base):
         self.assertEqual(card["type"], "flex")
         self.assertEqual((again["text"], self.labels(again)), (question["text"], self.labels(question)))
         self.press(again, 0)
+        self.negallow("LI-1", 0)
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
 
     def other_card(self, action):
@@ -1424,6 +1458,7 @@ class LineItems(Base):
         cancelled, again = self.other_card("erp_cancel")
         self.assertEqual((cancelled["text"], again["text"]), ("Cancelled", question["text"]))
         self.press(again, 0)
+        self.negallow("LI-2", 0)
         self.assertEqual(self.replies[-1], [{"card": "LI-2"}])  # 问完不再重带
 
     def test_replies_to_another_card_carry_the_open_precheck_question(self):
