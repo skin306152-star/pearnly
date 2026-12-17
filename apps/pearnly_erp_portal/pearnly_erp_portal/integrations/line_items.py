@@ -433,10 +433,16 @@ def _seen_negallow(doc, payload) -> None:
     if not seen or not value:
         return
     result = _result(doc)
-    for index in _negallow_rows(value):
-        known = seen.get(_norm(_label(result, index)))
-        if known:
-            _set_negallow(doc, payload, index, known)  # loop-query: 一张票的几行新建物料，答过才写
+    known = [(index, seen.get(_norm(_label(result, index)))) for index in _negallow_rows(value)]
+    known = [(index, answer) for index, answer in known if answer]
+    if not known:
+        return
+    # 要写回行选择：加锁重读这张（同 `_current`），与网页编辑、CC 代录写同一列时不盖掉别人刚写的
+    fresh = _locked_doc(doc.name)
+    for index, answer in known:
+        if index in _negallow_rows(choices_of(fresh) or {"lines": []}):
+            _set_negallow(fresh, payload, index, answer)  # loop-query: 一张票的几行新建物料，答过才写
+    doc.line_choices = fresh.line_choices
 
 
 def _norm(label) -> str:
