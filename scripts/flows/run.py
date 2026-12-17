@@ -813,7 +813,7 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
         prepared.append(params_camera)
         # 相机那一遍读的是它自己那份准备里的码（每次准备都换新码的流程，例如盘点当场新建物料）
         runs.append((params_camera, next(c for c in params_camera["cases"] if c["key"] == "by_barcode")["scan"]))
-    checks, page_errors, below, icons, hscroll = [], [], set(), set(), set()
+    checks, page_errors, below, icons, hscroll, asking, live = [], [], set(), set(), set(), set(), set()
     for run_params, code in runs:
         run_params = run_params or params
         sid = lab.session(site, user)
@@ -834,6 +834,10 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
         below |= {item for r in results for item in r.get("field_help") or []}
         icons |= {item for r in results for item in r.get("field_icons") or []}
         hscroll |= {f"{r.get('step')}: {item}" for r in results for item in r.get("hscroll") or []}
+        # CC 对话里的卡（`ui_steps.mjs` 每一步量）：等人答的多于一张、答过的卡里还有能点的按钮
+        asking |= {f"{r.get('step')}: {' + '.join(r['cards']['asking'])}" for r in results
+                   if isinstance(r.get("cards"), dict) and len(r["cards"].get("asking") or []) > 1}
+        live |= {f"{r.get('step')}: {item}" for r in results if isinstance(r.get("cards"), dict) for item in r["cards"].get("live") or []}
         label = "camera" if code else "typed"
         checks += [dict(c, run=label) for c in module.judge(run_params, results, code)]
         checks += [dict(c, run=label, saved_check=True) for c in module.verify(lab, manifest, run_params, code)]
@@ -844,6 +848,9 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
     checks.append({"case": "field descriptions in the info icon (record only)", "seen": sorted(icons), "ok": True})
     # CC 手机页不许横向滚动（`ui_steps.mjs` 每一步量根节点与半屏以上的滚动区；电脑宽度不量）
     checks.append({"case": "no horizontal scroll on the CC phone page", "seen": sorted(hscroll), "ok": not hscroll})
+    # 12-17 用户：卡片一起冒出来、确定过的还停着像能点（docs/work/2026-12-17-cc-card-flow.md）
+    checks.append({"case": "at most one CC card waiting for an answer", "seen": sorted(asking), "ok": not asking})
+    checks.append({"case": "answered CC cards have no usable buttons", "seen": sorted(live), "ok": not live})
     checks.append({"case": "client errors in Error Log", "seen": after - before["client"], "ok": after == before["client"]})
     checks.append({"case": "server errors in Error Log (record only)", "seen": lab.server_errors(site, before["at"]), "ok": True})
     return {"flow": flow["id"], "dataset": dataset, "viewport": viewport, "ok": all(c["ok"] for c in checks),

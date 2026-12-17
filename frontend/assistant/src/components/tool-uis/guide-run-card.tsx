@@ -326,7 +326,8 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
 export const GuideRunView: FC<{
   view: GuideView; sessionId: string | null; busy: boolean; failure: string; act: Act; decidedOpen?: boolean;
   /** 卡片还在过一会儿再取（等待里转圈用；取的次数用完就不转了，原因句照旧） */ polling?: boolean;
-}> = ({ view, sessionId, busy, failure, act, decidedOpen, polling }) => {
+  /** 对话里排在最后（后面没有别的卡和消息）：结果卡整张显示；不是最后的收成一行（12-17） */ latest?: boolean;
+}> = ({ view, sessionId, busy, failure, act, decidedOpen, polling, latest = true }) => {
   if (isClosed(view)) return <GuideClosed view={view} busy={busy} act={act} />;
   const props = { view, sessionId, busy, failure, act, polling };
   const documents = view.source === "documents";
@@ -336,7 +337,7 @@ export const GuideRunView: FC<{
       {view.uploads && view.stage !== "reading" ? <GuideUploadsLine uploads={view.uploads} /> : null}
     </>
   ) : null;
-  if (view.result) return <GuideResultCard {...props} head={documents ? <GuideOperatorHead view={view} busy={busy} act={act} /> : null} />;
+  if (view.result) return <GuideResultCard {...props} latest={latest} head={documents ? <GuideOperatorHead view={view} busy={busy} act={act} /> : null} />;
   if (documents && view.stage === "asking" && view.card) return <DocumentsCard view={view} busy={busy} failure={failure} act={act} />;
   if (documents && view.stage === "reading" && view.uploads) {
     return (
@@ -364,7 +365,7 @@ export const GuideRunView: FC<{
 };
 
 /** 对话里的一次引导：按事件的版本取 view；在等读取时退避再取；作答 / 确定 / 取消后用服务端回的那份。 */
-export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ run, sessionId }) => {
+export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?: boolean }> = ({ run, sessionId, latest = true }) => {
   const [view, setView] = useState<GuideView | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -444,7 +445,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null }> = ({ 
   return (
     <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden" data-cc-wait={isWaiting(view) && !gaveUp ? "polling" : undefined}>
       <GuideDrafts.Provider value={drafts}>
-        <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} />
+        <GuideRunView view={view} sessionId={sessionId} busy={busy} failure={failure} act={act} polling={isWaiting(view) && !gaveUp} latest={latest} />
         {/* 取满次数还在等（题的选项在读、识别中、结果在写……）：不留一个不转也不能点的卡，给「重试」马上再取、次数从头算
             （复核卡自己的主按钮已是「重试」的不重复给；12-14 主会话：与「重试」同一机制） */}
         {gaveUp && isWaiting(view) && !retryInsteadOfWrite(view) ? (

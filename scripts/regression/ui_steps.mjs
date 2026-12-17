@@ -190,10 +190,28 @@ try {
         out.push(label(el) + " " + el.scrollWidth + " > " + el.clientWidth + (far.length ? " (" + far.join("; ") + ")" : ""));
       }
       return out; })()`, returnByValue: true }, sessionId).catch(() => ({})) : null;
+    // CC 对话里的卡（12-17 用户：卡片一起冒出来、确定过的还像能点）：同一时刻等人答的卡最多一张；答过 / 结束的卡里没有能点的按钮
+    // （收起后的展开钮、被拒那几张的「撤回」不算）。只在 CC 页量
+    const cards = await send("Runtime.evaluate", { expression: `(() => { if (!location.pathname.startsWith("/assistant")) return null;
+      const seen = (e) => e.getClientRects().length > 0;
+      const all = [...document.querySelectorAll(".cc-steps-card")].filter((c) => seen(c) && !c.parentElement.closest(".cc-steps-card"));
+      const name = (c) => (c.getAttribute("data-slot") || "card") + (c.getAttribute("data-run") ? "#" + c.getAttribute("data-run") : "");
+      const asking = all.filter((c) => c.querySelector('[data-phase="ask"]')).map(name);
+      const keep = new Set(["cc-card-detail-toggle", "cc-guide-restore"]);
+      const live = [];
+      for (const c of all) {
+        const phase = c.querySelector("[data-phase]")?.getAttribute("data-phase");
+        if (!phase || phase === "ask") continue;
+        for (const b of c.querySelectorAll("button")) {
+          if (b.disabled || !seen(b) || keep.has(b.getAttribute("data-slot") || "") || b.closest('[data-slot="cc-guide-operator"]')) continue;
+          live.push(name(c) + " " + phase + ": " + (b.getAttribute("data-slot") || (b.innerText || "").trim().slice(0, 20)));
+        }
+      }
+      return { asking, live }; })()`, returnByValue: true }, sessionId).catch(() => ({}));
     console.log(JSON.stringify({ step: step.name, value: result.result?.value ?? null,
       error: result.exceptionDetails?.exception?.description?.slice(0, 300) || null, page_errors: [...logs],
       field_help: help?.result?.value?.below || [], field_icons: help?.result?.value?.icons || [],
-      hscroll: hscroll?.result?.value || [] }));
+      hscroll: hscroll?.result?.value || [], cards: cards?.result?.value ?? null }));
     // 页面脚本本身超时或调试连接断了：后面的步骤都跑不了，整格停下（不再耗到外面的总超时）
     // 顺带探一下卡在哪一层：页面还能不能跑一句最简单的脚本（不能 = 页面自己忙死，例如脚本死循环，算产品问题）、浏览器本身还应不应答
     if (result.driverError) {

@@ -28,7 +28,7 @@ import {
   LINE_FIELDS, refusedText, reopenGuide, retryInsteadOfWrite, subsAnswered, viewGuide,
 } from "@/lib/guide-run";
 import { ChangeList } from "./approval-bar";
-import { CardFrame, type FrameButton } from "./card-frame";
+import { CardFrame, CardLine, type FrameButton } from "./card-frame";
 import { operatorTitle } from "./guide-operator";
 import { ConnectButton } from "@/components/connect-button";
 import { codeText, isInternalId } from "./operator-words";
@@ -473,11 +473,34 @@ const DocResultRows: FC<{ result: GuideDocResult }> = ({ result }) => (
 );
 
 /** 结果卡（同一骨架）：表单一行状态（· 单号 / 合计 · 原因）、文件下载（N2）、追问（N1b，脚上「提交」交 guide_follow）；单据每张一行。 */
-export const GuideResultCard: FC<Props & { head?: ReactNode }> = (props) => {
-  const { view, sessionId, busy, act, head } = props;
+/** 结果收成一行时那一行的字：单据按状态数张数（「已入账 2 · 已跳过 1」），表单写状态与单号。 */
+export function resultSummary(result: GuideView["result"]): string {
+  if (!result) return "";
+  if (isDocResult(result)) {
+    const counts = new Map<string, number>();
+    for (const row of result.rows) {
+      const word = STATUS_WORD[row.status]?.() ?? "";
+      if (word) counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
+    return [...counts].map(([word, n]) => `${word} ${n}`).join(" · ");
+  }
+  const form = result as GuideResult;
+  return [STATUS_WORD[form.status]?.() ?? "", form.docnum && !isInternalId(form.docnum) ? form.docnum : "", form.total ?? ""]
+    .filter(Boolean).join(" · ");
+}
+
+export const GuideResultCard: FC<Props & { head?: ReactNode; latest?: boolean }> = (props) => {
+  const { view, sessionId, busy, act, head, latest = true } = props;
   const result = view.result!;
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const title = operatorTitle(view) ?? businessName(view.business);
+  // 后面已有别的卡或消息、这张也没有要答的追问：收成一行（12-17 用户定：确定过的卡不再整张留在历史里），展开只读看每张单
+  if (!latest && !(!isDocResult(result) && (result as GuideResult).questions?.length)) {
+    return (
+      <CardLine slot="cc-guide-run" phase="answered" attrs={runAttrs(view)} title={title} answer={resultSummary(result)}
+        detail={isDocResult(result) ? <DocResultRows result={result} /> : null} />
+    );
+  }
   if (isDocResult(result)) {
     return (
       <CardFrame title={title} slot="cc-guide-run" attrs={runAttrs(view)} phase="answered" failure={props.failure}>
