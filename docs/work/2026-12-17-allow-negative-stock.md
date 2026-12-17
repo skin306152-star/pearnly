@@ -193,3 +193,37 @@ CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 C
 
 未做：各入口界面（等 ask-redo 合入）、答案的存取入口（界面随之）、Cowork 心跳目录报物料 `negallow`（只在选乙时需要）、测试机实录
 （步骤见共享笔记「允许负库存-测试机步骤-1217.md」；① 语料只在测试机，脚本「允许负库存-语料统计.py」）。
+
+## 15. 用户定稿（12-17，经主会话转达）与改动
+
+用户原话：「我倾向涉及到新建的是否运行负库存由用户自由决定，我们系统不决定」；并确认「没勾就留空跟账套」。据此定死（不再做可切换）：
+
+1. **勾了写 `Y`；没勾 / 没答 / 无人在场都不写**（留空 = 跟账套总设置，同今天）。系统不预勾、不按账套多数推（乙作废）、不主动写 `N`。
+   答案记 `Y` / `N`（`N` = 人看过、没勾，只用来判「问过了」），只有 `Y` 进载荷。
+2. 凡人在场、触发新建的入口都让人定：网页 / CC 引导卡 / 代录是「新建」下面的原生勾选框（默认不勾，等 ask-redo 合入后叠）；
+   **LINE 选了「新建」后追加一题**（Cowork、ERP 两个 LINE 入口），同一会话（同一批票）里同名只问一次。
+3. 无人在场入口（文件夹 / 定时任务）不写。
+4. 取消：第 1 节的 62 套多数值统计、Cowork 心跳报物料 `negallow`、第 5 节②乙、第 12 节问题 1–3 的选项（已定）。
+
+**LINE 题的写法**（新增文案，官方简短；题名沿用 MR.ERP「อนุญาตให้สินค้าติดลบ」）：
+
+| 位置 | 键 | 中文 | English | ไทย | 日本語 |
+|---|---|---|---|---|---|
+| 题名（品名下一行） | `express.item.negallow` | 允许负库存 | Allow negative stock | อนุญาตให้สินค้าติดลบ | マイナス在庫を許可 |
+| 按钮 1 | `express.item.negallow.yes` | 是 | Yes | ใช่ | はい |
+| 按钮 2 | `express.item.negallow.no` | 否 | No | ไม่ใช่ | いいえ |
+
+消息形如「<对方 · 单号>（ERP）/ <品名> ↵ 允许负库存」+ 快捷按钮 [是] [否] [取消]。「否」= 不写、跟账套（账套不许负库存时等于不允许）。
+网页 / CC 勾选框的标签同用 `express.item.negallow`。
+
+**改动（提交 6eeaf3d27）**：
+
+- `new_item_negallow.py` 收成定值：`value_for(answer)` 只有 `Y` 回 `Y`；去掉默认口径与 LINE 开关、账套多数。目录净化撤回物料 `negallow`
+  （只留回执新建物料行的，写后读回用）。
+- Cowork LINE（`line/items.py`）：「全部新建存货」后逐件问、「逐项选择」里选「新建存货」后当场问；答案经推送侧 `save_choices` 记进账套记忆
+  （类 `negallow`，值 Y / N；`Cowork Express Choice.kind` 选项加 `negallow`）；会话里 `items_negallow` 记规范品名 → 答案，同名照记不再问。
+- ERP LINE（`integrations/line_items.py`）：物料都定完、问仓之前多一步 `negallow`，逐件新建且动库存的行问；答案写进收单行选择（行上
+  `negallow`）与 Express 物料记忆（同存货题归类键，答一次两份都写）；会话 `negallow_seen` 同名照记。
+- 测试：`test_cowork_line_items`（新增一条）、`test_cowork_line_ask`（候选检查里跑：全部新建后多一题）、`test_erp_documents_manual`
+  （新增一条；另把写在 `unittest.main()` 之后从没跑过的 `LineRecommendation` 挪到前面，现在会跑）。
+- 产品地图：`erp.line.postback.erp_item` 被改到，合入 main 前要一条真机记录（拼车窗口安排）。
