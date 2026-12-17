@@ -120,6 +120,24 @@ def make_book(folder, docs, *, stcrd=(), stmas=(), credat=None, vatprd=None):
                                          ("STKDES", "C", 50), ("PHYBAL", "B", 8)], list(stcrd))
 
 
+class MemoryLearn(unittest.TestCase):
+    """模拟的人在 C 类里选的项怎么记（12-17）：同税号几个对方档的那一题记在这张票自己的键上，别的照旧记题目的键。"""
+
+    def test_a_several_party_answer_is_kept_on_the_document_key(self):
+        memory = replay.Memory()
+        memory.learn([{"kind": "party", "subject": "purchase|0105561000021|grp:-",
+                       "record_subject": "purchase|0105561000021|doc:IV-1|acme"},
+                      {"kind": "account", "subject": "purchase|0105561000021"}],
+                     {"party": "S-002", "account": "5300"})
+        self.assertEqual(memory.kinds["party"], {"purchase|0105561000021|doc:IV-1|acme": "S-002"})
+        self.assertEqual(memory.kinds["account"], {"purchase|0105561000021": "5300"})
+
+    def test_a_single_party_answer_keeps_the_question_key(self):
+        memory = replay.Memory()
+        memory.learn([{"kind": "party", "subject": "purchase|0105561000021"}], {"party": "S-001"})
+        self.assertEqual(memory.kinds["party"], {"purchase|0105561000021": "S-001"})
+
+
 class Statistics(unittest.TestCase):
     def test_the_bar_matches_the_design_sample_sizes(self):
         for errors, enough in ((0, 381), (1, 563), (2, 726)):
@@ -257,7 +275,11 @@ class JudgementLayer(unittest.TestCase):
         memory = summary["memory_sources"]
         self.assertEqual(memory["party"].get("SWITCH", {}).get("A", 0), 0)  # 对方档不靠记忆
         self.assertEqual(memory["payment"]["SWITCH"].get("A_wrong", 0), 0)
-        self.assertEqual(summary["pushed_from"].get("replanned"), 1)  # 只剩现 / 赊那一张（对方档不再凭记忆推错后重排）
+        # 重新准备的：现 / 赊那一张，加上每张多档单——人答的对方记在这张票自己的键上，答完照线上重新准备出载荷
+        # （12-17：以前记在通用键上，重排仍问对方、落成 approx，模拟的人复核改值整段跳过）
+        self.assertTrue(all(row["pushed_from"] == "replanned" for row in switched))
+        self.assertEqual(summary["pushed_from"].get("replanned"), 1 + len(switched))
+        self.assertEqual(summary["pushed_from"].get("approx", 0), 0)
 
     def test_people_correcting_memory_values_feed_r1(self):
         """模拟的人复核时改值（10-18 E1，`Review`，线上口径）：ASIA-FA 那种整份账套一起从现购换赊购——另一家供应商（S002）的
