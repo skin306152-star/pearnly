@@ -22,7 +22,9 @@ export { ASK_TOOL } from "@/lib/approval-card";
 export type AskOption = { label: string; description?: string; value?: string; recommended?: boolean;
   /** 历史推荐：显示「推荐」徽章但不默认选中（用户 12-17 存货题「保留推荐但不预选」）。 */ hint?: boolean;
   /** 选它还要填一个数（A3 四题 11-16：单位题「填换算」、成本题「填单位成本」）：交回「码:数」，数要大于 min_exclusive */
-  entry?: { input: "number"; min_exclusive?: string } };
+  entry?: { input: "number"; min_exclusive?: string };
+  /** 选它时下面跟一个勾选框（引导卡：存货题选「新建」时的「允许负库存」，12-17）：这里是勾选框的字，默认不勾 */
+  check?: string };
 /** 「其他」接服务端搜索：搜哪类（accounts / products …）、按哪家公司哪张单定账套。 */
 export type AskSearch = { company: string; doc_id?: string; kind: string };
 export type AskQuestion = {
@@ -52,11 +54,12 @@ export type AskInput = { questions: AskQuestion[] };
 
 /** 一题此刻的答：选了的 label（单选至多一个）；other：选了「其他」时打的字或选的值（null = 没选「其他」）；skipped：点了「跳过」。 */
 export type AskState = { labels: string[]; other: string | null; otherCode?: string; skipped?: boolean;
-  /** 带 entry 的选项填的数（按选项 label 记） */ entries?: Record<string, string> };
+  /** 带 entry 的选项填的数（按选项 label 记） */ entries?: Record<string, string>;
+  /** 带 check 的选项勾没勾（按选项 label 记） */ checks?: Record<string, boolean> };
 /** 交回的一题。other：选「其他」时打的字，或选的条目「编码 名称」（给模型看的，W2 约定）；code：选的条目的编码（页面自己出题时
  *  存答案用，不交给模型）；skipped：跳过（含没答的）。 */
 export type AskAnswer = { header: string; question: string; labels: string[]; other?: string; code?: string; skipped?: true; not_asked?: true;
-  entries?: Record<string, string> };
+  entries?: Record<string, string>; checks?: Record<string, boolean> };
 export type AskResult = { answers: AskAnswer[] };
 
 /** 推荐项：服务端 / 页面标了 recommended，或模型照旧在名字后面写了「(推荐)」（四语，大小写不论；日文「おすすめ」以前认不出，审计 D-4）。
@@ -112,7 +115,8 @@ export function initialStates(questions: readonly AskQuestion[], preselect = tru
 
 /** 点了一个选项：单选换成它（并取消「其他」），多选加上或去掉。 */
 export function toggle(question: AskQuestion, state: AskState, label: string): AskState {
-  if (!question.multiSelect) return { labels: [label], other: null, ...(state.entries ? { entries: state.entries } : {}) };
+  if (!question.multiSelect) return { labels: [label], other: null, ...(state.entries ? { entries: state.entries } : {}),
+    ...(state.checks ? { checks: state.checks } : {}) };
   const has = state.labels.includes(label);
   return { ...state, skipped: false, labels: has ? state.labels.filter((l) => l !== label) : [...state.labels, label] };
 }
@@ -147,8 +151,9 @@ export function resultFrom(questions: readonly AskQuestion[], states: readonly A
       const other = (s!.other ?? "").trim();
       const code = (s!.otherCode ?? "").trim();
       const entries = Object.fromEntries(q.options.filter((o) => o.entry && s!.labels.includes(o.label)).map((o) => [o.label, (s!.entries?.[o.label] ?? "").trim()]));
+      const checks = Object.fromEntries(q.options.filter((o) => o.check && s!.labels.includes(o.label)).map((o) => [o.label, !!s!.checks?.[o.label]]));
       return { ...base, labels: [...s!.labels], ...(other ? { other } : {}), ...(other && code ? { code } : {}),
-        ...(Object.keys(entries).length ? { entries } : {}) };
+        ...(Object.keys(entries).length ? { entries } : {}), ...(Object.keys(checks).length ? { checks } : {}) };
     }),
   };
 }

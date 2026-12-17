@@ -169,6 +169,11 @@
 		whole: "express.option.exemptWhole", accrual: "express.option.accrual", cash_basis: "express.option.cashBasis"};
 	/* 题目说清楚（提问重做 12-16 / 12-17 用户「ERP 统一成 Cowork 这样」）：标题 = 描述句、顶部只读单号与对方、题名、分节、底部「原件」
 	 * 都按共用排法（`pearnly_core/public/desk/choice-dialog.js`，Cowork 同一份）；这里只给每题的选项与没有上下文时的叫法（ERP 的存货叫物料）。 */
+	// 物料题选了「新建」时紧跟一个原生勾选框「允许负库存」（12-17 用户定：由人定；默认不勾。勾 = 写 Y，不勾 = 不写、跟账套）
+	const NEW_CHOICE = "__new__";
+	const offers_new = item => item.kind === "item" && (item.options || []).some(option => option.code === NEW_CHOICE);
+	const negallow_field = index => ({fieldtype: "Check", fieldname: `neg_${index}`, label: __("express.item.negallow"), default: 0,
+		depends_on: `eval:doc.pick_${index} === "${NEW_CHOICE}"`});
 	const needed_fields = (needed, direction) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction));
 	const needed_field = (item, index, direction) => {
 		const kind = EXPRESS_KINDS[item.kind];
@@ -177,7 +182,7 @@
 				: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
 				: [option.code, option.name, option.branch].filter(Boolean).join(" · ")}));
 		// 选项多（科目表、整张对方档表）用官方可输入搜索的下拉，少的用普通下拉
-		return {fieldtype: options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
+		return [{fieldtype: options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
 			// MR.ERP 的导入菜单 / 主档默认值：同类几项一起问时，标题用这一项自己的名字（ซื้อ (สินค้า)、บัญชีเจ้าหนี้…），
 			// 同类总称挪进说明（用户 11-16 定，沿用现成词条；Express 各项不变）
 			...(item.kind.startsWith("mrerp_") && item.label
@@ -186,10 +191,13 @@
 					? {label: p.choice_dialog.label(item, {erp: true})}
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
-			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]};
+			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]}, ...(offers_new(item) ? [negallow_field(index)] : [])];
 	};
-	const answers_of = (needed, values) => needed.map((item, index) =>
-		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]}));
+	const answers_of = (needed, values) => [...needed.map((item, index) =>
+		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]})),
+		// 选了「新建」的物料：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
+		...needed.flatMap((item, index) => offers_new(item) && values[`pick_${index}`] === NEW_CHOICE
+			? [{kind: "negallow", subject: item.subject, value: values[`neg_${index}`] ? "Y" : "N"}] : [])];
 	// 提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：服务端按写账规则把表单此刻的内容准备一遍，有要人定的
 	// 就当场弹窗问，选完记住再判一遍，直到没有要问的才回 true；关掉弹窗回 false（不提交，单据留在表单里）。没接 Express 直接 true。
 	// `name`：提交的是已有的草稿（采购「修改」给原单）：接上之前开始的单不写进 Express，服务端不问

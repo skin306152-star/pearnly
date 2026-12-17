@@ -35,6 +35,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.assistant import guided
+from pearnly_core.express_rules.push import new_item_negallow
 from pearnly_core.write_precheck import api as precheck_api
 from pearnly_core.write_precheck import contracts as card_contracts
 from pearnly_core.write_precheck import guide
@@ -274,6 +275,10 @@ def check_answers(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
         row = {"key": key, "value": entered or value}
         if answer.get("doc_id"):
             row["doc_id"] = str(answer["doc_id"])
+        # 存货题答「新建」时卡上紧跟的「允许负库存」勾选（12-17）：Y / N 随这一题交（`write_precheck.contracts.expand` 展开）
+        tick = new_item_negallow.answered(answer.get(new_item_negallow.KIND))
+        if tick and item.get("kind") == "item" and value == card_contracts.NEW_ITEM:
+            row[new_item_negallow.KIND] = tick
         out.append(row)
     return out
 

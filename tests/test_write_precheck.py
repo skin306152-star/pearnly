@@ -213,6 +213,21 @@ class Card(unittest.TestCase):
                                          "remember": True}])
         self.assertEqual([row["kind"] for row in result["D2"]], ["party", "account"])
 
+    def test_a_new_item_answer_carries_its_allow_negative_stock_tick(self):
+        """12-17：存货题答「新建」时卡上紧跟的「允许负库存」勾选随这一题交（Y / N），展开成同归类键的一项；别的值、别的题不展开。"""
+        item = {"kind": "item", "subject": "purchase|t|box", "label": "Box", "value": "", "source": "",
+                "options": [{"code": "__new__"}, {"code": "ICE01"}]}
+        card = c.merge([doc("D1", item)])
+        key = c.item_key("item", item["subject"])
+        result, errors = c.expand(card, [{"key": key, "value": "__new__", "negallow": "Y"}])
+        self.assertEqual(errors, [])
+        self.assertEqual(result["D1"][1], {"kind": "negallow", "subject": "purchase|t|box", "value": "Y", "label": "Box",
+                                           "remember": True})
+        for given in ({"key": key, "value": "ICE01", "negallow": "Y"}, {"key": key, "value": "__new__", "negallow": "A"},
+                      {"key": key, "value": "__new__"}):
+            result, _errors = c.expand(card, [given])
+            self.assertEqual([row["kind"] for row in result["D1"]], ["item"])
+
     def test_an_answer_whose_spaces_changed_maps_back_to_the_offered_code(self):
         """模型复述编码时空白会变（11-15 真机：不换行空格 → 普通空格）：换回选项里的原样，不报「不在选项里」。"""
         nbsp = dict(party(), options=[{"code": "__new__"}, {"code": "นาย\u00a0ทดสอบ"}, {"code": "S002"}])

@@ -660,6 +660,20 @@ class Entries(unittest.TestCase):
         self.assertRaises(documents.AnswerError, documents.check_answers, self.CARD, [{"key": "unit|1", "value": "120"}])
 
 
+class NewItemTick(unittest.TestCase):
+    """12-17：存货题答「新建」时卡上紧跟的「允许负库存」勾选（Y / N）随这一题交过核对；别的题、别的值不带。"""
+
+    CARD = {"questions": [{"key": "item|1", "kind": "item", "options": [{"code": "__new__"}, {"code": "ICE01"}]},
+                          {"key": "pay|1", "kind": "payment", "options": [{"code": "cash"}]}]}
+
+    def test_the_tick_rides_only_on_a_new_item(self):
+        self.assertEqual(documents.check_answers(self.CARD, [{"key": "item|1", "value": "__new__", "negallow": "Y"}]),
+                         [{"key": "item|1", "value": "__new__", "negallow": "Y"}])
+        for given in ({"key": "item|1", "value": "ICE01", "negallow": "Y"}, {"key": "pay|1", "value": "cash", "negallow": "Y"},
+                      {"key": "item|1", "value": "__new__", "negallow": "maybe"}):
+            self.assertNotIn("negallow", documents.check_answers(self.CARD, [given])[0])
+
+
 class HandOver(Base):
     """公开入口：别的引导（待处理改票面、收银日汇总建好的票）/ 代录开始前把已有单据交进来，从判定或复核接着走。"""
 

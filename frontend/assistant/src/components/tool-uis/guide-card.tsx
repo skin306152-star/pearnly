@@ -54,7 +54,11 @@ export type GuideQuestion = {
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
 /** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
 export type GuideCardData = { questions: GuideQuestion[]; decided: GuideDecided[]; act?: "connect"; act_reasons?: DocReason[] };
-export type GuideAnswer = { key: string; value: string };
+/** negallow：存货题答「新建」时下面那个勾选（「允许负库存」，12-17）勾没勾，Y / N 随这一题交 */
+export type GuideAnswer = { key: string; value: string; negallow?: "Y" | "N" };
+/** 存货题「新建」的编码（同服务端 `write_precheck.contracts.NEW_ITEM`）：选它时下面跟「允许负库存」勾选，默认不勾 */
+const NEW_ITEM = "__new__";
+const offersNegallow = (question: GuideQuestion, code: string | undefined) => question.kind === "item" && code === NEW_ITEM;
 
 /** 调用的输入 → 卡（读不出回空卡）。 */
 export function guideCardOf(args: unknown): GuideCardData {
@@ -184,6 +188,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(option.code === preselect ? { recommended: true } : {}),
       ...(option.hint && option.code !== preselect ? { hint: true } : {}),  // 历史推荐：标「推荐」、不选中（12-17）
       ...(option.entry ? { entry: option.entry } : {}),
+      ...(offersNegallow(question, option.code) ? { check: guide.negallow } : {}),
     }));
     // 推荐项排第一（AskCard 按第一个是不是推荐项定默认选中）
     options.sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended));
@@ -218,7 +223,9 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
     const entered = picked?.entry ? answer.entries?.[optionText(picked, question.kind)] : undefined;
     const value = picked ? (picked.entry ? (entered ? `${picked.code}:${entered}` : "") : picked.code)
       : (question.search && answer.code ? answer.code : question.free ? (answer.other ?? "").trim() : "");
-    if (value) out.push({ key: question.key, value });
+    if (value && picked && offersNegallow(question, picked.code)) {
+      out.push({ key: question.key, value, negallow: answer.checks?.[optionText(picked, question.kind)] ? "Y" : "N" });
+    } else if (value) out.push({ key: question.key, value });
   });
   return out;
 }

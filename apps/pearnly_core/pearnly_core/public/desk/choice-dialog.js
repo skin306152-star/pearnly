@@ -47,7 +47,8 @@
 			return [__(ASK[ask]), item.kind === "party" ? "" : item.label, line_text(item.context.line), scope_text(item.context)]
 				.filter(Boolean).join(" · ");
 		},
-		/** 全部字段：顶部单号 / 对方 + 按描述句分节的题。``field(item, index)`` 是产品给的一题（``index`` 是在 ``needed`` 里的位置）。 */
+		/** 全部字段：顶部单号 / 对方 + 按描述句分节的题。``field(item, index)`` 是产品给的一题（``index`` 是在 ``needed`` 里的位置），
+		 * 可回一个字段或紧跟着的几个（物料题「新建」下面的「允许负库存」勾选框）。 */
 		fields: (needed, field) => {
 			const doc = needed.find(item => item.context?.doc?.number || item.context?.doc?.party)?.context?.doc;
 			const head = doc ? [
@@ -61,7 +62,7 @@
 			return [...head, ...found.flatMap(group => [
 				// 没有描述句的那一组（旧回包、MR.ERP）不起空标题的一节，接在前一节里
 				...(found.length > 1 && group.title ? [{fieldtype: "Section Break", label: group.title}] : []),
-				...group.items.map(item => field(item, needed.indexOf(item)))])];
+				...group.items.flatMap(item => field(item, needed.indexOf(item)))])];
 		},
 		/** 原件：弹窗底部官方的次要操作按钮（与「保存」同一行）。``url`` 没给就用题目上下文里的（Cowork 服务端给的原件页）。 */
 		original: (dialog, needed, url) => {

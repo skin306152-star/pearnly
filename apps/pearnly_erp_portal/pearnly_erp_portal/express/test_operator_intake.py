@@ -488,6 +488,28 @@ class Answers(Base):
             {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.card_new(), "remember": False}])
         self.assertEqual([args for args in self.remembered if args[1] == "item"], [])
 
+    def test_the_allow_negative_stock_tick_of_a_new_line_is_written_to_the_line_and_the_express_memory(self):
+        """12-17：「新建并入库」下面那个勾选随这一行交来（``negallow`` Y / N）：写进收单行选择，同时记进 Express 物料记忆（同存货题
+        归类键）；没答新建的行带它整批拒。"""
+        from pearnly_core.express_rules.push import choices as rules
+
+        self.doc = SimpleNamespace(name="LI-1", company="CO-1", party=None, sent_by="buyer@x", direction="purchase",
+                                   result=json.dumps({"supplier_name": "ACME", "supplier_tax_id": "0105555000011",
+                                                      "lines": [{"description": "Paper A4"}]}),
+                                   line_choices=json.dumps({"lines": [{"decided": False, "item_type": "goods"}], "warehouse": "WH-1"}))
+        self.enterContext(patch.object(frappe, "get_doc", return_value=self.doc))
+        operator.apply_intake_answers("CO-1", "LI-1", [
+            {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.card_new()},
+            {"kind": "negallow", "subject": "erp-intake:LI-1:0", "value": "Y"}])
+        self.assertEqual(json.loads(self.saved["line_choices"])["lines"][0]["negallow"], "Y")
+        ticks = [(args[1], args[2], args[3]) for args in self.remembered if args[1] == "negallow"]
+        self.assertEqual(ticks, [("negallow", rules.item_subject("purchase", "0105555000011", "ACME", "Paper A4"), "Y")])
+        self.doc.line_choices = json.dumps({"lines": [{"decided": False, "item_type": "goods"}], "warehouse": "WH-1"})
+        with self.assertRaises(frappe.ValidationError):
+            operator.apply_intake_answers("CO-1", "LI-1", [
+                {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.RECORD_ONLY},
+                {"kind": "negallow", "subject": "erp-intake:LI-1:0", "value": "Y"}])
+
     def test_the_express_item_question_of_a_line_still_asked_as_erp_item_waits(self):
         asked = [{"kind": "item", "subject": "erp-intake:LI-1:0", "label": "Paper  A4"}]
         express = [{"kind": "item", "subject": "purchase|0105555000011|papera4", "label": "Paper A4"},

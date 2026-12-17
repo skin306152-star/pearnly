@@ -34,7 +34,7 @@ from pearnly_core.express_rules.contracts import codes as code_rules
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import common as receipt_rules
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import service_vat as service_vat_rules
+from pearnly_core.express_rules.push import new_item_negallow, service_vat as service_vat_rules
 from pearnly_core.express_rules.targets import account_match
 from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
@@ -890,6 +890,11 @@ def save(company, found, answers, seen=None) -> int:
     （前一张已记下的跳过）。这张单此刻不再问的项（出题与记答案不同口径，或卡片过期：换了账套后不再问）整批拒、回「没记下」哪几题，
     不静默跳过（11-17 回归 erp.cc.operator.intake.sales）。回记了几项。"""
     seen = seen if seen is not None else set()
+    # 存货题选「新建」时一起交来的「允许负库存」勾选（12-17）：配上同一批的「新建」才认，其余照下面核
+    try:
+        answers, ticks = new_item_negallow.split_answers(answers)
+    except new_item_negallow.Unpaired:
+        frappe.throw(_("Invalid request"))
     data = found.get("data")
     book = (found.get("result") or {}).get("book") or {}
     if data is None and book.get("key"):
@@ -926,7 +931,9 @@ def save(company, found, answers, seen=None) -> int:
             companies.set_vat_registered(company, value)
         else:
             choices.remember(company, item["kind"], item.get("record_subject") or item["subject"], value, label)
-    return len(checked)
+    for subject, value, label in ticks:
+        choices.remember(company, new_item_negallow.KIND, subject, value, label)  # loop-query: 一张单几件新建物料
+    return len(checked) + len(ticks)
 
 
 def remember(company, answers) -> dict:

@@ -21,7 +21,9 @@ import { Marquee } from "@/components/ui/marquee";
 import { ask, co, guide, steps, t } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Questionnaire,
   QuestionnaireActions,
@@ -276,7 +278,7 @@ export const AskCard: FC<{
               {q.options.map((o) => (
                 <QuestionnaireChoice key={o.label} value={o.value ?? o.label} checked={state.labels.includes(o.label)} data-slot="cc-askq-option"
                   disabled={busy} onChange={() => set(toggle(q, state, o.label))} onPointerDown={touch}
-                  onClick={() => { if (!o.entry) pickAndGo(o.label); }}>
+                  onClick={() => { if (!o.entry && !o.check) pickAndGo(o.label); }}>
                   <span className="flex flex-wrap items-center gap-(--cc-space-8)">
                     <span className="cc-askq-label">{shownLabel(shownText(o.label))}</span>
                     {(isRecommended(o) || o.hint) && <Badge variant="secondary">{guide.recommended}</Badge>}
@@ -296,6 +298,13 @@ export const AskCard: FC<{
                 <Input inputMode="decimal" aria-label={shownLabel(shownText(o.label))} value={state.entries?.[o.label] ?? ""} disabled={busy}
                   aria-invalid={(!!state.entries?.[o.label] && !entryOk(o.entry!, state.entries?.[o.label])) || undefined}
                   onChange={(e) => set({ ...state, entries: { ...state.entries, [o.label]: e.target.value } })} />
+              </div>
+            ))}
+            {q.options.filter((o) => o.check && state.labels.includes(o.label)).map((o) => (
+              <div key={o.label} className="cc-guide-body flex items-center gap-(--cc-space-8)" data-slot="cc-askq-check">
+                <Checkbox id={`cc-askq-check-${at}`} checked={!!state.checks?.[o.label]} disabled={busy}
+                  onCheckedChange={(value) => set({ ...state, checks: { ...state.checks, [o.label]: value === true } })} />
+                <Label htmlFor={`cc-askq-check-${at}`}>{o.check}</Label>
               </div>
             ))}
             {!q.noOther && state.other !== null && (

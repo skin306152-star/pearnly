@@ -43,6 +43,20 @@ class ValueTest(unittest.TestCase):
         self.assertEqual([neg.value_for(v) for v in ("Y", "y", "N", "", None, "A")], ["Y", "Y", "", "", "", ""])
 
 
+class SplitTest(unittest.TestCase):
+    def test_a_tick_is_taken_only_next_to_a_new_item_answer(self):
+        answers = [{"kind": "item", "subject": "s1", "value": "__new__"}, {"kind": "negallow", "subject": "s1", "value": "y", "label": "Box"},
+                   {"kind": "payment", "subject": "p", "value": "cash"}]
+        rest, ticks = neg.split_answers(answers)
+        self.assertEqual([row["kind"] for row in rest], ["item", "payment"])
+        self.assertEqual(ticks, [("s1", "Y", "Box")])
+        for wrong in ([{"kind": "negallow", "subject": "s1", "value": "Y"}],  # 没配上「新建」
+                      [{"kind": "item", "subject": "s1", "value": "ICE01"}, {"kind": "negallow", "subject": "s1", "value": "Y"}],
+                      [{"kind": "item", "subject": "s1", "value": "__new__"}, {"kind": "negallow", "subject": "s1", "value": "A"}]):
+            with self.assertRaises(neg.Unpaired):
+                neg.split_answers(wrong)
+
+
 class ResolveTest(unittest.TestCase):
     def test_without_an_answer_nothing_is_added(self):
         out = _resolve(_fields("Box", "Mug"), {"item": {_key("Box"): choices.NEW}})

@@ -11,7 +11,7 @@ from frappe import _
 
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules
-from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push import choices as choice_rules, new_item_negallow
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting
@@ -368,6 +368,13 @@ def answer(doctype, name, answers):
         frappe.throw(_("Invalid request"))
     data = facts.load(row.ledger_book) if row.ledger_book else None
     needed = {(item["kind"], item["subject"]): item for item in (blocked or _needed(row))}
+    try:  # 存货题选「新建」时一起交来的「允许负库存」勾选（12-17）：配上同一批的「新建」才认
+        answers, ticks = new_item_negallow.split_answers(answers)
+    except new_item_negallow.Unpaired:
+        frappe.throw(_("Invalid request"))
+    for subject, value, label in ticks:
+        if ("item", subject) not in needed:
+            frappe.throw(_("Invalid request"))
     for given in answers:
         if not isinstance(given, dict):
             frappe.throw(_("Invalid request"))
@@ -382,6 +389,8 @@ def answer(doctype, name, answers):
         # 同税号几个对方档：记在这张单自己的键上（12-14 每批必选，不进公司记忆）
         choices.remember(row.company, item["kind"], item.get("record_subject") or item["subject"], value,
                          options[value] or value or item.get("label") or "")
+    for subject, value, label in ticks:
+        choices.remember(row.company, new_item_negallow.KIND, subject, value, label)  # loop-query: 一张单几件新建物料
     if blocked:
         jobs.cancel(job["job"], "replaced")  # 拦下的那件没写进去（整笔回滚）：撤掉，按选的对方档重新准备一件
         push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None})
