@@ -420,6 +420,20 @@
 		{fieldtype: "Section Break"},
 	] : []);
 
+	/** 按描述句分组（``context.why``，共用层 `question_context.why_key`），保持出现顺序；旧回包没有描述句的归一组、不写节标题。 */
+	function choice_groups(items) {
+		const groups = [];
+		for (const item of items) {
+			const key = item.context?.why || "";
+			let group = groups.find(row => row.key === key);
+			if (!group) groups.push(group = {key, title: key ? __(key) : "", items: []});
+			group.items.push(item);
+		}
+		return groups;
+	}
+	const choice_title = (groups, count, fallback) => (groups.length > 1 ? __("choice.manyTitle", [count])
+		: groups[0]?.title || fallback);
+
 	function choice_field(item, index, view) {
 		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）；有上下文时题名直说「选择客户 / 选择商品…」
 		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
@@ -492,15 +506,15 @@
 		}
 		asking?.();
 		return new Promise(resolve => {
-			// 标题按题类（用户 12-16）：有同税号几个对方档题（只管这次提交）→「选择对应档案」；只有按账套记的 →「此账套仅需选择一次」；
-			// 两类都有：标题「选择对应档案」，按账套记的那几题放在原生分节「此账套仅需选择一次」下面
+			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
+			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
 			const several = needed.filter(item => item.context?.scope === "batch" || item.record_subject);
-			const rest = needed.filter(item => !several.includes(item));
+			const groups = choice_groups([...several, ...needed.filter(item => !several.includes(item))]);
 			const field = item => choice_field(item, needed.indexOf(item), view);
-			const fields = [...ticket_head(needed.find(item => item.context?.doc)?.context?.doc), ...several.map(field),
-				...(several.length && rest.length ? [{fieldtype: "Section Break", label: __("cowork.choice.title")}] : []),
-				...rest.map(field)];
-			const d = p.dialog(__(several.length ? "choice.matchTitle" : "cowork.choice.title"), fields,
+			const fields = [...ticket_head(needed.find(item => item.context?.doc)?.context?.doc),
+				...groups.flatMap(group => [...(groups.length > 1 ? [{fieldtype: "Section Break", label: group.title}] : []),
+					...group.items.map(field)])];
+			const d = p.dialog(choice_title(groups, needed.length, __("cowork.choice.title")), fields,
 				__("Save"), async values => {
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""}));

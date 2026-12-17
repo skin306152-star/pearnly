@@ -44,16 +44,16 @@ const partySample = (lang: string): GuideCardData => {
 const ASK_REDO: GuideCardData = {
   questions: [
     { key: "item", kind: "item", tier: "how", title: "选择商品", title_params: { label: "IV69/11-039 · น้ำแข็งก้อน", count: 1 }, count: 1,
-      preselected: "", detail: "Major Bowl Esplanade · 16 × 11.00 · 此客户", original: { url: "#original", label: "原件" },
+      preselected: "", detail: "Major Bowl Esplanade · 16 × 11.00 · 此客户", prompt: "账套里没有与票面品名对应的商品，请选择对应商品或新建。", original: { url: "#original", label: "原件" },
       options: [{ code: "น้ำแข็ง ก้อน", label: "004-น้ำแข็งก้อน" }, { code: "น้ำแข็งหลอดใหญ่", label: "น้ำแข็งหลอดใหญ่" }, { code: "__new__", label: "新建" }] },
     { key: "party", kind: "party", tier: "how", title: "选择客户", title_params: { label: "IV69/11-041 · มิสเตอร์ โดนัท พระราม 9", count: 1 }, count: 1,
-      preselected: "", detail: "本次提交", original: { url: "#original", label: "原件" },
+      preselected: "", detail: "本次提交", prompt: "此税号在账套里有多个客户档案，请选择这张票对应的档案。", original: { url: "#original", label: "原件" },
       options: [{ code: "00780", label: "00780 · โดนัท01 · 00780" }, { code: "00781", label: "00781 · เซ็น002 · 00781" },
         { code: "ม009", label: "ม009 · มิสเตอร์ โดนัท พระราม 9 · 00009" }, { code: "เซ็น003", label: "เซ็น003 · เซ็น003 · 00782" },
         { code: "__new__", label: "新建" }] },
     // ERP 收单物料题，这家以前记成 P-9：只标「推荐」、不选中（用户 12-17「保留推荐但不预选」）
     { key: "erp-item", kind: "item", tier: "how", title: "选择物料", title_params: { label: "PI-2026-0042 · Paper A4", count: 1 }, count: 1,
-      preselected: "", detail: "Flow Supplier Co., Ltd. · 10 × 125.00 · 此供应商",
+      preselected: "", detail: "Flow Supplier Co., Ltd. · 10 × 125.00 · 此供应商", prompt: "ERP 里没有与票面品名对应的物料，请选择对应物料、新建或只记账。",
       options: [{ code: "P-9", label: "Paper A4 80g", hint: true }, { code: "__new__", label: "新建并入库" }, { code: "@record", label: "只记账" }] },
   ],
   decided: [],

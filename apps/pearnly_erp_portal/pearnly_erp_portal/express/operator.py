@@ -718,7 +718,9 @@ def intake_items(company, doc, result) -> list:
     for index, line in open_lines:
         description = str((lines[index] if index < len(lines) else {}).get("description") or "")
         item = {"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
-                "label": description, "search": "own_products"}
+                "label": description, "search": "own_products",
+                # 描述句（用户 12-17）：ERP 物料里没对上这一行，请选、新建或只记账（同 LINE 按行问的那一句）
+                "context": {"ask": "erp_item", "why": "choice.why.erp_intake"}}
         value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(line_key(description)), line)
         # 这家这件以前记成的那一项：只标「推荐」、不预选（用户 12-17「保留推荐但不预选」）
         hint = line_hint(history.get(line_key(description)))

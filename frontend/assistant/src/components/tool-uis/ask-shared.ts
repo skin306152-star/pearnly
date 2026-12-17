@@ -37,6 +37,8 @@ export type AskQuestion = {
   showIf?: { question: number; labels: string[] };
   /** 题目下面一行灰字（引导卡：这一题管哪家几张单）。 */
   subtitle?: string;
+  /** 描述句（用户 12-17：为什么问 + 请做什么，服务端按本轮语言给）：卡片左上角放它、取代题名；题名 ``question`` 留给答过后那一行。 */
+  prompt?: string;
   /** 必答（提问重做 12-16 用户：CC 上写账要人选的题必选、关不掉）：不出「跳过」，选了才能下一步。 */
   required?: boolean;
   /** 原件（提问重做 12-16：看得到是哪张票；服务端给地址与说法，`write_precheck.api._with_reasons` / `guide.documents._translate`）。 */
@@ -195,6 +197,8 @@ export type AskItem = {
   why?: string;
   /** 题下那一行（提问重做 12-16，服务端按本轮语言给）：对方 · 这一行「数量 × 单价」· 管多久。 */
   detail?: string;
+  /** 描述句（用户 12-17，服务端按本轮语言给）：卡片左上角。 */
+  prompt?: string;
   /** 原件地址与说法（服务端给）。 */
   original?: { url: string; label: string };
   options?: ChoiceOption[];
@@ -257,6 +261,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
     header: kind.slice(0, 12),
     required: true,
     ...(item.detail ? { subtitle: item.detail } : {}),
+    ...(item.prompt ? { prompt: item.prompt } : {}),
     ...(item.original?.url ? { original: item.original } : {}),
     multiSelect: false,
     options,

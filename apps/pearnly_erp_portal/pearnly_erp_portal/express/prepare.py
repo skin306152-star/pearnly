@@ -255,9 +255,10 @@ def prepare(doc, company_row, ensure_masters):
         return {"hold": contracts.MASTERS_UPDATE if data else book_match.masters_hold(book), "book": book}
     if decision["needed"]:
         # 每题说清哪张票、哪一行、问什么、管多久（共用层一处算，提问重做 12-16）；ERP 的原件就在单据页上，不另给地址
-        decision["needed"] = [{**item, "context": {**item["context"], "ask": "erp_item"}} if item["context"]["ask"] == "item" else item
+        decision["needed"] = [{**item, "context": question_context.with_why(item["context"], "erp_item")}
+                              if item["context"]["ask"] == "item" else item
                               for item in question_context.with_context(decision["needed"], pages[0]["fields"], doc["direction"])]
-        # ↑ ERP 的存货叫物料（题名「选择物料」）
+        # ↑ ERP 的存货叫物料（题名「选择物料」、描述句也说物料）
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}
     config["choices"] = decision["applied"]

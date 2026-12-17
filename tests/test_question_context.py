@@ -103,6 +103,45 @@ class QuestionContext(unittest.TestCase):
         context = qc.question_context({"kind": "item", "label": "x"}, None, "purchase")
         self.assertEqual((context["line"], context["doc"]["number"], context["ask"]), (None, "", "item"))
 
+    def test_why_names_the_reason_of_each_question_from_the_real_resolve_output(self):
+        """描述句键（用户 12-17 定稿）：按 `choices.resolve` 出题时的标记认原因，各入口照它显示同一句。"""
+        item = qc.with_context(needed(IV039), IV039, "sales")[0]
+        self.assertEqual(item["context"]["why"], "choice.why.item")  # 销项存货题：没有「记费用」
+        self.assertEqual(qc.why_key({"kind": "item", "expense": True}, {}, "purchase"), "choice.why.item_expense")
+        for marks, reason in (({"record_subject": "x"}, "several"), ({"similar": True}, "similar"), ({}, "branch")):
+            self.assertEqual(qc.why_key({"kind": "party", **marks}, {}, "sales"), f"choice.why.customer_{reason}")
+            self.assertEqual(qc.why_key({"kind": "party", **marks}, {}, "purchase"), f"choice.why.supplier_{reason}")
+        self.assertEqual(qc.why_key({"kind": "account", "subject": choices.REVENUE_SUBJECT}, {}, "sales"),
+                         "choice.why.account_revenue")
+        fields = {"seller_name": "ร้าน ก", "seller_tax": "0105555000011", "items": [{"name": "ค่าขนส่ง", "qty": 1, "price": 50}]}
+        line = {"kind": "account", "subject": choices.supplier_subject("purchase", "0105555000011", "ร้าน ก") + "|ค่าขนส่ง",
+                "label": "ค่าขนส่ง"}
+        self.assertEqual(qc.why_key(line, fields, "purchase"), "choice.why.account_line")
+        whole = {"kind": "account", "subject": choices.supplier_subject("purchase", "0105555000011", "ร้าน ก"), "label": "ร้าน ก"}
+        self.assertEqual(qc.why_key(whole, fields, "purchase"), "choice.why.account_party")
+        for kind in ("payment", "vat", "service_vat", "detail", "location", "department", "receipt", "refund"):
+            self.assertEqual(qc.why_key({"kind": kind}, {}, "purchase"), f"choice.why.{kind}")
+        self.assertEqual(qc.why_key({"kind": "mrerp_menu"}, {}, "purchase"), "")
+
+    def test_erp_naming_switches_the_sentence_and_every_key_is_in_the_glossary(self):
+        context = {"ask": "item", "why": "choice.why.item_expense"}
+        self.assertEqual(qc.with_why(context, "erp_item")["why"], "choice.why.erp_item_expense")
+        self.assertEqual(qc.with_why({"ask": "party", "why": "choice.why.customer_several"}, "erp_item")["why"],
+                         "choice.why.customer_several")
+        glossary = (ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8")
+        keys = {line.rsplit("\t", 1)[-1] for line in glossary.splitlines() if line.count("\t") >= 4}
+        wanted = {f"choice.why.{name}" for name in ("item", "item_expense", "erp_item", "erp_item_expense", "erp_intake",
+                                                    "account_line", "account_party", "account_revenue", "payment", "vat",
+                                                    "service_vat", "detail", "location", "department", "receipt", "refund")}
+        wanted |= {f"choice.why.{who}_{reason}" for who in ("customer", "supplier") for reason in ("several", "branch", "similar")}
+        self.assertEqual(wanted - keys, set())
+        self.assertIn("choice.manyTitle", keys)
+
+    def test_prompt_translates_and_never_shows_a_bare_key(self):
+        self.assertEqual(qc.prompt({"why": "choice.why.payment"}, {"choice.why.payment": "付款"}.get), "付款")
+        self.assertEqual(qc.prompt({"why": "choice.why.payment"}, lambda key: key), "")
+        self.assertEqual(qc.prompt(None, str), "")
+
 
 if __name__ == "__main__":
     unittest.main()

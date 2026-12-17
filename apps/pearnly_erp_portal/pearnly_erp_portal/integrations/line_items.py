@@ -340,7 +340,8 @@ def _question(doc, asking) -> dict | None:
     name = doc.name
     if step == "rows":
         rows = _undecided(value)
-        text = "\n".join(part for part in [_title(doc, result), _ask(doc), _("erp.line.items.new")]
+        # 文案第一行是描述句（用户 12-17，同网页弹窗标题、CC 卡左上角）
+        text = "\n".join(part for part in [_("choice.why.erp_intake"), _title(doc, result), _ask(doc), _("erp.line.items.new")]
                          + [f"{index + 1}. {_label(result, index)}" for index in rows] if part)
         # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
         from pearnly_core.write_precheck import preselect
@@ -354,7 +355,7 @@ def _question(doc, asking) -> dict | None:
     if step == "row":
         index = asking["i"]
         first = _recommended(doc, result, value, [index]).get(index, "")
-        return _message(f"{_title(doc, result)}\n{_ask(doc)}\n{index + 1}. {_label(result, index)}", _first([
+        return _message(f"{_('choice.why.erp_intake')}\n{_title(doc, result)}\n{_ask(doc)}\n{index + 1}. {_label(result, index)}", _first([
             _button(_moved(doc.direction), v="new", n=name, i=index),
             _button(_("erp.line.tag.none"), v="none", n=name, i=index),
             _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)

@@ -3279,6 +3279,22 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
     min-height: calc(var(--cc-space-6) + var(--cc-card-btn-h-phone));
   }
   .cc-ui-questionnaire-card .cc-ui-questionnaire-item > :not(.cc-ui-questionnaire-title):not(.cc-ui-questionnaire-pager) { clear: both; }
+  /* 有描述句的题（用户 12-17：左上角放描述句）在手机触屏上：一句话放不进右上角翻页器的左边，原件与翻页挪到卡底左侧、与「下一步」
+     同一行（卡底按钮同高 44，贴底对齐），题目这一行占满整宽；进度写短「2 / 3」。电脑照旧在右上角 */
+  .cc-ui-questionnaire-card .cc-ui-questionnaire-item:has([data-slot="cc-askq-original"]) .cc-ui-questionnaire-title {
+    padding-inline-end: calc(var(--cc-ask-pager-w) + var(--cc-card-btn-h));   /* 翻页器前多一个「原件」图标 */
+  }
+  [data-slot="cc-askq-nth-short"] { display: none; }
+  :root[data-cc-touch] .cc-ui-questionnaire-card:has([data-prompt]) { position: relative; }
+  :root[data-cc-touch] .cc-ui-questionnaire-card [data-prompt].cc-ui-questionnaire-item { position: static; }
+  :root[data-cc-touch] .cc-ui-questionnaire-card [data-prompt] .cc-ui-questionnaire-pager {
+    top: auto; right: auto; bottom: var(--cc-space-12); left: var(--cc-space-12); padding: 0;
+  }
+  :root[data-cc-touch] .cc-ui-questionnaire-card [data-prompt].cc-ui-questionnaire-item:has(.cc-ui-questionnaire-pager) .cc-ui-questionnaire-title {
+    padding-inline-end: var(--cc-space-12); min-height: 0;
+  }
+  :root[data-cc-touch] [data-prompt] [data-slot="cc-askq-nth-long"] { display: none; }
+  :root[data-cc-touch] [data-prompt] [data-slot="cc-askq-nth-short"] { display: inline; }
   .cc-ui-questionnaire-pager {
     position: absolute; top: 0; right: 0; display: flex; align-items: center; gap: var(--cc-space-2); padding: var(--cc-space-6) var(--cc-space-8) 0 0;
     color: var(--cc-ink-3); font-size: var(--cc-text-caption); line-height: var(--cc-text-caption-lh);

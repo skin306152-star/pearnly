@@ -191,6 +191,7 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
                          for option in question.get("options") or ()]}
     return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
             "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "detail": _detail(question, backend),
+            "prompt": _prompt(question, backend),
             "search": str(question.get("search") or ""), "free": bool(question.get("free")), "options": options[:LIST_MAX]}
 
 
@@ -199,6 +200,13 @@ def _detail(question: Mapping[str, Any], backend) -> str:
     from pearnly_core.express_rules.push.question_context import detail
 
     return detail(question.get("context"), str(question.get("kind") or ""), lambda key: _say(backend, key))
+
+
+def _prompt(question: Mapping[str, Any], backend) -> str:
+    """描述句（用户 12-17）：为什么问 + 请做什么，放文案第一行（同网页弹窗标题、CC 卡左上角，`question_context.prompt`）。"""
+    from pearnly_core.express_rules.push.question_context import prompt
+
+    return prompt(question.get("context"), lambda key: _say(backend, key))
 
 
 def _next(card: Mapping[str, Any], batch: Dict[str, Any], backend) -> Optional[Dict[str, Any]]:
@@ -259,7 +267,7 @@ def _render(batch: Dict[str, Any], backend) -> Dict[str, Any]:
     question = batch["question"]
     batch["shown"] = [option["code"] for option in question["options"]]
     batch["shown_labels"] = [option["label"] for option in question["options"]]
-    lines = [batch.get("heading") or "", question["title"], question["label"], question.get("detail") or ""]
+    lines = [question.get("prompt") or "", batch.get("heading") or "", question["title"], question["label"], question.get("detail") or ""]
     if question["search"]:
         lines.append(_say(backend, SEARCH_PROMPT))
     elif question.get("free"):
@@ -287,7 +295,7 @@ def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, back
     batch["shown"] = [choice["code"] for choice in choices]
     batch["shown_labels"] = [choice["label"] for choice in choices]
     question = batch["question"]
-    lines = [batch.get("heading") or "", question["title"], question["label"], question.get("detail") or ""]
+    lines = [question.get("prompt") or "", batch.get("heading") or "", question["title"], question["label"], question.get("detail") or ""]
     lines += [f"{index}. {choice['label']}" for index, choice in enumerate(choices, 1)]
     if more:
         lines.append(backend.text(TOO_MANY))
