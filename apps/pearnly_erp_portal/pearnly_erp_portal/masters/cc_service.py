@@ -251,6 +251,8 @@ def _choice_subject(kind, subject, names) -> str:
         _direction, _tax, branch, name = subject.split("|", 3)
         name = names.get(("party_label", subject)) or (name[5:] if name.startswith("name:") else name)
         return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
+    if kind == "negallow" and "|" in subject:
+        return subject.rsplit("|", 1)[1]  # 新建物料的允许负库存（12-17）：归类键同存货题「方向|对方|品名」，写成品名
     if kind == "intake_payment" and "|" in subject:
         party = subject.rsplit("|", 1)[1]
         return party[5:] if party.startswith("name:") else party
@@ -275,6 +277,8 @@ def _choice_rows(row, sets) -> list:
         label = item.label or ""
         if item.kind == choices.ACCOUNT_SET:
             label = names.get(value, label or value)
+        if item.kind == "negallow":
+            label = _("express.item.negallow.yes") if value == "Y" else _("express.item.negallow.no")
         if item.kind == "party" and item.label:
             names[("party_label", item.subject)] = item.label  # 对方档的票面名称（记下时的 label）
         out.append({"key": item.name, "source": "express", "kind": kind,
