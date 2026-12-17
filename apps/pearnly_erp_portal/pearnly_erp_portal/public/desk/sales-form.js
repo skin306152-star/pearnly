@@ -182,7 +182,8 @@
 				// LINE 那张源文件由服务端按卡片补上，这里只交用户另加的附件。
 				values.attachments = state.attachments.filter(row => !row.intake);
 				// 写进 Express 缺人要定的（同期账套、费用科目、同税号几个档…）提交前就问；关掉就不提交
-				if (!(await p.express_preflight("ERP Sales Document", {...values, company: doc.company || undefined}, doc.name))) return;
+				if (!(await p.express_preflight("ERP Sales Document", {...values, company: doc.company || undefined}, doc.name,
+					state.attachments[0]?.file_url))) return;
 				const result = intake ? await p.call("pearnly_erp_portal.integrations.api.api_submit_line_intake", {name: intake, payload: values}, "POST")
 					: await u.call("api_post_sale", {payload: values, request_id: state.request_id, name: doc.name || undefined}, true);
 				p.success(__("Submitted")); await go(result.name);
@@ -248,7 +249,7 @@
 			if (doc.ledger_state)
 				// 按钮名跟单据记的账本（MR.ERP 公司的单写进 MR.ERP；用户 11-16 定沿用现成「MR.ERP」词条）
 				// entry: Express
-				page.add_inner_button(doc.ledger_target === "mrerp" ? __("MR.ERP") : __("Express"), () => p.express("ERP Sales Document", doc.name, reload));
+				page.add_inner_button(doc.ledger_target === "mrerp" ? __("MR.ERP") : __("Express"), () => p.express("ERP Sales Document", doc.name, reload, state.attachments[0]?.file_url));
 			// 收满之后不再给收款入口（用户 2026-09-23：「已收不可更改」）。
 			if (doc.doc_kind === "receipt" && doc.payment_status !== "paid")
 				page.set_primary_action(__("Collection"), () => u.payment(doc, reload));

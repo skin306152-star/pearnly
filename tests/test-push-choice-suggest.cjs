@@ -9,6 +9,8 @@ const vm = require('node:vm');
 const same = (actual, expected) => assert.equal(JSON.stringify(actual), JSON.stringify(expected));
 
 const source = fs.readFileSync('apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js', 'utf8');
+// 弹窗排法是共用层那一份（Cowork 与 ERP 同用，提问重做 12-17）：先在同一个替身里跑它
+const shared = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js', 'utf8');
 
 function load(view) {
   const calls = [];
@@ -25,7 +27,9 @@ function load(view) {
     },
   };
   const frappe = {pearnly: p, show_alert() {}, msgprint() {}};
-  vm.runInNewContext(source, {frappe, __: String, console, setTimeout});
+  const context = vm.createContext({frappe, __: String, console, setTimeout, window: {}, format_number: value => Number(value).toFixed(2)});
+  vm.runInContext(shared, context);
+  vm.runInContext(source, context);
   return {targets: p.intake_targets, calls, dialogs};
 }
 

@@ -12217,7 +12217,7 @@ console.log("HARNESS OK");
 """)
 
     def test_card_text_slots_go_through_it(self):
-        uses = {"components/tool-uis/ask-card.tsx": ["<PlainText value={q.question} />", "<PlainText value={o.description} />",
+        uses = {"components/tool-uis/ask-card.tsx": ["<PlainText value={q.prompt || q.question} />", "<PlainText value={o.description} />",
                                                      "shownLabel(shownText(o.label))"],
                 "components/tool-uis/approval-bar.tsx": ["<PlainText value={change.after} />", "<PlainText value={approval?.note} />"],
                 "components/tool-uis/approval-sheet.tsx": ["{shownText(question)}", "<PlainText value={approval.note} />"],

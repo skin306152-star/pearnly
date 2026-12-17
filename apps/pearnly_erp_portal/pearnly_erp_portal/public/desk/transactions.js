@@ -167,52 +167,9 @@
 	const EXPRESS_OPTIONS = {cash: "Cash", credit: "Credit", claim: "express.option.claim", expense: "express.option.expense",
 		__new__: "New", yes: "express.option.yes", no: "express.option.no", split: "express.option.exemptSplit",
 		whole: "express.option.exemptWhole", accrual: "express.option.accrual", cash_basis: "express.option.cashBasis"};
-	/* 题目说清楚（提问重做 12-16）：服务端共用层给每题的 ``context``（哪张票、哪一行、问什么、管多久，
-	 * `express_rules.push.question_context`）用原生字段摆出来：顶部只读单号与对方，题名「选择物料 / 客户 / 供应商…」，
-	 * 说明写品名、数量 × 单价与管多久。ERP 的原件在单据页上，不另放按钮。没有 ``context`` 的照旧。 */
-	const ASK_KEYS = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.erp_item", erp_item: "choice.ask.erp_item",
-		account: "choice.ask.account", payment: "choice.ask.payment", location: "choice.ask.location",
-		department: "choice.ask.department", receipt: "choice.ask.receipt"};
-	const scope_text = context => {
-		if (context?.scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");
-		return ["ticket", "batch", "book"].includes(context?.scope) ? __(`choice.scope.${context.scope}`) : "";
-	};
-	const line_text = line => (line?.qty && line?.price && !Number.isNaN(Number(line.price))
-		? `${String(line.qty).trim()} × ${format_number(Number(line.price), null, 2)}` : "");
-	const ticket_head = needed => {
-		const doc = needed.find(item => item.context?.doc?.number || item.context?.doc?.party)?.context?.doc;
-		return doc ? [
-			{fieldtype: "Data", fieldname: "ticket_no", label: __("intake.field.docNo"), read_only: 1, default: doc.number || ""},
-			{fieldtype: "Column Break"},
-			{fieldtype: "Data", fieldname: "ticket_party", label: __(doc.direction === "sales" ? "choice.ctx.customer" : "choice.ctx.supplier"),
-				read_only: 1, default: doc.party || ""},
-			{fieldtype: "Section Break"},
-		] : [];
-	};
-	// 要人定的那几项 → 原生下拉（单据上的 Express 弹窗与提交前问共用）
-	/* 描述句（用户 12-17，取代 12-16 的「选择对应档案」）：按 ``context.why`` 分组（同税号几个对方档的题排最前），只有一种时弹窗标题
-	 * 就是它，几种时标题「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。没有描述句的（MR.ERP、旧回包）归一组、不写节标题。 */
-	const choice_groups = needed => {
-		const several = needed.filter(item => item.record_subject || item.context?.scope === "batch");
-		const groups = [];
-		for (const item of [...several, ...needed.filter(item => !several.includes(item))]) {
-			const key = item.context?.why || "";
-			let group = groups.find(row => row.key === key);
-			if (!group) groups.push(group = {key, title: key ? __(key) : "", items: []});
-			group.items.push(item);
-		}
-		return groups;
-	};
-	const choice_title = (needed, fallback) => {
-		const groups = choice_groups(needed);
-		return groups.length > 1 ? __("choice.manyTitle", [needed.length]) : groups[0]?.title || fallback;
-	};
-	const needed_fields = (needed, direction) => {
-		const groups = choice_groups(needed);
-		return [...ticket_head(needed), ...groups.flatMap(group => [
-			...(groups.length > 1 ? [{fieldtype: "Section Break", label: group.title}] : []),
-			...group.items.map(item => needed_field(item, needed.indexOf(item), direction))])];
-	};
+	/* 题目说清楚（提问重做 12-16 / 12-17 用户「ERP 统一成 Cowork 这样」）：标题 = 描述句、顶部只读单号与对方、题名、分节、底部「原件」
+	 * 都按共用排法（`pearnly_core/public/desk/choice-dialog.js`，Cowork 同一份）；这里只给每题的选项与没有上下文时的叫法（ERP 的存货叫物料）。 */
+	const needed_fields = (needed, direction) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction));
 	const needed_field = (item, index, direction) => {
 		const kind = EXPRESS_KINDS[item.kind];
 		const options = item.options.map(option => ({value: option.code,
@@ -225,10 +182,8 @@
 			// 同类总称挪进说明（用户 11-16 定，沿用现成词条；Express 各项不变）
 			...(item.kind.startsWith("mrerp_") && item.label
 				? {label: item.label, description: __(kind?.[direction] || kind || item.kind)}
-				: item.context?.ask && ASK_KEYS[item.context.ask]
-					// 品名、数量 × 单价、管多久写在题名同一行（字段说明在这版 Desk 里收成 ⓘ 悬浮，看不见）
-					? {label: [__(ASK_KEYS[item.context.ask]), item.kind === "party" ? "" : item.label,
-						line_text(item.context.line), scope_text(item.context)].filter(Boolean).join(" · ")}
+				: p.choice_dialog.label(item, {erp: true})
+					? {label: p.choice_dialog.label(item, {erp: true})}
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
 			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]};
@@ -238,7 +193,8 @@
 	// 提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：服务端按写账规则把表单此刻的内容准备一遍，有要人定的
 	// 就当场弹窗问，选完记住再判一遍，直到没有要问的才回 true；关掉弹窗回 false（不提交，单据留在表单里）。没接 Express 直接 true。
 	// `name`：提交的是已有的草稿（采购「修改」给原单）：接上之前开始的单不写进 Express，服务端不问
-	p.express_preflight = async (doctype, payload, name) => {
+	// ``original``：这张单的原件地址（单据页上预览的那一份），有就在弹窗底部放「原件」（同 Cowork，用户 12-17）
+	p.express_preflight = async (doctype, payload, name, original) => {
 		if (!frappe.boot.pearnly_express) return true;
 		const api = "pearnly_erp_portal.express.api.preflight";
 		const direction = doctype === "Purchase Document" ? "purchase" : "sales";
@@ -256,12 +212,13 @@
 			const answers = await new Promise(resolve => {
 				let picked = false;
 				// 标题 = 描述句（用户 12-17）；没有描述句的照旧「Express」
-				const dialog = p.dialog(choice_title(needed, __("Express")), needed_fields(needed, direction),
+				const dialog = p.dialog(p.choice_dialog.title(needed, __("Express")), needed_fields(needed, direction),
 					__("Save"), async (values, d) => {
 					picked = true;
 					d.hide();
 					resolve(answers_of(needed, values));
 				});
+				p.choice_dialog.original(dialog, needed, original);
 				dialog.onhide = () => { if (!picked) resolve(null); };
 			});
 			if (!answers) return false;
@@ -304,7 +261,7 @@
 		if (row?.ledger_waiting === "express_open") return __("express.error.ACCOUNT_BUSY_LOCKED");
 		return QUEUED_PERSON_WAITS.includes(reason) ? __(EXPRESS_REASONS[reason]) : p.waiting_computer(reason);
 	};
-	p.express = async (doctype, name, reload) => {
+	p.express = async (doctype, name, reload, original) => {
 		const api = "pearnly_erp_portal.express.api.";
 		const info = await p.call(api + "document_express", {doctype, name}, "POST");
 		const direction = doctype === "Purchase Document" ? "purchase" : "sales";
@@ -368,7 +325,7 @@
 		const action = info.can_answer ? __("Save") : info.can_check ? __("mrerp.unknown.check")
 			: info.can_retry ? __("Retry") : __("Close");
 		// 标题 = 描述句，同提交前那个弹窗（用户 12-17）；没有要答的题照旧「Express」
-		p.dialog(mrerp_ledger ? "MR.ERP" : choice_title(info.needed || [], __("Express")), fields, action,
+		const shown = p.dialog(mrerp_ledger ? "MR.ERP" : p.choice_dialog.title(info.needed || [], __("Express")), fields, action,
 			async (values, dialog) => {
 			if (info.can_answer) {
 				await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
@@ -385,6 +342,7 @@
 			dialog.hide();
 			if (info.can_answer || info.can_check || info.can_retry) await reload?.();
 		});
+		if (info.can_answer) p.choice_dialog.original(shown, info.needed, original);  // 要答题时底部带「原件」（同提交前那个弹窗）
 	};
 	p.trade = {
 		// 单据打印：框架原生打印视图（预览、打印、存 PDF 都在那一页），版面是 `printing` 的标准 Print Format（岳父样板 1:1）

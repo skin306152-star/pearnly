@@ -313,3 +313,15 @@ assistant:COMPANY.ledger.automation	zh	定时任务自动推送	2026-12-15	docs/
 pearnly_cowork:cowork.choice.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
 pearnly_erp_portal:express.option.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
 assistant:OPERATOR.writeTo	zh	写入 {x} 的云端 Express	2026-12-16	docs/work/2026-12-16-express-local-cloud-copy.md
+pearnly_core:choice.manyTitle	zh	这张票有 {0} 项需要选择	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.account_line	zh	这一行费用还没有对应的科目，请选择记入的科目。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.account_party	zh	这家供应商的费用还没有对应的科目，请选择记入的科目。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.account_revenue	zh	此账套还没有记过收入科目，请选择销售记入的科目。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.customer_several	zh	此税号在账套里有多个客户档案，请选择这张票对应的档案。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.detail	zh	票面明细与合计对不上，请选择只记金额或不入账。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.location	zh	此账套有多个仓库，请选择这一行商品的仓库。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.receipt	zh	这种收款方式还没有对应的收款科目，请选择。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.refund	zh	此账套还没有记过销货退回科目，请选择。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.service_vat	zh	这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.supplier_several	zh	此税号在账套里有多个供应商档案，请选择这张票对应的档案。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
+pearnly_core:choice.why.vat	zh	这张小票印有税额，请选择抵扣进项税或记入费用。	2026-12-17	docs/work/2026-12-16-ask-redo.md 描述句一节（用户 12-17 经主会话：「想要草案那种口气，给这几句登记例外」）
