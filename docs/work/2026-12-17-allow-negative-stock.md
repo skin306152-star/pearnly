@@ -172,3 +172,24 @@ CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 C
 | **合计** | **约 17–19** |
 
 顺序：第 1 节实录（测试机）→ 共用层 + CC 桌面版（1.12.28）→ 等 ask-redo 合入 → 各入口界面 → 逐入口实测 → 合入。
+
+## 14. 施工进度（12-17，主会话审定后先做不依赖用户答复的部分）
+
+主会话定：第 3 条按建议（人动过写明值，没动写默认值）；第 4 条 ERP 物料档暂不加；默认值甲 / 乙与 LINE 加不加题待用户答，先做成一处可切换。
+
+已做（分支 `pearnly/allow-negative-stock-7c22d2`）：
+
+- 共用层 `express_rules/push/new_item_negallow.py`：答案（类 `negallow`，归类键同存货题 `item_subject`）→ 值；默认口径 `DEFAULT_POLICY`
+  （`FOLLOW_BOOK` 甲 / `BOOK_MAJORITY` 乙，当前甲）、LINE 是否另问 `LINE_ASKS`（当前否）都只在这一处切换。
+- `choices.resolve` 判出随单新建的库存物料（选了「新建」，或没对照、名字对不上库存品），放进 `applied["negallow"]`；`apply_to_payload`
+  只写到没有存货码的库存行，`finalize_payload` 盖 21。默认甲时不带键，载荷与以前一样。
+- ERP 出入库 / 调整 / 调拨（`express/stock_entry.py`）：选新建的行带 `negallow`，载荷盖 **25**（新号，`STOCK_NEGALLOW_PAYLOAD_VERSION`）。
+- CC 桌面版（随 1.12.28）：`dbf_stock` / `dbf_transfer` 建档照写 `negallow`，取值只收 空 / Y / N；新建行负库存判断认物料自己的值（Y 不停、
+  N 照停，同销货 `stock_guard`）；支持载荷 25；写成回执 `meta.new_masters` 的库存品行带建出的 `negallow`。
+- 写后读回：服务端拿回执新建物料行比载荷要的值（`new_item_negallow.mark_verify`），不符记推后核对不符项 `negallow`
+  （Cowork `push/native/service._written_check`、ERP `cc_desktop/jobs._verify`），只记不拦。目录净化（`report_rules`）收物料的 `negallow`。
+- 测试：`tests/test_express_new_item_negallow.py`（进 CI）、`test_erp_express_direct`、`test_companion_contract`（25 两端同号）、
+  CC `test_dbf_stock` / `test_new_masters` / 载荷版本相关。
+
+未做：各入口界面（等 ask-redo 合入）、答案的存取入口（界面随之）、Cowork 心跳目录报物料 `negallow`（只在选乙时需要）、测试机实录
+（步骤见共享笔记「允许负库存-测试机步骤-1217.md」；① 语料只在测试机，脚本「允许负库存-语料统计.py」）。
