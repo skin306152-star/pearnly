@@ -1263,3 +1263,6 @@ This account set has several warehouses. Select the warehouse for this line.	此
 This payment method has no receiving account yet. Select one.	这种收款方式还没有对应的收款科目，请选择。	วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก	この入金方法には入金勘定がありません。選択してください。	choice.why.receipt
 No sales return account has been set for this account set. Select one.	此账套还没有记过销货退回科目，请选择。	ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก	この会計データには売上返品の科目がありません。選択してください。	choice.why.refund
 This document has {0} items to select	这张票有 {0} 项需要选择	เอกสารนี้มี {0} รายการที่ต้องเลือก	この伝票で選択が必要な項目は {0} 件です	choice.manyTitle
+Allow negative stock	允许负库存	อนุญาตให้สินค้าติดลบ	マイナス在庫を許可	express.item.negallow
+Yes	是	ใช่	はい	express.item.negallow.yes
+No	否	ไม่ใช่	いいえ	express.item.negallow.no

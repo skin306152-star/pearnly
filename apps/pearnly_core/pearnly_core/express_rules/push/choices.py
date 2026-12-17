@@ -765,7 +765,7 @@ def _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products, 
     """随单新建的库存物料写什么「允许负库存」（`new_item_negallow`，12-17）：``{规范品名: "Y" / "N"}``，空值不列（= 跟账套，载荷不带键）。
 
     新建 = 定为库存行、行上没带存货码、且存货对照是「新建」或（没对照）名字对不上这份账套的库存品——后一种 CC 桌面版写时照品名建档。
-    主档目录没报上来（旧版小助手）判不出新不新：不列。答案按存货题同一个归类键（:func:`item_subject`）读；没答按默认口径。"""
+    主档目录没报上来（旧版小助手）判不出新不新：不列。答案按存货题同一个归类键（:func:`item_subject`）读；只有勾了（``Y``）才列。"""
     if not rows_all or not catalog:
         return {}
     names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}
@@ -788,7 +788,7 @@ def _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products, 
         answer = new_item_negallow.answered(chosen(new_item_negallow.KIND, key))
         if answer:
             used(new_item_negallow.KIND, key)
-        value = new_item_negallow.value_for(answer, products)
+        value = new_item_negallow.value_for(answer)
         if value:
             out[norm] = value
     return out

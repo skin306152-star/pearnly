@@ -25,12 +25,15 @@ class _Error(Exception):
 
 def _stub_frappe():
     frappe = types.ModuleType("frappe")
-    frappe._ = lambda text, *a, **k: text.rsplit(".", 1)[-1] if text.startswith("cowork.") else text  # 键 → 末段，按钮 20 字内
+    frappe._ = lambda text, *a, **k: text.rsplit(".", 1)[-1] if text.startswith(("cowork.", "express.item.negallow.")) else text  # 键 → 末段，按钮 20 字内
     frappe.ValidationError = _Error
     frappe.PermissionError = _Error
     frappe.clear_messages = lambda: None
     frappe.db = types.SimpleNamespace(rollback=lambda: None, commit=lambda: None)
     return frappe
+
+
+YES, NO = "yes", "no"  # 「允许负库存」两个按钮（替身翻译取键的末段）
 
 
 class LineItemsTest(unittest.TestCase):
@@ -169,14 +172,47 @@ class LineItemsTest(unittest.TestCase):
     def test_a_multi_warehouse_book_asks_the_warehouse_once_after_the_lines(self):
         first = self.items.start(self.payload, "H4")
         self.assertEqual(first["text"].splitlines(), ["choice.why.item_expense", "Shop · IVH4", "choice.ask.item", "new", "1. Box"])  # 仓库不进新物料清单
-        _status, ask = self.tap(first, "allNew")
+        _status, neg = self.tap(first, "allNew")
+        self.assertEqual(neg["text"].splitlines(), ["Shop · IVH4", "express.item.negallow", "Box"])  # 新建的先问允许负库存
+        _status, ask = self.tap(neg, NO)
         self.assertEqual(ask["text"].splitlines(), ["choice.why.location", "Shop · IVH4", "choice.ask.location", "1. 01 Main", "2. 30 Branch"])
         self.assertEqual(self.labels(ask), ["01 Main", "30 Branch", "Cancel"])
         status, done = self.tap(ask, "30 Branch")
+        self.assertEqual(self.saved[-2], ("H4", [{"kind": "negallow", "subject": "purchase|t|box", "value": "N", "label": "Box"}]))
         self.assertEqual(self.saved[-1], ("H4", [{"kind": "location", "subject": "*", "value": "30", "label": ""}]))
         self.assertEqual((status, done), (self.items.DONE, None))
         self.assertEqual(self.items.finish(self.payload), [{"label": "Box", "value": "newOne"},
                                                            {"label": "Warehouse", "value": "30 Branch"}])
+
+    def test_a_new_item_is_asked_allow_negative_stock_once_per_name_in_the_session(self):
+        """12-17：选了新建存货接着问「允许负库存」（是 = 记 Y，否 = 记 N、不写）；同一会话里后面的票同名照记、不再问；旧按钮不生效。"""
+        first = self.items.start(self.payload, "H1")
+        _status, row = self.tap(first, "each")
+        _status, neg = self.tap(row, "newOne")
+        self.assertEqual(neg["text"].splitlines(), ["Shop · IVH1", "express.item.negallow", "Box"])
+        self.assertEqual(self.labels(neg), [YES, NO, "Cancel"])
+        status, stale = self.tap(row, "expenseLine")  # 物料题的旧按钮：不生效
+        self.assertEqual(stale["text"], "This option is no longer current")
+        status, nxt = self.tap(neg, YES)
+        self.assertEqual(self.saved[-1], ("H1", [{"kind": "negallow", "subject": "purchase|t|box", "value": "Y", "label": "Box"}]))
+        self.assertEqual(nxt["text"], "2/2 · Bag")
+        status, stale = self.tap(neg, NO)  # 答过的那一题：不生效
+        self.assertEqual(stale["text"], "This option is no longer current")
+        status, done = self.tap(nxt, "expenseLine")
+        self.assertEqual(status, self.items.DONE)
+        self.assertEqual(self.items.finish(self.payload)[:2], [{"label": "Box", "value": "newOne"},
+                                                               {"label": "Box", "value": "express.item.negallow"}])
+        # 同一会话的下一张票：Box 同名照记 Y、不问；Cup 没答过要问
+        self.needed["H8"] = [{"kind": "item", "subject": "purchase|u|box", "label": "Box", "expense": True},
+                             {"kind": "item", "subject": "purchase|u|cup", "label": "Cup", "expense": True}]
+        first = self.items.start(self.payload, "H8")
+        _status, neg = self.tap(first, "allNew")
+        self.assertIn({"kind": "negallow", "subject": "purchase|u|box", "value": "Y", "label": "Box"},
+                      [item for _h, items in self.saved for item in items])
+        self.assertEqual(neg["text"].splitlines(), ["Shop · IVH8", "express.item.negallow", "Cup"])
+        status, done = self.tap(neg, NO)
+        self.assertEqual((status, done), (self.items.DONE, None))
+        self.assertEqual(self.saved[-1][1], [{"kind": "negallow", "subject": "purchase|u|cup", "value": "N", "label": "Cup"}])
 
     def test_one_by_one_reaches_the_warehouse_question_last(self):
         first = self.items.start(self.payload, "H4")

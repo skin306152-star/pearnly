@@ -2,7 +2,7 @@
 
 不连库、不依赖 Frappe：
 - 只有随单新建的库存物料带值（选了「新建」，或没对照、名字对不上库存品）；选已有物料、名字对得上、服务行、行上带码的都不带；
-- 人答了 Y / N 照写；没答按默认口径（甲：留空跟账套；乙：账套库存品多数值，目录没带值 / 并列退回空）；
+- 勾了（Y）才写 Y；没勾（N）、没答、无人在场都不写（留空跟账套，用户 12-17 定）；
 - 同名几行只算一件，载荷里同名的新建行都带同一值；
 - 映射器出的载荷行带 ``negallow``、盖 21；不带值的载荷与以前一样。
 """
@@ -10,7 +10,6 @@ import pathlib
 import sys
 import unittest
 from datetime import date
-from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
@@ -38,47 +37,29 @@ def _resolve(fields, remembered=None, config=CONFIG, posting_kind="stock"):
                            remembered=remembered or {})
 
 
-class PolicyTest(unittest.TestCase):
-    def test_answers_and_defaults(self):
+class ValueTest(unittest.TestCase):
+    def test_only_a_ticked_answer_is_written(self):
         self.assertEqual([neg.answered(v) for v in ("y", "N", "", "A", None, "x")], ["Y", "N", "", "", "", ""])
-        rows = [{"kind": "stock", "negallow": "N"}, {"kind": "stock", "negallow": "N"}, {"kind": "stock", "negallow": ""},
-                {"kind": "service", "negallow": "Y"}, {"negallow": "y"}]
-        self.assertEqual(neg.book_default(rows, neg.FOLLOW_BOOK), "")
-        self.assertEqual(neg.book_default(rows, neg.BOOK_MAJORITY), "N")
-        self.assertEqual(neg.book_default([{"kind": "stock"}], neg.BOOK_MAJORITY), "")  # 目录没带值：不猜
-        self.assertEqual(neg.book_default([{"negallow": "Y"}, {"negallow": "N"}], neg.BOOK_MAJORITY), "")  # 并列
-        self.assertEqual(neg.book_default([{"negallow": "A"}, {"negallow": ""}, {"negallow": "Y"}], neg.BOOK_MAJORITY), "")
-        self.assertEqual(neg.value_for("Y", rows, neg.BOOK_MAJORITY), "Y")  # 人答的盖过默认
-        self.assertEqual(neg.value_for("", rows, neg.BOOK_MAJORITY), "N")
-
-    def test_the_switches_stay_at_todays_behaviour_until_the_user_decides(self):
-        self.assertEqual(neg.DEFAULT_POLICY, neg.FOLLOW_BOOK)
-        self.assertFalse(neg.line_asks())
+        self.assertEqual([neg.value_for(v) for v in ("Y", "y", "N", "", None, "A")], ["Y", "Y", "", "", "", ""])
 
 
 class ResolveTest(unittest.TestCase):
-    def test_follow_book_by_default_adds_nothing(self):
-        out = _resolve(_fields("Box"), {"item": {_key("Box"): choices.NEW}})
+    def test_without_an_answer_nothing_is_added(self):
+        out = _resolve(_fields("Box", "Mug"), {"item": {_key("Box"): choices.NEW}})
         self.assertNotIn(neg.KIND, out["applied"])
 
-    def test_an_answer_rides_only_on_new_items(self):
+    def test_a_tick_rides_only_on_new_items_and_an_unticked_answer_writes_nothing(self):
         memory = {"item": {_key("Box"): choices.NEW, _key("Cup"): "ICE01"},
-                  neg.KIND: {_key("Box"): "Y", _key("Cup"): "Y", _key("Ice"): "Y"}}
-        out = _resolve(_fields("Box", "Cup", "Ice", "Box"), memory)
-        self.assertEqual(out["applied"][neg.KIND], {"box": "Y"})  # Cup 选了已有、Ice 对得上库存品
+                  neg.KIND: {_key("Box"): "Y", _key("Cup"): "Y", _key("Ice"): "Y", _key("Mug"): "Y"}}
+        out = _resolve(_fields("Box", "Cup", "Ice", "Box", "Mug"), memory)
+        # Cup 选了已有、Ice 对得上库存品；Mug 没对照、名字对不上：CC 照名新建，答过就带
+        self.assertEqual(out["applied"][neg.KIND], {"box": "Y", "mug": "Y"})
         out = _resolve(_fields("Box"), {"item": {_key("Box"): choices.NEW}, neg.KIND: {_key("Box"): "N"}})
-        self.assertEqual(out["applied"][neg.KIND], {"box": "N"})
-
-    def test_book_majority_covers_silent_new_items_and_service_lines_stay_out(self):
-        config = {**CONFIG, "reported_products": [dict(PRODUCTS[0], negallow="N"), PRODUCTS[1],
-                                                  {"code": "ICE02", "name": "Ice 2", "kind": "stock", "negallow": "N"}]}
-        with mock.patch.object(neg, "DEFAULT_POLICY", neg.BOOK_MAJORITY):
-            out = _resolve(_fields("Mug", "Ice"), config=config)  # Mug 没对照、名字对不上：CC 照名建档
-            self.assertEqual(out["applied"][neg.KIND], {"mug": "N"})
-            out = _resolve(_fields("Mug"), config=config, posting_kind="service")
-            self.assertNotIn(neg.KIND, out["applied"])
-            out = _resolve(_fields("Mug"), config={**CONFIG, "reported_products": []})  # 目录没报：判不出新不新
-            self.assertNotIn(neg.KIND, out["applied"])
+        self.assertNotIn(neg.KIND, out["applied"])
+        out = _resolve(_fields("Mug"), {neg.KIND: {_key("Mug"): "Y"}}, posting_kind="service")
+        self.assertNotIn(neg.KIND, out["applied"])
+        out = _resolve(_fields("Mug"), {neg.KIND: {_key("Mug"): "Y"}}, config={**CONFIG, "reported_products": []})
+        self.assertNotIn(neg.KIND, out["applied"])  # 目录没报：判不出新不新
 
     def test_a_line_with_its_own_code_is_left_alone(self):
         fields = _fields("Box")

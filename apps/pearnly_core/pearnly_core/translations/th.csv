@@ -51,6 +51,7 @@ All statuses,ทุกสถานะ
 All three fields are required,กรุณากรอกให้ครบทั้งสามช่อง
 Allow DMS queries from LINE,อนุญาตให้ใช้ฟังก์ชันค้นหาผ่าน LINE
 Allow LINE to use the camera,อนุญาตให้ LINE ใช้กล้อง
+Allow negative stock,อนุญาตให้สินค้าติดลบ
 Allowed,อนุญาต
 Amount,จำนวนเงิน
 Amount and VAT differ,ยอดเงินและภาษีไม่ตรงกัน
@@ -1275,6 +1276,9 @@ connect.state.notConnected,ยังไม่เชื่อมต่อ
 connect.title,เชื่อมต่อ DMS
 connect.yes,ใช่
 e.g. Ming (sales),เช่น สมชาย (ฝ่ายขาย)
+express.item.negallow,อนุญาตให้สินค้าติดลบ
+express.item.negallow.no,ไม่ใช่
+express.item.negallow.yes,ใช่
 express.precheck.note.accountName,ชื่อบัญชีตรงกัน
 express.precheck.note.bookBasis,เกณฑ์ที่ชุดบัญชีนี้ใช้
 express.precheck.note.mostUsedGroup,กลุ่มที่ใช้มากที่สุดในชุดบัญชี

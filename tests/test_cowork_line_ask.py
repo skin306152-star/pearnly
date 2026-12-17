@@ -28,7 +28,8 @@ from pearnly_core.write_precheck import line_ask  # noqa: E402
 from pearnly_cowork.line import ask, cards, flow, handlers, items, save  # noqa: E402
 
 TEXTS = {"guide.q.account_set": "Account set", "guide.q.payment": "Payment", "guide.q.party": "Counterparty", "guide.q.supplier": "Supplier Code", "guide.q.customer": "Customer Code", "guide.q.current_book": "Account set",
-         "guide.option.payment.cash": "Cash", "guide.option.payment.credit": "Credit"}
+         "guide.option.payment.cash": "Cash", "guide.option.payment.credit": "Credit",
+         "express.item.negallow.yes": "Yes", "express.item.negallow.no": "No"}
 BOOK = {"kind": "current_book", "subject": "K1|K2", "label": "",
         "options": [{"code": "K1", "name": "69EXP · TEST"}, {"code": "K2", "name": "69EXP · TEST2"}]}
 GROUP = {"kind": "stock_group", "subject": "s:\\69exp\\test", "label": "Inventory account group",
@@ -109,7 +110,7 @@ class LineAskTest(unittest.TestCase):
             mock.patch.object(flow.line_session, "get_session", side_effect=lambda user: store.get(user)),
             mock.patch.object(flow.line_session, "set_session", side_effect=set_session),
             mock.patch.object(ask, "_", side_effect=lambda text, *a, **k: text),
-            mock.patch.object(items, "_", side_effect=lambda text, *a, **k: text),
+            mock.patch.object(items, "_", side_effect=lambda text, *a, **k: TEXTS.get(text, text)),
             mock.patch.object(items, "_side", side_effect=lambda name: getattr(side, name)),
             mock.patch.object(line_ask, "_default", return_value=self.backend),
             mock.patch("pearnly_cowork.assistant.precheck_source.line_ticket",
@@ -312,6 +313,8 @@ class LineAskTest(unittest.TestCase):
         self.tap("cowork.line.items.al")  # 标签截到 20 字
         self.assertEqual(self.saved, [("H1", [{"kind": "item", "subject": "purchase|t|box", "value": "__new__", "label": "Box"}])])
         self.assertNotIn("Saved", [m.get("text") for m in self.sent[-1]])  # 不再只回「已保存」
+        self.assertEqual(self.last()["text"].splitlines(), ["Box", "express.item.negallow"])  # 新建的接着问允许负库存（12-17）
+        self.tap("No")
         self.assertIn("Payment", self.last()["text"])  # 接着问判定剩下的
         self.tap("Credit")
         self.assertEqual(self.cards_sent()[0]["answered"], [{"label": "Box", "value": "cowork.line.items.newOne"},
@@ -329,6 +332,7 @@ class LineAskTest(unittest.TestCase):
         self.tap("S002 · ABC Co")
         self.assertEqual(self.last()["text"].splitlines(), ["choice.why.item_expense", "ABC · H1", "choice.ask.item", "cowork.line.items.new", "1. Box"])  # 再问存货
         self.tap("cowork.line.items.al")
+        self.tap("No")  # 新建的允许负库存（12-17）
         self.assertIn("Payment", self.last()["text"])  # 最后其余判定，答过的对方档不再问
         self.tap("Credit")
         self.assertEqual(self.cards_sent()[0]["answered"], [{"label": "Supplier Code · ABC", "value": "S002 · ABC Co"},
@@ -395,6 +399,10 @@ class LineAskTest(unittest.TestCase):
         self.assertTrue(self.type("hello"))
         self.assertEqual(self.sent[-1], [question])
         self.tap("cowork.line.items.al", self.sent[-1][-1])
+        neg = self.last()  # 新建的允许负库存（12-17）：打了无关的字照样重发这一题
+        self.assertTrue(self.type("hello"))
+        self.assertEqual(self.sent[-1], [neg])
+        self.tap("No")
         self.assertIn("Payment", self.last()["text"])
         self.assertTrue(self.type("hello"))
         self.assertEqual(self.sent[-1][0]["text"], "No match for “hello”")

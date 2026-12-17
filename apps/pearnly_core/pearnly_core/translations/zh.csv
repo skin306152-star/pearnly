@@ -51,6 +51,7 @@ All statuses,全部状态
 All three fields are required,请填写全部三项
 Allow DMS queries from LINE,允许在 LINE 使用查询功能
 Allow LINE to use the camera,允许 LINE 使用相机
+Allow negative stock,允许负库存
 Allowed,允许
 Amount,金额
 Amount and VAT differ,金额和税不一致
@@ -1275,6 +1276,9 @@ connect.state.notConnected,未连接
 connect.title,连接 DMS
 connect.yes,是
 e.g. Ming (sales),如：阿明（销售）
+express.item.negallow,允许负库存
+express.item.negallow.no,否
+express.item.negallow.yes,是
 express.precheck.note.accountName,科目名称对得上
 express.precheck.note.bookBasis,此账套的口径
 express.precheck.note.mostUsedGroup,账套里用得最多的合格组
