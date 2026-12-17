@@ -46,7 +46,11 @@ class GuideRunCardTests(unittest.TestCase):
         self.assertIn("open(a) - open(b) || at(a) - at(b) || ms(a.startedAt) - ms(b.startedAt)", body)
         self.assertIn("const at = (run: GuideRun) => ms(run.actedAt || run.startedAt);", body)
         self.assertIn("<BusinessPrompt />\n            <GuideRuns />", thread)
-        self.assertIn("<GuideRunCard key={run.run} run={run} sessionId={snapshot.sessionId} />", thread)
+        # 12-17：排在最后的那一次结果整张显示，之前的结果收成一行（可展开看每张单）
+        self.assertIn("<GuideRunCard key={run.run} run={run} sessionId={snapshot.sessionId} latest={run.run === last} />", thread)
+        self.assertIn('const last = before ? "" : runs[runs.length - 1]?.run ?? "";', thread)
+        review = read("components/tool-uis/guide-review.tsx")
+        self.assertIn('<CardLine slot="cc-guide-run" phase="answered" attrs={runAttrs(view)} title={title} answer={resultSummary(result)}', review)
         reducer = read("lib/managed-agents/reducer.ts")
         self.assertIn('case "pearnly.guide": {', reducer)
         self.assertIn("if (was && was.version >= event.version) return state;", reducer)

@@ -1665,6 +1665,10 @@
     font-weight: var(--cc-weight-regular); overflow-wrap: anywhere;
   }
   .cc-ask:not([data-phase="ask"]) .cc-ask-q { padding-bottom: var(--cc-space-2); font-weight: var(--cc-weight-semibold); }
+  /* 收成一行的卡（12-17 已答收起）：头一行右端一个展开钮，展开是当时的内容（只读） */
+  .cc-ask-q[data-settled] { display: flex; align-items: center; gap: var(--cc-space-8); padding-top: var(--cc-space-4); }
+  .cc-ask-q[data-settled] > [data-slot="cc-card-detail-toggle"] { flex-shrink: 0; }
+  .cc-ask [data-slot="cc-card-detail"] { padding-bottom: var(--cc-ask-py); }
   /* 等回答时照 Claude 桌面应用的决定框（用户 11-14）：问话是顶部一条标题栏（底色略浅），下面可有一行浅色的事实，内容在内嵌的带边框圆角块里，
      段间不画横线，底部靠右两个按钮 */
   .cc-ask[data-phase="ask"] .cc-ask-q { padding-bottom: var(--cc-ask-py); background: var(--cc-ask-head-bg); }

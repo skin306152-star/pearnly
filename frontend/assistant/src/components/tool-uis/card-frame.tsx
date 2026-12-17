@@ -11,6 +11,8 @@ import { type FC, type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 
 /** ``pending``：点了这个按钮、卡片还在等回包时，脚上一行转圈 + 这句（写入的「录入中」，12-15：点「写入」后十来秒卡上没动静） */
 export type FrameButton = { slot: string; label: string; primary?: boolean; disabled?: boolean; pending?: string; onClick: () => void };
@@ -81,17 +83,41 @@ export const CardFrame: FC<{
   </div>
 );
 
-/** 一行态（已答 / 已取消 / 已失效）：头一行 + 下面一行淡色状态，同允许卡点完之后的样子（steps.tsx AskStep 的 answered / cancelled）。 */
-export const CardLine: FC<{ title: ReactNode; answer: ReactNode; phase: "answered" | "cancelled"; slot?: string; attrs?: Record<string, string | undefined> }> = ({
-  title, answer, phase, slot, attrs,
-}) => (
-  <div className="cc-steps-card" data-slot={slot} {...attrs}>
-    <div className="aui-step cc-ask" data-phase={phase}>
-      <div className="cc-ask-q" data-slot="cc-card-head">{title}</div>
+/** 一行态（已答 / 已取消 / 已失效）：头一行 + 下面一行淡色状态，同允许卡点完之后的样子（steps.tsx AskStep 的 answered / cancelled）。
+ *  ``detail``：当时的内容（答案、单号…），收在头一行右端的展开钮里，展开只读、不带任何按钮（12-17 用户定：答过的卡收成一行、
+ *  可展开看当时的答案、不可再改；照 Claude Code 已完成的步骤一行、点开看详情）。 */
+export const CardLine: FC<{ title: ReactNode; answer: ReactNode; phase: "answered" | "cancelled"; slot?: string;
+  attrs?: Record<string, string | undefined>; detail?: ReactNode }> = ({ title, answer, phase, slot, attrs, detail }) => {
+  const [open, setOpen] = useState(false);
+  const head = (
+    <>
+      <div className="cc-ask-q" data-slot="cc-card-head" data-settled={detail ? "" : undefined}>
+        <span className="min-w-0 flex-1">{title}</span>
+        {detail ? (
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-sm" aria-expanded={open} aria-label={String(title ?? "")}
+              data-slot="cc-card-detail-toggle">
+              {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+            </Button>
+          </CollapsibleTrigger>
+        ) : null}
+      </div>
       <div data-slot="cc-ask-answer" className="cc-ask-answer">{answer}</div>
+    </>
+  );
+  return (
+    <div className="cc-steps-card" data-slot={slot} data-settled="" {...attrs}>
+      {detail ? (
+        <Collapsible open={open} onOpenChange={setOpen} className="aui-step cc-ask" data-phase={phase}>
+          {head}
+          <CollapsibleContent data-slot="cc-card-detail" className="cc-op-before-body">{detail}</CollapsibleContent>
+        </Collapsible>
+      ) : (
+        <div className="aui-step cc-ask" data-phase={phase}>{head}</div>
+      )}
     </div>
-  </div>
-);
+  );
+};
 
 /** 提问（问卷版式）的外框：同提问卡（ask-card.tsx 的 framed）。head：代录时卡头（写入 公司 · 账套 · 电脑）一行与下面几行，同一张卡里题目接在后面。 */
 export const QuestionFrame: FC<{ head?: ReactNode; headBody?: ReactNode; children: ReactNode; slot?: string; attrs?: Record<string, string | undefined> }> = ({

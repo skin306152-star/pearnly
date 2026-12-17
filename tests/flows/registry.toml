@@ -642,6 +642,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.round"
+title = "代录写入中同一轮停下的 4 张单并成一张卡（12-16 真机 4 票 4 卡、同一框问两遍）：只有一张等人答的卡、同一框只问一次、答一次 4 张一起交回、答完收成一行"
+module = "scripts/flows/cc_operator_round.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "frontend/assistant/src/components/tool-uis/card-frame.tsx",
+]
+
+[[flow]]
 id = "cc.operator.upload-on-send"
 title = "ERP CC 代录会话选中就上传、发送后才识别（11-14）：没发出时任务里没有上传、不识别不扣费；移除的不识别、留存删掉；上传失败留失败卡；发出后才交识别"
 module = "scripts/flows/cc_operator_upload_on_send.py"

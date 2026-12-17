@@ -574,7 +574,7 @@ import "cc-test-setup";
 import assert from "node:assert/strict";
 import { docAnswers, itemQuestion, itemsOfNeeded, kindName } from "@/components/tool-uis/ask-shared";
 import { docTitle, optionLabel } from "@/components/tool-uis/operator-words";
-import { choiceRun } from "@/components/tool-uis/operator-choose";
+import { roundDocs, unknownQuestion } from "@/components/tool-uis/operator-choose";
 import { docsToStart } from "@/components/tool-uis/operator-start";
 import { op } from "@/i18n";
 
@@ -615,16 +615,13 @@ assert.equal(optionLabel("item", { code: "@record", name: "" }), op.option.recor
 assert.equal(docTitle({}, "CWH-af181ee25a4fb64fbe6c26a506a97959df4eb66bc140b112"), op.untitled);
 assert.equal(docTitle({}, "P:PUR-0001"), op.untitled);
 assert.equal(docTitle({ ref: "IV69/00751", party: "Big C" }, "CWH-x"), "IV69/00751 · Big C");
-// 中途几张同一任务、都停在「要人选」的卡：挑出来合成一张（排第一的那张画），别的任务、已答的、别的原因的不算
-const part = (id: string, args: any, result?: unknown) => ({ type: "tool-call", toolName: "operator_choose", toolCallId: id, args, result });
-const messages = [{ content: [
-  part("c1", { task: "T", doc_id: "H1", reason: "choice_needed:party" }),
-  part("c2", { task: "T", doc_id: "H2", reason: "choice_needed:party" }),
-  part("c3", { task: "T", doc_id: "H3", reason: "operator_login_missing" }),
-  part("c4", { task: "T", doc_id: "H4", reason: "choice_needed:party" }, { answered: true }),
-  part("c5", { task: "U", doc_id: "H5", reason: "choice_needed:party" }),
-] }];
-assert.equal(choiceRun(messages as any, "T"), "c1\tH1\nc2\tH2");
+// 写入中同一轮停下的单并成一张卡（服务端 feed._round 给 docs，12-17）；旧服务端一张一张（就是 input 自己）
+assert.deepEqual(roundDocs({ task: "T", company: "C", doc_id: "H1", docs: [{ doc_id: "H1" }, { doc_id: "H2" }] } as any).map((d) => d.doc_id), ["H1", "H2"]);
+assert.deepEqual(roundDocs({ task: "T", company: "C", doc_id: "H1", reason: "x" } as any).map((d) => d.doc_id), ["H1"]);
+// 结果不明那张一页两项，同原来卡上的两个按钮
+const unknownPage = unknownQuestion({ doc_id: "H3", ref: "IV3", party: "Big C", result_unknown: true });
+assert.deepEqual(unknownPage.options.map((o) => o.label), [op.notEntered, op.entered]);
+assert.ok(unknownPage.question.startsWith("IV3 · Big C"));
 // 同一张票已写进 Express 的（用户 11-09 定）：默认不交；点了「再录一次」的照交
 const docs2 = [{ doc_id: "A", group: "sales" }, { doc_id: "B", group: "sales" }] as any;
 const checks = [{ doc_id: "A", state: "written", docnum: "IV69/00753" }, { doc_id: "B", state: "ready" }] as any;

@@ -1,37 +1,55 @@
-// 中途要人处理的那一张（方案 14.10，工具 operator_choose，input {task, company, doc_id, ref, party, reason, reason_text, level, result_unknown}）：
-// 每张没做成、要人处理的单一张。
-//   - 结果不明：样子同「允许」卡片（operator-card.tsx），问话是这张单（单号 · 对方），下面一行原因，〔没有入账〕〔已入账〕→ 站点 resolve，
-//     再 task_settle（以站点为准收尾）；
-//   - 有要选的（能点时预检这一张，precheck 的 needed）：通用提问卡片（ask-card.tsx，用户 11-05 照 Claude Code 的提问卡片），一项一题，
-//     「提交」→ task_answer（这张交回原任务接着做；跳过的项不带，站点照常判）；
-//   - 没得选的：同「允许」卡片，只有「重试」（task_answer 空回答）。
-// 本页先定下卡片；站点交回队列后出 user.custom_tool_result {answered: true}。
+// 写入中停下等人的单（方案 14.10，工具 operator_choose）：同一轮停下的并成一张卡（服务端 `express_operator.feed._round`，
+// input {task, company, docs: [{doc_id, ref, party, reason, reason_text, detail, result_unknown}]}；用户 12-16「问题一起冒出来」，12-17 定
+// 「同一轮并卡、答完自动接着录」）。一张卡、一次交回：
+//   - 要人选的（预检这几张，precheck 的 needed：对方、Express 框、选公司、菜单……）：同一题（同类、同对象、同一个框）只问一次；
+//   - 结果不明的：每张一页「没有入账 / 已入账」→ 站点 resolve；
+//   - 别的（没得选的失败）：列在卡上，随提交一起交回重试；整张卡都没有题时只有「重试」（被人在 Express 里打断的叫「继续」）。
+// 提交 → resolve 结果不明的、task_answer_many 交回其余（空答案 = 重试），站点交回队列后出 user.custom_tool_result {answered: true}；
+// 同一轮后到的单并进来时服务端换一张新卡、旧卡收成 {merged: true}（不画）。答过的收成一行，可展开看当时的单（只读）。
 
-import { type ToolCallMessagePartComponent, useAuiState } from "@assistant-ui/react";
+import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { useEffect, useMemo, useState } from "react";
-import { op } from "@/i18n";
+import { guide, op, steps } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught } from "@/lib/caught";
 import { AskCard } from "./ask-card";
-import { type AskItem, type AskResult, docAnswers, docItemQuestion, itemsOfNeeded } from "./ask-shared";
+import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswers, docItemQuestion, itemsOfNeeded } from "./ask-shared";
+import { CardLine } from "./card-frame";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
-import { cardPhase, type ChooseInput, docTitle, operatorActions, reasonText, RESULT_UNKNOWN } from "./operator-shared";
+import { cardPhase, type ChooseInput, docTitle, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc } from "./operator-shared";
 
-/** 这段对话里同一任务、还在等人、停在「要人选」的几张卡（按出现先后）：``卡片编号\t单据`` 一行一张（字符串，选择器结果才稳定）。 */
-export function choiceRun(messages: ReadonlyArray<{ content: ReadonlyArray<unknown> }>, task: string): string {
-  const rows: string[] = [];
-  for (const message of messages) {
-    for (const part of message.content as ReadonlyArray<{ type?: string; toolName?: string; toolCallId?: string; args?: Record<string, unknown>; result?: unknown }>) {
-      if (part.type !== "tool-call" || part.toolName !== "operator_choose" || part.result !== undefined) continue;
-      const args = part.args ?? {};
-      if (String(args.task ?? "") !== task || !isChoice(args.reason)) continue;
-      rows.push(`${part.toolCallId}\t${String(args.doc_id ?? "")}`);
-    }
-  }
-  return rows.join("\n");
+/** 这张卡的单（旧服务端一张一张：就是 input 自己）。 */
+export function roundDocs(input: ChooseInput): RoundDoc[] {
+  return input.docs?.length ? input.docs : [input];
 }
 
-const isChoice = (reason: unknown) => String(reason ?? "").startsWith("choice_needed");
+const isUnknown = (doc: RoundDoc) => !!doc.result_unknown || doc.reason === RESULT_UNKNOWN;
+
+/** 结果不明那一张的一页：问话是这张单，选项「没有入账 / 已入账」（同原来卡上那两个按钮）。 */
+export function unknownQuestion(doc: RoundDoc): AskQuestion {
+  return {
+    question: [docTitle(doc, doc.doc_id), doc.reason_text || reasonText(RESULT_UNKNOWN)].filter(Boolean).join(" · "),
+    header: op.entered,
+    multiSelect: false,
+    options: [{ label: op.notEntered }, { label: op.entered }],
+    noOther: true,
+  };
+}
+
+/** 卡上一行一张单：单号 · 对方，下面一行原因（产品那句，同单据页）。 */
+const DocLines = ({ docs }: { docs: readonly RoundDoc[] }) => (
+  <div className="cc-op-before-body">
+    {docs.map((doc) => (
+      <div key={doc.doc_id} className="cc-op-line" data-doc={doc.doc_id}>
+        <span className="min-w-0 flex-1 wrap-break-word">
+          {docTitle(doc, doc.doc_id)}
+          <span className="block text-ink-3 text-caption" data-slot="cc-op-reason">{doc.reason_text || reasonText(doc.reason)}</span>
+          {doc.detail ? <span className="cc-op-detail" data-slot="cc-op-detail">{doc.detail}</span> : null}
+        </span>
+      </div>
+    ))}
+  </div>
+);
 
 export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const input = (props.args ?? {}) as unknown as ChooseInput;
@@ -39,78 +57,79 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const phase = cardPhase(part);
   const asking = phase === "ask";
   const action = useCardAction(props.toolCallId);
-  const unknown = !!input.result_unknown || input.reason === RESULT_UNKNOWN;
-  // 同一任务里几张都停在「要人选」：合成一张卡（排第一的那张画、其余不画），一次预检、同一题只问一次、一次交回
-  // （11-08 生产：24 张同一客户的卡同一秒各发一次预检，每个 12–28 秒，同一题问 24 遍）
-  const run = useAuiState((s) => (asking && isChoice(input.reason) ? choiceRun(s.thread.messages, input.task) : ""));
-  const merged = useMemo(() => run.split("\n").filter(Boolean).map((row) => row.split("\t") as [string, string]), [run]);
-  const lead = merged.length > 1 ? merged[0]![0] : "";
-  const docIds = useMemo(() => (merged.length > 1 ? merged.map(([, doc]) => doc) : [input.doc_id]), [merged, input.doc_id]);
+  const docs = useMemo(() => roundDocs(input), [input]);
+  const unknown = useMemo(() => docs.filter(isUnknown), [docs]);
+  const others = useMemo(() => docs.filter((doc) => !isUnknown(doc)), [docs]);
   const [items, setItems] = useState<AskItem[] | null>(null);
   const [sent, setSent] = useState<AskResult | null>(null);
-  const following = !!lead && lead !== props.toolCallId;
-  const docsKey = docIds.join(",");
+  const othersKey = others.map((doc) => doc.doc_id).join(",");
   useEffect(() => {
-    if (!asking || unknown || following || !input.company || !docsKey) return;
+    if (!asking || !input.company || !othersKey) return;
     let alive = true;
-    void operatorActions.precheck(input.company, docsKey.split(",")).then(
-      (reply) => alive && setItems(itemsOfNeeded(reply.documents)),
-      (caughtError: unknown) => reportCaught(caughtError, "operator-choose"),
+    const refOf = (id: string) => others.find((doc) => doc.doc_id === id)?.ref ?? "";
+    void operatorActions.precheck(input.company, othersKey.split(",")).then(
+      (reply) => alive && setItems(itemsOfNeeded(reply.documents ?? [], refOf)),
+      (caughtError: unknown) => { reportCaught(caughtError, "operator-choose"); if (alive) setItems([]); },
     );
     return () => {
       alive = false;
     };
-  }, [asking, unknown, following, input.company, docsKey]);
-  // 中途这一张：问题前面带上是哪张单（几张合成一张时写张数）
-  const title = docIds.length > 1 ? op.docCount(docIds.length) : docTitle(input, "");
+  }, [asking, input.company, othersKey, others]);
+  const single = docs.length === 1 ? docTitle(docs[0]!, docs[0]!.doc_id) : "";
   const questions = useMemo(
-    () => (items ?? []).map((item) => docItemQuestion(item, input.company, title)),
-    [items, input.company, title],
+    () => [...(items ?? []).map((item) => docItemQuestion(item, input.company, single)), ...unknown.map(unknownQuestion)],
+    [items, input.company, single, unknown],
   );
-  if (following) return null;  // 合进排第一的那张卡（所有 hook 之后再返回）
+  const covered = new Set((items ?? []).flatMap((item) => item.docs));
+  const retried = others.filter((doc) => !covered.has(doc.doc_id));
+  const title = docs.length > 1 ? op.docCount(docs.length) : single;
 
-  if (!unknown && questions.length) {
-    const submit = (result: AskResult) =>
-      void action.run(async () => {
-        const answers = docAnswers(items ?? [], questions, result);
-        if (docIds.length > 1) await operatorActions.answerMany(input.task, answers);
-        else await operatorActions.answer(input.task, input.doc_id, answers);
-        setSent(result);
-      });
-    return <AskCard questions={questions} preselect={false} phase={sent ? "answered" : phase} result={sent} busy={action.busy} failure={action.failure} onSubmit={submit} />;
+  if (resultOf<{ merged: boolean }>(props.result)?.merged) return null;  // 同一轮后到的单并进了新卡：这张不画
+  if (!asking) {
+    // 答过 / 失效 / 已取消：一行（答过写所选，刷新后没有本页的所选时写「继续」= 已交回接着录），展开看这几张单
+    const answer = phase === "answered" ? (sent ? answeredLine(sent) : "") || op.resume
+      : phase === "expired" ? guide.expired : phase === "cancelled" ? steps.cancelled : "";
+    return (
+      <CardLine slot="cc-op-choose" phase={phase === "answered" ? "answered" : "cancelled"} title={title} answer={answer}
+        detail={<DocLines docs={docs} />} />
+    );
   }
 
-  const resolve = (entered: boolean) =>
-    void action.run(async () => {
-      await operatorActions.resolve(input.company, input.doc_id, entered);
-      await operatorActions.settle(input.task);
-    });
-  const buttons: CardButton[] = unknown
-    ? [
-        { slot: "cc-op-not-entered", label: op.notEntered, onClick: () => resolve(false) },
-        { slot: "cc-op-entered", label: op.entered, primary: true, onClick: () => resolve(true) },
-      ]
-    : [{
-        // 被人在 Express 里打断（CC 桌面版 1.12.23）：这张已按放弃收拾，「继续」= 交回接着录（先读账套、不重复）；停止用对话里的停止
-        slot: "cc-op-retry", label: input.reason === "interrupted" ? op.resume : op.retry, primary: true,
-        onClick: () => void action.run(() => operatorActions.answer(input.task, input.doc_id, {})),
-      }];
+  const handBack = async (answers: Record<string, Array<{ kind: string; subject: string; value: string; label: string }>>) => {
+    if (!others.length) return;
+    const all = Object.fromEntries(others.map((doc) => [doc.doc_id, answers[doc.doc_id] ?? []]));
+    if (others.length === 1) await operatorActions.answer(input.task, others[0]!.doc_id, all);
+    else await operatorActions.answerMany(input.task, all);
+  };
+
+  if (questions.length) {
+    const submit = (result: AskResult) =>
+      void action.run(async () => {
+        const count = items?.length ?? 0;
+        for (const [i, doc] of unknown.entries()) {
+          const picked = result.answers[count + i]?.labels[0];
+          if (picked) await operatorActions.resolve(input.company, doc.doc_id, picked === op.entered);
+        }
+        await handBack(docAnswers(items ?? [], questions.slice(0, count), result));
+        await operatorActions.settle(input.task);
+        setSent(result);
+      });
+    return (
+      <AskCard questions={questions} preselect={false} phase={sent ? "answered" : phase} result={sent} busy={action.busy}
+        failure={action.failure} onSubmit={submit} extra={retried.length ? <DocLines docs={retried} /> : undefined} />
+    );
+  }
+
+  // 还在预检（items 为空且还没回）：先列单，不给按钮
+  const loading = !!others.length && items === null;
+  const interrupted = others.length > 0 && others.every((doc) => doc.reason === "interrupted");
+  const buttons: CardButton[] = loading ? [] : [{
+    // 被人在 Express 里打断（CC 桌面版 1.12.23）：这张已按放弃收拾，「继续」= 交回接着录（先读账套、不重复）；停止用对话里的停止
+    slot: "cc-op-retry", label: interrupted ? op.resume : op.retry, primary: true,
+    onClick: () => void action.run(async () => { await handBack({}); await operatorActions.settle(input.task); }),
+  }];
   return (
-    <OperatorCard
-      part={part}
-      slot="cc-op-choose"
-      question={docTitle(input, input.doc_id)}
-      answer={buttons[buttons.length - 1]!.label}
-      body={
-        <div className="cc-op-before-body">
-          {/* 产品给这条原因的那一句（同单据页、模型拿到的那句，11-16 真机 H5）；旧事件没带时照码说 */}
-          <span className="text-ink-3 text-caption" data-slot="cc-op-reason">{input.reason_text || reasonText(input.reason)}</span>
-          {input.detail ? <span className="cc-op-detail" data-slot="cc-op-detail">{input.detail}</span> : null}
-        </div>
-      }
-      buttons={buttons}
-      busy={action.busy}
-      failure={action.failure}
-    />
+    <OperatorCard part={part} slot="cc-op-choose" question={title} answer={buttons[0]?.label ?? op.retry}
+      body={<DocLines docs={docs} />} buttons={buttons} busy={action.busy} failure={action.failure} />
   );
 };

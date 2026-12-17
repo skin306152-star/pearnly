@@ -114,7 +114,7 @@ def _payload(value) -> list:
 
 class _Out:
     def __init__(self, tz):
-        self.tz, self.items = tz, []
+        self.tz, self.items, self.closed = tz, [], set()
 
     def add(self, event, moment, bump=0):
         event["processed_at"] = _iso(moment, self.tz, bump)
@@ -130,7 +130,11 @@ class _Out:
                          "is_error": bool(is_error)}, moment, bump)
 
     def answer(self, use_id, value, moment, bump=0):
-        """卡片答完：自定义工具的结果用 user.custom_tool_result（页面把自定义工具的 agent.tool_result 当成停止时的中断）。"""
+        """卡片答完：自定义工具的结果用 user.custom_tool_result（页面把自定义工具的 agent.tool_result 当成停止时的中断）。
+        同一张卡只收一次（同一轮几张单交回时各自指向同一张补问卡）。"""
+        if use_id in self.closed:
+            return
+        self.closed.add(use_id)
         self.add({"type": "user.custom_tool_result", "id": use_id + "_r", "custom_tool_use_id": use_id,
                   "content": _payload(value), "is_error": False}, moment, bump)
         self.run(use_id, "done", moment, bump)
@@ -176,6 +180,30 @@ def last_time(task):
         times += [item["queued"], item["done"]]
     times += [item["at"] for item in _uploads(task)]
     return max(t for t in times if t)
+
+
+def _round_id(p: str, done) -> str:
+    """写入中补问卡的编号：按这一轮最后停下那张的时刻（同一轮后到的单并进来就换一个编号，前一个收成「已并入」）。"""
+    return f"{p}round_{_ms(done)}"
+
+
+def _round(out, p: str, base: dict, asked: list, anchor, requeued=()) -> str:
+    """这一轮停下等人的单（按停下先后）并成一张 ``operator_choose``：输入带 ``docs``（每张单号 · 对方 · 原因），页面一次预检、
+    同一题（同对象、同一个 Express 框）只问一次、结果不明的每张一页、其余随提交一起交回。页面按编号去重、先到的为准，
+    所以同一轮后到的单并进来时换新编号，这一轮之前出过的编号各补一条「已并入」把旧卡收掉（页面不画）。
+    排在开始那一行之后（``anchor``），不排到它上面。这一轮里已有单交回、剩下的还在等（结果不明的还没核对）：编号带上交回的时刻，
+    不与交回前出过、已收掉的编号重名。回这张卡的编号。"""
+    asked = sorted(asked, key=lambda item: item["done"])
+    later = [item["queued"] for item in requeued if item["done"] >= asked[0]["done"]]
+    tail = f"_{_ms(max(later))}" if later else ""
+    ids = list(dict.fromkeys(_round_id(p, item["done"]) + tail for item in asked))
+    card, last = ids[-1], asked[-1]["done"]
+    for earlier in ids[:-1]:
+        out.answer(earlier, {"merged": True}, max(last, anchor), bump=1)
+    first = asked[0]["view"]
+    out.tool(card, CHOOSE, {**base, **first, "docs": [item["view"] for item in asked]}, max(last, anchor), custom=True, bump=2)
+    out.run(card, "awaiting_approval", max(last, anchor), bump=2)
+    return card
 
 
 def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]:
@@ -247,7 +275,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                        is_error=True, bump=2)
 
     # E8 / E9 每张单；E11 要人处理的单；中途交回的卡片收口
-    awaiting, requeued, stopped = [], [], []
+    awaiting, requeued, stopped, asked = [], [], [], []
     # 任务排着、主人一台能写的电脑都没有（未连接 / 够不到账套 / 只有同事的在线）：排队的单写「等待电脑 · 为什么」（单据页同一句），
     # 不只写「排队」（11-16 H 组）；本人有电脑（含关着的）照旧
     owner = str(_get(task, "owner") or "")
@@ -269,6 +297,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                          bump=1)
             if item["done"] and item["done"] < item["queued"]:
                 requeued.append(item)
+                # 交回了：它在过的那张补问卡收口（编号同它停下时那一轮，:func:`_round_id`）；旧编号（每张一张那版）一起收
+                out.answer(_round_id(p, item["done"]), {"answered": True}, item["queued"], bump=2)
                 out.answer(f"{p}c{item['key']}_{_ms(item['done'])}", {"answered": True}, item["queued"], bump=2)
             continue
         code = reason_code(item["raw"])
@@ -284,13 +314,13 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         if _resumable(item["raw"]):
             stopped.append(item)
             continue
-        card = f"{p}c{item['key']}_{_ms(item['done'])}"
-        # 卡上照产品的那一句说原因（同单据页、模型拿到的那句，`products.reason_text`；11-16 真机 H5：卡上只有「重试」不说为什么）
-        out.tool(card, CHOOSE, {**base, **view, "reason": code, "detail": detail, "level": contracts.level(code),
-                                "reason_text": products.reason_text(item["raw"]) if item["raw"] else "",
-                                "result_unknown": unknown}, item["done"], custom=True, bump=1)
-        out.run(card, "awaiting_approval", item["done"], bump=1)
-        awaiting.append(card)
+        asked.append(dict(item, view={**view, "reason": code, "detail": detail, "level": contracts.level(code),
+                                      "reason_text": products.reason_text(item["raw"]) if item["raw"] else "",
+                                      "result_unknown": unknown}))
+
+    # E11 写入中要人处理的单：同一轮并成一张卡（用户 12-16：问题一起冒出来、同一个框问几遍；12-17 定「同一轮并卡、答完自动接着录」）
+    if asked:
+        awaiting.append(_round(out, p, base, asked, anchor, requeued))
 
     # E12 整批停 → 继续
     if requeued:

@@ -300,7 +300,9 @@ const GuideRuns: FC<{ before?: string }> = ({ before = "" }) => {
   const placement = useMemo(() => guidePlacement(runs, messages), [runs, messages]);
   const here = runs.filter((run) => (placement.get(run.run) ?? "") === before);
   if (!here.length) return null;
-  return <>{here.map((run) => <GuideRunCard key={run.run} run={run} sessionId={snapshot.sessionId} />)}</>;
+  // 排在最后的那一次（后面没有别的引导、也没有消息）结果整张显示；之前的结果收成一行（12-17 已答收起）
+  const last = before ? "" : runs[runs.length - 1]?.run ?? "";
+  return <>{here.map((run) => <GuideRunCard key={run.run} run={run} sessionId={snapshot.sessionId} latest={run.run === last} />)}</>;
 };
 
 /** 这段对话此刻要不要画 CC 那句「请上传…」（回业务或 ""）：那句话本身与对话页（有它就不当空对话）共用同一个判断。 */

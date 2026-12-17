@@ -565,6 +565,54 @@ class ProjectionTests(unittest.TestCase):
         fresh = [e for e in after.values() if e["type"] == "pearnly.progress" and e["tool_use_id"] == "pop_tk0001_drow001"]
         self.assertGreater(fresh[0]["processed_at"], old["processed_at"])
 
+    def test_documents_stopped_in_one_round_share_one_card(self):
+        # 12-16 用户真机：4 张票同一轮写入冒出 4 张卡、同一个框问两遍。同一轮停下的（要人选、框、选公司、一般失败、结果不明）并成一张，
+        # 整批停的照旧走继续卡、不进这张
+        docs = [_doc(1, "not_done", REASONS["human"]), _doc(2, "not_done", "[OPERATOR_DIALOG_CHOICE] box"),
+                _doc(3, "not_done", "[OPERATOR_COMPANY_PICK] pick"), _doc(4, "not_done", REASONS["unknown"]),
+                _doc(5, "not_done", REASONS["auto"])]
+        events = self.project(_task("attention", docs))
+        self.check_shape(events)
+        cards = [e for e in events if e["type"] == "agent.custom_tool_use" and e["name"] == "operator_choose"]
+        self.assertEqual(len(cards), 1)
+        card = cards[0]
+        self.assertEqual([d["doc_id"] for d in card["input"]["docs"]], ["H-1", "H-2", "H-3", "H-4", "H-5"])
+        self.assertEqual([d["reason"] for d in card["input"]["docs"]][1:4], ["dialog_choice", "company_pick", "push.result_unknown"])
+        self.assertTrue(card["input"]["docs"][3]["result_unknown"])
+        self.assertEqual(card["input"]["doc_id"], "H-1")  # 旧页面照第一张画
+        run = [e for e in events if e["type"].startswith("session.status_")][0]
+        self.assertEqual(run["stop_reason"], {"type": "requires_action", "event_ids": [card["id"]]})
+        # 排在开始那一行之后
+        start = next(e for e in events if e.get("name") == "operator_start")
+        self.assertGreater(card["processed_at"], start["processed_at"])
+
+    def test_a_document_stopping_later_in_the_round_joins_the_card(self):
+        one = _doc(1, "not_done", REASONS["human"])
+        before = self.project(_task("running", [one, _doc(2, "queued")]))
+        first = next(e for e in before if e.get("name") == "operator_choose")
+        after = self.project(_task("attention", [one, _doc(2, "not_done", "[OPERATOR_DIALOG_CHOICE] box")]))
+        self.check_shape(after)
+        cards = [e for e in after if e.get("name") == "operator_choose"]
+        self.assertEqual(len(cards), 1)
+        self.assertNotEqual(cards[0]["id"], first["id"])  # 页面按编号去重：换新编号才画得出并进来的那张
+        self.assertEqual(len(cards[0]["input"]["docs"]), 2)
+        merged = next(e for e in after if e["type"] == "user.custom_tool_result" and e["custom_tool_use_id"] == first["id"])
+        self.assertEqual(json.loads(merged["content"][0]["text"]), {"merged": True})
+
+    def test_answering_the_round_closes_its_card_and_what_is_left_gets_a_new_one(self):
+        docs = [_doc(1, "not_done", REASONS["unknown"]), _doc(2, "not_done", REASONS["human"])]
+        card = next(e for e in self.project(_task("attention", docs)) if e.get("name") == "operator_choose")
+        handed = dict(docs[1], state="queued", reason="", queued_at=docs[1]["done_at"] + datetime.timedelta(minutes=2))
+        after = self.project(_task("queued", [docs[0], handed]))
+        self.check_shape(after)
+        closed = next(e for e in after if e["type"] == "user.custom_tool_result" and e["custom_tool_use_id"] == card["id"])
+        self.assertEqual(json.loads(closed["content"][0]["text"]), {"answered": True})
+        left = [e for e in after if e.get("name") == "operator_choose"]
+        self.assertEqual([d["doc_id"] for d in left[0]["input"]["docs"]], ["H-1"])
+        # 剩下那张的卡不与交回前出过的编号重名（那些页面已收掉，重名就画不出来）
+        self.assertNotEqual(left[0]["id"], card["id"])
+        self.assertNotEqual(left[0]["id"], "pop_tk0001_round_" + str(self.feed._ms(docs[0]["done_at"])))
+
     def test_a_resumed_batch_closes_the_resume_card(self):
         stuck = [_doc(1, "not_done", REASONS["batch"]), _doc(2, "not_done", REASONS["stopped"])]
         before = self.project(_task("stopped", stuck))
