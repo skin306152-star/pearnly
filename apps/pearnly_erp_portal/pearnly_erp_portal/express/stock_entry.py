@@ -277,6 +277,9 @@ def _item_choices(body, data, company):
     names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}
     codes = {str(row.get("code") or "").strip() for row in products} - {""}
     needed, asked = [], set()
+    # 新建行的「允许负库存」答案一次取回（12-17）
+    negallow = choices.chosen_many(company, new_item_negallow.KIND,
+                                   [item_subject(line.get("product")) for line in body["lines"] if line.get("product")])
     for line in body["lines"]:
         product = line.get("product")
         if str(line.get("code") or "").strip() or not product:
@@ -285,9 +288,9 @@ def _item_choices(body, data, company):
         value = choices.chosen(company, ITEM, subject)
         if value == NEW:
             line["new_ok"] = True
-            negallow = new_item_negallow.value_for(choices.chosen(company, new_item_negallow.KIND, subject), products)
-            if negallow:
-                line["negallow"] = negallow
+            value = new_item_negallow.value_for(negallow.get(subject), products)
+            if value:
+                line["negallow"] = value
         elif value and value in codes:
             line["code"] = value
         elif norm_name(line.get("name")) in names and not value:

@@ -75,6 +75,19 @@ def chosen(company, kind, subject) -> str:
     return assumed(company, kind, subject) or frappe.db.get_value(CHOICE, _name(company, kind, subject), "value") or ""
 
 
+def chosen_many(company, kind, subjects) -> dict:
+    """``{subject: value}``：这家公司这一类、几个归类键选过的（一次取回，同 :func:`chosen`：判定范围里临时当作选过的优先）。"""
+    wanted = sorted({str(subject) for subject in subjects or () if subject})
+    if not wanted:
+        return {}
+    found = {row.subject: row.value or "" for row in frappe.get_all(
+        CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]},
+        fields=["subject", "value"], limit_page_length=len(wanted))}
+    for subject in wanted:
+        found[subject] = assumed(company, kind, subject) or found.get(subject) or ""
+    return found
+
+
 def answered(company, kind, subject) -> tuple:
     """库里记着的这一项 ``(值, 最后一次答的时刻)``（不含判定范围里临时当作选过的）；没答过回 ``("", None)``。同一项再答同一个值
     也刷新时刻（:func:`remember` 照存一遍）：被拦后人重答一次就算新答案（`api._unanswered`）。"""
