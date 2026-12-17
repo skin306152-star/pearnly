@@ -337,6 +337,15 @@ class WindowHost(QObject):
         result = self._channel.request("pick", timeout_ms=None, title=str(title or ""), start=str(start or ""))
         return result if isinstance(result, str) else ""
 
+    def pick_file(self, start: str) -> str:
+        """请窗口弹选登录程序框（以窗口为父、模态、只收 .exe，云端 Express 连接弹窗），等它选好；没选、窗口没了都是空串。"""
+        if not self.connected:
+            return ""
+        assert self._channel is not None
+        self._foreground(self._pid)
+        result = self._channel.request("pick_file", timeout_ms=None, start=str(start or ""))
+        return result if isinstance(result, str) else ""
+
     def login(self, lang: str, title_key: str, user: str):
         """请窗口弹账号密码小窗（以 CC 窗口为父、模态、置前，11-23 用户：托盘弹的落在 CC 后面看不到），等人输好：回
         ``(用户名, 密码)``；取消、窗口没了回 None。只经本用户的本地管道，不记日志。"""

@@ -535,11 +535,14 @@ export const CloudExpressConnect: FC<{ api: Desktop; onClose: (connected: boolea
         setUser((now) => now || (found.user ?? ""));
       });
     load();
-    // 选了登录程序、在服务商程序里登录过一次后桥通知变了（Session.rdp 出现）：重取预填
-    const off = api.onChanged(load);
+    // 新桌面版：选了登录程序、在服务商程序里登录过一次后桥通知变了（Session.rdp 出现）就重取预填；旧桌面版地址手填，不跟
+    let off: (() => void) | undefined;
+    void api.call("cloud_prefill").then((raw) => {
+      if (alive && typeof (raw as unknown as { program?: unknown }).program === "string") off = api.onChanged(load);
+    });
     return () => {
       alive = false;
-      off();
+      off?.();
     };
   }, [api]);
   const pickProgram = () => void api.call("cloud_pick_program");

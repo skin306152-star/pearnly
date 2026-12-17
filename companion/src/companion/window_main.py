@@ -177,6 +177,8 @@ class WindowController(QObject):
             self.bridge.done.emit(str(message.get("job") or ""), str(message.get("result") or ""))
         elif op == "pick":
             return self._pick(str(message.get("title") or ""), str(message.get("start") or ""))
+        elif op == "pick_file":
+            return self._pick_file(str(message.get("start") or ""))
         elif op == "login":
             return self._login(str(message.get("lang") or ""), str(message.get("title_key") or ""),
                                str(message.get("user") or ""))
@@ -196,6 +198,13 @@ class WindowController(QObject):
         from PySide6.QtWidgets import QFileDialog
 
         return QFileDialog.getExistingDirectory(self.window, title, start) or ""
+
+    def _pick_file(self, start: str) -> str:
+        """托盘请弹的选服务商登录程序框（云端 Express 连接弹窗，12-17）：以 CC 窗口为父、只收 .exe；没选回空串。"""
+        from PySide6.QtWidgets import QFileDialog
+
+        self.window.show_front()
+        return QFileDialog.getOpenFileName(self.window, "", start, "*.exe")[0] or ""
 
     def _login(self, lang: str, title_key: str, user: str):
         """托盘请弹的账号密码小窗（Express 授权登录、MR.ERP 代录登录）：以 CC 窗口为父、模态、置前；回 {user, password} 或 None。"""
