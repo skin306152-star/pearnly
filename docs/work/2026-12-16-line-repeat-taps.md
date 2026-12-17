@@ -82,15 +82,32 @@
 | control.line.channel | 没测到：本次没改频道保存 / 开户 / webhook 地址 |
 | erp.line.chat、cowork.line.chat、dms.line.chat、dms.line.scheduled、dms.roster.line-oa、shared.desk.liff-boot、erp/cowork.line.stocktake.liff-camera、erp/cowork.line.item-questions、erp/cowork.line.precheck-questions、dms.ocr.id-card、dms.execution | 没测到：要真 LINE 官方号与三星真机，由主会话排 |
 
-## 真机记录（产品地图「只能真机」行，被改到的共用层与翻页按钮）
+## 真机记录（12-17 测试机1 实时源码栈，分支 8d57cad32，线上镜像 b27e0159）
 
-- 真机记录 | cowork.line.postback.cowork_cancel | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | cowork.line.postback.cowork_save | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | cowork.line.postback.precheck | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | dms.line.menu.manual | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | dms.line.stock-report | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | erp.line.menu.manual | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | erp.line.postback.erp_cancel | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | erp.line.postback.erp_item | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | erp.line.postback.erp_save | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
-- 真机记录 | erp.line.postback.precheck | 2026-12-16 | 514bc2bac | 三星 LINE | 没测到：要真 LINE 官方号与真机，由主会话排 |
+- 真机记录 | erp.line.postback.erp_cancel | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 卡片【取消】回「已取消」，同一张卡隔 10 秒以上再点照 11-19 回状态；卡片按钮按下后 LINE 立即插入气泡、卡片上移，adb 第二下点不到同一按钮，双击判定改在富菜单 0.8 秒双击验证（第二下 ignored repeat、只回一次） |
+- 真机记录 | erp.line.postback.erp_save | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 卡片【保存】后收单 confirmed、回「录入中」；写进 Express 要测试机 CC 连副本，未测写入 |
+- 真机记录 | erp.line.postback.erp_item | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 识别后先问仓库，点快捷按钮（11:18 那一下送达晚，LINE 补发后照常处理），连续几道同名【新建】按钮各自照常接收 |
+- 真机记录 | erp.line.postback.precheck | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 识别后问「进项税：记入费用 / 抵扣」，点【抵扣】后接着问物料，问完出卡 |
+- 真机记录 | erp.line.menu.manual | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 富菜单「使用手册」→ 分类 → 主题 → 打开 YouTube 视频 |
+- 真机记录 | cowork.line.postback.cowork_save | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 卡片【保存】照常回话：「CC 桌面版不在线，无法读取此账套的科目表」；写进 Express 要测试机 CC 连副本，未测写入 |
+- 真机记录 | cowork.line.postback.cowork_cancel | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 卡片【取消】回「已取消」 |
+- 真机记录 | cowork.line.postback.precheck | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 没测到：出卡前提问要 CC 在线读这本账套的科目表，测试机 CC 连的是线上、Express 窗口已关；这本测试账套之前答过的题都已记住，这次直接出卡 |  |
+- 真机记录 | dms.line.menu.manual | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 富菜单「使用手册」→ 主题 → 打开 YouTube 视频 |
+- 真机记录 | dms.line.stock-report | 2026-12-17 | 8d57cad32 | 三星 SM-A146P · LINE | 通过 | 报表查询 → 库存停放报表 → 全部，照常回「没有可显示的车辆」；副本没有车辆数据，「还有结果」翻页没测到 |
+
+另测（不在地图行里，三星真机、各产品测试栈事件行读回）：
+
+| 场景 | 结果 |
+|---|---|
+| ERP 富菜单「收款录入」间隔 2.25 / 2.16 秒连点三下 | 只回一次「选择公司」；事件 1 done + 2 ignored(repeat) |
+| ERP 再隔 20 秒以上点同一格 | 照常回 |
+| ERP 富菜单「收款录入」0.9 秒双击 | 只回一次；第二下在第一下还没处理完时就到了，记 ignored(repeat) |
+| ERP 富菜单 0.3 秒双击 | LINE 自己只投来一条 |
+| ERP 采购连发两张图 | 两条事件都 done、两张收单都建了（一张出题、一张「排队中」）|
+| ERP 语言缓存 1 小时那份删掉、30 天那份在时点「收款录入」 | 0.53 秒处理完（热缓存 0.52 秒），后台 `refresh_language` 同时跑完、1 小时缓存补回；第一次试是 3.1 秒，复现一次是 0.53 秒，判为偶发 |
+| Cowork 富菜单「采购销售录入」间隔 2.1 / 2.3 秒连点三下，再隔 20 秒点 | 只回一次，20 秒后照常回 |
+| Cowork 连发两张图 | 两条事件都 done，两张都识别；内容相同，按查重只出一张卡 |
+| DMS 富菜单「使用手册」间隔 2.2 / 2.3 秒连点三下，再隔 22 秒点 | 只回一次，22 秒后照常回 |
+| 翻页【继续】（ERP 一次放出超过 5 张卡）| 没测到：真机上造不出一次排队 6 张以上的情形；离线单测与流程覆盖 |
+
+要写进真 Express 才能验的：ERP 卡片保存后的写账结果、Cowork 卡片保存的写账、Cowork 出卡前提问（读科目表）。都要测试机 CC 连着副本、Express 开着。
