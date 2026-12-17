@@ -160,7 +160,7 @@ out = []
 for index, item in enumerate({json.dumps(events, ensure_ascii=False)}):
     kind, value = item[0], item[1]
     uid = item[2] if len(item) > 2 else {COLLECTOR_LINE!r}
-    event = {{"type": "postback" if kind == "postback" else "message", "webhookEventId": "flowevt%d%d" % (int(time.time()), index),
+    event = {{"type": "postback" if kind in ("postback", "pick") else "message", "webhookEventId": "flowevt%d%d" % (int(time.time()), index),
               "replyToken": "flow-token-%d" % index, "source": {{"type": "user", "userId": uid}}, "timestamp": int(time.time() * 1000)}}
     if kind == "postback":
         event["postback"] = {{"data": value}}
