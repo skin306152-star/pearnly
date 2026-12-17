@@ -18,6 +18,7 @@ import frappe
 
 from pearnly_core.assistant import guided as assistant_guided
 from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push import service_vat, stock_acc_group
 from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.preflight import ExpressContext
@@ -253,6 +254,8 @@ def prepare(doc, company_row, ensure_masters):
         # 主档读过、却没有对方资料：只有太旧的 CC 桌面版才这样（再读也不会有），请更新；主档还没读过照等主档（12-14 审查）
         return {"hold": contracts.MASTERS_UPDATE if data else book_match.masters_hold(book), "book": book}
     if decision["needed"]:
+        # 每题说清哪张票、哪一行、问什么、管多久（共用层一处算，提问重做 12-16）；ERP 的原件就在单据页上，不另给地址
+        decision["needed"] = question_context.with_context(decision["needed"], pages[0]["fields"], doc["direction"])
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}
     config["choices"] = decision["applied"]

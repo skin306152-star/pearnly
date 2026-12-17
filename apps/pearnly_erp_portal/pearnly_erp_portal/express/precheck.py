@@ -276,7 +276,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
     item = {"kind": kind, "subject": subject, "label": str(raw.get("label") or ""), "value": value, "source": source,
             "direction": _direction(doctype, body, raw),
             # 同税号几个对方档（12-14 每批必选）：答案记在这张票自己的键上
-            **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {})}
+            **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {}),
+            **({"context": raw["context"]} if raw.get("context") else {})}  # 哪张票、哪一行、问什么、管多久（提问重做 12-16）
     chosen = next((row for row in rows if row["code"] == value), None) if value else None
     if chosen:
         item["value_label"] = chosen.get("name") or ""

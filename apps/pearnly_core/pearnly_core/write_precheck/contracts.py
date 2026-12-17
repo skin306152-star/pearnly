@@ -216,7 +216,26 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
     when = raw.get("when")
     if when is not None:
         item["when"] = _when(when)
+    context = _context(raw.get("context"))
+    if context:
+        item["context"] = context
     return item
+
+
+def _context(raw) -> Optional[Dict[str, Any]]:
+    """题目上下文（`express_rules.push.question_context`，提问重做 12-16）：哪张票、哪一行、问什么、管多久。只留已知的几格、截长。"""
+    if not isinstance(raw, Mapping):
+        return None
+    doc = raw.get("doc") if isinstance(raw.get("doc"), Mapping) else {}
+    line = raw.get("line") if isinstance(raw.get("line"), Mapping) else None
+    out: Dict[str, Any] = {"doc": {key: _text(doc.get(key), 300 if key == "original" else 140)
+                                   for key in ("number", "party", "direction", "original") if doc.get(key)},
+                           "ask": _text(raw.get("ask"), 40), "scope": _text(raw.get("scope"), 20)}
+    if line:
+        out["line"] = {"name": _text(line.get("name"), LABEL_MAX), "qty": _text(line.get("qty"), 30),
+                       "price": _text(line.get("price"), 30), "row": int(line.get("row") or 0),
+                       "same_name": int(line.get("same_name") or 0)}
+    return out
 
 
 def entry_number(entry, typed) -> Optional[str]:
@@ -384,6 +403,14 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         chosen["docs"] = docs_of
         # 这一项涉及的单号（题目上写，看得出问的是哪张：12-04 真机代录开始卡「明细 · 对方」看不出是哪张旧单）
         chosen["refs"] = [refs[doc_id] for doc_id in docs_of if refs.get(doc_id)]
+        if len(docs_of) > 1 and chosen.get("context"):
+            # 几张票并成一题：单号看 ``refs``，各张的数量单价不同，只留品名（提问重做 12-16）
+            context = dict(chosen["context"])
+            kept = ("party", "direction") if context.get("scope") in ("party", "batch") else ("direction",)  # 按账套记的几张对方不一定同
+            context["doc"] = {key: value for key, value in context.get("doc", {}).items() if key in kept}
+            if context.get("line"):
+                context["line"] = {"name": context["line"].get("name", "")}
+            chosen["context"] = context
         chosen.setdefault("label", "")
         if not chosen["label"]:
             chosen["label"] = next((c["label"] for c in candidates if c["label"]), "")

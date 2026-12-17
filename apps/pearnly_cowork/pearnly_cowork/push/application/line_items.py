@@ -36,9 +36,14 @@ def rows(history) -> list:
         return []
     needed = view.get("needed") or []
     # 每行带推荐（``preselect``：`service._choices` 经共用分派给的，同卡片存货对照题；LINE 把推荐按钮排第一，12-04）
+    # 提问重做（12-16）：没声明过账类型的行（``non_stock``，两个方向都问）；「记费用」只给进项（``expense``）；每行带票面数量单价、
+    # 管多久（``scope``，按这家对方记），LINE 照摆、不预选
     found = [{"kind": "item", "subject": item["subject"], "label": str(item.get("label") or "")[:50],
-              "preselect": str((item.get("preselect") or {}).get("value") or "")}
-             for item in needed if item.get("kind") == "item" and item.get("expense")]
+              "preselect": str((item.get("preselect") or {}).get("value") or ""), "expense": bool(item.get("expense")),
+              "line": _line_text((item.get("context") or {}).get("line")),
+              "scope": str((item.get("context") or {}).get("scope") or ""),
+              "direction": str(((item.get("context") or {}).get("doc") or {}).get("direction") or "")}
+             for item in needed if item.get("kind") == "item" and (item.get("non_stock") or item.get("expense"))]
     location = next((item for item in needed if item.get("kind") == "location"), None)
     if found and location:
         # 多仓不推荐默认仓（用户 12-04「都不推荐默认仓」）：照账套里的顺序列，不把主仓排第一
@@ -47,6 +52,17 @@ def rows(history) -> list:
                       "options": [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
                                   for row in options if row.get("code")]})
     return found
+
+
+def _line_text(line) -> str:
+    """一行的「数量 × 单价」（票面原样的数，单价两位小数）；缺一个就不写。"""
+    if not isinstance(line, dict) or not line.get("qty") or not line.get("price"):
+        return ""
+    try:
+        price = f"{float(line['price']):,.2f}"
+    except (TypeError, ValueError):
+        price = str(line["price"])
+    return f"{str(line['qty']).strip()} × {price}"
 
 
 def title(history) -> str:
