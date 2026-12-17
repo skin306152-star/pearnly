@@ -119,9 +119,10 @@ class QuestionContext(unittest.TestCase):
         self.assertEqual(qc.why_key(line, fields, "purchase"), "choice.why.account_line")
         whole = {"kind": "account", "subject": choices.supplier_subject("purchase", "0105555000011", "ร้าน ก"), "label": "ร้าน ก"}
         self.assertEqual(qc.why_key(whole, fields, "purchase"), "choice.why.account_party")
-        for kind in ("payment", "vat", "service_vat", "detail", "location", "department", "receipt", "refund"):
+        for kind in ("payment", "vat", "service_vat", "detail", "location", "receipt", "refund"):
             self.assertEqual(qc.why_key({"kind": kind}, {}, "purchase"), f"choice.why.{kind}")
         self.assertEqual(qc.why_key({"kind": "mrerp_menu"}, {}, "purchase"), "")
+        self.assertEqual(qc.why_key({"kind": "department"}, {}, "purchase"), "")  # 部门不加描述句（用户 12-17）
 
     def test_erp_naming_switches_the_sentence_and_every_key_is_in_the_glossary(self):
         context = {"ask": "item", "why": "choice.why.item_expense"}
@@ -132,7 +133,7 @@ class QuestionContext(unittest.TestCase):
         keys = {line.rsplit("\t", 1)[-1] for line in glossary.splitlines() if line.count("\t") >= 4}
         wanted = {f"choice.why.{name}" for name in ("item", "item_expense", "erp_item", "erp_item_expense", "erp_intake",
                                                     "account_line", "account_party", "account_revenue", "payment", "vat",
-                                                    "service_vat", "detail", "location", "department", "receipt", "refund")}
+                                                    "service_vat", "detail", "location", "receipt", "refund")}
         wanted |= {f"choice.why.{who}_{reason}" for who in ("customer", "supplier") for reason in ("several", "branch", "similar")}
         self.assertEqual(wanted - keys, set())
         self.assertIn("choice.manyTitle", keys)

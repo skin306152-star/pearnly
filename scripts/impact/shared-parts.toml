@@ -129,6 +129,15 @@ search = ["apps/**/*.js", "apps/**/*.html"]
 entries = ["erp.purchase.viewer", "erp.sales.viewer", "cowork.intake.viewer", "erp.page.purchase", "erp.page.sales", "erp.detail.sales.draft", "erp.detail.sales.submitted", "erp.detail.sales.void", "erp.detail.purchase.draft", "erp.detail.purchase.submitted", "erp.detail.purchase.void", "erp.page.collections"]
 
 [[part]]
+id = "choice-dialog"
+name = "要人选的题的网页弹窗（Cowork 与 ERP 同一份排法：描述句标题、单号与对方、题名、分节、原件）"
+paths = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js"]
+markers = [".choice_dialog."]
+search = ["apps/**/*.js", "apps/**/*.html"]
+entries = ["cowork.page.intake", "cowork.express.push", "erp.page.purchase", "erp.page.sales", "erp.detail.purchase.draft", "erp.detail.purchase.submitted", "erp.detail.sales.draft", "erp.detail.sales.submitted", "erp.page.pos-receipts", "erp.detail.stock-in.submitted"]
+not_entries = { "apps/pearnly_core/pearnly_core/hooks.py" = "加载声明" }
+
+[[part]]
 id = "erp-entry-choice"
 name = "ERP 单据对方 / 物料选择"
 paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/entry-choice.js"]

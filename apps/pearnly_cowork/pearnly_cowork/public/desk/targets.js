@@ -396,51 +396,12 @@
 	// 服务品进项税口径（12-04 起复核页也问：不问 CC 桌面版写赊购单时拒写 SERVICE_VAT_BASIS_CHOICE）
 	const CHOICE_VALUES = {payment: ["cash", "credit"], vat: ["claim", "expense"], service_vat: ["accrual", "cash_basis"]};
 
-	/* ── 题目说清楚（提问重做 12-16）：每题带服务端共用层算好的 ``context``（`express_rules.push.question_context`）——
-	 * 哪张票（单号 · 对方 · 原件）、哪一行（数量 × 单价）、问什么（题名「选择商品 / 客户 / 供应商…」）、管多久（仅此张 / 本次提交 /
-	 * 此客户或此供应商 / 此账套）。这里只用原生字段摆出来，不拼说明句。旧回包没有 ``context`` 的照旧显示。 */
-	const ASK_KEYS = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.item",
-		account: "choice.ask.account", payment: "choice.ask.payment", location: "choice.ask.location",
-		department: "choice.ask.department", receipt: "choice.ask.receipt"};
-	const scope_text = context => {
-		const scope = context?.scope;
-		if (scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");
-		return ["ticket", "batch", "book"].includes(scope) ? __(`choice.scope.${scope}`) : "";
-	};
-	const amount_text = value => (value === "" || value == null || Number.isNaN(Number(value)) ? String(value ?? "")
-		: format_number(Number(value), null, 2));
-	const line_text = line => (line?.qty && line?.price ? `${String(line.qty).trim()} × ${amount_text(line.price)}` : "");
-	/** 弹窗顶部：这张票的单号、对方（只读，官方字段）；原件在弹窗底部的次要操作按钮。 */
-	const ticket_head = doc => (doc ? [
-		{fieldtype: "Data", fieldname: "ticket_no", label: __("intake.field.docNo"), read_only: 1, default: doc.number || ""},
-		{fieldtype: "Column Break"},
-		{fieldtype: "Data", fieldname: "ticket_party", label: __(doc.direction === "sales" ? "choice.ctx.customer" : "choice.ctx.supplier"),
-			read_only: 1, default: doc.party || ""},
-		{fieldtype: "Section Break"},
-	] : []);
-
-	/** 按描述句分组（``context.why``，共用层 `question_context.why_key`），保持出现顺序；旧回包没有描述句的归一组、不写节标题。 */
-	function choice_groups(items) {
-		const groups = [];
-		for (const item of items) {
-			const key = item.context?.why || "";
-			let group = groups.find(row => row.key === key);
-			if (!group) groups.push(group = {key, title: key ? __(key) : "", items: []});
-			group.items.push(item);
-		}
-		return groups;
-	}
-	const choice_title = (groups, count, fallback) => (groups.length > 1 ? __("choice.manyTitle", [count])
-		: groups[0]?.title || fallback);
-
+	/* 题目说清楚（提问重做 12-16 / 12-17）：标题、顶部单号与对方、题名、分节、原件按共用排法（`pearnly_core/public/desk/choice-dialog.js`，
+	 * ERP 同一份）；这里只给每题的选项。 */
 	function choice_field(item, index, view) {
 		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）；有上下文时题名直说「选择客户 / 选择商品…」
 		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
-		const ask = ASK_KEYS[item.context?.ask || kind];
-		const shown = item.context?.ask && item.kind === "party" ? "" : item.label;  // 对方名已在顶部，对方档题不再写一遍
-		// 数量 × 单价与管多久写在题名同一行（字段说明在这版 Desk 里收成 ⓘ 悬浮，看不见）
-		const label = [ask ? __(ask) : __(`cowork.choice.${kind}`), shown, line_text(item.context?.line), scope_text(item.context)]
-			.filter(Boolean).join(" · ");
+		const label = p.choice_dialog.label(item) || [__(`cowork.choice.${kind}`), item.label].filter(Boolean).join(" · ");
 		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
@@ -507,13 +468,8 @@
 		return new Promise(resolve => {
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
-			const several = needed.filter(item => item.context?.scope === "batch" || item.record_subject);
-			const groups = choice_groups([...several, ...needed.filter(item => !several.includes(item))]);
-			const field = item => choice_field(item, needed.indexOf(item), view);
-			const fields = [...ticket_head(needed.find(item => item.context?.doc)?.context?.doc),
-				...groups.flatMap(group => [...(groups.length > 1 ? [{fieldtype: "Section Break", label: group.title}] : []),
-					...group.items.map(field)])];
-			const d = p.dialog(choice_title(groups, needed.length, __("cowork.choice.title")), fields,
+			const fields = p.choice_dialog.fields(needed, (item, index) => choice_field(item, index, view));
+			const d = p.dialog(p.choice_dialog.title(needed, __("cowork.choice.title")), fields,
 				__("Save"), async values => {
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""}));
@@ -522,12 +478,7 @@
 					resolve(true);
 					d.hide();
 				});
-			// 原件：弹窗底部官方的次要操作按钮（与「保存」同一行，不和表单行错位，用户 12-17），新标签页开原件第一页
-			const original = needed.find(item => item.context?.doc?.original)?.context?.doc?.original;
-			if (original) {
-				d.set_secondary_action_label(__("intake.nav.original"));
-				d.set_secondary_action(() => window.open(original, "_blank", "noopener"));
-			}
+			p.choice_dialog.original(d, needed);  // 原件：底部与「保存」同一行，新标签页开原件第一页（用户 12-17）
 			d.onhide = () => { closed?.(); resolve(false); };  // 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）
 		});
 	}

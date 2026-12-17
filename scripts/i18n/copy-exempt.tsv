@@ -44,3 +44,15 @@ assistant:OPERATOR.placeholder	R-TALK	这次要处理哪些单据？	代录工�
 assistant:OPERATOR.state.attention	R-TALK	需要你处理	代录任务状态，主会话定稿用词（同 Claude 的 Needs you，10-27 任务书）
 assistant:ASK.recommended	R-PAREN	{x} (推荐)	用户 11-05 要求提问卡片 1:1 照 Claude Code 原生卡片，推荐项名后带 (推荐)
 pearnly_dms:dms.card.qa.TXT_ASK_MANUYEAR	R-PAREN	该车型缺少生产年份，请输入（例如：2026）	用户 12-11 在主会话定稿问年份句：括号里给年份示例（泰文写佛历 2569），员工照例子输入，见 docs/work/2026-12-11-dms-manuyear-snapshot-width.md
+pearnly_core:choice.manyTitle	R-TALK	这张票有 {0} 项需要选择	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.customer_several	R-TALK	此税号在账套里有多个客户档案，请选择这张票对应的档案。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.supplier_several	R-TALK	此税号在账套里有多个供应商档案，请选择这张票对应的档案。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.account_line	R-TALK	这一行费用还没有对应的科目，请选择记入的科目。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.account_party	R-TALK	这家供应商的费用还没有对应的科目，请选择记入的科目。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.account_revenue	R-TALK	此账套还没有记过收入科目，请选择销售记入的科目。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.detail	R-TALK	票面明细与合计对不上，请选择只记金额或不入账。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.location	R-TALK	此账套有多个仓库，请选择这一行商品的仓库。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.receipt	R-TALK	这种收款方式还没有对应的收款科目，请选择。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.refund	R-TALK	此账套还没有记过销货退回科目，请选择。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.service_vat	R-TALK	这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+pearnly_core:choice.why.vat	R-TALK	这张小票印有税额，请选择抵扣进项税或记入费用。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节

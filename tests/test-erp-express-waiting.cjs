@@ -22,8 +22,11 @@ function boot(info) {
     success() {},
   };
   const chain = {on() { return chain; }};
-  vm.runInNewContext(transactions, {frappe: {pearnly: p, boot: {}, realtime: null, datetime: {}}, __,
-    $: () => chain, document: {}, window: {}, flt: Number, URLSearchParams, console});
+  // 弹窗排法是共用层那一份（Cowork 与 ERP 同用，提问重做 12-17）：先在同一个替身里跑它
+  const context = vm.createContext({frappe: {pearnly: p, boot: {}, realtime: null, datetime: {}}, __,
+    $: () => chain, document: {}, window: {}, flt: Number, URLSearchParams, console, format_number: value => Number(value).toFixed(2)});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js'), 'utf8'), context);
+  vm.runInContext(transactions, context);
   return {p, dialogs};
 }
 
