@@ -22,6 +22,7 @@
 - 新存货：行上的码 / 品名认不出 Express 的库存品就停下（``STOCK_ITEM_NOT_FOUND``）；人在 ERP 里选了新建的行（``new_ok``，载荷 15，
   多仓闭环 P3x）在写前备份里建 0 余额存货再写（``create_new_items``，与采购 / 销售同一个建档）。账套不允许负库存时减少的行先核结存
   （``stock_guard``，口径同销货）；要新建的行在减少（领用、盘亏）而账套不许负库存，建档前就停（``new_item_shortages``，主会话 11-01 定）。
+  新建行可带「允许负库存」``negallow``（空 / Y / N，载荷 25，12-17）：建档照写，物料级盖过账套（Y 不停、N 照停）。
 
 照写（12-03 用户定「Express 开着窗口也照写」）：全部要动的行先记进记录器（``shared_write.Recorder``），一次交 runner 共享写（与 Express
 同一套锁、索引随写随更）；写完读回单头、明细、凭证、各仓结存，不符按撤销日志撤回。不整表备份、不独占重建索引。
@@ -57,6 +58,7 @@ from . import stock_template
 from . import stock_sale
 from . import stock_units
 from .consistency import account_company_matches
+from .guided_keys import NEGALLOW_VALUES
 from .dbf_writer import (
     ERR_ACCOUNT_DIR,
     ERR_COMPANY,
@@ -125,6 +127,8 @@ def _validate_common(payload: Dict[str, Any]) -> Optional[str]:
             return f"line {index} has neither code nor name"
         if _dec(item.get("unit_cost")) < 0:
             return f"line {index} unit_cost is negative"
+        if str(item.get("negallow") or "").strip().upper() not in NEGALLOW_VALUES:
+            return f"line {index}: negallow must be empty, Y or N"
     return None
 
 
@@ -509,12 +513,21 @@ def _creatable(item) -> bool:
     return item.get("new_ok") is True and not str(item.get("code") or "").strip()
 
 
+def _negallow(item) -> str:
+    return str(item.get("negallow") or "").strip().upper()
+
+
 def new_item_shortages(account_dir, items, found, reduces, header_loc="") -> List[Dict[str, Any]]:
     """要新建的行（``found`` 里留空）里减少库存的（``reduces(item)``）：账套不许负库存时，新建的存货结存是 0，写下去必成负数，建档前
     就停，原因同结存核对（``stock_guard.message``）；允许负库存的账套照建照写（主会话 11-01：账套设了不许负库存，就不能替它写成负数）。
-    （建档本身照采购 / 销售「允许负库存」留空 = 跟账套，11-12；这里按账套的设置判。）"""
+    （建档本身照采购 / 销售：行上没给「允许负库存」留空 = 跟账套，11-12；给了照写、按它判，12-17。）"""
     pending = [item for item, match in zip(items, found) if match is None and reduces(item)]
-    if not pending or stock_guard.negative_allowed(account_dir):
+    if not pending:
+        return []
+    book_ok = stock_guard.negative_allowed(account_dir)
+    # 行上给了这件新存货的「允许负库存」（``negallow``，载荷 25）：物料级盖过账套，同销货（``stock_guard``）——Y 照建照写，N 照样停
+    pending = [item for item in pending if _negallow(item) != "Y" and (_negallow(item) == "N" or not book_ok)]
+    if not pending:
         return []
     return [{"stkcod": str(item.get("name") or "").strip(), "loccod": str(item.get("loccod") or header_loc or "").strip(),
              "need": abs(_dec(item.get("qty"))), "have": Decimal(0)} for item in pending]
@@ -530,7 +543,8 @@ def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Rec
         if found[index] is None:
             try:
                 made = product_master.ensure_stock_item(account_dir, str(item.get("name") or ""), userid=userid,
-                                                        unit=str(item.get("unit") or ""), acccod=acccod, rec=rec)
+                                                        unit=str(item.get("unit") or ""), acccod=acccod,
+                                                        negallow=_negallow(item), rec=rec)
             except stock_template.InventoryAccountUnfit as exc:
                 raise _WriteError(str(exc), stock_template.ERR_STOCK_GROUP) from exc
             found[index] = stock_sale.find_stock_item(account_dir, "", made.stkcod)

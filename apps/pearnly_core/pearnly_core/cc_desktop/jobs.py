@@ -25,7 +25,7 @@ from frappe import _
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts
-from pearnly_core.express_rules.push import wire_location
+from pearnly_core.express_rules.push import new_item_negallow, wire_location
 
 JOB = documents.JOB
 OPEN = ("queued", "leased")
@@ -536,12 +536,23 @@ def lease(context, body) -> dict:
 # ── 电脑回报 ───────────────────────────────────────────────────────────────────
 
 
-def _verify(meta):
+def _verify(meta, payload=None):
+    """CC 桌面版回的推后核对 ``verify``；另拿回执新建的物料行比载荷要的「允许负库存」（`new_item_negallow.mark_verify`，12-17）。"""
     verify = (meta or {}).get("verify") if isinstance(meta, dict) else None
     if not isinstance(verify, dict):
         return "", ""
+    verify = new_item_negallow.mark_verify(verify, payload, report_rules.sanitize_new_masters(
+        meta.get(report_rules.NEW_MASTERS_META)))
     state = str(verify.get("state") or "")[:20]
     return state, json.dumps(verify, ensure_ascii=False, sort_keys=True)[:10000]
+
+
+def _payload_of(doc) -> dict:
+    try:
+        payload = json.loads(doc.payload or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def _reply(doc, stage, replayed=False, wire=None):
@@ -621,7 +632,7 @@ def acknowledge(context, body) -> dict:
     values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "stage": transition.stage,
               "meta_json": _meta_json(_stored_meta(request))}
     if transition.status == "success":
-        state, verify = _verify(request["meta"])
+        state, verify = _verify(request["meta"], _payload_of(doc))
         values.update(status="success", docnum=str(request["express_docnum"] or "")[:40], reason="",
                       verify_state=state, verify_json=verify, written_by_device=context.device,
                       written_at=_now(), route_device=None)
