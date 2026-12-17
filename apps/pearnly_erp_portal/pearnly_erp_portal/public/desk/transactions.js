@@ -305,7 +305,8 @@
 			// 按账套设置整张计税（账套没开逐行 VAT、公司选了整张计税）：税额与收银小票逐行拆出的不同，标明
 			...(info.vat_whole ? [{fieldtype: "Check", fieldname: "vat_whole", label: __("Whole document taxed"),
 				read_only: 1, default: 1}] : []),
-			...needed_fields(info.needed, direction),
+			// 题另起一节：共用排法的顶部单号 / 对方带分栏，不另起会把上面的状态几格挤进左半栏（代码审查 12-17）
+			...(info.needed?.length ? [{fieldtype: "Section Break"}, ...needed_fields(info.needed, direction)] : []),
 			// MR.ERP 结果不明：人去 MR.ERP 看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
 			...(info.can_check ? [
 				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
@@ -325,7 +326,8 @@
 		const action = info.can_answer ? __("Save") : info.can_check ? __("mrerp.unknown.check")
 			: info.can_retry ? __("Retry") : __("Close");
 		// 标题 = 描述句，同提交前那个弹窗（用户 12-17）；没有要答的题照旧「Express」
-		const shown = p.dialog(mrerp_ledger ? "MR.ERP" : p.choice_dialog.title(info.needed || [], __("Express")), fields, action,
+		const shown = p.dialog(mrerp_ledger ? "MR.ERP" : info.can_answer ? p.choice_dialog.title(info.needed, __("Express")) : __("Express"),
+			fields, action,
 			async (values, dialog) => {
 			if (info.can_answer) {
 				await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
