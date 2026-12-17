@@ -142,11 +142,14 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
             </span>
           </span>
         </CollapsibleTrigger>
-        {state !== "connected" && state !== "connecting" && (
-          <Button variant="outline" disabled={busy} onClick={() => setOpen(true)} data-slot="cc-cloud-express-connect">
-            {st.connect}
-          </Button>
-        )}
+        {/* 行上的动作按钮：同本地 Express 一行（.cc-settings-actions，窄屏换到行名下一行） */}
+        <div className="cc-settings-actions" data-slot="cc-cloud-express-actions">
+          {state !== "connected" && state !== "connecting" && (
+            <Button variant="outline" disabled={busy} onClick={() => setOpen(true)} data-slot="cc-cloud-express-connect">
+              {st.connect}
+            </Button>
+          )}
+        </div>
         {link && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

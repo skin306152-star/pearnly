@@ -3035,6 +3035,10 @@ class CompanyMasterSourceTests(unittest.TestCase):
         css = read("globals.css")
         self.assertIn("--cc-settings-indent: calc(3 * var(--cc-settings-step));", css)
         self.assertIn("padding-inline-start: calc(var(--cc-settings-indent) + 3 * var(--cc-settings-step));", css)
+        # 用户 12-17 375 宽：行上的动作按钮窄屏换到行名下一行（本地 / 云端同一组 .cc-settings-actions），不压住行名
+        self.assertIn('<div className="cc-settings-actions" data-slot="cc-local-express-actions">', local)
+        self.assertIn('<div className="cc-settings-actions" data-slot="cc-cloud-express-actions">', read("components/cloud-express.tsx"))
+        self.assertIn(".cc-settings-row > .cc-settings-actions { order: 3; flex-basis: 100%; padding-inline-start: calc(2 * var(--cc-settings-step)); }", css)
         cloud = read("components/cloud-express.tsx")
         self.assertIn("<Collapsible open={open_ && shown.length > 0} onOpenChange={setOpen_}>", cloud)
         self.assertIn('const shown = state === "connected" ? places : [];', cloud)

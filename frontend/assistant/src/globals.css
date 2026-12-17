@@ -1461,6 +1461,14 @@
     border-bottom: var(--cc-hairline) solid var(--cc-line);
     color: var(--muted-foreground); font-size: var(--cc-text-caption);
   }
+  /* 行上的动作按钮（本地 / 云端 Express 一行，settings.tsx / cloud-express.tsx）：宽时排在行名右边；窄屏（同 768 断点）整组换到
+     行名下一行、从行名文字起排，「···」仍在第一行贴右，不压住行名（用户 12-17 375 宽「重新查找 / 添加文件夹…」盖住「本地 Express」） */
+  .cc-settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cc-space-8); }
+  .cc-settings-actions:empty { display: none; }
+  @media (width < 768px) {
+    .cc-settings-row:has(> .cc-settings-actions:not(:empty)) { flex-wrap: wrap; row-gap: var(--cc-space-8); }
+    .cc-settings-row > .cc-settings-actions { order: 3; flex-basis: 100%; padding-inline-start: calc(2 * var(--cc-settings-step)); }
+  }
   .cc-settings-row[data-field] { flex-wrap: wrap; justify-content: space-between; column-gap: var(--cc-space-24); row-gap: var(--cc-space-8); }
   /* 「云端 Express」行下面的配对块（cloud-express.tsx 的 CloudPairing）：命令框占满行宽、框内换行（长命令不撑破设置窗，375 宽也不横向滚动），
      下边细线同一行 */

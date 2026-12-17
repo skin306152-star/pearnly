@@ -497,20 +497,23 @@ export function Connections({ api }: { api: Desktop }) {
           {/* 成员的密钥被服务端说不再用（device_state，多台电脑 ADR-021）：对话页已自动重新登记过一次；没成的在这里看到原因
               （被另一台电脑认领 = 现有「已在另一台电脑连接」）、点「重试」再登记。这台电脑被「电脑」列表移除过（登记回 removed）：
               写「电脑已移除」，点「连接」才作为新电脑回来（第 6 批审查第 2、8 条） */}
-        {main && relink && (
-          <LinkAction link={linkState} deviceState={main.device_state} onConnect={connect} onDownload={download} disabled={!!busy} />
-        )}
-          {!main && !elsewhere && <LinkAction link={linkState} onConnect={connect} onDownload={download} disabled={!!busy} />}
-          {showExpress && (
-            <>
-              <button type="button" className="cc-btn" disabled={!!busy || detecting} onClick={() => void run("scan", "rescan")}>
-                {st.findAgain}
-              </button>
-              <button type="button" className="cc-btn" disabled={!!busy} onClick={() => void pickRoots()}>
-                {busy === "add" ? st.scanning : placesFeature ? st.addFolder : st.change}
-              </button>
-            </>
-          )}
+          {/* 行上的动作按钮（.cc-settings-actions，云端 Express 一行同一套）：窄屏换到行名下一行，不压住行名（用户 12-17 375 宽） */}
+          <div className="cc-settings-actions" data-slot="cc-local-express-actions">
+            {main && relink && (
+              <LinkAction link={linkState} deviceState={main.device_state} onConnect={connect} onDownload={download} disabled={!!busy} />
+            )}
+            {!main && !elsewhere && <LinkAction link={linkState} onConnect={connect} onDownload={download} disabled={!!busy} />}
+            {showExpress && (
+              <>
+                <button type="button" className="cc-btn" disabled={!!busy || detecting} onClick={() => void run("scan", "rescan")}>
+                  {st.findAgain}
+                </button>
+                <button type="button" className="cc-btn" disabled={!!busy} onClick={() => void pickRoots()}>
+                  {busy === "add" ? st.scanning : placesFeature ? st.addFolder : st.change}
+                </button>
+              </>
+            )}
+          </div>
           {main && (
           <DropdownMenu.Root onOpenChange={(o) => o && setError("")}>
               <DropdownMenu.Trigger
