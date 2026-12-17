@@ -686,9 +686,9 @@ def original_url(doc) -> str:
     """这张票原件第一页的地址（Cowork 自己的私有文件服务 `files.api.page`，同复核页预览）；不是实体页的票没有，回空。"""
     from urllib.parse import urlencode
 
-    if not doc.get("source_file") or doc.get("source_reference_kind") != "physical_page":
+    if not getattr(doc, "source_file", None) or getattr(doc, "source_reference_kind", None) != "physical_page":
         return ""
-    raw = doc.get("source_page_indices")
+    raw = getattr(doc, "source_page_indices", None)
     try:
         found = json.loads(raw) if isinstance(raw, str) else raw
     except ValueError:
