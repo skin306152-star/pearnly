@@ -95,10 +95,10 @@ FALLBACK_SUBJECT = "uncovered"
 
 
 def _blank_template(book) -> bool:
-    """Express 安装自带的空白模板账套（数据文件夹 ``DAT``，名「Z.ข้อมูลเปล่า…」）：服务商开新公司用，不能当默认去写（11-28 真机：
-    云端 Z1 与 DAT 同税号同分店同年度，默认落到 DAT）。"""
-    path = str(book.get("path") or "").rstrip("\\/")
-    return path.replace("/", "\\").rsplit("\\", 1)[-1].upper() == "DAT"
+    """Express 安装自带的空白模板账套：不能当默认去写（判据只在共用 `account_match.blank_template` 一处）。"""
+    from pearnly_core.express_rules.targets import account_match
+
+    return account_match.blank_template(book.get("path"))
 
 
 def _covering(ref, period):

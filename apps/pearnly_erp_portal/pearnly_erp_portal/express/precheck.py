@@ -968,9 +968,10 @@ def _book_of(doctype, name, company):
     账套（建单时记的，`conversation.recorded`）；否则记过的（``ledger_book``）就是它，没记按单据日期选（同写入，`target.pick`；
     同期几份时按选过的或今天该写的）。"""
     company_row = push._company(company)
-    row = frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from", DATES[doctype]], as_dict=True) or {}
-    # 本对话账套 → 单上记的本对话账套（同写账准备 `conversation.wanted_for`）
-    wanted = conversation.wanted_for(company_row, conversation.recorded(row)) if company_row else None
+    row = frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from", DATES[doctype], *push.TASK_FIELD.get(doctype, ())],
+                              as_dict=True) or {}
+    # 本对话账套 → 单上记的本对话账套 / 代录任务那段对话的账套（同写账准备 `conversation.wanted_for` + `recorded_for`）
+    wanted = conversation.wanted_for(company_row, conversation.recorded_for(row, company_row)) if company_row else None
     if wanted is not None:
         return "" if wanted == conversation.NO_LEDGER else wanted
     if row.get("ledger_book"):  # 准备停下时记的那本（按日期选出、要问的项按它出）
