@@ -427,12 +427,12 @@
 		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
 		const ask = ASK_KEYS[item.context?.ask || kind];
 		const shown = item.context?.ask && item.kind === "party" ? "" : item.label;  // 对方名已在顶部，对方档题不再写一遍
-		const label = [ask ? __(ask) : __(`cowork.choice.${kind}`), shown].filter(Boolean).join(" · ");
-		const description = [line_text(item.context?.line), scope_text(item.context)].filter(Boolean).join(" · ");
+		// 数量 × 单价与管多久写在题名同一行（字段说明在这版 Desk 里收成 ⓘ 悬浮，看不见）
+		const label = [ask ? __(ask) : __(`cowork.choice.${kind}`), shown, line_text(item.context?.line), scope_text(item.context)]
+			.filter(Boolean).join(" · ");
 		// 默认值：写账规则给的当前值优先（同以前）；没有时用写账前置判定卡同一份预选（服务端共用分派 `preselect.propose` 给每题的
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
-		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined,
-			...(description ? {description} : {})};
+		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
 		if (item.kind === "party") {
 			// 规则已带「新建」的（疑似重复的对方档题：已有档在前、末尾新建）不再加第二个（12-05 真机 LINE / 复核页两个「新建」）
 			return {...base, fieldtype: "Select", options: [...(item.options || []).filter(row => row.code !== NEW_CHOICE).map(row => ({value: row.code,
