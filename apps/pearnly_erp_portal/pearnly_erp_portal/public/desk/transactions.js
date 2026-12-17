@@ -170,7 +170,7 @@
 	/* 题目说清楚（提问重做 12-16）：服务端共用层给每题的 ``context``（哪张票、哪一行、问什么、管多久，
 	 * `express_rules.push.question_context`）用原生字段摆出来：顶部只读单号与对方，题名「选择物料 / 客户 / 供应商…」，
 	 * 说明写品名、数量 × 单价与管多久。ERP 的原件在单据页上，不另放按钮。没有 ``context`` 的照旧。 */
-	const ASK_KEYS = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.erp_item",
+	const ASK_KEYS = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.erp_item", erp_item: "choice.ask.erp_item",
 		account: "choice.ask.account", payment: "choice.ask.payment", location: "choice.ask.location",
 		department: "choice.ask.department", receipt: "choice.ask.receipt"};
 	const scope_text = context => {
