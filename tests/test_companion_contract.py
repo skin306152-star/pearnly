@@ -925,12 +925,13 @@ class NewMastersReachTheCatalog(unittest.TestCase):
 
         source = (COMPANION / "new_masters.py").read_text(encoding="utf-8")
         party = re.search(r'def party_row.*?return (\{.*?\})\n', source, re.S).group(1)
-        product = re.search(r'def product_row.*?return (\{.*?\})\n', source, re.S).group(1)
+        product = re.search(r'def product_row.*?out = (\{.*?\})\n.*?return out\n', source, re.S).group(0)
         party_keys = set(re.findall(r'"(\w+)":', party))
-        product_keys = set(re.findall(r'"(\w+)":', product)) - {"STKCOD", "STKDES", "STKTYP"}
+        product_keys = (set(re.findall(r'"(\w+)":', product)) | set(re.findall(r'out\["(\w+)"\] =', product))) \
+            - {"STKCOD", "STKDES", "STKTYP", "NEGALLOW", "stock"}
         self.assertEqual(party_keys, {"code", "name", "tax_id", "branch"})
         self.assertLessEqual(party_keys, set(report_rules.SUPPLIER_KEYS) & set(report_rules.CUSTOMER_KEYS))
-        self.assertEqual(product_keys, set(report_rules.PRODUCT_KEYS))
+        self.assertEqual(product_keys, set(report_rules.NEW_MASTER_PRODUCT_KEYS))  # 12-17 起另带库存品的 negallow
         # 与定时读回的同一种行：分店同一个归一函数，物料库存 / 非库存同一个判据
         probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
         self.assertIn('S.orgnum_to_branch5(_gv(r, "ORGNUM"))', probe)
@@ -1109,6 +1110,14 @@ class Release1122Edges(unittest.TestCase):
         snapshot = (self.ERP / "collection" / "snapshot.py").read_text(encoding="utf-8")
         self.assertIn('params["offsets"] = True', snapshot)
         self.assertIn("offsets=False", snapshot)  # 够得到的都旧时退回不带的那种
+
+    def test_new_stock_item_negallow_on_stock_entries_is_one_version_on_both_sides(self):
+        """库存单新建存货带「允许负库存」（12-17）：服务端 ``stock_entry`` 盖 25，两端同号、CC 桌面版收并在建档时照写。"""
+        server = number_constants(self.ERP / "express" / "stock_entry.py",
+                                  ("STOCK_NEGALLOW_PAYLOAD_VERSION",))["STOCK_NEGALLOW_PAYLOAD_VERSION"]
+        self.assertEqual(_literal(COMPANION / "payload_contract.py", "STOCK_NEGALLOW_PAYLOAD_VERSION"), server)
+        self.assertIn(server, _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS"))
+        self.assertIn("negallow=_negallow(item)", (COMPANION / "dbf_stock.py").read_text(encoding="utf-8"))
 
     def test_no_department_is_one_key_and_one_version_on_both_sides(self):
         """Cowork 按批预选部门（12-15）：「不记部门」载荷键 ``depcod_none`` 盖 24，两端同号、CC 桌面版收；部门用法上报

@@ -4032,6 +4032,21 @@ class StockEntries(Base):
             self.assertEqual(payload["items"][0]["code"], "ICE-02")
             self.assertNotIn("new_ok", payload["items"][0])
 
+    def test_a_new_item_carries_the_allow_negative_stock_answer_and_the_payload_goes_to_25(self):
+        """12-17：选新建的行，这件商品答过「允许负库存」就带 ``negallow``、载荷盖 25；没答（默认跟账套）不带键、照旧 15。"""
+        key = self.computer([book()])[0]
+        self.masters(key)
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        choices.remember(COMPANY["name"], "negallow", "stock|PRD-9", "Y")
+        payload = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]
+        self.assertEqual(payload["items"][0]["negallow"], "Y")
+        self.assertEqual(payload["payload_version"], self.stock.STOCK_NEGALLOW_PAYLOAD_VERSION)
+        fake.STATE.db.table(choices.CHOICE).clear()
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        payload = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]
+        self.assertNotIn("negallow", payload["items"][0])
+        self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
+
     def test_a_same_name_item_or_a_code_on_the_line_is_not_asked(self):
         key = self.computer([book()])[0]
         self.masters(key)

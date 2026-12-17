@@ -38,7 +38,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import service_vat
+from pearnly_core.express_rules.push import new_item_negallow, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -640,6 +640,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         applied["items"] = items
     if kinds:
         applied["kinds"] = kinds
+    negallow = _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products,
+                                  lambda label: item_subject(direction, tax, name, label), chosen, used)
+    if negallow:
+        applied[new_item_negallow.KIND] = negallow
     lines = _stock_lines(fields, posting_kind, kinds)
 
     # ── 仓库：多仓账套的库存行进哪个仓 ──
@@ -756,6 +760,39 @@ def party_review_item(review, direction, source) -> Optional[Dict[str, Any]]:
     return {"kind": "party", "subject": review["subject"], "label": str(review.get("label") or ""), "value": review["value"],
             "value_label": " · ".join(part for part in (review["value"], named) if part), "source": source,
             "direction": direction, "options": list(review.get("options") or ())}
+
+
+def _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products, subject_of, chosen, used) -> Dict[str, str]:
+    """随单新建的库存物料写什么「允许负库存」（`new_item_negallow`，12-17）：``{规范品名: "Y" / "N"}``，空值不列（= 跟账套，载荷不带键）。
+
+    新建 = 定为库存行、行上没带存货码、且存货对照是「新建」或（没对照）名字对不上这份账套的库存品——后一种 CC 桌面版写时照品名建档。
+    主档目录没报上来（旧版小助手）判不出新不新：不列。答案按存货题同一个归类键（:func:`item_subject`）读；没答按默认口径。"""
+    if not rows_all or not catalog:
+        return {}
+    names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}
+    out: Dict[str, str] = {}
+    seen = set()
+    for line, kind in zip(rows_all, line_kinds(rows_all, posting_kind, kinds)):
+        if kind != "stock" or str(line.get("code") or "").strip():
+            continue
+        label = str(line.get("name") or "").strip()[:50]
+        norm = norm_name(label)
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        picked = items.get(norm)
+        if picked and picked != NEW:
+            continue  # 选了已有物料
+        if not picked and norm in names:
+            continue  # 名字对得上已有库存品：CC 照名取它
+        key = subject_of(label)
+        answer = new_item_negallow.answered(chosen(new_item_negallow.KIND, key))
+        if answer:
+            used(new_item_negallow.KIND, key)
+        value = new_item_negallow.value_for(answer, products)
+        if value:
+            out[norm] = value
+    return out
 
 
 def warehouses_in_use(rows) -> List[Dict[str, Any]]:
@@ -1313,6 +1350,15 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
             if code and code != NEW and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["code"] = code
                 version = 2
+    negallow = applied.get(new_item_negallow.KIND) or {}
+    if negallow:
+        # 随单新建的库存物料的「允许负库存」（12-17）：只给没有存货码的库存行（有码 = 已有物料，CC 一个字节不改）；
+        # 行键 ``negallow`` 由 `common.finalize_payload` 盖 21，旧版 CC 桌面版诚实拒收
+        for item in payload.get("items") or []:
+            value = negallow.get(norm_name(item.get("name")))
+            if value and not str(item.get("code") or "").strip() \
+                    and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
+                item["negallow"] = value
     if applied.get("department"):
         payload["depcod"] = str(applied["department"])[:4]
         version = 2

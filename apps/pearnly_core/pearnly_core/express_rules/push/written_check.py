@@ -20,7 +20,8 @@ STATES = (OK, MISMATCH, UNVERIFIED)
 COMPANION_FIELDS = ("party_code", "party_master", "account", "date", "rectyp", "refnum", "vat_tax_id", "vat_branch",
                     "pos_date", "department", "unreadable")
 # MR.ERP 没有 CC 桌面版这一步：服务端导入后读回列表核对（`mrerp.push.readback.amount_check`），含税合计对不上票面
-READBACK_FIELDS = ("amount",)
+# 新建物料的「允许负库存」：服务端拿回执里新建的物料行比载荷（`new_item_negallow.mark_verify`，12-17）
+READBACK_FIELDS = ("amount", "negallow")
 FIELDS = (*COMPANION_FIELDS, *READBACK_FIELDS, "party_tax", "party_branch")
 TAX_MAX, BRANCH_MAX = 20, 5
 

@@ -51,8 +51,18 @@ def test_a_stock_line_created_with_the_document_is_reported_as_stock(acct):
         res = _buy(acct, _purchase([_new("น้ำแข็งก้อนใหม่", 3, 60.0, "stock_item")]))
     assert res.ok, res.error
     product, = made.payload()["products"]
-    assert product["kind"] == "stock" and product == _probe(catalog_probe.probe_products(acct)[0], product["code"])
+    # 库存品另带建出的「允许负库存」（12-17，服务端写后读回核对）；没给值留空 = 跟账套
+    assert product["kind"] == "stock" and product == {**_probe(catalog_probe.probe_products(acct)[0], product["code"]),
+                                                     "negallow": ""}
     assert "suppliers" not in made.payload()   # S001 已有：复用不报
+
+
+def test_a_new_stock_item_reports_the_allow_negative_stock_it_was_created_with(acct):
+    """12-17：载荷 21 新建行带 ``negallow`` 建出的物料，回执行带同一值（服务端写后读回核对用）。"""
+    with new_masters.recording() as made:
+        res = _buy(acct, _purchase([dict(_new("น้ำแข็งแบบ ย", 1, 10.0, "stock_item"), negallow="Y")], payload_version=21))
+    assert res.ok, res.error
+    assert made.payload()["products"][0]["negallow"] == "Y"
 
 
 def test_a_sale_reports_the_new_customer(acct):

@@ -62,7 +62,9 @@ from typing import Optional
 # 23：收款单 RE 带抵减单（``offsets``：减项 RECTYP 5 / 定金 RECTYP 0，从合计里扣；净额 0 的不写凭证；评估
 # docs/work/2026-11-28-credit-note-assessment.md）。旧版不认 ``offsets``（会只写发票、按发票合计写，金额与原生不符），所以带了它的
 # 收款载荷盖 23，旧版诚实拒收；不带抵减单的收款照旧 20。抵减大于发票（净额 < 0）只退现金（``cash`` 为负，原生 RE0000034）。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24})
+# 25：库存单（OU / JU / PI / TK / RL）里人选了新建的存货行可带「允许负库存」``negallow``（空 / Y / N，12-17，评估
+# docs/work/2026-12-17-allow-negative-stock.md）。旧版不认（会照账套留空建档），所以带了它的库存载荷盖 25，旧版诚实拒收。
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -73,6 +75,7 @@ STOCK_BOOK_PAYLOAD_VERSION = 22
 RECEIPT_OFFSETS_PAYLOAD_VERSION = 23
 # 24:进项 / 销项单头可带 `depcod_none`(Cowork 12-15 按批预选部门里选了「不记部门」):明确不记,不取单据簿 / 本机默认部门
 DEPARTMENT_NONE_PAYLOAD_VERSION = 24
+STOCK_NEGALLOW_PAYLOAD_VERSION = 25
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),

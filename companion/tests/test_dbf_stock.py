@@ -331,6 +331,26 @@ def test_a_line_marked_new_creates_the_item_once_and_writes_it(book):
     assert not res.ok and res.error_code == "STOCK_ITEM_NOT_FOUND"  # 只认 true，旧值 / 乱写不建
 
 
+def test_a_new_item_carries_its_allow_negative_stock_and_it_overrides_the_book(book):
+    """12-17：新建行带「允许负库存」（``negallow``，载荷 25）：建档照写；物料级盖过账套——账套不许时 Y 照建照领，
+    账套允许时 N 照停；没给留空（跟账套）。乱值整单拒收。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="N")
+    res = _write(book, _entry("OU", [_new("ถ่านแบบ ย", 2, negallow="Y")], payload_version=25))
+    assert res.ok, res.error
+    assert _rows(book, "STMAS", STKDES="ถ่านแบบ ย")[0]["NEGALLOW"] == "Y"
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="Y")
+    before = _state(book)
+    res = _write(book, _entry("OU", [_new("ถ่านแบบ น", 2, negallow="N")], payload_version=25))
+    assert not res.ok and res.error_code == stock_guard.ERR_STOCK_INSUFFICIENT and _state(book) == before
+    res = _write(book, _entry("JU", [_new("ถ่านแบบ น", 2, unit_cost="5", negallow="N"),
+                                     _new("ถ่านแบบ ว่าง", 1, unit_cost="5")], payload_version=25))
+    assert res.ok, res.error
+    assert _rows(book, "STMAS", STKDES="ถ่านแบบ น")[0]["NEGALLOW"] == "N"
+    assert _rows(book, "STMAS", STKDES="ถ่านแบบ ว่าง")[0]["NEGALLOW"].strip() == ""
+    res = _write(book, _entry("JU", [_new("ถ่านแบบ ผิด", 1, negallow="A")], payload_version=25))
+    assert not res.ok and "negallow" in res.error
+
+
 def test_a_new_item_that_would_go_negative_stops_when_the_book_forbids_negative_stock(book):
     """主会话 11-01：账套不许负库存时，要新建的存货在减少（领用、盘亏）就建档前停下（结存 0，原因同结存核对）；增加的照建；
     允许负库存的账套减少的也照建照写。"""
@@ -370,7 +390,7 @@ def test_a_failed_write_also_rolls_back_the_new_item(book):
 
 def test_payload_six_is_supported_and_older_cc_desktops_refuse_it():
     assert payload_contract.check_payload_version({"payload_version": 6}) is None
-    assert payload_contract.check_payload_version({"payload_version": 25}) == payload_contract.ERR_PAYLOAD_VERSION
+    assert payload_contract.check_payload_version({"payload_version": 26}) == payload_contract.ERR_PAYLOAD_VERSION
 
 
 def test_the_worker_hands_a_stock_entry_to_the_stock_writer(monkeypatch, tmp_path):

@@ -28,7 +28,7 @@ from pearnly_cowork.connections import pool as account_pool
 from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.express_rules.contracts.push import PushContractError, require_external_history
 from pearnly_core.express_rules.push import common
-from pearnly_core.express_rules.push import written_check
+from pearnly_core.express_rules.push import new_item_negallow, written_check
 from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
 from pearnly_core.cc_desktop.wire import report_rules
@@ -1176,7 +1176,16 @@ def _written_check(row, target, response):
     if (target.get('adapter') or 'express') not in ('express', 'mrerp'):
         return None
     meta = (response or {}).get('meta') if isinstance(response, dict) else None
-    found = written_check.outcome((meta or {}).get('verify'), target.get('party_face'))
+    verify = (meta or {}).get('verify')
+    if isinstance(meta, dict) and meta.get(report_rules.NEW_MASTERS_META):
+        # 新建物料的「允许负库存」写对没有（回执新建的物料行比载荷，12-17）：不符同样记成 mismatch，只记不拦
+        try:
+            payload = json.loads(row.payload_json or '{}')
+        except (TypeError, ValueError):
+            payload = {}
+        verify = new_item_negallow.mark_verify(verify, payload, report_rules.sanitize_new_masters(
+            meta.get(report_rules.NEW_MASTERS_META)))
+    found = written_check.outcome(verify, target.get('party_face'))
     row.verify_state = found['state']
     row.verify_json = call(encode, found)
     return found['state']

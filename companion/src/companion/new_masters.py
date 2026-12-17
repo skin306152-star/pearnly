@@ -78,9 +78,13 @@ def party_row(code, name, tax_id, orgnum) -> dict:
 
 
 def product_row(row: dict) -> dict:
-    """物料一行（同 ``catalog_probe.probe_products``：STKTYP 是 ``0`` 为库存品）。``row`` 是刚追加进 STMAS 的那一行。"""
-    return {"code": _text(row.get("STKCOD")), "name": _text(row.get("STKDES")),
-            "kind": "stock" if _text(row.get("STKTYP")) == "0" else "non_stock"}
+    """物料一行（同 ``catalog_probe.probe_products``：STKTYP 是 ``0`` 为库存品）。``row`` 是刚追加进 STMAS 的那一行。
+    库存品另带建出的「允许负库存」``negallow``（STMAS.NEGALLOW，12-17）：服务端拿它比载荷要的值（写后读回核对）。"""
+    out = {"code": _text(row.get("STKCOD")), "name": _text(row.get("STKDES")),
+           "kind": "stock" if _text(row.get("STKTYP")) == "0" else "non_stock"}
+    if out["kind"] == "stock":
+        out["negallow"] = _text(row.get("NEGALLOW")).upper()
+    return out
 
 
 def _note(side: str, row: dict) -> None:

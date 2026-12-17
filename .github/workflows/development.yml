@@ -448,6 +448,8 @@ jobs:
         run: python3 tests/test_erp_party_several_wiring.py
       - name: Verify each purchase or sales line can be decided on its own (stock item, new stock item or expense) and mixed documents ask the expense account
         run: python3 tests/test_express_rules_line_choice.py
+      - name: Verify a new stock item carries the allow-negative-stock answer (or the default) to its payload lines only, and existing items are left alone
+        run: python3 tests/test_express_new_item_negallow.py
       - name: Verify the expense account is remembered by party and item name (a line's own beats the party's), split in the ledger, and recorded from the written payload for direct write and operator alike
         run: python3 tests/test_express_rules_line_account.py
       - name: Verify a code the assistant passed back with changed spaces maps to the master's own code (no-break, full-width, doubled), several near codes go back to the user
