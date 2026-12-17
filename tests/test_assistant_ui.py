@@ -1537,7 +1537,7 @@ assert.match(twin, /^本地 Express · a@example\.com · .+\d\d:\d\d$/);
 assert.equal(computerCaption({ ...pc, user: "", last_seen: "" }, true), "本地 Express");      // 旧服务端没有这两项
 assert.equal(computerCaption({ ...pc, adapter: "mrerp" }, false), "MR.ERP");
 // 本地 / 云端分开叫（12-16）：电脑记录的 link 是云端那台才叫云端
-assert.equal(computerCaption({ ...pc, link: { kind: "cloud", via: "ACC-01", host: "z1" } }, false), "云端 Express");
+assert.equal(computerCaption({ ...pc, link: { kind: "cloud", via: "ACC-01", host: "z1" } }, false), "云端 Express · 经 ACC-01");
 assert.equal(computerCaption({ ...pc, link: null }, false), "本地 Express");
 assert.ok(text(html(ComputerRow, { row: pc, twin: true })).includes(twin));
 """, lang="zh")
@@ -3050,8 +3050,9 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertIn('<div className="cc-settings-actions" data-slot="cc-cloud-express-actions">', read("components/cloud-express.tsx"))
         self.assertIn(".cc-settings-row > .cc-settings-actions { order: 3; flex-basis: 100%; padding-inline-start: calc(2 * var(--cc-settings-step)); }", css)
         cloud = read("components/cloud-express.tsx")
-        self.assertIn("<Collapsible open={open_ && shown.length > 0} onOpenChange={setOpen_}>", cloud)
-        self.assertIn('const shown = state === "connected" ? places : [];', cloud)
+        # 云端那行同一套：点行开合看云端报上来的文件夹（连上过才可开，第二阶段把「重新查找」「添加文件夹…」放在行上的动作组里）
+        self.assertIn("<Collapsible open={open && !!link} onOpenChange={setOpen}>", cloud)
+        self.assertIn('<CollapsibleContent data-slot="cc-cloud-express-places">', cloud)
         computer = block(settings, "export function ComputerRow(")
         self.assertNotIn("st.folders", computer)
         self.assertNotIn("row.folders", computer)
