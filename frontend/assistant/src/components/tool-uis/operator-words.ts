@@ -50,7 +50,8 @@ export const NEW_CODE = "__new__";
 /** 存货对照的「记费用」：这一行不建存货、写成费用 / 服务行（11-06 按行选物料与库存）。 */
 export const EXPENSE_CODE = "__expense__";
 /** hint：这家以前记成的那一项（只标「推荐」、不选中，用户 12-17 存货题「保留推荐但不预选」） */
-export type ChoiceOption = { code: string; name: string; hint?: boolean };
+/** ``branch``：对方档的分店号（服务端 `choices._party_options` 给，五位；总店 00000 不写）。 */
+export type ChoiceOption = { code: string; name: string; hint?: boolean; branch?: string };
 
 /** 代码就是选项的几项：现购 / 赊购、抵进项 / 记费用。 */
 const CODED: Record<string, () => string> = {
@@ -105,7 +106,12 @@ export function optionLabel(kind: string, option: ChoiceOption): string {
   if (!name && CODED_BY_KIND[kind]?.[option.code]) return CODED_BY_KIND[kind]![option.code]!();
   if (!name && CODED[option.code]) return CODED[option.code]!();
   if (FIXED_KINDS.has(kind)) return name || option.code || op.unknownReason;
-  // 对方档照 Express 里看到的样子「代码 · 名称」（12-14：同税号几个档，名称常常一样，只看名称分不出）
-  return [option.code, name].filter(Boolean).join(kind === "party" ? " · " : " ") || op.unknownReason;
+  // 对方档照 Express 里看到的样子「编号 · 名称 · 分店」（12-14：同税号几个档，名称常常一样，只看名称分不出；分店同引导卡与网页弹窗，
+  // 提问重做 12-16，总店 00000 不写）
+  if (kind === "party") {
+    const branch = (option.branch ?? "").trim();
+    return [option.code, name, branch && branch !== "00000" ? branch : ""].filter(Boolean).join(" · ") || op.unknownReason;
+  }
+  return [option.code, name].filter(Boolean).join(" ") || op.unknownReason;
 }
 
