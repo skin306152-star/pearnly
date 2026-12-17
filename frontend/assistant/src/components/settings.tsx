@@ -581,20 +581,20 @@ export function Connections({ api }: { api: Desktop }) {
           const readers = byPlace(path);
           const years = yearsOf(path);
           return (
-            <Collapsible key={path} data-slot="cc-local-place">
-            <div data-marquee-host="" className="cc-settings-row ps-(--cc-settings-indent) text-body">
-              {/* 位置下面的年度收在这一行里，点开才列（换行排开，不挤成一行溢出；用户 12-16） */}
-              <CollapsibleTrigger disabled={!years.length} className="cc-tap flex min-w-0 flex-1 items-center gap-(--cc-space-12) text-start">
-                <Caret hidden={!years.length} />
-                <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <Marquee as="span" className="block truncate" title={path}>
-                    {path}
+            <div key={path} data-marquee-host="" className="cc-settings-row ps-(--cc-settings-indent) text-body" data-slot="cc-local-place">
+              <FolderIcon className="size-(--cc-icon-sm) shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <Marquee as="span" className="block truncate" title={path}>
+                  {path}
+                </Marquee>
+                {/* 名下一行小字：给谁读（同一台电脑连着 Cowork 与 ERP，11-07 共用电脑隔离）· 年度。年度不另起一块、不再点开
+                    （用户 12-17「放进去」）：单行，放不下时渐隐、鼠标放上去自动滚动（Marquee，同全站） */}
+                {(!!readers?.length || years.length > 0) && (
+                  <Marquee as="span" className="block truncate text-muted-foreground text-caption" data-slot="cc-local-place-years">
+                    {[(readers ?? []).map(channelName).join(" · "), years.join(" ")].filter(Boolean).join(" · ")}
                   </Marquee>
-                  {/* 同一台电脑连着 Cowork 与 ERP（11-07 共用电脑隔离）：这个位置给谁读 */}
-                  {!!readers?.length && <span className="block text-muted-foreground text-caption">{readers.map(channelName).join(" · ")}</span>}
-                </span>
-              </CollapsibleTrigger>
+                )}
+              </span>
               {readers ? (
                 <PlaceMenu
                   readers={readers}
@@ -620,10 +620,6 @@ export function Connections({ api }: { api: Desktop }) {
                 </button>
               )}
             </div>
-            <CollapsibleContent className="cc-settings-years" data-slot="cc-local-place-years">
-              {years.map((year) => <span key={year}>{year}</span>)}
-            </CollapsibleContent>
-            </Collapsible>
           );
         })}
       {companyFolders && legacy.length > 0 && (

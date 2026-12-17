@@ -3030,11 +3030,16 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertNotIn("<Row label={st.expressFolder}>", local)
         self.assertIn('{t("localExpress")}', local)
         self.assertIn('data-slot="cc-local-express-status"', local)
-        self.assertIn('<CollapsibleContent className="cc-settings-years" data-slot="cc-local-place-years">', local)
+        # 用户 12-17「放进去」：年度并进路径下那行小字（归属 · 年度，单行、放不下时 Marquee 渐隐并悬停滚动），文件夹行不再点开
+        place = local[local.index('data-slot="cc-local-place"'):]
+        self.assertIn('<Marquee as="span" className="block truncate text-muted-foreground text-caption" data-slot="cc-local-place-years">', place)
+        self.assertIn('{[(readers ?? []).map(channelName).join(" · "), years.join(" ")].filter(Boolean).join(" · ")}', place)
+        self.assertNotIn("cc-settings-years", local)
+        self.assertNotIn("<Caret", place[:place.index("</Marquee>")])
         # 用户 12-17「折叠展开后的内容应该靠右」：层级缩进只在 globals.css 一处，每层从父行名称之下再右一档
         css = read("globals.css")
         self.assertIn("--cc-settings-indent: calc(3 * var(--cc-settings-step));", css)
-        self.assertIn("padding-inline-start: calc(var(--cc-settings-indent) + 3 * var(--cc-settings-step));", css)
+        self.assertNotIn(".cc-settings-years", css)
         # 用户 12-17 375 宽：行上的动作按钮窄屏换到行名下一行（本地 / 云端同一组 .cc-settings-actions），不压住行名
         self.assertIn('<div className="cc-settings-actions" data-slot="cc-local-express-actions">', local)
         self.assertIn('<div className="cc-settings-actions" data-slot="cc-cloud-express-actions">', read("components/cloud-express.tsx"))
