@@ -653,6 +653,8 @@ jobs:
         run: node --test tests/test-erp-collection-reading.cjs
       - name: Verify the push choice dialog puts suggested accounts first and saves only on Save
         run: node --test tests/test-push-choice-suggest.cjs
+      - name: Verify the shared choice dialog layout (description title, sections, material naming, original)
+        run: node --test tests/test-choice-dialog.cjs
       - name: Verify Desk retry actions
         run: node scripts/production/test-issue-actions.cjs
       - name: Verify welcome email contracts

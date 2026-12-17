@@ -59,7 +59,8 @@
 			] : [];
 			const found = groups(needed);
 			return [...head, ...found.flatMap(group => [
-				...(found.length > 1 ? [{fieldtype: "Section Break", label: group.title}] : []),
+				// 没有描述句的那一组（旧回包、MR.ERP）不起空标题的一节，接在前一节里
+				...(found.length > 1 && group.title ? [{fieldtype: "Section Break", label: group.title}] : []),
 				...group.items.map(item => field(item, needed.indexOf(item)))])];
 		},
 		/** 原件：弹窗底部官方的次要操作按钮（与「保存」同一行）。``url`` 没给就用题目上下文里的（Cowork 服务端给的原件页）。 */
