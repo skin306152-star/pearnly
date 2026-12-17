@@ -1445,13 +1445,19 @@
     border-bottom: var(--cc-hairline) solid var(--cc-line);
   }
   .cc-settings-row:last-child { border-bottom: 0; }
-  /* 连接页每类一行（用户 12-16）：点开的文件夹行往里缩一个箭头宽；箭头打开时转 90°；年度在文件夹名下换行排开 */
-  .cc-settings-row { --cc-settings-indent: calc(var(--cc-icon-sm) + var(--cc-space-12)); }
+  /* 连接页每类一行（用户 12-16）：箭头打开时转 90°；年度在文件夹名下换行排开。
+     层级缩进只在这一处（本地 / 云端 Express 同一套，用户 12-17「折叠展开后的内容应该靠右」）：一档 = 一个图标宽 + 间距；
+     每一层都从父行名称文字之下再往右一档起：父行名称在第 2 档 → 文件夹行第 3 档起；文件夹名称在其后第 2 档 → 年度再往右一档；
+     右侧「···」照旧贴右 */
+  .cc-settings-row, .cc-settings-years {
+    --cc-settings-step: calc(var(--cc-icon-sm) + var(--cc-space-12));
+    --cc-settings-indent: calc(3 * var(--cc-settings-step));
+  }
   [data-state="open"] > .cc-caret { rotate: 90deg; }
   .cc-caret { transition: rotate var(--cc-dur-fast) var(--cc-ease); }
   .cc-settings-years {
     display: flex; flex-wrap: wrap; column-gap: var(--cc-space-12); row-gap: var(--cc-space-4);
-    padding-block: var(--cc-space-8); padding-inline-start: calc(3 * (var(--cc-icon-sm) + var(--cc-space-12)));
+    padding-block: var(--cc-space-8); padding-inline-start: calc(var(--cc-settings-indent) + 3 * var(--cc-settings-step));
     border-bottom: var(--cc-hairline) solid var(--cc-line);
     color: var(--muted-foreground); font-size: var(--cc-text-caption);
   }
