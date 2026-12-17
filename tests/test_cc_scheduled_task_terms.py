@@ -16,6 +16,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 API = ROOT / "apps/pearnly_cowork/pearnly_cowork/folder_intake/api.py"
+CONTRACTS = ROOT / "apps/pearnly_cowork/pearnly_cowork/folder_intake/contracts.py"
 PAGE = ROOT / "frontend/assistant/src/components/scheduled-tasks.tsx"
 # Cowork 站点一定装的两个 App；terms() 按已装 App 的术语表取键，frappe._ 读它们的翻译包
 APPS = ("pearnly_core", "pearnly_cowork")
@@ -32,10 +33,20 @@ def _constants():
     return values["TERM_WORDS"], values["TERM_PREFIXES"]
 
 
+def _shared_terms():
+    """同 api._term_keys() 另加的写账规则词条（`contracts.SHARED_TERMS`）。"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_terms_contracts", CONTRACTS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return set(module.SHARED_TERMS)
+
+
 def _term_keys():
     """同 api._term_keys()：固定词 + 各 App 术语表里带这些前缀的键（无键列的行以英文为键）。"""
     words, prefixes = _constants()
-    keys = set(words)
+    keys = set(words) | _shared_terms()
     for app in APPS:
         with (ROOT / "apps" / app / app / "i18n/messages.tsv").open(encoding="utf-8") as handle:
             rows = [line.rstrip("\n").split("\t") for line in handle][1:]

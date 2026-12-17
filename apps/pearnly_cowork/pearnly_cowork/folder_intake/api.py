@@ -65,8 +65,9 @@ TERM_WORDS = ("Company", "Posting Kind", "Service", "Stock", "Payment Method", "
 
 
 def _term_keys() -> list:
-    # 默认处理的服务税口径（12-17）沿用写账规则那道题的词条
-    keys = set(TERM_WORDS) | {"guide.q.service_vat", "guide.option.service_vat.accrual", "guide.option.service_vat.cash_basis"}
+    from pearnly_cowork.folder_intake import contracts
+
+    keys = set(TERM_WORDS) | set(contracts.SHARED_TERMS)
     for app in frappe.get_installed_apps():
         path = frappe.get_app_path(app, "i18n", "messages.tsv")
         try:
