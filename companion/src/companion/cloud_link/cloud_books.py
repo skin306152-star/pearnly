@@ -8,7 +8,10 @@ r"""云端那份 CC 找账套、报状态、执行桥的命令（第二阶段评
   最近一次「添加文件夹」的结果。用当前会话加密写 ``ctl\status.json``（``ctl_files``），桥读后删；云端在换会话后、成员改后、
   命令做完后写，平时每 5 分钟看一次、内容变了才写。
 - 命令（:func:`run_command`）：``rescan.json`` 重新查找（重找数据根；已有成员就把找到的写进成员，没有就按最近一次下发的站点再建）；
-  ``add-place.json {path}`` 手填的数据目录：路径要在、不在 ``\\tsclient`` 下、下面找得到登记表才用。带编号，见过的不再做。
+  ``add-place.json {path}`` 添加的数据目录：路径要在、不在 ``\\tsclient`` 下、下面找得到登记表才用。带编号，见过的不再做。
+  ``browse.json {path}``「添加文件夹」弹窗看一层目录（空 = 本机盘符，不列 ``\\tsclient``）：每项带是不是数据根、登记的账套数，结果
+  随状态文件的 ``browse`` 回（12-17 用户：从云端主机上点选，手填只兜底）；``remove-place.json {path}`` 移除一个数据根（同本地；
+  移掉后一个都不剩不做）。
 
 本模块不导入 Qt。所有探测、读写都可注入，Mac 上离线测。
 """
@@ -96,7 +99,7 @@ def status_payload(link, store, *, places_of=places, version: Optional[str] = No
         from ..version import VERSION as version
     return {"version": str(version), "members": link.members_code or "", "places": places_of(store),
             "scan": getattr(link, "scan_code", "") or "", "scanned_at": int(getattr(link, "scanned_at", 0) or 0),
-            "add": dict(getattr(link, "add_result", {}) or {})}
+            "add": dict(getattr(link, "add_result", {}) or {}), "browse": dict(getattr(link, "browse_result", {}) or {})}
 
 
 def write_status(link, *, load: Optional[Callable] = None, force: bool = False, payload_of=status_payload) -> bool:
@@ -169,6 +172,97 @@ def rescan(link, *, load: Optional[Callable] = None, find=detect, sync=None, clo
         _apply(load, roots, link, sync=sync)
     log.info("云端重新查找 · 结果=%s 数据根=%d", link.scan_code, len(roots))
     return link.scan_code
+
+
+BROWSE_MAX = 300   # 一层最多列这么多个文件夹（再多的照实标 ``more``，不悄悄截断）
+_SKIP_NAMES = ("$recycle.bin", "system volume information", "windows", "program files", "program files (x86)", "programdata",
+               "recovery", "perflogs")
+
+
+def _drives() -> List[str]:
+    from .. import express_locate
+
+    return [d for d in express_locate._mounted_drive_roots() if not express_locate._client_side(d)]
+
+
+def _data_root(path: str) -> bool:
+    try:
+        return os.path.isfile(ntpath.join(path, "secure", "SCCOMP.DBF"))
+    except OSError:
+        return False
+
+
+def _ledgers(path: str) -> int:
+    from ..account_probe import probe_account_sets
+
+    try:
+        return len(probe_account_sets(path, include_details=False))
+    except Exception:  # noqa: BLE001 - 读不了：照列，账套数 -1
+        return -1
+
+
+def browse(link, path, item_id: str, *, drives: Callable[[], List[str]] = _drives, listdir: Callable[[str], list] = os.listdir,
+           is_dir: Callable[[str], bool] = os.path.isdir, is_root: Callable[[str], bool] = _data_root,
+           ledgers: Callable[[str], int] = _ledgers) -> str:
+    r"""「添加文件夹」弹窗的一层目录：``path`` 空列本机盘符（不列客户电脑映射进来的盘）；否则列它下面的文件夹（系统文件夹不列）。
+    每项 ``{name, path, ledgers}``：``ledgers`` 是数据根（有 ``secure\SCCOMP.DBF``）登记的账套数，不是数据根为 None。结果记进
+    ``link.browse_result``（带编号与 ``code``：ok / bad_path / not_allowed）。只读。"""
+    text = str(path or "").strip()
+    entries: list = []
+    more = False
+    if not text:
+        code = OK
+        for drive in drives():
+            entries.append({"name": drive.rstrip("\\"), "path": drive, "ledgers": None})
+    else:
+        code = check_place(text, exists=is_dir)
+        if code == OK:
+            base = ntpath.normpath(text)
+            text = base if not base.endswith(":") else base + "\\"
+            try:
+                names = sorted(listdir(text), key=str.casefold)
+            except OSError:
+                names, code = [], BAD_PATH
+            for name in names:
+                if name.casefold() in _SKIP_NAMES or name.startswith(("$", ".")):
+                    continue
+                child = ntpath.join(text, name)
+                try:
+                    if not is_dir(child):
+                        continue
+                except OSError:
+                    continue
+                if len(entries) >= BROWSE_MAX:
+                    more = True
+                    break
+                entries.append({"name": name, "path": child, "ledgers": ledgers(child) if is_root(child) else None})
+    link.browse_result = {"id": item_id, "code": code, "path": text, "entries": entries, **({"more": True} if more else {})}
+    log.info("云端浏览目录 · 结果=%s 项数=%d", code, len(entries))
+    return code
+
+
+LAST_PLACE = "last_place"   # 移除后一个数据根都不剩：不做（同本地，有 Express 成员时至少留一个）
+
+
+def remove_place(link, path, *, load: Optional[Callable] = None, sync=None) -> str:
+    """移除一个数据根（同本地 Express 文件夹行的移除）：从现有的里去掉它、其余照用；去掉后一个都不剩不做。回结果码。"""
+    from .. import express_machine
+
+    if load is None:
+        from ..profile_store import ProfileStore
+
+        load = ProfileStore.load
+    current = express_machine.machine_roots(load())
+    left = [root for root in current if not express_machine.same_root(root, str(path or ""))]
+    if len(left) == len(current):
+        code = BAD_PATH
+    elif not left:
+        code = LAST_PLACE
+    else:
+        _apply(load, left, link, sync=sync)
+        code = OK
+    log.info("云端移除数据目录 · 结果=%s 剩=%d", code, len(left))
+    return code
 
 
 def add_place(link, path, item_id: str, *, load: Optional[Callable] = None, find_under=None, sync=None,

@@ -879,6 +879,7 @@
 
   /* 弹窗 */
   --cc-dialog-w-sm: 448px;        /* 现有值·CC 自定：弹窗宽三档 */
+  --cc-picker-list-h: 320px;      /* CC 自定：云端「添加文件夹」弹窗目录列表最高（约 7 行，再多滚动） */
   --cc-dialog-w-md: 512px;        /* 现有值·CC 自定 */
   --cc-dialog-w-lg: 672px;        /* 现有值·CC 自定 */
   --cc-dialog-gutter: var(--cc-space-16);        /* 弹窗离屏幕边 */

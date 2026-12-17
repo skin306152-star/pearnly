@@ -613,7 +613,7 @@ const SETTINGS = {
     installCommand: "Cloud install command", expired: "Expired", regenerate: "Regenerate",
     cloudPackageFailed: "Could not prepare the cloud install files",
     ledgerCount: (n: number) => (n === 1 ? "1 account set" : `${n} account sets`),
-    through: (name: string) => `via ${name}`, relogin: "Sign in again", reconnect: "Reconnect", reconnectConfirm: "The other sign-in will be disconnected", remoteLink: "Remote connection", path: "Path",
+    through: (name: string) => `via ${name}`, relogin: "Sign in again", reconnect: "Reconnect", reconnectConfirm: "The other sign-in will be disconnected", remoteLink: "Remote connection", path: "Path", loginProgram: "Sign-in program", signInWithProgram: "Sign in with the sign-in program once first", choose: "Choose…",
     expressNotFound: "Express not found", pathNotUsable: "Path not available",
     loginReason: { password: "Incorrect username or password", password_change: "Password expired", account: "Account unavailable" }, // scan: fake
   },
@@ -653,7 +653,7 @@ const SETTINGS = {
     installCommand: "云端安装命令", expired: "已过期", regenerate: "重新生成",
     cloudPackageFailed: "无法准备云端安装文件",
     ledgerCount: (n: number) => `${n} 个账套`,
-    through: (name: string) => `经 ${name}`, relogin: "重新登录", reconnect: "重新连接", reconnectConfirm: "别处的登录将断开", remoteLink: "远程连接", path: "路径",
+    through: (name: string) => `经 ${name}`, relogin: "重新登录", reconnect: "重新连接", reconnectConfirm: "别处的登录将断开", remoteLink: "远程连接", path: "路径", loginProgram: "登录程序", signInWithProgram: "需先用登录程序登录一次", choose: "选择…",
     expressNotFound: "未找到 Express", pathNotUsable: "路径不可用",
     loginReason: { password: "用户名或密码不正确", password_change: "密码已过期", account: "账号不可用" }, // scan: fake
   },
@@ -693,7 +693,7 @@ const SETTINGS = {
     installCommand: "คำสั่งติดตั้งบนคลาวด์", expired: "หมดอายุแล้ว", regenerate: "สร้างใหม่",
     cloudPackageFailed: "เตรียมไฟล์ติดตั้งบนคลาวด์ไม่สำเร็จ",
     ledgerCount: (n: number) => `${n} ชุดบัญชี`,
-    through: (name: string) => `ผ่าน ${name}`, relogin: "เข้าสู่ระบบอีกครั้ง", reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล", path: "พาธ",
+    through: (name: string) => `ผ่าน ${name}`, relogin: "เข้าสู่ระบบอีกครั้ง", reconnect: "เชื่อมต่อใหม่", reconnectConfirm: "การเข้าสู่ระบบที่อื่นจะถูกตัดการเชื่อมต่อ", remoteLink: "การเชื่อมต่อระยะไกล", path: "พาธ", loginProgram: "โปรแกรมเข้าสู่ระบบ", signInWithProgram: "ต้องเข้าสู่ระบบด้วยโปรแกรมเข้าสู่ระบบหนึ่งครั้งก่อน", choose: "เลือก…",
     expressNotFound: "ไม่พบ Express", pathNotUsable: "ใช้พาธนี้ไม่ได้",
     loginReason: { password: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", password_change: "รหัสผ่านหมดอายุ", account: "บัญชีใช้งานไม่ได้" }, // scan: fake
   },
@@ -733,7 +733,7 @@ const SETTINGS = {
     installCommand: "クラウドのインストールコマンド", expired: "期限切れ", regenerate: "再生成",
     cloudPackageFailed: "クラウドのインストールファイルを準備できませんでした",
     ledgerCount: (n: number) => `${n} 件の会計データ`,
-    through: (name: string) => `${name} 経由`, relogin: "再サインイン", reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続", path: "パス",
+    through: (name: string) => `${name} 経由`, relogin: "再サインイン", reconnect: "再接続", reconnectConfirm: "別の場所のサインインは切断されます", remoteLink: "リモート接続", path: "パス", loginProgram: "サインインプログラム", signInWithProgram: "先にサインインプログラムで一度サインインしてください", choose: "選択…",
     expressNotFound: "Express が見つかりません", pathNotUsable: "このパスは使用できません",
     loginReason: { password: "ユーザー名またはパスワードが正しくありません", password_change: "パスワードの期限切れ", account: "アカウントは使用できません" }, // scan: fake
   },
