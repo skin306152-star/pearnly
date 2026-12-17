@@ -216,10 +216,18 @@ def test_bridge_command_actions(tmp_path):
 
     bridge = tomo_bridge.TomoBridge.__new__(tomo_bridge.TomoBridge)
     bridge._cloud_host = None
+    bridge._cloud_step = ""
+    bridge._set_cloud_step = lambda step: setattr(bridge, "_cloud_step", step)
     assert bridge._cloud_command("cloud_rescan", {}) == {"ok": False, "code": "not_running"}
     sent = []
-    bridge._cloud_host = SimpleNamespace(running=True, request=lambda kind, payload: sent.append((kind, payload)) or "i")
+    bridge._cloud_host = SimpleNamespace(running=True, cloud_state={"version": "1"},
+                                         request=lambda kind, payload: sent.append((kind, payload)) or "i")
     assert bridge._cloud_command("cloud_rescan", {}) == {"ok": True, "id": "i"}
+    assert bridge._cloud_step == ""   # 云端 CC 报过状态：行上照常（查完随下一份状态回来）
+    # 12-16 真机：云端 CC 还没起来时点「重新查找」没有任何反馈——命令照放，行上显示现有的「查找账套」，等它报来状态再清
+    bridge._cloud_host.cloud_state = None
+    assert bridge._cloud_command("cloud_rescan", {}) == {"ok": True, "id": "i"}
+    assert bridge._cloud_step == "finding"
     assert bridge._cloud_command("cloud_add_place", {"path": " " + ROOT + " "}) == {"ok": True, "id": "i"}
     assert bridge._cloud_command("cloud_add_place", {"path": "x" * 300}) == {"ok": False, "code": "invalid"}
-    assert sent == [("rescan", {}), ("add_place", {"path": ROOT})]
+    assert sent == [("rescan", {}), ("rescan", {}), ("add_place", {"path": ROOT})]

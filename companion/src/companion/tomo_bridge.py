@@ -541,6 +541,10 @@ class TomoBridge(QObject):
         except Exception as exc:
             log.info("发云端命令失败：%s", type(exc).__name__)
             return {"ok": False, "code": "not_running"}
+        if getattr(host, "cloud_state", None) is None and not self._cloud_step:
+            # 云端那份 CC 还没报过状态（没装好 / 还没起来）：命令放进 ctl 了，但要等它起来才做。行上照现有「查找账套」显示，
+            # 不让人点了没反应（12-16 真机）；云端报来状态时清掉（`cloud_status`），迟迟不报由 2 分钟那次核查换成需先注销
+            self._set_cloud_step("finding")
         return {"ok": True, "id": item_id}
 
     def _cloud_operator(self, method: str, args: dict, lang: str) -> dict:
@@ -631,7 +635,7 @@ class TomoBridge(QObject):
         name = getattr(host, "host", "")
         if not name or not callable(getattr(host, "run_install_program", None)):
             return False
-        if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+        if name in self._auto_install_tried and not by_person:
             return False
         try:
             store = self._cloud_links()
@@ -657,12 +661,12 @@ class TomoBridge(QObject):
     def _start_auto_install(self, host, by_person: bool = False, fresh: bool = False) -> None:
         """（界面线程）连上云端、云端那份 CC 还没报过状态时，替人装：等连上 → 再等云端报状态 → 备好 cc\\ → 拿令牌 →
         断开后单开一次「安装连接」，让远端登录后直接跑安装命令（``CloudHost.run_install_program``，不经桌面外壳、不发键、
-        不抢前台）→ 等配对回执 → 回到平常的连接。每台主机本进程只试一次；拿不到配对回执记 ``install_blocked``（页面显示需服务商处理）。"""
+        不抢前台）→ 等配对回执 → 回到平常的连接。每台主机本进程自动只试一次，人点「连接 / 重新连接」再试（12-16）；拿不到配对回执记 ``install_blocked``（页面显示需服务商处理）。"""
         name = getattr(host, "host", "")
         if not name or getattr(host, "cloud_state", None) is not None \
                 or not callable(getattr(host, "run_install_program", None)):
             return
-        if name in self._auto_install_tried and not (by_person and name in self._retry_by_person):
+        if name in self._auto_install_tried and not by_person:
             return
         if self._link_seen(name):
             # 云端 CC 报到过的连接不再自动装（被服务商清掉 / 换了云端账号时由人用「···」→ 云端安装命令）；连上后迟迟不报到，

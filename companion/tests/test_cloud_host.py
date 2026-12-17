@@ -956,6 +956,20 @@ def test_no_handshake_within_a_minute_of_login_asks_to_sign_out_the_cloud_sessio
     bridge.shutdown()
 
 
+def test_a_person_connecting_retries_the_install_whatever_ended_the_earlier_round(tmp_path):
+    # 12-16 真机：第一轮因端口不对在连接阶段就结束了（不是没握手），之后人点「连接」也不再首装、行上没有任何状态
+    host = _SilentHost()
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._later = lambda ms, fn: None
+    bridge._cloud_host = host
+    bridge._auto_install_tried.add(host.host)
+    bridge._start_auto_install(host)                    # 自动连 / 退避重连：不再试
+    assert bridge._auto_installing == ""
+    bridge._start_auto_install(host, by_person=True)    # 人点的：再试
+    assert bridge._auto_installing == host.host
+    bridge.shutdown()
+
+
 def test_a_greeted_install_is_not_cut_short(tmp_path, monkeypatch):
     from companion import tomo_bridge
 
