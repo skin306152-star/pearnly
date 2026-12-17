@@ -188,31 +188,31 @@ class LineParity(base.PushModule):
         return same(erp), same(theirs)
 
     def test_the_line_recommendation_is_the_same_on_both_products(self):
-        for description, seller, expected in (("ค่าขนส่งสินค้า", "บริษัท ก", ("EXPENSE", card.SUGGESTED, preselect.NOTE_ACCOUNT_NAME)),
-                                              ("สินค้า X100", "ร้าน ข", ("__new__", card.RULE, preselect.NOTE_NOT_IN_BOOK)),
-                                              ("ดีเซล", "ปตท.", ("EXPENSE", card.SUGGESTED, preselect.NOTE_ACCOUNT_NAME))):
+        """12-16 用户「存货题不预选，必须点一次」：两个产品的按行物料题都不给预选（仍是同一个分派、同一结果）。"""
+        for description, seller in (("ค่าขนส่งสินค้า", "บริษัท ก"), ("สินค้า X100", "ร้าน ข"), ("ดีเซล", "ปตท.")):
             with self.subTest(description=description):
                 erp, theirs = self.both(description, seller)
                 self.assertEqual(erp, theirs)
-                self.assertEqual(erp, expected)
+                self.assertEqual(erp, ("", "", ""))
 
     def test_line_history_keys_ignore_case_and_spacing(self):
         # 审查 12-04：与数据库比较一致的规整（大小写、空白不计），识别读出的品名与以前单上的写法差一点也认得出
         self.assertEqual(self.operator.line_key("  Paper   A4 "), self.operator.line_key("paper a4"))
 
     def test_the_seller_name_alone_does_not_turn_goods_into_expenses(self):
-        """12-04 审查：卖方是加油站（名称命中燃油类），商品行（品名对不上费用科目）照旧推荐新建，不因卖方名推荐「只记账 / 记费用」。"""
+        """12-04 审查：卖方是加油站（名称命中燃油类），商品行不因卖方名推荐「只记账 / 记费用」；12-16 起存货题两边都不预选。"""
         erp, theirs = self.both("สินค้า X ขวด 1 ลิตร", "ปตท. สาขา 1")
         self.assertEqual(erp, theirs)
-        self.assertEqual(erp[0], "__new__")
+        self.assertEqual(erp[0], "")
 
-    def test_history_comes_before_the_name_and_a_declared_stock_line_stays_new(self):
-        found = preselect.propose({"kind": "item", "subject": "s", "label": "ค่าขนส่งสินค้า"}, line="ค่าขนส่งสินค้า",
-                                  accounts=self.CHART, expense="@record", line_history={"kind": "goods", "product": "P-9"})
+    def test_the_line_rule_itself_still_orders_history_before_the_name(self):
+        """按行推荐的规则函数（`preselect._line`）留作说明与将来用：历史 > 已对上的物料 > 品名配费用科目 > 新建。12-16 起不进分派。"""
+        found = preselect._line({"kind": "item", "subject": "s", "label": "ค่าขนส่งสินค้า"},
+                                {"line": "ค่าขนส่งสินค้า", "accounts": self.CHART, "expense": "@record",
+                                 "line_history": {"kind": "goods", "product": "P-9"}})
         self.assertEqual(found, ("P-9", card.HISTORY, preselect.NOTE_HISTORY))
-        declared = self.cowork.proposal({"kind": "item", "subject": "s", "label": "ค่าขนส่งสินค้า"}, fields={},
-                                        direction="purchase", accounts=self.CHART)
-        self.assertEqual(declared[0], "__new__")  # 声明了走库存的行没有「记费用」这个选项：照旧新建
+        self.assertEqual(preselect.propose({"kind": "item", "subject": "s", "label": "x"}, line="x", accounts=self.CHART,
+                                           line_history={"kind": "goods", "product": "P-9"}), ("", "", ""))
 
     def test_payment_falls_back_to_the_due_date_then_the_product_default(self):
         """付款同一个分派：票面信号 → 到期日晚于单据日期 = 赊 → 产品口径兜底（ERP 采购 = 现金，Cowork 不给）。"""
