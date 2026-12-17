@@ -19,10 +19,10 @@ def prepare(lab, manifest):
     tax = "01055" + "".join(str(random.Random().randint(0, 9)) for _ in range(8))
     return lab.python(manifest["site"], f"""
 frappe.set_user("Administrator")
-from frappe.utils import now_datetime
-from pearnly_core.cc_desktop import documents
+from pearnly_core.cc_desktop import devices, documents
+# 在线：有密钥、最近 3 分钟报到过（`devices.peers`；表里时间存 UTC，用 `devices.now`）
 device = documents.new(documents.DEVICE, "PCD-RECO{tag}", {{"device_label": "RECO {tag}", "token_digest": "reco-{tag}",
-                                                          "companion_version": "1.12.27", "last_seen_at": now_datetime()}})
+                                                          "companion_version": "1.12.27", "last_seen_at": devices.now()}})
 documents.new(documents.BOOK, frappe.generate_hash(length=20), {{"device": device.name, "book_key": "reco-{tag}",
               "label": "บริษัท ต่อใหม่ {tag} จำกัด", "company": "บริษัท ต่อใหม่ {tag} จำกัด", "tax_id": {tax!r},
               "branch": "00000", "path": "S:/ACC/{tag}/2026", "root": "S:", "period_start": "2026-01-01",
@@ -44,8 +44,7 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
-from frappe.utils import now_datetime
-from pearnly_core.cc_desktop import documents
+from pearnly_core.cc_desktop import devices, documents
 from pearnly_erp_portal.express import masters
 company, book = {params['company']!r}, "reco-{params['tag']}"
 def requests():
@@ -54,22 +53,25 @@ def fail_open():
     for row in requests():
         if row.status in ("requested", "leased"):
             frappe.db.set_value(documents.REQUEST, row.name, {{"status": "failed", "code": "ERR_ACCOUNT_UNREADABLE",
-                                                               "completed_at": now_datetime()}})
+                                                               "completed_at": devices.now()}})
 def state():
     return frappe.db.get_value("ERP Company", company, "express_sync_state")
 seen = {{}}
 seen["disconnect"] = masters.kick(company); frappe.db.commit()            # 断开那一刻的「全部」：发起读取
+first = [row.name for row in requests()]
 seen["reconnect"] = masters.kick(company); frappe.db.commit()             # 重连后的「全部」：那次还挂着，只记下
 seen["dirty"] = bool(frappe.cache.get_value(masters.DIRTY_KEY + company))
 fail_open(); frappe.db.commit()                                             # 断开那次读失败
 masters.advance(); frappe.db.commit()
 seen["after_fail"] = state(); seen["dirty_after"] = bool(frappe.cache.get_value(masters.DIRTY_KEY + company))
 masters.advance(); frappe.db.commit()
-seen["reread"] = state(); seen["requests_after_reread"] = len(requests())
+seen["reread"] = state()
+# 同一请求号再发起时旧的那件被换掉（`requests.create`）：看是不是一件新的、在等电脑领
+seen["reread_requests"] = [{{"new": row.name not in first, "status": row.status}} for row in requests()]
 fail_open(); frappe.db.commit()                                             # 补读那次也失败、期间没有新变化
 masters.advance(); frappe.db.commit()
 masters.advance(); frappe.db.commit()
-seen["final"] = state(); seen["requests_final"] = len(requests())
+seen["final"] = state(); seen["final_requests"] = [row.status for row in requests()]
 print(json.dumps(seen, default=str))
 """)
     return [
@@ -78,9 +80,9 @@ print(json.dumps(seen, default=str))
         {"case": "那次读失败收尾时排回队里、记号消费掉", "saved": got,
          "ok": got["after_fail"] == "queued" and not got["dirty_after"]},
         {"case": "下一次推进发出新的读取（补读）", "saved": got,
-         "ok": got["reread"] == "reading" and got["requests_after_reread"] == 2},
+         "ok": got["reread"] == "reading" and got["reread_requests"] == [{"new": True, "status": "requested"}]},
         {"case": "补读也失败、没有新变化：停在失败，不再发", "saved": got,
-         "ok": got["final"] == "failed" and got["requests_final"] == 2},
+         "ok": got["final"] == "failed" and got["final_requests"] == ["failed"]},
     ]
 
 

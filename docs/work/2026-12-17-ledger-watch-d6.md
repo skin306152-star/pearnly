@@ -42,3 +42,4 @@ ERP 连 testerp 实验栈（挂本分支源码）；Cowork 栈 12-16 已停。
 - erp 实验栈 lab-stop：testerp 1.1.1.1 解析回线上服务器地址、ping 200，线上调度 resumed + enabled，测试栈容器 0，保活已停。
 - 临时件：C:\\PearnlyStress\\_clw16、C:\\Users\\Public\\clw16、codexops Temp\\clw16_*、PearnlyClw16* 任务、防火墙规则均已删并读回 0。
 - Express 两个窗口：夜里测试机关机重启后已不在（不是本窗口关的）。
+- 本地备份分支 `keep/ledger-watch-live-before-rebase`（29553c491）、`…-rebase2`（6a3e28dde）：独有提交 81 / 84 个按标题逐个核过都已在 main（含改写前的真实服务器名，从未推送），12-17 非强制删除。
