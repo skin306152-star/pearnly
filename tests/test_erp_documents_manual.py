@@ -66,7 +66,8 @@ for name in ("pearnly_erp_portal", "pearnly_erp_portal.integrations", "pearnly_e
     _module(name).__path__ = []
 _module("pearnly_erp_portal.access", guard=_module("pearnly_erp_portal.access.guard", require=lambda capability: STATE["required"].append(capability),
                                                      has=lambda capability: True))
-_module("pearnly_erp_portal.integrations.line_cards")
+_module("pearnly_erp_portal.integrations.line_cards", _money=lambda value: f"{float(value):,.2f}",
+        _number=lambda value: f"{float(value):g}")
 _module("pearnly_erp_portal.integrations.line_out")
 _module("pearnly_erp_portal.integrations.line_flow", MAX_CHOICES=10, FALLBACK="__fallback__", FROM_DOCUMENT="__document__",
         FALLBACK_LABELS={}, choices=lambda user: {})
@@ -294,7 +295,7 @@ class LineRecommendation(unittest.TestCase):
         self.assertEqual(line_items._negallow_rows(value), [0])  # 只记账的行不问
         self.doc.line_choices = json.dumps(value)
         question = line_items._question(self.doc, {"step": "negallow"})
-        self.assertEqual(question["text"].splitlines()[-2:], ["1. ค่าขนส่ง", "express.item.negallow"])
+        self.assertEqual(question["text"].splitlines()[-2:], ["express.item.negallow", "1. ค่าขนส่ง"])
         self.assertEqual(self.values(question), ["ny", "nn", "cancel"])
         lines[0]["negallow"] = "N"
         self.assertEqual(line_items._pending(value), "warehouse")
