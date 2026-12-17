@@ -286,8 +286,22 @@ def _undecided(value):
 
 
 def _label(result, index) -> str:
+    """这一行：品名 · 数量 单位 × 单价（提问重做 12-16：分得清问的是哪一行；写法同预览卡 `line_cards._items`）。"""
+    from pearnly_erp_portal.integrations.line_cards import _money, _number
+
     rows = result.get("lines") or []
-    return str(rows[index].get("description") or "-") if index < len(rows) else "-"
+    if index >= len(rows):
+        return "-"
+    row = rows[index]
+    detail = " ".join(part for part in (_number(row.get("qty") or 1), str(row.get("unit") or ""), "×",
+                                        _money(row.get("unit_price"))) if part) if row.get("unit_price") not in (None, "") else ""
+    return " · ".join(part for part in (str(row.get("description") or "-"), detail) if part)
+
+
+def _ask(doc) -> str:
+    """问什么 · 管多久：「选择物料 · 此客户 / 此供应商」（物料对照按这家对方 × 品名记，`products.line_memory`）。"""
+    return " · ".join((_("choice.ask.erp_item"),
+                       _("choice.scope.customer") if doc.direction == "sales" else _("choice.scope.supplier")))
 
 
 def _moved(direction, new=False) -> str:
@@ -326,7 +340,7 @@ def _question(doc, asking) -> dict | None:
     name = doc.name
     if step == "rows":
         rows = _undecided(value)
-        text = "\n".join(part for part in [_title(doc, result), _("erp.line.items.new")]
+        text = "\n".join(part for part in [_title(doc, result), _ask(doc), _("erp.line.items.new")]
                          + [f"{index + 1}. {_label(result, index)}" for index in rows] if part)
         # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
         from pearnly_core.write_precheck import preselect
@@ -340,7 +354,7 @@ def _question(doc, asking) -> dict | None:
     if step == "row":
         index = asking["i"]
         first = _recommended(doc, result, value, [index]).get(index, "")
-        return _message(f"{_title(doc, result)}\n{index + 1}. {_label(result, index)}", _first([
+        return _message(f"{_title(doc, result)}\n{_ask(doc)}\n{index + 1}. {_label(result, index)}", _first([
             _button(_moved(doc.direction), v="new", n=name, i=index),
             _button(_("erp.line.tag.none"), v="none", n=name, i=index),
             _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)

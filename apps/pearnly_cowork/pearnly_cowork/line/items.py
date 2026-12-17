@@ -81,18 +81,33 @@ def _first(buttons, value) -> list:
     return wanted + [button for button in buttons if button not in wanted]
 
 
+def _scope(row) -> str:
+    """管多久（提问重做 12-16）：存货按「这家对方 × 品名」记 → 此客户 / 此供应商。"""
+    if row.get("scope") == "party":
+        return _("choice.scope.customer") if row.get("direction") == "sales" else _("choice.scope.supplier")
+    return _(f"choice.scope.{row['scope']}") if row.get("scope") in ("ticket", "batch", "book") else ""
+
+
+def _row_text(row) -> str:
+    return " · ".join(part for part in (row["label"], row.get("line") or "") if part)
+
+
 def first_question(history, rows) -> dict:
-    """整张的提问：新物料列全（文字没有按钮个数的限制），按钮固定四个。"""
-    lines = [_title(history), _("cowork.line.items.new")] + [f"{index}. {row['label']}"
-                                                             for index, row in enumerate(_items(rows), 1)]
+    """整张的提问（提问重做 12-16）：对方 · 单号、「选择商品 · 此客户」，新物料列全带数量 × 单价（文字没有按钮个数的限制）；
+    「全部记费用」只在每一行都能记费用（进项）时给。不预选。"""
+    items = _items(rows)
+    ask = " · ".join(part for part in (_("choice.ask.item"), _scope(items[0]) if items else "") if part)
+    lines = [_title(history), ask, _("cowork.line.items.new")] + [f"{index}. {_row_text(row)}"
+                                                                  for index, row in enumerate(items, 1)]
     # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
     from pearnly_core.write_precheck import preselect
 
     each = preselect.common(BUTTON_OF.get(row.get("preselect") or "", "") for row in _items(rows))
     first = {"new": "all_new", "expense": "all_expense", preselect.MIXED: "each"}.get(each, "")
+    expense = bool(items) and all(row.get("expense", True) for row in items)
     return _message("\n".join(part for part in lines if part), _first([
         _button(_("cowork.line.items.allNew"), v="all_new"),
-        _button(_("cowork.line.items.allExpense"), v="all_expense"),
+        *([_button(_("cowork.line.items.allExpense"), v="all_expense")] if expense else []),
         _button(_("cowork.line.items.each"), v="each")], first))
 
 
@@ -100,9 +115,13 @@ def _row_question(asking) -> dict:
     row = asking["rows"][asking["i"]]
     if row.get("kind") == "location":
         return _location_question(asking)
-    head = f"{asking['i'] + 1}/{len(_items(asking['rows']))} · {row['label']}"
+    # 逐项那条也写明是哪张票（对方 · 单号）、哪一行（品名 · 数量 × 单价）、问什么（提问重做 12-16）
+    ask = " · ".join(part for part in (_("choice.ask.item"), _scope(row)) if part)
+    head = "\n".join(part for part in (_title(asking["history"]), ask,
+                                        f"{asking['i'] + 1}/{len(_items(asking['rows']))} · {_row_text(row)}") if part)
     return _message(head, _first([_button(_("cowork.line.items.newOne"), v="new", i=asking["i"]),
-                                  _button(_("cowork.choice.expenseLine"), v="expense", i=asking["i"]),
+                                  *([_button(_("cowork.choice.expenseLine"), v="expense", i=asking["i"])]
+                                    if row.get("expense", True) else []),
                                   _button(_("cowork.line.items.pick"), v="pick", i=asking["i"])],
                                  BUTTON_OF.get(row.get("preselect") or "", "")))
 
@@ -114,7 +133,8 @@ def _option_label(option) -> str:
 def _location_question(asking) -> dict:
     """问仓：列在用的仓（照账套顺序、不推荐），点一个记成这份账套的默认仓。"""
     options = asking["rows"][asking["i"]].get("options") or []
-    lines = [_("Warehouse")] + [f"{index}. {_option_label(row)}" for index, row in enumerate(options, 1)]
+    lines = [part for part in (_title(asking["history"]), _("choice.ask.location")) if part] + [
+        f"{index}. {_option_label(row)}" for index, row in enumerate(options, 1)]
     return _message("\n".join(lines), [_button(_option_label(row), v="loc", i=asking["i"], k=index)
                                        for index, row in enumerate(options[:MAX_RESULTS])])
 

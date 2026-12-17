@@ -167,8 +167,31 @@
 	const EXPRESS_OPTIONS = {cash: "Cash", credit: "Credit", claim: "express.option.claim", expense: "express.option.expense",
 		__new__: "New", yes: "express.option.yes", no: "express.option.no", split: "express.option.exemptSplit",
 		whole: "express.option.exemptWhole", accrual: "express.option.accrual", cash_basis: "express.option.cashBasis"};
+	/* 题目说清楚（提问重做 12-16）：服务端共用层给每题的 ``context``（哪张票、哪一行、问什么、管多久，
+	 * `express_rules.push.question_context`）用原生字段摆出来：顶部只读单号与对方，题名「选择物料 / 客户 / 供应商…」，
+	 * 说明写品名、数量 × 单价与管多久。ERP 的原件在单据页上，不另放按钮。没有 ``context`` 的照旧。 */
+	const ASK_KEYS = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.erp_item",
+		account: "choice.ask.account", payment: "choice.ask.payment", location: "choice.ask.location",
+		department: "choice.ask.department", receipt: "choice.ask.receipt"};
+	const scope_text = context => {
+		if (context?.scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");
+		return ["ticket", "batch", "book"].includes(context?.scope) ? __(`choice.scope.${context.scope}`) : "";
+	};
+	const line_text = line => (line?.qty && line?.price && !Number.isNaN(Number(line.price))
+		? `${String(line.qty).trim()} × ${format_number(Number(line.price), null, 2)}` : "");
+	const ticket_head = needed => {
+		const doc = needed.find(item => item.context?.doc?.number || item.context?.doc?.party)?.context?.doc;
+		return doc ? [
+			{fieldtype: "Data", fieldname: "ticket_no", label: __("intake.field.docNo"), read_only: 1, default: doc.number || ""},
+			{fieldtype: "Column Break"},
+			{fieldtype: "Data", fieldname: "ticket_party", label: __(doc.direction === "sales" ? "choice.ctx.customer" : "choice.ctx.supplier"),
+				read_only: 1, default: doc.party || ""},
+			{fieldtype: "Section Break"},
+		] : [];
+	};
+	const several_of = needed => needed.some(item => item.record_subject || item.context?.scope === "batch");
 	// 要人定的那几项 → 原生下拉（单据上的 Express 弹窗与提交前问共用）
-	const needed_fields = (needed, direction) => needed.map((item, index) => {
+	const needed_fields = (needed, direction) => [...ticket_head(needed), ...needed.map((item, index) => {
 		const kind = EXPRESS_KINDS[item.kind];
 		const options = item.options.map(option => ({value: option.code,
 			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
@@ -180,10 +203,13 @@
 			// 同类总称挪进说明（用户 11-16 定，沿用现成词条；Express 各项不变）
 			...(item.kind.startsWith("mrerp_") && item.label
 				? {label: item.label, description: __(kind?.[direction] || kind || item.kind)}
-				: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
+				: item.context?.ask && ASK_KEYS[item.context.ask]
+					? {label: __(ASK_KEYS[item.context.ask]), description: [item.kind === "party" ? "" : item.label,
+						line_text(item.context.line), scope_text(item.context)].filter(Boolean).join(" · ")}
+					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
 			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]};
-	});
+	})];
 	const answers_of = (needed, values) => needed.map((item, index) =>
 		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]}));
 	// 提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：服务端按写账规则把表单此刻的内容准备一遍，有要人定的
@@ -206,7 +232,9 @@
 			const needed = info.needed;
 			const answers = await new Promise(resolve => {
 				let picked = false;
-				const dialog = p.dialog(__("Express"), needed_fields(needed, direction), __("Save"), async (values, d) => {
+				// 有同税号几个对方档的题（只管这一张）：标题「选择对应档案」（用户 12-16），其余照旧「Express」
+				const dialog = p.dialog(several_of(needed) ? __("choice.matchTitle") : __("Express"), needed_fields(needed, direction),
+					__("Save"), async (values, d) => {
 					picked = true;
 					d.hide();
 					resolve(answers_of(needed, values));
