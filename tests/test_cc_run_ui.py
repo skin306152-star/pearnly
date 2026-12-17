@@ -172,7 +172,7 @@ class ReuseChatStandard(unittest.TestCase):
         # 引导卡按时间插进对话（主会话 11-16）：排在某条消息前面的随那条消息画，比所有消息都晚开始的仍在末尾
         self.assertIn("<ThreadPrimitive.Messages>\n              {({ message }) => (\n                <>\n                  <GuideRuns before={message.id} />\n"
                       "                  <ThreadMessage />\n                </>\n              )}\n            </ThreadPrimitive.Messages>\n"
-                      "            <PendingSendBubble />\n            <BusinessPrompt />\n            <GuideRuns />\n            {Tail && <Tail />}\n          </div>", thread)
+                      "            <PendingSendBubble />\n            <BusinessPrompt />\n            <GuideRuns />\n            {Tail && <TailWhenFree Tail={Tail} />}\n          </div>", thread)
 
     def test_no_second_run_ui(self):
         # 用户 11-04 更正：任务清单、结束框、侧栏「等你处理」新标记、另一套出错显示都不做
