@@ -953,6 +953,36 @@ class MasterSync(Base):
         self.assertIsNone(self.cache.get(self.sync.DIRTY_KEY + "CO-1"))
         del types
 
+    def test_a_change_reported_while_a_read_fails_reads_once_more_after_the_failure(self):
+        # 12-17 D6：账套服务器断开那一刻报的「全部」排的读必失败；重连后的「全部」赶上它还在读，只记了「读完再来一轮」。
+        # 每分钟推进收到这次失败时也消费这笔、再排一次（只一次）；再失败没有新记号就停在失败，不空转
+        from unittest import mock
+        table = fake.STATE.db.table("ERP Company")
+        table["CO-1"] = {"name": "CO-1", "express_sync_state": "reading", "is_active": 1}
+        self.cache[self.sync.DIRTY_KEY + "CO-1"] = 1
+        failed = {"state": "account_unreachable"}
+        with mock.patch.object(self.sync, "_request", lambda company, fresh=False: failed), \
+                mock.patch.object(self.sync, "_checked", lambda: None):
+            self.sync.advance()
+        self.assertEqual(table["CO-1"]["express_sync_state"], "queued")
+        self.assertIsNone(self.cache.get(self.sync.DIRTY_KEY + "CO-1"))
+        # 再排的那次也失败、期间没有新的变化：停在失败
+        table["CO-1"]["express_sync_state"] = "reading"
+        with mock.patch.object(self.sync, "_request", lambda company, fresh=False: failed), \
+                mock.patch.object(self.sync, "_checked", lambda: None):
+            self.sync.advance()
+        self.assertEqual(table["CO-1"]["express_sync_state"], "failed")
+
+    def test_a_change_mark_waits_when_no_computer_can_read_the_book(self):
+        # 够得到的电脑都不在线：排了也发不出去，记号留着，电脑回来时每分钟推进自己排回队里
+        table = fake.STATE.db.table("ERP Company")
+        table["CO-1"] = {"name": "CO-1", "express_sync_state": "reading", "is_active": 1}
+        self.cache[self.sync.DIRTY_KEY + "CO-1"] = 1
+        self.sync._record("CO-1", {"state": "offline"})
+        self.sync._requeue_if_dirty("CO-1", {"state": "offline"})
+        self.assertEqual(table["CO-1"]["express_sync_state"], "offline")
+        self.assertTrue(self.cache.get(self.sync.DIRTY_KEY + "CO-1"))
+
     def test_reported_changes_queue_when_enough_companies_are_reading(self):
         from unittest import mock
         table = fake.STATE.db.table("ERP Company")

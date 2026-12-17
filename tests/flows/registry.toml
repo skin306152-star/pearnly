@@ -4494,3 +4494,17 @@ covers = [
   "frontend/assistant/src/components/tool-uis/guide-review.tsx",
   "frontend/assistant/src/components/connect-button.tsx",
 ]
+
+[[flow]]
+id = "erp.company.masters.reconnect-reread"
+title = "ERP 主档同步：账套服务器断开时那次读失败、读的期间又报了变化（重连），失败收尾后补读一次且只一次（12-17 D6）"
+module = "scripts/flows/erp_company_masters_reconnect_reread.py"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/live.py",
+]

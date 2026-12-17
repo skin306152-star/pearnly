@@ -73,6 +73,17 @@ class LedgerWatch(unittest.TestCase):
         self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, self.now + timedelta(minutes=1)), [])
         self.assertIsNone(ledger_watch.changed_at("CONN", KEYS["DEMO01"]))   # 变化之后已经请过一次：记号清掉
 
+    def test_a_change_reported_while_a_read_fails_is_read_once_after_the_failure(self):
+        # 12-17 D6 同类核对：断开那一刻报的「全部」排的读失败（服务器不在）；重连后的「全部」赶上它还在读，只记下了。
+        # 下一拍心跳（settle）见变化晚于那次请读、那次已失败 → 再请读一次，之后不再每拍都读
+        self.changes(KEYS["DEMO01"], "*", now=self.now + timedelta(seconds=5))                 # 断开：请读
+        self.assertEqual(self.changes(KEYS["DEMO01"], "*", now=self.now + timedelta(seconds=8)), [])   # 重连：在读，只记下
+        leased = self.lease(SETS["DEMO01"], self.now + timedelta(seconds=9))
+        self.heartbeat(refresh=leased, error="ERR_ACCOUNT_UNREADABLE")                       # 断开那次读失败
+        later = self.now + timedelta(minutes=1)
+        self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, later), [KEYS["DEMO01"]])
+        self.assertEqual(ledger_watch.settle(self.doc, self.pc.device, later + timedelta(seconds=60)), [])
+
     def test_unknown_sets_and_shapes_are_ignored(self):
         self.assertEqual(ledger_watch.receive(self.doc, self.pc.device, [{"key": r"c:\elsewhere", "tables": ["ARMAS"]},
                                                                           "bad", {"key": KEYS["DEMO01"]}], self.now), [])
