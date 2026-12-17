@@ -61,7 +61,15 @@ def cleanup(lab, manifest, params):
 def steps(params, camera_code=None):
     # 11-14 真机：旧卡【编辑】整页打开旧地址，外壳把它当成不是本产品的页、换回首页。流程按真的进法走：登记里的 start 是
     # LINE 卡片同一个入口 `line_login.enter?to=/desk/pearnly-my-collections/<记录>`（已登录直接整页跳过去），这里不再在页面里切路由
-    return [{"name": "改草稿", "js": JS + f"""
+    # 先截一张：收款日期框打开日历（LINE 选的那天、今天以后不能选，12-16）；设了 PEARNLY_FLOWS_SHOTS 才截
+    return [{"name": "看收款日期", "shot": True, "file": "edit-date", "js": JS + """
+const dialog=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.invoice_0&&cur_dialog, 25000);
+if(!dialog) return {error:'no dialog', msg: msg()};
+await idle();
+const control=dialog.fields_dict.doc_date; control.$input.trigger('focus'); control.$input.trigger('click'); await sleep(900);
+return {open: !!document.querySelector('.datepicker.active')};"""},
+            {"name": "改草稿", "js": JS + f"""
+window.cur_dialog?.fields_dict?.doc_date?.datepicker?.hide(); document.activeElement?.blur(); await sleep(300);
 const dialog=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.invoice_0&&cur_dialog, 25000);
 if(!dialog) return {{error:'no dialog', msg: msg()}};
 await idle();

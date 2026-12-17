@@ -39,7 +39,7 @@ function boot(card, methods = {transfers: [{prefix: 'TR', name: 'Bank', code: '1
     pearnly: p, boot: {}, ui: {Dialog},
     realtime: {on() {}, off() {}},
     utils: {debounce: fn => fn, play_sound() {}, escape_html: text => text},
-    show_alert() {}, get_route: () => [], datetime: {},
+    show_alert() {}, get_route: () => [], datetime: {get_today: () => "2026-11-11", str_to_obj: (value) => value},
   };
   const window = {location: {pathname: '/desk/pearnly-collections', search: '', hash: ''}, history: {},
     pearnlyReported: () => error => { throw error; }};
