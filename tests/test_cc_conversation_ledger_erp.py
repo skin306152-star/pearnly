@@ -163,6 +163,12 @@ class LedgersTests(_Books):
         self.assertEqual(found["default"], "k-test")
         self.assertEqual({item["id"] for item in found["options"]}, {"k-dat", "k-test"})   # 仍列出，只是不当默认
 
+    def test_the_current_book_by_date_is_never_the_blank_template_when_two_cover_the_day(self):
+        # 12-16 云端真机：同期 DAT（空白模板）与 TEST 都覆盖票面日期、这家没选过，写入前预检把 DAT 标了「推荐」
+        with mock.patch.object(books, "for_company", lambda *a, **k: self._template_and_test()), \
+                mock.patch.object(choices, "chosen", lambda *a, **k: ""):
+            self.assertEqual(target.current(COMPANY, "2021-06-25")["key"], "k-test")
+
     def test_a_ledger_picked_once_becomes_the_default_when_no_book_covers_the_month(self):
         saved = {}
         with mock.patch.object(books, "for_company", lambda *a, **k: self._template_and_test()), \
@@ -203,6 +209,21 @@ class WantedTests(_Conversation):
             self.assertEqual(conversation.wanted(COMPANY), self.t8)
         self.assertIsNone(conversation.wanted(COMPANY))
 
+
+    def test_a_document_of_an_operator_task_uses_that_tasks_conversation_without_a_recorded_book(self):
+        # 12-16 云端真机：代录交单不经 `push.queue`，单上没记 ``ledger_book``；出卡片的地方没有对话上下文，按日期另挑、出了「这家
+        # 这一年用哪套」的题，答题时又按对话判、整批回「没记下」。单归一个代录任务时按那个任务那段对话的账套
+        frappe.local.pearnly_assistant = None
+        row = {"ledger_book": None, "ledger_book_from": "", "ledger_task": "TK1"}
+        self.assertEqual(conversation.recorded_for(row, COMPANY), self.t8)
+        self.assertEqual(conversation.recorded_for({**row, "ledger_book": self.t9, "ledger_book_from": conversation.FROM_CONVERSATION},
+                                                   COMPANY), self.t9)   # 单上记过的为准
+        self.assertEqual(conversation.recorded_for({**row, "ledger_task": ""}, COMPANY), "")   # 不归代录任务：照旧按日期
+        self.pin = {"status": "needed", "id": "", "label": "", "options": []}
+        self.assertEqual(conversation.recorded_for(row, COMPANY), "")   # 任务那段对话还没定账套：不替它定
+        self.filed = "CO-OTHER"
+        self.pin = {"status": "set", "id": self.t8, "label": "T.8", "options": []}
+        self.assertEqual(conversation.recorded_for(row, COMPANY), "")   # 任务挂的不是这家
 
     def test_a_background_write_carried_from_a_guide_confirm_uses_that_conversation(self):
         # 引导「确定」时提交、排进后台的那件（`push.queue` 带来的对话）：后台没有请求上下文，照样按那段对话的本对话账套

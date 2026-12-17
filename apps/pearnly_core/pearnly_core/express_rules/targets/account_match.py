@@ -26,6 +26,18 @@ HEAD_OFFICE = "00000"
 _HEAD_WORDS = ("สำนักงานใหญ่", "สนญ", "head office", "headoffice")
 
 
+# Express 安装自带的空白模板账套的数据文件夹名（每份数据根里都有一个，名「Z.ข้อมูลเปล่า…」）：服务商开新公司用，没人往里录
+BLANK_TEMPLATE_FOLDER = "DAT"
+
+
+def blank_template(path: object) -> bool:
+    """这个账套目录是不是 Express 自带的空白模板（路径最后一段是 ``DAT``，不分大小写）。只按 Express 的通用事实判、不看显示名称
+    （名称客户可改、语言不同）。ERP / Cowork 的「默认 / 推荐哪本」都按它排除（11-28 云端 Z1 与 DAT 同税号同期，默认落到 DAT；
+    12-16 代录预检把 DAT 标了推荐）。"""
+    text = str(path or "").replace("/", "\\").rstrip("\\")
+    return bool(text) and text.rsplit("\\", 1)[-1].upper() == BLANK_TEMPLATE_FOLDER
+
+
 def _digits(value: object) -> str:
     return re.sub(r"\D", "", str(value or ""))
 
