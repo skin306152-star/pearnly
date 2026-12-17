@@ -52,7 +52,7 @@
 **缺的**：没有任何入口会把 `negallow` 放进载荷——今天所有新建物料都是「留空 = 跟账套」，用户在我们这边没有地方勾。
 另外 ERP 出入库 / 调整 / 调拨（载荷 6 / 15，`dbf_stock.py:532`、`dbf_transfer.py`）建档时**不传** `negallow`，CC 桌面版这条路要补。
 
-## 4. 会触发「在 Express 新建库存物料」的入口（共 13 处）
+## 4. 会触发「在 Express 新建库存物料」的入口（共 11 处：Cowork 6、ERP 5）
 
 「新建」的值在共用层都是 `choices.NEW = "__new__"`（存货题 `kind = item`），CC 写时按品名 `ensure_stock_item` 建档。
 
