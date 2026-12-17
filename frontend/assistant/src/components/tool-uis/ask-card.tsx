@@ -257,7 +257,7 @@ export const AskCard: FC<{
             )}
             {shownText(q.subtitle) && <QuestionnaireDescription><PlainText value={q.subtitle} /></QuestionnaireDescription>}
             {q.original?.url && (
-              <Button asChild variant="link" size="xs" data-slot="cc-askq-original">
+              <Button asChild variant="secondary" size="xs" className="justify-self-start" data-slot="cc-askq-original">
                 <a href={q.original.url} target="_blank" rel="noopener noreferrer">{q.original.label}</a>
               </Button>
             )}
