@@ -1033,14 +1033,18 @@ def _ask_pick(line_user_id, payload, reply_token, note=""):
     from pearnly_erp_portal.integrations.line_cards import _be_date
 
     found = _service().day_range(payload["company"], payload.get("day") or None)
-    payload.update(step="pick", pick_book=found["book"], pick_start=found["start"], pick_end=found["end"])
+    # 这本没报期间（范围是空的）：日历只限不晚于今天，账套照日期定（`create_draft` 不带 ``book``，同 11-15 的判法）
+    ranged = bool(found["start"] and found["end"])
+    today = frappe.utils.nowdate()
+    payload.update(step="pick", pick_book=found["book"] if ranged else "", pick_start=found["start"] if ranged else "",
+                   pick_end=found["end"] if ranged else today)
     _save(line_user_id, payload)
     lines = [note] if note else []
-    lines += [_("Collection Date"), texts.periods_text(found["periods"], _be_date)]
-    picker = {"type": "action", "action": {"type": "datetimepicker", "label": str(_("Pick a date"))[:20],
-                                           "data": _data("pick"), "mode": "date", "initial": found["initial"],
-                                           "min": found["start"], "max": found["end"]}}
-    _ask(reply_token, "\n".join(lines), [picker])
+    lines += [_("Collection Date")] + ([texts.periods_text(found["periods"], _be_date)] if found["periods"] else [])
+    picker = {"type": "datetimepicker", "label": str(_("Pick a date"))[:20], "data": _data("pick"), "mode": "date",
+              "initial": found["initial"] if ranged else min(str(payload.get("day") or today)[:10], today),
+              "max": payload["pick_end"], **({"min": found["start"]} if ranged else {})}
+    _ask(reply_token, "\n".join(lines), [{"type": "action", "action": picker}])
 
 
 def _answer_pick(line_user_id, payload, value, reply_token):
@@ -1050,7 +1054,7 @@ def _answer_pick(line_user_id, payload, value, reply_token):
     if day and day > frappe.utils.nowdate():
         return _ask_pick(line_user_id, payload, reply_token,
                          note=_explain(contracts.CollectionError(service.DAY_FUTURE)))
-    if not day or not (payload.get("pick_start") or "") <= day <= (payload.get("pick_end") or ""):
+    if not day or not (payload.get("pick_start") or day) <= day <= (payload.get("pick_end") or day):
         return _ask_pick(line_user_id, payload, reply_token, note=_("No match for “{0}”").format(str(value or "")[:40]))
     payload["pick_day"] = day
     _draft(line_user_id, payload, reply_token)

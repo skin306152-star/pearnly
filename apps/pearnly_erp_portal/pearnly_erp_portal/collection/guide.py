@@ -407,7 +407,8 @@ def draft(ctx, values):
             card = service.create_draft(
                 _company(ctx), values["customer"],
                 [{"docnum": row["code"], "amount": str(row["amount"])} for row in values.get("invoices") or ()],
-                cash=cash, methods=methods, doc_date=values.get("day") or None, source="cc")
+                cash=cash, methods=methods, doc_date=values.get("day") or None, source="cc",
+                chosen=bool(values.get("day")))  # 卡上写出的收款日期就是写进去的（隔天确定也不改，同 LINE，12-16）
         except contracts.CollectionError as error:
             return _returned(error)
     return {"draft": f"{card['name']}{DRAFT_SEP}{card['version']}"}

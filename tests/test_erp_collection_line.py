@@ -1713,6 +1713,18 @@ class PickStep(Base):
         self.assertEqual(self.step(), "card")
         self.assertEqual(str(T.S.table("ERP Collection")[self.payload()["name"]]["doc_date"]), "2026-10-03")
 
+    def test_a_book_without_a_period_still_gets_a_calendar_up_to_today(self):
+        # 审查 12-17：这本没报期间时不发空的 min / max（LINE 会拒整条回复），打字也不会一直「找不到」
+        blank = {"book": "x", "start": "", "end": "", "initial": "", "periods": []}
+        with mock.patch.object(service, "day_range", return_value=blank):
+            self.to_pick()
+            action = self.picker()
+            self.assertEqual({key: action.get(key) for key in ("initial", "min", "max")},
+                             {"initial": "2026-11-11", "min": None, "max": "2026-11-11"})
+            self.type("3/10/2569")
+        self.assertEqual(self.step(), "card")
+        self.assertEqual(str(T.S.table("ERP Collection")[self.payload()["name"]]["doc_date"]), "2026-10-03")
+
     def test_an_old_calendar_after_the_card_does_not_change_the_date(self):
         self.to_pick()
         old = self.picker()["data"]
