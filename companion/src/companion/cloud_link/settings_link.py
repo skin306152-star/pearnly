@@ -29,6 +29,7 @@
 """
 from __future__ import annotations
 
+import ntpath
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -74,14 +75,18 @@ def _session_target(session_rdp: Optional[Path]) -> Optional[rdp.CloudTarget]:
         return None
 
 
-def prefill(store, session_rdp: Optional[Path]) -> dict:
+def prefill(store, session_rdp: Optional[Path], program: str = "") -> dict:
+    """连接弹窗的预填：已存的连接，否则本机服务商登录程序留下的 ``Session.rdp``。``program``：这次选的登录程序（没选回已存的）；
+    ``rdp``：本机读得到 ``Session.rdp``（12-17 用户：没有时不让填端口 / 域，先用登录程序登录一次）；``domain``：只显示。"""
     link = _first(store)
-    if link is not None:
-        return {"ok": True, "host": link.host, "port": link.port, "user": link.user}
     target = _session_target(session_rdp)
+    name = ntpath.basename(program or (link.program if link is not None else ""))   # Windows 路径（单测在别的系统上跑也按 \ 切）
+    extra = {"program": name, "rdp": target is not None}
+    if link is not None:
+        return {"ok": True, "host": link.host, "port": link.port, "user": link.user, "domain": link.domain, **extra}
     if target is not None:
-        return {"ok": True, "host": target.host, "port": target.port, "user": ""}
-    return {"ok": True, "host": "", "port": rdp.DEFAULT_PORT, "user": ""}
+        return {"ok": True, "host": target.host, "port": target.port, "user": "", "domain": target.domain, **extra}
+    return {"ok": True, "host": "", "port": rdp.DEFAULT_PORT, "user": "", "domain": "", **extra}
 
 
 def _invalid(field: str) -> dict:
@@ -125,7 +130,7 @@ def login_reason(snapshot) -> str:
 
 
 def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Path], host, port, user, password,
-            via: str = "", has=None) -> dict:
+            via: str = "", has=None, program: str = "") -> dict:
     """存一条云端连接与它的密码。回 ``{ok, state, host}`` 或 ``{ok: false, code[, field]}``，从不回密码。
 
     ``password`` 为 None（D5，页面没要密码）：同一台主机、同一个账号、本机已存密码时直接用存的（连接 / 重新登录）；
@@ -172,7 +177,7 @@ def connect(store, *, new_store: Callable[[], object], session_rdp: Optional[Pat
     try:
         for old in [link for link in target_store.links if link.host != host]:
             target_store.remove(old.host)
-        target_store.save_link(host=host, port=port, user=name, domain=domain, via=via)
+        target_store.save_link(host=host, port=port, user=name, domain=domain, via=via, program=program)
     except links.LinkStoreError as exc:
         log.warning("存云端连接失败 · 主机=%s: %s", host, exc)
         if target_store.get(host) is None:
@@ -218,7 +223,22 @@ def cloud_summary(state) -> Optional[dict]:
     add = state.get("add") if isinstance(state.get("add"), dict) else {}
     return {"version": str(state.get("version") or ""), "members": str(state.get("members") or ""),
             "scan": str(state.get("scan") or ""), "scanned_at": int(state.get("scanned_at") or 0),
-            "add": {"id": str(add.get("id") or ""), "code": str(add.get("code") or "")} if add else {}}
+            "add": {"id": str(add.get("id") or ""), "code": str(add.get("code") or "")} if add else {},
+            "browse": _browse_of(state.get("browse"))}
+
+
+def _browse_of(raw) -> dict:
+    """云端回的「添加文件夹」弹窗那一层目录（``cloud_books.browse``）：只留编号、结果码、路径与各项（名、路径、账套数）。"""
+    if not isinstance(raw, dict) or not raw.get("id"):
+        return {}
+    entries = []
+    for item in raw.get("entries") if isinstance(raw.get("entries"), list) else []:
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"] and isinstance(item.get("name"), str):
+            count = item.get("ledgers")
+            entries.append({"name": item["name"][:260], "path": item["path"][:260],
+                            "ledgers": count if isinstance(count, int) and not isinstance(count, bool) else None})
+    return {"id": str(raw["id"]), "code": str(raw.get("code") or ""), "path": str(raw.get("path") or "")[:260],
+            "entries": entries[:300], **({"more": True} if raw.get("more") is True else {})}
 
 
 def places_of(state) -> list:

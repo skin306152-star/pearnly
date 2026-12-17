@@ -218,6 +218,7 @@ class CloudLink:
         self.scan_code = ""
         self.scanned_at = 0
         self.add_result: dict = {}
+        self.browse_result: dict = {}   # 「添加文件夹」弹窗要的那一层目录（`cloud_books.browse`，带编号）
         self.status_key = None
         self.next_status = 0.0
         self.commands_seen: set = set()
@@ -407,7 +408,7 @@ def take_commands(link: CloudLink, *, run=None) -> list:
     from . import ctl_files
 
     taken = []
-    for kind in ("rescan", "add_place"):
+    for kind in ctl_files.COMMANDS:
         data = handoff.take(link.ctl_dir / ctl_files.KINDS[kind], 16 * 1024)
         if data is None:
             continue
@@ -433,6 +434,10 @@ def _run_command(link: CloudLink, kind: str, payload: dict, item_id: str) -> Non
             try:
                 if kind == "rescan":
                     cloud_books.rescan(link)
+                elif kind == "browse":
+                    cloud_books.browse(link, payload.get("path"), item_id)
+                elif kind == "remove_place":
+                    cloud_books.remove_place(link, payload.get("path"))
                 else:
                     cloud_books.add_place(link, payload.get("path"), item_id)
             except Exception:
