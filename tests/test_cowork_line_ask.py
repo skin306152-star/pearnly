@@ -308,7 +308,7 @@ class LineAskTest(unittest.TestCase):
         self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
         self.backend.docs = {"H1": [PAY]}
         self.arrive("H1")
-        self.assertEqual(self.last()["text"].splitlines(), ["ABC · H1", "cowork.line.items.new", "1. Box"])
+        self.assertEqual(self.last()["text"].splitlines(), ["ABC · H1", "choice.ask.item", "cowork.line.items.new", "1. Box"])
         self.tap("cowork.line.items.al")  # 标签截到 20 字
         self.assertEqual(self.saved, [("H1", [{"kind": "item", "subject": "purchase|t|box", "value": "__new__", "label": "Box"}])])
         self.assertNotIn("Saved", [m.get("text") for m in self.sent[-1]])  # 不再只回「已保存」
@@ -327,7 +327,7 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H1", "Supplier Code"])  # 第一题：对方档
         self.assertEqual(self.labels(), ["S001 · ABC Co", "S002 · ABC Co", "Cancel"])  # 不预选、按钮「代码 · 名称」
         self.tap("S002 · ABC Co")
-        self.assertEqual(self.last()["text"].splitlines(), ["ABC · H1", "cowork.line.items.new", "1. Box"])  # 再问存货
+        self.assertEqual(self.last()["text"].splitlines(), ["ABC · H1", "choice.ask.item", "cowork.line.items.new", "1. Box"])  # 再问存货
         self.tap("cowork.line.items.al")
         self.assertIn("Payment", self.last()["text"])  # 最后其余判定，答过的对方档不再问
         self.tap("Credit")
