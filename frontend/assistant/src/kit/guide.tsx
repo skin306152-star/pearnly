@@ -39,8 +39,24 @@ const partySample = (lang: string): GuideCardData => {
   };
 };
 
+// 提问重做（12-16）：题名「选择商品 / 选择客户」、题下那一行（对方 · 数量 × 单价 · 管多久）与原件、不预选、「新建」在已有档之后、没有「跳过」。
+// 字是服务端 `question_context.detail` / `guide.documents._translate` 的中文输出（验收用例 69SINCER IV69/11-039、拉玛 9 同税号 4 档）
+const ASK_REDO: GuideCardData = {
+  questions: [
+    { key: "item", kind: "item", tier: "how", title: "选择商品", title_params: { label: "IV69/11-039 · น้ำแข็งก้อน", count: 1 }, count: 1,
+      preselected: "", detail: "Major Bowl Esplanade · 16 × 11.00 · 此客户", original: { url: "#original", label: "原件" },
+      options: [{ code: "น้ำแข็ง ก้อน", label: "004-น้ำแข็งก้อน" }, { code: "น้ำแข็งหลอดใหญ่", label: "น้ำแข็งหลอดใหญ่" }, { code: "__new__", label: "新建" }] },
+    { key: "party", kind: "party", tier: "how", title: "选择客户", title_params: { label: "IV69/11-041 · มิสเตอร์ โดนัท พระราม 9", count: 1 }, count: 1,
+      preselected: "", detail: "本次提交", original: { url: "#original", label: "原件" },
+      options: [{ code: "00780", label: "00780 · โดนัท01 · 00780" }, { code: "00781", label: "00781 · เซ็น002 · 00781" },
+        { code: "ม009", label: "ม009 · มิสเตอร์ โดนัท พระราม 9 · 00009" }, { code: "เซ็น003", label: "เซ็น003 · เซ็น003 · 00782" },
+        { code: "__new__", label: "新建" }] },
+  ],
+  decided: [],
+};
+
 export function GuidePreview({ decidedOpen, last, sample }: { decidedOpen: boolean; last?: boolean; sample?: string }) {
-  const card = sample === "party" ? partySample(new URLSearchParams(location.search).get("lang") ?? "zh") : SAMPLE;
+  const card = sample === "party" ? partySample(new URLSearchParams(location.search).get("lang") ?? "zh") : sample === "askredo" ? ASK_REDO : SAMPLE;
   return (
     <main className="mx-auto flex max-w-(--cc-dialog-w-lg) flex-col gap-(--cc-space-16) p-(--cc-space-16)">
       <GuideCardBody card={card} phase="ask" onSubmit={() => {}} decidedOpen={decidedOpen} startAt={last ? card.questions.length - 1 : 0} />
