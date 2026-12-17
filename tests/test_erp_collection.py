@@ -2180,6 +2180,68 @@ class CollectionDate(TwoBooks):
                          "Deposit is not set up for this account set")
 
 
+class PickedDate(TwoBooks):
+    """12-16 NLT：收款日期每笔都选、可以选以前的、以所选为准；不许晚于今天（主会话定，Express 原生不拦）。今天 = 2026-11-11。"""
+
+    def setUp(self):
+        super().setUp()
+        self.books = [OLD, TEST26]
+        snapshot.replace("CO-1", TEST26["key"], OPEN, "2026-11-11T03:00:00+00:00")
+        self.as_user("a@x")
+
+    def assert_refused(self, code, function, *args, **kwargs):
+        with self.assertRaises(C.CollectionError) as caught:
+            function(*args, **kwargs)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+    def test_periods_end_today_at_the_latest(self):
+        rows = service.periods(service._company("CO-1"))
+        self.assertEqual([(row["start"], row["end"], row["last"]) for row in rows],
+                         [("2024-01-01", "2025-12-31", "2024-12-31"), ("2026-01-01", "2026-11-11", "2026-11-11")])
+
+    def test_a_date_after_today_is_refused_everywhere(self):
+        self.assertEqual(service.day_options("CO-1", "2026-11-12")["future"], True)
+        self.assertIsNone(service.day_options("CO-1", "2026-11-11"))
+        self.assert_refused(service.DAY_FUTURE, service.create_draft, "CO-1", "2100883",
+                            [{"docnum": "IV1", "amount": "100"}], cash="100", doc_date="2026-11-12")
+        self.assert_refused(service.DAY_FUTURE, service.open_invoices, "CO-1", "2100883", "2027-01-05")
+        made = service.create_draft("CO-1", "2100883", [{"docnum": "IV1", "amount": "100"}], cash="100")
+        self.assert_refused(service.DAY_FUTURE, service.update_draft, made["name"], made["version"],
+                            [{"docnum": "IV1", "amount": "100"}], cash="100", doc_date="2026-12-01")
+        from pearnly_erp_portal.collection import texts
+
+        self.assertEqual(texts.explain(C.CollectionError(service.DAY_FUTURE)),
+                         "The collection date cannot be later than today")
+
+    def test_the_range_of_the_book_the_invoices_came_from(self):
+        self.assertEqual(service.day_range("CO-1"), {
+            "book": TEST26["key"], "start": "2026-01-01", "end": "2026-11-11", "initial": "2026-11-11",
+            "periods": service.periods(service._company("CO-1"), TEST26["key"])})
+        self.assertEqual(service.day_range("CO-1", "2024-06-30")["book"], OLD["key"])
+
+    def test_a_picked_date_stays_in_the_book_and_is_written_as_picked(self):
+        made = service.create_draft("CO-1", "2100883", [{"docnum": "IV1", "amount": "100"}], cash="100",
+                                    doc_date="2026-10-03", book=TEST26["key"], chosen=True)
+        row = S.table("ERP Collection")[made["name"]]
+        self.assertEqual((row["book_key"], str(row["doc_date"]), row["date_chosen"]), (TEST26["key"], "2026-10-03", 1))
+        # 选了今天也算选定：隔天确认照选的写
+        today = service.create_draft("CO-1", "2100883", [{"docnum": "IV1", "amount": "50"}], cash="50",
+                                     doc_date="2026-11-11", book=TEST26["key"], chosen=True)
+        with mock.patch.object(service, "nowdate", lambda: "2026-11-12"):
+            service.release(today["name"], today["version"], "line:evt-2")
+        self.assertEqual(str(S.table("ERP Collection")[today["name"]]["doc_date"]), "2026-11-11")
+        self.assertEqual(self.jobs.rows["J-" + today["name"]]["payload"]["doc_date"], "2026-11-11")
+        # 发票是这本的：日期落到别的账套期间不换账套，问这一本的日期
+        error = self.assert_refused(service.DAY_NEEDED, service.create_draft, "CO-1", "2100883",
+                                    [{"docnum": "IV1", "amount": "100"}], cash="100", doc_date="2025-06-30",
+                                    book=TEST26["key"], chosen=True)
+        self.assertEqual([row["key"] for row in error.detail["periods"]], [TEST26["key"]])
+        self.assert_refused(service.DAY_FUTURE, service.create_draft, "CO-1", "2100883",
+                            [{"docnum": "IV1", "amount": "100"}], cash="100", doc_date="2026-11-12",
+                            book=TEST26["key"], chosen=True)
+
+
 class Explained(unittest.TestCase):
     def test_every_refusal_a_collector_can_meet_has_its_own_words(self):
         # 11-12 前账套、公司、客户、张数上限这几种只说「Could not record this collection」
@@ -2188,7 +2250,7 @@ class Explained(unittest.TestCase):
         codes = [value for key, value in vars(C).items() if key.isupper() and isinstance(value, str)
                  and value.startswith("collection.") and value != C.CONSENT_MISSING]
         codes += [service.NO_COMPANY, service.NO_CUSTOMER, service.CC_UPDATE, service.VOUCHER_INVALID,
-                  service.LEDGER_NEEDED, service.DAY_NEEDED, "express.account_set_several", "express.company_tax_missing",
+                  service.LEDGER_NEEDED, service.DAY_NEEDED, service.DAY_FUTURE, "express.account_set_several", "express.company_tax_missing",
                   "express.account_set_missing", "express.masters_reading"]
         for code in codes:
             self.assertNotEqual(texts.explain(C.CollectionError(code, {})), "Could not record this collection", code)

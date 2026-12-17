@@ -35,6 +35,7 @@ CODES = {
     "express.account_set_missing": "No Express account set covers this date",
     "collection.company_not_linked": "This company does not use Express",
     "collection.customer_not_found": "Customer not found",
+    "collection.date_future": "The collection date cannot be later than today",
     contracts.INVOICES_TOO_MANY: "At most {0} invoices",
     contracts.METHODS_TOO_MANY: "At most {0} collection methods",
     # 账本是 MR.ERP 的公司（`collection.mrerp`）

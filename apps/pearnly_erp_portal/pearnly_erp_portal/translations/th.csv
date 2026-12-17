@@ -1181,6 +1181,7 @@ Phone,โทรศัพท์
 Phone Number,เบอร์โทรศัพท์
 Phones and appliances,มือถือและเครื่องใช้ไฟฟ้า
 Photos,รูปภาพ
+Pick a date,เลือกวันที่
 Pick a destination warehouse,กรุณาเลือกคลังปลายทาง
 Pick a line first,กรุณาเลือกรายการก่อน
 Pick a warehouse,กรุณาเลือกคลังสินค้า
@@ -1663,6 +1664,7 @@ The cashier is not enabled for this company,บริษัทนี้ยัง
 The chosen account cannot be posted in Express. Choose another account,บัญชีที่เลือกบันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 The chosen account set belongs to another company. Check the account set,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 The collection changed. Check it again,รายการรับชำระเปลี่ยนแปลงแล้ว กรุณาตรวจสอบอีกครั้ง
+The collection date cannot be later than today,วันที่รับเงินต้องไม่เกินวันนี้
 The company has no 13-digit tax ID,บริษัทไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก
 The company has no MR.ERP account set,บริษัทยังไม่ได้ตั้งค่าชุดบัญชี MR.ERP
 The company on your documents,ข้อมูลบริษัทที่ใช้บนเอกสาร
@@ -2754,6 +2756,7 @@ guide.products.edit,แก้ไขสินค้า
 guide.products.rows,จำนวนแถว
 guide.products.skipped,ข้าม {0} แถว
 guide.q.erp_item,สินค้าใน ERP
+guide.refused.collection.date_future,วันที่รับเงินต้องไม่เกินวันนี้
 guide.refused.products_one_file,เลือกไฟล์เดียว
 guide.refused.stock_day_period,ไม่อยู่ในเดือนที่เลือก
 guide.refused.stock_files_limit,รายการมากเกินไป

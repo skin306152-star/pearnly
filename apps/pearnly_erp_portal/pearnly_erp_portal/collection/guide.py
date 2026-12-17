@@ -139,6 +139,8 @@ def day_check(ctx, value) -> str:
     found, refused = _day_options(ctx, day)
     if refused is not None:
         return refused.code
+    if found and found.get("future"):
+        return service.DAY_FUTURE  # 晚于今天（12-16 口径）：拒收这一格，说那一句（`guide.refused.collection.date_future`）
     return "" if found is None else service.DAY_NEEDED
 
 

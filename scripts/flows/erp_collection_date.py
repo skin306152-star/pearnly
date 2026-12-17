@@ -4,7 +4,8 @@
 不出网、不写 Express：新开户那套站点（`collection_lib.seed`：本次专用客户与两张未收清发票、账套收款类型），把这本账套在电脑登记里的
 期间临时改成 2024 年度（本年 2024-01-01～2024-12-31、次年止 2025-12-31，cleanup 还原），今天就不在任何一本的期间里。
 - LINE（收款员）：收款 → 问收款日期（佛历期间、快捷回复「31/12/2567 …」）→ 点它 → 打客户码 → 勾第一张 → 现金 1000 → 确认卡
-  写出收款日期；库里草稿日期 2024-12-31、记为人选的；打 ok 放行，写账载荷的日期还是 2024-12-31（不改回放行当天），再撤回。
+  → 出卡前的日历（停在 2024-12-31、限这本期间）选 2024-12-30 → 确认卡写出收款日期；库里草稿日期 2024-12-30、记为人选的；
+  打 ok 放行，写账载荷的日期还是 2024-12-30（不改回放行当天），再撤回。
 - 网页（收款员）：「收款」页【新建】→ 收款日期被清空、原生日期框限定到 2024-01-01～2025-12-31、下面写出会计期间 → 填 2024-12-31 →
   选客户 → 列出两张发票。
 """
@@ -49,11 +50,16 @@ def prepare(lab, manifest):
     day = next((data for data in buttons if "s=day" in data), "")
     ran = line_events(lab, site, [["postback", day or "a=col&s=day&v=2024-12-31"], ["text", seeded["customer"]],
                                   ["postback", f"a=col&s=inv&v={first}"], ["postback", "a=col&s=invoices&v=done"],
-                                  ["postback", "a=col&s=method&v=%40cash"], ["text", "1000"]])["events"]
+                                  ["postback", "a=col&s=method&v=%40cash"], ["text", "1000"],
+                                  ["pick", "2024-12-30"]])["events"]
     text = "\n".join(message.get("text", "") for message in asked[-1]["messages"] if message.get("type") == "text")
+    # 出卡前的收款日期（12-16）：日历打开停在选过的那天，范围是这本账套的期间（最晚今天）
+    picker = next((item["action"] for message in ran[-2]["messages"] for item in (message.get("quickReply") or {}).get("items") or ()
+                   if item["action"].get("type") == "datetimepicker"), {})
     return {**seeded, "tag": tag, "periods": periods, "asked_step": asked[-1]["step"], "asked_text": text, "day_button": day,
             "steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"] or not row["handled"]],
-            "name": ran[-1]["session"].get("name") or "", "card": json.dumps(ran[-1]["messages"], ensure_ascii=False)}
+            "name": ran[-1]["session"].get("name") or "", "card": json.dumps(ran[-1]["messages"], ensure_ascii=False),
+            "picker": {key: picker.get(key) for key in ("initial", "min", "max")}}
 
 
 def cleanup(lab, manifest, params):
@@ -98,8 +104,10 @@ def judge(params, results, camera_code=None):
          and "31/12/2568" in params["asked_text"] and "v=2024-12-31" in params["day_button"]},
         {"case": "after the date every LINE step goes on to the card, which shows the date",
          "seen": {"steps": params["steps"], "errors": params["errors"]},
-         "ok": params["steps"] == ["customer", "invoices", "invoices", "method", "amount", "card"] and not params["errors"]
-         and "31/12/2567" in params["card"]},
+         "ok": params["steps"] == ["customer", "invoices", "invoices", "method", "amount", "pick", "card"] and not params["errors"]
+         and "30/12/2567" in params["card"]},
+        {"case": "before the card the calendar opens on the chosen day inside the old book's period",
+         "seen": params["picker"], "ok": params["picker"] == {"initial": "2024-12-31", "min": "2024-01-01", "max": "2025-12-31"}},
         {"case": "the web dialog clears the date, limits it to the periods and names them",
          "seen": {k: seen.get(k) for k in ("cleared", "range", "said", "error")},
          "ok": seen.get("cleared") == "" and seen.get("range") == ["2024-01-01", "2025-12-31"] and "2024-01-01" in str(seen.get("said"))},
@@ -118,10 +126,10 @@ def verify(lab, manifest, params, camera_code=None):
         line_events(lab, site, [["postback", withdraw[0]]])
     return [
         {"case": "the draft keeps the chosen date and the old book", "seen": drafted,
-         "ok": drafted["doc_date"] == "2024-12-31" and drafted["date_chosen"] == 1 and drafted["book_key"] == params["book"]},
+         "ok": drafted["doc_date"] == "2024-12-30" and drafted["date_chosen"] == 1 and drafted["book_key"] == params["book"]},
         {"case": "releasing keeps the chosen date in the write payload (not the release day)", "seen": released,
-         "ok": released["status"] == "queued" and released["doc_date"] == "2024-12-31"
-         and released["payload_date"] == "2024-12-31"},
+         "ok": released["status"] == "queued" and released["doc_date"] == "2024-12-30"
+         and released["payload_date"] == "2024-12-30"},
     ]
 
 

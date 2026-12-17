@@ -395,15 +395,23 @@ class Dates(Base):
         periods = [{"key": T.BOOK["key"], "label": "NLTTEST", "short": "NLTTEST", "start": "2025-01-01",
                     "end": "2026-12-31", "last": "2025-12-31"}]
         outside = {"day": "2027-01-02", "periods": periods}
-        with mock.patch.object(T.service, "day_options", side_effect=lambda company, day=None: None if day == "2026-12-30" else outside):
+        with mock.patch.object(T.service, "day_options", side_effect=lambda company, day=None: None if day == "2026-10-30" else outside):
             found = run.start(SESSION, "collection")
             question = self.questions(found)["day"]
             self.assertEqual(question["input"], "date")
             self.assertTrue(question["facts"][0].startswith("Accounting period"))
             name = found["run"]
             self.assertEqual(_codes(run.answer(name, {"day": "2027-01-02"})), {"day": T.service.DAY_NEEDED})
-            after = run.answer(name, {"day": "2026-12-30"})
+            after = run.answer(name, {"day": "2026-10-30"})  # 12-16 起不许晚于今天（2026-11-11）：原来用的 12-30 改成以前的日子
             self.assertEqual(list(self.questions(after)), ["customer"])
+
+    def test_a_day_after_today_is_refused_and_an_earlier_day_is_kept(self):
+        # 12-16：收款日期可以选以前的、不许晚于今天（今天 = 2026-11-11）；「已定」里改日期同一条
+        found = run.start(SESSION, "collection")
+        name = found["run"]
+        self.assertEqual(_codes(run.answer(name, {"day": "2026-11-12"})), {"day": T.service.DAY_FUTURE})
+        after = run.answer(name, {"day": "2026-10-03"})
+        self.assertEqual(list(self.questions(after)), ["customer"])
 
 
 def service_draft(amount):

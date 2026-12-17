@@ -60,8 +60,9 @@
 				options: [{value: "", label: ""}, ...companies], change: () => void settle(pick_company())},
 			// 收款日期：默认今天；今天不在这家任何一本账套的期间里时清空、限定到可录的期间，选好再往下（账套跟着日期走，
 			// `service.day_options`；用户 11-15：同 Express 里把工作日期改进期间再录）
+			// 不能晚于今天（12-16 主会话；服务端 `service.DAY_FUTURE` 再判）
 			{fieldtype: "Date", fieldname: "doc_date", label: __("Collection Date"), reqd: 1, default: frappe.datetime.get_today(),
-				change: () => void settle(pick_company())},
+				max_date: frappe.datetime.str_to_obj(frappe.datetime.get_today()), change: () => void settle(pick_company())},
 			{fieldtype: "Select", fieldname: "book", label: __("Account Set"), hidden: 1, change: () => void settle(pick_book())},
 			// 账本是 MR.ERP、收款导入菜单不止一个已关联的：选一次记住（同 ERP 单据，`service.choose_menu`）
 			{fieldtype: "Select", fieldname: "menu", label: __("mrerp.menu.title"), hidden: 1, change: () => void settle(pick_menu())},
@@ -147,7 +148,7 @@
 			const control = dialog.fields_dict.doc_date;
 			const starts = (needed?.periods || []).map(row => row.start).sort(), ends = (needed?.periods || []).map(row => row.end).sort();
 			const range = starts.length ? {min_date: frappe.datetime.str_to_obj(starts[0]),
-				max_date: frappe.datetime.str_to_obj(ends[ends.length - 1])} : {min_date: null, max_date: null};
+				max_date: frappe.datetime.str_to_obj(ends[ends.length - 1])} : {min_date: null, max_date: frappe.datetime.str_to_obj(frappe.datetime.get_today())};
 			Object.assign(control.df, range);
 			control.datepicker?.update({minDate: range.min_date || false, maxDate: range.max_date || false});
 			dialog.set_df_property("doc_date", "description", needed?.text || "");

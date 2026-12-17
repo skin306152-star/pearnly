@@ -11,7 +11,7 @@
    事件号作同意）；卡片之后改过回 ``changed`` 就重出卡片。【编辑】经 `line_login.entry_url` 打开网页原生弹窗（只改这张草稿）。
    卡片有效期照 DMS（共享笔记「卡片有效期规则」A 节）：每张卡一个一次性确认号（`line_session.consume_nonce`），【确认】【撤回】都要它；
    出新卡、重开一笔、取消时旧卡失效、没放行的草稿作废；卡自出卡起 :data:`CARD_MINUTES` 分钟有效；同一张卡再点不回话，其余失效回
-   :data:`EXPIRED`。【取消】只认最新那条消息上的（步号 ``turn``）。单据日期按放行当天；今天不在这家任何一本账套的期间里时，选公司后先问收款日期（账套跟着日期走），照选的写。
+   :data:`EXPIRED`。【取消】只认最新那条消息上的（步号 ``turn``）。今天不在这家任何一本账套的期间里时，选公司后先问收款日期（账套跟着日期走）；出确认卡前每笔都再问一次收款日期（LINE 日历，最晚今天、最早这笔账套期间起，12-16 NLT），照选的写。
 3. 结果（用户 11-22，`pearnly_core.line_ui.receipt`）：放行后先显示三个点，收款回执落库（`collection.push` → :func:`notify`）时用这次的
    回复令牌回「成功 · RE 号」/「失败 · 原因」（写前被拒退回草稿的，原卡带原因还回）；等不到回「录入中」（带【查看结果】【撤回】）。
    之后只用回复：点【查看结果】或下次进「收款」时告诉（同一笔一次），不推送。选客户、勾完发票时电脑还在读（未收清发票、收款方式）
@@ -286,10 +286,10 @@ def start(line_user_id, user, reply_token):
         _ask_company(reply_token, payload)
 
 
-def answer(line_user_id, user, data, reply_token, event_id=""):
-    """``a=col`` 的按钮点回来。"""
+def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
+    """``a=col`` 的按钮点回来。``picked``：日历选的日期（LINE ``postback.params.date``，收款日期那一步）。"""
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
-    step, value = params.get("s") or "", params.get("v", "")
+    step, value = params.get("s") or "", params.get("v", "") or (str(picked or "") if params.get("s") == "pick" else "")
     if step == "start":
         return start(line_user_id, user, reply_token)
     if not guard.has(WRITE, user=user):
@@ -350,6 +350,8 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
             _type_company(line_user_id, payload, typed, reply_token)
         elif step == "day":
             _type_day(line_user_id, payload, typed, reply_token)
+        elif step == "pick":
+            _answer_pick(line_user_id, payload, typed, reply_token)
         elif step == "customer":
             _type_customer(line_user_id, payload, typed, reply_token)
         elif step == "invoices":
@@ -1007,14 +1009,51 @@ def _draft_methods(payload) -> list:
 
 
 def _draft(line_user_id, payload, reply_token):
+    """金额、方式、凭证都齐了：先问收款日期（:func:`_ask_pick`，每笔都问），选好才建草稿出卡。"""
+    if not payload.get("pick_day"):
+        return _ask_pick(line_user_id, payload, reply_token)
     try:
         card = _service().create_draft(payload["company"], payload["customer"], payload["allocation"],
                                        cash=payload.get("cash") or 0, methods=_draft_methods(payload), source="line",
-                                       doc_date=payload.get("day") or None)
+                                       doc_date=payload["pick_day"], book=payload.get("pick_book") or None, chosen=True)
     except contracts.CollectionError as error:
-        # 别人刚收了同一张、余额变了：从发票那一步按此刻的余额重来
+        # 别人刚收了同一张、余额变了：从发票那一步按此刻的余额重来（日期下次出卡前再问）
+        payload.pop("pick_day", None)
         return _pick_customer(line_user_id, payload, payload["customer"], reply_token, note=_explain(error))
     _show_card(line_user_id, payload, card, reply_token)
+
+
+# ── 收款日期（出确认卡前，每笔都问；12-16 NLT：发完凭证后弹日历选，可以选以前的，以所选为准）─────────────────
+
+
+def _ask_pick(line_user_id, payload, reply_token, note=""):
+    """问收款日期：LINE 原生日历（打开停在今天或已选的那天，最晚今天，最早这笔账套期间起——发票已按这本列出，`service.day_range`），
+    也可以打日期（佛历 D/M/YYYY 或 YYYY-MM-DD）。确认卡上写出所选日期，【แก้ไข】里还能改。"""
+    from pearnly_erp_portal.collection import texts
+    from pearnly_erp_portal.integrations.line_cards import _be_date
+
+    found = _service().day_range(payload["company"], payload.get("day") or None)
+    payload.update(step="pick", pick_book=found["book"], pick_start=found["start"], pick_end=found["end"])
+    _save(line_user_id, payload)
+    lines = [note] if note else []
+    lines += [_("Collection Date"), texts.periods_text(found["periods"], _be_date)]
+    picker = {"type": "action", "action": {"type": "datetimepicker", "label": str(_("Pick a date"))[:20],
+                                           "data": _data("pick"), "mode": "date", "initial": found["initial"],
+                                           "min": found["start"], "max": found["end"]}}
+    _ask(reply_token, "\n".join(lines), [picker])
+
+
+def _answer_pick(line_user_id, payload, value, reply_token):
+    """日历选回来的（``postback.params.date``）或打的日期：在这笔账套的范围里、不晚于今天才往下建草稿，否则说原因再问。"""
+    service = _service()
+    day = service.parse_day(value)
+    if day and day > frappe.utils.nowdate():
+        return _ask_pick(line_user_id, payload, reply_token,
+                         note=_explain(contracts.CollectionError(service.DAY_FUTURE)))
+    if not day or not (payload.get("pick_start") or "") <= day <= (payload.get("pick_end") or ""):
+        return _ask_pick(line_user_id, payload, reply_token, note=_("No match for “{0}”").format(str(value or "")[:40]))
+    payload["pick_day"] = day
+    _draft(line_user_id, payload, reply_token)
 
 
 def _show_card(line_user_id, payload, card, reply_token, note=""):
@@ -1097,6 +1136,8 @@ def _repeat(line_user_id, payload, reply_token):
         return _ask_menu(reply_token, payload)
     if step == "day":
         return _ask_day(reply_token, payload)
+    if step == "pick":
+        return _ask_pick(line_user_id, payload, reply_token)
     if step == "invoices":
         return _show_invoices(payload, reply_token)
     if step == "method":
@@ -1491,6 +1532,7 @@ _ANSWERS = {
     "book": _answer_book,
     "menu": _answer_menu,
     "day": _answer_day,
+    "pick": _answer_pick,
     "customer": _answer_customer,
     "inv": _answer_invoice,
     "invoices": _answer_invoices_done,

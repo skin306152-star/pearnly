@@ -536,7 +536,7 @@ RESULT_NOTE = ("status is draft, queued (released, on its way to Express), writi
                "Express), failed (reason says why; balances are the invoices' balances now when they were already "
                "collected) or withdrawn.")
 
-DATE_PROP = {"type": "string", "description": "Collection date YYYY-MM-DD; leave out for today. Give the date the user chose "
+DATE_PROP = {"type": "string", "description": "Collection date YYYY-MM-DD, not later than today; leave out for today. Give the date the user chose "
                                             "after date_needed on every collection call."}
 GUIDE_OPENED_NOTE = ("The collection card is open in this conversation. The reply is one short sentence in the user's "
                      "language that the customer, invoices and amounts are picked on the card and confirmed there; it "

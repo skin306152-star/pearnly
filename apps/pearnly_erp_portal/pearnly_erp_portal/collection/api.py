@@ -116,9 +116,11 @@ def api_collection_new_options(company=None, day=None):
     if company:
         out["day_needed"] = _explained(service.day_options, company, day or None)
         if out["day_needed"]:
-            from pearnly_erp_portal.collection import texts
+            from pearnly_erp_portal.collection import contracts, texts
 
-            out["day_needed"]["text"] = texts.periods_text(out["day_needed"]["periods"])
+            out["day_needed"]["text"] = " · ".join(filter(None, (
+                texts.explain(contracts.CollectionError(service.DAY_FUTURE)) if out["day_needed"].get("future") else "",
+                texts.periods_text(out["day_needed"]["periods"]))))
             return out
         out["book"] = _explained(service.book_options, company, day or None)
         if not out["book"]:

@@ -1181,6 +1181,7 @@ Phone,Phone
 Phone Number,Phone Number
 Phones and appliances,Phones and appliances
 Photos,Photos
+Pick a date,Pick a date
 Pick a destination warehouse,Pick a destination warehouse
 Pick a line first,Pick a line first
 Pick a warehouse,Pick a warehouse
@@ -1663,6 +1664,7 @@ The cashier is not enabled for this company,The cashier is not enabled for this 
 The chosen account cannot be posted in Express. Choose another account,The chosen account cannot be posted in Express. Choose another account
 The chosen account set belongs to another company. Check the account set,The chosen account set belongs to another company. Check the account set
 The collection changed. Check it again,The collection changed. Check it again
+The collection date cannot be later than today,The collection date cannot be later than today
 The company has no 13-digit tax ID,The company has no 13-digit tax ID
 The company has no MR.ERP account set,The company has no MR.ERP account set
 The company on your documents,The company on your documents
@@ -2754,6 +2756,7 @@ guide.products.edit,Edit Product
 guide.products.rows,Rows
 guide.products.skipped,Skipped {0} row(s)
 guide.q.erp_item,ERP product
+guide.refused.collection.date_future,The collection date cannot be later than today
 guide.refused.products_one_file,Choose one file
 guide.refused.stock_day_period,Not in the selected month
 guide.refused.stock_files_limit,Too many items

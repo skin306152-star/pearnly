@@ -123,11 +123,11 @@
 			if (viewer) void viewer.show(vouchers[0].file);
 		}
 
-		// 原生日期框的可选范围（`df.min_date` / `max_date`）：几段期间的最早起、最晚止
+		// 原生日期框的可选范围（`df.min_date` / `max_date`）：几段期间的最早起、最晚止（服务端已截到今天；没有期间也不过今天）
 		const period_range = rows => {
 			const starts = (rows || []).map(row => row.start).sort(), ends = (rows || []).map(row => row.end).sort();
 			return starts.length ? {min_date: frappe.datetime.str_to_obj(starts[0]),
-				max_date: frappe.datetime.str_to_obj(ends[ends.length - 1])} : {};
+				max_date: frappe.datetime.str_to_obj(ends[ends.length - 1])} : {max_date: frappe.datetime.str_to_obj(frappe.datetime.get_today())};
 		};
 
 		async function edit(name) {

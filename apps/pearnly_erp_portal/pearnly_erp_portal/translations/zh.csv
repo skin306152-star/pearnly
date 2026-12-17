@@ -1181,6 +1181,7 @@ Phone,电话
 Phone Number,电话号码
 Phones and appliances,手机电器
 Photos,照片
+Pick a date,选择日期
 Pick a destination warehouse,请选择调入仓库
 Pick a line first,请先选择一行
 Pick a warehouse,请选择仓库
@@ -1663,6 +1664,7 @@ The cashier is not enabled for this company,该公司未启用收银
 The chosen account cannot be posted in Express. Choose another account,所选科目在 Express 中不能记账，请另选科目
 The chosen account set belongs to another company. Check the account set,所选账套属于其他公司，请核对账套
 The collection changed. Check it again,收款内容已变更，请重新确认
+The collection date cannot be later than today,收款日期不能晚于今天
 The company has no 13-digit tax ID,公司没有 13 位税号
 The company has no MR.ERP account set,公司未设置 MR.ERP 账套
 The company on your documents,单据上用的本公司资料
@@ -2754,6 +2756,7 @@ guide.products.edit,编辑物料
 guide.products.rows,行数
 guide.products.skipped,已跳过 {0} 行
 guide.q.erp_item,ERP 物料
+guide.refused.collection.date_future,收款日期不能晚于今天
 guide.refused.products_one_file,请选择一个文件
 guide.refused.stock_day_period,不在所选月份
 guide.refused.stock_files_limit,项目过多

@@ -199,12 +199,26 @@ class Base(T.Base):
         for timer in list(self.timers.made):
             timer.function()
 
+    # 出确认卡前的「收款日期」一步（12-16）：别的用例不测它，到了这一步就按日历选今天（打开时停在的那天）接着走；
+    # 测这一步的用例（:class:`PickStep`）关掉
+    AUTO_PICK = True
+
     # ── 假事件 ──
-    def tap(self, data, uid="U1", event="evt-1"):
-        flow.answer(uid, BOUND.get(uid), data, "r-" + event, event)
+    def tap(self, data, uid="U1", event="evt-1", picked=""):
+        flow.answer(uid, BOUND.get(uid), data, "r-" + event, event, picked=picked)
+        self._auto_pick(uid, event)
 
     def type(self, text, uid="U1", event="evt-2"):
-        return flow.text(uid, BOUND.get(uid), text, "r-" + event, event)
+        out = flow.text(uid, BOUND.get(uid), text, "r-" + event, event)
+        self._auto_pick(uid, event)
+        return out
+
+    def _auto_pick(self, uid, event):
+        if not self.AUTO_PICK or self.step(uid) != "pick":
+            return
+        action = next(item["action"] for item in self.last()[-1]["quickReply"]["items"]
+                      if item["action"]["type"] == "datetimepicker")
+        flow.answer(uid, BOUND.get(uid), action["data"], "r-" + event, event, picked=action["initial"])
 
     def last(self):
         return LINE.replies[-1][1]
@@ -1173,6 +1187,8 @@ class AccountLabels(Base):
         flow.receive_voucher("U1", "a@x", {"type": "image", "id": "M1"}, "r-img")
         _path, kwargs = self.enqueued[-1]
         flow.store_voucher(**{key: value for key, value in kwargs.items() if key not in ("queue", "enqueue_after_commit")})
+        self.assertEqual(self.step(), "pick")  # 凭证之后先问收款日期，再出卡
+        self._auto_pick("U1", "evt-img")
         card = json.dumps(self.last(), ensure_ascii=False)
         self.assertIn("SCB/SA ·6789", card)  # 确认卡上的方式行同一个名字（11-13 真机：卡上仍是方式名）
         self.assertNotIn("เงินโอนเข้าบัญชี SCB/กระแส", card)
@@ -1286,14 +1302,15 @@ class CardLife(Base):
         self.tap(ok, event="evt-late")
         self.assertEqual((self.last_text(), self.status(name)), (EXPIRED, C.WITHDRAWN))
 
-    def test_the_document_date_is_the_day_it_is_released(self):
-        # B2：隔天确认，单据日期原来是建草稿那天
+    def test_the_picked_date_stays_when_it_is_released_the_next_day(self):
+        # B2（11-13）原来是「隔天确认记确认那天」；12-16 起出卡前每笔都选收款日期，选了今天也算选定：隔天确认照选的写
         name, ok, _wd = self.card()
-        self.assertEqual(str(T.S.table("ERP Collection")[name]["doc_date"]), "2026-11-11")
+        record = T.S.table("ERP Collection")[name]
+        self.assertEqual((str(record["doc_date"]), record["date_chosen"]), ("2026-11-11", 1))
         with mock.patch.object(service, "nowdate", return_value="2026-11-12"):
             self.tap(ok, event="evt-next-day")
         record = T.S.table("ERP Collection")[name]
-        self.assertEqual((record["status"], str(record["doc_date"])), (C.QUEUED, "2026-11-12"))
+        self.assertEqual((record["status"], str(record["doc_date"])), (C.QUEUED, "2026-11-11"))
 
     def test_cancel_only_from_the_current_step_and_it_discards_the_draft(self):
         # B6：【取消】原来清整个会话、不撤草稿；旧消息上的【取消】也会抹掉正在录的
@@ -1623,6 +1640,87 @@ class Offsets(Base):
         self.tap("a=col&s=more&v=later")
         self.tap("a=col&s=split&v=%40oldest")
         self.assertEqual(self.rows(), {"IV1": ("1000.00", "3"), "IV2": ("200.00", "3"), "SR1": ("300.00", "5")})
+
+
+class PickStep(Base):
+    """12-16 NLT：发完凭证（现金也一样）后、出确认卡前选收款日期：LINE 原生日历，打开停在今天、最晚今天、最早这笔账套期间起；
+    可以选以前的，以所选为准；也可以打日期。今天 = 2026-11-11。"""
+
+    AUTO_PICK = False
+
+    def to_pick(self):
+        self.to_invoices(("IV1",))
+        self.pick("Cash")
+        self.type("1000")
+        self.assertEqual(self.step(), "pick")
+
+    def picker(self):
+        return next(item for item in self.buttons() if item["type"] == "datetimepicker")
+
+    def test_the_calendar_opens_on_today_and_stops_at_today(self):
+        self.to_pick()
+        self.assertIn("Collection Date", self.last_text())
+        self.assertIn("Accounting period: 01/01/2569–11/11/2569 NLTTEST", self.last_text())
+        action = self.picker()
+        self.assertEqual({key: action[key] for key in ("label", "mode", "initial", "min", "max")},
+                         {"label": "Pick a date", "mode": "date", "initial": "2026-11-11", "min": "2026-01-01",
+                          "max": "2026-11-11"})
+        self.assertEqual([item["label"] for item in self.buttons()], ["Pick a date", "Cancel"])
+
+    def test_an_earlier_date_is_written_as_picked(self):
+        self.to_pick()
+        self.tap(self.picker()["data"], picked="2026-10-03")
+        self.assertEqual(self.step(), "card")
+        record = T.S.table("ERP Collection")[self.payload()["name"]]
+        self.assertEqual((str(record["doc_date"]), record["date_chosen"]), ("2026-10-03", 1))
+        self.assertIn("03/10/2569", json.dumps(self.last(), ensure_ascii=False))
+        ok = next(item["action"]["data"] for item in self._card_buttons() if "s=ok" in item["action"]["data"])
+        with mock.patch.object(service, "nowdate", return_value="2026-11-12"):
+            self.tap(ok, event="evt-next-day")
+        record = T.S.table("ERP Collection")[record["name"]]
+        self.assertEqual((record["status"], str(record["doc_date"])), (C.QUEUED, "2026-10-03"))
+
+    def _card_buttons(self):
+        out = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("type") == "button":
+                    out.append(node)
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        walk(self.last())
+        return out
+
+    def test_a_date_after_today_or_outside_the_book_is_asked_again(self):
+        self.to_pick()
+        self.tap(self.picker()["data"], picked="2026-11-12")
+        self.assertEqual(self.step(), "pick")
+        self.assertIn("The collection date cannot be later than today", self.last_text())
+        self.type("12/11/2569")  # 佛历打的也一样
+        self.assertIn("The collection date cannot be later than today", self.last_text())
+        self.type("abc")
+        self.assertIn("No match for “abc”", self.last_text())
+        self.type("31/12/2568")  # 这笔的发票在 2569 那本：前一年不在这本期间里
+        self.assertEqual(self.step(), "pick")
+        self.assertIn("No match", self.last_text())
+        self.assertFalse(T.S.table("ERP Collection"))
+        self.type("3/10/2569")
+        self.assertEqual(self.step(), "card")
+        self.assertEqual(str(T.S.table("ERP Collection")[self.payload()["name"]]["doc_date"]), "2026-10-03")
+
+    def test_an_old_calendar_after_the_card_does_not_change_the_date(self):
+        self.to_pick()
+        old = self.picker()["data"]
+        self.tap(old, picked="2026-10-03")
+        name = self.payload()["name"]
+        self.tap(old, picked="2026-09-01", event="evt-old")
+        self.assertEqual(self.step(), "card")
+        self.assertEqual(str(T.S.table("ERP Collection")[name]["doc_date"]), "2026-10-03")
 
 
 if __name__ == "__main__":

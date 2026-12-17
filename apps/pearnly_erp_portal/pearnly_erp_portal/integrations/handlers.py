@@ -71,7 +71,8 @@ def _as(bound, function, *args):
         frappe.set_user(previous)
 
 
-def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = "") -> bool:
+def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = "", picked: str = "") -> bool:
+    """``picked``：日历按钮（datetimepicker）选的日期，LINE 放在 ``postback.params.date``（收款日期那一步用）。"""
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
     action = params.get("a") or ""
     if not (action.startswith("mode:") or action in ("erp", line_items.ACTION, line_ask.ACTION, line_collection.ACTION,
@@ -91,7 +92,7 @@ def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = 
         _tutorial(user_id, bound, data, reply_token)  # 富菜单第 6 格「使用手册」、卡片第 6 行、打「6」，及其分类 / 主题（用户 12-01）
     elif action == line_collection.ACTION:
         # 收款（富菜单第 4 格、「เมนู」里的按钮、收款各步与确认卡）：权限与规则在 `collection.service`
-        line_collection.answer(user_id, bound, data, reply_token, event_id)
+        line_collection.answer(user_id, bound, data, reply_token, event_id, picked=picked)
     elif action == line_cards.SAVE_ACTION:
         _as(bound, _save_card, params.get("n") or "", reply_token)  # 卡片「保存」（用户 11-18）
     elif action == line_cards.CANCEL_ACTION:
@@ -239,8 +240,9 @@ def _handle(event: dict) -> bool:
 
     bound = line_binding.user_of(user_id)
     if etype == "postback":
-        return _postback(user_id, bound, (event.get("postback") or {}).get("data") or "", reply_token,
-                         event.get("webhookEventId") or "")
+        postback = event.get("postback") or {}
+        return _postback(user_id, bound, postback.get("data") or "", reply_token, event.get("webhookEventId") or "",
+                         picked=str((postback.get("params") or {}).get("date") or ""))
     if etype != "message":
         return False
     message = event.get("message") or {}

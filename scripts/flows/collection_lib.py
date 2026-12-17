@@ -116,7 +116,7 @@ print(json.dumps({{"ok": True}}))
 
 def line_events(lab, site, events, extra="") -> dict:
     """在站点里依次发模拟 LINE 事件（真实的 `line._dispatch_with_feedback` → ERP 处理器）：``events`` 每项
-    ``["postback", data, line_id?]`` / ``["text", 文字, line_id?]`` / ``["image", 消息号, line_id?]``。出站请求只记下来；
+    ``["postback", data, line_id?]`` / ``["pick", 日历选的日期, line_id?]`` / ``["text", 文字, line_id?]`` / ``["image", 消息号, line_id?]``。出站请求只记下来；
     后台任务（存凭证、等写入结果）在同一进程里当场跑，等写入不等（``WAIT_SECONDS = 0``）。
     回每个事件之后：会话停在哪一步、回了哪些消息。``extra``：发事件前在站点里先跑的几行。"""
     return lab.python(site, f"""
@@ -164,6 +164,9 @@ for index, item in enumerate({json.dumps(events, ensure_ascii=False)}):
               "replyToken": "flow-token-%d" % index, "source": {{"type": "user", "userId": uid}}, "timestamp": int(time.time() * 1000)}}
     if kind == "postback":
         event["postback"] = {{"data": value}}
+    elif kind == "pick":
+        # 收款日期那一步的日历（datetimepicker）：选的日期在 postback.params.date（12-16）
+        event["postback"] = {{"data": "a=col&s=pick", "params": {{"date": value}}}}
     elif kind == "text":
         event["message"] = {{"type": "text", "id": "m%d" % index, "text": value}}
     else:

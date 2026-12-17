@@ -43,6 +43,9 @@ LEDGER_NEEDED = "ledger_needed"  # CC 对话里本对话账套未定（同 `expr
 # 收款日期不在任何已连接账套的可录期间（或不在本对话账套的期间）：不拒，问收款日期（``detail.periods`` = 可选的各段，
 # :func:`periods`；用户 11-15：「我只要改到账本期间就可以写帐，为何我们不可以」——同 Express 里人把工作日期改进期间再录）
 DAY_NEEDED = "collection.date_needed"
+# 收款日期晚于今天（站点时区）：三个入口一律不收（用户 12-16 NLT：可以选以前的日期；主会话定不许未来）。Express 原生不拦，
+# 是我们的口径；可选期间（:func:`periods`）也截到今天
+DAY_FUTURE = "collection.date_future"
 BOOK_NOT_CONVERSATION = "collection.book_not_conversation"  # 草稿的账套不是本对话账套（之后在右栏换了，`plan.view`）
 # 凭证原件的 id 前缀。任务书写的是 ``ERC-``，但共用原件层（`pearnly_core.originals.registered.NAME` / ``links.OBJECT`` /
 # ``cloud_run.ORIGINAL``）与甲骨文上的原件服务只认 ``CWS-`` / ``ERO-``：用 ``ERC-`` 要同时改共用层并重新部署甲骨文
@@ -117,7 +120,7 @@ def periods(company_row, only=None) -> list:
     ``[{key, label, short, start, end, last}]``；``last`` 是本年段最后一天（LINE 快捷回复给的那个日期）。``only``：只要这一本
     （CC 对话账套、草稿冻结的那本）。"""
     if ledger.handles(company_row.get("name")):
-        return ledger.periods(company_row, only)
+        return _up_to_today(ledger.periods(company_row, only))
     every = [item for item in target.books_of(company_row) if only is None or item["key"] == only]
     rows = []
     for item in every:
@@ -128,7 +131,21 @@ def periods(company_row, only=None) -> list:
                          "last": str(item.get("period_end") or end)[:10]})
     shorts = {row["code"]: row["short"] for row in _with_short(
         company_row, [{"code": row["key"], "name": row["label"]} for row in rows])}
-    return sorted(({**row, "short": shorts.get(row["key"]) or row["label"]} for row in rows), key=lambda row: row["start"])
+    return _up_to_today(sorted(({**row, "short": shorts.get(row["key"]) or row["label"]} for row in rows),
+                               key=lambda row: row["start"]))
+
+
+def _up_to_today(rows) -> list:
+    """可录期间截到今天（:data:`DAY_FUTURE`）：止日、本年段最后一天都不晚于今天；整段在今天之后的不列。"""
+    today = nowdate()
+    return [{**row, "end": min(row["end"], today), "last": min(row.get("last") or row["end"], today)}
+            for row in rows if row["start"] <= today]
+
+
+def _not_future(day):
+    """收款日期晚于今天抛 :data:`DAY_FUTURE`（建草稿、改日期、按日期定账套都先过这一道）。"""
+    if day and str(day)[:10] > nowdate():
+        raise contracts.CollectionError(DAY_FUTURE, {"day": str(day)[:10]})
 
 
 def _day_needed(company_row, day, only=None):
@@ -143,6 +160,7 @@ def book_for(company_row, day):
     ``express.account_set_several``（``detail`` 带可选的几本，经 :func:`choose_book` 选一次）。"""
     from pearnly_erp_portal.express import conversation
 
+    _not_future(day)
     picked = _picked(company_row, day)
     pin = conversation.pinned(company_row) or {}
     if conversation.none(pin):
@@ -176,6 +194,9 @@ def day_options(company, day=None) -> dict | None:
     guard.require(WRITE)
     row = _company(company)
     chosen = parse_day(day) if day else nowdate()
+    if chosen and chosen > nowdate():
+        # 选了以后的日期：同「不在期间」再问一次，带上原因（网页说明、LINE 问句、CC 都按 ``future`` 说那一句）
+        return {"day": chosen, "periods": periods(row), "future": True}
     try:
         if not chosen:
             raise _day_needed(row, day) or contracts.CollectionError(express_contracts.NO_BOOK, {
@@ -707,12 +728,14 @@ def _draft_input(invoices, cash, methods_value, amount, open_rows):
 
 
 def create_draft(company, customer, invoices, cash=0, methods=None, amount=None, doc_date=None, source="line",
-                 salesman=None, department=None) -> dict:
+                 salesman=None, department=None, book=None, chosen=False) -> dict:
     """建一笔收款草稿（内容完整、规则全过，凭证可以之后补）。回 :func:`card`。
 
     ``invoices``：``[{docnum, amount}]``，或只给单号再给 ``amount``（总数，早的先收满）；``methods``：``[{prefix, amount,
     voucher?}]``（转账、折扣按前缀；``voucher`` 是 :func:`store_voucher` 回的文件）；``source``：``line`` / ``cc``；
-    ``salesman`` / ``department``：不给就默认第一张发票的（`contracts.staff`）。"""
+    ``salesman`` / ``department``：不给就默认第一张发票的（`contracts.staff`）。``book``：这笔的发票已按这本列出（LINE 出卡前选日期，
+    :func:`day_range`）：账套就是它，日期只认它的期间（:func:`_in_book`），不按日期另挑；``chosen``：日期是人明选的（选了今天也算），
+    放行不改成放行那天（12-16 NLT「收款日期以所选为准」）。"""
     guard.require(WRITE)
     row = _company(company)
     customer = customer_code(company, customer)
@@ -720,7 +743,10 @@ def create_draft(company, customer, invoices, cash=0, methods=None, amount=None,
     day = (parse_day(doc_date) if doc_date else nowdate()) or ""
     if not day:
         raise _day_needed(row, doc_date) or contracts.CollectionError(DAY_NEEDED, {"day": "", "periods": []})
-    book = book_for(row, day)
+    if book:
+        book = _in_book(row, book, day)
+    else:
+        book = book_for(row, day)
     if source not in contracts.SOURCES:
         frappe.throw(_("Invalid value"))
     draft = _draft_input(invoices, cash, methods, amount, _open_rows(book["key"], customer))
@@ -728,7 +754,7 @@ def create_draft(company, customer, invoices, cash=0, methods=None, amount=None,
     people = _staff(book["key"], checked, salesman, department)
     name = _new_name()
     doc = frappe.get_doc({"doctype": DOCTYPE, "name": name, "company": company, "doc_date": day,
-                          "date_chosen": 1 if day != nowdate() else 0, "collector": frappe.session.user, "source": source, "customer": customer,
+                          "date_chosen": 1 if chosen or day != nowdate() else 0, "collector": frappe.session.user, "source": source, "customer": customer,
                           "customer_name": customer_name, "status": contracts.DRAFT, "draft_version": 1,
                           "book_key": book["key"], "book_label": target.option_name(book)[:140]})
     _fill(doc, checked, people)
@@ -800,6 +826,7 @@ def _redate(doc, book, doc_date):
     from pearnly_core.express_rules.targets import account_match
 
     day = parse_day(doc_date)
+    _not_future(day)
     if not day or account_match.conflict("express", {"attributes": book}, fields={"date": day}):
         row = frappe.db.get_value(COMPANY, doc.company, ["name", "tax_id", "branch"], as_dict=True) or {}
         raise _day_needed(row, doc_date, doc.book_key) or contracts.CollectionError(DAY_NEEDED, {"day": "", "periods": []})
@@ -808,16 +835,44 @@ def _redate(doc, book, doc_date):
 
 def _book_row(doc):
     """记录冻结的那本账套此刻的登记（位置、公司名）；电脑都不报了回只有键的一项（载荷准备时再停下）。"""
+    return _book_entry(doc.company, doc.book_key)
+
+
+def _book_entry(company, key):
     from pearnly_core.cc_desktop import books
 
-    if ledger.handles(doc.company):
-        return ledger.book_row(doc.company, doc.book_key)  # MR.ERP 年度账套（连接、期间）
-    row = frappe.db.get_value(COMPANY, doc.company, ["tax_id", "branch"], as_dict=True) or {}
+    if ledger.handles(company):
+        return ledger.book_row(company, key)  # MR.ERP 年度账套（连接、期间）
+    row = frappe.db.get_value(COMPANY, company, ["tax_id", "branch"], as_dict=True) or {}
     tax = express_contracts.tax13(row.get("tax_id"))
     for item in books.for_company(tax, row.get("branch")) if tax else []:
-        if item["key"] == doc.book_key:
+        if item["key"] == key:
             return item
-    return {"key": doc.book_key, "path": "", "root": "", "company": ""}
+    return {"key": key, "path": "", "root": "", "company": ""}
+
+
+def _in_book(company_row, key, day) -> dict:
+    """这一天要在这本账套的可录期间里（:func:`periods` 截到今天的那几段）：在就回这本的登记，晚于今天抛 :data:`DAY_FUTURE`，
+    别的抛 :data:`DAY_NEEDED`（只带这一本的期间）。"""
+    _not_future(day)
+    found = periods(company_row, only=key)
+    if not any(row["start"] <= day <= row["end"] for row in found):
+        raise contracts.CollectionError(DAY_NEEDED, {"company": company_row.get("name") or "", "day": day, "periods": found})
+    return {"key": key, **_book_entry(company_row.get("name"), key)}
+
+
+def day_range(company, day=None) -> dict:
+    """出确认卡前问收款日期（LINE 日历，12-16 NLT「发完凭证后选收款日期，可以选以前的」）：这笔按 ``day``（没选过按今天）定下的那本
+    账套和它能选的日子 ``{book, start, end, initial, periods}``——发票已按这本列出，换日期不换账套（要收别的账套的重开一笔，11-15 口径）；
+    ``end`` 不晚于今天，``initial`` 是 ``day`` / 今天（落在范围里）。"""
+    guard.require(WRITE)
+    row = _company(company)
+    book = book_for(row, day or nowdate())
+    found = periods(row, only=book["key"])
+    start = min((item["start"] for item in found), default="")
+    end = max((item["end"] for item in found), default="")
+    initial = min(max(str(day or nowdate())[:10], start), end) if start and end else ""
+    return {"book": book["key"], "start": start, "end": end, "initial": initial, "periods": found}
 
 
 def store_voucher(filename, content) -> dict:

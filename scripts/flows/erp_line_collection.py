@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import sys
 import uuid
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,7 +21,8 @@ from collection_lib import COLLECTOR, SALES_LINE, line_events, postbacks, restor
 from erp_lib import JS  # noqa: E402
 
 TITLE = "LINE 录收款 → 我的收款弹窗改草稿 → 回 LINE 放行与撤回"
-EXPECTED = ["customer", "invoices", "invoices", "invoices", "method", "amount", "voucher", "more", "method", "amount", "card"]
+EXPECTED = ["customer", "invoices", "invoices", "invoices", "method", "amount", "voucher", "more", "method", "amount", "pick",
+            "pick", "card"]
 
 
 def prepare(lab, manifest):
@@ -33,6 +35,12 @@ def prepare(lab, manifest):
               ["image", "flow-voucher"], ["postback", "a=col&s=more&v=method"], ["postback", "a=col&s=method&v=%40cash"],
               ["text", "1,000"]]
     ran = line_events(lab, manifest["site"], events)["events"]
+    # 出卡前的收款日期（12-16）：日历打开停在今天、最晚今天；先选明天（不收、再问），再选前一天（这本期间里）
+    picker = next((item["action"] for message in ran[-1]["messages"] for item in (message.get("quickReply") or {}).get("items") or ()
+                   if item["action"].get("type") == "datetimepicker"), {})
+    today = date.fromisoformat(picker.get("initial") or date.today().isoformat())
+    earlier = max((today - timedelta(days=1)).isoformat(), picker.get("min") or today.isoformat())
+    ran += line_events(lab, manifest["site"], [["pick", (today + timedelta(days=1)).isoformat()], ["pick", earlier]])["events"]
     card = ran[-1]["session"]
     menu = lab.python(manifest["site"], f"""
 from pearnly_erp_portal.integrations import line_menu
@@ -40,7 +48,10 @@ print(json.dumps({{"variant": line_menu.wanted_variant({COLLECTOR!r}), "sales": 
 """)
     return {**seeded, "tag": tag, "name": card.get("name") or "", "version": card.get("version"), "menu": menu,
             "steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"] or not row["handled"]],
-            "card_buttons": postbacks(ran[-1]["messages"]), "cases": []}
+            "card_buttons": postbacks(ran[-1]["messages"]), "cases": [],
+            "picker": {key: picker.get(key) for key in ("type", "mode", "initial", "max")}, "today": today.isoformat(),
+            "earlier": earlier, "future_text": "\n".join(message.get("text", "") for message in ran[-2]["messages"]),
+            "card_text": json.dumps(ran[-1]["messages"], ensure_ascii=False)}
 
 
 def cleanup(lab, manifest, params):
@@ -56,7 +67,9 @@ if(!dialog) return {{error:'no dialog', msg: msg()}};
 await idle();
 const before={{invoices:[dialog.get_value('invoice_0'), dialog.get_value('invoice_1')], cash: dialog.get_value('cash'),
               methods: Object.keys(dialog.fields_dict).filter(k=>k.startsWith('method_')).map(k=>dialog.fields_dict[k].df.label),
-              salesman: dialog.get_value('salesman'), department: dialog.get_value('department')}};
+              salesman: dialog.get_value('salesman'), department: dialog.get_value('department'),
+              day: dialog.get_value('doc_date'), max_day: dialog.fields_dict.doc_date.df.max_date
+                && frappe.datetime.obj_to_str(dialog.fields_dict.doc_date.df.max_date)}};
 await dialog.set_value('invoice_0', 900); await dialog.set_value('cash', 900); await dialog.set_value('salesman', 'S2'); await sleep(300);
 dialog.get_primary_btn().click();
 const closed=await until(()=>!dialog.display, 20000); await idle();
@@ -69,6 +82,12 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "every LINE step was answered in order", "seen": {"steps": params["steps"], "errors": params["errors"]},
          "ok": params["steps"] == EXPECTED and not params["errors"]},
+        {"case": "before the card the calendar opens on today and stops at today; tomorrow is asked again",
+         "seen": {k: params.get(k) for k in ("picker", "today", "future_text")},
+         "ok": params["picker"] == {"type": "datetimepicker", "mode": "date", "initial": params["today"], "max": params["today"]}
+         and "收款日期不能晚于今天" in params["future_text"]},
+        {"case": "the card shows the picked earlier date", "seen": params["earlier"],
+         "ok": "/".join(reversed(params["earlier"].split("-")))[:6] in params["card_text"]},
         {"case": "the card has confirm and withdraw for version 1",
          "seen": params["card_buttons"], "ok": any("s=ok" in d and "ver=1" in d and "k=" in d for d in params["card_buttons"])
          and any("s=wd" in d and "k=" in d for d in params["card_buttons"])},
@@ -77,6 +96,9 @@ def judge(params, results, camera_code=None):
         {"case": "the edit dialog shows the draft amounts", "seen": before,
          "ok": before.get("invoices") == [1000, 500] and before.get("cash") == 1000 and len(before.get("methods") or []) == 3
          and before.get("salesman") == "S1" and before.get("department") == params["department"]},
+        {"case": "the edit dialog shows the picked date and its calendar stops at today",
+         "seen": {k: before.get(k) for k in ("day", "max_day")},
+         "ok": before.get("day") == params["earlier"] and before.get("max_day") == params["today"]},
         {"case": "saved", "seen": {k: seen.get(k) for k in ("closed", "msg", "error")}, "ok": bool(seen.get("closed"))},
         {"case": "the old edit address opened the record on the collections page (not the home page)",
          "seen": {k: seen.get(k) for k in ("route", "path", "error")},
@@ -105,6 +127,10 @@ def verify(lab, manifest, params, camera_code=None):
          "ok": any(f"n={name}" in d and "ver=2" in d for d in postbacks(ran[0]["messages"])) and ran[0]["step"] == "card"},
         {"case": "someone without the collector post cannot confirm it", "seen": ran[1]["messages"][:1],
          "ok": ran[1]["handled"] and not ran[1]["error"]},
+        {"case": "the picked earlier date is kept from the draft to the write payload",
+         "seen": {k: released.get(k) for k in ("doc_date", "date_chosen", "payload_date")},
+         "ok": saved["doc_date"] == params["earlier"] and saved["date_chosen"] == 1 and released["doc_date"] == params["earlier"]
+         and released["payload_date"] == params["earlier"]},
         {"case": "typed ok released the shown version with the LINE event as consent", "seen": released,
          "ok": released["status"] == "queued" and released["consent"].startswith("line:flowevt") and bool(released["job"])},
         {"case": "the write payload names the edited salesman and the default department (not left to CC)",
@@ -121,6 +147,7 @@ doc = frappe.get_doc("ERP Collection", {name!r})
 job = frappe.db.get_value("Pearnly CC Job", doc.job, ["status", "payload"], as_dict=True) if doc.job else None
 payload = json.loads(job.payload or "{{}}") if job else {{}}
 print(json.dumps({{"status": doc.status, "version": int(doc.draft_version or 0), "cash": "%.2f" % (doc.cash or 0),
+                  "doc_date": str(doc.doc_date or ""), "date_chosen": int(doc.date_chosen or 0), "payload_date": str(payload.get("doc_date") or ""),
                   "invoices": {{row.docnum: "%.2f" % row.amount for row in doc.invoices}}, "consent": doc.consent_ref or "",
                   "job": doc.job or "", "job_status": job.status if job else "", "salesman": doc.salesman or "",
                   "payload": {{key: payload.get(key) for key in ("salesman", "department", "direction", "payload_version")}}}}))
