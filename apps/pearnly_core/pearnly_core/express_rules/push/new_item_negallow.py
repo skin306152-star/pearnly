@@ -61,3 +61,29 @@ def mark_verify(verify: Any, payload: Any, new_masters: Any) -> Any:
         return verify
     fields = [str(name) for name in verify.get("fields") or [] if str(name) != READBACK_FIELD]
     return {**verify, "state": "mismatch", "fields": fields + [READBACK_FIELD]}
+
+
+class Unpaired(ValueError):
+    """「允许负库存」的答案没有配上同一批里答了「新建」的存货题（或值不是 Y / N）。"""
+
+
+def split_answers(answers: Any) -> tuple:
+    """一批答案 ``[{kind, subject, value, ...}]`` → ``(其余答案, [(归类键, Y / N, label)])``。
+
+    「允许负库存」不是单独出的题，是存货题选了「新建」时紧跟的勾选框：只认同一批里同一归类键的存货题（``kind = item``）答了
+    ``__new__`` 的；值只收 Y / N。配不上或值不对抛 :class:`Unpaired`（调用方当请求不对拒掉，同别的题答了不能选的值）。"""
+    from pearnly_core.express_rules.push.choices import NEW  # choices 导入本模块：这里晚导入
+
+    rows = [row for row in answers or () if isinstance(row, Mapping)]
+    new_items = {str(row.get("subject") or "") for row in rows
+                 if row.get("kind") == "item" and str(row.get("value") or "").strip() == NEW}
+    rest, ticks = [], []
+    for row in rows:
+        if row.get("kind") != KIND:
+            rest.append(row)
+            continue
+        subject, value = str(row.get("subject") or ""), answered(row.get("value"))
+        if not subject or subject not in new_items or not value:
+            raise Unpaired(subject)
+        ticks.append((subject, value, str(row.get("label") or "")))
+    return rest, ticks

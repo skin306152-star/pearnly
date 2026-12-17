@@ -632,6 +632,9 @@ def remember_intake(company, row, answers, seen=None) -> int:
         now = {(item["kind"], item["subject"]) for item in found["items"]}
         rest = [answer for answer in rest if (answer.get("kind"), answer.get("subject")) in now
                 or (answer.get("kind"), answer.get("subject")) not in before]
+        # 「允许负库存」随它那道存货题：存货题跳过了（不再问）就一起跳过
+        items = {answer.get("subject") for answer in rest if answer.get("kind") == "item"}
+        rest = [answer for answer in rest if answer.get("kind") != "negallow" or answer.get("subject") in items]
         if not rest:
             return 0
     return write_precheck.save(company, found, rest, seen)
@@ -968,7 +971,7 @@ def apply_intake_answers(company, name, answers) -> list:
 
     face = json.loads(doc.result or "{}")
     asks_slip = doc.direction == "purchase" and bool(face.get(recognition.SLIP_VAT))
-    values, rest, answered, kept = {}, [], set(), set()
+    values, rest, answered, kept, ticks = {}, [], set(), set(), []
     for answer in answers or ():
         if asks_slip and isinstance(answer, dict) and answer.get("kind") == choices.SLIP_VAT \
                 and str(answer.get("subject") or "").startswith("purchase|"):
@@ -1010,6 +1013,14 @@ def apply_intake_answers(company, name, answers) -> list:
             answered.add(index)
             if answer.get("remember") is not False:
                 kept.add(index)  # 写入计划交来的预选只用这一张，不记（同付款）
+        elif kind == "negallow" and tail[1:].isdigit():
+            # 「新建并入库 / 出库」下面那个勾选（12-17）：同一张卡里这一行答了新建才认（`contracts.expand` 随新建展开），只收 Y / N
+            index = int(tail[1:])
+            line = (chosen.get("lines") or [])[index] if index < len(chosen.get("lines") or []) else None
+            if value not in ("Y", "N") or not line or not line.get("new"):
+                frappe.throw(_("Invalid request"))
+            line["negallow"] = value
+            ticks.append((index, value))
         elif kind == "location" and tail == ":warehouse":
             if value not in warehouses.names_of(company, include_inactive=False):
                 frappe.throw(_("Invalid request"))
@@ -1029,6 +1040,12 @@ def apply_intake_answers(company, name, answers) -> list:
 
         doc.line_choices = values["line_choices"]
         line_items.remember_express_items(doc, sorted(kept))
+    if ticks:
+        from pearnly_erp_portal.integrations import line_items
+
+        doc.line_choices = values["line_choices"]
+        for index, value in ticks:
+            line_items.remember_express_negallow(doc, index, value)  # loop-query: 一张收单的几行新建物料
     return rest
 
 

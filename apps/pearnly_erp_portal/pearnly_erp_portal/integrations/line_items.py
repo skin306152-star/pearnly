@@ -459,21 +459,30 @@ def _norm(label) -> str:
 
 
 def _set_negallow(doc, payload, index, answer) -> None:
-    """记下这一行新建物料的「允许负库存」：这张收单的行选择，加 Express 物料记忆（同存货题归类键：答一次两份都写，只有 Y 进载荷）。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
-    from pearnly_core.express_rules.push.new_item_negallow import KIND
-    from pearnly_erp_portal.express import choices
-
+    """记下这一行新建物料的「允许负库存」：这张收单的行选择，加 Express 物料记忆（:func:`remember_express_negallow`）。"""
     value = choices_of(doc)
     value["lines"][index]["negallow"] = answer
     _save_choices(doc.name, value)
     doc.line_choices = json.dumps(value, ensure_ascii=False)
+    label = remember_express_negallow(doc, index, answer)
+    if label:
+        payload.setdefault(NEGALLOW_SEEN, {})[_norm(label)] = answer
+
+
+def remember_express_negallow(doc, index, answer) -> str:
+    """这张收单第 ``index`` 行新建物料的「允许负库存」记进 Express 物料记忆（同存货题归类键：方向 + 对方 + 品名前 50 字，答一次两份都写；
+    只有 Y 进载荷）。LINE 按行追问与开始前卡片两处同调。回品名（没有品名不记、回空）。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_core.express_rules.push.new_item_negallow import KIND
+    from pearnly_erp_portal.express import choices
+
     result = _result(doc)
     label = _description(result, index)  # 同存货记忆 `remember_express_items`：品名去首尾空白再截 50 字
+    if not label:
+        return ""
     tax, party = _party(doc, result)
-    if label:
-        choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer)
-        payload.setdefault(NEGALLOW_SEEN, {})[_norm(label)] = answer
+    choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer)
+    return label
 
 
 def start(doc, payload) -> dict | None:
