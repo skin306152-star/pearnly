@@ -7,7 +7,7 @@ import contextlib
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import frappe
 
@@ -388,7 +388,11 @@ class Flow(Base):
                              "message": {"type": "text", "text": "1"}})
             handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
                              "message": {"type": "image", "id": "M1"}})
-        answer.assert_called_once_with("U1", "buyer", "a=col&s=start", "r", "E1")
+            # 收款日期那一步的日历（12-16）：选的日期在 postback.params.date，一并交给收款
+            handlers.handle({"type": "postback", "source": {"userId": "U1"}, "replyToken": "r", "webhookEventId": "E3",
+                             "postback": {"data": "a=col&s=pick", "params": {"date": "2026-10-03"}}})
+        self.assertEqual(answer.call_args_list, [call("U1", "buyer", "a=col&s=start", "r", "E1", picked=""),
+                                                 call("U1", "buyer", "a=col&s=pick", "r", "E3", picked="2026-10-03")])
         typed.assert_called_once_with("U1", "buyer", "1", "r", "E2")
         voucher.assert_called_once()
         self.assertNotIn("U1", self.sessions)  # 没有进采购的选择
