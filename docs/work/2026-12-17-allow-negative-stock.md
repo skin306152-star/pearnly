@@ -1,0 +1,174 @@
+# 需求影响评估：新建物料时的「允许负库存」选项（12-17）
+
+状态：**只读评估，未施工**。基线 `origin/main` = `04b5f05a4`；分支 `pearnly/allow-negative-stock-7c22d2`（只有本文件）。
+
+## 0. 需求原文与理解
+
+用户 12-17：「涉及到写入第三方 erp 时，需要新建物料的地方，在 exp 录入一个物料时，有个选项（允许负库存），选后这个物料就允许负库存，
+我们这个要同步有这个选项，如果勾了新建后要同步过去……只有触发新建物料才有这个选项」。
+
+理解：凡是我们的流程会在 Express 里**新建库存物料**的地方，新建那一题下面给一个「允许负库存」勾选；勾了，建进 Express 的物料
+`STMAS.NEGALLOW` 就是 `Y`。选已有物料、记费用、服务 / 非库存行不出现。MR.ERP 见第 2 节（物料上没有这一项）。
+
+## 1. Express 原生证据（已有实录 + 本次本机只读抽样）
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| 界面名 | 物料主档（菜单 4 → 2「รายละเอียดสินค้า」）第一页「**ส/คติดลบได้?** [ Y, N, A ]」，1 位输入格 | `2026-11-12-cc-guided-entry-express-coverage.md` 9.5 节（69EXP\TEST 界面实看）；`docs/reference/express-operator-playbook.md:161` |
+| 字段 | `STMAS.NEGALLOW` C(1)：`Y` 允许；`N` 不允许；空 = 跟账套；`A` 没测过（174 万件原生物料里一次没出现） | `companion/src/companion/table_specs.py:149`；覆盖表 9.3 节 |
+| 账套级 | `ISINFO.NEGALLOW`（库存设置第 9 项「ยอดคงเหลือสินค้าติดลบได้」）、`NEGAUTH`（第 10 项，要批准级别）、`CHKNEGLEV`（第 11 项，0 全仓 / 1、2 按仓） | `2026-10-25-express-native-rules.md` 2.1 节 |
+| 新建时的默认值 | **Express 没有固定默认**：点「新建」把当前显示的那条物料带出来当底稿，「ส/คติดลบได้?」照那一条的值带出 | 覆盖表 9.5 节（点新建后取消，没存） |
+| 实际约束 | 物料级盖过账套级。物料 `Y`：只弹 605「ยอดสินค้าคงเหลือติดลบ」提醒，照存，仓可变负。要查的品（物料 `N`，或物料空 / A 且账套 `N`）：`CHKNEGLEV` 1/2 录行即弹 4224 拦（界面层，行进不去）；0 保存时弹 4091 拒存。账套「要批准」时弹 4092 要审批人 | `2026-10-25-express-native-rules.md` 2.2–2.3 节表格（服务器测试账套实录）；`2026-11-18-stock-express-parity.md:418-424` |
+| 拦在哪层 | **只在 Express 界面**（录行 / 保存时）；DBF 数据层不拦。我们直写 DBF 时由 CC 桌面版 `stock_guard` 照同一判法自己拦 | `companion/src/companion/stock_guard.py:1-20` |
+| 原生分布（S 盘 1033 本 + T 账套 + 服务器副本） | 账套不许负库存 39.4%；物料级 空 64.7% / **N 29.7%** / Y 5.7%；`NEGAUTH` 非空 22.5% | 覆盖表 9.3 节（测试机上跑过的只读统计） |
+| 同一账套内是否一致（本次补，本机快照小样本） | 高度一致，跟着账套走：T9GIS（账套 N、要批准 5）**N 1947 / Y 146**；70EXP\test 类快照（账套 Y）**空 161 / Y 14**；69EXP\TEST（账套 Y）全 Y（2 件）；sincer 快照 空 34 / Y 6 | `~/pearnly-devtools/` 下 7 份 STMAS 快照，脚本只读 |
+
+**没查到 / 要测试机原生实录（由主会话排）**：
+
+1. 62 套 / 101 本语料里「**同一账套内**物料 NEGALLOW 多数值占比」的完整分布（本机没有语料副本；测试机只读跑约 30 分钟机器）。
+2. 新建物料**保存后**「ส/คติดลบได้?」写进 STMAS 的确实值：手填 Y / N / 留空三次各存一件，读回 STMAS（证明界面勾法与字段一一对应；
+   之前只看过、没存过）。测试账套随便写（69EXP\TEST 或 C 盘 T9NIEXCP）。
+3. 用我们直写建出的物料（NEGALLOW = Y / N / 空各一件），在 Express 原生界面打开物料主档看「ส/คติดลบได้?」显示是否一致，并各录一张超卖销货单看 605 / 4224 / 4091。
+4. `A` 的含义（优先级低：原生没人用）。
+
+## 2. MR.ERP
+
+- **没有物料级设置**：`tbl_stkmas` 无此列；只有账套级「ตั้งค่าระบบสินค้า」的「อนุญาตให้สินค้าติดลบ」（`tbl_stksetup.negative`，1 允许 / 2 不允许）
+  （`~/mrerp-source/stderp2020.sql`、`src/stksetup/stksetupform.php:104`）。
+- 我们建物料走 xlsx 导入 `impstkmas`（29 列，`mrerp/push/xlsx/product.py`），模板里也没有这一列；账套级设置我们只读不写（`mrerp/master_export.py:248` → ERP 出库提交前 `mrerp.stock.check_negative`）。
+- **结论**：MR.ERP 目标的新建物料**不出这个选项**（没有能同步的去处）。
+
+## 3. 现状：已有的、缺的
+
+**已有（不用重做）**：
+
+- CC 桌面版直写：载荷 21 明细行键 `negallow`（空 / Y / N）已收已写——进货 `stock_purchase.py:165`、销货 `stock_sale.py:316`、
+  代录建档 `express_operator/masters.py:166,215` 都传到 `product_master.ensure_stock_item(negallow=…)`（`product_master.py:919-975`）；
+  不给就**留空 = 跟账套**（G-B6，11-12 定稿，以前写死 Y 已改掉）；已有物料一个字节不改。销货 `stock_guard` 认行上的 `Y`（不核）/ `N`（核）。
+- 服务端载荷键：`express_rules/push/common.py:256`、`express_operator/contracts.py:98` 都列了 `negallow`；带了自动盖载荷 21。
+- 判题纯函数 `express_rules/push/book_questions.py`（11-16）：销售随单新建、账套不许负库存时出「设为允许负库存 / 这张先留下」一题。
+  **但它没有接进任何入口**（全仓只有测试引用它；提交说明「not wired into choices.resolve yet」）。
+
+**缺的**：没有任何入口会把 `negallow` 放进载荷——今天所有新建物料都是「留空 = 跟账套」，用户在我们这边没有地方勾。
+另外 ERP 出入库 / 调整 / 调拨（载荷 6 / 15，`dbf_stock.py:532`、`dbf_transfer.py`）建档时**不传** `negallow`，CC 桌面版这条路要补。
+
+## 4. 会触发「在 Express 新建库存物料」的入口（共 13 处）
+
+「新建」的值在共用层都是 `choices.NEW = "__new__"`（存货题 `kind = item`），CC 写时按品名 `ensure_stock_item` 建档。
+
+| # | 产品 × 入口 | 现在怎么出「新建」 | 代码位置 | 人在不在场 |
+|---|---|---|---|---|
+| C1 | Cowork 网页提交弹窗（整批提交逐张弹 / 复核页红条） | 存货题下拉含「新建（按票面）」，今天预选（ask-redo 改成不预选） | `pearnly_cowork/public/desk/targets.js`（`item.current \|\| item.preselect`，约 389 行）← `choices.resolve` 596–630 | 在 |
+| C2 | Cowork 复核页逐行 | 行上声明库存 / 选存货 | 同上，写进 `push` 记忆 | 在 |
+| C3 | Cowork LINE 按行追问 | [全部新建存货] [逐项 → 新建存货] | `pearnly_cowork/line/items.py:159-190`、`push/application/line_items.py` | 在（LINE） |
+| C4 | Cowork CC 引导卡 | 存货题选项「新建」 | `write_precheck/guide.py:57` → `frontend/assistant/src/components/tool-uis/guide-inputs.tsx`、`guide-card.tsx` | 在 |
+| C5 | Cowork 代录（CC 操作 Express 界面） | 同 C4 的答案；代录前 CC 先用 DBF 建档 | `express_operator/masters.py:166,215` | 在（开始前） |
+| C6 | Cowork 文件夹 / 定时任务 | 任务默认项「存货：新建 / 遇到时问」 | `folder_intake/contracts.py:54`、`assistant/guided/folder_task.py:39`、`frontend/assistant/src/components/scheduled-tasks.tsx` | **不在**（默认新建时） |
+| E1 | ERP 网页采购 / 销售提交前 Express 弹窗 | 物料题含「新建」（行上 ERP 物料没有这本账套的 Express 编码时，`prepare.py:73-79` 清码交品名） | `pearnly_erp_portal/public/desk/transactions.js:168` 起 | 在 |
+| E2 | ERP LINE 按行追问 | [全部新建并入库] [逐项 → 新建并入库 / 出库] | `pearnly_erp_portal/integrations/line_items.py:300,471` | 在（LINE） |
+| E3 | ERP CC 引导卡 / 代录 | 同 C4 / C5 | `express/precheck.py`、`express/operator.py` | 在 |
+| E4 | ERP 出库 / 入库 / 物料调整 IA（含盘点生成的调整单）/ 调拨 | 物料题（主题 `stock\|<ERP 商品>`）选新建 → 行标 `new_ok`，载荷 15 | `express/stock_entry.py:1-30`；CC `dbf_stock.py:509-535`、`dbf_transfer.py:19` | 在 |
+| E5 | ERP 盘点扫到未知码就地新建 | 只建 **ERP 商品**；写 Express 时走 E4 的物料题 | `erp_stock_count` | 经 E4 |
+| — | ERP 自己的物料主档 | **不往 Express 推**（主档只 Express → ERP 单向，`express/masters.py`），不算入口 | — | — |
+| — | POS 按天录（Cowork 导出 / ERP 收银日汇总） | 一天一张 HS 汇总，**没有明细物料**，不建物料 | `express_rules/contracts/pos.py` | — |
+| — | 周期制账套 / 非库存品 / 记费用 / 服务行 | 不建库存物料（服务品建档不是 `ensure_stock_item`），**不出选项** | `choices.py:597-608` | — |
+| — | MR.ERP 目标（Cowork / ERP） | 物料上没有这项（第 2 节），**不出选项** | — | — |
+
+另：静默新建（没有题、按名对不上就建）——Cowork 整批声明库存、旧记忆值 `__new__`、文件夹默认新建时，CC 照名建档。这几处同样适用「默认值」规则（第 5 节②）。
+
+## 5. 方案
+
+① **放哪、怎么显示**：只在存货题的值是「新建」时，紧跟这道题下面出一个原生勾选框「允许负库存」；选已有物料 / 记费用 / 服务行时不显示。
+- 网页（C1、E1、E4）：Frappe Dialog 里存货字段后加一个 `Check` 字段，`depends_on` 该存货字段 = `__new__`（官方写法，不自画）。
+- CC 引导卡（C4、E3、C5）：存货题选了「新建」后在同一题里出 `components/ui` 的勾选框（标准组件）。
+- LINE（C3、E2）：见第 12 节问题 2。
+
+② **默认值**（要主会话定，见第 12 节问题 1）：
+- 甲：**留空 = 跟账套**（今天的行为）。框显示的勾否按账套能不能卖成负数（账套 `NEGALLOW ≠ N` 且 `NEGAUTH` 空 → 勾）；人不动它写空，
+  动了写 `Y` / `N`。依据：原生 65% 是空；不替账套改规矩。
+- 乙：**照这本账套库存品的多数值**（多数是空的话同甲）。依据：Express 原生新建是把当前那条物料的值带出来，结果就是账套多数——
+  本机样本 T9GIS 93% 是 `N`、其他账套几乎全空 / Y；乙最贴近会计在 Express 里手工新建的结果。**我建议乙**。
+  代价：Cowork 心跳目录今天不带物料的 `negallow`（`cc_desktop/wire/report_rules.py:85-89` 只收 code / name / kind / account / income），
+  要 CC 桌面版目录多报一个「本账套库存品 NEGALLOW 多数值 + 账套 NEGALLOW / NEGAUTH」（ERP 的整套主档读回已带，`express_masters.py` 9–15 行）。
+
+③ **一张票多行、同名并题**：存货题本来按「方向 × 对方 × 品名」一题（同名多行并成一题），勾选随题一个；写进载荷时同名各行都带同一值。
+一次多件新建 → 每件一个勾选，互不影响。
+
+④ **记不记住**：不另记。物料建出来后就是「已有物料」，以后不再出现这个选项；默认值每次按账套现状算（乙）。不做「按账套记住上次勾法」，避免第二件被第一件的答案带偏。
+
+⑤ **无人在场**（C6 文件夹 / 定时、静默新建）：用第 5 节②的默认值（甲：空；乙：账套多数值），不停、不问。
+
+⑥ **写入层**：答案进 `choices.resolve` 的 `applied`（如 `applied["negallow"] = {品名: "Y"/"N"}`），映射器给对应新建行加 `negallow`；
+CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 CC 补：`dbf_stock` / `dbf_transfer` 建档时传 `negallow`，载荷版本照 `finalize_payload` 规则盖新号、旧版诚实拒收。
+销货新建行勾了 `Y`：`stock_guard` 已按 `Y` 不核，账套不许负库存也能写（同 Express：物料 Y 盖过账套，只提醒不拦）。
+**`book_questions` 那道「设为允许负库存 / 先留下」题由本勾选取代**（勾 = 允许；不勾而账套不许 → CC 照旧停 `STOCK_INSUFFICIENT` 进待处理），不再另接。
+
+⑦ **写后读回**：CC 回执 `meta.new_masters` 的物料行今天只带 code / name / kind；补带写入的 `negallow`，服务端读回核对「这次新建的行值 = 载荷值」，
+不一致记失败原因（同对方读回的做法）。下一次定时 / 整套主档读回自然带上。
+
+⑧ **ERP 物料档要不要存**：建议**不加**。ERP 商品的 Express 字段照「Express 为准、ERP 里锁住」镜像；要显示可在之后把 `NEGALLOW` 加进镜像字段只读展示，不在 ERP 改、不反推 Express（主档单向）。ERP 自己的出库拦不拦负库存另有 `inventory/stock.py:96` 的 `allow_negative`，与本项无关。
+
+⑨ **文案**（新增，四语；沿用 Express 原叫法「ส/ค ติดลบได้」与 MR.ERP「อนุญาตให้สินค้าติดลบ」）：
+
+| 键 | 中文 | English | ไทย | 日本語 |
+|---|---|---|---|---|
+| `express.item.negallow` | 允许负库存 | Allow negative stock | อนุญาตให้สินค้าติดลบ | マイナス在庫を許可 |
+
+只一个勾选标签，不加说明文字。LINE 若走问题 2 的乙，按钮标签复用这一条（≤20 字）。
+
+## 6. 隔离、权限
+
+答案随单据走，不跨公司；默认值只读本账套目录。权限不变（谁能答存货题谁能勾）。
+
+## 7. 共用件与连带回归
+
+改到登记的共用件：`express_rules/push/choices.py`、`mapper`、`write_precheck/guide.py`、`line_ask`（若 LINE 加题）、CC 桌面版写入（`product_master` 不动，`dbf_stock` / `dbf_transfer` / 回执 / 目录要动）。
+按 `scripts/check-impact.py` 出清单逐入口实测：C1–C6、E1–E4。
+
+## 8. 成本
+
+零常驻花费；Cowork 目录多报几个字符。
+
+## 9. 作废 / 追溯
+
+作废单据不删 Express 物料（同今天）；物料的 NEGALLOW 之后由会计在 Express 里改，我们不回改。
+
+## 10. 与在途分支的交叠
+
+- **ask-redo**（`pearnly/ask-redo-83c24d`，停在 54a7037b1，未合入）：重做存货题显示（题名「选择商品 · 品名」、存货题不预选、销售不给「记费用」）。
+  本项的勾选要叠在它的弹窗 / 引导卡 / LINE 新样式之后，**等它合入再施工界面部分**；共用层写入（⑥⑦）和 CC 桌面版可先做。
+- 同批文件还被 `opv-merge`、`party-from-master-1215` 改（ask-redo 文档第 170 行已列）：施工前变基核对。
+- CC 桌面版：要改（`dbf_stock` / `dbf_transfer` 传值、回执带 `negallow`、乙方案的目录报数），**随 1.12.28**。
+
+## 11. 测试与验收
+
+- 单测：`choices` 新建题带勾选 → `applied` → 载荷行 `negallow`；未选新建不出；同名并题；默认值甲 / 乙；载荷版本。
+- CC 桌面版：`dbf_stock` / `dbf_transfer` 新建传 Y / N / 空；回执带值；`test_companion_contract.py` 两边常量一致。
+- 离线 62 套回归：新建物料行 NEGALLOW 按载荷写、已有物料不变。
+- 真 Express（测试机，要主会话排）：直写各建 Y / N / 空三件 → Express 物料主档原生界面看「ส/คติดลบได้?」显示一致 → 各录一张超卖看 605 / 4224；
+  代录建一件同样看。网页 / CC / LINE 各入口从勾选到读回走一遍。
+
+## 12. 要主会话 / 用户定的事
+
+| # | 问题 | 我的建议 | 不定的影响 |
+|---|---|---|---|
+| 1 | 勾选默认值：甲「留空跟账套」/ 乙「照本账套库存品多数值」 | 乙（最像 Express 原生新建；要 CC 目录多报一项） | 甲在 T9GIS 这类账套会建出与原有九成物料不同口径的新品 |
+| 2 | LINE：甲 不加题，用默认值、卡片行标「新建 · 允许负库存」；乙 选「新建」后追加一题 [允许负库存] [不允许] | 甲（不加步骤；要改的进网页 / CC） | 乙每件新物料多点一下 |
+| 3 | 不勾时写 `N` 还是写空 | 人动过就写明值（勾 Y / 不勾 N），没动写默认值 | 写空在账套允许时等于允许，和「没勾」字面不符 |
+| 4 | ERP 物料档是否只读显示 Express 的这个值 | 暂不加 | 无 |
+
+## 13. 工作量（机器小时）
+
+| 项 | 小时 |
+|---|---|
+| 共用层：存货题带勾选、`applied` → 载荷行、默认值计算、读回核对 | 3 |
+| Cowork 网页弹窗 + ERP 网页弹窗 + ERP 出入库物料题（Frappe `Check` + `depends_on`） | 3 |
+| CC 引导卡 / 代录（frontend/assistant） | 2 |
+| LINE（问题 2 甲：卡片标签） | 1（乙 2.5） |
+| 文件夹 / 静默新建用默认值 | 0.5 |
+| CC 桌面版：`dbf_stock` / `dbf_transfer` 传值、回执带值、目录报多数值，契约测试 | 3 |
+| 四语词条、check-copy、产品地图、闸门、code-review、离线回归 | 3 |
+| 测试机真 Express 验收（含第 1 节四项实录） | 2 |
+| **合计** | **约 17–19** |
+
+顺序：第 1 节实录（测试机）→ 共用层 + CC 桌面版（1.12.28）→ 等 ask-redo 合入 → 各入口界面 → 逐入口实测 → 合入。
