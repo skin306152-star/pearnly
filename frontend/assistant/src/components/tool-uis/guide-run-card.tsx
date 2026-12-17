@@ -298,14 +298,19 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
   const title = operatorTitle(view);
   // 按版本重置题卡：服务端回「卡变了」（出题到作答之间判定变了）时加了版本，换成此刻的题、不沿用上一张的选择与「已提交」状态；
   // 服务端不收的原因（已翻好的字）写在卡上（出错 / 等锁照旧在卡脚），不再「点了不动、不说原因」（12-14 erpcowork）
+  // 直写也是一张卡：业务名（代录是「写入 公司 · 账套 · 电脑」）作卡头、事实行在下，题目接在同一张卡里（12-17：原来直写有事实行时
+  // 业务名单独一个框、题目另一个框，看着是两张卡）
+  const facts = !!title || !!view.card?.facts;
   const body = (
     <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} phase="ask"
-      busy={busy} framed={!title} failure={view.outcome === "refused" ? refusedText(view) : ""}
+      busy={busy} framed={!facts} failure={view.outcome === "refused" ? refusedText(view) : ""}
       onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version))} />
   );
-  if (title) {
+  if (facts) {
+    // 卡头（代录「写入 公司 · 账套 · 电脑」，直写是业务名）与事实行在同一张卡的上半截，题目接在下面；12-17：原来直写有事实行时
+    // 业务名单独一个框、题目另一个框，看着是两张卡
     return (
-      <QuestionFrame slot="cc-guide-run" attrs={{ ...runAttrs(view), "data-stage": "asking" }} head={title}
+      <QuestionFrame slot="cc-guide-run" attrs={{ ...runAttrs(view), "data-stage": "asking" }} head={title ?? businessName(view.business)}
         headBody={<GuideOperatorHead view={view} busy={busy} act={act} />}>
         {body}
         <CardFoot buttons={[]} failure={failure} />
@@ -315,7 +320,6 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
   return (
     <div data-slot="cc-guide-run" data-run={view.run} data-status={view.status} data-business={view.business} data-stage="asking"
       className="flex min-w-0 flex-col gap-(--cc-turn-gap)">
-      {view.card?.facts ? <CardFrame title={businessName(view.business)}><GuideOperatorHead view={view} busy={busy} act={act} /></CardFrame> : null}
       {body}
       <CardFoot buttons={[]} failure={failure} />
     </div>
