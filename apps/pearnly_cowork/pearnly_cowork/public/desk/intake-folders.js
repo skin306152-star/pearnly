@@ -227,14 +227,14 @@
 				options: [{value: "claim", label: ft("cowork.folder.vat.claim")}, {value: "expense", label: ft("cowork.folder.vat.expense")}]},
 			{fieldtype: "Select", fieldname: "d_item", label: ft("cowork.folder.default.item"),
 				options: [{value: "__new__", label: ft("cowork.folder.item.new")}, {value: "ask", label: ft("cowork.folder.item.ask")}]},
-			// 服务税口径（赊购单服务品，12-17）：题名、选项沿用写账规则那道题的词条
-			{fieldtype: "Select", fieldname: "d_service_vat", label: ft("guide.q.service_vat"),
-				options: [{value: "accrual", label: ft("guide.option.service_vat.accrual")},
-					{value: "cash_basis", label: ft("guide.option.service_vat.cash_basis")}]},
 			{fieldtype: "Column Break"},
 			{fieldtype: "Select", fieldname: "d_account", label: ft("cowork.folder.default.account"), options: [], max_items: 2000,
 				description_inline: 1},
 			{fieldtype: "Select", fieldname: "d_department", label: ft("cowork.folder.default.department"), options: []},
+			// 服务税口径（赊购单服务品，12-17）：题名、选项沿用写账规则那道题的词条
+			{fieldtype: "Select", fieldname: "d_service_vat", label: ft("guide.q.service_vat"),
+				options: [{value: "accrual", label: ft("guide.option.service_vat.accrual")},
+					{value: "cash_basis", label: ft("guide.option.service_vat.cash_basis")}]},
 		];
 		const d = p.dialog(rule ? rule.title : ft("cowork.folder.new"), fields, __("Save"), async values => {
 			const target = connection();

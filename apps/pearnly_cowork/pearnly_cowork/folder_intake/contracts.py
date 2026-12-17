@@ -53,6 +53,8 @@ KINDS = ("payment", "vat", "account", "item", "department", "service_vat")
 PAYMENT_VALUES = ("cash", "credit")
 VAT_VALUES = ("claim", "expense")
 SERVICE_VAT_VALUES = ("accrual", "cash_basis")
+# 任务页沿用的写账规则词条（服务税口径的题名与选项，不另起一套叫法）：任务接口 `api.terms` 一并下发给 CC 任务页
+SHARED_TERMS = ("guide.q.service_vat", *(f"guide.option.service_vat.{code}" for code in SERVICE_VAT_VALUES))
 ITEM_VALUES = ("__new__", "ask")
 NEW = "__new__"
 # 收入类科目的 Express 科目类型（GLACC.GROUP）与编号首位
