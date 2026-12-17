@@ -933,8 +933,12 @@
 		};
 
 		/** 整批提交的遮罩字（用户 12-16）：官方转圈（框架样式表的 `spinner-border`）+「正在逐页核对」+ 小字「核对无误后逐页写入」。 */
-		const checking = () => `<span class="spinner-border text-muted" aria-hidden="true"></span><br>${p.escape(t("intake.submit.checking"))}`
-			+ `<br><small class="text-muted">${p.escape(t("intake.submit.checkingNote"))}</small>`;
+		// 冻结层原生只有一行文字（`frappe.dom.freeze` 把文字放进 `.freeze-message p.lead`）：用框架自带的 Bootstrap 工具类排成居中的一列
+		// （转圈、主文字、小字水平居中，用户 12-17），不加自有样式
+		const checking = () => `<span class="d-flex flex-column align-items-center text-center">`
+			+ `<span class="spinner-border text-muted mb-3" aria-hidden="true"></span>`
+			+ `<span>${p.escape(t("intake.submit.checking"))}</span>`
+			+ `<small class="text-muted">${p.escape(t("intake.submit.checkingNote"))}</small></span>`;
 		/** 整批提交期间一直是同一层遮罩：只有真要弹窗问人时才撤下（``asking``），问完再盖回；不用问的票不撤，遮罩不逐张闪（12-15）。 */
 		const ask_unfrozen = async ask => {
 			let lifted = false;

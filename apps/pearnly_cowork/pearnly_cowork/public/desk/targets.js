@@ -411,14 +411,12 @@
 	const amount_text = value => (value === "" || value == null || Number.isNaN(Number(value)) ? String(value ?? "")
 		: format_number(Number(value), null, 2));
 	const line_text = line => (line?.qty && line?.price ? `${String(line.qty).trim()} × ${amount_text(line.price)}` : "");
-	/** 弹窗顶部：这张票的单号、对方（只读，官方字段）与「原件」按钮（新标签页开原件第一页）。 */
+	/** 弹窗顶部：这张票的单号、对方（只读，官方字段）；原件在弹窗底部的次要操作按钮。 */
 	const ticket_head = doc => (doc ? [
 		{fieldtype: "Data", fieldname: "ticket_no", label: __("intake.field.docNo"), read_only: 1, default: doc.number || ""},
 		{fieldtype: "Column Break"},
 		{fieldtype: "Data", fieldname: "ticket_party", label: __(doc.direction === "sales" ? "choice.ctx.customer" : "choice.ctx.supplier"),
 			read_only: 1, default: doc.party || ""},
-		...(doc.original ? [{fieldtype: "Column Break"}, {fieldtype: "Button", fieldname: "ticket_original",
-			label: __("intake.nav.original"), click: () => window.open(doc.original, "_blank", "noopener")}] : []),
 		{fieldtype: "Section Break"},
 	] : []);
 
@@ -511,6 +509,12 @@
 					resolve(true);
 					d.hide();
 				});
+			// 原件：弹窗底部官方的次要操作按钮（与「保存」同一行，不和表单行错位，用户 12-17），新标签页开原件第一页
+			const original = needed.find(item => item.context?.doc?.original)?.context?.doc?.original;
+			if (original) {
+				d.set_secondary_action_label(__("intake.nav.original"));
+				d.set_secondary_action(() => window.open(original, "_blank", "noopener"));
+			}
 			d.onhide = () => { closed?.(); resolve(false); };  // 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）
 		});
 	}

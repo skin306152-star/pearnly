@@ -49,7 +49,8 @@ export const isInternalId = (text: string) => /^(CWH-|[PSI]:)|^[0-9a-f]{24,}$/i.
 export const NEW_CODE = "__new__";
 /** 存货对照的「记费用」：这一行不建存货、写成费用 / 服务行（11-06 按行选物料与库存）。 */
 export const EXPENSE_CODE = "__expense__";
-export type ChoiceOption = { code: string; name: string };
+/** hint：这家以前记成的那一项（只标「推荐」、不选中，用户 12-17 存货题「保留推荐但不预选」） */
+export type ChoiceOption = { code: string; name: string; hint?: boolean };
 
 /** 代码就是选项的几项：现购 / 赊购、抵进项 / 记费用。 */
 const CODED: Record<string, () => string> = {

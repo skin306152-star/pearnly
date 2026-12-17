@@ -27,7 +27,7 @@ import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
 
-export type GuideOption = { code: string; label?: string; name?: string; note?: string; recommended?: boolean;
+export type GuideOption = { code: string; label?: string; name?: string; note?: string; recommended?: boolean; hint?: boolean;
   /** 选它还要填一个数，交「码:数」（A3 四题 11-16） */ entry?: { input: "number"; min_exclusive?: string } };
 export type GuideQuestion = {
   key: string;
@@ -180,6 +180,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       value: option.code,
       ...(option.note ? { description: option.note } : {}),
       ...(option.code === preselect ? { recommended: true } : {}),
+      ...(option.hint && option.code !== preselect ? { hint: true } : {}),  // 历史推荐：标「推荐」、不选中（12-17）
       ...(option.entry ? { entry: option.entry } : {}),
     }));
     // 推荐项排第一（AskCard 按第一个是不是推荐项定默认选中）

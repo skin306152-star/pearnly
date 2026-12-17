@@ -291,6 +291,15 @@ def _line(item, data):
     return NEW, card.RULE, NOTE_NOT_IN_BOOK
 
 
+def history_hint(line_history: Optional[Mapping[str, Any]], expense: str = "") -> str:
+    """存货 / 物料题的历史推荐（用户 12-17「保留推荐但不预选」）：这家这件以前记成什么 → 那一项的编码（记过费用 / 只记账回 ``expense``），
+    没有历史回空。只用来在那一项上标「推荐」，不当预选值（存货题不预选，必须点一次）。"""
+    history = line_history or {}
+    if history.get("kind") == "service" and expense:
+        return expense
+    return str(history.get("product") or "")
+
+
 MIXED = "*"  # 一批行的推荐各不相同（:func:`common`）
 
 
