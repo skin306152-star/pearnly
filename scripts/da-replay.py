@@ -1071,6 +1071,11 @@ class Memory:
         for item in needed or ():
             kind, subject = item.get("kind"), item.get("subject")
             value = (items or {}).get(subject) if kind == "item" else answer.get(kind)
+            if kind == "party" and item.get("record_subject"):
+                # 同税号几个对方档（12-14 每批必选、不记忆）：线上人答的记在这张票自己的键上（`precheck_source.remember` /
+                # ERP `precheck.save` 的 ``record_subject``），不记通用对方键。以前记在通用键上，重新准备照样问对方、出不了载荷，
+                # 模拟的人复核改值整段跳过（12-17 追查：合并头回放 18,798 张多档 C 单落成 approx，R1 改值记录少了 1,239 笔）
+                subject = item["record_subject"]
             if kind in self.kinds and subject and value and value != "*multi":
                 self.kinds[kind][subject] = value
 
