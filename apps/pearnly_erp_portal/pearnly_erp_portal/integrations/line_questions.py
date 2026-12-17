@@ -203,6 +203,7 @@ def _settle(payload, outcome) -> list:
             # 开头那段问完：记下答过的键，接着问物料与仓库，再整份判定
             payload.setdefault(HEAD, {})[doc.name] = [answer.get("key") for answer in row.get("answers") or ()
                                                       if answer.get("key")]
+            # overwrite-ok: 这里读出的 doc 只用来出题；同名照记「允许负库存」写回行选择时 line_items._seen_negallow 自己加锁重读再写
             messages += _items(payload, doc)  # loop-query: 同上，最多一张
         elif doc is not None:
             messages += _finished(payload, doc) if row.get("waiting") else cards_of(doc)  # loop-query: 同上，最多一张

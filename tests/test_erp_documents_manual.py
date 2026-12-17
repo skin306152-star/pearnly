@@ -301,7 +301,8 @@ class LineRecommendation(unittest.TestCase):
         lines[0].pop("negallow")
         written = []
         with mock.patch.object(line_items, "_set_negallow", side_effect=lambda doc, payload, index, answer: written.append((index, answer))), \
-                mock.patch.object(line_items, "_norm", side_effect=lambda label: label):
+                mock.patch.object(line_items, "_norm", side_effect=lambda label: label), \
+                mock.patch.object(line_items, "_locked_doc", return_value=self.doc):
             line_items._seen_negallow(self.doc, {line_items.NEGALLOW_SEEN: {"ค่าขนส่ง": "Y"}})
             line_items._seen_negallow(self.doc, {line_items.NEGALLOW_SEEN: {"อื่น": "Y"}})
         self.assertEqual(written, [(0, "Y")])
