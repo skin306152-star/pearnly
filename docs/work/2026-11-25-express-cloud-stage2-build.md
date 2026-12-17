@@ -322,3 +322,22 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - C：云端 CC 还没装好时点「重新查找」没有任何反馈（命令发出没人接）；应显示「查找账套」转圈或不给点。
 
 待改项（主会话 / 用户 12-16 记，今晚不做）：① 连接弹窗「地址」改成「选择登录程序」：CC 启动服务商登录程序一次、读它留下的 Session.rdp 取地址 / 端口 / 域（先实测 Session.rdp 是打开即写还是登录后写），远程用户名 / 密码与 Express 用户名 / 密码保留；② 没有 Session.rdp 时不让填端口，提示先用服务商程序登录一次；③ 云端「添加文件夹」改成从云端主机上点选（云端 CC 列出含 SCCOMP.DBF 的数据根 + 逐级浏览），手填只兜底。
+
+## 12-17：昨晚三条缺陷的修复（白天，代码里）
+- A（tomo_bridge `_forget_install_marks`）：「移除」时清掉这台主机本进程的自动安装标记（试过 / 待人点重试 / 需服务商处理 / 需先注销）。测试 `test_remove_forgets_the_install_marks_so_the_next_connect_installs_again`。
+- B 定因：代录交单不经 `push.queue`，单上不记 ``ledger_book``（只记 ``ledger_task``）；没有对话上下文的地方（出卡片）准备这张单时 `conversation.wanted_for` 取不到对话账套 → 按日期选 → DAT 与 TEST 同期 → 出「这家这一年用哪套」的题，预选落在名单第一的 DAT；答题保存时有对话上下文 → 判出 TEST、不再问 → `precheck.save` 整批回「没记下」。修（按类）：`conversation.recorded_for(row, company_row)`：单上没记、但归一个代录任务时用那个任务那段对话的账套；`push.document`（所有写账准备的单据体）与 `precheck._book_of` 都用它。`target.current` 同期几本没选过时不默认空白模板。空白模板判据收成共用一处 `express_rules.targets.account_match.blank_template`（原来 ERP `cc_projects._blank_template` 与 Cowork `assistant.tools._blank_template` 各写一份）。同类核对：`conversation.recorded(` 其余调用（`pending` 的 recorded 标记、`api` 的未连接说明、`pos_day`、`push.queue` 的修改单沿用）只用于显示或不涉代录任务，不改。测试 `test_a_document_of_an_operator_task_uses_that_tasks_conversation_without_a_recorded_book`、`test_the_current_book_by_date_is_never_the_blank_template_when_two_cover_the_day`。
+- C：云端 CC 还没报状态时点「重新查找」，行上显示现有「查找账套」（`_set_cloud_step("finding")`，报来状态时清）；人点「连接 / 重新连接」不论上一轮怎么结束都重试首装（原来只有 no_handshake 才许人点重试）。测试 `test_bridge_command_actions`、`test_a_person_connecting_retries_the_install_whatever_ended_the_earlier_round`。不新增文案。
+
+### 12-17 夜真机复验清单（20:00 后，测试机 2 当桥，testerp 实验栈 live 本分支 + 本地前端；用完换回 ledger-watch 源码）
+| # | 项 | 操作 | 读回 / 通过标准 | 要用户 |
+| --- | --- | --- | --- | --- |
+| 0 | 准备 | 测试机 2 装新测试包；实验栈 live 本分支；识别变量按需临时加、用完还原 | 版本 / 前端 js 名读回 | — |
+| 1 | 云端 CC 白天日志 | 连上后只读看云端 `%APPDATA%\Pearnly\logs`（白天有人用这个账号登录时云端 CC 是否只在等隧道） | 只有等待 / 没碰账套 | — |
+| 2 | 重新连接 + 自升级 | CC 里「重新连接」（存了密码，免输）；云端 1.12.37 → 新包 | 免输连上；云端 CC 升级到新版本并报到 | — |
+| 3 | Session.rdp 写入时机 | 测试机 2 把手写的 `RDP6\Session.rdp` 改名，把服务商便携客户端（测试机 1 `RDP6` 文件夹）复制过来只打开、不登录：看是否立刻写出 Session.rdp；再登录一次看 | 记下哪一步写 | **是**：登录那次要用户输远程密码（可与第 6 项合并） |
+| 4 | 代录一张（含工作日期、核公司） | Z1 测试公司、对话账套 TEST，代录 2021 年的测试票 | 不再出账套题；工作日期改成票面日期；核公司按进程占用判 ok；写进 TEST 并读回 | 若 Express 登录没存：输一次 |
+| 5 | 故意进错公司 | CC 开着 TEST 时在云端跑只读探针看那个进程只占 TEST 不占 DAT | 只占 TEST | — |
+| 6 | 直写一张 | Z1 直写采购一张 | 写进 TEST、读回一致 | — |
+| 7 | 断开 / 重新连接 | 「断开」→「重新连接」 | 免输、云端 CC 接上 | — |
+| 8 | 移除（最后，先报主会话） | 「移除」 | 云端安装目录与启动项删掉（回执）、三条凭据删、行回「连接」 | 之后再连要重输 |
+| 9 | 收尾 | 注销云端会话；实验栈换回 ledger-watch 源码并读回；释放占用 | — | — |
