@@ -1006,7 +1006,7 @@ class LineItems(Base):
     def negallow(self, name, index, value="nn"):
         """新建物料接着问的「允许负库存」（12-17）：点「否」（nn，不写）或「是」（ny）。"""
         question = self.replies[-1][-1]
-        self.assertEqual(question["text"].splitlines()[-1], "express.item.negallow")
+        self.assertEqual(question["text"].splitlines()[1], "express.item.negallow")
         self.tap(f"a=erp_item&v={value}&n={name}&i={index}")
 
     def say(self, text):

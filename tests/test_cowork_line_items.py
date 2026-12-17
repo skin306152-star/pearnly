@@ -197,7 +197,7 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(stale["text"], "This option is no longer current")
         status, nxt = self.tap(neg, YES)
         self.assertEqual(self.saved[-1], ("H1", [{"kind": "negallow", "subject": "purchase|t|box", "value": "Y", "label": "Box"}]))
-        self.assertEqual(nxt["text"], "2/2 · Bag")
+        self.assertEqual(nxt["text"].splitlines()[-1], "2/2 · Bag")
         status, stale = self.tap(neg, NO)  # 答过的那一题：不生效
         self.assertEqual(stale["text"], "This option is no longer current")
         status, done = self.tap(nxt, "expenseLine")

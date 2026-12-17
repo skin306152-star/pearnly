@@ -300,6 +300,12 @@ def _undecided(value):
     return [index for index, row in enumerate(value["lines"]) if row and not row.get("decided")]
 
 
+def _description(result, index) -> str:
+    """这一行的品名（去首尾空白；记忆键用，同 `remember_express_items`）。"""
+    rows = result.get("lines") or []
+    return str(((rows[index] if index < len(rows) else None) or {}).get("description") or "").strip()
+
+
 def _label(result, index) -> str:
     """这一行：品名 · 数量 单位 × 单价（提问重做 12-16：分得清问的是哪一行；写法同预览卡 `line_cards._items`）。"""
     from pearnly_erp_portal.integrations.line_cards import _money, _number
@@ -376,7 +382,8 @@ def _question(doc, asking) -> dict | None:
             _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)
     if step == "negallow":
         index = _negallow_rows(value)[0]
-        return _message(f"{_title(doc, result)}\n{index + 1}. {_label(result, index)}\n{_('express.item.negallow')}", [
+        # 同提问重做（12-16）的排法：哪张票、问什么、哪一行
+        return _message(f"{_title(doc, result)}\n{_('express.item.negallow')}\n{index + 1}. {_label(result, index)}", [
             _button(_("express.item.negallow.yes"), v=NEG_YES, n=name, i=index),
             _button(_("express.item.negallow.no"), v=NEG_NO, n=name, i=index)], name)
     if step == "pick":
@@ -433,7 +440,7 @@ def _seen_negallow(doc, payload) -> None:
     if not seen or not value:
         return
     result = _result(doc)
-    known = [(index, seen.get(_norm(_label(result, index)))) for index in _negallow_rows(value)]
+    known = [(index, seen.get(_norm(_description(result, index)))) for index in _negallow_rows(value)]
     known = [(index, answer) for index, answer in known if answer]
     if not known:
         return
@@ -462,9 +469,9 @@ def _set_negallow(doc, payload, index, answer) -> None:
     _save_choices(doc.name, value)
     doc.line_choices = json.dumps(value, ensure_ascii=False)
     result = _result(doc)
-    label = _label(result, index).strip()  # 同存货记忆 `remember_express_items`：去首尾空白再截 50 字
+    label = _description(result, index)  # 同存货记忆 `remember_express_items`：品名去首尾空白再截 50 字
     tax, party = _party(doc, result)
-    if label and label != "-":
+    if label:
         choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer)
         payload.setdefault(NEGALLOW_SEEN, {})[_norm(label)] = answer
 
