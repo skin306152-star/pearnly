@@ -132,6 +132,8 @@ def current(company_row, day, wanted=None) -> dict:
         if chosen:
             return chosen
         found = [item for item in found if item["writable"]] or found
+        # 没选过、同期几本：默认绝不落在 Express 自带的空白模板 DAT 上（12-16 云端真机：代录预检把 DAT 标了推荐）
+        found = [item for item in found if not account_match.blank_template(item.get("path"))] or found
     return found[0]
 
 
