@@ -313,7 +313,7 @@ class LineAskTest(unittest.TestCase):
         self.tap("cowork.line.items.al")  # 标签截到 20 字
         self.assertEqual(self.saved, [("H1", [{"kind": "item", "subject": "purchase|t|box", "value": "__new__", "label": "Box"}])])
         self.assertNotIn("Saved", [m.get("text") for m in self.sent[-1]])  # 不再只回「已保存」
-        self.assertEqual(self.last()["text"].splitlines(), ["Box", "express.item.negallow"])  # 新建的接着问允许负库存（12-17）
+        self.assertEqual(self.last()["text"].splitlines(), ["ABC · H1", "express.item.negallow", "Box"])  # 新建的接着问允许负库存（12-17）
         self.tap("No")
         self.assertIn("Payment", self.last()["text"])  # 接着问判定剩下的
         self.tap("Credit")
