@@ -215,7 +215,8 @@ class Base(unittest.TestCase):
 
 NEW_EXPRESS = ({"action": "new"}, {"reader": "PC1|CONN-EX"}, {"root": "R1"},
                {"folder": "2026\\buy", "target": "purchase:service", "run_day": "0"},
-               {"payment": "credit", "vat": "claim", "account": "5200", "run_time": "09:30", "remind": "on"},
+               {"payment": "credit", "vat": "claim", "account": "5200", "service_vat": "cash_basis", "run_time": "09:30",
+                "remind": "on"},
                {"times": {"day1": "1", "time1": "08:00", "day2": "0", "time2": "07:00"}, "title": "Bills"})
 
 
@@ -250,8 +251,11 @@ class New(Base):
         found = run.answer(name, {"reader": "PC1|CONN-EX"})
         self.assertEqual([row["code"] for row in self.question(found, "root")["options"]], ["R1"])
         found = run.answer(name, {"root": "R1", "target": "purchase:service"})
-        self.assertEqual(sorted(set(self.asked(found)) & {"payment", "vat", "account", "department", "item"}),
-                         ["account", "department", "payment", "vat"])
+        self.assertEqual(sorted(set(self.asked(found)) & {"payment", "vat", "account", "department", "item", "service_vat"}),
+                         ["account", "department", "payment", "service_vat", "vat"])
+        self.assertEqual([(row["code"], row["name"]) for row in self.question(found, "service_vat")["options"]],
+                         [("accrual", "guide.option.service_vat.accrual"),
+                          ("cash_basis", "guide.option.service_vat.cash_basis")])
         self.assertTrue(self.question(found, "folder")["required"])   # 根目录答了接着问文件夹（要答）
         _name, found = self.walk(*NEW_EXPRESS)
         self.assertEqual(found["status"], "reviewing")
@@ -259,13 +263,15 @@ class New(Base):
         self.assertEqual((lines["book"], lines["reader"], lines["folder"], lines["run_day"], lines["account"]),
                          ("Book A", "Office PC", "2026\\buy", "cowork.folder.lastDay", "5200 · Travel"))
         self.assertEqual(lines["times"], "cowork.folder.remind.dayBefore 08:00, cowork.folder.remind.sameDay 07:00")
+        self.assertEqual(lines["service_vat"], "guide.option.service_vat.cash_basis")
         done = run.confirm(_name, found["version"])
         self.assertEqual(done["result"], {"status": "entered", "docnum": "Bills"})
         saved = self.calls("save_folder_task")
         self.assertEqual(saved, [{"title": "Bills", "connection": "CONN-EX", "account_set_key": "C:\\EX\\A",
                                   "direction": "purchase", "posting_kind": "service", "reader": "PC1|CONN-EX",
                                   "root_id": "R1", "folder": "2026\\buy", "run_day": 0, "run_time": "09:30",
-                                  "remind": True, "defaults": {"payment": "credit", "vat": "claim", "account": "5200"},
+                                  "remind": True, "defaults": {"payment": "credit", "vat": "claim", "account": "5200",
+                                                               "service_vat": "cash_basis"},
                                   "remind_times": [{"days_before": 1, "time": "08:00"},
                                                    {"days_before": 0, "time": "07:00"}]}])
         self.assertEqual(self.calls("folder_task_refusal"), saved)   # 写入闸先核同一份
@@ -320,7 +326,7 @@ class New(Base):
 
     def test_stock_sales_asks_income_account_department_and_item(self):
         name, found = self.walk({"action": "new"}, {"reader": "PC1|CONN-EX"}, {"root": "R1", "target": "sales:stock"})
-        self.assertEqual(sorted(set(self.asked(found)) & {"payment", "vat", "account", "department", "item"}),
+        self.assertEqual(sorted(set(self.asked(found)) & {"payment", "vat", "account", "department", "item", "service_vat"}),
                          ["account", "department", "item"])
         self.assertEqual([row["code"] for row in self.question(found, "account")["options"]], ["4100"])
         self.assertEqual(_codes(run.answer(name, {"account": "5100"})), {"account": "not offered"})
