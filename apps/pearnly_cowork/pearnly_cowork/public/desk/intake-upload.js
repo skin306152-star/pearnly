@@ -815,10 +815,11 @@
 			if (from_viewer) return;
 			const first = sheet.findIndex(entry => entry.record === record_name);
 			await preview.show(first >= 0 ? sheet_row() : null, first + 1);
-			// 停在「要选择」的票（网页上关掉过弹窗，或 LINE / 定时任务停下的）：每次点进来同一弹窗自动再弹，关掉仍是失败（用户 12-16）
+			// 停在「要选择」的票（网页上关掉过弹窗，或 LINE / 定时任务停下的）：每次点进来同一弹窗自动再弹，关掉仍是失败（用户 12-16）。
+			// 只在此刻确实还有要选的题时才弹（别处已答完的不弹、更不会不点「提交」就推出去）
 			if (!recognize_only && !submitting && current?.name === record_name
 				&& /^choice_needed/.test(String(current.last_push_reason || ""))
-				&& !["success", "pending"].includes(current.last_push_status)) void submit({names: [record_name]});
+				&& !["success", "pending"].includes(current.last_push_status)) void ask_on_entry(current);
 		};
 		const pick_invoice = record_name => {
 			if (record_name && record_name !== current?.name) void open_record(record_name);
@@ -1095,13 +1096,25 @@
 		});
 
 		/** 推 Express 前，这张票在这份账套里要人选一次的（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）先问齐。 */
-		const express_choices_ready = (target, record, posting_kind, batch) => ask_unfrozen(asking =>
+		const express_choices_ready = (target, record, posting_kind, batch, closed) => ask_unfrozen(asking =>
 			p.intake_targets.express_choices_ready(target.connection, target.args.account_set_key, record.name,
-				posting_kind, {asking, batch}));
+				posting_kind, {asking, batch, closed}));
 
 		/** 提交＝推送（用户 2026-09-26）：右上角点一次，把这一批的票按顺序全部推出去（一张推完再下一张），
 		 *  没有「确认」这一步。推完回列表，状态在列表上看（录入中 / 成功 / 待人工核对）；推不了的原因由服务端
 		 *  记在票上，列表状态图标悬浮可看，这里不弹窗。已经推过或正在推的跳过。 */
+		/** 点进停在「要选择」的票：此刻还有要选的题才走提交（提交那一步先弹题，选完才推）；没题了不弹、不推，等人点「提交」。 */
+		const ask_on_entry = async record => {
+			try {
+				const rows = (await p.call(CONNECTIONS + "records", {limit: 100})) || [];
+				const target = resolve_target(record, rows);
+				if (target.connection?.adapter !== "express" || !target.args.account_set_key) return;
+				const view = await p.call(PUSH + "choices", {history: record.name, connection: target.connection.name,
+					account_set_key: target.args.account_set_key});
+				if (view?.wait || !(view?.needed || []).length || current?.name !== record.name) return;
+				await submit({names: [record.name]});
+			} catch (caughtError) { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); }
+		};
 		let submitting = false;
 		const submit = async ({names = batch, extra = {}} = {}) => {
 			if (!names.length || submitting) return;
@@ -1157,8 +1170,10 @@
 						.map(item => item?.posting_kind)].includes("stock");
 					if (target.connection?.adapter === "express" && target.args.account_set_key && stock
 						&& !(await stock_group_ready(target, asked))) continue;
+					let closed = false;
 					if (target.connection?.adapter === "express" && target.args.account_set_key
-						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch))) {
+						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch, () => { closed = true; }))) {
+						if (!closed) continue;  // 不是人关的（账套主档还在读，已提示过）：这张这次先不推，不记失败
 						// 关掉弹窗没选（用户 12-16）：这张票在录入工作台是「失败」，点进去同一弹窗再弹，循环到选完。照常交一次准备，
 						// 服务端按缺的选择记原因 ``choice_needed:<类>``（同定时任务停下的那个），不新造原因；已经是这个原因的不再记一遍
 						if (!/^choice_needed/.test(String(record.last_push_reason || ""))) {

@@ -345,7 +345,9 @@
 		];
 		const action = info.can_answer ? __("Save") : info.can_check ? __("mrerp.unknown.check")
 			: info.can_retry ? __("Retry") : __("Close");
-		p.dialog(mrerp_ledger ? "MR.ERP" : __("Express"), fields, action, async (values, dialog) => {
+		// 有同税号几个对方档的题（只管这一张）：标题「选择对应档案」，同提交前那个弹窗（用户 12-16）
+		p.dialog(mrerp_ledger ? "MR.ERP" : several_of(info.needed || []) ? __("choice.matchTitle") : __("Express"), fields, action,
+			async (values, dialog) => {
 			if (info.can_answer) {
 				await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
 				p.success(__("Saved"), "click");

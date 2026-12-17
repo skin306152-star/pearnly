@@ -464,7 +464,7 @@
 	const MASTERS_WAIT = {every_ms: 3000, give_up_ms: 45000};
 
 	/** ``asking`` 同 :func:`mrerp_menu_ready`：要弹说明或选择窗前调一次，不用问不调。 */
-	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking, batch} = {}) {
+	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking, batch, closed} = {}) {
 		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined};
 		let view = await p.call(PUSH_API + "choices", args);
 		const started = Date.now();
@@ -511,7 +511,7 @@
 					resolve(true);
 					d.hide();
 				});
-			d.onhide = () => resolve(false);
+			d.onhide = () => { closed?.(); resolve(false); };  // 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）
 		});
 	}
 
