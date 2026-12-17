@@ -8,7 +8,7 @@
 // 同一轮后到的单并进来时服务端换一张新卡、旧卡收成 {merged: true}（不画）。答过的收成一行，可展开看当时的单（只读）。
 
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { guide, op, steps } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught } from "@/lib/caught";
@@ -63,10 +63,13 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const [items, setItems] = useState<AskItem[] | null>(null);
   const [sent, setSent] = useState<AskResult | null>(null);
   const othersKey = others.map((doc) => doc.doc_id).join(",");
+  // 单号只给题目补字用：放进 ref，预检只随这几张单变（不随每次画出来的新数组再预检一遍）
+  const refs = useRef(others);
+  refs.current = others;
   useEffect(() => {
     if (!asking || !input.company || !othersKey) return;
     let alive = true;
-    const refOf = (id: string) => others.find((doc) => doc.doc_id === id)?.ref ?? "";
+    const refOf = (id: string) => refs.current.find((doc) => doc.doc_id === id)?.ref ?? "";
     void operatorActions.precheck(input.company, othersKey.split(",")).then(
       (reply) => alive && setItems(itemsOfNeeded(reply.documents ?? [], refOf)),
       (caughtError: unknown) => { reportCaught(caughtError, "operator-choose"); if (alive) setItems([]); },
@@ -74,7 +77,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
     return () => {
       alive = false;
     };
-  }, [asking, input.company, othersKey, others]);
+  }, [asking, input.company, othersKey]);
   const single = docs.length === 1 ? docTitle(docs[0]!, docs[0]!.doc_id) : "";
   const questions = useMemo(
     () => [...(items ?? []).map((item) => docItemQuestion(item, input.company, single)), ...unknown.map(unknownQuestion)],

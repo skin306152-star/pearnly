@@ -351,6 +351,8 @@ export const isRefused = (view: Pick<GuideView, "refused">, key: string) => !!vi
 
 /** 还开着、等人答 / 复核（含识别中、等读账套）的引导状态：卡画在对话最后。 */
 export const OPEN_RUN: ReadonlySet<string> = new Set(["asking", "reviewing"]);
+/** 放了这么久没人动服务端就判失效（同服务端 `guide/run.py` 的 IDLE_MINUTES）：事件里的状态不会因此变，页面按这个算「还开着」。 */
+export const GUIDE_IDLE_MS = 120 * 60 * 1000;
 
 /** 每次引导该排在哪条消息前面（纯函数）："" = 排在末尾（所有消息之后）。
  *  引导式一步接一步往下走（12-03 录制：识别结果的复核卡排在上传消息上面，要往上翻）：

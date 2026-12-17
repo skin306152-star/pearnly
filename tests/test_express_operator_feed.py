@@ -613,6 +613,25 @@ class ProjectionTests(unittest.TestCase):
         self.assertNotEqual(left[0]["id"], card["id"])
         self.assertNotEqual(left[0]["id"], "pop_tk0001_round_" + str(self.feed._ms(docs[0]["done_at"])))
 
+    def test_the_card_closes_when_its_last_document_was_checked_rather_than_handed_back(self):
+        # 卡的编号来自最后停下那张；那张是结果不明、核对成已入账（不交回），另一张交回：这张卡照样收口（别的页签不再挂着等）
+        docs = [_doc(1, "not_done", REASONS["human"]), _doc(2, "not_done", REASONS["unknown"])]
+        card = next(e for e in self.project(_task("attention", docs)) if e.get("name") == "operator_choose")
+        handed = dict(docs[0], state="queued", reason="", queued_at=docs[1]["done_at"] + datetime.timedelta(minutes=2))
+        after = self.project(_task("queued", [handed, dict(docs[1], state="saved", reason="")]))
+        self.check_shape(after)
+        self.assertFalse([e for e in after if e.get("name") == "operator_choose"])
+        closed = next(e for e in after if e["type"] == "user.custom_tool_result" and e["custom_tool_use_id"] == card["id"])
+        self.assertEqual(json.loads(closed["content"][0]["text"]), {"answered": True})
+
+    def test_a_document_done_in_the_same_save_does_not_close_the_live_card(self):
+        # 同一次保存里一张已入账、一张停下（两张停下时刻相同）：已入账那张的收口不能把正在等的卡收掉
+        docs = [_doc(1, "saved"), _doc(2, "not_done", REASONS["human"])]
+        docs[0]["done_at"] = docs[1]["done_at"]
+        events = self.project(_task("attention", docs))
+        card = next(e for e in events if e.get("name") == "operator_choose")
+        self.assertFalse([e for e in events if e["type"] == "user.custom_tool_result" and e["custom_tool_use_id"] == card["id"]])
+
     def test_a_resumed_batch_closes_the_resume_card(self):
         stuck = [_doc(1, "not_done", REASONS["batch"]), _doc(2, "not_done", REASONS["stopped"])]
         before = self.project(_task("stopped", stuck))

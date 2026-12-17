@@ -66,7 +66,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { type Business, businessName, chooseBusiness, menuOf, noteRunView, noteStartedRun, promptOf, useBusinessAt, useBusinessCarry, useCurrentBusiness, useOffered, useStartedRuns } from "@/lib/business";
-import { cancelGuide, guidePlacement, OPEN_RUN, startGuide } from "@/lib/guide-run";
+import { cancelGuide, GUIDE_IDLE_MS, guidePlacement, OPEN_RUN, startGuide } from "@/lib/guide-run";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ensureSessionOf, type SessionItem } from "@/lib/managed-agents/ensure-session";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
@@ -295,7 +295,9 @@ function useGuideRunList(): GuideRun[] {
  *  引导卡结束后照旧出来（框自己按服务端重取）。 */
 const TailWhenFree: FC<{ Tail: ComponentType }> = ({ Tail }) => {
   const runs = useGuideRunList();
-  if (runs.some((run) => OPEN_RUN.has(run.status))) return null;
+  // 放太久没人动的（服务端已判失效、事件里状态仍是出题 / 复核）不算开着，框照旧出来
+  const open = (run: GuideRun) => OPEN_RUN.has(run.status) && Date.now() - ms(run.actedAt || run.startedAt) < GUIDE_IDLE_MS;
+  if (runs.some(open)) return null;
   return <Tail />;
 };
 
