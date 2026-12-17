@@ -22,6 +22,8 @@ import json
 import frappe
 from frappe import _
 
+from pearnly_cowork.folder_intake import contracts as folder_contracts
+
 
 NEW, UPDATE, ENABLE, DISABLE, REMIND, RUN, DELETE = "new", "update", "enable", "disable", "remind", "run", "delete"
 ACTIONS = ((NEW, "cowork.folder.new"), (UPDATE, "Edit"), (ENABLE, "cowork.folder.enable"),
@@ -38,7 +40,7 @@ VAT = (("claim", "cowork.folder.vat.claim"), ("expense", "cowork.folder.vat.expe
 PAYMENT = (("cash", "Cash"), ("credit", "Credit"))
 ITEM = (("__new__", "cowork.folder.item.new"), ("ask", "cowork.folder.item.ask"))
 # 服务税口径（12-17）：选项沿用写账规则那道题的词条
-SERVICE_VAT = tuple((code, f"guide.option.service_vat.{code}") for code in ("accrual", "cash_basis"))
+SERVICE_VAT = tuple((code, f"guide.option.service_vat.{code}") for code in folder_contracts.SERVICE_VAT_VALUES)
 DEFAULT_KINDS = ("payment", "vat", "account", "department", "item", "service_vat")
 REMIND_SLOTS, REMIND_DAYS = 3, 7                           # 同任务服务 `contracts.remind_times` 的上限
 RUN_STATUSES = {ENABLE: (0,), DISABLE: (1,), RUN: (1,)}   # 启用只列停用的；停用、立即运行只列启用中的
