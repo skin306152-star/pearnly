@@ -175,6 +175,9 @@ def rescan(link, *, load: Optional[Callable] = None, find=detect, sync=None, clo
 
 
 BROWSE_MAX = 300   # 一层最多列这么多个文件夹（再多的照实标 ``more``，不悄悄截断）
+# 一层的结果放进状态文件（桥读状态文件上限 256 KB，加密后约 1.33 倍）：名与路径累计超过这么多字节也停、标 ``more``，
+# 不让一层长名文件夹把整份状态撑到读不了（code-review 12-17）
+BROWSE_BYTES = 64 * 1024
 _SKIP_NAMES = ("$recycle.bin", "system volume information", "windows", "program files", "program files (x86)", "programdata",
                "recovery", "perflogs")
 
@@ -210,6 +213,7 @@ def browse(link, path, item_id: str, *, drives: Callable[[], List[str]] = _drive
     text = str(path or "").strip()
     entries: list = []
     more = False
+    size = 0
     if not text:
         code = OK
         for drive in drives():
@@ -232,7 +236,8 @@ def browse(link, path, item_id: str, *, drives: Callable[[], List[str]] = _drive
                         continue
                 except OSError:
                     continue
-                if len(entries) >= BROWSE_MAX:
+                size += len(name.encode("utf-8")) + len(child.encode("utf-8")) + 32
+                if len(entries) >= BROWSE_MAX or size > BROWSE_BYTES:
                     more = True
                     break
                 entries.append({"name": name, "path": child, "ledgers": ledgers(child) if is_root(child) else None})

@@ -82,6 +82,10 @@ def prefill(store, session_rdp: Optional[Path], program: str = "") -> dict:
     target = _session_target(session_rdp)
     name = ntpath.basename(program or (link.program if link is not None else ""))   # Windows 路径（单测在别的系统上跑也按 \ 切）
     extra = {"program": name, "rdp": target is not None}
+    if link is not None and program and target is not None:
+        # 这次在弹窗里选了登录程序（「更换…」）、本机 Session.rdp 读得到：地址 / 端口 / 域以它为准（服务商换了地址或端口时，
+        # 不再拿已存连接里的旧值去连，code-review 12-17）；用户名照已存的
+        return {"ok": True, "host": target.host, "port": target.port, "user": link.user, "domain": target.domain, **extra}
     if link is not None:
         return {"ok": True, "host": link.host, "port": link.port, "user": link.user, "domain": link.domain, **extra}
     if target is not None:

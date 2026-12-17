@@ -373,3 +373,25 @@ def test_pick_program_launches_it_once_and_tells_the_page_when_session_rdp_appea
     assert len(changed) == before + 1 and later == []
     found = json.loads(bridge.call("cloud_prefill", "{}"))
     assert found["rdp"] is True and found["host"] == HOST and found["domain"] == "example"
+
+
+def test_a_newly_picked_program_takes_the_address_from_session_rdp_over_the_saved_link(tmp_path, vault):
+    """code-review 12-17：已有连接时「更换…」选了登录程序、Session.rdp 读得到，就以 Session.rdp 的地址 / 端口 / 域为准。"""
+    _connect(tmp_path)
+    store = _store(tmp_path)
+    rdp_file = tmp_path / "new.rdp"
+    rdp_file.write_text("full address:s:cloud2.example.net:4489\r\ndomain:s:corp2\r\n", encoding="utf-8")
+    kept = settings_link.prefill(store, rdp_file)                 # 没在这次选程序：照已存连接
+    assert kept["host"] == HOST and kept["port"] == 3390
+    found = settings_link.prefill(store, rdp_file, "C:\\x\\Login.exe")
+    assert (found["host"], found["port"], found["domain"], found["user"]) == ("cloud2.example.net", 4489, "corp2",
+                                                                              "CLOUDUSER-01")
+
+
+def test_the_tray_asks_the_window_process_to_show_the_program_picker():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "src" / "companion"
+    assert "pick_program=host.pick_file" in (src / "gui_tray.py").read_text(encoding="utf-8")
+    assert 'elif op == "pick_file":' in (src / "window_main.py").read_text(encoding="utf-8")
+    assert 'request("pick_file"' in (src / "window_link.py").read_text(encoding="utf-8")

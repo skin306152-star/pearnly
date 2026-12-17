@@ -327,3 +327,13 @@ def test_a_browse_the_cloud_never_answers_turns_into_a_timeout_for_the_dialog(mo
     answered = {"cloud": {"browse": {"id": "id-9", "code": "ok", "path": "D:\\", "entries": []}}}
     bridge._browse_timed_out(answered)
     assert answered["cloud"]["browse"]["code"] == "ok" and bridge._browse_wait is None
+
+
+def test_browse_stops_by_size_so_the_status_file_stays_readable(tmp_path):
+    link = _link(tmp_path)
+    names = [("N" * 200) + f"{i:03d}" for i in range(200)]
+    cloud_books.browse(link, "D:\\" + "P" * 40, "g" * 32, listdir=lambda p: names, is_dir=lambda p: True,
+                       is_root=lambda p: False)
+    used = sum(len(e["name"]) + len(e["path"]) + 32 for e in link.browse_result["entries"])
+    assert used <= cloud_books.BROWSE_BYTES and link.browse_result["more"] is True
+    assert len(link.browse_result["entries"]) < len(names)

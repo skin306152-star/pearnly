@@ -194,7 +194,8 @@ class TomoBridge(QObject):
                  cloud_cred_forget: Optional[Callable[[str], object]] = None,
                  cloud_prepare: Optional[Callable[[object, str], object]] = None,
                  cloud_refresh: Optional[Callable[[object, str], object]] = None,
-                 ask_login: Optional[Callable[[str, str, str], Optional[Tuple[str, str]]]] = None) -> None:
+                 ask_login: Optional[Callable[[str, str, str], Optional[Tuple[str, str]]]] = None,
+                 pick_program: Optional[Callable[[str], str]] = None) -> None:
         super().__init__()
         self._settings = settings
         self._allowed = allowed
@@ -203,8 +204,9 @@ class TomoBridge(QObject):
         self._set_lang = set_lang
         # pick(标题, 从哪打开) → 选好的文件夹（没选是空串）：默认在本进程弹（以窗口为父）；托盘里经窗口进程弹（WindowHost.pick）
         self._pick = pick or (lambda title, start: QFileDialog.getExistingDirectory(self._window(), title, start))
-        # 选服务商登录程序（只收 .exe）：同上在本进程以窗口为父弹原生选文件框；测试注入
-        self._pick_program = lambda start: QFileDialog.getOpenFileName(self._window(), "", start, "*.exe")[0]
+        # 选服务商登录程序（只收 .exe）：同 pick，默认在本进程以窗口为父弹；托盘里经窗口进程弹（WindowHost.pick_file，
+        # 托盘弹的会落在 CC 后面）
+        self._pick_program = pick_program or (lambda start: QFileDialog.getOpenFileName(self._window(), "", start, "*.exe")[0])
         self._launch_program = _launch_program
         self._cloud_program = ""   # 这次在连接弹窗里选的登录程序（完整路径）；连上时存进连接记录
         self._program_watch = 0    # 盯 Session.rdp 的轮次（换了一轮旧的计时器自己停）
