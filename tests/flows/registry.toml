@@ -76,6 +76,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.requeue-several"
+title = "ERP 上线迁移撤回的同税号多档采购单（旧任务撤掉、单回排队、再准备停在要人选）：单据「Express」弹窗出供应商题、两个档不预选，选第二个保存后重排、新任务带人选的码，答案只记在这张单的键上（12-14 迁移撤回网页真点）"
+module = "scripts/flows/erp_express_requeue_several.py"
+start = "/desk/pearnly-purchase/{doc}"
+user = "purchase"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/patches/v1_37_drop_several_party_choices.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+]
+
+[[flow]]
 id = "erp.document.express"
 title = "ERP 单据 Express 弹窗：取状态走 POST、只看不改（10-29 GET 里准备单据白写被回滚）"
 module = "scripts/flows/erp_document_express.py"
