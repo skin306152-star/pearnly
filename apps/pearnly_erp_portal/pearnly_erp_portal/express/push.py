@@ -376,7 +376,9 @@ def document(doctype, name) -> dict:
     """这张 ERP 单交给写账规则的样子（`contracts.document`）；出入库单是库存单的样子（`stock_entry.document`）。单上记了本对话账套
     （``ledger_book_from`` 是对话定的）时带 `contracts.CONVERSATION_BOOK`，准备按它选账套。"""
     body = _document(doctype, name)
-    recorded = conversation.recorded(frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from"], as_dict=True))
+    row = frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from", *TASK_FIELD.get(doctype, ())], as_dict=True)
+    # 代录任务的单没记 ``ledger_book`` 时按任务那段对话的账套（`conversation.recorded_for`）
+    recorded = conversation.recorded_for(row, _company(company_of(doctype, name)) if row and row.get("ledger_task") else None)
     if recorded:
         body[contracts.CONVERSATION_BOOK] = recorded
     return body

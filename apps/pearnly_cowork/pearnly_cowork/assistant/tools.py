@@ -2093,8 +2093,10 @@ def _target_state(row) -> str:
 
 
 def _blank_template(row) -> bool:
-    """Express 每份数据文件夹里自带的空白模板账套（DAT 文件夹）排到最后：没人往里录。"""
-    return str(row.get("source_id") or "").replace("/", "\\").rstrip("\\").rsplit("\\", 1)[-1].casefold() == "dat"
+    """Express 每份数据文件夹里自带的空白模板账套（DAT 文件夹）排到最后：没人往里录（判据在共用 `account_match.blank_template`）。"""
+    from pearnly_core.express_rules.targets import account_match
+
+    return account_match.blank_template(row.get("source_id"))
 
 
 def _year(row) -> int:

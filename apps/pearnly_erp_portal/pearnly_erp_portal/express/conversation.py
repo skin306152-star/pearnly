@@ -152,6 +152,21 @@ def recorded(row) -> str:
     return str(field("ledger_book") or "") if field("ledger_book_from") == FROM_CONVERSATION else ""
 
 
+def recorded_for(row, company_row) -> str:
+    """单上记的本对话账套（:func:`recorded`）；没记、但这张单归一个代录任务（``ledger_task``，代录交单时记下）时，用那个任务那段对话的
+    账套（:func:`pinned`，按任务找会话）。代录交单不经 `push.queue`，单上不记 ``ledger_book``：原来在没有对话上下文的地方（出卡片、
+    后台）准备这张单就按日期另挑、出「这家这一年用哪套」的题，答题时又按对话判、不再问，整批回「没记下」（12-16 云端真机）。"""
+    key = recorded(row)
+    if key or not row or not company_row:
+        return key
+    field = row.get if hasattr(row, "get") else lambda name: getattr(row, name, None)
+    task = str(field("ledger_task") or "")
+    if not task:
+        return ""
+    pin = pinned(company_row, task)
+    return str(pin["key"]) if pin and pin.get("status") == "set" and pin.get("key") else ""
+
+
 def wanted_for(company_row, recorded_key="", task=None):
     """准备一张单时交给 `target.pick` 的 ``wanted``，所有写账准备同一顺序：此刻在 CC 对话 / 代录任务里 → 本对话账套（:func:`wanted`）；
     否则单上记的本对话账套（:func:`recorded`，对话外的每分钟重试、「再写一次」、答题后重准备都写对话那本，不按日期另挑）；
@@ -163,7 +178,7 @@ def wanted_for(company_row, recorded_key="", task=None):
 
 
 __all__ = ["FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",
-           "operator_handing_in", "pinned", "recorded", "session", "task", "wanted", "wanted_for"]
+           "operator_handing_in", "pinned", "recorded", "recorded_for", "session", "task", "wanted", "wanted_for"]
 
 
 def guide_ledger(session_id, project=None):
