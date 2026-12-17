@@ -456,10 +456,10 @@ def _set_negallow(doc, payload, index, answer) -> None:
     _save_choices(doc.name, value)
     doc.line_choices = json.dumps(value, ensure_ascii=False)
     result = _result(doc)
-    label = _label(result, index)
+    label = _label(result, index).strip()  # 同存货记忆 `remember_express_items`：去首尾空白再截 50 字
     tax, party = _party(doc, result)
     if label and label != "-":
-        choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer, label[:200])
+        choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer)
         payload.setdefault(NEGALLOW_SEEN, {})[_norm(label)] = answer
 
 

@@ -162,13 +162,18 @@ def _next_negallow(payload, asking) -> tuple:
     from pearnly_core.express_rules.push.new_item_negallow import KIND
 
     seen = payload.setdefault(SEEN, {})
+    known_rows = []  # 同一会话答过同名的：照记，攒起来一次记进账套记忆
     while asking.get("neg"):
         row = asking["rows"][asking["neg"][0]]
         known = seen.get(_norm(row["label"]))
         if not known:
-            return PENDING, [_neg_question(asking)]
-        _save(asking, [({**row, "kind": KIND}, known, _("express.item.negallow") if known == "Y" else "")])
+            break
+        known_rows.append(({**row, "kind": KIND}, known, _("express.item.negallow") if known == "Y" else ""))
         asking["neg"].pop(0)
+    if known_rows:
+        _save(asking, known_rows)
+    if asking.get("neg"):
+        return PENDING, [_neg_question(asking)]
     asking.pop("neg", None)
     if asking.pop("neg_then", "") == "next":
         asking["i"] += 1
