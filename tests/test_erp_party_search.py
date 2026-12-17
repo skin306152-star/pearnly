@@ -109,7 +109,8 @@ class LedgerParties(unittest.TestCase):
                 found = precheck.search_rows("book", "purchase", "parties", typed)
                 self.assertEqual([row["code"] for row in found["options"]], codes, typed)
             first = precheck.search_rows("book", "purchase", "parties", "")["options"]
-            self.assertEqual(first[1], {"code": "S1", "name": "NBC Trading"})
+            self.assertEqual(first[0], {"code": "S1", "name": "NBC Trading"})
+            self.assertEqual(first[-1]["code"], "__new__")  # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）
 
 
 class CoworkLedgerParties(unittest.TestCase):
