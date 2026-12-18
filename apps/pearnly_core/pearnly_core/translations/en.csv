@@ -294,6 +294,7 @@ Deleted {0}. {1} being pushed were not deleted,Deleted {0}. {1} being pushed wer
 Deleting the OIDC client failed: {0} {1},Deleting the OIDC client failed: {0} {1}
 Deleting the account failed: {0} {1},Deleting the account failed: {0} {1}
 Department,Department
+Department not in Express,Department not in Express
 Deployment,Deployment
 Description,Description
 Device Digest,Device Digest
@@ -1578,6 +1579,7 @@ operator.report.reason.cc_restarted,CC restarted
 operator.report.reason.company_mismatch,Company does not match the task
 operator.report.reason.company_pick,Choose the company in Express
 operator.report.reason.crash_repeated,Express closed twice
+operator.report.reason.department_missing,Department not in Express
 operator.report.reason.dialog_choice,Express is waiting for a choice
 operator.report.reason.duplicate_ref,Duplicate party reference
 operator.report.reason.express_restarted,Express reopened

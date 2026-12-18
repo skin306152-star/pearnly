@@ -42,6 +42,8 @@ PRICE = "ประเภทราคา"
 PRICE_TEXT = {"0": "0 - ไม่มี VAT", "1": "1 - รวม VAT", "2": "2 - แยก VAT"}
 PARTIES = ("P001", "P002", "5001", "CASH", "นาย\xa0ทดสอบ")
 ITEMS = ("501780", "500310", "501871")
+DEPT = "แผนก"
+DEPARTMENTS = ("01", "02", "ขาย2")  # 部门主档（泰文码同 T9PAISAR 的「ขาย2」）
 
 
 def tiny_png() -> str:
@@ -106,6 +108,7 @@ class FakeExpress:
         self.readable = readable
         self.inject = inject or {}
         self.parties, self.items, self.company, self.exe = set(parties), set(items), company, exe
+        self.departments = set(DEPARTMENTS)
         self.menu_active, self.menu = False, []
         self.menus, self.menu_forms, self.menu_titles = menus, dict(menu_forms or {}), dict(menu_titles or {})
         self.menu_sent: List[int] = []  # 按真菜单发出的命令号
@@ -303,6 +306,10 @@ class FakeExpress:
                     self.head[PRICE] = PRICE_TEXT["1"]
                 if self.form in ("IV", "HS"):
                     self.head[self.docnum_label()] = f"{self.form}**NEW**"
+            if label == DEPT and self.head.get(DEPT, "").strip() and self.head[DEPT].strip() not in self.departments:
+                # 码不在部门主档：弹部门选择框（12-18 实录 d08，同配方 picker）
+                self.dialog("picker", "", "ค้นหา", buttons=("ตกลง", "ยกเลิก", "ค้นหา", "เพิ่ม <Alt+&A>"))
+                return
             if label == "วันที่" and "period_outside" in self.inject:
                 self.dialog("70", "Message#. 70", "วันที่ไม่อยู่ในงวด")
             if label == "เลขที่บิล":
@@ -375,7 +382,7 @@ class FakeExpress:
         self.book[table].append({"_row": len(self.book[table]), "_del": False, "DOCNUM": docnum, "DOCSTAT": "N",
                                  "DOCDAT": day.isoformat(), party_col: self.head.get(PARTY[T], "").strip(),
                                  ref_col: self.head.get("เลขที่บิล", "").strip(), "NETVAL": 0.0, "VATAMT": 0.0,
-                                 "NETAMT": 0.0})
+                                 "NETAMT": 0.0, "DEPCOD": self.head.get(DEPT, "").strip()})
 
     def _press(self, d: Dict, button: str) -> None:
         self.dialogs.remove(d)
@@ -433,6 +440,10 @@ class FakeExpress:
                 self._trap_save()
         elif name in ("{HOME}", "{END}"):
             self.select_all = True
+        elif name in ("{DEL}", "{DELETE}"):
+            if self.focus and self.focus[0] == "head" and self.select_all:
+                self.head[self.focus[1]] = ""
+            self.select_all = False
         elif len(name) == 1:
             self._type(name)
 
@@ -445,6 +456,8 @@ class FakeExpress:
             self.head["วันที่"] = "20261026"
             self.head[self.docnum_label()] = self.form if self.form in ("IV", "HS") else f"{self.form}**NEW**"
             self.head[PRICE] = PRICE_TEXT["1"] if self.form == "HS" else PRICE_TEXT["2"]
+            # 单据簿设了默认部门：新建时部门格预填它（12-18 实录 b08）；inject「dept_default」
+            self.head[DEPT] = self.inject.get("dept_default", "")
             self._set_focus(("head", self.labels()[0]))
             if self.inject.pop("box_after_new", None):  # 新建就弹授权框（-330）
                 self.dialog("330", "Message#. -330", "ไม่สามารถใช้งานได้ -330")
@@ -515,7 +528,8 @@ class FakeExpress:
         self._stock_rows(docnum)
         if rows and t["vat"]:
             self.book["ISVAT"].append({"_row": len(self.book["ISVAT"]), "_del": False, "DOCNUM": docnum,
-                                       "AMT01": float(t["net"]), "VAT01": float(t["vat"])})
+                                       "AMT01": float(t["net"]), "VAT01": float(t["vat"]),
+                                       "DEPCOD": self.head.get(DEPT, "").strip()})
         self.book["GLJNL"].append({"_row": len(self.book["GLJNL"]), "_del": False, "VOUCHER": docnum})
         self.head[self.docnum_label()] = docnum
         self.editing, self.focus = False, None
@@ -532,7 +546,8 @@ class FakeExpress:
             self.book["STCRD"].append({"_row": len(self.book["STCRD"]), "_del": False, "DOCNUM": docnum, "SEQNUM": str(i),
                                        "STKCOD": r["item"], "LOCCOD": r.get("loc", "01"), "TRNQTY": float(r["qty"]),
                                        "UNITPR": float(r["price"]),
-                                       "TRNVAL": float(money(Decimal(r["qty"]) * Decimal(r["price"])))})
+                                       "TRNVAL": float(money(Decimal(r["qty"]) * Decimal(r["price"]))),
+                                       "DEPCOD": self.head.get(DEPT, "").strip()})
 
     def _void(self) -> None:
         docnum = self.head.get(self.docnum_label(), "")

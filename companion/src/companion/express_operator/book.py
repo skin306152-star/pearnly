@@ -278,6 +278,10 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
     check("date", draft.day, _day(head.get("DOCDAT")))
     if draft.ref_no and check_ref:
         check("ref", draft.ref_no, _text(head.get(spec["ref"])))
+    # 部门（12-18）：选了部门 / 「不记部门」才比（单头与明细同一个值，实录三表一致）；没带 = 照单据簿默认，不比
+    dept = draft.department if (draft.department or draft.department_none) else None
+    if dept is not None:
+        check("department", dept, _text(head.get("DEPCOD")))
     want = draft.totals()
     check("net", want["net"], _num(head.get("NETVAL")))
     check("vat", want["vat"], _num(head.get("VATAMT")))
@@ -292,6 +296,8 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
         check(f"line{index}.qty", _qty(line.qty), _qty(got.get("TRNQTY")))
         check(f"line{index}.price", money(line.unit_price), _num(got.get("UNITPR")))
         check(f"line{index}.amount", line.amount, _num(got.get("TRNVAL")))
+        if dept is not None:
+            check(f"line{index}.department", dept, _text(got.get("DEPCOD")))
     if want["vat"] != 0 and draft.srv_vattyp != "2":  # 服务品收付实现：原生不写税记录（11-13 LAB70SV2B）
         vat_rows = [r for r in rows.get("ISVAT", []) if not r.get("_del") and _text(r.get("DOCNUM")) == docnum]
         # 有免税行时进项税记录的应税基数只记应税部分、免税部分记 AMTRAT0（原生，语料 158 本；10-29 TEST2 实测 RR0000086 / 087
