@@ -4931,7 +4931,7 @@ await askActions.remember("comp_abc", ["h1"], answers);
 const sent = g.calls.at(-1);
 assert.equal(sent.method, "/api/method/pearnly_core.write_precheck.api.answer");
 assert.deepEqual({ ...sent.body, answers: JSON.parse(sent.body.answers) }, { company: "comp_abc", doc_ids: '["h1"]',
-  answers: [{ key: "kp", value: "cash" }, { key: "ka", value: "5390-99" }] });
+  answers: [{ key: "kp", value: "cash" }, { key: "ka", value: "5390-99" }], resume: 1 });   // 12-18：答完按原写入路径重推
 // 推送提议的回包照旧（ProposalRow）
 assert.equal(answered(fixture.answer), true);
 assert.equal(answered({ status: "needs_choice" }), false);
@@ -5203,7 +5203,7 @@ class PendingChoiceDefaultTests(unittest.TestCase):
         card = read("components/tool-uis/ask-card.tsx")
         self.assertIn('data-slot="cc-askq-next" disabled={busy || !answered(state, q)}>', card)  # 带 entry 的选项还要填好数（A3 四题 11-16）
         shared = read("components/tool-uis/ask-shared.ts")
-        self.assertIn("isRecommended(q.options[0]) ? [q.options[0]!.label] : []", shared)
+        self.assertIn("preselect && isRecommended(q.options[0]) ? { labels: [q.options[0]!.label], picks: [0], other: null }", shared)
 
     @unittest.skipUnless(NODE and ESBUILD.is_file(), "要 node 与前端依赖（npm ci --prefix frontend/assistant）")
     def test_only_a_decided_or_suggested_value_is_filled_in(self):

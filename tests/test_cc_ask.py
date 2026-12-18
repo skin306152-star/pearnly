@@ -72,7 +72,8 @@ const g = globalThis as any;
   assert.equal(answered(states[1]), false);                       // 「其他」还没填
   states[1] = { ...states[1]!, other: "V0031 New", otherCode: "V0031" };
   assert.equal(answered(states[1]), true);
-  assert.deepEqual(toggle(qs[1]!, states[1]!, "V0012"), { labels: ["V0012"], other: null });
+  const picked1 = toggle(qs[1]!, states[1]!, "V0012");
+  assert.deepEqual([picked1.labels, picked1.other, picked1.picks], [["V0012"], null, [qs[1]!.options.findIndex((o) => o.label === "V0012")]]);
   states[2] = toggle(qs[2]!, toggle(qs[2]!, states[2]!, "Slips"), "50 Tawi");
   assert.deepEqual(states[2]!.labels, ["Slips", "50 Tawi"]);
   assert.deepEqual(toggle(qs[2]!, states[2]!, "Slips").labels, ["50 Tawi"]);
@@ -119,8 +120,12 @@ const g = globalThis as any;
   const twin = itemsOfCheck({ groups: [{ group: "book", items: [{ key: "kb", kind: "current_book", subject: "b1|b2", label: "", state: "open", value: "",
     docs: ["D7"], options: [{ code: "p:\\69exp\\nlttest", name: "NLT" }, { code: "c:\\pearnlyexpress\\69exp\\nlttest", name: "NLT" }] }] }] });
   const twinQ = twin.map((i) => itemQuestion(i, "CO-1"));
-  assert.equal(new Set(twinQ[0]!.options.map((o) => o.label)).size, 2);
-  assert.deepEqual(keyAnswers(twin, twinQ, { answers: [{ header: "", question: "", labels: [twinQ[0]!.options[1]!.label] }] } as any),
+  assert.equal(new Set(twinQ[0]!.options.map((o) => o.label)).size, 2);   // 显示上分得开（只给人看）
+  // 取值按点中项自己的键：人为把两项的字弄成完全一样，点第 2 项交回的仍是第 2 项的键
+  const same = [{ ...twinQ[0]!, options: twinQ[0]!.options.map((o) => ({ ...o, label: "NLT" })) }];
+  const pickedSecond = toggle(same[0]!, initialStates(same, false)[0]!, "NLT", 1);
+  assert.deepEqual(pickedSecond.picks, [1]);
+  assert.deepEqual(keyAnswers(twin, same, resultFrom(same, [pickedSecond])),
     [{ key: "kb", value: "c:\\pearnlyexpress\\69exp\\nlttest" }]);
   // 代录中途那一张：precheck 的 needed，同一类同一对象只问一次；答案展开到每张单
   const needed = itemsOfNeeded([
@@ -341,7 +346,7 @@ class SourceRules(unittest.TestCase):
         card = read("components/tool-uis/ask-card.tsx")
         self.assertIn('shortcuts={multi ? undefined : "numbers"}', card)
         self.assertIn("onPointerDown={touch}", card)
-        self.assertIn("onClick={() => { if (!o.entry && !o.check) pickAndGo(o.label); }}", card)
+        self.assertIn("onClick={() => { if (!o.entry && !o.check) pickAndGo(o.label, n); }}", card)
         self.assertIn("if (q.multiSelect || last || busy || Date.now() - touched.current > PICK_MS) return;", card)
         self.assertIn("if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) touch();", card)
         self.assertIn("onKeyDownCapture={onKeyCapture}", card)   # 问卷部件冒泡时就点了那一项，要在它之前记下
