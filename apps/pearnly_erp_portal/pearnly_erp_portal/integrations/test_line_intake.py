@@ -1076,18 +1076,15 @@ class LineItems(Base):
                 patch("pearnly_core.line.push", side_effect=AssertionError("no paid push")):
             self.tap("a=erp_item&v=all_new&n=LI-1")
             first = self.replies[-1]
-            self.press(first[3], 0)
-            second = self.replies[-1]
-            self.press(second[3], 0)
+            self.press(first[4], 0)
         self.assertTrue(sent and all(token and count <= 5 for token, count in sent), sent)   # 全用回复令牌、每次不超过 5 条
-        # 一张最多出两条（先一句原因再卡，`cards_of`）：每页按两条预留（12-18 同类核对：按一条算时一页会到 6 条、退成推送）
-        self.assertEqual(len(first), 4)
-        self.assertEqual(first[:3], [{"card": name} for name in ("LI-1", "LI-2", "LI-3")])
-        self.assertEqual(first[3]["text"], "{0} more documents".format(5))
-        self.assertEqual(first[3]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more&n=5")
-        self.assertEqual(second[:3], [{"card": name} for name in ("LI-4", "LI-5", "LI-6")])
-        self.assertEqual(second[3]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more&n=2")
-        self.assertEqual(self.replies[-1], [{"card": name} for name in ("LI-7", "LI-8")])  # 放完了：不再有「还有」
+        # 每张按真实条数装（共用 `line_ui.more.fill`，12-18）：都是一条的卡，一页 4 张 + 「还有 N 张」
+        self.assertEqual(len(first), 5)
+        self.assertEqual(first[:4], [{"card": name} for name in ("LI-1", "LI-2", "LI-3", "LI-4")])
+        self.assertEqual(first[4]["text"], "{0} more documents".format(4))
+        self.assertEqual(first[4]["quickReply"]["items"][0]["action"]["data"], "a=erp_item&v=more&n=4")
+        self.assertEqual(self.replies[-1][:4], [{"card": name} for name in ("LI-5", "LI-6", "LI-7", "LI-8")])
+        self.assertEqual(len(self.replies[-1]), 4)             # 放完了：不再有「还有」
         self.tap("a=erp_item&v=more")                          # 旧的【继续】
         self.assertEqual(self.last_text(), "This option is no longer current")
 

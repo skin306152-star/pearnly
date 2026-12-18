@@ -49,16 +49,37 @@ class Chunks(unittest.TestCase):
         self.assertTrue(line.push("U1", messages(7)))
         self.assertEqual([len(rows) for _, rows in self.pushes], [5, 2])
 
-    def test_the_paging_helper_leaves_room_for_the_continue_message(self):
-        self.assertFalse(more.full(messages(2), 2))  # 2 + 2 + 【继续】= 5
-        self.assertTrue(more.full(messages(3), 2))
-        self.assertFalse(more.full(messages(3), 1))
-        self.assertTrue(more.full(messages(4), 1))
-        with patch.object(more, "_", side_effect=lambda text, *a, **k: text):
-            message = more.message(3, "a=x&v=more&n=3")
-        self.assertEqual(message["text"], "3 more documents")
-        self.assertEqual(message["quickReply"]["items"][0]["action"]["data"], "a=x&v=more&n=3")
+    def page(self, sizes, carry=None, question_at=None):
+        """排着的几张，每张出 ``sizes[i]`` 条（``question_at``：第几张出的是题）。回 (这一页, carry, 剩下几张)。"""
+        queue, asking = list(range(len(sizes))), [False]
 
+        def start_next():
+            index = queue.pop(0)
+            asking[0] = index == question_at
+            return [{"type": "text", "text": f"{index}.{part}"} for part in range(sizes[index])]
+
+        with patch.object(more, "_", side_effect=lambda text, *a, **k: text):
+            page, carry = more.fill([], start_next, lambda: asking[0], lambda: len(queue),
+                                    lambda count: f"a=x&v=more&n={count}", carry)
+        return page, carry, len(queue)
+
+    def test_pages_are_filled_by_real_message_counts(self):
+        page, carry, left = self.page([1] * 7)
+        self.assertEqual([m["text"] for m in page], ["0.0", "1.0", "2.0", "3.0", "{0} more documents".format(3)])
+        self.assertEqual(page[-1]["quickReply"]["items"][0]["action"]["data"], "a=x&v=more&n=3")
+        self.assertEqual((carry, left), (None, 3))
+        page, carry, left = self.page([1, 1, 1, 2, 1])  # 第 4 张两条装不下：整张留到下一页
+        self.assertEqual([m["text"] for m in page[:3]], ["0.0", "1.0", "2.0"])
+        self.assertEqual(page[3]["text"], "{0} more documents".format(2))
+        self.assertEqual([m["text"] for m in carry], ["3.0", "3.1"])
+        self.assertEqual(left, 1)
+        page, carry, left = self.page([1, 1], carry=[{"type": "text", "text": "c"}] * 2)  # 留下的先出
+        self.assertEqual([m["text"] for m in page], ["c", "c", "0.0", "1.0"])
+        self.assertEqual((carry, left), (None, 0))
+        page, carry, left = self.page([1, 1, 1, 1, 1], question_at=2)  # 停在题上：题是最后一条，没有【继续】
+        self.assertEqual([m["text"] for m in page], ["0.0", "1.0", "2.0"])
+        self.assertEqual(left, 2)
+        self.assertTrue(all(len(self.page(sizes)[0]) <= more.LIMIT for sizes in ([2] * 6, [1, 2] * 4, [2, 1] * 4)))
 
 if __name__ == "__main__":
     unittest.main()
