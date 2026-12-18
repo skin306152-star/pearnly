@@ -33,6 +33,8 @@ export function unknownQuestion(doc: RoundDoc): AskQuestion {
     multiSelect: false,
     options: [{ label: op.notEntered }, { label: op.entered }],
     noOther: true,
+    // 结果不明要人核对后才能接着录（同提问重做的写账题：必答、不出「跳过」）
+    required: true,
   };
 }
 
