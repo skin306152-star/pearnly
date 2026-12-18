@@ -59,7 +59,7 @@ class Attachments(Harness):
             {ID_CARD, SLIP} if (qa.get("files") or {}) else set())
 
     # ── stand-ins ──────────────────────────────────────────────────────────────
-    def push(self, uid, messages, retry_key=None):
+    def push(self, uid, messages, retry_key=None, allow=""):
         self.pushes.append((uid, messages[0]["text"], retry_key))
         return self.push_ok
 

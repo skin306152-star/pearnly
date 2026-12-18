@@ -13,7 +13,8 @@ ERP、Cowork、DMS 都经 `pearnly_core.line` 的发送出口落到这里，产�
   2. 点【查看结果】（:func:`button`，``a=line_outbox``，共用层在产品之前接，`pearnly_core.line._dispatch`）：按先后翻页放出
      （`line_ui.more.fill`，一次放不下末尾「还有 N 张」+【继续】）；箱子空、还有在做的（:func:`expect` 登记的）回「录入中」+【查看结果】；
      都没有回「没有可显示的内容」。
-- **按人核对**：每条记下放进时这个 LINE 号绑定的账号；放出时绑定已换（换绑 / 解绑）的那几条作废，不给别人看。
+- **按人核对**：每条记下放进时的操作账号（产品已切成绑定的账号）；放出时这个 LINE 号此刻绑定的不是它（换绑 / 解绑）的那几条作废，
+  不给别人看。
 - 慢动作开始时 :func:`expect` 登记「在做」（`line_ui.receipt.start` 的 ``expect``），结果回出或放进箱子时 :func:`done` 销掉；
   「在做」最多留 :data:`EXPECT_SECONDS`（做不完的不会一直显示「录入中」）。
 """
@@ -47,6 +48,15 @@ def _account(line_user_id) -> str:
         return ""
 
 
+def _acting() -> str:
+    """放进箱子时的操作账号（webhook 与后台任务都已切成绑定的这个账号；Guest / 系统账号记空、放出时不核对）。不查库：发送出口常在
+    产品的逐条循环里被调用。"""
+    import frappe
+
+    user = str(getattr(getattr(frappe, "session", None), "user", "") or "")
+    return "" if user in ("", "Guest", "Administrator") else user
+
+
 def hold(line_user_id, messages) -> bool:
     """存进本人的待取箱（按到达先后）。记不下回 False。"""
     messages = [message for message in (messages or ()) if message]
@@ -57,7 +67,7 @@ def hold(line_user_id, messages) -> bool:
     try:
         client = _store()
         full = client.make_key(_BOX + line_user_id)
-        client.execute_command("RPUSH", full, json.dumps({"messages": messages, "by": _account(line_user_id),
+        client.execute_command("RPUSH", full, json.dumps({"messages": messages, "by": _acting(),
                                                           "at": time.time()}, ensure_ascii=False, default=str))
         client.execute_command("EXPIRE", full, KEEP_SECONDS)
         return True
@@ -80,7 +90,7 @@ def _pop(line_user_id):
         except ValueError:
             continue
         if account is None:
-            account = _account(line_user_id)
+            account = _account(line_user_id)  # loop-query: 只在取到第一条时查一次本人绑定
         if entry.get("by") and entry["by"] != account:
             continue  # 换绑 / 解绑之后：原账号的结果不给这个 LINE 号的新主人
         return entry
@@ -114,7 +124,7 @@ def take(line_user_id, room, skip=()) -> list:
         return out
     try:
         while True:
-            entry = _pop(line_user_id)
+            entry = _pop(line_user_id)  # loop-query: 取到放不下为止（一次回复最多 5 条）；绑定只在第一条时查一次
             if entry is None:
                 return out
             messages = list(entry.get("messages") or ())
