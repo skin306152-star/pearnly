@@ -88,7 +88,7 @@ def steps(params, camera_code=None):
         # 只答物料题（卡片 / LINE 记答案的同一个接口），付款不点
         {"name": "只答物料题", "js": JS +
          f"const r=await call('pearnly_core.express_operator.api.remember', {{company: {json.dumps(params['company'])}, "
-         f"answers: JSON.stringify({{{json.dumps(params['doc_id'])}: [{json.dumps(item)}]}}), task: {json.dumps(params.get('task') or '')}}}); "
+         f"answers: JSON.stringify({{{json.dumps(params['doc_id'])}: [{json.dumps(item)}]}}), task: {json.dumps(params.get('task') or '')}}}, true); "
          "return {saved: r===undefined?null:r};"},
         {"name": "建写入计划", "js": _plan(tag)},
         by["开始"],
@@ -113,8 +113,9 @@ def judge(params, results, camera_code=None):
         {"case": "without answering the item question the plan does not write the ticket (undecided items)", "seen": before,
          "ok": before.get("status") == "nothing_to_write" and doc_id not in (before.get("documents") or [])
          and any(row.get("doc_id") == doc_id and row.get("reason") == "undecided_items" for row in before.get("skipped") or [])},
+        # 记答接口只收 POST、回 {saved: n}（n 是 Express 那边记了几项，记录自己的物料行不计）：回了对象就是收下了
         {"case": "answering only the item question is saved", "seen": by.get("只答物料题"),
-         "ok": "error" not in (by.get("只答物料题") or {})},
+         "ok": isinstance((by.get("只答物料题") or {}).get("saved"), dict)},
         {"case": "with the item answered and payment not clicked the plan still writes the ticket with its proposals", "seen": planned,
          "ok": planned.get("status") == "ready" and doc_id in (planned.get("documents") or [])},
         {"case": "starting hands the ticket in (not held as Some lines have no product yet)", "seen": started,
