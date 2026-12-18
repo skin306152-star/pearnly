@@ -247,6 +247,9 @@ state = project([{ type: "agent.message", id: `pop_${T}_end_finished_2`, process
   operator: { kind: "finished", task: T, counts: { saved: 1, not_done: 0 }, report: { filename: "Acme 2026-10.csv", url: `/api/method/pearnly_core.express_operator.feed.report?name=${T}` } } }], state);
 const said = state.messages.at(-1)!.content.filter((p: any) => p.type === "text").map((p: any) => p.text);
 assert.ok(said.includes("已录入：HP0000090") && !said.includes(op.end.finished(1, 0)));
+// 12-18 真机：同一任务先收尾成「停止 / 失败」、点继续写成后又收尾——早先那句撤掉，只留最新一句（两句并排互相矛盾）
+const allText = state.messages.flatMap((m: any) => m.content.filter((p: any) => p.type === "text").map((p: any) => p.text));
+assert.ok(!allText.includes(op.end.stopped(1)) && allText.filter((t: string) => t === "已录入：HP0000090").length === 1);
 // 不当补拉锚点
 assert.equal(isLocalEvent({ type: "agent.tool_use", id: `pop_${T}_dA` } as any), true);
 assert.equal(isLocalEvent({ type: "pearnly.progress", id: "local-x" } as any), true);
