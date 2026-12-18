@@ -51,7 +51,13 @@ def _with_question(line_user_id, messages) -> list:
     except Exception:
         frappe.log_error(title="ERP LINE open question failed", message=frappe.get_traceback()[-1500:])
         question = None  # 重带不出来不挡这次消息
-    return messages + [question] if question else messages
+    if not question:
+        return messages
+    pending = line._collects(to=line_user_id)
+    if pending is not None and question in pending["messages"]:
+        # 同一次事件里前面的回复已带过这道题（webhook 整段在 `line.batch` 里，几次回复合成一次发）：拿掉前面那份，只留最后一条
+        pending["messages"][:] = [message for message in pending["messages"] if message != question]
+    return messages + [question]
 
 
 REPLY_MAX = 5  # LINE 一次最多 5 条
