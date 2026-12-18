@@ -215,7 +215,9 @@ def handle(event: dict) -> bool:
         frappe.local.lang = line.user_language(user_id, default=intake.channel_language())
         line_menu.ensure(user_id, frappe.local.lang)
     try:
-        with line_out.receiving(user_id):  # 这次事件的回复末尾重带此人在等答的题（`line_out`）
+        # 这次事件的回复末尾重带此人在等答的题（`line_out`）；回给本人的话攒到最后一次发出，回话前面先补上本人待取箱里的
+        # （`pearnly_core.line.batch` 退出时，同 Cowork / DMS 的 webhook，12-18 主会话：三产品放出时机一致）
+        with line_out.receiving(user_id), line.batch(user_id, event.get("replyToken") or ""):
             return _handle(event)
     finally:
         frappe.local.lang = previous

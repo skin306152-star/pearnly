@@ -151,7 +151,7 @@ def _say(line_user_id, text, reply_token="", key=""):
     """回一句话：还在等（:func:`receive` 起的回执）就用那次的令牌回，兜底已回过进待取箱；旧任务没有键的照旧用带来的令牌（12-18 不推送）。"""
     from pearnly_core.line_ui import receipt as line_receipt
 
-    line_receipt.deliver(key, line_user_id, [{"type": "text", "text": text}], "" if key else reply_token)
+    line_receipt.deliver(key, line_user_id, [{"type": "text", "text": text}], "" if key else reply_token, lasting=False)
 
 
 # ── 识别完 / 失败（识别任务里调用）──────────────────────────────────────────
@@ -189,8 +189,9 @@ def announce(source_name, phase, records):
         from pearnly_core.line_ui import receipt as line_receipt
 
         key = pending.get("receipt") or ""
+        # 票在网页录入列表里（文件头：与网页上传同一条链）：待取箱里这一条会过期（`line_ui.outbox` 文件头）
         line_receipt.deliver(key, pending["line_user_id"], _messages(pending, records),
-                             "" if key else pending.get("reply_token") or "")
+                             "" if key else pending.get("reply_token") or "", lasting=False)
 
     _with_language(pending, send)
 

@@ -130,3 +130,54 @@
 3. 读完叫醒改【继续】（Cowork / ERP）：约 1 小时。
 4. ERP 收款凭证、DMS 各处（按第 5 节结论）：约 1.5 小时。
 5. 全闸门、候选、三产品 LINE 流程、code-review：机器约 1.5 小时；三星真机按入口另排。
+
+## 10. 审定与施工结果（12-18）
+
+### 10.1 审定
+
+- 用户 12-18「按建议定」第 8 节四点：识别 / 取图 55 秒「录入中」+【查看结果】；读取题点【继续】；成功类不推；DMS 订车回执保留推送。
+- 主会话口径：推送例外只两类（晚出的失败 / 结果不明、正式回执），按发送点逐条登记；成功类一律不在例外里；守卫按发送点比对。
+- 主会话对三个未决点的决定：
+  1. ERP 待取箱放出时机与 Cowork 一致：评估不到半天，**已做**——ERP webhook（`integrations/handlers.handle`）整段放进 `line.batch`，
+     与 Cowork、DMS 一样，任何要回话的动作回话前面先补待取箱。原「ERP 只在点【查看结果】时放出」的限制取消。
+  2. 别处看不到的结果不设过期、不悄悄丢：待取箱改成**每条单独定期限，默认不过期**；只有网页列表里看得到同一结果的（Cowork 识别结果、
+     保存后的结论）7 天过期。不设条数上限（理由写在 `line_ui/outbox.py` 文件头：每条对应本人一次动作，设上限就得丢旧或拒新）。
+  3. 令牌「不确定送达」进箱（可能重复一条、不丢）：照现状。
+
+### 10.2 推送例外（`pearnly_core/line.py` 的 `PUSH_ALLOWED`）
+
+| 登记名 | 发送点 | 理由类 |
+|---|---|---|
+| `saved-result-late` | `pearnly_core/line_ui/receipt.py` `resume_owed`：ERP / Cowork 卡片保存、ERP 收款放行 / 撤回，结论晚于 55 秒且是失败或结果不明 | 晚出的失败 / 结果不明 |
+| `dms-booking-unknown` | `pearnly_dms/booking/recovery.py`：建单结果不明补告 | 晚出的失败 / 结果不明 |
+| `dms-booking-retry` | `pearnly_dms/booking/claim_recovery.py`：确认超时还回【重试】卡 | 晚出的失败 / 结果不明 |
+| `dms-attachment-failed` | `pearnly_dms/booking/delivery.py`：附件补发多次仍失败 | 晚出的失败 / 结果不明 |
+| `dms-booking-receipt` | `pearnly_dms/booking/delivery.py`：订车回执 | 正式回执 |
+
+守卫 `tests/test_line_no_push.py`：全仓只有共用层调推送接口；带 `allow=` 的调用点按「登记名 → 文件」与上表一一比对；不带 `allow` 的运行时不推、进待取箱。
+
+### 10.3 待取箱（`pearnly_core/line_ui/outbox.py`，定义处写全）
+
+- 存哪：不淘汰的 Redis，一个 LINE 用户一份，按到达先后。
+- 存多久：默认不过期（ERP 识别完未保存的收单、收款下一步、DMS 慢动作结果、令牌被拒 / 不确定的回话）；`lasting=False` 的 7 天
+  （Cowork 识别结果——票在网页录入列表里，识别不成的回话是「请重发」；保存后的结论——单据在采购 / 销售 / 收款列表里）。
+- 谁能取：放进时记操作账号，放出时核这个 LINE 号此刻绑定的账号，换绑 / 解绑后原账号的条作废。
+- 顺序与翻页：按先后；下次要回话的动作在回话前补最多放得下的整条（以按钮收尾的留给【查看结果】）；【查看结果】按页放出，放不下末尾
+  「还有 N 张」+【继续】（共用 `line_ui/more.fill`）。
+
+### 10.4 改后用例（第 3 节五组）
+
+| 场景 | 用例 |
+|---|---|
+| 3.1 识别慢 | `tests/test_line_no_push.py::AfterChanges::test_3_1_recognition_slower_than_the_token_says_entering_then_view_result` |
+| 3.2 多张共用令牌 | `tests/test_line_no_push.py::AfterChanges::test_3_2_several_documents_sharing_one_token` |
+| 3.3 等读取 | `tests/test_cowork_line_ask.py::test_a_document_still_reading…`、ERP `integrations/test_line_intake.py::test_a_ticket_still_reading…` |
+| 3.4 收款取图慢 | `tests/test_line_no_push.py::AfterChanges::test_3_4_voucher_slower_than_the_token_gives_its_reply_to_view_result` |
+| 3.5 保存结论晚到 | `tests/test_line_no_push.py::AfterChanges::test_3_5_late_failure_is_pushed_but_late_success_waits` |
+| 决定 ① / ② | `tests/test_line_no_push.py::Keeping`（不过期 / 会过期 / 混放 / 翻页余下保留期限 / ERP webhook 先放待取箱） |
+
+### 10.5 限制
+
+- DMS 身份证识别慢：原来推到聊天，现在同 DMS 其它慢动作存着等【查看结果】。
+- 令牌「不确定送达」（超时 / 5xx）进箱，下次动作时补：可能重复一条，不会丢。
+- 箱子里一张 ERP 卡片对应的收单若已在别处取消，取出后点卡上按钮回「此选项已失效」（同现有旧按钮口径）。

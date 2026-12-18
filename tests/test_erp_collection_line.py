@@ -911,7 +911,7 @@ class Release(Base):
 
         held = []
         name = self._withdrawing_past_the_wait()
-        with mock.patch("pearnly_core.line_ui.outbox.hold", side_effect=lambda to, rows: held.append((to, rows)) or True):
+        with mock.patch("pearnly_core.line_ui.outbox.hold", side_effect=lambda to, rows, lasting=True: held.append((to, rows)) or True):
             report(name)
             flow.notify(name)
             flow.notify(name)

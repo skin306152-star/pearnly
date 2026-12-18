@@ -603,7 +603,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:erp:message:file"
-where = "LINE 里给 ERP 发 PDF 文件"
+where = "LINE 里给 ERP 发 PDF 文件；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
 parts = ["line", "ocr"]
 tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_each_document_in_a_file_gets_its_own_record_and_card"]
 group = "line.message.file"
@@ -615,7 +615,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:erp:message:image"
-where = "LINE 里给 ERP 发票据照片"
+where = "LINE 里给 ERP 发票据照片；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
 parts = ["line", "ocr"]
 tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_ready_document_is_received_as_the_bound_user_and_guest_restored", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_the_recognition_job_fetches_the_document_once"]
 group = "line.message.image"
@@ -650,7 +650,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-menu"
 anchor = "line:erp:menu:collection"
-where = "LINE 富菜单左下「收款」（收款岗位与管理员才有，无岗位是锁；11-11，管理员 11-14）"
+where = "LINE 富菜单左下「收款」（收款岗位与管理员才有，无岗位是锁；11-11，管理员 11-14）；发转账凭证取图超过 55 秒先回「录入中」+【查看结果】，下一步 / 确认卡进本人待取箱（12-18 不推送）；放行 / 撤回的结论晚于 55 秒：成功进待取箱、失败或结果不明推一次（登记的例外 saved-result-late）"
 parts = ["line"]
 tests = ["unit:tests/test_erp_collection_line.py::test_the_fourth_tile_is_collections_for_collectors", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_tiles_follow_permissions_and_stocktake_opens_the_native_page", "flow:erp.line.collection"]
 group = "line.menu.collection"
