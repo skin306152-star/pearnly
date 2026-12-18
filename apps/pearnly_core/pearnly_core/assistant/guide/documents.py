@@ -96,6 +96,12 @@ def _option_label(kind, option) -> str:
     return name or _text(option.get("label_key") or "", {}) or code
 
 
+def _option_labels(kind, options) -> None:
+    """选项的名字（题目与「已定」同一份翻法，`_option_label`）。"""
+    for option in options or ():
+        option["label"] = _option_label(kind, option)
+
+
 def _translate(built: Dict[str, Any]) -> Dict[str, Any]:
     for question in built["questions"]:
         params = question.get("title_params") or {}
@@ -122,6 +128,13 @@ def _translate(built: Dict[str, Any]) -> Dict[str, Any]:
             option.pop("note_keys", None)
     for item in built["decided"]:
         item["source_label"] = _text(item.get("source_key") or "", {})
+        # 「已定」的值名称与题目选项同一份翻法（12-18 真机：付款方式「已定」露出原值 credit，题目上是「赊购」）
+        _option_labels(item.get("kind"), item.get("options"))
+        if not item.get("value_label") and item.get("value"):
+            found = next((option for option in item.get("options") or () if option.get("code") == item["value"]), None)
+            shown = (found or {}).get("label") or _text(f"guide.option.{item['kind']}.{item['value']}", {})
+            if shown and shown != item["value"]:
+                item["value_label"] = shown
         item["title"] = _text(item.get("title_key") or f"guide.q.{item['kind']}", {"label": item.get("label") or "",
                                                           "count": len(item.get("docs") or ())}) or item.get("label") or ""
     return built
