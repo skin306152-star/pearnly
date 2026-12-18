@@ -183,6 +183,10 @@ def defaults(raw: Any, *, direction: str, posting_kind: str, accounts: Optional[
         # 「不记部门」（``__none__``，同新建录入那一格，12-15）总在可选里
         if kind == "department" and departments is not None and value not in departments and value != DEPARTMENT_NONE:
             raise ContractError("cowork.folder.defaults_invalid")
+        # 账套读过、一个部门都没有：网页那一格只有「不记部门」、自动选上（12-18），不存进任务——没有部门本来就不记；存了以后账套加了
+        # 部门，任务会一直按「不记部门」写（盖掉单据簿默认、要求载荷 24 版），而不是照旧口径
+        if kind == "department" and value == DEPARTMENT_NONE and departments is not None and not departments:
+            continue
         result[kind] = value
     return result
 

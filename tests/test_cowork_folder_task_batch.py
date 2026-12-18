@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/pearnly_cowork/pearnly_cowork"
 sys.path.insert(0, str(ROOT / "tests"))
 from test_cowork_delete_everything import Row, _frappe, _load  # noqa: E402
+from test_cowork_batch_department import B as BATCH_FIELDS  # noqa: E402  部门格的唯一声明（真模块，`offered`）
 
 contracts = _load("folder_contracts_batch", APP / "folder_intake/contracts.py", {})
 desktop_update = _load("connections_desktop_update_batch", APP / "connections/desktop_update.py", {})
@@ -173,7 +174,7 @@ class Harness(unittest.TestCase):
                    "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None, default_workspace=lambda: "W", existing_workspace=lambda: "W")),
                    "pearnly_cowork.companion": stub(devices=stub(reporter_label=lambda connection: "", newest_version=lambda connection: "")),
                    "pearnly_cowork.connections": stub(
-                       access=stub(require_connection=lambda doc: None), desktop_update=desktop_update,
+                       access=stub(require_connection=lambda doc: None), desktop_update=desktop_update, batch_fields=BATCH_FIELDS,
                        preparation=stub(reported_masters=lambda doc, key: self.masters),
                        service=stub(targets=lambda name: {"groups": [group]}, stock_acc_group=lambda *a: {},
                                     records=lambda *a: [{"name": "C1", "adapter": "express", "label": "Express"}],
@@ -586,6 +587,19 @@ class CountsAndLabels(Harness):
         options = self.rules.options("C1", "Y1")
         self.assertEqual((options["masters"]["state"], options["accounts"]), ("ready", [{"code": "5300", "name": "Office"}]))
         self.assertEqual(commits, [1])
+
+    def test_department_options_follow_the_one_rule_for_web_and_cc(self):
+        # 用户 12-18：有部门 = 「不记部门」+ 各部门（网页、CC 一样）；没有部门时网页任务页只有「不记部门」，CC 定时任务页不出这一格
+        self.masters_state = {"state": "ready"}
+        self.masters = {"reported_departments": [{"code": "01", "name": "HQ"}]}
+        for key in ("departments_web", "departments"):
+            self.assertEqual([row["code"] for row in self.rules.options("C1", "Y1")[key]], ["__none__", "01"])
+        self.masters = {"reported_departments": []}
+        self.assertEqual(self.rules.options("C1", "Y1")["departments_web"],
+                         [{"code": "__none__", "name": "cowork.department.none", "none": True}])
+        self.assertEqual(self.rules.options("C1", "Y1")["departments"], [])
+        self.masters = {}
+        self.assertIsNone(self.rules.options("C1", "Y1")["departments_web"])  # 还没读到：不当成没有部门
 
     def test_account_label_and_master_names_for_card_previews(self):
         self.assertEqual(self.rules.account_label("C1", "Y1"), "Company · 2569")

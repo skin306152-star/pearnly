@@ -511,9 +511,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     # 没有这两样（老票、识别后导出再推、改投别的账套）才照 10-08 的旧口径：这份账套记过的（``*``，存量）照用；都没有由 CC 桌面版
     # 写入时取单据簿默认部门（ISRUN.DEPCOD），簿上也没设就不记部门。``DEPARTMENT_NONE`` = 这一批选了「不记部门」：
     # 载荷带 ``depcod_none``，CC 桌面版不取单据簿 / 本机默认、明确留空。选的码主档里已没有（被删 / 改了）→ 当作没选，照旧口径。
+    # 账套一个部门都没有（用户 12-18：网页那一格只有「不记部门」并预选）：本来就不会有部门，不带 ``depcod_none``（不要求载荷 24 版）
     departments = _rows(config.get("reported_departments"))
     value = chosen("department", "*")
-    if value == DEPARTMENT_NONE and str((fixed or {}).get("department") or "").strip() == DEPARTMENT_NONE:
+    if value == DEPARTMENT_NONE and str((fixed or {}).get("department") or "").strip() == DEPARTMENT_NONE and departments:
         applied["department_none"] = True
         used("department", "*")
     elif departments and value and value in _codes(departments):

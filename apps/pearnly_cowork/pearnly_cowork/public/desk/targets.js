@@ -241,17 +241,18 @@
 			{name: connection.name, account_set_key, ...(force ? {force: 1} : {})}, "POST").catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "targets"); return (() => null)(caughtError); });
 	}
 
-	/* ── 按批预选的部门（12-15，服务端唯一声明 `connections.batch_fields`）──
-	 * 回 `{state, options:[{value,label}], preselect, required}`；不是 Express、没有部门主档、读不到都当 hidden（不出这一格、不拦）。 */
+	/* ── 按批预选的部门（12-15，服务端唯一声明 `connections.batch_fields`，弹窗口径 `dialog`，用户 12-18）──
+	 * 回 `{state, options:[{value,label}], preselect}`：不是 Express、没选账套或方向 → hidden；其余都出这一格：
+	 * 「不记部门」+ 这份账套的部门；没有部门时只有「不记部门」，读过确实没有才预选（还没读到、读不到不预选）。 */
 	const DEPARTMENT_NONE = "__none__";
 	async function batch_department(connection, account_set_key, direction) {
-		const hidden = {state: "hidden", options: [], preselect: "", required: false};
-		if (connection?.adapter !== "express" || !account_set_key || !direction) return hidden;
+		if (connection?.adapter !== "express" || !account_set_key || !direction) return {state: "hidden", options: [], preselect: ""};
 		const view = await p.call(PUSH_API + "batch_department", {connection: connection.name, account_set_key, direction})
 			.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "targets"); return (() => null)(caughtError); });
-		if (!view || view.state !== "shown") return hidden;
-		return {state: "shown", preselect: view.preselect || "", required: Boolean(view.required),
-			options: (view.options || []).map(row => ({value: row.code,
+		const options = view?.options?.length ? view.options : [{code: DEPARTMENT_NONE}];  // 读不到同没有部门
+		return {state: "shown", preselect: view?.preselect || "",  // 读不到时不预选（可能有部门）
+			departments: options.filter(row => row.code !== DEPARTMENT_NONE).length,
+			options: options.map(row => ({value: row.code,
 				label: row.code === DEPARTMENT_NONE ? __("cowork.department.none") : [row.code, row.name].filter(Boolean).join(" · ")}))};
 	}
 

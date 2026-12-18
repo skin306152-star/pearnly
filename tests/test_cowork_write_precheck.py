@@ -405,6 +405,35 @@ class MrerpSetup(unittest.TestCase):
         self.assertEqual(self.remembered, [("C1", BOOK, "purchase", [{"kind": "mrerp_menu", "subject": "purchase", "value": "68"}])])
 
 
+class DepartmentOptions(unittest.TestCase):
+    """部门题的选项名称服务端给全（12-17 真机：首张引导卡正常，待处理卡首项露出 `__none__`、其余码重复「01 01 · …」）：
+    「不记部门」带说法，部门是「代码 · 名称」；两张卡都照名称显示。"""
+
+    def test_no_department_has_a_name_and_departments_keep_code_and_name(self):
+        view = {"state": "shown", "options": [{"code": "__none__"}, {"code": "01", "name": "ขายหน้าลาน"}, {"code": "02", "name": ""}],
+                "preselect": "", "required": True}
+        with mock.patch.object(BATCH_FIELDS, "view", lambda *a, **k: view), \
+                mock.patch.object(BATCH_FIELDS, "valid", lambda found, value: value if value else ""):
+            module, _calls, patcher = load()
+            self.addCleanup(patcher.stop)
+            module.assistant_guided.active = lambda: True  # CC 对话里才出部门题
+            found = module.document("h1")
+        item = {i["kind"]: i for i in found["items"]}["department"]
+        self.assertEqual(item["options"], [{"code": "__none__", "name": "cowork.department.none"},
+                                           {"code": "01", "name": "01 · ขายหน้าลาน"}, {"code": "02", "name": "02"}])
+
+
+    def test_a_book_without_departments_has_no_department_question(self):
+        # 用户 12-18：账套一个部门都没有，CC 引导卡 / 待处理卡 / 代录开始卡都不出部门题（同 LINE，写入自动不记部门）
+        hidden = {"state": "hidden", "options": [], "preselect": "", "required": False}
+        with mock.patch.object(BATCH_FIELDS, "view", lambda *a, **k: hidden):
+            module, _calls, patcher = load()
+            self.addCleanup(patcher.stop)
+            module.assistant_guided.active = lambda: True
+            found = module.document("h1", conversation=True)
+        self.assertNotIn("department", {i["kind"] for i in found["items"]})
+
+
 class StockGroupAndLine(unittest.TestCase):
     """新建库存品挂哪个存货科目组（11-19 真机：账套已有库存品时电脑照抄挂得最多的组，不合格写账才停）：推送试算判出没定的
     （共用层 `stock_acc_group.new_item_group` / 零主档那一档）——几个合格的出一题（只列合格的、推荐挂得最多的），一个都没有列成写不了。"""

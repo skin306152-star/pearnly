@@ -78,6 +78,12 @@ class FakeDB:
         return [Row({key: row.get(key) for key in (fields or ["name"])}) for row in found]
 
 
+
+def _batch_fields():
+    """部门格的唯一声明（真模块，文件夹任务选项经它的 `offered`）：用到时才加载，免得测试互相导入成环。"""
+    from test_cowork_batch_department import B
+    return B
+
 def _frappe(db, **extra):
     class Error(Exception):
         pass
@@ -465,7 +471,7 @@ class FolderRuleDelete(unittest.TestCase):
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
                    "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None)),
                    "pearnly_cowork.companion": stub(devices=stub()),
-                   "pearnly_cowork.connections": stub(access=stub(), preparation=stub(), service=stub(),
+                   "pearnly_cowork.connections": stub(access=stub(), preparation=stub(), service=stub(), batch_fields=_batch_fields(),
                                                       desktop_update=_load("connections_desktop_update_delete",
                                                                            APP / "connections/desktop_update.py", {})),
                    "pearnly_cowork.folder_intake": stub(agent=stub(), contracts=stub(), destinations=stub(), readers=stub(),

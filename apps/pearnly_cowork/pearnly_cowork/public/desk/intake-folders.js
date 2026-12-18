@@ -336,7 +336,7 @@
 			d.set_df_property("defaults_section", "hidden", express() ? 0 : 1);
 			// 销项的科目是收入科目（用户 2026-10-20）：只列收入类，只有一个也不自动选（没人设过就照连接的默认收入科目）
 			const show = {payment: purchase, vat: purchase, service_vat: purchase, account: (purchase && !stock) || sales,
-				item: stock, department: Boolean(state.options?.departments?.length)};
+				item: stock, department: Boolean(state.options?.departments_web?.length)};
 			d.set_df_property("d_account", "label", sales ? ft("cowork.folder.default.income") : ft("cowork.folder.default.account"));
 			for (const [kind, visible] of Object.entries(show)) d.set_df_property("d_" + kind, "hidden", express() && visible ? 0 : 1);
 			// 科目 / 部门这份账套的选项还没读到（打开弹窗时、换账套途中）就不动下拉：否则先被清空，只改了运行时间保存
@@ -346,9 +346,9 @@
 					.map(row => ({value: row.code, label: `${row.code} · ${row.name}`})),
 					d.get_value("d_account") || rule?.defaults?.account, !sales);
 			}
-			if (state.options?.departments) {
-				// 「不记部门」（``__none__``）服务端已带上、名称就是它的显示名（12-15）
-				set_options("d_department", state.options.departments.map(row => ({value: row.code,
+			if (state.options?.departments_web) {
+				// 「不记部门」（``__none__``）服务端已带上、名称就是它的显示名（12-15）；网页这一份没有部门时只有它、自动选上（12-18）
+				set_options("d_department", state.options.departments_web.map(row => ({value: row.code,
 					label: row.none ? row.name : `${row.code} · ${row.name}`})),
 					d.get_value("d_department") || rule?.defaults?.department);
 			}

@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/pearnly_cowork/pearnly_cowork"
 sys.path.insert(0, str(ROOT / "tests"))
 from test_cowork_delete_everything import FakeDB, Row, _frappe, _load  # noqa: E402
+from test_cowork_batch_department import B as BATCH_FIELDS  # noqa: E402  部门格的唯一声明（真模块，`offered`）
 
 contracts = _load("folder_contracts_mrerp", APP / "folder_intake/contracts.py", {})
 desktop_update = _load("connections_desktop_update_mrerp", APP / "connections/desktop_update.py", {})
@@ -84,7 +85,7 @@ class SaveMrerpTask(unittest.TestCase):
                    "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None)),
                    "pearnly_cowork.companion": stub(devices=stub(reporter_label=lambda connection: "", newest_version=lambda connection: "")),
                    "pearnly_cowork.connections": stub(
-                       access=stub(require_connection=lambda doc: None), desktop_update=desktop_update,
+                       access=stub(require_connection=lambda doc: None), desktop_update=desktop_update, batch_fields=BATCH_FIELDS,
                        preparation=stub(reported_masters=masters),
                        service=stub(targets=lambda name: {"groups": [group]}, stock_acc_group=lambda *a: {},
                                     records=lambda *a: [dict(row) for row in connections.values()],

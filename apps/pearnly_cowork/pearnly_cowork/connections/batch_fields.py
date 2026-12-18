@@ -8,7 +8,8 @@
 只读这里的结论，不各写一套判断。放在 connections 域：部门主档本来就是这里存的账套资料，line / push / assistant / folder_intake
 都可以依赖 connections（`architecture-policy.json`），而 line 只许经 card_save 碰 push、也不依赖 contracts。
 
-- 出不出：推往 Express、所选账套读回过部门主档且不空才出（三处一致）；没有主档 = 不记，从无到有下一次读到主档就自动出现。
+- 出不出：推往 Express、所选账套读回过部门主档且不空才出（CC 预选卡、LINE）；没有主档 = 不记，从无到有下一次读到主档就自动出现。
+  网页（新建录入弹窗、网页文件夹任务）例外（用户 12-18，:func:`offered` / :func:`dialog`）：没有部门时照样出，只有「不记部门」并预选。
 - 选项：第一项「不记部门」（:data:`NONE`），其余是这份账套的部门主档（代码 · 名称）。
 - 预填（:func:`judge`，按这份账套这一方向近 12 个月的有效单，会计录的与经我们写入的都算，CC 桌面版 1.12.28 起随主档报 ``department_usage``）：
   · 不足 :data:`USAGE_MIN` 张或没读到 → 不预填、可不选（不选 = 照旧口径：单据簿默认或不记）；
@@ -90,7 +91,9 @@ def judge(departments: Any, usage: Any, direction: str) -> Dict[str, Any]:
     rows = _rows(departments)
     direction = "sales" if direction == "sales" else "purchase"
     if not rows:
-        return {"state": HIDDEN, "options": [], "preselect": "", "required": False, "unused": False, "fingerprint": ""}
+        # ``read``：读过、确实一个部门都没有（区别于还没读到：那时可能有部门，不能当没有，网页弹窗不预选「不记部门」）
+        return {"state": HIDDEN, "options": [], "preselect": "", "required": False, "unused": False, "fingerprint": "",
+                "read": departments is not None}
     codes = {row["code"] for row in rows}
     out = {"state": SHOWN, "options": [{"code": NONE}] + rows, "preselect": "", "required": False, "unused": False,
            "fingerprint": fingerprint(rows)}
@@ -120,6 +123,23 @@ def valid(view: Mapping[str, Any], value: Any) -> str:
     """人选的值在这一格的选项里才收（码或 :data:`NONE`）；不在（伪造 / 主档已变）回空串 = 没选。"""
     value = str(value or "").strip()
     return value if value and any(option["code"] == value for option in view.get("options") or ()) else ""
+
+
+def offered(departments: Any, *, web: bool) -> List[Dict[str, str]]:
+    """部门这一格的选项（纯函数，所有入口同一份判断；用户 12-18：「这个套账有部门就有选项部门+不记部门；这个套账无部门网页就只默认选项
+    不记部门，其它入口无部门的不出选择，因为本身就没有」）：有部门 = 「不记部门」+ 各部门；没有部门时网页（新建录入弹窗、网页文件夹任务）
+    只有「不记部门」，其它入口（LINE、CC 各卡、CC 定时任务页）是空 = 不出这一格。没有部门时写账也不记部门（`express_rules.push.choices`）。"""
+    rows = _rows(departments)
+    return [{"code": NONE}] + rows if rows or web else []
+
+
+def dialog(view: Mapping[str, Any]) -> Dict[str, Any]:
+    """网页「新建录入」弹窗这一格（纯函数）：Express 选定账套与方向后总出，选项照 :func:`offered` 的网页口径；预填照 :func:`judge`
+    （按进 / 销分别判），读过且没有部门时预填「不记部门」；还没读到时只列它、不预填（可能有部门，预填了会在读回后按「不记部门」
+    写、要求载荷 24 版）；不打必填星号（用户 12-17）。CC 预选卡、LINE 仍读 :func:`judge`（没有部门不出题）。"""
+    rows = [option for option in view.get("options") or () if option["code"] != NONE]
+    preselect = str(view.get("preselect") or "") if rows else (NONE if view.get("read") else "")
+    return {"state": SHOWN, "options": offered(rows, web=True), "preselect": preselect, "required": False}
 
 
 def label(view: Mapping[str, Any], value: str) -> str:
@@ -163,4 +183,4 @@ def _subject(direction: str) -> str:
 
 
 __all__ = ["AFTER", "BASELINE_NOTE", "FIXED_SHARE", "HIDDEN", "KIND", "LINE_SKIP_WHEN_UNUSED", "NONE", "SHOWN", "UNUSED_SHARE",
-           "USAGE_MIN", "USAGE_TYPES", "fingerprint", "judge", "label", "line_skip", "skip_on_line", "valid", "view"]
+           "USAGE_MIN", "USAGE_TYPES", "dialog", "fingerprint", "judge", "label", "line_skip", "offered", "skip_on_line", "valid", "view"]

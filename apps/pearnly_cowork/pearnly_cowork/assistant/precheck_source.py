@@ -426,10 +426,12 @@ def _department_item(doc, loaded, found):
         return None  # 这份账套的部门用法还没读到（旧版 CC 桌面版）：同网页那一格可不选，不出题、照旧口径
     value = current or view["preselect"]
     source = card.DOCUMENT if current else (card.HISTORY if value else "")
+    # 选项的名称服务端给全：「不记部门」带翻好的说法（同文件夹任务的部门选项 `folder_intake.rules`），部门是「代码 · 名称」。
+    # 首张引导卡照名称显示，待处理 / 代录开始卡也照名称显示，不各自翻码（12-17 真机：待处理卡露出 `__none__`）
     return {"kind": batch_fields.KIND, "subject": direction, "label": str(_("intake.dir." + direction)),
             "value": value, "source": source,
-            "options": [{"code": option["code"], **({"name": " · ".join(part for part in (option["code"], option["name"]) if part)}
-                                                    if option["code"] != batch_fields.NONE else {})}
+            "options": [{"code": option["code"], "name": str(_("cowork.department.none")) if option["code"] == batch_fields.NONE
+                         else " · ".join(part for part in (option["code"], option["name"]) if part)}
                         for option in view["options"]]}
 
 

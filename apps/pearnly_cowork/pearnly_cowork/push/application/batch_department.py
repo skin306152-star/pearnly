@@ -26,9 +26,9 @@ def fixed_for(history: str, connection: str, account_set: str) -> Dict[str, str]
 
 
 def intake_view(connection: str, account_set_key: str, direction: str) -> Dict[str, Any]:
-    """新建录入对话框要这一格（接口 `push.application.api.batch_department`）：要录入权限。"""
+    """新建录入对话框要这一格（接口 `push.application.api.batch_department`）：要录入权限。弹窗口径见 `batch_fields.dialog`。"""
     scope.require("intake")
-    return batch_fields.view(connection, account_set_key, direction)
+    return batch_fields.dialog(batch_fields.view(connection, account_set_key, direction))
 
 
 def choose_for(histories, connection: str, account_set_key: str, direction: str, department: str) -> int:

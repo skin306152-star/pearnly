@@ -59,7 +59,8 @@
 				click: () => { load_catalog(true); void reread_department(); }},
 			{fieldtype: "Select", fieldname: "direction", label: t("intake.field.direction"), options: [],
 				onchange: changed("direction")},
-			// 部门（12-15，按批预选）：Express 且这份账套有部门主档才出；这一批全按它写。规则在服务端 `connections.batch_fields`
+			// 部门（12-15，按批预选；12-18 用户定口径）：Express 选定账套与进项 / 销项后出，选项是「不记部门」+ 这份账套的部门，
+			// 没有部门时只有「不记部门」并预选；不打星号；这一批全按它写。规则在服务端 `connections.batch_fields.dialog`
 			{fieldtype: "Select", fieldname: "department", label: __("cowork.choice.department"), options: [], hidden: 1,
 				onchange: changed("department")},
 			{fieldtype: "Select", fieldname: "posting_kind", label: __("Posting Kind"), options: [], hidden: 1,
@@ -98,8 +99,7 @@
 			sync_stock_group();
 			const ready = gated() && Boolean(account_only ? !recognize_only() && picked.account_set_key : picked.direction
 				&& (recognize_only() || (picked.account_set_key && (!mode() || picked[mode()]))))
-				&& (!stock_needed() || Boolean(d.get_value("stock_acc_group")))
-				&& (!department_view?.required || Boolean(picked.department));
+				&& (!stock_needed() || Boolean(d.get_value("stock_acc_group")));
 			if (ready) d.enable_primary_action();
 			else d.disable_primary_action();
 			d.get_primary_btn?.()?.prop("disabled", !ready);
@@ -130,8 +130,8 @@
 				paint_primary();
 			});
 		};
-		// 部门：选定 Express 账套 + 进项 / 销项后向服务端要这一格（选项、预填、必不必选）；换账套 / 方向 / 「重新读取」后重取。
-		// 这份账套的主档还在读（刚请电脑读）时隔一会儿再取几次，读到了这一格自己出现。
+		// 部门：选定 Express 账套 + 进项 / 销项后向服务端要这一格（选项、预填）；换账套 / 方向 / 「重新读取」后重取。
+		// 这份账套还没读到部门（刚请电脑读）时隔一会儿再取几次，读到了部门自己出现。
 		let department_key = null;
 		let department_view = null;
 		const DEPARTMENT_RETRIES = 12, DEPARTMENT_RETRY_MS = 5000;
@@ -140,7 +140,6 @@
 			const show = view?.state === "shown";
 			d.set_df_property("department", "options", show ? view.options : []);
 			d.set_df_property("department", "hidden", show ? 0 : 1);
-			d.set_df_property("department", "reqd", show && view.required ? 1 : 0);
 			if (!show) { if (picked.department) set_value("department", null); return; }
 			if (picked.department && !view.options.some(row => row.value === picked.department)) set_value("department", null);
 			if (!picked.department && view.preselect) set_value("department", view.preselect);
@@ -159,10 +158,14 @@
 			if (!key) return;
 			const view = await p.intake_targets.batch_department(connection, picked.account_set_key, picked.direction);
 			if (department_key !== key) return;
+			// 刚才没有部门（只预选了「不记部门」）、这次读到了部门：换成这次的预填，不留着自动选的那一项
+			if (!department_view?.departments && view.departments && picked.department === p.intake_targets.DEPARTMENT_NONE) {
+				set_value("department", null);
+			}
 			department_view = view;
 			paint_department();
 			paint_primary();
-			if (view.state !== "shown" && retries > 0) {
+			if (!view.departments && retries > 0) {
 				setTimeout(() => { if (department_key === key && d.display) void sync_department({retries: retries - 1, force: true}); },
 					DEPARTMENT_RETRY_MS);
 			}

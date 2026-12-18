@@ -19,6 +19,7 @@ from frappe.utils import now_datetime
 from pearnly_cowork.access import scope
 from pearnly_cowork.companion import devices
 from pearnly_cowork.connections import access as connection_access
+from pearnly_cowork.connections import batch_fields
 from pearnly_cowork.connections import desktop_update
 from pearnly_cowork.connections import preparation
 from pearnly_cowork.connections import service as connections
@@ -261,13 +262,15 @@ def computers():
 
 
 def options(connection, account_set_key=None):
-    """任务表单要的选项：能读文件夹的小助手与它们允许读取的根目录、文件夹；Express 另有账套的科目与部门、存货科目组。"""
+    """任务表单要的选项：能读文件夹的小助手与它们允许读取的根目录、文件夹；Express 另有账套的科目与部门、存货科目组。
+    部门两份，同一个判断（`batch_fields.offered`）：``departments`` 给 CC（没有部门时空 = 不出这一格），``departments_web`` 给网页任务页
+    （没有部门时只有「不记部门」）。"""
     _require()
     doc = _connection(connection)
     views = [_reader_view(item, device, peer) for item, device, peer in _readers(doc)]
     own = next(view for view in views if view["connection"] == doc.name)
     result = {"agent": {"fresh": own["fresh"], "version": own["version"]}, "roots": own["roots"], "readers": views,
-              "accounts": None, "departments": None, "stock_group": None}
+              "accounts": None, "departments": None, "departments_web": None, "stock_group": None}
     if account_set_key and doc.adapter == "express":
         _value, _label = _catalog_item(doc.name, account_set_key)
         # 这份账套的科目表还没读到就请电脑读，回「正在读」（表单 / CC 过一会儿再取），不把「没有选项」当成没有科目。
@@ -283,12 +286,12 @@ def options(connection, account_set_key=None):
                                    **({"income": True} if contracts.income_account(row) else {})}
                                   for row in found["reported_accounts"] if isinstance(row, dict) and row.get("code")][:2000]
         if "reported_departments" in found:
-            result["departments"] = [{"code": row["code"], "name": row.get("name") or ""}
-                                     for row in found["reported_departments"] if isinstance(row, dict) and row.get("code")]
-            if result["departments"]:
-                # 「不记部门」在最前（同新建录入 / LINE / CC 开始前卡片的部门格，唯一声明 `connections.batch_fields`，12-15）
-                result["departments"].insert(0, {"code": contracts.DEPARTMENT_NONE, "name": _("cowork.department.none"),
-                                                 "none": True})
+            # 「不记部门」在最前，选项与出不出同新建录入 / LINE / CC 卡片的部门格（唯一声明 `connections.batch_fields.offered`，12-18）
+            for key, web in (("departments", False), ("departments_web", True)):
+                result[key] = [
+                    {"code": row["code"], "name": _("cowork.department.none"), "none": True} if row["code"] == contracts.DEPARTMENT_NONE
+                    else {"code": row["code"], "name": row.get("name") or ""}
+                    for row in batch_fields.offered(found["reported_departments"], web=web)]
         result["stock_group"] = connections.stock_acc_group(doc.name, account_set_key)
     return result
 

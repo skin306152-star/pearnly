@@ -217,6 +217,20 @@ class LineFlowTest(unittest.TestCase):
         self.assertEqual((payload["department"], payload["department_label"]), ("SUTI", "SUTI สุธี"))
         self.assertIn("cowork.choice.department: SUTI สุธี", self.last()["text"])
 
+    def test_a_book_without_departments_never_asks_and_records_none(self):
+        """用户 12-18：账套一个部门都没有，LINE 不出部门这一步、不摆「不记部门」，票上不记部门（写入自动不记）。"""
+        for departments in (None, []):
+            self.department_view = self.batch_fields.judge(departments, None, "sales")
+            with mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}), \
+                    mock.patch.object(flow, "_state", return_value=(True, "")):
+                self._express_to_direction()
+                payload = flow.choices("U1")
+            self.assertTrue(flow.ready(payload))
+            self.assertNotEqual(self.last()["text"].splitlines()[0], "Choose the department")
+            buttons = [item["action"]["label"] for item in (self.last().get("quickReply") or {}).get("items") or ()]
+            self.assertNotIn("cowork.department.none"[:20], buttons)
+            self.assertFalse(payload.get("department"))
+
     def test_express_skips_the_step_for_a_book_that_basically_never_fills_it(self):
         """用户 12-15：基本不填部门的账套 LINE 不出这一步、按「不记部门」录，汇总写明（跳不跳过由 `batch_fields.skip_on_line` 定）。"""
         self.department_view = self.batch_fields.judge([{"code": "MIN", "name": ""}], {"IV": {"": 100}}, "sales")
@@ -239,6 +253,8 @@ class LineFlowTest(unittest.TestCase):
             self.assertEqual(self.labels(), ["cowork.department.none"[:20], "Cancel"])
             self.search("D12")
             self.assertIn("1. D12 แผนก12", self.last()["text"])
+            # 抬头是「找到 N 个部门」，不是账套搜索那一条（12-17 真机：写成「找到 9 个账套」）
+            self.assertEqual(self.last()["text"].splitlines()[0], "Found 1 departments. Tap the number to choose:")
             self.search("1")
             payload = flow.choices("U1")
         self.assertEqual(payload["department"], "D12")

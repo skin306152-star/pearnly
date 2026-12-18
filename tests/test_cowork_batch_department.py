@@ -189,8 +189,36 @@ class SubmitPickAccount(unittest.TestCase):
         self.assertIn('p.call(PUSH + "choose_batch_department"', upload)
         self.assertIn('if (account_only?.direction) picked.direction = account_only.direction === "sales" ? "sales" : "purchase";',
                       choices)
-        # 「继续」照样要部门格必选时选了才可点（两种弹窗同一个条件）
-        self.assertIn("&& (!department_view?.required || Boolean(picked.department));", choices)
+        # 部门格不打星号、不挡「继续」（用户 12-17）；「不记部门」显示翻好的名称；没有部门时只有它并预选（12-18）
+        self.assertNotIn("department_view?.required", choices)
+        self.assertNotIn('"department", "reqd"', choices)
+        self.assertNotIn("No Data", choices)
+        targets = (APP / "public/desk/targets.js").read_text(encoding="utf-8")
+        self.assertIn('label: row.code === DEPARTMENT_NONE ? __("cowork.department.none")', targets)
+        self.assertIn("const options = view?.options?.length ? view.options : [{code: DEPARTMENT_NONE}];", targets)
+
+    def test_one_rule_for_every_entry_with_and_without_departments(self):
+        # 用户 12-18：「这个套账有部门就有选项部门+不记部门；这个套账无部门网页就只默认选项不记部门，其它入口无部门的不出选择」
+        for web in (True, False):
+            self.assertEqual([row["code"] for row in B.offered(DEPTS, web=web)], [B.NONE, "SUTI", "MIN"])
+        for departments in (None, []):
+            self.assertEqual(B.offered(departments, web=True), [{"code": B.NONE}])
+            self.assertEqual(B.offered(departments, web=False), [])  # LINE、CC 各卡、CC 定时任务页：不出这一格
+            self.assertEqual(B.judge(departments, None, "purchase")["state"], B.HIDDEN)  # LINE、CC 卡读它：不问
+
+    def test_the_web_dialog_lists_none_and_the_masters_and_preselects_by_direction(self):
+        empty = B.dialog(B.judge([], None, "purchase"))
+        self.assertEqual(empty, {"state": B.SHOWN, "options": [{"code": B.NONE}], "preselect": B.NONE, "required": False})
+        # 还没读到部门主档：可能有部门，只列「不记部门」、不预选（预选了读回后会按「不记部门」写、要求载荷 24 版）
+        unread = B.dialog(B.judge(None, None, "purchase"))
+        self.assertEqual((unread["options"], unread["preselect"]), ([{"code": B.NONE}], ""))
+        shown = B.dialog(B.judge(DEPTS, None, "purchase"))
+        self.assertEqual([row["code"] for row in shown["options"]], [B.NONE, "SUTI", "MIN"])
+        self.assertEqual((shown["required"], shown["preselect"]), (False, ""))
+        unused = B.dialog(B.judge(DEPTS, usage(RR={"": 30}), "purchase"))
+        self.assertEqual((unused["preselect"], unused["required"]), (B.NONE, False))
+        self.assertEqual(B.dialog(B.judge(DEPTS, usage(IV={"MIN": 30}), "sales"))["preselect"], "MIN")  # 按进 / 销分别判
+        self.assertEqual(B.dialog(B.judge(DEPTS, usage(IV={"MIN": 30}), "purchase"))["preselect"], "")
 
 
 class Rules(unittest.TestCase):
@@ -214,6 +242,19 @@ class Rules(unittest.TestCase):
         self.assertTrue(payload["depcod_none"])
         self.assertNotIn("depcod", payload)
         self.assertEqual(payload["payload_version"], common.DEPARTMENT_NONE_PAYLOAD_VERSION)
+
+    def test_no_departments_at_all_writes_no_department_without_the_newer_payload(self):
+        # 用户 12-18：账套一个部门都没有，写入自动不记部门；网页那一格预选的「不记部门」不要求载荷 24 版（旧版 CC 桌面版照写）
+        fields = {"seller_name": "A", "seller_tax": "", "posting_payment_manual": "credit"}
+        for config in ({"reported_departments": []}, {}):
+            result = C.resolve(fields, direction="purchase", posting_kind="service", config=config, remembered={},
+                               account_resolved=True, fixed={"department": C.DEPARTMENT_NONE})
+            self.assertNotIn("department_none", result["applied"])
+            self.assertNotIn("department", result["applied"])
+            payload = C.apply_to_payload({"direction": "purchase", "supplier": {}, "items": []}, result["applied"])
+            self.assertNotIn("depcod_none", payload)
+            self.assertNotIn("depcod", payload)
+            self.assertLess(payload.get("payload_version", 1), common.DEPARTMENT_NONE_PAYLOAD_VERSION)
 
     def test_a_remembered_none_is_not_a_batch_choice(self):
         # 只有这一批（fixed）选的「不记部门」才算；账套记忆里不会有、有也不当真
@@ -241,6 +282,13 @@ class Usage(unittest.TestCase):
 class FolderPreset(unittest.TestCase):
     def test_the_folder_contract_spells_no_department_the_same(self):
         self.assertEqual(contracts.DEPARTMENT_NONE, C.DEPARTMENT_NONE)
+
+    def test_no_department_is_not_kept_for_a_book_without_departments(self):
+        # 12-18：读过、一个部门都没有时网页那一格自动选上的「不记部门」不存进任务（以后加了部门照旧口径，不一直按不记部门写）
+        self.assertEqual(contracts.defaults({"department": "__none__"}, direction="purchase", posting_kind="service",
+                                            departments=set()), {})
+        self.assertEqual(contracts.defaults({"department": "__none__"}, direction="purchase", posting_kind="service",
+                                            departments={"SUTI"}), {"department": "__none__"})
 
     def test_no_department_is_always_a_valid_preset(self):
         found = contracts.defaults({"department": C.DEPARTMENT_NONE}, direction="purchase", posting_kind="service",
