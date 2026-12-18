@@ -305,6 +305,8 @@ def _render(batch: Dict[str, Any], backend) -> Dict[str, Any]:
     if question["search"]:
         lines.append(_search_line(question, backend))
     elif question.get("free"):
+        if question.get("pool"):  # 只列了前 12 个：明说可以打字找其余的（同一套「输入…查找」句），不悄悄截断
+            lines.append(_search_line({**question, "search": CANDIDATES}, backend))
         lines.append(_say(backend, OTHER_PROMPT))
     return _message(batch, lines, question["options"], backend)
 
