@@ -295,9 +295,11 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
         return _ask(reply_token, _QUESTIONS[step](payload),
                     [_button(label, urlencode({"a": "erp", "s": step, "v": key})) for key, label in options]
                     + [manual])
-    shorts = (payload.get("book_short") or {}) if step == "book" else {}
-    texts = (choice_labels([shorts.get(key) or short_name(label) for key, label in options]) if numbered
-             else [label for _key, label in options])
+    if step == "book":
+        # 账套按钮只放序号（同 Cowork 账套步）：同名副本只差位置，20 字的按钮放不下，区分靠问句里的编号全名（真机 12-18）
+        texts = [str(index) for index in range(1, len(options) + 1)]
+    else:
+        texts = choice_labels([short_name(label) for _key, label in options]) if numbered else [label for _key, label in options]
     items = [_button(text, urlencode({"a": "erp", "s": step, "v": key})) for text, (key, _label) in zip(texts, options)]
     question = pick.ask(_QUESTIONS[step](payload), "", [label for _key, label in options], note=note, listed=numbered)
     if step == "party" and _more_parties(payload, len(options) - 2):
@@ -395,8 +397,9 @@ def search(line_user_id, user, text, reply_token) -> bool:
     _save(line_user_id, payload)
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数（拼车真机：对上 31 个写成 12）
                         [label for _key, label in found], more, _("Too many matches; type a few more letters to narrow it down"))
-    items = [_button(label, urlencode({"a": "erp", "s": step, "v": key}))
-             for label, (key, _label) in zip(choice_labels([short_name(label) for _key, label in found]), found)]
+    texts = ([str(index) for index in range(1, len(found) + 1)] if step == "book"  # 账套只放序号（同上）
+             else choice_labels([short_name(label) for _key, label in found]))
+    items = [_button(label, urlencode({"a": "erp", "s": step, "v": key})) for label, (key, _label) in zip(texts, found)]
     _ask(reply_token, text, items)
     return True
 

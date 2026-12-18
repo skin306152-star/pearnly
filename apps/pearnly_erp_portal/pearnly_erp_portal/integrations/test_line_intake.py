@@ -465,7 +465,7 @@ class BookFirst(Base):
             self.tap({"data": "a=erp&s=entry&v=upload"})       # 只有一家公司：直接到账套
             self.assertEqual(self.last_text().splitlines(), ["Choose the account set", "1. " + self.BOOKS[0]["name"],
                                                              "2. " + self.BOOKS[1]["name"]])
-            self.assertEqual([b["label"] for b in self.buttons()], ["1. 69TESTA", "2. 69TESTB", "Cancel"])
+            self.assertEqual([b["label"] for b in self.buttons()], ["1", "2", "Cancel"])  # 只放序号（真机 12-18，同 Cowork）
             self.tap(self.buttons()[1])
             self.assertEqual(self.chosen, [("CO-1", "K2", "2026-12-18")])  # 记进「公司 × 会计年度」那份记忆
             self.book_question = None                                    # 记住了：之后再看这家不用问

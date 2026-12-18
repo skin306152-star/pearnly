@@ -499,8 +499,7 @@ def _ask_book(reply_token, payload, note=""):
                     [label for _key, label in rows], note=note)
     if not pick.listable(len(rows)):
         return _ask(reply_token, text)
-    short = payload.get("book_short") or {}
-    labels = choice_labels([short.get(key) or label for key, label in rows])
+    labels = [str(index) for index in range(1, len(rows) + 1)]  # 按钮只放序号，区分靠问句里的编号全名（同 Cowork 账套步，真机 12-18）
     _ask(reply_token, text,
          [_button(text, _data("book", key)) for text, (key, _label) in zip(labels, rows)])
 
@@ -522,7 +521,7 @@ def _type_book(line_user_id, payload, typed, reply_token):
     payload["numbered"] = {"step": "book", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
     _ask(reply_token, _found(total, [label for _key, label in found], more),
-         [_button(text, _data("book", key)) for text, (key, _label) in zip(choice_labels([short.get(key) or label for key, label in found]), found)])
+         [_button(str(index), _data("book", key)) for index, (key, _label) in enumerate(found, 1)])  # 账套只放序号（同上）
 
 
 def _answer_book(line_user_id, payload, value, reply_token):
