@@ -132,6 +132,14 @@ def guide_peek(run_name, answers, version=0):
 
 
 @frappe.whitelist(methods=["POST"])
+def guide_reask(run_name, version):
+    """直写确定后、写入时才停在要人选的那几张：这张卡原地转回出题（`guide.run.reask`）。"""
+    from pearnly_core.assistant.guide import run
+
+    return run.reask(str(run_name or ""), frappe.utils.cint(version))
+
+
+@frappe.whitelist(methods=["POST"])
 def guide_confirm(run_name, version, seen=None):
     """``seen``：按单据的业务，页面带回复核卡上的指纹（``review.seen``），票在别处改过就不办（回 changed）；表单业务不带。"""
     from pearnly_core.assistant.guide import run

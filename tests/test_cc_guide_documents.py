@@ -168,7 +168,8 @@ class Base(unittest.TestCase):
         answered = {a["key"] for a in answers}
         held = []
         for doc_id in doc_ids:
-            open_items = [i for i in self.items[doc_id] if c.item_key(i["kind"], i["subject"]) not in answered]
+            open_items = [i for i in self.items[doc_id] if c.item_key(i["kind"], i["subject"]) not in answered
+                          and i.get("source") != c.REMEMBERED]
             if open_items or doc_id in getattr(self, "not_writable", {}):
                 held.append(doc_id)
             # 点过的记住了：下次判定算已定
@@ -604,6 +605,29 @@ class Walk(Base):
         self.assertTrue(found["result"]["wait"])
         again = run.confirm(name, int(consent.rsplit(":", 1)[1]))
         self.assertEqual((again["outcome"], len(self.confirmed)), ("", 1))  # 同一确定再来一次不办第二次
+
+    def test_a_ticket_that_stops_for_a_choice_while_written_brings_the_same_card_back_to_ask_it(self):
+        # 车 2（12-18）：直写确定后 I:2 写入时停在要人选（Cowork 推送回 needs_choice / ERP 后台准备停下）：同一张卡转回出题只问 I:2，
+        # 答完再确定只写 I:2；I:1 的结果照旧列在同一张结果卡上；再停一次不来回转
+        name, found = self.to_review()
+        stopped = {"I:2"}
+        self.result = lambda ctx, doc_ids: {"rows": [{"doc_id": d, "status": "held" if d in stopped else "entered",
+                                                     **({"choose": True} if d in stopped else {})} for d in doc_ids],
+                                            "wait": False}
+        ATTRS["app.result"] = lambda ctx, doc_ids: self.result(ctx, doc_ids)
+        found = run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertTrue(found["result"]["reask"])
+        self.items["I:2"].append(dict(ACCOUNT))     # 判定此刻判得出停下的那一题（同推送那一刻的判据）
+        found = run.reask(name, found["version"])
+        self.assertEqual(found["status"], run.ASKING)
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertEqual({d for q in found["card"]["questions"] for d in q["docs"]}, {"I:2"})
+        account = next(q for q in found["card"]["questions"] if q["kind"] == "account")
+        found = self.answer_card(name, [{"key": account["key"], "value": "51-01"}])
+        found = run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual(self.confirmed[-1][0], ["I:2"])
+        self.assertEqual([row["doc_id"] for row in found["result"]["rows"]], ["I:1", "I:2"])
+        self.assertEqual(run.reask(name, found["version"])["outcome"], run.REFUSED)   # 每张只转回一次
 
     def test_confirm_in_an_operator_task_hands_the_same_tickets_to_the_computer(self):
         self.now["mode"] = "operator"

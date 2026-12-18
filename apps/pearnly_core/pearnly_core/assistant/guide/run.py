@@ -1026,6 +1026,25 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     return _shown(doc)
 
 
+def reask(name: str, version: int) -> Dict[str, Any]:
+    """直写确定后、写入时才停在要人选的那几张：这张卡原地转回出题（页面见到结果里的 ``reask`` 随即调，车 2，12-18）。本人、版本与
+    看到的一致、这次已确定办完（``done``）；没有要选的回 ``refused``（卡不变）。之前写成的照旧列在结果里（`documents.reask_written`）。"""
+    doc, guide, _now = _checked(name)
+    if not _documents(guide) or doc.status != DONE:
+        return {**_shown(doc), "outcome": REFUSED}
+    if int(version) != int(doc.version or 0):
+        return {**_shown(doc), "outcome": CHANGED}
+    stored = json.loads(doc.result or "{}") if doc.result else {}
+    if not _docs().reask_written(guide, doc, _ctx(doc, _answers(doc)), stored):
+        return {**_shown(doc), "outcome": REFUSED}
+    doc.status, doc.consent, doc.result = ASKING, "", ""
+    _acted(doc)
+    doc.version = int(doc.version or 0) + 1
+    _save(doc)
+    _announce(doc)
+    return _shown(doc)
+
+
 def cancel(name: str, reject: bool = False) -> Dict[str, Any]:
     """结束这张卡。``reject``：卡上点的「拒绝」（不是业务胶囊上取消选择业务）。"""
     doc, guide, _now = _checked(name)
