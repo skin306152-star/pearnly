@@ -285,7 +285,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     "MREMBAL": float(_dec(match["mrembal"])), "MREMVAL": float(_dec(match["mremval"])),
                     "STKDES": remark or _fit(str(item.get("name") or ""), 50), "REIMBURSE": "\x00",
                     "MLOTNUM": stock_chain.row_head(heads.get(stkcod, ""), match["mrembal"]),
-                }, units.unit, here)
+                }, units.unit, here, keep_text=bool(remark))  # 有说明写说明（原生），没有才照主档品名
                 if out_before and sign < 0:  # 排在当天最前：记开日状态（原样）
                     row.update({"MREMBAL": float(out_before[1]), "MREMVAL": float(out_before[2]),
                                 "MLOTNUM": stock_chain.row_head(out_before[0], out_before[1])})

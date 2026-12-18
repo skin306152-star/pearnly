@@ -61,8 +61,11 @@ def _by_code(account_dir, table, stkcod: str):
     return stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", [stkcod])
 
 
+_MASTER_FIELDS = ("STKDES", "QUCOD", *(field for pair in _PACKS for field in pair))
+
+
 def _master(account_dir, stkcod: str) -> Optional[dict]:
-    """这件存货主档上的库存单位与包装单位 / 系数。记录式写入期间（``shared_write.recording``）盘上没有时看本单待追加的新品
+    """这件存货主档上的品名（``STKDES``）、库存单位与包装单位 / 系数。记录式写入期间（``shared_write.recording``）盘上没有时看本单待追加的新品
     （旧写法新行已落盘，读得到）。"""
     from . import shared_write as W
 
@@ -76,11 +79,11 @@ def _master(account_dir, stkcod: str) -> Optional[dict]:
         for rec in _by_code(account_dir, table, stkcod):
             if _text(rec, "STKCOD") == stkcod:
                 return {name: (rec[name] if name in names else None)
-                        for name in ("QUCOD", *(field for pair in _PACKS for field in pair))}
+                        for name in _MASTER_FIELDS}
         for row in W.pending("STMAS", table):
             if str(row["STKCOD"] or "").strip() == stkcod:
                 return {name: (row[name] if name in names else None)
-                        for name in ("QUCOD", *(field for pair in _PACKS for field in pair))}
+                        for name in _MASTER_FIELDS}
     finally:
         table.close()
     return None

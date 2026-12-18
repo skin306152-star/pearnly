@@ -338,19 +338,29 @@ def common_type(account_dir, table: str, field: str, fallback: str = "00") -> st
 # ── 明细行 ──────────────────────────────────────────────────────────────────
 
 
-def localize_stcrd(account_dir, row: dict, unit: str, location: Optional[str] = None) -> dict:
-    """存货卡片行：单位码查这套账自己的单位表（解析不出留空），仓库用主仓。记录期间主档读得到本单待追加的新品（``stock_units._master``）。"""
-    row["TQUCOD"] = unit_code.resolve(account_dir, unit) if unit else ""
-    if not row["TQUCOD"] and row.get("STKCOD"):
-        # 行上没单位（ERP 收银小票、非库存的服务）：用这件品主档的库存单位、倍数 1。单位空着 Express 录退货时要人手补选、
-        # 倍数默认 0，不改成 1 就报 13（验收 10-26 B3b 实录点 ①）
-        from . import stock_units
+def localize_stcrd(account_dir, row: dict, unit: str, location: Optional[str] = None, *, keep_text: bool = False) -> dict:
+    """存货卡片行：单位码查这套账自己的单位表（解析不出留空），仓库用主仓。记录期间主档读得到本单待追加的新品（``stock_units._master``）。
 
-        master = stock_units._master(account_dir, str(row["STKCOD"]).strip())
-        code = str((master or {}).get("QUCOD") or "").strip()
-        if code:
-            row["TQUCOD"] = code
+    物料码定下之后，行上的品名与单位以主档为准（用户 12-18「是票面文字就照主档改」，评估 docs/work/2026-12-18-item-master-text-评估.md）：
+    品名 ``STKDES`` 取这件物料主档当下的品名（本单刚建、还没落盘的取新建时那份）——会计原生采购 / 销售 / 退货行 99%–100% 是主档名
+    （不同的是主档后来改了名，旧单留着录单当时的名）。单位不跟着改：库存行已按主档换算（``stock_units.resolve``）；非库存行原生可以用
+    主档以外的单位（69SINCER 会计录的采购服务行 45% 是这样），照旧按行上单位查单位表，行上没单位才补主档库存单位。主档里没有这个码
+    （只写科目码的直接科目行）照旧写票面。``keep_text``：这一行的品名栏写的是单头说明（调拨 RL 有说明时，原生如此），不换。"""
+    from . import stock_units
+
+    row["TQUCOD"] = unit_code.resolve(account_dir, unit) if unit else ""
+    code = str(row.get("STKCOD") or "").strip()
+    master = stock_units._master(account_dir, code) if code else None
+    if master is not None:
+        stock_unit = str(master.get("QUCOD") or "").strip()
+        if stock_unit and not row["TQUCOD"]:
+            # 行上没单位（ERP 收银小票、非库存的服务）：用这件品主档的库存单位、倍数 1。单位空着 Express 录退货时要人手补选、
+            # 倍数默认 0，不改成 1 就报 13（验收 10-26 B3b 实录点 ①）
+            row["TQUCOD"] = stock_unit
             if not row.get("TFACTOR"):
                 row["TFACTOR"] = 1.0
+        name = str(master.get("STKDES") or "").strip()
+        if name and not keep_text and "STKDES" in row:
+            row["STKDES"] = name
     row["LOCCOD"] = location if location is not None else main_location(account_dir)
     return row

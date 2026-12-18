@@ -217,6 +217,15 @@ class PurchaseLineRoutingTest(unittest.TestCase):
         self.assertEqual((float(rows[2].XUNITPR), float(rows[2].XTRNVAL), float(rows[2].XSALVAL)), (400.0, 400.0, 400.0))
         self.assertEqual({(r.POSOPR or "").strip() for r in rows.values()}, {S.STCRD_POSOPR_PURCHASE})
 
+    def test_a_line_matched_to_an_existing_item_takes_the_master_name(self):
+        """票面品名有错字 / 写法不同，物料码定下（这里是载荷带码）：写进 Express 的品名照主档（用户 12-18）。"""
+        line = {**_item("ดีเชล B7 (ใบกำกับ)", "10", "20", "200", "stock_item"), "code": "OIL01"}
+        res = self._write([line, _item("ค่าขนส่ง", "1", "400", "400", "direct_account")], payload_version=19)
+        self.assertTrue(res.ok, res.error)
+        rows = self._stcrd_by_seq(res.docnum)
+        self.assertEqual(((rows[1].STKCOD or "").strip(), (rows[1].STKDES or "").strip()), ("OIL01", "ดีเซล"))
+        self.assertEqual((rows[2].STKDES or "").strip(), "ค่าขนส่ง")  # 本单新建的那件：新建时定下的品名
+
     def test_mixed_lines_keep_the_payload_order(self):
         """非库存行在前、库存行夹在中间:物理顺序与 SEQNUM 都照载荷顺序,NXTSEQ = 总行数。"""
         res = self._write(
@@ -230,7 +239,9 @@ class PurchaseLineRoutingTest(unittest.TestCase):
         self.assertTrue(res.ok, res.error)
         written = self._rows("STCRD", DOCNUM=res.docnum)
         self.assertEqual([int((r.SEQNUM or "").strip()) for r in written], [1, 2, 3])
-        self.assertEqual([(r.STKDES or "").strip() for r in written], ["ค่าขนส่ง", "ดีเซล", "ค่าบริการ"])
+        # 品名照主档（12-18「物料文字以主档为准」）：两行直接科目行落到同一件「编码 = 科目码」的物料，第三行显示那件物料的主档名
+        # （新建时用的第一行写法），同会计原生 RR
+        self.assertEqual([(r.STKDES or "").strip() for r in written], ["ค่าขนส่ง", "ดีเซล", "ค่าขนส่ง"])
         rows = self._stcrd_by_seq(res.docnum)
         self.assertTrue(S.stcrd_no_stock_impact(rows[1]))
         self.assertFalse(S.stcrd_no_stock_impact(rows[2]))
