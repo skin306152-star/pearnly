@@ -59,6 +59,11 @@ class Base(unittest.TestCase):
         # 识别任务的检查点（④ #12，`execution.work.checkpoint`）：替身按一份 Work 的检查点存在内存里
         self.checkpoints = {}
         self.enterContext(patch("pearnly_core.execution.work.checkpoint", side_effect=self._checkpoint))
+        # 选完公司先问账套（12-18，`express.book_choice`）：默认这家不用问；要问的场景在 `BookFirst` 里给
+        self.book_question = None
+        self.enterContext(patch.object(line_flow, "nowdate", return_value="2026-12-18"))
+        self.enterContext(patch("pearnly_erp_portal.express.book_choice.question",
+                                side_effect=lambda company, day: self.book_question))
 
     def _checkpoint(self, key, state=None, body=None):
         if state is None:
@@ -421,6 +426,117 @@ class Flow(Base):
         unbind.assert_called_once_with("U1")
         sync.assert_called_once_with("U1")
         self.assertEqual(self.replies, [])
+
+
+class BookFirst(Base):
+    """选完公司就问同期几本账套写进哪本（用户 12-18：识别后不再出账套题）；一本 / 已选过 / 跨年各一本不问（`express.book_choice`）。"""
+
+    BOOKS = [{"code": "K1", "name": "69TESTA · S:\\2569\\EXP69\\69TESTA", "short": "69TESTA"},
+             {"code": "K2", "name": "69TESTB · S:\\2569\\EXP69\\69TESTB", "short": "69TESTB"}]
+
+    options, tap = Flow.options, Flow.tap
+
+    def setUp(self):
+        super().setUp()
+        self.companies = ["CO-1"]
+        self.enterContext(patch("pearnly_erp_portal.masters.company.allowed_companies",
+                                side_effect=lambda user=None: list(self.companies)))
+        self.enterContext(patch("frappe.utils.get_url", return_value="https://testerp.pearnly.com"))
+        self.chosen = []
+        self.enterContext(patch("pearnly_erp_portal.express.book_choice.choose",
+                                side_effect=lambda company, key, day: self.chosen.append((company, key, day)) or {"chosen": key}))
+        self.enterContext(patch.object(line_flow, "_options", side_effect=lambda step, payload, user:
+                                       list(payload["books"].items()) if step == "book" else self.options(step, payload, user)))
+        self.roles["buyer"] = {"purchase.write", "integration.read"}
+
+    def say(self, word):
+        handlers.handle({"type": "message", "source": {"userId": "U1"}, "replyToken": "r",
+                         "message": {"type": "text", "text": word}})
+
+    def test_several_books_are_asked_right_after_the_company_and_remembered(self):
+        self.book_question = {"subject": "year:2025-12-21", "options": self.BOOKS}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})       # 只有一家公司：直接到账套
+            self.assertEqual(self.last_text().splitlines(), ["Choose the account set", "1. " + self.BOOKS[0]["name"],
+                                                             "2. " + self.BOOKS[1]["name"]])
+            self.assertEqual([b["label"] for b in self.buttons()], ["1. 69TESTA", "2. 69TESTB", "Cancel"])
+            self.tap(self.buttons()[1])
+            self.assertEqual(self.chosen, [("CO-1", "K2", "2026-12-18")])  # 记进「公司 × 会计年度」那份记忆
+            self.book_question = None                                    # 记住了：之后再看这家不用问
+            self.assertEqual(self.buttons()[0]["label"], "1. From the document")   # 接着问对方
+            self.tap(self.buttons()[2])
+            self.tap(self.buttons()[1])                                  # Unpaid
+        payload = self.sessions["U1"]["payload"]
+        self.assertEqual((payload["book"], payload["party"]), ("K2", "SUP-1"))
+        self.assertTrue(line_flow.ready(payload))
+
+    def test_one_book_or_already_chosen_is_not_asked(self):
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+        self.assertEqual(self.buttons()[0]["label"], "1. From the document")
+        self.assertNotIn("books", self.sessions["U1"]["payload"])
+        self.assertEqual(self.chosen, [])
+
+    def test_an_old_button_or_a_book_not_offered_is_refused(self):
+        self.book_question = {"subject": "year:2025-12-21", "options": self.BOOKS}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.tap({"data": "a=erp&s=book&v=K9"})
+            self.assertEqual(self.last_text(), "This option is no longer current")
+            self.tap({"data": "a=erp&s=party&v=SUP-1"})                # 跳过账套那一步的旧按钮
+            self.assertEqual(self.last_text(), "This option is no longer current")
+        self.assertEqual(self.chosen, [])
+        self.assertNotIn("book", self.sessions["U1"]["payload"])
+
+    def test_a_book_typed_by_its_folder_name_is_chosen_and_one_typed_wrong_asks(self):
+        self.book_question = {"subject": "year:2025-12-21", "options": self.BOOKS}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.say("69testb")                                          # 打账套目录名（不分大小写）＝选这本
+        self.assertEqual(self.chosen, [("CO-1", "K2", "2026-12-18")])
+        self.assertEqual(self.buttons()[0]["label"], "1. From the document")
+
+    def test_typing_a_book_name_at_the_company_step_chooses_that_book(self):
+        """选公司时打的是这家同期几本里某一本的目录名：用户已点名这本，直接记住、不再问（主会话 12-18）。"""
+        self.companies = ["CO-1", "CO-2"]
+        self.book_question = {"subject": "year:2025-12-21", "options": self.BOOKS}
+        rows = [("CO-1", "Alpha", ["CO-1", "69TESTA", "K1", "69TESTB", "K2"]), ("CO-2", "Beta", ["CO-2"])]
+        real = line_flow._searchable
+        with patch.object(line_flow, "_searchable", side_effect=lambda step, payload, user, text:
+                          rows if step == "company" else real(step, payload, user, text)), \
+                patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.say("69TESTA")
+        payload = self.sessions["U1"]["payload"]
+        self.assertEqual((payload["company"], payload["book"]), ("CO-1", "K1"))
+        self.assertEqual(self.chosen, [("CO-1", "K1", "2026-12-18")])
+        self.assertEqual(self.buttons()[0]["label"], "1. From the document")   # 没再问账套
+
+    def test_more_than_twelve_books_are_found_by_typing_not_cut(self):
+        many = [{"code": f"K{i}", "name": f"69BOOK{i:02d}", "short": f"69BOOK{i:02d}"} for i in range(1, 15)]
+        self.book_question = {"subject": "year:2025-12-21", "options": many}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.assertEqual(self.last_text().splitlines(), ["Choose the account set",
+                                                             "Type a word from the account set name to find it"])
+            self.say("69BOOK14")                                         # 第 14 本：不截断，打名称照样选得到
+        self.assertEqual(self.chosen, [("CO-1", "K14", "2026-12-18")])
+
+    def test_without_the_write_right_the_book_is_not_remembered(self):
+        self.book_question = {"subject": "year:2025-12-21", "options": self.BOOKS}
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.roles["buyer"] = {"integration.read"}
+            with self.assertRaises(frappe.ValidationError):
+                line_flow.answer("U1", "buyer", "a=erp&s=book&v=K1", "r")
+        self.assertEqual(self.chosen, [])
 
 
 class Documents(Base):

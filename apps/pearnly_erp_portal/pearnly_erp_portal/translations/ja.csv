@@ -1888,6 +1888,7 @@ Transfer,振込
 Transfer Slip,振込明細
 Tried Computers,試したパソコン
 Type,種別
+Type a word from the account set name to find it,会計データ名の一部を入力して検索
 Type a word from the company name to find it,会社名の一部を入力して検索
 Type a word from the customer name to find it,顧客名の一部を入力して検索
 Type a word from the location name to find it,保管場所名の一部を入力して検索

@@ -2,7 +2,8 @@
 
 点菜单「ซื้อ / ขาย」（或手打 1 / 2 / ซื้อ / ขาย）之后，先问「上传识别 / 手动录入」：手动录入
 直接在 LINE 里打开网页端原生的空白新建页（快捷回复的链接按钮，不再多发消息）；上传识别则依次用
-**LINE 原生快捷回复按钮**问：公司 → 供应商（采购）/ 客户（销售）→ 已付 / 未付 →（已付）付款方式 →
+**LINE 原生快捷回复按钮**问：公司 →（这家今天同期挂了几本账套、这个会计年度没选过时）账套 → 供应商（采购）/ 客户（销售）→
+已付 / 未付 →（已付）付款方式 →
 提示上传 PDF 或图片。每一步末尾都有「取消」。每一行对哪件物料、入不入库、放哪个仓，识别完按行预选、只追问定不了的
 （`line_items`，11-06 按行选物料与库存；以前在这里整批问「服务 / 库存商品」和仓库）。
 
@@ -19,6 +20,7 @@ from urllib.parse import parse_qs, urlencode
 
 import frappe
 from frappe import _
+from frappe.utils import nowdate
 
 from pearnly_core import line, line_session
 from pearnly_core.line_ui import held_files
@@ -199,8 +201,35 @@ def answer(line_user_id, user, data, reply_token):
     elif step == "method":
         payload["payment_method"] = value
     else:
-        payload[{"company": "company", "party": "party"}[step]] = value
+        _take(payload, step, value, user)
     _next(line_user_id, user, payload, reply_token)
+
+
+def _take(payload, step, value, user):
+    """选上公司 / 账套 / 供应商 / 客户（按钮、打序号、打编号命中同一处）。账套选了记进「公司 × 会计年度」那份记忆（`express.book_choice`），
+    识别后按票面日期挑到这个年度时直接用这本、不再问。"""
+    if step == "book":
+        from pearnly_erp_portal.express import book_choice
+
+        if not guard.has(payload["direction"] + ".write", user=user):
+            frappe.throw(_("This account cannot send documents"))
+        book_choice.choose(payload["company"], value, nowdate())
+        payload["book"] = value
+        return
+    payload[step] = value
+
+
+def _prepare_books(payload):
+    """选好公司后看这家今天要不要先问账套（`express.book_choice.question`）：要问就把可选的几本记进会话（之后按会话里的问）；
+    不用问什么都不记（一本、没有、已选过、没接账本）。"""
+    if not payload.get("company") or payload.get("books"):
+        return
+    from pearnly_erp_portal.express import book_choice
+
+    asked = book_choice.question(payload["company"], nowdate())
+    if asked:
+        payload["books"] = {row["code"]: row["name"] for row in asked["options"]}
+        payload["book_short"] = {row["code"]: row.get("short") or row["name"] for row in asked["options"]}
 
 
 def _pending(payload):
@@ -209,6 +238,8 @@ def _pending(payload):
         return "entry"
     if not payload.get("company"):
         return "company"
+    if payload.get("books") and not payload.get("book"):
+        return "book"
     if "party" not in payload:
         return "party"
     if "is_paid" not in payload:
@@ -237,6 +268,7 @@ def ask_again(line_user_id, user):
 
 def _next(line_user_id, user, payload, reply_token, note="", save=True):
     """问下一步；``note``（打字找没找到时的那句）放在问题前面，按钮照这一步原来的给。``save=False``：只重问，不写会话。"""
+    _prepare_books(payload)
     step = _pending(payload)
     if save and step == "upload" and _receive_held(line_user_id, user, payload, reply_token):
         return  # 先发的文件已按这组选择交识别：不再请用户上传（O1）
@@ -249,7 +281,7 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
     options = _options(step, payload, user)
     if step in SEARCHED and len(options) > MAX_CHOICES:
         return _ask_search(reply_token, step, payload, user, note=note)
-    numbered = step in ("company", "party")
+    numbered = step in ("company", "book", "party")
     if step == "entry":
         # 手动录入是链接按钮：点了直接打开网页端原生空白新建页，不回 webhook、不多发消息。
         # 与卡片「编辑」、菜单「盘点」同一个入口：LINE 里未登录时用绑定的 LINE 免密登录。
@@ -261,7 +293,9 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
         return _ask(reply_token, _QUESTIONS[step](payload),
                     [_button(label, urlencode({"a": "erp", "s": step, "v": key})) for key, label in options]
                     + [manual])
-    texts = choice_labels([short_name(label) for _key, label in options]) if numbered else [label for _key, label in options]
+    shorts = (payload.get("book_short") or {}) if step == "book" else {}
+    texts = (choice_labels([shorts.get(key) or short_name(label) for key, label in options]) if numbered
+             else [label for _key, label in options])
     items = [_button(text, urlencode({"a": "erp", "s": step, "v": key})) for text, (key, _label) in zip(texts, options)]
     question = (note + "\n" if note else "") + _QUESTIONS[step](payload)
     if numbered:
@@ -273,13 +307,14 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
 
 # ── 打字找（选项放不下一屏时）────────────────────────────────────────────────────
 
-SEARCHED = ("company", "party")
+SEARCHED = ("company", "book", "party")
 # LINE 选择的统一规则（用户 10-24，Cowork 同）：选项不超过 12 个直接列按钮、不出关键字提示；超过 12 个先请用户打名称关键字
 # （提示里不提编号，整串编号照样认），再在当前公司里找：找到不超过 12 个列序号按钮，超过 12 个请多打几个字，没找到说没找到再问；
 # 当前公司、上次用过的一开始就给按钮。按钮最多 12 个，另加「取消」。
 MAX_RESULTS = MAX_CHOICES
 _SEARCH_PROMPTS = {
     "company": lambda p: _("Type the company name, tax ID or account set to find it"),
+    "book": lambda p: _("Type a word from the account set name to find it"),
     "party": lambda p: (_("Type a word from the supplier name to find it") if p["direction"] == "purchase"
                         else _("Type a word from the customer name to find it")),
     "warehouse": lambda p: _("Type a word from the warehouse name to find it"),
@@ -326,7 +361,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
     index = typed_number(text, len(listed))  # 列着序号时打数字＝点第几个（共用 `line_ui.labels.typed_number`）
     if index is not None:
         # 打序号＝点第几个按钮：同点按钮一样选上（`answer`），下一问的第一行是选中的那家
-        payload[step] = listed[index]
+        _take(payload, step, listed[index], user)
         label = ((payload.pop("offered", None) or {}).get("names") or {}).get(listed[index]) or next(
             (label for key, label in _options(step, payload, user) if key == listed[index]), "")
         if not label and step == "company":
@@ -336,8 +371,10 @@ def search(line_user_id, user, text, reply_token) -> bool:
     rows = _searchable(step, payload, user, str(text or "").strip())
     exact, found = match(rows, text)
     if exact:
-        payload[{"company": "company", "party": "party"}[step]] = exact
+        _take(payload, step, exact, user)
         payload.pop("offered", None)
+        if step == "company":
+            _named_book(payload, text, user)
         # 打税号 / 编号直接命中：下一问的第一行是选中的那家（点按钮的有按钮字可看，打字的没有，11-15 真机）
         _next(line_user_id, user, payload, reply_token, note=next((row[1] for row in rows if row[0] == exact), ""))
         return True
@@ -359,6 +396,16 @@ def search(line_user_id, user, text, reply_token) -> bool:
              for text, (key, _label) in zip(choice_labels([short_name(label) for _key, label in found]), found)]
     _ask(reply_token, "\n".join(lines), items)
     return True
+
+
+def _named_book(payload, text, user):
+    """选公司时打的是这家同期几本里某一本的目录名 / 账套键：用户已经点名了这本，直接当选定记住，不再问（主会话 12-18）。"""
+    _prepare_books(payload)
+    wanted = str(text or "").strip().casefold()
+    hit = [code for code, short in (payload.get("book_short") or {}).items()
+           if wanted and wanted in (code.casefold(), str(short).casefold())]
+    if len(hit) == 1:
+        _take(payload, "book", hit[0], user)
 
 
 def _fold(text) -> str:
@@ -433,6 +480,9 @@ def _searchable(step, payload, user, text):
         from pearnly_erp_portal.masters import company
 
         return company_rows(company.allowed_companies(user))
+    if step == "book":
+        short = payload.get("book_short") or {}
+        return [(code, label, [code, short.get(code) or ""]) for code, label in (payload.get("books") or {}).items()]
     if step == "warehouse":
         # 仓库按名称、手填编号、Express 仓库码、记录号都认（字段同全部仓库搜索框 `search_rules`）；一家公司的仓是有界小表
         from pearnly_erp_portal.masters import search_rules
@@ -464,6 +514,7 @@ def short_name(label) -> str:
 _QUESTIONS = {
     "entry": lambda p: _("Upload a document or enter it manually?"),
     "company": lambda p: _("Choose the company"),
+    "book": lambda p: _("Choose the account set"),
     "party": lambda p: _("Choose the supplier") if p["direction"] == "purchase" else _("Choose the customer"),
     "paid": lambda p: _("Paid or unpaid?"),
     "method": lambda p: _("Choose the payment method"),
@@ -480,6 +531,8 @@ def _options(step, payload, user):
         rows = frappe.get_all("ERP Company", filters={"name": ["in", allowed or [""]]},
                               fields=["name", "company_name", "tax_id", "branch"], order_by="is_default desc, company_name asc")
         return [(row.name, label) for row, label in zip(rows, company_labels(rows))]
+    if step == "book":
+        return list((payload.get("books") or {}).items())
     if step == "party":
         return ([(FROM_DOCUMENT, _("From the document")),
                  (FALLBACK, _(FALLBACK_LABELS[payload["direction"]]))]

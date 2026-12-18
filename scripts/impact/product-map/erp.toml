@@ -639,9 +639,9 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-postback"
 anchor = "line:erp:postback:erp"
-where = "LINE 采购 / 销售录入流程里的选项按钮与取消（a=erp&s=…）"
+where = "LINE 采购 / 销售录入流程里的选项按钮与取消（a=erp&s=…）；选完公司、这家今天同期挂了几本账套且这个会计年度没选过时，紧跟着问写进哪本（s=book，12-18，记进公司 × 会计年度那份记忆，识别后不再问）"
 parts = ["line"]
-tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_cancel_clears_the_choices", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_stale_or_forged_answers_do_not_advance"]
+tests = ["unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_cancel_clears_the_choices", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_stale_or_forged_answers_do_not_advance", "unit:apps/pearnly_erp_portal/pearnly_erp_portal/integrations/test_line_intake.py::test_several_books_are_asked_right_after_the_company_and_remembered", "unit:tests/test_erp_book_choice.py::test_after_choosing_the_document_of_that_year_uses_it_and_is_not_asked_again"]
 
 [[row]]
 id = "erp.line.menu.collection"

@@ -1394,6 +1394,7 @@ Type the company name, tax ID or account set to find it	输入公司名称、税
 Type a word from the supplier name to find it	输入供应商名称关键字查找	พิมพ์คำในชื่อผู้จำหน่ายเพื่อค้นหา	仕入先名の一部を入力して検索
 Type a word from the customer name to find it	输入客户名称关键字查找	พิมพ์คำในชื่อลูกค้าเพื่อค้นหา	顧客名の一部を入力して検索
 Type a word from the warehouse name to find it	输入仓库名称关键字查找	พิมพ์คำในชื่อคลังสินค้าเพื่อค้นหา	倉庫名の一部を入力して検索
+Type a word from the account set name to find it	输入账套名称关键字查找	พิมพ์คำในชื่อชุดบัญชีเพื่อค้นหา	会計データ名の一部を入力して検索
 No match for “{0}”	没有找到「{0}」	ไม่พบ “{0}”	「{0}」は見つかりません
 Found {0}. Tap the number to choose:	找到 {0} 个，请点击序号选择：	พบ {0} รายการ กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件見つかりました。番号をタップして選択してください：
 Too many matches; type a few more letters to narrow it down	匹配结果过多，请输入更多关键字缩小范围	ผลลัพธ์มากเกินไป กรุณาพิมพ์เพิ่มเพื่อจำกัดผลลัพธ์	候補が多すぎます。文字を追加して絞り込んでください
