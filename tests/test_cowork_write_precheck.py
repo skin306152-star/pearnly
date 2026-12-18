@@ -69,7 +69,8 @@ def frappe_stub(calls):
     module.__dict__.update(
         _=lambda text, *a, **k: text, throw=throw, ValidationError=Stop, PermissionError=PermissionError,
         DoesNotExistError=LookupError, clear_messages=lambda: None,
-        db=ns(rollback=lambda: calls.append(("rollback",)), commit=lambda: calls.append(("commit",)),
+        db=ns(rollback=lambda save_point=None: calls.append(("rollback",) + ((save_point,) if save_point else ())),
+              commit=lambda: calls.append(("commit",)), savepoint=lambda name: calls.append(("savepoint", name)),
               get_value=lambda *a, **k: "ABC Co"))
     return module
 
@@ -477,6 +478,17 @@ class LineLedger(unittest.TestCase):
         self.assertNotIn("retarget", [c[0] for c in calls])
         kinds = [c[0] for c in calls]
         self.assertLess(kinds.index("create"), kinds.index("commit"))  # 建了再提交，之后的判定才不撞没提交的写
+
+    def test_when_the_master_cannot_be_made_the_account_set_is_asked_as_before(self):
+        # 代码审查 12-18：本人没有公司写权限 / 主档到上限时建不成——撤回这一步、退回原来那一问，不让 LINE 这一轮整段判不了
+        module, calls = self.load(company="", catalog=self.CATALOG)
+
+        def refuse(connection, key):
+            raise PermissionError(key)
+        sys.modules["pearnly_cowork.companies.service"].create = refuse
+        self.assertEqual(module.line_ticket("h1")["company"], "ticket:h1")
+        self.assertIn(("rollback", module.LINE_LEDGER_SAVEPOINT), calls)
+        self.assertNotIn("commit", [c[0] for c in calls])
 
     def test_an_unattributed_ticket_without_a_chosen_writable_book_is_asked_its_account_set(self):
         # 票上的推送去向不能建主档（目录里那本不可用）：照旧先问写进哪本
