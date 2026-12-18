@@ -867,6 +867,8 @@ Follows the company's account set for the year,跟随公司当年账套
 Form,表
 Formula Diff,公式差额
 Formula Statement Closing,按公式计算的对账单期末余额
+Found {0} departments. Tap the number to choose:,找到 {0} 个部门，请点击序号选择：
+Found {0} items. Tap the number to choose:,找到 {0} 个物料，请点击序号选择：
 Found {0} · new {1} · skipped {2} · upload failed {3},扫描到 {0} · 新文件 {1} · 跳过 {2} · 上传失败 {3}
 Found {0}. Tap the number to choose:,找到 {0} 个账套，请点击序号选择：
 From Express readback,从 Express 回读

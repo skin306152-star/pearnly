@@ -867,6 +867,8 @@ Follows the company's account set for the year,会社のその年の会計デー
 Form,様式
 Formula Diff,計算式差額
 Formula Statement Closing,計算式による明細期末残高
+Found {0} departments. Tap the number to choose:,{0} 件の部門が見つかりました。番号をタップして選択してください：
+Found {0} items. Tap the number to choose:,{0} 件の商品が見つかりました。番号をタップして選択してください：
 Found {0} · new {1} · skipped {2} · upload failed {3},検出 {0} · 新規 {1} · スキップ {2} · アップロード失敗 {3}
 Found {0}. Tap the number to choose:,{0} 件見つかりました。番号をタップして選択してください：
 From Express readback,Express から読み戻し

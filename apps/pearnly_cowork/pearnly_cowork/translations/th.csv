@@ -867,6 +867,8 @@ Follows the company's account set for the year,ตามชุดบัญชี
 Form,แบบ
 Formula Diff,ผลต่างตามสูตร
 Formula Statement Closing,ยอดปลายงวดรายการเดินบัญชีตามสูตร
+Found {0} departments. Tap the number to choose:,พบ {0} แผนก กรุณาแตะหมายเลขเพื่อเลือก:
+Found {0} items. Tap the number to choose:,พบ {0} สินค้า กรุณาแตะหมายเลขเพื่อเลือก:
 Found {0} · new {1} · skipped {2} · upload failed {3},พบ {0} · ใหม่ {1} · ข้าม {2} · อัปโหลดไม่สำเร็จ {3}
 Found {0}. Tap the number to choose:,พบ {0} ชุดบัญชี กรุณาแตะหมายเลขเพื่อเลือก:
 From Express readback,อ่านข้อมูลกลับจาก Express

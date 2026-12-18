@@ -400,7 +400,8 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in found]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
     _save(line_user_id, payload)
-    lines = [_("Found {0}. Tap the number to choose:").format(total)]
+    # 抬头写「找到 N 个部门」（12-17 真机：共用账套那条写成「个账套」，用户同意改）
+    lines = [_("Found {0} departments. Tap the number to choose:").format(total)]
     lines += [f"{index + 1}. {label}" for index, label in enumerate(labels)]
     if more:
         lines.append(_("Too many matches; type a few more letters to narrow it down"))

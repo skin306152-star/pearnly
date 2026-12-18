@@ -147,6 +147,8 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(found[0]["text"], "No match for “{0}”".format("zzz"))
         found = self.items.search(self.payload, "ice")[-1]
         self.assertEqual(found["text"].splitlines()[1:], ["1. ICE01 Ice cube"])
+        # 抬头「找到 N 个物料」，不是账套搜索那一条（12-17 真机同类：部门搜索写成「个账套」，用户 12-18 同意一起改）
+        self.assertEqual(found["text"].splitlines()[0], "Found 1 items. Tap the number to choose:")
         status, nxt = self.tap(found, "1")
         self.assertEqual(self.saved[-1][1][0]["value"], "ICE01")
         self.assertEqual(nxt["text"], "2/2 · Bag")

@@ -1113,6 +1113,8 @@ Type a few letters of the company or account set name to find it	输入公司名
 Last used	上次使用	ที่ใช้ล่าสุด	前回使用
 No account set matches “{0}”	没有找到包含「{0}」的账套	ไม่พบชุดบัญชีที่ตรงกับ “{0}”	「{0}」に一致する会計データがありません
 Found {0}. Tap the number to choose:	找到 {0} 个账套，请点击序号选择：	พบ {0} ชุดบัญชี กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件見つかりました。番号をタップして選択してください：
+Found {0} departments. Tap the number to choose:	找到 {0} 个部门，请点击序号选择：	พบ {0} แผนก กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件の部門が見つかりました。番号をタップして選択してください：
+Found {0} items. Tap the number to choose:	找到 {0} 个物料，请点击序号选择：	พบ {0} สินค้า กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件の商品が見つかりました。番号をタップして選択してください：
 Too many matches; type a few more letters to narrow it down	匹配结果过多，请输入更多关键字缩小范围	ผลลัพธ์มากเกินไป กรุณาพิมพ์เพิ่มเพื่อจำกัดผลลัพธ์	候補が多すぎます。もう少し入力して絞り込んでください
 Type a word from the inventory account group name to find it	输入存货科目组名称关键字查找	พิมพ์คำในชื่อกลุ่มบัญชีสินค้าคงเหลือเพื่อค้นหา	在庫勘定グループ名の一部を入力して検索
 No match for “{0}”	没有找到「{0}」	ไม่พบ “{0}”	「{0}」は見つかりません

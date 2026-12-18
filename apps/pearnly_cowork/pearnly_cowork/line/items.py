@@ -249,7 +249,8 @@ def search(payload, text) -> list | None:
     asking["offered"] = [row["code"] for row in options]
     asking["offered_labels"] = [_option_label(row) for row in options]
     # 抬头写找到的总数：只多取了一件（12 + 1）、不知道总数时写「12+」
-    lines = [_("Found {0}. Tap the number to choose:").format(f"{len(options)}+" if more else len(options))]
+    # 抬头「找到 N 个物料」（用户 12-18 同意；原来借用账套搜索那条写成「个账套」）
+    lines = [_("Found {0} items. Tap the number to choose:").format(f"{len(options)}+" if more else len(options))]
     lines += [f"{index}. {label}" for index, label in enumerate(asking["offered_labels"], 1)]
     if more:
         lines.append(_("Too many matches; type a few more letters to narrow it down"))
