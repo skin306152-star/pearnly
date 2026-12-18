@@ -197,7 +197,7 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
 
         subject, name = party_key(found["fields"], "purchase")
         if subject:
-            items.append({"kind": DIRECTION, "subject": subject, "label": name,
+            items.append({"kind": DIRECTION, "subject": subject, "label": name, "drives": True,
                           "options": [{"code": code} for code in ("purchase", "expense", "sales")]})
         return _with_menu(_with_menu({**out, "state": card.CHECK, "items": items}, menu), dialog)
     goods = _goods_item(doc, loaded, found, decision, kind, posting_from, today)
@@ -698,7 +698,7 @@ def check(company, doc_ids, hint=None, assume=None) -> dict:
         if asked and not any(item.get("kind") == DIRECTION for item in found.get("items") or ()):
             # 方向是这次的暂答：题照旧留在卡上（还没交，不当已定），按它判出来的项排在后面
             found["items"] = [{"kind": DIRECTION, "subject": str(asked["subject"]), "label": str(found.get("party") or ""),
-                               "options": [{"code": code} for code in ("purchase", "expense", "sales")]},
+                               "drives": True, "options": [{"code": code} for code in ("purchase", "expense", "sales")]},
                               *(found.get("items") or [])]
         documents.append(found)
     title = frappe.db.get_value("Cowork Company", company, "title") if company else ""

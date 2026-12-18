@@ -403,7 +403,8 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     # 没人定过的行按这张票写进的那本账套现算（主档后到也认上）；账套主档还不能当准、又有认不出的行：等读回，不当「没有」提新建
     waiting = line_items.refresh(doc)
     slip = _slip_item(company, doc, result)
-    asked = [*intake_items(company, doc, result), *slip]
+    # 记录自己的题都是源题（`contracts` 的 ``drives``）：定了才判得出 Express 那侧的项，CC 引导卡点了就按暂答再判（车 2）
+    asked = [{**item, "drives": True} for item in (*intake_items(company, doc, result), *slip)]
     # 卡上的暂答（CC 引导卡点了还没交，`precheck.assumed`）：记录自己的题照上面按原记录出（还是题，不当已定），暂答只放到内存里的记录上
     # 交 Express 那侧判，定了才判得出的项（科目、对方、存货对照……）这次一并回（车 2，12-18）
     given, assumed_keys = assume_on(company, doc, write_precheck.assumed(doc_id)) if judged else (None, set())
