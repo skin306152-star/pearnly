@@ -348,6 +348,8 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
                 _show_card(line_user_id, payload, _service().card(payload["name"]), reply_token)
         elif step == "company":
             _type_company(line_user_id, payload, typed, reply_token)
+        elif step == "book" and len(payload.get("books") or {}) > MAX_CHOICES:
+            _type_book(line_user_id, payload, typed, reply_token)
         elif step == "day":
             _type_day(line_user_id, payload, typed, reply_token)
         elif step == "pick":
@@ -379,7 +381,8 @@ def _numbered(payload, step) -> list:
         rows = list(payload.get("companies") or {})
         return rows if len(rows) <= MAX_CHOICES else []
     if step == "book":
-        return list(payload.get("books") or {})
+        rows = list(payload.get("books") or {})
+        return rows if len(rows) <= MAX_CHOICES else []  # 放不下改打字找时没有序号（找出来的那份在上面 ``numbered``）
     if step == "menu":
         return list(payload.get("menus") or {})
     if step in ("customer", "method"):
@@ -429,7 +432,7 @@ def _after_company(line_user_id, payload, reply_token, note="", day_note=""):
     payload.pop("periods", None)
     asked = service.book_options(payload["company"], payload.get("day"))
     if asked:
-        rows = asked["options"][:MAX_CHOICES]
+        rows = asked["options"]  # 不截断：放不下 12 个就请打字找（`_ask_book`，主会话 12-18）
         payload.update(step="book", books={row["code"]: row["name"] for row in rows},
                        book_short={row["code"]: row.get("short") or row["name"] for row in rows})
         _save(line_user_id, payload)
@@ -484,6 +487,9 @@ def _type_day(line_user_id, payload, typed, reply_token):
 def _ask_book(reply_token, payload, note=""):
     """同名的副本与真账只有位置不同：列表写全「名称 · 位置」，按钮放序号与短名（账套目录名，撞了带年度；`service._with_short`）。"""
     rows = list(payload["books"].items())
+    if len(rows) > MAX_CHOICES:
+        return _ask(reply_token, "\n".join(filter(None, (note, _("Choose the account set"),
+                                                         _("Type a word from the account set name to find it")))))
     short = payload.get("book_short") or {}
     labels = choice_labels([short.get(key) or label for key, label in rows])
     _ask(reply_token, "\n".join([note] * bool(note) + [_("Choose the account set")] + [f"{index}. {label}" for index, (_key, label)
@@ -491,10 +497,33 @@ def _ask_book(reply_token, payload, note=""):
          [_button(text, _data("book", key)) for text, (key, _label) in zip(labels, rows)])
 
 
+def _type_book(line_user_id, payload, typed, reply_token):
+    """账套多于 12 本时打名称里的字找（同选公司 `_type_company`、LINE 采购 / 销售选账套）：目录名 / 账套键整串命中或只找到一本就选上。"""
+    from pearnly_erp_portal.integrations import line_flow
+
+    short = payload.get("book_short") or {}
+    labels = payload["books"]
+    exact, found = line_flow.match([(code, label, [code, short.get(code) or ""]) for code, label in labels.items()], typed)
+    if exact:
+        return _answer_book(line_user_id, payload, exact, reply_token)
+    if len(found) == 1:
+        return _answer_book(line_user_id, payload, found[0][0], reply_token)
+    if not found:
+        return _ask_book(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
+    total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
+    payload["numbered"] = {"step": "book", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
+    _save(line_user_id, payload)
+    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]
+                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
+                                + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
+         [_button(text, _data("book", key)) for text, (key, _label) in zip(choice_labels([short.get(key) or label for key, label in found]), found)])
+
+
 def _answer_book(line_user_id, payload, value, reply_token):
     if value not in (payload.get("books") or {}):
         return _text(reply_token, _("This option is no longer current"))
     _service().choose_book(payload["company"], value, payload.get("day"))
+    payload.pop("numbered", None)
     _after_company(line_user_id, payload, reply_token)
 
 

@@ -1550,6 +1550,36 @@ class DayStep(Base, T.TwoBooks):
         self.assertNotIn("No match", self.last_text())  # 认对了的日期：问客户那一步不带「没找到」
 
 
+class BookSearch(Base, T.TwoBooks):
+    """同期超过 12 本（主会话 12-18）：不再悄悄只列前 12 本，改请打名称找（同选公司、LINE 采购 / 销售选账套）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.books = [dict(T.TEST26, key=f"{index:02d}" * 20, label=f"BK{index:02d}",
+                           path=rf"S:\2569\EXP69\BK{index:02d}") for index in range(1, 15)]
+
+    def test_more_than_twelve_books_are_found_by_typing(self):
+        self.tap("a=col&s=start")
+        self.assertEqual(self.step(), "book")
+        self.assertEqual(len(self.payload()["books"]), 14)                 # 不截断
+        self.assertIn("Type a word from the account set name to find it", self.last_text())
+        self.assertEqual([item["label"] for item in self.buttons()], ["Cancel"])
+        self.type("1")                                                       # 没列序号：不当第几本
+        self.assertEqual(self.step(), "book")
+        self.type("BK1")                                                     # BK10–BK14 都含：列出来按序号点
+        self.assertIn("Found 5. Tap the number to choose:", self.last_text())
+        self.type("5")
+        self.assertEqual(self.step(), "customer")
+        SESSIONS.clear()
+        self.tap("a=col&s=start")
+        self.assertEqual(self.step(), "customer")                           # 记住了
+
+    def test_a_folder_name_typed_in_full_is_chosen_at_once(self):
+        self.tap("a=col&s=start")
+        self.type("bk14")
+        self.assertEqual(self.step(), "customer")
+
+
 class BookButtons(Base, T.TwoBooks):
     def test_books_in_different_folders_show_the_folder_name(self):
         self.books = [T.TEST26, dict(T.TEST26, key="e" * 40, path=r"\\Accserver\d$\ACCOUNT\69EXP\TEST2", label="TEST")]
