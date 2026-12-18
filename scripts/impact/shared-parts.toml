@@ -229,6 +229,14 @@ search = ["apps/**/*.py"]
 entries = ["erp.line.chat", "cowork.line.chat", "dms.line.chat"]
 
 [[part]]
+id = "line-more"
+name = "LINE 一次回复放不下时翻页（「还有 N 张」+【继续】，点了用那次的回复令牌放下一页，不推送；ERP、Cowork 识别后出卡，主会话 12-03 / 用户 12-18）"
+paths = ["apps/pearnly_core/pearnly_core/line_ui/more.py"]
+markers = ["pearnly_core.line_ui import more", "line_ui.more"]
+search = ["apps/**/*.py"]
+entries = ["erp.line.item-questions", "erp.line.precheck-questions", "cowork.line.item-questions", "cowork.line.precheck-questions"]
+
+[[part]]
 id = "line-receipt"
 name = "LINE 等结果的回执（先三个点，结果落库时用这次的回复令牌回结果，等不到回兜底；ERP、Cowork 的 LINE 保存 / 收款 / 正在读取，用户 11-22；DMS 的识别、查重、写入、订车、查询读取，11-23）"
 paths = ["apps/pearnly_core/pearnly_core/line_ui/receipt.py"]

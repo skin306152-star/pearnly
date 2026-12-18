@@ -363,6 +363,22 @@ def flush(*, retry_key: str = "") -> bool:
         frappe.local.pearnly_line_batch = current
 
 
+def _in_chunks(to: str, messages: list, reply_token: str = "", retry_key: str = "") -> bool:
+    """超过一次请求上限（5 个消息对象）的：每 5 条一次请求，令牌只给第一次（被拒 / 不确定转推送，同 `reply_or_push`），其余推送；
+    去重键只给最后一次。全仓「超 5 条拆开发」只在这里与 :func:`flush`（产品不再各写一份，12-18）。这是兜底：出卡的入口一次放不下时
+    已翻页（共用翻页件「还有 N 张」+【继续】），正常不会走到这里的推送。"""
+    ok = True
+    for start in range(0, len(messages), _BATCH_LIMIT):
+        chunk = messages[start:start + _BATCH_LIMIT]
+        key = retry_key if start + _BATCH_LIMIT >= len(messages) else ""
+        if start == 0 and reply_token:
+            sent = reply_or_push(to, chunk, reply_token, retry_key=key)
+        else:
+            sent = push(to, chunk, retry_key=key)
+        ok = sent and ok
+    return ok
+
+
 def reply(reply_token: str, messages: list) -> bool:
     """用 reply token 回复（免费、一次有效、60 秒内）。"""
     if not reply_token:
@@ -421,6 +437,8 @@ def push(to: str, messages: list, *, retry_key: str = "") -> bool:
         current["messages"].extend(messages)
         # 回执类要真实结果（台账按它记"已送达"），当场连同已攒的一起发
         return flush(retry_key=retry_key) if retry_key else True
+    if len(messages) > _BATCH_LIMIT:
+        return _in_chunks(to, messages, "", retry_key)
     _lane_sent(to)
     if mirroring():
         return _mirror("push", to, messages)
@@ -480,6 +498,8 @@ def reply_or_push(to: str, messages: list, reply_token: str = "", *,
         return flush(retry_key=retry_key) if retry_key else True
     if not reply_token:
         return push(to, messages, retry_key=retry_key)
+    if len(messages) > _BATCH_LIMIT:
+        return _in_chunks(to, messages, reply_token, retry_key)
     ok, status, _why = _post_reply(reply_token, messages)
     if ok:
         return True

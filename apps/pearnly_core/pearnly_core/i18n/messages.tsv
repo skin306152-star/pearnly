@@ -1267,3 +1267,5 @@ This document has {0} items to select	这张票有 {0} 项需要选择	เอก
 Allow negative stock	允许负库存	อนุญาตให้สินค้าติดลบ	マイナス在庫を許可	express.item.negallow
 Yes	是	ใช่	はい	express.item.negallow.yes
 No	否	ไม่ใช่	いいえ	express.item.negallow.no
+{0} more documents	还有 {0} 张	เหลืออีก {0} ฉบับ	残り {0} 件	line.queue.more
+Continue	继续	ดำเนินการต่อ	続ける	

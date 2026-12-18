@@ -1088,7 +1088,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-postback"
 anchor = "line:cowork:postback:cowork_item"
-where = "LINE 识别后、出卡之前按行追问存货对照（全部新建存货 / 全部记费用 / 逐项选择 / 选已有存货 / 取消，a=cowork_item&v=…，11-06）；多仓账套接着问一次仓（v=loc，11-08）。11-19 起卡片最后才发：答完不回「已保存」，接着问写账前置判定剩下的题（a=precheck）再出卡，卡上列答过的结果；取消 = 卡片「取消」"
+where = "LINE 识别后、出卡之前按行追问存货对照（全部新建存货 / 全部记费用 / 逐项选择 / 选已有存货 / 取消，a=cowork_item&v=…，11-06）；多仓账套接着问一次仓（v=loc，11-08）。一次回复放不下的卡翻页：「还有 N 张」+【继续】（v=more&n=剩余张数，12-18，同 ERP，不推送）；有题在等答时不出【继续】，点旧的回已失效并重带题。11-19 起卡片最后才发：答完不回「已保存」，接着问写账前置判定剩下的题（a=precheck）再出卡，卡上列答过的结果；取消 = 卡片「取消」"
 parts = ["line", "express-rules"]
 tests = ["unit:tests/test_cowork_line_items.py::test_a_card_gets_one_question_listing_the_new_items_and_a_document_without_rows_is_not_asked", "unit:tests/test_cowork_line_items.py::test_one_by_one_with_a_typed_search_and_stale_buttons", "unit:tests/test_cowork_line_intake.py::test_item_buttons_and_words_go_to_the_item_questions_first", "unit:tests/test_cowork_line_items.py::test_a_multi_warehouse_book_asks_the_warehouse_once_after_the_lines", "unit:tests/test_cowork_line_items.py::test_one_by_one_reaches_the_warehouse_question_last", "unit:tests/test_cowork_line_ask.py::test_item_questions_come_first_then_the_rest_then_one_card", "unit:tests/test_cowork_line_ask.py::test_cancel_in_the_item_question_drops_the_document_too"]
 

@@ -18,7 +18,7 @@ ERP 这一格要先把这家公司的「接 Express」关掉（识别后不去�
 格：① 同一个人同时发 10 张（ERP 途中点第一张卡上的「取消」）：10 条收单、10 个计费参考号各一次、10 张卡、收单按发送序、
 没有「Could not store」、没有 failed 事件、推送 0；② 重投同一事件：不多一条、不多扣；③ 两个人同时各发 10 张：各自同 ①；
 ④（只在有道的源码上）线程死在半路：没回复过的那条推一次「请稍后重试」、回复过的不推，后面排着的由扫描接走、只处理一次；
-⑤（ERP）会话停在等转账凭证，凭证图与【取消】同时到：会话保持已取消、刚存的凭证删掉（第二期 L8）。⑥（12-16 连点）同一个人
+⑦（Cowork，12-18）一份原件识别出 7 张（仅识别）：按页回、点【继续】出完，7 张卡、每次 ≤5 条、推送 0。⑤（ERP）会话停在等转账凭证，凭证图与【取消】同时到：会话保持已取消、刚存的凭证删掉（第二期 L8）。⑥（12-16 连点）同一个人
 2.1 / 2.2 秒间隔连点同一个按钮三下只回第一下、隔 20 秒再点照常回，0.8 秒双击另一个按钮只回一次（同 ① 的同时 10 张都收下）。① 另记跑格期间新增的
 「识别完出题撞了、降级直接出卡」错误日志（第二期 L6），应为 0。DMS 身份证 × 手机号（第二期）实验栈上没有 DMS 站点，只有离线单测。
 """
@@ -104,6 +104,7 @@ class Lab:
         self.ocr_slots = threading.BoundedSemaphore(2)
         self.ocr_threads, self.events_sent, self.reply_tokens, self.accounts = [], {}, {}, {}
         self.jobs, self.people = set(), {}
+        self.records_per_file = 1  # Cowork 假识别一份原件出几张票（格 7 翻页：一个 PDF 出 7 张）
 
     # ── 替身 ────────────────────────────────────────────────────────────────
     def patches(self, stack):
@@ -203,7 +204,8 @@ class Lab:
         def done():
             with self.ocr_slots:
                 time.sleep(random.uniform(1, 3))
-                cw_intake.announce(source, "saved", ["lanelab-record-" + key])
+                cw_intake.announce(source, "saved", ["lanelab-record-" + key] + [
+                    f"lanelab-record-{key}-{index}" for index in range(1, self.records_per_file)])
 
         self.background(done, frappe.session.user)
         return {"state": "queued"}
@@ -656,6 +658,42 @@ def repeat_cell(lab, line_user, data, gaps, expect):
             "ok": answered == list(expect) and statuses == wanted}
 
 
+def _continue_data(message) -> str:
+    for item in (message.get("quickReply") or {}).get("items") or ():
+        data = (item.get("action") or {}).get("data") or ""
+        if "v=more" in data:
+            return data
+    return ""
+
+
+def paging_cell(lab, line_user, records=7):
+    """格 7（Cowork，12-18 不推送）：一份原件识别出 7 张票（「仅识别」）：第一页用上传那次的令牌回、≤5 条，末条「还有 N 张」+【继续】；
+    点【继续】用那次点击的令牌出下一页，直到出完。7 张卡都到、每次回复 ≤5 条、推送 0。"""
+    lab.records_per_file = records
+    try:
+        lab.burst([line_user], 1)
+        lab.settle()
+    finally:
+        lab.records_per_file = 1
+    taps = []
+    for _page in range(records):  # 最多点这么多下（防死循环）
+        mine = [o for o in lab.rec.out if o.get("kind") == "reply" and o.get("token") in lab.tokens_of(line_user)]
+        data = _continue_data(mine[-1]["messages"][-1]) if mine and mine[-1]["messages"] else ""
+        if not data:
+            break
+        tap = tap_event(lab, line_user, data)
+        taps.append(data)
+        lab.deliver([tap])
+        lab.settle()
+    outs = [o for o in lab.rec.out if o.get("kind") in ("reply", "push")
+            and (o.get("to") == line_user or o.get("token") in lab.tokens_of(line_user))]
+    cards = sum(m.get("type") == "flex" for o in outs for m in o["messages"])
+    pushes = sum(o["kind"] == "push" for o in outs)
+    sizes = [len(o["messages"]) for o in outs]
+    return {"cards": cards, "pushes": pushes, "sizes": sizes, "taps": taps,
+            "ok": cards == records and pushes == 0 and bool(taps) and max(sizes or [0]) <= 5}
+
+
 def main(argv):
     results = run(argv)
     print("RESULT " + json.dumps(results, ensure_ascii=False, default=str))
@@ -670,7 +708,7 @@ def run(argv) -> dict:
     results = {}
     with ExitStack() as stack:
         lab.patches(stack)
-        users = ["Ulanelab" + secrets.token_hex(12) for _ in range(5)]
+        users = ["Ulanelab" + secrets.token_hex(12) for _ in range(6)]
         try:
             for line_user in users:
                 lab.prepare(line_user)
@@ -714,6 +752,9 @@ def run(argv) -> dict:
                                     "ok": all(r["ok"] for r in two.values())}
             if product == "erp":
                 results["voucher_vs_cancel"] = voucher_cancel_cell(lab, users[4])
+            else:
+                # 格 7（12-18）：一份原件识别出 7 张，翻页出完、不推送
+                results["paging"] = paging_cell(lab, users[5])
             # 格 6（12-16）：连点同一个按钮——2.1 / 2.2 秒内三下只回第一下，隔 20 秒再点照常回；取消 0.8 秒双击只回一次
             menu = "a=col&s=start" if product == "erp" else "a=work"
             results["repeat_taps"] = repeat_cell(lab, users[4], menu, [2.1, 2.2, 20], [True, False, False, True])

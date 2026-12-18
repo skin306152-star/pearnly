@@ -12,11 +12,13 @@
    归不上公司主档的票，判定先问「写进哪本账套」（选了按那本建 / 认主档），再问剩下的；一本可选的都没有只回一句事实、不出卡；
 3. 出卡（`line.cards`，保存 / 编辑 / 取消），卡上列答过的结果。
 
-「仅识别」的票、没有题的票直接出卡。一批几张逐张问完、逐张出卡；答题中又来新票排在后面，答案只记给当前这一张，不串单。
+「仅识别」的票、没有题的票直接出卡（「仅识别」的也进同一个排队，标 ``plain``、不问题，好按页出）。一批几张逐张问完、逐张出卡；答题中又来新票排在后面，答案只记给当前这一张，不串单。
 提问里点「取消」= 卡片「取消」（`line.save.drop` → `card_save.cancel`），回「已取消」，接着问排着的下一张。
 进度存在本人的 LINE 会话里（与上传前的选择同一个会话、30 分钟，键 :data:`TICKETS` 与两个出题器各自的键）；过期后旧按钮无效、不出卡
 （票照常在网页列表里）。判定出错的票不问，直接出卡（卡上保存照现有兜底停下回原因）。
-LINE 一次回复最多 5 条：前 5 条用回复令牌，其余推送。
+LINE 一次回复最多 5 条：排着的卡放到这一页放不下就停，最后一条是「还有 N 张」+【继续】（共用 `pearnly_core.line_ui.more`，同 ERP），
+点了用那次点击的回复令牌放下一页，不走计费推送（12-18 用户「按不产生额度做，尽量做成触发式」）。有题在等答时停在题上、题是最后一条，
+不出【继续】，排着的等答完再出；这时点旧的【继续】回「此选项已失效」并重带这道题。
 科目表还在读（12-03 E11-B：判定是「等电脑读科目表」时原来整张跳过出题、直接出卡）：问完时出题器交回 ``waiting``，先说那句原因（产品
 已翻好的「正在读取…」）、不出卡，挂在这条连接读完上（`line_receipt.watch`，主题同 `line.save`）；读完接着问剩下的题再出卡。每张只等
 一次；没被叫醒的，这个人下次在 LINE 里有动作时放出来照出卡（:data:`READ_FALLBACK`）。
@@ -29,6 +31,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
+from pearnly_core.line_ui import more as line_more
 from pearnly_core.write_precheck import line_ask
 
 from pearnly_cowork.line import flow, items
@@ -37,7 +40,8 @@ TICKETS = "tickets"
 READ_FALLBACK = 90  # 等科目表等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 STEP = "a=precheck"  # 共用出题器的按钮（= ``line_ask.ACTION``；字面量：产品地图按它认入口）
 PARTY, ITEMS, PRECHECK = "party", "items", "precheck"  # 当前这一张问到哪一段
-REPLY_MAX = 5
+CARD_MOST = 2  # 一张票一次最多出几条：写不进又没得选时先一句原因再卡（:func:`_card`）；翻页按它给下一张预留
+MORE = "more"  # 「还有 N 张」的【继续】（a=cowork_item&v=more&n=剩余张数，:func:`_more`）
 
 
 def is_step(data) -> bool:
@@ -121,11 +125,23 @@ def read_done(line_user_id, name):
 
 
 def send(line_user_id, messages, reply_token=""):
+    """回给这个人：出卡已按一次回复 5 条翻页（:func:`_run`）；万一超出，由共用层每 5 条一次请求兜底（`pearnly_core.line`）。"""
     if not messages:
         return
-    line.reply_or_push(line_user_id, messages[:REPLY_MAX], reply_token)
-    for start in range(REPLY_MAX, len(messages), REPLY_MAX):
-        line.push(line_user_id, messages[start:start + REPLY_MAX])
+    line.reply_or_push(line_user_id, messages, reply_token)
+
+
+def _is_more(data) -> bool:
+    from urllib.parse import parse_qs
+
+    return items.is_step(data) and (parse_qs(data or "").get("v") or [""])[0] == MORE
+
+
+def _more(count) -> dict:
+    """「还有 N 张」+【继续】（共用件）。n：还剩几张，每页的数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane`）。"""
+    from urllib.parse import urlencode
+
+    return line_more.message(count, urlencode({"a": items.ACTION, "v": MORE, "n": count}))
 
 
 def _prompted(state, messages) -> list:
@@ -285,7 +301,12 @@ def _settle(payload, outcome, messages) -> bool:
 
 
 def _start(payload, ticket, messages) -> bool:
-    """开始问一张：先问账套组与对方档，再按行追问，没有再问写账前置判定。回这一张是不是在等答。"""
+    """开始问一张：先问账套组与对方档，再按行追问，没有再问写账前置判定。回这一张是不是在等答。「仅识别」的直接出卡。"""
+    if ticket.get("plain"):
+        from pearnly_cowork.line import cards
+
+        messages.extend(cards.previews([ticket["name"]], ticket["card"]))
+        return False
     return _party(payload, ticket, messages) or _rest(payload, ticket, messages)
 
 
@@ -307,13 +328,17 @@ def _rest(payload, ticket, messages) -> bool:
 
 
 def _run(payload, messages) -> list:
-    """当前没有在问的：排着的票逐张开始，有题的出第一题、停在这一张；没题的直接出卡。"""
+    """当前没有在问的：排着的票逐张开始，有题的出第一题、停在这一张；没题的直接出卡。这一页放不下下一张（给它留
+    :data:`CARD_MOST` 条、再给【继续】留一条）就停，末尾接「还有 N 张」+【继续】。"""
     state = _state(payload)
     _release(payload)  # 等科目表等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if not state.get("current"):
         line_ask.stop(payload)  # 不该有残留的提问（例如上一张出错时）
         payload.pop(items.ASKING, None)
     while not state.get("current") and state["queue"]:
+        if line_more.full(messages, CARD_MOST):
+            messages.append(_more(len(state["queue"])))
+            break
         if _start(payload, state["queue"].pop(0), messages):  # loop-query: 一次上传的几张票，有题即停、逐张出卡
             break
     return _prompted(state, messages)
@@ -346,13 +371,15 @@ def arrive(line_user_id, records, pending) -> list:
     from pearnly_cowork.line import cards
 
     card = {key: pending.get(key) for key in ("direction", "target", "mode")}
-    if not pending.get("push"):
-        return cards.previews(records, card)
+    plain = not pending.get("push")
+    if plain and len(records) <= line_more.LIMIT and not _queued(line_user_id):
+        return cards.previews(records, card)  # 「仅识别」一次放得下、前面也没排着的：直接出卡，不动会话
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         state = _state(payload)
         state["to"] = line_user_id
-        state["queue"].extend({"name": name, "card": card, "answers": []} for name in records)
+        state["queue"].extend({"name": name, "card": card, "answers": [], **({"plain": True} if plain else {})}
+                              for name in records)
         seen = _names(state)
         # 正在问别的：新票排在后面，这次只重带当前这道题（按钮还在最后一条上）
         messages = [] if state.get("current") else _run(payload, [])
@@ -360,6 +387,12 @@ def arrive(line_user_id, records, pending) -> list:
         messages = _prompted(state, messages)
         flow.keep(line_user_id, payload)
     return messages
+
+
+def _queued(line_user_id) -> bool:
+    """这个人此刻有没有在问的或排着的票（有就排在后面，按页出）。"""
+    state = flow.choices(line_user_id).get(TICKETS) or {}
+    return bool(state.get("current") or state.get("queue"))
 
 
 def touch(line_user_id):
@@ -382,6 +415,10 @@ def step(line_user_id, data, reply_token):
         messages = []
         if line_ask.is_step(data):
             _settle(payload, line_ask.postback(payload, data), messages)
+        elif _is_more(data):
+            # 「还有 N 张」的【继续】：没有在问的、还有排着的，下面 `_run` 放下一页；有题在等答（重带这道题）、已放完、会话过期都已失效
+            if ticket or not state["queue"]:
+                messages.append({"type": "text", "text": _("This option is no longer current")})
         elif ticket and ticket.get("stage") == ITEMS:
             _items_answer(payload, state, ticket, data, messages)
         else:
