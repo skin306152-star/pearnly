@@ -781,6 +781,7 @@ covers = [
   "frontend/assistant/src/components/pending.tsx",
   "frontend/assistant/src/components/company-picker.tsx",
   "frontend/assistant/src/lib/companies.ts",
+  "frontend/assistant/src/lib/folder-value.ts",
   "frontend/assistant/src/lib/company-panel.ts",
   "frontend/assistant/src/lib/conversation-ledger.ts",
   "frontend/assistant/src/components/period-chip.tsx",
@@ -1788,6 +1789,7 @@ datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
   "frontend/assistant/src/components/scheduled-tasks.tsx",
+  "frontend/assistant/src/lib/task-folder-pick.ts",
   "apps/pearnly_cowork/pearnly_cowork/folder_intake/api.py",
   "frontend/assistant/src/components/mrerp-login.tsx",
   "frontend/assistant/src/components/mrerp-connect.tsx",

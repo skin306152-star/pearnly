@@ -1120,7 +1120,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
           >
             <span className="flex min-w-0 flex-wrap gap-(--cc-space-8)">
               <Select value={folder} disabled={!enabled || !folders.length} options={folders} onChange={chooseFolder}
-                title={folders.find((f) => f.value === folder)?.label} className="min-w-0 flex-1 basis-48" />
+                title={folders.find((f) => f.value === folder)?.label} className="min-w-0 flex-1" />
               {pickHere && (
                 <button type="button" className="cc-btn" data-slot="cc-task-choose-folder" disabled={picking || busy} onClick={() => void chooseOnComputer()}>
                   {picking ? <LoaderIcon className="cc-spinner" /> : <FolderIcon />}

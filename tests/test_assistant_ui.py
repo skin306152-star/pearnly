@@ -423,7 +423,7 @@ class ScheduledTaskPageTests(unittest.TestCase):
         self.assertIn('tr("cowork.folder.field.remind")', page)
         self.assertIn("remind: remind ? 1 : 0", page)
         self.assertIn(
-            'hint={folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint)}',
+            '(folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint))}',
             page,
         )
         # 词条走 Cowork 术语表（folder_intake.api.terms 的 cowork.folder. 前缀），不进前端词条

@@ -12,6 +12,7 @@
 
 import type { DesktopMember, FolderBinding, PickResult } from "@/lib/desktop";
 import { folderValue } from "@/lib/folder-value";
+import { withReport } from "@/lib/caught";
 
 export type PickRoot = { id: string; label: string; folders?: string[] };
 export type PickReader = { connection: string; reader?: string; label: string; adapter?: string; roots?: PickRoot[] };
@@ -75,7 +76,8 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /** 重取一次选项并对上绑定。 */
 export async function confirmPicked(binding: FolderBinding, deps: Pick<Deps, "reload" | "many">): Promise<Matched | null> {
-  const readers = await deps.reload().catch(() => null);
+  // 取不到选项（断网等）当作还没认：报给错误上报，这一格照旧提示、保存前再确认
+  const readers = await deps.reload().catch(withReport(() => null, "task-folder-pick"));
   if (!readers) return null;
   return matchPicked(binding, readers, deps.many?.(readers) ?? false);
 }
