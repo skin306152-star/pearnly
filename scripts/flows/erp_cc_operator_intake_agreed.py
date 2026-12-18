@@ -82,7 +82,7 @@ def steps(params, camera_code=None):
          " pages.push({q: qn, options: [...d.querySelectorAll('[data-slot=\"cc-askq-option\"]')].map(o=>({text: o.innerText.trim(), "
          "  checked: o.getAttribute('aria-checked')==='true'||o.hasAttribute('data-checked'), badge: !!o.querySelector('[data-slot=\"badge\"]')}))}); "
          " const next=[...d.querySelectorAll('[data-slot=\"cc-askq-pager\"] button')].pop(); if(!next||next.disabled||next.dataset.slot==='cc-askq-original') break; "
-         " next.click(); await until(()=>(c()?.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==qn,40); await sleep(300); }} "
+         " next.click(); await until(()=>(c()?.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==qn,40); await sleep(300); } "
          "return {pages};"},
         {"name": "不点卡片先写入", "js": _plan(tag)},
         # 只答物料题（卡片 / LINE 记答案的同一个接口），付款不点
