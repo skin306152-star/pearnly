@@ -602,6 +602,11 @@ const BOOK = "be4d2124c58bf1504d40950fa1f457d2ec986ebb";
 assert.equal(optionLabel("account_set", { code: BOOK, name: "9.บริษัท Pearnly จำกัด · \\\\accserver\\d$\\ACCOUNT\\69EXP\\TEST" }), "9.บริษัท Pearnly จำกัด · \\\\accserver\\d$\\ACCOUNT\\69EXP\\TEST");
 assert.ok(!optionLabel("current_book", { code: BOOK, name: "T.8" }).includes(BOOK));
 assert.ok(!optionLabel("account_set", { code: BOOK, name: "" }).includes(BOOK));
+// 名称里已带编码的照原样（12-17 真机：待处理卡部门题「01 01 · …」）；「不记部门」由服务端给名称，不露 __none__
+assert.equal(optionLabel("department", { code: "01", name: "01 · ขายหน้าลาน" }), "01 · ขายหน้าลาน");
+assert.equal(optionLabel("stock_group", { code: "1", name: "1 · 1141 · สินค้า" }), "1 · 1141 · สินค้า");
+assert.equal(optionLabel("department", { code: "__none__", name: "不记部门" }), "不记部门");
+assert.equal(optionLabel("item", { code: "P01", name: "LED 9W" }), "P01 LED 9W");
 // 服务端固定选项的标记码不露出（12-02 线上开始卡物料题「其他」列表露出「@record 只记账」）：只写名称；新建照旧按类说
 assert.equal(optionLabel("item", { code: "@record", name: "只记账" }), "只记账");
 assert.equal(optionLabel("", { code: "@record", name: "只记账" }), "只记账");
