@@ -214,6 +214,7 @@ class Engine:
         self._unread = 0
         self._line_recovered = False
         self._stage = ""
+        self._header_label = ""  # 表头这会儿在哪一格（码不在主档时分对方 / 部门）
         self._before = None  # 这张开录前账套各表行数（放弃时只作废之后新出现的单号）
         self._settling = False  # 正在按放弃收尾：等人时不再因「停止」「一直有人在点」中断
         # 记住的菜单路径（AI 选对后按「账套 + 配方版本 + 单种」记在本机 probe.json，``probe.MenuMemory``）：get(单种) / put(单种, 路径, 标题)
@@ -776,7 +777,11 @@ class Engine:
         """主档里找不到码时 Express 弹选择框：表头上是对方没有，明细里是商品没有。"""
         reason = rule.get("reason", "unknown_screen")
         if reason == "master_missing":
-            return "item_missing" if self._stage == "line" else "party_missing"
+            if self._stage == "line":
+                return "item_missing"
+            # 表头上停在部门格（12-18 实录 d08：部门码不在主档同样弹查找框）：部门没有，不是对方没有
+            return "department_missing" if self.form and self.form.values.get(self._header_label) == "department" \
+                else "party_missing"
         return reason
 
     def _blocked_check(self) -> None:
@@ -1042,6 +1047,9 @@ class Engine:
     def _value_seen(self, label: str, value: str, seen: str) -> bool:
         if self.form.values.get(label) == "vat_mode":
             return seen.strip().startswith(value)
+        if self.form.values.get(label) == "department":
+            # 部门格读回可能带着名称（选完对方后码右边显示名称）：比第一段
+            return bool(seen.split()) and same(value, seen.split()[0])
         if label in self.form.header.get("dates", []):
             return re.sub(r"\D", "", seen) == self.draft.date.replace("-", "")
         return same(value, seen)
@@ -1050,7 +1058,7 @@ class Engine:
         """表头：每按一次回车读焦点落在哪一格（句柄 → 标签），要填的格先全选再打、打完读回核对，走到 stop_after 为止。"""
         d = self.draft
         values = {label: {"date": d.date_be, "party": d.party_code, "ref": d.ref_no,
-                          "vat_mode": d.vat_mode}[key] for label, key in self.form.values.items()}
+                          "vat_mode": d.vat_mode, "department": d.department}[key] for label, key in self.form.values.items()}
         hdr = {"stage": "header"}
         self._stage = "header"
         for _ in range(30):
@@ -1063,6 +1071,7 @@ class Engine:
             if not label:
                 self._recover("header", f"focus not on a header field ({focus.get('cls')})", header_text, hdr)
                 return
+            self._header_label = label
             self._layer("win32")
             value = values.get(label)
             if value:
@@ -1079,6 +1088,18 @@ class Engine:
                 else:
                     self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{value}'",
                                   header_text, hdr)
+            elif self.form.values.get(label) == "department" and d.department_none:
+                # 「不记部门」：Express 新建时按单据簿默认预填了部门，主动清空（实录：清空回车不弹框，保存后为空、不回填）
+                self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}],
+                          header_text, hdr)
+                layer, seen = self.seen(self.state())
+                if layer == "none":
+                    self._layer("unreadable")
+                    self._unread += 1
+                elif not seen.strip():
+                    self._layer(layer)
+                else:
+                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want empty", header_text, hdr)
             self.step(f"header.{label}", [{"do": "keys", "text": "{ENTER}"},
                                           {"do": "wait", "ms": self.form.header.get("wait_ms", 350)}], header_text, hdr)
             if label == self.form.stop_after:

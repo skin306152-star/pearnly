@@ -77,6 +77,11 @@ class Draft:
     # 载荷 ``operator.dialog_answers``（1.12.23）：中途配方外的业务选择框，人在对话里答过、站点按公司记住的答案
     # ``{框指纹 digest: 按钮原文}``。录到同一个框（指纹相同、按钮还在）就照点，不再停；没带 / 对不上照旧停下带回对话
     dialog_answers: Dict[str, str] = field(default_factory=dict)
+    # 表头「แผนก」（部门，12-18 原生实录 `代录部门格实录-1218`）：载荷 ``depcod`` = 这一批选的部门码，清掉单据簿预填后键入；
+    # ``depcod_none``（载荷 24）= 选了「不记部门」，主动清空这一格（Express 新建时会预填单据簿默认，清空后保存为空、不回填）；
+    # 都没带 = 不碰这一格，照 Express 单据簿默认（同直写的旧口径）
+    department: str = ""
+    department_none: bool = False
 
     def __post_init__(self):
         self.doc_type = self.doc_type.upper()
@@ -127,6 +132,7 @@ class Draft:
         rows = "\n".join(f"  {i + 1}. 品码 {l.item_code}  仓 {l.loc or '默认'}  数量 {l.qty}  单价 {l.unit_price}"
                          for i, l in enumerate(self.lines))
         return (f"单种 {self.doc_type}，日期 {self.date_be}，对方码 {self.party_code}"
+                + (f"，部门 {self.department}" if self.department else "，部门留空" if self.department_none else "")
                 + (f"，对方单号 {self.ref_no}" if self.ref_no else "")
                 + f"，价格{'含税' if self.vat_included else '不含税'}\n明细：\n{rows}\n"
                 + f"合计：税前 {t['net']}、税 {t['vat']}、含税 {t['total']}")
@@ -199,6 +205,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
             expected[key] = str(money(value))
     if set(expected) != {"net", "vat", "total"}:
         expected = {}
+    department = str(payload.get("depcod") or "").strip()
     ref_no = str(payload.get("ref_no") or "").strip()
     if DOC_TYPES.get(doc_type, {}).get("side") == "purchase":
         # 供应商票号进 REFNUM C(15)：照直写的缩法（去分隔符、再不够留后 15 字节），两种入账方式存进去的一样；
@@ -213,7 +220,8 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
                  form_choice=str(options.get("form_choice") or "").strip()[:200],
                  pay_route=_pay_route(options.get("pay_route")),
                  srv_vattyp=_srv_vattyp(payload.get("srv_vattyp")),
-                 dialog_answers=dialog_answers(options.get("dialog_answers")))
+                 dialog_answers=dialog_answers(options.get("dialog_answers")),
+                 department=department, department_none=not department and payload.get("depcod_none") is True)
 
 
 MAX_DIALOG_ANSWERS = 50

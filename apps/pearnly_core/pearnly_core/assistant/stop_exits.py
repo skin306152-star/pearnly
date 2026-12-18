@@ -43,6 +43,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     # ── 代录（express_operator.contracts.REASONS）──────────────────────────────────────────────────────────────
     "party_missing": ask("precheck:new_party", DESKTOP, "p2"),          # 换成已有的 / 新建
     "item_missing": ask("precheck:new_item", DESKTOP, "p2"),
+    "department_missing": ask("precheck:department", SERVER, "p2"),    # 部门码不在 Express 部门主档：重选这一批的部门
     "tax_setting_mismatch": ask("review", SERVER, "p2"),
     "period_locked": act("period_locked", "p2"),
     "period_outside": ask("ledger", SERVER, "p2"),                      # 有覆盖这个日期的别的账套才成题，没有则是要人去开期间

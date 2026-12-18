@@ -20,6 +20,7 @@ AUTO, AUTO_REPORTED, HUMAN = "auto", "auto_reported", "human"
 REASONS = {
     "party_missing": HUMAN,
     "item_missing": HUMAN,
+    "department_missing": HUMAN,  # 表头部门码不在 Express 部门主档（弹部门选择框，12-18）
     "tax_setting_mismatch": HUMAN,
     "period_locked": HUMAN,
     "period_outside": HUMAN,

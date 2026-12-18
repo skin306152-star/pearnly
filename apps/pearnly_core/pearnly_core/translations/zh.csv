@@ -301,6 +301,7 @@ Deleted {0}. {1} being pushed were not deleted,已删除 {0} 条，{1} 条正在
 Deleting the OIDC client failed: {0} {1},删除 OIDC 客户端失败：{0} {1}
 Deleting the account failed: {0} {1},删除账号失败：{0} {1}
 Department,部门
+Department not in Express,Express 中没有此部门
 Deployment,部署
 Description,说明
 Device Digest,电脑摘要
@@ -1685,6 +1686,7 @@ operator.report.reason.cc_restarted,CC 桌面版已重启
 operator.report.reason.company_mismatch,公司与任务不符
 operator.report.reason.company_pick,请在 Express 中选择公司
 operator.report.reason.crash_repeated,Express 连续关闭
+operator.report.reason.department_missing,Express 中没有此部门
 operator.report.reason.dialog_choice,Express 有提示框待选择
 operator.report.reason.duplicate_ref,对方单号重复
 operator.report.reason.express_restarted,Express 已重新打开

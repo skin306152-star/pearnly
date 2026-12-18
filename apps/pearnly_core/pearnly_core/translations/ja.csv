@@ -301,6 +301,7 @@ Deleted {0}. {1} being pushed were not deleted,{0} 件を削除しました。�
 Deleting the OIDC client failed: {0} {1},OIDCクライアントの削除に失敗: {0} {1}
 Deleting the account failed: {0} {1},アカウントの削除に失敗: {0} {1}
 Department,部門
+Department not in Express,Express に部門がありません
 Deployment,デプロイ
 Description,説明
 Device Digest,パソコンダイジェスト
@@ -1685,6 +1686,7 @@ operator.report.reason.cc_restarted,CC デスクトップが再起動しまし�
 operator.report.reason.company_mismatch,会社がタスクと一致しません
 operator.report.reason.company_pick,Express で会社を選択してください
 operator.report.reason.crash_repeated,Express が続けて終了しました
+operator.report.reason.department_missing,Express に部門がありません
 operator.report.reason.dialog_choice,Express が選択を待っています
 operator.report.reason.duplicate_ref,取引先の番号が重複しています
 operator.report.reason.express_restarted,Express を再度開きました

@@ -301,6 +301,7 @@ Deleted {0}. {1} being pushed were not deleted,ลบ {0} รายการแ�
 Deleting the OIDC client failed: {0} {1},ลบ OIDC client ไม่สำเร็จ: {0} {1}
 Deleting the account failed: {0} {1},ลบบัญชีไม่สำเร็จ: {0} {1}
 Department,แผนก
+Department not in Express,ไม่มีแผนกนี้ใน Express
 Deployment,การติดตั้ง
 Description,คำอธิบาย
 Device Digest,รหัสย่อเครื่อง
@@ -1685,6 +1686,7 @@ operator.report.reason.cc_restarted,CC รีสตาร์ตแล้ว
 operator.report.reason.company_mismatch,บริษัทไม่ตรงกับงาน
 operator.report.reason.company_pick,เลือกบริษัทใน Express
 operator.report.reason.crash_repeated,Express ปิดตัวซ้ำ
+operator.report.reason.department_missing,ไม่มีแผนกนี้ใน Express
 operator.report.reason.dialog_choice,Express รอการเลือก
 operator.report.reason.duplicate_ref,เลขที่อ้างอิงซ้ำ
 operator.report.reason.express_restarted,เปิด Express ใหม่แล้ว
