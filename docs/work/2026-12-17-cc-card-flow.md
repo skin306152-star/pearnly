@@ -254,3 +254,21 @@
 3. 选框上的按钮、提交：不用再点「继续」，电脑接着录；这张卡收成一行，点右端箭头能看到是哪几张。
 4. 再录一张同样会弹这个框的票：不再问（按公司 + 指纹记住）。
 5. 同一对话再做一批直写采购：上一批的结果收成一行；开着的题卡只有一张、尾部「需要处理」框暂收，写完后回来。
+
+## 9. 车 2 施工记录（12-18，评估 `docs/work/2026-12-18-cc-card-car2-评估.md` 主会话已审定）
+
+- 分支 `pearnly/cc-card-car2-1218`，叠在车 1（`pearnly/cc-card-flow-8b8ce2` dfeda9869）上；提问重做进 main 后与车 1 一起变基。
+
+| 项 | 位置 | 做法 |
+|---|---|---|
+| 车 1 已知问题 | `K/express_operator/tasks.py answer_many` | 卡开着时已往前走的单（不是「未完成」或已成结果不明）跳过不交，其余照交；全都走了回此刻任务，不再整张「请求无效」 |
+| 判定带暂答 | `K/write_precheck/{products,api}.py`（`assume`）、`K/assistant/guide/documents.py assumed_card` | 卡上答了还没交的产品题展开到每张单当 `assume` 交产品再判，判出的新题也答了再判一轮（最多 3 轮），直到不再变；正式作答按同一张卡核答案、按同一份暂答记（依赖题键不会「不在卡上」）。按暂答才冒出来、这次没答的依赖题不记成「问过」，下一轮照问 |
+| 只读 peek | `K/write_precheck/peek.py`、`documents.peek`、`run.peek`、接口 `guide_peek` | 只看开关里判一次、结束整笔回滚；开关打开时 `cc_desktop.requests.create` 不建请求不叫醒电脑、ERP `masters.ensure` 不落资料不请读、ERP 收单行重认只在内存、Cowork 读主档 / 读历史不请、Cowork 记住的分组不落单据；不锁运行、不改版本、不推事件 |
+| ERP 暂答 | `E/express/precheck.py check(assume)`、`E/express/operator.py assume_on` | 记录自己的题（付款、各行物料、仓库、小票税额）照原记录出题，暂答只放到内存里的记录上交 Express 侧判；同一行 Express 物料题不再被「先问 ERP 物料」压住 |
+| Cowork 暂答 | `C/assistant/precheck_source.py check(assume)`、`document(group=)` | 方向判不出时按暂答的组在内存里改单据页的方向 / 入账类型再判，方向题照旧留在卡上；入账方式带出的项照旧用 `when` 条件页 |
+| 源题标记 | `K/write_precheck/contracts.py`、`guide.py`（`drives`） | ERP 收单记录自己的题、Cowork 判不出的方向标 `drives`；页面点了它才调 peek |
+| 直写写入后要选回原卡 | `E/express/guide_documents.result`、`C/assistant/guide_documents.result`（行 `choose`）、`documents.reask_written`、`run.reask`、接口 `guide_reask`、`guide-run-card.tsx` | 结果里有停在要人选的（Cowork 推送 `choice_needed:`、ERP 后台准备 needs_choice）→ 结果带 `reask` → 页面随即请服务端把这张卡转回出题，只问这几张；之前写成 / 留下的记进 `earlier`、照旧列在同一张结果卡；每张只转回一次（防来回转）；代录不走这里（归补问卡） |
+
+文案：新增 0、改动 0。
+
+待做：页面点源题调 peek 就地补页（动 `ask-card.tsx`，等提问重做进 main）；流程用例；A5（云端线合入后）。
