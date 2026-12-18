@@ -164,6 +164,18 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(self.items.finish(self.payload), [{"label": "Box", "value": "ICE01 Ice cube"},
                                                            {"label": "Bag", "value": "expenseLine"}])
 
+    def test_a_search_left_for_new_does_not_carry_to_the_next_row(self):
+        """12-18：在「选已有」搜过再改点「新建」：搜索那一步收起，问完允许负库存到下一行时打的数字不认成上一行搜到的第几件。"""
+        first = self.items.start(self.payload, "H1")
+        _status, row = self.tap(first, "each")
+        self.tap(row, "pick")
+        self.items.search(self.payload, "ice")
+        _status, neg = self.tap(row, "newOne")
+        _status, nxt = self.tap(neg, NO)
+        self.assertEqual(nxt["text"].splitlines()[-1], "2/2 · Bag")
+        self.assertIsNone(self.items.typed_choice(self.payload, "1"))
+        self.assertIsNone(self.items.search(self.payload, "ice"))
+
     def test_cancel_stops_this_document_and_records_nothing(self):
         first = self.items.start(self.payload, "H1")
         status, reply = self.tap(first, "Cancel")

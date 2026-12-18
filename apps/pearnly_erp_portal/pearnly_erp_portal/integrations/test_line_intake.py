@@ -965,6 +965,8 @@ class LineItems(Base):
         self.enterContext(patch.object(express_push, "linked", return_value=False))
         self.enterContext(patch.object(line_items, "_warehouses", return_value=[("WH-1", "Main"), ("WH-2", "Shop")]))
         self.enterContext(patch.object(line_items, "_usable_warehouse", return_value=True))
+        self.enterContext(patch.object(line_items, "asks_negallow", side_effect=lambda company: self.express_book))  # 12-18：写 Express 的公司才问
+        self.express_book = True
         # 仓建了仓位清单也不问仓位（11-19 只问仓库）：清单在这里照样给，追问不该去读它
         self.locations = ["A1", "B2"]
         self.enterContext(patch("pearnly_erp_portal.inventory.positions.listed", side_effect=lambda w: list(self.locations)))
@@ -1349,6 +1351,16 @@ class LineItems(Base):
         self.tap("a=erp_item&v=all_new&n=LI-2")
         self.assertEqual(self.lines("LI-2")[0].get("negallow"), "Y")
         self.assertEqual(self.replies[-1], [{"card": "LI-2"}])
+
+    def test_a_company_not_writing_express_is_not_asked_allow_negative_stock(self):
+        """12-18：接 MR.ERP、没接账本的公司物料上没有「允许负库存」：新建并入库后直接问仓，不出这一题、不记。"""
+        self.express_book = False
+        self.add("LI-1", [self.row()])
+        self.begin("LI-1")
+        self.tap("a=erp_item&v=all_new&n=LI-1")
+        self.assertIn("Choose the warehouse", self.replies[-1][-1]["text"])
+        self.assertNotIn("negallow", self.lines("LI-1")[0])
+        self.assertEqual([args for args in self.express_items if args[1] == "negallow"], [])
 
     def test_the_same_item_answered_once_in_a_batch_is_not_asked_again(self):
         """「问一次记住」（12-03 拼车 E9）：同一批里先答了的物料（同对方同品名），排着的票轮到时照这个答案定下、不再问；

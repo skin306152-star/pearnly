@@ -227,6 +227,17 @@ class Card(unittest.TestCase):
                       {"key": key, "value": "__new__"}):
             result, _errors = c.expand(card, [given])
             self.assertEqual([row["kind"] for row in result["D1"]], ["item"])
+        # 只管这一张（这一题来自这张单自己的定法）：勾选同它那道存货题一样不记住（12-18）
+        one = c.merge([doc("D1", {**item, "value": "__new__", "source": c.DOCUMENT})])
+        result, _errors = c.expand(one, [{"key": key, "value": "__new__", "negallow": "Y"}])
+        self.assertEqual([(row["kind"], row["remember"]) for row in result["D1"]], [("item", False), ("negallow", False)])
+        # 写不进 Express 的题（MR.ERP、没接账本，产品标 no_negallow）：带了勾选也不展开，引导卡这一题也带着标记（12-18）
+        quiet = c.merge([doc("D1", {**item, "no_negallow": True})])
+        result, _errors = c.expand(quiet, [{"key": key, "value": "__new__", "negallow": "Y"}])
+        self.assertEqual([row["kind"] for row in result["D1"]], ["item"])
+        from pearnly_core.write_precheck import guide
+        self.assertTrue(guide.build(quiet)["questions"][0]["no_negallow"])
+        self.assertNotIn("no_negallow", guide.build(card)["questions"][0])
 
     def test_an_answer_whose_spaces_changed_maps_back_to_the_offered_code(self):
         """模型复述编码时空白会变（11-15 真机：不换行空格 → 普通空格）：换回选项里的原样，不报「不在选项里」。"""

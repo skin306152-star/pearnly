@@ -713,6 +713,10 @@ def intake_items(company, doc, result) -> list:
     lines = result.get("lines") or []
     open_lines = [(index, line) for index, line in enumerate(chosen.get("lines") or []) if line and not line.get("decided")]
     if open_lines:
+        from pearnly_erp_portal.integrations import line_items as intake_lines
+
+        # 「新建并入库」下面的「允许负库存」勾选只给写进 Express 的公司（MR.ERP、没接账本的物料上没有这一项，12-18）
+        quiet = {} if intake_lines.asks_negallow(company) else {card.NO_NEGALLOW: True}
         # 行推荐与 Cowork 存货对照题同一个分派（`preselect.propose` 的按行物料，12-04）：科目表、这家的行历史循环外一次取回
         accounts = _intake_accounts(company, result)
         history = _line_history(company, doc.direction, result,
@@ -723,7 +727,7 @@ def intake_items(company, doc, result) -> list:
         item = {"kind": "item", "subject": f"{subject}:{index}", "direction": doc.direction, "title_key": ERP_ITEM_TITLE,
                 "label": description, "search": "own_products",
                 # 描述句（用户 12-17）：ERP 物料里没对上这一行，请选、新建或只记账（同 LINE 按行问的那一句）
-                "context": {"ask": "erp_item", "why": "choice.why.erp_intake"}}
+                "context": {"ask": "erp_item", "why": "choice.why.erp_intake"}, **quiet}
         value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(line_key(description)), line)
         # 这家这件以前记成的那一项：只标「推荐」、不预选（用户 12-17「保留推荐但不预选」）
         hint = line_hint(history.get(line_key(description)))
@@ -1017,7 +1021,9 @@ def apply_intake_answers(company, name, answers) -> list:
             # 「新建并入库 / 出库」下面那个勾选（12-17）：同一张卡里这一行答了新建才认（`contracts.expand` 随新建展开），只收 Y / N
             index = int(tail[1:])
             line = (chosen.get("lines") or [])[index] if index < len(chosen.get("lines") or []) else None
-            if value not in ("Y", "N") or not line or not line.get("new"):
+            from pearnly_erp_portal.integrations import line_items as intake_lines
+
+            if value not in ("Y", "N") or not line or not line.get("new") or not intake_lines.asks_negallow(company):  # loop-query: 一张收单几行新建
                 frappe.throw(_("Invalid request"))
             line["negallow"] = value
             ticks.append((index, value))

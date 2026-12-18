@@ -291,14 +291,20 @@ class LineRecommendation(unittest.TestCase):
         lines = [{"item_type": "goods", "product": None, "decided": True, "new": True},
                  {"item_type": "service", "product": None, "decided": True, "new": False}]
         value = {"lines": lines, "warehouse": None}
-        self.assertEqual(line_items._pending(value), "negallow")
-        self.assertEqual(line_items._negallow_rows(value), [0])  # 只记账的行不问
+        express = mock.patch.object(line_items, "asks_negallow", side_effect=lambda company: company == self.doc.company)
+        express.start()
+        self.addCleanup(express.stop)
+        self.assertEqual(line_items._pending(value, self.doc.company), "negallow")
+        self.assertEqual(line_items._negallow_rows(value, self.doc.company), [0])  # 只记账的行不问
+        # 12-18：接 MR.ERP、没接账本的公司物料上没有这一项：不问，直接到仓
+        self.assertEqual(line_items._negallow_rows(value, "CO-MRERP"), [])
+        self.assertEqual(line_items._pending(value, "CO-MRERP"), "warehouse")
         self.doc.line_choices = json.dumps(value)
         question = line_items._question(self.doc, {"step": "negallow"})
         self.assertEqual(question["text"].splitlines()[-2:], ["express.item.negallow", "1. ค่าขนส่ง"])
         self.assertEqual(self.values(question), ["ny", "nn", "cancel"])
         lines[0]["negallow"] = "N"
-        self.assertEqual(line_items._pending(value), "warehouse")
+        self.assertEqual(line_items._pending(value, self.doc.company), "warehouse")
         lines[0].pop("negallow")
         written = []
         with mock.patch.object(line_items, "_set_negallow", side_effect=lambda doc, payload, index, answer: written.append((index, answer))), \

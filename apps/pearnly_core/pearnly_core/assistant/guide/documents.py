@@ -277,7 +277,7 @@ def check_answers(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
             row["doc_id"] = str(answer["doc_id"])
         # 存货题答「新建」时卡上紧跟的「允许负库存」勾选（12-17）：Y / N 随这一题交（`write_precheck.contracts.expand` 展开）
         tick = new_item_negallow.answered(answer.get(new_item_negallow.KIND))
-        if tick and item.get("kind") == "item" and value == card_contracts.NEW_ITEM:
+        if tick and item.get("kind") == "item" and value == card_contracts.NEW_ITEM and not item.get(card_contracts.NO_NEGALLOW):
             row[new_item_negallow.KIND] = tick
         out.append(row)
     return out

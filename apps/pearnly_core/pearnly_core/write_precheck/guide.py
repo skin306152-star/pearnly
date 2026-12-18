@@ -91,6 +91,8 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
                 "remember": bool(item.get("remember")), "free": item["kind"] in FREE_KINDS}
     if item.get("search"):
         question["search"] = item["search"]
+    if item.get(c.NO_NEGALLOW):
+        question[c.NO_NEGALLOW] = True  # 「新建」下面不出「允许负库存」（MR.ERP、没接账本，12-18）
     if item.get("when"):
         question["when"] = dict(item["when"])
     context = item.get("context")

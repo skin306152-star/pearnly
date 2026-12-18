@@ -108,6 +108,7 @@ KIND_GROUPS = {
 KINDS = frozenset(KIND_GROUPS) | {"party", "new_party", "account"}
 NEW_ITEM = "__new__"  # 存货题「新建」的值（同写账规则 `express_rules.push.choices.NEW`）
 NEGALLOW = "negallow"  # 「新建」下面那个「允许负库存」勾选（同 `express_rules.push.new_item_negallow.KIND`）
+NO_NEGALLOW = "no_negallow"  # 存货题上的标记：这一题的「新建」写不进 Express（MR.ERP、没接账本），不带上面那个勾选（12-18）
 STOCK_ACCOUNT_PREFIX = "stock:"
 # 只管这一张单的类：改了不记住
 # 引导式录入：明细对不上怎么录、出库成本、新建对方 / 新物料（建档即定）都只管这一张，不记住（覆盖表 A7、A8、A10、A11）
@@ -211,6 +212,8 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
         item["options"] = options
     if raw.get("search"):
         item["search"] = _text(raw.get("search"), 40)
+    if raw.get(NO_NEGALLOW):
+        item[NO_NEGALLOW] = True  # 「新建」下面不带「允许负库存」勾选（写不进 Express 的：MR.ERP、没接账本，12-18）
     if raw.get("title_key"):
         # 题目标题的词条键（缺省按种类 ``guide.q.<kind>``）：同一种类在一张卡上问两件不同的事时产品给自己的说法（12-04：ERP 收单
         # 记录这一行记成哪个 ERP 物料 vs 账本那边这一行对应哪个物料，原来都叫「物料」）
@@ -514,7 +517,7 @@ def expand(card: Mapping[str, Any], answers: Iterable[Mapping[str, Any]]
         document = bool(one) or item["source"] == DOCUMENT
         # 存货题答「新建」时卡上紧跟的「允许负库存」勾选（12-17）：随这一题交来（``negallow`` Y / N），展开成同归类键的一项，
         # 产品按「配上同一批的新建」记（`new_item_negallow.split_answers`）
-        tick = _negallow_tick(answer) if item["kind"] == "item" and value == NEW_ITEM else ""
+        tick = _negallow_tick(answer) if item["kind"] == "item" and value == NEW_ITEM and not item.get(NO_NEGALLOW) else ""
         for doc_id in ([one] if one else item["docs"]):
             row = {"kind": item["kind"], "subject": item["subject"], "value": value, "label": item["label"],
                    "remember": item["remember"] and not document}
@@ -523,7 +526,7 @@ def expand(card: Mapping[str, Any], answers: Iterable[Mapping[str, Any]]
             result.setdefault(doc_id, []).append(row)
             if tick:
                 result[doc_id].append({"kind": NEGALLOW, "subject": item["subject"], "value": tick,
-                                       "label": item["label"], "remember": True})
+                                       "label": item["label"], "remember": row["remember"]})  # 同它那道存货题记不记
     return result, errors
 
 
