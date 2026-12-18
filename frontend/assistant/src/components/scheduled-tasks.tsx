@@ -29,7 +29,6 @@ import {
   ClockIcon,
   ExternalLinkIcon,
   FolderIcon,
-  LoaderIcon,
   HistoryIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -69,6 +68,7 @@ import { useProjects } from "@/lib/managed-agents/projects";
 import { co, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Marquee } from "@/components/ui/marquee";
+import { Button } from "@/components/ui/button";
 import { reportCaught, withReport } from "../lib/caught";
 
 const API = "pearnly_cowork.folder_intake.api.";
@@ -1122,10 +1122,10 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
               <Select value={folder} disabled={!enabled || !folders.length} options={folders} onChange={chooseFolder}
                 title={folders.find((f) => f.value === folder)?.label} className="min-w-0 flex-1" />
               {pickHere && (
-                <button type="button" className="cc-btn" data-slot="cc-task-choose-folder" disabled={picking || busy} onClick={() => void chooseOnComputer()}>
-                  {picking ? <LoaderIcon className="cc-spinner" /> : <FolderIcon />}
+                <Button variant="outline" data-slot="cc-task-choose-folder" disabled={picking || busy} onClick={() => void chooseOnComputer()}>
+                  <FolderIcon />
                   {co.chooseOnComputer}
-                </button>
+                </Button>
               )}
             </span>
           </Field>
