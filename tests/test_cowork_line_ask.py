@@ -611,6 +611,11 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.backend.records, [])
         self.replied_within_five()
 
+    def test_recognize_only_cards_still_come_straight_out_while_a_question_waits(self):
+        self.backend.docs = {"H1": [PAY]}
+        self.arrive("H1")
+        self.assertEqual([m["card"] for m in self.arrive("H9", push=False)], ["H9"])
+
     def test_continue_after_the_session_expired_is_stale_without_cards(self):
         first = self.arrive(*[f"H{index}" for index in range(1, 8)])
         self.store.clear()  # 30 分钟过期

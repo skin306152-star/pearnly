@@ -396,9 +396,9 @@ def arrive(line_user_id, records, pending) -> list:
 
 
 def _queued(line_user_id) -> bool:
-    """这个人此刻有没有在问的或排着的票（有就排在后面，按页出）。"""
+    """这个人此刻有没有排着没出的票（有就排在后面，按页出，保持先后）。有题在等答不算：一次放得下的「仅识别」卡照旧直接出。"""
     state = flow.choices(line_user_id).get(TICKETS) or {}
-    return bool(state.get("current") or state.get("queue") or state.get("carry"))
+    return bool(state.get("queue") or state.get("carry"))
 
 
 def touch(line_user_id):

@@ -36,6 +36,9 @@ def fill(messages, start_next, asking, left, more_data, carry=None):
     - ``carry``：上一页装不下、留着的那一张的消息（先放）。
     """
     messages = list(messages or ())
+    if messages and isinstance(messages[-1], dict) and messages[-1].get("quickReply"):
+        # 这一页已经以带按钮的一条收尾（上一轮装完的【继续】，或一道题）：不再往后装，免得一页两条「还有 N 张」、超出 5 条、按钮被顶掉
+        return messages, carry
     while not asking() and (carry is not None or left()):
         if len(messages) >= LIMIT - 1:  # 只剩给「还有 N 张」的那一条
             count = left() + (carry is not None)
