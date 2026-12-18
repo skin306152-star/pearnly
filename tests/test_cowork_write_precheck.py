@@ -493,7 +493,28 @@ class LineLedger(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return module, calls
 
+    def test_the_account_set_chosen_before_upload_is_fixed_and_not_asked_again(self):
+        # 主会话 12-18（真机：LINE 上传前选了 69MANACC，识别后把同一家的几本重列再问）：票上的推送去向就是上传前选的那本，在可写的
+        # 账套里 → 按它建 / 认主档（不改投）、提交，换回认出的公司接着判，不出「写进哪本账套」
+        seen = {}
+        module, calls = self.load(company=lambda row: "CO9" if any(c[:1] == ("create",) for c in seen["calls"]) else "",
+                                  catalog=self.CATALOG)
+        seen["calls"] = calls
+        ticket = module.line_ticket("h1")
+        self.assertEqual(ticket["company"], "CO9")
+        self.assertIn(("create", "C1", BOOK), calls)
+        self.assertNotIn("retarget", [c[0] for c in calls])
+        kinds = [c[0] for c in calls]
+        self.assertLess(kinds.index("create"), kinds.index("commit"))  # 建了再提交，之后的判定才不撞没提交的写
+
+    def test_an_unattributed_ticket_without_a_chosen_writable_book_is_asked_its_account_set(self):
+        # 票上的推送去向不能建主档（目录里那本不可用）：照旧先问写进哪本
+        module, calls = self.load(doc=document(push_account_set="P:\\69EXP\\OLD"), company="", catalog=self.CATALOG)
+        self.assertEqual(module.line_ticket("h1")["company"], "ticket:h1")
+        self.assertNotIn("create", [c[0] for c in calls])
+
     def test_an_unattributed_ticket_is_asked_its_account_set_first_from_the_same_companys_books(self):
+        # 建了主档仍认不出公司（替身 company_for 恒空）：退回原来那一问，上传前那本排第一、只列同一家
         module, calls = self.load(company="", catalog=self.CATALOG)
         ticket = module.line_ticket("h1")
         self.assertEqual(ticket["company"], "ticket:h1")
