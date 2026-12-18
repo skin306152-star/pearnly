@@ -29,6 +29,7 @@ def prepare(lab, manifest):
     # 这次没答：交一份空答案（题都问过、一题没定），票留在「待选择」
     held = lab.python(manifest["site"], f"""
 from pearnly_core.assistant.guide import run
+frappe.set_user({lib.USER!r})  # 引导运行只认本人（`run._locked`）：同建会话的那个用户
 shown = run.answer({params["run"]!r}, {{"answers": []}})
 frappe.db.commit()
 print(json.dumps({{"outcome": shown.get("outcome") or "", "status": shown.get("status") or ""}}, default=str))
