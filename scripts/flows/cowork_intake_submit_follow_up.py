@@ -7,7 +7,7 @@
 造数据沿用 `cowork_operator_lib`（换成本流程自己的连接名、账套键与公司税号）：这份账套读回同税号两个供应商档，两家的服务品口径
 串都是「两种都有」（``srv = "12"``，历史定不了，要人选一次）；一张赊购税票（有税、没有明细 = 有服务品）。
 1. 打开这张，点页头「提交」：第一个弹窗只有「供应商编号」（两档都在、不预选），没有服务品口径；选第二个档、保存；
-2. 同一次提交接着弹第二个弹窗：服务品进项税口径（两项、不预选）；选「เกณฑ์เงินสด」、保存；
+2. 同一次提交接着弹第二个弹窗：服务品进项税口径（两项）；选「เกณฑ์เงินสด」、保存；
 3. 推出去：票上不是 ``choice_needed:*``。
 verify：新起一条推送记录，载荷里供应商码是人选的 S-002、服务品口径 ``srv_vattyp`` = 2。
 实验室没有能写这份账套的 CC 桌面版：新记录停在「已准备 / 没有能写的电脑」（同 `cowork.intake.submit`）。不连 Express、不发 LINE、不调模型。
@@ -28,7 +28,8 @@ TITLE = "Cowork 录入编辑页提交：选完同税号对方档才冒出的服�
 MY_LABEL = "Flow intake submit follow up"
 MY_TAX = "0994000777042"
 # 编造：同税号两个供应商档，口径串「两种都有」（历史定不了）
-TWINS = [{"code": "S-001", "name": "Flow seller HQ", "tax_id": SELLER_TAX, "branch": "00000", "srv": "12"},
+# 两档都不是票面分店（票面没写分店，按 00000 配）：配不出唯一一档，服务品口径要等选了档才判得出（`choices._supplier_verdict`）
+TWINS = [{"code": "S-001", "name": "Flow seller HQ", "tax_id": SELLER_TAX, "branch": "00001", "srv": "12"},
          {"code": "S-002", "name": "Flow seller BR", "tax_id": SELLER_TAX, "branch": "00002", "srv": "12"}]
 
 
@@ -117,9 +118,9 @@ def judge(params, results, camera_code=None):
         {"case": "点「提交」：第一个弹窗只问供应商编号（两个同税号档都在、不预选），服务品口径此刻还判不出、不在里面", "seen": shown,
          "ok": bool(shown.get("via")) and set(party.get("options") or []) >= {"S-001", "S-002"} and not party.get("value")
          and not any("cash_basis" in (f.get("options") or []) for f in first)},
-        {"case": "选第二个档、保存：同一次提交接着弹服务品进项税口径（两项、不预选），不先推", "seen": follow,
-         "ok": set(basis.get("options") or []) == {"accrual", "cash_basis"} and not basis.get("value")
-         and len(follow.get("fields") or []) == 1},
+        # 服务品口径按这本账套的历史给预选（不是存货题，可以预选），这里只看它接着弹出、只有这一题
+        {"case": "选第二个档、保存：同一次提交接着弹服务品进项税口径（两项），不先推", "seen": follow,
+         "ok": set(basis.get("options") or []) == {"accrual", "cash_basis"} and len(follow.get("fields") or []) == 1},
         {"case": "答完：不再弹、推出去了（票上不是「要人选」choice_needed）", "seen": done,
          "ok": done.get("third") is None and bool(push.get("reason") or push.get("status"))
          and not str(push.get("reason") or "").startswith("choice_needed")},
