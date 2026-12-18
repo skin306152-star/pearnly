@@ -287,7 +287,7 @@ class GuideCardTests(unittest.TestCase):
         act_reasons）：要问的卡在已定项下面一行行画；不用问（nothing_to_ask）只在有要连接的组时画一张「账套」小卡，其余照旧不画。"""
         source = read("components/tool-uis/guide-card.tsx")
         self.assertIn('if (result?.status === "nothing_to_ask") return result.act_reasons?.length ? <GuideConnectCard reasons={result.act_reasons} /> : null;', source)
-        self.assertIn("<ConnectReasons reasons={card.act_reasons} busy={!!busy} />", source)
+        self.assertIn("<ConnectReasons reasons={live.act_reasons} busy={!!busy} />", source)   # 卡上此刻的题（点源题重判后换上的整张）
         self.assertIn('<CardFrame title={co.accountSets} slot="cc-guide-card" attrs={{ "data-phase": "connect" }}>', source)   # 沿用已有词条
         self.assertIn('found?.act === "connect" && Array.isArray(found.act_reasons)', source)
         shared = read("components/connect-button.tsx")
@@ -298,6 +298,74 @@ class GuideCardTests(unittest.TestCase):
         for rel in ("components/tool-uis/guide-operator.tsx", "components/tool-uis/guide-review.tsx", "components/session-panel.tsx"):
             self.assertIn('import { ConnectButton } from "@/components/connect-button";', read(rel), rel)
 
+
+
+PEEK = r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { askQuestionsOf, guideAnswersOf } from "@/components/tool-uis/guide-card";
+import { carryStates, initialStates, isPicked, resultFrom, toggle } from "@/components/tool-uis/ask-shared";
+// 车 2（12-18）：源题（drives）点了，按卡上的暂答只读重判，回整张新题卡；页面换上，答案按题的键接回
+const dir = { key: "k-dir", kind: "direction", tier: "how", title: "DIR", drives: true,
+  options: [{ code: "purchase", label: "BUY" }, { code: "expense", label: "EXP" }, { code: "sales", label: "SELL" }] };
+const pay = { key: "k-pay", kind: "payment", tier: "how", title: "PAY", options: [{ code: "credit", label: "CREDIT" }, { code: "cash", label: "CASH" }] };
+const acct = { key: "k-acct", kind: "account", tier: "how", title: "ACCT", options: [{ code: "5100", label: "A5100" }, { code: "5200", label: "A5200" }] };
+const first = { questions: [dir, pay], decided: [] };
+const qs1 = askQuestionsOf(first);
+// 题带自己的键与源题标记
+assert.deepEqual(qs1.map((q: any) => [q.id, !!q.drives]), [["k-dir", true], ["k-pay", false]]);
+let states = initialStates(qs1, false);
+states = [toggle(qs1[0], states[0], "BUY", 0), toggle(qs1[1], states[1], "CASH", 1)];
+// 重判时交卡上此刻的全部暂答（按编码）
+assert.deepEqual(guideAnswersOf(first, resultFrom(qs1, states)), [{ key: "k-dir", value: "purchase" }, { key: "k-pay", value: "cash" }]);
+// 新卡：源题后面插出依赖题（科目），付款那题选项换了顺序（现金排前）
+const second = { questions: [dir, acct, { ...pay, options: [pay.options[1], pay.options[0]] }], decided: [] };
+const qs2 = askQuestionsOf(second);
+const carried = carryStates(qs1, states, qs2, false);
+assert.equal(carried.length, 3);
+assert.ok(isPicked(carried[0], 0, "BUY"));              // 源题的答原样接回
+assert.deepEqual(carried[1], { labels: [], other: null }); // 新出的题空着、不预选
+assert.ok(isPicked(carried[2], 0, "CASH") && !isPicked(carried[2], 1, "CREDIT"));   // 选项挪了位置：按编码对回新序号
+assert.deepEqual(guideAnswersOf(second, resultFrom(qs2, carried)), [{ key: "k-dir", value: "purchase" }, { key: "k-pay", value: "cash" }]);
+// 改选源题后再判：依赖题没了连答案一起丢；选过的选项在新卡里没有了，那一项清掉（不留作废的答）
+const picked = [carried[0], toggle(qs2[1], carried[1], "A5200", 1), carried[2]];
+const third = { questions: [dir, { ...pay, options: [pay.options[0]] }], decided: [] };
+const qs3 = askQuestionsOf(third);
+const after = carryStates(qs2, picked, qs3, false);
+assert.equal(after.length, 2);
+assert.deepEqual(after[1].picks, []);
+assert.deepEqual(guideAnswersOf(third, resultFrom(qs3, after)), [{ key: "k-dir", value: "purchase" }]);
+// 没有键的题（模型出的 ask_user）照旧：题数一样接着用，不一样重来
+const plain = [{ question: "Q", options: [{ label: "A" }] }];
+const kept = [{ labels: ["A"], other: null }];
+assert.deepEqual(carryStates(plain, kept, [{ question: "Q2", options: [{ label: "A" }] }]), kept);
+assert.equal(carryStates(plain, kept, [...plain, ...plain], false).length, 2);
+(globalThis as any).done();
+"""
+
+
+class PeekTests(unittest.TestCase):
+    """车 2（12-18）：点了源题，在同一张卡里当场补出依赖题（只读 peek，不提交、不换卡）；改选源题时依赖页重算、作废的答案清掉。"""
+
+    def test_questions_carry_answers_by_their_own_key(self):
+        run_ts(PEEK, stubs=STUBS, lang="zh")
+
+    def test_the_card_judges_again_only_for_a_source_question(self):
+        card = read("components/tool-uis/guide-card.tsx")
+        self.assertIn("if (!peek || !questions[at]?.drives) return;", card)
+        self.assertIn("const given = guideAnswersOf(live, resultFrom(questions, states));", card)
+        self.assertIn("if (seq !== peeking.current.seq) return;", card)   # 晚到的旧回包不换上
+        self.assertIn("busy={!!busy || judging}", card)                    # 重判在途不让交（交了也是按旧卡）
+        self.assertIn("onSubmit([...guideAnswersOf(live, result), ...decided]);", card)
+        ask = read("components/tool-uis/ask-card.tsx")
+        self.assertIn("setStates(carryStates(seen, states, questions, preselect));", ask)
+        self.assertIn("onAnswer?.(all, at);", ask)
+        self.assertIn("onAnswer?.(next, at);", ask)
+        run = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("peek={(answers) => peekGuide(view.run, answers, view.version).then((out) => {", run)
+        self.assertIn("if (out.changed) act((now) => viewGuide(now.run), { quiet: true });", run)
+        lib = read("lib/guide-run.ts")
+        self.assertIn('post<GuidePeek>("guide_peek", { run_name: run, answers: JSON.stringify(answers), version })', lib)
 
 
 class EmptyResultTests(unittest.TestCase):

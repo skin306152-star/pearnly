@@ -49,6 +49,10 @@ export type AskQuestion = {
   noOther?: boolean;
   /** 「其他」只认从列表里点的一条，打的字不算答了（页面自己出题、交回编码的题：服务端只认编码，打字会被拒）。 */
   pickOnly?: boolean;
+  /** 题自己的键（引导卡：服务端题的 key）：题目换了（点源题后按暂答重判，车 2）按它接回原来的答（`carryStates`）。 */
+  id?: string;
+  /** 源题（服务端标 drives）：答了它，别的题要按这个答重判（引导卡当场补出依赖题，车 2）。 */
+  drives?: boolean;
 };
 export type AskInput = { questions: AskQuestion[] };
 
@@ -117,6 +121,28 @@ export function shownQuestions(questions: readonly AskQuestion[], states: readon
 export function initialStates(questions: readonly AskQuestion[], preselect = true): AskState[] {
   return questions.map((q) => (preselect && isRecommended(q.options[0]) ? { labels: [q.options[0]!.label], picks: [0], other: null }
     : { labels: [], other: null }));
+}
+
+/** 题目换了（引导卡点了源题、按卡上的暂答重判回来的整张题，车 2）：同一个 ``id`` 的题接回原来的答，选项按自己的值（value，没有按字）
+ *  对回新的序号，对不上的那一项清掉；新出的题空着（不预选）；没了的题连答案一起丢。没有 ``id`` 的题按原来的规矩：题数一样照旧，不一样重来。 */
+export function carryStates(before: readonly AskQuestion[], states: readonly AskState[], after: readonly AskQuestion[], preselect = true): AskState[] {
+  if (!after.every((q) => q.id) || !before.every((q) => q.id)) {
+    return before.length === after.length ? [...states] : initialStates(after, preselect);
+  }
+  const fresh = initialStates(after, preselect);
+  return after.map((question, i) => {
+    const at = before.findIndex((q) => q.id === question.id);
+    const state = at >= 0 ? states[at] : undefined;
+    if (!state) return fresh[i]!;
+    const old = before[at]!;
+    const key = (o: AskOption | undefined) => (o ? o.value ?? o.label : "");
+    const same = old.options.length === question.options.length && old.options.every((o, n) => key(o) === key(question.options[n]));
+    if (same) return state;
+    const picked = state.picks ?? state.labels.map((l) => old.options.findIndex((o) => o.label === l));
+    const picks = picked.map((n) => question.options.findIndex((o) => key(o) === key(old.options[n]))).filter((n) => n >= 0);
+    const labels = picks.map((n) => question.options[n]!.label);
+    return { ...state, picks, labels, ...(state.entries ? { entries: Object.fromEntries(Object.entries(state.entries).filter(([l]) => labels.includes(l))) } : {}) };
+  });
 }
 
 /** 这个选项此刻选中没有：记了点中的序号就按序号（同名两项各是各的），旧状态照字。 */

@@ -22,7 +22,7 @@ import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
 import { CardFrame, CardLine } from "./card-frame";
-import { distinctLabels, type AskQuestion, type AskResult } from "./ask-shared";
+import { distinctLabels, resultFrom, type AskQuestion, type AskResult, type AskState } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
@@ -52,6 +52,8 @@ export type GuideQuestion = {
   prompt?: string;
   /** 原件地址与说法（服务端给） */
   original?: { url: string; label: string };
+  /** 源题（产品标 drives）：答了它别的题要按这个答重判，卡上当场补出依赖题（车 2） */
+  drives?: boolean;
 };
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
 /** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
@@ -205,6 +207,8 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
     // 说明就是题目本身的（仓库题的说明是「仓库」）只管一张时不再写第二遍：11-22 测试环境「仓库」下面又一行「仓库」
     const same = !!question.title && label.trim().toLocaleLowerCase() === question.title.trim().toLocaleLowerCase();
     return {
+      id: question.key,
+      ...(question.drives ? { drives: true } : {}),
       question: question.title || label,
       header: question.title || label,
       options,
@@ -262,10 +266,45 @@ export const GuideCardBody: FC<{
   framed?: boolean;
   /** 这次作答没办成的原因（服务端翻好的字 / 出错），写在卡上 */
   failure?: string;
+  /** 点了源题、还没交：按卡上此刻的答只读重判（车 2「开始前一次判全」）。回整张新题卡就地换上（新出的题插在后面、作废的题连答案拿掉，
+   *  不提交、不换卡）；回 null 不变。不给的卡（工具卡）不重判。 */
+  peek?: (answers: GuideAnswer[]) => Promise<GuideCardData | null>;
   onSubmit: (answers: GuideAnswer[]) => void;
-}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", onSubmit }) => {
-  const questions = useMemo(() => askQuestionsOf(card, company), [card, company]);
+}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit }) => {
+  // 卡上此刻的题：一开始是服务端出的卡，点了源题按重判换成新的整张（同一张卡、同一个版本，答案按题的键接回，`carryStates`）
+  const [live, setLive] = useState(card);
+  const [base, setBase] = useState(card);
+  if (base !== card) {
+    setBase(card);
+    setLive(card);
+  }
+  const questions = useMemo(() => askQuestionsOf(live, company), [live, company]);
   const changed = useRef<Record<string, string>>({});
+  // 重判在途：排在后面的才算（前一次的回包晚到不换上）；同样的答不重判；在途时不让交（交了也是按旧卡）
+  const peeking = useRef({ seq: 0, sent: "" });
+  const [judging, setJudging] = useState(false);
+  const onAnswer = (states: readonly AskState[], at: number) => {
+    if (!peek || !questions[at]?.drives) return;
+    const given = guideAnswersOf(live, resultFrom(questions, states));
+    const sent = JSON.stringify(given);
+    if (sent === peeking.current.sent) return;
+    const seq = ++peeking.current.seq;
+    peeking.current.sent = sent;
+    setJudging(true);
+    void peek(given).then(
+      (next) => {
+        if (seq !== peeking.current.seq) return;
+        setJudging(false);
+        if (next) setLive(next);
+      },
+      (err) => {
+        if (seq !== peeking.current.seq) return;
+        setJudging(false);
+        peeking.current.sent = "";
+        reportCaught(err, "guide-peek");
+      },
+    );
+  };
   // 已结束、不说结果（执行记录是不认识的状态）：不画空框，同允许卡收起
   if (phase === "ended") return null;
   if (phase !== "ask") {
@@ -277,10 +316,10 @@ export const GuideCardBody: FC<{
     );
   }
   const submit = (result: AskResult) => {
-    const decided = card.decided
+    const decided = live.decided
       .filter((item) => changed.current[item.key] && changed.current[item.key] !== item.value)
       .map((item) => ({ key: item.key, value: changed.current[item.key]! }));
-    onSubmit([...guideAnswersOf(card, result), ...decided]);
+    onSubmit([...guideAnswersOf(live, result), ...decided]);
   };
   return (
     <div data-slot="cc-guide-card" data-phase={phase}>
@@ -289,15 +328,16 @@ export const GuideCardBody: FC<{
         preselect={false}
         framed={framed}
         phase="ask"
-        busy={!!busy}
+        busy={!!busy || judging}
         failure={failure}
         onSubmit={submit}
+        onAnswer={peek ? onAnswer : undefined}
         status={false}
         startAt={startAt}
         extra={
           <>
-            <Decided items={card.decided} disabled={!!busy} open={decidedOpen} onChange={(key, value) => (changed.current[key] = value)} />
-            <ConnectReasons reasons={card.act_reasons} busy={!!busy} />
+            <Decided items={live.decided} disabled={!!busy} open={decidedOpen} onChange={(key, value) => (changed.current[key] = value)} />
+            <ConnectReasons reasons={live.act_reasons} busy={!!busy} />
           </>
         }
       />

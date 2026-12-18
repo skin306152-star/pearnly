@@ -43,6 +43,7 @@ import { useToolLabels } from "@/lib/tool-labels";
 import {
   answered,
   answeredLine,
+  carryStates,
   answeredTitle,
   entryOk,
   askActions,
@@ -166,18 +167,29 @@ export const AskCard: FC<{
   preselect?: boolean;
   /** 输入框里直接打字作答（浮着的 ask_user）：卡片把「用这句话交当前这题的『其他』」放进来。 */
   typed?: { current: ((text: string) => void) | null };
-}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, startAt = 0, preselect = false, typed }) => {
+  /** 某一题的答改了（点选项、「其他」、填数）：引导卡点了源题按此刻的答重判（车 2）。 */
+  onAnswer?: (states: readonly AskState[], at: number) => void;
+}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, startAt = 0, preselect = false, typed, onAnswer }) => {
   // pos：此刻要问的题里的第几题（带 show_if 的题随前面的回答收起，不占位置）
   const [pos, setPos] = useState(startAt);
   const [states, setStates] = useState<AskState[]>(() => initialStates(questions, preselect));
-  useEffect(() => setStates((before) => (before.length === questions.length ? before : initialStates(questions, preselect))), [questions, preselect]);
+  // 题目换了（引导卡点源题后重判回来的整张题）：当场按题的键接回答案（`carryStates`），不等下一轮，免得一帧用错位的答
+  const [seen, setSeen] = useState(questions);
+  if (seen !== questions) {
+    setSeen(questions);
+    setStates(carryStates(seen, states, questions, preselect));
+  }
   const shown = shownQuestions(questions, states);
   const place = Math.min(pos, Math.max(shown.length - 1, 0));
   const at = shown[place] ?? 0;
   const q = questions[at];
   const state = states[at] ?? { labels: [], other: null };
   const last = place >= shown.length - 1;
-  const set = (next: AskState) => setStates((all) => all.map((s, i) => (i === at ? next : s)));
+  const set = (next: AskState) => {
+    const all = states.map((s, i) => (i === at ? next : s));
+    setStates(all);
+    onAnswer?.(all, at);
+  };
   // 人刚刚点过（按下鼠标 / 触屏、按数字键）：方向键在单选项间移动也会选中，那不算点，不翻页
   const touched = useRef(0);
   const touch = () => { touched.current = Date.now(); };
@@ -186,6 +198,7 @@ export const AskCard: FC<{
     const next = states.map((s, i) => (i === at ? toggle(q, s, label, index) : s));
     setStates(next);
     forward(next);
+    onAnswer?.(next, at);
   };
   const forward = (next: AskState[]) => {
     const visible = shownQuestions(questions, next);

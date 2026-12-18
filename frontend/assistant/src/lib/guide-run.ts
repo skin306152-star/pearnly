@@ -139,6 +139,8 @@ export type GuideView = {
   stage?: "files" | "reading" | "asking" | "review";
   uploads?: GuideUploads;
 };
+/** 只读重判的回包：此刻该有的整张题卡；判定变了（不在出题）/ 版本变了回 changed，页面按正常取卡重画。 */
+export type GuidePeek = { card?: GuideView["card"]; changed?: string };
 export type GuidePage = { options: GuideOption[]; more: boolean };
 
 export type GuideTransport = {
@@ -160,6 +162,8 @@ export type GuideTransport = {
   reroute?: (run: string) => Promise<GuideView>;
   /** 直写写入后有要选的：这张卡转回出题（view.result.reask 时调，车 2） */
   reask?: (run: string, version: number) => Promise<GuideView>;
+  /** 题卡上点了源题、还没交：按卡上的暂答取此刻该有的整张题（只读，不提交、不换卡，车 2）；判定 / 版本变了回 changed */
+  peek?: (run: string, answers: readonly { key: string; value: string }[], version: number) => Promise<GuidePeek>;
   search: (run: string, key: string, txt: string, start: number) => Promise<GuidePage>;
   /** 交文件那一题：本对话已交的文件、当场添加（传进本对话） */
   files: (sessionId: string) => GuideFiles;
@@ -185,6 +189,7 @@ const real: GuideTransport = {
   restore: (run, version) => post<GuideView>("guide_restore", { run_name: run, version }),
   reroute: (run) => post<GuideView>("guide_reroute", { run_name: run }),
   reask: (run, version) => post<GuideView>("guide_reask", { run_name: run, version }),
+  peek: (run, answers, version) => post<GuidePeek>("guide_peek", { run_name: run, answers: JSON.stringify(answers), version }),
   search: (run, key, txt, start) =>
     get<GuidePage>("guide_search", { run_name: run, key, txt, start, page_length: SEARCH_PAGE }),
   files: (sessionId) => ({
@@ -210,6 +215,9 @@ export const cancelGuide = (run: string, reject?: boolean) => transport.cancel(r
 export const restoreGuide = (run: string, version: number) => (transport.restore ? transport.restore(run, version) : transport.view(run));
 export const rerouteGuide = (run: string) => (transport.reroute ? transport.reroute(run) : transport.view(run));
 export const reaskGuide = (run: string, version: number) => (transport.reask ? transport.reask(run, version) : transport.view(run));
+/** 替身没有时不重判（卡照旧） */
+export const peekGuide = (run: string, answers: readonly { key: string; value: string }[], version: number): Promise<GuidePeek> =>
+  (transport.peek ? transport.peek(run, answers, version) : Promise.resolve({}));
 export const guideFiles = (sessionId: string | null): GuideFiles | null => (sessionId ? transport.files(sessionId) : null);
 export const searchGuide = (run: string, key: string, txt: string, start = 0) => transport.search(run, key, txt, start);
 
