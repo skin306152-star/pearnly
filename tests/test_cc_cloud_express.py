@@ -52,8 +52,12 @@ class CloudExpressRow(unittest.TestCase):
         for state, word, tone in (('"connecting"', "st.status.connecting", '"connecting"'),
                                   ('"connected"', "st.status.online", '"online"'),
                                   ('"login_failed"', "loginReason(reason)", '"attention"'),
-                                  ('"replaced"', "op.reason.account_in_use", '"attention"')):
+                                  ):
             self.assertIn(f"if (state === {state}) return {{ text: {word}, tone: {tone} }};", line)
+        # 12-18 主会话：挂着需先注销时被挤（人按提示进去注销挤下了 CC 的连接）仍写需先注销，其余被挤写账号已在别处登录
+        self.assertIn('if (state === "replaced") return { text: installLogoff ? st.cloudStep.logoff : op.reason.account_in_use, '
+                      'tone: "attention" };', line)
+        self.assertIn("const line = cloudStatusLine(state, status.reason, status.installLogoff);", text)
         self.assertIn('return { text: st.notConnected, tone: "offline" };', line)
         self.assertIn('<span className="cc-status-line" data-status={line.tone} data-slot="cc-cloud-express-status">', text)
         self.assertIn('<span className="cc-status-dot" />', text)
@@ -387,6 +391,13 @@ class CloudInstallLogoff(unittest.TestCase):
         self.assertNotIn('<div className="cc-settings-row text-muted-foreground text-body" data-slot="cc-cloud-express-step">', text)
         self.assertNotIn('<div className="cc-settings-row text-body" data-slot="cc-cloud-express-blocked">', text)
         self.assertTrue(row is not None)
+
+    def test_replaced_while_waiting_for_the_sign_out_still_confirms_before_reconnecting(self):
+        # 12-18 主会话：被挤时状态写需先注销，但「重新连接」照旧先弹挤掉确认（人可能还没注销完），不被吞掉
+        text = read(ROW)
+        self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;',
+                      text)
 
     def test_logoff_words_have_four_languages(self):
         text = read(I18N)
