@@ -365,7 +365,7 @@ paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/access.py"]
 markers = ["masters.access", "masters import access"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml"]
 entries = ["erp.masters.scope", "erp.records.scope", "erp.print.purchase", "erp.print.sales", "erp.entry.choices", "erp.trade.line-stock",
-           "erp.collection.server", "erp.line.webhook-sim", "erp.exports", "erp.inventory.opening.row-warehouse", "erp.mrerp.direct"]
+           "erp.collection.server", "erp.line.webhook-sim", "erp.exports", "erp.inventory.opening.row-warehouse", "erp.mrerp.direct", "erp.line.item-questions"]
 not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide_party.py" = "供应商 / 客户引导的产品函数只读这里的主档按公司口径（usable / require_master / OWNER，核这一条在本对话公司能不能用），不改口径；用户看到的入口是 CC 业务菜单的供应商、客户卡（流程 erp.cc.guide.supplier / erp.cc.guide.customer），由 test_erp_party_guide.Isolation 守住", "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py" = "物料引导的产品函数只读这里的主档按公司口径（usable / OWNER，核这一件在本对话公司能不能用），不改口径；用户看到的入口是 CC 业务菜单的物料卡（流程 erp.cc.guide.products），由 test_erp_products_guide.Isolation 守住", "apps/pearnly_erp_portal/pearnly_erp_portal/products/cc_tools.py" = "CC 只读工具 erp_products 看一件前核这件在本对话公司能不能用（usable / OWNER），不改口径；入口 erp.cc.tool.erp_products，由 test_erp_products_guide.TypedToolAndInline 守住" }
 
 [[part]]
