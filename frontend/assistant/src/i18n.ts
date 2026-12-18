@@ -819,7 +819,7 @@ const COMPANY = {
     changeFolder: "更换…", removeFolder: "移除", updateDesktop: "请更新 CC 桌面版",
     folderOk: "正常", folderWaiting: "等待电脑", folderOffline: "电脑离线", folderMissing: "找不到文件夹",
     folderGone: "电脑已移除", followCompany: "跟随公司当年账套",
-    payCash: "现购", payCredit: "赊购", vatClaim: "抵进项", vatExpense: "记费用",
+    payCash: "现购", payCredit: "赊账", vatClaim: "抵进项", vatExpense: "记费用",
     postStock: "走库存", postService: "记费用",
     pending: "待处理", pendingDocs: (n: number) => `${n} 张单要处理`, handToCC: "交给 CC", confirm: "确认", other: "其他", chooseCompany: "选择公司",
     handToCCText: (list: string) => `处理这几张：${list}`,

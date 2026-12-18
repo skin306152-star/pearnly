@@ -1562,7 +1562,7 @@ One by one	逐项选择	เลือกทีละรายการ	1件ずつ
 New item	新建物料	สร้างสินค้าใหม่	新規品目	cowork.line.items.newOne
 Existing item	选已有物料	เลือกสินค้าที่มี	既存の品目	cowork.line.items.pick
 Cash purchase	现购	ซื้อเงินสด	現金仕入	cowork.choice.cash
-Credit purchase	赊购	ซื้อเงินเชื่อ	掛仕入	cowork.choice.credit
+Credit purchase	赊账	ซื้อเงินเชื่อ	掛仕入	cowork.choice.credit
 Claim as input VAT	抵扣进项税	ใช้สิทธิ์ภาษีซื้อ	仕入税額控除する	cowork.choice.claim
 Count as expense	不抵扣，计入费用	ไม่ใช้สิทธิ์ภาษีซื้อ บันทึกเป็นค่าใช้จ่าย	控除せず費用に含める	cowork.choice.expense
 Service input VAT	服务品进项税	ภาษีซื้อของสินค้าบริการ	サービスの仮払付加価値税	cowork.choice.service_vat

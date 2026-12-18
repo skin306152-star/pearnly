@@ -568,7 +568,7 @@ Credit,赊账
 Credit Note,贷项通知单
 Credit notes need a person to post them in Express,贷项通知单需在 Express 中人工处理
 Credit notes need a person to post them in MR.ERP,贷项通知单需在 MR.ERP 中人工处理
-Credit purchase,赊购
+Credit purchase,赊账
 Credit sales,赊销
 Currency,货币
 Current Directory Heads,当前目录版本索引
@@ -2434,7 +2434,7 @@ cowork.choice.accrual,权责发生制
 cowork.choice.cash,现购
 cowork.choice.cash_basis,收付实现制
 cowork.choice.claim,抵扣进项税
-cowork.choice.credit,赊购
+cowork.choice.credit,赊账
 cowork.choice.customer,客户编号
 cowork.choice.department,部门
 cowork.choice.expense,不抵扣，计入费用
