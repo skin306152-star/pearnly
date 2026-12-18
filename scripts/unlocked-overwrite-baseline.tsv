@@ -145,9 +145,8 @@ apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py	search	Pear
 apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py	start	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py	answer	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py	search	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
-apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py	_drive	ERP LINE Intake	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：真，改归 ④（11-28 B ②）：LINE 问题流程，随 ④ 的 line_session 一起改
+apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py	_start_next	ERP LINE Intake	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：真，改归 ④（11-28 B ②）：LINE 问题流程，随 ④ 的 line_session 一起改（12-18 逐张开始从 `_drive` 抽成 `_start_next`，同一处存量）
 apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py	answer	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
-apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py	begin	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py	text	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	_import_unit	ERP Stock Count Item	跨函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	_reactivate	ERP Product	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
