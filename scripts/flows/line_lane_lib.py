@@ -552,11 +552,11 @@ def interrupted_cell(lab, line_user):
     pushes = [o for o in lab.rec.out if o.get("kind") == "push" and o.get("to") == line_user]
     result = {"rows": rows, "pushes": [m.get("text") for o in pushes for m in o["messages"]], "lane_runs": lab.lane_runs,
               "intakes": intakes, "held": held}
-    # 12-18 不推送：没回复过的那条「请稍后重试」进本人的待取箱（下次有动作时回），只一条；回复过的不打扰
+    # 12-18 不推送：没回复过的那条「请稍后重试」（按本人 LINE 的语言）进本人的待取箱（下次有动作时回），只一条；回复过的不打扰
     result["ok"] = (rows["silent"]["status"] == "failed" and not rows["silent"]["replied"]
                     and rows["answered"]["status"] == "failed" and rows["answered"]["replied"]
                     and rows["waiting"]["status"] == "done" and rows["waiting"]["attempts"] == 1
-                    and not pushes and held.count("Please try again later") == 1 and (intakes in (None, 1)))
+                    and not pushes and len(held) == 1 and (intakes in (None, 1)))
     return result
 
 
