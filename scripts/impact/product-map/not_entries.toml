@@ -337,6 +337,11 @@ kind = "internal"
 reason = "安装提示里「下载桌面版」：安装引导，同定时任务页那一处"
 
 [[anchor]]
+anchor = 'ccnav:components/tool-uis/ask-card.tsx:onClick={() => window.open(q.original!.url, "_blank", "noopener,noreferrer")}>'
+kind = "internal"
+reason = "CC 题卡头的「原件」小图标（提问重做 12-16 / 12-17）：新标签页打开这道题那张票的原件，供对照作答，不是产品功能入口；题卡本身随引导 / 代录 / 待处理入口登记"
+
+[[anchor]]
 anchor = 'ccnav:lib/install.ts:location.href = url.toString();'
 kind = "internal"
 reason = "安装提示里「在外部浏览器打开」（LINE 内置浏览器加 openExternalBrowser=1）：安装引导，不是产品功能入口"
