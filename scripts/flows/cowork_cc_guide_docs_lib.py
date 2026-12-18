@@ -39,13 +39,16 @@ pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowt8",
 frappe.db.commit()
 
 
-def guided_doc(business, number, day="2026-06-09"):
+def guided_doc(business, number, day="2026-06-09", undeclared=False):
     mine = {"tax": %(my)r, "name": "Flow Ledger Co"}
     other = {"tax": %(other)r, "name": "Flow party " + number}
     seller, buyer = (other, mine) if business == "purchase" else (mine, other)
     fields = {"direction": business, "seller_name": seller["name"], "seller_tax": seller["tax"], "buyer_tax": buyer["tax"],
               "buyer_name": buyer["name"], "subtotal": "100", "vat": "7", "total_amount": "107", "date": day,
               "document_type": "tax_invoice", "invoice_number": number}
+    if undeclared:
+        # 判不出方向的票（票上没写方向、两边都没有税号，`tools.judged_direction` 回空）：题卡先问方向（源题，车 2）
+        fields = {**fields, "direction": "", "seller_tax": "", "buyer_tax": ""}
     pages = [{"page_index": 1, "fields": fields}]
     made = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
     # 推送目标同真实上传（`operator_source.intake`：按这家公司现用的连接与账套交识别）
@@ -80,7 +83,7 @@ def _seed_code() -> str:
     return ledger._mine(ledger.CLEANUP) + ledger.EXTRA_CLEANUP + SALES_CLEANUP + ledger.SEED + ledger.LEDGER_IDS + DOC
 
 
-def prepare(lab, manifest, business):
+def prepare(lab, manifest, business, undeclared=False):
     site = manifest["site"]
     lab.python(site, f'frappe.db.set_value("User", {USER!r}, "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
     tag = "gd" + uuid.uuid4().hex[:6]
@@ -88,7 +91,7 @@ def prepare(lab, manifest, business):
     out = lab.python(site, _seed_code() + f"""
 from pearnly_core.assistant import sessions
 from pearnly_core.assistant.guide import run
-name = guided_doc({business!r}, {number!r})
+name = guided_doc({business!r}, {number!r}, undeclared={bool(undeclared)!r})
 made = sessions.create(project=company["id"], period={ledger.CHAT_MONTH!r}, ledger=ids.get({ledger.T8!r}, ""))
 sid = made["id"]
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": sid}}, "title", {tag!r})
