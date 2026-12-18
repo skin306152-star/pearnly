@@ -7,6 +7,8 @@ preflight 在方向判定后、映射前调用。挡掉"不该当普通票直接
   currency_not_thb        外币票(无币种核对会把 USD 当泰铢记 · 金额性质错 · 最严重)
                           currency 字段为准;字段空时票号/票面文本里的外币记号兜底
   credit_note             贷项/退货单(应走负向冲销,不当正向采购/销项)
+  debit_note              增项通知单(ใบเพิ่มหนี้ · Express 原生是另一种单 RECTYP 4,不当普通采购/销项写;两个方向都停,
+                          评估 docs/work/2026-12-18-gaps-711-评估.md 二)
   date_implausible        古董日期(y<2000 · POS 时钟没设的票 · 必假)
   date_future             未来日期(反造假 · 标可疑复核;Express 收不收没有实录,待测试机实测)
 
@@ -22,6 +24,8 @@ from __future__ import annotations
 import re
 from datetime import date
 from typing import Any, Dict, List, Optional
+
+from pearnly_core.tax_documents import rules as tax_rules
 
 # 票面 currency 字段归一小写后,视为"泰铢/未标注"的取值(放行)。其余一律视外币。
 _THB_CURRENCY = {"", "thb", "บาท", "baht", "฿", "thai baht"}
@@ -106,6 +110,10 @@ def check_document(
     doc_type = str(fields.get("document_type") or "").strip().lower()
     if doc_type == "credit_note" or any(k in blob for k in _CREDIT_KW):
         return "credit_note"
+
+    # 2b · 增项通知单:Claude 识别给的种类(``doc_kind``,票种码记作税票)优先,票面措辞兜底(同贷项)。
+    if tax_rules.is_debit_note(fields.get("doc_kind") or doc_type, blob):
+        return "debit_note"
 
     # 3 · 日期合理性:古董日期(POS 时钟没设印佛历 2513=1970 · 真机语料)/ 未来日期 → 标可疑复核。
     # 与录入侧 ocr_corrections 日期合理窗同口径(y<2000 必假)。

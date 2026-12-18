@@ -274,6 +274,8 @@ Date,日期
 Date as printed,票面日期
 Date outside the account set period,日期不在账套期间内
 Dated {month} · this conversation {period},票面 {month} · 本对话 {period}
+Debit notes need a person to post them in Express,借项通知单需在 Express 中人工处理
+Debit notes need a person to post them in MR.ERP,借项通知单需在 MR.ERP 中人工处理
 Dedup Key,去重键
 Dedupe Key,去重键
 Default Connection,默认连接
@@ -1293,6 +1295,7 @@ guide.reason.credit_note,贷项通知单需在 Express 中人工处理
 guide.reason.currency_not_thb,仅泰铢发票可推送至 Express
 guide.reason.date_future,票面日期晚于当前日期，请更正后重新提交
 guide.reason.date_implausible,票面日期可能有误，请核对后重新提交
+guide.reason.debit_note,借项通知单需在 Express 中人工处理
 guide.reason.failed,处理出错
 guide.reason.held,待选择
 guide.reason.last_write_result_unknown,结果不明
@@ -1301,6 +1304,7 @@ guide.reason.left_out,不入账
 guide.reason.moved_to_not_entered,不入账
 guide.reason.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
 guide.reason.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
+guide.reason.mrerp_debit_note,借项通知单需在 MR.ERP 中人工处理
 guide.reason.no_account_set,没有账套
 guide.reason.not_available,不可用
 guide.reason.not_found,未找到

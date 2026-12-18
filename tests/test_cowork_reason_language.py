@@ -178,7 +178,7 @@ class MrerpCodesHaveText(unittest.TestCase):
              "ERR_MRERP_MODULE_UNAVAILABLE", "ERR_NEGATIVE_AMOUNT", "ERR_NO_CLIENT", "ERR_NO_CUSTOMER_MAPPING",
              "ERR_NO_INVOICE_DATE", "ERR_NO_INVOICE_NO", "ERR_NO_SUPPLIER", "ERR_NO_TOTAL_AMOUNT", "ERR_SESSION_LOCK",
              "ERR_TAX_RATE_INVALID", "ERR_TECHNICAL", "ERR_UNEXPECTED", "ERR_UNKNOWN_UPLOAD_OUTCOME", "ERR_VAT_RATE_ANOMALY",
-             "mrerp_credit_note", "mrerp_currency_not_thb")
+             "mrerp_credit_note", "mrerp_debit_note", "mrerp_currency_not_thb")
 
     def test_every_shown_mrerp_code_has_four_languages_and_still_exists(self):
         import csv

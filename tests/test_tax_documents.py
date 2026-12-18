@@ -196,6 +196,21 @@ class IncludedVat(unittest.TestCase):
         self.assertTrue(self.split(subtotal="727", vat="0", texts=["ABB / VAT INCLUDED", "ข้าวผัด"]).applies)
 
 
+class DebitNote(unittest.TestCase):
+    """增项通知单认得出（Claude 的种类 / 标题 / 文字），写账前停下交人（12-18 7-11 缺口二）。"""
+
+    def test_kinds_and_titles(self):
+        self.assertTrue(rules.is_debit_note("debit_note"))
+        self.assertTrue(rules.is_debit_note(" DEBIT_NOTE "))
+        self.assertTrue(rules.is_debit_note(title="ใบ เพิ่ม หนี้ / ใบกำกับภาษี"))
+        self.assertTrue(rules.is_debit_note(title="Debit Note No. SSIEB05001"))
+        self.assertTrue(rules.is_debit_note(title="debitnote"))
+        for kind, title in (("tax_invoice", "ใบกำกับภาษี"), ("credit_note", "ใบลดหนี้"), (None, None), ("", "NOTE")):
+            self.assertFalse(rules.is_debit_note(kind, title))
+        # 票种码表不变：标题认作「其他」，Claude 的种类照旧记作税票（管进项抵扣）
+        self.assertEqual(rules.classify(None, "ใบเพิ่มหนี้")[0], codes.OTHER)
+
+
 class RepairedTaxId(unittest.TestCase):
     """12 位税号补回开头的 0：只有补完通过校验位才补（erpcowork 2026-09-30 的真实读错）。"""
 

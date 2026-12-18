@@ -274,6 +274,8 @@ Date,日付
 Date as printed,伝票の日付
 Date outside the account set period,日付が会計データの期間外です
 Dated {month} · this conversation {period},伝票 {month} · この会話 {period}
+Debit notes need a person to post them in Express,追加請求伝票は Express で手動で処理してください
+Debit notes need a person to post them in MR.ERP,追加請求伝票は MR.ERP で手動で処理してください
 Dedup Key,重複防止キー
 Dedupe Key,重複防止キー
 Default Connection,既定の接続
@@ -1293,6 +1295,7 @@ guide.reason.credit_note,返品・値引伝票は Express で手動で処理し�
 guide.reason.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
 guide.reason.date_future,伝票日付が未来です。直して再送信してください
 guide.reason.date_implausible,伝票日付がおかしいようです。確認して再送信してください
+guide.reason.debit_note,追加請求伝票は Express で手動で処理してください
 guide.reason.failed,処理エラー
 guide.reason.held,選択待ち
 guide.reason.last_write_result_unknown,結果不明
@@ -1301,6 +1304,7 @@ guide.reason.left_out,記帳しない
 guide.reason.moved_to_not_entered,記帳しない
 guide.reason.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
 guide.reason.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
+guide.reason.mrerp_debit_note,追加請求伝票は MR.ERP で手動で処理してください
 guide.reason.no_account_set,帳簿がありません
 guide.reason.not_available,利用できません
 guide.reason.not_found,見つかりません

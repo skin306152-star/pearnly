@@ -1389,8 +1389,8 @@ class WriteGuardReasons(unittest.TestCase):
     `doc_sanity` 的四个，加 MR.ERP 的两个）在引导卡（``guide.reason.<码>``）、Cowork 单据 / LINE / 待处理（``intake.error.<码>``）、
     ERP 待处理 / LINE / 单据（`pending.known_label`：``express.fail.<码>`` 或 ``mrerp.error.<码>``）都要有一句原因。"""
 
-    GUARDS = ("currency_not_thb", "credit_note", "date_implausible", "date_future")
-    MRERP = ("mrerp_currency_not_thb", "mrerp_credit_note")
+    GUARDS = ("currency_not_thb", "credit_note", "debit_note", "date_implausible", "date_future")
+    MRERP = ("mrerp_currency_not_thb", "mrerp_credit_note", "mrerp_debit_note")
 
     def keys(self, app):
         root = pathlib.Path(__file__).resolve().parents[1]

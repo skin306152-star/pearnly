@@ -92,6 +92,30 @@ class CreditNoteTests(unittest.TestCase):
         r = check_document(_fields(notes='ใบลดหนี้ อ้างอิงใบกำกับเดิม'), _hist(), today=TODAY)
         self.assertEqual(r, 'credit_note')
 
+class DebitNoteTests(unittest.TestCase):
+    """增项通知单（ใบเพิ่มหนี้）：不当普通采购 / 销项写，采购、销售两个方向都停（12-18 7-11 缺口二）。"""
+
+    def test_claude_kind_blocked_although_document_type_is_tax_invoice(self):
+        r = check_document(_fields(doc_kind='debit_note'), _hist(), today=TODAY)
+        self.assertEqual(r, 'debit_note')
+
+    def test_wording_blocked(self):
+        for notes in ('ใบเพิ่มหนี้ อ้างอิง SSIVA10001', 'DEBIT NOTE ref SSIVA10001'):
+            self.assertEqual(check_document(_fields(notes=notes), _hist(), today=TODAY), 'debit_note')
+
+    def test_credit_note_still_its_own_reason(self):
+        r = check_document(_fields(document_type='credit_note', doc_kind='credit_note'), _hist(), today=TODAY)
+        self.assertEqual(r, 'credit_note')
+
+    def test_tax_invoice_kind_passes(self):
+        self.assertIsNone(check_document(_fields(doc_kind='tax_invoice'), _hist(), today=TODAY))
+
+    def test_mrerp_gets_its_own_code(self):
+        from pearnly_core.mrerp.push import routing
+        reason = routing._doc_sanity_reason({'fields': _fields(doc_kind='debit_note'), 'invoice_date': '2025-12-01'},
+                                            today=TODAY)
+        self.assertEqual(reason, 'mrerp_debit_note')
+
 class DepositTests(unittest.TestCase):
     """押金 / 定金收据照常推(Express、MR.ERP 都照收)。"""
 

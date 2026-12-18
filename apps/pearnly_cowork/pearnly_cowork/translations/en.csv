@@ -596,6 +596,8 @@ Day/Month/Year,Day/Month/Year
 Days,Days
 Days later,Days later
 Debit,Debit
+Debit notes need a person to post them in Express,Debit notes need a person to post them in Express
+Debit notes need a person to post them in MR.ERP,Debit notes need a person to post them in MR.ERP
 Decide once ({0}),Decide once ({0})
 Decimal summary; pages retain the original amount.,Decimal summary; pages retain the original amount.
 Default Cost,Default Cost
@@ -3805,6 +3807,7 @@ intake.error.credit_note,Credit notes need a person to post them in Express
 intake.error.currency_not_thb,Only invoices in Thai baht can be sent to Express
 intake.error.date_future,The invoice date is in the future. Correct it and submit again
 intake.error.date_implausible,The invoice date looks wrong. Correct it and submit again
+intake.error.debit_note,Debit notes need a person to post them in Express
 intake.error.deposit_account_missing,Deposit is not set up for this account set
 intake.error.direction_unknown,Choose purchase or sales for this invoice and submit again
 intake.error.document_policy_needed_payment_evidence,This is a transfer slip. Choose whether to enter it; every document of this kind follows the choice
@@ -3819,6 +3822,7 @@ intake.error.location_not_chosen,Choose the warehouse
 intake.error.low_confidence,Some fields are uncertain. Check them against the original and submit again
 intake.error.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
 intake.error.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
+intake.error.mrerp_debit_note,Debit notes need a person to post them in MR.ERP
 intake.error.no_account_set,Choose the year and account set first
 intake.error.no_ap_account,An account needed for this invoice is not set. Check the account settings
 intake.error.no_ar_account,An account needed for this invoice is not set. Check the account settings

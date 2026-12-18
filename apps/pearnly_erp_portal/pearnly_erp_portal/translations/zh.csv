@@ -499,6 +499,8 @@ Date must be in ascending order,“日期”必须从小到大
 Date outside the account set period,日期不在账套期间内
 Dates,日期
 Days later,天后
+Debit notes need a person to post them in Express,借项通知单需在 Express 中人工处理
+Debit notes need a person to post them in MR.ERP,借项通知单需在 MR.ERP 中人工处理
 Decided At,处理时间
 Decrease,减少
 Dedupe Key,去重键
@@ -1805,6 +1807,7 @@ This internal code already exists,该内部编码已存在
 This invoice has no lines. Add them and submit again.,此发票没有明细，请补充后重新提交
 This invoice is no longer open,此发票已收清
 This is a credit note. Credit notes cannot be recorded as a purchase yet.,该单据为贷项通知单，暂不支持作为采购单录入。
+This is a debit note. Debit notes cannot be recorded as a purchase yet.,该单据为借项通知单，暂不支持作为采购单录入。
 This is not a product barcode,这不是商品条码
 This is not a purchase or sales document,该文件不是采购或销售单据
 This item has expired. Please start again.,此项已过期，请重新开始。
@@ -2623,6 +2626,7 @@ express.fail.amounts_not_consistent,金额合计不一致
 express.fail.bad_or_missing_date,单据日期缺失或无法识别
 express.fail.credit_note,贷项通知单需在 Express 中人工处理
 express.fail.currency_not_thb,仅泰铢发票可推送至 Express
+express.fail.debit_note,借项通知单需在 Express 中人工处理
 express.fail.entry_not_balanced,分录借贷不平
 express.fail.location_not_chosen,请选择仓库
 express.fail.low_confidence,部分字段无法确认
@@ -3003,6 +3007,7 @@ mrerp.error.date_future,票面日期晚于当前日期，请更正后重新提�
 mrerp.error.date_implausible,票面日期可能有误，请核对后重新提交
 mrerp.error.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
 mrerp.error.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
+mrerp.error.mrerp_debit_note,借项通知单需在 MR.ERP 中人工处理
 mrerp.menu.purchase,采购（货品）
 mrerp.menu.purchase_expense,采购（费用）
 mrerp.menu.sales_cash,现金销售

@@ -206,6 +206,10 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
         # 本系统没有采购退货 / 贷项单据：按普通采购入账会把钱的方向记反（语料实测贷项通知单全是负数）。
         frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a purchase yet."),
                      policy.UnsupportedDocument)
+    if result.get("debit_note"):
+        # 增项通知单同理（12-18，评估 docs/work/2026-12-18-gaps-711-评估.md 二）：Express 原生是另一种单，当普通采购写不对
+        frappe.throw(_("This is a debit note. Debit notes cannot be recorded as a purchase yet."),
+                     policy.UnsupportedDocument)
     # 小票 / 简易税票的税额抵不抵（用户 12-03 挪到提交前问）：这家选过就照选的重算；网页还没选过的按 Express 历史推荐预选
     # （勾选框照它带出，人可以改）；LINE / CC 没选过的带着「要问」（``slip_vat``）去出卡 / 复核前的题。
     documents = [(_answered(doc, company, prefill), codes, used)  # loop-query: 一个文件里几张票，有上限（`segments`）
@@ -264,6 +268,8 @@ def _structured(raw):
     result["document_title"] = raw.get("document_title")
     result["document_type"], result["document_type_basis"] = tax_rules.classify(
         raw.get("document_type"), raw.get("document_title"))
+    if raw.get("debit_note") is True or tax_rules.is_debit_note(title=raw.get("document_title")):
+        result["debit_note"] = True  # 增项通知单（Claude 路线的种类 / 谷歌路线的标题），`recognise` 拒收
     # 票面日期由代码换算佛历（旧线上口径），换算不出才用模型给的。
     result["doc_date"] = dates.printed(raw.get("doc_date_raw")) or result.get("doc_date")
     if result.get("due_date") not in (None, ""):

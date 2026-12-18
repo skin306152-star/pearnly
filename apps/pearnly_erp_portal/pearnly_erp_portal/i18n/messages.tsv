@@ -676,6 +676,7 @@ Discount cannot exceed the amount	折扣不能超过金额	ส่วนลดต
 Net total - discount + VAT must equal the total	金额不一致：净总计 − 折扣 + 增值税必须等于总计	ยอดไม่ตรงกัน: ยอดก่อนภาษี − ส่วนลด + ภาษีมูลค่าเพิ่ม ต้องเท่ากับยอดรวม	金額が合いません：税抜合計 − 割引 + 付加価値税 = 合計 にしてください
 Non-claimable VAT	不可抵扣的增值税	ภาษีซื้อที่ขอคืนไม่ได้	控除できない付加価値税
 This is a credit note. Credit notes cannot be recorded as a purchase yet.	该单据为贷项通知单，暂不支持作为采购单录入。	เอกสารนี้เป็นใบลดหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารซื้อ	これは返品・値引伝票です。仕入としてはまだ登録できません。
+This is a debit note. Debit notes cannot be recorded as a purchase yet.	该单据为借项通知单，暂不支持作为采购单录入。	เอกสารนี้เป็นใบเพิ่มหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารซื้อ	これは追加請求伝票です。仕入としてはまだ登録できません。
 Paid amount cannot exceed the total	收款金额不能超过合计	ยอดรับเงินต้องไม่เกินยอดรวม	入金額は合計を超えられません
 Customer is required	客户不能为空	กรุณาระบุลูกค้า	顧客は必須です
 Customer is disabled	客户已停用	ลูกค้าถูกปิดใช้งาน	顧客は無効です
@@ -1963,6 +1964,7 @@ The MR.ERP import page shows no menu (setup incomplete or no permission).	无法
 MR.ERP accepted the import, but the document was not found in the chosen menu. Result unknown: check in MR.ERP before pushing again.	MR.ERP 已受理导入，但所选菜单中未找到此单据，结果未知。请先在 MR.ERP 中核对，请勿直接重新推送。	MR.ERP รับการนำเข้าแล้ว แต่ไม่พบเอกสารนี้ในเมนูที่เลือก จึงไม่ทราบผลลัพธ์ กรุณาตรวจสอบใน MR.ERP ก่อน และอย่าเพิ่งส่งซ้ำ	MR.ERP は取込を受け付けましたが、選択したメニューにこの伝票が見つかりません。結果不明のため、再送信の前に MR.ERP で確認してください。	mrerp.error.ERR_MRERP_READBACK_NOT_FOUND
 MR.ERP accepted the import, but the chosen menu is not linked to a journal, so it will not be posted. Check in MR.ERP.	MR.ERP 已受理导入，但所选菜单未关联日记账，不会入账。请在 MR.ERP 中核对。	MR.ERP รับการนำเข้าแล้ว แต่เมนูที่เลือกไม่ได้เชื่อมโยงสมุดรายวัน จึงจะไม่ถูกลงบัญชี กรุณาตรวจสอบใน MR.ERP	MR.ERP は取込を受け付けましたが、選択したメニューが仕訳帳に連携されておらず記帳されません。MR.ERP で確認してください。	mrerp.error.ERR_MRERP_READBACK_NOT_LINKED
 Credit notes need a person to post them in MR.ERP	贷项通知单需在 MR.ERP 中人工处理	ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง	返品・値引伝票は MR.ERP で手動で処理してください	mrerp.error.mrerp_credit_note
+Debit notes need a person to post them in MR.ERP	借项通知单需在 MR.ERP 中人工处理	ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง	追加請求伝票は MR.ERP で手動で処理してください	mrerp.error.mrerp_debit_note
 Only invoices in Thai baht can be sent to MR.ERP	仅泰铢发票可推送至 MR.ERP	ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท	MR.ERP に送れるのはタイバーツの伝票だけです	mrerp.error.mrerp_currency_not_thb
 The invoice date is in the future. Correct it and submit again	票面日期晚于当前日期，请更正后重新提交	วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่	伝票日付が未来です。直して再送信してください	mrerp.error.date_future
 The invoice date looks wrong. Correct it and submit again	票面日期可能有误，请核对后重新提交	วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่	伝票日付がおかしいようです。確認して再送信してください	mrerp.error.date_implausible
@@ -2248,6 +2250,7 @@ A required account is not set	缺少所需科目	ยังไม่ได้ต�
 A required account is not set	缺少所需科目	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้	必要な勘定科目が設定されていません	express.fail.no_input_vat_account
 Only invoices in Thai baht can be sent to Express	仅泰铢发票可推送至 Express	ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท	Express に送れるのはタイバーツの伝票だけです	express.fail.currency_not_thb
 Credit notes need a person to post them in Express	贷项通知单需在 Express 中人工处理	ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง	返品・値引伝票は Express で手動で処理してください	express.fail.credit_note
+Debit notes need a person to post them in Express	借项通知单需在 Express 中人工处理	ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง	追加請求伝票は Express で手動で処理してください	express.fail.debit_note
 Choose the warehouse	请选择仓库	กรุณาเลือกคลังสินค้า	倉庫を選んでください	express.fail.location_not_chosen
 Choose the inventory account group for this account set first.	请先为此账套选择存货科目组。	กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน	先にこの会計データの在庫勘定グループを選んでください。	express.fail.stock_acc_group_required
 This account set has no inventory account group	此账套没有存货科目组	ชุดบัญชีนี้ไม่มีกลุ่มบัญชีสินค้าคงเหลือ	この帳簿セットには在庫勘定グループがありません	express.fail.stock_acc_group_missing

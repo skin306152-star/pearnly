@@ -499,6 +499,8 @@ Date must be in ascending order,วันที่ ต้องเรียง�
 Date outside the account set period,วันที่อยู่นอกงวดของชุดบัญชี
 Dates,วันที่
 Days later,วันหลังจากนั้น
+Debit notes need a person to post them in Express,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
+Debit notes need a person to post them in MR.ERP,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 Decided At,เวลาดำเนินการ
 Decrease,ลด
 Dedupe Key,คีย์กันซ้ำ
@@ -1805,6 +1807,7 @@ This internal code already exists,รหัสภายในนี้มีอ�
 This invoice has no lines. Add them and submit again.,เอกสารนี้ไม่มีรายการ กรุณาเพิ่มแล้วส่งใหม่
 This invoice is no longer open,ใบแจ้งหนี้นี้ชำระครบแล้ว
 This is a credit note. Credit notes cannot be recorded as a purchase yet.,เอกสารนี้เป็นใบลดหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารซื้อ
+This is a debit note. Debit notes cannot be recorded as a purchase yet.,เอกสารนี้เป็นใบเพิ่มหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารซื้อ
 This is not a product barcode,นี่ไม่ใช่บาร์โค้ดสินค้า
 This is not a purchase or sales document,ไฟล์นี้ไม่ใช่เอกสารซื้อหรือขาย
 This item has expired. Please start again.,รายการนี้หมดอายุแล้ว กรุณาเริ่มใหม่อีกครั้ง
@@ -2623,6 +2626,7 @@ express.fail.amounts_not_consistent,ยอดรวมไม่ตรงกั�
 express.fail.bad_or_missing_date,ไม่มีวันที่เอกสารหรืออ่านไม่ได้
 express.fail.credit_note,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 express.fail.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
+express.fail.debit_note,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
 express.fail.entry_not_balanced,ยอดเดบิตและเครดิตไม่เท่ากัน
 express.fail.location_not_chosen,กรุณาเลือกคลังสินค้า
 express.fail.low_confidence,ข้อมูลบางช่องยังยืนยันไม่ได้
@@ -3003,6 +3007,7 @@ mrerp.error.date_future,วันที่เอกสารเป็นวั�
 mrerp.error.date_implausible,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
 mrerp.error.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 mrerp.error.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
+mrerp.error.mrerp_debit_note,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 mrerp.menu.purchase,ซื้อ (สินค้า)
 mrerp.menu.purchase_expense,ซื้อ (ค่าใช้จ่าย)
 mrerp.menu.sales_cash,ขายเงินสด

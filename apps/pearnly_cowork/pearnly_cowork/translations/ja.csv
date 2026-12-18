@@ -596,6 +596,8 @@ Day/Month/Year,日/月/年
 Days,日数
 Days later,日後
 Debit,借方
+Debit notes need a person to post them in Express,追加請求伝票は Express で手動で処理してください
+Debit notes need a person to post them in MR.ERP,追加請求伝票は MR.ERP で手動で処理してください
 Decide once ({0}),一度だけ決める（{0}）
 Decimal summary; pages retain the original amount.,概要の金額は正確な十進数を使用し、ページデータには元の金額を保持します。
 Default Cost,既定原価
@@ -3805,6 +3807,7 @@ intake.error.credit_note,返品・値引伝票は Express で手動で処理し�
 intake.error.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
 intake.error.date_future,伝票日付が未来です。直して再送信してください
 intake.error.date_implausible,伝票日付がおかしいようです。確認して再送信してください
+intake.error.debit_note,追加請求伝票は Express で手動で処理してください
 intake.error.deposit_account_missing,この帳簿には手付金科目がありません
 intake.error.direction_unknown,この伝票が仕入か売上かを選んで再送信してください
 intake.error.document_policy_needed_payment_evidence,これは振込明細です。入力するかを選ぶと、同じ種類のすべてに適用されます
@@ -3819,6 +3822,7 @@ intake.error.location_not_chosen,倉庫を選んでください
 intake.error.low_confidence,不確かな項目があります。原本と照合して再送信してください
 intake.error.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
 intake.error.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
+intake.error.mrerp_debit_note,追加請求伝票は MR.ERP で手動で処理してください
 intake.error.no_account_set,先に年度と会計データを選んでください
 intake.error.no_ap_account,この伝票に必要な勘定科目が設定されていません。科目設定を確認してください
 intake.error.no_ar_account,この伝票に必要な勘定科目が設定されていません。科目設定を確認してください

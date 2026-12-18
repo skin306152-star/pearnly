@@ -2261,6 +2261,34 @@ class Checks(unittest.TestCase):
                 recognition.recognise([{"file": "F", "kind": "bill"}])
         charge.assert_not_called()
 
+    def test_debit_notes_are_not_recorded_as_purchases(self):
+        from pearnly_erp_portal.purchasing import recognition
+        from pearnly_erp_portal.recognition import claude as claude_route, policy
+
+        # Claude 路线：种类 debit_note 被票种码记作税票，靠 to_raw 带的标记认出；谷歌路线靠标题
+        raw = claude_route.to_raw({"doc_kind": "debit_note"}, {"invoice_number": "SSIEB05001", "total": "107",
+                                                                "subtotal": "100", "vat": "7", "lines": []}, "purchase")
+        self.assertEqual(raw["document_type"], "tax_invoice")
+        for source in ({**raw, "lines": []}, {"document_type": "tax_invoice", "document_title": "ใบเพิ่มหนี้/ใบกำกับภาษี",
+                                              "printed": {"total": "107"}, "lines": []}):
+            result = recognition._structured(source)
+            self.assertTrue(result.get("debit_note"))
+            with patch.object(recognition.guard, "require"), \
+                    patch("pearnly_core.ocr.is_configured", return_value=True), \
+                    patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg",
+                                 get_content=lambda: b"x")), \
+                    patch.object(recognition.billing, "pages", return_value=1), \
+                    patch.object(recognition.billing, "gate"), patch.object(recognition.billing, "charge") as charge, \
+                    patch.object(policy, "read_all", return_value=[(result, [], "m")]), \
+                    patch("pearnly_core.ocr.orient", side_effect=lambda content, mime: (content, mime)), \
+                    patch.object(recognition.frappe, "throw", side_effect=_raise), patch.object(recognition, "_", str):
+                with self.assertRaises(policy.UnsupportedDocument):
+                    recognition.recognise([{"file": "F", "kind": "bill"}])
+            charge.assert_not_called()
+        # 普通税票不带标记
+        self.assertNotIn("debit_note", recognition._structured({"document_type": "tax_invoice", "document_title": "ใบกำกับภาษี",
+                                                                "printed": {"total": "107"}, "lines": []}))
+
     def test_non_claimable_vat_added_on_top_is_part_of_the_cost(self):
         from pearnly_erp_portal.integrations import intake
         from pearnly_erp_portal.purchasing import entry, recognition

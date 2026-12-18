@@ -596,6 +596,8 @@ Day/Month/Year,日/月/年
 Days,天数
 Days later,天后
 Debit,借方
+Debit notes need a person to post them in Express,借项通知单需在 Express 中人工处理
+Debit notes need a person to post them in MR.ERP,借项通知单需在 MR.ERP 中人工处理
 Decide once ({0}),待确认（{0}）
 Decimal summary; pages retain the original amount.,摘要金额使用精确十进制数；页面保留原始金额。
 Default Cost,默认成本
@@ -3805,6 +3807,7 @@ intake.error.credit_note,贷项通知单需在 Express 中人工处理
 intake.error.currency_not_thb,仅泰铢发票可推送至 Express
 intake.error.date_future,票面日期晚于当前日期，请更正后重新提交
 intake.error.date_implausible,票面日期可能有误，请核对后重新提交
+intake.error.debit_note,借项通知单需在 Express 中人工处理
 intake.error.deposit_account_missing,此账套未设置定金科目
 intake.error.direction_unknown,请选择此发票为进项或销项后重新提交
 intake.error.document_policy_needed_payment_evidence,此单据为转账凭条。选择是否录入，所有同类单据将按此处理
@@ -3819,6 +3822,7 @@ intake.error.location_not_chosen,请选择仓库
 intake.error.low_confidence,部分字段无法确认，请对照原件核对后重新提交
 intake.error.mrerp_credit_note,贷项通知单需在 MR.ERP 中人工处理
 intake.error.mrerp_currency_not_thb,仅泰铢发票可推送至 MR.ERP
+intake.error.mrerp_debit_note,借项通知单需在 MR.ERP 中人工处理
 intake.error.no_account_set,请先选年度和账套
 intake.error.no_ap_account,缺少此发票所需的科目，请检查科目设置
 intake.error.no_ar_account,缺少此发票所需的科目，请检查科目设置

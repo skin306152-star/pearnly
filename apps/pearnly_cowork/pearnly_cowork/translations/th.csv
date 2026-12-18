@@ -596,6 +596,8 @@ Day/Month/Year,วัน/เดือน/ปี
 Days,จำนวนวัน
 Days later,วันหลังจากนั้น
 Debit,เดบิต
+Debit notes need a person to post them in Express,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
+Debit notes need a person to post them in MR.ERP,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 Decide once ({0}),รอยืนยัน ({0})
 Decimal summary; pages retain the original amount.,ยอดสรุปใช้เลขทศนิยมที่แม่นยำ โดยข้อมูลแต่ละหน้ายังคงยอดเดิมไว้
 Default Cost,ต้นทุนเริ่มต้น
@@ -3805,6 +3807,7 @@ intake.error.credit_note,ใบลดหนี้ต้องบันทึก�
 intake.error.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 intake.error.date_future,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 intake.error.date_implausible,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
+intake.error.debit_note,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
 intake.error.deposit_account_missing,ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินมัดจำ
 intake.error.direction_unknown,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
 intake.error.document_policy_needed_payment_evidence,เอกสารนี้เป็นสลิปโอนเงิน เลือกว่าจะบันทึกหรือไม่ เอกสารประเภทเดียวกันทั้งหมดจะดำเนินการตามนี้
@@ -3819,6 +3822,7 @@ intake.error.location_not_chosen,กรุณาเลือกคลังส�
 intake.error.low_confidence,ข้อมูลบางช่องยังยืนยันไม่ได้ กรุณาตรวจสอบกับต้นฉบับแล้วส่งใหม่
 intake.error.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 intake.error.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
+intake.error.mrerp_debit_note,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 intake.error.no_account_set,กรุณาเลือกปีและชุดบัญชีก่อน
 intake.error.no_ap_account,ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี
 intake.error.no_ar_account,ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี

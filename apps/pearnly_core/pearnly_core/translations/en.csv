@@ -274,6 +274,8 @@ Date,Date
 Date as printed,Date as printed
 Date outside the account set period,Date outside the account set period
 Dated {month} · this conversation {period},Dated {month} · this conversation {period}
+Debit notes need a person to post them in Express,Debit notes need a person to post them in Express
+Debit notes need a person to post them in MR.ERP,Debit notes need a person to post them in MR.ERP
 Dedup Key,Dedup Key
 Dedupe Key,Dedupe Key
 Default Connection,Default Connection
@@ -1291,6 +1293,7 @@ guide.reason.credit_note,Credit notes need a person to post them in Express
 guide.reason.currency_not_thb,Only invoices in Thai baht can be sent to Express
 guide.reason.date_future,The invoice date is in the future. Correct it and submit again
 guide.reason.date_implausible,The invoice date looks wrong. Correct it and submit again
+guide.reason.debit_note,Debit notes need a person to post them in Express
 guide.reason.failed,Processing error
 guide.reason.held,Needs a choice
 guide.reason.last_write_result_unknown,Result unknown
@@ -1299,6 +1302,7 @@ guide.reason.left_out,Skip
 guide.reason.moved_to_not_entered,Skip
 guide.reason.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
 guide.reason.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
+guide.reason.mrerp_debit_note,Debit notes need a person to post them in MR.ERP
 guide.reason.no_account_set,No account set
 guide.reason.not_available,Not available
 guide.reason.not_found,Not found

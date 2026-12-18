@@ -63,6 +63,24 @@ def from_title(title) -> Optional[str]:
     return None
 
 
+# Claude 识别（ADR-022）给的增项通知单种类（``doc_kind``）。票种码表把它记作完整税票（`claude_kinds.TYPES`，管进项抵扣与税务草稿），
+# 但写账不能当普通采购 / 销售：Express 原生增项单是另一种单（ARTRN RECTYP 4，``docs/work/2026-10-24-erp-stock-express-plan.md``），
+# 我们没有原生写入实录，写不对，停下交人（评估 ``docs/work/2026-12-18-gaps-711-评估.md`` 二）。
+DEBIT_NOTE_KIND = "debit_note"
+_DEBIT_TITLES = (("ใบเพิ่มหนี้",), ("DEBIT NOTE", "DEBITNOTE"))
+
+
+def is_debit_note(kind=None, title=None) -> bool:
+    """这张票是增项通知单（ใบเพิ่มหนี้ / debit note）：识别给的种类是 ``debit_note``，或标题 / 文字里有增项单的名称。"""
+    if str(kind or "").strip().lower() == DEBIT_NOTE_KIND:
+        return True
+    text = str(title or "")
+    thai = re.sub(r"\s+", "", text)
+    english = " " + _ENGLISH_WORD.sub(" ", text.upper()).strip() + " "
+    thai_names, english_names = _DEBIT_TITLES
+    return any(name in thai for name in thai_names) or any(f" {name} " in english for name in english_names)
+
+
 def classify(model_type=None, title=None) -> Tuple[str, str]:
     """(票种, 依据)。依据是 `title` / `model` / `unknown`：标题优先，模型次之，都没有就是 OTHER。"""
     by_title = from_title(title)

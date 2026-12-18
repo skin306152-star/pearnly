@@ -499,6 +499,8 @@ Date must be in ascending order,Date must be in ascending order
 Date outside the account set period,Date outside the account set period
 Dates,Dates
 Days later,Days later
+Debit notes need a person to post them in Express,Debit notes need a person to post them in Express
+Debit notes need a person to post them in MR.ERP,Debit notes need a person to post them in MR.ERP
 Decided At,Decided At
 Decrease,Decrease
 Dedupe Key,Dedupe Key
@@ -1805,6 +1807,7 @@ This internal code already exists,This internal code already exists
 This invoice has no lines. Add them and submit again.,This invoice has no lines. Add them and submit again.
 This invoice is no longer open,This invoice is no longer open
 This is a credit note. Credit notes cannot be recorded as a purchase yet.,This is a credit note. Credit notes cannot be recorded as a purchase yet.
+This is a debit note. Debit notes cannot be recorded as a purchase yet.,This is a debit note. Debit notes cannot be recorded as a purchase yet.
 This is not a product barcode,This is not a product barcode
 This is not a purchase or sales document,This is not a purchase or sales document
 This item has expired. Please start again.,This item has expired. Please start again.
@@ -2623,6 +2626,7 @@ express.fail.amounts_not_consistent,Amounts do not add up
 express.fail.bad_or_missing_date,Document date missing or unreadable
 express.fail.credit_note,Credit notes need a person to post them in Express
 express.fail.currency_not_thb,Only invoices in Thai baht can be sent to Express
+express.fail.debit_note,Debit notes need a person to post them in Express
 express.fail.entry_not_balanced,Entry does not balance
 express.fail.location_not_chosen,Choose the warehouse
 express.fail.low_confidence,Some fields are uncertain
@@ -3003,6 +3007,7 @@ mrerp.error.date_future,The invoice date is in the future. Correct it and submit
 mrerp.error.date_implausible,The invoice date looks wrong. Correct it and submit again
 mrerp.error.mrerp_credit_note,Credit notes need a person to post them in MR.ERP
 mrerp.error.mrerp_currency_not_thb,Only invoices in Thai baht can be sent to MR.ERP
+mrerp.error.mrerp_debit_note,Debit notes need a person to post them in MR.ERP
 mrerp.menu.purchase,Purchase (goods)
 mrerp.menu.purchase_expense,Purchase (expense)
 mrerp.menu.sales_cash,Cash sales

@@ -274,6 +274,8 @@ Date,วันที่
 Date as printed,วันที่ตามใบกำกับภาษี
 Date outside the account set period,วันที่อยู่นอกงวดของชุดบัญชี
 Dated {month} · this conversation {period},เอกสารเดือน {month} · บทสนทนานี้ {period}
+Debit notes need a person to post them in Express,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
+Debit notes need a person to post them in MR.ERP,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 Dedup Key,คีย์กันซ้ำ
 Dedupe Key,คีย์กันซ้ำ
 Default Connection,การเชื่อมต่อเริ่มต้น
@@ -1293,6 +1295,7 @@ guide.reason.credit_note,ใบลดหนี้ต้องบันทึก�
 guide.reason.currency_not_thb,ส่งเข้า Express ได้เฉพาะเอกสารสกุลเงินบาท
 guide.reason.date_future,วันที่เอกสารเป็นวันในอนาคต กรุณาแก้แล้วส่งใหม่
 guide.reason.date_implausible,วันที่เอกสารอาจไม่ถูกต้อง กรุณาตรวจสอบแล้วส่งใหม่
+guide.reason.debit_note,ใบเพิ่มหนี้ต้องบันทึกใน Express ด้วยตนเอง
 guide.reason.failed,เกิดข้อผิดพลาด
 guide.reason.held,ต้องเลือก
 guide.reason.last_write_result_unknown,ไม่ทราบผล
@@ -1301,6 +1304,7 @@ guide.reason.left_out,ไม่บันทึกบัญชี
 guide.reason.moved_to_not_entered,ไม่บันทึกบัญชี
 guide.reason.mrerp_credit_note,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 guide.reason.mrerp_currency_not_thb,ส่งเข้า MR.ERP ได้เฉพาะเอกสารสกุลเงินบาท
+guide.reason.mrerp_debit_note,ใบเพิ่มหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
 guide.reason.no_account_set,ไม่มีชุดบัญชี
 guide.reason.not_available,ใช้ไม่ได้
 guide.reason.not_found,ไม่พบ

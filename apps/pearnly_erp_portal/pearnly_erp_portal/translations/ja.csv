@@ -499,6 +499,8 @@ Date must be in ascending order,「日付」は昇順で指定してください
 Date outside the account set period,日付が会計データの期間外です
 Dates,日付
 Days later,日後
+Debit notes need a person to post them in Express,追加請求伝票は Express で手動で処理してください
+Debit notes need a person to post them in MR.ERP,追加請求伝票は MR.ERP で手動で処理してください
 Decided At,判定日時
 Decrease,減少
 Dedupe Key,重複防止キー
@@ -1805,6 +1807,7 @@ This internal code already exists,この社内コードは既に存在します
 This invoice has no lines. Add them and submit again.,この請求書には明細がありません。追加して再送信してください
 This invoice is no longer open,この請求書は入金済みです
 This is a credit note. Credit notes cannot be recorded as a purchase yet.,これは返品・値引伝票です。仕入としてはまだ登録できません。
+This is a debit note. Debit notes cannot be recorded as a purchase yet.,これは追加請求伝票です。仕入としてはまだ登録できません。
 This is not a product barcode,これは商品バーコードではありません
 This is not a purchase or sales document,これは仕入・売上の書類ではありません
 This item has expired. Please start again.,有効期限が切れました。もう一度やり直してください。
@@ -2623,6 +2626,7 @@ express.fail.amounts_not_consistent,金額が合いません
 express.fail.bad_or_missing_date,伝票日付がないか読み取れません
 express.fail.credit_note,返品・値引伝票は Express で手動で処理してください
 express.fail.currency_not_thb,Express に送れるのはタイバーツの伝票だけです
+express.fail.debit_note,追加請求伝票は Express で手動で処理してください
 express.fail.entry_not_balanced,仕訳の貸借が合いません
 express.fail.location_not_chosen,倉庫を選んでください
 express.fail.low_confidence,不確かな項目があります
@@ -3003,6 +3007,7 @@ mrerp.error.date_future,伝票日付が未来です。直して再送信して�
 mrerp.error.date_implausible,伝票日付がおかしいようです。確認して再送信してください
 mrerp.error.mrerp_credit_note,返品・値引伝票は MR.ERP で手動で処理してください
 mrerp.error.mrerp_currency_not_thb,MR.ERP に送れるのはタイバーツの伝票だけです
+mrerp.error.mrerp_debit_note,追加請求伝票は MR.ERP で手動で処理してください
 mrerp.menu.purchase,仕入（商品）
 mrerp.menu.purchase_expense,仕入（経費）
 mrerp.menu.sales_cash,現金売上

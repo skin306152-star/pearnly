@@ -4,7 +4,7 @@
 import re
 
 from pearnly_core.claude_ocr import client, lines as claude_lines, segments
-from pearnly_core.tax_documents import claude_kinds, printed_parties
+from pearnly_core.tax_documents import claude_kinds, printed_parties, rules as tax_rules
 
 
 # 不是采购 / 销售单据的种类（ERP 提示词口径「is_document：根本不是采购 / 销售单据时为 false」）：报价单、订单、送货单仍算单据。
@@ -48,6 +48,9 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
            "printed": printed, "lines": _lines(doc, purchase), "is_document": True,
            # 票种换成全平台码（与 Cowork 的 Claude 路线同一张对照）：ERP 按它定抵不抵进项
            "document_type": claude_kinds.document_type(read.get("doc_kind"), doc, own_tax)}
+    if tax_rules.is_debit_note(read.get("doc_kind")):
+        # 增项通知单：票种码记作税票（管进项抵扣），写账前要认得出它（采购识别拒收，`purchasing.recognition`，12-18）
+        raw["debit_note"] = True
     marks = {"customer_no": "" if purchase else doc.get("buyer_customer_no"),
              "branch_text": doc.get("seller_branch_text" if purchase else "buyer_branch_text")}
     marks = {key: str(value).strip()[:80] for key, value in marks.items() if str(value or "").strip()}
