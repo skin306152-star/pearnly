@@ -384,6 +384,24 @@ class ManyOptions(Fixture):
             self.type(backend, f"W{count:02d}")  # 最后一个（原来第 21 个以后选不到）
             self.assertEqual(backend.records[-1][2], [{"key": key, "value": f"W{count:02d}"}], count)
 
+    def test_free_question_with_many_options_lists_twelve_and_still_finds_the_rest(self):
+        """code-review 12-18：可自填的题选项超过 12 个，正文只列 12 个（不堆满 5000 字被截掉）；打的字先在全部选项里对上，对不上才原样作答。"""
+        for count in (13, 30, 400):
+            self.payload = {}
+            backend, key = self.backend(count, kind="cost_basis")
+            message = self.start(backend)["messages"][0]
+            self.assertEqual(len(buttons(message)), 13, count)  # 12 个 + 取消
+            self.assertEqual(labels(message)[-2], "仓 12", count)  # 列到第 12 个（名称短，按钮就是全名）
+            self.assertNotIn("仓 13", message["text"])
+            self.assertLess(len(message["text"]), 5000, count)
+            self.type(backend, f"w{count:02d}")  # 第 13 个以后的按编码对上（不分大小写）
+            self.assertEqual(backend.records[-1][2], [{"key": key, "value": f"W{count:02d}"}], count)
+        self.payload = {}
+        backend, key = self.backend(30, kind="cost_basis")
+        self.start(backend)
+        self.type(backend, "别的写法")  # 对不上：原样作答（同 CC 引导卡「其他」）
+        self.assertEqual(backend.records[-1][2], [{"key": key, "value": "别的写法"}])
+
     def test_more_than_twelve_matches_list_twelve_and_ask_for_more(self):
         for count in (13, 21, 30):
             self.payload = {}
