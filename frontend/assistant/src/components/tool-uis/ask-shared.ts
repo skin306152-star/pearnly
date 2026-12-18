@@ -256,8 +256,10 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
   // 历史推荐（这家以前记成的那一项）排在已有档最前、只标徽章不选中；新建等固定项照旧在后（12-17）
   const hinted = (item.options ?? []).find((o) => o.hint)?.code;
   if (hinted && !item.value && codes.includes(hinted)) codes.splice(0, codes.length, hinted, ...codes.filter((c) => c !== hinted));
+  const labels = distinctLabels(codes.map((code) => name(code)), codes);
   const options = codes.map((code, i) => ({
-    label: i === 0 && item.value ? ask.recommended(name(code)) : name(code),
+    label: i === 0 && item.value ? ask.recommended(labels[i]!) : labels[i]!,
+    value: code,
     description: i === 0 && item.value ? item.why ?? "" : "",
     ...(code === hinted && !item.value ? { hint: true } : {}),
   }));
@@ -277,6 +279,19 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
     ...(item.search ? { search: { company, doc_id: item.docs[0] ?? "", kind: item.search } } : {}),
     ...(item.options?.length ? { choices: item.options } : {}),
   };
+}
+
+/** 同一题里显示名相同的选项补上区分（12-18 真机 B：两份同名账套，点第 2 项记成第 1 项——选中与交回都按显示名对回编码，同名永远
+ *  对回第一项）：第二个起在名字后接「 · 编码」（编码不同就分得开；编码也相同的再接序号）。服务端能给更好区分的（账套带年度文件夹 /
+ *  位置，`companies.identity.ledger_labels`）先给；这里兜底，保证一题里每个选项的字唯一，按字对回的编码就是点的那一项。 */
+export function distinctLabels(labels: readonly string[], codes: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  const out = labels.map((label, i) => {
+    const n = seen.get(label) ?? 0;
+    seen.set(label, n + 1);
+    return n === 0 || !codes[i] ? label : `${label} · ${codes[i]}`;
+  });
+  return out.map((label, i) => (out.indexOf(label) === i ? label : `${label} (${i + 1})`));
 }
 
 /** 一组项 → 一组题：带 when 的项的题带 show_if（依赖的那一项在它前面出题、选项里有那个值时；依赖的项没出题就照问）。 */

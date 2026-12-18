@@ -471,6 +471,18 @@ class CrossYearPushTests(Base):
         result = self.send(self.rule(company=company), self.ticket("H8", date(2026, 3, 3)))
         self.assertEqual(result["reason"], folder_contracts.ACCOUNT_SET_UNREACHABLE)
 
+    def test_two_books_with_the_same_name_are_told_apart_on_the_card(self):
+        """12-18 真机 B：同一账套在 P: 与本机两份、都叫同一个名：待选账套的两项字不同（同 CC 账套下拉 `identity.ledger_labels`，年度文件夹 /
+        位置），选项值是各自的键——点第 2 份就是第 2 份（前端按字对回编码，同名永远对回第一份）。"""
+        books = [{"key": "p:\\69exp\\nlttest", "label": "NLT", "year_label": "69EXP", "writable": True},
+                 {"key": "c:\\pearnlyexpress\\69exp\\nlttest", "label": "NLT", "year_label": "69EXP", "writable": True}]
+        with mock.patch.object(pending, "account_set_stop", lambda row: True), \
+                mock.patch.object(pending, "_stop_scope", lambda row: {"books": books}):
+            found = pending.account_set_options(env.Row(name="H9", invoice_date="2025-01-07"))
+        labels = [item["label"] for item in found["account_sets"]]
+        self.assertEqual(len(set(labels)), 2, labels)
+        self.assertEqual([item["key"] for item in found["account_sets"]], [book["key"] for book in books])
+
     def test_a_twin_book_nobody_can_write_is_not_asked_about(self):
         """10-20 测试机 D10 第 5 步：T8 目录改名后目录里多出一行写不进的 T8（另一个键），两张票停在「多份账套」、候选是它 + T9。
         写不进的不算候选：只剩 T9 就推往它（本年、次年段都一样）；第 4 步记住的是原来那一组（T8、T9），这一组不同、不起作用。
@@ -495,7 +507,7 @@ class CrossYearPushTests(Base):
         stopped = env.Row(name="H0", invoice_date="2025-01-07", push_connection="C1", push_account_set=T9,
                           last_push_reason=folder_contracts.ACCOUNT_SET_AMBIGUOUS, last_push_status="")
         self.assertEqual(pending.account_set_options(stopped),
-                         {"account_sets": [{"key": _key(T9), "label": "SINCER 2568 (2)"}], "current": ""})
+                         {"account_sets": [{"key": _key(T9), "label": "(2) · SINCER 2568 (2)"}], "current": ""})  # 同 CC 账套下拉：年度文件夹 · 名称
         self.assertEqual(pending.current_book_choice(stopped, T9)["value"], _key(T9))
         self.assertIsNone(pending.account_set_pick(stopped, ghost))
         # 记住的是写不进的那份：停在「没有电脑能访问」（带上它），不改推 T9

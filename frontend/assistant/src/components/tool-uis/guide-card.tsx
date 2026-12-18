@@ -22,7 +22,7 @@ import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
 import { CardFrame, CardLine } from "./card-frame";
-import type { AskQuestion, AskResult } from "./ask-shared";
+import { distinctLabels, type AskQuestion, type AskResult } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
@@ -179,12 +179,19 @@ const Decided: FC<{ items: GuideDecided[]; disabled: boolean; open?: boolean; on
 
 /** 服务端的卡 → 提问卡的题（同一个组件 AskCard，用户 11-13：两张卡必须同一种版式）。推荐项标 recommended（徽章、默认选中，只有「怎么录」的题）；
  *  说明行是服务端给的；「其他」只在服务端标了 free 的题出；题目下一行写这一题管哪家几张。 */
+/** 一题各选项显示的字：同名的补上区分（`distinctLabels`），出题与对回答案同用这一份。 */
+function optionTexts(question: GuideCardData["questions"][number]): string[] {
+  const options = question.options ?? [];
+  return distinctLabels(options.map((option) => optionText(option, question.kind)), options.map((option) => option.code));
+}
+
 export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[] {
   return card.questions.map((question) => {
     const label = question.title_params?.label ?? "";
     const preselect = preselectOf(question);
-    const options = (question.options ?? []).map((option) => ({
-      label: optionText(option, question.kind),
+    const texts = optionTexts(question);
+    const options = (question.options ?? []).map((option, i) => ({
+      label: texts[i]!,
       value: option.code,
       ...(option.note ? { description: option.note } : {}),
       ...(option.code === preselect ? { recommended: true } : {}),
@@ -219,10 +226,13 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
   card.questions.forEach((question, index) => {
     const answer = result.answers[index];
     if (!answer || answer.skipped || answer.not_asked) return;
-    const picked = (question.options ?? []).find((option) => answer.labels.includes(optionText(option, question.kind)));
+    // 按出题时的字对回选项（同名的出题时已补上区分，`optionTexts`；12-18 真机 B：同名两份账套点第 2 项记成第 1 项）
+    const texts = optionTexts(question);
+    const at = texts.findIndex((text) => answer.labels.includes(text));
+    const picked = at >= 0 ? (question.options ?? [])[at] : undefined;
     // 大列表题在「其他」里从服务端搜出来选的交编码；允许自己填的题交填的字
     // 带 entry 的选项交「码:数」（光交码服务端拒）
-    const entered = picked?.entry ? answer.entries?.[optionText(picked, question.kind)] : undefined;
+    const entered = picked?.entry ? answer.entries?.[texts[at]!] : undefined;
     const value = picked ? (picked.entry ? (entered ? `${picked.code}:${entered}` : "") : picked.code)
       : (question.search && answer.code ? answer.code : question.free ? (answer.other ?? "").trim() : "");
     if (value && picked && offersNegallow(question, picked.code)) {

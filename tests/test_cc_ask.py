@@ -115,6 +115,13 @@ const g = globalThis as any;
   const picked = { answers: [{ header: "", question: "", labels: [questions[0]!.options[1]!.label] }, { header: "", question: "", labels: [], other: "5310 Power", code: "5310" }] };
   assert.deepEqual(keyAnswers(items, questions, picked as any), [{ key: "k1", value: "V0019" }, { key: "k3", value: "5310" }]);
   assert.deepEqual(keyAnswers(items, questions, { answers: [{ header: "", question: "", labels: [], skipped: true }, { header: "", question: "", labels: [], skipped: true }] }), []);
+  // 12-18 真机 B：两份同名账套（同一账套在 P: 与本机）：选项字补上区分，点第 2 份交回第 2 份的键（原来按字对回第一份）
+  const twin = itemsOfCheck({ groups: [{ group: "book", items: [{ key: "kb", kind: "current_book", subject: "b1|b2", label: "", state: "open", value: "",
+    docs: ["D7"], options: [{ code: "p:\\69exp\\nlttest", name: "NLT" }, { code: "c:\\pearnlyexpress\\69exp\\nlttest", name: "NLT" }] }] }] });
+  const twinQ = twin.map((i) => itemQuestion(i, "CO-1"));
+  assert.equal(new Set(twinQ[0]!.options.map((o) => o.label)).size, 2);
+  assert.deepEqual(keyAnswers(twin, twinQ, { answers: [{ header: "", question: "", labels: [twinQ[0]!.options[1]!.label] }] } as any),
+    [{ key: "kb", value: "c:\\pearnlyexpress\\69exp\\nlttest" }]);
   // 代录中途那一张：precheck 的 needed，同一类同一对象只问一次；答案展开到每张单
   const needed = itemsOfNeeded([
     { doc_id: "A", state: "choose", needed: [{ kind: "item", subject: "S1", label: "Paper", options: [{ code: "__new__", name: "" }, { code: "P1", name: "Paper A4" }] }] },
