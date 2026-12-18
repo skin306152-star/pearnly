@@ -476,6 +476,25 @@ class BookFirst(Base):
         self.assertEqual((payload["book"], payload["party"]), ("K2", "SUP-1"))
         self.assertTrue(line_flow.ready(payload))
 
+    def test_the_choice_is_made_as_the_bound_user_not_guest(self):
+        """真机 12-18：记住的账套 ``chosen_by`` 记成了 Guest（webhook 是 Guest）。上传前那几步整体以绑定的账号做（同收款 `acting`、
+        识别后的题 `_as`），做完还原成 Guest；记住时会话用户是他。"""
+        self.book_question = {"subject": "year:2025-12-21", "options": self.BOOKS}
+        seen = []
+        with patch("pearnly_erp_portal.express.book_choice.choose",
+                   side_effect=lambda company, key, day: seen.append(frappe.session.user) or {"chosen": key}), \
+                patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.tap(self.buttons()[0])                                   # 按钮
+            self.assertEqual(seen, ["buyer"])
+            self.sessions.clear()
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.say("1")                                                 # 打序号
+        self.assertEqual(seen, ["buyer", "buyer"])
+        self.assertEqual(frappe.session.user, "Guest")                    # 做完还原
+
     def test_one_book_or_already_chosen_is_not_asked(self):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.tap({"data": "a=mode:purchase"})

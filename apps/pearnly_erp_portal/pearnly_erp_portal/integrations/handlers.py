@@ -56,13 +56,13 @@ def _receive_document(user_id: str, bound: str, message: dict, reply_token: str)
     """收到图片/PDF：选好方向与各项的按这组选择留底并排队识别；没选完的先留在会话里，选完接着识别（`line_flow.not_ready`，O1）。"""
     choices = line_flow.choices(user_id)
     if not line_flow.ready(choices):
-        line_flow.not_ready(user_id, bound, choices, reply_token, message)
+        _as(bound, line_flow.not_ready, user_id, bound, choices, reply_token, message)
         return
     intake.receive_line(user_id, bound, choices, message, reply_token)
 
 
 def _as(bound, function, *args):
-    """识别后追问要按绑定的这个账号查物料、算卡片金额（webhook 本身是 Guest），做完还原。"""
+    """以绑定的这个账号做（webhook 本身是 Guest），做完还原：识别后追问按他查物料、算卡片金额，上传前那几步按他记住选择（12-18）。"""
     previous = frappe.session.user
     try:
         frappe.set_user(bound)
@@ -87,7 +87,7 @@ def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = 
         return True
     if action.startswith("mode:"):
         # 富菜单（新旧两套都是 `a=mode:purchase|sales`）与「เมนู」回的按钮。
-        line_flow.start(user_id, bound, action[len("mode:"):], reply_token)
+        _as(bound, line_flow.start, user_id, bound, action[len("mode:"):], reply_token)
     elif action == tutorials.ACTION:
         _tutorial(user_id, bound, data, reply_token)  # 富菜单第 6 格「使用手册」、卡片第 6 行、打「6」，及其分类 / 主题（用户 12-01）
     elif action == line_collection.ACTION:
@@ -105,7 +105,8 @@ def _postback(user_id: str, bound, data: str, reply_token: str, event_id: str = 
         # 出卡前问写账前置判定的题（共用出题器，用户 11-19 问完再出卡）
         _as(bound, line_questions.answer, user_id, bound, data, reply_token)
     else:
-        line_flow.answer(user_id, bound, data, reply_token)
+        # 上传前那几步（公司 / 账套 / 对方 / 付款）同样以绑定的这个账号做：记住的账套记的是他（真机 12-18 记成了 Guest）
+        _as(bound, line_flow.answer, user_id, bound, data, reply_token)
     return True
 
 
@@ -293,7 +294,7 @@ def _handle(event: dict) -> bool:
         return True  # 正停在识别后追问的「选已有物料 / 仓库」：打的字是名称或编码
     if _as(bound, line_questions.text, user_id, bound, text, reply_token):
         return True  # 正在答出卡前的写前判定题：打的字是编号、名称或编码（菜单词、「ซื้อ / ขาย」不在这里认）
-    if line_flow.search(user_id, bound, text, reply_token):
+    if _as(bound, line_flow.search, user_id, bound, text, reply_token):
         return True  # 正停在选公司 / 供应商 / 客户 / 仓库：打的字是名称或编号
     picked = None if line_flow.choosing(line_flow.choices(user_id)) else line_chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
@@ -306,7 +307,7 @@ def _handle(event: dict) -> bool:
         return True
     direction = line_flow.DIRECTION_WORDS.get(text.casefold())
     if direction:
-        line_flow.start(user_id, bound, direction, reply_token)
+        _as(bound, line_flow.start, user_id, bound, direction, reply_token)
         return True
     # 上面谁都没认领（答题中的字都已被各自的处理器接走）：回菜单卡，同 DMS 无会话时认不出的话（12-01）
     _menu_reply(user_id, bound, reply_token, _("Tap the menu to start"))
@@ -319,5 +320,5 @@ def _menu_reply(user_id, bound, reply_token, fallback):
     识别后的物料 / 仓库 / 写前判定题由 `line_out` 重带在最后。同一次回复。"""
     menu = line_chat_menu.card(bound)
     # 两种上传前 / 收款的会话互斥（同一个 LINE 用户一份会话），最多一种有题
-    again = line_flow.ask_again(user_id, bound) + line_collection.ask_again(user_id, bound)
+    again = _as(bound, line_flow.ask_again, user_id, bound) + line_collection.ask_again(user_id, bound)
     line_out.reply(reply_token, [menu or {"type": "text", "text": fallback}] + again)
