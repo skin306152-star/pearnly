@@ -3461,6 +3461,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.after-push-choice"
+title = "ERP 版 CC 直写采购确定后写入停在要人选：同一张引导卡原地转回出题、只剩停下的那一张、不另开卡（车 2，12-18；后台准备停下由脚本代替）"
+module = "scripts/flows/erp_cc_guide_after_push_choice.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+]
+
+[[flow]]
 id = "erp.cc.guide.sales"
 title = "ERP 版 CC 直写销售引导真页面：题卡逐题点 → 复核卡 → 确定 → 结果卡；运行 done、同意来自页面、一份直写写入计划、收单记录提交成 ERP 单（来源 cc）并排上写账（实验栈没有识别，收单记录由 run.start(doc_ids) 交进来）"
 module = "scripts/flows/erp_cc_guide_sales.py"

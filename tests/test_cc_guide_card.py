@@ -188,6 +188,11 @@ assert.equal(askQuestionsOf({ ...card, questions: [place] })[0].subtitle, undefi
 assert.ok(askQuestionsOf({ ...card, questions: [{ ...place, count: 3 }] })[0].subtitle);
 assert.deepEqual(guideAnswersOf(card, { answers: [
   { header: "", question: "", labels: ["CASH"] }, { header: "", question: "", labels: [], skipped: true }] }), [{ key: "k-pay", value: "cash" }]);
+// 12-18 真机 B：同名两项（两份同名账套）选项字补上区分，点第 2 项交第 2 项的编码（原来按字对回第一项）
+const twins = { ...card, questions: [{ ...card.questions[0], options: [{ code: "book-a", name: "NLT" }, { code: "book-b", name: "NLT" }] }] };
+const twinLabels = askQuestionsOf(twins)[0].options.map((o: any) => o.label);
+assert.equal(new Set(twinLabels).size, 2);
+assert.deepEqual(guideAnswersOf(twins, { answers: [{ header: "", question: "", labels: [twinLabels[1]] }] }), [{ key: "k-pay", value: "book-b" }]);
 assert.deepEqual(guideAnswersOf({ ...card, questions: [{ ...card.questions[0], free: true }] },
   { answers: [{ header: "", question: "", labels: [], other: "12.50" }] }), [{ key: "k-pay", value: "12.50" }]);
 // 大列表题：带 search 的题按公司与第一张单去服务端搜，出「其他」；搜出来选的交编码，不交显示的字；没给公司照旧不出「其他」
