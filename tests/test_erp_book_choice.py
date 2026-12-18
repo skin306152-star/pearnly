@@ -40,6 +40,7 @@ class BookChoice(unittest.TestCase):
         self.enterContext(patch.object(book_choice, "_mrerp", side_effect=lambda company: self.mrerp))
         self.enterContext(patch.object(book_choice, "_row", return_value=frappe._dict(COMPANY)))
         self.enterContext(patch.object(frappe, "throw", side_effect=frappe.ValidationError))
+        self.enterContext(patch.object(book_choice, "_", side_effect=lambda text, *a, **k: text))
 
     def test_two_books_of_the_same_period_are_asked_with_short_names(self):
         self.books = [SAME_A, SAME_B]
