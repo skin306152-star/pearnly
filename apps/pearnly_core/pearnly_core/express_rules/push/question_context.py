@@ -51,6 +51,8 @@ def _ask(item: Mapping[str, Any], direction: str) -> str:
     kind = _text(item.get("kind"))
     if kind == "party":
         return "customer" if direction == "sales" else "supplier"
+    if kind == "service_vat" and direction == "sales":
+        return "service_vat_sales"  # 销项（12-18 起各入口都问）：题名不能用「服务品进项税」，网页弹窗换成「服务税口径」
     return kind
 
 
@@ -111,6 +113,8 @@ def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direct
         if _text(item.get("subject")) == REVENUE_SUBJECT:
             return "choice.why.account_revenue"
         return "choice.why.account_line" if _line(item, fields or {}, direction) else "choice.why.account_party"
+    if kind == "service_vat" and direction == "sales":
+        return "choice.why.service_vat_sales"  # 进项那句说的是赊购单（12-18 起销项各入口都问）
     found = _WHY_FIXED.get(kind)
     return f"choice.why.{found}" if found else ""
 

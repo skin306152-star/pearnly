@@ -92,6 +92,20 @@ class QuestionContext(unittest.TestCase):
         sales = {"kind": "service_vat", "subject": choices.sales_service_vat_subject("BOOK1")}
         self.assertEqual(qc.question_context(sales, IV039, "sales")["scope"], qc.BOOK)
 
+    def test_sales_service_vat_is_not_named_or_explained_as_input_vat(self):
+        """12-18 起销项服务税口径各入口都问：题名、描述句不能沿用进项的「服务品进项税 / 此赊购单」。"""
+        sales = qc.question_context({"kind": "service_vat", "subject": choices.sales_service_vat_subject("BOOK1")},
+                                    IV039, "sales")
+        self.assertEqual((sales["ask"], sales["why"]), ("service_vat_sales", "choice.why.service_vat_sales"))
+        purchase = qc.question_context({"kind": "service_vat", "subject": "x"}, {}, "purchase")
+        self.assertEqual((purchase["ask"], purchase["why"]), ("service_vat", "choice.why.service_vat"))
+        dialog = (ROOT / "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js").read_text(encoding="utf-8")
+        self.assertIn('service_vat_sales: "guide.q.service_vat"', dialog)
+        for path in ("apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+                     "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py"):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            self.assertRegex(text, r'service_vat"?: \{"?sales"?: "guide.q.service_vat", "?purchase"?: "express.kind.serviceVat"\}')
+
     def test_with_context_copies_and_ignores_junk(self):
         items = needed(IV039)
         out = qc.with_context([*items, None, "x"], IV039, "sales")
@@ -133,7 +147,8 @@ class QuestionContext(unittest.TestCase):
         keys = {line.rsplit("\t", 1)[-1] for line in glossary.splitlines() if line.count("\t") >= 4}
         wanted = {f"choice.why.{name}" for name in ("item", "item_expense", "erp_item", "erp_item_expense", "erp_intake",
                                                     "account_line", "account_party", "account_revenue", "payment", "vat",
-                                                    "service_vat", "detail", "location", "receipt", "refund")}
+                                                    "service_vat", "service_vat_sales", "detail", "location", "receipt",
+                                                    "refund")}
         wanted |= {f"choice.why.{who}_{reason}" for who in ("customer", "supplier") for reason in ("several", "branch", "similar")}
         self.assertEqual(wanted - keys, set())
         self.assertIn("choice.manyTitle", keys)

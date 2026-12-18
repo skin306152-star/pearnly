@@ -301,7 +301,7 @@ NEEDED_KINDS = {"party": {"sales": "Customer", "purchase": "Supplier"}, "item": 
                 "department": "Department", "payment": "Payment Method", "vat": "express.kind.vat",
                 "account_set": "Account Set", "stock_group": "express.kind.stockGroup", "receipt": "express.kind.receipt",
                 "vat_registered": "express.kind.vatRegistered", "refund": "express.kind.refundAccount",
-                "exempt_mode": "express.kind.exemptMode", "service_vat": "express.kind.serviceVat",
+                "exempt_mode": "express.kind.exemptMode", "service_vat": {"sales": "guide.q.service_vat", "purchase": "express.kind.serviceVat"},
                 "location": "Warehouse"}  # 收单记录自己的仓库那一项（`express.operator.intake_items`）
 
 

@@ -972,6 +972,7 @@ This company’s LINE official account is not configured yet.,บริษัท
 This connection has no username and password yet.,การเชื่อมต่อนี้ยังไม่มีชื่อผู้ใช้และรหัสผ่าน
 This conversation could not be changed; please try again,แก้ไขบทสนทนาไม่สำเร็จ กรุณาลองใหม่
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,ใบซื้อเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
+This credit sale has service lines. Select accrual or cash basis for service VAT.,ใบขายเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
 This customer,ลูกค้ารายนี้
 This device cannot receive notifications.,อุปกรณ์นี้ไม่สามารถรับการแจ้งเตือนได้
 This document,เอกสารนี้
@@ -1186,6 +1187,7 @@ choice.why.payment,เอกสารไม่ระบุวิธีชำร�
 choice.why.receipt,วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก
 choice.why.refund,ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก
 choice.why.service_vat,ใบซื้อเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
+choice.why.service_vat_sales,ใบขายเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด
 choice.why.supplier_branch,สาขาของผู้จำหน่ายที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
 choice.why.supplier_several,เลขผู้เสียภาษีนี้มีข้อมูลผู้จำหน่ายหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.supplier_similar,มีข้อมูลผู้จำหน่ายชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่

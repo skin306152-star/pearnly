@@ -972,6 +972,7 @@ This company’s LINE official account is not configured yet.,会社のLINE公�
 This connection has no username and password yet.,この接続にはユーザー名とパスワードがまだ設定されていません。
 This conversation could not be changed; please try again,会話を変更できませんでした。もう一度お試しください
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,この掛仕入にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。
+This credit sale has service lines. Select accrual or cash basis for service VAT.,この掛売上にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。
 This customer,この顧客
 This device cannot receive notifications.,このデバイスでは通知を受け取れません。
 This document,この伝票
@@ -1186,6 +1187,7 @@ choice.why.payment,伝票に支払方法の記載がありません。現金か�
 choice.why.receipt,この入金方法には入金勘定がありません。選択してください。
 choice.why.refund,この会計データには売上返品の科目がありません。選択してください。
 choice.why.service_vat,この掛仕入にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。
+choice.why.service_vat_sales,この掛売上にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。
 choice.why.supplier_branch,この税番号の仕入先の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
 choice.why.supplier_several,この税番号には仕入先が複数あります。この伝票の取引先を選択してください。
 choice.why.supplier_similar,名前の似た仕入先があります。同じ取引先か確認するか、新規作成してください。

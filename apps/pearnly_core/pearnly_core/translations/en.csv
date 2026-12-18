@@ -970,6 +970,7 @@ This company’s LINE official account is not configured yet.,This company’s L
 This connection has no username and password yet.,This connection has no username and password yet.
 This conversation could not be changed; please try again,This conversation could not be changed; please try again
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,This credit purchase has service lines. Select accrual or cash basis for service VAT.
+This credit sale has service lines. Select accrual or cash basis for service VAT.,This credit sale has service lines. Select accrual or cash basis for service VAT.
 This customer,This customer
 This device cannot receive notifications.,This device cannot receive notifications.
 This document,This document
@@ -1184,6 +1185,7 @@ choice.why.payment,The document does not say how it was paid. Select cash or cre
 choice.why.receipt,This payment method has no receiving account yet. Select one.
 choice.why.refund,No sales return account has been set for this account set. Select one.
 choice.why.service_vat,This credit purchase has service lines. Select accrual or cash basis for service VAT.
+choice.why.service_vat_sales,This credit sale has service lines. Select accrual or cash basis for service VAT.
 choice.why.supplier_branch,The supplier records with this tax ID have a different branch from the document. Select one or create one.
 choice.why.supplier_several,This tax ID has several supplier records. Select the one for this document.
 choice.why.supplier_similar,"A supplier with a similar name exists. Confirm it is the same one, or create a new one."

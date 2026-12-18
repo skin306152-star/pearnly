@@ -972,6 +972,7 @@ This company’s LINE official account is not configured yet.,本公司尚未配
 This connection has no username and password yet.,此连接未填写账号和密码。
 This conversation could not be changed; please try again,对话修改失败，请重试
 This credit purchase has service lines. Select accrual or cash basis for service VAT.,这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。
+This credit sale has service lines. Select accrual or cash basis for service VAT.,此赊销单有服务项目，请选择服务税按权责发生制或收付实现制。
 This customer,此客户
 This device cannot receive notifications.,此设备无法接收通知。
 This document,本单
@@ -1186,6 +1187,7 @@ choice.why.payment,票面没有写明付款方式，请选择现金或赊账。
 choice.why.receipt,这种收款方式还没有对应的收款科目，请选择。
 choice.why.refund,此账套还没有记过销货退回科目，请选择。
 choice.why.service_vat,这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。
+choice.why.service_vat_sales,此赊销单有服务项目，请选择服务税按权责发生制或收付实现制。
 choice.why.supplier_branch,此税号的供应商档案分店号与票面不同，请选择对应档案或新建。
 choice.why.supplier_several,此税号在账套里有多个供应商档案，请选择这张票对应的档案。
 choice.why.supplier_similar,账套里有名称相近的供应商档案，请确认是否同一家，或新建。
