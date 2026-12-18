@@ -125,6 +125,7 @@ class Base(unittest.TestCase):
                 "status": "done", "docs": [{"doc_id": d, "status": "queued"} for d in doc_ids]},
             "app.result": self.result,
         })
+        run._read_own = lambda name: self.docs[name]
         run._insert, run._locked, run._save, run._open_runs, run._conversation = (
             self.insert, lambda name: self.docs.get(name), self.save,
             lambda sid: [d.name for d in self.docs.values() if d.session_id == sid and d.status in run.OPEN],
@@ -139,13 +140,18 @@ class Base(unittest.TestCase):
         precheck_api.card, precheck_api.record, precheck_api.search = self.saved_api
 
     # ── 替身 ──
-    def card(self, company, doc_ids, hint=""):
+    def card(self, company, doc_ids, hint="", assume=None):
         if self.second_round and any(i["kind"] == "payment" and i.get("source") == c.REMEMBERED for i in self.items["I:1"]) \
                 and not any(i["kind"] == "account" for i in self.items["I:1"]):
             self.items["I:1"].append(dict(ACCOUNT))  # 付款定了以后账本那边才判得出科目（ERP 收单记录的第二轮）
+        self.assumed = getattr(self, "assumed", [])
+        self.assumed.append(assume)
+        paid = {doc_id for doc_id, rows in (assume or {}).items() if any(r["kind"] == "payment" for r in rows)}
         stopped = getattr(self, "not_writable", {})   # 单 → 写不了的原因码（没有账套 / 未选账套…）
         docs = [{"doc_id": d, "state": c.NOT_WRITABLE, "reason": stopped[d], "ref": f"IV{d[-1]}"} if d in stopped
-                else {"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]]}
+                else {"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]] + (
+                    [dict(ACCOUNT)] if self.second_round and d in paid and not any(i["kind"] == "account" for i in self.items[d])
+                    else [])}
                 if d not in self.waiting else {"doc_id": d, "state": c.WAITING, **self._waited(self.waiting[d])}
                 for d in doc_ids if d in self.items]  # 产品只回本人能写、这家公司的单；等电脑读账套的回 waiting 与原因
         return {**c.merge(docs), "company": company, "company_title": "Co",
@@ -157,7 +163,7 @@ class Base(unittest.TestCase):
         reason, wait = value if isinstance(value, tuple) else (value, "")
         return {"reason": reason, **({"wait": wait} if wait else {})}
 
-    def record(self, company, doc_ids, answers, resume=False, guided=False):
+    def record(self, company, doc_ids, answers, resume=False, guided=False, assume=None):
         self.recorded.append({"answers": answers, "guided": guided})
         answered = {a["key"] for a in answers}
         held = []
@@ -428,6 +434,36 @@ class Walk(Base):
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["account"])
         found = self.answer_card(name, [{"key": found["card"]["questions"][0]["key"], "value": "51-01"}])
         self.assertEqual(found["stage"], documents.REVIEW)
+
+    def test_a_source_answer_on_the_card_brings_its_dependent_question_into_the_same_card_without_saving(self):
+        # 车 2（12-18）：付款点了还没交，peek 按暂答判出科目题，同一张卡就地补；不记、不存、不推、版本不变，判定整笔回滚
+        name, found = self.to_card()
+        pay = found["card"]["questions"][0]
+        self.second_round = True
+        version, recorded = self.docs[name].version, len(self.recorded)
+        trail = []
+        saved_db = frappe.db
+        frappe.db = types.SimpleNamespace(commit=lambda: trail.append("commit"), rollback=lambda: trail.append("rollback"))
+        try:
+            peeked = run.peek(name, {"answers": [{"key": pay["key"], "value": "cash"}]}, version)
+        finally:
+            frappe.db = saved_db
+        self.assertEqual(sorted(q["kind"] for q in peeked["card"]["questions"]), ["account", "payment"])  # 排在源题后由页面定
+        self.assertEqual(trail, ["rollback"])
+        self.assertEqual((self.docs[name].version, len(self.recorded)), (version, recorded))
+        self.assertTrue(any(a and "I:1" in a for a in self.assumed))
+        # 页面看到的版本旧了：不判，叫页面重取
+        self.assertEqual(run.peek(name, {"answers": []}, version + 5), {"changed": "version"})
+
+    def test_answering_the_source_and_its_dependent_together_records_once_with_no_second_round(self):
+        name, found = self.to_card()
+        pay = found["card"]["questions"][0]
+        self.second_round = True
+        account = next(q for q in run.peek(name, {"answers": [{"key": pay["key"], "value": "cash"}]},
+                                           self.docs[name].version)["card"]["questions"] if q["kind"] == "account")
+        found = self.answer_card(name, [{"key": pay["key"], "value": "cash"}, {"key": account["key"], "value": "51-01"}])
+        self.assertEqual(found["stage"], documents.REVIEW)
+        self.assertEqual(len([r for r in self.recorded if r["guided"]]), 1)
 
     def test_tickets_waiting_for_the_chart_are_not_skipped_they_wait_with_the_reason_and_ask_once_read(self):
         # 12-03 录制：识别完时科目表还没读到，3 张都在等，卡上写成「ข้ามแล้ว 3」、不说原因、不再取；读到后要切走再切回才出题
@@ -805,7 +841,7 @@ class Fill(Base):
     接着走（判定卡 → 复核 → 写入）；写不进账本的格还空着不放过去。"""
 
     def test_fill_first_then_the_card_then_review_and_write(self):
-        def judged(company, doc_ids, hint=""):
+        def judged(company, doc_ids, hint="", assume=None):
             JUDGED.append(list(doc_ids))
             return self.card(company, doc_ids, hint)
         JUDGED = []
@@ -1050,7 +1086,7 @@ class LedgerAnswerKept(unittest.TestCase):
         saved = (ledger.choose, frappe.db, precheck_api.record)
         ledger.choose = lambda session, ledger_id, by="page": trail.append("choose") or {"status": "set"}
         frappe.db = types.SimpleNamespace(commit=lambda: trail.append("commit"), rollback=lambda: trail.append("rollback"))
-        precheck_api.record = lambda company, doc_ids, rows, guided=False: trail.append("record") or {"writable": list(doc_ids)}
+        precheck_api.record = lambda company, doc_ids, rows, guided=False, assume=None: trail.append("record") or {"writable": list(doc_ids)}
         try:
             card = {"questions": [{"key": documents.LEDGER_PREFIX + "S1"}]}
             out = documents.record(card, "CO1", ["D1"], [{"key": documents.LEDGER_PREFIX + "S1", "value": "B2"}])
@@ -1109,7 +1145,7 @@ class AnswerOnACardThatChanged(Base):
 
     def test_the_product_refuses_the_answer_against_the_card_as_it_is_now(self):
         name, before, key = self.ask()
-        precheck_api.record = lambda company, doc_ids, answers, resume=False, guided=False: {
+        precheck_api.record = lambda company, doc_ids, answers, resume=False, guided=False, assume=None: {
             "errors": [{"key": key, "code": c.ERR_UNKNOWN_KEY}]}
         found = run.answer(name, {"answers": [{"key": key, "value": "credit"}]}, before["version"])
         self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))

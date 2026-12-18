@@ -415,6 +415,10 @@ def ensure(company, book):
     """准备写账时这份账套还没读过主档：请电脑读一次（已经在读、没有电脑能读都不建）；读好了就在这里存成账套资料（准备
     这一次就接着用），是这家公司现用的那份再排后台任务落进 ERP 主档（准备可能在网页请求里，不在这里落库）。同期几份账套时
     人选的那份不一定是主档同步读的那份（`target.current`），只靠同步落地会一直停在「正在读取」（10-23 验收第 3 轮）。"""
+    from pearnly_core.write_precheck import peek
+
+    if peek.active():
+        return  # CC 引导卡「只看」那一次（`write_precheck.peek`）：不落资料、不请电脑读，照此刻的资料判
     made = requests.find(KIND, _request_key(book))
     if made is not None and made["status"] == "done":
         _land(company, book, made, inline=False)

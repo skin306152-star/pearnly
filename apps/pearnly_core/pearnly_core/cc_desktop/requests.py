@@ -110,6 +110,11 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
     kind = contracts.kind(kind)
     if kind not in _kinds():
         frappe.throw(_("cc_desktop.request_invalid"))
+    from pearnly_core.write_precheck import peek
+
+    if peek.active():
+        # CC 引导卡「只看」那一次（`write_precheck.peek`）：不建请求、不叫醒电脑（调用方照「在读」判，正式出卡那次照旧会请）
+        return {"request": "", "status": "requested"}
     if kind in contracts.LOG_KINDS:
         target_device, book_key = contracts.target(kind, target_device, "")
         if not target_device:

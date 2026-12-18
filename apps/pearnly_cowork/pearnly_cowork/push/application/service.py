@@ -839,6 +839,9 @@ def _suggest(needed, connection, account_set, fields, config, *, hint=None, refr
         return None, False
     seller = {"tax": fields.get("seller_tax") or fields.get("seller_tax_id") or "", "name": fields.get("seller_name") or ""}
     state, accounts, changed = "none", [], False
+    from pearnly_core.write_precheck import peek
+
+    refresh = refresh and not peek.active()  # CC 引导卡「只看」那一次不请电脑读历史（`write_precheck.peek`）
     for path in frappe.get_hooks("cowork_push_account_history") or []:
         found = frappe.get_attr(path)(connection, account_set, seller, refresh) or {}
         changed = changed or bool(found.get("changed"))

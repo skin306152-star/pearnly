@@ -184,11 +184,11 @@ def mismatch_question(found: Dict[str, Any], business: str) -> Dict[str, Any] | 
 
 
 def card_for(company: str, doc_ids: List[str], session: str, business: str, hint: str = "",
-             mismatch_answered: bool = False) -> tuple[Dict[str, Any], Dict[str, Any]]:
+             mismatch_answered: bool = False, answers=None) -> tuple[Dict[str, Any], Dict[str, Any]]:
     """这批单的引导卡：(判定原样, 翻好的卡)。卡的每题带 ``input: choice``（引擎九种输入之一）。``mismatch_answered``：
-    这次引导里「业务对不上」已经答过，不再出。"""
+    这次引导里「业务对不上」已经答过，不再出。``answers``：卡上的暂答 ``[{key, value, doc_id?}]``（还没交，:func:`assumed_card`）。"""
     with guided.within(session):  # 出题与之后的记答案、开始前判定、写账同一口径（引导口径）
-        found = precheck_api.card(company, doc_ids, hint)
+        found = assumed_card(company, doc_ids, hint, answers)
     built = guide.build(found)
     mismatch = None if mismatch_answered else mismatch_question(found, business)
     if mismatch:
@@ -212,6 +212,33 @@ def card_for(company: str, doc_ids: List[str], session: str, business: str, hint
     if connect:
         built["act"], built["act_reasons"] = CONNECT, connect
     return found, _translate(built)
+
+
+ASSUME_PASSES = 3   # 暂答按依赖逐轮展开的上限：源题 → 依赖题 → 依赖题的依赖题（ERP 物料 → 存货对照 → 允许负库存），再多照交了再出
+
+
+def assumed_card(company: str, doc_ids: List[str], hint: str = "", answers=None) -> Dict[str, Any]:
+    """按卡上的暂答判这批单（车 2「开始前一次判全」，12-18）：先照已记下的判，卡上答了的产品题（账套、业务对不上、代录自己的题不在
+    其中）展开到每张单当 ``assume`` 交产品再判，判出新题、新题也答了的再判一轮，直到展开不再变（最多 :data:`ASSUME_PASSES` 轮）。
+    带 ``_assume`` 回（同 `write_precheck.api.record` 的 ``assume``：记答案要对着同一张卡核）。暂答不记、不写。"""
+    found = precheck_api.card(company, doc_ids, hint)
+    base = [item["key"] for item in card_contracts.items_of(found)]
+    rows = [row for row in answers or () if isinstance(row, Mapping) and not str(row.get("key") or "").startswith(
+        (LEDGER_PREFIX, MISMATCH_PREFIX, "operator-"))]
+    assume: Dict[str, List[Dict[str, Any]]] = {}
+    for _pass in range(ASSUME_PASSES if rows else 0):
+        keys = {item["key"] for item in card_contracts.items_of(found)}
+        expanded, _errors = card_contracts.expand(found, [row for row in rows if str(row.get("key") or "") in keys])
+        expanded = {doc_id: [{"kind": item["kind"], "subject": item["subject"], "value": item["value"]} for item in items]
+                    for doc_id, items in expanded.items() if items}
+        if expanded == assume:
+            break
+        assume = expanded
+        found = precheck_api.card(company, doc_ids, hint, assume)
+    if assume:
+        # 没按暂答时就有的项（:func:`answer` 记「问过」只记它们与真答了的：按暂答才冒出来、这次没答的依赖题下一轮照问，不当问过留下）
+        found["_assume"], found["_base"] = assume, base
+    return found
 
 
 def _show_recommended(found: Mapping[str, Any], built: Dict[str, Any]) -> None:
@@ -283,9 +310,10 @@ def check_answers(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
     return out
 
 
-def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List[Dict[str, str]]) -> Dict[str, Any]:
+def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List[Dict[str, str]],
+           assume=None) -> Dict[str, Any]:
     """记下已核过的答案（引导口径）：``{status: answered, answered, writable, held, mismatch?}``；产品那边不收（选过的值在账本里
-    刚被删 / 改了）回 ``{status: refused, errors}``，一项都不记。"""
+    刚被删 / 改了）回 ``{status: refused, errors}``，一项都不记。``assume``：出这张卡时按的暂答（:func:`assumed_card` 的 ``_assume``）。"""
     questions = card.get("questions") or ()
     mismatch = next((q for q in questions if str(q.get("key") or "").startswith(MISMATCH_PREFIX)), None)
     kept_back: List[str] = []
@@ -308,7 +336,7 @@ def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List
         if answered_mismatch != FOLLOW:
             kept_back = list(dict.fromkeys([*kept_back, *(mismatch.get("docs") or ())]))
         rows = [r for r in rows if r["key"] != mismatch["key"]]
-    found = precheck_api.record(company, doc_ids, rows, guided=True)
+    found = precheck_api.record(company, doc_ids, rows, guided=True, assume=assume)
     if found.get("errors"):
         return {"status": "refused", "errors": found["errors"]}
     writable = [doc for doc in found.get("writable") or [] if doc not in kept_back]
@@ -411,8 +439,9 @@ def _fingerprint(review_rows: List[Mapping[str, Any]], versions: Mapping[str, st
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
 
-def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, Any]:
-    """这次此刻走到哪（现算，不写库）：``{stage, uploads?, doc_ids, card?, found?, review_docs?, held}``。"""
+def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None) -> Dict[str, Any]:
+    """这次此刻走到哪（现算，不写库）：``{stage, uploads?, doc_ids, card?, found?, review_docs?, held}``。``answers``：卡上的暂答
+    （作答、只看时交来的，:func:`assumed_card`）：按它们判，定了才判得出的题一并在这张卡上。"""
     st = state(doc)
     if st.get("preset"):
         uploads, doc_ids = None, list(st["doc_ids"])   # 别的引导交来的已有单据：不交文件、不等识别
@@ -438,7 +467,7 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     if doc_ids:
         # 没点业务交的票（guessed）方向按票面定、改投（:func:`route`），不出「业务对不上」那题
         found, built = card_for(ctx["company"], doc_ids, ctx["session"], ctx["business"],
-                                mismatch_answered=bool(st.get("mismatch") or st.get("guessed")))
+                                mismatch_answered=bool(st.get("mismatch") or st.get("guessed")), answers=answers)
     else:
         found, built = {}, {"questions": [], "decided": [], "counts": {"questions": 0}, "facts": {"waiting": [], "not_writable": []}}
     if st.get("operator"):
@@ -817,7 +846,8 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         _save_state(doc, {**kept, "files": files, "batches": list(made["batches"]),
                           **({"refused": made["refused"]} if made.get("refused") else {})})
         return {}
-    now = stage(guide_decl, doc, ctx)
+    # 按交来的答案判这张卡（车 2，12-18）：源题答了才判得出的题是页面就地补出来的（:func:`peek`），核答案要对着同一张卡
+    now = stage(guide_decl, doc, ctx, answers=_answer_rows(given.get("answers")))
     if now["stage"] != ASKING:
         # 卡是每次现算的：出题到作答之间判定变了（账套资料读到 / 电脑状态变了……），此刻已不在出题。不是人答错了：回「卡变了」，
         # 引擎加版本推事件，页面换成此刻的卡接着走（12-14 erpcowork：原来回拒收、卡原样、按钮点了不动也不说原因）
@@ -853,17 +883,50 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
             extra = guide_start.apply(ctx, mine, task)
     card = {**now["card"], "questions": [q for q in now["card"].get("questions") or ()
                                           if not str(q.get("key") or "").startswith(("operator-", ))]}
-    found = record(card, ctx["company"], now["doc_ids"], rows) if now["doc_ids"] else {"status": "answered", "held": []}
+    found = record(card, ctx["company"], now["doc_ids"], rows, assume=(now.get("found") or {}).get("_assume")) \
+        if now["doc_ids"] else {"status": "answered", "held": []}
     if found["status"] == "refused":
         # 产品按此刻的卡核答案不收（`contracts.expand`：题键不在卡上、值不在选项里……）：也是卡在出题之后变了，同上换新卡重答
         codes = sorted({str(error.get("code") or "") for error in found["errors"] if isinstance(error, Mapping)})
         return {"changed": "record:" + ",".join(codes)}
-    asked = list(dict.fromkeys([*st["asked"], *(q["key"] for q in now["card"].get("questions") or ())]))
+    base = (now.get("found") or {}).get("_base")
+    answered = {row["key"] for row in rows}
+    asked = list(dict.fromkeys([*st["asked"], *(q["key"] for q in now["card"].get("questions") or ()
+                                                if base is None or q["key"] in answered or q["key"] in base
+                                                or str(q["key"]).startswith((LEDGER_PREFIX, MISMATCH_PREFIX, "operator-")))]))
     _save_state(doc, {**st, "asked": asked, "held": list(dict.fromkeys([*found["held"], *extra["held"]])),
                       "follow": list(dict.fromkeys([*(st.get("follow") or []), *(extra.get("follow") or [])])),
                       "again": list(dict.fromkeys([*(st.get("again") or []), *extra["again"]])),
                       "mismatch": found.get("mismatch") or st.get("mismatch")})
     return {}
+
+
+def _answer_rows(answers) -> List[Dict[str, str]]:
+    """页面交来的答案里成形的那几条（``{key, value, doc_id?}``）；不成形的留给 :func:`check_answers` 拒。"""
+    if not isinstance(answers, list):
+        return []
+    return [{"key": str(row.get("key") or ""), "value": str(row.get("value") or "").strip(),
+             **({"doc_id": str(row["doc_id"])} if row.get("doc_id") else {})}
+            for row in answers[:card_contracts.MAX_ANSWERS] if isinstance(row, Mapping) and row.get("key") and row.get("value")]
+
+
+@in_conversation
+def peek(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mapping[str, Any]) -> Dict[str, Any]:
+    """CC 引导卡上点了一道源题、还没交（车 2「开始前一次判全」，12-18）：按卡上此刻的暂答判一次，回此刻该有的整张题卡（同 :func:`view`
+    出题那一段的 ``card``），页面把新出现的题就地插在后面、已作废的题连同答案拿掉，不提交、不换卡。
+
+    严格只看（`write_precheck.peek.only_look`）：不落任何记录、不请电脑读（资料没读到的照「在等」判，正式出卡那次照旧会请）、
+    结束整笔回滚；权限与正式判定同一套。此刻已不在出题（判定变了）回 ``{"changed": "stage"}``，页面按正常取卡重画。"""
+    from pearnly_core.write_precheck import peek as only
+
+    with only.only_look():
+        now = stage(guide_decl, doc, ctx, answers=_answer_rows((given or {}).get("answers")))
+        if now["stage"] != ASKING:
+            return {"changed": "stage"}
+        card = {**now["card"], "version": 2, "source": "documents", "ready": False}
+        if now["card"].get("facts"):
+            card["facts"] = _fact_lines(now["card"]["facts"])
+        return {"card": json.loads(json.dumps(card, default=str))}
 
 
 @in_conversation
@@ -1021,6 +1084,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "reask_held", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FILL", "FOLLOW", "NEXT", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "assumed_card", "peek", "reask_held", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FILL", "FOLLOW", "NEXT", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

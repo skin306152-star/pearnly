@@ -671,6 +671,61 @@ class DroppedTicket(Precheck):
             asked[:] = [{**pay, "source": card.REMEMBERED}]
             self.assertEqual(self.operator.intake_view("CO-1", "I:LI-1")["state"], "ready")
 
+    def test_answers_on_the_card_not_yet_given_judge_the_express_side_in_memory(self):
+        # 车 2（12-18）：卡上点了「这一行只记账」、付款「赊」还没交：记录自己的题照旧是题（按原记录出），暂答只放到内存里的记录上
+        # 交 Express 那侧判（given 带 Express 那几项的暂答）；记录不写、不存；同一行的 Express 物料题不再被「先问 ERP 物料」压住
+        import json as _json
+        from pearnly_core.write_precheck import contracts as card
+        row = types.SimpleNamespace(name="LI-1", direction="purchase", status="ready", purchase=None, sales_document=None)
+        intake = types.SimpleNamespace(DOCTYPE="ERP LINE Intake", READY="ready")
+        record = types.SimpleNamespace(name="LI-1", direction="purchase", company="CO-1", is_paid=1, payment_method="cash",
+                                       result='{"supplier_name": "ISUZU", "lines": [{"description": "Paper"}]}',
+                                       line_choices='{"lines": [{"description": "Paper"}]}')
+        record.update = lambda values: record.__dict__.update(values)
+        line = {"kind": "item", "subject": "erp-intake:LI-1:0", "label": "Paper", "value": "", "source": "",
+                "options": [{"code": "@record"}]}
+        pay = {"kind": "payment", "subject": "erp-intake-pay:purchase|1", "label": "ISUZU", "value": "cash",
+               "source": card.RULE, "options": [{"code": "cash"}, {"code": "credit"}]}
+        seen = []
+
+        def found(company, doc, asked, given=None):
+            seen.append((_json.loads(doc.line_choices)["lines"][0], doc.is_paid, given))
+            return {"result": {"book": {}}, "items": [{"kind": "item", "subject": "purchase|paper", "label": "Paper"},
+                                                       {"kind": "account", "subject": "purchase|paper", "label": "Paper"}]}
+
+        line_items = types.SimpleNamespace(refresh=lambda doc: "", place=lambda doc, chosen: None)
+        warehouses = types.SimpleNamespace(names_of=lambda company, include_inactive=False: [])
+        assume = {"I:LI-1": [{"kind": "item", "subject": "erp-intake:LI-1:0", "value": "@record"},
+                             {"kind": "payment", "subject": "erp-intake-pay:purchase|1", "value": "credit"},
+                             {"kind": "account", "subject": "purchase|paper", "value": "51-01"}]}
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake,
+                                           "pearnly_erp_portal.integrations.line_items": line_items,
+                                           "pearnly_erp_portal.inventory.warehouses": warehouses}), \
+                mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
+                mock.patch("pearnly_erp_portal.integrations.line_items", line_items, create=True), \
+                mock.patch("pearnly_erp_portal.inventory.warehouses", warehouses, create=True), \
+                mock.patch.object(self.operator, "_intake", lambda company, doc_id: row), \
+                mock.patch.object(self.operator, "judged_intake", lambda company, doc_id: row), \
+                mock.patch.object(self.operator, "_submitted", lambda row: None), \
+                mock.patch.object(self.operator, "payment_subject", lambda direction, result: "erp-intake-pay:purchase|1"), \
+                mock.patch.object(self.operator, "_slip_item", lambda company, doc, result: []), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: record, create=True), \
+                mock.patch.object(self.operator, "intake_items", lambda company, doc, result: [dict(line), dict(pay)]), \
+                mock.patch.object(self.operator, "intake_found", found), \
+                mock.patch.object(self.precheck, "_state", lambda result: ("check", "")), \
+                mock.patch.object(self.operator, "legacy_row", lambda doc_id, found: {"doc_id": doc_id, "state": "choose"}), \
+                self.precheck._hinted(None, assume):
+            view = self.operator.intake_view("CO-1", "I:LI-1")
+        line_seen, paid, given = seen[0]
+        self.assertEqual((line_seen["item_type"], line_seen["decided"], paid), ("service", True, 0))
+        self.assertEqual(given, {"account": {"purchase|paper": "51-01"}})
+        kinds = [(item["kind"], item["subject"]) for item in view["items"]]
+        self.assertIn(("item", "erp-intake:LI-1:0"), kinds)            # 源题照旧在卡上
+        self.assertIn(("payment", "erp-intake-pay:purchase|1"), kinds)
+        self.assertIn(("item", "purchase|paper"), kinds)               # 同一行的 Express 物料题按暂答判出、不被压住
+        self.assertIn(("account", "purchase|paper"), kinds)
+        self.assertEqual(getattr(frappe.local, self.precheck.ASSUME_KEY, None) or {}, {})  # 判完不留
+
     def test_an_unsubmitted_sales_ticket_is_judged_with_the_number_it_will_get(self):
         # H4：销售单号提交时才分配，判定时载荷没有号，含税销售票一律判「缺票号」；用将分配的那个号（不占号的预览）判
         previews = []
