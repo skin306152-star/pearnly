@@ -604,7 +604,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                     kinds[norm] = "service"
                     used("item", key)
                     continue
-                if value and (value == NEW or value in codes):
+                if value and (value in codes or (value == NEW and batch != "service")):
+                    # 「新建」在整批声明为服务的行上是新建服务物料（销售服务行，`_sales_service_lines`），不改成库存行
                     kinds[norm] = "stock"
                     items[norm] = value
                     used("item", key)
@@ -645,6 +646,11 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 # 整批声明的存货行也可以改成记费用（这一行的选择优先于整批）；行上声明的存货行不给「记费用」
                 needed.append({"kind": "item", "subject": key, "label": label, "current": "",
                                "non_stock": not own, "expense": not own and direction == "purchase"})
+    if direction == "sales" and rows_all and catalog:
+        services = _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used,
+                                        lambda label: item_subject(direction, tax, name, label))
+        if services:
+            applied["services"] = services
     if items:
         applied["items"] = items
     if kinds:
@@ -1282,6 +1288,46 @@ def rejected_parties(rows, tax, name) -> List[str]:
     return list(dict.fromkeys(str(row["code"]).strip() for row in found))[:MAX_REJECTED]
 
 
+def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used, subject_of) -> Dict[str, Dict[str, str]]:
+    """销售的服务行（不动库存的行）落哪件物料（12-18 用户定「非库存行对不上改出题」）：账套里只有一件同名的 → 照名（``name``）；
+    这一行记过的 / 任务默认的已有物料 → 照码（``code``）、「新建」→ ``new``；对不上（没有同名、或同名几件）→ 出存货题，不预选、不给
+    「记费用」，CC 桌面版不再按票面品名直接新建服务品。行上自带码或收入科目（ERP 前台）、库存行不管。采购的费用行先问科目、落
+    「编码 = 科目码」那件物料，不按品名新建，不在这里。返回 ``{规范品名: {"choice", "code"}}``，`apply_to_payload` 写到服务行上。"""
+    others = [row for row in catalog if str(row.get("kind") or "stock") != "stock"]
+    other_codes, codes = _codes(others), _codes([row for row in catalog if str(row.get("kind") or "stock") == "stock"])
+    counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
+    other_names = {norm_name(row.get("name")) for row in others}
+    asked = {question.get("subject") for question in needed if question.get("kind") == "item"}
+    services: Dict[str, Dict[str, str]] = {}
+    for line, own in zip(rows_all, own_kinds):
+        if str(line.get("code") or "").strip() or str(line.get("account") or "").strip():
+            continue
+        label = str(line.get("name") or "").strip()[:50]
+        norm, key = norm_name(label), subject_of(label)
+        if not norm or own == "stock" or kinds.get(norm) == "stock" or norm in items or key in asked \
+                or (batch == "stock" and own != "service" and kinds.get(norm) != "service"):
+            continue
+        value = chosen("item", key)
+        if value == NEW:
+            services[norm] = {"choice": "new", "code": ""}
+            used("item", key)
+        elif value in other_codes:
+            services[norm] = {"choice": "code", "code": value}
+            kinds[norm] = "service"
+            used("item", key)
+        elif value in codes:
+            items[norm], kinds[norm] = value, "stock"  # 人把这一行对到了一件库存品：照库存行写
+            used("item", key)
+        elif counts.get(norm) == 1 and norm in other_names:
+            services[norm] = {"choice": "name", "code": ""}
+        elif counts.get(norm) == 1:
+            continue  # 同名的是一件库存品：照旧（存货对照 / 记账画像定）
+        else:
+            needed.append({"kind": "item", "subject": key, "label": label, "current": "", "non_stock": True, "expense": False})
+            asked.add(key)
+    return services
+
+
 def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], parties: Any = None) -> Dict[str, Any]:
     """把选定的对方档 / 存货编码 / 部门码写进载荷（映射器出载荷之后、盖版本号之前）。
 
@@ -1322,6 +1368,14 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
             if code and code != NEW and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["code"] = code
                 version = 2
+    services = applied.get("services") or {}
+    for item in payload.get("items") or [] if services else ():
+        # 销售服务行人怎么定的物料（载荷 25，`_sales_service_lines`）：只写到不动库存、没有行科目、没有自带码的服务行上
+        picked = services.get(norm_name(item.get("name")))
+        if picked and str(item.get("item_mode") or "") == common.ITEM_MODE_NONSTOCK and not item.get("account") and not item.get("code"):
+            item["item_choice"] = picked["choice"]
+            if picked.get("code"):
+                item["code"] = picked["code"]
     if applied.get("department"):
         payload["depcod"] = str(applied["department"])[:4]
         version = 2

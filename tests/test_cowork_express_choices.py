@@ -383,11 +383,62 @@ class SameNameSeveralItems(unittest.TestCase):
                             {"code": "S-ยูนิต", "name": "น้ำแข็งยูนิต", "kind": "non_stock"}]
         self.assertIsNotNone(self.item(self.resolve(mixed)))
 
-    def test_only_non_stock_items_with_one_name_stay_as_before(self):
-        """非库存品全同名：这里不管（销售服务行另有出题，采购费用行先问科目）。"""
+    def test_only_non_stock_items_with_one_name(self):
+        """非库存品全同名：销售的服务行问（12-18「非库存行对不上改出题」，选了带码）；采购费用行照旧（先问科目，落「编码 = 科目码」那件）。"""
         both = PRODUCTS + [{"code": "S1", "name": "น้ำแข็งยูนิต", "kind": "non_stock"},
                            {"code": "S2", "name": "น้ำแข็งยูนิต", "kind": "non_stock"}]
-        self.assertIsNone(self.item(self.resolve(both, None, undeclared_lines=True)))
+        self.assertIsNotNone(self.item(self.resolve(both, None, undeclared_lines=True)))
+        items = [{"name": self.NAME, "qty": "1", "price": "100", "subtotal": "100"}]
+        bought = C.resolve(purchase(items=items, posting_payment_manual="credit"), direction="purchase", posting_kind="service",
+                           config={**CONFIG, "reported_products": both}, remembered={"party": {}})
+        self.assertIsNone(self.item(bought))
+
+
+class SalesServiceLineChosen(unittest.TestCase):
+    """12-18 用户定「非库存行对不上改出题」：销售服务行在账套里对不上（没有同名、或同名几件）就出存货题（不预选、不给「记费用」），
+    选了已有的带码、选新建标 new、只有一件同名的标 name；CC 桌面版只按人定的写（载荷 25），不再按票面品名直接新建服务品。"""
+
+    CATALOG = PRODUCTS + [{"code": "SRV01", "name": "ค่าติดตั้ง", "kind": "non_stock"}]
+
+    def resolve(self, label, remembered=None, posting_kind="service", **line):
+        items = [{"name": label, "qty": "1", "price": "300", "subtotal": "300", **line}]
+        return C.resolve(sale(items=items), direction="sales", posting_kind=posting_kind,
+                         config={**CONFIG, "reported_products": self.CATALOG}, remembered={"party": {}, **(remembered or {})})
+
+    @staticmethod
+    def question(result):
+        return next((item for item in result["needed"] if item["kind"] == "item"), None)
+
+    def payload(self, result, label):
+        payload = {"direction": "sales", "items": [{"name": label, "item_mode": "non_stock_item"}], "payload_version": 1}
+        C.apply_to_payload(payload, result["applied"])
+        from pearnly_core.express_rules.push import common
+
+        return common.finalize_payload(payload)
+
+    def test_an_unknown_service_is_asked_without_expense_or_preselection(self):
+        question = self.question(self.resolve("ค่าติดตั้งแอร์ 2 เครื่อง"))
+        self.assertEqual((question["current"], question["expense"], question["non_stock"]), ("", False, True))
+
+    def test_the_answers_reach_the_line(self):
+        label = "ค่าติดตั้งแอร์ 2 เครื่อง"
+        subject = self.question(self.resolve(label))["subject"]
+        for value, want in ((C.NEW, {"item_choice": "new"}), ("SRV01", {"item_choice": "code", "code": "SRV01"})):
+            with self.subTest(value=value):
+                result = self.resolve(label, {"item": {subject: value}})
+                self.assertIsNone(self.question(result))
+                line = self.payload(result, label)
+                self.assertEqual({k: line["items"][0].get(k) for k in want}, want)
+                self.assertEqual(line["payload_version"], 25)
+
+    def test_the_one_item_with_that_name_needs_no_question(self):
+        result = self.resolve("ค่าติดตั้ง")
+        self.assertIsNone(self.question(result))
+        self.assertEqual(self.payload(result, "ค่าติดตั้ง")["items"][0]["item_choice"], "name")
+
+    def test_erp_lines_with_an_income_account_or_code_are_left_alone(self):
+        for line in ({"account": "41-02-00-00"}, {"code": "SRV01"}):
+            self.assertIsNone(self.question(self.resolve("ค่าติดตั้งแอร์", **line)))
 
 
 class MapperFailWords(unittest.TestCase):
