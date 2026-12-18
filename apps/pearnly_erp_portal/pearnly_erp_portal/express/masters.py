@@ -69,6 +69,7 @@ NOTIFY_KEY = "erp-express-sync-notify:"  # 缓存：哪几个人在等这家公�
 OFFLINE_CHECK_KEY = "erp-express-offline-check"
 CHECKING_KEY = "erp-express-checking"  # 用时再核发出去、等每分钟 :func:`advance` 比的公司（:func:`check_soon`）
 DIRTY_KEY = "erp-express-dirty:"       # 在读 / 在落库时又报变了：落完再排一轮（:func:`kick`）
+REFRESH_DIRTY_KEY = "erp-express-refresh-dirty:"  # 非现用账套在读时又报变了：存完再读一轮（:func:`refresh`，按账套键）
 OFFLINE_CHECK_EVERY = 240  # 秒
 # 记在公司上的同步状态（公司页显示）
 QUEUED, READING, SYNCING, READY, FAILED = "queued", "reading", "syncing", "ready", "failed"
@@ -427,19 +428,18 @@ def empty_chart(data) -> bool:
     return isinstance(found.get("accounts"), list) and not found["accounts"]
 
 
-def _land(company, book, made, inline=True):
-    """电脑读好的整套主档：存成这份账套的资料（`facts`），是这家公司现用的那份就落进 ERP 主档 —— ``inline`` 在这里落（已经
-    在后台任务里），否则排后台任务 :func:`land` 落。回落了几条，或原因码。"""
+def _store(book, made):
+    """电脑读好的整套主档存成这份账套的资料（`facts`）：回存下的那份，读不出 / 读回空科目表回 None（原来那份资料照旧用）。"""
     content, meta = requests.result(made["request"])
     requests.drop(made["request"])
     try:
         data = json.loads(gzip.decompress(content or b""))
     except (OSError, ValueError):
-        return {"state": "masters_invalid"}
+        return None
     if empty_chart(data):
         # Express 账套总有科目表：读回空科目表 = 这次没读出来（同 Cowork `connections.collector`，12-14 erpcowork 一次空读把好资料
         # 盖掉）。不存、不落进 ERP 主档——落了会把同步来的客户、供应商、物料都当成 Express 里没有了而停用；原来那份资料照旧用
-        return {"state": "masters_invalid"}
+        return None
     if isinstance(data, dict) and meta:
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
         data[facts.READ_META] = {key: meta[key] for key in facts.META_KEYS if key in meta}
@@ -448,6 +448,52 @@ def _land(company, book, made, inline=True):
 
         data[facts.READ_AT] = devices.now().isoformat()
     facts.save(book["key"], data)
+    return data
+
+
+def refresh(book_key) -> str:
+    """读过、但不是哪家公司现用的账套（ERP 存着它的账套资料：写账时选过的另一本、往年账套）报主档变了（`live.ledger_changed`）：
+    请电脑重读一次，读回只存成账套资料（:func:`store`），不落进 ERP 主档——落主档只给现用的那份。已经在读的记一笔、存完再读一轮
+    （在读的那件可能是变动之前开始的）；读好了还没取的是变动之前的，作废重读；够得到的电脑都不在线不建（写账准备用到时照旧补读）。
+    回这次的状态。"""
+    from pearnly_core.cc_desktop import books
+
+    book = books.find(book_key)
+    if book is None:
+        return "account_set_missing"
+    made = requests.find(KIND, _request_key(book))
+    if made is not None and made["status"] != "done":
+        frappe.cache.set_value(REFRESH_DIRTY_KEY + book_key, 1, expires_in_sec=JOB_WAIT + LAND_LIMIT)
+        return READING
+    if made is not None:
+        requests.drop(made["request"])
+    if requests.waiting(KIND, book_key):
+        return OFFLINE
+    requests.create(KIND, _request_key(book), _params(book), book_key=book_key, actor=frappe.session.user)
+    return READING
+
+
+def store(book_key):
+    """（后台任务）非现用账套读好了（`live.request_done`）：存成账套资料，不落 ERP 主档；读的时候又报变了就再读一轮。"""
+    from pearnly_core.cc_desktop import books
+
+    book = books.find(book_key)
+    made = requests.find(KIND, _request_key(book)) if book else None
+    if made is None or made["status"] != "done":
+        return  # 写账准备先一步取走存下了（`ensure`），或已作废
+    _store(book, made)
+    if frappe.cache.get_value(REFRESH_DIRTY_KEY + book_key):
+        frappe.cache.delete_value(REFRESH_DIRTY_KEY + book_key)
+        refresh(book_key)
+    frappe.db.commit()
+
+
+def _land(company, book, made, inline=True):
+    """电脑读好的整套主档：存成这份账套的资料（`facts`），是这家公司现用的那份就落进 ERP 主档 —— ``inline`` 在这里落（已经
+    在后台任务里），否则排后台任务 :func:`land` 落。回落了几条，或原因码。"""
+    data = _store(book, made)
+    if data is None:
+        return {"state": "masters_invalid"}
     # 读到的对方档里同税号几个档的：这家公司记过的旧对方档记忆删掉（12-14，判定本来就不用它们）
     from pearnly_erp_portal.express import choices
 

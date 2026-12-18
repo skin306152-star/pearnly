@@ -3,7 +3,8 @@
 - **CC 桌面版报变化**（共用通道心跳的 ``ledger_changes``，`pearnly_core.cc_desktop.machine`）→ :func:`ledger_changed`：按账套找
   现用它的公司，主档 / 结存类变了就当场发起读取（`masters.kick`，不等 10 分钟看标记那轮），应收变了且这本账套在用收款就整本
   刷新未收清发票（`collection.snapshot.request`）。只排读取，不在心跳里读、不等电脑。
-- **要电脑盯哪几本** → :func:`watch_books`：已接 Express 的公司（启用）的现用账套里这台电脑够得到的；心跳回复带给它。
+- **要电脑盯哪几本** → :func:`watch_books`：已接 Express 的公司（启用）的现用账套，加上读过的（存着账套资料）；只回这台电脑
+  够得到的，心跳回复带给它。读过、非现用的那几本变了只重读存资料（`masters.refresh` / `masters.store`），不落 ERP 主档。
 - **用时再核一次**（不阻塞）→ :func:`touch`：选择框搜主档、打开主档列表时（主档的权限查询 `masters.access.master_query`，按当前
   公司），同一家公司 :data:`TOUCH_GAP` 秒内只一次，排后台任务 :func:`check`：Express 公司请电脑看一眼标记（`masters.check_soon`），
   MR.ERP 公司在会话还热时探测一次列表（`mrerp.masters.probe_soon`）；变了就排读，读完落库后原生 ``list_update`` 让打开的列表刷新。
@@ -39,13 +40,24 @@ def _current(row):
 
 
 def watch_books(device) -> list:
-    """这台电脑要盯着的账套键：已接公司的现用账套（同期几份没选过的不盯）。共用层只回这台电脑够得到的那几本。"""
-    keys = []
+    """这台电脑要盯着的账套键：已接公司的现用账套（同期几份没选过的不盯），加上「读过、且仍有电脑报着」的账套。
+
+    后一类的范围（12-18 主会话审定，不设时限）：ERP 存着它的账套资料（`facts`，写账时选过的另一本、往年账套）—— 写账准备直接拿这份
+    资料定对方档、存货、6 个默认科目，资料旧了会照旧值写；只是不落 ERP 主档，没有别的路刷新它（非现用账套没有自动同步）。
+    「仍有电脑报着」= 这台电脑这次上报的名单里有它（:func:`books.readable`，共用层再按同一份名单过滤）：没有电脑报着的盯不了、也写不了。
+    不按多久没用设上限：账套资料本来就按读过的账套一份，盯它的代价只是 CC 桌面版多挂一个目录句柄（每个数据根一个，不按本数）、
+    变了时多读一次那本的主档。"""
+    from pearnly_core.cc_desktop import books
+
+    from pearnly_erp_portal.express import facts
+
+    keys = set()
     for row in _linked_rows():
         book = _current(row)  # loop-query: 每家公司一次（5 分钟缓存一次）
         if book:
-            keys.append(book["key"])
-    return sorted(set(keys))
+            keys.add(book["key"])
+    keys.update(key for key in books.readable(device) if facts.exists(key))
+    return sorted(keys)
 
 
 def _companies_of(book_key) -> list:
@@ -68,11 +80,15 @@ def _companies_of(book_key) -> list:
 
 def ledger_changed(device, changes) -> None:
     """CC 桌面版报 ``{book_key: {类别}}``：主档 / 结存类 → `masters.kick`；应收 → 在用收款的账套整本刷新。"""
-    from pearnly_erp_portal.express import masters, push
+    from pearnly_erp_portal.express import facts, masters, push
 
     # 有界：一拍心跳只含这台电脑够得到的账套（`ledger_sync.contracts.express_changes` 按已报账套过滤），每本只到同税号的几家
     for book_key, kinds in (changes or {}).items():
-        for company, book in _companies_of(book_key):  # loop-query: 每本账套一次，只限这台电脑够得到、这拍报了变化的几本
+        using = _companies_of(book_key)  # loop-query: 每本账套一次，只限这台电脑够得到、这拍报了变化的几本
+        if not using and kinds & ledger.MASTER_KINDS and facts.exists(book_key):
+            masters.refresh(book_key)  # loop-query: 读过、非现用的那几本，每本一次排读（只存资料）
+            continue
+        for company, book in using:
             if not push.linked(company.name):  # loop-query: 同税号的几家
                 continue
             if kinds & ledger.MASTER_KINDS:
@@ -84,14 +100,21 @@ def ledger_changed(device, changes) -> None:
 def request_done(kind, book_key) -> None:
     """电脑刚交完一件按需请求（共用层 `requests.complete`，同一事务）：整套主档读好了，就给现用这本、正在读的公司当场排落库
     （`masters.enqueue`，提交后入队、按任务号去重，与每分钟 `masters.advance` 排的是同一件），不等下一分钟那一轮（12-15 账套盯守）。
+    读过、不是哪家现用的那本（:func:`watch_books` 后一类，`masters.refresh` 请的）排 `masters.store` 只存成账套资料。
     别的种类不管（收款快照、看标记照旧由每分钟推进接手）。"""
-    from pearnly_erp_portal.express import contracts, masters
+    from pearnly_erp_portal.express import contracts, facts, masters
 
     if kind != contracts.MASTERS_KIND or not book_key:
         return
-    for company, _book in _companies_of(book_key):  # loop-query: 同税号的几家
+    using = _companies_of(book_key)
+    for company, _book in using:  # loop-query: 同税号的几家
         if frappe.db.get_value(COMPANY, company.name, "express_sync_state") == masters.READING:  # loop-query: 同税号的几家
             masters.enqueue(company.name, wait=0)
+    if not using and facts.exists(book_key):
+        # 读过、非现用的那本（:func:`watch_books` 后一类）：存成账套资料，不落 ERP 主档
+        frappe.enqueue("pearnly_erp_portal.express.masters.store", queue=masters.lane(), timeout=300,
+                       enqueue_after_commit=True, job_id=masters._job_id("store", book_key), deduplicate=True,
+                       book_key=book_key)
 
 
 def _receivables(company, book) -> None:

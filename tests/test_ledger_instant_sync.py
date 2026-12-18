@@ -178,6 +178,43 @@ class ErpSide(unittest.TestCase):
         self.assertEqual(self.live.watch_books("PCD-1"), ["k1", "k2"])  # CO-3 没有现用账套（同期几份没选过）
 
 
+    def test_books_read_before_are_watched_when_this_computer_reports_them(self):
+        """12-18：读过（存着账套资料）、这台电脑报着的账套也盯，不设时限；没读过的、这台电脑没报的不盯。"""
+        from pearnly_core.cc_desktop import books
+        from pearnly_erp_portal.express import facts
+
+        with mock.patch.object(books, "readable", lambda device: {"k1": 1, "old": 1, "never": 1}), \
+                mock.patch.object(facts, "exists", lambda key: key in {"k1", "old", "elsewhere"}):
+            self.assertEqual(self.live.watch_books("PCD-1"), ["k1", "k2", "old"])
+
+    def test_a_read_book_no_company_uses_is_only_read_again(self):
+        """读过、非现用的那本报主档变了：只请电脑重读（存资料），不排哪家公司的同步；只报应收的、没读过的不管。"""
+        from pearnly_erp_portal.express import facts
+
+        refreshed = []
+        masters = sys.modules["pearnly_erp_portal.express.masters"]
+        with mock.patch.object(self.live, "_companies_of", lambda key: []), \
+                mock.patch.object(facts, "exists", lambda key: key == "old"), \
+                mock.patch.object(masters, "refresh", refreshed.append, create=True):
+            self.live.ledger_changed("PCD-1", {"old": {L.CUSTOMER}, "never": {L.CUSTOMER}})
+            self.live.ledger_changed("PCD-1", {"old": {L.RECEIVABLE}})
+        self.assertEqual((refreshed, self.kicked), (["old"], []))
+
+    def test_a_read_book_handed_in_is_stored_not_landed(self):
+        from pearnly_erp_portal.express import facts
+
+        jobs = []
+        masters = sys.modules["pearnly_erp_portal.express.masters"]
+        with mock.patch.object(self.live, "_companies_of", lambda key: []), \
+                mock.patch.object(facts, "exists", lambda key: key == "old"), \
+                mock.patch.object(masters, "lane", lambda: "erp_masters", create=True), \
+                mock.patch.object(masters, "_job_id", lambda name, key: f"{name}:{key}", create=True), \
+                mock.patch.object(frappe, "enqueue", lambda method, **kw: jobs.append((method, kw["book_key"])), create=True):
+            self.live.request_done("express_masters", "old")
+            self.live.request_done("express_masters", "never")
+        self.assertEqual(jobs, [("pearnly_erp_portal.express.masters.store", "old")])
+
+
 class _InvalidJobOperation(Exception):
     """RQ ``rq.exceptions.InvalidJobOperation`` 的替身（本测试不装 RQ）。"""
 

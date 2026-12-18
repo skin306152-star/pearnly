@@ -64,6 +64,14 @@ def _write(key, data):
     os.replace(temporary, path)
 
 
+def exists(key) -> bool:
+    """这份账套读过、存着账套资料（键不合法回 False）。只看文件在不在，不读内容。"""
+    try:
+        return os.path.exists(_path(key))
+    except ValueError:
+        return False
+
+
 def load(key):
     """读回来的整份（没读过回 None）。"""
     try:
