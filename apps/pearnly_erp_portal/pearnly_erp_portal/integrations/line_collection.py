@@ -497,8 +497,7 @@ def _ask_book(reply_token, payload, note=""):
     if len(rows) > MAX_CHOICES:
         return _ask(reply_token, "\n".join(filter(None, (note, _("Choose the account set"),
                                                          _("Type a word from the account set name to find it")))))
-    short = payload.get("book_short") or {}
-    labels = choice_labels([short.get(key) or label for key, label in rows])
+    labels = [str(index) for index in range(1, len(rows) + 1)]  # 按钮只放序号，区分靠问句里的编号全名（同 Cowork 账套步，真机 12-18）
     _ask(reply_token, "\n".join([note] * bool(note) + [_("Choose the account set")] + [f"{index}. {label}" for index, (_key, label)
                                                                   in enumerate(rows, 1)]),
          [_button(text, _data("book", key)) for text, (key, _label) in zip(labels, rows)])
@@ -523,7 +522,7 @@ def _type_book(line_user_id, payload, typed, reply_token):
     _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]
                                 + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
                                 + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
-         [_button(text, _data("book", key)) for text, (key, _label) in zip(choice_labels([short.get(key) or label for key, label in found]), found)])
+         [_button(str(index), _data("book", key)) for index, (key, _label) in enumerate(found, 1)])
 
 
 def _answer_book(line_user_id, payload, value, reply_token):

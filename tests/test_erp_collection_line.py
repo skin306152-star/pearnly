@@ -1487,12 +1487,9 @@ class BookStep(Base, T.TwoBooks):
         self.assertEqual(self.step(), "book")
         self.assertIn("Choose the account set", self.last_text())
         self.assertIn("1. TEST · " + T.TEST26["path"], self.last_text())  # 同名两本：名称 + 位置
-        labels = [item["label"] for item in self.buttons()]
-        self.assertEqual((len(labels), labels[-1]), (3, "Cancel"))
-        # 同目录名同年度（副本与真账）：按钮上显示位置里不同的那段，序号后面互不相同（11-13 真机：截到 20 字后两个一样）
-        self.assertTrue(labels[0].startswith("1. ") and labels[1].startswith("2. "))
-        self.assertNotEqual(labels[0][3:], labels[1][3:])
-        self.assertTrue(all(len(label) <= 20 for label in labels))
+        # 按钮只放序号，同名的副本与真账靠问句里的编号全名区分（真机 12-18：位置截到 20 字后分不清；同 Cowork 账套步）
+        self.assertEqual([item["label"] for item in self.buttons()], ["1", "2", "Cancel"])
+        self.assertIn("2. TEST · ", self.last_text())
         self.tap(self.buttons()[1]["data"])
         self.assertEqual(self.step(), "customer")
         self.type(C1)
@@ -1599,7 +1596,8 @@ class BookButtons(Base, T.TwoBooks):
     def test_books_in_different_folders_show_the_folder_name(self):
         self.books = [T.TEST26, dict(T.TEST26, key="e" * 40, path=r"\\Accserver\d$\ACCOUNT\69EXP\TEST2", label="TEST")]
         self.tap("a=col&s=start")
-        self.assertEqual([item["label"] for item in self.buttons()], ["1. TEST", "2. TEST2", "Cancel"])
+        self.assertEqual([item["label"] for item in self.buttons()], ["1", "2", "Cancel"])  # 按钮只放序号
+        self.assertIn("2. TEST · " + self.books[1]["path"], self.last_text())   # 问句里是全名
 
 
 class MrErpLedger(Base):
