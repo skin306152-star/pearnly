@@ -182,7 +182,10 @@ def owed(name):
     status = card_save.outcome(name)["status"]
     if status in ("failed", "unknown"):
         return [_outcome(name)]
-    return [] if status == "success" else None
+    if status == "success":
+        message = _outcome(name)
+        return {"hold": [message]} if message else []  # 成功不推（12-18）：进本人的待取箱，下次在 LINE 里有动作时告诉
+    return None
 
 
 def pushed(history) -> None:

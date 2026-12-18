@@ -251,7 +251,7 @@ class Harness(unittest.TestCase):
                        get_datetime=lambda value=None: self.now if value is None else _dt(value),
                        add_to_date=add_to_date))
         self._stub("pearnly_core.execution.state", store=lambda: self.redis)
-        self._stub("pearnly_core.line", push=lambda uid, messages, retry_key=None: (
+        self._stub("pearnly_core.line", push=lambda uid, messages, retry_key=None, allow="": (
             self.pushes.append((uid, messages[0]["text"], retry_key)), True)[1])
 
         @contextmanager
@@ -280,7 +280,7 @@ class Harness(unittest.TestCase):
         self.review_cards = []
         self._stub("pearnly_dms.booking.conversation.review_fix", open_card=lambda record, uid, number, bid, diffs: (
             self.review_cards.append((uid, number, bid, [d["item"] for d in diffs])), "c%d" % len(self.review_cards))[1])
-        self._stub("pearnly_dms.line.out", push_text=lambda uid, text: self.texts.append((uid, text)) or True,
+        self._stub("pearnly_dms.line.out", push_text=lambda uid, text, allow="": self.texts.append((uid, text)) or True,
                    reply_text=lambda token, text: self.replies.append((token, text)), enqueue=lambda *a: None,
                    start_loading=lambda uid: None,
                    send=lambda uid, msg, token="": self.cards.append((uid, msg)))

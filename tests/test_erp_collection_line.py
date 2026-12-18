@@ -905,23 +905,31 @@ class Release(Base):
         self.assertIn("Withdrawing", self.last_text())
         return name
 
-    def test_withdrawn_after_the_withdrawing_reply_is_pushed_once(self):
-        name = self._withdrawing_past_the_wait()
-        self.jobs.report("J-" + name, "cancelled", reason="collection.withdrawn")
-        flow.notify(name)
-        flow.notify(name)
-        self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
-        self.assertEqual(len(LINE.pushes), 1)  # 只回过「撤回中」：结论推送一次
-        self.assertIn(" · Cancelled", LINE.pushes[0][1][0]["text"])
+    def _withdrawn_told(self, report):
+        """回过「撤回中」之后有了结论：失败才推送；已撤回 / 写成不推，进本人的待取箱（12-18 用户定）。回 (推送, 进箱)。"""
+        from unittest import mock
 
-    def test_written_after_the_withdrawing_reply_is_pushed_once(self):
-        # 撤不及、这一轮写成了：本人以为撤了，推送一次「成功 · RE 号」
+        held = []
         name = self._withdrawing_past_the_wait()
-        self.jobs.report("J-" + name, "success", docnum="RE2403099")
-        flow.notify(name)
-        flow.notify(name)
-        self.assertEqual(len(LINE.pushes), 1)
-        self.assertIn("Succeeded · RE2403099", LINE.pushes[0][1][0]["text"])
+        with mock.patch("pearnly_core.line_ui.outbox.hold", side_effect=lambda to, rows: held.append((to, rows)) or True):
+            report(name)
+            flow.notify(name)
+            flow.notify(name)
+        return name, held
+
+    def test_withdrawn_after_the_withdrawing_reply_waits_for_the_next_action(self):
+        name, held = self._withdrawn_told(lambda name: self.jobs.report("J-" + name, "cancelled", reason="collection.withdrawn"))
+        self.assertEqual(T.S.table("ERP Collection")[name]["status"], C.WITHDRAWN)
+        self.assertEqual(LINE.pushes, [])
+        self.assertEqual(len(held), 1)  # 只告诉一次
+        self.assertIn(" · Cancelled", held[0][1][0]["text"])
+
+    def test_written_after_the_withdrawing_reply_waits_for_the_next_action(self):
+        # 撤不及、这一轮写成了：本人以为撤了——成功不推（12-18），下次在 LINE 里有动作时告诉「成功 · RE 号」
+        _name, held = self._withdrawn_told(lambda name: self.jobs.report("J-" + name, "success", docnum="RE2403099"))
+        self.assertEqual(LINE.pushes, [])
+        self.assertEqual(len(held), 1)
+        self.assertIn("Succeeded · RE2403099", held[0][1][0]["text"])
 
 
 class Rights(Base):

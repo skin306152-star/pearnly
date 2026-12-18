@@ -158,14 +158,22 @@ def _release(payload, names=None) -> list:
     return out
 
 
+def _reading(doc) -> dict:
+    """「对方 · 单号 / 正在读取 Express 账套」+【继续】（12-18：读完不推送，点了接着问 / 出卡；还没读完再说一次这句）。"""
+    from pearnly_core.line_ui import more as line_more
+
+    return {**_text("\n".join(part for part in (line_items.heading(doc), _("express.reason.reading")) if part)),
+            "quickReply": line_more.quick_reply(_more_data("r"))}
+
+
 def _finished(payload, doc) -> list:
     """出题器交回问完的一张：还在等主档读完的先说一句、挂起（:func:`_park`），其余出卡。"""
-    return [_text("\n".join(part for part in (line_items.heading(doc), _("express.reason.reading")) if part))] \
-        if _park(payload, doc) else cards_of(doc)
+    return [_reading(doc)] if _park(payload, doc) else cards_of(doc)
 
 
 def read_done(line_user_id, name):
-    """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的主档读完了：放回排队最前，接着问、出卡，推送给这个人。"""
+    """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的主档读完了：放回排队最前，不发（12-18 不推送）——本人点那句
+    「正在读取」带的【继续】（或下次有动作）时接着问、出卡。"""
     from pearnly_core import line_session
     from pearnly_core.line_ui import receipt as line_receipt
 
@@ -174,9 +182,17 @@ def read_done(line_user_id, name):
         payload = line_flow.choices(line_user_id)
         if not payload or not _release(payload, [name]):
             return None
-        messages = _drive(payload)
         line_flow.keep(line_user_id, payload)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 begin
-    send(line_user_id, messages)
+    return None
+
+
+def _still_reading(payload):
+    """还在等主档读完、没放回排队的第一张（点了【继续】但还没读完：再说一次那句）。"""
+    for name, row in (payload.get(READING) or {}).items():
+        if row.get("open"):
+            doc = _ready(name)
+            if doc is not None:
+                return doc
     return None
 
 
@@ -330,7 +346,11 @@ def more(line_user_id, reply_token):
 
     with line_session.serialized(line_user_id):
         payload = line_flow.choices(line_user_id)
-        if not payload or not (payload.get(WAITING) or payload.get(CARRY)) or _busy(payload):
+        reading = _still_reading(payload) if payload and not _busy(payload) and not (
+            payload.get(WAITING) or payload.get(CARRY)) else None
+        if reading is not None:
+            messages = [_reading(reading)]  # 等读取那句的【继续】：还没读完，再说一次
+        elif not payload or not (payload.get(WAITING) or payload.get(CARRY)) or _busy(payload):
             messages = [_text(_(STALE))] + (_again(payload) if payload and _busy(payload) else [])
         else:
             seen = set(payload.get(WAITING) or ())

@@ -27,8 +27,9 @@ LINE 规则（官方文档）：回复令牌只能用一次（用过的会被拒
 兜底之后（12-03 NLT #6：收款写了 331 秒，兜底「录入中」之后失败了也没人知道，收款员以为已入账）：:func:`start` 带 ``owed``（产品的
 函数路径，参数同 ``resume``）的，回了兜底就记一张「欠条」（:data:`OWED_SECONDS`）。之后落库处 :func:`wake` 时没人在等、但欠着，
 就排 :func:`resume_owed`：按发起人的身份与语言调 ``owed``——回消息就**推送**一次（计费，只给失败 / 结果不明 / 退回这类要人知道的，
-由产品判；带按键算的 ``X-Line-Retry-Key`` 去重）并销账；回 ``[]`` 是有结论但不用推（如成功：下次进入或点【查看结果】时告诉），销账；
-回 None 是还没结论，欠条留着。欠条与「待回」各取各的（GETDEL），同一个结果不会既回复又推送。
+由产品判；带按键算的 ``X-Line-Retry-Key`` 去重；登记在 `line.PUSH_ALLOWED` 的 ``saved-result-late``，用户 12-18 定的例外）并销账；
+回 ``{"hold": [...]}`` 是有结论不用推（如成功，12-18）：进本人的待取箱（`line_ui.outbox`），下次在 LINE 里有动作时告诉，销账；
+回 ``[]`` 是有结论、别处会告诉（如收款下次进入时列），销账；回 None 是还没结论，欠条留着。欠条与「待回」各取各的（GETDEL），同一个结果不会既回复又推送。
 """
 import json
 import logging
@@ -75,7 +76,7 @@ def _decode(raw):
 
 
 def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resume="", args=None,
-          topics=(), user=None, owed="") -> bool:
+          topics=(), user=None, owed="", expect=False) -> bool:
     """开始等这个动作的结果（见模块说明）。没有令牌或没有键回 False，什么都不做（调用方照旧当场回）。
 
     ``resume``：产品的函数路径（``fn(**args) -> list | None``，在发起人 ``user``（缺省当前会话用户）的身份与当前语言里跑），
@@ -84,6 +85,10 @@ def start(key, line_user_id, reply_token, fallback_messages, wait=None, *, resum
     if not key or not reply_token:
         return False
     wait = int(wait or WAIT_SECONDS)
+    if expect:
+        from pearnly_core.line_ui import outbox
+
+        outbox.expect(line_user_id, key)  # 期间点【查看结果】回「录入中」（12-18）
     line = _line()
     try:
         line.start_loading(line_user_id, LOADING_SECONDS)
@@ -207,6 +212,34 @@ def settle(key, messages) -> bool:
     return bool(_line().reply(found["token"], list(messages)[:5]))
 
 
+def claim(key, line_user_id="") -> str:
+    """结果到了、要自己拼回复的（后台任务里要按原样走产品的问答）：原子取走「待回」，回还能用的回复令牌（计时线程已回过兜底、
+    没在等回 ``""``）。同时销掉 :func:`start` ``expect`` 的「在做」登记。"""
+    found = _take(key) if key else None
+    from pearnly_core.line_ui import outbox
+
+    outbox.done(line_user_id or (found or {}).get("to") or "", key)
+    return str((found or {}).get("token") or "")
+
+
+def deliver(key, line_user_id, messages, reply_token="") -> bool:
+    """结果到了（12-18 触发式）：还在等就用那次的回复令牌回（:func:`claim`）；兜底已回过、没在等的进本人的待取箱（`line_ui.outbox`），
+    不推送。这次回了、本人还有别的在做（几张共用一张令牌时），回话末尾带上「录入中」+【查看结果】。``reply_token``：没开始等的旧任务带来的令牌。"""
+    from pearnly_core.line_ui import outbox
+
+    messages = [message for message in (messages or ()) if message]
+    token = claim(key, line_user_id) if key else reply_token
+    if not messages:
+        return True
+    first, rest = messages[:5], messages[5:]
+    if token and not rest and len(first) < 5 and not (isinstance(first[-1], dict) and first[-1].get("quickReply")) \
+            and outbox.expecting(line_user_id):
+        first = first + outbox.waiting_messages()
+    if token and _line().reply(token, first):
+        return outbox.hold(line_user_id, rest) if rest else True
+    return outbox.hold(line_user_id, messages)
+
+
 def forget(key) -> bool:
     """这个动作做完了、没有要回的话（产品自己什么都不说）：取走「待回」，计时线程到点取不到就不回兜底。取到回 True。"""
     return bool(key) and _take(key) is not None
@@ -285,8 +318,15 @@ def resume_owed(key):
             messages = frappe.get_attr(found["owed"])(**(found.get("args") or {}))
             if messages is None:
                 return
-            # 推不出去（网络、额度）：欠条放回去，下次落库再推（去重键相同，LINE 不会算两条）
-            done = not messages or bool(_line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages)))
+            if isinstance(messages, dict):
+                # 有结论、不用推（成功等，12-18）：进本人的待取箱，他下次在 LINE 里有动作时告诉
+                from pearnly_core.line_ui import outbox
+
+                done = outbox.hold(found["to"], list(messages.get("hold") or ()))
+                return
+            # 失败 / 结果不明：推送一次（登记的例外，`line.PUSH_ALLOWED`）。推不出去（网络）：欠条放回去，下次落库再推（去重键相同）
+            done = not messages or bool(_line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages),
+                                                       allow="saved-result-late"))
     except Exception:  # noqa: BLE001 —— 拼不出就留着欠条，下次落库再试；记日志
         frappe.db.rollback()
         frappe.log_error(title="LINE owed result failed", message=frappe.get_traceback()[-1500:])
@@ -333,6 +373,10 @@ def resume(key):
             messages = frappe.get_attr(found["resume"])(**(found.get("args") or {}))
             if messages:
                 late = not settle(key, messages)  # 取不到「待回」：刚回过兜底
+                if late and not owes(key):
+                    from pearnly_core.line_ui import outbox
+
+                    outbox.hold(found.get("to") or "", list(messages))  # 兜底之后才好、又不欠：进待取箱，下次动作时告诉（12-18）
     except Exception:  # noqa: BLE001 —— 拼不出结果就等兜底；记日志
         frappe.db.rollback()
         frappe.log_error(title="LINE receipt resume failed", message=frappe.get_traceback()[-1500:])
@@ -351,5 +395,6 @@ def after_commit(function) -> None:
         function()
 
 
-__all__ = ["LIFE_SECONDS", "OWED_SECONDS", "Timer", "WAIT_SECONDS", "LOADING_SECONDS", "after_commit", "drop_owed", "forget", "owes",
+__all__ = ["LIFE_SECONDS", "OWED_SECONDS", "Timer", "WAIT_SECONDS", "LOADING_SECONDS", "after_commit", "claim", "deliver", "drop_owed",
+           "forget", "owes",
            "pending", "resume", "resume_owed", "retry_key", "settle", "start", "wake", "wake_topic", "watch", "WATCH_SECONDS"]

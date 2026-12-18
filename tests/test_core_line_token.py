@@ -84,7 +84,7 @@ class AccessToken(unittest.TestCase):
     def test_push_counts_a_failed_issue_as_a_failed_push(self):
         self.post.side_effect = requests.ConnectionError("down")
         with patch.object(line, "_count") as count, patch.object(line, "mirroring", return_value=False):
-            self.assertFalse(line.push("U" + "a" * 32, [{"type": "text", "text": "hi"}]))
+            self.assertFalse(line.push("U" + "a" * 32, [{"type": "text", "text": "hi"}], allow="saved-result-late"))
         count.assert_called_once_with("push_failed")
 
     def test_background_senders_degrade_instead_of_raising(self):
@@ -114,7 +114,7 @@ class ConnectRetry(unittest.TestCase):
     def test_a_lookup_failure_is_retried_and_the_push_lands(self):
         post = self.enterContext(patch.object(line.requests, "post",
                                               side_effect=[unsent(), answer(200, {})]))
-        self.assertTrue(line.push("U1", [{"type": "text", "text": "hi"}]))
+        self.assertTrue(line.push("U1", [{"type": "text", "text": "hi"}], allow="saved-result-late"))
         self.assertEqual(post.call_count, 2)
         self.sleep.assert_called_once_with(line.CONNECT_RETRY_DELAYS[0])
 
@@ -128,7 +128,7 @@ class ConnectRetry(unittest.TestCase):
 
     def test_retries_are_bounded(self):
         post = self.enterContext(patch.object(line.requests, "post", side_effect=unsent()))
-        self.assertFalse(line.push("U1", [{"type": "text", "text": "hi"}]))
+        self.assertFalse(line.push("U1", [{"type": "text", "text": "hi"}], allow="saved-result-late"))
         self.assertEqual(post.call_count, len(line.CONNECT_RETRY_DELAYS) + 1)
 
     def test_api_requests_retry_lookups_and_keep_the_token_out_of_the_error(self):

@@ -122,7 +122,8 @@ def hold(line_user_id, nonce, *, notify=False):
             from pearnly_dms.line import out
 
             with i18n.line_language(line_user_id):  # 定时任务发的：按收件人的手机语言
-                out.push_text(line_user_id, booking_attempt.message(unknown))
+                # 登记的推送例外：建单结果不明补告（`line.PUSH_ALLOWED`，12-18 用户定）
+                out.push_text(line_user_id, booking_attempt.message(unknown), allow="dms-booking-unknown")
     return cleared
 
 

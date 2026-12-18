@@ -45,7 +45,7 @@ def _snapshot_notice(msg):
     return msg
 
 
-def send(line_user_id: str, msg: Optional[Dict[str, Any]] = None, reply_token: str = "") -> bool:
+def send(line_user_id: str, msg: Optional[Dict[str, Any]] = None, reply_token: str = "", allow: str = "") -> bool:
     """结构化消息出口：有 reply_token 就 reply，没有就 push。
 
     现在的口径是 **`reply_or_push`**（2026-09-23）：有令牌就先试**免费回覆**，被明确拒绝
@@ -58,6 +58,8 @@ def send(line_user_id: str, msg: Optional[Dict[str, Any]] = None, reply_token: s
     """
     if msg is None:
         return False
+    if allow and not reply_token:
+        return line.push(line_user_id, [_snapshot_notice(msg)], allow=allow)  # 登记的推送例外（`line.PUSH_ALLOWED`，12-18）
     return line.reply_or_push(line_user_id, [_snapshot_notice(msg)], reply_token)
 
 
@@ -87,9 +89,9 @@ def reply(reply_token: str, msg: Dict[str, Any]) -> bool:
     return line.reply(reply_token, [_snapshot_notice(msg)])
 
 
-def push_text(line_user_id: str, text: str) -> bool:
-    """纯文本推送（老产品 `_out._push`）。"""
-    return line.push(line_user_id, [{"type": "text", "text": text}])
+def push_text(line_user_id: str, text: str, allow: str = "") -> bool:
+    """纯文本「推送」（老产品 `_out._push`）：不在登记的例外里（``allow``，`line.PUSH_ALLOWED`）的不推，进本人的待取箱（12-18）。"""
+    return line.push(line_user_id, [{"type": "text", "text": text}], allow=allow)
 
 
 def start_loading(line_user_id: str, seconds: int = 30) -> bool:
@@ -329,9 +331,7 @@ def _deliver(key: str, line_user_id: str, target: str) -> None:
         _hold(key, {"messages": rest}) if rest else _drop(key)
         return
     current["used"] = True  # 令牌用过了（回过兜底，或这次被拒）：同 ERP / Cowork 全程不推送，结果存着等【查看结果】
-    if target == _IMAGE_TARGET:
-        _drop(key)
-        return  # 识别慢：结果推到聊天（同 ERP / Cowork 识别，主会话 11-23）
+    # 身份证识别慢也一样存着等【查看结果】（12-18 用户「按不产生额度做」：原来推到聊天，主会话 11-23）
     current["messages"] = []
     _hold(key, {"messages": messages})
 

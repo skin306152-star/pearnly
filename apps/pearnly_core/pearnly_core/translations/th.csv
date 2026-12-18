@@ -1082,6 +1082,7 @@ VAT registered,จดทะเบียนภาษีมูลค่าเพ�
 VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks,ร่างแบบ ภ.พ.30 และ ภ.ง.ด.3 / ภ.ง.ด.53 พร้อมตรวจภาษีซื้อ
 Valid for {0},เหลืออายุ {0}
 Verify State,ผลการตรวจสอบ
+View result,ดูผลลัพธ์
 Voided,ยกเลิกแล้ว
 Voided Number,เลขที่ที่ยกเลิก
 Voided {0},ยกเลิก {0} แล้ว

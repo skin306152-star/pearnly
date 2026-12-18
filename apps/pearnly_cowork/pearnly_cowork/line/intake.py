@@ -34,7 +34,12 @@ def receive(*, line_user_id, bound, message, reply_token, choices):
     from pearnly_cowork.line import ask
 
     ask.touch(line_user_id)
-    line.start_loading(line_user_id, 60)
+    from pearnly_core.line_ui import outbox, receipt as line_receipt
+
+    # 识别常超过回复令牌的有效期（约 1 分钟）：先三个点，55 秒还没好用这次的令牌回「录入中」+【查看结果】；结果到了还在等就回，
+    # 兜底回过就进本人的待取箱，点【查看结果】或下次有动作时回（用户 12-18：不推送）
+    if not line_receipt.start(_recog_key(message_id), line_user_id, reply_token, outbox.waiting_messages(), expect=True):
+        line.start_loading(line_user_id, 60)
     frappe.enqueue("pearnly_cowork.line.intake.store", queue="short", enqueue_after_commit=True,
                    deduplicate=True, job_id="cowork-line-intake-" + message_id,
                    line_user_id=line_user_id, user=bound, message_id=message_id, filename=filename,
@@ -55,7 +60,7 @@ def store(line_user_id, user, message_id, filename, choices, language, reply_tok
     job_language.settle(language)
     try:
         if not scope.allowed("intake", user):
-            return _say(line_user_id, _("This account cannot send documents"), reply_token)
+            return _say(line_user_id, _("This account cannot send documents"), reply_token, _recog_key(message_id))
         _admit(line_user_id, message_id, filename, choices, language, reply_token)
     finally:
         frappe.set_user(previous)
@@ -76,18 +81,18 @@ def _admit(line_user_id, message_id, filename, choices, language, reply_token):
         frappe.db.commit()
     except line.MediaTooLarge:
         frappe.db.rollback()
-        return _say(line_user_id, upload_limits.too_large(), reply_token)
+        return _say(line_user_id, upload_limits.too_large(), reply_token, _recog_key(message_id))
     except frappe.ValidationError as exc:
         frappe.db.rollback()
-        return _say(line_user_id, str(exc), reply_token)
+        return _say(line_user_id, str(exc), reply_token, _recog_key(message_id))
     except Exception:
         frappe.db.rollback()
         frappe.log_error(title="Cowork LINE document download failed", message=frappe.get_traceback()[-1500:])
-        return _say(line_user_id, _("Could not store this document"), reply_token)
+        return _say(line_user_id, _("Could not store this document"), reply_token, _recog_key(message_id))
     target = choices.get("target")
     push = target not in (None, flow.RECOGNIZE_ONLY) and choices.get("connection")
     # 识别完的通知按原件找回这个人（先记下再受理：识别可能比这里返回得还快）。
-    _remember(source["name"], line_user_id, language, reply_token, choices)
+    _remember(source["name"], line_user_id, language, reply_token, choices, _recog_key(message_id))
     try:
         batch = recognition.submit(source["name"], key, direction=choices.get("direction"),
                                    posting_kind=choices.get("posting_kind"), payment=choices.get("payment"),
@@ -102,22 +107,22 @@ def _admit(line_user_id, message_id, filename, choices, language, reply_token):
         _forget(source["name"])
         if isinstance(exc, Deferred) and exc.reason == "insufficient_balance":
             return _say(line_user_id, _("There is not enough recognition balance. Top up and send the document again."),
-                        reply_token)
-        return _say(line_user_id, _("intake.error.queue_full"), reply_token)
+                        reply_token, _recog_key(message_id))
+        return _say(line_user_id, _("intake.error.queue_full"), reply_token, _recog_key(message_id))
     except frappe.ValidationError as exc:
         frappe.db.rollback()
         _forget(source["name"])
-        return _say(line_user_id, str(exc), reply_token)
+        return _say(line_user_id, str(exc), reply_token, _recog_key(message_id))
     if batch.get("state") in ("saved", "not_invoice"):
         # 同一条消息重投、票早已识别好：直接回结果。
         announce(source["name"], batch.get("state"), batch.get("history_records") or [])
 
 
-def _remember(source_name, line_user_id, language, reply_token, choices):
+def _remember(source_name, line_user_id, language, reply_token, choices, receipt=""):
     # 卡片上要摆这次的选择（目标、方向、入账方式；账套取票上记的另起一行）：趁本人会话还在时算好一起记下。
     # ``push``：推往 ERP（出卡前先问题，`ask`）；「仅识别」直接出卡
     pearnly_state.store().set_value(_PENDING + source_name, {
-        "line_user_id": line_user_id, "language": language, "reply_token": reply_token,
+        "line_user_id": line_user_id, "language": language, "reply_token": reply_token, "receipt": receipt,
         "direction": choices.get("direction"), "target": flow.target_name(choices),
         "mode": flow.mode_label(choices),
         "push": bool(choices.get("target") not in (None, flow.RECOGNIZE_ONLY) and choices.get("connection"))},
@@ -137,8 +142,16 @@ def _take(source_name):
     return pending
 
 
-def _say(line_user_id, text, reply_token=""):
-    line.reply_or_push(line_user_id, [{"type": "text", "text": text}], reply_token)
+def _recog_key(message_id) -> str:
+    """这张原件从收到到出卡的等结果键（`line_ui.receipt`）。"""
+    return f"cowork:recog:{message_id}" if message_id else ""
+
+
+def _say(line_user_id, text, reply_token="", key=""):
+    """回一句话：还在等（:func:`receive` 起的回执）就用那次的令牌回，兜底已回过进待取箱；旧任务没有键的照旧用带来的令牌（12-18 不推送）。"""
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    line_receipt.deliver(key, line_user_id, [{"type": "text", "text": text}], "" if key else reply_token)
 
 
 # ── 识别完 / 失败（识别任务里调用）──────────────────────────────────────────
@@ -159,7 +172,8 @@ def ocr_failed(arguments=None, code=""):
     pending = _take(source) if source else None
     if pending:
         _with_language(pending, lambda: _say(pending["line_user_id"],
-                       _("Could not read this document. Please send it again."), pending.get("reply_token")))
+                       _("Could not read this document. Please send it again."), pending.get("reply_token"),
+                       pending.get("receipt") or ""))
 
 
 def announce(source_name, phase, records):
@@ -168,12 +182,15 @@ def announce(source_name, phase, records):
         return
     if phase != "saved" or not records:
         return _with_language(pending, lambda: _say(pending["line_user_id"],
-                              _("No invoice was found in this document."), pending.get("reply_token")))
+                              _("No invoice was found in this document."), pending.get("reply_token"),
+                              pending.get("receipt") or ""))
 
     def send():
-        from pearnly_cowork.line import ask
+        from pearnly_core.line_ui import receipt as line_receipt
 
-        ask.send(pending["line_user_id"], _messages(pending, records), pending.get("reply_token"))
+        key = pending.get("receipt") or ""
+        line_receipt.deliver(key, pending["line_user_id"], _messages(pending, records),
+                             "" if key else pending.get("reply_token") or "")
 
     _with_language(pending, send)
 

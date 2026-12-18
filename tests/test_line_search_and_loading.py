@@ -265,7 +265,7 @@ class WaitingBubble(unittest.TestCase):
 
     def test_pushing_to_someone_else_does_not_cancel_the_bubble(self):
         def notify_other(event):
-            line.push(OTHER, [{"type": "text", "text": "fyi"}])
+            line.push(OTHER, [{"type": "text", "text": "fyi"}], allow="dms-booking-receipt")  # 登记的推送例外才真推（12-18）
             time.sleep(0.4)
             return True
 
