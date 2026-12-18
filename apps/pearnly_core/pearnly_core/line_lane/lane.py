@@ -617,14 +617,15 @@ def _count(kind: str) -> None:
 
 
 def _tell_expired(line_user_id: str, event: dict, waited: float) -> None:
-    """排队超过时限才轮到：处理器不跑了，推送「请稍后重试」（回复令牌早过期；罕见路径，记数）。"""
+    """排队超过时限才轮到：处理器不跑了，告诉「请稍后重试」（回复令牌早过期：进本人的待取箱，12-18 不推送；罕见路径，记数）。"""
     _count("lane_expired")
     logger.warning("[line_lane] 事件排队 %.0f 秒才轮到，记 expired", waited)
     _tell_retry(line_user_id, event, "expired")
 
 
 def _tell_retry(line_user_id: str, event: dict, why: str) -> None:
-    """真故障告诉本人一次：只对他发的消息 / 点的按钮；推送带按事件号算的去重键，扫描重进也只推一条。"""
+    """真故障告诉本人一次：只对他发的消息 / 点的按钮。不在推送例外里（`line.PUSH_ALLOWED`），进本人的待取箱、下次有动作时回
+    （12-18）；中断的事件记 failed 不再扫到，只放一条。"""
     from pearnly_core import line
 
     if event.get("type") not in ("message", "postback"):
