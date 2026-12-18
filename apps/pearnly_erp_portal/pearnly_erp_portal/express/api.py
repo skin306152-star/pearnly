@@ -156,7 +156,9 @@ def _options(item, data):
     reported = facts.reported(data)
     accounts = reported.get("reported_accounts") or []
     # 收银日汇总非现金付款方式的收款科目（kind receipt）、收银退货单的退货科目（kind refund）也是从这份账套的科目表里选
-    source = {"item": [row for row in reported.get("reported_products") or [] if row.get("kind", "stock") == "stock"],
+    # 存货题带 ``non_stock``（没声明过账类型的行、销售的服务行 12-18）：库存品与非库存品都列（同 Cowork 网页 ``products_all``）
+    source = {"item": [row for row in reported.get("reported_products") or []
+                       if item.get("non_stock") or row.get("kind", "stock") == "stock"],
               "account": accounts, "receipt": accounts, "refund": accounts,
               "department": reported.get("reported_departments") or []}.get(item["kind"])
     if source is None:
