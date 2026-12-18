@@ -377,6 +377,12 @@ def _codes(rows) -> set:
     return {str(row["code"]).strip() for row in rows}
 
 
+def _split_stock(catalog):
+    """账套物料分成（库存品, 其它）：没标类别的按库存品（同目录口径）。"""
+    stock = [row for row in catalog if str(row.get("kind") or "stock") == "stock"]
+    return stock, [row for row in catalog if str(row.get("kind") or "stock") != "stock"]
+
+
 def _party(fields, direction):
     side = "buyer" if direction == "sales" else "seller"
     return (fields.get(f"{side}_name") or "", fields.get(f"{side}_tax") or "", fields.get(f"{side}_branch") or "")
@@ -574,8 +580,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
 
     # ── 存货对照：库存行落哪个存货；没声明过账类型的行顺带定它动不动库存（11-06 按行选）──
     catalog = _rows(config.get("reported_products"))
-    products = [row for row in catalog if str(row.get("kind") or "stock") == "stock"]
-    others = [row for row in catalog if str(row.get("kind") or "stock") != "stock"]
+    products, others = _split_stock(catalog)
     rows_all = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     own_kinds = [_row_kind(item) for item in rows_all]
     batch = posting_kind if posting_kind in ("stock", "service") and not any(own_kinds) else ""
@@ -1293,8 +1298,8 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
     这一行记过的 / 任务默认的已有物料 → 照码（``code``）、「新建」→ ``new``；对不上（没有同名、或同名几件）→ 出存货题，不预选、不给
     「记费用」，CC 桌面版不再按票面品名直接新建服务品。行上自带码或收入科目（ERP 前台）、库存行不管。采购的费用行先问科目、落
     「编码 = 科目码」那件物料，不按品名新建，不在这里。返回 ``{规范品名: {"choice", "code"}}``，`apply_to_payload` 写到服务行上。"""
-    others = [row for row in catalog if str(row.get("kind") or "stock") != "stock"]
-    other_codes, codes = _codes(others), _codes([row for row in catalog if str(row.get("kind") or "stock") == "stock"])
+    stock, others = _split_stock(catalog)
+    other_codes, codes = _codes(others), _codes(stock)
     counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
     other_names = {norm_name(row.get("name")) for row in others}
     asked = {question.get("subject") for question in needed if question.get("kind") == "item"}
