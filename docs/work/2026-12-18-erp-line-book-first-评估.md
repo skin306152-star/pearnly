@@ -69,10 +69,17 @@
 ## 审定（主会话 12-18）与施工记录
 
 - (a) 票面日期不在所选会计年度 → **按日期自动定**（那一年只有一本直接写；也有多本且没选过才问一次）。测试 `test_a_document_of_another_year_is_picked_by_its_own_date`。
-- (b) 已选过的公司上传前不再问，沿用「公司 × 会计年度问一次并记住」。**记住后想换一本的路（现状）**：网页 ERP 公司页「记住的选择」卡可删那一条（`express/choices.listing / forget`），删后下次在 LINE 选完公司会重新问；**LINE 上没有改的路**（不新加入口）。
+- (b) 已选过的公司上传前不再问，沿用「公司 × 会计年度问一次并记住」。**记住后想换一本的路（现状，12-18 更正）**：CC 的公司页（`/assistant`，网页与 CC 桌面版同一页）→「记住的选择」卡删那一条（后端 `masters/cc_service.detail → _choice_rows`、删 `masters/cc_companies.choice_forget`，要写权限；账套这类记忆显示为「当前账套」、对象是会计年度、值是账套名）；**不在 ERP Desk 公司页**（原写法有误）。删后下次在 LINE 选完公司会重新问；LINE 上没有改的路（不新加入口）。
 - (c) 核心逻辑只留一份：本分支先建 `express/book_choice.py`（`question` / `choose` / `with_short`，不带权限闸），LINE 采购 / 销售调它；**收款的 `book_options` / `choose_book` / `_with_short` 改成调它、收款「只截前 12」改成同一套打字查找，等「收款日期已进 main」后变基再做**（行为不变，用收款现有测试守住）。在那之前 `_with_short` 暂有两份。
 - (d) 超过 12 本：`line_flow` 打字查找（新增词条「Type a word from the account set name to find it」四语），不截断。测试 `test_more_than_twelve_books_are_found_by_typing_not_cut`。
 - 判据用 `target.pick` / `mrerp.catalog.pick`（内部 `account_match.for_day`），不用 `target.masters_choice`：两者同一条 `for_day` 链，但 `masters_choice` 在「没有账套覆盖今天」时还会拿期间最晚并列的几本来问（主档同步用），上传前不该为往年票提前问。
 - 选公司时打的是账套目录名 / 账套键、且正是这家同期几本之一 → 直接当选定记住、不再问（`_named_book`）。测试 `test_typing_a_book_name_at_the_company_step_chooses_that_book`。
 - MR.ERP 账本同一份记忆一起覆盖（`book_choice.picked` 按 `mrerp.push.handles` 分派）。MR.ERP 一家一个年度一般一本，同期两本只在同一家在两条连接 / 两个公司代码各开了一份时出现。测试 `test_mrerp_books_use_the_same_memory`。
 - 同类核对补充：ERP 库存单（`express/stock_entry.py:322`）同期多本也停在同一原因，但库存单不经 LINE 上传前流程（LINE「盘点」打开网页 / LIFF），在网页单据上问——不在这一处覆盖。
+
+## 真机跟进（12-18，分支 pearnly/erp-line-book-first-fix-1218）
+
+- ① 选公司时打的账套名对上多家公司、再选其中一家：这家以该词为名的账套唯一 → 直接选定记住，不唯一照旧问（`line_flow` 记下打的字，按钮与打序号两条路都认）。
+- ② 账套按钮只放序号（采购 / 销售 book 步、收款 `_ask_book` 与两处打字找结果），问句保留编号全名，同 Cowork 账套步。
+- ③ 上传前那几步（`handlers` 里 `line_flow` 的 start / answer / search / not_ready / ask_again）整体以绑定用户执行（`_as`），记住的选择 `chosen_by` 是绑定用户（原为 Guest）；逐步核过没有哪一步靠 Guest 才通过。
+- ④ 「记住的选择」卡的位置更正如上。
