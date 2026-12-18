@@ -605,7 +605,8 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
         return _ask_customer(reply_token, note=_("No open invoices"))
     payload["step"] = "invoices"
     direct = payload.pop("direct", None) == value
-    if direct and len(payload["order"]) == 1 and not _is_offset(payload, payload["order"][0]):
+    # 读好了接着回的那一次（:func:`resume_step`，等的是「客户」这一步）照旧出卡：那里若收款方式还在读，等「发票」这一步的回复接不上
+    if direct and not _resuming() and len(payload["order"]) == 1 and not _is_offset(payload, payload["order"][0]):
         # 客户编号打全、只有一张未收的发票：不出只有一项的选发票卡、不用再点【下一步】，直接问收款方式（用户 12-18 真机）；
         # 金额在确认卡【编辑】里还能改，【取消】重来
         payload["picked"] = list(payload["order"])
