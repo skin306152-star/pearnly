@@ -21,7 +21,7 @@ PRODUCTS = ("frappe", "pearnly_cowork", "pearnly_erp_portal", "pearnly_dms", "pe
 SHARED = ("pearnly_core.write_precheck", "pearnly_core.express_rules", "pearnly_core.tax_documents", "pearnly_core.line_ui")
 # line_backend：LINE 出题器在站点上用的取卡 / 记答 / 搜索（转调 ``api`` / ``products``）
 FRAMEWORK_LAYER = ("api.py", "products.py", "line_backend.py", "peek.py")  # peek：只看开关（frappe.local 上的标与回滚）
-STDLIB = {"__future__", "collections", "contextlib", "datetime", "decimal", "hashlib", "inspect", "json", "re", "secrets", "typing", "unicodedata",
+STDLIB = {"__future__", "collections", "contextlib", "sys", "datetime", "decimal", "hashlib", "inspect", "json", "re", "secrets", "typing", "unicodedata",
           "urllib.parse"}
 
 TARGET = {"connection": "C1", "connection_title": "Office", "account_set": "T9", "account_set_title": "2026"}

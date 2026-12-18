@@ -10,19 +10,22 @@
 from __future__ import annotations
 
 import contextlib
-
-import frappe
+import sys
 
 KEY = "pearnly_precheck_peek"
 
 
 def active() -> bool:
+    """此刻是不是只看那一次。用时才取 frappe（判定的各处都会问一句；没装框架的纯函数测试里当「不是」）。"""
+    frappe = sys.modules.get("frappe")
     return bool(getattr(getattr(frappe, "local", None), KEY, False))
 
 
 @contextlib.contextmanager
 def only_look():
     """这一段只看：开关打开；结束时（不论成败）整笔回滚、关上开关。"""
+    import frappe
+
     previous = active()
     setattr(frappe.local, KEY, True)
     try:
