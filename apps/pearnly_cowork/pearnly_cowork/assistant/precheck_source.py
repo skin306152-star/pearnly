@@ -859,9 +859,33 @@ def line_ticket(history, finished=False) -> dict:
         return {"company": company, "heading": heading, **({"hold": str(found.get("reason") or "")} if held else {})}
     if company:
         return {"company": company, "heading": heading}
-    if not _ledger_options(doc):
+    options = _ledger_options(doc)
+    if not options:
         return {"company": "", "heading": heading, "refused": str(_("cowork.company.not_in_catalog"))}
+    chosen = _chosen_ledger(doc, options)
+    if chosen:
+        # 上传前在 LINE 里选定的那本（票上的推送去向）就在可写的账套里：它就是定值（12-01「写账带明确账套」、LINE 账套必选），
+        # 不再问「写进哪本」——按它建 / 认公司主档（同选了这本的记答 :func:`_choose_ledger`，不改投），换回认出的公司接着判剩下的
+        # （主会话 12-18：真机识别后把同一家的几本重列再问一次）。票上买方是不是这家不核（12-17「Express 不拦我们不拦」）
+        _choose_ledger(doc, chosen)
+        frappe.db.commit()  # 之后的判定 `document()` 先查没提交的写（`snapshot.require_clean`）；同 ERP 出题前先提交
+        company = _company_of(doc)
+        if company:
+            return {"company": company, "heading": heading}
     return {"company": TICKET + doc.name, "heading": heading}
+
+
+def _chosen_ledger(doc, options) -> str:
+    """票上的推送去向（上传前选定的那本）在 :func:`_ledger_options` 里时回它的编码，不在（没选、那本不可写 / 认不出公司身份）回空串。
+    `_ledger_options` 把认出的那本排第一，只看第一项。"""
+    from pearnly_core.express_rules.targets.identity import normalize_express_account_key
+
+    wanted = str(getattr(doc, "push_account_set", "") or "")
+    if not wanted or not options:
+        return ""
+    first = str(options[0]["code"] or "")
+    keys = {wanted.casefold(), normalize_express_account_key(wanted).casefold()}
+    return first if {first.casefold(), normalize_express_account_key(first).casefold()} & keys else ""
 
 
 def _ledger_options(doc) -> list:
