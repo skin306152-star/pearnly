@@ -84,6 +84,8 @@ jobs:
         run: python3 tests/test_cc_attention.py
       - name: Verify LINE numbered choice buttons stay distinct within 20 characters (shared line_ui.labels and every ERP caller)
         run: python3 tests/test_line_choice_labels.py
+      - name: Verify LINE pick-one steps share one limit of 12 (line_ui.pick) list up to 12 as buttons, ask to type from 13, and never cut typed results silently
+        run: python3 tests/test_core_line_pick.py
       - name: Verify the LINE chat menu card and menu words are shared (line_ui.menu_card) and ERP and Cowork only declare their rich-menu items
         run: python3 tests/test_line_menu_card.py
       - name: Verify the LINE user manual (line_ui.tutorials) reads its catalog from R2 without a deploy, shows only playable categories and topics, and replies the LINE video with an optional YouTube button
