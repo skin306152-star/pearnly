@@ -51,6 +51,7 @@ WRITE = {push.PURCHASE: "purchase.write", push.SALES: "sales.write", push.POS_DA
 ROUNDS = 6        # 收齐最多判几遍：账套 → 收银登记户 → 免税写法 → 选择项 → 存货科目组，留余量
 SMALL = 20        # 选项不多于这么多条直接给，多了走搜索（AGENTS「列表、选择与搜索」）
 SEARCH_MAX = 50   # 搜索一页最多几条
+PRODUCTS_ALL = "products_all"  # 存货题带 non_stock：库存品与非库存品一起搜（共用层 `write_precheck.api.SEARCH_KINDS` 同名）
 SEARCH = {"item": "products", "account": "accounts", "receipt": "accounts", pos_contract.REFUND_KIND: "accounts",
           "party": "parties"}
 NOT_PERMITTED = "not_permitted"
@@ -282,8 +283,9 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
     if chosen:
         item["value_label"] = chosen.get("name") or ""
     if kind in SEARCH and len(rows) > SMALL and not raw.get("record_subject"):
-        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）
-        item["search"] = SEARCH[kind]
+        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；带 ``non_stock`` 的存货题（销售服务行 12-18、
+        # 没声明过账类型的行）库存品与非库存品一起搜（同 Cowork ``products_all``）
+        item["search"] = PRODUCTS_ALL if kind == "item" and raw.get("non_stock") else SEARCH[kind]
         return item
     first = [_option(chosen, note)] if chosen else []
     item["options"] = first + [_option(row) for row in rows if row is not chosen]
@@ -993,7 +995,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         # 代录放文件识别出、还没提交的收单记录（A 批 1b）：物料按 ERP 物料搜，Express 那些按它会写进的账套搜
         from pearnly_erp_portal.express import operator
 
-        if search not in {*SEARCH.values(), "own_products"}:
+        if search not in {*SEARCH.values(), PRODUCTS_ALL, "own_products"}:
             frappe.throw(_("Invalid request"))
         return operator.intake_search(company, doc_id, search, txt, start, page_length)
     if kind != DOCUMENT:
@@ -1002,7 +1004,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         start, page_length = max(0, int(start or 0)), max(1, min(int(page_length or 20), SEARCH_MAX))
     except (TypeError, ValueError):
         frappe.throw(_("Invalid request"))
-    if search not in set(SEARCH.values()):
+    if search not in {*SEARCH.values(), PRODUCTS_ALL}:
         frappe.throw(_("Invalid request"))
     doctype, name = found
     key = _book_of(doctype, name, company)
@@ -1037,11 +1039,11 @@ def _search_rows(search, direction, data) -> list:
         return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
                  "tax_id": str(row.get("tax_id") or ""), "branch": str(row.get("branch") or "")}
                 for row in reported.get(side) or [] if row.get("code")] + new
-    if search == "products":
-        # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）
+    if search in ("products", PRODUCTS_ALL):
+        # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）；``products_all`` 连非库存品一起列
         return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
                 for row in reported.get("reported_products") or []
-                if row.get("code") and str(row.get("kind") or "stock") == "stock"] + new
+                if row.get("code") and (search == PRODUCTS_ALL or str(row.get("kind") or "stock") == "stock")] + new
     accounts = facts.accounts_first(reported.get("reported_accounts") or [], f"{direction}|")
     return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in accounts if row.get("code")]
 
