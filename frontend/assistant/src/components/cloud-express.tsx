@@ -134,11 +134,13 @@ export function crumbsOf(path: string): { name: string; path: string }[] {
 }
 
 /** 状态行：字 + 圆点颜色（同电脑列表的 cc-status-line）。登录失败写桥给的同一个原因（同连接弹窗，``loginReason``）。 */
-export function cloudStatusLine(state: CloudState, reason = ""): { text: string; tone: string } {
+export function cloudStatusLine(state: CloudState, reason = "", installLogoff = false): { text: string; tone: string } {
   if (state === "connecting") return { text: st.status.connecting, tone: "connecting" };
   if (state === "connected") return { text: st.status.online, tone: "online" };
   if (state === "login_failed") return { text: loginReason(reason), tone: "attention" };
-  if (state === "replaced") return { text: op.reason.account_in_use, tone: "attention" };
+  // 挂着「需先注销云端登录」时被挤：多半是人按提示用服务商登录程序进去注销，挤下了 CC 的连接——仍写需先注销（12-18 主会话），
+  // 不写成「账号已在别处登录」；「重新连接」照旧先弹挤掉确认（人可能还没注销完）
+  if (state === "replaced") return { text: installLogoff ? st.cloudStep.logoff : op.reason.account_in_use, tone: "attention" };
   return { text: st.notConnected, tone: "offline" };
 }
 
@@ -211,7 +213,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   const { link, state, places, cloud } = status;
   // 云端那份 CC 报过状态：浏览、移除文件夹才发得出去（没报过时桥回 not_ready）
   const ready = state === "connected" && !!cloud;
-  const line = cloudStatusLine(state, status.reason);
+  const line = cloudStatusLine(state, status.reason, status.installLogoff);
   // 桥替人装云端 CC 时在做哪一步（11-28 用户：等待时要知道在做什么）：只用官方 Spinner + 一行字
   const step = status.step ? (st.cloudStep as Record<string, string>)[status.step] ?? "" : "";
   const pair = () => setPairing((n) => (n ?? 0) + 1);

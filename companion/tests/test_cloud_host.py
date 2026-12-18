@@ -956,6 +956,57 @@ def test_no_handshake_within_a_minute_of_login_asks_to_sign_out_the_cloud_sessio
     bridge.shutdown()
 
 
+def test_after_the_blocking_session_is_signed_out_the_bridge_connects_again_only_once(tmp_path):
+    # 12-18 主会话：挂着需先注销时 CC 的连接窗口被远端注销（只认这一个原因）→ 替人再连一次；再不成停在原状态等人点，不成环
+    from companion.cloud_link.reasons import Outcome, reason_name
+
+    bridge = _bridge(tmp_path, {}, [])
+    pending = []
+    bridge._later = lambda ms, fn: pending.append(fn)
+    host = _InstallHost()
+    bridge._cloud_host = host
+    calls = []
+    bridge._after_cloud_connect = lambda link, result, by_person=False: calls.append((result["host"], by_person)) or result
+    logoff = Snapshot(State.IDLE, None, Outcome.USER_CLOSED, reason_name(2, 12), 0, None)
+    assert "exDiscReasonLogoffByUser" in logoff.last_reason
+    bridge._connect_after_logoff(logoff)
+    assert pending == []                                  # 没挂需先注销：不替
+    bridge._install_logoff.add(HOST)
+    for other in (Snapshot(State.IDLE, None, Outcome.USER_CLOSED, "user_close", 0, None),          # 人点断开
+                  Snapshot(State.IDLE, None, Outcome.USER_CLOSED, reason_name(2, 11), 0, None),   # 远端「断开连接」
+                  Snapshot(State.HALTED, Outcome.REPLACED, Outcome.REPLACED, reason_name(3, 5), 0, None),
+                  Snapshot(State.RETRY_WAIT, None, Outcome.DROPPED, reason_name(3, 0), 0, None)):
+        bridge._connect_after_logoff(other)
+    assert pending == []
+    bridge._auto_installing = HOST                         # 正在装（安装会话自己注销）：不替
+    bridge._connect_after_logoff(logoff)
+    assert pending == []
+    bridge._auto_installing = ""
+    bridge._connect_after_logoff(logoff)
+    assert len(pending) == 1
+    pending.pop()()
+    assert calls == [(HOST, True)]
+    # 又撞上残留会话、又被注销：不再替，停在需先注销等人点
+    bridge._install_logoff.add(HOST)
+    for _ in range(3):
+        bridge._connect_after_logoff(logoff)
+    assert pending == [] and calls == [(HOST, True)]
+    # 人点连接：额度重置
+    bridge._person_connected(None, {"ok": True, "host": HOST})
+    assert calls == [(HOST, True), (HOST, True)]
+    bridge._install_logoff.add(HOST)
+    bridge._connect_after_logoff(logoff)
+    assert len(pending) == 1
+    bridge._cloud_host = None                              # 排着的时候人断开 / 移除了：不再替
+    pending.pop()()
+    assert len(calls) == 2
+    # 移除也重置
+    bridge._logoff_retried.add(HOST)
+    bridge._forget_install_marks(host, None)
+    assert HOST not in bridge._logoff_retried and HOST not in bridge._install_logoff
+    bridge.shutdown()
+
+
 def test_a_person_connecting_retries_the_install_whatever_ended_the_earlier_round(tmp_path):
     # 12-16 真机：第一轮因端口不对在连接阶段就结束了（不是没握手），之后人点「连接」也不再首装、行上没有任何状态
     host = _SilentHost()
