@@ -716,7 +716,7 @@ GUIDES = [
           "options": "pearnly_cowork.assistant.guided.folder_task.vat_options",
           "default": "pearnly_cowork.assistant.guided.folder_task.vat_default"},
          {"key": "service_vat", "input": "choice", "rule": "always", "required": False, "after": ["target"],
-          "when": {"key": "target", "in": ["purchase:service", "purchase:stock"]},
+          "when": {"key": "target", "in": ["purchase:service", "purchase:stock", "sales:service", "sales:stock"]},
           "options": "pearnly_cowork.assistant.guided.folder_task.service_vat_options",
           "default": "pearnly_cowork.assistant.guided.folder_task.service_vat_default"},
          {"key": "account", "input": "choice", "rule": "always", "search": True, "required": False, "after": ["target"],

@@ -335,7 +335,7 @@
 			const sales = d.get_value("direction") === "sales";
 			d.set_df_property("defaults_section", "hidden", express() ? 0 : 1);
 			// 销项的科目是收入科目（用户 2026-10-20）：只列收入类，只有一个也不自动选（没人设过就照连接的默认收入科目）
-			const show = {payment: purchase, vat: purchase, service_vat: purchase, account: (purchase && !stock) || sales,
+			const show = {payment: purchase, vat: purchase, service_vat: purchase || sales, account: (purchase && !stock) || sales,
 				item: stock, department: Boolean(state.options?.departments_web?.length)};
 			d.set_df_property("d_account", "label", sales ? ft("cowork.folder.default.income") : ft("cowork.folder.default.account"));
 			for (const [kind, visible] of Object.entries(show)) d.set_df_property("d_" + kind, "hidden", express() && visible ? 0 : 1);

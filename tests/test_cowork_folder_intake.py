@@ -91,18 +91,21 @@ class ContractTests(unittest.TestCase):
             contracts.defaults({"account": "9999"}, direction="purchase", posting_kind="service", accounts={"5300"})
         self.assertEqual(contracts.default_value({"item": "ask"}, "item"), "")
 
-    def test_service_vat_default_is_a_purchase_preset_with_the_rule_codes(self):
-        """12-17 真机：赊购服务票每张停在「服务税口径」。进项任务（服务、存货都可能有服务行）可预设，取值同写账规则的选项编码。"""
+    def test_service_vat_default_is_a_preset_for_both_directions_with_the_rule_codes(self):
+        """12-17 真机：赊购服务票每张停在「服务税口径」。进项任务（服务、存货都可能有服务行）可预设，取值同写账规则的选项编码。
+        12-18 主会话：销项这道题不分入口都问，销项任务也开放同一个预设（同字段、同词条）。"""
         service_vat = _load("_folder_test_service_vat", ROOT / "apps/pearnly_core/pearnly_core/express_rules/push/service_vat.py")
 
         self.assertEqual(set(contracts.SERVICE_VAT_VALUES), set(service_vat.OPTIONS))
         self.assertIn("service_vat", contracts.KINDS)
         for posting_kind in ("service", "stock"):
             self.assertIn("service_vat", contracts.applicable("purchase", posting_kind))
-            self.assertNotIn("service_vat", contracts.applicable("sales", posting_kind))
-            self.assertEqual(contracts.defaults({"service_vat": "cash_basis"}, direction="purchase",
-                                                posting_kind=posting_kind), {"service_vat": "cash_basis"})
-        self.assertEqual(contracts.defaults({"service_vat": "accrual"}, direction="sales", posting_kind="service"), {})
+            self.assertIn("service_vat", contracts.applicable("sales", posting_kind))
+            for direction in ("purchase", "sales"):
+                self.assertEqual(contracts.defaults({"service_vat": "cash_basis"}, direction=direction,
+                                                    posting_kind=posting_kind), {"service_vat": "cash_basis"})
+        with self.assertRaises(contracts.ContractError):
+            contracts.defaults({"service_vat": "2"}, direction="sales", posting_kind="service")
         for wrong in ("1", "2", "cash", "ask"):
             with self.assertRaises(contracts.ContractError):
                 contracts.defaults({"service_vat": wrong}, direction="purchase", posting_kind="service")

@@ -195,14 +195,15 @@ def applicable(direction: str, posting_kind: str) -> List[str]:
     """这条规则会遇到哪几类「要人选一次」的决定（与 `push/express/choices.py` 同一组，对方档除外）。
 
     销项的 ``account`` 是收入科目（用户 2026-10-20）：服务、存货都记收入科目，没设照连接的默认收入科目。
-    ``service_vat`` 只有进项：赊购单有服务行（存货任务的票也可能有）才问；销项的同类题只在引导模式问，任务不会停在那里。"""
+    ``service_vat``：赊购 / 赊销单有服务行（存货任务的票也可能有）、账套历史定不了才问；进项、销项同一个字段与词条（12-18 主会话：
+    销项这道题不分入口都问，任务没设预设就停下问，同进项）。"""
     kinds = ["department"]
     if direction == "purchase":
         kinds += ["payment", "vat", "service_vat"]
         if posting_kind == "service":
             kinds.append("account")
     elif direction == "sales":
-        kinds.append("account")
+        kinds += ["account", "service_vat"]
     if posting_kind == "stock":
         kinds.append("item")
     return kinds

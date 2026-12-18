@@ -324,10 +324,11 @@ class New(Base):
         self.assertEqual(([row["code"] for row in folder["options"]], folder.get("preselected")), (["."], "."))
         self.assertNotIn("folder", run.view(self.docs[name])["card"]["answers"])   # 推荐不当答案，点了才算
 
-    def test_stock_sales_asks_income_account_department_and_item(self):
+    def test_stock_sales_asks_income_account_department_item_and_service_vat(self):
+        # 12-18：销项也有服务税口径预设（同进项一个字段），付款 / 抵进项仍只有进项
         name, found = self.walk({"action": "new"}, {"reader": "PC1|CONN-EX"}, {"root": "R1", "target": "sales:stock"})
         self.assertEqual(sorted(set(self.asked(found)) & {"payment", "vat", "account", "department", "item", "service_vat"}),
-                         ["account", "department", "item"])
+                         ["account", "department", "item", "service_vat"])
         self.assertEqual([row["code"] for row in self.question(found, "account")["options"]], ["4100"])
         self.assertEqual(_codes(run.answer(name, {"account": "5100"})), {"account": "not offered"})
 
