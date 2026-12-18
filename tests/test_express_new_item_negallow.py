@@ -2,7 +2,7 @@
 
 不连库、不依赖 Frappe：
 - 只有随单新建的库存物料带值（选了「新建」，或没对照、名字对不上库存品）；选已有物料、名字对得上、服务行、行上带码的都不带；
-- 勾了（Y）才写 Y；没勾（N）、没答、无人在场都不写（留空跟账套，用户 12-17 定）；
+- 勾了（Y）才写 Y；没勾（N）、没答、无人在场都不写（留空跟账套，用户 12-17 定；无人在场连记住的 Y 也不用，12-18）；
 - 同名几行只算一件，载荷里同名的新建行都带同一值；
 - 映射器出的载荷行带 ``negallow``、盖 21；不带值的载荷与以前一样。
 """
@@ -32,9 +32,9 @@ def _key(name):
     return choices.item_subject("purchase", TAX, "Synthetic Supplier", name)
 
 
-def _resolve(fields, remembered=None, config=CONFIG, posting_kind="stock"):
+def _resolve(fields, remembered=None, config=CONFIG, posting_kind="stock", unattended=False):
     return choices.resolve(fields, direction="purchase", posting_kind=posting_kind, config=config,
-                           remembered=remembered or {})
+                           remembered=remembered or {}, unattended=unattended)
 
 
 class ValueTest(unittest.TestCase):
@@ -74,6 +74,13 @@ class ResolveTest(unittest.TestCase):
         self.assertNotIn(neg.KIND, out["applied"])
         out = _resolve(_fields("Mug"), {neg.KIND: {_key("Mug"): "Y"}}, config={**CONFIG, "reported_products": []})
         self.assertNotIn(neg.KIND, out["applied"])  # 目录没报：判不出新不新
+
+    def test_unattended_writes_nothing_even_with_a_remembered_yes(self):
+        # 用户口径「无人在场不写」（12-18 主会话按字面定）：文件夹 / 定时任务连账套里人答过的 Y 也不用，载荷不带 negallow
+        memory = {"item": {_key("Box"): choices.NEW}, neg.KIND: {_key("Box"): "Y", _key("Mug"): "Y"}}
+        out = _resolve(_fields("Box", "Mug"), memory, unattended=True)
+        self.assertNotIn(neg.KIND, out["applied"])
+        self.assertEqual(_resolve(_fields("Box", "Mug"), memory)["applied"][neg.KIND], {"box": "Y", "mug": "Y"})
 
     def test_a_line_with_its_own_code_is_left_alone(self):
         fields = _fields("Box")
@@ -131,6 +138,23 @@ class ReadbackTest(unittest.TestCase):
         found = written_check.outcome(marked, None)
         self.assertEqual((found["state"], found["fields"]), ("mismatch", ["negallow"]))
 
+
+
+class UnattendedWiringTest(unittest.TestCase):
+    """Cowork 无人在场写账的唯一入口（文件夹 / 定时任务 `folder_intake.push` 交 ``unattended=True``；自动推扫描只出提议、不推）
+    一路把标记交到判定核心，「允许负库存」在那里不写（12-18）。源码契约：这几处都是框架里的取数，离线不起 Frappe。"""
+
+    def test_the_folder_push_flag_reaches_the_rule(self):
+        cowork = ROOT / "apps/pearnly_cowork/pearnly_cowork"
+        self.assertIn("unattended=True", (cowork / "folder_intake/push.py").read_text(encoding="utf-8"))
+        service = (cowork / "push/application/service.py").read_text(encoding="utf-8")
+        prepare = service[service.index("def prepare("):service.index("def _decisions(")]
+        self.assertIn("unattended=unattended))", prepare)  # 准备推送把标记交给 `_decisions`
+        decisions = service[service.index("def _decisions("):]
+        decisions = decisions[:decisions.index("\ndef ")]
+        self.assertIn("unattended=unattended,", decisions)  # `_decisions` 交给 `decide`
+        decide = (cowork / "push/express/decide.py").read_text(encoding="utf-8")
+        self.assertEqual(decide.count("unattended=unattended)"), 2)  # `decide` 两次 `resolve` 都带上
 
 if __name__ == "__main__":
     unittest.main()
