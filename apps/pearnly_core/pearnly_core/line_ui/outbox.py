@@ -19,7 +19,8 @@ ERP、Cowork、DMS 都经 `pearnly_core.line` 的发送出口落到这里，产�
 - **什么时候放出**：本人下一次在 LINE 里有动作（发消息、点任何按钮、点菜单）：
   1. 那次反应本来就要回话时，回话前面按先后补上放得下的几整条（:func:`take`，`pearnly_core.line.batch` 退出时补；ERP、Cowork、DMS
      的 webhook 都整段在 ``line.batch`` 里，三产品放出时机一致，主会话 12-18；一次回复最多 5 条，回话本身排最后，它的按钮才看得见；
-     以按钮收尾的一条——题、【继续】——不补在前面，留给 2）；
+     以按钮收尾的一条——题、【继续】——不补在前面，留给 2；箱子里还有补不出来的、回话最后一条又没带快捷按钮时，那一条挂上
+     【查看结果】，入口看得见，`pearnly_core.line._offer_view`）；
   2. 点【查看结果】（:func:`button`，``a=line_outbox``，共用层在产品之前接，`pearnly_core.line._dispatch`）：按先后翻页放出
      （`line_ui.more.fill`，一次放不下末尾「还有 N 张」+【继续】）；箱子空、还有在做的（:func:`expect` 登记的）回「录入中」+【查看结果】；
      都没有回「没有可显示的内容」。
