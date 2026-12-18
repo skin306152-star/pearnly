@@ -329,8 +329,9 @@
 		const shown = p.dialog(mrerp_ledger ? "MR.ERP" : info.can_answer ? p.choice_dialog.title(info.needed, __("Express")) : __("Express"),
 			fields, action,
 			async (values, dialog) => {
+			let after = null;
 			if (info.can_answer) {
-				await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
+				after = await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
 				p.success(__("Saved"), "click");
 			} else if (info.can_check) {
 				const entered = values.outcome === "entered";
@@ -343,6 +344,12 @@
 			}
 			dialog.hide();
 			if (info.can_answer || info.can_check || info.can_retry) await reload?.();
+			// 答完才判得出的后续题（选完对方档才知道要不要问服务品进项税口径等）：同一次接着弹，不等再点一次（同 Cowork 整批提交，
+			// 12-17 真机 A1）；回来的还是刚答过的那几题（没收下）不再弹
+			const answered = new Set((info.needed || []).map(item => `${item.kind}|${item.subject}`));
+			if (after?.can_answer && after.needed?.some(item => !answered.has(`${item.kind}|${item.subject}`))) {
+				await p.express(doctype, name, reload, original);
+			}
 		});
 		if (info.can_answer) p.choice_dialog.original(shown, info.needed, original);  // 要答题时底部带「原件」（同提交前那个弹窗）
 	};

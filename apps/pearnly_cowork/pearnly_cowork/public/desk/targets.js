@@ -436,23 +436,36 @@
 	// 这份账套的科目表还没读到（服务端已请电脑读，`view.wait`）：一般十几秒读完，等一会儿再问；还没读到就照实说、这次先不推。
 	const MASTERS_WAIT = {every_ms: 3000, give_up_ms: 45000};
 
-	/** ``asking`` 同 :func:`mrerp_menu_ready`：要弹说明或选择窗前调一次，不用问不调。 */
+	/** ``asking`` 同 :func:`mrerp_menu_ready`：要弹说明或选择窗前调一次，不用问不调。
+	 * 答完一轮再查一遍：有的题要等前一题定了才判得出（选完同税号对方档，才知道这家要不要问服务品进项税口径），同一次接着问完，
+	 * 不留到推送时停成「需人工」（12-17 真机 A1：两张票 `choice_needed:service_vat`，要再点一次提交）。每轮至少问一道这次没问过的题，
+	 * 服务端再回已问过的（没收下）就停，交推送照常判。 */
 	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking, batch, closed} = {}) {
 		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined};
-		let view = await p.call(PUSH_API + "choices", args);
-		const started = Date.now();
-		if (view?.wait?.state === "reading") frappe.show_alert({message: view.wait.message, indicator: "blue"});
-		while (view?.wait?.state === "reading" && Date.now() - started < MASTERS_WAIT.give_up_ms) {
-			await wait(MASTERS_WAIT.every_ms);
-			view = await p.call(PUSH_API + "choices", args);
+		const asked = new Set();  // 这次已问过 / 已照用的题（类别 + 记答案的键）
+		const asked_key = item => `${item.kind}|${item.record_subject || item.subject}`;
+		for (;;) {
+			let view = await p.call(PUSH_API + "choices", args);
+			const started = Date.now();
+			if (view?.wait?.state === "reading") frappe.show_alert({message: view.wait.message, indicator: "blue"});
+			while (view?.wait?.state === "reading" && Date.now() - started < MASTERS_WAIT.give_up_ms) {
+				await wait(MASTERS_WAIT.every_ms);
+				view = await p.call(PUSH_API + "choices", args);
+			}
+			if (view?.wait) {
+				asking?.();
+				frappe.msgprint({message: view.wait.message, indicator: "orange"});
+				return false;
+			}
+			const all = (view?.needed || []).filter(item => !asked.has(asked_key(item)));
+			if (!all.length) return true;
+			all.forEach(item => asked.add(asked_key(item)));
+			if (!await express_choices_round(connection, account_set_key, history, view, all, {asking, batch, closed})) return false;
 		}
-		if (view?.wait) {
-			asking?.();
-			frappe.msgprint({message: view.wait.message, indicator: "orange"});
-			return false;
-		}
-		const all = view?.needed || [];
-		if (!all.length) return true;
+	}
+
+	/** 一轮：这几道题里同一次提交答过的照用，其余弹窗问齐；存下回 true，关掉弹窗回 false。 */
+	async function express_choices_round(connection, account_set_key, history, view, all, {asking, batch, closed} = {}) {
 		// 同税号几个对方档：答案记在这张票自己的键（``record_subject``）上；这一次提交里同一题（``subject``）答过的照用，不再弹
 		const key = item => `${account_set_key}|${item.subject}`;
 		const known = all.filter(item => item.record_subject && batch?.has(key(item)));
@@ -470,17 +483,20 @@
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
 			const fields = p.choice_dialog.fields(needed, (item, index) => choice_field(item, index, view));
+			let saved = false;
 			const d = p.dialog(p.choice_dialog.title(needed, __("cowork.choice.title")), fields,
 				__("Save"), async values => {
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""}));
 					needed.forEach((item, index) => { if (item.record_subject && batch) batch.set(key(item), values[`c${index}`]); });
 					await save([...items, ...reuse]);
-					resolve(true);
+					saved = true;
 					d.hide();
+					resolve(true);
 				});
 			p.choice_dialog.original(d, needed);  // 原件：底部与「保存」同一行，新标签页开原件第一页（用户 12-17）
-			d.onhide = () => { closed?.(); resolve(false); };  // 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）
+			// 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）；存下后收起的不算关掉
+			d.onhide = () => { if (saved) return; closed?.(); resolve(false); };
 		});
 	}
 
