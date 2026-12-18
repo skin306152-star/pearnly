@@ -15,6 +15,14 @@ USER = "U" + "a" * 32
 OTHER = "U" + "b" * 32
 
 
+def setUpModule():
+    # 选完公司先问账套（12-18，`express.book_choice`）：这组测试不涉及，这家今天不用问
+    for stand_in in (patch.object(line_flow, "nowdate", return_value="2026-12-18"),
+                     patch("pearnly_erp_portal.express.book_choice.question", return_value=None)):
+        stand_in.start()
+        unittest.addModuleCleanup(stand_in.stop)
+
+
 class ErpFind(unittest.TestCase):
     ROWS = [
         ("CO-1", "บริษัท สยามพลาสติก จำกัด", ["CO-1", "สยามพลาสติก", "0105551000001"]),
