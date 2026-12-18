@@ -208,10 +208,18 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
                 "free": False, "options": fixed, "detail": _detail(question, backend), "prompt": _prompt(question, backend),
                 "titled": _titled(question),
                 "pool": [{**option, "label": str(source.get("name") or option["label"])} for option, source in zip(options, raw)]}
+    free = bool(question.get("free"))
+    if free and not pick.listable(len(options)):
+        # 可自填的题选项超过 12 个：列前 12 个（编号 + 按钮），其余不往正文堆（正文有 5000 字上限，堆满会被截掉）；打的字先在全部选项里
+        # 按编码 / 名称对上（:func:`text`），对不上才原样作答——第 13 个以后照样选得到，不截断
+        return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
+                "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "search": "",
+                "free": True, "options": options[:pick.LIMIT], "pool": options, "detail": _detail(question, backend),
+                "prompt": _prompt(question, backend), "titled": _titled(question)}
     return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
             "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "detail": _detail(question, backend),
             "prompt": _prompt(question, backend), "titled": _titled(question),
-            "search": str(question.get("search") or ""), "free": bool(question.get("free")), "options": options}
+            "search": str(question.get("search") or ""), "free": free, "options": options}
 
 
 def _titled(question: Mapping[str, Any]) -> bool:
@@ -494,6 +502,13 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
     if (wanted.isdigit() and 1 <= int(wanted) <= len(shown) and not batch.get("typing")
             and (batch.get("numbered") or not question.get("free"))):
         return _choose(state, int(wanted) - 1, user, backend)
+    if question.get("free") and wanted and question.get("pool"):
+        # 选项多于 12 个的可自填题：打的字先在全部选项里按编码 / 名称完全对上（不分大小写），对上就是那个选项
+        folded = wanted.casefold()
+        hit = [row for row in question["pool"]
+               if folded in {str(row.get(field) or "").casefold() for field in ("code", "label", "full")}]
+        if len(hit) == 1:
+            return _take(state, hit[0]["code"], hit[0]["label"], user, backend)
     if question.get("free") and wanted:  # 可自己填的题：打的字原样作答（同 CC 引导卡「其他」）
         return _answer(state, wanted[:c.VALUE_MAX], wanted[:c.VALUE_MAX], user, backend)
     if question["search"] == CANDIDATES and wanted:
