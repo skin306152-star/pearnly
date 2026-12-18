@@ -154,3 +154,10 @@
   或取图前先回一句再做（令牌只用一次，所以结果仍需欠条）。
 - 要动哪里：ERP `integrations/line_collection.py`（`voucher` 那段、`_send`）、共用 `line_ui/receipt.py`。
 - 对交互的影响：凭证结果要点【查看结果】才看到（与收款写入结果现有「录入中 → 查看结果」一致，用户 11-22 已认可那套）。
+
+## 15. 主会话审定（12-18）与施工结果
+
+- ① 词条搬共用层：`{0} more documents`（键 `line.queue.more`，四语原文不改）与 `Continue` 进 `pearnly_core` 术语表，ERP 旧键 `erp.line.queue.more` 连同翻译包行一起删，无孤儿；check-copy：新增 2 · 改动 0 · 删除 1 · 拦截 0。
+- ② 拆推收进 `line.py` 一处（`_in_chunks`，`flush` 同口径），ERP `line_out`、Cowork `ask.send` 的循环删掉；定义处注明这处兜底仍是推送、后两种情形做完时一并去掉。
+- ③ 不写死张数：共用 `line_ui.more.fill` 按每张这次真实出的条数装，给「还有 N 张」留一条，装到放不下为止；装不下的那一张的消息整张留到下一页最前面（ERP 会话 `intake_carry`、Cowork 会话 `tickets.carry`）。都只有 1 条的票一页 4 张（ERP 现状不变）。
+  §6 表里「Cowork 一页 3 张」「每张按 2 条预留」作废，以本节为准。
