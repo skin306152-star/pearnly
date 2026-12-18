@@ -556,6 +556,7 @@ No cost posting,原価振替なし
 No department,部門なし
 No existing customer matched and no DMS customer reference was given: confirm manually first,既存顧客に一致せず、DMS顧客参照もありません。まず手動で確認してください
 No file was received.,ファイルを受信していません。
+No invoices found,請求書が見つかりません
 No longer available,選択できなくなりました
 No operators yet — add one above,オペレーターがまだいません。上で追加してください
 No provisioning target is available; configure one under “Provisioning Target” first,利用可能な開通ターゲットがありません。「開通ターゲット」で先に設定してください
@@ -717,6 +718,7 @@ Receiving account,入金勘定
 Recognition Raw,認識の生データ
 Recognition Records,認識記録
 Recognition Task,認識タスク
+Recognition failed,読み取りに失敗しました
 Recognition failed. Please try again.,読み取りに失敗しました。もう一度お試しください。
 Recognition records,認識記録
 Recognition result,読み取り結果
@@ -1491,7 +1493,8 @@ intake.notice.moved,{0} → {1}
 intake.placeholder.counterparty,仕入先 / 顧客
 intake.placeholder.docNo,空欄可
 intake.proc.batchFail,完了 · 成功 {0} · 失敗 {1}
-intake.proc.empty,読取結果がありません。再アップロードしてください
+intake.proc.failed,読み取りに失敗しました
+intake.proc.noInvoice,請求書が見つかりません
 intake.processing,処理中…
 intake.push.pending,入力中
 intake.refresh,更新

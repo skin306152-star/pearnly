@@ -556,6 +556,7 @@ No cost posting,ไม่ลงต้นทุนขาย
 No department,ไม่ระบุแผนก
 No existing customer matched and no DMS customer reference was given: confirm manually first,ไม่พบลูกค้าที่ตรงกันและไม่ได้ระบุรหัสอ้างอิงลูกค้า DMS กรุณายืนยันด้วยตนเองก่อน
 No file was received.,ไม่ได้รับไฟล์
+No invoices found,ไม่พบใบกำกับภาษี
 No longer available,ไม่มีให้เลือกแล้ว
 No operators yet — add one above,ยังไม่มีพนักงาน กรุณาเพิ่มที่ด้านบน
 No provisioning target is available; configure one under “Provisioning Target” first,"ไม่มีเป้าหมายการเปิดใช้ที่ใช้ได้ กรุณาตั้งค่าที่ ""เป้าหมายการเปิดใช้"" ก่อน"
@@ -717,6 +718,7 @@ Receiving account,บัญชีรับเงิน
 Recognition Raw,ผลลัพธ์ดิบจากการอ่านเอกสาร
 Recognition Records,บันทึกการอ่านเอกสาร
 Recognition Task,งานอ่านเอกสาร
+Recognition failed,อ่านไม่สำเร็จ
 Recognition failed. Please try again.,การอ่านไม่สำเร็จ กรุณาลองใหม่
 Recognition records,บันทึกการอ่านเอกสาร
 Recognition result,ผลการอ่าน
@@ -1491,7 +1493,8 @@ intake.notice.moved,{0} → {1}
 intake.placeholder.counterparty,ผู้จำหน่าย / ลูกค้า
 intake.placeholder.docNo,เว้นว่างได้
 intake.proc.batchFail,เสร็จสิ้น · สำเร็จ {0} · ล้มเหลว {1}
-intake.proc.empty,ไม่มีผลการอ่าน กรุณาอัปโหลดใหม่
+intake.proc.failed,อ่านไม่สำเร็จ
+intake.proc.noInvoice,ไม่พบใบกำกับภาษี
 intake.processing,กำลังดำเนินการ…
 intake.push.pending,กำลังบันทึก
 intake.refresh,รีเฟรช

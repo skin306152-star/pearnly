@@ -63,8 +63,8 @@
 	// 其余（受理、排队、运行、延后、识别中）都还在做。
 	const FINISHED = new Set(["saved", "not_invoice"]);
 	const BROKEN = new Set(["failed", "uncertain", "cancelled"]);
-	// 一批一张记录都没出来时的收尾弹窗：全部不是发票 / 其余（见 `run_batch`）。文案待用户定，暂同一词条
-	const EMPTY_TEXT = {not_invoice: "intake.proc.empty", failed: "intake.proc.empty"};
+	// 一批一张记录都没出来时的收尾弹窗：全部不是发票 / 其余（见 `run_batch`；用户 12-18 同意拆成两句）
+	const EMPTY_TEXT = {not_invoice: "intake.proc.noInvoice", failed: "intake.proc.failed"};
 	// 旧线上同时识别 6 份（`dms-intake-invoice.ts` 的 worker 池）。
 	const PARALLEL = 6;
 	const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -1363,7 +1363,7 @@
 			const failed = waiting.filter(row => row.state === "failed").length;
 			if (!records.length) {
 				// 一张都没出来分两种（12-18 7-11 缺口四）：全部判为不是发票（重传没用）/ 其余（上传、提交或识别失败，各文件行上
-				// 已有原因）。两句的文案待用户同意后再换，暂都用原词条
+				// 已有原因，弹窗不重复）
 				const none_invoice = waiting.every(row => row.state === "not_invoice");
 				frappe.msgprint({title: t("intake.title"), indicator: "red",
 					message: p.escape(t(none_invoice ? EMPTY_TEXT.not_invoice : EMPTY_TEXT.failed))});

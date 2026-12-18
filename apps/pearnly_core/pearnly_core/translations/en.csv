@@ -555,6 +555,7 @@ No cost posting,No cost posting
 No department,No department
 No existing customer matched and no DMS customer reference was given: confirm manually first,No existing customer matched and no DMS customer reference was given: confirm manually first
 No file was received.,No file was received.
+No invoices found,No invoices found
 No longer available,No longer available
 No operators yet — add one above,No operators yet — add one above
 No provisioning target is available; configure one under “Provisioning Target” first,No provisioning target is available; configure one under “Provisioning Target” first
@@ -715,6 +716,7 @@ Receiving account,Receiving account
 Recognition Raw,Recognition Raw
 Recognition Records,Recognition Records
 Recognition Task,Recognition Task
+Recognition failed,Recognition failed
 Recognition failed. Please try again.,Recognition failed. Please try again.
 Recognition records,Recognition records
 Recognition result,Recognition result
@@ -1489,7 +1491,8 @@ intake.notice.moved,{0} → {1}
 intake.placeholder.counterparty,Supplier / customer
 intake.placeholder.docNo,Optional
 intake.proc.batchFail,Done · {0} ok · {1} failed
-intake.proc.empty,No recognition result — please re-upload
+intake.proc.failed,Recognition failed
+intake.proc.noInvoice,No invoices found
 intake.processing,Processing…
 intake.push.pending,Entering
 intake.refresh,Refresh
