@@ -154,9 +154,10 @@ def _ends_with_buttons(messages) -> bool:
     return isinstance(last, dict) and bool(last.get("quickReply"))
 
 
-def take(line_user_id, room, skip=()) -> list:
+def take(line_user_id, room, skip=(), *, entries=None) -> list:
     """本人这次反应要回话时，补在回话前面的：按先后取放得下 ``room`` 条的几整条；以按钮收尾的一条停住（留给【查看结果】）。
-    ``skip``：这次回话本身；箱子里一模一样的那条（如点【查看结果】时产品回的同一句结论）当已告诉，取走不补。"""
+    ``skip``：这次回话本身；箱子里一模一样的那条（如点【查看结果】时产品回的同一句结论）当已告诉，取走不补。
+    ``entries``：给一个列表就把取出的原条（带期限、操作账号）按先后放进去——回复没发出去时 :func:`restore` 原样放回。"""
     out = []
     if not line_user_id or room <= 0:
         return out
@@ -172,9 +173,22 @@ def take(line_user_id, room, skip=()) -> list:
                 _push_back(line_user_id, entry)
                 return out
             out += messages
+            if entries is not None:
+                entries.append(entry)
     except Exception:  # noqa: BLE001 —— 取不出就这次不补，箱子里的留着
         logger.warning("[line outbox] could not take", exc_info=True)
         return out
+
+
+def restore(line_user_id, entries) -> bool:
+    """:func:`take` 取出补在回话前面、回复却没发出去的那几条：原样（期限、操作账号不变）按原先后放回最前面。"""
+    try:
+        for entry in reversed(list(entries or ())):
+            _push_back(line_user_id, entry)
+        return True
+    except Exception:  # noqa: BLE001
+        logger.warning("[line outbox] could not restore", exc_info=True)
+        return False
 
 
 def expect(line_user_id, key) -> None:
@@ -257,4 +271,4 @@ def view(line_user_id) -> list:
 
 
 __all__ = ["ACTION", "EXPECT_SECONDS", "KEEP_SECONDS", "button", "count", "done", "expect", "expecting", "hold",
-           "is_view", "take", "view", "waiting_messages"]
+           "is_view", "restore", "take", "view", "waiting_messages"]

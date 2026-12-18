@@ -292,6 +292,32 @@ class Keeping(Base):
         (row,) = self.store.lists["site|" + outbox._BOX + "U1"]
         self.assertIsNotNone(json.loads(row)["until"])
 
+    def test_a_failed_reply_puts_the_taken_entries_back_unchanged(self):
+        """code-review 12-18：补在回话前面的原条，回复没发出去时原样放回最前面（期限、操作账号不变），这次的回话排后面。"""
+        outbox.hold("U1", [text("Cowork card")], lasting=False)
+        before = self.store.lists["site|" + outbox._BOX + "U1"][0]
+        line.frappe.local.session = types.SimpleNamespace(user="Guest")
+        with line.batch("U1", "dead"):
+            line.reply("dead", [text("menu")])
+        rows = self.store.lists["site|" + outbox._BOX + "U1"]
+        self.assertEqual(json.loads(rows[0]), json.loads(before))
+        self.assertEqual(self.box(), [[text("Cowork card")], [text("menu")]])
+        self.assertEqual(self.pushes, [])
+
+    def test_erp_question_is_carried_once_at_the_end_of_one_event(self):
+        """code-review 12-18：ERP 同一事件里回了两次，等答的题只在最后带一次（webhook 整段合成一次发）。"""
+        try:
+            from pearnly_erp_portal.integrations import line_out
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        question = text("question", buttons=True)
+        with patch.object(line_out, "_waiting", return_value=True), \
+                patch("pearnly_erp_portal.integrations.line_questions.open_question", return_value=question), \
+                line_out.receiving("U1"), line.batch("U1", "tok"):
+            line_out.reply("tok", [text("reason")])
+            line_out.reply("tok", [text("menu")])
+        self.assertEqual(self.replies, [("tok", [text("reason"), text("menu"), question])])
+
     def test_erp_webhook_replies_take_the_outbox_first_like_cowork_and_dms(self):
         """主会话 12-18 决定 ①：ERP 的 webhook 也经共用合并发送块，任何要回话的动作先放出待取箱（同 Cowork、DMS）。"""
         try:

@@ -357,12 +357,14 @@ def _with_outbox(current) -> None:
     try:
         from pearnly_core.line_ui import outbox
 
-        extra = outbox.take(current["to"], _BATCH_LIMIT - len(own), skip=own)
+        taken = []
+        extra = outbox.take(current["to"], _BATCH_LIMIT - len(own), skip=own, entries=taken)
     except Exception:  # noqa: BLE001 —— 补不上就这次不补，箱子里的留着
         logger.warning("[line] outbox unavailable", exc_info=True)
         return
     if extra:
         current["messages"] = extra + own
+        current["taken"] = (len(extra), taken)  # 回复没发出去时原样放回（:func:`flush`）：期限、操作账号不变
 
 
 def _collects(to: str = "", reply_token: str = "") -> "dict | None":
@@ -395,9 +397,16 @@ def flush(*, retry_key: str = "", allow: str = "") -> bool:
             sent = bool(token) and reply(token, chunk)
             if token:
                 current["used"] = True
+            taken = current.pop("taken", None) if start == 0 else None
+            if not sent and taken:
+                # 前面补的是从待取箱取出的原条：原样放回最前面（不经 :func:`push` 重建，期限与操作账号照旧），只把这次的回话交下去
+                from pearnly_core.line_ui import outbox
+
+                outbox.restore(current["to"], taken[1])
+                chunk = chunk[taken[0]:]
             if not sent:
                 # 令牌用不了：登记的例外照推，其余进待取箱（:func:`push` 判，12-18）
-                sent = push(current["to"], chunk, retry_key=key, allow=allow)
+                sent = push(current["to"], chunk, retry_key=key, allow=allow) if chunk else True
             ok = sent and ok
         return ok
     finally:
