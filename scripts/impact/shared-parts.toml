@@ -2788,7 +2788,7 @@ where = "LINE 录收款（富菜单第 4 格「收款」、「เมนู」里
 steps = "离线：tests/test_erp_collection_line.py（各步、搜索多于 12、多选合计、组合 / 折扣 / 部分、超收、缺凭证、确认按钮与打字确认、版本变了重出卡、撤回、权限、结果只回复不推送、等结果与读好了接着回、确认号与有效期、取消只认当前步、凭证后语言）；实验栈流程 erp.line.collection（模拟 LINE 事件走完到确认卡 → 我的收款弹窗改草稿 → 回 LINE 旧卡确认重出新卡、伪造被拒、打 ok 放行、待写入时撤回）；部署后三星真机走一遍"
 expect = "每步只认当前那一步；规则与权限都由 collection.service 判；放行只认卡片展示的版本；放行后先三个点，回执到了用放行那次的回复令牌回「成功 · RE 号」/「失败 · 原因」（写前被拒还回原卡），等不到回「录入中」（带查看结果、撤回）；全程不推送（11-22）；选客户 / 勾完发票时电脑在读同样先三个点、读好了接着回下一步；确认卡一卡一个确认号、旧卡与过期卡回已过期、连点不回话；今天不在这家任何一本账套的期间里时选公司后先问收款日期（账套跟着日期走、佛历快捷回复与打字都认）；出确认卡前每笔都问收款日期（12-16：LINE 日历打开停在今天、最晚今天、最早这笔账套期间起，打字也认；明天及以后不收、再问），确认卡写出收款日期，照选的写（选了今天也算，隔天确认不变）"
 check = "offline"
-files = ["apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection_cards.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/texts.py"]
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection_cards.py", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/texts.py", "apps/pearnly_erp_portal/pearnly_erp_portal/express/book_choice.py"]
 
 [[entry]]
 id = "erp.collection.mrerp"
