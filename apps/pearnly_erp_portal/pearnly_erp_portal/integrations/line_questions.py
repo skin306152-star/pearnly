@@ -42,9 +42,10 @@ WAITING = "intake_wait"   # 会话里排着、还没开始问的票（收单记�
 READING = "intake_reading"  # 等主档读完再问的票：``{收单记录名: {at, open}}``（每张只等一次）
 READ_FALLBACK = 90          # 等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 READ_KEPT = 30              # 会话里最多记几张等过的票（放出来的旧记号先删）
+CARRY = "intake_carry"      # 上一页装不下、留到下一页最前面的那一张的消息（`line_ui.more.fill`）
 HEAD = "intake_head"        # 开头那段（账套组 + 对方档）已答的题：``{收单记录名: [题的键]}``，整份判定时跳过
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
-KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD)
+KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD, CARRY)
 # 出题器按钮的 postback 开头（= ``line_ask.ACTION``；字面量：产品地图按它认入口 line:erp:postback:precheck）
 PREFIX = "a=precheck&"
 STALE = "This option is no longer current"
@@ -309,60 +310,56 @@ def open_question(line_user_id):
     return line_ask._render(batch, backend)
 
 
-# 一次回复最多 5 条（LINE）：排着的卡放到这一页放不下就停，最后一条是「还有 N 张」+【继续】，点了用那次的回复令牌放下一批——
+# 一次回复最多 5 条（LINE）：排着的卡装到这一页放不下就停，最后一条是「还有 N 张」+【继续】，点了用那次的回复令牌放下一页——
 # 不走收费推送（11-30 副本：答题期间排队 ≥ 6 张，答完一次放出超过 5 张卡，多出 1 次 push；主会话 12-03 定这个做法）。
-# 翻页本身是共用件 `pearnly_core.line_ui.more`（12-18 Cowork 接同一份）。一张票最多出 2 条（先一句原因再卡，:func:`cards_of`）：
-# 起下一张前按 2 条预留，原来按 1 条算、碰上「电脑没开」这类原因时一页会到 6 条、多出的退成推送（12-18 同类核对）。
-CARD_MOST = 2
+# 怎么装是共用件 `pearnly_core.line_ui.more.fill`（12-18 Cowork 接同一份）：每张按它真实出的条数装（一张卡 1 条；先一句原因再卡
+# 2 条，:func:`cards_of`），装不下的那一张的消息留到下一页最前面（会话里的 :data:`CARRY`）。
 
 
-def _more(count) -> dict:
-    """「还有 N 张」+ 快捷回复【继续】（`line_items.answer` 的 ``v=more`` 接住，`more`）。"""
+def _more_data(count) -> str:
+    """【继续】的数据（`line_items.answer` 的 ``v=more`` 接住，:func:`more`）。n：还剩几张，每页不同——同一份数据 3 秒内再点会被
+    共用层当成连点（`line_lane` 连点一节）。"""
     from urllib.parse import urlencode
 
-    from pearnly_core.line_ui import more as line_more
-
-    # n：还剩几张，每批的【继续】数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane` 连点一节）
-    return line_more.message(count, urlencode({"a": line_items.ACTION, "v": line_items.MORE, "n": count}))
+    return urlencode({"a": line_items.ACTION, "v": line_items.MORE, "n": count})
 
 
 def more(line_user_id, reply_token):
-    """点了「还有 N 张」的【继续】：放下一批（同 :func:`_drive`）；没有排着的了（会话过期、已放完）回「此选项已失效」。"""
+    """点了「还有 N 张」的【继续】：放下一页（同 :func:`_drive`）；没有排着的了（会话过期、已放完）回「此选项已失效」。"""
     from pearnly_core import line_session
 
     with line_session.serialized(line_user_id):
         payload = line_flow.choices(line_user_id)
-        if not payload or not payload.get(WAITING) or _busy(payload):
+        if not payload or not (payload.get(WAITING) or payload.get(CARRY)) or _busy(payload):
             messages = [_text(_(STALE))] + (_again(payload) if payload and _busy(payload) else [])
         else:
-            seen = set(payload[WAITING])
+            seen = set(payload.get(WAITING) or ())
             # 读与写都在这个人的串行块里（同 `begin`）；写回前再并上别人刚排进来的（:func:`_keep`）
             messages = _keep(line_user_id, payload, seen, _drive(payload))  # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
     send(line_user_id, messages, reply_token)
 
 
+def _start_next(payload) -> list:
+    """排着的下一张开始：先账套组与对方档，再物料与仓库，再写前判定；没有题就出卡。回它这次要出的消息。"""
+    doc = _ready(payload[WAITING].pop(0))
+    if doc is None:
+        return []
+    line_items.adopt(doc, payload)  # 这一批刚在 LINE 里选过的仓沿用
+    return _head(payload, doc) or _items(payload, doc)
+
+
 def _drive(payload, messages=()) -> list:
-    """没有在问的：排着的下一张开始（先物料与仓库，再写前判定，没有题就出卡），直到有一张在问或排空；一次回复放不下的停在
-    这一页放不下的地方（共用 `line_ui.more.full`，每张按 :data:`CARD_MOST` 条预留），后面接「还有 N 张」（:func:`_more`）。"""
+    """没有在问的：排着的（先上一页留下的 :data:`CARRY`）逐张开始，直到有一张在问或排空；一次回复装不下的停住，后面接「还有 N 张」
+    （共用 `line_ui.more.fill`）。"""
     from pearnly_core.line_ui import more as line_more
 
-    messages = list(messages)
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
-    while not _busy(payload) and payload.get(WAITING):
-        if line_more.full(messages, CARD_MOST):
-            messages.append(_more(len(payload[WAITING])))
-            return messages
-        doc = _ready(payload[WAITING].pop(0))  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
-        if doc is None:
-            continue
-        line_items.adopt(doc, payload)  # loop-query: 同上；这一批刚在 LINE 里选过的仓沿用
-        head = _head(payload, doc)  # loop-query: 同上；先问账套组与对方档
-        if head:
-            messages += head
-            break
-        messages += _items(payload, doc)  # loop-query: 同上，没有题的票逐张出卡
-        if _busy(payload):
-            break
+    if _busy(payload):
+        return list(messages)
+    messages, carry = line_more.fill(messages, lambda: _start_next(payload), lambda: _busy(payload),  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
+                                     lambda: len(payload.get(WAITING) or ()), _more_data, payload.pop(CARRY, None))
+    if carry is not None:
+        payload[CARRY] = carry
     if not payload.get(WAITING):
         payload.pop(WAITING, None)
     return messages
@@ -469,4 +466,4 @@ def text(line_user_id, user, text, reply_token) -> bool:
     return True
 
 
-__all__ = ["HEAD", "KEPT", "PREFIX", "WAITING", "after_items", "answer", "begin", "cards_of", "is_step", "open_question", "send", "text"]
+__all__ = ["CARRY", "HEAD", "KEPT", "PREFIX", "WAITING", "after_items", "answer", "begin", "cards_of", "is_step", "open_question", "send", "text"]

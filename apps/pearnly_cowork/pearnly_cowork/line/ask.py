@@ -16,8 +16,8 @@
 提问里点「取消」= 卡片「取消」（`line.save.drop` → `card_save.cancel`），回「已取消」，接着问排着的下一张。
 进度存在本人的 LINE 会话里（与上传前的选择同一个会话、30 分钟，键 :data:`TICKETS` 与两个出题器各自的键）；过期后旧按钮无效、不出卡
 （票照常在网页列表里）。判定出错的票不问，直接出卡（卡上保存照现有兜底停下回原因）。
-LINE 一次回复最多 5 条：排着的卡放到这一页放不下就停，最后一条是「还有 N 张」+【继续】（共用 `pearnly_core.line_ui.more`，同 ERP），
-点了用那次点击的回复令牌放下一页，不走计费推送（12-18 用户「按不产生额度做，尽量做成触发式」）。有题在等答时停在题上、题是最后一条，
+LINE 一次回复最多 5 条：排着的卡装到这一页放不下就停，最后一条是「还有 N 张」+【继续】（共用 `pearnly_core.line_ui.more.fill`，同 ERP；
+每张按真实条数装，装不下那一张的消息留到下一页最前面，会话里的 ``carry``），点了用那次点击的回复令牌放下一页，不走计费推送（12-18 用户「按不产生额度做，尽量做成触发式」）。有题在等答时停在题上、题是最后一条，
 不出【继续】，排着的等答完再出；这时点旧的【继续】回「此选项已失效」并重带这道题。
 科目表还在读（12-03 E11-B：判定是「等电脑读科目表」时原来整张跳过出题、直接出卡）：问完时出题器交回 ``waiting``，先说那句原因（产品
 已翻好的「正在读取…」）、不出卡，挂在这条连接读完上（`line_receipt.watch`，主题同 `line.save`）；读完接着问剩下的题再出卡。每张只等
@@ -40,7 +40,6 @@ TICKETS = "tickets"
 READ_FALLBACK = 90  # 等科目表等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 STEP = "a=precheck"  # 共用出题器的按钮（= ``line_ask.ACTION``；字面量：产品地图按它认入口）
 PARTY, ITEMS, PRECHECK = "party", "items", "precheck"  # 当前这一张问到哪一段
-CARD_MOST = 2  # 一张票一次最多出几条：写不进又没得选时先一句原因再卡（:func:`_card`）；翻页按它给下一张预留
 MORE = "more"  # 「还有 N 张」的【继续】（a=cowork_item&v=more&n=剩余张数，:func:`_more`）
 
 
@@ -137,11 +136,18 @@ def _is_more(data) -> bool:
     return items.is_step(data) and (parse_qs(data or "").get("v") or [""])[0] == MORE
 
 
-def _more(count) -> dict:
-    """「还有 N 张」+【继续】（共用件）。n：还剩几张，每页的数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane`）。"""
+def _more_data(count) -> str:
+    """【继续】的数据。n：还剩几张，每页的数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane`）。"""
     from urllib.parse import urlencode
 
-    return line_more.message(count, urlencode({"a": items.ACTION, "v": MORE, "n": count}))
+    return urlencode({"a": items.ACTION, "v": MORE, "n": count})
+
+
+def _next(payload) -> list:
+    """排着的下一张开始，回它这次要出的消息（卡 / 第一题 / 等读取的那句）。"""
+    out = []
+    _start(payload, _state(payload)["queue"].pop(0), out)
+    return out
 
 
 def _prompted(state, messages) -> list:
@@ -328,19 +334,19 @@ def _rest(payload, ticket, messages) -> bool:
 
 
 def _run(payload, messages) -> list:
-    """当前没有在问的：排着的票逐张开始，有题的出第一题、停在这一张；没题的直接出卡。这一页放不下下一张（给它留
-    :data:`CARD_MOST` 条、再给【继续】留一条）就停，末尾接「还有 N 张」+【继续】。"""
+    """当前没有在问的：排着的票（先上一页留下的 ``carry``）逐张开始，有题的出第一题、停在这一张；没题的直接出卡。一次回复装不下
+    的停住，末尾接「还有 N 张」+【继续】（共用 `line_ui.more.fill`）。"""
     state = _state(payload)
     _release(payload)  # 等科目表等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if not state.get("current"):
         line_ask.stop(payload)  # 不该有残留的提问（例如上一张出错时）
         payload.pop(items.ASKING, None)
-    while not state.get("current") and state["queue"]:
-        if line_more.full(messages, CARD_MOST):
-            messages.append(_more(len(state["queue"])))
-            break
-        if _start(payload, state["queue"].pop(0), messages):  # loop-query: 一次上传的几张票，有题即停、逐张出卡
-            break
+    if not state.get("current"):
+        page, carry = line_more.fill(messages, lambda: _next(payload), lambda: bool(state.get("current")),  # loop-query: 一次上传的几张票，有题即停、逐张出卡
+                                     lambda: len(state["queue"]), _more_data, state.pop("carry", None))
+        messages[:] = page
+        if carry is not None:
+            state["carry"] = carry
     return _prompted(state, messages)
 
 
@@ -392,7 +398,7 @@ def arrive(line_user_id, records, pending) -> list:
 def _queued(line_user_id) -> bool:
     """这个人此刻有没有在问的或排着的票（有就排在后面，按页出）。"""
     state = flow.choices(line_user_id).get(TICKETS) or {}
-    return bool(state.get("current") or state.get("queue"))
+    return bool(state.get("current") or state.get("queue") or state.get("carry"))
 
 
 def touch(line_user_id):
@@ -417,7 +423,7 @@ def step(line_user_id, data, reply_token):
             _settle(payload, line_ask.postback(payload, data), messages)
         elif _is_more(data):
             # 「还有 N 张」的【继续】：没有在问的、还有排着的，下面 `_run` 放下一页；有题在等答（重带这道题）、已放完、会话过期都已失效
-            if ticket or not state["queue"]:
+            if ticket or not (state["queue"] or state.get("carry")):
                 messages.append({"type": "text", "text": _("This option is no longer current")})
         elif ticket and ticket.get("stage") == ITEMS:
             _items_answer(payload, state, ticket, data, messages)

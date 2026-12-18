@@ -532,24 +532,27 @@ class LineAskTest(unittest.TestCase):
         self.assertTrue(all(self.tokens), self.tokens)
         self.assertTrue(all(len(batch) <= 5 for batch in self.sent), [len(batch) for batch in self.sent])
 
+    def tap_until_done(self):
+        for _page in range(10):
+            if not (self.last().get("quickReply") and "Continue" in self.labels()):
+                return
+            self.tap("Continue")
+
     def test_seven_cards_come_out_page_by_page_on_continue_without_push(self):
-        """一个 PDF 识别出 7 张没有题的票：第一页 3 张卡 + 「还有 4 张」【继续】，点了用那次的令牌出下一页，直到出完；全程不推送。"""
+        """一个 PDF 识别出 7 张没有题的票：第一页 4 张卡 + 「还有 3 张」【继续】，点了用那次的令牌出下一页，直到出完；全程不推送。"""
         names = [f"H{index}" for index in range(1, 8)]
         first = self.arrive(*names)
-        self.assertEqual([m.get("card") for m in first[:3]], ["H1", "H2", "H3"])
-        self.assertEqual(first[3]["text"], "{0} more documents".format(4))
-        self.assertEqual(self.labels(first[3]), ["Continue"])
-        self.assertEqual(self.more_data(first[3]), "a=cowork_item&v=more&n=4")
-        self.assertEqual(len(first), 4)
+        self.assertEqual([m.get("card") for m in first[:4]], ["H1", "H2", "H3", "H4"])
+        self.assertEqual(first[4]["text"], "{0} more documents".format(3))
+        self.assertEqual(self.labels(first[4]), ["Continue"])
+        self.assertEqual(self.more_data(first[4]), "a=cowork_item&v=more&n=3")
+        self.assertEqual(len(first), 5)
         self.tap("Continue")
-        self.assertEqual([m.get("card") for m in self.sent[-1][:3]], ["H4", "H5", "H6"])
-        self.assertEqual(self.more_data(), "a=cowork_item&v=more&n=1")  # 每页的数据不同：连点判定不会把下一页当成重复点击
-        self.tap("Continue")
-        self.assertEqual(self.sent[-1], [{"type": "flex", "card": "H7", "answered": []}])  # 出完了：不再有「还有」
+        self.assertEqual([m.get("card") for m in self.sent[-1]], ["H5", "H6", "H7"])  # 出完了：不再有「还有」
         self.assertEqual([m["card"] for m in self.cards_sent()], names)
         self.assertEqual(self.payload()["tickets"]["queue"], [])
         self.replied_within_five()
-        ask.step("U1", "a=cowork_item&v=more&n=1", "tok")  # 已放完再点旧的【继续】
+        ask.step("U1", "a=cowork_item&v=more&n=3", "tok")  # 已放完再点旧的【继续】
         self.assertEqual(self.last(), {"type": "text", "text": "This option is no longer current"})
 
     def test_a_question_keeps_its_buttons_on_the_last_message_and_the_rest_wait(self):
@@ -557,9 +560,8 @@ class LineAskTest(unittest.TestCase):
         重带这道题，不出卡。"""
         self.backend.docs = {"H5": [PAY]}
         first = self.arrive(*[f"H{index}" for index in range(1, 8)])
-        self.assertEqual(self.more_data(first[-1]), "a=cowork_item&v=more&n=4")
+        self.assertEqual(self.more_data(first[-1]), "a=cowork_item&v=more&n=3")
         self.tap("Continue")
-        self.assertEqual(self.sent[-1][0]["card"], "H4")
         self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H5", "Payment"])
         self.assertNotIn("Continue", self.labels())
         cards_before = len(self.cards_sent())
@@ -568,18 +570,34 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H5", "Payment"])  # 题的按钮仍在最后一条
         self.assertEqual(len(self.cards_sent()), cards_before)
         self.tap("Cash")
-        self.assertEqual([m.get("card") for m in self.sent[-1][:3]], ["H5", "H6", "H7"])
-        self.assertEqual(len(self.sent[-1]), 3)
+        self.assertEqual([m.get("card") for m in self.sent[-1]], ["H5", "H6", "H7"])
         self.replied_within_five()
 
-    def test_a_reason_and_a_card_per_document_still_fit_one_reply(self):
-        """一张出两条（写不进又没得选：先一句原因、再不带「保存」的卡）：每页按两条预留，仍不超过 5 条。"""
+    def test_a_reason_and_a_card_that_do_not_fit_move_whole_to_the_next_page(self):
+        """按真实条数装（主会话 12-18）：一张出两条（写不进又没得选：先一句原因、再不带「保存」的卡），这一页装不下就整张留到下一页
+        最前面，不拆开、不丢、不重算；都只有一条的照样一页 4 张。"""
+        self.held = {"H4"}
+        self.backend.docs = {"H4": [PAY]}
+        self.backend.memory[(PAY["kind"], PAY["subject"])] = "cash"  # 记住了：不再问，直接出（原因 + 卡）
+        first = self.arrive(*[f"H{index}" for index in range(1, 8)])
+        self.assertEqual([m.get("card") for m in first[:3]], ["H1", "H2", "H3"])
+        self.assertEqual(self.more_data(first[3]), "a=cowork_item&v=more&n=4")
+        self.tap("Continue")
+        page = self.sent[-1]
+        self.assertEqual(page[0], {"type": "text", "text": "intake.error.STOCK_ACC_GROUP_UNFIT"})
+        self.assertEqual([m.get("card") for m in page[1:4]], ["H4", "H5", "H6"])
+        self.assertEqual(self.more_data(page[4]), "a=cowork_item&v=more&n=1")
+        self.tap("Continue")
+        self.assertEqual([m.get("card") for m in self.sent[-1]], ["H7"])
+        self.assertEqual([m["card"] for m in self.cards_sent()], [f"H{index}" for index in range(1, 8)])
+        self.replied_within_five()
+
+    def test_every_document_with_a_reason_still_fits_one_reply(self):
         self.held = {f"H{index}" for index in range(1, 8)}
         self.backend.docs = {f"H{index}": [PAY] for index in range(1, 8)}
-        self.backend.memory[(PAY["kind"], PAY["subject"])] = "cash"  # 记住了：不再问，直接出（原因 + 卡）
+        self.backend.memory[(PAY["kind"], PAY["subject"])] = "cash"
         self.arrive(*[f"H{index}" for index in range(1, 8)])
-        while self.last().get("quickReply") and "Continue" in self.labels():
-            self.tap("Continue")
+        self.tap_until_done()
         self.assertEqual(len(self.cards_sent()), 7)
         self.replied_within_five()
 
@@ -587,9 +605,8 @@ class LineAskTest(unittest.TestCase):
         """「仅识别」一次 7 张：同样翻页，不推送、不问题。"""
         self.backend.docs = {"H1": [BOOK]}
         first = self.arrive(*[f"H{index}" for index in range(1, 8)], push=False)
-        self.assertEqual(self.more_data(first[-1]), "a=cowork_item&v=more&n=4")
-        self.tap("Continue")
-        self.tap("Continue")
+        self.assertEqual(self.more_data(first[-1]), "a=cowork_item&v=more&n=3")
+        self.tap_until_done()
         self.assertEqual([m["card"] for m in self.cards_sent()], [f"H{index}" for index in range(1, 8)])
         self.assertEqual(self.backend.records, [])
         self.replied_within_five()
@@ -599,7 +616,7 @@ class LineAskTest(unittest.TestCase):
         self.store.clear()  # 30 分钟过期
         ask.step("U1", self.more_data(first[-1]), "tok")
         self.assertEqual(self.sent[-1], [{"type": "text", "text": "This option is no longer current"}])
-        self.assertEqual(len(self.cards_sent()), 3)
+        self.assertEqual(len(self.cards_sent()), 4)
 
     def test_the_continue_button_reaches_the_asker(self):
         self.assertTrue(ask.is_step("a=cowork_item&v=more&n=4"))
