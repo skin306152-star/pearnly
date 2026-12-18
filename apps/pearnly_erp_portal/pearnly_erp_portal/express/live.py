@@ -112,9 +112,10 @@ def request_done(kind, book_key) -> None:
             masters.enqueue(company.name, wait=0)
     if not using and facts.exists(book_key):
         # 读过、非现用的那本（:func:`watch_books` 后一类）：存成账套资料，不落 ERP 主档
-        frappe.enqueue("pearnly_erp_portal.express.masters.store", queue=masters.lane(), timeout=300,
-                       enqueue_after_commit=True, job_id=masters._job_id("store", book_key), deduplicate=True,
-                       book_key=book_key)
+        from pearnly_core.transaction import queue
+
+        queue.enqueue_once("pearnly_erp_portal.express.masters.store", queue=masters.lane(), timeout=300,
+                           enqueue_after_commit=True, job_id=masters._job_id("store", book_key), book_key=book_key)
 
 
 def _receivables(company, book) -> None:
