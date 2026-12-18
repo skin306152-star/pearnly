@@ -38,6 +38,7 @@ offline() {
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/scripts/run-offline-tests.py --image
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_line_menu_publish_lock.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_line_surfaces.py
+  offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_line_unbound_text.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_core_line_token.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_web_multipart.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_upload_files_on_disk.py

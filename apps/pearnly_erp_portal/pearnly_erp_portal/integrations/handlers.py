@@ -273,7 +273,10 @@ def _handle(event: dict) -> bool:
         return True
 
     if not bound:
-        _bind_with_code(user_id, text, reply_token)
+        if line_binding.looks_like_code(text):
+            _bind_with_code(user_id, text, reply_token)
+        else:
+            line_out.reply(reply_token, [{"type": "text", "text": _("Bind this account first")}])
         return True
 
     if not guard.has("integration.read", user=bound):

@@ -85,12 +85,21 @@ def _generate_bind_code(user, ttl_minutes):
     }
 
 
+def looks_like_code(text: str) -> bool:
+    """这条文字长得像绑定码吗（6 位字母数字）。
+
+    未绑定的人发普通话（含解绑后照常聊天）按「请先绑定」回，只有像码的才去核码、回「码不对」（12-16 真机）。
+    """
+    code = (text or "").strip().upper()
+    # During rollout, already-issued six-character codes remain valid until expiry.
+    return len(code) == CODE_LENGTH and code.isascii() and code.isalnum()
+
+
 def consume_bind_code(code: str, *, line_user_id: str = ""):
     """一次性消费绑定码。过期、已用、不存在都返回 None。"""
-    code = (code or "").strip().upper()
-    # During rollout, already-issued six-character codes remain valid until expiry.
-    if len(code) != CODE_LENGTH or not code.isascii() or not code.isalnum():
+    if not looks_like_code(code):
         return None
+    code = (code or "").strip().upper()
     if not line_user_id:
         return None
     # Signed webhook supplies the sender. Atomic, site-scoped fixed window prevents

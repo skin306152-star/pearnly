@@ -203,7 +203,7 @@ def _handle(event: dict, user_id: str) -> bool:
             _reply(reply_token, _("Bind this account first"))
         return True
     if not bound:
-        if text:
+        if line_binding.looks_like_code(text):
             _bind_with_code(user_id, text, reply_token)
         else:
             _reply(reply_token, _("Bind this account first"))

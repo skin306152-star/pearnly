@@ -162,7 +162,10 @@ def _handle_text(user_id: str, text: str, reply_token: str) -> None:
             line.reply(reply_token, [{"type": "text", "text": cards.MSG_BIND_NEED}])
         return
 
-    # 未绑定：把这条文本当绑定码试一次
+    # 未绑定：像绑定码（6 位）的才当码试一次；普通话回「请先绑定」（解绑后照常发消息，12-16 真机）
+    if not bound and not line_binding.looks_like_code(text):
+        line.reply(reply_token, [{"type": "text", "text": cards.MSG_BIND_NEED}])
+        return
     if not bound:
         consumed = line_binding.consume_bind_code(text, line_user_id=user_id)
         if not consumed:
