@@ -74,15 +74,17 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
                                 own_tax=own_tax or None, own_name=own_name or None)
     if not documents:
         frappe.throw(_("Recognition returned nothing"))
-    result, issues, model = documents[0]
-    if result.get("not_document"):
+    if documents[0][0].get("not_document"):
         frappe.throw(_("This is not a purchase or sales document"), policy.UnsupportedDocument)
     # 贷项 / 借项通知单不录成普通销售（12-18 7-11 缺口二，同采购识别）：贷项当正向销售会把钱的方向记反，借项在 Express 原生是
-    # 另一种单（RECTYP 4），写不对；退货减项只走收款（11-28 口径）。拒收在扣费前
-    if result.get("document_type") == tax_codes.CREDIT_NOTE:
-        frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a sale yet."), policy.UnsupportedDocument)
-    if result.get("debit_note"):
+    # 另一种单（RECTYP 4），写不对；退货减项只走收款（11-28 口径）。一个文件里几张的逐张去掉，全是才整份拒收；拒收在扣费前
+    notes = [doc for doc in documents if checks.adjustment_note(doc[0])]
+    documents = [doc for doc in documents if not checks.adjustment_note(doc[0])]
+    if not documents:
+        if notes[0][0].get("document_type") == tax_codes.CREDIT_NOTE:
+            frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a sale yet."), policy.UnsupportedDocument)
         frappe.throw(_("This is a debit note. Debit notes cannot be recorded as a sale yet."), policy.UnsupportedDocument)
+    result, issues, model = documents[0]
     # 识别成功才报账（同一 reference 只扣一次）；网页每次识别都是一次付费调用，各用一个编号。
     billing.charge(units, billing_reference or f"erp.sales:{frappe.generate_hash(length=20)}",
                    "ERP sales recognition")

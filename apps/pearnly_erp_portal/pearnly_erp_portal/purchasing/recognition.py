@@ -200,16 +200,16 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
     kept = [doc for doc in documents if not checks.issued_by(doc[0], own_tax)]
     if not kept:
         frappe.throw(_("This document was issued by this company, not a purchase document"), policy.UnsupportedDocument)
-    documents = kept
+    # 本系统没有采购退货 / 贷项单据：按普通采购入账会把钱的方向记反（语料实测贷项通知单全是负数）；增项通知单同理（12-18，评估
+    # docs/work/2026-12-18-gaps-711-评估.md 二）：Express 原生是另一种单，当普通采购写不对。一个文件里几张的逐张去掉，全是才整份拒收（同上）
+    notes = [doc for doc in kept if checks.adjustment_note(doc[0])]
+    documents = [doc for doc in kept if not checks.adjustment_note(doc[0])]
+    if not documents:
+        if notes[0][0].get("document_type") == tax_codes.CREDIT_NOTE:
+            frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a purchase yet."),
+                         policy.UnsupportedDocument)
+        frappe.throw(_("This is a debit note. Debit notes cannot be recorded as a purchase yet."), policy.UnsupportedDocument)
     result, issues, model = documents[0]
-    if result.get("document_type") == tax_codes.CREDIT_NOTE:
-        # 本系统没有采购退货 / 贷项单据：按普通采购入账会把钱的方向记反（语料实测贷项通知单全是负数）。
-        frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a purchase yet."),
-                     policy.UnsupportedDocument)
-    if result.get("debit_note"):
-        # 增项通知单同理（12-18，评估 docs/work/2026-12-18-gaps-711-评估.md 二）：Express 原生是另一种单，当普通采购写不对
-        frappe.throw(_("This is a debit note. Debit notes cannot be recorded as a purchase yet."),
-                     policy.UnsupportedDocument)
     # 小票 / 简易税票的税额抵不抵（用户 12-03 挪到提交前问）：这家选过就照选的重算；网页还没选过的按 Express 历史推荐预选
     # （勾选框照它带出，人可以改）；LINE / CC 没选过的带着「要问」（``slip_vat``）去出卡 / 复核前的题。
     documents = [(_answered(doc, company, prefill), codes, used)  # loop-query: 一个文件里几张票，有上限（`segments`）

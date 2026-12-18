@@ -2319,6 +2319,31 @@ class Checks(unittest.TestCase):
                     recognition.recognise([{"file": "F", "kind": "bill"}])
                 charge.assert_not_called()
 
+    def test_a_note_inside_a_file_of_sales_is_dropped_and_the_rest_kept(self):
+        """审查：只查第一张时，同一文件里排在后面的贷项 / 借项单成了 additional、LINE 出卡照普通销售录。逐张去掉，留下的照常。"""
+        from pearnly_erp_portal.recognition import claude as claude_route, policy
+        from pearnly_erp_portal.sales import recognition
+
+        doc = {"invoice_number": "IV001", "total": "107", "subtotal": "100", "vat": "7", "buyer_name": "CP ALL",
+               "lines": [{"description": "น้ำแข็งยูนิต", "qty": "1", "unit_price": "100", "amount": "100"}]}
+        invoice = recognition._structured(claude_route.to_raw({"doc_kind": "tax_invoice"}, doc, "sales"))
+        credit = recognition._structured(claude_route.to_raw({"doc_kind": "credit_note"}, {**doc, "invoice_number": "CN1"},
+                                                             "sales"))
+        with patch.object(recognition.guard, "require"), \
+                patch("pearnly_core.ocr.is_configured", return_value=True), \
+                patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg", get_content=lambda: b"x")), \
+                patch.object(recognition.files, "content_hash", return_value="h"), \
+                patch.object(recognition.files, "combined_hash", return_value="h"), \
+                patch.object(recognition.billing, "pages", return_value=1), \
+                patch.object(recognition.billing, "gate"), patch.object(recognition.billing, "charge") as charge, \
+                patch.object(policy, "read_all", return_value=[(credit, [], "m"), (invoice, [], "m")]), \
+                patch.object(recognition, "_customer", return_value=None), patch.object(recognition, "_several", return_value=False), \
+                patch("pearnly_core.ocr.orient", side_effect=lambda content, mime: (content, mime)), \
+                patch.object(recognition.frappe, "throw", side_effect=_raise), patch.object(recognition, "_", str):
+            out = recognition.recognise([{"file": "F", "kind": "bill"}], prefill=False)
+        self.assertEqual((out["doc_no"], out["additional"]), ("IV001", []))
+        charge.assert_called_once()
+
     def test_non_claimable_vat_added_on_top_is_part_of_the_cost(self):
         from pearnly_erp_portal.integrations import intake
         from pearnly_erp_portal.purchasing import entry, recognition

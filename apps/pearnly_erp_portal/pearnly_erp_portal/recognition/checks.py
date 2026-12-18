@@ -109,6 +109,12 @@ def issued_by(result, own_tax, own_branch=None) -> bool:
     return digits(result.get("buyer_tax_id")) != own_tax
 
 
+def adjustment_note(result) -> bool:
+    """这张是贷项 / 借项通知单（采购、销售识别都不录成普通单，12-18 7-11 缺口二）：票种是贷项，或识别结果标了借项
+    （``debit_note``：Claude 路线的种类、谷歌路线的标题）。Claude 的种类是整份文件一个值，一份文件里混着普通票时整份同判。"""
+    return result.get("document_type") == "credit_note" or result.get("debit_note") is True
+
+
 def unsure_codes(result, party) -> list:
     """复核码里的「识别拿不准」（软标注，不换模型重读）：重读后仍定不下来的栏，除本方税号（本方与公司 / 账套的出入只在格上标，
     同 Cowork 复核原因）。``party``：对方，采购 ``seller``、销售 ``buyer``。"""
