@@ -350,6 +350,8 @@ def text(line_user_id, user, typed, reply_token, event_id="") -> bool:
             _type_company(line_user_id, payload, typed, reply_token)
         elif step == "book" and len(payload.get("books") or {}) > MAX_CHOICES:
             _type_book(line_user_id, payload, typed, reply_token)
+        elif step == "menu" and len(payload.get("menus") or {}) > MAX_CHOICES:
+            _type_menu(line_user_id, payload, typed, reply_token)
         elif step == "day":
             _type_day(line_user_id, payload, typed, reply_token)
         elif step == "pick":
@@ -384,7 +386,8 @@ def _numbered(payload, step) -> list:
         rows = list(payload.get("books") or {})
         return rows if len(rows) <= MAX_CHOICES else []  # 放不下改打字找时没有序号（找出来的那份在上面 ``numbered``）
     if step == "menu":
-        return list(payload.get("menus") or {})
+        rows = list(payload.get("menus") or {})
+        return rows if len(rows) <= MAX_CHOICES else []
     if step in ("customer", "method"):
         return list(payload.get("offered") or [])  # 客户：找到的 {编码: 名称}（按列出顺序）；收款方式：列出的几种
     return []
@@ -425,7 +428,7 @@ def _after_company(line_user_id, payload, reply_token, note="", day_note=""):
     service = _service()
     asked_day = service.day_options(payload["company"], payload.get("day"))
     if asked_day:
-        payload.update(step="day", periods=asked_day["periods"][:MAX_CHOICES])
+        payload.update(step="day", periods=asked_day["periods"])  # 全部期间都写进问句；按钮放得下 12 个（`_ask_day`）
         payload.pop("day", None)
         _save(line_user_id, payload)
         return _ask_day(reply_token, payload, day_note or note)
@@ -442,7 +445,7 @@ def _after_company(line_user_id, payload, reply_token, note="", day_note=""):
     menu = service.menu_options(payload["company"], payload.get("day"))
     if menu:
         # 账本是 MR.ERP、收款导入菜单不止一个已关联的：选一次记住（同账套那一步的按钮选法，`service.choose_menu`）
-        rows = menu["options"][:MAX_CHOICES]
+        rows = menu["options"]  # 不截断：放不下 12 个就请打字找（`_ask_menu`，主会话 12-18）
         payload.update(step="menu", menus={row["code"]: row["name"] for row in rows})
         _save(line_user_id, payload)
         return _ask_menu(reply_token, payload, note=note)
@@ -464,6 +467,10 @@ def _ask_day(reply_token, payload, note=""):
     rows = payload.get("periods") or []
     lines = [note] if note else []
     lines += [_("Collection Date"), texts.periods_text(rows, _be_date)]  # 佛历日 / 月 / 年，同卡片；打字也认这种写法
+    if len(rows) > MAX_CHOICES:
+        # 期间多于按钮放得下的：问句里照列全部，按钮给最近的 12 段，并明说可以打日期（不悄悄截断，主会话 12-18）
+        lines.append(_("Type the date"))
+        rows = rows[-MAX_CHOICES:]
     _ask(reply_token, "\n".join(lines),
          [_button(f"{_be_date(row['last'])} {row.get('short') or ''}".strip()[:20], _data("day", row["last"])) for row in rows])
 
@@ -529,16 +536,41 @@ def _answer_book(line_user_id, payload, value, reply_token):
 
 def _ask_menu(reply_token, payload, note=""):
     rows = list(payload["menus"].items())
+    if len(rows) > MAX_CHOICES:
+        return _ask(reply_token, "\n".join(filter(None, (note, _("Choose the MR.ERP collection menu"),
+                                                         _("Type a word from the menu name to find it")))))
     labels = choice_labels([label for _key, label in rows])
     _ask(reply_token, "\n".join([note] * bool(note) + [_("Choose the MR.ERP collection menu")]
                                 + [f"{index}. {label}" for index, (_key, label) in enumerate(rows, 1)]),
          [_button(text, _data("menu", key)) for text, (key, _label) in zip(labels, rows)])
 
 
+def _type_menu(line_user_id, payload, typed, reply_token):
+    """导入菜单多于 12 个时打名称里的字找（同账套 `_type_book`）：代码整串命中或只找到一个就选上。"""
+    from pearnly_erp_portal.integrations import line_flow
+
+    labels = payload["menus"]
+    exact, found = line_flow.match([(code, label, [code]) for code, label in labels.items()], typed)
+    if exact:
+        return _answer_menu(line_user_id, payload, exact, reply_token)
+    if len(found) == 1:
+        return _answer_menu(line_user_id, payload, found[0][0], reply_token)
+    if not found:
+        return _ask_menu(reply_token, payload, note=_("No match for “{0}”").format(typed[:40]))
+    total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
+    payload["numbered"] = {"step": "menu", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
+    _save(line_user_id, payload)
+    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]
+                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
+                                + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
+         [_button(text, _data("menu", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
+
+
 def _answer_menu(line_user_id, payload, value, reply_token):
     if value not in (payload.get("menus") or {}):
         return _text(reply_token, _("This option is no longer current"))
     _service().choose_menu(payload["company"], value, payload.get("day"))
+    payload.pop("numbered", None)
     _after_company(line_user_id, payload, reply_token)
 
 

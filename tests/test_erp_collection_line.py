@@ -1538,6 +1538,21 @@ class DayStep(Base, T.TwoBooks):
         self.assertEqual((str(row["doc_date"]), row["book_key"]), ("2024-12-31", T.OLD["key"]))
         self.assertIn("31/12/2567", str(self.last()))
 
+    def test_more_than_twelve_periods_are_all_listed_and_any_date_can_be_typed(self):
+        """期间多于 12 段（主会话 12-18）：问句里列全部、按钮给最近 12 段、明说可以打日期；不在按钮里的日期打字照样认。"""
+        periods = [{"key": f"P{index:02d}", "label": f"Y{index:02d}", "short": f"Y{index:02d}", "start": f"20{index:02d}-01-01",
+                    "end": f"20{index:02d}-12-31", "last": f"20{index:02d}-12-31"} for index in range(1, 15)]
+        asked = {"day": "2026-12-18", "periods": periods}
+        with mock.patch.object(service, "day_options", side_effect=lambda c, d=None: None if d == "2024-06-15" else asked):
+            self.tap("a=col&s=start")
+            self.assertEqual((self.step(), len(self.payload()["periods"])), ("day", 14))   # 不截断
+            self.assertIn("Y01", self.last_text())
+            self.assertIn("Type the date", self.last_text())
+            labels = [item["label"] for item in self.buttons()]
+            self.assertEqual((len(labels), labels[0].endswith("Y03"), labels[-1]), (13, True, "Cancel"))  # 最近 12 段
+            self.type("2024-06-15")                                          # 不在按钮里的日期：打字照样认（这家真账套 OLD 的期间里）
+        self.assertEqual((self.step(), self.payload()["day"]), ("customer", "2024-06-15"))
+
     def test_a_typed_date_is_read_and_a_wrong_one_is_asked_again(self):
         self.tap("a=col&s=start")
         self.type("abc")
@@ -1602,6 +1617,21 @@ class MrErpLedger(Base):
             self.assertEqual((self.step(), chosen), ("menu", []))  # 没给的不收
             self.tap("a=col&s=menu&v=171")
             self.assertEqual((self.step(), chosen), ("customer", ["171"]))
+
+    def test_more_than_twelve_receipt_menus_are_found_by_typing(self):
+        """多于 12 个导入菜单（主会话 12-18）：不再只列前 12 个，请打名称找；只剩一个直接选上。"""
+        chosen = []
+        menus = {"options": [{"code": str(100 + index), "name": f"รับชำระ-{index:02d}"} for index in range(1, 15)]}
+        with mock.patch.object(service, "menu_options", side_effect=lambda c, d=None: None if chosen else menus), \
+                mock.patch.object(service, "choose_menu", side_effect=lambda c, v, d=None: chosen.append(v) or {"chosen": v}):
+            self.tap("a=col&s=start")
+            self.assertEqual((self.step(), len(self.payload()["menus"])), ("menu", 14))   # 不截断
+            self.assertIn("Type a word from the menu name to find it", self.last_text())
+            self.assertEqual([item["label"] for item in self.buttons()], ["Cancel"])
+            self.type("รับชำระ-1")                                           # 10–14：列出来按序号点
+            self.assertIn("Found 5. Tap the number to choose:", self.last_text())
+            self.type("5")
+            self.assertEqual((self.step(), chosen), ("customer", ["114"]))
 
     def test_one_money_method_then_no_more_methods(self):
         payload = {"catalog": {"cash": True, "transfers": [{"prefix": "1112-01", "name": "กรุงเทพ"}], "discount": None,
