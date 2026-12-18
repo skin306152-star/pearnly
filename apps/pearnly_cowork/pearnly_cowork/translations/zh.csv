@@ -367,7 +367,6 @@ Choose an image attached to this card,请选择此卡片的图片附件
 Choose at least one job role,请至少选择一个功能权限
 Choose both files first,请选择两份文件
 Choose file,选择文件
-Choose once for this account set,此账套仅需选择一次
 Choose purchase or sales for this invoice and submit again,请选择此发票为进项或销项后重新提交
 Choose service or stock for this invoice and submit again,请为此发票选择服务或存货后重新提交
 "Choose the Express records for this invoice first, then submit again",请先为此发票选择 Express 中的对应项，再重新提交
@@ -1654,6 +1653,7 @@ Searching tasks,正在搜索任务
 Seed Account Set,来源账套
 Seed Connection,来源连接
 Seen At (UTC),上报时间（UTC）
+Select,选择
 Select a file to upload.,请选择要上传的文件。
 Select between 1 and 100 distinct history records to export.,请选择 1 至 100 条不重复的历史记录导出。
 Select between 1 and 500 records.,请选择 1 至 500 条记录。
@@ -2447,7 +2447,6 @@ cowork.choice.service_vat,服务品进项税
 cowork.choice.subject_missing,缺少要记住的对象
 cowork.choice.supplier,供应商编号
 cowork.choice.task_default,此项由定时任务的默认处理决定，请在定时任务中修改
-cowork.choice.title,此账套仅需选择一次
 cowork.choice.vat,票面税额
 cowork.company.branch_n,分店 {0}
 cowork.company.choice.fiscal_year,{0} 年度

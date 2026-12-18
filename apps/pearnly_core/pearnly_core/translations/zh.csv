@@ -153,7 +153,6 @@ Choose a topic to play its video,选择一个主题播放教程视频
 Choose an item to continue,选择一项继续
 Choose document menu,选择单据菜单
 Choose the company in Express,请在 Express 中选择公司
-Choose the matching record,选择对应档案
 Chosen before and remembered,上次选过并记住
 Claim,抵扣
 Claiming a push job requires a connection,领取推送任务时必须指定连接
@@ -963,7 +962,6 @@ This Operator's Own DMS Credentials,该操作员的 DMS 凭据
 "This account has no identity binding, so it cannot change its own password; contact an admin",当前账号未绑定身份，无法自行修改密码，请联系管理员
 This account set,此账套
 This account set has several warehouses. Select the warehouse for this line.,此账套有多个仓库，请选择这一行商品的仓库。
-This account set uses departments. Select the department for this batch.,此账套设有部门，请选择此批单据记入的部门。
 This action is not supported on this site,本站不支持此操作
 This advisor is no longer in the current DMS list. Please select again.,该顾问已不在当前 DMS 名册中，请重新选择。
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",应用内置的浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
@@ -1165,7 +1163,6 @@ choice.ask.supplier,选择供应商
 choice.ctx.customer,客户
 choice.ctx.supplier,供应商
 choice.manyTitle,这张票有 {0} 项需要选择
-choice.matchTitle,选择对应档案
 choice.scope.batch,本次提交
 choice.scope.book,此账套
 choice.scope.customer,此客户
@@ -1177,7 +1174,6 @@ choice.why.account_revenue,此账套还没有记过收入科目，请选择销�
 choice.why.customer_branch,此税号的客户档案分店号与票面不同，请选择对应档案或新建。
 choice.why.customer_several,此税号在账套里有多个客户档案，请选择这张票对应的档案。
 choice.why.customer_similar,账套里有名称相近的客户档案，请确认是否同一家，或新建。
-choice.why.department,此账套设有部门，请选择此批单据记入的部门。
 choice.why.detail,票面明细与合计对不上，请选择只记金额或不入账。
 choice.why.erp_intake,ERP 里没有与票面品名对应的物料，请选择对应物料、新建或只记账。
 choice.why.erp_item,账套里没有与票面品名对应的物料，请选择对应物料或新建。

@@ -153,7 +153,6 @@ Choose a topic to play its video,Choose a topic to play its video
 Choose an item to continue,Choose an item to continue
 Choose document menu,Choose document menu
 Choose the company in Express,Choose the company in Express
-Choose the matching record,Choose the matching record
 Chosen before and remembered,Chosen before and remembered
 Claim,Claim
 Claiming a push job requires a connection,Claiming a push job requires a connection
@@ -961,7 +960,6 @@ This Operator's Own DMS Credentials,This Operator's Own DMS Credentials
 "This account has no identity binding, so it cannot change its own password; contact an admin","This account has no identity binding, so it cannot change its own password; contact an admin"
 This account set,This account set
 This account set has several warehouses. Select the warehouse for this line.,This account set has several warehouses. Select the warehouse for this line.
-This account set uses departments. Select the department for this batch.,This account set uses departments. Select the department for this batch.
 This action is not supported on this site,This action is not supported on this site
 This advisor is no longer in the current DMS list. Please select again.,This advisor is no longer in the current DMS list. Please select again.
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.","This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code."
@@ -1163,7 +1161,6 @@ choice.ask.supplier,Select supplier
 choice.ctx.customer,Customer
 choice.ctx.supplier,Supplier
 choice.manyTitle,This document has {0} items to select
-choice.matchTitle,Choose the matching record
 choice.scope.batch,This submission
 choice.scope.book,This account set
 choice.scope.customer,This customer
@@ -1175,7 +1172,6 @@ choice.why.account_revenue,No revenue account has been set for this account set.
 choice.why.customer_branch,The customer records with this tax ID have a different branch from the document. Select one or create one.
 choice.why.customer_several,This tax ID has several customer records. Select the one for this document.
 choice.why.customer_similar,"A customer with a similar name exists. Confirm it is the same one, or create a new one."
-choice.why.department,This account set uses departments. Select the department for this batch.
 choice.why.detail,"The lines on the document do not add up to the total. Select record the amount only, or do not record."
 choice.why.erp_intake,"No item in ERP matches the name on the document. Select an item, create one, or record the amount only."
 choice.why.erp_item,No item in this account set matches the name on the document. Select an item or create one.
