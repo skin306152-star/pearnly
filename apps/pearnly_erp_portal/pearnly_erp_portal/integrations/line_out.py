@@ -83,20 +83,12 @@ def reply(reply_token, messages, question=True) -> bool:
 
 
 def reply_or_push(to, messages, reply_token="", **kwargs) -> bool:
-    """先回复后推送；重带那道题后超过 5 条的，余下的推送。"""
-    messages = _with_question(to, messages)
-    sent = line.reply_or_push(to, messages[:REPLY_MAX], reply_token, **kwargs)
-    for start in range(REPLY_MAX, len(messages), REPLY_MAX):
-        line.push(to, messages[start:start + REPLY_MAX])
-    return sent
+    """先回复后推送；重带那道题后超过 5 条的，共用层每 5 条一次请求（`pearnly_core.line`，令牌给第一次）。"""
+    return line.reply_or_push(to, _with_question(to, messages), reply_token, **kwargs)
 
 
 def push(to, messages, **kwargs) -> bool:
-    messages = _with_question(to, messages)
-    sent = line.push(to, messages[:REPLY_MAX], **kwargs)
-    for start in range(REPLY_MAX, len(messages), REPLY_MAX):
-        line.push(to, messages[start:start + REPLY_MAX])
-    return sent
+    return line.push(to, _with_question(to, messages), **kwargs)
 
 
 __all__ = ["ITEMS", "PRECHECK", "REPLY_MAX", "STATE", "USER", "push", "receiving", "reply", "reply_or_push"]

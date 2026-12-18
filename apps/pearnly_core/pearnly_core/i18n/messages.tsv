@@ -1223,3 +1223,5 @@ Choose a topic to play its video	选择一个主题播放教程视频	เลื�
 No department	不记部门	ไม่ระบุแผนก	部門なし	guide.option.department.__none__
 Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
 Connect Local Express	连接本地 Express	เชื่อมต่อ Express ในเครื่อง	ローカル Express に接続	company.connect.connectLocal
+{0} more documents	还有 {0} 张	เหลืออีก {0} ฉบับ	残り {0} 件	line.queue.more
+Continue	继续	ดำเนินการต่อ	続ける	

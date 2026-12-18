@@ -24,6 +24,7 @@ sys.path.insert(0, str(root / "apps" / "pearnly_cowork"))
 sys.path.insert(0, str(root / "apps" / "pearnly_core"))
 
 from pearnly_core.write_precheck import contracts as c  # noqa: E402
+from pearnly_core.line_ui import more as line_more  # noqa: E402
 from pearnly_core.write_precheck import line_ask  # noqa: E402
 from pearnly_cowork.line import ask, cards, flow, handlers, items, save  # noqa: E402
 
@@ -91,7 +92,7 @@ class Backend:
 
 class LineAskTest(unittest.TestCase):
     def setUp(self):
-        self.store, self.sent, self.dropped, self.saved = {}, [], [], []
+        self.store, self.sent, self.dropped, self.saved, self.tokens = {}, [], [], [], []
         self.backend = Backend({})
         self.rows = {}  # 按行追问：每张票推送侧给的行
         self.company = "CO-1"
@@ -110,6 +111,7 @@ class LineAskTest(unittest.TestCase):
             mock.patch.object(flow.line_session, "set_session", side_effect=set_session),
             mock.patch.object(ask, "_", side_effect=lambda text, *a, **k: text),
             mock.patch.object(items, "_", side_effect=lambda text, *a, **k: text),
+            mock.patch.object(line_more, "_", side_effect=lambda text, *a, **k: text),
             mock.patch.object(items, "_side", side_effect=lambda name: getattr(side, name)),
             mock.patch.object(line_ask, "_default", return_value=self.backend),
             mock.patch("pearnly_cowork.assistant.precheck_source.line_ticket",
@@ -121,8 +123,10 @@ class LineAskTest(unittest.TestCase):
                 {"type": "flex", "card": name, "answered": list((answered or {}).get(name) or ()),
                  **({"save": False} if name in (held or ()) else {})} for name in records]),
             mock.patch.object(save, "drop", side_effect=self.dropped.append),
-            mock.patch.object(ask.line, "reply_or_push", side_effect=lambda to, messages, token="": self.sent.append(messages)),
-            mock.patch.object(ask.line, "push", side_effect=lambda to, messages: self.sent.append(messages)),
+            mock.patch.object(ask.line, "reply_or_push",
+                              side_effect=lambda to, messages, token="": self.sent.append(messages) or self.tokens.append(token)),
+            # 出卡前提问与出卡一律用回复令牌（12-18：一次放不下的翻页，不推送）
+            mock.patch.object(ask.line, "push", side_effect=AssertionError("no paid push")),
         ]
         for patch in patches:
             patch.start()
@@ -510,9 +514,87 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([m["card"] for m in self.arrive("H2")], ["H2"])  # 其余照常带「保存」
         self.assertNotIn("save", self.cards_sent()[-1])
 
-    def test_more_than_five_messages_reply_five_and_push_the_rest(self):
-        self.arrive(*[f"H{index}" for index in range(7)])
-        self.assertEqual([len(batch) for batch in self.sent], [5, 2])
+    # ── 一次回复放不下：「还有 N 张」+【继续】（12-18，不推送） ──
+
+    def more_data(self, message=None):
+        return (message or self.last())["quickReply"]["items"][0]["action"]["data"]
+
+    def replied_within_five(self):
+        """每次都经回复令牌发、每次不超过 5 条（LINE 一次回复的上限）；推送已在 setUp 里禁掉。"""
+        self.assertTrue(all(self.tokens), self.tokens)
+        self.assertTrue(all(len(batch) <= 5 for batch in self.sent), [len(batch) for batch in self.sent])
+
+    def test_seven_cards_come_out_page_by_page_on_continue_without_push(self):
+        """一个 PDF 识别出 7 张没有题的票：第一页 3 张卡 + 「还有 4 张」【继续】，点了用那次的令牌出下一页，直到出完；全程不推送。"""
+        names = [f"H{index}" for index in range(1, 8)]
+        first = self.arrive(*names)
+        self.assertEqual([m.get("card") for m in first[:3]], ["H1", "H2", "H3"])
+        self.assertEqual(first[3]["text"], "{0} more documents".format(4))
+        self.assertEqual(self.labels(first[3]), ["Continue"])
+        self.assertEqual(self.more_data(first[3]), "a=cowork_item&v=more&n=4")
+        self.assertEqual(len(first), 4)
+        self.tap("Continue")
+        self.assertEqual([m.get("card") for m in self.sent[-1][:3]], ["H4", "H5", "H6"])
+        self.assertEqual(self.more_data(), "a=cowork_item&v=more&n=1")  # 每页的数据不同：连点判定不会把下一页当成重复点击
+        self.tap("Continue")
+        self.assertEqual(self.sent[-1], [{"type": "flex", "card": "H7", "answered": []}])  # 出完了：不再有「还有」
+        self.assertEqual([m["card"] for m in self.cards_sent()], names)
+        self.assertEqual(self.payload()["tickets"]["queue"], [])
+        self.replied_within_five()
+        ask.step("U1", "a=cowork_item&v=more&n=1", "tok")  # 已放完再点旧的【继续】
+        self.assertEqual(self.last(), {"type": "text", "text": "This option is no longer current"})
+
+    def test_a_question_keeps_its_buttons_on_the_last_message_and_the_rest_wait(self):
+        """有题的那张停在题上、题是最后一条，不出【继续】（快捷回复只挂最后一条）；答完接着翻页出排着的。这时点旧的【继续】回已失效、
+        重带这道题，不出卡。"""
+        self.backend.docs = {"H5": [PAY]}
+        first = self.arrive(*[f"H{index}" for index in range(1, 8)])
+        self.assertEqual(self.more_data(first[-1]), "a=cowork_item&v=more&n=4")
+        self.tap("Continue")
+        self.assertEqual(self.sent[-1][0]["card"], "H4")
+        self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H5", "Payment"])
+        self.assertNotIn("Continue", self.labels())
+        cards_before = len(self.cards_sent())
+        ask.step("U1", self.more_data(first[-1]), "tok")  # 旧的【继续】
+        self.assertEqual(self.sent[-1][0], {"type": "text", "text": "This option is no longer current"})
+        self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H5", "Payment"])  # 题的按钮仍在最后一条
+        self.assertEqual(len(self.cards_sent()), cards_before)
+        self.tap("Cash")
+        self.assertEqual([m.get("card") for m in self.sent[-1][:3]], ["H5", "H6", "H7"])
+        self.assertEqual(len(self.sent[-1]), 3)
+        self.replied_within_five()
+
+    def test_a_reason_and_a_card_per_document_still_fit_one_reply(self):
+        """一张出两条（写不进又没得选：先一句原因、再不带「保存」的卡）：每页按两条预留，仍不超过 5 条。"""
+        self.held = {f"H{index}" for index in range(1, 8)}
+        self.backend.docs = {f"H{index}": [PAY] for index in range(1, 8)}
+        self.backend.memory[(PAY["kind"], PAY["subject"])] = "cash"  # 记住了：不再问，直接出（原因 + 卡）
+        self.arrive(*[f"H{index}" for index in range(1, 8)])
+        while self.last().get("quickReply") and "Continue" in self.labels():
+            self.tap("Continue")
+        self.assertEqual(len(self.cards_sent()), 7)
+        self.replied_within_five()
+
+    def test_recognize_only_pages_too(self):
+        """「仅识别」一次 7 张：同样翻页，不推送、不问题。"""
+        self.backend.docs = {"H1": [BOOK]}
+        first = self.arrive(*[f"H{index}" for index in range(1, 8)], push=False)
+        self.assertEqual(self.more_data(first[-1]), "a=cowork_item&v=more&n=4")
+        self.tap("Continue")
+        self.tap("Continue")
+        self.assertEqual([m["card"] for m in self.cards_sent()], [f"H{index}" for index in range(1, 8)])
+        self.assertEqual(self.backend.records, [])
+        self.replied_within_five()
+
+    def test_continue_after_the_session_expired_is_stale_without_cards(self):
+        first = self.arrive(*[f"H{index}" for index in range(1, 8)])
+        self.store.clear()  # 30 分钟过期
+        ask.step("U1", self.more_data(first[-1]), "tok")
+        self.assertEqual(self.sent[-1], [{"type": "text", "text": "This option is no longer current"}])
+        self.assertEqual(len(self.cards_sent()), 3)
+
+    def test_the_continue_button_reaches_the_asker(self):
+        self.assertTrue(ask.is_step("a=cowork_item&v=more&n=4"))
 
     # ── 入口与依赖 ──
 

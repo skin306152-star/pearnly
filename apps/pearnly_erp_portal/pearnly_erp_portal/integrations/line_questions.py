@@ -24,7 +24,7 @@ docs/work/2026-11-19-line-ask-all-before-card-评估.md 第 1、3、4、7 节）
 - 要人处理的等待（电脑没开、要更新 CC 桌面版、读失败、没有能写的电脑）：卡前先说那句原因，卡上「保存」照留（ERP 单据保存即入账，
   Express 那边电脑好了自己补写，12-03 B 下半截）。
 
-一次回复最多 5 条（LINE），多的用推送（:func:`send`）。
+一次回复最多 5 条（LINE）：排着的卡一次放不下时翻页（「还有 N 张」+【继续】，:func:`_more`），不推送。
 """
 import json
 import time
@@ -55,7 +55,7 @@ def is_step(data) -> bool:
 
 
 def send(line_user_id, messages, reply_token=""):
-    """一次回复最多 5 条：第一批用回复令牌，其余推送（`line_out`：末尾不是题时重带在问的那道题）。"""
+    """回给这个人（`line_out`：末尾不是题时重带在问的那道题）；出卡已按一次回复 5 条翻页，超出的兜底由共用层拆开发。"""
     if messages:
         line_out.reply_or_push(line_user_id, messages, reply_token)
 
@@ -308,21 +308,21 @@ def open_question(line_user_id):
     return line_ask._render(batch, backend)
 
 
-# 一次回复最多 5 条（LINE）：排着的卡放到第 4 条就停，第 5 条是「还有 N 张」+【继续】，点了用那次的回复令牌放下一批——
-# 不走收费推送（11-30 副本：答题期间排队 ≥ 6 张，答完一次放出超过 5 张卡，多出 1 次 push；主会话 12-03 定这个做法）
-BATCH = line_out.REPLY_MAX - 1
+# 一次回复最多 5 条（LINE）：排着的卡放到这一页放不下就停，最后一条是「还有 N 张」+【继续】，点了用那次的回复令牌放下一批——
+# 不走收费推送（11-30 副本：答题期间排队 ≥ 6 张，答完一次放出超过 5 张卡，多出 1 次 push；主会话 12-03 定这个做法）。
+# 翻页本身是共用件 `pearnly_core.line_ui.more`（12-18 Cowork 接同一份）。一张票最多出 2 条（先一句原因再卡，:func:`cards_of`）：
+# 起下一张前按 2 条预留，原来按 1 条算、碰上「电脑没开」这类原因时一页会到 6 条、多出的退成推送（12-18 同类核对）。
+CARD_MOST = 2
 
 
 def _more(count) -> dict:
     """「还有 N 张」+ 快捷回复【继续】（`line_items.answer` 的 ``v=more`` 接住，`more`）。"""
     from urllib.parse import urlencode
 
-    label = _("Continue")[:20]
-    return {"type": "text", "text": _("erp.line.queue.more").format(count),
-            "quickReply": {"items": [{"type": "action", "action": {
-                "type": "postback", "label": label, "displayText": label,
-                # n：还剩几张，每批的【继续】数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane` 连点一节）
-                "data": urlencode({"a": line_items.ACTION, "v": line_items.MORE, "n": count})}}]}}
+    from pearnly_core.line_ui import more as line_more
+
+    # n：还剩几张，每批的【继续】数据不同——同一份数据 3 秒内再点会被共用层当成连点（`line_lane` 连点一节）
+    return line_more.message(count, urlencode({"a": line_items.ACTION, "v": line_items.MORE, "n": count}))
 
 
 def more(line_user_id, reply_token):
@@ -341,12 +341,14 @@ def more(line_user_id, reply_token):
 
 
 def _drive(payload, messages=()) -> list:
-    """没有在问的：排着的下一张开始（先物料与仓库，再写前判定，没有题就出卡），直到有一张在问或排空；一次回复放不下的停在第
-    :data:`BATCH` 条，后面接「还有 N 张」（:func:`_more`）。"""
+    """没有在问的：排着的下一张开始（先物料与仓库，再写前判定，没有题就出卡），直到有一张在问或排空；一次回复放不下的停在
+    这一页放不下的地方（共用 `line_ui.more.full`，每张按 :data:`CARD_MOST` 条预留），后面接「还有 N 张」（:func:`_more`）。"""
+    from pearnly_core.line_ui import more as line_more
+
     messages = list(messages)
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     while not _busy(payload) and payload.get(WAITING):
-        if len(messages) >= BATCH:
+        if line_more.full(messages, CARD_MOST):
             messages.append(_more(len(payload[WAITING])))
             return messages
         doc = _ready(payload[WAITING].pop(0))  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
