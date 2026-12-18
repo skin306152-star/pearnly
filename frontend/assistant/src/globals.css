@@ -2118,7 +2118,8 @@
     animation: cc-spin var(--cc-spin-dur) var(--cc-spin-ease) infinite;
   }
   /* 状态点（设置里 CC 桌面版的连接状态）：8 的圆点 + 同色的字，颜色按 data-status 取状态变量 */
-  .cc-status-line { display: inline-flex; align-items: center; gap: var(--cc-space-6); }
+  /* 状态词（已连接、离线……）不折行、不被挤窄：窗口很窄时让旁边的站点名 / 电脑名截断（Marquee），不把状态挤成逐字竖排（真机 B 12-18，约 400 宽） */
+  .cc-status-line { display: inline-flex; flex-shrink: 0; align-items: center; gap: var(--cc-space-6); white-space: nowrap; }
   .cc-status-dot { display: inline-block; flex-shrink: 0; width: var(--cc-status-dot); height: var(--cc-status-dot); border-radius: var(--cc-radius-full); background: currentColor; }
   .cc-status-line[data-status="online"] { color: var(--cc-status-online); }
   .cc-status-line[data-status="processing"] { color: var(--cc-status-processing); }
