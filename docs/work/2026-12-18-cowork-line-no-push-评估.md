@@ -161,3 +161,18 @@
 - ② 拆推收进 `line.py` 一处（`_in_chunks`，`flush` 同口径），ERP `line_out`、Cowork `ask.send` 的循环删掉；定义处注明这处兜底仍是推送、后两种情形做完时一并去掉。
 - ③ 不写死张数：共用 `line_ui.more.fill` 按每张这次真实出的条数装，给「还有 N 张」留一条，装到放不下为止；装不下的那一张的消息整张留到下一页最前面（ERP 会话 `intake_carry`、Cowork 会话 `tickets.carry`）。都只有 1 条的票一页 4 张（ERP 现状不变）。
   §6 表里「Cowork 一页 3 张」「每张按 2 条预留」作废，以本节为准。
+
+## 16. 真机记录（12-18）
+
+真机窗口 device-a2；testcowork / testerp 实验栈（测试机 1）`live` 到 d60a93ff5；三星 SM-A146P；样票 NP-6912-1801…1807（7 页 PDF）、NP-6912-1901…1912（12 页 PDF）。两站 `line.usage()` 在 live 后从空开始，全程结束 Cowork reply_ok 21、ERP reply_ok 10，push_ok 都没有出现。【继续】是快捷回复，LINE 客户端点一次即收起、新消息到达后旧的不再显示，所以「3 秒内连点【继续】」「题停着时点旧【继续】」「30 分钟后点旧【继续】」三步真机造不出，由单测覆盖。
+
+真机记录 | cowork.line.postback.precheck | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · Cowork-test | 通过 | 识别后导出 · 进项：7 页 → 4 张卡 +「还有 3 张」【继续】→ 继续出 1805–1807、无【继续】；12 页 → 4 + 还有 8 → 4 + 还有 4 → 4、无【继续】、每张只出一次。本地 Express · 69EXP NLT 测试套：7 页时 1801 停在新物料题（题在最后、按钮可点、无【继续】），答完记费用 → 科目 → 服务税口径 → 付款方式先出 1801 卡，1802 接着停在它自己的题上。连点 / 旧【继续】三步真机造不出（快捷回复点一次即收起）
+真机记录 | cowork.line.postback.cowork_save | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · Cowork-test | 没测到：本次只到出卡，没点「保存」（同时段办公室 Express 服务器断开，不写账） | —
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · Cowork-test | 没测到：本次没点卡上「取消」 | —
+真机记录 | erp.line.postback.erp_item | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · ERP-TEST | 通过 | 采购录入 · 上传识别 · NLT · 按票面识别 · 未付，发 12 页 PDF：1901 停在新物料题（全部只记账 / 全部新建并入库 / 逐项选择 / 取消，题在最后、无【继续】）；答「全部只记账」后接着出科目题
+真机记录 | erp.line.postback.precheck | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · ERP-TEST | 通过 | 同上一行：科目 → 服务税口径答完先出 1901 卡，1902 接着停在它自己的新物料题上（题在最后、无【继续】）。ERP 纯翻页（4 张 +「还有 N 张」）没走到：样票每张都有题
+真机记录 | erp.line.postback.erp_save | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · ERP-TEST | 没测到：本次只到出卡，没点「保存」 | —
+真机记录 | erp.line.postback.erp_cancel | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · ERP-TEST | 没测到：本次没点卡上「取消」 | —
+真机记录 | erp.line.menu.manual | 2026-12-18 | d60a93ff5 | 三星 SM-A146P · ERP-TEST | 没测到：本次没走「使用手册」菜单 | —
+真机记录 | dms.line.menu.manual | 2026-12-18 | d60a93ff5 | 三星 SM-A146P | 没测到：本次没起 DMS 实验栈 | —
+真机记录 | dms.line.stock-report | 2026-12-18 | d60a93ff5 | 三星 SM-A146P | 没测到：本次没起 DMS 实验栈 | —
