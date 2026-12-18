@@ -247,6 +247,14 @@ entries = ["erp.line.chat", "cowork.line.chat", "dms.line.chat", "erp.line.colle
 not_entries = { "apps/pearnly_core/pearnly_core/line.py" = "发送出口本身：令牌用不了、不在推送例外里时转进待取箱，【查看结果】在产品处理器之前接；入口即 line-outbox 的 entries", "apps/pearnly_core/pearnly_core/line_ui/receipt.py" = "等结果回执：结果回不了（兜底已回过）时进待取箱、慢动作登记「在做」；入口见 line-receipt 的 entries" }
 
 [[part]]
+id = "line-pick"
+name = "LINE「选一个」的出题与打字结果（≤12 个列按钮、超过 12 个两行请打字查找、打字后「找到 N 个」+ 前 12 个；12 这个上限只在这里定义；ERP、Cowork 上传前的公司 / 账套 / 部门 / 对方、识别后的存货 / 物料 / 仓、收款各步、共用出题器，用户 12-18）"
+paths = ["apps/pearnly_core/pearnly_core/line_ui/pick.py"]
+markers = ["pearnly_core.line_ui import pick", "line_ui.pick", "import held_files, pick"]
+search = ["apps/**/*.py"]
+entries = ["erp.line.chat", "cowork.line.chat", "cowork.line.item-questions", "erp.line.item-questions", "erp.line.collection", "erp.line.precheck-questions", "cowork.line.precheck-questions"]
+
+[[part]]
 id = "line-receipt"
 name = "LINE 等结果的回执（先三个点，结果落库时用这次的回复令牌回结果，等不到回兜底；ERP、Cowork 的 LINE 保存 / 收款 / 正在读取，用户 11-22；DMS 的识别、查重、写入、订车、查询读取，11-23）"
 paths = ["apps/pearnly_core/pearnly_core/line_ui/receipt.py"]
@@ -1529,7 +1537,7 @@ where = "LINE 识别后、出卡之前把要人定的题问完（11-19，line.as
 steps = "「发单据进 ERP」选 Express 测试账套 → 拍一张有新物料、要选对方 / 科目、存货科目组没选的票；答到一半再拍一张；一张题里点取消；选「仅识别」拍一张；没有题的票拍一张"
 expect = "先问新物料，再一题一题问（推荐项第一个，没点不往下走；对方 / 存货 / 科目打名称或编码找）；问完才出卡、卡上列答过的结果，点保存直接推送；答题中的新票排在后面、答案不串到别的票；取消回已取消、票删掉；仅识别与没题的票直接出卡；同一份判定与记答同 CC 卡片（下次同一项不再问）"
 check = "manual"
-files = ["apps/pearnly_cowork/pearnly_cowork/line/ask.py", "apps/pearnly_cowork/pearnly_cowork/line/intake.py", "apps/pearnly_cowork/pearnly_cowork/line/items.py", "apps/pearnly_cowork/pearnly_cowork/line/cards.py", "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py"]
+files = ["apps/pearnly_core/pearnly_core/write_precheck/line_ask.py", "apps/pearnly_cowork/pearnly_cowork/line/ask.py", "apps/pearnly_cowork/pearnly_cowork/line/intake.py", "apps/pearnly_cowork/pearnly_cowork/line/items.py", "apps/pearnly_cowork/pearnly_cowork/line/cards.py", "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py"]
 
 [[entry]]
 id = "erp.line.item-questions"
@@ -1547,7 +1555,7 @@ where = "LINE 识别后出卡前问完要人定的题（用户 11-19：物料、
 steps = "接 Express 的测试公司：富菜单「ซื้อ」→ 上传一张有新物料、会要人选 Express 项（新供应商 / 存货 / 运费科目 / 小票税额）的票 → 先答物料与仓库，再答 Express 的题（推荐排第一个按钮；打字搜索；打一句别的）→ 最后才来卡片 → 「บันทึก」；题答到一半再发一张新票；在题上点「取消」；没接 Express 的公司、MR.ERP 测试公司各走一遍；销售「ขาย」同走一遍；发卡前的旧卡（题没答完）点「บันทึก」"
 expect = "没有题的票直接出卡；有题的问完才出卡、卡在最后；推荐没点不往下走；答错回原因重问；取消 = 这张作废、不出卡；答题中的新票排队并回「排队中」、答案不串到别的票；有题在等答时 ERP 回的任何消息（另一张卡的保存 / 取消、原因、排队）末尾都重带那道题、按钮能点；答过的按公司记住、下次同一项不再问；保存后写账不再停下要人选；旧卡题没答完点保存不入账、回原因 + 「แก้ไข」；CC 开始前卡片、代录开始卡、网页待处理照常（同一份判定）"
 check = "manual"
-files = ["apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_out.py"]
+files = ["apps/pearnly_core/pearnly_core/write_precheck/line_ask.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/handlers.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_out.py"]
 
 [[entry]]
 id = "erp.trade.line-stock"
