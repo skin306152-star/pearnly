@@ -533,7 +533,11 @@ class SalesServiceVat(unittest.TestCase):
         self.assertEqual([o["code"] for o in item["options"]], ["accrual", "cash_basis"])
 
     def test_one_way_history_decides(self):
-        self.assertNotIn("service_vat", kinds(resolve(self.fields(), "sales", config=self.config("2", "2"), guided=True)))
+        result = resolve(self.fields(), "sales", config=self.config("2", "2", "0"), guided=True)
+        self.assertNotIn("service_vat", kinds(result))
+        # 定下的口径要上载荷（CC 桌面版销项不自己读历史，不带就写 1）；非引导入口同样照历史写
+        self.assertEqual(result["applied"]["service_vat"], "2")
+        self.assertEqual(resolve(self.fields(), "sales", config=self.config("1"))["applied"]["service_vat"], "1")
 
     def test_remembered_is_applied(self):
         result = resolve(self.fields(), "sales", config=self.config("1", "2"), guided=True, book="T9",
@@ -549,6 +553,15 @@ class SalesServiceVat(unittest.TestCase):
 
     def test_not_guided_is_not_asked(self):
         self.assertNotIn("service_vat", kinds(resolve(self.fields(), "sales", config=self.config("1", "2"))))
+
+    def test_the_history_survives_the_report_sanitizer(self):
+        # 12-18：服务端净化客户档（`report_rules.CUSTOMER_KEYS`，ERP `express.facts` / Cowork `connections.reports` 都走它）
+        # 原来丢掉 srv，上面几条直接塞配置测不到；这里从 CC 报的原样行走一遍净化再判
+        from pearnly_core.cc_desktop.wire import report_rules
+        raw = [{"code": "C1", "name": "c1", "tax_id": "", "srv": "1"}, {"code": "C2", "name": "c2", "srv": "2"}]
+        config = {"reported_customers": report_rules.sanitize_catalog(raw, report_rules.CUSTOMER_KEYS)}
+        self.assertEqual([row.get("srv") for row in config["reported_customers"]], ["1", "2"])
+        self.assertIn("service_vat", kinds(resolve(self.fields(), "sales", config=config, guided=True, book="T9")))
 
 
 class SalesServiceVatPayload(unittest.TestCase):

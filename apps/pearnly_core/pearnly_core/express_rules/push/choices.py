@@ -902,7 +902,7 @@ def sales_service_vat_subject(book: str = "") -> str:
 
 def _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book) -> None:
     """赊销带服务品（或没有明细）、有税时的销项税口径（Express ARTRN.SRV_VATTYP；引导模式）：记过的照用；这本账套的销项历史
-    （客户档读回的口径串并集）一贯一种就不问；两种都有才问一次。客户档没带口径串（CC 桌面版还没报）不问。现销、没税、只有库存品的不问。"""
+    （客户档读回的口径串并集）一贯一种就照它写、不问；两种都有、或读过都没有历史，才问一次（引导模式）。客户档没带口径串（CC 桌面版还没报）不问。现销、没税、只有库存品的不问。"""
     items = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     has_vat = (_money(fields.get("vat")) or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)
     paid = explicit == "cash" or applied.get("payment") == "cash" or payment_verdict(fields)[0] is True
@@ -919,7 +919,13 @@ def _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, us
     if not rows:
         return
     book_verdict = service_vat.book_verdict(row.get("srv") for row in rows)
-    if service_vat.basis(has_vat=True, cash=False, service=True, book=book_verdict) is None:
+    decided = service_vat.basis(has_vat=True, cash=False, service=True, book=book_verdict)
+    if decided in service_vat.VALUES:
+        # 历史一贯一种：照它写（12-18 起客户档的 srv 才真正到服务端）。CC 桌面版销项只认载荷上的口径、不自己读历史，
+        # 不带就写死 1——一贯收付实现的账套会被写成权责发生
+        applied[service_vat.KIND] = decided
+        return
+    if decided is None:
         # ``history``：这本账套客户档的口径串并集（写账前置判定按它预选，`write_precheck.preselect.propose`）
         needed.append({"kind": service_vat.KIND, "subject": subject, "label": "", "history": book_verdict,
                        "options": [{"code": code} for code in service_vat.OPTIONS], "current": ""})

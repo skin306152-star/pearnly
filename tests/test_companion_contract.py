@@ -1950,6 +1950,10 @@ class ServiceVatBasis(unittest.TestCase):
         self.assertIn('"srv"', (COMPANION / "catalog_probe.py").read_text(encoding="utf-8"))
         self.assertIn('"srv"', (COMPANION / "express_masters.py").read_text(encoding="utf-8"))
         self.assertIn("srv", module_constants(WIRE / "report_rules.py")["SUPPLIER_KEYS"])
+        # 客户主档同样带 srv（销项口径，`service_vat.customer_report`）：净化时留下（12-18 前漏了，销项判定拿不到历史）
+        self.assertIn("customer_report", (COMPANION / "catalog_probe.py").read_text(encoding="utf-8"))
+        self.assertIn("customer_report", (COMPANION / "express_masters.py").read_text(encoding="utf-8"))
+        self.assertIn("srv", module_constants(WIRE / "report_rules.py")["CUSTOMER_KEYS"])
 
 
 
