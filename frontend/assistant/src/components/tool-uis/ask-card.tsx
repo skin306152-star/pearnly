@@ -56,7 +56,7 @@ import {
   resultFrom,
   shownLabel,
   shownQuestions,
-  toggle,
+  isPicked, toggle,
   toggleOther,
 } from "./ask-shared";
 import type { CardPhase } from "./card-phase";
@@ -181,9 +181,9 @@ export const AskCard: FC<{
   // 人刚刚点过（按下鼠标 / 触屏、按数字键）：方向键在单选项间移动也会选中，那不算点，不翻页
   const touched = useRef(0);
   const touch = () => { touched.current = Date.now(); };
-  const pickAndGo = (label: string) => {
+  const pickAndGo = (label: string, index: number) => {
     if (q.multiSelect || last || busy || Date.now() - touched.current > PICK_MS) return;
-    const next = states.map((s, i) => (i === at ? toggle(q, s, label) : s));
+    const next = states.map((s, i) => (i === at ? toggle(q, s, label, index) : s));
     setStates(next);
     forward(next);
   };
@@ -275,10 +275,10 @@ export const AskCard: FC<{
             )}
             {shownText(q.subtitle) && <QuestionnaireDescription><PlainText value={q.subtitle} /></QuestionnaireDescription>}
             <QuestionnaireChoices aria-label={shownText(q.question)}>
-              {q.options.map((o) => (
-                <QuestionnaireChoice key={o.label} value={o.value ?? o.label} checked={state.labels.includes(o.label)} data-slot="cc-askq-option"
-                  disabled={busy} onChange={() => set(toggle(q, state, o.label))} onPointerDown={touch}
-                  onClick={() => { if (!o.entry && !o.check) pickAndGo(o.label); }}>
+              {q.options.map((o, n) => (
+                <QuestionnaireChoice key={n} value={o.value ?? o.label} checked={isPicked(state, n, o.label)} data-slot="cc-askq-option"
+                  disabled={busy} onChange={() => set(toggle(q, state, o.label, n))} onPointerDown={touch}
+                  onClick={() => { if (!o.entry && !o.check) pickAndGo(o.label, n); }}>
                   <span className="flex flex-wrap items-center gap-(--cc-space-8)">
                     <span className="cc-askq-label">{shownLabel(shownText(o.label))}</span>
                     {(isRecommended(o) || o.hint) && <Badge variant="secondary">{guide.recommended}</Badge>}
@@ -300,7 +300,7 @@ export const AskCard: FC<{
                   onChange={(e) => set({ ...state, entries: { ...state.entries, [o.label]: e.target.value } })} />
               </div>
             ))}
-            {q.options.map((o, i) => o.check && state.labels.includes(o.label) && (
+            {q.options.map((o, i) => o.check && isPicked(state, i, o.label) && (
               <div key={i} className="cc-guide-body flex items-center gap-(--cc-space-8)" data-slot="cc-askq-check">
                 <Checkbox id={`cc-askq-check-${at}-${i}`} checked={!!state.checks?.[i]} disabled={busy}
                   onCheckedChange={(value) => set({ ...state, checks: { ...state.checks, [i]: value === true } })} />

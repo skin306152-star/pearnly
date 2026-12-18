@@ -54,6 +54,7 @@ export type AskInput = { questions: AskQuestion[] };
 
 /** 一题此刻的答：选了的 label（单选至多一个）；other：选了「其他」时打的字或选的值（null = 没选「其他」）；skipped：点了「跳过」。 */
 export type AskState = { labels: string[]; other: string | null; otherCode?: string; skipped?: boolean;
+  /** 点中的是第几个选项（选中态与交回按它，不按字；12-18 真机 B：同名两项点第 2 项记成第 1 项） */ picks?: number[];
   /** 带 entry 的选项填的数（按选项 label 记） */ entries?: Record<string, string>;
   /** 带 check 的选项勾没勾：按选项在本题 options 里的序号记（同选中按序号，不按显示文字：同名两项不串，12-18） */
   checks?: Record<number, boolean> };
@@ -61,7 +62,9 @@ export type AskState = { labels: string[]; other: string | null; otherCode?: str
  *  存答案用，不交给模型）；skipped：跳过（含没答的）。 */
 export type AskAnswer = { header: string; question: string; labels: string[]; other?: string; code?: string; skipped?: true; not_asked?: true;
   entries?: Record<string, string>;
-  /** 带 check 的选项勾没勾：按选项的键（``value``，没有键的按序号）交回，文字只给人看（12-18） */ checks?: Record<string, boolean> };
+  /** 带 check 的选项勾没勾：按选项的键（``value``，没有键的按序号）交回，文字只给人看（12-18） */ checks?: Record<string, boolean>;
+  /** 点中的选项自己的键（选项给了 value 的：页面自己出的题，编码 / 账套键）；页面按它取值，不按字反查。模型出的 ask_user 选项没有键，
+   *  不带这一项（照 labels 交回给模型） */ values?: string[] };
 export type AskResult = { answers: AskAnswer[] };
 
 /** 推荐项：服务端 / 页面标了 recommended，或模型照旧在名字后面写了「(推荐)」（四语，大小写不论；日文「おすすめ」以前认不出，审计 D-4）。
@@ -112,15 +115,23 @@ export function shownQuestions(questions: readonly AskQuestion[], states: readon
 /** 初始的答：preselect 时推荐项（第一个、带「(推荐)」）默认选中（模型提的 ask_user，同 Claude）；写账前要人定的题（引导卡、代录开始 /
  *  中途卡、待处理）preselect=false：推荐项只排第一、标「推荐」，不预选，点了才算（用户口径 11-16：钱的事不做默认勾选）。 */
 export function initialStates(questions: readonly AskQuestion[], preselect = true): AskState[] {
-  return questions.map((q) => ({ labels: preselect && isRecommended(q.options[0]) ? [q.options[0]!.label] : [], other: null }));
+  return questions.map((q) => (preselect && isRecommended(q.options[0]) ? { labels: [q.options[0]!.label], picks: [0], other: null }
+    : { labels: [], other: null }));
 }
 
+/** 这个选项此刻选中没有：记了点中的序号就按序号（同名两项各是各的），旧状态照字。 */
+export const isPicked = (state: AskState, index: number, label: string) =>
+  state.picks ? state.picks.includes(index) : state.labels.includes(label);
+
 /** 点了一个选项：单选换成它（并取消「其他」），多选加上或去掉。 */
-export function toggle(question: AskQuestion, state: AskState, label: string): AskState {
-  if (!question.multiSelect) return { labels: [label], other: null, ...(state.entries ? { entries: state.entries } : {}),
+export function toggle(question: AskQuestion, state: AskState, label: string, index?: number): AskState {
+  const at = index ?? question.options.findIndex((o) => o.label === label);
+  if (!question.multiSelect) return { labels: [label], picks: [at], other: null, ...(state.entries ? { entries: state.entries } : {}),
     ...(state.checks ? { checks: state.checks } : {}) };
-  const has = state.labels.includes(label);
-  return { ...state, skipped: false, labels: has ? state.labels.filter((l) => l !== label) : [...state.labels, label] };
+  const picks = state.picks ?? state.labels.map((l) => question.options.findIndex((o) => o.label === l));
+  const has = picks.includes(at);
+  const next = has ? picks.filter((i) => i !== at) : [...picks, at];
+  return { ...state, skipped: false, picks: next, labels: next.map((i) => question.options[i]?.label ?? "").filter(Boolean) };
 }
 
 /** 点了「其他」：单选只剩它，多选开 / 关它。 */
@@ -153,10 +164,13 @@ export function resultFrom(questions: readonly AskQuestion[], states: readonly A
       const other = (s!.other ?? "").trim();
       const code = (s!.otherCode ?? "").trim();
       const entries = Object.fromEntries(q.options.filter((o) => o.entry && s!.labels.includes(o.label)).map((o) => [o.label, (s!.entries?.[o.label] ?? "").trim()]));
-      const checks = Object.fromEntries(q.options.flatMap((o, i) => o.check && s!.labels.includes(o.label)
+      const checks = Object.fromEntries(q.options.flatMap((o, i) => o.check && isPicked(s!, i, o.label)
         ? [[o.value ?? String(i), !!s!.checks?.[i]] as const] : []));
+      // 点中项自己的键（选项给了 value 才有）：页面按它取值（`itemValue`、`guideAnswersOf`），同名两项不会对错
+      const values = (s!.picks ?? []).map((i) => q.options[i]?.value ?? "");
+      const keyed = values.length > 0 && values.every(Boolean);
       return { ...base, labels: [...s!.labels], ...(other ? { other } : {}), ...(other && code ? { code } : {}),
-        ...(Object.keys(entries).length ? { entries } : {}), ...(Object.keys(checks).length ? { checks } : {}) };
+        ...(Object.keys(entries).length ? { entries } : {}), ...(Object.keys(checks).length ? { checks } : {}), ...(keyed ? { values } : {}) };
     }),
   };
 }
@@ -310,6 +324,8 @@ export function itemQuestions(items: readonly AskItem[], company: string): AskQu
 export function itemValue(item: AskItem, question: AskQuestion, answer: AskAnswer | undefined): string {
   if (!answer || answer.skipped || answer.not_asked) return "";
   if (answer.other) return answer.code ?? answer.other;
+  // 按点中项自己的键（出题时 value 就是编码）；没带键的旧答案才按字对回（12-18 真机 B）
+  if (answer.values?.[0]) return answer.values[0];
   const at = question.options.findIndex((o) => o.label === answer.labels[0]);
   if (at < 0) return "";
   const codes: string[] = [];

@@ -149,6 +149,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server.browser";
 import { GuideCardBody, askQuestionsOf, guideAnswersOf } from "@/components/tool-uis/guide-card";
+import { initialStates, resultFrom, toggle } from "@/components/tool-uis/ask-shared";
 import { ask, guide, op, steps } from "@/i18n";
 """ + CARD + r"""
 const html = (extra: any = {}) =>
@@ -191,8 +192,11 @@ assert.deepEqual(guideAnswersOf(card, { answers: [
 // 12-18 真机 B：同名两项（两份同名账套）选项字补上区分，点第 2 项交第 2 项的编码（原来按字对回第一项）
 const twins = { ...card, questions: [{ ...card.questions[0], options: [{ code: "book-a", name: "NLT" }, { code: "book-b", name: "NLT" }] }] };
 const twinLabels = askQuestionsOf(twins)[0].options.map((o: any) => o.label);
-assert.equal(new Set(twinLabels).size, 2);
-assert.deepEqual(guideAnswersOf(twins, { answers: [{ header: "", question: "", labels: [twinLabels[1]] }] }), [{ key: "k-pay", value: "book-b" }]);
+assert.equal(new Set(twinLabels).size, 2);   // 显示上分得开（只给人看）
+// 取值按点中项自己的键：人为把两项的字弄成完全一样，点第 2 项交回的仍是第 2 项的编码
+const sameQs = askQuestionsOf(twins).map((q: any) => ({ ...q, options: q.options.map((o: any) => ({ ...o, label: "NLT" })) }));
+const second = toggle(sameQs[0], initialStates(sameQs, false)[0], "NLT", 1);
+assert.deepEqual(guideAnswersOf(twins, resultFrom(sameQs, [second])), [{ key: "k-pay", value: "book-b" }]);
 assert.deepEqual(guideAnswersOf({ ...card, questions: [{ ...card.questions[0], free: true }] },
   { answers: [{ header: "", question: "", labels: [], other: "12.50" }] }), [{ key: "k-pay", value: "12.50" }]);
 // 大列表题：带 search 的题按公司与第一张单去服务端搜，出「其他」；搜出来选的交编码，不交显示的字；没给公司照旧不出「其他」

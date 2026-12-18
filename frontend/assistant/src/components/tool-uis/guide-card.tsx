@@ -227,8 +227,11 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
     const answer = result.answers[index];
     if (!answer || answer.skipped || answer.not_asked) return;
     // 按出题时的字对回选项（同名的出题时已补上区分，`optionTexts`；12-18 真机 B：同名两份账套点第 2 项记成第 1 项）
+    // 按点中项自己的键（出题时 value 就是选项编码）取；没带键的旧答案才按字对回
     const texts = optionTexts(question);
-    const at = texts.findIndex((text) => answer.labels.includes(text));
+    const keyed = answer.values?.[0];
+    const at = keyed ? (question.options ?? []).findIndex((option) => option.code === keyed)
+      : texts.findIndex((text) => answer.labels.includes(text));
     const picked = at >= 0 ? (question.options ?? [])[at] : undefined;
     // 大列表题在「其他」里从服务端搜出来选的交编码；允许自己填的题交填的字
     // 带 entry 的选项交「码:数」（光交码服务端拒）
