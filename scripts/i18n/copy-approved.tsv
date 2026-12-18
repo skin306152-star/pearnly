@@ -348,3 +348,5 @@ pearnly_cowork:cowork.line.items.newOne	zh	新建物料	2026-12-19	docs/work/202
 pearnly_cowork:cowork.line.items.pick	zh	选已有物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
 pearnly_cowork:Choose the item	zh	选择物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
 pearnly_cowork:cowork.choice.item	zh	物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」，看过清单后「文案没问题」并同意文件夹任务默认值标签与 ERP 物料题英文两处）
+assistant:COMPANY.payCredit	zh	赊账	2026-12-18	docs/work/2026-12-17-cc-card-flow.md 第 10 节（用户 12-18 经主会话：「统一成『赊账』」）
+pearnly_cowork:cowork.choice.credit	zh	赊账	2026-12-18	docs/work/2026-12-17-cc-card-flow.md 第 10 节（用户 12-18 经主会话：「统一成『赊账』」）

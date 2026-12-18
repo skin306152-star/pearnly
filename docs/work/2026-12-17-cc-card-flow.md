@@ -272,3 +272,13 @@
 文案：新增 0、改动 0。
 
 待做：页面点源题调 peek 就地补页（动 `ask-card.tsx`，等提问重做进 main）；流程用例；A5（云端线合入后）。
+
+## 10. 文案：付款方式「赊」一侧统一成「赊账」（12-18，用户经主会话定：「统一成『赊账』」）
+
+| 位置 | 键 | 改前（中文） | 改后（中文） |
+|---|---|---|---|
+| CC 前端（待处理卡、代录卡的付款方式选项） | `assistant:COMPANY.payCredit`（代码里写 `co.payCredit`） | 赊购 | 赊账 |
+| Cowork 术语表 | `pearnly_cowork:cowork.choice.credit`（Credit purchase） | 赊购 | 赊账 |
+
+已是「赊账」、不动：共用 / Cowork / ERP 的 `Credit`（网页弹窗、LINE、引导卡选项 `guide.option.payment.credit`、复核页、「已定」栏都读它）。
+泰 / 英 / 日没有改（只改中文），各处不一致的清单报主会话问用户。
