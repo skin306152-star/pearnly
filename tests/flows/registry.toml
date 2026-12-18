@@ -2836,7 +2836,7 @@ covers = [
 
 [[flow]]
 id = "erp.cc.operator.intake.agreed"
-title = "ERP CC 代录放票、不点开始前卡片直接写入：计划复述过的预选（新建物料、现金）随开始交下，提交成 ERP 采购单、付款不按供应商记住（11-30 云端真机循环 ①）"
+title = "ERP CC 代录放票：物料题带这家的历史推荐、不预选，不答不写（undecided_items）；只答物料题、付款不点，计划复述过的付款预选（现金）随开始交下，提交成 ERP 采购单、付款不按供应商记住（11-30 云端真机循环 ①；物料题口径 12-16 / 12-17）"
 module = "scripts/flows/erp_cc_operator_intake_agreed.py"
 start = "/assistant?c={session}"
 user = "admin"
@@ -2846,6 +2846,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/preselect.py",
 ]
 
 [[flow]]
