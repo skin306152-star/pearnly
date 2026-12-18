@@ -1228,7 +1228,7 @@ class LineAnnounceTest(unittest.TestCase):
         # 任务单字段的取值与票上的同一份；建后不可改；落票读任务单（空＝部署前建的任务单，按 manual）
         doctype = root / "apps/pearnly_cowork/pearnly_cowork/pearnly_cowork/doctype/cowork_ocr_batch/cowork_ocr_batch.json"
         field = next(f for f in _json.loads(doctype.read_text())["fields"] if f["fieldname"] == "history_source")
-        self.assertEqual(set(field["options"].split("\n")), SOURCES)
+        self.assertEqual(set(field["options"].split("\n")), {"", *SOURCES})  # 空＝部署前建的任务单
         self.assertIn("history_source", store.IMMUTABLE)
         workflow = (root / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py").read_text()
         self.assertIn('source=doc.get("history_source") or "manual"', workflow)

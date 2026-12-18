@@ -139,7 +139,7 @@
    "fieldname": "history_source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "manual\ncowork_line",
+   "options": "\nmanual\ncowork_line",
    "read_only": 1,
    "hidden": 1
   },
