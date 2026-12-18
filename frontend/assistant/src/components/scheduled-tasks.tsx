@@ -932,14 +932,20 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
   const pickHere = app && companyFolders && enabled && Boolean(options) && canPickHere(members, readers, deviceName);
   const pickMany = (list: readonly Reader[]) => list.filter((r) => (r.roots || []).length).length > 1;
   const reloadReaders = async () => (await loadOptions())?.readers ?? null;
+  // 选择框开着、或选完再取选项的几秒里换了推送目标：那次结果不再落到表单上
+  const targetNow = useRef(target);
+  targetNow.current = target;
   async function chooseOnComputer() {
+    const started = target;
+    const current = () => targetNow.current === started;
     setPickNote("");
     setPicking(true);
     try {
       const outcome = await pickTaskFolder({
         pick: pickFolder, reload: reloadReaders, many: pickMany,
-        progress: (shown) => { setFolderPick(shown); setFolder(shown.option.value); },
+        progress: (shown) => { if (current()) { setFolderPick(shown); setFolder(shown.option.value); } },
       });
+      if (!current()) return;
       if (outcome.kind === "failed") setPickNote(outcome.message);
       if (outcome.kind !== "picked") return;
       setFolderPick(outcome);

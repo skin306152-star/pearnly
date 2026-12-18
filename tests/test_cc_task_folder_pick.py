@@ -49,6 +49,8 @@ class SourceTests(unittest.TestCase):
         self.assertIn("canPickHere(members, readers, deviceName)", page)
         # 保存前对没确认的选择再取一次
         self.assertRegex(page, r"folderPick && !folderPick\.confirmed[\s\S]{0,200}confirmPicked")
+        # 选择途中换了推送目标：那次结果不落到表单上（审查 12-18）
+        self.assertRegex(page, r"const started = target;[\s\S]{0,600}if \(!current\(\)\) return;")
         lib = LIB.read_text(encoding="utf-8")
         # 页面不把路径交给桥（pick_folder 不带参数）
         self.assertNotRegex(page + lib, re.compile(r"call\(\s*\"pick_folder\"\s*,"))
