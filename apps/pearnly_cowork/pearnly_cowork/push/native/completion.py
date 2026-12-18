@@ -11,6 +11,10 @@ from pearnly_core.express_rules.push import common
 from .documents import persist
 
 NOTIFICATION = 'Cowork Push Notification'
+# 按来源记「写成功通知事件」（status=held）的来源：现在一个都没有（12-18）。
+# 这条记录全库没有发送方（不发 LINE、不 push），只存不读；LINE 票 12-18 起来源记成 cowork_line 后会开始攒这种没人发的记录，
+# 用户 12-18 重申 LINE 不走主动推送，所以不产生。整段（这里、DocType、删除时的清理）是否删掉另列，不在这批做。
+NOTIFY_SOURCES = frozenset()
 
 
 def created_stock_count(branch, modes):
@@ -68,7 +72,7 @@ def success(row, timestamp):
         created_stock_count(row.branch, response.get('line_modes')))
     history = frappe.get_doc('Cowork OCR History', row.history, for_update=True)
     event = None
-    if history.source == 'cowork_line':
+    if history.source in NOTIFY_SOURCES:
         event = 'CWN-' + hashlib.sha256(('success:' + row.name).encode()).hexdigest()[:48]
         # The ledger serializes the first success; a colliding existing event
         # is an invariant failure, not permission to replace its saved payload.

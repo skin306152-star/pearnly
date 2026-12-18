@@ -1,5 +1,6 @@
 """Cowork LINE「发单据进 ERP」（用户 2026-09-26：照 ERP 新做法）：快捷回复逐步选、只认当前一步、收单进网页同一条链。"""
 import contextlib
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -1235,6 +1236,23 @@ class LineAnnounceTest(unittest.TestCase):
         service = (root / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/service.py").read_text()
         self.assertIn('history_source="manual"', service)  # 其余入口不传：网页、CC、文件夹任务仍是 manual
         self.assertIn('"history_source": history_source', service)
+
+    def test_a_line_receipt_written_leaves_no_unsent_notification(self):
+        """来源记成 cowork_line 后写成功不攒「待发通知」记录（12-18 主会话：没有发送方、LINE 不走主动推送）。"""
+        from types import SimpleNamespace
+
+        from pearnly_cowork.push.native import completion
+
+        row = SimpleNamespace(response_json="{}", target_json="{}", connection="CON-X", branch="v2", history="H1",
+                              name="P1", payload_json="{}", completion_json=None)
+        for source in ("cowork_line", "manual"):
+            with mock.patch.object(completion, "_written_new_party"), mock.patch.object(completion, "_written_line_accounts"), \
+                    mock.patch.object(completion.stock_effects, "apply", return_value=None), \
+                    mock.patch.object(completion.frappe, "get_doc", return_value=SimpleNamespace(source=source)), \
+                    mock.patch.object(completion, "persist") as persist:
+                completion.success(row, None)
+            persist.assert_not_called()
+            self.assertIsNone(json.loads(row.completion_json)["notification_event"])
 
     def _admit_line_file(self, size, declared=True, submitter=None):
         """LINE 发来一份 `size` 字节的文件走到 `_admit`：返回 (存原件收到的字节数或 None, 回给用户的话)。"""
