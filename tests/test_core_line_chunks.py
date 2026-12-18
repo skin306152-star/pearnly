@@ -79,6 +79,9 @@ class Chunks(unittest.TestCase):
         page, carry, left = self.page([1, 1, 1, 1, 1], question_at=2)  # 停在题上：题是最后一条，没有【继续】
         self.assertEqual([m["text"] for m in page], ["0.0", "1.0", "2.0"])
         self.assertEqual(left, 2)
+        with patch.object(more, "_", side_effect=lambda text, *a, **k: text):  # 已以【继续】收尾的一页（写回前又并进新票再装）：原样不动
+            ended = [{"type": "text", "text": "x"}] * 4 + [more.message(3, "a=x&v=more&n=3")]
+            self.assertEqual(more.fill(ended, lambda: [{"type": "text"}], lambda: False, lambda: 2, str), (ended, None))
         self.assertTrue(all(len(self.page(sizes)[0]) <= more.LIMIT for sizes in ([2] * 6, [1, 2] * 4, [2, 1] * 4)))
 
 if __name__ == "__main__":
