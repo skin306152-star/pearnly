@@ -770,11 +770,23 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       // 正文是空的（只有跳过的、旧记录）按 operator 字段的张数写一句。报告记在消息上（thread.tsx 画成文件卡片）
       const end = (event as { operator?: OperatorEnd }).operator;
       if (end && typeof end === "object") {
+        // 同一个代录任务只留最新那句收尾（12-18 真机：先「失败 1 张」，点继续写成后又出「已录入 RR…」，两句并排、互相矛盾）：
+        // 服务端每次只投影当前那一句，页面这次打开里早先收到的那句按任务撤掉（重放时本来就只有最新一句）
+        const task = end.task || "";
+        if (task) {
+          for (let i = 0; i < messages.length; i++) {
+            const content = messages[i]!.content;
+            if (content.some((part) => (part as { operatorTask?: string }).operatorTask === task)) {
+              messages[i] = withContent(messages[i]!, content.filter((part) => (part as { operatorTask?: string }).operatorTask !== task));
+            }
+          }
+        }
         const mi = currentAssistantIndex(messages, event.processed_at);
         const msg = messages[mi]!;
         const report = end.report?.url ? { report: { filename: end.report.filename ?? "", url: end.report.url } } : {};
+        const line = { type: "text" as const, text: textOfBlocks(event.content) || operatorEndText(end), ...(task ? { operatorTask: task } : {}) };
         messages[mi] = {
-          ...withContent(msg, [...msg.content, { type: "text", text: textOfBlocks(event.content) || operatorEndText(end) }]),
+          ...withContent(msg, [...msg.content, line]),
           metadata: { custom: { ...(msg.metadata?.custom ?? {}), ...report } },
         };
         return { ...state, messages };

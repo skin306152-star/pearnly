@@ -9,7 +9,8 @@
 // 标题、选项名、事实行由服务端按本页语言翻好。只用标准组件（问卷部件、按钮、徽章、折叠）与 globals.css 的令牌。
 
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { type FC, type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FC, type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { Shortcut } from "@/components/shortcut";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -368,6 +369,13 @@ export const GuideRunView: FC<{
   return null;
 };
 
+const NO_TICK = () => () => {};
+/** 这段对话收到过几条消息（变了就是来了新的）；没有会话回 0。 */
+function useConversationTick(sessionId: string | null): number {
+  const controller = sessionId ? getSessionController(sessionId) : null;
+  return useSyncExternalStore(controller?.subscribe ?? NO_TICK, () => controller?.getSnapshot().messages.length ?? 0);
+}
+
 /** 对话里的一次引导：按事件的版本取 view；在等读取时退避再取；作答 / 确定 / 取消后用服务端回的那份。 */
 export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?: boolean }> = ({ run, sessionId, latest = true }) => {
   const [view, setView] = useState<GuideView | null>(null);
@@ -451,6 +459,16 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
     reasked.current = key;
     act((now) => reaskGuide(now.run, now.version), { quiet: true });
   }, [view, busy, act]);
+  // 对话里来了新消息（代录收尾、推送晚到的结论），这张结果卡还有没写成的行：重取一次（12-18 真机：代录点「继续」写成 RR…，
+  // 结果卡仍是「失败」——结论定了就不再取，后来的重试它不知道）。同一张单只显示它最新的结果
+  const tick = useConversationTick(sessionId);
+  const seenTick = useRef(tick);
+  useEffect(() => {
+    if (tick === seenTick.current) return;
+    seenTick.current = tick;
+    if (!view || view.status !== "done" || !isDocResult(view.result)) return;
+    if (view.result.rows.some((row) => row.status !== "entered")) load();
+  }, [tick, view, load]);
   // 复核卡上改了没提交的格子登记到这里，「确定 / 写入」前先提交（guide-drafts.ts）
   const drafts: DraftRegister = useCallback((key, flush) => acts.current?.draft(key, flush), []);
   const frame = useRef<HTMLDivElement>(null);

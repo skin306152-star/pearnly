@@ -168,6 +168,12 @@ class PageEndpointTests(unittest.TestCase):
         self.assertIn("if (reasked.current === key) return;", card)
         self.assertIn('reask: (run, version) => post<GuideView>("guide_reask", { run_name: run, version })', read("lib/guide-run.ts"))
 
+    def test_a_result_with_rows_not_entered_rereads_when_the_conversation_moves_on(self):
+        # 12-18 真机：代录点「继续」写成 RR…，结果卡仍是「失败」（结论定了就不再取）：对话来了新消息就重取一次，只认最新结果
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("useSyncExternalStore(controller?.subscribe ?? NO_TICK, () => controller?.getSnapshot().messages.length ?? 0)", card)
+        self.assertIn('if (view.result.rows.some((row) => row.status !== "entered")) load();', card)
+
     def test_follow_takes_the_answers_as_json_and_confirm_hands_seen_on(self):
         self.assertIn("json.loads(answers) if isinstance(answers, str) else answers", self.body("guide_follow"))
         self.assertIn('None if seen in (None, "") else str(seen)', self.body("guide_confirm"))
