@@ -869,12 +869,22 @@ def line_ticket(history, finished=False) -> dict:
         # 上传前在 LINE 里选定的那本（票上的推送去向）就在可写的账套里：它就是定值（12-01「写账带明确账套」、LINE 账套必选），
         # 不再问「写进哪本」——按它建 / 认公司主档（同选了这本的记答 :func:`_choose_ledger`，不改投），换回认出的公司接着判剩下的
         # （主会话 12-18：真机识别后把同一家的几本重列再问一次）。票上买方是不是这家不核（12-17「Express 不拦我们不拦」）
-        _choose_ledger(doc, chosen)
-        frappe.db.commit()  # 之后的判定 `document()` 先查没提交的写（`snapshot.require_clean`）；同 ERP 出题前先提交
-        company = _company_of(doc)
-        if company:
-            return {"company": company, "heading": heading}
+        # 建不成（本人没有公司写权限、主档数到上限等）：撤回这一步、退回原来那一问，不让 LINE 这一轮整段判不了（代码审查 12-18）
+        frappe.db.savepoint(LINE_LEDGER_SAVEPOINT)
+        try:
+            _choose_ledger(doc, chosen)
+        except (frappe.PermissionError, frappe.ValidationError):
+            frappe.db.rollback(save_point=LINE_LEDGER_SAVEPOINT)
+            frappe.clear_messages()
+        else:
+            frappe.db.commit()  # 之后的判定 `document()` 先查没提交的写（`snapshot.require_clean`）；同 ERP 出题前先提交
+            company = _company_of(doc)
+            if company:
+                return {"company": company, "heading": heading}
     return {"company": TICKET + doc.name, "heading": heading}
+
+
+LINE_LEDGER_SAVEPOINT = "line_chosen_ledger"
 
 
 def _chosen_ledger(doc, options) -> str:
