@@ -1118,6 +1118,8 @@ class Release1122Edges(unittest.TestCase):
                          server["SERVICE_CHOICE_PAYLOAD_VERSION"])
         self.assertIn(server["SERVICE_CHOICE_PAYLOAD_VERSION"], _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS"))
         self.assertEqual(tuple(_literal(COMPANION / "dbf_detail.py", "SERVICE_CHOICES")), tuple(server["SERVICE_CHOICES"]))
+        self.assertIn('it.get("item_choice")', (COMPANION / "dbf_detail.py").read_text(encoding="utf-8"))
+        self.assertIn('item["item_choice"] = picked["choice"]', (RULES / "choices.py").read_text(encoding="utf-8"))
         code = _literal(COMPANION / "product_master.py", "ERR_SERVICE_ITEM_NOT_FOUND")
         self.assertIn(f'"{code}"', (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/ack_rules.py").read_text(encoding="utf-8"))
 
