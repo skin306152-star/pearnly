@@ -186,6 +186,10 @@ CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 C
 - ERP 出入库 / 调整 / 调拨（`express/stock_entry.py`）：选新建的行带 `negallow`，载荷盖 **25**（新号，`STOCK_NEGALLOW_PAYLOAD_VERSION`）。
 - CC 桌面版（随 1.12.28）：`dbf_stock` / `dbf_transfer` 建档照写 `negallow`，取值只收 空 / Y / N；新建行负库存判断认物料自己的值（Y 不停、
   N 照停，同销货 `stock_guard`）；支持载荷 25；写成回执 `meta.new_masters` 的库存品行带建出的 `negallow`。
+- 载荷号与 7-11 缺口线的约定（12-18 主会话定）：**25** 归本项，只用于库存单（OU / JU / PI / TK / RL）里人选了新建的存货行带 `negallow`；
+  **26**（`SERVICE_CHOICE_PAYLOAD_VERSION`）归 7-11 缺口线，只用于销售单（IV / HS）里非库存服务行带 `item_choice`。同一张单不会同时出现这两样；
+  销售单上的 `negallow` 仍属引导键 21。桌面版两段逻辑各认各的键，不靠版本号互相判断。本项先合入；支持的版本列表并入 26、把最高支持版本改为 26、
+  测试里写死的上限一并改掉，都由 7-11 缺口线在它合入时完成。
 - 写后读回：服务端拿回执新建物料行比载荷要的值（`new_item_negallow.mark_verify`），不符记推后核对不符项 `negallow`
   （Cowork `push/native/service._written_check`、ERP `cc_desktop/jobs._verify`），只记不拦。目录净化（`report_rules`）收物料的 `negallow`。
 - 测试：`tests/test_express_new_item_negallow.py`（进 CI）、`test_erp_express_direct`、`test_companion_contract`（25 两端同号）、
