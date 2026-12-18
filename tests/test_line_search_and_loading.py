@@ -176,7 +176,7 @@ class ErpChoiceTiers(unittest.TestCase):
                     patch.object(line_flow, "_options", return_value=options), \
                     patch.object(line_flow, "_more_parties", return_value=more):
                 line_flow._next(USER, "u@example.com", payload, "r")
-            self.assertEqual("Type a word from the supplier name" in self.asked[-1][0], expected)
+            self.assertEqual("Type the supplier name, code, tax ID or phone to find it" in self.asked[-1][0], expected)
 
 
 class ErpNoMatch(unittest.TestCase):

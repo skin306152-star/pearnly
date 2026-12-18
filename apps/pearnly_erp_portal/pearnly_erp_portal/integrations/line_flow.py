@@ -23,7 +23,7 @@ from frappe import _
 from frappe.utils import nowdate
 
 from pearnly_core import line, line_session
-from pearnly_core.line_ui import held_files
+from pearnly_core.line_ui import held_files, pick
 from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
@@ -40,8 +40,8 @@ FALLBACK_LABELS = {"purchase": "General supplier", "sales": "Walk-in customer"}
 DIRECTIONS = ("purchase", "sales")
 # 方向在 LINE 里的叫法（泰文照旧菜单「ซื้อ / ขาย」，其他语言跟手机语言翻译）。
 DIRECTION_LABELS = {"purchase": "Buy", "sales": "Sell"}
-# 快捷回复一次最多 13 个按钮：选项最多 12 个，留一个给「取消」。
-MAX_CHOICES = 12
+# 一次最多列几个选项（唯一定义在共用件 ``line_ui.pick``：快捷回复 13 个按钮，留一个给「取消」）。
+MAX_CHOICES = pick.LIMIT
 PURCHASE_METHODS = ("cash", "transfer", "promptpay", "bank", "cheque", "other")
 SALES_METHODS = ("cash", "transfer", "promptpay", "other")
 METHOD_LABELS = {"cash": "Cash", "transfer": "Transfer", "promptpay": "PromptPay",
@@ -279,7 +279,7 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
         return _text(reply_token, summary(payload) + "\n" + _("Please upload a PDF or image") + "\n"
                      + _("For the best reading, photograph the document upright and straight, with the text the right way up and the whole page in frame."))
     options = _options(step, payload, user)
-    if step in SEARCHED and len(options) > MAX_CHOICES:
+    if step in SEARCHED and not pick.listable(len(options)):
         return _ask_search(reply_token, step, payload, user, note=note)
     numbered = step in ("company", "book", "party")
     if step == "entry":
@@ -297,9 +297,7 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
     texts = (choice_labels([shorts.get(key) or short_name(label) for key, label in options]) if numbered
              else [label for _key, label in options])
     items = [_button(text, urlencode({"a": "erp", "s": step, "v": key})) for text, (key, _label) in zip(texts, options)]
-    question = (note + "\n" if note else "") + _QUESTIONS[step](payload)
-    if numbered:
-        question += "\n" + "\n".join(f"{index}. {label}" for index, (_key, label) in enumerate(options, 1))
+    question = pick.ask(_QUESTIONS[step](payload), "", [label for _key, label in options], note=note, listed=numbered)
     if step == "party" and _more_parties(payload, len(options) - 2):
         question += "\n" + _SEARCH_PROMPTS["party"](payload)  # 列出的只是最近用过的几个：随时可以打字找
     _ask(reply_token, question, items)
@@ -312,20 +310,21 @@ SEARCHED = ("company", "book", "party")
 # （提示里不提编号，整串编号照样认），再在当前公司里找：找到不超过 12 个列序号按钮，超过 12 个请多打几个字，没找到说没找到再问；
 # 当前公司、上次用过的一开始就给按钮。按钮最多 12 个，另加「取消」。
 MAX_RESULTS = MAX_CHOICES
+# 第二行只列这一步实际能搜的字段（:func:`_searchable` + :func:`match`）：公司认名称、简称、编号、税号、账套目录名与键；账套认显示名、
+# 账套键、目录名；对方先按 `link_search` 查名称、账本编码、税号、电话（`masters.search_rules`）；仓库认名称、编号、Express 仓库码
 _SEARCH_PROMPTS = {
     "company": lambda p: _("Type the company name, tax ID or account set to find it"),
-    "book": lambda p: _("Type a word from the account set name to find it"),
-    "party": lambda p: (_("Type a word from the supplier name to find it") if p["direction"] == "purchase"
-                        else _("Type a word from the customer name to find it")),
-    "warehouse": lambda p: _("Type a word from the warehouse name to find it"),
+    "book": lambda p: _("Type the account set name or folder name to find it"),
+    "party": lambda p: (_("Type the supplier name, code, tax ID or phone to find it") if p["direction"] == "purchase"
+                        else _("Type the customer name, code, tax ID or phone to find it")),
+    "warehouse": lambda p: _("Type the warehouse name or code to find it"),
 }
 
 
 def _ask_search(reply_token, step, payload, user, note=""):
     """请用户打名称里的关键字（用户 10-24：「先输入关键词再按匹配词列出内容」，提示里不要编号——谁知道编号；
     整串编号照样认，只是不要求）；当前公司（选公司时）给一个按钮直接点。"""
-    lines = [note] if note else []
-    lines += [_QUESTIONS[step](payload), _SEARCH_PROMPTS[step](payload)]
+    text = pick.ask(_QUESTIONS[step](payload), _SEARCH_PROMPTS[step](payload), count=pick.LIMIT + 1, note=note)
     items = []
     if step == "company":
         from pearnly_erp_portal.masters import company
@@ -337,7 +336,7 @@ def _ask_search(reply_token, step, payload, user, note=""):
         if current:
             label = frappe.db.get_value("ERP Company", current, "company_name") or current
             items.append(_button(short_name(label), urlencode({"a": "erp", "s": step, "v": current})))
-    _ask(reply_token, "\n".join(lines), items)
+    _ask(reply_token, text, items)
 
 
 def _listed(step, payload, user) -> list:
@@ -388,13 +387,11 @@ def search(line_user_id, user, text, reply_token) -> bool:
     # 列出的名称也记下：打序号选上时下一问第一行写这家（12-03 拼车真机 #8：找出来的对方不在按钮选项里，首行是空的）
     payload["offered"] = {step: [key for key, _label in found], "names": {key: label for key, label in found}}
     _save(line_user_id, payload)
-    lines = [_("Found {0}. Tap the number to choose:").format(total)]  # 抬头写找到的总数（拼车真机：对上 31 个写成 12）
-    lines += [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
-    if more:
-        lines.append(_("Too many matches; type a few more letters to narrow it down"))
-    items = [_button(text, urlencode({"a": "erp", "s": step, "v": key}))
-             for text, (key, _label) in zip(choice_labels([short_name(label) for _key, label in found]), found)]
-    _ask(reply_token, "\n".join(lines), items)
+    text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数（拼车真机：对上 31 个写成 12）
+                        [label for _key, label in found], more, _("Too many matches; type a few more letters to narrow it down"))
+    items = [_button(label, urlencode({"a": "erp", "s": step, "v": key}))
+             for label, (key, _label) in zip(choice_labels([short_name(label) for _key, label in found]), found)]
+    _ask(reply_token, text, items)
     return True
 
 

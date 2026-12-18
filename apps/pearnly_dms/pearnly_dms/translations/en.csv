@@ -69,7 +69,7 @@ Car,Car
 Car allocation,Car allocation
 Car details,Car details
 Car model,Car model
-"Car model — type a short model name to search, e.g. dmax","Car model — type a short model name to search, e.g. dmax"
+Car model — type the model name or code to find it,Car model — type the model name or code to find it
 Car type,Car type
 Cash,Cash
 Cash purchase,Cash purchase
@@ -420,7 +420,6 @@ The recognition result needs checking. Please do not resend this image yet.,The 
 The saved DMS data is too old to use safely. The system re-reads DMS data automatically every night; please try again after that read.,The saved DMS data is too old to use safely. The system re-reads DMS data automatically every night; please try again after that read.
 The saved credentials cannot be read back; check the site encryption key,The saved credentials cannot be read back; check the site encryption key
 "The submission was sent, but its result is unconfirmed. Do not submit again; check the result first.","The submission was sent, but its result is unconfirmed. Do not submit again; check the result first."
-There are more colours. Type a colour name to search.,There are more colours. Type a colour name to search.
 There is a transfer payment. Please send the transfer slip before viewing the summary.,There is a transfer payment. Please send the transfer slip before viewing the summary.
 There is more. Tap View result to see the rest.,There is more. Tap View result to see the rest.
 These conditions have not been read. Click Read this query.,These conditions have not been read. Click Read this query.
@@ -470,6 +469,7 @@ Type menu to bring up this menu any time,Type menu to bring up this menu any tim
 Type the car colour,Type the car colour
 Type the car model,Type the car model
 "Type the card type, e.g. VISA","Type the card type, e.g. VISA"
+Type the colour name or code to find it,Type the colour name or code to find it
 Type the customer's name,Type the customer's name
 Type the engine number,Type the engine number
 "Type the expected delivery date, e.g. 15/09/2569 (Buddhist year)","Type the expected delivery date, e.g. 15/09/2569 (Buddhist year)"
@@ -672,7 +672,7 @@ dms.card.qa.LBL_TOTAL,Total deposit
 dms.card.qa.TXT_ADVISOR_BLOCK,The booking cannot be opened yet · The DMS account in use is «{username}»
 dms.card.qa.TXT_ADVISOR_BLOCK_NO_USER,The booking cannot be opened yet · The DMS account of this user cannot be read
 dms.card.qa.TXT_ASK_AMOUNT,"Amount ({channel}) — type the amount, e.g. 5000"
-dms.card.qa.TXT_ASK_CAR,"Car model — type a short model name to search, e.g. dmax"
+dms.card.qa.TXT_ASK_CAR,Car model — type the model name or code to find it
 dms.card.qa.TXT_ASK_CARD_REF,"Type the card type, e.g. VISA"
 dms.card.qa.TXT_ASK_CARD_REF_MANUAL,"Type bank name | card type, e.g. KBank | VISA"
 dms.card.qa.TXT_ASK_CHEQUE_REF,"Type cheque no. | cheque book no., e.g. 123456 | 01"
@@ -700,7 +700,7 @@ dms.card.qa.TXT_MASTER_EMPTY_ITEM,"DMS has no options set up for {item} yet. Ask
 dms.card.qa.TXT_NEED_SLIP,There is a transfer payment. Please send the transfer slip before viewing the summary.
 dms.card.qa.TXT_NO_COMPANY_BANK,"No company receiving account yet. Please ask the admin to set it up in DMS, then try again."
 dms.card.qa.TXT_NO_IMAGE_NEEDED,This step does not need a picture. Please follow the question above.
-dms.card.qa.TXT_PAINT_MANY,There are more colours. Type a colour name to search.
+dms.card.qa.TXT_PAINT_MANY,Type the colour name or code to find it
 dms.card.qa.TXT_PICK_BANK,Choose a bank
 dms.card.qa.TXT_PREVIEW_TITLE,Booking summary — check before confirming
 dms.card.qa.TXT_SEP_HINT,"Separate fields with | , / or ·"

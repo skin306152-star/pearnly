@@ -370,13 +370,14 @@ Choose file,Choose file
 Choose purchase or sales for this invoice and submit again,Choose purchase or sales for this invoice and submit again
 Choose service or stock for this invoice and submit again,Choose service or stock for this invoice and submit again
 "Choose the Express records for this invoice first, then submit again","Choose the Express records for this invoice first, then submit again"
+Choose the account set,Choose the account set
 Choose the account set and month.,Choose the account set and month.
 Choose the columns of this POS export once,Choose the columns of this POS export once
-Choose the company,Choose the company
 Choose the department,Choose the department
 Choose the destination for these documents,Choose the destination for these documents
 Choose the inventory account group for this account set first.,Choose the inventory account group for this account set first.
 Choose the inventory account group for this account set. Tap the number:,Choose the inventory account group for this account set. Tap the number:
+Choose the item,Choose the item
 Choose the payment method,Choose the payment method
 Choose the receiving account of each payment method,Choose the receiving account of each payment method
 Choose the reconciliation type.,Choose the reconciliation type.
@@ -868,6 +869,7 @@ Formula Diff,Formula Diff
 Formula Statement Closing,Formula Statement Closing
 Found {0} departments. Tap the number to choose:,Found {0} departments. Tap the number to choose:
 Found {0} items. Tap the number to choose:,Found {0} items. Tap the number to choose:
+Found {0} warehouses. Tap the number to choose:,Found {0} warehouses. Tap the number to choose:
 Found {0} · new {1} · skipped {2} · upload failed {3},Found {0} · new {1} · skipped {2} · upload failed {3}
 Found {0}. Tap the number to choose:,Found {0}. Tap the number to choose:
 From Express readback,From Express readback
@@ -2203,14 +2205,13 @@ Turn this scheduled task on or off?,Turn this scheduled task on or off?
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.
 Turn this scheduled task on? Only files added to the folder from now on are processed.,Turn this scheduled task on? Only files added to the folder from now on are processed.
 Type,Type
-Type a few letters of the company or account set name to find it,Type a few letters of the company or account set name to find it
-Type a few letters of the department name to find it,Type a few letters of the department name to find it
-Type a word from the inventory account group name to find it,Type a word from the inventory account group name to find it
 Type not found in Express,Type not found in Express
 Type of income paid,Type of income paid
 "Type or scan, then press Enter","Type or scan, then press Enter"
-Type the inventory account group name or account code to find it,Type the inventory account group name or account code to find it
-Type the item name or code,Type the item name or code
+"Type the company name, tax ID or account set to find it","Type the company name, tax ID or account set to find it"
+Type the department name or code to find it,Type the department name or code to find it
+Type the item name or code to find it,Type the item name or code to find it
+Type the warehouse name or code to find it,Type the warehouse name or code to find it
 Unbind LINE,Unbind LINE
 Unbind Pearnly Cowork LINE?,Unbind Pearnly Cowork LINE?
 "Under 1,000 baht","Under 1,000 baht"
@@ -2663,7 +2664,6 @@ cowork.line.items.each,One by one
 cowork.line.items.new,New items:
 cowork.line.items.newOne,New stock item
 cowork.line.items.pick,Existing item
-cowork.line.items.type,Type the item name or code
 cowork.line.lineName,LINE name
 cowork.line.newCode,New code
 cowork.line.remaining,Time left {0}

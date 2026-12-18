@@ -7,7 +7,8 @@ docs/work/2026-11-06-erp-line-item-stock-choice-评估.md 6.1）。
 
   <对方> · <单号> / 新物料：2. … 5. …   [全部新建并入库] [全部只记账] [逐项选择] [取消]
 
-「逐项选择」一项一问 [新建并入库] [只记账] [选已有物料] [取消]，「选已有物料」打名称或编码找。有入库行、单头仓定不下来才问仓库
+「逐项选择」一项一问 [新建并入库] [只记账] [选已有物料] [取消]，「选已有物料」：这家公司可用的物料不超过 12 件直接列序号按钮，
+多于 12 件打名称、编码或条码找（12-18「超过 12 个才让输入匹配」，共用件 ``line_ui.pick``）。有入库行、单头仓定不下来才问仓库
 （一张票问一次，同一批后面几张沿用；11-19 不再问仓位）。这几步问完交 `line_questions` 接着问写账前置判定剩下的项，全部问完才出卡。
 一批几张票一次只问一张（排队在 `line_questions`）。取消 = 这张作废（同卡片「取消」），接着问下一张。
 
@@ -21,6 +22,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line
+from pearnly_core.line_ui import pick
 from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_erp_portal.integrations import line_flow, line_out
@@ -395,16 +397,25 @@ def _question(doc, asking) -> dict | None:
             _button(_("express.item.negallow.yes"), v=NEG_YES, n=name, i=index),
             _button(_("express.item.negallow.no"), v=NEG_NO, n=name, i=index)], name)
     if step == "pick":
-        return _message(_("erp.line.items.type"), [], name)
+        # 先取这家公司可用的物料 13 件判多少：不超过 12 件直接列序号按钮，多于 12 件请打字找（:func:`search`）
+        first, second = _("Choose the item"), _("Type the item name, code or barcode to find it")
+        rows = _product_list(doc)
+        if not rows or not pick.listable(len(rows)):
+            asking.pop("offered", None)
+            return _message(pick.ask(first, second, count=pick.LIMIT + 1), [], name)
+        asking["offered"] = [row[0] for row in rows]
+        return _message(pick.ask(first, second, [row[1] for row in rows]),
+                        [_button(str(index), v="o", n=name, k=index - 1, i=asking.get("i")) for index in range(1, len(rows) + 1)],
+                        name)
     if step == "warehouse":
         options = _warehouses(doc.company)
-        if len(options) > MAX_CHOICES:
-            return _message(f"{_title(doc, result)}\n{_('Choose the warehouse')}\n"
-                            f"{_('Type a word from the warehouse name to find it')}", [], name)
+        # 第二行照打字找实际认的字段（`line_flow.find("warehouse")`：仓库名、编号、Express 仓库码）
+        text = pick.ask(_("Choose the warehouse"), _("Type the warehouse name or code to find it"),
+                        [label for _key, label in options], note=_title(doc, result))
+        if not pick.listable(len(options)):
+            return _message(text, [], name)
         asking["offered"] = [key for key, _label_text in options]
-        lines = [_title(doc, result), _("Choose the warehouse")]
-        lines += [f"{index}. {label}" for index, (_key, label) in enumerate(options, 1)]
-        return _message("\n".join(part for part in lines if part),
+        return _message(text,
                         [_button(f"{index}. {label}", v="w", n=name, k=index - 1)
                          for index, (_key, label) in enumerate(options, 1)], name)
     return None
@@ -412,7 +423,7 @@ def _question(doc, asking) -> dict | None:
 
 def _warehouses(company):
     rows = frappe.get_all("ERP Warehouse", filters={"company": company, "is_active": 1},
-                          fields=["name", "warehouse_name"], order_by="warehouse_name asc", limit_page_length=MAX_CHOICES + 1)
+                          fields=["name", "warehouse_name"], order_by="warehouse_name asc", limit_page_length=pick.LIMIT + 1)
     return [(row.name, row.warehouse_name or row.name) for row in rows]
 
 
@@ -646,8 +657,9 @@ def answer(line_user_id, user, data, reply_token):
     if step in ("row", "pick") and str(params.get("i", "")) == str(asking.get("i")):
         if value == "pick":
             asking["step"] = "pick"
+            message = _question(doc, asking)  # 列出的物料（不超过 12 件时）记进会话再存
             line_flow.keep(line_user_id, payload)
-            return _reply(reply_token, _question(doc, asking))
+            return _reply(reply_token, message)
         if value in ("new", "none"):
             return _row_done(line_user_id, payload, reply_token, doc, item_type=line_rules.GOODS if value == "new"
                              else line_rules.SERVICE, product=None, new=value == "new")
@@ -745,14 +757,21 @@ def search(line_user_id, user, text, reply_token) -> bool:
     line_flow.keep(line_user_id, payload)
     value = {"pick": "o", "warehouse": "w"}[step]
     # 抬头写找到的总数：只多取了一件（`_products` 12 + 1）、不知道总数时写「12+」
-    lines = [_("Found {0}. Tap the number to choose:").format(f"{len(found)}+" if more else len(found))]
-    lines += [f"{index}. {row[1]}" for index, row in enumerate(found, 1)]
-    if more:
-        lines.append(_("Too many matches; type a few more letters to narrow it down"))
+    text = pick.results(_("Found {0}. Tap the number to choose:").format(f"{len(found)}+" if more else len(found)),
+                        [row[1] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
     extra = {"i": asking.get("i")} if step == "pick" else {}
-    _reply(reply_token, _message("\n".join(lines), [_button(str(index), v=value, n=doc.name, k=index - 1, **extra)
+    _reply(reply_token, _message(text, [_button(str(index), v=value, n=doc.name, k=index - 1, **extra)
                                                     for index in range(1, len(found) + 1)], doc.name))
     return True
+
+
+def _product_list(doc):
+    """点「选已有物料」时：这家公司可用的物料前 13 件（同打字找的查询 `api_choices`，空词 = 全部，服务端带上限）→ ``[(物料, 编码 名称)]``。"""
+    from pearnly_erp_portal.masters.selection import api_choices
+
+    rows = api_choices("product", doc.direction, txt="", company=doc.company)
+    return [(row.name, " ".join(part for part in (row.get("code"), row.get("product_name")) if part))
+            for row in rows][:pick.LIMIT + 1]
 
 
 def _products(doc, text):

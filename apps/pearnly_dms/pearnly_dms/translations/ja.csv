@@ -69,7 +69,7 @@ Car,車両
 Car allocation,車両の割当
 Car details,車両の詳細
 Car model,車種
-"Car model — type a short model name to search, e.g. dmax",車種 — 短い車種名を入力して検索（例：dmax）
+Car model — type the model name or code to find it,車種 — 車種名またはコードを入力して検索
 Car type,車両タイプ
 Cash,現金
 Cash purchase,現金購入
@@ -420,7 +420,6 @@ The recognition result needs checking. Please do not resend this image yet.,認�
 The saved DMS data is too old to use safely. The system re-reads DMS data automatically every night; please try again after that read.,保存された DMS データは古いため使用できません。システムが毎晩自動で読み直しますので、完了後にもう一度お試しください。
 The saved credentials cannot be read back; check the site encryption key,保存した認証情報を読み戻せません。サイトの暗号化キーを確認してください
 "The submission was sent, but its result is unconfirmed. Do not submit again; check the result first.",送信済みですが、結果を確認できていません。再送せず、先に結果を確認してください。
-There are more colours. Type a colour name to search.,ほかにも色があります。色の名前を入力して検索できます。
 There is a transfer payment. Please send the transfer slip before viewing the summary.,振込の支払いがあります。概要を見る前に振込明細を送ってください。
 There is more. Tap View result to see the rest.,続きがあります。「結果を見る」を押してください。
 These conditions have not been read. Click Read this query.,この条件のデータは未読み取りです。この検索の読み取りを押してください。
@@ -470,6 +469,7 @@ Type menu to bring up this menu any time,いつでも メニュー と入力す�
 Type the car colour,車の色を入力してください
 Type the car model,車種を入力してください
 "Type the card type, e.g. VISA",カードの種類を入力（例：VISA）
+Type the colour name or code to find it,色の名前またはコードを入力して検索
 Type the customer's name,顧客名を入力してください
 Type the engine number,エンジン番号を入力してください
 "Type the expected delivery date, e.g. 15/09/2569 (Buddhist year)",納車予定日を入力してください（例：15/09/2569、仏暦）
@@ -672,7 +672,7 @@ dms.card.qa.LBL_TOTAL,予約金合計
 dms.card.qa.TXT_ADVISOR_BLOCK,まだ予約を作成できません · 使用中の DMS アカウントは「{username}」です
 dms.card.qa.TXT_ADVISOR_BLOCK_NO_USER,まだ予約を作成できません · このユーザーの DMS アカウントを読み取れません
 dms.card.qa.TXT_ASK_AMOUNT,金額（{channel}）— 金額を入力（例：5000）
-dms.card.qa.TXT_ASK_CAR,車種 — 短い車種名を入力して検索（例：dmax）
+dms.card.qa.TXT_ASK_CAR,車種 — 車種名またはコードを入力して検索
 dms.card.qa.TXT_ASK_CARD_REF,カードの種類を入力（例：VISA）
 dms.card.qa.TXT_ASK_CARD_REF_MANUAL,銀行名 | カードの種類 を入力（例：KBank | VISA）
 dms.card.qa.TXT_ASK_CHEQUE_REF,小切手番号 | 小切手帳番号 を入力（例：123456 | 01）
@@ -700,7 +700,7 @@ dms.card.qa.TXT_MASTER_EMPTY_ITEM,DMS に「{item}」の選択肢がまだ設定
 dms.card.qa.TXT_NEED_SLIP,振込の支払いがあります。概要を見る前に振込明細を送ってください。
 dms.card.qa.TXT_NO_COMPANY_BANK,会社の入金口座がまだありません。管理者に DMS で設定してもらってから、もう一度お試しください。
 dms.card.qa.TXT_NO_IMAGE_NEEDED,この手順では画像は不要です。上の質問に沿って進めてください。
-dms.card.qa.TXT_PAINT_MANY,ほかにも色があります。色の名前を入力して検索できます。
+dms.card.qa.TXT_PAINT_MANY,色の名前またはコードを入力して検索
 dms.card.qa.TXT_PICK_BANK,銀行を選択
 dms.card.qa.TXT_PREVIEW_TITLE,予約の概要 — 確定前に確認してください
 dms.card.qa.TXT_SEP_HINT,"項目は | , / または · で区切ってください"

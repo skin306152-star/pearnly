@@ -154,6 +154,7 @@ Choose a topic to play its video,选择一个主题播放教程视频
 Choose an item to continue,选择一项继续
 Choose document menu,选择单据菜单
 Choose the company in Express,请在 Express 中选择公司
+Choose {label},选择{label}
 Chosen before and remembered,上次选过并记住
 Claim,抵扣
 Claiming a push job requires a connection,领取推送任务时必须指定连接
@@ -1035,6 +1036,13 @@ Type a number,输入数字
 Type a number greater than {0},输入大于 {0} 的数字
 Type menu to bring up this menu any time,随时输入 菜单 即可调出此菜单
 Type of the connected system,对端系统类型
+Type the account name or code to find it,输入科目名称或编号查找
+Type the account set name to find it,输入账套名称查找
+Type the inventory account group name or account code to find it,输入存货科目组名称或科目编号查找
+Type the menu name or code to find it,输入菜单名称或代码查找
+"Type the name, code or tax ID to find it",输入名称、编号或税号查找
+Type the product name or code to find it,输入物料名称或编码查找
+Type the warehouse name or code to find it,输入仓库名称或编号查找
 Type {0} or more characters for results.,至少输入 {0} 个字符
 UI language,界面语言
 USD,美元
@@ -1303,10 +1311,19 @@ guide.desc.item.__new__,在 Express 新建
 guide.desc.party.__new__,在 Express 新建
 guide.desc.payment.cash,记为现购 / 现销
 guide.desc.payment.credit,记为赊购 / 赊销
+guide.line.choose,选择{label}
 guide.line.number,输入数字
 guide.line.numberAbove,输入大于 {0} 的数字
 guide.line.other,或直接输入
 guide.line.search,输入名称或编码查找
+guide.line.search.account,输入科目名称或编号查找
+guide.line.search.accountSet,输入账套名称查找
+guide.line.search.item,输入物料名称或编码查找
+guide.line.search.location,输入仓库名称或编号查找
+guide.line.search.menu,输入菜单名称或代码查找
+guide.line.search.mrerpMenu,输入菜单名称或代码查找
+guide.line.search.party,输入名称、编号或税号查找
+guide.line.search.stockGroup,输入存货科目组名称或科目编号查找
 guide.option.business.follow,按票面入账
 guide.option.business.skip,不入账
 guide.option.cost_basis.given,填单位成本

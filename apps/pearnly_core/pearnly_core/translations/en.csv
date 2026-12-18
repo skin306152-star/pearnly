@@ -154,6 +154,7 @@ Choose a topic to play its video,Choose a topic to play its video
 Choose an item to continue,Choose an item to continue
 Choose document menu,Choose document menu
 Choose the company in Express,Choose the company in Express
+Choose {label},Choose {label}
 Chosen before and remembered,Chosen before and remembered
 Claim,Claim
 Claiming a push job requires a connection,Claiming a push job requires a connection
@@ -1033,6 +1034,13 @@ Type a number,Type a number
 Type a number greater than {0},Type a number greater than {0}
 Type menu to bring up this menu any time,Type menu to bring up this menu any time
 Type of the connected system,Type of the connected system
+Type the account name or code to find it,Type the account name or code to find it
+Type the account set name to find it,Type the account set name to find it
+Type the inventory account group name or account code to find it,Type the inventory account group name or account code to find it
+Type the menu name or code to find it,Type the menu name or code to find it
+"Type the name, code or tax ID to find it","Type the name, code or tax ID to find it"
+Type the product name or code to find it,Type the product name or code to find it
+Type the warehouse name or code to find it,Type the warehouse name or code to find it
 Type {0} or more characters for results.,Type {0} or more characters for results.
 UI language,UI language
 USD,USD
@@ -1301,10 +1309,19 @@ guide.desc.item.__new__,Create it in Express
 guide.desc.party.__new__,Create it in Express
 guide.desc.payment.cash,Recorded as a cash purchase or sale
 guide.desc.payment.credit,Recorded as a credit purchase or sale
+guide.line.choose,Choose {label}
 guide.line.number,Type a number
 guide.line.numberAbove,Type a number greater than {0}
 guide.line.other,Or type a value
 guide.line.search,Type a name or code to find it
+guide.line.search.account,Type the account name or code to find it
+guide.line.search.accountSet,Type the account set name to find it
+guide.line.search.item,Type the product name or code to find it
+guide.line.search.location,Type the warehouse name or code to find it
+guide.line.search.menu,Type the menu name or code to find it
+guide.line.search.mrerpMenu,Type the menu name or code to find it
+guide.line.search.party,"Type the name, code or tax ID to find it"
+guide.line.search.stockGroup,Type the inventory account group name or account code to find it
 guide.option.business.follow,Post as on the document
 guide.option.business.skip,Skip
 guide.option.cost_basis.given,Enter unit cost

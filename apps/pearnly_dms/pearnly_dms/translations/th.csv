@@ -69,7 +69,7 @@ Car,รถ
 Car allocation,การจัดสรรรถ
 Car details,รายละเอียดรถ
 Car model,รุ่นรถ
-"Car model — type a short model name to search, e.g. dmax",รุ่นรถ — กรุณาพิมพ์ชื่อรุ่นแบบย่อเพื่อค้นหา เช่น dmax
+Car model — type the model name or code to find it,รุ่นรถ — พิมพ์ชื่อหรือรหัสรุ่นรถเพื่อค้นหา
 Car type,ประเภทรถ
 Cash,เงินสด
 Cash purchase,ซื้อเงินสด
@@ -420,7 +420,6 @@ The recognition result needs checking. Please do not resend this image yet.,ผ�
 The saved DMS data is too old to use safely. The system re-reads DMS data automatically every night; please try again after that read.,ข้อมูล DMS ที่บันทึกไว้เก่าเกินไป จึงยังใช้ไม่ได้ ระบบจะอ่านข้อมูลใหม่อัตโนมัติทุกคืน กรุณาลองอีกครั้งหลังอ่านเสร็จ
 The saved credentials cannot be read back; check the site encryption key,ไม่สามารถอ่านข้อมูลรับรองที่บันทึกไว้ได้ กรุณาตรวจสอบคีย์เข้ารหัสของเว็บไซต์
 "The submission was sent, but its result is unconfirmed. Do not submit again; check the result first.",ส่งข้อมูลแล้ว แต่ยังไม่สามารถยืนยันผลได้ กรุณาอย่าส่งซ้ำ และตรวจสอบผลก่อน
-There are more colours. Type a colour name to search.,มีสีมากกว่านี้ พิมพ์ชื่อสีเพื่อค้นหาได้
 There is a transfer payment. Please send the transfer slip before viewing the summary.,รายการนี้มีการชำระด้วยเงินโอน กรุณาส่งสลิปโอนเงินก่อนดูสรุป
 There is more. Tap View result to see the rest.,ยังมีผลลัพธ์เพิ่มเติม กรุณากด «ดูผล» เพื่อดูต่อ
 These conditions have not been read. Click Read this query.,ยังไม่ได้อ่านข้อมูลตามเงื่อนไขนี้ กรุณากดอ่านข้อมูลครั้งนี้
@@ -470,6 +469,7 @@ Type menu to bring up this menu any time,พิมพ์ เมนู เพื�
 Type the car colour,กรุณาพิมพ์สีรถ
 Type the car model,กรุณาพิมพ์รุ่นรถ
 "Type the card type, e.g. VISA",กรุณาพิมพ์ประเภทบัตร เช่น VISA
+Type the colour name or code to find it,พิมพ์ชื่อหรือรหัสสีเพื่อค้นหา
 Type the customer's name,กรุณาพิมพ์ชื่อลูกค้า
 Type the engine number,กรุณาพิมพ์หมายเลขเครื่องยนต์
 "Type the expected delivery date, e.g. 15/09/2569 (Buddhist year)",กรุณาพิมพ์วันที่คาดว่าจะส่งมอบ เช่น 15/09/2569
@@ -672,7 +672,7 @@ dms.card.qa.LBL_TOTAL,ยอดเงินจองรวม
 dms.card.qa.TXT_ADVISOR_BLOCK,ยังไม่สามารถเปิดใบจองได้ · บัญชี DMS ที่ใช้อยู่คือ «{username}»
 dms.card.qa.TXT_ADVISOR_BLOCK_NO_USER,ยังไม่สามารถเปิดใบจองได้ · ไม่สามารถอ่านบัญชี DMS ของผู้ใช้นี้ได้
 dms.card.qa.TXT_ASK_AMOUNT,ยอดเงิน ({channel}) — กรุณาพิมพ์จำนวนเงิน เช่น 5000
-dms.card.qa.TXT_ASK_CAR,รุ่นรถ — กรุณาพิมพ์ชื่อรุ่นแบบย่อเพื่อค้นหา เช่น dmax
+dms.card.qa.TXT_ASK_CAR,รุ่นรถ — พิมพ์ชื่อหรือรหัสรุ่นรถเพื่อค้นหา
 dms.card.qa.TXT_ASK_CARD_REF,กรุณาพิมพ์ประเภทบัตร เช่น VISA
 dms.card.qa.TXT_ASK_CARD_REF_MANUAL,กรุณาพิมพ์ ชื่อธนาคาร | ประเภทบัตร เช่น KBank | VISA
 dms.card.qa.TXT_ASK_CHEQUE_REF,กรุณาพิมพ์ เลขที่เช็ค | เล่มที่เช็ค เช่น 123456 | 01
@@ -700,7 +700,7 @@ dms.card.qa.TXT_MASTER_EMPTY_ITEM,ยังไม่ได้ตั้งค่�
 dms.card.qa.TXT_NEED_SLIP,รายการนี้มีการชำระด้วยเงินโอน กรุณาส่งสลิปโอนเงินก่อนดูสรุป
 dms.card.qa.TXT_NO_COMPANY_BANK,ยังไม่ได้ตั้งค่าบัญชีรับเงินของบริษัท กรุณาติดต่อผู้ดูแลระบบเพื่อตั้งค่าใน DMS แล้วลองใหม่อีกครั้ง
 dms.card.qa.TXT_NO_IMAGE_NEEDED,ขั้นตอนนี้ไม่ต้องใช้รูปภาพ กรุณาดำเนินการตามคำแนะนำด้านบน
-dms.card.qa.TXT_PAINT_MANY,มีสีมากกว่านี้ พิมพ์ชื่อสีเพื่อค้นหาได้
+dms.card.qa.TXT_PAINT_MANY,พิมพ์ชื่อหรือรหัสสีเพื่อค้นหา
 dms.card.qa.TXT_PICK_BANK,เลือกธนาคาร
 dms.card.qa.TXT_PREVIEW_TITLE,สรุปใบจอง — ตรวจสอบก่อนยืนยัน
 dms.card.qa.TXT_SEP_HINT,"คั่นช่องด้วย | , / หรือ ·"

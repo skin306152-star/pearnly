@@ -31,6 +31,7 @@ PAY = {"kind": "payment", "subject": "purchase|1|abc", "label": "ABC", "options"
 PARTY = {"kind": "party", "subject": "purchase|0105550000001", "label": "ABC", "search": "parties"}
 BOOKS = {"kind": "account_set", "subject": "2026", "label": "",
          "options": [{"code": f"B{i:02d}", "name": f"账套 {i:02d}"} for i in range(1, 16)]}
+BOOKS12 = {**BOOKS, "options": BOOKS["options"][:12]}  # 正好 12 个：仍列按钮
 COST = {"kind": "cost_basis", "subject": "line-1", "label": "",
         "options": [{"code": "none"}, {"code": "given", "entry": {"input": "number", "min_exclusive": "0"}}]}
 WHERE = {"kind": "location", "subject": "loc", "label": "",
@@ -153,17 +154,22 @@ class Render(Fixture):
         self.assertEqual(labels(message), [o["name"] for o in built["options"]] + ["取消"])
         self.assertEqual(backend.records, [])
 
-    def test_13_to_20_options_list_numbers_and_first_12_buttons(self):
-        backend = Backend({"d1": [BOOKS]})
+    def test_twelve_options_are_all_buttons_without_the_typing_line(self):
+        backend = Backend({"d1": [BOOKS12]})
         message = self.start(backend)["messages"][0]
-        self.assertEqual(len(buttons(message)), 13)
-        self.assertEqual(labels(message)[0], "1. 账套 01")
+        self.assertEqual(len(buttons(message)), 13)  # 12 个 + 取消
         self.assertEqual(labels(message)[-1], "取消")
-        for index in range(1, 16):
-            self.assertIn(f"{index}. 账套 {index:02d}", message["text"])
-        out = self.type(backend, "14")  # 打编号选第 13 个以后的
-        self.assertEqual(backend.records[-1][2], [{"key": BOOKS_KEY, "value": "B14"}])
-        self.assertEqual(out["finished"][0]["answers"][0]["value_label"], "账套 14")
+        self.assertNotIn("查找", message["text"])
+
+    def test_thirteen_options_ask_to_type_and_find_any_of_them(self):
+        # 12-18 用户「超过 12 个才让输入匹配」：13 个起不列候选，打字在这一题的全部候选里匹配（原来 13–20 个列编号）
+        backend = Backend({"d1": [{**BOOKS, "options": BOOKS["options"][:13]}]})
+        message = self.start(backend)["messages"][0]
+        self.assertEqual(labels(message), ["取消"])
+        self.assertIn("输入名称或编码查找", message["text"])
+        self.assertNotIn("1. 账套 01", message["text"])
+        self.type(backend, "账套 13")  # 唯一对上就选上
+        self.assertEqual(backend.records[-1][2], [{"key": BOOKS_KEY, "value": "B13"}])
 
     def test_long_names_are_cut_on_buttons_and_written_in_full(self):
         long = "บริษัท ตัวอย่างชื่อยาวมาก จำกัด สาขาที่หนึ่ง"
@@ -201,7 +207,7 @@ class Render(Fixture):
         self.assertNotIn("__new__", message["text"])
 
     def test_postback_data_carries_index_not_value_and_fits(self):
-        backend = Backend({"d1": [BOOKS]})
+        backend = Backend({"d1": [BOOKS12]})
         message = self.start(backend)["messages"][0]
         for item in buttons(message):
             raw = item["action"]["data"]
@@ -362,6 +368,84 @@ class SeveralParties(Fixture):
         self.assertEqual(backend.records, [])
 
 
+class ManyOptions(Fixture):
+    """12-18：选项题超过 12 个都打字查找（共用件 ``line_ui.pick``），全部候选都找得到（原来第 21 个以后选不到），结果超过 12 个列前 12 个、
+    末行请多输入几个字，不悄悄截断。"""
+
+    WORDS = {**TEXTS, "guide.line.choose": "选择{label}", "guide.line.search.location": "输入仓库名称或编号查找",
+             "guide.line.search.party": "输入名称、编号或税号查找"}
+
+    def backend(self, count, kind="location", **extra):
+        raw = {"kind": kind, "subject": f"{kind}-{count}", "label": "",
+               "options": [{"code": f"W{n:02d}", "name": f"仓 {n:02d}"} for n in range(1, count + 1)], **extra}
+        backend = Backend({"d1": [raw]})
+        backend.text = lambda key: self.WORDS.get(key, key)
+        return backend, c.item_key(kind, raw["subject"])
+
+    def test_first_line_says_choose_and_the_second_names_the_fields(self):
+        for count in (13, 21, 30):
+            self.payload = {}
+            backend, _key = self.backend(count)
+            message = self.start(backend)["messages"][0]
+            self.assertEqual(message["text"].splitlines()[1:], ["选择仓库", "输入仓库名称或编号查找"], count)
+            self.assertEqual(labels(message), ["取消"], count)
+
+    def test_any_option_can_be_found_and_one_match_is_taken(self):
+        for count in (13, 21, 30):
+            self.payload = {}
+            backend, key = self.backend(count)
+            self.start(backend)
+            self.type(backend, f"W{count:02d}")  # 最后一个（原来第 21 个以后选不到）
+            self.assertEqual(backend.records[-1][2], [{"key": key, "value": f"W{count:02d}"}], count)
+
+    def test_more_than_twelve_matches_list_twelve_and_ask_for_more(self):
+        for count in (13, 21, 30):
+            self.payload = {}
+            backend, key = self.backend(count)
+            self.start(backend)
+            message = self.type(backend, "仓")["messages"][0]
+            self.assertEqual(len(buttons(message)), 13, count)  # 12 个编号 + 取消
+            self.assertIn("12. W12 仓 12", message["text"])
+            self.assertNotIn("13. ", message["text"])
+            self.assertIn("结果过多", message["text"])
+            narrowed = self.type(backend, "W1")["messages"][0]  # 打得更准：第 12 个以后的也列得出来（W10 起）
+            self.assertIn("W13 仓 13", narrowed["text"])
+            self.assertNotIn("结果过多", narrowed["text"])
+            self.tap(backend, narrowed, 3)
+            self.assertEqual(backend.records[-1][2], [{"key": key, "value": "W13"}])
+            self.assertEqual(backend.records[-1][2][0]["key"], key)
+
+    def test_typed_digits_are_codes_not_positions_while_only_the_prompt_is_shown(self):
+        backend, key = self.backend(13, value="W02", source=c.RULE)  # 推荐项占一个按钮（同 ``line_ui.pick`` 口径）
+        message = self.start(backend)["messages"][0]
+        self.assertEqual(labels(message), ["仓 02", "取消"])
+        found = self.type(backend, "1")["messages"][0]  # 不是「第 1 个按钮」：在候选里找编码 / 名称含「1」的
+        self.assertEqual(backend.records, [])
+        self.assertEqual(labels(found), ["1", "2", "3", "4", "5", "取消"])  # W01、W10–W13
+        self.payload = {}
+        backend, key = self.backend(13, value="W02", source=c.RULE)
+        self.tap(backend, self.start(backend)["messages"][0], 0)
+        self.assertEqual(backend.records[-1][2], [{"key": key, "value": "W02"}])
+
+    def test_server_search_question_names_its_fields(self):
+        backend = Backend({"d1": [PARTY]})
+        backend.text = lambda key: self.WORDS.get(key, key)
+        message = self.start(backend)["messages"][0]
+        self.assertEqual(message["text"].splitlines()[1:], ["选择供应商编号", "ABC", "输入名称、编号或税号查找"])
+
+    def test_option_needing_a_number_still_asks_for_it_when_found_by_typing(self):
+        raw = {"kind": "unit", "subject": "line-9", "label": "",
+               "options": [{"code": f"U{n:02d}", "name": f"单位 {n:02d}"} for n in range(12)]
+               + [{"code": "factor", "name": "填换算", "entry": {"input": "number", "min_exclusive": "0"}}]}
+        backend = Backend({"d1": [raw]})
+        self.assertEqual(labels(self.start(backend)["messages"][0]), ["取消"])
+        prompt = self.type(backend, "填换算")["messages"][0]
+        self.assertIn("输入大于 0 的数字", prompt["text"])
+        self.assertEqual(backend.records, [])
+        self.type(backend, "12")
+        self.assertEqual(backend.records[-1][2][0]["value"], "factor:12")
+
+
 class Head(Fixture):
     """12-14：产品识别完先问开头这段（账套组 + 对方档，同 CC 卡顺序）、再问自己的存货追问、最后整份判定（``head`` / ``asked``）。"""
 
@@ -369,7 +453,7 @@ class Head(Fixture):
                "options": [{"code": "S001", "name": "ABC Co"}, {"code": "S002", "name": "ABC Co"}]}
 
     def test_head_asks_the_account_set_and_the_party_only(self):
-        backend = Backend({"d1": [PAY, self.SEVERAL, BOOKS]})
+        backend = Backend({"d1": [PAY, self.SEVERAL, BOOKS12]})
         first = ask.enqueue(self.payload, "C1", ["d1"], ref="I-1", backend=backend, head=True)["messages"][0]
         self.assertIn("账套", first["text"])
         second = self.tap(backend, first, 0)["messages"][0]

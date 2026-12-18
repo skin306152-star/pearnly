@@ -118,7 +118,7 @@ class LineFlowTest(unittest.TestCase):
         """用户 10-24：账套不超过 12 份直接列出来按序号点，不出关键字提示。"""
         flow.start("U1", "tok")
         self.tap("MR.ERP")
-        self.assertEqual(self.last()["text"].splitlines(), ["Choose the company", "1. A · Alpha · 2567", "2. A · Alpha · 2568"])
+        self.assertEqual(self.last()["text"].splitlines(), ["Choose the account set", "1. A · Alpha · 2567", "2. A · Alpha · 2568"])
         self.assertEqual(self.labels(), ["1", "2", "Cancel"])
         self.tap("2")
         self.assertTrue(self.last()["text"].startswith("Purchase or sales?"))
@@ -147,7 +147,8 @@ class LineFlowTest(unittest.TestCase):
         self.books, self.last_used = self.many_books(), "3:1"
         flow.start("U1", "tok")
         self.tap("MR.ERP")
-        self.assertTrue(self.last()["text"].startswith("Type a few letters of the company or account set name"))
+        self.assertEqual(self.last()["text"].splitlines()[:2],  # 超过 12 份也有第一行「选择账套」（12-18）
+                         ["Choose the account set", "Type the company name, tax ID or account set to find it"])
         self.assertIn("Last used: A · Alpha · 2503", self.last()["text"])
         self.assertEqual(self.labels(), ["Last used", "Cancel"])
         self.tap("Last used")
@@ -164,7 +165,8 @@ class LineFlowTest(unittest.TestCase):
         self.assertEqual(self.labels(), ["1", "2", "3", "4", "Cancel"])
         self.assertTrue(self.search("zzz"))
         self.assertIn("No account set matches", self.last()["text"])
-        self.assertTrue(self.last()["text"].splitlines()[1].startswith("Type a few letters"))
+        self.assertEqual(self.last()["text"].splitlines()[1:3],
+                         ["Choose the account set", "Type the company name, tax ID or account set to find it"])
 
     def test_a_single_account_set_is_taken_without_asking(self):
         self.books = MRERP_BOOKS[:1]
@@ -249,7 +251,7 @@ class LineFlowTest(unittest.TestCase):
         with mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}), \
                 mock.patch.object(flow, "_state", return_value=(True, "")):
             self._express_to_direction()
-            self.assertIn("Type a few letters of the department name to find it", self.last()["text"])
+            self.assertIn("Type the department name or code to find it", self.last()["text"])
             self.assertEqual(self.labels(), ["cowork.department.none"[:20], "Cancel"])
             self.search("D12")
             self.assertIn("1. D12 แผนก12", self.last()["text"])

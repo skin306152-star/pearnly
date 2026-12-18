@@ -370,13 +370,14 @@ Choose file,选择文件
 Choose purchase or sales for this invoice and submit again,请选择此发票为进项或销项后重新提交
 Choose service or stock for this invoice and submit again,请为此发票选择服务或存货后重新提交
 "Choose the Express records for this invoice first, then submit again",请先为此发票选择 Express 中的对应项，再重新提交
+Choose the account set,选择账套
 Choose the account set and month.,选择账套和月份。
 Choose the columns of this POS export once,请确认一次此 POS 导出的列
-Choose the company,选择公司
 Choose the department,选择部门
 Choose the destination for these documents,选择单据推送目标
 Choose the inventory account group for this account set first.,请先为此账套选择存货科目组。
 Choose the inventory account group for this account set. Tap the number:,请为此账套选择存货科目组（点击序号选择）：
+Choose the item,选择存货
 Choose the payment method,选择付款方式
 Choose the receiving account of each payment method,请为每种付款方式选择收款科目
 Choose the reconciliation type.,选择对账类型。
@@ -384,7 +385,7 @@ Choose the sales returns account,请选择销货退回科目
 Choose the service input VAT for this supplier and submit again,请为此供应商选择服务品进项税后重新提交
 Choose the sheet to import,请先选择要导入的表格
 Choose the tax month.,选择税务月份。
-Choose the warehouse,请选择仓库
+Choose the warehouse,选择仓库
 Choose the year,选择年度
 Choose the year and account set first,请先选年度和账套
 Choose the year and account set first.,请先选择年度和账套。
@@ -868,6 +869,7 @@ Formula Diff,公式差额
 Formula Statement Closing,按公式计算的对账单期末余额
 Found {0} departments. Tap the number to choose:,找到 {0} 个部门，请点击序号选择：
 Found {0} items. Tap the number to choose:,找到 {0} 个物料，请点击序号选择：
+Found {0} warehouses. Tap the number to choose:,找到 {0} 个仓库，请点击序号选择：
 Found {0} · new {1} · skipped {2} · upload failed {3},扫描到 {0} · 新文件 {1} · 跳过 {2} · 上传失败 {3}
 Found {0}. Tap the number to choose:,找到 {0} 个账套，请点击序号选择：
 From Express readback,从 Express 回读
@@ -2203,14 +2205,13 @@ Turn this scheduled task on or off?,确定要启用或停用此定时任务吗�
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,确定要启用此定时任务吗？到点处理文件夹中未处理的文件。
 Turn this scheduled task on? Only files added to the folder from now on are processed.,确定要启用此定时任务吗？仅处理此后放入该文件夹的文件。
 Type,类型
-Type a few letters of the company or account set name to find it,输入公司名称或账套名称的关键字查找账套
-Type a few letters of the department name to find it,输入部门名称的几个字查找
-Type a word from the inventory account group name to find it,输入存货科目组名称关键字查找
 Type not found in Express,Express 中没有此类型
 Type of income paid,所得类型
 "Type or scan, then press Enter",输入或扫码后按回车
-Type the inventory account group name or account code to find it,输入存货科目组名称或科目编号查找
-Type the item name or code,请输入存货名称或编码
+"Type the company name, tax ID or account set to find it",输入公司名称、税号或账套名查找
+Type the department name or code to find it,输入部门名称或编码查找
+Type the item name or code to find it,输入存货名称或编码查找
+Type the warehouse name or code to find it,输入仓库名称或编号查找
 Unbind LINE,解绑 LINE
 Unbind Pearnly Cowork LINE?,确定要解绑 Pearnly Cowork LINE 吗？
 "Under 1,000 baht","低于 1,000 泰铢"
@@ -2663,7 +2664,6 @@ cowork.line.items.each,逐项选择
 cowork.line.items.new,新物料：
 cowork.line.items.newOne,新建存货
 cowork.line.items.pick,选已有存货
-cowork.line.items.type,请输入存货名称或编码
 cowork.line.lineName,LINE 名称
 cowork.line.newCode,重新生成绑定码
 cowork.line.remaining,剩余 {0}
