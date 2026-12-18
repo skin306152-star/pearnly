@@ -224,7 +224,8 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
     const value = picked ? (picked.entry ? (entered ? `${picked.code}:${entered}` : "") : picked.code)
       : (question.search && answer.code ? answer.code : question.free ? (answer.other ?? "").trim() : "");
     if (value && picked && offersNegallow(question, picked.code)) {
-      out.push({ key: question.key, value, negallow: answer.checks?.[optionText(picked, question.kind)] ? "Y" : "N" });
+      // 勾选按选项的键（编码）交回，不按显示文字（12-18）
+      out.push({ key: question.key, value, negallow: answer.checks?.[picked.code] ? "Y" : "N" });
     } else if (value) out.push({ key: question.key, value });
   });
   return out;
