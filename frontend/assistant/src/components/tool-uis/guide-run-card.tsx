@@ -26,8 +26,8 @@ import { NearBottom } from "@/lib/follow-scroll";
 import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
-  answerGuide, answeredOk, cancelGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
+  answerGuide, answeredOk, cancelGuide, reaskGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
+  isDocResult, isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -441,6 +441,16 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
     // 没请成（网络一时不通）：下次取到卡再请；服务端在作答 / 确定前也会补改投
     void rerouteGuide(view.run).then(setView, (err) => { rerouted.current = ""; reportCaught(err, "guide-reroute"); });
   }, [view, busy]);
+  // 直写确定后有停在要人选的（结果里 reask）：随即请服务端把这张卡转回出题，只问这几张（车 2，12-18）；同一版只请一次，
+  // 服务端不收（已转回过一次 / 不是这一版）就照结果卡显示
+  const reasked = useRef("");
+  useEffect(() => {
+    if (!view || busy || view.status !== "done" || !isDocResult(view.result) || !view.result.reask) return;
+    const key = `${view.run}:${view.version}`;
+    if (reasked.current === key) return;
+    reasked.current = key;
+    act((now) => reaskGuide(now.run, now.version), { quiet: true });
+  }, [view, busy, act]);
   // 复核卡上改了没提交的格子登记到这里，「确定 / 写入」前先提交（guide-drafts.ts）
   const drafts: DraftRegister = useCallback((key, flush) => acts.current?.draft(key, flush), []);
   const frame = useRef<HTMLDivElement>(null);

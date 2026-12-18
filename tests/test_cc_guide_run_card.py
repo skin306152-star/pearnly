@@ -153,9 +153,20 @@ class PageEndpointTests(unittest.TestCase):
                 ("guide_reopen", "POST", "(run_name, step, version)", "run.reopen("),
                 ("guide_edit", "POST", "(run_name, doc_id, field, value=\"\", version=0)", "run.edit("),
                 ("guide_follow", "POST", "(run_name, answers, version=None)", "run.follow("),
-                ("guide_confirm", "POST", "(run_name, version, seen=None)", "run.confirm(")):
+                ("guide_confirm", "POST", "(run_name, version, seen=None)", "run.confirm("),
+                # 车 2（12-18）：直写写入后要选回原卡、题卡上点了源题按暂答取此刻的卡（只读）
+                ("guide_reask", "POST", "(run_name, version)", "run.reask("),
+                ("guide_peek", "POST", "(run_name, answers, version=0)", "run.peek(")):
             self.assertIn(f'@frappe.whitelist(methods=["{method}"])\ndef {name}{args}:', self.API, name)
             self.assertIn(call, self.body(name), name)
+
+    def test_a_result_that_needs_a_choice_brings_the_card_back_once_per_version(self):
+        # 车 2（12-18）：直写确定后结果里有要选的（reask）：页面随即请服务端转回出题，同一版只请一次
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("act((now) => reaskGuide(now.run, now.version), { quiet: true })", card)
+        self.assertIn('view.status !== "done" || !isDocResult(view.result) || !view.result.reask', card)
+        self.assertIn("if (reasked.current === key) return;", card)
+        self.assertIn('reask: (run, version) => post<GuideView>("guide_reask", { run_name: run, version })', read("lib/guide-run.ts"))
 
     def test_follow_takes_the_answers_as_json_and_confirm_hands_seen_on(self):
         self.assertIn("json.loads(answers) if isinstance(answers, str) else answers", self.body("guide_follow"))
