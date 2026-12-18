@@ -43,6 +43,10 @@ class QueryOutput(unittest.TestCase):
         stack.enter_context(patch.object(frappe, "cache", return_value=cache))
         stack.enter_context(patch.object(frappe.utils, "now", return_value="2026-09-24 10:00:00"))
         self.log_error = stack.enter_context(patch.object(frappe, "log_error"))
+        # 待取箱（12-18 不推送：令牌被拒 / 没有令牌的回话存着，本人下次有动作时回）：放内存
+        self.held = []
+        stack.enter_context(patch.object(line, "_hold", side_effect=lambda to, messages: self.held.append(
+            (to, json.loads(json.dumps(list(messages))))) or True))
         self.allowed = stack.enter_context(patch.object(query_flow.query_access, "can_query", return_value=True))
         self.binding_matches = stack.enter_context(patch.object(query_flow, "current_binding", return_value=True))
         self.session = stack.enter_context(patch.object(query_flow.store, "get_session", return_value={"state": "query_sales"}))
@@ -63,6 +67,7 @@ class QueryOutput(unittest.TestCase):
 
     def _reset_case(self):
         self.http_calls.clear()
+        self.held.clear()
         self.http_statuses.clear()
         self.db.reset_mock()
         self.allowed.side_effect = None
@@ -104,14 +109,20 @@ class QueryOutput(unittest.TestCase):
             else:
                 self.assertEqual(payload["to"], self.line_user)
                 self.assertNotIn("replyToken", payload)
-        if routes == ["reply", "push"]:
-            self.assertEqual(self.http_calls[0][2]["json"]["messages"],
-                             self.http_calls[1][2]["json"]["messages"])
+    def _assert_held_after(self, routes):
+        """令牌被拒 / 没有令牌：不推送，同一份消息进本人的待取箱（12-18）。"""
+        self._assert_route(routes)
+        self.assertEqual([to for to, _ in self.held], [self.line_user])
+        if routes:
+            self.assertEqual(self.http_calls[0][2]["json"]["messages"], self.held[0][1])
 
     def _assert_text(self, text):
         for _, _, options in self.http_calls:
             self.assertEqual(options["json"]["messages"], [{"type": "text", "text": text}])
             self.assertNotIn(self.private, json.dumps(options["json"]))
+        for _, messages in self.held:
+            self.assertEqual(messages, [{"type": "text", "text": text}])
+            self.assertNotIn(self.private, json.dumps(messages))
 
     def test_success_uses_real_cards_and_free_reply(self):
         for kind in self.reads:
@@ -182,7 +193,7 @@ class QueryOutput(unittest.TestCase):
         self._run("dimensions", self._success("dimensions"))
         self.assertEqual(self.http_calls, [])
 
-    def test_all_five_text_branches_fall_back_only_after_reply_rejected(self):
+    def test_all_five_text_branches_wait_in_the_outbox_after_reply_rejected(self):
         for kind, revoked in (("dimensions", False), ("records", False), ("top", False),
                               ("records", True), ("top", True)):
             with self.subTest(kind=kind, revoked=revoked):
@@ -192,23 +203,23 @@ class QueryOutput(unittest.TestCase):
                     self.allowed.side_effect = [True, False]
                 result = self._success(kind) if revoked else {"ok": False, "raw_error": self.private}
                 self._run(kind, result)
-                self._assert_route(["reply", "push"])
+                self._assert_held_after(["reply"])
                 self._assert_text(query_cards.TXT_DENIED if revoked else query_cards.TXT_QUERY_FAILED)
 
-    def test_success_cards_also_fall_back_when_token_has_expired(self):
+    def test_success_cards_also_wait_in_the_outbox_when_token_has_expired(self):
         for kind in self.reads:
             with self.subTest(kind=kind):
                 self._reset_case()
                 self.http_statuses = [400, 200]
                 self._run(kind, self._success(kind))
-                self._assert_route(["reply", "push"])
+                self._assert_held_after(["reply"])
 
-    def test_legacy_jobs_without_token_push_failure_text_directly(self):
+    def test_legacy_jobs_without_token_keep_failure_text_in_the_outbox(self):
         for kind in self.reads:
             with self.subTest(kind=kind):
                 self._reset_case()
                 self._run(kind, {"ok": False, "raw_error": self.private}, token="")
-                self._assert_route(["push"])
+                self._assert_held_after([])
                 self._assert_text(query_cards.TXT_QUERY_FAILED)
 
 

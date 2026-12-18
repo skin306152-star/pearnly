@@ -89,6 +89,10 @@ class SnapshotConsumers(unittest.TestCase):
                      if name == "pearnly_dms_snapshot_collectors" else [])
         self.replace(requests.sessions.Session, "request", side_effect=AssertionError("Unexpected HTTP"))
         self.replace(requests, "post", side_effect=self.http_post)
+        # 待取箱（12-18 不推送：没有令牌的回话存着，本人下次有动作时回）：放内存；``hold_ok`` 关掉 = 存不进
+        self.held, self.hold_ok = [], True
+        self.replace(self.line, "_hold", side_effect=lambda to, messages: self.hold_ok and (
+            self.held.append((to, copy.deepcopy(list(messages)))) or True))
         self.replace(socket.socket, "connect", side_effect=AssertionError("Network forbidden"))
         self.replace(socket, "create_connection", side_effect=AssertionError("Network forbidden"))
         self.add_endpoint(EP, USER)
@@ -474,7 +478,8 @@ class SnapshotConsumers(unittest.TestCase):
         self.assertNotEqual(nonce, "editor-before")
         self.assertEqual(self.sessions.get_session(UID)["payload"]["nonce"], nonce)
         self.assertEqual({call.args[1] for call in reads.call_args_list}, {"customers", "geo"})
-        self.assertEqual([url for url, _ in self.http], ["https://api.line.me/v2/bot/message/push"])
+        self.assertEqual(self.http, [])  # 页面回落的新卡进待取箱、不推送（12-18）
+        self.assertEqual([to for to, _ in self.held], [UID])
         self.assertEqual(self.jobs, [])
 
     def test_customer_editor_missing_required_cache_or_auth_rejection_keeps_draft(self):
@@ -523,18 +528,15 @@ class SnapshotConsumers(unittest.TestCase):
         self.assertEqual(self.http, []); self.assertEqual(self.jobs, [])
 
     def test_customer_editor_failed_line_delivery_restores_original_nonce_and_payload(self):
+        # 页面回落没有令牌：新卡进待取箱（12-18 不推送）；待取箱也存不进才算没送出，恢复原草稿
         customer_edit, booking_edit, customer, reads = self.customer_editor_fixture()
         before = self.sessions.get_session(UID)
-        def reject(url, **kwargs):
-            response = self.http_post(url, **kwargs)
-            response.status_code = 400
-            return response
-        self.replace(requests, "post", side_effect=reject)
+        self.hold_ok = False
         with self.assertRaises(booking_edit.DmsBookingEditError) as raised:
             customer_edit.save(UID, "editor-before", {"customer": customer})
         self.assertEqual(raised.exception.code, "dms_booking.preview_send_failed")
         self.assertEqual(self.sessions.get_session(UID), before)
-        self.assertEqual(len(self.http), 1); self.assertEqual(self.jobs, [])
+        self.assertEqual(self.http, []); self.assertEqual(self.jobs, [])
         self.assertEqual({call.args[1] for call in reads.call_args_list}, {"customers", "geo"})
 
     def test_booking_editor_keeps_vehicle_and_company_cache_dependency(self):
