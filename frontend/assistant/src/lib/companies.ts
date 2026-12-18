@@ -21,6 +21,7 @@ import { getMethod, postMethod } from "@/lib/frappe";
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
 import { onConnectionChange, onProjectChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { withReport } from "./caught";
+import { folderValue } from "@/lib/folder-value";
 
 /** 本站声明的公司接口前缀（共用层 projects() 的 api）：还没读过就先读一次；没有声明（这个产品没有公司）时拒绝。 */
 export async function companiesApi(): Promise<string> {
@@ -545,15 +546,8 @@ export function groupTasks<T extends { name: string }>(rules: readonly T[], task
   return [...map.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || (titles[a[0]] ?? "").localeCompare(titles[b[0]] ?? ""));
 }
 
-/** 定时任务表单里文件夹下拉的值（ADR-021 第 6 批）：读者编号（「电脑|连接」，本身带竖线）、根目录编号、相对路径各自编码后
- *  用竖线连起来，拆的时候不会被编号里的竖线拆错（Desk 定时任务页同一写法）。 */
-export const folderValue = (reader: string, rootId: string, folder = "") =>
-  [reader, rootId, folder].map(encodeURIComponent).join("|");
-
-export function folderParts(value: string): { reader: string; root_id: string; folder: string } {
-  const [reader = "", root_id = "", folder = ""] = String(value || "").split("|").map(decodeURIComponent);
-  return { reader, root_id, folder };
-}
+// 定时任务表单里文件夹下拉的值：写法在 lib/folder-value.ts（不带依赖，lib/task-folder-pick.ts 也用）
+export { folderParts, folderValue } from "@/lib/folder-value";
 
 /** 这一行文件夹是不是本机的（这台电脑在这家公司绑的那一行）：服务端给了 mine 就以它为准；否则成员连接在本机记过，
  *  并且（CC 桌面版 1.7.0 起有电脑名时）电脑名也相同——同一条连接上几台电脑各绑一行时不把别人那行认成本机。 */

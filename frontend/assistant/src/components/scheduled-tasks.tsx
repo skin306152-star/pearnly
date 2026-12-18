@@ -29,6 +29,7 @@ import {
   ClockIcon,
   ExternalLinkIcon,
   FolderIcon,
+  LoaderIcon,
   HistoryIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -59,7 +60,8 @@ import {
   useTaskOverview,
   watchTaskOverview,
 } from "@/lib/companies";
-import { knownReaders, openSettings, useDesktopFeatures } from "@/lib/desktop";
+import { desktop, knownReaders, openSettings, pickFolder, useDesktopFeatures, type DesktopMember } from "@/lib/desktop";
+import { canPickHere, confirmPicked, pickTaskFolder, type PickOutcome } from "@/lib/task-folder-pick";
 import { getMethod, postMethod, shownError } from "@/lib/frappe";
 import { useLiveRefresh } from "@/lib/live";
 import { formatWhen } from "@/lib/when";
@@ -132,7 +134,7 @@ type Group = { value: string; label: string; items: Array<{ value: string; label
 // table_counts：POS 导出（Excel / CSV）另数，只有推往 Express 的销售任务收它们
 type Root = { id: string; label: string; folders?: string[]; counts?: Record<string, number>; table_counts?: Record<string, number>; partial?: boolean };
 // reader：读者编号（「电脑|连接」，第 4 批起服务端给；旧服务端没有时退回 connection）
-type Reader = { connection: string; reader?: string; device?: string; label: string; version?: string; fresh?: boolean; roots?: Root[] };
+type Reader = { connection: string; reader?: string; device?: string; label: string; adapter?: string; version?: string; fresh?: boolean; roots?: Root[] };
 const readerId = (r: Pick<Reader, "reader" | "connection">) => r.reader || r.connection;
 const ruleFolder = (rule: Rule) => folderValue(rule.reader_id || rule.reader, rule.root_id, rule.folder || "");
 type StockGroup = { known?: boolean; chosen?: string; groups?: Array<{ acccod: string; label: string; used_by?: number }> };
@@ -242,11 +244,11 @@ function Field({ label, hint, children, hidden }: { label: string; hint?: string
 }
 
 type Option = { value: string; label: string };
-function Select({ value, options, onChange, disabled, placeholder = "" }: {
-  value: string; options: Option[]; onChange: (v: string) => void; disabled?: boolean; placeholder?: string;
+function Select({ value, options, onChange, disabled, placeholder = "", title, className }: {
+  value: string; options: Option[]; onChange: (v: string) => void; disabled?: boolean; placeholder?: string; title?: string; className?: string;
 }) {
   return (
-    <select className="cc-input" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+    <select className={cn("cc-input", className)} value={value} disabled={disabled} title={title} onChange={(e) => onChange(e.target.value)}>
       <option value="">{placeholder}</option>
       {options.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
@@ -724,6 +726,20 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
   const [payment, setPayment] = useState(rule?.payment || "");
   const [stockGroup, setStockGroup] = useState("");
   const [folder, setFolder] = useState(rule ? ruleFolder(rule) : seed?.folder || "");
+  // 在电脑上选的文件夹（「在电脑上选择」，CC 桌面版）：confirmed = 服务端已收到这台电脑的这个根目录；pickNote = 这一格的提示
+  const [folderPick, setFolderPick] = useState<Extract<PickOutcome, { kind: "picked" }> | null>(null);
+  const [pickNote, setPickNote] = useState("");
+  const [picking, setPicking] = useState(false);
+  const { app, companyFolders, deviceName } = useDesktopFeatures();
+  const [members, setMembers] = useState<DesktopMember[] | null>(null);
+  useEffect(() => {
+    if (!app || !companyFolders) return;
+    let alive = true;
+    void desktop().then((api) => api?.state()).then((state) => alive && setMembers(state?.members ?? null), withReport(() => undefined, "scheduled-tasks"));
+    return () => {
+      alive = false;
+    };
+  }, [app, companyFolders]);
   const [runDay, setRunDay] = useState(String(rule?.run_day ?? 1));
   const [runTime, setRunTime] = useState(rule?.run_time || "22:00");
   const [remind, setRemind] = useState(Boolean(rule?.remind));
@@ -803,8 +819,9 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
     const run = ++optionsRun.current;
     const k = express ? accountSet || undefined : undefined;
     const result = await getMethod<Options>(API + "options", { connection: connection.name, account_set_key: k }).catch(withReport(() => null, "scheduled-tasks"));
-    if (run !== optionsRun.current || !result) return;
+    if (run !== optionsRun.current || !result) return null;
     setOptions(result);
+    return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection?.name, express, accountSet]);
 
@@ -866,6 +883,8 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
       ...(item.folders || []).map((name) => ({ value: folderValue(readerId(r), item.id, name), label: `${many ? `${r.label} · ` : ""}${item.label}\\${name}` })),
     ]),
   );
+  // 刚在电脑上选的（更深的子文件夹不在电脑上报的下级里，或服务端还没收到）：补进下拉
+  if (folderPick && !folders.some((f) => f.value === folderPick.option.value)) folders.unshift(folderPick.option);
   const saved = rule ? ruleFolder(rule) : null;
   if (saved && !folders.some((f) => f.value === saved)) {
     // 电脑这会儿没报上来、或读它的电脑已被移除：原来的文件夹照样摆着（编辑时不被清空），移除了的写明
@@ -908,11 +927,52 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
     (express ? postingKind : payment) && (!needsStockGroup || stockGroup) &&
     (!remind || remindTimes.every((row) => /^\d{2}:\d{2}$/.test(row.time))));
 
+  const enabled = Boolean(target);
+  // 「在电脑上选择」：本机 CC 桌面版、能认出新文件夹会记到这条任务能用的读者下（canPickHere），才出按钮
+  const pickHere = app && companyFolders && enabled && Boolean(options) && canPickHere(members, readers, deviceName);
+  const pickMany = (list: readonly Reader[]) => list.filter((r) => (r.roots || []).length).length > 1;
+  const reloadReaders = async () => (await loadOptions())?.readers ?? null;
+  async function chooseOnComputer() {
+    setPickNote("");
+    setPicking(true);
+    try {
+      const outcome = await pickTaskFolder({
+        pick: pickFolder, reload: reloadReaders, many: pickMany,
+        progress: (shown) => { setFolderPick(shown); setFolder(shown.option.value); },
+      });
+      if (outcome.kind === "failed") setPickNote(outcome.message);
+      if (outcome.kind !== "picked") return;
+      setFolderPick(outcome);
+      setFolder(outcome.option.value);
+      if (!outcome.confirmed) setPickNote(tr("cowork.folder.root_invalid"));
+    } catch (e) { reportCaught(e, "scheduled-tasks");
+      setPickNote(shownError(e));
+    } finally {
+      setPicking(false);
+    }
+  }
+  const chooseFolder = (value: string) => {
+    setFolder(value);
+    setPickNote("");
+  };
+
   async function save() {
     if (!connection) return;
     setBusy(true);
     setError("");
     try {
+      let value = folder;
+      // 选的文件夹服务端还没认：保存前再取一次选项确认，仍没有就提示这一格、不发保存
+      if (folderPick && !folderPick.confirmed && folder === folderPick.option.value) {
+        const option = await confirmPicked(folderPick.binding, { reload: reloadReaders, many: pickMany });
+        if (!option) {
+          setPickNote(tr("cowork.folder.root_invalid"));
+          return;
+        }
+        setFolderPick({ ...folderPick, option, confirmed: true });
+        setFolder((value = option.value));
+        setPickNote("");
+      }
       if (needsStockGroup) {
         await postMethod(CONN + "choose_stock_acc_group", { name: connection.name, account_set_key: accountSet, acccod: stockGroup });
       }
@@ -922,7 +982,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
       if (express) for (const kind of Object.keys(showDefault)) {
         if (showDefault[kind] && defaults[kind] && (kind !== "account" || accountKept(defaults[kind]!))) chosen[kind] = defaults[kind]!;
       }
-      const { reader, root_id, folder: path } = folderParts(folder);
+      const { reader, root_id, folder: path } = folderParts(value);
       await postMethod(API + "save", {
         values: JSON.stringify({
           name: rule?.name || null, title: title.trim(), connection: connection.name, reader, account_set_key: accountSet,
@@ -939,7 +999,6 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
     }
   }
 
-  const enabled = Boolean(target);
   return (
     <>
       <Modal
@@ -992,6 +1051,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
                         onClick={() => {
                           setTarget(a.adapter);
                           setGroups([]); setYear(""); setAccountSet(""); setFolder(""); setOptions(null); setDefaults({});
+                          setFolderPick(null); setPickNote("");
                         }}
                       >
                         <span className="font-medium text-ink">{a.label}</span>
@@ -1052,9 +1112,18 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
 
           <Field
             label={tr("cowork.folder.field.folder")}
-            hint={folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint)}
+            hint={pickNote || (folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint))}
           >
-            <Select value={folder} disabled={!enabled || !folders.length} options={folders} onChange={setFolder} />
+            <span className="flex min-w-0 flex-wrap gap-(--cc-space-8)">
+              <Select value={folder} disabled={!enabled || !folders.length} options={folders} onChange={chooseFolder}
+                title={folders.find((f) => f.value === folder)?.label} className="min-w-0 flex-1 basis-48" />
+              {pickHere && (
+                <button type="button" className="cc-btn" data-slot="cc-task-choose-folder" disabled={picking || busy} onClick={() => void chooseOnComputer()}>
+                  {picking ? <LoaderIcon className="cc-spinner" /> : <FolderIcon />}
+                  {co.chooseOnComputer}
+                </button>
+              )}
+            </span>
           </Field>
           {unpaired && !rule && (
             <button type="button" className="cc-btn self-start" onClick={() => setConnectOpen("helper")}>
