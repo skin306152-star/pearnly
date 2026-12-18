@@ -133,6 +133,18 @@ class Precheck(Base):
                                                         "warehouse": warehouse}),
                                result=json.dumps({"doc_no": "IV1", "supplier_name": "ACME", "lines": [{"description": "Paper A4"}]}))
 
+    def test_the_erp_item_question_offers_the_allow_negative_stock_tick_only_when_writing_express(self):
+        """12-18：「新建并入库」下面的「允许负库存」只给写进 Express 的公司；MR.ERP、没接账本的物料题标 ``no_negallow``（卡上不出勾选）。"""
+        from pearnly_core.write_precheck import contracts as card
+        from pearnly_erp_portal.integrations import line_items
+
+        doc = self.doc(lines=[{"decided": False, "item_type": "goods", "product": None}])
+        for express, flagged in ((True, False), (False, True)):
+            with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]), \
+                    patch.object(line_items, "asks_negallow", return_value=express):
+                line = [item for item in operator.intake_items("CO-1", doc, json.loads(doc.result)) if item["kind"] == "item"][0]
+            self.assertEqual(bool(line.get(card.NO_NEGALLOW)), flagged)
+
     def test_the_card_asks_payment_undecided_lines_and_the_warehouse(self):
         doc = self.doc(lines=[{"decided": False, "item_type": "goods", "product": None}])
         with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
@@ -498,6 +510,10 @@ class Answers(Base):
                                                       "lines": [{"description": "Paper A4"}]}),
                                    line_choices=json.dumps({"lines": [{"decided": False, "item_type": "goods"}], "warehouse": "WH-1"}))
         self.enterContext(patch.object(frappe, "get_doc", return_value=self.doc))
+        from pearnly_erp_portal.integrations import line_items
+
+        express = {"CO-1": True}
+        self.enterContext(patch.object(line_items, "asks_negallow", side_effect=lambda company: express.get(company, False)))
         operator.apply_intake_answers("CO-1", "LI-1", [
             {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.card_new()},
             {"kind": "negallow", "subject": "erp-intake:LI-1:0", "value": "Y"}])
@@ -508,6 +524,13 @@ class Answers(Base):
         with self.assertRaises(frappe.ValidationError):
             operator.apply_intake_answers("CO-1", "LI-1", [
                 {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.RECORD_ONLY},
+                {"kind": "negallow", "subject": "erp-intake:LI-1:0", "value": "Y"}])
+        # 12-18：不写 Express 的公司（MR.ERP、没接账本）物料上没有这一项：带它整批拒
+        express["CO-1"] = False
+        self.doc.line_choices = json.dumps({"lines": [{"decided": False, "item_type": "goods"}], "warehouse": "WH-1"})
+        with self.assertRaises(frappe.ValidationError):
+            operator.apply_intake_answers("CO-1", "LI-1", [
+                {"kind": "item", "subject": "erp-intake:LI-1:0", "value": operator.card_new()},
                 {"kind": "negallow", "subject": "erp-intake:LI-1:0", "value": "Y"}])
 
     def test_the_express_item_question_of_a_line_still_asked_as_erp_item_waits(self):
