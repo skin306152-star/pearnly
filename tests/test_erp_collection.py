@@ -2213,6 +2213,11 @@ class PickedDate(TwoBooks):
 
         self.assertEqual(texts.explain(C.CollectionError(service.DAY_FUTURE)),
                          "The collection date cannot be later than today")
+        from pearnly_erp_portal.collection import api
+
+        # 网页填了以后的日期：日期框下只说这一句，不另写会计期间（用户 12-18）
+        self.assertEqual(api.api_collection_new_options("CO-1", "2026-11-12")["day_needed"]["text"],
+                         "The collection date cannot be later than today")
 
     def test_the_range_of_the_book_the_invoices_came_from(self):
         self.assertEqual(service.day_range("CO-1"), {

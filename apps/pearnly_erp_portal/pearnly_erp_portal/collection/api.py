@@ -118,9 +118,9 @@ def api_collection_new_options(company=None, day=None):
         if out["day_needed"]:
             from pearnly_erp_portal.collection import contracts, texts
 
-            out["day_needed"]["text"] = " · ".join(filter(None, (
-                texts.explain(contracts.CollectionError(service.DAY_FUTURE)) if out["day_needed"].get("future") else "",
-                texts.periods_text(out["day_needed"]["periods"]))))
+            # 晚于今天只说这一句（日期框本身已限到今天，不另写会计期间，用户 12-18）；不在期间里照旧写可录的期间（11-15）
+            out["day_needed"]["text"] = (texts.explain(contracts.CollectionError(service.DAY_FUTURE))
+                                         if out["day_needed"].get("future") else texts.periods_text(out["day_needed"]["periods"]))
             return out
         out["book"] = _explained(service.book_options, company, day or None)
         if not out["book"]:

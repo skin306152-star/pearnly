@@ -552,9 +552,12 @@ def _type_customer(line_user_id, payload, typed, reply_token):
     items = found["items"]
     exact = [row for row in items if str(row["code"]).casefold() == typed.casefold()]
     if len(exact) == 1:
+        payload["direct"] = exact[0]["code"]  # 编号打全了：只有一张未收的就不出选发票卡（:func:`_pick_customer`）
         return _pick_customer(line_user_id, payload, exact[0]["code"], reply_token)
     if len(items) == 1 and found.get("invoices"):  # 打的是发票号、只对上一位客户：直接出他的发票
+        payload.pop("direct", None)
         return _pick_customer(line_user_id, payload, items[0]["code"], reply_token)
+    payload.pop("direct", None)
     if not items:
         return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]))
     # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户；勾过的留着，点回这位客户还在（:func:`_pick_customer`）
@@ -601,6 +604,13 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
             return _ask_customer(reply_token, note=_("CC Desktop needs an update"))
         return _ask_customer(reply_token, note=_("No open invoices"))
     payload["step"] = "invoices"
+    direct = payload.pop("direct", None) == value
+    if direct and len(payload["order"]) == 1 and not _is_offset(payload, payload["order"][0]):
+        # 客户编号打全、只有一张未收的发票：不出只有一项的选发票卡、不用再点【下一步】，直接问收款方式（用户 12-18 真机）；
+        # 金额在确认卡【编辑】里还能改，【取消】重来
+        payload["picked"] = list(payload["order"])
+        _save(line_user_id, payload)
+        return _answer_invoices_done(line_user_id, payload, "", reply_token)
     _save(line_user_id, payload)
     _show_invoices(payload, reply_token, note=note)
 
@@ -1029,9 +1039,6 @@ def _draft(line_user_id, payload, reply_token):
 def _ask_pick(line_user_id, payload, reply_token, note=""):
     """问收款日期：LINE 原生日历（打开停在今天或已选的那天，最晚今天，最早这笔账套期间起——发票已按这本列出，`service.day_range`），
     也可以打日期（佛历 D/M/YYYY 或 YYYY-MM-DD）。确认卡上写出所选日期，【แก้ไข】里还能改。"""
-    from pearnly_erp_portal.collection import texts
-    from pearnly_erp_portal.integrations.line_cards import _be_date
-
     found = _service().day_range(payload["company"], payload.get("day") or None)
     # 这本没报期间（范围是空的）：日历只限不晚于今天，账套照日期定（`create_draft` 不带 ``book``，同 11-15 的判法）
     ranged = bool(found["start"] and found["end"])
@@ -1040,7 +1047,8 @@ def _ask_pick(line_user_id, payload, reply_token, note=""):
                    pick_end=found["end"] if ranged else today)
     _save(line_user_id, payload)
     lines = [note] if note else []
-    lines += [_("Collection Date")] + ([texts.periods_text(found["periods"], _be_date)] if found["periods"] else [])
+    # 只问「收款日期」：可选范围由日历本身限定，不另写会计期间（用户 12-18 真机：「突然出现个会计期间给我看懵了」）
+    lines += [_("Collection Date")]
     picker = {"type": "datetimepicker", "label": str(_("Pick a date"))[:20], "data": _data("pick"), "mode": "date",
               "initial": found["initial"] if ranged else min(str(payload.get("day") or today)[:10], today),
               "max": payload["pick_end"], **({"min": found["start"]} if ranged else {})}

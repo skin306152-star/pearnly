@@ -311,6 +311,30 @@ class Steps(Base):
         self.assertTrue(self.card_button("Edit")["uri"].endswith("/desk/pearnly-collections/" + name))  # 11-14 起只有「收款」一页
         self.assertEqual(frappe.session.user, "Guest")  # 做完还原
 
+    def test_an_exact_code_with_one_open_invoice_skips_the_invoice_card(self):
+        """用户 12-18 真机：客户编号打全、只有一张未收的，不出只有一项的选发票卡、不用再点【下一步】，直接问收款方式。"""
+        self.tap("a=col&s=start")
+        self.type("2100900")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("method", ["IV3"]))
+        self.assertIn("1 selected · total 50.00", self.last_text())
+        self.assertFalse(self.flex_buttons())  # 这一次回复里没有选发票卡
+        self.pick("Cash")
+        self.type("50")
+        self.assertEqual(self.step(), "card")  # 确认卡照旧要点【保存】才写
+        record = T.S.table("ERP Collection")[self.payload()["name"]]
+        self.assertEqual((record["status"], str(record["cash"])), (C.DRAFT, "50.00"))
+
+    def test_an_exact_code_with_two_invoices_or_a_partial_match_still_shows_the_invoice_card(self):
+        self.tap("a=col&s=start")
+        self.type(C1)  # 编号打全，但有两张：照旧出选发票卡
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", []))
+        self.assertEqual([item["label"] for item in self.flex_buttons()], ["Select", "Select", "Next step"])
+        self.tap("a=col&s=cancel")
+        self.tap("a=col&s=start")
+        self.type("IV3")  # 按发票号找到、只有一张：不是打全的客户编号，照旧出卡
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", []))
+        self.assertEqual([item["label"] for item in self.flex_buttons()], ["Select", "Next step"])
+
     def test_a_typed_number_picks_that_numbered_choice(self):
         """12-03 线上真机：列着序号时打数字被当关键字搜。打序号＝点第几个按钮（找到的客户、收款方式），超出列表的照旧当关键字。"""
         self.tap("a=col&s=start")
@@ -1472,7 +1496,7 @@ class BookStep(Base, T.TwoBooks):
         self.tap(self.buttons()[1]["data"])
         self.assertEqual(self.step(), "customer")
         self.type(C1)
-        self.assertEqual(self.step(), "invoices")
+        self.assertEqual(self.step(), "method")  # 这本里只有一张未收：编号打全直接问方式（12-18）
         self.assertIn(T.snapshot.request_key(T.TEST26_COPY["key"], C1), self.requests.made)
         SESSIONS.clear()
         self.tap("a=col&s=start")
@@ -1505,10 +1529,8 @@ class DayStep(Base, T.TwoBooks):
         self.tap(self.buttons()[0]["data"])
         self.assertEqual((self.step(), self.payload()["day"]), ("customer", "2024-12-31"))
         self.type(C1)
-        self.assertEqual(self.step(), "invoices")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("method", ["IV1"]))  # 只有一张：不出选发票卡（12-18）
         self.assertIn(T.snapshot.request_key(T.OLD["key"], C1), self.requests.made)
-        self.tap("a=col&s=inv&v=IV1")
-        self.tap("a=col&s=invoices&v=done")
         self.tap("a=col&s=method&v=@cash")
         self.type("1000")
         self.assertEqual(self.step(), "card")
@@ -1659,8 +1681,7 @@ class PickStep(Base):
 
     def test_the_calendar_opens_on_today_and_stops_at_today(self):
         self.to_pick()
-        self.assertIn("Collection Date", self.last_text())
-        self.assertIn("Accounting period: 01/01/2569–11/11/2569 NLTTEST", self.last_text())
+        self.assertEqual(self.last_text(), "Collection Date")  # 不另写会计期间（用户 12-18 真机），范围只靠日历限
         action = self.picker()
         self.assertEqual({key: action[key] for key in ("label", "mode", "initial", "min", "max")},
                          {"label": "Pick a date", "mode": "date", "initial": "2026-11-11", "min": "2026-01-01",
