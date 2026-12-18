@@ -342,6 +342,54 @@ class NonStockSameName(unittest.TestCase):
         self.assertIn("item", kinds(result))
 
 
+class SameNameSeveralItems(unittest.TestCase):
+    """12-15 69SINCER：商品档里两件都叫「น้ำแข็งยูนิต」（ยูนิต 按袋、น้ำแข็งยูนิต 按公斤），以前「Express 有同名存货、照名找」不问，
+    桌面版照名取了按公斤那件。同名两件以上且其中有库存品：出存货题、不预选，选了才写码（评估 docs/work/2026-12-18-gaps-711-评估.md 一）。"""
+
+    NAME = "น้ำแข็งยูนิต"
+    TWO = PRODUCTS + [{"code": "ยูนิต", "name": "น้ำแข็งยูนิต", "kind": "stock"},
+                      {"code": "น้ำแข็งยูนิต", "name": "น้ำแข็งยูนิต", "kind": "stock"}]
+
+    def resolve(self, catalog, posting_kind="stock", remembered=None, **more):
+        items = [{"name": self.NAME, "qty": "500", "price": "6.07", "subtotal": "3035"}]
+        config = {**CONFIG, "reported_products": catalog}
+        return C.resolve(sale(items=items), direction="sales", posting_kind=posting_kind, config=config,
+                         remembered={"party": {}, **(remembered or {})}, **more)
+
+    def item(self, result):
+        return next((item for item in result["needed"] if item["kind"] == "item"), None)
+
+    def test_two_stock_items_with_one_name_are_asked_without_a_preselection(self):
+        for posting_kind, more in (("stock", {}), (None, {"undeclared_lines": True}), (None, {})):
+            with self.subTest(posting_kind=posting_kind, more=more):
+                question = self.item(self.resolve(self.TWO, posting_kind, **more))
+                self.assertIsNotNone(question)
+                self.assertEqual(question["current"], "")
+
+    def test_the_answer_writes_that_code(self):
+        subject = self.item(self.resolve(self.TWO))["subject"]
+        result = self.resolve(self.TWO, remembered={"item": {subject: "ยูนิต"}})
+        self.assertIsNone(self.item(result))
+        payload = {"direction": "sales", "items": [{"name": self.NAME, "item_mode": "stock_sale"}], "payload_version": 1}
+        C.apply_to_payload(payload, result["applied"])
+        self.assertEqual(payload["items"][0]["code"], "ยูนิต")
+
+    def test_one_item_with_that_name_is_still_found_by_name(self):
+        one = PRODUCTS + [{"code": "ยูนิต", "name": "น้ำแข็งยูนิต", "kind": "stock"}]
+        self.assertIsNone(self.item(self.resolve(one)))
+
+    def test_a_stock_and_a_non_stock_item_with_one_name_are_asked(self):
+        mixed = PRODUCTS + [{"code": "ยูนิต", "name": "น้ำแข็งยูนิต", "kind": "stock"},
+                            {"code": "S-ยูนิต", "name": "น้ำแข็งยูนิต", "kind": "non_stock"}]
+        self.assertIsNotNone(self.item(self.resolve(mixed)))
+
+    def test_only_non_stock_items_with_one_name_stay_as_before(self):
+        """非库存品全同名：这里不管（销售服务行另有出题，采购费用行先问科目）。"""
+        both = PRODUCTS + [{"code": "S1", "name": "น้ำแข็งยูนิต", "kind": "non_stock"},
+                           {"code": "S2", "name": "น้ำแข็งยูนิต", "kind": "non_stock"}]
+        self.assertIsNone(self.item(self.resolve(both, None, undeclared_lines=True)))
+
+
 class MapperFailWords(unittest.TestCase):
     """12-05 主会话：共用映射器的每个失败码（``fail("…")``、存货科目组两个、记账画像要复核）在两产品都有一句话：Cowork 网页列表 /
     结果表 / LINE 用 ``intake.error.<码>``，ERP 待处理 / LINE / 单据用 ``express.fail.<码>``。缺了会把原码给人看。"""

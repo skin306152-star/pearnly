@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 import unicodedata
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -587,6 +588,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         names = {norm_name(row.get("name")): row["code"] for row in products if norm_name(row.get("name"))}
         other_names = {norm_name(row.get("name")) for row in others if norm_name(row.get("name"))}
         codes, other_codes = _codes(products), _codes(others)
+        # 同名几件（库存与非库存一起数）：照名找会取到哪件说不准（12-15 69SINCER「น้ำแข็งยูนิต」按袋、按公斤两件，照名配到按公斤那件），
+        # 不照名配、出题让人选（不预选），选了才把码写到行上（评估 docs/work/2026-12-18-gaps-711-评估.md 一）
+        name_counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
+        several = {norm for norm, count in name_counts.items() if count > 1}
         for line, own in zip(rows_all, own_kinds):
             if str(line.get("code") or "").strip():
                 continue  # 行上已给出 Express 存货码（ERP 前台的单）：照码写，不按品名对、不问
@@ -610,6 +615,11 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 if batch == "service":
                     continue
                 if not batch:
+                    if norm in several and norm in names:
+                        # 同名几件、其中有库存品：不交映射器照名配，问（同下面的存货题）
+                        needed.append({"kind": "item", "subject": key, "label": label, "current": "",
+                                       "non_stock": True, "expense": direction == "purchase"})
+                        continue
                     if not undeclared_lines:
                         continue  # 调用方没要按行问：照旧交映射器按记账画像定（周期制账套同名存货也不改成库存行）
                     if norm in names:
@@ -632,8 +642,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             if value and (value == NEW or value in codes):
                 items[norm] = value
                 used("item", key)
-            elif norm in names and value in ("", EXPENSE):
-                continue  # Express 里有同名存货：小助手照名找得到，不用问
+            elif norm in names and value in ("", EXPENSE) and norm not in several:
+                continue  # Express 里有同名存货（只此一件）：小助手照名找得到，不用问
             else:
                 # 整批声明的存货行也可以改成记费用（这一行的选择优先于整批）；行上声明的存货行不给「记费用」
                 needed.append({"kind": "item", "subject": key, "label": label, "current": "",
