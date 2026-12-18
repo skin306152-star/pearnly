@@ -457,7 +457,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             receipts: Iterable = (), trace: Optional[Dict[str, List[Optional[str]]]] = None,
             refund: bool = False, book: str = "",
             undeclared_lines: bool = False, guided: bool = False,
-            items_status: str = "", party_account_ruled: bool = False) -> Dict[str, Any]:
+            items_status: str = "", party_account_ruled: bool = False, unattended: bool = False) -> Dict[str, Any]:
     """这张票在这份账套里的决定 → `{"applied": {...}, "needed": [...]}`。
 
     `config`：推送准备用的账套配置（含小助手上报的 `reported_customers / reported_suppliers / reported_products /
@@ -483,6 +483,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     不给（默认）与以前完全一样。
     `party_account_ruled`：这家对方的费用科目来自人设的公司规则（Cowork `company_choices`，不是账套记忆）：规则管整张票，没记过的品名不逐行问
     （同任务默认；12-14 逐行按物料定科目只替代「记住的」，不推翻人设的规则）。不给（默认）没记过的品名逐行问。
+    `unattended`：无人在场的写账（Cowork 文件夹 / 定时任务）：新建物料的「允许负库存」一律不写，连账套里人答过的 ``Y`` 也不用
+    （用户口径「无人在场不写」，12-18 主会话按字面定）。不给（默认）与以前完全一样。
     `trace`：给了就就地记下「每一类用了哪几个归类键」`{kind: [subject | None]}`（None = 任务默认定的），
     `company_choices.decided_by` 据此说清按什么定的（第 2 期公司规则）；不给不记，结果不变。
     """
@@ -640,8 +642,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         applied["items"] = items
     if kinds:
         applied["kinds"] = kinds
-    negallow = _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products,
-                                  lambda label: item_subject(direction, tax, name, label), chosen, used)
+    negallow = {} if unattended else _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products,
+                                                         lambda label: item_subject(direction, tax, name, label), chosen, used)
     if negallow:
         applied[new_item_negallow.KIND] = negallow
     lines = _stock_lines(fields, posting_kind, kinds)

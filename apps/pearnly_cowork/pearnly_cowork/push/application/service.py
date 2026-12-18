@@ -247,7 +247,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
                                        selected['config'], preparation, fixed, **more,
                                        siblings=lambda: _same_company(loaded, target.account_set),
                                        account_row=lambda: _account_row(loaded, target),
-                                       since=getattr(doc, "creation", None), refused=_refused(doc)))
+                                       since=getattr(doc, "creation", None), refused=_refused(doc),
+                                       unattended=unattended))
     deferred = []
     if decision["needed"]:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
@@ -513,7 +514,7 @@ def _company_rules(connection, account_set, account_row):
 
 
 def _decisions(connection, account_set, flat, fields, direction, posting_kind, config, preparation, fixed=None,
-               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused=""):
+               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused="", unattended=False):
     """这张票在这份账套里的选择（规则见 `push/express/choices.py`）：记过的套用，缺的列出来要人选。
 
     票上会计明确改过的付款方式按对方记下（「按对方记住会计第一次的选择」，用户 2026-09-28）。
@@ -536,6 +537,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         branch=(company or {}).get("branch") or "", rules_read=rules_read, account_resolved=source == SRC_CATEGORY,
         fixed=fixed, receipts=_pos_receipts(flat), undeclared_lines=undeclared_lines,
         guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
+        unattended=unattended,  # 无人在场（文件夹 / 定时任务）：新建物料的「允许负库存」不写，记住的 Y 也不用（12-18）
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
     applied = decision["applied"]
