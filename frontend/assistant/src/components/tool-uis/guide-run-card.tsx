@@ -28,7 +28,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, reaskGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocResult, isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
+  isDocResult, isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -305,6 +305,11 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
   const body = (
     <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} phase="ask"
       busy={busy} framed={!facts} failure={view.outcome === "refused" ? refusedText(view) : ""}
+      peek={(answers) => peekGuide(view.run, answers, view.version).then((out) => {
+        // 判定 / 版本变了：按正常取卡重画（同一次运行取最新的一版），这张不换
+        if (out.changed) act((now) => viewGuide(now.run), { quiet: true });
+        return out.card?.questions ? guideCardOf({ card: out.card }) : null;
+      })}
       onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version))} />
   );
   if (facts) {
