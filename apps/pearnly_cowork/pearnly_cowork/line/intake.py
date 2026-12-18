@@ -93,7 +93,7 @@ def _admit(line_user_id, message_id, filename, choices, language, reply_token):
                                    posting_kind=choices.get("posting_kind"), payment=choices.get("payment"),
                                    connection=choices.get("connection") if push else None,
                                    account_set_key=choices.get("account_set_key") if push else None,
-                                   target=target,
+                                   target=target, history_source="cowork_line",
                                    # 这一批发图前选的部门（12-15，「不记部门」也照记），之后发的每一张都按它
                                    department=(choices.get("department") or None) if push else None)
         frappe.db.commit()

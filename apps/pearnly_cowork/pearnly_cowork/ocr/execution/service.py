@@ -8,6 +8,7 @@ from frappe import _
 from pearnly_core import billing_client
 from pearnly_core.execution import work
 from pearnly_core.execution.errors import Deferred
+from pearnly_core.express_rules.contracts.history import SOURCES as HISTORY_SOURCES
 from pearnly_cowork.access import scope
 from pearnly_core.express_rules.contracts.push import (normalize_direction, normalize_payment,
                                           normalize_posting_kind)
@@ -59,8 +60,11 @@ def _department(department, account_set_key):
 
 
 def submit(source_file, request_key, *, direction=None, posting_kind=None, payment=None,
-           connection=None, account_set_key=None, target=None, company=None, department=None):
+           connection=None, account_set_key=None, target=None, company=None, department=None, history_source="manual"):
     scope.require("intake")
+    # 落票时票上的来源（Cowork OCR History.source）：入口自己说，不按 request_key 猜；LINE 记 cowork_line（12-18）
+    if history_source not in HISTORY_SOURCES:
+        raise ValueError("Unknown history source")
     if not isinstance(request_key, str) or not 1 <= len(request_key.strip()) <= 128:
         frappe.throw(_("A request key of 1 to 128 characters is required."))
     direction, posting_kind = normalize_direction(direction), normalize_posting_kind(posting_kind)
@@ -121,6 +125,7 @@ def submit(source_file, request_key, *, direction=None, posting_kind=None, payme
         "examples_json": store.encode(examples), "anchor_date": frozen["anchor_date"],
         "direction": direction, "posting_kind": posting_kind, "payment": payment,
         "target_connection": connection, "target_account_set": account_set_key, "intake_target": target,
+        "history_source": history_source,
         **({"target_department": department} if department else {}),
         # 这次上传所属的公司（CC 对话所在的公司、文件夹 / 定时任务规则记的公司）：识别时判「本公司」用（`access.own_company`，12-14）
         "company": str(company or "")[:140],

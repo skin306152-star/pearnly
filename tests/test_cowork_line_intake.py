@@ -1214,7 +1214,29 @@ class LineAnnounceTest(unittest.TestCase):
             intake.announce("CWS-2", "saved", ["H1"])
         send.assert_not_called()
 
-    def _admit_line_file(self, size, declared=True):
+    def test_a_line_file_is_recognised_as_a_line_source(self):
+        """LINE 进来的票落成 ``cowork_line``（12-18；原来所有入口都落 manual）：入口在受理时说，记在任务单上，落票时照抄。"""
+        import json as _json
+
+        from pearnly_core.express_rules.contracts.history import SOURCES
+        from pearnly_cowork.ocr.execution import store
+
+        with mock.patch("pearnly_cowork.ocr.execution.service.submit", return_value={"state": "queued"}) as submit:
+            self._admit_line_file(10, submitter=submit)
+        self.assertEqual(submit.call_args.kwargs["history_source"], "cowork_line")
+        # 任务单字段的取值与票上的同一份；建后不可改；落票读任务单（空＝部署前建的任务单，按 manual）
+        doctype = root / "apps/pearnly_cowork/pearnly_cowork/pearnly_cowork/doctype/cowork_ocr_batch/cowork_ocr_batch.json"
+        field = next(f for f in _json.loads(doctype.read_text())["fields"] if f["fieldname"] == "history_source")
+        self.assertEqual(set(field["options"].split("\n")), SOURCES)
+        self.assertIn("history_source", store.IMMUTABLE)
+        workflow = (root / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py").read_text()
+        self.assertIn('source=doc.get("history_source") or "manual"', workflow)
+        self.assertNotIn('source="manual"', workflow)
+        service = (root / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/service.py").read_text()
+        self.assertIn('history_source="manual"', service)  # 其余入口不传：网页、CC、文件夹任务仍是 manual
+        self.assertIn('"history_source": history_source', service)
+
+    def _admit_line_file(self, size, declared=True, submitter=None):
         """LINE 发来一份 `size` 字节的文件走到 `_admit`：返回 (存原件收到的字节数或 None, 回给用户的话)。"""
         stored, said = [], []
         with mock.patch("pearnly_core.line.requests.get", return_value=_Media(size, declared)), \
@@ -1228,7 +1250,8 @@ class LineAnnounceTest(unittest.TestCase):
                 mock.patch("pearnly_cowork.access.scope.default_workspace", return_value="WS-1"), \
                 mock.patch("pearnly_cowork.files.service.create",
                            side_effect=lambda ws, name, content, key: stored.append(len(content)) or {"name": "CWS-1"}), \
-                mock.patch("pearnly_cowork.ocr.execution.service.submit", return_value={"state": "queued"}):
+                (contextlib.nullcontext() if submitter else
+                 mock.patch("pearnly_cowork.ocr.execution.service.submit", return_value={"state": "queued"})):
             intake._admit("U1", "m1", "a.pdf", {}, "th", "tok")
         return (stored[0] if stored else None), said
 

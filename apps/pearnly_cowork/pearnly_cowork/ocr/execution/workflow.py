@@ -246,7 +246,8 @@ def _persist(doc):
     with core_work.step("persist_prepare"):
         policy = document_policy.read(doc.workspace)
         plan = prepare_history_batch(result, expected_page_count=int(doc.page_count), workspace=doc.workspace,
-            source="manual", client=doc.client or None, direction=doc.direction, posting_kind=doc.posting_kind,
+            source=doc.get("history_source") or "manual",  # 入口记在任务单上；空＝部署前建的任务单（12-18）
+            client=doc.client or None, direction=doc.direction, posting_kind=doc.posting_kind,
             payment=doc.get("payment") or None,  # 库里的空值＝入口没选，不是非法值
             reference_kind=doc.get("reference_kind") or "physical_page",
             document_policy=policy)

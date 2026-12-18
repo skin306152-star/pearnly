@@ -8,8 +8,8 @@
   `companies.pending.SETTLE_MINUTES` 同一口径，刚上传的还在路上）、近 `WINDOW_DAYS` 天、还没判过（``auto_checked_at`` 空）的票，
   每轮最多 `BATCH` 张。定时任务的票由定时任务自己判（钩子 ``cowork_push_task_histories``，push 不导入 folder_intake），不在这里。
 - 以上传人身份判（录入权限照现有判据）。只判一次：判过就记 ``auto_checked_at``，扫描不再碰。
-- LINE 的票落票时 ``source`` 也记 ``manual``（`ocr.execution.workflow`，已知问题），这里按 ``cowork_line`` 认不出，提议里的
-  触发记成 upload；两者现在同样只提议，判定不受影响。
+- LINE 的票按 ``source = cowork_line`` 认（入口记在识别任务单上，落票带过来，12-18 起）；之前落的 LINE 票仍是 ``manual``，
+  提议里的触发记成 upload；两者同样只提议，判定不受影响。
 """
 from __future__ import annotations
 
