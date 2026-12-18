@@ -1110,6 +1110,17 @@ class Release1122Edges(unittest.TestCase):
         self.assertIn('params["offsets"] = True', snapshot)
         self.assertIn("offsets=False", snapshot)  # 够得到的都旧时退回不带的那种
 
+    def test_the_service_item_choice_is_one_key_and_one_version_on_both_sides(self):
+        """销售服务行「人怎么定的物料」（12-18「非库存行对不上改出题」）：``item_choice`` 三个值两端同一组、盖 25 两端同号、CC 桌面版收；
+        桌面版人没选新建就不按名建（``chosen_service_item``），人选的码不在了回 SERVICE_ITEM_NOT_FOUND（不重试、要人重选）。"""
+        server = number_constants(RULES / "common.py", ("SERVICE_CHOICE_PAYLOAD_VERSION", "SERVICE_CHOICES"))
+        self.assertEqual(_literal(COMPANION / "payload_contract.py", "SERVICE_CHOICE_PAYLOAD_VERSION"),
+                         server["SERVICE_CHOICE_PAYLOAD_VERSION"])
+        self.assertIn(server["SERVICE_CHOICE_PAYLOAD_VERSION"], _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS"))
+        self.assertEqual(tuple(_literal(COMPANION / "dbf_detail.py", "SERVICE_CHOICES")), tuple(server["SERVICE_CHOICES"]))
+        code = _literal(COMPANION / "product_master.py", "ERR_SERVICE_ITEM_NOT_FOUND")
+        self.assertIn(f'"{code}"', (ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/ack_rules.py").read_text(encoding="utf-8"))
+
     def test_no_department_is_one_key_and_one_version_on_both_sides(self):
         """Cowork 按批预选部门（12-15）：「不记部门」载荷键 ``depcod_none`` 盖 24，两端同号、CC 桌面版收；部门用法上报
         ``department_usage`` 的单种两端同值；写完核对多一项 ``department``（白名单两端同一组，见上一条）。"""

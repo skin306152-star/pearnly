@@ -868,6 +868,28 @@ def _verify_stock_item_row(account_dir: Path, stkcod: str, zero_balance: bool = 
         t.close()
 
 
+ERR_SERVICE_ITEM_NOT_FOUND = "SERVICE_ITEM_NOT_FOUND"
+
+
+class ServiceItemMissing(ValueError):
+    """销售的服务行：人选的物料（码，或「按名就是这件」）在账套里已找不到（被删 / 改成库存品）· 停下交人重选，不按名新建（12-18 用户定
+    「非库存行对不上改出题」，人没选新建就不凭空建）。"""
+
+    code = ERR_SERVICE_ITEM_NOT_FOUND
+
+
+def nonstock_code(account_dir: Path, code: str, rec=None) -> bool:
+    """``code`` 在账套里是一件非库存物料（STKTYP 3 / 4 / 5，软删不算；记录期间本单待追加的也算）。"""
+    code = (code or "").strip()
+    if not code:
+        return False
+    if stock_lookup.find_rows_by_code(account_dir, code, _NONSTOCK_TYPES):
+        return True
+    rec = _active(rec)
+    return any(str(row.get("STKCOD") or "").strip() == code and str(row.get("STKTYP")) in tuple(str(t) for t in _NONSTOCK_TYPES)
+               for row in _pending(rec, "STMAS"))
+
+
 class StockCodeMissing(ValueError):
     """云端下发的存货编码在账套里找不到(或不是库存品)· 交人重选,不回落按名找 / 新建。"""
 

@@ -75,3 +75,37 @@ class ItemMasterText(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServiceItemChosen(ItemMasterText):
+    """销售服务行照人定的落物料（载荷 25，12-18「非库存行对不上改出题」）：选了已有的按码取、同名那件按名取，找不到停下，不按名新建；
+    选了新建或旧服务端的载荷（没带 item_choice）照旧按名找 / 建。"""
+
+    def chosen(self, item, mode="non_stock_item"):
+        from companion import dbf_detail
+
+        return dbf_detail.chosen_service_item(self.acct, item, mode, item.get("name") or "")
+
+    def test_a_chosen_code_is_used(self):
+        self.assertEqual(self.chosen({"name": "ค่าติดตั้งระบบ", "item_choice": "code", "code": "SRV01"})[:2],
+                         ("SRV01", "non_stock_item"))
+
+    def test_a_missing_or_stock_code_stops(self):
+        from companion import product_master
+
+        for code in ("GONE", "ICE01"):  # 不在了 / 是库存品
+            with self.subTest(code=code), self.assertRaises(product_master.ServiceItemMissing) as caught:
+                self.chosen({"name": "x", "item_choice": "code", "code": code})
+            self.assertEqual(caught.exception.code, "SERVICE_ITEM_NOT_FOUND")
+
+    def test_the_same_named_item_must_still_be_there(self):
+        from companion import product_master
+
+        self.assertEqual(self.chosen({"name": "ค่าบริการ", "item_choice": "name"})[0], "SRV01")
+        with self.assertRaises(product_master.ServiceItemMissing):
+            self.chosen({"name": "ค่าบริการพิเศษ", "item_choice": "name"})
+
+    def test_new_and_old_payloads_fall_back_to_the_old_lookup(self):
+        for item in ({"name": "ค่าบริการพิเศษ", "item_choice": "new"}, {"name": "ค่าบริการพิเศษ"}):
+            self.assertIsNone(self.chosen(item))
+        self.assertIsNone(self.chosen({"name": "x", "item_choice": "code", "code": "SRV01"}, mode="direct_account"))

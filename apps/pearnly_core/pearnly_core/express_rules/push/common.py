@@ -251,6 +251,10 @@ GUIDED_PAYLOAD_VERSION = 21
 # 这一批选了「不记部门」（``depcod_none``，Cowork 12-15 按批预选部门）：旧版 CC 桌面版不认、会取单据簿默认部门，盖 24 让它诚实拒收；
 # 只带部门码（``depcod``，版本 2 起就有）不升
 DEPARTMENT_NONE_PAYLOAD_VERSION = 24
+# 销售服务行带「人怎么定的物料」（``item_choice``：code / name / new，12-18 用户定「非库存行对不上改出题」）：旧版 CC 桌面版不认、照名找不到
+# 就按票面品名新建服务品，盖 25 让它诚实拒收；不带的不升
+SERVICE_CHOICE_PAYLOAD_VERSION = 25
+SERVICE_CHOICES = ("code", "name", "new")
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
     "line": ("unit_code", "acccod", "stkgrp", "cost_choice", "cost", "negallow"),
@@ -297,6 +301,8 @@ def finalize_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         floor = max(floor, REMARKS_PAYLOAD_VERSION)  # 旧版不写按台号码：诚实拒收
     if mixed_lines(lines):
         floor = max(floor, MIXED_LINES_PAYLOAD_VERSION)  # 旧版混行整单拒收：只派给能写的电脑
+    if any(item.get("item_choice") in SERVICE_CHOICES for item in lines):
+        floor = max(floor, SERVICE_CHOICE_PAYLOAD_VERSION)  # 旧版照名找不到就新建服务品：诚实拒收
     if guided_keys_used(payload):
         floor = max(floor, GUIDED_PAYLOAD_VERSION)  # 旧版不认引导录入的新键（到期日、收款科目、单位码…）：诚实拒收
     if payload.get("direction") == "sales" and str(payload.get("srv_vattyp") or "") == "2":

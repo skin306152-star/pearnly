@@ -145,6 +145,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     # 要人改单 / 核对（B 类）：回复核卡改那一格
     "PAYLOAD_INVALID": act("ours_retry", "p2"),                          # 载荷不合格是我们的问题：我们修、再试
     "STOCK_ITEM_NOT_FOUND": ask("review", SERVER, "p4"),                 # 库存单认不出 Express 的库存品
+    "SERVICE_ITEM_NOT_FOUND": ask("review", SERVER, "p4"),               # 销售服务行人选的物料已不在（载荷 25）：回复核重选
     "receipt_type_invalid": ask("review", SERVER, "p1"),                 # 收款方式没有可用科目（CC 桌面版回执，同 collection.receipt_type_invalid）
     "collection.consent_missing": ask("review", SERVER, "p1"),           # 没有同意就放行：回复核卡再确定
     # 要人在账本里做（C 类）：一句「要在 Express 做哪一件」+ 做完再试

@@ -1880,6 +1880,7 @@ The camera could not start,摄像头无法启动
 The card is already in that list,卡片已在该列表中
 The card no longer exists,卡片不存在
 The cash customer could not be copied from the original year,原年度账套的现金客户档没能复制过来
+The chosen Express item no longer exists. Choose again,所选的 Express 物料已不存在，请重新选择
 The chosen Express stock item no longer exists. Choose again,所选的 Express 存货已不存在，请重新选择
 The chosen account set belongs to another company. Check the account set,所选账套属于其他公司，请核对账套
 The chosen value is not in this account set. Choose again,所选项不在此账套中，请重新选择
@@ -3777,6 +3778,7 @@ intake.error.REFUND_LINE_NOT_FOUND,原现销单上没有此商品
 intake.error.REFUND_ORIGINAL_CHANGED,原现销单在 Express 中已被修改
 intake.error.REFUND_ORIGINAL_NOT_FOUND,Express 中没有原现销单
 intake.error.REINDEX_UNAVAILABLE,此电脑缺少 Express 索引程序，请重新安装 CC 桌面版
+intake.error.SERVICE_ITEM_NOT_FOUND,所选的 Express 物料已不存在，请重新选择
 intake.error.SERVICE_VAT_BASIS_CHOICE,服务品进项税口径未定
 intake.error.STOCK_ACC_GROUP_UNFIT,请先为此账套选择存货科目组。
 intake.error.STOCK_INSUFFICIENT,Express 库存不足

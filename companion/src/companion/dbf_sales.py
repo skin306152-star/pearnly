@@ -435,8 +435,8 @@ def _sale_error_code(e: Exception) -> str:
         if isinstance(e, stock_sale.StockItemNotFound)
         else stock_template.ERR_STOCK_GROUP
         if isinstance(e, stock_template.InventoryAccountUnfit)
-        else e.code  # 直接记科目要的商品码已是库存品:交人(1.12.11)
-        if isinstance(e, product_master.AccountItemIsStock)
+        else e.code  # 直接记科目要的商品码已是库存品:交人(1.12.11);人选的服务物料已不在(载荷 25)
+        if isinstance(e, (product_master.AccountItemIsStock, product_master.ServiceItemMissing))
         else (
             e.args[1]
             if (isinstance(e, _WriteError) and len(e.args) > 1)

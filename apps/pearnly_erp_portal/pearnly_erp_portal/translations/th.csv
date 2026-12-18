@@ -1663,6 +1663,7 @@ The cart is empty,ตะกร้าว่างเปล่า
 The cash customer could not be copied from the original year,คัดลอกลูกค้าเงินสดจากชุดบัญชีปีเดิมไม่ได้
 The cashier assets did not load (official-*.js).,ไม่สามารถโหลดไฟล์ของหน้าจุดขายได้ (official-*.js)
 The cashier is not enabled for this company,บริษัทนี้ยังไม่ได้เปิดใช้งานขายหน้าร้าน (POS)
+The chosen Express item no longer exists. Choose again,สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
 The chosen account cannot be posted in Express. Choose another account,บัญชีที่เลือกบันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 The chosen account set belongs to another company. Check the account set,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 The collection changed. Check it again,รายการรับชำระเปลี่ยนแปลงแล้ว กรุณาตรวจสอบอีกครั้ง
@@ -2610,6 +2611,7 @@ express.error.REFUND_LINE_NOT_FOUND,ไม่มีสินค้านี้�
 express.error.REFUND_ORIGINAL_CHANGED,ใบขายเงินสดต้นฉบับถูกแก้ไขใน Express แล้ว
 express.error.REFUND_ORIGINAL_NOT_FOUND,ไม่พบใบขายเงินสดต้นฉบับใน Express
 express.error.REINDEX_UNAVAILABLE,คอมพิวเตอร์เครื่องนี้ไม่มีโปรแกรมดัชนี Express กรุณาติดตั้ง CC เดสก์ท็อปใหม่
+express.error.SERVICE_ITEM_NOT_FOUND,สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
 express.error.SERVICE_VAT_BASIS_CHOICE,ยังไม่ได้กำหนดเกณฑ์ภาษีซื้อของสินค้าบริการ
 express.error.STOCK_ACC_GROUP_UNFIT,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 express.error.STOCK_IN_FAILED,ไม่สามารถบันทึกรายการสินค้าคงคลังได้ กรุณาตรวจสอบชื่อสินค้า จำนวน และราคาต่อหน่วย

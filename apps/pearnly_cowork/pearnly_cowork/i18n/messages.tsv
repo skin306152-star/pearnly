@@ -1616,6 +1616,7 @@ Post as expense	记费用	ลงค่าใช้จ่าย	費用に計上	c
 Fiscal year {0}	{0} 年度	ปีบัญชี {0}	{0} 年度	cowork.company.choice.fiscal_year
 Head office	总公司	สำนักงานใหญ่	本店	cowork.company.head_office
 The chosen Express stock item no longer exists. Choose again	所选的 Express 存货已不存在，请重新选择	สินค้าคงเหลือที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่	選んだ Express の在庫品目はもうありません。選び直してください	intake.error.STOCK_ITEM_NOT_FOUND
+The chosen Express item no longer exists. Choose again	所选的 Express 物料已不存在，请重新选择	สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่	選んだ Express の品目はもうありません。選び直してください	intake.error.SERVICE_ITEM_NOT_FOUND
 Checked in the ERP	已在 ERP 核对	ตรวจใน ERP แล้ว	ERP で確認済み	cowork.unknown.check
 Result in the ERP	ERP 里的结果	ผลใน ERP	ERP での結果	cowork.unknown.outcome
 It was entered	已入账	ลงบัญชีแล้ว	計上されている	cowork.unknown.entered
