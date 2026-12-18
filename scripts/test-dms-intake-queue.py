@@ -159,6 +159,10 @@ class IntakeQueue(unittest.TestCase):
         replace(frappe, "enqueue", side_effect=lambda method, **kwargs: self.jobs.append((method, copy.deepcopy(kwargs))))
         replace(requests.sessions.Session, "request", side_effect=AssertionError("Unexpected external HTTP"))
         replace(requests, "post", side_effect=self.http_post)
+        # 待取箱（12-18 不推送：没有令牌的回话存着，本人下次有动作时回）：放内存
+        self.held = []
+        replace(self.line, "_hold", side_effect=lambda to, messages: self.counts.update({"push_held": 1})
+                or self.held.append((to, copy.deepcopy(list(messages)))) or True)
         self.lookup = replace(self.flow.dms_intake, "recognize_lookup", return_value=copy.deepcopy(SUCCESS))
         self.push_fields = replace(self.flow.dms_intake, "push_idcard_fields", return_value={
             "success": True, "customer_id": "offline-customer", "mode": "create"})
@@ -254,12 +258,14 @@ class IntakeQueue(unittest.TestCase):
         self.assertEqual([kind for kind, _ in self.messages()], ["reply"])
         self.assertEqual(self.counts, {"reply_rejected": 1})
 
-    def test_missing_reply_token_keeps_counted_push_fallback(self):
+    def test_missing_reply_token_waits_in_the_outbox_instead_of_pushing(self):
+        # 12-18 用户「按不产生额度做」：没有令牌不推送，进本人的待取箱，下次有动作时用那次的令牌回
         self.fixture()
         self.event(text=PHONE, token="")
         self.assertFalse(self.jobs)  # Cache-only reads run synchronously.
-        self.assertEqual([kind for kind, _ in self.messages()], ["push"])
-        self.assertEqual(self.counts, {"push_ok": 1})
+        self.assertEqual(self.messages(), [])
+        self.assertEqual([to for to, _ in self.held], [LINE_USER])
+        self.assertEqual(self.counts, {"push_held": 1})
 
     def test_retry_button_runs_cached_dedup_with_new_token_and_attempt(self):
         self.fixture()
@@ -726,7 +732,7 @@ class IntakeQueue(unittest.TestCase):
             self.assertEqual({key: saved["draft"][key] for key in GEO}, GEO)
             self.assertEqual(saved["draft"]["zipcode"], "10270")
             self.assertEqual(lookup.call_args.kwargs["ocr_address"]["subdistrict_name"], "เทศบาลนครสมุทรปราการ")
-            self.assertEqual(self.messages()[-1][1]["messages"][0]["type"], "flex")
+            self.assertEqual(self.held[-1][1][0]["type"], "flex")  # 编辑页回落：新卡进待取箱，不推送（12-18）
             self.push_fields.assert_not_called()
 
     def test_preserve_empty_geo_is_opt_in_and_clears_each_descendant(self):
