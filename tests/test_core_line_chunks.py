@@ -31,23 +31,31 @@ class Chunks(unittest.TestCase):
             return Mock(status_code=200, headers={})
 
         self.enterContext(patch.object(line.requests, "post", side_effect=post))
+        self.held = []
+        self.enterContext(patch.object(line, "_hold", side_effect=lambda to, rows: self.held.append(list(rows)) or True))
 
     def test_five_or_fewer_go_in_one_reply(self):
         self.assertTrue(line.reply_or_push("U1", messages(5), "tok"))
         self.assertEqual([(token, len(rows)) for token, rows in self.replies], [("tok", 5)])
         self.assertEqual(self.pushes, [])
 
-    def test_more_than_five_reply_the_first_five_and_send_the_rest_in_fives(self):
+    def test_more_than_five_reply_the_first_five_and_hold_the_rest(self):
+        """12-18 起不推：第一次请求用令牌回前 5 条，其余进本人的待取箱。"""
         self.assertTrue(line.reply_or_push("U1", messages(12), "tok", retry_key="k1"))
         self.assertEqual([(token, len(rows)) for token, rows in self.replies], [("tok", 5)])
-        self.assertEqual([len(rows) for _, rows in self.pushes], [5, 2])
-        # 去重键只给最后一次请求：同一个键用两次，LINE 会把第二次当成重复
-        self.assertEqual([headers.get("X-Line-Retry-Key") for headers, _ in self.pushes], [None, "k1"])
-        self.assertEqual([row["text"] for _, rows in self.pushes for row in rows], [str(index) for index in range(5, 12)])
+        self.assertEqual(self.pushes, [])
+        self.assertEqual([row["text"] for rows in self.held for row in rows], [str(index) for index in range(5, 12)])
 
-    def test_a_push_of_more_than_five_goes_in_fives(self):
-        self.assertTrue(line.push("U1", messages(7)))
+    def test_an_allowed_push_of_more_than_five_goes_in_fives(self):
+        """登记的推送例外照推：每 5 条一次请求，去重键只给最后一次（同一个键用两次，LINE 会把第二次当成重复）。"""
+        self.assertTrue(line.push("U1", messages(7), retry_key="k1", allow="saved-result-late"))
         self.assertEqual([len(rows) for _, rows in self.pushes], [5, 2])
+        self.assertEqual([headers.get("X-Line-Retry-Key") for headers, _ in self.pushes], [None, "k1"])
+
+    def test_a_push_outside_the_allowed_list_is_held(self):
+        self.assertTrue(line.push("U1", messages(7)))
+        self.assertEqual(self.pushes, [])
+        self.assertEqual([len(rows) for rows in self.held], [7])
 
     def page(self, sizes, carry=None, question_at=None):
         """排着的几张，每张出 ``sizes[i]`` 条（``question_at``：第几张出的是题）。回 (这一页, carry, 剩下几张)。"""

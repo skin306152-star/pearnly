@@ -29,7 +29,8 @@ def recover(line_user_id):
     from pearnly_dms import i18n
 
     with i18n.line_language(line_user_id):  # 定时任务发的：按收件人的手机语言
-        out.send(line_user_id, qa_cards.booking_retry_message(cards.TXT_SYSTEM_ERROR, nonce))
+        # 登记的推送例外：确认超时没结果，还回【重试】卡（`line.PUSH_ALLOWED`，12-18 用户定）
+        out.send(line_user_id, qa_cards.booking_retry_message(cards.TXT_SYSTEM_ERROR, nonce), allow="dms-booking-retry")
     return True
 
 

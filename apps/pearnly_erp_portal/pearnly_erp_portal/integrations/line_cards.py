@@ -452,11 +452,10 @@ def owed(intake, name=""):
     if not row:
         return None
     state, reason = row.get("ledger_state") or "", row.get("ledger_reason") or ""
-    if not state:
-        return []  # 没接 Express：提交即成功
-    if not express_contracts.ledger_settled(state, reason):
+    if state and not express_contracts.ledger_settled(state, reason):
         return None
-    if express_contracts.ledger_word(state, reason) == express_contracts.SUCCEEDED:
-        return []
     message = result(doc, name=name)
+    if not state or express_contracts.ledger_word(state, reason) == express_contracts.SUCCEEDED:
+        # 写成（没接 Express 的提交即成功）不推（12-18）：进本人的待取箱，下次在 LINE 里有动作时告诉
+        return {"hold": [message]} if message else []
     return [message] if message else None

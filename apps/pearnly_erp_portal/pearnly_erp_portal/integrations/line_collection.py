@@ -1017,20 +1017,35 @@ def receive_voucher(line_user_id, user, message, reply_token):
     payload = payload_of(line_user_id)
     kind = message.get("type") or ""
     filename = message.get("fileName") or f"line-{message.get('id') or 'voucher'}.{'jpg' if kind == 'image' else 'pdf'}"
-    line.start_loading(line_user_id, 30)
+    from pearnly_core.line_ui import outbox, receipt as line_receipt
+
+    # 取图、存凭证常超过回复令牌的有效期：先三个点，55 秒还没好用这次的令牌回「录入中」+【查看结果】，好了还在等就回、兜底回过进
+    # 本人的待取箱（用户 12-18：不推送）
+    key = _voucher_key(message.get("id") or "")
+    if not line_receipt.start(key, line_user_id, reply_token, outbox.waiting_messages(), expect=True):
+        line.start_loading(line_user_id, 30)
     frappe.enqueue("pearnly_erp_portal.integrations.line_collection.store_voucher", queue="short",
                    enqueue_after_commit=True, line_user_id=line_user_id, user=user, message_id=message.get("id") or "",
                    filename=filename, prefix=payload.get("voucher_for") or "", reply_token=reply_token,
-                   language=getattr(frappe.local, "lang", None) or "")
+                   language=getattr(frappe.local, "lang", None) or "", receipt_key=key)
 
 
-def store_voucher(line_user_id, user, message_id, filename, prefix, reply_token="", language=""):
-    """（后台）从 LINE 取凭证、按绑定的账号存成私有凭证（`service.store_voucher`），挂到正在等凭证的那种转账上。"""
+def _voucher_key(message_id) -> str:
+    return f"erp:voucher:{message_id}" if message_id else ""
+
+
+def store_voucher(line_user_id, user, message_id, filename, prefix, reply_token="", language="", receipt_key=""):
+    """（后台）从 LINE 取凭证、按绑定的账号存成私有凭证（`service.store_voucher`），挂到正在等凭证的那种转账上。
+    回话用的令牌：还在等（``receipt_key``）就取那次的；兜底已回过就没有令牌，回话进本人的待取箱（12-18 不推送）。"""
+    from pearnly_core.line_ui import receipt as line_receipt
+
     if line_binding.user_of(line_user_id) != user:
+        line_receipt.claim(receipt_key, line_user_id)
         return
     with acting(user), speaking(line_user_id, language) as language:
         payload = payload_of(line_user_id)
         if payload.get("step") != "voucher" or payload.get("voucher_for") != prefix:
+            line_receipt.claim(receipt_key, line_user_id)
             return  # 等凭证那一步已经过去（取消了、换了一笔）
         try:
             content = line.download_message_content(message_id)
@@ -1040,6 +1055,8 @@ def store_voucher(line_user_id, user, message_id, filename, prefix, reply_token=
             frappe.log_error(title="ERP LINE collection voucher failed", message=frappe.get_traceback()[-1500:])
             stored = None
         frappe.local.lang = language  # 存原件的那一段不许把回复的语言带偏（11-13 真机：凭证后那条变泰文）
+        if receipt_key:
+            reply_token = line_receipt.claim(receipt_key, line_user_id)
         if not stored:
             return line_out.reply_or_push(line_user_id, [{"type": "text", "text": _("Could not store this document")}],
                                       reply_token)
@@ -1384,7 +1401,9 @@ def owed_withdraw(name, line_user_id):
     if view["status"] not in FINAL:
         return None
     claim(name, view)
-    return _result_messages(view)
+    messages = _result_messages(view)
+    # 失败推送一次（登记的例外，12-18 用户定）；已撤回 / 写成不推，进本人的待取箱，下次在 LINE 里有动作时告诉
+    return messages if view["status"] == contracts.FAILED else {"hold": messages}
 
 
 def _pending_on(name):

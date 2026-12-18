@@ -108,12 +108,18 @@ def receive(*, line_user_id, sent_by, choices, media_type, content, filename,
     from pearnly_core.execution.errors import Deferred, QueueFull
     from pearnly_core.execution.work import submit
 
-    line.start_loading(line_user_id, 60)
+    from pearnly_core.line_ui import outbox, receipt as line_receipt
+
+    # 识别常超过回复令牌的有效期：先三个点，55 秒还没好用这次的令牌回「录入中」+【查看结果】；结果到了还在等就回，兜底回过进本人的
+    # 待取箱，点【查看结果】或下次有动作时回（用户 12-18：不推送）
+    if not line_receipt.start(recog_key(doc.name), line_user_id, reply_token, outbox.waiting_messages(), expect=True):
+        line.start_loading(line_user_id, 60)
     try:
         submit(OCR_KIND, doc.name, {"intake": doc.name, "line_user_id": line_user_id,
                                     "reply_token": reply_token, "filename": filename}, sent_by)
     except (QueueFull, Deferred):
         _drop(doc, FAILED, "queue_busy")
+        line_receipt.claim(recog_key(doc.name), line_user_id)  # 当场回：不再等、不回兜底
         line_out.reply(reply_token, [{"type": "text", "text": _(
             "The recognition queue is busy. Please send the document again shortly.")}])
     return {"name": doc.name}
@@ -381,6 +387,11 @@ def _keep_result(name, result, extras, line_user_id=None):
     return cards
 
 
+def recog_key(intake) -> str:
+    """这张收单从收到到出卡的等结果键（`line_ui.receipt`）。"""
+    return f"erp:recog:{intake}" if intake else ""
+
+
 def run(intake, line_user_id, reply_token="", filename=""):
     """登记在 `pearnly_ocr_handlers` 的识别入口。换绑 / 停用时不识别、不扣费。
 
@@ -411,7 +422,7 @@ def run(intake, line_user_id, reply_token="", filename=""):
             code = "too_large" if fetched == TOO_LARGE else "download_failed"
             text = upload_limits.too_large() if fetched == TOO_LARGE else _("Could not store this document")
             _drop(doc, FAILED, code)
-            line_out.reply_or_push(line_user_id, [{"type": "text", "text": text}], reply_token)
+            line_out.deliver(recog_key(intake), line_user_id, [{"type": "text", "text": text}], reply_token)
             return {"failed": code, "notified": True}
         try:
             result = _recognised(doc)
@@ -422,7 +433,7 @@ def run(intake, line_user_id, reply_token="", filename=""):
             # 余额不足、不能按本单录入（不是单据 / 贷项通知单）要原话告诉本人；其余识别失败统一请他重发。
             text = str(exc) if isinstance(exc, (billing.InsufficientBalance, policy.UnsupportedDocument)) else _(
                 "Could not read this document. Please send it again.")
-            line_out.reply_or_push(line_user_id, [{"type": "text", "text": text}], reply_token)
+            line_out.deliver(recog_key(intake), line_user_id, [{"type": "text", "text": text}], reply_token)
             return {"failed": "recognition_failed", "notified": True}
         extras = result.pop("additional", None) or []
         from pearnly_core.execution.errors import Deferred
@@ -449,8 +460,8 @@ def run(intake, line_user_id, reply_token="", filename=""):
         if messages is None:
             # 会话已过期（或已换成收款）：问不了，照旧直接出卡
             messages = [message for card, data in cards for message in line_questions.cards_of(card, data)]
-        # 一次回复最多 5 条（LINE）：第一批用回复令牌，其余推送。
-        line_questions.send(line_user_id, messages, reply_token)
+        # 还在等就用那次的令牌回，兜底回过进待取箱（12-18 不推送）；一次回复放不下的已翻页（`line_ui.more`）
+        line_out.deliver(recog_key(intake), line_user_id, messages, reply_token)
         return {}
     finally:
         frappe.set_user(previous)
@@ -471,7 +482,7 @@ def ocr_failed(arguments, code):
     frappe.local.lang = doc.language or line.user_language(arguments.get("line_user_id"), default=channel_language())
     text = (_("The recognition result needs checking. Please do not resend this document yet.")
             if code == "provider_outcome_unknown" else _("Could not read this document. Please send it again."))
-    line_out.push(arguments.get("line_user_id"), [{"type": "text", "text": text}])
+    line_out.deliver(recog_key(arguments.get("intake")), arguments.get("line_user_id"), [{"type": "text", "text": text}])
 
 
 # ── 预览卡 → 入账 ────────────────────────────────────────────────────────────

@@ -247,7 +247,8 @@ def _follow_up_files(doc, marker, binding):
         _save(doc, marker, status="Review", error="binding_changed")
         return False
     notice = marker["notice"]
-    if not line.push(doc.line_user_id, [{"type": "text", "text": notice["text"]}], retry_key=notice["key"]):
+    if not line.push(doc.line_user_id, [{"type": "text", "text": notice["text"]}], retry_key=notice["key"],
+                     allow="dms-attachment-failed"):  # 登记的推送例外：晚出的失败（12-18）
         _save(doc, marker, error="notice_pending")  # Same key next round, never another repair.
         return False
     _save(doc, marker, status="Review", error="attachments_failed")
@@ -294,7 +295,8 @@ def deliver(name):
             return False
         # 新记录存整条消息（可能是差异卡）；升级前定好的旧记录只有 `text`，照原样重发。
         message = receipt.get("message") or {"type": "text", "text": receipt["text"]}
-        accepted = line.push(doc.line_user_id, [message], retry_key=receipt["key"])
+        # 订车回执：登记的推送例外（`pearnly_core.line.PUSH_ALLOWED`，用户 12-18）
+        accepted = line.push(doc.line_user_id, [message], retry_key=receipt["key"], allow="dms-booking-receipt")
         if accepted and not marker["result"].get("attach_ok"):
             # 回执不等附件：和正常成功同一刻、同一句送到；这一轮不补，缺的附件交给后面几轮。
             receipt["accepted_at"] = frappe.utils.now()

@@ -280,6 +280,26 @@ def _mirror(kind: str, target: str, messages: list) -> bool:
 
 _BATCH_LIMIT = 5  # LINE 单次请求最多 5 个消息对象
 
+# ── 主动推送（计费）只许这几类（用户 12-18「按不产生额度做，尽量做成触发式」+ 当天定的两条例外）────────────────
+# 其余一律不推：回复令牌用不了时进本人的待取箱（`line_ui.outbox`），等他下一次在 LINE 里有动作时用那次的令牌回。
+# 逐个发送点登记（主会话 12-18：按具体发送点逐条，不写笼统一句）。调 :func:`push` 要带 ``allow=`` 这里的一个名字；不带或不在表里的
+# 照样不推、进待取箱。`tests/test_line_no_push.py` 静态核对全仓带 ``allow`` 的调用点与这张表一一对应，新加一处推送先红。
+PUSH_ALLOWED = {
+    # ── 理由一：晚出的失败 / 结果不明（人已经走了，不推就没人知道，代价是漏账；失败很少、额度可忽略）────────────────
+    # Cowork / ERP 卡片「保存」、ERP 收款放行 / 撤回：回过「录入中」之后结论晚于 55 秒，而且是失败或结果不明
+    # （等结果回执的欠条 `resume_owed`；12-03 NLT 收款事故；用户 12-18 定保留）。成功不在这里：进待取箱
+    "saved-result-late": "ERP / Cowork 保存、收款：结论晚于 55 秒的失败 / 结果不明（12-18 用户定；12-03 NLT 事故）",
+    # DMS 建单执行体崩溃、结果不明：扫描补告一次「结果不明 · 单号」（`booking/recovery.py`）
+    "dms-booking-unknown": "DMS 订车：建单结果不明补告（12-18 用户定）",
+    # DMS 确认建单超过 660 秒没有结果（处理进程没了）：还回【重试】卡（`booking/claim_recovery.py`）
+    "dms-booking-retry": "DMS 订车：确认超时没结果，还回【重试】卡（12-18 用户定）",
+    # DMS 订车附件补发多次仍失败：提示业务员（`booking/delivery.py` 附件提示）
+    "dms-attachment-failed": "DMS 订车：附件补发多次仍失败的提示（12-18 用户定）",
+    # ── 理由二：正式回执 ─────────────────────────────────────────────────────────────────────────
+    # DMS 订车成功的回执（单号 · 车 · 交车日 · 顾问 / 差异卡），带去重键台账记「已送达」（`booking/delivery.py`）
+    "dms-booking-receipt": "DMS 订车回执（12-18 用户定）",
+}
+
 
 def _batch():
     return getattr(frappe.local, "pearnly_line_batch", None)
@@ -316,6 +336,7 @@ class batch:
         if not self._owner:
             return False
         try:
+            _with_outbox(frappe.local.pearnly_line_batch)
             flush()
         except Exception:
             # 块内的业务异常优先上抛；发送失败只记日志，不能把它盖掉
@@ -323,6 +344,25 @@ class batch:
         finally:
             frappe.local.pearnly_line_batch = None
         return False
+
+
+def _with_outbox(current) -> None:
+    """这次反应本来就要用令牌回话：回话前面按先后补上本人待取箱里放得下的几整条（`line_ui.outbox.take`；回话本身排最后，
+    它的按钮才看得见；和这次回话一模一样的那条当已告诉、不重复）。不回话的反应不动箱子（令牌可能留给慢动作的兜底）。"""
+    if not current or not current.get("token") or current.get("used") or not current.get("messages")             or current.get("outbox_shown"):
+        return
+    own = current["messages"]
+    if len(own) >= _BATCH_LIMIT:
+        return
+    try:
+        from pearnly_core.line_ui import outbox
+
+        extra = outbox.take(current["to"], _BATCH_LIMIT - len(own), skip=own)
+    except Exception:  # noqa: BLE001 —— 补不上就这次不补，箱子里的留着
+        logger.warning("[line] outbox unavailable", exc_info=True)
+        return
+    if extra:
+        current["messages"] = extra + own
 
 
 def _collects(to: str = "", reply_token: str = "") -> "dict | None":
@@ -337,7 +377,7 @@ def _collects(to: str = "", reply_token: str = "") -> "dict | None":
     return None
 
 
-def flush(*, retry_key: str = "") -> bool:
+def flush(*, retry_key: str = "", allow: str = "") -> bool:
     """把攒着的消息现在发出去（每 5 条一次请求）。令牌只给第一次请求用。"""
     current = _batch()
     if current is None or not current["messages"]:
@@ -356,19 +396,33 @@ def flush(*, retry_key: str = "") -> bool:
             if token:
                 current["used"] = True
             if not sent:
-                sent = push(current["to"], chunk, retry_key=key) if key else push(current["to"], chunk)
+                # 令牌用不了：登记的例外照推，其余进待取箱（:func:`push` 判，12-18）
+                sent = push(current["to"], chunk, retry_key=key, allow=allow)
             ok = sent and ok
         return ok
     finally:
         frappe.local.pearnly_line_batch = current
 
 
-def _in_chunks(to: str, messages: list, reply_token: str = "", retry_key: str = "") -> bool:
+def _hold(to: str, messages: list) -> bool:
+    """不推送：进本人的待取箱（`line_ui.outbox`），他下一次在 LINE 里有动作时用那次的令牌回（12-18）。"""
+    from pearnly_core.line_ui import outbox
+
+    if not to or not messages:
+        return bool(to)
+    _count("push_held")
+    return outbox.hold(to, list(messages))
+
+
+def _in_chunks(to: str, messages: list, reply_token: str = "", retry_key: str = "", allow: str = "") -> bool:
     """超过一次请求上限（5 个消息对象）的：每 5 条一次请求，令牌只给第一次（被拒 / 不确定转推送，同 `reply_or_push`），其余推送；
     去重键只给最后一次。全仓「超 5 条拆开发」只在这里与 :func:`flush`（产品不再各写一份，12-18）。这是兜底：出卡的入口一次放不下时
     已翻页（共用翻页件「还有 N 张」+【继续】），正常不会走到这里的推送。
-    注意：这处兜底本身仍是推送（第二次请求起），是「令牌过期 / 已用、读完叫醒」两种情形的同一类，那两种改成用户动作触发时一并去掉
-    （评估 docs/work/2026-12-18-line-no-push-triggered-评估.md，主会话 12-18）。"""
+    第一次之后的：登记的例外（``allow``）照推，其余整段进本人的待取箱（12-18：不再推）。"""
+    if not allow:
+        first = reply_or_push(to, messages[:_BATCH_LIMIT], reply_token, retry_key=retry_key) if reply_token else \
+            _hold(to, messages[:_BATCH_LIMIT])
+        return _hold(to, messages[_BATCH_LIMIT:]) and first
     ok = True
     for start in range(0, len(messages), _BATCH_LIMIT):
         chunk = messages[start:start + _BATCH_LIMIT]
@@ -376,7 +430,7 @@ def _in_chunks(to: str, messages: list, reply_token: str = "", retry_key: str = 
         if start == 0 and reply_token:
             sent = reply_or_push(to, chunk, reply_token, retry_key=key)
         else:
-            sent = push(to, chunk, retry_key=key)
+            sent = push(to, chunk, retry_key=key, allow=allow)
         ok = sent and ok
     return ok
 
@@ -430,17 +484,19 @@ def _post_reply(reply_token: str, messages: list):
     return False, resp.status_code, resp.text[:200]
 
 
-def push(to: str, messages: list, *, retry_key: str = "") -> bool:
-    """主动推送（计费）。用于没有 reply token 的场合，例如定时提醒。"""
+def push(to: str, messages: list, *, retry_key: str = "", allow: str = "") -> bool:
+    """主动推送（计费）：只给 :data:`PUSH_ALLOWED` 里登记的（``allow`` 是那个名字）；其余进本人的待取箱、不推（12-18）。"""
     if not to:
         return False
     current = _collects(to=to)
     if current is not None:
         current["messages"].extend(messages)
         # 回执类要真实结果（台账按它记"已送达"），当场连同已攒的一起发
-        return flush(retry_key=retry_key) if retry_key else True
+        return flush(retry_key=retry_key, allow=allow) if retry_key else True
+    if allow not in PUSH_ALLOWED:
+        return _hold(to, messages)  # 不在例外里：不推，进本人的待取箱（12-18）
     if len(messages) > _BATCH_LIMIT:
-        return _in_chunks(to, messages, "", retry_key)
+        return _in_chunks(to, messages, "", retry_key, allow)
     _lane_sent(to)
     if mirroring():
         return _mirror("push", to, messages)
@@ -499,7 +555,7 @@ def reply_or_push(to: str, messages: list, reply_token: str = "", *,
         current["messages"].extend(messages)
         return flush(retry_key=retry_key) if retry_key else True
     if not reply_token:
-        return push(to, messages, retry_key=retry_key)
+        return _hold(to, messages)  # 没有令牌：不推，进待取箱（12-18）
     if len(messages) > _BATCH_LIMIT:
         return _in_chunks(to, messages, reply_token, retry_key)
     ok, status, _why = _post_reply(reply_token, messages)
@@ -509,7 +565,7 @@ def reply_or_push(to: str, messages: list, reply_token: str = "", *,
     # （超时=0 / 5xx）。两种都转推播 —— 前者的免费机会已经没了，后者宁可冒极小概率
     # 重复也不让消息丢掉（理由见上）。比例分别记在 `reply_rejected` 与 `reply_unknown`。
     _ = status
-    return push(to, messages, retry_key=retry_key)
+    return _hold(to, messages)  # 令牌被拒或不确定：不推，进待取箱，本人下次有动作时回（12-18；不确定送达时可能重复一条，不会丢）
 
 
 # ── 用量记账（免费回覆 vs 计费推播） ─────────────────────────────────────────
@@ -518,6 +574,8 @@ def reply_or_push(to: str, messages: list, reply_token: str = "", *,
 USAGE_HASH = "pearnly:line:usage"
 USAGE_KINDS = ("reply_ok", "reply_rejected", "reply_failed", "reply_unknown",
                "push_ok", "push_failed", "push_deduped",
+               # 不推、进了待取箱（12-18：令牌用不了、不在推送例外里）
+               "push_held",
                # 按用户的道（line_lane）：排队超时才轮到 / 处理到一半进程没了（都是罕见的真故障）
                "lane_expired", "lane_interrupted",
                # 同一个人连点同一个按钮 / 连发同一句：没等到上一次的回复就又点了，静默丢掉的那几下（`line_lane` 连点一节）
@@ -1013,6 +1071,25 @@ def webhook():
     return {"ok": True}
 
 
+def _outbox_view(event: dict) -> bool:
+    """【查看结果】（``a=line_outbox``，`line_ui.outbox`，三产品共用）：在产品处理器之前接，按先后翻页回本人待取箱里的。"""
+    from pearnly_core.line_ui import outbox
+
+    data = (event.get("postback") or {}).get("data") or ""
+    user = (event.get("source") or {}).get("userId") or ""
+    if event.get("type") != "postback" or not user or not outbox.is_view(data):
+        return False
+    previous = getattr(frappe.local, "lang", None)
+    frappe.local.lang = user_language(user)
+    try:
+        with batch(user, event.get("replyToken") or ""):
+            _batch()["outbox_shown"] = True  # 这一页就是箱子里按先后放出的：不再往前补（顺序不乱）
+            reply(event.get("replyToken") or "", outbox.view(user))
+    finally:
+        frappe.local.lang = previous
+    return True
+
+
 def _dispatch(event: dict) -> bool:
     """把事件交给产品注册的处理器。**没有处理器就当作未处理**，不报错。
 
@@ -1021,6 +1098,8 @@ def _dispatch(event: dict) -> bool:
     每个处理器签名 `handle(event: dict) -> bool`，返回 True 表示"这个事件我处理了"。
     多个处理器按注册顺序尝试，第一个返回 True 的就结束。
     """
+    if _outbox_view(event):
+        return True
     for path in frappe.get_hooks("pearnly_line_handlers") or []:
         try:
             handler = frappe.get_attr(path)

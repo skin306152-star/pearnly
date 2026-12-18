@@ -86,8 +86,14 @@ def _park(payload, ticket, facts, messages) -> bool:
     state["reading"].append(ticket)
     said = next((str(fact.get("reason") or "") for fact in facts if fact.get("reason")), "")
     if said:
-        messages.append({"type": "text", "text": said[:2000]})
+        ticket["said"] = said[:2000]
+        messages.append(_reading(state, said))
     return True
+
+
+def _reading(state, said) -> dict:
+    """等读取的那句 +【继续】（12-18：读完不推送，点了接着问 / 出卡；还没读完再说一次这句）。"""
+    return {"type": "text", "text": said[:2000], "quickReply": line_more.quick_reply(_more_data(f"r{len(state['reading'])}"))}
 
 
 def _release(payload, names=None) -> list:
@@ -103,7 +109,8 @@ def _release(payload, names=None) -> list:
 
 
 def read_done(line_user_id, name):
-    """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的科目表读完了：放回排队最前，接着问、出卡，推送给这个人。"""
+    """（`line_receipt` 的短任务，按发票人的身份与语言）这张等的科目表读完了：放回排队最前，不发（12-18 不推送）——本人点那句
+    「正在读取…」带的【继续】（或下次有动作）时接着问、出卡。"""
     from pearnly_core.line_ui import receipt as line_receipt
 
     line_receipt.forget(_read_key(name))
@@ -111,15 +118,9 @@ def read_done(line_user_id, name):
         payload = flow.choices(line_user_id)
         if not payload:
             return None
-        state = _state(payload)
-        state["to"] = line_user_id
-        seen = _names(state)
         if not _release(payload, [name]):
             return None
-        messages = _run(payload, []) if not state.get("current") else []
-        _merged(line_user_id, payload, seen, messages)  # 同 arrive：写回前并上别人刚排进来的票
         flow.keep(line_user_id, payload)  # overwrite-ok: 本人的串行块里（line_session.serialized）读会话再写回，同 arrive
-    send(line_user_id, messages)
     return None
 
 
@@ -422,9 +423,12 @@ def step(line_user_id, data, reply_token):
         if line_ask.is_step(data):
             _settle(payload, line_ask.postback(payload, data), messages)
         elif _is_more(data):
-            # 「还有 N 张」的【继续】：没有在问的、还有排着的，下面 `_run` 放下一页；有题在等答（重带这道题）、已放完、会话过期都已失效
+            # 「还有 N 张」/ 等读取那句的【继续】：没有在问的、还有排着的，下面 `_run` 放下一页；还在读（没排着的）再说一次那句 +【继续】；
+            # 有题在等答（重带这道题）、已放完、会话过期都已失效
             if ticket or not (state["queue"] or state.get("carry")):
-                messages.append({"type": "text", "text": _("This option is no longer current")})
+                said = next((str(row.get("said") or "") for row in state.get("reading") or () if row.get("said")), "")
+                messages.append(_reading(state, said) if said and not ticket
+                                else {"type": "text", "text": _("This option is no longer current")})
         elif ticket and ticket.get("stage") == ITEMS:
             _items_answer(payload, state, ticket, data, messages)
         else:

@@ -1073,7 +1073,8 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual([item["action"]["type"] for item in unknown["quickReply"]["items"]], ["postback"])
 
     def test_after_the_fallback_a_failure_is_pushed_and_a_success_is_not(self):
-        """12-03 NLT #6：回了兜底「录入中」之后推送有了结论：失败、结果不明推送一次（`line_receipt.resume_owed` 调 `owed`），成功不推。"""
+        """12-03 NLT #6：回了兜底「录入中」之后推送有了结论：失败、结果不明推送一次（`line_receipt.resume_owed` 调 `owed`）；成功不推，
+        交回 ``{"hold": [...]}`` 进本人的待取箱（12-18）。"""
         start, _replies = self._waited()
         self.assertEqual(start.call_args.kwargs["owed"], "pearnly_cowork.line.save.owed")
 
@@ -1085,7 +1086,7 @@ class LineCardSaveTest(unittest.TestCase):
 
         self.assertIsNone(owed())  # 还在录入
         self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}
-        self.assertEqual(owed(), [])
+        self.assertTrue(owed()["hold"][0]["text"].startswith("Succeeded"))  # 成功不推（12-18）：进待取箱，下次在 LINE 里有动作时告诉
         self.after = {"last_push_status": "manual", "last_push_reason": "push.disabled", "last_push_record": "PR-1"}
         self.assertEqual(owed()[0]["text"], "Failed · T:push.disabled")
         self.after = {"last_push_status": "manual", "last_push_reason": "ERR_TECHNICAL", "last_push_record": "PR-1"}
@@ -1180,8 +1181,8 @@ class LineAnnounceTest(unittest.TestCase):
                     {"type": "flex", "card": name} for name in records]), \
                 mock.patch("pearnly_cowork.line.ask.arrive", side_effect=arrive or (lambda user, records, pending: [
                     {"type": "text", "text": "question"}])) as asked, \
-                mock.patch.object(intake.line, "reply_or_push", side_effect=lambda to, messages, token="": sent.append(
-                    (to, messages, token))):
+                mock.patch("pearnly_core.line_ui.receipt.deliver", side_effect=lambda key, to, messages, token="": sent.append(
+                    (to, messages, token))):  # 12-18：结果经等结果回执回（还在等用令牌回，兜底回过进待取箱）
             intake.announce("CWS-1", "saved", ["H1"])
             intake.announce("CWS-1", "saved", ["H1"])  # 只通知一次
         return asked.call_args_list, sent
@@ -1263,7 +1264,7 @@ class LineAnnounceTest(unittest.TestCase):
                 mock.patch.object(intake.frappe, "db", mock.Mock(), create=True), \
                 mock.patch.object(intake.frappe, "log_error", create=True), \
                 mock.patch.object(intake, "_", side_effect=lambda text, *a, **k: text), \
-                mock.patch.object(intake, "_say", side_effect=lambda user, text, token: said.append(text)), \
+                mock.patch.object(intake, "_say", side_effect=lambda user, text, token, key="": said.append(text)), \
                 mock.patch.object(intake, "_remember"), \
                 mock.patch("pearnly_cowork.access.scope.default_workspace", return_value="WS-1"), \
                 mock.patch("pearnly_cowork.files.service.create",

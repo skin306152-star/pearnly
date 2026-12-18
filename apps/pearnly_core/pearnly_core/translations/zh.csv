@@ -1080,6 +1080,7 @@ VAT registered,增值税登记户
 VAT return (P.P.30) and withholding tax (P.N.D.3 / P.N.D.53) drafts with input tax checks,增值税申报（ภ.พ.30）与预扣税申报（ภ.ง.ด.3 / ภ.ง.ด.53）草稿及进项核查
 Valid for {0},剩余有效期 {0}
 Verify State,核对结果
+View result,查看结果
 Voided,已作废
 Voided Number,作废单号
 Voided {0},已作废 {0}

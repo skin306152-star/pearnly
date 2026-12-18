@@ -88,7 +88,18 @@ def reply_or_push(to, messages, reply_token="", **kwargs) -> bool:
 
 
 def push(to, messages, **kwargs) -> bool:
+    """没有回复令牌时的发送：不在 `pearnly_core.line.PUSH_ALLOWED` 里的不推，进本人的待取箱（12-18）。"""
     return line.push(to, _with_question(to, messages), **kwargs)
 
 
-__all__ = ["ITEMS", "PRECHECK", "REPLY_MAX", "STATE", "USER", "push", "receiving", "reply", "reply_or_push"]
+def deliver(key, to, messages, reply_token="") -> bool:
+    """慢动作的结果（`line_ui.receipt.deliver`）：还在等就用那次的令牌回，兜底回过进本人的待取箱；末尾照样重带在问的题。
+    ``reply_token``：没开始等的旧任务带来的令牌（有 ``key`` 时不用）。"""
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    if not messages:
+        return line_receipt.claim(key, to) is not None
+    return line_receipt.deliver(key, to, _with_question(to, messages), reply_token)
+
+
+__all__ = ["ITEMS", "PRECHECK", "REPLY_MAX", "STATE", "USER", "deliver", "push", "receiving", "reply", "reply_or_push"]

@@ -40,6 +40,11 @@ class Base(unittest.TestCase):
         self.enterContext(patch("pearnly_core.line.reply", side_effect=lambda token, messages: self.replies.append(messages) or True))
         self.enterContext(patch("pearnly_core.line.reply_or_push",
                                 side_effect=lambda to, messages, token="", **kw: self.replies.append(messages) or True))
+        # 12-18 触发式：识别的结果经等结果回执回（还在等用令牌回，兜底回过进待取箱）；离线替身里当作还在等、直接回
+        self.enterContext(patch("pearnly_core.line_ui.receipt.deliver",
+                                side_effect=lambda key, to, messages, token="": self.replies.append(messages) or True))
+        self.enterContext(patch("pearnly_core.line_ui.receipt.start", return_value=False))
+        self.enterContext(patch("pearnly_core.line_ui.receipt.claim", return_value=""))
         self.enterContext(patch("pearnly_core.line_session.get_session", side_effect=lambda uid: self.sessions.get(uid)))
         self.enterContext(patch("pearnly_core.line_session.set_session",
                                 side_effect=lambda uid, state, payload, ttl_minutes=None: self.sessions.__setitem__(uid, {"state": state, "payload": dict(payload)})))
@@ -1500,7 +1505,7 @@ class LineItems(Base):
         self.enterContext(patch.object(line_questions, "send", side_effect=lambda to, messages, token="": sent.append(messages)))
         note, = self.begin("LI-1")
         self.assertIn("express.reason.reading", note["text"])
-        self.assertNotIn("quickReply", note)
+        self.assertEqual(self.labels(note), ["Continue"])  # 12-18：读完不推，点【继续】接着问
         (key, _to, kw), = watched
         self.assertEqual(kw["topics"], ["cc-request:erp_masters:BK-1"])
         self.assertEqual(kw["args"]["name"], "LI-1")
@@ -1508,8 +1513,11 @@ class LineItems(Base):
         self.judge.facts.clear()
         self.judge.docs["I:LI-1"] = [{**VAT, "subject": "s"}]
         frappe.session.user = "buyer"
+        before = len(sent)
         try:
             line_questions.read_done(**kw["args"])
+            self.assertEqual(len(sent), before)  # 读完不发（不推送）
+            line_questions.more(kw["args"]["line_user_id"], "tok-continue")  # 点那句的【继续】
         finally:
             frappe.session.user = "Guest"
         question, = sent[-1]
@@ -2940,6 +2948,8 @@ class SaveConflict(Base):
         self.enterContext(patch.object(frappe, "log_error", create=True))
         self.enterContext(patch.object(intake.line_items, "prepare"))
         self.sent = self.enterContext(patch.object(line_questions, "send"))
+        # 12-18：识别完的消息经 `line_out.deliver`（等结果回执）回；替身转给 ``self.sent`` 记 (收件人, 消息, 令牌)
+        self.enterContext(patch.object(line_out, "deliver", side_effect=lambda key, to, messages, token="": self.sent(to, messages, token)))
         self.enterContext(patch.object(line_questions, "begin", return_value=[{"type": "flex"}]))
         self.enterContext(patch.object(line_out, "reply_or_push"))
         self.recognised, self.charges = [], []
@@ -3410,7 +3420,7 @@ class CardSave(Web):
         self.express_row("held", "express.no_writer")
         self.assertIsNone(owed())  # 每分钟自己再试：还算在录入
         self.express_row("written", docnum="HP6911-0001")
-        self.assertEqual(owed(), [])  # 写成：不推
+        self.assertEqual(list(owed()), ["hold"])  # 写成：不推，进本人的待取箱（12-18）
         self.express_row("failed", "[WRITE_FAILED] 写入失败：索引重建超时")
         pushed = owed()
         self.assertEqual(len(pushed), 1)

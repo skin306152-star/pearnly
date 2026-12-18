@@ -63,6 +63,27 @@ class Redis:
     def delete(self, key):
         return 1 if self.values.pop(key, None) is not None else 0
 
+    def execute_command(self, name, key, *args):
+        """待取箱（`line_ui.outbox`，12-18）用到的几条原生命令。"""
+        rows = self.values.setdefault(key, []) if name in ("RPUSH", "LPUSH", "LPOP", "LLEN") else None
+        if name == "RPUSH":
+            rows.append(args[0])
+        elif name == "LPUSH":
+            rows.insert(0, args[0])
+        elif name == "LPOP":
+            return rows.pop(0) if rows else None
+        elif name == "LLEN":
+            return len(rows)
+        elif name in ("HSET", "HDEL", "HGETALL"):
+            table = self.values.setdefault(key, {})
+            if name == "HSET":
+                table[args[0]] = str(args[1])
+            elif name == "HDEL":
+                table.pop(args[0], None)
+            else:
+                return dict(table)
+        return 1
+
     def exists(self, *names):
         # 同 Frappe ``RedisWrapper.exists``：自己再 make_key 一次（传已加前缀的完整键就查不到，12-04 真机 #5 的根因）
         return sum(int(self.make_key(name) in self.values) for name in names)
@@ -78,6 +99,7 @@ frappe.set_user = lambda user: setattr(frappe.session, "user", user)
 frappe.get_attr = lambda path: RESUMERS[path]
 frappe.db = types.SimpleNamespace(rollback=lambda: None)
 frappe.log_error = lambda **kwargs: ERRORS.append(kwargs)
+frappe._ = lambda text, *a, **k: text
 frappe.get_traceback = lambda *a, **k: "tb"
 sys.modules["frappe"] = frappe
 
@@ -92,7 +114,7 @@ class Line(types.ModuleType):
     def reset(self):
         self.sent, self.loading, self.used, self.pushed = [], [], set(), []
 
-    def push(self, to, messages, retry_key=""):
+    def push(self, to, messages, retry_key="", allow=""):
         self.pushed.append((to, messages, retry_key))
         return True
 

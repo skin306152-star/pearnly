@@ -172,13 +172,20 @@ class LineAskTest(unittest.TestCase):
         self.enterContext(mock.patch.object(line_receipt, "forget", return_value=True))
         self.backend.waits = {"H1": ("Reading the chart of accounts", c.WAIT_READING)}
         messages = self.arrive("H1")
-        self.assertEqual(messages, [{"type": "text", "text": "Reading the chart of accounts"}])
+        # 等读取那句带【继续】（12-18：读完不推送，点了接着问）
+        self.assertEqual([m["text"] for m in messages], ["Reading the chart of accounts"])
+        self.assertEqual(self.labels(messages[-1]), ["Continue"])
         (key, to, kw), = watched
         self.assertEqual((to, kw["topics"], kw["args"]), ("U1", ["cowork:refresh:EXP1"], {"line_user_id": "U1", "name": "H1"}))
-        # 读完：这张还有一题
+        self.tap("Continue", messages[-1])                     # 还没读完就点：再说一次那句 +【继续】
+        self.assertEqual((self.last()["text"], self.labels()), ("Reading the chart of accounts", ["Continue"]))
+        # 读完：这张还有一题；不推、不发，点【继续】才接着问
         self.backend.waits = {}
         self.backend.docs = {"H1": [PAY]}
+        sent = len(self.sent)
         ask.read_done(**kw["args"])
+        self.assertEqual(len(self.sent), sent)
+        self.tap("Continue")
         self.assertEqual(self.last()["text"].splitlines()[:2], ["ABC · H1", "Payment"])
         self.assertEqual(self.cards_sent(), [])
         # 电脑离线（要人处理）不挂：直接出卡

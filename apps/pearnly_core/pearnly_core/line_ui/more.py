@@ -7,6 +7,7 @@
 怎么装（:func:`fill`）：每张按它这次真实出的条数累计（一张卡 1 条；先一句原因再卡 2 条），给「还有 N 张」留一条，装到放不下为止——
 都只有 1 条的票一页出 4 张。装不下的那一张已经算好的消息原样留到下一页最前面（``carry``，产品存在自己的会话里），不重算、不丢。
 有题在等答时不翻页：停在题上，题是最后一条（快捷回复只挂最后一条），排着的等答完再出——【继续】与题的按钮不会同时出现。
+某一张自己以按钮收尾（等读取那句带的【继续】）同样停在它上面：点了它接着出排着的。
 
 【继续】的数据由产品给（它自己的 postback 动作，带剩余张数 ``n``：每页的数据不同，共用层「3 秒内同一数据不回」的连点判定不会把下一页
 当成重复点击，`line_lane` 连点一节）；点回来怎么接、排队存在哪，各产品自己的会话管。
@@ -17,12 +18,15 @@ LIMIT = 5  # LINE 一次回复最多 5 个消息对象（Messaging API 上限；
 LABEL_MAX = 20  # LINE 快捷回复标签最多 20 字
 
 
+def quick_reply(data) -> dict:
+    """快捷回复【继续】（``data``：产品自己的 postback 数据）。等读取那句也挂它（12-18：读完不推，点了接着问）。"""
+    label = _("Continue")[:LABEL_MAX]
+    return {"items": [{"type": "action", "action": {"type": "postback", "label": label, "displayText": label, "data": data}}]}
+
+
 def message(count, data) -> dict:
     """「还有 N 张」+ 快捷回复【继续】（``data``：产品自己的 postback 数据，带剩余张数）。"""
-    label = _("Continue")[:LABEL_MAX]
-    return {"type": "text", "text": _("{0} more documents").format(count),
-            "quickReply": {"items": [{"type": "action", "action": {
-                "type": "postback", "label": label, "displayText": label, "data": data}}]}}
+    return {"type": "text", "text": _("{0} more documents").format(count), "quickReply": quick_reply(data)}
 
 
 def fill(messages, start_next, asking, left, more_data, carry=None):
@@ -44,8 +48,8 @@ def fill(messages, start_next, asking, left, more_data, carry=None):
             count = left() + (carry is not None)
             return messages + [message(count, more_data(count))], carry
         out, carry = (carry if carry is not None else list(start_next() or ())), None
-        if asking():
-            # 停在题上（题是最后一条，不出【继续】）：上面已保证至少空着两条，一张的题装得下
+        if asking() or (out and isinstance(out[-1], dict) and out[-1].get("quickReply")):
+            # 停在题上，或这一张自己以按钮收尾（等读取那句的【继续】）：它是最后一条，不出「还有 N 张」；上面已保证至少空着两条
             return messages + out, None
         if len(messages) + len(out) + (1 if left() else 0) > LIMIT:
             count = left() + 1
@@ -54,4 +58,4 @@ def fill(messages, start_next, asking, left, more_data, carry=None):
     return messages, carry
 
 
-__all__ = ["LIMIT", "fill", "message"]
+__all__ = ["LIMIT", "fill", "message", "quick_reply"]
