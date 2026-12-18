@@ -76,6 +76,18 @@ class ExpenseAccounts(unittest.TestCase):
         self.assertNotIn("1150-01", [row["code"] for row in found])
 
 
+class ExpenseFirst(unittest.TestCase):
+    def test_an_expense_account_question_lists_suggested_then_expense_accounts_first_and_drops_none(self):
+        # 12-18 真机 A：小科目表整张列出、按编码排，题目「费用科目」前几项却是 11-01 现金 / 银行
+        rows = [{"code": "11-01-01-00", "name": "Cash"}, {"code": "11-02-01", "name": "Bank"},
+                {"code": "5310-01", "name": "Power"}, {"code": "5320-01", "name": "Water", "type": "5"},
+                {"code": "21-01", "name": "AP"}]
+        ordered = [row["code"] for row in S.expense_first(rows, ["5320-01"])]
+        self.assertEqual(ordered[:2], ["5320-01", "5310-01"])
+        self.assertEqual(sorted(ordered), sorted(row["code"] for row in rows))
+        self.assertEqual([row["code"] for row in S.expense_first(rows)][:2], ["5310-01", "5320-01"])
+
+
 class Suggest(unittest.TestCase):
     def test_the_users_note_comes_first_then_this_suppliers_usual_account(self):
         """第 4、6 条（2026-10-13 录制）：会计员写了「อันนี้ของดาวเหนือ ค่าเครื่องเขียน」，CC 仍问科目。"""

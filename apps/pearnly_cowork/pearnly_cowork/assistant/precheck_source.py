@@ -521,6 +521,12 @@ def choice_items(view, fields, direction) -> list:
     out = []
     for item in view.get("needed") or ():
         rows = _with_new(item, _options(item, shared))
+        if item["kind"] == "account" and direction != "sales" and item.get("subject") != "revenue":
+            # 费用科目题：建议的、费用类的排前（卡上只列前几个；12-18 真机 A 小科目表前几项是现金 / 银行）
+            from pearnly_core.write_precheck import account_suggest
+
+            rows = account_suggest.expense_first(rows, [row.get("code") for row in item.get("suggested") or ()
+                                                        if isinstance(row, dict)])
         value, source, note = _preselect(item, rows, fields, direction, shared)
         # 选项下面那行依据：科目建议按建议的来源、其余预选按分派给的依据，都是共用层四语词条（同 ERP；原来放的是建议的英文原句）
         notes = {str(row.get("code") or ""): str(_(preselect.SUGGEST_NOTES.get(str(row.get("source") or ""),
