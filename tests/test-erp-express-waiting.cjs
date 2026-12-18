@@ -76,3 +76,52 @@ test('四个列表：Express 一栏的悬浮说明用这一句（列表接口为
   const list = fs.readFileSync(path.join(__dirname, '../apps/pearnly_core/pearnly_core/public/desk/list.js'), 'utf8');
   assert.match(list, /typeof column\.title === "function" \? column\.title\(value, row\) \|\| text : text/);
 });
+
+// 答完才判得出的后续题（选完同税号对方档，才知道要不要问服务品进项税口径；12-17 真机 A1 在 Cowork 整批提交上查出，ERP 同类）：
+// 单据 Express 弹窗存下答案后，服务端回的还有新题就同一次接着弹；回来的还是刚答过的那几题（没收下）不再弹
+function boot_sequence(answered) {
+  const dialogs = [];
+  const calls = [];
+  const views = [...answered];
+  const p = {
+    call: async (method, args) => {
+      calls.push(method);
+      return method.endsWith('.answer') ? views[0] : (calls.filter(name => name.endsWith('.answer')).length ? views[0] : FIRST);
+    },
+    dialog: (title, fields, label, action) => {
+      const dialog = {title, fields, label, action, hide() {}};
+      dialogs.push(dialog);
+      return dialog;
+    },
+    success() {},
+  };
+  const chain = {on() { return chain; }};
+  const context = vm.createContext({frappe: {pearnly: p, boot: {}, realtime: null, datetime: {}}, __,
+    $: () => chain, document: {}, window: {}, flt: Number, URLSearchParams, console, format_number: value => Number(value).toFixed(2)});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js'), 'utf8'), context);
+  vm.runInContext(transactions, context);
+  return {p, dialogs, calls};
+}
+const PARTY = {kind: 'party', subject: 'purchase|0107544000043', label: 'HomePro', options: [{code: 'S1', name: 'A'}, {code: 'S2', name: 'B'}]};
+const SERVICE_VAT = {kind: 'service_vat', subject: 'purchase|S2', label: 'HomePro', options: [{code: 'accrual', name: 'A'}, {code: 'cash_basis', name: 'B'}]};
+const FIRST = {state: 'held', docnum: '', reason: 'choice_needed:party', needed: [PARTY], can_answer: true, can_retry: false};
+
+test('单据 Express 弹窗：答完冒出的后续题同一次接着弹，答过的不再弹', async () => {
+  const pick = dialog => Object.fromEntries(dialog.fields.filter(field => /^pick_/.test(field.fieldname || '')).map(field => [field.fieldname, field.options.at(-1).value]));
+  // 存下对方档后服务端判出服务品进项税口径：接着弹第二个弹窗，只问这一题
+  const follow = boot_sequence([{...FIRST, reason: 'choice_needed:service_vat', needed: [SERVICE_VAT]}]);
+  await follow.p.express('Purchase Document', 'PUR-1');
+  await follow.dialogs[0].action(pick(follow.dialogs[0]), follow.dialogs[0]);
+  assert.equal(follow.dialogs.length, 2);
+  assert.equal(JSON.stringify(follow.dialogs[1].fields.filter(field => /^pick_/.test(field.fieldname || '')).map(field => field.options.at(-1).value)), '["cash_basis"]');
+  // 答完没有新题：不再弹
+  const done = boot_sequence([{...FIRST, state: 'queued', reason: '', needed: [], can_answer: false}]);
+  await done.p.express('Purchase Document', 'PUR-1');
+  await done.dialogs[0].action(pick(done.dialogs[0]), done.dialogs[0]);
+  assert.equal(done.dialogs.length, 1);
+  // 服务端回的还是刚答过的那一题：不在这里反复弹
+  const same = boot_sequence([FIRST]);
+  await same.p.express('Purchase Document', 'PUR-1');
+  await same.dialogs[0].action(pick(same.dialogs[0]), same.dialogs[0]);
+  assert.equal(same.dialogs.length, 1);
+});

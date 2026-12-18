@@ -12,13 +12,15 @@ const source = fs.readFileSync('apps/pearnly_cowork/pearnly_cowork/public/desk/t
 // 弹窗排法是共用层那一份（Cowork 与 ERP 同用，提问重做 12-17）：先在同一个替身里跑它
 const shared = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js', 'utf8');
 
+// ``view`` 可以是几次回包的序列（答完一轮服务端再判出的后续题）：每查一次取下一个，取完停在最后一个
 function load(view) {
+  const views = Array.isArray(view) ? [...view] : [view];
   const calls = [];
   const dialogs = [];
   const p = {
     call: async (method, args, verb) => {
       calls.push({method, args, verb});
-      return method.endsWith('.choices') ? view : {saved: 1};
+      return method.endsWith('.choices') ? (views.length > 1 ? views.shift() : views[0]) : {saved: 1};
     },
     dialog: (title, fields, label, action) => {
       const dialog = {title, fields, label, action, hidden: false, hide() { this.hidden = true; }};
@@ -102,4 +104,64 @@ test('the service input VAT basis is asked with its two fixed choices, not the c
   same(field.options.map(row => row.value), ['accrual', 'cash_basis']);
   assert.equal(field.options[1].label, 'cowork.choice.cash_basis');
   assert.equal(field.default, 'accrual');
+});
+
+// 12-17 真机 A1：同税号两个供应商档选完，才判得出这家要问服务品进项税口径；原来保存后直接推，两张停成 `choice_needed:service_vat`，
+// 要再点一次提交。现在答完一轮再查一遍，后续题同一次接着问完
+const PARTY = {kind: 'party', subject: 'purchase|0107544000043', record_subject: 'purchase|0107544000043|doc:H1', label: 'HomePro',
+  options: [{code: 'S1', name: 'A'}, {code: 'S2', name: 'B'}]};
+const SERVICE_VAT = {kind: 'service_vat', subject: 'purchase|S2', label: 'HomePro'};
+const field_values = dialog => dialog.fields.filter(field => /^c\d+$/.test(field.fieldname || '')).map(field => field.fieldname);
+
+test('a question that only shows up after the first answers is asked in the same submit, then the push goes on', async () => {
+  const {targets, calls, dialogs} = load([{needed: [PARTY], options: {}}, {needed: [SERVICE_VAT], options: {}}, {needed: [], options: {}}]);
+  const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H1', '', {batch: new Map()});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dialogs.length, 1);
+  await dialogs[0].action({c0: 'S2'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dialogs.length, 2);  // 第二轮：服务品进项税口径
+  same(field_values(dialogs[1]), ['c0']);
+  same(dialogs[1].fields.find(field => field.fieldname === 'c0').options.map(row => row.value), ['accrual', 'cash_basis']);
+  await dialogs[1].action({c0: 'cash_basis'});
+  assert.equal(await ready, true);
+  const saved = calls.filter(call => call.method.endsWith('save_choices')).map(call => JSON.parse(call.args.items).map(item => [item.kind, item.subject, item.value]));
+  same(saved, [[['party', 'purchase|0107544000043|doc:H1', 'S2']], [['service_vat', 'purchase|S2', 'cash_basis']]]);
+  assert.equal(calls.filter(call => call.method.endsWith('.choices')).length, 3);  // 每答完一轮再查一遍，没题了才交推送
+});
+
+test('closing the follow-up dialog leaves the ticket unpushed and marks it closed', async () => {
+  let closed = false;
+  const {targets, dialogs} = load([{needed: [PARTY], options: {}}, {needed: [SERVICE_VAT], options: {}}]);
+  const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H1', '', {batch: new Map(), closed: () => { closed = true; }});
+  await new Promise(resolve => setImmediate(resolve));
+  await dialogs[0].action({c0: 'S1'});
+  assert.equal(closed, false);  // 存下后收起不算关掉
+  await new Promise(resolve => setImmediate(resolve));
+  dialogs[1].onhide();
+  assert.equal(await ready, false);
+  assert.equal(closed, true);
+});
+
+test('a question the server returns again after it was answered is not asked twice in one submit', async () => {
+  const {targets, dialogs} = load({needed: [SERVICE_VAT], options: {}});
+  const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H1', '', {batch: new Map()});
+  await new Promise(resolve => setImmediate(resolve));
+  await dialogs[0].action({c0: 'accrual'});
+  assert.equal(await ready, true);  // 没收下的交推送照常判（停成需人工、说原因），不在这里反复弹
+  assert.equal(dialogs.length, 1);
+});
+
+test('a second ticket of the same batch reuses the counterparty answer and still gets its follow-up asked', async () => {
+  const batch = new Map([['K|purchase|0107544000043', 'S2']]);
+  const second = {...PARTY, record_subject: 'purchase|0107544000043|doc:H2'};
+  const {targets, calls, dialogs} = load([{needed: [second], options: {}}, {needed: [SERVICE_VAT], options: {}}, {needed: [], options: {}}]);
+  const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H2', '', {batch});
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dialogs.length, 1);  // 对方档照用这次答过的，不弹；服务税口径接着问
+  same(dialogs[0].fields.find(field => field.fieldname === 'c0').options.map(row => row.value), ['accrual', 'cash_basis']);
+  await dialogs[0].action({c0: 'accrual'});
+  assert.equal(await ready, true);
+  same(JSON.parse(calls.find(call => call.method.endsWith('save_choices')).args.items).map(item => item.value), ['S2']);
 });

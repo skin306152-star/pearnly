@@ -2239,6 +2239,21 @@ covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
 ]
 
 [[flow]]
+id = "cowork.intake.submit-follow-up"
+title = "Cowork 录入编辑页「提交」：选完同税号对方档才冒出的服务品进项税口径同一次接着弹、答完推出去，载荷带人选的档与口径（12-17 真机 A1：原来保存后直接推，停成 choice_needed:service_vat 要再点一次提交）"
+module = "scripts/flows/cowork_intake_submit_follow_up.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-pick-account"
 title = "Cowork 录入编辑页「提交」没记账套的票（LINE / CC 传进来没定去向、老票）：当场弹「新建录入」同一个弹窗只问账套，选完这一下推出去、票上记成这份账套；连接也没记时摆 ERP 卡；刷新后同样；关掉不推（12-15 目录证据无效修复）"
 module = "scripts/flows/cowork_intake_submit_pick_account.py"
