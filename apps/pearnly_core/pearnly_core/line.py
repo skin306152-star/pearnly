@@ -366,7 +366,9 @@ def flush(*, retry_key: str = "") -> bool:
 def _in_chunks(to: str, messages: list, reply_token: str = "", retry_key: str = "") -> bool:
     """超过一次请求上限（5 个消息对象）的：每 5 条一次请求，令牌只给第一次（被拒 / 不确定转推送，同 `reply_or_push`），其余推送；
     去重键只给最后一次。全仓「超 5 条拆开发」只在这里与 :func:`flush`（产品不再各写一份，12-18）。这是兜底：出卡的入口一次放不下时
-    已翻页（共用翻页件「还有 N 张」+【继续】），正常不会走到这里的推送。"""
+    已翻页（共用翻页件「还有 N 张」+【继续】），正常不会走到这里的推送。
+    注意：这处兜底本身仍是推送（第二次请求起），是「令牌过期 / 已用、读完叫醒」两种情形的同一类，那两种改成用户动作触发时一并去掉
+    （评估 docs/work/2026-12-18-line-no-push-triggered-评估.md，主会话 12-18）。"""
     ok = True
     for start in range(0, len(messages), _BATCH_LIMIT):
         chunk = messages[start:start + _BATCH_LIMIT]

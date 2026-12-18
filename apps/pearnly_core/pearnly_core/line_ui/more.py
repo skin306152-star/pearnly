@@ -1,24 +1,20 @@
-"""LINE 一次回复放不下时翻页：「还有 N 张」+ 快捷回复【继续】（多产品共用：ERP、Cowork 识别后出卡都按这一条做）。纯函数，不碰站点与网络。
+"""LINE 一次回复放不下时翻页：「还有 N 张」+ 快捷回复【继续】（多产品共用：ERP、Cowork 识别后出卡都按这一份装页）。不碰站点与网络。
 
-LINE 一次回复最多 5 个消息对象（:data:`LIMIT`）。一次要出的卡多于一次回复放得下时，原来第 6 条起走计费推送；现在排着的卡放到这一页
-放不下就停，最后一条是「还有 N 张」+【继续】，用户点了用那次点击的回复令牌放下一页（主会话 12-03 定、ERP 先做；12-18 用户「按不产生
-额度做，尽量做成触发式」，Cowork 接同一份）。
+为什么要翻页：LINE 一次回复最多 5 个消息对象（:data:`LIMIT`，官方 Messaging API 的上限），回复令牌只能用一次。一次要出的卡多于
+5 条时，原来第 6 条起走计费推送；现在排着的卡装到这一页放不下就停，最后一条是「还有 N 张」+【继续】，用户点了用那次点击的回复令牌
+放下一页（主会话 12-03 定、ERP 先做；12-18 用户「按不产生额度做，尽量做成触发式」，Cowork 接同一份）。
 
-- 起下一张前问 :func:`full`：这一页已有的条数，加上下一张最多会出的条数（``unit``），再给【继续】留一条，超过 :data:`LIMIT` 就停；
-- 停了而且还有排着的，末尾接 :func:`message`（它就是这一页最后一条，按钮挂在它上面）；
-- 有题在等答时不翻页：产品停在题上，题是最后一条（快捷回复只挂最后一条），排着的等答完再出——所以【继续】与题的按钮不会同时出现。
-- 【继续】的数据由产品给（它自己的 postback 动作，带剩余张数 ``n``：每页的数据不同，共用层「3 秒内同一数据不回」的连点判定不会把
-  下一页当成重复点击，`line_lane` 连点一节）；点回来怎么接、排队存在哪，各产品自己的会话管。
+怎么装（:func:`fill`）：每张按它这次真实出的条数累计（一张卡 1 条；先一句原因再卡 2 条），给「还有 N 张」留一条，装到放不下为止——
+都只有 1 条的票一页出 4 张。装不下的那一张已经算好的消息原样留到下一页最前面（``carry``，产品存在自己的会话里），不重算、不丢。
+有题在等答时不翻页：停在题上，题是最后一条（快捷回复只挂最后一条），排着的等答完再出——【继续】与题的按钮不会同时出现。
+
+【继续】的数据由产品给（它自己的 postback 动作，带剩余张数 ``n``：每页的数据不同，共用层「3 秒内同一数据不回」的连点判定不会把下一页
+当成重复点击，`line_lane` 连点一节）；点回来怎么接、排队存在哪，各产品自己的会话管。
 """
 from frappe import _
 
-LIMIT = 5  # LINE 一次回复最多 5 个消息对象（= `pearnly_core.line` 的 `_BATCH_LIMIT`）
+LIMIT = 5  # LINE 一次回复最多 5 个消息对象（Messaging API 上限；= `pearnly_core.line` 的 `_BATCH_LIMIT`）
 LABEL_MAX = 20  # LINE 快捷回复标签最多 20 字
-
-
-def full(messages, unit=1) -> bool:
-    """这一页已有 ``messages``，再起一张（最多出 ``unit`` 条）后还要给【继续】留一条：放不下回 True。"""
-    return len(messages or ()) + max(1, int(unit)) + 1 > LIMIT
 
 
 def message(count, data) -> dict:
@@ -29,4 +25,30 @@ def message(count, data) -> dict:
                 "type": "postback", "label": label, "displayText": label, "data": data}}]}}
 
 
-__all__ = ["LIMIT", "full", "message"]
+def fill(messages, start_next, asking, left, more_data, carry=None):
+    """装一页：回 ``(这一页的消息, 留到下一页的 carry)``。
+
+    - ``messages``：这一页前面已有的（答题的回话、上一张的卡……）；
+    - ``start_next()``：开始排着的下一张、回它这次要出的消息（开始即出队；跳过的回空列表）；
+    - ``asking()``：此刻有没有题在等答（开始的这一张出了题）；
+    - ``left()``：还排着几张（不含 ``carry``）；
+    - ``more_data(count)``：【继续】的 postback 数据；
+    - ``carry``：上一页装不下、留着的那一张的消息（先放）。
+    """
+    messages = list(messages or ())
+    while not asking() and (carry is not None or left()):
+        if len(messages) >= LIMIT - 1:  # 只剩给「还有 N 张」的那一条
+            count = left() + (carry is not None)
+            return messages + [message(count, more_data(count))], carry
+        out, carry = (carry if carry is not None else list(start_next() or ())), None
+        if asking():
+            # 停在题上（题是最后一条，不出【继续】）：上面已保证至少空着两条，一张的题装得下
+            return messages + out, None
+        if len(messages) + len(out) + (1 if left() else 0) > LIMIT:
+            count = left() + 1
+            return messages + [message(count, more_data(count))], out
+        messages += out
+    return messages, carry
+
+
+__all__ = ["LIMIT", "fill", "message"]
