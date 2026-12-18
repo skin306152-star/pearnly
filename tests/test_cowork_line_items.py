@@ -47,7 +47,7 @@ class LineItemsTest(unittest.TestCase):
                                "options": [{"code": "01", "name": "Main"}, {"code": "30", "name": "Branch"}]}]}
         self.payload = {}
         flow = types.ModuleType("pearnly_cowork.line.flow")
-        products = [{"code": "ICE01", "name": "Ice cube"}, {"code": "FRT01", "name": "Freight"}]
+        self.products = [{"code": "ICE01", "name": "Ice cube"}, {"code": "FRT01", "name": "Freight"}]
         # 推送侧（钩子 ``cowork_line_items`` → `push.application.line_items`）的替身
         side = types.SimpleNamespace(
             rows=lambda history: [{"subject": row["subject"], "label": row["label"],
@@ -56,7 +56,7 @@ class LineItemsTest(unittest.TestCase):
             + [row for row in self.needed[history] if row["kind"] == "location"],
             title=lambda history: "Shop · IV" + history,
             save=lambda history, items: self.saved.append((history, items)),
-            search=lambda history, text, limit: [row for row in products
+            search=lambda history, text, limit: [row for row in self.products
                                                  if text.casefold() in (row["code"] + row["name"]).casefold()][:limit])
         line = types.SimpleNamespace(reply=lambda token, messages: self.replies.append(messages))  # 不该再自己回话
         core = types.ModuleType("pearnly_core")
@@ -172,7 +172,7 @@ class LineItemsTest(unittest.TestCase):
         first = self.items.start(self.payload, "H4")
         self.assertEqual(first["text"].splitlines(), ["Shop · IVH4", "new", "1. Box"])  # 仓库不进新物料清单
         _status, ask = self.tap(first, "allNew")
-        self.assertEqual(ask["text"].splitlines(), ["Warehouse", "1. 01 Main", "2. 30 Branch"])
+        self.assertEqual(ask["text"].splitlines(), ["Choose the warehouse", "1. 01 Main", "2. 30 Branch"])
         self.assertEqual(self.labels(ask), ["01 Main", "30 Branch", "Cancel"])
         status, done = self.tap(ask, "30 Branch")
         self.assertEqual(self.saved[-1], ("H4", [{"kind": "location", "subject": "*", "value": "30", "label": ""}]))
@@ -185,11 +185,59 @@ class LineItemsTest(unittest.TestCase):
         _status, row = self.tap(first, "each")
         self.assertEqual(row["text"], "1/1 · Box")
         _status, ask = self.tap(row, "expenseLine")
-        self.assertEqual(ask["text"].splitlines()[0], "Warehouse")
+        self.assertEqual(ask["text"].splitlines()[0], "Choose the warehouse")
         _status, stale = self.tap(row, "newOne")  # 物料那一项的旧按钮：不生效
         self.assertEqual(stale["text"], "This option is no longer current")
         self.tap(ask, "01 Main")
         self.assertEqual(self.saved[-1][1], [{"kind": "location", "subject": "*", "value": "01", "label": ""}])
+
+
+    def test_pick_lists_up_to_twelve_items_and_asks_to_type_from_thirteen(self):
+        """12-18「超过 12 个才让输入匹配」：点「选已有存货」先取 13 件判多少，不超过 12 件直接列序号按钮，13 件起才请打字。"""
+        self.products = [{"code": f"P{n:02d}", "name": f"Item {n:02d}"} for n in range(1, 13)]
+        first = self.items.start(self.payload, "H2")
+        _status, row = self.tap(first, "each")
+        _status, listed = self.tap(row, "pick")
+        self.assertEqual(listed["text"].splitlines()[:2], ["Choose the item", "1. P01 Item 01"])
+        self.assertNotIn("Type the item name or code to find it", listed["text"])
+        self.assertEqual(self.labels(listed), [str(n) for n in range(1, 13)] + ["Cancel"])
+        self.assertEqual(self.items.typed_choice(self.payload, "12"),
+                         "a=cowork_item&v=o&i=0&k=11")  # 列着序号时打数字＝点那个
+        _status, done = self.tap(listed, "12")
+        self.assertEqual(self.saved[-1][1][0]["value"], "P12")
+        self.items.finish(self.payload)
+        self.products.append({"code": "P13", "name": "Item 13"})
+        first = self.items.start(self.payload, "H2")
+        _status, row = self.tap(first, "each")
+        _status, prompt = self.tap(row, "pick")
+        self.assertEqual(prompt["text"].splitlines(), ["Choose the item", "Type the item name or code to find it"])
+        self.assertEqual(self.labels(prompt), ["Cancel"])
+        found = self.items.search(self.payload, "13")[-1]
+        self.assertEqual(found["text"].splitlines()[1:], ["1. P13 Item 13"])
+
+    def test_more_than_twelve_warehouses_are_found_by_name_or_code(self):
+        """12-18：仓多于 12 个原来按钮只给前 12 个、第 13 个以后只能打编号；改成请打仓库名称或编号找，找到的列序号按钮。"""
+        places = [{"code": f"{n:02d}", "name": f"Store {n:02d}"} for n in range(1, 14)]
+        self.needed["H8"] = [{"kind": "item", "subject": "purchase|t|box", "label": "Box", "expense": True},
+                             {"kind": "location", "subject": "*", "label": "", "options": places}]
+        _status, ask = self.tap(self.items.start(self.payload, "H8"), "allNew")
+        self.assertEqual(ask["text"].splitlines(), ["Choose the warehouse", "Type the warehouse name or code to find it"])
+        self.assertEqual(self.labels(ask), ["Cancel"])
+        self.assertIsNone(self.items.typed_choice(self.payload, "13"))  # 没列序号：打的数字是编号，交给找
+        found = self.items.search(self.payload, "13")[-1]
+        self.assertEqual(found["text"].splitlines()[1:], ["1. 13 Store 13"])
+        self.payload = json.loads(json.dumps(self.payload))
+        by_name = self.items.search(self.payload, "store 1")[-1]  # 名称也认：Store 10–13
+        self.assertEqual(self.labels(by_name), ["1", "2", "3", "4", "Cancel"])
+        self.payload = json.loads(json.dumps(self.payload))
+        status, done = self.tap(by_name, "4")
+        self.assertEqual(self.saved[-1][1], [{"kind": "location", "subject": "*", "value": "13", "label": ""}])
+        self.assertEqual((status, done), (self.items.DONE, None))
+        self.needed["H9"] = [dict(self.needed["H8"][0]), {**self.needed["H8"][1], "options": places[:12]}]
+        self.items.finish(self.payload)
+        _status, twelve = self.tap(self.items.start(self.payload, "H9"), "allNew")
+        self.assertEqual(len(self.labels(twelve)), 13)  # 正好 12 个：照旧全列按钮
+        self.assertNotIn("find it", twelve["text"])
 
 
 if __name__ == "__main__":

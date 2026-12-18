@@ -29,6 +29,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_binding, line_session
+from pearnly_core.line_ui import pick
 from pearnly_core.line_ui import receipt as line_receipt
 from pearnly_core.line_ui.labels import choice_labels, typed_number
 
@@ -49,8 +50,7 @@ DOCTYPE = "ERP Collection"
 CASH = "@cash"
 DISCOUNT = "@discount"
 OLDEST, EACH = "@oldest", "@each"
-# 快捷回复一次最多 13 个按钮：选项最多 12 个，留一个给「取消」
-MAX_CHOICES = 12
+MAX_CHOICES = pick.LIMIT  # 一次最多列几个（唯一定义在共用件 ``line_ui.pick``：快捷回复 13 个，留一个给「取消」）
 # Flex 发票列表：每张气泡 10 张，最多 5 张气泡（一笔收款最多 `contracts.MAX_INVOICES` 张）
 PER_BUBBLE = 10
 EDIT_ROUTE = "/desk/pearnly-collections/"  # 11-14 起「收款」一页（旧的 pearnly-my-collections/<记录> 仍转过来）
@@ -404,13 +404,12 @@ def _ask_company(reply_token, payload, note=""):
     from pearnly_erp_portal.integrations.line_flow import short_name
 
     rows = list(payload["companies"].items())
-    if len(rows) > MAX_CHOICES:
-        return _ask(reply_token, "\n".join(filter(None, (note, _("Choose the company"),
-                                                         _("Type the company name, tax ID or account set to find it")))))
-    lines = [note] if note else []
-    lines += [_("Choose the company")] + [f"{index}. {label}" for index, (_key, label) in enumerate(rows, 1)]
+    text = pick.ask(_("Choose the company"), _("Type the company name, tax ID or account set to find it"),
+                    [label for _key, label in rows], note=note)
+    if not pick.listable(len(rows)):
+        return _ask(reply_token, text)
     labels = choice_labels([short_name(label) for _key, label in rows])
-    _ask(reply_token, "\n".join(lines), [_button(text, _data("company", key)) for text, (key, _label) in zip(labels, rows)])
+    _ask(reply_token, text, [_button(text, _data("company", key)) for text, (key, _label) in zip(labels, rows)])
 
 
 def _pick_company(line_user_id, payload, value, reply_token, note=""):
@@ -452,7 +451,7 @@ def _after_company(line_user_id, payload, reply_token, note="", day_note=""):
     payload.pop("menus", None)
     payload.update(step="customer")
     _save(line_user_id, payload)
-    _ask_customer(reply_token, note=note)
+    _ask_customer(reply_token, note=note, line_user_id=line_user_id, payload=payload)
     service.warm(payload["company"], payload.get("day"))  # 先回问句再预热：整本读回请求排给电脑，选好客户时多半已读好
 
 
@@ -466,10 +465,11 @@ def _ask_day(reply_token, payload, note=""):
 
     rows = payload.get("periods") or []
     lines = [note] if note else []
-    lines += [_("Collection Date"), texts.periods_text(rows, _be_date)]  # 佛历日 / 月 / 年，同卡片；打字也认这种写法
-    if len(rows) > MAX_CHOICES:
-        # 期间多于按钮放得下的：问句里照列全部，按钮给最近的 12 段，并明说可以打日期（不悄悄截断，主会话 12-18）
-        lines.append(_("Type the date"))
+    lines += [_("Choose the collection date"), texts.periods_text(rows, _be_date)]  # 佛历日 / 月 / 年，同卡片；打字也认这种写法
+    if not pick.listable(len(rows)):
+        # 期间多于按钮放得下的：问句里照列全部，按钮给最近的 12 段，并明说可以打日期（不悄悄截断，主会话 12-18）；
+        # 例子照 `service.parse_day` 认的佛历「日/月/年」
+        lines.append(_("Type the date, e.g. 31/12/2569"))
         rows = rows[-MAX_CHOICES:]
     _ask(reply_token, "\n".join(lines),
          [_button(f"{_be_date(row['last'])} {row.get('short') or ''}".strip()[:20], _data("day", row["last"])) for row in rows])
@@ -494,13 +494,14 @@ def _type_day(line_user_id, payload, typed, reply_token):
 def _ask_book(reply_token, payload, note=""):
     """同名的副本与真账只有位置不同：列表写全「名称 · 位置」，按钮放序号与短名（账套目录名，撞了带年度；`service._with_short`）。"""
     rows = list(payload["books"].items())
-    if len(rows) > MAX_CHOICES:
-        return _ask(reply_token, "\n".join(filter(None, (note, _("Choose the account set"),
-                                                         _("Type a word from the account set name to find it")))))
+    # 第二行照 `_type_book` 实际认的字段（显示名「名称 · 位置」、账套键、目录名）
+    text = pick.ask(_("Choose the account set"), _("Type the account set name or folder name to find it"),
+                    [label for _key, label in rows], note=note)
+    if not pick.listable(len(rows)):
+        return _ask(reply_token, text)
     short = payload.get("book_short") or {}
     labels = choice_labels([short.get(key) or label for key, label in rows])
-    _ask(reply_token, "\n".join([note] * bool(note) + [_("Choose the account set")] + [f"{index}. {label}" for index, (_key, label)
-                                                                  in enumerate(rows, 1)]),
+    _ask(reply_token, text,
          [_button(text, _data("book", key)) for text, (key, _label) in zip(labels, rows)])
 
 
@@ -520,9 +521,7 @@ def _type_book(line_user_id, payload, typed, reply_token):
     total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "book", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]
-                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
-                                + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
+    _ask(reply_token, _found(total, [label for _key, label in found], more),
          [_button(text, _data("book", key)) for text, (key, _label) in zip(choice_labels([short.get(key) or label for key, label in found]), found)])
 
 
@@ -536,12 +535,13 @@ def _answer_book(line_user_id, payload, value, reply_token):
 
 def _ask_menu(reply_token, payload, note=""):
     rows = list(payload["menus"].items())
-    if len(rows) > MAX_CHOICES:
-        return _ask(reply_token, "\n".join(filter(None, (note, _("Choose the MR.ERP collection menu"),
-                                                         _("Type a word from the menu name to find it")))))
+    # 第二行照 `_type_menu` 实际认的字段（菜单代码、名称）
+    text = pick.ask(_("Choose the MR.ERP collection menu"), _("Type the menu name or code to find it"),
+                    [label for _key, label in rows], note=note)
+    if not pick.listable(len(rows)):
+        return _ask(reply_token, text)
     labels = choice_labels([label for _key, label in rows])
-    _ask(reply_token, "\n".join([note] * bool(note) + [_("Choose the MR.ERP collection menu")]
-                                + [f"{index}. {label}" for index, (_key, label) in enumerate(rows, 1)]),
+    _ask(reply_token, text,
          [_button(text, _data("menu", key)) for text, (key, _label) in zip(labels, rows)])
 
 
@@ -560,9 +560,7 @@ def _type_menu(line_user_id, payload, typed, reply_token):
     total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "menu", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]
-                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
-                                + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
+    _ask(reply_token, _found(total, [label for _key, label in found], more),
          [_button(text, _data("menu", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
 
 
@@ -593,22 +591,42 @@ def _type_company(line_user_id, payload, typed, reply_token):
     total, more, found = len(found), len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     payload["numbered"] = {"step": "company", "keys": [key for key, _label in found]}  # 打序号选（`_numbered`）
     _save(line_user_id, payload)
-    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(total)]  # 抬头写找到的总数
-                                + [f"{index}. {label}" for index, (_key, label) in enumerate(found, 1)]
-                                + ([_("Too many matches; type a few more letters to narrow it down")] if more else [])),
+    _ask(reply_token, _found(total, [label for _key, label in found], more),  # 抬头写找到的总数
          [_button(text, _data("company", key)) for text, (key, _label) in zip(choice_labels([label for _key, label in found]), found)])
 
 
 # ── 客户 ────────────────────────────────────────────────────────────────────
 
 
-def _ask_customer(reply_token, note=""):
-    _ask(reply_token, "\n".join(filter(None, (note, _("Type the customer code or part of the name")))))
+def _found(total, labels, more) -> str:
+    """打字找到的：「找到 N 个」+ 前 12 个编号，还有更多时末行请多输入几个字（共用件 ``line_ui.pick``）。"""
+    return pick.results(_("Found {0}. Tap the number to choose:").format(total), labels, more,
+                        _("Too many matches; type a few more letters to narrow it down"))
+
+
+def _ask_customer(reply_token, note="", line_user_id=None, payload=None):
+    """问客户：先取这家公司的客户 13 位判多少（同打字找的 `service.customers`，空词 = 全部，服务端分页）——不超过 12 位直接列序号按钮，
+    多于 12 位请打字找（12-18「超过 12 个才让输入匹配」）。第二行照 `service.customers` 实际认的字段（名称、编号、税号、电话，对不上时按单号）。"""
+    first = _("Choose the customer")
+    second = _("Type the customer name, code, tax ID, phone or document number to find it")
+    items = []
+    if payload is not None and line_user_id:
+        found = _service().customers(payload["company"], "", limit=pick.LIMIT + 1)
+        if found["items"] and pick.listable(max(len(found["items"]), int(found.get("total") or 0))):
+            items = found["items"]
+    if not items:
+        return _ask(reply_token, pick.ask(first, second, count=pick.LIMIT + 1, note=note))
+    offered = {row["code"]: row["name"] for row in items}  # 打序号选（`_numbered`）、点按钮核对（`_pick_customer`）
+    if list((payload.get("offered") or {}).items()) != list(offered.items()):  # 重问同一份（`ask_again`）不另存、不换步号
+        payload["offered"] = offered
+        _save(line_user_id, payload)
+    _ask(reply_token, pick.ask(first, second, [f"{row['code']} {row['name']}" for row in items], note=note),
+         [_button(text, _data("customer", row["code"])) for text, row in zip(choice_labels([row["name"] for row in items]), items)])
 
 
 def _type_customer(line_user_id, payload, typed, reply_token):
     if not typed:
-        return _ask_customer(reply_token)
+        return _ask_customer(reply_token, line_user_id=line_user_id, payload=payload)
     found = _service().customers(payload["company"], typed, limit=MAX_CHOICES)
     items = found["items"]
     exact = [row for row in items if str(row["code"]).casefold() == typed.casefold()]
@@ -620,16 +638,14 @@ def _type_customer(line_user_id, payload, typed, reply_token):
         return _pick_customer(line_user_id, payload, items[0]["code"], reply_token)
     payload.pop("direct", None)
     if not items:
-        return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]))
+        return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]), line_user_id=line_user_id, payload=payload)
     # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户；勾过的留着，点回这位客户还在（:func:`_pick_customer`）
     payload["step"] = "customer"
     payload["offered"] = {row["code"]: row["name"] for row in items}
     _save(line_user_id, payload)
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
-    _ask(reply_token, "\n".join([_("Found {0}. Tap the number to choose:").format(max(len(items), int(found.get("total") or 0)))]
-                                + [f"{index}. {row['code']} {row['name']}" for index, row in enumerate(items, 1)]
-                                + ([_("Too many matches; type a few more letters to narrow it down")]
-                                   if int(found.get("total") or 0) > len(items) else [])),
+    _ask(reply_token, _found(max(len(items), int(found.get("total") or 0)), [f"{row['code']} {row['name']}" for row in items],
+                             int(found.get("total") or 0) > len(items)),
          [_button(text, _data("customer", row["code"])) for text, row in zip(choice_labels([row["name"] for row in items]), items)])
 
 
@@ -660,10 +676,10 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
                               "customer", value, lambda: _ask(reply_token, service.reading_text(payload["company"]),
                                                               [_button(_("Refresh"), _data("customer", value))]))
         if found.get("refresh") == "offline":  # 读不到不是「没有」：照实说电脑没连
-            return _ask_customer(reply_token, note=_("No computer connected"))
+            return _ask_customer(reply_token, note=_("No computer connected"), line_user_id=line_user_id, payload=payload)
         if found.get("refresh") == "outdated":
-            return _ask_customer(reply_token, note=_("CC Desktop needs an update"))
-        return _ask_customer(reply_token, note=_("No open invoices"))
+            return _ask_customer(reply_token, note=_("CC Desktop needs an update"), line_user_id=line_user_id, payload=payload)
+        return _ask_customer(reply_token, note=_("No open invoices"), line_user_id=line_user_id, payload=payload)
     payload["step"] = "invoices"
     direct = payload.pop("direct", None) == value
     # 读好了接着回的那一次（:func:`resume_step`，等的是「客户」这一步）照旧出卡：那里若收款方式还在读，等「发票」这一步的回复接不上
@@ -1194,7 +1210,7 @@ def _repeat(line_user_id, payload, reply_token):
     if step == "company":
         return _ask_company(reply_token, payload)
     if step == "customer":
-        return _ask_customer(reply_token)
+        return _ask_customer(reply_token, line_user_id=line_user_id, payload=payload)
     if step in ("amount",) and payload.get("pending"):
         return _ask_amount(payload, reply_token)
     if step == "each":

@@ -1223,3 +1223,11 @@ Choose a topic to play its video	选择一个主题播放教程视频	เลื�
 No department	不记部门	ไม่ระบุแผนก	部門なし	guide.option.department.__none__
 Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
 Connect Local Express	连接本地 Express	เชื่อมต่อ Express ในเครื่อง	ローカル Express に接続	company.connect.connectLocal
+Choose {label}	选择{label}	เลือก{label}	{label}を選択	guide.line.choose
+Type the name, code or tax ID to find it	输入名称、编号或税号查找	พิมพ์ชื่อ รหัส หรือเลขประจำตัวผู้เสียภาษีเพื่อค้นหา	名前・コード・納税者番号を入力して検索	guide.line.search.party
+Type the product name or code to find it	输入物料名称或编码查找	พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา	商品名またはコードを入力して検索	guide.line.search.item
+Type the account name or code to find it	输入科目名称或编号查找	พิมพ์ชื่อหรือรหัสบัญชีเพื่อค้นหา	勘定科目名または勘定科目コードを入力して検索	guide.line.search.account
+Type the warehouse name or code to find it	输入仓库名称或编号查找	พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา	倉庫名またはコードを入力して検索	guide.line.search.location
+Type the account set name to find it	输入账套名称查找	พิมพ์ชื่อชุดบัญชีเพื่อค้นหา	会計データ名を入力して検索	guide.line.search.accountSet
+Type the inventory account group name or account code to find it	输入存货科目组名称或科目编号查找	พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา	在庫勘定グループ名または勘定科目コードを入力して検索	guide.line.search.stockGroup
+Type the menu name or code to find it	输入菜单名称或代码查找	พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา	メニュー名またはコードを入力して検索	guide.line.search.mrerpMenu

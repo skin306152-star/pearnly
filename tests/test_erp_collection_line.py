@@ -280,7 +280,8 @@ class Steps(Base):
     def test_each_step_is_asked_in_order_and_a_cash_collection_reaches_the_card(self):
         self.tap("a=col&s=start")
         self.assertEqual(self.step(), "customer")  # 只有一家公司：跳过
-        self.assertIn("Type the customer code or part of the name", self.last_text())
+        # 客户不超过 12 位：直接列序号按钮（12-18「超过 12 个才让输入匹配」），打字照样找
+        self.assertEqual(self.last_text().splitlines(), ["Choose the customer", "1. 2100883 ร้านป้าแดง", "2. 2100900 ร้านลุงชัย"])
         self.type("ร้าน")
         self.assertEqual([item["label"] for item in self.buttons()], ["1. ร้านป้าแดง", "2. ร้านลุงชัย", "Cancel"])
         self.tap("a=col&s=customer&v=" + C1)
@@ -539,12 +540,41 @@ class Steps(Base):
         self.type(C1)
         self.assertEqual(self.payload()["due"], {"IV1": "400.00", "IV2": "500.00"})
 
+    def test_twelve_customers_are_buttons_thirteen_ask_to_type(self):
+        """12-18「超过 12 个才让输入匹配」：问客户前先取 13 位判多少（`service.customers` 空词），不超过 12 位直接列序号按钮，
+        13 位起请打字（第二行照 `service.customers` 实际认的字段）。"""
+        rows = [{"code": f"C{n:02d}", "name": f"Shop {n:02d}", "tax_id": ""} for n in range(1, 14)]
+
+        def customers(count):
+            def found(company, q="", start=0, limit=12):
+                hit = [row for row in rows[:count] if q.casefold() in (row["code"] + row["name"]).casefold()]
+                return {"items": hit[start:start + limit], "total": len(hit)}
+            return found
+
+        with mock.patch.object(service, "customers", side_effect=customers(12)):
+            self.tap("a=col&s=start")
+            self.assertEqual(self.last_text().splitlines()[:2], ["Choose the customer", "1. C01 Shop 01"])
+            self.assertNotIn("find it", self.last_text())
+            self.assertEqual(len(self.buttons()), 13)  # 12 位 + 取消
+            with mock.patch.object(flow, "_pick_customer") as picked:
+                self.type("12")                         # 列着序号时打数字＝点第 12 位
+            self.assertEqual(picked.call_args.args[2], "C12")
+        self.tap("a=col&s=cancel&v=" + (self.payload().get("turn") or ""))
+        with mock.patch.object(service, "customers", side_effect=customers(13)):
+            self.tap("a=col&s=start")
+            self.assertEqual(self.last_text().splitlines(),
+                             ["Choose the customer", "Type the customer name, code, tax ID, phone or document number to find it"])
+            self.assertEqual([item["label"] for item in self.buttons()], ["Cancel"])
+            with mock.patch.object(flow, "_pick_customer") as picked:
+                self.type("C13")                        # 编号打全：直接选上
+            self.assertEqual(picked.call_args.args[2], "C13")
+
     def test_stale_buttons_from_another_step_ask_the_current_step_again(self):
         # 卡片有效期 A7：旧步骤的按钮不跳步，吃下、照当前这一步再问
         self.tap("a=col&s=start")
         before = dict(self.payload())
         self.tap("a=col&s=method&v=%40cash")
-        self.assertEqual((self.last_text(), self.step()), ("Type the customer code or part of the name", "customer"))
+        self.assertEqual((self.last_text().splitlines()[0], self.step()), ("Choose the customer", "customer"))
         self.assertEqual(self.payload(), before)
         self.to_invoices(("IV1",))
         self.tap("a=col&s=customer&v=" + C1)  # 方式那一步点了客户按钮：再问方式
@@ -1003,7 +1033,7 @@ class Results(Base):
         self.assertEqual(LINE.replies[-1][0], "r-evt-m1")  # 用回复，不推送
         text = self.last_text()
         self.assertIn("Succeeded · RE2403082", text)
-        self.assertIn("Type the customer code or part of the name", text)  # 接着照常问客户
+        self.assertIn("Choose the customer", text)  # 接着照常问客户
         self.tap("a=col&s=start", event="evt-m2")
         self.assertNotIn("RE2403082", self.last_text())
         self.assertEqual(LINE.pushes, [])
@@ -1523,7 +1553,7 @@ class DayStep(Base, T.TwoBooks):
     def test_the_date_is_asked_and_carried_to_the_card(self):
         self.tap("a=col&s=start")
         self.assertEqual(self.step(), "day")
-        self.assertIn("Collection Date", self.last_text())
+        self.assertIn("Choose the collection date", self.last_text())
         self.assertIn("Accounting period: 01/01/2567–31/12/2568 OLD", self.last_text())
         self.assertEqual([item["label"] for item in self.buttons()], ["31/12/2567 OLD", "Cancel"])
         self.tap(self.buttons()[0]["data"])
@@ -1547,7 +1577,7 @@ class DayStep(Base, T.TwoBooks):
             self.tap("a=col&s=start")
             self.assertEqual((self.step(), len(self.payload()["periods"])), ("day", 14))   # 不截断
             self.assertIn("Y01", self.last_text())
-            self.assertIn("Type the date", self.last_text())
+            self.assertIn("Type the date, e.g. 31/12/2569", self.last_text())
             labels = [item["label"] for item in self.buttons()]
             self.assertEqual((len(labels), labels[0].endswith("Y03"), labels[-1]), (13, True, "Cancel"))  # 最近 12 段
             self.type("2024-06-15")                                          # 不在按钮里的日期：打字照样认（这家真账套 OLD 的期间里）
@@ -1577,7 +1607,7 @@ class BookSearch(Base, T.TwoBooks):
         self.tap("a=col&s=start")
         self.assertEqual(self.step(), "book")
         self.assertEqual(len(self.payload()["books"]), 14)                 # 不截断
-        self.assertIn("Type a word from the account set name to find it", self.last_text())
+        self.assertIn("Type the account set name or folder name to find it", self.last_text())
         self.assertEqual([item["label"] for item in self.buttons()], ["Cancel"])
         self.type("1")                                                       # 没列序号：不当第几本
         self.assertEqual(self.step(), "book")
@@ -1626,7 +1656,7 @@ class MrErpLedger(Base):
                 mock.patch.object(service, "choose_menu", side_effect=lambda c, v, d=None: chosen.append(v) or {"chosen": v}):
             self.tap("a=col&s=start")
             self.assertEqual((self.step(), len(self.payload()["menus"])), ("menu", 14))   # 不截断
-            self.assertIn("Type a word from the menu name to find it", self.last_text())
+            self.assertIn("Type the menu name or code to find it", self.last_text())
             self.assertEqual([item["label"] for item in self.buttons()], ["Cancel"])
             self.type("รับชำระ-1")                                           # 10–14：列出来按序号点
             self.assertIn("Found 5. Tap the number to choose:", self.last_text())

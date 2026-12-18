@@ -242,7 +242,7 @@ Total deposit	订金合计	ยอดเงินจองรวม	予約金合�
 The booking cannot be opened yet · The DMS account in use is «{username}»	暂时无法建立订车单 · 当前使用的 DMS 账号是「{username}」	ยังไม่สามารถเปิดใบจองได้ · บัญชี DMS ที่ใช้อยู่คือ «{username}»	まだ予約を作成できません · 使用中の DMS アカウントは「{username}」です	dms.card.qa.TXT_ADVISOR_BLOCK
 The booking cannot be opened yet · The DMS account of this user cannot be read	暂时无法建立订车单 · 无法读取该用户的 DMS 账号	ยังไม่สามารถเปิดใบจองได้ · ไม่สามารถอ่านบัญชี DMS ของผู้ใช้นี้ได้	まだ予約を作成できません · このユーザーの DMS アカウントを読み取れません	dms.card.qa.TXT_ADVISOR_BLOCK_NO_USER
 Amount ({channel}) — type the amount, e.g. 5000	金额（{channel}）— 请输入金额，例如 5000	ยอดเงิน ({channel}) — กรุณาพิมพ์จำนวนเงิน เช่น 5000	金額（{channel}）— 金額を入力（例：5000）	dms.card.qa.TXT_ASK_AMOUNT
-Car model — type a short model name to search, e.g. dmax	车型 — 请输入车型简称进行搜索，例如 dmax	รุ่นรถ — กรุณาพิมพ์ชื่อรุ่นแบบย่อเพื่อค้นหา เช่น dmax	車種 — 短い車種名を入力して検索（例：dmax）	dms.card.qa.TXT_ASK_CAR
+Car model — type the model name or code to find it	车型 — 输入车型名称或代码查找	รุ่นรถ — พิมพ์ชื่อหรือรหัสรุ่นรถเพื่อค้นหา	車種 — 車種名またはコードを入力して検索	dms.card.qa.TXT_ASK_CAR
 Type the card type, e.g. VISA	请输入卡种，例如 VISA	กรุณาพิมพ์ประเภทบัตร เช่น VISA	カードの種類を入力（例：VISA）	dms.card.qa.TXT_ASK_CARD_REF
 Type bank name | card type, e.g. KBank | VISA	请输入 银行名称 | 卡种，例如 KBank | VISA	กรุณาพิมพ์ ชื่อธนาคาร | ประเภทบัตร เช่น KBank | VISA	銀行名 | カードの種類 を入力（例：KBank | VISA）	dms.card.qa.TXT_ASK_CARD_REF_MANUAL
 Type cheque no. | cheque book no., e.g. 123456 | 01	请输入 支票号码 | 支票簿号，例如 123456 | 01	กรุณาพิมพ์ เลขที่เช็ค | เล่มที่เช็ค เช่น 123456 | 01	小切手番号 | 小切手帳番号 を入力（例：123456 | 01）	dms.card.qa.TXT_ASK_CHEQUE_REF
@@ -269,7 +269,7 @@ There is a transfer payment. Please send the transfer slip before viewing the su
 No company receiving account yet. Please ask the admin to set it up in DMS, then try again.	尚未设置公司收款账户，请联系管理员在 DMS 中设置后重试。	ยังไม่ได้ตั้งค่าบัญชีรับเงินของบริษัท กรุณาติดต่อผู้ดูแลระบบเพื่อตั้งค่าใน DMS แล้วลองใหม่อีกครั้ง	会社の入金口座がまだありません。管理者に DMS で設定してもらってから、もう一度お試しください。	dms.card.qa.TXT_NO_COMPANY_BANK
 This step does not need a picture. Please follow the question above.	此步骤无需图片，请按上方提示操作。	ขั้นตอนนี้ไม่ต้องใช้รูปภาพ กรุณาดำเนินการตามคำแนะนำด้านบน	この手順では画像は不要です。上の質問に沿って進めてください。	dms.card.qa.TXT_NO_IMAGE_NEEDED
 DMS has no options set up for {item} yet. Ask an administrator to add them in DMS, then try again.	DMS 中尚未设置「{item}」选项，请联系管理员在 DMS 中添加后重试。	ยังไม่ได้ตั้งค่าตัวเลือก «{item}» ใน DMS กรุณาติดต่อผู้ดูแลระบบเพื่อเพิ่มใน DMS แล้วลองใหม่อีกครั้ง	DMS に「{item}」の選択肢がまだ設定されていません。管理者に DMS で追加してもらってから、もう一度お試しください。	dms.card.qa.TXT_MASTER_EMPTY_ITEM
-There are more colours. Type a colour name to search.	还有更多颜色，可输入颜色名称搜索。	มีสีมากกว่านี้ พิมพ์ชื่อสีเพื่อค้นหาได้	ほかにも色があります。色の名前を入力して検索できます。	dms.card.qa.TXT_PAINT_MANY
+Type the colour name or code to find it	输入颜色名称或代码查找	พิมพ์ชื่อหรือรหัสสีเพื่อค้นหา	色の名前またはコードを入力して検索	dms.card.qa.TXT_PAINT_MANY
 Choose a bank	选择银行	เลือกธนาคาร	銀行を選択	dms.card.qa.TXT_PICK_BANK
 Booking summary — check before confirming	订车单汇总 — 确认前请核对	สรุปใบจอง — ตรวจสอบก่อนยืนยัน	予約の概要 — 確定前に確認してください	dms.card.qa.TXT_PREVIEW_TITLE
 Separate fields with | , / or ·	栏位之间用 | , / 或 · 分隔	คั่นช่องด้วย | , / หรือ ·	項目は | , / または · で区切ってください	dms.card.qa.TXT_SEP_HINT

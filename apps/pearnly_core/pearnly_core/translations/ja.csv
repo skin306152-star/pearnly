@@ -150,6 +150,7 @@ Choose a topic to play its video,トピックを選ぶと動画を再生しま�
 Choose an item to continue,項目を選んで続けます
 Choose document menu,伝票メニューを選択
 Choose the company in Express,Express で会社を選択してください
+Choose {label},{label}を選択
 Chosen before and remembered,前回の選択を記憶
 Claim,控除
 Claiming a push job requires a connection,送信ジョブの取得には接続の指定が必要です
@@ -994,6 +995,13 @@ Type a number,数値を入力
 Type a number greater than {0},{0} より大きい数値を入力
 Type menu to bring up this menu any time,いつでも メニュー と入力するとこのメニューを表示します
 Type of the connected system,接続先システムの種類
+Type the account name or code to find it,勘定科目名または勘定科目コードを入力して検索
+Type the account set name to find it,会計データ名を入力して検索
+Type the inventory account group name or account code to find it,在庫勘定グループ名または勘定科目コードを入力して検索
+Type the menu name or code to find it,メニュー名またはコードを入力して検索
+"Type the name, code or tax ID to find it",名前・コード・納税者番号を入力して検索
+Type the product name or code to find it,商品名またはコードを入力して検索
+Type the warehouse name or code to find it,倉庫名またはコードを入力して検索
 Type {0} or more characters for results.,{0} 文字以上入力してください
 UI language,表示言語
 USD,米ドル
@@ -1218,10 +1226,19 @@ guide.desc.item.__new__,Express で新規作成
 guide.desc.party.__new__,Express で新規作成
 guide.desc.payment.cash,現金仕入・現金売上として記帳
 guide.desc.payment.credit,掛仕入・掛売上として記帳
+guide.line.choose,{label}を選択
 guide.line.number,数値を入力
 guide.line.numberAbove,{0} より大きい数値を入力
 guide.line.other,または直接入力
 guide.line.search,名前またはコードを入力して検索
+guide.line.search.account,勘定科目名または勘定科目コードを入力して検索
+guide.line.search.accountSet,会計データ名を入力して検索
+guide.line.search.item,商品名またはコードを入力して検索
+guide.line.search.location,倉庫名またはコードを入力して検索
+guide.line.search.menu,メニュー名またはコードを入力して検索
+guide.line.search.mrerpMenu,メニュー名またはコードを入力して検索
+guide.line.search.party,名前・コード・納税者番号を入力して検索
+guide.line.search.stockGroup,在庫勘定グループ名または勘定科目コードを入力して検索
 guide.option.business.follow,書類どおりに記帳
 guide.option.business.skip,記帳しない
 guide.option.cost_basis.given,単位原価を入力

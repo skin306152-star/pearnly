@@ -1244,11 +1244,11 @@ LINE is not enabled for this account	该账号未开通 LINE	บัญชีน�
 Choose a type first	请先选择类型	กรุณาเลือกประเภทก่อน	先に種類を選んでください
 Choose a company first	请先选择公司	กรุณาเลือกบริษัทก่อน	先に会社を選んでください
 This file cannot be read	无法读取此文件	ไม่สามารถอ่านไฟล์นี้ได้	このファイルは読み取れません
-Choose the company	选择公司	เลือกบริษัท	会社を選んでください
-Choose the customer	请选择客户	กรุณาเลือกลูกค้า	顧客を選んでください
-Choose the payment method	请选择付款方式	กรุณาเลือกวิธีชำระเงิน	支払方法を選んでください
-Choose the supplier	请选择供应商	กรุณาเลือกผู้จำหน่าย	仕入先を選んでください
-Choose the warehouse	请选择仓库	กรุณาเลือกคลังสินค้า	倉庫を選んでください
+Choose the company	选择公司	เลือกบริษัท	会社を選択
+Choose the customer	选择客户	เลือกลูกค้า	顧客を選択
+Choose the payment method	选择付款方式	เลือกวิธีชำระเงิน	支払方法を選択
+Choose the supplier	选择供应商	เลือกผู้จำหน่าย	仕入先を選択
+Choose the warehouse	选择仓库	เลือกคลังสินค้า	倉庫を選択
 Could not read this document. Please send it again.	识别失败，请重新发送	ไม่สามารถอ่านเอกสารได้ กรุณาส่งใหม่อีกครั้ง	読み取れませんでした。もう一度送ってください
 From the document	按票面识别	อ่านจากเอกสาร	書類から読み取る
 No items were read	未识别到明细	ไม่พบรายการในเอกสาร	明細を読み取れませんでした
@@ -1391,12 +1391,6 @@ Choose before writing to Express	写入 Express 前需要选择	ต้องเ�
 Not enough stock in Express	Express 库存不足	สินค้าคงเหลือใน Express ไม่พอ	Express の在庫が足りません	express.reason.stockInsufficient
 {0} · Warehouse {1}: need {2}, have {3}	{0} · 仓 {1}：需要 {2}，现有 {3}	{0} · คลัง {1}: ต้องการ {2} มี {3}	{0} · 倉庫 {1}：必要 {2}、在庫 {3}	express.reason.stockShort
 Type the company name, tax ID or account set to find it	输入公司名称、税号或账套名查找	พิมพ์ชื่อบริษัท เลขประจำตัวผู้เสียภาษี หรือชุดบัญชีเพื่อค้นหา	会社名・納税者番号・会計データ名を入力して検索
-Type a word from the supplier name to find it	输入供应商名称关键字查找	พิมพ์คำในชื่อผู้จำหน่ายเพื่อค้นหา	仕入先名の一部を入力して検索
-Type a word from the customer name to find it	输入客户名称关键字查找	พิมพ์คำในชื่อลูกค้าเพื่อค้นหา	顧客名の一部を入力して検索
-Type a word from the warehouse name to find it	输入仓库名称关键字查找	พิมพ์คำในชื่อคลังสินค้าเพื่อค้นหา	倉庫名の一部を入力して検索
-Type a word from the account set name to find it	输入账套名称关键字查找	พิมพ์คำในชื่อชุดบัญชีเพื่อค้นหา	会計データ名の一部を入力して検索
-Type a word from the menu name to find it	输入菜单名称关键字查找	พิมพ์คำในชื่อเมนูเพื่อค้นหา	メニュー名の一部を入力して検索
-Type the date	输入日期	พิมพ์วันที่	日付を入力
 No match for “{0}”	没有找到「{0}」	ไม่พบ “{0}”	「{0}」は見つかりません
 Found {0}. Tap the number to choose:	找到 {0} 个，请点击序号选择：	พบ {0} รายการ กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件見つかりました。番号をタップして選択してください：
 Too many matches; type a few more letters to narrow it down	匹配结果过多，请输入更多关键字缩小范围	ผลลัพธ์มากเกินไป กรุณาพิมพ์เพิ่มเพื่อจำกัดผลลัพธ์	候補が多すぎます。文字を追加して絞り込んでください
@@ -2003,7 +1997,6 @@ One by one	逐项选择	เลือกทีละรายการ	1件ずつ
 Add and receive	新建并入库	สร้างใหม่และรับเข้า	新規で入庫	erp.line.items.newIn
 Add and issue	新建并出库	สร้างใหม่และจ่ายออก	新規で出庫	erp.line.items.newOut
 Existing item	选已有物料	เลือกสินค้าที่มี	既存の品目	erp.line.items.pick
-Type the item name or code	请输入物料名称或编码	พิมพ์ชื่อหรือรหัสสินค้า	品目名かコードを入力してください	erp.line.items.type
 All	全部	ทั้งหมด	すべて	erp.trade.allLines
 Listed stock counts	查看了盘点列表	ดูรายการตรวจนับสต็อกแล้ว	棚卸の一覧を確認しました
 Viewed a stock count	查看了盘点结果	ดูผลการตรวจนับสต็อกแล้ว	棚卸結果を確認しました
@@ -2081,7 +2074,6 @@ CC	CC	CC	CC	erp.collection.source.cc
 Web	网页	เว็บ	ウェブ	erp.collection.source.web
 Record collections	收款录入	บันทึกรับชำระ	入金入力
 Record customer payments	记录客户付款	บันทึกเงินที่รับจากลูกค้า	顧客の入金を記録
-Type the customer code or part of the name	输入客户编号或名称	พิมพ์รหัสหรือชื่อลูกค้า	顧客コードまたは名前を入力してください
 No open invoices	没有未收清的发票	ไม่มีใบแจ้งหนี้ค้างชำระ	未入金の請求書はありません
 Reading from Express	正在读取 Express	กำลังอ่านข้อมูลจาก Express	Express から読み込み中
 Choose invoices	选择发票	เลือกใบแจ้งหนี้	請求書を選択
@@ -2472,3 +2464,13 @@ Cannot read the account set master data	无法读取账套主档	อ่านข
 Pick a date	选择日期	เลือกวันที่	日付を選ぶ
 The collection date cannot be later than today	收款日期不能晚于今天	วันที่รับเงินต้องไม่เกินวันนี้	入金日は本日以前にしてください
 The collection date cannot be later than today	收款日期不能晚于今天	วันที่รับเงินต้องไม่เกินวันนี้	入金日は本日以前にしてください	guide.refused.collection.date_future
+Type the account set name or folder name to find it	输入账套名称或文件夹名查找	พิมพ์ชื่อชุดบัญชีหรือชื่อโฟลเดอร์เพื่อค้นหา	会計データ名またはフォルダ名を入力して検索
+Type the supplier name, code, tax ID or phone to find it	输入供应商名称、编号、税号或电话查找	พิมพ์ชื่อผู้จำหน่าย รหัส เลขประจำตัวผู้เสียภาษี หรือเบอร์โทรเพื่อค้นหา	仕入先名・コード・納税者番号・電話番号を入力して検索
+Type the customer name, code, tax ID or phone to find it	输入客户名称、编号、税号或电话查找	พิมพ์ชื่อลูกค้า รหัส เลขประจำตัวผู้เสียภาษี หรือเบอร์โทรเพื่อค้นหา	顧客名・コード・納税者番号・電話番号を入力して検索
+Type the warehouse name or code to find it	输入仓库名称或编号查找	พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา	倉庫名またはコードを入力して検索
+Type the menu name or code to find it	输入菜单名称或代码查找	พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา	メニュー名またはコードを入力して検索
+Choose the collection date	选择收款日期	เลือกวันที่รับเงิน	入金日を選択
+Type the date, e.g. 31/12/2569	输入日期，例如 31/12/2569	พิมพ์วันที่ เช่น 31/12/2569	日付を入力（例：31/12/2569）
+Choose the item	选择物料	เลือกสินค้า	品目を選択
+Type the item name, code or barcode to find it	输入物料名称、编码或条码查找	พิมพ์ชื่อสินค้า รหัส หรือบาร์โค้ดเพื่อค้นหา	品目名・コード・バーコードを入力して検索
+Type the customer name, code, tax ID, phone or document number to find it	输入客户名称、编号、税号、电话或单号查找	พิมพ์ชื่อลูกค้า รหัส เลขประจำตัวผู้เสียภาษี เบอร์โทร หรือเลขที่เอกสารเพื่อค้นหา	顧客名・コード・納税者番号・電話番号・伝票番号を入力して検索

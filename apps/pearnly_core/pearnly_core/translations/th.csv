@@ -150,6 +150,7 @@ Choose a topic to play its video,เลือกหัวข้อเพื่�
 Choose an item to continue,เลือกรายการเพื่อดำเนินการต่อ
 Choose document menu,เลือกเมนูเอกสาร
 Choose the company in Express,เลือกบริษัทใน Express
+Choose {label},เลือก{label}
 Chosen before and remembered,เลือกไว้ครั้งก่อนและจำไว้
 Claim,ขอคืน
 Claiming a push job requires a connection,การรับงานส่งต้องระบุการเชื่อมต่อ
@@ -994,6 +995,13 @@ Type a number,พิมพ์ตัวเลข
 Type a number greater than {0},พิมพ์ตัวเลขที่มากกว่า {0}
 Type menu to bring up this menu any time,พิมพ์ เมนู เพื่อเรียกเมนูนี้ได้ตลอดเวลา
 Type of the connected system,ประเภทระบบปลายทาง
+Type the account name or code to find it,พิมพ์ชื่อหรือรหัสบัญชีเพื่อค้นหา
+Type the account set name to find it,พิมพ์ชื่อชุดบัญชีเพื่อค้นหา
+Type the inventory account group name or account code to find it,พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา
+Type the menu name or code to find it,พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา
+"Type the name, code or tax ID to find it",พิมพ์ชื่อ รหัส หรือเลขประจำตัวผู้เสียภาษีเพื่อค้นหา
+Type the product name or code to find it,พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา
+Type the warehouse name or code to find it,พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา
 Type {0} or more characters for results.,พิมพ์อย่างน้อย {0} ตัวอักษร
 UI language,ภาษาของหน้าจอ
 USD,ดอลลาร์สหรัฐ
@@ -1218,10 +1226,19 @@ guide.desc.item.__new__,สร้างใหม่ใน Express
 guide.desc.party.__new__,สร้างใหม่ใน Express
 guide.desc.payment.cash,บันทึกเป็นซื้อ / ขายเงินสด
 guide.desc.payment.credit,บันทึกเป็นซื้อ / ขายเงินเชื่อ
+guide.line.choose,เลือก{label}
 guide.line.number,พิมพ์ตัวเลข
 guide.line.numberAbove,พิมพ์ตัวเลขที่มากกว่า {0}
 guide.line.other,หรือพิมพ์ค่าเอง
 guide.line.search,พิมพ์ชื่อหรือรหัสเพื่อค้นหา
+guide.line.search.account,พิมพ์ชื่อหรือรหัสบัญชีเพื่อค้นหา
+guide.line.search.accountSet,พิมพ์ชื่อชุดบัญชีเพื่อค้นหา
+guide.line.search.item,พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา
+guide.line.search.location,พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา
+guide.line.search.menu,พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา
+guide.line.search.mrerpMenu,พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา
+guide.line.search.party,พิมพ์ชื่อ รหัส หรือเลขประจำตัวผู้เสียภาษีเพื่อค้นหา
+guide.line.search.stockGroup,พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา
 guide.option.business.follow,บันทึกบัญชีตามเอกสาร
 guide.option.business.skip,ไม่บันทึกบัญชี
 guide.option.cost_basis.given,กรอกต้นทุนต่อหน่วย

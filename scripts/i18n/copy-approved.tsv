@@ -313,3 +313,17 @@ assistant:COMPANY.ledger.automation	zh	定时任务自动推送	2026-12-15	docs/
 pearnly_cowork:cowork.choice.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
 pearnly_erp_portal:express.option.accrual	zh	权责发生制	2026-12-15	docs/work/2026-12-15-ui-four-fixes.md（用户 12-15 经主会话：「统一成「权责发生制」」；ERP 网页同类一条一并统一）
 assistant:OPERATOR.writeTo	zh	写入 {x} 的云端 Express	2026-12-16	docs/work/2026-12-16-express-local-cloud-copy.md
+pearnly_dms:dms.card.qa.TXT_ASK_CAR	zh	车型 — 输入车型名称或代码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_dms:dms.card.qa.TXT_PAINT_MANY	zh	输入颜色名称或代码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Choose the customer	zh	选择客户	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Choose the payment method	zh	选择付款方式	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Choose the supplier	zh	选择供应商	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Choose the warehouse	zh	选择仓库	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_cowork:Type the company name, tax ID or account set to find it	zh	输入公司名称、税号或账套名查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_cowork:Type the department name or code to find it	zh	输入部门名称或编码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_cowork:Type the item name or code to find it	zh	输入存货名称或编码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Type the account set name or folder name to find it	zh	输入账套名称或文件夹名查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Type the customer name, code, tax ID or phone to find it	zh	输入客户名称、编号、税号或电话查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Type the menu name or code to find it	zh	输入菜单名称或代码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Type the supplier name, code, tax ID or phone to find it	zh	输入供应商名称、编号、税号或电话查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_erp_portal:Type the warehouse name or code to find it	zh	输入仓库名称或编号查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）

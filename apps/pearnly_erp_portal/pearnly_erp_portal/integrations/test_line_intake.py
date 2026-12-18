@@ -524,7 +524,7 @@ class BookFirst(Base):
             self.tap({"data": "a=mode:purchase"})
             self.tap({"data": "a=erp&s=entry&v=upload"})
             self.assertEqual(self.last_text().splitlines(), ["Choose the account set",
-                                                             "Type a word from the account set name to find it"])
+                                                             "Type the account set name or folder name to find it"])
             self.say("69BOOK14")                                         # 第 14 本：不截断，打名称照样选得到
         self.assertEqual(self.chosen, [("CO-1", "K14", "2026-12-18")])
 
@@ -935,6 +935,9 @@ class LineItems(Base):
 
         self.items = line_items
         self.enterContext(patch.object(line_items, "_", _same))
+        # 点「选已有物料」先取这家公司的物料 13 件判多少（`_product_list`）：缺省给 13 件（多于 12 件 → 请打字找）
+        self.product_list = [(f"P-{index}", f"C{index} Box") for index in range(13)]
+        self.enterContext(patch.object(line_items, "_product_list", side_effect=lambda doc: list(self.product_list)))
         self.docs = {}
         self.enterContext(patch.object(line_items, "_doc", side_effect=lambda name: self.docs[name]))
         self.enterContext(patch.object(line_items, "_locked_doc", side_effect=lambda name: self.docs[name]))
@@ -1076,7 +1079,8 @@ class LineItems(Base):
                                                                                  "erp.line.items.pick", "Cancel")])
         self.tap("a=erp_item&v=none&n=LI-1&i=0")
         self.tap("a=erp_item&v=pick&n=LI-1&i=1")
-        self.assertEqual(self.replies[-1][0]["text"], "erp.line.items.type")
+        self.assertEqual(self.replies[-1][0]["text"].splitlines(),
+                         ["Choose the item", "Type the item name, code or barcode to find it"])
         with patch.object(self.items, "_products", return_value=[("P-9", "C9 Box", False), ("P-8", "C8 Bag", False)]):
             self.say("bo")
         self.assertTrue(self.replies[-1][0]["text"].startswith("Found 2."))
@@ -1086,6 +1090,29 @@ class LineItems(Base):
         self.assertEqual([(row["item_type"], row["product"]) for row in self.lines("LI-1")],
                          [("service", None), ("goods", "P-9")])
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
+
+    def test_pick_lists_up_to_twelve_items_and_asks_to_type_from_thirteen(self):
+        """12-18「超过 12 个才让输入匹配」：点「选已有物料」先取这家公司的物料 13 件判多少，不超过 12 件直接列序号按钮（点、打序号都行），
+        13 件起才请打字。"""
+        self.product_list = [(f"P-{index}", f"C{index} Box") for index in range(12)]
+        self.add("LI-1", [self.row(), self.row()], warehouse="WH-1")
+        self.begin("LI-1")
+        self.tap("a=erp_item&v=each&n=LI-1")
+        self.tap("a=erp_item&v=pick&n=LI-1&i=0")
+        listed = self.replies[-1][0]
+        self.assertEqual(listed["text"].splitlines()[:2], ["Choose the item", "1. C0 Box"])
+        self.assertNotIn("find it", listed["text"])
+        self.assertEqual(self.labels(listed), [str(index) for index in range(1, 13)] + ["Cancel"])
+        self.assertEqual(self.sessions["U1"]["payload"][self.items.ASKING]["offered"][-1], "P-11")
+        frappe.db.get_value.return_value = {"express_code": "", "express_stock": 0}
+        self.say("12")  # 列着序号时打数字＝点第 12 件
+        frappe.db.get_value.return_value = None
+        self.assertEqual(self.lines("LI-1")[0]["product"], "P-11")
+        self.product_list.append(("P-12", "C12 Box"))
+        self.tap("a=erp_item&v=pick&n=LI-1&i=1")
+        prompt = self.replies[-1][0]
+        self.assertEqual(prompt["text"].splitlines(), ["Choose the item", "Type the item name, code or barcode to find it"])
+        self.assertEqual(self.labels(prompt), ["Cancel"])
 
     def test_too_many_items_found_lists_the_first_twelve_then_asks_for_more_letters(self):
         """NLT 12-03 #11：结果太多原来只请多打几个字、不列；现在先列前 12 个可点（打序号也行），末行再请多打几个字。"""
@@ -1916,7 +1943,7 @@ class MenuCard(Base):
         from pearnly_erp_portal.integrations import line_collection, line_flow
 
         self.roles["buyer"] = {"integration.read", "collection.write"}
-        step = {"type": "text", "text": "Type the customer code or part of the name"}
+        step = {"type": "text", "text": "Type the customer name, code, tax ID, phone or document number to find it"}
         with self.catalog(self.topic("cc")), patch.object(line_collection, "ask_again", return_value=[step]) as again, \
                 patch.object(line_flow, "ask_again", return_value=[step]):
             features, = self.tap("a=tut")
@@ -1948,7 +1975,7 @@ class MenuCard(Base):
         from pearnly_erp_portal.integrations import line_collection
 
         self.roles["buyer"] = {"integration.read", "collection.write"}
-        step = {"type": "text", "text": "Type the customer code or part of the name"}
+        step = {"type": "text", "text": "Type the customer name, code, tax ID, phone or document number to find it"}
         with patch.object(line_collection, "ask_again", return_value=[step]) as again:
             card, asked = self.say("เมนู")
         again.assert_called_once_with("U1", "buyer")

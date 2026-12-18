@@ -1105,18 +1105,15 @@ There is not enough balance to recognize the image and PDF invoices. Top up and 
 Invoice recognition is busy. Try again in a moment.	发票识别繁忙，请稍后再试。	ระบบอ่านใบกำกับภาษีไม่ว่าง กรุณาลองใหม่อีกครั้งภายหลัง	請求書の読み取りが混み合っています。しばらくしてからもう一度お試しください。	vat_check.recognition_busy
 Invoice recognition took too long. Try again later.	发票识别超时，请稍后再试。	การอ่านใบกำกับภาษีใช้เวลานานเกินกำหนด กรุณาลองใหม่ภายหลัง	請求書の読み取りに時間がかかりすぎました。後でもう一度お試しください。	vat_check.recognition_timeout
 Cancelled	已取消	ยกเลิกแล้ว	キャンセルしました	
-Choose the company	选择公司	เลือกบริษัท	会社を選択	
 Choose the destination for these documents	选择单据推送目标	เลือกปลายทางสำหรับเอกสารชุดนี้	この書類の送信先を選択	
 Choose the payment method	选择付款方式	เลือกวิธีชำระเงิน	支払方法を選択	
 Choose the year	选择年度	เลือกปี	年度を選択	
-Type a few letters of the company or account set name to find it	输入公司名称或账套名称的关键字查找账套	พิมพ์ชื่อบริษัทหรือชื่อชุดบัญชีบางส่วนเพื่อค้นหา	会社名または会計データ名の一部を入力して検索してください
 Last used	上次使用	ที่ใช้ล่าสุด	前回使用
 No account set matches “{0}”	没有找到包含「{0}」的账套	ไม่พบชุดบัญชีที่ตรงกับ “{0}”	「{0}」に一致する会計データがありません
 Found {0}. Tap the number to choose:	找到 {0} 个账套，请点击序号选择：	พบ {0} ชุดบัญชี กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件見つかりました。番号をタップして選択してください：
 Found {0} departments. Tap the number to choose:	找到 {0} 个部门，请点击序号选择：	พบ {0} แผนก กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件の部門が見つかりました。番号をタップして選択してください：
 Found {0} items. Tap the number to choose:	找到 {0} 个物料，请点击序号选择：	พบ {0} สินค้า กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件の商品が見つかりました。番号をタップして選択してください：
 Too many matches; type a few more letters to narrow it down	匹配结果过多，请输入更多关键字缩小范围	ผลลัพธ์มากเกินไป กรุณาพิมพ์เพิ่มเพื่อจำกัดผลลัพธ์	候補が多すぎます。もう少し入力して絞り込んでください
-Type a word from the inventory account group name to find it	输入存货科目组名称关键字查找	พิมพ์คำในชื่อกลุ่มบัญชีสินค้าคงเหลือเพื่อค้นหา	在庫勘定グループ名の一部を入力して検索
 No match for “{0}”	没有找到「{0}」	ไม่พบ “{0}”	「{0}」は見つかりません
 The document date is outside the fiscal period of the chosen account set. Check the year and send it again.	单据日期不在所选账套的会计期间内，请核对年度后重新发送。	วันที่เอกสารอยู่นอกงวดบัญชีของชุดบัญชีที่เลือก กรุณาตรวจสอบปีบัญชีแล้วส่งใหม่	書類の日付が選択した会計データの会計期間外です。年度を確認して再送してください。
 Choose the year and account set first.	请先选择年度和账套。	กรุณาเลือกปีบัญชีและชุดบัญชีก่อน	先に年度と会計データを選択してください。
@@ -1564,7 +1561,6 @@ All as expense	全部记费用	ค่าใช้จ่ายทั้งหม�
 One by one	逐项选择	เลือกทีละรายการ	1件ずつ選ぶ	cowork.line.items.each
 New stock item	新建存货	สร้างสินค้าใหม่	新規在庫品	cowork.line.items.newOne
 Existing item	选已有存货	เลือกสินค้าที่มี	既存の品目	cowork.line.items.pick
-Type the item name or code	请输入存货名称或编码	พิมพ์ชื่อหรือรหัสสินค้า	品目名かコードを入力してください	cowork.line.items.type
 Cash purchase	现购	ซื้อเงินสด	現金仕入	cowork.choice.cash
 Credit purchase	赊购	ซื้อเงินเชื่อ	掛仕入	cowork.choice.credit
 Claim as input VAT	抵扣进项税	ใช้สิทธิ์ภาษีซื้อ	仕入税額控除する	cowork.choice.claim
@@ -2591,5 +2587,12 @@ This account set is in use in Express	Express 正在使用此账套	ชุดบ
 Cannot read the account set master data	无法读取账套主档	อ่านข้อมูลหลักของชุดบัญชีไม่ได้	会計データのマスタを読み取れません	intake.error.ERR_MASTER_READ_FAILED
 No department	不记部门	ไม่ระบุแผนก	部門なし	cowork.department.none
 Choose the department	选择部门	เลือกแผนก	部門を選択
-Type a few letters of the department name to find it	输入部门名称的几个字查找	พิมพ์ชื่อแผนกบางส่วนเพื่อค้นหา	部門名の一部を入力して検索
 No department matches “{0}”	没有与“{0}”匹配的部门	ไม่พบแผนกที่ตรงกับ “{0}”	「{0}」に一致する部門はありません
+Choose the account set	选择账套	เลือกชุดบัญชี	会計データを選択
+Type the company name, tax ID or account set to find it	输入公司名称、税号或账套名查找	พิมพ์ชื่อบริษัท เลขประจำตัวผู้เสียภาษี หรือชุดบัญชีเพื่อค้นหา	会社名・納税者番号・会計データ名を入力して検索
+Type the department name or code to find it	输入部门名称或编码查找	พิมพ์ชื่อหรือรหัสแผนกเพื่อค้นหา	部門名または部門コードを入力して検索
+Choose the item	选择存货	เลือกสินค้า	品目を選択
+Type the item name or code to find it	输入存货名称或编码查找	พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา	品目名またはコードを入力して検索
+Choose the warehouse	选择仓库	เลือกคลังสินค้า	倉庫を選択
+Type the warehouse name or code to find it	输入仓库名称或编号查找	พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา	倉庫名またはコードを入力して検索
+Found {0} warehouses. Tap the number to choose:	找到 {0} 个仓库，请点击序号选择：	พบ {0} คลังสินค้า กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件の倉庫が見つかりました。番号をタップして選択してください：

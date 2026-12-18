@@ -6,8 +6,9 @@
 
   供应商 · 单号 / 新物料：1. … 2. …   [全部新建存货] [全部记费用] [逐项选择] [取消]
 
-「逐项选择」一项一问：[新建存货] [记费用] [选已有存货] [取消]；「选已有存货」请打名称或编码，在这份账套的存货（库存品与非库存品）里找，
-列序号按钮。多仓账套（在用的仓 ≥ 2）还没记过默认仓时，这些行问完（或点了「全部…」）接着问一次仓：快捷回复列在用的仓（照账套顺序，多仓不推荐，用户 12-04），
+「逐项选择」一项一问：[新建存货] [记费用] [选已有存货] [取消]；「选已有存货」：这份账套的存货（库存品与非库存品）不超过 12 件直接列
+序号按钮，多于 12 件请打名称或编码找（12-18「超过 12 个才让输入匹配」，共用件 ``line_ui.pick``）。多仓账套（在用的仓 ≥ 2）还没记过默认仓时，
+这些行问完（或点了「全部…」）接着问一次仓：快捷回复列在用的仓（照账套顺序，多仓不推荐，用户 12-04；多于 12 个请打仓库名称或编号找），
 答案记成这份账套的默认仓（11-08，评估 docs/work/2026-11-07-cowork-express-warehouse-评估.md；一张票一个仓，不逐行问，要分仓去网页复核页改）。
 没有要问的行就不单为仓问。答案经推送服务 `save_choices` 记进账套记忆（同复核页、CC 卡片；推送侧经钩子 ``cowork_line_items``），之后推送照它走。
 这几题与写账前置判定的存货对照、仓是同一份 ``needed``（`assistant.precheck_source.choice_items`）；留在这里先问，是因为它有「全部新建 /
@@ -21,11 +22,12 @@ from urllib.parse import parse_qs, urlencode
 import frappe
 from frappe import _
 
+from pearnly_core.line_ui import pick
 from pearnly_core.line_ui.labels import typed_number
 
 ASKING = "items"
 ACTION = "cowork_item"
-MAX_RESULTS = 12
+MAX_RESULTS = pick.LIMIT  # 唯一定义在共用件 ``line_ui.pick``
 ANSWERS_MAX = 15  # 卡上列出的答案最多几行（一张气泡有大小上限）
 # :func:`answer` 回的状态：还在问、这张问完了、点了取消、不是当前的按钮
 PENDING, DONE, CANCELLED, STALE = "asking", "done", "cancelled", "stale"
@@ -42,7 +44,7 @@ def _button(label, **params):
 
 
 def _message(text, items):
-    return {"type": "text", "text": text, "quickReply": {"items": items[:12] + [_button(_("Cancel"), v="cancel")]}}
+    return {"type": "text", "text": text, "quickReply": {"items": items[:MAX_RESULTS] + [_button(_("Cancel"), v="cancel")]}}
 
 
 # ── 识别完：算这张票要问的行（推送侧经钩子 ``cowork_line_items``，LINE 不导入推送 / 单据域）────────────────
@@ -112,11 +114,30 @@ def _option_label(option) -> str:
 
 
 def _location_question(asking) -> dict:
-    """问仓：列在用的仓（照账套顺序、不推荐），点一个记成这份账套的默认仓。"""
+    """问仓：列在用的仓（照账套顺序、不推荐），点一个记成这份账套的默认仓；多于 12 个请打仓库名称或编号找（:func:`search`）。"""
     options = asking["rows"][asking["i"]].get("options") or []
-    lines = [_("Warehouse")] + [f"{index}. {_option_label(row)}" for index, row in enumerate(options, 1)]
-    return _message("\n".join(lines), [_button(_option_label(row), v="loc", i=asking["i"], k=index)
-                                       for index, row in enumerate(options[:MAX_RESULTS])])
+    text = pick.ask(_("Choose the warehouse"), _("Type the warehouse name or code to find it"),
+                    [_option_label(row) for row in options])
+    if not pick.listable(len(options)):
+        asking["search"] = True  # 打的字在这几个仓里找（编号、名称）
+        return _message(text, [])
+    return _message(text, [_button(_option_label(row), v="loc", i=asking["i"], k=index) for index, row in enumerate(options)])
+
+
+def _pick_question(asking) -> dict:
+    """点了「选已有存货」：先取这份账套的存货 13 件判多少——不超过 12 件直接列序号按钮，多于 12 件请打名称或编码找。"""
+    asking["search"] = True
+    find = _side("search")
+    options = [row for row in (find(asking["history"], "", MAX_RESULTS + 1) if find else []) if row.get("code")]
+    first, second = _("Choose the item"), _("Type the item name or code to find it")
+    if not options or not pick.listable(len(options)):
+        asking.pop("offered", None)
+        asking.pop("offered_labels", None)
+        return _message(pick.ask(first, second, count=MAX_RESULTS + 1), [])
+    asking["offered"] = [row["code"] for row in options]
+    asking["offered_labels"] = [_option_label(row) for row in options]
+    return _message(pick.ask(first, second, asking["offered_labels"]),
+                    [_button(str(index), v="o", i=asking["i"], k=index - 1) for index in range(1, len(options) + 1)])
 
 
 def start(payload, history) -> dict | None:
@@ -183,8 +204,7 @@ def answer(payload, data) -> tuple:
         return _stale()
     row = rows[current]
     if value == "pick" and row.get("kind", "item") == "item":
-        asking["search"] = True
-        return PENDING, [_message(_("cowork.line.items.type"), [])]
+        return PENDING, [_pick_question(asking)]
     if value in ("new", "expense") and row.get("kind", "item") == "item":
         new = value == "new"
         return _answered(asking, NEW if new else EXPENSE, _("cowork.line.items.newOne") if new else _("cowork.choice.expenseLine"))
@@ -227,7 +247,7 @@ def typed_choice(payload, text) -> str | None:
         index = typed_number(text, len(asking["offered"]))
         return None if index is None else urlencode({"a": ACTION, "v": "o", "i": current, "k": index})
     row = asking["rows"][current]
-    if row.get("kind") == "location":
+    if row.get("kind") == "location" and not asking.get("search"):  # 仓多于 12 个时没列序号：打的数字是编号，交 :func:`search`
         index = typed_number(text, len(row.get("options") or []))
         return None if index is None else urlencode({"a": ACTION, "v": "loc", "i": current, "k": index})
     return None
@@ -239,23 +259,40 @@ def search(payload, text) -> list | None:
     asking = payload.get(ASKING) or {}
     if not asking.get("search") or asking.get("i") is None or not str(text or "").strip():
         return None
+    wanted = str(text).strip()
+    row = asking["rows"][asking["i"]]
+    if row.get("kind") == "location":
+        return _search_location(asking, row, wanted)
     find = _side("search")
-    options = [row for row in (find(asking["history"], str(text).strip()[:60], MAX_RESULTS + 1) if find else [])
+    options = [row for row in (find(asking["history"], wanted[:60], MAX_RESULTS + 1) if find else [])
                if row.get("code")]
     if not options:
-        return [{"type": "text", "text": _("No match for “{0}”").format(str(text).strip()[:40])}, _row_question(asking)]
+        return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _row_question(asking)]
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     more, options = len(options) > MAX_RESULTS, options[:MAX_RESULTS]
     asking["offered"] = [row["code"] for row in options]
     asking["offered_labels"] = [_option_label(row) for row in options]
     # 抬头写找到的总数：只多取了一件（12 + 1）、不知道总数时写「12+」
     # 抬头「找到 N 个物料」（用户 12-18 同意；原来借用账套搜索那条写成「个账套」）
-    lines = [_("Found {0} items. Tap the number to choose:").format(f"{len(options)}+" if more else len(options))]
-    lines += [f"{index}. {label}" for index, label in enumerate(asking["offered_labels"], 1)]
-    if more:
-        lines.append(_("Too many matches; type a few more letters to narrow it down"))
-    return [_message("\n".join(lines), [_button(str(index), v="o", i=asking["i"], k=index - 1)
+    text = pick.results(_("Found {0} items. Tap the number to choose:").format(f"{len(options)}+" if more else len(options)),
+                        asking["offered_labels"], more, _("Too many matches; type a few more letters to narrow it down"))
+    return [_message(text, [_button(str(index), v="o", i=asking["i"], k=index - 1)
                                          for index in range(1, len(options) + 1)])]
+
+
+def _search_location(asking, row, wanted) -> list:
+    """仓多于 12 个时打的字：在这几个仓里按编号、名称找（同找存货：整串包含），找到的列序号按钮（回传同找到的存货 ``o``，点了才算）。"""
+    folded = wanted.casefold()
+    found = [option for option in row.get("options") or ()
+             if folded in str(option.get("code") or "").casefold() or folded in str(option.get("name") or "").casefold()]
+    if not found:
+        return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _location_question(asking)]
+    total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
+    asking["offered"] = [option["code"] for option in found]
+    asking["offered_labels"] = [_option_label(option) for option in found]
+    text = pick.results(_("Found {0} warehouses. Tap the number to choose:").format(total), asking["offered_labels"], more,
+                        _("Too many matches; type a few more letters to narrow it down"))
+    return [_message(text, [_button(str(index), v="o", i=asking["i"], k=index - 1) for index in range(1, len(found) + 1)])]
 
 
 __all__ = ["ACTION", "ASKING", "CANCELLED", "DONE", "PENDING", "STALE", "active", "answer", "finish", "first_question", "is_step",

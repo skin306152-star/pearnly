@@ -371,13 +371,14 @@ Choose once for this account set,この会計データで一度だけ選択
 Choose purchase or sales for this invoice and submit again,この伝票が仕入か売上かを選んで再送信してください
 Choose service or stock for this invoice and submit again,この伝票がサービスか在庫かを選んで再送信してください
 "Choose the Express records for this invoice first, then submit again",先にこの伝票の Express 側の項目を選んでから再送信してください
+Choose the account set,会計データを選択
 Choose the account set and month.,会計データと月を選択してください。
 Choose the columns of this POS export once,この POS エクスポートの列を一度指定してください
-Choose the company,会社を選択
 Choose the department,部門を選択
 Choose the destination for these documents,この書類の送信先を選択
 Choose the inventory account group for this account set first.,先にこの会計データの在庫勘定グループを選んでください。
 Choose the inventory account group for this account set. Tap the number:,この会計データの在庫勘定グループを選択してください。番号をタップ：
+Choose the item,品目を選択
 Choose the payment method,支払方法を選択
 Choose the receiving account of each payment method,支払方法ごとの入金勘定を選んでください
 Choose the reconciliation type.,照合の種別を選択してください。
@@ -385,7 +386,7 @@ Choose the sales returns account,売上返品勘定を選んでください
 Choose the service input VAT for this supplier and submit again,この仕入先のサービスの仮払付加価値税を選んで再送信してください
 Choose the sheet to import,取り込むシートを選択してください
 Choose the tax month.,課税月を選択してください。
-Choose the warehouse,倉庫を選んでください
+Choose the warehouse,倉庫を選択
 Choose the year,年度を選択
 Choose the year and account set first,先に年度と会計データを選んでください
 Choose the year and account set first.,先に年度と会計データを選択してください。
@@ -869,6 +870,7 @@ Formula Diff,計算式差額
 Formula Statement Closing,計算式による明細期末残高
 Found {0} departments. Tap the number to choose:,{0} 件の部門が見つかりました。番号をタップして選択してください：
 Found {0} items. Tap the number to choose:,{0} 件の商品が見つかりました。番号をタップして選択してください：
+Found {0} warehouses. Tap the number to choose:,{0} 件の倉庫が見つかりました。番号をタップして選択してください：
 Found {0} · new {1} · skipped {2} · upload failed {3},検出 {0} · 新規 {1} · スキップ {2} · アップロード失敗 {3}
 Found {0}. Tap the number to choose:,{0} 件見つかりました。番号をタップして選択してください：
 From Express readback,Express から読み戻し
@@ -2202,14 +2204,13 @@ Turn this scheduled task on or off?,この定期タスクをオン／オフに�
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,この定期タスクを有効にしますか？フォルダー内の未処理のファイルを実行時刻に処理します。
 Turn this scheduled task on? Only files added to the folder from now on are processed.,この定期タスクを有効にしますか？今後フォルダーに追加されたファイルだけを処理します。
 Type,種別
-Type a few letters of the company or account set name to find it,会社名または会計データ名の一部を入力して検索してください
-Type a few letters of the department name to find it,部門名の一部を入力して検索
-Type a word from the inventory account group name to find it,在庫勘定グループ名の一部を入力して検索
 Type not found in Express,Express にこの種別がありません
 Type of income paid,支払った所得の種類
 "Type or scan, then press Enter",入力またはスキャンして Enter
-Type the inventory account group name or account code to find it,在庫勘定グループ名または勘定コードを入力して検索
-Type the item name or code,品目名かコードを入力してください
+"Type the company name, tax ID or account set to find it",会社名・納税者番号・会計データ名を入力して検索
+Type the department name or code to find it,部門名または部門コードを入力して検索
+Type the item name or code to find it,品目名またはコードを入力して検索
+Type the warehouse name or code to find it,倉庫名またはコードを入力して検索
 Unbind LINE,LINE 連携を解除
 Unbind Pearnly Cowork LINE?,Pearnly Cowork LINE の連携を解除しますか？
 "Under 1,000 baht","1,000 バーツ未満"
@@ -2663,7 +2664,6 @@ cowork.line.items.each,1件ずつ選ぶ
 cowork.line.items.new,新しい品目：
 cowork.line.items.newOne,新規在庫品
 cowork.line.items.pick,既存の品目
-cowork.line.items.type,品目名かコードを入力してください
 cowork.line.lineName,LINE の名前
 cowork.line.newCode,新しいコード
 cowork.line.remaining,残り {0}

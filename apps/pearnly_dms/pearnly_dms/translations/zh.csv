@@ -69,7 +69,7 @@ Car,车辆
 Car allocation,配车
 Car details,车辆说明
 Car model,车型
-"Car model — type a short model name to search, e.g. dmax",车型 — 请输入车型简称进行搜索，例如 dmax
+Car model — type the model name or code to find it,车型 — 输入车型名称或代码查找
 Car type,车辆类型
 Cash,现金
 Cash purchase,现金购买
@@ -420,7 +420,6 @@ The recognition result needs checking. Please do not resend this image yet.,识�
 The saved DMS data is too old to use safely. The system re-reads DMS data automatically every night; please try again after that read.,现有 DMS 资料已过期，暂不能使用。系统每天凌晨会自动重新读取，读完后再试。
 The saved credentials cannot be read back; check the site encryption key,无法读取已保存的凭据，请检查站点加密密钥
 "The submission was sent, but its result is unconfirmed. Do not submit again; check the result first.",提交已发出，但结果尚未确认。请勿重复提交，先核实结果。
-There are more colours. Type a colour name to search.,还有更多颜色，可输入颜色名称搜索。
 There is a transfer payment. Please send the transfer slip before viewing the summary.,本单包含转账付款，请先发送转账凭证，再查看汇总。
 There is more. Tap View result to see the rest.,还有更多结果，请点击「查看结果」继续查看。
 These conditions have not been read. Click Read this query.,尚未读取此条件，请点击读取本次查询。
@@ -470,6 +469,7 @@ Type menu to bring up this menu any time,随时输入 菜单 即可调出此菜�
 Type the car colour,请输入车辆颜色
 Type the car model,请输入车型
 "Type the card type, e.g. VISA",请输入卡种，例如 VISA
+Type the colour name or code to find it,输入颜色名称或代码查找
 Type the customer's name,请输入客户姓名
 Type the engine number,请输入发动机号
 "Type the expected delivery date, e.g. 15/09/2569 (Buddhist year)",请输入预计交车日期，例如 15/09/2569（佛历）
@@ -672,7 +672,7 @@ dms.card.qa.LBL_TOTAL,订金合计
 dms.card.qa.TXT_ADVISOR_BLOCK,暂时无法建立订车单 · 当前使用的 DMS 账号是「{username}」
 dms.card.qa.TXT_ADVISOR_BLOCK_NO_USER,暂时无法建立订车单 · 无法读取该用户的 DMS 账号
 dms.card.qa.TXT_ASK_AMOUNT,金额（{channel}）— 请输入金额，例如 5000
-dms.card.qa.TXT_ASK_CAR,车型 — 请输入车型简称进行搜索，例如 dmax
+dms.card.qa.TXT_ASK_CAR,车型 — 输入车型名称或代码查找
 dms.card.qa.TXT_ASK_CARD_REF,请输入卡种，例如 VISA
 dms.card.qa.TXT_ASK_CARD_REF_MANUAL,请输入 银行名称 | 卡种，例如 KBank | VISA
 dms.card.qa.TXT_ASK_CHEQUE_REF,请输入 支票号码 | 支票簿号，例如 123456 | 01
@@ -700,7 +700,7 @@ dms.card.qa.TXT_MASTER_EMPTY_ITEM,DMS 中尚未设置「{item}」选项，请联
 dms.card.qa.TXT_NEED_SLIP,本单包含转账付款，请先发送转账凭证，再查看汇总。
 dms.card.qa.TXT_NO_COMPANY_BANK,尚未设置公司收款账户，请联系管理员在 DMS 中设置后重试。
 dms.card.qa.TXT_NO_IMAGE_NEEDED,此步骤无需图片，请按上方提示操作。
-dms.card.qa.TXT_PAINT_MANY,还有更多颜色，可输入颜色名称搜索。
+dms.card.qa.TXT_PAINT_MANY,输入颜色名称或代码查找
 dms.card.qa.TXT_PICK_BANK,选择银行
 dms.card.qa.TXT_PREVIEW_TITLE,订车单汇总 — 确认前请核对
 dms.card.qa.TXT_SEP_HINT,"栏位之间用 | , / 或 · 分隔"

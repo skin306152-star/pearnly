@@ -371,13 +371,14 @@ Choose once for this account set,เลือกครั้งเดียว�
 Choose purchase or sales for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
 Choose service or stock for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นบริการหรือสินค้าคงเหลือ แล้วส่งใหม่
 "Choose the Express records for this invoice first, then submit again",กรุณาเลือกข้อมูลใน Express สำหรับเอกสารนี้ก่อน แล้วส่งใหม่
+Choose the account set,เลือกชุดบัญชี
 Choose the account set and month.,เลือกชุดบัญชีและเดือน
 Choose the columns of this POS export once,กรุณากำหนดคอลัมน์ของไฟล์ส่งออก POS นี้หนึ่งครั้ง
-Choose the company,เลือกบริษัท
 Choose the department,เลือกแผนก
 Choose the destination for these documents,เลือกปลายทางสำหรับเอกสารชุดนี้
 Choose the inventory account group for this account set first.,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 Choose the inventory account group for this account set. Tap the number:,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ (แตะหมายเลขเพื่อเลือก):
+Choose the item,เลือกสินค้า
 Choose the payment method,เลือกวิธีชำระเงิน
 Choose the receiving account of each payment method,กรุณาเลือกบัญชีรับเงินของแต่ละวิธีชำระเงิน
 Choose the reconciliation type.,เลือกประเภทการกระทบยอด
@@ -385,7 +386,7 @@ Choose the sales returns account,กรุณาเลือกบัญชี�
 Choose the service input VAT for this supplier and submit again,กรุณาเลือกภาษีซื้อของสินค้าบริการสำหรับผู้จำหน่ายรายนี้แล้วส่งใหม่
 Choose the sheet to import,กรุณาเลือกไฟล์ที่ต้องการนำเข้า
 Choose the tax month.,เลือกเดือนภาษี
-Choose the warehouse,กรุณาเลือกคลังสินค้า
+Choose the warehouse,เลือกคลังสินค้า
 Choose the year,เลือกปี
 Choose the year and account set first,กรุณาเลือกปีและชุดบัญชีก่อน
 Choose the year and account set first.,กรุณาเลือกปีบัญชีและชุดบัญชีก่อน
@@ -869,6 +870,7 @@ Formula Diff,ผลต่างตามสูตร
 Formula Statement Closing,ยอดปลายงวดรายการเดินบัญชีตามสูตร
 Found {0} departments. Tap the number to choose:,พบ {0} แผนก กรุณาแตะหมายเลขเพื่อเลือก:
 Found {0} items. Tap the number to choose:,พบ {0} สินค้า กรุณาแตะหมายเลขเพื่อเลือก:
+Found {0} warehouses. Tap the number to choose:,พบ {0} คลังสินค้า กรุณาแตะหมายเลขเพื่อเลือก:
 Found {0} · new {1} · skipped {2} · upload failed {3},พบ {0} · ใหม่ {1} · ข้าม {2} · อัปโหลดไม่สำเร็จ {3}
 Found {0}. Tap the number to choose:,พบ {0} ชุดบัญชี กรุณาแตะหมายเลขเพื่อเลือก:
 From Express readback,อ่านข้อมูลกลับจาก Express
@@ -2202,14 +2204,13 @@ Turn this scheduled task on or off?,เปิดหรือปิดงาน�
 Turn this scheduled task on? Files in the folder not processed yet are processed at the run time.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ไฟล์ในโฟลเดอร์ที่ยังไม่ได้ประมวลผลจะถูกประมวลผลเมื่อถึงเวลา
 Turn this scheduled task on? Only files added to the folder from now on are processed.,ต้องการเปิดใช้งานตามกำหนดเวลานี้ใช่หรือไม่ ระบบจะประมวลผลเฉพาะไฟล์ที่วางในโฟลเดอร์หลังจากนี้
 Type,ประเภท
-Type a few letters of the company or account set name to find it,พิมพ์ชื่อบริษัทหรือชื่อชุดบัญชีบางส่วนเพื่อค้นหา
-Type a few letters of the department name to find it,พิมพ์ชื่อแผนกบางส่วนเพื่อค้นหา
-Type a word from the inventory account group name to find it,พิมพ์คำในชื่อกลุ่มบัญชีสินค้าคงเหลือเพื่อค้นหา
 Type not found in Express,ไม่พบประเภทนี้ใน Express
 Type of income paid,ประเภทเงินได้พึงประเมินที่จ่าย
 "Type or scan, then press Enter",พิมพ์หรือสแกน แล้วกด Enter
-Type the inventory account group name or account code to find it,พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา
-Type the item name or code,พิมพ์ชื่อหรือรหัสสินค้า
+"Type the company name, tax ID or account set to find it",พิมพ์ชื่อบริษัท เลขประจำตัวผู้เสียภาษี หรือชุดบัญชีเพื่อค้นหา
+Type the department name or code to find it,พิมพ์ชื่อหรือรหัสแผนกเพื่อค้นหา
+Type the item name or code to find it,พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา
+Type the warehouse name or code to find it,พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา
 Unbind LINE,ยกเลิกการเชื่อมต่อ LINE
 Unbind Pearnly Cowork LINE?,ต้องการยกเลิกการเชื่อมต่อ LINE ของ Pearnly Cowork ใช่หรือไม่
 "Under 1,000 baht","ต่ำกว่า 1,000 บาท"
@@ -2663,7 +2664,6 @@ cowork.line.items.each,เลือกทีละรายการ
 cowork.line.items.new,สินค้าใหม่:
 cowork.line.items.newOne,สร้างสินค้าใหม่
 cowork.line.items.pick,เลือกสินค้าที่มี
-cowork.line.items.type,พิมพ์ชื่อหรือรหัสสินค้า
 cowork.line.lineName,ชื่อ LINE
 cowork.line.newCode,สร้างรหัสใหม่
 cowork.line.remaining,เหลือเวลา {0}

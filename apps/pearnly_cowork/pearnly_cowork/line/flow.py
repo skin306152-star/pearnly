@@ -25,7 +25,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
-from pearnly_core.line_ui import held_files
+from pearnly_core.line_ui import held_files, pick
 from pearnly_core.line_ui.labels import typed_number
 
 from pearnly_cowork.access import scope
@@ -43,8 +43,8 @@ def _target_word(adapter) -> str:
 DIRECTIONS = ("purchase", "sales")
 # Express 不再整批选服务 / 存货：识别后按行追问（`line.items`，11-06 按行选物料，评估 2026-11-06 第 15 节 C7）
 MODE = {"mrerp": "payment"}
-# 快捷回复一次最多 13 个按钮：选项最多 12 个，留一个给「取消」。
-MAX_CHOICES = 12
+# 一次最多列几个选项（唯一定义在共用件 ``line_ui.pick``：快捷回复 13 个按钮，留一个给「取消」）。
+MAX_CHOICES = pick.LIMIT
 # 识别后在问的题（`line.ask` 的票、`line.items` 的按行追问、共用出题器 `write_precheck.line_ask` 的 KEY）：这里的各步不改它们
 ASKING_KEYS = ("tickets", "items", "precheck_ask")
 
@@ -359,7 +359,7 @@ def _department_options(payload):
 
 
 def _department_search_only(payload) -> bool:
-    return len((payload.get("department_view") or {}).get("options") or ()) > MAX_CHOICES
+    return not pick.listable(len((payload.get("department_view") or {}).get("options") or ()))  # 含「不记部门」（占名额）
 
 
 def _ask_department_search(line_user_id, payload, reply_token, note=""):
@@ -372,9 +372,10 @@ def _ask_department_search(line_user_id, payload, reply_token, note=""):
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in options]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
     _save(line_user_id, payload)
-    lines = ([note] if note else []) + [_("Choose the department"),
-                                        _("Type a few letters of the department name to find it")]
-    _ask(reply_token, "\n".join(lines), [_button(label, urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
+    # 第二行照这一步实际能搜的字段（:func:`_search_department`：部门编码、名称）
+    text = pick.ask(_("Choose the department"), _("Type the department name or code to find it"),
+                    count=len(_department_ordered(payload)), note=note)
+    _ask(reply_token, text, [_button(label, urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
                                          for index, label in enumerate(labels)])
 
 
@@ -401,11 +402,9 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     payload["offered_labels"] = {batch_fields.KIND: labels}
     _save(line_user_id, payload)
     # 抬头写「找到 N 个部门」（12-17 真机：共用账套那条写成「个账套」，用户同意改）
-    lines = [_("Found {0} departments. Tap the number to choose:").format(total)]
-    lines += [f"{index + 1}. {label}" for index, label in enumerate(labels)]
-    if more:
-        lines.append(_("Too many matches; type a few more letters to narrow it down"))
-    _ask(reply_token, "\n".join(lines), [_button(str(index + 1), urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
+    text = pick.results(_("Found {0} departments. Tap the number to choose:").format(total), labels, more,
+                        _("Too many matches; type a few more letters to narrow it down"))
+    _ask(reply_token, text, [_button(str(index + 1), urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
                                          for index in range(len(found))])
     return True
 
@@ -463,25 +462,22 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
         if not _READ_ONLY.get():
             _prefetch_account(payload)
         return False
-    if len(rows) <= MAX_CHOICES:
+    # 第二行照这一步实际能搜的字段（`account_search.search`：公司名、税号、账套名 / 年度文件夹 / 公司代码，同 ERP 选公司那句）
+    first, second = _("Choose the account set"), _("Type the company name, tax ID or account set to find it")
+    if pick.listable(len(rows)):
         # 不超过 12 份：直接列出来按序号点，不用打字（打了字没找到也照这样再列一次）
         labels = account_search.labels(payload["target"], rows)  # 仍同名的带位置（同 CC 账套下拉）
         _offer(line_user_id, payload, [str(row["source_id"]) for row in rows], labels)
-        lines = ([note] if note else []) + [_("Choose the company")]
-        lines += [f"{index + 1}. {label}" for index, label in enumerate(labels)]
-        _ask(reply_token, "\n".join(lines),
+        _ask(reply_token, pick.ask(first, second, labels, note=note),
              [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index})) for index in range(len(rows))])
         return True
     last = _last_used(payload, rows)
     last_label = next((account_search.label(payload["target"], row) for row in rows
                        if str(row.get("source_id")) == last), "")
     _offer(line_user_id, payload, [last] if last else [], [last_label] if last else [])
-    lines = [note] if note else []
-    lines.append(_("Type a few letters of the company or account set name to find it"))
-    if last:
-        lines.append(f"{_('Last used')}: {last_label}")
     items = [_button(_("Last used"), urlencode({"a": "cowork", "s": "account", "v": 0}))] if last else []
-    _ask(reply_token, "\n".join(lines), items)
+    _ask(reply_token, pick.ask(first, second, count=len(rows), note=note,
+                               extra=[f"{_('Last used')}: {last_label}"] if last else []), items)
     return True
 
 
@@ -509,13 +505,11 @@ def search(line_user_id, text, reply_token) -> bool:
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     _offer(line_user_id, payload, [row["value"] for row in found], [row["label"] for row in found])
-    lines = [_("Found {0}. Tap the number to choose:").format(total)]  # 抬头写找到的总数
-    lines += [f"{index + 1}. {row['label']}" for index, row in enumerate(found)]
-    if more:
-        lines.append(_("Too many matches; type a few more letters to narrow it down"))
+    text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数
+                        [row["label"] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
     items = [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index}))
              for index in range(len(found))]
-    _ask(reply_token, "\n".join(lines), items)
+    _ask(reply_token, text, items)
     return True
 
 

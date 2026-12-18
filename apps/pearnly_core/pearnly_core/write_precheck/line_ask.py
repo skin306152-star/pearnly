@@ -4,8 +4,10 @@
 （``write_precheck.api.card`` → ``guide.build``），答案经 ``api.record(guided=True)`` 按公司记住（同 CC 卡片）；这里只做两件事：
 把一题渲染成 LINE 消息、把点选 / 打字推进到下一题。卡、回复、会话的存取都在产品。
 
-- **题型**：选项 ≤ 12 个：文字题 + 快捷回复；13–20 个：正文编号列表 + 前 12 个快捷回复，也认打编号；搜索类（``search``：对方、存货、
-  科目）：预选值作第一个按钮 + 提示打名称或编码 → 打字走 ``search``（服务端分页）→ 编号结果 + 快捷回复。
+- **题型**（「选一个」统一口径见共用件 ``line_ui.pick``）：选项 ≤ 12 个：「选择 X」+ 快捷回复；超过 12 个（12-18 起，原来 13–20 个
+  列编号、超过 20 个第 21 个以后选不到）：「选择 X」+「输入…查找」，按钮只留推荐项，打的字在这一题的全部候选里按编码、名称匹配
+  （:data:`CANDIDATES`），不截断；搜索类（``search``：对方、存货、科目）：预选值作第一个按钮 + 「输入…查找」→ 打字走 ``search``
+  （服务端分页）。打字找到的 ≤ 12 个列编号 + 快捷回复，多于 12 个列前 12 个、末行请多输入几个字。
 - **推荐**：推荐项排第一个按钮，只是推荐，点了才算；「做不做」类不预选——都照 ``guide`` 现有的分档，这里不另判。
 - **按钮**：标签 ≤ 20 字（长名截短、全名写在正文编号列表里），快捷回复最多 13 个（含「取消」）。postback 带动作、这一批的标识、
   当前题的序号与键、候选值的序号（不带值本身）；不是当前这一批、这一题的旧按钮点了无效。
@@ -33,23 +35,36 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import parse_qs, urlencode
 
+from pearnly_core.line_ui import pick
 from pearnly_core.line_ui.labels import QUICK_LABEL_MAX, choice_labels
 from pearnly_core.write_precheck import contracts as c
 from pearnly_core.write_precheck import guide
 
 KEY = "precheck_ask"             # 产品 LINE 会话载荷里的键
 ACTION = "precheck"              # postback ``a=``
-MAX_CHOICES = 12                 # 快捷回复最多 13 个：选项 12 个 + 「取消」
+MAX_CHOICES = pick.LIMIT         # 一次最多列几个（唯一定义在 ``line_ui.pick``：快捷回复 13 个，留一个给「取消」）
 HEAD_KINDS = ("party", "new_party")  # ``enqueue(head=True)`` 先问的：账套组（:data:`c.BOOK`）+ 对方档与新建对方（12-14）
-CANDIDATES = "candidates"        # 搜索只在这一题自己的候选里（同税号几个对方档放不下按钮时，12-14），不走服务端
-LIST_MAX = c.SMALL_LIST          # 正文编号列表最多列几个（超过的题 guide 不给选项、只给搜索）
+CANDIDATES = "candidates"        # 搜索只在这一题自己的候选里（选项超过 12 个的题，12-14 同税号几个对方档起、12-18 推广），不走服务端
 DATA_MAX = 300                   # LINE postback data 上限（字节）
 TEXT_MAX = 100                   # 打字搜索最多取几个字（同 ``api.search``）
 
 ASKING, IDLE, QUEUED, STALE = "asking", "idle", "queued", "stale"
 
 # 文字（键 / 英文原文 msgid，按本轮语言翻）
-SEARCH_PROMPT = "guide.line.search"
+SEARCH_PROMPT = "guide.line.search"  # 没有按类的那句时：名称或编码（候选内匹配认编码、名称）
+# 第二行「输入…查找」按这一题实际能搜的字段：服务端搜索按产品的搜索类型（对方认编码、名称、税号、分店号：ERP
+# ``express.precheck.search_rows``、Cowork ``assistant.precheck_source.search``；存货、科目认编码或名称）
+SEARCH_PROMPTS = {"parties": "guide.line.search.party", "products": "guide.line.search.item",
+                  "products_all": "guide.line.search.item", "accounts": "guide.line.search.account"}
+# 候选内匹配（:data:`CANDIDATES`，认编码与名称）按题目类
+POOL_PROMPTS = {"item": "guide.line.search.item", "account": "guide.line.search.account", "refund": "guide.line.search.account",
+                "receipt": "guide.line.search.account", "cash_account": "guide.line.search.account",
+                "location": "guide.line.search.location", "account_set": "guide.line.search.accountSet",
+                "current_book": "guide.line.search.accountSet", "stock_group": "guide.line.search.stockGroup",
+                "mrerp_menu": "guide.line.search.mrerpMenu"}
+CHOOSE = "guide.line.choose"     # 第一行「选择 {label}」（只用于下面这些「从候选里选一个」的题；其余题目照原样）
+CHOOSE_KINDS = frozenset({"party", "item", "account", "refund", "receipt", "cash_account", "location", "unit", "account_set",
+                          "current_book", "department", "stock_group", "mrerp_menu", "payment"})
 NUMBER_PROMPT = "guide.line.number"
 NUMBER_ABOVE = "guide.line.numberAbove"
 OTHER_PROMPT = "guide.line.other"
@@ -183,15 +198,18 @@ def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> 
         options.insert(0, {"code": preselected, "label": label_of(shown)})
     title = _say(backend, question.get("title_key") or "", params) or str(params.get("label") or "")
     label = str(params.get("label") or "")
-    if question.get("kind") == "party" and len(options) > MAX_CHOICES and not question.get("search"):
-        # 同税号几个对方档、按钮放不下（12-14 用户：不跳网页，在 LINE 里打关键词）：不列按钮，打的字只在这几个候选里匹配
-        return {"key": question["key"], "kind": "party", "title": title, "label": "" if label == title else label,
-                "docs": list(question.get("docs") or ()), "search": CANDIDATES, "free": False, "options": [],
-                "pool": [{"code": str(option.get("code") or ""), "label": str(option.get("name") or label_of(option))}
-                         for option in question.get("options") or ()]}
+    if not pick.listable(len(options)) and not question.get("search") and not question.get("free"):
+        # 选项超过 12 个（12-14 同税号几个对方档起；12-18 推广到所有选项题，原来 13–20 个列编号、超过 20 个截断）：不列候选，
+        # 按钮只留推荐项（占名额，同 ``line_ui.pick``），打的字在这一题的全部候选里匹配（编码、名称），不跳网页、不截断
+        raw = list(question.get("options") or ())
+        fixed = [options[0]] if raw and raw[0].get("recommended") else []
+        return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
+                "label": "" if label == title else label, "docs": list(question.get("docs") or ()), "search": CANDIDATES,
+                "free": False, "options": fixed,
+                "pool": [{**option, "label": str(source.get("name") or option["label"])} for option, source in zip(options, raw)]}
     return {"key": question["key"], "kind": question.get("kind") or "", "title": title,
             "label": "" if label == title else label, "docs": list(question.get("docs") or ()),
-            "search": str(question.get("search") or ""), "free": bool(question.get("free")), "options": options[:LIST_MAX]}
+            "search": str(question.get("search") or ""), "free": bool(question.get("free")), "options": options}
 
 
 def _next(card: Mapping[str, Any], batch: Dict[str, Any], backend) -> Optional[Dict[str, Any]]:
@@ -252,12 +270,27 @@ def _render(batch: Dict[str, Any], backend) -> Dict[str, Any]:
     question = batch["question"]
     batch["shown"] = [option["code"] for option in question["options"]]
     batch["shown_labels"] = [option["label"] for option in question["options"]]
-    lines = [batch.get("heading") or "", question["title"], question["label"]]
+    batch["typing"] = question["search"] == CANDIDATES  # 只列着推荐项（不带编号）：打的数字是编码 / 名称，不当序号
+    lines = [batch.get("heading") or "", _first_line(question, backend), question["label"]]
     if question["search"]:
-        lines.append(_say(backend, SEARCH_PROMPT))
+        lines.append(_search_line(question, backend))
     elif question.get("free"):
         lines.append(_say(backend, OTHER_PROMPT))
     return _message(batch, lines, question["options"], backend)
+
+
+def _first_line(question: Mapping[str, Any], backend) -> str:
+    """第一行：「从候选里选一个」的题写「选择 X」（:data:`CHOOSE`，没有译文照题目原样），其余照题目。"""
+    if question.get("kind") in CHOOSE_KINDS and question["title"]:
+        return _say(backend, CHOOSE, {"label": question["title"]}) or question["title"]
+    return question["title"]
+
+
+def _search_line(question: Mapping[str, Any], backend) -> str:
+    """第二行「输入…查找」：按这一题实际能搜的字段（服务端搜索按搜索类型、候选内匹配按题目类），没有按类的那句用通用句。"""
+    key = (POOL_PROMPTS.get(str(question.get("kind") or "")) if question["search"] == CANDIDATES
+           else SEARCH_PROMPTS.get(str(question["search"])))
+    return (_say(backend, key) if key else "") or _say(backend, SEARCH_PROMPT)
 
 
 def _entry_prompt(batch: Dict[str, Any], option: Mapping[str, Any], backend) -> Dict[str, Any]:
@@ -279,12 +312,11 @@ def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, back
     choices = [{"code": row["code"], "label": " ".join(part for part in (row["code"], row.get("name")) if part)} for row in rows]
     batch["shown"] = [choice["code"] for choice in choices]
     batch["shown_labels"] = [choice["label"] for choice in choices]
+    batch["typing"] = False
     question = batch["question"]
-    lines = [batch.get("heading") or "", question["title"], question["label"]]
-    lines += [f"{index}. {choice['label']}" for index, choice in enumerate(choices, 1)]
-    if more:
-        lines.append(backend.text(TOO_MANY))
-    return _message(batch, lines, [{"code": choice["code"], "label": str(index)} for index, choice in enumerate(choices, 1)],
+    text = pick.results("\n".join(line for line in (batch.get("heading") or "", _first_line(question, backend), question["label"])
+                                   if line), [choice["label"] for choice in choices], more, backend.text(TOO_MANY))
+    return _message(batch, [text], [{"code": choice["code"], "label": str(index)} for index, choice in enumerate(choices, 1)],
                     backend)
 
 
@@ -354,8 +386,14 @@ def enqueue(payload: Dict[str, Any], company: str, doc_ids, ref: Any = None, hea
 def _choose(state: Dict[str, Any], index: int, user, backend) -> Dict[str, Any]:
     """选中当前显示的第 ``index`` 个（从 0 起）：要另填数的选项先请用户打数字，其余直接作答。"""
     batch = state["current"]
-    code, label = batch["shown"][index], batch["shown_labels"][index]
-    option = next((option for option in batch["question"]["options"] if option["code"] == code), None)
+    return _take(state, batch["shown"][index], batch["shown_labels"][index], user, backend)
+
+
+def _take(state: Dict[str, Any], code: str, label: str, user, backend) -> Dict[str, Any]:
+    """选中码 ``code``（按钮、编号或候选内唯一对上）：要另填数的选项（列着的或候选里的）先请用户打数字，其余直接作答。"""
+    batch = state["current"]
+    question = batch["question"]
+    option = next((option for option in [*question["options"], *(question.get("pool") or ())] if option["code"] == code), None)
     if option is not None and option.get("entry"):
         return _outcome(state, [_entry_prompt(batch, option, backend)])
     return _answer(state, code, label, user, backend)
@@ -430,17 +468,18 @@ def text(payload: Dict[str, Any], message: str, user=None, backend=None) -> Opti
             return _outcome(state, [_entry_prompt(batch, option, backend)])
         return _answer(state, f"{entry['code']}:{found}", f"{entry['label']} {found}", user, backend)
     shown = batch.get("shown") or []
-    if wanted.isdigit() and 1 <= int(wanted) <= len(shown) and (batch.get("numbered") or not question.get("free")):
+    if (wanted.isdigit() and 1 <= int(wanted) <= len(shown) and not batch.get("typing")
+            and (batch.get("numbered") or not question.get("free"))):
         return _choose(state, int(wanted) - 1, user, backend)
     if question.get("free") and wanted:  # 可自己填的题：打的字原样作答（同 CC 引导卡「其他」）
         return _answer(state, wanted[:c.VALUE_MAX], wanted[:c.VALUE_MAX], user, backend)
     if question["search"] == CANDIDATES and wanted:
         folded = wanted.casefold()
         rows = [{"code": row["code"], "name": row["label"]} for row in question.get("pool") or ()
-                if folded in row["code"].casefold() or folded in row["label"].casefold()]
+                if any(folded in str(row.get(field) or "").casefold() for field in ("code", "label", "full"))]
         if len(rows) == 1:  # 唯一对上就选上
-            return _answer(state, rows[0]["code"], rows[0]["name"], user, backend)
-        if rows:
+            return _take(state, rows[0]["code"], rows[0]["name"], user, backend)
+        if rows:  # 多于 12 个：列前 12 个、末行请多输入几个字（候选全在，打得更准就找得到，不截断）
             return _outcome(state, [_results(batch, rows[:MAX_CHOICES], len(rows) > MAX_CHOICES, backend)])
     elif question["search"] and wanted:
         doc_id = (question["docs"] or batch["doc_ids"])[0]
