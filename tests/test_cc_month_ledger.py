@@ -136,7 +136,7 @@ class LedgerSourceTests(unittest.TestCase):
         pending = read("components/pending.tsx")
         self.assertIn("export const PendingAsk: FC<", pending)
         self.assertIn("export function useAskCC(", pending)
-        self.assertIn("isRecommended(q.options[0]) ? [q.options[0]!.label] : []", read("components/tool-uis/ask-shared.ts"))
+        self.assertIn("preselect && isRecommended(q.options[0]) ? { labels: [q.options[0]!.label], picks: [0], other: null }", read("components/tool-uis/ask-shared.ts"))
 
     def test_reads_are_live_only_while_mounted_and_use_get(self):
         month = read("lib/month.ts")
@@ -554,7 +554,7 @@ const view: any = { document: "p1", account_set: { key: "k", label: "T.7" }, ite
   { kind: "payment", label: "", value: "HS", value_label: "Cash" }],
   date: "2026-09-20", ref_no: "INV-1", party: "Makro", before_vat: "1000", vat: "70", total: "1070" };
 // 现 / 赊、抵 / 记费用用当场选同一套词（optionsOf 的 FIXED）；销项的单据类型用服务端的名称
-assert.deepEqual(proposalRows(view), [["账套", "T.7"], ["付款方式", "现购"], ["票面税额", "记费用"], ["付款方式", "Cash"], ["日期", "2026-09-20"],
+assert.deepEqual(proposalRows(view), [["账套", "T.7"], ["付款方式", "现金"], ["票面税额", "记费用"], ["付款方式", "Cash"], ["日期", "2026-09-20"],
   ["单号", "INV-1"], ["对方", "Makro"], ["税前", "1,000.00"], ["税额", "70.00"], ["合计", "1,070.00"]]);
 """, lang="zh")
         self.run_page(r"""
@@ -597,7 +597,7 @@ assert.equal(questions[0]!.options.length, 2);                  // 没有预选�
 g.respond = async () => ({ ok: true, status: 200, json: async () => ({ message: {} }) });
 await askActions.remember("COMPANY", ["r1"], keyAnswers(items, questions, { answers: [{ header: "", question: "", labels: [questions[0]!.options[0]!.label] }] }));
 assert.equal(g.calls.at(-1).method, "/api/method/pearnly_core.write_precheck.api.answer");
-assert.deepEqual(g.calls.at(-1).body, { company: "COMPANY", doc_ids: '["r1"]', answers: JSON.stringify([{ key: "km", value: "68" }]) });
+assert.deepEqual(g.calls.at(-1).body, { company: "COMPANY", doc_ids: '["r1"]', answers: JSON.stringify([{ key: "km", value: "68" }]), resume: 1 });
 """)
 
     def test_a_push_that_stops_for_a_choice_never_shows_the_reason_code(self):

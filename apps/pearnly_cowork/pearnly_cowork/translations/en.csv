@@ -293,7 +293,6 @@ Card templates,Card templates
 Cash,Cash
 Cash account not set,Cash account not set
 Cash basis,Cash basis
-Cash purchase,Cash purchase
 Cash sales,Cash sales
 Catch-up after start,Catch-up after start
 Category,Category
@@ -568,7 +567,6 @@ Credit,Credit
 Credit Note,Credit Note
 Credit notes need a person to post them in Express,Credit notes need a person to post them in Express
 Credit notes need a person to post them in MR.ERP,Credit notes need a person to post them in MR.ERP
-Credit purchase,Credit purchase
 Credit sales,Credit sales
 Currency,Currency
 Current Directory Heads,Current Directory Heads
@@ -2431,10 +2429,10 @@ connection.url_invalid,The ERP address is invalid or not allowed.
 contact record,contact record
 cowork.choice.account,Expense account
 cowork.choice.accrual,Accrual basis
-cowork.choice.cash,Cash purchase
+cowork.choice.cash,Cash
 cowork.choice.cash_basis,Cash basis
 cowork.choice.claim,Claim as input VAT
-cowork.choice.credit,Credit purchase
+cowork.choice.credit,Credit
 cowork.choice.customer,Customer Code
 cowork.choice.department,Department
 cowork.choice.expense,Count as expense
