@@ -300,11 +300,11 @@ export const AskCard: FC<{
                   onChange={(e) => set({ ...state, entries: { ...state.entries, [o.label]: e.target.value } })} />
               </div>
             ))}
-            {q.options.filter((o) => o.check && state.labels.includes(o.label)).map((o) => (
-              <div key={o.label} className="cc-guide-body flex items-center gap-(--cc-space-8)" data-slot="cc-askq-check">
-                <Checkbox id={`cc-askq-check-${at}`} checked={!!state.checks?.[o.label]} disabled={busy}
-                  onCheckedChange={(value) => set({ ...state, checks: { ...state.checks, [o.label]: value === true } })} />
-                <Label htmlFor={`cc-askq-check-${at}`}>{o.check}</Label>
+            {q.options.map((o, i) => o.check && state.labels.includes(o.label) && (
+              <div key={i} className="cc-guide-body flex items-center gap-(--cc-space-8)" data-slot="cc-askq-check">
+                <Checkbox id={`cc-askq-check-${at}-${i}`} checked={!!state.checks?.[i]} disabled={busy}
+                  onCheckedChange={(value) => set({ ...state, checks: { ...state.checks, [i]: value === true } })} />
+                <Label htmlFor={`cc-askq-check-${at}-${i}`}>{o.check}</Label>
               </div>
             ))}
             {!q.noOther && state.other !== null && (

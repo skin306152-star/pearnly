@@ -41,9 +41,28 @@ const card = {
 PURE = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { answersFrom, decidedText, filesHanded, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
-import { co, op } from "@/i18n";
+import { answersFrom, askQuestionsOf, decidedText, filesHanded, guideAnswersOf, guideCardOf, nothingAsked, optionText, preselectOf } from "@/components/tool-uis/guide-card";
+import { resultFrom } from "@/components/tool-uis/ask-shared";
+import { co, guide, op } from "@/i18n";
 """ + CARD + r"""
+// 存货题「新建」下的「允许负库存」勾选（12-17）：勾选状态按选项序号记、按选项编码交回，不按显示文字（12-18）。
+// 「新建」不在第一项时勾的仍是它；勾选不跟着显示文字走；没勾交 N，选已有物料不带
+{
+  const itemCard = { questions: [{ key: "k-item", kind: "item", title: "ITEM", options: [{ code: "P1", name: "Rice" }, { code: "__new__" }] }],
+    decided: [] } as any;
+  const [q] = askQuestionsOf(itemCard);
+  const at = q!.options.findIndex((o) => o.value === "__new__");
+  assert.equal(at, 1);
+  assert.equal(q!.options[at]!.check, guide.negallow);
+  assert.equal(q!.options[0]!.check, undefined);
+  const picked = (checked: boolean) => resultFrom([q!], [{ labels: [q!.options[at]!.label], other: null, checks: { [at]: checked } }]);
+  assert.deepEqual(picked(true).answers[0]!.checks, { __new__: true });
+  assert.deepEqual(guideAnswersOf(itemCard, picked(true)), [{ key: "k-item", value: "__new__", negallow: "Y" }]);
+  assert.deepEqual(guideAnswersOf(itemCard, picked(false)), [{ key: "k-item", value: "__new__", negallow: "N" }]);
+  const rice = resultFrom([q!], [{ labels: [q!.options[0]!.label], other: null, checks: { [at]: true } }]);
+  assert.equal(rice.answers[0]!.checks, undefined);
+  assert.deepEqual(guideAnswersOf(itemCard, rice), [{ key: "k-item", value: "P1" }]);
+}
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
 assert.deepEqual(guideCardOf(null), { questions: [], decided: [] });

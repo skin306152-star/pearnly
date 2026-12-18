@@ -55,11 +55,13 @@ export type AskInput = { questions: AskQuestion[] };
 /** 一题此刻的答：选了的 label（单选至多一个）；other：选了「其他」时打的字或选的值（null = 没选「其他」）；skipped：点了「跳过」。 */
 export type AskState = { labels: string[]; other: string | null; otherCode?: string; skipped?: boolean;
   /** 带 entry 的选项填的数（按选项 label 记） */ entries?: Record<string, string>;
-  /** 带 check 的选项勾没勾（按选项 label 记） */ checks?: Record<string, boolean> };
+  /** 带 check 的选项勾没勾：按选项在本题 options 里的序号记（同选中按序号，不按显示文字：同名两项不串，12-18） */
+  checks?: Record<number, boolean> };
 /** 交回的一题。other：选「其他」时打的字，或选的条目「编码 名称」（给模型看的，W2 约定）；code：选的条目的编码（页面自己出题时
  *  存答案用，不交给模型）；skipped：跳过（含没答的）。 */
 export type AskAnswer = { header: string; question: string; labels: string[]; other?: string; code?: string; skipped?: true; not_asked?: true;
-  entries?: Record<string, string>; checks?: Record<string, boolean> };
+  entries?: Record<string, string>;
+  /** 带 check 的选项勾没勾：按选项的键（``value``，没有键的按序号）交回，文字只给人看（12-18） */ checks?: Record<string, boolean> };
 export type AskResult = { answers: AskAnswer[] };
 
 /** 推荐项：服务端 / 页面标了 recommended，或模型照旧在名字后面写了「(推荐)」（四语，大小写不论；日文「おすすめ」以前认不出，审计 D-4）。
@@ -151,7 +153,8 @@ export function resultFrom(questions: readonly AskQuestion[], states: readonly A
       const other = (s!.other ?? "").trim();
       const code = (s!.otherCode ?? "").trim();
       const entries = Object.fromEntries(q.options.filter((o) => o.entry && s!.labels.includes(o.label)).map((o) => [o.label, (s!.entries?.[o.label] ?? "").trim()]));
-      const checks = Object.fromEntries(q.options.filter((o) => o.check && s!.labels.includes(o.label)).map((o) => [o.label, !!s!.checks?.[o.label]]));
+      const checks = Object.fromEntries(q.options.flatMap((o, i) => o.check && s!.labels.includes(o.label)
+        ? [[o.value ?? String(i), !!s!.checks?.[i]] as const] : []));
       return { ...base, labels: [...s!.labels], ...(other ? { other } : {}), ...(other && code ? { code } : {}),
         ...(Object.keys(entries).length ? { entries } : {}), ...(Object.keys(checks).length ? { checks } : {}) };
     }),
