@@ -20,8 +20,8 @@ PARTIES_BACK_AFTER = 75  # 秒：prepare 之后多久把客户 / 供应商记回
 TWINS = [("ค025-001", "BIG C สาขาซอยประชุม", "00017"), ("ค025-002", "BIG C สาขาบางนา", "00023")]  # 编造
 # 采购版（`cowork_cc_guide_wait_parties_purchase.py`，12-15 主会话：采购方向逐入口补用例）：同一流程，读回的是两个同税号供应商档
 PARTY_LIST = {"sales": "reported_customers", "purchase": "reported_suppliers"}
-# 题名按提问重做（12-17）：多档题写「选择客户 / 选择供应商」（`choice.ask.*`），票、对方、管多久在题下一行
-QUESTION = {"sales": "选择客户", "purchase": "选择供应商"}
+# 卡片左上角是这一题的描述句（提问重做 12-17：`choice.why.customer_several` / `supplier_several`，取代题名「选择客户 / 选择供应商」）
+QUESTION = {"sales": "此税号在账套里有多个客户档案，请选择这张票对应的档案。", "purchase": "此税号在账套里有多个供应商档案，请选择这张票对应的档案。"}
 
 
 def prepare(lab, manifest, business=BUSINESS):

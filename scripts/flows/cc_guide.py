@@ -103,13 +103,17 @@ def steps(params, camera_code=None):
     ]
 
 
+# 付款题卡片左上角是描述句（提问重做 12-17：`choice.why.payment`，取代题名「付款方式」）
+PAYMENT_WHY = "票面没有写明付款方式，请选择现金或赊账。"
+
+
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     menu, first, sent, again = (by.get(k) or {} for k in ("业务菜单", "出卡", "提交", "第二次"))
     inside, after = (by.get(k) or {} for k in ("会话里选业务", "刷新后"))
     one = lambda seen, business, text: (seen or {}).get("count") == 1 and seen.get("business") == business and seen.get("text") == text \
         and not seen.get("reply")
-    pay = first if first.get("question") == "付款方式" else {}
+    pay = first if first.get("question") == PAYMENT_WHY else {}
     choices = pay.get("choices") or []
     return [
         {"case": "输入框上方的业务菜单：Cowork 按引导声明出（采购、销售在前，没有收款）；点「采购」占位字换成「上传采购票据」，点 × 取消后回到原样",
@@ -138,7 +142,7 @@ def judge(params, results, camera_code=None):
          and (sent.get("result") or {}).get("answered", 0) >= 1 and params["doc"] in ((sent.get("result") or {}).get("writable") or [])},
         {"case": "同一件事只问一次：再调一次，付款方式已记住——要么不用问，要么新卡里没有「付款方式」这一题", "seen": again,
          "ok": (again.get("result") or {}).get("status") == "nothing_to_ask"
-         or (bool(again.get("card")) and (again.get("card") or {}).get("question") != "付款方式" and "付款方式" not in (again.get("card") or {}).get("text", ""))},
+         or (bool(again.get("card")) and (again.get("card") or {}).get("question") != PAYMENT_WHY and PAYMENT_WHY not in (again.get("card") or {}).get("text", ""))},
     ]
 
 

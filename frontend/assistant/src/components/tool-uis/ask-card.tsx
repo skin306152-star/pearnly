@@ -211,7 +211,8 @@ export const AskCard: FC<{
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !busy && phase === "ask") {
       e.preventDefault();
-      primary();
+      // 同「下一步」按钮：这题没答不往下走（写账题必选，原来 Ctrl↵ 把没答的题当跳过交上去，票留在「待选择」）
+      if (answered(state, q)) primary();
     }
   };
   // 数字键：问卷部件在按键冒泡时就点了那一项，要在它之前（捕获阶段）记下「点了」

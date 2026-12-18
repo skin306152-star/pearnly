@@ -337,6 +337,9 @@ class SourceRules(unittest.TestCase):
         self.assertIn("if (q.multiSelect || last || busy || Date.now() - touched.current > PICK_MS) return;", card)
         self.assertIn("if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) touch();", card)
         self.assertIn("onKeyDownCapture={onKeyCapture}", card)   # 问卷部件冒泡时就点了那一项，要在它之前记下
+        # Ctrl↵ 同「下一步」按钮：这题没答不往下走（写账题必选，原来 Ctrl↵ 把没答的题当跳过交上去）
+        self.assertIn("if (answered(state, q)) primary();", card)
+        self.assertIn('data-slot="cc-askq-next" disabled={busy || !answered(state, q)}', card)
         self.assertIn("lead={multi ? undefined : <PencilIcon />}", card)
         kit = read("components/ui/questionnaire.tsx")
         self.assertIn("group-data-[shortcut]/questionnaire-choice:group-data-[type=radio]/questionnaire-choice:hidden", kit)

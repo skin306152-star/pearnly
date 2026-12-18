@@ -22,7 +22,8 @@ TITLE = "Cowork 版 CC 代录采购整卡（同税号两个供应商档、两张
 BUSINESS = "purchase"
 USER = ledger.USER
 TWINS = [("S-HQ", "Flow party HQ", "00000"), ("S-BR", "Flow party BR", "00002")]  # 编造
-QUESTION = "供应商编号"
+# 卡片左上角是这一题的描述句（提问重做 12-17：`choice.why.supplier_several`，取代题名「供应商编号」）
+QUESTION = "此税号在账套里有多个供应商档案，请选择这张票对应的档案。"
 
 
 def prepare(lab, manifest):
@@ -88,12 +89,12 @@ def judge(params, results, camera_code=None):
     rows = done.get("rows") or []
     return [
         placed_case("第一题", first), placed_case("复核", review), placed_case("确定", done),
-        {"case": f"代录采购引导卡第一题是「{QUESTION}」，两个同税号档都在、一个都没勾、没有推荐标", "seen": {"started": params.get("started"), **first},
+        {"case": "代录采购引导卡第一题问供应商编号（描述句「" + QUESTION + "」），两个同税号档都在、一个都没勾、没有推荐标", "seen": {"started": params.get("started"), **first},
          "ok": first.get("business") == BUSINESS and first.get("question") == QUESTION
          and all(any(name in option.get("text", "") for option in options) for _code, name, _branch in TWINS)
          and not any(option.get("checked") or option.get("badge") for option in options)},
         {"case": "点第二个档、下一题", "seen": pick, "ok": pick.get("picked") is True},
-        {"case": "其余题逐题点完没有卡住，不再问供应商编号", "seen": rest,
+        {"case": "其余题逐题点完没有卡住，不再问供应商编号（描述句不再出现）", "seen": rest,
          "ok": not rest.get("stuck") and not any((item.get("title") or "") == QUESTION for item in rest.get("asked") or [])},
         {"case": "复核卡：两张票、都不挡写入，确定能点", "seen": review,
          "ok": bool(review.get("review")) and sorted(d.get("doc") for d in review.get("docs") or []) == sorted(names)

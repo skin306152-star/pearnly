@@ -3,8 +3,10 @@
 12-03 窗口 5 拼车实测：多页题卡第 2 页还在读就按了 Ctrl↵，整张卡按没答提交，票被留下，复核卡只剩「待选择」、没有再答的入口，
 只能拒绝重来。现在「待选择」那组是一个按钮（``cc-guide-held[data-reason=held]``），点了只把这几张的题重新出（`run.reopen(…, "held")`）。
 
-造数据与开卡同 `cowork_cc_guide_docs_lib`（一张识别完成的采购税票，付款方式不记、题卡会问）；之后全在页面上点：
-1. 题卡：每题点「跳过」（不答）→ 复核卡上「待选择 1」、这张票不在可写的行里；
+造数据与开卡同 `cowork_cc_guide_docs_lib`（一张识别完成的采购税票，付款方式不记、题卡会问）。写账题现在必选、卡上没有「跳过」
+（提问重做 12-16），页面点不出「没答」：准备时由服务端替这张卡交一份空答案（同旧版卡片 / 中途提交交来的「这次没答」），票留在
+「待选择」；之后全在页面上点：
+1. 打开对话：复核卡上「待选择 1」是能点的按钮、这张票不在可写的行里；
 2. 点「待选择」那行 → 回到题卡，题又出来；
 3. 逐题点推荐 / 第一项、提交 → 复核卡这张票在行里，没有「待选择」。
 """
@@ -15,13 +17,23 @@ import json
 import cowork_cc_guide_docs_lib as lib
 from cc_lib import JS
 
-TITLE = "Cowork 版 CC 采购引导：题卡全跳过、票留在「待选择」→ 点那一行重新出题 → 作答后票回到复核卡（12-03 窗口 5 拼车所见）"
+TITLE = "Cowork 版 CC 采购引导：这次没答、票留在「待选择」→ 点那一行重新出题 → 作答后票回到复核卡（12-03 窗口 5 拼车所见）"
 BUSINESS = "purchase"
 HELP = lib.HELP
 
 
 def prepare(lab, manifest):
-    return lib.prepare(lab, manifest, BUSINESS)
+    params = lib.prepare(lab, manifest, BUSINESS)
+    if not params.get("run"):
+        return params
+    # 这次没答：交一份空答案（题都问过、一题没定），票留在「待选择」
+    held = lab.python(manifest["site"], f"""
+from pearnly_core.assistant.guide import run
+shown = run.answer({params["run"]!r}, {{"answers": []}})
+frappe.db.commit()
+print(json.dumps({{"outcome": shown.get("outcome") or "", "status": shown.get("status") or ""}}, default=str))
+""")
+    return {**params, "held_answer": held}
 
 
 def steps(params, camera_code=None):
@@ -29,11 +41,7 @@ def steps(params, camera_code=None):
     return [
         {"name": "打开对话", "wait_ms": 6000, "js": JS +
          f"setTimeout(()=>location.assign('/assistant?c='+encodeURIComponent({json.dumps(params['session'])})),0); return true;"},
-        {"name": "全跳过", "shot": True, "file": "1-held", "js": JS + HELP +
-         "await until(()=>card()&&card().querySelector('[data-slot=\"cc-askq-option\"]'),160); await sleep(600); "
-         "for(let k=0;k<12;k++){const c=card(); const skip=c?.querySelector('[data-slot=\"cc-askq-skip\"]'); "
-         " if(!skip||!c.querySelector('[data-slot=\"cc-askq-option\"]')) break; const before=c.innerText; skip.click(); "
-         " await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
+        {"name": "待选择", "shot": True, "file": "1-held", "js": JS + HELP +
          "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); await sleep(800); "
          "const held=card()?.querySelector('[data-slot=\"cc-guide-held\"][data-reason=\"held\"]'); "
          "return {held: held?held.innerText.trim():'', button: held?.tagName||'', "
@@ -55,10 +63,10 @@ def steps(params, camera_code=None):
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
-    held, again, done = (by.get(k) or {} for k in ("全跳过", "点待选择", "作答"))
+    held, again, done = (by.get(k) or {} for k in ("待选择", "点待选择", "作答"))
     doc = params["doc"]
     return [
-        {"case": "题全跳过：这张票留在「待选择」，那一行是能点的按钮，票不在可写的行里", "seen": held,
+        {"case": "这次没答：这张票留在「待选择」，那一行是能点的按钮，票不在可写的行里", "seen": {**held, "answer": params.get("held_answer")},
          "ok": bool(held.get("held")) and held.get("button") == "BUTTON" and doc not in (held.get("docs") or [])},
         {"case": "点「待选择」：回到题卡、题又出来", "seen": again, "ok": again.get("clicked") is True and again.get("back") is True},
         {"case": "作答后：这张票回到复核卡的行里，没有「待选择」", "seen": done,
