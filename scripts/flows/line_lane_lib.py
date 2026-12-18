@@ -494,6 +494,16 @@ def burst_with_tap(lab, line_user, count):
     return {"tap_data": data, "tap_token": tap["replyToken"]}
 
 
+def _held_texts(line_user) -> list:
+    """本人待取箱里存着的文字（`pearnly_core.line_ui.outbox`，按先后）。"""
+    from pearnly_core.line_ui import outbox
+
+    client = outbox._store()
+    rows = client.execute_command("LRANGE", client.make_key(outbox._BOX + line_user), 0, -1) or ()
+    return [message.get("text") for raw in rows for message in (json.loads(raw).get("messages") or ())
+            if isinstance(message, dict)]
+
+
 def interrupted_cell(lab, line_user):
     """格 4（只在有道的源码上）：进程被回收、线程死在半路——没回复过的那条告诉本人一次，回复过的不打扰，
     后面排着的由扫描接走、只处理一次。"""
@@ -536,15 +546,17 @@ def interrupted_cell(lab, line_user):
         rows = {key: frappe.db.get_value(lane.EVENT, name, ["status", "replied", "attempts"], as_dict=True)
                 for key, name in names.items()}
         intakes = frappe.db.count("ERP LINE Intake", {"line_user_id": line_user}) if lab.product == "erp" else None
+        held = _held_texts(line_user)
     finally:
         frappe.destroy()
     pushes = [o for o in lab.rec.out if o.get("kind") == "push" and o.get("to") == line_user]
     result = {"rows": rows, "pushes": [m.get("text") for o in pushes for m in o["messages"]], "lane_runs": lab.lane_runs,
-              "intakes": intakes}
+              "intakes": intakes, "held": held}
+    # 12-18 不推送：没回复过的那条「请稍后重试」进本人的待取箱（下次有动作时回），只一条；回复过的不打扰
     result["ok"] = (rows["silent"]["status"] == "failed" and not rows["silent"]["replied"]
                     and rows["answered"]["status"] == "failed" and rows["answered"]["replied"]
                     and rows["waiting"]["status"] == "done" and rows["waiting"]["attempts"] == 1
-                    and len(pushes) == 1 and (intakes in (None, 1)))
+                    and not pushes and held.count("Please try again later") == 1 and (intakes in (None, 1)))
     return result
 
 
