@@ -125,6 +125,23 @@ class Prepare(Base):
         self.assertNotIn("hold", sales, sales)
         self.assertEqual((sales["payload"]["doctype"], sales["payload"]["customer"]["code"]), ("HS", "C01"))
 
+    def test_default_accounts_follow_whichever_was_read_later(self):
+        """12-18：ISINFO 的 6 个默认科目，读回资料（盯守见 ISINFO 变就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的；
+        旧资料没有读回时刻、或扫描名单后来又变过，以账套行为准；缺的键互相补。"""
+        from datetime import datetime
+        books.replace("PCD-0123456789abcdef0123", [book()], datetime(2026, 12, 18, 3, 0))
+        key = channel.book_key(channel.book_identity(PATH, "vsn:1/2"))
+        changed = {**MAPPING, "revenue_acc": "4199"}
+        changed.pop("ap_acc")
+        data = {"facts": {"mapping": changed}}
+        listed = books.find(key)
+        self.assertEqual(prepare._config(listed, data, "CO")["revenue_acc"], MAPPING["revenue_acc"])  # 旧资料：账套行为准
+        data[facts.READ_AT] = "2026-12-18T03:05:00"
+        config = prepare._config(listed, data, "CO")
+        self.assertEqual((config["revenue_acc"], config["ap_acc"]), ("4199", MAPPING["ap_acc"]))
+        data[facts.READ_AT] = "2026-12-18T02:55:00"  # 读回之后扫描名单又变过
+        self.assertEqual(prepare._config(listed, data, "CO")["revenue_acc"], MAPPING["revenue_acc"])
+
     def test_unit_numbers_reach_the_payload_line_and_need_a_cc_desktop_that_writes_them(self):
         """按台号码（评估 2026-11-02）：ERP 行上拼好的说明经共用写账规则原样到载荷那一行，载荷盖 17；没有号码的行不带这一键。"""
         key, = self.computer([book()])

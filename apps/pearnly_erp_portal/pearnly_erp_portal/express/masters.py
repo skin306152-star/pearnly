@@ -443,6 +443,10 @@ def _land(company, book, made, inline=True):
     if isinstance(data, dict) and meta:
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
         data[facts.READ_META] = {key: meta[key] for key in facts.META_KEYS if key in meta}
+    if isinstance(data, dict):
+        from pearnly_core.cc_desktop import devices
+
+        data[facts.READ_AT] = devices.now().isoformat()
     facts.save(book["key"], data)
     # 读到的对方档里同税号几个档的：这家公司记过的旧对方档记忆删掉（12-14，判定本来就不用它们）
     from pearnly_erp_portal.express import choices

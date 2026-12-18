@@ -32,7 +32,10 @@ _NO_MAPPINGS = {"accounts": [], "clients": []}
 
 def _config(book, data, company_name):
     reported = facts.reported(data)
-    mapping = {**facts.mapping(data), **book.get("mapping")}
+    # 6 个默认科目：读回资料（ISINFO 一变盯守就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的，否则以账套行为准；
+    # 缺的键互相补（12-18：原来账套行总盖过读回，改了默认科目要等一天）
+    read, listed = facts.mapping(data), book.get("mapping") or {}
+    mapping = {**listed, **read} if read and facts.newer_than_book(data, book.get("key")) else {**read, **listed}
     config = {"account_set": book["path"], "account_dir": book["path"], "express_root": book.get("root") or "",
               "account_company": book.get("company") or "", "account_set_row": 0,
               # 写账规则的账套白名单：这一份、能写（领单时再按领取那台电脑核一遍）

@@ -25,6 +25,9 @@ META_KEYS = ("folder", "rows", "counts", "bad_rows")
 # 换成写账规则认的 ``reported_*`` 时并进去（:func:`reported`）；落进 ERP 主档（`masters.apply`）只用读回的那几张。下一次读回整份
 # 存下（:func:`save`）时这一键随旧资料一起换掉，读回为准、不重复
 WRITTEN = "written_masters"
+# 读回落下的时刻（UTC，ISO 串，`masters._land` 存）：6 个默认科目在读回资料与 CC 扫描名单（账套行 ``mapping``）里各有一份，
+# 谁新用谁（:func:`newer_than_book`，12-18：ISINFO 改了，盯守马上重读，扫描名单最长 24 小时才重扫）。12-18 前存的资料没有这一键
+READ_AT = "read_at"
 _KEY = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -164,6 +167,25 @@ def vat_initem(data):
     if "vat_initem" not in facts:
         return None
     return str(facts.get("vat_initem") or "").strip().upper()
+
+
+def newer_than_book(data, key) -> bool:
+    """这份读回资料比账套行（CC 扫描名单）上一次变动新：读回时刻晚于报这份账套的各台电脑的行最后一次写入（`books.replace` 只在
+    行变时写 ``seen_at``）。没有读回时刻（旧资料）、没有账套行都回 False（照旧以账套行为准）。"""
+    from datetime import datetime
+
+    from pearnly_core.cc_desktop import documents
+
+    raw = data.get(READ_AT) if isinstance(data, dict) else None
+    try:
+        read = datetime.fromisoformat(str(raw)) if raw else None
+    except ValueError:
+        read = None
+    if read is None or not key:
+        return False
+    seen = frappe.get_all(documents.BOOK, filters={"book_key": key}, pluck="seen_at",  # bounded: 报这份账套的几台电脑各一行
+                          order_by="seen_at desc", limit=1)
+    return bool(seen and seen[0] and read > seen[0])
 
 
 def mapping(data) -> dict:
