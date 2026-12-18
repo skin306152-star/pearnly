@@ -10,6 +10,11 @@ kind = "public"
 reason = "手机网页推送的公钥（VAPID public key），本来就要发给浏览器"
 
 [[endpoint]]
+method = "pearnly_core.assistant.api.guide_peek"
+kind = "own"
+reason = "引导卡上点了源题按暂答取此刻的卡（车 2，12-18）：只取当前登录人自己的这次运行（guide.run._read_own 按 user 过滤），判定在只看开关里整笔回滚、不写；产品判定照旧逐张核写账权限"
+
+[[endpoint]]
 method = "pearnly_core.assistant.api.push_unsubscribe"
 kind = "own"
 reason = "只删当前登录人的这条推送订阅（push.unsubscribe 按 user 过滤）"
