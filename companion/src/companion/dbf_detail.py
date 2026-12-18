@@ -169,9 +169,12 @@ def chosen_service_item(account_dir, it: dict, mode: str, name: str, exempt=None
             raise product_master.ServiceItemMissing(f"所选物料 {code} 在 Express 里已不存在或不是非库存物料,请重新选择")
         return code, mode, "", False
     found = product_master.find_item_code(account_dir, name, exempt=exempt, rec=rec)
-    if not found:
-        raise product_master.ServiceItemMissing(f"Express 里已没有物料「{name}」,请重新选择")
-    return found, mode, "", False
+    if found:
+        return found, mode, "", False
+    if exempt is not None and product_master.find_item_code(account_dir, name, rec=rec):
+        # 开了「按商品记增值税」:同名那件还在、只是税码与这一行不同 → 照旧 resolve_line 建一件对应税码的(服务端判同名不看税码)
+        return None
+    raise product_master.ServiceItemMissing(f"Express 里已没有物料「{name}」,请重新选择")
 
 
 def resolve_line(

@@ -127,6 +127,10 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         raw_mode = str(item.get("item_mode") or "").strip()
         mode = raw_mode if raw_mode in STOCK_MODES else NON_STOCK_MODE
         given = str(item.get("code") or "").strip()
+        choice = str(item.get("item_choice") or "").strip() if mode == NON_STOCK_MODE else ""
+        if choice == "code" and not product_master.nonstock_code(account_dir, given):
+            # 销售服务行人选的物料已不在 / 不是非库存品（载荷 26）：同直写 ``dbf_detail.chosen_service_item`` 停下交人重选
+            raise product_master.ServiceItemMissing(given)
         if given:
             gaps = product_master.shape_gaps(account_dir, given) if mode == NON_STOCK_MODE else {}
             if gaps:  # 人选的是我们以前建的、形状不全的服务品：照样只补空字段
@@ -156,6 +160,10 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         found = (product_master.find_stock_item_code(account_dir, item_name, exempt=exempt) if mode in STOCK_MODES
                  else product_master.find_item_code(account_dir, item_name, exempt=exempt))
         account = line_account
+        if choice == "name" and not found and not (exempt is not None
+                                                   and product_master.find_item_code(account_dir, item_name)):
+            # 「账套里同名那件」已不在（载荷 26）：同直写停下交人重选，不按名新建；只是税码不同的照旧建对应税码的
+            raise product_master.ServiceItemMissing(item_name)
         if mode == NON_STOCK_MODE and not account and not found:
             continue  # 没有科目可挂：不建，代录预检照旧报「商品主档没有」
         repair = product_master.shape_gaps(account_dir, found) if found and mode == NON_STOCK_MODE else {}
@@ -334,6 +342,10 @@ def prepare(payload: Dict, settings) -> Prepared:
     except product_master.AccountItemIsStock as exc:
         # 已定科目的行，科目码同时是库存品的编码：照直写（``AccountItemIsStock``）整单交人，不开 Express
         return Prepared(False, payload, error_code=product_master.ERR_ACCOUNT_ITEM_STOCK, error=str(exc),
+                        outcome="needs_review")
+    except product_master.ServiceItemMissing as exc:
+        # 销售服务行人选的物料已不在（载荷 26）：同直写整单交人重选，不开 Express
+        return Prepared(False, payload, error_code=product_master.ERR_SERVICE_ITEM_NOT_FOUND, error=str(exc),
                         outcome="needs_review")
     if plan is None:
         return Prepared(False, payload, error_code=_dup_error(side), error="dup", outcome="needs_review")

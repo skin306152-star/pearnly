@@ -39,7 +39,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import new_item_negallow, service_vat
+from pearnly_core.express_rules.push import new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -612,8 +612,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                     kinds[norm] = "service"
                     used("item", key)
                     continue
-                if value and (value in codes or (value == NEW and batch != "service")):
-                    # 「新建」在整批声明为服务的行上是新建服务物料（销售服务行，`_sales_service_lines`），不改成库存行
+                if value and (value in codes or (value == NEW and batch != "service"
+                                                 and (direction != "sales" or undeclared_lines or norm in several))):
+                    # 「新建」在整批声明为服务的行上、或不按行问的销售行（周期制账套，题是 `_sales_service_lines` 出的）上是新建
+                    # 服务物料，不改成库存行；按行问的存货题、同名几件那题出的「新建」照旧是新建库存品
                     kinds[norm] = "stock"
                     items[norm] = value
                     used("item", key)
@@ -655,8 +657,11 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 needed.append({"kind": "item", "subject": key, "label": label, "current": "",
                                "non_stock": not own, "expense": not own and direction == "purchase"})
     if direction == "sales" and rows_all and catalog:
+        # 没声明过账类型、画像按直接科目记的销售行：映射器写成科目码品的直接科目行（`sales_mapper`），选物料用不上，不出题
+        direct = not batch and not any(own_kinds) and \
+            posting_profile.profile_from_config(config).posting_mode == "direct_account"
         services = _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used,
-                                        lambda label: item_subject(direction, tax, name, label))
+                                        lambda label: item_subject(direction, tax, name, label), direct)
         if services:
             applied["services"] = services
     if items:
@@ -1333,7 +1338,8 @@ def rejected_parties(rows, tax, name) -> List[str]:
     return list(dict.fromkeys(str(row["code"]).strip() for row in found))[:MAX_REJECTED]
 
 
-def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used, subject_of) -> Dict[str, Dict[str, str]]:
+def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used, subject_of,
+                         direct=False) -> Dict[str, Dict[str, str]]:
     """销售的服务行（不动库存的行）落哪件物料（12-18 用户定「非库存行对不上改出题」）：账套里只有一件同名的 → 照名（``name``）；
     这一行记过的 / 任务默认的已有物料 → 照码（``code``）、「新建」→ ``new``；对不上（没有同名、或同名几件）→ 出存货题，不预选、不给
     「记费用」，CC 桌面版不再按票面品名直接新建服务品。行上自带码或收入科目（ERP 前台）、库存行不管。采购的费用行先问科目、落
@@ -1350,7 +1356,8 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
         label = str(line.get("name") or "").strip()[:50]
         norm, key = norm_name(label), subject_of(label)
         if not norm or own == "stock" or kinds.get(norm) == "stock" or norm in items or key in asked \
-                or (batch == "stock" and own != "service" and kinds.get(norm) != "service"):
+                or (batch == "stock" and own != "service" and kinds.get(norm) != "service") \
+                or (direct and not own and norm not in kinds):
             continue
         value = chosen("item", key)
         if value == NEW:

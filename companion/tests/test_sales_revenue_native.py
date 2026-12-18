@@ -196,3 +196,26 @@ def test_a_service_line_the_person_did_not_choose_is_not_created(book):
     res = _sell(book, _sale([{**_service(), "name": "ค่าบริการพิเศษ", "item_choice": "new"}], payload_version=26))
     assert res.ok, res.error
     assert stmas_count() == before + 1
+
+
+def test_the_same_name_item_with_another_vat_code_is_made_as_before():
+    """开了「按商品记增值税」：「同名那件」还在、只是税码与这一行不同 → 不停单，照旧 ``resolve_line`` 建一件对应税码的（服务端判同名不看税码）；
+    同名的一件都没有才停 SERVICE_ITEM_NOT_FOUND。"""
+    from unittest import mock
+
+    from companion import dbf_detail, product_master
+
+    line = {"item_choice": "name", "name": "ค่าขนส่ง"}
+
+    def found(_dir, _name, *, exempt=None, rec=None):
+        return "SRV01" if exempt is None else None
+
+    with mock.patch.object(product_master, "find_item_code", found):
+        assert dbf_detail.chosen_service_item("unused", line, "non_stock_item", "ค่าขนส่ง", exempt=True) is None
+    with mock.patch.object(product_master, "find_item_code", lambda *_a, **_k: None):
+        try:
+            dbf_detail.chosen_service_item("unused", line, "non_stock_item", "ค่าขนส่ง", exempt=True)
+        except product_master.ServiceItemMissing:
+            pass
+        else:
+            raise AssertionError("expected ServiceItemMissing")

@@ -455,6 +455,23 @@ class SalesServiceLineChosen(unittest.TestCase):
         for line in ({"account": "41-02-00-00"}, {"code": "SRV01"}):
             self.assertIsNone(self.question(self.resolve("ค่าติดตั้งแอร์", **line)))
 
+    def test_new_on_an_undeclared_sale_stays_a_service(self):
+        """不按行问的销售（周期制账套、没声明过账类型）：题是服务行出的，答「新建」= 新建服务物料，重判时不改成新建库存品。"""
+        label = "ค่าติดตั้งแอร์ 2 เครื่อง"
+        subject = self.question(self.resolve(label, posting_kind=None))["subject"]
+        result = self.resolve(label, {"item": {subject: C.NEW}}, posting_kind=None)
+        self.assertIsNone(self.question(result))
+        self.assertNotIn(C.norm_name(label), result["applied"].get("items") or {})
+        self.assertNotEqual((result["applied"].get("kinds") or {}).get(C.norm_name(label)), "stock")
+        self.assertEqual(self.payload(result, label)["items"][0]["item_choice"], "new")
+
+    def test_a_direct_account_profile_asks_nothing(self):
+        """画像按直接科目记、没声明过账类型的销售行：映射器写成科目码品的直接科目行，选物料用不上，不出题。"""
+        items = [{"name": "ค่าติดตั้งแอร์", "qty": "1", "price": "300", "subtotal": "300"}]
+        config = {**CONFIG, "reported_products": self.CATALOG, "posting_profile": {"posting_mode": "direct_account"}}
+        result = C.resolve(sale(items=items), direction="sales", posting_kind=None, config=config, remembered={"party": {}})
+        self.assertIsNone(self.question(result))
+
 
 class MapperFailWords(unittest.TestCase):
     """12-05 主会话：共用映射器的每个失败码（``fail("…")``、存货科目组两个、记账画像要复核）在两产品都有一句话：Cowork 网页列表 /

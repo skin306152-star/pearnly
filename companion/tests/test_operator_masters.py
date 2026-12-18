@@ -346,6 +346,28 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertTrue(ready.ok, ready.error)
         self.assertEqual([r["CUSCOD"].strip() for r in _rows(self.acct, "ARMAS")], [ready.payload["customer"]["code"]])
 
+    def test_a_sales_service_item_the_person_chose_that_is_gone_is_handed_to_a_person(self):
+        """载荷 26 销售服务行：人选的码不在、「同名那件」已没有 → 同直写整单交人重选（SERVICE_ITEM_NOT_FOUND），不按名新建、不碰主档。"""
+        payload = {
+            "direction": "sales", "doctype": "IV", "account_set": "DATAT", "docdate_be": "690320",
+            "vat_period_be": "690301", "ref_no": "IV-2", "payload_version": 26,
+            "customer": {"code": "", "name": "ร้าน ลูกค้า", "tax_id": "", "prename": "ร้าน", "customer_new": True},
+            "vat_rate": 7.0, "base_amount": "100.00", "vat_amount": "7.00", "total_amount": "107.00",
+            "lines": [{"acc": "11-02-01-00", "side": "D", "amount": "107.00", "desc": "ลูกหนี้"},
+                      {"acc": "41-01-00-00", "side": "C", "amount": "100.00", "desc": "รายได้"},
+                      {"acc": "11-05-04-02", "side": "C", "amount": "7.00", "desc": "ภาษีขาย"}],
+            "items_status": "ok", "items_account": "41-01-00-00",
+        }
+        before = _rows(self.acct, "STMAS")
+        for line in ({"item_choice": "code", "code": "GONE"}, {"item_choice": "name"}):
+            with self.subTest(line=line):
+                item = {"name": "ค่าบริการพิเศษ", "qty": "1", "unit_price": "100", "amount": "100.00", "unit": "ครั้ง",
+                        "item_mode": "non_stock_item", **line}
+                ready = self._prepare({**payload, "items": [item]})
+                self.assertFalse(ready.ok)
+                self.assertEqual(ready.error_code, product_master.ERR_SERVICE_ITEM_NOT_FOUND)
+                self.assertEqual(_rows(self.acct, "STMAS"), before)
+
     def test_unknown_document_type_is_left_alone(self):
         payload = {"doctype": "JU", "items": []}
         ready = self._prepare(payload)
