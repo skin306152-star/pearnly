@@ -1001,7 +1001,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:cowork:message:file"
-where = "LINE 里给 Cowork 发 PDF 文件"
+where = "LINE 里给 Cowork 发 PDF 文件；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
 parts = ["line", "ocr"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_document_after_choices_is_queued_as_the_bound_user"]
 group = "line.message.file"
@@ -1013,7 +1013,7 @@ channel = "line"
 ends = ["mobile"]
 kind = "line-message"
 anchor = "line:cowork:message:image"
-where = "LINE 里给 Cowork 发票据照片"
+where = "LINE 里给 Cowork 发票据照片；识别超过 55 秒先回「录入中」+【查看结果】（a=line_outbox，共用待取箱，12-18 不推送），点了才出卡 / 题，结果也在本人下一次任何动作的回话前面补上；要等电脑读科目表 / 主档时回「正在读取…」+【继续】，读完不自己发，点了接着问"
 parts = ["line", "ocr"]
 tests = ["unit:tests/test_cowork_line_intake.py::test_document_after_choices_is_queued_as_the_bound_user", "unit:tests/test_cowork_line_intake.py::test_document_before_choices_asks_for_the_menu"]
 group = "line.message.image"

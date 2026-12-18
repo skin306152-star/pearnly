@@ -222,9 +222,10 @@ def claim(key, line_user_id="") -> str:
     return str((found or {}).get("token") or "")
 
 
-def deliver(key, line_user_id, messages, reply_token="") -> bool:
+def deliver(key, line_user_id, messages, reply_token="", *, lasting=True) -> bool:
     """结果到了（12-18 触发式）：还在等就用那次的回复令牌回（:func:`claim`）；兜底已回过、没在等的进本人的待取箱（`line_ui.outbox`），
-    不推送。这次回了、本人还有别的在做（几张共用一张令牌时），回话末尾带上「录入中」+【查看结果】。``reply_token``：没开始等的旧任务带来的令牌。"""
+    不推送。这次回了、本人还有别的在做（几张共用一张令牌时），回话末尾带上「录入中」+【查看结果】。``reply_token``：没开始等的旧任务带来的令牌。
+    ``lasting=False``：同一结果在网页列表里看得到（Cowork 识别），箱子里的过期规则见 `line_ui.outbox` 文件头；默认不过期。"""
     from pearnly_core.line_ui import outbox
 
     messages = [message for message in (messages or ()) if message]
@@ -236,8 +237,8 @@ def deliver(key, line_user_id, messages, reply_token="") -> bool:
             and outbox.expecting(line_user_id):
         first = first + outbox.waiting_messages()
     if token and _line().reply(token, first):
-        return outbox.hold(line_user_id, rest) if rest else True
-    return outbox.hold(line_user_id, messages)
+        return outbox.hold(line_user_id, rest, lasting=lasting) if rest else True
+    return outbox.hold(line_user_id, messages, lasting=lasting)
 
 
 def forget(key) -> bool:
@@ -319,10 +320,11 @@ def resume_owed(key):
             if messages is None:
                 return
             if isinstance(messages, dict):
-                # 有结论、不用推（成功等，12-18）：进本人的待取箱，他下次在 LINE 里有动作时告诉
+                # 有结论、不用推（成功等，12-18）：进本人的待取箱，他下次在 LINE 里有动作时告诉。保存过的单据 / 收款在网页列表里
+                # 看得到同一结论，所以会过期（`line_ui.outbox` 文件头）
                 from pearnly_core.line_ui import outbox
 
-                done = outbox.hold(found["to"], list(messages.get("hold") or ()))
+                done = outbox.hold(found["to"], list(messages.get("hold") or ()), lasting=False)
                 return
             # 失败 / 结果不明：推送一次（登记的例外，`line.PUSH_ALLOWED`）。推不出去（网络）：欠条放回去，下次落库再推（去重键相同）
             done = not messages or bool(_line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages),

@@ -51,6 +51,9 @@ class Store:
             return rows.pop(0) if rows else None
         if name == "LLEN":
             return len(self.lists.get(key) or [])
+        if name == "LRANGE":
+            rows = self.lists.get(key) or []
+            return list(rows[args[0]:] if args[1] == -1 else rows[args[0]:args[1] + 1])
         if name == "HSET":
             self.hashes.setdefault(key, {})[args[0]] = str(args[1])
             return 1
@@ -59,6 +62,12 @@ class Store:
         if name == "HGETALL":
             return dict(self.hashes.get(key) or {})
         if name == "EXPIRE":
+            self.ttl = getattr(self, "ttl", {})
+            self.ttl[key] = args[0]
+            return 1
+        if name == "PERSIST":
+            self.ttl = getattr(self, "ttl", {})
+            self.ttl[key] = None
             return 1
         raise AssertionError(name)
 
@@ -238,6 +247,66 @@ class Sender(Base):
         self.assertEqual(outbox.view("U1"), outbox.waiting_messages())
         outbox.done("U1", "k1")
         self.assertEqual(outbox.view("U1"), [text("Nothing to show")])
+
+
+class Keeping(Base):
+    """主会话 12-18：别处看不到的结果不设过期、不悄悄丢；网页列表里看得到的才过期（`line_ui.outbox` 文件头）。"""
+
+    def later(self, seconds):
+        now = outbox.time.time()
+        return patch.object(outbox.time, "time", return_value=now + seconds)
+
+    def ttl(self, user="U1"):
+        return getattr(self.store, "ttl", {}).get("site|" + outbox._BOX + user, "unset")
+
+    def test_a_result_seen_nowhere_else_does_not_expire(self):
+        outbox.hold("U1", [text("ERP ticket card")])
+        self.assertIsNone(self.ttl())
+        with self.later(outbox.KEEP_SECONDS * 10):
+            self.assertEqual(outbox.count("U1"), 1)
+            self.assertEqual(outbox.view("U1"), [text("ERP ticket card")])
+
+    def test_a_result_on_a_web_list_expires_after_the_keep_time(self):
+        outbox.hold("U1", [text("Cowork card")], lasting=False)
+        self.assertEqual(self.ttl(), outbox.KEEP_SECONDS)
+        with self.later(outbox.KEEP_SECONDS - 60):
+            self.assertEqual(outbox.count("U1"), 1)
+        with self.later(outbox.KEEP_SECONDS + 60):
+            self.assertEqual(outbox.count("U1"), 0)
+            self.assertEqual(outbox.view("U1"), [text("Nothing to show")])
+
+    def test_one_lasting_entry_keeps_the_whole_box_and_expired_ones_are_skipped(self):
+        outbox.hold("U1", [text("Cowork card")], lasting=False)
+        outbox.hold("U1", [text("ERP ticket card")])
+        self.assertIsNone(self.ttl())
+        with self.later(outbox.KEEP_SECONDS + 60):
+            self.assertEqual(outbox.count("U1"), 1)
+            with line.batch("U1", "tok"):
+                line.reply("tok", [text("menu", buttons=True)])
+        self.assertEqual(self.replies, [("tok", [text("ERP ticket card"), text("menu", buttons=True)])])
+
+    def test_the_rest_of_a_page_keeps_its_own_expiry(self):
+        outbox.hold("U1", [text(f"part {index}") for index in range(6)], lasting=False)
+        page = outbox.view("U1")
+        self.assertEqual(page[-1]["quickReply"]["items"][0]["action"]["data"], "a=line_outbox&n=1")
+        (row,) = self.store.lists["site|" + outbox._BOX + "U1"]
+        self.assertIsNotNone(json.loads(row)["until"])
+
+    def test_erp_webhook_replies_take_the_outbox_first_like_cowork_and_dms(self):
+        """主会话 12-18 决定 ①：ERP 的 webhook 也经共用合并发送块，任何要回话的动作先放出待取箱（同 Cowork、DMS）。"""
+        try:
+            from pearnly_erp_portal.integrations import handlers, line_out
+        except ImportError as exc:  # 裸 python3 没有 ERP 依赖：候选检查在镜像里跑
+            self.skipTest(str(exc))
+        outbox.hold("U1", [text("ERP ticket card")])
+        event = {"type": "message", "replyToken": "tok", "source": {"userId": "U1"}, "message": {"type": "text", "text": "x"}}
+        with patch.object(handlers.line, "user_language", return_value="th"), \
+                patch.object(handlers.line_menu, "ensure"), patch.object(handlers.intake, "channel_language", return_value="th"), \
+                patch.object(line_out, "_with_question", side_effect=lambda user, messages: list(messages)), \
+                patch.object(handlers, "_handle", side_effect=lambda event: line_out.reply("tok", [text("menu", buttons=True)])):
+            handlers.handle(event)
+        self.assertEqual(self.replies, [("tok", [text("ERP ticket card"), text("menu", buttons=True)])])
+        self.assertEqual(self.box(), [])
 
 
 class AfterChanges(Base):

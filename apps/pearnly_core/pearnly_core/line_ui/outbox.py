@@ -4,11 +4,21 @@ ERP、Cowork、DMS 都经 `pearnly_core.line` 的发送出口落到这里，产�
 为什么（用户 12-18）：「按不产生额度做，就是尽量做成触发式」——系统不再自己回头找人（推送计费），结果没赶上回复令牌（约 1 分钟、只能用
 一次）就等人来取。例外只有 `pearnly_core.line.PUSH_ALLOWED` 登记的两类（保存后结论晚到的失败 / 结果不明、DMS 订车回执）。
 
-- **存哪、存多久**：不淘汰的 Redis（`execution.state`，键按站点加前缀），一个 LINE 用户一份，按到达先后排，留 :data:`KEEP_SECONDS`
-  （7 天，同 `line_ui.receipt` 欠条的期限；每放进一条重新计时）。过期没取走的不再回 LINE；结果本身都还在网页上（单据、收单记录、
-  收款列表照常有这一条），不是丢了，是只能在网页上看。
+- **存哪、存多久**（主会话 12-18：别处看不到的结果不许悄悄过期）：不淘汰的 Redis（`execution.state`，键按站点加前缀），一个 LINE
+  用户一份，按到达先后排。每条单独定期限：
+  - **默认不过期**（``lasting=True``）：留到被取走（下次有动作时补在回话前面 / 点【查看结果】）或作废（换绑 / 解绑），例如 ERP 识别完
+    还没保存的 LINE 收单（没有网页列表，只能从卡片打开；识别已扣费）、收款下一步、DMS 慢动作的结果、令牌被拒 / 不确定送达时的回话。
+  - **网页列表里看得到同一结果的才过期**（``lasting=False``）：:data:`KEEP_SECONDS`（7 天，同 `line_ui.receipt` 欠条）。只有
+    Cowork 识别的结果（识别出的票与网页上传同一条链、在网页录入列表里；识别不成 / 看不出发票 / 额度不足 / 排队满的回话是「请重发」，
+    没有要人处理的结果）
+    与保存后的结论（单据已在采购 / 销售 / 收款列表）。过期没取走的不再回 LINE，网页上照样有这一条。
+  - 整份的 Redis 期限跟着最长的那条：有一条不过期的整份就不过期（PERSIST），全是会过期的整份 :data:`KEEP_SECONDS` 后自己清掉；
+    已过期的条放出 / 计数时跳过。
+  - **不设条数上限**：每一条都对应本人自己的一次动作（发一张票、点一次保存），条数由本人的动作量决定，不会被别人或系统灌满；
+    下次有动作就补出最多 5 条、点【查看结果】按页全放出（每页「还有 N 张」+【继续】）。设上限就得丢旧的或拒新的，两样都违背「不悄悄丢」。
 - **什么时候放出**：本人下一次在 LINE 里有动作（发消息、点任何按钮、点菜单）：
-  1. 那次反应本来就要回话时，回话前面按先后补上放得下的几整条（:func:`take`；一次回复最多 5 条，回话本身排最后，它的按钮才看得见；
+  1. 那次反应本来就要回话时，回话前面按先后补上放得下的几整条（:func:`take`，`pearnly_core.line.batch` 退出时补；ERP、Cowork、DMS
+     的 webhook 都整段在 ``line.batch`` 里，三产品放出时机一致，主会话 12-18；一次回复最多 5 条，回话本身排最后，它的按钮才看得见；
      以按钮收尾的一条——题、【继续】——不补在前面，留给 2）；
   2. 点【查看结果】（:func:`button`，``a=line_outbox``，共用层在产品之前接，`pearnly_core.line._dispatch`）：按先后翻页放出
      （`line_ui.more.fill`，一次放不下末尾「还有 N 张」+【继续】）；箱子空、还有在做的（:func:`expect` 登记的）回「录入中」+【查看结果】；
@@ -26,7 +36,7 @@ from frappe import _
 
 logger = logging.getLogger(__name__)
 
-KEEP_SECONDS = 7 * 86400  # 待取箱留多久（同 `line_ui.receipt.OWED_SECONDS`）
+KEEP_SECONDS = 7 * 86400  # 会过期的那几类留多久（``lasting=False``，网页列表里看得到；同 `line_ui.receipt.OWED_SECONDS`）
 EXPECT_SECONDS = 30 * 60  # 「在做」的登记最多留多久（识别、取图都在这之内；过了就当做完了）
 ACTION = "line_outbox"  # 【查看结果】的 postback 动作（共用层接，``a=line_outbox``）
 _BOX = "pearnly:line:outbox:"
@@ -57,8 +67,31 @@ def _acting() -> str:
     return "" if user in ("", "Guest", "Administrator") else user
 
 
-def hold(line_user_id, messages) -> bool:
-    """存进本人的待取箱（按到达先后）。记不下回 False。"""
+def _entry(raw):
+    try:
+        return json.loads(raw.decode() if isinstance(raw, bytes) else raw)
+    except ValueError:
+        return None
+
+
+def _live(entry, now) -> bool:
+    """这条还算不算数：不过期的（``until`` 为空）一直算；会过期的到点作废。"""
+    until = (entry or {}).get("until")
+    return entry is not None and (until is None or float(until) > now)
+
+
+def _settle(client, full) -> None:
+    """整份的 Redis 期限跟着最长的那条：有不过期的就整份不过期，全是会过期的就 :data:`KEEP_SECONDS` 后清掉。"""
+    rows = client.execute_command("LRANGE", full, 0, -1) or ()
+    if any((_entry(raw) or {}).get("until", 0) is None for raw in rows):
+        client.execute_command("PERSIST", full)
+    else:
+        client.execute_command("EXPIRE", full, KEEP_SECONDS)
+
+
+def hold(line_user_id, messages, *, lasting=True) -> bool:
+    """存进本人的待取箱（按到达先后）。``lasting=False``：同一结果在网页列表里看得到，:data:`KEEP_SECONDS` 后没取走就不再回 LINE；
+    默认不过期（见文件头）。记不下回 False。"""
     messages = [message for message in (messages or ()) if message]
     if not line_user_id:
         return False
@@ -67,9 +100,11 @@ def hold(line_user_id, messages) -> bool:
     try:
         client = _store()
         full = client.make_key(_BOX + line_user_id)
-        client.execute_command("RPUSH", full, json.dumps({"messages": messages, "by": _acting(),
-                                                          "at": time.time()}, ensure_ascii=False, default=str))
-        client.execute_command("EXPIRE", full, KEEP_SECONDS)
+        now = time.time()
+        client.execute_command("RPUSH", full, json.dumps({"messages": messages, "by": _acting(), "at": now,
+                                                          "until": None if lasting else now + KEEP_SECONDS},
+                                                         ensure_ascii=False, default=str))
+        _settle(client, full)
         return True
     except Exception:  # noqa: BLE001
         logger.warning("[line outbox] could not hold", exc_info=True)
@@ -77,18 +112,18 @@ def hold(line_user_id, messages) -> bool:
 
 
 def _pop(line_user_id):
-    """取出最早的一条（绑定已换的作废、接着取下一条）。没有回 None。"""
+    """取出最早的一条（已过期的、绑定已换的作废，接着取下一条）。没有回 None。"""
     client = _store()
     full = client.make_key(_BOX + line_user_id)
     account = None
+    now = time.time()
     while True:
         raw = client.execute_command("LPOP", full)
         if raw is None:
             return None
-        try:
-            entry = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
-        except ValueError:
-            continue
+        entry = _entry(raw)
+        if not _live(entry, now):
+            continue  # 会过期的到点了：网页列表里有同一结果
         if account is None:
             account = _account(line_user_id)  # loop-query: 只在取到第一条时查一次本人绑定
         if entry.get("by") and entry["by"] != account:
@@ -100,15 +135,18 @@ def _push_back(line_user_id, entry) -> None:
     client = _store()
     full = client.make_key(_BOX + line_user_id)
     client.execute_command("LPUSH", full, json.dumps(entry, ensure_ascii=False, default=str))
-    client.execute_command("EXPIRE", full, KEEP_SECONDS)
+    _settle(client, full)
 
 
 def count(line_user_id) -> int:
+    """还没取走、没过期的条数（翻页「还有 N 张」用）。"""
     try:
         client = _store()
-        return int(client.execute_command("LLEN", client.make_key(_BOX + line_user_id)) or 0)
+        rows = client.execute_command("LRANGE", client.make_key(_BOX + line_user_id), 0, -1) or ()
     except Exception:  # noqa: BLE001
         return 0
+    now = time.time()
+    return sum(1 for raw in rows if _live(_entry(raw), now))
 
 
 def _ends_with_buttons(messages) -> bool:
@@ -194,10 +232,12 @@ def view(line_user_id) -> list:
     """点了【查看结果】（或它翻页的【继续】）：按先后翻页放出待取箱；空了还有在做的回「录入中」+【查看结果】，都没有回「没有可显示的内容」。"""
     from pearnly_core.line_ui import more
 
-    shown = []
+    shown, last = [], {}
 
     def start_next():
         entry = _pop(line_user_id)
+        last.clear()
+        last.update(entry or {})
         shown[:] = list((entry or {}).get("messages") or ())
         return list(shown)
 
@@ -205,7 +245,7 @@ def view(line_user_id) -> list:
         page, carry = more.fill([], start_next, lambda: _ends_with_buttons(shown),
                                 lambda: count(line_user_id), lambda n: f"a={ACTION}&n={n}")
         if carry:
-            _push_back(line_user_id, {"messages": carry, "by": _account(line_user_id), "at": time.time()})
+            _push_back(line_user_id, {**last, "messages": carry})  # 放不下的那条余下部分：期限、操作账号照原条
     except Exception:  # noqa: BLE001
         logger.warning("[line outbox] could not view", exc_info=True)
         page = []

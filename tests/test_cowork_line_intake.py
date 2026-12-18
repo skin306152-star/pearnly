@@ -1197,7 +1197,7 @@ class LineAnnounceTest(unittest.TestCase):
                     {"type": "flex", "card": name} for name in records]), \
                 mock.patch("pearnly_cowork.line.ask.arrive", side_effect=arrive or (lambda user, records, pending: [
                     {"type": "text", "text": "question"}])) as asked, \
-                mock.patch("pearnly_core.line_ui.receipt.deliver", side_effect=lambda key, to, messages, token="": sent.append(
+                mock.patch("pearnly_core.line_ui.receipt.deliver", side_effect=lambda key, to, messages, token="", lasting=True: sent.append(
                     (to, messages, token))):  # 12-18：结果经等结果回执回（还在等用令牌回，兜底回过进待取箱）
             intake.announce("CWS-1", "saved", ["H1"])
             intake.announce("CWS-1", "saved", ["H1"])  # 只通知一次
