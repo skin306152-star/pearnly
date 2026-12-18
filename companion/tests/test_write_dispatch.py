@@ -373,3 +373,22 @@ def test_a_long_operator_task_keeps_the_watchdog_from_restarting_the_poll_thread
     task = SimpleNamespace(id="T-11", invoice_no="INV", payload={"entry_mode": "operator"}, attended=True)
     assert pw.handle_task(_cfg(profile_id="P1"), _AckQueue(), task, "zh", write=write) is None
     assert stalls and stalls[0] < 1.6  # 录单期间照常盖时标（直写的单不变）
+
+
+def test_a_local_default_department_is_not_used_when_the_batch_chose_none(monkeypatch):
+    """本机旧配置 ``default_depcod`` 不再读（12-18）：这一批没选部门 → 直写不带部门，交给单据簿默认（同代录不碰部门格）。"""
+    from companion import dbf_writer
+    from companion.write_result import DbfWriteResult
+
+    seen = []
+    monkeypatch.setattr(dbf_writer, "write_purchase",
+                        lambda payload, account_dir, **kw: seen.append(kw.get("depcod")) or DbfWriteResult(True, docnum="RR-1"))
+    found = SimpleNamespace(account_dir="S:\\2569\\ACME", account_set="S:\\2569\\ACME", account_company="",
+                            has_selection=lambda: True)
+    monkeypatch.setattr(worker, "_task_settings", lambda cfg, p: found)
+    monkeypatch.setattr(device_facts, "file_uid", lambda path, api=None: "0c9a53f6-0000000000000005")
+    cfg = SimpleNamespace(default_depcod="SUTI", ui_lang="en")
+    for index, (payload, want) in enumerate((({}, ""), ({"depcod": "02"}, "02"))):
+        worker._handle_dbf_task(cfg, _Queue(), SimpleNamespace(id=f"T-9{index}", payload={"direction": "purchase", **payload},
+                                                                invoice_no="X"))
+        assert seen[-1] == want

@@ -24,10 +24,12 @@
 - 码不在部门主档：查找框按「ยกเลิก」关、停下，新原因码 `department_missing`（服务端 `express_operator.contracts.REASONS`、CC 桌面版契约、
   `stop_exits`（问：重选这一批的部门）、`choice_points.REASON_ALIASES`、四语说法「Express 中没有此部门」同批登记）。
 
-## 与直写的一处不一致（报主会话定，未改）
+## 与直写的一处不一致（主会话 12-18 定：直写不再认本机默认部门）
 
-「没选」时直写先取**本机配置的默认部门**（`worker._local_department(cfg.default_depcod)`），没有才取单据簿默认；代录只能是 Express 单据簿默认。
-本机配置了默认部门的电脑上，同一张票直写与代录部门会不同。
+原来「没选」时直写先取**本机配置的默认部门**（`worker._local_department(cfg.default_depcod)`），没有才取单据簿默认；代录只能是 Express 单据簿默认。
+这个本机配置项是 1.1.77 搬仓前留下的，没有界面能设、服务端不收。改为直写只认载荷：没选 = 交给单据簿默认，与代录一致（`_local_department` 删掉，
+配置字段留着不读）。**行为变化**：极少数手工改过本机配置的电脑，没选部门的单不再带那台电脑的默认部门。测试
+`companion/tests/test_write_dispatch.py::test_a_local_default_department_is_not_used_when_the_batch_chose_none`。
 
 ## 测试
 

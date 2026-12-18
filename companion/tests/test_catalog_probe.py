@@ -333,17 +333,11 @@ def test_a_group_without_a_cost_of_sales_account_is_reported_unfit(chart):
     assert all(not c["fit"] for c in reported[first_unfit:])
 
 
-def test_a_local_default_department_not_in_the_department_table_counts_as_not_set(acct):
-    """11-22：本机配置的默认部门（载荷没带部门时用）不在这份账套的部门表里 → 当没设、不带部门；在表里照用。"""
-    from companion import worker
-
+def test_has_department_reads_only_the_department_table(acct):
+    """部门码在不在这份账套的部门表（ISTAB TABTYP 50）。12-18 起直写不再读本机默认部门（`worker` 只认载荷），这里只守读表本身。"""
     _add(acct, "ISTAB", TABTYP="50", TYPCOD="SUTI", TYPDES="แผนก")
     _add(acct, "ISTAB", TABTYP="21", TYPCOD="GONE", TYPDES="คลัง")  # 同码的仓不算部门
     assert CP.has_department(acct, "SUTI") is True and CP.has_department(acct, "GONE") is False
-    assert worker._local_department("SUTI", acct) == "SUTI"
-    assert worker._local_department("GONE", acct) == ""
-    assert worker._local_department("", acct) == ""
-    assert worker._local_department("SUTI", acct / "missing") == "SUTI"  # 读不了部门表：照旧
 
 
 def test_the_write_check_is_the_reported_fit_for_every_group(chart, monkeypatch):
