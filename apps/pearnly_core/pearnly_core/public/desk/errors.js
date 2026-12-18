@@ -47,8 +47,27 @@
 		budget -= 1;
 		post(JSON.stringify({ ...payload, route: location.pathname }), true);
 	};
+	// 页面正在离开（换页、关标签、刷新）：浏览器打断还在路上的请求，fetch 抛 TypeError（Chrome「Failed to fetch」、
+	// Safari「Load failed」、Firefox「NetworkError when attempting to fetch resource.」）。这不是页面的错，不回传（12-18：
+	// 流程 cowork.mrerp-login 换页时取工具名被打断，记进 Error Log，让 Flows 随机变红；线上用户切页也会留下同样的假记录）。
+	// 只认「已开始离开」之后的这一类：离开前的同样报错照常回传。beforeunload 之后页面没走（离开被取消）3 秒后恢复；
+	// 从往返缓存回来（pageshow persisted）也恢复。
+	let leaving = false;
+	let staying = null;
+	const leave = (event) => {
+		leaving = true;
+		clearTimeout(staying);
+		staying = event && event.type === "beforeunload" ? setTimeout(() => { leaving = false; }, 3000) : null;
+	};
+	window.addEventListener("beforeunload", leave);
+	window.addEventListener("pagehide", leave);
+	window.addEventListener("pageshow", (event) => {
+		if (event && event.persisted) leaving = false;
+	});
+	const interrupted = (error) => leaving && error && error.name === "TypeError"
+		&& /failed to fetch|load failed|networkerror/i.test(String(error.message || ""));
 	window.pearnlyReportError = (error, kind) => {
-		if (!(error instanceof Error)) return;
+		if (!(error instanceof Error) || interrupted(error)) return;
 		send({ kind: String(kind || "error"), message: String(error.message || ""), source: "", line: 0, column: 0, stack: String(error.stack || "") });
 	};
 	// 统一出错回传（吞错闸门，主会话 10-28）：代码里接住的错误一律交这里。请求被站点拒收 / 网络失败（带状态码、`exc_type`、
@@ -79,7 +98,7 @@
 		const reason = event && event.reason;
 		// 只收脚本自己抛的 Error（带堆栈）：frappe.call 失败（框架已提示、服务端已记）、框架拿字符串当流程控制的拒绝
 		// （如报表缺必填筛选时的 "Filter missing"）都不算
-		if (!(reason instanceof Error) || !reason.stack) return;
+		if (!(reason instanceof Error) || !reason.stack || interrupted(reason)) return;
 		send({
 			kind: "rejection",
 			message: String((reason && reason.message) || reason || ""),

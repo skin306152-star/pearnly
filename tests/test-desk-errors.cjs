@@ -33,6 +33,32 @@ spaWindow.pearnlyReportError(new Error('render failed'), 'react');
 assert.equal(spaPosts.length, 1);
 assert.equal(spaPosts[0].options.headers['X-Frappe-CSRF-Token'], 'spa');
 assert.deepEqual([spaPosts[0].body.kind, spaPosts[0].body.message, spaPosts[0].body.route], ['react', 'render failed', '/pearnly-app/dms/editor']);
+// 页面正在离开（换页、关标签）时被打断的 fetch（TypeError: Failed to fetch / Load failed / NetworkError）不回传；
+// 离开前的同一类照常回传，离开后别的报错也照常回传；离开被取消（beforeunload 后 3 秒页面还在）、从往返缓存回来后恢复（12-18）
+const leavePosts = [], leaveOn = {}, leaveTimers = [], leaveWindow = { addEventListener: (name, fn) => { leaveOn[name] = fn; }, csrf_token: 't' };
+vm.runInNewContext(source, { window: leaveWindow, Error, location: { pathname: '/assistant' },
+  setTimeout: fn => { leaveTimers.push(fn); return leaveTimers.length; }, clearTimeout: () => {},
+  fetch: (url, options) => { leavePosts.push(JSON.parse(options.body)); return Promise.resolve({ status: 200 }); } });
+const lost = (message) => new TypeError(message);
+const sentMessages = () => leavePosts.map(b => b.message);
+leaveWindow.pearnlyCaught(lost('Failed to fetch'), 'tool-labels');                  // 还没离开：真错误，照报
+assert.deepEqual(sentMessages(), ['Failed to fetch']);
+leaveOn.pagehide({ type: 'pagehide', persisted: false });
+leaveWindow.pearnlyCaught(lost('Load failed'), 'tool-labels');                       // 离开后 Safari 的说法：不报
+leaveWindow.pearnlyCaught(lost('NetworkError when attempting to fetch resource.'), 'x'); // Firefox：不报
+leaveOn.unhandledrejection({ reason: lost('Failed to fetch.') });                     // 没接住的同一类：不报
+leaveWindow.pearnlyCaught(lost('p.scan is not a function'), 'scan');                 // 离开后别的 TypeError：照报
+leaveWindow.pearnlyCaught(new Error('Failed to fetch the catalog'), 'not-a-typeerror');          // 不是 TypeError：照报
+assert.deepEqual(sentMessages(), ['Failed to fetch', 'p.scan is not a function', 'Failed to fetch the catalog']);
+leaveOn.pageshow({ persisted: true });                                               // 从往返缓存回来：恢复
+leaveWindow.pearnlyCaught(lost('Load failed'), 'tool-labels');
+assert.equal(sentMessages().at(-1), 'Load failed');
+leaveOn.beforeunload({ type: 'beforeunload' });
+leaveWindow.pearnlyCaught(lost('NetworkError when attempting to fetch resource.'), 'x');
+assert.equal(leavePosts.length, 4, 'leaving: not sent');
+leaveTimers.at(-1)();                                                                // 3 秒后页面还在：离开被取消，恢复
+leaveWindow.pearnlyCaught(lost('NetworkError when attempting to fetch resource.'), 'x');
+assert.equal(sentMessages().at(-1), 'NetworkError when attempting to fetch resource.');
 // 登录会话、页面还没拿到令牌：服务端 CSRF 拒绝（400）→ 留着，页面拿到令牌后补发一次
 const retryPosts = [], timers = [], retryWindow = { addEventListener() {} };
 vm.runInNewContext(source, { window: retryWindow, Error, location: { pathname: '/stocktake' },
