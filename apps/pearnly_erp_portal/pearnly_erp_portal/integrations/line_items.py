@@ -657,12 +657,15 @@ def search(line_user_id, user, text, reply_token) -> bool:
 
 
 def _product_list(doc):
-    """点「选已有物料」时：这家公司可用的物料前 13 件（同打字找的查询 `api_choices`，空词 = 全部，服务端带上限）→ ``[(物料, 编码 名称)]``。"""
-    from pearnly_erp_portal.masters.selection import api_choices
+    """点「选已有物料」时：这张票的公司可用的启用物料前 13 件（判多少用，服务端带上限）→ ``[(物料, 编码 名称)]``。范围同打字找
+    （`masters.selection.api_choices`：启用的、这家 Express 同步来的与本地档，别家同步来的不列），公司按这张票定、不读当前账号的公司
+    （出题也会在后台重出，`current`）。"""
+    from pearnly_erp_portal.masters import access as master_access
 
-    rows = api_choices("product", doc.direction, txt="", company=doc.company)
-    return [(row.name, " ".join(part for part in (row.get("code"), row.get("product_name")) if part))
-            for row in rows][:pick.LIMIT + 1]
+    rows = frappe.get_all("ERP Product", filters={"is_active": 1, master_access.OWNER: ["in", [doc.company, ""]]},
+                          fields=["name", "code", "product_name"], order_by="product_name asc, name asc",
+                          limit_page_length=pick.LIMIT + 1)
+    return [(row.name, " ".join(part for part in (row.get("code"), row.get("product_name")) if part)) for row in rows]
 
 
 def _products(doc, text):
