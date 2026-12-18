@@ -94,7 +94,10 @@ export type GuideUploads = {
 export type GuideDocResult = {
   /** 整次没办成的原因句（写入计划没建成时服务端给，`guide.reasons`） */
   status: string; wait?: boolean; reason_text?: string;
+  /** 直写写入后有停在要人选的（行上 choose）：页面随即调 guide_reask，这张卡原地转回出题（车 2，12-18） */
+  reask?: boolean;
   rows: { doc_id: string; status: "entered" | "queued" | "held" | "failed" | string; docnum?: string; reason?: string; reason_text?: string;
+    /** 写入时停在要人选（Cowork 推送回要选、ERP 后台准备停下）：这张卡转回出题问它 */ choose?: boolean;
     /** 没有原因句时的码（如 POS 日汇总票还没推过：not_pushed），按月结台账的已有词条显示 */ reason_code?: string;
     /** 待定：结果行要带单据自己的号（票面 doc_no），没带时显示 doc_id */ doc_no?: string;
     /** 排队中而要人处理才会写（电脑离线…）：服务端带 false，这一行不转圈（12-04） */ wait?: boolean }[];
@@ -155,6 +158,8 @@ export type GuideTransport = {
   restore?: (run: string, version: number) => Promise<GuideView>;
   /** 没点业务交的票按票面方向改投（view.reroute 时调） */
   reroute?: (run: string) => Promise<GuideView>;
+  /** 直写写入后有要选的：这张卡转回出题（view.result.reask 时调，车 2） */
+  reask?: (run: string, version: number) => Promise<GuideView>;
   search: (run: string, key: string, txt: string, start: number) => Promise<GuidePage>;
   /** 交文件那一题：本对话已交的文件、当场添加（传进本对话） */
   files: (sessionId: string) => GuideFiles;
@@ -179,6 +184,7 @@ const real: GuideTransport = {
   cancel: (run, reject) => post<GuideView>("guide_cancel", { run_name: run, ...(reject ? { reject: 1 } : {}) }),
   restore: (run, version) => post<GuideView>("guide_restore", { run_name: run, version }),
   reroute: (run) => post<GuideView>("guide_reroute", { run_name: run }),
+  reask: (run, version) => post<GuideView>("guide_reask", { run_name: run, version }),
   search: (run, key, txt, start) =>
     get<GuidePage>("guide_search", { run_name: run, key, txt, start, page_length: SEARCH_PAGE }),
   files: (sessionId) => ({
@@ -203,6 +209,7 @@ export const cancelGuide = (run: string, reject?: boolean) => transport.cancel(r
 /** 被拒绝结束的卡上点「撤回」：那几张票回到待录。替身没有时照旧取卡。 */
 export const restoreGuide = (run: string, version: number) => (transport.restore ? transport.restore(run, version) : transport.view(run));
 export const rerouteGuide = (run: string) => (transport.reroute ? transport.reroute(run) : transport.view(run));
+export const reaskGuide = (run: string, version: number) => (transport.reask ? transport.reask(run, version) : transport.view(run));
 export const guideFiles = (sessionId: string | null): GuideFiles | null => (sessionId ? transport.files(sessionId) : null);
 export const searchGuide = (run: string, key: string, txt: string, start = 0) => transport.search(run, key, txt, start);
 
