@@ -18,7 +18,7 @@ def test_missing_version_defaults_to_v1_supported():
 
 
 def test_future_version_rejected():
-    assert check_payload_version({"payload_version": 26}) == ERR_PAYLOAD_VERSION
+    assert check_payload_version({"payload_version": 27}) == ERR_PAYLOAD_VERSION
 
 
 def test_supported_set_is_v1_to_v12_today():
@@ -44,9 +44,9 @@ def test_supported_set_is_v1_to_v12_today():
     # v20(2026-11-11):收款单 RE(direction = receipt,收款员录的收款,dbf_receipt)
     # v22(2026-11-18):库存单选簿 `book`(出库按用途 OU / ZZ / XS / PD、调增 JU / PI;库存四入口与原生一致)
     # v24(2026-12-15):进项 / 销项 `depcod_none`(Cowork 按批预选部门选了「不记部门」:明确不记、不取单据簿默认)
-    # v25(2026-12-18):销售服务行 `item_choice`(code / name / new:人选的已有物料按码写、同名那件找不到停、人选新建才建,dbf_detail.chosen_service_item)
-    assert SUPPORTED_PAYLOAD_VERSIONS == frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25})
-    assert check_payload_version({"payload_version": 25}) is None
+    # v26(2026-12-18,25 归允许负库存):销售服务行 `item_choice`(code / name / new:人选的已有物料按码写、同名那件找不到停、人选新建才建,dbf_detail.chosen_service_item)
+    assert SUPPORTED_PAYLOAD_VERSIONS == frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26})
+    assert check_payload_version({"payload_version": 26}) is None
     assert check_payload_version({"payload_version": 21}) is None  # 11-12 引导录入
     assert check_payload_version({"payload_version": 22}) is None
     assert check_payload_version({"payload_version": 16}) is None

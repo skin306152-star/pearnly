@@ -457,7 +457,7 @@ def test_the_assemblers_match_the_targets_the_heartbeat_reports():
     assert payload_contract.MIXED_LINES_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS
     assert payload_contract.STOCK_BOOK_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS
     assert payload_contract.RECEIPT_OFFSETS_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS
-    assert payload_contract.SERVICE_CHOICE_PAYLOAD_VERSION == max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS)  # 12-18 起最高是「销售服务行人定物料」25
+    assert payload_contract.SERVICE_CHOICE_PAYLOAD_VERSION == max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS)  # 12-18 起最高是「销售服务行人定物料」26（25 是允许负库存）
     assert K.target_of({}) == K.target_of({"operator": {"batch": {}}}) == "express"
     assert K.target_of(mrerp_payload()) == "mrerp"
 

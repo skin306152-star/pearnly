@@ -1111,7 +1111,7 @@ class Release1122Edges(unittest.TestCase):
         self.assertIn("offsets=False", snapshot)  # 够得到的都旧时退回不带的那种
 
     def test_the_service_item_choice_is_one_key_and_one_version_on_both_sides(self):
-        """销售服务行「人怎么定的物料」（12-18「非库存行对不上改出题」）：``item_choice`` 三个值两端同一组、盖 25 两端同号、CC 桌面版收；
+        """销售服务行「人怎么定的物料」（12-18「非库存行对不上改出题」）：``item_choice`` 三个值两端同一组、盖 26 两端同号、CC 桌面版收；
         桌面版人没选新建就不按名建（``chosen_service_item``），人选的码不在了回 SERVICE_ITEM_NOT_FOUND（不重试、要人重选）。"""
         server = number_constants(RULES / "common.py", ("SERVICE_CHOICE_PAYLOAD_VERSION", "SERVICE_CHOICES"))
         self.assertEqual(_literal(COMPANION / "payload_contract.py", "SERVICE_CHOICE_PAYLOAD_VERSION"),

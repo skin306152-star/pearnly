@@ -62,10 +62,10 @@ from typing import Optional
 # 23：收款单 RE 带抵减单（``offsets``：减项 RECTYP 5 / 定金 RECTYP 0，从合计里扣；净额 0 的不写凭证；评估
 # docs/work/2026-11-28-credit-note-assessment.md）。旧版不认 ``offsets``（会只写发票、按发票合计写，金额与原生不符），所以带了它的
 # 收款载荷盖 23，旧版诚实拒收；不带抵减单的收款照旧 20。抵减大于发票（净额 < 0）只退现金（``cash`` 为负，原生 RE0000034）。
-# 25：销售服务行带「人怎么定的物料」（``item_choice``：``code`` 选了已有的、码在 ``code``；``name`` 账套里同名那件；``new`` 选了新建；
-# 12-18 用户定「非库存行对不上改出题」，dbf_detail.chosen_service_item）。旧版不认、照名找不到就按票面品名新建服务品，所以带了它的载荷盖 25，
+# 26（25 归允许负库存 ``negallow``，库存单用，分支 pearnly/allow-negative-stock-7c22d2）：销售服务行带「人怎么定的物料」（``item_choice``：``code`` 选了已有的、码在 ``code``；``name`` 账套里同名那件；``new`` 选了新建；
+# 12-18 用户定「非库存行对不上改出题」，dbf_detail.chosen_service_item）。旧版不认、照名找不到就按票面品名新建服务品，所以带了它的销售载荷盖 26，
 # 旧版诚实拒收；不带的照旧按名找 / 建。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25})
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -76,7 +76,7 @@ STOCK_BOOK_PAYLOAD_VERSION = 22
 RECEIPT_OFFSETS_PAYLOAD_VERSION = 23
 # 24:进项 / 销项单头可带 `depcod_none`(Cowork 12-15 按批预选部门里选了「不记部门」):明确不记,不取单据簿 / 本机默认部门
 DEPARTMENT_NONE_PAYLOAD_VERSION = 24
-SERVICE_CHOICE_PAYLOAD_VERSION = 25
+SERVICE_CHOICE_PAYLOAD_VERSION = 26  # 25 是允许负库存（库存单），合入时两个号并存
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),

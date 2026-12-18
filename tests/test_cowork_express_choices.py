@@ -396,7 +396,7 @@ class SameNameSeveralItems(unittest.TestCase):
 
 class SalesServiceLineChosen(unittest.TestCase):
     """12-18 用户定「非库存行对不上改出题」：销售服务行在账套里对不上（没有同名、或同名几件）就出存货题（不预选、不给「记费用」），
-    选了已有的带码、选新建标 new、只有一件同名的标 name；CC 桌面版只按人定的写（载荷 25），不再按票面品名直接新建服务品。"""
+    选了已有的带码、选新建标 new、只有一件同名的标 name；CC 桌面版只按人定的写（载荷 26），不再按票面品名直接新建服务品。"""
 
     CATALOG = PRODUCTS + [{"code": "SRV01", "name": "ค่าติดตั้ง", "kind": "non_stock"}]
 
@@ -429,7 +429,22 @@ class SalesServiceLineChosen(unittest.TestCase):
                 self.assertIsNone(self.question(result))
                 line = self.payload(result, label)
                 self.assertEqual({k: line["items"][0].get(k) for k in want}, want)
-                self.assertEqual(line["payload_version"], 25)
+                self.assertEqual(line["payload_version"], 26)
+
+    def test_all_new_marks_every_line(self):
+        """LINE「全部新建」逐行记 NEW（`line.items` 的 all_new 对每一行各存一条）：每一条服务行都标 new，不只第一行。"""
+        labels = ("ค่าติดตั้งแอร์", "ค่าล้างแอร์")
+        items = [{"name": label, "qty": "1", "price": "300", "subtotal": "300"} for label in labels]
+        config = {**CONFIG, "reported_products": self.CATALOG}
+        first = C.resolve(sale(items=items), direction="sales", posting_kind="service", config=config, remembered={"party": {}})
+        subjects = [item["subject"] for item in first["needed"] if item["kind"] == "item"]
+        self.assertEqual(len(subjects), 2)
+        result = C.resolve(sale(items=items), direction="sales", posting_kind="service", config=config,
+                           remembered={"party": {}, "item": {subject: C.NEW for subject in subjects}})
+        payload = {"direction": "sales", "items": [{"name": label, "item_mode": "non_stock_item"} for label in labels],
+                   "payload_version": 1}
+        C.apply_to_payload(payload, result["applied"])
+        self.assertEqual([line.get("item_choice") for line in payload["items"]], ["new", "new"])
 
     def test_the_one_item_with_that_name_needs_no_question(self):
         result = self.resolve("ค่าติดตั้ง")
