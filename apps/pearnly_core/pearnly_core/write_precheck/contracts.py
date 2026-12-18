@@ -224,6 +224,10 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
     context = _context(raw.get("context"))
     if context:
         item["context"] = context
+    if raw.get("drives"):
+        # 源题（车 2，12-18）：它定了，后面才判得出别的项（ERP 收单记录的付款 / 行 / 仓、Cowork 判不出的方向）；值不能一一列成
+        # ``when``（物料是大列表、不预选）。CC 引导卡上点了它就按暂答再判一次（`assistant.guide.documents.peek`），新项就地补在同一张卡
+        item["drives"] = True
     return item
 
 
@@ -439,6 +443,8 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         chosen.setdefault("label", "")
         if not chosen["label"]:
             chosen["label"] = next((c["label"] for c in candidates if c["label"]), "")
+        if any(c.get("drives") for c in candidates):
+            chosen["drives"] = True
         if "options" not in chosen:
             options = next((c["options"] for c in candidates if c.get("options")), None)
             if options:

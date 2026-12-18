@@ -102,6 +102,8 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
         question["context"] = dict(context)
         if not item.get("title_key") and context.get("ask") in ASK_TITLES:
             question["title_key"] = f"choice.ask.{context['ask']}"
+    if item.get("drives"):
+        question["drives"] = True
     return question
 
 
