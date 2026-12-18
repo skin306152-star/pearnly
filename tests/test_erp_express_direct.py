@@ -4888,6 +4888,41 @@ class ExpressWaiting(PushModule):
             self.assertNotIn("waiting", (erp / path).read_text(encoding="utf-8"), path)
 
 
+
+class ItemOptionsListServicesWhenAsked(PushModule):
+    """ERP 选一次的存货题（`api._options`）：题上带 ``non_stock``（销售服务行 12-18、没声明过账类型的行）时库存品与非库存品都列，
+    选得到已有的服务物料；不带的照旧只列库存品。"""
+
+    def test_options(self):
+        # 这次导入带进来的模块（连同挂在上级包上的属性）与补的 frappe.utils 名字测完都拿掉：后面的用例重新导入、补自己的值，
+        # 不沿用这里绑定的 ``now``
+        before = set(sys.modules)
+
+        def drop():
+            for name in set(sys.modules) - before:
+                module = sys.modules.pop(name, None)
+                parent, _dot, child = name.rpartition(".")
+                if parent in sys.modules and getattr(sys.modules[parent], child, None) is module:
+                    delattr(sys.modules[parent], child)
+
+        self.addCleanup(drop)
+        utils = sys.modules["frappe.utils"]
+        for name, value in (("now", lambda: "2026-10-24 00:00:00"), ("flt", lambda v, *a: float(v or 0)),
+                            ("cint", lambda v: int(v or 0)), ("getdate", lambda v=None: v), ("add_days", lambda d, n: d)):
+            if not hasattr(utils, name):
+                setattr(utils, name, value)
+                self.addCleanup(delattr, utils, name)
+        sys.modules.pop("pearnly_erp_portal.express.api", None)
+        from pearnly_erp_portal.express import api
+
+        reported = {"reported_products": [{"code": "ICE01", "name": "น้ำแข็ง", "kind": "stock"},
+                                          {"code": "SRV01", "name": "ค่าติดตั้ง", "kind": "non_stock"}]}
+        with mock.patch.object(api.facts, "reported", lambda data: reported):
+            codes = lambda item: [row["code"] for row in api._options(item, {})]  # noqa: E731
+            self.assertEqual(codes({"kind": "item", "subject": "s"}), ["ICE01", C.NEW])
+            self.assertEqual(codes({"kind": "item", "subject": "s", "non_stock": True}), ["ICE01", "SRV01", C.NEW])
+
+
 if __name__ == "__main__":
     unittest.main()
 
