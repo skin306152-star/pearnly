@@ -1071,6 +1071,25 @@ def _ledger_watcher(cfg: CompanionConfig):
     return ledger_watch.for_member(str(getattr(cfg, "profile_id", "") or "") or str(getattr(cfg, "backend_url", "")))
 
 
+# 盯着的账套 ISINFO 变了（公司资料 / 6 个默认科目）→ 整套重扫一遍账套名单，下一拍把新科目随账套行报上去（12-18：原来要等每天一次的
+# 重扫，改了默认科目两产品最长 24 小时仍按旧科目写）。最多这么久触发一次：大数据根整扫要几分钟，扫的途中再触发会把这一遍作废重来
+# （`master_refresh.rescan_soon`），连着改几次设置会让名单一直扫不完；这期间漏掉的改动由每天一次的重扫兜底
+_ISINFO_RESCAN_S = 900
+
+
+def _rescan_on_settings(changes, state: dict, now: float) -> bool:
+    """这一拍报的变化里有某本账套的 ISINFO（只认明确的表名；「说不清变了什么」的 ``*`` 是重挂句柄时报的，不算）：请下一拍整套重扫。"""
+    if not any("ISINFO" in (item.get("tables") or ()) for item in changes or () if isinstance(item, dict)):
+        return False
+    if now - float(state.get("isinfo_rescan_at", 0.0) or 0.0) < _ISINFO_RESCAN_S:
+        return False
+    from . import master_refresh
+
+    master_refresh.rescan_soon()
+    state["isinfo_rescan_at"] = now
+    return True
+
+
 def _ledger_waiting(cfg: CompanionConfig, state: dict, now: float) -> bool:
     """盯着的账套有静下来的变化，且离上一拍至少 :data:`_SNAPSHOT_HEARTBEAT_MIN_S` 秒：提前报，不等每分钟那拍。"""
     if now - state.get("last_heartbeat", 0.0) < _SNAPSHOT_HEARTBEAT_MIN_S:
@@ -1236,6 +1255,7 @@ def _run_periodic(
                 **refresh_fields,
             )
             watcher.done(True)
+            _rescan_on_settings(changes, state, now)
             # 要盯哪几本（服务端按已接公司的现用账套给，本机路径）；没带 = 一本都不盯（旧服务端、没接公司）
             watcher.sync(hb.get("watch_books") if isinstance(hb, dict) else None)
             if not slim:

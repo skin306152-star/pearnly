@@ -231,3 +231,20 @@ def test_a_book_outside_its_reported_root_is_watched_on_its_own(monkeypatch):
 def test_new_watch_tables_include_chart_stock_groups_and_doc_books():
     assert {"GLACC", "ISACC"} <= lw.WATCH_TABLES and "ISRUN" not in lw.WATCH_TABLES
     assert lw.table_of(r"TEST\GLACC.DBF") == "GLACC"
+
+
+def test_a_settings_change_asks_for_one_list_rescan_at_a_time(monkeypatch):
+    """12-18：盯着的账套 ISINFO 变了（默认科目在里面）→ 请下一拍整套重扫，新科目随账套行报上去；「说不清」的 ``*``、别的表不触发；
+    一刻钟内只触发一次（扫的途中再触发会把那一遍作废）。"""
+    import src.companion.master_refresh as master_refresh
+    import src.companion.worker as worker
+
+    asked = []
+    monkeypatch.setattr(master_refresh, "rescan_soon", lambda: asked.append(1))
+    state = {}
+    assert not worker._rescan_on_settings([{"key": "k", "tables": ["*"]}, {"key": "j", "tables": ["ARMAS"]}], state, 1000.0)
+    assert worker._rescan_on_settings([{"key": "k", "tables": ["GLACC", "ISINFO"]}], state, 1000.0)
+    assert not worker._rescan_on_settings([{"key": "k", "tables": ["ISINFO"]}], state, 1000.0 + worker._ISINFO_RESCAN_S - 1)
+    assert worker._rescan_on_settings([{"key": "k", "tables": ["ISINFO"]}], state, 1000.0 + worker._ISINFO_RESCAN_S)
+    assert asked == [1, 1]
+    assert not worker._rescan_on_settings(None, state, 99999.0)
