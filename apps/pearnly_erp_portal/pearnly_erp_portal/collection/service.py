@@ -20,7 +20,7 @@ from pearnly_core.express_rules.contracts import codes
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.collection import contracts, snapshot, texts
 from pearnly_erp_portal.collection import mrerp as ledger
-from pearnly_erp_portal.express import choices, contracts as express_contracts, facts, target
+from pearnly_erp_portal.express import contracts as express_contracts, facts, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import access as master_access
 from pearnly_erp_portal.masters import labels as master_labels
@@ -226,49 +226,21 @@ def book_options(company, day=None) -> dict | None:
 
 
 def _with_short(company_row, options) -> list:
-    """可选的几本各带一个短名（按钮上用）：账套目录名（「TEST2」「TEST」）；目录名撞了再带会计年度；还撞用全名。"""
-    from pearnly_core.cc_desktop import books
+    """可选的几本各带一个短名（按钮上用）：与 LINE 采购 / 销售选账套同一份（`express.book_choice.with_short`）。"""
+    from pearnly_erp_portal.express import book_choice
 
-    tax = express_contracts.tax13(company_row.get("tax_id"))
-    known = {item["key"]: item for item in (books.for_company(tax, company_row.get("branch")) if tax else [])}
-    out = []
-    for option in options:
-        item = known.get(option["code"]) or {}
-        path = str(item.get("path") or "").rstrip("\\/")
-        out.append({**option, "short": path.replace("/", "\\").rsplit("\\", 1)[-1] or option["name"],
-                    "year": str(item.get("period_start") or "")[:4]})
-    dup = {row["short"] for row in out if [r["short"] for r in out].count(row["short"]) > 1}
-    for row in out:
-        if row["short"] in dup and row["year"]:
-            row["short"] = f"{row['short']} {row['year']}"
-    shorts = [row["short"] for row in out]
-    for row in out:
-        if shorts.count(row["short"]) > 1:
-            row["short"] = row["name"]  # 同目录名同年度（副本与真账）：用全名（名称 · 位置），按钮上由 `line_ui.labels` 取不同的那段
-    return [{key: value for key, value in row.items() if key != "year"} for row in out]
+    return book_choice.with_short(company_row, options)
 
 
 def choose_book(company, key, day=None) -> dict:
     """同期两份账套时选一份：按公司 × 会计年度记住，与 ERP 单据同一份记忆（`express.choices.ACCOUNT_SET`，网页单据上选的、
-    CC 对话的默认账套都读它）。只认这一天可选的那几本；已经定下来的那一本再选一次照回。"""
-    guard.require(WRITE)
-    row = _company(company)
-    day = str(day or nowdate())[:10]
-    if ledger.handles(company):
-        from pearnly_erp_portal.mrerp import catalog as mrerp_catalog
+    CC 对话的默认账套都读它）。只认这一天可选的那几本；已经定下来的那一本再选一次照回。判与记同 LINE 采购 / 销售选账套
+    （`express.book_choice.choose`，12-18 只留一份）；这里先核收款权限。"""
+    from pearnly_erp_portal.express import book_choice
 
-        picked = mrerp_catalog.pick(company, day)  # 同一份「同期两本选一次」记忆
-    else:
-        picked = target.pick(row, day)
-    if picked["reason"] == express_contracts.SEVERAL_BOOKS:
-        found = next((item for item in picked["options"] if item["code"] == key), None)
-        if found is None:
-            frappe.throw(_("Invalid value"))
-        choices.remember(company, choices.ACCOUNT_SET, picked["subject"], key, found["name"])
-        return {"chosen": key}
-    if not picked.get("book") or picked["book"]["key"] != key:
-        frappe.throw(_("Invalid value"))
-    return {"chosen": key}
+    guard.require(WRITE)
+    _company(company)
+    return book_choice.choose(company, key, str(day or nowdate())[:10])
 
 
 def customers(company, q="", start=0, limit=12) -> dict:
