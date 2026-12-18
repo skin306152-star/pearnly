@@ -288,6 +288,11 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
         item["search"] = PRODUCTS_ALL if kind == "item" and raw.get("non_stock") else SEARCH[kind]
         return item
     first = [_option(chosen, note)] if chosen else []
+    if kind == "account" and item["direction"] != "sales" and subject != "revenue":
+        # 费用科目题：费用类的排前（同 Cowork，`account_suggest.expense_first`；12-18 真机 A 小科目表前几项是现金 / 银行）
+        from pearnly_core.write_precheck import account_suggest
+
+        rows = account_suggest.expense_first(rows)
     item["options"] = first + [_option(row) for row in rows if row is not chosen]
     return item
 

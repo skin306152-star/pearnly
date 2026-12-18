@@ -111,6 +111,14 @@ def expense(row: Mapping[str, Any]) -> bool:
     return kind == EXPENSE_GROUP if kind else code[:1] == EXPENSE_GROUP
 
 
+def expense_first(rows: Sequence[Mapping[str, Any]], suggested: Iterable[str] = ()) -> List[Mapping[str, Any]]:
+    """费用科目题的候选顺序（卡上只列前几个）：建议的在前，再是费用类（:func:`expense`），其余照原顺序排后（12-18 真机 A：小科目表
+    整张列出、按编码排，题目叫「费用科目」，前几项却是 11-01 现金 / 银行，人点成了现金）。不删任何一项（Express 允许记到别的科目）。"""
+    wanted = [str(code) for code in suggested or () if code]
+    rank = {code: index for index, code in enumerate(wanted)}
+    return sorted(rows, key=lambda row: (rank.get(str(row.get("code") or ""), len(rank)), not expense(row)))
+
+
 def _chart(accounts: Iterable) -> Dict[str, str]:
     return {str(row["code"]).strip(): str(row.get("name") or "").strip()
             for row in accounts or () if isinstance(row, Mapping) and expense(row)}
