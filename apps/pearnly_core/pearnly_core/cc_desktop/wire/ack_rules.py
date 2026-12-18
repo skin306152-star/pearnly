@@ -51,6 +51,8 @@ NEEDS_PERSON_CODES = frozenset({
     "REINDEX_UNAVAILABLE",
     # 库存单（载荷 6）认不出 Express 的库存品：要人改单或在 Express 建品
     "STOCK_ITEM_NOT_FOUND",
+    # 销售服务行人选的物料在 Express 里已不在 / 改成库存品了（载荷 25，12-18）：要人重选
+    "SERVICE_ITEM_NOT_FOUND",
     # 作废 ERP 写进去的库存单（载荷 8）：原单在 Express 里被改过 / 找不到，要人核对
     "VOID_DOCUMENT_CHANGED", "VOID_DOCUMENT_NOT_FOUND",
     # 收银退货单 SR（载荷 10，CC 桌面版 dbf_refund）：原单找不到 / 金额被改过 / 原单没有这一行 / 退得比原单多，要人核对

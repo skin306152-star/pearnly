@@ -1882,6 +1882,7 @@ The camera could not start,ไม่สามารถเปิดกล้อ�
 The card is already in that list,การ์ดอยู่ในรายการนั้นแล้ว
 The card no longer exists,ไม่พบการ์ดนี้
 The cash customer could not be copied from the original year,คัดลอกลูกค้าเงินสดจากชุดบัญชีปีเดิมไม่ได้
+The chosen Express item no longer exists. Choose again,สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
 The chosen Express stock item no longer exists. Choose again,สินค้าคงเหลือที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
 The chosen account set belongs to another company. Check the account set,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 The chosen value is not in this account set. Choose again,รายการที่เลือกไม่มีอยู่ในชุดบัญชีนี้ กรุณาเลือกใหม่
@@ -3779,6 +3780,7 @@ intake.error.REFUND_LINE_NOT_FOUND,ไม่มีสินค้านี้ใ
 intake.error.REFUND_ORIGINAL_CHANGED,ใบขายเงินสดต้นฉบับถูกแก้ไขใน Express แล้ว
 intake.error.REFUND_ORIGINAL_NOT_FOUND,ไม่พบใบขายเงินสดต้นฉบับใน Express
 intake.error.REINDEX_UNAVAILABLE,คอมพิวเตอร์เครื่องนี้ไม่มีโปรแกรมดัชนี Express กรุณาติดตั้ง CC เดสก์ท็อปใหม่
+intake.error.SERVICE_ITEM_NOT_FOUND,สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
 intake.error.SERVICE_VAT_BASIS_CHOICE,ยังไม่ได้กำหนดเกณฑ์ภาษีซื้อของสินค้าบริการ
 intake.error.STOCK_ACC_GROUP_UNFIT,กรุณาเลือกกลุ่มบัญชีสินค้าคงเหลือสำหรับชุดบัญชีนี้ก่อน
 intake.error.STOCK_INSUFFICIENT,สินค้าคงเหลือใน Express ไม่พอ

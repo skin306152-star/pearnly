@@ -1663,6 +1663,7 @@ The cart is empty,カートは空です
 The cash customer could not be copied from the original year,前年度の会計データから現金顧客を複製できません
 The cashier assets did not load (official-*.js).,レジのファイルが読み込めませんでした（official-*.js）
 The cashier is not enabled for this company,この会社ではレジが有効になっていません
+The chosen Express item no longer exists. Choose again,選んだ Express の品目はもうありません。選び直してください
 The chosen account cannot be posted in Express. Choose another account,選んだ勘定は Express で記帳できません。別の勘定を選んでください
 The chosen account set belongs to another company. Check the account set,選んだ会計データは別の会社のものです。会計データを確認してください
 The collection changed. Check it again,入金内容が変更されました。もう一度確認してください
@@ -2610,6 +2611,7 @@ express.error.REFUND_LINE_NOT_FOUND,元の現金売上にこの商品があり�
 express.error.REFUND_ORIGINAL_CHANGED,元の現金売上が Express で変更されています
 express.error.REFUND_ORIGINAL_NOT_FOUND,元の現金売上が Express にありません
 express.error.REINDEX_UNAVAILABLE,このパソコンに Express インデックスツールがありません。CC デスクトップを再インストールしてください
+express.error.SERVICE_ITEM_NOT_FOUND,選んだ Express の品目はもうありません。選び直してください
 express.error.SERVICE_VAT_BASIS_CHOICE,サービスの仮払付加価値税の基準が未設定です
 express.error.STOCK_ACC_GROUP_UNFIT,先にこの会計データの在庫勘定グループを選んでください。
 express.error.STOCK_IN_FAILED,在庫明細を記帳できません。品名・数量・単価を確認してください

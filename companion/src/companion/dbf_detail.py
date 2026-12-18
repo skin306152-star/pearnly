@@ -152,6 +152,28 @@ def _open(account_dir, name: str, mode):
     return t
 
 
+# 服务端带来的「这一行的物料人怎么定的」（载荷 25 起，只在销售的服务行上带，12-18「非库存行对不上改出题」）：
+# ``code`` 人选了这件已有物料（码在 ``code``）· ``name`` 账套里有同名的那件 · ``new`` 人选了新建
+SERVICE_CHOICES = ("code", "name", "new")
+
+
+def chosen_service_item(account_dir, it: dict, mode: str, name: str, exempt=None, rec=None):
+    """销售服务行照人定的落物料：选了已有的按码取（码不在了停下，不回头按名找 / 建）；「同名那件」按名取（找不到停下）；选了新建或
+    没带（旧服务端的载荷）回 None，照旧 :func:`resolve_line`（按名找、找不到建）。返回同 :func:`resolve_line`。"""
+    choice = str(it.get("item_choice") or "").strip()
+    if mode != "non_stock_item" or choice not in SERVICE_CHOICES or choice == "new":
+        return None
+    if choice == "code":
+        code = str(it.get("code") or "").strip()
+        if not product_master.nonstock_code(account_dir, code, rec):
+            raise product_master.ServiceItemMissing(f"所选物料 {code} 在 Express 里已不存在或不是非库存物料,请重新选择")
+        return code, mode, "", False
+    found = product_master.find_item_code(account_dir, name, exempt=exempt, rec=rec)
+    if not found:
+        raise product_master.ServiceItemMissing(f"Express 里已没有物料「{name}」,请重新选择")
+    return found, mode, "", False
+
+
 def resolve_line(
     account_dir, mode: str, name: str, account: str, unit: str, docdat, userid: str, rec=None, exempt=None
 ):
@@ -260,9 +282,10 @@ def write_stcrd_detail(
             unit = str(it.get("unit") or "")
             account = str(it.get("account") or items_account)
             mode = (it.get("item_mode") or "direct_account").strip()
-            stkcod, eff_mode, reason, created = resolve_line(
-                account_dir, mode, name, account, unit, docdat, userid, rec,
-                exempt=product_master.line_exempt(it, per_item_vat),
+            exempt = product_master.line_exempt(it, per_item_vat)
+            chosen = chosen_service_item(account_dir, it, mode, name, exempt, rec)
+            stkcod, eff_mode, reason, created = chosen or resolve_line(
+                account_dir, mode, name, account, unit, docdat, userid, rec, exempt=exempt,
             )
             # 引用主档商品的行(非库存品、编码 = 科目码的直接科目行)按原生非库存商品行写;只有建主档失败的直接科目行
             # (created 为 None)才是只写科目码的旧写法。原生非库存行的 X 栏两边不同(S 盘 95 本人录的单,11-07 取证):

@@ -1663,6 +1663,7 @@ The cart is empty,The cart is empty
 The cash customer could not be copied from the original year,The cash customer could not be copied from the original year
 The cashier assets did not load (official-*.js).,The cashier assets did not load (official-*.js).
 The cashier is not enabled for this company,The cashier is not enabled for this company
+The chosen Express item no longer exists. Choose again,The chosen Express item no longer exists. Choose again
 The chosen account cannot be posted in Express. Choose another account,The chosen account cannot be posted in Express. Choose another account
 The chosen account set belongs to another company. Check the account set,The chosen account set belongs to another company. Check the account set
 The collection changed. Check it again,The collection changed. Check it again
@@ -2610,6 +2611,7 @@ express.error.REFUND_LINE_NOT_FOUND,This item is not on the original cash sale
 express.error.REFUND_ORIGINAL_CHANGED,The original cash sale was changed in Express
 express.error.REFUND_ORIGINAL_NOT_FOUND,The original cash sale is not in Express
 express.error.REINDEX_UNAVAILABLE,The Express index tool is missing on this computer. Reinstall CC Desktop
+express.error.SERVICE_ITEM_NOT_FOUND,The chosen Express item no longer exists. Choose again
 express.error.SERVICE_VAT_BASIS_CHOICE,Service input VAT basis not set
 express.error.STOCK_ACC_GROUP_UNFIT,Choose the inventory account group for this account set first.
 express.error.STOCK_IN_FAILED,"The stock lines could not be posted. Check the items, quantities and prices"

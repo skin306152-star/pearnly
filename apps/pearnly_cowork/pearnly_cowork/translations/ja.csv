@@ -1882,6 +1882,7 @@ The camera could not start,カメラを起動できません
 The card is already in that list,カードはすでにそのリストにあります
 The card no longer exists,カードはもうありません
 The cash customer could not be copied from the original year,前年度の会計データから現金顧客を複製できません
+The chosen Express item no longer exists. Choose again,選んだ Express の品目はもうありません。選び直してください
 The chosen Express stock item no longer exists. Choose again,選んだ Express の在庫品目はもうありません。選び直してください
 The chosen account set belongs to another company. Check the account set,選んだ会計データは別の会社のものです。会計データを確認してください
 The chosen value is not in this account set. Choose again,選んだ値はこの会計データにありません。選び直してください
@@ -3779,6 +3780,7 @@ intake.error.REFUND_LINE_NOT_FOUND,元の現金売上にこの商品がありま
 intake.error.REFUND_ORIGINAL_CHANGED,元の現金売上が Express で変更されています
 intake.error.REFUND_ORIGINAL_NOT_FOUND,元の現金売上が Express にありません
 intake.error.REINDEX_UNAVAILABLE,このパソコンに Express インデックスツールがありません。CC デスクトップを再インストールしてください
+intake.error.SERVICE_ITEM_NOT_FOUND,選んだ Express の品目はもうありません。選び直してください
 intake.error.SERVICE_VAT_BASIS_CHOICE,サービスの仮払付加価値税の基準が未設定です
 intake.error.STOCK_ACC_GROUP_UNFIT,先にこの会計データの在庫勘定グループを選んでください。
 intake.error.STOCK_INSUFFICIENT,Express の在庫が足りません
