@@ -522,6 +522,46 @@ class BookFirst(Base):
         self.assertEqual(self.chosen, [("CO-1", "K1", "2026-12-18")])
         self.assertEqual(self.buttons()[0]["label"], "1. From the document")   # 没再问账套
 
+    def test_a_book_name_matching_several_companies_is_chosen_once_one_of_them_is_picked(self):
+        """真机 12-18 第 5 步：打的账套名 TEST2 对上两家公司 → 列出两家；选了其中一家（点按钮或打序号），这家名为 TEST2 的账套唯一 →
+        直接当选定、不再问；那家名为该词的账套不止一本时照旧问。"""
+        self.companies = ["CO-1", "CO-2"]
+        books = [{"code": "K1", "name": "TEST · C:\\PearnlyExpress\\69EXP\\TEST", "short": "TEST"},
+                 {"code": "K2", "name": "TEST2 · S:\\2569\\EXP69\\TEST2", "short": "TEST2 2569"}]
+        self.book_question = {"subject": "year:2025-12-21", "options": books}
+        rows = [("CO-1", "Pearnly", ["CO-1", "TEST", "K1", "TEST2", "K2"]), ("CO-2", "Other", ["CO-2", "TEST2", "K9"])]
+        real = line_flow._searchable
+        for choose in ({"data": "a=erp&s=company&v=CO-1"}, "1"):
+            self.sessions.clear()
+            self.chosen.clear()
+            with patch.object(line_flow, "_searchable", side_effect=lambda step, payload, user, text:
+                              rows if step == "company" else real(step, payload, user, text)), \
+                    patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+                self.tap({"data": "a=mode:purchase"})
+                self.tap({"data": "a=erp&s=entry&v=upload"})
+                self.say("TEST2")
+                self.assertIn("Found 2. Tap the number to choose:", self.last_text())
+                self.tap(choose) if isinstance(choose, dict) else self.say(choose)
+            payload = self.sessions["U1"]["payload"]
+            self.assertEqual((payload["company"], payload.get("book")), ("CO-1", "K2"), choose)
+            self.assertEqual(self.chosen, [("CO-1", "K2", "2026-12-18")])
+            self.assertEqual(self.buttons()[0]["label"], "1. From the document")   # 没再问账套
+        # 那家里叫 TEST 的有两本（C 盘副本与 S 盘）：不唯一，照旧问
+        self.sessions.clear()
+        self.chosen.clear()
+        twins = [dict(books[0]), {"code": "K3", "name": "TEST · S:\\2569\\EXP69\\TEST", "short": "TEST 2569"}]
+        self.book_question = {"subject": "year:2025-12-21", "options": twins}
+        rows = [("CO-1", "Pearnly", ["CO-1", "TEST", "K1", "K3"]), ("CO-2", "Other", ["CO-2", "TEST"])]
+        with patch.object(line_flow, "_searchable", side_effect=lambda step, payload, user, text:
+                          rows if step == "company" else real(step, payload, user, text)), \
+                patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.say("TEST")
+            self.tap({"data": "a=erp&s=company&v=CO-1"})
+        self.assertEqual(self.chosen, [])
+        self.assertEqual(self.last_text().splitlines()[0], "Choose the account set")
+
     def test_more_than_twelve_books_are_found_by_typing_not_cut(self):
         many = [{"code": f"K{i}", "name": f"69BOOK{i:02d}", "short": f"69BOOK{i:02d}"} for i in range(1, 15)]
         self.book_question = {"subject": "year:2025-12-21", "options": many}

@@ -191,7 +191,7 @@ def answer(line_user_id, user, data, reply_token):
     offered = set((payload.get("offered") or {}).get(step) or [])  # 打字找出来点的
     if value not in options and value not in offered:
         return _text(reply_token, _("This option is no longer current"))
-    payload.pop("offered", None)
+    typed = (payload.pop("offered", None) or {}).get("typed") if value in offered else ""
     if step == "entry":
         payload["entry"] = value
     elif step == "paid":
@@ -202,6 +202,8 @@ def answer(line_user_id, user, data, reply_token):
         payload["payment_method"] = value
     else:
         _take(payload, step, value, user)
+        if step == "company" and typed:
+            _named_book(payload, typed, user)  # 打账套名找出几家、再点了其中一家（真机 12-18 第 5 步）
     _next(line_user_id, user, payload, reply_token)
 
 
@@ -361,7 +363,10 @@ def search(line_user_id, user, text, reply_token) -> bool:
     if index is not None:
         # 打序号＝点第几个按钮：同点按钮一样选上（`answer`），下一问的第一行是选中的那家
         _take(payload, step, listed[index], user)
-        label = ((payload.pop("offered", None) or {}).get("names") or {}).get(listed[index]) or next(
+        offered = payload.pop("offered", None) or {}
+        if step == "company" and offered.get("typed") and listed[index] in (offered.get(step) or ()):
+            _named_book(payload, offered["typed"], user)  # 打账套名找出几家、再打序号选了其中一家（真机 12-18 第 5 步）
+        label = (offered.get("names") or {}).get(listed[index]) or next(
             (label for key, label in _options(step, payload, user) if key == listed[index]), "")
         if not label and step == "company":
             label = frappe.db.get_value("ERP Company", listed[index], "company_name") or ""
@@ -385,7 +390,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
     # `write_precheck.line_ask`，NLT 12-03 #11）
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     # 列出的名称也记下：打序号选上时下一问第一行写这家（12-03 拼车真机 #8：找出来的对方不在按钮选项里，首行是空的）
-    payload["offered"] = {step: [key for key, _label in found], "names": {key: label for key, label in found}}
+    payload["offered"] = {step: [key for key, _label in found], "names": {key: label for key, label in found},
+                          "typed": str(text or "").strip()[:80]}  # 打的字（选公司时可能是账套名，选了那家后据此直接定账套）
     _save(line_user_id, payload)
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数（拼车真机：对上 31 个写成 12）
                         [label for _key, label in found], more, _("Too many matches; type a few more letters to narrow it down"))
@@ -399,8 +405,11 @@ def _named_book(payload, text, user):
     """选公司时打的是这家同期几本里某一本的目录名 / 账套键：用户已经点名了这本，直接当选定记住，不再问（主会话 12-18）。"""
     _prepare_books(payload)
     wanted = str(text or "").strip().casefold()
-    hit = [code for code, short in (payload.get("book_short") or {}).items()
-           if wanted and wanted in (code.casefold(), str(short).casefold())]
+    short = payload.get("book_short") or {}
+    # 认这本的键、按钮短名、目录名（全名「名称 · 位置」里位置的最后一段；短名撞名时带了年度或换成全名，目录名照样认）
+    hit = [code for code, label in (payload.get("books") or {}).items()
+           if wanted and wanted in {code.casefold(), str(short.get(code) or "").casefold(),
+                                    str(label).rsplit(" · ", 1)[-1].replace("/", "\\").rstrip("\\").rsplit("\\", 1)[-1].casefold()}]
     if len(hit) == 1:
         _take(payload, "book", hit[0], user)
 
