@@ -574,6 +574,36 @@ def reask_held(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> bool:
     return True
 
 
+def reask_written(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapping[str, Any] | None) -> List[str]:
+    """直写确定后、写入时才停在要人选的那几张（结果行 ``choose``：Cowork 推送回要选、ERP 后台准备停在要选）回到这张卡出题（车 2，
+    12-18）：这次只剩这几张（``only``），问过的题清掉（按此刻判定重出，停下的那一题就在其中），上一次写成 / 留下的记进 ``earlier``、
+    结果卡照旧列着。回转回的单；没有要选的回空表（不改）。改的是 ``doc.documents``，状态与版本由调用方定。"""
+    stored = dict(stored or {})
+    if stored.get("mode") == "operator":
+        return []
+    found = result(guide_decl, doc, ctx, stored)
+    st = state(doc)
+    # 每张只转回一次：再确定后还停在要选（判定出不了那一题）就照结果卡列着，不来回转（防死循环）
+    again = [str(row["doc_id"]) for row in found.get("rows") or ()
+             if row.get("choose") and str(row["doc_id"]) not in set(st.get("reasked") or ())]
+    if not again:
+        return []
+    earlier = st.get("earlier") or {}
+    keep = [doc_id for doc_id in (*(earlier.get("write") or ()), *(stored.get("write") or ())) if doc_id not in again]
+    st["earlier"] = {"docs": [d for d in dict.fromkeys((*(earlier.get("docs") or ()), *(stored.get("docs") or ())))
+                              if d not in again],
+                     "write": list(dict.fromkeys(keep)),
+                     "held": [item for item in (*(earlier.get("held") or ()), *(stored.get("held") or ()))
+                              if str(item.get("doc_id")) not in again]}
+    st["only"] = again
+    st["reasked"] = list(dict.fromkeys([*(st.get("reasked") or ()), *again]))
+    st["held"] = [doc_id for doc_id in st.get("held") or () if doc_id not in again]
+    st["asked"] = []
+    st.pop("at", None)
+    _save_state(doc, st)
+    return again
+
+
 @in_conversation
 def reject(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> List[str]:
     """卡上点「拒绝」：这张卡此刻的票（混批只这张卡留下的）交产品标「已拒绝」，这次不入账、待录 / 待处理都不再捞。
@@ -1003,8 +1033,11 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     """结果卡：这次交出去的每张向产品要写账状态（已入账带单号 / 在写 / 没成带原因）；留下的按确定时记的原因；
     还有在写的 ``wait``（页面过一会儿再取）。顺序同识别出的票。"""
     stored = dict(stored or {})
-    docs = [str(item) for item in stored.get("docs") or () if item]
-    write = [str(item) for item in stored.get("write") or () if item]
+    earlier = (state(doc).get("earlier") or {}) if doc is not None else {}
+    # 写入后要选、转回出题又确定过一次（:func:`reask_written`）：上一次写成 / 留下的那几张照旧列在同一张结果卡上
+    docs = list(dict.fromkeys(str(item) for item in (*(earlier.get("docs") or ()), *(stored.get("docs") or ())) if item))
+    write = list(dict.fromkeys(str(item) for item in (*(earlier.get("write") or ()), *(stored.get("write") or ())) if item))
+    stored["held"] = [*(earlier.get("held") or ()), *(stored.get("held") or ())]
     found = (_call(guide_decl["result"], ctx, write) or {}) if write else {}
     rows = {str(row.get("doc_id")): dict(row) for row in found.get("rows") or () if row.get("doc_id") in write}
     for item in stored.get("held") or ():
@@ -1028,6 +1061,8 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
                 row["reason_text"] = text
     out = {"status": stored.get("status") or "", "rows": [rows[doc_id] for doc_id in docs if doc_id in rows],
            "wait": bool(found.get("wait"))}
+    if stored.get("mode") != "operator" and any(row.get("choose") for row in out["rows"]):
+        out["reask"] = True   # 直写写入后有要选的：页面随即调 ``guide_reask`` 让这张卡转回出题（代录的归代录补问卡）
     # 写入计划没建成（确定时 ``reason``）：整次的原因也带上，页面在逐张那几行上面显示
     text = reason_text(str(stored.get("reason") or "")) if stored.get("reason") else ""
     return {**out, "reason_text": text} if text else out
@@ -1084,6 +1119,6 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
     return found if isinstance(found, dict) else {"options": list(found or ())}
 
 
-__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "assumed_card", "peek", "reask_held", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FILL", "FOLLOW", "NEXT", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
+__all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "assumed_card", "peek", "reask_held", "reask_written", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FILL", "FOLLOW", "NEXT", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
            "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

@@ -345,6 +345,9 @@ def result(ctx, doc_ids) -> dict:
         wait = wait or (status == QUEUED and out.get("wait") is not False)
         if reason:
             out["reason_text"] = str(reason)
+        if status != ENTERED and str(row.last_push_reason or "").startswith(tools.CHOICE_PREFIX):
+            # 推送时停在要人选（`tools._push_one` 的 needs_choice）：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来只记「留下」）
+            out["choose"] = True
         rows.append(out)
     return {"rows": rows, "wait": wait}
 

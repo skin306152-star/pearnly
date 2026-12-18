@@ -53,7 +53,7 @@ _module("pearnly_cowork.push.lifecycle", result_unknown=lambda status, reason: s
 sys.modules["pearnly_cowork.push"].lifecycle = sys.modules["pearnly_cowork.push.lifecycle"]
 operator_source = _module("pearnly_cowork.assistant.operator_source")
 OWN_TAX = "0105561000038"   # 本公司税号（判方向替身：票上声明的优先，再看卖方 / 买方是不是本公司，同 `tools.judged_direction`）
-tools = _module("pearnly_cowork.assistant.tools", _primary=lambda pages: 0, _reason=lambda code: f"why:{code}",
+tools = _module("pearnly_cowork.assistant.tools", CHOICE_PREFIX="choice_needed:", _primary=lambda pages: 0, _reason=lambda code: f"why:{code}",
                 direction_anchors=lambda: None,
                 judged_direction=lambda page, *_a: page.get("direction") or (
                     "sales" if page.get("seller_tax") == OWN_TAX else "purchase" if page.get("buyer_tax") == OWN_TAX else ""))
@@ -116,7 +116,7 @@ class Base(unittest.TestCase):
             calls.clear()
         self.docs = {"H1": {"name": "H1", "record_version": 3, "pages": [{"fields": json.loads(json.dumps(FIELDS))}]}}
         self.history = {"H1": Row(name="H1", invoice_no="IV-1", last_push_status="success", last_push_reason="", last_push_record="PR1"),
-                        "H2": Row(name="H2", last_push_status="failed", last_push_reason="choice_needed", last_push_record=""),
+                        "H2": Row(name="H2", last_push_status="failed", last_push_reason="choice_needed:account", last_push_record=""),
                         "H4": Row(name="H4", last_push_status="manual", last_push_reason="ERP_CONFIRMED_PUSH_RESULT_UNKNOWN",
                                   last_push_record="PR4")}
         storage.read = lambda name, for_update=False: self.docs[name] if name in self.docs else (_ for _ in ()).throw(LookupError())
@@ -260,8 +260,11 @@ class Walk(Base):
         rows = {row["doc_id"]: row for row in found["rows"]}
         self.assertEqual((rows["H1"]["status"], rows["H1"]["docnum"]), ("entered", "RR0009"))
         self.assertEqual(rows["H1"]["doc_no"], "IV-1")   # 结果行写票面号，不写内部编号（主会话 11-25）
-        self.assertEqual((rows["H2"]["status"], rows["H2"]["reason_text"]), ("failed", "why:choice_needed"))
+        self.assertEqual((rows["H2"]["status"], rows["H2"]["reason_text"]), ("failed", "why:choice_needed:account"))
+        self.assertTrue(rows["H2"]["choose"])   # 推送时停在要人选：引导卡转回出题（车 2，12-18）
+        self.assertNotIn("choose", rows["H1"])
         self.assertEqual(rows["H3"]["status"], "failed")
+        self.assertNotIn("choose", rows["H3"])
         self.assertFalse(found["wait"])
 
     def test_a_push_waiting_for_computers_that_are_off_says_so_and_does_not_spin(self):

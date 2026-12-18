@@ -515,7 +515,10 @@ def result(ctx, doc_ids) -> dict:
         person = status == QUEUED and bool(outcome.get("person"))
         wait = wait or (status == QUEUED and not person)
         text = outcome.get("reason") or (outcome.get("note") if person else "")
+        # 写入时（后台准备）停在要人选：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来对话里没有卡、只有网页弹窗事件）
+        choose = outcome.get("status") == "needs_choice"
         rows.append({"doc_id": doc_id, "status": status, "document": document, "doctype": NUMBERED[record.direction][0],
+                     **({"choose": True} if choose else {}),
                      **({"docnum": outcome["docnum"]} if outcome.get("docnum") else {}),
                      **({"reason_text": text} if text else {}), **({"wait": False} if person else {})})
     _numbers(rows)

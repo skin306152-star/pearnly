@@ -380,7 +380,8 @@ class Result(Base):
         found = G.result(CTX, ["I:LI-1"])
         self.assertEqual((found["rows"][0]["status"], found["wait"]), ("queued", True))
         OUTCOMES["PO-7"] = {"status": "needs_choice", "reason": "写入前要选"}
-        self.assertEqual(G.result(CTX, ["I:LI-1"])["rows"][0]["status"], "held")
+        held = G.result(CTX, ["I:LI-1"])["rows"][0]
+        self.assertEqual((held["status"], held["choose"]), ("held", True))  # 后台准备停在要选：引导卡转回出题（车 2，12-18）
         # 12-04 真机 6：排队中而能写的电脑都关着（`cc_tools._outcome` 带 note / person）：这一行说原因、不转圈，页面不为它重取
         OUTCOMES["PO-7"] = {"status": "queued", "cc_desktop_online": False, "note": "Computer offline", "person": True}
         found = G.result(CTX, ["I:LI-1"])
