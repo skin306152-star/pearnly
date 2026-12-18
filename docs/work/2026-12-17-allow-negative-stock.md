@@ -190,6 +190,10 @@ CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 C
   **26**（`SERVICE_CHOICE_PAYLOAD_VERSION`）归 7-11 缺口线，只用于销售单（IV / HS）里非库存服务行带 `item_choice`。同一张单不会同时出现这两样；
   销售单上的 `negallow` 仍属引导键 21。桌面版两段逻辑各认各的键，不靠版本号互相判断。本项先合入；支持的版本列表并入 26、把最高支持版本改为 26、
   测试里写死的上限一并改掉，都由 7-11 缺口线在它合入时完成。
+- 合入前审查（12-18，code-review medium）修了三处：① ERP 收单只对写 Express 的公司问（`line_items.asks_negallow`：接 Express 且不接 MR.ERP）；
+  MR.ERP、没接账本的公司 LINE 不出这一题，CC 引导卡的「ERP 物料」题标 `no_negallow`（共用契约 `write_precheck.contracts.NO_NEGALLOW`，
+  引导卡照带、前端不出勾选、展开与交回都不认）；② Cowork LINE 在「选已有」搜过再点「新建」，搜索那一步随这一行收起，不串到下一行；
+  ③ 勾选记不记住同它那道存货题（只管这一张的不记）。
 - 写后读回：服务端拿回执新建物料行比载荷要的值（`new_item_negallow.mark_verify`），不符记推后核对不符项 `negallow`
   （Cowork `push/native/service._written_check`、ERP `cc_desktop/jobs._verify`），只记不拦。目录净化（`report_rules`）收物料的 `negallow`。
 - 测试：`tests/test_express_new_item_negallow.py`（进 CI）、`test_erp_express_direct`、`test_companion_contract`（25 两端同号）、
