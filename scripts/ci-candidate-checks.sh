@@ -42,6 +42,7 @@ offline() {
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_book_choice.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_core_line_token.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_core_line_chunks.py
+  offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_line_no_push.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_web_multipart.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_upload_files_on_disk.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_line_search_and_loading.py

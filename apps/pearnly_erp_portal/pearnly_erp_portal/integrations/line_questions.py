@@ -190,7 +190,7 @@ def _still_reading(payload):
     """还在等主档读完、没放回排队的第一张（点了【继续】但还没读完：再说一次那句）。"""
     for name, row in (payload.get(READING) or {}).items():
         if row.get("open"):
-            doc = _ready(name)
+            doc = _ready(name)  # loop-query: 找到第一张就返回；会话里等读取的最多 READ_KEPT 张
             if doc is not None:
                 return doc
     return None

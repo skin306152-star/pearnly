@@ -288,16 +288,16 @@ PUSH_ALLOWED = {
     # ── 理由一：晚出的失败 / 结果不明（人已经走了，不推就没人知道，代价是漏账；失败很少、额度可忽略）────────────────
     # Cowork / ERP 卡片「保存」、ERP 收款放行 / 撤回：回过「录入中」之后结论晚于 55 秒，而且是失败或结果不明
     # （等结果回执的欠条 `resume_owed`；12-03 NLT 收款事故；用户 12-18 定保留）。成功不在这里：进待取箱
-    "saved-result-late": "ERP / Cowork 保存、收款：结论晚于 55 秒的失败 / 结果不明（12-18 用户定；12-03 NLT 事故）",
+    "saved-result-late": "late failure or unknown result after save (ERP / Cowork save, ERP collection)",
     # DMS 建单执行体崩溃、结果不明：扫描补告一次「结果不明 · 单号」（`booking/recovery.py`）
-    "dms-booking-unknown": "DMS 订车：建单结果不明补告（12-18 用户定）",
+    "dms-booking-unknown": "DMS booking: unknown result notice",
     # DMS 确认建单超过 660 秒没有结果（处理进程没了）：还回【重试】卡（`booking/claim_recovery.py`）
-    "dms-booking-retry": "DMS 订车：确认超时没结果，还回【重试】卡（12-18 用户定）",
+    "dms-booking-retry": "DMS booking: retry card after a stalled confirmation",
     # DMS 订车附件补发多次仍失败：提示业务员（`booking/delivery.py` 附件提示）
-    "dms-attachment-failed": "DMS 订车：附件补发多次仍失败的提示（12-18 用户定）",
+    "dms-attachment-failed": "DMS booking: attachment resend failed notice",
     # ── 理由二：正式回执 ─────────────────────────────────────────────────────────────────────────
     # DMS 订车成功的回执（单号 · 车 · 交车日 · 顾问 / 差异卡），带去重键台账记「已送达」（`booking/delivery.py`）
-    "dms-booking-receipt": "DMS 订车回执（12-18 用户定）",
+    "dms-booking-receipt": "DMS booking receipt",
 }
 
 

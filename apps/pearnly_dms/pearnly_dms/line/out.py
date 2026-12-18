@@ -45,7 +45,7 @@ def _snapshot_notice(msg):
     return msg
 
 
-def send(line_user_id: str, msg: Optional[Dict[str, Any]] = None, reply_token: str = "", allow: str = "") -> bool:
+def send(line_user_id: str, msg: Optional[Dict[str, Any]] = None, reply_token: str = "", *, allow: str = "") -> bool:
     """结构化消息出口：有 reply_token 就 reply，没有就 push。
 
     现在的口径是 **`reply_or_push`**（2026-09-23）：有令牌就先试**免费回覆**，被明确拒绝
@@ -89,7 +89,7 @@ def reply(reply_token: str, msg: Dict[str, Any]) -> bool:
     return line.reply(reply_token, [_snapshot_notice(msg)])
 
 
-def push_text(line_user_id: str, text: str, allow: str = "") -> bool:
+def push_text(line_user_id: str, text: str, *, allow: str = "") -> bool:
     """纯文本「推送」（老产品 `_out._push`）：不在登记的例外里（``allow``，`line.PUSH_ALLOWED`）的不推，进本人的待取箱（12-18）。"""
     return line.push(line_user_id, [{"type": "text", "text": text}], allow=allow)
 

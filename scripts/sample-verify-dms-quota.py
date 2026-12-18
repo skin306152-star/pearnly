@@ -136,8 +136,8 @@ def main():
     check("5xx 记 reply_failed", counts().get("2026-09-23|reply_failed") == 1, counts())
 
     FakeRequests.mode = "ok"
-    line.push("U1", [{"type": "text", "text": "hi"}])
-    line.push("U1", [{"type": "text", "text": "hi"}], retry_key="k1")
+    line.push("U1", [{"type": "text", "text": "hi"}], allow="dms-booking-receipt")  # 登记的推送例外才真推（12-18）
+    line.push("U1", [{"type": "text", "text": "hi"}], retry_key="k1", allow="dms-booking-receipt")
     check("推播成功记 push_ok（计费的那一类）",
           counts().get("2026-09-23|push_ok") == 2, counts())
 
@@ -158,22 +158,19 @@ def main():
     reset()
     FakeRequests.mode = "rejected"
     line.reply_or_push("U1", [{"type": "text", "text": "card"}], "tok")
-    check("令牌被明确拒绝 → 转推播（免费机会没了，老实花一条）",
-          len(FakeRequests.calls) == 2
-          and FakeRequests.calls[1]["url"].endswith("/message/push"), FakeRequests.calls)
+    check("令牌被明确拒绝 → 不推，进本人的待取箱（12-18：下次有动作时回）",
+          len(FakeRequests.calls) == 1 and counts().get("2026-09-23|push_held") == 1, (FakeRequests.calls, counts()))
 
     reset()
     FakeRequests.mode = "timeout"
     line.reply_or_push("U1", [{"type": "text", "text": "card"}], "tok")
-    check("超时（不知道送没送到）→ 仍推播：宁可极小概率重复，也不让消息丢掉",
-          len(FakeRequests.calls) == 2
-          and FakeRequests.calls[1]["url"].endswith("/message/push"), FakeRequests.calls)
+    check("超时（不知道送没送到）→ 不推，进待取箱：下次动作时补，可能重复一条、不会丢（12-18）",
+          len(FakeRequests.calls) == 1 and counts().get("2026-09-23|push_held") == 1, (FakeRequests.calls, counts()))
 
     reset()
     line.reply_or_push("U1", [{"type": "text", "text": "card"}])
-    check("没令牌 → 直接推播（老行为不变，不回退）",
-          len(FakeRequests.calls) == 1
-          and FakeRequests.calls[0]["url"].endswith("/message/push"), FakeRequests.calls)
+    check("没令牌 → 不推，进待取箱（12-18）",
+          FakeRequests.calls == [] and counts().get("2026-09-23|push_held") == 1, (FakeRequests.calls, counts()))
 
     # ── 3. 令牌真的带进了后台任务（只改发送层 = 白改） ─────────────────────
     flow_src = (ROOT / "apps/pearnly_dms/pearnly_dms/intake/flow.py").read_text(encoding="utf-8")
@@ -265,13 +262,12 @@ def main():
     with line.batch("U1", ""):
         line.push("U1", [{"type": "text", "text": "a"}])
         line.push("U1", [{"type": "text", "text": "b"}])
-    check("没令牌的后台任务：两条合成一次推播 = 只算 1 条", urls() == ["push"] and texts(0) == ["a", "b"],
-          FakeRequests.calls)
+    check("没令牌的后台任务：不推，进本人的待取箱（12-18）", urls() == [], FakeRequests.calls)
 
     reset()
     with line.batch("U1", "tok"):
         line.reply_or_push("U1", [{"type": "text", "text": "mine"}], "tok")
-        line.push("ADMIN", [{"type": "text", "text": "to someone else"}])
+        line.push("ADMIN", [{"type": "text", "text": "to someone else"}], allow="dms-booking-receipt")
         check("块内发给别人的消息立即照常发送（不被截留）", urls() == ["push"], FakeRequests.calls)
     check("…… 本人的消息块结束才走免费回覆", urls() == ["push", "reply"], FakeRequests.calls)
 
@@ -294,22 +290,21 @@ def main():
     with line.batch("U1", "tok"):
         for index in range(7):
             line.push("U1", [{"type": "text", "text": str(index)}])
-    check("超过 5 条：前 5 条免费回覆，其余合成 1 次推播", urls() == ["reply", "push"]
-          and len(FakeRequests.calls[0]["json"]["messages"]) == 5
-          and len(FakeRequests.calls[1]["json"]["messages"]) == 2, FakeRequests.calls)
+    check("超过 5 条：前 5 条免费回覆，其余进待取箱、不推（12-18）", urls() == ["reply"]
+          and len(FakeRequests.calls[0]["json"]["messages"]) == 5, FakeRequests.calls)
 
     reset()
     with line.batch("U1", "tok"):
-        line.push("U1", [{"type": "text", "text": "receipt"}], retry_key="rk")
+        line.push("U1", [{"type": "text", "text": "receipt"}], retry_key="rk", allow="dms-booking-receipt")
         check("带 retry_key 的回执当场发出并拿到真实结果（台账按它记送达）", urls() == ["reply"])
         line.push("U1", [{"type": "text", "text": "after"}])
-    check("…… 令牌已用掉，之后的消息改推播，不拿用过的令牌再试", urls() == ["reply", "push"],
+    check("…… 令牌已用掉，之后的消息不推、进待取箱，不拿用过的令牌再试（12-18）", urls() == ["reply"],
           FakeRequests.calls)
 
     reset()
     FakeRequests.mode = "rejected"
     with line.batch("U1", "tok"):
-        ok = line.push("U1", [{"type": "text", "text": "receipt"}], retry_key="rk")
+        ok = line.push("U1", [{"type": "text", "text": "receipt"}], retry_key="rk", allow="dms-booking-receipt")
     check("回执：令牌被拒 → 带同一个 retry_key 推播（LINE 去重仍有效）",
           ok and urls() == ["reply", "push"], FakeRequests.calls)
 
@@ -324,8 +319,12 @@ def main():
     check("块结束后不残留收集状态", getattr(sys.modules["frappe"].local, "pearnly_line_batch", None) is None)
 
     reset()
+    line.push("U1", [{"type": "text", "text": "plain"}], allow="dms-booking-receipt")
+    check("没开块的调用方：登记的推送例外照推", urls() == ["push"], FakeRequests.calls)
+
+    reset()
     line.push("U1", [{"type": "text", "text": "plain"}])
-    check("没开块的调用方（ERP/Cowork/网页编辑页）行为不变", urls() == ["push"], FakeRequests.calls)
+    check("没开块、不在推送例外里：不推，进待取箱（12-18）", urls() == [], FakeRequests.calls)
 
     check("webhook 每个事件都在 line.batch 里处理",
           'line.batch(user_id, event.get("replyToken") or ""):' in handlers_src
