@@ -248,6 +248,22 @@ class Collect(Precheck):
             self.assertEqual(accounts[0]["code"][:1], "5")  # 进项：费用类在前
             with self.assertRaises(frappe.ValidationError):
                 self.precheck.search("CO-1", "P:PI-1", "departments", "", 0, 10)
+
+    def test_a_service_item_question_searches_service_items_too(self):
+        """销售服务行的存货题（12-18「非库存行对不上改出题」，题上带 ``non_stock``）：搜索类型是 ``products_all``，库存品与非库存品
+        一起列，选得到已有的服务物料；不带的照旧只搜库存品。"""
+        key, = self.computer([base.book()])
+        products = [{"code": f"P{index:03d}", "name": f"สินค้า {index}", "kind": "stock"} for index in range(40)]
+        products.append({"code": "SRV01", "name": "ค่าติดตั้ง", "kind": "non_stock"})
+        self.masters(key, products=products)
+        fake.STATE.db.table(self.push.PURCHASE)["PI-1"] = {"name": "PI-1", "company": "CO-1", "owner": "staff@x",
+                                                           "doc_date": "2026-10-20", "ledger_book": None}
+        with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
+                mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]):
+            found = self.precheck.search("CO-1", "P:PI-1", "products_all", "ค่าติดตั้ง", 0, 10)
+            self.assertEqual([row["code"] for row in found["options"]], ["SRV01"])
+            self.assertEqual(self.precheck.search("CO-1", "P:PI-1", "products", "ค่าติดตั้ง", 0, 10)["options"], [])
             with self.assertRaises(frappe.PermissionError):  # 别家公司的单
                 self.precheck.search("CO-1", "P:PI-9", "products", "", 0, 10)
         with mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-2"]), \
