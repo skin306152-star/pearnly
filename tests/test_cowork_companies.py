@@ -2242,7 +2242,8 @@ class PendingAnswerTests(unittest.TestCase):
         fresh_request()
         found = module.account_sets("h1")["account_sets"]
         self.assertEqual(sorted(item["key"] for item in found), ["s:\\69exp\\abc", "s:\\69exp\\abc2"])
-        self.assertEqual(sorted(item["label"] for item in found)[0][:6], "ABC 69")
+        # 12-18：同 CC 账套下拉带年度文件夹（`identity.ledger_labels`，「69EXP · ABC 69…」）
+        self.assertTrue(all("ABC 69" in item["label"] for item in found), found)
         fresh_request()
         out = module.choose_account_set("h1", "S:\\69EXP\\ABC2")
         self.assertEqual(out, {"document": "h1", "status": "sent", "current_book": "s:\\69exp\\abc2", "settled": 0})

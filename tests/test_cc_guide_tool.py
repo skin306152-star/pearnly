@@ -74,7 +74,7 @@ class Fakes(unittest.TestCase):
     def tearDown(self):
         guide_tool.precheck_api._tool_ids, guide_tool.precheck_api.card, guide_tool.precheck_api.record = self.saved
 
-    def record(self, company, doc_ids, answers, resume=False, guided=False):
+    def record(self, company, doc_ids, answers, resume=False, guided=False, assume=None):
         self.recorded.append({"answers": answers, "guided": guided})
         return {"writable": ["d1"], "held": []}
 
