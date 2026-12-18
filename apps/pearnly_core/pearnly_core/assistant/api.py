@@ -122,6 +122,16 @@ def guide_answer(run_name, answers, version=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def guide_peek(run_name, answers, version=0):
+    """按单据的题卡上点了一道源题、还没交：按卡上的暂答取此刻该有的整张题卡（只读，`guide.run.peek`；用 POST 只因暂答可能较多，
+    判定在只看开关里整笔回滚，不落任何记录）。"""
+    from pearnly_core.assistant.guide import run
+
+    given = json.loads(answers) if isinstance(answers, str) else answers
+    return run.peek(str(run_name or ""), {"answers": given if isinstance(given, list) else []}, frappe.utils.cint(version))
+
+
+@frappe.whitelist(methods=["POST"])
 def guide_confirm(run_name, version, seen=None):
     """``seen``：按单据的业务，页面带回复核卡上的指纹（``review.seen``），票在别处改过就不办（回 changed）；表单业务不带。"""
     from pearnly_core.assistant.guide import run

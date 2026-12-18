@@ -404,8 +404,11 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     waiting = line_items.refresh(doc)
     slip = _slip_item(company, doc, result)
     asked = [*intake_items(company, doc, result), *slip]
+    # 卡上的暂答（CC 引导卡点了还没交，`precheck.assumed`）：记录自己的题照上面按原记录出（还是题，不当已定），暂答只放到内存里的记录上
+    # 交 Express 那侧判，定了才判得出的项（科目、对方、存货对照……）这次一并回（车 2，12-18）
+    given, assumed_keys = assume_on(company, doc, write_precheck.assumed(doc_id)) if judged else (None, set())
     try:
-        found = {"result": {"hold": waiting}, "items": [], "data": None} if waiting else intake_found(company, doc, asked)
+        found = {"result": {"hold": waiting}, "items": [], "data": None} if waiting else intake_found(company, doc, asked, given)
     except frappe.ValidationError:
         if chat_intake.totals(doc, result):
             raise
@@ -431,7 +434,8 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     shown = book_target(found["result"].get("book"))
     view = {**view, **({"target": shown} if shown else {})}
     check = {**view, "state": state, **({"reason": reason} if reason else {}), **write_precheck.waited(state, reason),
-             **({"items": [*asked, *same_line_once(asked, found["items"])]} if state == "check" else {})}
+             **({"items": [*asked, *same_line_once([item for item in asked if (item.get("kind"), item.get("subject"))
+                                                    not in assumed_keys], found["items"])]} if state == "check" else {})}
     legacy = legacy_row(doc_id, found)
     if legacy["state"] == "ready" and own:
         legacy = {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own}
@@ -440,6 +444,70 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         # 付款没问，交单按默认「已付、现金」，赊销票记成了已付）
         legacy = {**legacy, "needed": [*own, *(legacy.get("needed") or [])]}
     return {**legacy, **({"target": shown} if shown else {}), "precheck": check}
+
+
+def assume_on(company, doc, answers) -> dict | None:
+    """CC 引导卡上还没交的暂答（写账判定的 ``assume``，`precheck.assumed`）在内存里放到这条收单记录上：付款、各行物料、仓库、小票税额
+    按 :func:`apply_intake_answers` 同一口径改 ``doc``（不写库、不记、不锁），值不在可选范围里的这一条不认（照没答）；其余（Express 那侧
+    的项）回成 ``given``（`precheck.given_of` 的形状），交 :func:`intake_found` 当「人刚答的」判。回 ``(given 或 None, 认了的记录自己的题
+    {(kind, subject)})``；没有暂答回 ``(None, set())``。"""
+    if not answers:
+        return None, set()
+    import json
+
+    from pearnly_erp_portal.express import choices
+    from pearnly_erp_portal.express import precheck as write_precheck
+    from pearnly_erp_portal.integrations import line_items
+    from pearnly_erp_portal.inventory import warehouses
+
+    subject = INTAKE_SUBJECT + doc.name
+    chosen = json.loads(doc.line_choices or "null") or {"lines": []}
+    face = json.loads(doc.result or "{}")
+    pay = payment_subject(doc.direction, face)
+    rest, answered, taken = [], False, set()
+    for answer in answers:
+        if not isinstance(answer, dict):
+            continue
+        kind, value, where = answer.get("kind"), str(answer.get("value") or ""), str(answer.get("subject") or "")
+        if kind == choices.SLIP_VAT and where.startswith("purchase|"):
+            from pearnly_erp_portal.purchasing import recognition
+
+            if value in (recognition.VAT_CLAIM, recognition.VAT_EXPENSE):
+                chosen[choices.SLIP_CHOICE] = value
+                taken.add((kind, where))
+            continue
+        if kind == "payment" and where == pay:
+            if value == UNPAID or value in _methods(doc.direction):
+                doc.update(_payment_values(doc.direction, value))
+                chosen["payment_decided"] = True
+                taken.add((kind, where))
+            continue
+        if not where.startswith(subject):
+            rest.append(answer)
+            continue
+        tail = where[len(subject):]
+        if kind == "item" and tail[1:].isdigit():
+            index = int(tail[1:])
+            if index >= len(chosen.get("lines") or []) or not chosen["lines"][index]:
+                continue
+            if value == RECORD_ONLY:
+                line = {"item_type": "service", "product": None, "new": False}
+            elif value == card_new():
+                line = {"item_type": "goods", "product": None, "new": True}
+            elif frappe.db.exists("ERP Product", value):
+                line = {"item_type": "goods", "product": value, "new": False}
+            else:
+                continue
+            chosen["lines"][index] = {**chosen["lines"][index], **line, "decided": True}
+            answered = True
+            taken.add((kind, where))
+        elif kind == "location" and tail == ":warehouse" and value in warehouses.names_of(doc.company, include_inactive=False):
+            chosen["warehouse"] = value
+            taken.add((kind, where))
+    if answered and not chosen.get("warehouse"):
+        line_items.place(doc, chosen)
+    doc.line_choices = json.dumps(chosen, ensure_ascii=False)
+    return write_precheck.given_of(rest) or None, taken
 
 
 def same_line_once(asked, express_items) -> list:

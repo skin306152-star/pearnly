@@ -1187,6 +1187,26 @@ def _fill_context_needed(doc) -> bool:
     return any(not str(doc.get(column) or "") and str(now.get(column) or "") for column in CONTEXT_FIELDS.values())
 
 
+def _read_own(name: str):
+    """本人的这次运行（不锁，只读）；不是本人的 / 找不到抛未找到。"""
+    found = frappe.db.get_value(DOCTYPE, {"name": str(name or ""), "user": frappe.session.user}, "name")
+    if not found:
+        frappe.throw(_("Not found"), frappe.DoesNotExistError)
+    return frappe.get_doc(DOCTYPE, found)
+
+
+def peek(name: str, given: Mapping[str, Any], version: int) -> Dict[str, Any]:
+    """按单据的题卡上点了一道源题、还没交：按卡上的暂答取此刻该有的整张题卡（`documents.peek`，车 2，12-18）。只读：不锁、不存、
+    不推事件、不改版本（判定在只看开关里整笔回滚）。只给本人、只在开着的运行上；版本与页面看到的不一致回 ``changed``（页面重取）。"""
+    doc = _read_own(name)
+    guide = _guide(doc)
+    if not _documents(guide) or doc.status not in OPEN or not isinstance(given, Mapping):
+        frappe.throw(_("Invalid request"))
+    if int(version) != int(doc.version or 0):
+        return {"changed": "version"}
+    return _docs().peek(guide, doc, _ctx(doc, _answers(doc)), given)
+
+
 def search(name: str, key: str, txt: str = "", start: int = 0, page_length: int = PAGE) -> Dict[str, Any]:
     """卡上一题的选项搜索 / 翻页（服务端分页，不一次取全）。只读，不锁。"""
     found = frappe.db.get_value(DOCTYPE, {"name": str(name or ""), "user": frappe.session.user}, "name")

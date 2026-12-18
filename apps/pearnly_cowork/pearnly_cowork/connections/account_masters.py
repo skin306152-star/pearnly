@@ -167,7 +167,10 @@ def ensure(doc, account, actor, now=None, *, force=False):
     （:func:`wants_read`）。"""
     now = now or _now()
     result = view(doc, account, now)
-    if not wants_read(doc, account, result, force=force):
+    from pearnly_core.write_precheck import peek
+
+    if peek.active() or not wants_read(doc, account, result, force=force):
+        # CC 引导卡「只看」那一次（`write_precheck.peek`）不请电脑读：照此刻的状况判，正式出卡那次照旧会请
         result.pop("request", None)
         return result
     result.pop("request", None)

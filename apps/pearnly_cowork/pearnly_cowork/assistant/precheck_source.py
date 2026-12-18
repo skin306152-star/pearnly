@@ -93,12 +93,13 @@ def _aimed(doc):
     return None, moved, True
 
 
-def document(history, posting_kind=None, hint=None, conversation=False) -> dict:
+def document(history, posting_kind=None, hint=None, conversation=False, group=None) -> dict:
     """一张单的判定：``{"doc_id", "state", "reason"?, "message"?, "record"?, "target"?, "direction"?, "ref", "party",
     "items", "planned"?, "legacy"}``。``hint``：用户在对话里说的费用类别（CC 传，只影响科目建议，`service._suggest`）；``planned``：
     什么都不用定时此刻推出去会怎么写（`push.express.pushed.planned`，与入账后的 written 同一个函数），CC 推前照它说现 / 赊、科目
     （2026-10-20 教程录制：推前说赊购，写进去是现购）。``state`` / ``items`` 是共用卡片（``contracts.merge``）的输入；``legacy`` 是代录开始前预检原来的回包
-    （:func:`operator_check`，形状与改造前逐字相同）。"""
+    （:func:`operator_check`，形状与改造前逐字相同）。``group``：CC 引导卡上方向题的暂答（采购 / 费用 / 销售，:func:`check` 的
+    ``assume``）：只在内存里按这一组改单据各页的方向与入账类型（同拖组 `operator_source._write_group` 写的那几栏）再判，不写库。"""
     # 下面几处回滚「只是看」：调用方此前有没提交的写就拒绝，不随之冲掉（11-19 回滚审计，`transaction.snapshot`）
     snapshot.require_clean("precheck_source.document")
     from pearnly_core.express_rules.contracts.history import primary_page_fields
@@ -112,6 +113,14 @@ def document(history, posting_kind=None, hint=None, conversation=False) -> dict:
 
     scope.require("intake")
     doc = storage.read(history)
+    if group:
+        from pearnly_cowork.assistant import operator_source
+
+        pages = json.loads(doc.pages or "[]")
+        for page in pages:
+            if isinstance(page, dict):
+                page.setdefault("fields", {}).update(operator_source.group_fields(group))
+        doc.pages = json.dumps(pages, ensure_ascii=False)
     fields = primary_page_fields(json.loads(doc.pages or "[]"))
     base = {"doc_id": doc.name, "ref": str(getattr(doc, "invoice_no", "") or ""), "party": _party(doc, fields), "items": []}
     refused, moved, pinned = _aimed(doc) if conversation else (None, None, False)
@@ -658,9 +667,12 @@ def decided_items(decision, fields, direction) -> list:
 # ── 产品钩子（``hooks.pearnly_write_precheck``）──
 
 
-def check(company, doc_ids, hint=None) -> dict:
+def check(company, doc_ids, hint=None, assume=None) -> dict:
     """这家公司这批单的判定（共用层 ``write_precheck.api.check``）：按公司记住的分组先落到单据上（同代录预检），再逐张判；本人读不到的
-    单不回、也不报存在与否。``hint``：用户说的费用类别（只影响科目建议）。"""
+    单不回、也不报存在与否。``hint``：用户说的费用类别（只影响科目建议）。``assume``：CC 引导卡上还没交的暂答
+    ``{doc_id: [{kind, subject, value}]}``：方向题按暂答的组、入账方式题按暂答的类型判（只在内存里，:func:`document` 的 ``group``），
+    定了才判得出的项一并回；不记、不写。CC 引导卡「只看」那一次（`write_precheck.peek`）连记住的分组也不落到单据上。"""
+    from pearnly_core.write_precheck import peek
     from pearnly_cowork.assistant import operator_source
     from pearnly_cowork.companies import rules
 
@@ -672,14 +684,22 @@ def check(company, doc_ids, hint=None) -> dict:
     memory = rules.groups(company)
     documents = []
     for name in doc_ids:
+        # 入账方式（走库存 / 记费用）带出的项已按预选值先判、挂条件（:func:`document` 的 ``when``），不靠暂答；方向判不出时才靠暂答
+        asked = next((row for row in (assume or {}).get(name) or () if isinstance(row, dict) and row.get("kind") == DIRECTION
+                      and row.get("value") in operator_source.ENTRY_GROUPS), None)
         try:
-            posting = operator_source._settle(name, memory) or None
-            found = document(name, posting, hint, conversation=True)
+            posting = operator_source._settle(name, memory, write=not peek.active()) or None
+            found = document(name, posting, hint, conversation=True, group=asked["value"] if asked else None)
         except (frappe.DoesNotExistError, frappe.PermissionError):
             frappe.db.rollback()
             frappe.clear_messages()
             continue
         found.pop("legacy", None)
+        if asked and not any(item.get("kind") == DIRECTION for item in found.get("items") or ()):
+            # 方向是这次的暂答：题照旧留在卡上（还没交，不当已定），按它判出来的项排在后面
+            found["items"] = [{"kind": DIRECTION, "subject": str(asked["subject"]), "label": str(found.get("party") or ""),
+                               "options": [{"code": code} for code in ("purchase", "expense", "sales")]},
+                              *(found.get("items") or [])]
         documents.append(found)
     title = frappe.db.get_value("Cowork Company", company, "title") if company else ""
     return {"company_title": title or "", "documents": documents}

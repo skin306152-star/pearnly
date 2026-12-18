@@ -857,6 +857,26 @@ class Requests(Base):
         self.assertEqual(done["status"], "done")
         self.assertEqual(requests.result(item["id"])[0], content)
 
+    def test_a_peek_on_the_guide_card_never_asks_a_computer_to_read(self):
+        # 车 2（12-18）：CC 引导卡「只看」那一次（`write_precheck.peek`）判定途中不建读请求、不叫醒电脑；结束整笔回滚
+        from pearnly_core.write_precheck import peek
+
+        made = self.register("staff@x", KEY_A)
+        office = self.context(made["device"], "staff@x")
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        self.report(office)
+        frappe.db.set_value(documents.DEVICE, office.device, "companion_version", "1.11.0")
+        rolled = []
+        with mock.patch.object(frappe.db, "rollback", lambda *a, **k: rolled.append(1), create=True):
+            with peek.only_look():
+                created = requests.create("express_masters", "erp_masters:" + key, {"account_set": "X", "account_root": ""},
+                                          book_key=key, actor="Administrator")
+        self.assertEqual(created, {"request": "", "status": "requested"})
+        self.assertEqual(rolled, [1])
+        self.assertFalse(peek.active())
+        self.assertIsNone(requests.lease_next(office, {"version": "1.11.0", "kinds": ["express_masters"], "device": "PC"})
+                          .get("request"))
+
     def test_the_product_hears_a_finished_read_at_once_and_its_error_does_not_fail_the_hand_in(self):
         # 12-15 账套盯守：读好的那一刻交给产品（ERP 当场排落库），产品出错不让电脑的这次交结果失败
         from unittest import mock

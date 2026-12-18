@@ -148,7 +148,11 @@ def refresh(doc) -> str:
     # 先按此刻已有的资料认（在读的同步不挡认得出的行）；还有认不出的，才看资料能不能当准：在读、读失败、没读过、旧了 → 等读回
     changed = _rematch(doc, result, value, book_match.matcher(doc.company, book)) \
         if book_match.data_of(book) is not None else False
-    if changed:
+    from pearnly_core.write_precheck import peek
+
+    if changed and peek.active():
+        doc.line_choices = json.dumps(value, ensure_ascii=False)  # CC 引导卡「只看」那一次：只在内存里认上，不写、不锁这一行
+    elif changed:
         _store(doc.name, value)  # 加锁重读、只改仍没人定的行（人刚在卡上定的不盖）
         doc.line_choices = _stored(doc.name)
     if _open(value) and book_match.settle(doc.company, book, unresolved=True) != book_match.READY:

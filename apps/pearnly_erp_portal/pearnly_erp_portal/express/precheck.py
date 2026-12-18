@@ -359,6 +359,7 @@ def _read_history(company, match, value) -> list:
 
 HINT_KEY = "pearnly_erp_precheck_hint"
 MEMO_KEY = "pearnly_erp_precheck_memo"
+ASSUME_KEY = "pearnly_erp_precheck_assume"
 
 
 def _hint() -> str:
@@ -377,16 +378,19 @@ def _memo(key, read):
 
 
 @contextmanager
-def _hinted(hint):
-    """:func:`check` 这一次判定：带上会计说的类别，并开一份只在这次判定里有效的缓存（:func:`_memo`）。"""
-    previous = (getattr(frappe.local, HINT_KEY, ""), getattr(frappe.local, MEMO_KEY, None))
+def _hinted(hint, assume=None):
+    """:func:`check` 这一次判定：带上会计说的类别与卡上的暂答，并开一份只在这次判定里有效的缓存（:func:`_memo`）。"""
+    previous = (getattr(frappe.local, HINT_KEY, ""), getattr(frappe.local, MEMO_KEY, None),
+                getattr(frappe.local, ASSUME_KEY, None))
     setattr(frappe.local, HINT_KEY, str(hint or "").strip())
     setattr(frappe.local, MEMO_KEY, {})
+    setattr(frappe.local, ASSUME_KEY, dict(assume or {}))
     try:
         yield
     finally:
         setattr(frappe.local, HINT_KEY, previous[0])
         setattr(frappe.local, MEMO_KEY, previous[1])
+        setattr(frappe.local, ASSUME_KEY, previous[2])
 
 
 def decided_items(company, result, data, direction="", label="", stored=None) -> list:
@@ -520,7 +524,7 @@ def document_view(doc_id, doctype, name, found=None, stored=None) -> dict:
         return {**view, "state": card.UNKNOWN, "reason": jobs.LOST}
     if job and job.get("status") not in ("manual", "cancelled"):
         return {**view, "state": card.NOT_WRITABLE, "reason": ALREADY_QUEUED}
-    found = found if found is not None else collect_document(doctype, name)
+    found = found if found is not None else collect_document(doctype, name, given_of(assumed(doc_id)) or None)
     state, reason = _state(found["result"])
     book = found["result"].get("book") or {}
     from pearnly_erp_portal.express import operator
@@ -803,11 +807,18 @@ def _operator_conversation(record=None) -> bool:
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
 
 
-def check(company, doc_ids, hint=None) -> dict:
+def check(company, doc_ids, hint=None, assume=None) -> dict:
     """共用层 ``write_precheck.api.check`` 调的钩子：这家公司这批单的判定。本人不能写的单不回、也不报存在与否；这家公司断开了
-    Express 的，每张都写不了。``hint``：用户在 CC 对话里说的费用类别（同 Cowork，只影响进项费用科目的建议，:func:`_hint`）。"""
-    with _hinted(hint):
+    Express 的，每张都写不了。``hint``：用户在 CC 对话里说的费用类别（同 Cowork，只影响进项费用科目的建议，:func:`_hint`）。
+    ``assume``：CC 引导卡上还没交的暂答 ``{doc_id: [{kind, subject, value}]}``（:func:`assumed`）：收单记录自己的题（付款、各行物料、
+    仓库、小票税额）按它在内存里定，Express 那侧的按它当「人刚答的」（``given``），定了才判得出的项一并回；不记、不写。"""
+    with _hinted(hint, assume):
         return _check(company, doc_ids)
+
+
+def assumed(doc_id) -> list:
+    """这一次判定里这张单的暂答（:func:`check` 的 ``assume``）；没有回空表。"""
+    return list((getattr(frappe.local, ASSUME_KEY, None) or {}).get(str(doc_id)) or ())
 
 
 def _check(company, doc_ids) -> dict:

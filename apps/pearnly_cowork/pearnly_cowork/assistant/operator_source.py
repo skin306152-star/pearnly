@@ -356,8 +356,14 @@ def _write_group(doc_id, group) -> dict:
     return before
 
 
-def _settle(doc_id, memory) -> str:
-    """开录前：这家公司记住的分组与单据现在的不同 → 写到单据上；回交单时用的入账类型（没有回空）。"""
+def group_fields(group) -> dict:
+    """这一组（采购 / 费用 / 销售）在单据各页上的方向与入账类型（:func:`_write_group` 写的那几栏）。"""
+    return dict(_FIELDS[group])
+
+
+def _settle(doc_id, memory, write=True) -> str:
+    """开录前：这家公司记住的分组与单据现在的不同 → 写到单据上；回交单时用的入账类型（没有回空）。``write`` 为假（CC 引导卡「只看」
+    那一次）：不写，只按记住的分组回入账类型。"""
     from pearnly_cowork.history import storage
 
     doc = storage.read(doc_id)
@@ -367,6 +373,8 @@ def _settle(doc_id, memory) -> str:
            "seller_name": doc.get("seller_name"), "seller_tax": doc.get("seller_tax"),
            "buyer_name": doc.get("buyer_name"), "buyer_tax": doc.get("buyer_tax")}
     group, own = _group(row, fields, doc.get("posting_kind"), memory)
+    if group != own and not write:
+        return _posting({**fields, **_FIELDS[group]}, doc.get("posting_kind"))
     if group != own:
         _write_group(doc_id, group)
         # 当场提交：接着判卡片的 `precheck_source.document` 「只是看」要回滚，没提交的分组会被冲掉，卡片按新分组判、单据仍是

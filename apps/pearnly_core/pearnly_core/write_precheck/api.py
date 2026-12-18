@@ -38,10 +38,10 @@ def _require(company) -> None:
         frappe.throw(_("Not permitted"), frappe.PermissionError)
 
 
-def card(company, doc_ids, hint="") -> dict:
+def card(company, doc_ids, hint="", assume=None) -> dict:
     """这批单的卡片（不经白名单的调用方用：代录预检、直写门）。产品交来的数据不合契约是程序错，照抛。``hint``：用户说的费用类别
-    （CC 传，只影响科目建议，`products.check`）。"""
-    found = products.check(company, doc_ids, hint)
+    （CC 传，只影响科目建议，`products.check`）。``assume``：CC 引导卡上还没交的暂答（``contracts.expand`` 的形状），按它们判、不记。"""
+    found = products.check(company, doc_ids, hint, assume)
     documents = found.get("documents") or []
     merged = contracts.merge(documents)
     _with_reasons(merged)
@@ -129,17 +129,18 @@ def answer(company, doc_ids, answers, resume=0):
     return record(str(company or ""), _ids(doc_ids), answers, str(resume) in ("1", "true", "True"))
 
 
-def record(company, doc_ids, answers, resume=False, guided=False) -> dict:
+def record(company, doc_ids, answers, resume=False, guided=False, assume=None) -> dict:
     """作答（白名单 ``answer`` 与 CC 工具 ``pearnly_precheck_answer`` 共用）。调用方已过 :func:`_require`。
 
     ``guided``：CC 引导卡（``assistant.guide_tool``）交来的答案——卡上没点过的预选不生效（不补记 :data:`KEPT_PROPOSALS`），
-    哪些单能写、哪些留下按引导卡口径（``guide.writable`` / ``held_back``）；网页待处理、LINE 照旧。"""
+    哪些单能写、哪些留下按引导卡口径（``guide.writable`` / ``held_back``）；网页待处理、LINE 照旧。``assume``：引导卡出题时按的暂答
+    （同 :func:`card`）——依赖它们的题是按它们判出来的，核答案要对着同一张卡，否则这些题的键「不在卡上」。"""
     from pearnly_core.write_precheck import guide
 
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if not isinstance(answers, list):
         frappe.throw(_("Invalid request"))
-    before = card(company, doc_ids)
+    before = card(company, doc_ids, assume=assume)
     if not guided:
         answers = [*answers, *_kept_proposals(before, answers)]
     expanded, errors = contracts.expand(before, answers)

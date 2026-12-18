@@ -211,7 +211,10 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.companies.pending": pending, "pearnly_cowork.companies.rules": ns(groups=lambda company: {}),
         "pearnly_cowork.assistant": ns(
             operator_source=ns(regroup=lambda company, name, value: calls.append(("regroup", company, name, value)),
-                               _settle=lambda name, memory: None,
+                               _settle=lambda name, memory, write=True: None, ENTRY_GROUPS=("purchase", "expense", "sales"),
+                               group_fields=lambda group: {"purchase": {"direction": "purchase", "posting_kind": "stock"},
+                                                           "expense": {"direction": "purchase", "posting_kind": "service"},
+                                                           "sales": {"direction": "sales"}}[group],
                                party_key=lambda fields, direction: ("party|0105555000011|0", "ร้าน A")),
             pending_api=ns(_remember=lambda found: calls.append(("current_book", found["value"])))),
         "pearnly_cowork.assistant.operator_source": None, "pearnly_cowork.assistant.pending_api": None,
@@ -341,6 +344,35 @@ class Collect(unittest.TestCase):
         self.assertEqual([item["kind"] for item in found["items"]], ["direction"])
         self.assertEqual(found["items"][0]["subject"], "party|0105555000011|0")
         self.assertEqual(card.merge([found])["counts"]["open"], 1)
+
+    def test_an_unknown_direction_answered_on_the_card_judges_the_rest_in_the_same_card(self):
+        # 车 2（12-18）：方向判不出，卡上点了「费用」还没交：只在内存里按这一组改单据页判（不写库），方向题照旧留在卡上，
+        # 按它判出的科目题一并回；没有暂答的照旧只问方向
+        module, calls, patcher = load(direction="", needed=(ACCOUNT,))
+        self.addCleanup(patcher.stop)
+        service = sys.modules["pearnly_cowork.push.application.service"]
+        base = service._express_context
+        seen = []
+
+        doc = sys.modules["pearnly_cowork.history.storage"].read("h1")
+        pages = doc.pages     # 真代码每次 `frappe.get_doc` 拿新对象；替身复用同一个，判完还原
+
+        def context(doc, *args):
+            if doc.pages == pages:
+                return base(doc, *args)
+            fields = json.loads(doc.pages)[0]["fields"]   # 方向按（内存里改过的）单据页取，同真代码 `storage.project`
+            seen.append(fields.get("posting_kind"))
+            return {**base(doc, *args), "direction": fields.get("direction") or ""}
+
+        service._express_context = context
+        found = module.check("CO1", ["h1"], assume={"h1": [{"kind": "direction", "subject": "party|0105555000011|0",
+                                                             "value": "expense"}]})["documents"][0]
+        self.assertEqual([item["kind"] for item in found["items"]][:2], ["direction", "account"])
+        self.assertEqual(seen, ["service"])
+        self.assertFalse([c for c in calls if c[0] in ("regroup", "save")])   # 暂答不记
+        doc.pages = pages
+        plain = module.check("CO1", ["h1"])["documents"][0]
+        self.assertEqual([item["kind"] for item in plain["items"]], ["direction"])
 
     def test_facts_are_not_choices(self):
         found, _calls, _m = self.run_document(document(last_push_reason="UNKNOWN", last_push_record="PR-1"))
@@ -973,7 +1005,7 @@ class MenuChoice(unittest.TestCase):
         row = {"kind": "operator_form", "subject": "HP", "value": MENU_OPTIONS[1], "label": "HP", "remember": True}
         sent = []
         sys.modules["pearnly_cowork.assistant"].tools = ns(_push_one=lambda name, **k: sent.append(name) or {"status": "sent"})
-        with mock.patch.object(operator_source, "_settle", lambda name, memory: None):
+        with mock.patch.object(operator_source, "_settle", lambda name, memory, write=True: None):
             out = operator_source.submit("CO1", ["h1", "h2"], {"id": "b1", "total": 2}, "PC-1", {"h1": [row], "h2": [row]})
         self.assertEqual([item["status"] for item in out], ["sent", "sent"])
         self.assertEqual(sent, ["h1", "h2"])
@@ -999,7 +1031,7 @@ class MenuChoice(unittest.TestCase):
         sys.modules["pearnly_cowork.assistant"].tools = ns(_push_one=push_one)
         frappe = sys.modules["frappe"]
         logged = []
-        with mock.patch.object(operator_source, "_settle", lambda name, memory: None), \
+        with mock.patch.object(operator_source, "_settle", lambda name, memory, write=True: None), \
                 mock.patch.object(frappe, "log_error", lambda **kw: logged.append(kw.get("title")), create=True), \
                 mock.patch.object(frappe, "get_traceback", lambda *a, **k: "tb", create=True), \
                 mock.patch.object(frappe, "clear_messages", lambda: None, create=True), \

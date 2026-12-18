@@ -11,7 +11,8 @@
                                  # 历史 / 建议 = 预选，没有 = 未定）。权限由产品核：只回当前用户能写的单，别人的单不报存在与否。
                                  # 可选：一张单什么都不用定时带 ``planned``（此刻写进去会怎么写：现 / 赊、科目……，产品自己的形状），
                                  # CC 推前照它说；可选关键字参数 ``hint``（用户在对话里说的费用类别，原话）：只影响科目建议的排序与依据，
-                                 # 声明了才传
+                                 # 声明了才传；可选关键字参数 ``assume``（``{doc_id: [{kind, subject, value}]}``，``contracts.expand``
+                                 # 的形状）：CC 引导卡上还没交的暂答，按它们判（不记、不写），定了它们才判得出的项一并回；声明了才传
         "remember": "<点路径>",  # (company, answers) -> {"saved": int}：``answers`` = ``{doc_id: [{kind, subject, value, label,
                                  # remember}]}``（``contracts.expand`` 的结果），按各类现有的记法记下（账套记忆、公司规则、
                                  # 租户口径……），值的校验与谁能选照现有写入函数，不合法的 frappe.throw；``remember`` 为假的只管这一张
@@ -51,14 +52,18 @@ def allowed(user, company) -> bool:
                 and frappe.get_attr(path)(user, company))
 
 
-def check(company, doc_ids, hint="") -> dict:
+def check(company, doc_ids, hint="", assume=None) -> dict:
     path = _path("check")
     if not path:
         return {"documents": []}
     function = frappe.get_attr(path)
     hint = str(hint or "").strip()[:HINT_MAX]
     # ``hint`` 只交给声明了这个参数的产品（没有科目建议的产品照旧两个参数）
-    extra = {"hint": hint} if hint and "hint" in inspect.signature(function).parameters else {}
+    params = inspect.signature(function).parameters
+    extra = {"hint": hint} if hint and "hint" in params else {}
+    if assume and "assume" in params:
+        # 暂答只交给声明了这个参数的产品（没声明的照已记下的判，暂答带出的题等交了再出）
+        extra["assume"] = {str(doc_id): list(rows) for doc_id, rows in assume.items() if rows}
     found = function(company, list(doc_ids), **extra)
     return found if isinstance(found, dict) else {"documents": []}
 
