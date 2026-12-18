@@ -598,7 +598,7 @@ def answer(name, doc_id, answers) -> dict:
 def answer_many(name, answers) -> dict:
     """几张停下等人选的单一次作答（``{单据: [{kind, subject, value, label}]}``，页面把同一题合成一张卡后一次交来，11-08 生产：24 张
     同一客户的卡各查一次、各答一次）：同 :func:`answer` 的判据逐张核，一起交回同一个任务；同一任务里别的「要人选」的单也一起交回
-    （照刚记下的用）。"""
+    （照刚记下的用）。不在这个任务里的单整批拒；已不在「未完成」的（卡开着时往前走了）跳过。"""
     doc = _own(name, for_update=True)
     _require_company(doc.company)
     if expired(doc):
@@ -607,8 +607,13 @@ def answer_many(name, answers) -> dict:
         frappe.throw(_("Invalid request"))
     rows = {r.doc_id: r for r in doc.get("documents") or []}
     picked = [rows.get(str(doc_id)) for doc_id in answers]
-    if any(r is None or r.state != "not_done" or r.reason == RESULT_UNKNOWN for r in picked):
+    if any(r is None for r in picked):
         frappe.throw(_("Invalid request"))
+    # 卡开着时其中几张已往前走（后台核对成已入账、别的入口交回了、成了结果不明）：跳过这几张，其余照交；不整张拒（车 1 审查
+    # 留下的那条，12-18）。全都已往前走就不交，回此刻的任务（页面按它收卡）
+    picked = [r for r in picked if r.state == "not_done" and r.reason != RESULT_UNKNOWN]
+    if not picked:
+        return view(doc)
     _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked})
     others = [r for r in doc.get("documents") or []
               if r not in picked and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
