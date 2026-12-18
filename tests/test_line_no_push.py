@@ -211,6 +211,21 @@ class Sender(Base):
         self.assertEqual(self.replies, [("tok", [text("result 1"), text("menu", buttons=True)])])
         self.assertEqual(self.box(), [[text("question", buttons=True)]])
 
+    def test_what_cannot_be_put_first_gets_a_view_result_button_on_the_reply(self):
+        """主会话 12-18：箱子里以按钮收尾的（如 DMS 编辑页回落存进来的卡）补不到前面时，回话最后一条挂【查看结果】，入口看得见。"""
+        outbox.hold("U1", [text("card", buttons=True)])
+        with line.batch("U1", "tok"):
+            line.reply("tok", [text("menu")])
+        (token, sent), = self.replies
+        self.assertEqual(sent[-1]["text"], "menu")
+        self.assertEqual(sent[-1]["quickReply"]["items"][0]["action"]["data"], "a=line_outbox")
+        self.assertEqual(self.box(), [[text("card", buttons=True)]])
+
+    def test_an_empty_box_adds_no_button(self):
+        with line.batch("U1", "tok"):
+            line.reply("tok", [text("menu")])
+        self.assertEqual(self.replies, [("tok", [text("menu")])])
+
     def test_the_same_message_already_in_the_reply_is_not_repeated(self):
         outbox.hold("U1", [text("Succeeded · IV01")])
         with line.batch("U1", "tok"):

@@ -365,6 +365,21 @@ def _with_outbox(current) -> None:
     if extra:
         current["messages"] = extra + own
         current["taken"] = (len(extra), taken)  # 回复没发出去时原样放回（:func:`flush`）：期限、操作账号不变
+    _offer_view(current, outbox)
+
+
+def _offer_view(current, outbox) -> None:
+    """箱子里还有这次补不出来的（以按钮收尾的题 / 卡、放不下的）：回话最后一条没带快捷按钮时挂上【查看结果】，让人看得见入口
+    （12-18 主会话：没有入口的结果等于永远看不到——如 DMS 编辑页 / 扫描页回落存进来的卡，当时没回过「录入中」）。最后一条已带按钮
+    （题、【继续】）不动，答完那题的下一次回话再挂。"""
+    last = current["messages"][-1] if current["messages"] else None
+    if not isinstance(last, dict) or last.get("quickReply"):
+        return
+    try:
+        if outbox.count(current["to"]):
+            current["messages"][-1] = {**last, "quickReply": outbox.button()}
+    except Exception:  # noqa: BLE001 —— 挂不上就这次不挂，箱子里的留着
+        logger.warning("[line] outbox view button unavailable", exc_info=True)
 
 
 def _collects(to: str = "", reply_token: str = "") -> "dict | None":
