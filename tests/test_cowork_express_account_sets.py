@@ -405,6 +405,11 @@ class Pool(Base):
         self.assertEqual(reach()[("CCD-B", "s:\\2569\\exp69\\book")].state, "pending_identity")
         self.b.report(body(unchanged=True), NOW + timedelta(days=7, minutes=1))
         self.assertEqual(reach("CCD-B")[("CCD-B", self.KEY)].state, "ok")
+        # 12-18：旧电脑那份（没有文件号、7 天没报到、内容相同）不再并排列出，登记与可达行都还在（`pool._superseded`）
+        self.assertEqual(set(union()), {self.KEY})
+        self.assertEqual(len(DB.rows(pool.ACCOUNT_SET)), 2)
+        # 旧电脑回来报到（启动后第一拍整份上报；CC 桌面版至少 30 分钟整份一次，目录随之重发）：那本照旧列出
+        legacy_a.report(body(row(r"S:\2569\EXP69\BOOK", r"S:\2569\EXP69", **TAX)), NOW + timedelta(days=7, minutes=2))
         self.assertEqual(set(union()), {"s:\\2569\\exp69\\book", self.KEY})
         # 被移除：同样不再等
         DB.clear()
@@ -416,6 +421,21 @@ class Pool(Base):
         self.b.report(body(unchanged=True), NOW + timedelta(minutes=1))
         self.assertEqual(set(reach()), {("CCD-B", self.KEY)})
         self.assertEqual(list(union()), [self.KEY])
+
+    def test_a_stale_book_is_listed_unless_a_live_one_has_the_same_content(self):
+        """12-18 作废旧登记的判据只在「另有内容相同、7 天内报到的」时藏：内容不同、或两边都没人报到，都照旧列出。"""
+        legacy_a = fake.Computer(self.doc, "CCD-A", credential="KA", legacy=True, version="1.5.1")
+        legacy_a.report(body(row(r"S:\2569\EXP69\BOOK", r"S:\2569\EXP69", tax_id="0105550000999", branch="00000",
+                                 period_start="2026-01-01")), NOW)
+        self.b.report(body(self.Z_BOOK), NOW)
+        self.b.report(body(unchanged=True), NOW + timedelta(days=7, minutes=1))
+        self.assertEqual(len(union()), 2)  # 内容键不同：两本都列
+        keys = {row.account_key: row.content_key for row in DB.rows(pool.ACCOUNT_SET)}
+        self.assertEqual(len(set(keys.values())), 2)
+        rows = [types.SimpleNamespace(account_key=k, content_key="tax:same") for k in keys]
+        old = NOW
+        self.assertEqual(pool._superseded(rows, dict.fromkeys(keys, old), dict.fromkeys(keys, old),
+                                          NOW + timedelta(days=30)), set())  # 两边都没人报到：都不藏
 
     def test_canonical_key_and_root_never_change(self):
         legacy_a = fake.Computer(self.doc, "CCD-A", credential="KA", legacy=True, version="1.5.1")

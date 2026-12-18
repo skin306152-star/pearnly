@@ -16,7 +16,7 @@ Connection → Credential → 本模块各行（及目录快照、刷新行）�
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import frappe
 from frappe import _
@@ -44,6 +44,9 @@ FACTS_IDLE = timedelta(days=180)
 FACTS_BYTES_PER_CONNECTION = 2 * 1024 ** 3
 # 待认定的退出条件（方案 2.4 第 5 条）：够得到那份旧登记的电脑都 7 天没报到（或被移除）就不再等
 PENDING_EXIT = timedelta(days=7)
+# 池目录里藏起「作废的旧登记」（12-18，:func:`_superseded`）用同一个 7 天：报它的电脑都这么久没报到，旧登记就不再算有人够得到——
+# 与待认定退出同一判据，新电脑那份正是在这时另登记出来，两本同名并列就从这一刻起；旧电脑一回来（报到时间刷新）那本照旧列出
+SUPERSEDED_AFTER = PENDING_EXIT
 # 名单没变的心跳只报「没变」：可达行的报到时间隔一天才补记一次，不为它每分钟写库
 TOUCH_EVERY = timedelta(days=1)
 # 账套资料里存的键：上报的主档，不含两个版本号（版本属于电脑，不属于账套）
@@ -341,22 +344,51 @@ def canonical(connection, device, local):
     return ""
 
 
-def catalog(connection, *, lock=False):
+def catalog(connection, *, lock=False, now=None):
     """池目录 = 各台电脑可达行的并集（方案 2.3 第 3 条）：每份登记一行，属性取登记里的规范写法，
-    ``writable`` 取任一台够得到它、状态正常且可写。待认定的可达行不进目录。最多 ``MAX_ACCOUNT_SETS`` 行（:func:`listing`）。"""
-    return listing(connection, lock=lock)[0]
+    ``writable`` 取任一台够得到它、状态正常且可写。待认定的可达行不进目录，作废的旧登记（:func:`_superseded`）也不进。
+    最多 ``MAX_ACCOUNT_SETS`` 行（:func:`listing`）。"""
+    return listing(connection, lock=lock, now=now)[0]
 
 
-def listing(connection, *, lock=False):
+def _superseded(rows, seen, live_ok, now):
+    """作废的旧登记（12-18，「同名两本」）：报它的电脑全部 :data:`SUPERSEDED_AFTER` 没报到，且同一连接里另有一份内容键相同、
+    有 7 天内报到、状态正常的电脑够得到的登记。典型：1.7 前的旧版 CC 登记的（没有文件号），新电脑报的同一份等满 7 天另登记一本，
+    旧电脑没从团队删掉。只藏不删，认定规则不动；没有内容键的、或一家只有这一本的都不藏。``seen`` / ``live_ok``：``{规范键: 最近报到}``。"""
+    since = now - SUPERSEDED_AFTER
+    alive = {row.content_key for row in rows
+             if row.content_key and live_ok.get(row.account_key) and live_ok[row.account_key] >= since}
+    hidden = set()
+    for row in rows:
+        last = seen.get(row.account_key)
+        if row.content_key in alive and not (last and last >= since) \
+                and any(other.account_key != row.account_key and other.content_key == row.content_key
+                        and live_ok.get(other.account_key) and live_ok[other.account_key] >= since for other in rows):
+            hidden.add(row.account_key)
+    return hidden
+
+
+def listing(connection, *, lock=False, now=None):
     """:func:`catalog` 与截掉了几份：各台电脑的名单各自不超过上限，并集可能超过；超过时按确定的顺序（可写的、有网络路径的
-    在前，再按规范键）留前 ``MAX_ACCOUNT_SETS`` 份，不让目录发布失败（那会让整个心跳回滚，这台电脑一直显示离线）。"""
+    在前，再按规范键）留前 ``MAX_ACCOUNT_SETS`` 份，不让目录发布失败（那会让整个心跳回滚，这台电脑一直显示离线）。
+    ``now``：判「作废的旧登记」用的时刻（UTC，不带时区；默认此刻）。"""
+    if not isinstance(now, datetime):
+        now = datetime.now(timezone.utc)
+    now = now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
     reach = _rows(Q_REACH, (connection,), lock)
-    listed, writable = set(), {}
+    listed, writable, seen, live_ok = set(), {}, {}, {}
     for row in reach:
         if row.state in (OK, STALE):
             listed.add(row.account_key)
             writable[row.account_key] = writable.get(row.account_key) or bool(row.state == OK and row.writable)
+            if row.seen_at and (row.account_key not in seen or row.seen_at > seen[row.account_key]):
+                seen[row.account_key] = row.seen_at
+            if row.state == OK and row.seen_at and (row.account_key not in live_ok
+                                                    or row.seen_at > live_ok[row.account_key]):
+                live_ok[row.account_key] = row.seen_at
     rows = [row for row in _rows(Q_REGISTRATIONS, (connection,), lock) if row.account_key in listed]
+    hidden = _superseded(rows, seen, live_ok, now)
+    rows = [row for row in rows if row.account_key not in hidden]
     if len(rows) > MAX_ACCOUNT_SETS:
         rows.sort(key=lambda row: (not writable[row.account_key], not row.location, row.account_key))
     result = []
@@ -373,7 +405,7 @@ def listing(connection, *, lock=False):
 def union_observation(connection, observed_at, *, lock=True):
     """并集目录作为端点观测发布（`snapshots.publish`）；采集者不带版本号，各台电脑轮流上报时内容相同就不出新版本。
     回 ``(观测, 截掉了几份)``。"""
-    rows, dropped = listing(connection, lock=lock)
+    rows, dropped = listing(connection, lock=lock, now=observed_at)
     return ({"adapter": "express", "observed_at": observed_at, "collector": {"kind": "companion"},
              "account_sets": rows, "masters": {}, "form_schema": {"fields": []}, "capabilities": {"actions": []}},
             dropped)

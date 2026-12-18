@@ -55,7 +55,7 @@ def _masters(plan):
 def _account_observation(doc, observation, account, observed_at):
     """按账套读回的主档（网页 / LINE 的下拉）发布到那份账套的规范键名下；名单换成池目录。"""
     return {**observation, 'account_set_key': account, 'observed_at': observed_at,
-            'account_sets': pool.catalog(doc.name, lock=True)}
+            'account_sets': pool.catalog(doc.name, lock=True, now=observed_at)}
 
 
 def _without_stale_refresh(plan):
