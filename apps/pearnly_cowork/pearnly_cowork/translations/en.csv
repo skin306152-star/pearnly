@@ -367,7 +367,6 @@ Choose an image attached to this card,Choose an image attached to this card
 Choose at least one job role,Choose at least one job role
 Choose both files first,Choose both files first
 Choose file,Choose file
-Choose once for this account set,Choose once for this account set
 Choose purchase or sales for this invoice and submit again,Choose purchase or sales for this invoice and submit again
 Choose service or stock for this invoice and submit again,Choose service or stock for this invoice and submit again
 "Choose the Express records for this invoice first, then submit again","Choose the Express records for this invoice first, then submit again"
@@ -1656,6 +1655,7 @@ Searching tasks,Searching tasks
 Seed Account Set,Seed Account Set
 Seed Connection,Seed Connection
 Seen At (UTC),Seen At (UTC)
+Select,Select
 Select a file to upload.,Select a file to upload.
 Select between 1 and 100 distinct history records to export.,Select between 1 and 100 distinct history records to export.
 Select between 1 and 500 records.,Select between 1 and 500 records.
@@ -2449,7 +2449,6 @@ cowork.choice.service_vat,Service input VAT
 cowork.choice.subject_missing,The subject of the choice is missing
 cowork.choice.supplier,Supplier Code
 cowork.choice.task_default,This is set by the scheduled task's default handling. Change it in the task
-cowork.choice.title,Choose once for this account set
 cowork.choice.vat,Tax on this receipt
 cowork.company.branch_n,Branch {0}
 cowork.company.choice.fiscal_year,Fiscal year {0}

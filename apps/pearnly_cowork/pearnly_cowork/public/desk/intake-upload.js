@@ -678,7 +678,8 @@
 						.on("click", () => void resolve_unknown(record)).appendTo(row);
 				}
 				if (/^choice_needed/.test(String(record.last_push_reason)) && !recognize_only) {
-					$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.choice.title"))
+					// 打开同一个提问弹窗（弹窗标题是每题的描述句）：按钮只写官方「选择」，不再用旧词「此账套仅需选择一次」（用户 12-15 / 12-17）
+					$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("Select"))
 						.on("click", () => void submit({names: [record.name]})).appendTo(row);
 				}
 				if (SEND_ANYWAY.test(String(record.last_push_reason)) && !recognize_only) {

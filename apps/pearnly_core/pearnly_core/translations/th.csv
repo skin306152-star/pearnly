@@ -153,7 +153,6 @@ Choose a topic to play its video,เลือกหัวข้อเพื่�
 Choose an item to continue,เลือกรายการเพื่อดำเนินการต่อ
 Choose document menu,เลือกเมนูเอกสาร
 Choose the company in Express,เลือกบริษัทใน Express
-Choose the matching record,เลือกข้อมูลคู่ค้าที่ตรงกัน
 Chosen before and remembered,เลือกไว้ครั้งก่อนและจำไว้
 Claim,ขอคืน
 Claiming a push job requires a connection,การรับงานส่งต้องระบุการเชื่อมต่อ
@@ -963,7 +962,6 @@ This Operator's Own DMS Credentials,ข้อมูลรับรอง DMS ข
 "This account has no identity binding, so it cannot change its own password; contact an admin",บัญชีนี้ยังไม่ได้ผูกตัวตน จึงไม่สามารถเปลี่ยนรหัสผ่านด้วยตนเองได้ กรุณาติดต่อผู้ดูแลระบบ
 This account set,ชุดบัญชีนี้
 This account set has several warehouses. Select the warehouse for this line.,ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้
-This account set uses departments. Select the department for this batch.,ชุดบัญชีนี้มีแผนก กรุณาเลือกแผนกของเอกสารชุดนี้
 This action is not supported on this site,เว็บไซต์นี้ไม่รองรับการดำเนินการนี้
 This advisor is no longer in the current DMS list. Please select again.,ไม่พบที่ปรึกษานี้ในรายชื่อ DMS ปัจจุบัน กรุณาเลือกใหม่
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",เบราว์เซอร์ในแอปนี้ใช้กล้องไม่ได้ กรุณาเปิดหน้านี้ใน Chrome หรือ Safari หรือป้อนรหัสด้วยตนเอง
@@ -1165,7 +1163,6 @@ choice.ask.supplier,เลือกผู้จำหน่าย
 choice.ctx.customer,ลูกค้า
 choice.ctx.supplier,ผู้จำหน่าย
 choice.manyTitle,เอกสารนี้มี {0} รายการที่ต้องเลือก
-choice.matchTitle,เลือกข้อมูลคู่ค้าที่ตรงกัน
 choice.scope.batch,การส่งครั้งนี้
 choice.scope.book,ชุดบัญชีนี้
 choice.scope.customer,ลูกค้ารายนี้
@@ -1177,7 +1174,6 @@ choice.why.account_revenue,ชุดบัญชีนี้ยังไม่�
 choice.why.customer_branch,สาขาของลูกค้าที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
 choice.why.customer_several,เลขผู้เสียภาษีนี้มีข้อมูลลูกค้าหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.customer_similar,มีข้อมูลลูกค้าชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
-choice.why.department,ชุดบัญชีนี้มีแผนก กรุณาเลือกแผนกของเอกสารชุดนี้
 choice.why.detail,รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก
 choice.why.erp_intake,ไม่พบสินค้าใน ERP ที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกบัญชีอย่างเดียว
 choice.why.erp_item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่

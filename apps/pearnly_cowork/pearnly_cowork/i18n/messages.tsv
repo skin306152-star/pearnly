@@ -1545,7 +1545,7 @@ An account needed for this invoice is not set. Check the account settings	缺少
 An account needed for this invoice is not set. Check the account settings	缺少此发票所需的科目，请检查科目设置	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี	この伝票に必要な勘定科目が設定されていません。科目設定を確認してください	intake.error.no_purchase_account
 An account needed for this invoice is not set. Check the account settings	缺少此发票所需的科目，请检查科目设置	ยังไม่ได้ตั้งรหัสบัญชีที่ต้องใช้กับเอกสารนี้ กรุณาตรวจการตั้งค่าบัญชี	この伝票に必要な勘定科目が設定されていません。科目設定を確認してください	intake.error.no_revenue_account
 Send anyway	仍然推送	ยืนยันการส่ง	このまま送信	cowork.review.send_anyway
-Choose once for this account set	此账套仅需选择一次	เลือกครั้งเดียวสำหรับชุดบัญชีนี้	この会計データで一度だけ選択	cowork.choice.title
+Select	选择	เลือก	選択
 Express record	Express 对应档案	ข้อมูลคู่ค้าใน Express	Express の取引先	cowork.choice.party
 Customer Code	客户编号	รหัสลูกค้า	顧客コード	cowork.choice.customer
 Supplier Code	供应商编号	รหัสผู้จำหน่าย	仕入先コード	cowork.choice.supplier

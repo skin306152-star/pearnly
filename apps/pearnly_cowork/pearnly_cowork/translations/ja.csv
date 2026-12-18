@@ -367,7 +367,6 @@ Choose an image attached to this card,このカードに添付した画像を選
 Choose at least one job role,機能権限を1つ以上選んでください
 Choose both files first,先に2つのファイルを選択してください
 Choose file,ファイルを選択
-Choose once for this account set,この会計データで一度だけ選択
 Choose purchase or sales for this invoice and submit again,この伝票が仕入か売上かを選んで再送信してください
 Choose service or stock for this invoice and submit again,この伝票がサービスか在庫かを選んで再送信してください
 "Choose the Express records for this invoice first, then submit again",先にこの伝票の Express 側の項目を選んでから再送信してください
@@ -1656,6 +1655,7 @@ Searching tasks,タスクを検索しています
 Seed Account Set,元の会計データ
 Seed Connection,元の接続
 Seen At (UTC),報告日時 (UTC)
+Select,選択
 Select a file to upload.,アップロードするファイルを選択してください。
 Select between 1 and 100 distinct history records to export.,エクスポートする履歴を、重複なく 1 件以上 100 件以下で選択してください。
 Select between 1 and 500 records.,1～500件のレコードを選択してください。
@@ -2449,7 +2449,6 @@ cowork.choice.service_vat,サービスの仮払付加価値税
 cowork.choice.subject_missing,記憶する対象がありません
 cowork.choice.supplier,仕入先コード
 cowork.choice.task_default,この項目は定期タスクの既定の処理で決まっています。定期タスクで変更してください
-cowork.choice.title,この会計データで一度だけ選択
 cowork.choice.vat,この領収書の税額
 cowork.company.branch_n,支店 {0}
 cowork.company.choice.fiscal_year,{0} 年度

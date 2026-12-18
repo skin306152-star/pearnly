@@ -484,7 +484,8 @@
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
 			const fields = p.choice_dialog.fields(needed, (item, index) => choice_field(item, index, view));
 			let saved = false;
-			const d = p.dialog(p.choice_dialog.title(needed, __("cowork.choice.title")), fields,
+			// 没有描述句的题（旧回包）兜底同多题那句「这张票有 N 项需要选择」，不再露旧词「此账套仅需选择一次」
+			const d = p.dialog(p.choice_dialog.title(needed, __("choice.manyTitle", [needed.length])), fields,
 				__("Save"), async values => {
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""}));

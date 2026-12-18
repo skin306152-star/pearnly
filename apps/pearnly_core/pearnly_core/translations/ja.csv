@@ -153,7 +153,6 @@ Choose a topic to play its video,トピックを選ぶと動画を再生しま�
 Choose an item to continue,項目を選んで続けます
 Choose document menu,伝票メニューを選択
 Choose the company in Express,Express で会社を選択してください
-Choose the matching record,該当する取引先を選択
 Chosen before and remembered,前回の選択を記憶
 Claim,控除
 Claiming a push job requires a connection,送信ジョブの取得には接続の指定が必要です
@@ -963,7 +962,6 @@ This Operator's Own DMS Credentials,このオペレーター自身のDMS資格�
 "This account has no identity binding, so it cannot change its own password; contact an admin",このアカウントはアイデンティティ連携が未登録のため、自分でパスワード変更できません。管理者にご連絡ください
 This account set,この会計データ
 This account set has several warehouses. Select the warehouse for this line.,この会計データには倉庫が複数あります。この明細の倉庫を選択してください。
-This account set uses departments. Select the department for this batch.,この会計データには部門があります。この一括分の部門を選択してください。
 This action is not supported on this site,このサイトではこの操作に対応していません
 This advisor is no longer in the current DMS list. Please select again.,現在のDMS一覧にこの担当者は存在しません。選択し直してください。
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",アプリ内のブラウザではカメラを使えません。Chrome または Safari で開くか、コードを入力してください。
@@ -1165,7 +1163,6 @@ choice.ask.supplier,仕入先を選択
 choice.ctx.customer,顧客
 choice.ctx.supplier,仕入先
 choice.manyTitle,この伝票で選択が必要な項目は {0} 件です
-choice.matchTitle,該当する取引先を選択
 choice.scope.batch,今回の送信
 choice.scope.book,この会計データ
 choice.scope.customer,この顧客
@@ -1177,7 +1174,6 @@ choice.why.account_revenue,この会計データには売上科目がありま�
 choice.why.customer_branch,この税番号の顧客の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
 choice.why.customer_several,この税番号には顧客が複数あります。この伝票の取引先を選択してください。
 choice.why.customer_similar,名前の似た顧客があります。同じ取引先か確認するか、新規作成してください。
-choice.why.department,この会計データには部門があります。この一括分の部門を選択してください。
 choice.why.detail,明細が合計と一致しません。金額のみ記帳するか、記帳しないかを選択してください。
 choice.why.erp_intake,伝票の品名に一致する品目が ERP にありません。品目を選択、新規作成、または記帳のみを選んでください。
 choice.why.erp_item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。

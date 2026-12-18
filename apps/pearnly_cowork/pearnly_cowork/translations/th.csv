@@ -367,7 +367,6 @@ Choose an image attached to this card,กรุณาเลือกรูปภ
 Choose at least one job role,กรุณาเลือกสิทธิ์การใช้งานอย่างน้อยหนึ่งรายการ
 Choose both files first,กรุณาเลือกไฟล์ทั้งสองก่อน
 Choose file,เลือกไฟล์
-Choose once for this account set,เลือกครั้งเดียวสำหรับชุดบัญชีนี้
 Choose purchase or sales for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นรายการซื้อหรือรายการขาย แล้วส่งใหม่
 Choose service or stock for this invoice and submit again,กรุณาเลือกว่าเอกสารนี้เป็นบริการหรือสินค้าคงเหลือ แล้วส่งใหม่
 "Choose the Express records for this invoice first, then submit again",กรุณาเลือกข้อมูลใน Express สำหรับเอกสารนี้ก่อน แล้วส่งใหม่
@@ -1656,6 +1655,7 @@ Searching tasks,กำลังค้นหางาน
 Seed Account Set,ชุดบัญชีต้นทาง
 Seed Connection,การเชื่อมต่อต้นทาง
 Seen At (UTC),เวลารายงาน (UTC)
+Select,เลือก
 Select a file to upload.,กรุณาเลือกไฟล์ที่จะอัปโหลด
 Select between 1 and 100 distinct history records to export.,กรุณาเลือกประวัติที่ไม่ซ้ำกัน 1 ถึง 100 รายการเพื่อส่งออก
 Select between 1 and 500 records.,กรุณาเลือก 1 ถึง 500 รายการ
@@ -2449,7 +2449,6 @@ cowork.choice.service_vat,ภาษีซื้อของสินค้าบ
 cowork.choice.subject_missing,ไม่ได้ระบุรายการที่ต้องจดจำ
 cowork.choice.supplier,รหัสผู้จำหน่าย
 cowork.choice.task_default,รายการนี้กำหนดโดยการจัดการเริ่มต้นของงานตามกำหนดเวลา กรุณาแก้ไขในงานตามกำหนดเวลา
-cowork.choice.title,เลือกครั้งเดียวสำหรับชุดบัญชีนี้
 cowork.choice.vat,จำนวนภาษีตามเอกสาร
 cowork.company.branch_n,สาขา {0}
 cowork.company.choice.fiscal_year,ปีบัญชี {0}
