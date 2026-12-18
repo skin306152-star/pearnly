@@ -530,6 +530,23 @@ class TaskTests(unittest.TestCase):
         with self.assertRaises(_Throw):
             self.tasks.answer_many(name, {"zz": choice})
 
+    def test_one_card_skips_documents_that_moved_on_while_it_was_open(self):
+        """12-18：卡开着时其中一张已往前走（别的设备单张交回了、已在队列）：只交其余几张，不整张拒；全都往前走了就不交、回此刻的任务。"""
+        name = self._started()
+        self.statuses = {"h1": {"state": "not_done", "reason": "choice_needed:party"},
+                         "h2": {"state": "not_done", "reason": "[OPERATOR_STOPPED] stopped"}}
+        self.tasks.settle(name)
+        choice = [{"kind": "party", "subject": "sales|0107536000633|00000", "value": "BIGC-002", "label": "Big C"}]
+        self.tasks.answer(name, "h1", choice)                     # 另一台设备上先答了 h1
+        self.submitted.clear()
+        out = self.tasks.answer_many(name, {"h1": choice, "h2": choice})
+        self.assertEqual([(c[1], c[4]) for c in self.submitted], [(["h2"], {"h2": choice})])
+        self.assertEqual([d["state"] for d in out["documents"]][:2], ["queued", "queued"])
+        self.submitted.clear()
+        out = self.tasks.answer_many(name, {"h1": choice, "h2": choice})
+        self.assertEqual(self.submitted, [])
+        self.assertIn("documents", out)
+
     def test_a_retry_resubmits_a_document_the_computer_skipped_or_held_with_no_answers(self):
         # 单张「重试」走作答同一条路（answers 空）：CC 停止跳过的单在站点上是「未完成」（原因 [OPERATOR_STOPPED]）；任务还记着
         # 排队的先问产品一次（CC 回执了、任务还没收尾）；结果不明的不重交（要人先在 Express 核对）
