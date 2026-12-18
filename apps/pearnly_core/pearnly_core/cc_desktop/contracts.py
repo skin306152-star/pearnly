@@ -135,6 +135,10 @@ def online(last_seen: Optional[datetime], now: datetime) -> bool:
 
 
 def book_identity(path: Any, uid: Any = "") -> str:
+    """一份账套在 ERP / CC 通道的身份：目录文件号，取不到才退回本机写法。不像 Cowork（`express_rules.targets.identity.resolve`）
+    另有「网络路径 + 内容键」一档（12-18 评估 docs/work/2026-12-18-ledger-sync-gaps.md 第二件，主会话定不加）：CC 桌面版 1.7 起每行
+    都报文件号，生产上没有一行退回写法；同一台服务器的盘符写法与管理共享（``d$``）网络路径并不相同，这一档也合不了它们；本通道无登记、
+    各台各算，一台有文件号一台没有照样是两个键，要合只能另立登记。"""
     uid = str(uid or "").strip().lower()
     return f"uid:{uid}" if uid else f"path:{normalize_express_account_key(path)}"
 
