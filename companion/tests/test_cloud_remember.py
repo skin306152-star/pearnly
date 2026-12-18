@@ -177,6 +177,18 @@ def test_being_replaced_is_remembered_and_cleared_on_connect(tmp_path, vault):
     assert _store(tmp_path).get(HOST).halted == ""
 
 
+def test_replaced_while_waiting_for_the_sign_out_still_says_sign_out_first(tmp_path, vault):
+    # 12-18 主会话：挂着需先注销时被挤（人按提示用服务商登录程序进去注销）→ 状态仍带 install_logoff，页面不写账号已在别处登录
+    _connect(tmp_path)
+    _store(tmp_path).set_halted(HOST, "replaced")
+    bridge, _made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status["state"] == "replaced" and "install_logoff" not in status
+    bridge._install_logoff.add(HOST)
+    status = json.loads(bridge.call("cloud_status", "{}"))
+    assert status["state"] == "replaced" and status.get("install_logoff") is True
+
+
 # ── 桥：代录登录 ─────────────────────────────────────────────────────────────
 
 def test_operator_login_from_the_dialog_is_stored_only_on_the_bridge(tmp_path, vault):

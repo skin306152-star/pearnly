@@ -248,6 +248,8 @@ class TomoBridge(QObject):
         self._install_blocked: set = set()
         # 安装连接登录后没握手的主机（页面显示需先注销云端登录）；人下次点连接时再试一次（自动连、退避重连不试）
         self._install_logoff: set = set()
+        # 挂着需先注销时人注销了 CC 连接窗口里那个会话、桥已替人再连过一次的主机（每台只替一次，人点连接 / 移除时清）
+        self._logoff_retried: set = set()
         self._auto_install_host = None   # 正在装的那个宿主对象（同一主机新起一轮时，上一轮的计时器不去收尾这一轮）
         self._retry_by_person: set = set()
         # 自动安装走到哪一步（⑥，11-28 用户：等待时显示在做哪一步）：preparing / installing / pairing / finding；空 = 不在装
@@ -965,6 +967,10 @@ class TomoBridge(QObject):
                     self._install_logoff.discard(host.host)
                 else:
                     result["install_logoff"] = True
+            elif host is None and result.get("state") == "replaced" and \
+                    str((result.get("link") or {}).get("host") or "") in self._install_logoff:
+                # 挂着需先注销时被挤（多半是人按提示用服务商登录程序进去注销）：页面仍写需先注销，不写成账号已在别处登录（12-18）
+                result["install_logoff"] = True
             if host is not None and host.host in self._install_blocked:
                 if getattr(host, "cloud_state", None) is not None:
                     self._install_blocked.discard(host.host)   # 有人手动装好了：云端报来状态
@@ -1019,7 +1025,8 @@ class TomoBridge(QObject):
             names |= {link.host for link in (store.links if store is not None else ())}
         except Exception:  # noqa: BLE001 - 读不到连接记录就只清当前宿主那台
             pass
-        for marks in (self._auto_install_tried, self._retry_by_person, self._install_blocked, self._install_logoff):
+        for marks in (self._auto_install_tried, self._retry_by_person, self._install_blocked, self._install_logoff,
+                      self._logoff_retried):
             marks.difference_update(names)
 
     def _browse_timed_out(self, result: dict) -> None:
@@ -1116,7 +1123,12 @@ class TomoBridge(QObject):
             finally:
                 password = ""
 
-        return self._job(work, after=lambda result: self._after_cloud_connect(settings_link, result, by_person=True))
+        return self._job(work, after=lambda result: self._person_connected(settings_link, result))
+
+    def _person_connected(self, settings_link, result: dict) -> dict:
+        """（界面线程）人点了「连接 / 重新连接」：「注销后替人再连一次」的额度随之重置。"""
+        self._logoff_retried.discard(str(result.get("host") or ""))
+        return self._after_cloud_connect(settings_link, result, by_person=True)
 
     def _after_cloud_connect(self, settings_link, result: dict, by_person: bool = False) -> dict:
         """（界面线程）存好了：起这条连接的宿主（先停旧的），回包的状态换成会话实况；起不来照样存着、回「未连接」。"""
@@ -1192,7 +1204,33 @@ class TomoBridge(QObject):
         self._remember_halt(snapshot)
         self._close_when_halted(snapshot)
         self._remember_cloud_seen()
+        self._connect_after_logoff(snapshot)
         self.changed.emit()
+
+    def _connect_after_logoff(self, snapshot) -> None:
+        """挂着「需先注销云端登录」时，CC 自己的连接窗口被远端注销（只认 exDiscReasonLogoffByUser）：挡路的那个会话已经没了，
+        替人再连一次（同人点「重新连接」：没报到过的连接走安装连接，报到过的新登录一次由 CC.lnk 拉起云端 CC）。每台主机只替一次，
+        再不成就停在现有状态等人点（不成环）；人点连接 / 移除时重置（12-18 主会话）。我们从不注销任何会话，只接着人注销之后的那一步。"""
+        from .cloud_link.session import State
+
+        host = self._cloud_host
+        name = str(getattr(host, "host", "") or "")
+        if not name or name not in self._install_logoff or name in self._logoff_retried or self._auto_installing:
+            return
+        if getattr(snapshot, "state", None) is not State.IDLE or \
+                "exDiscReasonLogoffByUser" not in str(getattr(snapshot, "last_reason", "") or ""):
+            return
+        self._logoff_retried.add(name)
+        log.info("需先注销的云端会话已被注销，替人再连一次 · 主机=%s", name)
+
+        def again() -> None:
+            if self._cloud_host is not host:
+                return   # 这期间人点了连接 / 断开 / 移除：不再替
+            from .cloud_link import settings_link
+
+            self._after_cloud_connect(settings_link, {"ok": True, "host": name}, by_person=True)
+
+        self._later(0, again)
 
     def _remember_seen(self, name: str) -> None:
         try:
