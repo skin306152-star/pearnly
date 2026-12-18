@@ -356,6 +356,7 @@ def _drive(payload, messages=()) -> list:
     _release(payload)  # 等主档等够了还没被叫醒的：照出卡（这个人此刻在 LINE 里有动作）
     if _busy(payload):
         return list(messages)
+    # overwrite-ok: 读改写收单在 `_start_next`（基线登记的存量）；这里只按页转交它出的消息
     messages, carry = line_more.fill(messages, lambda: _start_next(payload), lambda: _busy(payload),  # loop-query: 一个文件里的几张票逐张开始，遇到要问的就停
                                      lambda: len(payload.get(WAITING) or ()), _more_data, payload.pop(CARRY, None))
     if carry is not None:
@@ -379,7 +380,7 @@ def _keep(line_user_id, payload, seen, messages=()) -> list:
     if extra:
         payload[WAITING] = mine + extra
         if not _busy(payload):
-            messages = _drive(payload, messages)
+            messages = _drive(payload, messages)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
     line_flow.keep(line_user_id, payload)  # overwrite-ok: 调用方都在本人串行块内；刚重读并上了别人新排的票，其余键以本次为准
     return messages
 
@@ -411,7 +412,7 @@ def begin(line_user_id, names):
             again = _again(payload)
             buttons = (again[-1] if again else {}).get("quickReply")
             messages = [{**_text(_("Queued")), "quickReply": buttons}] if buttons else [_text(_("Queued")), *again]
-        return _keep(line_user_id, payload, seen, messages)
+        return _keep(line_user_id, payload, seen, messages)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
 
 
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
@@ -424,11 +425,13 @@ def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
         if cancelled is not None:
             _forget_head(payload, cancelled.name)
         messages = _cancel(cancelled.name) if cancelled is not None else [_text(_("Cancelled"))]
+    # overwrite-ok: 回给 LINE 的消息，不写回收单
     send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages)), reply_token)
 
 
 def _after(line_user_id, payload, outcome, reply_token):
     seen = set(payload.get(WAITING) or [])
+    # overwrite-ok: 回给 LINE 的消息，不写回收单
     send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, _settle(payload, outcome))), reply_token)
 
 
