@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from pearnly_core.originals import registered
 from pearnly_core.originals.rules import recognition_type
+from pearnly_core.tax_documents import codes as tax_codes, rules as tax_rules
 from pearnly_core.tax_documents.amounts import repaired_tax_id
 
 from pearnly_erp_portal.access import guard
@@ -76,6 +77,12 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
     result, issues, model = documents[0]
     if result.get("not_document"):
         frappe.throw(_("This is not a purchase or sales document"), policy.UnsupportedDocument)
+    # 贷项 / 借项通知单不录成普通销售（12-18 7-11 缺口二，同采购识别）：贷项当正向销售会把钱的方向记反，借项在 Express 原生是
+    # 另一种单（RECTYP 4），写不对；退货减项只走收款（11-28 口径）。拒收在扣费前
+    if result.get("document_type") == tax_codes.CREDIT_NOTE:
+        frappe.throw(_("This is a credit note. Credit notes cannot be recorded as a sale yet."), policy.UnsupportedDocument)
+    if result.get("debit_note"):
+        frappe.throw(_("This is a debit note. Debit notes cannot be recorded as a sale yet."), policy.UnsupportedDocument)
     # 识别成功才报账（同一 reference 只扣一次）；网页每次识别都是一次付费调用，各用一个编号。
     billing.charge(units, billing_reference or f"erp.sales:{frappe.generate_hash(length=20)}",
                    "ERP sales recognition")
@@ -135,6 +142,12 @@ def _structured(raw):
     # 票面日期由代码换算佛历（旧线上口径），换算不出才用模型给的。
     result["doc_date"] = dates.printed(raw.get("doc_date_raw")) or result.get("doc_date")
     result["additional_documents"] = raw.get("additional_documents")
+    # 票种（Claude 路线给的全平台码，`recognition.claude.to_raw`）留在识别结果上：`map_recognised` 只取单据字段会把它丢掉，
+    # 贷项单就被当成普通销售（12-18）。谷歌路线的销售提示词不读票种，照旧没有
+    if raw.get("document_type"):
+        result["document_type"] = tax_rules.normalize(raw.get("document_type")) or tax_codes.OTHER
+    if raw.get("debit_note") is True:
+        result["debit_note"] = True
     if isinstance(raw.get("party_marks"), dict):
         result["party_marks"] = raw["party_marks"]  # 票面客户编号 / 分店原文（`recognition.claude.to_raw`），随识别标记落单
     _finish(result)

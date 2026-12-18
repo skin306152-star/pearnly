@@ -1807,7 +1807,9 @@ This internal code already exists,この社内コードは既に存在します
 This invoice has no lines. Add them and submit again.,この請求書には明細がありません。追加して再送信してください
 This invoice is no longer open,この請求書は入金済みです
 This is a credit note. Credit notes cannot be recorded as a purchase yet.,これは返品・値引伝票です。仕入としてはまだ登録できません。
+This is a credit note. Credit notes cannot be recorded as a sale yet.,これは返品・値引伝票です。売上としてはまだ登録できません。
 This is a debit note. Debit notes cannot be recorded as a purchase yet.,これは追加請求伝票です。仕入としてはまだ登録できません。
+This is a debit note. Debit notes cannot be recorded as a sale yet.,これは追加請求伝票です。売上としてはまだ登録できません。
 This is not a product barcode,これは商品バーコードではありません
 This is not a purchase or sales document,これは仕入・売上の書類ではありません
 This item has expired. Please start again.,有効期限が切れました。もう一度やり直してください。

@@ -677,6 +677,8 @@ Net total - discount + VAT must equal the total	金额不一致：净总计 − 
 Non-claimable VAT	不可抵扣的增值税	ภาษีซื้อที่ขอคืนไม่ได้	控除できない付加価値税
 This is a credit note. Credit notes cannot be recorded as a purchase yet.	该单据为贷项通知单，暂不支持作为采购单录入。	เอกสารนี้เป็นใบลดหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารซื้อ	これは返品・値引伝票です。仕入としてはまだ登録できません。
 This is a debit note. Debit notes cannot be recorded as a purchase yet.	该单据为借项通知单，暂不支持作为采购单录入。	เอกสารนี้เป็นใบเพิ่มหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารซื้อ	これは追加請求伝票です。仕入としてはまだ登録できません。
+This is a credit note. Credit notes cannot be recorded as a sale yet.	该单据为贷项通知单，暂不支持作为销售单录入。	เอกสารนี้เป็นใบลดหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารขาย	これは返品・値引伝票です。売上としてはまだ登録できません。
+This is a debit note. Debit notes cannot be recorded as a sale yet.	该单据为借项通知单，暂不支持作为销售单录入。	เอกสารนี้เป็นใบเพิ่มหนี้ ยังไม่รองรับการบันทึกเป็นเอกสารขาย	これは追加請求伝票です。売上としてはまだ登録できません。
 Paid amount cannot exceed the total	收款金额不能超过合计	ยอดรับเงินต้องไม่เกินยอดรวม	入金額は合計を超えられません
 Customer is required	客户不能为空	กรุณาระบุลูกค้า	顧客は必須です
 Customer is disabled	客户已停用	ลูกค้าถูกปิดใช้งาน	顧客は無効です

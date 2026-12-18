@@ -1807,7 +1807,9 @@ This internal code already exists,This internal code already exists
 This invoice has no lines. Add them and submit again.,This invoice has no lines. Add them and submit again.
 This invoice is no longer open,This invoice is no longer open
 This is a credit note. Credit notes cannot be recorded as a purchase yet.,This is a credit note. Credit notes cannot be recorded as a purchase yet.
+This is a credit note. Credit notes cannot be recorded as a sale yet.,This is a credit note. Credit notes cannot be recorded as a sale yet.
 This is a debit note. Debit notes cannot be recorded as a purchase yet.,This is a debit note. Debit notes cannot be recorded as a purchase yet.
+This is a debit note. Debit notes cannot be recorded as a sale yet.,This is a debit note. Debit notes cannot be recorded as a sale yet.
 This is not a product barcode,This is not a product barcode
 This is not a purchase or sales document,This is not a purchase or sales document
 This item has expired. Please start again.,This item has expired. Please start again.

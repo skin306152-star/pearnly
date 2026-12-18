@@ -2289,6 +2289,32 @@ class Checks(unittest.TestCase):
         self.assertNotIn("debit_note", recognition._structured({"document_type": "tax_invoice", "document_title": "ใบกำกับภาษี",
                                                                 "printed": {"total": "107"}, "lines": []}))
 
+    def test_credit_and_debit_notes_are_not_recorded_as_sales(self):
+        from pearnly_erp_portal.recognition import claude as claude_route, policy
+        from pearnly_erp_portal.sales import recognition
+
+        doc = {"invoice_number": "SSINB05001", "total": "107", "subtotal": "100", "vat": "7", "buyer_name": "CP ALL",
+               "lines": [{"description": "น้ำแข็งยูนิต", "qty": "1", "unit_price": "100", "amount": "100"}]}
+        # 票种留在识别结果上（以前 `map_recognised` 丢掉，贷项单建成普通销售）
+        plain = recognition._structured(claude_route.to_raw({"doc_kind": "tax_invoice"}, doc, "sales"))
+        self.assertEqual(plain["document_type"], "tax_invoice")
+        self.assertNotIn("debit_note", plain)
+        for kind in ("credit_note", "debit_note"):
+            result = recognition._structured(claude_route.to_raw({"doc_kind": kind}, doc, "sales"))
+            with self.subTest(kind=kind), patch.object(recognition.guard, "require"), \
+                    patch("pearnly_core.ocr.is_configured", return_value=True), \
+                    patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg",
+                                 get_content=lambda: b"x")), \
+                    patch.object(recognition.files, "content_hash", return_value="h"), \
+                    patch.object(recognition.billing, "pages", return_value=1), \
+                    patch.object(recognition.billing, "gate"), patch.object(recognition.billing, "charge") as charge, \
+                    patch.object(policy, "read_all", return_value=[(result, [], "m")]), \
+                    patch("pearnly_core.ocr.orient", side_effect=lambda content, mime: (content, mime)), \
+                    patch.object(recognition.frappe, "throw", side_effect=_raise), patch.object(recognition, "_", str):
+                with self.assertRaises(policy.UnsupportedDocument):
+                    recognition.recognise([{"file": "F", "kind": "bill"}])
+                charge.assert_not_called()
+
     def test_non_claimable_vat_added_on_top_is_part_of_the_cost(self):
         from pearnly_erp_portal.integrations import intake
         from pearnly_erp_portal.purchasing import entry, recognition
