@@ -56,3 +56,5 @@ pearnly_core:choice.why.receipt	R-TALK	这种收款方式还没有对应的收�
 pearnly_core:choice.why.refund	R-TALK	此账套还没有记过销货退回科目，请选择。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
 pearnly_core:choice.why.service_vat	R-TALK	这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
 pearnly_core:choice.why.vat	R-TALK	这张小票印有税额，请选择抵扣进项税或记入费用。	用户 12-17 指定口气（描述句草案原文），记录见 docs/work/2026-12-16-ask-redo.md 描述句一节
+assistant:COMPANY.payCash	R-ALIGN	现金	付款方式现金选项：中文由「现购」统一为「现金」（用户 12-18），英 / 泰原本就是 Cash / เงินสด、与通用词条一致，无需跟进；日文同批改为「現金」
+assistant:COMPANY.payCredit	R-ALIGN	赊账	付款方式赊账选项：中文由「赊购」统一为「赊账」（用户 12-18），英 / 泰原本就是 Credit / เงินเชื่อ、与通用词条一致，无需跟进；日文同批改为「掛け」

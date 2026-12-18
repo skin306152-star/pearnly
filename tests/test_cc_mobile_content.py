@@ -292,7 +292,7 @@ const choices: any[] = [{ key: "k1", source: "express", kind: "payment", subject
   { key: "k2", source: "express", kind: "vat", subject_label: "B", value: "claim" }];
 const changed = setChoiceShown(choices, "k1", "credit");
 assert.equal(changed[0].value, "credit");
-assert.equal(changed[0].value_label, "赊购");
+assert.equal(changed[0].value_label, "赊账");   // 12-18 用户定：统一成「赊账」
 assert.equal(changed[1], choices[1]);
 g.done();
 """, stubs=PAGE_STUBS, lang="zh")

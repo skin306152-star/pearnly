@@ -282,3 +282,25 @@
 
 已是「赊账」、不动：共用 / Cowork / ERP 的 `Credit`（网页弹窗、LINE、引导卡选项 `guide.option.payment.credit`、复核页、「已定」栏都读它）。
 泰 / 英 / 日没有改（只改中文），各处不一致的清单报主会话问用户。
+
+### 10.1 现金一侧与外语对齐（12-18，用户经主会话「按建议」）
+
+改前 → 改后：
+| 键 | 语言 | 改前 | 改后 |
+|---|---|---|---|
+| `assistant:COMPANY.payCash`（`co.payCash`） | 中 | 现购 | 现金 |
+| `assistant:COMPANY.payCash` | 日 | 現金仕入 | 現金 |
+| `assistant:COMPANY.payCredit` | 日 | 掛仕入 | 掛け |
+| `pearnly_cowork:cowork.choice.cash` | 英 / 中 / 泰 / 日 | Cash purchase / 现购 / ซื้อเงินสด / 現金仕入 | Cash / 现金 / เงินสด / 現金 |
+| `pearnly_cowork:cowork.choice.credit` | 英 / 泰 / 日 | Credit purchase / ซื้อเงินเชื่อ / 掛仕入 | Credit / เงินเชื่อ / 掛け |
+
+`cowork.choice.*` 的英文是这一行的原文：旧原文「Cash purchase / Credit purchase」在 Cowork 四个翻译文件里留下的两行已删（代码不引用，生成脚本只覆盖术语表里出现的条目，不删会成孤儿）。
+
+句子里的「赊购 / 赊销 / 现购 / 现销」（选项说明行 `guide.desc.payment.*`、定时任务默认付款、MR.ERP 原因句与菜单名、提问重做描述句 `choice.why.service_vat`）按用户定**不动**。
+
+### 10.2 最终四语对照（付款方式两个选项，各处一致）
+
+| 选项 | 中 | 泰 | 英 | 日 | 用到的键 |
+|---|---|---|---|---|---|
+| 现金（cash） | 现金 | เงินสด | Cash | 現金 | 共用 / Cowork / ERP `Cash`、`guide.option.payment.cash`、`assistant:COMPANY.payCash`、`pearnly_cowork:cowork.choice.cash` |
+| 赊账（credit） | 赊账 | เงินเชื่อ | Credit | 掛け | 共用 / Cowork / ERP `Credit`、`guide.option.payment.credit`、`assistant:COMPANY.payCredit`、`pearnly_cowork:cowork.choice.credit` |

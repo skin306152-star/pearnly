@@ -293,7 +293,6 @@ Card templates,カードテンプレート
 Cash,現金
 Cash account not set,現金勘定が未設定です
 Cash basis,現金主義
-Cash purchase,現金仕入
 Cash sales,現金売上
 Catch-up after start,起動後の追い実行
 Category,カテゴリ
@@ -568,7 +567,6 @@ Credit,掛け
 Credit Note,返品・値引伝票
 Credit notes need a person to post them in Express,返品・値引伝票は Express で手動で処理してください
 Credit notes need a person to post them in MR.ERP,返品・値引伝票は MR.ERP で手動で処理してください
-Credit purchase,掛仕入
 Credit sales,掛売上
 Currency,通貨
 Current Directory Heads,現在のディレクトリ索引
@@ -2431,10 +2429,10 @@ connection.url_invalid,ERPのアドレスが無効か、許可されていませ
 contact record,取引先
 cowork.choice.account,費用勘定
 cowork.choice.accrual,発生主義
-cowork.choice.cash,現金仕入
+cowork.choice.cash,現金
 cowork.choice.cash_basis,現金主義
 cowork.choice.claim,仕入税額控除する
-cowork.choice.credit,掛仕入
+cowork.choice.credit,掛け
 cowork.choice.customer,顧客コード
 cowork.choice.department,部門
 cowork.choice.expense,控除せず費用に含める

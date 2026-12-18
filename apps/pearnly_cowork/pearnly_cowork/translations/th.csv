@@ -293,7 +293,6 @@ Card templates,เทมเพลตการ์ด
 Cash,เงินสด
 Cash account not set,ยังไม่ได้กำหนดบัญชีเงินสด
 Cash basis,เกณฑ์เงินสด
-Cash purchase,ซื้อเงินสด
 Cash sales,ขายเงินสด
 Catch-up after start,ทำงานที่ค้างหลังเปิดเครื่อง
 Category,หมวด
@@ -568,7 +567,6 @@ Credit,เงินเชื่อ
 Credit Note,ใบลดหนี้
 Credit notes need a person to post them in Express,ใบลดหนี้ต้องบันทึกใน Express ด้วยตนเอง
 Credit notes need a person to post them in MR.ERP,ใบลดหนี้ต้องบันทึกใน MR.ERP ด้วยตนเอง
-Credit purchase,ซื้อเงินเชื่อ
 Credit sales,ขายเชื่อ
 Currency,สกุลเงิน
 Current Directory Heads,ดัชนีเวอร์ชันไดเรกทอรีปัจจุบัน
@@ -2431,10 +2429,10 @@ connection.url_invalid,ที่อยู่ ERP ไม่ถูกต้อง�
 contact record,ข้อมูลคู่ค้า
 cowork.choice.account,บัญชีค่าใช้จ่าย
 cowork.choice.accrual,เกณฑ์สิทธิ
-cowork.choice.cash,ซื้อเงินสด
+cowork.choice.cash,เงินสด
 cowork.choice.cash_basis,เกณฑ์เงินสด
 cowork.choice.claim,ใช้สิทธิ์ภาษีซื้อ
-cowork.choice.credit,ซื้อเงินเชื่อ
+cowork.choice.credit,เงินเชื่อ
 cowork.choice.customer,รหัสลูกค้า
 cowork.choice.department,แผนก
 cowork.choice.expense,ไม่ใช้สิทธิ์ภาษีซื้อ บันทึกเป็นค่าใช้จ่าย
