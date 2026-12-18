@@ -944,13 +944,14 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
       if (outcome.kind !== "picked") return;
       setFolderPick(outcome);
       setFolder(outcome.option.value);
-      if (!outcome.confirmed) setPickNote(tr("cowork.folder.root_invalid"));
     } catch (e) { reportCaught(e, "scheduled-tasks");
       setPickNote(shownError(e));
     } finally {
       setPicking(false);
     }
   }
+  // 选中的是服务端还没认的文件夹（再取几次都没到）：这一格提示，选别的或再选一次就不提示
+  const unconfirmed = Boolean(folderPick && !folderPick.confirmed && folder === folderPick.option.value) && !picking;
   const chooseFolder = (value: string) => {
     setFolder(value);
     setPickNote("");
@@ -965,10 +966,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
       // 选的文件夹服务端还没认：保存前再取一次选项确认，仍没有就提示这一格、不发保存
       if (folderPick && !folderPick.confirmed && folder === folderPick.option.value) {
         const option = await confirmPicked(folderPick.binding, { reload: reloadReaders, many: pickMany });
-        if (!option) {
-          setPickNote(tr("cowork.folder.root_invalid"));
-          return;
-        }
+        if (!option) return;   // 这一格照旧提示（unconfirmed）
         setFolderPick({ ...folderPick, option, confirmed: true });
         setFolder((value = option.value));
         setPickNote("");
@@ -1112,7 +1110,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
 
           <Field
             label={tr("cowork.folder.field.folder")}
-            hint={pickNote || (folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint))}
+            hint={pickNote || (unconfirmed ? tr("cowork.folder.root_invalid") : "") || (folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint))}
           >
             <span className="flex min-w-0 flex-wrap gap-(--cc-space-8)">
               <Select value={folder} disabled={!enabled || !folders.length} options={folders} onChange={chooseFolder}
