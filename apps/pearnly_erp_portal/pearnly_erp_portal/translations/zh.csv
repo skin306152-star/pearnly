@@ -2252,7 +2252,6 @@ erp.line.items.type,请输入物料名称或编码
 erp.line.items.typeLocation,输入仓位名称关键字查找
 erp.line.lineName,LINE 名称
 erp.line.newCode,重新生成
-erp.line.queue.more,还有 {0} 张
 erp.line.remaining,剩余 {0}
 erp.line.status.bound,已绑定
 erp.line.status.unbound,未绑定

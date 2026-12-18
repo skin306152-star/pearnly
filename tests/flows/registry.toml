@@ -3943,7 +3943,7 @@ covers = [
 
 [[flow]]
 id = "cowork.line.lane"
-title = "Cowork LINE 同一个人连发 10 张（仅识别）、重投同一事件、两个人同时连发：每张都收下、各受理一次、都出卡、没有「Could not store」、不推送（LINE 按用户一条道，11-28）"
+title = "Cowork LINE 同一个人连发 10 张（仅识别）、重投同一事件、两个人同时连发：每张都收下、各受理一次、都出卡、没有「Could not store」、不推送（LINE 按用户一条道，11-28）；一份原件识别出 7 张：按页回、点「还有 N 张」的【继续】出完，每次 ≤5 条、推送 0（12-18）"
 module = "scripts/flows/line_lane_burst.py"
 product = "cowork"
 start = "/desk/pearnly-intake"
@@ -3955,6 +3955,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/line/flow.py",
   "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
   "apps/pearnly_cowork/pearnly_cowork/line/intake.py",
+  "apps/pearnly_core/pearnly_core/line_ui/more.py",
 ]
 
 [[flow]]

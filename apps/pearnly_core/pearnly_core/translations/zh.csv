@@ -201,6 +201,7 @@ Connection {0} is not an MR.ERP DMS connection,连接 {0} 不是 MR.ERP DMS 连�
 Console,控制台
 Contact support with the record ID,请提供记录编号联系客服
 Context Tokens,上下文用量
+Continue,继续
 Conversation not found,未找到对话
 Copy,复制
 Cost of goods sold,出库成本
@@ -1600,6 +1601,7 @@ intake.title,录入工作台
 intake.wait.page,第 {0}/{1} 页
 intake.wait.queued,排队中
 intake.wait.uploading,上传中
+line.queue.more,还有 {0} 张
 nav.cashier,收银 POS
 nav.clients,客户管理
 nav.company,公司
@@ -1831,6 +1833,7 @@ username / password are required,username / password 必填
 {0} is entered in {1}: {2},{0} 已写入 {1}：{2}
 {0} is not entered in {1},{0} 未写入 {1}
 {0} is not entered in {1}: {2},{0} 未写入 {1}：{2}
+{0} more documents,还有 {0} 张
 {0} not done: {1},未完成 {0} 张：{1}
 {0} of {1} pages used this cycle; {2} remaining.,本周期已用 {0}/{1} 页，剩余 {2} 页。
 {0} pages per cycle,每周期 {0} 页

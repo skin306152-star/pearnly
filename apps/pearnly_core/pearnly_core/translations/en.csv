@@ -201,6 +201,7 @@ Connection {0} is not an MR.ERP DMS connection,Connection {0} is not an MR.ERP D
 Console,Console
 Contact support with the record ID,Contact support with the record ID
 Context Tokens,Context Tokens
+Continue,Continue
 Conversation not found,Conversation not found
 Copy,Copy
 Cost of goods sold,Cost of goods sold
@@ -1598,6 +1599,7 @@ intake.title,Intake Workbench
 intake.wait.page,Page {0}/{1}
 intake.wait.queued,Queued
 intake.wait.uploading,Uploading
+line.queue.more,{0} more documents
 nav.cashier,POS
 nav.clients,Customers
 nav.company,Company
@@ -1829,6 +1831,7 @@ username / password are required,username / password are required
 {0} is entered in {1}: {2},{0} is entered in {1}: {2}
 {0} is not entered in {1},{0} is not entered in {1}
 {0} is not entered in {1}: {2},{0} is not entered in {1}: {2}
+{0} more documents,{0} more documents
 {0} not done: {1},{0} not done: {1}
 {0} of {1} pages used this cycle; {2} remaining.,{0} of {1} pages used this cycle; {2} remaining.
 {0} pages per cycle,{0} pages per cycle

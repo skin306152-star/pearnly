@@ -2252,7 +2252,6 @@ erp.line.items.type,พิมพ์ชื่อหรือรหัสสิน
 erp.line.items.typeLocation,พิมพ์คำในชื่อตำแหน่งเพื่อค้นหา
 erp.line.lineName,ชื่อ LINE
 erp.line.newCode,สร้างรหัสใหม่
-erp.line.queue.more,เหลืออีก {0} ฉบับ
 erp.line.remaining,เหลือเวลา {0}
 erp.line.status.bound,ผูกบัญชีแล้ว
 erp.line.status.unbound,ยังไม่ได้ผูกบัญชี

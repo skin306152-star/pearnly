@@ -201,6 +201,7 @@ Connection {0} is not an MR.ERP DMS connection,การเชื่อมต่
 Console,คอนโซล
 Contact support with the record ID,กรุณาติดต่อฝ่ายบริการลูกค้าพร้อมแจ้งหมายเลขรายการ
 Context Tokens,ปริมาณบริบท
+Continue,ดำเนินการต่อ
 Conversation not found,ไม่พบการสนทนา
 Copy,คัดลอก
 Cost of goods sold,ต้นทุนขาย
@@ -1600,6 +1601,7 @@ intake.title,ศูนย์บันทึกเอกสาร
 intake.wait.page,หน้า {0}/{1}
 intake.wait.queued,รอคิว
 intake.wait.uploading,กำลังอัปโหลด
+line.queue.more,เหลืออีก {0} ฉบับ
 nav.cashier,ขายหน้าร้าน POS
 nav.clients,จัดการลูกค้า
 nav.company,ข้อมูลบริษัท
@@ -1831,6 +1833,7 @@ username / password are required,ต้องระบุ username / password
 {0} is entered in {1}: {2},{0} บันทึกลง {1} แล้ว: {2}
 {0} is not entered in {1},{0} ยังไม่ได้บันทึกลง {1}
 {0} is not entered in {1}: {2},{0} ยังไม่ได้บันทึกลง {1}: {2}
+{0} more documents,เหลืออีก {0} ฉบับ
 {0} not done: {1},ยังไม่เสร็จ {0} ใบ: {1}
 {0} of {1} pages used this cycle; {2} remaining.,รอบนี้ใช้แล้ว {0}/{1} หน้า คงเหลือ {2} หน้า
 {0} pages per cycle,{0} หน้าต่อรอบ
