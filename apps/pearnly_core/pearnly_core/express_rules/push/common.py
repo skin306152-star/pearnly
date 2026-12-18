@@ -252,8 +252,8 @@ GUIDED_PAYLOAD_VERSION = 21
 # 只带部门码（``depcod``，版本 2 起就有）不升
 DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 # 销售服务行带「人怎么定的物料」（``item_choice``：code / name / new，12-18 用户定「非库存行对不上改出题」）：旧版 CC 桌面版不认、照名找不到
-# 就按票面品名新建服务品，盖 25 让它诚实拒收；不带的不升
-SERVICE_CHOICE_PAYLOAD_VERSION = 25
+# 就按票面品名新建服务品，盖 26 让它诚实拒收（25 是允许负库存，库存单用）；不带的不升
+SERVICE_CHOICE_PAYLOAD_VERSION = 26
 SERVICE_CHOICES = ("code", "name", "new")
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
