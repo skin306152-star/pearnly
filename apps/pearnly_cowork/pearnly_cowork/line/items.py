@@ -267,6 +267,8 @@ def answer(payload, data) -> tuple:
         return PENDING, [_message(_("cowork.line.items.type"), [])]
     if value == "new" and row.get("kind", "item") == "item":
         _save(asking, [(row, NEW, _("cowork.line.items.newOne"))])
+        for key in ("search", "offered", "offered_labels"):  # 这一行定了：搜索那一步收起（同 :func:`_answered`），不串到下一行
+            asking.pop(key, None)
         return _ask_negallow(payload, asking, [current], "next")
     if value == "expense" and row.get("kind", "item") == "item":
         return _answered(asking, EXPENSE, _("cowork.choice.expenseLine"))

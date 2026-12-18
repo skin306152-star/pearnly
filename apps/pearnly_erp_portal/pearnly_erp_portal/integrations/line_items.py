@@ -254,18 +254,26 @@ NEG_YES, NEG_NO = "ny", "nn"
 NEGALLOW_SEEN = "negallow_seen"
 
 
-def _negallow_rows(value) -> list:
-    """选了新建并动库存、还没答「允许负库存」的行。"""
+def asks_negallow(company) -> bool:
+    """这家公司的新建物料问不问「允许负库存」：只有写进 Express 的问（接 MR.ERP、没接账本的物料上没有这一项，评估第 2 节，12-18）。"""
+    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "mrerp_enabled"], as_dict=True) if company else None
+    return bool(row and row.express_enabled and not row.mrerp_enabled)
+
+
+def _negallow_rows(value, company) -> list:
+    """选了新建并动库存、还没答「允许负库存」的行；公司不写 Express（:func:`asks_negallow`）不问。"""
+    if not asks_negallow(company):
+        return []
     return [index for index, row in enumerate(value["lines"])
             if row and row.get("decided") and row.get("new") and row.get("item_type") == line_rules.GOODS
             and row.get("negallow") not in ("Y", "N")]
 
 
-def _pending(value) -> str:
+def _pending(value, company) -> str:
     """这张还差哪一步：``rows`` 有定不了的行 / ``negallow`` 新建的物料没答允许负库存 / ``warehouse`` 有入库行、仓定不下来 / 空 = 不问。"""
     if any(row and not row.get("decided") for row in value["lines"]):
         return "rows"
-    if _negallow_rows(value):
+    if _negallow_rows(value, company):
         return "negallow"
     if not _goods(value):
         return ""
@@ -381,7 +389,7 @@ def _question(doc, asking) -> dict | None:
             _button(_("erp.line.tag.none"), v="none", n=name, i=index),
             _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)
     if step == "negallow":
-        index = _negallow_rows(value)[0]
+        index = _negallow_rows(value, doc.company)[0]
         # 同提问重做（12-16）的排法：哪张票、问什么、哪一行
         return _message(f"{_title(doc, result)}\n{_('express.item.negallow')}\n{index + 1}. {_label(result, index)}", [
             _button(_("express.item.negallow.yes"), v=NEG_YES, n=name, i=index),
@@ -440,14 +448,14 @@ def _seen_negallow(doc, payload) -> None:
     if not seen or not value:
         return
     result = _result(doc)
-    known = [(index, seen.get(_norm(_description(result, index)))) for index in _negallow_rows(value)]
+    known = [(index, seen.get(_norm(_description(result, index)))) for index in _negallow_rows(value, doc.company)]
     known = [(index, answer) for index, answer in known if answer]
     if not known:
         return
     # 要写回行选择：加锁重读这张（同 `_current`），与网页编辑、CC 代录写同一列时不盖掉别人刚写的
     fresh = _locked_doc(doc.name)
     for index, answer in known:
-        if index in _negallow_rows(choices_of(fresh) or {"lines": []}):
+        if index in _negallow_rows(choices_of(fresh) or {"lines": []}, doc.company):
             _set_negallow(fresh, payload, index, answer)  # loop-query: 一张票的几行新建物料，答过才写
     doc.line_choices = fresh.line_choices
 
@@ -489,7 +497,7 @@ def start(doc, payload) -> dict | None:
     """这张从头问（`line_questions` 一次只交一张）：返回提问（并把进度记进会话 ``payload``），没什么要问回 None。"""
     _seen_negallow(doc, payload)
     value = choices_of(doc)
-    step = _pending(value) if value else ""
+    step = _pending(value, doc.company) if value else ""
     if not step:
         return None
     payload[ASKING] = {"intake": doc.name, "step": step, "i": None}
@@ -519,7 +527,7 @@ def _advance(line_user_id, payload, reply_token, doc):
     """这张的选择改了：还有要问的接着问，问完回卡片。"""
     _seen_negallow(doc, payload)
     value = choices_of(doc)
-    step = _pending(value)
+    step = _pending(value, doc.company)
     if not step:
         return _finish(line_user_id, payload, reply_token, doc)
     payload[ASKING].update(step=step, i=None)
@@ -648,7 +656,7 @@ def answer(line_user_id, user, data, reply_token):
             if product:
                 return _picked(line_user_id, payload, reply_token, doc, product)
     if step == "negallow" and value in (NEG_YES, NEG_NO):
-        rows = _negallow_rows(choices_of(doc))
+        rows = _negallow_rows(choices_of(doc), doc.company)
         if rows and str(params.get("i", "")) == str(rows[0]):
             _set_negallow(doc, payload, rows[0], "Y" if value == NEG_YES else "N")
             return _advance(line_user_id, payload, reply_token, doc)

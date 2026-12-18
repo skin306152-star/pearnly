@@ -44,6 +44,8 @@ export type GuideQuestion = {
   docs?: string[];
   /** 大列表题：「其他」去服务端搜这一类（科目 / 物料 / 对方…，`write_precheck.api.search`），选中交编码 */
   search?: string;
+  /** 这一题的「新建」写不进 Express（MR.ERP、没接账本，服务端定）：下面不出「允许负库存」勾选（12-18） */
+  no_negallow?: boolean;
   /** 题下那一行（提问重做 12-16，服务端按本轮语言给）：对方 · 这一行「数量 × 单价」· 管多久 */
   detail?: string;
   /** 描述句（用户 12-17，服务端按本轮语言给）：卡片左上角，取代题名 */
@@ -58,7 +60,7 @@ export type GuideCardData = { questions: GuideQuestion[]; decided: GuideDecided[
 export type GuideAnswer = { key: string; value: string; negallow?: "Y" | "N" };
 /** 存货题「新建」的编码（同服务端 `write_precheck.contracts.NEW_ITEM`）：选它时下面跟「允许负库存」勾选，默认不勾 */
 const NEW_ITEM = "__new__";
-const offersNegallow = (question: GuideQuestion, code: string | undefined) => question.kind === "item" && code === NEW_ITEM;
+const offersNegallow = (question: GuideQuestion, code: string | undefined) => question.kind === "item" && code === NEW_ITEM && !question.no_negallow;
 
 /** 调用的输入 → 卡（读不出回空卡）。 */
 export function guideCardOf(args: unknown): GuideCardData {

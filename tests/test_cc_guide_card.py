@@ -62,6 +62,12 @@ import { co, guide, op } from "@/i18n";
   const rice = resultFrom([q!], [{ labels: [q!.options[0]!.label], other: null, checks: { [at]: true } }]);
   assert.equal(rice.answers[0]!.checks, undefined);
   assert.deepEqual(guideAnswersOf(itemCard, rice), [{ key: "k-item", value: "P1" }]);
+  // 12-18：这一题的「新建」写不进 Express（MR.ERP、没接账本，服务端标 no_negallow）：不出勾选、不交这一项
+  const quietCard = { questions: [{ ...itemCard.questions[0], no_negallow: true }], decided: [] } as any;
+  const [quiet] = askQuestionsOf(quietCard);
+  assert.ok(quiet!.options.every((o) => o.check === undefined));
+  const quietNew = resultFrom([quiet!], [{ labels: [quiet!.options[at]!.label], other: null }]);
+  assert.deepEqual(guideAnswersOf(quietCard, quietNew), [{ key: "k-item", value: "__new__" }]);
 }
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
