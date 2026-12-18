@@ -1788,6 +1788,7 @@ user = "admin"
 datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/errors.js",
   "frontend/assistant/src/components/scheduled-tasks.tsx",
   "frontend/assistant/src/lib/task-folder-pick.ts",
   "apps/pearnly_cowork/pearnly_cowork/folder_intake/api.py",
