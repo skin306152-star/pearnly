@@ -466,6 +466,23 @@ def remove_confirmed(path: Path) -> bool:
     return not path.exists()
 
 
+# 读不到（PermissionError）同一份文件一分钟内只记一行：隧道盘不通时（云端 CC 留在别人登录的会话里，12-17 真机）各轮询每 0.5 秒
+# 都会读一次，每次记一行会在半小时里刷出上万行、把日志转掉。只管记日志，读文件照旧。
+BUSY_LOG_EVERY = 60.0
+_busy_logged: dict = {}
+
+
+def _note_busy(path: Path) -> None:
+    now, key = time.monotonic(), str(path)
+    last = _busy_logged.get(key)
+    if last is not None and now - last < BUSY_LOG_EVERY:
+        return
+    if len(_busy_logged) > 256:
+        _busy_logged.clear()
+    _busy_logged[key] = now
+    log.info("云端凭据交接 · 事件=busy 原因=PermissionError 文件=%s", path.name)
+
+
 def take(path: Path, limit: int = _MAX_FILE) -> Optional[bytes]:
     """读一份交接文件，读后删除并回读确认（删不掉仍回内容，由兜底再删）；没有回 None。最多读 ``limit`` + 1 字节。
     对方正在替换 / 删除这份文件时（Windows 上 ``os.replace`` / ``os.remove`` 进行中）``open`` 抛 PermissionError：同「还没到」，
@@ -477,7 +494,7 @@ def take(path: Path, limit: int = _MAX_FILE) -> Optional[bytes]:
     except FileNotFoundError:
         return None
     except PermissionError:
-        log.info("云端凭据交接 · 事件=busy 原因=PermissionError")
+        _note_busy(path)
         return None
     if not remove_confirmed(path):
         log.warning("云端凭据交接 · 事件=remove_unconfirmed 原因=-")
