@@ -429,9 +429,10 @@ export const setAskSite = (next: Partial<typeof site>) => {
 export const askActions = {
   /** 这几张单判一次（待处理框自己出题用）。 */
   check: (company: string, docIds: readonly string[]) => site.post<unknown>(PRECHECK_API + "check", { company, doc_ids: JSON.stringify(docIds), mode: "pending" }),
-  /** 存下答案（照各自现有的记法记住，服务端把这些单重新排队写入）。 */
+  /** 存下答案（照各自现有的记法记住），并按原来的写入路径重推这几张（``resume``：产品 `pearnly_write_precheck.resume` 钩子；
+   *  12-18 真机 B DB-6912-1804：原来不带，待选账套答完现用账套记住了、票一直停在「待选账套」不推——同网页编辑页选账套当场推）。 */
   remember: (company: string, docIds: readonly string[], answers: ReadonlyArray<{ key: string; value: string }>) =>
-    site.post(PRECHECK_API + "answer", { company, doc_ids: JSON.stringify(docIds), answers: JSON.stringify(answers) }),
+    site.post(PRECHECK_API + "answer", { company, doc_ids: JSON.stringify(docIds), answers: JSON.stringify(answers), resume: 1 }),
   /** 「其他」里的服务端搜索：一页 SEARCH_PAGE 条，「显示更多」取下一页。 */
   search: async (search: AskSearch, txt: string, start: number): Promise<SearchPage> => {
     const reply = await site.get<{ options?: ChoiceOption[]; more?: boolean }>(PRECHECK_API + "search", {

@@ -219,7 +219,8 @@ const g = globalThis as any;
   await askActions.check("CO-1", ["D1"]);
   assert.deepEqual(calls.at(-1), ["post", PRECHECK_API + "check", { company: "CO-1", doc_ids: '["D1"]', mode: "pending" }]);
   await askActions.remember("CO-1", ["D1"], [{ key: "k1", value: "V0019" }]);
-  assert.deepEqual(calls.at(-1), ["post", PRECHECK_API + "answer", { company: "CO-1", doc_ids: '["D1"]', answers: '[{"key":"k1","value":"V0019"}]' }]);
+  // 12-18 真机 B：带 resume，服务端按原写入路径重推（原来不带，待选账套答完票一直停着）
+  assert.deepEqual(calls.at(-1), ["post", PRECHECK_API + "answer", { company: "CO-1", doc_ids: '["D1"]', answers: '[{"key":"k1","value":"V0019"}]', resume: 1 }]);
   const page = await askActions.search({ company: "CO-1", doc_id: "D4", kind: "accounts" }, "pow", 20);
   assert.deepEqual(calls.at(-1), ["get", PRECHECK_API + "search", { company: "CO-1", doc_id: "D4", search: "accounts", txt: "pow", start: 20, page_length: SEARCH_PAGE }]);
   assert.equal(SEARCH_PAGE, 20);
