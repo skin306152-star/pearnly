@@ -486,7 +486,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     `guided`：人在 CC 对话里过引导卡（引导式录入第 1 期，覆盖表 docs/work/2026-11-12-cc-guided-entry-express-coverage.md 第 5 节 A 类）：
     判不出的不再静默默认，一律出题——A1 进项付款状态是别的值、A3 服务品进项税口径、A6 多仓的仓、A7 明细对不上（``items_status``
     是 mismatch / incomplete）、A12 销项没有付款信号、A14 销项收入科目没记过（连接默认只作预选）。这几题不问时照默认写、CC 桌面版
-    不拒写，所以只在引导模式问。A3、A9（没有同税号档但有同名档：桌面版按疑似重复拒写 *_DUP_SUSPECTED）12-04 起所有入口都问。
+    不拒写，所以只在引导模式问。A3、A9（没有同税号档但有同名档：桌面版按疑似重复拒写 *_DUP_SUSPECTED）12-04 起所有入口都问；
+    销项服务品税口径（A3 的销项那半）12-18 起也所有入口都问（不问就写死 1，一贯收付实现的账套会被写错）。
     不给（默认）与以前完全一样。
     `party_account_ruled`：这家对方的费用科目来自人设的公司规则（Cowork `company_choices`，不是账套记忆）：规则管整张票，没记过的品名不逐行问
     （同任务默认；12-14 逐行按物料定科目只替代「记住的」，不推翻人设的规则）。不给（默认）没记过的品名逐行问。
@@ -578,8 +579,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
         elif guided:
             needed.append(_payment_question(party_key, name, fields, guided))
-        # 销项服务品税口径：记过的所有口径都用，没记过只有引导模式问
-        _sales_service_vat(fields, posting_kind, config, applied, needed if guided else [], chosen, used, explicit, book)
+        # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
+        _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book)
 
     # ── 存货对照：库存行落哪个存货；没声明过账类型的行顺带定它动不动库存（11-06 按行选）──
     catalog = _rows(config.get("reported_products"))
@@ -902,7 +903,8 @@ def sales_service_vat_subject(book: str = "") -> str:
 
 def _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book) -> None:
     """赊销带服务品（或没有明细）、有税时的销项税口径（Express ARTRN.SRV_VATTYP；引导模式）：记过的照用；这本账套的销项历史
-    （客户档读回的口径串并集）一贯一种就照它写、不问；两种都有、或读过都没有历史，才问一次（引导模式）。客户档没带口径串（CC 桌面版还没报）不问。现销、没税、只有库存品的不问。"""
+    （客户档读回的口径串并集）一贯一种就照它写、不问；两种都有、或读过都没有历史，才问一次（12-18 起不分入口；定时任务按任务预设，
+    经 ``fixed``）。客户档没带口径串（CC 桌面版还没报）不问。现销、没税、只有库存品的不问。"""
     items = [item for item in without_blank_lines(fields.get("items")) or [] if isinstance(item, Mapping)]
     has_vat = (_money(fields.get("vat")) or Decimal(0)) > 0 or any(item.get("vat_exempt") for item in items)
     paid = explicit == "cash" or applied.get("payment") == "cash" or payment_verdict(fields)[0] is True

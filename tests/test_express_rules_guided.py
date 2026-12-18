@@ -303,7 +303,8 @@ class RememberedEveryBasis(unittest.TestCase):
         remembered = {choices.service_vat.KIND: {subject: "accrual"}}
         web = resolve(fields, "sales", config=config, book="BK1", remembered=remembered)
         self.assertEqual(web["applied"].get(choices.service_vat.KIND), "accrual")
-        self.assertNotIn(choices.service_vat.KIND, kinds(resolve(fields, "sales", config=config, book="BK1")))
+        # 12-18 起没记过的不分入口都问（网页、LINE 同引导模式）
+        self.assertIn(choices.service_vat.KIND, kinds(resolve(fields, "sales", config=config, book="BK1")))
 
 
 class A7DetailAnswerOnEveryBasis(unittest.TestCase):
@@ -551,8 +552,17 @@ class SalesServiceVat(unittest.TestCase):
         self.assertNotIn("service_vat", kinds(resolve(sales(vat="7", payment_status="paid"), "sales",
                                                       config=self.config("1", "2"), guided=True)))
 
-    def test_not_guided_is_not_asked(self):
-        self.assertNotIn("service_vat", kinds(resolve(self.fields(), "sales", config=self.config("1", "2"))))
+    def test_every_entry_asks_when_the_history_is_mixed(self):
+        # 12-18 主会话：销项这道题不分入口都问（同 12-04 进项）；原来非引导入口静默写 1
+        result = resolve(self.fields(), "sales", config=self.config("1", "2"))
+        self.assertIn("service_vat", kinds(result))
+        self.assertNotIn("service_vat", result["applied"])
+
+    def test_a_task_preset_answers_it_without_asking(self):
+        # 定时任务 / 文件夹的服务税口径预设经 ``fixed`` 进来，销项与进项同一个字段
+        result = resolve(self.fields(), "sales", config=self.config("1", "2"), fixed={"service_vat": "cash_basis"})
+        self.assertNotIn("service_vat", kinds(result))
+        self.assertEqual(result["applied"]["service_vat"], "cash_basis")
 
     def test_the_history_survives_the_report_sanitizer(self):
         # 12-18：服务端净化客户档（`report_rules.CUSTOMER_KEYS`，ERP `express.facts` / Cowork `connections.reports` 都走它）
