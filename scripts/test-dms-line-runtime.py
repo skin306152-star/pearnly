@@ -131,10 +131,12 @@ class RecoveryContract(unittest.TestCase):
         response = Mock(status_code=409, headers={'x-line-accepted-request-id': 'accepted'}, text='conflict')
         with patch.object(line, 'mirroring', return_value=False), patch.object(line, '_headers', return_value={}), \
              patch.object(line.requests, 'post', return_value=response) as post, patch.object(frappe, 'log_error'):
-            self.assertTrue(line.push('U-local', [{'type': 'text', 'text': 'fixture'}], retry_key='same-key'))
+            # 订车回执是登记的推送例外（`line.PUSH_ALLOWED`，12-18）
+            self.assertTrue(line.push('U-local', [{'type': 'text', 'text': 'fixture'}], retry_key='same-key',
+                                      allow='dms-booking-receipt'))
             self.assertEqual(post.call_args.kwargs['headers']['X-Line-Retry-Key'], 'same-key')
             response.headers = {}
-            self.assertFalse(line.push('U-local', [], retry_key='same-key'))
+            self.assertFalse(line.push('U-local', [], retry_key='same-key', allow='dms-booking-receipt'))
 
 
 class NativeModelStatus(unittest.TestCase):
@@ -800,14 +802,15 @@ class DmsLineReceipt(unittest.TestCase):
         self.out.show_result("U-sales", "tok-again", key)
         self.assertEqual(self.reply.call_args.args[1][0]["text"], "Expired")
 
-    def test_a_slow_id_card_still_pushes_its_card_after_the_fallback(self):
+    def test_a_slow_id_card_waits_for_view_result_like_the_rest(self):
+        """12-18 用户「按不产生额度做」：身份证识别慢也不再推到聊天，同其它慢动作存着等【查看结果】。"""
         key = self.out.begin("U-sales", "tok")
         _HeldTimer.made[0].fire()
         with self.batch([{"type": "flex", "altText": "card"}]):
             self.out._deliver(key, "U-sales", "pearnly_dms.intake.flow.process_image")
-            current = frappe.local.pearnly_line_batch
-            self.assertEqual(current["messages"], [{"type": "flex", "altText": "card"}])
-            self.assertTrue(current["used"], "the spent token is not tried again: the card is pushed")
+            self.assertEqual(frappe.local.pearnly_line_batch["messages"], [], "not pushed")
+        self.out.show_result("U-sales", "tok-tap", key)
+        self.assertEqual(self.reply.call_args.args, ("tok-tap", [{"type": "flex", "altText": "card"}]))
 
     def test_a_deferred_recognition_keeps_waiting_instead_of_expiring(self):
         from pearnly_core.execution.errors import Deferred
