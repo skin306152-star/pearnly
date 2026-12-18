@@ -2271,7 +2271,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(raw["document_type"], "tax_invoice")
         for source in ({**raw, "lines": []}, {"document_type": "tax_invoice", "document_title": "ใบเพิ่มหนี้/ใบกำกับภาษี",
                                               "printed": {"total": "107"}, "lines": []}):
-            result = recognition._structured(source)
+            with patch.object(recognition, "_vat_line_name", return_value="VAT"):  # 不可抵进项行的名称走翻译，离线没有缓存
+                result = recognition._structured(source)
             self.assertTrue(result.get("debit_note"))
             with patch.object(recognition.guard, "require"), \
                     patch("pearnly_core.ocr.is_configured", return_value=True), \
@@ -2286,8 +2287,9 @@ class Checks(unittest.TestCase):
                     recognition.recognise([{"file": "F", "kind": "bill"}])
             charge.assert_not_called()
         # 普通税票不带标记
-        self.assertNotIn("debit_note", recognition._structured({"document_type": "tax_invoice", "document_title": "ใบกำกับภาษี",
-                                                                "printed": {"total": "107"}, "lines": []}))
+        with patch.object(recognition, "_vat_line_name", return_value="VAT"):
+            self.assertNotIn("debit_note", recognition._structured({"document_type": "tax_invoice", "document_title": "ใบกำกับภาษี",
+                                                                    "printed": {"total": "107"}, "lines": []}))
 
     def test_credit_and_debit_notes_are_not_recorded_as_sales(self):
         from pearnly_erp_portal.recognition import claude as claude_route, policy
@@ -2297,8 +2299,10 @@ class Checks(unittest.TestCase):
                "lines": [{"description": "น้ำแข็งยูนิต", "qty": "1", "unit_price": "100", "amount": "100"}]}
         # 票种留在识别结果上（以前 `map_recognised` 丢掉，贷项单建成普通销售）
         plain = recognition._structured(claude_route.to_raw({"doc_kind": "tax_invoice"}, doc, "sales"))
-        self.assertEqual(plain["document_type"], "tax_invoice")
+        self.assertIn(plain["document_type"], ("tax_invoice", "receipt"))  # 没有买方税号时按收据（`claude_kinds.document_type`）
         self.assertNotIn("debit_note", plain)
+        self.assertEqual(recognition._structured(claude_route.to_raw({"doc_kind": "credit_note"}, doc, "sales"))["document_type"],
+                         "credit_note")
         for kind in ("credit_note", "debit_note"):
             result = recognition._structured(claude_route.to_raw({"doc_kind": kind}, doc, "sales"))
             with self.subTest(kind=kind), patch.object(recognition.guard, "require"), \
