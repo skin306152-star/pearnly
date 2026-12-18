@@ -5,6 +5,7 @@
 分店、会计期间、能不能写、6 个默认科目）。产品按税号 + 分店 + 日期挑账套（`for_company`），领单时位置换成领取那台电脑的写法。
 """
 import json
+from datetime import datetime, timedelta
 
 import frappe
 
@@ -13,6 +14,11 @@ from pearnly_core.cc_desktop.wire import link_contracts
 from pearnly_core.express_rules.targets import account_match
 
 BOOK = documents.BOOK
+# 列给产品挑的名单里藏起「作废的旧本」（12-18，:func:`_superseded`）：报它的电脑全都这么久没心跳。与 Cowork 池目录同一个 7 天
+# （`pearnly_cowork.connections.pool.SUPERSEDED_AFTER` = 待认定退出）——一周没开过的电脑写不了单，它那本只会和在线那本并排、被误选；
+# 电脑一回来（心跳刷新）那本照旧列出。``last_seen_at`` 报离线（正常关机）就清空，判不了多久没来，所以按电脑行每次心跳都存一次的
+# ``modified`` 认（`devices.record_report`）
+SUPERSEDED_AFTER = timedelta(days=7)
 FIELDS = ("name", "device", "book_key", "identity", "path", "root", "row", "uid", "label", "company", "tax_id", "branch",
           "period_start", "period_end", "next_end", "writable", "mapping")
 
@@ -82,14 +88,37 @@ def mapping(row) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _links(rows) -> dict:
-    """报这些账套行的电脑 → 各自的 ``link_kind``（一次查询）。"""
+def _devices(rows) -> dict:
+    """报这些账套行的电脑 → ``(link_kind, 最近一次心跳)``（一次查询）。"""
     names = sorted({row.device for row in rows if row.device})
     if not names:
         return {}
     found = frappe.get_all(documents.DEVICE, filters={"name": ["in", names]},  # bounded: 报这几份账套的那几台电脑
-                           fields=["name", "link_kind"])
-    return {row.name: row.link_kind or "" for row in found}
+                           fields=["name", "link_kind", "modified"])
+    return {row.name: (row.link_kind or "", row.modified) for row in found}
+
+
+def _links(rows) -> dict:
+    """报这些账套行的电脑 → 各自的 ``link_kind``。"""
+    return {name: link for name, (link, _seen) in _devices(rows).items()}
+
+
+def _superseded(grouped, seen, now) -> set:
+    """作废的旧本（12-18，「同名两本」）：报它的电脑全部 :data:`SUPERSEDED_AFTER` 没心跳，且同税号 + 分店 + 期初另有一本有电脑
+    在这期间心跳过。典型：账套拷到新电脑 / 换了文件号，旧电脑没从团队删掉。只在列给产品挑的名单里藏，账套行不删、
+    :func:`find` 照样按键找得到（记住的账套、在途的单不受影响）；一家只有这一本、或没有在线的另一本都不藏。``grouped``：
+    ``{book_key: [行]}``；``seen``：``{电脑: 最近心跳}``。"""
+    since = now - SUPERSEDED_AFTER
+
+    def live(rows):
+        return any(isinstance(seen.get(row.device), datetime) and seen[row.device] >= since for row in rows)
+
+    def twin(rows):
+        first = rows[0]
+        return (first.tax_id or "", first.branch or "", str(first.period_start or ""))
+
+    alive = {twin(rows) for rows in grouped.values() if live(rows)}
+    return {key for key, rows in grouped.items() if not live(rows) and twin(rows) in alive}
 
 
 def _book(rows, links):
@@ -116,9 +145,9 @@ def find(key) -> dict | None:
     return _book(rows, _links(rows)) if rows else None
 
 
-def for_company(tax_id, branch=None, *, devices=None) -> list:
+def for_company(tax_id, branch=None, *, devices=None, now=None) -> list:
     """这家公司（税号 + 分店）的账套，一份一项；``devices`` 给了就只看这几台电脑报的。分店：只留这个分店的，公司只报过这一个
-    分店号时没报分店号的（旧年度没税号的）也算（同 Cowork `companies.identity.for_branch`）。"""
+    分店号时没报分店号的（旧年度没税号的）也算（同 Cowork `companies.identity.for_branch`）。作废的旧本（:func:`_superseded`）不列。"""
     tax = "".join(ch for ch in str(tax_id or "") if ch.isdigit())
     if len(tax) != 13:
         return []
@@ -130,8 +159,11 @@ def for_company(tax_id, branch=None, *, devices=None) -> list:
     grouped = {}
     for row in frappe.get_all(BOOK, filters=filters, fields=list(FIELDS), order_by="book_key, device"):
         grouped.setdefault(row.book_key, []).append(row)
-    links = _links([row for rows in grouped.values() for row in rows])
-    books = [_book(rows, links) for rows in grouped.values()]
+    found = _devices([row for rows in grouped.values() for row in rows])
+    links = {name: link for name, (link, _seen) in found.items()}
+    hidden = _superseded(grouped, {name: moment for name, (_link, moment) in found.items()},
+                         now or frappe.utils.now_datetime())
+    books = [_book(rows, links) for key, rows in grouped.items() if key not in hidden]
     number = "".join(ch for ch in str(branch or "") if ch.isdigit())
     if number:
         number = number[-5:].zfill(5)

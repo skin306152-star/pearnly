@@ -803,6 +803,31 @@ class CloudLink(Base):
         books.replace(local.device, [book_row()], devices.now())
         self.assertEqual([book["source"] for book in books.for_company(TAX, "00012")], ["local"])
 
+    def test_a_superseded_old_book_is_not_listed_but_still_found(self):
+        """「同名两本」（12-18）：旧电脑一周没心跳、同税号 + 分店 + 期初另有在线电脑报的一本时，列给产品挑的名单藏起旧本；
+        按键照样找得到；旧电脑一回来照旧列出；没有在线的另一本、或期初不同的不藏。"""
+        now = datetime(2026, 12, 14, 11, 12)
+        table = fake.STATE.db.table(documents.DEVICE)
+        old = self.office.device
+        new = self.register("other@x", KEY_B)["device"]
+        books.replace(old, [book_row(uid="vsn:1111/1")], devices.now())
+        books.replace(new, [book_row(uid="vsn:2222/2")], devices.now())
+        table[old]["modified"] = now - timedelta(days=8)
+        table[new]["modified"] = now - timedelta(hours=1)
+        listed = books.for_company(TAX, "00012", now=now)
+        self.assertEqual([book["devices"] for book in listed], [[new]])
+        stale = next(key for key in {row["book_key"] for row in fake.STATE.db.table(documents.BOOK).values()}
+                     if key != listed[0]["key"])
+        self.assertEqual(books.find(stale)["devices"], [old])
+        table[old]["modified"] = now - timedelta(minutes=5)   # 旧电脑回来了
+        self.assertEqual(len(books.for_company(TAX, "00012", now=now)), 2)
+        table[old]["modified"] = now - timedelta(days=8)
+        table[new]["modified"] = now - timedelta(days=9)      # 两台都不在线：都列（不替人猜哪本作废）
+        self.assertEqual(len(books.for_company(TAX, "00012", now=now)), 2)
+        table[new]["modified"] = now - timedelta(hours=1)
+        books.replace(old, [{**book_row(uid="vsn:1111/1"), "period_start": "2025-01-01"}], devices.now())
+        self.assertEqual(len(books.for_company(TAX, "00012", now=now)), 2)  # 期初不同 = 另一年度，不是同一本
+
     def test_a_cloud_computer_routes_like_any_other(self):
         self.beat()
         before = devices.peers()[self.office.device]
