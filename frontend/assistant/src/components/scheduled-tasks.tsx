@@ -1118,9 +1118,9 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
             label={tr("cowork.folder.field.folder")}
             hint={pickNote || (unconfirmed ? tr("cowork.folder.root_invalid") : "") || (folderCount ? tr(pendingHint ? "cowork.folder.pending" : "cowork.folder.waiting", folderCount) : tr(folderHint))}
           >
-            <span className="flex min-w-0 flex-wrap gap-(--cc-space-8)">
+            <span className="cc-field-pick">
               <Select value={folder} disabled={!enabled || !folders.length} options={folders} onChange={chooseFolder}
-                title={folders.find((f) => f.value === folder)?.label} className="min-w-0 flex-1" />
+                title={folders.find((f) => f.value === folder)?.label} />
               {pickHere && (
                 <Button variant="outline" data-slot="cc-task-choose-folder" disabled={picking || busy} onClick={() => void chooseOnComputer()}>
                   <FolderIcon />
