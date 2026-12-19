@@ -287,6 +287,17 @@ export function refsText(refs: readonly string[] | undefined): string {
   return list.slice(0, REFS_SHOWN).join(", ") + (list.length > REFS_SHOWN ? "…" : "");
 }
 /** 选项按钮上的字：预选值排第一、带「(推荐)」；再列别的几个（最多 4 个），其余进「其他」。 */
+/** 一项出题时列出的选项编码（出题 :func:`itemQuestion` 与对回答案 :func:`itemValue` 同一份）：预选的排第一；带服务端搜索的大列表
+ *  （对方、物料、科目）只列前 4 个，其余在「其他」里搜；固定的小列表（付款方式等）全列——12-19 真机：ERP 销售付款是 4 种收款方式 +
+ *  「未付」，截到 4 个把「未付（赊账）」截掉了，赊 30 天的票选不了赊账。 */
+export function shownCodes(item: AskItem): string[] {
+  const codes: string[] = [];
+  if (item.value) codes.push(item.value);
+  for (const o of item.options ?? []) if ((!item.search || codes.length < 4) && !codes.includes(o.code)) codes.push(o.code);
+  if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
+  return codes;
+}
+
 export function itemQuestion(item: AskItem, company: string): AskQuestion {
   const name = (code: string) => {
     const found = item.options?.find((o) => o.code === code);
@@ -294,10 +305,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
     if (code === item.value && item.value_label) return item.value_label;
     return optionLabel(item.kind, { code, name: "" });
   };
-  const codes: string[] = [];
-  if (item.value) codes.push(item.value);
-  for (const o of item.options ?? []) if (codes.length < 4 && !codes.includes(o.code)) codes.push(o.code);
-  if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
+  const codes = shownCodes(item);
   // 历史推荐（这家以前记成的那一项）排在已有档最前、只标徽章不选中；新建等固定项照旧在后（12-17）
   const hinted = (item.options ?? []).find((o) => o.hint)?.code;
   if (hinted && !item.value && codes.includes(hinted)) codes.splice(0, codes.length, hinted, ...codes.filter((c) => c !== hinted));
@@ -359,11 +367,7 @@ export function itemValue(item: AskItem, question: AskQuestion, answer: AskAnswe
   if (answer.values?.[0]) return answer.values[0];
   const at = question.options.findIndex((o) => o.label === answer.labels[0]);
   if (at < 0) return "";
-  const codes: string[] = [];
-  if (item.value) codes.push(item.value);
-  for (const o of item.options ?? []) if (codes.length < 4 && !codes.includes(o.code)) codes.push(o.code);
-  if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
-  return codes[at] ?? "";
+  return shownCodes(item)[at] ?? "";
 }
 
 /** 判定接口 answer 的入参：每项的值（跳过的不交，依赖它的单这次不写）。 */
