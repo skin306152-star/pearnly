@@ -89,6 +89,20 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(contracts.ChannelError):
             contracts.device_key("short")
 
+    def test_any_written_moment_becomes_the_channel_utc_form(self):
+        """集成 12-19 真机：CC 上报的 ``…Z`` / ``+07:00`` 与库里不带时区的 UTC 先归一再比（`contracts.utc_naive`）。"""
+        from datetime import datetime, timedelta, timezone
+        utc = contracts.utc_naive
+        base = datetime(2026, 12, 18, 3, 0)
+        for value in ("2026-12-18T03:00:00Z", "2026-12-18T03:00:00z", "2026-12-18T10:00:00+07:00", "2026-12-18T03:00:00+00:00",
+                      "2026-12-18T03:00:00", "2026-12-18 03:00:00", base, base.replace(tzinfo=timezone.utc),
+                      datetime(2026, 12, 18, 10, 0, tzinfo=timezone(timedelta(hours=7)))):
+            self.assertEqual(utc(value), base, value)
+            self.assertIsNone(utc(value).tzinfo, value)
+        self.assertGreater(utc("2026-12-18T10:00:01+07:00"), base)
+        for value in (None, "", "  ", "not a time", 12345, "2026-13-40T00:00:00Z"):
+            self.assertIsNone(utc(value), value)
+
     def test_books_from_a_heartbeat(self):
         rows = contracts.books([book_row(), book_row(path=r"\\SRV\S$\T9", uid="VSN:1234/5"),
                                 book_row(path=r"C:\X\RO", uid="", writable=False), {"path": ""}])

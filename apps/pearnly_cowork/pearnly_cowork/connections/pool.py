@@ -372,9 +372,9 @@ def listing(connection, *, lock=False, now=None):
     """:func:`catalog` 与截掉了几份：各台电脑的名单各自不超过上限，并集可能超过；超过时按确定的顺序（可写的、有网络路径的
     在前，再按规范键）留前 ``MAX_ACCOUNT_SETS`` 份，不让目录发布失败（那会让整个心跳回滚，这台电脑一直显示离线）。
     ``now``：判「作废的旧登记」用的时刻（UTC，不带时区；默认此刻）。"""
-    if not isinstance(now, datetime):
-        now = datetime.now(timezone.utc)
-    now = now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
+    from pearnly_core.cc_desktop.contracts import utc_naive
+
+    now = utc_naive(now) or utc_naive(datetime.now(timezone.utc))  # 同一处归一（UTC、不带时区，同库里的报到时间）
     reach = _rows(Q_REACH, (connection,), lock)
     listed, writable, seen, live_ok = set(), {}, {}, {}
     for row in reach:

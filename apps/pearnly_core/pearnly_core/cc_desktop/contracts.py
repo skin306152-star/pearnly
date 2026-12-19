@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, List, Mapping, Optional
 
 from pearnly_core.cc_desktop.wire import report_rules
@@ -131,6 +131,23 @@ def online(last_seen: Optional[datetime], now: datetime) -> bool:
     return last_seen is not None and abs((now - last_seen).total_seconds()) <= ONLINE_SECONDS
 
 
+def utc_naive(value: Any) -> Optional[datetime]:
+    """任一写法的时刻 → 本通道表里的写法（UTC、不带时区，同 `devices.now`），比较 / 相减前一律先过这里（集成 12-19：CC 上报的
+    ``…Z`` / ``+07:00`` 字符串与库里不带时区的值直接比，抛 can't compare offset-naive and offset-aware）。带时区的换算到 UTC 去掉时区；
+    不带时区的（库里读出的、本通道自己写的）按 UTC 原样；``Z`` 后缀照 RFC 3339 认；读不出、空、不是时间回 None。纯函数。"""
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = datetime.fromisoformat(text[:-1] + "+00:00" if text[-1:] in ("Z", "z") else text)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
 # ── 账套行 ────────────────────────────────────────────────────────────────────
 
 
@@ -215,7 +232,7 @@ def expires(now: datetime, seconds: int) -> datetime:
     return now + timedelta(seconds=seconds)
 
 
-__all__ = ["ChannelError", "MAPPING_KEYS", "MAX_BOOKS", "ONLINE_SECONDS", "RUNNER_STATES", "TOKEN_PREFIX", "book_identity", "book_key",
+__all__ = ["ChannelError", "MAPPING_KEYS", "MAX_BOOKS", "ONLINE_SECONDS", "RUNNER_STATES", "TOKEN_PREFIX", "book_identity", "book_key", "utc_naive",
            "books", "device_digest", "device_key", "digest_matches", "expires", "fingerprint", "flag",
            "new_device_name", "new_token", "online", "parse_token", "same_book", "text", "token_digest", "users",
            "wire_flag", "with_user"]

@@ -141,6 +141,13 @@ class Prepare(Base):
         self.assertEqual((config["revenue_acc"], config["ap_acc"]), ("4199", MAPPING["ap_acc"]))
         data[facts.READ_AT] = "2026-12-18T02:55:00"  # 读回之后扫描名单又变过
         self.assertEqual(prepare._config(listed, data, "CO")["revenue_acc"], MAPPING["revenue_acc"])
+        # 集成 12-19 真机：read_at 的真实写法——CC 桌面版读主档自带的 ``…Z``（12-18 前存下的资料只有它）、别的时区写法；
+        # 库里 seen_at 是不带时区的 UTC。都不许抛 can't compare offset-naive and offset-aware，早晚照同一时间轴判
+        for raw, later in (("2026-12-18T03:05:00Z", True), ("2026-12-18T10:05:00+07:00", True),
+                           ("2026-12-18T09:55:00+07:00", False), ("2026-12-18T03:00:00Z", False),
+                           ("2026-12-18T03:00:00.000001+00:00", True), ("2026-12-18T03:05:00.123456", True)):
+            data[facts.READ_AT] = raw
+            self.assertEqual(prepare._config(listed, data, "CO")["revenue_acc"], "4199" if later else MAPPING["revenue_acc"], raw)
 
     def test_unit_numbers_reach_the_payload_line_and_need_a_cc_desktop_that_writes_them(self):
         """按台号码（评估 2026-11-02）：ERP 行上拼好的说明经共用写账规则原样到载荷那一行，载荷盖 17；没有号码的行不带这一键。"""

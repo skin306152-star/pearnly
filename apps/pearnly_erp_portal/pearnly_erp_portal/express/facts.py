@@ -179,21 +179,20 @@ def vat_initem(data):
 
 def newer_than_book(data, key) -> bool:
     """这份读回资料比账套行（CC 扫描名单）上一次变动新：读回时刻晚于报这份账套的各台电脑的行最后一次写入（`books.replace` 只在
-    行变时写 ``seen_at``）。没有读回时刻（旧资料）、没有账套行都回 False（照旧以账套行为准）。"""
-    from datetime import datetime
+    行变时写 ``seen_at``）。没有读回时刻（旧资料）、没有账套行都回 False（照旧以账套行为准）。
 
+    两边都先归一成通道表里的写法（`cc_desktop.contracts.utc_naive`）再比：``read_at`` 可能是服务端存的不带时区 UTC，也可能是 CC 桌面版
+    读主档时自己带的 ``…Z``（同一个键，12-18 前存下的资料里只有这一份）；``seen_at`` 是库里不带时区的 UTC（集成 12-19 真机）。"""
     from pearnly_core.cc_desktop import documents
+    from pearnly_core.cc_desktop.contracts import utc_naive
 
-    raw = data.get(READ_AT) if isinstance(data, dict) else None
-    try:
-        read = datetime.fromisoformat(str(raw)) if raw else None
-    except ValueError:
-        read = None
+    read = utc_naive(data.get(READ_AT)) if isinstance(data, dict) else None
     if read is None or not key:
         return False
     seen = frappe.get_all(documents.BOOK, filters={"book_key": key}, pluck="seen_at",  # bounded: 报这份账套的几台电脑各一行
                           order_by="seen_at desc", limit=1)
-    return bool(seen and seen[0] and read > seen[0])
+    last = utc_naive(seen[0]) if seen else None
+    return bool(last and read > last)
 
 
 def mapping(data) -> dict:
