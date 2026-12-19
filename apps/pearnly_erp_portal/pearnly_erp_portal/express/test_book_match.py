@@ -200,8 +200,7 @@ class Claim(unittest.TestCase):
 
         content = gzip.compress(json.dumps({"products": []}).encode())
         meta = {"folder": "TEST", "rows": {"STMAS": 31}, "counts": {"products": 0}, "read_seconds": 3}
-        with patch("pearnly_core.cc_desktop.requests.result", return_value=(content, meta)), \
-                patch("pearnly_core.cc_desktop.requests.drop"), \
+        with patch("pearnly_core.cc_desktop.requests.take", return_value=(content, meta)), \
                 patch("pearnly_erp_portal.express.facts.save") as save, \
                 patch.object(frappe, "db", Mock(get_value=Mock(return_value=None)), create=True):
             masters._land("CO-1", BOOK, {"request": "R1"}, inline=False)
