@@ -686,6 +686,8 @@ class DroppedTicket(Precheck):
                 "options": [{"code": "@record"}]}
         pay = {"kind": "payment", "subject": "erp-intake-pay:purchase|1", "label": "ISUZU", "value": "cash",
                "source": card.RULE, "options": [{"code": "cash"}, {"code": "credit"}]}
+        place = {"kind": "location", "subject": "erp-intake:LI-1:warehouse", "label": "Warehouse", "value": "", "source": "",
+                 "options": [{"code": "WH-1"}, {"code": "WH-2"}]}
         seen = []
 
         def found(company, doc, asked, given=None):
@@ -710,7 +712,7 @@ class DroppedTicket(Precheck):
                 mock.patch.object(self.operator, "payment_subject", lambda direction, result: "erp-intake-pay:purchase|1"), \
                 mock.patch.object(self.operator, "_slip_item", lambda company, doc, result: []), \
                 mock.patch.object(frappe, "get_doc", lambda doctype, name: record, create=True), \
-                mock.patch.object(self.operator, "intake_items", lambda company, doc, result: [dict(line), dict(pay)]), \
+                mock.patch.object(self.operator, "intake_items", lambda company, doc, result: [dict(line), dict(pay), dict(place)]), \
                 mock.patch.object(self.operator, "intake_found", found), \
                 mock.patch.object(self.precheck, "_state", lambda result: ("check", "")), \
                 mock.patch.object(self.operator, "legacy_row", lambda doc_id, found: {"doc_id": doc_id, "state": "choose"}), \
@@ -725,6 +727,8 @@ class DroppedTicket(Precheck):
         self.assertIn(("item", "purchase|paper"), kinds)               # 同一行的 Express 物料题按暂答判出、不被压住
         self.assertIn(("account", "purchase|paper"), kinds)
         self.assertEqual(getattr(frappe.local, self.precheck.ASSUME_KEY, None) or {}, {})  # 判完不留
+        # 12-19 真机：各行按暂答都定成只记账，按原记录出的仓库题这一轮不再问（没有要入库的行）
+        self.assertNotIn(("location", "erp-intake:LI-1:warehouse"), kinds)
 
     def test_an_unsubmitted_sales_ticket_is_judged_with_the_number_it_will_get(self):
         # H4：销售单号提交时才分配，判定时载荷没有号，含税销售票一律判「缺票号」；用将分配的那个号（不占号的预览）判

@@ -408,6 +408,10 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     # 卡上的暂答（CC 引导卡点了还没交，`precheck.assumed`）：记录自己的题照上面按原记录出（还是题，不当已定），暂答只放到内存里的记录上
     # 交 Express 那侧判，定了才判得出的项（科目、对方、存货对照……）这次一并回（车 2，12-18）
     given, assumed_keys = assume_on(company, doc, write_precheck.assumed(doc_id)) if judged else (None, set())
+    if assumed_keys and not moving_lines(doc):
+        # 按暂答各行都定成「只记账」（没有要入库 / 出库的行）：这一轮按原记录出的仓库题不再问（12-19 真机：三张都选只记账，卡上仍各问
+        # 「请选择入库的仓库」且必答）。判据同 :func:`intake_items` 出仓库题那一句
+        asked = [item for item in asked if not (item.get("kind") == "location" and str(item.get("subject") or "").endswith(":warehouse"))]
     try:
         found = {"result": {"hold": waiting}, "items": [], "data": None} if waiting else intake_found(company, doc, asked, given)
     except frappe.ValidationError:
@@ -814,9 +818,7 @@ def intake_items(company, doc, result) -> list:
         items.append({**item, "value": value, "value_label": name, "source": source, "options": options})
     # 没定的行（推荐只记账的也算）人可能选「新建并入库」，卡片不会为仓库再出一轮：同一轮就问仓（12-05 真机 R8T-1205-08：推荐只记账
     # 的行改选新建并入库，没问仓、写进主仓）。定成只记账的行不问
-    moving = any(line and (not line.get("decided") or line.get("item_type", "goods") == "goods")
-                 for line in chosen.get("lines") or [])
-    if moving and not chosen.get("warehouse"):
+    if moving_lines(doc, chosen) and not chosen.get("warehouse"):
         from pearnly_core.write_precheck import preselect
 
         places = warehouses.names_of(company, include_inactive=False)
@@ -828,6 +830,15 @@ def intake_items(company, doc, result) -> list:
         items.append({"kind": "location", "subject": f"{subject}:warehouse", "label": _("Warehouse"), "value": main,
                       "source": source, "direction": doc.direction, "options": options})
     return items
+
+
+def moving_lines(doc, chosen=None) -> bool:
+    """这条收单记录有没有可能要入库 / 出库的行（要问仓库）：没定的行（人可能选新建并入库）或定成库存品的行；全都定成只记账的没有。
+    ``chosen`` 不给按记录上此刻的行选择（含 CC 引导卡暂答放到内存里的，:func:`assume_on`）。"""
+    import json
+
+    chosen = chosen if chosen is not None else (json.loads(doc.line_choices or "null") or {"lines": []})
+    return any(line and (not line.get("decided") or line.get("item_type", "goods") == "goods") for line in chosen.get("lines") or [])
 
 
 def line_proposal(item, direction, result, accounts, history=None, line=None) -> tuple:
