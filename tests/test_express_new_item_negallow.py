@@ -89,6 +89,50 @@ class ResolveTest(unittest.TestCase):
         self.assertNotIn(neg.KIND, out["applied"])
 
 
+class QuestionMarkTest(unittest.TestCase):
+    """「新建」下面出不出「允许负库存」与写入同一个判据（12-19 真机 B6：销售服务行那一题答新建建出非库存服务品，卡上却出了勾选框、
+    勾了白勾）：每一道存货题，答「新建」并勾上后，载荷带不带 ``negallow`` 恰好等于这道题没标 ``no_negallow``。"""
+
+    CATALOG = PRODUCTS + [{"code": "ICE02", "name": "Ice", "kind": "service"},  # 同名几件（库存 + 非库存）
+                          {"code": "SRV01", "name": "Install", "kind": "service"}]
+
+    def _questions(self, direction, posting_kind, undeclared, names):
+        side = "buyer" if direction == "sales" else "seller"
+        fields = {f"{side}_name": "Synthetic Party", f"{side}_tax": TAX,
+                  "items": [{"name": name, "qty": "1", "subtotal": "10"} for name in names]}
+        config = {**CONFIG, "reported_products": self.CATALOG}
+
+        def run(remembered):
+            return choices.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
+                                   remembered=remembered, undeclared_lines=undeclared)
+
+        return run, [q for q in run({})["needed"] if q["kind"] == "item"]
+
+    def test_the_tick_is_offered_exactly_where_a_new_item_is_a_stock_item(self):
+        seen = {"marked": 0, "offered": 0}
+        for direction in ("sales", "purchase"):
+            for posting_kind in (None, "stock", "service"):
+                for undeclared in (False, True):
+                    run, questions = self._questions(direction, posting_kind, undeclared, ["Box", "Ice", "Install fee"])
+                    for question in questions:
+                        with self.subTest(direction=direction, posting_kind=posting_kind, undeclared=undeclared,
+                                          label=question["label"]):
+                            out = run({"item": {question["subject"]: choices.NEW}, neg.KIND: {question["subject"]: "Y"}})
+                            written = choices.norm_name(question["label"]) in (out["applied"].get(neg.KIND) or {})
+                            marked = bool(question.get(neg.QUESTION_FLAG))
+                            self.assertEqual(written, not marked)
+                            seen["marked" if marked else "offered"] += 1
+        self.assertTrue(seen["marked"] and seen["offered"], seen)  # 两种题都出现过，断言不是空转
+
+    def test_the_sales_service_line_question_is_marked(self):
+        """B6 那一题：周期制账套（不按行问）的销售服务行对不上，出存货题，答新建 = 新建非库存服务品。"""
+        run, questions = self._questions("sales", None, False, ["Install fee"])
+        self.assertEqual([bool(q.get(neg.QUESTION_FLAG)) for q in questions], [True])
+        from pearnly_core.write_precheck import contracts
+
+        self.assertEqual(contracts.NO_NEGALLOW, neg.QUESTION_FLAG)  # 卡片层认的是同一个键
+
+
 class PayloadTest(unittest.TestCase):
     def _payload(self, applied):
         fields = {"seller_name": "Synthetic Supplier", "seller_tax": TAX, "subtotal": "100.00", "vat": "7.00",
@@ -155,6 +199,31 @@ class UnattendedWiringTest(unittest.TestCase):
         self.assertIn("unattended=unattended,", decisions)  # `_decisions` 交给 `decide`
         decide = (cowork / "push/express/decide.py").read_text(encoding="utf-8")
         self.assertEqual(decide.count("unattended=unattended)"), 2)  # `decide` 两次 `resolve` 都带上
+
+class QuestionMarkWiringTest(unittest.TestCase):
+    """题上的 ``no_negallow`` 一路带到每个出「允许负库存」的入口（12-19 真机 B6）。源码契约：这几处是框架里的取数 / 浏览器脚本，
+    离线不起 Frappe、不跑浏览器；行为另由 `cowork.intake.submit-service-new` 流程在页面上断言。"""
+
+    def read(self, path):
+        return (ROOT / path).read_text(encoding="utf-8")
+
+    def test_every_entry_hands_on_or_reads_the_mark(self):
+        cowork, erp = "apps/pearnly_cowork/pearnly_cowork", "apps/pearnly_erp_portal/pearnly_erp_portal"
+        # 卡片项（CC 引导卡、代录开始卡、定时任务预选卡）：两产品各自转成卡片项时带上
+        self.assertIn("entry[card.NO_NEGALLOW] = True", self.read(f"{cowork}/assistant/precheck_source.py"))
+        self.assertIn("{card.NO_NEGALLOW: True} if raw.get(card.NO_NEGALLOW)", self.read(f"{erp}/express/precheck.py"))
+        # 共用卡片层照带、CC 卡按它不出勾选
+        self.assertIn("item[NO_NEGALLOW] = True", self.read("apps/pearnly_core/pearnly_core/write_precheck/contracts.py"))
+        self.assertIn("!question.no_negallow", self.read("frontend/assistant/src/components/tool-uis/guide-card.tsx"))
+        # 网页弹窗：Cowork 提交 / 复核页、ERP 单据
+        targets = self.read(f"{cowork}/public/desk/targets.js")
+        self.assertIn('item.kind === "item" && !item.no_negallow', targets)
+        self.assertEqual(targets.count("offers_negallow(item)"), 2)  # 出勾选框、记答案两处同一个判断
+        self.assertIn("!item.no_negallow", self.read(f"{erp}/public/desk/transactions.js"))
+        # Cowork LINE：推送侧交出的行带上，选了新建按它不追问
+        self.assertIn("{NO_NEGALLOW: True} if item.get(NO_NEGALLOW)", self.read(f"{cowork}/push/application/line_items.py"))
+        self.assertEqual(self.read(f"{cowork}/line/items.py").count("if _negallow_after_new(row)"), 2)  # 「全部新建」、逐行「新建」两处
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -523,6 +523,8 @@ def choice_items(view, fields, direction) -> list:
                  "value": value, "source": source, "direction": direction}
         if item.get("context"):
             entry["context"] = item["context"]  # 哪张票、哪一行、问什么、管多久（`service._choices` 挂的，提问重做 12-16）
+        if item.get(card.NO_NEGALLOW):
+            entry[card.NO_NEGALLOW] = True  # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6）
         if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
             # 同税号几个对方档那一题（``record_subject``，12-14）只在这几个候选里选，不走整张对方表搜索
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取

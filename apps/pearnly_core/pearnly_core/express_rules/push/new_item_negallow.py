@@ -21,6 +21,10 @@ KIND = "negallow"  # 答案的类（``remembered[KIND][存货对照归类键]``�
 YES, NO = "Y", "N"
 ANSWERS = (YES, NO)
 READBACK_FIELD = "negallow"  # 推后核对的不符项（`written_check.READBACK_FIELDS`）
+# 存货题上的标记：这一题答「新建」建出来的不是库存品（销售服务行那一题建非库存服务品，`choices._sales_service_lines`），或新建写不进
+# Express（MR.ERP、没接账本）——各入口「新建」下面都不出「允许负库存」，答了也不收（12-19 真机 B6：卡上勾了、建出 STKTYP 3、NEGALLOW 空）。
+# 与写入同一个判据：载荷只给定成库存行的新建行带 ``negallow``（`choices._new_item_negallow`）
+QUESTION_FLAG = "no_negallow"
 
 
 def answered(value: Any) -> str:

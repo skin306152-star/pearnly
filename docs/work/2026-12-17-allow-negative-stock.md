@@ -254,3 +254,17 @@ CC 桌面版直写 / 代录已认（载荷 21）。ERP E4 的载荷 6 / 15 要 C
 文案：新增 `guide.negallow`（CC 前端四语）；网页与 LINE 用共用层 `express.item.negallow(.yes/.no)`。
 
 截图：`~/pearnly-devtools/negallow-1217/shots/`（CC 组件展示页真组件；Cowork / ERP 本机实验栈 `pearnly-neg-*` 真页面，接口替身给题）。
+
+## 12-19 真机 B6：非库存行不出「允许负库存」
+
+- 现象（CC 1.12.43，代录开始卡，Cowork 销售服务行）：物料题选「新建」后卡上出「允许负库存」，勾上写成后读回新物料是非库存服务品（STKTYP 3）、
+  NEGALLOW 空——勾了白勾。那一题是 7-11 缺口线的「销售服务行对不上出题」（`choices._sales_service_lines`），答「新建」= 新建非库存服务品
+  （``item_choice = new``）；写入层本来只给定成库存行的新建行带 ``negallow``（`choices._new_item_negallow`），出题处没跟上。
+- 改法：判据放在出题处、与写入同一份——这一题标 ``no_negallow``（`new_item_negallow.QUESTION_FLAG`；卡片层 `contracts.NO_NEGALLOW` 是同一个字，纯契约不导入写账规则，两边相等由测试守住）。
+  其余存货题答「新建」都定成库存行，照旧出勾选。各入口读这个标记：CC 引导卡 / 代录开始卡 / 定时任务预选卡（两产品转卡片项时带上：
+  Cowork `precheck_source.choice_items`、ERP `precheck._item`；CC `offersNegallow` 原本就认）、Cowork 网页提交 / 复核弹窗（`targets.js`）、
+  ERP 网页单据弹窗（`transactions.js`）、Cowork LINE（选了新建不追问）。ERP 收单「新建并入库」本来就是库存行；ERP LINE 的 Express 题走共用
+  `line_ask`，原本不问这一项。无人在场不用记住的 Y（``unattended``）不受影响。
+- 测试：`tests/test_express_new_item_negallow.py` 两条——每一道存货题答「新建」并勾上，载荷带不带 ``negallow`` 恰好等于题上没标（销售 / 采购 ×
+  三种过账类型 × 按行问与否，改前在销售服务行那几种组合上红）；各入口读这个标记的源码契约。`tests/test_cowork_line_items.py` 一条（LINE 不追问）。
+  流程 `cowork.intake.submit-service-new`（网页弹窗选「新建」没有勾选框、没记答案）。

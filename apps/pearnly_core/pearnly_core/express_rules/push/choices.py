@@ -1387,7 +1387,9 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
         elif counts.get(norm) == 1:
             continue  # 同名的是一件库存品：照旧（存货对照 / 记账画像定）
         else:
-            needed.append({"kind": "item", "subject": key, "label": label, "current": "", "non_stock": True, "expense": False})
+            # 这一题答「新建」建的是非库存服务品（``item_choice = new``）：「新建」下面不出「允许负库存」（12-19 真机 B6）
+            needed.append({"kind": "item", "subject": key, "label": label, "current": "", "non_stock": True, "expense": False,
+                           new_item_negallow.QUESTION_FLAG: True})
             asked.add(key)
     return services
 

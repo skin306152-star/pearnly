@@ -15,6 +15,7 @@ import json
 
 import frappe
 
+from pearnly_core.express_rules.push.new_item_negallow import QUESTION_FLAG as NO_NEGALLOW
 from pearnly_cowork.history import storage
 from pearnly_cowork.push.application import service
 
@@ -42,7 +43,9 @@ def rows(history) -> list:
               "preselect": str((item.get("preselect") or {}).get("value") or ""), "expense": bool(item.get("expense")),
               "line": _line_text((item.get("context") or {}).get("line")),
               "scope": str((item.get("context") or {}).get("scope") or ""),
-              "direction": str(((item.get("context") or {}).get("doc") or {}).get("direction") or "")}
+              "direction": str(((item.get("context") or {}).get("doc") or {}).get("direction") or ""),
+              # 「新建」建的不是库存品（销售服务行）：选了新建不追问「允许负库存」（12-19 真机 B6）
+              **({NO_NEGALLOW: True} if item.get(NO_NEGALLOW) else {})}
              for item in needed if item.get("kind") == "item" and (item.get("non_stock") or item.get("expense"))]
     location = next((item for item in needed if item.get("kind") == "location"), None)
     if found and location:

@@ -153,6 +153,14 @@ def _norm(label) -> str:
     return norm_name(label)
 
 
+def _negallow_after_new(row) -> bool:
+    """这一行选了「新建」要不要接着问「允许负库存」：存货行才问；题上标了 ``no_negallow``（新建的是非库存服务品：销售服务行，
+    12-19 真机 B6）不问，同网页 / CC 卡。"""
+    from pearnly_core.express_rules.push.new_item_negallow import QUESTION_FLAG
+
+    return row.get("kind", "item") == "item" and not row.get(QUESTION_FLAG)
+
+
 def _ask_negallow(payload, asking, indexes, then) -> tuple:
     """这几行选了新建存货：逐行问「允许负库存」（同一会话答过同名的照记、不再问），问完照 ``then`` 接着走（``location``：多仓问仓；
     ``next``：逐项选择的下一项）。"""
@@ -278,7 +286,7 @@ def answer(payload, data) -> tuple:
             return PENDING, [_row_question(asking)]
         shown = _("cowork.line.items.newOne") if value == "all_new" else _("cowork.choice.expenseLine")
         _save(asking, [(row, NEW if value == "all_new" else EXPENSE, shown) for row in _items(rows)])
-        new_rows = [index for index, row in enumerate(rows) if row.get("kind", "item") == "item"] if value == "all_new" else []
+        new_rows = [index for index, row in enumerate(rows) if _negallow_after_new(row)] if value == "all_new" else []
         return _ask_negallow(payload, asking, new_rows, "location")
     if current is None or str(params.get("i", "")) != str(current):
         return _stale()
@@ -289,7 +297,7 @@ def answer(payload, data) -> tuple:
         _save(asking, [(row, NEW, _("cowork.line.items.newOne"))])
         for key in ("search", "offered", "offered_labels"):  # 这一行定了：搜索那一步收起（同 :func:`_answered`），不串到下一行
             asking.pop(key, None)
-        return _ask_negallow(payload, asking, [current], "next")
+        return _ask_negallow(payload, asking, [current] if _negallow_after_new(row) else [], "next")
     if value == "expense" and row.get("kind", "item") == "item":
         return _answered(asking, EXPENSE, _("cowork.choice.expenseLine"))
     if value == "loc" and row.get("kind") == "location":
