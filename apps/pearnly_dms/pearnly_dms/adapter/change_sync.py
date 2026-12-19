@@ -670,14 +670,14 @@ def _advance_records(endpoint, *, client, module, dataset, entry, head,
         events, newest, complete = _new_events(client, module, cursor=cursor, limits=limits,
                                                usage=usage, head=head)
         gap = not complete or not events
+    if module in CUSTOMER_TAGGED_MODULES:
+        events = _customer_events(events)   # 先筛：订车单自己的行不该让这一轮去加载整份客户缓存
     retry = {code: since for code, since in pending.items() if now - float(since) <= PENDING_SECONDS}
     expired = len(retry) < len(pending)
     if not events and not retry and not gap and not expired:
-        # 没有新改动、也没有待重试的：只记一下检查时刻（不加载整份客户缓存）。
-        return {"seq": cursor, "dirty_since": dirty, "pending": {},
+        # 没有新改动、也没有待重试的：只记一下检查时刻（不加载整份客户缓存）。订车单里筛掉的那些行照常越过。
+        return {"seq": newest, "dirty_since": dirty, "pending": {},
                 "checked_at": now}, usage
-    if module in CUSTOMER_TAGGED_MODULES:
-        events = _customer_events(events)
     unresolved, needs_group = _apply_customers(client, events, endpoint=endpoint,
                                                expected_scope=expected_scope, retry=list(retry))
     pending = {code: retry.get(code, now) for code in unresolved}
