@@ -1,6 +1,6 @@
 """流程用例：Cowork 的 CC 待处理（11-04 起并进对话：「这家公司 · 这个月」对话末尾的「需要处理」框，`?view=pending&company=`
 兼容入口打开它）里一张归代录的单（交给代录、电脑在 Express 里没录成停下了），对话末尾的提问卡（用户 11-05：同 CC 的 ask_user，
-共用写账前置判定出题）问付款方式，选现购「提交」——选择照复核页记进账套记忆，但不按直写重推（主会话 10-27：由代录去录），
+共用写账前置判定出题）问付款方式，选现金「提交」——选择照复核页记进账套记忆，但不按直写重推（主会话 10-27：由代录去录），
 库里不多推送记录、不多领单。
 
 单据怎么到这一步（都是产品自己的函数，`cowork_operator_lib.py`）：代录批次准备（载荷带 ``entry_mode=operator``）→ 交出去 →
@@ -105,8 +105,8 @@ def steps(params, camera_code=None):
          "status: !!document.querySelector('[data-slot=\"cc-askq-status\"]'), "
          f"rowListed: qa('[data-slot=\"cc-pending-in-chat\"]').some(e=>e.innerText.includes({json.dumps(ref)})), "
          "chin, mode, nav: !!document.querySelector('[data-slot=\"cc-nav-pending\"]')};"},
-        {"name": "选现购", "js": WAIT + f"const c={card}; if(!c) return {{error:'card missing'}}; "
-         "const o=qa('[data-slot=\"cc-pending-askq\"] [data-slot=\"cc-askq-option\"]').find(e=>(e.querySelector('.cc-askq-label')?.innerText.trim()||'')==='现购'); "
+        {"name": "选现金", "js": WAIT + f"const c={card}; if(!c) return {{error:'card missing'}}; "
+         "const o=qa('[data-slot=\"cc-pending-askq\"] [data-slot=\"cc-askq-option\"]').find(e=>(e.querySelector('.cc-askq-label')?.innerText.trim()||'')==='现金'); "
          "if(!o) return {error:'no cash option'}; o.click(); await new Promise(r=>setTimeout(r,300)); "
          "const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); "
          "return {checked: o.hasAttribute('data-checked'), next: n?.innerText.trim()||'', enabled: !!n && !n.disabled};"},
@@ -119,7 +119,7 @@ def steps(params, camera_code=None):
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
-    listed, picked, answered, ledger = (by.get(k) or {} for k in ("待处理出提问卡", "选现购", "提交", "月结台账点开"))
+    listed, picked, answered, ledger = (by.get(k) or {} for k in ("待处理出提问卡", "选现金", "提交", "月结台账点开"))
     labels = [o.get("text") or "" for o in listed.get("options") or []]
     return [
         {"case": "右侧栏「本月」月结台账：这张是收着的一行，点开才出同一张提问卡（嵌在台账里、不带框与「需要您的输入」），问付款方式", "seen": ledger,
@@ -129,15 +129,15 @@ def judge(params, results, camera_code=None):
          "seen": {**listed, "want": params["title"]},
          "ok": bool(listed.get("seen")) and bool(listed.get("status")) and not listed.get("rowListed")
          and listed.get("mode") == "chat" and params["title"] in (listed.get("chin") or "") and not listed.get("nav")},
-        {"case": "只问付款方式：记住的删掉了，按票种推荐赊购（共用判定的预选规则，排第一带「推荐」徽章，不预选：写账前的题点了才算，用户 11-16），现购、「其他」在后；一题时主按钮是「提交」",
+        {"case": "只问付款方式：记住的删掉了，按票种推荐赊账（共用判定的预选规则，排第一带「推荐」徽章，不预选：写账前的题点了才算，用户 11-16），现金、「其他」在后；一题时主按钮是「提交」",
          "seen": listed,
          "ok": "付款方式" in (listed.get("question") or "") and "Flow seller" in (listed.get("question") or "")
-         and labels == ["赊购", "现购"] and [o.get("checked") for o in listed.get("options") or []] == [False, False]
+         and labels == ["赊账", "现金"] and [o.get("checked") for o in listed.get("options") or []] == [False, False]
          and [o.get("badge") for o in listed.get("options") or []] == [True, False]  # 推荐改独立徽章（用户 11-12 批准，11-13 落地）
          and bool(listed.get("other")) and (listed.get("next") or {}).get("text", "").startswith("提交")},
-        {"case": "改选现购（单选换成它），能提交", "seen": picked, "ok": bool(picked.get("checked")) and bool(picked.get("enabled"))},
-        {"case": "提交后卡片收成一行所选（现购），没有报错", "seen": answered,
-         "ok": bool(answered.get("done")) and "现购" in (answered.get("answer") or "") and not answered.get("alert")},
+        {"case": "改选现金（单选换成它），能提交", "seen": picked, "ok": bool(picked.get("checked")) and bool(picked.get("enabled"))},
+        {"case": "提交后卡片收成一行所选（现金），没有报错", "seen": answered,
+         "ok": bool(answered.get("done")) and "现金" in (answered.get("answer") or "") and not answered.get("alert")},
     ]
 
 
