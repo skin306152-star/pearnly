@@ -95,6 +95,37 @@ class BookChoice(unittest.TestCase):
         self.assertEqual([row["code"] for row in asked["options"]], ["M1", "M2"])
         self.assertEqual(self.memory, {("CO-1", choices.ACCOUNT_SET, "year:2026-01-01"): "M2"})
 
+    def test_a_remembered_company_can_switch_to_another_book_of_the_same_period(self):
+        """12-19：记住了 TEST（K1）、LINE 选公司时点名同期的 TEST2（K2）→ 换成 K2 并记住（同在账套题上点它）；同期之外的照旧拒。"""
+        self.books = [SAME_A, SAME_B, LAST_YEAR]
+        book_choice.choose("CO-1", "K1", "2026-12-18")
+        same = book_choice.same_period("CO-1", "2026-12-18")
+        self.assertEqual((same["chosen"], [row["code"] for row in same["options"]]), ("K1", ["K1", "K2"]))
+        self.assertEqual(book_choice.short_of("CO-1", "2026-12-18"), "69TESTA")
+        book_choice.choose("CO-1", "K2", "2026-12-18")
+        self.assertEqual(self.memory, {("CO-1", choices.ACCOUNT_SET, "year:2026-01-01"): "K2"})
+        self.assertEqual(book_choice.short_of("CO-1", "2026-12-18"), "69TESTB")
+        self.assertEqual(book_choice.short_of("CO-1", "2026-12-18", "K1"), "69TESTA")
+        with self.assertRaises(frappe.ValidationError):
+            book_choice.choose("CO-1", "K0", "2026-12-18")                 # 跨年那本不是同期
+        self.assertEqual(self.memory, {("CO-1", choices.ACCOUNT_SET, "year:2026-01-01"): "K2"})
+
+    def test_one_book_in_the_period_has_no_same_period_list_and_no_short_name(self):
+        self.books = [LAST_YEAR, SAME_A]
+        self.assertIsNone(book_choice.same_period("CO-1", "2026-12-18"))
+        self.assertEqual(book_choice.short_of("CO-1", "2026-12-18"), "")
+        with patch.object(book_choice.push, "linked", return_value=False):
+            self.books = [SAME_A, SAME_B]
+            self.assertIsNone(book_choice.same_period("CO-1", "2026-12-18"))
+
+    def test_mrerp_same_period_books_come_from_the_catalog(self):
+        self.mrerp = True
+        rows = [{"key": "M1", "label": "Alpha 2026 (1)", "period_start": "2026-01-01"},
+                {"key": "M2", "label": "Alpha 2026 (2)", "period_start": "2026-01-01"}]
+        with patch("pearnly_erp_portal.mrerp.catalog.day_books", return_value=rows):
+            same = book_choice.same_period("CO-1", "2026-12-18")
+        self.assertEqual([(row["code"], row["name"]) for row in same["options"]], [("M1", "Alpha 2026 (1)"), ("M2", "Alpha 2026 (2)")])
+
 
 if __name__ == "__main__":
     unittest.main()

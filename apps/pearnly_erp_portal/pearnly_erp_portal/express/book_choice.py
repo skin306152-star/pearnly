@@ -48,7 +48,8 @@ def question(company, day) -> dict | None:
 
 
 def choose(company, key, day) -> dict:
-    """选一本记住（只认这一天要问的那几本；已经定下来的那一本再选一次照回）。"""
+    """选一本记住：这一天要问的那几本之一；或已经记住了一本、点名同期的另一本（LINE 选公司时打了那本的目录名，12-19 真机：
+    照记住的写就是录错账套）——换成这本，同在账套题上点它一样记住。已经定下来的那一本再选一次照回。"""
     row = _row(company)
     found = picked(row, day)
     if found.get("reason") == contracts.SEVERAL_BOOKS:
@@ -57,9 +58,46 @@ def choose(company, key, day) -> dict:
             frappe.throw(_("Invalid value"))
         choices.remember(company, choices.ACCOUNT_SET, found["subject"], key, option["name"])
         return {"chosen": key}
-    if not found.get("book") or found["book"]["key"] != key:
+    if found.get("book") and found["book"]["key"] == key:
+        return {"chosen": key}
+    same = same_period(company, day)
+    option = next((item for item in (same or {}).get("options") or () if item["code"] == key), None)
+    if option is None:
         frappe.throw(_("Invalid value"))
+    choices.remember(company, choices.ACCOUNT_SET, same["subject"], key, option["name"])
     return {"chosen": key}
+
+
+def _day_books(row, day) -> list:
+    """这一天按日期挑得出的几本 ``[(账套项, 名称)]``（记没记住都列；跨年的不算，同 :func:`picked` 的候选）。"""
+    if _mrerp(row["name"]):
+        from pearnly_erp_portal.mrerp import catalog
+
+        return [(item, item["label"]) for item in catalog.day_books(row["name"], day)]
+    return [(item, target.option_name(item)) for item in target.candidates(row, day)]
+
+
+def same_period(company, day) -> dict | None:
+    """这家这一天同期挂着不止一本时：``{"subject", "options": [{code, name, short}], "chosen"}``（``chosen`` 是记住的那本，
+    没记住为空串）；同期只有一本、没有、没接账本回 None。LINE 选公司时认打的目录名、在公司名后写这次写进哪本都用它。"""
+    if not company or not (push.linked(company) or _mrerp(company)):
+        return None
+    row = _row(company)
+    found = _day_books(row, day)
+    if len(found) < 2:
+        return None
+    subject = target.year_subject(day, found[0][0])
+    options = with_short(row, [{"code": item["key"], "name": name} for item, name in found])
+    chosen = choices.chosen(company, choices.ACCOUNT_SET, subject)
+    return {"subject": subject, "options": options,
+            "chosen": chosen if chosen in {option["code"] for option in options} else ""}
+
+
+def short_of(company, day, key="") -> str:
+    """同期挂不止一本时这次写进的那本的短名（``key`` 给了用它，否则用记住的）；同期只有一本、还没定下来回空串。"""
+    same = same_period(company, day)
+    wanted = key or (same or {}).get("chosen") or ""
+    return next((option["short"] for option in (same or {}).get("options") or () if option["code"] == wanted), "")
 
 
 def with_short(company_row, options) -> list:
