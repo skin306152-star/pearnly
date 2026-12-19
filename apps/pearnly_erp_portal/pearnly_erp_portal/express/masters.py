@@ -433,9 +433,15 @@ def empty_chart(data) -> bool:
 
 
 def _store(book, made):
-    """电脑读好的整套主档存成这份账套的资料（`facts`）：回存下的那份，读不出 / 读回空科目表回 None（原来那份资料照旧用）。"""
-    content, meta = requests.result(made["request"])
-    requests.drop(made["request"])
+    """电脑读好的整套主档存成这份账套的资料（`facts`）：回存下的那份，读不出 / 读回空科目表回 None（原来那份资料照旧用）。
+
+    排他取件（`requests.take`，加锁）：写账准备（:func:`ensure` → :func:`_land`）与非现用账套的后台存资料（:func:`store`，
+    `live.request_done` 排的）可能同时取同一件读好的结果（集成 12-19 审查）；后到的那路等前一路提交后取不到，改用前一路刚存下的
+    那份资料（前一路读不出时就是原来那份），不当成读失败。"""
+    taken = requests.take(made["request"])
+    if taken is None:
+        return facts.load(book["key"])
+    content, meta = taken
     try:
         data = json.loads(gzip.decompress(content or b""))
     except (OSError, ValueError):

@@ -697,6 +697,7 @@ class MasterSync(Base):
         dropped = []
         done = types.SimpleNamespace(find=lambda kind, request_key: {"request": "R1", "status": "done"},
                                      result=lambda name: (gzip.compress(json.dumps(data).encode()), {}),
+                                     take=lambda name: dropped.append(name) or (gzip.compress(json.dumps(data).encode()), {}),
                                      drop=dropped.append, waiting=lambda *a: None, create=lambda *a, **k: None)
         fake.STATE.db.table("ERP Company")["CO-1"] = {"name": "CO-1", "tax_id": OWN, "branch": "00012"}
         with mock.patch.object(self.sync, "requests", done), \
@@ -729,7 +730,8 @@ class MasterSync(Base):
         fake_requests = types.SimpleNamespace(
             find=lambda kind, request_key: state["made"], waiting=lambda *a: None,
             create=lambda kind, request_key, params, **kw: created.append((request_key, params, kw["book_key"])),
-            result=lambda name: (gzip.compress(json.dumps(data).encode()), {}), drop=dropped.append)
+            result=lambda name: (gzip.compress(json.dumps(data).encode()), {}), drop=dropped.append,
+            take=lambda name: dropped.append(name) or (gzip.compress(json.dumps(data).encode()), {}))
         with mock.patch.object(self.sync, "requests", fake_requests), \
                 mock.patch.object(cc_books, "find", lambda found_key: book if found_key == key else None):
             self.assertEqual(self.sync.refresh(key), self.sync.READING)
@@ -746,6 +748,18 @@ class MasterSync(Base):
         self.assertEqual(fake.STATE.db.table("ERP Supplier"), {})  # 不落 ERP 主档
         self.assertFalse(facts.exists("not-a-key"))
 
+    def test_a_read_another_path_already_took_uses_the_facts_it_saved(self):
+        """集成 12-19 审查：写账准备（`ensure` → `_land`）与非现用账套的后台存资料（`store`）同时取同一件读好的结果——后到的那路
+        排他取件取不到（`requests.take` 回 None），改用前一路刚存下的账套资料，不当成读失败、也不清掉资料。"""
+        key = "af714e1f" + "1" * 32
+        saved = {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS}
+        facts.save(key, saved)
+        gone = types.SimpleNamespace(take=lambda name: None)
+        from unittest import mock
+        with mock.patch.object(self.sync, "requests", gone):
+            self.assertEqual(self.sync._store({"key": key}, {"request": "R9", "status": "done"})["suppliers"], SUPPLIERS)
+        self.assertEqual(facts.load(key)["suppliers"], SUPPLIERS)
+
     def test_a_read_with_an_empty_chart_neither_replaces_the_facts_nor_lands(self):
         # 12-14 erpcowork（Cowork 同类）：一次读回「成功」但科目表 0 条，整份盖掉好的账套资料。ERP 落库还会把同步来的客户、供应商、
         # 物料都当成 Express 里没有了而停用：空科目表的一次读不存、不落，原来那份照用，请求作废、下次同步重读
@@ -760,6 +774,7 @@ class MasterSync(Base):
         dropped = []
         done = types.SimpleNamespace(find=lambda kind, request_key: {"request": "R2", "status": "done"},
                                      result=lambda name: (gzip.compress(json.dumps(empty).encode()), {}),
+                                     take=lambda name: dropped.append(name) or (gzip.compress(json.dumps(empty).encode()), {}),
                                      drop=dropped.append, waiting=lambda *a: None, create=lambda *a, **k: None)
         fake.STATE.db.table("ERP Company")["CO-1"] = {"name": "CO-1", "tax_id": OWN, "branch": "00012"}
         landed = []
