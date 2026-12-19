@@ -113,6 +113,7 @@ def answer_questions(name: str = "判定卡"):
             "  const first=qa('[data-slot=\"cc-askq-choice\"]')[0]; asked.push({title, picked: first?.innerText.trim()||'', search: true}); first?.click(); await sleep(300); } "
             " else { const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts[0]; asked.push({title, picked: hit.innerText.trim().split('\\n')[0]}); "
             " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); } "
+            " await until(()=>!c.querySelector('[data-slot=\"cc-askq-option\"] input[disabled]'),80); if((c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==(title)) continue; "
             " const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!next||next.disabled) return {asked, stuck: title}; "
             " const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
             "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); "

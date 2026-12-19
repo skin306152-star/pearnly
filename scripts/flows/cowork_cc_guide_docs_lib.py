@@ -125,7 +125,8 @@ def steps(params, camera_code=None):
          " if(!opts.length) break; const title=c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||''; "
          " const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts.find(o=>PREFER.includes(o.innerText.trim().split('\\n')[0]))||opts[0]; asked.push({title, picked: hit.innerText.trim().split('\\n')[0]}); "
          " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); "
-         " const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!next||next.disabled) return {...head, asked, stuck: title}; "
+         " await until(()=>!c.querySelector('[data-slot=\"cc-askq-option\"] input[disabled]'),80); if((c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==(title)) continue; "
+            " const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!next||next.disabled) return {...head, asked, stuck: title}; "
          " const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
          "return {...head, asked};"},
         {"name": "复核", "shot": True, "file": "1-review", "js": JS + HELP +
