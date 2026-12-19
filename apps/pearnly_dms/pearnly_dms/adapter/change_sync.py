@@ -103,8 +103,10 @@ RECORD_LIMITS = SnapshotLimits(max_seconds=15)
 #: 插入失败跳号）；每轮最多读进这么多位，其余下一轮接着读。只在白天后台那一轮做，不在操作员路径上。
 PROBE_MISSES = 3
 PROBE_MAX = 5
-#: 客户总数比上一轮多出来、探读却没读到那么多位（新编号跳得比 `PROBE_MISSES` 远）：下一轮放宽到连续这么多个读不到才停。
-PROBE_MISSES_WIDE = 12
+#: 客户总数比上一轮多出来、探读却没读到那么多位：新编号前面隔着一串空号（12-19 DMS-TEST 实测新客户 152 前面
+#: 136–151 全是空号）。这时跨轮接着往后扫：每轮最多多读这么多个、最远扫到已知位置之后这么远，读到就收进来。
+PROBE_SCAN_ROUND = 10
+PROBE_SCAN_MAX = 300
 #: 客户组里的两张小表（称谓、客户分店）：白天模块一有新记录就另排一个只读这几张小表的后台任务补进快照
 #: （12-19 G4），不再等凌晨整组；整组「待重读」照旧留着当凌晨的兜底。
 AUX_MODULES = frozenset({"คำนำหน้านาม", "สาขาของลูกค้า"})
@@ -377,33 +379,57 @@ def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
             return None
         start = top + 1
     following, cid, found, misses = start, start, 0, 0
-    limit = PROBE_MISSES_WIDE if probe.get("wide") else PROBE_MISSES
-    while found < PROBE_MAX and misses < limit:
+    while found < PROBE_MAX and misses < PROBE_MISSES:
         if time.monotonic() - started > PULL_SECONDS:
             break
         fields = _probe_read(client, cid)
         if fields is None:
             misses += 1
         else:
-            try:
-                if not store.probed_customer(endpoint, str(cid), fields, expected_scope=expected_scope):
-                    break   # 完整客户组不在了（换了读档账号等）：不写、不前进
-            except Exception:
-                logger.warning("[dms changes] 探读到的新客户写回失败（编号 %s），下一轮再读", cid)
+            if not _probe_write(endpoint, cid, fields, expected_scope):
                 break
             found, misses, following = found + 1, 0, cid + 1
         cid += 1
+    # 总数说还有人没读到（`wide`）：从上一轮扫到的地方接着往后扫，跨过一串空号。
+    scan = None
+    if probe.get("wide") and found < PROBE_MAX:
+        scan = max(int(probe.get("scan") or 0), cid)
+        reads = 0
+        while (reads < PROBE_SCAN_ROUND and scan < following + PROBE_SCAN_MAX and found < PROBE_MAX
+               and time.monotonic() - started <= PULL_SECONDS):
+            fields = _probe_read(client, scan)
+            reads += 1
+            if fields is not None:
+                if not _probe_write(endpoint, scan, fields, expected_scope):
+                    break
+                found, following = found + 1, scan + 1
+            scan += 1
+        if scan >= following + PROBE_SCAN_MAX:
+            scan = None   # 扫到头了：交给总数信号的半小时期限（到期标待重读、凌晨全量）
     if found:
         logger.info("[dms changes] 客户编号探读：补进 %s 位（到编号 %s）", found, following - 1)
     out = {"next": following, "checked_at": time.time()}
     out.update(_count_signal(client, probe, found, started, capped=found >= PROBE_MAX))
+    if out.get("wide") and scan is not None and scan > following:
+        out["scan"] = scan
     return out
+
+
+def _probe_write(endpoint, cid, fields, expected_scope):
+    """探读到的一位写进完整客户组；写不成返回 False（这一轮停在这里，下一轮再读）。"""
+    try:
+        if store.probed_customer(endpoint, str(cid), fields, expected_scope=expected_scope):
+            return True
+        return False   # 完整客户组不在了（换了读档账号等）：不写、不前进
+    except Exception:
+        logger.warning("[dms changes] 探读到的新客户写回失败（编号 %s），下一轮再读", cid)
+        return False
 
 
 def _count_signal(client, probe, found, started, *, capped):
     """客户总数与上一轮比：多出来的应当正好是这一轮探读进来的那几位。
 
-    * 多出来的比探读到的多 → 有新编号跳得太远：下一轮放宽探读（`wide`）；这一轮读满了上限的不算（下一轮接着读）；
+    * 多出来的比探读到的多 → 新编号前面隔着空号：下一轮接着往后扫（`wide`）；这一轮读满了上限的不算（下一轮接着读）；
     * 上一轮多出来没读到的记在 `owed`，这一轮读到的先抵它们（否则下一轮读到时会被当成「有人被删」）；
       放宽读了 `PENDING_SECONDS` 仍对不上就不再放宽，标客户组待重读；
     * 比「上一轮 + 欠着的 + 探读到的」少 → 有人被删：返回 `deleted`，调用方标客户组待重读（凌晨按原生列表收敛）；
@@ -425,14 +451,14 @@ def _count_signal(client, probe, found, started, *, capped):
     if surplus > 0:
         since = float(probe.get("owed_since") or 0) or time.time()
         if time.time() - since > PENDING_SECONDS:
-            # 放宽读了半小时仍对不上（编号不在已知最大之后）：不再每分钟放宽，交凌晨全量。
+            # 扫了半小时仍对不上（编号不在已知最大之后，或读档账号看不到）：不再扫，交凌晨全量。
             out["deleted"] = True
             logger.info("[dms changes] 客户总数多出 %s 位一直没读到，客户组标待重读", surplus)
             return out
         out.update(owed=surplus, owed_since=since)
         if not capped:
             out["wide"] = True
-            logger.info("[dms changes] 客户总数多出 %s 位探读没读到，下一轮放宽探读", surplus)
+            logger.info("[dms changes] 客户总数多出 %s 位探读没读到，下一轮接着往后扫", surplus)
     elif surplus < 0:
         out["deleted"] = True
         logger.info("[dms changes] 客户总数变少（%s → %s），客户组标待重读", last, count)

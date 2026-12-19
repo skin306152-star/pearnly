@@ -575,8 +575,12 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
     return candidate
 
 
+#: 列表表记号读第 1 页的行数（这几张表都很小：DMS-TEST 0–2 行）。
+MARK_ROWS = 100
+
+
 def catalogue_marks(client, dataset, kinds):
-    """几张目录表各自的「变没变」记号：列表表读原生总数（`dt::<总数>`，1 个请求），单表读它那一张表单的
+    """几张目录表各自的「变没变」记号：列表表读第 1 页的内容摘要（1 个请求），单表读它那一张表单的
     内容摘要（1 个请求）。白天同步拿它看使用记录里没有对应模块的表（12-19 G5）；读不懂就抛，调用方当作没比。"""
     registry = _registry(dataset)
     marks = {}
@@ -592,10 +596,25 @@ def catalogue_marks(client, dataset, kinds):
             marks[kind] = "h:" + sha256(json.dumps(_canonical(record), sort_keys=True,
                                                    ensure_ascii=False).encode()).hexdigest()[:16]
         else:
-            body = client._post_text(kind + "/component/showdata.php", dict(LIST_PARAMS))
-            match = re.fullmatch(r"dt::(0|[1-9][0-9]{0,8})", str(body or "").strip())
-            if not match:
-                _fail("invalid native catalogue count")
-            marks[kind] = "n:" + match[1]
+            # 列表第 1 页（最多 `MARK_ROWS` 行）的内容摘要：增、删、改名都会变（12-19 DMS-TEST 实测 cargear / cusbank
+            # 改名不进使用记录、总数也不变，只有列表内容变）。一页装不下时再加原生总数，超出那一页的改名留给凌晨。
+            body = str(client._post_text(kind + "/component/showdata.php",
+                                         {**LIST_PARAMS, "sdtamt": str(MARK_ROWS), "sdtpage": "1"}) or "")
+            head = body.lstrip()
+            if head.startswith("ndt::"):
+                marks[kind] = "p:0"
+                continue
+            if not head.startswith("dt::"):
+                _fail("invalid native catalogue page")
+            rows = len(re.findall(r"\bdata-val\s*=", body, re.I))
+            text = " ".join(re.sub(r"<[^>]+>", " ", head[len("dt::"):]).split())
+            mark = "p:%d:%s" % (rows, sha256(text.encode()).hexdigest()[:16])
+            if rows >= MARK_ROWS:
+                count = re.fullmatch(r"dt::(0|[1-9][0-9]{0,8})",
+                                     str(client._post_text(kind + "/component/showdata.php", dict(LIST_PARAMS)) or "").strip())
+                if not count:
+                    _fail("invalid native catalogue count")
+                mark += ":n" + count[1]
+            marks[kind] = mark
     return marks
 
