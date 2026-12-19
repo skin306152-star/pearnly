@@ -86,7 +86,8 @@ def fits_ledger(guide: Mapping[str, Any], ledger: str | None) -> bool:
         return True
     ledgers = set(guide.get("ledgers") or ())
     if ledger == NO_COMPANY:
-        return ledgers >= set(declaration.LEDGERS)
+        # 只认本对话公司的（``needs_company``，预扣税、公司资料）：没选公司露出来点了没有出路，同样选好公司再出（12-19 真机）
+        return ledgers >= set(declaration.LEDGERS) and not guide.get("needs_company")
     return ledger != NO_LEDGER and ledger in ledgers
 
 

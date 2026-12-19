@@ -36,7 +36,10 @@ ICONS = frozenset({"shopping-cart", "tag", "wallet", "landmark", "scale", "store
                    "building-2", "truck", "users", "package"})
 
 GUIDE_KEYS = frozenset({"id", "label_key", "icon", "order", "modes", "ledgers", "allowed", "opening_key", "source", "steps", "writes",
-                        "draft", "review", "confirm", "result", "tool", "expires", "judge", "consent", "follow", "intake", "uploads", "edit", "note", "reject", "restore"})
+                        "draft", "review", "confirm", "result", "tool", "expires", "judge", "consent", "follow", "intake", "uploads", "edit", "note", "reject", "restore",
+                        "needs_company"})
+# ``needs_company: True``：这项业务只认本对话公司（预扣税的付款公司、公司资料），对话还没挂公司时菜单上不出（同只对某几种账本的业务
+# 选好公司再出，`registry.fits_ledger`）；没写 = 不要公司（三种账本都写了的那几项在没选公司时照出）
 # ``consent: "allow"``：确定画成允许卡（只有「拒绝 / 允许」；删除、结束这类，要 ``writes: True``）。没写 = 「确定」。
 # 也可以写成与 ``when`` 同形的字典（``{"key": 前面某一步, 一个测试}``）：那一步此刻的值让条件成立时用允许卡，否则「确定」
 # （一张卡里「做什么」既有新建 / 记数又有结束 / 删除，guided-cowork-2 11-16 约定）
@@ -166,6 +169,8 @@ def problems(guide: Any) -> List[str]:
         out.append(f"{REJECT_HOOKS} are named together and only on a documents guide")
     if "tool" in guide and not (isinstance(guide["tool"], str) and _ID.match(guide["tool"])):
         out.append("tool is a tool name")
+    if "needs_company" in guide and not isinstance(guide["needs_company"], bool):
+        out.append("needs_company is a bool")
     if not isinstance(guide.get("writes"), bool):
         out.append("writes is a bool (does it change a ledger or delete something)")
     consent = guide.get("consent")

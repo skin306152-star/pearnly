@@ -46,6 +46,7 @@ def allowed_add(user) -> bool:
 GUIDES = [
     {"id": "company", "label_key": "guide.business.company", "icon": "building", "order": 80,
      "modes": ["chat"], "ledgers": ["express_local", "express_cloud", "mrerp"],
+     "needs_company": True,  # 只认本对话公司：没选公司时菜单上不出（12-19）
      "allowed": "pearnly_erp_portal.masters.cc_guide.allowed_company",
      "opening_key": "guide.open.company", "source": "form", "writes": True,
      "consent": {"key": "action", "value": "note_delete"},

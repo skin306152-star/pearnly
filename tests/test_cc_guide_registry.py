@@ -201,6 +201,23 @@ class RegistryTests(unittest.TestCase):
         HOOKS.pop(registry.LEDGER_HOOK)
         self.assertIsNone(registry.ledger_of("S1"))  # 产品没声明：不过滤
 
+    def test_a_guide_that_needs_the_conversation_company_is_not_offered_before_one_is_chosen(self):
+        """12-19 真机：没选公司时首页「更多」里有预扣税申报表，点了只问月份、提交被拒、没有出路。``needs_company``（预扣税、公司资料）
+        的业务没挂公司时不出，选好公司照常出；声明形状核 bool。"""
+        everywhere = ["express_local", "express_cloud", "mrerp"]
+        needs = changed(FORM, allowed=None, ledgers=everywhere, needs_company=True)
+        self.declare(needs, changed(DOCS, ledgers=everywhere))
+        HOOKS[registry.LEDGER_HOOK] = ["app.ledger"]
+        kind = [registry.NO_COMPANY]
+        ATTRS["app.ledger"] = lambda session_id: kind[0]
+        chat = lambda: [item["id"] for item in registry.menu("chat", registry.ledger_of("S1"))]  # noqa: E731
+        self.assertEqual(chat(), ["purchase"])
+        kind[0] = "express_local"
+        self.assertEqual(chat(), ["collection", "purchase"])
+        HOOKS.pop(registry.LEDGER_HOOK)
+        self.assertIn("collection: needs_company is a bool", d.problems(changed(FORM, needs_company="yes")))
+        self.assertEqual(d.problems(changed(FORM, needs_company=True)), [])
+
     def test_the_new_chat_menu_follows_the_company_chosen_on_the_home_page(self):
         # 12-02 真机：首页选了 Express 公司（还没有对话号），「…」里仍没有库存四项——菜单固定按「没挂公司」过滤。
         # 新建页带首页选的公司：本人能用就按它的账本判，不能用当没选；有对话号时只看对话
