@@ -10,6 +10,7 @@
 行为检查要 node 与前端依赖（npm ci --prefix frontend/assistant），没有就跳过。
 """
 import importlib.util
+import json
 import pathlib
 import re
 import subprocess
@@ -787,6 +788,56 @@ class NarrowDesktopWindow(unittest.TestCase):
         self.assertIn("html[data-cc-winbar] .cc-mshell { top: calc(var(--cc-vvtop) + var(--cc-win-titlebar-h)); "
                       "height: calc(var(--cc-viewport-h) - var(--cc-win-titlebar-h)); }", css)
         self.assertIn('html[data-cc-winbar] :is(.cc-results, .cc-panel[data-mode="phone"]) { top: var(--cc-win-titlebar-h); }', css)
+
+
+def _chrome():
+    """无头浏览器：本机 ``SMOKE_CHROME``（Playwright 自带的 headless shell）或系统里的 Chrome；都没有就跳过。"""
+    import os
+    import shutil
+
+    found = os.environ.get("SMOKE_CHROME") or next((shutil.which(name) for name in
+                                                     ("chrome-headless-shell", "google-chrome", "chromium", "chromium-browser")
+                                                     if shutil.which(name)), "")
+    return found if found and pathlib.Path(found).exists() else ""
+
+
+VITE = FRONTEND / "node_modules/vite/bin/vite.js"
+
+
+@unittest.skipUnless(NODE and VITE.is_file() and _chrome(), "要 node、前端依赖与无头浏览器")
+class NarrowWindowBarLayout(unittest.TestCase):
+    """窗口栏实际排在哪（12-19 真机测试机 1：三个按钮落在左边——外层 SidebarProvider 是横排 flex，栏没撑满）：用构建出的样式、
+    照源码里的嵌套（SidebarProvider 外壳 → 窗口栏 → 手机外壳）在 480 宽下量位置，按钮组贴右、栏撑满整宽。"""
+
+    def test_the_window_buttons_sit_at_the_right_edge(self):
+        app, sidebar = read("assistant.tsx"), read("components/ui/sidebar.tsx")
+        wrapper = re.search(r'data-slot="sidebar-wrapper"\s+className=\{cn\("([^"]+)"', sidebar).group(1)
+        bar = re.search(r'<div className="([^"]*)" data-slot="cc-window-bar"', app).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "dist"
+            subprocess.run([NODE, str(VITE), "build", "--outDir", str(out), "--logLevel", "error"], cwd=FRONTEND,
+                           check=True, capture_output=True, timeout=300)
+            css = next(out.glob("assets/*.css"))
+            page = pathlib.Path(tmp) / "bar.html"
+            page.write_text(f"""<!doctype html><html data-cc-winbar=""><head><meta charset=utf-8><link rel=stylesheet href="{css.as_uri()}"></head>
+<body><div id=root><div class="{wrapper}">
+<div id=bar class="{bar}"><div class="flex items-stretch self-stretch"><button class=cc-winbtn id=min>_</button>
+<button class=cc-winbtn>o</button><button class=cc-winbtn data-close id=close>x</button></div></div>
+<div id=shell class="cc-mshell"></div></div></div><pre id=out></pre><script>
+document.documentElement.style.setProperty('--cc-vvh', innerHeight + 'px');
+requestAnimationFrame(() => {{ const r = id => document.getElementById(id).getBoundingClientRect();
+document.getElementById('out').textContent = JSON.stringify({{w: innerWidth, bar: [r('bar').left, r('bar').right],
+min: r('min').left, close: r('close').right, shell: r('shell').top}}); }});
+</script></body></html>""", encoding="utf-8")
+            dom = subprocess.run([_chrome(), "--headless", "--disable-gpu", "--no-sandbox", "--window-size=480,520",
+                                  "--virtual-time-budget=2000", "--dump-dom", page.as_uri()],
+                                 capture_output=True, text=True, timeout=120).stdout
+        got = json.loads(re.search(r'<pre id="out">([^<]*)', dom).group(1))
+        self.assertEqual(round(got["bar"][0]), 0)
+        self.assertEqual(round(got["bar"][1]), got["w"])                   # 撑满整宽
+        self.assertEqual(round(got["close"]), got["w"])                    # 关闭贴右边
+        self.assertGreater(got["min"], got["w"] / 2)                       # 最小化也在右半边
+        self.assertGreater(got["shell"], 0)                                # 手机外壳从栏下面起
 
 if __name__ == "__main__":
     unittest.main()
