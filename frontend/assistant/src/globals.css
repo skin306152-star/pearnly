@@ -2735,6 +2735,10 @@
    不用 html:has(.cc-mshell)：根元素成了 :has() 的锚点，页面上任何插入节点、改属性（菜单打开、浮层挂上）都让整页重算样式
    （审查：手机长按出菜单那一帧两次整页样式重算，各约 940 个元素，6 倍节流各 17–20ms） */
 html[data-cc-mshell], html[data-cc-mshell] body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+/* CC 桌面版拖窄到手机布局：顶上留窗口那一条（assistant.tsx 的 NarrowWindowBar，挂着时根元素标 data-cc-winbar），外壳从它下面起 */
+html[data-cc-winbar] .cc-mshell { top: calc(var(--cc-vvtop) + var(--cc-win-titlebar-h)); height: calc(var(--cc-viewport-h) - var(--cc-win-titlebar-h)); }
+/* 同一条下面起：手机布局盖满屏的结果面板、会话栏（不盖住窗口按钮；弹窗照旧盖满，同宽屏） */
+html[data-cc-winbar] :is(.cc-results, .cc-panel[data-mode="phone"]) { top: var(--cc-win-titlebar-h); }
 
 .cc-mshell[data-open="true"] { --cc-mprogress: 1; /* 运行时写入：拖动时 components/mobile-shell.tsx 逐帧写，开着 = 1 */ }
 .cc-mdrawer { position: absolute; inset: 0 auto 0 0; width: var(--cc-sidebar-w-mobile); background: var(--cc-bg-drawer); color: var(--cc-ink); }
