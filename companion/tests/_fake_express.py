@@ -416,7 +416,7 @@ class FakeExpress:
         day = dt.date(int(dd[:4]), int(dd[4:6]), int(dd[6:8])) if dd.isdigit() and len(dd) == 8 else dt.date(2026, 1, 1)
         self.book[table].append({"_row": len(self.book[table]), "_del": False, "DOCNUM": docnum, "DOCSTAT": "N",
                                  "DOCDAT": day.isoformat(), party_col: self.head.get(PARTY[T], "").strip(),
-                                 ref_col: self.head.get("เลขที่บิล", "").strip(), "NETVAL": 0.0, "VATAMT": 0.0,
+                                 ref_col: self.head.get("เลขที่บิล" if table == "APTRN" else "อ้างอิง", "").strip(), "NETVAL": 0.0, "VATAMT": 0.0,
                                  "NETAMT": 0.0, "DEPCOD": self.head.get(DEPT, "").strip()})
 
     def _press(self, d: Dict, button: str) -> None:
@@ -822,6 +822,8 @@ class FakeSite:
         values = {"วันที่": d.date.replace("-", ""), PARTY[T]: d.party_code, PRICE: PRICE_TEXT[d.vat_mode]}
         if T in ("RR", "HP"):
             values.update({"เลขที่บิล": d.ref_no, "ลวท.": d.date.replace("-", "")})
+        elif d.ref_no:
+            values["อ้างอิง"] = d.ref_no
         return values
 
     def _fix(self) -> bool:

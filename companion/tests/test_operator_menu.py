@@ -461,3 +461,17 @@ def test_a_remembered_choice_that_opens_another_kind_of_form_is_closed_and_asked
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)
+
+
+def test_sales_forms_type_the_ticket_number_into_the_reference_field_and_read_it_back(tmp_path):
+    """12-19 真机：代录销售单 YOUREF 全空（直写都带票号）。原生实录 70EXP\\TEST IV0000058 / HS0000069：表头「อ้างอิง」→ ARTRN.YOUREF。"""
+    assert R.load().form("IV").values["อ้างอิง"] == "ref" and R.load().form("HS").values["อ้างอิง"] == "ref"
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), titles=NLT_TITLES)
+        rec = engine.run(iv(form_choice=CP_IV, ref_no="SI2569-000027"))
+        assert rec["outcome"] == "saved" and rec["readback"]["ok"]
+        assert sim.book["ARTRN"][-1]["YOUREF"] == "SI2569-000027"
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
