@@ -66,13 +66,13 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { type Business, businessName, chooseBusiness, menuOf, noteRunView, noteStartedRun, promptOf, useBusinessAt, useBusinessCarry, useCurrentBusiness, useOffered, useStartedRuns } from "@/lib/business";
-import { cancelGuide, GUIDE_IDLE_MS, guidePlacement, OPEN_RUN, startGuide } from "@/lib/guide-run";
+import { cancelGuide, guidePlacement, OPEN_RUN, startGuide } from "@/lib/guide-run";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ensureSessionOf, type SessionItem } from "@/lib/managed-agents/ensure-session";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { withReport } from "@/lib/caught";
-import type { GuideRun } from "@/lib/managed-agents/reducer";
 import { GuideRunCard } from "@/components/tool-uis/guide-run-card";
+import { useGuideCardOpen, useGuideRunList } from "@/lib/guide-runs";
 import { BusinessIcon } from "@/components/business-icon";
 import { useModePlace } from "@/lib/nav";
 import {
@@ -265,39 +265,10 @@ async function pickBusiness(sessionId: string | null, business: string, forms: r
     .catch(withReport(() => undefined, "guide-start"));
 }
 
-/** 时刻字符串 → 毫秒（服务端的 +00:00 与本页的 Z 写法混着比）；读不出当最晚。 */
-const ms = (at: string | undefined): number => {
-  const value = at ? new Date(at).getTime() : Number.NaN;
-  return Number.isNaN(value) ? Number.MAX_SAFE_INTEGER : value;
-};
-
-/** 这段对话的引导运行：事件里的与本页刚开的合在一起，同一次取版本大的那份（用户最后一次动它的时刻两边谁有用谁的、取晚的）。
- *  排序：已结束的按用户最后一次动它的时刻（没有回落开始时刻），开着的排最后（同 guidePlacement：要人操作的卡在最下面）。 */
-function useGuideRunList(): GuideRun[] {
-  const snapshot = useActiveSessionSnapshot();
-  const started = useStartedRuns((s) => (snapshot.sessionId ? s.bySession[snapshot.sessionId] : undefined));
-  return useMemo(() => {
-    const byRun = new Map<string, GuideRun>();
-    for (const run of started ?? []) byRun.set(run.run, run as GuideRun);
-    for (const run of snapshot.guides.values()) {
-      const was = byRun.get(run.run);
-      const actedAt = [was?.actedAt, run.actedAt].filter((v): v is string => !!v).sort((a, b) => ms(a) - ms(b)).pop();
-      if (!was || was.version <= run.version) byRun.set(run.run, { ...run, actedAt });
-      else if (actedAt) byRun.set(run.run, { ...was, actedAt });
-    }
-    const at = (run: GuideRun) => ms(run.actedAt || run.startedAt);
-    const open = (run: GuideRun) => (OPEN_RUN.has(run.status) ? 1 : 0);
-    return [...byRun.values()].sort((a, b) => open(a) - open(b) || at(a) - at(b) || ms(a.startedAt) - ms(b.startedAt));
-  }, [snapshot.guides, started]);
-}
-
 /** 对话末尾「需要处理」框：有引导卡开着（出题 / 复核）时先不出，同一时刻只有一张等人答的卡（12-17：待处理框、引导卡同时问同一张单）；
  *  引导卡结束后照旧出来（框自己按服务端重取）。 */
 const TailWhenFree: FC<{ Tail: ComponentType }> = ({ Tail }) => {
-  const runs = useGuideRunList();
-  // 放太久没人动的（服务端已判失效、事件里状态仍是出题 / 复核）不算开着，框照旧出来
-  const open = (run: GuideRun) => OPEN_RUN.has(run.status) && Date.now() - ms(run.actedAt || run.startedAt) < GUIDE_IDLE_MS;
-  if (runs.some(open)) return null;
+  if (useGuideCardOpen()) return null;
   return <Tail />;
 };
 

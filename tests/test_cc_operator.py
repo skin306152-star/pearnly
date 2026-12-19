@@ -651,6 +651,12 @@ class OperatorTests(unittest.TestCase):
         self.assertIn("remember(docAnswers(items, questions, answered), () => setSent(answered))", start)
         self.assertNotIn("cc-op-start", start)
         self.assertNotIn("operatorActions.start", start)
+        # 12-19 真机：代录对话交票开了单据引导卡时，旧开始卡先不出题、不占「等人答」（两张卡问同一批题，答完一张另一张又全问）；
+        # 判法同「需要处理」尾框（共用 lib/guide-runs.ts useGuideCardOpen），引导卡结束后照旧
+        self.assertIn("const guideOpen = useGuideCardOpen();", start)
+        self.assertLess(start.index("if (asking && guideOpen) return null;"), start.index("if (asking && questions.length && !result) {"))
+        thread = read("components/assistant-ui/thread.tsx")
+        self.assertIn("if (useGuideCardOpen()) return null;", thread)
 
     def test_a_made_up_tool_is_not_shown_as_a_step(self):
         # 11-08 生产：CC 调了站点没有的工具 pdftotext_placeholder，页面多一个看不懂的出错步骤；出处是引擎沙箱说明里举的工具名
