@@ -124,7 +124,7 @@ export function initialStates(questions: readonly AskQuestion[], preselect = tru
 }
 
 /** 题目换了（引导卡点了源题、按卡上的暂答重判回来的整张题，车 2）：同一个 ``id`` 的题接回原来的答，选项按自己的值（value，没有按字）
- *  对回新的序号，对不上的那一项清掉；新出的题空着（不预选）；没了的题连答案一起丢。没有 ``id`` 的题按原来的规矩：题数一样照旧，不一样重来。 */
+ *  对回新的序号（点中的 picks 与勾选框 checks 同样），对不上的那一项清掉；新出的题空着（不预选）；没了的题连答案一起丢。没有 ``id`` 的题按原来的规矩：题数一样照旧，不一样重来。 */
 export function carryStates(before: readonly AskQuestion[], states: readonly AskState[], after: readonly AskQuestion[], preselect = true): AskState[] {
   if (!after.every((q) => q.id) || !before.every((q) => q.id)) {
     return before.length === after.length ? [...states] : initialStates(after, preselect);
@@ -141,7 +141,12 @@ export function carryStates(before: readonly AskQuestion[], states: readonly Ask
     const picked = state.picks ?? state.labels.map((l) => old.options.findIndex((o) => o.label === l));
     const picks = picked.map((n) => question.options.findIndex((o) => key(o) === key(old.options[n]))).filter((n) => n >= 0);
     const labels = picks.map((n) => question.options[n]!.label);
-    return { ...state, picks, labels, ...(state.entries ? { entries: Object.fromEntries(Object.entries(state.entries).filter(([l]) => labels.includes(l))) } : {}) };
+    // 勾选框（允许负库存）按选项序号记：同选中一样按选项的值对回新序号，对不上的那一项丢掉
+    const moved = (n: number) => question.options.findIndex((o) => key(o) === key(old.options[n]));
+    const checks = state.checks ? Object.fromEntries(Object.entries(state.checks)
+      .map(([n, on]) => [moved(Number(n)), on] as const).filter(([n]) => n >= 0)) : undefined;
+    return { ...state, picks, labels, ...(state.entries ? { entries: Object.fromEntries(Object.entries(state.entries).filter(([l]) => labels.includes(l))) } : {}),
+      ...(checks ? { checks } : {}) };
   });
 }
 

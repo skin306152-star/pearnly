@@ -335,6 +335,17 @@ const after = carryStates(qs2, picked, qs3, false);
 assert.equal(after.length, 2);
 assert.deepEqual(after[1].picks, []);
 assert.deepEqual(guideAnswersOf(third, resultFrom(qs3, after)), [{ key: "k-dir", value: "purchase" }]);
+// 允许负库存（存货题「新建」自带的勾选框，按选项序号记）：重判后选项挪了位置，勾选按选项编码跟着挪，交回照旧带 Y
+const item = { key: "k-item", kind: "item", tier: "how", title: "ITEM", drives: true, options: [{ code: "P1", label: "Prod 1" }, { code: "__new__", label: "NEW" }] };
+const withItem = { questions: [item], decided: [] };
+const qi1 = askQuestionsOf(withItem);
+const ticked = [{ ...toggle(qi1[0], initialStates(qi1, false)[0], qi1[0].options[1].label, 1), checks: { 1: true } }];
+const moved = { questions: [{ ...item, options: [item.options[1], { code: "P2", label: "Prod 2" }, item.options[0]] }, acct], decided: [] };
+const qi2 = askQuestionsOf(moved);
+const carriedItem = carryStates(qi1, ticked, qi2, false);
+assert.deepEqual(carriedItem[0].picks, [0]);
+assert.deepEqual(carriedItem[0].checks, { 0: true });
+assert.deepEqual(guideAnswersOf(moved, resultFrom(qi2, carriedItem)), [{ key: "k-item", value: "__new__", negallow: "Y" }]);
 // 没有键的题（模型出的 ask_user）照旧：题数一样接着用，不一样重来
 const plain = [{ question: "Q", options: [{ label: "A" }] }];
 const kept = [{ labels: ["A"], other: null }];
