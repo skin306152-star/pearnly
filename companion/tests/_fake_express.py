@@ -99,12 +99,47 @@ def samples() -> List[Draft]:
     ]
 
 
+class _BackgroundKeys:
+    """后台做法的按键层（``bg_desk.BackgroundDesk`` 的 ``sendkeys`` / ``key_combo`` 原样）落到假 Express：全选 → 选中整格，
+    一个虚拟键 → 那个键，一个字 → 打这个字。后台会拒绝的串（修饰键组合）在这里一样拒绝。"""
+
+    def __init__(self, sim: "FakeExpress"):
+        from companion.express_operator import bg_desk
+        from companion.express_operator.win32_desk import VK
+
+        names = {code: name for name, code in reversed(list(VK.items()))}
+
+        class Keys(bg_desk.BackgroundDesk):
+            def __init__(self):
+                pass
+
+            def _select_all(self):
+                sim.select_all = True
+
+            def _press(self, vk):
+                sim._key_token("{%s}" % names[vk])
+
+            def type_any(self, text):
+                for ch in text:
+                    sim._key_token(ch)
+
+        self._keys = Keys()
+
+    def sendkeys(self, spec: str) -> None:
+        self._keys.sendkeys(spec)
+
+    def key_combo(self, text: str, repeat: int = 1) -> None:
+        self._keys.key_combo(text, repeat)
+
+
 class FakeExpress:
     def __init__(self, recipe_data: Dict, *, inject: Optional[Dict] = None, readable: str = "win32",
                  parties=PARTIES, items=ITEMS, company: str = "บริษัท ทดสอบ จำกัด", exe: str = "",
                  menus: Optional[List[Dict]] = None, menu_forms: Optional[Dict[int, str]] = None,
-                 menu_titles: Optional[Dict[int, str]] = None):
+                 menu_titles: Optional[Dict[int, str]] = None, background: bool = False):
         self.data = recipe_data
+        # 后台做法（``bg_desk.BackgroundDesk``）：按键串先过后台真正的解析（全选、逐键、拒绝修饰键组合），再交给这里
+        self.background = _BackgroundKeys(self) if background else None
         self.readable = readable
         self.inject = inject or {}
         self.parties, self.items, self.company, self.exe = set(parties), set(items), company, exe
@@ -648,6 +683,13 @@ class FakeExpress:
                     self.dialog("login_message", "Express", self.inject["login_message"], buttons=("OK",))
             self.login_fills = getattr(self, "login_fills", 0) + 1
             return {"sent": True}
+        if op == "keys" and self.background:
+            self.background.sendkeys(a["text"])
+            return {}
+        if op == "key" and self.background and a["text"].replace(" ", "").lower() not in ("alt", "ctrl+f4"):
+            # Alt（后台不按）、Ctrl+F4（后台发关窗命令）由下面原来的假 Express 处理
+            self.background.key_combo(a["text"], a.get("repeat", 1))
+            return {}
         if op == "keys":
             for t in _tokens(a["text"]):
                 self._key_token(t)
