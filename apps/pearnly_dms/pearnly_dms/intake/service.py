@@ -346,10 +346,19 @@ def push_idcard_fields(
         # 同一笔建档里客户编号被另一个人占用、换号再发之前，客户端用它重核绑定与会话
         # （`client_intake._still_current`，写法同订车顺号的 `assert_current`）。
         begin.assert_current = recheck
-        cid, converted = cl.save_customer(
-            fields=fields, mode=save_mode, customer_id=customer_id, addresses=addresses,
-            baseline=baseline, on_attempt=begin,
-        )
+        try:
+            cid, converted = cl.save_customer(
+                fields=fields, mode=save_mode, customer_id=customer_id, addresses=addresses,
+                baseline=baseline, on_attempt=begin,
+            )
+        except DmsClientError as exc:
+            # 建档时现场查到 DMS 已有此证号：本地快照多半还没有他（白天别处新建的客户），
+            # 不写回的话之后每次查重（编辑页保存、重发证件照）都还说「新客户」（12-19 ris 实案）。
+            # 用同一会话直读写回本地，与成功写入同一条路；写回失败不影响这次结果。
+            conflict = (getattr(exc, "response_body", None) or {}).get("customer_conflict") or {}
+            if exc.error_code == "ERR_DMS_CUSTOMER_EXISTS" and conflict.get("customer_id"):
+                snapshot_writeback.customer(endpoint, cl, conflict["customer_id"], expected_scope=cache_scope)
+            raise
         # Keep the client tuple contract; create collisions now require a new
         # explicit review and never silently convert into an overwrite.
         actual = "update" if converted else mode

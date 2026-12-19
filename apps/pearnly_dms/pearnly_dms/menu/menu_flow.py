@@ -254,6 +254,7 @@ def after_customer_saved(
     same_data: bool = False,
     summary: Optional[dict] = None,
     reply_token: str = "",
+    done_text: str = "",
 ) -> None:
     """客户档落定后：`booking`/缺省 → 开订车逐问；`customer` → 收尾**不提订车**。
 
@@ -263,6 +264,7 @@ def after_customer_saved(
     `same_data=True` 表示本次**零写入**（数据已存 / 选择保留），文案不谎称"已保存"。
     `summary` 透传给逐问开局 —— 预览卡与客户确认卡共用同一份五要素。
     `reply_token`：点「ใช้ข้อมูลเดิม」那一下还在令牌有效期内，结果直接用免费回覆发出。
+    `done_text`：零写入收尾时替换 `TXT_DONE_SAME` 的那一句（保存时才发现 DMS 已有此客户、资料一致）。
     """
     if mode != MODE_CUSTOMER:
         sess = store.get_session(line_user_id)
@@ -286,4 +288,4 @@ def after_customer_saved(
     # 真写档时上面已经有「保存成功 · 客户编号 · 姓名」回执，不再补一句"已保存，输入菜单…"
     # （用户 2026-09-27：录入成功后的下面那条不要了）。零写入时没有回执，保留那一句。
     if same_data:
-        _push(line_user_id, cards.TXT_DONE_SAME, reply_token)
+        _push(line_user_id, done_text or cards.TXT_DONE_SAME, reply_token)
