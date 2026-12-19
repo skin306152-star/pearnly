@@ -151,5 +151,29 @@ class GroupedSyncTests(unittest.TestCase):
         self.saved.assert_not_called(); self.published.assert_not_called(); self.failed.assert_not_called()
 
 
+class CustomerAuxRefreshTests(unittest.TestCase):
+    """12-19 G4/G5：客户组小表白天单独重读，读完整才换本地那几张表与称谓下拉。"""
+
+    def run_job(self, advanced):
+        replace = Mock(return_value=["customers"])
+        with patch.object(sync, "start_catalogues", return_value={"done": False}), \
+                patch.object(sync, "advance_catalogues", return_value=advanced), \
+                patch.object(sync, "run_logged_in", side_effect=lambda endpoint, fn, **kw: fn(object(), None)), \
+                patch.object(sync.store, "scope", return_value="scope-1"), \
+                patch.object(sync.store, "replace_customer_aux", replace):
+            return sync.refresh_customer_aux("EP"), replace
+
+    def test_a_complete_read_replaces_the_small_tables(self):
+        done = {"done": True, "data": {"catalogues": {"prefix": {"1": {"fields": {"txtprefixname": "นาย"}}}}}}
+        out, replace = self.run_job(done)
+        self.assertEqual(out, {"ok": True, "datasets": ["customers"]})
+        replace.assert_called_once_with("EP", done["data"]["catalogues"], expected_scope="scope-1")
+
+    def test_an_unfinished_read_replaces_nothing(self):
+        out, replace = self.run_job({"done": False})
+        self.assertEqual(out, {"ok": False})
+        replace.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

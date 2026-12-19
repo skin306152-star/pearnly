@@ -155,3 +155,35 @@ def _ready_index(tree, prefixes):
     if len(index) != tree["count"] or set(index) != set(tree["ids"]):
         return None
     return {"index": index, "prefixes": prefixes}
+
+
+# ── 客户组小表（称谓、客户分店、客户银行）白天单独重读（12-19 G4/G5，由 `change_sync` 排队） ──────
+#: 最多翻几步目录（每步至多 `AUX_STEP_NODES` 个原生读取）；读不完就作罢，凌晨照读。
+AUX_STEPS = 10
+AUX_STEP_NODES = 50
+
+
+def refresh_customer_aux(endpoint):
+    """后台任务：读一遍客户组小表（称谓、客户分店、客户银行），只换掉本地快照里的这几张表与称谓下拉。
+
+    同一个读档会话、只读批次（遇到操作员交互就让路）；读不完整就什么都不换（凌晨照读）。"""
+    def work(client, adapter):
+        state = start_catalogues(client, "customer_aux")
+        for _ in range(AUX_STEPS):
+            state = advance_catalogues(client, state, max_nodes=AUX_STEP_NODES)
+            if state["done"]:
+                return {"ok": True, "catalogues": state["data"]["catalogues"]}
+        return {"ok": False, "error_code": "ERR_DMS_SNAPSHOT_INCOMPLETE"}
+
+    try:
+        expected_scope = store.scope(endpoint)
+        result = run_logged_in(endpoint, work, authoritative_read=True, background=True, read_only_batch=True)
+        if not result.get("ok"):
+            logger.warning("[dms changes] 客户组小表没读完（%s），留给凌晨", result.get("error_code"))
+            return {"ok": False}
+        replaced = store.replace_customer_aux(endpoint, result["catalogues"], expected_scope=expected_scope)
+        logger.info("[dms changes] 客户组小表已更新：%s", ", ".join(replaced) or "无")
+        return {"ok": True, "datasets": replaced}
+    except Exception:
+        logger.warning("[dms changes] 客户组小表重读失败，留给凌晨", exc_info=True)
+        return {"ok": False}

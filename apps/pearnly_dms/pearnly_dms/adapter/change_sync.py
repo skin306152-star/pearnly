@@ -110,9 +110,6 @@ PROBE_SCAN_MAX = 300
 #: 客户组里的两张小表（称谓、客户分店）：白天模块一有新记录就另排一个只读这几张小表的后台任务补进快照
 #: （12-19 G4），不再等凌晨整组；整组「待重读」照旧留着当凌晨的兜底。
 AUX_MODULES = frozenset({"คำนำหน้านาม", "สาขาของลูกค้า"})
-#: 那个后台任务最多翻几步目录（每步至多 `AUX_STEP_NODES` 个原生读取）；读不完就作罢，凌晨照读。
-AUX_STEPS = 10
-AUX_STEP_NODES = 50
 #: 使用记录里找不到对应模块的表（见文件头「已知边界」）：白天每隔 `UNLOGGED_EVERY` 秒看一次它们的记号
 #: （列表表看总数、单表看内容摘要），变了就重读它所在的那一组（12-19 G5）。改名之类不改总数的改动仍留给凌晨。
 UNLOGGED_TABLES = (
@@ -386,7 +383,7 @@ def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
         if fields is None:
             misses += 1
         else:
-            if not _probe_write(endpoint, cid, fields, expected_scope):
+            if not _probe_write(endpoint, cid, fields, expected_scope):  # loop-query: 每轮至多 PROBE_MAX 位
                 break
             found, misses, following = found + 1, 0, cid + 1
         cid += 1
@@ -400,7 +397,7 @@ def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
             fields = _probe_read(client, scan)
             reads += 1
             if fields is not None:
-                if not _probe_write(endpoint, scan, fields, expected_scope):
+                if not _probe_write(endpoint, scan, fields, expected_scope):  # loop-query: 每轮至多 PROBE_MAX 位
                     break
                 found, following = found + 1, scan + 1
             scan += 1
@@ -475,13 +472,11 @@ def _unlogged_marks(endpoint, *, client, state, actor, started):
         return None
     if time.monotonic() - started > PULL_SECONDS:
         return None
-    from pearnly_dms.client.catalogue_reader import catalogue_marks
-
     old = dict(seen.get("marks") or {})
     marks = dict(old)
-    for dataset, kinds in UNLOGGED_TABLES:
+    for dataset, kinds in UNLOGGED_TABLES:  # loop-query: 固定三组（车型 / 公司 / 客户小表），每 10 分钟一次
         try:
-            fresh = catalogue_marks(client, dataset, kinds)
+            fresh = table_marks(client, kinds)
         except Exception:
             logger.warning("[dms changes] %s 的表记号读不到，这一轮不比", dataset)
             continue
@@ -493,8 +488,56 @@ def _unlogged_marks(endpoint, *, client, state, actor, started):
         if dataset == "customer_aux":
             _request_aux_refresh(endpoint)
         else:
-            _request_refresh(endpoint, dataset, actor=actor)
+            _request_refresh(endpoint, dataset, actor=actor)  # loop-query: 固定三组，变了才登记
     return {"checked_at": now, "marks": marks}
+
+
+#: `UNLOGGED_TABLES` 里只有一张表单、没有列表的（`status=n` 打开就是现值）。
+UNLOGGED_SINGLETONS = frozenset({"numdayspullcarback", "businessowner", "setcbc"})
+#: 列表表记号读第 1 页的行数（这几张表都很小：DMS-TEST 0–2 行）。
+MARK_ROWS = 100
+_LIST_PARAMS = {"sd": "", "ftd": "1", "selcolsort": "1", "selcolsorttype": "1"}
+
+
+def table_marks(client, kinds):
+    """几张表各自的「变没变」记号，每张 1 个请求（12-19 G5）。
+
+    * 列表表：第 1 页的内容摘要——增、删、改名都会变（DMS-TEST 实测 cargear / cusbank 改名不进使用记录、
+      总数也不变，只有列表内容变）；一页装不下时再加原生总数，超出那一页的改名留给凌晨；
+    * 单表：那一张表单现有值的摘要。
+    回的不是原生形状（`err::`、登录页……）就抛，调用方当这一组没比。"""
+    import hashlib
+    import json
+
+    marks = {}
+    for kind in kinds:  # loop-query: 固定几张小表，不查本地库
+        if kind in UNLOGGED_SINGLETONS:
+            body = str(client._post_text(kind + "/form.php", {"status": "n"}) or "")
+            if body.lstrip().startswith("err::") or "<form" not in body.lower():
+                raise DmsClientError("native table form is unusable", UNREADABLE_CODE)
+            values = client._parse_form_defaults(body)
+            marks[kind] = "h:" + hashlib.sha256(json.dumps(values, sort_keys=True, ensure_ascii=False)
+                                                .encode()).hexdigest()[:16]
+            continue
+        body = str(client._post_text(kind + "/component/showdata.php",
+                                     {**_LIST_PARAMS, "sdtamt": str(MARK_ROWS), "sdtpage": "1"}) or "")
+        head = body.lstrip()
+        if head.startswith("ndt::"):
+            marks[kind] = "p:0"
+            continue
+        if not head.startswith("dt::"):
+            raise DmsClientError("native table page is unusable", UNREADABLE_CODE)
+        rows = len(re.findall(r"\bdata-val\s*=", body, re.I))
+        text = " ".join(re.sub(r"<[^>]+>", " ", head[len("dt::"):]).split())
+        mark = "p:%d:%s" % (rows, hashlib.sha256(text.encode()).hexdigest()[:16])
+        if rows >= MARK_ROWS:
+            count = re.fullmatch(r"dt::(0|[1-9][0-9]{0,8})",
+                                 str(client._post_text(kind + "/component/showdata.php", dict(_LIST_PARAMS)) or "").strip())
+            if not count:
+                raise DmsClientError("native table count is unusable", UNREADABLE_CODE)
+            mark += ":n" + count[1]
+        marks[kind] = mark
+    return marks
 
 
 def _probe_read(client, cid):
@@ -776,40 +819,12 @@ def _search_customer(client, target):
 def _request_aux_refresh(endpoint):
     """排一个只读客户组小表的后台任务（同一连接去重，不叠加）。排不上只记日志：凌晨照读。"""
     try:
-        frappe.enqueue("pearnly_dms.adapter.change_sync.refresh_customer_aux", endpoint=endpoint,
-                       queue=manual.QUEUE, timeout=300, job_id=f"dms-customer-aux-{endpoint}",
-                       deduplicate=True)
+        from pearnly_core.transaction.queue import enqueue_once
+
+        enqueue_once("pearnly_dms.adapter.snapshot_sync.refresh_customer_aux", endpoint=endpoint,
+                     queue=manual.QUEUE, timeout=300, job_id=f"dms-customer-aux-{endpoint}")
     except Exception:
         logger.warning("[dms changes] 客户组小表重读排不上，留给凌晨")
-
-
-def refresh_customer_aux(endpoint):
-    """后台任务：读一遍客户组小表（称谓、客户分店、客户银行），只换掉本地快照里的这几张表与称谓下拉。
-
-    同一个读档会话、只读批次（遇到操作员交互就让路）；读不完整就什么都不换（凌晨照读）。"""
-    from pearnly_dms.adapter.operations import run_logged_in
-    from pearnly_dms.client.catalogue_reader import advance_catalogues, start_catalogues
-
-    def work(client, adapter):
-        state = start_catalogues(client, "customer_aux")
-        for _ in range(AUX_STEPS):
-            state = advance_catalogues(client, state, max_nodes=AUX_STEP_NODES)
-            if state["done"]:
-                return {"ok": True, "catalogues": state["data"]["catalogues"]}
-        return {"ok": False, "error_code": "ERR_DMS_SNAPSHOT_INCOMPLETE"}
-
-    try:
-        expected_scope = store.scope(endpoint)
-        result = run_logged_in(endpoint, work, authoritative_read=True, background=True, read_only_batch=True)
-        if not result.get("ok"):
-            logger.warning("[dms changes] 客户组小表没读完（%s），留给凌晨", result.get("error_code"))
-            return {"ok": False}
-        replaced = store.replace_customer_aux(endpoint, result["catalogues"], expected_scope=expected_scope)
-        logger.info("[dms changes] 客户组小表已更新：%s", ", ".join(replaced) or "无")
-        return {"ok": True, "datasets": replaced}
-    except Exception:
-        logger.warning("[dms changes] 客户组小表重读失败，留给凌晨", exc_info=True)
-        return {"ok": False}
 
 
 # ── 整组重读的登记 ─────────────────────────────────────────────────────

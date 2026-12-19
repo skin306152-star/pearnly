@@ -1084,6 +1084,19 @@ class BookingQuickCreateTests(unittest.TestCase):
         self.assertEqual([r["dataset"] for r in self.manual.requests], ["company"])
 
 
+
+def _stub_enqueue_once(test):
+    """`pearnly_core.transaction.queue.enqueue_once` 的替身：照原样转给假 frappe 的 enqueue（带去重）。"""
+    queue = types.ModuleType("pearnly_core.transaction.queue")
+    queue.enqueue_once = lambda method, *, job_id, **kw: test.frappe.enqueue(method, job_id=job_id,
+                                                                              deduplicate=True, **kw)
+    core, transaction = types.ModuleType("pearnly_core"), types.ModuleType("pearnly_core.transaction")
+    core.__path__, transaction.__path__ = [], []
+    test.enterContext(patch.dict(sys.modules, {"pearnly_core": sys.modules.get("pearnly_core", core),
+                                               "pearnly_core.transaction": transaction,
+                                               "pearnly_core.transaction.queue": queue}))
+
+
 class CustomerAuxTests(unittest.TestCase):
     """12-19 G4：称谓、客户分店模块白天一有新记录，就另排一个只读这几张小表的后台任务。"""
 
@@ -1093,13 +1106,14 @@ class CustomerAuxTests(unittest.TestCase):
     def setUp(self):
         ChangeSyncTests.setUp(self)
         self.frappe.enqueue = Mock()
+        _stub_enqueue_once(self)
         self.defer.side_effect = lambda dataset: dataset == "customers"
 
     def test_a_new_prefix_queues_the_small_table_read_and_keeps_the_night_fallback(self):
         self.store.state = self.baseline(**{"คำนำหน้านาม": {"seq": 5, "dirty_since": 0}})
         self.catch_up(FakeEventLog({"คำนำหน้านาม": {"rows": [row(6, "คำนำหน้านาม", "เพิ่ม", "นาย")]}}))
         [call] = self.frappe.enqueue.call_args_list
-        self.assertEqual(call.args[0], "pearnly_dms.adapter.change_sync.refresh_customer_aux")
+        self.assertEqual(call.args[0], "pearnly_dms.adapter.snapshot_sync.refresh_customer_aux")
         self.assertTrue(call.kwargs["deduplicate"])
         self.assertGreater(self.store.written[-1]["modules"]["คำนำหน้านาม"]["dirty_since"], 0)
 
@@ -1119,28 +1133,6 @@ class CustomerAuxTests(unittest.TestCase):
         self.catch_up(FakeEventLog({CARS: {"rows": [row(6, CARS, "เพิ่ม", "X1")]}}))
         self.frappe.enqueue.assert_not_called()
 
-    def test_the_small_table_job_replaces_only_when_the_read_is_complete(self):
-        self.store.replace_customer_aux = Mock(return_value=["customers"])
-        done = {"done": True, "data": {"catalogues": {"prefix": {"1": {"fields": {"txtprefixname": "นาย"}}}}}}
-        with patch("pearnly_dms.client.catalogue_reader.start_catalogues", return_value={"done": False}), \
-                patch("pearnly_dms.client.catalogue_reader.advance_catalogues", return_value=done), \
-                patch("pearnly_dms.adapter.operations.run_logged_in",
-                      side_effect=lambda endpoint, fn, **kw: fn(object(), None)):
-            out = self.sync.refresh_customer_aux("PRIMARY")
-        self.assertEqual(out, {"ok": True, "datasets": ["customers"]})
-        self.store.replace_customer_aux.assert_called_once_with(
-            "PRIMARY", done["data"]["catalogues"], expected_scope="scope-1")
-
-    def test_an_unfinished_read_replaces_nothing(self):
-        self.store.replace_customer_aux = Mock()
-        with patch("pearnly_dms.client.catalogue_reader.start_catalogues", return_value={"done": False}), \
-                patch("pearnly_dms.client.catalogue_reader.advance_catalogues", return_value={"done": False}), \
-                patch("pearnly_dms.adapter.operations.run_logged_in",
-                      side_effect=lambda endpoint, fn, **kw: fn(object(), None)):
-            out = self.sync.refresh_customer_aux("PRIMARY")
-        self.assertEqual(out, {"ok": False})
-        self.store.replace_customer_aux.assert_not_called()
-
 
 class UnloggedTableTests(unittest.TestCase):
     """12-19 G5：使用记录里没有模块的表，隔 10 分钟看一次记号（总数 / 单表摘要），变了重读那一组。"""
@@ -1151,11 +1143,13 @@ class UnloggedTableTests(unittest.TestCase):
     def setUp(self):
         ChangeSyncTests.setUp(self)
         self.frappe.enqueue = Mock()
+        _stub_enqueue_once(self)
         self.enterContext(patch.object(self.sync, "UNLOGGED_TABLES",
                                        (("vehicles", ("cargear",)), ("customer_aux", ("cusbank",)))))
         self.marks = {"vehicles": {"cargear": "n:4"}, "customer_aux": {"cusbank": "n:9"}}
-        self.enterContext(patch("pearnly_dms.client.catalogue_reader.catalogue_marks",
-                                side_effect=lambda client, dataset, kinds: dict(self.marks[dataset])))
+        by_kinds = {("cargear",): "vehicles", ("cusbank",): "customer_aux"}
+        self.enterContext(patch.object(self.sync, "table_marks",
+                                       side_effect=lambda client, kinds: dict(self.marks[by_kinds[tuple(kinds)]])))
 
     def run_with(self, unlogged):
         self.store.state = {**self.baseline(), **({"unlogged": unlogged} if unlogged else {})}
@@ -1176,7 +1170,7 @@ class UnloggedTableTests(unittest.TestCase):
     def test_a_changed_customer_bank_table_queues_the_small_table_read(self):
         self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:8"}})
         self.assertEqual(self.manual.requests, [])
-        self.assertEqual(self.frappe.enqueue.call_args.args[0], "pearnly_dms.adapter.change_sync.refresh_customer_aux")
+        self.assertEqual(self.frappe.enqueue.call_args.args[0], "pearnly_dms.adapter.snapshot_sync.refresh_customer_aux")
 
     def test_inside_ten_minutes_nothing_is_read(self):
         self.store.state = {**self.baseline(), "unlogged": {"checked_at": time.time(), "marks": {"cargear": "n:1"}}}
@@ -1196,17 +1190,20 @@ class UnloggedTableTests(unittest.TestCase):
         self.assertEqual(self.manual.requests, [])
 
 
-class CatalogueMarkTests(unittest.TestCase):
-    """`catalogue_reader.catalogue_marks`：列表表 1 个请求读总数；回的不是原生总数就抛（调用方当没比）。"""
+class TableMarkTests(unittest.TestCase):
+    """`change_sync.table_marks`：每张表 1 个请求；列表表比第 1 页内容（改名也看得出），单表比表单现有值。"""
 
     PAGE = ('dt::\t<div data-val="1" onclick="ctllistdata(1)"><div class="detaildata"><div><p>A</p><p>%s</p></div></div></div>'
             '<div data-val="2" onclick="ctllistdata(2)"><div class="detaildata"><div><p>B</p><p>เกียร์ออโต้</p></div></div></div>')
 
-    def mark(self, body):
-        from pearnly_dms.client.catalogue_reader import catalogue_marks
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+
+    def mark(self, body, kind="cargear"):
         client = Mock()
         client._post_text.return_value = body
-        return catalogue_marks(client, "vehicles", ("cargear",))["cargear"], client
+        client._parse_form_defaults = lambda page: {"cbhidefreebiesprice": "1" if "checked" in page else ""}
+        return self.sync.table_marks(client, (kind,))[kind], client
 
     def test_a_list_table_mark_is_one_request_for_its_first_page(self):
         mark, client = self.mark(self.PAGE % "ธรรมดา")
@@ -1222,18 +1219,19 @@ class CatalogueMarkTests(unittest.TestCase):
     def test_an_empty_table_is_its_own_mark(self):
         self.assertEqual(self.mark("ndt::")[0], "p:0")
 
-    def test_anything_else_is_not_a_mark(self):
-        from pearnly_dms.client.catalogue_reader import catalogue_marks
-        client = Mock()
-        for body in ("err::x", "<html>login</html>"):
-            client._post_text.return_value = body
-            with self.assertRaises(DmsClientError):
-                catalogue_marks(client, "vehicles", ("cargear",))
+    def test_a_single_record_table_is_marked_by_its_values(self):
+        on = self.mark('<form id="frm"><input name="cbhidefreebiesprice" checked></form>', "setcbc")[0]
+        off = self.mark('<form id="frm"><input name="cbhidefreebiesprice"></form>', "setcbc")[0]
+        self.assertTrue(on.startswith("h:"))
+        self.assertNotEqual(on, off)
 
-    def test_an_unknown_table_is_refused(self):
-        from pearnly_dms.client.catalogue_reader import catalogue_marks
+    def test_anything_else_is_not_a_mark(self):
+        for body in ("err::x", "<html>login</html>"):
+            with self.assertRaises(DmsClientError):
+                self.mark(body)
         with self.assertRaises(DmsClientError):
-            catalogue_marks(Mock(), "vehicles", ("users",))
+            self.mark("<html>login</html>", "setcbc")
+
 
 if __name__ == "__main__":
     unittest.main()
