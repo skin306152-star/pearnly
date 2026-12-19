@@ -18,7 +18,9 @@ OTHER = "U" + "b" * 32
 def setUpModule():
     # 选完公司先问账套（12-18，`express.book_choice`）：这组测试不涉及，这家今天不用问
     for stand_in in (patch.object(line_flow, "nowdate", return_value="2026-12-18"),
-                     patch("pearnly_erp_portal.express.book_choice.question", return_value=None)):
+                     patch("pearnly_erp_portal.express.book_choice.question", return_value=None),
+                     # 同期挂几本（12-19，认打的账套名、公司名后带写进的那本）：这组测试的公司同期只有一本
+                     patch("pearnly_erp_portal.express.book_choice.same_period", return_value=None)):
         stand_in.start()
         unittest.addModuleCleanup(stand_in.stop)
 
