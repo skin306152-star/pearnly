@@ -81,5 +81,78 @@ class SnapshotStorageTests(unittest.TestCase):
         self.assertEqual(raised.exception.error_code, "ERR_DMS_SNAPSHOT_INCOMPLETE")
 
 
+
+class FakeCacheDatabase:
+    """`store._cache_connection` 里那条私有连接：按名字存行，记下每次 UPDATE。"""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.updates = []
+
+    def sql(self, query, values=None, as_dict=False):
+        if query.startswith("SELECT payload"):
+            row = self.rows.get(values)
+            return [types.SimpleNamespace(payload=row)] if row is not None else []
+        if query.startswith("UPDATE"):
+            payload, generation, name = values
+            self.rows[name] = payload
+            self.updates.append(name)
+            return []
+        raise AssertionError(query)
+
+
+class CustomerAuxAndProbeTests(unittest.TestCase):
+    """12-19：客户组小表单独换（G4）、客户编号探读的起点与位置合并（G1）。"""
+
+    def setUp(self):
+        self.enterContext(patch.object(store, "scope", return_value="k"))
+
+    def connection(self, database):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def open_():
+            yield database
+        return patch.object(store, "_cache_connection", open_)
+
+    def test_only_the_small_tables_and_the_prefix_list_are_replaced(self):
+        customers = {"customers": {"7": {"name": "x"}}, "prefixes": [["1", "old"]],
+                     "catalogues": {"prefix": {"1": {"fields": {"txtprefixname": "old"}}}, "car": {"9": {}}}}
+        index = {"index": {"7": {}}, "prefixes": [["1", "old"]]}
+        database = FakeCacheDatabase({store._name("k", "customers"): store._dump_big(customers),
+                                      store._name("k", "customer_index"): store._dump_big(index)})
+        catalogues = {"prefix": {"1": {"fields": {"txtprefixname": "นาย"}}, "2": {"fields": {"txtprefixname": "นาง"}}},
+                      "branchcus": {}, "cusbank": {}}
+        with self.connection(database):
+            replaced = store.replace_customer_aux("EP", catalogues, expected_scope="k")
+        self.assertEqual(replaced, ["customers", "customer_index"])
+        after = store._load_big(database.rows[store._name("k", "customers")])
+        self.assertEqual(after["prefixes"], [["1", "นาย"], ["2", "นาง"]])
+        self.assertEqual(after["customers"], {"7": {"name": "x"}}, "customer data untouched")
+        self.assertEqual(after["catalogues"]["car"], {"9": {}})
+        self.assertEqual(store._load_big(database.rows[store._name("k", "customer_index")])["prefixes"][1], ["2", "นาง"])
+
+    def test_an_empty_prefix_table_replaces_nothing(self):
+        database = FakeCacheDatabase({})
+        with self.connection(database), self.assertRaises(store.SnapshotUnavailable):
+            store.replace_customer_aux("EP", {"prefix": {}})
+        self.assertEqual(database.updates, [])
+
+    def test_a_dataset_not_yet_published_is_skipped(self):
+        database = FakeCacheDatabase({store._name("k", "customer_index"): store._dump_big({"index": {}, "prefixes": []})})
+        with self.connection(database):
+            replaced = store.replace_customer_aux("EP", {"prefix": {"1": {"fields": {"txtprefixname": "นาย"}}}})
+        self.assertEqual(replaced, ["customer_index"])
+
+    def test_the_probe_position_only_moves_forward_when_two_writers_meet(self):
+        merged = store._furthest({"modules": {}, "customer_probe": {"next": 120}},
+                                 {"modules": {}, "customer_probe": {"next": 110, "count": 5}})
+        self.assertEqual(merged["customer_probe"]["next"], 120)
+
+    def test_the_probe_starts_after_the_highest_known_number(self):
+        fake_frappe.db.get_value = Mock(return_value=store._dump_big({"customers": {"98": {}, "99": {}, "x": {}}}))
+        with patch.object(store, "overlay_customer_ids", return_value=("105", "abc")):
+            self.assertEqual(store.customer_max_id("EP"), 105)
+
 if __name__ == "__main__":
     unittest.main()

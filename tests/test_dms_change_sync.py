@@ -984,5 +984,63 @@ class CustomerCountSignalTests(unittest.TestCase):
         self.assertEqual(state["customer_probe"]["count"], 48)
         self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
 
+
+class CustomerAuxTests(unittest.TestCase):
+    """12-19 G4：称谓、客户分店模块白天一有新记录，就另排一个只读这几张小表的后台任务。"""
+
+    baseline = ChangeSyncTests.baseline
+    catch_up = ChangeSyncTests.catch_up
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+        self.frappe.enqueue = Mock()
+        self.defer.side_effect = lambda dataset: dataset == "customers"
+
+    def test_a_new_prefix_queues_the_small_table_read_and_keeps_the_night_fallback(self):
+        self.store.state = self.baseline(**{"คำนำหน้านาม": {"seq": 5, "dirty_since": 0}})
+        self.catch_up(FakeEventLog({"คำนำหน้านาม": {"rows": [row(6, "คำนำหน้านาม", "เพิ่ม", "นาย")]}}))
+        [call] = self.frappe.enqueue.call_args_list
+        self.assertEqual(call.args[0], "pearnly_dms.adapter.change_sync.refresh_customer_aux")
+        self.assertTrue(call.kwargs["deduplicate"])
+        self.assertGreater(self.store.written[-1]["modules"]["คำนำหน้านาม"]["dirty_since"], 0)
+
+    def test_a_second_change_the_same_day_queues_it_again_but_an_idle_minute_does_not(self):
+        self.store.state = self.baseline(**{"คำนำหน้านาม": {"seq": 5, "dirty_since": 0}})
+        self.catch_up(FakeEventLog({"คำนำหน้านาม": {"rows": [row(6, "คำนำหน้านาม", "เพิ่ม", "นาย")]}}))
+        log = FakeEventLog({"คำนำหน้านาม": {"rows": [row(6, "คำนำหน้านาม", "เพิ่ม", "นาย")]}})
+        self.catch_up(log)
+        self.assertEqual(self.frappe.enqueue.call_count, 1, "nothing new: not queued again")
+        self.catch_up(FakeEventLog({"คำนำหน้านาม": {"rows": [row(7, "คำนำหน้านาม", "แก้ไข", "นาง"),
+                                                              row(6, "คำนำหน้านาม", "เพิ่ม", "นาย")]}}))
+        self.assertEqual(self.frappe.enqueue.call_count, 2)
+        self.assertEqual(self.store.written[-1]["modules"]["คำนำหน้านาม"]["aux_seq"], 7)
+
+    def test_other_modules_do_not_queue_it(self):
+        self.store.state = self.baseline(**{CARS: {"seq": 5, "dirty_since": 0}})
+        self.catch_up(FakeEventLog({CARS: {"rows": [row(6, CARS, "เพิ่ม", "X1")]}}))
+        self.frappe.enqueue.assert_not_called()
+
+    def test_the_small_table_job_replaces_only_when_the_read_is_complete(self):
+        self.store.replace_customer_aux = Mock(return_value=["customers"])
+        done = {"done": True, "data": {"catalogues": {"prefix": {"1": {"fields": {"txtprefixname": "นาย"}}}}}}
+        with patch("pearnly_dms.client.catalogue_reader.start_catalogues", return_value={"done": False}), \
+                patch("pearnly_dms.client.catalogue_reader.advance_catalogues", return_value=done), \
+                patch("pearnly_dms.adapter.operations.run_logged_in",
+                      side_effect=lambda endpoint, fn, **kw: fn(object(), None)):
+            out = self.sync.refresh_customer_aux("PRIMARY")
+        self.assertEqual(out, {"ok": True, "datasets": ["customers"]})
+        self.store.replace_customer_aux.assert_called_once_with(
+            "PRIMARY", done["data"]["catalogues"], expected_scope="scope-1")
+
+    def test_an_unfinished_read_replaces_nothing(self):
+        self.store.replace_customer_aux = Mock()
+        with patch("pearnly_dms.client.catalogue_reader.start_catalogues", return_value={"done": False}), \
+                patch("pearnly_dms.client.catalogue_reader.advance_catalogues", return_value={"done": False}), \
+                patch("pearnly_dms.adapter.operations.run_logged_in",
+                      side_effect=lambda endpoint, fn, **kw: fn(object(), None)):
+            out = self.sync.refresh_customer_aux("PRIMARY")
+        self.assertEqual(out, {"ok": False})
+        self.store.replace_customer_aux.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

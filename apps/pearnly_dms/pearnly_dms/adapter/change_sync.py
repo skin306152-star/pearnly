@@ -103,6 +103,12 @@ PROBE_MISSES = 3
 PROBE_MAX = 5
 #: 客户总数比上一轮多出来、探读却没读到那么多位（新编号跳得比 `PROBE_MISSES` 远）：下一轮放宽到连续这么多个读不到才停。
 PROBE_MISSES_WIDE = 12
+#: 客户组里的两张小表（称谓、客户分店）：白天模块一有新记录就另排一个只读这几张小表的后台任务补进快照
+#: （12-19 G4），不再等凌晨整组；整组「待重读」照旧留着当凌晨的兜底。
+AUX_MODULES = frozenset({"คำนำหน้านาม", "สาขาของลูกค้า"})
+#: 那个后台任务最多翻几步目录（每步至多 `AUX_STEP_NODES` 个原生读取）；读不完就作罢，凌晨照读。
+AUX_STEPS = 10
+AUX_STEP_NODES = 50
 #: 客户模块名（总数变少 = 有人被删：标它待重读，凌晨全量按原生列表收敛）。
 CUSTOMER_MODULE = "ลูกค้า"
 
@@ -440,6 +446,24 @@ def _fallback_refresh(endpoint, modules, *, actor):
 
 def _advance(endpoint, *, client, module, dataset, entry, head,
              limits, usage, actor, expected_scope):
+    """整组模块推进一步（`_advance_group`）；客户组小表（`AUX_MODULES`）另外：流水号比上次排任务时大
+    就排一次小表重读，`aux_seq` 记到这次的流水号（整组待重读期间水位不动，不能拿它判断，否则每分钟重排）。"""
+    seen = None
+    if module in AUX_MODULES and entry.get("seq") is not None:
+        seen = max(int(entry.get("aux_seq") or 0), int(entry.get("seq") or 0))
+        if head > seen:
+            _request_aux_refresh(endpoint)
+            seen = head
+    out, usage = _advance_group(endpoint, client=client, module=module, dataset=dataset, entry=entry,
+                                head=head, limits=limits, usage=usage, actor=actor,
+                                expected_scope=expected_scope)
+    if seen is not None and ("aux_seq" in entry or seen != int(entry.get("seq") or 0)):
+        out = {**out, "aux_seq": seen}   # 平时不多写一个键
+    return out, usage
+
+
+def _advance_group(endpoint, *, client, module, dataset, entry, head,
+                   limits, usage, actor, expected_scope):
     """把一个整组模块（车型、公司、地址……）推进到"此刻"。返回 `(新的水位条目, 用量)`。
 
     `head` 是这个模块此刻最新一行的流水号。这些组小、整组重读几分钟就完，所以
@@ -642,6 +666,46 @@ def _search_customer(client, target):
     from pearnly_dms.client.snapshot_reader import search_customer_by_code
 
     return search_customer_by_code(client, target, limits=RECORD_LIMITS)
+
+
+# ── 客户组小表（称谓、客户分店）白天单独重读 ───────────────────────────────
+def _request_aux_refresh(endpoint):
+    """排一个只读客户组小表的后台任务（同一连接去重，不叠加）。排不上只记日志：凌晨照读。"""
+    try:
+        frappe.enqueue("pearnly_dms.adapter.change_sync.refresh_customer_aux", endpoint=endpoint,
+                       queue=manual.QUEUE, timeout=300, job_id=f"dms-customer-aux-{endpoint}",
+                       deduplicate=True)
+    except Exception:
+        logger.warning("[dms changes] 客户组小表重读排不上，留给凌晨")
+
+
+def refresh_customer_aux(endpoint):
+    """后台任务：读一遍客户组小表（称谓、客户分店、客户银行），只换掉本地快照里的这几张表与称谓下拉。
+
+    同一个读档会话、只读批次（遇到操作员交互就让路）；读不完整就什么都不换（凌晨照读）。"""
+    from pearnly_dms.adapter.operations import run_logged_in
+    from pearnly_dms.client.catalogue_reader import advance_catalogues, start_catalogues
+
+    def work(client, adapter):
+        state = start_catalogues(client, "customer_aux")
+        for _ in range(AUX_STEPS):
+            state = advance_catalogues(client, state, max_nodes=AUX_STEP_NODES)
+            if state["done"]:
+                return {"ok": True, "catalogues": state["data"]["catalogues"]}
+        return {"ok": False, "error_code": "ERR_DMS_SNAPSHOT_INCOMPLETE"}
+
+    try:
+        expected_scope = store.scope(endpoint)
+        result = run_logged_in(endpoint, work, authoritative_read=True, background=True, read_only_batch=True)
+        if not result.get("ok"):
+            logger.warning("[dms changes] 客户组小表没读完（%s），留给凌晨", result.get("error_code"))
+            return {"ok": False}
+        replaced = store.replace_customer_aux(endpoint, result["catalogues"], expected_scope=expected_scope)
+        logger.info("[dms changes] 客户组小表已更新：%s", ", ".join(replaced) or "无")
+        return {"ok": True, "datasets": replaced}
+    except Exception:
+        logger.warning("[dms changes] 客户组小表重读失败，留给凌晨", exc_info=True)
+        return {"ok": False}
 
 
 # ── 整组重读的登记 ─────────────────────────────────────────────────────

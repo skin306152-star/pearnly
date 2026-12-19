@@ -412,6 +412,36 @@ def customer_codes(endpoint):
     return index
 
 
+def replace_customer_aux(endpoint, catalogues, *, expected_scope=None):
+    """只换掉客户组里的小表（称谓、客户分店、客户银行）与称谓下拉，其余客户资料不动（12-19 G4）。
+
+    完整客户组（`customers`）与客户索引（`customer_index`）里都有称谓下拉，两份一起换；哪一份还没发布就跳过。
+    称谓读出来是空的不换（与整组发布同一条规矩）。返回换了哪几份。"""
+    prefix = catalogues.get("prefix") if isinstance(catalogues, dict) else None
+    if not isinstance(prefix, dict) or not prefix:
+        raise SnapshotUnavailable("ERR_DMS_SNAPSHOT_INCOMPLETE")
+    prefixes = [[cid, row["fields"]["txtprefixname"]] for cid, row in prefix.items()]
+    replaced = []
+    with _cache_connection() as database:
+        key = scope(endpoint, current=True, _database=database)
+        if expected_scope is not None and key != expected_scope:
+            raise SnapshotUnavailable("ERR_DMS_SNAPSHOT_SCOPE_CHANGED")
+        for dataset in ("customers", "customer_index"):
+            name = _name(key, dataset)
+            rows = database.sql(f"SELECT payload FROM `tab{DT}` WHERE name=%s FOR UPDATE", name, as_dict=True)
+            if not rows or not rows[0].payload:
+                continue
+            data = _load_big(rows[0].payload)
+            data["prefixes"] = prefixes
+            if isinstance(data.get("catalogues"), dict):
+                data["catalogues"].update({kind: catalogues[kind] for kind in catalogues
+                                           if kind in data["catalogues"]})
+            database.sql(f"UPDATE `tab{DT}` SET payload=%s, generation=%s, modified=UTC_TIMESTAMP(6) "
+                         "WHERE name=%s", (_dump_big(data), uuid.uuid4().hex, name))
+            replaced.append(dataset)
+    return replaced
+
+
 def customer_max_id(endpoint):
     """本地已知最大的客户内部编号（完整客户组 + 已核实写回的），一个都没有为 0。
 
