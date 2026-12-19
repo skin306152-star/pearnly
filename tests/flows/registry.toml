@@ -671,6 +671,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/shapes.py",
   "frontend/assistant/src/lib/managed-agents/attachments.ts",
   "frontend/assistant/src/components/assistant-ui/attachment.tsx",
+  "frontend/assistant/src/lib/guide-runs.ts",  # 12-19：代录交票开了引导卡时旧开始卡让位（同一时刻一张等答的卡）
 ]
 
 [[flow]]
