@@ -7,6 +7,7 @@
 // （resolve 后再预检，防重复入账的流程锁）；卡里答的题只记下（remember）。交单结果（user.custom_tool_result {sent, not_sent[]}）到了，
 // 那一行下面列没收的单与原因。不调对话的 confirm / run_tool。
 
+import { useGuideCardOpen } from "@/lib/guide-runs";
 import { type ToolCallMessagePartComponent, useAuiState } from "@assistant-ui/react";
 import { type FC, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Marquee } from "@/components/ui/marquee";
@@ -138,6 +139,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   const part = props as unknown as CardPart;
   // 开始由用户在对话里一句话下令（写入计划，用户 11-10）：卡片没有结果就是还在准备，只做预选、看清、就地改，不再停着等人点
   const asking = part.result === undefined;
+  const guideOpen = useGuideCardOpen();
   const action = useCardAction(props.toolCallId);
   const uploads = useAuiState((s) => uploadsDoneKey(s.thread.messages));
   const { prep, more, reload, refresh } = usePrep(input, asking, uploads);
@@ -229,6 +231,10 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
     </div>
   ) : null;
 
+  // 这段对话里有一张开着的引导卡（代录对话交票也开单据引导卡，12-03；它出的就是开始前这几题）：这张旧开始卡先不出题、不占「等人答」，
+  // 让给引导卡——两张卡问同一批题、各记各的，答完一张另一张又全问一遍（12-19 真机：补问卡答过付款 / 科目 / 服务税口径，开始卡再问一遍）。
+  // 引导卡结束后照旧（重取预检，答过记住的不再出），同「需要处理」尾框
+  if (asking && guideOpen) return null;
   if (asking && questions.length && !result) {
     const submit = (answered: AskResult) => remember(docAnswers(items, questions, answered), () => setSent(answered));
     return (

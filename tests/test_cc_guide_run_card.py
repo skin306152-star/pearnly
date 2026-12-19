@@ -39,7 +39,9 @@ class GuideRunCardTests(unittest.TestCase):
 
     def test_the_conversation_draws_each_run_once_with_the_newest_version_open_ones_last(self):
         thread = read("components/assistant-ui/thread.tsx")
-        body = thread[thread.index("function useGuideRunList(): GuideRun[]"):]
+        # 12-19：这段对话的引导卡挪到共用的 lib/guide-runs.ts（尾框与旧代录开始卡同一个判法）
+        runs = read("lib/guide-runs.ts")
+        body = runs[runs.index("export function useGuideRunList(): GuideRun[]"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("if (!was || was.version <= run.version) byRun.set(run.run, { ...run, actedAt });", body)
         # 12-03：开着的排最后（要人操作的卡在最下面），已结束的按用户最后一次动它的时刻，没有回落开始时刻
