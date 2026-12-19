@@ -125,7 +125,11 @@ class WindowController(QObject):
             self.window.page, grab=self._grab_view, visible=self._seen, own=tomo_links.is_own,
             on_blank=self._blank, probes=probes, level=render_level)
         link.set_handler(self.handle)
-        link.lost.connect(self.finish)
+        link.lost.connect(self._tray_lost)
+
+    def _tray_lost(self) -> None:
+        log.warning("和托盘的连接断了（托盘进程已退出或崩溃），CC 窗口进程退出")  # 托盘先没了时 window.log 留下时刻
+        self.finish()
 
     def _grab_view(self):
         return self.window.view.grab().toImage()
