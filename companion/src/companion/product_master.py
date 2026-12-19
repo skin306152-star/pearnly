@@ -880,14 +880,22 @@ class ServiceItemMissing(ValueError):
 
 def nonstock_code(account_dir: Path, code: str, rec=None) -> bool:
     """``code`` 在账套里是一件非库存物料（STKTYP 3 / 4 / 5，软删不算；记录期间本单待追加的也算）。"""
+    return nonstock_vatcod(account_dir, code, rec) is not None
+
+
+def nonstock_vatcod(account_dir: Path, code: str, rec=None) -> Optional[str]:
+    """``code`` 是一件非库存物料时回它的税码（``VATCOD``，可能是空串）；不是（不在、软删、是库存品）回 None。盘上的优先，再看本单待追加的。"""
     code = (code or "").strip()
     if not code:
-        return False
-    if stock_lookup.find_rows_by_code(account_dir, code, _NONSTOCK_TYPES):
-        return True
+        return None
+    rows = stock_lookup.find_rows_by_code(account_dir, code, _NONSTOCK_TYPES)
+    if rows:
+        return str(rows[0].get("vatcod") or "")
     rec = _active(rec)
-    return any(str(row.get("STKCOD") or "").strip() == code and str(row.get("STKTYP")) in tuple(str(t) for t in _NONSTOCK_TYPES)
-               for row in _pending(rec, "STMAS"))
+    for row in _pending(rec, "STMAS"):
+        if str(row.get("STKCOD") or "").strip() == code and str(row.get("STKTYP")) in tuple(str(t) for t in _NONSTOCK_TYPES):
+            return str(row.get("VATCOD") or "").strip()
+    return None
 
 
 class StockCodeMissing(ValueError):

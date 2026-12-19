@@ -91,6 +91,7 @@ def find_rows_by_code(account_dir, code: str, types: Iterable[str]) -> List[Dict
                 "stkcod": _gv(r, "STKCOD"),
                 **balances(r),
                 "acccod": _gv(r, "ACCCOD"),
+                "vatcod": str(_gv(r, "VATCOD") or "").strip(),
             }
             for r in S.all_rows(t)
             if not dbf.is_deleted(r)

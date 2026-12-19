@@ -128,9 +128,18 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         mode = raw_mode if raw_mode in STOCK_MODES else NON_STOCK_MODE
         given = str(item.get("code") or "").strip()
         choice = str(item.get("item_choice") or "").strip() if mode == NON_STOCK_MODE else ""
+        other_vat = False  # 「同名那件」在，只是税码与这一行不同（开了「按商品记增值税」）：照旧建对应税码的，不停
         if choice == "code" and not product_master.nonstock_code(account_dir, given):
             # 销售服务行人选的物料已不在 / 不是非库存品（载荷 26）：同直写 ``dbf_detail.chosen_service_item`` 停下交人重选
             raise product_master.ServiceItemMissing(given)
+        if choice == "name" and given:
+            # 「同名那件」带来的码（12-19，同直写 ``chosen_service_item``）：那件还在、税码合这一行才照码取；不在了 / 开了「按商品记
+            # 增值税」税码不同 → 不用这个码，照下面按名的口径（找不到停下、税码不同建对应税码的）
+            vatcod = product_master.nonstock_vatcod(account_dir, given)
+            exempt = product_master.line_exempt(item, per_item_vat)
+            other_vat = vatcod is not None and exempt is not None and (vatcod == product_master.EXEMPT_VATCOD) != exempt
+            if vatcod is None or other_vat:
+                given = ""
         if given:
             gaps = product_master.shape_gaps(account_dir, given) if mode == NON_STOCK_MODE else {}
             if gaps:  # 人选的是我们以前建的、形状不全的服务品：照样只补空字段
@@ -160,8 +169,8 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
         found = (product_master.find_stock_item_code(account_dir, item_name, exempt=exempt) if mode in STOCK_MODES
                  else product_master.find_item_code(account_dir, item_name, exempt=exempt))
         account = line_account
-        if choice == "name" and not found and not (exempt is not None
-                                                   and product_master.find_item_code(account_dir, item_name)):
+        if choice == "name" and not found and not other_vat and not (exempt is not None
+                                                                     and product_master.find_item_code(account_dir, item_name)):
             # 「账套里同名那件」已不在（载荷 26）：同直写停下交人重选，不按名新建；只是税码不同的照旧建对应税码的
             raise product_master.ServiceItemMissing(item_name)
         if mode == NON_STOCK_MODE and not account and not found:
