@@ -204,7 +204,9 @@ def answer(line_user_id, user, data, reply_token):
         _take(payload, step, value, user)
         if step == "company" and typed:
             _named_book(payload, typed, user)  # 打账套名找出几家、再点了其中一家（真机 12-18 第 5 步）
-    _next(line_user_id, user, payload, reply_token)
+    # 点按钮选的公司：按钮上已有公司名，第一行不重写；只有同期几本时写「公司名 · 那本」，看得出写进哪本（12-19）
+    note = company_line(value, payload.get("book") or "") if step == "company" and _several_books(value) else ""
+    _next(line_user_id, user, payload, reply_token, note=note)
 
 
 def _take(payload, step, value, user):
@@ -372,6 +374,8 @@ def search(line_user_id, user, text, reply_token) -> bool:
             (label for key, label in _options(step, payload, user) if key == listed[index]), "")
         if not label and step == "company":
             label = frappe.db.get_value("ERP Company", listed[index], "company_name") or ""
+        if step == "company":
+            label = with_book(label, listed[index], payload.get("book") or "")  # 同期几本时带写进的那本
         _next(line_user_id, user, payload, reply_token, note=label)
         return True
     rows = _searchable(step, payload, user, str(text or "").strip())
@@ -379,10 +383,12 @@ def search(line_user_id, user, text, reply_token) -> bool:
     if exact:
         _take(payload, step, exact, user)
         payload.pop("offered", None)
+        note = next((row[1] for row in rows if row[0] == exact), "")
         if step == "company":
             _named_book(payload, text, user)
+            note = with_book(note, exact, payload.get("book") or "")  # 同期几本时带写进的那本
         # 打税号 / 编号直接命中：下一问的第一行是选中的那家（点按钮的有按钮字可看，打字的没有，11-15 真机）
-        _next(line_user_id, user, payload, reply_token, note=next((row[1] for row in rows if row[0] == exact), ""))
+        _next(line_user_id, user, payload, reply_token, note=note)
         return True
     if not found:
         # 没找到：照这一步原来的问法与按钮再问一次（供应商 / 客户那几个最近用过的按钮还在，验收 10-24）
@@ -405,16 +411,47 @@ def search(line_user_id, user, text, reply_token) -> bool:
 
 
 def _named_book(payload, text, user):
-    """选公司时打的是这家同期几本里某一本的目录名 / 账套键：用户已经点名了这本，直接当选定记住，不再问（主会话 12-18）。"""
+    """选公司时打的是这家同期几本里某一本的目录名 / 账套键：用户已经点名了这本，直接当选定记住，不再问（主会话 12-18）。
+    这家已经记住了同期的另一本时也一样换成打的这本、照「问一次记住」换记忆（12-19 真机：记住 TEST 时打 TEST2 照写进了 TEST）；
+    打的字同时命中几本、或一本都没命中，照旧不动。"""
+    from pearnly_erp_portal.express import book_choice
+
     _prepare_books(payload)
+    books, short, current = payload.get("books") or {}, payload.get("book_short") or {}, payload.get("book") or ""
+    if not books and payload.get("company"):
+        same = book_choice.same_period(payload["company"], nowdate()) or {}
+        books = {row["code"]: row["name"] for row in same.get("options") or ()}
+        short = {row["code"]: row["short"] for row in same.get("options") or ()}
+        current = current or same.get("chosen") or ""
     wanted = str(text or "").strip().casefold()
-    short = payload.get("book_short") or {}
     # 认这本的键、按钮短名、目录名（全名「名称 · 位置」里位置的最后一段；短名撞名时带了年度或换成全名，目录名照样认）
-    hit = [code for code, label in (payload.get("books") or {}).items()
+    hit = [code for code, label in books.items()
            if wanted and wanted in {code.casefold(), str(short.get(code) or "").casefold(),
                                     str(label).rsplit(" · ", 1)[-1].replace("/", "\\").rstrip("\\").rsplit("\\", 1)[-1].casefold()}]
-    if len(hit) == 1:
+    if len(hit) == 1 and hit[0] != current:
         _take(payload, "book", hit[0], user)
+
+
+def _several_books(company) -> bool:
+    from pearnly_erp_portal.express import book_choice
+
+    return bool(company and book_choice.same_period(company, nowdate()))
+
+
+def company_line(company, book="", day=None) -> str:
+    """选完公司后写这家的那一行：公司名；这家这一天（``day``，缺省今天）同期挂不止一本时后面带这次写进的那本的短名（``book``
+    给了用它，否则用记住的），看得出写进哪本（12-19）。同期只有一本、跨年几本照旧只写公司名。采购 / 销售上传前的几问、汇总行、
+    识别后的预览卡（`line_cards`）同一个出处。"""
+    name = frappe.db.get_value("ERP Company", company, "company_name") or company or ""
+    return with_book(name, company, book, day)
+
+
+def with_book(label, company, book="", day=None) -> str:
+    """``label``（这家公司的显示名）后面按 :func:`company_line` 的规则带上写进的那本（同期只有一本原样回）。"""
+    from pearnly_erp_portal.express import book_choice
+
+    short = book_choice.short_of(company, str(day or nowdate())[:10], book) if company else ""
+    return " · ".join(part for part in (label, short) if part)
 
 
 def _fold(text) -> str:
@@ -591,7 +628,7 @@ def recent_parties(payload, limit):
 
 def summary(payload) -> str:
     """一行说清楚这次按什么录：公司 · 供应商 · 已付（方式）。"""
-    parts = [frappe.db.get_value("ERP Company", payload.get("company"), "company_name") or ""]
+    parts = [company_line(payload.get("company"), payload.get("book") or "") if payload.get("company") else ""]
     party = payload.get("party")
     if party == FALLBACK:
         parts.append(_(FALLBACK_LABELS[payload["direction"]]))

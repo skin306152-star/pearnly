@@ -69,6 +69,10 @@ class Base(unittest.TestCase):
         self.enterContext(patch.object(line_flow, "nowdate", return_value="2026-12-18"))
         self.enterContext(patch("pearnly_erp_portal.express.book_choice.question",
                                 side_effect=lambda company, day: self.book_question))
+        # 同期挂几本（记没记住都列，12-19）：默认这家同期只有一本；`BookFirst` 里给
+        self.same_books = None
+        self.enterContext(patch("pearnly_erp_portal.express.book_choice.same_period",
+                                side_effect=lambda company, day: self.same_books))
 
     def _checkpoint(self, key, state=None, body=None):
         if state is None:
@@ -580,6 +584,54 @@ class BookFirst(Base):
             self.tap({"data": "a=erp&s=company&v=CO-1"})
         self.assertEqual(self.chosen, [])
         self.assertEqual(self.last_text().splitlines()[0], "Choose the account set")
+
+    def _remembered_test_then_typed(self, word):
+        """公司 Pearnly 同期挂 TEST / TEST2、已记住 TEST（不再问账套）；选公司那步打 ``word``，列出两家后点 Pearnly。"""
+        self.companies = ["CO-1", "CO-2"]
+        books = [{"code": "K1", "name": "TEST · S:\\2569\\EXP69\\TEST", "short": "TEST"},
+                 {"code": "K2", "name": "TEST2 · S:\\2569\\EXP69\\TEST2", "short": "TEST2"}]
+        self.book_question = None                                          # 已记住：不问
+        self.same_books = {"subject": "year:2025-12-21", "options": books, "chosen": "K1"}
+        rows = [("CO-1", "Pearnly", ["CO-1", "TEST", "K1", "TEST2", "K2"]), ("CO-2", "Other", ["CO-2", "TEST", "TEST2"])]
+        real = line_flow._searchable
+        self.sessions.clear()
+        self.chosen.clear()
+        with patch.object(line_flow, "_searchable", side_effect=lambda step, payload, user, text:
+                          rows if step == "company" else real(step, payload, user, text)), \
+                patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            self.tap({"data": "a=erp&s=entry&v=upload"})
+            self.say(word)
+            self.tap({"data": "a=erp&s=company&v=CO-1"})
+        return self.sessions["U1"]["payload"]
+
+    def test_a_typed_book_other_than_the_remembered_one_is_used_and_remembered(self):
+        """12-19 真机：Pearnly 已记住 TEST，选公司那步打「TEST2」→ 点 Pearnly，原来照记住的 TEST 往下走（录错账套）。打的字唯一命中
+        同期另一本：用打的这本、照「问一次记住」换记忆；第一行写「公司名 · 这本」。"""
+        payload = self._remembered_test_then_typed("TEST2")
+        self.assertEqual(payload.get("book"), "K2")
+        self.assertEqual(self.chosen, [("CO-1", "K2", "2026-12-18")])
+        self.assertEqual(self.buttons()[0]["label"], "1. From the document")   # 接着问对方
+        with patch("frappe.db.get_value", return_value="Pearnly"):
+            self.assertEqual(line_flow.company_line("CO-1", "K2"), "Pearnly · TEST2")
+
+    def test_typing_the_remembered_book_or_a_word_in_both_changes_nothing(self):
+        payload = self._remembered_test_then_typed("TEST")                 # 就是记住的那本
+        self.assertEqual((payload.get("book"), self.chosen), (None, []))
+        payload = self._remembered_test_then_typed("TES")                  # 两本都含：不唯一，不换
+        self.assertEqual((payload.get("book"), self.chosen), (None, []))
+
+    def test_with_one_book_in_the_period_the_company_line_is_just_the_name(self):
+        """同期只有一本（含跨年几本，`same_period` 回 None）：第一行、汇总照旧只写公司名，不添账套名。"""
+        self.same_books = None
+        with patch("frappe.db.get_value", return_value="Pearnly"):
+            self.assertEqual(line_flow.company_line("CO-1"), "Pearnly")
+        self.same_books = {"subject": "year:2025-12-21", "chosen": "K1",
+                           "options": [{"code": "K1", "name": "TEST", "short": "TEST"},
+                                       {"code": "K2", "name": "TEST2", "short": "TEST2"}]}
+        with patch("frappe.db.get_value", return_value="Pearnly"):
+            self.assertEqual(line_flow.company_line("CO-1"), "Pearnly · TEST")        # 没给：按记住的
+            self.assertEqual(line_flow.company_line("CO-1", "K2"), "Pearnly · TEST2")
 
     def test_more_than_twelve_books_are_found_by_typing_not_cut(self):
         many = [{"code": f"K{i}", "name": f"69BOOK{i:02d}", "short": f"69BOOK{i:02d}"} for i in range(1, 15)]

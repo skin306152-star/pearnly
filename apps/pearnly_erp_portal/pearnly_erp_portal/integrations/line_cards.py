@@ -233,7 +233,8 @@ def _card(doc, result, totals, shown, save=True) -> dict:
     if _chosen_party(doc):
         flagged -= {"party_tax", "party_branch"}
     body = [
-        _kv(_("Company"), _company(doc)["name"]),
+        # 同期挂不止一本时带写进的那本（按票面日期那一期，12-19；同上传前那几问一个出处）
+        _kv(_("Company"), line_flow.company_line(doc.company, day=result.get("doc_date")) if doc.company else _company(doc)["name"]),
         _kv(_("Transaction type"), head),
         _kv(_("Documents"), "1"),
         *([_kv(_("Warehouse"), warehouse)] if warehouse else []),

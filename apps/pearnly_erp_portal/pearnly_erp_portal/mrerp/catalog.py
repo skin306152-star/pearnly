@@ -218,7 +218,6 @@ def pick(company, day, wanted=None) -> dict:
     - 同期两本 → 这家公司这个会计年度选过就用选的（Express 同一个选择与记忆：`express.choices` 的 ``account_set``），没选过
       ``SEVERAL_BOOKS`` 带 ``options`` 与 ``subject``（选一次后记在同一处）；
     - ``wanted``（CC 对话 / 代录定了的那本账套键）：就用这家名单里的那一本；不在名单里 → ``NO_BOOK``；空串 → 对话账套未定。"""
-    from pearnly_core.express_rules.targets import account_match
     from pearnly_erp_portal.express import choices, conversation, target
 
     every = books_of(company)
@@ -228,8 +227,7 @@ def pick(company, day, wanted=None) -> dict:
             return {"book": None, "reason": conversation.LEDGER_NEEDED, "options": [], "subject": ""}
         book = next((item for item in every if item["key"] == wanted), None)
         return {"book": book, "reason": "" if book else express_contracts.NO_BOOK, "options": [], "subject": ""}
-    found = account_match.for_day(every, str(day or "")[:10],
-                                  lambda item: (item.get("period_start"), item.get("period_end"), item.get("next_end")))
+    found = _for_day(every, day)
     if not found:
         return {"book": None, "reason": express_contracts.NO_BOOK, "options": [], "subject": ""}
     if len(found) == 1:
@@ -241,6 +239,18 @@ def pick(company, day, wanted=None) -> dict:
         return {"book": book, "reason": "", "options": [], "subject": subject}
     return {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "subject": subject,
             "options": [{"code": item["key"], "name": item["label"]} for item in found]}
+
+
+def _for_day(every, day) -> list:
+    from pearnly_core.express_rules.targets import account_match
+
+    return account_match.for_day(every, str(day or "")[:10],
+                                 lambda item: (item.get("period_start"), item.get("period_end"), item.get("next_end")))
+
+
+def day_books(company, day) -> list:
+    """这一天按日期挑得出的几本（同 :func:`pick` 的候选，不看选过哪本）：同期挂几本时都列出来。"""
+    return _for_day(books_of(company), day)
 
 
 def current(company, day) -> dict | None:
