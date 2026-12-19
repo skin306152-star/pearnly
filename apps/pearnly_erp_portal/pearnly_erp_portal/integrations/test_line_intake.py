@@ -1454,6 +1454,8 @@ class LineItems(Base):
         self.begin("LI-1")
         self.tap("a=erp_item&v=all_new&n=LI-1")
         self.assertIn("Choose the warehouse", self.replies[-1][-1]["text"])
+        # 第一行是描述句（12-19 真机：仓库题第一行没有描述句；同物料那一步），第二行「对方 · 单号」
+        self.assertEqual(self.replies[-1][-1]["text"].split("\n")[0], frappe._("choice.why.erp_location_in"))
         self.assertNotIn("negallow", self.lines("LI-1")[0])
         self.assertEqual([args for args in self.express_items if args[1] == "negallow"], [])
 

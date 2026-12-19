@@ -335,6 +335,15 @@ def _ask(doc) -> str:
                        _("choice.scope.customer") if doc.direction == "sales" else _("choice.scope.supplier")))
 
 
+# 仓库题的描述句（为什么问 + 请做什么，同各题的 ``choice.why.*``，12-19）：采购问入哪个仓、销售问从哪个仓出。LINE 这一步与
+# CC 开始前卡片 / 代录卡上收单记录自己的仓库题（`express.operator.intake_items`）同一句
+WAREHOUSE_WHY = {"purchase": "choice.why.erp_location_in", "sales": "choice.why.erp_location_out"}
+
+
+def warehouse_why(direction) -> str:
+    return WAREHOUSE_WHY["sales" if direction == "sales" else "purchase"]
+
+
 def _moved(direction, new=False) -> str:
     if direction == "purchase":
         return _("erp.line.items.allNewIn") if new == "all" else _("erp.line.items.newIn")
@@ -410,8 +419,10 @@ def _question(doc, asking) -> dict | None:
     if step == "warehouse":
         options = _warehouses(doc.company)
         # 第二行照打字找实际认的字段（`line_flow.find("warehouse")`：仓库名、编号、Express 仓库码）
+        # 第一行描述句，第二行「对方 · 单号」（同物料那一步，12-19 真机：仓库题第一行没有描述句）
         text = pick.ask(_("Choose the warehouse"), _("Type the warehouse name or code to find it"),
-                        [label for _key, label in options], note=_title(doc, result))
+                        [label for _key, label in options],
+                        note="\n".join((_(warehouse_why(doc.direction)), _title(doc, result))))
         if not pick.listable(len(options)):
             return _message(text, [], name)
         asking["offered"] = [key for key, _label_text in options]

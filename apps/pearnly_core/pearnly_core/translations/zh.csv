@@ -977,6 +977,8 @@ This customer,此客户
 This device cannot receive notifications.,此设备无法接收通知。
 This document,本单
 This document has already been recorded: {0},该单据已录入：{0}
+This document has items to issue from stock. Select the warehouse to issue them from.,此单有要出库的物料，请选择出库的仓库。
+This document has items to receive into stock. Select the warehouse to receive them into.,此单有要入库的物料，请选择入库的仓库。
 This document has {0} items to select,这张票有 {0} 项需要选择
 This document only,仅此张
 This expense line has no account yet. Select the account to post it to.,这一行费用还没有对应的科目，请选择记入的科目。
@@ -1188,6 +1190,8 @@ choice.why.detail,票面明细与合计对不上，请选择只记金额或不�
 choice.why.erp_intake,ERP 里没有与票面品名对应的物料，请选择对应物料、新建或只记账。
 choice.why.erp_item,账套里没有与票面品名对应的物料，请选择对应物料或新建。
 choice.why.erp_item_expense,账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。
+choice.why.erp_location_in,此单有要入库的物料，请选择入库的仓库。
+choice.why.erp_location_out,此单有要出库的物料，请选择出库的仓库。
 choice.why.item,账套里没有与票面品名对应的物料，请选择对应物料或新建。
 choice.why.item_expense,账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。
 choice.why.location,此账套有多个仓库，请选择这一行物料的仓库。

@@ -162,6 +162,14 @@ class Precheck(Base):
         self.assertEqual((line["kind"], line["subject"], line["label"], line["search"], line["value"]),
                          ("item", "erp-intake:LI-1:0", "Paper A4", "own_products", ""))  # 物料题不预选（12-16 必须点一次）
         self.assertEqual((place["kind"], place["subject"], place["value"]), ("location", "erp-intake:LI-1:warehouse", ""))
+        # 描述句（12-19，卡左上角 / LINE 第一行）：仓按方向问入哪个仓；票面判出了付款方式的不说「票面没有写明…」；物料题照旧
+        self.assertEqual(place["context"], {"why": "choice.why.erp_location_in"})
+        self.assertNotIn("context", payment)
+        self.assertEqual(line["context"]["why"], "choice.why.erp_intake")
+        with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
+            pay, *_rest, out = operator.intake_items("CO-1", sale, {"buyer_name": "Big C"})
+        self.assertEqual((pay["context"], out["context"]),
+                         ({"why": "choice.why.payment"}, {"why": "choice.why.erp_location_out"}))
         decided = self.doc(lines=[{"decided": True, "item_type": "goods", "product": "P-1"}], warehouse="WH-1", is_paid=0)
         face = {**json.loads(decided.result), "doc_date": "2026-10-02", "due_date": "2026-11-01"}  # 票面赊购 30 天
         items = operator.intake_items("CO-1", decided, face)
@@ -275,6 +283,7 @@ class Precheck(Base):
             self.assertEqual(check["state"], "check")
             vat = next(item for item in check["items"] if item["kind"] == "vat")
             self.assertEqual((vat["value"], vat["source"], vat["subject"]), ("claim", "history", "purchase|0105551000001"))
+            self.assertEqual(vat["context"]["why"], "choice.why.vat")  # 描述句同共用写账规则的 vat 题（12-19）
             with patch("pearnly_erp_portal.express.choices.chosen", return_value="expense"):
                 self.assertEqual(operator._intake_precheck("CO-1", "I:LI-1")["precheck"]["state"], "waiting")
 

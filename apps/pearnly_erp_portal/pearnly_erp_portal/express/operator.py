@@ -543,7 +543,8 @@ def _slip_item(company, doc, result) -> list:
     return [{"kind": choices.SLIP_VAT, "subject": choices.slip_subject(result), "direction": "purchase",
              "label": result.get("supplier_name") or result.get("doc_no") or doc.name,
              "value": suggested or recognition.VAT_EXPENSE, "source": card.HISTORY if suggested else card.RULE,
-             "options": [{"code": recognition.VAT_CLAIM}, {"code": recognition.VAT_EXPENSE}]}]
+             "options": [{"code": recognition.VAT_CLAIM}, {"code": recognition.VAT_EXPENSE}],
+             "context": {"why": "choice.why.vat"}}]  # 描述句：与共用写账规则的 ``vat`` 题同一句（12-19）
 
 
 def _intake_picked(company, row) -> dict:
@@ -709,7 +710,9 @@ def intake_items(company, doc, result) -> list:
         + [{"code": UNPAID, "name": _("Unpaid")}]
     items = [{"kind": "payment", "subject": payment_subject(doc.direction, result), "label": label, "value": value,
               "source": card.REMEMBERED if kept else card.RULE if value else "", "direction": doc.direction,
-              "options": [{**row, "note": _(why)} if why and row["code"] == value else row for row in methods]}]
+              "options": [{**row, "note": _(why)} if why and row["code"] == value else row for row in methods],
+              # 描述句（12-19，同 Cowork 付款题）：只在票面没判出付款方式时说「票面没有写明…」；按票面判出了预选的那句不成立，不带
+              **({} if value else {"context": {"why": "choice.why.payment"}})}]
     lines = result.get("lines") or []
     open_lines = [(index, line) for index, line in enumerate(chosen.get("lines") or []) if line and not line.get("decided")]
     if open_lines:
@@ -749,6 +752,7 @@ def intake_items(company, doc, result) -> list:
                  for line in chosen.get("lines") or [])
     if moving and not chosen.get("warehouse"):
         from pearnly_core.write_precheck import preselect
+        from pearnly_erp_portal.integrations import line_items as intake_lines
 
         places = warehouses.names_of(company, include_inactive=False)
         options = [{"code": place, "name": frappe.db.get_value("ERP Warehouse", place, "warehouse_name") or place}  # loop-query: 这家公司的几个仓
@@ -757,7 +761,8 @@ def intake_items(company, doc, result) -> list:
         only = options[0]["code"] if len(options) == 1 else ""
         main, source, _note = preselect.propose({"kind": "location", "subject": "*", "current": only, "options": options})
         items.append({"kind": "location", "subject": f"{subject}:warehouse", "label": _("Warehouse"), "value": main,
-                      "source": source, "direction": doc.direction, "options": options})
+                      "source": source, "direction": doc.direction, "options": options,
+                      "context": {"why": intake_lines.warehouse_why(doc.direction)}})  # 描述句：同 LINE 仓库那一步（12-19）
     return items
 
 
