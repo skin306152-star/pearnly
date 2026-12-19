@@ -7,7 +7,7 @@
 // 提交 → resolve 结果不明的、task_answer_many 交回其余（空答案 = 重试），站点交回队列后出 user.custom_tool_result {answered: true}；
 // 同一轮后到的单并进来时服务端换一张新卡、旧卡收成 {merged: true}（不画）。答过的收成一行，可展开看当时的单（只读）。
 
-import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
+import { type ToolCallMessagePartComponent, useAuiState } from "@assistant-ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { guide, op, steps } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
@@ -21,6 +21,23 @@ import { cardPhase, type ChooseInput, docTitle, operatorActions, reasonText, res
 /** 这张卡的单（旧服务端一张一张：就是 input 自己）。 */
 export function roundDocs(input: ChooseInput): RoundDoc[] {
   return input.docs?.length ? input.docs : [input];
+}
+
+/** 同一任务里排在这张后面、还有这几张单之一的补问卡（编号）：重交以后这张又停下，服务端按新停下的时刻出了新一轮的卡，
+ *  前一轮那张的编号按第一次停下的时刻、重交后已算不回来，收不了口（12-19 cowork.cc.operator.rehand：「开始」时两张补问卡都在等答）。
+ *  页面按它让位，同「已并入」。 */
+export function laterRound(messages: readonly { content: readonly unknown[] }[], toolCallId: string, task: string, docIds: readonly string[]): boolean {
+  let seen = false;
+  for (const message of messages) {
+    for (const raw of message.content) {
+      const part = raw as { type?: string; toolName?: string; toolCallId?: string; args?: unknown };
+      if (part.type !== "tool-call" || part.toolName !== "operator_choose") continue;
+      if (part.toolCallId === toolCallId) { seen = true; continue; }
+      const input = (part.args ?? {}) as ChooseInput;
+      if (seen && input.task === task && roundDocs(input).some((doc) => docIds.includes(doc.doc_id))) return true;
+    }
+  }
+  return false;
 }
 
 const isUnknown = (doc: RoundDoc) => !!doc.result_unknown || doc.reason === RESULT_UNKNOWN;
@@ -60,6 +77,8 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const asking = phase === "ask";
   const action = useCardAction(props.toolCallId);
   const docs = useMemo(() => roundDocs(input), [input]);
+  const docKey = docs.map((doc) => doc.doc_id).join(",");
+  const superseded = useAuiState((s) => asking && laterRound(s.thread.messages, props.toolCallId, String(input.task ?? ""), docKey.split(",")));
   const unknown = useMemo(() => docs.filter(isUnknown), [docs]);
   const others = useMemo(() => docs.filter((doc) => !isUnknown(doc)), [docs]);
   const [items, setItems] = useState<AskItem[] | null>(null);
@@ -89,7 +108,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const retried = others.filter((doc) => !covered.has(doc.doc_id));
   const title = docs.length > 1 ? op.docCount(docs.length) : single;
 
-  if (resultOf<{ merged: boolean }>(props.result)?.merged) return null;  // 同一轮后到的单并进了新卡：这张不画
+  if (resultOf<{ merged: boolean }>(props.result)?.merged || superseded) return null;  // 同一轮后到的单并进了新卡 / 重交后又停下出了新一轮：这张不画
   if (!asking) {
     // 答过 / 失效 / 已取消：一行（答过写所选，刷新后没有本页的所选时写「继续」= 已交回接着录），展开看这几张单
     const answer = phase === "answered" ? (sent ? answeredLine(sent) : "") || op.resume

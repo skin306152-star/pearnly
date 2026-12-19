@@ -577,7 +577,7 @@ import "cc-test-setup";
 import assert from "node:assert/strict";
 import { docAnswers, itemQuestion, itemsOfNeeded, kindName } from "@/components/tool-uis/ask-shared";
 import { docTitle, optionLabel } from "@/components/tool-uis/operator-words";
-import { roundDocs, unknownQuestion } from "@/components/tool-uis/operator-choose";
+import { laterRound, roundDocs, unknownQuestion } from "@/components/tool-uis/operator-choose";
 import { docsToStart } from "@/components/tool-uis/operator-start";
 import { op } from "@/i18n";
 
@@ -635,6 +635,14 @@ const docs2 = [{ doc_id: "A", group: "sales" }, { doc_id: "B", group: "sales" }]
 const checks = [{ doc_id: "A", state: "written", docnum: "IV69/00753" }, { doc_id: "B", state: "ready" }] as any;
 assert.deepEqual(docsToStart(docs2, checks), ["B"]);
 assert.deepEqual(docsToStart(docs2, checks, new Set(["A"])), ["A", "B"]);
+// 12-19：重交后又停下，服务端出了新一轮补问卡、前一轮那张收不了口：页面让位（同一任务、后面那张有同一张单才算）
+const choose = (id: string, task: string, docs: string[]) => ({ type: "tool-call", toolName: "operator_choose", toolCallId: id,
+  args: { task, company: "CO", doc_id: docs[0], docs: docs.map((doc_id) => ({ doc_id })) } });
+const thread = [{ content: [choose("r1", "T1", ["A"]), { type: "text", text: "x" }] }, { content: [choose("r2", "T1", ["A", "B"]), choose("r3", "T2", ["C"])] }];
+assert.equal(laterRound(thread, "r1", "T1", ["A"]), true);    // 后面那张也有 A：前一张让位
+assert.equal(laterRound(thread, "r2", "T1", ["A", "B"]), false); // 最新那张照问
+assert.equal(laterRound(thread, "r1", "T2", ["A"]), false);   // 别的任务的不算
+assert.equal(laterRound([{ content: [choose("r3", "T2", ["C"]), choose("r1", "T2", ["D"])] }], "r3", "T2", ["C"]), false); // 单不重叠不算
 console.log("HARNESS OK");
 """
 
