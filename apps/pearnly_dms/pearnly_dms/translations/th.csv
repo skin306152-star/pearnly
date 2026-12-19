@@ -115,6 +115,8 @@ Create customer data,จัดทำข้อมูลลูกค้า
 Credit/debit card,บัตรเครดิต/เดบิต
 Custom 1–30,กำหนดเอง 1–30
 Customer,ลูกค้า
+Customer already in DMS; existing data kept.,DMS มีลูกค้ารายนี้อยู่แล้ว ใช้ข้อมูลเดิม
+Customer already in DMS; existing data kept. Type menu for other tasks.,DMS มีลูกค้ารายนี้อยู่แล้ว ใช้ข้อมูลเดิม พิมพ์ เมนู เพื่อทำรายการอื่น
 Customer data,จัดทำข้อมูลลูกค้า
 Customer data differs,พบข้อมูลลูกค้าที่ต่างกัน
 Customer data matches,ข้อมูลลูกค้าตรงกัน
@@ -560,6 +562,8 @@ dms.card.TXT_DONE_SAVED,บันทึกข้อมูลลูกค้า�
 dms.card.TXT_EDIT_ENTRY,กรุณากด «แก้ไข» เพื่อตรวจสอบและแก้ไขข้อมูลลูกค้าในหน้าแก้ไข
 dms.card.TXT_EDIT_SENT,แก้ไขข้อมูลแล้ว
 dms.card.TXT_EDIT_UNAVAILABLE,ยังเปิดหน้าแก้ไขไม่ได้ กรุณาลงใหม่อีกครั้งครับ
+dms.card.TXT_EXISTS_DONE,DMS มีลูกค้ารายนี้อยู่แล้ว ใช้ข้อมูลเดิม พิมพ์ เมนู เพื่อทำรายการอื่น
+dms.card.TXT_EXISTS_KEEP,DMS มีลูกค้ารายนี้อยู่แล้ว ใช้ข้อมูลเดิม
 dms.card.TXT_EXPIRED,รายการนี้หมดอายุแล้ว กรุณาเริ่มใหม่อีกครั้ง
 dms.card.TXT_ID_CHECKSUM,อ่านเลขบัตรประชาชนได้ครบ 13 หลัก แต่หลักตรวจสอบไม่ผ่าน กรุณาตรวจสอบเลขบนบัตรอีกครั้ง แล้วถ่ายใหม่ให้เห็นเลขบัตรชัดเจน
 dms.card.TXT_INTRO,ถ่ายรูปบัตรประชาชนของลูกค้าเพื่อเริ่มบันทึกลูกค้าใหม่
