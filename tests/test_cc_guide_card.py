@@ -355,6 +355,9 @@ class PeekTests(unittest.TestCase):
         self.assertIn("if (!peek || !questions[at]?.drives) return;", card)
         self.assertIn("const given = guideAnswersOf(live, resultFrom(questions, states));", card)
         self.assertIn("if (seq !== peeking.current.seq) return;", card)   # 晚到的旧回包不换上
+        # 换卡按内容认：调用方每次渲染都新建同内容的卡对象，按对象比会在重画时把补出的依赖题打回原卡
+        self.assertIn("const cardKey = JSON.stringify(card);", card)
+        self.assertIn("if (base !== cardKey) {", card)
         self.assertIn("busy={!!busy || judging}", card)                    # 重判在途不让交（交了也是按旧卡）
         self.assertIn("onSubmit([...guideAnswersOf(live, result), ...decided]);", card)
         ask = read("components/tool-uis/ask-card.tsx")

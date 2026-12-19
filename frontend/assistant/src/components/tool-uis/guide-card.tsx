@@ -273,9 +273,12 @@ export const GuideCardBody: FC<{
 }> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit }) => {
   // 卡上此刻的题：一开始是服务端出的卡，点了源题按重判换成新的整张（同一张卡、同一个版本，答案按题的键接回，`carryStates`）
   const [live, setLive] = useState(card);
-  const [base, setBase] = useState(card);
-  if (base !== card) {
-    setBase(card);
+  // 按卡的内容认「服务端换了卡」：调用方每次渲染都会新建同样内容的卡对象（`guideCardOf`），按对象比会在对话来新消息、
+  // 忙闲切换时把重判补出的题打回原卡、丢掉依赖题的答
+  const cardKey = JSON.stringify(card);
+  const [base, setBase] = useState(cardKey);
+  if (base !== cardKey) {
+    setBase(cardKey);
     setLive(card);
   }
   const questions = useMemo(() => askQuestionsOf(live, company), [live, company]);
