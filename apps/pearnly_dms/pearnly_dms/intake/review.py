@@ -76,11 +76,40 @@ def reopen(binding, line_user_id, payload, result, *, reply_token="", expected=N
         return False
     from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
     endpoint = resolve_dms_endpoint(binding["user_id"], payload.get("endpoint_id"))
+    existing = result.get("error_code") == "ERR_DMS_CUSTOMER_EXISTS"
     updated, card = build(binding["user_id"], payload,
         result["response_body"]["customer_conflict"], has_admin=draft.has_admin_creds(endpoint),
-        existing=result.get("error_code") == "ERR_DMS_CUSTOMER_EXISTS")
+        existing=existing)
     if not store.replace_session_snapshot(line_user_id, current, "reviewing", updated):
         return False
+    if existing and not updated.get("field_diffs"):
+        keep_existing(binding, line_user_id, updated, reply_token)
+        return True
     out.push_or_reply_text(line_user_id, friendly(result["error_code"], lang=i18n.line_lang()), reply_token)
     out.send(line_user_id, card)
     return True
+
+
+def keep_existing(binding, line_user_id, payload, reply_token=""):
+    """保存时才发现 DMS 已有此客户、资料逐项一致：不出卡，一句话后按「ใช้ข้อมูลเดิม」往下走（用户 2026-12-19）。
+
+    零写入，后续与点「ใช้ข้อมูลเดิม」同一个调用（`intake.flow` 的 `ACT_KEEP`）：订车模式接着开订车逐问，
+    只建档模式收尾。DMS 主档快照往下传，不用本次识别的值。"""
+    from pearnly_dms.menu import menu_flow
+
+    mode = str(payload.get("mode") or "")
+    if mode != menu_flow.MODE_CUSTOMER:
+        out.push_or_reply_text(line_user_id, cards.TXT_EXISTS_KEEP, reply_token)
+        reply_token = ""
+    menu_flow.after_customer_saved(
+        binding,
+        line_user_id,
+        endpoint_id=str(payload.get("endpoint_id") or ""),
+        customer_id=str(payload.get("customer_id") or ""),
+        draft=payload.get("master_draft") or payload.get("draft") or {},
+        mode=mode,
+        same_data=True,
+        summary=payload.get("master_summary") or payload.get("summary"),
+        reply_token=reply_token,
+        done_text=cards.TXT_EXISTS_DONE,
+    )
