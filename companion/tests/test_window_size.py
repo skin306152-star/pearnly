@@ -52,6 +52,6 @@ def test_windows_use_the_one_definition():
                and any(isinstance(arg, ast.Constant) and isinstance(arg.value, int) for arg in node.args)]
     assert literal == []
     source = (SRC / "gui_tomo.py").read_text(encoding="utf-8")
-    assert "_place_default(self, window_size.SITE_DEFAULT)" in source
+    assert "_place_default(self, window_size.SITE_DEFAULT, parent.frameGeometry()" in source   # 子窗口跟打开它的窗口同一块屏幕
     assert "_place_default(self, window_size.MAIN_DEFAULT)" in source
     assert "_fit_restored(self)" in source
