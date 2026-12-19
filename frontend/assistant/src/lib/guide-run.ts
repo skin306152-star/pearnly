@@ -259,11 +259,13 @@ export const waitsOnPerson = (view: GuideView | null) =>
 export const retryInsteadOfWrite = (view: GuideView) =>
   isDocReview(view.review) && !view.review.ready && (view.review.waiting ?? []).length > 0;
 
-/** 再取的次数上限：识别中（多页文件读十来分钟）、复核里等读账套、等人处理、结果卡在等电脑读账套（读回；账套被独占时服务端
- *  自己再读几轮，12-16）都按长的那档；其余（逐张写入的结果）按 WAIT_TRIES。 */
+/** 再取的次数上限：识别中（多页文件读十来分钟）、复核里等读账套、等人处理、结果卡在等（读回、逐张写入）都按长的那档；
+ *  其余按 WAIT_TRIES。 */
 export const waitTries = (view: GuideView | null) =>
   !!view?.uploads?.wait || (isDocReview(view?.review) && (!!view.review.wait || waitsOnPerson(view))) ||
-    (!!view?.result?.wait && !isDocResult(view.result)) ? READING_TRIES : WAIT_TRIES;
+    // 逐张写入的结果也按长档（12-19 真机：电脑排队、开着 Express 时一张要几分钟才回结论，原来取 12 次约 4 分钟就停，停下的那张
+    // 卡上一直是「录入中」，服务端早已转人工）。每多一张有了结论次数照旧重算
+    !!view?.result?.wait ? READING_TRIES : WAIT_TRIES;
 
 /** 一开始停在哪一题：有退回的停在第一道退回的题，否则第一道。 */
 export function firstPosition(questions: readonly GuideQuestion[], returned: GuideReturned | undefined): number {
