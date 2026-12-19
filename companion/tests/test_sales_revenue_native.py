@@ -178,7 +178,7 @@ def _journal(rows, items, modes, groups):
 
 def test_a_service_line_the_person_did_not_choose_is_not_created(book):
     """12-18「非库存行对不上改出题」（载荷 26）：带了「同名那件」却已没有这件、或人选的码不在了 → 整单停 SERVICE_ITEM_NOT_FOUND，
-    不按票面品名新建服务品、什么都不写；选了已有的按码写（票面品名写成主档名）；选了新建照旧建。"""
+    不按票面品名新建服务品、什么都不写；选了已有的按码写（非库存品照旧写票面品名，12-19）；选了新建照旧建。"""
     def stmas_count():
         return len(_rows(book, "STMAS"))
 
@@ -191,7 +191,7 @@ def test_a_service_line_the_person_did_not_choose_is_not_created(book):
     res = _sell(book, _sale([{**_service(), "name": "ค่าติดตั้ง แอร์ 2 เครื่อง", "item_choice": "code", "code": "SRV01"}],
                             payload_version=26))
     assert res.ok, res.error
-    assert [(r["STKCOD"].strip(), r["STKDES"].strip()) for r in _rows(book, "STCRD", DOCNUM=res.docnum)] == [("SRV01", "ค่าติดตั้ง")]
+    assert [(r["STKCOD"].strip(), r["STKDES"].strip()) for r in _rows(book, "STCRD", DOCNUM=res.docnum)] == [("SRV01", "ค่าติดตั้ง แอร์ 2 เครื่อง")]
     assert stmas_count() == before
     res = _sell(book, _sale([{**_service(), "name": "ค่าบริการพิเศษ", "item_choice": "new"}], payload_version=26))
     assert res.ok, res.error

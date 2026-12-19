@@ -61,11 +61,11 @@ def _by_code(account_dir, table, stkcod: str):
     return stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", [stkcod])
 
 
-_MASTER_FIELDS = ("STKDES", "QUCOD", *(field for pair in _PACKS for field in pair))
+_MASTER_FIELDS = ("STKDES", "STKTYP", "QUCOD", *(field for pair in _PACKS for field in pair))
 
 
 def _master(account_dir, stkcod: str) -> Optional[dict]:
-    """这件存货主档上的品名（``STKDES``）、库存单位与包装单位 / 系数。记录式写入期间（``shared_write.recording``）盘上没有时看本单待追加的新品
+    """这件存货主档上的品名（``STKDES``）、类型（``STKTYP``）、库存单位与包装单位 / 系数。记录式写入期间（``shared_write.recording``）盘上没有时看本单待追加的新品
     （旧写法新行已落盘，读得到）。"""
     from . import shared_write as W
 

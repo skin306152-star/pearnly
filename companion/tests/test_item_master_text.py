@@ -50,7 +50,11 @@ class ItemMasterText(unittest.TestCase):
 
     def test_the_name_comes_from_the_master(self):
         self.assertEqual(self.localize("ICE01", "น้ำแข็ง ยูนิตก้อน", "ถุง")["STKDES"], "น้ำแข็งยูนิต")
-        self.assertEqual(self.localize("SRV01", "ค่าบริการติดตั้ง 3 จุด", "ครั้ง")["STKDES"], "ค่าบริการ")
+
+    def test_a_non_stock_item_keeps_the_document_text(self):
+        """非库存品（服务 / 科目码品）照旧写票面：会计把通用物料当科目篮子用时每行写具体东西（12-19 158 本回放：采购 3 型 54.5%、
+        销售 4 型 51.7% 是主档名）。"""
+        self.assertEqual(self.localize("SRV01", "ค่าบริการติดตั้ง 3 จุด", "ครั้ง")["STKDES"], "ค่าบริการติดตั้ง 3 จุด")
 
     def test_a_unit_of_the_item_is_kept(self):
         row = self.localize("ICE01", "x", "ลัง")
