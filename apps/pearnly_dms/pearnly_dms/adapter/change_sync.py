@@ -95,6 +95,12 @@ STALL_REFRESH_SECONDS = 3600
 
 #: 补读单个客户时的读取上限。
 RECORD_LIMITS = SnapshotLimits(max_seconds=15)
+#: 客户编号往后探读（12-19，用户「要全要快要新」）：使用记录不点名的新客户（订车单里顺手建的、导入的……
+#: 12-19 生产 5 位就是这样一整天没进来）也要白天带进来。DMS 客户内部编号自增，所以每轮只看
+#: 「已知最大编号之后」的几个：读到完整客户档就写回、接着往后，连续读不到这么多个就停（编号可能因
+#: 插入失败跳号）；每轮最多读进这么多位，其余下一轮接着读。只在白天后台那一轮做，不在操作员路径上。
+PROBE_MISSES = 3
+PROBE_MAX = 5
 
 #: 模块 → (归属的整组数据集, 是否支持按记录补读)。
 #: 只登记**我们缓存里有的**表（覆盖度实测见任务记录），别的模块与我们无关。
@@ -264,6 +270,7 @@ def _pull(endpoint, *, client, state, expected_scope, background=False):
     actor = state.get("actor") or SERVICE_ACTOR
     next_index = 0
     unreadable_run = 0
+    unreachable = False
 
     for index, (module, dataset, per_record) in enumerate(order):
         if time.monotonic() - started > PULL_SECONDS or usage.requests >= PULL_REQUESTS:
@@ -279,6 +286,7 @@ def _pull(endpoint, *, client, state, expected_scope, background=False):
                 # 连不上（或任何别的错误）：整轮停手，下一轮从它重来。
                 logger.warning("[dms changes] 使用记录读不到，本轮停止（模块 %s）：%s", module, exc)
                 next_index = (start + index) % len(MODULES)
+                unreachable = True
                 break
             # 内容读不懂：只跳过这一个模块，其余照常；记下从何时起读不懂（跨轮保留）。
             logger.warning("[dms changes] 使用记录读不懂，跳过这个模块（模块 %s）：%s", module, exc)
@@ -306,9 +314,61 @@ def _pull(endpoint, *, client, state, expected_scope, background=False):
 
     incoming = {**state, "version": VERSION, "modules": modules,
                 "next_index": max(0, next_index), "checked_at": time.time()}
+    if background and not unreachable:   # 连不上就别再白等几个读取超时
+        probe = _probe_new_customers(endpoint, client=client, state=state,
+                                     expected_scope=expected_scope, started=started)
+        if probe is not None:
+            incoming["customer_probe"] = probe
     store.merge_change_state(endpoint, incoming, base=state, expected_scope=expected_scope)
     if background:
         _fallback_refresh(endpoint, modules, actor=actor)
+
+
+def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
+    """读「已知最大客户编号」之后的几个客户档，读到的写回本地。返回新的探读位置（存进水位那一行）。
+
+    读到 = 一份带客户代码的完整客户档；读不到、读不懂、读取出错一律只算「这个编号没有」，不写任何东西，
+    所以返回形状认错最多晚一轮、不会写错。时间用的是这一轮剩下的预算（`PULL_SECONDS`）。
+    本地还没有客户快照（刚绑定、首次全量没读完）就不探：没有起点。"""
+    probe = dict(state.get("customer_probe") or {})
+    start = int(probe.get("next") or 0)
+    if start <= 0:
+        try:
+            top = store.customer_max_id(endpoint)
+        except Exception:
+            logger.warning("[dms changes] 本地客户最大编号读不到，这一轮不探读")
+            return None
+        if not top:
+            return None
+        start = top + 1
+    following, cid, found, misses = start, start, 0, 0
+    while found < PROBE_MAX and misses < PROBE_MISSES:
+        if time.monotonic() - started > PULL_SECONDS:
+            break
+        fields = _probe_read(client, cid)
+        if fields is None:
+            misses += 1
+        else:
+            try:
+                store.verified_customer(endpoint, str(cid), fields, expected_scope=expected_scope)
+            except Exception:
+                logger.warning("[dms changes] 探读到的新客户写回失败（编号 %s），下一轮再读", cid)
+                break
+            found, misses, following = found + 1, 0, cid + 1
+        cid += 1
+    if found:
+        logger.info("[dms changes] 客户编号探读：补进 %s 位（到编号 %s）", found, following - 1)
+    return {"next": following, "checked_at": time.time()}
+
+
+def _probe_read(client, cid):
+    try:
+        fields = read_customer_complete(client, str(cid), limits=RECORD_LIMITS)
+    except Exception:
+        return None
+    if not isinstance(fields, dict) or not str(fields.get("cuscode") or "").strip():
+        return None
+    return fields
 
 
 def _fallback_refresh(endpoint, modules, *, actor):
