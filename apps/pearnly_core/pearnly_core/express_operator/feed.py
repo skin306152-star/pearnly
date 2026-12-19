@@ -118,8 +118,9 @@ def _user_part(text: str) -> str:
     if not said:
         return text
     body = text[said.end():]
-    tails = list(_STEP_TAIL.finditer(body))
-    return (body[:tails[-1].start()] if tails else body).strip()
+    # 结论在前、步骤与问题在后（问题原文里也可能有「 · 词: 」）：切在结论后的第一处
+    tail = _STEP_TAIL.search(body)
+    return (body[:tail.start()] if tail else body).strip()
 
 
 def _resumable(raw) -> bool:

@@ -688,6 +688,7 @@ class DetailTests(unittest.TestCase):
         real = ("[OPERATOR_UNKNOWN_SCREEN] ai: 未能达成目标，停止操作。原因：菜单下没有这张单据。 · "
                 "form_open: screen wrong: 已打开的是 IO - ขายเงินเชื่อ-OTHER-IO 窗口")
         self.assertEqual(self.feed.reason_detail(real), "未能达成目标，停止操作。原因：菜单下没有这张单据。")
+        self.assertEqual(self.feed.reason_detail(real + " · ref: IO2400040"), "未能达成目标，停止操作。原因：菜单下没有这张单据。")
         for none in ("ai not connected · form_open: x", "ai unavailable: http 502 · line1: y", "ai gave no answer · z: q"):
             self.assertEqual(self.feed.reason_detail("[OPERATOR_UNKNOWN_SCREEN] " + none), "")
         self.assertEqual(self.feed.reason_detail("[OPERATOR_LOGIN_MISSING] no login"), "no login")
