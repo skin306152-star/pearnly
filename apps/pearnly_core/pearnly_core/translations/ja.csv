@@ -977,6 +977,8 @@ This customer,この顧客
 This device cannot receive notifications.,このデバイスでは通知を受け取れません。
 This document,この伝票
 This document has already been recorded: {0},この伝票は既に登録済みです: {0}
+This document has items to issue from stock. Select the warehouse to issue them from.,この伝票には出庫する品目があります。出庫する倉庫を選択してください。
+This document has items to receive into stock. Select the warehouse to receive them into.,この伝票には入庫する品目があります。入庫する倉庫を選択してください。
 This document has {0} items to select,この伝票で選択が必要な項目は {0} 件です
 This document only,この伝票のみ
 This expense line has no account yet. Select the account to post it to.,この経費行には勘定科目がありません。計上する科目を選択してください。
@@ -1188,6 +1190,8 @@ choice.why.detail,明細が合計と一致しません。金額のみ記帳す�
 choice.why.erp_intake,伝票の品名に一致する品目が ERP にありません。品目を選択、新規作成、または記帳のみを選んでください。
 choice.why.erp_item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。
 choice.why.erp_item_expense,伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。
+choice.why.erp_location_in,この伝票には入庫する品目があります。入庫する倉庫を選択してください。
+choice.why.erp_location_out,この伝票には出庫する品目があります。出庫する倉庫を選択してください。
 choice.why.item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。
 choice.why.item_expense,伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。
 choice.why.location,この会計データには倉庫が複数あります。この明細の倉庫を選択してください。

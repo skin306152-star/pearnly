@@ -975,6 +975,8 @@ This customer,This customer
 This device cannot receive notifications.,This device cannot receive notifications.
 This document,This document
 This document has already been recorded: {0},This document has already been recorded: {0}
+This document has items to issue from stock. Select the warehouse to issue them from.,This document has items to issue from stock. Select the warehouse to issue them from.
+This document has items to receive into stock. Select the warehouse to receive them into.,This document has items to receive into stock. Select the warehouse to receive them into.
 This document has {0} items to select,This document has {0} items to select
 This document only,This document only
 This expense line has no account yet. Select the account to post it to.,This expense line has no account yet. Select the account to post it to.
@@ -1186,6 +1188,8 @@ choice.why.detail,"The lines on the document do not add up to the total. Select 
 choice.why.erp_intake,"No item in ERP matches the name on the document. Select an item, create one, or record the amount only."
 choice.why.erp_item,No item in this account set matches the name on the document. Select an item or create one.
 choice.why.erp_item_expense,"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
+choice.why.erp_location_in,This document has items to receive into stock. Select the warehouse to receive them into.
+choice.why.erp_location_out,This document has items to issue from stock. Select the warehouse to issue them from.
 choice.why.item,No item in this account set matches the name on the document. Select an item or create one.
 choice.why.item_expense,"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
 choice.why.location,This account set has several warehouses. Select the warehouse for this line.

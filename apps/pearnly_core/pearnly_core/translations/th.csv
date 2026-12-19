@@ -977,6 +977,8 @@ This customer,ลูกค้ารายนี้
 This device cannot receive notifications.,อุปกรณ์นี้ไม่สามารถรับการแจ้งเตือนได้
 This document,เอกสารนี้
 This document has already been recorded: {0},เอกสารนี้บันทึกไว้แล้ว: {0}
+This document has items to issue from stock. Select the warehouse to issue them from.,เอกสารนี้มีสินค้าที่ต้องจ่ายออก กรุณาเลือกคลังสินค้าที่จ่ายออก
+This document has items to receive into stock. Select the warehouse to receive them into.,เอกสารนี้มีสินค้าที่ต้องรับเข้า กรุณาเลือกคลังสินค้าที่รับเข้า
 This document has {0} items to select,เอกสารนี้มี {0} รายการที่ต้องเลือก
 This document only,เฉพาะเอกสารนี้
 This expense line has no account yet. Select the account to post it to.,รายการค่าใช้จ่ายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
@@ -1188,6 +1190,8 @@ choice.why.detail,รายการในเอกสารไม่ตรง�
 choice.why.erp_intake,ไม่พบสินค้าใน ERP ที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกบัญชีอย่างเดียว
 choice.why.erp_item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
 choice.why.erp_item_expense,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
+choice.why.erp_location_in,เอกสารนี้มีสินค้าที่ต้องรับเข้า กรุณาเลือกคลังสินค้าที่รับเข้า
+choice.why.erp_location_out,เอกสารนี้มีสินค้าที่ต้องจ่ายออก กรุณาเลือกคลังสินค้าที่จ่ายออก
 choice.why.item,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
 choice.why.item_expense,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
 choice.why.location,ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้
