@@ -9,10 +9,10 @@ import { GuideCardBody, type GuideCardData, type GuideQuestion } from "@/compone
 
 // 示例数据（不是产品文案：题目、选项的字在正式页面里由服务端按本轮语言出）
 const TITLE: Record<string, { code: string; stock: string; pay: string; book: string; sheets: string }> = {
-  zh: { code: "客户编号", stock: "存货对照", pay: "付款方式", book: "账套", sheets: "张" },
+  zh: { code: "客户编号", stock: "物料对照", pay: "付款方式", book: "账套", sheets: "张" },
   th: { code: "รหัสลูกค้า", stock: "จับคู่สินค้า", pay: "วิธีชำระเงิน", book: "ชุดบัญชี", sheets: "ใบ" },
-  en: { code: "Customer Code", stock: "Stock item", pay: "Payment", book: "Account set", sheets: "docs" },
-  ja: { code: "顧客コード", stock: "在庫品目", pay: "支払方法", book: "帳簿セット", sheets: "枚" },
+  en: { code: "Customer Code", stock: "Item", pay: "Payment", book: "Account set", sheets: "docs" },
+  ja: { code: "顧客コード", stock: "品目", pay: "支払方法", book: "帳簿セット", sheets: "枚" },
 };
 const OPTIONS = [
   { code: "C-0017", name: "Customer X (สาขา-Branch A)" },

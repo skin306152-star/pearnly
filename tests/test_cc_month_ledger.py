@@ -525,7 +525,7 @@ const open = body(view);
 const shown = [...open.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map((m) => [m[1], m[2]]);
 assert.deepEqual(shown, [
   ["Account set", "ABC 69"], ["Party", "S001 Makro"], ["Expense account", "5300 Supplies"], ["Payment", "Credit"],
-  ["Tax on receipts", "Claim VAT"], ["Stock item", "P1 Paper, P2"], ["Date", "2026-09-20"], ["Document no.", "INV-p1"],
+  ["Tax on receipts", "Claim VAT"], ["Item", "P1 Paper, P2"], ["Date", "2026-09-20"], ["Document no.", "INV-p1"],
   ["Counterparty", "Makro"], ["Before VAT", "1,000.47"], ["VAT", "70.03"], ["Total", "1,070.50"],
 ]);
 assert.ok(open.indexOf("cc-proposal-detail") < open.indexOf('data-slot="cc-pending-push"'));

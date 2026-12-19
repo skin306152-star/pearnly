@@ -39,12 +39,12 @@ const partySample = (lang: string): GuideCardData => {
   };
 };
 
-// 提问重做（12-16）：题名「选择商品 / 选择客户」、题下那一行（对方 · 数量 × 单价 · 管多久）与原件、不预选、「新建」在已有档之后、没有「跳过」。
+// 提问重做（12-16）：题名「选择物料 / 选择客户」、题下那一行（对方 · 数量 × 单价 · 管多久）与原件、不预选、「新建」在已有档之后、没有「跳过」。
 // 字是服务端 `question_context.detail` / `guide.documents._translate` 的中文输出（验收用例 69SINCER IV69/11-039、拉玛 9 同税号 4 档）
 const ASK_REDO: GuideCardData = {
   questions: [
-    { key: "item", kind: "item", tier: "how", title: "选择商品", title_params: { label: "IV69/11-039 · น้ำแข็งก้อน", count: 1 }, count: 1,
-      preselected: "", detail: "Major Bowl Esplanade · 16 × 11.00 · 此客户", prompt: "账套里没有与票面品名对应的商品，请选择对应商品或新建。", original: { url: "#original", label: "原件" },
+    { key: "item", kind: "item", tier: "how", title: "选择物料", title_params: { label: "IV69/11-039 · น้ำแข็งก้อน", count: 1 }, count: 1,
+      preselected: "", detail: "Major Bowl Esplanade · 16 × 11.00 · 此客户", prompt: "账套里没有与票面品名对应的物料，请选择对应物料或新建。", original: { url: "#original", label: "原件" },
       options: [{ code: "น้ำแข็ง ก้อน", label: "004-น้ำแข็งก้อน" }, { code: "น้ำแข็งหลอดใหญ่", label: "น้ำแข็งหลอดใหญ่" }, { code: "__new__", label: "新建" }] },
     { key: "party", kind: "party", tier: "how", title: "选择客户", title_params: { label: "IV69/11-041 · มิสเตอร์ โดนัท พระราม 9", count: 1 }, count: 1,
       preselected: "", detail: "本次提交", prompt: "此税号在账套里有多个客户档案，请选择这张票对应的档案。", original: { url: "#original", label: "原件" },

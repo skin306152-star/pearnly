@@ -457,7 +457,7 @@ Issue bind code,生成绑定码
 Issuer,签发方
 Item / Description,品名/说明
 Item / description,品名 / 说明
-Item not in Express,Express 中没有此商品
+Item not in Express,Express 中没有此物料
 "JPG, PNG or PDF, up to 10 MB",JPG、PNG 或 PDF，最大 10 MB
 "Kept as evidence, not a business field",仅作留证，非业务字段
 "Kept as evidence, not a business field; only the confirmed fields are.",仅作留证，非业务字段；以确认后的字段为准
@@ -1692,7 +1692,7 @@ operator.report.reason.dialog_choice,Express 有提示框待选择
 operator.report.reason.duplicate_ref,对方单号重复
 operator.report.reason.express_restarted,Express 已重新打开
 operator.report.reason.interrupted,Express 被人操作过
-operator.report.reason.item_missing,Express 中没有此商品
+operator.report.reason.item_missing,Express 中没有此物料
 operator.report.reason.left_open,Express 里有一张未保存的单开着
 operator.report.reason.license,Express 授权名额已满
 operator.report.reason.login_failed,Express 登录失败

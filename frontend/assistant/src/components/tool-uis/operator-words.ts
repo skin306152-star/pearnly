@@ -71,7 +71,7 @@ const CODED_BY_KIND: Record<string, Record<string, () => string>> = {
   direction: { purchase: () => op.option.purchase!, expense: () => op.option.expenseDoc!, sales: () => op.option.sales! },
 };
 
-/** 一个选项的说法：新建（商品写「库存（新建）」）、记费用、现购 / 赊购、抵进项 / 记费用；已有的写编码与名称。 */
+/** 一个选项的说法：新建（物料题写「新建物料」）、记费用、现购 / 赊购、抵进项 / 记费用；已有的写编码与名称。 */
 /** 编码是内部编号、不给人看的几类（账套：book_key / 连接|键，测试机1 11-13 开始卡把它露了出来）：只写名称。 */
 const OPAQUE_CODES = new Set(["account_set", "current_book"]);
 /** 选项是写账规则里的固定值、不是主档的几类（付款方式、抵扣、口径、入账方式、怎么录……）：编码是内部值，只写名称；没名称按类翻
@@ -86,7 +86,7 @@ export const isMarkerCode = (code: string) => /^(@[a-z_]+|__[a-z_]+__)$/.test(co
 export const RECORD_CODE = "@record";
 
 /** 只有编码、没有名称时给人看的字（12-03 窗口 9 实测：引导卡「新建」显示成 `__new__`、「只记账」显示成 `@record`）：
- *  新建（物料题写「库存（新建）」）、记费用、只记账翻成人话；别的编码原样。所有卡片的选项、已定项都经它，不各写一份。 */
+ *  新建（物料题写「新建物料」）、记费用、只记账翻成人话；别的编码原样。所有卡片的选项、已定项都经它，不各写一份。 */
 export function codeText(code: string, kind = ""): string {
   if (code === NEW_CODE) return kind === "item" ? op.option.newItem! : op.option.new!;
   if (code === EXPENSE_CODE) return op.option.expense!;

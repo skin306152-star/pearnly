@@ -78,3 +78,18 @@
 | pearnly_core·choice.ask.erp_item | 选择物料（不变） | Select product (ERP) → Select item | เลือกสินค้า（不变） | 商品を選択（不变） | ERP 物料题题名（网页弹窗、CC 卡、LINE）；代码只按键引用，无调用方用英文原文 |
 
 「存货科目组」「服务或存货」不改。
+
+## 三、文案：CC 网页（frontend/assistant）「商品 / 存货」统一成「物料」
+
+用户 12-19 看过清单（~/pearnly-devtools/1219/文案清单-CC网页统一物料-1219.md）后回「可以」（主会话转达）：清单 6 条 + 组件库展示页示例 2 处 + 服务端 core `operator.report.reason.item_missing`；「免税商品写法」（exempt_mode，网页与服务端）不改。泰不变、英 item、日 品目。
+
+check-copy --report 第 1 节：
+
+| 来源·键 | 角色 | 中文 旧 → 新 | English | ไทย | 日本語 | 标记 | 登记 |
+|---|---|---|---|---|---|---|---|
+| assistant·COMPANY.kind.item | 未知 | 存货 → 物料 | Stock item → Item | สินค้าคงเหลือ | 在庫品目 → 品目 | R-ALIGN | 未登记 |
+| assistant·OPERATOR.kind.item | 未知 | 商品 → 物料 | Items | สินค้า | 商品 → 品目 | R-ALIGN | 未登记 |
+| assistant·OPERATOR.option.newItem | 未知 | 库存（新建） → 新建物料 | New stock item → New item | สินค้าคงคลัง (สร้างใหม่) | 在庫（新規作成） → 新規品目 | R-ALIGN | 未登记 |
+| assistant·OPERATOR.precheck.kind.item | 未知 | 存货 → 物料 | Stock item → Item | สินค้า | 在庫品目 → 品目 | R-ALIGN | 未登记 |
+| assistant·OPERATOR.reason.item_missing | 出错 | Express 中没有此商品 → Express 中没有此物料 | Item not in Express | ไม่มีสินค้านี้ใน Express | Express にこの商品がありません → Express にこの品目がありません | R-ALIGN | 未登记 |
+| pearnly_core·operator.report.reason.item_missing | 出错 | Express 中没有此商品 → Express 中没有此物料 | Item not in Express | ไม่มีสินค้านี้ใน Express | Express に商品がありません → Express に品目がありません | R-ALIGN | 未登记 |

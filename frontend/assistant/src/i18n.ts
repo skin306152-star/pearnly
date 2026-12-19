@@ -804,7 +804,7 @@ const COMPANY = {
     // 提议点开后的只读内容（数字会计员第 3 期，用户 10-19）：账套、日期、单号、对方、三项金额；做法的类别名用下面的 kind
     proposal: { accountSet: "Account set", date: "Date", docNo: "Document no.", party: "Counterparty", beforeVat: "Before VAT", vat: "VAT", total: "Total" },
     kind: {
-      group: "Document groups", party: "Party", party_sales: "Customer Code", party_purchase: "Supplier Code", item: "Stock item", account: "Expense account", payment: "Payment", vat: "Tax on receipts",
+      group: "Document groups", party: "Party", party_sales: "Customer Code", party_purchase: "Supplier Code", item: "Item", account: "Expense account", payment: "Payment", vat: "Tax on receipts",
       department: "Department", location: "Warehouse", receipt: "Receiving account", pos: "POS layout", income: "Income reconciliation",
       vatCheck: "VAT reconciliation", history: "Express history", posting: "Posting", current_book: "Account set in use",
       posting_history: "Posting history", mrerp_menu: "MR.ERP import menu", mrerp_default: "MR.ERP settings", operator_form: "Document menu", stock_group: "Stock account group", operator_dialog: "Express prompt", negallow: "Allow negative stock",
@@ -889,7 +889,7 @@ const COMPANY = {
     },
     proposal: { accountSet: "账套", date: "日期", docNo: "单号", party: "对方", beforeVat: "税前", vat: "税额", total: "合计" },
     kind: {
-      group: "资料分组", party: "对方档", party_sales: "客户编号", party_purchase: "供应商编号", item: "存货", account: "费用科目", payment: "付款方式", vat: "票面税额",
+      group: "资料分组", party: "对方档", party_sales: "客户编号", party_purchase: "供应商编号", item: "物料", account: "费用科目", payment: "付款方式", vat: "票面税额",
       department: "部门", location: "仓库", receipt: "收款科目", pos: "POS 版式", income: "收入对账",
       vatCheck: "增值税核对", history: "Express 历史", posting: "入账方式", current_book: "现用账套", posting_history: "入账方式历史",
       mrerp_menu: "MR.ERP 导入菜单", mrerp_default: "MR.ERP 设置", operator_form: "单据菜单", stock_group: "存货科目组", operator_dialog: "Express 提示框", negallow: "允许负库存",
@@ -1054,7 +1054,7 @@ const COMPANY = {
     },
     proposal: { accountSet: "会計データ", date: "日付", docNo: "伝票番号", party: "取引先", beforeVat: "税抜", vat: "税額", total: "合計" },
     kind: {
-      group: "資料のグループ", party: "取引先", party_sales: "顧客コード", party_purchase: "仕入先コード", item: "在庫品目", account: "費用勘定", payment: "支払方法", vat: "請求書の税額",
+      group: "資料のグループ", party: "取引先", party_sales: "顧客コード", party_purchase: "仕入先コード", item: "品目", account: "費用勘定", payment: "支払方法", vat: "請求書の税額",
       department: "部門", location: "倉庫", receipt: "入金勘定", pos: "POS 形式", income: "収益照合",
       vatCheck: "付加価値税の照合", history: "Express の履歴", posting: "計上方法", current_book: "使用中の会計データ", posting_history: "計上方法の履歴",
       mrerp_menu: "MR.ERP の取込メニュー", mrerp_default: "MR.ERP の設定", operator_form: "伝票メニュー", stock_group: "在庫勘定グループ", operator_dialog: "Express の確認画面", negallow: "マイナス在庫を許可",
@@ -1175,18 +1175,18 @@ const OPERATOR = {
       payment: "Payment", vat: "VAT rate differs from the invoice", receipt: "Receiving account", department: "Department", location: "Warehouse", other: "Other",
     } as Record<string, string>,
     option: {
-      newItem: "New stock item", new: "New", expense: "Expense", stock: "Stock", recordOnly: "Record only",
+      newItem: "New item", new: "New", expense: "Expense", stock: "Stock", recordOnly: "Record only",
       amountOnly: "Amount only", notEntered: "Skip", enter: "Post", accrual: "Accrual basis", cashBasis: "Cash basis", purchase: "Purchase", expenseDoc: "Expense", sales: "Sales",
     } as Record<string, string>,
     precheck: {
       kind: {
         account_set: "Account set", current_book: "Account set in use", direction: "Document groups", document_policy: "Post or not",
         department: "Department", location: "Warehouse", mrerp_menu: "MR.ERP import menu", mrerp_default: "MR.ERP settings", vat: "Input VAT",
-        refund: "Sales returns account", vat_registered: "VAT registered", exempt_mode: "Exempt items", item: "Stock item",
+        refund: "Sales returns account", vat_registered: "VAT registered", exempt_mode: "Exempt items", item: "Item",
         stock_group: "Stock account group", goods_posting: "Posting", service_vat: "Service input VAT", posting_kind: "Service or stock",
         payment: "Payment", receipt: "Receiving account", supplier: "Supplier", customer: "Customer", supplier_code: "Supplier Code", customer_code: "Customer Code", expense: "Expense account",
         income: "Income account", stockAccount: "Stock account",
-        cash_account: "Cash account", unit: "Unit", new_item: "New product", new_party: "New counterparty", cost_basis: "Cost of goods sold", detail: "Line items", operator_form: "Document menu", operator_dialog: "Express prompt",
+        cash_account: "Cash account", unit: "Unit", new_item: "New item", new_party: "New counterparty", cost_basis: "Cost of goods sold", detail: "Line items", operator_form: "Document menu", operator_dialog: "Express prompt",
       } as Record<string, string>,
     },
     computer: "Computer", thisComputer: "This computer", online: "Online", offline: "Offline",
@@ -1250,18 +1250,18 @@ const OPERATOR = {
     docCount: (n: number) => `${n} 张`,
     group: { purchase: "采购", sales: "销售", expense: "费用", payment: "收付款", skip: "不入账" } as Record<string, string>,
     kind: {
-      item: "商品", party: "供应商 / 客户", supplier: "供应商", customer: "客户", account: "费用科目",
+      item: "物料", party: "供应商 / 客户", supplier: "供应商", customer: "客户", account: "费用科目",
       payment: "付款方式", vat: "税率与票面不符", receipt: "收款科目", department: "部门", location: "仓库", other: "其他",
     } as Record<string, string>,
     option: {
-      newItem: "库存（新建）", new: "新建", expense: "记费用", stock: "走库存", recordOnly: "只记账",
+      newItem: "新建物料", new: "新建", expense: "记费用", stock: "走库存", recordOnly: "只记账",
       amountOnly: "只记金额", notEntered: "不入账", enter: "入账", accrual: "权责发生制", cashBasis: "收付实现制", purchase: "采购", expenseDoc: "费用", sales: "销售",
     } as Record<string, string>,
     precheck: {
       kind: {
         account_set: "账套", current_book: "现用账套", direction: "资料分组", document_policy: "是否入账",
         department: "部门", location: "仓库", mrerp_menu: "MR.ERP 导入菜单", mrerp_default: "MR.ERP 设置", vat: "进项税",
-        refund: "销货退回科目", vat_registered: "增值税登记户", exempt_mode: "免税商品写法", item: "存货",
+        refund: "销货退回科目", vat_registered: "增值税登记户", exempt_mode: "免税商品写法", item: "物料",
         stock_group: "存货科目组", goods_posting: "入账方式", service_vat: "服务品进项税", posting_kind: "服务或存货",
         payment: "付款方式", receipt: "收款科目", supplier: "供应商", customer: "客户", supplier_code: "供应商编号", customer_code: "客户编号", expense: "费用科目",
         income: "收入科目", stockAccount: "存货科目",
@@ -1294,7 +1294,7 @@ const OPERATOR = {
     column: { ref: "单号", party: "对方", total: "金额", status: "状态", number: "Express 单号", reason: "原因", time: "用时" } as Record<string, string>,
     unknownReason: "需要处理",
     reason: {
-      party_missing: "Express 中没有此对方", item_missing: "Express 中没有此商品", department_missing: "Express 中没有此部门", tax_setting_mismatch: "对方税务设置与票面不符",
+      party_missing: "Express 中没有此对方", item_missing: "Express 中没有此物料", department_missing: "Express 中没有此部门", tax_setting_mismatch: "对方税务设置与票面不符",
       period_locked: "期间已关账", period_outside: "日期不在账套期间内", negative_stock: "库存不够",
       login_failed: "Express 登录失败", login_missing: "Express 登录未设置", license: "Express 授权名额已满",
       company_mismatch: "公司与任务不符", company_pick: "请在 Express 中选择公司",
@@ -1408,22 +1408,22 @@ const OPERATOR = {
     docCount: (n: number) => `${n} 件`,
     group: { purchase: "仕入", sales: "売上", expense: "費用", payment: "入出金", skip: "記帳しない" } as Record<string, string>,
     kind: {
-      item: "商品", party: "仕入先 / 顧客", supplier: "仕入先", customer: "顧客", account: "費用勘定",
+      item: "品目", party: "仕入先 / 顧客", supplier: "仕入先", customer: "顧客", account: "費用勘定",
       payment: "支払方法", vat: "税率が請求書と一致しません", receipt: "入金勘定", department: "部門", location: "倉庫", other: "その他",
     } as Record<string, string>,
     option: {
-      newItem: "在庫（新規作成）", new: "新規作成", expense: "費用に計上", stock: "在庫に計上", recordOnly: "記帳のみ",
+      newItem: "新規品目", new: "新規作成", expense: "費用に計上", stock: "在庫に計上", recordOnly: "記帳のみ",
       amountOnly: "金額のみ", notEntered: "記帳しない", enter: "記帳する", accrual: "発生主義", cashBasis: "現金主義", purchase: "仕入", expenseDoc: "経費", sales: "売上",
     } as Record<string, string>,
     precheck: {
       kind: {
         account_set: "会計データ", current_book: "使用中の会計データ", direction: "資料のグループ", document_policy: "記帳するかどうか",
         department: "部門", location: "倉庫", mrerp_menu: "MR.ERP の取込メニュー", mrerp_default: "MR.ERP の設定", vat: "仮払付加価値税",
-        refund: "売上返品勘定", vat_registered: "付加価値税登録事業者", exempt_mode: "免税品の記帳", item: "在庫品目",
+        refund: "売上返品勘定", vat_registered: "付加価値税登録事業者", exempt_mode: "免税品の記帳", item: "品目",
         stock_group: "在庫勘定グループ", goods_posting: "計上方法", service_vat: "サービスの仮払付加価値税", posting_kind: "サービスか在庫か",
         payment: "支払方法", receipt: "入金勘定", supplier: "仕入先", customer: "顧客", supplier_code: "仕入先コード", customer_code: "顧客コード", expense: "費用勘定",
         income: "収入科目", stockAccount: "在庫勘定",
-        cash_account: "入出金勘定", unit: "単位", new_item: "新規商品", new_party: "新規取引先", cost_basis: "売上原価", detail: "明細", operator_form: "伝票メニュー", operator_dialog: "Express の確認画面",
+        cash_account: "入出金勘定", unit: "単位", new_item: "新規品目", new_party: "新規取引先", cost_basis: "売上原価", detail: "明細", operator_form: "伝票メニュー", operator_dialog: "Express の確認画面",
       } as Record<string, string>,
     },
     computer: "パソコン", thisComputer: "このパソコン", online: "オンライン", offline: "オフライン",
@@ -1452,7 +1452,7 @@ const OPERATOR = {
     column: { ref: "伝票番号", party: "取引先", total: "金額", status: "状態", number: "Express 伝票番号", reason: "理由", time: "所要時間" } as Record<string, string>,
     unknownReason: "要対応",
     reason: {
-      party_missing: "Express にこの取引先がありません", item_missing: "Express にこの商品がありません", department_missing: "Express にこの部門がありません", tax_setting_mismatch: "取引先の税設定が請求書と一致しません",
+      party_missing: "Express にこの取引先がありません", item_missing: "Express にこの品目がありません", department_missing: "Express にこの部門がありません", tax_setting_mismatch: "取引先の税設定が請求書と一致しません",
       period_locked: "期間は締め済みです", period_outside: "日付が会計データの期間外です", negative_stock: "在庫が足りません",
       login_failed: "Express にログインできません", login_missing: "Express ログインが未設定です", license: "Express のライセンス数の上限です",
       company_mismatch: "会社がタスクと一致しません", company_pick: "Express で会社を選択してください",
