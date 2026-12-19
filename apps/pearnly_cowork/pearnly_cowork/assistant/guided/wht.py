@@ -252,6 +252,7 @@ def result(ctx, draft):
 GUIDES = [
     {"id": "wht", "label_key": "guide.business.wht", "icon": "receipt", "order": 80,
      "modes": ["chat"], "ledgers": ["express_local", "express_cloud", "mrerp"],
+     "needs_company": True,  # 只认本对话公司：没选公司时菜单上不出（12-19）
      "allowed": "pearnly_cowork.assistant.guided.wht.allowed",
      "opening_key": "guide.open.wht", "source": "form", "writes": False,
      "steps": [
