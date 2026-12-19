@@ -109,6 +109,14 @@ AUX_MODULES = frozenset({"คำนำหน้านาม", "สาขาข�
 #: 那个后台任务最多翻几步目录（每步至多 `AUX_STEP_NODES` 个原生读取）；读不完就作罢，凌晨照读。
 AUX_STEPS = 10
 AUX_STEP_NODES = 50
+#: 使用记录里找不到对应模块的表（见文件头「已知边界」）：白天每隔 `UNLOGGED_EVERY` 秒看一次它们的记号
+#: （列表表看总数、单表看内容摘要），变了就重读它所在的那一组（12-19 G5）。改名之类不改总数的改动仍留给凌晨。
+UNLOGGED_TABLES = (
+    ("vehicles", ("typecardesc", "cargear", "numdayspullcarback")),
+    ("company", ("businessowner", "setcbc")),
+    ("customer_aux", ("cusbank",)),
+)
+UNLOGGED_EVERY = 600
 #: 客户模块名（总数变少 = 有人被删：标它待重读，凌晨全量按原生列表收敛）。
 CUSTOMER_MODULE = "ลูกค้า"
 
@@ -333,6 +341,9 @@ def _pull(endpoint, *, client, state, expected_scope, background=False):
                 entry["dirty_since"] = _note_dirty(endpoint, "customers", entry, time.time(), actor)
                 modules[CUSTOMER_MODULE] = entry
             incoming["customer_probe"] = probe
+        marks = _unlogged_marks(endpoint, client=client, state=state, actor=actor, started=started)
+        if marks is not None:
+            incoming["unlogged"] = marks
     store.merge_change_state(endpoint, incoming, base=state, expected_scope=expected_scope)
     if background:
         _fallback_refresh(endpoint, modules, actor=actor)
@@ -403,6 +414,38 @@ def _count_signal(client, probe, found, started, *, capped):
         out["deleted"] = True
         logger.info("[dms changes] 客户总数变少（%s → %s），客户组标待重读", last, count)
     return out
+
+
+def _unlogged_marks(endpoint, *, client, state, actor, started):
+    """每 `UNLOGGED_EVERY` 秒一次：读 `UNLOGGED_TABLES` 的记号，和上一次比，变了的表重读它那一组。
+
+    第一次只记下记号；某一组读不出记号就这一组不比（保留上一次的）。返回新的 `unlogged` 条目，不到时候返回 None。"""
+    seen = dict(state.get("unlogged") or {})
+    now = time.time()
+    if not UNLOGGED_TABLES or now - float(seen.get("checked_at") or 0) < UNLOGGED_EVERY:
+        return None
+    if time.monotonic() - started > PULL_SECONDS:
+        return None
+    from pearnly_dms.client.catalogue_reader import catalogue_marks
+
+    old = dict(seen.get("marks") or {})
+    marks = dict(old)
+    for dataset, kinds in UNLOGGED_TABLES:
+        try:
+            fresh = catalogue_marks(client, dataset, kinds)
+        except Exception:
+            logger.warning("[dms changes] %s 的表记号读不到，这一轮不比", dataset)
+            continue
+        changed = [kind for kind in kinds if kind in old and old[kind] != fresh[kind]]
+        marks.update(fresh)
+        if not changed:
+            continue
+        logger.info("[dms changes] 没有使用记录的表变了（%s），重读 %s", ", ".join(changed), dataset)
+        if dataset == "customer_aux":
+            _request_aux_refresh(endpoint)
+        else:
+            _request_refresh(endpoint, dataset, actor=actor)
+    return {"checked_at": now, "marks": marks}
 
 
 def _probe_read(client, cid):

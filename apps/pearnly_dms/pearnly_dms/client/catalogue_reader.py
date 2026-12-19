@@ -573,3 +573,29 @@ def advance_catalogues(client, state, limits=None, max_nodes=20):
     usage["seconds"] += time.monotonic() - started
     _validate(candidate, registry)
     return candidate
+
+
+def catalogue_marks(client, dataset, kinds):
+    """几张目录表各自的「变没变」记号：列表表读原生总数（`dt::<总数>`，1 个请求），单表读它那一张表单的
+    内容摘要（1 个请求）。白天同步拿它看使用记录里没有对应模块的表（12-19 G5）；读不懂就抛，调用方当作没比。"""
+    registry = _registry(dataset)
+    marks = {}
+    for kind in kinds:
+        spec = registry.get(kind)
+        if spec is None:
+            _fail("unknown catalogue table")
+        if spec.get("singleton"):
+            body = client._post_text(kind + "/form.php", {"status": "n"})
+            if not isinstance(body, str) or body.lstrip().startswith("err::"):
+                _fail("native catalogue read rejected")
+            record = _parse_form(body, spec, "singleton")
+            marks[kind] = "h:" + sha256(json.dumps(_canonical(record), sort_keys=True,
+                                                   ensure_ascii=False).encode()).hexdigest()[:16]
+        else:
+            body = client._post_text(kind + "/component/showdata.php", dict(LIST_PARAMS))
+            match = re.fullmatch(r"dt::(0|[1-9][0-9]{0,8})", str(body or "").strip())
+            if not match:
+                _fail("invalid native catalogue count")
+            marks[kind] = "n:" + match[1]
+    return marks
+
