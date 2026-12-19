@@ -111,6 +111,21 @@ def expense(row: Mapping[str, Any]) -> bool:
     return kind == EXPENSE_GROUP if kind else code[:1] == EXPENSE_GROUP
 
 
+def side_first(rows: Sequence[Mapping[str, Any]], subject: str) -> List[Mapping[str, Any]]:
+    """要人选科目时整张科目表的顺序（「其他」打开、打字查找，两产品同一份）：这一边最常用的大类在前（进项费用 5、销项收入 4；
+    收银日汇总的收款科目 ``pos|`` 是资产 1），其余照原顺序跟在后面——只排序不筛（进项也可能记资产）。有 Express 科目类型（GROUP）
+    按类型，没有按编号首位（同 :func:`expense`）。原在 ERP `express.facts.accounts_first`，12-19 挪到共用层（Cowork「其他」下拉
+    头几项是现金 / 银行）。"""
+    subject = str(subject or "")
+    group = "4" if subject.startswith("sales|") else "1" if subject.startswith("pos|") else EXPENSE_GROUP
+
+    def first(row):
+        kind = str(row.get("type") or "").strip()
+        return kind == group if kind else str(row.get("code") or "").strip()[:1] == group
+
+    return sorted(rows, key=lambda row: not first(row))
+
+
 def expense_first(rows: Sequence[Mapping[str, Any]], suggested: Iterable[str] = ()) -> List[Mapping[str, Any]]:
     """费用科目题的候选顺序（卡上只列前几个）：建议的在前，再是费用类（:func:`expense`），其余照原顺序排后（12-18 真机 A：小科目表
     整张列出、按编码排，题目叫「费用科目」，前几项却是 11-01 现金 / 银行，人点成了现金）。不删任何一项（Express 允许记到别的科目）。"""

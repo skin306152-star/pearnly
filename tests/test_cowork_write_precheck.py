@@ -753,6 +753,15 @@ class BigLists(unittest.TestCase):
         self.assertEqual(options[0], {"code": "6002", "name": "บัญชี 2", "note": "guide.why.history", "recommended": True})
         self.assertEqual(len(options), 5)
 
+    def test_search_opens_with_the_common_class_of_this_side_first(self):
+        # 12-19 真机：「其他」打开（不打字）头五项是现金 / 银行 / 应收；同 ERP，进项费用 5 字头在前，其余照原顺序在后
+        chart = [{"code": "11-01-01-00", "name": "เงินสด"}, {"code": "11-02-01-00", "name": "ลูกหนี้"},
+                 {"code": "53-05-02-00", "name": "ค่าซ่อม"}, {"code": "41-01", "name": "รายได้"}]
+        module, _calls, patcher = load(config={"reported_accounts": chart})
+        self.addCleanup(patcher.stop)
+        codes = [r["code"] for r in module.search("CO1", "h1", "accounts", "", 0, 20)["options"]]
+        self.assertEqual(codes, ["53-05-02-00", "11-01-01-00", "11-02-01-00", "41-01"])
+
     def test_search_pages_the_chart_of_the_document_account_set(self):
         config = {"reported_accounts": self.CHART, "reported_products": [{"code": "P1", "name": "LED", "kind": "stock"},
                                                                         {"code": "S1", "name": "Fee", "kind": "service"}],

@@ -586,7 +586,11 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     frappe.db.rollback()
     config = found["selected"]["config"]
     if kind == "accounts":
-        rows = config.get("reported_accounts") or []
+        from pearnly_core.write_precheck import account_suggest
+
+        # 这一边常用的大类在前（进项费用 5、销项收入 4），同 ERP（共用 `side_first`；12-19 真机：「其他」打开头五项是现金 / 银行 / 应收）
+        rows = account_suggest.side_first([row for row in config.get("reported_accounts") or [] if isinstance(row, dict)],
+                                          f"{found['direction'] or 'purchase'}|")
     elif kind == "products":
         rows = [row for row in config.get("reported_products") or []
                 if isinstance(row, dict) and str(row.get("kind") or "stock") == "stock"]
