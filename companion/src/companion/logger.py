@@ -8,8 +8,12 @@
 
 from __future__ import annotations
 
+import faulthandler
 import logging
+import os
 import sys
+import threading
+import time
 from logging.handlers import RotatingFileHandler
 
 from .config import LOG_DIR, CompanionConfig
@@ -47,7 +51,46 @@ def setup_logging(cfg: CompanionConfig | None = None) -> logging.Logger:
     )
     fh.setFormatter(fmt)
     root.addHandler(fh)
+    install_exit_traces("tray")
     return root
+
+
+# 进程不写日志就没了时留下原因（12-19 真机测试机 1：代录点发送后托盘与窗口一起没了，companion.log 没有一行报错）：
+# 原生崩溃（ctypes / Qt / 系统库里出错，Python 管不到）由 faulthandler 把各线程的堆栈写进 crash.log；没接住的 Python 异常
+# （主线程、后台线程）写进本进程的日志。只加记录，不改任何行为。
+CRASH_FILE = LOG_DIR / "crash.log"
+CRASH_MAX_BYTES = 1024 * 1024  # crash.log 超过这么大时启动先清空（只留最近的）
+_crash_stream = None  # faulthandler 要一直拿着这个文件（进程活着就不关）
+
+
+def install_exit_traces(process: str) -> None:
+    """托盘（``tray``）与窗口进程（``window``）启动时各装一次：原生崩溃写 crash.log，未捕获异常写日志。"""
+    global _crash_stream
+    log = logging.getLogger("pearnly_companion.exit")
+    if _crash_stream is None:
+        try:
+            if CRASH_FILE.exists() and CRASH_FILE.stat().st_size > CRASH_MAX_BYTES:
+                CRASH_FILE.unlink()
+            _crash_stream = open(CRASH_FILE, "a", encoding="utf-8")
+            _crash_stream.write(f"== {time.strftime('%Y-%m-%d %H:%M:%S')} {process} pid={os.getpid()} started\n")
+            _crash_stream.flush()
+            faulthandler.enable(file=_crash_stream, all_threads=True)
+        except Exception:  # noqa: BLE001 — 记不了崩溃也照常启动
+            log.exception("装不上崩溃记录")
+    previous = sys.excepthook
+
+    def on_uncaught(kind, value, trace):
+        log.critical("没接住的异常（%s 进程主线程）", process, exc_info=(kind, value, trace))
+        previous(kind, value, trace)
+
+    def on_thread(args):
+        if args.exc_type is SystemExit:
+            return
+        name = args.thread.name if args.thread is not None else "?"
+        log.error("没接住的异常（线程 %s）", name, exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = on_uncaught
+    threading.excepthook = on_thread
 
 
 WINDOW_LOG_FILE = LOG_DIR / "window.log"
@@ -62,6 +105,7 @@ def setup_window_logging() -> logging.Logger:
     fh = RotatingFileHandler(WINDOW_LOG_FILE, maxBytes=1024 * 1024, backupCount=2, encoding="utf-8")
     fh.setFormatter(logging.Formatter(_FMT))
     root.addHandler(fh)
+    install_exit_traces("window")
     return root
 
 

@@ -998,6 +998,7 @@ class TrayApp(QObject):
     def _quit(self) -> None:
         if self._quitting:
             return
+        log.info("CC 托盘退出（托盘菜单「退出」）")  # 正常退出必经这里：有这一行就不是崩溃
         self._quitting = True
         self._restart_pending = False
         activity("log_quit", lang=self.lang)
