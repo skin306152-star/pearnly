@@ -182,7 +182,7 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
     view, decision, (kind, posting_from, today) = service._choices(doc, loaded, found, posting_kind or None, fixed=fixed,
                                                                    hint=hint or None)
     if legacy is None:
-        legacy = _legacy(view, target)
+        legacy = _legacy(view, target, found["direction"] or fields.get("direction") or "")
     # 对方按推送判出的方向说（票上没声明方向的销项票，对方是买方，11-09）
     out = {**base, "party": _party(doc, {"direction": found["direction"] or fields.get("direction")}), "target": target,
            "direction": found["direction"] or "", "legacy": legacy}
@@ -367,7 +367,17 @@ def operator_check(history, posting_kind=None) -> dict:
     return document(history, posting_kind)["legacy"]
 
 
-def _legacy(view, target) -> dict:
+def _ordered(item, rows, direction) -> list:
+    """一题的候选顺序（引导卡 :func:`choice_items` 与代录原回包 :func:`_legacy` 同一处）：费用科目题建议的、费用类的排前（卡上只列前几个；
+    12-18 真机 A 小科目表前几项是现金 / 银行；12-19 真机：代录补问卡走原回包，没排，头四项仍是现金 / 银行）。"""
+    if item.get("kind") != "account" or direction == "sales" or item.get("subject") == "revenue":
+        return rows
+    from pearnly_core.write_precheck import account_suggest
+
+    return account_suggest.expense_first(rows, [row.get("code") for row in item.get("suggested") or () if isinstance(row, dict)])
+
+
+def _legacy(view, target, direction="") -> dict:
     """代录开始前预检原来的回包（:func:`operator_check` 改造前的形状，U1 / U2 的调用方不用改）。"""
     from pearnly_core.express_rules.push.choices import EXPENSE, NEW
 
@@ -379,7 +389,8 @@ def _legacy(view, target) -> dict:
     needed = []
     for item in view["needed"]:
         rows = _with_new(item, _options(item, view.get("options") or {}))  # 在 Express 新建（主会话 10-27）、记费用（11-06）
-        needed.append(card.asked(item, rows))  # 共用唯一出口（同 ERP `operator.needed_of`）：整份透传，只换选项、补预选
+        # 共用唯一出口（同 ERP `operator.needed_of`）：整份透传，只换选项（与引导卡同一套排序，`_ordered`）、补预选
+        needed.append(card.asked(item, _ordered(item, rows, direction)))
     return {"state": "choose", "needed": needed, "target": target}
 
 
@@ -520,13 +531,7 @@ def choice_items(view, fields, direction) -> list:
     shared = view.get("options") or {}
     out = []
     for item in view.get("needed") or ():
-        rows = _with_new(item, _options(item, shared))
-        if item["kind"] == "account" and direction != "sales" and item.get("subject") != "revenue":
-            # 费用科目题：建议的、费用类的排前（卡上只列前几个；12-18 真机 A 小科目表前几项是现金 / 银行）
-            from pearnly_core.write_precheck import account_suggest
-
-            rows = account_suggest.expense_first(rows, [row.get("code") for row in item.get("suggested") or ()
-                                                        if isinstance(row, dict)])
+        rows = _ordered(item, _with_new(item, _options(item, shared)), direction)
         value, source, note = _preselect(item, rows, fields, direction, shared)
         # 选项下面那行依据：科目建议按建议的来源、其余预选按分派给的依据，都是共用层四语词条（同 ERP；原来放的是建议的英文原句）
         notes = {str(row.get("code") or ""): str(_(preselect.SUGGEST_NOTES.get(str(row.get("source") or ""),
