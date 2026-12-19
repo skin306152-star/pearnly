@@ -40,6 +40,15 @@ def account(subject="purchase|0105556000001", value="", source=""):
     return {"kind": "account", "subject": subject, "label": "ABC", "value": value, "source": source, "search": "accounts"}
 
 
+class SearchOrder(unittest.TestCase):
+    def test_codes_starting_with_the_typed_text_come_first_then_codes_containing_it_then_names(self):
+        # 12-19 真机 LINE：费用科目题打「5」，前 12 条是 11-05-xx 预付 / 进项税；两产品打字查找同一处排
+        rows = [{"code": "11-05-01", "name": "x"}, {"code": "53-01", "name": "y"}, {"code": "20-01", "name": "5 star"},
+                {"code": "51-02", "name": "z"}, {"code": "21-05", "name": "w"}]
+        self.assertEqual([r["code"] for r in c.search_order(rows, "5")], ["53-01", "51-02", "11-05-01", "21-05", "20-01"])
+        self.assertEqual(c.search_order(rows, ""), rows)
+
+
 class Boundary(unittest.TestCase):
     def test_imports_no_framework_or_product_and_only_standard_library(self):
         # 契约与预选是纯函数；Frappe 只在接口层（``api`` 白名单、``products`` 读产品钩子），仍不导入任何产品
