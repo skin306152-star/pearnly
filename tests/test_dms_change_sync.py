@@ -1073,6 +1073,7 @@ class BookingQuickCreateTests(unittest.TestCase):
         with patch.object(self.sync, "_search_customer") as search:
             self.catch_up(log)
         search.assert_not_called()
+        self.assertEqual(self.store.code_reads, 0, "booking rows of its own never load the customer cache")
         self.assertEqual(self.store.verified, [])
         self.assertEqual(self.manual.requests, [], "a booking of its own never asks for a customer group read")
         entry = self.store.written[-1]["modules"]["ใบจอง"]
