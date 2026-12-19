@@ -673,15 +673,23 @@ class DetailTests(unittest.TestCase):
         task, events = self.stopped("[OPERATOR_UNKNOWN_SCREEN] " + conclusion)
         self.assertEqual(task["documents"][0]["reason"], "[OPERATOR_UNKNOWN_SCREEN] " + conclusion)
         card = next(e for e in events if e.get("name") == self.feed.CHOOSE)
-        self.assertEqual((card["input"]["reason"], card["input"]["detail"]), ("unknown_screen", conclusion))
+        # 卡上只给 AI 的结论：「ai: 」与「· 步骤: 问题」的开发诊断不上卡（12-19 真机）
+        shown = conclusion[len("ai: "):-len(" · form_open: 画面不对")]
+        self.assertEqual((card["input"]["reason"], card["input"]["detail"]), ("unknown_screen", shown))
         # 卡上照产品那一句说原因（11-16 真机 H5：卡上只有「重试」不说为什么）
         self.assertEqual(card["input"]["reason_text"], "words:[OPERATOR_UNKNOWN_SC")
         result = next(e for e in events if e["type"] == "agent.tool_result" and "_rnot_done_" in e["id"])
-        self.assertEqual(json.loads(result["content"][0]["text"])["detail"], conclusion)
+        self.assertEqual(json.loads(result["content"][0]["text"])["detail"], shown)
 
     def test_an_old_computer_s_screenshot_path_is_not_shown_and_product_codes_have_no_detail(self):
         old = "[OPERATOR_UNKNOWN_SCREEN] C:\\Users\\skin3\\AppData\\Local\\CC\\operator\\b1\\need-human.png · form_open: ai: 没打开"
         self.assertEqual(self.feed.reason_detail(old), "form_open: ai: 没打开")
+        # 12-19 真机 NLTTEST：AI 结论后面接的步骤诊断不上卡；AI 没接上 / 没给答案整段是诊断
+        real = ("[OPERATOR_UNKNOWN_SCREEN] ai: 未能达成目标，停止操作。原因：菜单下没有这张单据。 · "
+                "form_open: screen wrong: 已打开的是 IO - ขายเงินเชื่อ-OTHER-IO 窗口")
+        self.assertEqual(self.feed.reason_detail(real), "未能达成目标，停止操作。原因：菜单下没有这张单据。")
+        for none in ("ai not connected · form_open: x", "ai unavailable: http 502 · line1: y", "ai gave no answer · z: q"):
+            self.assertEqual(self.feed.reason_detail("[OPERATOR_UNKNOWN_SCREEN] " + none), "")
         self.assertEqual(self.feed.reason_detail("[OPERATOR_LOGIN_MISSING] no login"), "no login")
         for code in ("needs_choice", "push.result_unknown", ""):
             self.assertEqual(self.feed.reason_detail(code), "")

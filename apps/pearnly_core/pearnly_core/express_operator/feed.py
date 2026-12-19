@@ -100,7 +100,26 @@ def reason_detail(raw) -> str:
     found = tasks._ACK_REASON.match(text)
     if not found:
         return ""
-    return _LOCAL_PATH.sub("", text[found.end():].strip(), count=1).strip()[:DETAIL_MAX]
+    return _user_part(_LOCAL_PATH.sub("", text[found.end():].strip(), count=1).strip())[:DETAIL_MAX]
+
+
+# AI 接手后转人工的说明是「ai: <结论> · <步骤>: <固定流程的问题>」（CC 桌面版 `engine._takeover`）：卡片只给结论；步骤与问题
+# （form_open: screen wrong…）、AI 没接上 / 出错 / 没给答案（ai not connected / ai unavailable: … / ai gave no answer）是
+# 开发诊断，不给用户看（12-19 真机：整段原样上卡），卡上只剩产品那句原因
+_AI_SAID = re.compile(r"^ai:\s*")
+_AI_NONE = re.compile(r"^ai (?:not connected|gave no answer|unavailable\b)")
+_STEP_TAIL = re.compile(r"\s·\s[a-z][a-z0-9_.]*:\s", re.IGNORECASE)
+
+
+def _user_part(text: str) -> str:
+    if _AI_NONE.match(text):
+        return ""
+    said = _AI_SAID.match(text)
+    if not said:
+        return text
+    body = text[said.end():]
+    tails = list(_STEP_TAIL.finditer(body))
+    return (body[:tails[-1].start()] if tails else body).strip()
 
 
 def _resumable(raw) -> bool:
