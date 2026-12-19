@@ -105,3 +105,28 @@ def test_the_department_field_is_not_required_when_probing_a_book():
     for doc_type in ("RR", "HP", "IV", "HS"):
         form = RECIPE.form(doc_type)
         assert "แผนก" in form.values and "แผนก" not in form.required_labels()
+
+
+# ── 后台做法（12-19 真机测试机 1，CC 1.12.43：「不记部门」报 background mode has no modifier keys，停下未保存）──
+def run_background(d, **fake):
+    sim = FakeExpress(RECIPE.data, background=True, **fake)
+    site = FakeSite(sim)
+    site.draft = d
+    engine = Engine(sim, RECIPE, FakeBook(sim), helper=ComputerUseHelper(site, sleep=lambda _s: None),
+                    evidence=lambda *_a: None, sleep=lambda _s: None)
+    return engine.run(d), sim
+
+
+@pytest.mark.parametrize("doc_type", ["RR", "HP", "IV", "HS"])
+def test_in_background_mode_no_department_clears_the_book_default(doc_type):
+    """后台做法下「全选后删除」（``{HOME}+{END}{DEL}``）照样清空单据簿预填的部门：后台按键层认得全选再接着发键。"""
+    rec, sim = run_background(draft(doc_type, department_none=True), inject={"dept_default": "01"})
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"]
+    assert depcods(sim, rec["docnum"]) == {""}
+
+
+@pytest.mark.parametrize("doc_type", ["RR", "HP", "IV", "HS"])
+def test_in_background_mode_a_chosen_department_replaces_the_book_default(doc_type):
+    rec, sim = run_background(draft(doc_type, department="02"), inject={"dept_default": "01"})
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"]
+    assert depcods(sim, rec["docnum"]) == {"02"}

@@ -246,3 +246,35 @@ def test_the_status_bar_is_read_even_after_the_text_budget_is_spent_and_marked_p
     u.hung = True
     main = [w for w in Desk().windows() if w["hwnd"] == MAIN][0]
     assert main["partial"] is True and not main["texts"]
+
+
+def test_select_all_anywhere_in_a_key_run_then_the_rest_is_sent(u):
+    """「全选后删除 / 全选后输入」（12-19 真机：``{HOME}+{END}{DEL}`` 被整串拒绝）：全选换成直接选中整格，后面的键照常发；
+    前后带别的键、大小写、中间空格都认。"""
+    desk = Desk()
+    for spec, keys in (("{HOME}+{END}{DEL}", [bg_desk.VK["DEL"]]), ("{home} + {end}", []),
+                       ("{ENTER}{HOME}+{END}{BS}", [bg_desk.VK["ENTER"], bg_desk.VK["BS"]])):
+        u.calls.clear()
+        desk.sendkeys(spec)
+        assert [c for c in u.calls if c[0] == "send" and c[2] == bg_desk.EM_SETSEL], spec  # 选中整格
+        assert [c[3] for c in u.calls if c[0] == "post" and c[2] == bg_desk.WM_KEYDOWN] == keys, spec
+    u.calls.clear()
+    desk.key_combo("ctrl+a")
+    assert [c for c in u.calls if c[0] == "send" and c[2] == bg_desk.EM_SETSEL]
+
+
+def test_other_modifier_combinations_are_still_refused_and_say_which(u):
+    desk = Desk()
+    for spec in ("^a", "+{END}", "{HOME}^{END}", "%f"):
+        with pytest.raises(Refused, match="background mode has no modifier keys: '"):
+            desk.sendkeys(spec)
+    with pytest.raises(Refused, match="ctrl\\+s"):
+        desk.key_combo("ctrl+s")
+
+
+def test_a_select_all_that_does_not_arrive_hands_the_whole_rest_back(u):
+    desk = Desk()
+    u.send_ok = False
+    with pytest.raises(Hung) as hung:
+        desk.sendkeys("{HOME}+{END}{DEL}")
+    assert hung.value.rest == "{HOME}+{END}{DEL}"

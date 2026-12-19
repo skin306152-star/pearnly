@@ -77,6 +77,22 @@ def _send(hwnd, msg: int, wparam: int, lparam: int, *, ansi: bool = False) -> bo
     send = user32.SendMessageTimeoutA if ansi else user32.SendMessageTimeoutW
     return bool(send(hwnd, msg, wparam, lparam, 0x2, SEND_TIMEOUT_MS, ctypes.byref(res)))
 
+SELECT_ALL = "{HOME}+{END}"  # 前台的「全选」写法（Home，再 Shift+End）；后台换成直接选中整格
+
+
+def _select_all_at(spec: str, i: int) -> int:
+    """``spec`` 从第 ``i`` 个字起是不是「全选」（不分大小写，中间的空格不算）：是就回它占几个字，不是回 0。"""
+    j, k = i, 0
+    while j < len(spec) and k < len(SELECT_ALL):
+        if spec[j] == " " and k:
+            j += 1
+            continue
+        if spec[j].upper() != SELECT_ALL[k]:
+            return 0
+        j, k = j + 1, k + 1
+    return j - i if k == len(SELECT_ALL) else 0
+
+
 class BackgroundDesk(WindowsDesk):
     background = True  # 引擎据此告诉 AI 接手：这台只能键盘与 express_menu（鼠标动作一律被拒）
 
@@ -218,14 +234,23 @@ class BackgroundDesk(WindowsDesk):
         self.type_any(text)  # 后台做法不走剪贴板
 
     def sendkeys(self, spec: str) -> None:
-        if spec.replace(" ", "").upper() == "{HOME}+{END}":
-            self._select_all()
-            return
+        """SendKeys 子集逐键发。后台没有真的修饰键：认得的组合只有「全选」（前台的 ``{HOME}+{END}``，见
+        :data:`SELECT_ALL`），在串里任何位置都换成直接选中整格（``EM_SETSEL`` / ``CB_SETEDITSEL``），后面的键照常发——
+        「全选后删除」``{HOME}+{END}{DEL}``（不记部门，12-19 真机）、「全选后输入」都走这一条；别的 ``+`` / ``^`` / ``%``
+        组合照旧拒绝，原因里写出那一串。"""
         i = 0
         while i < len(spec):
             ch = spec[i]
+            hit = _select_all_at(spec, i)
+            if hit:
+                try:
+                    self._select_all()
+                except Hung as hung:  # 全选没送到：整串（含这一步）留给引擎恢复后重来
+                    raise Hung(str(hung), rest=spec[i:]) from None
+                i += hit
+                continue
             if ch in "+^%":
-                raise Refused("background mode has no modifier keys")
+                raise Refused(f"background mode has no modifier keys: {spec[i:i + 12]!r}")
             if ch == "{":
                 end = spec.index("}", i)
                 parts = spec[i + 1:end].split(" ")
@@ -256,8 +281,11 @@ class BackgroundDesk(WindowsDesk):
         if name == "ctrl+f4":
             self.close_form()
             return
+        if name == "ctrl+a":
+            self._select_all()  # 全选：同 ``{HOME}+{END}``（模型兜底那一路发的是组合键写法）
+            return
         if "+" in name:
-            raise Refused("background mode has no modifier keys")
+            raise Refused(f"background mode has no modifier keys: {text!r}")
         times = max(1, min(int(repeat), 100))
         # 一次发完（``{NAME n}``）：中途 Express 无响应时 ``sendkeys`` 带回还没发的那几下（``Hung.rest``）
         self.sendkeys("{%s %d}" % (name.upper(), times) if len(name) > 1 else name * times)
