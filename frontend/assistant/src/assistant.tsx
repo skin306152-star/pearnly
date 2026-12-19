@@ -514,7 +514,8 @@ function NarrowWindowBar({ window: win }: { window: ReturnType<typeof useMaximiz
     };
   }, []);
   return (
-    <div className="cc-titlebar justify-end bg-app pe-0" data-slot="cc-window-bar" {...dragHandlers(win.toggle)}>
+    // w-full：外层 SidebarProvider 是横排的 flex，不撑满时这一条只有按钮那么宽、三个按钮落在左边（12-19 真机测试机 1）
+    <div className="cc-titlebar w-full shrink-0 justify-end bg-app pe-0" data-slot="cc-window-bar" {...dragHandlers(win.toggle)}>
       <WindowButtons maximized={win.maximized} toggle={win.toggle} />
     </div>
   );
