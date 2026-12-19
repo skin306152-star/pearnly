@@ -227,6 +227,24 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
     return item
 
 
+def asked(item: Mapping[str, Any], options: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """要人选的一项 → 网页弹窗 / 代录预检回包里的一项（``needed``，Cowork 与 ERP 共用这一个出口，12-19 真机 1-6）。
+
+    产品组好的题**整份透传**：描述句与题名靠的 ``context``、同税号几个档的 ``record_subject``、``search``、``non_stock`` 以及以后
+    再加的格都原样带出，不在各入口另抄一份字段清单（12-19：ERP 只抄了 7 格，提问重做加的 ``context`` / ``record_subject`` 没带出，
+    弹窗标题退回「Express」、题名没有「品名 · 数量 × 单价」）。只换上这一项能选的全部值 ``options``，补上预选 ``current``
+    （卡片项的 ``value``；本来就带 ``current`` 的照旧），``label`` 缺省空串；没有预选时不带 ``value_label``。"""
+    out = dict(item)
+    out["label"] = str(item.get("label") or "")
+    out["options"] = list(options)
+    out["current"] = str(item.get("value") or item.get("current") or "")
+    if out["current"] and item.get("value_label"):
+        out["value_label"] = str(item["value_label"])
+    else:
+        out.pop("value_label", None)
+    return out
+
+
 def _context(raw) -> Optional[Dict[str, Any]]:
     """题目上下文（`express_rules.push.question_context`，提问重做 12-16）：哪张票、哪一行、问什么、管多久。只留已知的几格、截长。"""
     if not isinstance(raw, Mapping):
@@ -582,7 +600,7 @@ __all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "
            "EXPRESS_HISTORY", "FACE", "FREE_KINDS", "GROUPS", "HISTORY", "KINDS", "KIND_GROUPS", "MAX_ANSWERS", "MAX_DOCUMENTS",
            "KEPT_PER_DOCUMENT_KINDS", "NOT_WRITABLE", "OPEN", "PAYMENT", "PER_DOCUMENT_KINDS", "PINNED", "PROPOSED", "PROPOSED_SOURCES",
            "PURCHASE", "PrecheckError", "REMEMBERED", "RULE", "SALES", "SERVICE", "SMALL_LIST", "SOURCES", "STATES", "STOCK",
-           "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
+           "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "asked", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
            "WAIT_READING", "WAIT_REFUND", "WAIT_UNAVAILABLE", "WAIT_UPDATE", "SELF_HEALING_WAITS", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
            "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "state_of",
            "waits_by_itself", "writable"]

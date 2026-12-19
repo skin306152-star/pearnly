@@ -370,7 +370,7 @@ def _legacy(view, target) -> dict:
     needed = []
     for item in view["needed"]:
         rows = _with_new(item, _options(item, view.get("options") or {}))  # 在 Express 新建（主会话 10-27）、记费用（11-06）
-        needed.append({**item, "options": rows})
+        needed.append(card.asked(item, rows))  # 共用唯一出口（同 ERP `operator.needed_of`）：整份透传，只换选项、补预选
     return {"state": "choose", "needed": needed, "target": target}
 
 

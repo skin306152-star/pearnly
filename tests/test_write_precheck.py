@@ -503,5 +503,34 @@ class Conditional(unittest.TestCase):
             c.normalize_item({**self.LOCATION, "when": {"kind": "nope", "subject": "x", "value": "y"}})
 
 
+
+class Asked(unittest.TestCase):
+    """要人选的一项交网页弹窗 / 代录预检的出口（`contracts.asked`，Cowork 与 ERP 共用，12-19 真机 1-6）：题上的每一格都带出。"""
+
+    def test_every_field_the_question_carries_is_passed_through(self):
+        from pearnly_core.express_rules.push import question_context as q
+
+        raw = {"kind": "party", "subject": "purchase|0105556000001|00007|bangchak", "label": "BANGCHAK",
+               "record_subject": "purchase|0105556000001|00007|bangchak|doc:PI-1", "existing_only": True,
+               "options": [{"code": "B004"}, {"code": "B007"}], "a_field_added_later": {"x": 1}}
+        item, = q.with_context([raw], {"seller_name": "BANGCHAK", "doc_no": "IV-1"}, "purchase")
+        self.assertTrue(item.get("context"))
+        out = c.asked(item, [{"code": "B004", "name": "A"}])
+        # 按题自己带的字段集合比（不按一份字段清单）：只换选项、补预选
+        self.assertEqual(set(item) - set(out), set())
+        self.assertEqual({k: out[k] for k in item if k != "options"}, {k: item[k] for k in item if k != "options"})
+        self.assertEqual((out["options"], out["current"]), ([{"code": "B004", "name": "A"}], ""))
+        self.assertIsNot(out, item)
+
+    def test_current_comes_from_the_card_value_or_stays_as_given(self):
+        self.assertEqual(c.asked({"kind": "payment", "subject": "s", "value": "CASH", "value_label": "เงินสด"}, [])
+                         ["current"], "CASH")
+        self.assertEqual(c.asked({"kind": "payment", "subject": "s", "value": "CASH", "value_label": "เงินสด"}, [])
+                         ["value_label"], "เงินสด")
+        self.assertEqual(c.asked({"kind": "item", "subject": "s", "current": "P1"}, [])["current"], "P1")
+        bare = c.asked({"kind": "item", "subject": "s", "value_label": "stale"}, [])
+        self.assertEqual((bare["current"], bare["label"]), ("", ""))
+        self.assertNotIn("value_label", bare)  # 没有预选时不带预选的说法
+
 if __name__ == "__main__":
     unittest.main()

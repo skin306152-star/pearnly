@@ -207,6 +207,30 @@ class Collect(Precheck):
         again, = [entry for entry in collect(other)["items"] if entry["kind"] == "party"]  # 同税号的另一张照样要问
         self.assertEqual(again["value"], "")
 
+    def test_the_dialog_gets_every_field_the_question_carries(self):
+        """交网页弹窗 / 代录预检的「要人选的项」（`operator.legacy_needed` / `legacy_row`，单据页 Express 按钮、提交前弹窗、代录预检
+        同一个出口 `contracts.asked`）带出题上的每一格（12-19 真机 1-6：只抄了 7 格，``context`` / ``record_subject`` 丢了，弹窗标题
+        退回「Express」）。按题自己带的字段集合比，不按一份字段清单：以后题上再加格，漏了照样在这里失败。"""
+        from pearnly_erp_portal.express import operator
+
+        key, = self.computer([base.book()])
+        rows = [{"code": "B004", "name": "BANGCHAK", "tax_id": base.SUPPLIER, "branch": "00000"},
+                {"code": "B007", "name": "BANGCHAK สาขา 7", "tax_id": base.SUPPLIER, "branch": "00007"}]
+        self.masters(key, suppliers=rows)
+        found = self.collect(base.doc(items=SERVICE, party={"code": "", "name": "BANGCHAK", "tax_id": base.SUPPLIER,
+                                                            "branch": "00007"}))
+        party, = [item for item in found["items"] if item["kind"] == "party"]
+        self.assertTrue(party.get("record_subject"))
+        self.assertTrue(party.get("context", {}).get("why"))  # 描述句（弹窗标题）在题上
+        for needed in (operator.legacy_needed(found), operator.legacy_row("P:PI-1", found)["needed"]):
+            self.assertEqual([need["subject"] for need in needed], [item["subject"] for item in found["items"]])
+            for item, need in zip(found["items"], needed):
+                dropped = set(item) - set(need) - (set() if item.get("value") else {"value_label"})
+                self.assertEqual(dropped, set(), item["kind"])
+                self.assertEqual({k: need[k] for k in set(item) - {"options", "value_label"}},
+                                 {k: item[k] for k in set(item) - {"options", "value_label"}})
+                self.assertEqual(need["current"], item.get("value") or "")
+
     def test_sales_several_customers_answer_lands_on_this_document(self):
         self._several_answer_lands_on_this_document("sales")
 

@@ -1088,15 +1088,12 @@ def legacy_needed(found) -> list:
 
 
 def needed_of(item, options) -> dict:
-    """一个卡片项 → 「要人选的项」``{kind, subject, label, options, current, value_label?, search?}``。只能搜的项（物料 ``own_products``
-    等，没有选项）要带上 ``search`` 与预选的说法：11-20 线上代录 H3，丢了 ``search`` 的物料题只剩「其他」打字，交回的字服务端不认（417）。"""
-    need = {"kind": item["kind"], "subject": item["subject"], "label": item.get("label") or "", "options": options,
-            "current": item.get("value") or ""}
-    if item.get("value") and item.get("value_label"):
-        need["value_label"] = str(item["value_label"])
-    if item.get("search"):
-        need["search"] = str(item["search"])
-    return need
+    """一个卡片项 → 「要人选的项」（``{kind, subject, label, options, current, …}``）：共用层唯一出口 `write_precheck.contracts.asked`，
+    整份透传（``context`` / ``record_subject`` / ``search`` 等都带出，12-19 真机 1-6：原来这里只抄 7 格，弹窗标题退回「Express」）。
+    只能搜的项（物料 ``own_products`` 等，没有选项）的 ``search`` 与预选说法也随之带出（11-20 线上代录 H3）。"""
+    from pearnly_core.write_precheck import contracts as card
+
+    return card.asked(item, options)
 
 
 def legacy_row(doc_id, found) -> dict:
