@@ -54,7 +54,8 @@ class LineItemsTest(unittest.TestCase):
         # 推送侧（钩子 ``cowork_line_items`` → `push.application.line_items`）的替身
         side = types.SimpleNamespace(
             rows=lambda history: [{"subject": row["subject"], "label": row["label"],
-                                   **({"preselect": row["preselect"]} if row.get("preselect") else {})}
+                                   **({"preselect": row["preselect"]} if row.get("preselect") else {}),
+                                   **({"no_negallow": True} if row.get("no_negallow") else {})}
                                   for row in self.needed[history] if row["kind"] == "item" and row.get("expense")]
             + [row for row in self.needed[history] if row["kind"] == "location"],
             title=lambda history: "Shop · IV" + history,
@@ -227,6 +228,30 @@ class LineItemsTest(unittest.TestCase):
         status, done = self.tap(neg, NO)
         self.assertEqual((status, done), (self.items.DONE, None))
         self.assertEqual(self.saved[-1][1], [{"kind": "negallow", "subject": "purchase|u|cup", "value": "N", "label": "Cup"}])
+
+    def test_a_new_service_item_is_not_asked_allow_negative_stock(self):
+        """12-19 真机 B6：题上标了 ``no_negallow``（销售服务行，新建的是非库存服务品）的行选了新建，不接着问「允许负库存」，直接下一行；
+        「全部新建」也只给其余存货行问。"""
+        self.needed["H9"] = [{"kind": "item", "subject": "sales|t|install", "label": "Install", "expense": True, "no_negallow": True},
+                             {"kind": "item", "subject": "sales|t|box", "label": "Box", "expense": True}]
+        first = self.items.start(self.payload, "H9")
+        _status, row = self.tap(first, "each")
+        status, nxt = self.tap(row, "newOne")
+        self.assertEqual(self.saved[-1], ("H9", [{"kind": "item", "subject": "sales|t|install", "value": "__new__", "label": "Install"}]))
+        self.assertEqual(nxt["text"].splitlines()[-1], "2/2 · Box")  # 不问允许负库存，直接下一行
+        _status, neg = self.tap(nxt, "newOne")
+        self.assertEqual(neg["text"].splitlines(), ["Shop · IVH9", "express.item.negallow", "Box"])  # 存货行照问
+        self.items.finish(self.payload)
+        self.needed["H10"] = [{"kind": "item", "subject": "sales|u|install", "label": "Install", "expense": True, "no_negallow": True},
+                              {"kind": "item", "subject": "sales|u|cup", "label": "Cup", "expense": True}]
+        first = self.items.start(self.payload, "H10")
+        _status, neg = self.tap(first, "allNew")
+        self.assertEqual(neg["text"].splitlines(), ["Shop · IVH10", "express.item.negallow", "Cup"])
+        status, done = self.tap(neg, NO)
+        self.assertEqual((status, done), (self.items.DONE, None))
+        asked = [item["subject"] for _h, items in self.saved for item in items if item["kind"] == "negallow"]
+        self.assertNotIn("sales|t|install", asked)
+        self.assertNotIn("sales|u|install", asked)
 
     def test_one_by_one_reaches_the_warehouse_question_last(self):
         first = self.items.start(self.payload, "H4")

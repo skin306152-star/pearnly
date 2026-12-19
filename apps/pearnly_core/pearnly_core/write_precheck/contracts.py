@@ -108,7 +108,9 @@ KIND_GROUPS = {
 KINDS = frozenset(KIND_GROUPS) | {"party", "new_party", "account"}
 NEW_ITEM = "__new__"  # 存货题「新建」的值（同写账规则 `express_rules.push.choices.NEW`）
 NEGALLOW = "negallow"  # 「新建」下面那个「允许负库存」勾选（同 `express_rules.push.new_item_negallow.KIND`）
-NO_NEGALLOW = "no_negallow"  # 存货题上的标记：这一题的「新建」写不进 Express（MR.ERP、没接账本），不带上面那个勾选（12-18）
+# 存货题上的标记：这一题的「新建」不是库存品（销售服务行）或写不进 Express（MR.ERP、没接账本），不带上面那个勾选；同写账规则
+# `express_rules.push.new_item_negallow.QUESTION_FLAG`（纯契约不导入写账规则，两边相等由 tests/test_express_new_item_negallow.py 守住）
+NO_NEGALLOW = "no_negallow"
 STOCK_ACCOUNT_PREFIX = "stock:"
 # 只管这一张单的类：改了不记住
 # 引导式录入：明细对不上怎么录、出库成本、新建对方 / 新物料（建档即定）都只管这一张，不记住（覆盖表 A7、A8、A10、A11）
@@ -213,7 +215,7 @@ def normalize_item(raw: Mapping[str, Any], direction: str = "") -> Dict[str, Any
     if raw.get("search"):
         item["search"] = _text(raw.get("search"), 40)
     if raw.get(NO_NEGALLOW):
-        item[NO_NEGALLOW] = True  # 「新建」下面不带「允许负库存」勾选（写不进 Express 的：MR.ERP、没接账本，12-18）
+        item[NO_NEGALLOW] = True  # 「新建」下面不带「允许负库存」勾选（建出来不是库存品 / 写不进 Express，12-18、12-19）
     if raw.get("title_key"):
         # 题目标题的词条键（缺省按种类 ``guide.q.<kind>``）：同一种类在一张卡上问两件不同的事时产品给自己的说法（12-04：ERP 收单
         # 记录这一行记成哪个 ERP 物料 vs 账本那边这一行对应哪个物料，原来都叫「物料」）

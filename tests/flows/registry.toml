@@ -2270,6 +2270,21 @@ covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
 ]
 
 [[flow]]
+id = "cowork.intake.submit-service-new"
+title = "Cowork 录入编辑页「提交」：销售服务行对不上出物料题，选「新建」下面不出「允许负库存」（12-19 真机 B6：新建的是非库存服务品，原来出了勾选框、勾了写不进）"
+module = "scripts/flows/cowork_intake_submit_service_new.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/new_item_negallow.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-pick-account"
 title = "Cowork 录入编辑页「提交」没记账套的票（LINE / CC 传进来没定去向、老票）：当场弹「新建录入」同一个弹窗只问账套，选完这一下推出去、票上记成这份账套；连接也没记时摆 ERP 卡；刷新后同样；关掉不推（12-15 目录证据无效修复）"
 module = "scripts/flows/cowork_intake_submit_pick_account.py"

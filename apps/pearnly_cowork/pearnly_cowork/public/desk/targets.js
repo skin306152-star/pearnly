@@ -435,6 +435,8 @@
 
 	// 存货题选了「新建」时紧跟一个原生勾选框「允许负库存」（12-17 用户定：由人定；默认不勾。勾 = 写 Y，不勾 = 不写、跟账套）
 	const NEGALLOW = "negallow";
+	// 题上标了 ``no_negallow``（「新建」建的不是库存品：销售服务行，12-19 真机 B6）不出，同 CC 卡 `offersNegallow`
+	const offers_negallow = item => item.kind === "item" && !item.no_negallow;
 	function negallow_field(index) {
 		return {fieldtype: "Check", fieldname: `n${index}`, label: __("express.item.negallow"), default: 0,
 			depends_on: `eval:doc.c${index} === "${NEW_CHOICE}"`};
@@ -490,7 +492,7 @@
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
 			const fields = p.choice_dialog.fields(needed, (item, index) => [choice_field(item, index, view),
-				...(item.kind === "item" ? [negallow_field(index)] : [])]);
+				...(offers_negallow(item) ? [negallow_field(index)] : [])]);
 			let saved = false;
 			// 没有描述句的题（旧回包）兜底同多题那句「这张票有 N 项需要选择」，不再露旧词「此账套仅需选择一次」
 			const d = p.dialog(p.choice_dialog.title(needed, __("choice.manyTitle", [needed.length])), fields,
@@ -499,7 +501,7 @@
 						value: values[`c${index}`], label: item.label || ""}));
 					// 选了「新建」的存货：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 					needed.forEach((item, index) => {
-						if (item.kind === "item" && values[`c${index}`] === NEW_CHOICE) {
+						if (offers_negallow(item) && values[`c${index}`] === NEW_CHOICE) {
 							items.push({kind: NEGALLOW, subject: item.record_subject || item.subject, value: values[`n${index}`] ? "Y" : "N",
 								label: item.label || ""});
 						}

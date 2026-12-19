@@ -171,7 +171,8 @@
 	 * 都按共用排法（`pearnly_core/public/desk/choice-dialog.js`，Cowork 同一份）；这里只给每题的选项与没有上下文时的叫法（ERP 的存货叫物料）。 */
 	// 物料题选了「新建」时紧跟一个原生勾选框「允许负库存」（12-17 用户定：由人定；默认不勾。勾 = 写 Y，不勾 = 不写、跟账套）
 	const NEW_CHOICE = "__new__";
-	const offers_new = item => item.kind === "item" && (item.options || []).some(option => option.code === NEW_CHOICE);
+	// 题上标了 ``no_negallow``（「新建」建的不是库存品：销售服务行，12-19 真机 B6）不出，同 CC 卡 `offersNegallow`
+	const offers_new = item => item.kind === "item" && !item.no_negallow && (item.options || []).some(option => option.code === NEW_CHOICE);
 	const negallow_field = index => ({fieldtype: "Check", fieldname: `neg_${index}`, label: __("express.item.negallow"), default: 0,
 		depends_on: `eval:doc.pick_${index} === "${NEW_CHOICE}"`});
 	const needed_fields = (needed, direction) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction));
