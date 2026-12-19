@@ -1556,11 +1556,11 @@ Receiving account	收款科目	บัญชีรับเงิน	入金勘定
 New, as on the invoice	新建（按票面）	สร้างใหม่ตามเอกสาร	伝票どおり新規作成	cowork.choice.new
 Expense	记费用	บันทึกเป็นค่าใช้จ่าย	経費に計上	cowork.choice.expenseLine
 New items:	新物料：	สินค้าใหม่:	新しい品目：	cowork.line.items.new
-All new stock items	全部新建存货	สร้างใหม่ทั้งหมด	すべて新規在庫品	cowork.line.items.allNew
+All new items	全部新建物料	สร้างใหม่ทั้งหมด	すべて新規品目	cowork.line.items.allNew
 All as expense	全部记费用	ค่าใช้จ่ายทั้งหมด	すべて経費	cowork.line.items.allExpense
 One by one	逐项选择	เลือกทีละรายการ	1件ずつ選ぶ	cowork.line.items.each
-New stock item	新建存货	สร้างสินค้าใหม่	新規在庫品	cowork.line.items.newOne
-Existing item	选已有存货	เลือกสินค้าที่มี	既存の品目	cowork.line.items.pick
+New item	新建物料	สร้างสินค้าใหม่	新規品目	cowork.line.items.newOne
+Existing item	选已有物料	เลือกสินค้าที่มี	既存の品目	cowork.line.items.pick
 Cash purchase	现购	ซื้อเงินสด	現金仕入	cowork.choice.cash
 Credit purchase	赊购	ซื้อเงินเชื่อ	掛仕入	cowork.choice.credit
 Claim as input VAT	抵扣进项税	ใช้สิทธิ์ภาษีซื้อ	仕入税額控除する	cowork.choice.claim
@@ -2592,8 +2592,8 @@ No department matches “{0}”	没有与“{0}”匹配的部门	ไม่พ�
 Choose the account set	选择账套	เลือกชุดบัญชี	会計データを選択
 Type the company name, tax ID or account set to find it	输入公司名称、税号或账套名查找	พิมพ์ชื่อบริษัท เลขประจำตัวผู้เสียภาษี หรือชุดบัญชีเพื่อค้นหา	会社名・納税者番号・会計データ名を入力して検索
 Type the department name or code to find it	输入部门名称或编码查找	พิมพ์ชื่อหรือรหัสแผนกเพื่อค้นหา	部門名または部門コードを入力して検索
-Choose the item	选择存货	เลือกสินค้า	品目を選択
-Type the item name or code to find it	输入存货名称或编码查找	พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา	品目名またはコードを入力して検索
+Choose the item	选择物料	เลือกสินค้า	品目を選択
+Type the item name or code to find it	输入物料名称或编码查找	พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา	品目名またはコードを入力して検索
 Choose the warehouse	选择仓库	เลือกคลังสินค้า	倉庫を選択
 Type the warehouse name or code to find it	输入仓库名称或编号查找	พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา	倉庫名またはコードを入力して検索
 Found {0} warehouses. Tap the number to choose:	找到 {0} 个仓库，请点击序号选择：	พบ {0} คลังสินค้า กรุณาแตะหมายเลขเพื่อเลือก:	{0} 件の倉庫が見つかりました。番号をタップして選択してください：

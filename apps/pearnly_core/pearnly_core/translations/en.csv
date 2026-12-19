@@ -811,6 +811,7 @@ Select Columns,Select Columns
 Select account,Select account
 Select customer,Select customer
 Select department,Select department
+Select item,Select item
 Select payment method,Select payment method
 Select product,Select product
 Select product (ERP),Select product (ERP)
@@ -1166,7 +1167,7 @@ choice.ask.account,Select account
 choice.ask.customer,Select customer
 choice.ask.department,Select department
 choice.ask.erp_item,Select product (ERP)
-choice.ask.item,Select product
+choice.ask.item,Select item
 choice.ask.location,Select warehouse
 choice.ask.payment,Select payment method
 choice.ask.receipt,Select receiving account
@@ -1189,8 +1190,8 @@ choice.why.detail,"The lines on the document do not add up to the total. Select 
 choice.why.erp_intake,"No item in ERP matches the name on the document. Select an item, create one, or record the amount only."
 choice.why.erp_item,No item in this account set matches the name on the document. Select an item or create one.
 choice.why.erp_item_expense,"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
-choice.why.item,No product in this account set matches the name on the document. Select a product or create one.
-choice.why.item_expense,"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense."
+choice.why.item,No item in this account set matches the name on the document. Select an item or create one.
+choice.why.item_expense,"No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
 choice.why.location,This account set has several warehouses. Select the warehouse for this line.
 choice.why.payment,The document does not say how it was paid. Select cash or credit.
 choice.why.receipt,This payment method has no receiving account yet. Select one.

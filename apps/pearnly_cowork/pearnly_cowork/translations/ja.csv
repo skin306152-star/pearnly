@@ -114,6 +114,7 @@ All Members,事務所全員が利用可
 All as expense,すべて経費
 All labels,すべてのラベル
 All members,すべてのメンバー
+All new items,すべて新規品目
 All new stock items,すべて新規在庫品
 Allowed Users,許可ユーザー
 Allowed root folder on the PC,許可されたルートフォルダー
@@ -1155,6 +1156,7 @@ New Files,新規ファイル数
 New code,新しいコード
 New files are recognized (charged) and pushed,新しいファイルを認識（課金）して送信します
 New folder rule,ルールを作成
+New item,新規品目
 New items:,新しい品目：
 New records must start as drafts.,新しいレコードは下書きとして作成する必要があります。
 New scheduled task,定期タスクを作成
@@ -2659,10 +2661,10 @@ cowork.line.boundAt,連携日時
 cowork.line.code,連携コード
 cowork.line.expired,コードの有効期限が切れました
 cowork.line.items.allExpense,すべて経費
-cowork.line.items.allNew,すべて新規在庫品
+cowork.line.items.allNew,すべて新規品目
 cowork.line.items.each,1件ずつ選ぶ
 cowork.line.items.new,新しい品目：
-cowork.line.items.newOne,新規在庫品
+cowork.line.items.newOne,新規品目
 cowork.line.items.pick,既存の品目
 cowork.line.lineName,LINE の名前
 cowork.line.newCode,新しいコード

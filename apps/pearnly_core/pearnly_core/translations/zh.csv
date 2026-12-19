@@ -813,6 +813,7 @@ Select Columns,选择列
 Select account,选择科目
 Select customer,选择客户
 Select department,选择部门
+Select item,选择物料
 Select payment method,选择付款方式
 Select product,选择商品
 Select product (ERP),选择物料
@@ -965,7 +966,7 @@ This LINE account is not bound to this account on this site. Sign in with your p
 This Operator's Own DMS Credentials,该操作员的 DMS 凭据
 "This account has no identity binding, so it cannot change its own password; contact an admin",当前账号未绑定身份，无法自行修改密码，请联系管理员
 This account set,此账套
-This account set has several warehouses. Select the warehouse for this line.,此账套有多个仓库，请选择这一行商品的仓库。
+This account set has several warehouses. Select the warehouse for this line.,此账套有多个仓库，请选择这一行物料的仓库。
 This action is not supported on this site,本站不支持此操作
 This advisor is no longer in the current DMS list. Please select again.,该顾问已不在当前 DMS 名册中，请重新选择。
 "This app's built-in browser cannot use the camera. Open this page in Chrome or Safari, or enter the code.",应用内置的浏览器无法使用相机。请用 Chrome 或 Safari 打开本页，或手动输入编码。
@@ -1168,7 +1169,7 @@ choice.ask.account,选择科目
 choice.ask.customer,选择客户
 choice.ask.department,选择部门
 choice.ask.erp_item,选择物料
-choice.ask.item,选择商品
+choice.ask.item,选择物料
 choice.ask.location,选择仓库
 choice.ask.payment,选择付款方式
 choice.ask.receipt,选择收款科目
@@ -1191,9 +1192,9 @@ choice.why.detail,票面明细与合计对不上，请选择只记金额或不�
 choice.why.erp_intake,ERP 里没有与票面品名对应的物料，请选择对应物料、新建或只记账。
 choice.why.erp_item,账套里没有与票面品名对应的物料，请选择对应物料或新建。
 choice.why.erp_item_expense,账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。
-choice.why.item,账套里没有与票面品名对应的商品，请选择对应商品或新建。
-choice.why.item_expense,账套里没有与票面品名对应的商品，请选择对应商品、新建或记为费用。
-choice.why.location,此账套有多个仓库，请选择这一行商品的仓库。
+choice.why.item,账套里没有与票面品名对应的物料，请选择对应物料或新建。
+choice.why.item_expense,账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。
+choice.why.location,此账套有多个仓库，请选择这一行物料的仓库。
 choice.why.payment,票面没有写明付款方式，请选择现金或赊账。
 choice.why.receipt,这种收款方式还没有对应的收款科目，请选择。
 choice.why.refund,此账套还没有记过销货退回科目，请选择。

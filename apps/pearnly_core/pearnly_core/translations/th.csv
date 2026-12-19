@@ -813,6 +813,7 @@ Select Columns,เลือกคอลัมน์
 Select account,เลือกรหัสบัญชี
 Select customer,เลือกลูกค้า
 Select department,เลือกแผนก
+Select item,เลือกสินค้า
 Select payment method,เลือกวิธีชำระเงิน
 Select product,เลือกสินค้า
 Select product (ERP),เลือกสินค้า

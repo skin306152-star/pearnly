@@ -114,6 +114,7 @@ All Members,ทุกคนในสำนักงานใช้ได้
 All as expense,ค่าใช้จ่ายทั้งหมด
 All labels,ป้ายกำกับทั้งหมด
 All members,สมาชิกทั้งหมด
+All new items,สร้างใหม่ทั้งหมด
 All new stock items,สร้างใหม่ทั้งหมด
 Allowed Users,ผู้ใช้ที่ได้รับอนุญาต
 Allowed root folder on the PC,โฟลเดอร์หลักที่อนุญาต
@@ -1155,6 +1156,7 @@ New Files,จำนวนไฟล์ใหม่
 New code,สร้างรหัสใหม่
 New files are recognized (charged) and pushed,ไฟล์ใหม่จะถูกอ่าน (มีค่าบริการ) และส่งเข้าระบบ
 New folder rule,สร้างกฎ
+New item,สร้างสินค้าใหม่
 New items:,สินค้าใหม่:
 New records must start as drafts.,รายการใหม่ต้องเริ่มต้นเป็นฉบับร่าง
 New scheduled task,สร้างงานตามกำหนดเวลา

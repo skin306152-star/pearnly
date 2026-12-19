@@ -114,6 +114,7 @@ All Members,All Members
 All as expense,All as expense
 All labels,All labels
 All members,All members
+All new items,All new items
 All new stock items,All new stock items
 Allowed Users,Allowed Users
 Allowed root folder on the PC,Allowed root folder on the PC
@@ -1155,6 +1156,7 @@ New Files,New Files
 New code,New code
 New files are recognized (charged) and pushed,New files are recognized (charged) and pushed
 New folder rule,New folder rule
+New item,New item
 New items:,New items:
 New records must start as drafts.,New records must start as drafts.
 New scheduled task,New scheduled task
@@ -2659,10 +2661,10 @@ cowork.line.boundAt,Bound at
 cowork.line.code,Binding code
 cowork.line.expired,Code expired
 cowork.line.items.allExpense,All as expense
-cowork.line.items.allNew,All new stock items
+cowork.line.items.allNew,All new items
 cowork.line.items.each,One by one
 cowork.line.items.new,New items:
-cowork.line.items.newOne,New stock item
+cowork.line.items.newOne,New item
 cowork.line.items.pick,Existing item
 cowork.line.lineName,LINE name
 cowork.line.newCode,New code

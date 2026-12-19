@@ -114,6 +114,7 @@ All Members,全所可用
 All as expense,全部记费用
 All labels,全部标签
 All members,全部成员
+All new items,全部新建物料
 All new stock items,全部新建存货
 Allowed Users,授权用户
 Allowed root folder on the PC,允许读取的根目录
@@ -377,7 +378,7 @@ Choose the department,选择部门
 Choose the destination for these documents,选择单据推送目标
 Choose the inventory account group for this account set first.,请先为此账套选择存货科目组。
 Choose the inventory account group for this account set. Tap the number:,请为此账套选择存货科目组（点击序号选择）：
-Choose the item,选择存货
+Choose the item,选择物料
 Choose the payment method,选择付款方式
 Choose the receiving account of each payment method,请为每种付款方式选择收款科目
 Choose the reconciliation type.,选择对账类型。
@@ -791,7 +792,7 @@ Excess tax brought forward,上期结转的多缴税额
 Excludes VAT,不含增值税
 Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express,此账套的单据不能同时有免税行和应税行，请在 Express 中录入
 Exempt sales,免税销售额
-Existing item,选已有存货
+Existing item,选已有物料
 Expected VAT,应为税额
 Expense,记费用
 Expense (goods from now on),记费用（商品单据均记费用）
@@ -1155,6 +1156,7 @@ New Files,新文件数
 New code,重新生成绑定码
 New files are recognized (charged) and pushed,新文件将识别（扣费）并推送
 New folder rule,新建规则
+New item,新建物料
 New items:,新物料：
 New records must start as drafts.,新记录必须先保存为草稿。
 New scheduled task,新建定时任务
@@ -2210,7 +2212,7 @@ Type of income paid,所得类型
 "Type or scan, then press Enter",输入或扫码后按回车
 "Type the company name, tax ID or account set to find it",输入公司名称、税号或账套名查找
 Type the department name or code to find it,输入部门名称或编码查找
-Type the item name or code to find it,输入存货名称或编码查找
+Type the item name or code to find it,输入物料名称或编码查找
 Type the warehouse name or code to find it,输入仓库名称或编号查找
 Unbind LINE,解绑 LINE
 Unbind Pearnly Cowork LINE?,确定要解绑 Pearnly Cowork LINE 吗？
@@ -2659,11 +2661,11 @@ cowork.line.boundAt,绑定时间
 cowork.line.code,绑定码
 cowork.line.expired,绑定码已过期
 cowork.line.items.allExpense,全部记费用
-cowork.line.items.allNew,全部新建存货
+cowork.line.items.allNew,全部新建物料
 cowork.line.items.each,逐项选择
 cowork.line.items.new,新物料：
-cowork.line.items.newOne,新建存货
-cowork.line.items.pick,选已有存货
+cowork.line.items.newOne,新建物料
+cowork.line.items.pick,选已有物料
 cowork.line.lineName,LINE 名称
 cowork.line.newCode,重新生成绑定码
 cowork.line.remaining,剩余 {0}

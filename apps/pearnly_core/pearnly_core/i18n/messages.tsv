@@ -1224,7 +1224,7 @@ Choose a topic to play its video	选择一个主题播放教程视频	เลื�
 No department	不记部门	ไม่ระบุแผนก	部門なし	guide.option.department.__none__
 Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
 Connect Local Express	连接本地 Express	เชื่อมต่อ Express ในเครื่อง	ローカル Express に接続	company.connect.connectLocal
-Select product	选择商品	เลือกสินค้า	商品を選択	choice.ask.item
+Select item	选择物料	เลือกสินค้า	品目を選択	choice.ask.item
 Select product (ERP)	选择物料	เลือกสินค้า	商品を選択	choice.ask.erp_item
 Select customer	选择客户	เลือกลูกค้า	顧客を選択	choice.ask.customer
 Select supplier	选择供应商	เลือกผู้จำหน่าย	仕入先を選択	choice.ask.supplier
@@ -1242,8 +1242,8 @@ Customer	客户	ลูกค้า	顧客	choice.ctx.customer
 Supplier	供应商	ผู้จำหน่าย	仕入先	choice.ctx.supplier
 Checking page by page	正在逐页核对	กำลังตรวจสอบทีละหน้า	1 ページずつ確認中	intake.submit.checking
 Written page by page once checked	核对无误后逐页写入	ตรวจสอบถูกต้องแล้วจึงบันทึกทีละหน้า	確認後、1 ページずつ書き込みます	intake.submit.checkingNote
-No product in this account set matches the name on the document. Select a product or create one.	账套里没有与票面品名对应的商品，请选择对应商品或新建。	ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่	伝票の品名に一致する商品がありません。商品を選択するか新規作成してください。	choice.why.item
-No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.	账套里没有与票面品名对应的商品，请选择对应商品、新建或记为费用。	ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย	伝票の品名に一致する商品がありません。商品を選択、新規作成、または経費として計上してください。	choice.why.item_expense
+No item in this account set matches the name on the document. Select an item or create one.	账套里没有与票面品名对应的物料，请选择对应物料或新建。	ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่	伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。	choice.why.item
+No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.	账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。	ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย	伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。	choice.why.item_expense
 No item in this account set matches the name on the document. Select an item or create one.	账套里没有与票面品名对应的物料，请选择对应物料或新建。	ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่	伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。	choice.why.erp_item
 No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.	账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。	ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย	伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。	choice.why.erp_item_expense
 No item in ERP matches the name on the document. Select an item, create one, or record the amount only.	ERP 里没有与票面品名对应的物料，请选择对应物料、新建或只记账。	ไม่พบสินค้าใน ERP ที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกบัญชีอย่างเดียว	伝票の品名に一致する品目が ERP にありません。品目を選択、新規作成、または記帳のみを選んでください。	choice.why.erp_intake
@@ -1261,7 +1261,7 @@ This receipt shows VAT. Select whether to claim input VAT or record it as an exp
 This credit purchase has service lines. Select accrual or cash basis for service VAT.	这张赊购单有服务项目，请选择服务税按权责发生制或收付实现制。	ใบซื้อเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด	この掛仕入にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。	choice.why.service_vat
 This credit sale has service lines. Select accrual or cash basis for service VAT.	此赊销单有服务项目，请选择服务税按权责发生制或收付实现制。	ใบขายเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด	この掛売上にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。	choice.why.service_vat_sales
 The lines on the document do not add up to the total. Select record the amount only, or do not record.	票面明细与合计对不上，请选择只记金额或不入账。	รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก	明細が合計と一致しません。金額のみ記帳するか、記帳しないかを選択してください。	choice.why.detail
-This account set has several warehouses. Select the warehouse for this line.	此账套有多个仓库，请选择这一行商品的仓库。	ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้	この会計データには倉庫が複数あります。この明細の倉庫を選択してください。	choice.why.location
+This account set has several warehouses. Select the warehouse for this line.	此账套有多个仓库，请选择这一行物料的仓库。	ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้	この会計データには倉庫が複数あります。この明細の倉庫を選択してください。	choice.why.location
 This payment method has no receiving account yet. Select one.	这种收款方式还没有对应的收款科目，请选择。	วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก	この入金方法には入金勘定がありません。選択してください。	choice.why.receipt
 No sales return account has been set for this account set. Select one.	此账套还没有记过销货退回科目，请选择。	ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก	この会計データには売上返品の科目がありません。選択してください。	choice.why.refund
 This document has {0} items to select	这张票有 {0} 项需要选择	เอกสารนี้มี {0} รายการที่ต้องเลือก	この伝票で選択が必要な項目は {0} 件です	choice.manyTitle

@@ -333,9 +333,17 @@ pearnly_erp_portal:Choose the supplier	zh	选择供应商	2026-12-18	docs/work/2
 pearnly_erp_portal:Choose the warehouse	zh	选择仓库	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
 pearnly_cowork:Type the company name, tax ID or account set to find it	zh	输入公司名称、税号或账套名查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
 pearnly_cowork:Type the department name or code to find it	zh	输入部门名称或编码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
-pearnly_cowork:Type the item name or code to find it	zh	输入存货名称或编码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_cowork:Type the item name or code to find it	zh	输入物料名称或编码查找	2026-12-19	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）；12-19 用户「统一成物料」，docs/work/2026-12-19-car6-integration.md 第二节
 pearnly_erp_portal:Type the account set name or folder name to find it	zh	输入账套名称或文件夹名查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
 pearnly_erp_portal:Type the customer name, code, tax ID or phone to find it	zh	输入客户名称、编号、税号或电话查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
 pearnly_erp_portal:Type the menu name or code to find it	zh	输入菜单名称或代码查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
 pearnly_erp_portal:Type the supplier name, code, tax ID or phone to find it	zh	输入供应商名称、编号、税号或电话查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
 pearnly_erp_portal:Type the warehouse name or code to find it	zh	输入仓库名称或编号查找	2026-12-18	docs/work/2026-12-18-line-pick-prompts-评估.md（用户 12-18 经主会话同意：LINE「选一个」两行句式统一，第一行「选择 X」、第二行只列实际能搜的字段）
+pearnly_core:choice.ask.item	zh	选择物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_core:choice.why.item	zh	账套里没有与票面品名对应的物料，请选择对应物料或新建。	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_core:choice.why.item_expense	zh	账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_core:choice.why.location	zh	此账套有多个仓库，请选择这一行物料的仓库。	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_cowork:cowork.line.items.allNew	zh	全部新建物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_cowork:cowork.line.items.newOne	zh	新建物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_cowork:cowork.line.items.pick	zh	选已有物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）
+pearnly_cowork:Choose the item	zh	选择物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第二节（用户 12-19 经主会话：「统一成物料」——Cowork 的 LINE 里「商品」「存货」统一成「物料」，四语一起）

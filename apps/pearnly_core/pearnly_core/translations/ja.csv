@@ -813,6 +813,7 @@ Select Columns,列の選択
 Select account,勘定科目を選択
 Select customer,顧客を選択
 Select department,部門を選択
+Select item,品目を選択
 Select payment method,支払方法を選択
 Select product,商品を選択
 Select product (ERP),商品を選択
@@ -1168,7 +1169,7 @@ choice.ask.account,勘定科目を選択
 choice.ask.customer,顧客を選択
 choice.ask.department,部門を選択
 choice.ask.erp_item,商品を選択
-choice.ask.item,商品を選択
+choice.ask.item,品目を選択
 choice.ask.location,倉庫を選択
 choice.ask.payment,支払方法を選択
 choice.ask.receipt,入金勘定を選択
@@ -1191,8 +1192,8 @@ choice.why.detail,明細が合計と一致しません。金額のみ記帳す�
 choice.why.erp_intake,伝票の品名に一致する品目が ERP にありません。品目を選択、新規作成、または記帳のみを選んでください。
 choice.why.erp_item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。
 choice.why.erp_item_expense,伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。
-choice.why.item,伝票の品名に一致する商品がありません。商品を選択するか新規作成してください。
-choice.why.item_expense,伝票の品名に一致する商品がありません。商品を選択、新規作成、または経費として計上してください。
+choice.why.item,伝票の品名に一致する品目がありません。品目を選択するか新規作成してください。
+choice.why.item_expense,伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。
 choice.why.location,この会計データには倉庫が複数あります。この明細の倉庫を選択してください。
 choice.why.payment,伝票に支払方法の記載がありません。現金か掛けを選択してください。
 choice.why.receipt,この入金方法には入金勘定がありません。選択してください。
