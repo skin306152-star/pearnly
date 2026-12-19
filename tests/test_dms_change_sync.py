@@ -205,6 +205,8 @@ class ChangeSyncTests(unittest.TestCase):
         self.enterContext(patch.object(self.sync, "_state_release", side_effect=self.cache.release))
         self.read = Mock(return_value={"customer_id": "59", "cuscode": CODE, "people_id": ID_CARD})
         self.enterContext(patch.object(self.sync, "read_customer_complete", self.read))
+        # 没有使用记录的表的记号（G5）有自己的用例；其余用例不让它多发请求、多写键。
+        self.enterContext(patch.object(self.sync, "UNLOGGED_TABLES", ()))
         # 这些用例测的是"点不出记录就整组重读"本身，与白天/夜里无关：默认不延后（ADR-012）。
         self.defer = self.enterContext(
             patch("pearnly_dms.adapter.live_sync.defer_heavy", return_value=False))
@@ -1041,6 +1043,85 @@ class CustomerAuxTests(unittest.TestCase):
             out = self.sync.refresh_customer_aux("PRIMARY")
         self.assertEqual(out, {"ok": False})
         self.store.replace_customer_aux.assert_not_called()
+
+
+class UnloggedTableTests(unittest.TestCase):
+    """12-19 G5：使用记录里没有模块的表，隔 10 分钟看一次记号（总数 / 单表摘要），变了重读那一组。"""
+
+    baseline = ChangeSyncTests.baseline
+    catch_up = ChangeSyncTests.catch_up
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+        self.frappe.enqueue = Mock()
+        self.enterContext(patch.object(self.sync, "UNLOGGED_TABLES",
+                                       (("vehicles", ("cargear",)), ("customer_aux", ("cusbank",)))))
+        self.marks = {"vehicles": {"cargear": "n:4"}, "customer_aux": {"cusbank": "n:9"}}
+        self.enterContext(patch("pearnly_dms.client.catalogue_reader.catalogue_marks",
+                                side_effect=lambda client, dataset, kinds: dict(self.marks[dataset])))
+
+    def run_with(self, unlogged):
+        self.store.state = {**self.baseline(), **({"unlogged": unlogged} if unlogged else {})}
+        self.catch_up(FakeEventLog(), background=True)
+        return self.store.written[-1].get("unlogged")
+
+    def test_the_first_look_only_remembers(self):
+        out = self.run_with(None)
+        self.assertEqual(out["marks"], {"cargear": "n:4", "cusbank": "n:9"})
+        self.assertEqual(self.manual.requests, [])
+        self.frappe.enqueue.assert_not_called()
+
+    def test_a_changed_count_rereads_its_group(self):
+        self.run_with({"checked_at": 0, "marks": {"cargear": "n:3", "cusbank": "n:9"}})
+        self.assertEqual([r["dataset"] for r in self.manual.requests], ["vehicles"])
+        self.frappe.enqueue.assert_not_called()
+
+    def test_a_changed_customer_bank_table_queues_the_small_table_read(self):
+        self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:8"}})
+        self.assertEqual(self.manual.requests, [])
+        self.assertEqual(self.frappe.enqueue.call_args.args[0], "pearnly_dms.adapter.change_sync.refresh_customer_aux")
+
+    def test_inside_ten_minutes_nothing_is_read(self):
+        self.store.state = {**self.baseline(), "unlogged": {"checked_at": time.time(), "marks": {"cargear": "n:1"}}}
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(self.store.written[-1]["unlogged"]["marks"], {"cargear": "n:1"})
+        self.assertEqual(self.manual.requests, [])
+
+    def test_the_operator_path_never_reads_them(self):
+        self.store.state = self.baseline()
+        self.catch_up(FakeEventLog())
+        self.assertNotIn("unlogged", self.store.written[-1])
+
+    def test_an_unreadable_group_keeps_its_old_marks(self):
+        self.marks["vehicles"] = None
+        out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:3", "cusbank": "n:9"}})
+        self.assertEqual(out["marks"]["cargear"], "n:3")
+        self.assertEqual(self.manual.requests, [])
+
+
+class CatalogueMarkTests(unittest.TestCase):
+    """`catalogue_reader.catalogue_marks`：列表表 1 个请求读总数；回的不是原生总数就抛（调用方当没比）。"""
+
+    def test_a_list_table_mark_is_its_native_count(self):
+        from pearnly_dms.client.catalogue_reader import catalogue_marks
+        client = Mock()
+        client._post_text.return_value = "dt::12"
+        self.assertEqual(catalogue_marks(client, "vehicles", ("cargear",)), {"cargear": "n:12"})
+        client._post_text.assert_called_once_with("cargear/component/showdata.php",
+                                                   {"sd": "", "ftd": "1", "selcolsort": "1", "selcolsorttype": "1"})
+
+    def test_anything_else_is_not_a_mark(self):
+        from pearnly_dms.client.catalogue_reader import catalogue_marks
+        client = Mock()
+        for body in ("err::x", "<html>login</html>", "ndt::"):
+            client._post_text.return_value = body
+            with self.assertRaises(DmsClientError):
+                catalogue_marks(client, "vehicles", ("cargear",))
+
+    def test_an_unknown_table_is_refused(self):
+        from pearnly_dms.client.catalogue_reader import catalogue_marks
+        with self.assertRaises(DmsClientError):
+            catalogue_marks(Mock(), "vehicles", ("users",))
 
 if __name__ == "__main__":
     unittest.main()
