@@ -971,17 +971,25 @@ class CustomerCountSignalTests(unittest.TestCase):
         self.assertNotIn("wide", state["customer_probe"])
         self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
 
-    def test_growth_the_probe_did_not_find_widens_the_next_probe(self):
+    def test_growth_the_probe_did_not_find_scans_on_across_rounds(self):
         state = self.run_with(49)
         self.assertTrue(state["customer_probe"]["wide"])
         self.read.reset_mock()
         self.catch_up(FakeEventLog(), background=True)
-        self.assertEqual(len(self.read.call_args_list), self.sync.PROBE_MISSES_WIDE)
+        self.assertEqual(len(self.read.call_args_list), self.sync.PROBE_MISSES + self.sync.PROBE_SCAN_ROUND)
+        self.assertEqual(self.store.written[-1]["customer_probe"]["scan"], 101 + 3 + 10)
 
-    def test_a_far_new_number_is_found_by_the_widened_probe(self):
-        self.add(108)
-        self.run_with(49, wide=True)
-        self.assertEqual([cid for cid, _ in self.store.verified], ["108"])
+    def test_a_new_number_past_a_run_of_empty_ones_is_found(self):
+        """DMS-TEST 12-19：新客户 152 前面 136–151 全是空号。"""
+        self.add(118)
+        self.run_with(50, wide=True, owed=1, owed_since=time.time())   # 上一轮已多出 1 位没读到
+        self.assertEqual(self.store.verified, [], "first round scans 104–113")
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual([cid for cid, _ in self.store.verified], ["118"])
+        state = self.store.written[-1]
+        self.assertEqual(state["customer_probe"]["next"], 119)
+        self.assertNotIn("wide", state["customer_probe"])
+        self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
 
     def test_fewer_customers_marks_the_customer_group_for_the_night(self):
         self.defer.side_effect = lambda dataset: dataset == "customers"
@@ -1016,9 +1024,11 @@ class CountFollowUpTests(CustomerCountSignalTests):
         self.count.return_value = 50
         self.store.state = {**self.baseline(), "customer_probe": {"next": 101, "count": 50, "owed": 1,
                                                                  "owed_since": time.time(), "wide": True}}
+        self.dms.pop("108", None)
+        self.add(105)
         self.catch_up(FakeEventLog(), background=True)
         state = self.store.written[-1]
-        self.assertEqual([cid for cid, _ in self.store.verified], ["108"])
+        self.assertEqual([cid for cid, _ in self.store.verified], ["105"])
         self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
         self.assertNotIn("wide", state["customer_probe"])
 
@@ -1189,18 +1199,33 @@ class UnloggedTableTests(unittest.TestCase):
 class CatalogueMarkTests(unittest.TestCase):
     """`catalogue_reader.catalogue_marks`：列表表 1 个请求读总数；回的不是原生总数就抛（调用方当没比）。"""
 
-    def test_a_list_table_mark_is_its_native_count(self):
+    PAGE = ('dt::\t<div data-val="1" onclick="ctllistdata(1)"><div class="detaildata"><div><p>A</p><p>%s</p></div></div></div>'
+            '<div data-val="2" onclick="ctllistdata(2)"><div class="detaildata"><div><p>B</p><p>เกียร์ออโต้</p></div></div></div>')
+
+    def mark(self, body):
         from pearnly_dms.client.catalogue_reader import catalogue_marks
         client = Mock()
-        client._post_text.return_value = "dt::12"
-        self.assertEqual(catalogue_marks(client, "vehicles", ("cargear",)), {"cargear": "n:12"})
+        client._post_text.return_value = body
+        return catalogue_marks(client, "vehicles", ("cargear",))["cargear"], client
+
+    def test_a_list_table_mark_is_one_request_for_its_first_page(self):
+        mark, client = self.mark(self.PAGE % "ธรรมดา")
+        self.assertTrue(mark.startswith("p:2:"))
         client._post_text.assert_called_once_with("cargear/component/showdata.php",
-                                                   {"sd": "", "ftd": "1", "selcolsort": "1", "selcolsorttype": "1"})
+            {"sd": "", "ftd": "1", "selcolsort": "1", "selcolsorttype": "1", "sdtamt": "100", "sdtpage": "1"})
+
+    def test_a_rename_changes_the_mark_though_the_count_does_not(self):
+        """DMS-TEST 12-19：cargear 改名不进使用记录、总数不变。"""
+        self.assertNotEqual(self.mark(self.PAGE % "ธรรมดา")[0], self.mark(self.PAGE % "ธรรมดา แก้")[0])
+        self.assertEqual(self.mark(self.PAGE % "ธรรมดา")[0], self.mark(self.PAGE % "ธรรมดา")[0])
+
+    def test_an_empty_table_is_its_own_mark(self):
+        self.assertEqual(self.mark("ndt::")[0], "p:0")
 
     def test_anything_else_is_not_a_mark(self):
         from pearnly_dms.client.catalogue_reader import catalogue_marks
         client = Mock()
-        for body in ("err::x", "<html>login</html>", "ndt::"):
+        for body in ("err::x", "<html>login</html>"):
             client._post_text.return_value = body
             with self.assertRaises(DmsClientError):
                 catalogue_marks(client, "vehicles", ("cargear",))
