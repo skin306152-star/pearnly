@@ -443,13 +443,35 @@ def replace_customer_aux(endpoint, catalogues, *, expected_scope=None):
 
 
 def customer_max_id(endpoint):
-    """本地已知最大的客户内部编号（完整客户组 + 已核实写回的），一个都没有为 0。
+    """完整客户组里最大的客户内部编号，没有完整客户组为 0。
 
-    只给客户编号探读定起点用（`change_sync._probe_new_customers`），探读位置存下来之后不再调。"""
+    只给客户编号探读定起点用（`change_sync._probe_new_customers`），探读位置存下来之后不再调。
+    **不算补充层**：补充层里的编号（我们自己写的、使用记录点名补读的）可能比中间没读到的那几位大，
+    拿它当起点会把中间那几位跳过去（12-19：16223–16227 没进来、16228 进了补充层）。"""
     raw = frappe.db.get_value(DT, _name(scope(endpoint), "customers"), "payload")
     ids = [int(cid) for cid in (((_load_big(raw) or {}).get("customers")) or {}) if str(cid).isdigit()]
-    ids += [int(cid) for cid in overlay_customer_ids(endpoint) if str(cid).isdigit()]
     return max(ids) if ids else 0
+
+
+def probed_customer(endpoint, customer_id, fields, *, expected_scope=None):
+    """探读到的新客户只写进完整客户组，**不进补充层**。返回是否写了（完整客户组还没发布就不写）。
+
+    补充层里的编号凌晨全量会逐个直读、读不到整组作废；探读到的客户若之后在 DMS 里被删、而使用记录
+    没点名这次删除，凌晨就会一直读不成。只写完整客户组的话，凌晨按原生列表重读时它在就在、删了就自然没了。"""
+    with _cache_connection() as database:
+        key = scope(endpoint, current=True, _database=database)
+        if expected_scope is not None and key != expected_scope:
+            raise SnapshotUnavailable("ERR_DMS_SNAPSHOT_SCOPE_CHANGED")
+        name = _name(key, "customers")
+        rows = database.sql(f"SELECT payload FROM `tab{DT}` WHERE name=%s FOR UPDATE", name, as_dict=True)
+        if not rows or not rows[0].payload:
+            return False
+        cid = str(customer_id)
+        data = _load_big(rows[0].payload)
+        data["customers"][cid] = {**fields, "customer_id": cid}
+        database.sql(f"UPDATE `tab{DT}` SET payload=%s, generation=%s, modified=UTC_TIMESTAMP(6) "
+                     "WHERE name=%s", (_dump_big(data), uuid.uuid4().hex, name))
+        return True
 
 
 def forget_customer(endpoint, customer_id, *, expected_scope=None):

@@ -376,7 +376,8 @@ def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
             misses += 1
         else:
             try:
-                store.verified_customer(endpoint, str(cid), fields, expected_scope=expected_scope)
+                if not store.probed_customer(endpoint, str(cid), fields, expected_scope=expected_scope):
+                    break   # 完整客户组不在了（换了读档账号等）：不写、不前进
             except Exception:
                 logger.warning("[dms changes] 探读到的新客户写回失败（编号 %s），下一轮再读", cid)
                 break
@@ -393,23 +394,35 @@ def _count_signal(client, probe, found, started, *, capped):
     """客户总数与上一轮比：多出来的应当正好是这一轮探读进来的那几位。
 
     * 多出来的比探读到的多 → 有新编号跳得太远：下一轮放宽探读（`wide`）；这一轮读满了上限的不算（下一轮接着读）；
-    * 比「上一轮 + 探读到的」少 → 有人被删：返回 `deleted`，调用方标客户组待重读（凌晨按原生列表收敛）；
+    * 上一轮多出来没读到的记在 `owed`，这一轮读到的先抵它们（否则下一轮读到时会被当成「有人被删」）；
+      放宽读了 `PENDING_SECONDS` 仍对不上就不再放宽，标客户组待重读；
+    * 比「上一轮 + 欠着的 + 探读到的」少 → 有人被删：返回 `deleted`，调用方标客户组待重读（凌晨按原生列表收敛）；
     * 读不到总数 → 什么都不判，保留上一轮的数（下一轮再比）。"""
-    last = probe.get("count")
+    last, owed = probe.get("count"), int(probe.get("owed") or 0)
+    keep = {key: probe[key] for key in ("count", "owed", "owed_since") if probe.get(key) is not None}
     if time.monotonic() - started > PULL_SECONDS:
-        return {"count": last} if last is not None else {}
+        return keep
     try:
         count = customer_count(client, limits=RECORD_LIMITS)
     except Exception:
         logger.warning("[dms changes] 客户总数读不到，这一轮不比对")
-        return {"count": last} if last is not None else {}
+        return keep
     out = {"count": count}
     if last is None:
         return out
-    surplus = count - int(last) - found
-    if surplus > 0 and not capped:
-        out["wide"] = True
-        logger.info("[dms changes] 客户总数多出 %s 位探读没读到，下一轮放宽探读", surplus)
+    # `owed`：上一轮总数已经多出来、但还没读到的那几位（读满上限、或编号跳得远）——这一轮读到的先抵它们。
+    surplus = count - int(last) + owed - found
+    if surplus > 0:
+        since = float(probe.get("owed_since") or 0) or time.time()
+        if time.time() - since > PENDING_SECONDS:
+            # 放宽读了半小时仍对不上（编号不在已知最大之后）：不再每分钟放宽，交凌晨全量。
+            out["deleted"] = True
+            logger.info("[dms changes] 客户总数多出 %s 位一直没读到，客户组标待重读", surplus)
+            return out
+        out.update(owed=surplus, owed_since=since)
+        if not capped:
+            out["wide"] = True
+            logger.info("[dms changes] 客户总数多出 %s 位探读没读到，下一轮放宽探读", surplus)
     elif surplus < 0:
         out["deleted"] = True
         logger.info("[dms changes] 客户总数变少（%s → %s），客户组标待重读", last, count)

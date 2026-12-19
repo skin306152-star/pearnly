@@ -149,10 +149,24 @@ class CustomerAuxAndProbeTests(unittest.TestCase):
                                  {"modules": {}, "customer_probe": {"next": 110, "count": 5}})
         self.assertEqual(merged["customer_probe"]["next"], 120)
 
-    def test_the_probe_starts_after_the_highest_known_number(self):
+    def test_the_probe_starts_after_the_full_scan_not_after_an_overlay(self):
+        """审查 12-19：补充层里更大的编号不能当起点，否则中间没读到的那几位被跳过。"""
         fake_frappe.db.get_value = Mock(return_value=store._dump_big({"customers": {"98": {}, "99": {}, "x": {}}}))
-        with patch.object(store, "overlay_customer_ids", return_value=("105", "abc")):
-            self.assertEqual(store.customer_max_id("EP"), 105)
+        with patch.object(store, "overlay_customer_ids", return_value=("105",)):
+            self.assertEqual(store.customer_max_id("EP"), 99)
+
+    def test_a_probed_customer_goes_into_the_full_group_only(self):
+        name = store._name("k", "customers")
+        database = FakeCacheDatabase({name: store._dump_big({"customers": {"99": {}}})})
+        with self.connection(database):
+            self.assertTrue(store.probed_customer("EP", "100", {"cuscode": "C100"}, expected_scope="k"))
+        self.assertEqual(store._load_big(database.rows[name])["customers"]["100"],
+                         {"cuscode": "C100", "customer_id": "100"})
+        self.assertEqual(database.updates, [name], "the overlays column is never written")
+
+    def test_no_full_group_means_nothing_is_written(self):
+        with self.connection(FakeCacheDatabase({})):
+            self.assertFalse(store.probed_customer("EP", "100", {"cuscode": "C100"}))
 
 if __name__ == "__main__":
     unittest.main()
