@@ -84,6 +84,15 @@ class Identity(unittest.TestCase):
                          "name:abc co:x1:2026-01-01")
         self.assertEqual(identity.content_key({"code": "X1"}), "")
 
+    def test_drive_path_reverses_host_qualified_for_drive_shares_only(self):
+        """带主机名的本机盘路径换回盘符路径（测试站自动写守卫用，12-19）：只认盘符管理共享，别的共享 / 本机路径回空。"""
+        self.assertEqual(identity.drive_path(identity.host_qualified(r"C:\PearnlyExpress\69EXP\TEST", "acc-02")),
+                         r"c:\pearnlyexpress\69exp\test")
+        self.assertEqual(identity.drive_path(r"\\ACC-02\D$\Account\70EXP"), r"d:\account\70exp")
+        self.assertEqual(identity.drive_path(r"\\acc-02\c$\exp\..\..\windows"), r"c:\windows")
+        for path in (r"\\srv\account\70exp", r"\\srv\cc$\x", r"C:\EXP\Book", "", r"\\srv"):
+            self.assertEqual(identity.drive_path(path), "", path)
+
     def test_host_qualified_and_network_root(self):
         self.assertEqual(identity.host_qualified(r"C:\EXP\Book", "acc-02"), r"\\acc-02\c$\exp\book")
         self.assertEqual(identity.host_qualified(r"\\srv\x\y", "acc-02"), r"\\srv\x\y")

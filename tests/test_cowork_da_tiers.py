@@ -146,6 +146,21 @@ class TierTable(unittest.TestCase):
                     "c:\\pearnlyexpressx\\69acme"):
             self.assertFalse(rules.test_path_ok(key), key)
 
+    def test_the_lab_folder_is_recognised_in_the_multi_computer_key_too(self):
+        """12-18 多电脑起本机盘账套键带主机名（``\\\\<电脑>\\c$\\…``，`identity.host_qualified`）：测试站照样认本机 C 盘
+        PearnlyExpress 下的套（12-19 真机：测试机 1 的 69EXP\\TEST 只出提议 test_path）；服务器、别的共享、别的盘、跳出目录的照旧不认。"""
+        for key in ("\\\\desktop-lab1\\c$\\pearnlyexpress\\69exp\\test", "\\\\DESKTOP-LAB1\\C$\\PearnlyExpress\\70EXP\\T9NIEXCP",
+                    "//desktop-lab1/c$/pearnlyexpress/69exp/test"):
+            self.assertTrue(rules.test_path_ok(key), key)
+        for key in ("\\\\fileserver\\d$\\account\\70exp\\test",  # 服务器上的账套
+                    "\\\\fileserver\\account\\70exp\\test",  # 普通共享
+                    "\\\\desktop-lab1\\d$\\pearnlyexpress\\69exp\\test",  # 别的盘
+                    "\\\\desktop-lab1\\pearnlyexpress\\69exp\\test",  # 共享名就叫 pearnlyexpress，不是 c$
+                    "\\\\desktop-lab1\\c$\\pearnlyexpress", "\\\\desktop-lab1\\c$\\pearnlyexpress\\",  # 目录本身
+                    "\\\\desktop-lab1\\c$\\pearnlyexpress\\..\\account\\70exp",  # 跳出目录
+                    "c:\\pearnlyexpress\\..\\account\\70exp", "\\\\desktop-lab1\\c$\\pearnlyexpressx\\69acme"):
+            self.assertFalse(rules.test_path_ok(key), key)
+
     def test_the_lease_fingerprint_only_covers_what_this_document_uses(self):
         fields = {"seller_name": "ผู้ขาย", "seller_tax": SELLER, "seller_branch": "00000"}
         scope = rules.subjects("purchase", fields)
@@ -432,6 +447,8 @@ class PushSideLookups(unittest.TestCase):
     def test_the_lab_path_guard_only_applies_on_test_sites(self):
         for site, key, ok in (("testcowork.pearnly.com", "s:\\70exp\\t9sincer", False),
                               ("testcowork.pearnly.com", "c:\\pearnlyexpress\\69acme", True),
+                              ("testcowork.pearnly.com", "\\\\desktop-lab1\\c$\\pearnlyexpress\\69exp\\test", True),
+                              ("testcowork.pearnly.com", "\\\\fileserver\\d$\\account\\70exp\\test", False),
                               ("lab-1.localhost", "s:\\70exp\\t9sincer", False),
                               ("cowork.pearnly.com", "s:\\70exp\\t9sincer", True)):
             service, frappe = _automation_service(site=site)
