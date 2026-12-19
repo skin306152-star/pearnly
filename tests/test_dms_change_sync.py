@@ -119,6 +119,14 @@ class FakeStore:
     def verified_customer(self, endpoint, customer_id, fields, *, expected_scope=None):
         self.verified.append((customer_id, fields))
 
+    probed = None
+
+    def probed_customer(self, endpoint, customer_id, fields, *, expected_scope=None):
+        """探读只写完整客户组（不进补充层）；替身记在 `verified` 里，断言写法不变。"""
+        self.verified.append((customer_id, fields))
+        self.probed = (self.probed or []) + [customer_id]
+        return True
+
     def forget_customer(self, endpoint, customer_id, *, expected_scope=None):
         self.forgotten.append(customer_id)
         return True
@@ -985,6 +993,47 @@ class CustomerCountSignalTests(unittest.TestCase):
         state = self.run_with(48)
         self.assertEqual(state["customer_probe"]["count"], 48)
         self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
+
+
+class CountFollowUpTests(CustomerCountSignalTests):
+    """审查 12-19：读满上限 / 放宽后的下一轮读到欠着的那几位，不能被当成「有人被删」。"""
+
+    def test_the_round_after_a_capped_one_is_not_a_deletion(self):
+        self.add(*range(101, 109))
+        self.count.return_value = 58
+        self.store.state = {**self.baseline(), "customer_probe": {"next": 101, "count": 50}}
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(self.store.written[-1]["customer_probe"]["owed"], 3)
+        self.catch_up(FakeEventLog(), background=True)
+        state = self.store.written[-1]
+        self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
+        self.assertNotIn("owed", state["customer_probe"])
+        self.assertEqual(len(self.store.verified), 8)
+
+    def test_the_round_that_finds_the_far_number_is_not_a_deletion(self):
+        self.add(108)
+        self.count.return_value = 50
+        self.store.state = {**self.baseline(), "customer_probe": {"next": 101, "count": 50, "owed": 1,
+                                                                 "owed_since": time.time(), "wide": True}}
+        self.catch_up(FakeEventLog(), background=True)
+        state = self.store.written[-1]
+        self.assertEqual([cid for cid, _ in self.store.verified], ["108"])
+        self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
+        self.assertNotIn("wide", state["customer_probe"])
+
+    def test_growth_never_found_stops_widening_after_half_an_hour(self):
+        self.defer.side_effect = lambda dataset: dataset == "customers"
+        self.store.state = {**self.baseline(), "customer_probe": {
+            "next": 101, "count": 49, "owed": 1, "owed_since": time.time() - self.sync.PENDING_SECONDS - 1}}
+        self.catch_up(FakeEventLog(), background=True)
+        state = self.store.written[-1]
+        self.assertNotIn("wide", state["customer_probe"])
+        self.assertGreater(state["modules"][CUSTOMERS]["dirty_since"], 0)
+
+    def test_probed_customers_never_go_into_the_overlays(self):
+        self.add(101)
+        self.run_with(49)
+        self.assertEqual(self.store.probed, ["101"])
 
 
 class CustomerAuxTests(unittest.TestCase):
