@@ -87,6 +87,12 @@ import { co, guide, op } from "@/i18n";
   assert.deepEqual(guideAnswersOf(longCard, viaOther), [{ key: "k-loc", value: "L100" }]);
   const listed = resultFrom([lq!], [{ labels: [lq!.options[1]!.label], other: null, picks: [1] }]);
   assert.deepEqual(guideAnswersOf(longCard, listed), [{ key: "k-loc", value: "L1" }]);
+  // 新建 / 只记账这类固定动作在大列表里也一直列出，勾选框照旧在「新建」上
+  const itemsCard = { questions: [{ key: "k-item", kind: "item", title: "ITEM", options: [...locs.slice(0, 20), { code: "__new__" }, { code: "@record" }] }], decided: [] } as any;
+  const [iq] = askQuestionsOf(itemsCard);
+  assert.deepEqual(iq!.options.map((o) => o.value), ["L1", "L2", "L3", "L4", "__new__", "@record"]);
+  assert.equal(iq!.options[4]!.check, guide.negallow);
+  assert.ok(iq!.choices!.every((c) => !c.code.startsWith("__") && !c.code.startsWith("@")));
   const shortCard = { questions: [{ key: "k-loc", kind: "location", title: "LOC", options: locs.slice(0, 12) }], decided: [] } as any;
   const [sq] = askQuestionsOf(shortCard);
   assert.equal(sq!.options.length, 12);

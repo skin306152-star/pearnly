@@ -22,7 +22,7 @@ import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
 import { CardFrame, CardLine } from "./card-frame";
-import { distinctLabels, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState } from "./ask-shared";
+import { distinctLabels, isMarkerOption, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
@@ -217,7 +217,8 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(question.drives ? { drives: true } : {}),
       question: question.title || label,
       header: question.title || label,
-      options: long ? options.slice(0, LONG_SHOWN) : options,
+      // 大列表只列前几项；新建 / 只记账这类固定动作一直列出（带的勾选框只在列出的项上）
+      options: long ? [...options.filter((o) => !isMarkerOption(o.value)).slice(0, LONG_SHOWN), ...options.filter((o) => isMarkerOption(o.value))] : options,
       required: true,  // 写账要人选的题必选、不出「跳过」（提问重做 12-16 用户）
       ...((question.title && label && !(same && count <= 1)) || question.detail
         ? { subtitle: [question.title && label && !(same && count <= 1) ? (count > 1 ? guide.documents(label, count) : label) : "",
@@ -228,7 +229,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(question.free || (question.search && company) || long ? {} : { noOther: true }),
       // 「其他」里只认选中的那一项（服务端搜出来的、或大列表里就地找到的），只打了字不算答了（12-19 真机：打「5」不选，「提交」就亮）
       ...(!question.free && ((question.search && company) || long) ? { pickOnly: true } : {}),
-      ...(long ? { choices: (question.options ?? []).map((option, i) => ({ code: option.code, name: texts[i]! })) } : {}),
+      ...(long ? { choices: (question.options ?? []).flatMap((option, i) => isMarkerOption(option.code) ? [] : [{ code: option.code, name: texts[i]! }]) } : {}),
     };
   });
 }

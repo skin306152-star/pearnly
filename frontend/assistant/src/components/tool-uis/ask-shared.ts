@@ -294,12 +294,16 @@ export function refsText(refs: readonly string[] | undefined): string {
  *  「其他」里就地找（12-19 真机 NLTTEST：出库仓库题 100 多个仓位整列铺开、没有搜索）。 */
 export const LONG_LIST = 12;
 export const LONG_SHOWN = 4;
+/** 固定动作的选项（新建、只记账、记费用……编码以 ``__`` / ``@`` 开头）：大列表里也一直列出，不收进「其他」。 */
+export const isMarkerOption = (code: string | undefined) => /^(__|@)/.test(code ?? "");
 
 export function shownCodes(item: AskItem): string[] {
   const codes: string[] = [];
   if (item.value) codes.push(item.value);
   const cut = !!item.search || (item.options?.length ?? 0) > LONG_LIST;
-  for (const o of item.options ?? []) if ((!cut || codes.length < LONG_SHOWN) && !codes.includes(o.code)) codes.push(o.code);
+  const long = !item.search && cut;  // 没有搜索的大列表：固定动作的选项另外一直列出
+  for (const o of item.options ?? []) if ((!cut || codes.length < LONG_SHOWN) && !codes.includes(o.code) && !(long && isMarkerOption(o.code))) codes.push(o.code);
+  if (long) for (const o of item.options ?? []) if (isMarkerOption(o.code) && !codes.includes(o.code)) codes.push(o.code);
   if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
   return codes;
 }

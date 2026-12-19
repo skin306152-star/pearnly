@@ -654,6 +654,8 @@ assert.equal(itemQuestion(big, "CO").options.length, 4);
 const locs = { kind: "location", subject: "loc|1", label: "LOC", value: "", docs: ["D1"], options: Array.from({ length: 30 }, (_v, i) => ({ code: `L${i}`, name: `Loc ${i}` })) } as any;
 const locQ = itemQuestion(locs, "CO");
 assert.equal(locQ.options.length, 4);
+const withNew = { ...locs, options: [...locs.options, { code: "__new__", name: "" }] } as any;
+assert.deepEqual(itemQuestion(withNew, "CO").options.map((o: any) => o.value), ["L0", "L1", "L2", "L3", "__new__"]);
 assert.equal(locQ.choices!.length, 30);
 assert.equal(itemValue(locs, locQ, { header: "", question: "", labels: [], other: "L29 Loc 29", code: "L29" }), "L29");
 console.log("HARNESS OK");
