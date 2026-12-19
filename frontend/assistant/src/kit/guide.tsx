@@ -59,11 +59,21 @@ const ASK_REDO: GuideCardData = {
   decided: [],
 };
 
+// 长的固定列表（12-19 真机 NLTTEST：出库仓库题 100 多个仓位、没有搜索，滚到底点「提交」没反应）：一道题、120 个仓位
+const LONG_LIST: GuideCardData = {
+  questions: [
+    { key: "loc", kind: "location", tier: "how", title: "仓库", title_params: { label: "NS-6912-1903", count: 1 }, count: 1, preselected: "",
+      prompt: "此单有要出库的物料，请选择出库的仓库。",
+      options: Array.from({ length: 120 }, (_v, i) => ({ code: `L${String(i + 1).padStart(3, "0")}`, label: `L${String(i + 1).padStart(3, "0")} 仓位 ${i + 1}` })) },
+  ],
+  decided: [],
+};
+
 export function GuidePreview({ decidedOpen, last, sample }: { decidedOpen: boolean; last?: boolean; sample?: string }) {
-  const card = sample === "party" ? partySample(new URLSearchParams(location.search).get("lang") ?? "zh") : sample === "askredo" ? ASK_REDO : SAMPLE;
+  const card = sample === "party" ? partySample(new URLSearchParams(location.search).get("lang") ?? "zh") : sample === "askredo" ? ASK_REDO : sample === "long" ? LONG_LIST : SAMPLE;
   return (
     <main className="mx-auto flex max-w-(--cc-dialog-w-lg) flex-col gap-(--cc-space-16) p-(--cc-space-16)">
-      <GuideCardBody card={card} phase="ask" onSubmit={() => {}} decidedOpen={decidedOpen} startAt={last ? card.questions.length - 1 : 0} />
+      <GuideCardBody card={card} phase="ask" onSubmit={(answers: unknown) => { (window as unknown as { ccKitSubmits?: unknown[] }).ccKitSubmits = [...((window as unknown as { ccKitSubmits?: unknown[] }).ccKitSubmits ?? []), answers]; }} decidedOpen={decidedOpen} startAt={last ? card.questions.length - 1 : 0} />
     </main>
   );
 }

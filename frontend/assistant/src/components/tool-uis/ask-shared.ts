@@ -290,10 +290,16 @@ export function refsText(refs: readonly string[] | undefined): string {
 /** 一项出题时列出的选项编码（出题 :func:`itemQuestion` 与对回答案 :func:`itemValue` 同一份）：预选的排第一；带服务端搜索的大列表
  *  （对方、物料、科目）只列前 4 个，其余在「其他」里搜；固定的小列表（付款方式等）全列——12-19 真机：ERP 销售付款是 4 种收款方式 +
  *  「未付」，截到 4 个把「未付（赊账）」截掉了，赊 30 天的票选不了赊账。 */
+/** 固定列表超过这么多项就当大列表（同 LINE「选一个」的口径 `line_ui.pick`：12 项以内全列）：只列前 :data:`LONG_SHOWN` 项，其余在
+ *  「其他」里就地找（12-19 真机 NLTTEST：出库仓库题 100 多个仓位整列铺开、没有搜索）。 */
+export const LONG_LIST = 12;
+export const LONG_SHOWN = 4;
+
 export function shownCodes(item: AskItem): string[] {
   const codes: string[] = [];
   if (item.value) codes.push(item.value);
-  for (const o of item.options ?? []) if ((!item.search || codes.length < 4) && !codes.includes(o.code)) codes.push(o.code);
+  const cut = !!item.search || (item.options?.length ?? 0) > LONG_LIST;
+  for (const o of item.options ?? []) if ((!cut || codes.length < LONG_SHOWN) && !codes.includes(o.code)) codes.push(o.code);
   if (codes.length < 2 && !codes.includes(NEW) && item.search) codes.push(NEW);
   return codes;
 }

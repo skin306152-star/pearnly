@@ -650,6 +650,12 @@ assert.deepEqual(payQ.options.map((o: any) => o.value), ["cash", "transfer", "pr
 assert.equal(itemValue(pay, payQ, { header: "", question: "", labels: [payQ.options[4]!.label] }), "credit");
 const big = { kind: "party", subject: "sales|1", label: "CP", value: "", search: "parties", docs: ["D1"], options: ["A", "B", "C", "D", "E"].map((code) => ({ code, name: code })) } as any;
 assert.equal(itemQuestion(big, "CO").options.length, 4);
+// 12-19 真机：没有搜索、超过 12 项的固定列表（仓库 100 多个仓位）也只列前 4 个，其余在「其他」里找
+const locs = { kind: "location", subject: "loc|1", label: "LOC", value: "", docs: ["D1"], options: Array.from({ length: 30 }, (_v, i) => ({ code: `L${i}`, name: `Loc ${i}` })) } as any;
+const locQ = itemQuestion(locs, "CO");
+assert.equal(locQ.options.length, 4);
+assert.equal(locQ.choices!.length, 30);
+assert.equal(itemValue(locs, locQ, { header: "", question: "", labels: [], other: "L29 Loc 29", code: "L29" }), "L29");
 console.log("HARNESS OK");
 """
 

@@ -69,6 +69,32 @@ import { co, guide, op } from "@/i18n";
   const quietNew = resultFrom([quiet!], [{ labels: [quiet!.options[at]!.label], other: null }]);
   assert.deepEqual(guideAnswersOf(quietCard, quietNew), [{ key: "k-item", value: "__new__" }]);
 }
+// 12-19 真机 NLTTEST：出库仓库题 100 多个仓位、没有搜索——超过 12 项的固定列表只列前 4 项（历史推荐排前），其余在「其他」里就地找、
+// 选中才算答了，交回那一项的编码；12 项以内照旧全列、没有「其他」
+{
+  const locs = Array.from({ length: 120 }, (_v, i) => ({ code: `L${i + 1}`, label: `Loc ${i + 1}` }));
+  const longCard = { questions: [{ key: "k-loc", kind: "location", title: "LOC", options: locs.map((o, i) => i === 50 ? { ...o, hint: true } : o) }],
+    decided: [] } as any;
+  const [lq] = askQuestionsOf(longCard);
+  assert.deepEqual(lq!.options.map((o) => o.value), ["L51", "L1", "L2", "L3"]);
+  assert.equal(lq!.noOther, undefined);
+  assert.equal(lq!.pickOnly, true);
+  assert.equal(lq!.choices!.length, 120);
+  assert.deepEqual(lq!.choices![99], { code: "L100", name: "Loc 100" });
+  const typed = resultFrom([lq!], [{ labels: [], other: "Loc 1", otherCode: undefined }]);
+  assert.equal(typed.answers[0]!.skipped, true);  // 只打字没选：不算答了（提交不亮）
+  const viaOther = resultFrom([lq!], [{ labels: [], other: "L100 Loc 100", otherCode: "L100" }]);
+  assert.deepEqual(guideAnswersOf(longCard, viaOther), [{ key: "k-loc", value: "L100" }]);
+  const listed = resultFrom([lq!], [{ labels: [lq!.options[1]!.label], other: null, picks: [1] }]);
+  assert.deepEqual(guideAnswersOf(longCard, listed), [{ key: "k-loc", value: "L1" }]);
+  const shortCard = { questions: [{ key: "k-loc", kind: "location", title: "LOC", options: locs.slice(0, 12) }], decided: [] } as any;
+  const [sq] = askQuestionsOf(shortCard);
+  assert.equal(sq!.options.length, 12);
+  assert.equal(sq!.noOther, true);
+  // 带服务端搜索的大列表：「其他」里只打字也不算答了
+  const searchCard = { questions: [{ key: "k-acc", kind: "account", title: "ACC", search: "accounts", options: locs.slice(0, 3) }], decided: [] } as any;
+  assert.equal(askQuestionsOf(searchCard, "CO")[0]!.pickOnly, true);
+}
 // 调用的输入 → 卡；读不出回空卡
 assert.deepEqual(guideCardOf({ card }).questions.length, 2);
 assert.deepEqual(guideCardOf(null), { questions: [], decided: [] });

@@ -22,7 +22,7 @@ import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
 import { CardFrame, CardLine } from "./card-frame";
-import { distinctLabels, resultFrom, type AskQuestion, type AskResult, type AskState } from "./ask-shared";
+import { distinctLabels, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
@@ -187,6 +187,10 @@ function optionTexts(question: GuideCardData["questions"][number]): string[] {
   return distinctLabels(options.map((option) => optionText(option, question.kind)), options.map((option) => option.code));
 }
 
+/** 没有服务端搜索、不许自己填、选项超过 :data:`LONG_LIST` 项的固定列表（仓库 100 多个仓位）：只列前几项，其余在「其他」里就地找。 */
+const longFixed = (question: GuideCardData["questions"][number]) =>
+  !question.search && !question.free && (question.options ?? []).length > LONG_LIST;
+
 export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[] {
   return card.questions.map((question) => {
     const label = question.title_params?.label ?? "";
@@ -201,8 +205,10 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(option.entry ? { entry: option.entry } : {}),
       ...(offersNegallow(question, option.code) ? { check: guide.negallow } : {}),
     }));
-    // 推荐项排第一（AskCard 按第一个是不是推荐项定默认选中）
+    // 推荐项排第一（AskCard 按第一个是不是推荐项定默认选中）；大的固定列表历史推荐也排到前面，只列前几项
     options.sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended));
+    const long = longFixed(question);
+    if (long) options.sort((a, b) => Number(!!b.recommended || !!b.hint) - Number(!!a.recommended || !!a.hint));
     const count = question.count ?? 1;
     // 说明就是题目本身的（仓库题的说明是「仓库」）只管一张时不再写第二遍：11-22 测试环境「仓库」下面又一行「仓库」
     const same = !!question.title && label.trim().toLocaleLowerCase() === question.title.trim().toLocaleLowerCase();
@@ -211,7 +217,7 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(question.drives ? { drives: true } : {}),
       question: question.title || label,
       header: question.title || label,
-      options,
+      options: long ? options.slice(0, LONG_SHOWN) : options,
       required: true,  // 写账要人选的题必选、不出「跳过」（提问重做 12-16 用户）
       ...((question.title && label && !(same && count <= 1)) || question.detail
         ? { subtitle: [question.title && label && !(same && count <= 1) ? (count > 1 ? guide.documents(label, count) : label) : "",
@@ -219,7 +225,10 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(question.original?.url ? { original: question.original } : {}),
       ...(question.prompt ? { prompt: question.prompt } : {}),
       ...(question.search && company ? { search: { company, doc_id: question.docs?.[0] ?? "", kind: question.search } } : {}),
-      ...(question.free || (question.search && company) ? {} : { noOther: true }),
+      ...(question.free || (question.search && company) || long ? {} : { noOther: true }),
+      // 「其他」里只认选中的那一项（服务端搜出来的、或大列表里就地找到的），只打了字不算答了（12-19 真机：打「5」不选，「提交」就亮）
+      ...(!question.free && ((question.search && company) || long) ? { pickOnly: true } : {}),
+      ...(long ? { choices: (question.options ?? []).map((option, i) => ({ code: option.code, name: texts[i]! })) } : {}),
     };
   });
 }
@@ -236,10 +245,13 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
     const keyed = answer.values?.[0];
     const at = keyed ? (question.options ?? []).findIndex((option) => option.code === keyed)
       : texts.findIndex((text) => answer.labels.includes(text));
-    const picked = at >= 0 ? (question.options ?? [])[at] : undefined;
+    // 大的固定列表在「其他」里就地找到的：按它的编码对回那一项（同列出来的项一样交）
+    const found = at < 0 && answer.code && longFixed(question) ? (question.options ?? []).findIndex((option) => option.code === answer.code) : -1;
+    const pos = at >= 0 ? at : found;
+    const picked = pos >= 0 ? (question.options ?? [])[pos] : undefined;
     // 大列表题在「其他」里从服务端搜出来选的交编码；允许自己填的题交填的字
     // 带 entry 的选项交「码:数」（光交码服务端拒）
-    const entered = picked?.entry ? answer.entries?.[texts[at]!] : undefined;
+    const entered = picked?.entry ? answer.entries?.[texts[pos]!] : undefined;
     const value = picked ? (picked.entry ? (entered ? `${picked.code}:${entered}` : "") : picked.code)
       : (question.search && answer.code ? answer.code : question.free ? (answer.other ?? "").trim() : "");
     if (value && picked && offersNegallow(question, picked.code)) {
