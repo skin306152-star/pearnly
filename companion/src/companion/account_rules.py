@@ -342,8 +342,9 @@ def localize_stcrd(account_dir, row: dict, unit: str, location: Optional[str] = 
     """存货卡片行：单位码查这套账自己的单位表（解析不出留空），仓库用主仓。记录期间主档读得到本单待追加的新品（``stock_units._master``）。
 
     物料码定下之后，行上的品名与单位以主档为准（用户 12-18「是票面文字就照主档改」，评估 docs/work/2026-12-18-item-master-text-评估.md）：
-    品名 ``STKDES`` 取这件物料主档当下的品名（本单刚建、还没落盘的取新建时那份）——会计原生采购 / 销售 / 退货行 99%–100% 是主档名
-    （不同的是主档后来改了名，旧单留着录单当时的名）。单位不跟着改：库存行已按主档换算（``stock_units.resolve``）；非库存行原生可以用
+    品名 ``STKDES`` 只对库存品（STKTYP 0）取这件物料主档当下的品名（本单刚建、还没落盘的取新建时那份）——158 本会计答案原表里库存品
+    行 97.7%–97.8% 是主档名（不同的多是主档后来改了名、标了「ไม่ใช้」）；非库存品照旧写票面：会计把一件通用物料当科目篮子用时每行写的是
+    具体东西（采购 3 型只有 54.5%、销售 4 型 51.7% 是主档名，12-19 甲骨文回放 ``~/pearnly-devtools/1219/gaps711-统计与回放-1219.md``）。单位不跟着改：库存行已按主档换算（``stock_units.resolve``）；非库存行原生可以用
     主档以外的单位（69SINCER 会计录的采购服务行 45% 是这样），照旧按行上单位查单位表，行上没单位才补主档库存单位。主档里没有这个码
     （只写科目码的直接科目行）照旧写票面。``keep_text``：这一行的品名栏写的是单头说明（调拨 RL 有说明时，原生如此），不换。"""
     from . import stock_units
@@ -360,7 +361,7 @@ def localize_stcrd(account_dir, row: dict, unit: str, location: Optional[str] = 
             if not row.get("TFACTOR"):
                 row["TFACTOR"] = 1.0
         name = str(master.get("STKDES") or "").strip()
-        if name and not keep_text and "STKDES" in row:
+        if name and not keep_text and "STKDES" in row and str(master.get("STKTYP") or "").strip() == "0":
             row["STKDES"] = name
     row["LOCCOD"] = location if location is not None else main_location(account_dir)
     return row

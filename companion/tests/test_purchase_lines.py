@@ -239,9 +239,8 @@ class PurchaseLineRoutingTest(unittest.TestCase):
         self.assertTrue(res.ok, res.error)
         written = self._rows("STCRD", DOCNUM=res.docnum)
         self.assertEqual([int((r.SEQNUM or "").strip()) for r in written], [1, 2, 3])
-        # 品名照主档（12-18「物料文字以主档为准」）：两行直接科目行落到同一件「编码 = 科目码」的物料，第三行显示那件物料的主档名
-        # （新建时用的第一行写法），同会计原生 RR
-        self.assertEqual([(r.STKDES or "").strip() for r in written], ["ค่าขนส่ง", "ดีเซล", "ค่าขนส่ง"])
+        # 品名：非库存品（这里是「编码 = 科目码」的物料）照旧写票面，只有库存品换主档名（12-19 158 本回放，会计在科目码品下逐行写具体东西）
+        self.assertEqual([(r.STKDES or "").strip() for r in written], ["ค่าขนส่ง", "ดีเซล", "ค่าบริการ"])
         rows = self._stcrd_by_seq(res.docnum)
         self.assertTrue(S.stcrd_no_stock_impact(rows[1]))
         self.assertFalse(S.stcrd_no_stock_impact(rows[2]))
