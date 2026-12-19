@@ -93,9 +93,8 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     out = lab.python(manifest["site"], f"""
-doc = frappe.db.get_value("Cowork OCR History", {params['doc']!r}, ["push_status"], as_dict=True) or {{}}
 records = frappe.db.count("Cowork Push Record", {{"history": {params['doc']!r}}})
-print(json.dumps({{"doc": doc, "records": records}}, default=str))
+print(json.dumps({{"records": records}}, default=str))
 """)
     return [{"case": "只看重判与作答都没往账本写（没有推送记录）", "seen": out, "ok": out.get("records") == 0}]
 
