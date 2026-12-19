@@ -240,7 +240,8 @@ class ChangeSyncTests(unittest.TestCase):
 
     def test_unchanged_counts_cost_one_request_per_module(self):
         # 客户组平时的条目带 `pending`（每轮都写回空的），这里照实际的平稳状态建。
-        self.store.state = self.baseline(**{CUSTOMERS: {"seq": 1, "dirty_since": 0, "pending": {}}})
+        self.store.state = self.baseline(**{module: {"seq": 1, "dirty_since": 0, "pending": {}}
+                                            for module, _dataset, per_record in self.sync.MODULES if per_record})
         before_state = dict(self.store.state)
         before = {name: dict(entry) for name, entry in self.store.state["modules"].items()}
         log = FakeEventLog()
@@ -1034,6 +1035,43 @@ class CountFollowUpTests(CustomerCountSignalTests):
         self.add(101)
         self.run_with(49)
         self.assertEqual(self.store.probed, ["101"])
+
+
+class BookingQuickCreateTests(unittest.TestCase):
+    """12-19 DMS-TEST 实测：订车单里快速建客只记在「ใบจอง」，动作「เพิ่ม [ลูกค้า]」、标识是客户代码。"""
+
+    baseline = ChangeSyncTests.baseline
+    catch_up = ChangeSyncTests.catch_up
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+
+    def test_a_customer_made_on_a_booking_is_read_in_by_its_code(self):
+        self.store.state = self.baseline(**{"ใบจอง": {"seq": 1214, "dirty_since": 0}})
+        log = FakeEventLog({"ใบจอง": {"rows": [row(1215, "ใบจอง", "เพิ่ม [ลูกค้า]", CODE)]}})
+        with patch.object(self.sync, "_search_customer", return_value="152") as search:
+            self.catch_up(log)
+        search.assert_called_once_with(log, CODE)
+        self.assertEqual([cid for cid, _ in self.store.verified], ["152"])
+        entry = self.store.written[-1]["modules"]["ใบจอง"]
+        self.assertEqual((entry["seq"], entry["dirty_since"]), (1215, 0))
+
+    def test_booking_rows_of_the_booking_itself_are_ignored(self):
+        self.store.state = self.baseline(**{"ใบจอง": {"seq": 1194, "dirty_since": 0}})
+        log = FakeEventLog({"ใบจอง": {"rows": [row(1196, "ใบจอง", "ยกเลิก", "BK000002612000002"),
+                                              row(1195, "ใบจอง", "เพิ่ม", "BK000002612000002")]}})
+        with patch.object(self.sync, "_search_customer") as search:
+            self.catch_up(log)
+        search.assert_not_called()
+        self.assertEqual(self.store.verified, [])
+        self.assertEqual(self.manual.requests, [], "a booking of its own never asks for a customer group read")
+        entry = self.store.written[-1]["modules"]["ใบจอง"]
+        self.assertEqual((entry["seq"], entry["dirty_since"]), (1196, 0))
+
+    def test_the_booking_setting_module_rereads_the_company_group(self):
+        self.store.state = self.baseline(**{"ตั้งค่าใบจอง": {"seq": 278, "dirty_since": 0}})
+        self.catch_up(FakeEventLog({"ตั้งค่าใบจอง": {"rows": [row(279, "ตั้งค่าใบจอง", "แก้ไข", "ซ่อนราคารายการของแถม")]}}))
+        self.assertEqual([r["dataset"] for r in self.manual.requests], ["company"])
 
 
 class CustomerAuxTests(unittest.TestCase):
