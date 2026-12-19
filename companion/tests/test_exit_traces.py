@@ -7,6 +7,8 @@ import sys
 import threading
 from pathlib import Path
 
+import pytest
+
 from companion import logger
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "companion"
@@ -38,9 +40,37 @@ def test_uncaught_exceptions_in_the_main_thread_and_threads_are_logged(tmp_path,
         faulthandler.enable() if was else faulthandler.disable()
 
 
+def test_crash_log_is_wired_without_crashing(tmp_path, monkeypatch):
+    """接线（各平台都跑，不真的让进程崩溃）：faulthandler 开着、写的是 logs/crash.log、启动时记了「进程 + pid」，
+    往同一个文件写得出各线程的堆栈。"""
+    import os
+
+    assert logger.CRASH_FILE == logger.LOG_DIR / "crash.log"
+    monkeypatch.setattr(logger, "CRASH_FILE", tmp_path / "crash.log")
+    monkeypatch.setattr(logger, "_crash_stream", None)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    was = faulthandler.is_enabled()
+    try:
+        logger.install_exit_traces("window")
+        assert faulthandler.is_enabled()
+        assert logger._crash_stream.name == str(tmp_path / "crash.log")
+        faulthandler.dump_traceback(file=logger._crash_stream, all_threads=True)
+        logger._crash_stream.flush()
+        text = (tmp_path / "crash.log").read_text(encoding="utf-8")
+        assert f"window pid={os.getpid()} started" in text
+        assert "Current thread" in text or "Thread 0x" in text
+    finally:
+        logger._crash_stream.close()
+        faulthandler.enable() if was else faulthandler.disable()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="真让进程崩溃只在 Windows（CI 的 Companion checks）上跑；Mac 上会弹系统崩溃框")
 def test_a_native_crash_leaves_the_thread_stacks_in_crash_log(tmp_path):
     crash = tmp_path / "crash.log"
-    code = ("import sys; sys.path.insert(0, %r); from companion import logger; logger.CRASH_FILE = __import__('pathlib').Path(%r);"
+    # 子进程先关掉 Windows 的错误框（SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX），不卡在「程序已停止工作」
+    code = ("import ctypes; ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002);"
+            "import sys; sys.path.insert(0, %r); from companion import logger; logger.CRASH_FILE = __import__('pathlib').Path(%r);"
             "logger.install_exit_traces('tray'); import faulthandler; faulthandler._sigsegv()") % (str(SRC.parent), str(crash))
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=60)
     assert done.returncode != 0
