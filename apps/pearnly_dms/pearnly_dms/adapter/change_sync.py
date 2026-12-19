@@ -53,7 +53,9 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
+import re
 import time
 
 import frappe
@@ -117,6 +119,10 @@ UNLOGGED_TABLES = (
     ("customer_aux", ("cusbank",)),
 )
 UNLOGGED_EVERY = 600
+#: 这些模块里只有动作带「[ลูกค้า]」的行是客户的改动（动作「เพิ่ม [ลูกค้า]」，标识是客户代码）；其余行与客户缓存无关，
+#: 既不补读也不登记整组重读。
+CUSTOMER_TAGGED_MODULES = frozenset({"ใบจอง"})
+_CUSTOMER_TAG = re.compile(r"^(\S+)\s*\[ลูกค้า\]$")
 #: 客户模块名（总数变少 = 有人被删：标它待重读，凌晨全量按原生列表收敛）。
 CUSTOMER_MODULE = "ลูกค้า"
 
@@ -125,6 +131,9 @@ CUSTOMER_MODULE = "ลูกค้า"
 MODULES = (
     ("ลูกค้า", "customers", True),               # 客户
     ("คำนำหน้านาม", "customers", False),          # 客户称谓（前缀）
+    # 订车单：在订车单里快速建客记在这里（12-19 DMS-TEST 实测「เพิ่ม [ลูกค้า] | <客户代码>」，「ลูกค้า」里没有）；
+    # 只取带「[ลูกค้า]」的行按客户代码补读，订车单自己的增改不归我们缓存（`CUSTOMER_TAGGED_MODULES`）。
+    ("ใบจอง", "customers", True),
     ("สาขาของลูกค้า", "customers", False),        # 客户分店
     ("รุ่นรถ", "vehicles", False),               # 车型
     ("สีรถ", "vehicles", False),                 # 颜色
@@ -146,6 +155,7 @@ MODULES = (
     ("ออเดอร์", "company", False),               # 订单
     ("พนักงาน", "company", False),               # 员工
     ("ธนาคารของบริษัท", "company", False),        # 公司银行
+    ("ตั้งค่าใบจอง", "company", False),            # 订车单设置（setcbc，12-19 DMS-TEST 实测：改它记在这个模块）
     ("บริษัทสินเชื่อ", "company", False),         # 金融公司
     ("จังหวัด", "geo", False),                   # 省
     ("อำเภอ", "geo", False),                     # 区
@@ -597,6 +607,8 @@ def _advance_records(endpoint, *, client, module, dataset, entry, head,
         # 没有新改动、也没有待重试的：只记一下检查时刻（不加载整份客户缓存）。
         return {"seq": cursor, "dirty_since": dirty, "pending": {},
                 "checked_at": now}, usage
+    if module in CUSTOMER_TAGGED_MODULES:
+        events = _customer_events(events)
     unresolved, needs_group = _apply_customers(client, events, endpoint=endpoint,
                                                expected_scope=expected_scope, retry=list(retry))
     pending = {code: retry.get(code, now) for code in unresolved}
@@ -612,6 +624,16 @@ def _advance_records(endpoint, *, client, module, dataset, entry, head,
         dirty = marked
     return {"seq": newest, "dirty_since": dirty, "pending": pending,
             "checked_at": now}, usage
+
+
+def _customer_events(events):
+    """别的模块里与客户有关的那几行，动作还原成原生的「เพิ่ม / แก้ไข / ลบ」；其余行丢掉。"""
+    out = []
+    for event in events:
+        matched = _CUSTOMER_TAG.match(str(event.action or "").strip())
+        if matched:
+            out.append(dataclasses.replace(event, action=matched.group(1)))
+    return out
 
 
 def _note_dirty(endpoint, dataset, entry, now, actor):
