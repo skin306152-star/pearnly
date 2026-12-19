@@ -132,7 +132,8 @@ class _SiteWindow(QMainWindow):
         self.page.titleChanged.connect(lambda title: self.setWindowTitle(title or "CC"))
         self.page.windowCloseRequested.connect(self.close)
         self.setCentralWidget(self.view)
-        _place_default(self, window_size.SITE_DEFAULT)
+        # 开在打开它的 CC 窗口所在的那块屏幕上（多屏时不跳到主屏幕）
+        _place_default(self, window_size.SITE_DEFAULT, parent.frameGeometry() if parent is not None else None)
         self.page.setUrl(url)
         self.show()
         self.raise_()
@@ -195,9 +196,9 @@ def _area(near: QRect | None = None) -> window_size.Rect:
     return g.x(), g.y(), g.width(), g.height()
 
 
-def _place_default(window: QMainWindow, want: tuple[int, int]) -> None:
-    """第一次打开的普通大小：最小值、默认大小按屏幕可用区定，在可用区里居中（window_size.py）。"""
-    area = _area()
+def _place_default(window: QMainWindow, want: tuple[int, int], near: QRect | None = None) -> None:
+    """第一次打开的普通大小：最小值、默认大小按屏幕可用区定，在可用区里居中（window_size.py）；``near`` 给了就用它所在的屏幕。"""
+    area = _area(near)
     window.setMinimumSize(*window_size.min_size(area))
     window.setGeometry(QRect(*window_size.default_rect(area, want)))
 
