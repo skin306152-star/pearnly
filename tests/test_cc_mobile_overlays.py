@@ -766,5 +766,27 @@ class DrawerTypingTests(unittest.TestCase):
             self.assertRegex(preflight.read_text(encoding="utf-8"), r"\[hidden\]:where\(:not\(\[hidden='until-found'\]\)\) \{\s*display: none !important;")
 
 
+
+class NarrowDesktopWindow(unittest.TestCase):
+    """CC 桌面版窗口拖窄到手机布局（窄于 768，12-19 真机）：照留窗口那一条（拖动、最小化 / 最大化 / 关闭），按桌面版标记判、不按宽度；
+    手机浏览器、可安装网页（没有桌面版标记）不出；手机外壳与盖满屏的结果面板、会话栏从这一条下面起。"""
+
+    def test_the_narrow_layout_keeps_the_window_bar_only_in_the_desktop_app(self):
+        app = read("assistant.tsx")
+        branch = app.split("const shell = <MobileShell", 1)[1].split("\n  }\n", 1)[0]
+        self.assertIn("return chrome ? <><NarrowWindowBar window={win} />{shell}</> : shell;", branch)
+        self.assertIn("const chrome = useFramelessWindow();", app)  # 桌面版标记，不是宽度
+        bar = app.split("function NarrowWindowBar", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("{...dragHandlers(win.toggle)}", bar)
+        self.assertIn("<WindowButtons maximized={win.maximized} toggle={win.toggle} />", bar)
+        self.assertIn("root.dataset.ccWinbar", bar)
+        self.assertIn("delete root.dataset.ccWinbar", bar)
+
+    def test_the_phone_shell_and_full_screen_layers_start_below_the_bar(self):
+        css = read("globals.css")
+        self.assertIn("html[data-cc-winbar] .cc-mshell { top: calc(var(--cc-vvtop) + var(--cc-win-titlebar-h)); "
+                      "height: calc(var(--cc-viewport-h) - var(--cc-win-titlebar-h)); }", css)
+        self.assertIn('html[data-cc-winbar] :is(.cc-results, .cc-panel[data-mode="phone"]) { top: var(--cc-win-titlebar-h); }', css)
+
 if __name__ == "__main__":
     unittest.main()

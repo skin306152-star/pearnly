@@ -502,6 +502,24 @@ function WindowButtons({ maximized, toggle }: { maximized: boolean; toggle: () =
   );
 }
 
+// CC 桌面版窗口拖窄到手机布局时顶上那一条（12-19 真机：窄于 768 走手机外壳，标题栏整块不出、关不掉也拖不动）：只有可拖动的
+// 空白与三个窗口按钮，菜单 / 新建等照手机外壳自己的。手机浏览器、可安装网页没有桌面版标记，不出。挂着时在根元素标
+// data-cc-winbar，手机外壳从这一条下面起（globals.css）
+function NarrowWindowBar({ window: win }: { window: ReturnType<typeof useMaximized> }) {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.ccWinbar = "";
+    return () => {
+      delete root.dataset.ccWinbar;
+    };
+  }, []);
+  return (
+    <div className="cc-titlebar justify-end bg-app pe-0" data-slot="cc-window-bar" {...dragHandlers(win.toggle)}>
+      <WindowButtons maximized={win.maximized} toggle={win.toggle} />
+    </div>
+  );
+}
+
 // ── 侧栏 ───────────────────────────────────────────────────────────────────────────────────────
 
 // 顶部导航（设计文档 3.3、4.2）：两种模式共用一个框架（主会话 11-03，照 Claude 桌面版）——先是两边共有的：新建（按模式：新对话 /
@@ -1099,7 +1117,11 @@ function Layout({ results, onSidebarResize }: { results: ReturnType<typeof useRe
       </div>
     </>
   );
-  if (isMobile) return <MobileShell open={openMobile} onOpenChange={setOpenMobile} drawer={<MobileDrawer />} main={main} />;
+  if (isMobile) {
+    const shell = <MobileShell open={openMobile} onOpenChange={setOpenMobile} drawer={<MobileDrawer />} main={main} />;
+    // CC 桌面版窄于 768（拖窄的窗口）：其余照手机单栏，顶上照留窗口那一条（拖动、最小化 / 最大化 / 关闭）；按桌面版标记判，不按宽度
+    return chrome ? <><NarrowWindowBar window={win} />{shell}</> : shell;
+  }
   return (
     <div className="flex h-(--cc-vh) w-full bg-app">
       <AppShortcuts onNew={newChat} />
