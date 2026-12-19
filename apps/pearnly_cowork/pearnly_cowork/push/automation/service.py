@@ -135,7 +135,8 @@ def verify_capable(connection, account_key, *, actor, route_device="") -> bool:
 
 
 def test_site_ok(account_key) -> bool:
-    """测试站点（站点名合 `TEST_SITES`）上自动推只写 ``C:\\PearnlyExpress\\`` 下的账套；正式站点不看。"""
+    """测试站点（站点名合 `TEST_SITES`）上自动推只写某台电脑本机 ``C:\\PearnlyExpress\\`` 下的账套（两种账套键写法，见
+    `rules.test_path_ok`）；正式站点不看。"""
     from pearnly_core.execution.replay import TEST_SITES
 
     site = str(getattr(frappe.local, "site", "") or "")

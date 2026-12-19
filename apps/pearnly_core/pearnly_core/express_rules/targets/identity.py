@@ -129,6 +129,20 @@ def host_qualified(path: Any, host: str) -> str:
     return normalize_express_account_key(raw)
 
 
+_ADMIN_SHARE = re.compile(r"^([a-z])\$$")  # 盘符管理共享 ``c$`` / ``d$``（:func:`host_qualified` 写出的那一种）
+
+
+def drive_path(path: Any) -> str:
+    """:func:`host_qualified` 的反面：带主机名的本机盘路径（``\\\\主机\\c$\\exp\\book``）→ 那台电脑上的盘符路径（``c:\\exp\\book``，规整写法）。
+    只认盘符管理共享（``x$``）；别的共享（``\\\\主机\\account\\…``）、不是网络路径的回空串。不管是哪台电脑——要看是哪台的调用方自己比主机名。"""
+    parts = _unc(normalize_express_account_key(path))
+    if not parts:
+        return ""
+    share, _, rest = parts[1].partition("\\")
+    found = _ADMIN_SHARE.match(share)
+    return normalize_express_account_key(found.group(1) + ":\\" + rest) if found else ""
+
+
 def network_root(path: Any, location: str, root: Any, host: str, aliases: Mapping[str, str] | None = None) -> str:
     """规范根：程序目录也按数据目录那条网络路径的换算办法换成网络写法（映射盘 / 本机共享的前缀替换）；
     换不了（程序目录不在同一个共享下）就写成带主机名的路径。"""

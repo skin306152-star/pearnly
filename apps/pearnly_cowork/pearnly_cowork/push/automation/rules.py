@@ -16,8 +16,9 @@
 - **没有新回读就暂停**：这家最近一次合格回读覆盖的会计期间早于本单期间两个月以上，靠档位放行的自动推改出提议（定时任务头一个月
   的 A 类不靠档位，不受这条影响）。
 - **只派给能回写入核对的 CC 桌面版**（`VERIFY_MIN_VERSION`）：替这张单干活的电脑里有旧版就改出提议。
-- **测试站点的路径守卫**：站点名合 `pearnly_core.execution.replay.TEST_SITES` 时，自动推的账套须在 ``C:\\PearnlyExpress\\`` 下
-  （测试机的 CC 桌面版同时看得见 S 盘真账）。这是按站点身份的安全边界，不是功能开关。
+- **测试站点的路径守卫**：站点名合 `pearnly_core.execution.replay.TEST_SITES` 时，自动推的账套须在某台电脑本机 ``C:\\PearnlyExpress\\`` 下
+  （测试机的 CC 桌面版同时看得见 S 盘真账）。这是按站点身份的安全边界，不是功能开关。12-18 多电脑起本机盘账套键带主机名
+  （``\\\\<电脑>\\c$\\…``），守卫换回盘符路径再比，范围不变（:func:`test_path_ok`）。
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.targets import identity
 
 L0, L1, L2 = "L0", "L1", "L2"
 TIERS = (L0, L1, L2)
@@ -144,9 +146,13 @@ def verify_capable(versions: Iterable[Any]) -> bool:
 
 
 def test_path_ok(account_key: Any) -> bool:
-    """测试站点上自动推只写 ``C:\\PearnlyExpress\\`` 下的账套（规范键：小写、反斜杠）。"""
-    key = str(account_key or "").strip().replace("/", "\\").casefold()
-    return key.startswith(TEST_ROOT) and len(key) > len(TEST_ROOT)
+    """测试站点上自动推只写某台电脑本机 ``C:\\PearnlyExpress\\`` 下的账套。账套键两种写法都认：12-18 多电脑之前的
+    ``c:\\pearnlyexpress\\…``，之后本机盘统一上报成带主机名的 ``\\\\<电脑>\\c$\\pearnlyexpress\\…``（`identity.host_qualified`）——
+    换回盘符路径再比（`identity.drive_path`，只认盘符管理共享）。别的共享、别的盘、服务器上的账套（``\\\\<服务器>\\d$\\…``）照旧不认；
+    键先按账套键的规整写法归一（小写、``..`` 消掉），``c:\\pearnlyexpress\\..\\别处`` 也不认。"""
+    key = identity.normalize_express_account_key(account_key)
+    local = identity.drive_path(key) if key.startswith("\\\\") else key
+    return local.startswith(TEST_ROOT) and len(local) > len(TEST_ROOT)
 
 
 # ── 冻结与指纹 ──────────────────────────────────────────────────────────────────
