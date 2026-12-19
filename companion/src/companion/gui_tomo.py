@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QFile, QIODevice, QLocale, QPoint, QSettings, QStandardPaths, Qt, QUrl
+from PySide6.QtCore import QEvent, QFile, QIODevice, QLocale, QPoint, QRect, QSettings, QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPalette, QShortcut
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
@@ -45,7 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import tomo_links
+from . import tomo_links, window_size
 from .config import APPDATA_DIR
 from .gui_quick import Reveal
 from .i18n import t
@@ -132,7 +132,7 @@ class _SiteWindow(QMainWindow):
         self.page.titleChanged.connect(lambda title: self.setWindowTitle(title or "CC"))
         self.page.windowCloseRequested.connect(self.close)
         self.setCentralWidget(self.view)
-        self.resize(1100, 760)
+        _place_default(self, window_size.SITE_DEFAULT)
         self.page.setUrl(url)
         self.show()
         self.raise_()
@@ -185,6 +185,39 @@ class _Loading(QWidget):
         self.parent().removeEventFilter(self)
         self.hide()
         self.deleteLater()
+
+
+def _area(near: QRect | None = None) -> window_size.Rect:
+    """屏幕可用区（去掉任务栏，逻辑像素）：``near`` 所在的那块屏幕，不在任何屏幕上 / 没给时用主屏幕。"""
+    screen = QGuiApplication.screenAt(near.center()) if near is not None else None
+    screen = screen or QGuiApplication.primaryScreen()
+    g = screen.availableGeometry()
+    return g.x(), g.y(), g.width(), g.height()
+
+
+def _place_default(window: QMainWindow, want: tuple[int, int]) -> None:
+    """第一次打开的普通大小：最小值、默认大小按屏幕可用区定，在可用区里居中（window_size.py）。"""
+    area = _area()
+    window.setMinimumSize(*window_size.min_size(area))
+    window.setGeometry(QRect(*window_size.default_rect(area, want)))
+
+
+def _fit_restored(window: QMainWindow) -> None:
+    """读回上次的窗口后：普通大小夹到最小值以上、可用区以内并挪进屏幕（换了小屏幕、上次被外部程序缩小过）。上次是最大化的，
+    改的是「还原」后的那个大小，仍然最大化打开。"""
+    maximized = bool(window.windowState() & Qt.WindowState.WindowMaximized)
+    normal = window.normalGeometry() if maximized and window.normalGeometry().isValid() else window.geometry()
+    area = _area(normal)
+    window.setMinimumSize(*window_size.min_size(area))
+    rect = (normal.x(), normal.y(), normal.width(), normal.height())
+    fitted = window_size.fit_rect(rect, area)
+    if fitted == rect:
+        return
+    if maximized:
+        window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMaximized)
+    window.setGeometry(QRect(*fitted))
+    if maximized:
+        window.setWindowState(window.windowState() | Qt.WindowState.WindowMaximized)
 
 
 RESIZE_MARGIN = 4    # 无边框窗口四周留给系统拉伸的宽度（像素，最大化时为 0）
@@ -301,7 +334,6 @@ class TomoWindow(QMainWindow):
         self._settings = QSettings("Pearnly", "Tomo")
         self.setWindowTitle("CC")
         self.setWindowIcon(icon)
-        self.setMinimumSize(420, 520)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 
         folder = APPDATA_DIR / "tomo"
@@ -348,8 +380,12 @@ class TomoWindow(QMainWindow):
             self.page.scripts().insert(_channel_script())
         self._shortcuts()
 
-        if not self.restoreGeometry(self._settings.value("geometry", b"")):
-            self.resize(1180, 800)
+        # 先定最小值再读回：Qt 读回上次最大化的窗口时，「还原」后的大小只在这时一起按最小值夹住
+        self.setMinimumSize(*window_size.min_size(_area()))
+        if self.restoreGeometry(self._settings.value("geometry", b"")):
+            _fit_restored(self)
+        else:
+            _place_default(self, window_size.MAIN_DEFAULT)
         self.page.setUrl(QUrl(tomo_links.resume_url(str(self._settings.value("last_url", "") or ""),
                                                     self._settings.value("last_entry", None))))
 
