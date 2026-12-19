@@ -390,6 +390,16 @@ class ManyOptions(Fixture):
             self.assertEqual(message["text"].splitlines()[1:], ["选择仓库", "输入仓库名称或编号查找"], count)
             self.assertEqual(labels(message), ["取消"], count)
 
+    def test_a_title_that_already_says_choose_is_not_wrapped_again(self):
+        """集成 12-19：提问重做（12-16）的题目 ``choice.ask.*`` 本身就是「选择 X」，第一行照题目，不再套「选择{label}」成「选择选择仓库」。"""
+        self.payload = {}
+        backend, _key = self.backend(13, title_key="choice.ask.location")
+        words = {**self.WORDS, "choice.ask.location": "选择仓库"}
+        backend.text = lambda key: words.get(key, key)
+        lines = self.start(backend)["messages"][0]["text"].splitlines()
+        self.assertIn("选择仓库", lines)
+        self.assertNotIn("选择选择仓库", lines)
+
     def test_any_option_can_be_found_and_one_match_is_taken(self):
         for count in (13, 21, 30):
             self.payload = {}
