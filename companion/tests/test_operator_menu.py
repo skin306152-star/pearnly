@@ -421,3 +421,43 @@ def test_background_desk_turns_the_mouse_members_off_in_the_toolset_and_foregrou
                 assert not {"key", "type", "screenshot", "zoom", "wait"} & set(toolset["configs"])
             else:
                 assert "configs" not in toolset
+
+
+# ── 12-19 真机：记住的子菜单项开出别的单种窗口 ───────────────────────────────
+CP_IV, OTHER_IO = "ขายเงินเชื่อ-STOCK-CP-IV", "ขายเงินเชื่อ-OTHER-IO"
+
+
+def nlt_menu():
+    """12-19 测试机 1 NLTTEST 的「2.ขาย → 4.ขายเงินเชื่อ」：子菜单里几套赊销单号，其中 OTHER-IO 开出的是 IO 单。"""
+    sell = [item("2. ขายเงินสด", 60002),
+            item("4. ขายเงินเชื่อ", items=[item(f"1. {CP_IV}", 60011), item(f"2. {OTHER_IO}", 60012)])]
+    return [item("1.ซื้อ", items=[item("4. ซื้อเงินเชื่อ", 50004)]), item("2.ขาย", items=sell)]
+
+
+NLT_TITLES = {60011: f"IV - {CP_IV}", 60012: f"IO - {OTHER_IO}"}
+
+
+def iv(doc_id="S-IV-1", **hint):
+    return Draft(doc_id, "IV", "2026-10-22", "5001", [Line("501780", "3", "180.00")], **hint)
+
+
+def test_a_remembered_choice_that_opens_another_kind_of_form_is_closed_and_asked_again_without_ai(tmp_path):
+    site = Scripted([])
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=site, titles=NLT_TITLES)
+        rec = engine.run(iv(form_choice=OTHER_IO))
+        # 开错了：关掉、不交 AI、只停这一张，候选里没有开错的那项（站点据此当没记住、重问）
+        assert rec["outcome"] == "need_human" and rec["reason"] == "menu_choice"
+        assert rec["menu_options"] == [CP_IV]
+        assert site.calls == [] and sim.menu_sent == [60012] and sim.form is None
+        assert any(e["kind"] == "menu_wrong_form" for e in rec["events"])
+        # 同一批后面一张还带着旧的记忆：不再开它，直接问
+        rec = engine.run(iv("S-IV-2", form_choice=OTHER_IO))
+        assert rec["reason"] == "menu_choice" and rec["menu_options"] == [CP_IV] and sim.menu_sent == [60012]
+        # 用户重答后带新的选择再交：录成
+        rec = engine.run(iv("S-IV-3", form_choice=CP_IV))
+        assert rec["outcome"] == "saved" and sim.menu_sent[-1] == 60011
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)

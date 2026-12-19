@@ -115,6 +115,10 @@ class DialogHeld(NeedHuman):
         self.dialog = dict(dialog)
 
 
+# 单据窗口标题里的单种：Express 开着单据窗口时前台标题带「[XX - 单据名]」
+_FORM_TITLE = re.compile(r"\[\s*([A-Z]{2,3})\s+-\s")
+
+
 class MenuChoice(NeedHuman):
     """菜单子菜单里有几个命令、载荷的选择与付款方式都定不下来：只停这一张（原因 ``menu_choice``），候选带回站点问人。"""
 
@@ -222,6 +226,9 @@ class Engine:
         self.menu_hint: Tuple[str, str] = ("", "")  # 探路时（没有草稿单）由批次给：这一张的 form_choice、pay_route
         self._menu_options: Dict[str, List[str]] = {}  # 单种 → 这家子菜单里的候选（这一批里见过的）
         self._form_choice = ""  # 当前开着的单据窗口是按哪个候选开的
+        # 单种 → 这一批里按它开出的是别的单种窗口的候选（例：IV 的子菜单里有「ขายเงินเชื่อ-OTHER-IO」，开出「IO - …」）：不再选它、
+        # 不再给站点当候选（12-19 真机：记住的 OTHER-IO 每张票都开错窗口、交 AI 也接不住，用户在对话里没有出路）
+        self._menu_wrong: Dict[str, List[str]] = {}
         self._ai_menu_path: Optional[List[str]] = None
         self.batch_id = ""  # 写日志用（批次给）
 
@@ -942,13 +949,7 @@ class Engine:
         if self.form_open == doc_type and self._is_form(form, fg) and (not options or (want and want == self._form_choice)):
             return
         # 一次只开一种单据窗口：每个单据窗口各带一条工具栏，开着几个时读不准哪条（试点实测）。Ctrl+F4 关掉当前的
-        for _ in range(6):
-            if "[" not in fg:
-                break
-            self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
-            if any("1312" in w.get("title", "") for w in self.windows):
-                self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1000}])
-            fg = (self.act([{"do": "wait", "ms": 100}]).get("fg") or {}).get("title", "")
+        self._close_forms(fg)
         self.form_open, self._form_choice = None, ""
         opened = lambda: self._is_form(form, self._fg_title())  # noqa: E731
         before = {w["hwnd"] for w in self.windows}  # 发菜单前就有的窗口
@@ -973,7 +974,10 @@ class Engine:
         except Unexpected as error:
             title, choice = self._menu_takeover(form, str(error), opened)
         self._event("form_open", doc_type=doc_type, **({"choice": choice} if choice else {}))
-        ok = self._is_form(form, title) or self._wait_for(opened_or_box, SLOW_FORM_S)
+        wrong = (lambda: bool(choice) and self._other_form(form, self._fg_title()))  # noqa: E731
+        ok = self._is_form(form, title) or self._wait_for(lambda: opened_or_box() or wrong(), SLOW_FORM_S)
+        if choice and not boxed and not self._is_form(form, title) and wrong() and not opened():
+            self._wrong_choice(form, choice)
         # 基准窗口：Express 本身的窗口（不是别的窗口所属的），加上发菜单前就开着、又不像弹框的所属窗口。原来把开窗那一刻的
         # 所有窗口都算进基准，开窗时已经弹着的框（-330 授权、锁框……）之后永远看不见（B1 E3）
         self.baseline = {w["hwnd"] for w in self.windows
@@ -990,6 +994,36 @@ class Engine:
         else:
             self.checkpoint("form_open", expect_text, {"form": doc_type}, reverify=opened)
         self.form_open, self._form_choice = doc_type, choice
+
+    def _close_forms(self, fg: str) -> None:
+        """关掉开着的单据窗口（前台标题带「[单据名]」的），最多 6 个；关时弹 1312（未存）框点确定。"""
+        for _ in range(6):
+            if "[" not in fg:
+                break
+            self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
+            if any("1312" in w.get("title", "") for w in self.windows):
+                self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1000}])
+            fg = (self.act([{"do": "wait", "ms": 100}]).get("fg") or {}).get("title", "")
+
+    @staticmethod
+    def _other_form(form: Form, title: str) -> bool:
+        """前台开着的是别的单种的单据窗口（标题「[XX - …]」的单种不是这一种）。"""
+        found = _FORM_TITLE.search(str(title or ""))
+        return bool(found) and found.group(1) != form.doc_type and not Engine._is_form(form, title)
+
+    def _wrong_choice(self, form: Form, choice: str) -> None:
+        """子菜单里选的那一项（记住的或按付款方式定的）开出的是别的单种窗口：关掉它，这一批不再选它、不再当候选，只停这一张
+        （原因 ``menu_choice``，候选里没有它）。站点记住的值不在候选里就当没记、重问（``menu_choice.stopped_at`` 之后各产品的
+        ``menu_item``），用户答了覆盖那条记忆、这张接着录；不交 AI（12-19 真机：交 AI 也判不了，整段诊断原样给了用户）。"""
+        wrong = self._menu_wrong.setdefault(form.doc_type, [])
+        if choice not in wrong:
+            wrong.append(choice)
+        self._event("menu_wrong_form", doc_type=form.doc_type, choice=choice, title=self._fg_title()[:120])
+        self._close_forms(self._fg_title())
+        self.form_open, self._form_choice = None, ""
+        left = [o for o in self._menu_options.get(form.doc_type, []) if o not in wrong]
+        self._menu_options[form.doc_type] = left
+        raise MenuChoice(form.doc_type, left)
 
     def _dialogs_after(self, where: str, expect_text: str, expect: Dict) -> None:
         """一个动作做完、下一个动作之前查一次模态框（同 ``step``）：认得出的按配方处理、拦单抛 ``Blocked``、锁框 / 无响应等，
@@ -1014,11 +1048,13 @@ class Engine:
     def _choose(self, form: Form, ambiguous: MenuAmbiguous) -> Tuple[str, str]:
         """子菜单里有几个命令：用站点记住的菜单文字，或按单据的付款方式选唯一一项（``menu.pick``）；定不下来抛 ``MenuChoice``
         （只停这一张、不调 AI）。选中的不写进本机记忆（业务选择由站点记）。"""
-        self._menu_options[form.doc_type] = list(ambiguous.options)
-        choice = M.pick(ambiguous.options, *self._menu_hint_now())
-        self._event("menu_choice", options=ambiguous.options[:8], choice=choice)
+        wrong = self._menu_wrong.get(form.doc_type, [])
+        options = [o for o in ambiguous.options if o not in wrong]  # 这一批里开错过窗口的不再选、不再当候选
+        self._menu_options[form.doc_type] = options
+        choice = M.pick(options, *self._menu_hint_now())
+        self._event("menu_choice", options=options[:8], choice=choice)
         if not choice:
-            raise MenuChoice(form.doc_type, ambiguous.options)
+            raise MenuChoice(form.doc_type, options)
         return self._send_menu(form, list(ambiguous.path) + [choice]), choice
 
     def _menu_takeover(self, form: Form, error: str, opened: Callable[[], bool]) -> Tuple[str, str]:
