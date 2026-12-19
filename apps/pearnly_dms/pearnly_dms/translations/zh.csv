@@ -115,6 +115,8 @@ Create customer data,建立客户资料
 Credit/debit card,信用卡/借记卡
 Custom 1–30,自定义 1–30
 Customer,客户
+Customer already in DMS; existing data kept.,DMS 已有此客户，已沿用原资料
+Customer already in DMS; existing data kept. Type menu for other tasks.,DMS 已有此客户，已沿用原资料。输入 菜单 办理其他事项。
 Customer data,客户资料
 Customer data differs,客户资料有差异
 Customer data matches,客户资料一致
@@ -560,6 +562,8 @@ dms.card.TXT_DONE_SAVED,客户资料已保存。输入 菜单 办理其他事项
 dms.card.TXT_EDIT_ENTRY,请点击「编辑」，在编辑页核对并修改客户资料。
 dms.card.TXT_EDIT_SENT,资料已修改
 dms.card.TXT_EDIT_UNAVAILABLE,暂时打不开编辑页，请从 LINE 重新进入。
+dms.card.TXT_EXISTS_DONE,DMS 已有此客户，已沿用原资料。输入 菜单 办理其他事项。
+dms.card.TXT_EXISTS_KEEP,DMS 已有此客户，已沿用原资料
 dms.card.TXT_EXPIRED,此项已过期，请重新开始。
 dms.card.TXT_ID_CHECKSUM,身份证号校验位不符，请核对卡面号码后重新拍照，确保号码清晰可见。
 dms.card.TXT_INTRO,拍摄客户身份证即可开始登记新客户。

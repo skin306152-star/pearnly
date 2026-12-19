@@ -115,6 +115,8 @@ Create customer data,Create customer data
 Credit/debit card,Credit/debit card
 Custom 1–30,Custom 1–30
 Customer,Customer
+Customer already in DMS; existing data kept.,Customer already in DMS; existing data kept.
+Customer already in DMS; existing data kept. Type menu for other tasks.,Customer already in DMS; existing data kept. Type menu for other tasks.
 Customer data,Customer data
 Customer data differs,Customer data differs
 Customer data matches,Customer data matches
@@ -560,6 +562,8 @@ dms.card.TXT_DONE_SAVED,Customer data saved. Type menu for other tasks.
 dms.card.TXT_EDIT_ENTRY,Please tap Edit to review and update the customer's information on the edit page.
 dms.card.TXT_EDIT_SENT,Changes saved
 dms.card.TXT_EDIT_UNAVAILABLE,The edit page could not be opened. Please start again from LINE.
+dms.card.TXT_EXISTS_DONE,Customer already in DMS; existing data kept. Type menu for other tasks.
+dms.card.TXT_EXISTS_KEEP,Customer already in DMS; existing data kept.
 dms.card.TXT_EXPIRED,This item has expired. Please start again.
 dms.card.TXT_ID_CHECKSUM,"The 13-digit ID number was read, but its check digit does not match. Please check the number on the card, then retake the photo so the number is clearly visible."
 dms.card.TXT_INTRO,Take a photo of the customer's ID card to start a new customer record.

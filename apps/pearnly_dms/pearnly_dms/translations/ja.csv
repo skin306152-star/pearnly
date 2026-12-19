@@ -115,6 +115,8 @@ Create customer data,顧客データの作成
 Credit/debit card,クレジット/デビットカード
 Custom 1–30,カスタム 1–30
 Customer,顧客
+Customer already in DMS; existing data kept.,この顧客は DMS に登録済み、既存データを使用します。
+Customer already in DMS; existing data kept. Type menu for other tasks.,この顧客は DMS に登録済み、既存データを使用しました。ほかの操作は メニュー と入力してください。
 Customer data,顧客データ
 Customer data differs,顧客データに違いがあります
 Customer data matches,顧客データが一致しています
@@ -560,6 +562,8 @@ dms.card.TXT_DONE_SAVED,顧客データを保存しました。ほかの操作�
 dms.card.TXT_EDIT_ENTRY,「編集」をタップし、編集画面で顧客情報をご確認・修正してください。
 dms.card.TXT_EDIT_SENT,内容を修正しました
 dms.card.TXT_EDIT_UNAVAILABLE,編集ページを開けませんでした。LINE からもう一度お試しください。
+dms.card.TXT_EXISTS_DONE,この顧客は DMS に登録済み、既存データを使用しました。ほかの操作は メニュー と入力してください。
+dms.card.TXT_EXISTS_KEEP,この顧客は DMS に登録済み、既存データを使用します。
 dms.card.TXT_EXPIRED,有効期限が切れました。もう一度やり直してください。
 dms.card.TXT_ID_CHECKSUM,13 桁の身分証番号を読み取りましたが、チェック桁が一致しません。カードの番号を確認し、番号がはっきり写るように撮り直してください。
 dms.card.TXT_INTRO,お客様の身分証明書を撮影すると、新規顧客の登録を始めます。
