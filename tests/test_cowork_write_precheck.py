@@ -697,6 +697,20 @@ class DocumentPayment(unittest.TestCase):
 class BigLists(unittest.TestCase):
     CHART = [{"code": "5100", "name": "ค่าใช้จ่าย"}] + [{"code": f"6{n:03d}", "name": f"บัญชี {n}"} for n in range(30)]
 
+    def test_the_operator_card_lists_expense_accounts_first_like_the_guide_card(self):
+        # 12-19 真机车 2 #8：代录补问卡走代录原回包（legacy），候选头四项仍是 11-01 现金 / 银行；同一道题在引导卡上已是费用类在前。
+        # 两处同一个排序（`_ordered` → `account_suggest.expense_first`）
+        chart = [{"code": "1101-01", "name": "เงินสด", "type": "1"}, {"code": "1102-01", "name": "ธนาคาร", "type": "1"},
+                 {"code": "5300-01", "name": "ค่าซ่อม", "type": "5"}, {"code": "5340-01", "name": "ค่าขนส่ง", "type": "5"}]
+        plain = dict(ACCOUNT, suggested=[])
+        module, _calls, patcher = load(needed=(plain,), accounts=chart)
+        self.addCleanup(patcher.stop)
+        found = module.document("h1")
+        legacy = [row["code"] for row in found["legacy"]["needed"][0]["options"]]
+        card_side = [row["code"] for row in {i["kind"]: i for i in found["items"]}["account"]["options"]]
+        self.assertEqual(legacy[:2], ["5300-01", "5340-01"])
+        self.assertEqual(legacy, card_side)
+
     def test_a_big_list_gives_only_the_preselect_and_the_search_kind(self):
         module, _calls, patcher = load(needed=(ACCOUNT,), accounts=self.CHART)
         self.addCleanup(patcher.stop)
