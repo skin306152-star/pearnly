@@ -360,6 +360,10 @@ def _furthest(stored, incoming):
         old, new = stored_modules.get(module) or {}, incoming_modules.get(module) or {}
         modules[module] = new if int(new.get("seq") or 0) >= int(old.get("seq") or 0) else old
     merged["modules"] = modules
+    # 客户编号探读的位置（`change_sync._probe_new_customers`）：只往前走，取更靠后的那个。
+    probes = [p for p in (stored.get("customer_probe"), incoming.get("customer_probe")) if p]
+    if probes:
+        merged["customer_probe"] = max(probes, key=lambda p: int(p.get("next") or 0))
     stored_pending = stored.get("pending") or {}
     incoming_pending = incoming.get("pending") or {}
     merged["pending"] = {
@@ -406,6 +410,16 @@ def customer_codes(endpoint):
     for code in ambiguous:
         index.pop(code, None)
     return index
+
+
+def customer_max_id(endpoint):
+    """本地已知最大的客户内部编号（完整客户组 + 已核实写回的），一个都没有为 0。
+
+    只给客户编号探读定起点用（`change_sync._probe_new_customers`），探读位置存下来之后不再调。"""
+    raw = frappe.db.get_value(DT, _name(scope(endpoint), "customers"), "payload")
+    ids = [int(cid) for cid in (((_load_big(raw) or {}).get("customers")) or {}) if str(cid).isdigit()]
+    ids += [int(cid) for cid in overlay_customer_ids(endpoint) if str(cid).isdigit()]
+    return max(ids) if ids else 0
 
 
 def forget_customer(endpoint, customer_id, *, expected_scope=None):

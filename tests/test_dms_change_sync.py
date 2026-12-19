@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import importlib
+import itertools
 from pathlib import Path
 import sys
 import time
@@ -121,6 +122,13 @@ class FakeStore:
     def forget_customer(self, endpoint, customer_id, *, expected_scope=None):
         self.forgotten.append(customer_id)
         return True
+
+    max_id = 0
+    max_id_reads = 0
+
+    def customer_max_id(self, endpoint):
+        self.max_id_reads += 1
+        return self.max_id
 
 
 class FakeManual:
@@ -834,6 +842,90 @@ class ChangeSyncTests(unittest.TestCase):
         self.assertEqual([item["dataset"] for item in self.manual.requests], ["customers"])
         self.assertEqual(self.store.verified[0][0], "59")
 
+
+class CustomerIdProbeTests(unittest.TestCase):
+    """12-19：使用记录不点名的新客户（订车单里顺手建的等）按客户编号往后探读带进来。"""
+
+    baseline = ChangeSyncTests.baseline
+    catch_up = ChangeSyncTests.catch_up
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+        self.store.state = self.baseline()
+        self.store.max_id = 100
+        self.dms = {}   # 编号 → DMS 里这一位的完整客户档
+        self.read.side_effect = self.form
+
+    def form(self, client, cid, limits=None):
+        if cid in self.dms:
+            return self.dms[cid]
+        raise DmsClientError("customer form is incomplete", "ERR_DMS_SNAPSHOT_INCOMPLETE")
+
+    def add(self, *cids):
+        for cid in cids:
+            self.dms[str(cid)] = {"customer_id": str(cid), "cuscode": "C" + str(cid), "people_id": ID_CARD}
+
+    def probed(self):
+        return [call.args[1] for call in self.read.call_args_list]
+
+    def test_nothing_new_costs_three_reads_and_keeps_the_position(self):
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(self.probed(), ["101", "102", "103"])
+        self.assertEqual(self.store.verified, [])
+        self.assertEqual(self.store.written[-1]["customer_probe"]["next"], 101)
+
+    def test_customers_made_outside_the_customer_module_are_read_in(self):
+        self.add(101, 102)
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual([cid for cid, _ in self.store.verified], ["101", "102"])
+        self.assertEqual(self.store.written[-1]["customer_probe"]["next"], 103)
+        self.assertEqual(self.probed(), ["101", "102", "103", "104", "105"])
+
+    def test_a_skipped_number_does_not_hide_the_ones_after_it(self):
+        self.add(102)
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual([cid for cid, _ in self.store.verified], ["102"])
+        self.assertEqual(self.store.written[-1]["customer_probe"]["next"], 103)
+
+    def test_at_most_five_a_round_and_the_rest_next_round(self):
+        self.add(*range(101, 109))
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(len(self.store.verified), self.sync.PROBE_MAX)
+        self.assertEqual(self.store.written[-1]["customer_probe"]["next"], 106)
+        self.store.verified.clear()
+        self.read.reset_mock()
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual([cid for cid, _ in self.store.verified], ["106", "107", "108"])
+        self.assertEqual(self.store.max_id_reads, 1, "the saved position is used, the snapshot is not reloaded")
+
+    def test_a_form_without_a_customer_code_is_not_a_customer(self):
+        self.dms["101"] = {"customer_id": "101", "cuscode": " ", "people_id": ""}
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(self.store.verified, [])
+
+    def test_the_operator_path_never_probes(self):
+        self.add(101)
+        self.catch_up(FakeEventLog())
+        self.assertEqual(self.probed(), [])
+        self.assertNotIn("customer_probe", self.store.written[-1])
+
+    def test_an_unreachable_dms_is_not_probed(self):
+        self.add(101)
+        self.catch_up(FakeEventLog(failing={m for m, _d, _r in self.sync.MODULES}), background=True)
+        self.assertEqual(self.probed(), [])
+
+    def test_no_local_customers_yet_means_no_starting_point(self):
+        self.store.max_id = 0
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(self.probed(), [])
+        self.assertNotIn("customer_probe", self.store.written[-1])
+
+    def test_the_round_time_budget_stops_the_probe(self):
+        self.add(*range(101, 109))
+        clock = itertools.count(0.0, 1.0)   # 每看一次表过一秒：模块轮完前预算就用光了
+        with patch.object(self.sync.time, "monotonic", side_effect=lambda: next(clock)):
+            self.catch_up(FakeEventLog(), background=True)
+        self.assertLess(len(self.store.verified), self.sync.PROBE_MAX)
 
 if __name__ == "__main__":
     unittest.main()
