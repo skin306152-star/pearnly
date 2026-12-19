@@ -597,6 +597,9 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     needle = str(txt or "").strip().casefold()
     matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in rows
                if isinstance(row, dict) and row.get("code") and _search_hit(row, needle, kind)]
+    from pearnly_core.write_precheck import contracts as card_rules
+
+    matched = card_rules.search_order(matched, needle)  # 编码开头的在前（同 ERP，共用一处）
     # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
     if kind in ("products", "products_all", "parties") and not needle:
         matched.append({"code": NEW, "name": ""})

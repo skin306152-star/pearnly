@@ -1049,6 +1049,9 @@ def search_rows(key, direction, search, txt="", start=0, page_length=20) -> dict
     elif needle:
         rows = [row for row in rows if row["code"] != choice_rules.NEW
                 and (needle in row["code"].casefold() or needle in row["name"].casefold())]
+    from pearnly_core.write_precheck import contracts as card_rules
+
+    rows = card_rules.search_order(rows, needle)  # 编码开头的在前（同 Cowork，共用一处；12-19 LINE 打「5」先出 11-05-xx）
     options = [{"code": row["code"], "name": row["name"]} for row in rows[start:start + page_length]]
     return {"options": options, "more": len(rows) > start + page_length}
 

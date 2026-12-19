@@ -603,6 +603,20 @@ def preview(card: Mapping[str, Any], limit: int = 4) -> Dict[str, Any]:
     return {"rows": shown, "more": max(0, len(rows) - len(shown))}
 
 
+def search_order(rows, needle: str) -> List[Dict[str, Any]]:
+    """大列表打字查找的结果顺序（两产品同一份，12-19 真机：LINE 费用科目题打「5」，前 12 条是 11-05-xx 而不是 5 字头）：编码以打的字开头的
+    在前，再是编码里包含的，最后是只有名称对上的；同一档内照原顺序。``needle`` 已规整（去空白、不分大小写）。"""
+    needle = str(needle or "")
+    if not needle:
+        return list(rows)
+
+    def rank(row):
+        code = str(row.get("code") or "").casefold()
+        return 0 if code.startswith(needle) else 1 if needle in code else 2
+
+    return sorted(rows, key=rank)
+
+
 __all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "COMPANY_RULE", "DECIDED", "DECIDED_SOURCES", "DOCUMENT", "DOCUMENT_ANSWER_KINDS", "DOC_STATES",
            "ERR_DUPLICATE_KEY", "ERR_EMPTY_VALUE", "ERR_NOT_OFFERED", "ERR_NOT_PER_DOCUMENT", "ERR_TOO_MANY", "ERR_UNKNOWN_KEY",
            "EXPRESS_HISTORY", "FACE", "FREE_KINDS", "GROUPS", "HISTORY", "KINDS", "KIND_GROUPS", "MAX_ANSWERS", "MAX_DOCUMENTS",
@@ -610,5 +624,5 @@ __all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "
            "PURCHASE", "PrecheckError", "REMEMBERED", "RULE", "SALES", "SERVICE", "SMALL_LIST", "SOURCES", "STATES", "STOCK",
            "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "asked", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
            "WAIT_READING", "WAIT_REFUND", "WAIT_UNAVAILABLE", "WAIT_UPDATE", "SELF_HEALING_WAITS", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
-           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "state_of",
+           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "search_order", "state_of",
            "waits_by_itself", "writable"]
