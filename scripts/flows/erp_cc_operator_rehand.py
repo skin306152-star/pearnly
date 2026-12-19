@@ -4,6 +4,10 @@
 「未完成」，收单记录还没提交、行物料仍是预选「新建」），与那晚副本上的状态一致。页面上：说一句建计划、再说一句录吧——这张在同一个任务里
 带着计划复述过的预选重交（`express_operator.tasks.rehand`），提交成 ERP 采购单、交进写账，电脑回执后任务这一行「已入账」。
 原来：`api.start` 见任务不在准备中一律「请求无效」，写账件建不出来，CC 又问同一题。
+
+物料题口径变了（提问重做：用户 12-16「存货题不预选，必须点一次」、12-17「ERP 物料题保留历史推荐但不预选」）：行物料不再有预选「新建」，
+不答就一直「待选择」（同 `erp_cc_operator_intake_agreed` 12-18 的改法）。所以重交前先答物料题（选「新建并入库」，卡片 / LINE 记答案的
+同一个接口 `express_operator.api.remember`），再说一句建计划、录吧——测的仍是「同一个任务里重交、不再请求无效」（集成 12-19）。
 """
 from __future__ import annotations
 
@@ -33,7 +37,13 @@ def steps(params, camera_code=None):
     tag = params["tag"]
     plan_line = tag + " 再写一次 [lab-tool]" + json.dumps({"name": "pearnly_write_plan", "input": {}}) + "[/lab-tool]"
     started = next(step for step in purchase.steps(params, camera_code) if step["name"] == "开始")
+    item = {"kind": "item", "subject": f"erp-intake:{params['intake']}:0", "value": "__new__", "label": "ของใหม่ " + tag}
     return [
+        # 物料题不预选（12-16 / 12-17）：先答物料题，同卡片 / LINE 记答案的接口
+        {"name": "答物料题", "js": JS +
+         f"await until(composerReady,240); const r=await call('pearnly_core.express_operator.api.remember', {{company: {json.dumps(params['company'])}, "
+         f"answers: JSON.stringify({{{json.dumps(params['doc_id'])}: [{json.dumps(item)}]}}), task: {json.dumps(params.get('task') or '')}}}, true); "
+         "return {saved: r===undefined?null:r};"},
         {"name": "建写入计划", "shot": True, "file": "1-plan", "js": JS + "await until(composerReady,240); "
          f"const sent=await say({json.dumps(plan_line)}); "
          "await until(()=>!!toolResult('pearnly_write_plan'),240); const r=toolResult('pearnly_write_plan')||{}; "
@@ -49,6 +59,8 @@ def judge(params, results, camera_code=None):
     doc_id = params["doc_id"]
     handed = {row.get("doc_id"): row for row in started.get("handed") or []}
     return [
+        {"case": "answering the item question is saved", "seen": by.get("答物料题"),
+         "ok": isinstance((by.get("答物料题") or {}).get("saved"), dict)},
         {"case": "the ticket not entered the first time is in the new plan", "seen": planned,
          "ok": planned.get("status") == "ready" and doc_id in (planned.get("documents") or [])},
         {"case": "starting again hands it in within the same task instead of Invalid request", "seen": started,
