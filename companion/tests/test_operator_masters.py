@@ -368,6 +368,33 @@ class OperatorMastersTest(unittest.TestCase):
                 self.assertEqual(ready.error_code, product_master.ERR_SERVICE_ITEM_NOT_FOUND)
                 self.assertEqual(_rows(self.acct, "STMAS"), before)
 
+    def test_the_same_named_sales_service_item_comes_by_the_code_the_server_matched(self):
+        """载荷 26「同名那件」带来那件的码（12-19）：票面带标点、电脑按名找不到时照码取，不停单、不新建；码不在了且名也对不上才交人。"""
+        t = dbf.Table(str(self.acct / "STMAS.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        t.append({"STKCOD": "SRV09", "STKDES": "ค่าบริการพิเศษ", "STKTYP": "3", "QUCOD": "คร"})
+        t.close()
+        payload = {
+            "direction": "sales", "doctype": "IV", "account_set": "DATAT", "docdate_be": "690320",
+            "vat_period_be": "690301", "ref_no": "IV-3", "payload_version": 26,
+            "customer": {"code": "", "name": "ร้าน ลูกค้า", "tax_id": "", "prename": "ร้าน", "customer_new": True},
+            "vat_rate": 7.0, "base_amount": "100.00", "vat_amount": "7.00", "total_amount": "107.00",
+            "lines": [{"acc": "11-02-01-00", "side": "D", "amount": "107.00", "desc": "ลูกหนี้"},
+                      {"acc": "41-01-00-00", "side": "C", "amount": "100.00", "desc": "รายได้"},
+                      {"acc": "11-05-04-02", "side": "C", "amount": "7.00", "desc": "ภาษีขาย"}],
+            "items_status": "ok", "items_account": "41-01-00-00",
+        }
+        item = {"name": ".ค่าบริการพิเศษ", "qty": "1", "unit_price": "100", "amount": "100.00", "unit": "ครั้ง",
+                "item_mode": "non_stock_item", "item_choice": "name", "code": "SRV09"}
+        items_before = [r["STKCOD"].strip() for r in _rows(self.acct, "STMAS")]
+        ready = self._prepare({**payload, "items": [item]})
+        self.assertTrue(ready.ok, ready.error)
+        self.assertEqual(ready.payload["items"][0]["code"], "SRV09")
+        self.assertEqual([r["STKCOD"].strip() for r in _rows(self.acct, "STMAS")], items_before)
+        ready = self._prepare({**payload, "items": [{**item, "code": "GONE"}]})
+        self.assertFalse(ready.ok)
+        self.assertEqual(ready.error_code, product_master.ERR_SERVICE_ITEM_NOT_FOUND)
+
     def test_unknown_document_type_is_left_alone(self):
         payload = {"doctype": "JU", "items": []}
         ready = self._prepare(payload)

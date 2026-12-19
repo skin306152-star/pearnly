@@ -1349,13 +1349,14 @@ def rejected_parties(rows, tax, name) -> List[str]:
 def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used, subject_of,
                          direct=False) -> Dict[str, Dict[str, str]]:
     """销售的服务行（不动库存的行）落哪件物料（12-18 用户定「非库存行对不上改出题」）：账套里只有一件同名的 → 照名（``name``）；
-    这一行记过的 / 任务默认的已有物料 → 照码（``code``）、「新建」→ ``new``；对不上（没有同名、或同名几件）→ 出存货题，不预选、不给
+    这一行记过的 / 任务默认的已有物料 → 照码（``code``）、「新建」→ ``new``；「同名那件」也带上那件的码（两边归一不同，见下）；对不上（没有同名、或同名几件）→ 出存货题，不预选、不给
     「记费用」，CC 桌面版不再按票面品名直接新建服务品。行上自带码或收入科目（ERP 前台）、库存行不管。采购的费用行先问科目、落
     「编码 = 科目码」那件物料，不按品名新建，不在这里。返回 ``{规范品名: {"choice", "code"}}``，`apply_to_payload` 写到服务行上。"""
     stock, others = _split_stock(catalog)
     other_codes, codes = _codes(others), _codes(stock)
     counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
     other_names = {norm_name(row.get("name")) for row in others}
+    other_code_by_name = {norm_name(row.get("name")): str(row.get("code") or "").strip() for row in others}
     asked = {question.get("subject") for question in needed if question.get("kind") == "item"}
     services: Dict[str, Dict[str, str]] = {}
     for line, own in zip(rows_all, own_kinds):
@@ -1379,7 +1380,10 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
             items[norm], kinds[norm] = value, "stock"  # 人把这一行对到了一件库存品：照库存行写
             used("item", key)
         elif counts.get(norm) == 1 and norm in other_names:
-            services[norm] = {"choice": "name", "code": ""}
+            # 带上那件的码：这里按 `norm_name`（去标点、去法人词）判同名，CC 桌面版按名找只去空白，票面「.รายได้ค่าเช่า…」这里
+            # 同名、电脑上找不到（甲骨文 158 本回放 12-19，3 本账各 1 行）。仍是「同名那件」（不是人选的码）：桌面版先按码取，
+            # 开了「按商品记增值税」、税码不同的照旧建对应税码的
+            services[norm] = {"choice": "name", "code": other_code_by_name.get(norm, "")}
         elif counts.get(norm) == 1:
             continue  # 同名的是一件库存品：照旧（存货对照 / 记账画像定）
         else:

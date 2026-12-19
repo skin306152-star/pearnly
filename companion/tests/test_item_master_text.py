@@ -105,6 +105,29 @@ class ServiceItemChosen(ItemMasterText):
         with self.assertRaises(product_master.ServiceItemMissing):
             self.chosen({"name": "ค่าบริการพิเศษ", "item_choice": "name"})
 
+    def test_the_same_named_item_comes_by_the_code_the_server_matched(self):
+        """服务端判同名去标点、去法人词，这边按名找只去空白（12-19 甲骨文回放 3 本账「.รายได้ค่าเช่า…」）：服务端带来那件的码，
+        先按码取；码不在了才按名找，名也找不到停下。"""
+        from companion import product_master
+
+        for name in (".ค่าบริการ", "ค่าบริการ.", "ค่าบริการ (บจก.)"):
+            with self.subTest(name=name):
+                self.assertEqual(self.chosen({"name": name, "item_choice": "name", "code": "SRV01"})[:2],
+                                 ("SRV01", "non_stock_item"))
+        self.assertEqual(self.chosen({"name": "ค่าบริการ", "item_choice": "name", "code": "GONE"})[0], "SRV01")
+        for code in ("GONE", "ICE01"):  # 码不在了 / 是库存品，名也对不上
+            with self.subTest(code=code), self.assertRaises(product_master.ServiceItemMissing):
+                self.chosen({"name": ".ค่าบริการ", "item_choice": "name", "code": code})
+
+    def test_the_matched_code_with_another_vat_code_is_made_as_before(self):
+        """开了「按商品记增值税」：带来的那件税码与这一行不同 → 不用这个码，照旧 ``resolve_line`` 建对应税码的；税码相同照码取。"""
+        from companion import dbf_detail
+
+        item = {"name": ".ค่าบริการ", "item_choice": "name", "code": "SRV01"}  # SRV01 的 VATCOD 是空（应税）
+        self.assertIsNone(dbf_detail.chosen_service_item(self.acct, item, "non_stock_item", item["name"], exempt=True))
+        self.assertEqual(dbf_detail.chosen_service_item(self.acct, item, "non_stock_item", item["name"], exempt=False)[0],
+                         "SRV01")
+
     def test_new_and_old_payloads_fall_back_to_the_old_lookup(self):
         for item in ({"name": "ค่าบริการพิเศษ", "item_choice": "new"}, {"name": "ค่าบริการพิเศษ"}):
             self.assertIsNone(self.chosen(item))

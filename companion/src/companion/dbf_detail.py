@@ -153,7 +153,7 @@ def _open(account_dir, name: str, mode):
 
 
 # 服务端带来的「这一行的物料人怎么定的」（载荷 26 起，只在销售的服务行上带，12-18「非库存行对不上改出题」）：
-# ``code`` 人选了这件已有物料（码在 ``code``）· ``name`` 账套里有同名的那件 · ``new`` 人选了新建
+# ``code`` 人选了这件已有物料（码在 ``code``）· ``name`` 账套里有同名的那件（12-19 起带那件的码）· ``new`` 人选了新建
 SERVICE_CHOICES = ("code", "name", "new")
 
 
@@ -168,6 +168,15 @@ def chosen_service_item(account_dir, it: dict, mode: str, name: str, exempt=None
         if not product_master.nonstock_code(account_dir, code, rec):
             raise product_master.ServiceItemMissing(f"所选物料 {code} 在 Express 里已不存在或不是非库存物料,请重新选择")
         return code, mode, "", False
+    hint = str(it.get("code") or "").strip()
+    if hint:
+        # 服务端判「同名只此一件」时带上那件的码（12-19）：服务端的同名去标点、去法人词，这边按名找只去空白，带标点的票面名这边
+        # 找不到。先按码取；开了「按商品记增值税」、那件税码与这一行不同 → 照旧建对应税码的（同下面按名的口径）
+        vatcod = product_master.nonstock_vatcod(account_dir, hint, rec)
+        if vatcod is not None:
+            if exempt is None or (vatcod == product_master.EXEMPT_VATCOD) == exempt:
+                return hint, mode, "", False
+            return None
     found = product_master.find_item_code(account_dir, name, exempt=exempt, rec=rec)
     if found:
         return found, mode, "", False

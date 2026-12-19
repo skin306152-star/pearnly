@@ -449,7 +449,18 @@ class SalesServiceLineChosen(unittest.TestCase):
     def test_the_one_item_with_that_name_needs_no_question(self):
         result = self.resolve("ค่าติดตั้ง")
         self.assertIsNone(self.question(result))
-        self.assertEqual(self.payload(result, "ค่าติดตั้ง")["items"][0]["item_choice"], "name")
+        line = self.payload(result, "ค่าติดตั้ง")["items"][0]
+        self.assertEqual((line["item_choice"], line["code"]), ("name", "SRV01"))
+
+    def test_the_one_item_matched_by_a_loose_name_carries_its_code(self):
+        """这里判同名去标点、去法人词，CC 桌面版按名找只去空白（12-19 甲骨文回放 3 本账「.รายได้ค่าเช่า…」在电脑上找不到、
+        停 SERVICE_ITEM_NOT_FOUND）：「同名那件」带上那件的码，电脑照码取。"""
+        for label in (".ค่าติดตั้ง", "ค่าติดตั้ง.", "ค่าติดตั้ง - ", "บริษัท ค่าติดตั้ง"):
+            with self.subTest(label=label):
+                result = self.resolve(label)
+                self.assertIsNone(self.question(result))
+                line = self.payload(result, label)["items"][0]
+                self.assertEqual((line["item_choice"], line["code"]), ("name", "SRV01"))
 
     def test_erp_lines_with_an_income_account_or_code_are_left_alone(self):
         for line in ({"account": "41-02-00-00"}, {"code": "SRV01"}):
