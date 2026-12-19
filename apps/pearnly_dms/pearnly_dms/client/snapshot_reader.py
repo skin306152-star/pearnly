@@ -737,6 +737,12 @@ def advance_customers(client, stage, *, max_nodes=20, limits=None):
     return _collect(client, advance, limits)
 
 
+def customer_count(client, *, limits=None):
+    """原生客户列表总数（不分页时回 `dt::<总数>`，1 个请求）。白天同步拿它看有没有人被删、
+    有没有探读没读到的新客户（`change_sync._probe_new_customers`）。"""
+    return _collect(client, lambda budget: _customer_count(client, budget), limits)
+
+
 def read_customer_complete(client, cid, *, limits=None):
     """A bounded full native read for write-through, never default-filled truncation."""
     return _collect(client, lambda budget: _read_customer_complete(client, cid, budget), limits)

@@ -60,7 +60,7 @@ import frappe
 
 from pearnly_dms.client import eventlog_reader
 from pearnly_dms.client.eventlog_reader import EventLogLimits
-from pearnly_dms.client.snapshot_reader import SnapshotLimits, read_customer_complete
+from pearnly_dms.client.snapshot_reader import SnapshotLimits, customer_count, read_customer_complete
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.snapshots import manual, store
 
@@ -101,6 +101,10 @@ RECORD_LIMITS = SnapshotLimits(max_seconds=15)
 #: 插入失败跳号）；每轮最多读进这么多位，其余下一轮接着读。只在白天后台那一轮做，不在操作员路径上。
 PROBE_MISSES = 3
 PROBE_MAX = 5
+#: 客户总数比上一轮多出来、探读却没读到那么多位（新编号跳得比 `PROBE_MISSES` 远）：下一轮放宽到连续这么多个读不到才停。
+PROBE_MISSES_WIDE = 12
+#: 客户模块名（总数变少 = 有人被删：标它待重读，凌晨全量按原生列表收敛）。
+CUSTOMER_MODULE = "ลูกค้า"
 
 #: 模块 → (归属的整组数据集, 是否支持按记录补读)。
 #: 只登记**我们缓存里有的**表（覆盖度实测见任务记录），别的模块与我们无关。
@@ -318,6 +322,10 @@ def _pull(endpoint, *, client, state, expected_scope, background=False):
         probe = _probe_new_customers(endpoint, client=client, state=state,
                                      expected_scope=expected_scope, started=started)
         if probe is not None:
+            if probe.pop("deleted", False):
+                entry = dict(modules.get(CUSTOMER_MODULE) or {})
+                entry["dirty_since"] = _note_dirty(endpoint, "customers", entry, time.time(), actor)
+                modules[CUSTOMER_MODULE] = entry
             incoming["customer_probe"] = probe
     store.merge_change_state(endpoint, incoming, base=state, expected_scope=expected_scope)
     if background:
@@ -342,7 +350,8 @@ def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
             return None
         start = top + 1
     following, cid, found, misses = start, start, 0, 0
-    while found < PROBE_MAX and misses < PROBE_MISSES:
+    limit = PROBE_MISSES_WIDE if probe.get("wide") else PROBE_MISSES
+    while found < PROBE_MAX and misses < limit:
         if time.monotonic() - started > PULL_SECONDS:
             break
         fields = _probe_read(client, cid)
@@ -358,7 +367,36 @@ def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
         cid += 1
     if found:
         logger.info("[dms changes] 客户编号探读：补进 %s 位（到编号 %s）", found, following - 1)
-    return {"next": following, "checked_at": time.time()}
+    out = {"next": following, "checked_at": time.time()}
+    out.update(_count_signal(client, probe, found, started, capped=found >= PROBE_MAX))
+    return out
+
+
+def _count_signal(client, probe, found, started, *, capped):
+    """客户总数与上一轮比：多出来的应当正好是这一轮探读进来的那几位。
+
+    * 多出来的比探读到的多 → 有新编号跳得太远：下一轮放宽探读（`wide`）；这一轮读满了上限的不算（下一轮接着读）；
+    * 比「上一轮 + 探读到的」少 → 有人被删：返回 `deleted`，调用方标客户组待重读（凌晨按原生列表收敛）；
+    * 读不到总数 → 什么都不判，保留上一轮的数（下一轮再比）。"""
+    last = probe.get("count")
+    if time.monotonic() - started > PULL_SECONDS:
+        return {"count": last} if last is not None else {}
+    try:
+        count = customer_count(client, limits=RECORD_LIMITS)
+    except Exception:
+        logger.warning("[dms changes] 客户总数读不到，这一轮不比对")
+        return {"count": last} if last is not None else {}
+    out = {"count": count}
+    if last is None:
+        return out
+    surplus = count - int(last) - found
+    if surplus > 0 and not capped:
+        out["wide"] = True
+        logger.info("[dms changes] 客户总数多出 %s 位探读没读到，下一轮放宽探读", surplus)
+    elif surplus < 0:
+        out["deleted"] = True
+        logger.info("[dms changes] 客户总数变少（%s → %s），客户组标待重读", last, count)
+    return out
 
 
 def _probe_read(client, cid):

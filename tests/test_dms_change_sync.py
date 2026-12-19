@@ -927,5 +927,62 @@ class CustomerIdProbeTests(unittest.TestCase):
             self.catch_up(FakeEventLog(), background=True)
         self.assertLess(len(self.store.verified), self.sync.PROBE_MAX)
 
+
+class CustomerCountSignalTests(unittest.TestCase):
+    """12-19 G2：客户总数每轮 1 个请求，和「上一轮 + 探读到的」比，分出有人被删、新编号跳得太远。"""
+
+    baseline = ChangeSyncTests.baseline
+    catch_up = ChangeSyncTests.catch_up
+    form = CustomerIdProbeTests.form
+    add = CustomerIdProbeTests.add
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+        self.store.max_id = 100
+        self.dms = {}
+        self.read.side_effect = self.form
+        self.count = self.enterContext(patch.object(self.sync, "customer_count", return_value=50))
+
+    def run_with(self, last, **probe):
+        self.store.state = {**self.baseline(), "customer_probe": {"next": 101, "count": last, **probe}}
+        self.catch_up(FakeEventLog(), background=True)
+        return self.store.written[-1]
+
+    def test_the_first_round_only_remembers_the_count(self):
+        self.store.state = self.baseline()
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(self.store.written[-1]["customer_probe"]["count"], 50)
+        self.assertEqual(self.manual.requests, [])
+
+    def test_new_customers_read_by_the_probe_explain_the_growth(self):
+        self.add(101, 102)
+        state = self.run_with(48)
+        self.assertNotIn("wide", state["customer_probe"])
+        self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
+
+    def test_growth_the_probe_did_not_find_widens_the_next_probe(self):
+        state = self.run_with(49)
+        self.assertTrue(state["customer_probe"]["wide"])
+        self.read.reset_mock()
+        self.catch_up(FakeEventLog(), background=True)
+        self.assertEqual(len(self.read.call_args_list), self.sync.PROBE_MISSES_WIDE)
+
+    def test_a_far_new_number_is_found_by_the_widened_probe(self):
+        self.add(108)
+        self.run_with(49, wide=True)
+        self.assertEqual([cid for cid, _ in self.store.verified], ["108"])
+
+    def test_fewer_customers_marks_the_customer_group_for_the_night(self):
+        self.defer.side_effect = lambda dataset: dataset == "customers"
+        state = self.run_with(51)
+        self.assertGreater(state["modules"][CUSTOMERS]["dirty_since"], 0)
+        self.assertEqual(self.manual.requests, [], "the customer group is still read at night only")
+
+    def test_an_unreadable_count_keeps_the_last_one(self):
+        self.count.side_effect = DmsClientError("invalid customer count", "ERR_DMS_SNAPSHOT_INCOMPLETE")
+        state = self.run_with(48)
+        self.assertEqual(state["customer_probe"]["count"], 48)
+        self.assertEqual(state["modules"][CUSTOMERS]["dirty_since"], 0)
+
 if __name__ == "__main__":
     unittest.main()
