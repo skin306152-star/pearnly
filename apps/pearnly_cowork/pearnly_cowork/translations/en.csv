@@ -115,7 +115,6 @@ All as expense,All as expense
 All labels,All labels
 All members,All members
 All new items,All new items
-All new stock items,All new stock items
 Allowed Users,Allowed Users
 Allowed root folder on the PC,Allowed root folder on the PC
 Already exists,Already exists
@@ -1161,7 +1160,6 @@ New items:,New items:
 New records must start as drafts.,New records must start as drafts.
 New scheduled task,New scheduled task
 New stock count,New stock count
-New stock item,New stock item
 New task,New task
 "New, as on the invoice","New, as on the invoice"
 Next Attempt At,Next Attempt At
@@ -1780,7 +1778,6 @@ Stock count photos are not yet supported. Remove the photos before saving.,Stock
 Stock count template,Stock count template
 Stock count workbench,Stock count workbench
 Stock counts,Stock counts
-Stock item,Stock item
 Stock item not found in Express,Stock item not found in Express
 Stock or expense for this company's documents like this?,Stock or expense for this company's documents like this?
 Stop and let me choose,Stop and let me choose
@@ -2443,7 +2440,7 @@ cowork.choice.department,Department
 cowork.choice.expense,Count as expense
 cowork.choice.expenseLine,Expense
 cowork.choice.invalid,The chosen value is not in this account set. Choose again
-cowork.choice.item,Stock item
+cowork.choice.item,Item
 cowork.choice.location,Warehouse
 cowork.choice.new,"New, as on the invoice"
 cowork.choice.party,Express record

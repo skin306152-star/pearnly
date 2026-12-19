@@ -570,8 +570,6 @@ No item in this account set matches the name on the document. Select an item or 
 "No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.",账套里没有与票面品名对应的物料，请选择对应物料、新建或记为费用。
 No longer available,已不可选
 No operators yet — add one above,暂无操作员，请在上方新增
-No product in this account set matches the name on the document. Select a product or create one.,账套里没有与票面品名对应的商品，请选择对应商品或新建。
-"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.",账套里没有与票面品名对应的商品，请选择对应商品、新建或记为费用。
 No provisioning target is available; configure one under “Provisioning Target” first,没有可用的开户目标，请先在「开户目标」中配置
 No purchase orders,暂无采购单
 No recognition result — please re-upload,识别结果为空，请重新上传
@@ -815,8 +813,6 @@ Select customer,选择客户
 Select department,选择部门
 Select item,选择物料
 Select payment method,选择付款方式
-Select product,选择商品
-Select product (ERP),选择物料
 Select receiving account,选择收款科目
 Select supplier,选择供应商
 Select warehouse,选择仓库

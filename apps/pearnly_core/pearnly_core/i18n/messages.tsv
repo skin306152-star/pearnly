@@ -1225,7 +1225,7 @@ No department	不记部门	ไม่ระบุแผนก	部門なし	guide.
 Local Express	本地 Express	Express ในเครื่อง	ローカル Express	company.connect.expressLocal
 Connect Local Express	连接本地 Express	เชื่อมต่อ Express ในเครื่อง	ローカル Express に接続	company.connect.connectLocal
 Select item	选择物料	เลือกสินค้า	品目を選択	choice.ask.item
-Select product (ERP)	选择物料	เลือกสินค้า	商品を選択	choice.ask.erp_item
+Select item	选择物料	เลือกสินค้า	商品を選択	choice.ask.erp_item
 Select customer	选择客户	เลือกลูกค้า	顧客を選択	choice.ask.customer
 Select supplier	选择供应商	เลือกผู้จำหน่าย	仕入先を選択	choice.ask.supplier
 Select account	选择科目	เลือกรหัสบัญชี	勘定科目を選択	choice.ask.account

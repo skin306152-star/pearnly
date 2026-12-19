@@ -569,8 +569,6 @@ No item in this account set matches the name on the document. Select an item or 
 "No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.","No item in this account set matches the name on the document. Select an item, create one, or record it as an expense."
 No longer available,No longer available
 No operators yet — add one above,No operators yet — add one above
-No product in this account set matches the name on the document. Select a product or create one.,No product in this account set matches the name on the document. Select a product or create one.
-"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.","No product in this account set matches the name on the document. Select a product, create one, or record it as an expense."
 No provisioning target is available; configure one under “Provisioning Target” first,No provisioning target is available; configure one under “Provisioning Target” first
 No purchase orders,No purchase orders
 No recognition result — please re-upload,No recognition result — please re-upload
@@ -813,8 +811,6 @@ Select customer,Select customer
 Select department,Select department
 Select item,Select item
 Select payment method,Select payment method
-Select product,Select product
-Select product (ERP),Select product (ERP)
 Select receiving account,Select receiving account
 Select supplier,Select supplier
 Select warehouse,Select warehouse
@@ -1166,7 +1162,7 @@ cc_desktop.unauthorized,CC Desktop authentication failed.
 choice.ask.account,Select account
 choice.ask.customer,Select customer
 choice.ask.department,Select department
-choice.ask.erp_item,Select product (ERP)
+choice.ask.erp_item,Select item
 choice.ask.item,Select item
 choice.ask.location,Select warehouse
 choice.ask.payment,Select payment method

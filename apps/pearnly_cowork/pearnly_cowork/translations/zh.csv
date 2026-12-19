@@ -115,7 +115,6 @@ All as expense,全部记费用
 All labels,全部标签
 All members,全部成员
 All new items,全部新建物料
-All new stock items,全部新建存货
 Allowed Users,授权用户
 Allowed root folder on the PC,允许读取的根目录
 Already exists,已存在
@@ -1161,7 +1160,6 @@ New items:,新物料：
 New records must start as drafts.,新记录必须先保存为草稿。
 New scheduled task,新建定时任务
 New stock count,新建盘点
-New stock item,新建存货
 New task,新建任务
 "New, as on the invoice",新建（按票面）
 Next Attempt At,下次重试时间
@@ -1780,7 +1778,6 @@ Stock count photos are not yet supported. Remove the photos before saving.,暂�
 Stock count template,盘点表模板
 Stock count workbench,盘点工作台
 Stock counts,库存盘点
-Stock item,存货
 Stock item not found in Express,Express 中无对应存货
 Stock or expense for this company's documents like this?,本公司这类单据走库存还是记费用？
 Stop and let me choose,暂停并手动选择
@@ -2443,7 +2440,7 @@ cowork.choice.department,部门
 cowork.choice.expense,不抵扣，计入费用
 cowork.choice.expenseLine,记费用
 cowork.choice.invalid,所选项不在此账套中，请重新选择
-cowork.choice.item,存货
+cowork.choice.item,物料
 cowork.choice.location,仓库
 cowork.choice.new,新建（按票面）
 cowork.choice.party,Express 对应档案

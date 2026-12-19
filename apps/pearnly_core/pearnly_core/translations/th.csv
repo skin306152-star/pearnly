@@ -570,8 +570,6 @@ No item in this account set matches the name on the document. Select an item or 
 "No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.",ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
 No longer available,ไม่มีให้เลือกแล้ว
 No operators yet — add one above,ยังไม่มีพนักงาน กรุณาเพิ่มที่ด้านบน
-No product in this account set matches the name on the document. Select a product or create one.,ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้าหรือสร้างใหม่
-"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.",ไม่พบสินค้าในชุดบัญชีที่ตรงกับชื่อในเอกสาร กรุณาเลือกสินค้า สร้างใหม่ หรือบันทึกเป็นค่าใช้จ่าย
 No provisioning target is available; configure one under “Provisioning Target” first,"ไม่มีเป้าหมายการเปิดใช้ที่ใช้ได้ กรุณาตั้งค่าที่ ""เป้าหมายการเปิดใช้"" ก่อน"
 No purchase orders,ไม่มีเอกสารซื้อ
 No recognition result — please re-upload,ไม่มีผลการอ่าน กรุณาอัปโหลดใหม่
@@ -815,8 +813,6 @@ Select customer,เลือกลูกค้า
 Select department,เลือกแผนก
 Select item,เลือกสินค้า
 Select payment method,เลือกวิธีชำระเงิน
-Select product,เลือกสินค้า
-Select product (ERP),เลือกสินค้า
 Select receiving account,เลือกบัญชีรับเงิน
 Select supplier,เลือกผู้จำหน่าย
 Select warehouse,เลือกคลังสินค้า

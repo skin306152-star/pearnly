@@ -69,3 +69,12 @@
 | pearnly_cowork·cowork.line.items.newOne | 未知 | 新建存货 → 新建物料 | New stock item → New item | สร้างสินค้าใหม่ | 新規在庫品 → 新規品目 | R-ALIGN | 未登记 |
 | pearnly_cowork·cowork.line.items.pick | 未知 | 选已有存货 → 选已有物料 | Existing item | เลือกสินค้าที่มี | 既存の品目 | R-ALIGN | 未登记 |
 | pearnly_cowork·Choose the item | LINE | 选择存货 → 选择物料 | Choose the item | เลือกสินค้า | 品目を選択 | R-CHG | 2026-12-19 本记录 |
+
+### 用户 12-19 一并同意的两处（主会话转达：「文案没问题」，并同意这两处）
+
+| 来源·键 | 中文 旧 → 新 | English | ไทย | 日本語 | 用在 |
+|---|---|---|---|---|---|
+| pearnly_cowork·cowork.choice.item | 存货 → 物料 | Stock item → Item | สินค้าคงเหลือ（不变） | 在庫品目 → 品目 | Cowork 文件夹任务默认值标签（`folder_intake/briefs.py:154`） |
+| pearnly_core·choice.ask.erp_item | 选择物料（不变） | Select product (ERP) → Select item | เลือกสินค้า（不变） | 商品を選択（不变） | ERP 物料题题名（网页弹窗、CC 卡、LINE）；代码只按键引用，无调用方用英文原文 |
+
+「存货科目组」「服务或存货」不改。

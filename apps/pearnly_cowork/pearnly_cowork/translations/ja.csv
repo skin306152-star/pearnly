@@ -115,7 +115,6 @@ All as expense,すべて経費
 All labels,すべてのラベル
 All members,すべてのメンバー
 All new items,すべて新規品目
-All new stock items,すべて新規在庫品
 Allowed Users,許可ユーザー
 Allowed root folder on the PC,許可されたルートフォルダー
 Already exists,すでに存在します
@@ -1161,7 +1160,6 @@ New items:,新しい品目：
 New records must start as drafts.,新しいレコードは下書きとして作成する必要があります。
 New scheduled task,定期タスクを作成
 New stock count,棚卸を作成
-New stock item,新規在庫品
 New task,新規タスク
 "New, as on the invoice",伝票どおり新規作成
 Next Attempt At,次回再試行日時
@@ -1780,7 +1778,6 @@ Stock count photos are not yet supported. Remove the photos before saving.,棚�
 Stock count template,棚卸テンプレート
 Stock count workbench,棚卸作業台
 Stock counts,棚卸
-Stock item,在庫品目
 Stock item not found in Express,Express に在庫品目がない場合
 Stock or expense for this company's documents like this?,この会社のこの種類の伝票は在庫と費用のどちらに計上しますか
 Stop and let me choose,止めて選択する
@@ -2443,7 +2440,7 @@ cowork.choice.department,部門
 cowork.choice.expense,控除せず費用に含める
 cowork.choice.expenseLine,経費に計上
 cowork.choice.invalid,選んだ値はこの会計データにありません。選び直してください
-cowork.choice.item,在庫品目
+cowork.choice.item,品目
 cowork.choice.location,倉庫
 cowork.choice.new,伝票どおり新規作成
 cowork.choice.party,Express の取引先

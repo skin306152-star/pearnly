@@ -1546,7 +1546,7 @@ Select	选择	เลือก	選択
 Express record	Express 对应档案	ข้อมูลคู่ค้าใน Express	Express の取引先	cowork.choice.party
 Customer Code	客户编号	รหัสลูกค้า	顧客コード	cowork.choice.customer
 Supplier Code	供应商编号	รหัสผู้จำหน่าย	仕入先コード	cowork.choice.supplier
-Stock item	存货	สินค้าคงเหลือ	在庫品目	cowork.choice.item
+Item	物料	สินค้าคงเหลือ	品目	cowork.choice.item
 Expense account	费用科目	บัญชีค่าใช้จ่าย	費用勘定	cowork.choice.account
 Payment	付款方式	วิธีชำระเงิน	支払方法	cowork.choice.payment
 Tax on this receipt	票面税额	จำนวนภาษีตามเอกสาร	この領収書の税額	cowork.choice.vat

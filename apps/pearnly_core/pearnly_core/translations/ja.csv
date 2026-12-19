@@ -570,8 +570,6 @@ No item in this account set matches the name on the document. Select an item or 
 "No item in this account set matches the name on the document. Select an item, create one, or record it as an expense.",伝票の品名に一致する品目がありません。品目を選択、新規作成、または経費として計上してください。
 No longer available,選択できなくなりました
 No operators yet — add one above,オペレーターがまだいません。上で追加してください
-No product in this account set matches the name on the document. Select a product or create one.,伝票の品名に一致する商品がありません。商品を選択するか新規作成してください。
-"No product in this account set matches the name on the document. Select a product, create one, or record it as an expense.",伝票の品名に一致する商品がありません。商品を選択、新規作成、または経費として計上してください。
 No provisioning target is available; configure one under “Provisioning Target” first,利用可能な開通ターゲットがありません。「開通ターゲット」で先に設定してください
 No purchase orders,仕入伝票がありません
 No recognition result — please re-upload,読取結果がありません。再アップロードしてください
@@ -815,8 +813,6 @@ Select customer,顧客を選択
 Select department,部門を選択
 Select item,品目を選択
 Select payment method,支払方法を選択
-Select product,商品を選択
-Select product (ERP),商品を選択
 Select receiving account,入金勘定を選択
 Select supplier,仕入先を選択
 Select warehouse,倉庫を選択
