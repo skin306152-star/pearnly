@@ -186,6 +186,11 @@ def _masters(body: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
         ),
     }
 
+def stored_options(entity: str, rows: Any) -> list[dict[str, Any]]:
+    """账套资料里存着的一张主档（净化过的上报行）→ 目录快照里这一项（``products`` / ``customers``）的下拉选项，与读回时同一写法
+    （`collector` 这次不落空表、沿用上次时用）。"""
+    return _masters({"catalog": {entity: rows if isinstance(rows, list) else []}})[entity]
+
 def _form_schema() -> dict[str, Any]:
     fields = [
         {

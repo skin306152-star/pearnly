@@ -795,6 +795,35 @@ class MasterSync(Base):
         self.assertFalse(self.sync.empty_chart(good))
         self.assertFalse(self.sync.empty_chart({"customers": []}))   # 旧版不带科目表的照旧
 
+    def test_a_table_that_went_empty_keeps_the_last_one_instead_of_retiring_it(self):
+        # 12-20：读取那一刻表文件不在（Express 整理账套时换文件），CC 桌面版当缺表给 []；科目表不空照样存、落库时同步来的档全停用。
+        # 原来那份里不空、这次空的几张沿用上次（存下的资料里记着沿用了哪几张），其余照新的；原来就空的照空、各仓结存照新的
+        import gzip
+        import types
+        from unittest import mock
+        key = "af714e1f" + "3" * 32
+        warehouses = [{"code": "01", "name": "Main"}]
+        facts.save(key, {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS,
+                         "warehouses": warehouses, "departments": [], "stock": [{"code": "ICE-01", "loc": "01", "qty": "5"}],
+                         "facts": {"accounts": [{"code": "4100", "name": "Sales"}]}})
+        read = {"version": 2, "customers": [], "suppliers": SUPPLIERS[:1], "products": [], "warehouses": [],
+                "departments": [], "stock": [], "facts": {"accounts": [{"code": "4100", "name": "Sales"}]}}
+        meta = {"folder": "T9", "counts": {"customers": 0}}
+        taken = types.SimpleNamespace(take=lambda name: (gzip.compress(json.dumps(read).encode()), meta))
+        with mock.patch.object(self.sync, "requests", taken):
+            stored = self.sync._store({"key": key}, {"request": "R7", "status": "done"})
+        self.assertEqual((stored["customers"], stored["products"], stored["warehouses"]), (CUSTOMERS, PRODUCTS, warehouses))
+        self.assertEqual((stored["suppliers"], stored["departments"], stored["stock"]), (SUPPLIERS[:1], [], []))
+        saved = facts.load(key)
+        self.assertEqual(saved["customers"], CUSTOMERS)
+        self.assertEqual(saved["read_meta"], {"folder": "T9", "counts": {"customers": 0},
+                                              "held": ["customers", "products", "warehouses"]})
+        # 下一次读回不空：照常换成那份
+        read = {**read, "customers": [{"code": "C02", "name": "New", "tax_id": "", "branch": "00000"}]}
+        with mock.patch.object(self.sync, "requests", taken):
+            self.assertEqual(self.sync._store({"key": key}, {"request": "R8", "status": "done"})["customers"][0]["code"], "C02")
+        self.assertEqual(facts.load(key)["read_meta"]["held"], ["products", "warehouses"])
+
     def test_local_records_are_claimed_only_when_the_tenant_has_one_company(self):
         # 10-24 审查：几家公司时本地档认领进一家，就从别家的列表、选择里消失了
         local = self.supplier(supplier_name="ปตท", tax_id="0107544000108", branch_type="head_office")

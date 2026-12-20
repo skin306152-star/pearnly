@@ -415,6 +415,136 @@ class PartyLists(unittest.TestCase):
         self.assertEqual(defer([{"kind": "payment"}], {"state": "offline"}), [])
 
 
+TWINS = [{"code": "S1", "name": "Kaew HQ", "tax_id": "0105599210021", "branch": "00000"},
+         {"code": "S2", "name": "Kaew Korat", "tax_id": "0105599210021", "branch": "00017"}]
+FULL = {"products": [{"code": "P1", "name": "Soap", "kind": "stock"}, {"code": "P2", "name": "Rice", "kind": "stock"}],
+        "customers": [{"code": "C1", "name": "Big C", "tax_id": "0105561000021", "branch": "00000"}],
+        "suppliers": TWINS, "departments": [{"code": "BKK", "name": "Bangkok"}],
+        "warehouses": [{"code": "01", "name": "Main", "main": "1", "used": "1"}],
+        "isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}],
+        "fingerprint": {"stock_master_count": 2, "stcrd_lines": 40, "stcrd_lines_moving_stock": 30}}
+# CC 桌面版 1.12.27 读不了表时的样子：客户 / 物料 / 部门 / 仓库 / 存货科目组报空表、库存品数报 0，回执照样成功
+BROKEN = {"products": [], "customers": [], "suppliers": TWINS[:1], "departments": [], "warehouses": [],
+          "isacc_candidates": [], "fingerprint": {"stock_master_count": 0, "stcrd_lines": 40, "stcrd_lines_moving_stock": 30}}
+
+
+class HeldMasters(unittest.TestCase):
+    """12-20：线上 CC 桌面版 1.12.27 读主档时某张表读不了（被独占、读到一半出错、那一刻文件不在），把客户 / 供应商 / 物料里的个别表
+    报成空列表、回执照样成功；科目表不空就照样落、盖掉好的那份并发布空下拉，「同税号几个档必须选」那道题在空窗内失效。
+    按表防护：这次带来的某张是空表、这份账套原来那份不空（有 → 空）的不落、不发布，沿用上次，其余照落；网页「重新读取」请的
+    那一次照落（账套里真删光了的出口）。"""
+    heartbeat, lease = AnySetCatalog.heartbeat, AnySetCatalog.lease
+
+    def setUp(self):
+        AnySetCatalog.setUp(self)
+        fake.LOGS.clear()
+
+    def read(self, catalog, *, accounts=None, force=False):
+        """请电脑按账套读 DEMO02，电脑读完交回（顶层所选仍是 DEMO01）。"""
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now, force=force)
+        leased = self.lease(SETS["DEMO01"])
+        self.assertEqual(leased["account_set_key"], KEYS["DEMO02"])
+        self.heartbeat(accounts=chart("5300", 37) if accounts is None else accounts, refresh=leased, catalog=catalog)
+        self.now += timedelta(minutes=31)   # 下一次请读不嫌「刚读过」
+        return [row for row in DB.docs["Cowork ERP Refresh"].values() if row.lease_handle == leased["request_id"]
+                or row.name == leased["request_id"]]
+
+    def facts(self, name="DEMO02"):
+        return pool.facts("CONN", KEYS[name])
+
+    def snapshot(self, name="DEMO02"):
+        head = state.heads(self.doc)[state.scope(KEYS[name], "express")[2]]
+        return model.parse(DB.docs["Cowork ERP Snapshot"][head["snapshot_id"]].body)
+
+    def test_a_table_that_went_empty_keeps_the_last_one_and_the_rest_still_lands(self):
+        self.read(FULL)
+        seen = []
+        fake._HOOKS["cowork_account_masters_read"] = ["fake.masters_read"]
+        fake._ATTRS["fake.masters_read"] = lambda connection, account, values: seen.append(sorted(values))
+        self.addCleanup(fake._HOOKS.pop, "cowork_account_masters_read", None)
+        self.read(BROKEN, accounts=chart("5300", 38))
+        found = self.facts()
+        self.assertEqual([row["code"] for row in found["reported_products"]], ["P1", "P2"])
+        self.assertEqual(found["reported_customers"][0]["code"], "C1")
+        self.assertEqual(found["reported_departments"][0]["code"], "BKK")
+        self.assertEqual(found["reported_warehouses"][0]["code"], "01")
+        self.assertEqual(found["reported_stock_acc_groups"][0]["acccod"], "ST01")
+        self.assertEqual(found["catalog_fingerprint"]["stock_master_count"], 2)   # 物料沿用：同一次读出的库存品数 0 不落
+        self.assertEqual([row["code"] for row in found["reported_suppliers"]], ["S1"])  # 有 → 有（少了一条）照落
+        self.assertEqual(len(found["reported_accounts"]), 38)                       # 科目表照落
+        # 下拉（目录快照）：物料 / 客户沿用上次，科目照新的
+        masters = self.snapshot()["masters"]
+        self.assertEqual(sorted(row["source_id"] for row in masters["products"]), ["P1", "P2"])
+        self.assertEqual([row["source_id"] for row in masters["customers"]], ["C1"])
+        self.assertEqual(len(masters["accounts"]), 38)
+        # 读回钩子（同税号几个档删旧记忆）只拿到这次真落下的几项
+        self.assertNotIn("reported_customers", seen[-1])
+        self.assertIn("reported_suppliers", seen[-1])
+        # 痕迹：哪张表这次为空、沿用上次
+        self.assertEqual(fake.LOGS[-1][0], "pearnly_cowork")
+        self.assertIn("empty=reported_customers,reported_departments,reported_products,reported_stock_acc_groups,"
+                      "reported_warehouses", fake.LOGS[-1][1])
+        # 读这一次照成功收尾：不判「读不到」、不换电脑
+        self.assertEqual(account_masters.view(self.doc, KEYS["DEMO02"], self.now)["state"], "ready")
+        self.assertEqual({row.status for row in self.refreshes()}, {"succeeded"})
+
+    def refreshes(self):
+        return list(DB.docs.get("Cowork ERP Refresh", {}).values())
+
+    def test_the_several_party_question_still_comes_after_a_table_went_empty(self):
+        from pearnly_core.express_rules.push import choices as rules
+
+        self.read(FULL)
+        self.read({**BROKEN, "suppliers": []})
+        config = pool.masters(self.facts())
+        self.assertEqual(len(rules.several_party_rows(config, "purchase", "0105599210021")), 2)
+        self.assertEqual(rules.several_party_taxes(config)["purchase"], {"0105599210021"})
+
+    def test_empty_to_empty_empty_to_full_and_full_to_full_land_as_before(self):
+        # setUp 的例行上报：所选账套 DEMO01 的物料 / 客户 / 供应商本来就是空的
+        self.heartbeat(accounts=chart("1111", 149), catalog={"products": [], "customers": [], "suppliers": []})
+        self.assertEqual((self.facts("DEMO01")["reported_products"], self.facts("DEMO01")["reported_suppliers"]), ([], []))
+        self.heartbeat(accounts=chart("1111", 149), catalog={"products": [], "customers": [], "suppliers": TWINS})
+        self.assertEqual(len(self.facts("DEMO01")["reported_suppliers"]), 2)
+        self.heartbeat(accounts=chart("1111", 149), catalog={"products": [], "customers": [], "suppliers": TWINS[1:]})
+        self.assertEqual([row["code"] for row in self.facts("DEMO01")["reported_suppliers"]], ["S2"])
+        self.assertEqual(fake.LOGS, [])
+        # 例行上报（所选账套）一样防：有 → 空不落
+        self.heartbeat(accounts=chart("1111", 149), catalog={"products": [], "customers": [], "suppliers": []})
+        self.assertEqual([row["code"] for row in self.facts("DEMO01")["reported_suppliers"]], ["S2"])
+        self.assertEqual(len(fake.LOGS), 1)
+
+    def test_a_reread_asked_on_the_page_lands_an_emptied_table(self):
+        # 账套里真把供应商删光了：网页「重新读取」请的那一次照落；只认那一次
+        self.read(FULL)
+        self.read({**FULL, "suppliers": []}, force=True)
+        self.assertEqual(self.facts()["reported_suppliers"], [])
+        self.assertEqual(fake.LOGS, [])
+        self.read(FULL)
+        self.read({**FULL, "suppliers": []})   # 之后自动的读又照防
+        self.assertEqual(len(self.facts()["reported_suppliers"]), 2)
+        self.assertEqual(len(fake.LOGS), 1)
+
+    def test_an_empty_chart_still_fails_and_keeps_everything(self):
+        self.read(FULL)
+        self.read(BROKEN, accounts=[])
+        self.assertEqual(len(self.facts()["reported_accounts"]), 37)
+        self.assertEqual(len(self.facts()["reported_products"]), 2)
+        failed = [row for row in self.refreshes() if row.status == "failed"]
+        self.assertEqual([row.error_code for row in failed], ["ERR_CHART_EMPTY"])
+
+    def test_a_read_failure_reported_by_a_new_desktop_is_handled_as_before(self):
+        # CC 桌面版 1.12.49 起读不了主档按原因报读失败、不交目录（9b376fa56）：照旧按失败收尾，资料不动
+        self.read(FULL)
+        account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
+        leased = self.lease(SETS["DEMO01"])
+        self.heartbeat(refresh=leased, error="ERR_TABLE_LOCKED", version="1.12.49")
+        row = next(row for row in self.refreshes() if row.status == "failed")
+        self.assertEqual(row.error_code, "ERR_TABLE_LOCKED")
+        self.assertEqual(len(self.facts()["reported_products"]), 2)
+        self.assertEqual(fake.LOGS, [])
+
+
 class DeviceRouting(unittest.TestCase):
     """读账套资料派给哪台（用户 12-14，12-14 erpcowork：一台读回空科目表，整本账套 10 分钟判「读不到」、25 张一起卡住，
     另一台电脑明明读得到）。两台都够得到 DEMO02：A（CCD-OLD）、B（CCD-B），模拟电脑走真心跳与领读接口。
