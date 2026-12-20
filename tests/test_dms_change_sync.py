@@ -1168,10 +1168,40 @@ class UnloggedTableTests(unittest.TestCase):
         self.assertEqual([r["dataset"] for r in self.manual.requests], ["vehicles"])
         self.frappe.enqueue.assert_not_called()
 
-    def test_a_changed_customer_bank_table_queues_the_small_table_read(self):
-        self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:8"}})
-        self.assertEqual(self.manual.requests, [])
+    def test_a_changed_customer_bank_table_rereads_both_groups_that_hold_it(self):
+        """12-20：cusbank 客户组小表存目录本身，公司组四张付款银行下拉也读它——两组都要重读。"""
+        out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:8"}})
+        self.assertEqual([r["dataset"] for r in self.manual.requests], ["company"])
         self.assertEqual(self.frappe.enqueue.call_args.args[0], "pearnly_dms.adapter.snapshot_sync.refresh_customer_aux")
+        self.assertEqual(out["marks"]["cusbank"], "n:9")
+
+    def test_an_unchanged_customer_bank_table_reads_nothing_more(self):
+        out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:9"}})
+        self.assertEqual(self.manual.requests, [])
+        self.frappe.enqueue.assert_not_called()
+        self.assertEqual(out["marks"], {"cargear": "n:4", "cusbank": "n:9"})
+
+    def test_other_tables_do_not_spread_to_the_company_group(self):
+        self.run_with({"checked_at": 0, "marks": {"cargear": "n:3", "cusbank": "n:9"}})
+        self.assertEqual([r["dataset"] for r in self.manual.requests], ["vehicles"])
+
+    def test_a_company_reread_that_cannot_be_queued_keeps_the_old_mark(self):
+        """公司组登记不上：保留旧记号，下一轮还看得出「变了」再排一次，不丢这次改动。"""
+        self.manual.fail = True
+        out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:8"}})
+        self.assertEqual(out["marks"]["cusbank"], "n:8")
+        self.frappe.enqueue.assert_called_once()   # 另一组照排，不因公司组失败而少排
+
+    def test_a_small_table_read_that_cannot_be_queued_keeps_the_old_mark(self):
+        self.frappe.enqueue.side_effect = RuntimeError("queue unavailable")
+        out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:4", "cusbank": "n:8"}})
+        self.assertEqual(out["marks"]["cusbank"], "n:8")
+        self.assertEqual([r["dataset"] for r in self.manual.requests], ["company"])
+
+    def test_a_vehicle_reread_that_cannot_be_queued_keeps_the_old_mark(self):
+        self.manual.fail = True
+        out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:3", "cusbank": "n:9"}})
+        self.assertEqual(out["marks"]["cargear"], "n:3")
 
     def test_inside_ten_minutes_nothing_is_read(self):
         self.store.state = {**self.baseline(), "unlogged": {"checked_at": time.time(), "marks": {"cargear": "n:1"}}}
@@ -1189,6 +1219,39 @@ class UnloggedTableTests(unittest.TestCase):
         out = self.run_with({"checked_at": 0, "marks": {"cargear": "n:3", "cusbank": "n:9"}})
         self.assertEqual(out["marks"]["cargear"], "n:3")
         self.assertEqual(self.manual.requests, [])
+
+
+class UnloggedTableGroupTests(unittest.TestCase):
+    """同类核对（12-20）：没有使用记录的表登记在它真正所在的那一组；别的组另存的副本登记在 `UNLOGGED_ALSO`。"""
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+
+    def test_each_unlogged_table_sits_in_the_group_its_catalogue_says(self):
+        from pearnly_dms.client.catalogue_schema import REGISTRY as VEHICLES
+        from pearnly_dms.client.company_catalogue_schema import REGISTRY
+
+        home = {kind: spec["dataset"] for kind, spec in {**VEHICLES, **REGISTRY}.items()}
+        for dataset, kinds in self._real():
+            for kind in kinds:
+                self.assertEqual(home[kind], dataset, kind)
+
+    def test_the_customer_bank_copy_in_the_company_group_is_registered(self):
+        """公司组的四张付款银行下拉读的是 cusbank：少登记这一条，白天增删就只更新客户组那一份。"""
+        self.assertIn("company", self.sync.UNLOGGED_ALSO["cusbank"])
+        valid = {dataset for dataset, _ in self._real()}
+        for kind, targets in self.sync.UNLOGGED_ALSO.items():
+            self.assertTrue(set(targets) <= valid, kind)
+            self.assertNotIn(dict((k, d) for d, ks in self._real() for k in ks)[kind], targets, kind)
+
+    def _real(self):
+        """`UNLOGGED_TABLES` 的真实值（共用的 setUp 把它换成了空元组）。"""
+        import ast
+        import inspect
+        source = inspect.getsource(self.sync)
+        node = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
+                    and getattr(n.targets[0], "id", "") == "UNLOGGED_TABLES")
+        return ast.literal_eval(node.value)
 
 
 class TableMarkTests(unittest.TestCase):

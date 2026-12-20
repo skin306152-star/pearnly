@@ -117,6 +117,10 @@ UNLOGGED_TABLES = (
     ("company", ("businessowner", "setcbc")),
     ("customer_aux", ("cusbank",)),
 )
+#: 同一张表在别的组里还另存一份的（12-20）：表记号变了，这些组也要一起重读，不然只更新了一份。
+#: cusbank 目录本身存在客户组小表里，公司组的四张付款银行下拉（source / cheque / cashier / card_banks，
+#: 订车单原生 typeahead）读的也是它。其余缓存表每张只归一组（见各目录登记的 `dataset`）。
+UNLOGGED_ALSO = {"cusbank": ("company",)}
 UNLOGGED_EVERY = 600
 #: 这些模块里只有动作带「[ลูกค้า]」的行是客户的改动（动作「เพิ่ม [ลูกค้า]」，标识是客户代码）；其余行与客户缓存无关，
 #: 既不补读也不登记整组重读。
@@ -480,16 +484,24 @@ def _unlogged_marks(endpoint, *, client, state, actor, started):
         except Exception:
             logger.warning("[dms changes] %s 的表记号读不到，这一轮不比", dataset)
             continue
-        changed = [kind for kind in kinds if kind in old and old[kind] != fresh[kind]]
         marks.update(fresh)
-        if not changed:
-            continue
-        logger.info("[dms changes] 没有使用记录的表变了（%s），重读 %s", ", ".join(changed), dataset)
-        if dataset == "customer_aux":
-            _request_aux_refresh(endpoint)
-        else:
-            _request_refresh(endpoint, dataset, actor=actor)  # loop-query: 固定三组，变了才登记
+        for kind in kinds:
+            if kind not in old or old[kind] == fresh[kind]:
+                continue
+            targets = (dataset, *UNLOGGED_ALSO.get(kind, ()))
+            logger.info("[dms changes] 没有使用记录的表变了（%s），重读 %s", kind, ", ".join(targets))
+            # 有一组没登记上就保留旧记号：下一轮还会看到「变了」再排一次（已排上的组由队列去重）。
+            queued = [_request_group(endpoint, target, actor=actor) for target in targets]  # loop-query: 每张表最多两组，变了才登记
+            if not all(queued):
+                marks[kind] = old[kind]
     return {"checked_at": now, "marks": marks}
+
+
+def _request_group(endpoint, dataset, *, actor):
+    """重读一组：客户组小表走单独的小任务，其余走整组重读登记。登记不上返回 False。"""
+    if dataset == "customer_aux":
+        return _request_aux_refresh(endpoint)
+    return _request_refresh(endpoint, dataset, actor=actor)
 
 
 #: `UNLOGGED_TABLES` 里只有一张表单、没有列表的（`status=n` 打开就是现值）。
@@ -817,14 +829,16 @@ def _search_customer(client, target):
 
 # ── 客户组小表（称谓、客户分店）白天单独重读 ───────────────────────────────
 def _request_aux_refresh(endpoint):
-    """排一个只读客户组小表的后台任务（同一连接去重，不叠加）。排不上只记日志：凌晨照读。"""
+    """排一个只读客户组小表的后台任务（同一连接去重，不叠加）。排不上记日志并返回 False：凌晨照读。"""
     try:
         from pearnly_core.transaction.queue import enqueue_once
 
         enqueue_once("pearnly_dms.adapter.snapshot_sync.refresh_customer_aux", endpoint=endpoint,
                      queue=manual.QUEUE, timeout=300, job_id=f"dms-customer-aux-{endpoint}")
+        return True
     except Exception:
         logger.warning("[dms changes] 客户组小表重读排不上，留给凌晨")
+        return False
 
 
 # ── 整组重读的登记 ─────────────────────────────────────────────────────
