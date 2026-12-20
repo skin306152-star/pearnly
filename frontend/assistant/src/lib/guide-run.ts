@@ -232,7 +232,8 @@ export const WAIT_TRIES = 12;
 export const READING_TRIES = 40;
 export function waitDelay(attempt: number): number {
   let a = 3000, b = 5000;
-  for (let i = 0; i < attempt; i++) [a, b] = [b, a + b];
+  // 第 6 次起已到封顶：不封顶的识别等待取上几百次也只算这几步
+  for (let i = 0; i < Math.min(attempt, 8); i++) [a, b] = [b, a + b];
   return Math.min(a, 30000);
 }
 
@@ -261,13 +262,55 @@ export const waitsOnPerson = (view: GuideView | null) =>
 export const retryInsteadOfWrite = (view: GuideView) =>
   isDocReview(view.review) && !view.review.ready && (view.review.waiting ?? []).length > 0;
 
-/** 再取的次数上限：识别中（多页文件读十来分钟）、复核里等读账套、等人处理、结果卡在等（读回、逐张写入）都按长的那档；
- *  其余按 WAIT_TRIES。 */
+/** 交的文件还在识别（排队 / 在读）。识别要多久就等多久：期限归服务端的识别队列管（过了期限它回失败，卡回到交文件、列出原因），
+ *  页面不按取的次数停（12-20 线上：70 页的油票 22 分钟读完，卡取满 40 次约 18 分钟就停在「63/70 页」、出「重试」，
+ *  后台读完了卡也不变）。 */
+export const readingWait = (view: GuideView | null) => !!view && !isClosed(view) && !!view.uploads?.wait;
+
+/** 再取的次数上限：识别中不封顶（见 readingWait）；复核里等读账套、等人处理、结果卡在等（读回、逐张写入）按长的那档；
+ *  其余按 WAIT_TRIES。次数在卡上有了真进展时从头算（waitSignal）。 */
 export const waitTries = (view: GuideView | null) =>
-  !!view?.uploads?.wait || (isDocReview(view?.review) && (!!view.review.wait || waitsOnPerson(view))) ||
-    // 逐张写入的结果也按长档（12-19 真机：电脑排队、开着 Express 时一张要几分钟才回结论，原来取 12 次约 4 分钟就停，停下的那张
-    // 卡上一直是「录入中」，服务端早已转人工）。每多一张有了结论次数照旧重算
-    !!view?.result?.wait ? READING_TRIES : WAIT_TRIES;
+  readingWait(view) ? Number.POSITIVE_INFINITY
+    : (isDocReview(view?.review) && (!!view.review.wait || waitsOnPerson(view))) ||
+      // 逐张写入的结果也按长档（12-19 真机：电脑排队、开着 Express 时一张要几分钟才回结论，原来取 12 次约 4 分钟就停，停下的那张
+      // 卡上一直是「录入中」，服务端早已转人工）。每多一张有了结论次数照旧重算
+      !!view?.result?.wait ? READING_TRIES : WAIT_TRIES;
+
+/** 卡上此刻的真进展（变了取的次数就从头算）：在哪一段、每份文件识别到哪（状态、已读页数、识别出几张）、结果里有结论的张数、
+ *  复核里在等的单。版本与状态不在里面（另算）：识别中→出题这类只在取卡时现算的换段，版本不动，靠这里的段名分开。 */
+export function waitSignal(view: GuideView | null): string {
+  if (!view) return "";
+  const files = (view.uploads?.files ?? []).map((f) => [f.batch, f.state, f.pages_done ?? "", f.documents ?? ""].join(":")).join(",");
+  const waiting = isDocReview(view.review) ? (view.review.waiting ?? []).map((group) => `${group.reason}:${group.docs.length}`).join(",") : "";
+  return [view.stage ?? "", files, resultProgress(view), waiting].join("|");
+}
+
+/** 共用识别队列推给提交人的一条 ``pearnly_ocr_work``（开始读、读到第几页、有结论）是不是这张卡在等的：卡在识别中，且推来的
+ *  ``reference`` 是卡上的一份（Cowork 的识别记录、ERP 的批次，都是卡上 files 的 batch）；没带 reference 的也算。 */
+export function wakesOn(view: GuideView | null, data: unknown): boolean {
+  if (!readingWait(view)) return false;
+  const reference = data && typeof data === "object" ? String((data as { reference?: unknown }).reference ?? "") : "";
+  return !reference || (view?.uploads?.files ?? []).some((file) => file.batch === reference);
+}
+
+/** 取卡连着失败（网络断了、服务端一时出错）这么多次才停下给「重试」：不封顶的识别等待也一样，不对着出错的接口一直取。 */
+export const MISS_TRIES = WAIT_TRIES;
+
+/** 这张卡下一步怎么取（纯函数，卡片按它排定时器）：
+ *  - none：不在等；
+ *  - poll：过 delay 毫秒再取（等人处理的 30 秒一次，其余 3、5、8、13 秒……封顶 30 秒）；
+ *  - paused：识别中而页面在后台——不排定时器，推送（wakesOn）照收，回到前台马上再取；
+ *  - gave_up：取满次数（识别中不会）或取卡连着失败 MISS_TRIES 次，卡上给「重试」。 */
+export type GuidePoll = { kind: "none" } | { kind: "poll"; delay: number } | { kind: "paused" } | { kind: "gave_up" };
+export function nextPoll(view: GuideView | null, tries: number, misses = 0, hidden = false): GuidePoll {
+  // 打开对话时第一次取卡就没取到（还没有卡）：同样隔一会儿再取，连着失败 MISS_TRIES 次为止
+  if (!view) return misses > 0 && misses < MISS_TRIES ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
+  const person = waitsOnPerson(view);
+  if (!isWaiting(view) && !person) return { kind: "none" };
+  if (tries >= waitTries(view) || misses >= MISS_TRIES) return { kind: "gave_up" };
+  if (hidden && readingWait(view)) return { kind: "paused" };
+  return { kind: "poll", delay: person ? 30000 : waitDelay(tries) };
+}
 
 /** 一开始停在哪一题：有退回的停在第一道退回的题，否则第一道。 */
 export function firstPosition(questions: readonly GuideQuestion[], returned: GuideReturned | undefined): number {
