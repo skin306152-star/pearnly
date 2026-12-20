@@ -323,6 +323,18 @@ def check_answers(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
     return out
 
 
+def _fitting(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
+    """交来的答案里对得上此刻这张卡的几条（逐条按 :func:`check_answers` 核）；键不在卡上、值不在选项里的跳过，不成形的照抛。"""
+    out: List[Dict[str, str]] = []
+    for answer in answers if isinstance(answers, list) else ():
+        try:
+            out += check_answers(card, [answer])
+        except AnswerError as error:
+            if str(error) not in STALE_ANSWERS:
+                raise
+    return out
+
+
 def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List[Dict[str, str]],
            assume=None) -> Dict[str, Any]:
     """记下已核过的答案（引导口径）：``{status: answered, answered, writable, held, mismatch?}``；产品那边不收（选过的值在账本里
@@ -895,13 +907,21 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         # 卡是每次现算的：出题到作答之间判定变了（账套资料读到 / 电脑状态变了……），此刻已不在出题。不是人答错了：回「卡变了」，
         # 引擎加版本推事件，页面换成此刻的卡接着走（12-14 erpcowork：原来回拒收、卡原样、按钮点了不动也不说原因）
         return {"changed": "stage"}
+    stale = ""
     try:
         rows = check_answers(now["card"], given.get("answers") or [])
     except AnswerError as error:
-        if str(error) in STALE_ANSWERS:
-            # 交来的答案对不上此刻重算的卡（题键 / 选项变了）：同上，页面换新卡重答
-            return {"changed": str(error)}
-        return {"refused": {"answers": str(error)}}   # 请求本身不成形（不是列表、单条不是对象）：照旧拒收
+        if str(error) not in STALE_ANSWERS:
+            return {"refused": {"answers": str(error)}}   # 请求本身不成形（不是列表、单条不是对象）：照旧拒收
+        # 交来的答案有几条对不上此刻重算的卡（题键 / 选项变了）：同上，页面换新卡。对得上的几条照记（人答过的不丢、新卡上不再问），
+        # 对不上的一条都不记、不当问过、不因它留下单，新卡上照此刻的样子再问（12-20 真机：一条对不上就整卡清空，已答的部门跟着丢）
+        stale = str(error)
+        try:
+            rows = _fitting(now["card"], given.get("answers") or [])
+        except AnswerError as malformed:
+            return {"refused": {"answers": str(malformed)}}
+        if not rows:
+            return {"changed": stale}
     extra: Dict[str, Any] = {"again": [], "held": [], "follow": []}
     if st.get("operator"):
         from pearnly_core.express_operator import guide_start
@@ -934,6 +954,16 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         return {"changed": "record:" + ",".join(codes)}
     base = (now.get("found") or {}).get("_base")
     answered = {row["key"] for row in rows}
+    if stale:
+        # 只记下了对得上的几条：问过的只添它们，留下的只添代录自己题落下的（别的题、对不上的那几条在新卡上照问）
+        _save_state(doc, {**st, "asked": list(dict.fromkeys([*st["asked"], *answered])),
+                          "held": list(dict.fromkeys([*st["held"], *extra["held"]])),
+                          "follow": list(dict.fromkeys([*(st.get("follow") or []), *(extra.get("follow") or [])])),
+                          "again": list(dict.fromkeys([*(st.get("again") or []), *extra["again"]])),
+                          # 「业务对不上」那题没在记下的几条里：不当答了（`record` 没答按不写入算，这里不能把它落成已答）
+                          "mismatch": (found.get("mismatch") if any(str(key).startswith(MISMATCH_PREFIX) for key in answered)
+                                       else "") or st.get("mismatch")})
+        return {"changed": stale}
     asked = list(dict.fromkeys([*st["asked"], *(q["key"] for q in now["card"].get("questions") or ()
                                                 if base is None or q["key"] in answered or q["key"] in base
                                                 or str(q["key"]).startswith((LEDGER_PREFIX, MISMATCH_PREFIX, "operator-")))]))

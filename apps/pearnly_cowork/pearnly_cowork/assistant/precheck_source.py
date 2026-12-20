@@ -662,12 +662,23 @@ def decided_items(decision, fields, direction) -> list:
     side = "buyer" if direction == "sales" else "seller"
     name, tax = fields.get(f"{side}_name"), fields.get(f"{side}_tax")
     subject = choice_rules.supplier_subject(direction, tax, name)
+    sources = decision.get("account_sources")
+    lines, every = _line_account_items(applied, sources, fields, direction, name, tax)
     out = []
     for kind in SHOWN_DECIDED:
         value, source = str(applied.get(kind) or ""), DECIDED_BY.get(str(decided_by.get(kind) or ""))
+        own = subject
+        if kind == "account":
+            out.extend(lines)
+            if sources is not None:
+                # 键同问的那一题：销项收入科目按账套记一个（``REVENUE_SUBJECT``，原来列成按买方的键，改了记在买方上、写的照旧是
+                # 记过的收入科目）。整单科目只在这家对方那一题真管着写法时列（没有明细、公司规则管整张、有行没按行定下）：每一行都按行
+                # 定了，改它写不进任何一行（行上照记过的写），不列；来源按这一题自己的，不按「科目」整类合起来的（行与整单来源不同是 mixed）
+                own = choice_rules.REVENUE_SUBJECT if direction == "sales" else subject
+                source = "" if every or own not in sources else DECIDED_BY.get(str(sources[own]))
         if not value or not source or not subject:
             continue
-        item = {"kind": kind, "subject": subject, "label": str(name or ""), "value": value, "source": source,
+        item = {"kind": kind, "subject": own, "label": str(name or ""), "value": value, "source": source,
                 "direction": direction}
         if kind == "payment":
             item["options"] = [{"code": code} for code in choice_rules.PAYMENT_VALUES]
@@ -682,6 +693,42 @@ def decided_items(decision, fields, direction) -> list:
     if party:
         out.append(party)
     return out
+
+
+def _line_account_items(applied, sources, fields, direction, name, tax) -> tuple:
+    """按行定下的费用科目（``applied["line_accounts"]``：这一行记过的、Express 历史一贯的、Express 同名非库存品挂的）→ 已定项，
+    回 (项, 每一行都按行定了)。键同按行问的那一题（对方 × 品名，`choices.item_subject`，取行同 `choices._line_accounts`）：
+    卡上答了按行科目、提交前这一行被别的来源定了（12-20 真机：Express 历史刚读到），答案照样落在同一个键上、按人选的记，不因
+    对不上卡被丢；改它也按行记，写进去的就是改的值（原来只列整单一项，按对方记，行上照旧写记过的）。``sources`` 是
+    `push.express.decide` 的 ``account_sources``（各归类键按什么定的）；没有（旧判定）不列行。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_core.tax_documents.printed_parties import without_blank_lines
+
+    by_line = applied.get("line_accounts") or {}
+    if sources is None or direction == "sales" or not by_line:
+        return [], False
+    out, seen, every = [], set(), True
+    for line in without_blank_lines((fields or {}).get("items")) or ():
+        if not isinstance(line, dict):
+            continue
+        label = str(line.get("name") or "").strip()[:50]
+        norm = choice_rules.norm_name(label)
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        value = str(by_line.get(norm) or "").strip()
+        if not value:
+            every = False  # 库存行、行上自带科目 / 存货码的行、没按行定下的行
+            continue
+        subject = choice_rules.item_subject(direction, tax, name, label)
+        # 没进归类键记录的是 Express 同名非库存品挂的科目（`choices._line_accounts` 的 ``by_catalog``）：账套设置定的
+        source = DECIDED_BY.get(str(sources[subject])) if subject in sources else card.BOOK_SETTING
+        if not source:
+            every = False
+            continue
+        out.append({"kind": "account", "subject": subject, "label": label, "value": value,
+                    "source": source, "direction": direction, "search": "accounts"})
+    return out, every and bool(out)
 
 
 # ── 产品钩子（``hooks.pearnly_write_precheck``）──

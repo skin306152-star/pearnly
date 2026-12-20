@@ -68,6 +68,10 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
             decision["history"]["version"] = settled["version"]
         if settled.get("read"):
             decision["history"]["read"] = str(settled["read"])[:10]  # 读的日子：各层说法不一只比近 31 天内读的
+    # 费用科目每个归类键按什么定的（这家对方那一题、明细每一行）：写账前置判定卡把按行定下的科目逐行列进「已定」，键同按行问的那一题
+    # （`assistant.precheck_source.decided_items`；12-20 真机：卡上答了按行科目、提交时 Express 历史刚读到把那一题定掉，答案对不上卡被丢）
+    decision["account_sources"] = {subject: (sources.get("account") or {}).get(subject, "remembered")
+                                   for subject in trace.get("account") or () if subject}
     company_choices.finish(decision, trace, sources, rules, branch)
     return decision, sources
 

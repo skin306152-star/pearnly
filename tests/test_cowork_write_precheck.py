@@ -1390,6 +1390,102 @@ class DialogChoice(unittest.TestCase):
             module.remember("CO1", {"h1": [{**row, "value": "แบบ ค"}]})
 
 
+class LineAccountKeys(unittest.TestCase):
+    """按行定下的费用科目在卡上的键（12-20 真机 Cowork 代录 DP-6912-2001：一行新费用品名，科目题「其他」搜出 53-01-01-00 选了，提交时
+    这家的 Express 历史刚读到、按行那一题被历史定成 53-05-02-00，「已定」里只列一项按对方的科目、键不同，答案对不上卡整卡被丢，
+    写进去的是历史值）。走真判定 `push.express.decide.decide` 与卡片合并 `write_precheck.contracts`：
+
+    - 按行那一题被历史 / 记过的 / Express 同名非库存品定下：「已定」逐行列、键同按行问的那一题，人答的照记在这一行、写进去的就是它；
+    - 每一行都按行定了：不再列按对方的整单科目（改它写不进任何一行）；没有明细的票照旧是按对方的那一项、键与题相同。"""
+
+    LINE = "ค่าล้างแอร์"
+    ACCOUNTS = [{"code": "53-01-01-00", "name": "ค่าซ่อมแซม"}, {"code": "53-05-02-00", "name": "ค่าบริการ"}]
+
+    def setUp(self):
+        self.module, _calls, patcher = load()
+        self.addCleanup(patcher.stop)
+        self.decide = sys.modules["pearnly_cowork.push.express.decide"]
+        from pearnly_core.express_rules.push import choices as rules
+        self.rules = rules
+
+    def fields(self, lines=True):
+        # 可抵进项的服务票（费用车道是一行通用明细、不按行定科目，同 tests/test_express_rules_line_account.py）
+        return {"direction": "purchase", "seller_name": "บุญถาวรเซรามิค", "seller_tax": "0105555000011", "seller_branch": "00000",
+                "subtotal": "260.00", "vat": "18.20", "invoice_number": "DP-6912-2001", "posting_item_type_manual": "goods",
+                **({"items": [{"name": self.LINE, "qty": "1", "subtotal": "260"}]} if lines else {})}
+
+    def judge(self, remembered, history="", lines=True, catalog=None):
+        config = {"reported_accounts": self.ACCOUNTS, **({"reported_products": catalog} if catalog else {})}
+        # 同 `service._settled_account`：还有要人选的进项费用科目才看历史
+        settle = (lambda needed: {"code": history, "docs": 4} if any(item["kind"] == "account" for item in needed) else None
+                  ) if history else None
+        return self.decide.decide(self.fields(lines), direction="purchase", posting_kind="service", config=config,
+                                  remembered=remembered, settle=settle, guided=True)[0]
+
+    def accounts(self, decision, lines=True):
+        """这张票卡上的科目项（要选的 + 已定的），合并后 {键: (状态, 值, 来源)}。"""
+        fields = self.fields(lines)
+        items = [*self.module.choice_items({"needed": decision["needed"], "options": {"accounts": self.ACCOUNTS}},
+                                           fields, "purchase"),
+                 *self.module.decided_items(decision, fields, "purchase")]
+        merged = card.merge([{"doc_id": "h1", "direction": "purchase", "items": items}])
+        return {item["key"]: (item["state"], item["value"], item["source"]) for item in card.items_of(merged)
+                if item["kind"] == "account"}
+
+    def line_key(self, lines=True):
+        fields = self.fields(lines)
+        subject = (self.rules.item_subject("purchase", fields["seller_tax"], fields["seller_name"], self.LINE) if lines
+                   else self.rules.supplier_subject("purchase", fields["seller_tax"], fields["seller_name"]))
+        return card.item_key("account", subject), subject
+
+    def test_a_line_question_settled_by_history_before_submitting_keeps_its_key_and_the_answer_is_written(self):
+        key, subject = self.line_key()
+        self.assertEqual(self.accounts(self.judge({})), {key: (card.OPEN, "", "")})  # 出题时历史还没读到：按行问
+        after = self.judge({}, history="53-05-02-00")  # 提交时历史读到了
+        self.assertEqual(self.accounts(after), {key: (card.DECIDED, "53-05-02-00", card.EXPRESS_HISTORY)})
+        merged = card.merge([{"doc_id": "h1", "direction": "purchase",
+                              "items": self.module.decided_items(after, self.fields(), "purchase")}])
+        expanded, errors = card.expand(merged, [{"key": key, "value": "53-01-01-00"}])
+        self.assertEqual(errors, [])
+        self.assertEqual([(row["kind"], row["subject"], row["value"]) for row in expanded["h1"]],
+                         [("account", subject, "53-01-01-00")])
+        # 记下之后（按行记）：历史照旧一贯，写的是人选的
+        written = self.judge({"account": {subject: "53-01-01-00"}}, history="53-05-02-00")
+        self.assertEqual(written["applied"]["line_accounts"], {self.rules.norm_name(self.LINE): "53-01-01-00"})
+        self.assertNotIn("history", written)
+        self.assertEqual(self.accounts(written), {key: (card.DECIDED, "53-01-01-00", card.REMEMBERED)})
+
+    def test_every_line_settled_does_not_list_the_party_account_that_writes_no_line(self):
+        key, subject = self.line_key()
+        party = self.rules.supplier_subject("purchase", "0105555000011", "บุญถาวรเซรามิค")
+        decision = self.judge({"account": {subject: "53-01-01-00", party: "53-05-02-00"}})
+        self.assertEqual(self.accounts(decision), {key: (card.DECIDED, "53-01-01-00", card.REMEMBERED)})
+
+    def test_a_line_settled_by_a_same_name_express_item_is_listed_as_the_account_set_setting(self):
+        key, _subject = self.line_key()
+        catalog = [{"code": "SV-01", "name": self.LINE, "kind": "non_stock", "account": "53-05-02-00"}]
+        decision = self.judge({}, catalog=catalog)
+        self.assertEqual(decision["applied"]["line_accounts"], {self.rules.norm_name(self.LINE): "53-05-02-00"})
+        self.assertEqual(self.accounts(decision), {key: (card.DECIDED, "53-05-02-00", card.BOOK_SETTING)})
+
+    def test_a_remembered_sales_income_account_is_listed_under_the_key_of_its_question(self):
+        # 销项收入科目按账套记一个（``REVENUE_SUBJECT``）：「已定」的键同引导模式问的那一题，改了记在同一处、写的就是改的
+        fields = {"direction": "sales", "buyer_name": "ลูกค้า A", "buyer_tax": "0105555000022", "buyer_branch": "00000",
+                  "subtotal": "100.00", "vat": "7.00", "invoice_number": "IV-1"}
+        decision = self.decide.decide(fields, direction="sales", posting_kind="service",
+                                      config={"reported_accounts": [{"code": "41-01"}, {"code": "41-02"}]},
+                                      remembered={"account": {self.rules.REVENUE_SUBJECT: "41-02"}}, guided=True)[0]
+        shown = [item for item in self.module.decided_items(decision, fields, "sales") if item["kind"] == "account"]
+        self.assertEqual([(card.item_key(item["kind"], item["subject"]), item["value"], item["source"]) for item in shown],
+                         [(card.item_key("account", self.rules.REVENUE_SUBJECT), "41-02", card.REMEMBERED)])
+
+    def test_a_ticket_without_lines_keeps_the_party_question_key_when_history_settles_it(self):
+        key, _subject = self.line_key(lines=False)
+        self.assertEqual(self.accounts(self.judge({}, lines=False), lines=False), {key: (card.OPEN, "", "")})
+        after = self.judge({}, history="53-05-02-00", lines=False)
+        self.assertEqual(self.accounts(after, lines=False), {key: (card.DECIDED, "53-05-02-00", card.EXPRESS_HISTORY)})
+
+
 if __name__ == "__main__":
     unittest.main()
 

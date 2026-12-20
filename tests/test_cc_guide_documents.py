@@ -663,6 +663,33 @@ class Walk(Base):
         self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))
         self.assertEqual(self.recorded, [])
 
+    def test_answers_still_on_the_card_are_kept_when_another_one_was_settled_meanwhile(self):
+        # 12-20 真机（Cowork 代录 DP-6912-2001）：卡上答了两题，提交时其中一题已被别的来源定掉（键不在此刻的卡上）：原来整卡不收、
+        # 页面换新卡后已答的也清空。对得上的照记、新卡上不再问；对不上的那一条不记（不拿别的值当人答的）
+        self.items["I:1"] = [dict(PAY), dict(ACCOUNT)]
+        name, before = self.to_card()
+        keys = {q["kind"]: q["key"] for q in before["card"]["questions"]}
+        self.items["I:1"] = [dict(PAY), {**ACCOUNT, "subject": "purchase|elsewhere", "value": "52-01", "source": c.EXPRESS_HISTORY}]
+        found = self.answer_card(name, [{"key": keys["payment"], "value": "credit"}, {"key": keys["account"], "value": "51-01"}])
+        self.assertEqual((found["outcome"], found["version"]), (run.CHANGED, before["version"] + 1))
+        self.assertEqual([[a["key"] for a in row["answers"]] for row in self.recorded], [[keys["payment"]]])
+        self.assertNotIn("payment", [q["kind"] for q in (found.get("card") or {}).get("questions") or ()])
+
+    def test_an_answer_whose_option_is_gone_is_asked_again_and_the_others_are_kept(self):
+        # 选项在出题后变了（值不在此刻的选项里）：那一题不当问过、不因它留下单，新卡上照此刻的选项再问；同卡别的答案照记
+        self.items["I:1"] = [dict(PAY), dict(ACCOUNT)]
+        name, before = self.to_card()
+        keys = {q["kind"]: q["key"] for q in before["card"]["questions"]}
+        self.items["I:1"] = [dict(PAY), {**ACCOUNT, "options": [{"code": "52-01"}, {"code": "53-01"}]}]
+        found = self.answer_card(name, [{"key": keys["payment"], "value": "credit"}, {"key": keys["account"], "value": "51-01"}])
+        self.assertEqual(found["outcome"], run.CHANGED)
+        self.assertEqual([[a["key"] for a in row["answers"]] for row in self.recorded], [[keys["payment"]]])
+        now = run.view(self.docs[name])
+        self.assertEqual([q["kind"] for q in now["card"]["questions"]], ["account"])
+        self.assertNotIn("I:1", documents.state(self.docs[name])["held"])
+        found = self.answer_card(name, [{"key": keys["account"], "value": "53-01"}])
+        self.assertEqual(self.recorded[-1]["answers"], [{"key": keys["account"], "value": "53-01"}])
+
 
 class Proposals(unittest.TestCase):
     """照预选写的项（写入计划卡确认前逐项列出，12-04 ②）：只列预选（已定、未定、「做不做」类不列），带预选值的说法与依据；
