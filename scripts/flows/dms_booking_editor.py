@@ -2,7 +2,8 @@
 
 LINE 里的 LIFF 验签走不了实验室，这里走同一个页面的「本站点已登录账号自己的绑定」回落路径：操作员账号在 `datasets.py dms`
 里已绑了一个合成 LINE 用户（只在实验室）。外部 DMS 不连：编辑页只读本地完整快照，数据集发布的就是它。保存后的新版预览卡
-由交接页走推送回落，站点开着 LINE 本地镜像，「本该发出的卡」记进推送台账（`trigger=line_mirror`），不发出去。
+由交接页回到聊天：12-18 起不推送（不在 `pearnly_core.line.PUSH_ALLOWED` 里），进本人的 LINE 待取箱（`line_ui.outbox`），
+下一次在 LINE 里有动作时用那次的回复令牌回；推送台账（`trigger=line_mirror`）不增加。
 
 prepare 给操作员造一张待确认的订车草稿（新开户：新客户；老数据：DMS 里已有的那位客户）。页面上：先滚到中间、把交车日期
 改成越界的 01/01/2026 点保存 → 被拒，提示在贴底操作条里、看得见，页面滚到交车日期那一栏、光标在里面、那一栏标红（10-30 真机
@@ -51,8 +52,11 @@ store.set_session(line_user, booking_edit.STATE, {{"nonce": {nonce!r}, "qa": qa,
 # 线上站点问过一次 LINE 就记住这人手机的语言（一小时）；实验室没有 LINE 通道，先替它记上，不让保存时去问 LINE
 frappe.cache.set_value("pearnly:line:user-language:" + line_user, "zh", expires_in_sec=3600)
 mirrored = frappe.db.count("Pearnly Push Log", {{"trigger": "line_mirror", "business_key": line_user}})
+# 12-18 起 LINE 不再主动推送（`pearnly_core.line.PUSH_ALLOWED` 之外进本人的待取箱，`line_ui.outbox`）：先清空这人的待取箱再数
+from pearnly_core.line_ui import outbox
+_c = outbox._store(); _c.execute_command("DEL", _c.make_key(outbox._BOX + line_user))
 frappe.db.commit()
-print(json.dumps({{"mirrored_before": mirrored}}))
+print(json.dumps({{"mirrored_before": mirrored, "held_before": outbox.count(line_user)}}))
 """)
     return {**out, "nonce": nonce, "good": good, "line_user_id": manifest["line_user_id"], "cases": []}
 
@@ -107,14 +111,18 @@ def verify(lab, manifest, params, camera_code=None):
 from pearnly_core import line_session as store
 sess = store.get_session({params['line_user_id']!r}) or {{}}
 qa = (sess.get("payload") or {{}}).get("qa") or {{}}
-rows = frappe.get_all("Pearnly Push Log", filters={{"trigger": "line_mirror", "business_key": {params['line_user_id']!r}}},
-                      fields=["response_body"], order_by="creation desc", limit_page_length=1)
-body = json.loads(rows[0].response_body) if rows else {{}}
+from pearnly_core.line_ui import outbox
+_c = outbox._store()
+_full = _c.make_key(outbox._BOX + {params['line_user_id']!r})
+held = [outbox._entry(raw) or {{}} for raw in (_c.execute_command("LRANGE", _full, 0, -1) or ())]
+body = held[-1] if held else {{}}
+_c.execute_command("DEL", _full)
 store.clear_session({params['line_user_id']!r})  # 下一轮从新草稿开始
 frappe.db.commit()
 print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or {{}}).get("nonce"),
                   "delivery": (qa.get("answers") or {{}}).get("delivery_date_be"),
                   "mirrored_after": frappe.db.count("Pearnly Push Log", {{"trigger": "line_mirror", "business_key": {params['line_user_id']!r}}}),
+                  "held_after": len(held),
                   "card": json.dumps(body.get("messages") or [], ensure_ascii=False)}}, ensure_ascii=False))
 """)
     card = got["card"]
@@ -122,8 +130,10 @@ print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or 
         {"case": "draft saved with the corrected date under a new nonce", "saved": {k: got[k] for k in ("state", "nonce", "delivery")},
          "ok": got["state"] == "booking_review" and got["nonce"] not in ("", None, params["nonce"]) and got["delivery"] == params["good"]},
         {"case": "the refused date was never stored", "saved": got["delivery"], "ok": got["delivery"] != BAD_DATE},
-        {"case": "exactly one preview card went back to the chat (mirrored, not sent)", "saved": [params["mirrored_before"], got["mirrored_after"]],
-         "ok": got["mirrored_after"] == params["mirrored_before"] + 1},
+        # 12-18 起编辑页保存后的预览卡不推送（不在 `line.PUSH_ALLOWED` 里）：进本人的待取箱，下一次在 LINE 里有动作时用那次的令牌回
+        {"case": "exactly one preview card waits in the person's LINE outbox, nothing pushed", "saved":
+         {"held": [params.get("held_before"), got["held_after"]], "pushed": [params["mirrored_before"], got["mirrored_after"]]},
+         "ok": got["held_after"] == 1 and got["mirrored_after"] == params["mirrored_before"]},
         {"case": "the preview card is this draft's, with the corrected date and the new nonce", "saved": card[:300],
          "ok": '"flex"' in card and params["good"] in card and str(got["nonce"]) in card and BAD_DATE not in card},
         # 11-01 真机：编辑保存后的卡地址丢了 หมู่ / ซ. / ต. / อ. / จ. 前缀（与首张卡同一个拼法 `intake.draft.address_line`）
