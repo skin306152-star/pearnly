@@ -24,7 +24,7 @@
 | 验收场景与登记（`tests/acceptance/`、`scripts/acceptance/`、地图行的验收属性） | `python3 scripts/check-acceptance.py`；改到场景的 `covers` 文件后，这条场景的证据自动过期，要重跑并登记；见 [验收测试标准](acceptance-testing.md) | 真环境运行的时间与费用先报主会话；动测试机、手机、测试账套先拿占用锁 |
 | 需要在真实环境确认的改动 | 在 [Windows 测试环境](test-environment.md) 用**同一镜像 digest** 起环境，并用测试租户走一遍受影响路径 | 涉及电话/手机、真实 LINE 消息、第三方落单时，要在切换状态下做真机验收并单独记录 |
 
-流程用例在哪跑（11-16）：仓库公开后推分支即在 GitHub 标准机器上分份跑受影响的（`.github/workflows/flows.yml`），发布提交上的全套 `gh workflow run flows.yml --ref <发布标记> -f scope=all`；本机实验室是后备，回写同一个 `pearnly/flows`。改共用层的分支另有「Candidate checks on the production image」（生产镜像里跑 `ci-candidate-checks.sh offline`，挂本提交源码）。见 [流程用例](../../tests/flows/README.md)。
+流程用例在哪跑（11-16）：仓库公开后推分支即在 GitHub 标准机器上分份跑受影响的（`.github/workflows/flows.yml`），发布提交上的全套 `gh workflow run flows.yml --ref <发布标记> -f scope=all`；本机实验室是后备，回写同一个 `pearnly/flows`。每个分支推送另有「Candidate checks on the production image」（生产镜像挂本提交源码，12-20 起跑 `ci-candidate-checks.sh parallel`：离线 + DMS flow lab + DMS snapshot lab 三车道并行，与生产构建同一套；本机 `CANDIDATE_APPS=1 bash scripts/ci-candidate-checks.sh parallel`）。见 [流程用例](../../tests/flows/README.md)。
 
 发布日怎么跑流程用例（11-15）：集成头未冻结时只跑受影响的（`run.py --changed --base <上一个头>`），头冻结后在发布提交上只跑一次
 `run.py --all --post-status`，不在未冻结的头上跑 `--all`；全套不带 `--post-status` 的结果不登记、部署闸不认（`run.py` 开跑前与结束时各提醒一次）。
@@ -38,6 +38,15 @@
 打印沿用哪个提交和之后改了哪些文件）。产品路径命中任一就照旧拦、要全套：`apps/`、`frontend/`、`companion/`、`infrastructure/`、`tests/flows/`、
 `scripts/flows/`、依赖与锁文件（`requirements*`、`*.lock`、`package*.json`、`pyproject.toml`、`Dockerfile*`）；只改文档、`scripts/sample-verify-*`、
 `scripts/check-*`、`scripts/production/`、其他测试的可沿用，构建里的候选车道仍会把它们跑一遍。没有绕过开关。
+
+## 发版关卡与发版预检
+
+12-20 一天连出三次「关卡只在发版那一刻才跑」：CC 发版矩阵 0/127（companion 源码改了 39 个提交，结果全部作废）、生产构建专属的 DMS 两条车道红、部署闸要全套流程。治法是一份清单加两道机器检查：
+
+- **清单**：`scripts/release-gates.json` 登记部署服务端（build-production / stage-production / `deploy.sh` / 服务器 `deploy-run.sh`）与发 CC 正式版（companion-release）路径上的每一步、每个函数，是关卡还是搬运 / 发布；每个关卡写合入前在哪跑，或为什么只能发版时跑，以及怎么补、要多久、要什么。
+- **对账**（Development checks 每次推送跑）：`python3 scripts/check-release-gates.py` 从这几份文件本身解析步骤、函数、车道与调用的脚本，和清单逐项对；新加发版步骤没登记、合入前写的步骤不存在、发版时跑的车道或脚本合入前没有地方跑，都红。原则：**凡是发版时会跑的测试，合入前至少有一处会跑**；做不到的（矩阵、连生产的核对、上线后 e2e）逐项写原因，由预检报出来。
+- **预检**（申请合入集成分支 / 打发布标记之前）：`python3 scripts/release-preflight.py --ref <提交> [--products server,companion]`，逐项判「已满足 / 未满足 / 可沿用 / 只能发版时才知道 / 查不到」，退出码 0 可发、1 有未满足、3 有查不到。`--as-of <UTC 时间>` 只认那以前的结果，用来回放。
+- **欠账当场可见**：Development checks 每次推送跑 `release-preflight.py --debt`，CC 发版矩阵的结果不属于当前 `companion/src` 源码树时出警告并写进运行摘要（「N/127 格作数，之后改了 M 个提交」）。仓库变量 `RELEASE_MATRIX_POLICY`：`debt`（默认，合入即欠账、发版前补）或 `block:<N>`（改了超过 N 个提交还没补矩阵就拦合入）。
 
 格式按各 App 的 `pyproject.toml` 和已有配置；不要跨仓复制 Ruff 版本后批量改写全部文件。存量问题记清基线和影响，新增回归必须处理，不能假借存量问题忽略本次失败。
 
