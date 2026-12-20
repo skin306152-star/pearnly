@@ -1107,6 +1107,7 @@ user = "admin"
 datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/access.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js",
@@ -1609,6 +1610,7 @@ user = "admin"
 datasets = ["new"]
 viewports = ["mobile"]
 covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
   "apps/pearnly_core/pearnly_core/public/desk/keyboard.js",
   "apps/pearnly_core/pearnly_core/public/desk/product.css",
 ]

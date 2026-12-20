@@ -164,7 +164,9 @@ class NativeAutocomplete {
   validate(value) { const list = this.awesomplete._list.map(row => row.value); return !list.length || list.includes(value) ? value : ''; }
 }
 const selectFrappe = {boot:{pearnly_product:'erp'},ui:{form:{ControlAutocomplete:NativeAutocomplete}}};
-vm.runInNewContext(fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/select.js','utf8'), {frappe:selectFrappe});
+// select.js 末段（弹窗下拉向上展开，12-20）在载入时给 document / window 挂监听：这里只验选择框，给空的监听口
+const noListen = {addEventListener() {}};
+vm.runInNewContext(fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/select.js','utf8'), {frappe:selectFrappe, document:noListen, window:noListen});
 const choice = new selectFrappe.ui.form.ControlSelect();
 choice.df = {options:[{value:'row-a',label:'仓库 / A架'}]};
 choice.awesomplete = {};
