@@ -164,10 +164,15 @@ def state(name):
                                           "ledger_task"], as_dict=True) or {{}}
     row["job_book"] = frappe.db.get_value("Pearnly CC Job", row.get("ledger_job"), "book_key") if row.get("ledger_job") else ""
     row["job_key"] = frappe.db.get_value("Pearnly CC Job", row.get("ledger_job"), "request_key") if row.get("ledger_job") else ""
-    return {{k: str(v or "") for k, v in row.items()}}
+    fields = ("ledger_state", "ledger_reason", "ledger_book", "ledger_book_from", "ledger_job", "ledger_task", "job_book", "job_key")
+    return {{k: str(row.get(k) or "") for k in fields}}
 out = {{}}
 made = frappe.db.get_value(intake.DOCTYPE, {params['intake']!r}, "purchase")
 out["handed"] = state(made)
+if not made:
+    # 前面的步骤没把第一张提交成采购单（开始前卡片 / 作答 / 开始没成）：下面无从核，照实报断言不符，不让下标崩掉
+    print(json.dumps(out, default=str))
+    raise SystemExit
 # 代录中途出错：开始之后同一任务再放一张、提交（`operator._submit_intake` 的提交范围），交代录前请求断掉 → 排队、无件、记着对话那本与任务
 import base64, hashlib
 pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
@@ -220,8 +225,8 @@ print(json.dumps(out, default=str))
         return all((row or {}).get(k) == v for k, v in want.items())
 
     task = params["task"]
-    handed, left, held_open = got.get("handed"), got.get("left_queued"), got.get("open_task_poll")
-    retry_open, minute, late, web = got.get("open_task_retry"), got.get("minute_retry"), got.get("late_poll"), got.get("web_retry")
+    handed, left, held_open = (got.get(k) or {} for k in ("handed", "left_queued", "open_task_poll"))
+    retry_open, minute, late, web = (got.get(k) or {} for k in ("open_task_retry", "minute_retry", "late_poll", "web_retry"))
     return [
         {"case": "the handed-in document records the conversation's set and its task; its operator job writes T.7", "saved": handed,
          "ok": has(handed, ledger_task=task, **recorded) and handed.get("job_book") == t7
