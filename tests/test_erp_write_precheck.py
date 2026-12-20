@@ -695,9 +695,10 @@ class DroppedTicket(Precheck):
             asked[:] = [{**pay, "source": card.REMEMBERED}]
             self.assertEqual(self.operator.intake_view("CO-1", "I:LI-1")["state"], "ready")
 
-    def test_answers_on_the_card_not_yet_given_judge_the_express_side_in_memory(self):
-        # 车 2（12-18）：卡上点了「这一行只记账」、付款「赊」还没交：记录自己的题照旧是题（按原记录出），暂答只放到内存里的记录上
-        # 交 Express 那侧判（given 带 Express 那几项的暂答）；记录不写、不存；同一行的 Express 物料题不再被「先问 ERP 物料」压住
+    def judge_with(self, answers, implied=(), names=("WH-1", "WH-2")):
+        """收单记录 LI-1（一行 Paper、付款预选现金、两个仓的仓库题）按卡上的暂答判一次（`intake_view`，CC 引导卡）：回
+        ``(交 Express 那侧判时记录上那一行, 已付, given, 卡上的 (kind, subject))``。``implied``：这一行 ERP 物料答了以后账本那边同一行
+        「物料」随之定的值（`line_items.express_item_codes` 的替身）。"""
         import json as _json
         from pearnly_core.write_precheck import contracts as card
         row = types.SimpleNamespace(name="LI-1", direction="purchase", status="ready", purchase=None, sales_document=None)
@@ -712,24 +713,29 @@ class DroppedTicket(Precheck):
                "source": card.RULE, "options": [{"code": "cash"}, {"code": "credit"}]}
         place = {"kind": "location", "subject": "erp-intake:LI-1:warehouse", "label": "Warehouse", "value": "", "source": "",
                  "options": [{"code": "WH-1"}, {"code": "WH-2"}]}
-        seen = []
+        seen, codes = [], []
 
         def found(company, doc, asked, given=None):
-            seen.append((_json.loads(doc.line_choices)["lines"][0], doc.is_paid, given))
+            seen.append((_json.loads(doc.line_choices)["lines"][0], _json.loads(doc.line_choices).get("warehouse"),
+                         doc.is_paid, given))
             return {"result": {"book": {}}, "items": [{"kind": "item", "subject": "purchase|paper", "label": "Paper"},
                                                        {"kind": "account", "subject": "purchase|paper", "label": "Paper"}]}
 
-        line_items = types.SimpleNamespace(refresh=lambda doc: "", place=lambda doc, chosen: None)
-        warehouses = types.SimpleNamespace(names_of=lambda company, include_inactive=False: [])
-        assume = {"I:LI-1": [{"kind": "item", "subject": "erp-intake:LI-1:0", "value": "@record"},
-                             {"kind": "payment", "subject": "erp-intake-pay:purchase|1", "value": "credit"},
-                             {"kind": "account", "subject": "purchase|paper", "value": "51-01"}]}
+        def express_item_codes(doc, indexes):
+            codes.append(list(indexes))
+            return [(0, "purchase|paper", value, "Paper") for value in implied]
+
+        line_items = types.SimpleNamespace(refresh=lambda doc: "", place=lambda doc, chosen: None,
+                                           express_item_codes=express_item_codes)
+        warehouses = types.SimpleNamespace(names_of=lambda company, include_inactive=False: list(names))
+        product = mock.MagicMock(return_value=True)
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake,
                                            "pearnly_erp_portal.integrations.line_items": line_items,
                                            "pearnly_erp_portal.inventory.warehouses": warehouses}), \
                 mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
                 mock.patch("pearnly_erp_portal.integrations.line_items", line_items, create=True), \
                 mock.patch("pearnly_erp_portal.inventory.warehouses", warehouses, create=True), \
+                mock.patch.object(frappe.db, "exists", product, create=True), \
                 mock.patch.object(self.operator, "_intake", lambda company, doc_id: row), \
                 mock.patch.object(self.operator, "judged_intake", lambda company, doc_id: row), \
                 mock.patch.object(self.operator, "_submitted", lambda row: None), \
@@ -740,19 +746,87 @@ class DroppedTicket(Precheck):
                 mock.patch.object(self.operator, "intake_found", found), \
                 mock.patch.object(self.precheck, "_state", lambda result: ("check", "")), \
                 mock.patch.object(self.operator, "legacy_row", lambda doc_id, found: {"doc_id": doc_id, "state": "choose"}), \
-                self.precheck._hinted(None, assume):
+                self.precheck._hinted(None, {"I:LI-1": answers}):
             view = self.operator.intake_view("CO-1", "I:LI-1")
-        line_seen, paid, given = seen[0]
+        self.assertEqual(getattr(frappe.local, self.precheck.ASSUME_KEY, None) or {}, {})  # 判完不留
+        self.assertEqual(codes, [[0]])  # 只按答了的那一行取账本那边的值
+        return (*seen[0], [(item["kind"], item["subject"]) for item in view["items"]])
+
+    def test_answers_on_the_card_not_yet_given_judge_the_express_side_in_memory(self):
+        # 车 2（12-18）：卡上点了「这一行只记账」、付款「赊」还没交：记录自己的题照旧是题（按原记录出），暂答只放到内存里的记录上
+        # 交 Express 那侧判（given 带 Express 那几项的暂答）；记录不写、不存。只记账的行账本那边的「物料」随之定成记费用（交了以后
+        # `remember_express_items` 记的也是它，12-10「答一次两份都写」）：一并放进 given、卡上不出那一题，同交了以后下一轮
+        line_seen, _place, paid, given, kinds = self.judge_with(
+            [{"kind": "item", "subject": "erp-intake:LI-1:0", "value": "@record"},
+             {"kind": "payment", "subject": "erp-intake-pay:purchase|1", "value": "credit"},
+             {"kind": "account", "subject": "purchase|paper", "value": "51-01"}], implied=[C.EXPENSE])
         self.assertEqual((line_seen["item_type"], line_seen["decided"], paid), ("service", True, 0))
-        self.assertEqual(given, {"account": {"purchase|paper": "51-01"}})
-        kinds = [(item["kind"], item["subject"]) for item in view["items"]]
+        self.assertEqual(given, {"account": {"purchase|paper": "51-01"}, "item": {"purchase|paper": C.EXPENSE}})
         self.assertIn(("item", "erp-intake:LI-1:0"), kinds)            # 源题照旧在卡上
         self.assertIn(("payment", "erp-intake-pay:purchase|1"), kinds)
-        self.assertIn(("item", "purchase|paper"), kinds)               # 同一行的 Express 物料题按暂答判出、不被压住
-        self.assertIn(("account", "purchase|paper"), kinds)
-        self.assertEqual(getattr(frappe.local, self.precheck.ASSUME_KEY, None) or {}, {})  # 判完不留
+        self.assertNotIn(("item", "purchase|paper"), kinds)            # 同一行账本那边的物料已随只记账定了
+        self.assertIn(("account", "purchase|paper"), kinds)            # 定了才判得出的费用科目同卡出
         # 12-19 真机：各行按暂答都定成只记账，按原记录出的仓库题这一轮不再问（没有要入库的行）
         self.assertNotIn(("location", "erp-intake:LI-1:warehouse"), kinds)
+
+    def test_a_new_stocked_line_answered_on_the_card_settles_the_express_item_too(self):
+        # 12-20 真机（e2eerp 直写采购 CA-6912-2001）：ERP 物料「新建并入库」+ 入库仓第 1 项都还没交，卡就地补出账本那边的物料题，
+        # 只有「其他」、搜不出、下一步一直灰。新建的行账本那边按「新建」定（交了以后也是它）：不出那一题，given 带新建往下判
+        line_seen, place, _paid, given, kinds = self.judge_with(
+            [{"kind": "item", "subject": "erp-intake:LI-1:0", "value": self.operator.card_new()},
+             {"kind": "location", "subject": "erp-intake:LI-1:warehouse", "value": "WH-1"}], implied=[C.NEW])
+        self.assertEqual((line_seen["item_type"], line_seen["new"], line_seen["decided"], place), ("goods", True, True, "WH-1"))
+        self.assertEqual(given, {"item": {"purchase|paper": C.NEW}})
+        self.assertNotIn(("item", "purchase|paper"), kinds)
+        self.assertIn(("account", "purchase|paper"), kinds)
+        self.assertIn(("location", "erp-intake:LI-1:warehouse"), kinds)  # 记录自己的题照旧按原记录出（还是题，不当已定）
+
+    def test_an_existing_product_without_an_express_code_still_asks_which_express_item_on_the_same_card(self):
+        # 选了没挂 Express 码的已有物料：账本那边定不了（交了以后也照问对应哪件），同一张卡上接着问
+        _line, _place, _paid, given, kinds = self.judge_with(
+            [{"kind": "item", "subject": "erp-intake:LI-1:0", "value": "P-1"},
+             {"kind": "location", "subject": "erp-intake:LI-1:warehouse", "value": "WH-2"}], implied=[])
+        self.assertIsNone(given)
+        self.assertIn(("item", "purchase|paper"), kinds)
+
+    def book_of(self, collect, session="sess-1"):
+        """`operator.intake_book` 在替身下跑一次：``collect`` 是 `precheck.collect_form` 的替身；回 (账套键, 准备时的对话, 选账套时的
+        (日期, 对话))。"""
+        from pearnly_erp_portal.express import conversation, target
+        doc = types.SimpleNamespace(name="LI-1", direction="purchase", session_id=session)
+        during, picked = [], []
+
+        def pick(company_row, day, wanted=None):
+            picked.append((day, conversation.session(), wanted))
+            return {"book": {"key": "KEY-PINNED"}, "reason": ""}
+
+        def collect_form(doctype, payload, company, given=None):
+            during.append(conversation.session())
+            return collect()
+
+        with mock.patch.object(self.precheck, "collect_form", collect_form), \
+                mock.patch.object(frappe, "clear_messages", lambda: None, create=True), \
+                mock.patch.object(self.operator, "intake_payload", lambda doc: {"doc_date": "2026-12-20"}), \
+                mock.patch.object(target, "pick", pick), \
+                mock.patch.object(conversation, "wanted_for", lambda company_row, recorded_key="", task=None:
+                                  "W:" + conversation.session()):
+            key = self.operator.intake_book("CO-1", doc)
+        self.assertEqual(conversation.session(), "")  # 范围外不留
+        return key, during, picked
+
+    def test_the_express_search_of_an_open_record_uses_the_conversation_book_even_while_its_own_warehouse_is_open(self):
+        # 12-20 真机：卡上「新建并入库」+ 仓库答了还没交，按暂答补出的账本那边的题点开 / 打字都是空的——搜索按记录现状准备，先报
+        # 「请选择仓库」整个失败。账套不随记录自己的题变：按同一选法（单据日期 + 记录那段对话的本对话账套）取，搜索照常
+        def refuse():
+            raise frappe.ValidationError("Pick a warehouse")
+
+        key, during, picked = self.book_of(refuse)
+        self.assertEqual((key, during, picked), ("KEY-PINNED", ["sess-1"], [("2026-12-20", "sess-1", "W:sess-1")]))
+        # 准备得出来的照旧按准备认的那本（几份账套时同判定一样试探），也在记录那段对话里准备（页面直接调搜索，不在对话里）
+        key, during, picked = self.book_of(lambda: {"result": {"book": {"key": "KEY-PREPARED"}}})
+        self.assertEqual((key, during, picked), ("KEY-PREPARED", ["sess-1"], []))
+        key, _during, _picked = self.book_of(lambda: {"result": {"hold": "ledger_needed"}}, session="")
+        self.assertEqual(key, "")
 
     def test_an_unsubmitted_sales_ticket_is_judged_with_the_number_it_will_get(self):
         # H4：销售单号提交时才分配，判定时载荷没有号，含税销售票一律判「缺票号」；用将分配的那个号（不占号的预览）判

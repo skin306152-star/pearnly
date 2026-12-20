@@ -583,13 +583,26 @@ def remember_express_items(doc, indexes) -> int:
     （评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md 第 13 节 ④，12-10 用户定「答一次两份都写」）。归类键同共用写账规则的存货对照
     （`choices.item_subject`，方向 + 对方 + 品名前 50 字）；值：只记账 → 记费用、新建并入库 / 出库 → 新建、选了已有物料 → 它挂的 Express 码
     （没挂码的不写，账本那边照问对应哪件）。LINE 按行追问与开始前卡片两处同调。回写了几条。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_erp_portal.express import choices
+
+    written = 0
+    for index, subject, code, description in express_item_codes(doc, indexes):
+        if choices.chosen(doc.company, "item", subject) != code:  # loop-query: 一张票的几行
+            choices.remember(doc.company, "item", subject, code, description[:200])  # loop-query: 同上
+            written += 1
+    return written
+
+
+def express_item_codes(doc, indexes) -> list:
+    """ERP 物料题定了的几行（``doc.line_choices``，可以是只放在内存里的暂答）在账本那边「物料」题上等于哪个值（:func:`remember_express_items`
+    记的就是它）：``[(行号, 归类键, 值, 品名)]``。只记账 → 记费用、新建并入库 / 出库 → 新建、选了已有物料 → 它挂的 Express 码；没挂码的
+    已有物料定不了（不回，账本那边照问对应哪件）。只读。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
 
     result = _result(doc)
     rows = (choices_of(doc) or {}).get("lines") or []
     lines = result.get("lines") or []
-    written, party = 0, None
+    out, party = [], None
     for index in indexes:
         row = rows[index] if index < len(rows) else None
         description = str(((lines[index] if index < len(lines) else None) or {}).get("description") or "").strip()
@@ -605,11 +618,8 @@ def remember_express_items(doc, indexes) -> int:
         if not code:
             continue
         party = party or _party(doc, result)
-        subject = choice_rules.item_subject(doc.direction, party[0], party[1], description[:50])
-        if choices.chosen(doc.company, "item", subject) != code:  # loop-query: 一张票的几行
-            choices.remember(doc.company, "item", subject, code, description[:200])  # loop-query: 同上
-            written += 1
-    return written
+        out.append((index, choice_rules.item_subject(doc.direction, party[0], party[1], description[:50]), code, description))
+    return out
 
 
 def _set_rows(doc, payload, indexes, **values):

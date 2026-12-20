@@ -407,7 +407,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     asked = [{**item, "drives": True} for item in (*intake_items(company, doc, result), *slip)]
     # 卡上的暂答（CC 引导卡点了还没交，`precheck.assumed`）：记录自己的题照上面按原记录出（还是题，不当已定），暂答只放到内存里的记录上
     # 交 Express 那侧判，定了才判得出的项（科目、对方、存货对照……）这次一并回（车 2，12-18）
-    given, assumed_keys = assume_on(company, doc, write_precheck.assumed(doc_id)) if judged else (None, set())
+    given, assumed_keys, settled = assume_on(company, doc, write_precheck.assumed(doc_id)) if judged else (None, set(), set())
     if assumed_keys and not moving_lines(doc):
         # 按暂答各行都定成「只记账」（没有要入库 / 出库的行）：这一轮按原记录出的仓库题不再问（12-19 真机：三张都选只记账，卡上仍各问
         # 「请选择入库的仓库」且必答）。判据同 :func:`intake_items` 出仓库题那一句
@@ -438,9 +438,11 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         state, reason = "check", ""
     shown = book_target(found["result"].get("book"))
     view = {**view, **({"target": shown} if shown else {})}
+    # 同一行账本那边的「物料」题：ERP 物料还没答的照旧先不出；按暂答答了的，随之定了（新建 / 只记账 / 挂了码的物料，:func:`assume_on`）
+    # 的照旧不出（交了以后也不再问），只有选了没挂 Express 码的已有物料才在同一张卡上接着问对应哪件
+    holding = [item for item in asked if (item.get("kind"), item.get("subject")) not in assumed_keys - settled]
     check = {**view, "state": state, **({"reason": reason} if reason else {}), **write_precheck.waited(state, reason),
-             **({"items": [*asked, *same_line_once([item for item in asked if (item.get("kind"), item.get("subject"))
-                                                    not in assumed_keys], found["items"])]} if state == "check" else {})}
+             **({"items": [*asked, *same_line_once(holding, found["items"])]} if state == "check" else {})}
     legacy = legacy_row(doc_id, found)
     if legacy["state"] == "ready" and own:
         legacy = {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own}
@@ -451,13 +453,16 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     return {**legacy, **({"target": shown} if shown else {}), "precheck": check}
 
 
-def assume_on(company, doc, answers) -> dict | None:
+def assume_on(company, doc, answers) -> tuple:
     """CC 引导卡上还没交的暂答（写账判定的 ``assume``，`precheck.assumed`）在内存里放到这条收单记录上：付款、各行物料、仓库、小票税额
     按 :func:`apply_intake_answers` 同一口径改 ``doc``（不写库、不记、不锁），值不在可选范围里的这一条不认（照没答）；其余（Express 那侧
-    的项）回成 ``given``（`precheck.given_of` 的形状），交 :func:`intake_found` 当「人刚答的」判。回 ``(given 或 None, 认了的记录自己的题
-    {(kind, subject)})``；没有暂答回 ``(None, set())``。"""
+    的项）回成 ``given``（`precheck.given_of` 的形状），交 :func:`intake_found` 当「人刚答的」判。ERP 物料答了的行，账本那边同一行的「物料」
+    按交了以后会记的值（`line_items.express_item_codes`：只记账 → 记费用、新建 → 新建、已有物料 → 它挂的码；12-10「答一次两份都写」）一并
+    放进 ``given``，同交了以后下一轮的判法：那一题不再问（12-20 真机：选了「新建并入库」，同卡又冒出只有「其他」的 Express 物料题）。
+    回 ``(given 或 None, 认了的记录自己的题 {(kind, subject)}, 其中账本那边同一行已随之定了的 ERP 物料题 {(kind, subject)})``；没有暂答回
+    ``(None, set(), set())``。"""
     if not answers:
-        return None, set()
+        return None, set(), set()
     import json
 
     from pearnly_erp_portal.express import choices
@@ -469,7 +474,7 @@ def assume_on(company, doc, answers) -> dict | None:
     chosen = json.loads(doc.line_choices or "null") or {"lines": []}
     face = json.loads(doc.result or "{}")
     pay = payment_subject(doc.direction, face)
-    rest, answered, taken = [], False, set()
+    rest, answered, taken, lines = [], False, set(), {}
     for answer in answers:
         if not isinstance(answer, dict):
             continue
@@ -506,13 +511,19 @@ def assume_on(company, doc, answers) -> dict | None:
             chosen["lines"][index] = {**chosen["lines"][index], **line, "decided": True}
             answered = True
             taken.add((kind, where))
+            if answer.get("remember") is not False:
+                lines[index] = (kind, where)  # 同 :func:`apply_intake_answers` 的 ``kept``：交了会连账本那边一起记的行
         elif kind == "location" and tail == ":warehouse" and value in warehouses.names_of(doc.company, include_inactive=False):
             chosen["warehouse"] = value
             taken.add((kind, where))
     if answered and not chosen.get("warehouse"):
         line_items.place(doc, chosen)
     doc.line_choices = json.dumps(chosen, ensure_ascii=False)
-    return write_precheck.given_of(rest) or None, taken
+    implied = line_items.express_item_codes(doc, sorted(lines)) if lines else []
+    # 放在卡上的 Express 答案后面：同一题两边都有时按 ERP 物料的答（交了以后 `remember_express_items` 先记的也是它）
+    given = write_precheck.given_of([*rest, *({"kind": "item", "subject": subject, "value": code}
+                                              for _index, subject, code, _label in implied)])
+    return given or None, taken, {lines[index] for index, *_rest in implied}
 
 
 def same_line_once(asked, express_items) -> list:
@@ -1160,9 +1171,31 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
             if not start and not str(txt or "").strip() else []
         return {"options": fixed + options[:size], "more": len(options) > size}
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
-    found = write_precheck.collect_form(push.PURCHASE if row.direction == "purchase" else push.SALES, intake_payload(doc), company)
-    key = (found["result"].get("book") or {}).get("key") or ""
-    return write_precheck.search_rows(key, row.direction, search, txt, start, size)
+    return write_precheck.search_rows(intake_book(company, doc), row.direction, search, txt, start, size)
+
+
+def intake_book(company, doc) -> str:
+    """这条收单记录会写进的那份账套的键（Express 那些搜索按它搜）。同写账准备的选法：CC 对话放进来的按那段对话的本对话账套（记录上的
+    ``session_id``：卡上的搜索是页面直接调的，不在对话里，原来按单据日期另选，一家几份账套时搜的不是卡上判的那份），否则按单据日期
+    （几份时按选过的 / 试探的，同 `precheck.collect_form`）。账套不随记录自己的行、仓、付款变：引导卡上这几题答了还没交（暂答判出的
+    Express 那侧题就在同一张卡上，车 2）时准备先报「请选择仓库」之类，这时按同一选法直接取（`target.pick`），不让搜索跟着报错（12-20
+    真机：账本那边的物料题点开、打字都没有候选）。"""
+    from pearnly_erp_portal.express import conversation, target
+    from pearnly_erp_portal.express import precheck as write_precheck
+
+    payload = intake_payload(doc)
+    with conversation.for_session(str(getattr(doc, "session_id", "") or "")):
+        try:
+            found = write_precheck.collect_form(push.PURCHASE if doc.direction == "purchase" else push.SALES, payload, company)
+            return str((found["result"].get("book") or {}).get("key") or "")
+        except frappe.ValidationError:
+            frappe.clear_messages()
+        company_row = push._company(company)
+        if not company_row:
+            return ""
+        picked = target.pick(company_row, str(payload.get("doc_date") or frappe.utils.nowdate()),
+                             conversation.wanted_for(company_row))
+        return str((picked.get("book") or {}).get("key") or "")
 
 
 def legacy_needed(found) -> list:
