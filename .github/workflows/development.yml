@@ -242,6 +242,8 @@ jobs:
         env:
           RELEASE_MATRIX_POLICY: ${{ vars.RELEASE_MATRIX_POLICY }}
         run: python3 scripts/release-preflight.py --debt
+      - name: "New server with the live CC Desktop: payload versions this server stamps that the released CC does not accept (report only; disposition in the merge sheet)"
+        run: python3 scripts/check-cc-version-skew.py --report && python3 tests/test_cc_version_skew.py
       - name: Every catch in product front-end code rethrows or goes to the shared error report; expected ones are registered with a reason
         run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py
       - name: Changed product entry files must be covered by a registered flow case (the flows themselves run in the local regression lab)

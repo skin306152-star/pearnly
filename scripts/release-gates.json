@@ -451,9 +451,9 @@
           "step": "Release debt: the CC release matrix results still belong to this companion/src tree (report only unless RELEASE_MATRIX_POLICY says block)"
         }
       ],
-      "remedy": "源码树冻结后按 ADR-029 重跑全部格并 express-matrix.py record（small / b62 / nlt68 / multi_wh 回归 + BIGA 驱动 + 多电脑 + 只读入口），再 express-matrix.py check",
-      "duration": "约 6–15 小时（12-11 实测 127 格约 13–15 小时）",
-      "needs": "Express 服务器开机（晚上约 21:00 关机）、测试机 1 与测试机 2"
+      "remedy": "companion/src 在集成最终头冻结后、申请合入之前开跑：按 ADR-029 重跑全部格并 express-matrix.py record，再做退回演练，最后 express-matrix.py check（矩阵窗口还没合入时预检带 --matrix-results <它的分支>）",
+      "duration": "两台测试机并行约 4–6 小时，另加退回演练约 1–1.5 小时（12-20 主会话口径，以 cc-matrix-1220 实跑为准）",
+      "needs": "测试机 1 与测试机 2（全部用测试机本地账套，不依赖 Express 服务器）"
     },
     "companion-tests": {
       "product": "companion",
@@ -500,6 +500,21 @@
       "remedy": "推分支跑 Companion checks（12-20 起含云端包），或 gh workflow run companion.yml --ref <分支>（手动一键）",
       "duration": "GitHub Windows 约 5 分钟（随 Companion checks）",
       "needs": "GitHub 托管 Windows 机器"
+    },
+    "cc-version-skew": {
+      "product": "server",
+      "title": "新服务端 + 线上旧版 CC 过渡期（本提交服务端会盖、线上正式版 CC 不认的载荷版本 / 引导键）",
+      "judge": "cc_version_skew",
+      "standalone": "发版工作流里本来没有这一关：服务端部署后到 CC 正式版发出、客户电脑升级前，这些单会被线上 CC 拒收（转人工）",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/development.yml",
+          "step": "New server with the live CC Desktop: payload versions this server stamps that the released CC does not accept (report only; disposition in the merge sheet)"
+        }
+      ],
+      "remedy": "合入小表写处置（先发 CC / 服务端按对端版本降级 / 接受并告知），定了登记进 scripts/release-live-cc.json 的 accepted；CC 正式版发出后更新那份登记",
+      "duration": "登记几分钟；先发 CC 则按 CC 发版（含矩阵）",
+      "needs": "主会话定处置"
     }
   },
   "other_workflows": {

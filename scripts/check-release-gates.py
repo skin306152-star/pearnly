@@ -116,7 +116,7 @@ def problems(manifest: dict, read=_read, workflow_files=None) -> list:
 
     # 4. 关卡：合入前在哪跑 / 为什么只能发版时跑；判定用的检查名存在
     for gate_id, gate in gates.items():
-        if not used[gate_id] and gate_id not in {e["gate"] for e in cand["lanes"].values()}:
+        if not used[gate_id] and gate_id not in {e["gate"] for e in cand["lanes"].values()} and not gate.get("standalone"):
             out.append(f"关卡 {gate_id}：没有任何步骤或函数指向它（多余就删）")
         if not hasattr(pf.Preflight, "j_" + gate.get("judge", "")):
             out.append(f"关卡 {gate_id}：判定 {gate.get('judge')} 在 release-preflight.py 里没有实现")

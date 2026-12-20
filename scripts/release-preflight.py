@@ -468,6 +468,22 @@ class Preflight:
             return INHERIT, f"companion/ 与 {found[0][:9]} 相同，那次 Companion checks 通过"
         return MISS, "这棵 companion/ 没有通过的 Companion checks"
 
+    def j_cc_version_skew(self, gate):
+        spec = importlib.util.spec_from_file_location("cc_version_skew", ROOT / "scripts" / "check-cc-version-skew.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        reg = json.loads(show(self.sha, "scripts/release-live-cc.json") or "null") or mod.load_registry()
+        result = mod.skew(self.sha, reg)
+        open_gaps = [g for g in result["gaps"] if not g["accepted"]]
+        head = f"线上 CC {result['live']} 最高认 {result['supported_max']}"
+        if open_gaps or result["keys"]:
+            parts = [f"载荷 {g['version']}（{g['consts'][0][1]}）" for g in open_gaps]
+            parts += [f"{block} 键 {'、'.join(keys)}" for block, keys in result["keys"].items()]
+            return MISS, f"{head}；部署服务端后、CC 发版前会被拒收（转人工）且没登记处置：" + "、".join(parts)
+        if result["gaps"]:
+            return SAT, f"{head}；差距已登记处置：" + "；".join(f"{g['version']} {g['accepted']}" for g in result["gaps"])
+        return SAT, f"{head}；本提交服务端会盖的版本它都认"
+
     def judge(self, gate_id: str):
         gate = self.m["gates"][gate_id]
         # 候选车道自己读生产构建（按车道分开判）；其余先看发版工作流在这个提交上的实际结论
@@ -550,7 +566,9 @@ def debt_report() -> int:
     if status == SAT:
         print(f"发版矩阵：{note}")
         return 0
-    text = f"发版欠账（CC 发版矩阵）：{note}。合入不拦，发 CC 正式版前必须重跑矩阵（约 6–15 小时，要 Express 服务器开机与两台测试机）。"
+    got = re.search(r"(\d+)/(\d+) 格作数", note)
+    stale = f"{int(got.group(2)) - int(got.group(1))}/{got.group(2)}" if got else "?"
+    text = f"发版矩阵 {stale} 格过期（发版欠账）：{note}。合入不拦（默认 debt），发 CC 正式版前必须补：companion/src 冻结后、申请合入前开跑，两台测试机并行约 4–6 小时 + 退回演练约 1–1.5 小时（只用测试机本地账套）。"
     print(f"::warning title=发版欠账::{text}")
     print(text)
     if summary:
