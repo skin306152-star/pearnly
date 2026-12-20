@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""发版关卡清单对账与发版预检的单测（12-20 治根：发版关卡只在发版那一刻才跑）。
+
+覆盖：工作流解析；真仓库对账通过；发版工作流多一步 / 改名、deploy.sh 新函数、新工作流没登记、分支推送车道退回 offline、
+发版步骤调用合入前没跑的脚本、合入前写的步骤不存在，都要红；预检的全套流程、候选车道、欠账策略判定。
+"""
+import copy
+import importlib.util
+import io
+import os
+import sys
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+pf = _load("release_preflight", "scripts/release-preflight.py")
+gates = _load("check_release_gates", "scripts/check-release-gates.py")
+
+SAMPLE = """name: x
+on:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@abc  # v7
+        with:
+          persist-credentials: false
+      # a comment between steps
+      - name: Run the checks
+        run: |
+          python3 scripts/check-a.py
+          # not a step
+          - name: also not a step
+      - name: "Quoted: name"
+        run: node tests/test-b.cjs
+  other:
+    steps:
+      - uses: actions/upload-artifact@def
+        name: Upload it
+"""
+
+
+def _reader(overrides):
+    def read(path):
+        if path in overrides:
+            return overrides[path]
+        return gates._read(path)
+    return read
+
+
+def _workflows():
+    return sorted(f".github/workflows/{p.name}" for p in (ROOT / ".github" / "workflows").glob("*.yml"))
+
+
+class ParseTest(unittest.TestCase):
+    def test_steps_and_keys(self):
+        jobs = pf.workflow_steps(SAMPLE)
+        self.assertEqual(sorted(jobs), ["build", "other"])
+        self.assertEqual([pf.step_key(s) for s in jobs["build"]], ["actions/checkout", "Run the checks", "Quoted: name"])
+        self.assertEqual([pf.step_key(s) for s in jobs["other"]], ["Upload it"])
+        self.assertIn("scripts/check-a.py", pf.script_refs("\n".join(jobs["build"][1]["body"])))
+
+    def test_refs_and_lanes(self):
+        self.assertEqual(pf.script_refs(r"python ../scripts/x.py; powershell -File packaging\release.ps1"),
+                         {"scripts/x.py", "packaging/release.ps1"})
+        self.assertEqual(pf.push_lane("LANE: ${{ inputs.lane || 'offline' }}"), "offline")
+        self.assertEqual(pf.push_lane("no lane input at all"), "offline")
+        lanes = pf.candidate_lanes((ROOT / "scripts" / "ci-candidate-checks.sh").read_text(encoding="utf-8"))
+        self.assertEqual(lanes["parallel"], {"offline", "flow", "snapshot"})
+        self.assertEqual(sorted(pf.deploy_run_steps("step=plan; x\nstep=$product\nstep=readback")), ["plan", "readback"])
+
+
+class ManifestTest(unittest.TestCase):
+    def setUp(self):
+        self.m = pf.load_manifest()
+
+    def check(self, overrides=None, manifest=None, files=None):
+        return gates.problems(manifest or self.m, _reader(overrides or {}), files or _workflows())
+
+    def test_repository_matches(self):
+        self.assertEqual(self.check(), [])
+
+    def test_new_release_step_is_red(self):
+        path = ".github/workflows/build-production.yml"
+        text = gates._read(path).replace("      - name: Verify Desk retry actions",
+                                         "      - name: Brand new release-only check\n        run: python3 scripts/brand-new.py\n"
+                                         "      - name: Verify Desk retry actions")
+        found = self.check({path: text})
+        self.assertTrue(any("Brand new release-only check" in p and "没登记" in p for p in found), found)
+
+    def test_renamed_step_is_red_both_ways(self):
+        path = ".github/workflows/companion-release.yml"
+        text = gates._read(path).replace("name: Run the helper tests", "name: Run every helper test")
+        found = self.check({path: text})
+        self.assertTrue(any("Run every helper test" in p for p in found), found)
+        self.assertTrue(any("Run the helper tests" in p and "工作流里没有" in p for p in found), found)
+
+    def test_new_deploy_function_is_red(self):
+        path = "scripts/production/deploy.sh"
+        text = gates._read(path) + "\nsecret_gate() {\n  true\n}\n"
+        found = self.check({path: text})
+        self.assertTrue(any("secret_gate" in p for p in found), found)
+
+    def test_unregistered_workflow_is_red(self):
+        found = self.check(files=_workflows() + [".github/workflows/release-extra.yml"])
+        self.assertTrue(any("release-extra.yml" in p and "没登记" in p for p in found), found)
+
+    def test_push_lane_back_to_offline_is_red(self):
+        path = ".github/workflows/candidate-offline.yml"
+        text = gates._read(path).replace("inputs.lane || 'parallel'", "inputs.lane || 'offline'")
+        found = self.check({path: text})
+        self.assertTrue(any("flow 车道合入前没有地方跑" in p for p in found), found)
+        self.assertTrue(any("snapshot 车道合入前没有地方跑" in p for p in found), found)
+
+    def test_release_script_not_run_before_merge_is_red(self):
+        path = ".github/workflows/build-production.yml"
+        text = gates._read(path).replace("node tests/test-line-stocktake.cjs",
+                                         "node tests/test-line-stocktake.cjs\n          python3 scripts/only-at-release.py")
+        found = self.check({path: text})
+        self.assertTrue(any("scripts/only-at-release.py" in p for p in found), found)
+
+    def test_premerge_step_must_exist(self):
+        path = ".github/workflows/companion.yml"
+        text = gates._read(path).replace("name: Launch the cloud package in cloud mode", "name: Something else")
+        found = self.check({path: text})
+        self.assertTrue(any("companion-cloud-package" in p and "Launch the cloud package in cloud mode" in p for p in found), found)
+
+    def test_gate_without_reason_is_red(self):
+        m = copy.deepcopy(self.m)
+        m["gates"]["production-config"].pop("release_only")
+        found = self.check(manifest=m)
+        self.assertTrue(any("production-config" in p and "release_only" in p for p in found), found)
+
+
+class FakeGitHub(pf.GitHub):
+    def __init__(self, statuses=None, checks=None):
+        super().__init__()
+        self._statuses, self._checks = statuses or {}, checks or {}
+
+    def statuses(self, sha, context):
+        return list(self._statuses.get(sha, []))
+
+    def check_runs(self, sha):
+        return list(self._checks.get(sha, []))
+
+    def runs(self, workflow, sha, extra=""):
+        return []
+
+
+class JudgeTest(unittest.TestCase):
+    def preflight(self, gh):
+        return pf.Preflight("HEAD", gh)
+
+    def test_flows_all(self):
+        head = pf.git("rev-parse", "HEAD").strip()
+        ok = self.preflight(FakeGitHub({head: [{"state": "success", "description": "all flows; 284 flows; 677/677"}]}))
+        self.assertEqual(ok.j_flows_all({})[0], pf.SAT)
+        red = self.preflight(FakeGitHub({head: [{"state": "failure", "description": "all flows; 673/677"}]}))
+        self.assertEqual(red.j_flows_all({})[0], pf.MISS)
+        changed_only = self.preflight(FakeGitHub({head: [{"state": "success", "description": "changed flows; 12 flows"}]}))
+        status, note = changed_only.j_flows_all({})
+        self.assertIn(status, (pf.MISS, pf.INHERIT))
+
+    def test_candidate_lane_from_branch_check(self):
+        head = pf.git("rev-parse", "HEAD").strip()
+        run = {"name": "candidate (parallel)", "conclusion": "success", "completed_at": "2026-12-20T00:00:00Z"}
+        gh = FakeGitHub(checks={head: [run]})
+        self.assertEqual(self.preflight(gh).j_candidate_lane({"lane": "flow"})[0], pf.SAT)
+        only_offline = dict(run, name="candidate (offline)")
+        gh = FakeGitHub(checks={head: [only_offline]})
+        status, note = self.preflight(gh).j_candidate_lane({"lane": "snapshot"})
+        self.assertEqual(status, pf.MISS, note)
+
+    def test_debt_policy(self):
+        real = pf.matrix_status
+        try:
+            pf.matrix_status = lambda ref, results=None: (pf.MISS, "0/127 格作数", 39)
+            for policy, code in (("", 0), ("debt", 0), ("block:50", 0), ("block:10", 1)):
+                os.environ["RELEASE_MATRIX_POLICY"] = policy
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(pf.debt_report(), code, policy)
+                self.assertIn("发版欠账", out.getvalue())
+            pf.matrix_status = lambda ref, results=None: (pf.SAT, "127/127 格通过", 0)
+            os.environ["RELEASE_MATRIX_POLICY"] = "block:0"
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(pf.debt_report(), 0)
+        finally:
+            pf.matrix_status = real
+            os.environ.pop("RELEASE_MATRIX_POLICY", None)
+
+
+if __name__ == "__main__":
+    os.environ.pop("GITHUB_STEP_SUMMARY", None)
+    result = unittest.main(exit=False, verbosity=1).result
+    sys.exit(0 if result.wasSuccessful() else 1)

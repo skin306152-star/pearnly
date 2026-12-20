@@ -236,6 +236,12 @@ jobs:
         run: python3 scripts/test-dms-customer-identity.py
       - name: Enforce architecture boundaries
         run: python3 scripts/check-architecture.py
+      - name: Every release gate (build-production, stage-production, companion-release, deploy.sh, deploy-run.sh) is registered in scripts/release-gates.json, and what the release runs also runs before merge
+        run: python3 scripts/check-release-gates.py && python3 tests/test_release_gates.py
+      - name: "Release debt: the CC release matrix results still belong to this companion/src tree (report only unless RELEASE_MATRIX_POLICY says block)"
+        env:
+          RELEASE_MATRIX_POLICY: ${{ vars.RELEASE_MATRIX_POLICY }}
+        run: python3 scripts/release-preflight.py --debt
       - name: Every catch in product front-end code rethrows or goes to the shared error report; expected ones are registered with a reason
         run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py
       - name: Changed product entry files must be covered by a registered flow case (the flows themselves run in the local regression lab)

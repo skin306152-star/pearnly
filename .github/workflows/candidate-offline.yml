@@ -4,6 +4,9 @@ name: Candidate checks on the production image
 # 用线上同版的生产镜像（digest 与回归实验室同一个：infrastructure/compose/regression-lab.yml），把这个提交五个 App 的源码挂进去
 # （CANDIDATE_APPS=1）。改共用层（pearnly_core 等）的分支合入前要它通过——以前只有构建生产镜像时才跑，分支 CI 不跑（09-27、10-16 都因此构建失败）。
 # 仓库仍私有时 push 不跑（标准机器计费），提交说明带 [flows-on-github] 的才跑；公开后自动生效。不跟 pull_request。
+# 12-20 起推送默认跑 parallel（离线 + DMS flow lab + DMS snapshot lab 三车道并行，与生产构建同一套）：以前分支只跑离线，
+# DMS 两条车道只在打完发布标记的生产构建里跑，测试没跟上要到发版那一刻才露出。三车道并行，时长仍由离线车道决定（约 5 分钟）。
+# scripts/check-release-gates.py 核对：生产构建跑的车道，这里推送时必须全跑。
 on:
   push:
     branches-ignore: [main]
@@ -11,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       lane:
-        description: 'offline = offline checks only; parallel = offline plus the DMS flow and snapshot labs'
+        description: 'parallel = offline plus the DMS flow and snapshot labs (what the production build runs); offline = offline checks only'
         type: choice
-        options: [offline, parallel]
-        default: offline
+        options: [parallel, offline]
+        default: parallel
 
 permissions:
   contents: read
@@ -26,6 +29,8 @@ concurrency:
 
 jobs:
   candidate:
+    # 检查名带车道：发版预检（scripts/release-preflight.py）按名字认这次跑了哪几条车道
+    name: candidate (${{ inputs.lane || 'parallel' }})
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private || contains(github.event.head_commit.message, '[flows-on-github')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -51,5 +56,5 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.image }}
           CANDIDATE_APPS: '1'
-          LANE: ${{ inputs.lane || 'offline' }}
+          LANE: ${{ inputs.lane || 'parallel' }}
         run: bash scripts/ci-candidate-checks.sh "$LANE"

@@ -8,6 +8,8 @@ on:
   push:
     branches-ignore: [main]   # main 只快进到分支上已检查过的提交；正式发布另跑全量测试
     paths: ['companion/**', '.github/workflows/companion*.yml']
+  # 手动一键：发版预检（scripts/release-preflight.py）说这棵 companion/ 没有通过的 Companion checks 时，gh workflow run companion.yml --ref <分支>
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -67,3 +69,13 @@ jobs:
         run: python packaging/smoke_launch.py dist/companion/companion.exe
       # 不再把安装包存成运行附件（11-06：每次检查一份约 144 MB，一天十几次把 GitHub Actions 0.5 GB 存储用满）。
       # 要装到测试机的包走 companion-release.yml -f target=staging（发到 pearnly.com/downloads），或 companion-build.yml 手动打。
+      # 云端精简包（packaging/companion-cloud.spec）以前只在正式发布（companion-release.yml）里打、才第一次启动；12-20 起每次 Companion checks
+      # 都打一遍并照云端模式启动一次（不上传、不发布），发版时会跑的这两步合入前先跑过（scripts/check-release-gates.py 核对）
+      - name: Build the cloud package (CC-Cloud.zip + cloud.json)
+        shell: pwsh
+        env:
+          RELEASE_PY: python
+        run: powershell -ExecutionPolicy Bypass -File packaging\release.ps1 -BuildOnly -Cloud
+      - name: Launch the cloud package in cloud mode
+        if: runner.environment == 'github-hosted'
+        run: python packaging/smoke_launch.py --cloud-only dist/companion-cloud/companion.exe

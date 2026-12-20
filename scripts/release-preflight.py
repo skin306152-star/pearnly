@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""发版预检（12-20 治根：发版关卡只在发版那一刻才跑，合入时没人知道已经欠账）。
+
+清单只有一份：``scripts/release-gates.json``，登记部署服务端（build-production.yml → stage-production.yml → deploy.sh →
+服务器 deploy-run.sh）与发 CC 正式版（companion-release.yml）路径上每一步、每个函数；``scripts/check-release-gates.py``
+解析这几份文件本身对账，谁加了发版关卡没登记就红。本脚本按清单对给定提交逐项判：
+
+  已满足 / 未满足 / 可沿用（之前的结果对本提交仍成立）/ 只能发版时才知道 / 查不到（离线或 GitHub 读不到）
+
+    python3 scripts/release-preflight.py [--ref <提交>] [--products server,companion] [--as-of <UTC 时间>] [--offline]
+        退出码 0 = 可发（只剩「只能发版时才知道」）；1 = 有未满足；3 = 没有未满足但有查不到
+    python3 scripts/release-preflight.py --debt
+        分支检查用：只报 CC 发版矩阵欠账（不连网）。RELEASE_MATRIX_POLICY=debt（默认，只报告）
+        或 block:<N>（companion/src 自上次全格通过以来改了超过 N 个提交即失败）
+
+``--as-of`` 只认那个时刻以前的 GitHub 结果（检查、提交状态、工作流运行），用来回放「当时预检会说什么」。
+只读：读 git 与 GitHub（gh api），不连生产、不连测试机、不触发任何运行。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fnmatch
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MANIFEST = ROOT / "scripts" / "release-gates.json"
+
+SAT, MISS, INHERIT, RELEASE, UNKNOWN = "已满足", "未满足", "可沿用", "只能发版时才知道", "查不到"
+ORDER = {MISS: 0, UNKNOWN: 1, INHERIT: 2, RELEASE: 3, SAT: 4}
+# 镜像定义：这些改了，生产镜像才会变（分支与候选检查都用线上镜像挂源码，测不到这一层）
+IMAGE_INPUT_PREFIXES = ("infrastructure/images/",)
+IMAGE_INPUT_NAMES = ("Dockerfile*", "*.Dockerfile", "requirements*.txt", "package-lock.json", "pyproject.toml", "*.lock")
+# 候选检查与这些路径无关：只改它们的提交可以沿用之前的候选结果
+CANDIDATE_IRRELEVANT = ("docs/", "companion/")
+
+
+# ---------------------------------------------------------------- 解析（check-release-gates.py 共用）
+
+def load_manifest(path: Path = MANIFEST) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _value(text: str) -> str:
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return text
+
+
+def step_key(step: dict) -> str:
+    if step.get("name"):
+        return step["name"]
+    uses = (step.get("uses") or "").split("#", 1)[0].strip()
+    return uses.split("@", 1)[0]
+
+
+def workflow_steps(text: str) -> dict:
+    """GitHub 工作流 → {job: [{"name", "uses", "body"}]}。只认本仓工作流的写法（两格缩进、steps 是列表），不依赖 PyYAML。"""
+    jobs: dict = {}
+    in_jobs = False
+    job = None
+    steps_indent = item_indent = None
+    cur = None
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            in_jobs = raw.startswith("jobs:")
+            job = None
+            continue
+        if not in_jobs:
+            continue
+        if indent == 2 and re.match(r"^[\w-]+:\s*$", stripped):
+            job = stripped[:-1]
+            jobs[job] = []
+            steps_indent = item_indent = cur = None
+            continue
+        if job is None:
+            continue
+        if steps_indent is None:
+            if re.match(r"^steps:\s*$", stripped):
+                steps_indent = indent
+            continue
+        if indent <= steps_indent:
+            steps_indent = item_indent = cur = None
+            if re.match(r"^steps:\s*$", stripped):
+                steps_indent = indent
+            continue
+        if stripped.startswith("#") and cur is None:
+            continue
+        if item_indent is None and stripped.startswith("- "):
+            item_indent = indent
+        if indent == item_indent and stripped.startswith("- "):
+            cur = {"name": None, "uses": None, "body": []}
+            jobs[job].append(cur)
+            m = re.match(r"^([\w-]+):\s*(.*)$", stripped[2:])
+            if m and m.group(1) in ("name", "uses"):
+                cur[m.group(1)] = _value(m.group(2))
+            cur["body"].append(stripped[2:])
+            continue
+        if cur is None:
+            continue
+        if item_indent is not None and indent == item_indent + 2:
+            m = re.match(r"^([\w-]+):\s*(.*)$", stripped)
+            if m and m.group(1) in ("name", "uses") and cur[m.group(1)] is None:
+                cur[m.group(1)] = _value(m.group(2))
+        cur["body"].append(raw)
+    return jobs
+
+
+def step_names(text: str) -> set:
+    return {step_key(s) for steps in workflow_steps(text).values() for s in steps}
+
+
+def shell_functions(text: str) -> list:
+    return re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{", text, flags=re.M)
+
+
+def deploy_run_steps(text: str) -> set:
+    return set(re.findall(r"\bstep=([a-z][a-z-]*)\b", text))
+
+
+def candidate_lanes(text: str) -> dict:
+    """ci-candidate-checks.sh → {车道: 实际跑的车道集合}；parallel 展开成它并行起的那几条。"""
+    lanes = {name: {name} for name in shell_functions(text) if name in ("offline", "flow", "snapshot")}
+    m = re.search(r"local lanes=\(([^)]*)\)", text)
+    if m:
+        lanes["parallel"] = set(m.group(1).split())
+    return lanes
+
+
+def push_lane(candidate_workflow: str) -> str:
+    """candidate-offline.yml 在分支推送时跑哪条车道（没写默认就是 offline，12-20 以前的写法）。"""
+    m = re.search(r"inputs\.lane \|\| '(\w+)'", candidate_workflow)
+    return m.group(1) if m else "offline"
+
+
+def script_refs(text: str) -> set:
+    text = text.replace("\\", "/")
+    out = set()
+    for m in re.finditer(r"(?:\.\./)?((?:scripts|tests|packaging)/[\w./-]+\.(?:py|cjs|js|mjs|sh|ps1))", text):
+        out.add(m.group(1))
+    return out
+
+
+# ---------------------------------------------------------------- git / GitHub
+
+def git(*args, check=True) -> str:
+    out = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(ROOT), *args], capture_output=True, text=True)
+    if check and out.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {out.stderr.strip()}")
+    return out.stdout if out.returncode == 0 else ""
+
+
+def show(ref: str, path: str) -> str:
+    return git("show", f"{ref}:{path}", check=False)
+
+
+def tree_of(ref: str, path: str) -> str:
+    return git("rev-parse", f"{ref}:{path}", check=False).strip()
+
+
+def _when(text):
+    if not text:
+        return None
+    return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+class GitHub:
+    def __init__(self, as_of=None, offline=False):
+        self.as_of, self.offline = as_of, offline
+        self.cache: dict = {}
+        self.failed = []
+
+    def api(self, path: str):
+        if self.offline:
+            return None
+        if path not in self.cache:
+            out = subprocess.run(["gh", "api", path], cwd=ROOT, capture_output=True, text=True)
+            if out.returncode != 0:
+                self.failed.append(path)
+                self.cache[path] = None
+            else:
+                self.cache[path] = json.loads(out.stdout or "null")
+        return self.cache[path]
+
+    def _before(self, when) -> bool:
+        return self.as_of is None or (when is not None and when <= self.as_of)
+
+    def check_runs(self, sha: str):
+        data = self.api(f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100")
+        if data is None:
+            return None
+        runs = [r for r in data.get("check_runs", []) if r.get("status") == "completed" and self._before(_when(r.get("completed_at")))]
+        return sorted(runs, key=lambda r: r.get("completed_at") or "", reverse=True)
+
+    def statuses(self, sha: str, context: str):
+        data = self.api(f"repos/{{owner}}/{{repo}}/commits/{sha}/statuses?per_page=100")
+        if data is None:
+            return None
+        rows = [s for s in data if s.get("context") == context and self._before(_when(s.get("created_at")))]
+        return sorted(rows, key=lambda s: s.get("created_at") or "", reverse=True)
+
+    def runs(self, workflow: str, sha: str, extra: str = ""):
+        data = self.api(f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=20{extra}")
+        if data is None:
+            return None
+        rows = [r for r in data.get("workflow_runs", []) if r.get("status") == "completed" and self._before(_when(r.get("updated_at")))]
+        return sorted(rows, key=lambda r: r.get("created_at") or "", reverse=True)
+
+    def run_steps(self, run_id) -> dict:
+        data = self.api(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=50")
+        if data is None:
+            return {}
+        return {s["name"]: s.get("conclusion") for job in data.get("jobs", []) for s in job.get("steps", [])}
+
+    def failed_lanes(self, run_id) -> set:
+        if self.offline:
+            return set()
+        out = subprocess.run(["gh", "run", "view", str(run_id), "--log-failed"], cwd=ROOT, capture_output=True, text=True)
+        return set(re.findall(r"candidate check lane '(\w+)' failed", out.stdout))
+
+
+# ---------------------------------------------------------------- 判定
+
+class Preflight:
+    def __init__(self, ref: str, gh: GitHub, manifest=None, matrix_results=None):
+        self.ref = ref
+        self.sha = git("rev-parse", f"{ref}^{{commit}}").strip()
+        self.short = self.sha[:9]
+        self.gh = gh
+        self.m = manifest or load_manifest()
+        self.matrix_results = matrix_results
+        self._release_runs: dict = {}
+
+    # 某个发版工作流在这个提交上实际跑过的结果（最权威）：{步骤名: 结论}
+    def release_evidence(self, workflow_path: str):
+        if workflow_path in self._release_runs:
+            return self._release_runs[workflow_path]
+        runs = self.gh.runs(Path(workflow_path).name, self.sha)
+        result = None
+        if runs:
+            run = runs[0]
+            result = {"id": run["id"], "conclusion": run.get("conclusion"), "steps": self.gh.run_steps(run["id"]),
+                      "at": run.get("created_at")}
+        self._release_runs[workflow_path] = result
+        return result
+
+    def release_steps_of(self, gate_id: str):
+        for wf, spec in self.m["workflows"].items():
+            for job, steps in spec["steps"].items():
+                for key, entry in steps.items():
+                    if gate_id in entry.get("gate", []):
+                        yield wf, key
+
+    def from_release_run(self, gate_id: str):
+        """发版工作流在这个提交上跑过、而且跑到了这个关卡的步骤：照它的结论判。"""
+        verdicts = []
+        for wf, key in self.release_steps_of(gate_id):
+            ev = self.release_evidence(wf)
+            if not ev or key not in ev["steps"]:
+                continue
+            verdicts.append((wf, key, ev, ev["steps"][key]))
+        concluded = [v for v in verdicts if v[3] in ("success", "failure")]
+        if not concluded:
+            return None
+        bad = [v for v in concluded if v[3] == "failure"]
+        wf, key, ev, _ = (bad or concluded)[0]
+        name = Path(wf).name
+        if bad:
+            return MISS, f"{name} 运行 {ev['id']}（{ev['at']}）这一步失败：{key}"
+        return SAT, f"{name} 运行 {ev['id']}（{ev['at']}）已通过"
+
+    def inherit_walk(self, paths, predicate, limit=60):
+        """往回沿首父链找：paths 下的内容与本提交一模一样、并且 predicate(提交) 成立的最近一个提交。"""
+        mine = [tree_of(self.sha, p) for p in paths]
+        for commit in git("rev-list", "--first-parent", f"--max-count={limit}", self.sha).split():
+            if [tree_of(commit, p) for p in paths] != mine:
+                return None
+            got = predicate(commit)
+            if got:
+                return commit, got
+        return None
+
+    def previous_release(self):
+        """上一个发布标记（release-*）所指的提交：在本提交之前、--as-of 之前打的（不连网）。"""
+        rows = git("for-each-ref", "--sort=-creatordate", "--format=%(objectname) %(*objectname) %(creatordate:iso-strict)",
+                   "refs/tags/release-*").splitlines()
+        for row in rows:
+            parts = row.split()
+            commit = parts[1] if len(parts) == 3 else parts[0]
+            when = _when(parts[-1])
+            if commit == self.sha or (self.gh.as_of and when and when > self.gh.as_of):
+                continue
+            if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", commit, self.sha]).returncode == 0:
+                return commit
+        return None
+
+    def latest_check(self, sha, name=None, prefix=None):
+        runs = self.gh.check_runs(sha)
+        if runs is None:
+            return None
+        for run in runs:
+            if (name and run["name"] == name) or (prefix and run["name"].startswith(prefix)):
+                return run
+        return False
+
+    # -- 各判定
+    def j_check_run(self, gate):
+        run = self.latest_check(self.sha, name=gate["check_run"])
+        if run is None:
+            return UNKNOWN, "读不到 GitHub 检查"
+        if run is False:
+            return MISS, f"这个提交没跑过 {gate['check_run']}"
+        if run["conclusion"] == "success":
+            return SAT, f"{gate['check_run']} 通过（{run['completed_at']}）"
+        return MISS, f"{gate['check_run']} 结论 {run['conclusion']}（{run['completed_at']}）"
+
+    def j_check_run_prefix(self, gate):
+        prefix = gate["check_run"]
+
+        def ok(commit):
+            run = self.latest_check(commit, prefix=prefix)
+            return run and run["conclusion"] == "success" and run
+        if self.gh.offline:
+            return UNKNOWN, "离线"
+        here = ok(self.sha)
+        if here:
+            return SAT, f"Flows 分份在本提交上构建过前端（{here['completed_at']}）"
+        found = self.inherit_walk(["frontend"], ok)
+        if found:
+            return INHERIT, f"frontend/ 与 {found[0][:9]} 相同，那次 Flows 构建过"
+        return MISS, "这个提交的前端没在任何检查里构建过"
+
+    def j_image_inputs(self, gate):
+        base = self.previous_release()
+        if base is None:
+            return RELEASE, "找不到上一个发布标记，镜像定义改没改未知"
+        changed = git("diff", "--name-only", f"{base}..{self.sha}", check=False).split()
+        hits = [p for p in changed if not p.startswith("companion/") and (p.startswith(IMAGE_INPUT_PREFIXES)
+                or any(fnmatch.fnmatch(p.rsplit("/", 1)[-1], pat) for pat in IMAGE_INPUT_NAMES))]
+        if hits:
+            return RELEASE, f"自上一个发布标记 {base[:9]} 以来镜像定义改了：" + "、".join(hits[:8])
+        return RELEASE, f"自上一个发布标记 {base[:9]} 以来镜像定义没改（风险低）"
+
+    def j_candidate_lane(self, gate):
+        lane = gate["lane"]
+        ev = self.release_evidence(".github/workflows/build-production.yml")
+        key = "Verify the candidate in parallel (offline checks, DMS flow lab, DMS snapshot lab)"
+        if ev and ev["steps"].get(key) in ("success", "failure"):
+            if ev["steps"][key] == "success":
+                return SAT, f"生产构建 {ev['id']} 的候选检查通过"
+            failed = self.gh.failed_lanes(ev["id"])
+            if lane in failed:
+                return MISS, f"生产构建 {ev['id']}（{ev['at']}）里 {lane} 车道红"
+            if failed:
+                return SAT, f"生产构建 {ev['id']} 里这条车道过了（红的是 {'、'.join(sorted(failed))}）"
+            return UNKNOWN, f"生产构建 {ev['id']} 候选检查失败，读不出是哪条车道"
+        if self.gh.offline:
+            return UNKNOWN, "离线"
+
+        def ran(commit):
+            runs = self.gh.check_runs(commit) or []
+            for run in runs:
+                m = re.match(r"^candidate(?: \((\w+)\))?$", run["name"])
+                if not m:
+                    continue
+                lane_set = m.group(1) or push_lane(show(commit, ".github/workflows/candidate-offline.yml"))
+                covered = candidate_lanes(show(commit, "scripts/ci-candidate-checks.sh")).get(lane_set, {lane_set})
+                if lane in covered:
+                    return run
+            return None
+        here = ran(self.sha)
+        if here:
+            if here["conclusion"] == "success":
+                return SAT, f"分支候选检查跑过 {lane} 车道（{here['completed_at']}）"
+            return MISS, f"分支候选检查 {lane} 车道结论 {here['conclusion']}"
+        # 之后只改了文档或 CC 桌面版：沿用最近一次跑过这条车道的结果
+        for commit in git("rev-list", "--first-parent", "--max-count=40", f"{self.sha}~1").split():
+            changed = git("diff", "--name-only", f"{commit}..{self.sha}").split()
+            if any(not p.startswith(CANDIDATE_IRRELEVANT) and not p.endswith(".md") for p in changed):
+                break
+            run = ran(commit)
+            if run and run["conclusion"] == "success":
+                return INHERIT, f"沿用 {commit[:9]} 的 {lane} 车道（之后只改了文档 / CC 桌面版）"
+        lanes_on_push = candidate_lanes(show(self.sha, "scripts/ci-candidate-checks.sh")).get(
+            push_lane(show(self.sha, ".github/workflows/candidate-offline.yml")), set())
+        if lane not in lanes_on_push:
+            return MISS, f"这个提交的分支候选检查只跑 {'、'.join(sorted(lanes_on_push)) or '无'} 车道，{lane} 车道合入前没有任何地方跑过"
+        return MISS, f"这个提交没跑过 {lane} 车道"
+
+    def j_flows_all(self, gate):
+        rows = self.gh.statuses(self.sha, "pearnly/flows")
+        if rows is None:
+            return UNKNOWN, "读不到 GitHub 提交状态"
+        top = rows[0] if rows else None
+        if top and top["state"] == "success" and str(top.get("description", "")).startswith("all flows"):
+            return SAT, top["description"][:90]
+        if top and top["state"] in ("failure", "error"):
+            return MISS, f"pearnly/flows {top['state']}：{top.get('description', '')[:90]}"
+        if top and top["state"] == "pending":
+            return MISS, f"全套还在跑：{top.get('description', '')[:60]}"
+        spec = importlib.util.spec_from_file_location("flows_inherit", ROOT / "scripts" / "production" / "flows_inherit.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def status_of(commit):
+            got = self.gh.statuses(commit, "pearnly/flows") or []
+            return (got[0]["state"], got[0].get("description", "")) if got else None
+        ancestors = git("rev-list", "--first-parent", f"--max-count={mod.LOOKBACK}", f"{self.sha}~1").split()
+        ok, note = mod.decide(self.sha, ancestors, status_of,
+                              lambda base: git("diff", "--name-only", f"{base}..{self.sha}").split())
+        if ok:
+            return INHERIT, note[:160]
+        extra = f"（本提交只有：{top.get('description', '')[:50]}）" if top else ""
+        return MISS, "要跑全套" + extra + "：" + note[:140]
+
+    def j_release_only(self, gate):
+        return RELEASE, gate.get("release_only", "")
+
+    def j_companion_identity(self, gate):
+        version = re.search(r'VERSION\s*=\s*"([^"]+)"', show(self.sha, "companion/src/companion/version.py") or "")
+        if not version:
+            return MISS, "读不到 companion/src/companion/version.py"
+        ver = version.group(1)
+        tagged = git("rev-parse", "-q", "--verify", f"refs/tags/companion-v{ver}^{{commit}}", check=False).strip()
+        if tagged and tagged != self.sha:
+            return MISS, f"版本 {ver} 已经有标签 companion-v{ver}（{tagged[:9]}），要升版本号"
+        on_main = subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", self.sha, "origin/main"]).returncode == 0
+        return (SAT if on_main else RELEASE), f"版本 {ver}" + ("，已在 main 上" if on_main else "，合入 main 后才能发")
+
+    def j_express_matrix(self, gate):
+        status, note, _ = matrix_status(self.sha, self.matrix_results)
+        return status, note
+
+    def j_companion_check_run(self, gate):
+        need = gate.get("requires_step")
+
+        def ok(commit):
+            if need and need["step"] not in step_names(show(commit, need["workflow"])):
+                return None
+            run = self.latest_check(commit, name=gate["check_run"])
+            return run and run["conclusion"] == "success" and run
+        if self.gh.offline:
+            return UNKNOWN, "离线"
+        if need and need["step"] not in step_names(show(self.sha, need["workflow"])):
+            return MISS, f"这个提交的 {Path(need['workflow']).name} 还没有「{need['step']}」，合入前没有任何地方跑过"
+        here = ok(self.sha)
+        if here:
+            return SAT, f"Companion checks 通过（{here['completed_at']}）"
+        found = self.inherit_walk(["companion", ".github/workflows/companion.yml"], ok)
+        if found:
+            return INHERIT, f"companion/ 与 {found[0][:9]} 相同，那次 Companion checks 通过"
+        return MISS, "这棵 companion/ 没有通过的 Companion checks"
+
+    def judge(self, gate_id: str):
+        gate = self.m["gates"][gate_id]
+        # 候选车道自己读生产构建（按车道分开判）；其余先看发版工作流在这个提交上的实际结论
+        got = None if gate["judge"] == "candidate_lane" else self.from_release_run(gate_id)
+        if got and got[0] == MISS:
+            return got
+        mine = getattr(self, "j_" + gate["judge"])(gate)
+        if got and mine[0] != SAT and gate["judge"] not in ("express_matrix",):
+            return got
+        return mine
+
+
+def matrix_status(ref: str, results_ref=None):
+    """CC 发版矩阵在 ref 的 companion/src 上还剩几格作数：(状态, 说明, 欠账提交数或 None)。"""
+    spec = importlib.util.spec_from_file_location("express_matrix", ROOT / "scripts" / "express-matrix.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    registry = show(ref, "companion/express_matrix.json")
+    if not registry:
+        return SAT, "这个提交还没有发版矩阵（ADR-029 之前）", 0
+    reg = json.loads(registry)
+    raw = show(results_ref or ref, "companion/express_matrix_results.json") if not (results_ref and Path(results_ref).is_file()) \
+        else Path(results_ref).read_text(encoding="utf-8")
+    results = json.loads(raw) if raw else {"cells": {}}
+    tree = tree_of(ref, "companion/src")
+    missing = mod.check(reg, results, tree)
+    total = len([c for c in mod.cells(reg) if c["kind"] != "note"])
+    passed = total - len(missing)
+    if not missing:
+        return SAT, f"{passed}/{total} 格通过，绑定本提交源码树 {tree[:12]}", 0
+    trees = Counter(c["tree"] for c in results["cells"].values() if c.get("pass"))
+    debt, base = None, None
+    if trees:
+        base_tree = trees.most_common(1)[0][0]
+        commits = git("log", "--format=%H", "-n", "400", ref, "--", "companion/src").split()
+        for i, commit in enumerate(commits):
+            if tree_of(commit, "companion/src") == base_tree:
+                debt, base = i, commit
+                break
+        if debt is None:
+            debt = len(commits)
+    since = f"；结果绑定的源码树 {base_tree[:12]}" + (f"（{base[:9]}）之后 companion/src 又改了 {debt} 个提交" if base else
+                                                   f"，往回 {debt} 个提交里找不到") if trees else ""
+    return MISS, f"{passed}/{total} 格作数，{len(missing)} 格不属于本提交源码树 {tree[:12]}{since}", debt
+
+
+# ---------------------------------------------------------------- 输出
+
+def render(pf: Preflight, rows) -> str:
+    head = f"发版预检：{pf.ref}（{pf.short}）" + (f"，只认 {pf.gh.as_of.isoformat()} 以前的结果" if pf.gh.as_of else "")
+    lines = [head, ""]
+    product_name = {"server": "服务端", "companion": "CC 桌面版"}
+    for product in ("server", "companion"):
+        mine = [r for r in rows if r[1]["product"] == product]
+        if not mine:
+            continue
+        lines.append(f"## {product_name[product]}")
+        lines.append("| 关卡 | 状态 | 依据 | 怎么补 | 要多久 | 需要什么 |")
+        lines.append("|---|---|---|---|---|---|")
+        for gate_id, gate, status, note in mine:
+            fix = "" if status in (SAT, INHERIT) else gate.get("remedy", "")
+            took = "" if status in (SAT, INHERIT) else gate.get("duration", "")
+            need = "" if status in (SAT, INHERIT) else gate.get("needs", "")
+            lines.append(f"| {gate['title']} | {status} | {note} | {fix} | {took} | {need} |".replace("\n", " "))
+        lines.append("")
+    count = Counter(r[2] for r in rows)
+    lines.append("合计：" + "，".join(f"{k} {count[k]}" for k in (SAT, INHERIT, MISS, UNKNOWN, RELEASE) if count[k]))
+    if pf.gh.failed:
+        lines.append("GitHub 读不到的：" + "、".join(pf.gh.failed[:5]))
+    verdict = "可发" if not count[MISS] and not count[UNKNOWN] else ("不可发：有未满足" if count[MISS] else "待定：有查不到")
+    lines.append(f"结论：{verdict}（「只能发版时才知道」的项不拦，发版时由工作流 / deploy.sh 判）")
+    return "\n".join(lines)
+
+
+def debt_report() -> int:
+    """分支检查用：CC 发版矩阵欠账，只读 git，不连网。"""
+    status, note, debt = matrix_status("HEAD")
+    policy = os.environ.get("RELEASE_MATRIX_POLICY", "").strip() or "debt"
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if status == SAT:
+        print(f"发版矩阵：{note}")
+        return 0
+    text = f"发版欠账（CC 发版矩阵）：{note}。合入不拦，发 CC 正式版前必须重跑矩阵（约 6–15 小时，要 Express 服务器开机与两台测试机）。"
+    print(f"::warning title=发版欠账::{text}")
+    print(text)
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(f"### 发版欠账\n\n{text}\n\n策略：`RELEASE_MATRIX_POLICY={policy}`\n")
+    m = re.fullmatch(r"block:(\d+)", policy)
+    if m and debt is not None and debt > int(m.group(1)):
+        print(f"策略 {policy}：companion/src 自上次全格通过以来已改 {debt} 个提交，超过 {m.group(1)}，先补矩阵再合入")
+        return 1
+    if policy != "debt" and not m:
+        print(f"不认识的 RELEASE_MATRIX_POLICY={policy}（只认 debt 或 block:<N>），按 debt 处理")
+    return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="发版预检：按 scripts/release-gates.json 逐项判这个提交能不能发")
+    p.add_argument("--ref", default="HEAD")
+    p.add_argument("--products", default="server,companion")
+    p.add_argument("--as-of", default="", help="只认这个 UTC 时刻以前的 GitHub 结果，例 2026-12-20T10:40:00Z")
+    p.add_argument("--offline", action="store_true", help="不读 GitHub，只判 git 里能判的")
+    p.add_argument("--matrix-results", default="", help="发版矩阵结果从另一个提交 / 分支或文件读（矩阵窗口还没合入时）")
+    p.add_argument("--debt", action="store_true", help="分支检查用：只报 CC 发版矩阵欠账")
+    a = p.parse_args(argv)
+    if a.debt:
+        return debt_report()
+    as_of = _when(a.as_of) if a.as_of else None
+    pf = Preflight(a.ref, GitHub(as_of, a.offline), matrix_results=a.matrix_results or None)
+    wanted = {x.strip() for x in a.products.split(",") if x.strip()}
+    rows = []
+    for gate_id, gate in pf.m["gates"].items():
+        if gate["product"] not in wanted:
+            continue
+        status, note = pf.judge(gate_id)
+        rows.append((gate_id, gate, status, note))
+    print(render(pf, rows))
+    statuses = {r[2] for r in rows}
+    return 1 if MISS in statuses else 3 if UNKNOWN in statuses else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -8,9 +8,14 @@
 # after this one), and the workflow's `always()` steps remove both laboratories.
 #
 # Usage: IMAGE=<candidate tag> scripts/ci-candidate-checks.sh parallel|offline|flow|snapshot
+#        CANDIDATE_APPS=1 scripts/ci-candidate-checks.sh parallel   本机 / 分支：不给 IMAGE 时用回归实验室登记的线上镜像（要先 docker pull），
+#                                                                   挂本工作树源码跑三条车道，与生产构建同一套（12-20 起分支推送也跑三条）
 set -euo pipefail
-: "${IMAGE:?set IMAGE to the candidate image}"
 cd "$(dirname "$0")/.."
+if [ -z "${IMAGE:-}" ] && [ "${CANDIDATE_APPS:-}" = 1 ]; then
+  IMAGE=$(grep -oE 'ghcr\.io/[a-z0-9./_-]+@sha256:[0-9a-f]{64}' infrastructure/compose/regression-lab.yml | head -1)
+fi
+: "${IMAGE:?set IMAGE to the candidate image (or CANDIDATE_APPS=1 to use the production image from regression-lab.yml)}"
 PY=/home/frappe/frappe-bench/env/bin/python
 FLOW=(docker compose -p pearnly-dms-flow-lab -f infrastructure/compose/dms-flow-lab.yml)
 SNAPSHOT=(docker compose -p pearnly-dms-snapshot-lab -f infrastructure/compose/dms-snapshot-lab.yml)

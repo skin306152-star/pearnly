@@ -1,0 +1,512 @@
+{
+  "说明": "发版关卡唯一清单（12-20 治根）。部署服务端（build-production.yml → stage-production.yml → deploy.sh → 服务器上 deploy-run.sh）与发 CC 正式版（companion-release.yml）路径上的每一步、每个函数都在这里登记：是关卡（gate，指向下面 gates 的编号）还是搬运 / 发布 / 收尾（role）。scripts/check-release-gates.py 解析这几份文件本身逐项对账，多一步、少一步、改了名都红；关卡里写的「合入前在哪跑」也逐项核对存在。scripts/release-preflight.py 按这份清单对给定提交逐项判。",
+  "workflows": {
+    ".github/workflows/build-production.yml": {
+      "product": "server",
+      "steps": {
+        "build": {
+          "actions/checkout": {
+            "role": "setup"
+          },
+          "actions/setup-node": {
+            "role": "setup"
+          },
+          "Enforce architecture boundaries": {
+            "gate": [
+              "build-static"
+            ]
+          },
+          "Verify Desk retry actions": {
+            "gate": [
+              "build-static"
+            ]
+          },
+          "Verify native POS entry and lifecycle": {
+            "gate": [
+              "build-static"
+            ]
+          },
+          "Build the shared frontend": {
+            "gate": [
+              "frontend-build"
+            ]
+          },
+          "Build the assistant frontend (ADR-019)": {
+            "gate": [
+              "frontend-build"
+            ]
+          },
+          "Verify offline DMS editor snapshot rendering": {
+            "gate": [
+              "build-static"
+            ]
+          },
+          "Build an amd64 image from the exact source revision": {
+            "gate": [
+              "image-build"
+            ]
+          },
+          "Verify the candidate in parallel (offline checks, DMS flow lab, DMS snapshot lab)": {
+            "gate": [
+              "candidate-offline",
+              "candidate-dms-flow",
+              "candidate-dms-snapshot"
+            ]
+          },
+          "Remove only the disposable DMS flow laboratory": {
+            "role": "cleanup"
+          },
+          "Remove only the disposable DMS snapshot laboratory": {
+            "role": "cleanup"
+          },
+          "Verify runtime and frontend assets": {
+            "gate": [
+              "image-build"
+            ]
+          },
+          "Publish private image and record digest": {
+            "role": "publish"
+          },
+          "actions/upload-artifact": {
+            "role": "publish"
+          }
+        }
+      }
+    },
+    ".github/workflows/stage-production.yml": {
+      "product": "server",
+      "steps": {
+        "stage": {
+          "actions/checkout": {
+            "role": "setup"
+          },
+          "Transfer pull credential to restricted image receiver": {
+            "role": "publish"
+          }
+        }
+      }
+    },
+    ".github/workflows/companion-release.yml": {
+      "product": "companion",
+      "steps": {
+        "build": {
+          "actions/checkout": {
+            "role": "setup"
+          },
+          "actions/setup-python": {
+            "role": "setup"
+          },
+          "Check the source is on main and the tag matches version.py": {
+            "gate": [
+              "companion-identity"
+            ]
+          },
+          "Every Express read and write coverage cell passes for this source (ADR-029)": {
+            "gate": [
+              "express-matrix"
+            ]
+          },
+          "Install the pinned build and test dependencies": {
+            "gate": [
+              "companion-tests"
+            ]
+          },
+          "Run the helper tests": {
+            "gate": [
+              "companion-tests"
+            ]
+          },
+          "Install Inno Setup": {
+            "gate": [
+              "companion-tests"
+            ]
+          },
+          "Build the installer (no publication credentials in this job)": {
+            "gate": [
+              "companion-tests"
+            ]
+          },
+          "Launch the packaged CC the way people do": {
+            "gate": [
+              "companion-tests"
+            ]
+          },
+          "Build the cloud package (CC-Cloud.zip + cloud.json)": {
+            "gate": [
+              "companion-cloud-package"
+            ]
+          },
+          "Launch the cloud package in cloud mode": {
+            "gate": [
+              "companion-cloud-package"
+            ]
+          },
+          "actions/upload-artifact": {
+            "role": "publish"
+          }
+        },
+        "publish": {
+          "actions/checkout": {
+            "role": "setup"
+          },
+          "actions/download-artifact": {
+            "role": "publish"
+          },
+          "Put the installer on R2 before latest.json points at it": {
+            "role": "publish"
+          },
+          "Send the installer to the download directory and read it back": {
+            "role": "publish"
+          }
+        }
+      }
+    }
+  },
+  "deploy_functions": {
+    "script": "scripts/production/deploy.sh",
+    "functions": {
+      "say": {
+        "role": "helper"
+      },
+      "stop": {
+        "role": "helper"
+      },
+      "since_iso": {
+        "role": "helper"
+      },
+      "ssh_production": {
+        "role": "helper"
+      },
+      "find_run": {
+        "role": "helper"
+      },
+      "watch_run": {
+        "role": "helper"
+      },
+      "step_conclusion": {
+        "role": "helper",
+        "note": "读构建的候选检查结论，就是 build-production 那三条车道"
+      },
+      "flows_gate": {
+        "gate": [
+          "flows-all"
+        ]
+      },
+      "surfaces_note": {
+        "role": "helper"
+      },
+      "surfaces_preview": {
+        "gate": [
+          "production-config"
+        ],
+        "note": "演练（--dry-run）才跑；正式部署由服务器 deploy-run.sh 的 plan 步骤跑"
+      },
+      "config_gate": {
+        "gate": [
+          "production-config"
+        ]
+      },
+      "external_gate": {
+        "gate": [
+          "production-config"
+        ]
+      },
+      "liff_gate": {
+        "gate": [
+          "production-config"
+        ]
+      },
+      "batch_note": {
+        "role": "helper",
+        "note": "只打印本批真机单，不拦"
+      },
+      "e2e_gate": {
+        "gate": [
+          "e2e-after-deploy"
+        ]
+      }
+    }
+  },
+  "deploy_run_steps": {
+    "script": "scripts/production/deploy-run.sh",
+    "steps": {
+      "start": {
+        "gate": [
+          "server-activation"
+        ]
+      },
+      "revision": {
+        "gate": [
+          "server-activation"
+        ]
+      },
+      "sync-tooling": {
+        "gate": [
+          "server-activation"
+        ]
+      },
+      "resume-check": {
+        "gate": [
+          "server-activation"
+        ]
+      },
+      "config": {
+        "gate": [
+          "production-config"
+        ]
+      },
+      "plan": {
+        "gate": [
+          "production-config"
+        ]
+      },
+      "surfaces": {
+        "gate": [
+          "server-activation"
+        ]
+      },
+      "foundation": {
+        "gate": [
+          "server-activation"
+        ]
+      },
+      "readback": {
+        "gate": [
+          "server-activation"
+        ]
+      }
+    }
+  },
+  "candidate_lanes": {
+    "script": "scripts/ci-candidate-checks.sh",
+    "lanes": {
+      "offline": {
+        "gate": "candidate-offline"
+      },
+      "flow": {
+        "gate": "candidate-dms-flow"
+      },
+      "snapshot": {
+        "gate": "candidate-dms-snapshot"
+      }
+    },
+    "release_runs": "parallel",
+    "premerge_workflow": ".github/workflows/candidate-offline.yml"
+  },
+  "premerge_sources": [
+    ".github/workflows/development.yml",
+    ".github/workflows/companion.yml",
+    ".github/workflows/candidate-offline.yml",
+    ".github/workflows/flows.yml",
+    "scripts/run-offline-tests.py",
+    "scripts/check-dms-offline.py"
+  ],
+  "release_only_scripts": {
+    "scripts/express-matrix.py": "发版矩阵要 Express 服务器与测试机实跑几小时，合入前不跑；分支检查里改为报欠账（release-preflight.py --debt），发版预检判它"
+  },
+  "gates": {
+    "build-static": {
+      "product": "server",
+      "title": "构建前静态检查（架构、DMS 契约与快照读取、Desk 重试动作、LINE 盘点、POS、编辑页快照）",
+      "judge": "check_run",
+      "check_run": "architecture-and-offline",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/development.yml",
+          "step": "Enforce architecture boundaries"
+        },
+        {
+          "workflow": ".github/workflows/development.yml",
+          "step": "Exercise audited offline DMS contracts"
+        }
+      ],
+      "remedy": "推分支跑 Development checks；本机 bash ~/pearnly-devtools/ 下全闸门脚本或按 development.yml 逐项跑",
+      "duration": "GitHub 约 12 分钟",
+      "needs": "GitHub 托管机器"
+    },
+    "frontend-build": {
+      "product": "server",
+      "title": "两个前端构建（frontend、frontend/assistant）",
+      "judge": "check_run_prefix",
+      "check_run": "shard ",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/flows.yml",
+          "step": "Build the two frontends (built files are not in git; the flows test this commit's build)"
+        }
+      ],
+      "remedy": "npm ci --prefix frontend && npm run build --prefix frontend；assistant 同样（本机约 2 分钟），或推分支让 Flows 跑",
+      "duration": "本机约 2 分钟",
+      "needs": "本机 Node 22"
+    },
+    "image-build": {
+      "product": "server",
+      "title": "构建 amd64 生产镜像并核运行时（Frappe / ERPNext / anthropic 版本、前端产物、Chromium）",
+      "judge": "image_inputs",
+      "release_only": "镜像只在发版构建时打；分支与候选检查用线上镜像挂本提交源码。镜像定义（Dockerfile、依赖锁）自上次上线后改过才有风险，预检列出改了哪些",
+      "remedy": "镜像定义有改动时，合入前在测试机按 test-environment.md「换镜像再试」构建并 live-off 验一次",
+      "duration": "GitHub 构建约 15 分钟",
+      "needs": "GitHub 托管机器"
+    },
+    "candidate-offline": {
+      "product": "server",
+      "title": "候选检查 · 离线车道（镜像依赖的单测，约 125 组）",
+      "judge": "candidate_lane",
+      "lane": "offline",
+      "premerge": [
+        {
+          "lane": "offline"
+        }
+      ],
+      "remedy": "gh workflow run candidate-offline.yml --ref <分支> -f lane=parallel；本机：CANDIDATE_APPS=1 bash scripts/ci-candidate-checks.sh offline",
+      "duration": "GitHub 约 6 分钟",
+      "needs": "GitHub 托管机器（或本机 colima）"
+    },
+    "candidate-dms-flow": {
+      "product": "server",
+      "title": "候选检查 · DMS flow lab（订车、恢复、状态存储、订车样例）",
+      "judge": "candidate_lane",
+      "lane": "flow",
+      "premerge": [
+        {
+          "lane": "flow"
+        }
+      ],
+      "remedy": "gh workflow run candidate-offline.yml --ref <分支> -f lane=parallel；本机：CANDIDATE_APPS=1 bash scripts/ci-candidate-checks.sh flow",
+      "duration": "GitHub 约 6 分钟（三车道并行，本车道约 1 分钟）",
+      "needs": "GitHub 托管机器（或本机 colima）"
+    },
+    "candidate-dms-snapshot": {
+      "product": "server",
+      "title": "候选检查 · DMS snapshot lab（快照存储、读取、手工、队列）",
+      "judge": "candidate_lane",
+      "lane": "snapshot",
+      "premerge": [
+        {
+          "lane": "snapshot"
+        }
+      ],
+      "remedy": "gh workflow run candidate-offline.yml --ref <分支> -f lane=parallel；本机：CANDIDATE_APPS=1 bash scripts/ci-candidate-checks.sh snapshot",
+      "duration": "GitHub 约 6 分钟（三车道并行，本车道约 2 分钟）",
+      "needs": "GitHub 托管机器（或本机 colima）"
+    },
+    "flows-all": {
+      "product": "server",
+      "title": "部署闸 · 全套流程（pearnly/flows = all flows success，或按 flows_inherit 沿用）",
+      "judge": "flows_all",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/flows.yml",
+          "step": "Run shard ${{ matrix.shard }}"
+        }
+      ],
+      "remedy": "头冻结后：gh workflow run flows.yml --ref <分支> -f scope=all（回写到这个提交，合入快进后同一提交照认）",
+      "duration": "GitHub 约 70 分钟（20 份、最多 12 台并行）；本机 3 小时以上",
+      "needs": "GitHub 托管机器 12–20 台（全仓同一时刻只跑一套）"
+    },
+    "production-config": {
+      "product": "server",
+      "title": "部署前生产核对（租户配置、站外设置、LIFF 落地地址、站外 LINE 表面预览）",
+      "judge": "release_only",
+      "release_only": "要只读连生产一次才能读到；部署时 deploy.sh 与服务器 deploy-run.sh 各核一次",
+      "remedy": "想提前看：scripts/production/deploy.sh --dry-run（只读 SSH 生产一次，打印租户配置 / 站外 / LIFF / LINE 表面差异）",
+      "duration": "约 2 分钟",
+      "needs": "本机生产只读密钥"
+    },
+    "server-activation": {
+      "product": "server",
+      "title": "服务器激活（镜像 revision、部署工具一致、逐产品激活与 DocType 数核对、富菜单同步、基础层、回读）",
+      "judge": "release_only",
+      "release_only": "只在生产机上跑；失败停在维护里、不放开流量",
+      "remedy": "部署时 deploy.sh 自动执行；失败按 deploy.sh 打印的停点处理（--resume）",
+      "duration": "约 25–40 分钟",
+      "needs": "生产机"
+    },
+    "e2e-after-deploy": {
+      "product": "server",
+      "title": "上线后登录端到端（测试租户 testerp / testcowork）",
+      "judge": "release_only",
+      "release_only": "跑在已上线的生产测试租户上，只能部署后跑",
+      "remedy": "部署后 deploy.sh 自动跑；单独重跑：~/pearnly-devtools/e2e-venv/bin/python scripts/e2e/run.py --all",
+      "duration": "约 6 分钟",
+      "needs": "本机 e2e 账号与无头浏览器"
+    },
+    "companion-identity": {
+      "product": "companion",
+      "title": "CC 发版身份（提交在 main 上、version.py 与标签一致、比线上新）",
+      "judge": "companion_identity",
+      "release_only": "发版只发 main 上的提交，版本号在发版前才升；预检直接读 version.py 与已有标签",
+      "remedy": "改 companion/src/companion/version.py 升版本号；合入 main 后再发",
+      "duration": "几分钟",
+      "needs": "无"
+    },
+    "express-matrix": {
+      "product": "companion",
+      "title": "CC 发版矩阵（ADR-029，每格要有绑定本提交 companion/src 源码树的通过记录）",
+      "judge": "express_matrix",
+      "release_only": "要 Express 服务器开机与测试机实跑几小时，合入前不跑；分支检查报欠账（发版前必须清）",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/development.yml",
+          "step": "Release debt: the CC release matrix results still belong to this companion/src tree (report only unless RELEASE_MATRIX_POLICY says block)"
+        }
+      ],
+      "remedy": "源码树冻结后按 ADR-029 重跑全部格并 express-matrix.py record（small / b62 / nlt68 / multi_wh 回归 + BIGA 驱动 + 多电脑 + 只读入口），再 express-matrix.py check",
+      "duration": "约 6–15 小时（12-11 实测 127 格约 13–15 小时）",
+      "needs": "Express 服务器开机（晚上约 21:00 关机）、测试机 1 与测试机 2"
+    },
+    "companion-tests": {
+      "product": "companion",
+      "title": "CC 全量测试、打安装包、照用户用法启动一遍",
+      "judge": "companion_check_run",
+      "check_run": "companion-tests",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/companion.yml",
+          "step": "Run the helper tests"
+        },
+        {
+          "workflow": ".github/workflows/companion.yml",
+          "step": "Build the installer (not published)"
+        },
+        {
+          "workflow": ".github/workflows/companion.yml",
+          "step": "Launch the packaged CC the way people do"
+        }
+      ],
+      "remedy": "推分支（改到 companion/ 时自动跑 Companion checks），或 gh workflow run companion.yml --ref <分支>",
+      "duration": "GitHub Windows 约 20 分钟",
+      "needs": "GitHub 托管 Windows 机器"
+    },
+    "companion-cloud-package": {
+      "product": "companion",
+      "title": "CC 云端精简包（CC-Cloud.zip）打包与云端模式启动",
+      "judge": "companion_check_run",
+      "check_run": "companion-tests",
+      "requires_step": {
+        "workflow": ".github/workflows/companion.yml",
+        "step": "Launch the cloud package in cloud mode"
+      },
+      "premerge": [
+        {
+          "workflow": ".github/workflows/companion.yml",
+          "step": "Build the cloud package (CC-Cloud.zip + cloud.json)"
+        },
+        {
+          "workflow": ".github/workflows/companion.yml",
+          "step": "Launch the cloud package in cloud mode"
+        }
+      ],
+      "remedy": "推分支跑 Companion checks（12-20 起含云端包），或 gh workflow run companion.yml --ref <分支>（手动一键）",
+      "duration": "GitHub Windows 约 5 分钟（随 Companion checks）",
+      "needs": "GitHub 托管 Windows 机器"
+    }
+  },
+  "other_workflows": {
+    ".github/workflows/development.yml": "合入前：Development checks（推送钩子要它通过才许快进 main）",
+    ".github/workflows/candidate-offline.yml": "合入前：分支候选检查（线上镜像挂本提交源码，三条车道）",
+    ".github/workflows/flows.yml": "合入前：流程用例（分支跑受影响的；scope=all 回写全套，部署闸认它）",
+    ".github/workflows/companion.yml": "合入前：Companion checks（改到 companion/ 时）",
+    ".github/workflows/companion-build.yml": "手动：给未合入的 CC 分支打测试安装包，不发布"
+  }
+}
