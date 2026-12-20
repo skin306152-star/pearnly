@@ -344,6 +344,13 @@ class Cache:
 
 
 CACHE = Cache()
+# ``frappe.logger(...)`` 记下的告警（账套资料这次沿用上次的几张表，12-20 `collector.HELD_KEYS`）：(模块, 格式化后的一行)
+LOGS = []
+
+
+def _logger(module=None, *args, **kwargs):
+    return types.SimpleNamespace(warning=lambda text, *values: LOGS.append((module, text % values)),
+                                 info=lambda *a, **k: None)
 
 
 def install(*, push_inputs=None, bank_window=None):
@@ -352,6 +359,7 @@ def install(*, push_inputs=None, bank_window=None):
     sys.path.insert(0, str(APP.parent / "pearnly_core"))  # Express 写账规则与 CC 线上约定在共用层（ADR-025）
     frappe = types.ModuleType("frappe")
     CACHE.values.clear()
+    LOGS.clear()
     frappe.__dict__.update(db=DB, cache=CACHE, throw=_throw, _=lambda text: text, get_doc=_get_doc, ValidationError=ValidationError,
                            PermissionError=PermissionError_, QueryDeadlockError=QueryDeadlockError,
                            DoesNotExistError=ValidationError, clear_messages=lambda: None,
@@ -360,7 +368,7 @@ def install(*, push_inputs=None, bank_window=None):
                            get_hooks=lambda name: list(_HOOKS.get(name, [])), get_attr=lambda path: _ATTRS[path],
                            get_meta=_get_meta,
                            # 主档写进来后叫醒代录任务里等电脑的单（`express_operator.tasks.wake_waiting`）：这里没有代录任务
-                           get_all=lambda *args, **kwargs: [], log_error=lambda *args, **kwargs: None)
+                           get_all=lambda *args, **kwargs: [], log_error=lambda *args, **kwargs: None, logger=_logger)
     utils = types.ModuleType("frappe.utils")
     utils.now_datetime = datetime.now
     frappe.utils = utils

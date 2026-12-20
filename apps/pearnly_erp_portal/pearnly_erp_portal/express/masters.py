@@ -432,6 +432,27 @@ def empty_chart(data) -> bool:
     return isinstance(found.get("accounts"), list) and not found["accounts"]
 
 
+# 读取那一刻表文件不在（Express 整理账套时换文件；``companion.express_read`` 复制时当缺表）CC 桌面版给 []：这几张原来那份资料里
+# 不空、这次是空的，沿用上次，不按「Express 里没有了」把同步来的档停用（同 Cowork `connections.collector.HELD_KEYS`，12-20）。
+# 下次读回不空照常换成那份；账套里真把这几类删光了的，沿用上次（不停用）。各仓结存不在其列：全部卖完是正常的空
+HELD_LISTS = ("customers", "suppliers", "products", "warehouses")
+HELD = "held"   # 资料的读回附带信息（`facts.READ_META`）里记这次沿用了哪几张
+
+
+def _hold_emptied(book_key, data) -> list:
+    """这次读回为空、原来那份资料里不空的那几张（有 → 空）换回原来那份；回这几张的键（排好）。"""
+    empty = [key for key in HELD_LISTS if isinstance(data.get(key), list) and not data[key]]
+    if not empty:
+        return []
+    before = facts.load(book_key) or {}
+    held = sorted(key for key in empty if isinstance(before.get(key), list) and before[key])
+    for key in held:
+        data[key] = before[key]
+    if held:
+        frappe.logger("pearnly_erp_portal").warning("ERP Express masters held: book=%s empty=%s", book_key, ",".join(held))
+    return held
+
+
 def _store(book, made):
     """电脑读好的整套主档存成这份账套的资料（`facts`）：回存下的那份，读不出 / 读回空科目表回 None（原来那份资料照旧用）。
 
@@ -450,9 +471,11 @@ def _store(book, made):
         # Express 账套总有科目表：读回空科目表 = 这次没读出来（同 Cowork `connections.collector`，12-14 erpcowork 一次空读把好资料
         # 盖掉）。不存、不落进 ERP 主档——落了会把同步来的客户、供应商、物料都当成 Express 里没有了而停用；原来那份资料照旧用
         return None
-    if isinstance(data, dict) and meta:
+    held = _hold_emptied(book["key"], data) if isinstance(data, dict) else []
+    if isinstance(data, dict) and (meta or held):
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
-        data[facts.READ_META] = {key: meta[key] for key in facts.META_KEYS if key in meta}
+        data[facts.READ_META] = {**{key: meta[key] for key in facts.META_KEYS if key in (meta or {})},
+                                 **({HELD: held} if held else {})}
     if isinstance(data, dict):
         from pearnly_core.cc_desktop import devices
 

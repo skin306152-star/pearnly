@@ -26,8 +26,27 @@ REREAD_AFTER = timedelta(minutes=30)
 RETRY_AFTER_FAILURE = timedelta(minutes=10)
 
 
+# 网页「重新读取」（:func:`ensure` 的 ``force``）请的那一次读回来时照落空表（`collector`：平时「有 → 空」的那几张表不落、沿用上次）。
+# 记在缓存里到读回为止，最长这么久（电脑领读的租约 15 分钟，`refresh.LEASE_SECONDS`）
+MANUAL = "cowork-manual-read:"
+MANUAL_TTL = 1800
+
+
 def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _manual_key(connection, account) -> str:
+    return f"{MANUAL}{connection}:{normalize_express_account_key(account)}"
+
+
+def take_manual(connection, account) -> bool:
+    """这份账套有没有人在网页上点了「重新读取」、还没读回：有就取走（只认读回的这一次）。"""
+    key = _manual_key(connection, account)
+    if not frappe.cache.get_value(key):
+        return False
+    frappe.cache.delete_value(key)
+    return True
 
 
 def _chart(found):
@@ -169,6 +188,9 @@ def ensure(doc, account, actor, now=None, *, force=False):
     result = view(doc, account, now)
     from pearnly_core.write_precheck import peek
 
+    if force and not peek.active() and (result.get("request") == "new" or result.get("state") in (READY, OFFLINE)):
+        # 这次会读（或正在读）：读回来照落，空表也认（`collector`）
+        frappe.cache.set_value(_manual_key(doc.name, result["account_set"]), 1, expires_in_sec=MANUAL_TTL)
     if peek.active() or not wants_read(doc, account, result, force=force):
         # CC 引导卡「只看」那一次（`write_precheck.peek`）不请电脑读：照此刻的状况判，正式出卡那次照旧会请
         result.pop("request", None)
@@ -183,4 +205,4 @@ def ensure(doc, account, actor, now=None, *, force=False):
     return result
 
 
-__all__ = ["FAILED", "OFFLINE", "READING", "READY", "UNAVAILABLE", "UPDATE_NEEDED", "ensure", "view", "wants_read"]
+__all__ = ["FAILED", "OFFLINE", "READING", "READY", "UNAVAILABLE", "UPDATE_NEEDED", "ensure", "take_manual", "view", "wants_read"]

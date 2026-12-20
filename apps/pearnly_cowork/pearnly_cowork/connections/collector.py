@@ -24,7 +24,8 @@ import frappe
 from frappe import _
 from pearnly_cowork.connections import desktop_update
 from pearnly_cowork.targets.projection import normalize_projection
-from . import access, model, pool, refresh, snapshots, state
+from . import access, account_masters, model, pool, refresh, snapshots, state
+from .reports import stored_options
 
 # 心跳带来的每次都变、又没有读的人：不写进任何地方（报到时间记在密钥行，`companion.credentials.record_seen`）。
 VOLATILE_KEYS = frozenset(('agent_last_seen_at', 'account_sets_seen_at', 'accounts_seen_at',
@@ -48,8 +49,46 @@ def _empty_chart(values) -> bool:
     return isinstance(values.get('reported_accounts'), list) and not values['reported_accounts']
 
 
+# 电脑读不了某张表时报成空列表的几项（12-20）：CC 桌面版 1.12.27 及以前读客户 / 供应商 / 物料遇到被独占、读到一半出错、那一刻
+# 文件不在都给 []、回执照样成功（1.12.49 起这三张按原因报读失败、不带这一份）；部门、存货科目组至今读坏了也给 []，仓库那一刻
+# 代码表不在给 []。科目表另有空科目表那道（:data:`EMPTY_CHART`）。
+HELD_KEYS = ('reported_customers', 'reported_suppliers', 'reported_products', 'reported_departments',
+             'reported_warehouses', 'reported_stock_acc_groups')
+# 物料表这次为空时同一次读出的记账指纹也沿用上次：1.12.27 读不了物料表时库存品数报 0，会被当成「这份账套没有库存品」
+FINGERPRINT = 'catalog_fingerprint'
+
+
 def _masters(plan):
     return {key: value for key, value in plan.patch.items() if key in pool.FACT_KEYS and key not in VOLATILE_KEYS}
+
+
+def _emptied(doc, account, values):
+    """这次带来的空表里，这份账套原来那份不空的（有 → 空）：回这几个键（排好）。原来就空、这次有、这次少了几条的都不算。"""
+    empty = [key for key in HELD_KEYS if isinstance(values.get(key), list) and not values[key]]
+    if not empty:
+        return []
+    before = pool.facts(doc.name, account) or {}
+    return sorted(key for key in empty if isinstance(before.get(key), list) and before[key])
+
+
+def _hold(values, held):
+    """这次不落的几项去掉（物料表沿用上次时记账指纹一起沿用）。"""
+    drop = set(held) | ({FINGERPRINT} if 'reported_products' in held else set())
+    return {key: value for key, value in values.items() if key not in drop}
+
+
+# 目录快照（网页 / LINE 的下拉）里取自这几项的：这次不落时换回账套资料里沿用的那份
+HELD_OPTIONS = {'reported_products': 'products', 'reported_customers': 'customers'}
+
+
+def _held_observation(doc, account, observation, held):
+    masters = observation.get('masters')
+    entities = {HELD_OPTIONS[key]: key for key in held if key in HELD_OPTIONS}
+    if not entities or not isinstance(masters, dict):
+        return observation
+    kept = pool.facts(doc.name, account) or {}
+    return {**observation, 'masters': {**masters, **{entity: stored_options(entity, kept.get(key))
+                                                     for entity, key in entities.items()}}}
 
 
 def _account_observation(doc, observation, account, observed_at):
@@ -134,6 +173,17 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
         # Express 账套总有科目表：读回空科目表 = 这次没读出来，不记、不盖掉原来那份（12-14 erpcowork：一台电脑一次空读把好的
         # 账套资料整份盖掉，出题卡上 25 张变成「电脑读不到科目表」，另一台电脑照样写得进）；按账套读的那次照失败收尾（下面）
         values = {}
+    held = []
+    if values and account:
+        # 网页「重新读取」请的这一次（`account_masters.ensure` 的 ``force``）读回来了：照落，账套里真把某类主档删光了也认
+        manual = bool(plan.refreshed_account and completed is not None and completed.scope_kind == 'account_set'
+                      and completed.account_set_key == account and account_masters.take_manual(doc.name, account))
+        held = [] if manual else _emptied(doc, account, values)
+    if held:
+        # 有 → 空：多半是这次没读出来（1.12.27 读不了就报空表、回执照样成功）。这几项不落、不发布，沿用上次，其余照落
+        values = _hold(values, held)
+        frappe.logger('pearnly_cowork').warning('Cowork masters held: connection=%s account=%s device=%s empty=%s',
+                                                doc.name, account, member.device, ','.join(held))
     if values and account:
         pool.put_facts(doc, account, values, device=member.device, routine=account == selected, now=now,
                        protected=protected)
@@ -155,6 +205,8 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
         key = canonical(observation['account_set_key'])
         if not key or (empty_chart and key == account):
             continue  # 空读的那份账套不发布它读回的目录（同上，不盖掉原来那份）
+        if held and key == account:
+            observation = _held_observation(doc, account, observation, held)
         normalized = normalize_projection(_account_observation(doc, observation, key, observed_at))
         published[('account_set', key)] = snapshots.publish(doc, normalized, preserve_pending=True)['revision']
     if plan.projection_error and plan.projection_error.get('scope') != 'endpoint':
