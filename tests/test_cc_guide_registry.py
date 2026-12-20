@@ -237,7 +237,7 @@ class RegistryTests(unittest.TestCase):
         ATTRS["app.ledger"] = ledger
         allowed = {"CO-EXP", "CO-MR"}
         projects = types.SimpleNamespace(allowed=lambda project, user: project in allowed)
-        sessions = types.SimpleNamespace(owned=lambda session_id: None)
+        sessions = types.SimpleNamespace(owned=lambda session_id: {"project": "CO-EXP"})  # 本人的对话行（挂的公司）
         with mock.patch.dict(sys.modules, {"pearnly_core.assistant.projects": projects,
                                            "pearnly_core.assistant.sessions": sessions}), \
                 mock.patch("pearnly_core.assistant.projects", projects, create=True), \
@@ -262,6 +262,35 @@ class RegistryTests(unittest.TestCase):
             with mock.patch.object(frappe, "session", types.SimpleNamespace(user="boss@example.com")):
                 self.assertEqual(guided.offered_for("", "CO-EXP")["chat"], ["collection", "purchase"])
                 self.assertEqual(guided.offered_for("S1")["chat"], ["collection", "purchase"])
+
+    def test_a_guide_that_needs_a_company_waits_for_one_in_a_product_without_a_ledger_check(self):
+        """12-20 真机（Cowork）：产品没声明账本判定（``pearnly_guide_ledger``）时，没选公司的新建页「更多」里仍有公司资料，
+        点了什么都不出。要公司的业务按挂没挂公司判（`registry.fits_company`），不靠账本判定：新建页没选公司、选的公司本人不能用、
+        对话没挂公司都不出；挂了公司照出；不要公司的业务照旧不过滤。"""
+        from unittest import mock
+
+        from pearnly_core.assistant import guided
+
+        everywhere = ["express_local", "express_cloud", "mrerp"]
+        self.declare(changed(FORM, allowed=None, ledgers=everywhere, needs_company=True),
+                     changed(DOCS, ledgers=["express_local"]))  # 只对一种账本的：产品不判账本时照旧不过滤
+        HOOKS.pop(registry.LEDGER_HOOK, None)
+        filed = {"S1": "CO1", "S2": ""}
+        projects = types.SimpleNamespace(allowed=lambda project, user: project == "CO1")
+        sessions = types.SimpleNamespace(owned=lambda session_id: {"project": filed[session_id]})
+        with mock.patch.dict(sys.modules, {"pearnly_core.assistant.projects": projects,
+                                           "pearnly_core.assistant.sessions": sessions}), \
+                mock.patch("pearnly_core.assistant.projects", projects, create=True), \
+                mock.patch("pearnly_core.assistant.sessions", sessions, create=True):
+            chat = lambda *args: guided.offered_for(*args)["chat"]  # noqa: E731
+            self.assertEqual(chat("", ""), ["purchase"])             # 新建页没选公司
+            self.assertEqual(chat("", "CO-OTHER"), ["purchase"])     # 选的公司本人不能用：当没选
+            self.assertEqual(chat("", "CO1"), ["collection", "purchase"])
+            self.assertEqual(chat("S2"), ["purchase"])               # 对话没挂公司（「最近」）
+            self.assertEqual(chat("S1"), ["collection", "purchase"])
+        self.assertFalse(registry.fits_company(changed(FORM, needs_company=True), ""))
+        self.assertTrue(registry.fits_company(changed(FORM, needs_company=True), "CO1"))
+        self.assertTrue(registry.fits_company(FORM, ""))
 
     def test_a_business_shows_only_to_people_who_have_that_function(self):
         asked = []

@@ -87,8 +87,15 @@ def fits_ledger(guide: Mapping[str, Any], ledger: str | None) -> bool:
     ledgers = set(guide.get("ledgers") or ())
     if ledger == NO_COMPANY:
         # 只认本对话公司的（``needs_company``，预扣税、公司资料）：没选公司露出来点了没有出路，同样选好公司再出（12-19 真机）
-        return ledgers >= set(declaration.LEDGERS) and not guide.get("needs_company")
+        return ledgers >= set(declaration.LEDGERS) and fits_company(guide, "")
     return ledger != NO_LEDGER and ledger in ledgers
+
+
+def fits_company(guide: Mapping[str, Any], company: str) -> bool:
+    """这项业务此刻出不出现、能不能开（按对话挂没挂公司）：声明 ``needs_company`` 的（预扣税、公司资料）只在挂了公司时出。
+    不靠产品的账本判定（:data:`LEDGER_HOOK`）：没声明账本判定的产品（Cowork）同样适用（12-20 真机：Cowork 没选公司时「更多」
+    里仍有公司资料，点了什么都不出）。菜单（`guided.offered_for`）、选业务（`sessions.set_business`）、开始（`run.start`）同一处判。"""
+    return not guide.get("needs_company") or bool(company)
 
 
 def menu(mode: str, ledger: str | None = None) -> List[Dict[str, Any]]:
@@ -104,4 +111,4 @@ def offered(ledger: str | None = None) -> Dict[str, List[str]]:
     return {mode: [item["id"] for item in menu(mode, ledger)] for mode in declaration.MODES}
 
 
-__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_ledger", "ledger_of", "menu", "offered"]
+__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered"]

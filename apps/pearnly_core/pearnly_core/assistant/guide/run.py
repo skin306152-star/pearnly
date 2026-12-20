@@ -622,8 +622,9 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
     guide = registry.find(business)
     if not guide or guide["source"] not in (d.FORM, d.DOCUMENTS) or now["mode"] not in guide["modes"] \
             or business not in registry.offered().get(now["mode"], []) \
-            or not registry.fits_ledger(guide, registry.ledger_of(session_id)):
-        frappe.throw(_("Invalid request"))  # 账本种类不在声明 ledgers 里：菜单上本来就没有，不信页面（11-19）
+            or not registry.fits_ledger(guide, registry.ledger_of(session_id)) \
+            or not registry.fits_company(guide, now["company"]):
+        frappe.throw(_("Invalid request"))  # 账本种类不在声明 ledgers 里 / 要公司的没挂公司：菜单上本来就没有，不信页面（11-19、12-20）
     if _documents(guide) and not all(guide.get(key) for key in DOCUMENT_HOOKS):
         frappe.throw(_("Invalid request"))  # 声明还没点名 documents 源要的产品函数（这一格还不能在页面上办）
     if doc_ids is not None and not _documents(guide):
@@ -1108,12 +1109,13 @@ def reroute(name: str) -> Dict[str, Any]:
 
 
 def _can_open(business: str, session_id: str) -> bool:
-    """这段对话此刻能不能开这项按单据的业务（同 :func:`start` 的核法：声明、点名的产品函数、模式、账本种类）。"""
+    """这段对话此刻能不能开这项按单据的业务（同 :func:`start` 的核法：声明、点名的产品函数、模式、账本种类、挂没挂公司）。"""
     guide = registry.find(business)
-    mode = _conversation(session_id)["mode"]
+    now = _conversation(session_id)
+    mode = now["mode"]
     return bool(guide and _documents(guide) and all(guide.get(key) for key in DOCUMENT_HOOKS)
                 and mode in guide["modes"] and business in registry.offered().get(mode, [])
-                and registry.fits_ledger(guide, registry.ledger_of(session_id)))
+                and registry.fits_ledger(guide, registry.ledger_of(session_id)) and registry.fits_company(guide, now["company"]))
 
 
 def _rerouted(guide: Mapping[str, Any], doc) -> bool:

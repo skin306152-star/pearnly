@@ -739,6 +739,17 @@ class LedgerTests(Base):
         ATTRS["app.ledger"] = lambda session_id: "express_local"
         self.assertEqual(run.start("S1", "collection")["status"], "asking")
 
+    def test_a_guide_that_needs_a_company_does_not_start_before_the_conversation_has_one(self):
+        # 12-20 真机（Cowork，没声明账本判定）：要公司的业务（预扣税、公司资料）没挂公司时菜单上没有；页面硬交也不开，挂了公司照开
+        self.assertNotIn("pearnly_guide_ledger", HOOKS)
+        GUIDE["needs_company"] = True
+        self.addCleanup(GUIDE.pop, "needs_company", None)
+        self.now["company"] = ""
+        self.assertRaises(ValueError, run.start, "S1", "collection")
+        self.assertEqual(self.docs, {})
+        self.now["company"] = "CO1"
+        self.assertEqual(run.start("S1", "collection")["status"], "asking")
+
 
 class MaxRowsTests(Base):
     """多行输入一次最多几行（选项函数此刻给 ``max_rows``；带 ``free`` 的选项不占名额）：MR.ERP 账本一笔只收一种方式、折扣可另加。"""
