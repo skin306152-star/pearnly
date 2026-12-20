@@ -162,6 +162,11 @@ def git(*args, check=True) -> str:
     return out.stdout if out.returncode == 0 else ""
 
 
+def is_ancestor(older: str, newer: str) -> bool:
+    return subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(ROOT), "merge-base", "--is-ancestor", older, newer],
+                          capture_output=True).returncode == 0
+
+
 def show(ref: str, path: str) -> str:
     return git("show", f"{ref}:{path}", check=False)
 
@@ -302,7 +307,7 @@ class Preflight:
             when = _when(parts[-1])
             if commit == self.sha or (self.gh.as_of and when and when > self.gh.as_of):
                 continue
-            if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", commit, self.sha]).returncode == 0:
+            if is_ancestor(commit, self.sha):
                 return commit
         return None
 
@@ -436,7 +441,7 @@ class Preflight:
         tagged = git("rev-parse", "-q", "--verify", f"refs/tags/companion-v{ver}^{{commit}}", check=False).strip()
         if tagged and tagged != self.sha:
             return MISS, f"版本 {ver} 已经有标签 companion-v{ver}（{tagged[:9]}），要升版本号"
-        on_main = subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", self.sha, "origin/main"]).returncode == 0
+        on_main = is_ancestor(self.sha, "origin/main")
         return (SAT if on_main else RELEASE), f"版本 {ver}" + ("，已在 main 上" if on_main else "，合入 main 后才能发")
 
     def j_express_matrix(self, gate):
