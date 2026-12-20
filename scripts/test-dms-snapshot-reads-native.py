@@ -7,13 +7,13 @@ while retaining its real orchestration, parsers, permissions and publish calls.
 This proves local integration, not external DMS/LINE acceptance.
 """
 import copy
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 import runpy
 import subprocess
 import sys
 import time
-import types
 import unittest
 from unittest.mock import patch
 import uuid
@@ -22,6 +22,7 @@ import frappe
 import requests
 
 from pearnly_core import line_binding, line_session
+from pearnly_core.line_ui import outbox
 from pearnly_dms.adapter import operations
 from pearnly_dms.booking.conversation import booking_qa_sync as qa_sync
 from pearnly_dms.editor import edit_snapshot
@@ -72,15 +73,30 @@ class NativeSnapshotReads(lab["SnapshotLabCase"]):
         for module in (service, operations, rb, snapshot_sync):
             if hasattr(module, "run_logged_in"):
                 self.enterContext(patch.object(module, "run_logged_in", self.no_login))
+        self.drop_outbox()
 
     def tearDown(self):
         frappe.set_user("Administrator")
         if line_binding.binding_of(self.line_id):
             line_binding.unbind(self.line_id)
         line_session.clear_session(self.line_id)
+        self.drop_outbox()
         frappe.db.commit()
         super().tearDown()
         self.assertEqual(self.logins, [], "Interactive read attempted an external login")
+
+    def drop_outbox(self):
+        client = outbox._store()
+        client.execute_command("DEL", client.make_key(outbox._BOX + self.line_id))
+
+    def held(self):
+        """This person's real LINE outbox (native Redis), read without taking anything out."""
+        client = outbox._store()
+        rows = client.execute_command("LRANGE", client.make_key(outbox._BOX + self.line_id), 0, -1) or ()
+        return [outbox._entry(raw) for raw in rows]
+
+    def no_http(self, url, **kwargs):
+        raise AssertionError("LINE no longer pushes outside line.PUSH_ALLOWED (12-18): " + url)
 
     def no_login(self, *args, **kwargs):
         self.logins.append(True)
@@ -231,15 +247,12 @@ class NativeSnapshotReads(lab["SnapshotLabCase"]):
         return customer
 
     def test_customer_editor_native_load_save_needs_only_customer_and_geo(self):
+        # Since 12-18 a card that has no reply token is not pushed (it is not in
+        # line.PUSH_ALLOWED): it waits in the person's real outbox until their
+        # next LINE action. Exactly one new card, carrying the new nonce, and no HTTP.
         from pearnly_dms.editor import booking_edit, customer_edit
         customer = self.customer_only_editor()
-        calls = []
-        def delivered(url, **kwargs):
-            self.assertEqual(url, "https://api.line.me/v2/bot/message/push")
-            self.assertEqual(kwargs["json"]["to"], self.line_id)
-            calls.append(copy.deepcopy(kwargs["json"]))
-            return types.SimpleNamespace(status_code=200, headers={})
-        with patch.object(requests, "post", delivered), patch.object(store, "read", wraps=store.read) as reads:
+        with patch.object(requests, "post", self.no_http), patch.object(store, "read", wraps=store.read) as reads:
             loaded = customer_edit.load(self.line_id, "customer-editor-before")
             self.assertEqual(loaded["form"]["customer"]["people_id"], PID)
             self.assertEqual(set(loaded["masters"]), {"prefixes"})
@@ -251,7 +264,13 @@ class NativeSnapshotReads(lab["SnapshotLabCase"]):
             with self.assertRaises(booking_edit.DmsBookingEditError) as expired:
                 customer_edit.load(self.line_id, "customer-editor-before")
             self.assertEqual(expired.exception.code, "dms_booking.expired")
-            self.assertEqual(len(calls), 1)
+            held = self.held()
+            self.assertEqual(len(held), 1)
+            self.assertEqual(len(held[0]["messages"]), 1)
+            card = json.dumps(held[0]["messages"])
+            self.assertIn(nonce, card)
+            self.assertNotIn("customer-editor-before", card)
+            self.assertIsNone(held[0]["until"])  # kept until taken: no web list shows this card
         self.unavailable("ERR_DMS_SNAPSHOT_PENDING", store.read, self.endpoint, "vehicles")
         self.unavailable("ERR_DMS_SNAPSHOT_PENDING", store.read, self.endpoint, "company")
         # Booking retains its wider contract; fixing customer edit cannot make
@@ -260,29 +279,27 @@ class NativeSnapshotReads(lab["SnapshotLabCase"]):
             booking_edit._snapshot(self.endpoint, customer=customer)
         self.assertEqual(missing.exception.code, "dms.err.ERR_DMS_SNAPSHOT_PENDING")
 
-    def test_customer_editor_native_rejected_delivery_restores_old_card_nonce(self):
+    def test_customer_editor_native_undeliverable_card_restores_old_card_nonce(self):
+        # The card is not delivered when the outbox cannot hold it either (its
+        # Redis store fails). Then the save must fail and the old card's nonce
+        # and draft come back, so the person is never left with neither card.
         from pearnly_dms.editor import booking_edit, customer_edit
         customer = self.customer_only_editor()
         before = copy.deepcopy(line_session.get_session(self.line_id))
-        calls = []
-        rejection = "SYNTHETIC_CUSTOMER_EDIT_REJECT_" + self.line_id
-        def clean_error():
-            frappe.db.delete("Error Log", {"error": "400 " + rejection})
-            frappe.db.commit()
-        self.addCleanup(clean_error)
-        def rejected(url, **kwargs):
-            self.assertEqual(url, "https://api.line.me/v2/bot/message/push")
-            calls.append(url)
-            return types.SimpleNamespace(status_code=400, headers={}, text=rejection)
-        with patch.object(requests, "post", rejected):
+        stores = []
+        def broken_store():
+            stores.append(True)
+            raise ConnectionError("synthetic outbox store failure")
+        with patch.object(requests, "post", self.no_http), patch.object(outbox, "_store", broken_store):
             with self.assertRaises(booking_edit.DmsBookingEditError) as error:
                 customer_edit.save(self.line_id, "customer-editor-before", {"customer": customer})
         self.assertEqual(error.exception.code, "dms_booking.preview_send_failed")
+        self.assertEqual(len(stores), 1)  # the real outbox.hold was the delivery that failed
         frappe.db.commit()
         restored = line_session.get_session(self.line_id)
         self.assertEqual((restored["state"], restored["payload"]), (before["state"], before["payload"]))
         self.assertEqual(customer_edit.load(self.line_id, "customer-editor-before")["form"]["customer"]["people_id"], PID)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.held(), [])
 
     def test_all_booking_master_and_paint_steps_use_real_store_and_session(self):
         self.seed()

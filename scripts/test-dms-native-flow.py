@@ -30,6 +30,7 @@ import requests
 from werkzeug.wrappers import Request
 from frappe.utils.background_jobs import get_queue
 from pearnly_core import line, line_session as store
+from pearnly_core.line_lane import lane as line_lane
 from pearnly_dms.adapter import operations
 from pearnly_dms.booking import delivery, recovery
 from pearnly_dms.contracts.client_base import DmsClientError
@@ -233,9 +234,11 @@ class NativeFlow(unittest.TestCase):
         response.headers["Content-Type"] = "image/jpeg" if url.endswith("/content") else "application/json"
         return response
 
-    def send(self, *, text=None, action=None, nonce=None, event_id=None):
+    def send(self, *, text=None, action=None, nonce=None, event_id=None, tapped_ms=None, status="done"):
         event_id = event_id or self.label + "-" + uuid.uuid4().hex
         event = {"webhookEventId": event_id, "source": {"userId": self.uid}, "replyToken": "reply-" + event_id}
+        if tapped_ms is not None:
+            event["timestamp"] = tapped_ms  # LINE's tap time; the lane judges repeated taps by it (12-16)
         if action:
             event.update(type="postback", postback={"data": "action=" + action + ("&nonce=" + nonce if nonce else "")})
         else:
@@ -246,7 +249,7 @@ class NativeFlow(unittest.TestCase):
         frappe.local.request = Request.from_values(method="POST", data=body,
             headers={"X-Line-Signature": signature}, content_type="application/json")
         self.assertEqual(line.webhook(), {"ok": True})
-        self.assertEqual(frappe.db.get_value(line.EVENT, event_id, "status"), "done")
+        self.assertEqual(frappe.db.get_value(line.EVENT, event_id, "status"), status)
         frappe.set_user("Administrator")
         return event_id
 
@@ -370,8 +373,13 @@ class NativeFlow(unittest.TestCase):
     def test_confirm_real_queue_service_ledger_receipt_and_duplicate(self):
         nonce = self.review()
         event = self.send(action=cards.ACT_CONFIRM_BOOKING, nonce=nonce)
+        # LINE redelivery (same webhookEventId) is stopped when it arrives.
         self.send(action=cards.ACT_CONFIRM_BOOKING, nonce=nonce, event_id=event)
-        self.send(action=cards.ACT_CONFIRM_BOOKING, nonce=nonce)
+        # A second tap within the lane's repeat grace never reaches the handler (12-16).
+        self.send(action=cards.ACT_CONFIRM_BOOKING, nonce=nonce, status="ignored")
+        # A tap after the grace does reach the handler: the one-time nonce still books once.
+        later = int(time.time() * 1000) + (line_lane.REPEAT_GRACE_SECONDS + 2) * 1000
+        self.send(action=cards.ACT_CONFIRM_BOOKING, nonce=nonce, tapped_ms=later)
         self.assertEqual(self.drain(), 1)
         self.assertEqual(len(self.dms.orders), 1)
         self.assertIsNone(store.get_session(self.uid))
