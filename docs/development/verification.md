@@ -46,7 +46,8 @@
 - **清单**：`scripts/release-gates.json` 登记部署服务端（build-production / stage-production / `deploy.sh` / 服务器 `deploy-run.sh`）与发 CC 正式版（companion-release）路径上的每一步、每个函数，是关卡还是搬运 / 发布；每个关卡写合入前在哪跑，或为什么只能发版时跑，以及怎么补、要多久、要什么。
 - **对账**（Development checks 每次推送跑）：`python3 scripts/check-release-gates.py` 从这几份文件本身解析步骤、函数、车道与调用的脚本，和清单逐项对；新加发版步骤没登记、合入前写的步骤不存在、发版时跑的车道或脚本合入前没有地方跑，都红。原则：**凡是发版时会跑的测试，合入前至少有一处会跑**；做不到的（矩阵、连生产的核对、上线后 e2e）逐项写原因，由预检报出来。
 - **预检**（申请合入集成分支 / 打发布标记之前）：`python3 scripts/release-preflight.py --ref <提交> [--products server,companion]`，逐项判「已满足 / 未满足 / 可沿用 / 只能发版时才知道 / 查不到」，退出码 0 可发、1 有未满足、3 有查不到。`--as-of <UTC 时间>` 只认那以前的结果，用来回放。
-- **欠账当场可见**：Development checks 每次推送跑 `release-preflight.py --debt`，CC 发版矩阵的结果不属于当前 `companion/src` 源码树时出警告并写进运行摘要（「N/127 格作数，之后改了 M 个提交」）。仓库变量 `RELEASE_MATRIX_POLICY`：`debt`（默认，合入即欠账、发版前补）或 `block:<N>`（改了超过 N 个提交还没补矩阵就拦合入）。
+- **欠账当场可见**：Development checks 每次推送跑 `release-preflight.py --debt`，CC 发版矩阵的结果不属于当前 `companion/src` 源码树时出警告并写进运行摘要（「N/127 格作数，之后改了 M 个提交」）。仓库变量 `RELEASE_MATRIX_POLICY`：`debt`（默认，主会话 12-20 定：合入即欠账、发版前补）或 `block:<N>`（改了超过 N 个提交还没补矩阵就拦合入；保留可切换，不启用）。
+- **新服务端 + 线上旧版 CC**：`tests/test_companion_contract.py` 只拿仓库里当前的 companion 比；`python3 scripts/check-cc-version-skew.py` 另拿线上正式版（`scripts/release-live-cc.json` 登记的发版提交，`--web` 再对 latest.json）的 `payload_contract` 比本提交服务端 `apps/` 里每个 `*PAYLOAD_VERSION` 常量与引导键，线上版不认的逐个列出（常量、盖在哪、是不是上一个发布标记之后新加的）。分支检查只报告，预检里没登记处置的算「未满足」。只能静态看「会盖哪些版本」，哪些落在默认路径由盖版本处的条件判断。
 
 格式按各 App 的 `pyproject.toml` 和已有配置；不要跨仓复制 Ruff 版本后批量改写全部文件。存量问题记清基线和影响，新增回归必须处理，不能假借存量问题忽略本次失败。
 
