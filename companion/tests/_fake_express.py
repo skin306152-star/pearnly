@@ -150,6 +150,8 @@ class FakeExpress:
         self.form_name = ""  # 窗口里的单据名（空 = 配方标题）
         # 单据窗口最大化时主窗口标题「Express Accounting - X - [X]」；没最大化时「Express Accounting - X」（12-20 测试机 1）
         self.maximized = True
+        # 批次前就开着的别的子窗口（用户自己开的），压在当前单据窗口下面：[{"name": 标题, "editing": 有没有没存的内容}]（12-20）
+        self.under: List[Dict] = []
         self.form: Optional[str] = None
         self.editing = False
         self.head: Dict[str, str] = {}
@@ -201,6 +203,9 @@ class FakeExpress:
             return self.dialogs[-1]["title"]
         if self.form and not self.form_delay:
             name = self.form_name or self.data["forms"][self.form]["title"]
+            return f"Express Accounting - {name} - [{name}]" if self.maximized else f"Express Accounting - {name}"
+        if self.under:
+            name = self.under[-1]["name"]
             return f"Express Accounting - {name} - [{name}]" if self.maximized else f"Express Accounting - {name}"
         return "Express Accounting"
 
@@ -427,6 +432,8 @@ class FakeExpress:
             if button == "ตกลง" and d.get("after"):
                 d["after"]()
             self.focus, self.select_all = ("grid", d.get("row", 0), "price"), True
+        elif d["name"] == "1312" and button == "ตกลง" and self.form is None and self.under and self.under[-1].get("asked"):
+            self.discarded = getattr(self, "discarded", []) + [self.under.pop()["name"]]  # 用户没存的那张被丢掉了
         elif d["name"] == "1312" and button == "ตกลง":
             # 取消后单号格显示上一张已存的单（10-26 实机）
             last = self.counters.get(self.form, 0)
@@ -703,6 +710,13 @@ class FakeExpress:
             for _ in range(int(a.get("repeat", 1))):
                 if text == "alt":
                     self.menu_active, self.menu = True, []
+                elif text == "ctrl+f4" and self.form is None and self.under:
+                    # 前台是批次前就开着的子窗口：有没存的内容先问 1312（按「ตกลง」才丢掉、关掉）
+                    if self.under[-1]["editing"]:
+                        self.dialog("1312", "Message#. 1312", "กรุณายืนยัน", buttons=("ตกลง", "ยกเลิก"))
+                        self.under[-1]["asked"] = True
+                    else:
+                        self.under.pop()
                 elif text == "ctrl+f4":
                     if self.editing and self.complete_rows():
                         self._trap_save()

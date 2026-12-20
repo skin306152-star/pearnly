@@ -448,20 +448,17 @@ TITLE_NORMAL = f"Express Accounting - IV - {CP_IV}"  # 子窗口没最大化（1
 TITLE_WRONG = f"Express Accounting - IO - {OTHER_IO}"
 
 
-@pytest.mark.parametrize("title, other, child", [
-    (TITLE_MAX, False, True), (TITLE_NORMAL, False, True),
-    (TITLE_WRONG, True, True), (f"{TITLE_WRONG} - [IO - {OTHER_IO}]", True, True),
-    ("Express Accounting", False, False),  # 没开子窗口
-    ("Express Accounting - พิมพ์รายงาน - [พิมพ์รายงาน]", False, True),  # 别的子窗口：认不出单种，不算开错
-    ("Express Accounting - รายละเอียดสินค้า", False, True),
-    ("IO - ขายเงินเชื่อ", False, False),  # 弹框 / 别的程序的标题：不是主窗口那两种，不算、不关
-    ("Express", False, False), ("", False, False),
+@pytest.mark.parametrize("title, other", [
+    (TITLE_MAX, False), (TITLE_NORMAL, False),
+    (TITLE_WRONG, True), (f"{TITLE_WRONG} - [IO - {OTHER_IO}]", True),
+    ("Express Accounting", False),  # 没开子窗口
+    ("Express Accounting - พิมพ์รายงาน - [พิมพ์รายงาน]", False),  # 别的子窗口：认不出单种，不算开错
+    ("Express Accounting - รายละเอียดสินค้า", False),
+    ("IO - ขายเงินเชื่อ", False),  # 弹框 / 别的程序的标题：不是主窗口那两种，不算
+    ("Express", False), ("", False),
 ])
-def test_the_kind_of_form_and_an_open_child_are_read_from_both_title_layouts(title, other, child):
-    from companion.express_operator.engine import _CHILD_OPEN
-
+def test_the_kind_of_form_is_read_from_both_title_layouts(title, other):
     assert Engine._other_form(RECIPE.form("IV"), title) is other
-    assert bool(_CHILD_OPEN.search(title)) is child
     assert Engine._is_form(RECIPE.form("IV"), title) is (title in (TITLE_MAX, TITLE_NORMAL))
 
 
@@ -532,6 +529,66 @@ def test_sales_forms_type_the_ticket_number_into_the_reference_field_and_read_it
         rec = engine.run(iv(form_choice=CP_IV, ref_no="SI2569-000027"))
         assert rec["outcome"] == "saved" and rec["readback"]["ok"]
         assert sim.book["ARTRN"][-1]["YOUREF"] == "SI2569-000027"
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
+USER_HALF = "RR - ซื้อเงินเชื่อ"  # 批次前用户自己开着、录了一半没存的单据窗口
+
+
+def test_a_half_done_form_the_user_left_open_unmaximized_is_not_closed_before_a_new_form(tmp_path):
+    """同线上 1.12.27：子窗口没最大化时主窗口标题不带「[」，开新单前不关批次前就开着的窗口，用户没存的那张不丢（12-20 主会话）。"""
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=Scripted([]), titles=NLT_TITLES)
+        sim.maximized = False
+        sim.under = [{"name": USER_HALF, "editing": True}]
+        rec = engine.run(iv(form_choice=CP_IV))
+        assert rec["outcome"] == "saved"
+        assert [w["name"] for w in sim.under] == [USER_HALF] and not getattr(sim, "discarded", [])
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
+def test_a_wrong_form_opened_over_the_users_half_done_form_is_the_only_one_closed(tmp_path):
+    """没最大化 + 本批按记住的选项开错：只关本批刚开的那一个，用户原来那张还在，停下重问（不交 AI）。"""
+    site = Scripted([])
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=site, titles=NLT_TITLES)
+        sim.maximized = False
+        sim.under = [{"name": USER_HALF, "editing": True}]
+        rec = engine.run(iv(form_choice=OTHER_IO))
+        assert rec["outcome"] == "need_human" and rec["reason"] == "menu_choice" and rec["menu_options"] == [CP_IV]
+        assert sim.form is None and site.calls == []
+        assert [w["name"] for w in sim.under] == [USER_HALF] and not getattr(sim, "discarded", [])
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
+@pytest.mark.parametrize("maximized", [True, False])
+def test_closing_a_wrong_form_that_asks_to_discard_unsaved_work_touches_nothing(tmp_path, maximized):
+    """关开错的窗口时弹 1312（前台不是本批刚开的浏览态窗口）：什么都不点、不取消、不作废，这张停下、Express 原样交人。"""
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=Scripted([]), titles=NLT_TITLES)
+        sim.maximized = maximized
+        real = sim.do
+
+        def do(a):
+            out = real(a)
+            if a.get("do") == "menu" and sim.form:
+                sim.editing = True  # 开出来的那个窗口里有没存的内容
+            return out
+
+        sim.do = do
+        rec = engine.run(iv(form_choice=OTHER_IO))
+        assert rec["outcome"] == "need_human" and rec["reason"] == "left_open" and rec.get("held") is True
+        assert any(d["name"] == "1312" for d in sim.dialogs)  # 框原样留着，没点
+        assert sim.form == "IV" and sim.editing  # 窗口与内容都在
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)

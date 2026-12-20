@@ -119,10 +119,10 @@ class DialogHeld(NeedHuman):
 #   子窗口最大化：「Express Accounting - IV - ขายเงินเชื่อ<补空格> - [IV - ขายเงินเชื่อ<补空格>]」（11 月试点实录）
 #   子窗口没最大化：「Express Accounting - IV - ขายเงินเชื่อ-STOCK-CP-IV」（12-20 测试机 1 NLTTEST，没有方括号）
 #   没开子窗口：「Express Accounting」
-# 单种 = 「[」或「Express Accounting - 」之后、跟着「 - 」的两三个大写字母。弹框的标题不带这两种前缀，不算
+# 单种 = 「[」或「Express Accounting - 」之后、跟着「 - 」的两三个大写字母。弹框的标题不带这两种前缀，不算。
+# 只用来认「本批按记住的选项 / 付款方式开出来的是别的单种」（:meth:`Engine._wrong_choice`）；开新单前关旧窗口那一步照旧只认带「[」的
+# 标题（:meth:`Engine._close_forms`，同线上 1.12.27：子窗口没最大化时不关批次前就开着的窗口，用户没存的半张单不动，12-20 主会话）
 _FORM_TITLE = re.compile(r"(?:\[|^\s*Express Accounting\s+-\s+)\s*([A-Z]{2,3})\s+-\s")
-# 开着子窗口（单据窗口或别的窗口，例「Express Accounting - พิมพ์รายงาน - [พิมพ์รายงาน]」）：两种布局同上
-_CHILD_OPEN = re.compile(r"\[|^\s*Express Accounting\s+-\s+\S")
 
 
 class MenuChoice(NeedHuman):
@@ -235,6 +235,8 @@ class Engine:
         # 单种 → 这一批里按它开出的是别的单种窗口的候选（例：IV 的子菜单里有「ขายเงินเชื่อ-OTHER-IO」，开出「IO - …」）：不再选它、
         # 不再给站点当候选（12-19 真机：记住的 OTHER-IO 每张票都开错窗口、交 AI 也接不住，用户在对话里没有出路）
         self._menu_wrong: Dict[str, List[str]] = {}
+        # 关开错的窗口时弹了 1312（关的不是本批刚开的那个浏览态窗口）：放弃收尾不碰 Express，原样交人（:meth:`_close_wrong`）
+        self._hands_off = False
         self._ai_menu_path: Optional[List[str]] = None
         self.batch_id = ""  # 写日志用（批次给）
 
@@ -1002,10 +1004,10 @@ class Engine:
         self.form_open, self._form_choice = doc_type, choice
 
     def _close_forms(self, fg: str) -> None:
-        """关掉开着的子窗口（``_CHILD_OPEN``：子窗口最大化与没最大化两种标题都认），最多 6 个；关时弹 1312（未存）框点确定。
-        前台是弹框（标题不是主窗口那两种）时不关。"""
+        """关掉开着的单据窗口（前台标题带「[单据名]」的，即子窗口最大化时），最多 6 个；关时弹 1312（未存）框点确定。同线上 1.12.27：
+        子窗口没最大化时标题不带「[」，不关（批次前用户开着的半张单不动）。"""
         for _ in range(6):
-            if not _CHILD_OPEN.search(str(fg or "")):
+            if "[" not in fg:
                 break
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
             if any("1312" in w.get("title", "") for w in self.windows):
@@ -1026,11 +1028,20 @@ class Engine:
         if choice not in wrong:
             wrong.append(choice)
         self._event("menu_wrong_form", doc_type=form.doc_type, choice=choice, title=self._fg_title()[:120])
-        self._close_forms(self._fg_title())
+        self._close_wrong()
         self.form_open, self._form_choice = None, ""
         left = [o for o in self._menu_options.get(form.doc_type, []) if o not in wrong]
         self._menu_options[form.doc_type] = left
         raise MenuChoice(form.doc_type, left)
+
+    def _close_wrong(self) -> None:
+        """只关本批刚按菜单开出的那一个窗口（前台的子窗口：刚开、浏览态、没有未存内容），一次 Ctrl+F4。关时弹 1312（未存）：前台不是
+        我们以为的那个窗口，什么都不点（不丢谁的内容），这张停下、放弃收尾也不碰 Express，原样交人。"""
+        self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
+        if any("1312" in w.get("title", "") for w in self.windows):
+            self._hands_off = True
+            self._event("menu_wrong_form_unsaved", title=self._fg_title()[:120])
+            raise NeedHuman(LEFT_OPEN, "closing the form a submenu choice opened asked to discard unsaved work: left as it is")
 
     def _dialogs_after(self, where: str, expect_text: str, expect: Dict) -> None:
         """一个动作做完、下一个动作之前查一次模态框（同 ``step``）：认得出的按配方处理、拦单抛 ``Blocked``、锁框 / 无响应等，
@@ -1351,6 +1362,12 @@ class Engine:
         收尾途中等人（锁屏、有人在点）照等，但不再因「停止」「一直有人在点」中断（``_settling``）：这一步就是停下后的收尾。
         收完单据窗口还在编辑中（取消不掉）、或认不出的框挡着：``held``——Express 原样留给人，不关（关了就是半截单）。"""
         voided: List[str] = []
+        if self._hands_off:
+            # 关开错的窗口时弹了 1312：不点框、不取消、不作废，Express 原样留给人（:meth:`_close_wrong`）
+            self._event("abandon", ok=False, error="hands off: closing the wrong form asked to discard unsaved work")
+            self.form_open = None
+            self.rec.update(held=True, recheck=True)
+            return voided
         settling, self._settling = self._settling, True
         try:
             if self._no_wait:
@@ -1492,6 +1509,7 @@ class Engine:
         self._save_pressed = False
         self._touched = False
         self._no_wait = self._keep_reason = False
+        self._hands_off = False
         self._waited_total = 0.0
         self._shot_s = None
         doc_type = draft.doc_type if draft else doc_type
