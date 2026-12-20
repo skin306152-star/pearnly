@@ -28,8 +28,9 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, reaskGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocResult, isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
+  isDocResult, isDocReview, isWaiting, nextPoll, readingWait, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitsOnPerson, waitSignal, wakesOn,
 } from "@/lib/guide-run";
+import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
 import {
@@ -376,6 +377,9 @@ export const GuideRunView: FC<{
   return null;
 };
 
+/** 识别推送来了以后多久取一次卡（几份同时逐页推时合成一次）。 */
+const OCR_WAKE_MS = 1500;
+
 const NO_TICK = () => () => {};
 /** 这段对话收到过几条消息（变了就是来了新的）；没有会话回 0。 */
 function useConversationTick(sessionId: string | null): number {
@@ -406,32 +410,59 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
     },
     failed: (err) => { acted.current = false; setFailure(shownError(err)); },
   });
+  // 取卡连着失败的次数（网络断了、服务端一时出错）：取到新的一版清零。失败时卡片不变，`missed` 加一让下面接着排下一次
+  const misses = useRef(0);
+  const [missed, setMissed] = useState(0);
+  const seen = useRef<GuideView | null>(null);
   const load = useCallback(() => {
-    void viewGuide(run.run).then((next) => { acts.current?.accept(next); }, (err) => reportCaught(err, "guide-view"));
+    void viewGuide(run.run).then((next) => { acts.current?.accept(next); },
+      (err) => { misses.current += 1; setMissed((n) => n + 1); reportCaught(err, "guide-view"); });
   }, [run.run]);
   useEffect(load, [load, run.version]);
+  // 换版本、换状态时次数从头算；卡上有了真进展（换段、多读了几页、又一张写出结论……）也从头算（`waitSignal`）。在排下一次之前算：
+  // 同一次画出来里先排后清的话，取满次数的那一版会先判「停下」
+  const progressKey = `${view?.version ?? ""}|${view?.status ?? ""}|${waitSignal(view)}`;
+  const counted = useRef(progressKey);
   useEffect(() => {
-    // 识别中、复核里等电脑读账套、等人把电脑打开：取的次数放宽（`waitTries`，读完 / 电脑上线后卡片自己换，不用切走再切回、不用重传）
-    const cap = waitTries(view);
-    const person = waitsOnPerson(view);
-    if (!isWaiting(view) && !person) return;
-    if (tries.current >= cap) {
+    if (view !== seen.current) { seen.current = view; misses.current = 0; }
+    if (progressKey !== counted.current) {
+      counted.current = progressKey;
+      tries.current = 0;
+      setGaveUp(false);
+    }
+    // 识别中要多久等多久（不封顶，`readingWait`）；复核里等电脑读账套、等人把电脑打开按长档；读完 / 电脑上线后卡片自己换，不用切走再切回、不用重传
+    const plan = nextPoll(view, tries.current, misses.current, document.visibilityState === "hidden");
+    if (plan.kind === "gave_up") {
       // 取满次数还在等：报一条（转圈本身不当卡死报，见 lib/stall-report.ts），卡上给「重试」
       if (!gaveUp && isWaiting(view)) reportCaught(new Error(`CC wait_gave_up: ${view?.stage ?? view?.status ?? ""}`), "wait_gave_up");
       setGaveUp(true);
       return;
     }
-    const timer = window.setTimeout(() => { tries.current += 1; load(); }, person ? 30000 : waitDelay(tries.current));
+    if (plan.kind !== "poll") return;
+    const timer = window.setTimeout(() => { tries.current += 1; load(); }, plan.delay);
     return () => window.clearTimeout(timer);
-  }, [view, load]);
-  // 换版本、换状态时重新算；一批写入里又有一张有了结论也重新算（写得慢的长队列不至于取满就停、最后几张停在「录入中」）
-  const progress = resultProgress(view);
-  useEffect(() => { tries.current = 0; setGaveUp(false); }, [view?.version, view?.status, progress]);
-  // 回到这个窗口（切回来、电脑从睡眠醒来）：还在等的卡再取一次、次数从头算（取的次数用完后人回来看时不停在旧的那一版）
+  }, [view, missed, load, progressKey]);
+  // 识别中：共用识别队列推来这张卡在等的那份有了新进展（读到第几页、有结论）马上取一次，读完当场换成题卡，不等下一次定时
+  const reading = readingWait(view);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    if (!reading) return;
+    let timer = 0;
+    const off = onSiteEvent("pearnly_ocr_work", (data) => {
+      if (timer || !wakesOn(viewRef.current, data)) return;
+      // 几份同时识别、逐页推时推得密：这么久里最多取一次
+      timer = window.setTimeout(() => { timer = 0; load(); }, OCR_WAKE_MS);
+    });
+    return () => { off(); if (timer) window.clearTimeout(timer); };
+  }, [reading, load]);
+  // 回到这个窗口（切回来、电脑从睡眠醒来）：还在等的卡再取一次、次数从头算（取的次数用完后人回来看时不停在旧的那一版；
+  // 识别中在后台时不排定时器，也靠这一下接上）
   useEffect(() => {
     const back = () => {
       if (document.visibilityState !== "visible" || !(isWaiting(view) || waitsOnPerson(view))) return;
       tries.current = 0;
+      misses.current = 0;
       setGaveUp(false);
       load();
     };
@@ -489,7 +520,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
             （复核卡自己的主按钮已是「重试」的不重复给；12-14 主会话：与「重试」同一机制） */}
         {gaveUp && isWaiting(view) && !retryInsteadOfWrite(view) ? (
           <CardFoot busy={busy} buttons={[{ slot: "cc-guide-retry", label: t("retry"), primary: true,
-            onClick: () => { tries.current = 0; setGaveUp(false); load(); } }]} />
+            onClick: () => { tries.current = 0; misses.current = 0; setGaveUp(false); load(); } }]} />
         ) : null}
       </GuideDrafts.Provider>
     </div>

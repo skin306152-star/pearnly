@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, resultProgress, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement, READING_TRIES, retryInsteadOfWrite, waitsOnPerson, waitTries } from "@/lib/guide-run";
+import { guidePlacement, MISS_TRIES, nextPoll, READING_TRIES, readingWait, retryInsteadOfWrite, waitSignal, wakesOn, waitsOnPerson, waitTries } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -194,13 +194,54 @@ assert.equal(retryInsteadOfWrite({ ...reviewing, review: { ...offline, waiting: 
 // 结果卡上排着、等人把电脑打开才写的行：同样悄悄再取，写完卡片自己变「已入账」
 assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "started", wait: false, rows: [{ doc_id: "D1", status: "queued", wait: false }] } } as any), true);
 assert.equal(waitsOnPerson({ ...reviewing, status: "done", result: { status: "started", wait: false, rows: [{ doc_id: "D1", status: "entered" }] } } as any), false);
-// 识别中（多页文件读十来分钟）也按长的那档，不在页数还在涨时就停取
-assert.equal(waitTries({ ...reviewing, uploads: { wait: true, files: [] } } as any), READING_TRIES);
+// 识别中要多久等多久（12-20 线上：70 页 22 分钟读完，卡取满 40 次约 18 分钟停在 63/70、出「重试」）：不封顶，期限归服务端识别队列
+assert.equal(waitTries({ ...reviewing, uploads: { wait: true, files: [] } } as any), Number.POSITIVE_INFINITY);
 assert.equal(waitTries({ ...reviewing, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any), WAIT_TRIES);
 // 结果卡在等电脑读账套（读回；账套被独占时服务端自己再读几轮，12-16）：按长的那档，读完卡片自己换；逐张写入的结果也按长档（12-19）
 assert.equal(waitTries({ ...reviewing, status: "done", result: { status: "queued", wait: true, reason_text: "x" } } as any), READING_TRIES);
 // 12-19 真机：逐张写入的结果也按长档（电脑一张要几分钟才回结论，取 12 次约 4 分钟就停、停下的那张一直是「录入中」）
 assert.equal(waitTries({ ...reviewing, status: "done", result: { status: "started", wait: true, rows: [{ doc_id: "D1", status: "queued" }] } } as any), READING_TRIES);
+// ── 长识别（12-20 线上 70 页油票）：卡片的取卡计划 nextPoll ──
+const readingView = (done: number, extra: any = {}) => ({ run: "R", business: "purchase", status: "asking", version: 2, stage: "reading",
+  source: "documents", card: { version: 2, source: "documents", ready: false, decided: [], questions: [], wait: true },
+  uploads: { wait: true, files: [{ batch: "OCR-1", state: "reading", pages_done: done, page_count: 70 }] }, ...extra }) as any;
+assert.equal(readingWait(readingView(63)), true);
+assert.equal(readingWait({ ...readingView(63), stale: true }), false);
+// 取过上百次（远过原来 40 次 ≈ 18 分钟的上限）还在读：照样过 30 秒再取，不给「重试」
+for (const tries of [0, 5, READING_TRIES, READING_TRIES + 1, 200]) {
+  const plan = nextPoll(readingView(63), tries);
+  assert.equal(plan.kind, "poll", `tries ${tries}`);
+}
+assert.deepEqual(nextPoll(readingView(63), 200), { kind: "poll", delay: 30000 });
+// 页面在后台：不排定时器（回到前台马上取、推送照收）
+assert.deepEqual(nextPoll(readingView(63), 3, 0, true), { kind: "paused" });
+// 取卡连着失败（网络断了）：失败也接着排，连着 MISS_TRIES 次才停下给「重试」
+assert.equal(nextPoll(readingView(63), 3, MISS_TRIES - 1).kind, "poll");
+assert.equal(nextPoll(readingView(63), 3, MISS_TRIES).kind, "gave_up");
+// 读完：服务端出题卡（不再 wait），不再取
+const asked = { ...readingView(70), stage: "asking", uploads: { wait: false, files: [{ batch: "OCR-1", state: "done", documents: 176 }] },
+  card: { version: 2, source: "documents", ready: false, decided: [], questions: [q("choice")] } } as any;
+assert.equal(nextPoll(asked, 200).kind, "none");
+// 别的等待照旧封顶：题的选项在读取满 WAIT_TRIES 次给「重试」；在后台也照旧取（只有不封顶的识别在后台停）
+const optionWait = { ...asking, card: { questions: [q("amounts", { wait: true })], decided: [], ready: false } } as any;
+assert.equal(nextPoll(optionWait, WAIT_TRIES - 1, 0, true).kind, "poll");
+assert.equal(nextPoll(optionWait, WAIT_TRIES).kind, "gave_up");
+assert.deepEqual(nextPoll({ ...reviewing, review: offline } as any, 0), { kind: "poll", delay: 30000 });
+assert.equal(nextPoll({ ...reviewing, review: offline } as any, READING_TRIES).kind, "gave_up");
+// 真进展换掉取的次数：多读了几页、换段（识别中 → 复核等电脑读账套）都算，同一版同一状态里也分得开
+assert.notEqual(waitSignal(readingView(56)), waitSignal(readingView(63)));
+assert.equal(waitSignal(readingView(63)), waitSignal(readingView(63)));
+const reviewWait = { ...readingView(70), stage: "review", uploads: { wait: false, files: [{ batch: "OCR-1", state: "done", documents: 176 }] },
+  review: { rows: [], held: [], seen: "", ready: false, wait: true, waiting: [{ reason: "waiting_for_computer", text: "x", docs: ["D1"], wait: true }] } } as any;
+assert.notEqual(waitSignal(readingView(70)), waitSignal(reviewWait));
+assert.notEqual(waitSignal(rowsOf("entered", "queued") as any), waitSignal(rowsOf("entered", "entered") as any));
+assert.equal(waitSignal(null), "");
+// 识别推送：只认这张卡在等的那份；读完了、别的批次的不取
+assert.equal(wakesOn(readingView(63), { kind: "cowork.invoice", reference: "OCR-1", pages_done: 64 }), true);
+assert.equal(wakesOn(readingView(63), { kind: "cowork.invoice", reference: "OCR-9", status: "succeeded" }), false);
+assert.equal(wakesOn(readingView(63), {}), true);
+assert.equal(wakesOn(asked, { reference: "OCR-1", status: "succeeded" }), false);
+assert.equal(wakesOn(null, { reference: "OCR-1" }), false);
 assert.equal(businessName("recon"), "对账");
 assert.equal(businessName("collection"), "Collection");
 assert.equal(businessName("unknown_biz"), "unknown_biz");
@@ -248,6 +289,119 @@ v = await t.cancel(seed("collection"));
 assert.equal(v.status, "cancelled");
 (globalThis as any).done();
 """
+
+# 长识别（12-20 线上：70 页油票 CC 引导 22 分钟读完，前 63 页约 12.5 分钟，最后 7 页约 9.5 分钟）：卡片按 nextPoll 取卡（定时器按它排，
+# 有了真进展 waitSignal 次数从头算，同 guide-run-card.tsx），服务端是替身、按模拟的时钟答。断言应有状态：
+# - 识别超过原来的等待上限（40 次 ≈ 18 分钟）后才读完：卡一直在取、不给「重试」，读完 30 秒内变成题卡；
+# - 进行中刷新（重新挂上这张卡）：接着同一次的真进度往下取，读完同样变题卡；已读完再刷新：第一取就是题卡、不再取；
+# - 只取卡（guide_view），不交文件、不作答：不会再识别一次、不再扣费；
+# - 识别真失败：服务端回交文件段、列原因，卡不再取、没有「重试」（「重试」只在取卡连着失败时出）。
+LONG_READ = r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { isWaiting, nextPoll, READING_TRIES, setGuideTransport, viewGuide, waitDelay, waitSignal, type GuideView } from "@/lib/guide-run";
+
+const MIN = 60_000;
+const DONE_AT = 22 * MIN;            // 19:29:09 发出 → 19:51 读完
+let now = 0;
+let fail = false;                    // 识别真失败的那一份
+let broken = 0;                      // 接下来几次取卡失败（网络断了）
+let brokenFrom = Number.POSITIVE_INFINITY;   // 这时刻以后一直取不到
+const calls: string[] = [];
+const pagesAt = (t: number) => Math.min(63, Math.floor(t / (12.5 * MIN / 9)) * 7);   // 每段 7 页，前 9 段约 12.5 分钟，最后一段到读完
+function server(): GuideView {
+  const base = { run: "GR-1", business: "purchase", status: "asking", version: 2, source: "documents" } as const;
+  if (fail && now >= 3 * MIN) {
+    return { ...base, stage: "files", uploads: { wait: false, files: [{ batch: "OCR-1", state: "failed", reason_text: "อ่านไฟล์ไม่ได้" }] },
+             card: { version: 2, ready: false, decided: [], questions: [{ key: "documents", input: "file", rule: "always", tier: "how", title: "", required: true }] } } as any;
+  }
+  if (now < DONE_AT) {
+    return { ...base, stage: "reading", card: { version: 2, ready: false, decided: [], questions: [], wait: true },
+             uploads: { wait: true, files: [{ batch: "OCR-1", state: "reading", pages_done: pagesAt(now), page_count: 70 }] } } as any;
+  }
+  return { ...base, stage: "asking", uploads: { wait: false, files: [{ batch: "OCR-1", state: "done", documents: 176 }] },
+           card: { version: 2, ready: false, decided: [], questions: [{ key: "ledger|x", input: "choice", rule: "always", tier: "how", title: "", required: true }] } } as any;
+}
+const refuse = (name: string) => async () => { calls.push(name); throw new Error(`${name} must not be called`); };
+setGuideTransport({
+  view: async (run: string) => {
+    calls.push(`view:${run}`);
+    if (broken > 0 || now >= brokenFrom) { broken = Math.max(0, broken - 1); throw new Error("network"); }
+    return server();
+  },
+  start: refuse("start"), answer: refuse("answer"), confirm: refuse("confirm"), edit: refuse("edit"), reopen: refuse("reopen"),
+  follow: refuse("follow"), cancel: refuse("cancel"), search: refuse("search"), files: () => null,
+} as any);
+
+/** 挂上这张卡（打开 / 刷新对话）到 until：同卡片的循环，回最后一版、有没有给「重试」、读完那一版是几时拿到的。 */
+async function mount(until: number) {
+  let tries = 0, misses = 0, gaveUp = false, turnedAt = -1;
+  let view: GuideView | null = null;
+  const load = async () => {
+    try { const next = await viewGuide("GR-1"); misses = 0; if (!view || waitSignal(next) !== waitSignal(view)) tries = 0; view = next; }
+    catch { misses += 1; }
+  };
+  await load();
+  while (now < until) {
+    if (view && !isWaiting(view) && turnedAt < 0) turnedAt = now;
+    const plan = nextPoll(view, tries, misses);
+    if (plan.kind === "none") break;
+    if (plan.kind === "gave_up") { gaveUp = true; break; }
+    if (plan.kind !== "poll") break;
+    now += plan.delay;
+    tries += 1;
+    await load();
+  }
+  if (view && !isWaiting(view) && turnedAt < 0) turnedAt = now;
+  return { view: view as GuideView | null, gaveUp, turnedAt };
+}
+
+// 原来的上限只够这么久：40 次取卡约 18 分钟（< 22 分钟）
+const oldCap = Array.from({ length: READING_TRIES }, (_, i) => waitDelay(i)).reduce((a, b) => a + b, 0);
+assert.ok(oldCap < DONE_AT && oldCap > 15 * MIN, `old cap ${oldCap}`);
+
+// 1) 从发出一直开着：读到 63/70 后最后一段 9 分多钟没有页数变化、总共 22 分钟，卡不停、不给重试，读完 30 秒内变题卡
+let r = await mount(40 * MIN);
+assert.equal(r.gaveUp, false);
+assert.equal(r.view?.stage, "asking");
+assert.ok(r.turnedAt >= DONE_AT && r.turnedAt <= DONE_AT + 30_000, `turned at ${r.turnedAt}`);
+assert.ok(calls.every((c) => c.startsWith("view:")), calls.join(","));
+
+// 2) 进行中刷新（15 分钟时重开对话）：第一取就是同一次的真进度，接着取到读完
+now = 15 * MIN; calls.length = 0;
+r = await mount(40 * MIN);
+assert.equal(r.gaveUp, false);
+assert.equal(r.view?.stage, "asking");
+assert.ok(r.turnedAt <= DONE_AT + 30_000);
+assert.ok(calls.every((c) => c === "view:GR-1"));
+
+// 3) 读完以后刷新：第一取就是题卡，只取这一次
+now = 30 * MIN; calls.length = 0;
+r = await mount(40 * MIN);
+assert.equal(r.view?.stage, "asking");
+assert.deepEqual(calls, ["view:GR-1"]);
+
+// 4) 中途网络断了几次（少于 MISS_TRIES）：照样接着取到读完，不给重试；一直断才给（点了也只是再取卡）
+now = 5 * MIN; calls.length = 0; broken = 5;
+r = await mount(40 * MIN);
+assert.equal(r.gaveUp, false);
+assert.equal(r.view?.stage, "asking");
+now = 5 * MIN; brokenFrom = 8 * MIN;
+r = await mount(40 * MIN);
+assert.equal(r.gaveUp, true);
+assert.equal(r.view?.stage, "reading");
+brokenFrom = Number.POSITIVE_INFINITY;
+
+// 5) 识别真失败：卡回到交文件、列出原因，不再取、不给「重试」
+now = 0; fail = true; calls.length = 0;
+r = await mount(40 * MIN);
+assert.equal(r.gaveUp, false);
+assert.equal(r.view?.stage, "files");
+assert.equal(isWaiting(r.view), false);
+assert.ok(calls.every((c) => c === "view:GR-1"));
+(globalThis as any).done();
+"""
+
 
 RENDER = r"""
 import "cc-test-setup";
@@ -462,6 +616,9 @@ class GuideRunBehaviourTests(unittest.TestCase):
     def test_values_waiting_menu_logic(self):
         run_ts(LOGIC, stubs=STUBS)
 
+    def test_a_long_reading_card_waits_it_out_and_resumes_after_reload(self):
+        run_ts(LONG_READ, stubs=STUBS)
+
     def test_the_fixture_engine_walks_the_whole_collection(self):
         run_ts(FLOW, stubs=STUBS)
 
@@ -493,9 +650,24 @@ class GuideRunSourceTests(unittest.TestCase):
         card = read("components/tool-uis/guide-run-card.tsx")
         self.assertIn("gaveUp && isWaiting(view) && !retryInsteadOfWrite(view)", card)
         self.assertIn('slot: "cc-guide-retry", label: t("retry")', card)
-        self.assertIn("tries.current = 0; setGaveUp(false); load();", card)
+        self.assertIn("tries.current = 0; misses.current = 0; setGaveUp(false); load();", card)
         # 回到窗口时还在等的卡再取一次、次数从头算
         self.assertIn('document.addEventListener("visibilitychange", back)', card)
+
+    def test_a_reading_card_follows_the_recognition_queue_push_and_the_shared_poll_plan(self):
+        # 12-20 线上 70 页油票：卡取满次数停在 63/70，后台读完卡也不变。卡按共用的取卡计划排定时器（识别中不封顶），
+        # 有了真进展次数从头算，识别推送（pearnly_ocr_work，只推提交人）来了这张卡在等的那份就马上取
+        card = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn('const plan = nextPoll(view, tries.current, misses.current, document.visibilityState === "hidden");', card)
+        self.assertIn("const progressKey = `${view?.version ?? \"\"}|${view?.status ?? \"\"}|${waitSignal(view)}`;", card)
+        # 次数在排下一次之前清（同一次画出来里先排后清的话，取满次数的那一版会先判停下）
+        effect = card[card.index("if (progressKey !== counted.current) {"):]
+        self.assertLess(effect.index("tries.current = 0;"), effect.index("const plan = nextPoll("))
+        self.assertIn('onSiteEvent("pearnly_ocr_work", (data) => {', card)
+        self.assertIn("if (timer || !wakesOn(viewRef.current, data)) return;", card)
+        # 取卡失败也接着排（失败时卡片不变）
+        self.assertIn('(err) => { misses.current += 1; setMissed((n) => n + 1); reportCaught(err, "guide-view"); }', card)
+        self.assertNotIn("waitTries(view)", card)
 
     def test_only_standard_parts_and_tokens(self):
         for rel in ("components/tool-uis/guide-run-card.tsx", "components/tool-uis/guide-review.tsx", "components/tool-uis/guide-inputs.tsx",
