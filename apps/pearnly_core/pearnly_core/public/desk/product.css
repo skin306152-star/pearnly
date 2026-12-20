@@ -452,6 +452,12 @@ body.pearnly-product-desk .awesomplete > ul > [role="option"]:has(.pearnly-link-
 body.pearnly-product-desk .modal .awesomplete > ul {
 	z-index: 4;
 }
+/* 弹窗里下方放不下的下拉向上展开（`select.js` 末段按可见区量过才加这个类，12-20）：
+   官方浮层是紧跟输入框往下的绝对定位，这里只把它翻到输入框上方，几何的其余部分照官方。 */
+body.pearnly-product-desk .modal .awesomplete > ul.pearnly-awesomplete-up {
+	top: auto;
+	bottom: 100%;
+}
 /* 选择框里的「扫码」按钮（`link.js` 的 `p.attach_scan_btn`）：形状照官方 `Data` +
    `options:"Barcode"` 那颗（`data.js::setup_barcode_field`）—— 输入框右侧一颗灰图标，
    悬停才上底色。共用层自己带样式，不依赖哪个产品的 CSS（产品只提供动作）。 */
