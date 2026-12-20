@@ -1,327 +1,327 @@
 {
  "cells": {
   "account_history|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [
      [
-      44.83,
+      35.41,
       365.4,
-      30.11
+      23.17
      ]
     ],
     "docs": 1,
     "max_reads": 72,
     "problems": [],
     "sec": [
-     76.08
+     59.17
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "account_sets_report|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 1,
     "problems": [],
     "sec": [
-     0.13
+     0.04
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "catalog_report|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 2,
     "problems": [],
     "sec": [
-     14.57
+     11.92
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "express_ar_open|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [
      [
-      0.14,
+      0.11,
       90.0,
-      7.8
+      6.16
      ],
      [
-      0.17,
+      0.16,
       90.0,
-      7.2
+      5.7
      ]
     ],
     "docs": 2,
     "max_reads": 24,
     "problems": [],
     "sec": [
-     8.1,
-     8.67
+     6.48,
+     6.82
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "express_doc_check|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 1,
     "problems": [],
     "sec": [
-     0.72
+     1.61
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "express_marks|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 0,
     "problems": [],
     "sec": [
-     0.04
+     0.03
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "express_masters|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [
      [
-      1.3,
+      1.11,
       8.1,
-      1.86
+      1.26
      ]
     ],
     "docs": 1,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     32.33
+     26.48
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "express_read|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [
      [
-      60.61,
+      48.11,
       511.1,
-      113.0
+      89.73
      ]
     ],
     "docs": 1,
     "max_reads": 72,
     "problems": [],
     "sec": [
-     186.26
+     149.55
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "multi_pc|biga": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "docnums": 10,
     "docs": 10,
     "problems": []
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-M1.jsonl,~/pearnly-devtools/xt1210/results/final/drv-M2.jsonl,~/pearnly-devtools/xt1210/results/final/mpverify.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-M1.jsonl,~/pearnly-devtools/1220/matrix/drv-M2.jsonl,~/pearnly-devtools/1220/matrix/mpverify.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_masters|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 100,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_masters|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 9,
     "problems": [],
     "sec": [
-     15.96
+     14.64
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_masters|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 9,
     "problems": [],
     "sec": [
-     15.96,
-     7.57
+     14.64,
+     6.04
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_masters|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 9,
     "problems": [],
     "sec": [
-     23.53
+     15.41
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_masters|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_masters|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "operator_readback|biga_read": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 1,
     "problems": [],
     "sec": [
-     0.38
+     0.32
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-RO.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-RO.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 3,
     "ok": 82,
     "skip": 15
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 10,
     "problems": [],
     "sec": [
-     23.36
+     23.65
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 10,
     "max_reads": 10,
     "problems": [],
     "sec": [
-     23.36,
-     28.09,
-     24.84,
-     29.24,
-     23.32,
-     26.22,
-     27.73,
-     24.95,
-     25.33,
-     24.2
+     23.65,
+     36.8,
+     29.67,
+     30.68,
+     31.91,
+     32.23,
+     30.52,
+     28.64,
+     30.46,
+     29.11
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 10,
     "problems": [],
     "sec": [
-     17.38
+     19.07
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -379,91 +379,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/purchase_cash-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/purchase_cash-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_cash|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 3,
     "ok": 82,
     "skip": 15
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 15,
     "problems": [],
     "sec": [
-     40.24
+     35.71
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 15,
     "problems": [],
     "sec": [
-     40.24,
-     31.47
+     35.71,
+     31.04
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 15,
     "problems": [],
     "sec": [
-     36.63
+     36.81
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -521,99 +521,99 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/purchase_new-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/purchase_new-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase_new|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 3,
     "ok": 82,
     "skip": 15
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 13,
     "problems": [],
     "sec": [
-     24.22
+     25.72
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 10,
     "max_reads": 13,
     "problems": [],
     "sec": [
-     24.22,
-     29.96,
-     28.85,
-     27.42,
-     28.38,
-     29.66,
-     26.81,
-     26.41,
-     28.03,
-     28.13
+     25.72,
+     38.04,
+     48.24,
+     31.8,
+     34.38,
+     27.04,
+     33.57,
+     34.21,
+     33.33,
+     31.08
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 13,
     "problems": [],
     "sec": [
-     23.05
+     21.29
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -671,257 +671,257 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/purchase-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/purchase-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "purchase|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt_offsets|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 6,
     "skip": 94
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt_offsets|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     12.02
+     12.94
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt_offsets|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     12.02,
-     11.47
+     12.94,
+     13.13
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt_offsets|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 5,
+    "problems": [],
+    "sec": [
+     12.6
+    ]
+   },
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
+   "pass": true,
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
+  },
+  "receipt_offsets|nlt68": {
+   "at": "2026-12-20T18:02:05Z",
+   "detail": {
+    "fail": 0,
+    "ok": 1,
+    "skip": 0
+   },
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
+   "pass": true,
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
+  },
+  "receipt_offsets|small": {
+   "at": "2026-12-20T17:03:25Z",
+   "detail": {
+    "fail": 0,
+    "ok": 7,
+    "skip": 0
+   },
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
+   "pass": true,
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
+  },
+  "receipt|b62": {
+   "at": "2026-12-20T18:45:54Z",
+   "detail": {
+    "fail": 0,
+    "ok": 6,
+    "skip": 94
+   },
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
+   "pass": true,
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
+  },
+  "receipt|biga_first": {
+   "at": "2026-12-20T15:19:27Z",
+   "detail": {
+    "copy_decode": [],
+    "docs": 1,
+    "max_reads": 26,
     "problems": [],
     "sec": [
      14.26
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
-  },
-  "receipt_offsets|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
-   "detail": {
-    "fail": 0,
-    "ok": 1,
-    "skip": 0
-   },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
-   "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
-  },
-  "receipt_offsets|small": {
-   "at": "2026-12-11T08:21:44Z",
-   "detail": {
-    "fail": 0,
-    "ok": 7,
-    "skip": 0
-   },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
-   "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
-  },
-  "receipt|b62": {
-   "at": "2026-12-11T08:21:44Z",
-   "detail": {
-    "fail": 0,
-    "ok": 6,
-    "skip": 94
-   },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
-   "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
-  },
-  "receipt|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
-   "detail": {
-    "copy_decode": [],
-    "docs": 1,
-    "max_reads": 26,
-    "problems": [],
-    "sec": [
-     13.16
-    ]
-   },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
-   "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 10,
     "max_reads": 26,
     "problems": [],
     "sec": [
-     13.16,
-     14.37,
-     12.47,
-     17.78,
-     13.5,
-     14.24,
-     11.4,
-     14.14,
-     14.37,
-     14.88
+     14.26,
+     16.41,
+     18.01,
+     15.14,
+     17.57,
+     17.53,
+     14.66,
+     17.92,
+     16.97,
+     15.3
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 26,
     "problems": [],
     "sec": [
-     19.2
+     19.06
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "receipt|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 85,
     "skip": 15
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 24,
     "problems": [],
     "sec": [
-     33.35
+     28.45
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 24,
     "problems": [],
     "sec": [
-     33.35,
-     33.93
+     28.45,
+     31.31
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 24,
     "problems": [],
     "sec": [
-     56.19
+     30.46
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -979,91 +979,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/refund_cross_year-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/refund_cross_year-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund_cross_year|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 5,
     "skip": 95
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 33,
     "problems": [],
     "sec": [
-     44.85
+     40.03
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 33,
     "problems": [],
     "sec": [
-     44.85,
-     46.5
+     40.03,
+     28.04
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 33,
     "problems": [],
     "sec": [
-     91.95
+     45.49
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -1074,102 +1074,102 @@
      "T9SINCER"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/refund-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/refund-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "refund|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "repair_check|biga_background": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
-    "docs_with_repair_reads": 20,
-    "max_reads": 2,
+    "docs_with_repair_reads": 30,
+    "max_reads": 3,
     "problems": []
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl,~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 92,
     "skip": 8
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     35.0
+     31.67
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     35.0,
-     15.34
+     31.67,
+     15.41
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     32.73
+     37.35
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -1227,99 +1227,99 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/sales_new-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/sales_new-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_new|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 95,
     "skip": 5
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     43.49
+     39.61
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 10,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     43.49,
-     19.26,
-     20.92,
-     17.47,
-     22.04,
-     19.6,
-     18.88,
-     21.2,
-     18.22,
-     21.76
+     39.61,
+     20.82,
+     17.05,
+     16.93,
+     15.76,
+     18.04,
+     17.79,
+     21.8,
+     17.85,
+     16.44
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     41.9
+     42.19
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -1377,99 +1377,99 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/sales_pos-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/sales_pos-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales_pos|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 95,
     "skip": 5
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 15,
     "problems": [],
     "sec": [
-     29.07
+     28.11
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 10,
     "max_reads": 15,
     "problems": [],
     "sec": [
-     29.07,
-     35.11,
-     34.29,
-     30.31,
-     41.06,
-     42.28,
-     36.52,
-     35.71,
-     36.88,
-     37.0
+     28.11,
+     29.84,
+     32.73,
+     33.64,
+     37.11,
+     37.05,
+     32.2,
+     38.53,
+     36.26,
+     34.12
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 25,
     "problems": [],
     "sec": [
-     37.18
+     37.21
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -1527,91 +1527,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/sales-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/sales-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "sales|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 80,
     "skip": 20
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 14,
     "problems": [],
     "sec": [
-     20.18
+     16.86
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 14,
     "problems": [],
     "sec": [
-     20.18,
-     25.83
+     16.86,
+     21.81
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 14,
     "problems": [],
     "sec": [
-     18.64
+     17.63
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -1667,91 +1667,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/stock_adjust-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/stock_adjust-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_adjust|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 5,
     "ok": 80,
     "skip": 15
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 8,
     "problems": [],
     "sec": [
-     13.28
+     12.42
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 8,
     "problems": [],
     "sec": [
-     13.28,
-     22.21
+     12.42,
+     17.31
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 8,
     "problems": [],
     "sec": [
-     13.9
+     18.44
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [
      "T7TUCL20",
@@ -1810,99 +1810,99 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/stock_count-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/stock_count-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_count|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 61,
     "skip": 39
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 10,
     "problems": [],
     "sec": [
-     14.97
+     15.22
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 10,
     "max_reads": 10,
     "problems": [],
     "sec": [
-     14.97,
-     21.27,
-     24.22,
-     22.2,
-     21.05,
-     20.81,
-     25.2,
-     20.54,
-     22.03,
-     20.05
+     15.22,
+     21.39,
+     19.09,
+     19.83,
+     21.11,
+     19.33,
+     19.41,
+     20.28,
+     19.43,
+     19.42
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 10,
     "problems": [],
     "sec": [
-     16.8
+     14.96
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -1946,91 +1946,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/stock_issue-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/stock_issue-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_issue|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 64,
     "skip": 36
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     9.89
+     8.84
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     9.89,
-     10.03
+     8.84,
+     8.49
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     13.02
+     12.7
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -2074,91 +2074,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/stock_transfer_void-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/stock_transfer_void-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer_void|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 64,
     "skip": 36
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 8,
     "problems": [],
     "sec": [
-     19.53
+     15.72
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 8,
     "problems": [],
     "sec": [
-     19.53,
-     16.83
+     15.72,
+     15.99
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 8,
     "problems": [],
     "sec": [
-     16.16
+     17.11
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -2202,91 +2202,91 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/stock_transfer-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/stock_transfer-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_transfer|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|b62": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": 0,
     "ok": 80,
     "skip": 20
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-b62a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62b.log,~/pearnly-devtools/xt1210/results/final/reg/summary-b62c.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-b62a.log,~/pearnly-devtools/1220/matrix/reg/summary-b62b.log,~/pearnly-devtools/1220/matrix/reg/summary-b62c.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|biga_first": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     9.43
+     9.18
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|biga_run": {
-   "at": "2026-12-11T08:21:45Z",
+   "at": "2026-12-20T15:19:27Z",
    "detail": {
     "copy_decode": [],
     "docs": 2,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     9.43,
-     12.59
+     9.18,
+     8.7
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-B10.jsonl,~/pearnly-devtools/xt1210/results/final/drv-B2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-B10.jsonl,~/pearnly-devtools/1220/matrix/drv-B2f.jsonl,~/pearnly-devtools/1220/matrix/drv-B2c.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|biga_upgrade": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T13:33:55Z",
    "detail": {
     "copy_decode": [],
     "docs": 1,
     "max_reads": 5,
     "problems": [],
     "sec": [
-     12.49
+     9.06
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/drv-U2.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/drv-U2.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|multi_wh": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:45:54Z",
    "detail": {
     "fail": [],
     "ok": [
@@ -2342,31 +2342,31 @@
      "T9WNF"
     ]
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/stock_void-books62.jsonl",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/stock_void-books62.jsonl",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|nlt68": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T18:02:05Z",
    "detail": {
     "fail": 0,
     "ok": 1,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-nl68a.log,~/pearnly-devtools/xt1210/results/final/reg/summary-nl68b.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-nl68a.log,~/pearnly-devtools/1220/matrix/reg/summary-nl68b.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   },
   "stock_void|small": {
-   "at": "2026-12-11T08:21:44Z",
+   "at": "2026-12-20T17:03:25Z",
    "detail": {
     "fail": 0,
     "ok": 7,
     "skip": 0
    },
-   "evidence": "~/pearnly-devtools/xt1210/results/final/reg/summary-small.log",
+   "evidence": "~/pearnly-devtools/1220/matrix/reg/summary-small.log",
    "pass": true,
-   "tree": "d25280012f8cdba32f8a89416675189acbb76078"
+   "tree": "ea80d4a330dda84ee36e7ff5b5a52a33505b6cb8"
   }
  }
 }
