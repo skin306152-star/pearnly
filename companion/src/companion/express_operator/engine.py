@@ -115,8 +115,14 @@ class DialogHeld(NeedHuman):
         self.dialog = dict(dialog)
 
 
-# 单据窗口标题里的单种：Express 开着单据窗口时前台标题带「[XX - 单据名]」
-_FORM_TITLE = re.compile(r"\[\s*([A-Z]{2,3})\s+-\s")
+# Express 主窗口标题带着当前激活的单据（MDI 子）窗口的标题，两种布局都有真机实录：
+#   子窗口最大化：「Express Accounting - IV - ขายเงินเชื่อ<补空格> - [IV - ขายเงินเชื่อ<补空格>]」（11 月试点实录）
+#   子窗口没最大化：「Express Accounting - IV - ขายเงินเชื่อ-STOCK-CP-IV」（12-20 测试机 1 NLTTEST，没有方括号）
+#   没开子窗口：「Express Accounting」
+# 单种 = 「[」或「Express Accounting - 」之后、跟着「 - 」的两三个大写字母。弹框的标题不带这两种前缀，不算
+_FORM_TITLE = re.compile(r"(?:\[|^\s*Express Accounting\s+-\s+)\s*([A-Z]{2,3})\s+-\s")
+# 开着子窗口（单据窗口或别的窗口，例「Express Accounting - พิมพ์รายงาน - [พิมพ์รายงาน]」）：两种布局同上
+_CHILD_OPEN = re.compile(r"\[|^\s*Express Accounting\s+-\s+\S")
 
 
 class MenuChoice(NeedHuman):
@@ -996,9 +1002,10 @@ class Engine:
         self.form_open, self._form_choice = doc_type, choice
 
     def _close_forms(self, fg: str) -> None:
-        """关掉开着的单据窗口（前台标题带「[单据名]」的），最多 6 个；关时弹 1312（未存）框点确定。"""
+        """关掉开着的子窗口（``_CHILD_OPEN``：子窗口最大化与没最大化两种标题都认），最多 6 个；关时弹 1312（未存）框点确定。
+        前台是弹框（标题不是主窗口那两种）时不关。"""
         for _ in range(6):
-            if "[" not in fg:
+            if not _CHILD_OPEN.search(str(fg or "")):
                 break
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
             if any("1312" in w.get("title", "") for w in self.windows):
@@ -1007,7 +1014,7 @@ class Engine:
 
     @staticmethod
     def _other_form(form: Form, title: str) -> bool:
-        """前台开着的是别的单种的单据窗口（标题「[XX - …]」的单种不是这一种）。"""
+        """前台开着的是别的单种的单据窗口（标题里的单种 ``_FORM_TITLE`` 不是这一种）。认不出单种的标题回 False（照旧往下走）。"""
         found = _FORM_TITLE.search(str(title or ""))
         return bool(found) and found.group(1) != form.doc_type and not Engine._is_form(form, title)
 

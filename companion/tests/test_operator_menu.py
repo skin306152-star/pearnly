@@ -441,14 +441,43 @@ def iv(doc_id="S-IV-1", **hint):
     return Draft(doc_id, "IV", "2026-10-22", "5001", [Line("501780", "3", "180.00")], **hint)
 
 
-def test_a_remembered_choice_that_opens_another_kind_of_form_is_closed_and_asked_again_without_ai(tmp_path):
+# 真机实录的主窗口标题（``engine._FORM_TITLE`` 注释里的两种布局）
+PAD = " " * 18
+TITLE_MAX = f"Express Accounting - IV - ขายเงินเชื่อ{PAD} - [IV - ขายเงินเชื่อ{PAD}]"  # 子窗口最大化（11 月试点）
+TITLE_NORMAL = f"Express Accounting - IV - {CP_IV}"  # 子窗口没最大化（12-20 测试机 1）
+TITLE_WRONG = f"Express Accounting - IO - {OTHER_IO}"
+
+
+@pytest.mark.parametrize("title, other, child", [
+    (TITLE_MAX, False, True), (TITLE_NORMAL, False, True),
+    (TITLE_WRONG, True, True), (f"{TITLE_WRONG} - [IO - {OTHER_IO}]", True, True),
+    ("Express Accounting", False, False),  # 没开子窗口
+    ("Express Accounting - พิมพ์รายงาน - [พิมพ์รายงาน]", False, True),  # 别的子窗口：认不出单种，不算开错
+    ("Express Accounting - รายละเอียดสินค้า", False, True),
+    ("IO - ขายเงินเชื่อ", False, False),  # 弹框 / 别的程序的标题：不是主窗口那两种，不算、不关
+    ("Express", False, False), ("", False, False),
+])
+def test_the_kind_of_form_and_an_open_child_are_read_from_both_title_layouts(title, other, child):
+    from companion.express_operator.engine import _CHILD_OPEN
+
+    assert Engine._other_form(RECIPE.form("IV"), title) is other
+    assert bool(_CHILD_OPEN.search(title)) is child
+    assert Engine._is_form(RECIPE.form("IV"), title) is (title in (TITLE_MAX, TITLE_NORMAL))
+
+
+@pytest.mark.parametrize("maximized", [True, False])
+def test_a_remembered_choice_that_opens_another_kind_of_form_is_closed_and_asked_again_without_ai(tmp_path, maximized):
+    """12-20 真机：子窗口没最大化时主窗口标题不带方括号（「Express Accounting - IO - …」），原来认不出开错、交了 AI。"""
     site = Scripted([])
     FORMS.update({60011: "IV", 60012: "IV"})
     try:
         engine, sim = engine_for(tmp_path, nlt_menu(), transport=site, titles=NLT_TITLES)
+        sim.maximized = maximized
+        rows = {table: len(sim.book.get(table, [])) for table in ("ARTRN", "STCRD")}
         rec = engine.run(iv(form_choice=OTHER_IO))
-        # 开错了：关掉、不交 AI、只停这一张，候选里没有开错的那项（站点据此当没记住、重问）
+        # 开错了：关掉、不交 AI、只停这一张，候选里没有开错的那项（站点据此当没记住、重问）；没建单、没取号
         assert rec["outcome"] == "need_human" and rec["reason"] == "menu_choice"
+        assert {table: len(sim.book.get(table, [])) for table in rows} == rows
         assert rec["menu_options"] == [CP_IV]
         assert site.calls == [] and sim.menu_sent == [60012] and sim.form is None
         assert any(e["kind"] == "menu_wrong_form" for e in rec["events"])
@@ -458,6 +487,37 @@ def test_a_remembered_choice_that_opens_another_kind_of_form_is_closed_and_asked
         # 用户重答后带新的选择再交：录成
         rec = engine.run(iv("S-IV-3", form_choice=CP_IV))
         assert rec["outcome"] == "saved" and sim.menu_sent[-1] == 60011
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
+@pytest.mark.parametrize("maximized", [True, False])
+def test_a_choice_that_opens_the_right_form_is_kept_in_both_layouts(tmp_path, maximized):
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=Scripted([]), titles=NLT_TITLES)
+        sim.maximized = maximized
+        rec = engine.run(iv(form_choice=CP_IV))
+        assert rec["outcome"] == "saved" and sim.menu_sent == [60011]
+        assert not any(e["kind"] == "menu_wrong_form" for e in rec["events"])
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
+@pytest.mark.parametrize("maximized", [True, False])
+def test_a_window_whose_kind_cannot_be_read_is_not_closed_as_wrong(tmp_path, maximized):
+    """标题里认不出单种（没有「XX - 」）：不按开错处理、不关它，照旧交 AI 接手。"""
+    site = Scripted([])
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=site, titles={60011: CP_IV, 60012: OTHER_IO})
+        sim.maximized = maximized
+        rec = engine.run(iv(form_choice=OTHER_IO))
+        assert rec["outcome"] == "need_human" and rec["reason"] != "menu_choice"
+        assert not any(e["kind"] == "menu_wrong_form" for e in rec["events"])
+        assert site.calls and sim.menu_sent == [60012]
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)

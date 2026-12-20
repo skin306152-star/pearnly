@@ -148,6 +148,8 @@ class FakeExpress:
         self.menus, self.menu_forms, self.menu_titles = menus, dict(menu_forms or {}), dict(menu_titles or {})
         self.menu_sent: List[int] = []  # 按真菜单发出的命令号
         self.form_name = ""  # 窗口里的单据名（空 = 配方标题）
+        # 单据窗口最大化时主窗口标题「Express Accounting - X - [X]」；没最大化时「Express Accounting - X」（12-20 测试机 1）
+        self.maximized = True
         self.form: Optional[str] = None
         self.editing = False
         self.head: Dict[str, str] = {}
@@ -199,7 +201,7 @@ class FakeExpress:
             return self.dialogs[-1]["title"]
         if self.form and not self.form_delay:
             name = self.form_name or self.data["forms"][self.form]["title"]
-            return f"Express Accounting - {name} - [{name}]"
+            return f"Express Accounting - {name} - [{name}]" if self.maximized else f"Express Accounting - {name}"
         return "Express Accounting"
 
     def dialog(self, name: str, title: str, text: str, buttons=("ตกลง",), after=None) -> None:
