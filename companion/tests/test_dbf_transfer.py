@@ -17,7 +17,7 @@ import pytest
 
 from account_rules_fixture import seed
 from companion import dbf_schema as S
-from companion import dbf_transfer, dbf_void, payload_contract, stock_guard
+from companion import account_rules, dbf_transfer, dbf_void, payload_contract, stock_guard
 from test_dbf_stock import book  # noqa: F401
 from test_stock_location import _live, _rows, _state, _stloc, acct  # noqa: F401
 
@@ -364,3 +364,15 @@ def test_voiding_a_transfer_into_an_empty_warehouse_leaves_it_empty(rl_book, met
     for loc in ("01", "02"):
         place = _stloc(rl_book, "ICE01", loc)
         assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"]) == ("B/F", 0.0, 0.0), loc
+
+
+@pytest.mark.parametrize("given, default, written", [("01", "", "01"), ("01", "02", "01"), ("", "02", "02"), ("", "", ""),
+                                                     (account_rules.NO_DEPARTMENT, "02", "")])
+def test_the_department_goes_on_the_header_and_both_lines(book, given, default, written):
+    """12-22：原来整个丢掉；手头账套 301 张调拨 239 张有部门，单头与明细一致。没给的照 RL 单据簿默认，「不记部门」明确留空。"""
+    seed(book, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": "", "DEPCOD": default}])
+    res = _write(book, _transfer([_line("ICE01", 2)]), depcod=given)
+    assert res.ok, res.error
+    assert _rows(book, "STTRN", DOCNUM=res.docnum)[0]["DEPCOD"].strip() == written
+    assert [row["DEPCOD"].strip() for row in _rows(book, "STCRD", DOCNUM=res.docnum)] == [written, written]
+    assert payload_contract.TRANSFER_DEPARTMENT_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS

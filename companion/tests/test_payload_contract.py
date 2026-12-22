@@ -18,7 +18,16 @@ def test_missing_version_defaults_to_v1_supported():
 
 
 def test_future_version_rejected():
-    assert check_payload_version({"payload_version": 29}) == ERR_PAYLOAD_VERSION
+    assert check_payload_version({"payload_version": 30}) == ERR_PAYLOAD_VERSION
+
+
+def test_a_desktop_that_takes_a_transfer_department_also_prices_pack_lines():
+    # 电脑只报一个最高号：报 29（调拨带部门）就会收到 28 才写得对的行，所以两个号必须同在一个包里
+    from src.companion import payload_contract as C
+
+    assert C.TRANSFER_DEPARTMENT_PAYLOAD_VERSION > C.PACK_LINES_PAYLOAD_VERSION
+    if C.TRANSFER_DEPARTMENT_PAYLOAD_VERSION in SUPPORTED_PAYLOAD_VERSIONS:
+        assert C.PACK_LINES_PAYLOAD_VERSION in SUPPORTED_PAYLOAD_VERSIONS
 
 
 def test_supported_set_is_v1_to_v12_today():
@@ -47,9 +56,10 @@ def test_supported_set_is_v1_to_v12_today():
     # v25(2026-12-17):库存单新建存货行 `negallow`(允许负库存 空 / Y / N,dbf_stock 建档照写)
     # v26(2026-12-18,25 归允许负库存):销售服务行 `item_choice`(code / name / new:人选的已有物料按码写、同名那件找不到停、人选新建才建,dbf_detail.chosen_service_item)
     # v27(2026-12-22):代录单带到期日 `due_date_be`(直写带它照旧 21)
-    assert SUPPORTED_PAYLOAD_VERSIONS == frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28})
+    assert SUPPORTED_PAYLOAD_VERSIONS == frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29})
     assert check_payload_version({"payload_version": 25}) is None
     assert check_payload_version({"payload_version": 26}) is None
+    assert check_payload_version({"payload_version": 29}) is None  # 调拨带部门（12-22）
     assert check_payload_version({"payload_version": 21}) is None  # 11-12 引导录入
     assert check_payload_version({"payload_version": 22}) is None
     assert check_payload_version({"payload_version": 16}) is None

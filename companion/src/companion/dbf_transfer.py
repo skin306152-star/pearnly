@@ -92,18 +92,20 @@ def validate(payload: Dict[str, Any]) -> Optional[str]:
 
 
 def book_row(account_dir) -> Optional[Dict[str, str]]:
-    """ISRUN 里 RL 那一行（DOCTYP RL、PREFIX RL）：``{prefix, jnltyp}``；没有或有几行不同 → None。"""
+    """ISRUN 里 RL 那一行（DOCTYP RL、PREFIX RL）：``{prefix, jnltyp, depcod}``；没有或有几行不同 → None。"""
     table = account_rules._open(account_dir, "ISRUN")
     if table is None:
         return None
     try:
-        found = {account_rules._gv(r, "JNLTYP") for r in S.live_rows(table)
-                 if account_rules._gv(r, "DOCTYP") == TRANSFER and account_rules._gv(r, "PREFIX") == TRANSFER}
+        rows = [r for r in S.live_rows(table)
+                if account_rules._gv(r, "DOCTYP") == TRANSFER and account_rules._gv(r, "PREFIX") == TRANSFER]
+        found = {account_rules._gv(r, "JNLTYP") for r in rows}
+        depcod = account_rules._gv(rows[0], "DEPCOD") if rows else ""
     finally:
         table.close()
     if len(found) != 1:
         return None
-    return {"prefix": TRANSFER, "jnltyp": found.pop() or ""}
+    return {"prefix": TRANSFER, "jnltyp": found.pop() or "", "depcod": depcod}
 
 
 @S.entry("write_transfer", write=True)   # 写单入口（ADR-029）：整张单同一份大表只读一次，写盘时清空
@@ -112,6 +114,7 @@ def write_transfer(
     account_dir: str | Path,
     *,
     userid: str = S.PEARNLY_USERID,
+    depcod: str = "",
     selected_dir: str = "",
     expected_company: str = "",
     today: Optional[_dt.date] = None,
@@ -140,6 +143,7 @@ def write_transfer(
     book = book_row(account_dir)
     if book is None:
         return DbfWriteResult(False, error_code=ERR_BOOK, error="no single RL book (DOCTYP RL) in ISRUN")
+    depcod = account_rules.department(depcod, book["depcod"])  # 单头与两行明细同一个部门，没给的照单据簿默认（12-22，原来整个丢掉）
     source, target = str(payload["loccod"]).strip(), str(payload["to_loccod"]).strip()
     known = stock_location.warehouses(account_dir)
     missing = sorted(code for code in (source, target) if code not in known)
@@ -184,7 +188,7 @@ def write_transfer(
             docnum, following = native_docnum(account_dir, TRANSFER, TRANSFER)  # 原生流水号（用户 11-18 定 D5）
             chain_out: dict = {}
             docnum, lines, moves = _write(account_dir, docdate_be, docdat, remark, items, found, source, target,
-                                          userid=userid, today=today, docnum=docnum, chain_out=chain_out, rec=rec)
+                                          userid=userid, depcod=depcod, today=today, docnum=docnum, chain_out=chain_out, rec=rec)
             set_running(account_dir, TRANSFER, TRANSFER, following, rec)
             try:
                 expected, notes = stock_location.apply(account_dir, moves, rec=rec)
@@ -206,7 +210,7 @@ def write_transfer(
     def verify(applied) -> None:
         clock.lap("write")
         _verify_created(account_dir, created)
-        _verify(account_dir, docnum, found, source, target)
+        _verify(account_dir, docnum, found, source, target, depcod)
         check_remarks(account_dir, docnum, remarks)
         try:
             stock_location.verify(account_dir, expected)
@@ -226,7 +230,7 @@ def write_transfer(
     return DbfWriteResult(True, docnum=docnum, line_modes=lines, notes={**(notes or {}), **checked} or None)
 
 
-def _write(account_dir, docdate_be, docdat, remark, items, found, source, target, *, userid, today, docnum="", chain_out=None,
+def _write(account_dir, docdate_be, docdat, remark, items, found, source, target, *, userid, today, depcod="", docnum="", chain_out=None,
            rec: W.Recorder):
     """单头 + 成对明细 → (单号, 逐行结果, 各仓结存变动)。``chain_out``：分仓计价账套写后两个仓的批次链（``stock_chain``）。"""
     if not docnum:
@@ -298,7 +302,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                                               (S.STCRD_POSOPR_TRANSFER_IN, target, source, 1)):
                 row = account_rules.localize_stcrd(account_dir, {
                     "STKCOD": stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(seq), "DOCDAT": docdat,
-                    "POSOPR": posopr, "PEOPLE": other, "TRNQTY": float(units.qty), "TFACTOR": 1.0,
+                    "POSOPR": posopr, "PEOPLE": other, "DEPCOD": depcod, "TRNQTY": float(units.qty), "TFACTOR": 1.0,
                     "UNITPR": 0.0, "TRNVAL": 0.0, "XTRNQTY": float(units.base_qty),
                     "MREMBAL": float(_dec(match["mrembal"])), "MREMVAL": float(_dec(match["mremval"])),
                     "STKDES": remark or _fit(str(item.get("name") or ""), 50), "REIMBURSE": "\x00",
@@ -350,15 +354,15 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
     try:
         rec.append("STTRN", _filtered(head, {
-            "DOCNUM": docnum, "DOCDAT": docdat, "POSOPR": S.STCRD_POSOPR_TRANSFER_OUT, "PEOPLE": target, "REMARK": remark,
+            "DOCNUM": docnum, "DOCDAT": docdat, "POSOPR": S.STCRD_POSOPR_TRANSFER_OUT, "PEOPLE": target, "DEPCOD": depcod, "REMARK": remark,
             "LOCCOD": source, "TRNVAL": float(total), "NXTSEQ": str(len(items)), "DOCSTAT": "N", "USERID": userid, "CHGDAT": today}))
     finally:
         head.close()
     return docnum, lines, moves
 
 
-def _verify(account_dir, docnum: str, found, source: str, target: str) -> None:
-    """读回：单头一行（调出 / 调入仓对）；每个行号恰好一对（调出 4 在调出仓、调入 3 在调入仓、同一件品、同数量）；没有凭证。"""
+def _verify(account_dir, docnum: str, found, source: str, target: str, depcod: str = "") -> None:
+    """读回：单头一行（调出 / 调入仓、部门对）；每行明细的部门同单头；每个行号恰好一对（调出 4 在调出仓、调入 3 在调入仓、同一件品、同数量）；没有凭证。"""
     def fail(what, table):
         raise _WriteError(f"stock transfer {docnum}: {what}", ERR_VERIFY,
                           {"kind": "readback_verify", "table": table, "docnum": docnum})
@@ -368,6 +372,8 @@ def _verify(account_dir, docnum: str, found, source: str, target: str) -> None:
         heads = [r for r in stock_location.rows_where(account_dir, head, "STTRN", "DOCNUM", {docnum}) if (r.DOCNUM or "").strip() == docnum]
         if len(heads) != 1 or (heads[0].LOCCOD or "").strip() != source or (heads[0].PEOPLE or "").strip() != target:
             fail(f"{len(heads)} header rows or wrong locations", "STTRN")
+        if account_rules._gv(heads[0], "DEPCOD") != depcod:
+            fail(f"department {account_rules._gv(heads[0], 'DEPCOD')!r}, expected {depcod!r}", "STTRN")
     finally:
         head.close()
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
@@ -375,6 +381,8 @@ def _verify(account_dir, docnum: str, found, source: str, target: str) -> None:
         pairs: Dict[str, list] = {}
         for r in stock_location.rows_where(account_dir, table, "STCRD", "DOCNUM", {docnum}):
             if (r.DOCNUM or "").strip() == docnum:
+                if account_rules._gv(r, "DEPCOD") != depcod:
+                    fail(f"detail department {account_rules._gv(r, 'DEPCOD')!r}, expected {depcod!r}", "STCRD")
                 pairs.setdefault(str(r.SEQNUM or "").strip(), []).append(
                     ((r.POSOPR or "").strip(), (r.LOCCOD or "").strip(), (r.STKCOD or "").strip(), _dec(r.XTRNQTY)))
     finally:
