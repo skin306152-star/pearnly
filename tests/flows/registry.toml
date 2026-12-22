@@ -4846,6 +4846,39 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.item-warehouse"
+title = "Cowork 版 CC 引导：点了物料，同一张卡当场补出仓库题（多仓、不推荐），改记费用就收回，提交后没有第二轮（12-22）"
+module = "scripts/flows/cowork_cc_guide_item_warehouse.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/choices.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
+]
+
+[[flow]]
+id = "cowork.line.face-stop"
+title = "Cowork LINE 借项通知单：出卡就写原因、没有「保存」、不问题；编辑页显示借项通知单，只改别的仍停，改成税务发票保存即解除（12-22）"
+module = "scripts/flows/cowork_line_face_stop.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/face_stop.py",
+  "apps/pearnly_core/pearnly_core/express_rules/contracts/history.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/cards.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
+]
+
+[[flow]]
 id = "cowork.cc.guide.direction-peek"
 title = "Cowork 版 CC 引导：判不出方向的票先问方向（源题），点了方向同一张卡当场补出依赖题、改选重算，不提交不换卡；作答后到复核（车 2 开始前一次判全，12-18）"
 module = "scripts/flows/cowork_cc_guide_direction_peek.py"

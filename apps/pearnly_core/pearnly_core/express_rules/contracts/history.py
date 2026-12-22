@@ -18,6 +18,7 @@ import math
 import re
 
 from pearnly_core.express_rules.contracts.push import normalize_posting_kind
+from pearnly_core.tax_documents import codes
 
 
 SOURCES = frozenset({"manual", "cowork_line"})
@@ -131,9 +132,12 @@ def prepare_pages(pages, *, anchor_year: int | None = None, recognized: bool = F
 	``previous`` is the stored pages of a review edit: a page whose printed date is
 	the same as stored keeps the ingest rule. The review page edits one page only, so
 	an unreadable date on another page used to block every save of the record
-	(2026-09-29: a second page printed "28-Sep-26"). A page whose document type a
-	person changed drops the kind the recognition gave (``doc_kind``): a document
-	misread as a debit note stayed blocked whatever type was picked (2026-12-22).
+	(2026-09-29: a second page printed "28-Sep-26").
+
+	``document_type_manual`` is the type a person picked (a type code or
+	``debit_note``): it decides, over what the recognition said, whether the document
+	is a credit or debit note (`push.doc_sanity.note_kind`, 2026-12-22). The stored
+	type code follows it; a debit note keeps the full tax invoice code.
 	"""
 	if not isinstance(pages, list):
 		raise HistoryContractError("history.pages_invalid")
@@ -147,10 +151,13 @@ def prepare_pages(pages, *, anchor_year: int | None = None, recognized: bool = F
 			continue
 		if not isinstance(fields, dict):
 			raise HistoryContractError("history.fields_invalid")
-		was = stored[index].get("fields") if index < len(stored) and isinstance(stored[index], dict) else None
-		if (isinstance(was, dict) and fields.get("doc_kind") and fields["doc_kind"] == was.get("doc_kind")
-				and fields.get("document_type") != was.get("document_type")):
-			fields["doc_kind"] = ""
+		if "document_type_manual" in fields:
+			picked = str(fields["document_type_manual"] or "").strip()
+			if picked in codes.DOCUMENT_TYPES or picked == codes.DEBIT_NOTE:
+				fields["document_type_manual"] = picked
+				fields["document_type"] = codes.TAX_INVOICE if picked == codes.DEBIT_NOTE else picked
+			else:
+				del fields["document_type_manual"]
 		printed = fields.get("date_raw")
 		if not str(printed or "").strip():
 			iso = _ISO_DATE.match(str(fields.get("date") or ""))

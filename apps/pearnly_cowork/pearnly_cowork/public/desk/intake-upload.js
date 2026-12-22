@@ -90,7 +90,9 @@
 	// 票种码表与名称照共用层 `pearnly_core.tax_documents.codes`（ADR-0012，ERP 卡片同一份）。
 	const DOCUMENT_TYPES = [["tax_invoice", "Tax Invoice"], ["simplified_tax_invoice", "Abbreviated Tax Invoice"],
 		["receipt", "Receipt"], ["credit_note", "Credit Note"], ["payment_evidence", "Payment Evidence"],
-		["order_evidence", "Order Evidence"], ["other", "Other"]];
+		["order_evidence", "Order Evidence"], ["other", "Other"],
+		// 借项通知单不是票种码（存的仍是完整税票，服务端换算）：判成它时照它显示，人能看见、能改（12-22）
+		["debit_note", "Debit Note"]];
 	// 空着要提醒的（旧版 `warnFields`）：单据号、价税合计、对方税号；销项的简易税票 / 收据可以没有买方税号。
 	const ANONYMOUS_BUYER = new Set(["simplified_tax_invoice", "receipt"]);
 	// 明细四列照旧版（名称 / 数量 / 单价 / 金额，键是 `price` / `subtotal`），能改、不能增删行；
@@ -585,6 +587,11 @@
 				if (String(value) === String(shown[field] ?? "")) continue;
 				if (value === "") delete target[keys[field]];
 				else target[keys[field]] = value;
+				// 单据类型是人定的：另记一笔，识别判的借项 / 贷项不再作数（显示的就是判出来的，改掉它是一次明确的动作）
+				if (field === "document_type") {
+					if (value === "") delete target.document_type_manual;
+					else target.document_type_manual = value;
+				}
 			}
 			// 明细：原有的行只写改过的格子；新加的行写填了的格子；删掉的行去掉。一行都没动就不碰 `items`。
 			const original_items = Array.isArray(target.items) ? target.items : [];
@@ -643,6 +650,7 @@
 			const keys = FIELD_KEYS(direction);
 			const values = {};
 			for (const field of EDITABLE) values[field] = fields[keys[field]] ?? "";
+			values.document_type = fields.document_type_manual || current?.note_kind || fields.document_type || "";
 			// 票面日期没有时显示公历日期（旧版同）；识别没给出方向 / 付款 / 过账类型时退回弹窗那一组。
 			values.date_raw = fields.date_raw || fields.date || current?.invoice_date || "";
 			values.direction = direction;

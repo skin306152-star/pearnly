@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.account import line_login
+from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.tax_documents import codes as tax_codes, unsure
 
 COLORS = {"purchase": "#16873E", "sales": "#B11B50"}
@@ -134,7 +135,8 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
     accent = COLORS.get(direction, COLORS["purchase"])
     head = _("intake.dir.sales") if direction == "sales" else _("intake.dir.purchase")
     items = fields.get("items") or []
-    kind = fields.get("document_type")
+    kind = doc_sanity.shown_type(fields)  # 判成借项 / 贷项的照判出来的写，和卡底原因、编辑页对得上（12-22）
+    kinds = {**tax_codes.LABELS, **tax_codes.NOTE_LABELS}
     # 这张单上人定的 > 出卡前答过的 / 这家记住的（``pending["payment"]``，`line.ask._final`；记在账套里、不在票面上，12-22）> 票面写的
     payment = fields.get("posting_payment_manual") or pending.get("payment") or fields.get("payment_method")
     party = "buyer" if direction == "sales" else "seller"
@@ -149,7 +151,7 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
         _kv(_("Document no."), fields.get("invoice_number"), unsure_row="doc_no" in flagged),
         _kv(_("Date"), _be_date(fields.get("date"), fields.get("date_raw")), unsure_row="date" in flagged),
         # 票种按全平台共用码表写（ADR-0012，与 ERP 卡片同一份名称）。
-        _kv(_("Document type"), _(tax_codes.LABELS[kind]) if kind in tax_codes.LABELS else "-"),
+        _kv(_("Document type"), _(kinds[kind]) if kind in kinds else "-"),
         # 进项只列卖方（供应商），销项只列买方（客户）：本方不在卡上（ERP 同一口径）。
         *(_party_rows("Seller", fields, "seller", flagged) if direction != "sales"
           else _party_rows("Buyer", fields, "buyer", flagged)),

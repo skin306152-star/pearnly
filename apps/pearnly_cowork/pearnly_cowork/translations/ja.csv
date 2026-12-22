@@ -595,6 +595,7 @@ Day/Month/Year,日/月/年
 Days,日数
 Days later,日後
 Debit,借方
+Debit Note,追加請求伝票
 Debit notes need a person to post them in Express,追加請求伝票は Express で手動で処理してください
 Debit notes need a person to post them in MR.ERP,追加請求伝票は MR.ERP で手動で処理してください
 Decide once ({0}),一度だけ決める（{0}）

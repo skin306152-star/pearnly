@@ -56,3 +56,8 @@ LABELS = {
     ORDER_EVIDENCE: "Order Evidence",
     OTHER: "Other",
 }
+
+# 增项通知单（ม.86/9 ใบเพิ่มหนี้）不是票种码：存的票种仍是完整税票（管进项抵扣与税务草稿），写账另判、停下交人
+# （`express_rules.push.doc_sanity.note_kind`）。判出来的种类要让人看得到、改得了，名称在这里（12-22）。
+DEBIT_NOTE = "debit_note"
+NOTE_LABELS = {CREDIT_NOTE: LABELS[CREDIT_NOTE], DEBIT_NOTE: "Debit Note"}
