@@ -609,6 +609,9 @@ for _doctype in ("ERP Sale", "ERP Shift"):
     has_permission[_doctype] = "pearnly_erp_portal.cashier.access.record_permission"
     permission_query_conditions[_doctype] = "pearnly_erp_portal.cashier.access.record_query"
 has_permission["ERP POS Terminal"] = "pearnly_erp_portal.cashier.access.terminal_permission"
+# 还没建成单据的收单记录：原生接口与对应单据同一口径（只看自己的看自己交的）
+has_permission["ERP LINE Intake"] = "pearnly_erp_portal.integrations.access.record_permission"
+permission_query_conditions["ERP LINE Intake"] = "pearnly_erp_portal.integrations.access.record_query"
 # 收款记录：原生只读（收款员看自己的、能看收款的看本公司的；写只走 `collection.service`），凭证私有文件跟它判
 has_permission["ERP Collection"] = "pearnly_erp_portal.collection.access.record_permission"
 permission_query_conditions["ERP Collection"] = "pearnly_erp_portal.collection.access.record_query"

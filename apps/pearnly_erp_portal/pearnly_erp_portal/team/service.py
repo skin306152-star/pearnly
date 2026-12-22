@@ -79,6 +79,9 @@ def role_catalog() -> list[dict]:
     if rules.LINE_ROLE in allowed:
         catalog.append({"name": rules.LINE_ROLE, "label": "LINE",
                         "group": _(groups.get("user", "User Settings")), "grantable": rules.LINE_ROLE in mine})
+    if rules.ALL_RECORDS_ROLE in allowed:  # 看全部记录（用户 12-15，与 Cowork 同一项、同一处）
+        catalog.append({"name": rules.ALL_RECORDS_ROLE, "label": _("team.allRecords"),
+                        "group": _(groups.get("user", "User Settings")), "grantable": rules.ALL_RECORDS_ROLE in mine})
     # 收款员（11-11）：不是侧栏页，只录收款（LINE / CC）；勾选归在「销售」组
     if rules.COLLECTOR_ROLE in allowed:
         catalog.append({"name": rules.COLLECTOR_ROLE, "label": _(ROLE_KEYS[rules.COLLECTOR_ROLE]),
@@ -189,6 +192,7 @@ def assignable_roles() -> tuple[str, ...]:
                  and (spec[0] != "cashier" or pos)
                  and frappe.db.exists("Role", menu.role(key))) + (
         (rules.LINE_ROLE,) if frappe.db.exists("Role", rules.LINE_ROLE) else ()) + (
+        (rules.ALL_RECORDS_ROLE,) if frappe.db.exists("Role", rules.ALL_RECORDS_ROLE) else ()) + (
         (rules.COLLECTOR_ROLE,) if "collection" in features and frappe.db.exists("Role", rules.COLLECTOR_ROLE) else ())
 
 
@@ -230,7 +234,7 @@ def _clean_roles(roles, *, held=(), sc=None) -> list[str]:
 
 def member_roles():
     """Membership survives entitlement/POS changes; the assignable catalog does not."""
-    return set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE}
+    return set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE, rules.ALL_RECORDS_ROLE}
 
 
 def _within_management_scope(user):
@@ -437,7 +441,7 @@ def set_member_roles(email: str, roles=None, companies=None, first_name=None, la
     sc = _scope()
     wanted = _clean_roles(roles, held=held_roles, sc=sc)
     wanted_companies = _clean_companies(companies, sc) if companies is not None else None
-    known = set(rules.FEATURE_ROLES.values()) | set(menu.roles()) | {rules.LINE_ROLE}
+    known = member_roles()
     # 只动子表、最后自己 save（`ignore_permissions`）：框架的 `add_roles/remove_roles`
     # 会各自 `save()` 一次、且不带 `ignore_permissions`，在租户站点上会被产品自己的
     # User 权限钩子挡下（非超管只能改自己那条）。直接给 `user.roles` 赋一串 dict 也不行，

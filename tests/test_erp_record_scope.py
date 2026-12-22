@@ -1,6 +1,6 @@
-"""ERP 看谁的记录：功能 × 公司两层，范围内看本公司该功能的全部，不分谁录的（用户 11-14 / 12-04）。
+"""ERP 看谁的记录：采购、销售、收银默认只看自己的，勾了「看全部记录」与主账号看全部（用户 12-15）；库存、盘点、收款不分人。
 
-「只看自己的」只在 Frappe 原生角色权限里给某岗位勾 If Owner 时生效（`access.guard.own_only`）。这里用真的 guard 与
+开关是 Frappe 原生权限行的 If Owner（`access.guard.own_only`，行由 `access.setup.own_rows` 写）。这里用真的 guard 与
 采购 / 销售 / 收银的原生权限钩子，替身只换框架（权限表、角色、会话）与公司（原生 User Permission 那一层）。
 """
 import pathlib
@@ -134,6 +134,61 @@ class ThreeKindsOnTheNativeHooks(Base):
         self.assertTrue(purchase_access.document_permission(doc(PURCHASE, "b@x"), "read", "boss@x"))
 
 
+class OwnRowsAreWritten(unittest.TestCase):
+    """`setup.own_rows`：每个岗位的行都勾 If Owner，主账号的不动，「看全部记录」一行不带、不能建；重跑不变，不给任何人发角色。"""
+
+    def test_rows(self):
+        table = {doctype: [{"name": f"{doctype}-{role}", "role": role, "if_owner": 0} for role in
+                           ("ERP Purchase", "ERP Menu purchase", rules.ADMIN_ROLE, rules.SYSTEM_ADMIN_ROLE)] for doctype in rules.PERSONAL}
+
+        def grant(doctype, role, perms, permlevel=0):
+            rows = [row for row in table[doctype] if row["role"] == role]
+            rows[0].update(perms) if rows else table[doctype].append({"name": f"{doctype}-{role}", "role": role, "if_owner": 0, **perms})
+
+        provisioning = types.ModuleType("pearnly_core.provisioning")
+        provisioning._grant, provisioning._ensure_role = grant, lambda role: None
+        with mock.patch.dict(sys.modules, {"pearnly_core.provisioning": provisioning}):
+            sys.modules.pop("pearnly_erp_portal.access.setup", None)
+            from pearnly_erp_portal.access import setup
+
+            def get_all(doctype, filters, pluck):
+                return [row["name"] for row in table[filters["parent"]] if row["role"] not in filters["role"][1] and not row["if_owner"]]
+
+            def set_value(doctype, name, field, value):
+                next(row for rows in table.values() for row in rows if row["name"] == name)[field] = value
+
+            db = types.SimpleNamespace(exists=lambda *a: True, set_value=set_value)
+            with mock.patch.object(frappe, "db", db), mock.patch.object(frappe, "get_all", get_all, create=True):
+                setup.own_rows({"read": 1, "write": 1, "create": 1})
+                once = repr(table)
+                setup.own_rows({"read": 1, "write": 1, "create": 1})
+        self.assertEqual(repr(table), once)
+        self.assertNotIn("ERP Collection", rules.PERSONAL)  # 收款看全部（用户 11-14）
+        for rows in table.values():
+            found = {row["role"]: row for row in rows}
+            self.assertEqual({role: row["if_owner"] for role, row in found.items()},
+                             {"ERP Purchase": 1, "ERP Menu purchase": 1, rules.ADMIN_ROLE: 0, rules.SYSTEM_ADMIN_ROLE: 0,
+                              rules.ALL_RECORDS_ROLE: 0})
+            self.assertEqual((found[rules.ALL_RECORDS_ROLE]["write"], found[rules.ALL_RECORDS_ROLE]["create"]), (1, 0))
+
+
+class IntakeFollowsTheDocument(Base):
+    """还没建成单据的收单记录（LINE / CC / 网页）：原生接口按对应单据同一口径，只看自己的看自己交的。"""
+
+    def test_own_and_all(self):
+        from pearnly_erp_portal.integrations import access
+
+        PERMS[PURCHASE] = [perm(rules.ADMIN_ROLE), perm("ERP Purchase", if_owner=1)]
+        row = types.SimpleNamespace(get={"direction": "purchase", "sent_by": "b@x"}.get)
+        self.assertFalse(access.record_permission(row, "read", "a@x"))
+        self.assertTrue(access.record_permission(row, "read", "b@x"))
+        self.assertTrue(access.record_permission(row, "read", "boss@x"))
+        self.assertFalse(access.record_permission(row, "read", "nobody@x"))
+        self.assertIn("'purchase' and `tabERP LINE Intake`.sent_by = 'a@x'", access.record_query("a@x"))
+        self.assertNotIn("sent_by", access.record_query("boss@x"))
+        self.assertEqual(access.record_query("nobody@x"), "1=0")
+
+
 class OneJudgmentInTheSource(unittest.TestCase):
     """看谁的只在 `guard.own_only` 一处判：各域不再自己按角色写死本人（owner / cashier）。"""
 
@@ -143,7 +198,10 @@ class OneJudgmentInTheSource(unittest.TestCase):
             if path.name.startswith("test_"):
                 continue
             text = path.read_text(encoding="utf-8")
-            for word in ("record_scope", "ALL_RECORDS", "scope_filters()", "scope_filters(user)"):
+            words = ("record_scope", "scope_filters()", "scope_filters(user)")
+            if path.parent.name not in ("access", "team"):
+                words += ("ALL_RECORDS",)  # 角色只在权限登记与团队勾选两处出现，业务域一律问 `guard`
+            for word in words:
                 self.assertNotIn(word, text, f"{path.relative_to(ROOT)}: {word}")
 
     def test_cashier_operations_stay_with_the_drawer_owner(self):
@@ -178,7 +236,7 @@ class OneJudgmentInTheSource(unittest.TestCase):
     def test_revoking_a_grant_also_removes_a_row_ticked_if_owner(self):
         # 收回某岗位对一张表的权限时不看 If Owner：勾成只看自己的那行也要收回（review 12-04）
         text = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/access/setup.py").read_text(encoding="utf-8")
-        body = text[text.index("def sync_roles"):text.index("def _grant_admin_opened")]
+        body = text[text.index("def sync_roles"):text.index("def own_rows")]
         self.assertNotIn('"if_owner": 0', body)
 
 
