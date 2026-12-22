@@ -557,6 +557,8 @@ def _paginate(
     if values.get("key") and values["key"] != sales_readback.query_dataset(_manual_conditions(sess)):
         _reply(reply_token, query_cards.TXT_EXPIRED)
         return
+    if _still_reading(binding, line_user_id, reply_token, sess):
+        return  # 同一组条件正在重读：不拿上一次的旧结果翻页，读完出新的第一页
     direction = values.get("direction")
     page = max(int(params.get("page") or 1), 1)
     params["page"] = page - 1 if direction == "prev" and page > 1 else page

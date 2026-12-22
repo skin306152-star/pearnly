@@ -257,6 +257,8 @@ def _push_result(endpoint, dataset, request_id, conditions):
 
         kind = conditions["kind"]
         user = binding["line_user_id"]
+        if _waiting_for_another(binding, user, conditions):
+            return  # 他已经改查别的、那一次还在读：等待的回复令牌和【查看结果】是那一次的，这份旧结果不能替它收掉
         # 读完回结果：按发起人的手机语言；在等时用那次的回复令牌回，兜底回过就存着等【查看结果】，不推送（11-23）
         with i18n.line_language(user), line.batch(user, ""):
             if kind == "capabilities":
@@ -277,6 +279,23 @@ def _push_result(endpoint, dataset, request_id, conditions):
         except Exception:  # 记不进 Error Log（没有站点上下文等）也不能把读取结果拖成失败
             logger.warning("DMS query result push failed", exc_info=True)
         _tell_failed(binding)
+
+
+def _waiting_for_another(binding, line_user_id, conditions):
+    """发起人此刻在等的是不是另一组条件的读取（一个人只有一份「在等」，`out.query_key`；12-22 起每次选完条件都现读，
+    连着换条件很常见）。"""
+    from pearnly_core import line_session
+    from pearnly_dms.query import query_flow
+
+    current = query_flow._manual_conditions(line_session.get_session(line_user_id))
+    if not current or current == conditions:
+        return False
+    try:
+        status = manual.status(rb._query_endpoint(binding["user_id"]), rb.query_dataset(current), reader="sales")
+    except Exception:
+        logger.warning("DMS newer query state unavailable", exc_info=True)
+        return False
+    return str(status.get("state") or "") in manual.ACTIVE
 
 
 def _session_params(line_user_id, kind, conditions):

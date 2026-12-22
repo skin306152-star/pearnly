@@ -53,6 +53,21 @@ class Push(unittest.TestCase):
         push.assert_called_once_with(USER, "อ่านไม่สำเร็จ", "")
         frappe.log_error.assert_called_once()
 
+    def test_an_older_read_leaves_the_wait_of_the_newer_one_alone(self):
+        """选「最近 10 条」没读完又改查别的：先读完的那份不发，也不能收掉后一次在等的令牌与【查看结果】。"""
+        from pearnly_dms.line import out
+
+        self.session = {"state": "query_results", "payload": {**SESSION, "query": "02/10/2569"}}
+        newer = rb.query_dataset(rb.query_parameters("records", **self.session["payload"]))
+        self.enterContext(patch.object(rb, "_query_endpoint", return_value="EP-1"))
+        for state, ends in (("running", 0), ("queued", 0), ("succeeded", 1)):
+            with patch.object(snapshot_sync.manual, "status", return_value={"state": state}) as status, \
+                    patch.object(out, "deliver") as deliver, patch.object(query_flow, "_run_records") as run:
+                snapshot_sync._push_result("EP-1", "query.x", "req-1", CONDITIONS)
+            self.assertEqual(status.call_args.args[1], newer)
+            self.assertEqual(deliver.call_count, ends, state)
+            run.assert_not_called()
+
     def test_changed_conditions_mean_the_old_result_is_not_pushed(self):
         self.session = {"state": "query_results", "payload": {**SESSION, "query": "02/10/2569"}}
         with patch.object(query_flow, "_run_records") as run, patch.object(query_flow, "_push") as push:

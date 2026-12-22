@@ -1220,6 +1220,20 @@ covers = [
 ]
 
 [[flow]]
+id = "dms.booking.review"
+title = "DMS LINE 开单差异卡的修改页：选以 DMS 为准、保存后回到聊天，差异卡处理完、结果到本人手里、不推送（12-22 改成由聊天那句话触发）"
+module = "scripts/flows/dms_booking_review.py"
+product = "dms"
+start = "/assets/pearnly_core/pearnly-app/index.html#/dms/editor?draft={draft}&editor=review"
+user = "operator"
+datasets = ["new"]
+viewports = ["mobile"]
+covers = [
+  "frontend/src/pages/dms/ReviewPage.vue",
+  "apps/pearnly_dms/pearnly_dms/booking/conversation/review_fix.py",
+]
+
+[[flow]]
 id = "dms.liff.scan-loading"
 title = "DMS 扫身份证取景页：弱网加载途中不露词条键，加载完按钮与取景提示是正式文字（11-01 真机 D1）"
 module = "scripts/flows/dms_id_scan_loading.py"
