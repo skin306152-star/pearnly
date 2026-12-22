@@ -804,11 +804,10 @@ def submit(name, payload, pick_party=False) -> dict:
 
 
 def _carry_party(doc, created) -> None:
-    """销售：答过的「选哪个客户档」转记到单据自己的键上（提交前按收单记，`push.carry_party_answer`）；采购一直按票面号记，不用转。"""
-    if doc.direction == "sales":
-        from pearnly_erp_portal.express import push as express_push
+    """答过的「选哪个对方档」转记到单据自己的键上（提交前按收单记，`operator.intake_payload`）。"""
+    from pearnly_erp_portal.express import push as express_push
 
-        express_push.carry_party_answer(doc.name, EXPRESS_DOCTYPES["sales"], created)
+    express_push.carry_party_answer(doc.name, EXPRESS_DOCTYPES[doc.direction], created)
 
 
 EXPRESS_DOCTYPES = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}

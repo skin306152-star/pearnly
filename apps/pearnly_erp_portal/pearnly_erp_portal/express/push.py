@@ -147,7 +147,7 @@ def _face(doctype, name) -> tuple:
 
 def carry_party_answer(intake, doctype, name) -> bool:
     """收单提交成单据的那一刻（同一个事务、排写账之前）：LINE / CC 里答过的「同税号几个对方档选哪个」从收单的键转记到这张单自己的键上
-    （票面税号、名称没改才是同一题）。提交前的答案按收单记（`operator.intake_payload`），单据按落定的单号找。回转记了没有。"""
+    （票面税号、名称没改才是同一题）。提交前的答案按收单记（`operator.intake_payload`），单据按我方单号记。回转记了没有。"""
     company, direction, fields = _face(doctype, name)
     if not fields:
         return False
@@ -454,7 +454,9 @@ def _document(doctype, name) -> dict:
     body = contracts.document(ref=ref(doc.name, doc.creation), direction=DIRECTIONS[doctype],
                               doc_date=str(doc.doc_date), number=number,
                               company=company, party=_party(doctype, doc), paid=paid, has_vat=bool(doc.has_vat),
-                              total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency)
+                              total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency,
+                              # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
+                              ticket=doc.system_no or doc.name)
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in lines if line["stock"] and line["warehouse"]})
     if missing:
         body["unmapped_warehouses"] = missing

@@ -223,7 +223,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
             frappe.throw(_("push.prior_document_number_missing"))
     pages = history_value.get("pages") or []
     primary = primary_page(pages)
-    fields = primary.get("fields") or {}
+    fields = choice_rules.ticket_fields(primary.get("fields"), doc.name)
     seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     flat = flatten_history_for_mrerp(history_value)
     invoice_date = parse_invoice_date(flat.get('invoice_date') or (flat.get('fields') or {}).get('date'))
@@ -917,7 +917,7 @@ def apply_party(histories, connection, account_set_key, subject, value) -> dict:
     saved = 0
     for name in names:
         doc = storage.read(str(name))  # loop-query: 一批最多 200 张，逐张核这张属不属于这一题
-        flat = primary_page_fields(json.loads(doc.pages or "[]"))
+        flat = choice_rules.ticket_fields(primary_page_fields(json.loads(doc.pages or "[]")), doc.name)
         if choice_rules.party_group_subject(flat, direction) != subject:
             continue
         own = choice_rules.party_document_subject(flat, direction)
@@ -1093,7 +1093,7 @@ def _express_context(doc, loaded, account_set_key):
         tenant_id=loaded.access.tenant_id, workspace_client_id=doc.workspace)
     pages = history_value.get("pages") or []
     primary = primary_page(pages)
-    fields = primary.get("fields") or {}
+    fields = choice_rules.ticket_fields(primary.get("fields"), doc.name)
     flat = flatten_history_for_mrerp(history_value)
     invoice_date = parse_invoice_date(flat.get('invoice_date') or (flat.get('fields') or {}).get('date'))
     account_row = _account_row(loaded, target)

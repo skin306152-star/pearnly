@@ -3094,6 +3094,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.party.no-number"
+title = "Cowork 没有票号的两张票、同税号两个客户档：录入页、LINE 出卡前、CC 判定都逐张问，LINE 卡上写着用的档，写账各用各选的档；改一张不带动另一张；同一张票再传一次照样再问（12-22）"
+module = "scripts/flows/cowork_party_no_number.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+]
+
+[[flow]]
 id = "cowork.party-queue.several"
 title = "Cowork 离线排队 → 上线读回同税号两个档 → 转人工要人选、不写；再推出「供应商编号」题（12-15）"
 module = "scripts/flows/cowork_party_queue_several.py"

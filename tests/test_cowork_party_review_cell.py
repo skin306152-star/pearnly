@@ -111,8 +111,8 @@ class ApplyParty(unittest.TestCase):
                 got, saved = self.run_apply({"H1": a, "H2": b, "H3": c, "H4": d}, subject, value)
                 self.assertEqual(got, {"saved": 2})
                 self.assertEqual([(name, answer) for name, _c, _k, answer in saved],
-                                 [("H1", [{"kind": "party", "subject": C.party_document_subject(fa, direction), "value": value}]),
-                                  ("H2", [{"kind": "party", "subject": C.party_document_subject(fb, direction), "value": value}])])
+                                 [("H1", [{"kind": "party", "subject": C.party_document_subject(C.ticket_fields(fa, "H1"), direction), "value": value}]),
+                                  ("H2", [{"kind": "party", "subject": C.party_document_subject(C.ticket_fields(fb, "H2"), direction), "value": value}])])
 
     def test_a_bad_request_is_refused(self):
         a, _fa = ticket("H1", "purchase", "IV-1")
