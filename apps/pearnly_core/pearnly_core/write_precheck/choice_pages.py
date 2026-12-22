@@ -79,7 +79,8 @@ def options(token, txt="", start=0):
     guard, rows = json.loads(zlib.decompress(packed))
     frappe.get_attr(guard)()
     frappe.cache.set_value(key, packed, expires_in_sec=TTL)
-    needle = " ".join(str(txt or "").split()).casefold()[:100]
+    # 「编码 · 名称」是页面上的写法：在选好的文字上改几个字再找时，中间的点不是要找的字
+    needle = " ".join(word for word in str(txt or "").split() if word != "·").casefold()[:100]
     start = max(0, frappe.utils.cint(start))
     if needle:
         rows = contracts.search_order([row for row in rows if _hit(row, needle.split())], needle)
