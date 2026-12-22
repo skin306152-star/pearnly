@@ -872,7 +872,7 @@ def test_a_kill_between_the_mark_and_the_journal_is_settled_at_the_next_start(bo
     runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
     monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
     real = W._remember_task
-    monkeypatch.setattr(W, "_remember_task", lambda folder: (_ for _ in ()).throw(_Killed()))
+    monkeypatch.setattr(W, "_remember_task", lambda *a: (_ for _ in ()).throw(_Killed()))
     with pytest.raises(_Killed):
         _write_for(book)
     assert journal.written("LOG-1") is None and _folders(tmp_path)
@@ -883,6 +883,19 @@ def test_a_kill_between_the_mark_and_the_journal_is_settled_at_the_next_start(bo
     monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
     assert W.recover_leftovers(min_age=0) == [] and calls == [] and not _folders(tmp_path)
     assert journal.written("LOG-1")["docnum"] == "IV9"
+
+
+def test_a_mark_that_cannot_be_made_drops_the_undo_log_before_the_task_is_noted(book, runner, tmp_path, monkeypatch, journal):
+    """临时盘满、提交标记建不成：先丢掉撤销日志再记任务。反过来的话在中间被杀，下次启动会撤掉一张已记「写过」的单。"""
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
+    monkeypatch.setattr(W, "_mark", lambda *a: False)
+    real, left = journal.remember, []
+    monkeypatch.setattr(journal, "remember", lambda *a, **k: left.append(_folders(tmp_path)) or real(*a, **k))
+    _write_for(book)
+    assert left == [[]] and journal.written("LOG-1")["docnum"] == "IV9"
 
 
 def test_a_write_that_was_undone_or_is_no_task_leaves_no_note(book, runner, tmp_path, monkeypatch, journal):
@@ -901,7 +914,7 @@ def test_the_full_receipt_replaces_the_note_and_is_not_overwritten_by_it(book, r
     folder = _mk(tmp_path / "pearnly-apply-9")
     (folder / W.TASK_FILE).write_text('{"key": "LOG-1", "docnum": "IV9"}', encoding="utf-8")
     journal.remember("LOG-1", {"docnum": "IV9", "meta": {"party_code": "C1"}})
-    W._remember_task(folder)
+    W._remember_task(W._task_note(folder), folder.name)
     assert journal.written("LOG-1")["meta"] == {"party_code": "C1"}
 
 

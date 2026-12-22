@@ -598,7 +598,7 @@ def _recover(min_age: float) -> List[str]:
                     log.info("[shared-write] leftover %s was committed or already undone; folder removed, nothing undone",
                              folder.name)
                     if (folder / COMMITTED_FILE).exists():
-                        _remember_task(folder)
+                        _remember_task(_task_note(folder), folder.name)
                     _remove(folder)
                     continue
                 if not account.is_file():   # 旧版本留下的，认不出账套：只记日志
@@ -766,34 +766,45 @@ def _note_task(folder: Path, ops: Sequence[Op]) -> None:
         (folder / TASK_FILE).write_text(json.dumps({"key": key, "docnum": docnum}), encoding="utf-8")
 
 
-def _remember_task(folder: Path) -> None:
-    """已写成的目录：把它那件任务记进 ``task_journal``（已有完整回执的不盖）。出错只记日志，单已写成。"""
+def _task_note(folder: Path) -> Optional[dict]:
+    try:
+        return json.loads((folder / TASK_FILE).read_text(encoding="utf-8")) if (folder / TASK_FILE).exists() else None
+    except (OSError, ValueError):
+        log.exception("[shared-write] could not read the task of %s", folder.name)
+        return None
+
+
+def _remember_task(note: Optional[dict], name: str) -> None:
+    """写成的那件任务记进 ``task_journal``（已有完整回执的不盖）。出错只记日志，单已写成。"""
     from . import task_journal
 
     try:
-        if not (folder / TASK_FILE).exists():
-            return
-        note = json.loads((folder / TASK_FILE).read_text(encoding="utf-8"))
-        if task_journal.written(note["key"]) is None:
+        if note and task_journal.written(note["key"]) is None:
             task_journal.remember(note["key"], {"docnum": note["docnum"], "line_modes": None, "meta": {}})
     except Exception:
-        log.exception("[shared-write] could not note the written task of %s", folder.name)
+        log.exception("[shared-write] could not note the written task of %s", name)
 
 
 def _commit_folder(folder: Path) -> None:
     """读回无误：先在目录里新建提交标记（新建文件不受别人正打开着撤销日志影响），再记「这件任务写过了」，再删目录。标记是写成与否的
     分界：崩在标记之前，下次启动撤回、重派重写；崩在标记之后，下次启动补记任务、不撤回。删不干净时下次启动看到标记只清目录、
     不按撤销日志把这张已写成、已回执的单撤掉（code review 1204 第 4 条）。"""
-    _mark(folder, COMMITTED_FILE)
-    _remember_task(folder)
-    _remove(folder)
+    marked = _mark(folder, COMMITTED_FILE)
+    note = _task_note(folder)
+    if not marked:   # 标不上（临时盘满）：先丢掉撤销日志再记，免得记了「写过」、下次启动又照日志撤掉
+        _remove(folder)
+    _remember_task(note, folder.name)
+    if marked:
+        _remove(folder)
 
 
-def _mark(folder: Path, marker: str) -> None:
+def _mark(folder: Path, marker: str) -> bool:
     try:
         (folder / marker).write_bytes(b"")
+        return True
     except OSError:
         log.warning("[shared-write] could not mark %s %s", folder.name, marker)
+        return False
 
 
 def _mark_and_remove(folder: Path, marker: str) -> None:
