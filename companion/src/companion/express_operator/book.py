@@ -276,6 +276,8 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
     extra = [_text(h.get("DOCNUM")) for h in heads if h is not head and _num(h.get("NETAMT")) == 0]
     if extra:
         diffs.append({"field": "placeholders", "want": "", "got": ",".join(extra)})
+    if draft.docnum:
+        check("docnum", draft.docnum, docnum)
     check("party", draft.party_code, _text(head.get(spec["party"])))
     check("date", draft.day, _day(head.get("DOCDAT")))
     if draft.ref_no and check_ref:
