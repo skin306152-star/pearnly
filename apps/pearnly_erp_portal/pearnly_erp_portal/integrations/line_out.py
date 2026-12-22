@@ -42,8 +42,10 @@ def _waiting(line_user_id) -> bool:
 
 def _with_question(line_user_id, messages) -> list:
     messages = list(messages or ())
-    if not line_user_id or not messages or _asks(messages[-1]) or not _waiting(line_user_id):
+    if not line_user_id or not messages or _asks(messages[-1]):
         return messages
+    if not _waiting(line_user_id):
+        return _with_reminder(line_user_id, messages)
     from pearnly_erp_portal.integrations import line_questions
 
     try:
@@ -64,6 +66,27 @@ def with_question(line_user_id, messages) -> list:
     """（hooks ``pearnly_line_open_question``，`pearnly_core.line_ui.question`）不经本模块发出的后台结果（保存后的写账结论等，
     `line_ui.receipt` 直接回）末尾同样重带。"""
     return _with_question(line_user_id, messages)
+
+
+def _with_reminder(line_user_id, messages) -> list:
+    """没有题在等答，但还有识别完没出卡的票（上一次会话过期、或中途换成收款时留下的，12-22）：末尾带「还有 N 张」+【继续】。"""
+    from pearnly_core.line_ui import waiting
+
+    if len(messages) >= REPLY_MAX or not waiting.listed(STATE, line_user_id):
+        return messages
+    from pearnly_erp_portal.integrations import line_questions
+
+    try:
+        left = line_questions.reminder(line_user_id)
+    except Exception:
+        frappe.log_error(title="ERP LINE waiting documents failed", message=frappe.get_traceback()[-1500:])
+        return messages
+    if not left:
+        return messages
+    pending = line._collects(to=line_user_id)
+    if pending is not None and left in pending["messages"]:
+        pending["messages"][:] = [message for message in pending["messages"] if message != left]
+    return messages + [left]
 
 
 REPLY_MAX = 5  # LINE 一次最多 5 条

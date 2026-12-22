@@ -14,8 +14,9 @@
 
 「仅识别」的票、没有题的票直接出卡（「仅识别」的也进同一个排队，标 ``plain``、不问题，好按页出）。一批几张逐张问完、逐张出卡；答题中又来新票排在后面，答案只记给当前这一张，不串单。
 提问里点「取消」= 卡片「取消」（`line.save.drop` → `card_save.cancel`），回「已取消」，接着问排着的下一张。
-进度存在本人的 LINE 会话里（与上传前的选择同一个会话、30 分钟，键 :data:`TICKETS` 与两个出题器各自的键）；过期后旧按钮无效、不出卡
-（票照常在网页列表里）。判定出错的票不问，直接出卡（卡上保存照现有兜底停下回原因）。
+进度存在本人的 LINE 会话里（与上传前的选择同一个会话、30 分钟，键 :data:`TICKETS` 与两个出题器各自的键）。会话过期、换成别的流程时，
+没出卡的票留在共用名单里（`pearnly_core.line_ui.waiting`，12-22，同 ERP）：下次有动作回话末尾带「还有 N 张」+【继续】（:func:`reattach`），
+点了、或点了旧按钮，就从没出卡的那一张重新开始问；一张都没有才回「此选项已失效」（票照常在网页列表里）。判定出错的票不问，直接出卡（卡上保存照现有兜底停下回原因）。
 LINE 一次回复最多 5 条：排着的卡装到这一页放不下就停，最后一条是「还有 N 张」+【继续】（共用 `pearnly_core.line_ui.more.fill`，同 ERP；
 每张按真实条数装，装不下那一张的消息留到下一页最前面，会话里的 ``carry``），点了用那次点击的回复令牌放下一页，不走计费推送（12-18 用户「按不产生额度做，尽量做成触发式」）。有题在等答时停在题上、题是最后一条，
 不出【继续】，排着的等答完再出；这时点旧的【继续】回「此选项已失效」并重带这道题。
@@ -40,6 +41,7 @@ TICKETS = "tickets"
 READ_FALLBACK = 90  # 等科目表等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 STEP = "a=precheck"  # 共用出题器的按钮（= ``line_ask.ACTION``；字面量：产品地图按它认入口）
 PARTY, ITEMS, PRECHECK = "party", "items", "precheck"  # 当前这一张问到哪一段
+SENT = ("pending", "success")  # 已推出去的推送状态：不再出卡（卡上「取消」也不动它们，`card_save.KEPT`）
 MORE = "more"  # 「还有 N 张」的【继续】（a=cowork_item&v=more&n=剩余张数，:func:`_more`）
 
 
@@ -147,8 +149,74 @@ def _more_data(count) -> str:
 def _next(payload) -> list:
     """排着的下一张开始，回它这次要出的消息（卡 / 第一题 / 等读取的那句）。"""
     out = []
-    _start(payload, _state(payload)["queue"].pop(0), out)
+    state = _state(payload)
+    ticket = state["queue"].pop(0)
+    state["carry_of"] = _entry(ticket)  # 这一页装不下它时（``carry``）知道是哪张，还算没出卡
+    _start(payload, ticket, out)
     return out
+
+
+# ── 没出卡的名单（会话过期、换成别的流程也不丢，共用 `line_ui.waiting`，同 ERP `line_questions`） ────────────
+
+
+def _entry(ticket) -> dict:
+    """名单里记的一张：重新开始问、出卡要的那几样（答到一半的不记，重来）。"""
+    return {"name": ticket["name"], "card": ticket.get("card") or {}, **({"plain": True} if ticket.get("plain") else {})}
+
+
+def _held(payload) -> list:
+    """会话里此刻还没出卡的，按先后：在问的、上一页装不下的、排着的、等科目表读完的。"""
+    state = payload.get(TICKETS) or {}
+    rows = [state.get("current"), state.get("carry_of") if state.get("carry") else None,
+            *(state.get("queue") or ()), *(state.get("reading") or ())]
+    return list({row["name"]: _entry(row) for row in reversed(rows) if row}.values())[::-1]
+
+
+def _open(rows) -> list:
+    """名单里还等着处理的：没删、没完成、没推出去。"""
+    from pearnly_cowork.line import save
+
+    if not rows:
+        return []
+    found = {row.name for row in frappe.get_all(save.HISTORY, filters={"name": ["in", [row["name"] for row in rows]], "staged": 1},
+                                                fields=["name", "last_push_status"], limit_page_length=len(rows))
+             if (row.last_push_status or "") not in SENT}
+    return [row for row in rows if row["name"] in found]
+
+
+def _elsewhere(line_user_id) -> bool:
+    """会话此刻归别的流程：不动它。"""
+    state = (line_session.get_session(line_user_id) or {}).get("state")
+    return bool(state) and state != flow.STATE
+
+
+def _adopt(line_user_id, payload) -> bool:
+    """名单里有、会话里没有的（上一次会话过期 / 被别的流程换掉时留下的）接到排队最后。回接了没有。"""
+    from pearnly_core.line_ui import waiting
+
+    if _elsewhere(line_user_id):
+        return False
+    held = {row["name"] for row in _held(payload)}
+    rows = _open([row for row in waiting.listed(flow.STATE, line_user_id) if row["name"] not in held])
+    _state(payload)["queue"].extend({**_entry(row), "answers": []} for row in rows)
+    return bool(rows)
+
+
+def _keep(line_user_id, payload) -> None:
+    """会话存好，名单跟着写成此刻还没出卡的那几张。"""
+    from pearnly_core.line_ui import waiting
+
+    flow.keep(line_user_id, payload)  # overwrite-ok: 调用方都在本人串行块里读的会话
+    waiting.save(flow.STATE, line_user_id, _held(payload))
+
+
+def _reminder(line_user_id):
+    """有没出卡的票、此刻没在问也没在办别的流程：「还有 N 张」+【继续】；没有回 None。只读。"""
+    from pearnly_core.line_ui import waiting
+
+    rows = waiting.listed(flow.STATE, line_user_id)
+    left = len(_open(rows)) if rows and not _elsewhere(line_user_id) else 0
+    return line_more.message(left, _more_data(left)) if left else None
 
 
 def _prompted(state, messages) -> list:
@@ -176,6 +244,8 @@ def reattach(line_user_id) -> None:
         return
     try:
         prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt")
+        if not prompt and len(pending["messages"]) < line_more.LIMIT:
+            prompt = _reminder(line_user_id)
     except Exception:
         frappe.clear_messages()
         return
@@ -357,6 +427,8 @@ def _run(payload, messages) -> list:
         messages[:] = page
         if carry is not None:
             state["carry"] = carry
+        else:
+            state.pop("carry_of", None)
     return _prompted(state, messages)
 
 
@@ -396,12 +468,13 @@ def arrive(line_user_id, records, pending) -> list:
         state["to"] = line_user_id
         state["queue"].extend({"name": name, "card": card, "answers": [], **({"plain": True} if plain else {})}
                               for name in records)
+        _adopt(line_user_id, payload)
         seen = _names(state)
         # 正在问别的：新票排在后面，这次只重带当前这道题（按钮还在最后一条上）
         messages = [] if state.get("current") else _run(payload, [])
         _merged(line_user_id, payload, seen, messages)
         messages = _prompted(state, messages)
-        flow.keep(line_user_id, payload)
+        _keep(line_user_id, payload)
     return messages
 
 
@@ -424,12 +497,16 @@ def step(line_user_id, data, reply_token):
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         existed = bool(payload)
+        adopted = _adopt(line_user_id, payload)
+        existed = existed or adopted
         state = _state(payload)
         state["to"] = line_user_id
         seen = _names(state)
         ticket = state.get("current")
         messages = []
-        if line_ask.is_step(data):
+        if adopted and not ticket:
+            pass  # 会话过期后点的旧按钮：下面 `_run` 从没出卡的那一张重新开始
+        elif line_ask.is_step(data):
             _settle(payload, line_ask.postback(payload, data), messages)
         elif _is_more(data):
             # 「还有 N 张」/ 等读取那句的【继续】：没有在问的、还有排着的，下面 `_run` 放下一页；还在读（没排着的）再说一次那句 +【继续】；
@@ -448,7 +525,7 @@ def step(line_user_id, data, reply_token):
             _merged(line_user_id, payload, seen, messages)
         _prompted(state, messages)
         if existed:
-            flow.keep(line_user_id, payload)
+            _keep(line_user_id, payload)
     send(line_user_id, messages, reply_token)
 
 
@@ -494,7 +571,7 @@ def text(line_user_id, message, reply_token) -> bool:
             return False
         _merged(line_user_id, payload, seen, messages)
         _prompted(state, messages)
-        flow.keep(line_user_id, payload)
+        _keep(line_user_id, payload)
     send(line_user_id, messages, reply_token)
     return True
 

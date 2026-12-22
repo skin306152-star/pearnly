@@ -102,13 +102,24 @@ class LineAskTest(unittest.TestCase):
         self.refused = set()  # 一本可写的账套都没有的票
         self.held = set()  # 题问完写不进又没得选的票（账套里一个合格的存货科目组都没有）
         store = self.store
+        self.kept, self.settled = {}, set()  # 没出卡的名单（`line_ui.waiting`，12-22）；已在网页处理掉的票
+
+        def command(name, key, *args):
+            if name == "SET":
+                self.kept[key] = args[0]
+            return self.kept.get(key) if name == "GET" else self.kept.pop(key, None) if name == "DEL" else None
 
         def set_session(user, state, payload, ttl_minutes=None):
             store[user] = {"state": state, "payload": json.loads(json.dumps(payload))}
 
         side = mock.Mock(rows=lambda history: self.rows.get(history, []), title=lambda history: "ABC · " + history,
                          save=lambda history, answers: self.saved.append((history, answers)), search=lambda *a: [])
+        redis = mock.Mock(make_key=lambda key: key, execute_command=command)
         patches = [
+            mock.patch("pearnly_core.line_ui.outbox._store", return_value=redis),
+            mock.patch("pearnly_core.line_ui.outbox._account", return_value="a@x"),
+            mock.patch("pearnly_core.line_ui.outbox._acting", return_value="a@x"),
+            mock.patch.object(ask, "_open", side_effect=lambda rows: [row for row in rows if row["name"] not in self.settled]),
             mock.patch.object(flow.line_session, "serialized", lambda user, **kwargs: contextlib.nullcontext()),
             mock.patch.object(flow.line_session, "get_session", side_effect=lambda user: store.get(user)),
             mock.patch.object(flow.line_session, "set_session", side_effect=set_session),
@@ -194,6 +205,7 @@ class LineAskTest(unittest.TestCase):
         # 电脑离线（要人处理）不挂：直接出卡
         self.backend.waits = {"H2": ("Computer offline", c.WAIT_OFFLINE)}
         self.store.clear()
+        self.kept.clear()
         self.assertEqual([m.get("card") for m in self.arrive("H2")], ["H2"])
         self.assertEqual(len(watched), 1)
 
@@ -462,14 +474,38 @@ class LineAskTest(unittest.TestCase):
         ask.step("U1", next(r["action"]["data"] for r in rows if r["action"]["label"] == "Cash"), "tok")
         self.assertEqual([m["card"] for m in self.cards_sent()], ["H1"])
 
-    def test_an_expired_session_sends_no_card(self):
+    def test_an_expired_session_asks_the_question_again(self):
         self.backend.docs = {"H1": [PAY]}
         self.arrive("H1")
         question = self.last()
         self.store.clear()  # 30 分钟过了
         self.tap("Cash", question)
+        self.assertEqual((self.last()["text"], self.cards_sent(), self.backend.records), (question["text"], [], []))
+        self.store.clear()
+        self.settled = {"H1"}  # 期间在网页处理掉了：没有要出卡的，不重建会话
+        self.tap("Cash", question)
         self.assertEqual(self.sent[-1], [{"type": "text", "text": "This option is no longer current"}])
         self.assertEqual((self.cards_sent(), self.backend.records, self.store), ([], [], {}))
+
+    def test_documents_without_a_card_are_offered_after_the_next_reply(self):
+        # 12-22 限制整改 H10 / M18（同 ERP）：排队只在 30 分钟会话里，过期后没出卡的票再也不出
+        self.backend.docs = {"H1": [PAY], "H2": [PAY]}
+        self.arrive("H1", "H2", "H3")
+        self.store.clear()
+        batch = {"messages": [{"type": "text", "text": "Saved"}]}
+        with mock.patch.object(ask.line, "_collects", return_value=batch):
+            ask.reattach("U1")
+            self.assertEqual([m["text"] for m in batch["messages"]], ["Saved", "{0} more documents".format(3)])
+            self.store["U1"] = {"state": "another_flow", "payload": {"step": "x"}}
+            other = {"messages": [{"type": "text", "text": "Saved"}]}
+            with mock.patch.object(ask.line, "_collects", return_value=other):
+                ask.reattach("U1")
+            self.assertEqual(len(other["messages"]), 1)  # 在办别的流程：不插话
+        self.store.clear()
+        ask.step("U1", batch["messages"][-1]["quickReply"]["items"][0]["action"]["data"], "tok")
+        self.tap("Cash")
+        self.assertEqual([m["card"] for m in self.cards_sent()], ["H1", "H2", "H3"])
+        self.assertEqual(self.kept, {})
 
     def test_a_failing_precheck_or_an_unattributed_company_still_sends_the_card(self):
         self.backend.docs = {"H1": [PAY], "H2": [PAY]}
@@ -625,12 +661,13 @@ class LineAskTest(unittest.TestCase):
         self.arrive("H1")
         self.assertEqual([m["card"] for m in self.arrive("H9", push=False)], ["H9"])
 
-    def test_continue_after_the_session_expired_is_stale_without_cards(self):
+    def test_continue_after_the_session_expired_goes_on_with_the_rest(self):
         first = self.arrive(*[f"H{index}" for index in range(1, 8)])
         self.store.clear()  # 30 分钟过期
         ask.step("U1", self.more_data(first[-1]), "tok")
+        self.assertEqual([m["card"] for m in self.cards_sent()], [f"H{index}" for index in range(1, 8)])  # 装不下留着的那张也在
+        ask.step("U1", self.more_data(first[-1]), "tok")
         self.assertEqual(self.sent[-1], [{"type": "text", "text": "This option is no longer current"}])
-        self.assertEqual(len(self.cards_sent()), 4)
 
     def test_the_continue_button_reaches_the_asker(self):
         self.assertTrue(ask.is_step("a=cowork_item&v=more&n=4"))
