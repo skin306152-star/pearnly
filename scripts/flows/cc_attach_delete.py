@@ -44,7 +44,7 @@ if(!window.__fileHook){{window.__fileHook=1; const orig=HTMLInputElement.prototy
 window.__nextFile=new File([{content}], {name}, {{type:'text/plain'}});
 // 新对话先加文件：上传给它建会话，这期间对话区不能换成「正在加载消息」（.cc-loading，输入框会掉到最底下再跳回来，11-11 testcowork）
 let loading=false; const watch=setInterval(()=>{{ if(q('.cc-loading')) loading=true; }},10);
-const add=qa('button.cc-attach').find(seen); if(!add) return {{error:'no attach button'}}; add.click();
+const add=qa('button.cc-attach').find(seen); if(!add) return {{error:'no attach button'}}; add.click(); await takeCompany();
 const shown=await until(()=>document.body.innerText.includes({name}),80);
 // 等附件传完：发送钮可用
 await until(()=>{{const b=q('button.aui-composer-send'); return b&&!b.disabled;}},120);

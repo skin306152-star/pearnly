@@ -21,7 +21,6 @@ apps/pearnly_core/pearnly_core/assistant/push.py	send	Pearnly Assistant Push Sub
 apps/pearnly_core/pearnly_core/assistant/push.py	send	Pearnly Assistant Push Subscription	跨函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_core/pearnly_core/assistant/push.py	subscribe	Pearnly Assistant Push Subscription	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_core/pearnly_core/assistant/sessions.py	confirm	Pearnly Assistant Tool Run	跨函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
-apps/pearnly_core/pearnly_core/assistant/sessions.py	file_chosen	$SESSION	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_core/pearnly_core/assistant/sessions.py	move	$SESSION	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_core/pearnly_core/assistant/sessions.py	send	$SESSION	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_core/pearnly_core/assistant/sessions.py	send	$SESSION	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清

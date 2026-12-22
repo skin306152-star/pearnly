@@ -21,7 +21,7 @@ from pearnly_core.assistant import sessions
 from pearnly_erp_portal.masters import cc_service
 frappe.db.set_value("User", {USER!r}, "language", "zh")
 extra = ""
-if len(cc_service.visible({USER!r})) < 2:   # 只有一家的数据集：另造一家（多家不预选才看得到弹窗），收尾停用
+if len(cc_service.visible({USER!r})) < 2:   # 只有一家的数据集：另造一家（多家不预选才看得到弹窗），收尾删掉
     extra = frappe.get_doc({{"doctype": "ERP Company", "company_name": "Flow second " + {tag!r}, "tax_id": "0994000777052", "branch": "00000",
                             "is_active": 1}}).insert(ignore_permissions=True).name
 frappe.db.commit()
@@ -55,7 +55,9 @@ frappe.set_user("Administrator")
 for name in names:
     frappe.delete_doc("ERP LINE Intake", name, ignore_permissions=True, force=True)
 if {params.get('extra') or ''!r}:
-    frappe.db.set_value("ERP Company", {params.get('extra') or ''!r}, "is_active", 0)
+    for doctype in ("ERP Warehouse", "ERP POS Terminal"):
+        frappe.db.delete(doctype, {{"company": {params.get('extra') or ''!r}}})
+    frappe.db.delete("ERP Company", {{"name": {params.get('extra') or ''!r}}})
 frappe.db.commit()
 print("{{}}")
 """)

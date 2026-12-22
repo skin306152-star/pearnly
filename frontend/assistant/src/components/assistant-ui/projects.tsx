@@ -13,7 +13,7 @@
 //   ComposerChin        — 输入框下巴（thread.tsx 的 Chin 插槽，设计文档 3.12）：公司、月份、分店三个幽灵按钮（新对话另有账套）。新对话里「公司 ▾」选这段
 //                         对话挂哪家（用户 11-07：点了弹选择公司窗口，company-picker.tsx；有公司分组的产品一直显示）；已有对话里点公司名打开右侧
 //                         会话栏的公司卡（同顶栏，lib/company-panel 的 openCompanyCard），月份、分店改了就 move。已有对话不能换公司
-//                         （用户 10-17：「移到」已删，没挂公司的已有对话下巴里也不再有「公司 ▾」）
+//                         （用户 10-17：「移到」已删）；没挂公司的给「公司 ▾」，只能挂一次（用户 12-22）
 //   ConversationCompany — 对话顶栏「ABC 有限公司 ›」（点了打开右侧会话栏的公司卡）；手机在胶囊菜单最上面（MobileCompanyItem）
 //   MobileChatTitle     — 手机对话页顶栏中间的两行标题：对话名、公司名（挂在公司下时；照 Claude 手机端 8.webp，不可点）
 //
@@ -391,10 +391,11 @@ export const WelcomeFiling: FC = () => {
   const kind = useProjects((s) => s.kind);
   const fresh = useFreshThread();
   const { isMobile } = useSidebar();
-  if (!kind || !fresh || !isMobile) return null;
+  if (!kind || !isMobile) return null;
+  // 先加了票：上传时对话已经建好、还没说过话，问候还在——照样写着刚选的公司（没选的给「公司 ▾」）
   return (
     <div className="cc-welcome-filing" data-slot="cc-welcome-filing">
-      <DraftChin side="bottom" />
+      {fresh ? <DraftChin side="bottom" /> : <SessionChin side="bottom" />}
     </div>
   );
 };
@@ -457,30 +458,23 @@ function usePickForSession(): (() => void) | null {
 
 /** 已有对话：挂了公司的写公司名，还没挂的给「公司 ▾」。公司名点了打开右侧会话栏并展开公司卡（同顶栏）；
  *  月份、分店改了就 move（会话还没建好时先不可改）。 */
-const SessionChin: FC = () => {
+const SessionChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
   const localId = useAuiState((s) => s.threadListItem.id);
   useProjects((s) => s.filings);
   const project = filingOf(remoteId, localId).project;
   const title = useCompanyTitle(project);
   const choose = usePickForSession();
-  if (!project) {
-    return choose && (
-      <button type="button" className="cc-chin-btn" data-slot="cc-chin-company" aria-haspopup="dialog" onClick={choose}>
-        <Building2Icon />
-        <Marquee className="min-w-0 truncate">{co.companies}</Marquee>
-        <ChevronDownIcon />
-      </button>
-    );
-  }
+  if (!project && !choose) return null;
   return (
     <>
       {/* 会话栏要对话已存到服务端：还没存好的那一小段时间先不可点 */}
-      <button type="button" className="cc-chin-btn" data-slot="cc-chin-company" disabled={!remoteId} onClick={openCompanyCard}>
+      <button type="button" className="cc-chin-btn" data-slot="cc-chin-company" aria-haspopup={choose ? "dialog" : undefined} disabled={!remoteId} onClick={choose ?? openCompanyCard}>
         <Building2Icon />
         <Marquee className="min-w-0 truncate">{title || co.companies}</Marquee>
+        {choose && <ChevronDownIcon />}
       </button>
-      <FilingChips look="cc-chin-btn" side="top" />
+      <FilingChips look="cc-chin-btn" side={side} />
     </>
   );
 };

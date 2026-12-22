@@ -734,6 +734,7 @@ def _file_first(session_id, project, chosen, period=None) -> dict:
     def write(locked):
         if locked.get("project") or locked.get("operator_task"):
             return False
+        # overwrite-ok: `_write` 锁住这一行后，上面已用锁住的最新一行重核过「还没挂公司」；写的是用户选的，不是读出再算的
         frappe.db.set_value(SESSION, locked.name, {"project": target, "period": period, "project_scope": ""},
                             update_modified=False)
         return True

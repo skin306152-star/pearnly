@@ -9,6 +9,8 @@
   press(e)                          Radix 下拉按下就开，单发 click 不开
   say(t)                            在当前对话的输入框里写一句并发出（同 cc_chat.py）
   pickCompany(title)                新建页下巴点「公司」，在选择公司弹窗里选这家（名称完全相同；月份随之默认当月）
+  takeCompany()                     加票时弹了「选择公司」就选第一家（多家公司时先选公司再收票，用户 12-22；只有一家自动选、不弹）。
+                                    回选的那家名称；3 秒内没弹回 ''。不管选哪家的流程，没选公司就加票之后都接这一句
   menuLabels()                      输入框上方业务菜单提供的全部项名（直接摆出的 + 收进「更多」的；读量宽度那一排，看不见，取 textContent）
   pickBusiness(key)                 点业务菜单的一项（data-business）：这一排直接摆着就点，没有就开「更多」点里面那一项；
                                     回 {label, via: "row" | "more" | ""}。一排摆几项按真实宽度量（字体、语言、视口都会变，11-28 本机 Mac
@@ -73,6 +75,9 @@ JS = (
     "if(!await until(row,40)){for(const tab of [...box().querySelectorAll('[role=\"tab\"]')]){tab.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0})); if(await until(row,20)) break;}}} "
     "const item=row(); if(!item) return false; item.click(); "
     "return await until(()=>!box()&&(q('[data-slot=\"cc-chin-company\"]')?.innerText||'').includes(title),80);};"
+    "const takeCompany=async()=>{const box=()=>q('[data-slot=\"cc-company-picker\"]'); if(!await until(box,12)) return ''; "
+    "const row=()=>box()?.querySelector('[data-slot=\"cc-candidates\"] .cc-list-row:not([data-slot]):not(:disabled)'); if(!await until(row,60)) return ''; "
+    "const name=row().innerText.split('\\n')[0].trim(); row().click(); await until(()=>!box(),80); return name;};"
     # 业务菜单（文件头 menuLabels / pickBusiness）：「更多」是 Radix 下拉，按下（pointerdown）就开
     "const menuRow=()=>q('[data-slot=\"cc-business-menu\"]');"
     "const menuLabels=()=>[...(menuRow()?.querySelectorAll('.cc-business-measure > button:not([data-slot=\"cc-business-more\"])')||[])].map(b=>(b.textContent||'').trim());"

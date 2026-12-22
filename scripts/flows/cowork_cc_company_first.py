@@ -13,13 +13,14 @@ steps, judge, verify = first.steps, first.judge, lambda lab, manifest, params, c
 
 def prepare(lab, manifest):
     made = form.prepare(lab, manifest, tag_prefix="cf", extra="""
-other = frappe.copy_doc(frappe.get_doc("Cowork Company", company["id"]))
+from pearnly_cowork.companies import access
+other = frappe.copy_doc(access.read(access.COMPANY, company["id"]))
 other.title = "Flow second company"
 for field in other.meta.get("fields"):
     if field.unique and other.get(field.fieldname):
         other.set(field.fieldname, frappe.generate_hash(length=20))
 other.name = None
-other.insert(ignore_permissions=True, set_name="CF-" + frappe.generate_hash(length=10))
+access.write(other)
 old = sessions.create()
 frappe.db.set_value("Pearnly Assistant Session", {"session_id": old["id"]}, "title", "cf-old")
 frappe.db.commit()
