@@ -450,8 +450,9 @@ def push_control(name, action: str, doc_ids) -> dict:
             frappe.throw(_("Invalid request"))
         wanted = [""]
         doc.controls = ""  # 之前交代的跳过 / 重做作罢：留着的重做会在电脑上线后把刚撤回的单又交出去
-        if not _withdraw(doc):
-            # 没有哪张还在电脑手里：当场就停了，不用等执行的那台电脑来取
+        if not _withdraw(doc) and doc.status not in ("queued", "running"):
+            # 没有哪张还在电脑手里、任务也收掉了：当场就停了，不用等执行的那台电脑来取。任务还开着的（单还没登记上来，推不出结论）
+            # 照旧把停止交给那台电脑（12-22 流程 cc.operator.stop：清了指令、任务却还在录，电脑收不到停止）
             _save(doc)
             return {"queued": [], "computer": doc.computer or ""}
     else:

@@ -450,6 +450,15 @@ class TaskTests(unittest.TestCase):
         self.tasks.resume(name)  # 人点了「继续」才再交
         self.assertEqual(len(self.submitted), 1)
 
+    def test_stopping_a_task_that_stays_open_still_tells_the_computer(self):
+        """任务在录、单还没登记上来：没有东西可撤，也推不出「已停」，停止必须交给执行的那台电脑（流程 cc.operator.stop）。"""
+        name = self._started()
+        doc = sys.modules["frappe"].get_doc(self.tasks.DOCTYPE, name)
+        doc.documents, doc.status = [], "running"
+        doc.save()
+        self.assertEqual([c["action"] for c in self.tasks.push_control(name, "stop", [])["queued"]], ["stop"])
+        self.assertEqual([c["action"] for c in self.tasks.take_controls(name)], ["stop"])
+
     def test_stopping_with_one_document_in_the_computers_hands_still_tells_that_computer(self):
         made = self.tasks.create("CO-1", "2026-10")
         name = made["name"]
