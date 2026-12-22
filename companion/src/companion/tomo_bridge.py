@@ -1320,6 +1320,8 @@ class TomoBridge(QObject):
 
     def _stop_cloud_host(self) -> None:
         host, self._cloud_host = self._cloud_host, None
+        if not self._auto_installing:
+            self._cloud_step = ""   # 断开 / 停住 / 换连接后行上不再显示「查找账套」（在装的由安装流程收尾）
         if host is not None:
             try:
                 host.stop()

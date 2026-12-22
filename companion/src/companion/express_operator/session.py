@@ -115,6 +115,7 @@ class Session:
         self._read_uid = uid or _file_uid
         self.registry = registry or self._registry_target
         self.picked: Dict = {}
+        self._root_list = False  # 选公司的行号取自数据根的登记表、而程序文件夹另有一份（``_list_home`` 第 2 条）
         self.express_exe, self.account_dir, self.company_name = express_exe, account_dir, company_name
         self.credential_target = credential_target
         self.account_open = account_open
@@ -162,9 +163,11 @@ class Session:
         按行号选完照旧逐字核对公司与账套路径（:meth:`company_ok`），对不上停下、不写。"""
         root = str(self.express_root or "")
         here, there = _has_registry(home), bool(root) and _has_registry(root)
+        self._root_list = False
         for folder in [home, *([root] if there else [])] if here else [root or home]:
             row, name = self._row_in(folder) if folder else (0, "")
             if row:
+                self._root_list = here and folder != home
                 return (folder if folder == home or there else home), row, name
         return (root if there and not here else home), 0, ""
 
@@ -328,7 +331,7 @@ class Session:
                     return
                 if self.holder_verdict == "other":
                     # 状态栏读不到字、改用进程占用核：CC 起的这个 Express 开着别的账套目录 = 开错了公司，立刻停、不写
-                    raise NeedHuman("company_mismatch", f"book files held in another account set | {self.picked}"[:300])
+                    raise self._wrong_company(f"book files held in another account set | {self.picked}")
                 if self._starting() or self._main_hung():
                     # 刚启动：主框架先出来、还没有状态栏字，登录窗约 1 秒后才弹（10-27 实机）——不是开着别的公司，接着等。
                     # Express 无响应（12-04 706：锁重试中不处理消息）时状态栏读不了，同样不下「开着别的公司」的结论：接着等，
@@ -336,7 +339,7 @@ class Session:
                     self.sleep(1)
                     waited += 1
                     continue
-                raise NeedHuman("company_mismatch", f"{self.status_line() or self.seen_text()} | {self.picked}"[:300])
+                raise self._wrong_company(f"{self.status_line() or self.seen_text()} | {self.picked}")
             if stage == "none":
                 self._start_express()
             elif stage in ("login", "company") and not self.program_ok():
@@ -383,6 +386,14 @@ class Session:
         detail = " | ".join(part for part in (f"{stage}: {self.seen_text()}", said,
                                               f"press: {pressed}" if pressed else "", held) if part)
         raise NeedHuman("unknown_screen", detail[:600])
+
+    def _wrong_company(self, detail: str) -> NeedHuman:
+        """进的不是这家公司：整批停。行号取自数据根那份登记表、而程序文件夹另有一份时，也可能是 Express 没认起始位置、列的是程序文件夹
+        那份：留着 Express 请人选这家（同找不到行号时），不把能由人选好的停成开错公司。"""
+        if self._root_list and self.opened_by_us and self.picked:
+            self.leave_open = True
+            return NeedHuman("company_pick", f"company list: pick by hand | {detail}"[:300])
+        return NeedHuman("company_mismatch", detail[:300])
 
     def _period_refused(self) -> str:
         """Express 弹着「工作日期不在期间」的提示框（配方 ``session.work_date_refused`` 的标题）时回它的字，没有回空。"""

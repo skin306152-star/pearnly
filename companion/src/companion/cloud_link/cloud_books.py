@@ -151,7 +151,8 @@ def _apply(store_load, roots: List[str], link, *, sync=None) -> str:
         from .cloud_members import sync
     store = store_load()
     if express_machine.express_members(store):
-        express_machine.apply_roots(store, roots)
+        if express_machine.apply_roots(store, roots):
+            link.bump()   # 直写循环手里是启动时读的成员：重读，新文件夹的账套才报得上去、移除的不再报也不再写（同本地改完重启取任务线程）
         return link.members_code or "ready"
     code, changed = sync(link.last_members or [], detect=lambda _store: list(roots))
     link.members_code = code
