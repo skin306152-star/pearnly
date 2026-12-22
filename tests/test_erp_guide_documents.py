@@ -426,8 +426,9 @@ class MenuPermissionTests(unittest.TestCase):
     def seen(self, user, *capable):
         CAPABLE.clear()
         CAPABLE.update(capable)
-        return [guide["id"] for guide in self.guides.GUIDES
-                if getattr(self.guides, guide["allowed"].rpartition(".")[2])(user)]
+        # 只办交来的单的（``handed``）不上菜单（`registry.menu`，由 tests/test_cc_guide_registry.py 守）
+        return [guide["id"] for guide in self.guides.GUIDES if not guide.get("handed")
+                and getattr(self.guides, guide["allowed"].rpartition(".")[2])(user)]
 
     def test_each_business_shows_only_to_who_may_enter_it(self):
         self.assertEqual(self.seen("a@x.th", "purchase.write"), ["purchase"])
