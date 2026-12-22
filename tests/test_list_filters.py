@@ -31,8 +31,11 @@ class Conditions(unittest.TestCase):
         self.assertEqual(list_filters.conditions(raw, ALLOWED), [["doc_kind", "!=", "receipt"]])
         self.assertEqual(list_filters.conditions("not json", ALLOWED), [])
         self.assertEqual(list_filters.conditions(None, ALLOWED), [])
+
+    def test_every_condition_counts(self):
+        # 限制整改 M43：原来第 21 条起悄悄丢掉，列表比人筛的多
         many = [["doc_kind", "!=", str(n)] for n in range(50)]
-        self.assertEqual(len(list_filters.conditions(many, ALLOWED)), list_filters.MAX_CONDITIONS)
+        self.assertEqual(len(list_filters.conditions(many, ALLOWED)), 50)
 
     def test_contains_on_a_link_field_matches_the_name_people_type(self):
         # 验收 10-25：采购「供应商 包含」按名称搜，库里存的是 SUP-xxxx；用框架原生的 Link 点号写法，不先取编号
