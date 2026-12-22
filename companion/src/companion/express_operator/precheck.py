@@ -3,6 +3,7 @@
 会计期、税口径、单位、仓这些「直写在电脑上才定」的在更前一步 ``masters.prepare`` 与直写用同一套函数定好。"""
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Callable, Dict, List, Optional
 
 from ..logger import get_logger
@@ -103,13 +104,17 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
         return rows_where(wrong)
 
     def party_tax() -> List[Dict]:
-        """采购：供应商档上税率是 0、票面有税 → Express 按档上带 0%，税算不出来，录到存盘前合计对不上（12-22 真机 RR0000665）。
-        客户档没有这一栏，不判。"""
+        """采购：供应商档上税率是 0、票面有税 → Express 按档上带 0%，税算不出来（12-22 真机 RR0000665）。进明细前把单头税率改成票面的
+        （同直写照票面记 VATRAT；原生 RR0000668，供应商档不会被改）。客户档没有这一栏，不判。"""
         if spec["side"] != "purchase" or draft.totals()["vat"] == 0 or not there(MASTERS["purchase"][0]):
             return []
         rows = [r for r in _rows_with(book, *MASTERS["purchase"], [draft.party_code]) if not r.get("_del")]
         zero = [r for r in rows if str(r.get("VATRAT") if r.get("VATRAT") is not None else "").strip() and float(r["VATRAT"]) == 0]
-        return [{"kind": "party_tax", "code": draft.party_code}] if zero else []
+        if zero:
+            draft.tax_rate = f"{Decimal(str(draft.vat_rate)).normalize():f}"
+            if Decimal(draft.tax_rate) == 0:  # 载荷没带税率：不知道该填几，停下
+                return [{"kind": "party_tax", "code": draft.party_code}]
+        return []
 
     def per_item_vat() -> bool:
         from .. import account_rules
