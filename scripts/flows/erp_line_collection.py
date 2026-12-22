@@ -29,6 +29,7 @@ def prepare(lab, manifest):
     tag = uuid.uuid4().hex[:6]
     seeded = seed(lab, manifest, tag)
     first, second = seeded["invoices"]
+    single = _single(lab, manifest, seeded, tag)
     events = [["postback", "a=col&s=start"], ["text", seeded["customer"]],
               ["postback", f"a=col&s=inv&v={first}"], ["postback", f"a=col&s=inv&v={second}"],
               ["postback", "a=col&s=invoices&v=done"], ["postback", "a=col&s=method&v=BB"], ["text", "500"],
@@ -48,10 +49,43 @@ print(json.dumps({{"variant": line_menu.wanted_variant({COLLECTOR!r}), "sales": 
 """)
     return {**seeded, "tag": tag, "name": card.get("name") or "", "version": card.get("version"), "menu": menu,
             "steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"] or not row["handled"]],
-            "card_buttons": postbacks(ran[-1]["messages"]), "cases": [],
+            "card_buttons": postbacks(ran[-1]["messages"]), "cases": [], "single": single,
             "picker": {key: picker.get(key) for key in ("type", "mode", "initial", "max")}, "today": today.isoformat(),
             "earlier": earlier, "future_text": "\n".join(message.get("text", "") for message in ran[-2]["messages"]),
             "card_text": json.dumps(ran[-1]["messages"], ensure_ascii=False)}
+
+
+def _single(lab, manifest, seeded, tag) -> dict:
+    """这位客户只有一张未收时（用户 12-22 真机）：打名称、点按钮、打发票号三种进法都不出选发票卡，直接问收款方式；打名称那次走到确认卡。
+    跑完把第二张发票放回（后面照两张走）；这里出的那张草稿由下一次「收款」作废。"""
+    site, code, first = manifest["site"], seeded["customer"], seeded["invoices"][0]
+    kept = lab.python(site, f"""
+from pearnly_erp_portal.collection import snapshot
+rows = [{{"docnum": row.docnum, "rectyp": row.rectyp, "docdat": str(row.doc_date), "customer": row.customer, "salesman": row.salesman or "",
+         "department": row.department or "", "net": str(row.net), "received": str(row.received), "remaining": str(row.remaining)}}
+        for row in snapshot.rows({seeded["book"]!r}, {code!r})]
+snapshot.replace({seeded["company"]!r}, {seeded["book"]!r}, [row for row in rows if row["docnum"] == {first!r}],
+                 frappe.utils.now_datetime().isoformat(), customer={code!r})
+frappe.db.commit()
+print(json.dumps(rows, default=str))
+""")
+    try:
+        ways = {"name": [["text", f"collect {tag}"], ["postback", "a=col&s=method&v=%40cash"], ["text", "1000"], ["pick", date.today().isoformat()]],
+                "button": [["postback", f"a=col&s=customer&v={code}"]], "invoice": [["text", first.lower()]]}
+        out = {}
+        for way, events in ways.items():
+            ran = line_events(lab, site, [["postback", "a=col&s=start"], *events])["events"]
+            out[way] = {"steps": [row["step"] for row in ran], "errors": [row["error"] for row in ran if row["error"]],
+                        "picked": ran[1]["session"].get("picked"), "text": (ran[1]["messages"] or [{}])[-1].get("text", "")}
+        return out
+    finally:
+        lab.python(site, f"""
+from pearnly_erp_portal.collection import snapshot
+snapshot.replace({seeded["company"]!r}, {seeded["book"]!r}, json.loads({json.dumps(kept, ensure_ascii=False)!r}),
+                 frappe.utils.now_datetime().isoformat(), customer={code!r})
+frappe.db.commit()
+print("{{}}")
+""")
 
 
 def cleanup(lab, manifest, params):
@@ -87,7 +121,12 @@ return {{before, closed: !!closed, msg: msg(), route: frappe.get_route(), path: 
 def judge(params, results, camera_code=None):
     seen = next((r.get("value") or {} for r in results if r.get("step") == "改草稿"), {})
     before = seen.get("before") or {}
+    single = params["single"]
     return [
+        {"case": "a customer with one open invoice goes straight to the method question however chosen, then to the card",
+         "seen": single, "ok": single["name"]["steps"] == ["customer", "method", "amount", "pick", "card"]
+         and all(row["steps"][:2] == ["customer", "method"] and row["picked"] == params["invoices"][:1] and not row["errors"]
+                 and row["text"].split("\n")[0].endswith(" · " + params["invoices"][0]) for row in single.values())},
         {"case": "every LINE step was answered in order", "seen": {"steps": params["steps"], "errors": params["errors"]},
          "ok": params["steps"] == EXPECTED and not params["errors"]},
         {"case": "before the card the calendar opens on today and stops at today; tomorrow is asked again",

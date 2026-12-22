@@ -170,6 +170,19 @@ class ErpChoiceTiers(unittest.TestCase):
         self.assertEqual(payload["company"], "CO-7")
         self.assertEqual(again.call_args.kwargs["note"], "Company 7")  # 打字直接命中：下一问先回显选中的那家（11-15）
 
+    def test_a_word_matching_one_choice_takes_it_and_names_it(self):
+        """用户 12-22：结果唯一不再列「找到 1 个」让人点（公司、账套、供应商 / 客户同一处）。"""
+        rows = [("CO-1", "Alpha", ["T1"]), ("CO-2", "Beta", ["T2"])]
+        payload = {"direction": "purchase", "entry": "upload"}
+        with patch.object(line_flow, "choices", return_value=payload), \
+                patch.object(line_flow, "_pending", return_value="company"), \
+                patch.object(line_flow, "_searchable", return_value=rows), \
+                patch.object(line_flow, "_named_book"), \
+                patch.object(line_flow, "with_book", side_effect=lambda label, *_rest: label), \
+                patch.object(line_flow, "_next") as again:
+            self.assertTrue(line_flow.search(USER, "u@example.com", "bet", "r"))
+        self.assertEqual((payload["company"], again.call_args.kwargs["note"]), ("CO-2", "Beta"))
+
     def test_the_party_word_prompt_only_when_not_all_parties_are_buttons(self):
         payload = {"direction": "purchase", "entry": "upload", "company": "CO-1"}
         options = [("doc", "From the document"), ("fallback", "General supplier"), ("SUP-1", "One"), ("SUP-2", "Two")]

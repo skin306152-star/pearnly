@@ -628,14 +628,11 @@ def _type_customer(line_user_id, payload, typed, reply_token):
         return _ask_customer(reply_token, line_user_id=line_user_id, payload=payload)
     found = _service().customers(payload["company"], typed, limit=MAX_CHOICES)
     items = found["items"]
+    # 打的是发票号：点名的那几张记下来，选定客户后先勾上（:func:`_pick_customer`）
+    payload["named"] = {code: _named(typed, docnums) for code, docnums in (found.get("invoices") or {}).items()}
     exact = [row for row in items if str(row["code"]).casefold() == typed.casefold()]
-    if len(exact) == 1:
-        payload["direct"] = exact[0]["code"]  # 编号打全了：只有一张未收的就不出选发票卡（:func:`_pick_customer`）
-        return _pick_customer(line_user_id, payload, exact[0]["code"], reply_token)
-    if len(items) == 1 and found.get("invoices"):  # 打的是发票号、只对上一位客户：直接出他的发票
-        payload.pop("direct", None)
-        return _pick_customer(line_user_id, payload, items[0]["code"], reply_token)
-    payload.pop("direct", None)
+    if len(exact) == 1 or len(items) == 1:  # 编号打全，或（名称、税号、电话、发票号）只对上一位：直接选上，不列只有一项的单子（同选公司）
+        return _pick_customer(line_user_id, payload, (exact or items)[0]["code"], reply_token)
     if not items:
         return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]), line_user_id=line_user_id, payload=payload)
     # 选发票那步打了别的客户（:func:`_type_on_invoices`）：回到选客户；勾过的留着，点回这位客户还在（:func:`_pick_customer`）
@@ -648,7 +645,14 @@ def _type_customer(line_user_id, payload, typed, reply_token):
          [_button(text, _data("customer", row["code"])) for text, row in zip(choice_labels([row["name"] for row in items]), items)])
 
 
+def _named(typed, docnums) -> list:
+    """打的发票号点名了哪几张：打全的都算；只打了一段的，只对上一张才算。"""
+    words = set(typed.casefold().split())
+    return [docnum for docnum in docnums if docnum.casefold() in words] or (list(docnums) if len(docnums) == 1 else [])
+
+
 def _pick_customer(line_user_id, payload, value, reply_token, note=""):
+    """客户定了（打字、点按钮、打序号、打发票号都走这里）：只有一张未收的发票就直接选上、问收款方式；否则出选发票卡，打发票号点名的先勾上。"""
     service = _service()
     if value not in (payload.get("offered") or {}) and not service.customers(payload["company"], value, limit=1)["items"]:
         return _text(reply_token, _("This option is no longer current"))
@@ -658,14 +662,15 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
          if row["code"] == value), value)
     payload.pop("offered", None)
     kept = list(payload.get("picked") or []) if value == payload.get("customer") else []  # 点回同一位客户：勾过的还在
-    payload.update(customer=value, customer_name=name, picked=[], cash="0", methods=[], allocation=None,
+    payload.update(customer=value, customer_name=name, direct="", picked=[], cash="0", methods=[], allocation=None,
                    due={row["docnum"]: row["available"] for row in found["items"][:contracts.MAX_INVOICES]},
                    dates={row["docnum"]: row["doc_date"] for row in found["items"][:contracts.MAX_INVOICES]},
                    # 抵减单（减项 / 定金，从合计里扣，列在发票下面）：单号 → 类型
                    kinds={row["docnum"]: row["rectyp"] for row in found["items"][:contracts.MAX_INVOICES]
                           if contracts.is_offset(row.get("rectyp"))},
                    order=[row["docnum"] for row in found["items"][:contracts.MAX_INVOICES]])
-    payload["picked"] = [docnum for docnum in payload["order"] if docnum in kept]
+    wanted = [*kept, *((payload.get("named") or {}).get(value) or [])]
+    payload["picked"] = [docnum for docnum in payload["order"] if docnum in wanted]
     if not payload["order"]:
         payload["step"] = "customer"
         _save(line_user_id, payload)
@@ -678,16 +683,25 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
             return _ask_customer(reply_token, note=_("No computer connected"), line_user_id=line_user_id, payload=payload)
         if found.get("refresh") == "outdated":
             return _ask_customer(reply_token, note=_("CC Desktop needs an update"), line_user_id=line_user_id, payload=payload)
-        return _ask_customer(reply_token, note=_("No open invoices"), line_user_id=line_user_id, payload=payload)
+        # 带上是哪一位：打一段名称只对上一位时是系统选上的，名字没在前面出现过
+        return _ask_customer(reply_token, note=f"{name}\n{_('No open invoices')}", line_user_id=line_user_id, payload=payload)
     payload["step"] = "invoices"
-    direct = payload.pop("direct", None) == value
-    # 读好了接着回的那一次（:func:`resume_step`，等的是「客户」这一步）照旧出卡：那里若收款方式还在读，等「发票」这一步的回复接不上
-    if direct and not _resuming() and len(payload["order"]) == 1 and not _is_offset(payload, payload["order"][0]):
-        # 客户编号打全、只有一张未收的发票：不出只有一项的选发票卡、不用再点【下一步】，直接问收款方式（用户 12-18 真机）；
-        # 金额在确认卡【编辑】里还能改，【取消】重来
-        payload["picked"] = list(payload["order"])
+    payload.pop("named", None)
+    only = payload["order"][0] if len(payload["order"]) == 1 else ""
+    # 两种照旧出卡：只剩抵减单（不能单独收）；勾过 / 点名的那张已不在、剩下的是另一张（不替人换成没说过的那张）
+    if only and not _is_offset(payload, only) and (not wanted or only in wanted):
+        # 只有一张未收的发票：不出只有一项的选发票卡、不用再点【下一步】（用户 12-18、12-22 真机）；客户与单号写在下一问的第一行
+        # （:func:`_status_line`）和确认卡上，金额在确认卡【编辑】里还能改，【取消】重来
+        payload.update(picked=[only], direct=only)
         _save(line_user_id, payload)
-        return _answer_invoices_done(line_user_id, payload, "", reply_token)
+        if note:  # 从建草稿那一步退回来的原因（:func:`_draft`）
+            frappe.local.pearnly_collection_prefix = [*(getattr(frappe.local, "pearnly_collection_prefix", None) or []),
+                                                      {"type": "text", "text": note}]
+        try:
+            return _answer_invoices_done(line_user_id, payload, "", reply_token)
+        except _StillReading:
+            # 正在接着回「客户」这一步（:func:`resume_step`），收款方式却还在读：这一次等的不是它，接不上——出卡，那张已勾好，点【下一步】
+            return _show_invoices(payload, reply_token)
     _save(line_user_id, payload)
     _show_invoices(payload, reply_token, note=note)
 
@@ -816,6 +830,8 @@ def _unused(payload) -> list:
 
 def _status_line(payload) -> str:
     head = _("{0} selected · total {1}").format(len(payload.get("picked") or []), money(_picked_total(payload)))
+    if payload.get("direct") and not _paid(payload):  # 没出选发票卡、直接选上的：写明是哪位客户的哪一张
+        head = f"{payload['customer_name']} · {payload['direct']}\n{head}"
     if _paid(payload):
         head += "\n" + _("Received {0} · due {1}").format(money(_paid(payload)), money(_rest(payload)))
     return head
@@ -827,6 +843,8 @@ def _ask_method(line_user_id, payload, reply_token):
     _save(line_user_id, payload)
     if not options:
         return _text(reply_token, _("This collection method is not available"))
+    if len(options) == 1:  # 只有一种能选：不问，直接问金额（问句里写着是哪一种）
+        return _answer_method(line_user_id, payload, options[0][0], reply_token)
     lines = [_status_line(payload), _("Choose the collection method")]
     lines += [f"{index}. {label}" for index, (_key, label) in enumerate(options, 1)]
     _ask(reply_token, "\n".join(lines),
