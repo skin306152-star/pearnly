@@ -1221,12 +1221,19 @@ class Engine:
             wanted[clear] = ""
         if wanted:  # Express 慢：等光标离开价格类型格再往下走，多按一下回车就走过头了
             self._moved_from(next((f["rect"] for f in self.field_map().values() if f["label"] == self.form.stop_after), None))
+        shown = {f["label"] for f in self.field_map().values()} if wanted else set()
+        if set(wanted) - shown:  # 这本账套的表单没有要填的格：别按回车去找（走过头就进明细、占号）
+            self._recover("header.footer", f"this form shows no cell for {', '.join(sorted(set(wanted) - shown))}", header_text, hdr)
+            return
         for _ in range(8):
             if not wanted:
                 return
             st = self.state()
             focus = st.get("focus") or {}
-            label = next((f["label"] for h, f in self.field_map().items() if h == focus.get("hwnd")), "")
+            fields = self.field_map()
+            if focus.get("hwnd") not in fields:
+                break  # 光标已离开单头各格（进了明细，或在弹窗上）：不再按回车
+            label = fields[focus["hwnd"]]["label"]
             value = wanted.pop(label, None)
             if value == "":
                 self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}], header_text, hdr)

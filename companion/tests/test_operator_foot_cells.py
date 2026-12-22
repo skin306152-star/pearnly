@@ -89,3 +89,19 @@ def test_a_cash_purchase_takes_the_invoice_rate_and_a_document_without_vat_leave
     free.expected = {"net": "671.00", "vat": "0.00", "total": "671.00"}
     recs, sim = _run([free], rates={free.party_code: "0.00"})
     assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and "rate" not in sim.foot, recs[0].get("detail")
+
+
+def test_a_form_without_the_cell_stops_without_taking_a_number():
+    """表单没有要填的格、或光标跳过了它：不能一直按回车走进明细（一进去就占号）。"""
+    for missing in (True, False):
+        draft = samples()[0]
+        draft.tax_rate = "7"
+        sim = CarryingExpress(RECIPE.data)
+        footer, enter = sim.footer, sim._enter
+        if missing:
+            sim.footer = lambda: [cell for cell in footer() if cell["label"] != "ภาษีมูลค่าเพิ่ม"]
+        else:
+            sim._enter = lambda: sim.do({"do": "grid_click"}) if sim.focus and sim.focus[0] == "foot" else enter()
+        rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
+        assert rec["outcome"] == "need_human" and not rec["voided"] and not sim.book["APTRN"], rec["detail"]
+        assert "header.footer" in rec["detail"] and not sim.editing
