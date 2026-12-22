@@ -3342,10 +3342,13 @@ class DirectWithdraw(PushModule):
         self.rows, self.asked = {}, []
         real = frappe.db.get_value
 
+        class Row(dict):
+            __getattr__ = dict.get
+
         def get_value(doctype, name, *args, **kw):
             if doctype == self.push.jobs.JOB:
                 self.taken(name)
-                return types.SimpleNamespace(**{"reason": "", **self.rows[name]})
+                return Row({"reason": "", "route_device": None, "fence": 0, **self.rows[name]})
             return real(doctype, name, *args, **kw)
 
         def request_cancel(name, reason="cancelled"):
@@ -3412,7 +3415,10 @@ class DirectWithdraw(PushModule):
         self.assertEqual((self.pull(), self.asked, self.docs["PI-1"]), ("settled", [], before))
         self.rows["J1"]["request_key"] = self.push.OPERATOR_KEY + "b1:PI-1"
         self.assertEqual(self.withdraw.pull_back(self.push.PURCHASE, "PI-1", "[OPERATOR_STOPPED]", operator=True), "settled")
-        job = {"status": "queued", "request_key": self.KEY, "reason": self.push.jobs.LOST}
+        # 人点过重试：原因清空了，仍钉在原来那台
+        self.put(job={"status": "queued", "route_device": "PC-1", "fence": 1})
+        self.assertEqual((self.pull(), self.asked), ("settled", []))
+        job = {"status": "queued", "request_key": self.KEY, "reason": self.push.jobs.LOST, "maybe_written": True}
         self.assertEqual(self.withdraw.shown(self.push.PURCHASE, before, job), {"can_withdraw": False, "withdrawing": False})
 
     def test_the_operator_s_documents_are_stopped_there_not_here(self):
