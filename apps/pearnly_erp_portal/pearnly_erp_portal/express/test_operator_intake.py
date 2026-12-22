@@ -205,8 +205,12 @@ class Precheck(Base):
         with patch.object(frappe, "get_doc", return_value=doc), \
                 patch.object(intake, "build_payload", return_value={"company": "CO-1"}), \
                 patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]), \
-                patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=frappe.ValidationError("x")):
+                patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=frappe.ValidationError("x")), \
+                patch.object(operator, "early_items", return_value=[{"kind": "account", "subject": "revenue", "label": "", "options": []}]):
             row = operator._intake_precheck("CO-1", "I:LI-1")
+        # Express 那侧与行、仓无关的题跟在后面一起出（12-22）
+        self.assertEqual(row["needed"][-1]["subject"], "revenue")
+        self.assertEqual(row["precheck"]["items"][-1]["subject"], "revenue")
         item = next(n for n in row["needed"] if n["kind"] == "item")
         self.assertEqual((item["search"], item["current"]), ("own_products", ""))  # 物料题不预选（12-16）
         # 「新建并入库」「只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机），「选已有」照旧走搜索
