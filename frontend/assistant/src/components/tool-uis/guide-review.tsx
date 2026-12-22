@@ -239,7 +239,7 @@ export const GuideReady: FC<Props> = (props) => {
 // ── 单据复核 ──────────────────────────────────────────────────────────────────────────────────────────
 
 /** 标记码 → 行上最短的词（沿用已上线的词）。 */
-const MARK_WORD: Record<DocMark, () => string> = {
+const MARK_WORD: Record<Exclude<DocMark, "doc_type">, () => string> = {
   number: () => co.proposal.docNo, duplicate: () => co.ledger.code.duplicate_number ?? co.proposal.docNo, tax_id: () => guide.taxId,
   amount: () => guide.amount, date: () => co.proposal.date,
 };
@@ -301,13 +301,29 @@ const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (d
           <span className="flex min-w-0 flex-1 flex-col items-start gap-(--cc-space-4)">
             <span className="wrap-break-word text-start">{[face.doc_no, face.party_name].filter(Boolean).join(" · ")}</span>
             <span className="flex w-full flex-wrap items-center gap-(--cc-space-6)">
-              {row.marks.map((mark) => <Badge key={mark} variant="destructive" data-mark={mark}>{MARK_WORD[mark]?.() ?? mark}</Badge>)}
+              {row.marks.map((mark) => <Badge key={mark} variant="destructive" data-mark={mark}>{mark === "doc_type" ? row.doc_type?.label : MARK_WORD[mark]?.() ?? mark}</Badge>)}
               <span className="ms-auto tabular-nums">{face.total}</span>
             </span>
           </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ItemGroup>
+          {/* 判成借项 / 贷项通知单的：这一格标着、这一张不写，选别的类型就接着判（12-22） */}
+          {row.doc_type ? (
+            <Item size="sm" data-field="doc_type">
+              <ItemContent>
+                <ItemDescription>{row.doc_type.label}</ItemDescription>
+                {row.doc_type.reason ? <ItemDescription data-slot="cc-guide-type-reason">{row.doc_type.reason}</ItemDescription> : null}
+              </ItemContent>
+              <ItemActions>
+                <NativeSelect data-slot="cc-guide-cell" data-field="doc_type" aria-label={row.doc_type.label} value={row.doc_type.value}
+                  disabled={disabled} aria-invalid={row.blocking.includes("doc_type") || undefined}
+                  onChange={(event) => commit("doc_type", event.currentTarget.value)}>
+                  {row.doc_type.options.map((option) => <NativeSelectOption key={option.code} value={option.code}>{option.name}</NativeSelectOption>)}
+                </NativeSelect>
+              </ItemActions>
+            </Item>
+          ) : null}
           {HEAD_FIELDS.map((field) => (
             <Item key={field} size="sm" data-field={field}>
               <ItemContent><ItemDescription>{HEAD_LABEL[field]()}</ItemDescription></ItemContent>

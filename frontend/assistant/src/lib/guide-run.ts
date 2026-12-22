@@ -69,11 +69,13 @@ export type DocFace = {
   lines: { description: string; qty: string; unit_price: string; amount: string }[];
 };
 /** 标记码（review.MARKS）：number 单号、duplicate 重复、tax_id 税号、amount 金额、date 日期。 */
-export type DocMark = "number" | "duplicate" | "tax_id" | "amount" | "date";
+export type DocMark = "number" | "duplicate" | "tax_id" | "amount" | "date" | "doc_type";
 export type DocRow = {
   doc_id: string; version?: string | number; face: DocFace; marks: DocMark[]; cells: Record<string, DocMark>; blocking: string[];
   /** 这一行能改的格；没带时按 review.EDITABLE（表头八格 + 明细四列）都能改。``lines.add`` / ``lines.<行>.remove``：加一行 / 删一行 */
   editable?: string[];
+  /** 「单据类型」一格（判成借项 / 贷项通知单、或人改过类型的票才有，12-22）：名称与选项服务端按本页语言翻好 */
+  doc_type?: { label: string; value: string; /** 判成借项 / 贷项时为什么这一张不写（已翻好） */ reason?: string; options: { code: string; name: string }[] };
 };
 /** 一组留下 / 等待的单（服务端 documents.view：同一原因一组）：reason 原因码，text 已按本页语言翻好的那句，docs 单号。 */
 /** 等待的组另带 `wait`（只有会自己好的为真：转圈、过一会儿再取）与 `state`（产品给的等待状态码），12-03 B 下半截 */

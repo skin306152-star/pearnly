@@ -25,6 +25,7 @@ def _load(name, path):
 for package in ("pearnly_core", "pearnly_core.tax_documents", "pearnly_core.write_precheck"):
     sys.modules.setdefault(package, types.ModuleType(package))
 _load("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py")
+sys.modules["pearnly_core.tax_documents"].codes = _load("pearnly_core.tax_documents.codes", CORE / "tax_documents/codes.py")
 sys.modules["pearnly_core.tax_documents"].unsure = _load("pearnly_core.tax_documents.unsure", CORE / "tax_documents/unsure.py")
 review = _load("pearnly_core.write_precheck.review", CORE / "write_precheck/review.py")
 
@@ -32,6 +33,27 @@ GOOD_TAX = "0105561077332"  # 校验位对
 ROW = {"doc_no": "IV69/00751", "party_name": "บมจ.บิ๊กซี", "party_tax": GOOD_TAX, "party_branch": "00000", "date": "2026-10-01",
        "subtotal": "268.00", "vat": "18.76", "total": "286.76",
        "lines": [{"description": "น้ำแข็งหลอด", "qty": "4", "unit_price": "67.00", "amount": "268.00"}]}
+
+
+class TypeCellTests(unittest.TestCase):
+    """「单据类型」一格（用户 12-22：误判成借项 / 贷项单，都能改）。"""
+    ROW = {"doc_id": "D1", "marks": ["amount"], "cells": {"total": "amount"}, "blocking": [], "editable": ["doc_no"]}
+
+    def test_only_a_note_or_a_type_a_person_picked_shows_the_cell(self):
+        self.assertEqual(review.with_type(self.ROW, "tax_invoice", "", str), self.ROW)
+        row = review.with_type(self.ROW, "debit_note", "debit_note", lambda text: "T:" + text)
+        self.assertEqual((row["blocking"], row["marks"], row["cells"]["doc_type"]), (["doc_type"], ["doc_type", "amount"], "doc_type"))
+        self.assertIn("doc_type", row["editable"])
+        self.assertEqual((row["doc_type"]["label"], row["doc_type"]["value"]), ("T:Document type", "debit_note"))
+        self.assertIn({"code": "debit_note", "name": "T:Debit Note"}, row["doc_type"]["options"])
+        self.assertEqual(len({option["code"] for option in row["doc_type"]["options"]}), len(row["doc_type"]["options"]))
+        kept = review.with_type(self.ROW, "tax_invoice", "", str, manual=True)  # 改过的留着这一格，改错了能改回去
+        self.assertEqual((kept["blocking"], kept["doc_type"]["value"]), ([], "tax_invoice"))
+
+    def test_a_value_outside_the_options_is_refused(self):
+        self.assertEqual(review.picked_type("receipt"), "receipt")
+        for wrong in ("", "invoice", None):
+            self.assertRaises(review.ReviewError, review.picked_type, wrong)
 
 
 class FaceTests(unittest.TestCase):

@@ -2900,7 +2900,7 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   /* 输入：.cc-input 之外的多行、带前后缀、原生下拉 */
   .cc-ui-input::placeholder, .cc-ui-textarea::placeholder { color: var(--cc-ink-4); }
   .cc-ui-input:disabled, .cc-ui-textarea:disabled, .cc-ui-native-select:disabled { opacity: var(--cc-disabled-opacity); }
-  .cc-ui-input[aria-invalid="true"], .cc-ui-textarea[aria-invalid="true"], .cc-ui-select-trigger[aria-invalid="true"] { border-color: var(--cc-danger); }
+  .cc-ui-input[aria-invalid="true"], .cc-ui-textarea[aria-invalid="true"], .cc-ui-select-trigger[aria-invalid="true"], .cc-ui-native-select[aria-invalid="true"] { border-color: var(--cc-danger); }
   .cc-input.cc-ui-textarea { height: auto; min-height: var(--cc-control-lg); padding-block: var(--cc-space-6); line-height: var(--cc-row-lh); }
   .cc-ui-input-group {
     position: relative; display: flex; width: 100%; min-width: 0; align-items: center; border: var(--cc-hairline) solid var(--cc-line);
@@ -3212,7 +3212,7 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-steps-card :is([data-slot="cc-guide-back"], [data-slot="cc-guide-decided-edit"]) > span + span { flex: 1 1 0; text-align: end; }
   .cc-steps-card :is([data-slot="cc-guide-back"], [data-slot="cc-guide-decided-edit"]) > svg { flex-shrink: 0; margin-top: var(--cc-space-2); }
   .cc-steps-card :is([data-slot="cc-guide-back"], [data-slot="cc-guide-decided-edit"]), :root[data-cc-touch] .cc-steps-card :is([data-slot="cc-guide-back"], [data-slot="cc-guide-decided-edit"]) { height: auto; }
-  [data-slot="cc-guide-cell"][data-readonly][aria-invalid], [data-slot="cc-guide-cell-refused"], [data-slot="cc-guide-issue"] { color: var(--cc-danger); }
+  [data-slot="cc-guide-cell"][data-readonly][aria-invalid], [data-slot="cc-guide-cell-refused"], [data-slot="cc-guide-type-reason"], [data-slot="cc-guide-issue"] { color: var(--cc-danger); }
   [data-slot="cc-guide-table-row"][data-state="open"] > button svg:first-child { transform: rotate(90deg); }
   /* 单据 / 表格行头（两行：名称完整换行；标记与金额第二行）：按钮自带的一行高、不换行在这里放开 */
   .cc-guide-doc-head {

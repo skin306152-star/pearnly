@@ -527,9 +527,18 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
     # 等电脑读账套的单（科目表 / 主档还没读到，`write_precheck` 的 waiting）不算留下：读到后重判、该问的再问（12-03 录制：
     # 3 张都在等科目表时卡上写成「ข้ามแล้ว 3」、不说原因也不再取）
     waiting = [doc_id for doc_id in _fact_docs(found, card_contracts.WAITING) if doc_id in doc_ids and doc_id not in writable]
+    # 判成借项 / 贷项单的照样列进复核卡：单据类型那格标着、这一张不写，人改了类型就接着判（用户 12-22「都能改」）
+    retype = [doc_id for doc_id in _retype(found) if doc_id in doc_ids]
     return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found,
-            "review_docs": writable, "waiting": waiting,
-            "held": [doc_id for doc_id in doc_ids if doc_id not in writable and doc_id not in waiting]}
+            "review_docs": [doc_id for doc_id in doc_ids if doc_id in {*writable, *retype}], "waiting": waiting,
+            "held": [doc_id for doc_id in doc_ids if doc_id not in {*writable, *waiting, *retype}]}
+
+
+def _retype(found: Mapping[str, Any]) -> Dict[str, str]:
+    """改了单据类型就能写的那几张（产品判定标了 ``fix = doc_type``）→ 那句原因。"""
+    return {str(fact.get("doc_id")): str(fact.get("reason_text") or "") or _fact_text(str(fact.get("reason") or ""))
+            for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or ()
+            if isinstance(fact, Mapping) and fact.get("fix") == card_contracts.FIX_DOC_TYPE}
 
 
 def route_of(business: str, found: Mapping[str, Any], doc_ids: List[str]) -> Dict[str, Any] | None:
@@ -854,6 +863,9 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     found = now.get("found") or {}
+    why = _retype(found)   # 判成借项 / 贷项单的那几张：为什么不写，说在「单据类型」那一格下面
+    rows = [{**row, "doc_type": {**row["doc_type"], "reason": why[row["doc_id"]]}}
+            if row.get("doc_type") and why.get(row.get("doc_id")) else row for row in rows]
     waiting = _reasons(found, now.get("waiting") or [], card_contracts.WAITING, "waiting_for_computer")
     out["review"] = {"rows": rows, "held": now["held"], "seen": _fingerprint(rows, versions),
                      "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
@@ -1013,7 +1025,26 @@ def edit(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], doc_id: str, f
     found = _call(guide_decl["edit"], ctx, str(doc_id), str(field or ""), value) or {}
     if not found.get("refused") and review_card.line_op(field)[0]:
         _save_state(doc, {**state(doc), "at": FILL})
+    elif not found.get("refused") and str(field or "") == review_card.DOC_TYPE and str(doc_id) in _retype(now.get("found") or {}):
+        _judge_afresh(guide_decl, doc, ctx, str(doc_id))
     return found
+
+
+def _judge_afresh(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], doc_id: str) -> None:
+    """判成借项 / 贷项的这张改了类型：从头判它。前面因为写不了留下的不算数；它的题按归类键可能同别的票是同一题、已问过，照样再出
+    （:func:`reask_held` 同一做法）；写不了的票判不出方向，「业务对不上」那题没包括它，此刻对不上就再问一次。"""
+    st = state(doc)
+    st["held"] = [item for item in st["held"] if item != doc_id]
+    st.pop("at", None)
+    _save_state(doc, st)
+    now = stage(guide_decl, doc, ctx)
+    keys = {str(q.get("key") or "") for q in (now.get("card") or {}).get("questions") or () if doc_id in (q.get("docs") or ())}
+    side = _side(str(((now.get("found") or {}).get("directions") or {}).get(doc_id) or ""))
+    if st.get("mismatch") and side and side != ctx.get("business"):
+        st["mismatch"] = ""
+        st["asked"] = [key for key in st["asked"] if not str(key).startswith(MISMATCH_PREFIX)]
+    st["asked"] = [key for key in st["asked"] if key not in keys]
+    _save_state(doc, st)
 
 
 @in_conversation
@@ -1043,7 +1074,9 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     # 复核里有写不进账本的格的这次不写；产品没给票面的（例如代录里已经是 ERP 单据的 P: / S:，票面在单据上）照写
     blocked = [row["doc_id"] for row in rows if row.get("blocking")]
     docs = [doc_id for doc_id in now["review_docs"] if doc_id not in blocked]
-    held = [{"doc_id": doc_id, "reason": BLOCKING} for doc_id in blocked]
+    retype = _retype(now.get("found") or {})
+    held = [{"doc_id": doc_id, "reason": BLOCKING, **({"reason_text": retype[doc_id]} if retype.get(doc_id) else {})}
+            for doc_id in blocked]
     # 留下的按复核卡上那一行的原因记（写不了 / 结果不明 / 待选择，带已翻好的那句）：原来一律记「待选择」，写不了的（已入账、
     # 缺单号…）在结果卡上也成了「待选择 · 已跳过」（12-14 拼车补验 P3）
     held += [{"doc_id": doc_id, "reason": group["reason"], **({"reason_text": group["text"]} if group.get("text") else {})}

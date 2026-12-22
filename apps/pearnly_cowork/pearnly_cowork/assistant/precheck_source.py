@@ -159,7 +159,7 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
             legacy = legacy or {"state": "blocked", "message": str(_("push.adapter_not_connected"))[:300]}
             stopped = _kind_stop(doc, loaded.endpoint.get("adapter"))
             if stopped:
-                return {**base, "state": card.NOT_WRITABLE, "reason": stopped, "legacy": legacy}
+                return {**base, **stopped, "state": card.NOT_WRITABLE, "legacy": legacy}
             if loaded.endpoint.get("adapter") == MRERP and not _operator_session():
                 # 代录对话不问：代录是 CC 桌面版在 MR.ERP 网页里录，不走导入菜单
                 from pearnly_cowork.assistant.guided import push_setup
@@ -178,8 +178,8 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
     frappe.db.rollback()  # 只是看
     stopped = _kind_stop(doc, "express")
     if stopped:
-        return {**base, "state": card.NOT_WRITABLE, "reason": stopped, "target": target,
-                "legacy": legacy or {"state": "blocked", "message": stopped[:300], "target": target}}
+        return {**base, **stopped, "state": card.NOT_WRITABLE, "target": target,
+                "legacy": legacy or {"state": "blocked", "message": stopped["reason"][:300], "target": target}}
     # 同原来的预检：回滚后重新锁上连接再取要选的项（读主档的请求同一时刻只排一个）
     loaded = connections.read_for_push(doc.push_connection, doc.workspace, doc.client, lock=True)
     row = _row(doc)
@@ -245,18 +245,20 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
     return _with_menu(_with_menu({**out, "state": card.CHECK, "items": items}, menu), dialog)
 
 
-def _kind_stop(doc, adapter) -> str:
+def _kind_stop(doc, adapter) -> dict:
     """借项 / 贷项通知单、外币票：推之前一定停、复核卡上改票面数字也没用，出题前就列「写不了」（12-22；同一判据 `service.face_stop`）。
-    缺金额、缺单号、日期不在此列：复核卡上能当场补，照旧先复核。回那句现有原因，没有回空。"""
+    缺金额、缺单号、日期不在此列：复核卡上能当场补，照旧先复核。回 ``{reason, fix?}``：那句现有原因；借项 / 贷项的
+    带 ``fix``，CC 复核卡上改「单据类型」就能写（用户 12-22）；外币不是类型的事，不带。没有回空。"""
     from pearnly_core.express_rules.push import face_stop
     from pearnly_cowork.push.application import service
 
     reason = service.face_stop(doc, adapter)
     if not face_stop.by_kind(reason):
-        return ""
+        return {}
     from pearnly_cowork.push import export_facts
 
-    return str(export_facts.reason_text(reason))
+    return {"reason": str(export_facts.reason_text(reason)),
+            **({} if "currency" in reason else {"fix": card.FIX_DOC_TYPE})}
 
 
 def _menu_stop(doc) -> dict:

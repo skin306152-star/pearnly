@@ -4655,6 +4655,23 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.debit-type"
+title = "Cowork 版 CC 引导：误判成借项通知单的票在复核卡上改单据类型，同一张卡接着出题、再到复核（12-22）"
+module = "scripts/flows/cowork_cc_guide_debit_type.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/write_precheck/review.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
 id = "cowork.line.face-stop"
 title = "Cowork LINE 借项通知单：出卡就写原因、没有「保存」、不问题；编辑页显示借项通知单，只改别的仍停，改成税务发票保存即解除（12-22）"
 module = "scripts/flows/cowork_line_face_stop.py"
