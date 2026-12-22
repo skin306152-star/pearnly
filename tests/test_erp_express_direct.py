@@ -3306,6 +3306,23 @@ class OperatorStop(PushModule):
         self.assertEqual((doc["ledger_state"], doc["ledger_job"], doc["ledger_reason"]), ("held", None, "[OPERATOR_STOPPED]"))
         self.assertNotIn(doc["ledger_reason"], E.POLL_REASONS)
 
+    def test_a_stopped_document_handed_in_again_still_uses_the_record_chosen_for_it(self):
+        """选过的对方档按这张单的我方单号记（12-22）：停止只动写账状态，单号、对方都不变，重交时同一个键、不再问。"""
+        face = {"system_no": "PI2612-0001", "doc_no": "IV-9", "supplier_name": "BANGCHAK", "supplier_tax_id": SUPPLIER}
+        out, doc, _asked = self.stop({"ledger_state": "queued", "ledger_job": "J1", **face},
+                                     {"status": "queued", "request_key": self.push.OPERATOR_KEY + "b1:PI-1"})
+        self.assertEqual(out, "withdrawn")
+        self.assertEqual({key: doc[key] for key in face}, face)
+
+        def key(row):
+            body = E.document(ref="PI-1", direction="purchase", doc_date="2026-12-22", number=row["doc_no"], company={"tax_id": OWN},
+                              party={"name": row["supplier_name"], "tax_id": row["supplier_tax_id"]}, paid=False, has_vat=False, total=30,
+                              vat=0, lines=[{"name": "x", "qty": 1, "amount": 30}], ticket=row["system_no"])
+            return C.party_document_subject(E.pages(body)[0]["fields"], "purchase")
+
+        self.assertEqual(key(doc), key(face))
+        self.assertNotEqual(key(doc), key({**face, "system_no": "PI2612-0002"}))
+
     def test_a_document_still_waiting_for_a_computer_is_not_left_for_the_minute_poll_to_write_directly(self):
         out, doc, _asked = self.stop({"ledger_state": "held", "ledger_job": None, "ledger_reason": E.NO_WRITER})
         self.assertEqual((out, doc["ledger_reason"]), ("withdrawn", "[OPERATOR_STOPPED]"))
