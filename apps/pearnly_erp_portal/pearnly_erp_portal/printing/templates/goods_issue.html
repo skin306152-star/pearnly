@@ -21,7 +21,7 @@
     <td class="pp-box" style="width: 51%"><table class="pp-f">
       {{ field("ฝ่ายที่เบิก") }}
       {{ field("ผู้เบิก") }}
-      {{ field("แผนก") }}
+      {{ field("แผนก", ctx.department) }}
       <tr><td class="pp-k">วัตถุประสงค์</td><td class="pp-c">:</td><td class="pp-opts">
         <span class="pp-opt">{{ cb(ctx.purpose.checked.internal) }}ใช้งานภายใน</span>
         <span class="pp-opt">{{ cb(ctx.purpose.checked.production) }}ผลิตสินค้า</span>

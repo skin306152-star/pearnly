@@ -169,6 +169,19 @@ class StockToMrErp(unittest.TestCase):
         self.assertEqual(self.run_one("OUT-5")["ledger_reason"], stock.WAREHOUSE_UNMAPPED)
         self.assertEqual(STOCK_CALLS, [])
 
+    def test_the_department_on_the_entry_replaces_the_account_set_default(self):
+        T.DB.table("ERP Company")["CO-1"]["mrerp_defaults"] = json.dumps({"15:1": {"dept": {"code": "00001", "label": "x"}}})
+        entry("OUT-7")
+        self.run_one("OUT-7")
+        entry("OUT-8")
+        BODIES["OUT-8"]["department"] = "00002"
+        self.run_one("OUT-8")
+        entry("ADJ-8", direction="adjust")
+        BODIES["ADJ-8"] = body("ADJ-8", doctype="TK", department="00002")
+        self.run_one("ADJ-8", {"status": "success", "docnum": "IAADJ-8", "menus": {}, "masters": {}})
+        self.assertEqual([call["payload"]["defaults"].get("dept") for call in STOCK_CALLS], ["00001", "00002"])
+        self.assertEqual(FORM_CALLS[-1]["payload"]["defaults"].get("dept"), "00002")
+
     def test_a_failed_import_lands_on_the_entry(self):
         entry("OUT-6")
         saved = self.run_one("OUT-6", {"status": "failed", "reason": "ERR_MRERP_MENU_NOT_LINKED", "menus": {}, "masters": {}})

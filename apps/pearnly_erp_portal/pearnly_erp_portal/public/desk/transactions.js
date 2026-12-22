@@ -24,7 +24,9 @@
 			if (warehouse && !frappe.utils.get_link_title("ERP Warehouse", warehouse)) {
 				await frappe.utils.fetch_link_title("ERP Warehouse", warehouse);
 			}
-			return { warehouse, single: Boolean(result?.single) };
+			if (result?.department) await p.department.title(result.department);
+			return { warehouse, single: Boolean(result?.single),
+				departments: Boolean(result?.departments), department: result?.department || "" };
 		},
 		// 一组行上的仓先取好显示名（Link 的标题缓存）：只读的单据详情直接按缓存画，没取过的显示成编号
 		// （11-20 线上：采购详情第 1 行仓库显示 WH-00002，同公司销售详情碰巧取过才显示名称）
@@ -84,6 +86,19 @@
 		next(previous, fallback) {
 			return previous || fallback || "";
 		},
+	};
+	// 单头「部门」（12-22）：照 Express 一张单一个、可以留空。只有这家公司有启用的部门才出（单上已经记着的照样显示）。
+	// 建议值随 `p.place.defaults` 一起取；人清空了就是不记，提交时照空的交（`value`），服务端不再补。
+	p.department = {
+		used: () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.departments),
+		async title(name) {
+			if (name && !frappe.utils.get_link_title("ERP Department", name)) await frappe.utils.fetch_link_title("ERP Department", name);
+		},
+		query: () => ({ filters: { company: frappe.boot.pearnly_company || "", is_active: 1 } }),
+		value: values => values?.department || "",
+		// 列表：一列名称、一个原生筛选（公司没有部门时都不出）
+		column: () => (p.department.used() ? [{ fieldname: "department_name", width: 110, min_width: 76, label: __("Department") }] : []),
+		filter: () => (p.department.used() ? [{ fieldname: "department", label: __("Department"), fieldtype: "Link" }] : []),
 	};
 	// 当前公司接了 Express（启动数据里当前那家带 `express_linked`）：仓库由 Express 主档同步来、期初从 Express 读回，
 	// ERP 里不给新建仓、不录期初（服务端同样拒，多仓闭环 P1）

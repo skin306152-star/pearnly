@@ -16,6 +16,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import push as express_push
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.numbering import service as numbering
 from pearnly_erp_portal.products import line_memory
 from pearnly_erp_portal.sales import access, contracts, files
@@ -304,6 +305,10 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
     # 一租户多公司：单据挂公司（没给就是当前公司）。
     doc.company = company
     doc.update(place)
+    # 部门（12-22）：单头一个、可以留空；载荷没给这一栏的入口取建议值
+    doc.department = document_department.settle(
+        company, document_department.SALES, payload.get("department", document_department.NOT_GIVEN),
+        keep=doc.get("department"), day=day, warehouse=place["warehouse"])
     # 明细必须是子表文档：直接塞 dict 列表，控制器里的 `line.description` 会拿到 dict。
     doc.set("lines", [])
     for row in rows:

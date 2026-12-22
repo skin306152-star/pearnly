@@ -235,6 +235,8 @@ def prepare(doc, company_row, ensure_masters):
     trace = {}
     decision = choice_rules.resolve(pages[0]["fields"], direction=doc["direction"], posting_kind=None, config=config,
                                     remembered=choices.remembered(company_row["name"]),
+                                    # 单头选的部门（12-22）：与 Cowork 按批预选走同一个入口；没带的照旧由单据簿默认定
+                                    fixed={"department": doc["department"]} if doc.get("department") else None,
                                     account_resolved=own and doc["direction"] == "purchase", receipts=_receipts(doc),
                                     refund=bool(doc.get("refund")),  # 收银退货单 SR：退货科目问一次、按公司记住
                                     book=book["key"],  # 服务品进项税口径按这本账套 × 这家供应商问、记（ERP 按公司记，键带账套）

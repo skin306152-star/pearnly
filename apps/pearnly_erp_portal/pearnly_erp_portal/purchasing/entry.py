@@ -11,6 +11,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import push as express_push
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.numbering import service as numbering
 from pearnly_erp_portal.products import line_memory
 from pearnly_erp_portal.products import purchase as purchase_items
@@ -294,11 +295,17 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
         rows.append(positions.prepare(row, place["warehouse"], company=company))
     # 单头存默认仓：没给就是第一条入库行的仓（列表、Express 兜底用它）
     place["warehouse"] = place["warehouse"] or next((row["warehouse"] for row in rows if row.get("warehouse")), None)
+    # 部门（12-22）：单头一个、可以留空；载荷没给这一栏的入口取建议值，「修改」没给的照原单（原单空着就空着）
+    department = document_department.settle(
+        company, document_department.PURCHASE,
+        payload.get("department", (original.get("department") or "") if original else document_department.NOT_GIVEN),
+        keep=(original or doc).get("department"), day=day, warehouse=place["warehouse"])
     if original:
         _cancel(original, _("Amended"))
     doc.update({key: payload.get(key) for key in HEAD_FIELDS})
     doc.company = company
     doc.update(place)
+    doc.department = department
     doc.update({"doc_kind": kind, "doc_date": day, "supplier": supplier, "supplier_name": supplier_name,
         "currency": payload.get("currency") or "THB", "fx_rate": rate,
         "system_no": doc.get("system_no") or numbering.allocate(direction="purchase", on=day,

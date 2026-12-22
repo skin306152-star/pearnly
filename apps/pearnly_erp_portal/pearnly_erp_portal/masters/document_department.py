@@ -1,0 +1,126 @@
+"""单据上的部门（2026-12-22）：采购、销售、入库 / 出库 / 物料调整单单头一栏，照 Express 一张单一个部门、可以留空。
+
+所有入口（网页表单、LINE、CC、接口）存单时都经 :func:`settle`：
+
+- 载荷里给了这一栏（含空串）就是人定的，照它存；给的部门必须是这家公司启用的（原单 / 草稿上本来就挂着的停用部门照旧留着）；
+- 没给这一栏（LINE、CC、接口没问的）按 :func:`offered` 取建议值，没有建议就留空——不出必答题。
+
+建议值只来自账本，依次是仓库绑定的部门、这类单据的默认部门（CC 桌面版读主档时报来的 ``facts.department_defaults``：近一年只用过一个部门
+的就是它，否则单据簿默认）；没报的（旧版、没接 Express 的公司）没有建议。表单打开时预填的也是它（`warehouses.api_prefill`），看得见、可以改。
+
+写进账本带什么见 :func:`wire`：选了的带账本部门码；预填过、人清空的明确不记；从来没有建议又空着的不带，照旧交给单据簿默认。
+
+调拨单不带部门：CC 桌面版写调拨还不带这一栏，单据上不显示、不存（主会话 12-22 定）。
+"""
+import frappe
+from frappe import _
+
+from pearnly_erp_portal.masters import departments
+
+DOCTYPE = departments.DOCTYPE
+UNAVAILABLE = "This department is not available"
+PURCHASE, SALES, STOCK_IN, STOCK_OUT, STOCK_ADJUST = "purchase", "sales", "stock_in", "stock_out", "stock_adjust"
+# 单据种类 → 它在 Express 里会写成的单别（`facts.department_defaults` 的键）。一类单有几种写法（现购 / 赊购）时，建议值要几种都一样才给
+PREFIXES = {PURCHASE: ("RR", "HP"), SALES: ("IV", "HS"), STOCK_IN: ("PI",), STOCK_OUT: ("OU", "ZZ", "XS", "PD"),
+            STOCK_ADJUST: ("JU", "TK")}
+FILTER = {"column": "department", "link": (DOCTYPE, "department_name")}  # 列表原生筛选的白名单写法（`list_filters.conditions`）
+NOT_GIVEN = object()  # 载荷里没有这一栏（与人清空的空串分开）
+
+
+def kind_of(direction) -> str:
+    """出入库单的方向 → 部门用的单据种类；调拨回空串（不带部门）。"""
+    return {"in": STOCK_IN, "out": STOCK_OUT, "adjust": STOCK_ADJUST}.get(str(direction or ""), "")
+
+
+def used(company) -> bool:
+    """这家公司有启用的部门（没有就不出这一栏）。"""
+    return bool(company and frappe.db.exists(DOCTYPE, {"company": company, "is_active": 1}))
+
+
+def choose(company, value, keep=None):
+    """人给的部门 → 档名；空回 None。认档名，也认这家公司的部门编号。不是这家公司启用的拒收；``keep``（单上原来的）停用了也留。"""
+    value = str(value or "").strip()
+    if not value:
+        return None
+    row = frappe.db.get_value(DOCTYPE, value, ["name", "company", "is_active"], as_dict=True) \
+        or frappe.db.get_value(DOCTYPE, {"company": company, "department_code": value}, ["name", "company", "is_active"],
+                               as_dict=True)
+    if not row or row.company != company or not (row.is_active or row.name == keep):
+        frappe.throw(_(UNAVAILABLE))
+    return row.name
+
+
+def _by_code(company, code):
+    code = str(code or "").strip()
+    return frappe.db.get_value(DOCTYPE, {"company": company, "express_code": code, "is_active": 1}, "name") if code else None
+
+
+def offered(company, kind, day=None, warehouse=None):
+    """建议用哪个部门（档名）；没有回 None。只读账本报来的资料。"""
+    if kind not in PREFIXES or not used(company):
+        return None
+    from pearnly_erp_portal.express import book_match, contracts
+
+    book = book_match.book_for(company, day)
+    data = book_match.data_of(book) if book else None
+    if not data:
+        return None
+    if warehouse:
+        code = frappe.db.get_value("ERP Warehouse", warehouse, "express_code")
+        bound = next((row.get("department") for row in contracts.rows(data.get("warehouses"))
+                      if code and str(row["code"]).strip() == code), None)
+        if bound:
+            return _by_code(company, bound)
+    found = (data.get("facts") or {}).get("department_defaults")
+    found = found if isinstance(found, dict) else {}
+    # 键不在 = 这种单没用过也没设默认，不影响；空串 = 用过、定不下来，这类单就不给建议
+    codes = {str(found[prefix] or "").strip() for prefix in PREFIXES[kind] if prefix in found}
+    return _by_code(company, next(iter(codes))) if len(codes) == 1 else None
+
+
+def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None):
+    """存单时单头写哪个部门（档名或 None）。``value``：载荷里的值，没有这一栏给 :data:`NOT_GIVEN`；``keep``：单上原来的。"""
+    if kind not in PREFIXES:
+        return None
+    if value is NOT_GIVEN:
+        return keep or offered(company, kind, day, warehouse)
+    return choose(company, value, keep)
+
+
+def wire(company, department, kind, day=None, warehouse=None):
+    """写账规则要的部门（`express_rules.push.choices.resolve` 的 ``fixed["department"]``）：账本部门码；人清空了预填的 → 「不记部门」；
+    空着又没有建议、或挂的部门账本里没有 → 空串（不带，照旧由账本自己的默认定）。"""
+    from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
+
+    if department:
+        return ledger_code(department)
+    return DEPARTMENT_NONE if offered(company, kind, day, warehouse) else ""
+
+
+def ledger_code(department) -> str:
+    """这个部门在账本里的码（没接账本时自己建的没有）；停用的（账本里已没有了）回空串。"""
+    row = frappe.db.get_value(DOCTYPE, department, ["express_code", "is_active"], as_dict=True) if department else None
+    return str(row.express_code or "") if row and row.is_active else ""
+
+
+def labels(names) -> dict:
+    """``{档名: 「编号 · 名称」}``（打印、导出用；同仓库 `warehouses.label` 的写法），一次查回。"""
+    names = sorted({name for name in names if name})
+    rows = frappe.get_all(DOCTYPE, filters={"name": ["in", names]},  # bounded: 单据上用到的部门
+                          fields=["name", "department_code", "department_name"], limit_page_length=0) if names else []
+    return {row.name: " · ".join(dict.fromkeys(part for part in (row.department_code, row.department_name) if part))
+            for row in rows}
+
+
+def label(department) -> str:
+    return labels([department]).get(department, "")
+
+
+def attach_names(rows) -> list:
+    """列表这一页各行补上 ``department_name``（一次查回）。"""
+    names = sorted({row.get("department") for row in rows if row.get("department")})
+    found = dict(frappe.get_all(DOCTYPE, filters={"name": ["in", names]}, fields=["name", "department_name"],  # bounded: 这一页用到的部门
+                                as_list=True)) if names else {}
+    for row in rows:
+        row["department_name"] = found.get(row.get("department")) or ""
+    return rows

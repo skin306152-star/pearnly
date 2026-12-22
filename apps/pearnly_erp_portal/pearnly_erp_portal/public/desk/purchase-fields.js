@@ -95,6 +95,8 @@
 			f("system_no", "trade.systemNo", "Data", {read_only: 1}),
 			f("doc_date", "Posting Date", "Date", {reqd: 1}),
 			f("doc_no", "Supplier Invoice No"),
+			f("department", "Department", "Link", {options: "ERP Department", get_query: p.department.query,
+				hidden: !state.departments && !doc.department}),
 			col(),
 			f("doc_kind", "Type", "Select", {options: u.options(["purchase_invoice", "expense", ...(doc.doc_kind === "goods" || doc.doc_kind === "service" ? [doc.doc_kind] : [])]), reqd: 1}),
 			f("is_paid", "Is Paid", "Check", {hidden: !editable}),

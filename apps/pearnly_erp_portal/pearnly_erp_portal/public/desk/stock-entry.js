@@ -69,6 +69,11 @@
 			{ fieldtype: "Column Break" },
 			{ fieldtype: "Date", fieldname: "posting_date", label: t("trade.date"),
 				default: doc.posting_date || frappe.datetime.get_today(), reqd: 1 },
+			// 部门（12-22）：调拨不带（CC 桌面版写调拨还不带这一栏）。能改时不用 default（它走 Link 校验），建好表单后同步写进去
+			...(!transfer && (defaults.departments || doc.department) ? [{ fieldtype: "Link", options: "ERP Department",
+				fieldname: "department", label: __("Department"), only_select: true, get_query: p.department.query,
+				formatter: value => p.escape((value && frappe.utils.get_link_title("ERP Department", value)) || value || ""),
+				...(editable ? {} : { default: doc.department || "" }) }] : []),
 			// 调拨：单头调出仓 | 调入仓（同 Express 原生 RL；同一家公司的另一个仓，服务端核同公司、不同仓）。仓库用**官方原生**的
 			// Link 到 `ERP Warehouse`（用户 2026-09-23："我说用官方原生，这是第四遍了"）：下拉里只列**当前公司**的仓库。
 			...(transfer ? [{ fieldtype: "Section Break" },
@@ -103,8 +108,9 @@
 		// 只有一个仓的公司不出仓库栏。调拨的行就是单头调出仓，单头一变行跟着变（`p.place.track`）。
 		let place = null;
 		// 把逐条明细挂到某一处（弹窗 / 整页），并把实例记在闭包上（按钮、取值、搬家都要用）。
-		function mount_lines(container, rows, target, defaults = {}) {
+		function mount_lines(container, rows, target, defaults = {}, department = "") {
 			head = target;
+			p.place.put(head, "department", department);
 			const value = key => head?.fields_dict?.[key]?.get_value() || "";
 			lines = p.trade.lines_editor(t, { cost: true, locked_price: !priced, adjust, data: rows || [],
 				single: Boolean(defaults.single),
@@ -130,6 +136,7 @@
 		// 单头只交调拨的调出 / 调入仓；其余的仓在行上（单头存的默认仓由服务端取第一行的仓）
 		const clean = values => ({ posting_date: values.posting_date,
 			purpose: values.purpose || "", reason: values.reason,
+			...(transfer ? {} : { department: p.department.value(values) }),
 			...(transfer ? { warehouse: values.warehouse, to_warehouse: values.to_warehouse } : {}),
 			lines: p.trade.clean(values.lines) });
 		const PURPOSES = { in: ["return", "other"], out: ["internal_use", "damage", "sample", "production", "other"] };
@@ -257,10 +264,13 @@
 				sort_fields: ["doc_no", "posting_date", "warehouse_name", "status", "creation"],
 				// 本页只开放「Express 状态」一个原生筛选（按状态词，结果不明单列一档；服务端 `express.contracts.ledger_word_filter`，
 				// 同采购 / 销售列表），没接 Express 的站点不出
-				...(p.express_used() ? { filter_fields: [{ fieldname: "ledger_word", label: __("Express Status"), fieldtype: "Select",
-					labels: value => __(value) }] } : {}),
+				...(p.express_used() || (!transfer && p.department.used()) ? { filter_fields: [
+					...(transfer ? [] : p.department.filter()),
+					...(p.express_used() ? [{ fieldname: "ledger_word", label: __("Express Status"), fieldtype: "Select",
+						labels: value => __(value) }] : [])] } : {}),
 				load: p.trade.load(api, "api_list_stock_entries", "api_stock_entry_total", () => ({ direction,
-					ledger_word: p.filter_values(list).ledger_word || undefined, conditions: p.filter_conditions(list) })),
+					ledger_word: p.filter_values(list).ledger_word || undefined,
+					department: p.filter_values(list).department || undefined, conditions: p.filter_conditions(list) })),
 				columns: [
 					// 首列是**单据编号**（系统发的 IR/IS 号）：旧线上列表也是拿它当行标题，
 					// 内部单据名只在点开单据时用，不占一列。
@@ -270,6 +280,7 @@
 					{ fieldname: "posting_date", width: 110, min_width: 96, label: t("trade.date") },
 					{ fieldname: "warehouse_name", width: 150, min_width: 120, label: t(transfer ? "trade.fromWarehouse" : "trade.warehouse") },
 					...(transfer ? [{ fieldname: "to_warehouse_name", width: 150, min_width: 120, label: t("trade.toWarehouse") }] : []),
+					...(transfer ? [] : p.department.column()),
 					{ fieldname: "status", width: 90, min_width: 74, label: t("trade.status"), format: value => __(value) },
 					// 备注前面带上用途（五列一屏放得下，不另占一列）。
 					{ fieldname: "reason", width: 210, min_width: 150, label: t("trade.note"),
@@ -304,6 +315,7 @@
 			const doc = loaded || (name ? await p.call(api + "api_get_stock_entry", { name }) : {});
 			// 单头的调出 / 调入仓、行上的仓先取好显示名：只读的 Link 按标题缓存显示，没取过的显示成编号（12-12：调拨查看窗显示 WH-00066）
 			if (name) await p.place.titles([doc, { warehouse: doc.to_warehouse }, ...(doc.lines || [])]);
+			await p.department.title(doc.department);
 			// 草稿（含老数据留下的、盘点生成的物料调整单）可以提交；已提交/已作废只能看。盘点生成的调整单盘点员也能提交（服务端同判）
 			const can_write = canWrite || Boolean(!view && doc.stock_count && frappe.model.can_write("ERP Stock Count"));
 			const editable = can_write && (!name || doc.status === "draft");
@@ -365,7 +377,8 @@
 			const files = attachments_area(d, { name, status: doc.status || "draft", can_attach });
 			await files.load();
 			// 明细：录入时是**逐条摊开**的（见 `mount_lines`）；只读查看是共用只读表（`p.trade.show_lines`）。
-			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults);
+			if (editable) mount_lines(d.fields_dict.lines.$wrapper, doc.lines || null, d, defaults,
+				doc.department || (name ? "" : defaults.department));
 			else await p.trade.show_lines(d);
 			// 只有新建（或还没提交的草稿）才摊成整页；已提交的单据点开就是看。
 			if (editable) {
@@ -384,7 +397,7 @@
 		async function open_new(current) {
 			p.breadcrumbs({ label: __(nav_label),
 				route: url(), trail: [{ label: title_new(), route: "" }] });
-			const values = carry || {};
+			const values = carry || {}, carried = Boolean(carry);
 			carry = null;
 			const defaults = await p.place.defaults(prefill_kind);
 			if (transfer && !values.warehouse) values.warehouse = defaults.warehouse;
@@ -395,7 +408,8 @@
 			const doc_no = await doc_no_default({}, posting_date);
 			if (!current()) return;
 			form = p.layout(page.main, [...entry_fields({ doc: values, doc_no, editable: true, data, defaults }), ...attachment_fields(true)]);
-			mount_lines(form.fields_dict.lines.$wrapper, data, form, defaults);
+			mount_lines(form.fields_dict.lines.$wrapper, data, form, defaults,
+				carried ? p.department.value(values) : defaults.department);
 			page_files = attachments_area(form, { can_attach: true });
 			page_files.restore(values.attachments);
 			await page_files.load();

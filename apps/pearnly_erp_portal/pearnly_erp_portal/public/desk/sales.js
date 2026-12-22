@@ -25,6 +25,7 @@
 					date_from: from || undefined, date_to: to || undefined,
 					doc_kind: picked.doc_kind || undefined,
 					payment_status: picked.payment_status || undefined,
+					department: picked.department || undefined,
 					source: picked.source || undefined,
 					ledger_word: picked.ledger_word || undefined,
 					conditions: p.filter_conditions(list)};
@@ -52,6 +53,7 @@
 					{fieldname: "doc_kind", label: __("Document Type"), fieldtype: "Select", labels: u.label},
 					{fieldname: "payment_status", label: __("Collection Status"), fieldtype: "Select", labels: u.label},
 					{fieldname: "source", label: __("Source"), fieldtype: "Select", labels: u.label},
+					...p.department.filter(),
 					// Express 状态按状态词筛（结果不明单列一档；服务端 `express.contracts.ledger_word_filter`），没接 Express 不列
 					...(p.express_used() ? [{fieldname: "ledger_word", label: __("Express Status"), fieldtype: "Select",
 						labels: value => __(value)}] : []),
@@ -75,6 +77,7 @@
 					{fieldname: "grand_total", width: 108, min_width: 82, label: __("Grand Total"), format: value => p.money(value)},
 					// 税额：销售记录的 VAT；收银小票是逐行拆出的真实税额（标价含税，增值税登记户才有）
 					{fieldname: "vat_amount", width: 90, min_width: 64, label: __("VAT"), format: value => Number(value) ? p.money(value) : ""},
+					...p.department.column(),
 					{fieldname: "doc_kind", width: 90, min_width: 66, label: __("Document Type"), format: u.label},
 					// 「来源」：手工录入 / 上传识别 / LINE / 收银。收银小票就靠这一列认出来
 					// （对齐 ERPNext 的 is_created_using_pos 标记）。

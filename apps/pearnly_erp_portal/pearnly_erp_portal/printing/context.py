@@ -147,6 +147,13 @@ def _warehouse(name) -> str:
     return warehouses.label(row) if row else ""
 
 
+def _department(doc) -> str:
+    """部门一格印「编号 · 名称」；单据没选部门的留空线。"""
+    from pearnly_erp_portal.masters import document_department
+
+    return document_department.label(doc.get("department"))
+
+
 def _is_main(warehouse, company) -> bool:
     """主仓 = 这家公司最先建的那个仓（开户自带；接了 Express 的公司第一次同步时它被认作 Express 主仓，`masters._warehouses`）。"""
     from pearnly_erp_portal.inventory import warehouses
@@ -199,7 +206,7 @@ def _stock(doc) -> dict:
     kind = ISSUE if doc.direction == "out" else RECEIPT
     ctx = _base(kind, doc, company, doc.doc_no, doc.posting_date, doc.reason, doc.status == "void")
     warehouse = _warehouse(doc.warehouse)
-    ctx.update(pages=contracts.pages(rows), warehouse=warehouse)
+    ctx.update(pages=contracts.pages(rows), warehouse=warehouse, department=_department(doc))
     if kind == ISSUE:
         ctx["purpose"] = contracts.issue_purpose(doc.purpose, doc.reason)
     else:
@@ -227,7 +234,7 @@ def _purchase(doc) -> dict:
     warehouse_id = next((line.warehouse for line in stock_lines if line.warehouse), "")
     warehouse = _warehouse(warehouse_id)
     ctx = _base(RECEIPT, doc, doc.company, doc.system_no, doc.doc_date, doc.notes, doc.status == "void")
-    ctx.update(pages=contracts.pages(rows), warehouse=warehouse or "",
+    ctx.update(pages=contracts.pages(rows), warehouse=warehouse or "", department=_department(doc),
                supplier=_supplier(doc.supplier, {"name": doc.supplier_name, "tax_id": doc.supplier_tax_id,
                                                  "address": doc.supplier_address}, doc.company),
                warehouse_check=contracts.warehouse_check(_is_main(warehouse_id, doc.company), warehouse or ""),

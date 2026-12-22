@@ -8,7 +8,7 @@ from pearnly_erp_portal.access import menu, rules
 def sync_roles():
     read = {"read": 1, "select": 1}
     write = {**read, "write": 1, "create": 1, "report": 1, "export": 1}
-    dependencies = ("ERP Product", "ERP Product Category", "ERP Company", "ERP Warehouse", "ERP POS Terminal")
+    dependencies = ("ERP Product", "ERP Product Category", "ERP Company", "ERP Warehouse", "ERP Department", "ERP POS Terminal")
     # Costs for employees are projected by live entitlement-aware product services.
     # A static field grant would survive a feature being turned off.
     # 收回权限不看 If Owner（12-04）：岗位那行被勾成「只看自己的」也一并收回，不留下自己录的那部分

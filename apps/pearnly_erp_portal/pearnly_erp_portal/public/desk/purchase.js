@@ -23,6 +23,7 @@
 					date_from: from || undefined, date_to: to || undefined,
 					doc_kind: picked.doc_kind || undefined,
 					payment_status: picked.payment_status || undefined,
+					department: picked.department || undefined,
 					supplier: picked.supplier || undefined,
 					status: picked.status || undefined,
 					ledger_word: picked.ledger_word || undefined,
@@ -51,6 +52,7 @@
 					{fieldname: "payment_status", label: __("Payment Status"), fieldtype: "Select", labels: u.label},
 					{fieldname: "supplier", label: __("Supplier"), fieldtype: "Link"},
 					{fieldname: "status", label: __("Status"), fieldtype: "Select", labels: u.label},
+					...p.department.filter(),
 					// Express 状态按状态词筛（结果不明单列一档；服务端 `express.contracts.ledger_word_filter`），没接 Express 不列
 					...(p.express_used() ? [{fieldname: "ledger_word", label: __("Express Status"), fieldtype: "Select",
 						labels: value => __(value)}] : []),
@@ -64,6 +66,7 @@
 					{fieldname: "supplier_name", width: 160, min_width: 96, label: __("Supplier")},
 					{fieldname: "summary", width: 180, min_width: 96, label: __("Description")},
 					{fieldname: "grand_total", width: 108, min_width: 82, label: __("Grand Total"), format: (value, row) => p.money(value, row.currency)},
+					...p.department.column(),
 					{fieldname: "doc_kind", width: 90, min_width: 66, label: __("Type"), format: u.label},
 					// 还没付出去的钱标红（颜色走 `cell_class`，列表这一层只出转义文本）。
 					{fieldname: "payment_status", width: 85, min_width: 62, label: __("Payment Status"), format: u.label,

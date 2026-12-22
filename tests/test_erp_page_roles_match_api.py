@@ -79,7 +79,7 @@ class PageRolesMatchApi(unittest.TestCase):
 
         app = ACCESS.parent
         setup = (ACCESS / "setup.py").read_text(encoding="utf-8")
-        deps = ("ERP Product", "ERP Product Category", "ERP Company", "ERP Warehouse", "ERP POS Terminal")
+        deps = ("ERP Product", "ERP Product Category", "ERP Company", "ERP Warehouse", "ERP Department", "ERP POS Terminal")
         self.assertIn("dependencies = (" + ", ".join(f'"{name}"' for name in deps) + ")", setup)  # 与 setup.sync_roles 同一份
         for item in json.loads((app / "features.json").read_text(encoding="utf-8"))["features"]:
             # 同一岗位的功能（库存、收发存报表、盘点都是 ERP Stock）开通时一起发，声明的表按这一组看

@@ -87,6 +87,9 @@
 					include_inactive: 1, start, limit: page_length, search: search.get_value() || "",
 					sort_by: sort_by || "department_code", sort_order: sort_order || "asc"});
 				managed = Boolean(found.managed);
+				// 单据页按这个标记出不出「部门」一栏（`p.department.used`）：刚建第一个部门不用重新登录
+				const current = (frappe.boot.pearnly_companies || []).find(row => row.is_current);
+				if (current) current.departments = Boolean(found.used);
 				restore_new();
 				return {items: found.items, total: found.total};
 			},

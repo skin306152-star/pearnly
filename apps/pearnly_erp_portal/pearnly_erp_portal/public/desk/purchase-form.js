@@ -44,6 +44,9 @@
 		if (!still_current()) return () => {state.disposed = true;};
 		state.single_warehouse = place.single;
 		state.default_warehouse = editable ? place.warehouse : "";
+		state.departments = place.departments;
+		await p.department.title(doc.department);
+		if (!still_current()) return () => {state.disposed = true;};
 		state.form = p.layout(page.main, u.fields(state, changes));
 		const form = state.form;
 		state.party_choice = p.bind_entry_choice(form, {kind: "supplier", context: "purchase", reference: "supplier", title: "supplier_name", editable,
@@ -73,7 +76,8 @@
 				// 小票 / 简易税票还没定「抵不抵」：交给服务端按 Tax Invoice 勾选重排「不可抵扣的增值税」行并按供应商记住（用户 12-03）
 				...(state.slip_vat ? {slip_vat: state.slip_vat} : {}),
 				// 入不入库、认不到的物料新建与否按行定（11-06 按行选物料与库存），不再交整张的开关
-				source: state.source || doc.source || "web", ...values, lines};
+				source: state.source || doc.source || "web", ...values,
+				department: p.department.value(values), lines};
 		};
 		const label_lines = () => state.lines.forEach((line, i) => {
 			// Preserve the framework's collapse indicator/listeners while changing text.
@@ -132,6 +136,8 @@
 			has_vat: 1, price_mode: "exclusive", is_paid: 1, update_stock: 1, auto_create_product: 1,
 			payment_method: "cash", discount_total: 0, rounding: 0, amount_override: 0, source: "web",
 			...Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "lines")), stock_posted_at: p.datetime_text(doc.stock_posted_at),
+			// 部门：已存的单（草稿、修改原单）照单上的，新单预填建议值
+			department: doc.department || (doc.name || !editable ? "" : place.department),
 			outstanding: Number(doc.net_payable || 0) - Number(doc.paid_amount || 0)});
 		await state.party_choice.show();
 		// 改成「费用」时，还没选物料的入库行一并改成只记账

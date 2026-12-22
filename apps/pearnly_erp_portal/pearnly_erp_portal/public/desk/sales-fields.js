@@ -64,6 +64,9 @@
 	};
 	u.fields = (state, change) => {
 		const {doc, editable} = state, f = u.field, col = u.column;
+		// 部门（12-22）：两栏长度要接近，录入时右栏短、放右栏第一格，只读时左栏短、放左栏最后一格
+		const department = f("department", "Department", "Link", {options: "ERP Department", get_query: p.department.query,
+			hidden: !state.departments && !doc.department});
 		return [
 			u.section("Attachments", {fieldname: "documents_section"}),
 			f("attachment_kind", "Attachment Type", "Select", {options: u.options(["bill", "payment_proof"]), default: "bill", read_only: 0,
@@ -78,7 +81,9 @@
 			f("doc_date", "Date", "Date", {reqd: 1}),
 			f("doc_kind", "Document Type", "Select", {options: u.options(["receipt", "quotation"]), reqd: 1}),
 			// 收款状态落在左栏单据下面，右栏是收款明细（11-01：只读详情原来左三格右五格）
-			f("payment_status", "Collection Status", "Select", {hidden: editable, read_only: 1, options: u.options(["unpaid", "partial", "paid"])}), col(),
+			f("payment_status", "Collection Status", "Select", {hidden: editable, read_only: 1, options: u.options(["unpaid", "partial", "paid"])}),
+			...(editable ? [] : [department]), col(),
+			...(editable ? [department] : []),
 			f("is_paid", "Is Paid", "Check", {hidden: !editable || doc.doc_kind === "quotation"}),
 			f("paid_amount", "Received Amount", "Currency", {hidden: editable, read_only: 1}),
 			f("payment_method", "Collection Method", "Select", {options: u.options(["cash", "transfer", "promptpay", "other"]),
