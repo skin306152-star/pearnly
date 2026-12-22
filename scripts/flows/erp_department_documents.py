@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_lib import JS, LINES, codes, company, js_value, void_documents, warehouses  # noqa: E402
+from erp_purchase_create import CAPTURE  # noqa: E402
 
 TITLE = "ERP 单据的部门：采购 / 销售 / 出库单头一栏、调拨没有、列表列与筛选、打印"
 USER = "admin@erp.regression"
@@ -71,11 +72,16 @@ def cleanup(lab, manifest, params):
 
 def steps(params, camera_code=None):
     good, label = js_value(params["good"]), js_value(params["label"])
-    new_form = lambda root: JS + FIELD + f"""
-frappe.set_route('{root}','new'); await until(()=>frappe.get_route()[1]==='new', 15000);
+    # 新建单默认「上传识别」，切到「手动录入」表单才显示（同 `erp_purchase_create`）
+    new_form = lambda root: JS + FIELD + CAPTURE + f"""
+window.__fgs.length=0; frappe.set_route('{root}','new'); await until(()=>frappe.get_route()[1]==='new', 15000);
+const entry=await until(()=>window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop(), 25000); await idle();
+if(!entry) return {{error:'no entry method'}}; await entry.set_value('entry_manual', 1); await idle();
 const box=await until(()=>form(), 25000); await idle(); if(!box) return {{error:'no department field'}};
-const input=box.querySelector('input'); input&&input.focus(); await sleep(1500); await idle();
-const options=[...box.querySelectorAll('.awesomplete li')].map(e=>e.innerText.trim()); input&&input.blur();
+const c=window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.department).pop().fields_dict.department; const input=c.$input[0];
+input.focus(); setInput(input, {js_value(params['tag'])}); input.dispatchEvent(new Event('input',{{bubbles:true}}));
+await until(()=>c.awesomplete&&c.awesomplete.ul&&c.awesomplete.ul.children.length, 10000); await idle();
+const options=[...(c.awesomplete?.ul?.children||[])].map(e=>e.innerText.trim()); setInput(input, ''); input.blur();
 return {{shown: true, options}};"""
     return [
         {"name": "采购表单", "js": new_form("pearnly-purchase")},
