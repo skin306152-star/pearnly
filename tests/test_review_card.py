@@ -47,7 +47,7 @@ class TypeCellTests(unittest.TestCase):
         self.assertEqual((row["doc_type"]["label"], row["doc_type"]["value"]), ("T:Document type", "debit_note"))
         self.assertIn({"code": "debit_note", "name": "T:Debit Note"}, row["doc_type"]["options"])
         self.assertEqual(len({option["code"] for option in row["doc_type"]["options"]}), len(row["doc_type"]["options"]))
-        kept = review.with_type(self.ROW, "tax_invoice", "", str, manual=True)  # 改过的留着这一格，改错了能改回去
+        kept = review.with_type(self.ROW, "tax_invoice", "", str, chosen=True)  # 改过的留着这一格，改错了能改回去
         self.assertEqual((kept["blocking"], kept["doc_type"]["value"]), ([], "tax_invoice"))
 
     def test_a_value_outside_the_options_is_refused(self):

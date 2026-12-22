@@ -200,11 +200,11 @@ def edit(row: Mapping[str, Any], field: str, value: Any) -> Tuple[Dict[str, Any]
     return out, check(out)
 
 
-def with_type(row: Dict[str, Any], shown: str, note: str, translate, manual: bool = False) -> Dict[str, Any]:
+def with_type(row: Dict[str, Any], shown: str, note: str, translate, chosen: bool = False) -> Dict[str, Any]:
     """给一行加「单据类型」一格：``shown`` 是此刻显示的类型（票种码或 ``debit_note``），``note`` 是判成的贷项 / 借项通知单（不是为空）。
-    判成的这一格标出来、算写不进账本的格（这一张这次不写），人改成别的类型就放开；``manual``：人改过类型的照样留着这一格，能改回去。
+    判成的这一格标出来、算写不进账本的格（这一张这次不写），人改成别的类型就放开；``chosen``：人改过类型的照样留着这一格，能改回去。
     都不是的原样回。名称用全平台票种名（``tax_documents.codes``），按 ``translate`` 翻好交给页面。"""
-    if not note and not manual:
+    if not note and not chosen:
         return row
     names = {**codes.LABELS, **codes.NOTE_LABELS}
     out = {**row, DOC_TYPE: {"label": str(translate("Document type")), "value": shown,
