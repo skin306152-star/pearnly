@@ -118,10 +118,17 @@ class FakeClient:
         else:
             self.calls.append(kwargs)
             read = self.reads.pop(0)
+            if read is SchemaFailed:
+                return SimpleNamespace(stop_reason="schema_enforcement_failed", usage=usage,
+                                       content=[SimpleNamespace(type="text", text='{"doc_kind": "tax')])
             if isinstance(read, Cut):  # 输出写到 max_tokens 被截断：回截断处之前的原文
                 return SimpleNamespace(stop_reason="max_tokens", usage=usage, content=[SimpleNamespace(type="text", text=read.text)])
         return SimpleNamespace(stop_reason="end_turn", usage=usage,
                                content=[SimpleNamespace(type="text", text=json.dumps(read))])
+
+
+class SchemaFailed:
+    """Opus 5.6 起的停止原因 ``schema_enforcement_failed``：HTTP 200，内容没写完、不合 schema。"""
 
 
 class Cut:
@@ -218,7 +225,7 @@ class LinesFill(unittest.TestCase):
         self.assertEqual([c["model"] for c in client.fill_calls], [engine.HAIKU, engine.OPUS])
         self.assertEqual([l["amount"] for l in out["read"]["documents"][0]["lines"]], ["60.00", "40.00"])
         self.assertFalse(out["escalated"])
-        self.assertIn("claude-opus-5-5: +2 lines", out["stages"][-1]["note"])
+        self.assertIn(f"{engine.OPUS}: +2 lines", out["stages"][-1]["note"])
 
     def test_no_lines_printed_does_not_go_to_opus(self):
         client = FakeClient(reading(doc()), fills=[fill_answer()])
@@ -554,6 +561,38 @@ class EveryEntry(unittest.TestCase):
         call = forward[forward.index("def _call("):]
         self.assertIn("claude_route.refuse_google(model)", post[:post.index("while True")])
         self.assertIn('claude_route.refuse_google("cloudrun" + path)', call[:call.index("if tasks.active()")])
+
+
+class SchemaEnforcementFailed(unittest.TestCase):
+    """Opus 5.6 的新停止原因（12-22 换模型）：同一请求再试一次、两次的费用都记；仍不行就是读不出，不拿没写完的内容用。"""
+
+    def test_retried_once_and_both_calls_are_charged(self):
+        client = FakeClient(SchemaFailed, reading(doc(invoice_number="A")))
+        read, stage = engine._call(client, engine.OPUS, "voucher", [("image/jpeg", b"x")], "")
+        self.assertEqual([d["invoice_number"] for d in read["documents"]], ["A"])
+        self.assertEqual((len(client.calls), stage["schema_retries"], stage["usage"]["input_tokens"]), (2, 1, 2000))
+        self.assertEqual(client.calls[0], client.calls[1])
+        single = engine._call(FakeClient(reading(doc())), engine.OPUS, "voucher", [("image/jpeg", b"x")], "")[1]
+        self.assertAlmostEqual(stage["usd"], 2 * single["usd"], places=6)
+        self.assertNotIn("schema_retries", single)
+
+    def test_gives_up_after_the_retry(self):
+        client = FakeClient(SchemaFailed, SchemaFailed)
+        read, stage = engine._call(client, engine.OPUS, "voucher", [("image/jpeg", b"x")], "")
+        self.assertIsNone(read)
+        self.assertEqual((len(client.calls), stage["error"]), (2, "stop_schema_enforcement_failed"))
+
+    def test_the_answer_is_the_last_text_block(self):
+        full = reading(doc(invoice_number="A"))
+        client = FakeClient(full)
+        plain = client.create
+        def two_blocks(**kwargs):
+            answer = plain(**kwargs)
+            answer.content.insert(0, SimpleNamespace(type="text", text='{"doc_kind": "tax'))
+            return answer
+        client.messages.stream = streaming(two_blocks)
+        read, _stage = engine._call(client, engine.OPUS, "voucher", [("image/jpeg", b"x")], "")
+        self.assertEqual([d["invoice_number"] for d in read["documents"]], ["A"])
 
 
 class Truncated(unittest.TestCase):
