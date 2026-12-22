@@ -38,7 +38,8 @@ def _doc(doctype, docdate, accounts, items, party):
             "ref_no": "OP-MASTERS-W5", "vat_rate": 7.0, "base_amount": f"{amount:.2f}", "vat_amount": f"{vat:.2f}",
             "total_amount": f"{total:.2f}", "items": items, "items_status": "ok", "entry_mode": "operator"}
     if doctype == "RR":
-        base.update({"supplier": party, "items_account": accounts["fallback_acc"],
+        # 服务品进项税口径：账套历史定不了时现场问过人（同直写那几类，purchase.py）
+        base.update({"supplier": party, "srv_vattyp": "accrual", "items_account": accounts["fallback_acc"],
                      "lines": [{"acc": accounts["fallback_acc"], "side": "D", "amount": f"{amount:.2f}", "desc": "ซื้อ"},
                                {"acc": accounts["vat_input_acc"], "side": "D", "amount": f"{vat:.2f}", "desc": "ภาษีซื้อ"},
                                {"acc": accounts["ap_acc"], "side": "C", "amount": f"{total:.2f}", "desc": "เจ้าหนี้"}]})
@@ -48,6 +49,14 @@ def _doc(doctype, docdate, accounts, items, party):
                                {"acc": accounts["revenue_acc"], "side": "C", "amount": f"{amount:.2f}", "desc": "รายได้"},
                                {"acc": accounts["vat_output_acc"], "side": "C", "amount": f"{vat:.2f}", "desc": "ภาษีขาย"}]})
     return base
+
+
+def new_item_unit(acct: Path) -> str:
+    """随单新建的库存品票面没有可用单位时，现场由人选一次（12-22 起 CC 不再猜、不选就停在 ``UNIT_CHOICE``）。回归里替人选账套单位表的
+    第一个；单位表是空的回空串（那本就该停）。新旧两写拿到同一个单位。"""
+    from companion import unit_code
+
+    return next(iter(unit_code.legal_codes(acct)), "")
 
 
 def plan(acct: Path):
@@ -66,7 +75,7 @@ def plan(acct: Path):
     items = [_item(f"ค่าบริการ {_TAG}", "non_stock_item"), _item(f"ค่าบริการ  {_TAG}", "non_stock_item", "50.00")]
     try:
         stock_template.pick(acct, product_master._STOCK_CLONE_FIELDS)
-        items.append(_item(f"สินค้า {_TAG}", "stock_item"))
+        items.append({**_item(f"สินค้า {_TAG}", "stock_item"), "unit": new_item_unit(acct)})
     except stock_template.InventoryAccountUnfit:
         pass   # 账里没有能用的存货科目组：同直写要人选，这本不带库存品
     return {"docs": [_doc("RR", day, accounts, items, _party(f"ผู้ขาย {_TAG}")),

@@ -64,6 +64,14 @@ def _be(day: dt.date) -> str:
     return f"{(day.year + 543) % 100:02d}{day.month:02d}{day.day:02d}"
 
 
+def new_item_unit(acct: Path) -> str:
+    """随单新建的库存品票面没有可用单位时，现场由人选一次（12-22 起 CC 不再猜、不选就停在 ``UNIT_CHOICE``）。回归里替人选账套单位表的
+    第一个；单位表是空的回空串（那本就该停）。新旧两写拿到同一个单位。"""
+    from companion import unit_code
+
+    return next(iter(unit_code.legal_codes(acct)), "")
+
+
 def build(acct: Path, *, doctype: str = "RR", new: bool = False):
     """在副本里挑数据拼一张进货载荷 → (载荷 | None, 原因)。"""
     from companion import account_probe, fiscal_period
@@ -98,7 +106,7 @@ def build(acct: Path, *, doctype: str = "RR", new: bool = False):
     vat = (amount * Decimal("0.07")).quantize(Decimal("0.01"))
     total = amount + vat
     items = [{"name": name[:50], "code": code, "qty": str(qty), "unit_price": str(value / qty), "amount": f"{value:.2f}",
-              "unit": "", "item_mode": mode} for name, code, qty, value, mode in lines]
+              "unit": new_item_unit(acct) if new and mode == "stock_item" and not code else "", "item_mode": mode} for name, code, qty, value, mode in lines]
     if new:
         items[0]["remarks"] = ["W1-REG-0001"]
     supplier = ({"code": "", "name": "ร้านทดสอบใหม่ W1", "tax_id": "0999888777666", "prename": "ร้าน", "supplier_new": True,
