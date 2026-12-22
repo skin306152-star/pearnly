@@ -166,12 +166,17 @@ def _deleter(direction):
 _module("pearnly_erp_portal.purchasing.entry", delete_drafts=_deleter("purchase"))
 _module("pearnly_erp_portal.sales.entry", delete_drafts=_deleter("sales"))
 _module("pearnly_erp_portal.purchasing.output",
-        workbook=lambda params=None: STATE["exported"].append(("purchase", ACTING[-1], dict(params))) or b"xlsx")
+        workbook=lambda params=None: STATE["exported"].append(("purchase", ACTING[-1], dict(params))) or b"xlsx", export_size=lambda params=None: FAKE.size())
 _module("pearnly_erp_portal.sales.output",
-        workbook=lambda params=None: STATE["exported"].append(("sales", ACTING[-1], dict(params))) or b"xlsx")
+        workbook=lambda params=None: STATE["exported"].append(("sales", ACTING[-1], dict(params))) or b"xlsx", export_size=lambda params=None: FAKE.size())
 _module("pearnly_core.assistant.files",
         add_to_conversation=lambda name, content, mime, origin="tool": STATE["files"].append(name) or f"/mnt/session/outputs/{name}",
         resolve=lambda path: "F1")
+
+import guide_export_fake as export_fake  # noqa: E402
+from guide_export_fake import BIG, FAKE  # noqa: E402
+
+export_fake.install()
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.express import guide_pending as guide  # noqa: E402
@@ -192,6 +197,7 @@ class Base(unittest.TestCase):
         STATE.update(write=True, asked=[], started=[], rollbacks=[], required=[], queries=[], deleted=[], exported=[], files=[])
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.express.cc_guide_pending.GUIDES"]
         self.docs, self.clock = {}, [0]
+        FAKE.reset(self.docs)
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO-1", "ledger": "BOOK", "period": "2026-11",
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
@@ -310,6 +316,17 @@ class Documents(Base):
         self.assertEqual(STATE["files"], ["purchase-2026-11.xlsx"])
         self.assertEqual(done["result"]["status"], "ready")
         self.assertEqual(done["result"]["files"][0]["file"], "F1")
+
+    def test_more_than_a_thousand_documents_go_to_the_background_like_the_page(self):
+        for direction, package in (("purchase", "purchasing"), ("sales", "sales")):
+            FAKE.jobs.clear()
+            STATE["files"].clear()
+            STATE["exported"].clear()
+            FAKE.rows = BIG
+            name, found = self.opened("export", direction)
+            done = run.confirm(name, found["version"])
+            shown = export_fake.goes_to_the_background(self, run, done, STATE["files"], f"pearnly_erp_portal.{package}.output.workbook", "CO-1")
+            self.assertEqual((shown["status"], STATE["exported"]), ("ready", [(direction, "CO-1", {"month": "2026-11"})]))
 
     def test_delete_asks_consent_and_deletes_only_drafts_like_the_web(self):
         name, found = self.opened("delete", "purchase")

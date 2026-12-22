@@ -149,7 +149,7 @@ def _workbook(names=None):
     return {"filename": "Shift Records.xlsx", "content": b"xlsx"}
 
 
-_module("pearnly_erp_portal.cashier.output", workbook=_workbook)
+_module("pearnly_erp_portal.cashier.output", workbook=_workbook, export_size=lambda names=None: FAKE.size())
 def _resolve(path):
     """真站点取文件地址只认这段对话的文件（出了对话拒）：替身照样要求对话上下文还在。"""
     if not (getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id"):
@@ -159,6 +159,11 @@ def _resolve(path):
 
 _module("pearnly_core.assistant.files", add_to_conversation=lambda name, content, kind: STATE["files"].append(name) or f"/files/{name}",
         resolve=_resolve)
+
+import guide_export_fake as export_fake  # noqa: E402
+from guide_export_fake import BIG, FAKE  # noqa: E402
+
+export_fake.install()
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.cashier import cc_guide, cc_tools, guide  # noqa: E402
@@ -193,6 +198,7 @@ class Base(unittest.TestCase):
                                {"name": "R9", "receipt_no": "RC-009", "company": "CO-2", "sale_type": "sale", "status": "completed"}])
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.cashier.cc_guide.GUIDES"]
         self.docs, self.clock = {}, [0]
+        FAKE.reset(self.docs)
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO-1", "ledger": "BOOK", "period": "2026-11",
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
@@ -293,6 +299,13 @@ class Shifts(Base):
         done = run.confirm(name, found["version"])
         self.assertEqual(STATE["exported"], [["SH-1", "SH-B", "SH-0"]])     # 本公司、这个月；别家与上个月的不在
         self.assertEqual(done["result"]["files"], [{"file": "/files/Shift Records.xlsx", "name": "Shift Records.xlsx"}])
+
+    def test_more_than_a_thousand_shifts_go_to_the_background_like_the_page(self):
+        FAKE.rows = BIG
+        done = self.finish({"action": "shifts"}, {"date_from": "2026-11-01", "date_to": "2026-11-30"})
+        self.assertEqual(STATE["exported"], [])
+        shown = export_fake.goes_to_the_background(self, run, done, STATE["files"], "pearnly_erp_portal.cashier.output.workbook", "CO-1")
+        self.assertEqual((shown["docnum"], STATE["exported"]), ("Shift Records.xlsx", [["SH-1", "SH-B", "SH-0"]]))
 
     def test_no_shift_in_range_gives_no_file(self):
         done = self.finish({"action": "shifts"}, {"date_from": "2025-01-01", "date_to": "2025-01-31"})

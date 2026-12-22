@@ -66,15 +66,15 @@ def draft(ctx, values) -> dict:
 
 
 def confirm(ctx, values, draft, consent) -> dict:
-    """出在库一览（`api.stock_export_file`）放进对话；业务拒绝（没权限、仓不是本公司的）退回仓库那一步、带原因。"""
-    from pearnly_core.assistant import files as chat_files
-    from pearnly_erp_portal.inventory import api, guide_card
+    """出在库一览（`api.stock_export_file`）放进对话，行数多的同网页转后台（12-22）；业务拒绝（没权限、仓不是本公司的）退回仓库那一步、带原因。"""
+    from pearnly_erp_portal.inventory import guide_card
+    from pearnly_erp_portal.masters import company_export
 
     with guide_card._acting(ctx), guide_card._conversation(ctx):
         try:
-            content = api.stock_export_file(**_args(values))
-            path = chat_files.add_to_conversation(FILENAME, content, CONTENT_TYPE)
+            return company_export.deliver(ctx.get("company"), count="pearnly_erp_portal.inventory.api.stock_export_size",
+                                          build="pearnly_erp_portal.inventory.api.stock_export_file", args=_args(values),
+                                          filename=FILENAME, content_type=CONTENT_TYPE)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
             return {"returned": {"warehouse": {"reason": "inventory_refused", "text": str(error)[:300]}}}
-        return {"status": "entered", "files": [{"file": chat_files.resolve(path), "name": FILENAME}]}
