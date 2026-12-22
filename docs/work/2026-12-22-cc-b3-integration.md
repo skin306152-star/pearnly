@@ -107,6 +107,10 @@
 | Development checks「Verify every Anthropic call … with its cost」（`tests/test_ai_usage.py`，`KeyError: 'claude-opus-5-6'`） | cc-desktop-misc 在 `express_operator/ai.py` 加了 5.6 的价，`ai_usage/prices.py` 还没有 | cc-chat-models 进 main 后变基。只是价目比对，不影响桌面测试包 |
 | `check-product-map.py` 两行缺真机记录 | ERP LINE「保存」「取消」的结果文字改了 | LINE 真机各一张通过并补记录 |
 
+5a9c01ed3（包 8）本机全闸门：只红上面两条，没有新增；契约 174 过、桌面端全套 3416 过 63 跳过、公开扫描拦截 0。
+代录 8ccd833b4 之后到 1fa54ca8e 的产品代码，集成窗口 12-23 通读一遍（重录前先读账套、关账标记、免税与同名物料、编码格式、定金），
+没看到要先修的；这不是正式的 `code-review`，申请进 main 前仍要在集成分支上跑一次。
+
 GitHub 上的 Development checks 停在第一条，后面的步骤跑不到，所以每次叠完以本机全闸门为准。
 
 ## 发版矩阵（这一版起，主会话 12-22 定）
