@@ -107,7 +107,7 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
     several = not customer and _several(result, company)
     result = {**result, "customer": customer, "party_several": several, "source": contracts.SOURCE_OCR,
               "image_sha256": files.combined_hash(hashes), "review": issues, "ocr_model": model, "additional": extras}
-    return {**result, **checks.marks(result), **line_flow.printed_payment("sales", result)}
+    return {**result, **line_flow.printed_payment("sales", result), **checks.marks(result)}
 
 
 def _customer(result, company):
