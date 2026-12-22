@@ -74,6 +74,7 @@ CAPABILITIES_DATASET = "query.capabilities"
 # · 账号能不能看销售看板（决定出不出「畅销榜」）是权限、不是业务数据：一天现读一次；真读看板时另按当次的权限判。
 CAPABILITIES_MAX_AGE = 86400
 RESULT_MAX_AGE = 3600
+TOO_MANY = "ERR_DMS_QUERY_TOO_MANY"  # 符合条件的记录比一次能读的多（`snapshot_sync` 的读取上限）
 SNAPSHOT_VERSION = 2
 
 _ROW_RE = re.compile(r'data-val="([^"]+)"', re.I)
@@ -147,7 +148,7 @@ def _field_page(client, field, column, filter_code, query, size, page):
         matches.extend(row for row in rows if query.casefold() in row[field].casefold())
         if len(matches) > end or len(rows) < 200:
             return matches[(page - 1) * size:end], len(matches) > end
-    raise DmsClientError("DMS sales search exceeds the bounded scan", "ERR_DMS_TECHNICAL")
+    raise DmsClientError("DMS sales search exceeds the bounded scan", TOO_MANY)
 
 
 def _enabled_endpoint(user_id: str) -> Optional[dict]:

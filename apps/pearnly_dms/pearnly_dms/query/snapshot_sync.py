@@ -39,6 +39,13 @@ def _incomplete(message):
     return DmsClientError(message, "ERR_DMS_SNAPSHOT_INCOMPLETE")
 
 
+TOO_MANY = rb.TOO_MANY  # 结果比一次能读的多：请缩小条件，不说「稍后重试」（再试也一样）
+
+
+def _too_many(message):
+    return DmsClientError(message, TOO_MANY)
+
+
 LOADING_RENEW_SECONDS = 50  # LINE 加载动画最长 60 秒：读的过程中每 50 秒续一次
 
 
@@ -120,7 +127,7 @@ def _all_sales(client, column, status, query=""):
             raise _incomplete("DMS sales count response changed")
         total = int(match.group(1))
         if total > PAGE_SIZE * MAX_PAGES:
-            raise _incomplete("DMS sales snapshot exceeds the bounded scan")
+            raise _too_many("DMS sales snapshot exceeds the bounded scan")
         return total
 
     total = count()
@@ -168,7 +175,7 @@ def _top_count(client, payload):
         raise _incomplete("DMS dashboard count is invalid")
     total = int(raw)
     if total > MAX_TOP_ROWS:
-        raise _incomplete("DMS dashboard exceeds the bounded scan")
+        raise _too_many("DMS dashboard exceeds the bounded scan")
     return total
 
 
@@ -373,6 +380,7 @@ def notify_failed(endpoint=None, dataset="", request_id="", params=None, error_c
     if conditions.get("kind") != "capabilities" and _session_params(line_user_id, conditions["kind"], conditions) is None:
         return False
     from pearnly_dms import i18n
+    from pearnly_dms.line.errors import friendly
     from pearnly_dms.query import query_cards, query_flow
 
     with i18n.line_language(line_user_id):
@@ -381,6 +389,8 @@ def notify_failed(endpoint=None, dataset="", request_id="", params=None, error_c
             text = query_cards.TXT_NO_ENDPOINT
         elif error_code == "ERR_DMS_QUERY_FORBIDDEN":
             text = query_cards.TXT_DENIED
+        elif error_code == TOO_MANY:
+            text = friendly(TOO_MANY, i18n.line_lang())
         else:
             text = query_cards.manual_failed_text()
         query_flow._push(line_user_id, text, "")

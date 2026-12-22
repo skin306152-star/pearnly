@@ -459,6 +459,7 @@ Title,敬称
 Too dark or too bright. Move to better light,暗すぎるか明るすぎます。明るさのちょうどよい場所へ
 "Too many new date ranges are waiting to sync. Please wait, then retry the same query.",同期待ちの新しい期間が多すぎます。しばらく待って同じ検索を再試行してください。
 Too many query conditions are registered. Please retry the same conditions later instead of adding new ones.,登録済みの検索条件が多すぎます。新しい条件を追加せず、後で同じ条件で再試行してください。
+Too many records match. Narrow the conditions and search again.,条件に合う記録が多すぎます。条件を絞り込んで再検索してください。
 Top sales,販売ランキング
 Top sales from DMS,DMS の販売ランキング
 Total deposit,予約金合計
@@ -1074,6 +1075,7 @@ dms.err.ERR_DMS_MASTER_UNMATCHED,選択した項目は DMS のマスターデー
 dms.err.ERR_DMS_PAYMENT_INCOMPLETE,予約は未送信です。入金情報が不足しています。下書きは保存されています。口座情報を補完して再度確認してください。
 dms.err.ERR_DMS_PREFIX_MISSING,お客様の敬称が選択されていません。
 dms.err.ERR_DMS_QUERY_SCOPE,この DMS アカウントでは販売ランキングを利用できません。DMS 管理者にお問い合わせください。
+dms.err.ERR_DMS_QUERY_TOO_MANY,条件に合う記録が多すぎます。条件を絞り込んで再検索してください。
 dms.err.ERR_DMS_SNAPSHOT_BUSY,DMS アカウントが混み合い、自動再試行を繰り返しましたが完了できませんでした。しばらくしてからもう一度お試しください。
 dms.err.ERR_DMS_SNAPSHOT_INCOMPLETE,DMS のデータが不完全なため公開していません。毎晩の読み取り完了後にもう一度お試しください。
 dms.err.ERR_DMS_SNAPSHOT_INTERRUPTED,今回の読み取りは中断されました。以前の成功データは保持されています。システムが読み直しますので、しばらくしてからお試しください。

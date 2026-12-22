@@ -122,8 +122,10 @@ class Collectors(unittest.TestCase):
             with self.assertRaises(DmsClientError):
                 sync._all_sales(Mock(_post_text=Mock(return_value="dt::4")), "1", "1")
         with patch.object(sync, "PAGE_SIZE", 2), patch.object(sync, "MAX_PAGES", 2):
-            with self.assertRaises(DmsClientError):
+            with self.assertRaises(DmsClientError) as caught:
                 sync._all_sales(Mock(_post_text=Mock(return_value="dt::5")), "1", "1")
+            # 再试也一样多：说「请缩小条件」，不说「稍后重试」（限制整改 M41，12-22）
+            self.assertEqual(caught.exception.error_code, "ERR_DMS_QUERY_TOO_MANY")
 
     def test_invalid_empty_and_duplicate_rows_do_not_mean_no_records(self):
         for body in ("", "<form>login</form>", markup(1) + markup(1)):

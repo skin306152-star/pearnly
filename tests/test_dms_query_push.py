@@ -114,6 +114,12 @@ class FailedReads(unittest.TestCase):
             self.assertFalse(snapshot_sync.notify_failed(request_id="req-9", params=self.params, error_code="ERR_DMS_TECHNICAL"))
         push.assert_called_once_with(USER, "T:MANUAL_FAILED", "")  # query_cards.manual_failed_text()
 
+    def test_too_many_records_asks_to_narrow_the_conditions(self):
+        with patch.object(query_flow, "_push") as push, \
+                patch("pearnly_dms.line.errors.friendly", side_effect=lambda code, lang=None: code):
+            self.assertTrue(snapshot_sync.notify_failed(request_id="req-7", params=self.params, error_code="ERR_DMS_QUERY_TOO_MANY"))
+        push.assert_called_once_with(USER, "ERR_DMS_QUERY_TOO_MANY", "")
+
     def test_no_notice_when_the_operator_moved_on(self):
         self.session = {"state": "query_menu", "payload": {}}
         with patch.object(query_flow, "_push") as push:
