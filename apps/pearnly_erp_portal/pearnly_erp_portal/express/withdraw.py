@@ -26,13 +26,13 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
     调用方提交。"""
     current = frappe.db.get_value(doctype, name, "ledger_job")
     for _attempt in range(2):
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"],  # loop-query: 最多两件
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason", "route_device", "fence"],  # loop-query: 最多两件
                                   as_dict=True, for_update=True) if current else None
         if job and job.status in jobs.OPEN:
             if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
                 return SETTLED
-            if job.status == "queued" and job.reason == jobs.LOST:
-                return SETTLED  # 电脑领走后没了回执、钉回原来那台：可能已写进 Express，撤了再写就是第二张（同 Cowork 结果不明不撤）
+            if jobs.maybe_written(job):
+                return SETTLED  # 电脑领走后没了回执、钉回原来那台等它核：可能已写进 Express，撤了再写就是第二张（同 Cowork 结果不明不撤）
             if jobs.request_cancel(current, reason).get("status") != "cancelled":  # loop-query: 最多两件
                 return WRITING
         row = frappe.db.get_value(doctype, name, ["status", "ledger_state", "ledger_job", "ledger_reason",  # loop-query: 同上
@@ -69,8 +69,7 @@ def shown(doctype, row, job) -> dict:
     if job and job["status"] in jobs.OPEN:
         if job.get("cancel_requested"):
             return {"can_withdraw": False, "withdrawing": True}
-        maybe_written = job["status"] == "queued" and job.get("reason") == jobs.LOST
-        return {"can_withdraw": not maybe_written and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY),
+        return {"can_withdraw": not job.get("maybe_written") and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY),
                 "withdrawing": False}
     if job:
         return {"can_withdraw": False, "withdrawing": False}
