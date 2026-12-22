@@ -5,11 +5,13 @@ No Frappe needed: the module is pure.
 import importlib.util
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "apps" / "pearnly_erp_portal" / "pearnly_erp_portal"
+sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))  # 共用的比法 `pearnly_core.desk.text_search`
 spec = importlib.util.spec_from_file_location("search_rules", APP / "masters" / "search_rules.py")
 rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
