@@ -4,6 +4,7 @@
 （`push.native.service.ack`）。读的时候按上次回报到现在多久算（``ack_rules.waiting_for_express``），不抄到票的失败原因栏
 （那一栏在十来处被当作「失败 / 停下」的标志）、不另存：被领走、写成、转人工后状态不再是排队中，电脑不再回报则到点过期。
 """
+import json
 from datetime import datetime, timezone
 
 import frappe
@@ -12,6 +13,7 @@ from pearnly_core.cc_desktop.wire import ack_rules
 
 RECORD = "Cowork Push Record"
 CODE = ack_rules.EXPRESS_OPEN
+HELD_SCAN = 200  # 一次最多看多少条在等 / 领着的（每本账套同一时刻只有一两条）
 SHOWN = "express_open"  # 票的只读字段 ``push_waiting`` 的值：网页据此显示 ``intake.error.ACCOUNT_BUSY_LOCKED``
 
 
@@ -29,6 +31,40 @@ def many(names, moment=None) -> dict:
     moment = moment or _now()
     return {row["name"]: row["updated_at"] for row in rows
             if ack_rules.waiting_for_express(row["status"], row["reason"] or "", row["updated_at"], moment)}
+
+
+def held_by(names, moment=None) -> dict:
+    """``{推送记录名: 占着这本账套的那张票}``，只含所在账套此刻在等 Express 的那几条：代录停在半路、Express 留着等人的回那张票的编号，
+    说不出是哪张（人自己开着 Express、旧版 CC）回空串。按账套判：一本账套每次只派排头那一条去问，后面几条自己从不回报；排头领着的那一两秒
+    照它上一次的回执算（同 ERP 的 `cc_desktop.jobs.held_by_many`）。"""
+    from pearnly_core.express_rules.push.common import operator_held_by
+
+    names = sorted({str(name) for name in names or () if name})
+    if not names:
+        return {}
+    books_of = {row["name"]: (row["connection"], row["account_key"]) for row in frappe.get_all(
+        RECORD, filters={"name": ["in", names], "status": ["in", ["pending", "leased"]]},
+        fields=["name", "connection", "account_key"], limit_page_length=len(names)) if row["account_key"]}
+    if not books_of:
+        return {}
+    where = {"connection": ["in", sorted({key[0] for key in books_of.values()})],
+             "account_key": ["in", sorted({key[1] for key in books_of.values()})]}
+    asked = []
+    for status in ({"status": "pending", "reason": CODE}, {"status": "leased"}):
+        asked += frappe.get_all(RECORD, filters={**where, **status}, order_by="updated_at desc", limit_page_length=HELD_SCAN,
+                                fields=["name", "connection", "account_key", "status", "reason", "updated_at", "response_json"])
+    moment, held = moment or _now(), {}
+    for row in asked:
+        try:
+            response = json.loads(row["response_json"] or "{}")
+        except (TypeError, ValueError):
+            response = {}
+        holder = operator_held_by(response.get("meta") if isinstance(response, dict) else None)
+        key = (row["connection"], row["account_key"])
+        if ack_rules.waiting_for_express(row["status"], row["reason"] or "", row["updated_at"], moment) \
+                or (holder and row["status"] == "leased"):
+            held[key] = held.get(key) or holder
+    return {name: held[key] for name, key in books_of.items() if key in held}
 
 
 def mark(rows, moment=None):

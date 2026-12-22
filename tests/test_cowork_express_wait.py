@@ -1,5 +1,6 @@
 """Cowork 推送记录「在等 Express 关闭」的只读查询：读的时候算、90 秒过期、不认别的原因与别的状态（11-12）。"""
 import pathlib
+import json
 import sys
 import types
 import unittest
@@ -54,6 +55,20 @@ class ExpressWait(unittest.TestCase):
         self.assertFalse(express_wait.one("CWP-4", NOW))      # 电脑 90 秒没再回报：不再说在等 Express
         self.assertFalse(express_wait.one("", NOW))
         self.assertEqual(express_wait.many([], NOW), {})
+
+    def test_every_ticket_behind_the_one_a_person_must_finish_says_which_one_it_waits_for(self):
+        # D-16（12-22）：只有排头那条回报过；同一本账套后面排着的也说清在等哪张，别的账套不受影响
+        held = json.dumps({"meta": {"operator": {"held": {"computer": "PC-1", "doc": "h9"}}}})
+        ROWS[:] = [{**row("CWP-1"), "response_json": held}, {**row("CWP-2", reason=""), "response_json": None},
+                   {**row("CWP-3", reason="", key="s2"), "response_json": None}]
+        names = ["CWP-1", "CWP-2", "CWP-3", "NOPE"]
+        self.assertEqual(express_wait.held_by(names, NOW), {"CWP-1": "h9", "CWP-2": "h9"})
+        ROWS[0].update(status="leased")                                   # 排头又去问一次的那一两秒不来回变
+        self.assertEqual(express_wait.held_by(names, NOW), {"CWP-1": "h9", "CWP-2": "h9"})
+        ROWS[0].update(status="pending", response_json="{}")              # 旧版 CC、人自己开着 Express：说不出是哪张
+        self.assertEqual(express_wait.held_by(names, NOW), {"CWP-1": "", "CWP-2": ""})
+        self.assertEqual(express_wait.held_by(names, NOW + timedelta(seconds=ack_rules.EXPRESS_OPEN_SHOWN_SECONDS)), {})
+        self.assertEqual(express_wait.held_by([], NOW), {})
 
     def test_ticket_rows_get_a_read_only_mark_in_one_query(self):
         # 录入列表 / 详情：票的行按 last_push_record 一次查完，在等的多带只读的 push_waiting；票的失败原因栏不动
