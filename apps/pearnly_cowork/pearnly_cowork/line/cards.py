@@ -128,7 +128,8 @@ def _card(record, pending, shown, labels=None, answered=(), save=True):
     head = _("intake.dir.sales") if direction == "sales" else _("intake.dir.purchase")
     items = fields.get("items") or []
     kind = fields.get("document_type")
-    payment = fields.get("posting_payment_manual") or fields.get("payment_method")
+    # 这张单上人定的 > 出卡前答过的 / 这家记住的（``pending["payment"]``，`line.ask._final`；记在账套里、不在票面上，12-22）> 票面写的
+    payment = fields.get("posting_payment_manual") or pending.get("payment") or fields.get("payment_method")
     party = "buyer" if direction == "sales" else "seller"
     flagged = unsure.card_rows(fields.get(unsure.KEY), party, fields)  # 识别拿不准、还是读出值的行（共用 `tax_documents.unsure`）
     body = [

@@ -502,6 +502,16 @@ class StockGroupAndLine(unittest.TestCase):
         self.assertEqual(found["planned"], {"payment": "cash"})
         self.assertNotIn("hold", module.line_ticket("h1", finished=True))
 
+    def test_the_final_line_check_gives_the_payment_the_document_will_be_entered_with(self):
+        """12-22：LINE 卡片的付款方式照答过的 / 记住的写。没定的不给（卡上照票面）。"""
+        module, _calls, patcher = load(decided={"applied": {"payment": "credit"}, "decided_by": {"payment": "remembered"}})
+        self.addCleanup(patcher.stop)
+        self.assertEqual(module.line_ticket("h1", finished=True)["payment"], "credit")
+        patcher.stop()
+        module, _calls, patcher = load(needed=(PAYMENT,))
+        self.addCleanup(patcher.stop)
+        self.assertNotIn("payment", module.line_ticket("h1", finished=True))
+
     def test_line_ticket_gives_the_company_and_the_heading(self):
         """LINE 出卡前提问（`line.ask`）只经这一个函数用助手域：票归哪家公司（同待处理）、每题开头那行（对方 · 单据号）。"""
         module, _calls, patcher = load()
