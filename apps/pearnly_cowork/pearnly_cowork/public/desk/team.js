@@ -5,7 +5,7 @@
  * 「重置密码」「停用 / 启用」。Cowork 没有多公司分配，所以没有公司那一栏。
  *
  * 能勾的功能来自服务端 `team.service.role_catalog()`（本租户买了、站点上真有的角色），
- * 页面不自己维护清单。服务端判据在 `team.service`（只有 Cowork Admin 能进）。
+ * 页面不自己维护清单。服务端判据在 `team.service`（主账号与勾了「团队管理」的管理员能进）。
  * 页面文件在 core（`pearnly-team`），渲染由产品提供 `frappe.pearnly.team`。
  */
 (() => {

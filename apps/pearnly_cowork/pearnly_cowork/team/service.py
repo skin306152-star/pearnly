@@ -257,6 +257,12 @@ def add_member(username: str = "", email: str = "", roles=None, password=None, f
         frappe.throw(_(ALREADY_EXISTS))
     wanted = _clean_roles(roles, sc=sc)
     wanted_connections = _clean("connections", connections or [], sc=sc)
+    if wanted_connections:
+        from pearnly_cowork.connections import service as connection_service
+
+        if not connection_service.can_be_assigned(wanted):
+            # 与写名单时同一条规则，提前到统一身份建号之前：拒了不留一个登录系统里有、本站没有的号
+            frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)
     secret = _clean_password(password)
     if frappe.conf.get("pearnly_native_account") and not _identity_configured():
         frappe.throw(_(NOT_PERMITTED), frappe.PermissionError)

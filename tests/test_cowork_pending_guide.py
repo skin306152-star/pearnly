@@ -90,7 +90,8 @@ INVOICE_DATES = {"D1": "2026-11-02", "D2": "2026-11-03"}   # 待处理行的发�
 
 def _listed(payload):
     """`tools.list_documents` 的替身：按页切、给 next_offset 与 total（同真实工具的形状）。"""
-    rows = [row for row in DOCS if row["push_connection"] == "C1" and (not payload.get("search") or payload["search"] in row["invoice_no"])]
+    rows = [row for row in DOCS if row["push_connection"] == "C1" and (not payload.get("search") or payload["search"] in row["invoice_no"])
+            and (not payload.get("own_only") or row["name"] in STATE.get("mine", ()))]
     start, size = int(payload.get("offset") or 0), int(payload.get("limit") or 20)
     page = rows[start:start + size]
     return {"documents": page, "total": len(rows), "offset": start, "next_offset": start + len(page)}
@@ -326,11 +327,17 @@ class Documents(Base):
         导出 / 删除仍列全部。判据 `folder_intake.ownership.keep`（定时任务的单暂不按人分）。"""
         from pearnly_cowork.folder_intake import ownership
 
-        mine = {"H1", "H3"}
+        mine = STATE["mine"] = {"H1", "H3", "H7"}
+        self.addCleanup(STATE.pop, "mine", None)
         with mock.patch.object(ownership, "keep", side_effect=lambda names, user=None: {n for n in names if n in mine}):
             for action in ("handle", "review"):
                 ctx = {**self.CTX, "answers": {"action": action}}
-                self.assertEqual([row["code"] for row in guide.item_options(ctx, page_length=10)["options"]], ["H1", "H3"])
+                self.assertEqual([row["code"] for row in guide.item_options(ctx, page_length=10)["options"]], ["H1", "H3", "H7"])
+                # 翻页按筛过的清单走：页面拿已列出的条数当起点，不重复、不漏（12-22 复查）
+                first = guide.item_options(ctx, page_length=2)
+                self.assertEqual(([row["code"] for row in first["options"]], first["more"]), (["H1", "H3"], True))
+                rest = guide.item_options(ctx, start=2, page_length=2)
+                self.assertEqual(([row["code"] for row in rest["options"]], rest["more"]), (["H7"], False))
                 self.assertEqual([row["code"] for row in guide.item_options(ctx, codes=["H1", "H2"])["options"]], ["H1"])
             for action in ("export", "delete"):
                 ctx = {**self.CTX, "answers": {"action": action}}

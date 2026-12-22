@@ -224,6 +224,11 @@ def team_rows() -> list:
             for row in rows if not (row.adapter == "express" and int(row.all_members or 0))]
 
 
+def can_be_assigned(roles) -> bool:
+    """有这些角色的人能不能进连接名单（`access.require_assignee` 的角色那一条）：团队页新建账号前先核，不等到登录系统里的号建好了才拒。"""
+    return bool(set(access.ASSIGNEE_ROLES) & set(roles))
+
+
 def set_user_connections(user, wanted, allowed) -> None:
     """团队页「连接」（用户 12-15 第 4 步）：把 ``user`` 放进 / 移出各连接的使用名单。只动 ``allowed``（授予者能发的连接）里的，
     范围外的原样（存量保留）；写入走 :func:`_apply_members`（同设置里的名单）。权限（能管这个人、``wanted`` 在范围内）由调用方
@@ -235,6 +240,8 @@ def set_user_connections(user, wanted, allowed) -> None:
         doc = _read(CONNECTION, row["name"])
         current = set(model.parse(doc.allowed_users, []))
         users = (current | {user}) if row["name"] in wanted else (current - {user})
+        if users == current:
+            continue
         flag = int(doc.get("all_members") or 0)
         if not flag and not users:
             _error("connection.config_invalid")

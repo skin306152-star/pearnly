@@ -4,7 +4,10 @@
 """
 import importlib.util
 from pathlib import Path
+import sys
+import types
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("grants", ROOT / "apps/pearnly_core/pearnly_core/desk/grants.py")
@@ -176,6 +179,86 @@ class Manages(unittest.TestCase):
                                    reserved=RESERVED, open_dims=("companies",))
         self.assertTrue(manages({"roles": ["ERP Menu purchase"], "companies": ["A", "B"]}, allowed=allowed))
         self.assertFalse(manages({"roles": ["ERP Menu purchase"], "companies": []}, allowed=allowed))
+
+
+
+class PolicyRuns(unittest.TestCase):
+    """`desk.team_policy` 用替身声明真跑一遍：原生保存与团队页同一判据的成功、越权两条路。"""
+
+    def setUp(self):
+        frappe = types.ModuleType("frappe")
+        frappe._ = lambda text: text
+        frappe.PermissionError = type("PermissionError", (Exception,), {})
+        frappe.session = types.SimpleNamespace(user="mgr")
+        frappe.flags = types.SimpleNamespace(in_install=False, in_migrate=False, in_patch=False)
+        frappe.conf = {"pearnly_product": "erp"}
+
+        def throw(message, kind=Exception):
+            raise kind(message)
+
+        frappe.throw = throw
+        self.people = {"boss": {"roles": ["ERP Admin"], "companies": []},
+                       "mgr": {"roles": [TEAM, "ERP Menu purchase"], "companies": ["A"]},
+                       "staff": {"roles": ["ERP Menu purchase"], "companies": ["A"]}}
+        spec = {"owner_roles": ("ERP Admin",), "manager_roles": (TEAM,), "member_roles": ROLES,
+                "assignable": {"roles": ROLES, "companies": ("A", "C")}, "reserved": RESERVED,
+                "open_dims": ("companies",), "dimensions": {"ERP Company": "companies"},
+                "held": lambda user: self.people.get(user, {"roles": [], "companies": []})}
+        frappe.get_hooks = lambda name: ["declare"]
+        frappe.get_attr = lambda path: lambda: spec
+        desk = types.ModuleType("pearnly_core.desk")
+        desk.grants = grants
+        core = types.ModuleType("pearnly_core")
+        core.desk = desk
+        patcher = mock.patch.dict(sys.modules, {"frappe": frappe, "pearnly_core": core, "pearnly_core.desk": desk,
+                                                "pearnly_core.desk.grants": grants})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        loaded = importlib.util.spec_from_file_location("team_policy_run", ROOT / "apps/pearnly_core/pearnly_core/desk/team_policy.py")
+        self.policy = importlib.util.module_from_spec(loaded)
+        sys.modules["team_policy_run"] = self.policy
+        self.addCleanup(sys.modules.pop, "team_policy_run", None)
+        loaded.loader.exec_module(self.policy)
+        self.frappe = frappe
+
+    def can(self, name, user="mgr"):
+        return self.policy.manages(self.policy.scope(user), name, self.people[name])
+
+    def test_a_stopped_company_outside_scope_still_counts_as_a_grant(self):
+        self.assertTrue(self.can("staff"))
+        self.people["staff"]["companies"] = ["A", "STOPPED"]   # 停用的公司不在可发清单里，但授权还在他身上
+        self.assertFalse(self.can("staff"))
+        self.assertTrue(self.can("staff", "boss"))
+        self.people["staff"]["companies"] = []                 # 不限
+        self.assertFalse(self.can("staff"))
+
+    def test_native_saves_are_refused_outside_scope(self):
+        row = lambda role: types.SimpleNamespace(role=role)
+        before = types.SimpleNamespace(roles=[row("ERP Menu purchase")])
+
+        def user_doc(name, *roles):
+            return types.SimpleNamespace(name=name, roles=[row(role) for role in roles], is_new=lambda: False,
+                                         get_doc_before_save=lambda: before)
+
+        denied = self.frappe.PermissionError
+        self.policy.check_user(user_doc("staff", "ERP Menu purchase", "ERP Menu purchase"))
+        for role in ("ERP Menu sales", TEAM, "ERP Admin"):
+            with self.assertRaises(denied):
+                self.policy.check_user(user_doc("staff", "ERP Menu purchase", role))
+        self.frappe.session.user = "staff"
+        with self.assertRaises(denied):
+            self.policy.check_user(user_doc("mgr", TEAM))
+        self.frappe.session.user = "boss"
+        self.policy.check_user(user_doc("staff", "ERP Menu purchase", TEAM))
+
+    def test_company_rows_are_refused_outside_scope_and_never_widen(self):
+        permission = lambda user, value: types.SimpleNamespace(user=user, allow="ERP Company", for_value=value)
+        denied, check = self.frappe.PermissionError, self.policy.check_user_permission
+        check(permission("staff", "A"))
+        for doc, method in ((permission("staff", "C"), None), (permission("mgr", "C"), None),
+                            (permission("staff", "A"), "on_trash"), (permission("mgr", "A"), "on_trash")):
+            with self.assertRaises(denied):
+                check(doc, method)
 
 
 if __name__ == "__main__":

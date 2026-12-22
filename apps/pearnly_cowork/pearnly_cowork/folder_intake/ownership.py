@@ -49,3 +49,16 @@ def keep(names, user=None) -> set:
     mine = set(frappe.get_all(HISTORY, filters={"name": ["in", names], "owner": user}, pluck="name",  # bounded: 传进来的几张
                               limit_page_length=len(names)))
     return mine | task_histories([name for name in names if name not in mine])
+
+
+def only_mine(filters, user=None) -> dict:
+    """在识别记录的查询条件 ``filters``（已含公司、月份等范围）上加「进 ``user`` 待录的」：判据同 :func:`keep`，在库里筛，页、起点与
+    总数都是筛过的（取回再筛会整页变空、翻页错位，12-22 复查）。任务负责人自己上传的那几张按单号排除。只读。"""
+    user = user or frappe.session.user
+    others = [name for name in owners(user) if name != user]
+    if not others:
+        return {**filters, "owner": user}
+    names = frappe.get_all(HISTORY, filters={**filters, "owner": ["in", others]}, pluck="name",  # bounded: 调用方给的公司 + 月份范围
+                           limit_page_length=0)
+    foreign = sorted(set(names) - keep(names, user))
+    return {**filters, "owner": ["in", [user, *others]], **({"name": ["not in", foreign]} if foreign else {})}

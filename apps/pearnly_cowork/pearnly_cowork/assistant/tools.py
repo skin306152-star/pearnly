@@ -641,6 +641,11 @@ def list_documents(tool_input) -> str:
         filters["push_account_set"] = ["in", keys]
         exact = all({key for connection, key in pairs if connection == link} == {_account_key(key) for key in keys}
                     for link in linked)
+    if tool_input.get("own_only") and not tool_input.get("this_conversation"):
+        # 服务端内部参数（代录可选单、「单据」卡的处理 / 改票面，不在工具说明里）：只列进本人待录的
+        from pearnly_cowork.folder_intake import ownership
+
+        filters = ownership.only_mine(filters)
     direction = tool_input.get("direction") if tool_input.get("direction") in ("purchase", "sales") else None
     search = str(tool_input.get("search") or "").strip()
     failed_only = or_filters is not None
