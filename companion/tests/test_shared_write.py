@@ -830,3 +830,93 @@ def test_the_runner_probes_the_index_lock_before_opening_a_table():
     # 撤回各步都在 BEGIN SEQUENCE 里调 OpenTable，抛出的「索引忙」按 RECOVER 记 undo_failed=<步骤> index busy
     undo = text.split("STATIC FUNCTION Undo(", 1)[1].split("STATIC PROCEDURE UndoClose", 1)[0]
     assert 'Out("undo_failed=" + aDone[ i ] + " " + oErr:Description)' in undo
+
+
+# ---------------- 写成的那一刻就记「这件任务写过了」（code review 1204 原有问题 A） ----------------
+
+
+class _Killed(BaseException):
+    """进程在这里没了：后面的一概不跑。"""
+
+
+@pytest.fixture
+def journal(tmp_path, monkeypatch):
+    from companion import task_journal
+
+    monkeypatch.setattr(task_journal, "FILE", tmp_path / "written_tasks.json")
+    return task_journal
+
+
+def _write_for(book, key="LOG-1"):
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "IV9"})
+    with W.for_task(key):
+        return W.commit(rec)
+
+
+def test_a_kill_right_after_the_write_does_not_forget_the_task(book, runner, tmp_path, monkeypatch, journal):
+    """写成、丢掉撤销日志之后还要核对别人的凭证（等几秒）：在那里被杀，重派时认得写过了、回同一个单号。"""
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
+    monkeypatch.setattr(W, "express_missing", lambda *a, **k: (_ for _ in ()).throw(_Killed()))
+    with pytest.raises(_Killed):
+        _write_for(book)
+    assert journal.written("LOG-1")["docnum"] == "IV9" and not _folders(tmp_path)
+
+
+def test_a_kill_between_the_mark_and_the_journal_is_settled_at_the_next_start(book, runner, tmp_path, monkeypatch, journal):
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(W.tempfile, "mkdtemp", lambda prefix: str(_mk(tmp_path / f"{prefix}1")))
+    runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
+    real = W._remember_task
+    monkeypatch.setattr(W, "_remember_task", lambda folder: (_ for _ in ()).throw(_Killed()))
+    with pytest.raises(_Killed):
+        _write_for(book)
+    assert journal.written("LOG-1") is None and _folders(tmp_path)
+
+    monkeypatch.setattr(W, "_remember_task", real)
+    calls = []
+    monkeypatch.setattr(W, "_undo_with_runner", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(W, "_recovered", __import__("threading").Lock())
+    assert W.recover_leftovers(min_age=0) == [] and calls == [] and not _folders(tmp_path)
+    assert journal.written("LOG-1")["docnum"] == "IV9"
+
+
+def test_a_write_that_was_undone_or_is_no_task_leaves_no_note(book, runner, tmp_path, monkeypatch, journal):
+    monkeypatch.setattr(W.tempfile, "gettempdir", lambda: str(tmp_path))
+    runner(_FakeRunner("appended=ARTRN:3\napplied=.T.\n"))
+    rec = W.Recorder(book)
+    rec.append("ARTRN", {"DOCNUM": "IV9"})
+    with W.for_task("LOG-1"), pytest.raises(ValueError):
+        W.commit(rec, verify=lambda applied: (_ for _ in ()).throw(ValueError("readback")))
+    monkeypatch.setattr(W, "check_unique", lambda *a, **k: None)
+    _write_for(book, key="")   # 代录开工前建主档、后台补齐：不是一件推送任务
+    assert not journal.FILE.exists()
+
+
+def test_the_full_receipt_replaces_the_note_and_is_not_overwritten_by_it(book, runner, tmp_path, monkeypatch, journal):
+    folder = _mk(tmp_path / "pearnly-apply-9")
+    (folder / W.TASK_FILE).write_text('{"key": "LOG-1", "docnum": "IV9"}', encoding="utf-8")
+    journal.remember("LOG-1", {"docnum": "IV9", "meta": {"party_code": "C1"}})
+    W._remember_task(folder)
+    assert journal.written("LOG-1")["meta"] == {"party_code": "C1"}
+
+
+def test_used_codes_are_read_from_disk_once_per_write(book, monkeypatch):
+    """一张单建几件新物料，已用码只从盘上读一遍；本单先建的照样算用过（12-11 b62 一张单读了 3 遍）。"""
+    from companion import master_create
+
+    reads = []
+    monkeypatch.setattr(master_create, "_used_on_disk", lambda *a: reads.append(a[1:]) or ["PN00001"])
+    rec = W.Recorder(book)
+    from companion import product_master
+
+    first = product_master._next_stkcod(book, rec)
+    rec.append("STMAS", {"STKCOD": first})
+    assert (first, product_master._next_stkcod(book, rec)) == ("PN00002", "PN00003")
+    assert reads == [("STMAS", "STKCOD")]
+    product_master._next_stkcod(book, W.Recorder(book))   # 换一次尝试：重读
+    assert len(reads) == 2

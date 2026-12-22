@@ -1755,6 +1755,15 @@ class UpdateBlocked(unittest.TestCase):
         machine = (FOLDER_SERVER / "machine.py").read_text(encoding="utf-8")
         self.assertIn("update_blocked=desktop_update.parse(body.get(desktop_update.KEY))", machine)
 
+    def test_the_reasons_an_update_is_on_hold_are_known_on_both_sides(self):
+        """新版下好了、在等上次没走完的写入撤回（12-11 记，1.12.50 起报）：CC 报 ``版本:原因码``，服务端两条通道都只收认得的码。"""
+        reasons = module_constants(COMPANION / "shared_write.py")["LEFTOVER_REASONS"]
+        server = _module("contract_route", ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/route_contracts.py")
+        for code in reasons:
+            self.assertEqual(server.stored_hold(f"1.12.50:{code}"), f"1.12.50:{code}")
+        self.assertIn("update_hold=update_block.held()", method_source_of(COMPANION / "worker.py", "_run_periodic"))
+        self.assertIn('body["update_hold"] = update_hold', (COMPANION / "queue_client.py").read_text(encoding="utf-8"))
+
     def test_the_web_line_shows_only_while_it_is_still_true(self):
         blocked = {"version": "1.5.2", "at": "2026-10-13T11:18:00Z"}
         self.assertEqual(self.server.current(blocked, "1.5.1")["version"], "1.5.2")

@@ -2233,6 +2233,7 @@ Up to six decimal places; empty actual quantity means not counted,小数点以�
 Update CC Desktop on that computer to read this account set's chart of accounts.,この会計データの勘定科目表を読み込むには、そのパソコンの CC デスクトップを更新してください。
 Update CC Desktop on {0} to read this account set's chart of accounts.,この会計データの勘定科目表を読み込むには、{0} の CC デスクトップを更新してください。
 Update invoice records through the Cowork review service.,Coworkの確認機能から請求書の記録を更新してください。
+Update on Hold,更新保留中
 Update this company note?,この会社メモを更新しますか？
 Update this site before reading back with this CC Desktop.,この CC デスクトップで読み戻す前にサイトを更新してください。
 Updated At,更新日時

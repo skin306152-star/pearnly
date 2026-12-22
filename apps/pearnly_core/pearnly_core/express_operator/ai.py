@@ -1,12 +1,12 @@
 """代录 AI 接手的模型请求转发（多产品共用，2026-11-03「CC 通用疑难处理」第 3 块）。
 
 CC 桌面版代录 Express 时碰到规则表认不出的画面，交给 AI 接手（`companion/express_operator/helper.py`：先 Haiku 5.5，
-再 Opus 5.5，都处理不了转人工）。Claude 密钥只在服务端：电脑把 Messages API 请求体交到机器通道（Cowork 的
+再 Opus 5.6，都处理不了转人工）。Claude 密钥只在服务端：电脑把 Messages API 请求体交到机器通道（Cowork 的
 ``companion.operator_api.operator_ai``、共用机器通道的 ``cc_desktop.machine.operator_ai``，都先认电脑密钥），这里转给
 Anthropic，原样回响应。
 
 把关（这里写死，不靠电脑）：
-- 只认两种调用（``check`` 看图判断、``turn`` 电脑操作一轮）、两个模型、请求体字段白名单（多一项整件拒收）、``max_tokens`` 上限；
+- 只认两种调用（``check`` 看图判断、``turn`` 电脑操作一轮）、:data:`MODELS` 里的模型、请求体字段白名单（多一项整件拒收）、``max_tokens`` 上限；
 - 每个代录批次的费用上限 :data:`BATCH_BUDGET_USD`（按 :data:`PRICE` 估算累计），到了回 ``{"error": "budget"}``，
   CC 桌面版收到就停下 AI 接手、这张单转人工。
 """
@@ -18,11 +18,12 @@ import frappe
 from pearnly_core.ai_usage import contracts as usage_contracts, ledger
 
 KINDS = ("check", "turn")
-HAIKU, OPUS = "claude-haiku-5-5", "claude-opus-5-5"
-MODELS = (HAIKU, OPUS)
+# 型号由 CC 桌面版写在请求里：新版（1.12.50 起）用 Opus 5.6，还没更新的电脑用 5.5，两个都收
+HAIKU, OPUS, OPUS_BEFORE = "claude-haiku-5-5", "claude-opus-5-6", "claude-opus-5-5"
+MODELS = (HAIKU, OPUS, OPUS_BEFORE)
 # 美元 / 百万 token：输入、输出、写缓存、读缓存（只估算费用上限用；与识别引擎 `claude_ocr.engine.PRICE`、账本 `ai_usage.prices`
 # 同一份数，测试比对，机器通道不为两行价目引用整个识别引擎）。技术债（11-11 主会话定）：下次动识别时三份并成 `ai_usage.prices`
-PRICE = {HAIKU: (0.10, 0.50, 0.125, 0.01), OPUS: (4.0, 20.0, 5.0, 0.20)}
+PRICE = {HAIKU: (0.10, 0.50, 0.125, 0.01), OPUS: (4.0, 20.0, 5.0, 0.20), OPUS_BEFORE: (4.0, 20.0, 5.0, 0.20)}
 # ``context_management`` 不在内：它要 beta 头，本转发不发 beta 头，带了 Anthropic 回 400（11-05 真机 anthropic_400）；
 # CC 桌面版 1.12.15 起不再发它，带了按 ``invalid_field`` 整件拒收（旧版 1.12.14 的 AI 通道没接上，走不到这里）
 FIELDS = ("model", "max_tokens", "system", "messages", "tools", "thinking", "output_config", "cache_control")

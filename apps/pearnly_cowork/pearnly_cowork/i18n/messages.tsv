@@ -2383,6 +2383,7 @@ As printed on the report	按报告原样保留	ตามที่พิมพ์
 Up to six decimal places; empty actual quantity means not counted	最多 6 位小数；实盘数量为空表示未盘点	ทศนิยมไม่เกิน 6 ตำแหน่ง จำนวนนับจริงว่างหมายถึงยังไม่ได้นับ	小数点以下6桁まで。実数量が空欄の場合は未棚卸
 This warehouse is not in the Express account set	Express 账套中无此仓库	ไม่มีคลังสินค้านี้ในชุดบัญชี Express	この Express 会計データにこの倉庫はありません	intake.error.ERR_LOCATION
 Express Index Tool	Express 索引程序	โปรแกรมดัชนี Express	Express インデックスツール
+Update on Hold	更新暂缓	พักการอัปเดต	更新保留中
 The Express index tool is missing on this computer. Reinstall CC Desktop	此电脑缺少 Express 索引程序，请重新安装 CC 桌面版	คอมพิวเตอร์เครื่องนี้ไม่มีโปรแกรมดัชนี Express กรุณาติดตั้ง CC เดสก์ท็อปใหม่	このパソコンに Express インデックスツールがありません。CC デスクトップを再インストールしてください	intake.error.REINDEX_UNAVAILABLE
 This computer cannot enter documents into Express	此电脑不能代录 Express	คอมพิวเตอร์เครื่องนี้บันทึกแทนใน Express ไม่ได้	このパソコンでは Express の代行入力ができません	intake.error.OPERATOR_UNAVAILABLE
 Exempt and taxable lines cannot be mixed in this account set. Enter this document in Express	此账套的单据不能同时有免税行和应税行，请在 Express 中录入	ชุดบัญชีนี้ใส่รายการยกเว้นภาษีและรายการที่มีภาษีในเอกสารเดียวกันไม่ได้ กรุณาบันทึกใน Express	この会計データでは免税明細と課税明細を同じ伝票に入れられません。Express で入力してください	intake.error.OPERATOR_EXEMPT_LINES_NEED_PER_ITEM_VAT

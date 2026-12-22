@@ -226,6 +226,25 @@ def test_unresolved_leftovers_keep_the_installer_from_starting_and_resume_work(c
     assert box.flow.tick() == "installing" and box.calls[-1] == ("install", "C:/setup.exe")
 
 
+def test_the_server_hears_why_the_install_is_on_hold_until_the_installer_starts():
+    """暂不安装的原因随心跳报给服务端：版本与原因码，不带账套路径；开始装 / 没在等是空串。"""
+    from src.companion import shared_write, update_block
+
+    reasons = [f"pearnly-apply-1 D:/BOOK: {shared_write.LEFTOVER_REASONS['account_busy']}"]
+    box = _ready_box(lambda: reasons[0])
+    box.flow.memory = update_block.UpdateMemory(None)
+    assert update_block.held() == ""
+    try:
+        assert box.flow.tick() == "leftovers"
+        assert update_block.held() == "1.12.90:account_busy" and update_block.reported() is None   # 不混成「被 Windows 拦下」
+        reasons[0], box.now, box.stopped = "", box.now + 601, False
+        assert box.flow.tick() == "stopping"
+        box.stopped = True
+        assert box.flow.tick() == "installing" and update_block.held() == ""
+    finally:
+        update_block.UpdateMemory(None).hold()
+
+
 def test_a_leftover_check_that_fails_counts_as_not_done():
     def broken():
         raise OSError("temp unreadable")

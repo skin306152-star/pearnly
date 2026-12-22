@@ -5,6 +5,9 @@
 照写（用户 2026-09-30、2026-10-08：不查重、不拦）。这里只防一种情况 —— 写完了但回执没送到服务器
 （断网、关机、CC 被结束），服务器把同一个任务再发下来。
 
+写成的那一刻（撤销日志作废时）先由 ``shared_write.for_task`` 记下任务与单号，写后核对做完再由写账线换成完整回执：中间被杀 / 断电，
+重派时照单号回报、不写第二张。
+
 文件在 ``%APPDATA%\\Pearnly\\written_tasks.json``，只留最近 ``KEEP`` 个任务，读写失败就当没记过（照常写）。
 """
 
@@ -66,6 +69,8 @@ def remember(task_id: str, receipt: dict, path: Optional[Path] = None) -> None:
         try:
             with open(temporary, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())   # 断电后留下的是空文件就等于全忘了
             os.replace(temporary, path)
         except OSError as exc:
             log.warning("written task journal not saved: %s", exc)

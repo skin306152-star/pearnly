@@ -1013,10 +1013,12 @@ def _fire(account_dir, since, mine, attempt: int, seq: Optional[int] = None) -> 
         if done:
             log.warning("[express-repair] %s: %s", key, done)
         _forget(key, seq)   # 补了或判定不补：这一轮做完
-    except (WriterBusy, W.Busy, Later):
+    except (WriterBusy, W.Busy, Later, OSError) as exc:
+        if isinstance(exc, OSError):   # 账套这会儿够不着（断网、服务器关机、换了网络）：落盘条目留着，不是没接住的异常
+            log.warning("[express-repair] %s: out of reach (%s), repaired next time", key, exc)
         if attempt + 1 < RETRIES:
             timer = threading.Timer(SETTLE_SECONDS * 2, _fire, args=(account_dir, since, mine, attempt + 1, seq))
             timer.daemon = True
             timer.start()
         else:   # 落盘条目留着：下次照写 / CC 启动再补
-            log.warning("[express-repair] %s: account busy %d times, left for the next round", key, RETRIES)
+            log.warning("[express-repair] %s: account busy or out of reach %d times, left for the next round", key, RETRIES)

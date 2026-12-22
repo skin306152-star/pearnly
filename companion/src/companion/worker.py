@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 from .config import CompanionConfig
 from .logger import activity, get_logger
-from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, task_journal, writer_id
+from . import account_rules, away, cdx_reindex, device_link, glbal_mark, new_masters, projection_refresh, shared_write, task_journal, writer_id
 from .write_retry import quick_retry as _quick_retry
 from .queue_client import QueueClient, QueueClientConfig
 
@@ -355,7 +355,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         # 撞在单号计数器 / 单号被占 / 任一栏比对后改上（撞上时一个字节没留）：持着本机写者锁立即重新计划重试（:func:`_quick_retry`），每次各自收集
         # 这一件新建的主档行（``new_masters``，交成之后才记：撞上重试的前几轮没交成、一行不记）：写成后随回执 meta.new_masters 回云端，
         # 服务端不等定时读回就并进目录（12-05）
-        with held(st.account_dir), new_masters.recording() as created_masters:
+        with held(st.account_dir), new_masters.recording() as created_masters, \
+                shared_write.for_task(task_journal.key_of(task)):
             res, glbal_unmarked = _quick_retry(write_once, task.id)
     except Busy:
         log.info(f"… dbf task {task.id} another computer is writing this account set, retry later")
@@ -1239,6 +1240,8 @@ def _run_periodic(
                 reindex_runner=cdx_reindex.runner_status(),
                 # 自动更新被 Windows 拦下（版本 + 时刻）；没被拦报 None，云端据此清掉旧值（update_block.py）
                 update_blocked=update_block.reported(),
+                # 新版下好了、在等遗留的写入撤销日志处理完才装：版本与原因码，没在等是空串（update_block.held）
+                update_hold=update_block.held(),
                 ledger_changes=changes or None,
                 **away.fields(_member_key(cfg)),   # 回复完成（12-04 E12）：页面被暂停时由托盘弹
                 **refresh_fields,
@@ -1306,8 +1309,6 @@ def startup_recovery() -> None:
         log.exception("startup recovery: runner check failed")
         return
     try:
-        from . import shared_write
-
         shared_write.recover_leftovers()
     except Exception:
         log.exception("leftover write recovery failed")

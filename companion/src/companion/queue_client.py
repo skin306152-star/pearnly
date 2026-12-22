@@ -125,6 +125,7 @@ class QueueClient:
         offline: bool = False,
         account_sets_unchanged: bool = False,
         update_blocked: object = _NOT_SENT,
+        update_hold: Optional[str] = None,
         reindex_runner: Optional[str] = None,
         operator_targets: Optional[list] = None,
         mrerp_logins: Optional[list] = None,
@@ -177,6 +178,8 @@ class QueueClient:
             body["max_payload_version"] = max_payload_version
         if update_blocked is not _NOT_SENT:
             body["update_blocked"] = update_blocked
+        if update_hold is not None:
+            body["update_hold"] = update_hold  # 「版本:原因码」在等遗留的写入撤销日志;没在等是空串(照发,云端清掉旧值)
         if reindex_runner:
             body["reindex_runner"] = reindex_runner  # ok / missing / broken(cdx_reindex.runner_status)
         if operator_targets is not None:

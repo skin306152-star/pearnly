@@ -1091,6 +1091,7 @@ Unit price,ราคาต่อหน่วย
 Unknown product: {0},ผลิตภัณฑ์ที่ไม่รู้จัก: {0}
 Unrecognized Express screen,ไม่รู้จักหน้าจอ Express
 Unsaved document open in Express,มีเอกสารที่ยังไม่บันทึกเปิดค้างใน Express
+Update on Hold,พักการอัปเดต
 Updated the proxy entry task,อัปเดตงานบันทึกแทนแล้ว
 Updating the proxy entry task,กำลังอัปเดตงานบันทึกแทน
 Upload,อัปโหลด

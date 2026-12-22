@@ -617,7 +617,7 @@ class Schema(unittest.TestCase):
         self.assertEqual(set(fields), {"workspace", "device_owner", "signed_in_user", "signed_in_users", "label",
                                        "secret_digest", "companion_version", "max_payload_version", "selection_json",
                                        "host_names", "index_pending", "retired_at", "retired_by", "index_pending_uids",
-                                       "reindex_runner", "operator_targets", "mrerp_logins", "mrerp_users",
+                                       "reindex_runner", "update_hold", "operator_targets", "mrerp_logins", "mrerp_users",
                                        "link_kind", "link_via", "link_host", "page_device"})
         # 经哪台电脑连上来（云端 Express 的来源标记）：心跳写，隐藏只读，表单里不给人改
         self.assertEqual((fields["link_kind"]["fieldtype"], fields["link_kind"]["options"]), ("Select", "\ncloud"))
@@ -1336,6 +1336,10 @@ class HeartbeatComputer(Base):
         self.assertTrue(devices.record_report(made["device"], self.express,
                                               types.SimpleNamespace(offline=False, patch={"reindex_runner": "missing"})))
         self.assertEqual(devices.state(made["device"], self.express)["reindex_runner"], "missing")
+        for hold in ("1.12.50:account_busy", ""):   # 更新暂缓：记下、不等了清掉
+            self.assertTrue(devices.record_report(made["device"], self.express,
+                                                  types.SimpleNamespace(offline=False, patch={"update_hold": hold})))
+            self.assertEqual(devices.state(made["device"], self.express).get("update_hold", ""), hold)
         # 能代录到哪些目标（ADR-026）：记在电脑行上，心跳的 previous 带回去；池里按它给派单（旧版不报 = None = 只有 Express）
         self.assertIsNone(credentials.pool_peers(self.express)[made["device"]]["targets"])
         self.assertTrue(devices.record_report(made["device"], self.express,

@@ -16,6 +16,7 @@
   "companion_version",
   "max_payload_version",
   "reindex_runner",
+  "update_hold",
   "operator_targets",
   "mrerp_logins",
   "mrerp_users",
@@ -106,6 +107,13 @@
    "length": 20
   },
   {
+   "fieldname": "update_hold",
+   "label": "Update on Hold",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 60
+  },
+  {
    "fieldname": "operator_targets",
    "fieldtype": "Data",
    "label": "Proxy Entry Ledgers",
@@ -189,7 +197,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-14 00:00:00.000000",
+ "modified": "2026-12-22 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly CC Device",
