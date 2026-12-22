@@ -3818,6 +3818,22 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/cc_guide_card.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_card.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/export_files.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.stock-card-background"
+title = "ERP 版 CC 收发存报表引导（行数多转后台，12-22）：确定 → 后台做完 → 结果卡成功带一份文件；刷新后不重放"
+module = "scripts/flows/erp_cc_guide_stock_card_background.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/export_files.py",
+  "apps/pearnly_core/pearnly_core/exports/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_export.py",
 ]
 
 [[flow]]

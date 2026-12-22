@@ -20,5 +20,5 @@ GUIDES = [
           "when": {"key": "view", "value": "position"}, "options": "pearnly_erp_portal.inventory.guide_card.product_options"},
      ],
      "draft": "pearnly_erp_portal.inventory.guide_inventory.draft", "confirm": "pearnly_erp_portal.inventory.guide_inventory.confirm",
-     "result": "pearnly_core.assistant.guide.form_result.result", "tool": "erp_stock_lookup", "expires": ["company"]},
+     "result": "pearnly_core.assistant.guide.export_files.result", "tool": "erp_stock_lookup", "expires": ["company"]},
 ]

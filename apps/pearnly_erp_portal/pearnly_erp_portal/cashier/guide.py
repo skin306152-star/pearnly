@@ -184,20 +184,20 @@ def confirm(ctx, values, draft, consent) -> dict:
 
 def _shifts_file(ctx, values) -> dict:
     """交班记录页先按日期筛、再「导出」那几行（`output.workbook(names)`，同一份取数与权限）；一个班次都没有不出文件。"""
-    from pearnly_core.assistant import files as chat_files
-    from pearnly_erp_portal.cashier import output, shifts
+    from pearnly_erp_portal.cashier import shifts
+    from pearnly_erp_portal.masters import company_export
 
     names = [row["name"] for row in shifts.list_shifts(date_from=values.get("date_from"), date_to=values.get("date_to"), limit=0)]
     if not names:
         return {"status": "held", "reason_text": _("No Data")}
-    built = output.workbook(names)
     before = getattr(frappe.local, "pearnly_assistant", None)
     frappe.local.pearnly_assistant = {**(before or {}), "session_id": str(ctx.get("session") or "")}
     try:
-        # 放进对话、取地址都要在这段对话里做（同收发存报表引导 `inventory.guide_card.confirm`）：取地址出了对话会被当成别人的文件拒掉
-        path = chat_files.add_to_conversation(built["filename"], built["content"],
-                                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        found = chat_files.resolve(path)
+        # 放进对话要在这段对话里做（同收发存报表引导）；行数多的同网页转后台（12-22）
+        made = company_export.deliver(ctx.get("company"), count="pearnly_erp_portal.cashier.output.export_size",
+                                      build="pearnly_erp_portal.cashier.output.workbook", args={"names": names},
+                                      filename=f"{_('Shift Records')}.xlsx",
+                                      content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     finally:
         frappe.local.pearnly_assistant = before
-    return {"status": "entered", "label": built["filename"], "files": [{"file": found, "name": built["filename"]}]}
+    return {**made, "label": f"{_('Shift Records')}.xlsx"}

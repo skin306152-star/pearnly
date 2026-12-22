@@ -25,5 +25,5 @@ GUIDES = [
           "when": {"key": "action", "value": "receipts"}},
      ],
      "draft": "pearnly_erp_portal.cashier.guide.draft", "confirm": "pearnly_erp_portal.cashier.guide.confirm",
-     "result": "pearnly_core.assistant.guide.form_result.result", "tool": "erp_cashier", "expires": ["company"]},
+     "result": "pearnly_core.assistant.guide.export_files.result", "tool": "erp_cashier", "expires": ["company"]},
 ]

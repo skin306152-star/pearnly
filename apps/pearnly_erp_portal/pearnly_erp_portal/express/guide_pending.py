@@ -13,6 +13,8 @@ import json
 import frappe
 from frappe import _
 
+from pearnly_core.assistant.guide import export_files
+
 LIMIT = 200
 DOCUMENTS = "documents"   # 单据维护那份声明的业务 id（同一组函数，清单来源不同）
 PREFIX = {"Purchase Document": "P", "ERP Sales Document": "S"}   # 同 `express.push.PURCHASE / SALES` 与单据源的 DOCUMENT_PREFIXES
@@ -278,22 +280,19 @@ def review(ctx, draft) -> dict:
 
 
 def _export(ctx, direction) -> dict:
-    """网页导出同一个工作簿（`purchasing.output.workbook` / `sales.output.workbook`，同一份筛选与权限）：这家公司这个月这个方向整张列表。"""
-    from pearnly_core.assistant import files as chat_files
+    """网页导出同一个工作簿（`purchasing.output.workbook` / `sales.output.workbook`，同一份筛选与权限）：这家公司这个月这个方向整张列表；行数多的同网页
+    转后台（12-22）。"""
+    from pearnly_erp_portal.masters import company_export
 
-    if direction == SALES:
-        from pearnly_erp_portal.sales import output
-    else:
-        from pearnly_erp_portal.purchasing import output
+    output = f"pearnly_erp_portal.{'sales' if direction == SALES else 'purchasing'}.output."
     filename = f"{'sales' if direction == SALES else 'purchase'}-{_period(ctx)}.xlsx"
     with _acting(ctx), _conversation(ctx):
         try:
-            content = output.workbook({"month": _period(ctx)})
-            path = chat_files.add_to_conversation(filename, content, XLSX)
+            return company_export.deliver(ctx.get("company"), count=output + "export_size", build=output + "workbook",
+                                          args={"params": {"month": _period(ctx)}}, filename=filename, content_type=XLSX)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
             return {"returned": {"direction": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
-        return {"status": "entered", "files": [{"file": chat_files.resolve(path), "name": filename}]}
 
 
 def _delete(ctx, direction, codes) -> dict:
@@ -462,6 +461,10 @@ def result(ctx, draft):
     done = ctx.get("done") or {}
     if not isinstance(done, dict):
         return None
+    if done.get(export_files.JOB):  # 导出转了后台的：还在做就等，没做成写原因，做好了照下面放文件
+        done = export_files.settled(ctx, done)
+        if done.get("files") is None:
+            return done
     if done.get("next"):
         return {**done, "status": "ready", "docnum": str(done.get("label") or "")}
     if done.get("files") is not None:

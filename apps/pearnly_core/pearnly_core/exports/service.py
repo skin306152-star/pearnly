@@ -59,7 +59,7 @@ def respond(filename, content, content_type=None):
     frappe.local.response.update(response)
 
 
-def _unpack(result, filename):
+def unpack(result, filename):
     if isinstance(result, dict):
         return result.get("filename") or filename, result.get("content")
     return filename, result
@@ -70,7 +70,7 @@ def deliver(*, count, build, args=None, filename="export.xlsx", content_type=Non
     args = dict(args or {})
     size = int(frappe.get_attr(count)(**args) or 0)
     if size <= sync_rows():
-        name, content = _unpack(frappe.get_attr(build)(**args), filename)
+        name, content = unpack(frappe.get_attr(build)(**args), filename)
         respond(name, content, content_type)
         return None
     return {"export_job": enqueue(count=count, build=build, args=args, filename=filename,
@@ -130,8 +130,8 @@ def run(job):
 
         language.settle(row.lang)  # 发起时的页面语言，不被 Frappe 第一次翻译按任务用户重设
     try:
-        filename, content = _unpack(frappe.get_attr(row.build_method)(**json.loads(row.arguments or "{}")),
-                                    row.filename)
+        filename, content = unpack(frappe.get_attr(row.build_method)(**json.loads(row.arguments or "{}")),
+                                   row.filename)
         if isinstance(content, str):
             content = content.encode("utf-8")
         if not isinstance(content, (bytes, bytearray)):
@@ -175,7 +175,8 @@ def status(job):
     return {"job": row.name, "status": row.status, "error": (row.error or "") if row.status == "failed" else ""}
 
 
-def download(job):
+def read(job) -> tuple:
+    """本人做好的那份：``(文件名, 内容, 类型)``；下载与引导卡放进对话同用。没做好、过期、权限被收回的拒。"""
     row = own(job)
     if row.status != "done" or not row.file_key:
         frappe.throw(_("Not permitted"), frappe.PermissionError)
@@ -186,7 +187,11 @@ def download(job):
             content = handle.read()
     except FileNotFoundError:
         frappe.throw(_("This file has expired. Export it again."), frappe.PermissionError)
-    respond(row.filename, content, row.content_type or None)
+    return row.filename, content, row.content_type or None
+
+
+def download(job):
+    respond(*read(job))
     frappe.local.pearnly_export_response = True
 
 
@@ -239,5 +244,5 @@ def encode_filename(response):
 
 
 __all__ = ["DEFAULT_SYNC_ROWS", "DOCTYPE", "DOWNLOAD_TYPES", "EVENT", "deliver", "download", "encode_filename", "enqueue",
-           "failure_text", "own",
-           "respond", "run", "status", "sweep", "sync_rows"]
+           "failure_text", "own", "read",
+           "respond", "run", "status", "sweep", "sync_rows", "unpack"]

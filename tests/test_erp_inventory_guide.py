@@ -110,7 +110,7 @@ def _export_file(**kwargs):
     return b"csv"
 
 
-_module("pearnly_erp_portal.inventory.api", stock_export_file=_export_file)
+_module("pearnly_erp_portal.inventory.api", stock_export_file=_export_file, stock_export_size=lambda **kwargs: FAKE.size())
 ROWS = [{"name": f"B{n}", "product": f"P{n}", "product_name": f"Item {n}", "internal_code": f"I{n}", "barcode": None,
          "warehouse": "WH1", "warehouse_name": "Main", "unit": "pc", "qty_on_hand": float(n), "company_qty": float(n),
          "min_stock": 0.0, "status": "ok", "cost_known": True, "unit_cost": None, "value": None} for n in range(1, 121)]
@@ -131,6 +131,11 @@ def _count(**query):
 _module("pearnly_erp_portal.inventory.stock", stock_overview=_overview, stock_count=_count)
 _module("pearnly_core.assistant.files", add_to_conversation=lambda name, content, mime: STATE["added"].append((name, mime)) or f"/mnt/session/uploads/F1/{name}",
         resolve=lambda path: path.split("/")[-2])
+
+import guide_export_fake as export_fake  # noqa: E402
+from guide_export_fake import BIG, FAKE  # noqa: E402
+
+export_fake.install()
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.inventory import cc_tools  # noqa: E402
@@ -157,6 +162,7 @@ class Base(unittest.TestCase):
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.inventory.cc_guide_inventory.GUIDES"]
         frappe.local.pearnly_assistant = {"session_id": SESSION}
         self.docs, self.clock = {}, [0]
+        FAKE.reset(self.docs)
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO-1", "ledger": "BOOK", "period": "2026-11",
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
@@ -216,6 +222,14 @@ class InventoryCard(Base):
         self.assertEqual(STATE["added"], [("stock.csv", "text/csv")])
         self.assertEqual((done["result"]["status"], done["result"]["files"]), ("entered", [{"file": "F1", "name": "stock.csv"}]))
         self.assertIn("CO-1", STATE["acting"])
+
+    def test_more_than_a_thousand_rows_go_to_the_background_like_the_page(self):
+        FAKE.rows = BIG
+        found = run.answer(run.start(SESSION, "inventory")["run"], {"warehouse": "WH2", "product": "P3"})
+        done = run.confirm(found["run"], found["version"])
+        self.assertEqual(STATE["exported"], [])
+        export_fake.goes_to_the_background(self, run, done, STATE["added"], "pearnly_erp_portal.inventory.api.stock_export_file", "CO-1")
+        self.assertEqual(STATE["exported"], [{"warehouse": "WH2", "product": "P3"}])
 
     def test_by_product_exports_the_totals_without_a_product(self):
         name = run.start(SESSION, "inventory")["run"]
