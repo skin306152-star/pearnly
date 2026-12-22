@@ -724,6 +724,15 @@ class RecognitionWaitTests(unittest.TestCase):
         # 各页都读完、在逐页重读（12-20 长文件）：报重读到第几页
         self._states(**{"B-UP": ("recognizing", 12, 12, True, 2, 5)})
         self.assertEqual(tools.recognition_wait({}, interim, None)["progress"], {"done": 2, "total": 5, "label": "checking_pages"})
+        # 余额不足停下的：当场交回并带原因，不一直续等
+        service = sys.modules["pearnly_cowork.ocr.execution.service"]
+        service.detail = lambda batch: {"state": "deferred", "last_code": "insufficient_balance", "page_count": 12, "pages_done": 0}
+        found = tools.recognition_wait({}, interim, None)
+        self.assertTrue(found["done"])
+        self.assertEqual(json.loads(found["text"])["results"][0]["reason"], "insufficient_balance")
+        self.assertNotIn("note", json.loads(found["text"]))
+        service.detail = lambda batch: {"state": "deferred", "last_code": "remote_dispatched", "page_count": 12, "pages_done": 3}
+        self.assertFalse(tools.recognition_wait({}, interim, None)["done"])
 
     def test_the_check_reports_real_pages_and_hands_back_the_same_result_when_done(self):
         interim = json.dumps({"results": [{"file": "file_abc", "batch": "B1"}, {"file": "file_two", "batch": "B2"}]})

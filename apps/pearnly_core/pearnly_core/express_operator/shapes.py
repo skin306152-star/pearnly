@@ -119,7 +119,8 @@ def work_state(record_status: str, work_status: str, code: str = "", pages=None)
     pages = pages if isinstance(pages, dict) else {}
     return upload_state(done=record_status in ("ready", "confirmed", "rejected"),
                         failed=record_status == "failed" or work_status in FAILED_WORK,
-                        reading=work_status == "running",
+                        # 读到一半被暂缓（限流、一时连不上）稍后接着读的也是在读：不倒回「排队中」、不丢已读的页数
+                        reading=work_status == "running" or _int(pages.get("pages_done")) > 0,
                         **{key: pages.get(key) or 0 for key in ("pages_done", "page_count", "checked", "to_check")},
                         code=code or (work_status if work_status in FAILED_WORK else ""))
 

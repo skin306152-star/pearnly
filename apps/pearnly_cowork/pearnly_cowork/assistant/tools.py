@@ -1669,11 +1669,16 @@ def _result(batch, names=None) -> dict:
         names = {} if names is None else names
         out["documents"] = [_document(name, names) for name in detail.get("history_records") or []]
         out["needs_review"] = bool(detail.get("requires_review"))
-    elif state in BROKEN:
+    elif state in BROKEN or _out_of_balance(detail):
         out["reason"] = detail.get("last_code") or state
     if state in FINISHED:
         out.update(_certificates(batch, state))
     return out
+
+
+def _out_of_balance(found) -> bool:
+    """余额不足停下的识别（充值后识别队列自己接着做）：对等着它的对话来说已有结论，不接着等（同 `recognition_finished`）。"""
+    return found.get("state") == "deferred" and (found.get("last_code") or found.get("reason")) == "insufficient_balance"
 
 
 def _certificates(batch, state) -> dict:
@@ -1781,7 +1786,7 @@ def recognize_attachments(tool_input) -> str:
         frappe.db.rollback()  # 识别在队列里另一进程做：每次重新读，看得到它刚提交的结果
         for item in waiting:
             item.update(_result(item["batch"], names))
-        waiting = [a for a in waiting if a.get("state") not in FINISHED + BROKEN]
+        waiting = [a for a in waiting if a.get("state") not in FINISHED + BROKEN and not _out_of_balance(a)]
         if not waiting or time.monotonic() >= deadline:
             break
         # 当场等的这段也报读到第几页（同挂起后的核对），状态行马上有「第 x / y 页」（11-10 线上压测 S1 / S5a）
@@ -1833,7 +1838,7 @@ def recognition_wait(tool_input, interim, final=None) -> dict | None:
             frappe.clear_messages()
             item.update(state="not_found")
             continue
-        if item.get("state") not in FINISHED + BROKEN:
+        if item.get("state") not in FINISHED + BROKEN and not _out_of_balance(item):
             waiting.append(item)
     progress = _reading(admitted)
     if waiting and not final:
