@@ -194,6 +194,7 @@ ID card scanned,สแกนบัตรแล้ว
 ID no.,เลขบัตร
 ID number,เลขบัตรประชาชน
 "Invalid amount. Type a number, e.g. 5000 or 5,000.50","จำนวนเงินไม่ถูกต้อง กรุณาพิมพ์เป็นตัวเลข เช่น 5000 หรือ 5,000.50"
+Invalid format. Please fill in all 3 fields {hint},รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 3 ช่อง {hint}
 Invalid format. Please fill in both fields {hint},รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 2 ช่อง {hint}
 Keep existing data,ใช้ข้อมูลเดิม
 Kept the data in DMS.,ใช้ข้อมูลใน DMS แล้ว
@@ -697,6 +698,7 @@ dms.card.qa.TXT_ASK_TERM,เงื่อนไขการขาย — กร�
 dms.card.qa.TXT_ATTACH_FAIL,แนบไฟล์บางรายการไม่สำเร็จ กรุณาแนบเพิ่มในระบบ DMS
 dms.card.qa.TXT_BAD_AMOUNT,"จำนวนเงินไม่ถูกต้อง กรุณาพิมพ์เป็นตัวเลข เช่น 5000 หรือ 5,000.50"
 dms.card.qa.TXT_BAD_PAYMENT_DETAIL,รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 2 ช่อง {hint}
+dms.card.qa.TXT_BAD_PAYMENT_DETAIL_3,รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 3 ช่อง {hint}
 dms.card.qa.TXT_CAR_NONE,ไม่พบรุ่นรถที่ตรงกัน กรุณาพิมพ์ใหม่อีกครั้ง
 dms.card.qa.TXT_CAR_PICK,เลือกรุ่นรถ (พบ {n} รายการ)
 dms.card.qa.TXT_CONFIRM_ABOVE,กรุณากด «ยืนยัน» หรือ «ยกเลิก» ในสรุปด้านบน

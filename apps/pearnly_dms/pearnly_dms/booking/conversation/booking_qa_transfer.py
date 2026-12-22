@@ -174,7 +174,8 @@ def _on_reference_text(
     manual = bool(key) and manual_bank(qa, key)
     detail = booking_payments.parse_payment_detail(channel, text, manual_bank=manual)
     if detail is None:
-        _send(line_user_id, qa_cards.bad_payment_detail(), reply_token)
+        fields = 3 if manual and channel in {"cheque", "cashier_cheque"} else 2
+        _send(line_user_id, qa_cards.bad_payment_detail(fields), reply_token)
         return
     extra = qa["pending_channel"].setdefault("extra", {})
     extra.update(detail)

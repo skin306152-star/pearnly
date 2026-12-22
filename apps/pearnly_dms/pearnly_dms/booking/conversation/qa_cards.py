@@ -100,6 +100,7 @@ _COMPOSED = {
     "TXT_ASK_CARD_REF": lambda: qat("TXT_ASK_CARD_REF"),
     "TXT_ASK_OTHER_REF": lambda: qat("TXT_ASK_OTHER_REF"),
     "TXT_BAD_PAYMENT_DETAIL": lambda: qat("TXT_BAD_PAYMENT_DETAIL", hint=_sep_hint()),
+    "TXT_BAD_PAYMENT_DETAIL_3": lambda: qat("TXT_BAD_PAYMENT_DETAIL_3", hint=_sep_hint()),
     "TXT_ADVISOR_BLOCK": lambda: qat("TXT_ADVISOR_BLOCK") + "\n" + _advisor_tail(),
     "TXT_ADVISOR_BLOCK_NO_USER": lambda: qat("TXT_ADVISOR_BLOCK_NO_USER") + "\n" + _advisor_tail(),
     "TXT_MASTER_UNAVAILABLE": lambda: _err_text("ERR_DMS_MASTER_UNAVAILABLE"),
@@ -311,8 +312,9 @@ def bad_amount() -> Dict[str, Any]:
     return _msg(qat("TXT_BAD_AMOUNT"))
 
 
-def bad_payment_detail() -> Dict[str, Any]:
-    return _msg(_c("TXT_BAD_PAYMENT_DETAIL"))
+def bad_payment_detail(fields: int = 2) -> Dict[str, Any]:
+    """``fields``：这一步要填几栏（支票 / 本票没有银行目录时多填银行名称，共三栏）。"""
+    return _msg(_c("TXT_BAD_PAYMENT_DETAIL_3" if fields == 3 else "TXT_BAD_PAYMENT_DETAIL"))
 
 
 def ask_pay_dst(company_banks: List[list], page: int = 0) -> Dict[str, Any]:

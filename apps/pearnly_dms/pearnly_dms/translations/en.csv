@@ -194,6 +194,7 @@ ID card scanned,ID card scanned
 ID no.,ID no.
 ID number,ID number
 "Invalid amount. Type a number, e.g. 5000 or 5,000.50","Invalid amount. Type a number, e.g. 5000 or 5,000.50"
+Invalid format. Please fill in all 3 fields {hint},Invalid format. Please fill in all 3 fields {hint}
 Invalid format. Please fill in both fields {hint},Invalid format. Please fill in both fields {hint}
 Keep existing data,Keep existing data
 Kept the data in DMS.,Kept the data in DMS.
@@ -697,6 +698,7 @@ dms.card.qa.TXT_ASK_TERM,Sales terms — choose below
 dms.card.qa.TXT_ATTACH_FAIL,Not all files were attached. Please add them in DMS.
 dms.card.qa.TXT_BAD_AMOUNT,"Invalid amount. Type a number, e.g. 5000 or 5,000.50"
 dms.card.qa.TXT_BAD_PAYMENT_DETAIL,Invalid format. Please fill in both fields {hint}
+dms.card.qa.TXT_BAD_PAYMENT_DETAIL_3,Invalid format. Please fill in all 3 fields {hint}
 dms.card.qa.TXT_CAR_NONE,No matching model. Please try typing again.
 dms.card.qa.TXT_CAR_PICK,Choose a car model ({n} found)
 dms.card.qa.TXT_CONFIRM_ABOVE,Tap Confirm or Discard on the summary above

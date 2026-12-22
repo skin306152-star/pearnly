@@ -264,6 +264,7 @@ Sales terms — choose below	销售条件 — 请在下方选择	เงื่อ
 Not all files were attached. Please add them in DMS.	部分附件上传失败，请在 DMS 中补充上传。	แนบไฟล์บางรายการไม่สำเร็จ กรุณาแนบเพิ่มในระบบ DMS	添付ファイルがすべて付いていません。DMS で追加してください。	dms.card.qa.TXT_ATTACH_FAIL
 Invalid amount. Type a number, e.g. 5000 or 5,000.50	金额不正确，请输入数字，例如 5000 或 5,000.50	จำนวนเงินไม่ถูกต้อง กรุณาพิมพ์เป็นตัวเลข เช่น 5000 หรือ 5,000.50	金額が正しくありません。数字で入力してください（例：5000 または 5,000.50）	dms.card.qa.TXT_BAD_AMOUNT
 Invalid format. Please fill in both fields {hint}	格式不正确，两栏均须填写 {hint}	รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 2 ช่อง {hint}	形式が正しくありません。2 つとも入力してください {hint}	dms.card.qa.TXT_BAD_PAYMENT_DETAIL
+Invalid format. Please fill in all 3 fields {hint}	格式不正确，三栏均须填写 {hint}	รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 3 ช่อง {hint}	形式が正しくありません。3 つすべて入力してください {hint}	dms.card.qa.TXT_BAD_PAYMENT_DETAIL_3
 No matching model. Please try typing again.	未找到匹配的车型，请重新输入。	ไม่พบรุ่นรถที่ตรงกัน กรุณาพิมพ์ใหม่อีกครั้ง	該当する車種が見つかりません。もう一度入力してください。	dms.card.qa.TXT_CAR_NONE
 Choose a car model ({n} found)	选择车型（共 {n} 项）	เลือกรุ่นรถ (พบ {n} รายการ)	車種を選択（{n} 件）	dms.card.qa.TXT_CAR_PICK
 Tap Confirm or Discard on the summary above	请在上方汇总中点击「确认」或「放弃」	กรุณากด «ยืนยัน» หรือ «ยกเลิก» ในสรุปด้านบน	上の概要で「確定」または「破棄」を押してください	dms.card.qa.TXT_CONFIRM_ABOVE

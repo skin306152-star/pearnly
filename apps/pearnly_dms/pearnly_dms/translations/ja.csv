@@ -194,6 +194,7 @@ ID card scanned,身分証をスキャンしました
 ID no.,身分証番号
 ID number,身分証番号
 "Invalid amount. Type a number, e.g. 5000 or 5,000.50","金額が正しくありません。数字で入力してください（例：5000 または 5,000.50）"
+Invalid format. Please fill in all 3 fields {hint},形式が正しくありません。3 つすべて入力してください {hint}
 Invalid format. Please fill in both fields {hint},形式が正しくありません。2 つとも入力してください {hint}
 Keep existing data,既存データを使う
 Kept the data in DMS.,DMS のデータを使用しました。
@@ -697,6 +698,7 @@ dms.card.qa.TXT_ASK_TERM,販売条件 — 下から選択
 dms.card.qa.TXT_ATTACH_FAIL,添付ファイルがすべて付いていません。DMS で追加してください。
 dms.card.qa.TXT_BAD_AMOUNT,"金額が正しくありません。数字で入力してください（例：5000 または 5,000.50）"
 dms.card.qa.TXT_BAD_PAYMENT_DETAIL,形式が正しくありません。2 つとも入力してください {hint}
+dms.card.qa.TXT_BAD_PAYMENT_DETAIL_3,形式が正しくありません。3 つすべて入力してください {hint}
 dms.card.qa.TXT_CAR_NONE,該当する車種が見つかりません。もう一度入力してください。
 dms.card.qa.TXT_CAR_PICK,車種を選択（{n} 件）
 dms.card.qa.TXT_CONFIRM_ABOVE,上の概要で「確定」または「破棄」を押してください
