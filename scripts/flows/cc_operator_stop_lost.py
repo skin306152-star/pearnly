@@ -4,6 +4,7 @@
 - 页面：这张还在等原来那台电脑，点停止；写账件不撤、转成结果不明（人工），仍钉在原电脑，电脑来领单也领不到它。
 - 站点级：点停止后「继续」，还是这一件钉回原电脑去核，不另交；再停止照样转结果不明、单张重试还是这一件；
   停止后原来那台电脑的迟到回执照收，单据照实记单号，前后只有一件写账。
+- 同一任务另一张也钉在那台、领走过，但电脑回的是「Express 开着、没写进去」又排着：点停止当场撤掉，不当成可能已写。
 
 准备与清理借 ``cc_operator_round``（同一套真采购单与账套资料）。只用 new 数据集。
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 import cc_operator_round as base
 from cc_lib import JS
 
-TITLE = "代录电脑领走后没回执（可能已录进）时点停止再继续：不撤、不另交，只有一张"
+TITLE = "代录电脑领走后没回执（可能已录进）时点停止再继续：不撤、不另交，只有一张；没写进去又排着的照撤"
 USER = base.USER
 
 
@@ -30,15 +31,16 @@ job = frappe.db.get_value(push.PURCHASE, name, "ledger_job")
 frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": jobs.LOST, "attempt": 1, "fence": 1, "route_device": device,
                     "meta_json": None, "lease_device": None, "lease_expires_at": None, "writing_key": None}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
+busy = {params["docs"][1]!r}  # 先不参加（记成已跳过），站点级那一步才排上、再停
 task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r})
-task.documents = [r for r in task.documents if r.doc_id == "P:" + name]
+task.documents = [r for r in task.documents if r.doc_id in ("P:" + name, "P:" + busy)]
 for row in task.documents:
-    row.update({{"state": "queued", "done_at": None, "reason": ""}})
+    row.update({{"state": "queued", "done_at": None, "reason": ""}} if row.doc_id == "P:" + name else {{"state": "skipped", "reason": ""}})
 task.status, task.finished_at = "queued", None
 task.flags.ignore_permissions = True
 task.save()
 frappe.db.commit()
-print(json.dumps({{"lost_job": job, "lost_doc": name, "lost_device": device, "lost_reason": jobs.LOST}}))
+print(json.dumps({{"lost_job": job, "lost_doc": name, "lost_device": device, "lost_reason": jobs.LOST, "busy_doc": busy}}))
 """)}
 
 
@@ -75,7 +77,7 @@ def look():
     return {{"jobs": [dict(r) for r in frappe.get_all("Pearnly CC Job", filters={{"source_name": name}}, order_by="creation asc",
                                                     fields=["name", "status", "reason", "route_device"])],
              "doc": dict(frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_job", "ledger_docnum"], as_dict=True)),
-             "row": [(r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, task).documents]}}
+             "row": [(r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, task).documents if r.doc_id == "P:" + name]}}
 stopped = look()
 doc = frappe.get_doc(tasks.DOCTYPE, task, for_update=True)
 handed, skipped = tasks.rehand(doc, ["P:" + name])
@@ -89,9 +91,27 @@ tasks.push_control(task, tasks.STOP, [])
 # 停着的时候，原来那台电脑的迟到回执到了：已录进，回单号
 frappe.db.set_value("Pearnly CC Job", {params["lost_job"]!r}, {{"status": "success", "reason": "", "docnum": "RR-FLOW-1"}}, update_modified=False)
 jobs.products.job_changed(jobs.find_by_name({params["lost_job"]!r}))
+# 另一张：钉在同一台、领走过，电脑回「账套在 Express 里开着」后排着歇一会儿（`acknowledge` 的样子；代录归发起人那台时仍钉着）
+busy = {params["busy_doc"]!r}
+busy_job = frappe.db.get_value(push.PURCHASE, busy, "ledger_job")
+frappe.db.set_value("Pearnly CC Job", busy_job, {{"status": "queued", "reason": "ACCOUNT_BUSY_LOCKED", "attempt": 0, "fence": 1,
+                    "route_device": {params["lost_device"]!r}, "last_device": {params["lost_device"]!r}, "meta_json": None, "lease_device": None,
+                    "writing_key": None, "cancel_requested": "", "lease_expires_at": frappe.utils.add_to_date(None, minutes=30, as_datetime=True)}},
+                    update_modified=False)
+frappe.db.set_value(push.PURCHASE, busy, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
+doc = frappe.get_doc(tasks.DOCTYPE, task)
+next(r for r in doc.documents if r.doc_id == "P:" + busy).update({{"state": "queued", "done_at": None, "reason": ""}})
+doc.status, doc.finished_at, doc.flags.ignore_permissions = "queued", None, True
+doc.save()
+frappe.db.commit()
+tasks.push_control(task, tasks.STOP, [])
+frappe.db.commit()
+busy = {{"job": frappe.db.get_value("Pearnly CC Job", busy_job, "status"),
+         "doc": frappe.db.get_value(push.PURCHASE, busy, ["ledger_state", "ledger_job", "ledger_reason"]),
+         "row": [(r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, task).documents if r.doc_id == "P:" + busy]}}
 frappe.set_user("Administrator")
 push.poll()
-print(json.dumps({{"stopped": stopped, "again": again, "retried": retried, "stopped_again": stopped_again, "done": look()}}, default=str))
+print(json.dumps({{"stopped": stopped, "busy": busy, "again": again, "retried": retried, "stopped_again": stopped_again, "done": look()}}, default=str))
 """)
     job = params["lost_job"]
     before = {r["name"] for r in (seen["stopped"]["jobs"])}
@@ -104,6 +124,8 @@ print(json.dumps({{"stopped": stopped, "again": again, "retried": retried, "stop
     return [
         {"case": "停止后这一件不撤、也不再派：结果不明，仍钉在原来那台", "seen": seen["stopped"],
          "ok": same(seen["stopped"], "manual") and lost.get("reason") == params["lost_reason"] and lost.get("route_device") == params["lost_device"] and seen["stopped"]["doc"]["ledger_job"] == job},
+        {"case": "钉着、领走过、因 Express 开着退回排队的那张：停止撤得掉", "seen": seen["busy"],
+         "ok": seen["busy"] == {"job": "cancelled", "doc": ["held", None, "[OPERATOR_STOPPED]"], "row": [["not_done", "[OPERATOR_STOPPED]"]]}},
         {"case": "继续：还是这一件，钉回原电脑，不另交", "seen": seen["again"],
          "ok": same(seen["again"], "queued") and seen["again"]["handed"] == ["queued"]},
         {"case": "单张重试：还是这一件，钉回原电脑", "seen": seen["retried"],

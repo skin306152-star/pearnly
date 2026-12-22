@@ -695,7 +695,7 @@ covers = [
 
 [[flow]]
 id = "cc.operator.stop-lost"
-title = "代录电脑领走后没回执（可能已录进）时点停止再继续：不撤、不另交，只有一张（12-22）"
+title = "代录电脑领走后没回执（可能已录进）时点停止再继续：不撤、不另交，只有一张；没写进去又排着的照撤（12-22）"
 module = "scripts/flows/cc_operator_stop_lost.py"
 start = "/assistant?c={session}"
 user = "admin"
