@@ -87,7 +87,7 @@ CAPABILITY_FEATURES = {
 }
 
 # 只有管理员能用的能力（不经功能角色发放）。
-ADMIN_CAPABILITIES = ("team.manage",)
+ADMIN_CAPABILITIES = ("team.manage", "departments.manage")
 
 
 # LINE（本租户官方号）：团队管理里**逐人勾选**才开通（用户 2026-09-25），不再随业务岗位自动给；
