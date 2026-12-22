@@ -465,6 +465,8 @@ Issue bind code,生成绑定码
 Issuer,签发方
 Item / Description,品名/说明
 Item / description,品名 / 说明
+Item VAT setting differs from the invoice,物料税务设置与票面不符
+Item has no unit,物料没有单位
 Item not in Express,Express 中没有此物料
 "JPG, PNG or PDF, up to 10 MB",JPG、PNG 或 PDF，最大 10 MB
 "Kept as evidence, not a business field",仅作留证，非业务字段
@@ -1757,6 +1759,7 @@ operator.report.reason.duplicate_ref,对方单号重复
 operator.report.reason.express_restarted,Express 已重新打开
 operator.report.reason.interrupted,Express 被人操作过
 operator.report.reason.item_missing,Express 中没有此物料
+operator.report.reason.item_tax_mismatch,物料税务设置与票面不符
 operator.report.reason.left_open,Express 里有一张未保存的单开着
 operator.report.reason.license,Express 授权名额已满
 operator.report.reason.login_failed,Express 登录失败
@@ -1779,6 +1782,7 @@ operator.report.reason.record_locked,数据正被他人使用
 operator.report.reason.result_unknown,结果不明
 operator.report.reason.screen_locked,电脑已锁屏
 operator.report.reason.tax_setting_mismatch,对方税务设置与票面不符
+operator.report.reason.unit_missing,物料没有单位
 operator.report.reason.unknown,需要处理
 operator.report.reason.unknown_screen,无法识别的 Express 画面
 operator.report.reason.unsupported,此类单据暂不支持

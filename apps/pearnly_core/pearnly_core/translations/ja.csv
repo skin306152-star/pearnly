@@ -465,6 +465,8 @@ Issue bind code,連携コードを発行
 Issuer,発行者
 Item / Description,品名・説明
 Item / description,品名・摘要
+Item VAT setting differs from the invoice,品目の税設定が請求書と一致しません
+Item has no unit,品目に単位がありません
 Item not in Express,Express に品目がありません
 "JPG, PNG or PDF, up to 10 MB",JPG・PNG・PDF、10 MB まで
 "Kept as evidence, not a business field",証跡用で業務フィールドではありません
@@ -1757,6 +1759,7 @@ operator.report.reason.duplicate_ref,取引先の番号が重複しています
 operator.report.reason.express_restarted,Express を再度開きました
 operator.report.reason.interrupted,入力中に Express が操作されました
 operator.report.reason.item_missing,Express に品目がありません
+operator.report.reason.item_tax_mismatch,品目の税設定が請求書と一致しません
 operator.report.reason.left_open,Express に未保存の伝票が開いたままです
 operator.report.reason.license,Express のライセンス数の上限です
 operator.report.reason.login_failed,Express のログインに失敗しました
@@ -1779,6 +1782,7 @@ operator.report.reason.record_locked,データは他のユーザーが使用中�
 operator.report.reason.result_unknown,結果不明
 operator.report.reason.screen_locked,パソコンはロック中です
 operator.report.reason.tax_setting_mismatch,取引先の税設定が請求書と異なります
+operator.report.reason.unit_missing,品目に単位がありません
 operator.report.reason.unknown,対応が必要
 operator.report.reason.unknown_screen,認識できない Express 画面
 operator.report.reason.unsupported,この種類の伝票はまだ対応していません

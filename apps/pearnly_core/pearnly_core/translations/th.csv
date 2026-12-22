@@ -465,6 +465,8 @@ Issue bind code,สร้างรหัสผูก
 Issuer,ผู้ออก
 Item / Description,ชื่อสินค้า/คำอธิบาย
 Item / description,ชื่อสินค้า / คำอธิบาย
+Item VAT setting differs from the invoice,การตั้งค่าภาษีของสินค้าไม่ตรงกับใบกำกับ
+Item has no unit,สินค้าไม่มีหน่วยนับ
 Item not in Express,ไม่มีสินค้านี้ใน Express
 "JPG, PNG or PDF, up to 10 MB","JPG, PNG หรือ PDF ขนาดไม่เกิน 10 MB"
 "Kept as evidence, not a business field",ใช้เป็นหลักฐานเท่านั้น ไม่ใช่ฟิลด์ธุรกิจ
@@ -1757,6 +1759,7 @@ operator.report.reason.duplicate_ref,เลขที่อ้างอิงซ�
 operator.report.reason.express_restarted,เปิด Express ใหม่แล้ว
 operator.report.reason.interrupted,มีการใช้งาน Express ระหว่างบันทึก
 operator.report.reason.item_missing,ไม่มีสินค้านี้ใน Express
+operator.report.reason.item_tax_mismatch,การตั้งค่าภาษีของสินค้าไม่ตรงกับใบกำกับ
 operator.report.reason.left_open,มีเอกสารที่ยังไม่บันทึกเปิดค้างใน Express
 operator.report.reason.license,สิทธิ์ใช้งาน Express เต็ม
 operator.report.reason.login_failed,เข้าสู่ระบบ Express ไม่สำเร็จ
@@ -1779,6 +1782,7 @@ operator.report.reason.record_locked,ข้อมูลมีผู้อื่�
 operator.report.reason.result_unknown,ไม่ทราบผล
 operator.report.reason.screen_locked,คอมพิวเตอร์ล็อกหน้าจอ
 operator.report.reason.tax_setting_mismatch,การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ
+operator.report.reason.unit_missing,สินค้าไม่มีหน่วยนับ
 operator.report.reason.unknown,ต้องดำเนินการ
 operator.report.reason.unknown_screen,ไม่รู้จักหน้าจอ Express
 operator.report.reason.unsupported,ยังไม่รองรับเอกสารประเภทนี้

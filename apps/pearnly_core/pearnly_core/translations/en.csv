@@ -464,6 +464,8 @@ Issue bind code,Issue bind code
 Issuer,Issuer
 Item / Description,Item / Description
 Item / description,Item / description
+Item VAT setting differs from the invoice,Item VAT setting differs from the invoice
+Item has no unit,Item has no unit
 Item not in Express,Item not in Express
 "JPG, PNG or PDF, up to 10 MB","JPG, PNG or PDF, up to 10 MB"
 "Kept as evidence, not a business field","Kept as evidence, not a business field"
@@ -1755,6 +1757,7 @@ operator.report.reason.duplicate_ref,Duplicate party reference
 operator.report.reason.express_restarted,Express reopened
 operator.report.reason.interrupted,Express was used during entry
 operator.report.reason.item_missing,Item not in Express
+operator.report.reason.item_tax_mismatch,Item VAT setting differs from the invoice
 operator.report.reason.left_open,Unsaved document open in Express
 operator.report.reason.license,Express license limit reached
 operator.report.reason.login_failed,Express sign-in failed
@@ -1777,6 +1780,7 @@ operator.report.reason.record_locked,Data in use by another user
 operator.report.reason.result_unknown,Result unknown
 operator.report.reason.screen_locked,Computer locked
 operator.report.reason.tax_setting_mismatch,Party VAT setting differs from the invoice
+operator.report.reason.unit_missing,Item has no unit
 operator.report.reason.unknown,Needs handling
 operator.report.reason.unknown_screen,Unrecognized Express screen
 operator.report.reason.unsupported,Document type not supported yet

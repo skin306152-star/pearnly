@@ -32,7 +32,7 @@ ACCRUAL, CASH_BASIS = "เกณฑ์สิทธิ", "เกณฑ์เง�
 
 EXPRESS_DIALOGS: List[Dict[str, Any]] = [
     # 明细行的单位对不上：框不自动点（引擎在录明细时自己处理，`engine.close_unit_dialog`）；开始前由「单位」那一题定
-    {"name": "unit", "cls": CHOICE, "match": "หน่วยนับ", "auto": False, "ask": "unit", "answer": None, "verified": True},
+    {"name": "unit", "cls": CHOICE, "match": "หน่วยนับ", "auto": False, "close": "ยกเลิก", "ask": "unit", "answer": None, "verified": True},
     {"name": "picker", "cls": BLOCK, "match": "ค้นหา", "auto": True, "outcome": "blocked", "reason": "master_missing",
      "close": "ยกเลิก", "verified": True},
     {"name": "duplicate_ref", "cls": NOTICE, "match": "\\b1029\\b", "auto": True, "button": "ตกลง", "reason": "duplicate_ref",
@@ -80,7 +80,7 @@ MRERP_DIALOGS: List[Dict[str, Any]] = [
 DIALOGS: Dict[str, List[Dict[str, Any]]] = {EXPRESS: EXPRESS_DIALOGS, MRERP: MRERP_DIALOGS}
 # 配方回的原因不是代录原因码本身、由引擎再拆的：登记它拆成哪几个
 REASON_ALIASES = {"master_missing": ("party_missing", "item_missing", "warehouse_missing", "department_missing",
-                                      "unknown_screen")}
+                                      "unit_missing", "unknown_screen")}
 # 业务选择框里「开始前问了、但运行时不会按答案点」的（账本, 名字）：存量，只许减少（接上一个删一个）
 NOT_WIRED = frozenset({(EXPRESS, "unit")})
 
