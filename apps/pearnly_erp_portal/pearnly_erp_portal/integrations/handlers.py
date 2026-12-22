@@ -118,6 +118,23 @@ def _tutorial(user_id, bound, data, reply_token):
         _menu_reply(user_id, bound, reply_token, _("Tap the menu to start"))
         return
     line_out.reply(reply_token, messages, question=False)
+    tutorials.remember_shown(user_id, tutorials.chosen_cell(data))  # 接着打的序号认这张列表（:func:`_manual_number`）
+
+
+def _manual_number(user_id, bound, shown, text, reply_token) -> bool:
+    """刚出的是手册列表、打了序号：视频回那一条的名称与链接，功能 = 点那个功能（用户 12-22：三个产品打序号同一套，共用 `tutorials`）。
+    序号不在列表里不认，照旧往下走。"""
+    if not text.isdigit():
+        return False
+    action = tutorials.by_number(line_chat_menu.tutorial(tutorials.open_data(shown)), text)
+    if not action:
+        return False
+    if action.get("uri"):
+        line_out.reply(reply_token, [tutorials.link_message(action)])
+        tutorials.remember_shown(user_id, shown)
+    else:
+        _tutorial(user_id, bound, action["data"], reply_token)
+    return True
 
 
 def _save_card(name, reply_token, act=None):
@@ -231,6 +248,7 @@ def _handle(event: dict) -> bool:
     reply_token = event.get("replyToken") or ""
     if not user_id:
         return False
+    shown = tutorials.take_shown(user_id)  # 上一件事是看手册：打的序号认那张列表；这一件不是打序号就作罢
 
     if etype == "follow":
         line_out.reply(reply_token, [{"type": "text", "text": _("Send the code from the ERP page to bind")}])
@@ -296,7 +314,10 @@ def _handle(event: dict) -> bool:
         return True  # 正在答出卡前的写前判定题：打的字是编号、名称或编码（菜单词、「ซื้อ / ขาย」不在这里认）
     if _as(bound, line_flow.search, user_id, bound, text, reply_token):
         return True  # 正停在选公司 / 供应商 / 客户 / 仓库：打的字是名称或编号
-    picked = None if line_flow.choosing(line_flow.choices(user_id)) else line_chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
+    choosing = line_flow.choosing(line_flow.choices(user_id))
+    if shown is not None and not choosing and _manual_number(user_id, bound, shown, text, reply_token):
+        return True
+    picked = None if choosing else line_chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
         # 打卡片上的编号（= 富菜单格子位置）或某一格的字（标题、旧叫法，用户 12-01）：同点那一格。开网页的项回只有这一行的卡
         name, action = picked

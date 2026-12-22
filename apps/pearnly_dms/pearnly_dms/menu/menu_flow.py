@@ -130,8 +130,14 @@ def handle_choice(
     if (sess or {}).get("state") != "menu":
         return False
     shown = ((sess or {}).get("payload") or {}).get("manual")
-    if shown and manual.open_number(reply_token, stripped, "" if shown == _ALL_VIDEOS else shown):
-        return True  # 刚出的是使用手册那张编号列表：序号认视频，不认主菜单（12-22 真机）
+    chosen = manual.by_number(stripped, "" if shown == _ALL_VIDEOS else shown) if shown else None
+    if chosen:
+        # 刚出的是使用手册那张编号列表：序号认视频，不认主菜单（12-22 真机）；视频太多先选功能那一步，打序号 = 点那个功能
+        if chosen.get("uri"):
+            manual.reply_link(reply_token, chosen)
+        else:
+            _open_manual(binding, line_user_id, reply_token, sess, chosen["item"])
+        return True
     if stripped not in _MENU_CHOICES:
         return False
     action = _MENU_CHOICES[stripped]

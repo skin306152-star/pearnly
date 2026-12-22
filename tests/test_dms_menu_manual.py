@@ -289,6 +289,17 @@ class MenuFlowTests(Isolated):
             self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "t4", self.store.session, "2"))
         chosen.assert_called_once()
 
+    def test_a_number_opens_the_feature_when_the_videos_do_not_fit_one_message(self):
+        self.store.session = {"state": "menu", "payload": {}}
+        many = catalog(("customer", [(f"c{n}", f"https://youtu.be/c{n}") for n in range(8)]),
+                       ("booking", [(f"b{n}", f"https://youtu.be/b{n}") for n in range(8)]))
+        with self.tutorials(many):
+            self.menu.handle_choice({"user_id": "u"}, "U1", "t1", self.store.session, "6")
+            self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "t2", self.store.session, "2"))
+            self.assertEqual(self.store.session["payload"]["manual"], "booking")
+            self.menu.handle_choice({"user_id": "u"}, "U1", "t3", self.store.session, "3")
+        self.assertEqual(self.replies[-1][1][0]["text"], "3 th b2\nhttps://youtu.be/b2")
+
 
 class PostbackRoutingTests(Isolated):
     def test_manual_postbacks_reach_the_menu_layer(self):

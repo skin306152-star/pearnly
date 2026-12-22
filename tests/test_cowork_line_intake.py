@@ -445,7 +445,11 @@ class LineFlowTest(unittest.TestCase):
 class LineHandlerTest(unittest.TestCase):
     def setUp(self):
         self.replies = []
+        kept = {}  # 缓存替身（「刚出的是手册列表」那一笔，12-22）
+        cache = mock.Mock(**{"get_value.side_effect": kept.get, "delete_value.side_effect": lambda key: kept.pop(key, None),
+                             "set_value.side_effect": lambda key, value, expires_in_sec=None: kept.__setitem__(key, value)})
         for patch in [
+            mock.patch.object(handlers.frappe, "cache", cache, create=True),
             mock.patch.object(handlers, "_", side_effect=lambda text, *a, **k: text),
             mock.patch.object(handlers, "_reply", side_effect=lambda token, text: self.replies.append(text)),
             # 菜单卡（12-01）整条消息经 line.reply：记成消息本身
@@ -587,6 +591,25 @@ class LineHandlerTest(unittest.TestCase):
             topics, = self.tap("a=tut&c=bank")
             again.assert_not_called()
         self.assertEqual(topics["quickReply"]["items"][0]["action"]["uri"], "https://youtu.be/b")
+
+    def test_a_number_typed_after_the_manual_means_the_feature_then_the_video(self):
+        """用户 12-22：手册里打序号三个产品同一套（ERP、DMS 同）；再出菜单卡后序号又是菜单的。"""
+        from pearnly_core.line_ui import tutorials
+
+        self.menu_ready("intake+stocktake")
+        self.enterContext(mock.patch.object(handlers.menu, "MANUAL_SHOWN", True))
+        topic = {"code": "a", "title": {lang: "t" for lang in tutorials.LANGS}, "youtube": "https://youtu.be/a"}
+        cat = {"version": 1, "categories": [{"cell": "stocktake", "topics": [topic]}]}
+        with mock.patch.object(tutorials, "load", return_value=cat), mock.patch.object(handlers.flow, "start") as start:
+            self.tap("a=tut")
+            self.replies.clear()
+            self.assertEqual(self.say("1")["text"], "Choose a topic to play its video\n1 t")
+            self.replies.clear()
+            self.assertEqual(self.say("1"), {"type": "text", "text": "1 t\nhttps://youtu.be/a"})
+            start.assert_not_called()
+            self.say("เมนู")
+            self.say("1")
+        start.assert_called_once()
 
     def test_the_user_manual_without_videos_replies_the_menu_card(self):
         from pearnly_core.line_ui import tutorials

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 from typing import Callable, Dict, Optional
+from urllib.parse import parse_qs
 
 from pearnly_dms import i18n
 from pearnly_dms.line import cards
@@ -74,22 +75,23 @@ def messages(catalog, cell: str = "") -> Optional[list]:
         grouped=GROUPED)
 
 
-def open_number(reply_token: str, number: str, cell: str = "") -> bool:
-    """手册列表出来后打了序号：回那一条的名称与 YouTube 链接（按钮能直接打开，打字只能给链接）。序号不在列表里回 False。"""
+def by_number(number: str, cell: str = "") -> Optional[dict]:
+    """手册列表出来后打了序号：那一条的按钮动作（共用 `tutorials.by_number`，三个产品同一套）；不在列表里 → ``None``。"""
     from pearnly_core.line_ui import tutorials
 
     if not (number.isascii() and number.isdigit()):
-        return False
+        return None
     catalog = tutorials.load("dms", builtin=builtin())
-    listed = ((messages(catalog, cell) or messages(catalog, "")) or [{}])[0]
-    lines = str(listed.get("text") or "").split("\n")[1:]
-    buttons = (listed.get("quickReply") or {}).get("items") or []
-    index = int(number) - 1
-    url = buttons[index]["action"].get("uri") if 0 <= index < min(len(buttons), len(lines)) else ""
-    if not url:
-        return False
-    out.reply(reply_token, {"type": "text", "text": lines[index] + "\n" + url})
-    return True
+    found = tutorials.by_number(messages(catalog, cell) or messages(catalog, ""), number)
+    if found and "data" in found:  # 选功能那一步（视频超过一条消息放得下时才有）：点的是哪个分类
+        found["item"] = (parse_qs(found["data"]).get("item") or [""])[0]
+    return found
+
+
+def reply_link(reply_token: str, action: dict) -> None:
+    from pearnly_core.line_ui import tutorials
+
+    out.reply(reply_token, tutorials.link_message(action))
 
 
 def open_manual(reply_token: str, menu: Callable[[], dict], cell: str = "") -> None:

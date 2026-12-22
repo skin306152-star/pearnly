@@ -149,6 +149,17 @@ class Answer(unittest.TestCase):
         grouped, = tutorials.answer(cat, CELLS, lang="en", words=WORDS)          # 默认分功能（ERP、Cowork）
         self.assertEqual([a["data"] for a in buttons(grouped)], ["a=tut&c=purchase", "a=tut&c=collection"])
 
+    def test_a_typed_number_is_the_nth_line_of_the_list(self):
+        """三个产品打序号同一套（用户 12-22）：视频回名称 + 链接，选功能那一步回那个功能的 postback；不是序号、超出列表不认。"""
+        cat = catalog(("purchase", [topic("p")]), ("collection", [topic("cc"), topic("web")]))
+        videos = answer("collection", cat, lang="zh")
+        self.assertEqual(tutorials.link_message(tutorials.by_number(videos, " 2 ")),
+                         {"type": "text", "text": "2 中 web\nhttps://youtu.be/web"})
+        self.assertEqual(tutorials.by_number(answer("", cat), "2")["data"], "a=tut&c=collection")
+        for typed in ("0", "3", "๑", "-1", "", "web"):
+            self.assertIsNone(tutorials.by_number(videos, typed), typed)
+        self.assertIsNone(tutorials.by_number(None, "1"))
+
     def test_more_than_thirteen_videos_in_one_feature_cannot_be_uploaded(self):
         """LINE 一条消息最多 13 个快捷按钮：一个功能下可看的超过 13 条，校验不过（上传脚本拦），不会有视频悄悄不显示；
         没地址的不算。"""

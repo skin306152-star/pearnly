@@ -62,6 +62,23 @@ def _tutorial(user_id, bound, data, reply_token):
     pending = line._collects(to=user_id)
     if pending is not None:
         pending["own_buttons"] = True  # `ask.reattach`：手册的按钮（含只打开 YouTube 的）留在最后一条，这次不重带题
+    tutorials.remember_shown(user_id, tutorials.chosen_cell(data))  # 接着打的序号认这张列表（:func:`_manual_number`）
+
+
+def _manual_number(user_id, bound, shown, text, reply_token) -> bool:
+    """刚出的是手册列表、打了序号：视频回那一条的名称与链接，功能 = 点那个功能（用户 12-22：三个产品打序号同一套，共用 `tutorials`）。
+    序号不在列表里不认，照旧往下走。"""
+    if not text.isdigit():
+        return False
+    action = tutorials.by_number(chat_menu.tutorial(tutorials.open_data(shown)), text)
+    if not action:
+        return False
+    if action.get("uri"):
+        line.reply(reply_token, [tutorials.link_message(action)])
+        tutorials.remember_shown(user_id, shown)
+    else:
+        _tutorial(user_id, bound, action["data"], reply_token)
+    return True
 
 
 def handle(event: dict) -> bool:
@@ -180,6 +197,7 @@ def _document(user_id, bound, message, reply_token):
 def _handle(event: dict, user_id: str) -> bool:
     etype = event.get("type")
     reply_token = event.get("replyToken") or ""
+    shown = tutorials.take_shown(user_id)  # 上一件事是看手册：打的序号认那张列表；这一件不是打序号就作罢
     if etype == "follow":
         _reply(reply_token, _("Send the code from the Cowork page to bind"))
         return True
@@ -228,7 +246,10 @@ def _handle(event: dict, user_id: str) -> bool:
     if not text:
         _reply(reply_token, _("Tap the menu to start"))  # 贴图、位置等：照旧一句（同 ERP 不对这些回卡）
         return True
-    picked = None if flow.choosing(flow.choices(user_id)) else chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
+    choosing = flow.choosing(flow.choices(user_id))
+    if shown is not None and not choosing and _manual_number(user_id, bound, shown, text, reply_token):
+        return True
+    picked = None if choosing else chat_menu.chosen(bound, text)  # 上传前的选择没做完：打的数字是给那一步的，不当卡片编号
     if picked:
         # 打卡片上的编号（= 富菜单格子位置）或某一格的字（标题、旧叫法，用户 12-01）：同点那一格。开网页的项回只有这一行的卡
         name, action = picked

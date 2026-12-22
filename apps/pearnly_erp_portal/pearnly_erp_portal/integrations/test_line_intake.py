@@ -21,6 +21,10 @@ def _same(text, *args, **kwargs):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        kept = {}  # 缓存替身（「刚出的是手册列表」那一笔，12-22）
+        self.enterContext(patch.object(frappe, "cache", Mock(**{"get_value.side_effect": kept.get,
+            "set_value.side_effect": lambda key, value, expires_in_sec=None: kept.__setitem__(key, value),
+            "delete_value.side_effect": lambda key: kept.pop(key, None)}), create=True))
         self.replies = []
         self.sessions = {}
         self.roles = {"buyer": {"purchase.write", "integration.read"}}
@@ -2153,6 +2157,37 @@ class MenuCard(Base):
             again, = self.say("6")                                                 # 打「6」= 点第 6 格
             self.assertEqual(again, features)
         self.assertEqual(self.sessions, {})
+
+    def test_a_number_typed_after_the_manual_means_the_feature_then_the_video(self):
+        """用户 12-22：手册里打序号三个产品同一套——选功能打 1 = 点第 1 个功能，选视频打 2 回第 2 条的名称和链接；
+        再出菜单卡、做别的事以后，序号又是菜单的。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write", "sales.write"}
+        with self.catalog(self.topic("cc", "https://youtu.be/cc"), self.topic("line", "https://youtu.be/ln")), \
+                patch.object(line_flow, "start") as start:
+            self.say("6")
+            topics, = self.say("1")
+            self.assertEqual(topics["text"], "Choose a topic to play its video\n1 th cc\n2 th line")
+            self.assertEqual(self.say("2"), [{"type": "text", "text": "2 th line\nhttps://youtu.be/ln"}])
+            self.assertEqual(self.say("1"), [{"type": "text", "text": "1 th cc\nhttps://youtu.be/cc"}])  # 接着打还认
+            start.assert_not_called()
+            self.assertEqual(self.numbers(self.say("9")[0]), ["1", "2", "6"])       # 不在列表里：回菜单卡，手册作罢
+            self.say("2")
+            self.assertEqual([call.args[2] for call in start.call_args_list], ["sales"])
+            self.tap("a=tut&c=collection")
+            self.say("เมนู")
+            self.say("1")
+            self.assertEqual(start.call_args.args[2], "purchase")
+        self.assertEqual(self.sessions, {})
+
+    def test_a_number_typed_after_the_manual_still_answers_the_step_in_progress(self):
+        """答题中点开手册：打的数字仍归那道题，不打开视频。"""
+        self.roles["buyer"] = {"integration.read", "purchase.write"}
+        self.sessions["U1"] = {"state": line_flow.STATE, "payload": {"direction": "purchase", "entry": "upload", "company": "CO-1",
+                                                                     "party": "@doc"}}
+        with self.catalog(self.topic("cc")):
+            self.tap("a=tut&c=collection")
+            replied = self.say("1")
+        self.assertNotIn("https://youtu.be/x", str(replied))
 
     def test_a_category_of_its_own_shows_with_its_own_name(self):
         """12-02：不对应菜单格、目录自带四语名的分类（如「仓库与库存」）按目录里的名称出在选功能那一步，点了出它的视频。"""

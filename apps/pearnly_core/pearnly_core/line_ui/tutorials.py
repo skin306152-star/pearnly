@@ -44,6 +44,7 @@ CATALOG_URL = "https://media.pearnly.com/line-tutorials/{product}.json"
 CACHE_SECONDS = 600  # 改了目录最多 10 分钟生效
 GOOD_SECONDS = 86400  # 读不到时用上一次读到的好版本
 FETCH_TIMEOUT = 2  # 在 webhook 里读（reply 令牌有时限）：慢就放弃，走上一次好版本 / 产品内置
+SHOWN_SECONDS = 1800  # 「刚出的是手册列表」记多久（同 LINE 会话默认寿命 `line_session.DEFAULT_TTL_MINUTES`）
 MISS_SECONDS = 60  # 读失败后这么久内不再去读（R2 出问题时每次点都不再等）
 LANGS = ("th", "zh", "en", "ja")
 ACTION = "tut"
@@ -55,6 +56,7 @@ URL_MAX = 1000  # LINE uri 动作的长度上限
 CODE = re.compile(r"^[a-z0-9][a-z0-9-]{0,19}$")
 YOUTUBE_HOSTS = frozenset({"youtu.be", "www.youtube.com", "youtube.com", "m.youtube.com"})
 _KEY = "pearnly:line-tutorials:{product}"
+_SHOWN = "pearnly:line-tutorials-shown:"
 
 
 # ── 目录：校验与筛选（纯函数） ─────────────────────────────────────────────────
@@ -244,6 +246,11 @@ def chosen_cell(data) -> str:
     return (parse_qs(query).get("c") or [""])[0]
 
 
+def open_data(cell="") -> str:
+    """ERP、Cowork 打开「使用手册」（``cell`` 空）/ 某个功能的 postback 数据。"""
+    return f"{OPEN}&c={cell}" if cell else OPEN
+
+
 def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: Dict[str, str],
            data_of: Callable[[str], str] = None, grouped: bool = True) -> Optional[List[dict]]:
     """点「使用手册」（``cell`` 为空：选功能）或某个功能（选主题）的回复消息；目录里没有可看的内容、点的功能已不可看 → ``None``
@@ -265,7 +272,7 @@ def answer(catalog, cells: Dict[str, Dict[str, Any]], *, cell="", lang, words: D
         if len(everything) <= QUICK_MAX:
             return [_topics_message(everything, lang, words)]
     if not cell:
-        data_of = data_of or (lambda name: f"{OPEN}&c={name}")
+        data_of = data_of or open_data
         names = [(name, cells[name]["title"] if label is None else (label.get(lang) or label["th"]))
                  for name, _topics, label in available]
         return [_quick_message(words["pick"], [(title, {"type": "postback", "data": data_of(name), "displayText": title})
@@ -291,6 +298,46 @@ def _topics_message(topics, lang, words) -> dict:
                                                   for topic in topics])
 
 
+# ── 手册列表出来后打序号（三个产品同一套，用户 12-22「都按建议」：DMS 能打，ERP、Cowork 补齐） ─────────────────────
+def by_number(messages, number) -> Optional[dict]:
+    """:func:`answer` 回的那张列表里第 ``number`` 条的按钮动作，另带 ``line``（那一行「编号 完整名称」）；不是序号、不在列表里 → ``None``。"""
+    number = (number or "").strip()
+    if not messages or not (number.isascii() and number.isdigit()):
+        return None
+    lines = str(messages[0].get("text") or "").split("\n")[1:]
+    buttons = (messages[0].get("quickReply") or {}).get("items") or []
+    index = int(number) - 1
+    if not 0 <= index < min(len(buttons), len(lines)):
+        return None
+    return {**buttons[index]["action"], "line": lines[index]}
+
+
+def link_message(action) -> dict:
+    """打序号选了视频：回那一条的名称与 YouTube 链接（按钮能直接打开，打字只能给链接）。"""
+    return {"type": "text", "text": action["line"] + "\n" + action["uri"]}
+
+
+def remember_shown(line_user_id, cell="") -> None:
+    """刚给这个人出的是手册列表（``cell`` 空 = 选功能那一步）：他接着打的序号认这张列表，不认菜单卡（ERP、Cowork；看手册不动会话，
+    所以另记一笔。DMS 停在主菜单时记在会话里）。"""
+    import frappe
+
+    frappe.cache.set_value(_SHOWN + line_user_id, {"cell": cell or ""}, expires_in_sec=SHOWN_SECONDS)
+
+
+def take_shown(line_user_id) -> Optional[str]:
+    """取出并清掉那一笔：刚出的手册列表是哪一张（``""`` = 选功能那一步）；上一件事不是看手册 → ``None``。这个人每来一件事都取一次，
+    中间做了别的（再出菜单、点别的格、发文件、答题），序号就不再认手册。"""
+    import frappe
+
+    cache = getattr(frappe, "cache", None)  # 拿不到缓存：只是打的序号照旧归菜单
+    found = cache.get_value(_SHOWN + line_user_id) if cache is not None else None
+    if not isinstance(found, dict):
+        return None
+    cache.delete_value(_SHOWN + line_user_id)
+    return str(found.get("cell") or "")
+
+
 def label_of(text, limit=LABEL_MAX) -> str:
     """按钮标签截到 ``limit`` 字，不截断在组合符中间（泰文上下标元音、声调符号是组合符，截断处后一个是组合符就连前面的字一起退掉）。"""
     if len(text) <= limit:
@@ -301,5 +348,5 @@ def label_of(text, limit=LABEL_MAX) -> str:
     return text[:cut].rstrip() or text[:limit]  # 退到空（全是组合符的怪标题）就照原样截：LINE 不收空标签
 
 
-__all__ = ["ACTION", "CATALOG_URL", "LANGS", "OPEN", "answer", "chosen_cell", "is_action", "load", "problems", "shelves",
-           "topic_title"]
+__all__ = ["ACTION", "CATALOG_URL", "LANGS", "OPEN", "answer", "by_number", "chosen_cell", "is_action", "link_message", "load", "open_data", "problems",
+           "remember_shown", "shelves", "take_shown", "topic_title"]
