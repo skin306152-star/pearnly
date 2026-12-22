@@ -63,6 +63,7 @@ def probe_form(engine: Engine, doc_type: str) -> Dict:
     engine.begin(None, doc_type)
     form = engine.form
     engine.ensure_form(doc_type)
+    engine.not_a_half_document(doc_type)  # 前台是用户录到一半的同一种单：不新建、更不取消，停下交人
     engine.command("new")
     engine.act([{"do": "wait", "ms": 1200}])
     try:

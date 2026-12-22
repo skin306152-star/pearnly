@@ -118,7 +118,7 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
 
     def party() -> List[Dict]:
         table, column = MASTERS[spec["side"]]
-        if not there(table):
+        if not draft.party_code or not there(table):  # 没带对方码的不判：照原来录，Express 自己定
             return []
         found = _rows_with(book, table, column, [draft.party_code])
         block = payload.get("supplier" if spec["side"] == "purchase" else "customer") or {}

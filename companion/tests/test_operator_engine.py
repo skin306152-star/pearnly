@@ -716,3 +716,23 @@ def test_a_lookup_box_names_the_cell_it_came_from_and_keeps_the_cell_log():
     assert kept["at"] == "line1.loc"
     assert [c["cell"] for c in kept["cells"]] == ["line1.item", "line1.after_item", "line1.loc"]
     assert kept["cells"][-1]["want"] == "99"
+
+
+def test_a_lookup_box_after_the_last_line_is_not_blamed_on_an_item():
+    """明细都录完、保存时才弹查找框：没有哪一行可怪，按认不出的画面停在保存这一步（以前按行取码会越界）。"""
+    d = _with_loc()[2]
+    sim = FakeExpress(RECIPE.data)
+    real = sim._save
+    sim._save = lambda: sim.dialog("picker", "", "ค้นหา", buttons=("ตกลง", "ยกเลิก")) if not sim.log.count("void") else real()
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    engine._line_cell = "item"
+    rec = engine.run(d)
+    # 按过保存：账套里已有单头，照「保存后出事」交人（半截单）；说明写停在保存，不怪某个物料
+    assert rec["reason"] == "partial_saved" and rec["held"] and not rec.get("stop_batch")
+    assert rec["detail"] == "stopped · save: lookup box"
+
+
+def test_a_slow_express_still_on_the_item_cell_is_not_taken_for_the_item_name():
+    for inject in ({"late_item": 4}, {"late_item": 4, "name_column": "NEG19-SY สินค้า"}):
+        recs, _, site, _ = run_docs([samples()[2]], inject=dict(inject))
+        assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == [], (recs[0]["reason"], recs[0]["detail"])
