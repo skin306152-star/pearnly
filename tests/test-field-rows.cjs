@@ -20,7 +20,7 @@ class ControlFloat {
 function load(product = 'erp') {
   const context = {
     frappe: {
-      provide() {}, pearnly: {}, boot: { pearnly_product: product }, re_route: {}, model: {},
+      provide() {}, pearnly: {}, boot: {}, re_route: {}, model: {},
       // 共享层会替换 `frappe.ui.Sidebar`（`class ProductSidebar extends NativeSidebar`），
       // 假环境里要给出一个，否则整支脚本在加载时就抛错（2026-09-23 之前就是这么红的）。
       ui: { Sidebar: class {}, form: { ControlFloat } }, breadcrumbs: { set_custom_breadcrumbs() {} },
@@ -30,6 +30,7 @@ function load(product = 'erp') {
     $: () => ({ on() {} }), __: key => key,
   };
   vm.runInNewContext(source, context);
+  context.frappe.boot.pearnly_product = product;
   return context.frappe.pearnly;
 }
 
