@@ -816,7 +816,7 @@
 		if (!limited) return required(0);
 		let units = [];
 		try { units = await units_of(product); } catch (error) { globalThis.pearnlyCaught?.(error, "line-units"); }  // 取不到：照旧手打，提交时服务端核
-		if (own !== control.pearnly_units || !control.$wrapper[0].isConnected) return;
+		if (own !== control.pearnly_units) return;  // 弹窗还没显示时也要写进去：草稿的明细先铺好、弹窗后出来
 		// 存着空单位的行：显示基本单位（服务端就是按它算的），不触发「改过」
 		if (units.length && !control.get_value()) control.set_input(units[0]);
 		const kept = control.get_value();
