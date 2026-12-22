@@ -1492,6 +1492,19 @@ class Ledger(unittest.TestCase):
         query, values = self.sql[-1]
         self.assertNotIn("FOR UPDATE", query)
         self.assertEqual(values, ("GONE", ("pending",)))
+        # 在一条连接上断开（没退役，12-22）：只转这条连接上的代录单；定时任务的等它重新连上
+        operator = json.dumps({"entry_mode": "operator"})
+        rows = {"CWP-8": Record(name="CWP-8", route_device="LEFT", status="pending", result_unknown=0, payload_json=operator),
+                "CWP-9": Record(name="CWP-9", route_device="LEFT", status="pending", result_unknown=0, payload_json="{}"),
+                "CWP-10": Record(name="CWP-10", route_device="LEFT", status="pending", result_unknown=1, payload_json=operator)}
+        self.older = [(name,) for name in rows]
+        with mock.patch.object(self.ledger, "_current", side_effect=lambda doctype, name: rows[name]), \
+                mock.patch.object(self.ledger, "_save_record", side_effect=lambda row, t, **k: None):
+            self.assertEqual(self.ledger.release_operators("CONN", "LEFT"), 1)
+            self.assertEqual(self.ledger.release_operators("", "LEFT"), 0)
+        self.assertEqual([(row.status, getattr(row, "reason", None)) for row in rows.values()][0], ("manual", "push.no_writer"))
+        self.assertEqual([rows["CWP-9"].status, rows["CWP-10"].status], ["pending", "pending"])
+        self.assertEqual(self.sql[-1][1], ("LEFT", ("pending",), "CONN"))
 
     def test_payload_version_outdated_is_a_quarantine_reason(self):
         with self.assertRaisesRegex(_Fail, "push.native_request_invalid"):

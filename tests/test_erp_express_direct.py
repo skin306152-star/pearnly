@@ -3321,6 +3321,16 @@ class UnmappedWarehouse(PushModule):
             self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1", operator={"id": "b1", "index": 1, "total": 1, "computer": "NONE"}),
                              {"status": "held", "reason": E.NO_WRITER})
             self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_job"]), ("held", None))
+            # 队列里其实还有没撤销的件：先接回它，不说没有能写的电脑
+            docs["PI-1"].update(ledger_state="queued", ledger_job=None, ledger_reason="")
+            with mock.patch.object(self.push.jobs, "of_source", lambda doctype, name: [{"job": "J0", "status": "queued", "request_key": "k"}]):
+                self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1", operator={"id": "b1", "index": 1, "total": 1, "computer": "NONE"}),
+                                 {"status": "already_queued"})
+            self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_job"]), ("queued", "J0"))
+        # 钉的电脑断开了、转人工的件：没人会自己再交，不能算「录入中」
+        state = self.push._state({"status": "manual", "reason": E.NO_WRITER})
+        self.assertEqual((state, E.ledger_word(state, E.NO_WRITER)), (E.FAILED, E.NOT_DONE))
+        self.assertEqual(self.push._state({"status": "manual", "reason": "ERR_X"}), E.HELD)
         self.assertEqual(pins.pop(), ("starter@x", "BK", "NONE", 16))
         self.assertEqual(pins, [("starter@x", "BK", "D-0", 16)])
         self.assertEqual(queued, [("starter@x", "D-1", 16), ("a@x", "", 16)])
