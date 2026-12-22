@@ -278,6 +278,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
             "direction": _direction(doctype, body, raw),
             # 同税号几个对方档（12-14 每批必选）：答案记在这张票自己的键上
             **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {}),
+            # 库存品与非库存品都能选的存货题：记答案（:func:`save`）按题上的标记取能选的值，漏带就只认库存品（12-23）
+            **({"non_stock": True} if kind == "item" and raw.get("non_stock") else {}),
             **({"context": raw["context"]} if raw.get("context") else {}),  # 哪张票、哪一行、问什么、管多久（提问重做 12-16）
             # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6，同 Cowork）
             **({card.NO_NEGALLOW: True} if raw.get(card.NO_NEGALLOW) else {}),

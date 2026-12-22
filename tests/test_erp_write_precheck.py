@@ -334,6 +334,47 @@ class Collect(Precheck):
             self.precheck.search("CO-1", "P:PI-1", "products", "", 0, 10)
 
 
+class SalesServiceItemAnswer(Precheck):
+    """12-23 夜间真机：ERP 销售「只记账」的行问物料，选非库存品回「请求无效」。网页弹窗、CC 引导卡、LINE 出题后都经 `precheck.save`
+    记答案；题上的 ``non_stock`` 没带出来，记的时候只认库存品。"""
+    LABEL = "ค่าติดตั้งแอร์"
+
+    def sale(self):
+        return base.doc(direction="sales", paid=True, party={"code": "C01", "name": "ร้านป้าแดง", "tax_id": "", "branch": ""},
+                        items=[{"name": self.LABEL, "code": "", "unit": "", "qty": "1", "price": "300", "amount": "300.00",
+                                "loccod": "", "stock": False}])
+
+    def sell(self, given=None):
+        return self.precheck.collect(self.push.SALES, "CO-1", self.sale, given)
+
+    def book(self, stock_items):
+        key, = self.computer([base.book()])
+        self.masters(key, products=[{"code": f"P{n:03d}", "name": f"สินค้า {n}", "kind": "stock"} for n in range(stock_items)]
+                     + [{"code": "SRV01", "name": "ค่าบริการอื่น", "kind": "non_stock"}])
+
+    def test_a_non_stock_item_can_be_chosen_and_reaches_the_payload(self):
+        for stock_items in (3, 40):  # 选项直接列出的、走搜索的两种题
+            with self.subTest(stock_items=stock_items):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                self.book(stock_items)
+                question = next(item for item in self.sell()["items"] if item["kind"] == "item")
+                self.assertTrue(question["non_stock"])
+                if stock_items > self.precheck.SMALL:
+                    self.assertEqual(question["search"], "products_all")
+                answer = [{"kind": "item", "subject": question["subject"], "value": "SRV01"}]
+                self.assertEqual(self.precheck.save("CO-1", self.sell(self.precheck.given_of(answer)), answer), 1)
+                line, = self.write_prepare(self.sale())["payload"]["items"]
+                self.assertEqual((line["item_mode"], line["item_choice"], line["code"]), ("non_stock_item", "code", "SRV01"))
+
+    def test_the_web_dialog_lists_the_non_stock_item(self):
+        """网页提交前弹窗、代录预检的整张选项（`operator.legacy_needed`）同一个标记：也列得出非库存品。"""
+        from pearnly_erp_portal.express import operator
+
+        self.book(40)
+        question = next(item for item in operator.legacy_needed(self.sell()) if item["kind"] == "item")
+        self.assertIn("SRV01", [row["code"] for row in question["options"]])
+
+
 class VatHistory(Precheck):
     def test_the_vat_preselect_follows_the_suppliers_express_history(self):
         """12-03：这家在 Express 里有税额的单一贯抵 → 推荐「抵」、依据「按 Express 历史单据」；没有 / 两种都有 → 记费用、照旧的依据。"""
