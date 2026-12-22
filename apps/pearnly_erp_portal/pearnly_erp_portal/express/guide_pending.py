@@ -21,15 +21,15 @@ PREFIX = {"Purchase Document": "P", "ERP Sales Document": "S"}   # 同 `express.
 def _items(ctx, search=None) -> list:
     from pearnly_erp_portal.express import pending
 
-    found = pending.pending(str(ctx.get("company") or "") or None, LIMIT, search or None)
+    company = str(ctx.get("company") or "")
     return [{"code": f"{PREFIX[item['doctype']]}:{item['document']}",
              "name": " · ".join(part for part in (item.get("invoice_no"), item.get("counterparty")) if part) or item["document"],
              "note": " · ".join(part for part in (item.get("reason_label"), item.get("amount"), item.get("date")) if part)}
-            for item in found.get("items") or () if item.get("doctype") in PREFIX]
+            for item in pending.listed([company] if company else None, search or None) if item.get("doctype") in PREFIX]
 
 
 def item_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """待处理的采购 / 销售单（服务端按待处理页同一口径搜索，清单本身最多 200 项、内存分页）；``codes`` 给了按原样核。"""
+    """待处理的采购 / 销售单（服务端按待处理页同一口径搜索，清单是全部待处理、内存分页）；``codes`` 给了按原样核。"""
     if codes is not None:
         wanted = {str(code) for code in codes}
         return {"options": [row for row in _items(ctx) if row["code"] in wanted], "more": False}

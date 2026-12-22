@@ -176,15 +176,29 @@ export const setChoice = async (company: string, key: string, value: string, per
 export const promoteChoice = async (company: string, key: string, period = "") =>
   postMethod(await call("choice_promote"), { company, key, ...(period ? { period } : {}) });
 
-/** 待处理的单（company 不给 = 全部有权看的）；search 交给服务端在全部待处理里找（不是只在已取回的前 200 张里找）。 */
-export async function loadPending(company = "", limit = 200, search = ""): Promise<PendingItem[]> {
-  return getMethod<PendingItem[] | { items?: PendingItem[] }>(await call("pending"), {
-    company: company || undefined,
-    limit,
-    search: search.trim() || undefined,
-  }).then((out) =>
-    Array.isArray(out) ? out : (out?.items ?? []),
-  );
+const PENDING_PAGE = 200;
+
+/** 待处理的单，全部（company 不给 = 全部有权看的）：服务端一页最多 200 张，翻页取到底（12-22：原来只取第一页，对话末尾的框按月份筛，
+ *  旧月份的单一张都不出）；search 交给服务端在全部待处理里找。翻页途中单子变了，同一张只留一次。 */
+export async function loadPending(company = "", search = ""): Promise<PendingItem[]> {
+  const method = await call("pending");
+  const found = new Map<string, PendingItem>();
+  for (let start = 0; ; start += PENDING_PAGE) {
+    const out = await getMethod<PendingItem[] | { items?: PendingItem[]; count?: number }>(method, {
+      company: company || undefined,
+      limit: PENDING_PAGE,
+      start: start || undefined,
+      search: search.trim() || undefined,
+    });
+    const items = Array.isArray(out) ? out : (out?.items ?? []);
+    const before = found.size;
+    for (const item of items) {
+      const key = `${item.url ?? ""}|${item.document}`;   // ERP 几种单据的编号各自排，带上单据页区分
+      if (!found.has(key)) found.set(key, item);
+    }
+    const count = Array.isArray(out) ? 0 : (out?.count ?? 0);
+    if (start + items.length >= count || found.size === before) return [...found.values()];
+  }
 }
 
 /** 推一张 CC 准备好的提议（数字会计员第 3 期第 12 条）：同当场选完重推那一条路（assistant.pending_api.answer），交空的选择，

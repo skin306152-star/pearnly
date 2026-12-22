@@ -147,7 +147,7 @@ export function usePendingItems(company: string) {
   const [error, setError] = useState("");
   const reload = useCallback(async () => {
     try {
-      setItems(await loadPending(company, 200));
+      setItems(await loadPending(company));
       setError("");
     } catch (e) { reportCaught(e, "pending");
       setItems((before) => before ?? []);

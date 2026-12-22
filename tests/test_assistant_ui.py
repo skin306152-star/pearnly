@@ -4944,6 +4944,16 @@ assert.equal((await loadPending("comp_abc")).length, 1);
 assert.equal(g.calls.at(-1).args.company, "comp_abc");
 await loadPending();
 assert.equal(g.calls.at(-1).args.company, undefined);
+// 12-22 限制整改 H6：服务端一页 200 张，翻页取到底（原来只取第一页，旧月份的单在对话末尾一张都不出）
+const many = Array.from({ length: 430 }, (_, i) => ({ ...item, document: `D${i}` }));
+const starts: any[] = [];
+g.respond = async () => {
+  const start = Number(g.calls.at(-1).args.start ?? 0);
+  starts.push(start);
+  return { ok: true, status: 200, json: async () => ({ message: { items: many.slice(start, start + 200), count: 430 } }) };
+};
+assert.equal((await loadPending("comp_abc")).length, 430);
+assert.deepEqual(starts, [0, 200, 400]);
 // 改付款方式带上页面当前的月份（服务端写进记过它的每份账套与这个月各分店的账套）
 g.respond = async () => ({ ok: true, status: 200, json: async () => ({ message: { saved: true } }) });
 await setChoice("comp_abc", "k1", "cash", "2026-09");

@@ -655,7 +655,7 @@ def push_results(tool_input) -> str:
     return list_documents(tool_input)
 
 
-PENDING_MAX = 50
+PENDING_MAX = 50  # 一次给模型几张（每张另读识别核对）；后面的带 offset 再取
 BY_DOCTYPE = {kind.doctype: kind for kind in KINDS.values()}
 LINES_SHOWN = 40
 ORIGINAL_PAGES_MAX = 3
@@ -818,13 +818,10 @@ def pending_items(tool_input) -> str:
     companies, scope, reason = _companies(tool_input)
     if reason:
         return direct_push.dumps({"status": direct_push.FAILED, "reason": reason})
-    found = {"items": [], "count": 0}
-    for company in companies:
-        part = pending.pending(company, PENDING_MAX, tool_input.get("search"))
-        found["items"] += part["items"]
-        found["count"] += part["count"]
+    offset = max(0, int(tool_input.get("offset") or 0))
+    found = pending.listed(companies, tool_input.get("search"))
     items, elsewhere = [], 0
-    for item in found["items"][:PENDING_MAX]:
+    for item in found[offset:offset + PENDING_MAX]:
         kind = BY_DOCTYPE.get(item["doctype"])
         stored = frappe.db.get_value(item["doctype"], item["document"], ["ledger_reason", "ledger_job", "ledger_book"],
                                      as_dict=True) or {}
@@ -848,7 +845,9 @@ def pending_items(tool_input) -> str:
                 row["checks"] = {"recognition": review.get("codes") or [], "printed_total": saved.get("printed_total"),
                                  "read_total": review.get("total"), "document_total": saved.get("grand_total")}
         items.append(row)
-    return direct_push.dumps({"scope": scope, "count": found["count"] - elsewhere, "items": items})
+    following = offset + PENDING_MAX
+    return direct_push.dumps({"scope": scope, "count": len(found) - elsewhere, "offset": offset,
+                              "next_offset": following if following < len(found) else None, "items": items})
 
 
 def push_documents(tool_input) -> str:
@@ -1037,9 +1036,11 @@ TOOLS = [
                     "when the printed total is missing or differs from the document total: look at it with "
                     "erp_document_detail and erp_document_original, and set the printed total with "
                     "erp_set_printed_total when the original shows it. Items are corrected with Amend on the "
-                    "document's page (url), which makes a corrected copy. In a conversation filed under a company it covers only that company "
+                    "document's page (url), which makes a corrected copy. Up to 50 per call: count is how many there are; pass "
+                    "next_offset as offset for the next page. In a conversation filed under a company it covers only that company "
                     "unless all_companies is true.",
-     "input_schema": {"type": "object", "properties": {"search": {"type": "string"}, **SCOPE_PROPS}},
+     "input_schema": {"type": "object", "properties": {"search": {"type": "string"},
+                                                       "offset": {"type": "integer", "minimum": 0}, **SCOPE_PROPS}},
      "handler": "pearnly_erp_portal.express.cc_tools.pending_items"},
     {"name": "erp_document_detail", "label": "Viewed a document",
      "description": "One purchase or sales document (P: or S: from erp_pending or erp_list_documents): header, amounts, "
