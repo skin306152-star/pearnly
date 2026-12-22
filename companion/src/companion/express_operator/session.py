@@ -150,11 +150,36 @@ class Session:
     def workdir(self, exe: str) -> str:
         """启动 Express 的「起始位置」：程序所在文件夹（本地服务器版程序就在年度文件夹里，原来的取法）；程序文件夹里没有公司登记表、
         这张单的数据根里有时用数据根（云端程序装在别处，12-01；与快捷方式「起始位置」指向数据目录的装法一致）。"""
-        home = os.path.dirname(exe)
+        return self._list_home(os.path.dirname(exe))[0]
+
+    def _list_home(self, home: str) -> Tuple[str, int, str]:
+        """公司列表用哪个文件夹的登记表：(文件夹, 这本账套的行号, 显示名)；没登记行号回 0。开 Express 的起始位置与选公司的行号都从
+        这里来，两边总是同一份（A5，12-22：开始前选定的账套跟着单走，不在 Express 里再问一次）：
+
+        1. 程序所在文件夹有登记表、登记了这本账套：用它（本地服务器版 Express，原来的取法）；
+        2. 那里没有登记表或没登记这本，而这张单的数据根登记了它：用数据根（Express 从那里起，列表就是那一份）；
+        3. 都没登记：照原来的取法（程序文件夹有登记表用它，否则数据根），行号 0 = 请人选。
+        按行号选完照旧逐字核对公司与账套路径（:meth:`company_ok`），对不上停下、不写。"""
         root = str(self.express_root or "")
-        if root and not _has_registry(home) and _has_registry(root):
-            return root
-        return home
+        here, there = _has_registry(home), bool(root) and _has_registry(root)
+        for folder in [home, *([root] if there else [])] if here else [root or home]:
+            row, name = self._row_in(folder) if folder else (0, "")
+            if row:
+                return (folder if folder == home or there else home), row, name
+        return (root if there and not here else home), 0, ""
+
+    def _row_in(self, folder: str) -> Tuple[int, str]:
+        """这本账套在这个文件夹的公司登记表里的行号与显示名（表按 COMPNAM 升序，行号 = CC 的 account_set_row）；读不到、没登记回 (0, "")。"""
+        from ..account_probe import probe_account_sets
+
+        try:
+            sets = probe_account_sets(folder, include_details=False)
+        except Exception:  # noqa: BLE001 — 读不到登记表：当没登记
+            return 0, ""
+        for item in sets:
+            if self.same_place(item.path, self.account_dir):
+                return int(item.row or 0), str(item.name or "")
+        return 0, ""
 
     def _windows(self):
         if self.pid is None and hasattr(self.desk, "instances"):
@@ -441,22 +466,10 @@ class Session:
         self.sleep(2)
 
     def _registry_target(self) -> Tuple[int, str]:
-        """这本账套在公司列表里的行号与显示名（Express 公司登记表 SCCOMP：表按 COMPNAM 升序，行号 = CC 的 account_set_row）。
-        登记表在 Express 程序所在的年度文件夹（同 CC 选账套时读的那一份）；读不到、没登记回 (0, "")。"""
-        from ..account_probe import probe_account_sets
-
-        # 公司列表是程序所在年度文件夹的那份登记表（本地服务器版 Express，原来的取法）：那里有登记表就只读它，没登记这本账套就请人选
-        # （不拿别处登记表的行号去点这个列表）。程序文件夹里没有登记表（云端程序装在别处，12-01）才读这张单的数据根
+        """这本账套在公司列表里的行号与显示名（:meth:`_list_home`，与 Express 的起始位置同一份登记表）；没登记回 (0, "")。"""
         home = str(Path(self.express_exe).parent) if self.express_exe else ""
-        root = home if home and _has_registry(home) else (self.express_root or home)
-        try:
-            sets = probe_account_sets(root, include_details=False) if root else []
-        except Exception:  # noqa: BLE001 — 读不到登记表：请人选
-            return 0, ""
-        for item in sets:
-            if self.same_place(item.path, self.account_dir):
-                return int(item.row or 0), str(item.name or "")
-        return 0, ""
+        _folder, row, name = self._list_home(home)
+        return row, name
 
     def _wait(self, ok: Callable[[], bool], seconds: float) -> bool:
         deadline = time.monotonic() + seconds
