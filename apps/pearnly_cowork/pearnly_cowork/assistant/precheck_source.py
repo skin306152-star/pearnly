@@ -572,6 +572,8 @@ def choice_items(view, fields, direction) -> list:
                  "value": value, "source": source, "direction": direction}
         if item.get("context"):
             entry["context"] = item["context"]  # 哪张票、哪一行、问什么、管多久（`service._choices` 挂的，提问重做 12-16）
+        if item["kind"] == "item":
+            entry["drives"] = True  # 物料定了才知道是不是库存行、问不问仓与科目：引导卡上点了就按暂答再判（:func:`check`）
         if item.get(card.NO_NEGALLOW):
             entry[card.NO_NEGALLOW] = True  # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6）
         if item.get("when"):
@@ -763,7 +765,8 @@ def _line_account_items(applied, sources, fields, direction, name, tax) -> tuple
 def check(company, doc_ids, hint=None, assume=None) -> dict:
     """这家公司这批单的判定（共用层 ``write_precheck.api.check``）：按公司记住的分组先落到单据上（同代录预检），再逐张判；本人读不到的
     单不回、也不报存在与否。``hint``：用户说的费用类别（只影响科目建议）。``assume``：CC 引导卡上还没交的暂答
-    ``{doc_id: [{kind, subject, value}]}``：方向题按暂答的组、入账方式题按暂答的类型判（只在内存里，:func:`document` 的 ``group``），
+    ``{doc_id: [{kind, subject, value}]}``：方向题按暂答的组判（只在内存里，:func:`document` 的 ``group``），物料题按暂答的那件判
+    （:func:`_with_items`，仓库、记费用的科目、新建存货的科目组当场补出，12-22），
     定了才判得出的项一并回；不记、不写。CC 引导卡「只看」那一次（`write_precheck.peek`）连记住的分组也不落到单据上。"""
     from pearnly_core.write_precheck import peek
     from pearnly_cowork.assistant import operator_source
@@ -782,7 +785,8 @@ def check(company, doc_ids, hint=None, assume=None) -> dict:
                       and row.get("value") in operator_source.ENTRY_GROUPS), None)
         try:
             posting = operator_source._settle(name, memory, write=not peek.active()) or None
-            found = document(name, posting, hint, conversation=True, group=asked["value"] if asked else None)
+            judge = lambda: document(name, posting, hint, conversation=True, group=asked["value"] if asked else None)  # noqa: B023, E731
+            found = _with_items(judge(), judge, (assume or {}).get(name))
         except (frappe.DoesNotExistError, frappe.PermissionError):
             frappe.db.rollback()
             frappe.clear_messages()
@@ -801,6 +805,37 @@ def check(company, doc_ids, hint=None, assume=None) -> dict:
                       "direction": doc.get("direction") or "", "state": card.NOT_WRITABLE, "reason": refused} for doc in documents]
     title = frappe.db.get_value("Cowork Company", company, "title") if company else ""
     return {"company_title": title or "", "documents": documents}
+
+
+def _with_items(found, judge, answers) -> dict:
+    """卡上点了、还没交的物料：把暂答当作这份账套记过的再判一次（`push.choices.assuming`，只在内存里），写账规则自己就会问出库存行的
+    仓、记费用那行的科目这些；点过的物料题照原样留在卡上（还是题，不当已定）。没点物料、或按暂答判成写不了 / 在等电脑，照原判定
+    （题还在，人能改选；交了以后照现有的说）。"""
+    from pearnly_core.express_rules.push import new_item_negallow
+    from pearnly_cowork.push import choices as choice_store
+
+    asked = {item["subject"] for item in found.get("items") or () if item.get("kind") == "item"}
+    picked = {}
+    for row in answers or ():
+        if isinstance(row, dict) and row.get("kind") in ("item", new_item_negallow.KIND) and row.get("subject") in asked:
+            picked.setdefault(row["kind"], {})[str(row["subject"])] = str(row.get("value") or "")
+    if not picked.get("item") or found.get("state") != card.CHECK:
+        return found
+    with choice_store.assuming(picked):
+        after = judge()
+    if after.get("state") != card.CHECK:
+        return found
+    after.pop("planned", None)  # 还有没交的题：写法等交了再说
+    rest = {(item.get("kind"), item.get("subject")): item for item in after.get("items") or ()}
+    items = []
+    for item in found["items"]:
+        key = (item.get("kind"), item.get("subject"))
+        now = rest.pop(key, None)
+        if item.get("kind") == "item" and item.get("subject") in picked["item"]:
+            items.append(item)
+        elif now is not None:
+            items.append(now)
+    return {**after, "items": [*items, *rest.values()]}
 
 
 def remember(company, answers) -> dict:

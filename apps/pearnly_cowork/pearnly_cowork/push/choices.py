@@ -11,6 +11,8 @@
 天：每记一行顺手删这份账套更早的（零常驻、不加定时任务）。同一事务里写，推送准备整笔回滚时（复核页「要选的项」、自动推判定只看不记）
 一起回滚。
 """
+import contextlib
+import contextvars
 import datetime as dt
 import hashlib
 import json
@@ -69,6 +71,20 @@ def _key(connection, account_set, kind, subject):
                           .encode()).hexdigest()
 
 
+_ASSUMED = contextvars.ContextVar("cowork_express_assumed", default=None)
+
+
+@contextlib.contextmanager
+def assuming(values):
+    """这个范围里 :func:`remembered` 把 ``values``（``{kind: {subject: value}}``）当作记过的：只给引导卡「只看」那次判定用（卡上点了、
+    还没交的物料，`assistant.precheck_source.check`，同 ERP `express.choices.assuming`），不写库；推送准备、自动推从不在这个范围里。"""
+    token = _ASSUMED.set(values or None)
+    try:
+        yield
+    finally:
+        _ASSUMED.reset(token)
+
+
 def remembered(connection, account_set) -> dict:
     """这份账套里记过的写账规则选择：`{kind: {subject: value}}`（值为空的不算；代录子菜单 ``operator_form`` 不在内）。"""
     account_set = normalize_express_account_key(account_set)
@@ -78,6 +94,8 @@ def remembered(connection, account_set) -> dict:
     found = {kind: {} for kind in RULE_KINDS}
     for row in rows:
         found.setdefault(row.kind, {})[row.subject] = row.value
+    for kind, values in (_ASSUMED.get() or {}).items():
+        found.setdefault(kind, {}).update(values)
     return found
 
 
