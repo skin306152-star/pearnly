@@ -58,7 +58,7 @@ const r=await fetch(URL); const blob=await r.blob(); const file=new File([blob],
 const orig=HTMLInputElement.prototype.click;
 HTMLInputElement.prototype.click=function(){ if(this.type==='file'){ const dt=new DataTransfer(); dt.items.add(file); this.files=dt.files;
   this.dispatchEvent(new Event('change',{bubbles:true})); return; } return orig.call(this); };
-q('button.cc-attach')?.click(); HTMLInputElement.prototype.click=orig;
+q('button.cc-attach')?.click(); HTMLInputElement.prototype.click=orig; await takeCompany();
 const attached=await until(()=>[...document.querySelectorAll('[data-slot*=attachment], .aui-attachment-root')].length>0, 120);
 """
 # 输入框右边那颗按钮此刻是什么（发送 / 停止）与状态行

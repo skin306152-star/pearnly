@@ -78,7 +78,7 @@ def steps(params, camera_code=None):
          "await pick([['tool.exe',64,'application/x-msdownload']]); const exe=state().alert; "
          "await pick([['archive.zip',64,'application/zip']]); const zip=state().alert; const refused={...state(), big, empty, exe, zip}; "
          "const sessions=(await listed('chat')).length-had.length; const blank=had.filter(s=>!(s.title||'').trim()).length; "
-         "await pick([['big2.pdf',-1,'application/pdf'],['ok.txt',64,'text/plain']]); "
+         "await pick([['big2.pdf',-1,'application/pdf'],['ok.txt',64,'text/plain']]); await takeCompany(); "
          "const uploaded=await until(()=>qa('.aui-attachment-root').length===1&&!q('.aui-attachment-tile-uploading')&&!q('[data-slot=\"attachment\"][data-state=\"error\"]'),160); "
          "return {max, refused, sessions, blank, uploaded, mixed: state()};"},
         {"name": "带着没超限的发出", "shot": True, "file": "2-sent-with-the-good-file", "js": head +
@@ -119,7 +119,7 @@ def steps(params, camera_code=None):
         {"name": "一时传不上的附件", "shot": True, "file": "5-upload-failed-card", "js": head +
          # 上传接口一时不通（只这一个接口回 503）：进了输入框的附件留失败卡，卡上有文件名与原因
          "window.__unblock=blockUploads(); "
-         "await pick([['offline.txt',64,'text/plain']]); const failed=await until(()=>qa('[data-slot=\"attachment\"][data-state=\"error\"]').length===1,120); "
+         "await pick([['offline.txt',64,'text/plain']]); await takeCompany(); const failed=await until(()=>qa('[data-slot=\"attachment\"][data-state=\"error\"]').length===1,120); "
          "const tile=q('[data-slot=\"attachment\"][data-state=\"error\"]'); const card={name: tile?.querySelector('[data-slot=\"attachment-title\"]')?.innerText.trim()||'', "
          "reason: tile?.querySelector('[data-slot=\"attachment-description\"]')?.innerText.trim()||''}; "
          f"const clicked=await type({json.dumps(words['offline'])}); "
