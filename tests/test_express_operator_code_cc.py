@@ -1257,13 +1257,18 @@ class HandsInByBatches(Base):
         return len(self.waiting())
 
     def refusing(self, error):
-        """D0205 排着时被删了 / 撞上冲突：带着它的那一次产品整批报错。"""
-        submit = STATE["attrs"]["p.submit"]
+        """D0205 排着时被删了 / 撞上冲突：产品逐张交、逐张落库，交到它报错；前面几张已经交上，再交回「已在路上」。"""
+        submit, handed = STATE["attrs"]["p.submit"], set()
 
-        def refuse(company, doc_ids, *rest):
-            if "D0205" in doc_ids:
-                raise error
-            return submit(company, doc_ids, *rest)
+        def refuse(company, doc_ids, batch, computer, answers):
+            out = []
+            for doc_id in doc_ids:
+                if doc_id == "D0205":
+                    raise error
+                out += [{"doc_id": doc_id, "status": "already_pending"}] if doc_id in handed else \
+                    submit(company, [doc_id], batch, computer, answers)
+                handed.add(doc_id)
+            return out
 
         STATE["attrs"]["p.submit"] = refuse
 
@@ -1287,6 +1292,12 @@ class HandsInByBatches(Base):
         with self.assertRaises(frappe.TimestampMismatchError):
             tasks.hand_next(self.task)
         self.assertEqual(len(self.waiting()), 250)
+        # 冲突过去了：前面 5 张上一趟已交上，不算没交成
+        STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [
+            {"doc_id": i, "status": "already_queued" if i < "D0205" else "sent"} for i in ids]
+        while self.waiting():
+            tasks.hand_next(self.task)
+        self.assertEqual({row.state for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}, {"queued"})
 
     def test_two_rounds_at_once_do_not_hand_in_the_same_documents_twice(self):
         api.hand_in("CO-1", self.task, self.ids)

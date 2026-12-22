@@ -44,6 +44,8 @@ WAITING_FOR_CC = "waiting_for_cc"
 # 接着按批交完（:func:`_conclude`），不整批拒、不要人分几次点（12-22；原来 201–1000 张开始时整批「请求无效」）
 HAND_MAX = 200
 HANDING_IN = "handing_in"
+# 产品说「已经在路上 / 已经写进去了」：后台那一趟交到一半断了、重来时先前交上的那几张，照交上了算，之后按产品的状态收尾
+HANDED_ALREADY = ("already_pending", "already_queued", "already_success")
 HAND_STEP = 20  # 后台每交这么多张记一次、看一眼停止没有
 WRITTEN = "written"  # 产品交单回执：同一张票已写进 Express，默认跳过（``api.start`` 的 again 放行）
 CHOICE_NEEDED = "choice_needed"  # 两产品「要人选一次」的原因前缀（Cowork 推送准备、ERP `express.contracts.CHOICE`）
@@ -773,9 +775,10 @@ def _hand_part(doc, batch, held) -> dict:
     from pearnly_core.express_operator import isolate
 
     def submit(ids):
-        return {str(r.get("doc_id")): r for r in products.submit(
+        found = products.submit(
             doc.company, ids, {"id": doc.name, "total": len(ids), "start_at": 0, "task": doc.name}, doc.computer or "",
-            {doc_id: held[doc_id] for doc_id in ids if held.get(doc_id)})}
+            {doc_id: held[doc_id] for doc_id in ids if held.get(doc_id)})
+        return {str(r.get("doc_id")): {**r, "status": "queued"} if r.get("status") in HANDED_ALREADY else r for r in found}
 
     try:
         return submit(batch)
