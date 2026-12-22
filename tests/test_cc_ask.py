@@ -47,7 +47,7 @@ import "cc-test-setup";
 import assert from "node:assert/strict";
 import {
   answered, answeredLine, answeredTitle, askActions, confirmAnswers, docAnswers, docItemQuestion, initialStates, isRecommended, itemQuestion, itemQuestions, itemsOfCheck, kindName,
-  itemsOfNeeded, keyAnswers, PRECHECK_API, questionsOf, resultFrom, SEARCH_PAGE, setAskSite, shownQuestions, toggle, toggleOther,
+  itemsOfNeeded, keyAnswers, PRECHECK_API, questionsOf, resultFrom, SEARCH_PAGE, setAskSite, shownQuestions, toggle, toggleOther, withConditions,
 } from "@/components/tool-uis/ask-shared";
 import { ask, op } from "@/i18n";
 
@@ -153,6 +153,15 @@ const g = globalThis as any;
   assert.deepEqual(rq[0]!.options.map((o) => o.label), [op.option.amountOnly, op.option.notEntered]);
   assert.equal(rq[1]!.question, `${op.precheck.kind.payment} · A1, A2, A3… · Shop E`);
   assert.equal(docItemQuestion(withRefs[0]!, "CO-1", "W5C6-1203-05 · Shop D").question, `W5C6-1203-05 · Shop D · ${op.precheck.kind.detail}`);
+  // 12-22：费用科目等物料题——物料排在前，答「记费用」才出科目（代录中途那张同一套条件）
+  const waits = itemsOfNeeded([{ doc_id: "A", state: "choose", needed: [
+    { kind: "account", subject: "L1", label: "Ice", options: [{ code: "51", name: "Exp" }], when: { kind: "item", subject: "L1", value: "__expense__" } },
+    { kind: "item", subject: "L1", label: "Ice", options: [{ code: "__new__", name: "" }, { code: "__expense__", name: "" }] },
+  ] }] as any);
+  assert.deepEqual(waits.map((i) => i.kind), ["item", "account"]);
+  const wq = withConditions(waits, waits.map((i) => docItemQuestion(i, "CO-1", "IV-1 · Shop")));
+  assert.deepEqual(wq[1]!.showIf, { question: 1, labels: [wq[0]!.options[1]!.label] });
+  assert.equal(wq[0]!.showIf, undefined);
   const startItems = itemsOfNeeded([
     { doc_id: "A", state: "choose", needed: [{ kind: "detail", subject: "S9", label: "Shop F", options: [{ code: "amount_only" }, { code: "skip" }] }] },
     { doc_id: "B", state: "choose", needed: [{ kind: "detail", subject: "S9", label: "Shop F", options: [] }] },

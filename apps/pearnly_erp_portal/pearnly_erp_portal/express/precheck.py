@@ -280,7 +280,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
             **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {}),
             **({"context": raw["context"]} if raw.get("context") else {}),  # 哪张票、哪一行、问什么、管多久（提问重做 12-16）
             # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6，同 Cowork）
-            **({card.NO_NEGALLOW: True} if raw.get(card.NO_NEGALLOW) else {})}
+            **({card.NO_NEGALLOW: True} if raw.get(card.NO_NEGALLOW) else {}),
+            **({"when": dict(raw["when"])} if raw.get("when") else {})}  # 另一题答成这个值才问（费用科目等物料题，12-22）
     chosen = next((row for row in rows if row["code"] == value), None) if value else None
     if chosen:
         item["value_label"] = chosen.get("name") or ""

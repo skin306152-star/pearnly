@@ -11,6 +11,7 @@ import json
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_erp_express_direct as base  # noqa: E402  共用替身与账套样本（同时装好 frappe 替身）
@@ -650,11 +651,10 @@ class Access(Precheck):
     def test_only_businesses_the_person_may_enter_are_offered_in_place(self):
         from pearnly_erp_portal.express import pending
 
-        intake = types.SimpleNamespace(DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
-        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
-                mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
-                mock.patch.object(pending.guard, "has", lambda capability, user=None: capability == "sales.write"):
+        with mock.patch.object(pending.guard, "has", lambda capability, user=None: capability == "sales.write"):
             self.assertEqual(pending._writable(), ("sales",))
+        source = (Path(base.__file__).resolve().parents[1] / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py").read_text("utf-8")
+        self.assertIn(f"DIRECTION_CAPABILITY = {json.dumps(pending.GUIDED)}", source)
 
 
 class DroppedTicket(Precheck):

@@ -359,7 +359,11 @@ export function distinctLabels(labels: readonly string[], codes: readonly string
 
 /** 一组项 → 一组题：带 when 的项的题带 show_if（依赖的那一项在它前面出题、选项里有那个值时；依赖的项没出题就照问）。 */
 export function itemQuestions(items: readonly AskItem[], company: string): AskQuestion[] {
-  const questions = items.map((item) => itemQuestion(item, company));
+  return withConditions(items, items.map((item) => itemQuestion(item, company)));
+}
+
+/** 题已经画好了，按各项的 when 挂上 show_if（题与项一一对应、同序）。 */
+export function withConditions(items: readonly AskItem[], questions: readonly AskQuestion[]): AskQuestion[] {
   return questions.map((q, i) => {
     const when = items[i]!.when;
     const at = when ? items.findIndex((other) => other.key === when.key) : -1;
@@ -468,10 +472,11 @@ export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: strin
         ...(refOf(doc.doc_id) ? { refs: [refOf(doc.doc_id)] } : {}),
         ...(need.current ? { value: String(need.current), ...(need.value_label ? { value_label: String(need.value_label) } : {}) } : {}),
         ...(need.search ? { search: String(need.search) } : {}),
+        ...(need.when ? { when: { key: `${need.when.kind}\n${need.when.subject}`, value: need.when.value } } : {}),
       });
     }
   }
-  return [...map.values()];
+  return [...map.values()].reduce<AskItem[]>(afterWhatTheyNeed, []);
 }
 
 // ── 站点请求 ────────────────────────────────────────────────────────────────

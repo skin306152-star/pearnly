@@ -15,7 +15,7 @@ import { co, lang, op } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught } from "@/lib/caught";
 import { AskCard } from "./ask-card";
-import { type AskResult, docAnswers, itemQuestion, itemsOfNeeded } from "./ask-shared";
+import { type AskResult, docAnswers, itemQuestions, itemsOfNeeded } from "./ask-shared";
 import { OperatorCard, useCardAction } from "./operator-card";
 import { uploadStateOf } from "./operator-steps";
 import {
@@ -154,7 +154,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   // 几张单的同一题（同一类、同一对象）只问一次（`itemsOfNeeded`），答案随「开始」交给站点记住，后面的单不再问
   const docs = prep?.docs;
   const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? ""), [prechecks, docs]);
-  const questions = useMemo(() => items.map((item) => itemQuestion(item, input.company)), [items, input.company]);
+  const questions = useMemo(() => itemQuestions(items, input.company), [items, input.company]);
   const [sent, setSent] = useState<AskResult | null>(null);
   // 同一张票已写进 Express 的（默认跳过）：人点了「再录一次」的放进 again
   const written = prechecks.filter((p) => p.state === "written");

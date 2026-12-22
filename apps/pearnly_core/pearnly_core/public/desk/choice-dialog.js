@@ -34,11 +34,29 @@
 		return out;
 	};
 
+	/** 这一题等哪一题（``when``：另一题答成这个值才问，服务端 `choices._expense_only`；费用科目等物料题答「记费用」，12-22）：
+	 *  那一题在同一个弹窗里的位置，不等、或那一题不在这里时 -1。 */
+	const waits_for = (needed, item) => (item.when
+		? needed.findIndex(other => other.kind === item.when.kind && other.subject === item.when.subject) : -1);
+
 	p.choice_dialog = {
+		/** 挂了条件的题的字段属性（官方 ``depends_on``：没轮到时不出、不必填）；``name``：第几题的字段名。没有条件回空。 */
+		depends: (needed, item, name) => {
+			const at = waits_for(needed, item);
+			if (at < 0) return {};
+			const when = `eval:doc.${name(at)} === ${JSON.stringify(item.when.value)}`;
+			return {reqd: 0, depends_on: when, mandatory_depends_on: when};
+		},
+		/** 这一题这次有没有问到（没有条件的都问到；有条件的看它等的那题答成了没有）。答案只收问到的，没问到的下一轮照问。 */
+		asked: (needed, item, value_at) => {
+			const at = waits_for(needed, item);
+			return at < 0 || value_at(at) === item.when.value;
+		},
 		/** 弹窗标题：只有一种描述句时就是它，几种时「这张票有 N 项需要选择」，都没有用 ``fallback``。 */
 		title: (needed, fallback) => {
-			const found = groups(needed || []);
-			return found.length > 1 ? __("choice.manyTitle", [needed.length]) : (found[0]?.title || fallback);
+			const now = (needed || []).filter(item => waits_for(needed, item) < 0);  // 要等别的题的先不算进项数
+			const found = groups(now);
+			return found.length > 1 ? __("choice.manyTitle", [now.length]) : (found[0]?.title || fallback);
 		},
 		/** 有上下文时的题名（``erp``：ERP 的存货叫物料）；没有上下文回空串，由产品用自己的叫法。 */
 		label: (item, {erp = false} = {}) => {

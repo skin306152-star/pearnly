@@ -452,6 +452,21 @@ def with_line_kinds(fields: Mapping[str, Any], kinds: Optional[Mapping[str, str]
     return {**fields, "items": [{**item, "posting_kind": kind} for item, kind in zip(rows, declared)]}
 
 
+def _expense_only(needed, subject) -> Dict[str, Any]:
+    """这一行还等着选物料（``subject`` 的存货题在同一批里、能选「记费用」）时，费用科目题挂的条件：物料题答了「记费用」才问（12-22：
+    选了「新建」这一行就是库存品，科目题多余，却还留在同一张卡上写着「这一行费用…」）。选了已有的非库存物料，存下后重判时再问。
+    条件的形状同 `write_precheck` 卡片项的 ``when``；一次只出一题的入口照 ``needed`` 的顺序，存货题总在前。"""
+    waiting = any(item.get("kind") == "item" and item.get("subject") == subject and item.get("expense") for item in needed)
+    return {"when": {"kind": "item", "subject": subject, "value": EXPENSE}} if waiting else {}
+
+
+def conditional(item, needed) -> bool:
+    """这一题此刻还不该问：挂着 ``when``、依赖的那题就在同一批 ``needed`` 里（还没答）。把要选的项直接列成文字的入口用它略过。"""
+    when = item.get("when") if isinstance(item, Mapping) else None
+    return bool(when) and any(other.get("kind") == when["kind"] and other.get("subject") == when["subject"]
+                              for other in needed or () if isinstance(other, Mapping))
+
+
 def _payment_question(subject, label, fields, guided) -> Dict[str, Any]:
     """付款方式那一题。引导模式下付款判断有把握（票种：收据 = 已付、完整税票 = 赊；漏斗 ``payment_verdict``）就作预选
     （来源 ``rule``，「怎么录」类，要点了才算，主会话 11-12）；没把握不预选。"""
@@ -497,7 +512,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     `config`：推送准备用的账套配置（含小助手上报的 `reported_customers / reported_suppliers / reported_products /
     reported_accounts / reported_departments`）；`remembered`：`{kind: {subject: value}}`，这份账套里记过的；
     `account_resolved`：费用科目已由科目映射（分类 → 科目）定下，不用再问。
-    `needed` 每条：`{kind, subject, label, options?, current?}`，页面据此弹一次框。
+    `needed` 每条：`{kind, subject, label, options?, current?, when?}`，页面据此弹一次框（``when``：另一题答成这个值才问，:func:`_expense_only`）。
     `fixed`：`{kind: value}`，自动录入规则给这条规则定的值（付款 / 抵进项 / 费用科目或销项收入科目 / 存货 / 部门），只对这张票生效、
     优先于账套里记过的，不写进账套记忆（用户 2026-10-08：规则的默认值只管自己的票）。对方档不在此列。
     `receipts`：POS 日汇总票里非现金的付款方式 `[(subject, label)]`（`contracts.pos`）；每一种要一个收款科目，
@@ -731,7 +746,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             # 我们就怎么做」；真账 100 本：同一供应商不同品名 95.6% 落不止一个科目），每一行问一次、按行记住；这家对方记过的整单科目
             # 只作预选。整单科目只给没有明细 / 一行汇总（费用车道）的票兜底（下面照旧）
             for key, label in missing:
-                needed.append({"kind": "account", "subject": key, "label": label, "current": party_value})
+                needed.append({"kind": "account", "subject": key, "label": label, "current": party_value,
+                               **_expense_only(needed, key)})
         elif party_value:
             applied["account"] = value
             # 哪来的（写进载荷 account_source，CC 推送结果据此说清科目怎么定的，验收 F19）；人这次选的 / 历史定的由
@@ -743,7 +759,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["account"] = next(iter(by_line.values()))
             applied["account_from"] = "remembered"
         else:
-            needed.append({"kind": "account", "subject": party_key, "label": name, "current": value or ""})
+            # 整单一题：只有一行的票，那一行还等着选物料时同样挂条件；几行的说不清靠哪一行，照旧直接问
+            only = item_subject(direction, tax, name, str(rows_all[0].get("name") or "").strip()[:50]) if len(rows_all) == 1 else ""
+            needed.append({"kind": "account", "subject": party_key, "label": name, "current": value or "",
+                           **_expense_only(needed, only)})
 
     # ── 销项的收入科目：只有定时任务设了默认收入科目才定（用户 2026-10-20），不用账套记忆、不问；没设照连接的默认收入科目。
     # 与进项同一口径：科目映射（分类 → 科目）已定的照映射，科目须在这份账套的科目表里
@@ -1533,7 +1552,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["conditional", "DEPARTMENT_NONE", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

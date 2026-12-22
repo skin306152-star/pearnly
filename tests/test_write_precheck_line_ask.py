@@ -339,6 +339,23 @@ class Answer(Fixture):
         out = self.tap(backend, message, 1)  # 赊账：接着问仓
         self.assertEqual(out["messages"][0]["text"].splitlines()[1], "仓库")
 
+    def test_the_item_is_asked_before_the_expense_account_whatever_order_they_come_in(self):
+        # 12-22：LINE 一次只出一题。费用科目等物料题：物料先问，答「记费用」才问科目，选「新建」就不问
+        item = {"kind": "item", "subject": "purchase|1|ice", "label": "Ice", "options": [{"code": "__new__"}, {"code": "__expense__"}]}
+        account = {"kind": "account", "subject": "purchase|1|ice", "label": "Ice", "options": [{"code": "51-01", "name": "Exp"}],
+                   "when": {"kind": "item", "subject": item["subject"], "value": "__expense__"}}
+        for asked in ([account, item], [item, account]):
+            for picked, more in ((0, False), (1, True)):
+                with self.subTest(first=asked[0]["kind"], picked=picked):
+                    self.payload = {}
+                    backend = Backend({"d1": asked})
+                    message = self.start(backend)["messages"][0]
+                    self.assertIn("物料", message["text"])
+                    out = self.tap(backend, message, picked)
+                    self.assertEqual(any("51-01" in str(row) or "Exp" in str(row) for row in out.get("messages") or ()), more)
+                    if not more:
+                        self.assertEqual(out["status"], ask.IDLE)
+
 
 class SeveralParties(Fixture):
     """同税号几个对方档（12-14 用户）：候选不超过 12 个用按钮；超出不跳网页，打关键词只在这一题的候选里匹配。"""

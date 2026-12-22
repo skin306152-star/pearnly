@@ -310,6 +310,63 @@ class Locations(unittest.TestCase):
         self.assertEqual(kinds(again), ["location"])
 
 
+class ExpenseAccountAfterItem(unittest.TestCase):
+    """费用科目题等物料题（12-22）：没声明的行名字对不上时，物料题答了「记费用」才问科目；选「新建」成库存品，科目题不该留在卡上。"""
+
+    PARTY = ("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.")
+    ONE = [{"name": "ของใหม่", "qty": "1", "price": "5", "subtotal": "5"}]
+
+    FULL = {"buyer_tax": BIGC, "buyer_name": "บิ๊กซี", "invoice_number": "NG-1", "subtotal": "292.52"}   # 完整税票：科目按行问
+
+    def resolve(self, items, remembered=None, fields=None, **more):
+        return C.resolve(purchase(posting_payment_manual="credit", items=items, **(self.FULL if fields is None else fields)),
+                         direction="purchase", posting_kind=None, config=CONFIG, remembered=remembered or {}, undeclared_lines=True, **more)
+
+    def test_the_account_waits_for_the_item_and_comes_after_it(self):
+        result = self.resolve(self.ONE)
+        self.assertEqual(kinds(result), ["item", "account"])   # 一次只出一题的入口照这个顺序：先物料
+        item, account = result["needed"]
+        self.assertEqual(account["when"], {"kind": "item", "subject": item["subject"], "value": C.EXPENSE})
+        self.assertTrue(C.conditional(account, result["needed"]))
+        self.assertFalse(C.conditional(item, result["needed"]))
+        # 简易税票只有一行时同样等
+        self.assertEqual(self.resolve(self.ONE, fields={})["needed"][1]["when"]["value"], C.EXPENSE)
+
+    def test_after_the_item_is_answered_only_an_expense_line_is_asked(self):
+        key = C.item_subject(*self.PARTY, "ของใหม่")
+        self.assertEqual(kinds(self.resolve(self.ONE, {"item": {key: C.NEW}})), [])
+        asked = self.resolve(self.ONE, {"item": {key: C.EXPENSE}})
+        self.assertEqual(kinds(asked), ["account"])
+        self.assertNotIn("when", asked["needed"][0])
+
+    def test_each_line_waits_for_its_own_item(self):
+        items = [*self.ONE, {"name": "ของใหม่ 2", "qty": "1", "price": "5", "subtotal": "5"}]
+        first = C.item_subject(*self.PARTY, "ของใหม่")
+        result = self.resolve(items, {"item": {first: C.EXPENSE}})
+        waits = {row["label"]: "when" in row for row in result["needed"] if row["kind"] == "account"}
+        self.assertEqual(waits, {"ของใหม่": False, "ของใหม่ 2": True})
+
+    def test_the_supplier_account_answered_once_is_still_remembered(self):
+        # 「问一次记住」的供应商费用科目照旧：记过的只作这一行的预选（12-14 逐行按物料定科目）；公司规则定了的直接用、不问
+        accounts = [row["code"] for row in CONFIG["reported_accounts"]]
+        party = C.supplier_subject(*self.PARTY)
+        key = C.item_subject(*self.PARTY, "ของใหม่")
+        for answered in ({}, {"item": {key: C.EXPENSE}}):
+            result = self.resolve(self.ONE, {**answered, "account": {party: accounts[0]}})
+            account = next(row for row in result["needed"] if row["kind"] == "account")
+            self.assertEqual(account["current"], accounts[0])
+            ruled = self.resolve(self.ONE, {**answered, "account": {party: accounts[0]}}, party_account_ruled=True)
+            self.assertNotIn("account", kinds(ruled))
+            self.assertEqual(ruled["applied"]["account"], accounts[0])
+            # 简易税票（科目按整家对方问）：记过的直接用，不问
+            simple = self.resolve(self.ONE, {**answered, "account": {party: accounts[0]}}, fields={})
+            self.assertNotIn("account", kinds(simple))
+            self.assertEqual(simple["applied"]["account"], accounts[0])
+        # 这一行记过的科目：物料答「记费用」后直接用，不再问
+        settled = self.resolve(self.ONE, {"item": {key: C.EXPENSE}, "account": {key: accounts[0]}})
+        self.assertEqual(kinds(settled), [])
+
+
 class NonStockSameName(unittest.TestCase):
     """测试机 11-09（shots/13）：销货明细「ค่าบริการหน้าร้าน 7-11」与 Express 的非库存品（码 ค่าบริการ）同名，卡片预选「走库存」
     重判后却问「Express 中尚无商品资料」、推荐新建（会建出重复物料）。同名比对只看了库存品；非库存品同名同样是「Express 有这件」。"""

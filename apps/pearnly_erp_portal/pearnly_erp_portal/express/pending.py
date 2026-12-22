@@ -55,6 +55,8 @@ STOCK_ROUTES = {"in": "pearnly-stock-in", "out": "pearnly-stock-out", "transfer"
                 "adjust": "pearnly-stock-adjust"}  # 物料调整（岳父 11-06）
 # 写账前置判定的单号前缀（`express.precheck`）：采购、销售同代录；收银日汇总 / 退货单、出入库单、盘点另起
 PRECHECK_PREFIXES = {"P": PURCHASE, "S": SALES, "D": POS_DAY, "T": STOCK, "C": COUNT}
+# 有单据引导的业务 → 开单权（同对话收单 `integrations.intake.DIRECTION_CAPABILITY`，测试比对；那个模块重，列表不导入它）
+GUIDED = {"purchase": "purchase.write", "sales": "sales.write"}
 LIMIT_MAX = 200  # 接口一页最多几张（一次回包别太大）；要后面的带 ``start`` 再取，张数与计数永远按全部算
 # 停下的原因码 → 文案词条（与单据页 `public/desk/transactions.js` 的 EXPRESS_REASONS 同一张表，契约测试比对）
 REASONS = {
@@ -340,9 +342,7 @@ def _item(row, no_book=None, writable=()) -> dict:
 
 def _writable(user=None) -> tuple:
     """本人有开单权的单据引导业务（采购 / 销售）。"""
-    from pearnly_erp_portal.integrations import intake
-
-    return tuple(business for business, capability in intake.DIRECTION_CAPABILITY.items() if guard.has(capability, user=user))
+    return tuple(business for business, capability in GUIDED.items() if guard.has(capability, user=user))
 
 
 def _no_book_label(row, no_book) -> str:

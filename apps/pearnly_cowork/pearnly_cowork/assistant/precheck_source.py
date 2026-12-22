@@ -213,7 +213,8 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
     if asked_before is not None:
         # 按预选重判才多出来的项（存货对照、出库仓）只在入账方式答成预选值时才问、才算数（测试机 11-09：选了按服务录入还问出库仓）
         when = {"kind": GOODS_POSTING, "subject": goods["subject"], "value": goods["value"]}
-        asked = [{**item, "when": dict(when)} if (item["kind"], item["subject"]) not in asked_before else item
+        # 自己已挂着条件的（费用科目等物料题）留着：它等的那题不成立时它也不成立
+        asked = [{**item, "when": dict(when)} if (item["kind"], item["subject"]) not in asked_before and not item.get("when") else item
                  for item in asked]
     items.extend(asked)
     if conversation or assistant_guided.active():  # CC 对话（直写、代录都有会话号）
@@ -545,6 +546,8 @@ def choice_items(view, fields, direction) -> list:
             entry["context"] = item["context"]  # 哪张票、哪一行、问什么、管多久（`service._choices` 挂的，提问重做 12-16）
         if item.get(card.NO_NEGALLOW):
             entry[card.NO_NEGALLOW] = True  # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6）
+        if item.get("when"):
+            entry["when"] = dict(item["when"])  # 另一题答成这个值才问（费用科目等物料题，12-22，同 ERP）
         if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
             # 同税号几个对方档那一题（``record_subject``，12-14）只在这几个候选里选，不走整张对方表搜索
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
