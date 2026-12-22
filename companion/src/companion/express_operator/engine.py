@@ -1380,18 +1380,31 @@ class Engine:
             if self._line_recovered:
                 self._lines_done = index
                 continue  # AI 接手时已把这一行录完、光标停在下一行
-            # 单价之后回车走完这一行：焦点回到下一行的品码格（同一列、往下一行）为止
+            # 单价之后回车走完这一行：焦点从右边的格回到品码栏（或它左边的行号栏）就是到了下一行。不看上下：明细表只显示几行，
+            # 录满后 Express 滚屏，下一行反而比刚录的这行高（12-22 真机 69EXP\\TEST 12 行采购：显示 6 行，第 6 行滚到最上、第 7 行
+            # 在第二格；原来要求更靠下，多按回车把空品码格按出查找框，作废占号）
             for _ in range(6):
+                before = self._cell().get("rect")
                 enter(400)
-                rect = self._cell().get("rect") or [0, 0, 0, 0]
+                rect = self._moved_from(before)
                 # 到了下一行的品码格就停；账套设了「允许插入明细行」时下一行先到行号栏（在品码格左边）——也停在那里，
                 # 不把空行的品码格打开（打开就填满空格，存档时 Express 拿空格当品码去查、弹选择框，11-20 测试机2）
-                if rect[0] < start[0] + 8 and rect[1] > start[1] + 5:
+                if len(rect) == 4 and rect[2] > rect[0] and rect[0] < start[0] + 8:
                     self._layer("win32")
                     break
             else:
                 self._recover(where, "Enter did not reach the next line", text, {"stage": "line"})
             self._lines_done = index
+
+    def _moved_from(self, before) -> List[int]:
+        """按过回车之后焦点格的位置：Express 慢（滚屏、算这一行）时等它离开原来那格再读，最多 ``UNIT_WAIT_S``——没等就再按一下，会多走一格。"""
+        rect = self._cell().get("rect") or []
+        deadline = self.clock() + UNIT_WAIT_S
+        while (not rect or rect == before) and self.clock() < deadline:
+            self.act([{"do": "wait", "ms": SLOW_STEP_MS}], windows=False)
+            self._auto_dialogs()
+            rect = self._cell().get("rect") or []
+        return list(rect)
 
     def _load_line_masters(self) -> None:
         """认品名格要的两样（只读）：这张单各品码的主档品名、这本账套的仓库表。读不到就空着，只按字的长短认。"""
