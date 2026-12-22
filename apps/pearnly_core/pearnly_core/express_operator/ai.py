@@ -18,7 +18,7 @@ import frappe
 from pearnly_core.ai_usage import contracts as usage_contracts, ledger
 
 KINDS = ("check", "turn")
-# 型号由 CC 桌面版写在请求里：新版（1.12.50 起）用 Opus 5.6，还没更新的电脑用 5.5，两个都收
+# 型号由 CC 桌面版写在请求里：新版（1.12.51 起）用 Opus 5.6，还没更新的电脑用 5.5，两个都收
 HAIKU, OPUS, OPUS_BEFORE = "claude-haiku-5-5", "claude-opus-5-6", "claude-opus-5-5"
 MODELS = (HAIKU, OPUS, OPUS_BEFORE)
 # 美元 / 百万 token：输入、输出、写缓存、读缓存（只估算费用上限用；与识别引擎 `claude_ocr.engine.PRICE`、账本 `ai_usage.prices`
