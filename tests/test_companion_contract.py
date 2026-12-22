@@ -1382,6 +1382,9 @@ class PosPayload(unittest.TestCase):
         self.assertIn(_literal(erp / "stock_entry.py", "TRANSFER_PAYLOAD_VERSION"),
                       _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS"))
         self.assertEqual(_literal(erp / "stock_entry.py", "TRANSFER_PAYLOAD_VERSION") > 12, True)
+        # 调拨带部门（12-22）：两端同号，CC 桌面版认得
+        self.assertEqual(_literal(erp / "stock_entry.py", "TRANSFER_DEPARTMENT_PAYLOAD_VERSION"),
+                         _literal(COMPANION / "payload_contract.py", "TRANSFER_DEPARTMENT_PAYLOAD_VERSION"))
         self.assertEqual(_literal(COMPANION / "dbf_transfer.py", "TRANSFER"), "RL")
         for path in (erp / "stock_entry.py", COMPANION / "dbf_transfer.py"):
             self.assertTrue(quoted(path.read_text(encoding="utf-8"), "to_loccod"), path)

@@ -1487,7 +1487,7 @@ covers = [
 
 [[flow]]
 id = "erp.departments.documents"
-title = "ERP 单据的部门：采购 / 销售 / 出库单头一栏、调拨没有、列表列与筛选、打印与导出、别家公司和停用的拒收（12-22）"
+title = "ERP 单据的部门：采购 / 销售 / 出库 / 调拨单头一栏、列表列与筛选、打印与导出、别家公司和停用的拒收（12-22）"
 module = "scripts/flows/erp_department_documents.py"
 start = "/desk/pearnly-purchase"
 user = "admin"

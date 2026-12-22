@@ -2987,6 +2987,7 @@ guide.step.stock_out.units,Units
 guide.step.stock_out.warehouse,Warehouse
 guide.step.stock_transfer.book,Account Set
 guide.step.stock_transfer.day,Date
+guide.step.stock_transfer.department,Department
 guide.step.stock_transfer.file,Attachments
 guide.step.stock_transfer.note,Note
 guide.step.stock_transfer.rows,Product

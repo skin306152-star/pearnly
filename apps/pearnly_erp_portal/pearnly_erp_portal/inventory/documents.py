@@ -225,7 +225,7 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
         "doctype": DOCTYPE, "direction": direction, "posting_date": posting_date,
         "warehouse": warehouse, "to_warehouse": destination, "supplier": None if transfer or direction == ADJUST else supplier,
         "doc_no": doc_no, "reason": reason, "purpose": _purpose(direction, purpose),
-        # 部门（12-22）：单头一个、可以留空；没给这一栏的取建议值，调拨不带（`masters.document_department`）
+        # 部门（12-22）：单头一个、可以留空；没给这一栏的取建议值（`masters.document_department`）
         **document_department.settle(company, document_department.kind_of(direction), department,
                                       day=posting_date, warehouse=warehouse),
         "ref_type": ref_type, "ref_id": ref_id, "stock_count": stock_count, "dedupe_key": dedupe_key, "status": "draft",

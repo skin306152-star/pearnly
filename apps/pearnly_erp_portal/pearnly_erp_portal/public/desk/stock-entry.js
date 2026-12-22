@@ -69,8 +69,8 @@
 			{ fieldtype: "Column Break" },
 			{ fieldtype: "Date", fieldname: "posting_date", label: t("trade.date"),
 				default: doc.posting_date || frappe.datetime.get_today(), reqd: 1 },
-			// 部门（12-22）：调拨不带（CC 桌面版写调拨还不带这一栏）。能改时不用 default（它走 Link 校验），建好表单后同步写进去
-			...(!transfer && (defaults.departments || doc.department) ? [{ fieldtype: "Link", options: "ERP Department",
+			// 部门（12-22）。能改时不用 default（它走 Link 校验），建好表单后同步写进去
+			...(defaults.departments || doc.department ? [{ fieldtype: "Link", options: "ERP Department",
 				fieldname: "department", label: __("Department"), only_select: true, get_query: p.department.query,
 				formatter: value => p.escape((value && frappe.utils.get_link_title("ERP Department", value)) || value || ""),
 				...(editable ? {} : { default: doc.department || "" }) }] : []),
@@ -139,7 +139,7 @@
 		// 单头只交调拨的调出 / 调入仓；其余的仓在行上（单头存的默认仓由服务端取第一行的仓）
 		const clean = values => ({ posting_date: values.posting_date,
 			purpose: values.purpose || "", reason: values.reason,
-			...(transfer ? {} : { department: p.department.value(values) }),
+			department: p.department.value(values),
 			...(transfer ? { warehouse: values.warehouse, to_warehouse: values.to_warehouse } : {}),
 			lines: p.trade.clean(values.lines) });
 		const PURPOSES = { in: ["return", "other"], out: ["internal_use", "damage", "sample", "production", "other"] };
@@ -268,8 +268,8 @@
 				sort_fields: ["doc_no", "posting_date", "warehouse_name", "status", "creation"],
 				// 本页只开放「Express 状态」一个原生筛选（按状态词，结果不明单列一档；服务端 `express.contracts.ledger_word_filter`，
 				// 同采购 / 销售列表），没接 Express 的站点不出
-				...(p.express_used() || (!transfer && p.department.used()) ? { filter_fields: [
-					...(transfer ? [] : p.department.filter()),
+				...(p.express_used() || p.department.used() ? { filter_fields: [
+					...p.department.filter(),
 					...(p.express_used() ? [{ fieldname: "ledger_word", label: __("Express Status"), fieldtype: "Select",
 						labels: value => __(value) }] : [])] } : {}),
 				load: p.trade.load(api, "api_list_stock_entries", "api_stock_entry_total", () => ({ direction,
@@ -284,7 +284,7 @@
 					{ fieldname: "posting_date", width: 110, min_width: 96, label: t("trade.date") },
 					{ fieldname: "warehouse_name", width: 150, min_width: 120, label: t(transfer ? "trade.fromWarehouse" : "trade.warehouse") },
 					...(transfer ? [{ fieldname: "to_warehouse_name", width: 150, min_width: 120, label: t("trade.toWarehouse") }] : []),
-					...(transfer ? [] : p.department.column()),
+					...p.department.column(),
 					{ fieldname: "status", width: 90, min_width: 74, label: t("trade.status"), format: value => __(value) },
 					// 备注前面带上用途（五列一屏放得下，不另占一列）。
 					{ fieldname: "reason", width: 210, min_width: 150, label: t("trade.note"),

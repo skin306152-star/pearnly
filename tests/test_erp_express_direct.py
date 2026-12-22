@@ -4826,7 +4826,7 @@ class StockEntries(Base):
         self.assertTrue(payload["respect_period_lock"])
         self.assertEqual(result["book"]["key"], key)
 
-    def test_the_department_goes_on_issues_receipts_and_adjustments_but_not_transfers(self):
+    def test_the_department_goes_on_every_stock_document_and_a_transfer_needs_payload_29(self):
         key = self.computer([book()])[0]
         self.masters(key, departments=[{"code": "01", "name": "ขาย"}])
         got = lambda **extra: self.stock.prepare(self.body(**extra), COMPANY, lambda company, chosen: None)["payload"]  # noqa: E731
@@ -4837,7 +4837,11 @@ class StockEntries(Base):
         self.assertEqual((cleared.get("depcod"), cleared["depcod_none"], cleared["payload_version"]), (None, True, 6))
         self.assertFalse({"depcod", "depcod_none"} & set(got()))
         self.assertNotIn("depcod", got(department="99"), "这份账套里没有的不带")
-        self.assertNotIn("depcod", got(doctype="RL", loccod="01", to_loccod="02", department="01"))
+        move = {"doctype": "RL", "loccod": "01", "to_loccod": "02"}
+        payload = got(**move, department="01")
+        self.assertEqual((payload["depcod"], payload["payload_version"]), ("01", 29))
+        self.assertEqual(got(**move)["payload_version"], self.stock.TRANSFER_PAYLOAD_VERSION, "没选部门的调拨照旧，旧版也能写")
+        self.assertEqual(got(**move, department="__none__")["payload_version"], self.stock.TRANSFER_PAYLOAD_VERSION)
 
     def test_holds_until_the_masters_are_read_and_asks_once_between_two_books(self):
         key = self.computer([book()])[0]

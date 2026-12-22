@@ -1,7 +1,7 @@
 """流程用例：ERP 单据单头「部门」（2026-12-22，`masters.document_department`）。
 
 - 新建采购单 / 销售单：表单上看得到「部门」一格，下拉只有本公司启用的部门。
-- 出库：列表「新建」弹窗里选部门、提交 → 库里那张单记着它；调拨弹窗没有这一格。
+- 出库：列表「新建」弹窗里选部门、提交 → 库里那张单记着它；调拨弹窗也有这一格。
 - 采购列表：有「部门」一列显示名称，按部门筛只剩带它的单；没带部门的那张不在里面。
 - 列表筛选里选部门：只列本公司的，「新建」与箭头开我们自己的部门弹窗，不进框架原生表单。
 - 只读详情显示部门名称，不显示内部编号；出库单打印「แผนก」一格印「编号 · 名称」。
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_lib import JS, LINES, codes, company, js_value, void_documents, warehouses  # noqa: E402
 from erp_purchase_create import CAPTURE  # noqa: E402
 
-TITLE = "ERP 单据的部门：采购 / 销售 / 出库单头一栏、调拨没有、列表列与筛选、打印"
+TITLE = "ERP 单据的部门：采购 / 销售 / 出库 / 调拨单头一栏、列表列与筛选、打印"
 USER = "admin@erp.regression"
 FIELD = ("const field=f=>{const x=f&&f.fields_dict&&f.fields_dict.department; return !!x&&!x.df.hidden&&x.$wrapper.is(':visible');};"
          "const form=()=>{let f=null; $('.pearnly-form, .page-body .form-layout, .layout-main-section').find('[data-fieldname=\"department\"]').each((_,e)=>{if(e.offsetParent) f=e;}); return f;};")
@@ -160,7 +160,7 @@ def judge(params, results, camera_code=None):
          "ok": params["label"] in detail and params["good"] not in detail},
         {"case": "a stock out entry takes a department in its dialog", "seen": by.get("出库"),
          "ok": by.get("出库", {}).get("shown") is True and by["出库"].get("closed") is True and not by["出库"].get("msg")},
-        {"case": "a transfer has no department field", "seen": by.get("调拨"), "ok": by.get("调拨", {}).get("has") is False},
+        {"case": "a transfer has the department field", "seen": by.get("调拨"), "ok": by.get("调拨", {}).get("has") is True},
     ]
 
 

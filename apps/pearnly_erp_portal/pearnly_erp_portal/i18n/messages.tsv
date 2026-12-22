@@ -2235,6 +2235,7 @@ Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_out
 Date	日期	วันที่	日付	guide.step.stock_transfer.day
 From Warehouse	调出仓库	คลังต้นทาง	移動元倉庫	guide.step.stock_transfer.warehouse
 To Warehouse	调入仓库	คลังปลายทาง	移動先倉庫	guide.step.stock_transfer.to_warehouse
+Department	部门	แผนก	部門	guide.step.stock_transfer.department
 Product	物料	สินค้า	商品	guide.step.stock_transfer.rows
 Units	按台记录	รายชิ้น	個体	guide.step.stock_transfer.units
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_transfer.book

@@ -565,7 +565,7 @@ class Walk(Base):
         self.assertEqual((found["status"], found.get("wait"), found["reason_text"]), ("queued", None, "express.reason.reading"))
 
     def test_the_department_is_decided_never_asked_and_can_be_changed(self):
-        """12-22：公司没有部门时卡上、复核上都不出；有就先定好（建议值或不记）进「已定」，可改；调拨没有这一步。"""
+        """12-22：公司没有部门时卡上、复核上都不出；有就先定好（建议值或不记）进「已定」，可改。"""
         _name, found = self.out_to_review()
         self.assertNotIn("department", [line["key"] for line in found["review"]["lines"]])
         STATE["departments"] = {"D1": "01 · ขาย", "D2": "02 · คลัง"}
@@ -580,7 +580,7 @@ class Walk(Base):
         run.confirm(name, found["version"])
         self.assertEqual(STATE["created"][-1]["department"], "D2")
         steps = {guide["id"]: [step["key"] for step in guide["steps"]] for guide in cc_stock_guides.GUIDES}
-        self.assertEqual({key for key, keys in steps.items() if "department" in keys}, {"stock_out", "stock_in", "stock_adjust"})
+        self.assertEqual({key for key, keys in steps.items() if "department" in keys}, {"stock_out", "stock_transfer", "stock_in", "stock_adjust"})
 
     def test_the_entry_is_created_inside_this_conversation_so_its_book_goes_on_the_entry(self):
         # 12-03 拼车真机：对话选 TEST2，确定时没带对话，提交排直写时单上没记本对话账套、后台按日期写进了 TEST
