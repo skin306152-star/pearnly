@@ -36,6 +36,7 @@ FACE_KEYS = {
               "party_branch": "buyer_branch_no", "date": "doc_date"},
 }
 PRINTED = "printed_total"      # 票面合计：只在识别读到的合计与明细对不上时给（`_row`）
+DEPARTMENT = "department"      # 从清单里选的那一格（12-22）：没有部门的公司不出；空 = 不记
 LINE_KEYS = ("description", "qty", "unit_price")   # 明细里能改的列（金额 = 数量 × 单价，网页同算）
 # 改不了的格（原因码给页面，页面按码出四语）
 COMPUTED = "computed"
@@ -142,6 +143,8 @@ def _document_review(doc_id, kind, doc) -> dict:
                          "amount": row.get("amount")} for row in doc.get("lines") or ()]}
     face = card.face(fields)
     marks = card.check(face)
+    if doc.get(DEPARTMENT):
+        face[DEPARTMENT] = doc.get(DEPARTMENT)
     return {"doc_id": doc_id, "direction": kind.code, "version": str(doc.get("modified") or ""), "face": face,
             "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": []}
 
@@ -255,14 +258,37 @@ def _keep_read(result, agreed) -> None:
         result[checks.READ_LINES] = [dict(row) for row in result.get("lines") or ()]
 
 
+def _department_choices(company, shown=()) -> dict:
+    """复核卡「部门」一格的下拉：不记部门 + 这家公司启用的；``shown``：单上已经挂着、不在清单里的也列（只看得到名称）。没有部门回空。"""
+    from pearnly_erp_portal.masters import document_department
+
+    rows = document_department.options(company)
+    missing = document_department.labels(set(filter(None, shown)) - {row["code"] for row in rows})
+    rows += [{"code": code, "name": name} for code, name in missing.items()]
+    return {DEPARTMENT: {"label": _("Department"), "options": [{"code": "", "name": _("guide.option.department.__none__")}, *rows]}} \
+        if rows else {}
+
+
+def _department(doc, result) -> str:
+    """这张票此刻记哪个部门（档名，空 = 不记）：卡上改过的，没改过是提交时会取的那个（`intake.department_of`）。"""
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    return chat_intake.department_of(doc, result) or ""
+
+
 def _version(doc) -> str:
     return str(doc.modified or "")
 
 
-def _row(doc_id, doc) -> dict:
+def _row(doc_id, doc, departments=None) -> dict:
+    """``departments``：这家公司有没有部门（一批只查一次）；不给就现查。"""
+    from pearnly_erp_portal.masters import document_department
+
     result = json.loads(doc.result or "{}")
     fields = _fields(doc, result)
     face = card.face(fields)
+    if document_department.used(doc.company) if departments is None else departments:
+        face[DEPARTMENT] = _department(doc, result)
     marks = card.check(face, card.unsettled_face(result.get("unsettled"), "seller" if doc.direction == "purchase" else "buyer",
                                                     {"invoice_number": result.get("doc_no"), "buyer_tax": result.get("buyer_tax_id"),
                                                      "seller_tax": result.get("supplier_tax_id") or result.get("seller_tax_id")}))
@@ -284,7 +310,7 @@ def _row(doc_id, doc) -> dict:
         marks["cells"][PRINTED] = card.AMOUNT
         marks["blocking"].append(PRINTED)
         marks["marks"] = [code for code in card.MARKS if code in marks["marks"] or code == card.AMOUNT]
-    editable = [*FACE_KEYS[doc.direction], *((PRINTED,) if PRINTED in face else ()),
+    editable = [*FACE_KEYS[doc.direction], *((PRINTED,) if PRINTED in face else ()), *((DEPARTMENT,) if DEPARTMENT in face else ()),
                 *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS), card.ADD_LINE,
                 *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": doc.direction, "version": _version(doc), "face": face, "marks": marks["marks"],
@@ -295,7 +321,10 @@ def review(ctx, doc_ids) -> dict:
     """复核卡：每张一行票面与标记（标记不拦，``blocking`` 那几格写不进账本、这一张这次不写）。不是本人的 / 已提交的 / 识别没成的不列。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
+    from pearnly_erp_portal.masters import document_department
+
     found = _records(ctx, doc_ids)
+    used = document_department.used(_company(ctx))
     rows = []
     for doc_id in _ids(doc_ids):
         if doc_id.partition(":")[0] in DOCUMENT_PREFIXES:
@@ -306,13 +335,15 @@ def review(ctx, doc_ids) -> dict:
         row = found.get(doc_id)
         if row is None or row.status != chat_intake.READY:
             continue
-        rows.append(_row(doc_id, row))  # loop-query: 合计按网页同一个算法逐张算（intake.totals），一次引导最多 DOCS_MAX 张
-    return {"rows": rows}
+        rows.append(_row(doc_id, row, used))  # loop-query: 合计按网页同一个算法逐张算（intake.totals），一次引导最多 DOCS_MAX 张
+    shown = [row["face"].get(DEPARTMENT) for row in rows]
+    choices = _department_choices(_company(ctx), shown) if used or any(shown) else {}
+    return {"rows": rows, **({"choices": choices} if choices else {})}
 
 
 def edit(ctx, doc_id, field, value) -> dict:
-    """就地改一格，写回收单记录的识别结果（锁住这一行、只认本人、只认还没提交的）。能改：单号、对方名、税号、分店、日期，
-    明细的说明 / 数量 / 单价，明细加一行 / 删一行（每行的选择跟着对齐，:func:`_relined`）；合计、税额、明细金额由网页同一算法算，
+    """就地改一格，写回收单记录的识别结果（锁住这一行、只认本人、只认还没提交的）。能改：单号、对方名、税号、分店、日期、
+    部门（从清单选），明细的说明 / 数量 / 单价，明细加一行 / 删一行（每行的选择跟着对齐，:func:`_relined`）；合计、税额、明细金额由网页同一算法算，
     改了回 ``refused: computed``。回改后的这一行。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
@@ -343,6 +374,11 @@ def edit(ctx, doc_id, field, value) -> dict:
     elif field in keys:
         face, _marks = card.edit(card.face(_fields(doc, result)), field, value)
         result[keys[field]] = face[field]
+    elif field == DEPARTMENT:
+        from pearnly_erp_portal.masters import document_department
+
+        # 选的要是这家公司启用的部门（原来挂着的停用部门照旧留），空 = 不记
+        result[chat_intake.DEPARTMENT] = document_department.choose(doc.company, value, keep=_department(doc, result)) or ""
     elif op:
         _keep_read(result, agreed)
         # 加一行 / 删一行（手工新建的空白票、改识别结果）：明细与每行的选择一起改，判定卡的行题按新的行问

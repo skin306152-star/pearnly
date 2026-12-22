@@ -227,6 +227,40 @@ def to_warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _only(rows, codes) if codes is not None else _warehouse_page(rows, txt, start, page_length)
 
 
+# ── 部门（出库、入库、物料调整；调拨不带，`masters.document_department`）──────────────────────────────────────────
+
+
+NO_DEPARTMENT = "__none__"          # 选项码：不记部门（引擎里空值算没答）
+NO_DEPARTMENT_LABEL = "guide.option.department.__none__"
+
+
+def _departments(ctx) -> list:
+    from pearnly_erp_portal.masters import document_department
+
+    with _acting(ctx):
+        rows = document_department.options(_company(ctx))
+    return [{"code": NO_DEPARTMENT, "name": _(NO_DEPARTMENT_LABEL)}, *rows] if rows else []
+
+
+def department_default(ctx):
+    """后台先定好、进「已定」可改，不出必答题：建议值（同网页预填），没有建议就是不记。公司一个部门都没有的，这一步不出（``quiet``）。"""
+    from pearnly_erp_portal.masters import document_department
+
+    rows = _departments(ctx)
+    if not rows:
+        return {"value": NO_DEPARTMENT, "quiet": True}
+    with _acting(ctx):
+        found = document_department.offered(_company(ctx), document_department.kind_of(_direction(ctx)),
+                                            _answers(ctx).get("day") or None, _default_warehouse(ctx)) or NO_DEPARTMENT
+    row = next((row for row in rows if row["code"] == found), rows[0])
+    return {"value": row["code"], "value_label": row["name"], "source": "ledger" if row["code"] != NO_DEPARTMENT else "default"}
+
+
+def department_options(ctx, txt="", start=0, page_length=20, codes=None):
+    rows = _departments(ctx)
+    return _only(rows, codes) if codes is not None else _page(rows, txt, start, page_length)
+
+
 def _default_warehouse(ctx) -> str:
     return str(_answers(ctx).get("warehouse") or (warehouse_default(ctx) or {}).get("value") or "")
 
@@ -833,6 +867,11 @@ def review(ctx, draft) -> dict:
     if direction == "transfer":
         target = str(answers.get("to_warehouse") or "")
         out["lines"].append(_line(ctx, "to_warehouse", warehouses.get(target) or target, "to_warehouse"))
+    if direction != "transfer":
+        departments = {row["code"]: row["name"] for row in _departments(ctx)}
+        if departments:
+            chosen = str(answers.get("department") or (department_default(ctx) or {}).get("value") or NO_DEPARTMENT)
+            out["lines"].append(_line(ctx, "department", departments.get(chosen) or chosen, "department"))
     if answers.get("purpose"):
         out["lines"].append(_line(ctx, "purpose", _(f"stock.purpose.{answers['purpose']}"), "purpose"))
     if answers.get("note"):
@@ -949,6 +988,8 @@ def confirm(ctx, values, draft, consent) -> dict:
                 direction=direction, posting_date=values["day"], warehouse=_default_warehouse(ctx),
                 **({"to_warehouse": values.get("to_warehouse")} if direction == "transfer" else {}),
                 **({"purpose": values["purpose"]} if values.get("purpose") else {}),
+                **({"department": "" if values["department"] == NO_DEPARTMENT else values["department"]}
+                   if values.get("department") else {}),
                 reason=values.get("note") or None, lines=_lines(ctx, values), submit=1, dedupe_key=key, attachments=files)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             from pearnly_core.transaction import conflicts

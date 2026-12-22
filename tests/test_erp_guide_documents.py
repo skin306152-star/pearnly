@@ -118,6 +118,24 @@ _module("pearnly_erp_portal.products").__path__ = [str(ROOT / "apps/pearnly_erp_
 _module("pearnly_erp_portal.products.line_memory", suggest=lambda row, **kw: RELINED.append((row["description"], kw["party_name"])) or
         {"item_type": "goods", "product": "PRD-" + row["description"], "decided": False})
 
+# 部门（12-22）：公司的部门清单与提交时会取的那个；默认没有部门
+DEPARTMENTS, OFFERED = {}, {}
+
+
+def _choose(company, value, keep=None):
+    if value and value not in DEPARTMENTS and value != keep:
+        raise ValueError("This department is not available")
+    return value or None
+
+
+_module("pearnly_erp_portal.masters")
+sys.modules["pearnly_erp_portal.masters"].document_department = _module(
+    "pearnly_erp_portal.masters.document_department", used=lambda company: bool(DEPARTMENTS), choose=_choose,
+    options=lambda company: [{"code": code, "name": name} for code, name in DEPARTMENTS.items()],
+    labels=lambda names: {name: "old " + name for name in names if name})
+intake.DEPARTMENT = "erp_department"
+intake.department_of = lambda doc, result: result.get("erp_department", OFFERED.get(doc.name)) or None
+
 _spec = importlib.util.spec_from_file_location(
     "pearnly_erp_portal.express.guide_documents", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py")
 G = importlib.util.module_from_spec(_spec)
@@ -255,6 +273,24 @@ class Review(Base):
         self.assertEqual(G.edit(CTX, "I:LI-1", "doc_no", "x"), {"refused": G.NOT_AVAILABLE})
         self.assertRaises(PermissionError, G.edit, CTX, "I:NOPE", "doc_no", "x")
 
+
+    def test_the_department_is_a_choice_on_every_document_and_absent_when_the_company_has_none(self):
+        """12-22：公司有部门才出这一格；没动过的显示提交时会取的那个，改了写回记录，清空就是不记；别家的拒。"""
+        found = G.review(CTX, ["I:LI-1"])
+        self.assertNotIn("choices", found)
+        self.assertNotIn("department", found["rows"][0]["face"])
+        self.addCleanup(DEPARTMENTS.clear)
+        self.addCleanup(OFFERED.clear)
+        DEPARTMENTS.update(D1="01 · ขาย", D2="02 · คลัง")
+        OFFERED["LI-1"] = "D1"
+        found = G.review(CTX, ["I:LI-1"])
+        self.assertEqual(found["rows"][0]["face"]["department"], "D1")
+        self.assertIn("department", found["rows"][0]["editable"])
+        self.assertEqual([row["code"] for row in found["choices"]["department"]["options"]], ["", "D1", "D2"])
+        self.assertEqual(G.edit(CTX, "I:LI-1", "department", "D2")["face"]["department"], "D2")
+        self.assertEqual(STATE["saved"][-1]["erp_department"], "D2")
+        self.assertEqual(G.edit(CTX, "I:LI-1", "department", "")["face"]["department"], "", "清空 = 不记，不再取建议的")
+        self.assertRaises(ValueError, G.edit, CTX, "I:LI-1", "department", "D9")
 
     def test_a_number_the_web_algorithm_cannot_compute_is_not_stored(self):
         # 12-14 拼车补验 P1：数量改成 0 存进票，之后取卡、确定、改都「值无效」，卡刷新后整张消失、改不回。网页同一算法算不出的不存

@@ -18,7 +18,8 @@
 
     intake(ctx, file_ids) -> {"batches": [..], "refused"?: {文件: 原因码}}
     uploads(ctx, batches) -> {"files": [{batch, state, reason?}], "doc_ids": [..], "wait": bool}
-    review(ctx, doc_ids) -> {"rows": [{doc_id, version, face, marks, cells, blocking}]}
+    review(ctx, doc_ids) -> {"rows": [{doc_id, version, face, marks, cells, blocking}],
+                             "choices"?: {票面格: {label, options: [{code, name}]}}}   # 从清单里选的格（例：ERP 的部门）；行的 face 带着它才出
     edit(ctx, doc_id, field, value) -> 改后的一行 | {"refused": 原因码}
     confirm(ctx, doc_ids, consent) -> {"status", "docs": [{doc_id, status, reason?, reason_text?}]}
     result(ctx, doc_ids) -> {"rows": [{doc_id, status, docnum?, reason_text?}], "wait": bool}
@@ -878,7 +879,8 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
             out["card"]["facts"] = _fact_lines(now["card"]["facts"])  # 事实对象 → 一句话（见 :func:`_fact_lines`）
         # 卡上有没有账套这类写不了的：``act``（页面在事实行下给「连接」入口）由出卡那一处（:func:`card_for`）定，打字开的卡同一份
         return out
-    rows = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}).get("rows") or [] if now["review_docs"] else []
+    reviewed = (_call(guide_decl["review"], ctx, now["review_docs"]) or {}) if now["review_docs"] else {}
+    rows = reviewed.get("rows") or []
     _card, versions = _judge(ctx["company"], now["review_docs"]) if not now.get("fill") else ({}, {})
     found = now.get("found") or {}
     why = _retype(found)   # 判成借项 / 贷项单的那几张：为什么不写，说在「单据类型」那一格下面
@@ -891,6 +893,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
                      "held_reasons": _held_reasons(found, now["held"], now.get("entered")),
                      **({"waiting": waiting} if waiting else {}),
                      **({"wait": True} if any(group["wait"] for group in waiting) else {}),
+                     **({"choices": reviewed["choices"]} if reviewed.get("choices") else {}),
                      **({"fill": True} if now.get("fill") else {})}
     return out
 
