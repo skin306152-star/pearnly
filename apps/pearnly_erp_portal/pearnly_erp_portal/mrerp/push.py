@@ -37,7 +37,6 @@ INVOICES = {SALES: "sales", PURCHASE: "purchase"}  # 发票类（CC 预选卡、
 DIRECTIONS = {**INVOICES, STOCK: "stock"}
 KINDS = {SALES: express_contracts.SALES_KINDS, PURCHASE: express_contracts.PURCHASE_KINDS}
 JOB_TIMEOUT_SECONDS = 600
-POLL_MAX = 100
 
 
 def handles(company) -> bool:
@@ -424,10 +423,11 @@ def poll():
         return
     stale = now_datetime() - timedelta(minutes=contracts.IMPORTING_MINUTES)
     for doctype in DIRECTIONS:
-        rows = frappe.get_all(doctype, filters={"ledger_target": contracts.LEDGER_MRERP,
+        # 全部看（12-22：原来只看最旧的 100 张，等账号的排在前面不动，后面的轮不到）；逐张只是排任务，按单去重
+        rows = frappe.get_all(doctype, filters={"ledger_target": contracts.LEDGER_MRERP,  # bounded: 排队中还没写进 MR.ERP 的单
                                                 "ledger_state": express_contracts.QUEUED, "status": "submitted"},
                               fields=["name", "ledger_reason", "ledger_sent_at"], order_by="modified asc",
-                              limit_page_length=POLL_MAX)
+                              limit_page_length=0)
         for row in rows:
             if row.ledger_reason == contracts.IMPORTING:
                 if row.ledger_sent_at and frappe.utils.get_datetime(row.ledger_sent_at) < stale:

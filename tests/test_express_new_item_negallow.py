@@ -225,5 +225,16 @@ class QuestionMarkWiringTest(unittest.TestCase):
         self.assertEqual(self.read(f"{cowork}/line/items.py").count("if _negallow_after_new(row)"), 2)  # 「全部新建」、逐行「新建」两处
 
 
+class CatalogSize(unittest.TestCase):
+    """12-22 限制整改 M1：大账套（超过 2 万个商品 / 对方）的目录整份收下，回执新建的行照样并进去。"""
+
+    def test_a_catalog_of_any_length_is_kept_and_new_rows_are_still_merged(self):
+        rows = [{"code": f"C{index:05d}", "name": "x", "junk": 1} for index in range(25_000)]
+        kept = report_rules.sanitize_catalog(rows, ("code", "name"))
+        self.assertEqual((len(kept), kept[-1]), (25_000, {"code": "C24999", "name": "x"}))
+        merged = report_rules.merge_new_rows(kept, [{"code": "NEW-1", "name": "y"}])
+        self.assertEqual((len(merged), merged[-1]["code"]), (25_001, "NEW-1"))
+
+
 if __name__ == "__main__":
     unittest.main()

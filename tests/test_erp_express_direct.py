@@ -1949,6 +1949,44 @@ class LinkStates(PushModule):
         self.assertEqual(prepared, ["PUR-1"])  # 走到了准备那一步
         self.assertNotEqual((again or {}).get("status"), "skipped")
 
+    def test_the_minute_round_reaches_a_document_behind_any_number_of_ones_held_for_a_person(self):
+        """12-22 限制整改 H4：原来每类只取最旧的 100 张再逐张跳过，要人处理的旧单一直占着，后面等电脑的单永远「等待中」。
+        到点停下的，下一轮从停下的那张接着，不从最旧的重来。"""
+        F = ledger_columns()
+        self.company()
+        table = fake.STATE.db.table("Purchase Document")
+        for index in range(150):
+            table[f"H-{index:03d}"] = {"name": f"H-{index:03d}", "status": "submitted", "company": "CO-1", "creation": self.AFTER,
+                                       F["state"]: "held", F["reason"]: "choice_needed:account", F["job"]: None}
+        for index in range(130):
+            table[f"Q-{index:03d}"] = {"name": f"Q-{index:03d}", "status": "submitted", "company": "CO-1", "creation": self.AFTER,
+                                       F["state"]: "held", F["reason"]: E.NO_BOOK, F["job"]: None}
+        from pearnly_core.express_operator import tasks
+        from pearnly_erp_portal.express import operator
+
+        kept = {}
+        cache = types.SimpleNamespace(get_value=kept.get, delete_value=lambda key: kept.pop(key, None),
+                                      set_value=lambda key, value, expires_in_sec=None: kept.__setitem__(key, value))
+        sent, clock = [], [0.0]
+
+        def send(doctype, name, operator=None, **kw):
+            sent.append(name)
+            clock[0] += 1
+
+        with mock.patch.object(operator, "waiting_targets", lambda: set()), mock.patch.object(tasks, "wake_waiting", lambda: None), \
+                mock.patch.object(self.push, "send", send), mock.patch.object(frappe, "cache", cache, create=True), \
+                mock.patch.object(self.push.time, "monotonic", lambda: clock[0]):
+            with mock.patch.object(self.push, "POLL_SECONDS", 1000):
+                self.push.poll()
+            self.assertEqual(sorted(sent), [f"Q-{index:03d}" for index in range(130)])
+            self.assertEqual(kept, {})
+            sent.clear()
+            with mock.patch.object(self.push, "POLL_SECONDS", 70):
+                self.push.poll()
+                self.assertEqual(len(sent), 70)
+                self.push.poll()
+            self.assertEqual(set(sent), {f"Q-{index:03d}" for index in range(130)})  # 两轮合起来一张不漏
+
     def test_a_lock_wait_on_one_document_does_not_stop_the_minute_round(self):
         """12-03 取号等锁 ⑥：每分钟那一轮里一张撞上等锁超时（1205）或冲突：只回滚这一张、下一分钟再交；这一轮照常往下走
         （代录叫醒、MR.ERP 巡检照跑）。别的错误照旧抛。"""

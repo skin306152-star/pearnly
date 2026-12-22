@@ -13,6 +13,7 @@
 提交时正好没报的照排，停在「没有账套」每分钟再试。断开优先：断开时这家公司还没写进去的单撤掉、标「已断开」（:func:`detach`）。
 """
 import json
+import time
 
 import frappe
 from frappe import _
@@ -40,7 +41,10 @@ READY = {COUNT: "Posted"}  # 单据「可以写了」的状态（其余是 submi
 
 def ready(doctype) -> str:
     return READY.get(doctype, "submitted")
-POLL_MAX = 100
+POLL_MAX = 100  # 改状态的整批重排（:func:`detach`、:func:`requeue_unmapped`）一批取几张，取到空为止
+# 每分钟那一轮（:func:`poll`）最多做这么久：定时任务的默认时限是 300 秒，超了整轮被杀、代录叫醒与 MR.ERP 巡检都不跑。做不完的
+# 下一轮从停下的地方接着（:func:`_retry`），不是每轮都从最旧的开始
+POLL_SECONDS = 120
 COMPANY = "ERP Company"
 
 
@@ -1270,8 +1274,9 @@ def poll():
     setattr(frappe.local, TASK_CACHE, {})  # 这一轮里一个代录任务只查一次（`task_open`）；frappe.local 随这次后台任务结束
     # 交给代录、在任务里等电脑的单不按直写重试（归代录；原来会被这一轮当成直写写进去），由任务自己再交（11-10）
     hands_on = operator.waiting_targets()
+    until = time.monotonic() + POLL_SECONDS
     for doctype in DIRECTIONS:
-        _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "status": ready(doctype)}, hands_on)
+        _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "status": ready(doctype)}, hands_on, until)
     hands_on_tasks.wake_waiting()  # 代录任务里等电脑的单：叫醒任务再按代录交一次（电脑没好就继续等）
     mrerp_push.poll()  # 功能关着时直接返回
     setattr(frappe.local, TASK_CACHE, None)
@@ -1280,7 +1285,7 @@ def poll():
 def rejudge_no_book():
     """账套名单有变化（电脑新报上 / 改了账套，`companies.announce`）：停在「没有账套」的单当场按此刻的名单再准备一次，不等每分钟那
     一轮（12-04 testerp：准备时这家一本账套都没连，之后账套报上来了，单子却一直停着，待处理那句按此刻名单列期间、读起来自相矛盾；
-    测试环境调度停着时一直不好）。同每分钟那一轮：交给代录的不动、MR.ERP 的不看、每类最多 :data:`POLL_MAX` 张、一张撞等锁只回滚这一张。"""
+    测试环境调度停着时一直不好）。同每分钟那一轮：交给代录的不动、MR.ERP 的不看、全部看完、一张撞等锁只回滚这一张。"""
     from pearnly_erp_portal.express import operator
 
     setattr(frappe.local, TASK_CACHE, {})
@@ -1293,12 +1298,34 @@ def rejudge_no_book():
         setattr(frappe.local, TASK_CACHE, None)
 
 
-def _retry(doctype, filters, hands_on):
-    """每分钟那一轮与名单变化重判共用：按 ``filters`` 取这一类停着的单（最旧的先，最多 :data:`POLL_MAX` 张）逐张再看。"""
-    rows = frappe.get_all(doctype, filters=filters,
+def _due(doctype, filters) -> list:
+    """按 ``filters`` 取这一类停着的单里这一轮真有事可做的，全部、最旧的先：排队中的（没有件的交一次、有件的记下为什么还没写），
+    和停在会自己好的原因上的。要人处理的停单在库里就排除（12-22：原来先取最旧的 100 张再逐张跳过，要人处理的旧单
+    一直占着这 100 个位置，后面等电脑的单永远轮不到）。"""
+    return frappe.get_all(doctype, filters=filters,  # bounded: 只有还没写进账本、会自己往下走的单
+                          or_filters=[["ledger_state", "=", contracts.QUEUED],
+                                      ["ledger_reason", "in", list(contracts.POLL_REASONS)]],
                           fields=["name", "owner", "ledger_state", "ledger_reason", "ledger_job", "ledger_book", "ledger_target"],
-                          order_by="modified asc", limit_page_length=POLL_MAX)
+                          order_by="modified asc, name asc", limit_page_length=0)
+
+
+def _resume_key(doctype) -> str:
+    return f"pearnly:erp:poll-from:{doctype}"
+
+
+def _retry(doctype, filters, hands_on, until=None):
+    """每分钟那一轮与名单变化重判共用：:func:`_due` 逐张再看。``until``（每分钟那一轮给）：到点就停，下一轮从停下的那张接着。"""
+    rows = _due(doctype, filters)
+    if until is not None and rows:
+        stopped = frappe.cache.get_value(_resume_key(doctype))
+        at = next((index for index, row in enumerate(rows) if row.name == stopped), 0) if stopped else 0
+        rows = rows[at:] + rows[:at]
+        if stopped:
+            frappe.cache.delete_value(_resume_key(doctype))
     for row in rows:
+        if until is not None and time.monotonic() >= until:
+            frappe.cache.set_value(_resume_key(doctype), row.name, expires_in_sec=3600)
+            break
         if row.ledger_target == mrerp_contracts.LEDGER_MRERP:
             continue  # MR.ERP 的单由 `mrerp.push.poll` 看
         if (doctype, row.name) in hands_on:

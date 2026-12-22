@@ -196,8 +196,10 @@ class _Row(dict):
         return self.get(key)
 
 
-def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by=None, limit_page_length=None):
-    rows = [row for row in STATE.db.table(doctype).values() if _match(row, filters)]
+def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by=None, limit_page_length=None,
+            or_filters=None):
+    rows = [row for row in STATE.db.table(doctype).values() if _match(row, filters)
+            and (not or_filters or any(_match(row, {key: value if op == "=" else [op, value]}) for key, op, value in or_filters))]
     rows.sort(key=lambda row: (row.get("creation") or datetime.min, row.get("name")))
     count = limit or limit_page_length
     if count:

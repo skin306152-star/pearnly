@@ -40,9 +40,9 @@ def _month(period: str):
     return f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
 
 
-# 一家公司一个月还没交进写账队列的单（每类最多取这么多，整月一次取齐再分页：按台号码、写账件状态在取出后才筛，按页取会让
-# 张数与「显示更多」对不上；ERP 的单提交时就排直写，留在这里的通常只有几张）
-SOURCES_MAX = 500
+# 一家公司一个月还没交进写账队列的单整月一次取齐再分页：按台号码、写账件状态在取出后才筛，按页取会让张数与「显示更多」对不上。
+# 这里不设张数上限（12-22；原来单据每类截到 500、收单记录截到 200 再截到 50，后面的不进待录清单、也不说）：总量由共用层
+# `express_operator.api.SOURCES_MAX` 管，超过照实拒
 
 
 def _ready_rows(company, dates) -> list:
@@ -53,13 +53,13 @@ def _ready_rows(company, dates) -> list:
             continue
         party = PARTY_FIELD[doctype]
         # 还没交进写账队列的；加上代录交过、停在要人处理的（上一件是代录的、转人工了：代录可以再录，`push.release_operator`）
-        found = frappe.get_all(doctype, filters={"company": company, "doc_date": dates,
+        found = frappe.get_all(doctype, filters={"company": company, "doc_date": dates,  # bounded: 一家公司还没写进账本的单
                                                  "status": push.ready(doctype),
                                                  "ledger_state": ["in", [*contracts.OPEN_STATES, contracts.FAILED]],
                                                  **guard.scope_filters(doctype)},
                                fields=["name", "doc_date", "grand_total", "system_no", party, "ledger_reason",
                                        "ledger_job"],
-                               order_by="doc_date asc, name asc", limit_start=0, limit_page_length=SOURCES_MAX)
+                               order_by="doc_date asc, name asc", limit_start=0, limit_page_length=0)
         # 带按台号码的单不交代录（代录还不会在 Express 里点 Note 录行说明，主会话 11-02）：照直写，号码写进附加说明
         units = set(frappe.db.sql_list("""SELECT DISTINCT parent FROM `tabERP Line Serial`
             WHERE parenttype = %s AND parent IN %s""", (doctype, tuple(row.name for row in found)))) if found else set()
@@ -101,9 +101,6 @@ def sources(company, period, offset, limit) -> dict:
 
 
 # ---------------- 放文件：收单记录（``I:``）----------------
-
-INTAKE_MAX = 200  # 一个人一家公司同时等着提交的收单记录（代录一批上限同共用层）
-
 
 def intake(company, filename, content, request_key) -> dict:
     """资料区 / 输入框放进一份：交 ERP 对话收单识别（方向没说，先按采购读，`intake.receive_chat`）。回包 ``name`` 就是共用识别队列的
@@ -201,9 +198,9 @@ def _intake_rows(company, first, last) -> list:
     """资料区里还等着提交的收单记录（本人、这家公司放进来的）。单据日期不在这个月的照样列出，带 ``other_month``（票的年月）：
     11-10 线上压测 S5b，11 月的代录放了 25 页 8 月的票，只列本月的那版一张都不出现，CC 让用户「放进系统再说」；
     不是本月的由 CC 在对话里说清、再问怎么处理（主会话 11-10），不悄悄丢掉。"""
-    names = frappe.get_all(INTAKE_DOCTYPE, filters={"source": "cc", "sent_by": frappe.session.user, "company": company,
+    names = frappe.get_all(INTAKE_DOCTYPE, filters={"source": "cc", "sent_by": frappe.session.user, "company": company,  # bounded: 本人这家公司还等着提交的
                                                     "status": "ready"},
-                           pluck="name", order_by="creation desc", limit_page_length=INTAKE_MAX)
+                           pluck="name", order_by="creation desc", limit_page_length=0)
     if not names:
         return []
     from pearnly_erp_portal.integrations import intake as chat_intake

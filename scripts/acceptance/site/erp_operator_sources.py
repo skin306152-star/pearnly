@@ -26,7 +26,7 @@ try:
     if not (TEST_SITES.fullmatch(site) or site.endswith(".maclab.localhost")):
         raise SystemExit(f"refuse: {site} is not a test tenant")
     frappe.set_user(params["user"])
-    found = operator.sources(params["company"], params["period"], 0, operator.SOURCES_MAX)
+    found = operator.sources(params["company"], params["period"], 0, 10_000)
     frappe.db.rollback()
     keep = ("doc_id", "kind", "date", "party", "ref", "total", "stopped", "other_month")
     result.update(ok=True, total=found.get("total"), documents=[{key: row.get(key) for key in keep if key in row}
