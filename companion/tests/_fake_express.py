@@ -634,7 +634,8 @@ class FakeExpress:
         for i, r in enumerate(self.complete_rows(), start=1):
             self.book["STCRD"].append({"_row": len(self.book["STCRD"]), "_del": False, "DOCNUM": docnum, "SEQNUM": str(i),
                                        "STKCOD": r["item"], "LOCCOD": r.get("loc", "01"), "TRNQTY": float(r["qty"]),
-                                       "TQUCOD": r.get("unit", ""), "TFACTOR": float(r.get("factor") or 1), "UNITPR": float(r["price"]),
+                                       "TQUCOD": r.get("unit", ""), "TFACTOR": float(r.get("factor") or 1),
+                                       "XTRNQTY": float(Decimal(r["qty"]) * Decimal(r.get("factor") or 1)), "UNITPR": float(r["price"]),
                                        "DISC": r.get("disc", ""), "DISCAMT": float(r.get("disc") or 0),
                                        "TRNVAL": float(money(Decimal(r["qty"]) * Decimal(r["price"])) - Decimal(r.get("disc") or 0)),
                                        "DEPCOD": self.head.get(DEPT, "").strip()})

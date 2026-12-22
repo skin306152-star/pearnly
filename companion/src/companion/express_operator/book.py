@@ -297,6 +297,8 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
         if line.unit_code:
             check(f"line{index}.unit", line.unit_code, _text(got.get("TQUCOD")))
             check(f"line{index}.factor", _qty(line.factor), _qty(got.get("TFACTOR")))
+            # 动结存的是库存单位数量（12-22 真机 RR2400197：3 件按 ×7 入了 21 件，金额还是对的）
+            check(f"line{index}.base_qty", _qty(Decimal(line.qty) * Decimal(line.factor)), _qty(got.get("XTRNQTY")))
         check(f"line{index}.price", money(line.unit_price), _num(got.get("UNITPR")))
         if line.disc:
             check(f"line{index}.disc", money(line.disc), _num(got.get("DISCAMT")))

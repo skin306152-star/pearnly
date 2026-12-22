@@ -799,9 +799,9 @@ def test_a_line_is_entered_in_the_unit_the_direct_write_uses():
 
 def test_the_readback_reports_a_line_saved_in_another_unit():
     recs, sim, _site, _shots = run_docs([_in_unit(samples()[2], "พค", "7")])
-    sim.book["STCRD"][0].update(TQUCOD="ชน", TFACTOR=1.0)
+    sim.book["STCRD"][0].update(TQUCOD="ชน", TFACTOR=1.0, XTRNQTY=3.0)
     found = compare(_in_unit(samples()[2], "พค", "7"), sim.book, recs[0]["docnum"])
-    assert [d["field"] for d in found["diffs"]] == ["line1.unit", "line1.factor"]
+    assert [d["field"] for d in found["diffs"]] == ["line1.unit", "line1.factor", "line1.base_qty"]
 
 
 def test_a_service_line_takes_the_invoice_wording_where_the_book_lets_the_name_be_edited():
