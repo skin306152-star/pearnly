@@ -293,6 +293,9 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
     dept = draft.department if (draft.department or draft.department_none) else None
     if dept is not None:
         check("department", dept, _text(head.get("DEPCOD")))
+    if draft.due:
+        check("credit_days", draft.credit_days, _qty(head.get("PAYTRM")))
+        check("due", dt.date.fromisoformat(draft.due), _day(head.get("DUEDAT")))
     want = draft.totals()
     check("net", want["net"], _num(head.get("NETVAL")))
     check("vat", want["vat"], _num(head.get("VATAMT")))

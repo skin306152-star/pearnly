@@ -362,6 +362,8 @@ class FakeExpress:
                 if ref and ref in self.refs:
                     self.dialog("1029", "Message#. 1029", f"รหัส '{ref}' นี้มีอยู่แล้ว")
             nxt = order.index(label) + 1
+            if nxt < len(order) and order[nxt] == self.inject.get("skip_label"):
+                nxt += 1  # 光标不经过这一格
             self._set_focus(("head", order[nxt]) if nxt < len(order) else None)
             return
         _, row, col = self.focus
@@ -437,7 +439,9 @@ class FakeExpress:
         party_col, ref_col = ("SUPCOD", "REFNUM") if table == "APTRN" else ("CUSCOD", "YOUREF")
         dd = self.head.get("วันที่", "20261026")
         day = dt.date(int(dd[:4]), int(dd[4:6]), int(dd[6:8])) if dd.isdigit() and len(dd) == 8 else dt.date(2026, 1, 1)
+        days = int(self.head.get("เครดิต", "").strip() or 0)
         self.book[table].append({"_row": len(self.book[table]), "_del": False, "DOCNUM": docnum, "DOCSTAT": "N",
+                                 "PAYTRM": days, "DUEDAT": (day + dt.timedelta(days=days)).isoformat(),
                                  "DOCDAT": day.isoformat(), party_col: self.head.get(PARTY[T], "").strip(),
                                  ref_col: self.head.get("เลขที่บิล" if table == "APTRN" else "อ้างอิง", "").strip(), "NETVAL": 0.0, "VATAMT": 0.0,
                                  "NETAMT": 0.0, "DEPCOD": self.head.get(DEPT, "").strip()})

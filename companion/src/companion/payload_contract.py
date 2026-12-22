@@ -67,7 +67,9 @@ from typing import Optional
 # 26（25 归允许负库存 ``negallow``，库存单用）：销售服务行带「人怎么定的物料」（``item_choice``：``code`` 选了已有的、码在 ``code``；``name`` 账套里同名那件；``new`` 选了新建；
 # 12-18 用户定「非库存行对不上改出题」，dbf_detail.chosen_service_item）。旧版不认、照名找不到就按票面品名新建服务品，所以带了它的销售载荷盖 26，
 # 旧版诚实拒收；不带的照旧按名找 / 建。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26})
+# 27：代录单（``entry_mode = operator``）带到期日 ``due_date_be``（12-22；与直写同一个键、同一份值）：在「เครดิต」格填「到期日 − 单据日」的天数。
+# 旧版代录不收这个键、整单拒收，所以盖 27，派单只交给报过支持 27 的电脑；直写带它照旧盖 21。
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -80,6 +82,7 @@ RECEIPT_OFFSETS_PAYLOAD_VERSION = 23
 DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 STOCK_NEGALLOW_PAYLOAD_VERSION = 25
 SERVICE_CHOICE_PAYLOAD_VERSION = 26  # 25 是允许负库存（库存单），两个号并存
+OPERATOR_DUE_DATE_PAYLOAD_VERSION = 27
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
@@ -88,6 +91,7 @@ GUIDED_KEYS = {
 }
 # 代录（entry_mode = operator）可以带的载荷 21 行键：只有代录开工前建新物料用得上的这四个（单位码、科目组、分类、允许负库存，
 # 11-12 晚主会话定）；带别的新键的代录单照旧拒收。服务端「代录单带这四键时盖 21 照派」由引导式那边对齐（接口约定第 8 节）。
+OPERATOR_HEADER_KEYS = ("due_date_be",)  # 代录可以带的表头键（版本 ≥ 27）
 OPERATOR_LINE_KEYS = ("unit_code", "acccod", "stkgrp", "negallow")
 # 载荷 21 新增的原因码：三个 ``*_CHOICE`` 服务端转成引导卡上的一题，其余直接转人工
 GUIDED_CHOICE_CODES = ("UNIT_CHOICE", "COST_BASIS_CHOICE", "CASH_ACCOUNT_CHOICE")
