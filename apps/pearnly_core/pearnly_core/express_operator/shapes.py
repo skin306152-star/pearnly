@@ -114,7 +114,7 @@ def guide_progress(state) -> dict:
 def work_state(record_status: str, work_status: str, code: str = "", pages=None) -> dict:
     """产品的识别记录状态 + 共用识别队列那件的状态 → 上传卡片状态（ERP 收单记录：queued / ready / confirmed / rejected / failed）。
     引导卡上拒绝了的（rejected）也是识别完了的：卡片照「已识别」，那张单在产品回的单据里标已拒绝（12-04 拼车：原来落成「排队中」，
-    CC 说「还在排队识别」）。``pages``：读到哪了（`pearnly_core.execution.reading.read`）。纯函数。"""
+    CC 说「还在排队识别」）。``pages``：读到哪了（共用识别进度此刻的数）。纯函数。"""
     record_status, work_status = str(record_status or ""), str(work_status or "")
     pages = pages if isinstance(pages, dict) else {}
     return upload_state(done=record_status in ("ready", "confirmed", "rejected"),
