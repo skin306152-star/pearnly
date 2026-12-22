@@ -273,10 +273,12 @@ class FakeExpress:
         return out
 
     def footer(self) -> List[Dict]:
-        """单头底部可以走到的格（12-22 原生记录）：单头折扣 → 定金单 → 税率 → 税额（销售没有单独的税率标签）。"""
+        """单头底部可以走到的格（12-22 原生记录）：采购 单头折扣 → 定金单 → 税率；赊销前面多一站送货地点（税率在销售表单上没有自己的标签）。"""
         party = self.head.get(PARTY[self.form], "").strip()
         rate = self.foot.get("rate", self.party_rates.get(party, "7.00"))
         cells = [("หักส่วนลด", self.foot.get("disc", "")), ("หักเงินมัดจำ", "AE")]
+        if self.form in ("IV", "HS"):
+            cells.insert(0, ("สถานที่ส่งของ", self.foot.get("place", "")))
         if self.form in ("RR", "HP"):
             cells.append(("ภาษีมูลค่าเพิ่ม", rate))
         return [{"hwnd": 2100 + n, "cls": "Edit", "rect": [1200, 834 + n * 34, 1300, 866 + n * 34], "text": text, "label": label}
@@ -327,7 +329,8 @@ class FakeExpress:
         if self.focus is None:
             return
         if self.focus[0] == "foot":
-            key = ("disc", "deposit", "rate")[self.focus[1]]
+            key = {"หักส่วนลด": "disc", "หักเงินมัดจำ": "deposit", "ภาษีมูลค่าเพิ่ม": "rate",
+                   "สถานที่ส่งของ": "place"}[self.footer()[self.focus[1]]["label"]]
             self.foot[key] = text if self.select_all else self.foot.get(key, "") + text
         elif self.focus[0] == "head":
             label = self.focus[1]
