@@ -892,36 +892,25 @@ class StockCodeMissing(ValueError):
 
 
 class StockItem(NamedTuple):
-    """find-or-create 库存主档的结果 —— 单返 STKCOD 说不出「这次替客户猜了什么」。
-
-    unit_guessed=票面没给单位、单位是按账套众数填的:调用方必须把它带进 line_modes,推送日志
-    才标得出「这个单位是系统猜的,去 Express 核一眼」。静默猜等于替客户做主还不告诉他。
-    """
+    """find-or-create 库存主档的结果：码、是不是这次新建的。"""
 
     stkcod: str
     created: bool = False
-    unit_guessed: bool = False
-    unit_code: str = ""
 
 
-def _stock_unit(account_dir: Path, unit: str, fallback: str) -> Tuple[str, bool]:
-    """新建库存档写哪个 QUCOD → (单位码, 是不是猜的)。
+class StockUnitMissing(ValueError):
+    """要新建的库存品定不出单位（票面没写，或这本账的单位表里没有）。12-22 用户定「让人选一次」：不猜、不留空，整张不写，等人选了再写。
+    写前核（:func:`guided.choices_needed`、代录 ``masters``）已经带着候选停下；这里兜底。"""
 
-    票面给了就按票面的(先解析成这套账认的合法码);票面没给/这套账不认这个说法 → 退账套众数。
-    两头都拿不到 → 返空:硬塞一个 Express 认不出的单位,比主档单位留白更难查。
-    """
+    code = "UNIT_CHOICE"  # 同 ``guided_keys.ERR_UNIT_CHOICE``
+
+
+def _stock_unit(account_dir: Path, name: str, unit: str) -> str:
+    """新建库存档的 QUCOD：票面（或人选的）单位解析成这套账认的合法码；解析不出抛 :class:`StockUnitMissing`。"""
     code = unit_code.resolve(account_dir, unit)
-    if code:
-        return code, False
-    if unit:  # 票面写了单位却解析不出 —— 记因,别让它无声无息地变成众数
-        log.warning(
-            "单位「%s」在本账套 ISTAB 里解析不出合法码 · 回落账套众数 %r",
-            unit,
-            fallback,
-        )
-    if not fallback:
-        log.warning("账套没有可取众数的库存品单位 · 新建库存档 QUCOD 留空(不猜)")
-    return fallback, bool(fallback)
+    if not code:
+        raise StockUnitMissing(f"new stock item {name!r} has no unit this account set knows ({unit!r})")
+    return code
 
 
 @records
@@ -968,7 +957,7 @@ def ensure_stock_item(
     # 账里没库存品则抄服务品档 + 传入的存货科目组。判不出存货科目就抛,交会计 —— 见 stock_template。
     tpl = stock_template.pick(account_dir, _STOCK_CLONE_FIELDS, acccod=acccod, pending=_pending(rec, "STMAS"))
     defaults = stock_defaults.read(account_dir, _pending(rec, "STMAS"))  # live_rows 读:记录期间已含本单待追加的
-    qucod, guessed = _stock_unit(account_dir, unit, defaults.qucod)
+    qucod = _stock_unit(account_dir, nm, unit)
     stkcod = _next_stkcod(account_dir, rec)
     # 主档审计列记**真实建档日**,不是发票日:这条档就是今天在这台机器上建出来的,写成发票日
     # (真机实测写成 2026-05-31,而档是 07-25 建的)等于伪造建档时间,查「谁什么时候建的」全乱。
@@ -1008,7 +997,7 @@ def ensure_stock_item(
         row["VATCOD"] = NORMAL_VATCOD  # 应税行要的库存品，抄来的模板却是免税的：按正常税率建
 
     _append(account_dir, "STMAS", row, rec)
-    return StockItem(stkcod, True, guessed, qucod if guessed else "")   # 读回在提交后(verify_created)
+    return StockItem(stkcod, True)   # 读回在提交后(verify_created)
 
 
 # ─── 带记录器建的主档:APPLY 之后一次读回 ────────────────────────────────────────

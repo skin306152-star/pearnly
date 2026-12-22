@@ -260,22 +260,20 @@ def _account_mode(acct, field):
     return max(counts, key=lambda k: counts[k]) if counts else ""
 
 
-def test_missing_invoice_unit_takes_this_accounts_most_common_unit(acct):
-    """票面 unit 为空(真机 69EXP 就是这样)→ 单位不再留白,取本账套最常用的那个码。"""
-    want = _account_mode(acct, "QUCOD")
-    assert want and want in unit_code.legal_codes(acct)
-    modes, _ = _buy(acct, _NEW_ITEM, unit="")
-    row = [r for r in _stock_rows(acct) if r["STKCOD"] == modes[0]["stkcod"]][0]
-    assert row["QUCOD"] == want
-    # 猜出来的必须回传,否则会计在推送日志上看不见「这个单位是系统填的」
-    assert modes[0]["unit_guessed"] is True
-    assert modes[0]["unit_code"] == want
+def test_missing_invoice_unit_is_never_guessed(acct):
+    """票面 unit 为空(真机 69EXP 就是这样)→ 不取众数、不留空,不建(12-22 用户定「让人选一次」)。"""
+    from companion.product_master import StockUnitMissing
+
+    before = len(_stock_rows(acct))
+    with pytest.raises(StockUnitMissing):
+        _buy(acct, _NEW_ITEM, unit="")
+    assert len(_stock_rows(acct)) == before
 
 
 def test_created_item_group_takes_this_accounts_most_common_group(acct):
     want = _account_mode(acct, "STKGRP")
     assert want  # 真副本必有众数(70EXP 是 05 占 144/162)
-    modes, _ = _buy(acct, _NEW_ITEM, unit="")
+    modes, _ = _buy(acct, _NEW_ITEM, unit=unit_code.legal_codes(acct)[0])
     row = [r for r in _stock_rows(acct) if r["STKCOD"] == modes[0]["stkcod"]][0]
     assert row["STKGRP"] == want
 
@@ -287,7 +285,7 @@ def test_four_unit_columns_agree_on_every_stock_item_including_the_new_one(acct)
         r for r in _rows(acct, "STMAS", ("STKTYP", *cols)) if str(r["STKTYP"]) == "0"
     ]
     assert len(before) > 50 and all(len({r[c] for c in cols}) == 1 for r in before)
-    modes, _ = _buy(acct, _NEW_ITEM, unit="")
+    modes, _ = _buy(acct, _NEW_ITEM, unit=unit_code.legal_codes(acct)[0])
     after = [
         r
         for r in _rows(acct, "STMAS", ("STKCOD", *cols))
@@ -298,7 +296,7 @@ def test_four_unit_columns_agree_on_every_stock_item_including_the_new_one(acct)
 
 def test_master_creation_date_is_today_not_the_document_date(acct):
     """主档审计列记真实建档日 —— 真机上这里写成了发票日 2026-05-31,查不出档是哪天建的。"""
-    modes, _ = _buy(acct, _NEW_ITEM, unit="")
+    modes, _ = _buy(acct, _NEW_ITEM, unit=unit_code.legal_codes(acct)[0])
     row = _rows(acct, "STMAS", ("STKCOD", "CREDAT", "CHGDAT"))
     made = [r for r in row if r["STKCOD"] == modes[0]["stkcod"]][0]
     assert made["CREDAT"] == dt.date.today()

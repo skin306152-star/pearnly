@@ -279,8 +279,6 @@ class _SaleBasis(NamedTuple):
     unit_cost: float
     created: bool
     reason: str
-    unit_guessed: bool = False  # ③ 建档时票面没给单位,按账套众数填的
-    unit_code: str = ""  # 猜出来的那个 QUCOD(没猜为空)
 
 
 def _sale_basis(
@@ -324,8 +322,6 @@ def _sale_basis(
         0.0,
         made.created,
         REASON_NEW_ITEM,
-        made.unit_guessed,
-        made.unit_code,
     )
 
 
@@ -511,8 +507,6 @@ def write_stock_lines(
                         mode=ITEM_MODE,
                         reason=reason,
                         created=basis.created,
-                        unit_guessed=basis.unit_guessed,
-                        unit_code=basis.unit_code,
                         cost_ignored=cost_ignored,
                     )
                 )
