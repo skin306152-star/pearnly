@@ -476,6 +476,20 @@ class Access(Precheck):
         with mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-2"]):
             self.assertEqual(self.precheck.check("CO-1", ["P:PI-1"]), {"company_title": "", "documents": []})
 
+    def test_a_colleagues_stock_entry_count_or_day_summary_cannot_be_answered_either(self):
+        """12-23：待处理卡交进来的 T: / C: / D: 同采购一条判据——按人分时同事的单不判、不能答（编号写对了也不行）。"""
+        db = fake.STATE.db
+        for doctype in (self.push.STOCK, self.push.COUNT, self.push.POS_DAY):
+            db.table(doctype)["X-1"] = {"name": "X-1", "owner": "staff@x"}
+            db.table(doctype)["X-2"] = {"name": "X-2", "owner": "other@x"}
+        with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True), \
+                mock.patch.object(self.precheck.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {"owner": "staff@x"}):
+            for prefix, doctype in (("T", self.push.STOCK), ("C", self.push.COUNT), ("D", self.push.POS_DAY)):
+                self.assertEqual(self.precheck.resolve_target("CO-1", f"{prefix}:X-1"), (doctype, "X-1"))
+                self.assertIsNone(self.precheck.resolve_target("CO-1", f"{prefix}:X-2"))
+                self.assertIsNone(self.precheck.resolve_target("CO-2", f"{prefix}:X-1"))
+
     def test_dropped_tickets_are_judged_and_remembered_like_documents(self):
         # 11-16 H3：CC 代录放进来、还没提交的收单记录（I:）只接进了代录钩子；写账判定不认它——作答报「没有权限」（403）、
         # 写入计划判 not_found。现在 check 与代录预检同一份判定，remember 交给收单记录自己的记法
