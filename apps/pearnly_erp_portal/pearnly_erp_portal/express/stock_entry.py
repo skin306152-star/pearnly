@@ -357,7 +357,10 @@ def prepare(body, company_row, ensure_masters) -> dict:
         return _hold(book, [asked, *items])
     subject = account_subject(prefix)
     account = choices.chosen(company_row["name"], ACCOUNT, subject)
-    postable = {str(row.get("code") or "").strip() for row in facts.reported(data).get("reported_accounts") or []}
+    reported = facts.reported(data)
+    postable = {str(row.get("code") or "").strip() for row in reported.get("reported_accounts") or []}
+    if reported.get("reported_accounts_incomplete"):
+        postable = set()  # 科目表没报全：不拿它核（同没报上来），写入时电脑按账套现状核
     if account and postable and account not in postable:
         account = ""  # 记住的科目这份账套的科目表里已经没有了：当没记过，下面照默认科目判、不在表里就出题（11-22）
     if isinstance(stock_books, dict) and stock_books and prefix not in stock_books:

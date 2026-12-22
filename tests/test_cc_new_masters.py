@@ -94,6 +94,13 @@ class ErpFacts(unittest.TestCase):
         self.assertEqual(facts.add_new_masters(KEY, NEW), 2)
         self.assertEqual(facts.reported(facts.load(KEY))["reported_suppliers"], [])
 
+    def test_a_chart_the_old_desktop_cut_is_marked(self):
+        """审查 12-22：ERP 的科目表与 Cowork 出自同一个探读（3000 条就停），没报全也要认得出，记过的科目不当成已删。"""
+        for count, extra, cut in ((3000, {}, True), (2999, {}, False), (3000, {"accounts_truncated": False}, False)):
+            found = facts.reported({"facts": {"accounts": [{"code": str(n)} for n in range(count)], **extra}})
+            self.assertEqual(found["reported_accounts_incomplete"], cut)
+            self.assertEqual(C.incomplete(found, "reported_accounts"), cut)
+
     def test_the_rules_see_a_just_created_party_before_the_next_read(self):
         """真机 12-04：刚新建的供应商还没读回，同名的下一张出卡前判不出；并进以后引导式照「有同名档」出题（选已有或新建）。"""
         self.read()

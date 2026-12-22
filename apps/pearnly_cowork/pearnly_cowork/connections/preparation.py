@@ -58,6 +58,12 @@ def reported_masters(doc, account, keys=MASTER_LISTS):
     ``keys`` 要哪几张（默认科目表与部门，公司规则校验要 ``ALL_MASTER_LISTS``）。"""
     found = pool.facts(doc.name, account) or {}
     result = {key: deepcopy(found[key]) for key in keys if isinstance(found.get(key), list)}
+    # 哪几张没报全跟着给（大账套，`choices.incomplete`）：拿它核值的地方据此不把「没读到」当成没有；只在有没报全的时候带
+    cut = [name for name in found.get('reported_catalog_incomplete') or () if f'reported_{name}' in result]
+    if cut:
+        result['reported_catalog_incomplete'] = cut
+    if found.get('reported_accounts_incomplete') is True and 'reported_accounts' in result:
+        result['reported_accounts_incomplete'] = True
     return result or None
 
 

@@ -134,6 +134,8 @@ def reported(data) -> dict:
     catalog = facts.get("catalog") if isinstance(facts.get("catalog"), dict) else {}
     if facts.get("accounts") is not None:
         out["reported_accounts"] = report_rules.sanitize_accounts(facts["accounts"])
+        # 科目表没报全（旧桌面版读到 3000 条就停）：找不到不当成没有（`choices.incomplete`）
+        out["reported_accounts_incomplete"] = report_rules.accounts_incomplete(facts)
     fingerprint = report_rules.sanitize_fingerprint(catalog.get("fingerprint"))
     if fingerprint:
         out["catalog_fingerprint"] = fingerprint

@@ -158,6 +158,20 @@ class AnySetCatalog(unittest.TestCase):
         # 第 3 批：上报记录也不再存上报绑定与版本（证据 v2 不绑密钥，版本属于各台电脑），两台轮流上报不来回重写连接行
         self.assertEqual(set(report), set())
 
+    def test_who_checks_a_value_is_told_which_masters_were_cut(self):
+        # 审查 12-22：核值的地方（公司规则、定时任务默认）按键取主档，没报全的标记没跟着给，把「没读到」当成没有
+        from unittest import mock
+        from pearnly_cowork.connections import pool
+        facts = {"reported_accounts": [{"code": "1"}], "reported_suppliers": [{"code": "S1"}], "reported_departments": [],
+                 "reported_catalog_incomplete": ["suppliers"], "reported_accounts_incomplete": True}
+        with mock.patch.object(pool, "facts", return_value=facts):
+            everything = preparation.reported_masters(self.doc, KEYS["DEMO01"], keys=preparation.ALL_MASTER_LISTS)
+            self.assertEqual((everything["reported_catalog_incomplete"], everything["reported_accounts_incomplete"]), (["suppliers"], True))
+            self.assertNotIn("reported_catalog_incomplete", preparation.reported_masters(self.doc, KEYS["DEMO01"]))  # 没要那几张
+        with mock.patch.object(pool, "facts", return_value={**facts, "reported_catalog_incomplete": [], "reported_accounts_incomplete": False}):
+            whole = preparation.reported_masters(self.doc, KEYS["DEMO01"], keys=preparation.ALL_MASTER_LISTS)
+            self.assertFalse({"reported_catalog_incomplete", "reported_accounts_incomplete"} & set(whole))
+
     def test_every_reader_takes_the_account_sets_own_masters(self):
         account_masters.ensure(self.doc, KEYS["DEMO02"], "owner@example.com", self.now)
         self.read_demo02()
