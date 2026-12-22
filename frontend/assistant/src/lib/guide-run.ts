@@ -65,7 +65,11 @@ export type GuideResult = {
 export type DocFace = {
   doc_no: string; party_name: string; party_tax: string; party_branch: string; date: string; subtotal: string; vat: string; total: string;
   lines: { description: string; qty: string; unit_price: string; amount: string }[];
+  /** 从清单里选的格（review.choices 里有它的键）：例 ERP 的部门，值是选项码，空串 = 不记。没有这一格的产品 / 公司不带 */
+  [choice: string]: unknown;
 };
+/** 从清单里选的一格：标签与选项都由服务端按本页语言给好（documents.view 的 review.choices） */
+export type DocChoice = { label: string; options: { code: string; name: string }[] };
 /** 标记码（review.MARKS）：number 单号、duplicate 重复、tax_id 税号、amount 金额、date 日期。 */
 export type DocMark = "number" | "duplicate" | "tax_id" | "amount" | "date";
 export type DocRow = {
@@ -83,6 +87,7 @@ export type GuideDocReview = {
   held_reasons?: DocReason[];
   /** 等电脑读账套的单（不算留下）：带 wait 时页面过一会儿再取，读到后服务端重判、该问的出题 */
   waiting?: DocReason[]; wait?: boolean;
+  /** 从清单里选的格 {格: 标签与选项}；行的 face 带着这一格才显示（旧服务端没有，不出） */ choices?: Record<string, DocChoice>;
   /** 先填票面（手工新建、修改单据）：确定后出判定卡，再回复核写入 */ fill?: boolean;
 };
 export type GuideUploads = {

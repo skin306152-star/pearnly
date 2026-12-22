@@ -2867,6 +2867,7 @@ guide.step.products.product,物料
 guide.step.products.status,状态
 guide.step.stock_adjust.book,账套
 guide.step.stock_adjust.day,日期
+guide.step.stock_adjust.department,部门
 guide.step.stock_adjust.file,附件
 guide.step.stock_adjust.minus,减少
 guide.step.stock_adjust.minus_units,按台记录
@@ -2891,6 +2892,7 @@ guide.step.stock_entries.files,附件
 guide.step.stock_entries.item,单据
 guide.step.stock_in.book,账套
 guide.step.stock_in.day,日期
+guide.step.stock_in.department,部门
 guide.step.stock_in.file,附件
 guide.step.stock_in.note,备注
 guide.step.stock_in.prices,单价
@@ -2900,6 +2902,7 @@ guide.step.stock_in.units,按台记录
 guide.step.stock_in.warehouse,仓库
 guide.step.stock_out.book,账套
 guide.step.stock_out.day,日期
+guide.step.stock_out.department,部门
 guide.step.stock_out.file,附件
 guide.step.stock_out.note,备注
 guide.step.stock_out.purpose,用途

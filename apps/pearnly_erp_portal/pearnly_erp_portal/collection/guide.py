@@ -434,7 +434,7 @@ def review(ctx, draft) -> dict:
              "step": "customer"},
             {"key": "day", "label_key": label("day"), "value": card["doc_date"], "step": "day"},
             *([{"key": "salesman", "label_key": "guide.review.salesman", "value": card["salesman"]}] if card["salesman"] else []),
-            *([{"key": "department", "label_key": "guide.review.department", "value": card["department"]}]
+            *([{"key": "department", "label_key": "guide.review.department", "value": card.get("department_label") or card["department"]}]
               if card["department"] else []),
         ],
         "tables": [

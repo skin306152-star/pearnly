@@ -220,11 +220,20 @@ def preview(doc, result, totals, save=True) -> dict:
         shown -= 1
 
 
+def _department(doc, result) -> str:
+    """提交时单头会记的部门，显示「编号 · 名称」；没有的回空（不列这一行）。"""
+    from pearnly_erp_portal.integrations import intake
+    from pearnly_erp_portal.masters import document_department
+
+    return document_department.label(intake.department_of(doc, result)) if doc.company else ""
+
+
 def _card(doc, result, totals, shown, save=True) -> dict:
     from pearnly_erp_portal.integrations import line_items
 
     accent, head = COLORS[doc.direction], _(line_flow.DIRECTION_LABELS[doc.direction])
     warehouse = _warehouse(line_items.choices_of(doc))
+    department = _department(doc, result)
     seller, buyer = _parties(doc, result)
     before, discount, vat, wht, grand = _amounts(doc, totals)
     kind = result.get("doc_kind")
@@ -238,6 +247,7 @@ def _card(doc, result, totals, shown, save=True) -> dict:
         _kv(_("Transaction type"), head),
         _kv(_("Documents"), "1"),
         *([_kv(_("Warehouse"), warehouse)] if warehouse else []),
+        *([_kv(_("Department"), department)] if department else []),  # 有部门才列（12-22）；改在「编辑」里改，不另出题
         _separator(),
         _kv(_("Document no."), result.get("doc_no"), unsure_row="doc_no" in flagged),
         _kv(_("Date"), _be_date(result["doc_date"]) if result.get("doc_date") else "-", unsure_row="date" in flagged),

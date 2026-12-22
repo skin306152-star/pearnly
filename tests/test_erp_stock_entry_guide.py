@@ -253,6 +253,10 @@ def _original_id(direction, request_key):
 _module("pearnly_erp_portal.recognition.originals", original_id=_original_id)
 _module("stock_guide_test_ledger", of=lambda session_id: STATE["ledger_kind"])
 
+_module("pearnly_erp_portal.masters.document_department", kind_of=lambda direction: "stock_" + direction,
+        options=lambda company: [{"code": code, "name": name} for code, name in (STATE.get("departments") or {}).items()],
+        offered=lambda company, kind, day=None, warehouse=None: (STATE.get("offered") or {}).get((kind, warehouse)))
+
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_erp_portal.inventory import cc_stock_guides, stock_guide  # noqa: E402
 
@@ -368,8 +372,8 @@ class Declaration(Base):
                     if key in step:
                         self.assertTrue(callable(_get_attr(step[key])), step[key])
             rules = {step["key"]: step["rule"] for step in guide["steps"]}
-            # 对象每次明选（不记不预选）；日期、账套、单价（同网页带出均价，可改）后台定
-            self.assertTrue(all(rules[key] == "always" for key in rules if key not in ("day", "book", "prices")), guide["id"])
+            # 对象每次明选（不记不预选）；日期、账套、单价（同网页带出均价，可改）后台定；部门不出必答题
+            self.assertTrue(all(rules[key] == "always" for key in rules if key not in ("day", "book", "prices", "department")), guide["id"])
             self.assertEqual((rules["day"], rules["book"], rules.get("prices", "auto")), ("auto", "auto", "auto"))
         keys = {name: [step["key"] for step in guide["steps"]] for name, guide in guides.items()}
         self.assertEqual([name for name, found in keys.items() if "purpose" in found], ["stock_out", "stock_in"])
@@ -514,6 +518,24 @@ class Walk(Base):
         TABLES["ERP Stock Entry"][0].update(ledger_state="held", ledger_reason="express.masters_reading")
         found = run.view(self.docs[name])["result"]
         self.assertEqual((found["status"], found.get("wait"), found["reason_text"]), ("queued", None, "express.reason.reading"))
+
+    def test_the_department_is_decided_never_asked_and_can_be_changed(self):
+        """12-22：公司没有部门时卡上、复核上都不出；有就先定好（建议值或不记）进「已定」，可改；调拨没有这一步。"""
+        _name, found = self.out_to_review()
+        self.assertNotIn("department", [line["key"] for line in found["review"]["lines"]])
+        STATE["departments"] = {"D1": "01 · ขาย", "D2": "02 · คลัง"}
+        name, found = self.out_to_review()
+        line = next(line for line in found["review"]["lines"] if line["key"] == "department")
+        self.assertEqual((line["value"], line["step"]), ("guide.option.department.__none__", "department"))
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["created"][-1]["department"], "", "没有建议：不记")
+        STATE["offered"] = {("stock_out", "WH1"): "D2"}
+        name, found = self.out_to_review()
+        self.assertIn("02 · คลัง", [line["value"] for line in found["review"]["lines"]])
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["created"][-1]["department"], "D2")
+        steps = {guide["id"]: [step["key"] for step in guide["steps"]] for guide in cc_stock_guides.GUIDES}
+        self.assertEqual({key for key, keys in steps.items() if "department" in keys}, {"stock_out", "stock_in", "stock_adjust"})
 
     def test_the_entry_is_created_inside_this_conversation_so_its_book_goes_on_the_entry(self):
         # 12-03 拼车真机：对话选 TEST2，确定时没带对话，提交排直写时单上没记本对话账套、后台按日期写进了 TEST

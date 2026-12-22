@@ -2867,6 +2867,7 @@ guide.step.products.product,Product
 guide.step.products.status,Status
 guide.step.stock_adjust.book,Account Set
 guide.step.stock_adjust.day,Date
+guide.step.stock_adjust.department,Department
 guide.step.stock_adjust.file,Attachments
 guide.step.stock_adjust.minus,Decrease
 guide.step.stock_adjust.minus_units,Units
@@ -2891,6 +2892,7 @@ guide.step.stock_entries.files,Attachments
 guide.step.stock_entries.item,Document
 guide.step.stock_in.book,Account Set
 guide.step.stock_in.day,Date
+guide.step.stock_in.department,Department
 guide.step.stock_in.file,Attachments
 guide.step.stock_in.note,Note
 guide.step.stock_in.prices,Unit Price
@@ -2900,6 +2902,7 @@ guide.step.stock_in.units,Units
 guide.step.stock_in.warehouse,Warehouse
 guide.step.stock_out.book,Account Set
 guide.step.stock_out.day,Date
+guide.step.stock_out.department,Department
 guide.step.stock_out.file,Attachments
 guide.step.stock_out.note,Note
 guide.step.stock_out.purpose,Purpose

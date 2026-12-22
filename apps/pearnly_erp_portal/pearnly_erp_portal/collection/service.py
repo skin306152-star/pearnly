@@ -645,6 +645,13 @@ def _staff(book_key, checked, salesman=None, department=None, previous=None) -> 
     return out
 
 
+def department_label(doc) -> str:
+    """收款卡上的部门：「编号 · 名称」（这本账套读回的部门表；认不出就显示编号）。"""
+    code = str(doc.department or "")
+    row = next((row for row in _choices(doc.book_key)["departments"] or [] if row["code"] == code), None) if code else None
+    return " · ".join(dict.fromkeys(part for part in (code, (row or {}).get("name")) if part))
+
+
 def staff_choices(name) -> dict:
     """改草稿的弹窗里能选的销售员与部门（本人的记录）。"""
     doc = _own(name)
@@ -906,6 +913,7 @@ def _view(doc) -> dict:
             # 写进 MR.ERP 结果不明：人去 MR.ERP 核对后记下（「已在 MR.ERP 核对」，:func:`check_unknown`）
             "checkable": ledger.handles(doc.company) and ledger.unknown(doc),
             "salesman": doc.salesman or "", "department": doc.department or "",
+            "department_label": department_label(doc),
             "balances": frappe.parse_json(doc.balances) if doc.balances else {},
             # 写前被电脑拒、退回草稿（带原因，改了再放行；`push.job_changed`）
             "returned": doc.status == contracts.DRAFT and bool(int(doc.get("attempt") or 0)) and bool(doc.reason),
