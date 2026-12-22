@@ -232,9 +232,10 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
     return segments.read_all(max(total, 1), part, on_pages)
 
 
-def _edge_part(key, body):
+def _edge_part(key, body, always_ranged=False):
     """原件在甲骨文的一段：第一段请求与检查点同原来一次读整份的（不带页范围），后面的段带 ``page_range``、检查点键加页范围。
-    甲骨文回的页范围对不上（还是旧版，不认页范围）抛 ``Deferred``，稍后重试，不把前几页当成后面的段记账。"""
+    甲骨文回的页范围对不上（还是旧版，不认页范围）抛 ``Deferred``，稍后重试，不把前几页当成后面的段记账。
+    ``always_ranged``：第一段也带页范围（多页 TIFF）。"""
     from pearnly_core.execution import work
     from pearnly_core.execution.errors import Deferred
 
@@ -243,7 +244,7 @@ def _edge_part(key, body):
 
         extra = {"hint": hint, "strong": strong} if hint or strong else {}  # 一致性定向重读（``segments.reconcile``）
         # 只读第一段里的几页（单独再读第 1 页）也要带页范围：不带的话对上的是第一段整段的检查点，拿回来的是前 8 页的票
-        ranged = first > 1 or bool(extra) or last < claude_engine.PAGES_PER_CALL
+        ranged = always_ranged or first > 1 or bool(extra) or last < claude_engine.PAGES_PER_CALL
         here = key + (f":p{first}-{last}" if ranged else "") + (
             f":h{hashlib.sha256(f'{hint}{strong}'.encode()).hexdigest()[:16]}" if extra else "")
 
@@ -272,15 +273,18 @@ def read_originals(kind, originals, own_tax=None, on_pages=None):
     return segments.read_all(None, _edge_part(key, body), on_pages)
 
 
-def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=None):
+def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=None, frames=1):
     """读一份存在甲骨文上的原件（原件层 ``pearnly_core.originals``）：只交对象名与 sha256，甲骨文自己读文件、
     转正、渲染、交 Claude —— 原件字节不经过生产。只走甲骨文：连不上抛 ``Deferred``，工作单稍后重试（原件本来就在那台上）。
     ``page``：对账文档一次读一页（同 :func:`read` 逐页交）；不给时整份读，超过一次调用的页数按段读（同 :func:`read`）。
-    检查点同 :func:`read`，同一份重跑不重复付费。"""
+    检查点同 :func:`read`，同一份重跑不重复付费。
+    ``frames``：登记的是几页的 TIFF（12-22 H15）。这时一共几页已知，每段都带页范围：甲骨文还是只读第一帧的旧版时，页范围超出
+    它认的页数、当场拒绝（不付费），抛 ``Deferred`` 等它升级，不会只读第一页就当成读完。"""
     key = f"claude:{kind}:original:{sha256}:{own_tax or ''}"
     original = {"object": object_name, "sha256": sha256}
     if page is not None:
         return _checkpointed(key + f":p{int(page)}", lambda: dict(
             internal("/v1/read", {"kind": kind, "own_tax": own_tax, "original": original | {"page": int(page)}},
                      timeout=SEND_TIMEOUT), where="oracle"))
-    return segments.read_all(None, _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}), on_pages)
+    return segments.read_all(frames if frames > 1 else None,
+                             _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}, frames > 1), on_pages)

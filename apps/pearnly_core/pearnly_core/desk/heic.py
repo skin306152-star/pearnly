@@ -15,7 +15,7 @@ from frappe import _
 BRANDS = frozenset({b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"})
 EXTENSIONS = (".heic", ".heif")
 # CC 对话附件也收 TIFF / BMP（12-03 用户批：识别限制不比引擎严）；对话模型只看 JPEG / PNG / GIF / WebP，收件时同样转 JPEG
-# （多帧 TIFF 取第一帧，同「图片算一页」）。按文件头认：TIFF「II*\0」/「MM\0*」，BMP「BM」且保留字段为 0。
+# （多页 TIFF 转成 PDF、一帧一页，12-22；:func:`for_chat`）。按文件头认：TIFF「II*\0」/「MM\0*」，BMP「BM」且保留字段为 0。
 RASTER_EXTENSIONS = (".tif", ".tiff", ".bmp")
 QUALITY = 92
 
@@ -66,6 +66,26 @@ def jpeg_name(filename: str) -> str:
     if dot and ("." + suffix.lower()) in EXTENSIONS + RASTER_EXTENSIONS:
         name = stem
     return name + ".jpg"
+
+
+def for_chat(content: bytes, filename: str) -> tuple[bytes, str, str]:
+    """:func:`needs_jpeg` 认出的文件 → 收进 CC 对话的 ``(字节, 文件名, 类型)``：多页 TIFF 转成 PDF（各页都在），其余转 JPEG。"""
+    from pearnly_core.originals import frames
+    from pearnly_core.originals.rules import MAX_PDF_PAGES
+
+    try:
+        pages = frames.count(content)
+    except ValueError:
+        frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
+    if pages > MAX_PDF_PAGES:
+        frappe.throw(_("This PDF has more than {0} pages").format(MAX_PDF_PAGES))
+    name = jpeg_name(filename)
+    if pages > 1:
+        try:
+            return frames.to_pdf(content), name[:-len("jpg")] + "pdf", "application/pdf"
+        except Exception:
+            frappe.throw(_("This photo could not be read. Save it as JPEG and upload it again."))
+    return to_jpeg(content), name, "image/jpeg"
 
 
 def convert_file(doc, method=None):

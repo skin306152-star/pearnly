@@ -981,6 +981,7 @@ This ERP account has no company or year to choose.,此账号在目标 ERP 中没
 This Express write is in progress.,此 Express 写入正在进行中。
 This LINE account is not bound to this account on this site. Sign in with your password.,该 LINE 账号未绑定本站账号，请使用账号密码登录。
 This Operator's Own DMS Credentials,该操作员的 DMS 凭据
+This PDF has more than {0} pages,PDF 超过 {0} 页
 "This account has no identity binding, so it cannot change its own password; contact an admin",当前账号未绑定身份，无法自行修改密码，请联系管理员
 This account set,此账套
 This account set has several warehouses. Select the warehouse for this line.,此账套有多个仓库，请选择这一行物料的仓库。

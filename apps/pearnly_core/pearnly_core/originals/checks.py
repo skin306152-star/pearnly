@@ -46,7 +46,7 @@ def inspect(filename, content):
     import pymupdf
     from PIL import Image
 
-    from pearnly_core.originals import local_file
+    from pearnly_core.originals import frames, local_file
 
     filename = filename_of(filename)
     suffix = suffix_of(filename)
@@ -76,9 +76,13 @@ def inspect(filename, content):
         try:
             with Image.open(content.path if on_disk else io.BytesIO(content)) as image:
                 image.verify()
+            count = frames.count(content)  # 扫描仪的多页 TIFF 按帧算页，与 PDF 同一个上限
         except (OSError, ValueError, Image.DecompressionBombError) as exc:
             raise Rejected("image_unreadable") from exc
-    validate_input_metadata(filename, len(content), pdf_page_count=count if kind == "pdf" else None)
+        if count > MAX_PDF_PAGES:
+            raise Rejected("pdf_pages")
+    validate_input_metadata(filename, len(content), pdf_page_count=count if kind == "pdf" else None,
+                            image_page_count=count if kind == "image" else 1)
     return {"filename": filename, "suffix": suffix, "kind": kind, "page_count": count,
             "byte_size": len(content), "sha256": local_file.digest(content) if on_disk else hashlib.sha256(content).hexdigest()}
 
@@ -102,7 +106,13 @@ def render_page(kind, data, number):
             pixmap = selected.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
             picture = pixmap.tobytes("png")
             return picture if len(picture) <= PREVIEW_PNG_LIMIT else pixmap.tobytes("jpg", jpg_quality=85)
-    if kind == "image" and number == 1:
+    if kind == "image":
+        from pearnly_core.originals import frames
+
+        try:
+            data = frames.single(data, number)  # 多页 TIFF 的这一页；其余图片只有第 1 页、原样
+        except ValueError as exc:
+            raise Rejected("preview_unsupported") from exc
         with Image.open(io.BytesIO(data)) as image:
             if image.format in ("JPEG", "MPO"):
                 # 手机照片（iPhone 2400 万 / 4800 万像素）：JPEG 按 1/2–1/8 直接缩小解码，内存跟着缩小后的尺寸走，
