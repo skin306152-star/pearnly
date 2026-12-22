@@ -25,6 +25,9 @@ from pearnly_erp_portal.express import contracts, push
 frappe.set_user({USER!r})
 queued, waiting = {params["docs"][0]!r}, {params["docs"][2]!r}
 job = frappe.db.get_value(push.PURCHASE, queued, "ledger_job")
+# 这张从没推出去过：提交时后台按直写排的那件撤掉（留着的话，任务再交时会接回它）
+for old in frappe.get_all("Pearnly CC Job", filters={{"source_name": waiting, "status": ["in", ["queued", "manual"]]}}, pluck="name"):
+    frappe.db.set_value("Pearnly CC Job", old, "status", "cancelled", update_modified=False)
 frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": "", "meta_json": None, "last_device": None}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, queued, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
 frappe.db.set_value(push.PURCHASE, waiting, {{"ledger_state": "held", "ledger_job": None, "ledger_reason": contracts.NO_WRITER}}, update_modified=False)
