@@ -136,7 +136,9 @@ def marks(result) -> dict:
     review = [str(code) for code in result.get("review") or []]
     marks = result.get("party_marks") if isinstance(result.get("party_marks"), dict) else {}
     marks = {key: str(marks[key]).strip()[:80] for key in ("customer_no", "branch_text") if str(marks.get(key) or "").strip()}
+    # 票面的到期日 / 账期（12-22，复核卡可改）：赊账写账按它；不带就沿用对方档的账期（`express.push.due_of`）
+    due = str(result.get("printed_due") or "")[:10]
     # 票面对方记号（客户编号 / 分店原文，12-14）：写账时同税号几个 Express 档按它问、记（`express.push.party_of`）
     return {"printed_total": printed,
-            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {})},
+            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {}), **({"due": due} if due else {})},
                                      ensure_ascii=False, separators=(",", ":"))}

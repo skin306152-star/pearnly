@@ -217,6 +217,8 @@ class ThaiInvoice(BaseModel):
     )
     payment_status: str = Field(default="", description="paid|credit as written on the document; set by code from the printed payment "
                                 "words (tax_documents.payment_terms), never asked from a model")
+    due_date: str = Field(default="", description="due date (YYYY-MM-DD) as printed, or the document date plus the printed credit days; "
+                          "set by code (tax_documents.payment_terms), never asked from a model")
     currency: str = Field(
         default="",
         description="currency code/word as printed ONLY if clearly NOT Thai baht "
@@ -281,6 +283,7 @@ class ThaiInvoice(BaseModel):
         "category",
         "payment_method",
         "payment_status",
+        "due_date",
         "currency",
         mode="before",
     )(_coerce_to_str)

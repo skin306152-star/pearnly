@@ -33,8 +33,13 @@ class FourLineKeys(unittest.TestCase):
     def test_without_new_keys_nothing_changes(self):
         self.assertEqual(contracts.for_operator({"payload_version": 9}, BATCH)["payload_version"], 16)
 
+    def test_the_due_date_is_left_out_until_the_operator_fills_it(self):
+        """票面的到期日直写已写（12-22）；代录还不会填，不带这个键、照旧用对方档的账期，也不因此整张不派。"""
+        made = contracts.for_operator({"payload_version": 21, "doctype": "RR", "due_date_be": "700114"}, BATCH)
+        self.assertNotIn("due_date_be", made)
+
     def test_other_new_keys_are_refused(self):
-        for payload in ({"guided": True}, {"due_date_be": "25691231"}, {"cash_account": "11-01"},
+        for payload in ({"guided": True}, {"cash_account": "11-01"},
                         {"items": [{"cost_choice": "none"}]}, {"items": [{"cost": "1"}]},
                         {"supplier": {"type": "01"}}, {"customer": {"payterm": 30}}):
             with self.assertRaises(ValueError, msg=str(payload)):
