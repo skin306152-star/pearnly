@@ -421,6 +421,15 @@ def pin(actor: str, reachers: Iterable[str], peers: Mapping[str, Peer], *, origi
 
 
 _PAGE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")  # 同对话页报「在看」时站点认的页面编号
+_HOLD = re.compile(r"^\d{1,4}(\.\d{1,4}){1,3}:(runner_missing|runner_running|undo_failed|account_busy|unreadable)$")
+
+
+def stored_hold(value) -> str | None:
+    """心跳 ``update_hold`` → 存进电脑行的「更新暂缓」：``版本:原因码``（新版下好了、在等 CC 把上次没走完的写入撤回才装，码见 CC
+    ``shared_write.LEFTOVER_REASONS``）。没带（旧版）、认不出回 None（不改上次存的）；空串 = 没在等（清掉）。"""
+    if not isinstance(value, str):
+        return None
+    return value if value == "" or _HOLD.match(value) else None
 
 
 def stored_page(value) -> str | None:
