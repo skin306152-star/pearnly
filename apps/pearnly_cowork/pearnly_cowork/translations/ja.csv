@@ -165,6 +165,7 @@ Assigned to me,自分に割り当て
 "At a {1}% card fee, {0} deposits match",手数料率 {1}% で {0} 件の入金が一致します
 At least one invoice page is required when editing.,編集時には請求書のページが少なくとも1ページ必要です。
 At most 5 photos per entry,1記録につき写真は5枚までです
+At most {0} files per reconciliation,1回の照合につきファイルは {0} 件までです
 At most {0} photos per entry,1件の記録につき写真は{0}枚まで
 At time of due date,期限時
 Attachments,添付ファイル
@@ -3994,6 +3995,7 @@ reconciliation.files_ledger_not_statement,次のファイルは総勘定元帳�
 reconciliation.files_no_movement,次のファイルには取引がないため（表紙や口座情報のページ）スキップしました：{0}
 reconciliation.files_not_a_statement,次の表は銀行からエクスポートした明細ではない（残高列がない）ため、含めていません：{0}
 reconciliation.files_required,両方のファイルをアップロードしてください。
+reconciliation.files_too_many,1回の照合につきファイルは {0} 件までです
 reconciliation.files_unread,次のファイルは読み取れなかったため今回の照合に含まれていません。再度アップロードしてください：{0}
 reconciliation.gl_account_auto,総勘定元帳に複数の科目があるため、銀行明細と最も一致する科目 {0} を使用しました。
 reconciliation.gl_no_revenue_rows,総勘定元帳に収益科目の行がありません。
