@@ -313,9 +313,10 @@ def marks_of(review) -> dict:
 
 
 def due_of(doctype, doc) -> str:
-    """赊账单写账用的到期日，没有回空（沿用对方档的账期）。销售单的到期日只有票面读出或人填的，有就用；采购单的到期日有按设置带出的
-    默认，票面写了（识别标记 `recognition.checks.marks` 的 ``due``）才用，人改过的以改后的为准。"""
-    if doctype == SALES:
+    """赊账单写账用的到期日，没有回空（沿用对方档的账期）。销售单与 LINE / CC 收单提交的单（``source`` = line）上的到期日只有票面读出
+    或人填的，有就用；采购网页表单的到期日有按设置带出的默认，票面写了（识别标记 `recognition.checks.marks` 的 ``due``）才用，人改过的
+    以改后的为准。"""
+    if doctype == SALES or doc.get("source") == "line":
         return str(doc.get("due_date") or "")[:10]
     try:
         found = json.loads(doc.get("ocr_review") or "null")

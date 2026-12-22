@@ -595,7 +595,9 @@ def _build_payload(doc, result) -> dict:
     payload = {key: result.get(key) for key in ("doc_kind", "doc_date", "buyer_name", "party_type",
                                                   "address", "has_vat", "vat_rate", "price_includes_vat",
                                                   "header_discount")}
-    payload["due_date"] = result.get("printed_due")  # 票面的到期日 / 账期（复核卡可改）
+    from pearnly_erp_portal.recognition import dates
+
+    payload["due_date"] = dates.due(result.get("printed_due"), result.get("doc_date"))  # 票面的到期日 / 账期（复核卡可改；不是日期就不带）
     payload = {key: value for key, value in payload.items() if value not in (None, "")}
     lines = []
     for row in result.get("lines") or []:
