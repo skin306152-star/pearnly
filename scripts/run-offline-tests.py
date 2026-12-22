@@ -90,6 +90,7 @@ PLAIN = [
 ]
 
 IMAGE = [
+    "tests/test_line_stocktake_ticket.py",
     "tests/test_erp_admin_all_features.py",
     "tests/test_erp_admin_collection.py",
     "tests/test_cowork_accounting.py",
