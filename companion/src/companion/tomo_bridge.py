@@ -1190,6 +1190,12 @@ class TomoBridge(QObject):
             log.info("云端上次是人点了断开，启动时不自动连（等人点连接）")
             self._cloud_release_stale(store)
             return False
+        if getattr(link, "cloud_seen", False) is None:
+            # 这条连接最后是由不认识停住标记的旧版（1.12.49 及以前的正式版）写的：人断开过、被挤过都没留下记录，不替人连
+            # （12-19：旧版改写文件时把 halted 丢了）。人点一次连接、云端 CC 报到后记下 cloud_seen，之后照常自动连
+            log.info("云端连接由旧版写的、没有停住记录，启动时不自动连（等人点连接）")
+            self._cloud_release_stale(store)
+            return False
         log.info("启动时自动连云端")
         self._after_cloud_connect(settings_link, {"ok": True, "host": link.host})
         self.changed.emit()
@@ -1210,7 +1216,7 @@ class TomoBridge(QObject):
     def _connect_after_logoff(self, snapshot) -> None:
         """挂着「需先注销云端登录」时，CC 自己的连接窗口被远端注销（只认 exDiscReasonLogoffByUser）：挡路的那个会话已经没了，
         替人再连一次（同人点「重新连接」：没报到过的连接走安装连接，报到过的新登录一次由 CC.lnk 拉起云端 CC）。每台主机只替一次，
-        再不成就停在现有状态等人点（不成环）；人点连接 / 移除时重置（12-18 主会话）。我们从不注销任何会话，只接着人注销之后的那一步。"""
+        再不成就停在现有状态等人点（不成环）；人点连接 / 移除时重置（12-18 主会话）。挡路的会话我们不注销，只接着人注销之后的那一步。"""
         from .cloud_link.session import State
 
         host = self._cloud_host

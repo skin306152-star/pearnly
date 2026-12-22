@@ -61,6 +61,7 @@ class Member:
     site: str
     backend_url: str
     token_cipher: str = field(repr=False)
+    extra: dict = field(default_factory=dict, repr=False, compare=False)   # 文件里这一版不认识的键，改写时原样写回
 
 
 # 停住的原因：replaced = 被别处登录挤下线；user = 人点了「断开」（11-28：断开不删密码，启动也不自动连，等人点连接）
@@ -87,6 +88,8 @@ class CloudLink:
     cloud_seen: Optional[bool] = None
     # 用户选的服务商登录程序（本机 exe 的完整路径，12-17 用户：连接弹窗选登录程序代替手填地址）；旧文件没有这一项
     program: str = ""
+    # 文件里这一版不认识的键（更新的版本写的）：改写文件时原样写回，不丢（12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了）
+    extra: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def device_name(self) -> str:
@@ -98,9 +101,9 @@ class CloudLink:
         return next((item for item in self.members if item.site == site), None)
 
     def to_dict(self) -> dict:
-        raw = {"host": self.host, "port": self.port, "user": self.user, "domain": self.domain,
+        raw = {**self.extra, "host": self.host, "port": self.port, "user": self.user, "domain": self.domain,
                "host_name": self.host_name, "via": self.via, "device": {"key": self.device_cipher},
-               "members": [{"site": m.site, "backend_url": m.backend_url, "token": m.token_cipher} for m in self.members]}
+               "members": [{**m.extra, "site": m.site, "backend_url": m.backend_url, "token": m.token_cipher} for m in self.members]}
         if self.tunnel_drive:
             raw["tunnel_drive"] = self.tunnel_drive
         if self.halted:
@@ -130,13 +133,24 @@ class CloudLink:
             if not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item.get(k)
                                                      for k in ("site", "backend_url", "token")):
                 raise LinkStoreError("cloud link member is invalid")
-            members.append(Member(_site(item["site"]), item["backend_url"], item["token"]))
+            members.append(Member(_site(item["site"]), item["backend_url"], item["token"], _unknown(item, _MEMBER_KEYS)))
         return cls(host=host, port=port, user=user, domain=domain, device_cipher=cipher,
                    host_name=_label(raw.get("host_name")), via=_label(raw.get("via")), members=tuple(members),
                    tunnel_drive=_drive(raw.get("tunnel_drive")),
                    halted=raw.get("halted") if raw.get("halted") in HALTED_VALUES else "",
                    cloud_seen=(raw.get("cloud_seen") is True) if "cloud_seen" in raw else None,
-                   program=_program(raw.get("program")))
+                   program=_program(raw.get("program")), extra=_unknown(raw, _LINK_KEYS))
+
+
+# 这一版认识的键（:meth:`CloudLink.to_dict` 写的）；加新键时一并加，否则清掉的值会被当成「不认识的键」写回去
+_LINK_KEYS = frozenset({"host", "port", "user", "domain", "host_name", "via", "device", "members", "tunnel_drive", "halted",
+                        "cloud_seen", "program"})
+_MEMBER_KEYS = frozenset({"site", "backend_url", "token"})
+_FILE_KEYS = frozenset({"schema_version", "links"})
+
+
+def _unknown(raw: dict, known: frozenset) -> dict:
+    return {key: value for key, value in raw.items() if key not in known}
 
 
 def _account(user, domain) -> str:
@@ -171,9 +185,10 @@ def _site(value) -> str:
 
 
 class LinkStore:
-    def __init__(self, path: Path, links: list, protector: TokenProtector) -> None:
+    def __init__(self, path: Path, links: list, protector: TokenProtector, extra: Optional[dict] = None) -> None:
         self.path = Path(path)
         self._links = list(links)
+        self._extra = dict(extra or {})   # 文件最外层这一版不认识的键，改写时原样写回
         self._protector = protector
         self._lock = threading.RLock()
 
@@ -196,7 +211,7 @@ class LinkStore:
         links = [CloudLink.from_dict(item) for item in raw.get("links") or []]
         if len({link.host for link in links}) != len(links) or len(links) > MAX_LINKS:
             raise LinkStoreError("cloud link file has too many links")
-        return cls(target, links, cipher)
+        return cls(target, links, cipher, _unknown(raw, _FILE_KEYS))
 
     @property
     def links(self) -> tuple:
@@ -289,8 +304,10 @@ class LinkStore:
         site = _site(site)
         with self._lock:
             link = self._need(host)
+            old = link.member(site)
             kept = tuple(item for item in link.members if item.site != site)
-            self._put(replace(link, members=kept + (Member(site, backend_url, self._protector.protect(token)),)))
+            self._put(replace(link, members=kept + (
+                Member(site, backend_url, self._protector.protect(token), old.extra if old is not None else {}),)))
         log.info("云端连接登记到站点 · 主机=%s 站点=%s", link.host, site)
 
     def token(self, host: str, site: str) -> str:
@@ -367,7 +384,7 @@ class LinkStore:
             except OSError as exc:
                 raise LinkStoreError("cloud link file could not be removed") from exc
             return
-        document = {"schema_version": SCHEMA_VERSION, "links": [link.to_dict() for link in self._links]}
+        document = {**self._extra, "schema_version": SCHEMA_VERSION, "links": [link.to_dict() for link in self._links]}
         encoded = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=str(self.path.parent))
