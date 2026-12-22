@@ -3268,6 +3268,17 @@ class BookIdentityTests(unittest.TestCase):
             found = provider.ledgers(company, "2026-10", "", "a@example.com")
             self.assertEqual((len(found["options"]), found["default"]), (2, wanted), stored)
 
+    def test_the_period_one_computer_did_not_report_is_taken_from_the_other(self):
+        one, two = self._rows()
+        for key in ("period_start", "period_end", "next_end", "branch"):
+            one["attributes"].pop(key)
+        reset(C1=[one], C2=[two])
+        company = make(key=self.UNC)["id"]
+        fresh_request()
+        book = service.listed_books(service.get(company), None)[0]
+        self.assertEqual((book["connection"], book["period_start"], book["next_end"], book["branch"]), ("C1", "2026-01-01", "2027-12-31", "00000"))
+        self.assertTrue(provider.ledgers(company, "2026-10", "", "a@example.com")["options"][0]["covers"])
+
     def test_a_computer_that_reports_the_file_id_later_keeps_what_was_chosen(self):
         # 线上一半的登记没有文件号（12-23）：照旧各算一本；电脑后来才报，编号从按路径换成按文件号，存着的仍是同一本
         company = self._company(uid=False)

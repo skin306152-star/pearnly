@@ -599,7 +599,7 @@ def _companies(store, *, company="CO1", books=None):
     books = books if books is not None else [
         {"connection": "C1", "adapter": "express", "key": BOOK.lower(), "label": "ACME 2569",
          "period_start": "2026-01-01", "period_end": "2026-12-31", "branch": "00000"}]
-    service = ns(books=lambda row, limit=None: list(books), get=lambda name: Row(name=name),
+    service = ns(books=lambda row, limit=None, each_place=False: list(books), get=lambda name: Row(name=name),
                  facts=lambda connection: {"account_sets": [{"source_id": BOOK, "attributes": {"tax_id": OWN}}]})
     tasks = ns(books_of=lambda name, connection, day, branch="", remembered=True: [{"key": BOOK.lower()}])
     rules_module = ns(account_company=lambda connection, row: (company, "00000") if row else (None, ""))

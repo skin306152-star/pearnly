@@ -208,7 +208,7 @@ def _found(company, limit, each_place=False) -> list:
 
 def _merged(books) -> list:
     """同一本账套（同一个 ``identity``，两台电脑在各自连接上报的）合成一条：取先到的那条显示，``places`` 收齐各处的
-    （连接，账套键），有一处写得进就算写得进（A 线 11-12）。"""
+    （连接，账套键），有一处写得进就算写得进（A 线 11-12）；先到的那条没报会计期间、分店号的，用另一条报的。"""
     merged = {}
     for item in books:
         kept = merged.get(item["identity"])
@@ -217,6 +217,9 @@ def _merged(books) -> list:
             continue
         kept["places"] += [place for place in item["places"] if place not in kept["places"]]
         kept["writable"] = kept["writable"] or item["writable"]
+        if not kept["period_start"]:
+            kept.update({key: item[key] for key in ("period_start", "period_end", "next_end")})
+        kept["branch"] = kept["branch"] or item["branch"]
     return list(merged.values())
 
 
