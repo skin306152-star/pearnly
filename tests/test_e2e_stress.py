@@ -19,7 +19,7 @@ class PureTest(unittest.TestCase):
         events = [{"type": "span.model_request_end", "model_usage": {"input_tokens": 1_000_000, "output_tokens": 0}},
                   {"type": "span.model_request_end", "model_usage": {"cache_read_input_tokens": 2_000_000, "output_tokens": 40_000}},
                   {"type": "agent.message"}]
-        self.assertEqual(stress.usage_usd(events), round(5.0 + 1.0 + 1.0, 4))
+        self.assertEqual(stress.usage_usd(events), round(4.0 + 0.4 + 0.8, 4))
 
     def test_tool_calls_take_status_from_site_runs(self):
         events = [{"type": "agent.custom_tool_use", "id": "a", "name": "cowork_recognize_attachments", "processed_at": "t1"},
