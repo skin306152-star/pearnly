@@ -316,10 +316,10 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         return _handle_operator_task(cfg, qc, task, st)
     # 三重一致性闸期望值全来自客户所选账套(配对锁定):账套名 + 目录 + 公司。
     common = dict(
-        # 部门码只认载荷：选了部门写它；载荷 24 这一批选了「不记部门」（``depcod_none``，Cowork 12-15）→ 明确不记（只认进项 / 销项）；
+        # 部门码只认载荷：选了部门写它；载荷 24 这一批选了「不记部门」（``depcod_none``，Cowork 12-15；库存单 12-22 起同样认）→ 明确不记；
         # 都没带 = 交给单据簿默认（`account_rules.department`），同代录不碰部门格。本机旧配置 ``default_depcod`` 不再读（12-18 主会话定：
         # 没有界面能设、服务端不收，留着只让「没选部门」时直写与代录不一致）
-        depcod=(account_rules.NO_DEPARTMENT if payload.get("depcod_none") is True and direction in ("purchase", "sales")
+        depcod=(account_rules.NO_DEPARTMENT if payload.get("depcod_none") is True and direction in ("purchase", "sales", "stock")
                 else str(payload.get("depcod") or "").strip()),
         allowed_sets=allowed_account_sets(st.account_set),
         selected_dir=st.account_dir,
