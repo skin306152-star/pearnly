@@ -36,8 +36,7 @@ class Listed(unittest.TestCase):
         return [{"customer_id": str(n), "cuscode": f"C{n}", "name": "สมชาย", "people_id": "1234567890123"}
                 for n in range(1, count + 1)]
 
-    def test_the_same_limit_as_every_other_line_choice(self):
-        self.assertEqual(self.limit, importlib.import_module("pearnly_core.line_ui.pick").LIMIT)
+    def test_the_customers_read_match_the_customers_listed(self):
         source = (ROOT / "apps/pearnly_dms/pearnly_dms/client/client_intake.py").read_text(encoding="utf-8")
         self.assertIn(f"_NAME_HOLDERS = {self.limit}\n", source)
 

@@ -142,7 +142,7 @@ if 'pearnly_features' in joined:
     sys.exit(0 if any(s + '/site_config.json' in joined for s in unfinished) else 1)
 if os.environ.get('FAIL_SITE') and 'migrate' in args and os.environ['FAIL_SITE'] in args:
     sys.exit(7)
-if os.environ.get('FAIL_AT') and os.environ['FAIL_AT'] in args:
+if any(step in args for step in os.environ.get('FAIL_AT', '').split()):
     sys.exit(7)
 # 宿主上现有的维护类容器：{名字: {"labels": "role/group", "top": "进程列表"}}；不在里面的名字按「没有这个容器」处理
 containers = json.loads(os.environ.get('FAKE_CONTAINERS') or '{}')
@@ -225,6 +225,23 @@ elif 'ps' in args:
         self.assertIn('erp-masters-worker was still working after 15 minutes', result.stderr)
         _result, trace = self.run_activation(product='dms')
         self.assertFalse([row for row in trace if '900' in row['args']])
+
+    def test_a_failure_before_the_site_closes_starts_the_long_worker_again(self):
+        # 站点还开着却没有主档同步 / 对账后台：起回来；起不来就明说要手动起
+        for product, worker in (('erp', 'erp-masters-worker'), ('cowork', 'cowork-long-worker')):
+            for failure, said in (('set-maintenance-mode', f'{worker} was started again'), ('900', f'{worker} was started again'),
+                                  ('set-maintenance-mode start', f'{worker} is stopped and could not be started')):
+                with self.subTest(product=product, failure=failure):
+                    result, trace = self.run_activation(product=product, failure=failure)
+                    self.assertNotEqual(result.returncode, 0)
+                    calls = [row['args'] for row in trace]
+                    self.assertIn(['start', worker], [args[-2:] for args in calls])
+                    self.assertFalse(any('migrate' in args or '660' in args for args in calls))
+                    self.assertIn(said, result.stderr)
+        result, trace = self.run_activation(product='erp', failure='660')  # 关站之后的失败：不起旧后台
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any('start' in row['args'] for row in trace))
+        self.assertIn('inspect maintenance status', result.stderr)
 
     @staticmethod
     def maintenance(group, role='maintenance', top=None):

@@ -50,6 +50,8 @@ if [[ "$product" == cowork ]]; then long_worker=cowork-long-worker; fi
 if [[ "$product" == erp ]]; then long_worker=erp-masters-worker; fi
 if [[ -n "$long_worker" ]]; then
   long_container=$("${compose[@]}" ps --quiet "$long_worker")
+  # 到关站成功为止出任何错：站点还开着、数据库还没动，把这个后台照旧版起回来（起不来就明说要手动起）。关站之后换成下面那句 trap。
+  trap '"${compose[@]}" start "$long_worker" && printf "Activation failed before maintenance; %s was started again, the site is unchanged.\n" "$long_worker" >&2 || printf "Activation failed before maintenance; %s is stopped and could not be started: start it by hand.\n" "$long_worker" >&2' ERR
   "${compose[@]}" stop -t 900 "$long_worker"
   if [[ -n "$long_container" && "$(docker inspect "$long_container" --format '{{.State.ExitCode}}')" == 137 ]]; then
     printf '%s was still working after 15 minutes and was stopped; its task runs again after activation.\n' "$long_worker" >&2
