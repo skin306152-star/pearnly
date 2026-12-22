@@ -3,14 +3,16 @@
 - 没接账本的公司：管理员自己建、改、停用。
 - 接了账本的公司（Express / MR.ERP）：只从账本读回（`express.masters._departments`），这里不给新建——我们不改账本的主档，
   这里建的部门账本里没有、单据带过去会被账本拒收（用户 12-22：「只从账本读回、不能在 Pearnly 里新建」）。
-- 读：能读公司资料的岗位都读得到（之后单据上要选）；写：管理员（`company.manage`）或团队管理里勾了「部门」的人
-  （`departments.manage`，`access.menu`）。
+- 读：能读公司资料的岗位都读得到（之后单据上要选）；写（`departments.manage`）：管理员（`access.rules`），或团队管理里勾了
+  「部门」的人（`access.menu`）。
 - 按公司隔离在服务端：原生权限钩子 :func:`permission` / :func:`list_query`，接口再各自核一次。
 
 没有「删除」：被单据引用的部门删了旧单就指空，一律停用（同仓库页）。
 """
 import frappe
 from frappe import _
+
+from pearnly_core.desk import list_filters
 
 DOCTYPE = "ERP Department"
 CODE_LENGTH = 20   # Express 部门码最多 4 位（ISTAB.TYPCOD），MR.ERP 2–20 位：主档按长的留，写进哪种账本由那一侧各自核
@@ -41,8 +43,7 @@ def _guard():
 
 
 def can_manage(user=None) -> bool:
-    guard = _guard()
-    return guard.has("company.manage", user) or guard.has("departments.manage", user)
+    return _guard().has("departments.manage", user)
 
 
 def _require_manage():
@@ -104,8 +105,7 @@ def list_departments(company=None, include_inactive=True, start=0, limit=50, sea
     rows = frappe.get_all(DOCTYPE, filters=filters, or_filters=or_filters, fields=list(FIELDS),
                           order_by=f"{order} {direction}, name asc", limit_start=max(int(start or 0), 0),
                           limit_page_length=min(max(int(limit or 50), 1), 500))
-    total = len(frappe.get_all(DOCTYPE, filters=filters, or_filters=or_filters, pluck="name", limit_page_length=0)) \
-        if text else frappe.db.count(DOCTYPE, {"company": company, **({} if include_inactive else {"is_active": 1})})
+    total = list_filters.count(DOCTYPE, filters, or_filters, ignore_permissions=True)  # 同上面的列表：范围由条件给
     return {"items": rows, "total": total, "managed": ledger_managed(company)}
 
 
