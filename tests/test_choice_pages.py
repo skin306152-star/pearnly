@@ -85,6 +85,8 @@ class ChoicePages(unittest.TestCase):
         self.assertEqual((len(first["options"]), first["more"]), (self.pages.PAGE, True))
         self.assertEqual([row["code"] for row in self.pages.options(token, "p05990")["options"]], ["P05990"])   # 5000 以后的也搜得到
         self.assertEqual([row["code"] for row in self.pages.options(token, "ทดสอบ 00130")["options"]], ["P00130"])
+        # 在选好的「编码 · 名称」上改几个字再找
+        self.assertEqual([row["code"] for row in self.pages.options(token, "P00130 · สินค้า ทดสอบ 0013")["options"]], ["P00130"])
         self.assertEqual(self.pages.options(token, "zzz"), {"options": [], "more": False})
         self.assertNotIn(NEW, [row["code"] for row in first["options"]])
         self.assertEqual(self.pages.options(token, "", 50)["options"][0]["code"], "P00051")
