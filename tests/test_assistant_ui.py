@@ -4708,6 +4708,24 @@ assert.deepEqual(itemsOfCheck({ groups: [{ group: "payment", items: [{ key: "k",
   .map((i) => [i.key, i.value]), [["k", "cash"]]);
 """)
 
+    def test_a_long_list_of_saved_choices_can_be_searched_and_opened_to_the_end(self):
+        # 12-22 限制整改 H8：服务端给全部；一类先露 30 条，「显示更多」接着露，搜索在全部里找；少的时候没有搜索框
+        self.run_page(r"""
+import { choicesMatching, ChoicesSection } from "@/components/company-cards";
+const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, source: "express", kind: "account", subject_label: `Station ${i}`,
+  value: "5390-00", value_label: "5390-00 Fuel", editable: false, year_label: "" })) as any[];
+const page = (n: number) => renderToStaticMarkup(createElement(ChoicesSection, { company: "c", choices: rows(n), period: "", reload: async () => {} } as any));
+const many = page(70);
+assert.equal(many.split('data-slot="cc-choice"').length - 1, 30);
+assert.ok(many.includes('type="search"') && many.includes('data-slot="cc-choices-more"'));
+const few = page(30);
+assert.equal(few.split('data-slot="cc-choice"').length - 1, 30);
+assert.ok(!few.includes('type="search"') && !few.includes('data-slot="cc-choices-more"'));
+assert.deepEqual(choicesMatching(rows(70), " station 69 ").map((c) => c.key), ["k69"]);
+assert.equal(choicesMatching(rows(70), "fuel").length, 70);
+assert.equal(choicesMatching(rows(70), "").length, 70);
+""")
+
     def test_saved_choices_are_one_line_each_and_open_one_at_a_time(self):
         # 用户 10-17「记住的选择照这个样子改」：收起时一条一行、值在右、不常驻按钮；整行是开合按钮（原生按钮，回车 / 空格开合），
         # 一张卡一次只开一条；点开后两段式改现 / 赊（调 onSet，点已选的那段不调）、删除调 onForget、设为全公司只在能提升时出现

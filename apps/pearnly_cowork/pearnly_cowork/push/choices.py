@@ -223,8 +223,9 @@ PER_DOCUMENT = (DETAIL,)
 PARTY_DOCUMENT_LIKE = "%|doc:%"
 
 
-def of_sets(connection, account_sets, limit=200) -> list:
-    """一家公司各年度账套（公司主档，ADR-020）里记过的选择（含代录子菜单），新 → 旧，最多 `limit` 条（值为空的不算）。只读；调用方已核过
+def of_sets(connection, account_sets) -> list:
+    """一家公司各年度账套（公司主档，ADR-020）里记过的选择（含代录子菜单），新 → 旧，全部（值为空的不算；
+    12-22 去掉条数上限：后面的照样在推送时生效，页面上却看不到、删不了）。只读；调用方已核过
     这条连接的推送权限，合并同类（同一类别、同一归类键只留最新一条）由调用方做。"""
     sets = sorted({normalize_express_account_key(item) for item in account_sets or () if item})
     if not connection or not sets:
@@ -232,8 +233,7 @@ def of_sets(connection, account_sets, limit=200) -> list:
     return frappe.db.sql(f"""SELECT {", ".join(CHOICE_FIELDS)} FROM `tab{DOCTYPE}`
         WHERE connection=%s AND account_set IN %s AND COALESCE(value, '')!='' AND kind NOT IN %s
         AND NOT (kind='party' AND subject LIKE %s)
-        ORDER BY chosen_at DESC LIMIT %s""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), PARTY_DOCUMENT_LIKE, int(limit)),
-                         as_dict=True)
+        ORDER BY chosen_at DESC""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), PARTY_DOCUMENT_LIKE), as_dict=True)
 
 
 def menu_stops(connection, account_sets, limit=MENU_SCAN_MAX) -> dict:

@@ -20,7 +20,6 @@ from pearnly_cowork.companies import identity, notes, rules, service
 from pearnly_core.express_rules.push import choices as choice_rules
 
 LIST_MAX = 20
-CHOICES_MAX = 200
 
 GUIDANCE = [
     "When a <company> note is present, work for that company by default: write only into this conversation's account "
@@ -219,6 +218,13 @@ def companies(tool_input) -> str:
                                  "years": row.get("years") or []} for row in found]})
 
 
+def _choices_matching(rows, search) -> list:
+    """``choices_search``：只要对象 / 值里含这个词的记住的选择（一家几百条时结果太长、只列得下前面一部分，按词取后面的）。"""
+    needle = str(search or "").strip().casefold()
+    return [row for row in rows if not needle
+            or needle in " ".join(str(row.get(key) or "") for key in ("subject_label", "value", "value_label", "kind")).casefold()]
+
+
 def profile(tool_input) -> str:
     row = _company(tool_input)
     if not row:
@@ -231,11 +237,11 @@ def profile(tool_input) -> str:
         # 「谁设的」只给姓名（set_by_name），不给账号：模型照着说给用户的是人名（用户 10-30）
         found["choices"] = [{key: value for key, value in item.items()
                              if key != "set_by" and (key != "key" or item.get("promotable") or item.get("source") == "rule")}
-                            for item in found["choices"][:CHOICES_MAX]]
+                            for item in _choices_matching(found["choices"], tool_input.get("choices_search"))]
     if found.get("choices") is not None:
         found["rules"] = [{**{key: value for key, value in item.items() if key != "set_by"},
                            "key": saved_choices.encode("rule", item["id"]), "set_at": service.when(item["set_at"])}
-                          for item in rules.listing(row.name, CHOICES_MAX)]
+                          for item in rules.listing(row.name)]
     if filed == row.name and filed_scope:
         found["work_branch"] = filed_scope
     if filed == row.name:
@@ -686,6 +692,7 @@ TOOLS = [
                     "(account set choices, choices learned from Express history and company choices), rules (the "
                     "company choices with their keys), scheduled tasks and tax drafts. Without company it reads the "
                     "company this conversation is filed under; work_branch is the branch this conversation works on. "
+                    "choices_search returns only the remembered choices whose name or value contains it. "
                     "Times (set_at, updated_at, created_at) are the user's local time with its UTC offset: say them as "
                     "local time. Describe where a remembered choice or rule came from in the user's own words, never "
                     "by its source code. An MR.ERP company has automation null and no rules or account set choices "
@@ -694,7 +701,8 @@ TOOLS = [
                     "with cowork_mrerp_setup); its account sets carry fiscal periods once they were refreshed. For "
                     "this conversation's company, conversation_account_set is the one account set every write goes "
                     "into.",
-     "input_schema": {"type": "object", "properties": {"company": COMPANY_PROP, "period": {"type": "string"}}},
+     "input_schema": {"type": "object", "properties": {"company": COMPANY_PROP, "period": {"type": "string"},
+                                                       "choices_search": {"type": "string"}}},
      "handler": "pearnly_cowork.assistant.company_tools.profile"},
     {"name": "cowork_company_note_save", "label": "Saved a company note",
      "description": "Add a line to a client company's team notes, or change one (give note, its id from "

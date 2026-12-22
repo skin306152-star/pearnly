@@ -736,11 +736,13 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
   // 删掉 / 提升走了一条后键盘焦点放到哪一条（下一条，没有就上一条）：按钮跟着那一条卸掉了，焦点不能落回页面最外层
   const [focusKey, setFocusKey] = useState("");
   const anchor = useRef<HTMLSpanElement>(null);
+  const [search, setSearch] = useState("");
+  const [limits, setLimits] = useState<Record<string, number>>({});   // 每一类露到第几条
   const groups = useMemo(() => {
     const map = new Map<string, Choice[]>();
-    for (const c of list) map.set(choiceSection(c), [...(map.get(choiceSection(c)) ?? []), c]);
+    for (const c of choicesMatching(list, search)) map.set(choiceSection(c), [...(map.get(choiceSection(c)) ?? []), c]);
     return [...map.entries()].sort((a, b) => SECTION_ORDER.indexOf(a[0]) - SECTION_ORDER.indexOf(b[0]));
-  }, [list]);
+  }, [list, search]);
   useEffect(() => {
     if (!focusKey) return;
     setFocusKey("");
@@ -796,10 +798,15 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
   };
   return (
     <PanelCard id="choices" title={co.remembered} summary={co.card.choices(list.length)} slot="cc-company-choices">
+      {list.length > CHOICES_STEP && (
+        <label className="cc-search">
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("search")} placeholder={t("search")} />
+        </label>
+      )}
       {groups.map(([section, rows]) => (
         <div key={section} className="flex flex-col">
           <div className="cc-subheading">{co.kind[section] ?? section}</div>
-          {rows.map((c) => (
+          {rows.slice(0, limits[section] ?? CHOICES_STEP).map((c) => (
             <ChoiceRow
               key={c.key}
               choice={c}
@@ -812,12 +819,28 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
               onPromote={() => void run(c.key, () => promoteChoice(company, c.key, period), (rows) => rows.filter((row) => row.key !== c.key), c.key)}
             />
           ))}
+          {rows.length > (limits[section] ?? CHOICES_STEP) && (
+            <button type="button" className="cc-show-more" data-slot="cc-choices-more"
+              onClick={() => setLimits((l) => ({ ...l, [section]: (l[section] ?? CHOICES_STEP) + CHOICES_STEP }))}>
+              {co.showMore}
+            </button>
+          )}
         </div>
       ))}
+      {!groups.length && <div className="cc-empty-line">{t("noResults")}</div>}
       <span ref={anchor} hidden />
     </PanelCard>
   );
 };
+
+/** 一类先露几条：大公司一类几百条，全铺开整张卡翻不到底；「显示更多」一次再露这么多，搜索在全部里找。 */
+export const CHOICES_STEP = 30;
+
+/** 搜索：对象、值里含这个词的（空词 = 全部）。 */
+export function choicesMatching(rows: readonly Choice[], text: string): Choice[] {
+  const needle = text.trim().toLocaleLowerCase();
+  return needle ? rows.filter((c) => [c.subject_label, c.value_label, c.value].some((part) => (part ?? "").toLocaleLowerCase().includes(needle))) : [...rows];
+}
 
 /** 公司规则的范围：全公司 / 分店 X（总公司写「总公司」）。 */
 export const ruleScope = (choice: Pick<Choice, "branch">) => (choice.branch ? (choice.branch === "00000" ? branchShort(choice.branch) : co.branchN(choice.branch)) : co.wholeCompany);

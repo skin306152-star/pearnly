@@ -31,7 +31,8 @@
   权限 + 这家任一条 Express 连接的授权）：入账方式与公司规则一样是全公司、跨连接生效的。
 - Express 历史定下的「供应商 → 商品单入账方式」（数字会计员第 3 期，`readback.history`）与「供应商 → 科目」各列各删，
   类别 `posting`，只删。
-- 每类最多显示 `SHOWN` 条，每张表一次 IN 查询、最多读 `READ_MAX` 条。预扣税记忆（按收款方、全所通用）、供应商默认、
+- 全部列出（12-22：原来每类只显示 30 条、最多读 200 条，后面的照样生效却看不到、删不了），每张表一次 IN 查询；页面每类先
+  露一部分、可搜可展开。预扣税记忆（按收款方、全所通用）、供应商默认、
   单据录不录、银行预设（键里没有公司）不显示。
 """
 from __future__ import annotations
@@ -53,8 +54,6 @@ from pearnly_core.express_rules.push import service_vat
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push.choices import KINDS, PAYMENT_VALUES, VAT_VALUES
 
-READ_MAX = 200
-SHOWN = 30
 EDITABLE = {"payment": PAYMENT_VALUES, "vat": VAT_VALUES, service_vat.KIND: tuple(service_vat.OPTIONS)}
 VALUE_LABELS = {("payment", "cash"): "Cash", ("payment", "credit"): "Credit", ("vat", "claim"): "Claim VAT",
                 ("vat", "expense"): "Expense it", (service_vat.KIND, "accrual"): "Accrual basis",
@@ -142,7 +141,7 @@ def _express(sets) -> list:
     years = _year_of(sets)
     out = []
     for connection, keys in _express_sets(sets).items():
-        rows = express_choices.of_sets(connection, keys, READ_MAX)
+        rows = express_choices.of_sets(connection, keys)
         found = merge_express(rows, connection, years)
         if any(row["kind"] == express_choices.OPERATOR_FORM for row in found):
             menu_options(found, rows, express_choices.menu_stops(connection, keys))
@@ -218,7 +217,7 @@ def _pos(sets) -> list:
     keys = _pos_keys(sets)
     if not keys:
         return []
-    rows = layouts.of_companies(scope.default_workspace(), list(keys), READ_MAX)
+    rows = layouts.of_companies(scope.default_workspace(), list(keys))
     return [{"key": encode("pos", row["company"], row["fingerprint"]), "source": "pos", "kind": "pos_layout",
              "subject_label": " · ".join(row["headers"][:4]), "value": row["origin"], "value_label": "",
              "editable": False, "year_label": "", "set_by": row["set_by"], "set_at": row["set_at"], "merged": 1}
@@ -265,8 +264,8 @@ def _history_posting(item) -> dict:
 
 def history_rows(company, sets) -> list:
     """从 Express 历史学到的「供应商 → 科目」与「供应商 → 商品单入账方式」（科目建议那一包产出；没装就空）：只读，字段
-    `HISTORY_FIELDS`；两样各最多读 `READ_MAX` 条。"""
-    out, counts = [], {}
+    `HISTORY_FIELDS`。"""
+    out = []
     for read in _hooked(HISTORY_HOOK):
         try:
             rows = read(company.get("tax_id") or "", [dict(item) for item in sets]) or []
@@ -277,9 +276,8 @@ def history_rows(company, sets) -> list:
             if not isinstance(row, dict) or not row.get("supplier_tax"):
                 continue
             kind = "posting" if row.get("posting") in POLICY_LABELS and not row.get("account") else "account"
-            if (kind == "account" and not row.get("account")) or counts.get(kind, 0) >= READ_MAX:
+            if kind == "account" and not row.get("account"):
                 continue
-            counts[kind] = counts.get(kind, 0) + 1
             item = {field: row.get(field) for field in HISTORY_FIELDS}
             if kind == "posting":
                 out.append(_history_posting(item))
@@ -417,7 +415,7 @@ def _policy_keys(company, parts) -> tuple:
 
 
 def _all(company, sets) -> list:
-    """这家公司记住的全部选择（补好名称、不截断）。"""
+    """这家公司记住的全部选择（补好名称）。"""
     found = []
     for part in (lambda: rule_rows(company), lambda: _express(sets), lambda: _pos(sets), lambda: _income(company),
                  lambda: history_rows(company, sets), lambda: policy_rows(company, sets), lambda: mrerp_rows(sets)):
@@ -437,20 +435,13 @@ def _all(company, sets) -> list:
 
 
 def find(company, sets, key):
-    """按页面 / CC 给的 ``key`` 找一条（卡片说明用）：不经每类 `SHOWN` 截断，名称与列表一致；找不到回 None。"""
+    """按页面 / CC 给的 ``key`` 找一条（卡片说明用）：名称与列表一致；找不到回 None。"""
     return next((row for row in _all(company, sets) if row.get("key") == key), None) if key else None
 
 
 def listing(company, sets) -> list:
-    """这家公司记住的选择，按来源、类别分好，每类最多 `SHOWN` 条（新 → 旧）。"""
-    found = _all(company, sets)
-    shown, counts = [], {}
-    for row in found:
-        bucket = (row["source"], row["kind"])
-        counts[bucket] = counts.get(bucket, 0) + 1
-        if counts[bucket] <= SHOWN:
-            shown.append(row)
-    return shown
+    """这家公司记住的选择，全部，按来源、类别分好（同一类里新 → 旧）。"""
+    return _all(company, sets)
 
 
 def tax_in(subject) -> str:
@@ -542,7 +533,7 @@ def _require_connection(connection, sets):
 
 
 def _subjects(connection, keys, kind, group) -> list:
-    rows = express_choices.of_sets(connection, keys, 2000)
+    rows = express_choices.of_sets(connection, keys)
     return sorted({row["subject"] for row in rows if row["kind"] == kind and group_of(kind, row["subject"]) == group})
 
 
@@ -621,7 +612,7 @@ def _set_menu(sets, parts, value) -> dict:
 
     _source, connection, kind, subject = parts
     keys = _require_connection(connection, sets)
-    rows = [row for row in express_choices.of_sets(connection, keys, 2000)
+    rows = [row for row in express_choices.of_sets(connection, keys)
             if row["kind"] == kind and row["subject"] == subject]
     if not rows:
         frappe.throw(_("cowork.company.choice_not_found"), frappe.DoesNotExistError)
@@ -673,7 +664,7 @@ def set_value(company, sets, key, value, period="") -> dict:
     if value not in EDITABLE[kind]:
         frappe.throw(_("cowork.company.choice_not_editable"))
     keys = _require_connection(connection, sets)
-    rows = [row for row in express_choices.of_sets(connection, keys, 2000)
+    rows = [row for row in express_choices.of_sets(connection, keys)
             if row["kind"] == kind and group_of(kind, row["subject"]) == group]
     if not rows:
         frappe.throw(_("cowork.company.choice_not_found"), frappe.DoesNotExistError)
@@ -823,7 +814,7 @@ def promote(company, sets, key, branch="", period="", session="") -> dict:
     if parts[0] == "express" and len(parts) == 4 and parts[2] in KINDS:
         _source, connection, kind, group = parts
         keys = _require_connection(connection, sets)
-        rows = [row for row in express_choices.of_sets(connection, keys, 2000)
+        rows = [row for row in express_choices.of_sets(connection, keys)
                 if row["kind"] == kind and group_of(kind, row["subject"]) == group]
         if not rows:
             frappe.throw(_("cowork.company.choice_not_found"), frappe.DoesNotExistError)

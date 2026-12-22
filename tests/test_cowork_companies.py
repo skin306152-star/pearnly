@@ -406,10 +406,10 @@ class ExpressChoices(types.ModuleType):
     def menu_stops(self, connection, account_sets, limit=50):
         return dict(self.stops)
 
-    def of_sets(self, connection, account_sets, limit=200):
+    def of_sets(self, connection, account_sets):
         keys = {key.casefold() for key in account_sets}
         found = [row for row in self.rows if row["connection"] == connection and row["account_set"].casefold() in keys]
-        return [Row(row) for row in sorted(found, key=lambda row: row["chosen_at"], reverse=True)][:limit]
+        return [Row(row) for row in sorted(found, key=lambda row: row["chosen_at"], reverse=True)]
 
     def forget(self, connection, account_sets, kind, subjects, replaced_by=None):
         # ``replaced_by``：存公司规则顶掉同键记忆时规则的值（真实现另记改值，R1）
@@ -684,6 +684,16 @@ class ContextTests(unittest.TestCase):
         self.assertNotIn("Books:", context.company_note(note_data(adapter="")))
         source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/service.py").read_text(encoding="utf-8")
         self.assertIn('"adapter": row.adapter', source[source.index("def context_text"):])
+
+    def test_every_computer_with_a_documents_folder_is_told_to_the_model(self):
+        # 12-22 限制整改 H11：原来只列 3 台，四台电脑的事务所第 4 台永远不给模型看
+        one = note_data()["folders"][0]
+        text = context.company_note(note_data(folders=[{**one, "device": f"PC-{n}"} for n in range(5)]))
+        for n in range(5):
+            self.assertIn(f"PC-{n}", text)
+        self.assertNotIn("more computers", text)
+        text = context.company_note(note_data(folders=[{**one, "device": f"PC-{n}"} for n in range(23)]))
+        self.assertIn("3 more computers have a documents folder", text)
 
     def test_no_month_no_folder_ties_and_missing_month_folder(self):
         text = context.company_note(note_data(period="", folders=[]))
@@ -4323,16 +4333,18 @@ class CompanyRuleToolTests(unittest.TestCase):
         self.assertNotIn(key, json.dumps(self.tools.preview_choice_save({"key": key})))
         self.assertEqual(self.tools.preview_choice_save({"key": key}), preview)
 
-    def test_the_card_finds_a_rule_past_the_shown_limit(self):
-        # 第 5 轮审查：同一类全公司规则多于页面每类显示的 SHOWN 条时，删除卡仍要写出是哪一条
+    def test_every_remembered_choice_is_listed_however_many_there_are(self):
+        # 12-22 限制整改 H8：原来同一类只列 30 条，后面的照样生效却看不到、删不了；CC 按 choices_search 取得到后面的
         company = service.get(self.abc)
         sets = service.books(company, limit=None)
-        for i in range(choices.SHOWN + 1):
+        for i in range(60):
             choices.save_rule(company, sets, "account", f"purchase|{i:013d}", "5300", "", "2026-09",
                               subject_label=f"Supplier {i}")
-        shown = {row["key"] for row in choices.listing(company, sets)}
-        hidden = [row for row in choices.rule_rows(company) if row["key"] not in shown]
-        self.assertEqual(len(hidden), 1)
+        listed = [row for row in choices.listing(company, sets) if row["source"] == "rule"]
+        self.assertEqual({row["subject_label"] for row in listed}, {f"Supplier {i}" for i in range(60)})
+        found = json.loads(self.tools.profile({"choices_search": "supplier 57"}))
+        self.assertEqual([row["subject_label"] for row in found["choices"]], ["Supplier 57"])
+        hidden = [row for row in listed if row["subject_label"] == "Supplier 0"]
         preview = self.tools.preview_choice_remove({"key": hidden[0]["key"]})
         self.assertEqual(preview[1:], [{"field": "Scope", "before": "", "after": "cowork.company.whole_company"},
                                        {"field": "Value", "before": "", "after": f"{hidden[0]['subject_label']} → 5300"}])
