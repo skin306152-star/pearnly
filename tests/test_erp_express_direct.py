@@ -655,6 +655,7 @@ class MasterSync(Base):
         self.assertEqual(queued[0]["company"], "CO-1")  # 读好了也不在请求里落库
         self.assertEqual(list(self.cache["erp-express-sync-notify:CO-1"]), ["admin@x"])  # 自动那件做完也推给本人
         self.assertEqual(fake.STATE.db.table("ERP Company")["CO-1"]["express_sync_state"], "reading")
+        self.assertTrue(self.cache.pop("erp-express-dirty:CO-1"))  # 点之前就读好的那件不算这次请的：落完再读一轮（12-22）；下面只看出错怎么记
         errors = []
         with mock.patch.object(self.sync, "_sync_once", side_effect=RuntimeError("disk full")), \
                 mock.patch.object(frappe, "log_error", lambda **kw: errors.append(kw), create=True), \
@@ -795,7 +796,7 @@ class MasterSync(Base):
         self.assertFalse(self.sync.empty_chart(good))
         self.assertFalse(self.sync.empty_chart({"customers": []}))   # 旧版不带科目表的照旧
 
-    def read_back(self, key, read, meta=None, hours=0):
+    def read_back(self, key, read, meta=None, hours=0, request="R7"):
         """这份账套读回 ``read``（离第一次 ``hours`` 小时）→ 存下的那份。"""
         import copy
         import gzip
@@ -805,7 +806,7 @@ class MasterSync(Base):
         taken = types.SimpleNamespace(take=lambda name: (gzip.compress(json.dumps(copy.deepcopy(read)).encode()), meta))
         with mock.patch.object(self.sync, "requests", taken), \
                 mock.patch.object(devices, "now", lambda: datetime(2026, 12, 20, 3) + timedelta(hours=hours)):
-            return self.sync._store({"key": key}, {"request": "R7", "status": "done"})
+            return self.sync._store({"key": key}, {"request": request, "status": "done"})
 
     ACCOUNTS_READ = {"accounts": [{"code": "4100", "name": "Sales"}]}
 
@@ -876,6 +877,13 @@ class MasterSync(Base):
         self.assertEqual(self.read_back(key, emptied, hours=3)["suppliers"], SUPPLIERS)              # 点一次只管一次
         self.assertEqual(click(waiting={"reason": "offline"}), "offline")                            # 电脑没开：开了读回来照落
         self.assertEqual(self.read_back(key, emptied, hours=3)["suppliers"], [])
+        # 点之前电脑已经在读的那件不算：它照自动读的落，落完再排一轮，那一轮才当场生效
+        self.read_back(key, full, hours=4)
+        self.cache.pop("erp-express-dirty:CO-1", None)
+        self.assertEqual(click(made={"request": "R7", "status": "leased"}), "reading")
+        self.assertTrue(self.cache.get("erp-express-dirty:CO-1"))
+        self.assertEqual(self.read_back(key, emptied, hours=4)["suppliers"], SUPPLIERS)
+        self.assertEqual(self.read_back(key, emptied, hours=4, request="R8")["suppliers"], [])
         self.read_back(key, full, hours=4)
         self.assertEqual(click(waiting={"reason": "update_needed"}), "outdated")                     # 读不了：不留到以后
         self.assertEqual(self.read_back(key, emptied, hours=5)["suppliers"], SUPPLIERS)

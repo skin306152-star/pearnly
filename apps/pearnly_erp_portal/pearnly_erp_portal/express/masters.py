@@ -320,7 +320,12 @@ def start(company):
     回 ``{"state": reading | offline | outdated | <原因码>}``。"""
     result = _request(company, fresh=True)
     if result.get("state") in (READING, OFFLINE) and result.get("book"):
-        frappe.cache.set_value(MANUAL_KEY + result["book"]["key"], 1, expires_in_sec=MANUAL_TTL)
+        made = result.get("made") or {}
+        # 点之前就被电脑领走 / 读好的那件不是这次请的：它照自动读的落（不占用这一次），落完再读一轮，那一轮才算数
+        earlier = made["request"] if made.get("status") in ("leased", "done") else ""
+        frappe.cache.set_value(MANUAL_KEY + result["book"]["key"], earlier or "next", expires_in_sec=MANUAL_TTL)
+        if earlier:
+            frappe.cache.set_value(DIRTY_KEY + company, 1, expires_in_sec=JOB_WAIT + LAND_LIMIT)
     if result.get("state") == READING:
         _record(company, {"state": READING})
         enqueue(company, notify=frappe.session.user)
@@ -477,10 +482,13 @@ def _hold_emptied(book_key, data, now) -> dict:
     return marks
 
 
-def _take_manual(book_key) -> bool:
-    """这份账套有没有人点了「同步 Express」、还没读回：有就取走（只认读回的这一次；读不出、换台再读的留给真读回的那次）。"""
+def _take_manual(book_key, request) -> bool:
+    """读回的这件（``request``）是不是人点「同步 Express」请的：是就取走（只认读回的这一次；读不出、换台再读的留给真读回的那次）。
+    点的时候已经在读的那件不是（:func:`start`），记号留给它后面那一轮。"""
     key = MANUAL_KEY + book_key
-    if not frappe.cache.get_value(key):
+    marked = frappe.cache.get_value(key)
+    marked = marked.decode() if isinstance(marked, bytes) else marked
+    if not marked or marked == request:
         return False
     frappe.cache.delete_value(key)
     return True
@@ -507,7 +515,7 @@ def _store(book, made):
     from pearnly_core.cc_desktop import devices
 
     now = devices.now()
-    held = _hold_emptied(book["key"], data, now) if isinstance(data, dict) and not _take_manual(book["key"]) else {}
+    held = _hold_emptied(book["key"], data, now) if isinstance(data, dict) and not _take_manual(book["key"], made["request"]) else {}
     if isinstance(data, dict) and (meta or held):
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
         data[facts.READ_META] = {**{key: meta[key] for key in facts.META_KEYS if key in (meta or {})},
