@@ -546,6 +546,8 @@ class Host:
             if not isinstance(found, dict) or d.status in K.DONE_STATES:
                 continue
             kind = found.get("state")
+            if kind in ("not_done", "cancelled") and d.status == K.ENTERING:
+                d.recheck = True  # 录到一半 CC 没了：账套里可能已有这张，再交来先读账套，不从头录（12-22）
             if kind == "saved":
                 d.status, d.reason = K.SAVED, ""
                 d.docnum = str(found.get("docnum") or d.docnum or "")

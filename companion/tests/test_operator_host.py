@@ -339,6 +339,7 @@ def test_a_left_express_in_the_middle_of_a_document_is_abandoned_then_closed(tmp
     [found] = host.snapshots()
     assert found["docs"][0]["status"] == "waiting" and found["docs"][0]["reason"] == "cc_restarted"
     assert not sim.editing and not sim.alive  # 按放弃取消了编辑（还没明细：什么都没写），再正常退出
+    assert BatchStore(tmp_path / "batches").load("b1").docs[0].recheck  # 再交来先读账套，不直接从头录
 
 
 def test_an_express_this_cc_did_not_record_is_never_touched(tmp_path):
