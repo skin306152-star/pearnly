@@ -726,14 +726,16 @@ async function connectCore(api: Desktop, state: DesktopState, options: { switchS
 
 /** 云端 Express（评估 2026-11-11 第 4.2 节「配对」）：桥为云端那台电脑生成了设备密钥，本站还没登记的由对话页照登记这台电脑
  *  的同一个接口登记（设备名是云端主机名），新发的令牌只交回桥存本机（cloud_token），不配对、不进地址栏。桥上没有这个站点的
- *  令牌，所以回 exists 时带 rekey 换新（同 needsKey）。每台云端电脑每个页面只自动试一次。 */
+ *  令牌，所以回 exists 时带 rekey 换新（同 needsKey）。每台云端电脑的每把设备密钥每个页面只自动试一次。 */
 async function registerCloud(api: Desktop, tried: Set<string>) {
   const pending = (await api.call("cloud_pending")) as unknown as { links?: { host?: string; device?: { key?: string; name?: string } }[] };
   for (const item of pending.links ?? []) {
     const host = String(item.host ?? "");
     const device = { key: String(item.device?.key ?? ""), name: String(item.device?.name ?? "") };
-    if (!host || !device.key || tried.has(`cloud:${host}`)) continue;
-    tried.add(`cloud:${host}`);
+    // 键带设备密钥：同页「移除」后重连是新密钥，要再登记一次（12-22 真机：只按主机记，重连被跳过、站点上没有这台云端电脑）
+    const once = `cloud:${host}:${device.key}`;
+    if (!host || !device.key || tried.has(once)) continue;
+    tried.add(once);
     const send = (rekey: boolean) => (channelOf(pageProduct) === "core" ? registerCore(device, { rekey }) : register(true, { device, rekey }));
     let found = await send(false);
     if (!("kind" in found) && found.status === "exists") found = await send(true);
