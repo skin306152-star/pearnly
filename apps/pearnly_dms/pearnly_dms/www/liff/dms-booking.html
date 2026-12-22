@@ -290,7 +290,8 @@
             location.href = chat.href;
             return;
           }
-          msg.textContent = text("dms.edit.scanSent");
+          // 没替他发成那句话（电脑版 LINE）：结果在待取箱里，下次在聊天里发消息就出
+          msg.textContent = text(fell ? "dms.edit.sentDesktop" : "dms.edit.scanSent");
           if (window.liff && window.liff.isInClient && window.liff.isInClient()) window.liff.closeWindow();
         }
 
@@ -298,7 +299,7 @@
           var draft = param("draft");
           var editor = ["customer", "scan", "page_sent", "review"].includes(param("editor")) ? param("editor") : "booking";
           var accountAction = ["portal", "credentials"].includes(param("action")) ? param("action") : "";
-          await loadTexts(["dms.edit.loading", "dms.edit.failed", "dms.edit.liffUnavailable", "dms.edit.scanSent", "dms.edit.scanBack", "dms.edit.expired"]);
+          await loadTexts(["dms.edit.loading", "dms.edit.failed", "dms.edit.liffUnavailable", "dms.edit.scanSent", "dms.edit.scanBack", "dms.edit.sentDesktop", "dms.edit.expired"]);
           msg.textContent = text("dms.edit.loading");
           if (editor === "page_sent") return finishPage();
           if (!draft && !accountAction && editor !== "scan") return showError("dms.edit.expired");

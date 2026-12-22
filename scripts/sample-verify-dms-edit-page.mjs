@@ -182,7 +182,7 @@ async function main() {
   for (let attempt = 1; attempt <= 4 && !saved; attempt += 1) {
     await page.click('text="Save"');
     saved = await page
-      .waitForSelector("text=A revised preview was sent to LINE", { timeout: 60000 })
+      .waitForSelector("text=Go back to the chat to see the revised preview", { timeout: 60000 })
       .then(() => true)
       .catch(() => false);
     if (saved) break;

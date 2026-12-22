@@ -33,6 +33,43 @@
 
 - `product_map.py` 开始扫 DMS 的 `www/liff/*.html`；登记 `dms.line.page.booking`。
 
+## 文案（用户 12-22：「文案同意」，主会话转达）
+
+改后的实际行为：在 LINE 里保存，结果由聊天自动回；手机发不了消息时打开聊天、点发送后回；电脑版 LINE 保存后，下次在聊天里发消息或点按钮时才出。
+
+### 1. 差异修改页，保存成功的那一屏（ReviewPage，停留一瞬就跳走）`dms.edit.reviewSaved`
+
+| 语言 | 现有 | 建议 |
+| --- | --- | --- |
+| 中文 | 已保存，结果会发到 LINE。 | 已保存，请返回聊天查看结果。 |
+| 泰文 | บันทึกแล้ว ระบบจะส่งผลไปที่ LINE | บันทึกแล้ว กรุณากลับไปที่แชทเพื่อดูผล |
+| 英文 | Saved. The result will be sent to LINE. | Saved. Go back to the chat to see the result. |
+| 日文 | 保存しました。結果は LINE に送信されます。 | 保存しました。チャットに戻って結果をご確認ください。 |
+
+### 2. 交接页，只在电脑上保存后显示（www/liff/dms-booking.html）现用 `dms.edit.scanSent`
+
+现有这句说「已发送」，但电脑上结果要等下次在聊天里有动作才出。手机与 LINE 内仍用原句，不改；电脑上改显示下面这句。
+
+| 语言 | 现有 | 建议（只用于电脑） |
+| --- | --- | --- |
+| 中文 | 已发送，请返回聊天。 | 已保存，请在聊天中发送任意消息查看结果。 |
+| 泰文 | ส่งแล้ว กรุณากลับไปที่แชท | บันทึกแล้ว กรุณาส่งข้อความใดก็ได้ในแชทเพื่อดูผล |
+| 英文 | Sent. You can go back to the chat. | Saved. Send any message in the chat to see the result. |
+| 日文 | 送信しました。チャットに戻れます。 | 保存しました。チャットで何かメッセージを送ると結果が表示されます。 |
+
+### 3. 订车 / 客户编辑页，保存成功的那一屏（EditorPage，停留一瞬就跳走）`dms.edit.saved`
+
+这时新卡还没送出，「已发送到 LINE」说早了（12-20 已记）。
+
+| 语言 | 现有 | 建议 |
+| --- | --- | --- |
+| 中文 | 草稿已保存，新版预览已发送到 LINE。 | 草稿已保存，请返回聊天查看新版预览。 |
+| 泰文 | บันทึกฉบับร่างแล้ว ส่งสรุปใหม่ไปที่ LINE เรียบร้อย | บันทึกฉบับร่างแล้ว กรุณากลับไปที่แชทเพื่อดูสรุปใหม่ |
+| 英文 | Draft saved. A revised preview was sent to LINE. | Draft saved. Go back to the chat to see the revised preview. |
+| 日文 | 下書きを保存し、新しいプレビューを LINE に送信しました。 | 下書きを保存しました。チャットに戻って新しいプレビューをご確認ください。 |
+
+第 2 句是新词条 `dms.edit.sentDesktop`，原句 `dms.edit.scanSent` 不动。
+
 ## 验证
 
 见 `~/pearnly-devtools/1222/合入小表-dms-booking-editor.md`。

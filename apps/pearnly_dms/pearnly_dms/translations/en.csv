@@ -346,7 +346,8 @@ Customer ID: {customer_code}
 Name: {name}","Saved · {action}
 Customer ID: {customer_code}
 Name: {name}"
-Saved. The result will be sent to LINE.,Saved. The result will be sent to LINE.
+Saved. Go back to the chat to see the result.,Saved. Go back to the chat to see the result.
+Saved. Send any message in the chat to see the result.,Saved. Send any message in the chat to see the result.
 Scan ID card,Scan ID card
 Search data,Search data
 Select all,Select all
@@ -1005,12 +1006,12 @@ dms.edit.remove,Remove
 dms.edit.reviewConfirmed,As confirmed
 dms.edit.reviewExpired,This card has expired. Use the latest card in LINE.
 dms.edit.reviewInDms,As in DMS
-dms.edit.reviewSaved,Saved. The result will be sent to LINE.
+dms.edit.reviewSaved,Saved. Go back to the chat to see the result.
 dms.edit.reviewTitle,Correct the booking
 dms.edit.road,Road
 dms.edit.room,Room
 dms.edit.save,Save
-dms.edit.saved,Draft saved. A revised preview was sent to LINE.
+dms.edit.saved,Draft saved. Go back to the chat to see the revised preview.
 dms.edit.scanBack,Back to chat
 dms.edit.scanExpired,This step has expired. Go back to the chat and start again.
 dms.edit.scanFailed,Could not send the photo. Please try again.
@@ -1025,6 +1026,7 @@ dms.edit.scanTipHold,Hold still…
 dms.edit.scanTipLight,Too dark or too bright. Move to better light
 dms.edit.scanTipPlace,Fit the ID card inside the frame
 dms.edit.scanTooLarge,The photo is too large. Please try again.
+dms.edit.sentDesktop,Saved. Send any message in the chat to see the result.
 dms.edit.slip,Transfer slip
 dms.edit.slipConflict,"A transfer slip is attached, but there is no transfer payment. Add a transfer payment or remove the slip."
 dms.edit.slipRequired,Transfer requires a receipt. This draft has none. Remove this payment method or start the booking again in LINE and upload the receipt.
