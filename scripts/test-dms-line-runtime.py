@@ -762,6 +762,20 @@ class DmsPageReply(unittest.TestCase):
         with patch.object(review_fix, "page_save", side_effect=PermissionError):
             self.assertIsNone(self.page_reply.deliver("U-sales", held["code"], "tok"))
 
+    def test_a_review_page_opened_before_the_deploy_still_queues_its_change(self):
+        from pearnly_dms.booking.conversation import review_fix
+        from pearnly_dms.editor import browser_api
+
+        self.enterContext(patch.object(browser_api, "_review_user", return_value="U-sales"))
+        self.enterContext(patch("pearnly_dms.i18n.line_language", return_value=nullcontext()))
+        with patch.object(review_fix, "page_save") as save, patch.object(review_fix, "page_check") as check:
+            self.assertEqual(browser_api.browser_review_save("t", "rec.n1", "{}"), {"queued": True})
+            save.assert_called_once_with("U-sales", "rec.n1", {})
+            held = browser_api.browser_review_save("t", "rec.n1", "{}", 1)
+            check.assert_called_once_with("U-sales", "rec.n1")
+            self.assertEqual(save.call_count, 1)
+            self.assertTrue(held["marker"].endswith("#" + held["code"]))
+
     def test_page_fallback_pushes_and_only_the_owner_can_take_the_card(self):
         held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
         self.assertIsNone(self.page_reply.deliver("U-other", held["code"]))

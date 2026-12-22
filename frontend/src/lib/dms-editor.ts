@@ -304,5 +304,5 @@ export function loadReview(ticket: string, draft: string): Promise<{ booking_no:
 }
 
 export function saveReview(ticket: string, draft: string, choices: Record<string, ReviewChoice>): Promise<{ code: string; marker: string }> {
-  return call(`${API}browser_review_save`, { ticket, draft, choices: JSON.stringify(choices) }, { method: "POST" });
+  return call(`${API}browser_review_save`, { ticket, draft, choices: JSON.stringify(choices), chat: 1 }, { method: "POST" });
 }

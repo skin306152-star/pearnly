@@ -279,14 +279,19 @@ def browser_review(ticket: str, draft: str) -> dict:
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def browser_review_save(ticket: str, draft: str, choices: Any = None) -> dict:
-    """修改页保存 → 先存着选定的值，页面替业务员发的那句话到了再改同一张单，结果用那次的令牌回 LINE（`line.page_reply`）。"""
+def browser_review_save(ticket: str, draft: str, choices: Any = None, chat: Any = None) -> dict:
+    """修改页保存 → 先存着选定的值，页面替业务员发的那句话到了再改同一张单，结果用那次的令牌回 LINE（`line.page_reply`）。
+
+    ``chat``：页面会发那句话。不带的是部署前就打开着的旧页面，照旧直接排队，不能只存着。"""
     from pearnly_dms import i18n
     from pearnly_dms.booking.conversation import review_fix
     from pearnly_dms.line import page_reply
 
     line_user_id = _review_user(ticket)
     try:
+        if not frappe.utils.cint(chat):
+            review_fix.page_save(line_user_id, draft, _as_dict(choices))
+            return {"queued": True}
         review_fix.page_check(line_user_id, draft)
     except PermissionError:
         _fail("dms_booking.expired", 409)
