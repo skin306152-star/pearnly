@@ -41,21 +41,34 @@ _STOP = False
 _INSTANCE_GUARD = None  # 单实例锁,进程存活期间持有(模块级防 GC 提前释放)
 
 
-def _notify_already_running(cfg: CompanionConfig, headless: bool) -> None:
-    """已有实例在跑 → 让它把 Tomo 窗口拿到前面(同 Claude 桌面端再点一次图标);连不上才提示后退出。headless 只记日志。"""
+def _take_instance() -> bool:
+    """占单实例锁;占到了记在模块级(进程存活期间持有)。"""
+    global _INSTANCE_GUARD
+    from . import single_instance
+
+    _INSTANCE_GUARD = single_instance.acquire()
+    return _INSTANCE_GUARD is not None
+
+
+def _notify_already_running(cfg: CompanionConfig, headless: bool) -> bool:
+    """已有实例在跑 → 让它把 Tomo 窗口拿到前面(同 Claude 桌面端再点一次图标);连不上才提示后退出。headless 只记日志。
+    回 True = 等的时候那个实例退出了、锁已归本进程,照常启动;False = 本进程该退出。"""
     from .i18n import default_lang, normalize, t
 
     lang = normalize(getattr(cfg, "ui_lang", "") or default_lang())
     if headless:
         print(t("already_running_body", lang))
-        return
+        return False
     try:
         from .gui_font import qt_app
         from . import instance_channel
 
         qt_app()
-        if instance_channel.ask_running_to_show():
-            return
+        shown = instance_channel.ask_running_to_show(gone=_take_instance)
+        if shown is None:
+            return True
+        if shown:
+            return False
     except Exception:
         log.exception("通知正在运行的实例失败")
     try:
@@ -81,6 +94,7 @@ def _notify_already_running(cfg: CompanionConfig, headless: bool) -> None:
         box.exec()
     except Exception:
         print(t("already_running_body", lang))
+    return False
 
 
 def _stop_handler(signum, _frame):
@@ -279,13 +293,12 @@ def main() -> int:
     configs = store.runtime_configs(include_paused=True)
     cfg = configs[0] if configs else store.new_runtime_config()
     # 单实例守卫:同机第二个实例会争抢账套 DBF/CDX → 检测到已在运行就友好退出。
-    global _INSTANCE_GUARD
-    from . import single_instance
-
-    _INSTANCE_GUARD = single_instance.acquire()
-    if _INSTANCE_GUARD is None:
-        _notify_already_running(cfg, headless=args.headless or cloud)
-        return 0
+    if not _take_instance():
+        if not _notify_already_running(cfg, headless=args.headless or cloud):
+            return 0
+        store = ProfileStore.load()   # 等的时候前一个退出了：它退出前可能改过配置，重读
+        configs = store.runtime_configs(include_paused=True)
+        cfg = configs[0] if configs else store.new_runtime_config()
     # 若 launcher 选了非默认端口,覆盖 cfg.backend_url(env override)
     _env_port = os.environ.get("PEARNLY_COMPANION_PORT")
     if _env_port and _env_port not in cfg.backend_url:
