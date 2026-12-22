@@ -63,6 +63,11 @@ class Notices:
 
     def __init__(self):
         self.rows, self.fail, self.foreign, self.asked = {}, set(), set(), []
+        self.accounts, self.pages = {}, {}
+
+    def language(self, user, conversation=""):
+        """同 `pearnly_core.assistant.notices.language`：挂在对话上的跟那段对话页面的语言，没有的用账号语言。"""
+        return self.pages.get(conversation) or self.accounts.get(user, "en")
 
     def owned_conversation(self, user, candidates):
         """共用层判对话归属的替身：``foreign`` 里的对话不属于收件人（别人的、归档了、换了引擎），按给的先后取第一段。"""
@@ -137,7 +142,7 @@ class Harness(unittest.TestCase):
     def setUp(self):
         self.db, self.notices = FakeDB(), Notices()
         self.local = types.SimpleNamespace(lang="en")
-        self.langs, self.denied, self.checked, self.errors = {}, set(), [], []
+        self.langs, self.denied, self.checked, self.errors = self.notices.accounts, set(), [], []
         self.fresh, self.product = True, "cowork"
         self.agents = {"C1": {"roots": [{"id": "RA", "label": "D:\\Bills", "folders": ["A"], "partial": False}],
                               "pending": {"R1": 3}},
@@ -153,12 +158,14 @@ class Harness(unittest.TestCase):
         modules = {"frappe": frappe,
                    "frappe.utils": types.SimpleNamespace(get_datetime=_datetime, now_datetime=lambda: self.now,
                                                          get_system_timezone=lambda: "Asia/Bangkok"),
-                   "frappe.translate": types.SimpleNamespace(get_user_lang=lambda user: self.langs.get(user, "en")),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"), "pearnly_cowork.folder_intake": package,
                    "pearnly_cowork.folder_intake.access": types.SimpleNamespace(RULE=RULE, RUN=RUN, FILE=FILE,
                                                                                 read=self.db.read),
                    "pearnly_core": types.ModuleType("pearnly_core"),
                    "pearnly_core.assistant": types.SimpleNamespace(notices=self.notices)}
+        with mock.patch.dict(sys.modules, {"frappe": frappe}):
+            modules["pearnly_core.execution"] = types.SimpleNamespace(language=_load(
+                "folder_language", ROOT / "apps/pearnly_core/pearnly_core/execution/language.py"))
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -348,6 +355,12 @@ class Reminders(Harness):
         # 14:00 那条跨过午夜才发（停机后补发）：写「今天」
         self.rule("R2", at="22:30")
         self.assertIn("วันนี้ เวลา 22:30 น.", self.remind("2026-10-14 00:10")[2].text)
+
+    def test_a_card_in_a_conversation_is_in_the_language_of_that_page(self):
+        # 12-22：账号语言是泰文、那段对话页面是中文：挂上去的这条跟页面，不跟账号
+        self.rule("R1", cc_session="sesn_new_1")
+        self.langs[OWNER], self.notices.pages = "th", {"sesn_new_1": "zh"}
+        self.assertEqual(self.remind("2026-10-13 08:05")[0].title, "定时任务提醒")
 
     def test_the_card_goes_to_the_latest_conversation_about_these_tasks(self):
         self.rule("R1", cc_session="sesn_old_1", modified=datetime(2026, 10, 1))

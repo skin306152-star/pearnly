@@ -73,11 +73,12 @@ def _send(group, key, current, states):
     rules = [rule for rule in group["rules"] if machine.owner_ready(rule)]
     if not rules:
         return
-    with notify.in_lang(owner):
+    talk = notify.conversation(owner, rules)
+    with notify.in_lang(owner, talk):
         title = _("cowork.folder.remind.title")
         text = _text(rules, group["run_at"], current, states)
     notify.send(owner, notify.KIND_REMIND, title, text, key, rules=[rule.name for rule in rules],
-                conversation=notify.conversation(owner, rules), ttl=notify.REMIND_TTL)
+                conversation=talk, ttl=notify.REMIND_TTL)
 
 
 def _text(rules, run_at, current, states):

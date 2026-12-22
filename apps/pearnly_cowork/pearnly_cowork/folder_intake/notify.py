@@ -2,7 +2,7 @@
 
 共用层只管送达（对话卡片、手机推送、实时事件）；何时发、发给谁、写什么由本域算好（`reminders` / `briefs`）。提醒记录的
 引用一律是定时任务（`reference_doctype` = 任务表，`reference_names` = 这条提醒涉及的全部任务），小助手同步按任务取回给
-那台电脑弹系统通知（`for_rules`）。文字在发出时按收件人的语言写好（`in_lang`），之后不再重算。
+那台电脑弹系统通知（`for_rules`）。文字在发出时按收件人（挂对话的按那段对话）的语言写好（`in_lang`），之后不再重算。
 """
 from contextlib import contextmanager
 from zoneinfo import ZoneInfo
@@ -70,19 +70,14 @@ def conversation(owner, rules):
 
 
 @contextmanager
-def in_lang(user):
-    """按收件人的网页语言写文字（只换语言，不换身份）；与 `machine._as` 同一做法，后台任务里标成已定，不被冲掉。"""
-    from frappe.translate import get_user_lang
+def in_lang(user, conversation=""):
+    """按收件人的语言写文字（只换语言，不换身份）：挂在对话上的跟那段对话页面的语言，没挂的用账号语言（`notices.language`）；
+    后台任务里标成已定，不被冲掉。"""
+    from pearnly_core.assistant import notices
+    from pearnly_core.execution import language
 
-    previous = getattr(frappe.local, "lang", None)
-    frappe.local.lang = get_user_lang(user)
-    job = getattr(frappe.local, "job", None)
-    if job is not None:
-        job.lang_resolved = True
-    try:
+    with language.use(notices.language(user, conversation)):
         yield
-    finally:
-        frappe.local.lang = previous
 
 
 def epoch(value):
