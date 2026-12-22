@@ -111,6 +111,22 @@ class NativeDeskContract(unittest.TestCase):
         # on the product's own list instead of one shared route set.
         self.assertNotIn('pearnly-', source.split('"""', 2)[-1])
 
+    def test_page_head_menu_stays_rightmost(self):
+        # 用户 2026-12-22：右上角「…」任何时候都在最右。原生模板把它排在主 / 次按钮之前，共用样式用 order 排到最后；
+        # 别处不许再改页头各块的次序。真浏览器里量位置在流程与冒烟驱动（scripts/smoke/head-menu.mjs），这里守住规则与接线不被删。
+        skin = (ROOT/'apps/pearnly_core/pearnly_core/public/desk/product.css').read_text()
+        self.assertTrue(re.search(r'\.page-head \.standard-actions > \.menu-btn-group \{[^}]*\border: 1;', skin),
+                        'product.css no longer puts the page head menu last')
+        for path in (ROOT/'apps').glob('*/*/public/desk/**/*.css'):
+            css = re.sub(r'/\*.*?\*/', '', path.read_text(), flags=re.DOTALL)
+            for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+                if re.search(r'(?<![\w-])order\s*:|flex-direction\s*:|float\s*:', body) and re.search(
+                        r'page-head|page-actions|standard-actions|custom-actions|menu-btn-group|primary-action', selector):
+                    with self.subTest(path=path.name, selector=selector.strip()):
+                        self.assertTrue(selector.strip().endswith('.standard-actions > .menu-btn-group'))
+        for driver in ('scripts/regression/ui_steps.mjs', 'scripts/smoke/drive.mjs'):
+            self.assertIn('expression: HEAD_MENU_NOT_LAST', (ROOT/driver).read_text())
+
     def test_only_ticket_based_line_editor_and_account_keep_standalone_routes(self):
         source = (ROOT/'frontend/src/router.ts').read_text()
         # 三个都是 LINE 一次性票据页：编辑草稿、账号、扫身份证（2026-10-04）。

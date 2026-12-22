@@ -158,6 +158,8 @@ def verdict(raw: dict, limit_ms: int | None = None) -> tuple[str, str]:
         return "没测到", str(result.get("why") or "")[:200]  # 详情页探针：测试租户里没有这种状态的单
     if not result.get("ok"):
         return "不通过", json.dumps({k: v for k, v in result.items() if k != "ok"}, ensure_ascii=False)[:300]
+    if raw.get("head_menu"):  # 页头「…」不在最右（12-22，`head-menu.mjs`）
+        return "不通过", ("页头「…」不在最右：" + "; ".join(raw["head_menu"]))[:300]
     if limit_ms:
         ready = raw.get("ready_ms")
         if ready is None:

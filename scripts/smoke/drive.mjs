@@ -4,6 +4,7 @@
 // 页面上的未捕获异常、console.error 都收进 logs；探针本身不判异常，汇总时一律算不通过。
 // Chrome 路径：环境变量 SMOKE_CHROME，默认 macOS 的 Google Chrome。Node 22 起自带 WebSocket / fetch，不需要 Playwright。
 import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "./devtools.mjs";
+import { HEAD_MENU_NOT_LAST } from "./head-menu.mjs";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,6 +116,7 @@ try {
   const expression = `(async (args) => {\n${body}\n})(${JSON.stringify(job.args || {})})`;
   const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, timeout: 90000 }, sessionId);
   output = { result: result.result?.value ?? null, error: result.exceptionDetails?.exception?.description || null, logs, ready_ms: readyMs };
+  output.head_menu = (await send("Runtime.evaluate", { expression: HEAD_MENU_NOT_LAST, returnByValue: true }, sessionId).catch(() => ({})))?.result?.value || [];
   if (job.screenshot) {  // 留证：探针跑完后的页面截图（run.py --shots）
     await sleep(500);
     const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId);

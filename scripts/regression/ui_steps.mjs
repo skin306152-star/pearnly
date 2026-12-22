@@ -4,6 +4,7 @@
 // width：手机宽度（默认 390）；full：截图时把整张表单截全；height：手机宽度时这一步之前把视口高度改成它（模拟安卓键盘弹出整页变矮，0 = 还原 844）
 // 实验室站点的域名：SMOKE_CHROME_RULES="MAP erp.regression.localhost 127.0.0.1"
 import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
+import { HEAD_MENU_NOT_LAST } from "../smoke/head-menu.mjs";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,7 +123,8 @@ try {
         await sleep(400);
       }
     }
-    const helper = `window.__unmark = () => document.querySelectorAll('.__mark').forEach((e) => e.remove());
+    const helper = `window.__headMenu = () => ${HEAD_MENU_NOT_LAST};
+      window.__unmark = () => document.querySelectorAll('.__mark').forEach((e) => e.remove());
       window.__mark = (el, n) => { if (!el) return false; const r = el.getBoundingClientRect(); const pad = 4;
         const box = document.createElement('div'); box.className = '__mark';
         Object.assign(box.style, {position: 'fixed', left: (r.left - pad) + 'px', top: (r.top - pad) + 'px', width: (r.width + pad * 2) + 'px',
@@ -208,10 +210,13 @@ try {
         }
       }
       return { asking, live }; })()`, returnByValue: true }, sessionId).catch(() => ({}));
+    // 页头「…」在最右（12-22）：每一步之后都量，全部流程经过的页面与按钮状态都算
+    const headMenu = await send("Runtime.evaluate", { expression: HEAD_MENU_NOT_LAST, returnByValue: true }, sessionId).catch(() => ({}));
     console.log(JSON.stringify({ step: step.name, value: result.result?.value ?? null,
       error: result.exceptionDetails?.exception?.description?.slice(0, 300) || null, page_errors: [...logs],
       field_help: help?.result?.value?.below || [], field_icons: help?.result?.value?.icons || [],
-      hscroll: hscroll?.result?.value || [], cards: cards?.result?.value ?? null }));
+      hscroll: hscroll?.result?.value || [], cards: cards?.result?.value ?? null,
+      head_menu: headMenu?.result?.value || [] }));
     // 页面脚本本身超时或调试连接断了：后面的步骤都跑不了，整格停下（不再耗到外面的总超时）
     // 顺带探一下卡在哪一层：页面还能不能跑一句最简单的脚本（不能 = 页面自己忙死，例如脚本死循环，算产品问题）、浏览器本身还应不应答
     if (result.driverError) {
