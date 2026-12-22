@@ -610,7 +610,7 @@ paths = ["apps/pearnly_core/pearnly_core/provisioning.py"]
 markers = ["pearnly_core.provisioning", "pearnly_core import provisioning", "pearnly_tenant_ready"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml", "frontend/**/*.ts", "frontend/**/*.tsx", "frontend/**/*.vue", "apps/**/*.js"]
 entries = ["cowork.provisioning", "erp.provisioning", "shared.provisioning"]
-not_entries = { "infrastructure/maclab/init.py" = "本机 Mac 实验栈的工具：给空白验收站点写 pearnly_tenant_ready 等开户标记（只在 *.maclab.localhost 上跑），不是产品入口；开户入口见本共用件 entries", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_17_tax_drafts_feature.py" = "一次性迁移", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_32_own_records.py" = "一次性迁移（只建角色、补权限行）", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_5_split_recon_roles.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/patches/v1_11_default_company.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py" = "只在注释里提到，不调用", "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py" = "只在注释里提到，不调用" }
+not_entries = { "infrastructure/maclab/init.py" = "本机 Mac 实验栈的工具：给空白验收站点写 pearnly_tenant_ready 等开户标记（只在 *.maclab.localhost 上跑），不是产品入口；开户入口见本共用件 entries", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_17_tax_drafts_feature.py" = "一次性迁移", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_33_own_records.py" = "一次性迁移（只建角色、补权限行）", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_5_split_recon_roles.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/patches/v1_11_default_company.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py" = "只在注释里提到，不调用", "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py" = "只在注释里提到，不调用" }
 
 [[part]]
 id = "browser-text"
