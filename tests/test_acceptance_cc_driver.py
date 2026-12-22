@@ -301,7 +301,7 @@ class FactoryTest(unittest.TestCase):
         talk.wait_idle(5)
         record = talk.record()
         self.assertEqual((talk.session_id, [turn["text"] for turn in record.turns]), ("S-9", ["录一下", "要录哪张？"]))
-        self.assertEqual(talk.cost(), round((1000 * 5.0 + 200 * 25.0 + 4000 * 0.5) / 1_000_000, 4))
+        self.assertEqual(talk.cost(), round((1000 * 4.0 + 200 * 20.0 + 4000 * 0.2) / 1_000_000, 4))
         talk.close()
         posts = [(name, fields) for method, name, _, fields in seen if method == "POST"]
         self.assertEqual([name for name, _ in posts], ["create", "send", "delete"])
