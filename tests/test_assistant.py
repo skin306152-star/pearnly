@@ -1966,7 +1966,7 @@ class ToolAndDefinitionTests(unittest.TestCase):
         self.assertTrue(100 < shown < 400)
         self.assertEqual(found["documents"], docs[:shown])  # 整条去掉，留下的一条不少内容
         self.assertEqual(found["result_cut"], [{"list": "documents", "shown": shown, "total": 400}])
-        self.assertIn("offset", found["result_cut_note"])
+        self.assertIn("offset", found["instruction"])
         # 顶层就是清单；外层只有一条时收里面的
         found = json.loads(contracts.fit_result(json.dumps(docs, ensure_ascii=False)))
         self.assertEqual(found["result_cut"][0]["total"], 400)

@@ -593,8 +593,8 @@ def matches(item, search) -> bool:
     return needle in " ".join(str(part or "") for part in parts).lower()
 
 
-def pending(company=None, limit=None, search=None) -> dict:
-    """要人处理的单（当前用户看得到的），新 → 旧：`{"items": [...], "count": n}`；给了 `company` 只看这家。
+def pending(company=None, limit=None, search=None, start=None) -> dict:
+    """要人处理的单（当前用户看得到的），新 → 旧：`{"items": [...], "count": n}`；给了 `company` 只看这家；`start` 从第几张起（翻页）。
 
     `search`（待处理页的搜索框）：库里按单号 / 名称 / 税号 / 文件名先筛出全部命中的（原来页面只在已取回的前 200 张里找，
     2026-10-25 排查），再与最近的候选一起按页面同一口径细判（原因、金额、日期这类算出来的字段只能细判）。"""
@@ -603,6 +603,10 @@ def pending(company=None, limit=None, search=None) -> dict:
         limit = max(1, min(int(limit or LIMIT_MAX), LIMIT_MAX))
     except (TypeError, ValueError):
         limit = LIMIT_MAX
+    try:
+        start = max(0, int(start or 0))
+    except (TypeError, ValueError):
+        start = 0
     by_set, by_tax, tax_ids = _attribution()
     rows = _candidates()
     if str(search or "").strip():
@@ -613,7 +617,7 @@ def pending(company=None, limit=None, search=None) -> dict:
     if company:
         items = [item for item in items if item["company"] == company]
     items = [item for item in items if matches(item, search)]
-    return {"items": items[:limit], "count": len(items)}
+    return {"items": items[start:start + limit], "count": len(items)}
 
 
 def pending_counts() -> dict:

@@ -130,8 +130,8 @@ def choice_promote(company, key, branch=None, period=None):
 
 
 @frappe.whitelist(methods=["GET"])
-def pending(company=None, limit=None, search=None):
-    return pending_items.pending(company or None, limit, search)
+def pending(company=None, limit=None, search=None, start=None):
+    return pending_items.pending(company or None, limit, search, start)
 
 
 @frappe.whitelist(methods=["GET"])

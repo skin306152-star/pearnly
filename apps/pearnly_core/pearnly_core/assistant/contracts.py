@@ -688,7 +688,7 @@ def _lists(value, path=""):
 
 def fit_result(text) -> str:
     """工具结果超过 :data:`TOOL_RESULT_MAX` 时收短：JSON 从最长的清单末尾整条地去掉，仍是完整的 JSON，最前面写明哪个清单列了几条、
-    共几条（``result_cut``）；不是 JSON、或没有清单可收的，截断处写明只有前多少字。没超过的原样交回。"""
+    共几条（``result_cut``，怎么取其余写在 ``instruction``：给模型看的，步骤详情本来就不显示这一键）；不是 JSON、或没有清单可收的，截断处写明只有前多少字。没超过的原样交回。"""
     text = str(text or "")
     if len(text) <= TOOL_RESULT_MAX:
         return text
@@ -702,7 +702,7 @@ def fit_result(text) -> str:
         cut = {}
         while True:
             told = {"result_cut": [{"list": path, "shown": shown, "total": total} for path, (shown, total) in cut.items()],
-                    "result_cut_note": RESULT_CUT_NOTE}
+                    "instruction": RESULT_CUT_NOTE}
             out = json.dumps({**told, **value}, ensure_ascii=False)
             over = len(out) - TOOL_RESULT_MAX
             if over <= 0:

@@ -1,5 +1,6 @@
 # CC 工具一致检查的存量差异（ADR-027 标准二，2026-11-08，scripts/check-cc-tools.py）：两产品同类工具去前缀后不一致的项。
 # 只许减少：段 3 按工具模板统一时逐条删；确属产品差异的保留并写清原因。格式：<去前缀的工具>:<项>  # 原因
+company_profile:params:choices_search  # 产品差异（12-22）：只有 Cowork 的公司资料给记住的选择（一家几百条时按词取）；ERP 的公司资料工具不给这一块，没有可搜的
 list_documents:params:account_set_key  # Cowork 按账套筛（账套是 Cowork 的单据维度）；ERP 单据按公司，账套由公司定。段 3 单据模板定成「产品声明的筛选维度」
 list_documents:params:connection  # 同上：Cowork 的连接（Express / MR.ERP）
 list_documents:params:date_from  # ERP 按单据日期筛；Cowork 用 invoice_date_from。段 3 统一参数名

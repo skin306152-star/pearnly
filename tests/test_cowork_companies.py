@@ -3017,12 +3017,12 @@ class ProviderAndToolTests(unittest.TestCase):
                             "invoice_no": "IV7", "counterparty": "BJC", "amount": "41,589.83", "date": "2026-10-01",
                             "action": "open", "month": "2026-10"}], "count": 1}
         pending = importlib.import_module("pearnly_cowork.companies.pending")
-        with mock.patch.object(pending, "pending", lambda company, limit, search: seen.append((company, limit, search))
+        with mock.patch.object(pending, "pending", lambda company, limit, search, start: seen.append((company, limit, search, start))
                                or found), \
                 mock.patch.object(tools, "_filed", lambda: ("C1", "", "")), \
                 mock.patch.object(tools, "_company", lambda tool_input, write=False: types.SimpleNamespace(name="C1")):
             out = json.loads(tools.pending_items({}))
-        self.assertEqual(seen, [("C1", tools.PENDING_MAX, None)])
+        self.assertEqual(seen, [("C1", tools.PENDING_MAX, None, 0)])
         self.assertEqual((out["company"], out["count"], out["items"][0]["document"]), ("C1", 1, "H1"))
         self.assertNotIn("action", out["items"][0])  # 页面按钮的事，CC 不需要
 

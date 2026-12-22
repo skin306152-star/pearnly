@@ -82,7 +82,8 @@ def _pending(company=None, limit=None, search=None):
 _module("pearnly_erp_portal.access.guard", has=lambda capability, user=None: STATE["write"],
         require=lambda capability: STATE["required"].append(capability))
 _module("pearnly_erp_portal.integrations.intake", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
-_module("pearnly_erp_portal.express.pending", pending=_pending)
+_module("pearnly_erp_portal.express.pending", pending=_pending,
+        listed=lambda companies=None, search=None: _pending((companies or [None])[0], None, search)["items"])
 _module("pearnly_erp_portal.express.guide_documents",
         direction_of=lambda doc: {"P": "purchase", "S": "sales"}.get(str(doc).partition(":")[0]))
 
