@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -1127,3 +1128,71 @@ def test_the_install_outcome_file_is_read_and_cleared(tmp_path):
     assert host_mod.CloudHost.install_outcome(probe) == ""
     host_mod.CloudHost.clear_install_greeting(probe)
     assert not any(tmp_path.iterdir())
+
+
+# ── 云端那份 CC 没动静（12-22：它停了，远程桌面还连着，页面一直写已连接、单据一直等） ──
+
+def test_a_cloud_cc_that_stops_asking_is_silent_until_it_asks_again(tmp_path):
+    _saved(tmp_path).set_token(HOST, "erp.pearnly.com", "https://erp.pearnly.com", CORE_TOKEN)
+    host, *_ = _host(tmp_path)
+    now, told = [1000.0], []
+    host._clock = lambda: now[0]
+    host._on_change = lambda snapshot, text: told.append(host.silent())
+    host.start()
+    try:
+        session = protocol.decode_session(host.ctl_file.read_bytes())
+        told.clear()
+        now[0] += 180
+        host._tell_silence()
+        assert host.silent() is False and told == []
+        now[0] += 1
+        host._tell_silence()
+        host._tell_silence()
+        assert told == [True]   # 只在结论变了时叫页面重取
+        _drop_request(host, session)
+        host.pump()             # 又来领单 / 报心跳
+        host._tell_silence()
+        assert host.silent() is False and told == [True, False]
+        now[0] += 500
+        host._rotate()          # 桥重连换了会话：从头算
+        assert host.silent() is False
+    finally:
+        host.stop()
+
+
+def test_a_cloud_cc_without_sites_is_never_silent(tmp_path):
+    _saved(tmp_path)
+    host, *_ = _host(tmp_path)
+    now = [1000.0]
+    host._clock = lambda: now[0]
+    host.start()
+    try:
+        now[0] += 5000
+        assert host.silent() is False   # 没有站点时它本来就不领单
+    finally:
+        host.stop()
+
+
+def test_the_silence_limit_is_the_servers_online_limit():
+    from companion.cloud_link import host as cloud_host
+
+    text = (Path(__file__).resolve().parents[2] / "apps/pearnly_core/pearnly_core/cc_desktop/contracts.py").read_text(encoding="utf-8")
+    assert f"ONLINE_SECONDS = {int(cloud_host.SILENT_SECONDS)}\n" in text
+
+
+def test_the_page_is_told_when_the_cloud_cc_is_silent(tmp_path, vault):
+    _saved(tmp_path)
+    host = _InstallHost()
+    host.silent = lambda: True
+    bridge = _bridge(tmp_path, {}, [])
+    bridge._cloud_host = host
+    status = lambda: json.loads(bridge.call("cloud_status", "{}"))  # noqa: E731
+    assert "silent" not in status()          # 从没报到过（首装中）：照现有的安装步骤显示
+    host.cloud_state = {"version": "1.12.55"}
+    assert status()["silent"] is True
+    bridge._cloud_step = "installing"
+    assert "silent" not in status()
+    bridge._cloud_step = ""
+    host.silent = lambda: False
+    assert "silent" not in status()
+    bridge.shutdown()

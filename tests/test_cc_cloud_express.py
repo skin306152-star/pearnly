@@ -57,8 +57,13 @@ class CloudExpressRow(unittest.TestCase):
         # 12-18 主会话：挂着需先注销时被挤（人按提示进去注销挤下了 CC 的连接）仍写需先注销，其余被挤写账号已在别处登录
         self.assertIn('if (state === "replaced") return { text: installLogoff ? st.cloudStep.logoff : op.reason.account_in_use, '
                       'tone: "attention" };', line)
-        self.assertIn("const line = cloudStatusLine(state, status.reason, status.installLogoff);", text)
+        self.assertIn("const line = cloudStatusLine(state, status.reason, status.installLogoff, silent);", text)
         self.assertIn('return { text: st.notConnected, tone: "offline" };', line)
+        # 12-22：远程桌面连着、云端 CC 没动静时照离线电脑写「连接中断」（同电脑列表的词），给「重新连接」，不给要它干活的按钮
+        silent = line.index('if (state === "connected" && silent) return { text: st.status.offline, tone: "offline" };')
+        self.assertLess(silent, line.index('if (state === "connected") return'))
+        self.assertIn('const silent = state === "connected" && status.silent;', text)
+        self.assertIn('{link && state === "connected" && !silent && (', text)
         self.assertIn('<span className="cc-status-line" data-status={line.tone} data-slot="cc-cloud-express-status">', text)
         self.assertIn('<span className="cc-status-dot" />', text)
 
@@ -344,7 +349,7 @@ class CloudReconnect(unittest.TestCase):
 
     def test_reconnect_button_shows_when_pushed_out_or_not_connected(self):
         text = read(ROW)
-        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;', text)
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;', text)
         self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
         self.assertIn("{st.reconnect}", text)
 
@@ -398,7 +403,7 @@ class CloudInstallLogoff(unittest.TestCase):
         # 12-18 主会话：被挤时状态写需先注销，但「重新连接」照旧先弹挤掉确认（人可能还没注销完），不被吞掉
         text = read(ROW)
         self.assertIn('onClick={() => (state === "replaced" ? setConfirming(true) : reconnect())}', text)
-        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;',
+        self.assertIn('const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;',
                       text)
 
     def test_logoff_words_have_four_languages(self):

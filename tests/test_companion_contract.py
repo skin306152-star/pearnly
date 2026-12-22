@@ -672,7 +672,10 @@ class WriteCheck(unittest.TestCase):
         handle = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
         self.assertIn("task_journal.remember(task_journal.key_of(task), {'docnum': res.docnum, 'line_modes': res.line_modes, 'meta': meta})",
                       handle)
-        self.assertIn("meta={**(done.get('meta') or {}), 'written': False, 'duplicate_skipped': True}", handle)
+        again = method_source_of(COMPANION / "worker.py", "_ack_already_written")
+        self.assertIn("meta={**(done.get('meta') or {}), 'written': False, 'duplicate_skipped': True}", again)
+        # 拿锁前、持锁后各查一次写没写过（12-22：两份 CC 同时领到同一件），都照上次的回执回报
+        self.assertEqual(2, handle.count("return _ack_already_written(qc, task, done)"))
 
     def test_the_server_reads_an_operator_document_cut_off_half_way_by_name(self):
         """代录回执 ``meta.operator.maybe_written``（12-22）：真布尔才算，写成的不算；没有这个键（旧版 CC 桌面版、还没开始录）照旧放开。
