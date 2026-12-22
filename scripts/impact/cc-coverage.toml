@@ -303,6 +303,24 @@ cell = "erp_direct.mrerp"
 basis = "同本地 Express 那格的声明（面向 MR.ERP，开关 11-22 打开）；待处理引导本身没有 MR.ERP 公司上的流程。11-28 用户批准 MR.ERP 结果不明的「核对」出口（单据弹窗、收款页、CC erp_resolve_push_result / erp_collection_resolve_result，同 Cowork 核对口径：已入账记单号、没有入账回到可再推），页面流程 erp.mrerp.unknown-check / .collection、erp.cc.mrerp-unknown-check"
 
 [[row]]
+id = "pending_posted"
+name = "待处理里要人选的收银日汇总、出入库、盘点"
+guide = "posted"
+cowork_direct = ["out:Cowork 的待处理本来就全在对话里答，没有这三类单"]
+cowork_operator = ["out:Cowork 的待处理本来就全在对话里答，没有这三类单"]
+erp_direct = ["done", "half:p2", "wait:cloud"]
+erp_operator = ["out:11-14 代录只做采购 / 销售"]
+
+[[row.link]]
+cell = "erp_direct.express_local"
+basis = "ERP 声明 posted（documents 源，handed：只由待处理交来、不上菜单；用户 12-22 定待处理都在对话里答）：判定卡（单据簿、科目、物料、账套、增值税登记、免税写法、收款 / 退货科目）→ 复核（只看）→ 确定转调对话推送同一条 → 结果；离线单测 test_erp_guide_posted，真页面流程三种单一张卡答完"
+page_flows = ["erp.cc.pending-posted"]
+
+[[row.link]]
+cell = "erp_direct.mrerp"
+basis = "同本地 Express 那格的声明；MR.ERP 只有出入库直写会停下要人选，没有 MR.ERP 公司上的流程"
+
+[[row]]
 id = "folder_task"
 name = "文件夹定时任务"
 guide = "folder_task"

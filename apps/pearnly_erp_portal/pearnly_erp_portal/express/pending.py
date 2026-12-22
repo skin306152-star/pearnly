@@ -4,7 +4,8 @@
 - 从单据上现有的状态现算，不新增存储。范围 = `contracts.needs_person`：停下等人（要人选一次、单据本身不对、电脑转了人工…，
   不含每分钟会自己再试的）、失败、写进去了但核对不上。单据要是「可以写了」的（采购、销售、出入库、日汇总已提交，盘点已过账；
   作废、草稿不算）。
-- 要人选的采购 / 销售单（12-22）：本人有开单权的带 ``guide`` 与 ``doc_id``，CC 里点了在这家公司这个月的对话原处出题；其余照下一条。
+- 要人选的单（12-22，用户定：待处理都在对话里答）：本人有这类单据开单权的带 ``guide`` 与 ``doc_id``，CC 里点了在这家公司这个月的对话
+  原处出题；没有开单权的照下一条。采购 / 销售交采购 / 销售引导，收银日汇总、出入库、盘点交「待处理的单」引导（`cc_guides`，不上菜单）。
 - 只回 Cowork 页面已有的形状（`PendingItem`），字段是子集：`action` 一律 ``open``，`url` 是这张单在 ERP 里的页面（点开去那里处理，
   选一次、再写一次、标记已处理都在单据页的 Express 弹窗上）：采购 / 销售 / 盘点是单据页，出入库是对应的入库 / 出库 / 调拨页并打开
   这张单，收银日汇总是收银记录页并打开这张日汇总的 Express 弹窗。归哪家公司：单据上的公司；出入库与盘点按仓库的公司。
@@ -56,8 +57,11 @@ STOCK_ROUTES = {"in": "pearnly-stock-in", "out": "pearnly-stock-out", "transfer"
                 "adjust": "pearnly-stock-adjust"}  # 物料调整（岳父 11-06）
 # 写账前置判定的单号前缀（`express.precheck`）：采购、销售同代录；收银日汇总 / 退货单、出入库单、盘点另起
 PRECHECK_PREFIXES = {"P": PURCHASE, "S": SALES, "D": POS_DAY, "T": STOCK, "C": COUNT}
-# 有单据引导的业务 → 开单权（同对话收单 `integrations.intake.DIRECTION_CAPABILITY`，测试比对；那个模块重，列表不导入它）
-GUIDED = {"purchase": "purchase.write", "sales": "sales.write"}
+# 要人选的单在 CC 里交给哪项按单据的引导、要什么开单权（同 `express.precheck.WRITE`，采购 / 销售另同对话收单
+# `integrations.intake.DIRECTION_CAPABILITY`，测试比对；那两个模块重，列表不导入）
+POSTED = "posted"   # 只办待处理交来的单的引导（`cc_guides`，声明 ``handed``）
+GUIDED = {PURCHASE: ("purchase", "purchase.write"), SALES: ("sales", "sales.write"), POS_DAY: (POSTED, "cashier.write"),
+          STOCK: (POSTED, "stock.write"), COUNT: (POSTED, "count.write")}
 LIMIT_MAX = 200  # 接口一页最多几张（一次回包别太大）；要后面的带 ``start`` 再取，张数与计数永远按全部算
 # 停下的原因码 → 文案词条（与单据页 `public/desk/transactions.js` 的 EXPRESS_REASONS 同一张表，契约测试比对）
 REASONS = {
@@ -322,7 +326,7 @@ def _url(row) -> str:
 
 
 def _item(row, no_book=None, writable=()) -> dict:
-    """待处理的一行；``writable``：本人有开单权的单据引导业务（:func:`_writable`，一批算一次）。"""
+    """待处理的一行；``writable``：本人有开单权的单据类型（:func:`writable`，一批算一次）。"""
     item = {"document": row["name"], "company": row["company"], "doctype": row["doctype"],
             "reason_code": reason_code(row["ledger_state"], row["ledger_reason"]),
             # 「没有账套」说出日期与已连接各本的期间（用户 11-14；每家公司只查一次，`target.no_book_texts`）
@@ -334,21 +338,22 @@ def _item(row, no_book=None, writable=()) -> dict:
         # 要人选的单（含对话里停在未选账套的）：带写账前置判定的单号（`express.precheck`），对话尾部的确认卡片、待处理引导交给单据
         # 引导时按它判、答——对话里的卡最前面问本对话账套（`guide.documents.ledger_question`）；单据页照旧能打开
         item["doc_id"] = precheck_id(row["doctype"], row["name"])
-        # 采购 / 销售、本人有开单权的：带上业务，CC 里点这一行在这家公司这个月的对话开单据引导，原处出题、答完接着写（12-05 起
-        # 停在未选账套的，12-22 起全部要人选的）。没有开单权的引导开不成，照旧只给 ``url`` 打开单据页；收银日汇总、出入库、盘点
-        # 没有单据引导，同样只给 ``url``
-        from pearnly_erp_portal.express import guide_documents
-
-        # 前缀定业务（P: / S:，同 `guide_documents.direction_of` 的那一支；不读库，列表逐行不查）
-        business = guide_documents.DOCUMENT_PREFIXES.get(item["doc_id"].partition(":")[0])
-        if row["ledger_state"] == contracts.HELD and business in writable:
-            item["guide"] = business
+        # 本人有开单权的：带上业务，CC 里点这一行在这家公司这个月的对话开单据引导，原处出题、答完接着写（12-05 起停在未选账套的，
+        # 12-22 起全部要人选的、五种单同一条）。没有开单权的引导开不成，照旧只给 ``url`` 打开单据页
+        if row["ledger_state"] == contracts.HELD and row["doctype"] in writable:
+            item["guide"] = GUIDED[row["doctype"]][0]
     return item
 
 
-def _writable(user=None) -> tuple:
-    """本人有开单权的单据引导业务（采购 / 销售）。"""
-    return tuple(business for business, capability in GUIDED.items() if guard.has(capability, user=user))
+def writable(user=None) -> tuple:
+    """本人有开单权的写账本单据类型（按 :data:`GUIDED`）。"""
+    return tuple(doctype for doctype, (_business, capability) in GUIDED.items() if guard.has(capability, user=user))
+
+
+def guide_of(doc_id) -> str:
+    """待处理的单号（``P:`` / ``S:`` / ``D:`` / ``T:`` / ``C:``）交给哪项引导；别的回空。"""
+    prefix, _sep, name = str(doc_id or "").partition(":")
+    return GUIDED[PRECHECK_PREFIXES[prefix]][0] if prefix in PRECHECK_PREFIXES and name else ""
 
 
 def _no_book_label(row, no_book) -> str:
@@ -381,8 +386,8 @@ def _items(companies, user=None) -> list:
         from pearnly_erp_portal.express import target
 
         no_book = target.no_book_texts(stopped)
-    writable = _writable(user) if rows else ()
-    return [_item(row, no_book, writable) for row in rows]
+    mine = writable(user) if rows else ()
+    return [_item(row, no_book, mine) for row in rows]
 
 
 def _shown(items) -> list:
@@ -456,5 +461,5 @@ def _operator_receipt(doctype, name) -> None:
         frappe.log_error(title="ERP operator receipt failed")
 
 
-__all__ = ["KINDS", "PRECHECK_PREFIXES", "REASONS", "STOCK_ROUTES", "counts", "ledger_of", "listed", "matches", "needs_person", "notify", "pending", "pending_counts",
+__all__ = ["GUIDED", "KINDS", "POSTED", "PRECHECK_PREFIXES", "REASONS", "guide_of", "writable", "STOCK_ROUTES", "counts", "ledger_of", "listed", "matches", "needs_person", "notify", "pending", "pending_counts",
            "precheck_id", "reason_code", "reason_label", "stock_shortages"]

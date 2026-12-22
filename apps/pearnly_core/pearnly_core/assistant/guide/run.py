@@ -689,12 +689,14 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
     if guide and now["mode"] in guide["modes"]:
         _refuse_unavailable(guide, now)  # 先判：声明在代录里不含 MR.ERP，放后面只会回「请求无效」、不说原因
     if not guide or guide["source"] not in (d.FORM, d.DOCUMENTS) or now["mode"] not in guide["modes"] \
-            or business not in registry.offered().get(now["mode"], []) \
+            or not registry.opens(guide, now["mode"]) \
             or not registry.fits_ledger(guide, registry.ledger_of(session_id), now["mode"]) \
             or not registry.fits_company(guide, now["company"]):
         frappe.throw(_("Invalid request"))  # 账本种类不在声明 ledgers 里 / 要公司的没挂公司：菜单上本来就没有，不信页面（11-19、12-20）
-    if _documents(guide) and not all(guide.get(key) for key in DOCUMENT_HOOKS):
+    if _documents(guide) and not all(guide.get(key) for key in d.document_hooks(guide)):
         frappe.throw(_("Invalid request"))  # 声明还没点名 documents 源要的产品函数（这一格还不能在页面上办）
+    if guide.get("handed") and (not doc_ids or at != "asking" or operator is not None):
+        frappe.throw(_("Invalid request"))  # 只办交来的单（待处理里停下的）：不能空手开，也没有先填票面那一步（12-22）
     if doc_ids is not None and not _documents(guide):
         frappe.throw(_("Invalid request"))
     # 先核单据，核不过不作废旧的；``guessed``：输入框交票没点业务（`composer.plan`），识别完按票面方向改投（:func:`reroute`）
@@ -980,7 +982,7 @@ def confirm(name: str, version: int, seen: str | None = None) -> Dict[str, Any]:
         return {**_shown(doc), "outcome": CHANGED}
     if _documents(guide) and _rerouted(guide, doc):
         return {**_shown(doc), "outcome": CHANGED}
-    if doc.business not in registry.offered().get(now["mode"], []):
+    if not registry.opens(guide, now["mode"]):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     if _stopped_since(doc, now):
         return {**_shown(doc), "outcome": STOPPED}
@@ -1189,7 +1191,7 @@ def _can_open(business: str, session_id: str) -> bool:
     guide = registry.find(business)
     now = _conversation(session_id)
     mode = now["mode"]
-    return bool(guide and _documents(guide) and all(guide.get(key) for key in DOCUMENT_HOOKS)
+    return bool(guide and _documents(guide) and all(guide.get(key) for key in d.document_hooks(guide))
                 and mode in guide["modes"] and business in registry.offered().get(mode, [])
                 and registry.fits_ledger(guide, registry.ledger_of(session_id), mode) and registry.fits_company(guide, now["company"])
                 and not registry.operator_refusal(guide, mode, now["company"]))

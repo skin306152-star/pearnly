@@ -224,6 +224,25 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("collection: needs_company is a bool", d.problems(changed(FORM, needs_company="yes")))
         self.assertEqual(d.problems(changed(FORM, needs_company=True)), [])
 
+    def test_a_guide_for_handed_documents_opens_but_is_not_on_the_menu_and_other_guides_are_unchanged(self):
+        """12-22：待处理里停下的收银日汇总、出入库、盘点交进来的那项：不上菜单、按权限能开；别的业务照旧只认菜单。"""
+        hooks = {key: f"app.mod.{key}" for key in d.HANDED_HOOKS}
+        posted = {**changed(DOCS, id="posted", modes=["chat"], steps=[], handed=True, allowed="app.may"), **hooks}
+        self.assertEqual(d.problems(posted), [])
+        may = [True]
+        self.declare(DOCS, FORM, posted, **{"app.may": lambda user: may[0]})
+        self.assertEqual(registry.offered(), {"chat": ["collection", "purchase"], "operator": ["purchase"]})
+        self.assertTrue(registry.opens(posted, "chat"))
+        self.assertFalse(registry.opens(posted, "operator"))          # 代录只录采购 / 销售
+        self.assertEqual([registry.opens(guide, mode) for guide in (DOCS, FORM) for mode in ("chat", "operator")],
+                         [True, True, True, False])
+        may[0] = False
+        self.assertFalse(registry.opens(posted, "chat"))
+        self.assertEqual((d.document_hooks(posted), d.document_hooks(DOCS)), (d.HANDED_HOOKS, d.DOCUMENT_HOOKS))
+        for bad in ({**posted, "handed": False}, {**posted, "edit": "app.mod.edit"}, {**posted, "steps": DOCS["steps"]},
+                    {key: value for key, value in posted.items() if key != "result"}, {**FORM, "handed": True}):
+            self.assertTrue(d.problems(bad), bad)
+
     def test_the_new_chat_menu_follows_the_company_chosen_on_the_home_page(self):
         # 12-02 真机：首页选了 Express 公司（还没有对话号），「…」里仍没有库存四项——菜单固定按「没挂公司」过滤。
         # 新建页带首页选的公司：本人能用就按它的账本判，不能用当没选；有对话号时只看对话

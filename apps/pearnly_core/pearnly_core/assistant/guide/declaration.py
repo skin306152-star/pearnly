@@ -40,7 +40,9 @@ ICONS = frozenset({"shopping-cart", "tag", "wallet", "landmark", "scale", "store
 
 GUIDE_KEYS = frozenset({"id", "label_key", "icon", "order", "modes", "ledgers", "allowed", "opening_key", "source", "steps", "writes",
                         "draft", "review", "confirm", "result", "tool", "expires", "judge", "consent", "follow", "intake", "uploads", "edit", "note", "reject", "restore",
-                        "needs_company"})
+                        "needs_company", "handed"})
+# ``handed: True``（按单据的业务，12-22）：只办别处交来的已有单据（待处理里停下的单），不上业务菜单、不能空手开（`registry.opens`、
+# `run.start`）。没有交文件与识别，票面也不在卡上改，所以只点名 :data:`HANDED_HOOKS`；其余业务的规矩不变
 # ``needs_company: True``：这项业务只认本对话公司（预扣税的付款公司、公司资料），对话还没挂公司时菜单上不出（同只对某几种账本的业务
 # 选好公司再出，`registry.fits_ledger`）；没写 = 不要公司（三种账本都写了的那几项在没选公司时照出）
 # ``consent: "allow"``：确定画成允许卡（只有「拒绝 / 允许」；删除、结束这类，要 ``writes: True``）。没写 = 「确定」。
@@ -54,6 +56,7 @@ CONSENTS = ("allow",)
 # 按单据办、会写账本的业务要点名的产品函数（documents 出题源，约定「引导式-documents源-约定-11-16」）：交识别、识别到哪、复核、
 # 复核里改一格、直写的确定、结果。还没点名的声明照旧只有菜单（页面上开不了这一格的引导）
 DOCUMENT_HOOKS = ("intake", "uploads", "review", "edit", "confirm", "result")
+HANDED_HOOKS = ("review", "confirm", "result")
 # 可选的一对（按单据的业务）：``reject(ctx, doc_ids) -> {"doc_ids": [真的标了的]}``——卡上点「拒绝」时这张卡此刻的票这次不入账
 # （标「已拒绝」，任何待录 / 待处理都不再捞）；``restore(ctx, doc_ids) -> {"doc_ids": [...]}``——撤回，回到待录（不重识别、不扣费）。
 # 没点名的产品拒绝照旧只结束卡（12-03 主会话定口径）
@@ -132,6 +135,11 @@ def _step_problems(step: Any, seen: List[str]) -> List[str]:
     return out
 
 
+def document_hooks(guide: Mapping[str, Any]) -> tuple:
+    """这项按单据的业务要点名的产品函数：只办交来的单的（``handed``）没有交文件、识别、改票面。"""
+    return HANDED_HOOKS if guide.get("handed") else DOCUMENT_HOOKS
+
+
 def problems(guide: Any) -> List[str]:
     """这份声明哪里不合形状（空 = 合）。只看形状，不解析点路径。"""
     if not isinstance(guide, Mapping):
@@ -164,8 +172,13 @@ def problems(guide: Any) -> List[str]:
         out.append("edit on a form guide needs review (it edits a cell of the review card)")
     if source == CHAT and "edit" in guide:
         out.append("a chat guide has no edit")
-    named = [key for key in DOCUMENT_HOOKS if key in guide]
-    if source == DOCUMENTS and named and len(named) != len(DOCUMENT_HOOKS):
+    named = tuple(key for key in DOCUMENT_HOOKS if key in guide)
+    if "handed" in guide:
+        if guide["handed"] is not True or source != DOCUMENTS:
+            out.append("handed is True, and only on a documents guide")
+        elif named != HANDED_HOOKS or guide.get("steps"):
+            out.append(f"a handed guide names {HANDED_HOOKS} and has no steps")
+    elif source == DOCUMENTS and named and len(named) != len(DOCUMENT_HOOKS):
         out.append(f"a documents guide names all of {DOCUMENT_HOOKS} or none")
     rejects = [key for key in REJECT_HOOKS if key in guide]
     if rejects and (source != DOCUMENTS or len(rejects) != len(REJECT_HOOKS)):
@@ -231,7 +244,7 @@ def complete(guide: Mapping[str, Any]) -> bool:
     return guide.get("source") in (DOCUMENTS, FORM)
 
 
-__all__ = ["ALWAYS", "ASK", "AUTO", "CHAT", "CONSENTS", "DOCUMENT_HOOKS", "DOCUMENTS", "EXPIRES", "FORM", "GUIDE_KEYS", "ICONS", "INPUTS", "LEDGERS",
+__all__ = ["ALWAYS", "ASK", "AUTO", "CHAT", "CONSENTS", "DOCUMENT_HOOKS", "DOCUMENTS", "HANDED_HOOKS", "document_hooks", "EXPIRES", "FORM", "GUIDE_KEYS", "ICONS", "INPUTS", "LEDGERS",
            "MODES", "OPERATOR_LEDGERS", "OPTION_INPUTS", "PATH_KEYS", "QUESTION_INPUTS", "REMEMBER", "REMEMBER_SCOPES", "SEARCH_INPUTS", "SOURCES", "STEP_KEYS",
            "STEP_PATHS", "SUB_INPUTS", "TIERS", "WHEN_TESTS",
            "complete", "ledgers_of", "paths", "problems"]
