@@ -502,6 +502,8 @@ class LineAskTest(unittest.TestCase):
                 ask.reattach("U1")
             self.assertEqual(len(other["messages"]), 1)  # 在办别的流程：不插话
         self.store.clear()
+        # 后台结果（另一张卡的保存结论）回来也带，不只 webhook 里的回复（同 ERP）
+        self.assertEqual(ask.with_question("U1", [{"type": "text", "text": "Saved"}]), batch["messages"])
         ask.step("U1", batch["messages"][-1]["quickReply"]["items"][0]["action"]["data"], "tok")
         self.tap("Cash")
         self.assertEqual([m["card"] for m in self.cards_sent()], ["H1", "H2", "H3"])

@@ -258,8 +258,8 @@ def reattach(line_user_id) -> None:
 
 def with_question(line_user_id, messages) -> list:
     """（hooks ``pearnly_line_open_question``，`pearnly_core.line_ui.question`）不经 webhook 的后台结果（保存后的推送结论、识别结果）
-    末尾重带当前这道题，同 :func:`reattach`（12-22 三星真机：结果回来后题的按钮没了）。"""
-    prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt")
+    末尾重带当前这道题；没有题、但还有没出卡的票就带「还有 N 张」+【继续】，同 :func:`reattach`（12-22 三星真机：结果回来后题的按钮没了）。"""
+    prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt") or _reminder(line_user_id)
     return [*messages, prompt] if isinstance(prompt, dict) and prompt.get("quickReply") else list(messages)
 
 
