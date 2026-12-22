@@ -108,11 +108,15 @@
 		if (!still_current() || state.disposed) return () => {state.disposed = true; cleanup_entry(); layout.destroy();};
 		// 「已付款」不是单据上存的字段：新单默认已付（现金、今天）；存过的单按收款状态（收清才算，部分收款保存时照原实收）。
 		// 11-15 真机：取消已付款提交后，详情仍照新单默认画成已付、收款方式空着的下拉显示成第一项「现金」；未付草稿再打开保存会被当成已付
-		const paid = doc.name ? (doc.payment_status === "paid" ? 1 : 0) : 1;
+		// 还没存、但带着付款状态打开的（LINE 卡「编辑」、网页多票另建）：照带来的，不套新单默认（12-22 真机：LINE 选「未付」，
+		// 编辑页勾着「已付款」，直接提交会把未收款记成已收）
+		const paid = doc.name ? (doc.payment_status === "paid" ? 1 : 0) : Number(doc.is_paid ?? 1) ? 1 : 0;
 		await form.set_values({system_no: defaults.system_no, doc_kind: "receipt", doc_date: frappe.datetime.get_today(),
 			party_type: "person", has_vat: 1, price_includes_vat: 0, vat_rate: defaults.default_vat_rate || 7,
 			...(doc.name ? {} : {payment_method: "cash", payment_date: frappe.datetime.get_today()}), header_discount: 0,
 			source: "web", ...Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "lines")), is_paid: paid,
+			// 带着「未付」打开的没有收款方式：人改勾「已付款」时从新单默认的现金开始，不留空
+			...(doc.name ? {} : {payment_method: doc.payment_method || "cash"}),
 			stock_posted_at: p.datetime_text(doc.stock_posted_at)});
 		await state.party_choice.show();
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）
