@@ -119,6 +119,27 @@ class EverySourceAtOnce(unittest.TestCase):
             self.assertIn("party", [item["kind"] for item in result["needed"]])
 
 
+class EachTicketKeepsItsOwnAnswer(unittest.TestCase):
+    """12-22：答案按这一张单记（键里用这张票自己的记录名），有没有票号都一样。"""
+
+    def test_each_ticket_without_a_number_keeps_its_own_answer(self):
+        one, two = (C.ticket_fields(sale(invoice_number=empty), name) for empty, name in (("", "CWH-1"), (None, "CWH-2")))
+        own = [C.party_document_subject(fields, "sales") for fields in (one, two)]
+        self.assertEqual(len(set(own)), 2)
+        self.assertTrue(all(C.is_document_subject(subject) for subject in own))
+        self.assertEqual(own[0], C.party_document_subject(C.ticket_fields(sale(invoice_number=" "), "CWH-1"), "sales"))
+
+    def test_the_same_ticket_sent_again_asks_again(self):
+        # 用户 12-14：同税号几个档每批必选、不预选、不记忆——同一个票号再传一次也不沿用上一张的答案
+        first, again = (C.party_document_subject(C.ticket_fields(sale(invoice_number="R-1"), name), "sales") for name in ("CWH-1", "CWH-2"))
+        self.assertNotEqual(first, again)
+
+    def test_the_ticket_itself_is_not_changed(self):
+        fields = sale(invoice_number="")
+        C.ticket_fields(fields, "CWH-1")
+        self.assertNotIn("ticket_key", fields)  # 票面本身不动（不会存回去、不进写账载荷）
+
+
 class SimilarNameOtherTax(unittest.TestCase):
     """12-14 真机 P8：票面 คาร์ไฟว์（税号 …317）账套里没有这个税号的档，名称相近的 ค025 คาร์ไฟร์ 税号 …309（别家）却排第一、按分店
     预选成「税号和分店都对得上」，选了就写到错的供应商。税号（校验位对）不同的档不进候选、不预选；只剩它们时照新建（带 confirmed_new）。"""

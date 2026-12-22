@@ -181,13 +181,22 @@ def party_group_subject(fields, direction) -> str:
 
 
 def party_document_subject(fields, direction) -> str:
-    """这张票自己的对方档答案的键：``方向|税号|doc:票号|名称``。只管这一张、不跨批；票面税号或名称被人改了键就变，旧答案作废重问。
-    ``ticket_key``：票号还没定（或会变）的票由调用方给的固定记号（ERP 收单提交前给收单记录名：销售单号提交时才分配，预排的号别的单
-    先提交就变，12-22 真机），给了就用它。"""
+    """这张票自己的对方档答案的键：``方向|税号|doc:这张票的记号|名称``。只管这一张、不跨批；票面税号或名称被人改了键就变，旧答案作废重问。
+    记号是 ``ticket_key``——这张单自己的记录名（Cowork :func:`ticket_fields`，ERP `express.contracts.pages`），不是票面号：同一张票再传一次、
+    同一对方没有票号的几张、对方同一个号开的两张，都各问各的（用户 12-14「每批必选、不预选、不记忆」；12-22 ERP 与 Cowork、采购与
+    销售同一套）。没给记号的（纯规则调用）才用票面号。"""
     fields = fields if isinstance(fields, Mapping) else {}
     name, tax, _branch = _party(fields, direction)
     number = str(fields.get("ticket_key") or fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
     return mark_subject(direction, tax, f"{MARK_DOC}{customer_ref(number)}|{norm_name(name)}")
+
+
+def ticket_fields(fields, name) -> Dict[str, Any]:
+    """票面字段 → 出题 / 判定用的那一份（新字典，不改原来的），带上这张票自己的记录名（``ticket_key``，见 :func:`party_document_subject`）。"""
+    fields = dict(fields) if isinstance(fields, Mapping) else {}
+    if name:
+        fields["ticket_key"] = str(name)
+    return fields
 
 
 def _shown_mark(fields, direction) -> str:
@@ -802,7 +811,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     # 没答过：引导模式问；别的口径照旧（准备那一步停下交人）
     status = str(items_status or "") or _detail_status(fields)
     if status in ("mismatch", "incomplete"):
-        ref = str(fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
+        # 没有票号的用这张票自己的记录名（`ticket_fields`），同一对方没票号的几张不共用
+        ref = str(fields.get("invoice_number") or fields.get("invoice_no") or fields.get("ticket_key") or "").strip()
         subject = f"detail|{direction}|{digits(tax)}|{norm_name(name)}|{ref}"[:1000]
         value = chosen(DETAIL, subject)
         if value in DETAIL_VALUES:
@@ -1584,7 +1594,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

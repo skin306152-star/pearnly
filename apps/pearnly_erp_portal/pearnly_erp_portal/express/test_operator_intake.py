@@ -291,11 +291,11 @@ class Precheck(Base):
         doc = self.doc()
         found = {"result": {"book": {}}, "items": [{"kind": "account", "subject": "x"}], "data": None}
         with patch.object(frappe, "get_doc", return_value=doc), \
-                patch.object(intake, "build_payload", return_value={"company": "CO-1"}) as payload, \
+                patch.object(intake, "build_payload", return_value={"company": "CO-1", "doc_no": "IV1"}) as payload, \
                 patch("pearnly_erp_portal.express.precheck.collect_form", return_value=found) as collect:
             row = operator._intake_precheck("CO-1", "I:LI-1")
         payload.assert_called_once_with(doc)
-        self.assertEqual(collect.call_args.args[:2], ("Purchase Document", {"company": "CO-1"}))
+        self.assertEqual(collect.call_args.args[:2], ("Purchase Document", {"company": "CO-1", "doc_no": "IV1", "intake": "LI-1"}))
         self.assertEqual((row["precheck"]["state"], row["precheck"]["ref"], row["precheck"]["party"]), ("check", "IV1", "ACME"))
         self.assertEqual([i["kind"] for i in row["precheck"]["items"]], ["payment", "account"])  # 收单记录的项在前
 

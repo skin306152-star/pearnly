@@ -871,7 +871,12 @@ class DroppedTicket(Precheck):
             sales = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="sales"))
             purchase = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="purchase"))
         self.assertEqual((sales["system_no"], sales["intake"]), ("SI2569-000007", "LI-1"))  # 只管这一张的答案按收单记（12-22）
-        self.assertNotIn("intake", purchase)  # 采购按票面号记，提交前后不变
+        self.assertEqual(purchase["intake"], "LI-1")  # 采购同一套
+        intake.build_payload = lambda doc: {"doc_date": "2026-11-16", "doc_no": "INV-1"}
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
+                mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True):
+            numbered = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="purchase"))
+        self.assertEqual(numbered["intake"], "LI-1")  # 有票号也按收单记：同一张票再传一次照样再问（用户 12-14 每批必选、不记忆）
         self.assertEqual(previews, [("sales", "2026-11-16")])
         self.assertNotIn("system_no", purchase)  # 采购按票面号判（同网页）
 

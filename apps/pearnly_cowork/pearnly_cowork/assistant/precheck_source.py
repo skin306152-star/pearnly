@@ -931,8 +931,9 @@ def _document_party(doc, subject) -> str:
 
 def _fields(doc) -> dict:
     from pearnly_core.express_rules.contracts.history import primary_page_fields
+    from pearnly_core.express_rules.push.choices import ticket_fields
 
-    return primary_page_fields(json.loads(doc.pages or "[]"))
+    return ticket_fields(primary_page_fields(json.loads(doc.pages or "[]")), doc.name)
 
 
 def _company_of(doc) -> str:

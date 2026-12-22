@@ -563,17 +563,17 @@ def same_line_once(asked, express_items) -> list:
 def intake_payload(doc) -> dict:
     """交写账判定的表单入参（同提交时 `intake.build_payload`）。销售单号提交时才分配（`numbering.allocate`）：判定时用将分配的那个号
     （`numbering.preview`，不占号，同网页表单上显示的号），否则还没提交的含税销售票一律判「缺票号」（H4）。
-    ``intake``（只有销售）：只管这一张的答案（同税号几个对方档选哪个）按这条收单记，不按会变的预排单号；提交时转记到单据上
-    （`push.carry_party_answer`）。采购按票面号记，提交前后不变。"""
+    ``intake``：只管这一张的答案（同税号几个对方档选哪个）按这条收单记，不按票面号、也不按会变的预排单号；提交时转记到单据上
+    （`push.carry_party_answer`）。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     payload = chat_intake.build_payload(doc)
     # 小票税额抵不抵由收单自己出题（:func:`_slip_item`，带 Express 历史推荐）：交判定时不再让写账规则出同一道题
     payload.pop("slip_vat", None)
+    payload["intake"] = doc.name
     if doc.direction == "sales" and not payload.get("system_no"):
         from pearnly_erp_portal.numbering import service as numbering
 
-        payload["intake"] = doc.name
         payload["system_no"] = numbering.preview("sales", on=payload.get("doc_date") or None)
     return payload
 
