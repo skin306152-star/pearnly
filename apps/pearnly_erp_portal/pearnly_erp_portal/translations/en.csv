@@ -1530,6 +1530,7 @@ Source,Source
 Source File,Source File
 Source File Record,Source File Record
 Split,Split
+Split exempt items,Split exempt items
 Split exempt items (recommended),Split exempt items (recommended)
 Start counting,Start counting
 Start date,Start date
@@ -2756,7 +2757,11 @@ guide.option.company.note_add,Add note
 guide.option.company.note_delete,Delete note
 guide.option.company.note_edit,Edit note
 guide.option.company.profile,Edit company details
+guide.option.exempt_mode.split,Split exempt items
+guide.option.exempt_mode.whole,Tax the whole document as the account set does
 guide.option.pending.handle,Handle
+guide.option.vat_registered.no,No
+guide.option.vat_registered.yes,Yes
 guide.option.work.done,Mark complete or incomplete
 guide.option.work.move,Move card
 guide.option.work.update,Edit card

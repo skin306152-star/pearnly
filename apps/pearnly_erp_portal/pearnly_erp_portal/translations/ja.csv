@@ -1530,6 +1530,7 @@ Source,ソース
 Source File,元ファイル
 Source File Record,元ファイル記録
 Split,分割
+Split exempt items,免税品を分けて記帳
 Split exempt items (recommended),免税品を分けて記帳（推奨）
 Start counting,棚卸を開始
 Start date,開始日
@@ -2756,7 +2757,11 @@ guide.option.company.note_add,メモを追加
 guide.option.company.note_delete,メモを削除
 guide.option.company.note_edit,メモを編集
 guide.option.company.profile,会社情報を編集
+guide.option.exempt_mode.split,免税品を分けて記帳
+guide.option.exempt_mode.whole,会計データの設定どおり全体に課税
 guide.option.pending.handle,処理
+guide.option.vat_registered.no,いいえ
+guide.option.vat_registered.yes,はい
 guide.option.work.done,完了・未完了を切り替え
 guide.option.work.move,カードを移動
 guide.option.work.update,カードを編集

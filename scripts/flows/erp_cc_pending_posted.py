@@ -54,8 +54,12 @@ try:
         line = {{"product": {product!r}, "qty": 1, "warehouse": wh}}
         out = api.api_create_stock_entry(direction="out", posting_date=today, warehouse=wh, purpose="sample",
                                          reason={params['tag'] + ' sample'!r}, submit=1, lines=[line])["name"]
-        count = frappe.get_doc({{"doctype": "ERP Stock Count", "title": {params['tag'] + ' count'!r}, "status": "Posted", "warehouse": wh,
-                                 "posted_at": frappe.utils.now(), "posted_by": frappe.session.user}}).insert(ignore_permissions=True).name
+        # 盘点只准盘点工作台写（`inventory.count_state`）：这里按它的开关建一份，直接标成已过账
+        frappe.local.stock_count_service_write = True
+        count = frappe.get_doc({{"doctype": "ERP Stock Count", "title": {params['tag'] + ' count'!r}, "status": "Active", "warehouse": wh}}
+                               ).insert(ignore_permissions=True).name
+        frappe.local.stock_count_service_write = False
+        frappe.db.set_value("ERP Stock Count", count, {{"status": "Posted", "posted_at": frappe.utils.now(), "posted_by": frappe.session.user}})
         adjust = documents.create_entry(direction="adjust", posting_date=today, warehouse=wh, reason={params['tag'] + ' count'!r}, submit=True,
                                         ref_type="count", ref_id=count, trusted=True, lines=[{{**line, "unit_cost": "5"}}])["name"]
 finally:
@@ -68,7 +72,7 @@ for doctype, name in (("ERP Stock Entry", out), ("ERP Stock Count", count), ("ER
 clean = sessions.create(project={params['company']!r}, period=today[:7], mode="chat")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": clean["id"]}}, "title", {params['tag'] + '-posted'!r})
 frappe.db.commit()
-print(json.dumps({{"clean": clean["id"], "out": out, "count": count, "adjust": adjust, "day": day, "book_before": before}}, default=str))
+print(json.dumps({{"clean": clean["id"], "out": out, "count": count, "adjust": adjust, "product": {product!r}, "day": day, "book_before": before}}, default=str))
 """)
     except Exception:
         intake_flow.cleanup(lab, manifest, params)
@@ -104,7 +108,8 @@ def judge(params, results, camera_code=None):
         {"case": "点一行：出来待处理的单那张引导卡，没有打开单据页", "seen": opened,
          "ok": bool(opened.get("clicked")) and opened.get("business") == "posted" and not opened.get("opened")},
         {"case": "三张单的题一张卡答完（单据簿、科目、增值税登记），没有卡住", "seen": asked,
-         "ok": not asked.get("stuck") and len(asked.get("asked") or []) >= 3},
+         "ok": not asked.get("stuck") and 3 <= len(asked.get("asked") or []) <= 5
+         and not {"yes", "no"} & {row.get("picked") for row in asked.get("asked") or []}},   # 选项写人话，不露编码
         {"case": "复核列着这三张、不挡写入", "seen": review,
          "ok": docs == {d.get("doc") for d in review.get("docs") or []} and not any(d.get("blocking") for d in review.get("docs") or [])
          and bool(review.get("enabled"))},
@@ -164,6 +169,7 @@ frappe.db.delete("ERP POS Day Summary", {{"name": {params['day']!r}}})
 frappe.db.delete("ERP Stock Count", {{"name": {params['count']!r}}})
 frappe.db.delete("ERP Express Choice", {{"company": {params['company']!r}, "kind": "stock_book", "subject": "stock_book:sample"}})
 frappe.db.delete("ERP Express Choice", {{"company": {params['company']!r}, "kind": "account", "subject": ["like", "stock:TK%"]}})
+frappe.db.delete("ERP Express Choice", {{"company": {params['company']!r}, "kind": ["in", ["item", "negallow"]], "subject": "stock|" + {params['product']!r}}})
 frappe.db.commit()
 print("{{}}")
 """)

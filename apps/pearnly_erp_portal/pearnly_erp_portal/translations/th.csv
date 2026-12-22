@@ -1530,6 +1530,7 @@ Source,แหล่งที่มา
 Source File,ไฟล์ต้นทาง
 Source File Record,ไฟล์ต้นฉบับ
 Split,แยก
+Split exempt items,แยกสินค้ายกเว้นภาษี
 Split exempt items (recommended),แยกสินค้ายกเว้นภาษี (แนะนำ)
 Start counting,เริ่มตรวจนับ
 Start date,วันเริ่ม
@@ -2756,7 +2757,11 @@ guide.option.company.note_add,เพิ่มบันทึก
 guide.option.company.note_delete,ลบบันทึก
 guide.option.company.note_edit,แก้ไขบันทึก
 guide.option.company.profile,แก้ไขข้อมูลบริษัท
+guide.option.exempt_mode.split,แยกสินค้ายกเว้นภาษี
+guide.option.exempt_mode.whole,คิดภาษีทั้งใบตามชุดบัญชี
 guide.option.pending.handle,ดำเนินการ
+guide.option.vat_registered.no,ไม่ใช่
+guide.option.vat_registered.yes,ใช่
 guide.option.work.done,ทำเครื่องหมายเสร็จหรือยังไม่เสร็จ
 guide.option.work.move,ย้ายการ์ด
 guide.option.work.update,แก้ไขการ์ด

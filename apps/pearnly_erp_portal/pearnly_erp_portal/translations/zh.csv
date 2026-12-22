@@ -1530,6 +1530,7 @@ Source,来源
 Source File,来源文件
 Source File Record,源文件记录
 Split,分拆
+Split exempt items,按商品免税拆开写
 Split exempt items (recommended),按商品免税拆开写（建议）
 Start counting,开始盘点
 Start date,开始日期
@@ -2756,7 +2757,11 @@ guide.option.company.note_add,添加笔记
 guide.option.company.note_delete,删除笔记
 guide.option.company.note_edit,编辑笔记
 guide.option.company.profile,编辑公司资料
+guide.option.exempt_mode.split,按商品免税拆开写
+guide.option.exempt_mode.whole,照账套现在的设置整张计税
 guide.option.pending.handle,处理
+guide.option.vat_registered.no,否
+guide.option.vat_registered.yes,是
 guide.option.work.done,标记完成或未完成
 guide.option.work.move,移动卡片
 guide.option.work.update,编辑卡片

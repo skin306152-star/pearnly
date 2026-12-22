@@ -14,7 +14,7 @@ from __future__ import annotations
 import frappe
 
 from pearnly_core.write_precheck import review as card
-from pearnly_erp_portal.express import guide_documents, pending
+from pearnly_erp_portal.express import contracts, guide_documents, pending
 
 DOCTYPES = {prefix: doctype for prefix, doctype in pending.PRECHECK_PREFIXES.items()
             if pending.GUIDED[doctype][0] == pending.POSTED}
@@ -53,7 +53,8 @@ def _review(doc_id, doctype, name) -> dict:
     fields = ["modified", kind.date, kind.number, *([kind.total, "vat_amount"] if kind.total else [])]
     row = frappe.db.get_value(doctype, name, fields, as_dict=True) or {}
     face = card.face({"doc_no": row.get(kind.number) or name, "date": str(row.get(kind.date) or "")[:10],
-                      "total": row.get(kind.total) if kind.total else "", "vat": row.get("vat_amount") if kind.total else "",
+                      **({"total": contracts.money(row.get(kind.total) or 0), "vat": contracts.money(row.get("vat_amount") or 0)}
+                         if kind.total else {}),
                       "lines": _lines(doctype, name)})
     marks = card.check(face)
     return {"doc_id": doc_id, "version": str(row.get("modified") or ""), "face": face, "marks": marks["marks"],
