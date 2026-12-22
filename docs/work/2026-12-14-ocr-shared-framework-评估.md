@@ -2,6 +2,8 @@
 
 只读评估，不改代码。依据主线 c1aa854dd，以及在改的四条分支：`fix-ocr-segments-303bc6`、`ocr-post-rules-1fbff6`、`ocr-car3-1214`（识别第三车）、`fix-guide-held`（aed7a733c）。还参考了 ADR-009 / 022 / 023 / 024、`docs/development/architecture.md`，以及本窗口的限制核查（H13–H16、M15–M17、M27、M45）。
 
+> **2026-12-22 更新**：第 1 步只做「标准结果结构」，进度不做。原因：共用进度已由第一批的 `pearnly_core/execution/reading.py` 承担，再建 `progress.py` 就是两套。读不出反复付费（H13）也已单独修掉，第 4 步相应变小。施工见 [第 1 步评估](2026-12-22-识别共用框架第1步-评估.md)。
+
 ## 结论（给用户看）
 
 **现在差在哪**
@@ -96,7 +98,7 @@
 |---|---|---|
 | `admit.py` | 受理：查余额、查重、统一扣费参考号（按原件 sha256 加用途 加产品记录）、`work.submit` | Cowork `ocr/execution/service.py`、ERP `intake.receive*`、ERP 网页 `background.start` |
 | `run.py` | 跑一份：取原件 → `claude_ocr.client.read(own_tax=…, on_pages=…)` → 断点 → 出标准结果 → 交产品落库 → 扣费 → 通知 | Cowork `workflow.run`、ERP `intake.run` / `run_chat`、`background.run` |
-| `progress.py` | 进度：缓存键 `pearnly:ocr-pages:<工作单>`、推送事件 `pearnly_ocr_work {pages_done, pages_total}`；`express_operator.shapes` 统一从这里读 | Cowork `ocr/execution/store.py`、ERP `recognition/progress.py` |
+| ~~`progress.py`~~ | **不建（2026-12-22 改）**：共用进度已由第一批的 `pearnly_core/execution/reading.py` 承担，不另做一套 | — |
 | `outcome.py` | **标准结果结构**（见下） | 现在是两个转换函数：`to_pipeline` 和 `to_raw` |
 | `unread.py` | 读不出与页数对账：缺页清单（`pages_unread`，可以在中间）；整份读不出时最多再读 **1 次**，仍然不出就落「读不出」终态，不再无限重读 | Cowork `results.py` / `claude.py`、ERP `recognition/claude.py:80-85` |
 | `own_party.py` | 本方的**用法**：拿到本方税号、名称、分店后，传进 `client.read`，统一做纠错、剔除本公司开出的票、补买方 | ERP `purchasing/recognition.py`、`checks.py`；Cowork `access/own_company.py`（分支） |
@@ -131,7 +133,7 @@ Outcome:
 
 | 要接的 | 改哪里 |
 |---|---|
-| 逐页进度 | `intake.run` / `run_chat` 传 `on_pages` 进框架的 `progress`；`operator.uploads` 和 `guide_documents.uploads` 改读 `shapes.upload_state`（Cowork 已经在用这个） |
+| 逐页进度 | `intake.run` / `run_chat` 传 `on_pages` 进共用的 `execution/reading.py`（第一批已做，见第 2 步）；`operator.uploads` 和 `guide_documents.uploads` 改读 `shapes.upload_state`（Cowork 已经在用这个） |
 | 页数对账 | `recognition/claude.py` 不再整份 `throw`，改按 `pages_unread` 标「读不出 / 需人工」；网页提示改用已有的「读不出」说法（改已有文案，先列清单给用户看） |
 | 拿不准标记 | `to_raw` 换成从 `Outcome.docs[].uncertain` 取；采购和销售表单、CC 卡、复核原因三处都接 |
 | 重试与上限 | 网页改走工作单（M17）；读不出时按 `unread.py` 的规则走，两边一致 |
@@ -142,8 +144,8 @@ Outcome:
 
 | 步 | 做什么 | 怎么验 | 改识别结果？ |
 |---|---|---|---|
-| 1 | 建 `recognition_job/outcome.py` 和 `progress.py`；Cowork 的 `to_pipeline`、ERP 的 `to_raw` 都改成从 `Outcome` 出发（字段一个不少） | 两边转换前后逐字段比对，549 份旧结果回放 0 差异 | 否 |
-| 2 | ERP 收单接逐页进度（`on_pages` 加 `upload_state`） | ERP 的 CC 引导卡和代录上传 20 页文件，看到 n/m；LINE 不变 | 否 |
+| 1 | 建 `recognition_job/outcome.py`；Cowork 的 `to_pipeline`、ERP 的 `to_raw` 都改成从 `Outcome` 出发（字段一个不少）。**已做（2026-12-22）**；进度不在本步 | 两边转换前后逐字段比对，549 份旧结果回放 0 差异 | 否 |
+| 2 | **先核对再定**：第一批的 `execution/reading.py` 已给 ERP 收单接上进度，合入后只补缺的。原计划：ERP 收单接逐页进度（`on_pages` 加 `upload_state`） | ERP 的 CC 引导卡和代录上传 20 页文件，看到 n/m；LINE 不变 | 否 |
 | 3 | `own_party`：Cowork 也把本方传进 `client.read`；ERP 销售同样传 | **金标回放、549 回放**（Cowork 的纠错开始生效，结果会变） | **是** |
 | 4 | `unread.py`：两边缺页都标读不出；整份读不出最多再读 1 次；扣费参考号统一 | 造缺页和读不出的样本（分段分支的 dense 样本），两边结果一致、付费次数对得上 | 否（只改处理方式） |
 | 5 | 「拿不准」标记两边落库、接界面（网页复核、CC 卡、复核原因；LINE 等文案） | 金标里挑拿不准的样本，两边网页和 CC 卡都标出来 | 是（复核原因变了，要回放看推送拦截率） |
