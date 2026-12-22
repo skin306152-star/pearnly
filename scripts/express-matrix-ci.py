@@ -415,7 +415,7 @@ def main(argv=None) -> int:
         print("\n".join(problems[:50]))
         print(f"{len(problems)} problems, nothing written")
         return 1
-    print(f"{sum(len(s['units']) for s in shards)} units merged for companion/src {shards[0]['tree'][:12]}, "
+    print(f"{sum(len(s['units']) for s in shards)} units merged for companion/src {shards[0]['tree']}, "
           f"slowest shard {max(s['seconds'] for s in shards)} s")
     return 0
 

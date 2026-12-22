@@ -451,9 +451,9 @@
           "step": "Release debt: the CC release matrix results still belong to this companion/src tree (report only unless RELEASE_MATRIX_POLICY says block)"
         }
       ],
-      "remedy": "companion/src 在集成最终头冻结后、申请合入之前开跑：按 ADR-029 重跑全部格并 express-matrix.py record，再做退回演练，最后 express-matrix.py check（矩阵窗口还没合入时预检带 --matrix-results <它的分支>）",
-      "duration": "两台测试机并行约 4–6 小时，另加退回演练约 1–1.5 小时（12-20 主会话口径，以 cc-matrix-1220 实跑为准）",
-      "needs": "测试机 1 与测试机 2（全部用测试机本地账套，不依赖 Express 服务器）"
+      "remedy": "companion/src 在集成最终头冻结后、申请合入之前开跑：按 ADR-029 重跑全部格——回归 65 格手动触发 cc-matrix.yml、本机 merge，其余 62 格在两台测试机同时跑（GitHub 跑不成就整套在测试机跑，不少跑）——都用 express-matrix.py record 记进登记结果，再做退回演练，最后 express-matrix.py check（矩阵窗口还没合入时预检带 --matrix-results <它的分支>）",
+      "duration": "回归 65 格在 GitHub 约 32 分钟（12-22 实测），62 格在测试机约 2 小时（估算，首次正式用后换成实测），两边同时跑；整套退回测试机约 4–6 小时。另加退回演练约 1–1.5 小时",
+      "needs": "GitHub Windows 机器 12 台，测试机 1 与测试机 2（用测试机本地账套，不依赖 Express 服务器）"
     },
     "companion-tests": {
       "product": "companion",

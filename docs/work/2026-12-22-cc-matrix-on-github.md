@@ -15,6 +15,7 @@
    少一条、重一条、源码树或语料不一致都不写结果。工作流是绿的只说明结果收齐，不代表格子通过。
 3. 记进登记表并核对：
 
+       # <哈希> 照抄 merge 最后一行打印的 companion/src，不手填
        python3 scripts/express-matrix.py record --suite small --tree <哈希> --summary <结果目录>/summary-small.log
        python3 scripts/express-matrix.py record --suite b62 --tree <哈希> --summary <结果目录>/summary-b62.log
        python3 scripts/express-matrix.py record --suite nlt68 --tree <哈希> --summary <结果目录>/summary-nlt68.log
@@ -37,5 +38,6 @@
 | 公开日志与产物 | 账套名、单号、泰文、解密钥都没有命中；产物只有 12 个加密件，次日过期 |
 
 - 第一次运行 50997996331 在下载前就停了：只读密钥两项的名字在、值是空的。现在缺值会直接报出是哪一项。
-- 留在测试机的 62 格与退回演练不变，发版仍要两台测试机。
+- 主会话 12-22 定：从 1.12.51 起 65 格在 GitHub 跑，62 格与退回演练仍在两台测试机，两边同时进行；GitHub 跑不成就整套退回测试机，不少跑。首次正式用时记下整套实际耗时，替掉「约 2 小时」的估算。
+- 发版关卡认这份结果：把 65 格换成这次运行 `record` 出来的，`release-preflight.py --matrix-results` 判 127/127 已满足。
 - 语料固定在 12-22 这一份；测试机上的语料变了要重新 `pack` 上传，并更新 `CC_MATRIX_CORPUS`。

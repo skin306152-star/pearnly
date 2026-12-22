@@ -568,7 +568,7 @@ def debt_report() -> int:
         return 0
     got = re.search(r"(\d+)/(\d+) 格作数", note)
     stale = f"{int(got.group(2)) - int(got.group(1))}/{got.group(2)}" if got else "?"
-    text = f"发版矩阵 {stale} 格过期（发版欠账）：{note}。合入不拦（默认 debt），发 CC 正式版前必须补：companion/src 冻结后、申请合入前开跑，两台测试机并行约 4–6 小时 + 退回演练约 1–1.5 小时（只用测试机本地账套）。"
+    text = f"发版矩阵 {stale} 格过期（发版欠账）：{note}。合入不拦（默认 debt），发 CC 正式版前必须补：companion/src 冻结后、申请合入前开跑，回归 65 格在 GitHub（cc-matrix.yml，约 32 分钟）、62 格在两台测试机（约 2 小时）同时跑 + 退回演练约 1–1.5 小时。"
     print(f"::warning title=发版欠账::{text}")
     print(text)
     if summary:
