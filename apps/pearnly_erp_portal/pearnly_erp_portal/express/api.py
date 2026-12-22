@@ -11,6 +11,7 @@ from frappe import _
 
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.push import choices as choice_rules, new_item_negallow
 
 from pearnly_erp_portal.access import guard
@@ -153,6 +154,14 @@ def _options(item, data):
         if item["kind"] == "party" and not item.get("existing_only"):
             rows.append({"code": choice_rules.NEW, "name": ""})
         return rows
+    kind = item["kind"]
+    # 一批单一起判定时同一份账套同一类的选项只整理一次（整份科目表、物料目录各几千条）
+    return list(reuse.once(("erp_options", id(data), kind, bool(item.get("non_stock")),
+                            item["subject"] if kind in ("account", "receipt", "refund") else ""),
+                           lambda: (data, _reported_options(item, data)))[1])
+
+
+def _reported_options(item, data):
     reported = facts.reported(data)
     accounts = reported.get("reported_accounts") or []
     # 收银日汇总非现金付款方式的收款科目（kind receipt）、收银退货单的退货科目（kind refund）也是从这份账套的科目表里选

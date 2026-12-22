@@ -269,7 +269,8 @@ def by_invoice_no(invoice_no, limit=6, party_tax="") -> list:
     return [{key: row.get(key) for key in ("name", "invoice_date", "seller_name", "buyer_name")} for row in own[:int(limit)]]
 
 
-def project(doc):
+def project(doc, warn=True):
+    """``warn`` 为假：不查疑似重复的那一张（调用方用不到）。"""
     # auto_class / auto_reasons：自动推前判的类别与原因码，复核页对「选出多份同期账套」（``book_many``）列候选账套
     result = {key: doc.get(key) for key in (
         "name", "workspace", "client", "source", "staged", "record_version", *PUSH_FIELDS,
@@ -282,7 +283,7 @@ def project(doc):
     result["review_reasons"] = parse(doc.get("review_reasons") or "[]")
     result["posting_kind"] = normalize_posting_kind(doc.posting_kind)
     result["duplicate_check_status"] = doc.duplicate_check_status or "not_checked"
-    result["duplicate_warning"] = duplicates.warning(doc)
+    result["duplicate_warning"] = duplicates.warning(doc) if warn else None
     if doc.source_file:
         from pearnly_cowork.files.access import reference_kind
         original = frappe.get_doc("Cowork Source File", doc.source_file)

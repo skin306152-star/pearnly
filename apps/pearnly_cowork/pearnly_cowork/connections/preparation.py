@@ -20,6 +20,7 @@ from pymysql.err import OperationalError, ProgrammingError
 
 from pearnly_cowork.masters import push_inputs
 from pearnly_cowork.reconciliation import bank_evidence
+from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key as identity
 from . import access, model, pool, state
 
@@ -57,7 +58,8 @@ def reported_masters(doc, account, keys=MASTER_LISTS):
     没读过返回 ``None``，不当成「没有科目 / 部门」。只读。哪台电脑读的都一样：同一份物理账套（ADR-021）。
     ``keys`` 要哪几张（默认科目表与部门，公司规则校验要 ``ALL_MASTER_LISTS``）。"""
     found = pool.facts(doc.name, account) or {}
-    result = {key: deepcopy(found[key]) for key in keys if isinstance(found.get(key), list)}
+    # 一批单一起判定时各张共用一份（只读）；别处照旧各拿一份
+    result = {key: found[key] if reuse.active() else deepcopy(found[key]) for key in keys if isinstance(found.get(key), list)}
     # 哪几张没报全跟着给（大账套，`choices.incomplete`）：拿它核值的地方据此不把「没读到」当成没有；只在有没报全的时候带
     cut = [name for name in found.get('reported_catalog_incomplete') or () if f'reported_{name}' in result]
     if cut:
@@ -67,9 +69,22 @@ def reported_masters(doc, account, keys=MASTER_LISTS):
     return result or None
 
 
+def _valid_masters(target, reported):
+    """主档照 `model.preparation` 核一次形状与大小。"""
+    try:
+        return model.preparation({'complete': True, 'account_set': target.account_set, 'root_key': target.root_key,
+                                  'mappings': {'accounts': [], 'clients': []}, 'supplier_profiles': {}, 'bank_index': [],
+                                  'reported_config': reported})['reported_config']
+    except model.ConnectionError as error:
+        frappe.throw(_(error.code))
+
+
 def collect(loaded, target, *, seller_tax='', invoice_date=None):
-    doc = state.read(state.CONNECTION, loaded.doc.name)
-    access.require_connection(doc, actor=loaded.access.user_id)
+    if reuse.active():
+        doc = loaded.doc  # 这一批单刚按版本核过、锁着（`service.read_for_push`）
+    else:
+        doc = state.read(state.CONNECTION, loaded.doc.name)
+        access.require_connection(doc, actor=loaded.access.user_id)
     if int(doc.record_revision) != loaded.revision:
         frappe.throw(_('connection.revision_conflict'))
     account = identity(target.account_set)
@@ -78,7 +93,12 @@ def collect(loaded, target, *, seller_tax='', invoice_date=None):
         frappe.throw(_('connection.preparation_invalid'))
     # 目录刷新进行中 / 失败不拦推送（用户 2026-09-27 选 A）：检查用得上的资料就用，没有就留给电脑写入时核。
     # 主档取这份账套自己的账套资料（哪台电脑读的都一样，同一份物理账套）；不含版本号：载荷版本在领取时按领取的电脑判。
-    reported = deepcopy(pool.masters(pool.facts(doc.name, account))) if doc.adapter == 'express' else {}
+    shared = reuse.active()  # 一批单一起判定（只看不写）：主档各张共用一份，只核一次、不逐张复制
+    reported = {}
+    if doc.adapter == 'express':
+        reported = pool.masters(pool.facts(doc.name, account))
+        reported = (reuse.once(('reported', doc.name, account), lambda: _valid_masters(target, reported)) if shared
+                    else deepcopy(reported))
     maps, map_state = _read_optional(push_inputs.mappings, {'accounts': [], 'clients': []}, doc.client)
     profiles, profile_state = (_read_optional(push_inputs.profiles, {}, doc.workspace, seller_tax)
         if seller_tax else ({}, 'not_applicable'))
@@ -88,11 +108,13 @@ def collect(loaded, target, *, seller_tax='', invoice_date=None):
     if not invoice_date:
         bank_state = 'not_applicable'
     facts = {'complete': True, 'account_set': target.account_set, 'root_key': target.root_key,
-        'mappings': maps, 'supplier_profiles': profiles, 'bank_index': bank, 'reported_config': reported}
+        'mappings': maps, 'supplier_profiles': profiles, 'bank_index': bank, 'reported_config': {} if shared else reported}
     try:
         facts = model.preparation(facts)
     except model.ConnectionError as error:
         frappe.throw(_(error.code))
+    if shared:
+        return {**facts, 'reported_config': reported}, None  # 证据只有准备 / 确认 / 领取用，那几处不在这个范围里
     evidence = {'version': VERSION, 'query': {'seller_tax': seller_tax, 'invoice_date': invoice_date},
         'route': {'connection': doc.name, 'account_key': account},
         'states': {'mappings': map_state, 'supplier_profiles': profile_state,

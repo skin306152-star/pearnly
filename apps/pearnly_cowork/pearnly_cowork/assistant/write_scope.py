@@ -16,6 +16,7 @@ MR.ERP 的账套键（``comidyear:seldb``）同样在 `work_sets` 里，同一�
 import frappe
 
 from pearnly_core.assistant import projects
+from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 NOT_THIS_COMPANY = "not_this_company_book"
@@ -75,6 +76,12 @@ def _company_sets(company) -> list:
 
 
 def pinned(company=None, task="") -> dict | None:
+    """:func:`_pinned`；一批单一起判定时只取一次。"""
+    found = reuse.once(("pinned", company, task, _session()), lambda: _pinned(company, task))
+    return dict(found) if found else found
+
+
+def _pinned(company=None, task="") -> dict | None:
     """本对话（代录给了 ``company`` 时按 ``task`` 任务的会话）的账套：``{"status": "set" | "needed" | "none", "id", "label", "options",
     "connection", "key"}``；不在对话里、代录没给任务、产品没有、对话没挂公司、provider 出错回 None（照公司判）。"""
     from pearnly_core.assistant import ledger
@@ -159,6 +166,11 @@ def _serving(places, user) -> tuple:
 is_pin = _is_pin  # 这条连接与账套是不是本对话账套（:func:`pinned` 的结果）
 
 def allowed(company=None) -> dict | None:
+    """:func:`_allowed`；一批单一起判定时只算一次（返回的只读）。"""
+    return reuse.once(("allowed", company, _session()), lambda: _allowed(company))
+
+
+def _allowed(company=None) -> dict | None:
     """这次写入允许的账套：``{"company", "sets", "pairs"}``；对话没挂公司 ``{"company": "", "sets": [], "pairs": set()}``；
     没给 ``company`` 又不在 CC 对话里执行回 None（不限）。账套目录由 `companies.service` 的请求内缓存兜着，这里每次现算。"""
     if company:
