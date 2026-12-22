@@ -259,6 +259,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.unit-options"
+title = "ERP 明细单位格：选了物料只能选它自己的单位（入库、采购、销售；调拨、调整同一个编辑器），没选物料与只记账的行照旧手打，旧草稿原来的单位照样显示"
+module = "scripts/flows/erp_line_unit_options.py"
+start = "/desk/pearnly-stock-in"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-fields.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-fields.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-form.js",
+]
+
+[[flow]]
 id = "erp.stock-in.units"
 title = "ERP 入库：汽车公司按台登记车辆（按台按公司类型；登记扫码 / 留空缺陷）"
 module = "scripts/flows/erp_stock_in_units.py"

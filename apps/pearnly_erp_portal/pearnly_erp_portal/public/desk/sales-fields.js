@@ -47,7 +47,7 @@
 			f("product", "Item", "Data", {hidden: 1}),
 			f("description", "Item Name", "Data", {hidden: 1}),
 			f("qty", "Quantity", "Float", {reqd: 1, default: 1, precision: 6}),
-			f("unit", "UOM"), f("unit_price", "Rate", "Currency", {default: 0}), col(),
+			{...f("unit", "UOM"), ...p.trade.unit_field(state.editable)}, f("unit_price", "Rate", "Currency", {default: 0}), col(),
 			f("discount", "Discount Amount", "Currency", {default: 0}),
 			f("vat_applicable", "VAT Applies", "Check", {default: 1}),
 			f("stock_out", "trade.groupOut", "Check", {default: 1}),
@@ -59,7 +59,12 @@
 			...(state.editable ? [u.section(""), f("remove", "Delete", "Button", {click: () => state.remove_line(line)})] : []),
 		].map(field => ({...field,
 			read_only: ["Button", "Section Break", "Column Break"].includes(field.fieldtype) ? field.read_only : !state.editable || field.read_only,
-			onchange: async function() {await field.onchange?.call(this); if (!field.read_only) change();},
+			onchange: async function() {
+				await field.onchange?.call(this);
+				// 单位格跟着物料与出入库勾选换选项（只记账的行不限，`p.trade.bind_units`）
+				if (state.editable && line.ready && ["product", "stock_out"].includes(field.fieldname)) await line.units();
+				if (!field.read_only) change();
+			},
 			...(field.fieldtype === "Currency" ? {formatter: value => p.money(value)} : {})}));
 	};
 	u.fields = (state, change) => {

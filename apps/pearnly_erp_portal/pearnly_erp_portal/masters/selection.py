@@ -119,12 +119,16 @@ def _in_use(kind, rows, name, title, company):
     return [row for row in rows if row["name"] == used[0]] if used else rows
 
 
+def units_of(product_doc) -> list:
+    """这件商品能用的单位：基本单位、售卖单位、单位表里的（同 `inventory.stock.resolve_factor` 认的），不重复，基本单位在前。"""
+    names = (product_doc.base_unit, product_doc.unit, *(row.unit_name for row in getattr(product_doc, "units", None) or []))
+    return list(dict.fromkeys(name for name in names if name))
+
+
 def own_unit(product_doc, unit):
     """按品名自动认出的商品，明细的单位（票面读的）不是这个商品的单位时换成商品的基本单位 —— 与人在页面上选商品时
     一样（`sales-form.js` / `purchase-form.js` 的 on_select）。人选了商品、填了单位的照旧按商品单位表核（不随手换算）。"""
-    units = getattr(product_doc, "units", None) or []
-    names = {product_doc.base_unit, product_doc.unit, *(getattr(row, "unit_name", None) for row in units)}
-    return unit if unit and unit in names else (product_doc.base_unit or product_doc.unit or unit)
+    return unit if unit and unit in units_of(product_doc) else (product_doc.base_unit or product_doc.unit or unit)
 
 
 def match_product(description, company=None):
@@ -139,6 +143,21 @@ def match_product(description, company=None):
         if company and len(rows) > 1 and len([row for row in rows if prefer(row)]) == 1:  # 只在这家公司该用的档里挑
             rows = [row for row in rows if prefer(row)]
     return (rows[0]["name"] if len(rows) == 1 else None), len(rows)
+
+
+# 明细「单位」格的选项给谁：能看这几类单据的人（同 `api_choices`：只给这一格要的，不等于能看物料管理页）
+UNIT_READERS = ("purchase.read", "sales.read", "stock.read", "products.view")
+
+
+@frappe.whitelist()
+def api_units(product):
+    """明细「单位」格的选项（12-22）：选了物料只列它自己的单位；别家公司的物料照主档范围拒。"""
+    if not any(guard.has(capability) for capability in UNIT_READERS):
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
+    found = frappe.get_all("ERP Product", filters={"name": str(product or "")}, fields=["name", master_access.OWNER], limit_page_length=1)
+    if not found or not any(master_access.usable(found[0].get(master_access.OWNER), company) for company in companies.allowed_companies()):
+        frappe.throw(_("Not found"), frappe.DoesNotExistError)
+    return units_of(frappe.get_doc("ERP Product", found[0]["name"]))
 
 
 @frappe.whitelist()

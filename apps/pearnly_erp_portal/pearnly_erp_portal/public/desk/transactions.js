@@ -623,7 +623,9 @@
 						reqd: 1, description_inline: 1, get_query: () => ({filters: {is_active: 1}}),
 						async onchange() {
 							const selected = line.form.get_value("product");
-							if (!selected || !line.ready) return;
+							if (!line.ready) return;
+							void p.trade.bind_units(line.form);
+							if (!selected) return;
 							const item = await p.call("pearnly_erp_portal.products.service.api_get_product",
 								{name: selected});
 							if (line.form.get_value("product") !== selected) return;
@@ -631,6 +633,7 @@
 							await priced(line, () => line.form.set_values({ description: item.product_name,
 								internal_code: item.internal_code || "", unit: item.unit || item.base_unit,
 								...(adjust ? {} : { [price]: cost ? item.default_cost : (item.price_set ? item.unit_price : 0) }) }));
+							await p.trade.bind_units(line.form);
 							if (adjust) await default_cost(line);
 							// 物料格下面一行小字「分类 · 特性/颜色」（岳父 11-01：同名不同色 / 尺寸一眼分得开）
 							line.form.set_df_property("product", "description",
@@ -650,7 +653,7 @@
 					{ fieldtype: "Column Break" },
 					{ fieldtype: "Float", fieldname: "qty", label: t("trade.qty"), reqd: 1, default: 1,
 						precision: 3, formatter: value => p.number(value), onchange: () => (adjust ? lock_price(line) : null) },
-					{ fieldtype: "Data", fieldname: "unit", label: t("trade.unit"),
+					{ ...p.trade.unit_field(true), fieldname: "unit", label: t("trade.unit"),
 						onchange: () => (adjust && line.ready ? void default_cost(line) : null) },
 					{ fieldtype: "Currency", fieldname: price, options: "currency",
 						label: t(cost ? "trade.cost" : "trade.price"),
@@ -749,6 +752,7 @@
 				void priced(line, () => line.form.set_values({ qty: 1, currency: "THB", ...values,
 					warehouse: transfer ? head_warehouse() : (values.warehouse || p.place.next(previous, head_warehouse())) })).then(() => {
 					line.ready = true;
+					void p.trade.bind_units(line.form);
 					if (adjust) lock_price(line);
 					// 只有**最后那一条**默认展开：铺一叠草稿行时不会一串全开着（前面几条在
 					// `add` 开头就收起来了；这里判"还是不是最后一条"，避免异步回来时又展开）。
@@ -784,6 +788,42 @@
 			try { await callback(); }
 			finally { dialog.pearnly_busy = false; dialog.$wrapper.find("button").prop("disabled", false); }
 		},
+	};
+	// 明细「单位」格（12-22）：原生 Autocomplete——选了物料就只能选它自己的单位（`selection.api_units`，同服务端 `resolve_factor` 认的），
+	// 没选物料的行没有选项、照旧手打。已存 / 识别带来的单位不在里面时留着显示（清掉会被当成基本单位、数量就错了），提交照旧由服务端拒。
+	// `active` 给了且为假（采购 / 销售只记账的行）：不限。
+	// 换物料时先清空旧选项再写新单位：控件按手上的选项核，旧选项会把新物料的单位当成不认得的清掉。
+	p.trade.unit_field = editable => editable ? {fieldtype: "Autocomplete", max_items: 50} : {fieldtype: "Data"};
+	// 同一次选物料会连着要几回，几秒内用同一份；不留更久——人去物料页加了单位回来要看得到。
+	const UNITS_KEPT_MS = 5000;
+	const product_units = new Map();
+	const units_of = product => {
+		const kept = product_units.get(product);
+		if (kept && Date.now() - kept.at < UNITS_KEPT_MS) return kept.units;
+		const units = p.call("pearnly_erp_portal.masters.selection.api_units", {product});
+		product_units.set(product, {at: Date.now(), units});
+		units.catch(() => product_units.delete(product));
+		return units;
+	};
+	p.trade.bind_units = async (form, {active} = {}) => {
+		const control = form.fields_dict.unit;
+		const product = form.get_value("product");
+		const limited = Boolean(product) && (!active || active());
+		const own = control.pearnly_units = (control.pearnly_units || 0) + 1;
+		control.set_data([]);
+		// 必填跟着「有没有选项」走：打了没有的单位会被控件清空，空着提交服务端按基本单位算、数量就错了
+		const required = value => {if (Number(control.df.reqd || 0) !== value) form.set_df_property("unit", "reqd", value);};
+		if (!limited) return required(0);
+		let units = [];
+		try { units = await units_of(product); } catch (error) { globalThis.pearnlyCaught?.(error, "line-units"); }  // 取不到：照旧手打，提交时服务端核
+		if (own !== control.pearnly_units || !control.$wrapper[0].isConnected) return;
+		// 存着空单位的行：显示基本单位（服务端就是按它算的），不触发「改过」
+		if (units.length && !control.get_value()) control.set_input(units[0]);
+		const kept = control.get_value();
+		control.set_data([...new Set([...units, ...(units.length && kept ? [kept] : [])])]);
+		// 单位是主档数据，照原样显示（`set_data` 会拿界面词典翻选项的字）
+		for (const row of control.get_data()) row.label = row.value;
+		required(units.length ? 1 : 0);
 	};
 	// 识别读不懂的数（服务端给的是 null，`recognition.background.web_numbers`）：那一格空着、设成原生必填，不填提交不了，
 	// 不让数字控件显示成 0 被不知不觉提交（主会话 11-19）。只看给了 null 的这几格，别的照旧。
