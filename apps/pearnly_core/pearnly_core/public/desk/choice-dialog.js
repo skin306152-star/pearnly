@@ -34,27 +34,29 @@
 		return out;
 	};
 
-	/** 这一题等哪一题（``when``：另一题答成这个值才问，服务端 `choices._expense_only`；费用科目等物料题答「记费用」，12-22）：
-	 *  那一题在同一个弹窗里的位置，不等、或那一题不在这里时 -1。 */
-	const waits_for = (needed, item) => (item.when
-		? needed.findIndex(other => other.kind === item.when.kind && other.subject === item.when.subject) : -1);
+	/** 这一题等哪几题（``when``，服务端 `choices._expense_only` / `_after_items`；费用科目等物料题，12-22）：它们在同一个弹窗里的位置，
+	 *  不等、或都不在这里时空。等几题的（``subjects``）都答完才算，有 ``value`` 的还要有一题答成它。 */
+	const waits_for = (needed, item) => (!item.when ? [] : needed.flatMap((other, at) => (other.kind === item.when.kind
+		&& (item.when.subjects || [item.when.subject]).includes(other.subject) ? [at] : [])));
 
 	p.choice_dialog = {
 		/** 挂了条件的题的字段属性（官方 ``depends_on``：没轮到时不出、不必填）；``name``：第几题的字段名。没有条件回空。 */
 		depends: (needed, item, name) => {
-			const at = waits_for(needed, item);
-			if (at < 0) return {};
-			const when = `eval:doc.${name(at)} === ${JSON.stringify(item.when.value)}`;
+			const waits = waits_for(needed, item);
+			if (!waits.length) return {};
+			const chosen = item.when.value ? waits.map(at => `doc.${name(at)} === ${JSON.stringify(item.when.value)}`).join(" || ") : "";
+			const all = waits.length > 1 || !chosen ? waits.map(at => `doc.${name(at)}`).join(" && ") : "";
+			const when = `eval:${all && chosen ? `${all} && (${chosen})` : all || chosen}`;
 			return {reqd: 0, depends_on: when, mandatory_depends_on: when};
 		},
 		/** 这一题这次有没有问到（没有条件的都问到；有条件的看它等的那题答成了没有）。答案只收问到的，没问到的下一轮照问。 */
 		asked: (needed, item, value_at) => {
-			const at = waits_for(needed, item);
-			return at < 0 || value_at(at) === item.when.value;
+			const values = waits_for(needed, item).map(value_at);
+			return !values.length || (values.every(Boolean) && (!item.when.value || values.includes(item.when.value)));
 		},
 		/** 弹窗标题：只有一种描述句时就是它，几种时「这张票有 N 项需要选择」，都没有用 ``fallback``。 */
 		title: (needed, fallback) => {
-			const now = (needed || []).filter(item => waits_for(needed, item) < 0);  // 要等别的题的先不算进项数
+			const now = (needed || []).filter(item => !waits_for(needed, item).length);  // 要等别的题的先不算进项数
 			const found = groups(now);
 			return found.length > 1 ? __("choice.manyTitle", [now.length]) : (found[0]?.title || fallback);
 		},
