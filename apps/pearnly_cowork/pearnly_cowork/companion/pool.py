@@ -80,4 +80,12 @@ def for_user(connection, account_key=None, *, device=''):
     return state(doc.name, account_key, user=frappe.session.user, device=device or None)
 
 
-__all__ = ['for_user', 'state']
+def waiting_for(connection, device) -> str | None:
+    """``device`` 在这条连接的池里：此刻不在线 → 它的名称；在线回空串；不在这条连接的池里回 ``None``。只读。"""
+    peer = (credentials.pool_peers(connection) or {}).get(device)
+    if peer is None:
+        return None
+    return '' if peer.get('online') else str(peer.get('label') or '')
+
+
+__all__ = ['for_user', 'state', 'waiting_for']

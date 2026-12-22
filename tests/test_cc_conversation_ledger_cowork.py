@@ -160,6 +160,22 @@ class OperatorTests(_Ledger):
         self.assertEqual(out["reason"], write_scope.LEDGER_NEEDED)
         self.assertEqual(self.submitted, [])
 
+    def test_the_documents_go_to_the_pinned_computer_and_stop_when_none_of_his_can_write(self):
+        # 12-22：入队时钉在他自己的电脑上；他的电脑没有一台能写这份账套就停下说明，不落到同事的电脑上
+        operator = {"company": "CO-T", "task": "TK1", "index": 1, "doc": "H1"}
+        self.task_ledgers["TK1"] = dict(CHOSEN_T8)
+        vars(self.doc).update(push_connection="EXP1", push_account_set=T9)
+        asked = []
+        with mock.patch.object(tools.destinations, "pin", lambda connection, key, chosen="": asked.append((connection, key, chosen)) or "PC-ME"):
+            tools._push_one("H1", route_device="PC-OLD", operator=operator)
+        self.assertEqual((asked, len(self.submitted)), ([("EXP1", T8, "PC-OLD")], 1))
+        self.submitted.clear()
+        with mock.patch.object(tools.destinations, "pin", lambda connection, key, chosen="": None), \
+                mock.patch.object(tools.push_state, "record_failure", create=True) as noted:
+            out = tools._push_one("H1", operator=operator)
+        self.assertEqual((out["status"], out["reason"], self.submitted), ("failed", "push.no_writer", []))
+        self.assertEqual(noted.call_args.args[:2], ("H1", "push.no_writer"))
+
     def test_an_old_batch_without_a_task_is_checked_by_company_as_before(self):
         vars(self.doc).update(push_connection="EXP1", push_account_set=T9)
         tools._push_one("H1", operator={"company": "CO-T", "index": 1, "doc": "H1"})
@@ -356,6 +372,9 @@ class CrossComputerTests(_Ledger):
         patcher = mock.patch.object(write_scope, "_serving", lambda places, user: self.serving)
         patcher.start()
         self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(write_scope, "_operator_computer", lambda task="": None)  # 这里都是直写
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_either_spelling_of_the_one_book_passes_the_gate(self):
         for connection, key in (("EXP1", UNC), ("EXP2", MAPPED), ("EXP2", MAPPED.upper())):
@@ -412,6 +431,18 @@ class ServingTests(unittest.TestCase):
                 mock.patch.object(write_scope.frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(name=name),
                                   create=True):
             return write_scope._serving([("EXP1", UNC), ("EXP2", MAPPED)], "me@x")
+
+    def test_an_operator_task_is_placed_by_its_own_computer_and_direct_writes_as_before(self):
+        # 12-22：代录按钉哪台电脑挑那一处；他自己没有电脑能写、或不是代录，照旧
+        two = {"places": [("EXP1", UNC), ("EXP2", MAPPED)]}
+        own = [("EXP1", UNC)]
+        pool = types.SimpleNamespace(operating_place=lambda places, user, chosen="": own[0] if chosen == "PC-1" else None)
+        with mock.patch.object(write_scope, "_pool", lambda: pool), \
+                mock.patch.object(write_scope, "_serving", lambda places, user: ("EXP2", MAPPED)), \
+                mock.patch.object(write_scope, "_operator_computer", lambda task="": {"TK1": "PC-1", "TK2": ""}.get(task)):
+            self.assertEqual(write_scope.place(two, task="TK1"), ("EXP1", UNC))
+            self.assertEqual(write_scope.place(two, task="TK2"), ("EXP2", MAPPED))
+            self.assertEqual(write_scope.place(two), ("EXP2", MAPPED))
 
     def test_the_online_computer_of_this_user_wins(self):
         presence = {"EXP1": {"PC1": {"users": {"me@x"}, "online": False}},

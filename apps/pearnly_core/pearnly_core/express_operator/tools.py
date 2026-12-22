@@ -39,7 +39,7 @@ def status(tool_input) -> str:
     for row in docs:
         counts[row["state"]] = counts.get(row["state"], 0) + 1
     out = {"task": view["name"], "company": view["company_title"] or view["company"], "period": view["period"],
-           "status": view["status"], "computer": view["computer"], "counts": counts, "documents": docs}
+           "status": view["status"], "computer": _waits_for(view), "counts": counts, "documents": docs}
     if view["status"] == "preparing":
         out["next"] = NEXT_PREPARING  # 11-08 生产：CC 只说了「准备中、没有单据」，没说要人做什么
         out.update(_preparing(view))
@@ -53,6 +53,19 @@ def status(tool_input) -> str:
         if missing:
             out["no_computer"] = missing
     return json.dumps(out, ensure_ascii=False, default=str)
+
+
+def _waits_for(view) -> str:
+    """任务钉的那台电脑此刻关着时它的名称（给模型说「在等哪台」）；在线、没钉回空串。设备号不给模型。"""
+    from pearnly_core.express_operator import products
+
+    if not view.get("computer") or view.get("status") not in ("queued", "running"):
+        return ""
+    return products.waiting_on(view["company"], tasks._user(), view["computer"])
+
+
+def _controlled(view, action, wanted) -> dict:
+    return {**tasks.push_control(view["name"], action, wanted), "computer": _waits_for(view)}
 
 
 WAITING_SHOWN = 20  # 准备中给模型的待录单最多这么多张（总数另给）
@@ -184,7 +197,7 @@ def control(tool_input) -> str:
         else:
             outside.append(key)
     if not outside:
-        return json.dumps(tasks.push_control(name, action, wanted), ensure_ascii=False, default=str)
+        return json.dumps(_controlled(view, action, wanted), ensure_ascii=False, default=str)
     # 不在这个任务里的单（12-03 拼车：开始前说过不录的票，任务结束后在同一对话说「那张也录」→ 请求无效、让用户找团队）：
     # 不抛错，照实回哪些还在这家这个月的待录清单里（票本身没动），由 CC 说清楚、请用户新开一段代录去录
     still = _still_waiting(view, outside)
@@ -192,7 +205,7 @@ def control(tool_input) -> str:
         tasks.put_back(name, [row["doc_id"] for row in still])  # 开始前说过不录的：拿回，下一份写入计划会列它
     out = {"status": "not_in_task", "not_in_task": outside, "still_waiting": still, "note": NOT_IN_TASK_NOTE}
     if wanted:
-        out.update(tasks.push_control(name, action, wanted))
+        out.update(_controlled(view, action, wanted))
     return json.dumps(out, ensure_ascii=False, default=str)
 
 
@@ -220,7 +233,8 @@ NOT_IN_TASK_NOTE = ("not_in_task lists documents that are not part of this task 
 TOOLS = [
     {"name": "express_operator_status", "modes": ["operator"],
      "label": "Checked the proxy entry task",
-     "description": "Read the Express entry task this conversation belongs to: overall status, the computer doing it, "
+     "description": "Read the Express entry task this conversation belongs to: overall status, computer (the one computer that "
+                    "enters it, named only while it is off and the task waits for it), "
                     "and every document numbered from 1 in task order with its state (queued, saved, not_done, cancelled, "
                     "skipped), the Express document number once saved, and the reason it was not entered (in the user's words; reason_code is for you only). Use it to answer "
                     "questions such as how many were entered today or why document 2 was not entered. task is the id given "

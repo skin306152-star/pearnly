@@ -312,6 +312,65 @@ def stand_ins(doc, account_key, actor, *, peers=None, readable=False):
     return found
 
 
+def _peers(connection) -> dict:
+    """:func:`presence` → ``{设备: route_contracts.Peer}``（定钉哪台要用的几项）。"""
+    return {name: route_contracts.Peer(users=frozenset((peer or {}).get("users") or ()), online=bool((peer or {}).get("online")),
+                                       payload_version=(peer or {}).get("payload_version"), page=(peer or {}).get("page") or "")
+            for name, peer in presence(connection).items()}
+
+
+def _last_used(actor, own) -> str:
+    """``own`` 几台里上次给 ``actor`` 写单的那台；没有回空串。"""
+    found = frappe.get_all("Cowork Push Record", filters={"written_by_device": ["in", own], "entered_by": actor},
+                           pluck="written_by_device", order_by="updated_at desc", limit_page_length=1) if len(own) > 1 else []
+    return str((found or [""])[0] or "")
+
+
+def _origin(actor, peers) -> str:
+    from pearnly_core.assistant import attention
+
+    return route_contracts.origin(actor, attention.last_device(actor), peers)
+
+
+def _registered_elsewhere(doc, actor) -> bool:
+    """``actor`` 在这个工作空间别的连接上登记着电脑（每台电脑各配一条连接时，他的电脑不在这条连接的池里）。"""
+    names = frappe.get_all("Cowork ERP Connection", filters={"workspace": doc.workspace, "name": ["!=", doc.name]}, pluck="name",
+                           limit_page_length=200)
+    return any(route_contracts.registered(actor, _peers(name)) for name in names)
+
+
+def pin(doc, account_key, actor, *, chosen="", version=1):
+    """代录这张单钉哪台电脑（共用 ``route_contracts.pin``，ERP `cc_desktop.jobs.pin` 同一份判定）：``actor`` 自己的电脑（发起的那台 →
+    在线的 → 都关着等他上次录单的那台），要能写这份账套（:func:`writers`）；他登记过电脑（不论在哪条连接上）却没有一台能写回 ``None``；
+    一台都没登记过回空串（照直写在领单时判）。``chosen``：这个任务已经钉过的。只读。"""
+    peers = _peers(doc.name)
+    own = route_contracts.registered(actor, peers)
+    if not own and _registered_elsewhere(doc, actor):
+        return None
+    return route_contracts.pin(actor, writers(doc, account_key), peers, chosen=chosen, version=version,
+                               last=_last_used(actor, own), origin=_origin(actor, peers))
+
+
+def operating_place(places, actor, *, chosen="", version=1):
+    """同一本账套有几处（几台电脑各配一条连接）时代录写进哪一处：把几处的电脑合起来按 :func:`pin` 同一份判定定下那台，回它所在的
+    （连接, 账套键）；他自己没有电脑能写回 ``None``（调用方照旧挑）。只读。"""
+    peers, reach = {}, {}
+    for connection, key in places:
+        here = _peers(connection)  # loop-query: 同一本账套的几处
+        for name in writers(frappe.get_doc("Cowork ERP Connection", connection), key):  # loop-query: 同上
+            if name in here and (name not in reach or here[name].online and not peers[name].online):
+                reach[name] = (connection, key)
+        for name, peer in here.items():
+            if name not in peers or peer.online:
+                peers[name] = peer
+    own = route_contracts.registered(actor, peers)
+    if not own:
+        return None
+    device = route_contracts.pin(actor, reach, peers, chosen=chosen, version=version, last=_last_used(actor, own),
+                                 origin=_origin(actor, peers))
+    return reach.get(device) if device else None
+
+
 def any_reach(connection):
     """池里有没有任何一台电脑报过账套名单（没有时还谈不上「目录里没有这份」）。"""
     return bool(_rows(Q_ANY_REACH, (connection,)))
@@ -1146,6 +1205,6 @@ def seed_legacy(connection, *, device, referenced=None, now, protected=None):
 __all__ = ["ACCOUNT_SET", "FACTS", "FACTS_BYTES_PER_CONNECTION", "FACTS_IDLE", "FACT_KEYS", "NOTES", "OK", "fact_note", "fact_notes", "set_fact_note", "set_fact_notes", "PENDING_IDENTITY", "REACH", "STALE",
            "add_new_masters", "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
            "facts_name", "forget_device", "has_pending", "listing", "local_keys", "local_paths", "mark_stale", "masters",
-           "move_device", "note_written", "owned", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",
+           "move_device", "note_written", "operating_place", "owned", "pin", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",
            "reach_name", "reachers", "reachers_of", "reaches", "reconsider", "registration", "registration_name",
            "registrations_of", "retain", "stand_in_user", "stand_ins", "touch", "union_observation", "writers"]

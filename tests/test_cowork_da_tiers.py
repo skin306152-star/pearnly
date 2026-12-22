@@ -1861,7 +1861,7 @@ class LeaseRecheck(unittest.TestCase):
         self.assertFalse(route_contracts.attended(job._replace(automated=True), peer))
         self.assertFalse(route_contracts.attended(job._replace(route_device="PC-READ"), peer))
         transport = (APP / "companion/transport.py").read_text(encoding="utf-8")
-        self.assertIn("attended = route_contracts.attended(job._replace(automated=automated)", transport)
+        self.assertIn("attended = route_contracts.attended(job._replace(automated=automated", transport)
 
 
 # ── R1 的改值记录（`push/choices.py`，10-18） ──────────────────────────────────

@@ -154,9 +154,11 @@ def uploads(company, period, batches) -> dict:
     return out
 
 
-def waiting_on(company, user) -> str:
+def waiting_on(company, user, computer="") -> str:
     """代录任务排着等电脑时在等的本人电脑名称（共用层 ``products.waiting_on``，与 Cowork 同一钩子）：这家公司的账套里，``user``
-    自己够得到、此刻不在线的电脑（`cc_desktop.jobs.waiting_on`）；没有回空串。"""
+    自己够得到、此刻不在线的电脑（`cc_desktop.jobs.waiting_on`）；没有回空串。``computer``：任务钉的那台（12-22），只看它。"""
+    if computer:
+        return jobs.offline_label(computer) or ""
     from pearnly_core.cc_desktop import books
 
     row = frappe.db.get_value("ERP Company", company, ["tax_id", "branch"], as_dict=True) if company else None
@@ -183,8 +185,9 @@ def computer_state(company, user) -> str:
     keys = [book["key"] for book in books.for_company(row.tax_id, row.branch)] if row else []
     from pearnly_erp_portal.express import push as express_push
 
-    # 能写的电脑 = 本人的、加上能替他写的（领单时判，用户 11-17 定稿，`push.writers_of`）：同事那台在线就不报离线 / 未连接
-    states = {express_push.writers_of(user, company, key)["state"] for key in keys}  # loop-query: 这家公司的几本账套
+    # 他登记过电脑的只看他自己的（代录不落到同事的电脑上，12-22 `jobs.pin`）；没登记过的才算能替他写的（`push.writers_of`，11-17）
+    own = jobs.has_computer(user)
+    states = {(jobs.writers(user, key) if own else express_push.writers_of(user, company, key))["state"] for key in keys}  # loop-query: 这家公司的几本账套
     if not states or "ok" in states:
         return ""
     return getattr(contracts, COMPUTER_REASONS[next(state for state in COMPUTER_ORDER if state in states)])
@@ -1345,7 +1348,8 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         try:
             push.release_operator(doctype, name)
             push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
-            result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company}) or {}
+            result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company,
+                                                        "computer": computer}) or {}
         except Exception as error:
             if not _busy(error):
                 raise
@@ -1361,7 +1365,8 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
             from pearnly_core.express_operator.tasks import WAITING_FOR_CC
 
             status = WAITING_FOR_CC
-        results.append({"doc_id": doc_id, "status": status, "reason": reason})
+        results.append({"doc_id": doc_id, "status": status, "reason": reason,
+                        **({"computer": result["computer"]} if result.get("computer") else {})})
         return results[-1]
 
     for index, doc_id in enumerate(doc_ids, start=1):

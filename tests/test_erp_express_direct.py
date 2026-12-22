@@ -3216,6 +3216,49 @@ class UnmappedWarehouse(PushModule):
         self.assertEqual([state(docs, "READING"), state(docs, "VOID"), state(entries, "STE-1"), state(entries, "STE-2")],
                          [("held", E.READING), ("held", E.WAREHOUSE_UNMAPPED), ("queued", ""), ("held", E.WAREHOUSE_UNMAPPED)])
 
+    def test_an_operator_document_is_pinned_and_belongs_to_the_person_who_started_it(self):
+        """12-22 真机：同一本账套挂两台，代录单落到另一台——入队时钉在发起的那台（共用 `jobs.pin`），归点开始的人；直写不钉、归开单人。"""
+        from unittest import mock
+        docs, queued = fake.STATE.db.table(self.push.PURCHASE), []
+        body = {"ref": "PI-1@x", "number": "PI-1", "items": [], "unmapped_warehouses": []}
+        payload = {"payload_version": 16, "direction": "purchase"}
+
+        def enqueue(**values):
+            queued.append((values["actor"], values["route_device"], values["payload_version"]))
+            return {"job": "J1"}
+
+        pins = []
+        with mock.patch.object(self.push, "document", lambda doctype, name: dict(body)), \
+                mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                mock.patch.object(self.push, "_company", lambda name: COMPANY), \
+                mock.patch.object(self.push.prepare, "prepare", lambda doc, company, ensure: {"payload": dict(payload), "book": {"key": "BK"}}), \
+                mock.patch.object(self.push.jobs, "enqueue", enqueue), \
+                mock.patch.object(self.push.jobs, "of_source", lambda doctype, name: []), \
+                mock.patch.object(self.push.jobs, "pin", lambda actor, key, chosen="", version=1: pins.append(
+                    (actor, key, chosen, version)) or (None if chosen == "NONE" else "D-1"), create=True), \
+                mock.patch.object(self.push.jobs, "waiting_computer", lambda job: "OFFICE-PC"), \
+                mock.patch.object(self.push, "idle_note", lambda actor, company, key: ""), \
+                mock.patch.object(self.push.choices, "operator_form", lambda *a: ""), \
+                mock.patch.object(self.push.choices, "operator_dialogs", lambda *a: {}), \
+                mock.patch.object(self.push, "operator_pay_route", lambda *a: ""), \
+                mock.patch.object(self.push.conversation, "pinned", lambda row, task=None: {"status": "set", "key": "BK"}), \
+                mock.patch.object(frappe.session, "user", "starter@x"), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+            for operator in ({"id": "b1", "index": 1, "total": 1, "computer": "D-0"}, None):
+                docs["PI-1"] = {"name": "PI-1", "creation": "2026-10-25 01:20:00", "status": self.push.ready(self.push.PURCHASE),
+                                "owner": "a@x", "ledger_state": "queued", "ledger_job": None, "ledger_reason": ""}
+                out = self.push.send(self.push.PURCHASE, "PI-1", operator=operator)
+                self.assertEqual(out, {"status": "sent", "computer": "D-1"} if operator else {"status": "sent"})
+                self.assertEqual(docs["PI-1"]["ledger_reason"] or "", E.waiting_computer("OFFICE-PC") if operator else "")
+            # 他自己的电脑没有一台能写这份账套：停下说明，不排件、不落到同事那儿
+            docs["PI-1"].update(ledger_state="queued", ledger_job=None, ledger_reason="")
+            self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1", operator={"id": "b1", "index": 1, "total": 1, "computer": "NONE"}),
+                             {"status": "held", "reason": E.NO_WRITER})
+            self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_job"]), ("held", None))
+        self.assertEqual(pins.pop(), ("starter@x", "BK", "NONE", 16))
+        self.assertEqual(pins, [("starter@x", "BK", "D-0", 16)])
+        self.assertEqual(queued, [("starter@x", "D-1", 16), ("a@x", "", 16)])
+
     def test_operator_documents_stop_the_same_way(self):
         """代录（CC「代录」里交的）同样受「仓库没有 Express 码就停」约束，不排写账件；交单结论回「停下」和原因（主会话 10-27 定）。"""
         from unittest import mock

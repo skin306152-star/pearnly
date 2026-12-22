@@ -3029,6 +3029,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.operator-pinned"
+title = "ERP 代录单只到发起的那台电脑：同一本账套挂两台时另一台与同事的都领不到、没录成重来也不换台；那台关着就排队等、写明在等哪台；从浏览器发起用他自己的电脑、都关着也不让同事替"
+module = "scripts/flows/erp_operator_pinned.py"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py",
+  "apps/pearnly_core/pearnly_core/cc_desktop/wire/route_contracts.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+]
+
+[[flow]]
 id = "erp.writer-at-claim"
 title = "ERP 领单时判写账人（11-17 定稿）：两台电脑同时抢同一件只领到一次、记下替写人；切换前排的旧件不替也不挡新件；本人电脑在线时不替"
 module = "scripts/flows/erp_writer_at_claim.py"
@@ -3122,6 +3140,28 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
   "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
   "apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
+]
+
+[[flow]]
+id = "cowork.operator-pinned"
+title = "Cowork 代录单只到发起的那台电脑：同一本账套挂两台时另一台与同事的都领不到，那台关着就排队等、说明在等哪台；从浏览器发起用他自己的电脑、都关着也不让同事替"
+module = "scripts/flows/cowork_operator_pinned.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/cc_desktop/wire/route_contracts.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/pool.py",
+  "apps/pearnly_cowork/pearnly_cowork/folder_intake/destinations.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/pool.py",
   "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
 ]
 

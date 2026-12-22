@@ -1,0 +1,175 @@
+"""流程用例：Cowork 代录单只到发起的那台电脑（用户 10-16「谁的活谁的电脑做」；12-22 真机：同一本账套挂在两台测试机上，单子落到另一台）。
+
+实验栈里没有真的 CC 桌面版：电脑沿用 `cowork_office_writer.py` 的造法（每台带自己的设备密钥登记、按心跳真实入口报够得到同一本
+FLOWOP）。B 登录两台（one 的 CC 窗口开着他的对话页，two 是他另一台）、同事 A 一台，都在线。B 开一段代录对话，走交单正式入口
+（`express_operator.api.hand_in`）：
+
+1. 一次交两张：推送记录都钉在 one；two、A 那台来领都空手；one 依次领到两张。任务记下 one。
+2. one 关着再交一张（另一段代录对话）：照样钉在 one、排着；two、A 那台领不到；任务状态给出在等的电脑名称；one 一上线就领到。
+3. 从浏览器发起（他最后在用的页面不在任何一台 CC 里）、one 关着：钉在他在线的 two。
+4. 从浏览器发起、他两台都关着：钉在他上次录单的 two、排队等它，同事 A 那台在线也领不到；two 上线就领。
+5. 每台电脑各配一条连接：同事那台在另一条连接上在线、他的都关着，仍写进他那一处。
+
+没有页面步骤、不调模型。cleanup 按连接删掉造的数据、对话、任务与电脑。
+"""
+from __future__ import annotations
+
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cowork_office_writer import A, B, DEVICES, SEED  # noqa: E402
+from cowork_operator_lib import CLEANUP, LABEL  # noqa: E402
+
+TITLE = "Cowork 代录单只到发起的那台电脑：同一本账套挂两台时另一台与同事的都领不到，那台关着就排队等、说明在等哪台；从浏览器发起用他自己的电脑、都关着也不让同事替"
+
+TASKS = f'''
+def drop_tasks():
+    from pearnly_core.assistant import sessions
+    from pearnly_core.express_operator import tasks
+    frappe.set_user({B!r})
+    for name, sid in frappe.get_all(tasks.DOCTYPE, filters={{"owner": {B!r}, "company_title": "Flow Operator Co"}}, fields=["name", "session_id"],
+                                    as_list=True, limit_page_length=50):
+        frappe.db.set_value(tasks.DOCTYPE, name, "status", "stopped")
+        if sid and frappe.db.exists("Pearnly Assistant Session", {{"session_id": sid}}):
+            sessions.delete(sid)
+    frappe.db.commit()
+'''
+
+
+def prepare(lab, manifest):
+    tag = uuid.uuid4().hex[:6].upper()
+    out = lab.python(manifest["site"], CLEANUP + TASKS + "drop_tasks()\n" + SEED + f"""
+from datetime import timedelta
+from pearnly_core.assistant import attention, sessions
+from pearnly_core.express_operator import api, products, tasks
+from pearnly_cowork.companion import receipt_auth, transport
+tokens, held = {{}}, {{}}
+def seen(machine, online):
+    frappe.db.set_value(credentials.DOCTYPE, machine["machine"].credential_id, "last_seen_at",
+                        frappe.utils.now_datetime() - timedelta(hours=0 if online else 1), update_modified=False)
+    frappe.db.commit()
+def take(machine):
+    got = transport.lease(machine["machine"], {{}})
+    frappe.db.commit()
+    held[machine["device"]] = [job.get("log_id") for job in (got.get("jobs") or [])]
+    return [job.get("history_id") for job in (got.get("jobs") or [])]
+def done(machine):
+    for handle in held.pop(machine["device"], []):
+        context = receipt_auth.authenticate(tokens[machine["machine"].credential_id], handle)
+        transport.acknowledge(context, {{"log_id": handle, "result": "success"}})
+        frappe.db.commit()
+def start(*numbers):
+    frappe.set_user({B!r})
+    names = [recognized(number) for number in numbers]
+    made = sessions.create(project=company["id"], period=period, mode="operator")
+    frappe.db.commit()
+    handed = api.hand_in(company["id"], made["task"], names)
+    frappe.db.commit()
+    records = [frappe.db.get_value("Cowork OCR History", name, "last_push_record") for name in names]
+    out = {{"docs": names, "results": handed.get("results"), "task": tasks.read(made["task"])["computer"],
+            "routes": [frappe.db.get_value("Cowork Push Record", record or "", "route_device") for record in records]}}
+    out["waiting"] = products.waiting_on(company["id"], {B!r}, out["task"])
+    frappe.set_user({A!r})
+    return out
+one, two, office = computer([{B!r}]), computer([{B!r}]), computer([{A!r}])
+frappe.db.set_value({DEVICES!r}, one["device"], "page_device", "flow-page-one", update_modified=False)
+frappe.db.commit()
+frappe.cache.set_value(attention.LAST + {B!r}, "flow-page-one", expires_in_sec=600)
+result = {{"devices": {{"one": one["device"], "two": two["device"], "office": office["device"]}}}}
+# 1. 两台都在线：两张都只到 one
+first = start("FLOW-PIN-{tag}-1", "FLOW-PIN-{tag}-2")
+claims = [["two", take(two)], ["office", take(office)], ["one", take(one)]]
+done(one)
+claims += [["two", take(two)], ["office", take(office)], ["one", take(one)]]
+done(one)
+result["both"] = {{**first, "claims": claims}}
+# 2. one 关着：排队等它，不外流；上线就领
+seen(one, False)
+waiting = start("FLOW-PIN-{tag}-3")
+claims = [["two", take(two)], ["office", take(office)]]
+seen(one, True)
+claims.append(["one", take(one)])
+done(one)
+result["off"] = {{**waiting, "claims": claims}}
+# 3. 浏览器发起、one 关着：他在线的 two
+frappe.cache.set_value(attention.LAST + {B!r}, "flow-page-browser", expires_in_sec=600)
+seen(one, False)
+browser = start("FLOW-PIN-{tag}-4")
+result["browser"] = {{**browser, "claims": [["office", take(office)], ["two", take(two)]]}}
+done(two)
+# 4. 两台都关着：不让同事替
+seen(two, False)
+dark = start("FLOW-PIN-{tag}-5")
+claims = [["office", take(office)]]
+seen(two, True)
+claims.append(["two", take(two)])
+result["dark"] = {{**dark, "claims": claims}}
+done(two)
+# 5. 每台电脑各配一条连接：同事那台在另一条连接上在线、他的都关着，也写进他那一处；只看同事那条连接时说没有能写的电脑
+seen(two, False)
+first_conn = conn
+conn = connections.configure(ws, "express", uuid4().hex, {LABEL!r}, conf, users=[{A!r}, {B!r}])
+frappe.db.commit()
+colleague = computer([{A!r}])
+places = [(conn["name"], "flowop"), (first_conn["name"], "flowop")]
+other = frappe.get_doc("Cowork ERP Connection", conn["name"])
+result["places"] = {{"writers": pool.writers(other, "flowop"), "colleague": colleague["device"],
+                    "mine": pool.operating_place(places, {B!r}), "none": pool.operating_place(places, "nobody@cowork.regression"),
+                    "alone": pool.pin(other, "flowop", {B!r}), "phone": pool.pin(other, "flowop", "nobody@cowork.regression"),
+                    "first": first_conn["name"]}}
+frappe.cache.delete_value(attention.LAST + {B!r})
+print(json.dumps(result, default=str))
+""")
+    return {**out, "tag": tag, "cases": []}
+
+
+def steps(params, camera_code=None):
+    return []  # 没有页面：交单与领单在 prepare 里按正式入口走完，verify 判
+
+
+def judge(params, results, camera_code=None):
+    return []
+
+
+def verify(lab, manifest, params, camera_code=None):
+    left = lab.python(manifest["site"], CLEANUP + TASKS + f"""
+drop_tasks()
+cleanup()
+frappe.db.delete({DEVICES!r}, {{"label": {LABEL!r}}})
+frappe.db.commit()
+print(json.dumps({{**leftovers(), "devices": frappe.db.count({DEVICES!r}, {{"label": {LABEL!r}}})}}))
+""")
+    where = params["devices"]
+    both, off, browser = params["both"], params["off"], params["browser"]
+    a, b = both["docs"]
+    return [
+        {"case": "一次交两张：都钉在发起的那台，任务也记着它", "seen": both,
+         "ok": both["routes"] == [where["one"]] * 2 and both["task"] == where["one"] and both["waiting"] == ""},
+        {"case": "另一台、同事那台都领不到，发起的那台依次领到两张", "seen": both["claims"],
+         "ok": both["claims"][:2] == [["two", []], ["office", []]] and both["claims"][3:5] == [["two", []], ["office", []]]
+         and sorted(both["claims"][2][1] + both["claims"][5][1]) == sorted([a, b])},
+        {"case": "发起的那台关着：钉着排队、说明在等哪台，别的电脑领不到，它上线就领到", "seen": off,
+         "ok": off["routes"] == [where["one"]] and off["waiting"] == LABEL
+         and off["claims"] == [["two", []], ["office", []], ["one", off["docs"]]]},
+        {"case": "浏览器发起、那台关着：钉在他在线的另一台，同事的领不到", "seen": browser,
+         "ok": browser["routes"] == [where["two"]] and browser["claims"] == [["office", []], ["two", browser["docs"]]]},
+        {"case": "他两台都关着：钉在他上次录单的那台、说明在等哪台，同事在线也领不到，上线就领", "seen": params["dark"],
+         "ok": params["dark"]["routes"] == [where["two"]] and params["dark"]["waiting"] == LABEL
+         and params["dark"]["claims"] == [["office", []], ["two", params["dark"]["docs"]]]},
+        {"case": "每台电脑各配一条连接：同事的在线、他的都关着，仍写进他那一处；只剩同事那条时说没有能写的，没登记过电脑的才照直写", "seen": params["places"],
+         "ok": params["places"]["writers"] == [params["places"]["colleague"]] and params["places"]["mine"] == [params["places"]["first"], "flowop"]
+         and params["places"]["none"] is None and params["places"]["alone"] is None and params["places"]["phone"] == ""},
+        {"case": "造的连接、公司、锁、电脑都清掉了", "seen": left, "ok": not any((left or {}).values())},
+    ]
+
+
+def cleanup(lab, manifest, params):
+    lab.python(manifest["site"], CLEANUP + TASKS + f"""
+drop_tasks()
+cleanup()
+frappe.db.delete({DEVICES!r}, {{"label": {LABEL!r}}})
+frappe.db.commit()
+print("{{}}")
+""")

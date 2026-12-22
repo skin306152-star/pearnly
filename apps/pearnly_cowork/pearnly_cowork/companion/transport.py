@@ -202,7 +202,9 @@ def _deliver(credential, claim, spelling, uid, job, peer, *, connection=None):
     delivery = delivery_store.create(credential=credential, claim=claim, **({'connection': connection} if connection else {}))
     # 自动推不弹「账套被占用」（第 3 期第 5 条）
     automated = isinstance((claim.get('target') or {}).get('automation'), dict)
-    attended = route_contracts.attended(job._replace(automated=automated), peer)
+    # 代录钉的是执行的那台、不是定时任务（12-22）：电脑前照旧可能有人
+    pinned = spelling is not None and operator_target.is_operator(claim['record'].get('frozen_payload'))
+    attended = route_contracts.attended(job._replace(automated=automated, **({'route_device': ''} if pinned else {})), peer)
     # 推的人在哪段对话里推的（只在他登录过这台电脑时给，CC 桌面版 1.12.23 ⑨：一批没录成的通知点开回到那段对话）；
     # 只是顺带的可选信息：取不到只记日志、照常交单
     try:

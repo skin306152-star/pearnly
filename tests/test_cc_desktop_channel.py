@@ -1134,6 +1134,136 @@ class DeviceRouting(Base):
         self.fresh(job)
         self.assertEqual(self.lease(self.here), [job])     # 等账套是整本账套的事：不换台
 
+    # ── 代录钉一台（用户 10-16「谁的活谁的电脑做」；12-22 真机：同一本账套挂两台，单子落到另一台）──
+
+    def operate(self, name="SD-1", chosen="", actor="staff@x", version=16):
+        """ERP 交代录单那一步：先定钉哪台，再入队（`express.push._send`）。"""
+        key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))
+        pinned = jobs.pin(actor, key, chosen=chosen, version=version)
+        job = jobs.enqueue(source_doctype="ERP Sales Document", source_name=name, request_key="erp-op:" + name, actor=actor,
+                           book_key=key, payload={"entry_mode": "operator", "operator": {}, "account_set": "X",
+                                                  "payload_version": version}, payload_version=version, label=name,
+                           route_device=pinned)["job"]
+        return job, pinned
+
+    def newest(self, version=30):
+        for context in (self.here, self.mine, self.colleague):
+            frappe.db.set_value(documents.DEVICE, context.device, "max_payload_version", version)
+
+    def test_an_operator_batch_goes_only_to_the_computer_it_was_started_on(self):
+        self.newest()
+        self.stand_in()
+        first, pinned = self.operate()
+        second, again = self.operate("SD-2")
+        self.assertEqual((pinned, again), (self.here.device,) * 2)
+        for job in (first, second):
+            self.fresh(job, seconds_ago=route_contracts.PREFER_SECONDS + 600)  # 让 15 秒早过了：照样只归这台
+        for other in (self.mine, self.colleague):
+            self.assertEqual(self.lease(other), [])
+        self.assertEqual(self.lease(self.here), [first])
+        # 没录成退回排队：仍归这台，不换台重录
+        self.ack(self.here, first, result="failed", express_docnum=None, error="boom")
+        self.fresh(first, seconds_ago=600)
+        self.assertEqual(self.lease(self.mine), [])
+        self.assertEqual(self.lease(self.here), [first])
+        self.ack(self.here, first)
+        self.assertEqual(self.lease(self.mine), [])
+        self.assertEqual(self.lease(self.here), [second])
+
+    def test_an_operator_job_waits_for_its_computer_while_it_is_off(self):
+        self.newest()
+        self.stand_in()
+        job, _pinned = self.operate()
+        self.offline(self.here)
+        self.fresh(job, seconds_ago=3600)
+        for other in (self.mine, self.colleague):
+            self.assertEqual(self.lease(other), [])
+        self.assertEqual(jobs.waiting_computer(job), "OFFICE-PC")      # 单据页「等待电脑 · 名称」
+        self.assertEqual(jobs.offline_label(self.here.device), "OFFICE-PC")
+        self.assertIsNone(jobs.offline_label(self.mine.device))
+        # 转人工后再排一次（人处理好了）：还是那台
+        frappe.db.set_value(documents.DEVICE, self.here.device, "last_seen_at", devices.now())
+        self.assertEqual(self.lease(self.here), [job])
+        for _ in range(3):
+            self.ack(self.here, job, result="failed", express_docnum=None, error="boom")
+            self.lease(self.here)
+        self.assertEqual(fake.STATE.db.table(documents.JOB)[job]["status"], "manual")
+        jobs.retry(job)
+        self.assertEqual(self.lease(self.mine), [])
+        self.assertEqual(self.lease(self.here), [job])
+
+    def test_started_in_a_browser_it_follows_the_direct_rule_and_a_task_keeps_its_computer(self):
+        self.newest()
+        self.at("page-browser")
+        self.offline(self.here)
+        _job, pinned = self.operate()
+        self.assertEqual(pinned, self.mine.device)                      # 他自己在线的那台
+        self.assertEqual(self.operate("SD-2", chosen=self.here.device)[1], self.here.device)  # 任务已钉过的：关着也不换
+        # 都关着（主会话 12-22）：仍钉他自己的、等它上线，同事在线也不替；几台里取上次给他录单的那台
+        self.stand_in()
+        self.offline(self.mine)
+        for last in (self.mine, self.here):
+            table = fake.STATE.db.table(documents.JOB)
+            table["prev"] = {"name": "prev", "status": "success", "actor": "staff@x", "last_device": last.device, "modified": "2099-01-01"}
+            waiting, pinned = self.operate("SD-" + last.device)
+            self.assertEqual(pinned, last.device)
+            self.assertEqual(self.lease(self.colleague), [])
+            self.assertEqual(jobs.waiting_computer(waiting), "OFFICE-PC")
+
+    def test_a_member_with_no_computer_follows_the_direct_rule_and_one_whose_computers_cannot_write_is_told(self):
+        self.newest()
+        self.stand_in()
+        self.assertFalse(jobs.has_computer("boss@x"))                   # 只用手机的成员
+        job, pinned = self.operate(actor="boss@x")
+        self.assertEqual(pinned, "")
+        self.fresh(job, seconds_ago=60)
+        self.assertEqual(self.lease(self.colleague), [job])             # 照直写：能替他写的电脑写
+        self.ack(self.colleague, job)
+        self.assertTrue(jobs.has_computer("staff@x"))
+        for context in (self.here, self.mine):
+            books.replace(context.device, [], devices.now())
+        self.assertIsNone(jobs.pin("staff@x", contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))))
+
+    def test_a_computer_that_cannot_write_the_book_or_the_version_is_not_pinned(self):
+        self.newest()
+        books.replace(self.here.device, [], devices.now())
+        self.assertEqual(self.operate()[1], self.mine.device)
+        self.report(self.here)
+        frappe.db.set_value(documents.DEVICE, self.here.device, "max_payload_version", 4)  # 旧版不会代录
+        self.assertEqual(self.operate("SD-2")[1], self.mine.device)
+
+    def test_someone_at_the_pinned_computer_is_still_asked_about_a_busy_book(self):
+        self.newest()
+        self.operate()
+        [job] = jobs.lease(self.here, {"max": 1, "agent_id": "c", "index_pending": []})["jobs"]
+        self.assertTrue(job["attended"])                                # 不是定时任务：电脑前可能有人
+
+    def test_disconnecting_the_pinned_computer_hands_its_waiting_documents_back_to_the_person_not_to_a_colleague(self):
+        self.newest()
+        self.stand_in()
+        waiting, _p = self.operate()
+        unknown, _p = self.operate("SD-2")
+        fake.STATE.db.table(documents.JOB)[unknown]["reason"] = jobs.LOST  # 可能已写进账套：只认原来那台
+        devices.leave(self.here)
+        table = fake.STATE.db.table(documents.JOB)
+        self.assertEqual((table[waiting]["status"], table[waiting]["reason"]), ("manual", jobs.NO_WRITER))
+        self.assertEqual((table[unknown]["status"], table[unknown]["route_device"]), ("queued", self.here.device))
+        self.offline(self.mine)
+        for other in (self.mine, self.colleague):
+            self.assertEqual(self.lease(other), [])
+        # 再交：钉他自己的另一台，关着也不给同事
+        again, pinned = self.operate("SD-3", chosen=self.here.device)
+        self.assertEqual(pinned, self.mine.device)
+        self.assertEqual(self.lease(self.colleague), [])
+        # 他名下的都断开了：不算登记着电脑，同只用手机的成员
+        devices.leave(self.mine)
+        self.assertFalse(jobs.has_computer("staff@x"))
+        self.assertEqual(self.operate("SD-4")[1], "")
+
+    def test_a_direct_job_is_still_not_pinned(self):
+        job = self.enqueue()["job"]
+        self.assertFalse(fake.STATE.db.table(documents.JOB)[job]["route_device"])
+
     def test_a_colleague_stands_in_only_when_none_of_his_computers_is_online(self):
         self.stand_in()
         job = self.enqueue()["job"]
