@@ -17,10 +17,10 @@ class ControlFloat {
   format_for_input(value) { return value == null ? '' : Number(value).toFixed(this.df.precision || 3); }
 }
 
-function load() {
+function load(product = 'erp') {
   const context = {
     frappe: {
-      provide() {}, pearnly: {}, boot: {}, re_route: {}, model: {},
+      provide() {}, pearnly: {}, boot: { pearnly_product: product }, re_route: {}, model: {},
       // 共享层会替换 `frappe.ui.Sidebar`（`class ProductSidebar extends NativeSidebar`），
       // 假环境里要给出一个，否则整支脚本在加载时就抛错（2026-09-23 之前就是这么红的）。
       ui: { Sidebar: class {}, form: { ControlFloat } }, breadcrumbs: { set_custom_breadcrumbs() {} },
@@ -42,6 +42,7 @@ const kinds = (fields) => [...fields].map(field =>
       : (field.fieldname || field.fieldtype));
 
 (async () => {
+  const native = ControlFloat.prototype.format_for_input;
   const p = load();
 
   // 0) 数量不带多余的 0（用户 12-22：卡片显示 3，编辑格也显示 3）：文本格、表格内的格子；金额与不在表格里的控件不动。
@@ -53,6 +54,8 @@ const kinds = (fields) => [...fields].map(field =>
   assert.equal(new ControlFloat({ fieldtype: 'Currency', precision: 2 }, { grid: {} }).format_for_input(3), '3.00');
   assert.equal(new ControlFloat(float).format_for_input(3), '3.000000');
   assert.equal(p.tidy_number(new ControlFloat(float)).format_for_input(0.125), '0.125');
+  delete ControlFloat.prototype.pearnly_grid_tidy; ControlFloat.prototype.format_for_input = native; load('dms');
+  assert.equal(new ControlFloat(float, { grid: {} }).format_for_input(3), '3.000000');  // DMS 不动
   console.log('PASS quantities read without trailing zeros in text cells and grid cells, amounts keep two decimals');
 
   // 1) 四个字段 + 整行控件：字段两栏（每栏两个），整行控件另起一节。
