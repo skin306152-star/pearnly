@@ -37,6 +37,7 @@ from frappe import _
 
 from pearnly_core.assistant import guided
 from pearnly_core.express_rules.push import new_item_negallow
+from pearnly_core.line_ui import more as line_more
 from pearnly_core.write_precheck import api as precheck_api
 from pearnly_core.write_precheck import contracts as card_contracts
 from pearnly_core.write_precheck import guide
@@ -968,7 +969,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     if now.get("all_ids") and not operator and not st.get("opened"):
         more = sum(len(item.get("doc_ids") or ()) for item in _after(doc, st, now["all_ids"]))
         if more:
-            out["later"] = {"count": more, "text": _("line.queue.more").format(more)}   # 这张办完接着开的：「还有 N 张」
+            out["later"] = {"count": more, "text": line_more.text(more)}   # 这张办完接着开的：「还有 N 张」
     if now["stage"] == FILES:
         if now.get("uploads"):
             # 交过的都没识别成：每份的原因照旧列在卡上（页面识别那一行），下面接着交文件

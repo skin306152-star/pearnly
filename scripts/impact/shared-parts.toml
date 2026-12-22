@@ -243,7 +243,7 @@ paths = ["apps/pearnly_core/pearnly_core/line_ui/more.py"]
 markers = ["pearnly_core.line_ui import more", "line_ui.more"]
 search = ["apps/**/*.py"]
 entries = ["erp.line.item-questions", "erp.line.precheck-questions", "cowork.line.item-questions", "cowork.line.precheck-questions"]
-not_entries = { "apps/pearnly_core/pearnly_core/line_ui/outbox.py" = "待取箱【查看结果】按页放出用同一个装页函数（共用件 line-outbox），入口见 line-outbox 的 entries" }
+not_entries = { "apps/pearnly_core/pearnly_core/line_ui/outbox.py" = "待取箱【查看结果】按页放出用同一个装页函数（共用件 line-outbox），入口见 line-outbox 的 entries", "apps/pearnly_core/pearnly_core/assistant/guide/documents.py" = "CC 引导卡只取「还有 N 张」那一句（text），不翻页；引导卡的入口见引导 documents 源那个共用件" }
 
 [[part]]
 id = "line-outbox"

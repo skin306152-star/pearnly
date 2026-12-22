@@ -24,9 +24,15 @@ def quick_reply(data) -> dict:
     return {"items": [{"type": "action", "action": {"type": "postback", "label": label, "displayText": label, "data": data}}]}
 
 
+def text(count) -> str:
+    """「还有 N 张」：排着、随后接着办的单据张数。LINE 翻页与 CC 引导卡（一张卡办不下、办完接着开的）都用这一句；
+    列不下、不再接着出的是另一句「另有 N 项」（:func:`pearnly_core.line_ui.labels.more`）。"""
+    return _("{0} more documents").format(count)
+
+
 def message(count, data) -> dict:
     """「还有 N 张」+ 快捷回复【继续】（``data``：产品自己的 postback 数据，带剩余张数）。"""
-    return {"type": "text", "text": _("{0} more documents").format(count), "quickReply": quick_reply(data)}
+    return {"type": "text", "text": text(count), "quickReply": quick_reply(data)}
 
 
 def fill(messages, start_next, asking, left, more_data, carry=None):
@@ -58,4 +64,4 @@ def fill(messages, start_next, asking, left, more_data, carry=None):
     return messages, carry
 
 
-__all__ = ["LIMIT", "fill", "message", "quick_reply"]
+__all__ = ["LIMIT", "fill", "message", "quick_reply", "text"]
