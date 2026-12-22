@@ -367,6 +367,12 @@ _M = {
         "Entered 1 invoice ({inv}).",
         "請求書を 1 件入力しました（{inv}）。",
     ),
+    "log_address_cut": (
+        "{code} 的地址超出 Express 栏位长度，未写入：{rest}",
+        "ที่อยู่ของ {code} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {rest}",
+        "Address of {code} exceeds the Express fields. Not entered: {rest}",
+        "{code} の住所が Express の欄に収まりません。未入力：{rest}",
+    ),
     # 没写进 Express：哪种单 + 原因（原因取两产品同一句，write_reasons.py）；没有对应说法的码不写原因，原文在 companion.log
     "log_doc_failed": (
         "{doc}未写入 Express：{reason}",

@@ -1270,6 +1270,8 @@ class Recorder:
         self._adds: Dict[Tuple[str, int], int] = {}
         self._latest: Dict[Tuple[str, int], int] = {}
         self._once: Dict[tuple, object] = {}
+        # 算清单时就知道的、写成后要在回执里说明的（例：新建对方的地址放不下）：:func:`commit` 写成后并进 ``Applied.notes``
+        self.notes: Dict[str, object] = {}
 
     def once(self, key: tuple, read: Callable[[], object]) -> object:
         """这次写入里只读一次的盘上内容（例：发新码要看的全部已用码）。本次待追加的不在内，调用方每次另加 :meth:`pending`；
@@ -1749,6 +1751,7 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     finally:
         _verifying.reset(token)
     applied.close()
+    applied.notes.update(rec.notes)
     # 以下都在写成、丢掉撤销日志之后：出任何错只记日志，不能让已写成的单被报成失败、重派再写一张（code review 1204 第 9 条）
     try:
         # 这次真正追加的主档行（供应商 / 客户 / 物料）随写成回执报回服务端目录（``new_masters``，写账线套着记录时才记，12-05）
