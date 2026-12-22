@@ -341,15 +341,17 @@ def continue_colleagues(names, account_set):
     from pearnly_cowork.companies import pending
     from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
 
-    rows = frappe.get_all(HISTORY, filters={"name": ["in", list(names)[:GROUP_MAX]], "guide_rejected": 0,
-                                            "last_push_status": ["not in", list(pending.SETTLED)]},
-                          fields=GROUP_FIELDS, limit_page_length=GROUP_MAX)
-    for row in rows:
-        if not (row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or pending.book_many(row)) or not scope.allowed("intake", row.owner):
+    for name in list(names)[:GROUP_MAX]:
+        # 排队期间这张可能已被推走、删掉：逐张加锁读此刻的样子再判
+        row = frappe.db.get_value(HISTORY, name, [*GROUP_FIELDS, "guide_rejected"], as_dict=True, for_update=True)  # loop-query: 一组几张
+        ready = bool(row) and scope.allowed("intake", row.owner)  # loop-query: 一组几张，各自的所有者
+        if (not ready or row.guide_rejected or row.last_push_status in pending.SETTLED
+                or not (row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or pending.book_many(row))):
+            frappe.db.commit()  # 放开这一行的锁
             continue
         try:
             with pending._as(row.owner):
-                _continue_one(row, account_set)
+                _continue_one(row, account_set)  # loop-query: 一组几张，逐张判
             frappe.db.commit()
         except Exception:  # noqa: BLE001 — 一张出意外只记日志、照旧停着，不挡别的
             frappe.db.rollback()
