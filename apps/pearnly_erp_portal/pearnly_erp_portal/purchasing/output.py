@@ -43,7 +43,7 @@ def _columns(doctype):
         if field.fieldtype not in ("Section Break", "Column Break", "Tab Break", "HTML", "Button", "Table")
         and not field.get("is_virtual")
         and field.fieldname not in ("request_id", "request_hash", "dedupe_key", "dedupe_ref", "calculation_version",
-                                    "ledger_target")]]
+                                    "ledger_target", "department_cleared")]]
 
 
 def _value(value):

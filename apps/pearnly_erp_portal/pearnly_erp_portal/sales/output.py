@@ -39,7 +39,7 @@ def _columns(doctype):
         # 不落库的虚字段（`is_virtual`，如列表「Express 状态」筛选用的 `ledger_word`）没有存的值、表头与真实状态列重名，不进导出
         if field.fieldtype not in ("Section Break", "Column Break", "Tab Break", "HTML", "Button", "Table")
         and not field.get("is_virtual")
-        and field.fieldname not in ("request_id", "request_hash", "ledger_target")]]
+        and field.fieldname not in ("request_id", "request_hash", "ledger_target", "department_cleared")]]
 
 
 def _value(value):

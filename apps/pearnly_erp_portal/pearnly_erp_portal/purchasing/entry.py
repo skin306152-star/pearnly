@@ -305,7 +305,7 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     doc.update({key: payload.get(key) for key in HEAD_FIELDS})
     doc.company = company
     doc.update(place)
-    doc.department = department
+    doc.update(department)
     doc.update({"doc_kind": kind, "doc_date": day, "supplier": supplier, "supplier_name": supplier_name,
         "currency": payload.get("currency") or "THB", "fx_rate": rate,
         "system_no": doc.get("system_no") or numbering.allocate(direction="purchase", on=day,

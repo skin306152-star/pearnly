@@ -118,7 +118,7 @@
 			...(doc.name ? {} : {payment_method: "cash", payment_date: frappe.datetime.get_today()}), header_discount: 0,
 			source: "web", ...Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "lines")), is_paid: paid,
 			// 部门：已存的单照单上的，新单预填建议值
-			department: doc.department || (doc.name || !editable ? "" : place.department),
+			department: doc.department ?? (doc.name || !editable ? "" : place.department),
 			stock_posted_at: p.datetime_text(doc.stock_posted_at)});
 		await state.party_choice.show();
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）

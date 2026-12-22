@@ -10,7 +10,7 @@
 （``department_books``，这类单的几本簿都一样才给）。没报的（旧版、没接 Express 的公司）没有建议。表单打开时预填的也是它
 （`warehouses.api_prefill`），看得见、可以改。
 
-写进账本带什么见 :func:`wire`：选了的带账本部门码；预填过、人清空的明确不记；从来没有建议又空着的不带，照旧交给单据簿默认。
+写进账本带什么见 :func:`wire`：选了的带账本部门码；有建议、人清空的明确不记；没有建议又空着的不带，照旧交给单据簿默认。
 
 调拨单不带部门：CC 桌面版写调拨还不带这一栏，单据上不显示、不存（主会话 12-22 定）。
 """
@@ -30,11 +30,6 @@ NOT_GIVEN = object()  # 载荷里没有这一栏（与人清空的空串分开�
 def kind_of(direction) -> str:
     """出入库单的方向 → 部门用的单据种类；调拨回空串（不带部门）。"""
     return {"in": STOCK_IN, "out": STOCK_OUT, "adjust": STOCK_ADJUST}.get(str(direction or ""), "")
-
-
-def company_of(entry):
-    """出入库单的公司 = 单头仓库的公司。"""
-    return frappe.db.get_value("ERP Warehouse", entry.warehouse, "company") if entry.get("warehouse") else None
 
 
 def used(company) -> bool:
@@ -88,23 +83,27 @@ def offered(company, kind, day=None, warehouse=None):
     return _by_code(company, next(iter(defaults))) if len(defaults) == 1 else None
 
 
-def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None):
-    """存单时单头写哪个部门（档名或 None）。``value``：载荷里的值，没有这一栏给 :data:`NOT_GIVEN`；``keep``：单上原来的。"""
+def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None) -> dict:
+    """存单时单头写的两栏 ``{"department", "department_cleared"}``。``value``：载荷里的值，没有这一栏给 :data:`NOT_GIVEN`；``keep``：单上
+    原来的。``department_cleared``：存单这一刻有建议、人却交了空的——明确不记，写账时不再取账本默认（:func:`wire`）。只在存单时定：
+    账套资料可能单据存下之后才读到，那时才有的建议不算人清空过。"""
     if kind not in PREFIXES:
-        return None
+        return {"department": None, "department_cleared": 0}
     if value is NOT_GIVEN:
-        return keep or offered(company, kind, day, warehouse)
-    return choose(company, value, keep)
+        return {"department": keep or offered(company, kind, day, warehouse), "department_cleared": 0}
+    department = choose(company, value, keep)
+    cleared = not department and bool(offered(company, kind, day, warehouse))
+    return {"department": department, "department_cleared": int(cleared)}
 
 
-def wire(company, department, kind, day=None, warehouse=None):
-    """写账规则要的部门（`express_rules.push.choices.resolve` 的 ``fixed["department"]``）：账本部门码；人清空了预填的 → 「不记部门」；
-    空着又没有建议、或挂的部门账本里没有 → 空串（不带，照旧由账本自己的默认定）。"""
+def wire(doc):
+    """写账规则要的部门（`express_rules.push.choices.resolve` 的 ``fixed["department"]``）：账本部门码；人清空了建议的 → 「不记部门」；
+    只是空着、或挂的部门账本里没有 → 空串（不带，照旧由账本自己的默认定）。"""
     from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
 
-    if department:
-        return ledger_code(department)
-    return DEPARTMENT_NONE if offered(company, kind, day, warehouse) else ""
+    if doc.get("department"):
+        return ledger_code(doc.get("department"))
+    return DEPARTMENT_NONE if doc.get("department_cleared") else ""
 
 
 def ledger_code(department) -> str:

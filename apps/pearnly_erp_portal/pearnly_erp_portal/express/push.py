@@ -410,8 +410,7 @@ def _document(doctype, name) -> dict:
                               doc_date=str(doc.doc_date), number=number,
                               company=company, party=_party(doctype, doc), paid=paid, has_vat=bool(doc.has_vat),
                               total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency,
-                              department=document_department.wire(doc.company, doc.get("department"), DIRECTIONS[doctype],
-                                                                  day=doc.doc_date, warehouse=doc.get("warehouse")))
+                              department=document_department.wire(doc))
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in lines if line["stock"] and line["warehouse"]})
     if missing:
         body["unmapped_warehouses"] = missing

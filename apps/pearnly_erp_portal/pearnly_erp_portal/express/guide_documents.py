@@ -83,7 +83,8 @@ def _ids(doc_ids) -> list:
 
 # 一次取回的列：判据 + 复核票面与合计（`intake.build_payload` 读的那几列）+ 提交前的付款 / 行
 RECORD_FIELDS = ["name", "source", "sent_by", "company", "direction", "status", "purchase", "sales_document", "modified",
-                 "result", "line_choices", "is_paid", "payment_method", "warehouse", "item_kind", "party", "source_file_name"]
+                 "result", "line_choices", "is_paid", "payment_method", "warehouse", "item_kind", "party", "source_file_name",
+                 "amends"]
 
 
 def _records(ctx, doc_ids) -> dict:

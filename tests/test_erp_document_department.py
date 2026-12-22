@@ -115,7 +115,7 @@ class DocumentDepartment(unittest.TestCase):
                      "facts": {"department_books": books, **({"department_usage": usage} if usage else {})}}
 
     def test_a_given_department_must_be_an_active_one_of_the_same_company(self):
-        settle = self.m.settle
+        settle = lambda *a, **k: self.m.settle(*a, **k)["department"]  # noqa: E731
         self.assertEqual(settle("A", "purchase", "D1"), "D1")
         self.assertEqual(settle("A", "purchase", "02"), "D2", "部门编号也认")
         for bad in ("D9", "09", "D3", "没有的"):
@@ -125,15 +125,15 @@ class DocumentDepartment(unittest.TestCase):
 
     def test_blank_means_none_and_a_missing_field_takes_the_offer(self):
         self.defaults(RR="01", HP="01")
-        self.assertIsNone(self.m.settle("A", "purchase", ""))
-        self.assertIsNone(self.m.settle("A", "purchase", None))
-        self.assertEqual(self.m.settle("A", "purchase"), "D1")
-        self.assertEqual(self.m.settle("A", "purchase", keep="D2"), "D2")
+        self.assertIsNone(self.m.settle("A", "purchase", "")["department"])
+        self.assertIsNone(self.m.settle("A", "purchase", None)["department"])
+        self.assertEqual(self.m.settle("A", "purchase")["department"], "D1")
+        self.assertEqual(self.m.settle("A", "purchase", keep="D2")["department"], "D2")
 
     def test_transfers_never_carry_a_department(self):
         self.defaults(RL="01")
         self.assertEqual(self.m.kind_of("transfer"), "")
-        self.assertIsNone(self.m.settle("A", self.m.kind_of("transfer"), "D1"))
+        self.assertIsNone(self.m.settle("A", self.m.kind_of("transfer"), "D1")["department"])
 
     def test_the_offer_comes_from_the_warehouse_then_the_document_type(self):
         self.defaults(RR="01", HP="01", IV="01", HS="02", PI="", OU="01")
@@ -163,12 +163,20 @@ class DocumentDepartment(unittest.TestCase):
 
     def test_what_goes_to_the_ledger(self):
         from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
-        self.assertEqual(self.m.wire("A", "D2", "purchase"), "02")
-        self.assertEqual(self.m.wire("A", "D3", "purchase"), "", "停用的不带")
-        self.assertEqual(self.m.wire("B", "D9", "purchase"), "", "自己建的、账本里没有")
-        self.assertEqual(self.m.wire("A", None, "purchase"), "", "没有建议又空着：照旧由单据簿默认定")
+        wire = lambda **doc: self.m.wire(Row(doc))  # noqa: E731
+        self.assertEqual(wire(department="D2"), "02")
+        self.assertEqual(wire(department="D3"), "", "停用的不带")
+        self.assertEqual(wire(department="D9"), "", "自己建的、账本里没有")
+        self.assertEqual(wire(department=None, department_cleared=1), DEPARTMENT_NONE)
         self.defaults(RR="01", HP="01")
-        self.assertEqual(self.m.wire("A", None, "purchase"), DEPARTMENT_NONE, "预填过、人清空了")
+        self.assertEqual(wire(department=None), "", "存单之后账套资料才读到、那时才有的建议：不算人清空过")
+
+    def test_clearing_counts_only_when_something_was_offered(self):
+        self.assertEqual(self.m.settle("A", "purchase", "")["department_cleared"], 0)
+        self.defaults(RR="01", HP="01")
+        self.assertEqual(self.m.settle("A", "purchase", "")["department_cleared"], 1)
+        self.assertEqual(self.m.settle("A", "purchase", "D1")["department_cleared"], 0)
+        self.assertEqual(self.m.settle("A", "purchase")["department_cleared"], 0)
 
     def test_labels(self):
         self.assertEqual(self.m.label("D1"), "01 · ขาย")

@@ -137,7 +137,7 @@
 			payment_method: "cash", discount_total: 0, rounding: 0, amount_override: 0, source: "web",
 			...Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "lines")), stock_posted_at: p.datetime_text(doc.stock_posted_at),
 			// 部门：已存的单（草稿、修改原单）照单上的，新单预填建议值
-			department: doc.department || (doc.name || !editable ? "" : place.department),
+			department: doc.department ?? (doc.name || !editable ? "" : place.department),
 			outstanding: Number(doc.net_payable || 0) - Number(doc.paid_amount || 0)});
 		await state.party_choice.show();
 		// 改成「费用」时，还没选物料的入库行一并改成只记账
