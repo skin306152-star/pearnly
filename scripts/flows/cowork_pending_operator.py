@@ -110,6 +110,10 @@ def steps(params, camera_code=None):
          "if(!o) return {error:'no cash option'}; o.click(); await new Promise(r=>setTimeout(r,300)); "
          "const n=c.querySelector('[data-slot=\"cc-askq-next\"]'); "
          "return {checked: o.hasAttribute('data-checked'), next: n?.innerText.trim()||'', enabled: !!n && !n.disabled};"},
+        {"name": "没提交就刷新", "js": "setTimeout(()=>location.reload(),0); return true;", "wait_ms": 6000},
+        {"name": "刷新后", "js": WAIT + f"const seen=await until(()=>{card},160); await new Promise(r=>setTimeout(r,1200)); "
+         "const on=qa('[data-slot=\"cc-pending-askq\"] [data-slot=\"cc-askq-option\"]').filter(e=>e.hasAttribute('data-checked')).map(e=>e.querySelector('.cc-askq-label')?.innerText.trim()||''); "
+         f"const n={card}?.querySelector('[data-slot=\"cc-askq-next\"]'); return {{seen, on, enabled: !!n&&!n.disabled}};"},
         {"name": "提交", "js": WAIT + f"const n={card}?.querySelector('[data-slot=\"cc-askq-next\"]'); if(!n) return {{error:'no submit'}}; n.click(); "
          f"const done=await until(()=>{card}?.querySelector('[data-slot=\"cc-ask-answer\"]'),160); await new Promise(r=>setTimeout(r,1500)); "
          f"const c={card}; return {{done, answer: c?.querySelector('[data-slot=\"cc-ask-answer\"]')?.innerText.trim()||'', "
@@ -136,6 +140,8 @@ def judge(params, results, camera_code=None):
          and [o.get("badge") for o in listed.get("options") or []] == [True, False]  # 推荐改独立徽章（用户 11-12 批准，11-13 落地）
          and bool(listed.get("other")) and (listed.get("next") or {}).get("text", "").startswith("提交")},
         {"case": "改选现金（单选换成它），能提交", "seen": picked, "ok": bool(picked.get("checked")) and bool(picked.get("enabled"))},
+        {"case": "选了没提交就刷新：回来现金还选着、能提交（12-22 答了没交的都留着）", "seen": by.get("刷新后"),
+         "ok": (by.get("刷新后") or {}).get("on") == ["现金"] and bool((by.get("刷新后") or {}).get("enabled"))},
         {"case": "提交后卡片收成一行所选（现金），没有报错", "seen": answered,
          "ok": bool(answered.get("done")) and "现金" in (answered.get("answer") or "") and not answered.get("alert")},
     ]
