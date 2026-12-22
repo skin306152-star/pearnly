@@ -54,8 +54,7 @@ STOCK_ROUTES = {"in": "pearnly-stock-in", "out": "pearnly-stock-out", "transfer"
                 "adjust": "pearnly-stock-adjust"}  # 物料调整（岳父 11-06）
 # 写账前置判定的单号前缀（`express.precheck`）：采购、销售同代录；收银日汇总 / 退货单、出入库单、盘点另起
 PRECHECK_PREFIXES = {"P": PURCHASE, "S": SALES, "D": POS_DAY, "T": STOCK, "C": COUNT}
-PENDING_MAX = 500  # 每类单据最多看这么多张（同 Cowork 待处理的粗筛上限）
-LIMIT_MAX = 200
+LIMIT_MAX = 200  # 接口一页最多几张（一次回包别太大）；要后面的带 ``start`` 再取，张数与计数永远按全部算
 # 停下的原因码 → 文案词条（与单据页 `public/desk/transactions.js` 的 EXPRESS_REASONS 同一张表，契约测试比对）
 REASONS = {
     "express.company_tax_missing": "express.reason.taxMissing", "express.account_set_missing": "express.reason.noBook",
@@ -232,7 +231,7 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
     """**账本状态只在这里读**（单据上的通用账本栏 ``ledger_state`` / ``ledger_reason``），回的行统一成同名的键。
 
     - ``attention``（默认）：这几家公司（``companies``）里「写账本没成、要人处理」的单，可以写了的、按 `guard.scope_filters` 看（默认全部），
-      新 → 旧，最多 `PENDING_MAX` 张；出入库只看本人能看的方向；
+      新 → 旧，全部（12-22：原来每类只取最新 500 张，旧的不进列表、计数、早报）；出入库只看本人能看的方向；
     - ``attention=False`` + ``names``：这几张单此刻的账本状态（状态变了时比对进出「待处理」用，不按人筛）。"""
     kind = KINDS[doctype]
     fields = ["name", "status", kind.date, kind.number, "ledger_state", "ledger_reason", "ledger_book", "ledger_book_from",
@@ -264,8 +263,8 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
         if not names:
             return []
         filters = {"name": ["in", list(names)]}
-    rows = frappe.get_all(doctype, filters=filters, fields=fields, order_by="modified desc, name desc",
-                          limit_page_length=PENDING_MAX)
+    rows = frappe.get_all(doctype, filters=filters, fields=fields, order_by="modified desc, name desc",  # bounded: 写账本没成、要人处理的单
+                          limit_page_length=0)
     out = []
     for row in rows:
         if attention and not contracts.needs_person(row.ledger_state, row.ledger_reason):
@@ -366,18 +365,26 @@ def _items(companies, user=None) -> list:
     return [_item(row, no_book) for row in rows]
 
 
-def pending(company=None, limit=None, search=None) -> dict:
-    """要人处理的单（当前用户看得到的），新 → 旧：`{"items": [...], "count": n}`；给了 `company` 只看这家（不在本人可见
-    公司里的回空）。"""
+def listed(companies=None, search=None) -> list:
+    """要人处理的单，全部（当前用户看得到的，新 → 旧）；``companies`` 给了只看这几家（不在本人可见公司里的不算）。"""
+    mine = visible()
+    if companies is not None:
+        mine = [name for name in mine if name in companies]
+    return [item for item in _items(mine) if matches(item, search)]
+
+
+def pending(company=None, limit=None, search=None, start=None) -> dict:
+    """:func:`listed` 的一页：`{"items": [...], "count": 全部几张}`；给了 `company` 只看这家。"""
     try:
         limit = max(1, min(int(limit or LIMIT_MAX), LIMIT_MAX))
     except (TypeError, ValueError):
         limit = LIMIT_MAX
-    companies = visible()
-    if company:
-        companies = [name for name in companies if name == company]
-    items = [item for item in _items(companies) if matches(item, search)]
-    return {"items": items[:limit], "count": len(items)}
+    try:
+        start = max(0, int(start or 0))
+    except (TypeError, ValueError):
+        start = 0
+    items = listed([company] if company else None, search)
+    return {"items": items[start:start + limit], "count": len(items)}
 
 
 def pending_counts() -> dict:
@@ -424,5 +431,5 @@ def _operator_receipt(doctype, name) -> None:
         frappe.log_error(title="ERP operator receipt failed")
 
 
-__all__ = ["KINDS", "PRECHECK_PREFIXES", "REASONS", "STOCK_ROUTES", "counts", "ledger_of", "matches", "needs_person", "notify", "pending", "pending_counts",
+__all__ = ["KINDS", "PRECHECK_PREFIXES", "REASONS", "STOCK_ROUTES", "counts", "ledger_of", "listed", "matches", "needs_person", "notify", "pending", "pending_counts",
            "precheck_id", "reason_code", "reason_label", "stock_shortages"]

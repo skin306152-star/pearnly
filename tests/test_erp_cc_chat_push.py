@@ -510,6 +510,18 @@ class PendingToolTests(unittest.TestCase):
         everything = call(tools.pending_items, all_companies=True)
         self.assertEqual(sorted(row["document"] for row in everything["items"]), ["P:PUR-7", "P:PUR-9"])
 
+    def test_every_pending_document_is_counted_and_can_be_paged_to(self):
+        """12-22 限制整改 H6：原来每类只取最新 500 张，旧的不进列表、计数、早报；CC 一次给 50 张、后面的翻不到。"""
+        for number in range(620):
+            doc(PURCHASE, f"PUR-{number:04d}", reason="choice_needed:account")
+        self.assertEqual(pending.pending("CO-1")["count"], 620)
+        pages = [pending.pending("CO-1", 200, None, start)["items"] for start in (0, 200, 400, 600)]
+        self.assertEqual([len(page) for page in pages], [200, 200, 200, 20])
+        self.assertEqual(len({item["document"] for page in pages for item in page}), 620)
+        first, last = call(tools.pending_items), call(tools.pending_items, offset=600)
+        self.assertEqual((first["count"], len(first["items"]), first["next_offset"]), (620, 50, 50))
+        self.assertEqual((last["count"], len(last["items"]), last["next_offset"]), (620, 20, None))
+
     def test_no_book_names_the_date_and_each_book_period_reading_the_books_once_per_company(self):
         """「没有账套」说出日期与已连接各本的期间（用户 11-14）；两张单同一家公司，账套名单只读一次（不逐行查）。"""
         from unittest import mock

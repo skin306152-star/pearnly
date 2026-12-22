@@ -58,11 +58,11 @@ def choice_forget(company, key):
 
 
 @frappe.whitelist(methods=["GET"])
-def pending(company=None, limit=None, search=None):
+def pending(company=None, limit=None, search=None, start=None):
     from pearnly_erp_portal.express import pending as pending_items
 
     service.require_read()
-    return pending_items.pending(company or None, limit, search)
+    return pending_items.pending(company or None, limit, search, start)
 
 
 @frappe.whitelist(methods=["GET"])
