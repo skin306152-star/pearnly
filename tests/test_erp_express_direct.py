@@ -3317,7 +3317,7 @@ class OperatorStop(PushModule):
 
         def get_value(doctype, name, *args, **kw):
             if doctype == operator.jobs.JOB:
-                return Row(**{"reason": "", "route_device": None, "fence": 0, **rows[name]})
+                return Row(**{"reason": "", **rows[name]})
             return real(doctype, name, *args, **kw)
 
         def cancel(name, reason="cancelled"):
@@ -3365,14 +3365,15 @@ class OperatorStop(PushModule):
         """电脑领走后没了回执、钉回原来那台（排队中、结果不明）：Express 里可能已有，撤了再「继续」会录出第二张；照排着，电脑
         一上线又接着录。转成结果不明、不再派。"""
         key = self.push.OPERATOR_KEY + "b1:PI-1"
-        # 第二种：人点过重试，原因清空了，仍钉在原来那台（`cc_desktop.jobs.retry`）
-        for job in ({"status": "queued", "request_key": key, "reason": self.push.jobs.LOST},
-                    {"status": "queued", "request_key": key, "reason": "", "route_device": "PC-1", "fence": 1}):
+        # 人点过重试的同样（`cc_desktop.jobs.retry` 留着原因）
+        for job in ({"status": "queued", "request_key": key, "reason": self.push.jobs.LOST},):
             out, doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, job)
             self.assertEqual((out, asked, doc["ledger_state"], doc["ledger_job"]), ("settled", ["park J1 [OPERATOR_STOPPED]"], "queued", "J1"))
-        # 钉在读文件夹那台、没领走过的照撤
-        out, _doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, {"status": "queued", "request_key": key, "route_device": "PC-1"})
-        self.assertEqual((out, asked), ("withdrawn", ["J1"]))
+        # 只是钉着一台电脑的照撤，领走过、因 Express 开着退回排队的也一样：没写进去
+        for reason, fence in (("", 0), ("ACCOUNT_BUSY_LOCKED", 1)):
+            out, _doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"},
+                                         {"status": "queued", "request_key": key, "route_device": "PC-1", "reason": reason, "fence": fence})
+            self.assertEqual((out, asked), ("withdrawn", ["J1"]))
         # 还排着的（没点停止）再交一次：还是那一件，不另交
         fake.STATE.db.table(self.push.PURCHASE)["PI-1"].update(ledger_state="queued", ledger_job="J1")
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, **job}), \

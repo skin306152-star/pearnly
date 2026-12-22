@@ -616,6 +616,25 @@ class Queue(Base):
         self.ack(self.office, refused["job"], result="failed", express_docnum=None, error="[FIELD_TOO_LONG] too long")
         self.assertEqual(jobs.find_by_name(refused["job"])["status"], "manual")
 
+    def test_a_retried_job_whose_result_is_unknown_stays_so_until_its_computer_answers(self):
+        """结果不明的点了重试、还没再领走：原来那台的迟到回执照收；再领走、回「没写进去」后就不再是可能已写。只是钉着的不算。"""
+        def lost(name):
+            job = self.enqueue(name=name)["job"]
+            self.lease(self.office)
+            jobs.request_cancel(job, "x")
+            self.lease(self.office)  # 丢了回执：转人工、结果不明
+            jobs.retry(job)
+            return job, fake.STATE.db.table(documents.JOB)[job]
+        job, _row = lost("SD-L1")
+        self.assertEqual(self.ack(self.office, job)["status"], "success")
+        job, row = lost("SD-L2")
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job])
+        self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock",
+                 error="[ACCOUNT_BUSY_LOCKED] the account set is open in Express")
+        row = fake.STATE.db.table(documents.JOB)[job]
+        row["route_device"] = self.office.device  # 代录归发起人那台：没写进去也钉着
+        self.assertEqual((row["status"], jobs.find_by_name(job)["maybe_written"]), ("queued", False))
+
     def test_a_parked_job_is_not_sent_again_by_a_late_receipt_that_nothing_was_written(self):
         """可能已写的件人点了停止（`park_lost`），那台电脑只是断了网、恢复后才报「没写进去」（等账套 / 普通失败）：撤掉，不排回去。"""
         for number, late in enumerate(({"outcome": "waiting_lock", "error": "[ACCOUNT_BUSY_LOCKED] the account set is open in Express"},
@@ -645,7 +664,7 @@ class Queue(Base):
         self.assertTrue(jobs.lost_computer_left(job["job"]))  # 那台电脑断开了：排回去也没有电脑能核
         device["token_digest"] = token
         jobs.retry(job["job"])  # 人核对后要再写：要撤的作罢
-        self.assertTrue(jobs.find_by_name(job["job"])["maybe_written"])  # 原因清空了、仍钉在原来那台：还是可能已写，停止 / 撤回不撤
+        self.assertTrue(jobs.find_by_name(job["job"])["maybe_written"])  # 那台核过之前还是可能已写，停止 / 撤回不撤
         jobs.park_lost(job["job"], "[OPERATOR_STOPPED]")  # 又点了停止：不撤、不再派，仍钉在原来那台
         self.assertEqual(self.changes[-1]["reason"], jobs.LOST)
         self.assertEqual(self.lease(self.office)["jobs"], [])
