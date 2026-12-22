@@ -4718,6 +4718,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.submit-account-after-items"
+title = "Cowork 录入编辑页「提交」：简易税票整单一题的费用科目等全部物料题答完、有一行记费用才出（12-22）"
+module = "scripts/flows/cowork_intake_submit_account_after_items.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.item-then-account"
 title = "Cowork 版 CC 采购引导卡：物料题答「记费用」才出费用科目题，选「新建」不出；题下数量写 3 不写 3.00；作答后到复核（12-22）"
 module = "scripts/flows/cowork_cc_guide_item_then_account.py"
