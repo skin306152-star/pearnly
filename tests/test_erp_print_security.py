@@ -193,6 +193,20 @@ class IssuedLinesPrintTheirPostedCost(unittest.TestCase):
         self.assertEqual(self.costs("in", [line], []), ({}, []))  # 入库没填单价
 
 
+class ConversationPdfKeepsTheLayout(unittest.TestCase):
+    """CC 打印出的 PDF 要套上原生打印页那层 `print-format`：版面样式都写在它下面（12-22：少了它，出来的单没有版式）。"""
+
+    def test_the_html_is_wrapped_like_the_native_print_page(self):
+        from pearnly_erp_portal.printing import pdf
+
+        sent = []
+        with mock.patch("frappe.www.printview.get_html_and_style", lambda *args: {"html": "<p>x</p>", "style": "s{}"}), \
+                mock.patch("frappe.utils.pdf.get_pdf", lambda html: sent.append(html) or b"%PDF"):
+            self.assertEqual(pdf.format_pdf("ERP Stock Entry", "STE-1", "Pearnly Stock Transfer"), b"%PDF")
+        self.assertIn('<div class="print-format"><p>x</p></div>', sent[0])
+        self.assertIn("s{}", sent[0])
+
+
 class CompanyLogoIsOwnedByTheCompany(unittest.TestCase):
     def logo(self, rows, user="u@example.com"):
         from pearnly_erp_portal.masters import company
