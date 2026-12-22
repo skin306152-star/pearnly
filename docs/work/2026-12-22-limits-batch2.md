@@ -15,7 +15,7 @@
 | M36 LINE 按行追问 | 行数太多时整条超过 5000 字，发不出去，卡片也不出 | 装得下几行列几行，末行写「另有 N 项」；逐项选择仍一行一行问到 | `line_ui/labels.py` | `test_core_line_pick` |
 | M37 DMS 相似、同名客户 | 只列 4 位 | 12 位（LINE 按钮上限），更多时末行「另有 N 项」 | `line/cards.py` | `test_dms_candidates_listed` |
 | M39 手机盘点页 | 打开 30 分钟就失效 | 在用就续期，停下 30 分钟才失效；从打开算起最长 12 小时 | `inventory/line_mobile.py` | `test_line_stocktake_ticket` |
-| M10 LINE 收款列发票 | 只取前 50 张，不说还有，打第 51 张的单号也对不上 | 卡片仍列 50 张（LINE 一条最多约 50KB），末行「另有 N 项」；全部未收发票都能打单号勾上，勾上的一定列出来。一笔最多 50 张不动 | `integrations/line_collection.py` | `test_erp_collection_line` |
+| M10 LINE 收款列发票 | 只取前 50 张，不说还有，打第 51 张的单号也对不上 | 卡片仍列 50 张（LINE 一条最多约 50KB），末行「另有 N 项」；全部未收发票都能打单号勾上，勾上的一定列出来。一笔最多 50 张不动，勾第 51 张当场说 | `integrations/line_collection.py` | `test_erp_collection_line` |
 | M28 月结台账、回读差异 | 台账只给前 200 条异常；回读差异只存前 200 行 | 全部给、全部存；页面一组先露几条、「显示更多」（同第一批 H8） | `companies/ledger.py` | `test_cowork_companies`、`test_cowork_readback` |
 | M30 记住现用账套后接着判 | 只从最早 500 张里判 50 张，其余照旧停着 | 人在等的这一次判前 50 张、最多 20 秒，其余交后台判完；CC 会说还有的在后台处理 | `assistant/pending_api.py` | `test_cowork_companies` |
 | M34 对账份数 | 超过 200 份回「请上传两份文件」 | 上限保留、写明理由；超过时说「每次对账最多 200 份文件」 | `recon_center/jobs.py` | `test_cowork_recon_failure_text` |
@@ -43,3 +43,10 @@
 2. 再照常激活三个产品（激活时会再跑一遍，幂等；Frappe 的 `max_file_size` 也在激活时改成 45MB）。
 3. 上线后 `deploy-readback.sh` 会逐租户核对 nginx 与三个产品的上限，并对测试租户各交一份 44MB 的文件（不登录，应回 403，不是 413）。
 新开户走同一个模板，自动是 45m。M42 没有额外步骤：激活 ERP、Cowork 时可能多等，最多 15 分钟，等的时候站点照常开着。
+
+## 没进这一批
+
+- M23 的 ERP 出入库一半：真实栏长不用再上网页量，11-19 读 MR.ERP 源码已定——单号最多 18 字、备注每格 50 字、共三格
+  （`mrerp/push/xlsx/stock.py`、`push/stock_form.py`，写明出处，超长生成前就拦）。我方单号 `STE-年-五位` 14 字，碰不到。只剩备注超过 50 字时
+  后半段不说就截掉：改成接着写进空着的备注 2。`mrerp/stock.py` 正被 ERP 部门窗口改，等它进来再改。
+- M20 等云端两个窗口的分支进集成后再改；M11 等用服务器上的 Express 实测。
