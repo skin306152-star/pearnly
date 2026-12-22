@@ -172,7 +172,7 @@ def test_the_worker_reports_waiting_when_another_computer_writes(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-    task = types.SimpleNamespace(id="job-1", payload={"direction": "purchase", "payload_version": 1}, invoice_no="X")
+    task = types.SimpleNamespace(id="job-1", payload={"direction": "purchase", "payload_version": 1, "account_set": "A"}, invoice_no="X")
     with mock.patch("companion.account_write_lock.held", lambda path: _Taken()), \
             mock.patch("companion.dbf_writer.write_purchase", side_effect=AssertionError("must not write")):
         outcome = worker._handle_dbf_task(types.SimpleNamespace(default_depcod="", ui_lang="en"), qc, task)

@@ -54,7 +54,7 @@ def _handle(monkeypatch, payload, *, settings="found", uid="0c9a53f6-00000000000
     monkeypatch.setattr(device_facts, "file_uid", lambda path, api=None: uid)
     queue = _Queue()
     outcome = worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), queue,
-                                      SimpleNamespace(id=task_id, payload={"direction": "purchase", **payload},
+                                      SimpleNamespace(id=task_id, payload={"direction": "purchase", "account_set": "S:\\2569\\ACME", **payload},
                                                       invoice_no="X"))
     return outcome, queue.acks, writes
 
@@ -211,7 +211,7 @@ def test_the_busy_probe_looks_at_the_tasks_own_account_set_under_an_authorized_r
     assert worker.task_account_dir(cfg, {"account_set": "S:\\2568\\ACME", "account_root": "S:\\2568"}) == "S:\\2568\\ACME"
     assert worker.task_account_dir(cfg, {"account_set": "S:\\2569\\X", "account_root": "s:/2569/"}) == "S:\\2569\\X"
     assert worker.task_account_dir(cfg, {"account_set": "\\\\evil\\x", "account_root": "\\\\evil"}) == ""
-    assert worker.task_account_dir(cfg, {}) == "S:\\2569\\HOME"
+    assert worker.task_account_dir(cfg, {}) == ""  # 没带账套不写，也不探成员默认账套（12-02）
     assert worker.task_account_dir(cfg, {"account_set": "S:\\2569\\HOME"}) == "S:\\2569\\HOME"
     assert worker.task_account_dir(cfg, {"account_set": "S:\\2569\\OTHER"}) == ""
 
@@ -389,6 +389,6 @@ def test_a_local_default_department_is_not_used_when_the_batch_chose_none(monkey
     monkeypatch.setattr(device_facts, "file_uid", lambda path, api=None: "0c9a53f6-0000000000000005")
     cfg = SimpleNamespace(default_depcod="SUTI", ui_lang="en")
     for index, (payload, want) in enumerate((({}, ""), ({"depcod": "02"}, "02"))):
-        worker._handle_dbf_task(cfg, _Queue(), SimpleNamespace(id=f"T-9{index}", payload={"direction": "purchase", **payload},
-                                                                invoice_no="X"))
+        worker._handle_dbf_task(cfg, _Queue(), SimpleNamespace(id=f"T-9{index}", payload={"direction": "purchase", "account_set": "S:\\2569\\ACME",
+                                                                                       **payload}, invoice_no="X"))
         assert seen[-1] == want
