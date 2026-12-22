@@ -1011,6 +1011,8 @@ class TrayApp(QObject):
             self._bridge.shutdown()
         if getattr(self, "_window", None) is not None:
             self._window.quit()   # 窗口进程跟着退出
+        if getattr(self, "_channel", None) is not None:
+            self._channel.close()   # 不再接「再打开一次」：退出途中双击图标的那个等本进程退完自己启动，不会交给要没了的这个
         if getattr(self, "_auto_timer", None) is not None:
             self._auto_timer.stop()
         if getattr(self, "_folders", None) is not None:

@@ -62,6 +62,21 @@ def test_the_window_request_is_handed_over(running, late, busy, until):
     assert "show" in process.communicate(timeout=20)[0]
 
 
+def test_one_that_dies_before_reading_is_not_taken_for_shown(running):
+    """退出途中再双击：管道还连得上、那个进程没读就没了，不能当成窗口已打开。"""
+    process = running(busy=30)
+    dead = []
+
+    def gone():
+        dead.append(process.poll() is not None)
+        return dead[-1]
+
+    import threading
+    threading.Timer(1.0, process.kill).start()
+    if sys.platform == "win32":   # 别的系统的本地管道有缓冲，写了就算交到，分不出
+        assert instance_channel.ask_running_to_show(gone=gone) is None
+
+
 def test_nobody_answering_gives_up_in_time(running):
     running(late=30, until="up")
     assert instance_channel.ask_running_to_show(wait_ms=700, gone=lambda: False) is False
