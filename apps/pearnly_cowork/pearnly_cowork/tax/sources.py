@@ -68,8 +68,8 @@ def _records(filters, **options) -> list:
     就是报错数。能进来的人已核过报税草稿与识别记录两道功能权限；归属停用的不算，同列表的条件（`scope._scope_query`）。"""
     filters = dict(filters, workspace=["in", frappe.get_all("Cowork Workspace", filters={"enabled": 1}, pluck="name")])
     closed = frappe.get_all(CLIENT, filters={"enabled": 0}, pluck="name", limit_page_length=0)
-    if closed:
-        filters["client"] = ["not in", closed]
+    if closed:  # 没挂客户的（空串或 NULL）照算，只去掉挂在停用客户上的
+        options["or_filters"] = [["client", "is", "not set"], ["client", "not in", closed]]
     return frappe.get_all(HISTORY, filters=filters, **options)
 
 

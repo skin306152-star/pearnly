@@ -2699,6 +2699,27 @@ class CurrentBookGroupTests(unittest.TestCase):
         self.assertEqual(out["settled"], 2)
         self.assertEqual(sorted(out["settled_documents"]), ["b", "c"])
 
+    def test_documents_i_cannot_see_are_carried_on_in_the_background_as_their_owner(self):
+        """12-22 只看自己的之后：同组里同事的单不在我的请求里切身份判（会弄坏会话），排后台以他的身份判；回包不带它们。"""
+        rows = frappe.db.tables["Cowork OCR History"]
+        rows["b"]["owner"], rows["c"]["owner"], me = "b@example.com", "left@example.com", frappe.session.user
+        module, _calls = self._module({}, rules=self.rules, tasks={"a", "b", "year"})
+        queued, users = [], []
+        with mock.patch.object(scope, "mine_only", True), \
+                mock.patch.object(frappe, "enqueue", lambda path, **kw: queued.append((path, kw)), create=True):
+            fresh_request()
+            out = module.choose_account_set("a", "S:\\69EXP\\ABC2")
+        self.assertNotIn("b", out.get("settled_documents") or [])
+        self.assertFalse({"b", "c"} & {item[0] for item in self.assessed})
+        (path, kw), = queued
+        self.assertEqual((path, sorted(kw["names"])), ("pearnly_cowork.assistant.pending_api.continue_colleagues", ["b", "c"]))
+        one = module._continue_one
+        with mock.patch.object(module, "_continue_one", lambda row, book: users.append((row.name, frappe.session.user)) or one(row, book)), \
+                mock.patch.object(scope, "allowed", lambda feature, user=None: user != "left@example.com"):
+            module.continue_colleagues(kw["names"], kw["account_set"])
+        self.assertEqual(users, [("b", "b@example.com")])  # 所有者停用的那张跳过、照旧停着
+        self.assertEqual(frappe.session.user, me)
+
     def test_a_group_waiting_for_the_document_kind_choice_stops_there(self):
         module, calls = self._module({}, rules=self.rules, tasks={"a", "b"})
         with mock.patch.object(module.document_policy, "push_block",
