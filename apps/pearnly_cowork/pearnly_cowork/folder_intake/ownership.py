@@ -1,10 +1,9 @@
-"""待录归谁（用户 12-04「同事没确认的单不进别人的待录」；主会话 12-15 定第 3 步口径）：本人上传的归本人；文件夹定时任务读进来的单
-**暂不按人分**，谁的待处理 / 代录可选单里都有。
+"""定时任务与它读进来的单归谁（用户 12-15：员工与管理员只看自己的，勾了「看全部记录」与主账号看全部；评估
+`docs/work/2026-12-15-cowork-own-records-评估.md` 第 14 节第 6 步）。
 
-为什么定时任务的单先不收：这些单的所有者是任务负责人，而负责人会随最后保存 / 启用任务的人变（`rules.py` 保存时改
-``rule_owner``），现在按人收会让办公室里原来处理这些单的人的待处理突然空掉。**解除条件**：评估第 14 节第 6 步把负责人改成
-「保存时保留原负责人」上线后，去掉这里的例外，定时任务的单也只归负责人。评估见
-`docs/work/2026-12-15-cowork-own-records-评估.md` 第 3.2 节，本步记录 `docs/work/2026-12-15-cowork-own-cards-step3.md`。
+- 任务归负责人（``rule_owner``）。改任务、重新启用不换负责人（:func:`owner_after`），只有原负责人用不了了才由动手的人接。
+- 任务读进来的单挂在负责人名下，列表、计数、单条都按识别记录的所有者走（`access.scope`）。
+- 待处理 / 代录可选单（「待录」）只有自己的；看全部的人只是能看，同事上传的不进他的待录，定时任务读进来的进（负责人不在时有人接手）。
 
 定时任务的单在识别记录上没有单独的标记（``request_key`` 存的是散列），只能按原件（``source_file``）对回
 「Cowork Folder Intake File」的文件行（:func:`task_histories`，自动推扫描与待处理共用这一个判据）。
@@ -12,9 +11,26 @@
 
 import frappe
 
+from pearnly_cowork.access import scope
+
 HISTORY = "Cowork OCR History"
 FILE = "Cowork Folder Intake File"
 RULE = "Cowork Folder Intake Rule"
+
+
+def rule_filters(user=None) -> dict:
+    """列定时任务的查询要并上的条件：看全部的回空。"""
+    user = user or frappe.session.user
+    return {"rule_owner": user} if scope.own_only(user) else {}
+
+
+def owner_after(rule) -> str:
+    """存 / 重新启用任务后的负责人：保持原来那位；新任务，或原负责人跑不了了（停用、没有录入权限、不在这条连接的名单上，同到点
+    运行前核的那一道 `machine.owner_ready`），才是现在动手的人。"""
+    from pearnly_cowork.folder_intake import machine
+
+    kept = rule.get("rule_owner")
+    return kept if kept and machine.owner_ready(rule) else frappe.session.user
 
 
 def task_histories(names):
@@ -34,20 +50,25 @@ def task_histories(names):
 
 
 def owners(user=None) -> list:
-    """取待录候选时按所有者先粗筛：本人 + 各定时任务的负责人（定时任务的单挂在负责人名下），细判在 :func:`keep`。"""
+    """取待录候选时按所有者先粗筛：本人；看全部的人再加各定时任务读进来的单挂过名的人（历次负责人），细判在 :func:`keep`。"""
     user = user or frappe.session.user
-    task_owners = frappe.get_all(RULE, filters={"rule_owner": ["is", "set"]}, pluck="rule_owner")  # bounded: 本租户的定时任务条数
-    return list(dict.fromkeys([user, *task_owners]))
+    if scope.own_only(user):
+        return [user]
+    actors = frappe.get_all(FILE, filters={"actor": ["is", "set"]}, pluck="actor", distinct=True,  # bounded: 历次负责人，几个人
+                            ignore_permissions=True, limit_page_length=0)
+    return list(dict.fromkeys([user, *actors]))
 
 
 def keep(names, user=None) -> set:
-    """这些识别记录里哪几张进 ``user`` 的待录：本人上传的，加上文件夹定时任务读进来的（不论负责人是谁）。只读。"""
+    """这些识别记录里哪几张进 ``user`` 的待录：本人的；看全部的人另加定时任务读进来的（不论负责人是谁）。只读。"""
     user = user or frappe.session.user
     names = [name for name in dict.fromkeys(names or ()) if name]
     if not names:
         return set()
     mine = set(frappe.get_all(HISTORY, filters={"name": ["in", names], "owner": user}, pluck="name",  # bounded: 传进来的几张
                               limit_page_length=len(names)))
+    if scope.own_only(user):
+        return mine
     return mine | task_histories([name for name in names if name not in mine])
 
 

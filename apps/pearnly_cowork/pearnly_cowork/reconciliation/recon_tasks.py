@@ -82,13 +82,14 @@ class ReconTasks:
 		# 列表页点列头排序：只认本任务表自己的列表字段（固定白名单），其它一律按创建时间。
 		column = sort_by if sort_by in self.list_fields and sort_by != "name" else "creation"
 		order = "asc" if str(sort_order or "").lower() == "asc" else "desc"
-		rows = frappe.get_all(self.task, filters={"workspace": workspace}, fields=self.list_fields,
+		mine = {"workspace": workspace, **self.access.own_filters()}
+		rows = frappe.get_all(self.task, filters=mine, fields=self.list_fields,
 			order_by=f"{column} {order}, name desc", limit_start=start, limit_page_length=limit)
-		return {"tasks": rows, "total": frappe.db.count(self.task, {"workspace": workspace})}
+		return {"tasks": rows, "total": frappe.db.count(self.task, mine)}
 
 	def detail(self, task_id, start=0, limit=100):
 		doc = frappe.get_doc(self.task, task_id)
-		self.access.require(doc.workspace)
+		self.access.open_task(doc)
 		start, limit = _window(start, limit, ROW_LIMIT)
 		rows = frappe.get_all(self.row, filters={"task": doc.name}, fields=["*"],
 			order_by="row_index asc", limit_start=start, limit_page_length=limit)
@@ -98,7 +99,7 @@ class ReconTasks:
 
 	def delete(self, task_id):
 		doc = frappe.get_doc(self.task, task_id)
-		self.access.require(doc.workspace)
+		self.access.open_task(doc)
 		return self._remove(doc)
 
 	def delete_many(self, task_ids):
@@ -116,7 +117,7 @@ class ReconTasks:
 			if not frappe.db.exists(self.task, name):
 				frappe.throw(_("reconciliation.task_not_found"), frappe.DoesNotExistError)
 			doc = frappe.get_doc(self.task, name)
-			self.access.require(doc.workspace)
+			self.access.open_task(doc)
 			documents.append(doc)
 		rows_deleted = 0
 		for doc in documents:

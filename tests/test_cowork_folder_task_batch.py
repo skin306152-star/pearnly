@@ -114,7 +114,7 @@ class Harness(unittest.TestCase):
     NOW = datetime(2026, 10, 12, 9, 0)
 
     def setUp(self):
-        self.store = Store()
+        self.store, self.own_checks, self.gone = Store(), [], set()  # gone：跑不了了的原负责人
         self.clock = [self.NOW]
         self.user = types.SimpleNamespace(user="owner@example.com")
         self.fresh = True
@@ -171,7 +171,7 @@ class Harness(unittest.TestCase):
         self.readers = readers
         modules = {"frappe": frappe, "frappe.utils": stub(now_datetime=lambda: self.clock[0]),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
-                   "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None, default_workspace=lambda: "W", existing_workspace=lambda: "W")),
+                   "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None, require_own=self.own_checks.append, default_workspace=lambda: "W", existing_workspace=lambda: "W")),
                    "pearnly_cowork.companion": stub(devices=stub(reporter_label=lambda connection: "", newest_version=lambda connection: "")),
                    "pearnly_cowork.connections": stub(
                        access=stub(require_connection=lambda doc: None), desktop_update=desktop_update, batch_fields=BATCH_FIELDS,
@@ -180,7 +180,8 @@ class Harness(unittest.TestCase):
                                     records=lambda *a: [{"name": "C1", "adapter": "express", "label": "Express"}],
                                     ensure_account_masters=lambda *a: self.ensured.append(a) or dict(self.masters_state))),
                    "pearnly_cowork.folder_intake": stub(
-                       agent=agent, readers=readers,
+                       agent=agent, readers=readers, ownership=stub(rule_filters=lambda user=None: {}, owner_after=lambda rule: rule.get("rule_owner")
+                                      if rule.get("rule_owner") and rule["rule_owner"] not in self.gone else self.user.user),
                        contracts=contracts, destinations=stub(supported=lambda adapter: adapter in ("express", "mrerp")),
                        inbox=stub(), follow=stub(company_of=self._company_of)),
                    "pearnly_cowork.folder_intake.access": stub(FILE="F", RULE=RULE, RUN="U", read=self.store.read,
@@ -316,6 +317,9 @@ class SaveRules(Harness):
         self.clock[0] = self.NOW + timedelta(hours=2)
         self.user.user = "colleague@example.com"
         self.rules.save(self.values(name="R1", run_time="21:30"))
+        self.assertEqual(self._saved()["remind_since"], self.NOW + timedelta(hours=1))  # 同事改别的：负责人不变，不重算
+        self.gone.add("owner@example.com")
+        self.rules.save(self.values(name="R1", run_time="21:30"))
         self.assertEqual(self._saved()["remind_since"], self.NOW + timedelta(hours=2))
         self.rules.save(self.values(name="R1", remind="0"))
         self.assertEqual(self._saved()["remind"], 0)
@@ -426,7 +430,7 @@ class SaveRules(Harness):
 
     def test_only_the_owners_own_conversation_is_kept(self):
         """security-3：同事在自己的对话里替负责人开关提醒或停用，不把负责人的对话换成同事的（提醒卡片仍回负责人那段）；
-        同事重新启用就成了负责人，对话跟着换成他的。"""
+        同事改、重新启用都不换负责人；原负责人跑不了了，重新启用的人接手，对话跟着换成他的（12-15 第 6 步）。"""
         self.rules.save(self.values(remind=1), cc_session="sesn_owner_1")
         self.user.user = "colleague@example.com"
         self.rules.set_enabled("R1", None, remind=True, cc_session="sesn_colleague_1")
@@ -436,10 +440,16 @@ class SaveRules(Harness):
         self.rules.set_enabled("R1", 0, cc_session="sesn_colleague_1")
         self.assertEqual(self._saved()["cc_session"], "sesn_owner_1")
         self.rules.set_enabled("R1", 1, cc_session="sesn_colleague_1")
+        self.rules.save(self.values(name="R1", title="Renamed"), cc_session="sesn_colleague_1")
+        self.assertEqual((self._saved()["cc_session"], self._saved()["rule_owner"]), ("sesn_owner_1", "owner@example.com"))
+        self.assertEqual(set(self.own_checks), {"owner@example.com"})  # 每次动别人的任务都核过负责人
+        self.rules.set_enabled("R1", 0)
+        self.gone.add("owner@example.com")
+        self.rules.set_enabled("R1", 1, cc_session="sesn_colleague_1")
         self.assertEqual((self._saved()["cc_session"], self._saved()["rule_owner"]),
                          ("sesn_colleague_1", "colleague@example.com"))
 
-    def test_turning_back_on_restarts_the_schedule_floor_owner_and_reminder(self):
+    def test_turning_back_on_restarts_the_schedule_floor_and_reminder_and_keeps_the_owner(self):
         self.rules.save(self.values(remind=1))
         self.rules.set_enabled("R1", "0")
         self.clock[0] = self.NOW + timedelta(days=3)
@@ -448,7 +458,7 @@ class SaveRules(Harness):
         row = self._saved()
         later = self.NOW + timedelta(days=3)
         self.assertEqual((row["enabled"], row["active_since"], row["rule_owner"], row["remind_since"]),
-                         (1, later, "colleague@example.com", later))
+                         (1, later, "owner@example.com", later))
         self.assertEqual(row["include_existing"], 1)  # 新任务重新启用不改口径（小助手不重新拍底）
 
 

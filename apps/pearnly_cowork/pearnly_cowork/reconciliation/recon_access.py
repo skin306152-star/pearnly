@@ -39,15 +39,26 @@ class ReconAccess:
 		if not self.allowed() or (workspace is not None and not scope.contains(workspace)):
 			frappe.throw(_("Not Permitted"), frappe.PermissionError)
 
+	def open(self, doc):
+		"""Checks before a service hands out, changes or deletes one stored task: feature and role, and that a member
+		who only sees their own records (native If Owner on the task, user 12-15) is its creator."""
+		self.require(doc.workspace)
+		scope.require_own(doc.owner, self.TASK)
+
+	def own_filters(self):
+		return scope.own_filters(self.TASK)
+
 	def has_permission(self, doc, ptype=None, user=None, **kwargs):
 		# False would let Frappe's DocShare fallback restore revoked scope.
 		# Generic delete would orphan result rows; deletion goes through the service.
 		if (not self.allowed(user) or ptype in {"delete", "share", "submit", "cancel", "amend"}
 				or not scope.contains(doc.workspace, user=user)):
 			frappe.throw(_("Not Permitted"), frappe.PermissionError)
-		if doc.get("task") and not frappe.db.exists(self.TASK, {"name": doc.task,
-				"workspace": doc.workspace}):
-			frappe.throw(_("Not Permitted"), frappe.PermissionError)
+		if doc.get("task"):
+			task = frappe.db.get_value(self.TASK, {"name": doc.task, "workspace": doc.workspace}, ["name", "owner"],
+				as_dict=True)
+			if not task or not scope.sees(task.owner, user, self.TASK):
+				frappe.throw(_("Not Permitted"), frappe.PermissionError)
 		return True
 
 	def reject_share(self, doc, method=None):
@@ -65,8 +76,9 @@ class ReconAccess:
 		table = f"`tab{doctype}`"
 		clauses = [f"{table}.workspace IN (SELECT name FROM `tabCowork Workspace` WHERE enabled=1)"]
 		if doctype == self.ROW:
+			own = f" AND t.owner={frappe.db.escape(user)}" if scope.own_only(user, self.TASK) else ""
 			clauses.append(f"EXISTS (SELECT name FROM `tab{self.TASK}` t "
-				f"WHERE t.name={table}.task AND t.workspace={table}.workspace)")
+				f"WHERE t.name={table}.task AND t.workspace={table}.workspace{own})")
 		return " AND ".join(clauses)
 
 	def task_query(self, user=None):

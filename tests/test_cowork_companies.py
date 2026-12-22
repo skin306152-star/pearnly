@@ -216,7 +216,7 @@ class Frappe(types.ModuleType):
         return Doc(doctype, self.db, dict(self.db._rows(doctype)[name]))
 
     def get_all(self, doctype, filters=None, fields=None, order_by=None, limit_page_length=None, pluck=None,
-                limit=None, ignore_permissions=False, or_filters=None):
+                limit=None, ignore_permissions=False, or_filters=None, distinct=False):
         rows = [row for row in self.db._rows(doctype).values() if _match(row, filters)]
         if or_filters:
             rows = [row for row in rows if any(_match(row, {item[0]: [item[1], item[2]] if item[1] != "=" else item[2]})
@@ -227,6 +227,8 @@ class Frappe(types.ModuleType):
             rows.sort(key=lambda row: (str(row.get("creation") or ""), row["name"]))
         if order_by and order_by.startswith("modified desc"):
             rows.sort(key=lambda row: str(row.get("modified") or ""), reverse=True)
+        if pluck and distinct:
+            return list(dict.fromkeys(row.get(pluck) for row in rows))
         if pluck:
             return [row.get(pluck) for row in rows]
         return [Row({field: row.get(field) for field in fields}) if fields else Row(row) for row in rows]
@@ -274,6 +276,18 @@ class Scope(types.ModuleType):
 
     def administrator(self, user=None):
         return self.admin
+
+    # 只看自己的（用户 12-15）：缺省按看全部的人算，``mine_only`` 打开就是没勾「看全部记录」的员工
+    mine_only = False
+
+    def own_only(self, user=None, *_a):
+        return self.mine_only
+
+    def sees(self, owner, user=None, *_a):
+        return not self.mine_only or owner == (user or frappe.session.user)
+
+    def own_filters(self, *_a):
+        return {"owner": frappe.session.user} if self.mine_only else {}
 
 
 scope = Scope()
@@ -1626,7 +1640,7 @@ class PendingTests(unittest.TestCase):
                                                    modified=datetime(2026, 10, 14) - timedelta(minutes=n))
         frappe.db.tables["Cowork OCR History"] = rows
         frappe.db.tables["Cowork Folder Intake Rule"] = {"R1": Row(name="R1", rule_owner="boss@example.com")}
-        frappe.db.tables["Cowork Folder Intake File"] = {"FI1": Row(name="FI1", source_file="F-TASK")}
+        frappe.db.tables["Cowork Folder Intake File"] = {"FI1": Row(name="FI1", source_file="F-TASK", actor="boss@example.com")}
         fresh_request()
 
     def test_past_five_hundred_i_still_see_only_mine_and_the_scheduled_ones(self):
@@ -1671,9 +1685,9 @@ class PendingTests(unittest.TestCase):
             history("theirs", last_push_reason="push.failed", owner="b@example.com", source_file="F-LINE"),
             history("task", last_push_reason="push.failed", owner="boss@example.com", source_file="F-TASK",
                     modified=datetime(2026, 10, 14, 21, 0)))}
-        # 文件夹定时任务读进来的单（原件对得上任务的文件行）暂不按人分：谁的待处理里都有（主会话 12-15 定 B，解除条件见 ownership）
+        # 看全部的人只是能看，同事上传的不进他的待处理；文件夹定时任务读进来的进（负责人不在时有人接手，见 ownership）
         frappe.db.tables["Cowork Folder Intake Rule"] = {"R1": Row(name="R1", rule_owner="boss@example.com")}
-        frappe.db.tables["Cowork Folder Intake File"] = {"FI1": Row(name="FI1", source_file="F-TASK")}
+        frappe.db.tables["Cowork Folder Intake File"] = {"FI1": Row(name="FI1", source_file="F-TASK", actor="boss@example.com")}
         fresh_request()
         self.assertEqual([item["document"] for item in pending.pending()["items"]], ["mine", "task"])
         self.assertEqual(pending.pending_counts()["total"], 2)
@@ -1692,8 +1706,14 @@ class PendingTests(unittest.TestCase):
         self.assertEqual(filters["guide_rejected"], 0)
         self.assertEqual(filters["owner"], ["in", [frappe.session.user, "boss@example.com"]])
         self.assertEqual(filters["name"], ["not in", ["boss0", "boss1", "boss2"]])
-        frappe.db.tables["Cowork Folder Intake Rule"] = {}
-        self.assertEqual(ownership.only_mine({"guide_rejected": 0}), {"guide_rejected": 0, "owner": frappe.session.user})
+        # 没勾「看全部记录」的员工（用户 12-15）：定时任务的单也只归负责人，清单、计数、可选单都只有自己的
+        with mock.patch.object(scope, "mine_only", True):
+            fresh_request()
+            self.assertEqual(ownership.only_mine({"guide_rejected": 0}), {"guide_rejected": 0, "owner": frappe.session.user})
+            self.assertEqual(ownership.keep(["mine", "task", "theirs"]), {"mine"})
+            self.assertEqual(pending.documents(), ["mine"])
+            self.assertEqual(ownership.rule_filters(), {"rule_owner": frappe.session.user})
+        fresh_request()
 
     def test_an_automatic_push_stopped_on_two_account_sets_for_the_date_is_switched_on_the_spot(self):
         """数字会计员第 3 期（用户 10-17）：自动推前判出多份同期账套（C 类，``book_many``）同「待选账套」：当场列这一组候选

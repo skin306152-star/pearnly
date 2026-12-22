@@ -610,7 +610,7 @@ paths = ["apps/pearnly_core/pearnly_core/provisioning.py"]
 markers = ["pearnly_core.provisioning", "pearnly_core import provisioning", "pearnly_tenant_ready"]
 search = ["apps/**/*.py", "apps/**/*.html", "infrastructure/**/*.py", "infrastructure/**/*.yml", "frontend/**/*.ts", "frontend/**/*.tsx", "frontend/**/*.vue", "apps/**/*.js"]
 entries = ["cowork.provisioning", "erp.provisioning", "shared.provisioning"]
-not_entries = { "infrastructure/maclab/init.py" = "本机 Mac 实验栈的工具：给空白验收站点写 pearnly_tenant_ready 等开户标记（只在 *.maclab.localhost 上跑），不是产品入口；开户入口见本共用件 entries", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_17_tax_drafts_feature.py" = "一次性迁移", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_5_split_recon_roles.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/patches/v1_11_default_company.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py" = "只在注释里提到，不调用", "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py" = "只在注释里提到，不调用" }
+not_entries = { "infrastructure/maclab/init.py" = "本机 Mac 实验栈的工具：给空白验收站点写 pearnly_tenant_ready 等开户标记（只在 *.maclab.localhost 上跑），不是产品入口；开户入口见本共用件 entries", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_17_tax_drafts_feature.py" = "一次性迁移", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_32_own_records.py" = "一次性迁移（只建角色、补权限行）", "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_5_split_recon_roles.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/patches/v1_11_default_company.py" = "一次性迁移", "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py" = "只在注释里提到，不调用", "apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py" = "只在注释里提到，不调用" }
 
 [[part]]
 id = "browser-text"
@@ -2886,6 +2886,15 @@ steps = "造一件物料带系统编码 P-…、内部编码、条码、二维�
 expect = "每个入口都搜到同一件物料 / 同一个仓（字段只在 masters/search_rules 定义一次）；以前整串能搜到的照样搜到；% _ 当字面量；单位条码只认完全相同；LINE 手机盘点相机扫码只认完全相同的码，点「查询」手打的才按名称找；公司 / 权限范围不变"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py", "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/line_mobile.py", "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_card.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide_inventory.py", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/warehouses.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js", "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py", "apps/pearnly_cowork/pearnly_cowork/stocktake/counting.py", "apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake.js"]
+
+[[part]]
+id = "own-records"
+name = "只看自己的记录（desk/own_records：读原生角色权限行的 If Owner；Cowork 识别记录、原件、对账、定时任务与 ERP 采购 / 销售 / 收银共用，用户 12-15）"
+paths = ["apps/pearnly_core/pearnly_core/desk/own_records.py", "apps/pearnly_cowork/pearnly_cowork/access/scope.py"]
+markers = ["pearnly_core.desk import own_records", "pearnly_core.desk.own_records"]
+search = ["apps/**/*.py"]
+entries = ["cowork.page.team", "cowork.page.intake", "cowork.page.recon-bank", "cowork.page.recon-income", "cowork.page.recon-vat", "cowork.history", "cowork.companies", "cowork.assistant", "erp.page.purchase", "erp.page.sales", "erp.page.pos-receipts", "erp.page.pos-shifts"]
+not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/access/guard.py" = "ERP 的 guard.own_only 转调，入口见 entries 里的 ERP 各页" }
 
 [[part]]
 id = "team-grants"

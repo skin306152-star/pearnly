@@ -82,7 +82,7 @@ class SaveMrerpTask(unittest.TestCase):
             "pearnly_cowork.folder_intake.access": stub(COMPANY_FOLDER="CF", FILE="F", RULE="R", RUN="U")})
         modules = {"frappe": frappe, "frappe.utils": stub(now_datetime=lambda: "2026-10-09 10:00:00"),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
-                   "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None)),
+                   "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None, require_own=lambda *a: None)),
                    "pearnly_cowork.companion": stub(devices=stub(reporter_label=lambda connection: "", newest_version=lambda connection: "")),
                    "pearnly_cowork.connections": stub(
                        access=stub(require_connection=lambda doc: None), desktop_update=desktop_update, batch_fields=BATCH_FIELDS,
@@ -91,7 +91,7 @@ class SaveMrerpTask(unittest.TestCase):
                                     records=lambda *a: [dict(row) for row in connections.values()],
                                     ensure_account_masters=lambda *a: {"state": "ready"})),
                    "pearnly_cowork.folder_intake": stub(
-                       agent=agent, readers=readers,
+                       agent=agent, readers=readers, ownership=stub(rule_filters=lambda user=None: {}, owner_after=lambda rule: rule.get("rule_owner") or frappe.session.user),
                        contracts=contracts, destinations=stub(supported=lambda adapter: adapter in ("express", "mrerp")),
                        inbox=stub(), follow=stub(company_of=lambda connection, key: {"company": "CO-1", "branch": ""})),
                    "pearnly_cowork.folder_intake.access": stub(FILE="F", RULE="Cowork Folder Intake Rule", RUN="U",

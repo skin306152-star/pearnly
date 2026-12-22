@@ -87,7 +87,7 @@ def task(task_id, *, for_update=False):
 	if not task_id or not frappe.db.exists(TASK, task_id):
 		frappe.throw(_("reconciliation.task_not_found"), frappe.DoesNotExistError)
 	doc = frappe.get_doc(TASK, task_id, for_update=for_update)
-	vat_check_access.require(doc.workspace)
+	vat_check_access.open_task(doc)
 	return doc
 
 
@@ -119,9 +119,10 @@ def records(workspace, start=0, limit=20, sort_by=None, sort_order=None):
 	start, limit = max(0, int(start or 0)), max(1, min(int(limit or 20), 100))
 	column = sort_by if sort_by in LIST_FIELDS and sort_by != "name" else "creation"
 	order = "asc" if str(sort_order or "").lower() == "asc" else "desc"
-	rows = frappe.get_all(TASK, filters={"workspace": workspace}, fields=list(LIST_FIELDS),
+	mine = {"workspace": workspace, **vat_check_access.own_filters()}
+	rows = frappe.get_all(TASK, filters=mine, fields=list(LIST_FIELDS),
 		order_by=f"{column} {order}, name desc", limit_start=start, limit_page_length=limit)
-	return {"tasks": rows, "total": frappe.db.count(TASK, {"workspace": workspace})}
+	return {"tasks": rows, "total": frappe.db.count(TASK, mine)}
 
 
 def delete_many(task_ids):

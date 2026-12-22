@@ -114,7 +114,7 @@ class HistoryRemoval(unittest.TestCase):
             db.delete(doctype, {"name": name})
 
         frappe = _frappe(db, get_doc=lambda doctype, name: db.rows(doctype, {"name": name})[0], delete_doc=delete_doc)
-        scope = types.SimpleNamespace(require=lambda *a: None, require_scope=lambda *a: None)
+        scope = types.SimpleNamespace(require=lambda *a: None, require_scope=lambda *a: None, require_own=lambda *a: None)
         package = types.ModuleType("pearnly_cowork.history")
         package.__path__ = [str(APP / "history")]
         storage = types.SimpleNamespace(DOCTYPE="Cowork OCR History", parse=lambda v: json.loads(v) if isinstance(v, str) else v)
@@ -469,13 +469,13 @@ class FolderRuleDelete(unittest.TestCase):
         stub = types.SimpleNamespace
         modules = {"frappe": frappe, "frappe.utils": stub(now_datetime=lambda: None),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
-                   "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None)),
+                   "pearnly_cowork.access": stub(scope=stub(require=lambda *a: None, require_own=lambda *a: None)),
                    "pearnly_cowork.companion": stub(devices=stub()),
                    "pearnly_cowork.connections": stub(access=stub(), preparation=stub(), service=stub(), batch_fields=_batch_fields(),
                                                       desktop_update=_load("connections_desktop_update_delete",
                                                                            APP / "connections/desktop_update.py", {})),
                    "pearnly_cowork.folder_intake": stub(agent=stub(), contracts=stub(), destinations=stub(), readers=stub(),
-                                                        follow=stub(), inbox=stub(drop=dropped.append)),
+                                                        follow=stub(), ownership=stub(), inbox=stub(drop=dropped.append)),
                    "pearnly_cowork.folder_intake.access": access,
                    "pearnly_core.express_rules.targets.identity": stub(normalize_express_account_key=lambda v: v)}
         rules = _load("folder_rules_under_test", APP / "folder_intake/rules.py", modules)
