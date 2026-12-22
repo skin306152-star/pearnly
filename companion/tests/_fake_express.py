@@ -243,7 +243,7 @@ class FakeExpress:
         return [r for r in self.grid if r.get("item") and r.get("qty") and r.get("price")]
 
     def totals(self) -> Dict[str, Decimal]:
-        gross = sum((money(Decimal(r["qty"]) * Decimal(r["price"])) for r in self.complete_rows()), Decimal(0))
+        gross = sum((money(Decimal(r["qty"]) * Decimal(r["price"])) - Decimal(r.get("disc") or 0) for r in self.complete_rows()), Decimal(0))
         if self.head.get(PRICE, "").startswith("0"):  # ไม่มี VAT：不算税
             return {"net": gross, "vat": Decimal(0), "total": gross, "shown": gross}
         if self.incl():
@@ -613,7 +613,8 @@ class FakeExpress:
             self.book["STCRD"].append({"_row": len(self.book["STCRD"]), "_del": False, "DOCNUM": docnum, "SEQNUM": str(i),
                                        "STKCOD": r["item"], "LOCCOD": r.get("loc", "01"), "TRNQTY": float(r["qty"]),
                                        "UNITPR": float(r["price"]),
-                                       "TRNVAL": float(money(Decimal(r["qty"]) * Decimal(r["price"]))),
+                                       "DISC": r.get("disc", ""), "DISCAMT": float(r.get("disc") or 0),
+                                       "TRNVAL": float(money(Decimal(r["qty"]) * Decimal(r["price"])) - Decimal(r.get("disc") or 0)),
                                        "DEPCOD": self.head.get(DEPT, "").strip()})
 
     def _void(self) -> None:

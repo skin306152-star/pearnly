@@ -5,7 +5,7 @@ from __future__ import annotations
 from _fake_express import FakeBook, FakeExpress, FakeSite, samples
 
 from companion.express_operator import recipe as R
-from companion.express_operator.draft import Draft, Line
+from companion.express_operator.draft import Draft, Line, fit_lines
 from companion.express_operator.engine import Engine, same
 from companion.express_operator.helper import ComputerUseHelper
 
@@ -743,3 +743,15 @@ def test_an_item_without_a_unit_is_named_and_both_stacked_boxes_are_closed_in_on
     rec = recs[0]
     assert (rec["reason"], rec["detail"]) == ("unit_missing", "501780")
     assert not sim.dialogs and not sim.editing and not rec.get("held") and site.calls == []
+
+
+def test_a_line_discount_goes_into_the_cell_after_the_price_and_reads_back():
+    draft = samples()[2]
+    line = draft.lines[0]
+    line.qty, line.unit_price, line.want = "120", "15.8925", "1907.10"
+    draft.lines, draft.expected = [line, Line(line.item_code, "2", "100", line.loc)], {}
+    assert fit_lines(draft, 3, 1) == [] and line.disc == "0.06"
+    recs, sim, site, _shots = run_docs([draft])
+    assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == []
+    rows = [(r["UNITPR"], r["DISCAMT"], r["TRNVAL"]) for r in FakeBook(sim)._table("STCRD") if r["DOCNUM"] == recs[0]["docnum"]]
+    assert rows == [(15.893, 0.06, 1907.10), (100.0, 0.0, 200.0)]

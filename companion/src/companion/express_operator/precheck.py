@@ -16,7 +16,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 from ..logger import get_logger
 from .book import Book
-from .draft import DOC_TYPES, Draft
+from .draft import DOC_TYPES, Draft, fit_lines
 from .recipe import Recipe
 
 log = get_logger(__name__)
@@ -91,6 +91,15 @@ def check(drafts: Iterable[Draft], book: Book, recipe: Recipe, *,
         if issues:
             out[d.doc_id] = issues
     return out
+
+
+def places(account_dir) -> tuple:
+    """这本账套单价、数量各留几位小数（ISINFO 的 DSIMLPRI / DSIMLQTY）；读不到回 None（不换、不判）。"""
+    from .. import account_rules
+
+    info = account_rules._first(account_dir, "ISINFO") or {}
+    found = [str(info.get(key) or "").strip() for key in ("DSIMLPRI", "DSIMLQTY")]
+    return tuple(int(value) for value in found) if all(value.isdigit() for value in found) else None
 
 
 PRECHECK = "precheck"  # 批次文件 ``issues`` 里这一条的种类；回执 ``meta.operator.missing`` 从它取
@@ -180,6 +189,16 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
             codes = dict.fromkeys(row["code"] or row.get("name") or "" for row in missing)
             return {"kind": PRECHECK, "reason": reason, "detail": ", ".join(code for code in codes if code)[:200],
                     "missing": missing[:20]}
+    try:
+        digits = places(account_dir)
+        unfit = fit_lines(draft, *digits) if digits else []
+    except Exception as error:  # noqa: BLE001
+        log.info("operator precheck decimals unread · %s", type(error).__name__)
+        unfit = []
+    if unfit:
+        rows = [draft.lines[n - 1] for n in unfit]
+        return {"kind": PRECHECK, "reason": "qty_decimals", "missing": [],
+                "detail": ", ".join(f"{line.item_code} · {line.qty}" for line in rows)[:200]}
     if spec["side"] == "sales":
         try:
             from .. import stock_guard

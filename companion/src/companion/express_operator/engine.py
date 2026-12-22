@@ -1283,6 +1283,16 @@ class Engine:
         else:
             self._recover(where, f"cell is '{seen.strip()[:40]}', want '{value}'", line_text, {"stage": "line"})
 
+    def _type_discount(self, where: str, disc: str, text: str) -> None:
+        """单价格回车到右边的「ส่วนลด」格，填折扣金额。没走到（还在单价格，或已到下一行）就不打字，免得打进别的格。"""
+        price = self._cell().get("rect") or [0, 0, 0, 0]
+        self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 400}], text, {"stage": "line"})
+        rect = self._cell().get("rect") or [0, 0, 0, 0]
+        if rect[0] > price[0] + 8 and abs(rect[1] - price[1]) <= 5:
+            self._type_cell(f"{where}.disc", disc, text)
+        else:
+            self._recover(where, "no discount cell after the price", text, {"stage": "line"})
+
     def close_unit_dialog(self, where: str, text: str, qty_x: Optional[int] = None) -> None:
         """单位框：框里回车是跳格不是确定（试点实测），所以按框里的「ตกลง」。有的商品不弹。
         Express 慢时框会晚弹（11-01 录制机）：等到框弹出来，或光标已走到右边的单价格（这件商品不弹），最多 ``UNIT_WAIT_S``；
@@ -1311,7 +1321,7 @@ class Engine:
             self._lines_done = index - 1  # 前面这几行已录完（AI 接手换段时据此写明已落的行）
             where = f"line{index}"
             text = (f"明细第 {index} 行已录完整：品码 {line.item_code}、仓 {line.loc or '默认'}、数量 {line.qty}、"
-                    f"单价 {line.unit_price}；光标停在下一行（第 {index + 1} 行）的品码格，这一格是空的；没有弹窗；不要保存。")
+                    f"单价 {line.unit_price}{f'、折扣 {line.disc}' if line.disc else ''}；光标停在下一行（第 {index + 1} 行）的品码格，这一格是空的；没有弹窗；不要保存。")
             self._line_recovered = False
             if index == 1:
                 self._grid_xy = None
@@ -1333,7 +1343,8 @@ class Engine:
                    lambda: self._type_cell(f"{where}.qty", line.qty, text),
                    lambda: qty_cell.update(self._cell()), lambda: enter(900),
                    lambda: self.close_unit_dialog(where, text, (qty_cell.get("rect") or [None])[0]),
-                   lambda: self._type_cell(f"{where}.price", line.unit_price, text)]
+                   lambda: self._type_cell(f"{where}.price", line.unit_price, text),
+                   lambda: line.disc and self._type_discount(where, line.disc, text)]
             for op in ops:
                 op()
                 if self._line_recovered:

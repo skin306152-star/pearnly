@@ -383,6 +383,11 @@ class Runner:
         d.recheck = True
         self._set(current="")
 
+    def replan(self, draft: Draft) -> None:
+        """开工前核过的草稿（单价与折扣按账套小数位换过）换进批次文件，录与续录都用它。"""
+        self.state.doc(draft.doc_id).draft = asdict(draft)
+        self._set()
+
     def refuse(self, doc_id: str, issue: Dict) -> None:
         """开工前查出这张必然录不进去（``precheck.before_open``）：记等人、带原因与缺的码，不开 Express、不占号。再交来照样先查。"""
         d = self.state.doc(doc_id)
