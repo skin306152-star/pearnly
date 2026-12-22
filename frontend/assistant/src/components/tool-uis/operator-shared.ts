@@ -27,6 +27,7 @@ export const REASONS = {
   warehouse_missing: "human",
   unit_missing: "human",
   item_tax_mismatch: "human",
+  qty_decimals: "human",
   item_missing: "human",
   department_missing: "human",
   tax_setting_mismatch: "human",
