@@ -30,19 +30,24 @@ def steps(params, camera_code=None):
     picked = "const picked=()=>[...(card()?.querySelectorAll('[data-slot=\"cc-askq-option\"] input')||[])].filter(i=>i.checked).map(i=>i.value); "
     now = ("const now=async()=>{const here={title: title(), picked: picked(), pages: pages(), nth: nth()?.innerText.trim()||'', version: await version(), kept: kept()}; "
            "await home(); const first={title: title(), picked: picked()}; nextB()?.click(); await sleep(400); return {...here, first};}; ")
+    # 「已定 n 项」里第一个能改的下拉（没有就是 null）：展开看它此刻的值
+    settled = ("const settled=async want=>{const t=[...(card()?.querySelectorAll('button')||[])].find(b=>/^已定 \\d+/.test(b.innerText.trim())); if(!t) return null; "
+               "const sel=()=>card()?.querySelector('select'); if(!sel()){t.click(); await sleep(400);} const s=sel(); if(!s) return null; "
+               "if(want){const other=[...s.options].map(o=>o.value).find(v=>v&&v!==s.value); if(!other) return null; "
+               "Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,other); s.dispatchEvent(new Event('change',{bubbles:true})); await sleep(400);} return sel().value;}; ")
     press = "const press1=o=>{o.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); o.click();}; "
     return [
         {"name": "打开对话", "wait_ms": 6000, "js": JS +
          f"setTimeout(()=>location.assign('/assistant?c='+encodeURIComponent({json.dumps(params['session'])})),0); return true;"},
-        {"name": "答一半", "shot": True, "file": "1-half", "js": head + picked + now + press + ready +
+        {"name": "答一半", "shot": True, "file": "1-half", "js": head + picked + settled + now + press + ready +
          "press1(opt('purchase')); await until(()=>pages()>1,80); " + idle + "await home(); nextB()?.click(); await sleep(500); "
          "const opts=[...card().querySelectorAll('[data-slot=\"cc-askq-option\"]')]; const hit=opts[opts.length-1]; const code=hit.querySelector('input').value; hit.click(); "
          "await sleep(600); " + idle +
          # 点一项会自动翻到下一题：翻回第 2 题，离开时就停在这题
-         "await home(); nextB()?.click(); await sleep(600); return {code, ...await now()};"},
-        {"name": "切走再回来", "shot": True, "file": "2-back", "js": head + picked + now + "const went=await away(TAG); " + ready + idle + "return {away: went, ...await now()};"},
+         "await home(); nextB()?.click(); await sleep(600); const fixed=await settled(true); return {code, fixed, ...await now()};"},
+        {"name": "切走再回来", "shot": True, "file": "2-back", "js": head + picked + settled + now + "const went=await away(TAG); " + ready + idle + "const fixed=await settled(); return {away: went, fixed, ...await now()};"},
         {"name": "刷新", "wait_ms": 6000, "js": RELOAD},
-        {"name": "刷新后", "shot": True, "file": "3-reloaded", "js": head + picked + now + ready + "await until(()=>pages()>1,80); " + idle + "return await now();"},
+        {"name": "刷新后", "shot": True, "file": "3-reloaded", "js": head + picked + settled + now + ready + "await until(()=>pages()>1,80); " + idle + "const fixed=await settled(); return {fixed, ...await now()};"},
         {"name": "答完提交", "shot": True, "file": "4-review", "js": head + "const asked=[]; await home(); "
          "for(let k=0;k<12;k++){const c=card(); const opts=[...(c?.querySelectorAll('[data-slot=\"cc-askq-option\"]')||[])]; if(!opts.length) break; "
          " asked.push(title()); if(!opts.some(o=>o.querySelector('input')?.checked)){ "
@@ -61,7 +66,8 @@ def judge(params, results, camera_code=None):
 
     def same(seen):
         return (bool(half.get("code")) and seen.get("picked") == [half["code"]] and seen.get("title") == half.get("title") and seen.get("pages") == half.get("pages")
-                and (seen.get("first") or {}).get("picked") == ["purchase"] and seen.get("version") == half.get("version"))
+                and (seen.get("first") or {}).get("picked") == ["purchase"] and seen.get("version") == half.get("version")
+                and seen.get("fixed") == half.get("fixed"))
 
     return [
         {"case": "点「采购」补出后面的题，第 2 题点一项、不提交：本机存了一份", "seen": {"started": params.get("started"), **half},

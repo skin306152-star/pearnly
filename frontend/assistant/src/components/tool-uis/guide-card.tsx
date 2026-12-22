@@ -16,6 +16,8 @@ import { co, guide, steps } from "@/i18n";
 import { codeText } from "./operator-words";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught, withReport } from "@/lib/caught";
+import { keptDecided } from "@/lib/guide-kept";
+import { loadCard, saveCard } from "@/lib/managed-agents/drafts";
 import { fetchGuideCard } from "@/lib/guide";
 import type { DocReason } from "@/lib/guide-run";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
@@ -139,8 +141,9 @@ export const filesHanded = (args: unknown) => {
   return Array.isArray(files) && files.length > 0;
 };
 
-const Decided: FC<{ items: GuideDecided[]; disabled: boolean; open?: boolean; onChange?: (key: string, value: string) => void }> = ({
+const Decided: FC<{ items: GuideDecided[]; changed?: Record<string, string>; disabled: boolean; open?: boolean; onChange?: (key: string, value: string) => void }> = ({
   items,
+  changed = {},
   disabled,
   open,
   onChange,
@@ -161,7 +164,7 @@ const Decided: FC<{ items: GuideDecided[]; disabled: boolean; open?: boolean; on
             <ItemContent>
               <ItemTitle>{item.title || item.label}</ItemTitle>
               {item.options?.length ? (
-                <NativeSelect defaultValue={item.value} disabled={disabled} aria-label={item.title || item.label}
+                <NativeSelect value={changed[item.key] ?? item.value} disabled={disabled} aria-label={item.title || item.label}
                   onChange={(event) => onChange?.(item.key, event.currentTarget.value)}>
                   {item.options.map((option) => (
                     <NativeSelectOption key={option.code} value={option.code}>
@@ -306,7 +309,6 @@ export const GuideCardBody: FC<{
     else setLive(card);
   }
   const questions = useMemo(() => askQuestionsOf(live, company), [live, company]);
-  const changed = useRef<Record<string, string>>({});
   const fresh = useRef(card);
   fresh.current = card;
   useEffect(() => {
@@ -320,6 +322,16 @@ export const GuideCardBody: FC<{
     // 只在卡换了时重判一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale]);
+  // 「已定」里改过的：同答了没交的一起存本机，切走、刷新后回来还是改过的值（选项已经没有的不接）
+  const decidedAs = keep ? `${keep.card}+decided` : "";
+  const version = keep?.version ?? 0;
+  const [edited, setEdited] = useState<unknown>(() => (decidedAs ? loadCard(decidedAs, version) : null));
+  const changed = keptDecided(edited, live.decided);
+  const editDecided = (key: string, value: string) => {
+    const next = { ...changed, [key]: value };
+    setEdited(next);
+    saveCard(decidedAs, version, next);
+  };
   // 重判在途：排在后面的才算（前一次的回包晚到不换上）；同样的答不重判；在途时不让交（交了也是按旧卡）
   const peeking = useRef({ seq: 0, sent: "" });
   const [judging, setJudging] = useState(false);
@@ -358,8 +370,8 @@ export const GuideCardBody: FC<{
   }
   const submit = (result: AskResult) => {
     const decided = live.decided
-      .filter((item) => changed.current[item.key] && changed.current[item.key] !== item.value)
-      .map((item) => ({ key: item.key, value: changed.current[item.key]! }));
+      .filter((item) => changed[item.key] && changed[item.key] !== item.value)
+      .map((item) => ({ key: item.key, value: changed[item.key]! }));
     onSubmit([...guideAnswersOf(live, result), ...decided]);
   };
   return (
@@ -378,7 +390,7 @@ export const GuideCardBody: FC<{
         keep={keep}
         extra={
           <>
-            <Decided items={live.decided} disabled={!!busy} open={decidedOpen} onChange={(key, value) => (changed.current[key] = value)} />
+            <Decided items={live.decided} changed={changed} disabled={!!busy} open={decidedOpen} onChange={editDecided} />
             <ConnectReasons reasons={live.act_reasons} busy={!!busy} />
           </>
         }

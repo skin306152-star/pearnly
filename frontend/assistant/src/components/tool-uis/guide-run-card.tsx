@@ -511,7 +511,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   }, [view, load]);
   // 不在答题了（到了复核、办完、取消、失效）：存在本机的那份删掉
   const answering = !view || (view.status === "asking" && !!view.card);
-  useEffect(() => { if (!answering) dropCard(`guide:${run.run}`); }, [answering, run.run]);
+  useEffect(() => { if (!answering) for (const tail of ["", "+decided"]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   const act: Act = useMemo(() => (call, options) => {

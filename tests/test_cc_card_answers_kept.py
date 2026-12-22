@@ -87,7 +87,7 @@ for (const bad of [null, 1, "x", {}, { answers: 3 }]) assert.equal(keptAnswers(b
 
     def test_form_answers_come_back_where_the_question_and_option_still_are(self):
         run_ts(STORE + r"""
-import { keptForm, packForm } from "@/lib/guide-kept";
+import { keptDecided, keptForm, packForm } from "@/lib/guide-kept";
 const q = (key: string, input: any, more: any = {}): any => ({ key, input, rule: "", tier: "", title: key, required: true, ...more });
 const questions = [q("day", "date"), q("customer", "choice", { search: true, options: [{ code: "C1" }] }), q("method", "choice", { options: [{ code: "cash" }, { code: "bank" }] }),
   q("bills", "amounts", { options: [{ code: "I1" }, { code: "I2" }] }), q("note", "text"), q("tags", "multi", { options: [{ code: "a" }] })];
@@ -101,6 +101,16 @@ assert.deepEqual(back.decided, { book: "B2" });
 assert.equal(back.known.customer![0]!.name, "ลูกค้า");
 // 选项没有了的不接
 assert.ok(!("method" in keptForm({ values: { method: "cheque" }, decided: {} }, questions, [])!.values));
+// 一组小题逐格接：没填完的那格原样在，选项没有了的那格空着，不连累别的格
+const group = q("setup", "questions", { questions: [{ key: "date", input: "date", required: true }, { key: "store", input: "choice", required: true, options: [{ code: "W1" }] },
+  { key: "qty", input: "number", required: true }, { key: "kinds", input: "multi", options: [{ code: "a" }] }] });
+assert.deepEqual(keptForm({ values: { setup: { date: "2026-12-22", store: "W1", qty: "12.", kinds: ["a", "z"] } }, decided: {} }, [group], [])!.values,
+  { setup: { date: "2026-12-22", store: "W1", qty: "12.", kinds: ["a"] } });
+assert.deepEqual(keptForm({ values: { setup: { date: "2026-12-22", store: "W9" } }, decided: {} }, [group], [])!.values, { setup: { date: "2026-12-22" } });
+// 单据题卡「已定」里改过的：还列着、选项还在的才接
+const items = [{ key: "account", options: [{ code: "5300" }, { code: "5310" }] }, { key: "vat", options: [{ code: "claim" }] }];
+assert.deepEqual(keptDecided({ account: "5310", vat: "gone", old: "x" }, items), { account: "5310" });
+assert.deepEqual(keptDecided(null, items), {});
 assert.equal(packForm({ at: "day", values: {}, decided: {}, known: {} }), null);
 for (const bad of [null, "x", [], {}, { values: 1, decided: {} }]) assert.equal(keptForm(bad, questions, []), null);
 (globalThis as any).done();
@@ -111,7 +121,8 @@ for (const bad of [null, "x", [], {}, { values: 1, decided: {} }]) assert.equal(
         run = read("components/tool-uis/guide-run-card.tsx")
         self.assertIn("keep={{ card: `guide:${view.run}`, version: view.version }}", run)      # 按单据的题卡
         self.assertIn("saveCard(keepAs, view.version, pack);", run)                             # 按表单的题卡
-        self.assertIn("if (!answering) dropCard(`guide:${run.run}`);", run)
+        self.assertIn("if (!answering) for (const tail of [\"\", \"+decided\"]) dropCard(`guide:${run.run}${tail}`);", run)
+        self.assertIn("saveCard(decidedAs, version, next);", read("components/tool-uis/guide-card.tsx"))
         self.assertIn("keep={part.approval ? { card: `ask:${part.approval.id}`, version: 0 } : undefined}", read("components/tool-uis/ask-card.tsx"))
         for path in ("guide-card", "operator-choose", "operator-start"):
             self.assertIn("card: `tool:${", read(f"components/tool-uis/{path}.tsx"), path)
