@@ -135,7 +135,10 @@ class OwnRecords(unittest.TestCase):
         sys.modules[machine.__name__] = machine
         importlib.import_module("pearnly_cowork.folder_intake").machine = machine
         self.assertEqual(ownership.owner_after(Row(rule_owner="b@x")), "b@x")
+        cleared = []
+        frappe.clear_messages = lambda: cleared.append(1)
         self.assertEqual(ownership.owner_after(Row(rule_owner="left@x")), "a@x")
+        self.assertEqual(cleared, [1])  # 判原负责人时留下的「没有权限」不跟着保存成功弹出来
         self.assertEqual(ownership.owner_after(Row()), "a@x")
         self.assertEqual(ownership.rule_filters(), {"rule_owner": "a@x"})
         self.assertEqual(ownership.rule_filters("all@x"), {})
