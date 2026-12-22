@@ -65,7 +65,7 @@ def only(user, mode="chat") -> str:
     if mode == "operator":
         from pearnly_cowork.companies import service
 
-        rows = frappe.get_all(COMPANY, fields=service.FIELDS, order_by="creation asc", limit_page_length=0)
+        rows = frappe.get_all(COMPANY, fields=service.FIELDS, order_by="creation asc", limit_page_length=0)  # bounded: 本租户的公司主档，几十到几百家
         # 数到第二家能代录的就停；账套目录与云端名单都有请求内缓存，只查一次
         names = list(islice((row.name for row in rows if not service.operator_refusal(row)), 2))  # loop-query: 同上，请求内缓存
         return names[0] if len(names) == 1 else ""

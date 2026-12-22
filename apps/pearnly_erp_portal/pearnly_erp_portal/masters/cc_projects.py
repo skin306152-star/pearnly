@@ -69,7 +69,7 @@ def only(user, mode="chat") -> str:
     if mode == "operator" and visible:
         from pearnly_erp_portal.masters import cc_service
 
-        rows = frappe.get_all(cc_service.COMPANY, filters={"name": ["in", sorted(visible)]},
+        rows = frappe.get_all(cc_service.COMPANY, filters={"name": ["in", sorted(visible)]},  # bounded: 本人可见的公司（上一句已取的那份编号）
                               fields=["name", "express_enabled", "mrerp_connection", "tax_id", "branch"], limit_page_length=0)
         visible = visible - cc_service.not_operable(rows)
     return next(iter(visible)) if len(visible) == 1 else ""
