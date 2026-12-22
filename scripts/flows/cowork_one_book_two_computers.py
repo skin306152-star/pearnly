@@ -2,7 +2,7 @@
 （12-22 cc-models-2 发现列成两本、选到同事那条的代录说没有能写的电脑；12-23 修，`connections.service.FACT_KEYS` 漏放行文件号）。
 
 实验栈里没有真的 CC 桌面版：电脑沿用 `cowork_office_writer.py` 的造法（按心跳真实入口报、按正式入口领单与回执）。同事 B 的电脑在
-第一条连接上报 ``FLOWOP``，本人 A 的在第二条连接上报同一个文件号的 ``P:\\FLOWOP``（两种写法）。
+第一条连接上报 ``FLOWOP``，本人 A 的在第二条连接上报同一个文件号的 ``FLOWOPB``（两种写法）。
 
 1. 造数据时核：公司账套只有一本、带两处；按连接看仍各有一行（定时任务、自动推按自己那条找得到）；以前存下的三种编号（两处按路径算的、
    「连接|键」）读时都认回这一本，会话里存着旧编号的照样是「已选」。
@@ -73,14 +73,20 @@ from pearnly_core.express_operator import api, tasks
 from pearnly_cowork.companies import identity, provider, service as company_service, tasks as company_tasks
 frappe.db.set_value("Cowork ERP Connection", conn["name"], "allowed_users", frappe.as_json([{A!r}, {B!r}]))
 theirs = computer([{B!r}])
-first, spelled = conn, ("P:\\\\FLOWOP", "P:\\\\")
+first, spelled = conn, ("FLOWOPB", "E:\\\\FLOWOPB")
 frappe.set_user({A!r})
-conn = connections.configure(ws, "express", uuid4().hex, {LABEL!r}, {{**conf, "account_set": "P:\\\\FLOWOP", "express_root": "P:\\\\"}},
+conn = connections.configure(ws, "express", uuid4().hex, {LABEL!r}, {{**conf, "account_set": "FLOWOPB", "express_root": "E:\\\\FLOWOPB"}},
                              users=[{A!r}, {B!r}])
+refresh = connections.request_refresh(conn["name"], uuid4().hex)
+listed = {{**observation["account_sets"][0], "source_id": "FLOWOPB"}}
+listed["attributes"] = {{**listed["attributes"], "root": "E:\\\\FLOWOPB"}}
+connections.install_snapshot(conn["name"], {{**observation, "account_sets": [listed]}}, refresh["request_id"], conn["revision"],
+    {{"complete": True, "account_set": "FLOWOPB", "root_key": "E:\\\\FLOWOPB", "mappings": {{"accounts": [], "clients": []}},
+     "supplier_profiles": {{}}, "bank_index": [], "reported_config": {{}}}})
 frappe.db.commit()
 mine = computer([{A!r}])
 second, conn = conn, first
-own_key = "p:\\\\flowop"
+own_key = "flowopb"
 pool.put_facts(frappe.get_doc("Cowork ERP Connection", second["name"]), own_key, {{"reported_customers": [], "reported_suppliers": []}},
                device="lab", routine=False, now=frappe.utils.now_datetime())
 frappe.db.commit()
@@ -187,12 +193,12 @@ out["end"] = frappe.db.get_value("Cowork Push Record", record or "", "status")
 print(json.dumps(out, default=str))
 """)
     one = params["offered"]["default"]
-    both = sorted([[params["first"], "flowop"], [params["second"], "p:\\flowop"]])
-    op, own = params["operator"], {"connection": params["second"], "account_key": "p:\\flowop"}
+    both = sorted([[params["first"], "flowop"], [params["second"], "flowopb"]])
+    op, own = params["operator"], {"connection": params["second"], "account_key": "flowopb"}
     return [
         {"case": "公司账套只有一本、带两条连接各一处，默认就是它；按连接看各自找得到", "seen": {k: params[k] for k in ("offered", "books", "places")},
          "ok": bool(one) and len(params["offered"]["options"]) == 1 and params["books"] == [[one, both]]
-         and params["places"] == {params["first"]: ["flowop"], params["second"]: ["p:\\flowop"]}},
+         and params["places"] == {params["first"]: ["flowop"], params["second"]: ["flowopb"]}},
         {"case": "以前存下的编号（两处按路径算的、连接|键）都认回这一本，会话存着旧的仍是已选", "seen": [params["mapped"], op["session"]],
          "ok": params["mapped"] == [one] * 3 and one not in params["olds"] and op["session"] == ["set", one]},
         {"case": "代录：本人的关着、同事的在线，钉在本人那台、写进他那条连接；同事领不到，本人上线领到录成", "seen": op,

@@ -3246,6 +3246,23 @@ class BookIdentityTests(unittest.TestCase):
         for other in (identity.book_id("C9", self.UNC), identity.book_id("C1", self.MAPPED), "", "|"):
             self.assertEqual(provider.canonical_ledger(company, other), other)
 
+    def test_a_computer_that_reports_the_file_id_later_keeps_what_was_chosen(self):
+        # 线上一半的登记没有文件号（12-23）：照旧各算一本；电脑后来才报，编号从按路径换成按文件号，存着的仍是同一本
+        company = self._company(uid=False)
+        fresh_request()
+        options = [item["id"] for item in provider.ledgers(company, "2026-10", "", "a@example.com")["options"]]
+        self.assertEqual(len(options), 2)
+        connections.catalogs["C2"][0]["attributes"]["book_uid"] = self.UID  # 先只有一台报：仍是两本，各认各的
+        fresh_request()
+        found = [provider.canonical_ledger(company, item) for item in options]
+        self.assertEqual(len(set(found)), 2)
+        self.assertEqual(sum(item not in options for item in found), 1)
+        connections.catalogs["C1"][0]["attributes"]["book_uid"] = self.UID  # 两台都报了：同一本
+        fresh_request()
+        only = [item["id"] for item in provider.ledgers(company, "2026-10", "", "a@example.com")["options"]]
+        self.assertEqual({provider.canonical_ledger(company, item) for item in options + found}, set(only))
+        self.assertEqual(len(only), 1)
+
     def test_what_is_looked_up_per_connection_still_sees_the_book_on_each_of_them(self):
         # 合成一本只给人看、给人选；定时任务、自动推按自己那条连接找账套，两条连接上的都要找得到（只剩合成的那条时，
         # 另一条连接上的任务会停在「没有账套」）
