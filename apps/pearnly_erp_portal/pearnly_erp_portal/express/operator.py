@@ -457,7 +457,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         return {"doc_id": doc_id, "state": "blocked", "reason": isolate.READ_FAILED, "message": _("Invalid value")}
     # 要人选的只放还没定的：卡上点过 / 按对方记住过的付款（source = 记住的）已定，不再问（12-03 测试机2：开始前卡片答完付款，
     # 刷新又问同一题，卡片永远到不了「就绪」）；只有预选、没人点过的照问（11-08 管钱：不按默认「已付、现金」悄悄交单）
-    own = [needed_of(item, item.get("options") or []) for item in asked if item.get("source") != card.REMEMBERED]
+    own = [needed_of(item, item.get("options") or []) for item in asked if item.get("source") not in SETTLED]
     if found is None:
         check = {**view, "state": "check", "items": asked}
         return {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own, "precheck": check}
@@ -467,7 +467,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         # 那时的判定走（等待 / 写不了如实报），不留到保存时只给「编辑」
         state, reason = card.CHECK, ""
         found = {**found, "items": []}
-    if state == "ready" and any(item.get("source") != card.REMEMBERED for item in asked):
+    if state == "ready" and any(item.get("source") not in SETTLED for item in asked):
         # Express 那边可写、记录自己还有没定的（付款只有预选没点过、行、仓）：照样出这几题，点了才算（主会话 11-16）
         state, reason = "check", ""
     shown = book_target(found["result"].get("book"))
@@ -864,6 +864,7 @@ def _express_keys(company, name, answers) -> set:
 INTAKE_SUBJECT = "erp-intake:"
 ERP_ITEM_TITLE = "guide.q.erp_item"
 UNPAID = "credit"
+SETTLED = frozenset({"remembered", "face"})  # 付款已定、不再问的来源：点过 / 记住的，票面写明的
 RECORD_ONLY = "@record"
 METHOD_LABELS = {"cash": "Cash", "transfer": "Transfer", "promptpay": "PromptPay", "bank": "Bank", "cheque": "Cheque",
                  "other": "Other"}
@@ -895,15 +896,16 @@ def intake_items(company, doc, result) -> list:
     value = payment_default(company, doc.direction, result)
     # 卡上点过的（这一张写回了记录）、按对方记住过的（点过一次）是已定的，不再问；只按票面判出的是预选，点了才算（主会话 11-16）
     kept = bool(value) and choices.chosen(company, PAYMENT_KIND, payment_subject(doc.direction, result)) == value
+    printed = bool(value) and not kept and printed_payment(doc.direction, result) == value  # 票面写明的也是已定的（12-22）
     if chosen.get("payment_decided") or getattr(doc, "source", "") == SOURCE_LINE:
         # LINE 收单：付款在上传前已选（`line_flow` 的已付 / 未付、付款方式），是已定的
-        value, kept = (UNPAID if not doc.is_paid else str(doc.payment_method or "")), True
+        value, kept, printed = (UNPAID if not doc.is_paid else str(doc.payment_method or "")), True, False
     # 预选的依据（推荐项下面那行，同 Express 那些题）：只给按票面判出的预选，已定的不用
-    why = payment_proposal(doc.direction, result)[2] if value and not kept else ""
+    why = payment_proposal(doc.direction, result)[2] if value and not kept and not printed else ""
     methods = [{"code": code, "name": _(METHOD_LABELS[code])} for code in _methods(doc.direction)] \
         + [{"code": UNPAID, "name": _("Unpaid")}]
     items = [{"kind": "payment", "subject": payment_subject(doc.direction, result), "label": label, "value": value,
-              "source": card.REMEMBERED if kept else card.RULE if value else "", "direction": doc.direction,
+              "source": card.REMEMBERED if kept else card.FACE if printed else card.RULE if value else "", "direction": doc.direction,
               "options": [{**row, "note": _(why)} if why and row["code"] == value else row for row in methods],
               # 描述句（12-19，同 Cowork 付款题）：只在票面没判出付款方式时说「票面没有写明…」；按票面判出了预选的那句不成立，不带
               **({} if value else {"context": {"why": "choice.why.payment"}})}]
@@ -1097,17 +1099,29 @@ def payment_subject(direction, result) -> str:
     side = ("supplier" if direction == "purchase" else "buyer")
     tax = re.sub(r"\D", "", str(result.get(f"{side}_tax_id") or ""))
     name = " ".join(str(result.get(f"{side}_name") or "").split())
-    return f"{INTAKE_PAY}{direction}|{tax or 'name:' + name}"[:140]
+    # 票面写明付款的另归一类（12-22）：同一对方写明现金的票与没写的票不合成一题；记住的「赊」是对没写明的票说的，不盖写明的；
+    # 人把写明的改掉也只记给这一对方写着同样付款的票
+    printed = printed_payment(direction, result)
+    suffix = f"|face:{printed}" if printed else ""
+    return f"{INTAKE_PAY}{direction}|{tax or 'name:' + name}"[:140 - len(suffix)] + suffix
+
+
+def printed_payment(direction, result) -> str:
+    """票面写明的付款（识别时定，`tax_documents.payment_terms`）→ 付款题的值；没写明回空。"""
+    from pearnly_erp_portal.integrations import line_flow
+
+    found = line_flow.printed_payment(direction, result)
+    return "" if not found else found.get("payment_method") if found["is_paid"] else UNPAID
 
 
 def payment_default(company, direction, result) -> str:
-    """这张票的付款预选（没有把握回空）：按对方记住的；采购按票面（晚于单据日期的到期日 = 未付，否则已付现金）；销售没记住回空。"""
+    """这张票的付款预选（没有把握回空）：按对方记住的；票面写明的；采购按票面（晚于单据日期的到期日 = 未付，否则已付现金）；销售没记住回空。"""
     from pearnly_erp_portal.express import choices
 
     remembered = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result))
     if remembered == UNPAID or remembered in _methods(direction):
         return remembered
-    return payment_proposal(direction, result)[0]
+    return printed_payment(direction, result) or payment_proposal(direction, result)[0]
 
 
 def payment_proposal(direction, result) -> tuple:
@@ -1123,7 +1137,8 @@ def payment_proposal(direction, result) -> tuple:
 
 
 def settle_payment(company, name, record=None) -> bool:
-    """提交前付款定没定（代录开录、引导直写确定同一个判法）：卡上点过的；没点过、但对这个对方点过一次记住了的，写回记录也算定了。
+    """提交前付款定没定（代录开录、引导直写确定同一个判法）：卡上点过的；没点过、但对这个对方点过一次记住了的、或票面写明的，写回记录
+    也算定了。
     只按票面判出的预选（采购按到期日、否则「已付、现金」）没点过不算，这一张留下要人定（卡上没点过的预选不生效，主会话 11-16）。"""
     import json
 
@@ -1144,14 +1159,15 @@ def settle_payment(company, name, record=None) -> bool:
 
 
 def remembered_payment(company, record) -> str:
-    """这条收单记录的对方按公司记住的付款（点过一次的「已付哪种方式 / 未付」）；没记住、记的值已不可选回空。纯读：引导结果卡说
+    """这条收单记录的对方按公司记住的付款（点过一次的「已付哪种方式 / 未付」），没记住的按票面写明的；都没有回空。纯读：引导结果卡说
     「为什么留下」与提交前的 :func:`settle_payment` 同一个判法（记住的算已定）。"""
     import json
 
     from pearnly_erp_portal.express import choices
 
-    value = choices.chosen(company, PAYMENT_KIND, payment_subject(record.direction, json.loads(record.result or "{}")))
-    return value if value == UNPAID or value in _methods(record.direction) else ""
+    result = json.loads(record.result or "{}")
+    value = choices.chosen(company, PAYMENT_KIND, payment_subject(record.direction, result))
+    return value if value == UNPAID or value in _methods(record.direction) else printed_payment(record.direction, result)
 
 
 def _payment_values(direction, value) -> dict:

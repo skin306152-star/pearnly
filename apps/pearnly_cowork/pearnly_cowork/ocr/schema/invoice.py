@@ -215,6 +215,8 @@ class ThaiInvoice(BaseModel):
     payment_method: str = Field(
         default="", description="how paid as printed: cash|transfer|qr|card, empty if not shown"
     )
+    payment_status: str = Field(default="", description="paid|credit as written on the document; set by code from the printed payment "
+                                "words (tax_documents.payment_terms), never asked from a model")
     currency: str = Field(
         default="",
         description="currency code/word as printed ONLY if clearly NOT Thai baht "
@@ -278,6 +280,7 @@ class ThaiInvoice(BaseModel):
         "notes",
         "category",
         "payment_method",
+        "payment_status",
         "currency",
         mode="before",
     )(_coerce_to_str)

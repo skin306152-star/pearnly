@@ -237,6 +237,7 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
                          ledger=book_match.matcher(company, book_match.book_for(company, result.get("doc_date"))),
                          party_name=(frappe.db.get_value("ERP Supplier", supplier, "supplier_name") if supplier else None)
                          or result.get("supplier_name"))
+    from pearnly_erp_portal.integrations import line_flow
     from pearnly_erp_portal.masters.selection import several_by_tax
 
     # 同税号几个供应商档：页面供应商栏留空、必填并聚焦，提交时必须选一个（`masters.selection.require_pick`，12-14）
@@ -244,6 +245,7 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
                   ocr_model=model, additional=extras,
                   party_several=bool(company) and several_by_tax("supplier", result.get("supplier_tax_id"), company=company))
     result.update(checks.marks(result))
+    result.update(line_flow.printed_payment("purchase", result))  # 网页表单照票面填「已付 / 付款方式」
     return result
 
 
@@ -262,6 +264,8 @@ def _structured(raw):
     for key in ("supplier_tax_id", "buyer_tax_id"):
         result[key] = doc_amounts.repaired_tax_id(result.get(key))
     result["buyer_name"] = raw.get("buyer_name")
+    if raw.get("printed_payment"):
+        result["printed_payment"] = raw["printed_payment"]  # 票面写明的现 / 赊（`recognition.claude.to_raw`）
     if isinstance(raw.get("party_marks"), dict):
         result["party_marks"] = raw["party_marks"]  # 票面分店原文（`recognition.claude.to_raw`），随识别标记落单
     # 票种：票面标题认得出就以标题为准，其次模型给的，都没有就是「其他」（共用码表，ADR-0012）。
