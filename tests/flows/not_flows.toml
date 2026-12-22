@@ -8,6 +8,10 @@ file = "apps/pearnly_control/pearnly_control/issues.py"
 reason = "控制面开户单：真开户会在身份服务建号、写各产品站点（对外写入），回归实验室不跑；发号流程由 tests/test_cloud_onboarding.py 离线守住"
 
 [[file]]
+file = "apps/pearnly_control/pearnly_control/teardown.py"
+reason = "控制面拆租户：真拆会删身份服务里的账号、登录客户端、LINE 配置与各产品站点（对外删除），回归实验室不跑；离线由 tests/test_teardown_members.py 守住，查共用登录那条在本机管理后台只读核过真数据"
+
+[[file]]
 file = "apps/pearnly_control/pearnly_control/onboarding/welcome.py"
 reason = "控制面开户欢迎信：开户完成时由控制面发信（带初始密码、经正式发信账户），回归实验室不开户、不发信；离线由 tests/test_welcome_email.py、并发由本机实验栈 scripts/conflict-silent-loss-lab-verify.py（billing 站 control.welcome_once）守住"
 
