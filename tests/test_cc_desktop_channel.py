@@ -590,6 +590,7 @@ class Queue(Base):
         """12-03 NLT #8：正在写的撤不了，退回排队歇 30 秒又被派出去。要撤（`request_cancel`）：排队中的当场撤；正在写的记下，
         这一轮没写进去（等账套 / 普通失败）就撤掉、不再派；写成的照实记成功。"""
         queued = self.enqueue(name="SD-Q")
+        self.assertFalse(jobs.find_by_name(queued["job"])["maybe_written"])  # 没领走过：能撤
         self.assertEqual(jobs.request_cancel(queued["job"], "collection.withdrawn")["status"], "cancelled")
         busy = self.enqueue(name="SD-1")
         self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [busy["job"]])
@@ -615,6 +616,21 @@ class Queue(Base):
         self.ack(self.office, refused["job"], result="failed", express_docnum=None, error="[FIELD_TOO_LONG] too long")
         self.assertEqual(jobs.find_by_name(refused["job"])["status"], "manual")
 
+    def test_a_parked_job_is_not_sent_again_by_a_late_receipt_that_nothing_was_written(self):
+        """可能已写的件人点了停止（`park_lost`），那台电脑只是断了网、恢复后才报「没写进去」（等账套 / 普通失败）：撤掉，不排回去。"""
+        for number, late in enumerate(({"outcome": "waiting_lock", "error": "[ACCOUNT_BUSY_LOCKED] the account set is open in Express"},
+                                       {"error": "write failed"})):
+            job = self.enqueue(name=f"SD-P{number}")["job"]
+            self.lease(self.office)
+            row = fake.STATE.db.table(documents.JOB)[job]
+            row.update(status="queued", reason=jobs.LOST, route_device=self.office.device, lease_device=None, lease_expires_at=None,
+                       writing_key=None, attempt=1)  # 收回时的样子（`_recover`）
+            jobs.park_lost(job, "[OPERATOR_STOPPED]")
+            self.ack(self.office, job, result="failed", express_docnum=None, **late)
+            row = fake.STATE.db.table(documents.JOB)[job]
+            self.assertEqual((row["status"], row["reason"]), ("cancelled", "[OPERATOR_STOPPED]"), late)
+            self.assertEqual(self.lease(self.office)["jobs"], [])
+
     def test_a_withdrawn_job_lost_in_the_computer_stays_result_unknown(self):
         """要撤的一件领走后丢在电脑手里（CC 重启再来领）：不重发、不当撤了——可能已写进去，转人工、结果不明。"""
         job = self.enqueue()
@@ -623,7 +639,19 @@ class Queue(Base):
         self.assertEqual(self.lease(self.office)["jobs"], [])
         found = fake.STATE.db.table(documents.JOB)[job["job"]]
         self.assertEqual((found["status"], found["reason"]), ("manual", jobs.LOST))
+        self.assertFalse(jobs.lost_computer_left(job["job"]))
+        device = fake.STATE.db.table(documents.DEVICE)[self.office.device]
+        token, device["token_digest"] = device["token_digest"], None
+        self.assertTrue(jobs.lost_computer_left(job["job"]))  # 那台电脑断开了：排回去也没有电脑能核
+        device["token_digest"] = token
         jobs.retry(job["job"])  # 人核对后要再写：要撤的作罢
+        self.assertTrue(jobs.find_by_name(job["job"])["maybe_written"])  # 原因清空了、仍钉在原来那台：还是可能已写，停止 / 撤回不撤
+        jobs.park_lost(job["job"], "[OPERATOR_STOPPED]")  # 又点了停止：不撤、不再派，仍钉在原来那台
+        self.assertEqual(self.changes[-1]["reason"], jobs.LOST)
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+        found = fake.STATE.db.table(documents.JOB)[job["job"]]
+        self.assertEqual((found["status"], found["route_device"]), ("manual", self.office.device))
+        jobs.retry(job["job"])
         self.assertEqual(fake.STATE.db.table(documents.JOB)[job["job"]]["cancel_requested"], "")
         self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job["job"]])
 

@@ -48,6 +48,34 @@ def _now():
 # ── 给产品 ─────────────────────────────────────────────────────────────────────
 
 
+def maybe_written(row) -> bool:
+    """排队中、但账套里可能已经有了：电脑领走后没了回执，钉回原来那台等它核（:func:`_recover`）；人点了重试后原因清空、照旧钉着
+    （:func:`retry`），也算。撤了它再交一件就是第二张：产品的停止 / 撤回都不撤这种（停止改走 :func:`park_lost`）。钉在读文件夹那台、还没领走过的不算；电脑回了
+    「没写进去、再排」的已不钉，也不算。"""
+    return row.get("status") == "queued" and (
+        row.get("reason") == LOST or (bool(row.get("route_device")) and int(row.get("fence") or 0) > 0))
+
+
+def park_lost(name, reason="cancelled") -> dict:
+    """可能已写进账套的这件（:func:`maybe_written`）人点了停止：不撤（撤了再交就是第二张），也不再派——电脑一上线会先领单，核到没写过
+    就接着写了。转人工、结果不明，仍钉在原来那台：迟到的回执照收，人点了重试才回到那台去核。
+    同时记下「要撤」（同正在写时要撤、随后没了回执的收尾）：迟到的回执说没写进去就撤掉，不因此又排回去派出去。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if not maybe_written(doc.as_dict()):
+        frappe.throw(_("cc_desktop.job_busy"))
+    doc.update({"status": "manual", "reason": LOST, "lease_expires_at": None, "cancel_requested": str(reason or "cancelled")[:140]})
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
+    return view(doc.as_dict())
+
+
+def lost_computer_left(name) -> bool:
+    """结果不明的这件钉着的那台电脑已经断开 / 移除（没有令牌）：排回去也没有电脑能领、能核。"""
+    pinned = frappe.db.get_value(JOB, name, "route_device")
+    device = frappe.db.get_value(documents.DEVICE, pinned, ["token_digest", "retired_at"], as_dict=True) if pinned else None
+    return not device or bool(device.retired_at) or not device.token_digest
+
+
 def view(row) -> dict:
     """一件写账给产品看的样子（不含载荷）。"""
     if row is None:
@@ -70,6 +98,7 @@ def view(row) -> dict:
             "status": row.get("status"), "docnum": row.get("docnum") or "", "stage": row.get("stage") or "",
             "reason": row.get("reason") or "", "verify_state": row.get("verify_state") or "", "verify": verify,
             "attempt": int(row.get("attempt") or 0),
+            "maybe_written": maybe_written(row),
             # 正在写时要撤（:func:`request_cancel`）：这一轮写完没写进去就撤掉，写成了照实记成功
             "cancel_requested": row.get("cancel_requested") or "", "device": row.get("written_by_device") or row.get("lease_device")
             or row.get("route_device") or "", "written_at": row.get("written_at"),

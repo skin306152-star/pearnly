@@ -3279,12 +3279,15 @@ class OperatorStop(PushModule):
         from pearnly_erp_portal.express import operator
         docs = fake.STATE.db.table(self.push.PURCHASE)
         docs["PI-1"] = {"name": "PI-1", "status": self.push.ready(self.push.PURCHASE), "owner": "a@x", "ledger_reason": "", **doc}
+        class Row(dict):
+            __getattr__ = dict.get
+
         rows = {"J1": dict(job or {})}
         real, asked = frappe.db.get_value, []
 
         def get_value(doctype, name, *args, **kw):
             if doctype == operator.jobs.JOB:
-                return types.SimpleNamespace(**rows[name])
+                return Row(**{"reason": "", "route_device": None, "fence": 0, **rows[name]})
             return real(doctype, name, *args, **kw)
 
         def cancel(name, reason="cancelled"):
@@ -3296,6 +3299,7 @@ class OperatorStop(PushModule):
 
         with mock.patch.object(frappe.db, "get_value", get_value), \
                 mock.patch.object(operator.jobs, "request_cancel", cancel), \
+                mock.patch.object(operator.jobs, "park_lost", lambda name, reason: asked.append("park %s %s" % (name, reason))), \
                 mock.patch.object(operator, "_target", lambda company, doc_id: (self.push.PURCHASE, "PI-1")):
             return operator.withdraw("CO-1", ["P:PI-1"])["P:PI-1"], docs["PI-1"], asked
 
@@ -3326,6 +3330,46 @@ class OperatorStop(PushModule):
     def test_a_document_still_waiting_for_a_computer_is_not_left_for_the_minute_poll_to_write_directly(self):
         out, doc, _asked = self.stop({"ledger_state": "held", "ledger_job": None, "ledger_reason": E.NO_WRITER})
         self.assertEqual((out, doc["ledger_reason"]), ("withdrawn", "[OPERATOR_STOPPED]"))
+
+    def test_a_job_that_may_already_be_written_is_not_taken_back(self):
+        """电脑领走后没了回执、钉回原来那台（排队中、结果不明）：Express 里可能已有，撤了再「继续」会录出第二张；照排着，电脑
+        一上线又接着录。转成结果不明、不再派。"""
+        key = self.push.OPERATOR_KEY + "b1:PI-1"
+        # 第二种：人点过重试，原因清空了，仍钉在原来那台（`cc_desktop.jobs.retry`）
+        for job in ({"status": "queued", "request_key": key, "reason": self.push.jobs.LOST},
+                    {"status": "queued", "request_key": key, "reason": "", "route_device": "PC-1", "fence": 1}):
+            out, doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, job)
+            self.assertEqual((out, asked, doc["ledger_state"], doc["ledger_job"]), ("settled", ["park J1 [OPERATOR_STOPPED]"], "queued", "J1"))
+        # 钉在读文件夹那台、没领走过的照撤
+        out, _doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, {"status": "queued", "request_key": key, "route_device": "PC-1"})
+        self.assertEqual((out, asked), ("withdrawn", ["J1"]))
+        # 还排着的（没点停止）再交一次：还是那一件，不另交
+        fake.STATE.db.table(self.push.PURCHASE)["PI-1"].update(ledger_state="queued", ledger_job="J1")
+        with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, **job}), \
+                mock.patch.object(self.push.jobs, "of_source", lambda *a: [{"job": "J1", **job}]), \
+                mock.patch.object(self.push.jobs, "enqueue", side_effect=AssertionError("must not queue a second one"), create=True):
+            self.assertIsNone(self.push.recheck_operator(self.push.PURCHASE, "PI-1"))
+            self.assertFalse(self.push.release_operator(self.push.PURCHASE, "PI-1"))
+            self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1", operator={"id": "b1"}), {"status": "already_queued"})
+
+    def test_continuing_one_whose_result_is_unknown_sends_the_same_job_back_to_its_computer(self):
+        """正在录时点停止、电脑随后断开：那一件转人工、结果不明。点「继续」/ 重录原样再排、钉回原电脑去核，不撤旧件另交一件。"""
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        docs["PI-1"] = {"name": "PI-1", "ledger_state": "held", "ledger_job": "J1", "ledger_reason": E.LOST}
+        job, sent = {"job": "J1", "status": "manual", "request_key": self.push.OPERATOR_KEY + "b1:PI-1", "reason": self.push.jobs.LOST}, []
+        with mock.patch.object(self.push.jobs, "find_by_name", lambda name: dict(job)), \
+                mock.patch.object(self.push.jobs, "retry", lambda name: sent.append(name)), \
+                mock.patch.object(self.push.jobs, "lost_computer_left", lambda name: gone, create=True), \
+                mock.patch.object(self.push.jobs, "cancel", side_effect=AssertionError("must not cancel")):
+            gone = False
+            self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), "")
+            gone = True  # 那台电脑已断开 / 移除：没有电脑能核，不排，照旧结果不明
+            self.assertEqual(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), E.LOST)
+            for other in ({"reason": "[OPERATOR_SCREEN_LOCKED] x"}, {"request_key": "erp:purchase:PI-1"}, {"status": "leased"}):
+                held, job = job, {**job, **other}
+                self.assertIsNone(self.push.recheck_operator(self.push.PURCHASE, "PI-1"), other)
+                job = held
+        self.assertEqual(sent, ["J1"])
 
     def test_what_the_computer_is_writing_or_has_finished_is_left_to_it(self):
         key = self.push.OPERATOR_KEY + "b1:PI-1"

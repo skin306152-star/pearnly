@@ -1,0 +1,114 @@
+"""流程用例：代录电脑领走后断开、没回执（Express 里可能已录进）时点「停止」，再「继续」 → 始终只有一件写账、账套里只有一张
+（12-22 第一批冻结后查出：停止会撤掉这一件，再继续就另交一件，可能录出第二张）。
+
+- 页面：这张还在等原来那台电脑，点停止；写账件不撤、转成结果不明（人工），仍钉在原电脑，电脑来领单也领不到它。
+- 站点级：点停止后「继续」，还是这一件钉回原电脑去核，不另交；再停止照样转结果不明、单张重试还是这一件；
+  停止后原来那台电脑的迟到回执照收，单据照实记单号，前后只有一件写账。
+
+准备与清理借 ``cc_operator_round``（同一套真采购单与账套资料）。只用 new 数据集。
+"""
+from __future__ import annotations
+
+import cc_operator_round as base
+from cc_lib import JS
+
+TITLE = "代录电脑领走后没回执（可能已录进）时点停止再继续：不撤、不另交，只有一张"
+USER = base.USER
+
+
+def prepare(lab, manifest):
+    params = base.prepare(lab, manifest)
+    return {**params, **lab.python(manifest["site"], f"""
+from pearnly_core.cc_desktop import devices, jobs
+from pearnly_core.express_operator import tasks
+from pearnly_erp_portal.express import push
+frappe.set_user({USER!r})
+name = {params["docs"][0]!r}
+device = devices.register(device_key="flow-stop-lost-" + frappe.generate_hash(length=32), device_name="FLOW-LOST")["device"]
+job = frappe.db.get_value(push.PURCHASE, name, "ledger_job")
+# 电脑领走后过了租约没回报、收回的样子（`cc_desktop.jobs._recover`）：排队中、原因结果不明、钉在原来那台
+frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": jobs.LOST, "attempt": 1, "fence": 1, "route_device": device,
+                    "meta_json": None, "lease_device": None, "lease_expires_at": None, "writing_key": None}}, update_modified=False)
+frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
+task = frappe.get_doc(tasks.DOCTYPE, {params["task"]!r})
+task.documents = [r for r in task.documents if r.doc_id == "P:" + name]
+for row in task.documents:
+    row.update({{"state": "queued", "done_at": None, "reason": ""}})
+task.status, task.finished_at = "queued", None
+task.flags.ignore_permissions = True
+task.save()
+frappe.db.commit()
+print(json.dumps({{"lost_job": job, "lost_doc": name, "lost_device": device, "lost_reason": jobs.LOST}}))
+""")}
+
+
+def cleanup(lab, manifest, params):
+    base.cleanup(lab, manifest, params)
+    if params.get("lost_device"):
+        lab.python(manifest["site"], f"""
+frappe.db.set_value("Pearnly CC Device", {params["lost_device"]!r}, {{"retired_at": frappe.utils.now_datetime(), "token_digest": None}},
+                    update_modified=False)
+frappe.db.commit()
+print("{{}}")
+""")
+
+
+def steps(params, camera_code=None):
+    return [{"name": "点停止", "shot": True, "file": "1-stopped",
+             "js": JS + "const stop=await until(()=>q('[data-stop]'),160); q('[data-stop]')?.click(); await sleep(4000); return {stop: !!stop};"}]
+
+
+def judge(params, results, camera_code=None):
+    seen = next((r.get("value") or {} for r in results if r.get("step") == "点停止"), {})
+    return [{"case": "等原来那台电脑时有停止键，点得到", "seen": seen, "ok": bool(seen.get("stop"))}]
+
+
+def verify(lab, manifest, params, camera_code=None):
+    seen = lab.python(manifest["site"], f"""
+from pearnly_core.cc_desktop import jobs
+from pearnly_core.express_operator import tasks
+from pearnly_erp_portal.express import push
+frappe.set_user({USER!r})
+name, task = {params["lost_doc"]!r}, {params["task"]!r}
+def look():
+    frappe.db.commit()
+    return {{"jobs": [dict(r) for r in frappe.get_all("Pearnly CC Job", filters={{"source_name": name}}, order_by="creation asc",
+                                                    fields=["name", "status", "reason", "route_device"])],
+             "doc": dict(frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_job", "ledger_docnum"], as_dict=True)),
+             "row": [(r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, task).documents]}}
+stopped = look()
+doc = frappe.get_doc(tasks.DOCTYPE, task, for_update=True)
+handed, skipped = tasks.rehand(doc, ["P:" + name])
+again = {{"handed": [r["status"] for r in handed], "skipped": skipped, **look()}}
+# 继续后又点停止：原因清空了、仍钉在原来那台，照样不撤、不再派
+tasks.push_control(task, tasks.STOP, [])
+stopped_again = look()
+tasks.answer(task, "P:" + name, [])
+retried = look()
+tasks.push_control(task, tasks.STOP, [])
+# 停着的时候，原来那台电脑的迟到回执到了：已录进，回单号
+frappe.db.set_value("Pearnly CC Job", {params["lost_job"]!r}, {{"status": "success", "reason": "", "docnum": "RR-FLOW-1"}}, update_modified=False)
+jobs.products.job_changed(jobs.find_by_name({params["lost_job"]!r}))
+frappe.set_user("Administrator")
+push.poll()
+print(json.dumps({{"stopped": stopped, "again": again, "retried": retried, "stopped_again": stopped_again, "done": look()}}, default=str))
+""")
+    job = params["lost_job"]
+    before = {r["name"] for r in (seen["stopped"]["jobs"])}
+
+    def same(part, status):
+        live = [r for r in part["jobs"] if r["status"] != "cancelled"]
+        return {r["name"] for r in part["jobs"]} == before and [(r["name"], r["status"]) for r in live] == [(job, status)]
+
+    lost = next((r for r in seen["stopped"]["jobs"] if r["name"] == job), {})
+    return [
+        {"case": "停止后这一件不撤、也不再派：结果不明，仍钉在原来那台", "seen": seen["stopped"],
+         "ok": same(seen["stopped"], "manual") and lost.get("reason") == params["lost_reason"] and lost.get("route_device") == params["lost_device"] and seen["stopped"]["doc"]["ledger_job"] == job},
+        {"case": "继续：还是这一件，钉回原电脑，不另交", "seen": seen["again"],
+         "ok": same(seen["again"], "queued") and seen["again"]["handed"] == ["queued"]},
+        {"case": "单张重试：还是这一件，钉回原电脑", "seen": seen["retried"],
+         "ok": same(seen["retried"], "queued") and seen["retried"]["row"][0][0] == "queued"},
+        {"case": "继续后再点停止：还是不撤、不再派", "seen": seen["stopped_again"], "ok": same(seen["stopped_again"], "manual")},
+        {"case": "停着时迟到的回执照收：照实记单号，前后只有一件", "seen": seen["done"],
+         "ok": same(seen["done"], "success") and seen["done"]["doc"]["ledger_docnum"] == "RR-FLOW-1"},
+    ]

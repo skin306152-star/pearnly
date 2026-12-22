@@ -535,6 +535,21 @@ def operator_owned(doctype, name) -> bool:
         and last.get("status") not in ("success", "cancelled")
 
 
+def recheck_operator(doctype, name) -> str | None:
+    """代录再录一次前：上一件是代录交的、停在结果不明（电脑领走后没了回执，Express 里可能已有）——不撤旧件另交一件（会录出第二张），
+    原样再排、钉回原来那台电脑，由它核过再说（同单据页「再写一次」遇到结果不明，`api.retry`）。
+    回空串 = 排回去了；那台电脑已断开 / 移除、没有电脑能核的不排，回结果不明这个原因，由人先在 Express 核对；不是这种情形回 ``None``。"""
+    current = frappe.db.get_value(doctype, name, "ledger_job")
+    job = jobs.find_by_name(current) if current else None
+    if not job or job.get("status") != "manual" or job.get("reason") != jobs.LOST \
+            or not str(job.get("request_key") or "").startswith(OPERATOR_KEY):
+        return None
+    if jobs.lost_computer_left(job["job"]):
+        return jobs.LOST
+    jobs.retry(job["job"])
+    return ""
+
+
 def release_operator(doctype, name) -> bool:
     """代录再录一次前：这张单上一件是代录交的、转人工了（停在要人处理），撤掉它、单据回到排队，好让代录重新交（同「再写一次」
     撤旧件的做法，只是之后仍交代录）。不是代录的件、或件还在排队 / 在写，什么都不做。"""
