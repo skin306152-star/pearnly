@@ -228,8 +228,8 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
         "warehouse": warehouse, "to_warehouse": destination, "supplier": None if transfer or direction == ADJUST else supplier,
         "doc_no": doc_no, "reason": reason, "purpose": _purpose(direction, purpose),
         # 部门（12-22）：单头一个、可以留空；没给这一栏的取建议值，调拨不带（`masters.document_department`）
-        "department": document_department.settle(company, document_department.kind_of(direction), department,
-                                                day=posting_date, warehouse=warehouse),
+        **document_department.settle(company, document_department.kind_of(direction), department,
+                                      day=posting_date, warehouse=warehouse),
         "ref_type": ref_type, "ref_id": ref_id, "stock_count": stock_count, "dedupe_key": dedupe_key, "status": "draft",
         # 调拨不带单价（调出按调出位置均价、调入随调出，过账时算）
         "lines": [{**_line_row(line), **({"unit_cost": None} if transfer else {})} for line in lines],
@@ -405,8 +405,9 @@ def update_entry(name, **changes):
     if "purpose" in changes:
         doc.purpose = _purpose(doc.direction, changes["purpose"])
     if "department" in changes:
-        doc.department = document_department.settle(company, document_department.kind_of(doc.direction),
-                                                    changes["department"], keep=doc.get("department"))
+        doc.update(document_department.settle(company, document_department.kind_of(doc.direction), changes["department"],
+                                              keep=doc.get("department"), day=changes.get("posting_date") or doc.posting_date,
+                                              warehouse=doc.warehouse))
     before = doc.warehouse
     transfer = doc.direction == TRANSFER
     for field in ("posting_date", "warehouse", "supplier", "reason"):

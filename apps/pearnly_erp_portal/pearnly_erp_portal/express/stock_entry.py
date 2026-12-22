@@ -236,8 +236,7 @@ def document(name, ref, base=False) -> dict:
         body["to_loccod"] = warehouses.get(doc.to_warehouse, "")
     else:
         # 单头选的部门（12-22）：码、「不记部门」（人清空了预填的）或空（`document_department.wire`）；调拨不带
-        body["department"] = document_department.wire(document_department.company_of(doc), doc.get("department"),
-                                                      document_department.kind_of(doc.direction), doc.posting_date, doc.warehouse)
+        body["department"] = document_department.wire(doc)
     missing = contracts.unmapped(warehouses)
     if missing:
         body["unmapped_warehouses"] = missing  # Express 里没有对应仓库的仓：`push.send` 停下交人（G15）

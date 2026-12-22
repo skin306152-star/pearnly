@@ -18,6 +18,7 @@
   "due_date",
   "warehouse",
   "department",
+  "department_cleared",
   "status",
   "section_amounts",
   "currency",
@@ -167,6 +168,15 @@
    "label": "Department",
    "options": "ERP Department",
    "search_index": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "department_cleared",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Department Cleared",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "default": "draft",
