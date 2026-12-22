@@ -461,12 +461,14 @@
 			}
 			const all = (view?.needed || []).filter(item => !asked.has(asked_key(item)));
 			if (!all.length) return true;
-			all.forEach(item => asked.add(asked_key(item)));
-			if (!await express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed})) return false;
+			const skipped = await express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed});
+			if (!skipped) return false;
+			// 没轮到问的（费用科目等物料题答「记费用」）不算问过：物料选了别的、服务端仍要定科目时下一轮照问
+			all.filter(item => !skipped.includes(item)).forEach(item => asked.add(asked_key(item)));
 		}
 	}
 
-	/** 一轮：这几道题里同一次提交答过的照用，其余弹窗问齐；存下回 true，关掉弹窗回 false。 */
+	/** 一轮：这几道题里同一次提交答过的照用，其余弹窗问齐；存下回这一轮没轮到问的题（多半是空的），关掉弹窗回 false。 */
 	async function express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed} = {}) {
 		// 同税号几个对方档：答案记在这张票自己的键（``record_subject``）上；这一次提交里同一题（``subject``）答过的照用，不再弹
 		const key = item => `${account_set_key}|${item.subject}`;
@@ -478,20 +480,22 @@
 			items: JSON.stringify(items)}, "POST");
 		if (!needed.length) {
 			await save(reuse);
-			return true;
+			return [];
 		}
 		asking?.();
 		return new Promise(resolve => {
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
-			const fields = p.choice_dialog.fields(needed, (item, index) => [choice_field(item, index, renew),
+			const fields = p.choice_dialog.fields(needed, (item, index) => [
+				{...choice_field(item, index, renew), ...p.choice_dialog.depends(needed, item, at => `c${at}`)},
 				...(offers_negallow(item) ? [negallow_field(index)] : [])]);
 			let saved = false;
 			// 没有描述句的题（旧回包）兜底同多题那句「这张票有 N 项需要选择」，不再露旧词「此账套仅需选择一次」
 			const d = p.dialog(p.choice_dialog.title(needed, __("choice.manyTitle", [needed.length])), fields,
 				__("Save"), async values => {
+					const skipped = needed.filter(item => !p.choice_dialog.asked(needed, item, at => values[`c${at}`]));
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
-						value: values[`c${index}`], label: item.label || ""}));
+						value: values[`c${index}`], label: item.label || ""})).filter((_answer, index) => !skipped.includes(needed[index]));
 					// 选了「新建」的存货：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 					needed.forEach((item, index) => {
 						if (offers_negallow(item) && values[`c${index}`] === NEW_CHOICE) {
@@ -503,7 +507,7 @@
 					await save([...items, ...reuse]);
 					saved = true;
 					d.hide();
-					resolve(true);
+					resolve(skipped);
 				});
 			p.choice_dialog.original(d, needed);  // 原件：底部与「保存」同一行，新标签页开原件第一页（用户 12-17）
 			// 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）；存下后收起的不算关掉

@@ -13,7 +13,7 @@ import { guide, op, steps } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught } from "@/lib/caught";
 import { AskCard } from "./ask-card";
-import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswers, docItemQuestion, itemsOfNeeded } from "./ask-shared";
+import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswers, docItemQuestion, itemsOfNeeded, withConditions } from "./ask-shared";
 import { CardLine } from "./card-frame";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
 import { cardPhase, type ChooseInput, docTitle, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc } from "./operator-shared";
@@ -101,7 +101,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   }, [asking, input.company, othersKey]);
   const single = docs.length === 1 ? docTitle(docs[0]!, docs[0]!.doc_id) : "";
   const questions = useMemo(
-    () => [...(items ?? []).map((item) => docItemQuestion(item, input.company, single)), ...unknown.map(unknownQuestion)],
+    () => [...withConditions(items ?? [], (items ?? []).map((item) => docItemQuestion(item, input.company, single))), ...unknown.map(unknownQuestion)],
     [items, input.company, single, unknown],
   );
   const covered = new Set((items ?? []).flatMap((item) => item.docs));
