@@ -49,11 +49,10 @@ def _now():
 
 
 def maybe_written(row) -> bool:
-    """排队中、但账套里可能已经有了：电脑领走后没了回执，钉回原来那台等它核（:func:`_recover`）；人点了重试后原因清空、照旧钉着
-    （:func:`retry`），也算。撤了它再交一件就是第二张：产品的停止 / 撤回都不撤这种（停止改走 :func:`park_lost`）。钉在读文件夹那台、还没领走过的不算；电脑回了
-    「没写进去、再排」的已不钉，也不算。"""
-    return row.get("status") == "queued" and (
-        row.get("reason") == LOST or (bool(row.get("route_device")) and int(row.get("fence") or 0) > 0))
+    """排队中、但账套里可能已经有了：电脑领走后没了回执，钉回原来那台等它核（:func:`_recover`）；人点了重试、
+    又回到排队的（:func:`retry`）也算。撤了它再交一件就是第二张：产品的停止 / 撤回都不撤这种（停止改走 :func:`park_lost`）。只认原因、不看钉没钉：钉着一台电脑
+    也可能是别的缘故（读文件夹那台、代录归发起人那台）；电脑回了「没写进去、再排」的原因已换掉，不算。"""
+    return row.get("status") == "queued" and row.get("reason") == LOST
 
 
 def park_lost(name, reason="cancelled") -> dict:
@@ -234,12 +233,13 @@ def request_cancel(name, reason="cancelled") -> dict:
 
 
 def retry(name) -> dict:
-    """转人工的再排一次（人看过、处理好了）：从头计次数，结果不明的仍钉在原来那台电脑上。之前要撤的作罢（人要再写）。"""
+    """转人工的再排一次（人看过、处理好了）：从头计次数，结果不明的仍钉在原来那台电脑上、原因也留着
+    （那台核过之前还是可能已写，:func:`maybe_written`；迟到的回执照收）。之前要撤的作罢（人要再写）。"""
     doc = frappe.get_doc(JOB, name, for_update=True)
     if doc.status != "manual":
         frappe.throw(_("cc_desktop.job_busy"))
     pinned = doc.route_device if doc.reason == LOST else None
-    doc.update({"status": "queued", "attempt": 0, "reason": "", "stage": "", "route_device": pinned, "cancel_requested": ""})
+    doc.update({"status": "queued", "attempt": 0, "reason": LOST if doc.reason == LOST else "", "stage": "", "route_device": pinned, "cancel_requested": ""})
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
     return view(doc.as_dict())

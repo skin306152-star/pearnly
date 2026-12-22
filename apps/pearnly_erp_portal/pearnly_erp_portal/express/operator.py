@@ -1397,7 +1397,7 @@ def withdraw(company, doc_ids) -> dict:
             continue
         doctype, name = target
         current = frappe.db.get_value(doctype, name, "ledger_job")  # loop-query: 同上
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason", "route_device", "fence"],
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"],
                                   as_dict=True, for_update=True) if current else None
         if job and job.status in ("queued", "leased"):
             if not str(job.request_key or "").startswith(push.OPERATOR_KEY):

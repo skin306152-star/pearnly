@@ -80,7 +80,7 @@ stopped = look()
 doc = frappe.get_doc(tasks.DOCTYPE, task, for_update=True)
 handed, skipped = tasks.rehand(doc, ["P:" + name])
 again = {{"handed": [r["status"] for r in handed], "skipped": skipped, **look()}}
-# 继续后又点停止：原因清空了、仍钉在原来那台，照样不撤、不再派
+# 继续后又点停止：那台还没核过，照样不撤、不再派
 tasks.push_control(task, tasks.STOP, [])
 stopped_again = look()
 tasks.answer(task, "P:" + name, [])
