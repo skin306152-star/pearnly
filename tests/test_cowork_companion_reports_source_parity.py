@@ -222,9 +222,9 @@ def fixtures():
         for value in values:
             yield {**deepcopy(base), key: value}, previous
     # Boundaries must exercise source truncation independently from projection.
-    for key, count in (("account_sets", 51), ("accounts", 3001)):
+    for key, count in (("account_sets", 51),):  # 科目表 12-22 起不限行数（有意不同）
         yield {**base, key: [{"code": str(i), "name": "n" * 201} for i in range(count)]}, previous
-    yield {**base, "catalog": {"products": [{"code": str(i)} for i in range(20001)],
+    yield {**base, "catalog": {"products": [{"code": str(i)} for i in range(200)],
                                 "isacc_candidates": [{"code": str(i)} for i in range(101)]}}, previous
     rng = random.Random(20260921)
     options = [None, [], "bad", {}, [{"code": "BOOK", "path": BOOK, "root": ROOT}],

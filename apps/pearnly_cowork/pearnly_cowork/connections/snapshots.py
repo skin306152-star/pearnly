@@ -31,7 +31,7 @@ def publish(doc, normalized, *, preparation=None, request_id=None, preserve_pend
         if kind != "account_set" or not isinstance(reported, dict):
             frappe.throw(_("connection.snapshot_invalid"))
         body["reported"] = reported
-    if len(model.dumps(body).encode()) > 16 * 1024 * 1024:
+    if len(model.dumps(body).encode()) > model.FACTS_MAX_BYTES:
         frappe.throw(_("connection.snapshot_too_large"))
     if prepared is not None and kind == "account_set":
         identity = normalize_express_account_key if doc.adapter == "express" else lambda value: str(value or "").strip()

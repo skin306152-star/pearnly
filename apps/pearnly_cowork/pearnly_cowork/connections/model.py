@@ -16,7 +16,10 @@ CONFIG_KEYS = frozenset((
 ))
 REPORTED_KEYS = frozenset(("reported_accounts", "reported_products", "reported_customers",
     "reported_suppliers", "reported_departments", "reported_warehouses", "reported_department_usage",
-    "reported_stock_acc_groups", "catalog_fingerprint", "max_payload_version", "companion_version"))
+    "reported_stock_acc_groups", "reported_catalog_incomplete", "reported_accounts_incomplete", "catalog_fingerprint", "max_payload_version", "companion_version"))
+# 一份账套主档存进一行的上限：上报、账套资料、目录快照、推送准备同一个数（12-22；原来各写 16MB / 8MB，三张目录各 2 万行就到）。
+# 理由：整行一次写入，要放得进 MariaDB 的 `max_allowed_packet`（生产 64MB）还留一半余量。超过照实报错，不截断。
+FACTS_MAX_BYTES = 32 * 1024 * 1024
 SECRET_FIELDS = ("credential_username", "credential_password", "credential_token")
 # 池里没有连接级的默认账套（ADR-021，方案 2.3 第 7 条）：旧心跳写进 Express 连接配置的所选账套与 6 个科目映射属于当时
 # 上报的那台电脑，多台电脑时说不清是谁的。读配置的地方一律不再把它们当默认（选目标、冻结、推送准备都按池目录核），
@@ -125,7 +128,7 @@ def preparation(value):
             or not isinstance(value["root_key"], (str, type(None)))
             or not isinstance(value["mappings"], dict) or not isinstance(value["supplier_profiles"], dict)
             or not isinstance(value["bank_index"], list) or not isinstance(value["reported_config"], dict)
-            or set(value["reported_config"]) - REPORTED_KEYS or len(dumps(value).encode()) > 8 * 1024 * 1024):
+            or set(value["reported_config"]) - REPORTED_KEYS or len(dumps(value).encode()) > FACTS_MAX_BYTES):
         raise ConnectionError("connection.preparation_invalid")
     if (set(value["mappings"]) != {"accounts", "clients"}
             or any(not isinstance(value["mappings"][k], list) for k in ("accounts", "clients"))

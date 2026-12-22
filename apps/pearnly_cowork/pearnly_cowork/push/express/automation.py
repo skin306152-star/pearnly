@@ -606,6 +606,8 @@ def _master(facts: Facts) -> Tuple[str, str]:
         return C, ""  # 这份账套的主档没报上来
     same = [row for row in rows if _digits(row.get("tax_id")) == tax]
     if not same:
+        if choice_rules.incomplete(facts.config, "reported_customers" if facts.direction == "sales" else "reported_suppliers"):
+            return C, ""  # 对方档没报全：没看到不等于没有，不照票面新建
         return B, ""  # 没有同税号的档：照票面新建
     branch = _branch5(facts.fields.get(f"{side}_branch"))
     exact = [row for row in same if _branch5(row.get("branch")) == branch]

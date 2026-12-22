@@ -87,7 +87,14 @@ def valid(kind: str, value: Any, config: Optional[Mapping[str, Any]], subject: s
     if value == NEW:
         return kind in ("party", "item")
     codes = _masters(kind, subject, config or {})
-    return codes is None or value in codes
+    if codes is None or value in codes:
+        return True
+    from pearnly_core.express_rules.push.choices import incomplete  # 只有找不到时才用
+
+    # 那张主档没报全（大账套）：找不到不等于没有，同没报上来放行
+    side = ("reported_customers" if str(subject or "").startswith("sales|") else "reported_suppliers") if kind == "party" \
+        else MASTERS.get(kind, "")
+    return incomplete(config, side)
 
 
 def pick(rules: Iterable[Mapping[str, Any]], branch: str = "") -> Dict[str, Dict[str, Mapping[str, Any]]]:
