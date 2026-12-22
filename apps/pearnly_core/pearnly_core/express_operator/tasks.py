@@ -557,6 +557,11 @@ def take_controls(name) -> list:
     return pending
 
 
+def computer_of(results) -> str:
+    """产品交单回执里钉的执行电脑（设备号；``cc_desktop.wire.route_contracts.pin``）：几张都一样，取第一张有的；没钉回空串。"""
+    return next((str(item["computer"]) for item in results or [] if item.get("computer")), "")
+
+
 def _resubmit(doc, rows, answers=None, again=()) -> None:
     """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
     ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。"""
@@ -571,6 +576,7 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
     with guided.within(doc.session_id or ""):
         results = {str(r.get("doc_id")): r for r in products.submit(doc.company, [row.doc_id for row in rows], batch,
                                                                     doc.computer or "", answers or {})}
+    doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     for row in rows:
         result = results.get(row.doc_id) or {}
         if str(result.get("status") or "") in ("sent", "queued"):

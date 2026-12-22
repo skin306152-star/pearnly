@@ -25,6 +25,7 @@ from frappe import _
 
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts
+from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_core.express_rules.push import new_item_negallow, wire_location
 
 JOB = documents.JOB
@@ -196,8 +197,49 @@ def of_source(source_doctype, source_name) -> list:
     return [view(row) for row in rows]
 
 
-def enqueue(*, source_doctype, source_name, request_key, actor, book_key, payload, payload_version=1, label=""):
-    """交一件写账（调用方的事务里）。同一个请求号已经交过就回那一件（不重建、不改载荷）。"""
+def pin(actor, book_key, *, chosen="", version=1) -> str | None:
+    """代录这件钉哪台电脑（共用 ``route_contracts.pin``，两产品同一份判定）：``actor`` 自己的电脑（发起的那台 → 在线的 → 都关着等他
+    上次录单的那台）；他登记过电脑却没有一台能写这份账套回 ``None``；没登记过电脑回空串（照直写在领单时判）。``chosen``：这个任务已钉过的。"""
+    peers = devices.peers()
+    own = route_contracts.registered(actor, peers)
+    last = frappe.get_all(JOB, filters={"last_device": ["in", own], "actor": actor}, pluck="last_device", order_by="modified desc",
+                          limit_page_length=1) if len(own) > 1 else []
+    return route_contracts.pin(actor, (books.reachers([book_key]) or {}).get(book_key) or (), peers,
+                               origin=devices.origin(actor, peers), chosen=chosen, last=(last or [""])[0], version=version)
+
+
+def has_computer(user) -> bool:
+    """``user`` 名下登记过电脑没有（在上面登录过 CC、没移除）。"""
+    return bool(route_contracts.registered(user, devices.peers()))
+
+
+def _kept(doc):
+    """回到排队 / 转人工时留着的钉：代录的单一直归那台（没录成的重来也在它那儿，12-22）；别的单谁的电脑能写都行。"""
+    return doc.route_device if doc.route_device and operator_contracts.is_operator(doc.payload) else None
+
+
+NO_WRITER = "express.no_writer"  # 「没有能写入该账套的电脑」（ERP 单据页、任务都认这个原因码）
+
+
+def release_pins(device) -> int:
+    """这台电脑断开了（:func:`devices.leave`）：钉在它上面、还在排队的代录件转人工、说明没有能写的电脑（同 Cowork 电脑退役
+    `push.native.service.release_route`），不然一直等它；也不放开给别人的电脑（代录要占用那台的 Express）——人再点重试时钉他自己的
+    另一台。结果不明的不动（可能已写进账套，只认原来那台）。回转了几件。"""
+    count = 0
+    for name in frappe.get_all(JOB, filters={"route_device": device, "status": "queued"},  # bounded: 一台电脑上还排着的代录件
+                               pluck="name", limit_page_length=0):
+        doc = frappe.get_doc(JOB, name, for_update=True)  # loop-query: 同上，逐件加锁改
+        if doc.status != "queued" or doc.route_device != device or doc.reason == LOST or not _kept(doc):
+            continue
+        doc.update({"status": "manual", "reason": NO_WRITER, "stage": "needs_review", "route_device": None})
+        documents.persist(doc)
+        products.job_changed(view(doc.as_dict()))
+        count += 1
+    return count
+
+
+def enqueue(*, source_doctype, source_name, request_key, actor, book_key, payload, payload_version=1, label="", route_device=""):
+    """交一件写账（调用方的事务里）。同一个请求号已经交过就回那一件（不重建、不改载荷）。``route_device``：只由这台写（代录，:func:`pin`）。"""
     request_key = contracts.text(request_key, maximum=140)
     found = find(request_key)
     if found is not None:
@@ -209,7 +251,8 @@ def enqueue(*, source_doctype, source_name, request_key, actor, book_key, payloa
         "request_key": request_key, "source_doctype": source_doctype, "source_name": source_name,
         "label": str(label or "")[:140], "actor": actor, "book_key": book_key,
         "payload": json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str),
-        "payload_version": int(payload_version or 1), "status": "queued", "attempt": 0, "fence": 0})
+        "payload_version": int(payload_version or 1), "route_device": route_device or None,
+        "status": "queued", "attempt": 0, "fence": 0})
     row = frappe.get_all(JOB, filters={"name": name}, fields=list(FIELDS))[0]
     products.job_changed(view(row))
     return view(row)
@@ -247,7 +290,7 @@ def retry(name) -> dict:
     doc = frappe.get_doc(JOB, name, for_update=True)
     if doc.status != "manual":
         frappe.throw(_("cc_desktop.job_busy"))
-    pinned = doc.route_device if doc.reason == LOST else None
+    pinned = doc.route_device if doc.reason == LOST else _kept(doc)
     doc.update({"status": "queued", "attempt": 0, "reason": LOST if doc.reason == LOST else "", "stage": "", "route_device": pinned, "cancel_requested": ""})
     documents.persist(doc)
     products.job_changed(view(doc.as_dict()))
@@ -285,7 +328,12 @@ def waiting_computer(name, moment=None):
     row = frappe.db.get_value(JOB, name, ["status", "route_device"], as_dict=True) if name else None
     if not row or row.status != "queued" or not row.route_device:
         return None
-    device = frappe.db.get_value(documents.DEVICE, row.route_device,
+    return offline_label(row.route_device, moment)
+
+
+def offline_label(name, moment=None):
+    """这台电脑此刻不在线 → 它的名称（没有名称回空串）；在线、已移除、查不到 → ``None``。"""
+    device = frappe.db.get_value(documents.DEVICE, name,
                                  ["device_label", "last_seen_at", "token_digest", "retired_at"], as_dict=True)
     if not device or device.retired_at:
         return None
@@ -370,7 +418,8 @@ def _redeliver(context, moment):
 def _job(doc, spelling, job, peer):
     payload = wire_location.localize(json.loads(doc.payload or "{}"), path=spelling.path, root=spelling.root,
                                      row=spelling.row, uid=spelling.uid)
-    attended = route_contracts.attended(job, peer)
+    # 代录钉的是执行的那台、不是定时任务：电脑前照旧可能有人
+    attended = route_contracts.attended(job._replace(route_device="") if operator_contracts.is_operator(payload) else job, peer)
     # 推的人在哪段对话里推的（只在他登录过这台电脑时给，CC 桌面版 1.12.23 ⑨：一批没录成的通知点开回到那段对话；
     # 记法同 ERP 推送工具 `push_followup.note_origin("erp", "<单据类型>:<单号>")`）
     # 只是顺带的可选信息：取不到只记日志、照常交单
@@ -675,15 +724,15 @@ def acknowledge(context, body) -> dict:
                       verify_state=state, verify_json=verify, written_by_device=context.device,
                       written_at=_now(), route_device=None)
     elif transition.status == "pending":
-        # 等账套 / 普通失败重试：没写进去（CC 桌面版失败整单回滚），谁的电脑能写都行
-        values.update(status="queued", attempt=transition.attempt, reason=transition.reason or "", route_device=None)
+        # 等账套 / 普通失败重试：没写进去（CC 桌面版失败整单回滚），谁的电脑能写都行；代录的仍归钉的那台（:func:`_kept`）
+        values.update(status="queued", attempt=transition.attempt, reason=transition.reason or "", route_device=_kept(doc))
         if ack_rules.rests(transition.reason):
             # 这本账套此刻写不了（Express 开着 / 别的电脑在写 / 暂时够不到，`ack_rules.REST_CODES`）：歇一会儿再派（排队中的记录借
             # 租约到期栏记「这之前不派」，同一个时钟；`_heads` 据此跳过整本）。不歇的话 CC 桌面版处理过一件就立刻再领，约 1.5 秒一次
             values["lease_expires_at"] = _now() + timedelta(seconds=ack_rules.EXPRESS_OPEN_REST_SECONDS)
     else:
         values.update(status="manual", attempt=transition.attempt, reason=transition.reason or transition.stage,
-                      route_device=None)
+                      route_device=_kept(doc))
     wire = None
     if doc.cancel_requested and values.get("status") == "queued":
         wire = "pending"

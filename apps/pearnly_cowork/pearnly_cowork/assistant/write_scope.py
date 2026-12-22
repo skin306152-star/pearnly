@@ -231,19 +231,31 @@ def aim(connection, account_set_key, doc_connection="", doc_account_set="", *, c
             return refused
     elif doc_account_set and (str(doc_connection or ""), key_of(doc_account_set)) not in found["pairs"]:
         return refusal(found, NOT_THIS_COMPANY, day, pin)
-    connection, key = place(pin)
+    connection, key = place(pin, task=task)
     return {"connection": connection, "key": key, "label": pin.get("label") or pin["key"]}
 
 
-def place(pin, connection=None) -> tuple:
+def _operator_computer(task="") -> str | None:
+    """这次是代录（给了 ``task``，或在代录对话里）：回任务已经钉的执行电脑，没钉回空串；不是代录回 None。"""
+    session = _session()
+    task = task or (frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task") if session else "")
+    return str(frappe.db.get_value("Pearnly Express Operator Task", task, "computer") or "") if task else None
+
+
+def place(pin, connection=None, task="") -> tuple:
     """本对话账套写在哪一处 (连接, 账套键)：给了 ``connection`` 且这本在那条连接上有一处就用那处的写法；只有一处就是它；
-    几处（几台电脑各配一条连接）按这位用户自己能写、在线的那台挑（:func:`_serving`）。"""
+    几处（几台电脑各配一条连接）按这位用户自己能写、在线的那台挑（:func:`_serving`）。代录（``task``，或在代录对话里）先按钉哪台
+    电脑挑（`connections.pool.operating_place`，12-22）：他自己的电脑关着也写进那一处等它，不因同事那处在线就写过去。"""
     places = pin.get("places") or [(pin["connection"], pin["key"])]
     if connection is not None:
         here = next((item for item in places if item[0] == str(connection or "")), None)
         if here:
             return here
-    return _serving(places, frappe.session.user) if len(places) > 1 else tuple(places[0])
+    if len(places) == 1:
+        return tuple(places[0])
+    computer = _operator_computer(task)
+    own = _pool().operating_place(places, frappe.session.user, chosen=computer) if computer is not None else None
+    return tuple(own) if own else _serving(places, frappe.session.user)
 
 
 def label_of(connection, account_set_key) -> str:

@@ -146,7 +146,7 @@ def _install():
             records=lambda *a: [], targets=lambda name: {},
             main_of=lambda rows, adapter: next((r for r in rows or () if r.get("adapter") == adapter and r.get("main")),
                                                None)),
-        "pearnly_cowork.folder_intake.destinations": dict(online=lambda *a: True, intake_state=lambda *a: "ready",
+        "pearnly_cowork.folder_intake.destinations": dict(online=lambda *a: True, pin=lambda connection, key, chosen="": chosen, intake_state=lambda *a: "ready",
                                                           READY="ready", UNREACHABLE="unreachable", MISSING="missing",
                                                           of=lambda adapter: None),
         "pearnly_cowork.folder_intake.readers": dict(resolve=lambda value, root=None: ("", value),

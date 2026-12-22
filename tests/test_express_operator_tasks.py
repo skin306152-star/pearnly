@@ -174,6 +174,8 @@ class TaskTests(unittest.TestCase):
         self.submitted_in = []
         products.submit = lambda company, ids, batch, computer, answers: self.submitted_in.append(self.within[0]) or self.submitted.append(
             (company, list(ids), batch, computer, answers)) or [{"doc_id": i, "status": "sent"} for i in ids]
+        products.waiting_on = lambda company, user, computer="": self.offline.get(computer, "")
+        self.offline = {}  # 钉的那台关着时它的名称（设备号 → 名称）
         package = types.ModuleType("pearnly_core.express_operator")
         package.products = products
         contracts_spec = importlib.util.spec_from_file_location(
@@ -519,6 +521,28 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.submitted_in, [self.tasks.read(name)["session_id"]])
         self.assertTrue(self.submitted_in[0])
 
+    def test_the_task_remembers_the_computer_its_documents_were_pinned_to(self):
+        # 12-22：产品入队时钉的那台记在任务上，之后重交、作答都带着它；开始时没钉上的，重交时钉上了也记下
+        self.assertEqual(self.tasks.computer_of([{"doc_id": "a"}, {"doc_id": "b", "computer": "D-1"}]), "D-1")
+        self.assertEqual(self.tasks.computer_of([]), "")
+        made = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(made, [{"doc_id": "h1", "status": "failed", "reason": "x"}], {}, "", None)
+        products = self.package.products
+        before = products.submit
+        products.submit = lambda company, ids, batch, computer, answers: before(company, ids, batch, computer, answers) and [
+            {"doc_id": i, "status": "sent", "computer": computer or "D-2"} for i in ids]
+        self.tasks.answer(made, "h1", [])
+        self.assertEqual((self.submitted[-1][3], self.tasks.read(made)["computer"]), ("", "D-2"))
+        self.statuses = {"h1": {"state": "not_done", "reason": "y"}}
+        self.tasks.settle(made)
+        self.tasks.answer(made, "h1", [])
+        self.assertEqual(self.submitted[-1][3], "D-2")
+        # 原来那台够不到这本账了，产品改钉另一台：任务跟着记，不停在旧的那台上
+        products.submit = lambda company, ids, batch, computer, answers: [{"doc_id": i, "status": "sent", "computer": "D-3"} for i in ids]
+        self.tasks.settle(made)
+        self.tasks.answer(made, "h1", [])
+        self.assertEqual(self.tasks.read(made)["computer"], "D-3")
+
     def test_a_task_idle_for_seven_days_expires_and_its_cards_cannot_send_anything(self):
         # 设计 2026-11-09 2.3（主会话 11-09 定）+ 用户 11-13「卡片有效期照 DMS」：还有没处理的单、7 天没有任何动作 → 已失效；
         # 失效的任务里点卡片（作答 / 重试 / 继续）服务端不交单，回 expired（状态，不是报错）；判定在读的时候做，不加定时任务
@@ -715,6 +739,10 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(seen["counts"], {"saved": 1, "queued": 1, "not_done": 1})
         done = json.loads(tools.control({"task": name, "action": "skip", "documents": ["2"]}))
         self.assertEqual([c["doc_id"] for c in done["queued"]], ["h2"])  # 「第 2 张」对上任务里的第二张
+        # 执行电脑只在关着时给名称，设备号不给模型（12-22）
+        self.assertEqual((seen["computer"], done["computer"]), ("", ""))
+        self.offline = {"CCD-1": "OFFICE-PC"}
+        self.assertEqual(json.loads(tools.status({"task": name}))["computer"], "OFFICE-PC")
         # 不在任务里的单：不抛错，回 not_in_task（12-03 拼车：开始前跳过的票，任务后说「那张也录」报请求无效）
         self.package.api = types.SimpleNamespace(source_rows=lambda company, period: [
             {"doc_id": "h9", "group": "purchase", "ref": "INV-9"}, {"doc_id": "h8", "group": "skip", "ref": "INV-8"}])

@@ -20,9 +20,10 @@
         "regroup": "<点路径>",   # 可选：(company, doc_id, group) -> {"ok"}：资料区拖到别的组（只会收到这张单 ``moves`` 里的组）。
                                  # ERP 不声明：采购单、销售单是两种单据，方向由单据本身定（网页也不能改），放文件识别时卖方是本公司
                                  # 就按销售读
-        "submit": "<点路径>",    # (company, doc_ids, batch, computer, answers) -> [{"doc_id", "status", "reason"}]：先记下预检里
+        "submit": "<点路径>",    # (company, doc_ids, batch, computer, answers) -> [{"doc_id", "status", "reason", "computer"?}]：先记下预检里
                                  # 人定的（answers = {doc_id: [{kind, subject, value, label}]}），再按产品自己的准备出直写同一份
-                                 # 载荷，经 ``contracts.for_operator`` 加代录标记，交进产品自己的写账队列（选定的电脑写）。
+                                 # 载荷，经 ``contracts.for_operator`` 加代录标记，交进产品自己的写账队列，钉在一台电脑上
+                                 # （``cc_desktop.wire.route_contracts.pin``，``computer`` 是任务已钉过的；回执带钉的那台）。
                                  # ``batch["target"]`` 是这家公司的执行目标（见 ``target``），产品出载荷时交给 ``for_operator(target=…)``
         "target": "<点路径>",    # 可选：(company) -> "express" / "mrerp"：这家公司代录录到哪种账本（ADR-026）；没声明 = Express。
                                  # 产品要先有那个目标的准备与派单才声明（MR.ERP：Cowork 第 3 步、ERP 第 6 步）
@@ -217,14 +218,15 @@ def reason_text(reason) -> str:
         return ""
 
 
-def waiting_on(company, user) -> str:
+def waiting_on(company, user, computer="") -> str:
     """任务排着等电脑时在等的那位用户自己的电脑（名称，``waiting_on`` 钩子）；没声明、没有、出错回空串（页面照旧「排队」）。
-    同事的电脑不算——活只归任务主人的电脑（谁的活谁的电脑做，A 线 11-12）。"""
+    同事的电脑不算——活只归任务主人的电脑（谁的活谁的电脑做，A 线 11-12）。
+    ``computer``：任务钉的那台（12-22）——只看它关没关着，别的电脑在线也不替。"""
     path = _path("waiting_on")
     if not path or not company or not user or unavailable(company, user):
         return ""  # 这种账本不能代录：不是在等哪台开机，原因由 :func:`computer_words` 说
     try:
-        return str(frappe.get_attr(path)(company, user) or "")[:120]
+        return str(frappe.get_attr(path)(company, user, *([computer] if computer else [])) or "")[:120]
     except Exception:
         frappe.log_error(title="Express operator waiting computer failed")
         return ""

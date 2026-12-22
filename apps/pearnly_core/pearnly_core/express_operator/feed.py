@@ -310,9 +310,9 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
     awaiting, requeued, stopped, asked, left = [], [], [], [], []
     # 任务排着、主人一台能写的电脑都没有（未连接 / 够不到账套 / 只有同事的在线）：排队的单写「等待电脑 · 为什么」（单据页同一句），
     # 不只写「排队」（11-16 H 组）；本人有电脑（含关着的）照旧
-    owner = str(_get(task, "owner") or "")
+    owner, computer = str(_get(task, "owner") or ""), str(_get(task, "computer") or "")
     no_computer = (products.computer_words(company, owner)[:120]
-                   if status == "queued" and not products.waiting_on(company, owner) else "")
+                   if status == "queued" and not products.waiting_on(company, owner, computer) else "")
     for item in docs:
         row, use = item["row"], f"{p}d{item['key']}"
         view = _doc_view(item)
@@ -389,7 +389,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         out.add({"type": "session.status_running", "id": f"{p}st_run_{_ms(last)}"}, last, 5)
         label = "waiting_computer" if status == "queued" else "entering"
         # 排着等电脑：带上在等的本人电脑名称（产品钩子，按任务主人；页面「等待电脑 · 名称」，A 线 11-12）
-        waiting_on = products.waiting_on(company, str(_get(task, "owner") or "")) if status == "queued" else ""
+        waiting_on = products.waiting_on(company, owner, computer) if status == "queued" else ""
         if status == "queued" and not waiting_on:
             # 没有本人的电脑在等（一台都没有 / 够不到账套 / 只有同事的在线）：写明为什么，用单据页同一句（11-16 H 组：只写「等待电脑」）
             waiting_on = no_computer

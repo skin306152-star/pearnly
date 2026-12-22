@@ -102,6 +102,24 @@ def waiting_on(connection, user) -> list:
         return []
 
 
+def pin(connection, account_key, *, chosen="") -> str | None:
+    """当前用户交的这张代录单钉哪台电脑（`connections.pool.pin`，两产品共用一份判定）：他没登记过电脑回空串，登记过却都写不了回 ``None``。"""
+    from pearnly_core.express_operator import contracts as operator_contracts
+    from pearnly_cowork.connections import pool as account_pool
+
+    return account_pool.pin(frappe.get_doc("Cowork ERP Connection", connection), account_key, frappe.session.user,
+                            chosen=chosen, version=operator_contracts.OPERATOR_PAYLOAD_VERSION)
+
+
+def waiting_for(connection, device):
+    """钉的那台电脑此刻关着 → 名称；在线回空串；不在这条连接的池里 / 读不出回 ``None``（`companion.pool.waiting_for`）。"""
+    try:
+        return pool.waiting_for(connection, device)
+    except Exception:
+        frappe.clear_messages()
+        return None
+
+
 def owner_state(connection, user) -> dict:
     """``user`` 自己的电脑在这条连接上此刻怎样（`companion.pool.state` 按人：``online`` / ``computers`` / ``writers_known``）；
     代录任务按任务主人问（11-16 H 组：没有电脑时说清为什么）。读不出回空 dict。"""

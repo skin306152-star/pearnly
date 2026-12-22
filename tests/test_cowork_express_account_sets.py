@@ -760,6 +760,39 @@ class Dispatch(Base):
         self.assertEqual(pool.stand_ins(self.doc, self.KEY, "phone@x.com", readable=True),
                          {"CCD-A": "ann@x.com", "CCD-B": "bob@x.com"})  # 只读（回读）：够得到就算
 
+    def test_an_operator_document_is_pinned_to_the_starters_own_computer(self):
+        """12-22：代录单只钉发起人自己的电脑，关着也钉；登记过电脑（在别的连接上也算）却没有一台能写回 None；没登记过回空串。"""
+        self.a.report(body(self.S_BOOK), NOW)
+        self.b.report(body(self.Z_BOOK), NOW)
+        here = fake.PRESENCE["CONN"]
+        here["CCD-A"].update(users=frozenset({"me@x.com"}), online=False)
+        here["CCD-B"].update(users=frozenset({"bob@x.com"}), online=True)
+        elsewhere = []
+        with mock.patch.object(pool, "_origin", lambda actor, peers: ""), \
+                mock.patch.object(pool, "_registered_elsewhere", lambda doc, actor: actor in elsewhere):
+            self.assertEqual(pool.pin(self.doc, self.KEY, "me@x.com"), "CCD-A")   # 同事在线也不替
+            self.assertEqual(pool.pin(self.doc, self.KEY, "phone@x.com"), "")
+            elsewhere.append("phone@x.com")                                       # 他的电脑配在另一条连接上
+            self.assertIsNone(pool.pin(self.doc, self.KEY, "phone@x.com"))
+            self.assertIsNone(pool.pin(self.doc, r"\\srv\none", "me@x.com"))
+
+    def test_with_one_connection_per_computer_the_place_follows_the_starters_own_computer(self):
+        """同一本账套几台电脑各配一条连接：他的关着、同事的在线，也写进他那一处；他没有电脑能写回 None（照旧挑）。"""
+        P = lambda users, online, page="": {"users": frozenset(users), "online": online, "page": page}  # noqa: E731
+        presence = {"C1": {"PC-ME": P({"me@x.com"}, False)}, "C2": {"PC-BOB": P({"bob@x.com"}, True), "PC-ME2": P({"me@x.com"}, False, "p2")}}
+        places = [("C2", "k2"), ("C1", "k1")]
+        with mock.patch.object(pool, "presence", lambda connection: presence[connection]), \
+                mock.patch.object(pool, "writers", lambda doc, key: sorted(presence[doc.name])), \
+                mock.patch.object(pool.frappe, "get_doc", lambda doctype, name: types.SimpleNamespace(name=name)), \
+                mock.patch.object(pool, "_last_used", lambda actor, own: "PC-ME"), \
+                mock.patch.object(pool, "_origin", lambda actor, peers: "PC-ME2" if actor == "me@x.com" and origin else ""):
+            origin = False
+            self.assertEqual(pool.operating_place(places, "me@x.com"), ("C1", "k1"))
+            self.assertEqual(pool.operating_place(places, "me@x.com", chosen="PC-ME2"), ("C2", "k2"))
+            origin = True
+            self.assertEqual(pool.operating_place(places, "me@x.com"), ("C2", "k2"))
+            self.assertIsNone(pool.operating_place(places, "phone@x.com"))
+
     def test_a_write_is_noted_on_the_registration_and_a_uid_mismatch_goes_stale_until_a_full_report(self):
         self.a.report(body(self.S_BOOK), NOW)
         self.assertTrue(pool.note_written("CONN", self.KEY, "CCD-A", NOW))

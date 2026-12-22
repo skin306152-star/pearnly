@@ -795,6 +795,15 @@ def _send(doctype, name, operator, poll=False):
             # 混有免税商品的现销日汇总 / 混合税率的采购：税记录的应税基数按规则交（载荷 9，旧版 CC 诚实拒收）
             payload = {**payload, "vat_fields": vat_fields,
                        "payload_version": max(int(payload.get("payload_version") or 1), pos_day.VAT_FIELDS_PAYLOAD_VERSION)}
+        version = int(payload.get("payload_version") or 1)
+        # 代录归点开始的人、钉在他自己的电脑上（谁的活谁的电脑做，12-22 真机：同一本账套挂两台时落到了另一台）；直写仍归开单人、领单时判
+        actor = frappe.session.user if operator else actor_of(doctype, row, book["key"])
+        pinned = jobs.pin(actor, book["key"], chosen=str(operator.get("computer") or ""), version=version) if operator else ""
+        if pinned is None:
+            # 他自己的电脑没有一台能写这份账套：停下说明，不落到同事的电脑上（代录要占用那台的 Express）；他的电脑报上来后任务再交
+            _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER})
+            frappe.db.commit()
+            return {"status": "held", "reason": contracts.NO_WRITER}
         # 一张单同时最多一件没撤销的写账件（作废件另算）：清掉 `ledger_job` 重交的路径（再写一次、改选对方档、代录再录）
         # 都先撤旧件；锁里仍见没撤销的就不再排（接回它），不会因并发或漏撤排出第二件、写两次账
         earlier = jobs.of_source(doctype, name)
@@ -809,12 +818,14 @@ def _send(doctype, name, operator, poll=False):
         key = (f"{OPERATOR_KEY}{operator['id']}:" if operator else f"erp:{DIRECTIONS[doctype]}:") + body['ref'] \
             + (f"#{len(earlier) + 1}" if earlier else "")
         job = jobs.enqueue(source_doctype=doctype, source_name=name, request_key=key,
-                           actor=actor_of(doctype, row, book["key"]), book_key=book["key"], payload=payload, payload_version=int(payload.get("payload_version") or 1),
-                           label=body["number"])
+                           actor=actor, book_key=book["key"], payload=payload, payload_version=version,
+                           label=body["number"], route_device=pinned)
         _set(doctype, name, {"ledger_job": job["job"]})
         # 交进队列这一刻就记下此刻为什么还没人写（电脑没开 / 没连 CC / 够不到账套），不等每分钟巡检（12-03 真机：测试环境调度停着时
         # 原因一直空，LINE 回执与列表都只说「录入中」）；写成 / 被领走时由 :func:`job_changed` 清掉
-        note = idle_note(actor_of(doctype, row, book["key"]), company_of(doctype, name), book["key"])
+        waits = jobs.waiting_computer(job["job"]) if pinned else None
+        note = contracts.waiting_computer(waits) if waits is not None else (
+            "" if pinned else idle_note(actor, company_of(doctype, name), book["key"]))
         if note:
             # 带上状态：LINE 上等这张结果的人当场收到「录入中 · 原因」（`pending.line_changed` → `contracts.waiting_on_person`）
             _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_reason": note})
@@ -825,7 +836,7 @@ def _send(doctype, name, operator, poll=False):
         return {"status": "held", "reason": result["hold"][:300]}
     if unmapped:
         return {"status": "held", "reason": contracts.WAREHOUSE_UNMAPPED}
-    return {"status": "sent"}
+    return {"status": "sent", **({"computer": pinned} if pinned else {})}
 
 
 def operator_pay_route(doctype, name) -> str:
@@ -1294,7 +1305,9 @@ def _queued_note(doctype, row):
     pinned = jobs.waiting_computer(row.ledger_job) if row.get("ledger_job") else None
     if pinned is not None:
         return contracts.waiting_computer(pinned)
-    return idle_note(actor_of(doctype, row, row.ledger_book), company_of(doctype, row.name), row.ledger_book) \
+    # 按件上的人看：代录的件归点开始的人，不是开单人（12-22）
+    actor = row.get("ledger_job") and frappe.db.get_value(jobs.JOB, row.ledger_job, "actor")
+    return idle_note(actor or actor_of(doctype, row, row.ledger_book), company_of(doctype, row.name), row.ledger_book) \
         if row.ledger_book else ""
 
 
