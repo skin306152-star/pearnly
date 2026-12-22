@@ -66,5 +66,62 @@ class EvalGuard(unittest.TestCase):
         self.assertIn("scripts/claude-ocr/eval_guard.py", sh)  # 随 gate.py 一起同步到甲骨文
 
 
+class Budget(unittest.TestCase):
+    """12-22：评测把线上共用的余额跑空、线上识别停摆。真读每次调用前核单次与当日上限，余额不足整轮停。"""
+
+    def setUp(self):
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path, self.calls = eval_guard.day_file(folder.name), []
+
+    def call(self, usd=1.0, error=None):
+        def run(client, model, kind):
+            self.calls.append(model)
+            if error:
+                raise error
+            return {"kind": kind}, {"usd": usd}
+        return run
+
+    def test_a_run_stops_at_its_own_cap(self):
+        call = eval_guard.Meter(self.path, 2).wrap(self.call())
+        self.assertEqual(call(None, "haiku", "voucher"), ({"kind": "voucher"}, {"usd": 1.0}))
+        call(None, "opus", "voucher")
+        with self.assertRaises(eval_guard.BudgetStop) as caught:
+            call(None, "opus", "voucher")
+        self.assertEqual((len(self.calls), caught.exception.code, isinstance(caught.exception, Exception)), (2, 3, False))
+
+    def test_the_day_counts_every_window(self):
+        eval_guard.Meter(self.path, 99).wrap(self.call(15))(None, "opus", "voucher")
+        other = eval_guard.Meter(self.path, 99).wrap(self.call(5))
+        other(None, "opus", "voucher")
+        with self.assertRaises(eval_guard.BudgetStop) as caught:
+            other(None, "opus", "voucher")
+        self.assertIn("20.00 USD", str(caught.exception))
+        eval_guard.Meter(self.path, 99, 30).wrap(self.call(5))(None, "opus", "voucher")
+
+    def test_a_used_up_balance_stops_everything_at_once(self):
+        call = eval_guard.Meter(self.path, 99).wrap(self.call(error=RuntimeError("Your credit balance is too low to access")))
+        for _ in range(2):
+            with self.assertRaises(eval_guard.BudgetStop):
+                call(None, "haiku", "voucher")
+        self.assertEqual(len(self.calls), 1)  # 不再逐份试
+        with self.assertRaises(RuntimeError):
+            eval_guard.Meter(self.path, 99).wrap(self.call(error=RuntimeError("overloaded")))(None, "haiku", "voucher")
+
+    def test_nothing_runs_when_the_minimal_request_fails(self):
+        from types import SimpleNamespace
+
+        def refuse(**_kwargs):
+            raise RuntimeError("credit balance is too low")
+        with self.assertRaises(eval_guard.BudgetStop):
+            eval_guard.preflight(SimpleNamespace(messages=SimpleNamespace(create=refuse)), "haiku")
+        source = (ROOT / "scripts/claude-ocr/gate.py").read_text(encoding="utf-8")
+        main = source[source.index("def main():"):]
+        self.assertLess(main.index("eval_guard.preflight("), main.index('{"invoices": invoices, "recon": recon}'))
+        self.assertLess(main.index("eval_guard.Meter("), main.index('{"invoices": invoices, "recon": recon}'))
+
+
 if __name__ == "__main__":
     unittest.main()
