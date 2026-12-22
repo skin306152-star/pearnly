@@ -340,6 +340,34 @@ class Answer(Fixture):
         self.assertEqual(out["messages"][0]["text"].splitlines()[1], "仓库")
 
 
+class NewItemUnit(Fixture):
+    """没写单位的新物料（12-22）：物料选「新建」接着问单位；选了已有物料不问；单位多于 12 个打关键词找，答案按单位记。"""
+
+    ITEM = {"kind": "item", "subject": "purchase|1|item", "label": "ของใหม่", "options": [{"code": "P1", "name": "มีแล้ว"}, {"code": "__new__"}]}
+
+    def backend(self, count):
+        return Backend({"d1": [self.ITEM, {"kind": "unit", "subject": self.ITEM["subject"], "label": "ของใหม่",
+                                           "options": [{"code": f"U{n:02d}", "name": f"หน่วย {n:02d}"} for n in range(count)],
+                                           "when": {"kind": "item", "subject": self.ITEM["subject"], "value": "__new__"}}]})
+
+    def test_asked_only_after_new_and_remembered_as_the_unit(self):
+        backend = self.backend(3)
+        self.assertEqual(self.tap(backend, self.start(backend)["messages"][0], 0)["status"], ask.IDLE)
+        backend, self.payload = self.backend(3), {}
+        out = self.tap(backend, self.start(backend)["messages"][0], 1)
+        self.assertEqual(labels(out["messages"][0]), ["หน่วย 00", "หน่วย 01", "หน่วย 02", "取消"])
+        self.assertEqual(self.tap(backend, out["messages"][0], 2)["status"], ask.IDLE)
+        self.assertEqual(backend.memory[("unit", self.ITEM["subject"])], "U02")
+
+    def test_a_long_unit_table_is_searched_by_typing(self):
+        backend = self.backend(30)
+        out = self.tap(backend, self.start(backend)["messages"][0], 1)
+        self.assertEqual(labels(out["messages"][0]), ["取消"])
+        found = self.type(backend, "หน่วย 2")["messages"][0]
+        self.assertIn("หน่วย 21", found["text"])
+        self.assertNotIn("หน่วย 11", found["text"])
+
+
 class SeveralParties(Fixture):
     """同税号几个对方档（12-14 用户）：候选不超过 12 个用按钮；超出不跳网页，打关键词只在这一题的候选里匹配。"""
 
