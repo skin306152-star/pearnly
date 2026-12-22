@@ -37,6 +37,10 @@ ALREADY = (ALREADY_QUEUED, "already_pending", "already_success")
 # 产品交单回执：电脑还没读到这份账套的资料（科目表 / 主档）、或电脑不在线，现在交不了。照「电脑关了就排队」：记成排队、原因是这个，
 # 任务等着；之后每次收尾先再交一次（线上 11-10 testcowork 代录：当场记「未完成」收尾，之后没人再交）
 WAITING_FOR_CC = "waiting_for_cc"
+# 排着的单此刻在等 Express（产品 ``status`` 回的 ``waiting``，12-22 D-16）：前面一张停在半路、Express 留着等人处理 / 有人开着这本账套
+HELD_BEFORE = "held_before"
+ACCOUNT_BUSY = "account_busy"
+LEDGER_WAITS = (HELD_BEFORE, ACCOUNT_BUSY)
 WRITTEN = "written"  # 产品交单回执：同一张票已写进 Express，默认跳过（``api.start`` 的 again 放行）
 CHOICE_NEEDED = "choice_needed"  # 两产品「要人选一次」的原因前缀（Cowork 推送准备、ERP `express.contracts.CHOICE`）
 FINAL = ("finished", "stopped")
@@ -347,7 +351,10 @@ def _refresh(doc, rows) -> None:
             # 有了别的结论，「结果不明 / 已有一件」就不成立了：留着的话步骤行照旧写结果不明（12-23）
             row.reason = str(r.get("reason") or "")[:REASON_MAX] if state == "not_done" else "" if _may_land(row) else row.reason
             row.state = state
-            # 排着的被同一份账套里哪张结果不明的单挡着（产品给 {ref, party}）：页面写成「单号 · 对方 · 结果不明」
+            wait = str(r.get("waiting") or "") if state == "queued" else ""
+            if state != "not_done":  # 在等 Express 的原因跟着这一次的状态走：不等了就清掉
+                row.reason = wait if wait in LEDGER_WAITS else "" if row.reason in LEDGER_WAITS else row.reason
+            # 排着的被同一份账套里哪张单挡着（产品给 {ref, party}）：页面写成「单号 · 对方 · 结果不明」，停在半路等人的写「需要处理」
             blocker = r.get("blocked_by") if state == "queued" and isinstance(r.get("blocked_by"), dict) else {}
             row.blocked_by = " · ".join(str(blocker.get(k) or "") for k in ("ref", "party") if blocker.get(k))[:140]
         for key in ("ref", "party", "voided_docnum"):
