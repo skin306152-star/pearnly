@@ -91,8 +91,8 @@ def _upload(row) -> dict:
     first = stream.read(16)
     stream.seek(0)
     content = stream
-    if heic.needs_jpeg(first):  # iPhone 照片、TIFF / BMP：整份读出来转 JPEG（对话模型不收这几种）
-        content, name, mime = heic.to_jpeg(stream.read()), heic.jpeg_name(name), "image/jpeg"
+    if heic.needs_jpeg(first):  # iPhone 照片、TIFF / BMP：整份读出来转 JPEG（多页 TIFF 转 PDF；对话模型不收这几种）
+        content, name, mime = heic.for_chat(stream.read(), name)
     upload_id = _new_upload_id()
     content = _keep(row, upload_id, name, content)
     steps.done("read")
@@ -443,7 +443,7 @@ def add_to_conversation(filename: str, content, mime: str, *, origin: str = "too
     row = sessions.owned(context.get("session_id"))
     name = sessions._guard(contracts.upload_name, filename, len(content))
     if heic.needs_jpeg(local_file.head(content, 16)):  # 磁盘上的一份（文件夹取来的）先看文件头，是照片 / TIFF / BMP 才整份读出来转
-        content, name, mime = heic.to_jpeg(local_file.as_bytes(content)), heic.jpeg_name(name), "image/jpeg"
+        content, name, mime = heic.for_chat(local_file.as_bytes(content), name)
     api = engine.adapter()
     stored = api.attach(sessions.current(row), name, content, mime)
     _keep(row, stored["file_id"], name, content, origin)

@@ -36,7 +36,7 @@ def _suffix(filename) -> str:
 
 
 def _append(target, content, filename, pages=None):
-    """把一份原件（PDF 或图片）接到 ``target``（fitz 文档）后面；``pages``：PDF 只取这几页（1 起）。"""
+    """把一份原件（PDF 或图片）接到 ``target``（fitz 文档）后面；``pages``：PDF、多页 TIFF 只取这几页（1 起）。"""
     import fitz
 
     suffix = _suffix(filename)
@@ -53,6 +53,14 @@ def _append(target, content, filename, pages=None):
         return
     if suffix not in IMAGE_TYPES:
         raise ValueError("unsupported_type")
+    from pearnly_core.originals import frames
+
+    if frames.count(content) > 1:  # 多页 TIFF：同 PDF，按页取（12-22）
+        source = fitz.open(stream=frames.to_pdf(content), filetype="pdf")
+        for number in pages or range(1, source.page_count + 1):
+            if 1 <= number <= source.page_count:
+                target.insert_pdf(source, from_page=number - 1, to_page=number - 1)
+        return
     image = fitz.open(stream=content, filetype=IMAGE_TYPES[suffix])
     target.insert_pdf(fitz.open("pdf", image.convert_to_pdf()))
 
