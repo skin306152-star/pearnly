@@ -1292,7 +1292,7 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-stock-card:trade.export.action"
-where = "pearnly-stock-card 页头「导出」（收发存报表：合并全部仓 / 汇总 / 分仓 × Excel / PDF，照 MR.ERP）"
+where = "pearnly-stock-card 页头「导出」（收发存报表：合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓 × Excel / PDF；前三种照 MR.ERP，第四种 12-22 加）"
 tests = ["flow:erp.stock-card.export", "unit:tests/test_erp_stock_card_export.py"]
 cc = ["erp_stock_card_export"]
 

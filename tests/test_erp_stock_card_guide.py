@@ -184,6 +184,14 @@ class StockCard(Base):
         found = run.answer(name, {"report": "by_warehouse"})
         self.assertEqual([row["code"] for row in self.questions(found)["warehouse_from"]["options"]], ["WH1", "WH2"])
         self.assertEqual(_codes(run.answer(name, {"warehouse_from": "WH9"})), {"warehouse_from": "not offered"})
+        for report, asked in (("summary_by_warehouse", True), ("summary", False), ("all", False)):   # 汇总 · 分仓也问仓（用户 12-22）
+            found = run.answer(run.start(SESSION, "stock_card")["run"], {"report": report})
+            self.assertEqual("warehouse_from" in self.questions(found), asked, report)
+
+    def test_the_card_offers_the_four_reports_of_the_page(self):
+        found = run.start(SESSION, "stock_card")
+        self.assertEqual([row["code"] for row in self.questions(found)["report"]["options"]],
+                         ["all", "by_warehouse", "summary", "summary_by_warehouse"])
 
     def test_an_end_before_the_start_is_refused(self):
         name = run.start(SESSION, "stock_card")["run"]

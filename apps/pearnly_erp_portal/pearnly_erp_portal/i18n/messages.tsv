@@ -2015,9 +2015,10 @@ Some lines have no product yet	部分行未选物料	บางบรรทัด
 Direction Guessed	方向为推断	ทิศทางจากการคาดคะเน	方向は推定
 Export	导出	ส่งออก	エクスポート	trade.export.action
 Report	报表	รายงาน	レポート	trade.export.report
-All Warehouses	合并全部仓	รวมทุกคลัง	全倉庫合計	trade.export.all
-Summary	汇总	สรุป	集計	trade.export.summary
-By Warehouse	分仓	แยกคลัง	倉庫別	trade.export.byWarehouse
+Stock Receipt-Issue Report All Warehouses	收发存报表 合并全部仓	รายงานรับ-จ่ายสินค้า รวมทุกคลัง	入出庫レポート 全倉庫合計	trade.export.all
+Stock Receipt-Issue Report Summary	收发存报表 汇总	รายงานรับ-จ่ายสินค้า สรุป	入出庫レポート 集計	trade.export.summary
+Stock Receipt-Issue Report Summary By Warehouse	收发存报表 汇总 分仓	รายงานรับ-จ่ายสินค้า สรุป แยกคลัง	入出庫レポート 集計 倉庫別	trade.export.summaryByWarehouse
+Stock Receipt-Issue Report By Warehouse	收发存报表 分仓	รายงานรับ-จ่ายสินค้า แยกคลัง	入出庫レポート 倉庫別	trade.export.byWarehouse
 Format	格式	รูปแบบ	形式	trade.export.format
 From Product	起始物料	รหัสสินค้า	開始品目	trade.export.productFrom
 To Product	截止物料	ถึงรหัสสินค้า	終了品目	trade.export.productTo
@@ -2026,6 +2027,7 @@ To Warehouse Code	截止仓库	ถึงรหัสคลังสินค้�
 Stock Receipt-Issue Report	收发存报表	รายงานรับ-จ่ายสินค้า	入出庫レポート	trade.export.title.all
 Stock Receipt-Issue Report - Summary	收发存报表 - 汇总	รายงานรับ-จ่ายสินค้า - สรุป	入出庫レポート - 集計	trade.export.title.summary
 Stock Receipt-Issue Report: By Warehouse	收发存报表：分仓	รายงานรับ-จ่ายสินค้า:แยกคลัง	入出庫レポート：倉庫別	trade.export.title.byWarehouse
+Stock Receipt-Issue Report - Summary: By Warehouse	收发存报表 - 汇总：分仓	รายงานรับ-จ่ายสินค้า - สรุป:แยกคลัง	入出庫レポート - 集計：倉庫別	trade.export.title.summaryByWarehouse
 Tax ID  {0}	纳税人识别号  {0}	เลขประจำตัวผู้เสียภาษี  {0}	納税者番号  {0}	trade.export.taxId
 Date  {0}  to  {1}	日期  {0}  至  {1}	วันที่  {0}  ถึง  {1}	日付  {0}  ～  {1}	trade.export.dateRange
 Product Code  {0}  to  {1}	物料代码  {0}  至  {1}	รหัสสินค้า  {0}  ถึง  {1}	品目コード  {0}  ～  {1}	trade.export.productRange
@@ -2051,6 +2053,7 @@ Grand Total  {0}  products	总计  {0}  个物料	รวมทั้งสิ้
 Product Total	物料小计	รวมสินค้า	品目小計	trade.export.productTotal
 Product Rows  {0}	物料明细  {0}  笔	รายละเอียดรวมสินค้า  {0}  รายการ	品目明細  {0}  件	trade.export.productDetail
 Warehouse Total	仓库合计	รวมคลัง	倉庫合計	trade.export.warehouseTotal
+Warehouse Total  {0}  products	仓库合计  {0}  个物料	รวมคลัง  {0}  สินค้า	倉庫合計  {0}  品目	trade.export.warehouseProducts
 Warehouse Rows  {0}  Products  {1}	仓库明细  {0}  笔  {1}  个物料	รายละเอียดรวมคลัง  {0}  รายการ  {1}  สินค้า	倉庫明細  {0}  件  {1}  品目	trade.export.warehouseDetail
 All Warehouses Total	全部仓库合计	รวมทุกคลัง	全倉庫合計	trade.export.allTotal
 All Warehouses Rows  {0}  Products  {1}  Warehouses  {2}	全部仓库明细  {0}  笔  {1}  个物料  {2}  个仓库	รายละเอียดรวมทุกคลัง  {0}  รายการ  {1}  สินค้า  {2}  คลัง	全倉庫明細  {0}  件  {1}  品目  {2}  倉庫	trade.export.allDetail

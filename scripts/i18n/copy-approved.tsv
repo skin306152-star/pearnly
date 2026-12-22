@@ -358,3 +358,6 @@ assistant:OPERATOR.option.newItem	zh	新建物料	2026-12-19	docs/work/2026-12-1
 assistant:OPERATOR.precheck.kind.item	zh	物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第三节（用户 12-19 经主会话：CC 网页「商品 / 存货」统一成「物料」，看过清单后回「可以」）
 assistant:OPERATOR.reason.item_missing	zh	Express 中没有此物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第三节（用户 12-19 经主会话：CC 网页「商品 / 存货」统一成「物料」，看过清单后回「可以」）
 pearnly_core:operator.report.reason.item_missing	zh	Express 中没有此物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第三节（用户 12-19 经主会话：CC 网页「商品 / 存货」统一成「物料」，看过清单后回「可以」）
+pearnly_erp_portal:trade.export.all	zh	收发存报表 合并全部仓	2026-12-22	docs/work/2026-12-22-stock-card-export-by-warehouse-评估.md 第 10.1 节（12-22 用户提出并确认）
+pearnly_erp_portal:trade.export.byWarehouse	zh	收发存报表 分仓	2026-12-22	docs/work/2026-12-22-stock-card-export-by-warehouse-评估.md 第 10.1 节（12-22 用户提出并确认）
+pearnly_erp_portal:trade.export.summary	zh	收发存报表 汇总	2026-12-22	docs/work/2026-12-22-stock-card-export-by-warehouse-评估.md 第 10.1 节（12-22 用户提出并确认）
