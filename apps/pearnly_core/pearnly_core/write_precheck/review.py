@@ -21,7 +21,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Tuple
 
-from pearnly_core.tax_documents import unsure
+from pearnly_core.tax_documents import codes, unsure
 from pearnly_core.tax_documents.amounts import digits, quantity, valid_tax_id
 
 NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE = "number", "duplicate", "tax_id", "amount", "date"
@@ -37,6 +37,8 @@ BUDDHIST_OFFSET = 543
 TEXT_MAX = 200
 ADD_LINE = "lines.add"          # 明细末尾加一行空行
 REMOVE = "remove"               # ``lines.<行>.remove``：删那一行
+# 「单据类型」一格（用户 12-22：误判成借项 / 贷项单，都能改）：只有判成借项 / 贷项的票、或人改过类型的票才有，别的票的卡不变
+DOC_TYPE = "doc_type"
 
 
 class ReviewError(ValueError):
@@ -198,6 +200,30 @@ def edit(row: Mapping[str, Any], field: str, value: Any) -> Tuple[Dict[str, Any]
     return out, check(out)
 
 
+def with_type(row: Dict[str, Any], shown: str, note: str, translate, manual: bool = False) -> Dict[str, Any]:
+    """给一行加「单据类型」一格：``shown`` 是此刻显示的类型（票种码或 ``debit_note``），``note`` 是判成的贷项 / 借项通知单（不是为空）。
+    判成的这一格标出来、算写不进账本的格（这一张这次不写），人改成别的类型就放开；``manual``：人改过类型的照样留着这一格，能改回去。
+    都不是的原样回。名称用全平台票种名（``tax_documents.codes``），按 ``translate`` 翻好交给页面。"""
+    if not note and not manual:
+        return row
+    names = {**codes.LABELS, **codes.NOTE_LABELS}
+    out = {**row, DOC_TYPE: {"label": str(translate("Document type")), "value": shown,
+                             "options": [{"code": code, "name": str(translate(name))} for code, name in names.items()]},
+           "editable": sorted({*(row.get("editable") or ()), DOC_TYPE})}
+    if note:
+        out.update(marks=[DOC_TYPE, *(row.get("marks") or ())], cells={**(row.get("cells") or {}), DOC_TYPE: DOC_TYPE},
+                   blocking=[DOC_TYPE, *(row.get("blocking") or ())])
+    return out
+
+
+def picked_type(value: Any) -> str:
+    """「单据类型」一格交来的值：在选项里的原样回，不在的抛 :class:`ReviewError`。"""
+    text = _text(value)
+    if text not in codes.LABELS and text not in codes.NOTE_LABELS:
+        raise ReviewError(f"not a document type: {text!r}")
+    return text
+
+
 def still_confirmed(confirmed_version, current_version) -> bool:
     """确认过、确认后没再改过（票面版本号没变）才写；没确认过（None）不写。"""
     return confirmed_version is not None and str(confirmed_version) == str(current_version)
@@ -206,5 +232,5 @@ def still_confirmed(confirmed_version, current_version) -> bool:
 # 给模型的说法（不经 _()）：写不进 Express 的那几格
 BLOCKING_NOTE = "blocking cells cannot go into Express (no number, not a date, not a number): that document is not written this time"
 
-__all__ = ["ADD_LINE", "AMOUNT", "BLOCKING_NOTE", "DATE", "DUPLICATE", "EDITABLE", "FIELDS", "LINE_FIELDS", "MARKS", "NOT_A_NUMBER", "NUMBER", "REMOVE",
-           "ReviewError", "TAX_ID", "amount", "check", "day", "edit", "face", "line_op", "still_confirmed"]
+__all__ = ["ADD_LINE", "AMOUNT", "BLOCKING_NOTE", "DATE", "DOC_TYPE", "DUPLICATE", "EDITABLE", "FIELDS", "LINE_FIELDS", "MARKS", "NOT_A_NUMBER", "NUMBER", "REMOVE",
+           "ReviewError", "TAX_ID", "amount", "check", "day", "edit", "face", "line_op", "picked_type", "still_confirmed", "with_type"]

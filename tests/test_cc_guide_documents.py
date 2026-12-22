@@ -152,14 +152,16 @@ class Base(unittest.TestCase):
         self.assumed.append(assume)
         paid = {doc_id for doc_id, rows in (assume or {}).items() if any(r["kind"] == "payment" for r in rows)}
         stopped = getattr(self, "not_writable", {})   # 单 → 写不了的原因码（没有账套 / 未选账套…）
-        docs = [{"doc_id": d, "state": c.NOT_WRITABLE, "reason": stopped[d], "ref": f"IV{d[-1]}"} if d in stopped
+        docs = [{"doc_id": d, "state": c.NOT_WRITABLE, "reason": stopped[d], "ref": f"IV{d[-1]}",
+                 **({"fix": c.FIX_DOC_TYPE} if d in getattr(self, "retype", ()) else {})} if d in stopped
                 else {"doc_id": d, "direction": self.directions[d], "items": [dict(i) for i in self.items[d]] + (
                     [dict(ACCOUNT)] if self.second_round and d in paid and not any(i["kind"] == "account" for i in self.items[d])
                     else [])}
                 if d not in self.waiting else {"doc_id": d, "state": c.WAITING, **self._waited(self.waiting[d])}
                 for d in doc_ids if d in self.items]  # 产品只回本人能写、这家公司的单；等电脑读账套的回 waiting 与原因
         return {**c.merge(docs), "company": company, "company_title": "Co",
-                "directions": {d: self.directions[d] for d in doc_ids if d in self.items}}
+                "directions": {d: self.directions[d] for d in doc_ids if d in self.items
+                               and not (d in stopped and d in getattr(self, "retype", ()))}}  # 产品判成借 / 贷项的不给方向
 
     @staticmethod
     def _waited(value):
@@ -623,6 +625,90 @@ class Walk(Base):
         name, found = self.to_review()
         self.assertEqual(found["review"]["held"], [])
         self.assertEqual(run.reopen(name, run.HELD_KEY, found["version"])["outcome"], run.REFUSED)
+
+    def test_a_ticket_judged_a_debit_note_is_on_the_review_card_and_goes_on_once_its_type_is_changed(self):
+        """用户 12-22「误判成借项单，都能改」：判成借项的那张照样列在复核卡上、这一张不写，不算跳过；人改了类型就从头判它，
+        该问的题照出，前面答题时因为写不了留下的不算数。"""
+        self.not_writable, self.retype = {"I:2": "Debit notes need a person"}, {"I:2"}
+        plain = ATTRS["app.review"]
+
+        def review(ctx, doc_ids):
+            rows = plain(ctx, doc_ids)["rows"]
+            return {"rows": [{**row, "blocking": ["doc_type"], "doc_type": {"value": "debit_note"}} if row["doc_id"] in self.not_writable
+                             else row for row in rows]}
+
+        ATTRS["app.review"] = review
+        self.addCleanup(ATTRS.__setitem__, "app.review", plain)
+        name, found = self.to_review()
+        self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])
+        self.assertEqual((found["review"]["held"], found["review"]["ready"]), ([], True))
+        self.assertEqual(found["review"]["rows"][1]["doc_type"]["reason"], "Debit notes need a person")   # 为什么不写，说在那一格下面
+        self.assertIn("I:2", documents.state(self.docs[name])["held"])
+
+        def edit(ctx, doc_id, field, value):
+            self.not_writable = {}
+            return {"doc_id": doc_id}
+
+        before = ATTRS["app.edit"]
+        ATTRS["app.edit"] = edit
+        self.addCleanup(ATTRS.__setitem__, "app.edit", before)
+        found = run.edit(name, "I:2", "doc_type", "tax_invoice", found["version"])
+        self.assertEqual(documents.state(self.docs[name])["held"], [])
+        self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])   # 题都答过了：两张都能写
+
+    def test_a_corrected_ticket_gets_its_question_even_when_another_ticket_left_the_same_one_unanswered(self):
+        """两张票是同一题（同一归类键），另一张没答、跳过了：改了类型的这张照样出题，不掉进「待选择」。"""
+        self.not_writable, self.retype = {"I:2": "Debit notes need a person"}, {"I:2"}
+        name, _found = self.to_card()
+        found = self.answer_card(name, [])
+        self.assertEqual(([row["doc_id"] for row in found["review"]["rows"]], found["review"]["held"]), (["I:2"], ["I:1"]))
+
+        def edit(ctx, doc_id, field, value):
+            self.not_writable = {}
+            return {"doc_id": doc_id}
+
+        before = ATTRS["app.edit"]
+        ATTRS["app.edit"] = edit
+        self.addCleanup(ATTRS.__setitem__, "app.edit", before)
+        found = run.edit(name, "I:2", "doc_type", "tax_invoice", found["version"])
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertTrue(any("I:2" in q["docs"] for q in found["card"]["questions"]))
+
+    def test_a_corrected_ticket_of_the_other_business_is_asked_about_even_when_another_one_was_answered(self):
+        """采购引导里两张销售票，一张误判成借项：那题只问了另一张、答不写入；改了类型后这张也要问，不能不问就能写。"""
+        self.directions = {"I:1": "sales", "I:2": "sales"}
+        self.items = {"I:1": [], "I:2": []}
+        self.not_writable, self.retype = {"I:2": "Debit notes need a person"}, {"I:2"}
+        name, found = self.to_card()
+        [question] = found["card"]["questions"]
+        self.assertEqual((question["kind"], question["docs"]), ("direction", ["I:1"]))
+        found = self.answer_card(name, [{"key": question["key"], "value": documents.SKIP}])
+        self.assertEqual(found["stage"], documents.REVIEW)
+
+        def edit(ctx, doc_id, field, value):
+            self.not_writable = {}
+            return {"doc_id": doc_id}
+
+        before = ATTRS["app.edit"]
+        ATTRS["app.edit"] = edit
+        self.addCleanup(ATTRS.__setitem__, "app.edit", before)
+        found = run.edit(name, "I:2", "doc_type", "tax_invoice", found["version"])
+        self.assertEqual(found["stage"], documents.ASKING)
+        [question] = found["card"]["questions"]
+        self.assertIn("I:2", question["docs"])
+
+    def test_a_debit_note_nobody_corrected_is_left_with_its_own_reason_when_the_rest_is_written(self):
+        self.not_writable, self.retype = {"I:2": "Debit notes need a person"}, {"I:2"}
+        plain = ATTRS["app.review"]
+        ATTRS["app.review"] = lambda ctx, doc_ids: {"rows": [{**row, "blocking": ["doc_type"] if row["doc_id"] == "I:2" else []}
+                                                             for row in plain(ctx, doc_ids)["rows"]]}
+        self.addCleanup(ATTRS.__setitem__, "app.review", plain)
+        name, found = self.to_review()
+        run.confirm(name, found["version"], found["review"]["seen"])
+        self.assertEqual([docs for docs, _consent in self.confirmed], [["I:1"]])
+        stored = json.loads(self.docs[name]["result"])
+        self.assertEqual([(item["doc_id"], item["reason"], item.get("reason_text")) for item in stored["held"]],
+                         [("I:2", documents.BLOCKING, "Debit notes need a person")])
 
     def test_review_edits_go_to_the_product_and_computed_cells_do_not_change(self):
         name, found = self.to_review()

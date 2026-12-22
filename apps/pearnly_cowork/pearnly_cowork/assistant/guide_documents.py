@@ -20,6 +20,7 @@ import json
 import frappe
 from frappe import _
 
+from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.write_precheck import review as card
 
 FILES_MAX = 20
@@ -193,8 +194,10 @@ def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
     marks = card.check(face, card.unsettled_face(fields.get("unsettled"), PARTY[direction][1].split("_")[0], fields))
     editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS),
                 card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
-    return {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
-            "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
+    row = {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
+           "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
+    return card.with_type(row, doc_sanity.shown_type(fields), doc_sanity.note_kind(fields), _,
+                          manual=bool(fields.get(doc_sanity.TYPE_MANUAL)))
 
 
 def review(ctx, doc_ids) -> dict:
@@ -223,8 +226,14 @@ def edit(ctx, doc_id, field, value) -> dict:
     before = dict(pages[index].get("fields") or {})
     field = str(field or "")
     direction = _direction(doc, before, str(ctx.get("business") or ""))
-    face, _marks = card.edit(card.face(_face(before, direction)), field, value)   # 改不了的格这里就拒（契约）
     fields = dict(before)
+    if field == card.DOC_TYPE:
+        # 人定的单据类型（同编辑页，`doc_sanity.note_kind`）：判成借项 / 贷项的改掉就接着判、该问的题照出
+        picked = card.picked_type(value)
+        fields.update({"document_type": picked, doc_sanity.TYPE_MANUAL: picked})
+        face = {}
+    else:
+        face, _marks = card.edit(card.face(_face(before, direction)), field, value)   # 改不了的格这里就拒（契约）
     party = PARTY[direction]
     keys = []
     if field in ("party_name", "party_tax", "party_branch"):
@@ -235,6 +244,8 @@ def edit(ctx, doc_id, field, value) -> dict:
         target = FACE_FIELDS[field]
         fields[target] = face[field]
         keys.append(target)
+    elif field == card.DOC_TYPE:
+        keys.append("document_type")
     items_changed = False
     op, at = card.line_op(field)
     if op:
@@ -255,7 +266,8 @@ def edit(ctx, doc_id, field, value) -> dict:
     pages[index] = {**pages[index], "fields": fields}
     try:
         saved = storage.update_pages(str(doc_id), pages, str(doc.get("record_version") or ""))
-        document_checks.record(str(doc_id), before, fields, keys, items_changed=items_changed, basis=BASIS)
+        seen = [{**side, "document_type": doc_sanity.shown_type(side) or None} for side in (before, fields)]  # 记人看到的那个类型
+        document_checks.record(str(doc_id), *seen, keys, items_changed=items_changed, basis=BASIS)
         frappe.db.commit()
     except (frappe.ValidationError, frappe.PermissionError):
         frappe.db.rollback()

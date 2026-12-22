@@ -213,6 +213,21 @@ class Walk(Base):
         self.assertEqual(CALLS["update"][-1][1]["items"][0]["posting_kind"], "stock")  # 别的列不动
         self.assertRaises(Exception, G.edit, CTX, "H1", "notes", "x")  # 契约之外的格
 
+    def test_a_ticket_judged_a_debit_note_can_have_its_type_changed_on_the_card(self):
+        """用户 12-22「都能改」：判成借项的票复核卡上多一格「单据类型」，这一张不写；改成税务发票即放开，只改金额不放开。"""
+        fields = self.docs["H1"]["pages"][0]["fields"]
+        self.assertNotIn("doc_type", G.review(CTX, ["H1"])["rows"][0])  # 普通票的卡不变
+        fields.update(document_type="tax_invoice", doc_kind="debit_note")
+        [row] = G.review(CTX, ["H1"])["rows"]
+        self.assertEqual((row["doc_type"]["value"], row["blocking"]), ("debit_note", ["doc_type"]))
+        self.assertEqual(G.edit(CTX, "H1", "total", "900.00")["blocking"], ["doc_type"])
+        found = G.edit(CTX, "H1", "doc_type", "tax_invoice")
+        self.assertEqual((found["doc_type"]["value"], found["blocking"]), ("tax_invoice", []))
+        self.assertEqual(CALLS["update"][-1][1]["document_type_manual"], "tax_invoice")
+        (_name, before, after, keys), _kw = CALLS["record"][-1]
+        self.assertEqual((before["document_type"], after["document_type"], keys), ("debit_note", "tax_invoice", ["document_type"]))
+        self.assertRaises(Exception, G.edit, CTX, "H1", "doc_type", "anything")
+
     def test_lines_can_be_added_and_removed_on_the_recognized_result(self):
         """P3 共用复核卡加行 / 删行：Cowork 改识别结果同样能用，写回单据主页、记一条改动。"""
         [row] = G.review(CTX, ["H1"])["rows"]

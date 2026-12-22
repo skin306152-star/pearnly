@@ -61,7 +61,8 @@ flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask", "cowork.cc.guide.rejec
          "cowork.cc.guide.wait-parties-purchase",  # 12-15：采购版——读回两个同税号供应商档后出「供应商编号」题
          "cowork.cc.guide.item-then-account",  # 12-22：物料题答「记费用」才出费用科目题
          "cowork.cc.guide.direction-peek",  # 12-18 车 2：判不出方向的票先问方向，点了同一张卡里补出依赖题、改选重算、不提交
-         "cowork.cc.guide.item-warehouse"]  # 12-22：点了物料同一张卡里补出仓库题、改记费用收回、提交后没有第二轮
+         "cowork.cc.guide.item-warehouse",  # 12-22：点了物料同一张卡里补出仓库题、改记费用收回、提交后没有第二轮
+         "cowork.cc.guide.debit-type"]  # 12-22：误判成借项单的票在复核卡上改单据类型，同一张卡接着出题
 
 [[row.link]]
 cell = "cowork_direct.mrerp"
