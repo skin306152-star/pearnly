@@ -39,11 +39,11 @@ class BalanceAtTheStartOfRecognition(unittest.TestCase):
         from pearnly_cowork.ocr.execution import workflow
 
         for key, kind in (("CC-1", Refused), ("folder:F1", Deferred)):
-            with patch.object(workflow, "_recognize_once", side_effect=Refused("recognition_unavailable")), \
+            with patch.object(workflow, "_recognize", side_effect=Refused("recognition_unavailable")), \
                     patch.object(workflow.frappe, "get_hooks", lambda name: ["x.waits"], create=True), \
                     patch.object(workflow.frappe, "get_attr", lambda path: events.waits_for_balance, create=True), \
                     self.assertRaises(kind):
-                workflow._recognize({"request_key": key}, None, None, None)
+                workflow._recognize_or_wait({"request_key": key}, None, None, None)
 
     def test_a_person_is_told_at_once_and_a_folder_task_waits(self):
         with self.assertRaises(Refused) as caught:

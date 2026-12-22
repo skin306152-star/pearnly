@@ -762,7 +762,7 @@ class Certificates(Base):
         self.assertIn("pipeline, evidence = replay.recognize(", recognize)
         self.assertIn("_freeze_result(doc, None, frozen, examples, remote=(pipeline, evidence))", recognize)
         run = function("apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py", "run")
-        self.assertLess(run.index("_recognize(doc, frozen, examples, source)"), run.index("_persist(doc)"))
+        self.assertLess(run.index("_recognize_or_wait(doc, frozen, examples, source)"), run.index("_persist(doc)"))
         prepare = function("apps/pearnly_cowork/pearnly_cowork/ocr/results.py", "prepare_history_batch")
         self.assertLess(prepare.index("policy_rules.apply_to_pages(raw, policy_rules.normalize(document_policy))"),
                         prepare.index("if all_pages_not_invoice(raw):"))

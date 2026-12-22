@@ -144,6 +144,9 @@ class Errors(types.ModuleType):
             super().__init__(reason)
             self.reason, self.seconds = reason, seconds
 
+    class Refused(Exception):
+        code = ""
+
     class QueueFull(Exception):
         pass
 

@@ -95,17 +95,17 @@ def _waits(doc) -> bool:
     return any(frappe.get_attr(path)(doc) for path in frappe.get_hooks("cowork_ocr_waits_for_balance") or [])
 
 
-def _recognize(doc, frozen, examples, source):
-    """:func:`_recognize_once`；文件夹任务碰上识别服务停了（模型账户没额度等）照旧推迟着等，不逐份失败。"""
+def _recognize_or_wait(doc, frozen, examples, source):
+    """:func:`_recognize`；文件夹任务碰上识别服务停了（模型账户没额度等）照旧推迟着等，不逐份失败。"""
     try:
-        return _recognize_once(doc, frozen, examples, source)
+        return _recognize(doc, frozen, examples, source)
     except Refused as exc:
         if exc.code != reasons.UNAVAILABLE or not _waits(doc):
             raise
         raise Deferred(exc.code, 60) from None
 
 
-def _recognize_once(doc, frozen, examples, source):
+def _recognize(doc, frozen, examples, source):
     """``source``：调用方（``run``）刚做完的完整复核（含冻结配置与样例）回的原件；之后每次付费调用前照旧再复核。"""
     kind, units = service.billing_basis(doc)
     with core_work.step("balance"):
@@ -353,7 +353,7 @@ def run(batch_name):
                     frappe.db.commit()
                 store.reading_started(doc.name)
                 try:
-                    doc = _recognize(doc, frozen, examples, source)
+                    doc = _recognize_or_wait(doc, frozen, examples, source)
                 except ProviderError as error:
                     # 谷歌明确拒绝（不是临时故障：那些已在调用层稍后重试）：按拒绝的原因记失败，不当成程序错误
                     # （原来落成 workflow_error 并写错误日志，2026-10-01 测试租户）。不扣费；LINE 照常收到失败通知。
