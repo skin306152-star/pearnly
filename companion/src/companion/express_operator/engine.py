@@ -1295,15 +1295,29 @@ class Engine:
         else:
             self._recover(where, f"cell is '{seen.strip()[:40]}', want '{value}'", line_text, {"stage": "line"})
 
-    def _type_discount(self, where: str, disc: str, text: str) -> None:
-        """单价格回车到右边的「ส่วนลด」格，填折扣金额。没走到（还在单价格，或已到下一行）就不打字，免得打进别的格。"""
+    def _settle_discount(self, where: str, disc: str, text: str) -> None:
+        """单价格回车到右边的「ส่วนลด」格，每行都写成应有的值，没有就清空：Express 会把同一对方同一物料上一张的折扣自动带进来（12-22 真机
+        RR2400199 / IV0000599：上一张凑整的 0.06、0.02 被带进来，行金额少几分、合计对不上，作废占号；真账套里带折扣的物料都会中）。
+        没走到折扣格（表单没有这一栏）：有折扣要填就停，没有就照旧往下走。"""
         price = self._cell().get("rect") or [0, 0, 0, 0]
         self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 400}], text, {"stage": "line"})
-        rect = self._cell().get("rect") or [0, 0, 0, 0]
-        if rect[0] > price[0] + 8 and abs(rect[1] - price[1]) <= 5:
+        rect = self._moved_from(price)
+        if not (len(rect) == 4 and rect[0] > price[0] + 8 and abs(rect[1] - price[1]) <= 5):
+            if disc:
+                self._recover(where, "no discount cell after the price", text, {"stage": "line"})
+            return
+        shown = str(self._cell().get("text") or "").strip()
+        if disc:
             self._type_cell(f"{where}.disc", disc, text)
-        else:
-            self._recover(where, "no discount cell after the price", text, {"stage": "line"})
+        elif shown and not same("0", shown):
+            self._line_cell = "disc"
+            self._event("carried_discount_cleared", where=where, shown=shown[:20])
+            self.step(where, [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}], text, {"stage": "line"})
+            cell = self._cell()
+            self._note_cell(f"{where}.disc", "", cell)
+            left = str(cell.get("text") or "").strip()
+            if left and not same("0", left):  # 删不掉就写 0（原生也有记「0」的行）
+                self._type_cell(f"{where}.disc", "0", text)
 
     def _fill_unit(self, where: str, text: str, name: str, line) -> None:
         """单位框（12-22 原生录单记录，NLTTEST IV2300010 / RR2400194）：光标在可改的单位格 → 回车到倍数格 → 再回车框关、光标到单价。
@@ -1372,7 +1386,7 @@ class Engine:
                    lambda: qty_cell.update(self._cell()), lambda: enter(900),
                    lambda: self.close_unit_dialog(where, text, (qty_cell.get("rect") or [None])[0], line),
                    lambda: self._type_cell(f"{where}.price", line.unit_price, text),
-                   lambda: line.disc and self._type_discount(where, line.disc, text)]
+                   lambda: self._settle_discount(where, line.disc, text)]
             for op in ops:
                 op()
                 if self._line_recovered:
@@ -1383,15 +1397,16 @@ class Engine:
             # 单价之后回车走完这一行：焦点从右边的格回到品码栏（或它左边的行号栏）就是到了下一行。不看上下：明细表只显示几行，
             # 录满后 Express 滚屏，下一行反而比刚录的这行高（12-22 真机 69EXP\\TEST 12 行采购：显示 6 行，第 6 行滚到最上、第 7 行
             # 在第二格；原来要求更靠下，多按回车把空品码格按出查找框，作废占号）
-            for _ in range(6):
-                before = self._cell().get("rect")
-                enter(400)
-                rect = self._moved_from(before)
+            rect = self._cell().get("rect") or []
+            for left in range(6, -1, -1):
                 # 到了下一行的品码格就停；账套设了「允许插入明细行」时下一行先到行号栏（在品码格左边）——也停在那里，
                 # 不把空行的品码格打开（打开就填满空格，存档时 Express 拿空格当品码去查、弹选择框，11-20 测试机2）
                 if len(rect) == 4 and rect[2] > rect[0] and rect[0] < start[0] + 8:
                     self._layer("win32")
                     break
+                if left:
+                    enter(400)
+                    rect = self._moved_from(rect)
             else:
                 self._recover(where, "Enter did not reach the next line", text, {"stage": "line"})
             self._lines_done = index

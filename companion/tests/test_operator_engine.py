@@ -863,3 +863,18 @@ def test_a_total_that_shows_only_a_dash_is_not_read_as_a_number():
     looked = []
     engine.checkpoint = lambda *a, **_k: looked.append(a[0])
     assert engine.check_totals("text") is True and looked == ["before_save"]
+
+
+def test_a_discount_express_carries_over_from_the_last_document_is_replaced_or_cleared():
+    """D-12（12-22 真机，采购 RR2400199、销售 IV0000599）：同一对方同一物料，上一张的折扣自动带进折扣格。"""
+    for doc in (samples()[0], samples()[2]):
+        for background in (False, True):
+            for carried, disc, inject in (("      0.06", "", {}), ("10%", "", {}), ("0.06", "0.02", {}), ("0.00", "", {}),
+                                          ("0.06", "", {"no_delete": True})):
+                lines = [Line("501780", "3", "90.01" if disc else "90", disc=disc), Line("500310", "2", "50")]
+                draft = Draft(doc.doc_id, doc.doc_type, doc.date, doc.party_code, lines, ref_no=doc.ref_no)
+                sim = FakeExpress(RECIPE.data, background=background, inject=dict(inject))
+                sim.carried = {"501780": carried}
+                rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+                assert rec["outcome"] == "saved" and rec["readback"]["ok"], (doc.doc_type, carried, disc, rec.get("detail"))
+                assert [r["DISCAMT"] for r in sim.book["STCRD"]] == [float(disc or 0), 0.0]
