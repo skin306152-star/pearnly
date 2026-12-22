@@ -124,6 +124,103 @@ def test_after_a_stop_the_same_job_sent_again_keeps_its_answer_and_a_new_one_ent
     assert len(rig.heads()) == 2
 
 
+def cut_network(rig, *, saved):
+    """录这张时服务器断了：``saved`` = 断之前 Express 其实已存上（CC 没读到结论）；否则一行都没写。账套这时也读不了。"""
+    def lost(draft, rec):
+        rig.after_run, rig.reachable = None, False
+        if not saved:
+            rig.sim.book["APTRN"].clear()
+        rig.book.rows_since = unreadable
+        return {**rec, "outcome": "crash", "reason": "network_wait", "docnum": ""}
+
+    def unreadable(*_a, **_k):
+        raise OSError("network path not found")
+
+    rig.after_run = lost
+
+
+def back_online(rig):
+    rig.reachable = True
+    del rig.book.rows_since
+
+
+def test_a_document_cut_off_by_the_network_says_it_may_be_half_way_until_the_book_is_read(tmp_path):
+    """12-22：录明细时服务器断了，回执带 ``maybe_written``（站点钉回这台，不给别的电脑从头录）；网络没恢复、账套读不了，再派来还是带；
+    恢复后读到已存好：回原单号，账套里只一张。"""
+    rig = Rig(tmp_path)
+    host = rig.host()
+    cut_network(rig, saved=True)
+    first = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (first["status"], first["reason"], first["meta"].get(K.MAYBE_WRITTEN)) == ("waiting", "network_down", True)
+    again = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (again["status"], again["meta"].get(K.MAYBE_WRITTEN)) == ("human", True)
+    back_online(rig)
+    done = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (done["status"], done["docnum"]) == ("saved", rig.heads()[0]) and len(rig.heads()) == 1
+    assert K.MAYBE_WRITTEN not in done["meta"]
+
+
+def test_a_document_cut_off_by_the_network_that_is_not_in_the_book_is_let_go(tmp_path):
+    """恢复后读过账套、确认没有：照上次的结论回、不再带「可能录到一半」（谁再录都不会多一张）；CC 中途重启过也一样先读。"""
+    rig = Rig(tmp_path)
+    cut_network(rig, saved=False)
+    assert rig.host().handle("w1", job("D1", 1, 1), rig.st)["meta"][K.MAYBE_WRITTEN] is True
+    back_online(rig)
+    host = rig.host()                                                              # CC 重启：批次文件里还记着
+    assert host.maybe_written(job("D1", 1, 1), "w1")
+    again = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (again["status"], again["reason"]) == ("human", "network_down") and K.MAYBE_WRITTEN not in again["meta"]
+    assert host.handle("w2", job("D1", 1, 1), rig.st)["status"] == "saved" and len(rig.heads()) == 1
+
+
+def test_a_document_that_never_started_does_not_say_it_may_be_half_way(tmp_path):
+    """登录 / 开公司时服务器连不上：还没开始录，照旧放开给别的电脑。"""
+    rig = Rig(tmp_path)
+    rig.fail_open = ["network_down"]
+    host = rig.host()
+    out = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (out["status"], out["reason"]) == ("waiting", "network_down") and K.MAYBE_WRITTEN not in out["meta"]
+    assert not host.maybe_written(job("D1", 1, 1), "w1") and not rig.heads()
+
+
+def test_a_half_document_whose_login_fails_after_the_network_came_back_is_read_before_it_is_let_go(tmp_path):
+    """断网恢复了、重开 Express 时登录失败：还没读账套，也带；再派来读过、没有它，才照登录失败交给人（不带）。"""
+    rig = Rig(tmp_path)
+    host = rig.host()
+
+    def lost(draft, rec):
+        rig.after_run, rig.fail_open = None, ["login_failed"]
+        rig.sim.book["APTRN"].clear()
+        return {**rec, "outcome": "crash", "reason": "network_wait", "docnum": ""}
+
+    rig.after_run = lost
+    first = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (first["status"], first["reason"], first["meta"].get(K.MAYBE_WRITTEN)) == ("human", "login_failed", True)
+    again = host.handle("w1", job("D1", 1, 1), rig.st)
+    assert (again["status"], again["reason"]) == ("human", "login_failed") and K.MAYBE_WRITTEN not in again["meta"]
+
+
+@pytest.mark.parametrize("half", [True, False])
+def test_the_write_line_says_half_way_when_it_cannot_even_reach_the_account_set(monkeypatch, half):
+    """再派来时账套够不到 / 被别的电脑占着（还没交给宿主）：录到一半的带上，没录过的回执与以前一样；要人处理的原样回。"""
+    from companion.express_operator import host as host_module
+
+    monkeypatch.setattr(host_module, "host", lambda notify=None: SimpleNamespace(maybe_written=lambda payload, key: half))
+    sent = []
+    qc = SimpleNamespace(ack_failure=lambda task_id, error, **kw: sent.append(kw))
+
+    def unreachable(_cfg, _payload):
+        raise worker.AccountUnreachable("offline")
+
+    monkeypatch.setattr(worker, "_task_settings", unreachable)
+    monkeypatch.setattr(worker.task_journal, "written", lambda _key: None)
+    task = SimpleNamespace(id="t1", key="k1", payload=job("D1", 1, 1), invoice_no="")
+    assert worker._handle_dbf_task(SimpleNamespace(ui_lang="zh"), qc, task) == "waiting_lock"
+    assert sent[0].get("meta") == ({"operator": {K.MAYBE_WRITTEN: True}} if half else None)
+    worker._HalfwayAcks(qc, task).ack_failure("t1", "x", error_code="CHOICE", outcome="needs_review", meta={"choice": 1})
+    assert sent[1]["meta"] == {"choice": 1}
+
+
 def test_a_saved_document_handed_back_returns_its_number_without_entering_again(tmp_path):
     rig = Rig(tmp_path)
     host = rig.host()
