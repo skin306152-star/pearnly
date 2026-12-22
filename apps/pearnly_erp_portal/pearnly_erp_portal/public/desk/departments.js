@@ -44,7 +44,8 @@
 		const status_value = label => (label === t("company.status.inactive") ? 0 : 1);
 		function editor(row) {
 			const is_new = !row;
-			const locked = Boolean(row?.ledger);
+			// 账本读回的、或自己没有维护权：各栏只读、保存键不可点（服务端同一口径）
+			const locked = Boolean(row?.ledger) || !can_manage();
 			const field = (fieldname, label, options = {}) => ({fieldname, label: t(label), fieldtype: "Data",
 				default: row?.[fieldname] || "", read_only: locked ? 1 : 0, ...options});
 			const dialog = p.dialog(is_new ? t("company.newDepartment") : row.department_name, [
@@ -65,7 +66,7 @@
 				p.success(t(is_new ? "company.notice.created" : "company.notice.saved"), "click");
 				await list?.reload();
 			});
-			if (locked || !can_manage()) dialog.get_primary_btn().prop("disabled", true);
+			if (locked) dialog.get_primary_btn().prop("disabled", true);
 			return dialog;
 		}
 
