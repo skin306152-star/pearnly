@@ -531,14 +531,17 @@
 			if (this.compact_columns) this.apply_column_widths();
 			const phone = Boolean(frappe.is_mobile?.());
 			if (phone) this.phone_column_widths();
-			else this.clear_phone_columns();
+			else {
+				this.clear_phone_columns();
+				this.fit_date_columns();
+			}
 			this.set_trailing_width();
 			if (phone) this.$result.children(".list-row-container").css({width: "fit-content", minWidth: "100%"});
 			else if (this.compact_columns && this.data.length) {
 				const row = this.$result.find(".list-row")[0];
 				const px = (el, property) => parseFloat(getComputedStyle(el)[property]) || 0;
 				const columns = Array.from(row.querySelectorAll("[data-fieldname]"));
-				const minColumns = columns.reduce((sum, el, i) => sum + (this.spec[i].min_width || 0) + px(el, "marginRight"), 0);
+				const minColumns = columns.reduce((sum, el, i) => sum + Math.max(this.spec[i].min_width || 0, this.date_widths[this.spec[i].fieldname] || 0) + px(el, "marginRight"), 0);
 				const right = row.querySelector(".level-right");
 				const minWidth = minColumns + right.getBoundingClientRect().width
 					+ px(row.parentElement, "paddingLeft") + px(row.parentElement, "paddingRight");
@@ -574,6 +577,27 @@
 					el.classList.toggle("pearnly-wrap-col", text);
 					Object.assign(el.style, {width, flex: `0 0 ${width}`, minWidth: width, maxWidth: width});
 				}
+			}
+		}
+		// 电脑上日期时间列最窄也放得下本页最宽的那个日期（12-23）：数字宽窄不一，列的最小宽度写死时有的时间会比格子宽几个像素、被截掉。
+		// 只抬最小宽度，不改列怎么分富余宽度；手机上短列本来就按内容宽
+		fit_date_columns() {
+			this.date_widths = {};
+			const date = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}.*)?$/;
+			for (const col of this.spec) {
+				const values = this.data.map(doc => doc[col.fieldname]).filter(value => value != null && value !== "");
+				if (!values.length || !values.every(value => date.test(String(value)))) continue;
+				const cells = this.$result.find(`.list-row-col[data-fieldname="${col.fieldname}"]`).toArray();
+				if (!cells.length) continue;
+				const rows = cells.filter(el => !el.closest(".list-row-head"));
+				const kept = rows.map(el => el.style.cssText);
+				for (const el of rows) Object.assign(el.style, {width: "auto", flex: "0 0 auto", minWidth: "0", maxWidth: "none"});
+				const natural = Math.max(...rows.map(el => Math.ceil(el.getBoundingClientRect().width)));
+				rows.forEach((el, i) => { el.style.cssText = kept[i]; });
+				for (const el of cells) el.style.minWidth = col.min_width ? `${col.min_width}px` : "";
+				const width = Math.max(natural, parseFloat(getComputedStyle(cells[0]).minWidth) || 0);
+				for (const el of cells) el.style.minWidth = `${width}px`;
+				this.date_widths[col.fieldname] = width;
 			}
 		}
 		// 窗口从手机宽度变回电脑宽度（没重建列表）：去掉手机上写的列宽上限与换行标记、结果区的最高限制，回到电脑的画法

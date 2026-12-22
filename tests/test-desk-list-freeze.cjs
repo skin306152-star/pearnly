@@ -48,7 +48,7 @@ function harness({ mobile = true, route = 'pearnly-inventory', store = {} } = {}
     },
   };
   vm.runInNewContext(source, { frappe, window: {}, $: () => chain, __: v => v, setTimeout, clearTimeout, history: { state: null, replaceState() {} },
-    location: { href: '/desk/' + route }, navigator: {}, getComputedStyle: () => ({}), document: { body: {} } });
+    location: { href: '/desk/' + route }, navigator: {}, getComputedStyle: el => ({ minWidth: el?.style?.minWidth || el?.css_min }), document: { body: {} } });
   return { frappe, p: frappe.pearnly, store, calls };
 }
 
@@ -156,4 +156,23 @@ test('共用模块 kind / room：手机上文本列换行、短列不换行（�
   assert.equal(columns.kind({ values: ['8', 'PK-PL-0012'] }), 'text');
   assert.equal(columns.room(500), 200);
   assert.equal(harness({ mobile: false }).frappe.pearnly.table_columns.room(500), 300);
+});
+
+test('电脑上日期时间列的最小宽度抬到放得下本页最宽的日期；别的列、列怎么分富余宽度都不动（12-23 首页扣费时间比格子宽几个像素）', async () => {
+  const h = harness({ mobile: false });
+  const list = await open(h);
+  // 内容宽：放开宽度限制时量到 natural，平时是 shown；min：样式给的最小宽度（框架默认 150px）
+  const cell = (natural, head = false, min = 'auto') => { const style = { cssText: 'flex: 1 1 120px', minWidth: '' };
+    return { style, closest: () => (head ? {} : null), css_min: min, getBoundingClientRect: () => ({ width: style.maxWidth === 'none' ? natural : 90 }) }; };
+  const cells = { at: [cell(300, true), cell(121.2), cell(127.6)], day: [cell(80, true), cell(70)], plain: [cell(400)], home: [cell(90, true, '150px'), cell(152.3, false, '150px')], none: [cell(10)] };
+  list.spec = [{ fieldname: 'at', min_width: 94 }, { fieldname: 'day', min_width: 88 }, { fieldname: 'plain', min_width: 60 }, { fieldname: 'home' }, { fieldname: 'none' }];
+  list.data = [{ at: '2026-12-22 23:34:10.123456', day: '2026-12-22', plain: '12', home: '2026-12-22 00:35:00', none: null }, { at: null, day: '2026-12-01', plain: '2026-12-22', home: '2026-12-22T00:36:00', none: '' }];
+  list.$result = { find: selector => ({ toArray: () => cells[/data-fieldname="([^"]+)"/.exec(selector)[1]] }) };
+  list.fit_date_columns();
+  assert.deepEqual(cells.at.map(e => e.style.minWidth), ['128px', '128px', '128px'], '按各行最宽的内容，列头与各行一样宽；列头再长不算');
+  assert.deepEqual(cells.day.map(e => e.style.minWidth), ['88px', '88px'], '比声明的窄：照声明的');
+  assert.deepEqual(cells.home.map(e => e.style.minWidth), ['153px', '153px'], '没声明宽度的列：框架默认 150px 放不下');
+  assert.deepEqual([cells.plain[0].style.minWidth, cells.none[0].style.minWidth], ['', ''], '不全是日期、整列空着：不动');
+  assert.equal(cells.at[1].style.cssText, 'flex: 1 1 120px', '量完放回原来的宽');
+  assert.deepEqual(plain(list.date_widths), { at: 128, day: 88, home: 153 });
 });
