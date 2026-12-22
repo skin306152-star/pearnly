@@ -924,6 +924,7 @@ The bind code has expired — please regenerate,绑定码已过期，请重新�
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.",在 LINE 里打不开相机。请点「用浏览器打开」，或在手机设置里允许 LINE 使用相机后重试。
 "The camera could not start. Try again, or enter the code.",相机无法启动。请重试，或手动输入编码。
 The camera is being used by another app. Close that app and try again.,相机正被其他应用占用。请关闭该应用后重试。
+The chosen account {0} cannot be posted in Express. Choose another account,所选科目 {0} 在 Express 中不能记账，请另选科目
 The control plane is not affected,控制面不受影响
 The current password is wrong,当前密码不正确
 The customer records with this tax ID have a different branch from the document. Select one or create one.,此税号的客户档案分店号与票面不同，请选择对应档案或新建。
@@ -960,6 +961,7 @@ The total is calculated automatically.,合计金额自动计算。
 The two new passwords do not match,两次输入的新密码不一致
 The two passwords do not match,两次输入不一致
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,LINE 平台的 webhookEventId，具有唯一约束，重复投递的事件不会重复处理。
+The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,{0}科目 {1} 在 Express 中不能记账，请在 Express 中改为可记账的科目
 "There is no DMS customer reference, so it cannot be pushed",缺少 DMS 客户引用，无法推送
 This ERP account has no company or year to choose.,此账号在目标 ERP 中没有可选的公司和年度。
 This Express write is in progress.,此 Express 写入正在进行中。
@@ -1296,6 +1298,11 @@ connect.state.notConnected,未连接
 connect.title,连接 DMS
 connect.yes,是
 e.g. Ming (sales),如：阿明（销售）
+express.account.chosen,所选科目 {0} 在 Express 中不能记账，请另选科目
+express.account.setting,{0}科目 {1} 在 Express 中不能记账，请在 Express 中改为可记账的科目
+express.account.use.deferred_input_vat,未到期进项税
+express.account.use.deferred_output_vat,未到期销项税
+express.account.use.receivable,应收
 express.item.negallow,允许负库存
 express.item.negallow.no,否
 express.item.negallow.yes,是
@@ -1768,6 +1775,7 @@ purchase.refresh,刷新
 purchase.saving,提交中…
 purchase.subtitle,管理采购单据及付款明细。
 purchase.title,采购记录
+receivable,应收
 roster.add,新增操作员
 roster.addHint,填写显示名及该操作员的 DMS 账号和密码，保存后分别生成绑定码
 roster.advisor.auto,自动匹配（按 DMS 账号）
@@ -1864,6 +1872,8 @@ shell.wait.elapsed,已用 {0} 秒
 shell.wait.pages,已识别 {0}/{1} 页 · {2}%
 state is invalid or has expired,state 无效或已过期
 team.allRecords,看全部记录
+undue input VAT,未到期进项税
+undue output VAT,未到期销项税
 upload.deferred,暂时无法上传，请稍后重试。
 upload.fileEmpty,文件为空
 upload.tooLarge,文件超过 {0} MB

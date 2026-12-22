@@ -922,6 +922,7 @@ The bind code has expired — please regenerate,The bind code has expired — pl
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.","The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again."
 "The camera could not start. Try again, or enter the code.","The camera could not start. Try again, or enter the code."
 The camera is being used by another app. Close that app and try again.,The camera is being used by another app. Close that app and try again.
+The chosen account {0} cannot be posted in Express. Choose another account,The chosen account {0} cannot be posted in Express. Choose another account
 The control plane is not affected,The control plane is not affected
 The current password is wrong,The current password is wrong
 The customer records with this tax ID have a different branch from the document. Select one or create one.,The customer records with this tax ID have a different branch from the document. Select one or create one.
@@ -958,6 +959,7 @@ The total is calculated automatically.,The total is calculated automatically.
 The two new passwords do not match,The two new passwords do not match
 The two passwords do not match,The two passwords do not match
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.
+The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,The {0} account {1} cannot be posted in Express. Change it to a postable account in Express
 "There is no DMS customer reference, so it cannot be pushed","There is no DMS customer reference, so it cannot be pushed"
 This ERP account has no company or year to choose.,This ERP account has no company or year to choose.
 This Express write is in progress.,This Express write is in progress.
@@ -1294,6 +1296,11 @@ connect.state.notConnected,Not connected
 connect.title,Connect DMS
 connect.yes,Yes
 e.g. Ming (sales),e.g. Ming (sales)
+express.account.chosen,The chosen account {0} cannot be posted in Express. Choose another account
+express.account.setting,The {0} account {1} cannot be posted in Express. Change it to a postable account in Express
+express.account.use.deferred_input_vat,undue input VAT
+express.account.use.deferred_output_vat,undue output VAT
+express.account.use.receivable,receivable
 express.item.negallow,Allow negative stock
 express.item.negallow.no,No
 express.item.negallow.yes,Yes
@@ -1766,6 +1773,7 @@ purchase.refresh,Refresh
 purchase.saving,Saving…
 purchase.subtitle,Manage purchase orders and payment details.
 purchase.title,Purchase Records
+receivable,receivable
 roster.add,Add operator
 roster.addHint,"Enter the display name, DMS account and password. Issue bind codes after saving."
 roster.advisor.auto,Automatic (by DMS account)
@@ -1862,6 +1870,8 @@ shell.wait.elapsed,{0} seconds so far
 shell.wait.pages,Recognized {0}/{1} pages · {2}%
 state is invalid or has expired,state is invalid or has expired
 team.allRecords,See all records
+undue input VAT,undue input VAT
+undue output VAT,undue output VAT
 upload.deferred,Unable to upload right now. Please try again later.
 upload.fileEmpty,File is empty
 upload.tooLarge,File is larger than {0} MB
