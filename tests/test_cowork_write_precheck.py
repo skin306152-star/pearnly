@@ -281,9 +281,11 @@ class Collect(unittest.TestCase):
         rows = module._with_new({"kind": "item", "expense": True}, [{"code": "P1"}])
         self.assertEqual([row["code"] for row in rows], ["P1", NEW, EXPENSE])
         self.assertEqual(module._with_new({"kind": "account"}, [{"code": "5"}]), [{"code": "5"}])
-        # 网页复核页的对方档选择框同一条：规则带的「新建」先滤掉再加一个
-        desk = (Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js").read_text()
-        self.assertIn("filter(row => row.code !== NEW_CHOICE)", desk)
+        # 网页提交弹窗的对方档选择框同一条：规则带的「新建」先滤掉、末尾只留一个，由服务端排好（`service.with_options`，12-22；行为由
+        # test_cowork_account_suggest 守），页面不再另加
+        root = Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork"
+        self.assertIn('if row.get("code") != choice_rules.NEW)', (root / "push/application/service.py").read_text())
+        self.assertNotIn("options.push({value: NEW_CHOICE", (root / "public/desk/targets.js").read_text())
 
     def test_everything_to_decide_comes_at_once(self):
         found, calls, _m = self.run_document(block="document_policy_needed_payment_evidence", goods=True,
