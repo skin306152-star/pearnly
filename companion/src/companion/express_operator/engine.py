@@ -949,7 +949,24 @@ class Engine:
         return {b["cmd"] for b in r["buttons"] if b["enabled"]}
 
     def field_map(self) -> Dict[int, Dict]:
-        return {f["hwnd"]: f for f in self.act([{"do": "fields"}], windows=False)["results"][0]["fields"]}
+        fields = self.act([{"do": "fields"}], windows=False)["results"][0]["fields"]
+        for text, name in ((self.form.spec.get("footer_beside") or {}) if self.form else {}).items():
+            self._name_beside(fields, text, name)
+        return {f["hwnd"]: f for f in fields}
+
+    @staticmethod
+    def _name_beside(fields: List[Dict], text: str, name: str) -> None:
+        """按商品记增值税的账套，税率格左边没有字，字（「%=」）在它右边、又是右边那格的标签（12-22 真机 NLTTEST：「[7.00] %= [102.00] [7.14]」）：
+        同一行里紧挨在「%=」那几格左边、自己没有标签的那一格就是税率格。已经有这个名字的格就不找。"""
+        if any(f["label"] == name for f in fields):
+            return
+        for beside in (f for f in fields if f["label"] == text):
+            x, y = beside["rect"][0], (beside["rect"][1] + beside["rect"][3]) / 2
+            left = [f for f in fields if f["cls"] == "Edit" and f["rect"][2] <= x and abs((f["rect"][1] + f["rect"][3]) / 2 - y) < 16]
+            near = max(left, key=lambda f: f["rect"][0], default=None)
+            if near is not None and not near["label"]:
+                near["label"] = name
+                return
 
     @staticmethod
     def seen(st: Dict) -> Tuple[str, str]:

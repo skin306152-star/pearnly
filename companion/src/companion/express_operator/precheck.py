@@ -112,9 +112,7 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
         zero = [r for r in rows if str(r.get("VATRAT") if r.get("VATRAT") is not None else "").strip() and float(r["VATRAT"]) == 0]
         if zero:
             draft.tax_rate = f"{Decimal(str(draft.vat_rate)).normalize():f}"
-            # 载荷没带税率：不知道该填几。开了「按商品记增值税」的账套：单头底部是「แยกยอดเงิน … %=」，没有「ภาษีมูลค่าเพิ่ม」那一格
-            #（12-22 真机 NLTTEST 留证），怎么改税率没有原生样本。两种都在开工前停
-            if Decimal(draft.tax_rate) == 0 or per_item_vat():
+            if Decimal(draft.tax_rate) == 0:  # 载荷没带税率：不知道该填几，开工前停
                 draft.tax_rate = ""
                 return [{"kind": "party_tax", "code": draft.party_code}]
         return []
