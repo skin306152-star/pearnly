@@ -1173,6 +1173,15 @@ class Service(unittest.TestCase):
         self.assertIn(("rollback", "cowork_readback_ready"), self.h.calls)
         self.assertIn(("log_error", "Cowork readback ready hook failed"), self.h.calls)
 
+    def test_every_difference_row_is_kept(self):
+        # 限制整改 M28（12-22）：原来只存前 200 行，后面的变化看不到，自动推送档位的证据也不全
+        made, row = self._start()
+        rows = [{"record": f"CWP-{n}", "change": "deleted"} for n in range(350)]
+        with mock.patch.object(self.service.diff, "compare", return_value={"changes": rows, "direct": rows, "counts": {}}):
+            self.h.finish(row.request, raw())
+            state = self.service.status(made["readback"])
+        self.assertEqual((len(state["changes"]), len(state["direct"])), (350, 350))
+
     def test_month_changes_give_the_changed_pushes_of_the_newest_finished_readback(self):
         """第 3 期第 7 条的证据（钩子 ``cowork_company_month_changes``）：完成时间最晚那份回读里每条推送记录的变化；差异表存下的
         单比摘要里的变化张数少就标 ``truncated``；没有完成的回读的账套不列。"""
