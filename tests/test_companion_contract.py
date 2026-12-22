@@ -678,6 +678,25 @@ class WriteCheck(unittest.TestCase):
             self.assertFalse(common.operator_maybe_written(False, meta), meta)
         self.assertNotIn("maybe_written", common.clean_operator_meta(half["operator"]))
 
+    def test_an_operator_document_cut_off_half_way_only_adds_one_key_an_older_server_drops(self):
+        """录明细时服务器断了（12-22）：回执只多 ``meta.operator.maybe_written``，结论、错误码、说明与以前一字不差——不认它的旧服务端照旧
+        放回排队；存下的 meta 也不留它。还没开始录的、录成的不带。"""
+        from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts
+        from pearnly_core.express_rules.push import common
+
+        client = module_constants(COMPANION / "express_operator" / "contract.py")
+        self.assertEqual(client["MAYBE_WRITTEN"], "maybe_written")
+        # 宿主只往 meta 里加这一项；写账线照 status / reason 定结论，不看它
+        self.assertIn("result['meta'] = {**(result.get('meta') or {}), K.MAYBE_WRITTEN: True}",
+                      method_source(COMPANION / "express_operator" / "host.py", "Host", "handle"))
+        self.assertNotIn("MAYBE_WRITTEN", method_source_of(COMPANION / "worker.py", "_ack_operator"))
+        body = {"log_id": "0a1b2c3d-0000-4000-8000-000000000001", "result": "failed", "error": "[OPERATOR_NETWORK_DOWN] network_down",
+                "outcome": "waiting_lock", "meta": {"operator": {"batch": "b1", "maybe_written": True}}}
+        self.assertIs(queue_contracts.ack_request(body)["meta"]["operator"]["maybe_written"], True)
+        self.assertEqual(ack_rules.acknowledgement(branch="legacy", attempt=0, success=False, outcome="waiting_lock",
+                                                   error=body["error"]).status, "pending")
+        self.assertNotIn("maybe_written", common.clean_operator_meta(body["meta"]["operator"]))
+
     def test_the_operator_submenu_receipt_keys_are_the_ones_the_server_keeps(self):
         """代录停在定制菜单的子菜单（11-05 修法 D）：CC 宿主回执 meta 带 doc_type / menu_options，worker 放进 meta.operator；
         服务端回执净化只放行这两项（`common.clean_operator_meta`）。"""

@@ -255,6 +255,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
 
         if target_of(payload) != TARGET_EXPRESS:
             return _handle_operator_task(cfg, qc, task, None)
+        if str(payload.get("direction") or "").strip().lower() != "receipt":  # 收款单一律直写，不看代录批次
+            qc = _HalfwayAcks(qc, task)  # 下面够不到账套、文件号对不上按「等账套」放回的：录到一半的不放开
     expected_uid = str(payload.get("account_uid") or "").strip()
     # 没带账套的写账任务一律不写、转人工（含只带文件号的）：放在文件号核对之前，不走「文件号不符退回队列」（退回会被反复派回空转）
     if not str(payload.get("account_set") or "").strip():
@@ -450,6 +452,33 @@ ERR_OPERATOR_UNAVAILABLE = "OPERATOR_UNAVAILABLE"
 OPERATOR_DETAIL_MAX = 2000
 
 
+class _HalfwayAcks:
+    """代录 Express 的单还没交给宿主（没读到账套里有没有它）就要按「等账套」放回时：这张在这台电脑上录到一半的，说明
+    ``meta.operator.maybe_written``（12-22），站点不放开给别的电脑从头录。没录过的、要人处理的（要人看到原因、答题）原样回。"""
+
+    def __init__(self, qc, task):
+        self._qc, self._task = qc, task
+
+    def __getattr__(self, name):
+        return getattr(self._qc, name)
+
+    def ack_failure(self, task_id, error, **options):
+        if options.get("outcome") != "waiting_lock":
+            return self._qc.ack_failure(task_id, error, **options)
+        from .express_operator import host as operator_host
+        from .express_operator.contract import MAYBE_WRITTEN
+
+        try:
+            half = operator_host.host().maybe_written(self._task.payload or {}, task_journal.key_of(self._task))
+        except Exception as exc:  # noqa: BLE001 — 批次文件读不了：照原样回
+            log.warning(f"operator batch unread before ack · task={task_id} · {type(exc).__name__}")
+            half = False
+        if half:
+            meta = dict(options.get("meta") or {})
+            options["meta"] = {**meta, "operator": {**(meta.get("operator") or {}), MAYBE_WRITTEN: True}}
+        return self._qc.ack_failure(task_id, error, **options)
+
+
 def _handle_operator_task(cfg, qc, task, st):
     """代录一张（写账线里，与直写同一把账套锁 PEARNLY.LCK、同一条单线程）。代录包只在这里按需导入：不代录时零占用。
 
@@ -474,6 +503,8 @@ def _handle_operator_task(cfg, qc, task, st):
         return "needs_review"
     if target_of(task.payload or {}) != TARGET_EXPRESS:
         return _handle_operator_target(cfg, qc, task)
+    plain = qc._qc if isinstance(qc, _HalfwayAcks) else qc
+    qc = _HalfwayAcks(plain, task)
     if sys.platform != "win32" or not str(getattr(st, "express_exe", "") or "").strip():
         qc.ack_failure(task.id, "this computer cannot operate Express", error_code=ERR_OPERATOR_UNAVAILABLE,
                        outcome="needs_review")
@@ -495,6 +526,7 @@ def _handle_operator_task(cfg, qc, task, st):
             # 写账件号用同一件每次派都一样的键（投递号重派时换新）：宿主据此分辨「同一件再派来」与站点交来的新指令
             # st 是这张单的 Express 设置（程序、账套）；成员配置 cfg 带站点与令牌，AI 接手走它的通道
             result = operator_host.host().handle(task_journal.key_of(task), ready.payload, st, member=cfg)
+            qc = plain  # 宿主自己说明录没录到一半
     except Busy as busy:
         if getattr(busy, "express_open", False):  # 这本账套的 Express 正留着等人答框（代录 held）：同「Express 开着」等
             qc.ack_failure(task.id, "Express has this account set open", error_code="ACCOUNT_BUSY_LOCKED",
