@@ -432,17 +432,37 @@ class ServingTests(unittest.TestCase):
                                   create=True):
             return write_scope._serving([("EXP1", UNC), ("EXP2", MAPPED)], "me@x")
 
+    def _cloud(self, places):
+        """只由云端 Express 报来的那几处（`companies.service.cloud_places`）。"""
+        return mock.patch.dict(sys.modules, {"pearnly_cowork.companies": types.SimpleNamespace(
+            service=types.SimpleNamespace(cloud_places=lambda: places))})
+
     def test_an_operator_task_is_placed_by_its_own_computer_and_direct_writes_as_before(self):
         # 12-22：代录按钉哪台电脑挑那一处；他自己没有电脑能写、或不是代录，照旧
         two = {"places": [("EXP1", UNC), ("EXP2", MAPPED)]}
         own = [("EXP1", UNC)]
         pool = types.SimpleNamespace(operating_place=lambda places, user, chosen="": own[0] if chosen == "PC-1" else None)
         with mock.patch.object(write_scope, "_pool", lambda: pool), \
+                self._cloud(set()), \
                 mock.patch.object(write_scope, "_serving", lambda places, user: ("EXP2", MAPPED)), \
                 mock.patch.object(write_scope, "_operator_computer", lambda task="": {"TK1": "PC-1", "TK2": ""}.get(task)):
             self.assertEqual(write_scope.place(two, task="TK1"), ("EXP1", UNC))
             self.assertEqual(write_scope.place(two, task="TK2"), ("EXP2", MAPPED))
             self.assertEqual(write_scope.place(two), ("EXP2", MAPPED))
+
+    def test_an_operator_task_never_goes_to_a_place_only_a_cloud_computer_reports(self):
+        # 12-23：同一本账本地、云端各报一处。只用手机的成员没有自己的电脑：照旧挑会落到在线的云端那处，云端那台不领代录单、一直等。
+        # 直写照旧能写云端；全在云端的（早先选的）不改挑法，由别处说不能代录
+        two = {"places": [("EXP1", UNC), ("EXP2", MAPPED)]}
+        asked = []
+        pool = types.SimpleNamespace(operating_place=lambda places, user, chosen="": asked.append(list(places)))
+        for cloud, task, wanted in (({("EXP2", MAPPED)}, "TK2", ("EXP1", UNC)), ({("EXP2", MAPPED)}, "", ("EXP2", MAPPED)),
+                                    ({("EXP1", UNC), ("EXP2", MAPPED)}, "TK2", ("EXP2", MAPPED)), (set(), "TK2", ("EXP2", MAPPED))):
+            with mock.patch.object(write_scope, "_pool", lambda: pool), self._cloud(cloud), \
+                    mock.patch.object(write_scope, "_serving", lambda places, user: tuple(places[-1])), \
+                    mock.patch.object(write_scope, "_operator_computer", lambda task="": {"TK2": ""}.get(task)):
+                self.assertEqual(write_scope.place(two, task=task), wanted, (cloud, task))
+        self.assertEqual(asked[0], [("EXP1", UNC)])
 
     def test_the_online_computer_of_this_user_wins(self):
         presence = {"EXP1": {"PC1": {"users": {"me@x"}, "online": False}},

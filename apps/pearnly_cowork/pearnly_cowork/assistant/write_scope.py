@@ -241,7 +241,8 @@ def _operator_computer(task="") -> str | None:
 def place(pin, connection=None, task="") -> tuple:
     """本对话账套写在哪一处 (连接, 账套键)：给了 ``connection`` 且这本在那条连接上有一处就用那处的写法；只有一处就是它；
     几处（几台电脑各配一条连接）按这位用户自己能写、在线的那台挑（:func:`_serving`）。代录（``task``，或在代录对话里）先按钉哪台
-    电脑挑（`connections.pool.operating_place`，12-22）：他自己的电脑关着也写进那一处等它，不因同事那处在线就写过去。"""
+    电脑挑（`connections.pool.operating_place`，12-22）：他自己的电脑关着也写进那一处等它，不因同事那处在线就写过去；只由云端 Express
+    报来的那几处不挑（代录不含云端，云端那台不领代录单，排过去就一直等，12-23）。"""
     places = pin.get("places") or [(pin["connection"], pin["key"])]
     if connection is not None:
         here = next((item for item in places if item[0] == str(connection or "")), None)
@@ -250,6 +251,11 @@ def place(pin, connection=None, task="") -> tuple:
     if len(places) == 1:
         return tuple(places[0])
     computer = _operator_computer(task)
+    if computer is not None:
+        from pearnly_cowork.companies import service
+
+        cloud = service.cloud_places()
+        places = [item for item in places if (str(item[0]), str(item[1])) not in cloud] or places
     own = _pool().operating_place(places, frappe.session.user, chosen=computer) if computer is not None else None
     return tuple(own) if own else _serving(places, frappe.session.user)
 
