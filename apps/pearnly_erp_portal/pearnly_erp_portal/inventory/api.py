@@ -473,30 +473,40 @@ def _count_photo_files(entries) -> dict:
     return grouped
 
 
-def _count_picture(photo_name: str):
-    """把照片缩到表格放得下的尺寸，返回 (字节, 宽, 高)；读不动就返回空，别毁掉整份导出。"""
+def _count_picture(photo_name: str, offline: set):
+    """把照片缩到表格放得下的尺寸，返回 (JPEG 字节, 宽, 高)；取不到、不是图片就返回空，别毁掉整份导出。
+
+    照片的原件可能在原件层、本站 File 只有一段登记（`_store_photos`），所以内容一律经 ``registered.content`` 取：直接
+    ``File.get_content()`` 拿到的是登记文本，带照片的盘点导出必失败（线上 12-21）。原因记进 Error Log。
+    ``offline``：这次导出里连不上的存放处记在这里，其余登记的照片就不再逐张等超时。
+    """
     import io
 
-    try:
-        content = frappe.get_doc("File", photo_name).get_content()
-    except Exception:
-        return None, 0, 0
-    if not content:
-        return None, 0, 0
-    try:
-        from PIL import Image as PILImage
+    import requests
+    from PIL import Image as PILImage
+    from PIL import ImageOps
 
-        with PILImage.open(io.BytesIO(content)) as source:
-            image = source.convert("RGB")
-            scale = min(COUNT_PHOTO_WIDTH / image.width, COUNT_PHOTO_HEIGHT / image.height, 1)
-            if scale < 1:
-                image = image.resize((max(1, int(image.width * scale)),
-                                      max(1, int(image.height * scale))))
-            buffer = io.BytesIO()
-            image.save(buffer, "JPEG", quality=85, optimize=True)
-            return buffer.getvalue(), image.width, image.height
-    except Exception:
-        return content, 0, 0
+    from pearnly_core.execution.errors import Deferred
+    from pearnly_core.originals import registered
+
+    if offline and registered.entry(photo_name):
+        return None, 0, 0
+    try:
+        with PILImage.open(io.BytesIO(registered.content(photo_name))) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+        scale = min(COUNT_PHOTO_WIDTH / image.width, COUNT_PHOTO_HEIGHT / image.height, 1)
+        if scale < 1:
+            image = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=85, optimize=True)
+        return buffer.getvalue(), image.width, image.height
+    except Exception as error:
+        # 只认「连不上」；存放处答了但这一张取不到（`oracle_error`）、单张坏图都不算
+        if isinstance(error, (requests.ConnectionError, requests.Timeout)) \
+                or (isinstance(error, Deferred) and error.reason != "oracle_error"):
+            offline.add("originals")
+        frappe.log_error(title="Stock count export photo", reference_doctype="File", reference_name=photo_name)
+        return None, 0, 0
 
 
 def _count_photo_sheet(book, entries, summary_rows, detail_rows) -> None:
@@ -524,7 +534,7 @@ def _count_photo_sheet(book, entries, summary_rows, detail_rows) -> None:
         cell.font = Font(bold=True)
     for column, width in zip("ABCD", (26, 46, 16, 16)):
         sheet.column_dimensions[column].width = width
-    row_number = 2
+    row_number, offline = 2, set()
     for entry in entries:
         group = grouped.get(entry["name"]) or []
         if not group:
@@ -540,12 +550,13 @@ def _count_photo_sheet(book, entries, summary_rows, detail_rows) -> None:
                  summary_rows.get(entry.get("item"), 2), _label("stock.count.linkSummary"))
             link(sheet.cell(row_number, 4), "Entries",
                  detail_rows.get(entry["name"], 2), _label("stock.count.linkEntries"))
-            content, width, height = _count_picture(photo["name"])
+            content, width, height = _count_picture(photo["name"], offline)
             if content:
                 picture = SheetImage(io.BytesIO(content))
-                if width and height:
-                    picture.width, picture.height = width, height
+                picture.width, picture.height = width, height
                 sheet.add_image(picture, f"A{row_number}")
+            else:
+                sheet.cell(row_number, 1, _("That photo could not be read"))
             sheet.row_dimensions[row_number].height = 108
             row_number += 1
 
@@ -799,9 +810,14 @@ def api_stock_count_delete(**kwargs):
     return counts.delete_count(kwargs.get("name"))
 
 
+# 导出时一张照片折成几行算大小：照片要逐张从原件层取回（一张约零点几秒），50 张以上就排后台，不占网页进程。
+COUNT_PHOTO_ROWS = 20
+
+
 def stock_count_export_size(name=None, **_filters):
-    """盘点导出的行数：汇总行（任务上记着的品项数）+ 明细记录数；两处都带盘点的读权限检查。"""
-    return int(counts.get_count(name).get("item_total") or 0) + int(counts.entries_total(count=name) or 0)
+    """盘点导出的大小：汇总行（任务上记着的品项数）+ 明细记录数 + 照片折算；前两处都带盘点的读权限检查。"""
+    rows = int(counts.get_count(name).get("item_total") or 0) + int(counts.entries_total(count=name) or 0)
+    return rows + COUNT_PHOTO_ROWS * counts.photos_total(count=name)
 
 
 def stock_count_export_file(name=None, only=None, warehouse=None, mode=None):

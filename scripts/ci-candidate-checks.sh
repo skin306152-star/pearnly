@@ -56,6 +56,10 @@ offline() {
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_codes_per_company.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_gs1_codes.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_stocktake_photos.py
+  # Stock count export: photos kept in the originals store are drawn, an unreadable one leaves a note instead of failing the file (12-21).
+  offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_stock_count_export_photos.py
+  # The Desk reloads itself when a Frappe startup script is missing: the names it looks for exist in the pinned bundles.
+  offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_desk_startup_scripts.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_stock_count_search.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_large_lists.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_party_search.py

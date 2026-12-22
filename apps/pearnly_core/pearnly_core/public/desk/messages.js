@@ -4,5 +4,6 @@
 	var m = window.frappe && frappe.boot && frappe.boot.pearnly_messages;
 	if (!m || !m.lang || !m.v) return;
 	var src = "/api/method/pearnly_core.desk.boot_messages.messages?lang=" + encodeURIComponent(m.lang) + "&v=" + encodeURIComponent(m.v);
-	document.write('<script src="' + src + '"><\/script>');
+	// 没下载到就打个标记，由紧接着的 `errors.js` 重新载入页面
+	document.write('<script src="' + src + '" onerror="this.dataset.lost=1"><\/script>');
 })();

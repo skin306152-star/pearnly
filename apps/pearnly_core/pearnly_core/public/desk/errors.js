@@ -40,7 +40,10 @@
 			else waiting.length = 0;
 		}, 1000);
 	};
+	let stopped = false; // 重新载入过还是不行、停下了
+	let starting = false; // 启动脚本没到、正要重新载入（见下）：后面的脚本会连环报错，都不是真原因，不回传
 	const send = (payload) => {
+		if (starting) return;
 		const key = [payload.message, payload.source, payload.line].join("|");
 		if (!budget || sent.has(key)) return;
 		sent.add(key);
@@ -107,5 +110,62 @@
 			column: 0,
 			stack: String((reason && reason.stack) || ""),
 		});
+	});
+
+	// ── Desk 启动脚本没下载到（线上 12-21：打开页面那一下断网，`libs`、`desk`、`product.js` 没到，整页全白，后面的脚本连环报
+	// 「$ is not defined」等 10 条）。页面还没画出来、没有可丢的内容：自动重新载入，最多两次（第二次隔 3 秒），下载到的有缓存。
+	// 恢复后回传一条真原因；两次都没好也回传一条、停下。框架的脚本在本文件之前加载，按各自定义的名字判断（锁定的 Frappe 里
+	// 有没有这些名字由 `tests/test_desk_startup_scripts.py` 核）；本文件之后的听加载失败事件。LINE 单页与 CC 对话页不在此列。
+	if (!window.app || !window.frappe || !frappe.boot) return;
+	const RELOADS = [0, 3000];
+	const STORE = "pearnly-startup-reloads";
+	const BASE = {
+		"libs.bundle": () => window.jQuery,
+		"desk.bundle": () => frappe.provide,
+		"list.bundle": () => frappe.views && frappe.views.BaseList,
+		"form.bundle": () => frappe.ui && frappe.ui.form && frappe.ui.form.Form,
+		"controls.bundle": () => frappe.ui && frappe.ui.form && frappe.ui.form.Control,
+		"report.bundle": () => frappe.views && frappe.views.ReportView,
+	};
+	// 存不了（浏览器禁用了会话存储）就当已经试完：没有次数可数，不能一直重新载入
+	const stored = () => {
+		try {
+			return JSON.parse(sessionStorage.getItem(STORE) || "null") || { tried: 0, names: "" };
+		} catch (blocked) {
+			window.pearnlyCaught(blocked, "startup");
+			return { tried: RELOADS.length, names: "" };
+		}
+	};
+	const report = (text, names) => send({ kind: "startup", message: `Startup scripts did not load or run, ${text}: ${names}`,
+		source: "", line: 0, column: 0, stack: "" });
+	const missing = (names) => {
+		if (starting || leaving) return;
+		const { tried } = stored();
+		if (tried >= RELOADS.length) {
+			report("still missing", names); // 次数留着，好了才清：一直到不了的脚本不会每次打开都重新载入
+			starting = stopped = true;
+			return;
+		}
+		starting = true;
+		sessionStorage.setItem(STORE, JSON.stringify({ tried: tried + 1, names }));
+		setTimeout(() => location.reload(), RELOADS[tried]);
+	};
+	const lost = Object.keys(BASE).filter((name) => !BASE[name]());
+	// 整份翻译表（`messages.js` 插入的那一条，加载失败时自己打上标记）：没到的话页面全是词条代号
+	const words = [...document.scripts].find((script) => script.src.includes("boot_messages.messages"));
+	if (frappe.boot.pearnly_messages && (!words || words.dataset.lost)) lost.push("messages");
+	if (lost.length) missing(lost.join(", "));
+	window.addEventListener("error", (event) => {
+		const script = event.target;
+		if (document.readyState === "loading" && script && script.tagName === "SCRIPT" && script.src.includes("/assets/")) {
+			missing(new URL(script.src).pathname);
+		}
+	}, true);
+	document.addEventListener("DOMContentLoaded", () => {
+		if (stopped) starting = false; // 加载那一阵的连环报错过去了，之后的报错照常回传
+		if (starting || stopped) return;
+		const { tried, names } = stored();
+		if (names) report(`recovered after ${tried} reload(s)`, names);
+		if (names) sessionStorage.removeItem(STORE);
 	});
 })();

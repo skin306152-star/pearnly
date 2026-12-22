@@ -59,6 +59,70 @@ assert.equal(leavePosts.length, 4, 'leaving: not sent');
 leaveTimers.at(-1)();                                                                // 3 秒后页面还在：离开被取消，恢复
 leaveWindow.pearnlyCaught(lost('NetworkError when attempting to fetch resource.'), 'x');
 assert.equal(sentMessages().at(-1), 'NetworkError when attempting to fetch resource.');
+// Desk 启动脚本没下载到（12-21：断网一下，整页全白、连环报错）：自动重新载入最多两次，连环报错不回传，只回传一条真原因；
+// 单页（没有 window.app）、正在离开的页面、页面已经画好之后不动
+const desk = (store, { drop = [], lost = false, app = true, storage = true } = {}) => {
+  const on = {}, sent = [], reloads = [];
+  const form = { Form: 1, Control: 1 }, views = { BaseList: 1, ReportView: 1 };
+  const frappe = { csrf_token: 't', boot: { pearnly_messages: { lang: 'th', v: '1' } }, provide: () => {}, views, ui: { form } };
+  const win = { app, frappe, jQuery: 1, addEventListener: (name, fn) => { (on[name] ||= []).push(fn); } };
+  if (drop.includes('libs')) delete win.jQuery;
+  if (drop.includes('desk')) delete frappe.provide;
+  if (drop.includes('list')) delete views.BaseList;
+  if (drop.includes('form')) delete form.Form;
+  if (drop.includes('controls')) delete form.Control;
+  if (drop.includes('report')) delete views.ReportView;
+  const document = { readyState: 'loading', addEventListener: (name, fn) => { (on[name] ||= []).push(fn); },
+    scripts: drop.includes('messages') ? [] : [{ src: 'https://x/api/method/pearnly_core.desk.boot_messages.messages?lang=th', dataset: lost ? { lost: '1' } : {} }] };
+  vm.runInNewContext(source, { window: win, frappe, document, Error, URL, clearTimeout: () => {},
+    location: { pathname: '/desk/pearnly-home', reload: () => reloads.push('now') }, setTimeout: (fn, ms) => { reloads.push(ms); return 1; },
+    sessionStorage: storage ? { getItem: key => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: key => { delete store[key]; } }
+      : { getItem() { throw new Error('storage is off'); } },
+    fetch: (url, options) => { sent.push(JSON.parse(options.body).message); return Promise.resolve({ status: 200 }); } });
+  const fire = (name, event) => (on[name] || []).forEach(fn => fn(event));
+  return { fire, sent, reloads, document };
+};
+const cascade = { message: '$ is not defined', filename: '/assets/pearnly_erp_portal/desk/company-menu.js', lineno: 23 };
+const tab = {};
+let page = desk(tab, { drop: ['libs', 'desk'] });
+page.fire('error', cascade);
+assert.deepEqual([page.reloads, page.sent], [[0], []], 'first loss: reload at once, the cascade is not reported');
+page = desk(tab, { drop: ['desk'] });
+assert.deepEqual([page.reloads, page.sent], [[3000], []], 'second loss: reload after 3 seconds');
+page = desk(tab, { drop: ['desk'] });
+page.fire('error', cascade);
+assert.deepEqual([page.reloads, page.sent], [[], ['Startup scripts did not load or run, still missing: desk.bundle']], 'third loss: stop, one report');
+page.fire('DOMContentLoaded');
+page.fire('error', { ...cascade, message: 'a real error later' });
+assert.equal(page.sent.at(-1), 'a real error later', 'once loading is over real errors are sent again');
+assert.deepEqual(desk(tab, { drop: ['desk'] }).reloads, [], 'a script that never arrives does not reload every visit');
+page = desk(tab);
+page.fire('DOMContentLoaded');
+assert.deepEqual([page.reloads, tab], [[], {}], 'a healthy page clears the count');
+for (const drop of ['list', 'form', 'controls', 'report', 'messages']) assert.deepEqual(desk({}, { drop: [drop] }).reloads, [0], drop);
+assert.deepEqual(desk({}, { lost: true }).reloads, [0], 'the translation table did not arrive');
+const own = {};
+page = desk(own);
+assert.deepEqual(page.reloads, []);
+page.fire('error', { target: { tagName: 'IMG', src: 'https://x/assets/a.png' } });
+page.fire('error', { target: { tagName: 'SCRIPT', src: 'https://cdn.example/x.js' } });
+assert.deepEqual(page.reloads, [], 'images and other sites are not startup scripts');
+page.fire('error', { target: { tagName: 'SCRIPT', src: 'https://x/assets/pearnly_core/desk/product.js?v=1' } });
+page.fire('DOMContentLoaded');
+assert.deepEqual([page.reloads, page.sent], [[0], []]);
+page = desk(own);
+page.fire('DOMContentLoaded');
+assert.deepEqual(page.sent, ['Startup scripts did not load or run, recovered after 1 reload(s): /assets/pearnly_core/desk/product.js']);
+assert.deepEqual(own, {});
+page.document.readyState = 'complete';
+page.fire('error', { target: { tagName: 'SCRIPT', src: 'https://x/assets/late.js' } });
+assert.deepEqual(page.reloads, [], 'after the page is drawn nothing reloads by itself');
+page = desk({});
+page.fire('pagehide', { type: 'pagehide' });
+page.fire('error', { target: { tagName: 'SCRIPT', src: 'https://x/assets/pearnly_core/desk/list.js' } });
+assert.deepEqual(page.reloads, [], 'leaving the page aborts its scripts');
+assert.deepEqual(desk({}, { drop: ['libs'], app: false }).reloads, [], 'single pages have no Desk scripts');
+assert.deepEqual(desk({}, { drop: ['libs'], storage: false }).reloads, [], 'no storage to count in: never loop');
 // 登录会话、页面还没拿到令牌：服务端 CSRF 拒绝（400）→ 留着，页面拿到令牌后补发一次
 const retryPosts = [], timers = [], retryWindow = { addEventListener() {} };
 vm.runInNewContext(source, { window: retryWindow, Error, location: { pathname: '/stocktake' },

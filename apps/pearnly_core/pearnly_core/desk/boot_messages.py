@@ -60,6 +60,9 @@ def extend_bootinfo(bootinfo):
 
     lang = str(frappe.local.lang or "en")
     table = get_messages_for_boot()
+    if not _known_lang(lang):  # 语言被停用：`messages` 不认（404），整表照旧内联
+        bootinfo["__messages"] = table
+        return
     bootinfo["__messages"] = {text: table[text] for text in EARLY if text in table}
     bootinfo["pearnly_messages"] = {"lang": lang, "v": _fingerprint(table)}
 

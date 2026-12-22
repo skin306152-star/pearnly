@@ -55,6 +55,8 @@
     <div id="app"></div>
     <div class="toast" id="toast"></div>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <!-- 照片先压缩再传（与 Desk 同一份）。 -->
+    <script src="{{ versioned_asset('pearnly_core', 'desk/photo.js') }}"></script>
     <!-- 共用读码器（与后台扫码同一份，带内容版本号，改了手机上不会读到旧的）。 -->
     <script src="{{ versioned_asset('pearnly_core', 'scan/reader.js') }}"></script>
     <script>
@@ -506,14 +508,7 @@
         // 照片先压缩再传（与网页端上传同一套：转正、长边超过 2400 缩到 2400、JPEG 0.92；服务端存进统一原件层）
         async function shrink(file) {
           try {
-            const bitmap = await createImageBitmap(file, {imageOrientation: 'from-image'});
-            const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.round(bitmap.width * scale);
-            canvas.height = Math.round(bitmap.height * scale);
-            canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-            return blob || file;
+            return await window.pearnlyShrinkPhoto(file, {max_long_edge: 2400, quality: 0.92, always: true});
           } catch (error) {
             return file;  // 读不出的格式照原样传，服务端会转（iPhone 照片）
           }

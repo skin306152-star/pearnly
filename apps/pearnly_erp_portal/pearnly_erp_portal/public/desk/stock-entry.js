@@ -170,8 +170,9 @@
 							frappe.utils.play_sound("delete");
 							await render();
 						}) }] });
-				await file_list.ready;
-				file_list.$paging_area.hide();
+				const drawn = file_list; // 一次选几个文件会连着重画：等的这会儿 `file_list` 可能已换成还没画好的下一份
+				await drawn.ready;
+				drawn.$paging_area?.hide();
 			};
 			const on_success = async file => {
 				if (!file?.name) return;

@@ -375,42 +375,15 @@ frappe.provide("frappe.pearnly");
 	// 只填进表单、还没保存（如按税号查到公司资料）官方不出声：传 `null`。默认 submit。
 	// ── 上传前缩照片（所有租户都开，参数由启动信息 `pearnly_shrink_photos` 给；见 `pearnly_core/desk/upload.py`）─────────────
 	// 按 EXIF 转正，只缩不放大：长边大于 2400 才缩到 2400（高质量缩放），存成 JPEG 0.92；其余（长边不超过 2400、PDF、
-	// 表格、SVG / GIF、浏览器解不开的 HEIC）原样返回。录入工作台与 ERP 采购 / 销售录入的照片上传口用。
+	// 表格、SVG / GIF、浏览器解不开的 HEIC）原样返回。录入工作台与 ERP 采购 / 销售 / 出入库 / 盘点的照片上传口用。
+	// 缩图本身在 `desk/photo.js`（手机盘点页同一份）。
 	p.shrink_photo = async file => {
 		const rule = frappe.boot.pearnly_shrink_photos;
 		if (!rule || !(file instanceof Blob) || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "")) return file;
-		let bitmap = null;
 		try {
-			bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
-			const long = Math.max(bitmap.width, bitmap.height);
-			if (long <= rule.max_long_edge) return file;
-			const scale = rule.max_long_edge / long;
-			const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
-			// 大于目标两倍时先逐次减半，最后一步再缩到目标：一步从 8000 缩到 2400 各浏览器的插值质量不一，容易出锯齿、
-			// 糊掉细字（压测窗口 2026-10-01 提醒）。
-			const draw = (source, w, h) => {
-				const canvas = document.createElement("canvas");
-				canvas.width = w; canvas.height = h;
-				const context = canvas.getContext("2d");
-				context.imageSmoothingEnabled = true;
-				context.imageSmoothingQuality = "high";
-				context.drawImage(source, 0, 0, w, h);
-				return canvas;
-			};
-			let source = bitmap, w = bitmap.width, h = bitmap.height;
-			while (w / 2 >= width && h / 2 >= height) {
-				w = Math.round(w / 2); h = Math.round(h / 2);
-				source = draw(source, w, h);
-			}
-			const canvas = draw(source, width, height);
-			const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", rule.quality));
-			if (!blob) return file;
-			const name = String(file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg";
-			return new File([blob], name, {type: "image/jpeg", lastModified: file.lastModified || Date.now()});
+			return await window.pearnlyShrinkPhoto(file, rule);
 		} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 			return file;  // 解不开（如桌面浏览器的 HEIC）：原样上传，服务端照旧处理
-		} finally {
-			bitmap?.close?.();
 		}
 	};
 

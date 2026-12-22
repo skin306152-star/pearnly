@@ -156,7 +156,8 @@ class BootMessagesTest(unittest.TestCase):
         self.assertNotIn("__messages", boot)
         frappe.local.lang = "th"
         table = {"Save": "บันทึก", "Created On": "สร้างเมื่อ", "Search": "ค้นหา"}
-        with patch("frappe.translate.get_messages_for_boot", return_value=table) as load:
+        with patch("frappe.translate.get_messages_for_boot", return_value=table) as load, \
+                patch("frappe.translate.get_all_languages", return_value=["en", "th"]):
             boot_messages.extend_bootinfo(boot)
             boot_messages.extend_bootinfo(boot)  # 已经有了不再取
         load.assert_called_once()
@@ -164,6 +165,17 @@ class BootMessagesTest(unittest.TestCase):
         self.assertEqual(boot["__messages"], {"Created On": "สร้างเมื่อ", "Search": "ค้นหา"})
         self.assertEqual(boot["pearnly_messages"], {"lang": "th", "v": boot_messages._fingerprint(table)})
         self.assertNotEqual(boot_messages._fingerprint({"Save": "บันทึก"}), boot_messages._fingerprint({"Save": "บันทึกแล้ว"}))
+
+    def test_a_language_switched_off_keeps_the_table_in_the_page(self):
+        from pearnly_core.desk import boot_messages
+
+        # 单独取的接口对它回 404：页面会当成脚本没到、每次打开都重新载入
+        boot, table = frappe._dict(), {"Save": "บันทึก"}
+        frappe.local.lang = "th"
+        with patch("frappe.translate.get_messages_for_boot", return_value=table), \
+                patch("frappe.translate.get_all_languages", return_value=["en"]):
+            boot_messages.extend_bootinfo(boot)
+        self.assertEqual((boot["__messages"], boot.get("pearnly_messages")), (table, None))
 
     def test_early_list_stays_small(self):
         from pearnly_core.desk import boot_messages

@@ -1556,6 +1556,14 @@ def entries_total(*, count, item=None) -> int:
     return frappe.db.count(ENTRY, filters)
 
 
+def photos_total(*, count) -> int:
+    """这份盘点所有记录的照片张数（导出估大小用）。"""
+    guard.require("count.read")
+    _get(count)
+    rows = frappe.get_all(ENTRY, filters={"count": count}, fields=[{"SUM": "photo_total", "as": "photos"}])
+    return int((rows[0].photos if rows else 0) or 0)
+
+
 def entry_photos(entry: str) -> list[dict]:
     guard.require("count.read")
     _get(frappe.db.get_value(ENTRY, entry, "count"))
