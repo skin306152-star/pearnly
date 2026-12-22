@@ -7,8 +7,9 @@ LINE 的免费回覆只能回给"刚发来消息的人"、收到后 1 分钟内�
 
 页面发不了消息时（没开权限、不在 LINE 里）走 :func:`fallback`。手机不推送（12-18）：打开官方号聊天、把这句话预填进
 输入框，业务员点发送，照样有回覆令牌；编辑后的新卡同时先进本人的待取箱，没点发送也不会丢，下次有动作时补上。电脑版 LINE
-不支持预填：编辑后的新卡推送一次（登记的例外 ``dms-edit-saved``，用户 12-22 同意每次保存 1 条额度），推不出去进待取箱；
-改单结果与扫身份证不在这个例外里，仍只有待取箱。
+不支持预填：编辑后的新卡、改单结果、扫身份证的结果都推送一次（登记的例外 ``dms-page-done``，用户 12-22 定三种都推、每次 1 条
+额度），推不出去进待取箱。推送只从 :func:`_push_once` 这一处出去；改单与扫描由后台任务做，开始前登记（:func:`start_on_desktop`），
+任务做完时把这次要回的话推出去（:func:`push_collected`，`line.out.run_guarded` 调）。
 
 这句话只有文字和短码，不加图标（用户 2026-10-05）。认它时按四种语言的原文比对，
 不靠符号：业务员手机是什么语言，页面就发什么语言。
@@ -32,6 +33,8 @@ CODE_LENGTH = 6
 KINDS = {"scan": "TXT_SCAN_SENT", "edit": "TXT_EDIT_SENT"}
 _HELD = "pearnly:dms:page-reply:"
 _HELD_SECONDS = 15 * 60
+_PUSH = "pearnly:dms:page-push:"
+_PUSH_SECONDS = 24 * 3600  # 后台任务排队、等 DMS 账号都在这之内；过了照旧进待取箱
 _CLAIM_SECONDS = 60  # 正在送的占用：送成就删掉暂存，送不成放开；进程没了到点自己放开，页面能再试
 _SHAPE = re.compile(r"^(.+?)\s+#([0-9a-f]{%d})$" % CODE_LENGTH, re.S)
 
@@ -130,17 +133,77 @@ def _send(line_user_id: str, held: dict, reply_token: str) -> Optional[bool]:
     return bool(line.reply_or_push(line_user_id, list(held.get("messages") or []), reply_token))
 
 
-def _push(line_user_id: str, held: dict) -> Any:
-    """电脑版 LINE 保存后的新卡：推送一次（1 条额度），返回 ``"pushed"``；推不出去进待取箱，返回 ``"held"``；都不成返回 False。
+def _push_once(line_user_id: str, messages: list, key: str) -> bool:
+    """电脑版 LINE 上做完的结果推给本人（1 条额度；最多 5 条消息一次请求）。三种页共用这一个推送点。
 
-    去重键随暂存定下：送成后没来得及删暂存、页面又来一次，LINE 按同一个键只收一次，不再算一条。"""
+    ``key`` 随这次操作定下：送成后没来得及销掉登记、又来一次，LINE 按同一个键只收一次，不再算一条。"""
     from pearnly_core import line
 
-    messages = list(held.get("messages") or [])
-    key = held.get("push_key") or str(uuid.uuid4())
-    if line.push(line_user_id, messages, retry_key=key, allow="dms-edit-saved"):
+    return bool(line.push(line_user_id, messages, retry_key=key, allow="dms-page-done"))
+
+
+def _push(line_user_id: str, held: dict) -> Any:
+    """编辑页保存后的新卡：推成返回 ``"pushed"``；推不出去进待取箱，返回 ``"held"``；都不成返回 False。"""
+    if _push_once(line_user_id, list(held.get("messages") or []), held.get("push_key") or str(uuid.uuid4())):
         return "pushed"
     return "held" if _send(line_user_id, held, "") else False
+
+
+def task_of(arguments: dict) -> str:
+    """后台任务的参数 → 它在 :func:`start_on_desktop` 登记的名字；不是页面开始的那两种任务回空。"""
+    if arguments.get("record") and arguments.get("nonce"):
+        return f"review:{arguments['record']}.{arguments['nonce']}"
+    message_id = str(arguments.get("message_id") or "")
+    return message_id if message_id.startswith("scan:") else ""
+
+
+def start_on_desktop(line_user_id: str, task: str, begin: Callable[[], Any]) -> Any:
+    """电脑版 LINE 的页面开始一件后台的事（改单、识别身份证）：先登记「做完推给他」再 ``begin``。
+    没开始成时当场要说的话（排队满、系统错误）也从同一处推出去。"""
+    from pearnly_core import line
+
+    _state().set_value(_PUSH + task, {"line_user_id": line_user_id, "push_key": str(uuid.uuid4())},
+                       expires_in_sec=_PUSH_SECONDS)
+    with line.batch(line_user_id):
+        try:
+            return begin()
+        finally:
+            push_collected(line_user_id, task)
+
+
+def push_result(line_user_id: str, task: str, messages: list) -> bool:
+    """这件事是电脑版页面开始的：把结果推给他，推成销掉登记。没登记、推不出去返回 False，调用方照旧送（进待取箱）。"""
+    try:
+        noted = _state().get_value(_PUSH + task, use_local_cache=False) if task and messages else None
+        if not isinstance(noted, dict) or noted.get("line_user_id") != line_user_id:
+            return False
+        if not _push_once(line_user_id, messages, noted["push_key"]):
+            return False
+    except Exception:  # noqa: BLE001 —— 推不了就照旧进待取箱
+        logger.warning("[dms page] could not push the result", exc_info=True)
+        return False
+    try:
+        _state().delete_value(_PUSH + task)
+    except Exception:  # noqa: BLE001 —— 销不掉：再来一次也是同一个去重键
+        logger.warning("[dms page] could not clear the push note", exc_info=True)
+    return True
+
+
+def push_collected(line_user_id: str, task: str) -> None:
+    """（`line.batch` 块里、发出之前）这一批要回给他的话推出去；推不出去的、超过 5 条的余下部分留在这一批，照旧进待取箱。"""
+    import frappe
+
+    current = getattr(frappe.local, "pearnly_line_batch", None)
+    if not task or not current or current.get("to") != line_user_id or current.get("token"):
+        return  # 有回复令牌（手机上那句话到了）：免费回，不推
+    messages = list(current["messages"])
+    frappe.local.pearnly_line_batch = None  # 推送本身不能再被这一批收回去
+    try:
+        pushed = push_result(line_user_id, task, messages[:5])
+    finally:
+        frappe.local.pearnly_line_batch = current
+    if pushed:
+        current["messages"] = messages[5:]
 
 
 def deliver(line_user_id: str, code: str, reply_token: str = "") -> Optional[bool]:
@@ -178,7 +241,7 @@ def _once(line_user_id: str, code: str, send: Callable[[dict], Any]) -> Any:
 
 def fallback(line_user_id: str, code: str, phone: bool) -> Optional[dict]:
     """页面发不了消息时。手机：回 ``chat_url``，页面打开聊天预填那句话；新卡同时进待取箱。改单要等那句话的令牌，
-    打得开聊天就先不动。电脑：没有 ``chat_url``，新卡推送一次（``pushed``，没推成进待取箱）；改单直接处理，结果进待取箱。
+    打得开聊天就先不动。电脑：没有 ``chat_url``，新卡推送一次（``pushed``，没推成进待取箱）；改单直接处理，做完推送结果。
     手机问不到官方号：同电脑，但不推送。不在了返回 None。"""
     held = _held(line_user_id, code)
     if held is None:
@@ -186,11 +249,15 @@ def fallback(line_user_id: str, code: str, phone: bool) -> Optional[dict]:
     chat_url = chat_link() if phone else ""
     if chat_url and held.get("review"):
         return {"delivered": False, "chat_url": chat_url, "pushed": False}
-    if phone or held.get("review"):
-        sent = deliver(line_user_id, code)
+    if phone:
+        sent, pushed = deliver(line_user_id, code), False
+    elif held.get("review"):
+        sent = pushed = _once(line_user_id, code, lambda saved: start_on_desktop(
+            line_user_id, "review:" + saved["review"]["draft"], lambda: _send(line_user_id, saved, "")))
     else:
         sent = _once(line_user_id, code, lambda saved: _push(line_user_id, saved))
-    return None if sent is None else {"delivered": bool(sent), "chat_url": chat_url, "pushed": sent == "pushed"}
+        pushed = sent == "pushed"
+    return None if sent is None else {"delivered": bool(sent), "chat_url": chat_url, "pushed": bool(pushed)}
 
 
 def route(line_user_id: str, reply_token: str, text: str) -> bool:
@@ -212,4 +279,5 @@ def route(line_user_id: str, reply_token: str, text: str) -> bool:
     return True
 
 
-__all__ = ["KINDS", "chat_link", "deliver", "fallback", "hold", "hold_review", "marker", "parse", "route"]
+__all__ = ["KINDS", "chat_link", "deliver", "fallback", "hold", "hold_review", "marker", "parse", "push_collected",
+           "push_result", "route", "start_on_desktop", "task_of"]

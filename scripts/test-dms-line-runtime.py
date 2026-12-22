@@ -466,6 +466,9 @@ class LineTokenNotLogged(unittest.TestCase):
             rich_menu.sync("U-real", language="th")
 
 
+_REPLY_OR_PUSH = line.reply_or_push  # 用例里常被替换：留一份原样的
+
+
 class _FakeState:
     """不淘汰 Redis 的替身：只认扫描用到的几个调用。"""
 
@@ -592,11 +595,12 @@ class DmsIdScan(unittest.TestCase):
 
         result = self.scan.store_upload("U-sales", self.JPEG)
         self.enterContext(patch.object(browser_api, "_scan_user", return_value="U-sales"))
+        self.enterContext(patch.object(page_reply, "_state", return_value=self.state))
         with patch.object(page_reply, "chat_link", return_value="https://line.me/R/oaMessage/%40shop/?"):
             self.assertEqual(browser_api.browser_scan_start("t", result["code"], 1),
                              {"started": False, "chat_url": "https://line.me/R/oaMessage/%40shop/?"})
             self.begin.assert_not_called()
-            self.assertEqual(browser_api.browser_scan_start("t", result["code"], 0), {"started": True})
+            self.assertEqual(browser_api.browser_scan_start("t", result["code"], 0), {"started": True, "pushed": True})
         self.begin.assert_called_once()
 
     def test_booking_attaches_the_scanned_card_from_the_site_not_line(self):
@@ -757,7 +761,7 @@ class DmsPageReply(unittest.TestCase):
                              {"delivered": True, "chat_url": "", "pushed": True})
             push.assert_called_once()
             self.assertEqual(push.call_args.args, ("U-sales", card))
-            self.assertEqual(push.call_args.kwargs["allow"], "dms-edit-saved")
+            self.assertEqual(push.call_args.kwargs["allow"], "dms-page-done")
             self.assertIsNone(self.page_reply.fallback("U-sales", held["code"], False), "the same save is pushed once")
             self.assertTrue(self.page_reply.route("U-sales", "tok", held["marker"]))
             self.assertEqual(push.call_count, 1)
@@ -792,7 +796,7 @@ class DmsPageReply(unittest.TestCase):
             push.return_value = True
             self.assertTrue(self.page_reply.fallback("U-sales", held["code"], False)["pushed"])
 
-    def test_phones_and_the_other_pages_are_never_pushed(self):
+    def test_phones_are_never_pushed(self):
         from pearnly_dms.booking.conversation import review_fix
 
         with patch.object(line, "push", side_effect=AssertionError("not registered")), \
@@ -801,10 +805,120 @@ class DmsPageReply(unittest.TestCase):
                 with patch.object(self.page_reply, "chat_link", return_value=link):
                     held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
                     self.assertFalse(self.page_reply.fallback("U-sales", held["code"], True)["pushed"])
-            held = self.page_reply.hold_review("U-sales", "rec.n1", {})
+                    held = self.page_reply.hold_review("U-sales", "rec.n1", {})
+                    self.assertFalse(self.page_reply.fallback("U-sales", held["code"], True)["pushed"])
+            save.assert_called_once_with("U-sales", "rec.n1", {}, "")  # 问不到官方号：直接改，不登记推送
+            self.assertFalse(self.page_reply.push_result("U-sales", "review:rec.n1", [{"type": "text", "text": "done"}]))
+
+    def _job(self, arguments, *texts, error=None):
+        """后台任务按 `run_guarded` 跑一遍，任务里回 ``texts``。"""
+        from pearnly_dms.line import identity, out
+
+        def work(**_arguments):
+            for text in texts:
+                out.push_or_reply_text("U-sales", text)
+            if error:
+                raise error
+
+        with patch.object(identity, "matches", return_value=True), patch.object(out, "_state", return_value=self.state), \
+                patch("pearnly_dms.i18n.line_language", return_value=nullcontext()), \
+                patch.object(frappe, "get_attr", return_value=work):
+            return out.run_guarded("pearnly_dms.x.y", {"binding": {}, "line_user_id": "U-sales", "reply_token": "", **arguments})
+
+    def _real_sender(self):
+        """改用真的攒批与待取箱出口（`reply_or_push` 原样），只替换推送接口与箱子。"""
+        self.send.side_effect = _REPLY_OR_PUSH
+        self.enterContext(patch.object(frappe.local, "pearnly_line_batch", None, create=True))
+        self.enterContext(patch.object(frappe.local, "flags", frappe._dict(), create=True))
+        self.pushes, self.boxed, self.accept = [], [], True
+
+        def push(to, messages, *, retry_key="", allow=""):
+            if frappe.local.pearnly_line_batch and frappe.local.pearnly_line_batch["to"] == to:
+                frappe.local.pearnly_line_batch["messages"].extend(messages)  # 同真的：块里先攒着
+                return True
+            if allow != "dms-page-done":
+                self.boxed.append(list(messages))
+                return True
+            self.pushes.append((list(messages), retry_key))
+            return self.accept
+
+        self.enterContext(patch.object(line, "push", side_effect=push))
+        self.enterContext(patch.object(line, "_hold", side_effect=lambda to, messages: self.boxed.append(list(messages)) or True))
+
+    def test_desktop_review_and_scan_results_are_pushed_once_when_their_job_ends(self):
+        """用户 12-22 定：电脑版上三种页做完都推，各 1 条；改单与扫描由后台任务做完时推。"""
+        from pearnly_dms.booking.conversation import review_fix
+        from pearnly_dms.intake import flow, scan
+
+        self._real_sender()
+        held = self.page_reply.hold_review("U-sales", "rec.n1", {})
+        with patch.object(review_fix, "page_save") as save:
             self.assertEqual(self.page_reply.fallback("U-sales", held["code"], False),
-                             {"delivered": True, "chat_url": "", "pushed": False})
+                             {"delivered": True, "chat_url": "", "pushed": True})
             save.assert_called_once_with("U-sales", "rec.n1", {}, "")
+        with patch.object(scan, "_state", return_value=self.state), patch.object(scan, "_binding", return_value={"user_id": "s"}), \
+                patch.object(scan, "_pending", return_value="scan:" + "a" * 16), patch.object(flow, "handle_image") as image:
+            self.assertTrue(scan.start("U-sales", "aaaaaa", desktop=True))
+            image.assert_called_once()
+        self.assertEqual((self.pushes, self.boxed), ([], []), "nothing goes out before the job is done")
+        for arguments in ({"record": "rec", "nonce": "n1", "choices": {}}, {"message_id": "scan:" + "a" * 16}):
+            self.pushes.clear()
+            self._job(arguments, "one", "two")
+            self.assertEqual([[row["text"] for row in rows] for rows, _key in self.pushes], [["one", "two"]], "one push, one message charged")
+            self.assertTrue(self.pushes[0][1], "carries a retry key")
+            self._job(arguments, "again")
+            self.assertEqual(len(self.pushes), 1, "the same action is pushed once")
+            self.assertEqual([row["text"] for row in self.boxed.pop()], ["again"])
+
+    def test_a_refused_or_failed_desktop_job_keeps_its_words(self):
+        self._real_sender()
+        arguments = {"message_id": "scan:" + "b" * 16}
+        self.page_reply.start_on_desktop("U-sales", arguments["message_id"], lambda: None)
+        self.accept = False
+        self._job(arguments, "one")
+        self.assertEqual([[row["text"] for row in rows] for rows in self.boxed], [["one"]], "refused: the outbox")
+        first_key = self.pushes[0][1]
+        self.accept = True
+        with self.assertRaises(ValueError):
+            self._job(arguments, "failed", error=ValueError("x"))
+        self.assertEqual([row["text"] for row in self.pushes[1][0]], ["failed"])
+        self.assertEqual(self.pushes[1][1], first_key, "one action, one key")
+        self.assertEqual(len(self.boxed), 1)
+
+    def test_words_said_while_starting_a_desktop_job_are_pushed_too(self):
+        from pearnly_dms.line import out
+
+        self._real_sender()
+
+        def busy():
+            out.push_text("U-sales", "busy")
+            raise ValueError("queue full")
+
+        with self.assertRaises(ValueError):
+            self.page_reply.start_on_desktop("U-sales", "scan:" + "c" * 16, busy)
+        self.assertEqual([[row["text"] for row in rows] for rows, _key in self.pushes], [["busy"]])
+        self.assertEqual(self.boxed, [])
+
+    def test_a_failed_recognition_started_on_a_computer_is_pushed_and_others_are_not(self):
+        from pearnly_core import line_session
+        from pearnly_dms.line import identity, out
+
+        self._real_sender()
+        scan_id = "scan:" + "d" * 16
+        self.page_reply.start_on_desktop("U-sales", scan_id, lambda: None)
+        for message_id in (scan_id, "123456"):
+            session = {"payload": {"pending_image": message_id}}
+            with patch.object(identity, "matches", return_value=True), patch.object(line_session, "get_session", return_value=session), \
+                    patch.object(out, "_", side_effect=str):
+                out.ocr_failed({"line_user_id": "U-sales", "message_id": message_id, "binding": {}}, "x")
+        self.assertEqual((len(self.pushes), len(self.boxed)), (1, 1), "a photo sent in the chat still waits in the outbox")
+
+    def test_a_job_with_a_reply_token_never_pushes(self):
+        self._real_sender()
+        self.page_reply.start_on_desktop("U-sales", "review:rec.n9", lambda: None)
+        with patch.object(line, "_post_reply", return_value=(True, 200, "")):
+            self._job({"record": "rec", "nonce": "n9", "reply_token": "tok"}, "free")
+        self.assertEqual(self.pushes, [])
 
     def test_review_page_choices_run_with_the_token_of_the_sentence(self):
         from pearnly_dms.booking.conversation import review_fix

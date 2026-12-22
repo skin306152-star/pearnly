@@ -339,14 +339,17 @@ def browser_scan(ticket: str, image: str = "") -> dict:
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def browser_scan_start(ticket: str, code: str = "", phone: Any = None) -> dict:
-    """扫描页发不了消息时的回落。手机：打开聊天预填那句话，等它的令牌来了再识别；其余直接开始识别，结果进待取箱。"""
+    """扫描页发不了消息时的回落。手机：打开聊天预填那句话，等它的令牌来了再识别；其余直接开始识别，
+    电脑上做完推送结果（``pushed``），推不出去、手机问不到官方号时进待取箱。"""
     from pearnly_dms.line import page_reply
 
     line_user_id = _scan_user(ticket)
-    chat_url = page_reply.chat_link() if frappe.utils.cint(phone) else ""
+    on_phone = bool(frappe.utils.cint(phone))
+    chat_url = page_reply.chat_link() if on_phone else ""
     if chat_url:
         return {"started": False, "chat_url": chat_url}
-    return {"started": bool(_scan(lambda scan: scan.start(line_user_id, code)))}
+    started = bool(_scan(lambda scan: scan.start(line_user_id, code, desktop=not on_phone)))
+    return {"started": started, "pushed": started and not on_phone}
 
 
 # ── 文案 ─────────────────────────────────────────────────────────────────

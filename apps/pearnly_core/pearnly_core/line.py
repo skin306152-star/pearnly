@@ -302,9 +302,9 @@ PUSH_ALLOWED = {
     # DMS 订车成功的回执（单号 · 车 · 交车日 · 顾问 / 差异卡），带去重键台账记「已送达」（`booking/delivery.py`）
     "dms-booking-receipt": "DMS booking receipt",
     # ── 理由三：用户单独定的 ───────────────────────────────────────────────────────────────────────
-    # DMS 订车 / 客户编辑页在电脑版 LINE 上保存后的新卡（电脑版不能替业务员发话，拿不到回复令牌）：每次保存 1 条，用户 12-22 同意；
-    # 手机不推。推不出去照旧进待取箱（`line/page_reply.py`）
-    "dms-edit-saved": "DMS edit page saved on LINE for PC: the new card",
+    # DMS 的 LINE 页面（订车 / 客户编辑、差异卡改单、扫身份证）在电脑版 LINE 上做完后的结果（电脑版不能替业务员发话，拿不到回复令牌）：
+    # 每次 1 条，用户 12-22 定三种都推；手机不推。推不出去照旧进待取箱（`line/page_reply.py`）
+    "dms-page-done": "DMS page finished on LINE for PC: its result",
 }
 
 

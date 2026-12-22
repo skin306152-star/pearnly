@@ -12,7 +12,7 @@
    会话的 `pending_image` 记成 `scan:<id>`（与聊天里发照片同一个"以最后一张为准"的规则）；
 3. 页面替业务员在聊天里发一句纯文字「… #<短码>」（`line.page_reply`，不加图标）→ webhook 收到这条文字
    （带免费回覆令牌）→ `handle_code` 开始识别；LIFF 没有发消息权限（`chat_message.write`）时页面改调 `start`，
-   结果进本人的待取箱（手机上先试打开聊天预填那句话，见 `line.page_reply`）；
+   电脑上做完把结果推送给他，手机上先试打开聊天预填那句话（见 `line.page_reply`）；
 4. 识别任务读照片走 `read`（代替从 LINE 下载），之后与聊天里发照片完全相同。
 
 照片不进不淘汰的状态 Redis（那里只放小键）：存在站点私有目录，Redis 只记归属与过期。
@@ -174,9 +174,10 @@ def _pending(line_user_id: str, code: str = "") -> str:
     return pending
 
 
-def _begin(line_user_id: str, pending: str, reply_token: str) -> bool:
+def _begin(line_user_id: str, pending: str, reply_token: str, desktop: bool = False) -> bool:
     """开始识别（每张扫描图只开始一次：自动发的那句话与页面的回落调用可能都会到）。"""
     from pearnly_dms.intake import flow
+    from pearnly_dms.line import page_reply
 
     binding = _binding(line_user_id)
     if not binding:
@@ -184,7 +185,11 @@ def _begin(line_user_id: str, pending: str, reply_token: str) -> bool:
     client = _state()
     if not client.set(client.make_key(_STARTED + pending[len(PREFIX):]), "1", ex=TTL_SECONDS, nx=True):
         return True
-    flow.handle_image(binding, line_user_id, pending, reply_token)
+    if desktop:
+        page_reply.start_on_desktop(line_user_id, pending,
+                                    lambda: flow.handle_image(binding, line_user_id, pending, reply_token))
+    else:
+        flow.handle_image(binding, line_user_id, pending, reply_token)
     return True
 
 
@@ -200,12 +205,12 @@ def handle_code(line_user_id: str, reply_token: str, code: str) -> bool:
     return True
 
 
-def start(line_user_id: str, code: str) -> bool:
-    """扫描页发不了消息时的回落：直接开始识别（没有令牌，结果进本人的待取箱）。"""
+def start(line_user_id: str, code: str, desktop: bool = False) -> bool:
+    """扫描页发不了消息时的回落：直接开始识别（没有令牌）。电脑上（``desktop``）做完推送一次，其余结果进本人的待取箱。"""
     pending = _pending(line_user_id, str(code or ""))
     if not pending:
         raise ScanError("dms_booking.expired", 409)
-    return _begin(line_user_id, pending, "")
+    return _begin(line_user_id, pending, "", desktop)
 
 
 def read(message_id: str, line_user_id: str) -> bytes:
