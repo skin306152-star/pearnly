@@ -1,7 +1,7 @@
-"""流程用例：ERP 收发存报表导出（照 MR.ERP 三种：合并全部仓 / 汇总 / 分仓；Excel / PDF，11-08）。
+"""流程用例：ERP 收发存报表导出（合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓；Excel / PDF，11-08）。
 
 库存岗打开收发存报表页 → 页头「导出」→ 弹窗选报表、格式，物料「从 / 到」都选同一件（老数据商品多，限定一件才是当场给的小文件）→
-导出：汇总 Excel、合并全部仓 Excel、分仓 PDF 各一次。页面发出的是 POST、回 200；Excel 里有报表名、这件的代码、
+导出：汇总 Excel、合并全部仓 Excel、分仓 PDF、汇总 · 分仓 Excel 与 PDF 各一次；仓库「从 / 到」两栏只在两种分仓时出。页面发出的是 POST、回 200；Excel 里有报表名、这件的代码、
 期末数量与库里这家公司各仓账面之和一致；PDF 是 PDF。小文件不建导出任务。prepare 保证这件在这家公司有结存（没有就入库 5 件），
 不靠别的流程留下的库存。算法逐栏的对照在 tests/test_erp_stock_card_export.py（按 MR.ERP 源码手算）。
 """
@@ -16,12 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desk_list import ACTION, AWAIT_EXPORT, CAPTURE_EXPORTS, workbook_text  # noqa: E402
 from erp_lib import JS, codes, company, js_value  # noqa: E402
 
-TITLE = "ERP 收发存导出：三种报表各导一次、文件对得上账面"
+TITLE = "ERP 收发存导出：四种报表各导一次、文件对得上账面"
 API = "pearnly_erp_portal.inventory.api.api_stock_card_export"
 # (步骤名, 报表, 格式, 文件里要有的报表名（实验室账号界面是中文）)
 EXPORTS = (("汇总 Excel", "summary", "xlsx", "收发存报表 - 汇总"),
            ("合并全部仓 Excel", "all", "xlsx", "收发存报表"),
-           ("分仓 PDF", "by_warehouse", "pdf", ""))
+           ("分仓 PDF", "by_warehouse", "pdf", ""),
+           ("汇总分仓 Excel", "summary_by_warehouse", "xlsx", "收发存报表 - 汇总：分仓"),
+           ("汇总分仓 PDF", "summary_by_warehouse", "pdf", ""))
 
 
 def prepare(lab, manifest):
@@ -67,10 +69,11 @@ const dialog=await until(()=>window.cur_dialog&&cur_dialog.fields_dict.report&&c
 if(!dialog) return {{error:'no export dialog'}};
 await dialog.set_values({js_value(values)});
 await sleep(800);
+const stores=!!dialog.fields_dict.warehouse_from.$wrapper[0].offsetParent;
 dialog.get_primary_btn().click();
 {AWAIT_EXPORT}
 await sleep(500);
-return got?{{...got, open: !!(window.cur_dialog&&cur_dialog.display)}}:{{error:'no export response'}};
+return got?{{...got, stores, open: !!(window.cur_dialog&&cur_dialog.display)}}:{{error:'no export response'}};
 """
 
 
@@ -83,8 +86,9 @@ def judge(params, results, camera_code=None):
     checks = []
     for name, report, output, title in EXPORTS:
         seen = by_step.get(name) or {}
-        detail = {key: seen.get(key) for key in ("url", "method", "status", "type", "size", "error", "open")}
-        ok = API in str(seen.get("url")) and seen.get("method") == "POST" and seen.get("status") == 200 and not seen.get("open")
+        detail = {key: seen.get(key) for key in ("url", "method", "status", "type", "size", "error", "open", "stores")}
+        ok = API in str(seen.get("url")) and seen.get("method") == "POST" and seen.get("status") == 200 and not seen.get("open") \
+            and seen.get("stores") is (report in ("by_warehouse", "summary_by_warehouse"))
         if ok and output == "xlsx":
             try:
                 _sheets, text = workbook_text(seen["b64"])

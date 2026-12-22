@@ -1546,6 +1546,11 @@ Stock Posted At,在庫転記日時
 Stock Posting,在庫計上
 Stock Receipt-Issue Report,入出庫レポート
 Stock Receipt-Issue Report - Summary,入出庫レポート - 集計
+Stock Receipt-Issue Report - Summary: By Warehouse,入出庫レポート - 集計：倉庫別
+Stock Receipt-Issue Report All Warehouses,入出庫レポート 全倉庫合計
+Stock Receipt-Issue Report By Warehouse,入出庫レポート 倉庫別
+Stock Receipt-Issue Report Summary,入出庫レポート 集計
+Stock Receipt-Issue Report Summary By Warehouse,入出庫レポート 集計 倉庫別
 Stock Receipt-Issue Report: By Warehouse,入出庫レポート：倉庫別
 Stock Token,在庫トークン
 Stock Transfer,倉庫間移動
@@ -2015,6 +2020,7 @@ Warehouse Code  {0}  to  {1},倉庫コード  {0}  ～  {1}
 Warehouse Code must be in ascending order,「倉庫コード」は昇順で指定してください
 Warehouse Rows  {0}  Products  {1},倉庫明細  {0}  件  {1}  品目
 Warehouse Total,倉庫合計
+Warehouse Total  {0}  products,倉庫合計  {0}  品目
 Warehouse code,倉庫コード
 Warehouse name,倉庫名
 Warehouse not found,倉庫が見つかりません
@@ -3522,13 +3528,13 @@ trade.enterAmount,{0}の金額を入力
 trade.expectedAmount,あるべき金額
 trade.expectedCash,現金予定額
 trade.export.action,エクスポート
-trade.export.all,全倉庫合計
+trade.export.all,入出庫レポート 全倉庫合計
 trade.export.allDetail,全倉庫明細  {0}  件  {1}  品目  {2}  倉庫
 trade.export.allTotal,全倉庫合計
 trade.export.amount,金額
 trade.export.balance,残高
 trade.export.balanceValue,残高金額
-trade.export.byWarehouse,倉庫別
+trade.export.byWarehouse,入出庫レポート 倉庫別
 trade.export.carried,前期繰越
 trade.export.code,品目コード
 trade.export.date,日付
@@ -3553,16 +3559,19 @@ trade.export.receiptValue,受入金額
 trade.export.receipts,受入
 trade.export.report,レポート
 trade.export.rows,合計  {0}  件
-trade.export.summary,集計
+trade.export.summary,入出庫レポート 集計
+trade.export.summaryByWarehouse,入出庫レポート 集計 倉庫別
 trade.export.taxId,納税者番号  {0}
 trade.export.title.all,入出庫レポート
 trade.export.title.byWarehouse,入出庫レポート：倉庫別
 trade.export.title.summary,入出庫レポート - 集計
+trade.export.title.summaryByWarehouse,入出庫レポート - 集計：倉庫別
 trade.export.unit,単位：{0}
 trade.export.unitPrice,単価
 trade.export.voucher,伝票
 trade.export.warehouseDetail,倉庫明細  {0}  件  {1}  品目
 trade.export.warehouseFrom,開始倉庫
+trade.export.warehouseProducts,倉庫合計  {0}  品目
 trade.export.warehouseRange,倉庫コード  {0}  ～  {1}
 trade.export.warehouseTo,終了倉庫
 trade.export.warehouseTotal,倉庫合計

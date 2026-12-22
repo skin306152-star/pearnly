@@ -1,6 +1,6 @@
 # 需求影响评估：收发存报表导出改四项，新增「汇总 · 分仓」
 
-- 状态：只评估，没写产品代码；等用户对主会话的复述回「对」再施工。归下一批。
+- 状态：用户 12-22 对主会话的复述回「对，开工」，已施工。归下一批。泰文四项名称、顺序、默认仍选第 ① 项由用户定；文件抬头照现有写法延伸（主会话）。
 - 分支 `pearnly/stock-card-export-1222`，基线 `5faaa8c4a`。下文 `E/` = `apps/pearnly_erp_portal/pearnly_erp_portal/`。
 - 样张：`~/pearnly-devtools/1222/收发存导出/`（本机实验栈的真单据；「新增-汇总分仓」是只在实验栈进程里换版面函数出的，仓库代码没改）。
 
@@ -78,34 +78,35 @@
 
 ## 10. 文案
 
-### 10.1 改已有文案（用户本人提出；登记前仍给用户看这张表）
+### 10.1 改已有文案（用户 12-22 本人提出，经主会话复述并确认；四语同步加前缀）
 
 | 词条 | 语言 | 现在 | 改成 |
 | --- | --- | --- | --- |
 | `trade.export.all` | 泰 | รวมทุกคลัง | รายงานรับ-จ่ายสินค้า รวมทุกคลัง |
 | | 中 | 合并全部仓 | 收发存报表 合并全部仓 |
-| | 英 | All Warehouses | Stock Receipt-Issue Report - All Warehouses |
+| | 英 | All Warehouses | Stock Receipt-Issue Report All Warehouses |
 | | 日 | 全倉庫合計 | 入出庫レポート 全倉庫合計 |
 | `trade.export.byWarehouse` | 泰 | แยกคลัง | รายงานรับ-จ่ายสินค้า แยกคลัง |
 | | 中 | 分仓 | 收发存报表 分仓 |
-| | 英 | By Warehouse | Stock Receipt-Issue Report - By Warehouse |
+| | 英 | By Warehouse | Stock Receipt-Issue Report By Warehouse |
 | | 日 | 倉庫別 | 入出庫レポート 倉庫別 |
 | `trade.export.summary` | 泰 | สรุป | รายงานรับ-จ่ายสินค้า สรุป |
 | | 中 | 汇总 | 收发存报表 汇总 |
-| | 英 | Summary | Stock Receipt-Issue Report - Summary |
+| | 英 | Summary | Stock Receipt-Issue Report Summary |
 | | 日 | 集計 | 入出庫レポート 集計 |
 
+- 英文下拉名用空格、不用「 - 」：带「 - 」会和文件抬头 `trade.export.title.summary` 的英文撞成同一个词条，译文互相盖掉。
 - 前缀用的是文件抬头已有的词。这三条网页与 CC 卡共用，改一次两处都变。
 
 ### 10.2 新文案
 
 | 用处 | 泰 | 中 | 英 | 日 |
 | --- | --- | --- | --- | --- |
-| 下拉第 ④ 项（泰文待用户定） | รายงานรับ-จ่ายสินค้า สรุป แยกคลัง | 收发存报表 汇总 分仓 | Stock Receipt-Issue Report - Summary by Warehouse | 入出庫レポート 集計 倉庫別 |
-| ④ 的文件抬头与文件名 | รายงานรับ-จ่ายสินค้า - สรุป แยกคลัง | 收发存报表 - 汇总 分仓 | Stock Receipt-Issue Report - Summary by Warehouse | 入出庫レポート - 集計 倉庫別 |
+| 下拉第 ④ 项 | รายงานรับ-จ่ายสินค้า สรุป แยกคลัง | 收发存报表 汇总 分仓 | Stock Receipt-Issue Report Summary By Warehouse | 入出庫レポート 集計 倉庫別 |
+| ④ 的文件抬头（文件名里冒号照旧换成「-」） | รายงานรับ-จ่ายสินค้า - สรุป:แยกคลัง | 收发存报表 - 汇总：分仓 | Stock Receipt-Issue Report - Summary: By Warehouse | 入出庫レポート - 集計：倉庫別 |
 | 每仓合计行 | รวมคลัง  {0}  สินค้า | 仓库合计  {0}  个物料 | Warehouse Total  {0}  products | 倉庫合計  {0}  品目 |
 
-- 文件抬头 `trade.export.title.*` 与下拉是两套词条，不共用。**建议现有三种的抬头不动**：本来就带前缀，泰文逐字照 MR.ERP。
+- 文件抬头 `trade.export.title.*` 与下拉是两套词条，不共用。**现有三种的抬头不动**（已定）：本来就带前缀，泰文逐字照 MR.ERP。
 - MR.ERP 只有三种，没有「汇总分仓」，④ 没有原版可照，版式由现有两种拼成。
 
 ## 11. 「汇总 · 分仓」的版式
@@ -120,7 +121,7 @@
 
 | # | 问题 | 我的建议 | 不定的影响 |
 | --- | --- | --- | --- |
-| 1 | ④ 的泰文名 | รายงานรับ-จ่ายสินค้า สรุป แยกคลัง | 只影响文字 |
+| 1 | ④ 的泰文名 | 已定：รายงานรับ-จ่ายสินค้า สรุป แยกคลัง | — |
 | 2 | PDF 每仓要不要另起一页 | 接着排，同现有分仓 | 先按接着排做 |
 
 ## 13. 测试、工作量与排期

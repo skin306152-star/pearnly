@@ -295,14 +295,16 @@
 			});
 		}
 
-		// 导出（照 MR.ERP「รายงานรับ-จ่ายสินค้า」三种：合并全部仓逐笔 / 汇总一物料一行 / 按仓分开逐笔；Excel / PDF）。
+		// 导出（照 MR.ERP「รายงานรับ-จ่ายสินค้า」三种：合并全部仓逐笔 / 按仓分开逐笔 / 汇总一物料一行；
+		// 另加「汇总 · 分仓」，用户 12-22；Excel / PDF）。
 		// 文件由服务端 `inventory.card_export` 出（CC 调同一个）；物料、仓库的「从 / 到」留空 = 不限，日期带入页面当前区间。
 		function export_dialog(date_from, date_to) {
 			const warehouse = { filters: { company: frappe.boot.pearnly_company || "" } };
 			const d = p.dialog(t("trade.export.action"), [
 				{ fieldtype: "Select", fieldname: "report", label: t("trade.export.report"), reqd: 1, default: "all",
-					options: [{ value: "all", label: t("trade.export.all") }, { value: "summary", label: t("trade.export.summary") },
-						{ value: "by_warehouse", label: t("trade.export.byWarehouse") }] },
+					options: [{ value: "all", label: t("trade.export.all") }, { value: "by_warehouse", label: t("trade.export.byWarehouse") },
+						{ value: "summary", label: t("trade.export.summary") },
+						{ value: "summary_by_warehouse", label: t("trade.export.summaryByWarehouse") }] },
 				{ fieldtype: "Select", fieldname: "format", label: t("trade.export.format"), reqd: 1, default: "xlsx",
 					options: [{ value: "xlsx", label: "Excel" }, { value: "pdf", label: "PDF" }] },
 				{ fieldtype: "Column Break" },
@@ -315,7 +317,7 @@
 				{ fieldtype: "Link", fieldname: "product_from", options: "ERP Product", label: t("trade.export.productFrom") },
 				{ fieldtype: "Column Break" },
 				{ fieldtype: "Link", fieldname: "product_to", options: "ERP Product", label: t("trade.export.productTo") },
-				{ fieldtype: "Section Break", depends_on: "eval:doc.report==='by_warehouse'" },
+				{ fieldtype: "Section Break", depends_on: "eval:['by_warehouse','summary_by_warehouse'].includes(doc.report)" },
 				{ fieldtype: "Link", fieldname: "warehouse_from", options: "ERP Warehouse", label: t("trade.export.warehouseFrom"),
 					get_query: () => warehouse },
 				{ fieldtype: "Column Break" },
