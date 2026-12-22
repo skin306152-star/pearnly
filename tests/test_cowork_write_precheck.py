@@ -1431,7 +1431,10 @@ class ConversationBook(unittest.TestCase):
             return {"connection": "C1", "key": "T8", "label": "T.8"}
 
         self.scope = ns(aim=aim, key_of=lambda value: str(value or "").casefold(),
-                        label_of=lambda connection, key: {"T9": "T.9"}.get(key, key))
+                        label_of=lambda connection, key: {"T9": "T.9"}.get(key, key),
+                        # 本对话账套这一本在两条连接上各有一处
+                        pinned=lambda: {"places": [("C1", "T8"), ("C2", "T8B")]},
+                        is_pin=lambda pin, connection, key: (connection, str(key or "").casefold()) in {(c, k.casefold()) for c, k in pin["places"]})
 
     def _check(self, original, stop_book=None, unavailable="", operator=True, cloud=""):
         module, calls, patcher = load(original, stop_book=stop_book)
@@ -1478,6 +1481,9 @@ class ConversationBook(unittest.TestCase):
         for book in ("t8", ""):
             found, _calls = self._check(document(push_account_set=book))
             self.assertNotIn("retargeted", found)
+        # 12-23：票原来指着同一本账在同事那条连接上的那处，写到本人这处不算改投（名称一样，说了像换了一本）
+        found, _calls = self._check(document(push_connection="C2", push_account_set="T8B"))
+        self.assertNotIn("retargeted", found)
 
     def test_an_operator_conversation_on_a_ledger_no_computer_can_enter_says_so_and_asks_nothing(self):
         # 12-22：账本是 MR.ERP、没有电脑会代录：同 ERP 一句原因，要人选的项不问；直写对话照常判

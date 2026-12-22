@@ -83,7 +83,7 @@ def _aimed(doc):
     before = (str(doc.push_connection or ""), str(doc.push_account_set or ""))
     after = (aimed["connection"], aimed["key"])
     moved = None
-    if before[1] and (before[0], write_scope.key_of(before[1])) != (after[0], write_scope.key_of(after[1])):
+    if before[1] and not write_scope.is_pin(write_scope.pinned(), *before):  # 同一本在另一条连接上的那处不算改投
         moved = {"from": {"connection": before[0], "account_set": before[1],
                           "label": write_scope.label_of(before[0], before[1])},
                  "to": {"connection": after[0], "account_set": after[1], "label": aimed.get("label") or after[1]}}
