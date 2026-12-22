@@ -29,6 +29,16 @@
    直写不受影响。`scripts/check-cc-version-skew.py` 在登记处置之前是红的。可选：部署后马上发 CC；或服务端对没报 27 的电脑不带这个键
    （那几张用对方档的账期）。由主会话定，定了登记进 `scripts/release-live-cc.json`。
 
+## 发版矩阵（从 1.12.51 起，主会话 12-22 定）
+
+代录修复还在叠，等 `companion/src` 冻结、最终头推上远端后才跑；冻结后再改 `companion/src` 就要重跑。
+
+1. 回归 65 格在 GitHub 上跑：`gh workflow run cc-matrix.yml --ref pearnly/cc-b3-integration`（12 台机器，12-22 实测 32 分钟）。工作流成功只说明结果收齐，
+   不等于格子通过。产物只留 1 天，当天下载，在本机合并、登记，命令见 [矩阵上 GitHub](2026-12-22-cc-matrix-on-github.md)。
+2. 其余 62 格与退回演练同时在两台测试机上跑，时段由主会话排。
+3. 两边合起来 `express-matrix.py check` 要 127/127。GitHub 跑不成就整套退回测试机，不少跑。
+4. 第一次正式用，记下整套实际耗时，替掉「62 格约 2 小时」的估算：开始 ____，GitHub 收齐 ____，测试机跑完 ____，登记通过 ____。
+
 ## 真机
 
 清单见 [发版检查](2026-12-22-cc-next-release-checks.md) 的 A–F 与 G（代录）。
