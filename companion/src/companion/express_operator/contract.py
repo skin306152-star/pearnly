@@ -106,6 +106,10 @@ REASONS = {
     "waiting_start": AUTO,  # 指定时刻开始（如下班后），还没到点
 }
 
+# 回执 ``meta.operator`` 的键：这张可能录到一半、还没读到账套里有没有它（12-22）。站点据此按结果不明收、只交回这台电脑，不放开给别的
+# 电脑从头录；旧服务端不认这个键，照旧
+MAYBE_WRITTEN = "maybe_written"
+
 # 遇到就整批停（不是只挂起这一张）
 BATCH_STOPPERS = frozenset({"company_mismatch", "login_failed", "login_missing", "license", "network_down", "budget",
                             "account_in_use", "account_set_unavailable"})
