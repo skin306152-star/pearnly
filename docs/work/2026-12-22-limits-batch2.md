@@ -54,15 +54,15 @@ M42 没有额外步骤：激活 ERP、Cowork 时可能多等，最多 15 分钟�
 2. 手机盘点：打开后停 31 分钟再保存，应请重新从 LINE 打开；一直在用则超过 30 分钟仍能保存。
 3. 连发 5 张票照片，都收得到、都出卡。
 
-真机记录 | cowork.line.postback.cowork_save | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | cowork.line.postback.cowork_cancel | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | cowork.line.postback.precheck | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | erp.line.postback.erp_save | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | erp.line.postback.erp_cancel | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | erp.line.postback.erp_item | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | erp.line.postback.precheck | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要三星 LINE 的原生相机，等拼车窗口安排
-真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，做时连带看停下 31 分钟才要重新打开，等拼车窗口安排
-真机记录 | dms.line.menu.manual | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：只因共用的 LINE 传输层改了取原件一段才命中，等拼车窗口安排
-真机记录 | erp.line.menu.manual | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | dms.line.stock-report | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.line.postback.cowork_save | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.line.postback.precheck | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_save | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_cancel | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_item | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.precheck | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要三星 LINE 的原生相机，等拼车窗口安排
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，做时连带看停下 31 分钟才要重新打开，等拼车窗口安排
+真机记录 | dms.line.menu.manual | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：只因共用的 LINE 传输层改了取原件一段才命中，等拼车窗口安排
+真机记录 | erp.line.menu.manual | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | dms.line.stock-report | 2026-12-22 | 58ee0f649 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
