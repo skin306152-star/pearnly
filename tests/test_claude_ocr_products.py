@@ -30,12 +30,20 @@ def stub_frappe():
     frappe.flags = types.SimpleNamespace()
     frappe._ = lambda text, *a: text
     frappe.whitelist = lambda *a, **k: (lambda fn: fn)
-    frappe.logger = lambda *a, **k: types.SimpleNamespace(warning=lambda *a, **k: None, info=lambda *a, **k: None)
+    frappe.logger = lambda *a, **k: types.SimpleNamespace(warning=lambda *a, **k: None, info=lambda *a, **k: None,
+                                                             error=lambda *a, **k: None)
+    frappe.log_error = lambda *a, **k: None
     sys.modules["frappe"] = frappe
     errors = types.ModuleType("pearnly_core.execution.errors")
     errors.Deferred = Deferred
     errors.Uncertain = type("Uncertain", (Exception,), {})
     errors.QueueFull = type("QueueFull", (Exception,), {})
+
+    class Refused(Exception):
+        def __init__(self, code):
+            super().__init__(code)
+            self.code = code
+    errors.Refused = Refused
     sys.modules["pearnly_core.execution.errors"] = errors
     work = types.ModuleType("pearnly_core.execution.work")
 
