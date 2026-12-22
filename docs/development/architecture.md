@@ -231,6 +231,11 @@ Cowork 3.8 视觉复核 `OCR_LAYER3_ENABLED` 仍默认关。识别前都用 `ocr
 
 **Claude 识别路线**（[ADR-022](../adr/0022-claude-ocr-route.md)）：站点配置 `pearnly_ocr_engine` = `claude` 的租户，三个产品的全部识别入口（Cowork 录入 / 表格文件 / 销项税核查发票 / 对账三类文档、ERP 采购销售、DMS 身份证）改走共用层 `pearnly_core.claude_ocr`（Haiku→Opus，硬性自检升级），只调 Anthropic、不调谷歌；共用层 `provider.post` 与 Cowork 交 Cloud Run 的 `forward` 对这类站点拒绝任何谷歌调用，新加识别入口必须先看路线（源码守卫在 `tests/test_claude_ocr_rules.py`）；运行在甲骨文 `claude-ocr` 服务，连不上时生产本机直调。引擎由控制面租户表单 / 开户单选择（`set_ocr` 写入）。改它的提示词、规则先过闸门：`scripts/claude-ocr/run-gate.sh` 让语料原件走产品正式代码（结果见 [任务记录](../work/2026-10-17-claude-ocr-route.md)）。这类租户的原件存甲骨文，见下面「统一原件层」。
 
+**识别的标准结果**（`pearnly_core.recognition_job.outcome`，2026-12-22，多产品共用、纯计算）：`claude_ocr` 回来的发票类读法先整理成 `Outcome`
+（票、票种、票面写明的付款方式、作废 / 副本标记、定不下来的栏、没读到的页、用过的模型），Cowork `ocr.execution.claude` 与 ERP `recognition.claude`
+只把它改成各自的字段。票面规则（补本公司税号、本方名称与分店号、票种、付款方式）的先后只写在这里，产品里不再直接调；以后加一步规则，两边同时生效。
+依赖方向：产品 → `recognition_job` → `claude_ocr` / `tax_documents`。由 `tests/test_recognition_outcome.py` 守住。识别进度是另一份共用件 `pearnly_core.execution.reading`，不在这个包里。
+
 **统一原件层**（[ADR-024](../adr/0024-shared-originals-layer.md)，2026-10-18）：三个产品所有识别入口收原件、读原件、删原件都走共用层 `pearnly_core.originals`，不再各自落文件。
 
 - **存放按租户路线**（`store.where`）：选了 Claude → 甲骨文（`oracle`，经 Cloudflare 隧道 `originals.pearnly.com`）；谷歌租户 → 谷歌存储（`gcs`，核对 / 预览由 Cloud Run 做）；两样都没配的站点照旧存本机。存放处连不上就抛 `Deferred`：页面过几秒再来，队列重试，不退回生产存。
