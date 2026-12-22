@@ -63,6 +63,16 @@ def can_read_documents() -> bool:
     return scope.allowed_any(scope.READ_FEATURES)
 
 
+def _records(filters, **options) -> list:
+    """报税取识别记录：这家公司全部人的，不按「只看自己的」收窄（用户 12-15 之后）——税表只有把全公司的票算齐才对，少算一位同事的
+    就是报错数。能进来的人已核过报税草稿与识别记录两道功能权限；归属停用的不算，同列表的条件（`scope._scope_query`）。"""
+    filters = dict(filters, workspace=["in", frappe.get_all("Cowork Workspace", filters={"enabled": 1}, pluck="name")])
+    closed = frappe.get_all(CLIENT, filters={"enabled": 0}, pluck="name", limit_page_length=0)
+    if closed:
+        filters["client"] = ["not in", closed]
+    return frappe.get_all(HISTORY, filters=filters, **options)
+
+
 def purchase_documents(purchases) -> dict:
     """进项行能关联到的识别记录主页字段：{记录名: 字段, document_key(卖方税号, 票号): 字段}。"""
     names = sorted({record.history for record in purchases if record.history})
@@ -71,7 +81,7 @@ def purchase_documents(purchases) -> dict:
     lookups = [{"name": ["in", chunk]} for chunk in _chunks(names)]
     lookups += [{"invoice_no": ["in", chunk]} for chunk in _chunks(numbers)]
     for filters in lookups:
-        for row in frappe.get_list(HISTORY, filters=filters, fields=["name", "invoice_no", "seller_tax", "pages"],
+        for row in _records(filters, fields=["name", "invoice_no", "seller_tax", "pages"],
                                    limit_page_length=0):
             fields = _fields(row.get("pages"))
             if not fields.get("document_type"):  # 没有可读的主页：当作没关联到，不说成「不是税票」
@@ -121,7 +131,7 @@ def _scan(window, order) -> tuple[list, bool]:
     """票据日在 window 内的识别记录（只取认归属用的几列）：(行, 是否只看了 SCAN_MAX 张)。"""
     found, offset = [], 0
     while True:
-        rows = frappe.get_list(HISTORY, filters={"invoice_date": ["between", list(window)]},
+        rows = _records({"invoice_date": ["between", list(window)]},
                                fields=["name", "seller_tax", "buyer_tax", "buyer_name", "client"],
                                order_by=f"invoice_date {order}, name {order}", limit_start=offset,
                                limit_page_length=PAGE)
@@ -152,7 +162,7 @@ def _documents(heads) -> list:
     凭证带上它在原件里的位置 ``page``（原件, 页号）：同一页也存了参考记录的只算参考记录那条（``wht_documents``）。"""
     documents = []
     for chunk in _chunks(heads):
-        for row in frappe.get_list(HISTORY, filters={"name": ["in", chunk]}, fields=["name", "pages", "source_file"],
+        for row in _records({"name": ["in", chunk]}, fields=["name", "pages", "source_file"],
                                    limit_page_length=0):
             pages = _pages(row.get("pages"))
             primary = primary_page_fields(pages)

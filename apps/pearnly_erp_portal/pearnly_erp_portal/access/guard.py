@@ -85,14 +85,11 @@ def own_only(doctype, user=None) -> bool:
     默认都不勾：勾了功能、授权了公司（`masters.company.allowed_companies`，原生 User Permission），就看本公司该功能的全部单据，
     不分谁录的（用户 11-14 / 12-04）。真有岗位要只看自己的，在原生「角色权限管理」给那个角色勾 If Owner 即生效，不改代码。
     管理员永远看全部。"""
+    from pearnly_core.desk import own_records
+
     if not doctype or _is_superuser(user):
         return False
-    roles = current_roles(user)
-    if set(rules.ADMIN_ROLES) & roles:
-        return False
-    rows = [perm for perm in frappe.get_meta(doctype).permissions
-            if perm.role in roles and not int(perm.permlevel or 0) and perm.read]
-    return bool(rows) and all(int(perm.if_owner or 0) for perm in rows)
+    return own_records.own_only(doctype, user, admin_roles=rules.ADMIN_ROLES)
 
 
 # 「自己的」按哪一列认：收银小票与班次按收银员，其余按录入人（网页、收银台、原生钩子、CC 同一份）。

@@ -2797,7 +2797,7 @@ def withdraw_push(tool_input) -> str:
     refused = _documents_company_refusal(names)
     if refused:
         return _json(refused)
-    rows = {row.name: row for row in frappe.get_all(HISTORY, filters={"name": ["in", names]},
+    rows = {row.name: row for row in frappe.get_all(HISTORY, filters={"name": ["in", names], **scope.own_filters()},
                                                     fields=["name", "invoice_no", "last_push_status", "last_push_record"],
                                                     limit_page_length=len(names))}
     results = []
@@ -3740,7 +3740,7 @@ def _documents_company_refusal(names) -> dict | None:
     names = [str(name or "") for name in names if str(name or "")]
     if not names or not _in_conversation():
         return None
-    rows = frappe.get_all("Cowork OCR History", filters={"name": ["in", names]},
+    rows = frappe.get_all("Cowork OCR History", filters={"name": ["in", names], **scope.own_filters()},
                           fields=["name", "invoice_no", "push_connection", "push_account_set"],
                           limit_page_length=len(names))
     return _record_company_refusal([(row.invoice_no or row.name, row.push_connection, row.push_account_set)

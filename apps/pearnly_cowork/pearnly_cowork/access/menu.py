@@ -15,6 +15,9 @@ LINE_ROLE = "Cowork LINE"
 PROFILE_ROLE = "Cowork Profile"
 # 管理员（用户 12-15 三层：主账号 → 管理员 → 员工）：进团队管理、给人发自己有的功能与连接；只有主账号能发 / 摘（`team.policy`）
 TEAM_ROLE = "Cowork Team"
+# 看全部记录（用户 12-15）：默认谁都不勾，员工与管理员只看自己的识别记录、对账与定时任务；勾了看全部。开关本身是各表权限行上的
+# 原生 If Owner（`access.scope.own_only`），这个角色只是在那几张表上给一行不带 If Owner 的读写
+ALL_RECORDS_ROLE = "Cowork All Records"
 
 # 键 → (功能码, 角色, 页面路由)。功能码为 None 的不看开通（没有可售卖的功能码）。
 CATALOG = {
@@ -28,13 +31,14 @@ CATALOG = {
     "work": (None, "Cowork Work", "pearnly-work"),
     "profile": (None, PROFILE_ROLE, "user"),
     "team": (None, TEAM_ROLE, "pearnly-team"),
+    "all_records": (None, ALL_RECORDS_ROLE, None),
 }
 # LINE 不是页面，是个人信息里那一块的开关；排在个人信息后面。
 LINE_ENTRY = (None, LINE_ROLE, None)
 
 # 站点上要由本 App 自己确保存在的角色：业务那几项的角色随各自 DocType 的权限行生成，
 # 这几个没有 DocType 挂着，需要 `team.setup.sync_roles` 建。
-OWN_ROLES = ("Cowork Work", PROFILE_ROLE, LINE_ROLE, TEAM_ROLE)
+OWN_ROLES = ("Cowork Work", PROFILE_ROLE, LINE_ROLE, TEAM_ROLE, ALL_RECORDS_ROLE)
 
 
 def roles() -> tuple:

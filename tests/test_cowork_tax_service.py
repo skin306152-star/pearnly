@@ -100,7 +100,7 @@ class FakeFrappe(types.ModuleType):
         self.roles = {"Cowork Tax Filing"}
         self.store, self.writes, self.lists, self.list_calls, self.logged = {}, [], {}, [], []
         self.savepoints, self.rolled_back, self.value_calls = [], [], []
-        self.workspace_tax = ""
+        self.workspace_tax, self.closed_clients = "", []
         self.db = types.SimpleNamespace(exists=self._exists, get_value=self._get_value, commit=lambda: None,
                                         rollback=self._rollback, savepoint=self.savepoints.append,
                                         delete=self._delete, count=self._count)
@@ -150,6 +150,12 @@ class FakeFrappe(types.ModuleType):
         return self.store[(doctype, name)]
 
     def get_all(self, doctype, filters=None, fields=None, **kwargs):
+        if doctype == "Cowork Workspace" and kwargs.get("pluck"):
+            return ["WS1"]
+        if doctype == "Cowork Client" and kwargs.get("pluck"):
+            return list(self.closed_clients)
+        if doctype == "Cowork OCR History":  # 报税按全公司的票算，不经本人的读权限（`sources._records`）
+            return self.get_list(doctype, filters={k: v for k, v in filters.items() if k != "workspace"}, fields=fields, **kwargs)
         rows = []
         for (kind, _name), doc in self.store.items():
             if kind != doctype or any(doc.get(key) != value for key, value in (filters or {}).items()

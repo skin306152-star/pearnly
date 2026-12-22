@@ -12,10 +12,16 @@
   },
   {
    "role": "Cowork Intake",
-   "read": 1
+   "read": 1,
+   "if_owner": 1
   },
   {
    "role": "Cowork OCR History",
+   "read": 1,
+   "if_owner": 1
+  },
+  {
+   "role": "Cowork All Records",
    "read": 1
   }
  ],
@@ -196,5 +202,6 @@
   "binding_fingerprint",
   "binding_records",
   "preview_objects"
- ]
+ ],
+ "modified": "2026-12-22 23:30:00.000000"
 }
