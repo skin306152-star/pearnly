@@ -98,7 +98,7 @@ def _fake_frappe(state):
             state["seq"] += 1
             self["modified"] = state["now"] + datetime.timedelta(seconds=state["seq"])
 
-    def get_doc(arg, name=None):
+    def get_doc(arg, name=None, for_update=False):
         if isinstance(arg, dict):
             return Doc(arg)
         return next(row for row in state["rows"] if row["name"] == name)
@@ -163,6 +163,9 @@ class TaskTests(unittest.TestCase):
         products = types.ModuleType("pearnly_core.express_operator.products")
         products.allowed = lambda user, company: company in self.allowed
         products.pending_documents = lambda: set(self.listed)
+        self.refused = {}  # 账本不能代录的公司 → 原因码（products.unavailable，12-22 MR.ERP）
+        products.unavailable = lambda company, user: self.refused.get(company, "")
+        products.unavailable_text = lambda company, user: self.refused.get(company, "")
         products.reason_text = lambda reason: ""  # 产品没声明 reason_text（同真模块：回空串）
         products.computer_words = lambda company, user: ""  # 本人有能写的电脑（同真模块：能写回空串）
         products.status = lambda company, ids: [{"doc_id": i, **self.statuses.get(i, {"state": "queued"})} for i in ids]
@@ -258,6 +261,36 @@ class TaskTests(unittest.TestCase):
         self.frappe.conf["pearnly_product"] = "cowork"
         with self.assertRaises(PermissionError_):
             self.tasks.create("CO-2", "2026-10")  # 产品不认的公司不能建
+
+    def test_a_company_whose_ledger_cannot_be_operated_is_refused_and_its_waiting_tasks_are_closed(self):
+        # 12-22 用户定：代录不含 MR.ERP。旧页面、直接调接口的由服务端拒并说原因；上线时已排着队的给出结论
+        self.allowed.add("CO-M")
+        self.refused["CO-M"] = "operator_mrerp"
+        with self.assertRaisesRegex(_Throw, "operator_mrerp"):
+            self.tasks.create("CO-M", "2026-10")
+        made = self.tasks.create("CO-1", "2026-10")
+        with self.assertRaisesRegex(_Throw, "operator_mrerp"):
+            self.tasks.update(made["name"], company="CO-M")
+        self.assertEqual(self.tasks.read(made["name"])["company"], "CO-1")
+        self.refused.clear()
+        waiting, running, preparing = (self.tasks.create("CO-M", "2026-10")["name"] for _ in range(3))
+        self.tasks.attach(made["name"], [{"doc_id": "h0", "status": "sent"}], {}, "", None)
+        self.tasks.attach(waiting, [{"doc_id": "h1", "status": "sent"}, {"doc_id": "h2", "status": "waiting_for_cc"},
+                                    {"doc_id": "h4", "status": "failed", "reason": "x"}], {}, "", None)
+        self.tasks.attach(running, [{"doc_id": "h3", "status": "sent"}, {"doc_id": "h5", "status": "sent"}], {}, "", None)
+        self.refused["CO-M"] = "operator_mrerp"
+        self.frappe.conf.pop("pearnly_product")  # 没配产品的站点，迁移照样跑得完
+        self.assertEqual(self.tasks.close_refused(["h0", "h1", "h5"]), 2)
+        self.frappe.conf["pearnly_product"] = "cowork"
+        out = self.tasks.read(waiting)
+        self.assertEqual((out["status"], bool(out["finished_at"])), ("attention", True))
+        self.assertEqual([(d["doc_id"], d["state"], d["reason"]) for d in out["documents"]],
+                         [("h1", "not_done", "operator_mrerp"), ("h2", "not_done", "operator_mrerp"), ("h4", "not_done", "x")])
+        half = self.tasks.read(running)  # h3 电脑已领走（产品没撤回）：不动，任务照旧等它的回执
+        self.assertEqual((half["status"], [d["state"] for d in half["documents"]]), ("queued", ["queued", "not_done"]))
+        self.assertEqual([self.tasks.read(name)["status"] for name in (made["name"], preparing)], ["queued", "preparing"])
+        self.assertEqual(self.tasks.close_refused(["h1", "h5"]), 0)
+        self.assertEqual(self.tasks.delete(waiting), {"deleted": waiting})
 
     def test_rename_and_pin_anytime_but_company_and_month_only_while_preparing(self):
         made = self.tasks.create("CO-1", "2026-10")

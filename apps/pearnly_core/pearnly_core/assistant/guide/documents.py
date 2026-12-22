@@ -893,7 +893,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         row = sessions.owned(ctx["session"])
         refused = registry.operator_refusal(guide_decl, "operator" if row.get("operator_task") else "chat", ctx["company"])
         if refused:
-            # 早先开着的卡：这家公司的账本此刻没有电脑会代录，不收文件、不识别、不扣费，卡上说原因（12-22）
+            # 早先开着的卡：这家公司的账本不能代录，不收文件、不识别、不扣费，卡上说原因（12-22）
             return {"refused": {FILE_KEY: {"code": refused, "text": _fact_text(refused)}}}
         chat_files.commit(row, files, via="guide")
         made = _call(guide_decl["intake"], {**ctx, **({"guessed": True} if st.get("guessed") else {})}, files) or {}

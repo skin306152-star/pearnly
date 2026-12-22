@@ -931,7 +931,15 @@ class PendingMonthTests(unittest.TestCase):
             setattr(package, name, types.SimpleNamespace())
         package.config, package.contracts = config, assistant_contracts
         package.context = types.SimpleNamespace(SESSION="Pearnly Assistant Session")
+        self.off = set()  # 不能代录的公司（账本是 MR.ERP，`projects.no_operator`）
+        package.projects.no_operator = lambda refs, user: self.off & set(refs)
         self.sessions = _load("assistant_sessions_code_cc", CORE / "assistant/sessions.py", modules)
+
+    def test_a_company_that_cannot_be_operated_says_so_on_its_row(self):
+        # 12-22：代录模式的侧栏不出账本是 MR.ERP 的公司的占位行，页面靠这一项知道；能代录的不带这个键
+        self.off, self.engine = {"CO-2"}, ""
+        found = self.sessions.pending_months([{"company": "CO-1", "month": "2026-10"}, {"company": "CO-2", "month": "2026-10"}])
+        self.assertEqual([(row["company"], row.get("operator")) for row in found], [("CO-1", None), ("CO-2", False)])
 
     def test_counts_by_company_and_month(self):
         items = [{"company": "CO-1", "month": "2026-10"}, {"company": "CO-1", "month": "2026-10"},

@@ -16,12 +16,14 @@ import { get } from "@/lib/frappe";
 import { co } from "@/i18n";
 import { clock } from "@/lib/prefs-sync";
 import { type Filing, moveSession } from "./api";
+import { listMode, useListMode } from "./list-mode";
 import { withReport } from "../caught";
 
 export type { Filing } from "./api";
 
 /** 侧栏里的一家公司（共用层 projects()：provider 给的名称与副标题，加上我在这家的对话数与最近活动）。 */
-export type ProjectRow = { id: string; title: string; subtitle?: string; last_active?: string | null; count?: number };
+export type ProjectRow = { id: string; title: string; subtitle?: string; last_active?: string | null; count?: number;
+  /** false = 不能代录（账本是 MR.ERP，12-22）；能代录的服务端不带。 */ operator?: boolean };
 export type ProjectKind = "company" | null;
 /** 产品声明的分区（服务端 provider 的 SECTIONS）：待处理、月结台账、知识库、单据文件夹、定时任务、记住的选择、申报草稿；
  *  从账套目录添加公司（create）、改名、删除、刷新账套（catalog）；公司在站点自己的页面改（desk：公司页「在浏览器中打开」）。 */
@@ -57,6 +59,8 @@ type State = {
   projects: ProjectRow[];
   filings: Record<string, Filing>;
   draft: Filing;
+  /** 不能代录的公司（账本是 MR.ERP，12-22）：代录模式里草稿不挂、组头不给「＋」。 */
+  noOperator: Readonly<Record<string, true>>;
   shown: Record<string, number>;
   requestedGroup: string | null;
   more: GroupCursor;
@@ -102,6 +106,7 @@ export const useProjects = create<State>(() => ({
   projects: [],
   filings: {},
   draft: savedDraft(),
+  noOperator: {},
   shown: {},
   requestedGroup: null,
   more: EMPTY_CURSOR,
@@ -110,6 +115,37 @@ export const useProjects = create<State>(() => ({
 
 const store = useProjects;
 store.subscribe((next, before) => { if (next.draft !== before.draft) keepDraft(next.draft); });
+
+// ---------------------------------------------------------------- 代录不含 MR.ERP（用户 12-22）
+// 不能代录的公司由服务端说（侧栏列表、新建页按公司取的菜单、待处理计数带回）。代录模式里草稿不挂这种公司：正选着它切到代录、
+// 刷新后恢复的、链接带进来的，知道的那一刻就清掉，下巴回到「公司 ▾」，从不含 MR.ERP 的名单里重选；直写模式不受影响
+/** 记下几家公司能不能代录。 */
+export function noteOperator(rows: ReadonlyArray<{ id: string; ok: boolean }>) {
+  const now = store.getState().noOperator;
+  const changed = rows.filter((row) => row.id && !row.ok !== !!now[row.id]);
+  if (!changed.length) return;
+  const next = { ...now };
+  for (const row of changed) {
+    if (row.ok) delete next[row.id];
+    else next[row.id] = true;
+  }
+  store.setState({ noOperator: next });
+}
+
+function dropDraft() {
+  const { draft, noOperator } = store.getState();
+  if (listMode() === "operator" && draft.project && noOperator[draft.project]) setDraft({});
+}
+store.subscribe(dropDraft);
+useListMode.subscribe(dropDraft);
+
+/** 代录模式里不能选的公司（编号）；直写模式一家都不挡。 */
+export function useHiddenCompanies(): Readonly<Record<string, true>> {
+  const operator = useListMode((s) => s.mode === "operator");
+  const off = useProjects((s) => s.noOperator);
+  return operator ? off : NONE_HIDDEN;
+}
+const NONE_HIDDEN: Readonly<Record<string, true>> = {};
 
 // ---------------------------------------------------------------- 读
 let loading: Promise<ProjectKind> | null = null;
@@ -161,6 +197,7 @@ export function refreshProjects(): Promise<ProjectKind> {
         connect: connectOf(out?.connect),
         projects: sortRows([...kept, ...rows]),
       });
+      noteOperator(rows.map((row) => ({ id: row.id, ok: row.operator !== false })));
       readAt = seen;
       return kind;
     })
@@ -474,7 +511,7 @@ export function resetProjects() {
   provisional.clear();
   holds.clear();
   store.setState({
-    loaded: false, kind: null, period: false, scope: false, api: "", sections: [], connect: {}, projects: [], filings: {}, draft: NO_FILING, shown: {},
+    loaded: false, kind: null, period: false, scope: false, api: "", sections: [], connect: {}, projects: [], filings: {}, draft: NO_FILING, noOperator: {}, shown: {},
     requestedGroup: null, more: EMPTY_CURSOR, error: "",
   });
 }

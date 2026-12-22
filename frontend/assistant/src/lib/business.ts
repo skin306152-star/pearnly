@@ -10,7 +10,7 @@ import { get, post } from "@/lib/frappe";
 import { guide, op } from "@/i18n";
 import { withReport } from "./caught";
 import { useLedgers } from "./conversation-ledger";
-import { useProjects } from "./managed-agents/projects";
+import { noteOperator, useProjects } from "./managed-agents/projects";
 
 export type Business = string;
 /** 清单（服务端 api.businesses，S1）：两种模式各能做的业务、按表单走的业务；菜单字（已按本页语言翻好）、图标（声明 ICONS 里的 lucide 名）、顺序。
@@ -19,6 +19,7 @@ export type Offered = {
   chat: Business[]; operator: Business[];
   /** 按表单走的业务：点了开一次引导运行（guide_start） */ forms?: string[];
   labels?: Record<string, string>; icons?: Record<string, string>; order?: Record<string, number>;
+  /** 带 project 取时：这家公司不能代录（账本是 MR.ERP，12-22） */ no_operator?: boolean;
 };
 
 
@@ -61,7 +62,10 @@ function loadOfferedFor(sessionId: string, key: string) {
  *  （出错照常上报）。 */
 export function loadOfferedForProject(project: string): Promise<void> {
   return get<Offered>("businesses", { project })
-    .then((out) => useBusiness.setState((s) => ({ forProject: { ...s.forProject, [project]: shapeOf(out) } })))
+    .then((out) => {
+      noteOperator([{ id: project, ok: !out?.no_operator }]);
+      useBusiness.setState((s) => ({ forProject: { ...s.forProject, [project]: shapeOf(out) } }));
+    })
     .catch(withReport(() => undefined, "business-offered-project"));
 }
 

@@ -526,9 +526,9 @@ desktop_version: 1.12.21
 
 | # | 业务 | Cowork 直写 ①·⑤·⑨ | Cowork 代录 ②·⑥·⑩ | ERP 直写 ③·⑦·⑪ | ERP 代录 ④·⑧·⑫ |
 |---|---|---|---|---|---|
-| 1 | 采购：赊购、现购；货品 / 费用 / 服务；无税卖家；带折扣 | ✅ · ✅ · ⇢云 | ✅ · ⇢MR · ⇢云 | ✅ · ✅ · ⇢云 | ✅ · ⇢MR · ⇢云 |
-| 2 | 销售：赊销、现销；同上各类票 | ✅ · ✅ · ⇢云 | ✅ · ⇢MR · ⇢云 | ✅ · ✅ · ⇢云 | ✅ · ⇢MR · ⇢云 |
-| 3 | 随单新建对方 / 物料（采购销售里的两道题） | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 |
+| 1 | 采购：赊购、现购；货品 / 费用 / 服务；无税卖家；带折扣 | ✅ · ✅ · ⇢云 | ✅ · —（12-22 用户定代录不做 MR.ERP） · ⇢云 | ✅ · ✅ · ⇢云 | ✅ · —（12-22 用户定代录不做 MR.ERP） · ⇢云 |
+| 2 | 销售：赊销、现销；同上各类票 | ✅ · ✅ · ⇢云 | ✅ · —（12-22 用户定代录不做 MR.ERP） · ⇢云 | ✅ · ✅ · ⇢云 | ✅ · —（12-22 用户定代录不做 MR.ERP） · ⇢云 |
+| 3 | 随单新建对方 / 物料（采购销售里的两道题） | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · —（12-22 用户定代录不做 MR.ERP） · ⇢云 | ✗ ⇢桌 P2 · ⇢MR · ⇢云 | ✗ ⇢桌 P2 · —（12-22 用户定代录不做 MR.ERP） · ⇢云 |
 | 4 | 收款 | —（只在 ERP） | —（代录不做收款） | ✅ · ◐ P1 · ⇢云 | —（代录不做收款） |
 | 5 | POS 日汇总 | ✅ · —（只支持 Express 账套） · ⇢云 | —（只做直写） | —（ERP 有自己的收银台（存疑，P3 前核对）） | —（只做直写） |
 | 6 | 出库 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
@@ -537,7 +537,7 @@ desktop_version: 1.12.21
 | 9 | 入库 | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
 | 10 | 库存单（已有入库 / 出库 / 调拨 / 调整单：作废、提交 / 删草稿、附件、打印） | —（Cowork 无库存业务） | —（Cowork 无库存业务） | ✅ · ○ MRERP · ⇢云 | —（11-12 先不做） |
 | 11 | 盘点 | ✅ | —（只做直写） | ✅ | —（只做直写） |
-| 12 | 结果不明核对、待处理 | ✅ · ◐ P2 · ⇢云 | ✅ · ⇢MR · ⇢云 | ✅ · ◐ P2 · ⇢云 | ○ P2 · ⇢MR · ⇢云 |
+| 12 | 结果不明核对、待处理 | ✅ · ◐ P2 · ⇢云 | ✅ · —（12-22 用户定代录不做 MR.ERP） · ⇢云 | ✅ · ◐ P2 · ⇢云 | ○ P2 · —（12-22 用户定代录不做 MR.ERP） · ⇢云 |
 | 13 | 文件夹定时任务 | ✅ · ◐ P4 · ⇢云 | —（只做直写） | —（11-12 先不做） | —（11-12 先不做） |
 | 14 | 银行对账、收入对账、增值税对账 | ✅ · ✅ · ⇢云 | —（只做直写） | —（ERP 无此业务） | —（ERP 无此业务） |
 | 15 | 增值税 ภ.พ.30 草稿 | ✅ · —（MR.ERP 无读回） · ⇢云 | —（只做直写） | —（ERP 无此业务） | —（ERP 无此业务） |
@@ -556,9 +556,9 @@ desktop_version: 1.12.21
 | 28 | 收银查询：当前班次、班次汇总、班次记录导出、收银记录（只读） | —（Cowork 没有收银台（收银日汇总是另一项 pos_day）） | —（Cowork 没有收银台） | ✅ | —（只做直写） |
 | 29 | 物料：新建、编辑、停用启用、分类、Excel 导入、按台期初登记（ERP 主档） | —（Cowork 不养主档（账本主档只读回读）） | —（Cowork 不养主档（账本主档只读回读）） | ✅ | —（只做直写） |
 
-范围内共 **99 格**：✅ 44、◐ 5、○ 7、✗ 4、等 MR.ERP 10、等云端 28、等公司接入 1。
+范围内共 **91 格**：✅ 44、◐ 5、○ 7、✗ 4、等 MR.ERP 2、等云端 28、等公司接入 1。
 
-按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 43** · **没做 11**；另 等 MR.ERP 10 · 等云端 28 · 等公司接入 1 · 范围外 73。
+按证据：**真机通过 5** · **真模型通过 1** · **只有服务端 43** · **没做 11**；另 等 MR.ERP 2 · 等云端 28 · 等公司接入 1 · 范围外 81。
 
 ### 按格依据
 
@@ -568,37 +568,31 @@ desktop_version: 1.12.21
 | purchase | Cowork 直写 · MR.ERP | ✅ | 真机通过 | 同本地 Express 那格的声明；Cowork 的 MR.ERP 发票推送在线（push/mrerp，无开关）。11-24 修：判定卡原来不出 MR.ERP 导入菜单 / 默认值题（guided.push_setup 没有调用方），多菜单或缺默认值时每张停在要选；现在推送目标是 MR.ERP 时卡上问、按账套记一次。接 MR.ERP 的公司（编造连接）真页面从题卡（导入菜单）点到复核、「立即录入」、结果卡，菜单记在账套名下（实验栈电脑 / 手机两格）；MR.ERP 专属测试账套上卡上作答后写成 PG691124-405464；页面流程 `cowork.cc.guide.mrerp-purchase`；真机 `docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测试账套真写` |
 | purchase | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 purchase（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | purchase | Cowork 代录 · 本地 | ✅ | 只有服务端 | Cowork 声明 purchase 含 operator；代录开始前卡是按单据引导（ccb6bb0b6）；代录对话里真页面从题卡点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-24 页面流程，电脑 / 手机两格；单据由 run.start(doc_ids) 交进来，实验栈没有识别）；资料清单开着时又进来一张新票、不刷新就确定也交得进（11-25 回归流程，电脑 / 手机两格）；页面流程 `cowork.cc.guide.operator-purchase`、`cowork.cc.guide.operator-new-after-list`、`cowork.cc.guide.operator-several-purchase` |
-| purchase | Cowork 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_cowork 声明了 purchase（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开） |
 | purchase | Cowork 代录 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 purchase（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | purchase | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 purchase 11-23 放开直写（modes = chat + operator，同 Cowork；主会话 11-23）：题卡与代录同一张（同一份写账前置判定，test_cc_guide_documents 直写与代录同卡），确定时写入计划逐张重算判定、直写调 express.guide_documents.confirm 走网页同一个入账函数 submit_chat（付款没定 / 行没定的这一张留下）；离线单测 test_erp_guide_documents，页面流程真点卡从题到结果（本地 Express）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（erp.cc.guide.purchase-composer，修前没卡、没运行）；页面流程 `erp.cc.guide.purchase`、`erp.cc.guide.purchase-composer`、`erp.cc.guide.guessed-composer`；流程 `erp.cc.guide.after-push-choice` |
 | purchase | ERP 直写 · MR.ERP | ✅ | 真机通过 | 同本地 Express 那格的声明（面向 MR.ERP，开关 11-22 打开）：提交后 push.queue 交 mrerp_push.queue，MR.ERP 菜单 / 默认科目在题卡上问（mrerp_menu）。11-24 修：CC 对话放进来的收单原来一律判 express.disconnected（只有 LINE 来源走 MR.ERP 判定），改按账本 + 对话方式判，直写对话走 operator.intake_mrerp_view（离线单测 test_operator_intake）；接 MR.ERP 的公司（编造连接）真页面从题卡（导入菜单，题目原来显示成键 purchase，同日改成单据弹窗的项目名、选项「代码 · 名称」）点到复核、确定、结果卡，提交成 ERP 单去向 MR.ERP（实验栈电脑 / 手机两格）；MR.ERP 专属测试账套上卡上作答后写成 PG691124-620145（同日修 ERP 写 MR.ERP 不带物料商品代码，修前从 MR.ERP 读来的物料导入报商品代码为空）；页面流程 `erp.cc.guide.mrerp-purchase`；真机 `docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测试账套真写` |
 | purchase | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 purchase（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | purchase | ERP 代录 · 本地 | ✅ | 只有服务端 | ERP 声明 purchase 只开 operator（express/cc_guides.py，d7468bc14）；代录对话里真页面从题卡（付款方式）点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-23 实验栈电脑 / 手机两格；收单记录由 run.start(doc_ids) 交进来）；另有接口级的就地改、带复核指纹确定；页面流程 `erp.cc.guide.operator-purchase`、`erp.cc.guide.operator-other-month`；流程 `erp.cc.operator.intake`、`erp.cc.guide.documents-edit`、`erp.cc.guide.reject` |
-| purchase | ERP 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 声明了 purchase（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开；ERP 代录还没接 MR.ERP（operator.target 只回 Express）） |
 | purchase | ERP 代录 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 purchase（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | sales | Cowork 直写 · 本地 | ✅ | 只有服务端 | Cowork 声明 sales（documents 源，chat + operator，三种账本，f96b4029d / d7468bc14）；直写对话里按单据引导真页面从题卡（收入科目、付款方式）点到复核、「立即录入」、结果卡已交出，运行 done、同意来自页面、推向本对话账套（11-23 实验栈电脑 / 手机两格；出题、记答案、确定时的判定都在本次引导的对话里，修好之前卡上不出这两题、推送时被跳过）；页面流程 `cowork.cc.guide.sales`；流程 `cowork.cc.guide.wait-chart`、`cowork.cc.guide.wait-parties` |
 | sales | Cowork 直写 · MR.ERP | ✅ | 真机通过 | 同采购那格（推送目标是 MR.ERP 时判定卡问导入菜单 / 默认值、按账套记一次，11-24 修）。接 MR.ERP 的公司（编造连接）真页面从题卡点到复核、「立即录入」、结果卡（实验栈电脑 / 手机两格）；MR.ERP 专属测试账套上卡上答默认银行科目后写成 SI691124-964561；页面流程 `cowork.cc.guide.mrerp-sales`；真机 `docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测试账套真写` |
 | sales | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 sales（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | sales | Cowork 代录 · 本地 | ✅ | 只有服务端 | Cowork 声明 sales 含 operator；代录开始前卡是按单据引导（ccb6bb0b6）；代录对话里真页面从题卡点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-24 页面流程，电脑 / 手机两格；单据由 run.start(doc_ids) 交进来，实验栈没有识别）；页面流程 `cowork.cc.guide.operator-sales` |
-| sales | Cowork 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_cowork 声明了 sales（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开） |
 | sales | Cowork 代录 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 sales（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | sales | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 sales 11-23 放开直写（modes = chat + operator，同 Cowork；主会话 11-23）：题卡与代录同一张（同一份写账前置判定，test_cc_guide_documents 直写与代录同卡），确定时写入计划逐张重算判定、直写调 express.guide_documents.confirm 走网页同一个入账函数 submit_chat（付款没定 / 行没定的这一张留下）；离线单测 test_erp_guide_documents，页面流程真点卡从题到结果（本地 Express）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（erp.cc.guide.sales-composer，修前没卡、没运行）；页面流程 `erp.cc.guide.sales`、`erp.cc.guide.sales-composer` |
 | sales | ERP 直写 · MR.ERP | ✅ | 真机通过 | 同本地 Express 那格的声明（面向 MR.ERP，开关 11-22 打开）：提交后 push.queue 交 mrerp_push.queue，MR.ERP 菜单 / 默认科目在题卡上问（mrerp_menu）。11-24 修：CC 对话放进来的收单原来一律判 express.disconnected（只有 LINE 来源走 MR.ERP 判定），改按账本 + 对话方式判，直写对话走 operator.intake_mrerp_view（离线单测 test_operator_intake）；接 MR.ERP 的公司（编造连接）真页面从题卡点到复核、确定、结果卡，提交成 ERP 单去向 MR.ERP（实验栈电脑 / 手机两格）；MR.ERP 专属测试账套上卡上答默认银行科目后写成 SE691124-774951；页面流程 `erp.cc.guide.mrerp-sales`；真机 `docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测试账套真写` |
 | sales | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 sales（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | sales | ERP 代录 · 本地 | ✅ | 只有服务端 | ERP 声明 sales 只开 operator（express/cc_guides.py）；代录对话里真页面从题卡点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-23 实验栈电脑 / 手机两格；收单记录由 run.start(doc_ids) 交进来）；另有开始前卡作答提交成销售单的接口级流程；页面流程 `erp.cc.guide.operator-sales`；流程 `erp.cc.operator.intake.sales` |
-| sales | ERP 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 声明了 sales（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开；ERP 代录还没接 MR.ERP（operator.target 只回 Express）） |
 | sales | ERP 代录 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 sales（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | new_master | Cowork 直写 · 本地 | ✗ ⇢桌 P2 | 没做 | pearnly_cowork 没有声明这项业务的引导（chat）；打字也办不了，等 CC 桌面版 |
 | new_master | Cowork 直写 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_cowork 没有声明这项业务的引导（chat）；等 MR.ERP（开着） |
 | new_master | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 没有声明这项业务的引导（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | new_master | Cowork 代录 · 本地 | ✗ ⇢桌 P2 | 没做 | pearnly_cowork 没有声明这项业务的引导（operator）；打字也办不了，等 CC 桌面版 |
-| new_master | Cowork 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_cowork 没有声明这项业务的引导（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开） |
 | new_master | Cowork 代录 · 云端 | ⇢云 | 等云端 | pearnly_cowork 没有声明这项业务的引导（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | new_master | ERP 直写 · 本地 | ✗ ⇢桌 P2 | 没做 | pearnly_erp_portal 没有声明这项业务的引导（chat）；打字也办不了，等 CC 桌面版 |
 | new_master | ERP 直写 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 没有声明这项业务的引导（chat）；等 MR.ERP（开着） |
 | new_master | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 没有声明这项业务的引导（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | new_master | ERP 代录 · 本地 | ✗ ⇢桌 P2 | 没做 | pearnly_erp_portal 没有声明这项业务的引导（operator）；打字也办不了，等 CC 桌面版 |
-| new_master | ERP 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 没有声明这项业务的引导（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开；ERP 代录还没接 MR.ERP（operator.target 只回 Express）） |
 | new_master | ERP 代录 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 没有声明这项业务的引导（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | collection | ERP 直写 · 本地 | ✅ | 真模型通过 | ERP 声明 collection（form 源，复核 + 确定 + 结果，df314c0bc）；真页面点「收款」→ 卡上选客户、发票、现金 → 复核 →「写入」→ 结果（58c36f1b0 起，电脑 + 手机宽度）；打字说收款只开卡（1e85d12d6）真模型 6 段通过；卡片这条路还没有真机记录（11-15 / 11-16 的真机是旧打字工具）；页面流程 `erp.cc.guide.collection`、`erp.cc.guide.collection.offset`；流程 `erp.cc.typed-collection`、`erp.cc.guide.stop`、`erp.cc.guide.reopen`；真模型 `docs/work/2026-11-19-cc-typed-collection-opens-card.md::11-20 修后真模型`；验收场景（登记未跑）`acc.erp.cc.collection`、`acc.erp.cc.collection.nbsp`、`acc.erp.collection.three`、`acc.erp.collection.busy`、`acc.erp.collection.offline`、`acc.erp.collection.nbsp`、`acc.erp.denied` |
 | collection | ERP 直写 · MR.ERP | ◐ P1 | 真机通过 | MR.ERP 账本开关 11-22 用户定打开；collection 声明含 MR.ERP 账本，方式题回 max_rows=1、折扣 free（9efd90263）；11-22 本机实验栈 + MR.ERP 专属测试账套按卡片的服务端一组函数走到写成两张（没用浏览器点卡），所以只算半；真机 `真机记录:erp.cc.tool.erp_collection_guide` |
@@ -626,13 +620,11 @@ desktop_version: 1.12.21
 | resolve | Cowork 直写 · MR.ERP | ◐ P2 | 只有服务端 | 同本地 Express 那格的声明（面向 MR.ERP）；Cowork 的 MR.ERP 推送在线；没有 MR.ERP 公司上的流程 |
 | resolve | Cowork 直写 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 pending（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | resolve | Cowork 代录 · 本地 | ✅ | 只有服务端 | pending 声明 11-24 加 operator：代录对话里待处理清单只列对话月份（按发票日期）的单，同代录交单的清单；真页面同一条删除走到结果卡（11-24 本机实验栈电脑 / 手机两格）；页面流程 `cowork.cc.guide.pending-operator` |
-| resolve | Cowork 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_cowork 声明了 pending（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开） |
 | resolve | Cowork 代录 · 云端 | ⇢云 | 等云端 | pearnly_cowork 声明了 pending（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | resolve | ERP 直写 · 本地 | ✅ | 只有服务端 | ERP 声明 pending（form 源，express/cc_guide_pending.py，4509b017c 11-23 带进来）：选本对话公司待处理清单里的一张采购 / 销售单（侧栏「待处理」同一个 express.pending.pending）→ 确定后 run.start 交给直写的采购 / 销售按单据引导，判定卡与复核卡在那里（复核行只读，改票面回单据页，主会话 11-23）；结果步骤 = 共用 guide.form_result（11-28 C2，名字是交出那张的「单号 · 对方」）；离线单测 test_erp_pending_guide，页面流程真点卡从题到结果（本地 Express）；页面流程 `erp.cc.guide.pending` |
 | resolve | ERP 直写 · MR.ERP | ◐ P2 | 只有服务端 | 同本地 Express 那格的声明（面向 MR.ERP，开关 11-22 打开）；待处理引导本身没有 MR.ERP 公司上的流程。11-28 用户批准 MR.ERP 结果不明的「核对」出口（单据弹窗、收款页、CC erp_resolve_push_result / erp_collection_resolve_result，同 Cowork 核对口径：已入账记单号、没有入账回到可再推），页面流程 erp.mrerp.unknown-check / .collection、erp.cc.mrerp-unknown-check |
 | resolve | ERP 直写 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 声明了 pending（chat）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | resolve | ERP 代录 · 本地 | ○ P2 | 没做 | pearnly_erp_portal 没有声明 pending（operator）；打字路径能办，没有引导卡 |
-| resolve | ERP 代录 · MR.ERP | ⇢MR | 等 MR.ERP | pearnly_erp_portal 没有声明 pending（operator）；等 MR.ERP（12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开；ERP 代录还没接 MR.ERP（operator.target 只回 Express）） |
 | resolve | ERP 代录 · 云端 | ⇢云 | 等云端 | pearnly_erp_portal 没有声明 pending（operator）；等云端（11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支） |
 | folder_task | Cowork 直写 · 本地 | ✅ | 只有服务端 | Cowork 声明 folder_task（form 源，一个入口先选操作：新建、修改、开 / 关、提醒、立即运行（允许卡写明会识别扣费）、删除；表单各步照任务表单（电脑、根目录、文件夹、去向……），都转调 CC 现有的文件夹任务工具；cc-guided-folder-task 92053429d）；结果步骤 = 共用 guide.form_result（11-25 C1，名字是任务名，删除写条数）；真页面删除 → 选任务 → 复核 → 允许 → 结果卡成功「已删除 1 条」、任务表里真没了（电脑 / 手机）；离线单测 test_cowork_folder_task_guide；「立即运行」实验栈只能验到已排上；页面流程 `cowork.cc.guide.folder-task` |
 | folder_task | Cowork 直写 · MR.ERP | ◐ P4 | 只有服务端 | 同本地 Express 那格的声明（面向 MR.ERP：MR.ERP 账套问现购 / 赊购、不问默认处理，单测 test_mrerp_book_asks_cash_or_credit_and_no_default_handling）；没有 MR.ERP 公司上的流程 |

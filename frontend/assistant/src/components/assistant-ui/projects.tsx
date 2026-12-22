@@ -56,8 +56,10 @@ import {
   setDraft,
   setError,
   projectTell,
+  useHiddenCompanies,
   useProjects,
 } from "@/lib/managed-agents/projects";
+import { useListMode } from "@/lib/managed-agents/list-mode";
 import { useModePlace, useView } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { shownError } from "@/lib/frappe";
@@ -134,8 +136,10 @@ export const ProjectHeader = memo(function ProjectHeader({
   const { open: menuOpen, setOpen: setMenuOpen, modal: menuModal, press } = useLongPressMenu();
   const { isMobile } = useSidebar();
   const chats = useGroupActivity(sessions);
-  const waiting = usePendingCounts((s) => placeholderMonths(s.months, project.id).length > 0);
   // 收起时名字后的点：组里有在跑、没看过的对话按它们；只有待处理的占位行时是提醒点（同占位行行尾的点）
+  // 代录模式：两种模式的侧栏列同一批对话（11-07），MR.ERP 公司的组照列、对话照看，只是不给「＋」、没有占位行（12-22 代录不含 MR.ERP）
+  const noNew = !!useHiddenCompanies()[project.id];
+  const waiting = usePendingCounts((s) => !noNew && placeholderMonths(s.months, project.id).length > 0);
   const activity: Activity | undefined = chats ?? (waiting ? "notice" : undefined);
   const newChatIn = useNewChatIn();
   // 「新建」给一个稳定的回调：组头随拖动重画时它不跟着重画（GroupNew 是 memo）
@@ -167,7 +171,7 @@ export const ProjectHeader = memo(function ProjectHeader({
       <GroupSortMenu open={menuOpen} modal={menuModal} onOpenChange={setMenuOpen} alignHead={isMobile} onCloseAutoFocus={rename.onCloseAutoFocus}>
         <CompanyMenuItems company={project.id} onRename={rename.request} separator />
       </GroupSortMenu>
-      <GroupNew onClick={onNew} />
+      {!noNew && <GroupNew onClick={onNew} />}
     </CompanyHeaderView>
     </>
   );
@@ -180,11 +184,13 @@ export function placeholderMonths(months: readonly PendingMonth[] | null, compan
 }
 
 /** 侧栏要列的占位行（所有还没有对话的「公司 · 月份」）与侧栏里还没有组的公司（占位行要一个组放：编号 → 公司名）。
- *  侧栏三处 11-07：占位行同对话行一样归组（lib/managed-agents/sidebar-groups.ts），直写、代录同一份。 */
+ *  侧栏三处 11-07：占位行同对话行一样归组（lib/managed-agents/sidebar-groups.ts），直写、代录同一份（代录不含 MR.ERP 公司的）。 */
 export function usePlaceholders(): { rows: PendingMonth[]; extra: ProjectRow[] } {
   const months = usePendingCounts((s) => s.months);
   const listed = useProjects((s) => s.projects);
-  const rows = useMemo(() => (months ?? []).filter((row) => !row.conversation), [months]);
+  const operator = useListMode((s) => s.mode === "operator");
+  // 代录模式不出不能代录的公司的（账本是 MR.ERP，12-22）
+  const rows = useMemo(() => (months ?? []).filter((row) => !row.conversation && !(operator && row.operator === false)), [months, operator]);
   const missing = useMemo(
     () => [...new Set(rows.map((row) => row.company).filter((id) => id && !listed.some((p) => p.id === id)))],
     [rows, listed],

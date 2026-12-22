@@ -76,7 +76,15 @@ def businesses(session_id=None, project=None):
         labels[guide["id"]] = "" if found == guide["label_key"] else found
     # session_id（页面带上本对话）：按这段对话的账本种类过滤（`registry.ledger_of`，产品判）：不在声明 ledgers 里的业务不出现；
     # 新建页没有对话号，带首页选的公司（project）同样按它的账本过滤（12-02）
-    return {**guided.offered_for(str(session_id or ""), str(project or "")),
+    # no_operator：新建页选的这家公司不能代录（账本是 MR.ERP，12-22）：页面切到代录时不带着它（`products.unavailable`）
+    refused = {}
+    if project and not session_id:
+        from pearnly_core.assistant import projects
+        from pearnly_core.express_operator import products
+
+        if projects.allowed(str(project), frappe.session.user) and products.unavailable(str(project), frappe.session.user):
+            refused = {"no_operator": True}
+    return {**guided.offered_for(str(session_id or ""), str(project or "")), **refused,
             "forms": [guide["id"] for guide in declared if guide.get("source") == declaration.FORM],
             "labels": labels, "icons": {guide["id"]: guide["icon"] for guide in declared},
             "order": {guide["id"]: guide["order"] for guide in declared}}

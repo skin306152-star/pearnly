@@ -99,6 +99,11 @@ def _view(refs, user) -> dict:
         return {}
 
 
+def no_operator(refs, user) -> set:
+    """这几项里不能代录的（产品的 `view` 给 ``operator: False``：账本是 MR.ERP 的公司，12-22）；页面在代录模式里选不到它们。"""
+    return {ref for ref, view in _view(sorted({ref for ref in refs if ref}), user).items() if view.get("operator") is False}
+
+
 def shown(ref, user) -> dict | None:
     """这一项给人看的名字 ``{title, subtitle}``（产品的 `view`）；不认、本人不能用回 None。"""
     return _view([ref], user).get(ref) if ref else None
@@ -158,7 +163,8 @@ def listing() -> dict:
         if not view:
             continue
         rows.append({"id": ref, "title": str(view.get("title") or ""), "subtitle": str(view.get("subtitle") or ""),
-                     "last_active": stat["last_active"], "count": stat["count"]})
+                     "last_active": stat["last_active"], "count": stat["count"],
+                     **({"operator": False} if view.get("operator") is False else {})})
     rows.sort(key=lambda row: row["last_active"], reverse=True)
     out["projects"] = rows
     return out

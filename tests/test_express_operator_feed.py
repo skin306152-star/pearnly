@@ -212,6 +212,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     products = types.ModuleType("pearnly_core.express_operator.products")
     products.allowed = lambda user, company: company in state["allowed"]
     products.enabled = lambda: True
+    products.unavailable = products.unavailable_text = lambda company, user: ""  # 账本都能代录（12-22 MR.ERP 才不能）
     products.pending_documents = lambda: set()
 
     def status(company, ids):

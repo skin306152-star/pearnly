@@ -18,9 +18,9 @@
 # 账本线开没开：一组写 "open"、"closed:<为什么>"，或一串 "路径:常量名"（全为 True 才算开）。线关着的格只能标 wait 或 out。
 [line.mrerp]
 cowork_direct = "open"
-cowork_operator = "closed:12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开"
+cowork_operator = "closed:12-22 用户定代录不做 MR.ERP（express_operator.contracts.MRERP_OPERATOR_ENABLED 关着）：代录模式里选公司的地方不出 MR.ERP，声明在代录里不含它（declaration.OPERATOR_LEDGERS），服务端拒"
 erp_direct = ["apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/__init__.py:MRERP_LEDGER_ENABLED"]
-erp_operator = "closed:12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开；ERP 代录还没接 MR.ERP（operator.target 只回 Express）"
+erp_operator = "closed:12-22 用户定代录不做 MR.ERP（express_operator.contracts.MRERP_OPERATOR_ENABLED 关着）：代录模式里选公司的地方不出 MR.ERP，声明在代录里不含它（declaration.OPERATOR_LEDGERS），服务端拒"
 
 [line.cloud]
 cowork_direct = "closed:11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支"
@@ -30,7 +30,8 @@ erp_operator = "closed:11-24 真机首测端到端没通：云端那份 CC 没�
 
 # 引导相关、但不对应某一格的流程 / 真机记录 / 验收场景（写为什么）
 [unlinked.flows]
-"cowork.cc.guide.operator-mrerp" = "验的是代录 × MR.ERP 的入口按电脑能力出不出、拒绝时说的原因（12-22），不从题走到结果；那一格仍是 wait:mrerp"
+"cc.operator-no-mrerp" = "验的是代录里选不到 MR.ERP 的公司、带着它切到代录会清掉、直接调接口被拒并说原因（12-22 用户定代录不做 MR.ERP），不从题走到结果"
+"cowork.cc.operator-no-mrerp" = "同 cc.operator-no-mrerp（Cowork）：另核早先挂着 MR.ERP 公司的代录对话不出业务、不收文件不交单，排着队的由上线迁移收尾"
 "cc.attach-delete" = "验的是对话页添加文件、删除对话；没选业务带文件时开出的引导卡只核对开出、不交模型、随对话删除，不走哪项业务从题到结果"
 "cowork.cc.attach-delete" = "同 cc.attach-delete（Cowork）：验添加文件与删除对话，引导卡只核对开出、不交模型、随对话删除"
 "cc.operator.upload-on-send" = "验的是代录会话选中就上传、发出后才识别（不识别不扣费、移除不识别、失败卡）；12-19 起兼核代录交票开引导卡时旧开始卡让位（同一时刻一张等答的卡），不走哪项业务从题到结果"
@@ -47,9 +48,9 @@ id = "purchase"
 name = "采购：赊购、现购；货品 / 费用 / 服务；无税卖家；带折扣"
 guide = "purchase"
 cowork_direct = ["done", "done", "wait:cloud"]
-cowork_operator = ["done", "wait:mrerp", "wait:cloud"]
+cowork_operator = ["done", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 erp_direct = ["done", "done", "wait:cloud"]
-erp_operator = ["done", "wait:mrerp", "wait:cloud"]
+erp_operator = ["done", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 
 [[row.link]]
 cell = "cowork_direct.express_local"
@@ -93,9 +94,9 @@ id = "sales"
 name = "销售：赊销、现销；同上各类票"
 guide = "sales"
 cowork_direct = ["done", "done", "wait:cloud"]
-cowork_operator = ["done", "wait:mrerp", "wait:cloud"]
+cowork_operator = ["done", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 erp_direct = ["done", "done", "wait:cloud"]
-erp_operator = ["done", "wait:mrerp", "wait:cloud"]
+erp_operator = ["done", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 
 [[row.link]]
 cell = "cowork_direct.express_local"
@@ -135,9 +136,9 @@ device = ["docs/work/2026-11-24-cc-guide-mrerp-direct.md::11-24 MR.ERP 专属测
 id = "new_master"
 name = "随单新建对方 / 物料（采购销售里的两道题）"
 cowork_direct = ["no:p2:desktop", "wait:mrerp", "wait:cloud"]
-cowork_operator = ["no:p2:desktop", "wait:mrerp", "wait:cloud"]
+cowork_operator = ["no:p2:desktop", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 erp_direct = ["no:p2:desktop", "wait:mrerp", "wait:cloud"]
-erp_operator = ["no:p2:desktop", "wait:mrerp", "wait:cloud"]
+erp_operator = ["no:p2:desktop", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 
 [[row]]
 id = "collection"
@@ -272,9 +273,9 @@ id = "resolve"
 name = "结果不明核对、待处理"
 guide = "pending"
 cowork_direct = ["done", "half:p2", "wait:cloud"]
-cowork_operator = ["done", "wait:mrerp", "wait:cloud"]
+cowork_operator = ["done", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 erp_direct = ["done", "half:p2", "wait:cloud"]
-erp_operator = ["todo:p2", "wait:mrerp", "wait:cloud"]
+erp_operator = ["todo:p2", "out:12-22 用户定代录不做 MR.ERP", "wait:cloud"]
 
 [[row.link]]
 cell = "cowork_direct.express_local"

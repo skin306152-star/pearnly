@@ -1433,6 +1433,31 @@ def withdraw_several(connection, account_key, config) -> int:
     return count
 
 
+def withdraw_operator_target(target) -> list:
+    """上线迁移（12-22 用户定不做 MR.ERP 代录）：代录到 ``target``、还没有电脑领走的推送记录一律撤回（同人撤回 :func:`withdraw_pending`：
+    转 ``cancelled``、票回到「没推」，之后可以直写推送）。没有电脑会来领，留着只会一直「等待电脑」。领走了的（``leased``）与结果不明的
+    不动，照旧由回执收尾。回撤回的那几张票。"""
+    from pearnly_core.express_operator import contracts as operator_contracts
+
+    withdrawn = []
+    for found in frappe.db.sql(f"""SELECT name, payload_json FROM `tab{RECORD}` WHERE status IN ('prepared', 'pending')
+            AND COALESCE(result_unknown, 0)=0 AND payload_json LIKE %s""", ('%"operator"%',), as_dict=True):
+        try:
+            payload = json.loads(found.payload_json or "{}")
+        except ValueError:
+            continue
+        if not operator_contracts.is_operator(payload) or operator_contracts.target_of(payload) != target:
+            continue
+        row = _current(RECORD, found.name)  # loop-query: 只有上线时排着的那几条，逐条加锁改
+        if row.status not in ('prepared', 'pending') or row.result_unknown:
+            continue
+        row.status, row.reason, row.completed_at = 'cancelled', WITHDRAWN, now_utc()
+        _save_record(row, row.completed_at)  # loop-query: 同上
+        push_state.withdrawn(row)  # loop-query: 同上
+        withdrawn.append(row.history)
+    return withdrawn
+
+
 def open_account_keys(connection):
     """被未了结推送记录（不是成功、也不是作废）引用的账套键：连接域的账套资料不淘汰它们（ADR-021，方案 2.2）。只读。"""
     rows = frappe.db.sql("""SELECT DISTINCT account_key FROM `tabCowork Push Record`

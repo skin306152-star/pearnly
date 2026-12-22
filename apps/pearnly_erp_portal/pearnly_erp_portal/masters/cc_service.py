@@ -19,6 +19,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.assistant import projects
+from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import cc_context, company_notes
 from pearnly_erp_portal.masters import company as companies
@@ -477,9 +478,21 @@ def _adapter(row) -> str:
     return "erp"
 
 
-def choices(search=None, adapter=None, start=0, limit=PAGE_MAX) -> dict:
+def operable(row) -> bool:
+    """这家公司能不能代录（账本是 MR.ERP 的不能，12-22）。"""
+    return operator_contracts.operable(_adapter(row))
+
+
+def ledger_kind(company) -> str:
+    """这家公司接的账本（同 :func:`_adapter`）；没有这家回空串。"""
+    row = frappe.db.get_value(COMPANY, company, ["express_enabled", "mrerp_connection"], as_dict=True) if company else None
+    return _adapter(row) if row else ""
+
+
+def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> dict:
     """对话里选公司的弹窗（形状同 Cowork `companies.service.choices`）：本人可见的公司与目录里还没建的账套合成一张表，服务端
-    分页。没建的只给能建公司的人（`can_build`）；``adapters`` 是不按标签筛时有哪几种。顺序：我有对话的按最近活动在前，其余按名称。"""
+    分页。没建的只给能建公司的人（`can_build`）；``adapters`` 是不按标签筛时有哪几种。顺序：我有对话的按最近活动在前，其余按名称。
+    ``mode="operator"``：代录模式打开的，不出不能代录的账本（MR.ERP，`express_operator.contracts.operable`，12-22）。"""
     user = require_read()
     try:
         start, limit = max(0, int(start or 0)), max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
@@ -499,6 +512,8 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX) -> dict:
              "account_set_key": row.mrerp_account_set or "", "company": row.name} for row in built]
     if can_build(user):
         rows += [item for item in _catalog() if item["state"] == NEW and item["company"] is None]
+    if mode == "operator":
+        rows = [row for row in rows if operator_contracts.operable(row["adapter"])]
     adapters = sorted({row["adapter"] for row in rows})
     rows = [row for row in rows if (not wanted or row["adapter"] == wanted)
             and (not needle or needle in " ".join([row["title"], row["tax_id"], *row["years"]]).casefold())]

@@ -15,9 +15,9 @@ def companies(search=None, start=0, limit=service.PAGE_MAX):
 
 
 @frappe.whitelist(methods=["GET"])
-def choices(search=None, adapter=None, start=0, limit=service.PAGE_MAX):
+def choices(search=None, adapter=None, start=0, limit=service.PAGE_MAX, mode=None):
     """对话里选公司的弹窗：已建的与目录里还没建的合成一张表（`service.choices`）。"""
-    return service.choices(search, adapter, start, limit)
+    return service.choices(search, adapter, start, limit, mode)
 
 
 @frappe.whitelist(methods=["POST"])

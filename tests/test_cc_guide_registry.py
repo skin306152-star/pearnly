@@ -256,14 +256,17 @@ class RegistryTests(unittest.TestCase):
             self.assertNotIn(("", "CO-OTHER"), seen)
             self.assertEqual(chat("S1", "CO-MR"), ["collection", "purchase"])  # 有对话号：只看对话
             self.assertEqual(seen[-1], ("S1", None))
-            # 12-22：代录按电脑实际能力出：这家公司的账本没有电脑会录就不出，能力一报上来自己就开；直写不受影响
-            self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["purchase"], "operator": ["purchase"]})
-            UNAVAILABLE["CO-MR"] = "operator_mrerp"
-            self.addCleanup(UNAVAILABLE.clear)
+            # 12-22 用户定：代录不含 MR.ERP；直写不受影响。没选公司时照出（点了先选公司，名单里没有 MR.ERP）
             self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["purchase"], "operator": []})
             self.assertEqual(guided.offered_for("", "CO-EXP")["operator"], ["purchase"])
-            UNAVAILABLE.clear()
+            self.assertEqual(guided.offered_for("", "")["operator"], ["purchase"])
+            # 产品没声明账本判定（Cowork）：靠产品的 unavailable 拦
+            HOOKS.pop(registry.LEDGER_HOOK)
             self.assertEqual(guided.offered_for("", "CO-MR")["operator"], ["purchase"])
+            UNAVAILABLE["CO-MR"] = "operator_mrerp"
+            self.addCleanup(UNAVAILABLE.clear)
+            self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["collection", "purchase"], "operator": []})
+            HOOKS[registry.LEDGER_HOOK] = ["app.ledger"]
         # 权限与新建页、对话内同一处（声明的 allowed，按账号判）：没勾这项功能的人选了 Express 公司也看不到，勾了才看得到
         ATTRS["app.may_collect"] = lambda user: user == "boss@example.com"
         self.declare(changed(express_only, allowed="app.may_collect"), changed(DOCS, ledgers=["express_local", "express_cloud", "mrerp"]))

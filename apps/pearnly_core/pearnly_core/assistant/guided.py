@@ -60,13 +60,14 @@ def offered_for(session_id: str, project: str = "") -> dict:
         # 新建页（还没有对话）没选公司：产品声明了账本判定的，同样只出不挑账本的业务（选好公司页面带上重取）
         company = ""
         ledger = registry.NO_COMPANY if frappe.get_hooks(registry.LEDGER_HOOK) else None
-    fits = {guide["id"] for guide in registry.declared()
-            if registry.fits_ledger(guide, ledger) and registry.fits_company(guide, company)}
-    refused = {guide["id"] for guide in registry.declared()  # 代录：这家公司的账本此刻没有电脑承接的不出（12-22 MR.ERP）
-               if guide["id"] in fits and guide["id"] in found.get("operator", ())
-               and registry.operator_refusal(guide, "operator", company)}
-    return {mode: [business for business in values if business in fits and not (mode == "operator" and business in refused)]
-            for mode, values in found.items()}
+    declared = {guide["id"]: guide for guide in registry.declared()}
+
+    def fits(business: str, mode: str) -> bool:
+        guide = declared.get(business)
+        return bool(guide and registry.fits_ledger(guide, ledger, mode) and registry.fits_company(guide, company)
+                    and not registry.operator_refusal(guide, mode, company))  # 代录不出账本是 MR.ERP 的（12-22）
+
+    return {mode: [business for business in values if fits(business, mode)] for mode, values in found.items()}
 
 
 def business_of(session_id: str) -> str:

@@ -102,11 +102,6 @@ def waiting_on(connection, user) -> list:
         return []
 
 
-def operating_computers(workspace, target, user) -> list:
-    """``user`` 的电脑里会代录到 ``target``（Express 以外的账本，ADR-026）的，最近报到的在前（`companion.pool.operating`）。"""
-    return pool.operating(workspace, target, user)
-
-
 def owner_state(connection, user) -> dict:
     """``user`` 自己的电脑在这条连接上此刻怎样（`companion.pool.state` 按人：``online`` / ``computers`` / ``writers_known``）；
     代录任务按任务主人问（11-16 H 组：没有电脑时说清为什么）。读不出回空 dict。"""

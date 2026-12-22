@@ -15,6 +15,7 @@
 """
 import frappe
 
+from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_cowork.access import scope
 from pearnly_cowork.companies import identity
 from pearnly_cowork.companies.access import COMPANY
@@ -60,9 +61,11 @@ def view(refs, user) -> dict:
     names = [ref for ref in dict.fromkeys(refs or ()) if isinstance(ref, str) and ref][:500]
     if not names or not scope.allowed("intake", user):
         return {}
-    rows = frappe.get_all(COMPANY, filters={"name": ["in", names]}, fields=["name", "title", "tax_id"],
+    rows = frappe.get_all(COMPANY, filters={"name": ["in", names]}, fields=["name", "title", "tax_id", "adapter"],
                           limit_page_length=0)
-    return {row.name: {"title": row.title or "", "subtitle": row.tax_id or ""} for row in rows}
+    # operator: False = 不能代录（账本是 MR.ERP）：代录模式里选不到它（12-22）；能代录的不带
+    return {row.name: {"title": row.title or "", "subtitle": row.tax_id or "",
+                       **({} if operator_contracts.operable(row.adapter) else {"operator": False})} for row in rows}
 
 
 def ledger_id(connection, key) -> str:

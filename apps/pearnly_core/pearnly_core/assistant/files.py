@@ -316,7 +316,7 @@ def taken(file_id) -> str:
 
 
 def operator_refused() -> str:
-    """当前工具调用在代录会话里、这家公司的账本代录此刻承接不了：给用户看的原因（`express_operator.products.unavailable_text`）；
+    """当前工具调用在代录会话里、这家公司的账本不能代录：给用户看的原因（`express_operator.products.unavailable_text`）；
     别处回空串。产品的「识别附件」工具据此不交识别、不扣费（上传那一步已拒收，:func:`taken` 会回空，12-22）。"""
     context = getattr(frappe.local, "pearnly_assistant", None) or {}
     row = sessions.owned(context.get("session_id"), allow_archived=True)
