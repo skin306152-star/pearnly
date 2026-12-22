@@ -59,6 +59,7 @@ basis = "Cowork 声明 purchase（documents 源，chat + operator，三种账本
 page_flows = ["cowork.cc.guide.purchase", "cowork.cc.guide.purchase-composer", "cowork.cc.guide.review-lines"]
 flows = ["cowork.cc.guide", "cowork.cc.guide.held-reask", "cowork.cc.guide.reject",  # held-reask 12-03：「待选择」的票点一下重新出题；reject 12-03：复核卡拒绝 = 这次不入账、撤回回到复核
          "cowork.cc.guide.wait-parties-purchase",  # 12-15：采购版——读回两个同税号供应商档后出「供应商编号」题
+         "cowork.cc.guide.item-then-account",  # 12-22：物料题答「记费用」才出费用科目题
          "cowork.cc.guide.direction-peek"]  # 12-18 车 2：判不出方向的票先问方向，点了同一张卡里补出依赖题、改选重算、不提交
 
 [[row.link]]

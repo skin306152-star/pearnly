@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cowork_intake_submit_pick_account import COMPUTER  # noqa: E402
 from cowork_operator_lib import BASE, CLEANUP, LABEL, SELLER_TAX, TAX  # noqa: E402
 from desk_list import ACTION  # noqa: E402
 from erp_lib import JS, js_value  # noqa: E402
@@ -34,9 +35,14 @@ def _mine(snippet: str) -> str:
     return (snippet.replace(LABEL, MY_LABEL).replace("FLOWOP", "FLOWEI").replace("flowop", "flowei").replace(TAX, MY_TAX))
 
 
+# 登记过的一台电脑报过这份账套（科目表算读到过，不停在「CC 桌面版不在线」）：同 `cowork_intake_submit_pick_account`
+_COMPUTER = COMPUTER.split("# 这份账套的部门主档")[0].replace("FLOWPA", "FLOWEI").replace("FLOWPB", "FLOWEJ").replace(
+    "f10f0069-000000pa", "f10f0069-000000ea").replace("f10f0069-000000pb", "f10f0069-000000eb").replace("0994000777039", MY_TAX)
+
+
 def prepare(lab, manifest):
     tag = uuid.uuid4().hex[:6].upper()
-    out = lab.python(manifest["site"], _mine(CLEANUP + BASE) + f"""
+    out = lab.python(manifest["site"], _mine(CLEANUP + BASE) + _COMPUTER + f"""
 row = frappe.get_doc("Cowork ERP Connection", conn["name"])
 pool.put_facts(row, "flowei", {{"reported_customers": [], "reported_suppliers": [], "reported_products": {PRODUCTS!r},
                                 "reported_accounts": {ACCOUNTS!r}, "catalog_fingerprint": {FINGERPRINT!r}}},
