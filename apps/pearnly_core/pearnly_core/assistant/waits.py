@@ -258,8 +258,9 @@ def sweep() -> None:
     for name in _parked("", ()):
         try:
             until = frappe.db.get_value(TOOL_RUN, name, "wait_until")
-            if not _settle(name) and until and until <= now and not _renew(name):
-                _settle(name, final=DEADLINE)
+            settled = _settle(name)
+            if not settled and until and until <= now and not _renew(name):  # loop-query: 只有到点的几条，一轮最多 SWEEP_ROWS 条
+                _settle(name, final=DEADLINE)  # loop-query: 同上，核对不出的才走到这里
         except Exception:
             frappe.db.rollback()
             frappe.log_error(title="Assistant wait sweep failed")
