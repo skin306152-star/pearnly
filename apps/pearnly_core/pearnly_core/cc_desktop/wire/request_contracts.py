@@ -10,7 +10,7 @@ ERP 前台的主档镜像与准备写账载荷的账套资料）。纯规则，�
 与推送队列（lease / ack）完全分开：自己一张表（Cowork Companion Request）、两条机器方法（``request_api``，登记在
 ``http_auth.REQUEST_METHODS``），小助手另起一条轮询线程领取；读得再慢也不挡推送、不碰推送的围栏、写者锁与看门狗。
 状态：requested（等电脑来领）→ leased（电脑在做，带一次性的 handle）→ done / failed；没人来领或做到一半超时算
-expired。结果字节分块交回（每块 ``CHUNK_BYTES``，base64 后仍在 Frappe 默认 25MB 请求上限之内，更在租户站点 nginx 41m 之内），
+expired。结果字节分块交回（每块 ``CHUNK_BYTES``，base64 后仍在 Frappe 默认 25MB 请求上限之内，更在租户站点 nginx 45m 之内），
 存在站点私有目录，取走即删。时间一律存 UTC。
 
 加一种请求（kind）：
