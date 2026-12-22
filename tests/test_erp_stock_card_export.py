@@ -17,6 +17,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 import importlib.util
+from io import BytesIO
 import re
 from pathlib import Path
 import sys
@@ -410,6 +411,68 @@ class Export(unittest.TestCase):
             if row["kind"] == "line":
                 self.assertIsNotNone(values[2])
                 self.assertEqual([values[i] for i in (3, 4, 6, 7, 9, 10, 12, 13)], [None] * 8)
+
+    def with_fonts(self):
+        """`_html` 要的打印字体用替身（真的要读站点里的字体文件）。"""
+        printing = ModuleType("pearnly_erp_portal.printing")
+        printing.context = SimpleNamespace(fonts_css=lambda: "", FONT_FAMILY="PearnlyPrint")
+        return patch.dict(sys.modules, {"pearnly_erp_portal.printing": printing, "pearnly_erp_portal.printing.context": printing.context})
+
+    # ── PDF 分页（用户 12-22 看样张：合计行不能单独落到下一页）──
+    def test_heads_stay_with_the_next_line_and_totals_with_the_line_above(self):
+        def grouped(report, **kwargs):
+            return [[row["kind"] for row in group] for group in self.export._together(self.layout(report, **kwargs)["body"])]
+        self.assertEqual(grouped("summary_by_warehouse"), [
+            ["store", "line"], ["line", "store-total", "gap"], ["store", "line"], ["line", "store-total", "gap", "grand"]])
+        self.assertEqual(grouped("by_warehouse", product_from="P1", product_to="P1", warehouse_to="W1"), [
+            ["store", "product", "carried", "line"], ["line"], ["line", "subtotal", "note", "store-total", "note", "gap", "grand", "note"]])
+        for report in self.export.REPORTS:
+            body = self.layout(report)["body"]
+            self.assertEqual([row for group in self.export._together(body) for row in group], body)   # 一行不多不少、顺序不变
+        with self.with_fonts():
+            html = self.export._html(self.layout("summary_by_warehouse"))
+        self.assertEqual(html.count('<tr class="keep">'), 4)
+
+    def test_a_large_report_is_laid_out_in_pieces_without_losing_a_line(self):
+        groups = [[{"kind": "store"}, {"kind": "line"}], *[[{"kind": "line"}]] * 700, [{"kind": "line"}, {"kind": "store-total"}],
+                  [{"kind": "store"}, {"kind": "line"}], *[[{"kind": "line"}]] * 2500]
+        pieces = self.export._pieces(groups)
+        self.assertEqual([group for piece in pieces for group in piece], groups)
+        self.assertTrue(all(sum(map(len, piece)) <= self.export.PDF_ROWS for piece in pieces))
+        self.assertEqual(pieces[1][0][0]["kind"], "store")   # 过了半段，正好在换仓的地方切
+        self.assertEqual(len(self.export._pieces(groups[:300])), 1)   # 小报表不切，照旧一次出完
+        self.assertEqual(self.export._pieces([]), [[]])
+
+    def test_the_pieces_are_joined_and_numbered_through(self):
+        try:
+            from pypdf import PdfReader, PdfWriter
+        except ImportError:
+            self.skipTest("pypdf not installed (runs in the candidate checks on the production image)")
+        asked = []
+
+        def get_pdf(html, options=None, output=None):
+            asked.append(options)
+            pages = PdfWriter()
+            for _page in range(2):
+                pages.add_blank_page(842, 595)
+            if output is None:
+                return b"%PDF one"
+            stored = BytesIO()
+            pages.write(stored)
+            output.append_pages_from_reader(PdfReader(stored))
+            return output
+        module = ModuleType("frappe.utils.pdf")
+        module.get_pdf = get_pdf
+        with self.with_fonts(), patch.dict(sys.modules, {"frappe.utils.pdf": module}), patch.object(self.export, "PDF_ROWS", 4):
+            layout = self.layout("summary_by_warehouse")
+            content = self.export._pdf(layout)
+        self.assertEqual(len(asked), 4)   # 四组 2、3、2、4 行，每段最多 4 行
+        self.assertTrue(all("header-right" not in options for options in asked))   # 页码拼好后统一补
+        pages = PdfReader(BytesIO(content)).pages
+        self.assertEqual([page.extract_text().strip() for page in pages], [f"{n}/8" for n in range(1, 9)])
+        with self.with_fonts(), patch.dict(sys.modules, {"frappe.utils.pdf": module}):
+            self.assertEqual(self.export._pdf(self.layout("summary")), b"%PDF one")
+        self.assertEqual(asked[-1]["header-right"], "[page]/[topage]")   # 小报表仍用生成器自己的页码
 
     def test_the_page_the_card_and_the_tool_offer_the_same_reports_in_the_same_order(self):
         order = list(self.export.REPORTS)
