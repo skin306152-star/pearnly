@@ -43,6 +43,14 @@ def usable_group(acct: Path):
     return None
 
 
+def new_item_unit(acct: Path) -> str:
+    """随单新建的库存品票面没有可用单位时，现场由人选一次（12-22 起 CC 不再猜、不选就停在 ``UNIT_CHOICE``）。回归里替人选账套单位表的
+    第一个；单位表是空的回空串（那本就该停）。新旧两写拿到同一个单位。"""
+    from companion import unit_code
+
+    return next(iter(unit_code.legal_codes(acct)), "")
+
+
 def plan(acct: Path):
     got, why = _S.basics(acct)
     if got is None:
@@ -52,8 +60,9 @@ def plan(acct: Path):
     group = usable_group(acct)
     if group is None:
         return None, "no stock account group passes the inventory check (the server would ask the accountant)"
-    items = [_S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 2, "40.00", "stock_sale", acccod=group),
-             _S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 1, "20.00", "stock_sale", acccod=group), service]
+    unit = new_item_unit(acct)
+    items = [_S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 2, "40.00", "stock_sale", acccod=group, unit=unit),
+             _S.line("น้ำแข็งทดสอบ W2 ใหม่", "", 1, "20.00", "stock_sale", acccod=group, unit=unit), service]
     customer = {"code": "", "name": "ร้านทดสอบ W2 ใหม่", "tax_id": "0105599000019", "prename": "ร้าน",
                 "customer_new": True, "branch": "00002"}
     out = _S.payload(acct, "HS", day, accounts, cash, customer, items, ref="REG-W2N")
