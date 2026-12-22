@@ -248,7 +248,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
              "pearnly_core.express_operator.contracts",
              "pearnly_core.express_operator.products", "pearnly_core.express_operator.shapes",
              "pearnly_core.express_operator.tasks", "pearnly_core.express_operator.feed",
-             "pearnly_core.transaction", "pearnly_core.transaction.queue")
+             "pearnly_core.transaction", "pearnly_core.transaction.queue", "pearnly_core.execution")
     saved = {k: sys.modules.get(k) for k in names}
 
     def restore():
@@ -265,6 +265,11 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
                         "pearnly_core.express_operator": package, "pearnly_core.assistant": assistant,
                         "pearnly_core.assistant.sessions": sessions, "pearnly_core.express_operator.products": products})
     assistant.sessions = sessions
+    # 对话页面的语言（`notices.language`）：``state["page"]`` 是那段对话页面的，没有的用账号语言 ``state["account"]``
+    assistant.notices = types.SimpleNamespace(language=lambda user, conversation="": state.get("page", {}).get(conversation)
+                                              or state.get("account", ""))
+    sys.modules["pearnly_core.execution"] = types.SimpleNamespace(
+        language=_load("feed_language", CORE / "execution/language.py"))
     package.products = products
     assistant.contracts = _load("pearnly_core.assistant.contracts", CORE / "assistant/contracts.py")
     assistant.guided = _load("pearnly_core.assistant.guided", CORE / "assistant/guided.py")  # 任务重交进任务的对话
@@ -441,6 +446,27 @@ class ProjectionTests(unittest.TestCase):
                           if e["type"] == "pearnly.progress" and e["tool_use_id"]], [("queued", "")])  # 在录时照旧
         self.state["waiting_on"] = {("CO-1", "a@example.com"): "PC-ME"}  # 本人有电脑在等（关着）：照旧写电脑名
         self.assertEqual([e["detail"] for e in whole("queued")], ["PC-ME"])
+
+    def test_the_end_is_in_the_language_of_the_conversation_page_live_and_on_replay(self):
+        """12-22 用户定：对话里服务端写的话跟那段对话页面的语言（账号是泰文、页面是中文时，收尾那句以前是泰文）；实时推送与整段重放
+        取同一处，步骤行里「在等哪台电脑」也同一种语言，写完不影响这次请求自己的语言。"""
+        self.state.update(account="th", page={"S-1": "zh"}, now=T0 + datetime.timedelta(minutes=6))
+        local = self.feed.frappe.local
+        local.lang = "en"
+        self.feed._ = lambda text, lang=None: f"{lang or local.lang}:{text}"
+        self.feed.products.computer_words = lambda company, user: f"{local.lang}:computer"
+        done = {**_task("finished", [_doc(1, "saved", docnum="HP1")]), "session_id": "S-1", "get_doc_before_save": lambda: None}
+        said = lambda events: next(e for e in events if e["type"] == "agent.message")["content"][0]["text"]
+        self.assertTrue(said(self.project(_Row(done))).startswith("zh:"))
+        self.feed.publish(_Row(done))
+        self.assertTrue(said([message["event"] for _event, message, *_rest in self.state["pushed"]]).startswith("zh:"))
+        self.state["pushed"].clear()
+        self.feed.publish(_Row({**_task("queued", [_doc(1, "queued")]), "session_id": "S-1", "get_doc_before_save": lambda: None}))
+        details = {message["event"].get("detail") for _event, message, *_rest in self.state["pushed"]} - {None, ""}
+        self.assertEqual(details, {"zh:computer"})
+        self.assertEqual(local.lang, "en")
+        self.state["page"] = {}
+        self.assertTrue(said(self.project(_Row(done))).startswith("th:"))  # 没记着页面语言：账号语言
 
     def test_the_end_says_the_ledger_numbers_and_what_was_not_done(self):
         # 主会话 11-19 方案 A：写成后模型那一轮早已结束，收尾那句由服务端按任务记录定（单号、没写成的张数与原因），不调模型

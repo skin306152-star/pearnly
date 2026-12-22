@@ -411,13 +411,23 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
     return sorted(out.items, key=lambda event: event["processed_at"])
 
 
-def _words(task):
-    """任务主人的语言取词（收尾那句：实时推送在后台以任务主人身份出，整段重放在页面请求里出，两处取同一种语言）。"""
+def _language(task) -> str:
+    """这段代录对话里服务端写的字用什么语言：跟那段对话页面的语言，没记着的用任务主人的账号语言（`notices.language`，同对话里的
+    通知行，12-22）。实时推送在后台出、整段重放在页面请求里出，两处都取这一个。取不到回空，按当前请求的语言。"""
     owner = str(_get(task, "owner") or "")
+    if not owner:
+        return ""
     try:
-        lang = frappe.db.get_value("User", owner, "language") if owner else None
+        from pearnly_core.assistant import notices
+
+        return str(notices.language(owner, str(_get(task, "session_id") or "")) or "")
     except Exception:  # noqa: BLE001 —— 取不到语言就按当前请求的语言
-        lang = None
+        return ""
+
+
+def _words(task):
+    """按这段对话的语言取词（收尾那句，:func:`_language`）。"""
+    lang = _language(task)
     return (lambda message: _(message, lang=lang)) if lang else (lambda message: _(message))
 
 
@@ -569,11 +579,15 @@ def publish(doc) -> None:
     if not doc.get("session_id"):
         return
     try:
+        from pearnly_core.execution import language
+
         before = doc.get_doc_before_save() if hasattr(doc, "get_doc_before_save") else None
         tz = _tz()
-        now = project(doc, None, tz)
+        with language.use(_language(doc)):  # 步骤行里的字（在等哪台电脑）同收尾那句一种语言
+            now = project(doc, None, tz)
+            earlier = project(before, None, tz) if before is not None else []
         if before is not None:
-            seen = {event["id"] for event in project(before, None, tz)}
+            seen = {event["id"] for event in earlier}
             fresh = [event for event in now if event["id"] not in seen]
         else:
             floor = frappe.utils.now_datetime() - PUSH_WINDOW
