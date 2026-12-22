@@ -24,6 +24,8 @@
   （`prepare.book_group_needed`，按账套记住）。写完 `push.link_products` 把电脑用的码挂回 ERP 商品，之后不再问。没读到存货表时
   不问：出入库照旧交品名，盘点停在 ``item_unmapped``。
 """
+from collections import Counter
+
 import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
@@ -274,7 +276,10 @@ def _item_choices(body, data, company):
         return None
     products = [row for row in facts.reported(data).get("reported_products") or []
                 if str(row.get("kind") or "stock") == "stock"]
-    names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}
+    named = [(norm_name(row.get("name")), str(row.get("code") or "").strip()) for row in products if norm_name(row.get("name"))]
+    names = dict(named)
+    single = {norm for norm, count in Counter(norm for norm, _code in named).items() if count == 1}
+    by_name = {book_questions.norm(row.get("name")) for row in products}   # 电脑照名找只去空白、大小写（同 `choices.resolve`，12-22）
     codes = {str(row.get("code") or "").strip() for row in products} - {""}
     needed, asked = [], set()
     table = facts.reported(data).get("reported_units") or []
@@ -311,7 +316,10 @@ def _item_choices(body, data, company):
             unit_of(line, subject, True)
         elif value and value in codes:
             line["code"] = value
-        elif norm_name(line.get("name")) in names and not value:
+        elif norm_name(line.get("name")) in names and not value and (
+                book_questions.norm(line.get("name")) in by_name or norm_name(line.get("name")) in single):
+            if book_questions.norm(line.get("name")) not in by_name:
+                line["code"] = names[norm_name(line.get("name"))]   # 宽归一才对上、只此一件：带上码，电脑不再新建
             continue  # Express 里有同名存货：电脑照名认得到，不用问
         elif subject not in asked:
             asked.add(subject)

@@ -17,7 +17,7 @@ import { co, guide, lang, t } from "@/i18n";
 import { codeText } from "./operator-words";
 import { reportCaught, withReport } from "@/lib/caught";
 import { shownError } from "@/lib/frappe";
-import { type GuideSub, guideFiles } from "@/lib/guide-run";
+import { type GuideSub, guideFiles, subApplies } from "@/lib/guide-run";
 import { ACCEPT, refusalOf } from "@/lib/managed-agents/attachments";
 import { PlainText, shownText } from "@/components/plain-text";
 import {
@@ -399,7 +399,7 @@ export const SubQuestionsField: FC<{
   onChange: (value: Record<string, unknown>) => void;
 }> = ({ questions, value, disabled, onChange }) => (
   <div className="cc-guide-body flex min-w-0 flex-col gap-(--cc-space-12)" data-slot="cc-guide-subs">
-    {questions.map((sub) => {
+    {questions.filter((sub) => subApplies(sub, value)).map((sub) => {
       const set = (next: unknown) => onChange({ ...value, [sub.key]: next });
       const current = value[sub.key];
       return (

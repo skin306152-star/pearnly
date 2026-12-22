@@ -12,7 +12,10 @@ export type GuideSubInput = "choice" | "multi" | "number" | "text" | "date" | "m
 export type GuideSub = {
   key: string; input: GuideSubInput; title: string; required: boolean;
   options?: { code: string; name: string }[]; preselected?: unknown; facts?: string[]; note?: string;
+  /** 前面那一题答成 value 才问（新建物料的单位，12-22） */ when?: { key: string; value: string };
 };
+/** 这道子题此刻要不要问。 */
+export const subApplies = (sub: GuideSub, given: Record<string, unknown>) => !sub.when || given[sub.when.key] === sub.when.value;
 export type GuideInput = "choice" | "multi" | "amounts" | "split" | "file" | "month" | "date" | "time" | "number" | "text" | "questions";
 export type GuideQuestion = {
   key: string; input: GuideInput; rule: string; tier: "how" | "whether" | string; title: string; required: boolean;
@@ -285,7 +288,7 @@ const SUB_OK = (sub: GuideSub, value: unknown): boolean => {
 export function subsAnswered(subs: readonly GuideSub[], value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const given = value as Record<string, unknown>;
-  return subs.every((sub) => (given[sub.key] === undefined || given[sub.key] === "" ? !sub.required : SUB_OK(sub, given[sub.key])));
+  return subs.filter((sub) => subApplies(sub, given)).every((sub) => (given[sub.key] === undefined || given[sub.key] === "" ? !sub.required : SUB_OK(sub, given[sub.key])));
 }
 
 /** 分摊的总额：题目带了用题目的；没带用本卡（或已答）里金额多选那一步的合计，带正负号（选项标了 negative 的行从合计里扣，
@@ -323,7 +326,9 @@ export function toSend(question: GuideQuestion, value: unknown): unknown {
   if (question.input === "amounts" || question.input === "split") return rowsToSend((value ?? []) as AmountRow[]);
   if (question.input === "number" && typeof value === "string") return value.trim();
   if (question.input === "questions" && value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, v]) => !isEmpty(v)));
+    const given = value as Record<string, unknown>;
+    const hidden = new Set((question.questions ?? []).filter((sub) => !subApplies(sub, given)).map((sub) => sub.key));
+    return Object.fromEntries(Object.entries(given).filter(([key, v]) => !isEmpty(v) && !hidden.has(key)));
   }
   return value;
 }

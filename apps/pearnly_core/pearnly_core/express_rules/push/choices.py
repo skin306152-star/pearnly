@@ -42,7 +42,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import book_questions, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -599,6 +599,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         names = {norm_name(row.get("name")): row["code"] for row in products if norm_name(row.get("name"))}
         other_names = {norm_name(row.get("name")) for row in others if norm_name(row.get("name"))}
         codes, other_codes = _codes(products), _codes(others)
+        # 「CC 桌面版照名找得到」按它自己的归一判（只去空白、大小写）：这里归一更宽（去标点、去法人词），宽归一才对上的把那件的码带到行上，
+        # 不带它找不到、会当成新物料再建一件或停在「单位要人选」（12-22）
+        by_name = {book_questions.norm(row.get("name")) for row in products}
         # 同名几件（库存与非库存一起数）：照名找会取到哪件说不准（12-15 69SINCER「น้ำแข็งยูนิต」按袋、按公斤两件，照名配到按公斤那件），
         # 不照名配、出题让人选（不预选），选了才把码写到行上（评估 docs/work/2026-12-18-gaps-711-评估.md 一）
         name_counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
@@ -638,6 +641,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                         continue  # 调用方没要按行问：照旧交映射器按记账画像定（周期制账套同名存货也不改成库存行）
                     if norm in names:
                         kinds[norm] = "stock"
+                        if book_questions.norm(label) not in by_name:
+                            items[norm] = names[norm]
                     elif norm in other_names:
                         kinds[norm] = "service"
                     else:
@@ -657,6 +662,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 items[norm] = value
                 used("item", key)
             elif norm in names and value in ("", EXPENSE) and norm not in several:
+                if book_questions.norm(label) not in by_name:
+                    items[norm] = names[norm]
                 continue  # Express 里有同名存货（只此一件）：小助手照名找得到，不用问
             else:
                 # 整批声明的存货行也可以改成记费用（这一行的选择优先于整批）；行上声明的存货行不给「记费用」
@@ -839,10 +846,8 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
 
     新建的判法同 :func:`_new_item_negallow`；存货题这一轮正在问的行还不知道是不是新建，题带 ``when``（存货题答「新建」才成立）。
     单位表或物料目录没报上来：判不了，不问。"""
-    from pearnly_core.express_rules.push import book_questions
-
     table = [row for row in _rows(config.get("reported_units")) if str(row.get("code") or "").strip()]
-    if not rows_all or not products and not _rows(config.get("reported_products")) or not table:
+    if not rows_all or not isinstance(config.get("reported_products"), list) or not table:  # 读到了、一件物料都没有：都是新的
         return {}
     codes = {str(row["code"]).strip() for row in table}
     names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}

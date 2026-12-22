@@ -582,15 +582,29 @@ def _option_name(item, row) -> str:
     return code if found == key else str(found)
 
 
+def _parent(items, item) -> int:
+    """有条件的题（``when``：物料题答「新建」才问单位）依赖的是第几题（从 1 起）；没有条件回 0。"""
+    when = item.get("when") or {}
+    return next((index for index, other in enumerate(items, start=1)
+                 if when and (other["kind"], other["subject"]) == (when.get("kind"), when.get("subject"))), 0)
+
+
 def book_options(ctx, txt="", start=0, page_length=20, codes=None):
     """要人定的项，一项一个单选子题（同网页提交前弹窗的那几项；``current`` 是预选）。"""
     out = []
-    for index, item in enumerate(_needed(ctx), start=1):
-        sub = {"key": f"q{index}", "input": "choice", "title": str(item.get("label") or item.get("subject") or ""),
+    items = _needed(ctx)
+    for index, item in enumerate(items, start=1):
+        title = str(item.get("label") or item.get("subject") or "")
+        if item.get("kind") == "unit":
+            title = " · ".join((str(frappe._("choice.ask.unit")), title))  # 同一件物料上面还有一道物料题：写明这道选的是单位
+        sub = {"key": f"q{index}", "input": "choice", "title": title,
                "options": [{"code": str(row.get("code")), "name": _option_name(item, row)}
                            for row in item.get("options") or () if row.get("code") not in (None, "")]}
         if item.get("current"):
             sub["preselected"] = str(item["current"])
+        at = _parent(items, item)
+        if at:
+            sub["when"] = {"key": f"q{at}", "value": item["when"]["value"]}
         out.append(sub)
     return {"questions": out}
 
@@ -601,7 +615,8 @@ def book_apply(ctx, value) -> None:
         return
     items = _needed(ctx)
     answers = [{"kind": item["kind"], "subject": item["subject"], "value": str(value.get(f"q{index}") or "")}
-               for index, item in enumerate(items, start=1) if value.get(f"q{index}")]
+               for index, item in enumerate(items, start=1) if value.get(f"q{index}")
+               and (not _parent(items, item) or value.get(f"q{_parent(items, item)}") == item["when"]["value"])]
     if answers:
         _needed(ctx, answers)
 

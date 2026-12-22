@@ -4151,6 +4151,12 @@ class StockEntries(Base):
         self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]["items"][0]["unit"], "กล")
         self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="ชิ้น")]))["payload"]["items"][0]["unit"], "ชิ้น")
 
+    def test_a_name_that_only_matches_without_punctuation_carries_the_item_code(self):
+        key = self.computer([book()])[0]
+        self.masters(key, products=[{"code": "ICE-09", "name": "น้ำแข็ง (หลอด)", "kind": "stock"}], units=[{"code": "ชน"}])
+        payload = self.prepared(self.body(doctype="OU", lines=[self.new_item(name="น้ำแข็ง หลอด")]))["payload"]
+        self.assertEqual(payload["items"][0]["code"], "ICE-09")
+
     def test_a_same_name_item_or_a_code_on_the_line_is_not_asked(self):
         key = self.computer([book()])[0]
         self.masters(key)

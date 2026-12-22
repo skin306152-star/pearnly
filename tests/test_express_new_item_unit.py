@@ -72,6 +72,19 @@ class Resolve(unittest.TestCase):
         for units in (None, []):
             self.assertEqual(units_of(resolve(fields(("Box", "")), self.new("Box"), config={**CONFIG, "reported_units": units})), [])
 
+    def test_an_empty_item_table_means_every_item_is_new(self):
+        self.assertEqual(len(units_of(resolve(fields(("Box", "")), config={**CONFIG, "reported_products": []}))), 1)
+        self.assertEqual(units_of(resolve(fields(("Box", "")), config={**CONFIG, "reported_products": None})), [])   # 没报上来：判不了
+
+    def test_a_name_only_the_server_matches_carries_the_item_code(self):
+        """电脑照名找只去空白、大小写；这里去标点才对上的把那件的码带上，不然电脑当成新物料停在「单位要人选」、又没有题可选。"""
+        config = {**CONFIG, "reported_products": [{"code": "ICE02", "name": "Ice (Bag)", "kind": "stock"}]}
+        for more in ({}, {"posting_kind": None, "undeclared_lines": True}):
+            out = resolve(fields(("Ice Bag", "")), config=config, **more)
+            self.assertEqual((units_of(out), out["applied"].get("items")), ([], {"icebag": "ICE02"}), more)
+        out = resolve(fields(("ice  (bag)", "")), config=config)
+        self.assertEqual((units_of(out), out["applied"].get("items")), ([], None))                     # 电脑自己找得到：不带
+
     def test_the_answer_rides_on_every_new_line_and_a_removed_unit_is_asked_again(self):
         for direction, side in (("purchase", "seller"), ("sales", "buyer")):
             memory = {**self.new("Box", direction=direction), "unit": {key("Box", direction): "กล"}}
