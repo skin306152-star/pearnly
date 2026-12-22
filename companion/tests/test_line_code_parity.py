@@ -52,7 +52,7 @@ def _payload(mode, account=EXPENSE_ACC):
                   {"acc": "11-05-04-01", "side": "D", "amount": "7.00", "desc": "ภาษีซื้อ"},
                   {"acc": "21-02-01-00", "side": "C", "amount": "107.00", "desc": "เจ้าหนี้"}],
         "items": [item], "items_status": "ok", "items_account": OTHER_ACC,
-        "entry_mode": "operator", "operator": {"batch": {"id": "b1", "index": 1, "total": 1}},
+        "srv_vattyp": "1", "entry_mode": "operator", "operator": {"batch": {"id": "b1", "index": 1, "total": 1}},
     }
 
 
