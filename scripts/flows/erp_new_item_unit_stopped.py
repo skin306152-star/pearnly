@@ -138,13 +138,21 @@ def verify(lab, manifest, params, camera_code=None):
 
 def cleanup(lab, manifest, params):
     docs = params.get("docs") or {}
-    for doctype in ("Purchase Document", "ERP Stock Entry"):
-        names = [row["doc"] for row in docs.values() if row.get("doctype") == doctype]
-        if names:
-            void_documents(lab, manifest["site"], names, doctype=doctype)
+    void_documents(lab, manifest["site"], [row["doc"] for row in docs.values() if row.get("doctype") == "Purchase Document"])
+    stock = [row for row in docs.values() if row.get("doctype") == "ERP Stock Entry"]
     lab.python(manifest["site"], f"""
 import os
+from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.inventory import documents
+from pearnly_erp_portal.masters import company as companies
+frappe.set_user({USER!r})
+companies.set_active_company({params.get("company") or manifest["company"]!r})
+for name in {[row["doc"] for row in stock]!r}:
+    for job in frappe.get_all(jobs.JOB, filters={{"source_name": name, "status": ["in", ["queued", "manual"]]}}, pluck="name"):
+        jobs.cancel(job, "flow cleanup")
+    if frappe.db.get_value("ERP Stock Entry", name, "status") == "submitted":
+        documents.void_entry(name)
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if path and os.path.exists(path):
     os.remove(path)
