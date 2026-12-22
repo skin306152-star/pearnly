@@ -4,7 +4,7 @@
 上传状态（对话里每份文件一张卡片，第 5 节）：页面自己显示「上传中」（字节进度只有浏览器知道），之后都按服务端：
 
 - ``queued``：排队中（交了识别，还没开始读）；
-- ``reading``：识别中，``pages_done / page_count`` 是读到第几页；
+- ``reading``：识别中，``pages_done / page_count`` 是读到第几页；各页都读完后又在逐页重读的另带 ``checked / to_check``；
 - ``done``：已识别，``documents`` 是识别出的单（可能 0 张：不是单据）；
 - ``failed``：识别失败（``code`` 是产品的失败码）；读不到这份识别记录（删了、没权限了）也落这里，``code`` = ``unavailable``。
 """
@@ -53,7 +53,14 @@ def upload_view(row, found, period: str) -> dict:
     return {"request_key": _text(row.get("request_key")), "source": _text(row.get("source")),
             "filename": _text(row.get("filename"), 255), "size": _int(row.get("size")), "batch": _text(row.get("batch")),
             "uploaded_at": str(row.get("uploaded_at") or ""), "state": state, "pages_done": pages_done,
-            "page_count": page_count, "code": code if state in ("failed", "queued") else "", "documents": documents}
+            "page_count": page_count, **_checking(found, state),
+            "code": code if state in ("failed", "queued") else "", "documents": documents}
+
+
+def _checking(found, state) -> dict:
+    """逐页重读到第几页（``checked / to_check``）：只有在读、真有要重读的页才带。"""
+    to_check = _int(found.get("to_check")) if state == "reading" else 0
+    return {"checked": min(_int(found.get("checked")), to_check), "to_check": to_check} if to_check else {}
 
 
 def unstarted(row) -> dict | None:
@@ -79,38 +86,42 @@ def moves(row, movable: bool) -> list:
 FAILED_WORK = ("failed", "uncertain", "cancelled")  # 共用识别队列落定没出结果的状态
 
 
-def upload_state(*, done: bool, failed: bool, reading: bool, pages_done=0, page_count=0, code="") -> dict:
+def upload_state(*, done: bool, failed: bool, reading: bool, pages_done=0, page_count=0, checked=0, to_check=0, code="") -> dict:
     """上传卡片的状态（两产品同一个判法，A 批 1）：产品只给「识别完了 / 没出结果 / 已经开始读」与页数，形状在这里定。纯函数。"""
     page_count = _int(page_count)
     if done:
         return {"state": "done", "pages_done": page_count, "page_count": page_count, "code": ""}
     if failed:
         return {"state": "failed", "pages_done": _int(pages_done), "page_count": page_count, "code": _text(code) or UNAVAILABLE}
-    return {"state": "reading" if reading else "queued", "pages_done": _int(pages_done), "page_count": page_count,
-            "code": _text(code)}
+    state = "reading" if reading else "queued"
+    return {"state": state, "pages_done": _int(pages_done), "page_count": page_count,
+            **_checking({"checked": checked, "to_check": to_check}, state), "code": _text(code)}
 
 
 def guide_progress(state) -> dict:
     """引导卡识别那一行要的真数（两产品的上传状态 → ``{pages_done, page_count, documents}``，有才带）：在读的多页文件读到第几页、
-    共几页（同代录上传卡片与录入工作台等候页同一来源；没有逐页进度的不带，页面只写「识别中」）；识别完的识别出几张票。纯函数。"""
+    共几页，逐页重读的带重读到第几页（同代录上传卡片与录入工作台等候页同一来源；没有逐页进度的不带，页面只写「识别中」）；识别完的识别出几张票。纯函数。"""
     state = state if isinstance(state, dict) else {}
     out = {}
     page_count = _int(state.get("page_count"))
     if state.get("state") == "reading" and page_count > 1:
-        out.update(pages_done=min(_int(state.get("pages_done")), page_count), page_count=page_count)
+        out.update(pages_done=min(_int(state.get("pages_done")), page_count), page_count=page_count, **_checking(state, "reading"))
     if state.get("state") == "done" and isinstance(state.get("documents"), (list, tuple)):
         out["documents"] = len(state["documents"])
     return out
 
 
-def work_state(record_status: str, work_status: str, code: str = "") -> dict:
+def work_state(record_status: str, work_status: str, code: str = "", pages=None) -> dict:
     """产品的识别记录状态 + 共用识别队列那件的状态 → 上传卡片状态（ERP 收单记录：queued / ready / confirmed / rejected / failed）。
     引导卡上拒绝了的（rejected）也是识别完了的：卡片照「已识别」，那张单在产品回的单据里标已拒绝（12-04 拼车：原来落成「排队中」，
-    CC 说「还在排队识别」）。纯函数。"""
+    CC 说「还在排队识别」）。``pages``：读到哪了（`pearnly_core.execution.reading.read`）。纯函数。"""
     record_status, work_status = str(record_status or ""), str(work_status or "")
+    pages = pages if isinstance(pages, dict) else {}
     return upload_state(done=record_status in ("ready", "confirmed", "rejected"),
                         failed=record_status == "failed" or work_status in FAILED_WORK,
-                        reading=work_status == "running", code=code or (work_status if work_status in FAILED_WORK else ""))
+                        reading=work_status == "running",
+                        **{key: pages.get(key) or 0 for key in ("pages_done", "page_count", "checked", "to_check")},
+                        code=code or (work_status if work_status in FAILED_WORK else ""))
 
 
 def target_view(target) -> dict | None:

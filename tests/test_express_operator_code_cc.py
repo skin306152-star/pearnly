@@ -671,6 +671,8 @@ class SharedUploadStateTests(unittest.TestCase):
         progress = self.shapes.guide_progress
         self.assertEqual(progress({"state": "reading", "pages_done": 12, "page_count": 70}), {"pages_done": 12, "page_count": 70})
         self.assertEqual(progress({"state": "reading", "pages_done": 99, "page_count": 70})["pages_done"], 70)
+        self.assertEqual(progress({"state": "reading", "pages_done": 70, "page_count": 70, "checked": 3, "to_check": 19}),
+                         {"pages_done": 70, "page_count": 70, "checked": 3, "to_check": 19})   # 各页读完、逐页重读
         self.assertEqual(progress({"state": "reading", "pages_done": 0, "page_count": 1}), {})     # 单页没有逐页进度
         self.assertEqual(progress({"state": "reading", "pages_done": 0, "page_count": 0}), {})     # 没有页数（ERP 整份读）
         self.assertEqual(progress({"state": "queued", "page_count": 70}), {})
@@ -679,6 +681,9 @@ class SharedUploadStateTests(unittest.TestCase):
 
     def test_erp_intake_states_match_the_cowork_card(self):
         work = self.shapes.work_state
+        # ERP 收单记录读到哪了（共用识别进度）：同 Cowork 一样带页数
+        self.assertEqual(work("queued", "running", pages={"pages_done": 63, "page_count": 70, "checked": 0, "to_check": 0}),
+                         {"state": "reading", "pages_done": 63, "page_count": 70, "code": ""})
         self.assertEqual(work("queued", "queued"), {"state": "queued", "pages_done": 0, "page_count": 0, "code": ""})
         self.assertEqual(work("queued", "running")["state"], "reading")
         self.assertEqual(work("ready", "succeeded")["state"], "done")
@@ -730,7 +735,9 @@ class ProgressEventTests(unittest.TestCase):
         store = (ROOT / "apps/pearnly_cowork/pearnly_cowork/ocr/execution/store.py").read_text(encoding="utf-8")
         work = (CORE / "execution/work.py").read_text(encoding="utf-8")
         self.assertIn('"reading": True', store)
-        self.assertIn('"pages_done": page - 1', store)
+        self.assertIn("reading.note(KIND, name, page - 1, checking=checking, user=user)", store)
+        shared = (CORE / "execution/reading.py").read_text(encoding="utf-8")
+        self.assertIn('frappe.publish_realtime("pearnly_ocr_work", {"kind": kind, "reference": reference, "pages_done": now["pages_done"],', shared)
         self.assertIn('frappe.publish_realtime("pearnly_ocr_work", {"kind": owner.kind, "reference": owner.reference,', work)
         self.assertIn('"status": status}, user=owner.user', work)
         self.assertIn("_push(name, status)", work)

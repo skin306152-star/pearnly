@@ -11,6 +11,7 @@ export function uploadState(row: TaskUpload, reason: (code: string) => string, m
     case "queued":
       return { kind: "queued" };
     case "reading":
+      if (row.to_check && row.pages_done >= row.page_count) return { kind: "checking", checked: row.checked ?? 0, toCheck: row.to_check };
       return { kind: "reading", pagesDone: Math.max(0, row.pages_done), pageCount: Math.max(0, row.page_count) };
     case "failed":
       return { kind: "failed", stage: "read", reason: reason(row.error_code ?? "") };
@@ -22,7 +23,8 @@ export function uploadState(row: TaskUpload, reason: (code: string) => string, m
 }
 
 /** 还在路上（上传、排队、识别）：卡片那一行带在动的点，侧栏这一行算在跑。 */
-export const uploadBusy = (state: UploadState) => state.kind === "uploading" || state.kind === "queued" || state.kind === "reading";
+export const uploadBusy = (state: UploadState) => state.kind === "uploading" || state.kind === "queued" || state.kind === "reading" ||
+  state.kind === "checking";
 
 /** 卡片下面那一行字（失败的「失败」由卡片另画，这里只给原因，没有原因为空）。 */
 export function uploadText(state: UploadState): string {
@@ -33,6 +35,8 @@ export function uploadText(state: UploadState): string {
       return run.queued;
     case "reading":
       return readingText(state.pagesDone, state.pageCount);
+    case "checking":
+      return run.checkingPages(Math.min(state.checked, state.toCheck), state.toCheck);
     case "done": {
       const read = run.read(state.documents);
       return state.outside > 0 && state.month ? `${read} · ${run.outside(state.outside, state.month)}` : read;

@@ -90,6 +90,7 @@ export type GuideDocReview = {
 export type GuideUploads = {
   files: { batch: string; state: "reading" | "done" | "failed" | string; reason?: string; reason_text?: string;
     /** 在读的多页文件：读到第几页 / 共几页（服务端真数，同代录上传卡片；没有逐页进度的不带） */ pages_done?: number; page_count?: number;
+    /** 各页都读完后逐页重读的：重读完几页 / 共几页 */ checked?: number; to_check?: number;
     /** 识别完的：识别出几张票 */ documents?: number }[];
   wait: boolean;
 };
@@ -276,11 +277,11 @@ export const waitTries = (view: GuideView | null) =>
       // 卡上一直是「录入中」，服务端早已转人工）。每多一张有了结论次数照旧重算
       !!view?.result?.wait ? READING_TRIES : WAIT_TRIES;
 
-/** 卡上此刻的真进展（变了取的次数就从头算）：在哪一段、每份文件识别到哪（状态、已读页数、识别出几张）、结果里有结论的张数、
+/** 卡上此刻的真进展（变了取的次数就从头算）：在哪一段、每份文件识别到哪（状态、已读页数、重读页数、识别出几张）、结果里有结论的张数、
  *  复核里在等的单。版本与状态不在里面（另算）：识别中→出题这类只在取卡时现算的换段，版本不动，靠这里的段名分开。 */
 export function waitSignal(view: GuideView | null): string {
   if (!view) return "";
-  const files = (view.uploads?.files ?? []).map((f) => [f.batch, f.state, f.pages_done ?? "", f.documents ?? ""].join(":")).join(",");
+  const files = (view.uploads?.files ?? []).map((f) => [f.batch, f.state, f.pages_done ?? "", f.checked ?? "", f.documents ?? ""].join(":")).join(",");
   const waiting = isDocReview(view.review) ? (view.review.waiting ?? []).map((group) => `${group.reason}:${group.docs.length}`).join(",") : "";
   return [view.stage ?? "", files, resultProgress(view), waiting].join("|");
 }

@@ -284,6 +284,11 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             continue
         state = found["state"]
         if state in ("queued", "reading"):
+            if found.get("to_check") and (found.get("pages_done") or 0) >= (found.get("page_count") or 0):
+                # 各页都读完、在逐页重读：报重读到第几页
+                out.progress(f"{use}_pchecking_{found.get('checked') or 0}", use, found.get("checked"), found["to_check"],
+                             "checking_pages", item["at"], bump=1)
+                continue
             label = "queued" if state == "queued" else "reading_pages"
             out.progress(f"{use}_p{state}_{found.get('pages_done') or 0}", use, found.get("pages_done"),
                          found.get("page_count"), label, item["at"], bump=1)

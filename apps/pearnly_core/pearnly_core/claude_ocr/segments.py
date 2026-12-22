@@ -199,7 +199,9 @@ def read_all(total, read_part, on_pages=None):
     """按段读完一份 ``total`` 页的文件：``read_part(首页, 末页)`` → 这一段的结果（同 ``engine.run``）。
     第一段的末页由 ``total`` 定；``total`` 事先不知道时（原件在甲骨文）传 ``None``，第一段的结果里带 ``page_total``。
     ``on_pages(已读完几页, 共几页)``：每段读完报一次真实进度（下一段从第 N 页重读时前 N−1 页已读完；读完 = 共几页），
-    只作展示，出错不影响读（2026-11-06：代录卡片识别期间一直「0 / 12 页」）。只有一段的文件读完才报。"""
+    只作展示，出错不影响读（2026-11-06：代录卡片识别期间一直「0 / 12 页」）。只有一段的文件读完才报。
+    各页都读完以后的逐页重读（:func:`reconcile`）另带 ``checking=(已重读几页, 共几页)`` 报（12-20 线上：70 页油票最后一段
+    读完没报、之后重读约 9 分钟也没报，页面一直停在 63/70）。"""
     parts, spent, first, unread, sent, dense, alone = [], [], 1, [], 0, False, False
     while True:
         last = first if alone else last_page(first, total) if total else engine.PAGES_PER_CALL
@@ -235,17 +237,20 @@ def read_all(total, read_part, on_pages=None):
             if last < span:
                 outcome = dict(outcome, call_last=span)
         parts.append((first, last, outcome))
-        if read is None or last >= total:
+        if read is None:
+            break
+        if last >= total:
+            _report(on_pages, total, total)
             break
         first = last + 1 if short and last == span else next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
-    return reconcile(merge(parts, total, unread, spent), read_part)
+    return reconcile(merge(parts, total, unread, spent), read_part, on_pages, total)
 
 
-def reconcile(result, read_part):
+def reconcile(result, read_part, on_pages=None, total=0):
     """一致性定向重读（``consensus``）：读完整份后，偏离同卖方共性的票所在页单独重读——先同级带提示，不过再 Opus；
     张数、合计都对得上、偏离消失才替换这一页的票；仍不过就保留原读法，把偏离的栏记进 ``uncertain``（不当成读对了）。
-    ``read_part(首页, 末页, hint=…, strong=…)``。没有可疑的票时原样返回。"""
+    ``read_part(首页, 末页, hint=…, strong=…)``。没有可疑的票时原样返回。每重读完一页按 ``on_pages`` 报一次（见 :func:`read_all`）。"""
     read = result.get("read")
     if not read or read.get("entry") != "enter":
         return result
@@ -258,7 +263,8 @@ def reconcile(result, read_part):
     docs = list(read.get("documents") or [])
     result = dict(result, read=dict(read, documents=docs, uncertain=list(read.get("uncertain") or [])),
                   stages=list(result.get("stages") or []))
-    for page in pages:
+    for checked, page in enumerate(pages):
+        _report(on_pages, total, total, checking=(checked, len(pages)))
         where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
         old = [docs[i] for i in where]
         text = consensus.hint(rules, old, page)
@@ -279,6 +285,7 @@ def reconcile(result, read_part):
                 docs[i] = unsettle(docs[i], fields)
             continue
         docs[:] = _put(docs, where, new, page)
+    _report(on_pages, total, total, checking=(len(pages), len(pages)))
     # 号段顺序等所有页都重读完再按最终结果算一次：别的页读错的号（重号）改对后，这一页读对的号就不该再标
     for i in sorted(disorder & consensus.out_of_order(docs)):
         if "invoice_number" not in (docs[i].get(UNSETTLED) or {}):
@@ -308,10 +315,10 @@ def unsettle(doc, fields):
     return dict(doc, **{UNSETTLED: marked})
 
 
-def _report(on_pages, done, total):
+def _report(on_pages, done, total, **extra):
     if on_pages is None:
         return
     try:
-        on_pages(max(0, done), total)
+        on_pages(max(0, done), total, **extra)
     except Exception:  # noqa: BLE001 - 进度只作展示
         pass

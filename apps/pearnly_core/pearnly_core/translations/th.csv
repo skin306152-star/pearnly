@@ -147,6 +147,7 @@ Checking page by page,กำลังตรวจสอบทีละหน้�
 Checking push choices,กำลังตรวจสอบสิ่งที่ต้องเลือกก่อนส่ง
 Checking the proxy entry task,กำลังตรวจสอบงานบันทึกแทน
 Checking your account,กำลังตรวจสอบข้อมูลบัญชี
+Checking {0}/{1} pages,กำลังตรวจสอบ {0}/{1} หน้า
 Checkpoint Key,คีย์จุดตรวจสอบ
 Checkpoints,จุดตรวจสอบ
 Choose a plan,เลือกแพ็กเกจ
@@ -1847,6 +1848,7 @@ shell.bootCard.title,ข้อมูลเริ่มต้นของเว�
 shell.notBuilt,หน้านี้ไม่พร้อมใช้งานชั่วคราว
 shell.notBuilt.body,กรุณากลับหน้าหลักเพื่อดำเนินการต่อ
 shell.notBuilt.title,หน้านี้ไม่พร้อมใช้งานชั่วคราว
+shell.wait.checking,กำลังตรวจสอบ {0}/{1} หน้า
 shell.wait.elapsed,ผ่านไป {0} วินาที
 shell.wait.pages,อ่านแล้ว {0}/{1} หน้า · {2}%
 state is invalid or has expired,state ไม่ถูกต้องหรือหมดอายุ

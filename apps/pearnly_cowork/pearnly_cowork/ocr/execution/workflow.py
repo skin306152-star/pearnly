@@ -113,9 +113,9 @@ def _recognize(doc, frozen, examples, source):
 
         year = date.fromisoformat(str(doc.anchor_date)).year
 
-        def on_pages(done, _total):
-            # 分段读完一段报一次真实页数（与谷歌路线同一个缓存与推送；``pages_reached`` 记的是「到第 N 页时前 N−1 页读完」）
-            store.pages_reached(doc.name, done + 1)
+        def on_pages(done, _total, checking=None):
+            # 分段读完一段、逐页重读完一页报一次真实页数（与谷歌路线同一个缓存与推送；``pages_reached`` 记的是「到第 N 页时前 N−1 页读完」）
+            store.pages_reached(doc.name, done + 1, checking=checking)
 
         # 本公司（票上印着本公司做买方判完整税票 `claude_kinds.with_own_buyer`，用户 12-03；本方名称以主档为准 12-14）：
         # 这次上传所属的公司（批次记的公司 → 推送账套所属公司），都没有才用工作空间的（`access.own_company`）

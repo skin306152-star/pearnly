@@ -381,7 +381,7 @@
 			const heard = data => {
 				if (data?.token !== key) return;
 				if (data.state) {pushed = true; wake?.();}
-				else if (Number.isFinite(data.done)) progress?.({done: data.done, total: data.total});
+				else if (Number.isFinite(data.done)) progress?.({done: data.done, total: data.total, checked: data.checked, to_check: data.to_check});
 			};
 			frappe.realtime?.on?.("pearnly_erp_recognise", heard);
 			try {

@@ -646,8 +646,9 @@ class RecognitionWaitTests(unittest.TestCase):
     def _states(self, **by_batch):
         """各份识别此刻的样子：{批次: (状态, 已读页, 共几页, 开始读了没有)}。"""
         def detail(batch):
-            state, done, pages, reading = by_batch[batch]
+            state, done, pages, reading, *checking = by_batch[batch]
             return {"state": state, "page_count": pages, "pages_done": done, "reading": reading,
+                    **({"checked": checking[0], "to_check": checking[1]} if checking else {}),
                     "requires_review": 0, "history_records": ["H1"] if state == "saved" else []}
         sys.modules["pearnly_cowork.ocr.execution.service"].detail = detail
 
@@ -720,6 +721,9 @@ class RecognitionWaitTests(unittest.TestCase):
         self.assertEqual((self.created, self.submitted), ([], []))
         self.assertEqual(wait, {"keys": ["ocr:cowork.invoice:B-UP"], "check": tools.RECOGNITION_WAIT})
         self.assertEqual(tools.recognition_wait({}, interim, None)["progress"], {"done": 7, "total": 12, "label": "reading_pages"})
+        # 各页都读完、在逐页重读（12-20 长文件）：报重读到第几页
+        self._states(**{"B-UP": ("recognizing", 12, 12, True, 2, 5)})
+        self.assertEqual(tools.recognition_wait({}, interim, None)["progress"], {"done": 2, "total": 5, "label": "checking_pages"})
 
     def test_the_check_reports_real_pages_and_hands_back_the_same_result_when_done(self):
         interim = json.dumps({"results": [{"file": "file_abc", "batch": "B1"}, {"file": "file_two", "batch": "B2"}]})
@@ -756,7 +760,7 @@ class RecognitionWaitTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/ocr/execution"
         workflow = (root / "workflow.py").read_text(encoding="utf-8")
         claude_part = workflow.split("if claude_ocr.uses_claude():", 1)[1].split("return _freeze_result", 1)[0]
-        self.assertIn("store.pages_reached(doc.name, done + 1)", claude_part)
+        self.assertIn("store.pages_reached(doc.name, done + 1, checking=checking)", claude_part)
         self.assertEqual(claude_part.count("on_pages=on_pages"), 2)
         store = (root / "store.py").read_text(encoding="utf-8")
         for function in ("def pages_reached(", "def reading_started("):

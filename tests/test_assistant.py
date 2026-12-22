@@ -7986,6 +7986,8 @@ class _WaitDb:
         if hit:
             if "status='cancelled'" in query:
                 row.update(status="cancelled", wait_until=None)
+            elif "SET wait_until=%s" in query:
+                row.update(wait_until=values[0])  # 续等
             else:
                 row.update(status=values[0], result=values[1], wait_until=None)
         self._cursor = types.SimpleNamespace(rowcount=1 if hit else 0)
@@ -8111,17 +8113,32 @@ class WaitTests(unittest.TestCase):
         self.assertIn("ocr.bad", self._results()[0]["content"][0]["text"])
         self.assertEqual(self.db.rows["run1"]["status"], "done")
 
-    def test_the_deadline_hands_back_still_running_and_ends_the_wait(self):
+    def test_the_deadline_hands_back_when_the_check_cannot_tell(self):
         self._park()
         self.answers["any"] = {"done": False}
         self.waits.sweep()  # 没到上限、还没结束：不交
         self.assertEqual(self._results(), [])
         self.db.rows["run1"]["wait_until"] = self.NOW - datetime.timedelta(seconds=1)
+        self.answers["any"] = None  # 核对不出此刻怎样
         self.answers[self.waits.DEADLINE] = {"done": True, "text": '{"note": "still running"}', "is_error": False}
         self.waits.sweep()
         self.assertEqual(self.calls[-1], self.waits.DEADLINE)
         self.assertIn("still running", self._results()[0]["content"][0]["text"])
         self.assertEqual(self.db.rows["run1"]["status"], "done")
+
+    def test_a_recognition_still_running_at_the_deadline_keeps_waiting(self):
+        """70 页要读 22 分钟：到点核对得出还在读就续等，不把「还在做」交回；读完照常交回，CC 自己接着做（12-20）。"""
+        self._park()
+        self.answers[None] = {"done": False, "progress": {"done": 63, "total": 70, "label": "reading_pages"}}
+        for _round in range(3):
+            self.db.rows["run1"]["wait_until"] = self.NOW - datetime.timedelta(seconds=1)
+            self.waits.sweep()
+            self.assertEqual(self._results(), [])
+            self.assertEqual(self.db.rows["run1"]["wait_until"], self.NOW + datetime.timedelta(minutes=self.waits.WAIT_MINUTES))
+        self.assertNotIn(self.waits.DEADLINE, self.calls)
+        self.answers[None] = {"done": True, "text": '{"results": [{"state": "saved"}]}', "is_error": False}
+        self.waits.settle_key("ocr:cowork.invoice:B1")
+        self.assertIn('"saved"', self._results()[0]["content"][0]["text"])
 
     def test_a_check_that_fails_at_the_deadline_still_hands_back_the_parked_text(self):
         self._park()

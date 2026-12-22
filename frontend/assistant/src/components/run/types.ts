@@ -18,6 +18,8 @@ export type UploadState =
   | { kind: "queued" }
   /** pageCount 还不知道时为 0 */
   | { kind: "reading"; pagesDone: number; pageCount: number }
+  /** 各页都读完，在逐页重读：重读完几页 / 共几页 */
+  | { kind: "checking"; checked: number; toCheck: number }
   /** documents：识别出几张；outside：其中几张不在任务月份（month 是给人看的月份，如「10 月」） */
   | { kind: "done"; documents: number; outside: number; month?: string }
   /** upload：上传没成功（可重试同一份）；read：识别失败（照产品口径不另做重试）。reason 是给人看的原因 */
@@ -64,6 +66,9 @@ export type TaskUpload = {
   status: TaskUploadStatus;
   pages_done: number;
   page_count: number;
+  /** 各页都读完后逐页重读的：重读完几页 / 共几页 */
+  checked?: number;
+  to_check?: number;
   documents: TaskUploadDoc[];
   /** 识别失败码（status = failed 时） */
   error_code?: string | null;

@@ -46,16 +46,19 @@ def _read(token):
 
 
 def reporter(token):
-    """发起识别时带的号 → ``(已读页数, 总页数)`` 的回报函数；没带或格式不对就不回报。"""
+    """发起识别时带的号 → ``(已读页数, 总页数, checking=(重读完几页, 共几页))`` 的回报函数；没带或格式不对就不回报。"""
     if not valid(token):
         return None
 
-    def report(done, total):
+    def report(done, total, checking=None):
+        now = {"done": int(done), "total": int(total)}
+        if checking:
+            now.update(checked=int(checking[0]), to_check=int(checking[1]))
         try:
-            _write(token, {**_read(token), "state": "running", "done": int(done), "total": int(total)})
+            _write(token, {**_read(token), "state": "running", **now})
         except Exception:
             pass  # 页数只作展示
-        _push({"token": token, "done": int(done), "total": int(total)})
+        _push({"token": token, **now})
     return report
 
 
@@ -70,7 +73,7 @@ def finish(token, outcome):
 
 
 def read(token):
-    """``{state, done, total, result | message}``；还没发起或号不对是空。后台任务已经不在（进程重启、超时）却没写结果的，
+    """``{state, done, total, checked, to_check, result | message}``；还没发起或号不对是空。后台任务已经不在（进程重启、超时）却没写结果的，
     按失败回，页面不会一直等。"""
     if not valid(token):
         return {}

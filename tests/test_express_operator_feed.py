@@ -524,6 +524,8 @@ class ProjectionTests(unittest.TestCase):
         bare = {e["id"]: e for e in self.project(task)}
         self.assertEqual((bare[use]["name"], bare[use]["input"]["filename"]), ("operator_upload", "a.pdf"))
         self.assertFalse([e for e in bare.values() if e.get("tool_use_id") == use])  # 推送时不读识别状态
+        checking = self.project(task, {"up1": {"state": "reading", "pages_done": 12, "page_count": 12, "checked": 0, "to_check": 5}})
+        self.assertIn(("checking_pages", 0, 5), [(e["label"], e["done"], e["total"]) for e in checking if e["type"] == "pearnly.progress"])
         reading = self.project(task, {"up1": {"state": "reading", "pages_done": 3, "page_count": 12}})
         progress = [e for e in reading if e.get("tool_use_id") == use]
         self.assertEqual([(p["type"], p["label"], p["done"], p["total"]) for p in progress],

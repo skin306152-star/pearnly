@@ -117,6 +117,7 @@ def intake(company, filename, content, request_key) -> dict:
 def uploads(company, period, batches) -> dict:
     """这几份此刻识别到哪了（只读）：收单记录 + 共用识别队列 → 上传卡片的状态（`express_operator.shapes.work_state`，两产品同一套）；
     识别完的带出这个文件里的每张票（``I:<记录>``：单号、日期、对方、还在不在等着录入）。别人的、不是对话来的不回。"""
+    from pearnly_core.execution import reading
     from pearnly_core.express_operator import shapes
     from pearnly_erp_portal.integrations import intake as chat_intake
 
@@ -131,7 +132,8 @@ def uploads(company, period, batches) -> dict:
             continue
         work = frappe.db.get_value("Pearnly OCR Work", {"kind": chat_intake.CC_OCR_KIND, "reference": batch},
                                    ["status", "last_code"], as_dict=True, order_by="creation desc") or {}
-        out[batch] = shapes.work_state(mine["status"], work.get("status"), work.get("last_code") or mine.get("reason") or "")
+        out[batch] = shapes.work_state(mine["status"], work.get("status"), work.get("last_code") or mine.get("reason") or "",
+                                       pages=reading.read(chat_intake.CC_OCR_KIND, batch))
         if out[batch]["state"] == "failed" and mine.get("reason"):
             # 收单记录上没识别成的那句（已按收单时的语言写好，例如「该文件不是采购或销售单据」）：卡上照它说，原因码翻不出字时也不只剩「失败」
             out[batch]["message"] = str(mine["reason"])[:300]

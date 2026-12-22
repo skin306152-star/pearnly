@@ -86,6 +86,15 @@ class BackgroundRecognition(unittest.TestCase):
                                   ("pearnly_erp_recognise", {"token": "token-abcdefgh", "done": 2, "total": 2}, "clerk@example.invalid"),
                                   ("pearnly_erp_recognise", {"token": "token-abcdefgh", "state": "done"}, "clerk@example.invalid")])
 
+    def test_rereading_pages_are_stored_and_pushed(self):
+        """各页读完后逐页重读（12-20 长文件）：页面据 checked / to_check 写重读到第几页。"""
+        def recognise(attachments, company, progress):
+            progress(70, 70)
+            progress(70, 70, checking=(3, 19))
+            return {}
+        state, _ = self.run_job(recognise)
+        self.assertEqual((state["done"], state["total"], state["checked"], state["to_check"]), (70, 70, 3, 19))
+
     def test_state_expires_after_an_hour(self):
         calls = []
         self.store.set_value = lambda key, value, expires_in_sec=None: calls.append(expires_in_sec)

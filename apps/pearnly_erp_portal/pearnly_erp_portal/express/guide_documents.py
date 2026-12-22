@@ -193,7 +193,7 @@ def uploads(ctx, batches) -> dict:
             continue
         files.append({"batch": batch, "state": state["state"], **({"reason": state["code"]} if state.get("code") else {}),
                       **({"reason_text": state["message"]} if state.get("message") else {}),
-                      **shapes.guide_progress(state)})   # 识别出几张（这条识别没有逐页进度，不带页数）
+                      **shapes.guide_progress(state)})   # 读到第几页、识别出几张
         if state["state"] in ("queued", "reading"):
             wait = True
         for document in state.get("documents") or ():
