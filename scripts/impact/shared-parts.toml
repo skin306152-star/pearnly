@@ -257,7 +257,7 @@ entries = ["erp.line.chat", "cowork.line.chat", "cowork.line.item-questions", "e
 [[part]]
 id = "line-receipt"
 name = "LINE 等结果的回执（先三个点，结果落库时用这次的回复令牌回结果，等不到回兜底；ERP、Cowork 的 LINE 保存 / 收款 / 正在读取，用户 11-22；DMS 的识别、查重、写入、订车、查询读取，11-23）"
-paths = ["apps/pearnly_core/pearnly_core/line_ui/receipt.py"]
+paths = ["apps/pearnly_core/pearnly_core/line_ui/receipt.py", "apps/pearnly_core/pearnly_core/line_ui/question.py"]
 markers = ["pearnly_core.line_ui import receipt", "line_ui.receipt"]
 search = ["apps/**/*.py", "scripts/flows/*.py"]
 entries = ["erp.line.chat", "cowork.line.chat", "erp.line.collection", "erp.line.card-result", "cowork.line.card-result", "dms.line.chat", "erp.line.precheck-questions", "cowork.line.precheck-questions"]
