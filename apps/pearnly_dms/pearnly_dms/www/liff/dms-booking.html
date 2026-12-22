@@ -228,7 +228,7 @@
 
         // 扫描页传完照片 / 编辑页保存后回到这里：替业务员在聊天里发那句话（webhook 用它的免费回覆令牌
         // 开始识别 / 送回新卡，`line/page_reply.py`），然后关窗回聊天。LIFF 没有发消息权限或不在 LINE 里 → 调回落接口：
-        // 手机上打开官方号聊天并预填这句话（业务员点发送），电脑上结果进本人的待取箱。
+        // 手机上打开官方号聊天并预填这句话（业务员点发送），电脑上编辑后的新卡推送一次，其余结果进本人的待取箱。
         function onPhone() {
           try {
             if (window.liff && window.liff.getOS) return ["ios", "android"].includes(window.liff.getOS());
