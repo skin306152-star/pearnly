@@ -675,6 +675,74 @@ class ProjectionTests(unittest.TestCase):
         after = {e["id"]: e for e in self.project(_task("queued", moved))}
         self.assertEqual(after[card["id"] + "_r"]["type"], "user.custom_tool_result")
 
+    def waiting(self, page, task):
+        """一直开着的页面（事件按编号去重、先到的为准）上此刻等人的卡：``[(工具名, input)]``。后面还有同几张单的卡就让位（页面
+        `operator-choose.tsx` 的 ``laterRound``：重交后又停下的，前一张的编号服务端已算不回来）。"""
+        for event in self.project(task):
+            page.setdefault(event["id"], event)
+        done = {e["custom_tool_use_id"] for e in page.values() if e["type"] == "user.custom_tool_result"}
+        cards = sorted((e for e in page.values() if e.get("name") in ("operator_choose", "operator_resume")
+                        and e["type"] == "agent.custom_tool_use"), key=lambda e: e["processed_at"])
+        ids = lambda e: {d["doc_id"] for d in e["input"].get("docs", [])} | set(  # noqa: E731
+            e["input"].get("doc_ids") or e["input"].get("stopped", {}).get("doc_ids") or [])
+        return [(e["name"], e["input"]) for n, e in enumerate(cards)
+                if e["id"] not in done and not any(ids(e) & ids(later) for later in cards[n + 1:])]
+
+    def test_documents_waiting_for_a_person_and_stopped_ones_share_one_card(self):
+        """12-23：点停止后一张结果不明、两张已停止，原来同时出【重试】【继续】两张待答卡。并成一张；点哪个按钮，另一段留着；一直开着的
+        页面与刚打开的页面都只有一张。先后停下、同一次保存里停下都算。"""
+        later = datetime.timedelta(minutes=1)
+        for gap in (0, 3, -3):
+            with self.subTest(gap=gap):
+                lost, *halted = [_doc(1, "not_done", REASONS["unknown"]), _doc(2, "not_done", REASONS["stopped"]),
+                                 _doc(3, "not_done", REASONS["stopped"])]
+                at = lost["done_at"] + datetime.timedelta(minutes=10)
+                lost["done_at"] = at
+                for doc in halted:
+                    doc["done_at"] = at + datetime.timedelta(minutes=gap)
+                back = lambda doc, n: dict(doc, state="queued", reason="", queued_at=at + datetime.timedelta(minutes=4) + n * later)  # noqa: E731
+
+                def look(page, task, want):
+                    self.check_shape(self.project(task))
+                    for seen in (page, {}):  # 一直开着的、刚打开的
+                        cards = self.waiting(seen, task)
+                        self.assertEqual([(name, [d["doc_id"] for d in given.get("docs", [])] or given["doc_ids"],
+                                           given.get("stopped", {}).get("doc_ids")) for name, given in cards], want)
+
+                both = [("operator_choose", ["H-1"], ["H-2", "H-3"])]
+                asked, resume = [("operator_choose", ["H-1"], None)], [("operator_resume", ["H-2", "H-3"], None)]
+                # 先点【继续】：只剩等人处理的那张；它再停下又并回来
+                page = {}
+                self.waiting(page, _task("running", [lost, *[dict(d, state="queued", reason="", done_at=None) for d in halted]]))
+                look(page, _task("attention", [lost, *halted]), both)
+                card = next(e for e in page.values() if e.get("name") == "operator_choose" and e["input"].get("stopped"))
+                self.assertEqual((card["input"]["stopped"]["reason"], [d["doc_id"] for d in card["input"]["stopped"]["docs"]]),
+                                 ("stopped", ["H-2", "H-3"]))
+                moved = [back(d, 0) for d in halted]
+                look(page, _task("queued", [lost, *moved]), asked)
+                again = [dict(d, state="not_done", reason=REASONS["stopped"], done_at=d["queued_at"] + later) for d in moved]
+                look(page, _task("attention", [lost, *again]), both)
+                # 先处理等人的那张：已停止的留着、照样能继续；它又停下时并回一张
+                page = {}
+                look(page, _task("attention", [lost, *halted]), both)
+                handed = back(lost, 0)
+                look(page, _task("queued", [handed, *halted]), resume)
+                once = dict(handed, state="not_done", reason=REASONS["unknown"], done_at=handed["queued_at"] + later)
+                look(page, _task("attention", [once, *halted]), both)
+                handed = back(once, 3)
+                look(page, _task("queued", [handed, *halted]), resume)
+                look(page, _task("queued", [handed, *[back(d, 4) for d in halted]]), [])
+                # 结果不明的核对成已入账（不交回）：已停止的留着
+                page = {}
+                look(page, _task("attention", [lost, *halted]), both)
+                look(page, _task("attention", [dict(lost, state="saved", reason="", done_at=at + 5 * later), *halted]), resume)
+
+    def test_stopped_documents_are_not_offered_while_the_rest_is_still_being_entered(self):
+        """整批停的那几张在别的单还没录完、人也没交回过什么时不出（同原来）：只有等人处理的那张。"""
+        docs = [_doc(1, "not_done", REASONS["human"]), _doc(2, "not_done", REASONS["stopped"]), _doc(3, "queued")]
+        cards = self.waiting({}, _task("running", docs))
+        self.assertEqual([(name, "stopped" in given) for name, given in cards], [("operator_choose", False)])
+
     def test_old_tasks_without_times_still_project_in_order(self):
         # R5：旧任务的子表没有时间：按开始时刻加序号排
         docs = [dict(_doc(n, "saved"), queued_at=None, done_at=None) for n in (1, 2, 3)]
@@ -846,6 +914,25 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(_Throw):
             self.tasks.push_control(name, "delete", ["H-1"])
         self.assertNotIn("stop", self.tasks.CONTROL_ACTIONS)  # 给模型的工具照旧只有跳过 / 重做
+
+    def test_what_was_stopped_can_still_be_resumed_after_another_document_was_handed_back(self):
+        """12-23：等人处理的单与已停止的单在同一张卡上：先点了【重试】、它又排上了，剩下已停止的照样能【继续】，只交那几张；再点一次不交。"""
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": doc, "status": "sent"} for doc in ("H-1", "H-2", "H-3")], {}, "CCD-1", None)
+        self.state["statuses"] = {"H-1": {"state": "not_done", "reason": REASONS["human"]},
+                                  **{doc: {"state": "not_done", "reason": REASONS["stopped"]} for doc in ("H-2", "H-3")}}
+        later = lambda: self.state.update(now=self.state["now"] + datetime.timedelta(minutes=1))  # noqa: E731
+        later()
+        self.tasks.settle(name)
+        later()
+        self.tasks.answer(name, "H-1", [])
+        self.state["statuses"] = {doc: {"state": "queued"} for doc in ("H-1", "H-2", "H-3")}
+        self.state["calls"].clear()
+        later()
+        self.tasks.resume(name)
+        self.assertEqual([call[2] for call in self.state["calls"] if call[0] == "submit"], [["H-2", "H-3"]])
+        with self.assertRaises(_Throw):
+            self.tasks.resume(name)
 
     def test_receipts_queue_one_refresh_per_task_that_can_still_change(self):
         name = self.tasks.create("CO-1", "2026-10")["name"]

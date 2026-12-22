@@ -726,6 +726,35 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.stop-mixed"
+title = "代录同一任务里点停止后一张结果不明、一张已停止：对话里只有一张待答卡（12-23）"
+module = "scripts/flows/cc_operator_stop_mixed.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+]
+
+[[flow]]
+id = "cc.operator.one-card"
+title = "代录点停止后一张结果不明、一张已停止：并成一张待答卡，点【继续】只交已停止的那张、卡留着（12-23）"
+module = "scripts/flows/cc_operator_one_card.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "frontend/assistant/src/components/tool-uis/operator-resume.tsx",
+]
+
+[[flow]]
 id = "cc.operator.upload-on-send"
 title = "ERP CC 代录会话选中就上传、发送后才识别（11-14）：没发出时任务里没有上传、不识别不扣费；移除的不识别、留存删掉；上传失败留失败卡；发出后才交识别"
 module = "scripts/flows/cc_operator_upload_on_send.py"
@@ -1750,6 +1779,21 @@ viewports = ["mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/public/desk/keyboard.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html",
+]
+
+[[flow]]
+id = "cowork.operator.one-card"
+title = "Cowork 代录一张推送结果不明、一张已停止：并成一张待答卡，核对完结果不明那张后【继续】留着（12-23）"
+module = "scripts/flows/cowork_operator_one_card.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "frontend/assistant/src/components/tool-uis/operator-resume.tsx",
 ]
 
 [[flow]]

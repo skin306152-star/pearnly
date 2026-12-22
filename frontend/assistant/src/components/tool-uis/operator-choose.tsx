@@ -6,6 +6,8 @@
 //   - 别的（没得选的失败）：列在卡上，随提交一起交回重试；整张卡都没有题时只有「重试」（被人在 Express 里打断的叫「继续」）。
 // 提交 → resolve 结果不明的、task_answer_many 交回其余（空答案 = 重试），站点交回队列后出 user.custom_tool_result {answered: true}；
 // 同一轮后到的单并进来时服务端换一张新卡、旧卡收成 {merged: true}（不画）。答过的收成一行，可展开看当时的单（只读）。
+// 同一时刻还有已停止的单（input.stopped，12-23「同一时刻最多一张待答卡」）：并在同一张卡的后一段，次按钮【继续】只管那几张；点完哪个，
+// 服务端都换一张只剩另一段的卡。
 
 import { type ToolCallMessagePartComponent, useAuiState } from "@assistant-ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,29 +18,8 @@ import { AskCard } from "./ask-card";
 import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswers, docItemQuestion, itemsOfNeeded, withConditions } from "./ask-shared";
 import { CardLine } from "./card-frame";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
-import { cardPhase, type ChooseInput, docTitle, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc } from "./operator-shared";
-
-/** 这张卡的单（旧服务端一张一张：就是 input 自己）。 */
-export function roundDocs(input: ChooseInput): RoundDoc[] {
-  return input.docs?.length ? input.docs : [input];
-}
-
-/** 同一任务里排在这张后面、还有这几张单之一的补问卡（编号）：重交以后这张又停下，服务端按新停下的时刻出了新一轮的卡，
- *  前一轮那张的编号按第一次停下的时刻、重交后已算不回来，收不了口（12-19 cowork.cc.operator.rehand：「开始」时两张补问卡都在等答）。
- *  页面按它让位，同「已并入」。 */
-export function laterRound(messages: readonly { content: readonly unknown[] }[], toolCallId: string, task: string, docIds: readonly string[]): boolean {
-  let seen = false;
-  for (const message of messages) {
-    for (const raw of message.content) {
-      const part = raw as { type?: string; toolName?: string; toolCallId?: string; args?: unknown };
-      if (part.type !== "tool-call" || part.toolName !== "operator_choose") continue;
-      if (part.toolCallId === toolCallId) { seen = true; continue; }
-      const input = (part.args ?? {}) as ChooseInput;
-      if (seen && input.task === task && roundDocs(input).some((doc) => docIds.includes(doc.doc_id))) return true;
-    }
-  }
-  return false;
-}
+import { resumeButtons, resumeQuestion, useCanAuthorize } from "./operator-resume";
+import { cardPhase, type ChooseInput, docTitle, laterRound, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs } from "./operator-shared";
 
 const isUnknown = (doc: RoundDoc) => !!doc.result_unknown || doc.reason === RESULT_UNKNOWN;
 
@@ -70,6 +51,23 @@ const DocLines = ({ docs }: { docs: readonly RoundDoc[] }) => (
   </div>
 );
 
+/** 后一段：已停止的那几张（【继续】管的），小标题写为什么停下与几张，同继续卡的问话。 */
+const StoppedLines = ({ stopped }: { stopped: NonNullable<ChooseInput["stopped"]> }) => (
+  <div className="cc-op-before-body" data-slot="cc-op-stopped">
+    <div className="cc-op-line">
+      <span className="min-w-0 flex-1 wrap-break-word font-semibold">
+        {[resumeQuestion(stopped), op.docCount(stopped.doc_ids?.length ?? 0)].join(" · ")}
+        {stopped.detail ? <span className="cc-op-detail block font-normal" data-slot="cc-op-detail">{stopped.detail}</span> : null}
+      </span>
+    </div>
+    {(stopped.docs ?? []).map((doc) => (
+      <div key={doc.doc_id} className="cc-op-line" data-doc={doc.doc_id}>
+        <span className="min-w-0 flex-1 wrap-break-word">{docTitle(doc, doc.doc_id)}</span>
+      </div>
+    ))}
+  </div>
+);
+
 export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const input = (props.args ?? {}) as unknown as ChooseInput;
   const part = props as unknown as CardPart;
@@ -77,7 +75,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const asking = phase === "ask";
   const action = useCardAction(props.toolCallId);
   const docs = useMemo(() => roundDocs(input), [input]);
-  const docKey = docs.map((doc) => doc.doc_id).join(",");
+  const docKey = [...docs.map((doc) => doc.doc_id), ...(input.stopped?.doc_ids ?? [])].join(",");
   const superseded = useAuiState((s) => asking && laterRound(s.thread.messages, props.toolCallId, String(input.task ?? ""), docKey.split(",")));
   const unknown = useMemo(() => docs.filter(isUnknown), [docs]);
   const others = useMemo(() => docs.filter((doc) => !isUnknown(doc)), [docs]);
@@ -106,7 +104,11 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   );
   const covered = new Set((items ?? []).flatMap((item) => item.docs));
   const retried = others.filter((doc) => !covered.has(doc.doc_id));
-  const title = docs.length > 1 ? op.docCount(docs.length) : single;
+  const canAuthorize = useCanAuthorize();
+  const stopped = input.stopped;
+  // 有后一段时前一段也写小标题「需要处理 · n 张」，一眼分得清哪个按钮管哪几张；只有一段时照旧
+  const title = stopped ? [op.section.handle, op.docCount(docs.length)].join(" · ") : docs.length > 1 ? op.docCount(docs.length) : single;
+  const resuming: CardButton[] = stopped ? resumeButtons({ task: String(input.task ?? ""), reason: stopped.reason }, canAuthorize, action, false) : [];
 
   if (resultOf<{ merged: boolean }>(props.result)?.merged || superseded) return null;  // 同一轮后到的单并进了新卡 / 重交后又停下出了新一轮：这张不画
   if (!asking) {
@@ -140,13 +142,16 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
       });
     return (
       <AskCard questions={questions} preselect={false} phase={sent ? "answered" : phase} result={sent} busy={action.busy}
-        failure={action.failure} onSubmit={submit} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} extra={retried.length ? <DocLines docs={retried} /> : undefined} />
+        failure={action.failure} onSubmit={submit} keep={{ card: `tool:${props.toolCallId}`, version: 0 }}
+        extra={retried.length || stopped ? <>{retried.length ? <DocLines docs={retried} /> : null}{stopped ? <StoppedLines stopped={stopped} /> : null}</> : undefined}
+        aside={resuming} />
     );
   }
 
   // 还在预检（items 为空且还没回）：先列单，不给按钮
   const loading = !!others.length && items === null;
-  const interrupted = others.length > 0 && others.every((doc) => doc.reason === "interrupted");
+  // 卡上还有已停止的单时，【继续】是那几张的（后一段）：这里写「重试」，不出两个同名的按钮
+  const interrupted = !stopped && others.length > 0 && others.every((doc) => doc.reason === "interrupted");
   const buttons: CardButton[] = loading ? [] : [{
     // 被人在 Express 里打断（CC 桌面版 1.12.23）：这张已按放弃收拾，「继续」= 交回接着录（先读账套、不重复）；停止用对话里的停止
     slot: "cc-op-retry", label: interrupted ? op.resume : op.retry, primary: true,
@@ -154,6 +159,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   }];
   return (
     <OperatorCard part={part} slot="cc-op-choose" question={title} answer={buttons[0]?.label ?? op.retry}
-      body={<DocLines docs={docs} />} buttons={buttons} busy={action.busy} failure={action.failure} />
+      body={stopped ? <><DocLines docs={docs} /><StoppedLines stopped={stopped} /></> : <DocLines docs={docs} />}
+      buttons={[...resuming, ...buttons]} busy={action.busy} failure={action.failure} />
   );
 };
