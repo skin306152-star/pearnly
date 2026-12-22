@@ -11,7 +11,6 @@ import frappe
 
 from pearnly_core.ai_usage import contracts as usage_contracts, ledger
 from pearnly_core.claude_ocr import engine as claude_engine, pages as page_prep, segments
-from pearnly_core.execution import reasons
 
 ENGINES = ("google", "claude")
 SEND_TIMEOUT = (5, 240)
@@ -77,6 +76,8 @@ def _session():
 def _refusal(name, detail):
     """Anthropic 出错里重试也好不了的那几种 → 识别队列的失败码；会自己好的（限流、过载、连不上）回 ``None``，照旧稍后再试。
     ``name``：SDK 的错误类名（甲骨文 502 正文的 ``error``）。12-22 线上账户余额用完：每份都重试到排队过期，人干等 30 分钟。"""
+    from pearnly_core.execution import reasons
+
     if name in ("AuthenticationError", "PermissionDeniedError", "NotFoundError") or "credit balance" in str(detail or "").lower():
         return reasons.UNAVAILABLE
     if name in ("BadRequestError", "UnprocessableEntityError", "RequestTooLargeError"):
@@ -85,6 +86,7 @@ def _refusal(name, detail):
 
 
 def _raise_for(name, detail, reason, delay=5):
+    from pearnly_core.execution import reasons
     from pearnly_core.execution.errors import Deferred, Refused
 
     code = _refusal(name, detail)

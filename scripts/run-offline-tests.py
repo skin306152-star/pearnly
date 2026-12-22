@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APPS = ("pearnly_core", "pearnly_cowork", "pearnly_dms", "pearnly_erp_portal", "pearnly_control")
 
 PLAIN = [
+    "tests/test_precheck_batch.py",
     "tests/test_cc_company_menu.py",
     "tests/test_cc_company_picker.py",
     "tests/test_cc_lab_agents_ask.py",
