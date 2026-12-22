@@ -713,13 +713,13 @@ def document_detail(tool_input) -> str:
         out["push_reason_code"] = reason[:300]
     if push_again(doc.get("company"), state, reason):
         out["push_again"] = True
-    if doc.get("ocr_review"):
+    from pearnly_erp_portal.express import printed
+
+    if printed.recognised(doc.get("ocr_review")):
         hold = contracts.printed_hold(True, doc.get("printed_total"), doc.get("grand_total"), doc.get("net_payable"))
         out["checks"] = {key: value for key, value in {
             "recognition": review.get("codes") or [], "read_total": review.get("total"), "printed_hold": hold or "",
             "push": reason}.items() if value not in (None, "", [])}
-    from pearnly_erp_portal.express import printed
-
     edits = printed.edits(kind.doctype, name)
     if edits:
         out["edits"] = edits
