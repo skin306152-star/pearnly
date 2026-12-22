@@ -1968,13 +1968,18 @@ class WebPage(Base):
 
     def test_a_part_of_a_tax_id_shared_by_many_customers_is_not_cut_off(self):
         # 12-22：原来先取前 50 个客户编码，「01055」这样很多公司共用的一段会漏掉后面的，也不说
+        codes = [f"C{n:03d}" for n in range(300)]
         with mock.patch.object(frappe, "qb", mock.MagicMock()) as qb:
+            asked = qb.from_.return_value.inner_join.return_value.on.return_value.select.return_value.distinct.return_value.where.return_value
+            asked.run.return_value = codes
             found = records.query({"q": "0-1055"})[1]
-        asked = qb.from_.return_value.select.return_value
-        self.assertEqual([row[:2] for row in found if row[1] == "in"], [["customer", "in"]])
-        self.assertIs(next(row[2] for row in found if row[1] == "in"), asked.where.return_value)  # 子查询本身，没有取回、没有上限
-        self.assertFalse(asked.where.return_value.mock_calls)
-        qb.DocType.return_value.tax_id.like.assert_called_once_with("%01055%")
+            asked.run.return_value = []
+            none = records.query({"q": "0-1055"})[1]
+        # 交给列表查询的是普通的一串编码，不是查询对象（框架会对查询对象无限取值，内存吃光）；全部都在，没有上限
+        self.assertEqual([row for row in found if row[1] == "in"], [["customer", "in", codes]])
+        self.assertEqual([row for row in none if row[1] == "in"], [])
+        self.assertFalse(asked.limit.called)
+        qb.DocType.return_value.tax_id.like.assert_called_with("%01055%")
 
     def test_the_list_is_sorted_by_what_the_page_asks(self):
         names = [row["docnum"] for row in records.rows({}, sort_by="total", sort_order="desc")]
