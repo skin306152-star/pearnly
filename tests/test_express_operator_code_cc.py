@@ -1270,6 +1270,34 @@ class HandsInByBatches(Base):
         left = [row for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents if row.state == "not_done"]
         self.assertEqual((len(left), {tasks._batch_stopped(row.reason) for row in left}), (250, {True}))
 
+    def stopped_midway(self, withdraw):
+        """后台正交着一批时点了停止（那一刻这一批还没交成，停止没撤到它们）。"""
+        api.hand_in("CO-1", self.task, self.ids)
+        state = {}
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        STATE["attrs"]["p.withdraw"] = lambda company, ids: {i: withdraw(i) if state else "withdrawn" for i in ids}
+        submit = STATE["attrs"]["p.submit"]
+
+        def stopping(*args):
+            tasks.push_control(self.task, tasks.STOP, [])
+            state["stopped"] = True
+            return submit(*args)
+
+        STATE["attrs"]["p.submit"] = stopping
+        tasks.hand_next(self.task)
+        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [200, 20])   # 后面的不再交
+        return frappe.get_doc("Pearnly Express Operator Task", self.task)
+
+    def test_a_batch_being_handed_in_when_the_user_stops_is_withdrawn_too(self):
+        doc = self.stopped_midway(lambda doc_id: "withdrawn")
+        self.assertEqual({(row.state, row.reason) for row in doc.documents}, {("not_done", tasks.STOPPED_REASON)})
+        self.assertEqual(doc.status, "attention")
+
+    def test_what_the_computer_already_took_from_that_batch_gets_the_stop(self):
+        doc = self.stopped_midway(lambda doc_id: "writing" if doc_id == "D0200" else "withdrawn")
+        self.assertEqual([row.doc_id for row in doc.documents if row.state == "queued"], ["D0200"])
+        self.assertEqual((doc.status, [c["action"] for c in tasks.take_controls(self.task)]), ("running", [tasks.STOP]))
+
     def test_exactly_200_go_in_at_once(self):
         api.hand_in("CO-1", self.task, self.ids[:200])
         self.assertEqual((len(self.submitted), self.queued, self.waiting()), (1, [], []))
