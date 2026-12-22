@@ -87,7 +87,7 @@ class DeployToolingMatch(unittest.TestCase):
 class Activation(unittest.TestCase):
     def run_activation(self, failure='', source_file=SOURCE, product='dms', records=None, themes=('pearnly', 'pearnly-ai'),
                        themes_record=None, containers=None, sites=('a.example.test', 'b.example.test'), unfinished=(),
-                       fail_site='', lose_site='', uncountable=''):
+                       fail_site='', lose_site='', uncountable='', long_exit='0'):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = source_file.read_text().replace('/opt/pearnly', str(root))
@@ -152,6 +152,8 @@ elif args and args[0] == 'inspect' and 'pearnly.role' in ' '.join(args):
     if args[-1] not in containers:
         sys.exit(1)
     print(containers[args[-1]]['labels'])
+elif args and args[0] == 'inspect' and 'ExitCode' in joined:
+    print(os.environ.get('FAKE_LONG_EXIT', '0'))
 elif args and args[0] == 'inspect':
     print('sha256:old-running-image')
 elif args and args[0] == 'top':
@@ -182,7 +184,7 @@ elif 'ps' in args:
             env = dict(os.environ, PATH=str(root)+os.pathsep+os.environ['PATH'],
                        TRACE=str(root/'trace'), FAIL_AT=failure, FAKE_CONTAINERS=json.dumps(containers or {}),
                        FAKE_SITES='\n'.join(sites), FAKE_UNFINISHED=' '.join(unfinished), FAIL_SITE=fail_site,
-                       FAKE_LOSE_SITE=lose_site, FAKE_UNCOUNTABLE=uncountable)
+                       FAKE_LOSE_SITE=lose_site, FAKE_UNCOUNTABLE=uncountable, FAKE_LONG_EXIT=long_exit)
             result = subprocess.run(['bash', str(script), IMAGE, product], env=env,
                                     text=True, capture_output=True, timeout=10)
             trace = [json.loads(line) for line in (root/'trace').read_text().splitlines()]
@@ -206,6 +208,23 @@ elif 'ps' in args:
         self.assertEqual(trace[find('backup --with-files')]['image'], 'sha256:old-running-image')
         self.assertLess(find('enable-scheduler'), find('up -d'))
         self.assertLess(find('up -d'), find('set-maintenance-mode off'))
+
+    def test_a_long_task_gets_fifteen_minutes_while_the_site_is_still_open(self):
+        for product, worker in (('erp', 'erp-masters-worker'), ('cowork', 'cowork-long-worker')):
+            with self.subTest(product=product):
+                result, trace = self.run_activation(product=product)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = [' '.join(row['args']) for row in trace]
+                find = lambda text: next(i for i, call in enumerate(calls) if text in call)
+                self.assertLess(find(f'stop -t 900 {worker}'), find('set-maintenance-mode on'))
+                self.assertNotIn(worker, calls[find('stop -t 660')])
+                self.assertLess(find('stop -t 660'), find('up -d'))
+                self.assertNotIn('was stopped', result.stderr)
+        result, trace = self.run_activation(product='erp', long_exit='137')  # 15 分钟没做完，被强停：照旧继续、说一声
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('erp-masters-worker was still working after 15 minutes', result.stderr)
+        _result, trace = self.run_activation(product='dms')
+        self.assertFalse([row for row in trace if '900' in row['args']])
 
     @staticmethod
     def maintenance(group, role='maintenance', top=None):
@@ -400,7 +419,7 @@ elif 'ps' in args:
         result, trace = self.run_activation(product='cowork')
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [row['args'] for row in trace]
-        drain = next(i for i, args in enumerate(calls) if '660' in args and 'stop' in args)
+        drain = next(i for i, args in enumerate(calls) if '900' in args and 'stop' in args)
         start = next(i for i, args in enumerate(calls) if 'up' in args)
         self.assertIn('cowork-long-worker', calls[drain])
         self.assertIn('cowork-long-worker', calls[start])
@@ -409,7 +428,7 @@ elif 'ps' in args:
         result, trace = self.run_activation(product='erp')
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [row['args'] for row in trace]
-        drain = next(i for i, args in enumerate(calls) if '660' in args and 'stop' in args)
+        drain = next(i for i, args in enumerate(calls) if '900' in args and 'stop' in args)
         start = next(i for i, args in enumerate(calls) if 'up' in args)
         self.assertIn('erp-masters-worker', calls[drain])
         self.assertIn('erp-masters-worker', calls[start])
