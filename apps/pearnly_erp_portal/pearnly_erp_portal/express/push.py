@@ -775,14 +775,6 @@ def _send(doctype, name, operator, poll=False):
             payload = {**payload, "vat_fields": vat_fields,
                        "payload_version": max(int(payload.get("payload_version") or 1), pos_day.VAT_FIELDS_PAYLOAD_VERSION)}
         version = int(payload.get("payload_version") or 1)
-        # 代录归点开始的人、钉在他自己的电脑上（谁的活谁的电脑做，12-22 真机：同一本账套挂两台时落到了另一台）；直写仍归开单人、领单时判
-        actor = frappe.session.user if operator else actor_of(doctype, row, book["key"])
-        pinned = jobs.pin(actor, book["key"], chosen=str(operator.get("computer") or ""), version=version) if operator else ""
-        if pinned is None:
-            # 他自己的电脑没有一台能写这份账套：停下说明，不落到同事的电脑上（代录要占用那台的 Express）；他的电脑报上来后任务再交
-            _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER})
-            frappe.db.commit()
-            return {"status": "held", "reason": contracts.NO_WRITER}
         # 一张单同时最多一件没撤销的写账件（作废件另算）：清掉 `ledger_job` 重交的路径（再写一次、改选对方档、代录再录）
         # 都先撤旧件；锁里仍见没撤销的就不再排（接回它），不会因并发或漏撤排出第二件、写两次账
         earlier = jobs.of_source(doctype, name)
@@ -792,6 +784,14 @@ def _send(doctype, name, operator, poll=False):
             _set(doctype, name, {"ledger_job": live[-1]["job"]})
             frappe.db.commit()
             return {"status": "already_queued"}
+        # 代录归点开始的人、钉在他自己的电脑上（谁的活谁的电脑做，12-22 真机：同一本账套挂两台时落到了另一台）；直写仍归开单人、领单时判
+        actor = frappe.session.user if operator else actor_of(doctype, row, book["key"])
+        pinned = jobs.pin(actor, book["key"], chosen=str(operator.get("computer") or ""), version=version) if operator else ""
+        if pinned is None:
+            # 他自己的电脑没有一台能写这份账套：停下说明，不落到同事的电脑上（代录要占用那台的 Express）；他的电脑报上来后任务再交
+            _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.NO_WRITER})
+            frappe.db.commit()
+            return {"status": "held", "reason": contracts.NO_WRITER}
         # 撤掉的那几件（与作废件）占着原来的请求号：后面的按第几件编号。锁里、且已核过没有没撤销的件，这个数只在显式撤旧件
         # 再交时增加，不会因并发现算成下一件（编号算法与线上已排的件一致）
         key = (f"{OPERATOR_KEY}{operator['id']}:" if operator else f"erp:{DIRECTIONS[doctype]}:") + body['ref'] \
@@ -955,7 +955,9 @@ def _state(view):
         return contracts.MISMATCH if view.get("verify_state") == "mismatch" else contracts.WRITTEN
     if status in ("queued", "leased"):
         return contracts.QUEUED
-    if status == "cancelled":
+    if status == "cancelled" or str(view.get("reason") or "") in contracts.AUTO_RETRY_REASONS:
+        # 转人工的件没人会自己再交：原因与「每分钟再试」的同码时（代录钉的电脑断开了，`jobs.release_pins` 的没有能写的电脑）记失败，
+        # 不记停下——停下 + 这些原因算「录入中」（`contracts.ledger_word`），人会一直等
         return contracts.FAILED
     return contracts.HELD
 

@@ -8,7 +8,9 @@ FLOWOP）。B 登录两台（one 的 CC 窗口开着他的对话页，two 是他
 2. one 关着再交一张（另一段代录对话）：照样钉在 one、排着；two、A 那台领不到；任务状态给出在等的电脑名称；one 一上线就领到。
 3. 从浏览器发起（他最后在用的页面不在任何一台 CC 里）、one 关着：钉在他在线的 two。
 4. 从浏览器发起、他两台都关着：钉在他上次录单的 two、排队等它，同事 A 那台在线也领不到；two 上线就领。
-5. 每台电脑各配一条连接：同事那台在另一条连接上在线、他的都关着，仍写进他那一处。
+5. 每台电脑各配一条连接：同事那台在另一条连接上在线、他的都关着，票上原来指着同事那条、对话选他那条上的账套，仍写进他那一处；
+   他那台上线领走、回执成功，推送记录与任务都收尾。对话选的是只在同事那条上的账套：当场说没有能写的电脑，不给同事。
+6. 被钉的电脑在 CC 里断开：排着的那张转人工、不给同事；重交钉到他自己的另一台，录完收尾。
 
 没有页面步骤、不调模型。cleanup 按连接删掉造的数据、对话、任务与电脑。
 """
@@ -60,15 +62,15 @@ def done(machine):
         context = receipt_auth.authenticate(tokens[machine["machine"].credential_id], handle)
         transport.acknowledge(context, {{"log_id": handle, "result": "success"}})
         frappe.db.commit()
-def start(*numbers):
+def start(*numbers, ledger=None):
     frappe.set_user({B!r})
     names = [recognized(number) for number in numbers]
-    made = sessions.create(project=company["id"], period=period, mode="operator")
+    made = sessions.create(project=company["id"], period=period, mode="operator", ledger=ledger)
     frappe.db.commit()
     handed = api.hand_in(company["id"], made["task"], names)
     frappe.db.commit()
     records = [frappe.db.get_value("Cowork OCR History", name, "last_push_record") for name in names]
-    out = {{"docs": names, "results": handed.get("results"), "task": tasks.read(made["task"])["computer"],
+    out = {{"docs": names, "results": handed.get("results"), "task": tasks.read(made["task"])["computer"], "task_name": made["task"],
             "routes": [frappe.db.get_value("Cowork Push Record", record or "", "route_device") for record in records]}}
     out["waiting"] = products.waiting_on(company["id"], {B!r}, out["task"])
     frappe.set_user({A!r})
@@ -119,6 +121,41 @@ result["places"] = {{"writers": pool.writers(other, "flowop"), "colleague": coll
                     "mine": pool.operating_place(places, {B!r}), "none": pool.operating_place(places, "nobody@cowork.regression"),
                     "alone": pool.pin(other, "flowop", {B!r}), "phone": pool.pin(other, "flowop", "nobody@cowork.regression"),
                     "first": first_conn["name"]}}
+def ended(started):
+    record = frappe.db.get_value("Cowork OCR History", started["docs"][0], "last_push_record")
+    frappe.set_user({B!r})
+    task = tasks.settle(started["task_name"])
+    frappe.db.commit()
+    frappe.set_user({A!r})
+    row = frappe.db.get_value("Cowork Push Record", record or "", ["connection", "status", "reason", "route_device", "written_by_device"], as_dict=True) or {{}}
+    return {{**row, "task": task["status"]}}
+from pearnly_cowork.companies import service as company_service
+books = company_service.listed_books(company_service.get(company["id"]), None)
+ledgers = {{place[0]: book["identity"] for book in books for place in book.get("places") or []}}
+foreign = start("FLOW-PIN-{tag}-8", ledger=ledgers[conn["name"]])
+result["foreign"] = {{**foreign, "claims": [["office", take(office)], ["colleague", take(colleague)]]}}
+split = start("FLOW-PIN-{tag}-6", ledger=ledgers[first_conn["name"]])
+claims = [["office", take(office)], ["colleague", take(colleague)]]
+seen(two, True)
+claims.append(["two", take(two)])
+done(two)
+result["split"] = {{**split, "claims": claims, "end": ended(split)}}
+# 6. 被钉的那台在 CC 里断开：转人工、不给同事；重交钉他自己的另一台
+seen(two, False)
+left = start("FLOW-PIN-{tag}-7", ledger=ledgers[first_conn["name"]])
+credentials.leave(two["machine"])
+frappe.db.commit()
+stopped = ended(left)
+claims = [["office", take(office)], ["colleague", take(colleague)]]
+frappe.set_user({B!r})
+tasks.answer(left["task_name"], left["docs"][0], [])
+frappe.db.commit()
+frappe.set_user({A!r})
+claims += [["office", take(office)], ["colleague", take(colleague)]]
+seen(one, True)
+claims.append(["one", take(one)])
+done(one)
+result["left"] = {{**left, "stopped": stopped, "claims": claims, "end": ended(left)}}
 frappe.cache.delete_value(attention.LAST + {B!r})
 print(json.dumps(result, default=str))
 """)
@@ -161,6 +198,20 @@ print(json.dumps({{**leftovers(), "devices": frappe.db.count({DEVICES!r}, {{"lab
         {"case": "每台电脑各配一条连接：同事的在线、他的都关着，仍写进他那一处；只剩同事那条时说没有能写的，没登记过电脑的才照直写", "seen": params["places"],
          "ok": params["places"]["writers"] == [params["places"]["colleague"]] and params["places"]["mine"] == [params["places"]["first"], "flowop"]
          and params["places"]["none"] is None and params["places"]["alone"] is None and params["places"]["phone"] == ""},
+        {"case": "对话选的账套只在同事那条连接上：当场说没有能写的电脑，同事两台都领不到", "seen": params["foreign"],
+         "ok": [(row["status"], row["reason"]) for row in params["foreign"]["results"]] == [("failed", "push.no_writer")]
+         and params["foreign"]["routes"] == [None] and params["foreign"]["claims"] == [["office", []], ["colleague", []]]},
+        {"case": "每台电脑各配一条连接，走完整张单：交在他那条连接、同事两台都领不到、他的上线领走录成，记录与任务都收尾", "seen": params["split"],
+         "ok": params["split"]["routes"] == [where["two"]] and params["split"]["waiting"] == LABEL
+         and params["split"]["claims"] == [["office", []], ["colleague", []], ["two", params["split"]["docs"]]]
+         and params["split"]["end"] == {"connection": params["places"]["first"], "status": "success", "reason": params["split"]["end"]["reason"],
+                                        "route_device": where["two"], "written_by_device": where["two"], "task": "finished"}},
+        {"case": "被钉的电脑在 CC 里断开：转人工说明没有能写的、同事领不到；重交钉他自己的另一台、录成", "seen": params["left"],
+         "ok": params["left"]["routes"] == [where["two"]] and (params["left"]["stopped"]["status"], params["left"]["stopped"]["reason"],
+                                                               params["left"]["stopped"]["task"]) == ("manual", "push.no_writer", "attention")
+         and params["left"]["claims"] == [["office", []], ["colleague", []]] * 2 + [["one", params["left"]["docs"]]]
+         and (params["left"]["end"]["status"], params["left"]["end"]["written_by_device"], params["left"]["end"]["task"])
+         == ("success", where["one"], "finished")},
         {"case": "造的连接、公司、锁、电脑都清掉了", "seen": left, "ok": not any((left or {}).values())},
     ]
 

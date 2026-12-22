@@ -331,13 +331,16 @@ def _install_frappe():
     # 电脑改挂时文件夹域的钩子（`cowork_reader_device_moved`，ADR-021 第 4 批）：记进池替身的事件里，与可达行转移排在一起
     # 电脑退役前推送域的钩子（`cowork_device_retiring`，10-16 审查）：冻结给它的排队定时任务单转人工；记进事件，并在 LOCKS 里
     # 记一笔（推送记录要在电脑行之前锁）
-    hooks = {"cowork_reader_device_moved": ["folder.readers.moved"], "cowork_device_retiring": ["push.release_route"]}
+    hooks = {"cowork_reader_device_moved": ["folder.readers.moved"], "cowork_device_retiring": ["push.release_route"],
+             "cowork_device_left": ["push.release_operators"]}
     frappe.get_hooks = lambda name: hooks.get(name, [])
 
     def get_attr(path):
         events = sys.modules["pearnly_cowork.connections.pool"].EVENTS
         if path == "push.release_route":
             return lambda device: events.append(("retiring", device)) or LOCKS.append(("PUSH", device))
+        if path == "push.release_operators":  # 断开一条连接：钉给它、还在排队的代录单转人工（同样在电脑行之前锁）
+            return lambda connection, device: events.append(("left", connection, device)) or LOCKS.append(("PUSH", device))
         return lambda *args: events.append(("readers", *args))
 
     frappe.get_attr = get_attr
@@ -1175,7 +1178,7 @@ class MigratedPool(Base):
         device = self.row(self.express_key)["device"]
         pool.EVENTS.clear()
         credentials.leave(self.auth(self.express_key))
-        self.assertEqual(pool.EVENTS, [("forget", device, self.express)])
+        self.assertEqual(pool.EVENTS, [("forget", device, self.express), ("left", self.express, device)])  # 钉给它的代录单转人工（12-22）
         self.assertIsNone(STORE[DEVICE][device].get("retired_at"))
         self.assert_lock_order()
 

@@ -2151,6 +2151,7 @@ class ReaderDevicesPlumbing(unittest.TestCase):
         # 10-16 审查：冻结给旧记录的定时任务推送记录也跟着改挂（推送域同一个钩子）
         self.assertIn('"pearnly_cowork.push.native.service.reroute"]', hooks)
         self.assertIn('cowork_device_retiring = ["pearnly_cowork.push.native.service.release_route"]', hooks)
+        self.assertIn('cowork_device_left = ["pearnly_cowork.push.native.service.release_operators"]', hooks)
 
     def test_reader_ids(self):
         self.assertEqual(contracts.reader_ref("CCD-1", "CWEC-a"), "CCD-1|CWEC-a")
