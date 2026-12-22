@@ -76,8 +76,10 @@ def _current_codes(pages, config):
     """明细行的存货码（ERP 商品上记的 Express 编码）这份账套里已经没有了（Express 改了 / 删了，ERP 还没同步）：去掉这个码，
     交给写账规则按品名认，认不出就停下让人在 ERP 里选（不把认不出的码交给电脑，写一次失败一次）。没读到存货表时不核。
     仓库同理（12-22）：行上带的仓码这份账套的仓库表里没有了就去掉，多仓的照规则按这一行问仓（原来问了也没用：行上的旧码盖过
-    人的回答，直写回 ``ERR_LOCATION``、代录录到仓格才停）。没读到仓库表时不核。"""
+    人的回答，直写回 ``ERR_LOCATION``、代录录到仓格才停）。没读到仓库表、或不出仓库题时不核。"""
     warehouses = {str(row.get("code") or "").strip() for row in config.get("reported_warehouses") or []}
+    if not choice_rules.warehouses_in_use(config.get("reported_warehouses")):
+        warehouses = set()  # 不会出仓库题（在用的仓不到两个）：留着旧码让写账停下，不清空后悄悄写进主仓
     for item in pages[0]["fields"]["items"] if warehouses else ():
         if item.get("loccod") and str(item["loccod"]).strip() not in warehouses:
             item["loccod"] = ""

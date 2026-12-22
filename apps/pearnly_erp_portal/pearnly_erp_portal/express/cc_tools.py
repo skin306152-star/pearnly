@@ -308,10 +308,10 @@ def _outcome(kind, name) -> dict:
                 **_reason(state, reason)}
     job = _job(row)
     if state == contracts.HELD:
+        if _unconfirmed(row, job):  # 先于「归代录」：代录的件结果不明（可能已写进）也照实说不明，不说成没录成
+            return {"status": direct_push.UNCONFIRMED, **_reason(state, reason)}
         if push.operator_owned(kind.doctype, name):
             return {"status": WITH_OPERATOR, **_reason(state, contracts.OPERATOR_OWNED)}
-        if _unconfirmed(row, job):
-            return {"status": direct_push.UNCONFIRMED, **_reason(state, reason)}
         if api._view(kind.doctype, row).get("needed"):
             return {"status": direct_push.NEEDS_CHOICE, **_reason(state, reason)}
         if reason in contracts.SELF_HEALING:

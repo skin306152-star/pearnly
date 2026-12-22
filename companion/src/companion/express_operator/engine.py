@@ -800,6 +800,8 @@ class Engine:
         if reason == "master_missing":
             if self._stage == "line":
                 return {"item": "item_missing", "loc": "warehouse_missing"}.get(self._line_cell, "unknown_screen")
+            if self._stage == "save":
+                return "unknown_screen"  # 明细都录完了（合计、保存）还弹查找框：不是哪个码缺了
             # 表头上停在部门格（12-18 实录 d08：部门码不在主档同样弹查找框）：部门没有，不是对方没有
             return "department_missing" if self.form and self.form.values.get(self._header_label) == "department" \
                 else "party_missing"
@@ -817,7 +819,8 @@ class Engine:
         if rule.get("reason") != "master_missing":
             return Blocked(reason, self._text(w)[:200])
         if reason == "unknown_screen":
-            return Blocked(reason, f"stopped · line{self._lines_done + 1}.{self._line_cell}: lookup box")
+            at = f"line{self._lines_done + 1}.{self._line_cell}" if self._stage == "line" else self._stage
+            return Blocked(reason, f"stopped · {at}: lookup box")
         line = self.draft.lines[self._lines_done] if self.draft and self._stage == "line" else None
         code = {"item_missing": line.item_code, "warehouse_missing": line.loc}.get(reason, "") if line else \
             (self.draft.department if reason == "department_missing" else self.draft.party_code) if self.draft else ""
@@ -1227,17 +1230,31 @@ class Engine:
         shown = _norm(text)
         return bool(name and shown == name) or len(text) > LOCCOD_MAX
 
-    def _past_name_column(self, where: str, text: str, line) -> None:
+    def _past_name_column(self, where: str, text: str, line, item_x: int) -> None:
         """有的账套录单时品名可以改：品码回车先停在品名格、再回车才到仓格（12-20 测试机 1 NLTTEST 赊销 STOCK-CP-IV；69EXP\\TEST
         不停）。原来不认这一格：仓码打进品名、数量打进仓格，Express 拿数量当仓码去查、弹查找框，整张作废占号。停在品名格就再按一下
         回车，品名不改。最多一格。"""
         focus = self._cell()
+        deadline = self.clock() + UNIT_WAIT_S
+        # Express 慢：焦点还停在品码格，格里的字是品码不是品名，先等它走开再认（认错多按一次回车，后面整行错位）
+        while (focus.get("rect") or [item_x + 9])[0] <= item_x + 8 and self.clock() < deadline:
+            self.act([{"do": "wait", "ms": SLOW_STEP_MS}], windows=False)
+            focus = self._cell()
         self._note_cell(f"{where}.after_item", "", focus)
+        if (focus.get("rect") or [item_x + 9])[0] <= item_x + 8:
+            self._line_cell = "item"
+            raise Unexpected("the cursor did not leave the item cell")
         if self._is_name_cell(line, str(focus.get("text") or "")):
             self._line_cell = "name"
             self._event("name_column", where=where)
             self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 400}], text, {"stage": "line"})
         self._line_cell = "loc"
+
+    def _past_name_or_recover(self, where: str, text: str, line, item_x: int) -> None:
+        try:
+            self._past_name_column(where, text, line, item_x)
+        except Unexpected as error:
+            self._recover(where, str(error), text, {"stage": "line"})
 
     def _type_cell(self, where: str, value: str, line_text: str) -> None:
         self._line_cell = where.rsplit(".", 1)[-1]
@@ -1300,7 +1317,7 @@ class Engine:
                                          text, {"stage": "line"})
             qty_cell: Dict = {}
             ops = [lambda: self._type_cell(f"{where}.item", line.item_code, text), lambda: enter(1000),
-                   lambda: self._past_name_column(where, text, line),
+                   lambda: self._past_name_or_recover(where, text, line, start[0]),
                    lambda: line.loc and self._type_cell(f"{where}.loc", line.loc, text), lambda: enter(400),
                    lambda: self._type_cell(f"{where}.qty", line.qty, text),
                    lambda: qty_cell.update(self._cell()), lambda: enter(900),
@@ -1371,7 +1388,7 @@ class Engine:
         self.ensure_form(T)
         header_text = (f"正在新建一张 {T} 单（单号显示 {T}**NEW**），表头对方码 {d.party_code}、日期 {d.date_be}"
                        + (f"、对方单号 {d.ref_no}" if d.ref_no else "") + "，没有弹窗。")
-        self._not_a_half_document(T)
+        self.not_a_half_document(T)
         self.command("new")
         self.act([{"do": "wait", "ms": 1200}])
         self._dialogs_after("new", header_text, {"stage": "header"})  # 新建之后当场查弹框（B1 E4：-330 授权等）
@@ -1382,6 +1399,7 @@ class Engine:
             self._recover("new", "not in new-document state", header_text, {"stage": "header"})
         self.walk_header(header_text)
         self.enter_lines()
+        self._stage = "save"
         total = d.totals()["total"]
         before_text = f"新建中的 {T} 单，明细共 {len(d.lines)} 行，含税合计 {total}，没有弹窗，还没保存。"
         looked = self.check_totals(before_text)
@@ -1430,11 +1448,12 @@ class Engine:
         self.checkpoint("after_save", saved_text, {"stage": "saved", "saved": True}, reverify=lambda: self.saved_check(T))
         return self.saved_check(T) or SAVED_UNREAD
 
-    def _not_a_half_document(self, T: str) -> None:
+    def not_a_half_document(self, T: str) -> None:
         """按「新建」之前：前台这个窗口的单号格已是新单（「IV**NEW**」，或赊销 / 现销刚新建的「IV」）——是用户录到一半的同一种单，
         不在它上面录、不取消，原样交人。"""
         number = self.docnum_text().upper()
-        if "NEW" in number or number == T:
+        # 只显示前缀（没有任何单的空单据簿也可能这样）：还要「保存」亮着才算在录
+        if "NEW" in number or (number == T and self.recipe.commands["save"] in self.toolbar_on()):
             self._hands_off = True
             raise NeedHuman(LEFT_OPEN, "an unsaved document of the same type was already open: left as it is")
 
