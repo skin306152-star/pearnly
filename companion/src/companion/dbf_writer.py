@@ -475,6 +475,8 @@ def _error_code(e: Exception) -> str:
     """异常 → 云端错误码。入库路的失败单独给码,会计一眼知道是"库存"这步卡住而非写盘出错。"""
     if isinstance(e, purchase_lines.GroupAccountMissing):
         return ERR_GROUP_ACCOUNT
+    if isinstance(e, product_master.StockUnitMissing) or isinstance(e.__cause__, product_master.StockUnitMissing):
+        return product_master.StockUnitMissing.code
     if isinstance(e, purchase_lines.StockLineError):
         # 入库路新建库存品挂的存货科目组不合格:单独给码,产品端让人选一次组(见 stock_template.ERR_STOCK_GROUP)
         return (stock_template.ERR_STOCK_GROUP if isinstance(e.__cause__, stock_template.InventoryAccountUnfit)

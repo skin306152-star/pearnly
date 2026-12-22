@@ -489,7 +489,8 @@ def _handle_operator_task(cfg, qc, task, st):
             ready, _unmarked = _quick_retry(lambda: operator_masters.prepare(payload, st), task.id)
             if not ready.ok:
                 log.warning(f"✗ operator task {task.id} masters: {ready.error_code} · {ready.error}")
-                qc.ack_failure(task.id, ready.error, error_code=ready.error_code, outcome=ready.outcome)
+                qc.ack_failure(task.id, ready.error, error_code=ready.error_code, outcome=ready.outcome,
+                               **({"meta": {"choice": ready.choice}} if ready.choice else {}))
                 return ready.outcome
             # 写账件号用同一件每次派都一样的键（投递号重派时换新）：宿主据此分辨「同一件再派来」与站点交来的新指令
             # st 是这张单的 Express 设置（程序、账套）；成员配置 cfg 带站点与令牌，AI 接手走它的通道

@@ -309,8 +309,8 @@ def test_an_explicit_unit_code_never_falls_back_even_without_guided(acct):
 
 
 def test_a_new_stock_item_takes_the_unit_code_or_asks_for_one(acct):
-    """新建库存品：给了单位码 → 四个单位列都写它、不算猜的；引导模式下单位解析不出（以前取账套众数、只在回执标 unit_guessed）→ UNIT_CHOICE；
-    不带 guided 照旧取众数并在回执标 unit_guessed。"""
+    """新建库存品：给了单位码 → 四个单位列都写它、不算猜的；单位解析不出、票面没写 → UNIT_CHOICE、整单不写；
+    12-22 起不带 guided 的（网页、LINE、定时、旧版本载荷）也一样，不再取众数。"""
     before = _state(acct)
     res = _buy(acct, _purchase([_new("stock_item", unit="โหล")], **GUIDED), make_backup=True)
     assert not res.ok and res.error_code == "UNIT_CHOICE"
@@ -322,8 +322,13 @@ def test_a_new_stock_item_takes_the_unit_code_or_asks_for_one(acct):
     assert {made[field].strip() for field in ("QUCOD", "PQUCOD", "SQUCOD", "CQUCOD")} == {"ขด"}
     assert res.line_modes[0]["created"] is True and res.line_modes[0]["unit_guessed"] is False
     assert res.line_modes[0]["name"] == NEW  # 回执带品名与新建标记，两产品显示「{品名}：新物料」
-    guessed = _buy(acct, _purchase([_new("stock_item", unit="โหล", name="ของอีกอย่าง")], ref_no="PO-5", **V21))
-    assert guessed.ok and guessed.line_modes[0]["unit_guessed"] is True and guessed.line_modes[0]["unit_code"] == "ถง"
+    before = _state(acct)
+    for unit in ("โหล", ""):
+        for version in (V21, {}):
+            res = _buy(acct, _purchase([_new("stock_item", unit=unit, name="ของอีกอย่าง")], ref_no="PO-5", **version))
+            assert not res.ok and res.error_code == "UNIT_CHOICE" and res.choice["lines"][0]["name"] == "ของอีกอย่าง"
+            assert "ขด" in res.choice["unit_table"]
+    assert _state(acct) == before
 
 
 # ---------------- 新建库存品的科目组、分类 A10 ----------------
