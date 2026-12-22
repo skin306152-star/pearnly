@@ -5334,3 +5334,23 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/companion/pool.py",
   "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
 ]
+
+[[flow]]
+id = "cowork.one-book-two-computers"
+title = "Cowork 同一本账两台电脑各配一条连接：选账套只列一本，选它以后直写、代录都写到自己那台电脑，以前存下的编号照样认得"
+module = "scripts/flows/cowork_one_book_two_computers.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/ledger.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/pool.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/identity.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/provider.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/write_scope.py",
+]
