@@ -5,7 +5,7 @@
 #                                                （要有部署授权，按「攒批部署」规矩来）
 #   scripts/production/deploy.sh --tag <标记>    部署已有的发布标记（重跑、或部署 main 上更早的提交）；标记所指提交必须在 main 上
 #   scripts/production/deploy.sh --dry-run [--tag <标记>] [--digest sha256:<64位>]
-#                                                演练：不打标记、不构建、不放镜像，用最近一次已放上生产的镜像走到放镜像前一步；
+#                                                演练：不打标记、不构建、不放镜像，用生产正在跑的镜像走到放镜像前一步；
 #                                                只读连生产一次，做部署前租户配置对比
 #   scripts/production/deploy.sh --tag <标记> --digest sha256:<64位> [--skip-stage]
 #                                                这个标记已经构建过：跳过构建（--skip-stage 再跳过放镜像）
@@ -35,7 +35,7 @@
 #      deploy-run.sh 照旧逐个激活 ERP / Cowork / DMS / 基础层，之间等可用内存 ≥ 8 GB，每 10 秒记内存，最后跑 deploy-readback.sh。
 #      激活前用新镜像起一次性只读容器预览站外 LINE 表面（PLAN 逐套写进日志，没跑成即失败、线上没动）；三个产品激活后、
 #      基础层前同步（富菜单：有漂移才发布、发布后重挂并回读，不一致即失败；没凭据的站点跳过并列出）。
-#      演练（--dry-run）也经一次 SSH 跑同一份预览，用最近一次放上生产的镜像，或 --digest 指定已放上去的那份。
+#      演练（--dry-run）也经一次 SSH 跑同一份预览，用生产正在跑的镜像，或 --digest 指定已放上去的那份。
 #   4. 看进度：一条 SSH 长连接在服务器那头 tail 日志，部署结束自己断开；中途断线等 120 秒再接，最多 5 次。不在本机循环反复新建 SSH。
 #   5. 回读通过后跑登录后端到端（e2e_gate：测试租户、本机无头浏览器）；不通过停下，没测到只打印。
 # 任何一步失败立刻停下，打印现在停在哪、生产受没受影响、下一步怎么处理；不自动回滚。
@@ -79,7 +79,7 @@ fi
 if [[ -n "$digest" && -z "$tag" && $mode != dry-run ]]; then
   printf '--digest 要和 --tag 一起用（跳过的是那个标记的构建）\n' >&2; exit 2
 fi
-# 演练带 --digest：只用来做站外 LINE 表面预览（那份镜像要已放上生产机），其余照旧用最近一次放上生产的镜像
+# 演练带 --digest：只用来做站外 LINE 表面预览（那份镜像要已放上生产机），其余照旧用生产正在跑的镜像
 preview_digest=
 if [[ $mode == dry-run ]]; then preview_digest=$digest; digest=; fi
 if [[ -n "$tag" && ! "$tag" =~ ^release-[0-9]{8}-[0-9]{4}$ ]]; then
@@ -169,13 +169,31 @@ flows_gate() {
       stop "提交 $short ${line:+只跑过受影响的流程（${line#* }），}不能沿用之前的全套：$inherited" "生产没动" "$rerun"
     say "流程用例：$inherited"
   fi
-  # 存量提醒（不拦）：上次放上生产以来改到的、还没有流程兜底的入口背后模块（scripts/flows/coverage.py 的存量清单）
-  local last note
-  last=$(cd "$REPO" && gh run list --workflow stage-production.yml --status success --limit 1 --json headSha --jq '.[0].headSha // ""' 2>/dev/null) || last=
-  if [[ "$last" =~ ^[0-9a-f]{40}$ ]]; then
-    note=$(cd "$REPO" && python3 scripts/flows/coverage.py --deploy-note --base "$last" --head "$sha" 2>/dev/null) || note=
-    [[ -z "$note" ]] || printf '%s\n' "$note" | sed 's/^/  ⚠ /'
+}
+
+# 生产此刻在跑的镜像（config_gate 同一次 SSH 顺带读三个产品 web 容器，只读）：演练用哪份镜像、「上次上线以来改了什么」都以它为准。
+# 不查 GitHub 的放镜像 / 构建运行：那些记录会被清掉（10-31 至 12-19 的整段查不到，12-10 起演练因此停在 10-30 的旧运行上）。
+live_digest= live_sha=
+read_live() {  # read_live <__LIVE 行：镜像 revision>
+  local rows
+  rows=$(printf '%s\n' "$1" | sort -u | grep . || true)
+  if [[ $(grep -c . <<<"$rows") -gt 1 ]]; then
+    say "  ⚠ 三个产品跑的不是同一份镜像（有一次部署停在半路？）："
+    printf '%s\n' "$rows" | sed 's/^/      /'
+  elif [[ "$rows" =~ ^"$IMAGE_REPO"@(sha256:[0-9a-f]{64})\ ([0-9a-f]{40})$ ]]; then
+    live_digest=${BASH_REMATCH[1]} live_sha=${BASH_REMATCH[2]}
+    say "生产正在跑：提交 ${live_sha:0:8}，$live_digest"
+  else
+    say "  ⚠ 没读到生产正在跑的镜像：${rows:-没有回传}"
   fi
+}
+
+# 存量提醒（不拦）：生产正在跑的提交以来改到的、还没有流程兜底的入口背后模块（scripts/flows/coverage.py 的存量清单）
+coverage_note() {
+  local note
+  [[ -n "$live_sha" ]] || return 0
+  note=$(cd "$REPO" && python3 scripts/flows/coverage.py --deploy-note --base "$live_sha" --head "$sha" 2>/dev/null) || note=
+  [[ -z "$note" ]] || printf '%s\n' "$note" | sed 's/^/  ⚠ /'
 }
 
 # 站外 LINE 表面预览（11-28）：用要上线的镜像（surfaces-plan.sh，生产机上一次性只读容器）逐站对照，打印每个站点
@@ -242,17 +260,20 @@ config_gate() {
     collect="python3 -c 'import base64,sys,zlib; exec(compile(zlib.decompress(base64.b64decode(sys.argv[1])), \"external-config-collect\", \"exec\"))' $(python3 -c 'import base64,sys,zlib; print(base64.b64encode(zlib.compress(open(sys.argv[1],"rb").read(), 9)).decode())' "$tmp/scripts/production/external-config-collect.py") || echo __EXT_FAILED"
   fi
   # 读到的站点配置（已去敏）经 stderr 回到本机，接着用来核 LIFF 落地地址；生产机上不落文件
-  # 同一次 SSH 顺带列出上次回读通过之后被重启 / 重建过的生产容器（手工动过生产的痕迹，只报告；workflow.md「手工动过生产」）
+  # 同一次 SSH 顺带列出上次回读通过之后被重启 / 重建过的生产容器（手工动过生产的痕迹，只报告；workflow.md「手工动过生产」），
+  # 以及三个产品正在跑的镜像与它的提交（read_live）
   out=$(ssh_production "python3 - --map-b64 $b64 --dump /dev/stderr; rc=\$?
 last=\$(cat $REMOTE_STATE/last-readback-ok 2>/dev/null || echo)
 if [ -z \"\$last\" ]; then echo '__MANUAL unknown'; else
 for c in \$(docker ps --format '{{.Names}}' | grep '^pearnly-production-'); do
   at=\$(docker inspect -f '{{.State.StartedAt}}' \$c); [ \"\$(date -d \"\$at\" +%s)\" -gt \"\$last\" ] && echo \"__MANUAL \$c \$at\"
 done; fi
+docker inspect -f '__LIVE {{.Config.Image}} {{index .Config.Labels \"org.opencontainers.image.revision\"}}' \
+  pearnly-production-erp-web-1 pearnly-production-cowork-web-1 pearnly-production-dms-web-1 2>/dev/null
 $collect
 exit \$rc" < "$tmp/scripts/production/check-tenant-config.py" 2> "$tmp/sites.json") || rc=$?
   printf '%s\n' "$out" | sed -n 's/^__EXT //p' > "$tmp/external.json"
-  printf '%s\n' "$out" | grep -v '^__MANUAL\|^__EXT' | sed 's/^/  │ /'
+  printf '%s\n' "$out" | grep -v '^__MANUAL\|^__EXT\|^__LIVE' | sed 's/^/  │ /'
   manual=$(printf '%s\n' "$out" | sed -n 's/^__MANUAL //p')
   if [[ "$manual" == unknown ]]; then
     say "  ⚠ 生产机上还没有回读通过的时间记录（这一版之后的第一次部署会记下）"
@@ -260,6 +281,7 @@ exit \$rc" < "$tmp/scripts/production/check-tenant-config.py" 2> "$tmp/sites.jso
     printf '  ⚠ 上次回读通过之后被重启 / 重建过的生产容器（手工动过生产就应当场跑过回读）：\n'
     printf '%s\n' "$manual" | sed 's/^/      /'
   fi
+  read_live "$(printf '%s\n' "$out" | sed -n 's/^__LIVE //p')"
   case $rc in
     0) say "租户配置对比通过" ;;
     1) rm -rf "$tmp"; stop "正式租户的配置与测试租户对不上（上面 BLOCK 行）" "生产没动" \
@@ -309,11 +331,10 @@ for product, sites in sorted(dumps.items()):
   say "LIFF 落地地址通过"
 }
 
-# 本批真机单：上次放上生产到这次改到的地图入口里，上线必验的与只能真机的（只打印，不拦）
+# 本批真机单：部署前生产在跑的提交到这次改到的地图入口里，上线必验的与只能真机的（只打印，不拦）
 batch_note() {
-  local last files
-  last=$(cd "$REPO" && gh run list --workflow stage-production.yml --status success --limit 1 --json headSha --jq '.[0].headSha // ""' 2>/dev/null) || last=
-  [[ "$last" =~ ^[0-9a-f]{40}$ && "$last" != "$sha" ]] || return 0
+  local last=$live_sha files
+  [[ -n "$last" && "$last" != "$sha" ]] || return 0
   files=$(git -c core.quotepath=off -C "$REPO" diff --name-only "$last" "$sha" 2>/dev/null) || return 0
   [[ -n "$files" ]] || return 0
   printf '\n本批（%s..%s）真机单与上线必验：\n' "${last:0:8}" "$short"
@@ -405,22 +426,11 @@ elif [[ $mode == dry-run ]]; then
   say "演练：不触发构建、不放镜像；只读连生产一次做租户配置对比"
   flows_gate
   config_gate
-  stage_run=$(gh run list --workflow stage-production.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-  [[ -n "$stage_run" ]] || stop "找不到成功的放镜像运行" "gh auth status 看登录"
-  digest=$(gh run view "$stage_run" --log | grep -m1 -oE 'DIGEST: sha256:[0-9a-f]{64}' | cut -d' ' -f2 || true)
-  [[ -n "$digest" ]] || stop "从放镜像运行 $stage_run 的日志里取不到 digest"
-  stage_head=$(gh run view "$stage_run" --json headSha --jq .headSha)
-  build_run=$(gh run list --workflow build-production.yml --status success --limit 20 --json databaseId,headSha \
-    --jq "[.[] | select(.headSha == \"$stage_head\")][0].databaseId // empty")
-  [[ -n "$build_run" ]] || stop "放镜像 $stage_run 对应提交 ${stage_head:0:8} 没有成功的构建"
-  candidate=$(step_conclusion "$build_run" "Verify the candidate")
-  [[ "$candidate" == success ]] || stop "构建 $build_run 的候选检查不是 success：$candidate"
-  build_digest=$(gh run view "$build_run" --log | grep -m1 -oE 'digest: sha256:[0-9a-f]{64}' | cut -d' ' -f2 || true)
-  say "最近一次放上生产：放镜像运行 ${stage_run}，提交 ${stage_head:0:8}，$digest"
-  say "对应构建运行 ${build_run}：候选检查 success，构建日志里推送的 digest ${build_digest:-（没取到）}"
-  [[ -z "$build_digest" || "$build_digest" == "$digest" ]] || stop "构建推送的 digest 与放镜像用的不一致"
-  plan_digest=${preview_digest:-$digest}
-  if [[ -n "$preview_digest" ]]; then plan_note="--digest 指定"; else plan_note="最近一次放上生产的镜像；要看这一批的预览，先构建并放镜像，再带 --digest 演练"; fi
+  coverage_note
+  plan_digest=${preview_digest:-$live_digest}
+  [[ -n "$plan_digest" ]] || stop "没读到生产正在跑的镜像，不知道用哪份预览" "生产没动" \
+    "看上面 ⚠ 行；知道要看哪份就带 --digest sha256:<已放上生产机的那份> 重跑"
+  if [[ -n "$preview_digest" ]]; then plan_note="--digest 指定"; else plan_note="生产正在跑的镜像；要看这一批的预览，先构建并放镜像，再带 --digest 演练"; fi
   say "站外 LINE 表面预览：用 ${plan_digest}（${plan_note}）"
   surfaces_preview "$IMAGE_REPO@$plan_digest"
   if runner=$(git -C "$REPO" show "$sha:scripts/production/deploy-run.sh" 2>/dev/null); then
@@ -435,8 +445,8 @@ elif [[ $mode == dry-run ]]; then
   say "服务器端脚本取自${source_note}，语法检查通过；生产机 ${host}，密钥在"
   batch_note
   printf '\n真实部署时接下来会执行（演练到此为止）：\n'
-  printf '  gh workflow run stage-production.yml --ref %s -f digest=%s\n' "${tag:-<新打的发布标记>}" "$digest"
-  printf '  git show <提交>:scripts/production/deploy-run.sh | ssh root@%s  → nohup bash %s/deploy-run-<短SHA>.sh %s@%s <提交>\n' "$host" "$REMOTE_STATE" "$IMAGE_REPO" "$digest"
+  printf '  gh workflow run stage-production.yml --ref %s -f digest=%s\n' "${tag:-<新打的发布标记>}" "$plan_digest"
+  printf '  git show <提交>:scripts/production/deploy-run.sh | ssh root@%s  → nohup bash %s/deploy-run-<短SHA>.sh %s@%s <提交>\n' "$host" "$REMOTE_STATE" "$IMAGE_REPO" "$plan_digest"
   say "演练完成，用时 $(( $(date +%s) - t0 )) 秒"
   exit 0
 else
@@ -445,6 +455,7 @@ else
   [[ "$busy" == 0 ]] || stop "已有一次生产镜像构建在跑" "等它结束，或确认那是谁的部署再决定"
   flows_gate
   config_gate
+  coverage_note
   t_start=$(date +%s)
   t_build=0 t_stage=0
   if [[ -z "$digest" ]]; then
