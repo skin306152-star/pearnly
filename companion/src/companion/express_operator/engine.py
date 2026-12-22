@@ -988,6 +988,12 @@ class Engine:
         ok = docnum.upper().startswith(T) and "NEW" not in docnum.upper() and re.search(r"\d", docnum)
         return docnum if ok and not self.in_edit() else ""
 
+    def _stored(self, T: str) -> str:
+        """按过「保存」之后判存好没有。单号是自己打的（``Draft.docnum``）时，单号格从表头起就是正式号的样子，Express 忙、工具栏一时读不到
+        就会把没存完的当成存好：还要账套里读得到这张完整的单。"""
+        docnum = self.saved_check(T)
+        return docnum if docnum and (self.draft is None or not self.draft.docnum or self._booked()) else ""
+
     # ── 固定流程 ────────────────────────────────────────────────────────────
     @staticmethod
     def _is_form(form: Form, title: str) -> bool:
@@ -1220,11 +1226,24 @@ class Engine:
                 return
         self._recover("header", "30 Enters did not reach the last header field", header_text, hdr)
 
+    def _number_used(self, docnum: str) -> bool:
+        """这个销项单号账套里有没有了（作废的也算，号用过就是用过）；读不了当没有，Express 自己会提示。"""
+        from .precheck import _rows_with
+
+        try:
+            return bool(_rows_with(self.book, "ARTRN", "DOCNUM", [docnum]))
+        except Exception:  # noqa: BLE001
+            return False
+
     def _fill_docnum(self, label: str, header_text: str, hdr: Dict) -> None:
         """单号格填票面号（只有销售、``Draft.docnum`` 有值时）。这一格新建时只有单据簿的前缀，会计在前缀后面接着打号；先照这样打，
         读回不对再整格重打。开的是别的单据簿（前缀不同）就不打，由 Express 往下编。"""
         d = self.draft
         _layer, seen = self.seen(self.state())
+        if self._number_used(d.docnum):  # 同一批里重录（Express 崩过、作废过）不再经过开工前那一查
+            self._event("docnum_left_to_express", used=d.docnum)
+            d.docnum = ""
+            return
         if seen.strip() and seen.strip() != d.docnum[:2]:
             self._event("docnum_left_to_express", seen=seen.strip()[:20])
             d.docnum = ""
@@ -1618,7 +1637,7 @@ class Engine:
                           reverify=lambda: self.saved_check(T) or None)
         unread = False
         for _ in range(8):
-            docnum = self.saved_check(T)
+            docnum = self._stored(T)
             if docnum:
                 self._layer("win32")
                 self._event("saved", docnum=docnum)
@@ -1632,7 +1651,7 @@ class Engine:
         def saved() -> str:
             self.act([{"do": "wait", "ms": 0}])  # 刷新弹窗清单：存档途中弹出的认得的框照常处理
             self._auto_dialogs()
-            return self.saved_check(T)
+            return self._stored(T)
 
         docnum = "" if unread else self._wait_for(saved, SLOW_SAVE_S)  # 还在存（「保存」还亮着）：多等一会儿再判
         if docnum:
