@@ -12,11 +12,36 @@ for name in [name for name in sys.modules if name.startswith(("pearnly_cowork", 
     del sys.modules[name]
 
 import frappe  # noqa: E402
-from pearnly_core.execution.errors import Deferred  # noqa: E402
+from pearnly_core.execution.errors import Deferred, Refused  # noqa: E402
 
 from pearnly_cowork.recon_center import waiting  # noqa: E402
 
 assert Path(waiting.__file__).is_relative_to(ROOT)
+
+
+class BalanceAtTheStartOfRecognition(unittest.TestCase):
+    """录入识别轮到时余额用完了（12-22）：当场落定失败、说余额不足；文件夹任务照旧等充值（用户 10-07）；一时查不到余额照旧稍后再试。"""
+
+    def start(self, request_key, reason):
+        from pearnly_cowork.folder_intake import events
+        from pearnly_cowork.ocr.execution import service, workflow
+
+        def refuse(*args, **kwargs):
+            raise Deferred(reason, 60)
+        doc = {"name": "B1", "request_key": request_key}
+        with patch.object(service, "billing_basis", return_value=("pdf", 1)), patch.object(service, "balance", side_effect=refuse), \
+                patch.object(workflow.frappe, "get_hooks", lambda name: ["x.waits"], create=True), \
+                patch.object(workflow.frappe, "get_attr", lambda path: events.waits_for_balance, create=True):
+            workflow._recognize(doc, {"billing_tier": "x"}, None, None)
+
+    def test_a_person_is_told_at_once_and_a_folder_task_waits(self):
+        with self.assertRaises(Refused) as caught:
+            self.start("CC-1", "insufficient_balance")
+        self.assertEqual(caught.exception.code, "insufficient_balance")
+        for key, reason in (("folder:F1", "insufficient_balance"), ("CC-1", "lookup_error")):
+            with self.assertRaises(Deferred) as waited:
+                self.start(key, reason)
+            self.assertEqual(waited.exception.reason, reason)
 
 
 class BalanceWaitTest(unittest.TestCase):
