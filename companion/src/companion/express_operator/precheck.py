@@ -92,20 +92,6 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
         return rows_where(lambda row, _line: "QUCOD" in row and str(row.get("STKTYP") or "").strip() == "0" and not any(
             str(row.get(key) or "").strip() for key in ("QUCOD", "SQUCOD", "PQUCOD", "CQUCOD")))
 
-    def other_unit() -> List[Dict]:
-        """这一行要录的单位不是表单带出的那个（采购 PQUCOD、销售 SQUCOD，空着的是库存单位）：后台打进单位框的字 Express 不当成换了单位，
-        按「ตกลง」又还原、弹 Message#. 13，录不进去、作废占号（D-11，12-22 真机 RR2400204）。换单位的录法在真机上试出来之前先在这里停。"""
-        unit, factor = ("PQUCOD", "PFACTOR") if spec["side"] == "purchase" else ("SQUCOD", "SFACTOR")
-
-        def differs(row: Dict, line) -> bool:
-            if not line.unit_code or "QUCOD" not in row or str(row.get("STKTYP") or "").strip() != "0":
-                return False
-            own, given = str(row.get("QUCOD") or "").strip(), str(row.get(unit) or "").strip()
-            brought = (given, Decimal(str(row.get(factor) or 0)) or Decimal(1)) if given else (own, Decimal(1))
-            return (line.unit_code, Decimal(line.factor or 1)) != brought
-
-        return rows_where(differs)
-
     def tax() -> List[Dict]:
         """按商品记增值税的账套：明细的税由物料主档的税码带出（'0' 免税），与这一行对不上合计就对不上。整单不收税的不看。"""
         if draft.vat_mode == "0" or not per_item_vat():
@@ -139,7 +125,7 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
         return account_rules.per_item_vat(account_dir)
 
     for reason, look in (("party_missing", party), ("item_missing", item), ("warehouse_missing", warehouse),
-                         ("unit_missing", unit), ("unsupported", other_unit), ("item_tax_mismatch", tax), ("tax_setting_mismatch", party_tax)):
+                         ("unit_missing", unit), ("item_tax_mismatch", tax), ("tax_setting_mismatch", party_tax)):
         try:
             missing = look()
         except Exception as error:  # noqa: BLE001 — 读不了不拦

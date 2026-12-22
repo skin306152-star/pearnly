@@ -87,25 +87,6 @@ def test_an_item_with_no_unit_at_all_stops_before_express(monkeypatch):
     assert _judge(_iv_book(monkeypatch, QUCOD="", STKTYP="3")) is None  # 服务品不问单位
 
 
-def test_a_unit_that_is_not_the_one_the_form_brings_stops_before_express(monkeypatch):
-    """D-11（12-22 真机 RR2400204）：后台换不了单位，录到单位框才停就占一个作废号。"""
-    from companion.express_operator.draft import from_payload
-
-    units = {"QUCOD": "ชน", "PQUCOD": "พค", "PFACTOR": 7.0, "SQUCOD": "", "SFACTOR": 0.0, "CQUCOD": ""}
-    book = _iv_book(monkeypatch, **units)
-
-    def look(doctype, party, code, factor):
-        pay = payload(doctype, party, "501780", "1", "10.00", 1, 1)
-        pay["items"][0]["entry_unit"] = {"code": code, "factor": factor}
-        found = precheck.before_open(from_payload("D1", pay), pay, "/nowhere", book=book)
-        return found and (found["reason"], found["missing"][0]["line"])
-
-    assert look("RR", "P001", "พค", "7") is None and look("IV", "5001", "ชน", "1") is None  # 销售单位空着：带出库存单位
-    assert look("RR", "P001", "ชน", "1") == ("unsupported", 1) and look("IV", "5001", "พค", "7") == ("unsupported", 1)
-    assert look("RR", "P001", "พค", "1") == ("unsupported", 1)  # 单位码相同、系数不同
-    assert look("RR", "P001", "", "") is None
-
-
 def test_an_item_whose_vat_code_disagrees_with_the_line_stops_only_in_books_that_take_vat_from_items(monkeypatch):
     found = _judge(_iv_book(monkeypatch, VATCOD="0"))
     assert (found["reason"], found["detail"]) == ("item_tax_mismatch", "501780")
