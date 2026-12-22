@@ -30,7 +30,7 @@ from typing import Any, Callable, Optional
 
 from ..logger import get_logger
 from . import rdp
-from .session import CloudSession, Snapshot
+from .session import CONNECT_SECONDS, CloudSession, Snapshot, State
 
 log = get_logger(__name__)
 
@@ -277,6 +277,10 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         self._reconnect = _QTimer(self)
         self._reconnect.setSingleShot(True)
         self._reconnect.timeout.connect(self._reconnect_due)
+        # 「正在连接」的总超时（session.CONNECT_SECONDS）：每次起连接时开，到点问 session 一次
+        self._deadline = _QTimer(self)
+        self._deadline.setSingleShot(True)
+        self._deadline.timeout.connect(self._connect_due)
 
     # ---- 对外 ----
     def start(self) -> None:
@@ -337,6 +341,13 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
             del password
             program = None
         control.call("Connect")
+        self._deadline.start(int(CONNECT_SECONDS * 1000) + 500)
+
+    def _connect_due(self) -> None:
+        """连接总超时到点：还在「正在连接」就按登录失败停住（session 关掉这次连接），通知上层。"""
+        if self.session.connect_overdue():
+            log.info("云端 Express 连接超时（%d 秒没有登录完成也没有断开）：按登录失败停住", CONNECT_SECONDS)
+            self._on_change(self.session.snapshot(), "")
 
     def _close(self) -> None:
         control = self._host.control
@@ -373,6 +384,8 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         if description:
             self.last_description = description
         self._schedule()
+        if snapshot.state is not State.CONNECTING:
+            self._deadline.stop()
         self._notify(snapshot, description)
 
     def _schedule(self) -> None:
@@ -409,6 +422,7 @@ class CloudWindow(_QWidget):  # type: ignore[misc,valid-type]
         """关窗 = 断开，不重连；随后退订控件事件、销毁控件。"""
         self._timer.stop()
         self._reconnect.stop()
+        self._deadline.stop()
         self._start_program = None
         self.session.user_close()
         self._host.close()
