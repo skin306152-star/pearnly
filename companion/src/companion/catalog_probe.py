@@ -406,7 +406,6 @@ def probe_warehouses(account_dir, used=()) -> List[Dict[str, str]]:
 
 # Express 单位表:ISTAB 里 TABTYP='20' 的行(写账认单位用的也是这一段,`unit_code`)。
 _UNIT_TABTYP = "20"
-_MAX_UNITS = 500
 
 
 def probe_units(account_dir) -> List[Dict[str, str]]:
@@ -418,9 +417,6 @@ def probe_units(account_dir) -> List[Dict[str, str]]:
             continue
         short = _gv(r, "SHORTNAM")
         out[code] = {"code": code, "name": _gv(r, "TYPDES") or short, "short": short}
-        if len(out) >= _MAX_UNITS:
-            log.warning("unit table is longer than %d rows, the rest is not reported: %s", _MAX_UNITS, account_dir)
-            break
     return list(out.values())
 
 
