@@ -54,8 +54,9 @@ def _throw(message, exc=ValueError):
 frappe.throw = _throw
 frappe.db = types.SimpleNamespace(commit=lambda: None, rollback=lambda: None)
 frappe.utils = types.SimpleNamespace(get_datetime=lambda value: value, now_datetime=lambda: datetime.datetime(2026, 11, 16, 10, 5))  # 放太久失效（run._idle）：同测试里的时钟
+TTL = {}
 frappe.cache = types.SimpleNamespace(get_value=lambda key, use_local_cache=True: CACHE.get(key),
-                                     set_value=lambda key, value, expires_in_sec=None: CACHE.__setitem__(key, value))
+                                     set_value=lambda key, value, expires_in_sec=None: (CACHE.__setitem__(key, value), TTL.__setitem__(key, expires_in_sec)))
 frappe.publish_realtime = lambda *args, **kwargs: None
 sys.modules["frappe"] = frappe
 
@@ -396,6 +397,14 @@ class Result(Base):
             shown = run.view(self.docs[name])["result"]
             self.assertEqual((shown["status"], shown["files"], shown["reason_text"]), ("ready", [], "The export could not be created."))
         self.assertEqual(len(FAKE.jobs), 1)
+        # 没做成的只记几分钟，过后再看重新出一份；做好的才记 7 天
+        key = f"pearnly_assistant:recon-guide:s1:{SESSION}:CBR-1"
+        self.assertEqual(TTL[key], recon.FAILED_TTL)
+        CACHE.pop(key)
+        self.assertTrue(run.view(self.docs[name])["result"]["wait"])
+        FAKE.work("JOB2")
+        self.assertEqual(run.view(self.docs[name])["result"]["files"], [{"file": "F1", "name": "CBR-1.xlsx"}])
+        self.assertEqual(TTL[key], recon.EXPORT_TTL)
 
     def test_a_workbook_already_added_before_the_upgrade_is_not_added_again(self):
         CACHE["pearnly_assistant:recon-guide:s1:" + SESSION + ":CBR-1"] = "/mnt/session/uploads/F5/old.xlsx"
