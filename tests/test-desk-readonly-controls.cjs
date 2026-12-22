@@ -11,7 +11,7 @@ const path = require('node:path');
 
 const ALWAYS_EDITABLE = {
   'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake-entry.js#location': '盘点录入对话框，始终可编辑',
-  'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js#pick_': 'Express 要人选的对话框，始终可编辑',
+  'apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js#?': '两个产品要人选的对话框共用的长选项格（12-22），始终可编辑',
   'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-menu.js#company': '切换公司的搜索对话框，始终可编辑',
   'apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company.js#account_set': '公司页 MR.ERP 一节「选择」账套的搜索对话框，始终可编辑',
   // 字段名来自上面的共用 base（c0、c1…），扫不到字段名，按文件登记

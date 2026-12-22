@@ -41,9 +41,12 @@ const SUGGESTED = [
   {code: '5320-01', name: 'ค่าเครื่องเขียนแบบพิมพ์', source: 'history', reason: 'Used on 3 documents'},
   {code: '5390-99', name: 'ค่าใช้จ่ายเบ็ดเตล็ด', source: 'name', reason: 'Account name matches'}];
 
+// 每题的选项由服务端排好交来（建议在最前，`service.with_options`，顺序由 test_cowork_account_suggest 守）
+const LISTED = [ACCOUNTS[2], ACCOUNTS[3], ACCOUNTS[0], ACCOUNTS[1]];
+
 test('suggested accounts lead the list and the first is preselected, saved only on Save', async () => {
-  const view = {needed: [{kind: 'account', subject: 'purchase|0105556012345', label: 'ศรีกรุง', suggested: SUGGESTED},
-    {kind: 'payment', subject: 'purchase|0105556012345', label: 'ศรีกรุง'}], options: {accounts: ACCOUNTS}};
+  const view = {needed: [{kind: 'account', subject: 'purchase|0105556012345', label: 'ศรีกรุง', suggested: SUGGESTED, options: LISTED},
+    {kind: 'payment', subject: 'purchase|0105556012345', label: 'ศรีกรุง'}], options: {}};
   const {targets, calls, dialogs} = load(view);
   const ready = targets.express_choices_ready({name: 'C1'}, 'S:\\EXP69\\DN', 'H1');
   await new Promise(resolve => setImmediate(resolve));
@@ -54,6 +57,7 @@ test('suggested accounts lead the list and the first is preselected, saved only 
   assert.equal(account.options[0].label, '5320-01 · ค่าเครื่องเขียนแบบพิมพ์');
   assert.equal(account.reqd, 1);
   assert.equal(payment.default, undefined);  // 别的项不预选
+  assert.equal(calls[0].args.options, 'page');  // 长的由服务端按页给，不整张下发
   assert.equal(calls.filter(call => call.method.endsWith('save_choices')).length, 0);  // 还没点保存：什么都不记
   await dialogs[0].action({c0: '5320-01', c1: 'cash'});
   assert.equal(await ready, true);
@@ -63,8 +67,8 @@ test('suggested accounts lead the list and the first is preselected, saved only 
 });
 
 test('a value chosen before stays chosen and no suggestion means no preselection', async () => {
-  const view = {needed: [{kind: 'account', subject: 'S', label: 'A', current: '5310-01', suggested: SUGGESTED},
-    {kind: 'account', subject: 'T', label: 'B'}], options: {accounts: ACCOUNTS}};
+  const view = {needed: [{kind: 'account', subject: 'S', label: 'A', current: '5310-01', suggested: SUGGESTED, options: LISTED},
+    {kind: 'account', subject: 'T', label: 'B', options: ACCOUNTS}], options: {}};
   const {targets, dialogs} = load(view);
   const ready = targets.express_choices_ready({name: 'C1'}, 'K', 'H1');
   await new Promise(resolve => setImmediate(resolve));
