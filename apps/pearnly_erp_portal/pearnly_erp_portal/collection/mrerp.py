@@ -29,7 +29,6 @@ COMPANY = "ERP Company"
 SUBJECT = "receipt"  # 收款导入菜单记在公司上的那一项（`mrerp.choices`：``mrerp_menu`` / ``receipt``）
 JOB_TIMEOUT_SECONDS = 600
 READ_TIMEOUT_SECONDS = 240
-POLL_MAX = 100
 IMPORTING_MINUTES = 15
 READ_KEY = "erp-mrerp-ar-read:"  # 缓存：快照请求号 → 这次按客户读的状态
 READ_SECONDS = 300
@@ -559,12 +558,12 @@ def poll():
     from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
 
     stale = now_datetime() - timedelta(minutes=IMPORTING_MINUTES)
-    rows = frappe.get_all(DOCTYPE, filters={"status": ["in", [contracts.QUEUED, contracts.WRITING]],
+    rows = frappe.get_all(DOCTYPE, filters={"status": ["in", [contracts.QUEUED, contracts.WRITING]],  # bounded: 待写入 / 写入中的收款
                                             "job": ["is", "not set"]},
                           fields=["name", "status", "company", "modified"], order_by="modified asc",
-                          limit_page_length=POLL_MAX)
+                          limit_page_length=0)
     for row in rows:
-        if not handles(row.company):  # loop-query: 每分钟至多 POLL_MAX 笔待写的收款，公司一般一两家
+        if not handles(row.company):  # loop-query: 每分钟看待写的收款，公司一般一两家
             continue
         if row.status == contracts.WRITING:
             if row.modified and frappe.utils.get_datetime(row.modified) < stale:
@@ -574,7 +573,7 @@ def poll():
                                           for_update=True)
                 if now and now.status == contracts.WRITING and now.reason == mrerp_contracts.IMPORTING \
                         and now.modified and frappe.utils.get_datetime(now.modified) < stale:
-                    push._set(row.name, {"status": contracts.FAILED,  # loop-query: 进程死掉的写入中，极少，至多 POLL_MAX 笔
+                    push._set(row.name, {"status": contracts.FAILED,  # loop-query: 进程死掉的写入中，极少
                                          "reason": f"{mrerp_contracts.UNKNOWN}: ERR_IMPORT_INTERRUPTED"})
         else:
             dispatch(row.name)

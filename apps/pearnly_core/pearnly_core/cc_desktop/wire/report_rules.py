@@ -13,14 +13,12 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 
 ACCOUNT_KEYS = ("code", "name", "type")
 
-MAX_ACCOUNTS = 3000
-
 def sanitize_accounts(raw: Any) -> List[Dict[str, Any]]:
-    """净化 Agent 上报的科目表:只留 code/name/type、限长限量。code 必填(科目码=记账锚)。"""
+    """净化 Agent 上报的科目表:只留 code/name/type、限长,不限行数(同 :func:`sanitize_catalog`)。code 必填(科目码=记账锚)。"""
     if not isinstance(raw, list):
         return []
     out: List[Dict[str, Any]] = []
-    for item in raw[:MAX_ACCOUNTS]:
+    for item in raw:
         if not isinstance(item, dict):
             continue
         clean: Dict[str, Any] = {}
@@ -107,14 +105,15 @@ WAREHOUSE_KEYS = ("code", "name", "main", "used")
 
 FINGERPRINT_INT_KEYS = ("stock_master_count", "stcrd_lines", "stcrd_lines_moving_stock")
 
-MAX_CATALOG = 20000
-
 def sanitize_catalog(raw: Any, keys: tuple) -> List[Dict[str, Any]]:
-    """净化上报目录:只留已知键、限长限量;code 或 name 至少一个非空才收。"""
+    """净化上报目录:只留已知键、每格限长;code 或 name 至少一个非空才收。
+
+    不限行数(12-22;原来只收前 2 万行,后面的一声不响丢掉,已有的品和对方会被判成没有、建议新建):目录整份要么随心跳、
+    要么随读账套请求送来,总量由那两处的请求体上限管(`request_contracts.MAX_BYTES`、站点 nginx),到不了这里就明确失败。"""
     if not isinstance(raw, list):
         return []
     out: List[Dict[str, Any]] = []
-    for item in raw[:MAX_CATALOG]:
+    for item in raw:
         if not isinstance(item, dict):
             continue
         clean: Dict[str, Any] = {}
@@ -162,7 +161,7 @@ def merge_new_rows(current: Any, rows: Iterable[Mapping[str, Any]]) -> List[Dict
         if code and code not in codes:
             codes.add(code)
             added.append({**row, WRITTEN_ROW: "1"})
-    if not added or len(current) + len(added) > MAX_CATALOG:
+    if not added:
         return None
     return list(current) + added
 

@@ -1031,25 +1031,35 @@ def chat_failed(arguments, code):
         _drop(doc, FAILED, code)
 
 
+# :func:`chat_records` 一次取回的列：状态 + 票面与合计（:func:`totals` → :func:`build_payload` 读的那几列）
+CHAT_FIELDS = ["name", "status", "direction", "company", "file_hash", "received_at", "error", "result", "purchase", "sales_document",
+               "is_paid", "payment_method", "warehouse", "item_kind", "party", "amends", "line_choices"]
+
+
 def chat_records(names) -> list:
     """本人在对话里交的收单记录此刻怎样（同一文件拆出的几张一起列）：状态、识别出的单头与合计（网页同一套算法）、提交后的单据。
-    别人的、不是对话来的不列。"""
+    别人的、不是对话来的不列。交来几条就看几条（12-22；原来截到 50 条，代录待录清单与「已识别未提交」跟着只有 50 张）。"""
     user = frappe.session.user
-    wanted = [str(name) for name in names or () if name][:50]
-    rows = frappe.get_all(DOCTYPE, filters={"name": ["in", wanted or [""]], "sent_by": user, "source": SOURCE_CC},
-                          pluck="name", limit_page_length=50)
+    wanted = list(dict.fromkeys(str(name) for name in names or () if name))
+    if not wanted:
+        return []
+    mine = {"sent_by": user, "source": SOURCE_CC}
+    found = {row.name: row for row in frappe.get_all(DOCTYPE, filters={"name": ["in", wanted], **mine},  # bounded: 点名的几条
+                                                     fields=CHAT_FIELDS, limit_page_length=0)}
+    rows = [found[name] for name in wanted if name in found]
     # 同一文件拆出的兄弟记录：指纹相同、且收单时刻相同（:data:`SIBLING_SHARED` 随第一条）。只按指纹找会把这个人以前交过的同一份
     # 文件（另一次上传，早已提交）也当成这次的票列进来（12-14 拼车补验 P3：同图再传，结果卡多一行旧票「待选择 · 已跳过」）
-    keys = {(row.file_hash, row.received_at) for row in frappe.get_all(  # loop-query: 一次一组（最多 50 条）
-        DOCTYPE, filters={"name": ["in", rows or [""]]}, fields=["file_hash", "received_at"], limit_page_length=50) if row.file_hash}
-    siblings = [row.name for row in frappe.get_all(
-        DOCTYPE, filters={"file_hash": ["in", sorted({key[0] for key in keys}) or [""]], "sent_by": user, "source": SOURCE_CC,
-                          "name": ["not in", rows or [""]]},
-        fields=["name", "file_hash", "received_at"], limit_page_length=200)
-        if (row.file_hash, row.received_at) in keys] if keys else []
+    keys = {(row.file_hash, row.received_at) for row in rows if row.file_hash}
+    if keys:
+        same = frappe.get_all(DOCTYPE, filters={"file_hash": ["in", sorted({key[0] for key in keys})], **mine,  # bounded: 同几份文件拆出的
+                                                "name": ["not in", wanted]},
+                              fields=["name", "file_hash", "received_at"], limit_page_length=0)
+        siblings = [row.name for row in same if (row.file_hash, row.received_at) in keys]
+        if siblings:
+            rows += frappe.get_all(DOCTYPE, filters={"name": ["in", siblings], **mine}, fields=CHAT_FIELDS,  # bounded: 点名的几条
+                                   order_by="creation desc", limit_page_length=0)
     out = []
-    for name in rows + siblings:
-        doc = frappe.get_doc(DOCTYPE, name)
+    for doc in rows:
         result = json.loads(doc.result or "{}")
         item = {"record": doc.name, "status": doc.status, "direction": doc.direction, "company": doc.company,
                 "file_hash": doc.file_hash or ""}

@@ -306,6 +306,20 @@ class TaskTests(unittest.TestCase):
         with self.assertRaises(QueryDeadlockError_):
             self.tasks.settle(made["name"])
 
+    def test_every_document_waiting_for_the_computer_is_listed_however_many_tasks_wait(self):
+        """12-22 限制整改 H5：原来全站只取 200 行，后面的任务电脑好了也不叫醒；已结束的任务里留着的不算。"""
+        for index in range(3):
+            made = self.tasks.create(f"CO-{index}", "2026-10") if f"CO-{index}" in self.allowed else None
+            if made is None:
+                self.allowed.add(f"CO-{index}")
+                made = self.tasks.create(f"CO-{index}", "2026-10")
+            self.tasks.attach(made["name"], [{"doc_id": f"d{index}-{n}", "status": "waiting_for_cc", "reason": "reading"}
+                                             for n in range(150)], {}, "", None)
+        found = self.tasks.waiting_documents()
+        self.assertEqual((len(found), len({row["task"] for row in found})), (450, 3))
+        next(row for row in self.state["rows"] if row["name"] == found[0]["task"])["status"] = "stopped"
+        self.assertEqual(len(self.tasks.waiting_documents()), 300)
+
     def test_a_document_waiting_for_the_computer_waits_in_the_queue_and_goes_in_once_it_can(self):
         """线上 11-10（testcowork 代录 t4n5b25940）：点开始时电脑还没读到这份账套的科目表，产品回 waiting_for_cc，任务当场记
         「未完成」收尾成需要你处理，之后再没人交它。照「电脑关了就排队」：记成排队、原因是等电脑，任务等着；之后每次收尾

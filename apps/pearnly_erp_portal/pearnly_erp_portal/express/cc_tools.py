@@ -502,7 +502,6 @@ def _list_row(kind, row, waiting=None) -> dict:
     return {**direct_push.filled(out), "last_push_status": out["last_push_status"]}
 
 
-CONVERSATION_DOCUMENTS_MAX = 500
 INTAKE_DOC = "I"  # 识别好、还没提交的收单记录的单号前缀（= `express.operator.INTAKE`，代录用 ``I:<记录>``）
 
 
@@ -514,15 +513,12 @@ def _conversation_documents() -> dict:
     session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
     if not session:
         return {}
-    rows = frappe.get_all(intake.DOCTYPE, filters={"source": intake.SOURCE_CC, "session_id": session,
+    rows = frappe.get_all(intake.DOCTYPE, filters={"source": intake.SOURCE_CC, "session_id": session,  # bounded: 一段对话里交的票
                                                    "sent_by": frappe.session.user},
                           fields=["purchase", "sales_document"], order_by="creation desc",
-                          limit_page_length=CONVERSATION_DOCUMENTS_MAX)
+                          limit_page_length=0)
     return {push.PURCHASE: sorted({row.purchase for row in rows if row.get("purchase")}),
             push.SALES: sorted({row.sales_document for row in rows if row.get("sales_document")})}
-
-
-SEARCH_INTAKE_MAX = 200  # 按单号查时看的收单记录上限（同 `express.operator.INTAKE_MAX`）
 
 
 def _conversation_unsubmitted(companies) -> list:
@@ -533,10 +529,10 @@ def _conversation_unsubmitted(companies) -> list:
     session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
     if not session:
         return []
-    names = frappe.get_all(intake.DOCTYPE, filters={"source": intake.SOURCE_CC, "session_id": session,
+    names = frappe.get_all(intake.DOCTYPE, filters={"source": intake.SOURCE_CC, "session_id": session,  # bounded: 一段对话里交的票
                                                     "sent_by": frappe.session.user, "status": intake.READY,
                                                     "company": ["in", list(companies) or [""]]},
-                           pluck="name", order_by="creation desc", limit_page_length=CONVERSATION_DOCUMENTS_MAX)
+                           pluck="name", order_by="creation desc", limit_page_length=0)
     return _unsubmitted_rows(names)
 
 
@@ -567,8 +563,8 @@ def _unsubmitted_search(companies, search) -> list:
 
     filters = {"source": intake.SOURCE_CC, "status": intake.READY, "company": ["in", list(companies) or [""]],
                "sent_by": frappe.session.user}
-    names = frappe.get_all(intake.DOCTYPE, filters=filters, pluck="name", order_by="creation desc",
-                           limit_page_length=SEARCH_INTAKE_MAX)
+    names = frappe.get_all(intake.DOCTYPE, filters=filters, pluck="name", order_by="creation desc",  # bounded: 本人还等着提交的
+                           limit_page_length=0)
     return _unsubmitted_rows(names, search)
 
 

@@ -635,21 +635,21 @@ def _batch_stopped(reason) -> bool:
 
 
 # ── 等电脑的单（:data:`WAITING_FOR_CC`）：电脑读到账套资料后叫醒任务再交 ────────────────────────────────────
-WAITING_MAX = 200
 REFRESH_JOB = "pearnly_core.express_operator.feed.refresh"  # 以任务主人身份 settle（同产品回执写回后的刷新）
 
 
 def waiting_documents() -> list:
-    """还开着的代录任务里等电脑的单（``[{"task", "doc_id"}]``，最多 :data:`WAITING_MAX` 条）：产品每分钟重试直写停下的单时
-    跳过它们（归代录，不按直写推）。只读。"""
-    rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "state": "queued", "reason": WAITING_FOR_CC},
-                          fields=["parent", "doc_id"], limit_page_length=WAITING_MAX)
-    if not rows:
+    """还开着的代录任务里等电脑的单，全部（``[{"task", "doc_id"}]``）：产品每分钟重试直写停下的单时跳过它们（归代录，不按直写推）。
+    只读。不设张数上限（12-22；原来全站只取 200 行，后面的任务电脑好了也不叫醒、单子还会被当成直写推出去）：开着的任务有限
+    （7 天没动静就失效），一个任务一个月的清单另有 `api.SOURCES_MAX`。"""
+    open_tasks = frappe.get_all(DOCTYPE, filters={"status": ["in", ["queued", "running"]]},  # bounded: 开着的代录任务
+                                pluck="name", limit_page_length=0)
+    if not open_tasks:
         return []
-    open_tasks = set(frappe.get_all(DOCTYPE, filters={"name": ["in", sorted({r.parent for r in rows})],
-                                                     "status": ["in", ["queued", "running"]]},
-                                    pluck="name", limit_page_length=WAITING_MAX))
-    return [{"task": r.parent, "doc_id": r.doc_id} for r in rows if r.parent in open_tasks]
+    rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", open_tasks], "state": "queued",  # bounded: 开着的任务里等电脑的单
+                                             "reason": WAITING_FOR_CC},
+                          fields=["parent", "doc_id"], order_by="parent asc, idx asc", limit_page_length=0)
+    return [{"task": r.parent, "doc_id": r.doc_id} for r in rows]
 
 
 def wake_waiting(*_args, **_kwargs) -> None:
