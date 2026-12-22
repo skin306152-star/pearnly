@@ -118,19 +118,27 @@ def target_of(payload) -> str:
 
 
 # 引导录入载荷 21（接口约定 docs/work/2026-11-12-cc-guided-entry-express-coverage.md 第 8 节「代录 × 新物料」，接缝负责人 CC 桌面版窗口）：
-# 代录单只可以带这四个行键（新物料的单位码、存货科目组、分类、允许负库存），带了版本至少 21 照派；其余载荷 21 新键是直写专用，
+# 代录单只可以带这四个行键与下面的到期日（新物料的单位码、存货科目组、分类、允许负库存），带了版本至少 21 照派；其余载荷 21 新键是直写专用，
 # 代录单带了服务端不发（拼载荷时报错），CC 桌面版也回 PAYLOAD_INVALID 兜底。与 CC 桌面版 ``payload_contract.OPERATOR_LINE_KEYS`` 相同、
 # 是 ``express_rules.push.common.GUIDED_KEYS`` 的子集（测试守着）；本文件保持纯契约不导入写账规则，所以在这里列一份
 GUIDED_PAYLOAD_VERSION = 21
 OPERATOR_GUIDED_LINE_KEYS = ("unit_code", "acccod", "stkgrp", "negallow")
+# 到期日 ``due_date_be``（12-22 主会话定）：代录也收，与直写同一个键、同一份值（佛历 YYMMDD，只有赊购 RR / 赊销 IV 带）；代录按
+# 「到期日 − 单据日」填「เครดิต」格并读回核对。旧版 CC 桌面版不收，所以代录单带了它版本至少 27，旧版诚实拒收；没带 = 用对方档的账期（不变）
+OPERATOR_DUE_DATE_PAYLOAD_VERSION = 27
+OPERATOR_HEADER_KEYS = ("due_date_be",)
+CREDIT_DOCTYPES = ("RR", "IV")
 # ``pos``（收银日汇总）、行 ``remarks``（按台号码）代录录不了（`express_operator.limits`）：产品开始前已说明并留下，到这里还带着的不派
-_DIRECT_ONLY_HEADER = ("guided", "due_date_be", "cash_account", "pos")
+_DIRECT_ONLY_HEADER = ("guided", "cash_account", "pos")
 _DIRECT_ONLY_LINE = ("cost_choice", "cost", "remarks")
 _DIRECT_ONLY_PARTY = ("type", "payterm")
 
 
-def _operator_guided_floor(payload: dict) -> int:
-    """代录载荷里载荷 21 新键的检查：只带四个行键 → 21；没带 → 0；带了直写专用的新键抛 ValueError（不派）。"""
+def _operator_guided_floor(payload: dict, target: str = TARGET_EXPRESS) -> int:
+    """代录载荷里载荷 21 新键的检查：带到期日 → 27；只带四个行键 → 21；没带 → 0；带了直写专用的新键抛 ValueError（不派）。"""
+    dated = any(key in payload for key in OPERATOR_HEADER_KEYS)
+    if dated and (target != TARGET_EXPRESS or payload.get("doctype") not in CREDIT_DOCTYPES):
+        raise ValueError("due date only goes on a credit purchase or a credit sale entered into Express")
     if any(key in payload for key in _DIRECT_ONLY_HEADER):
         raise ValueError("operator payload carries direct-write keys")
     for block in ("supplier", "customer"):
@@ -139,6 +147,8 @@ def _operator_guided_floor(payload: dict) -> int:
     lines = [item for item in payload.get("items") or [] if isinstance(item, dict)]
     if any(key in item for item in lines for key in _DIRECT_ONLY_LINE):
         raise ValueError("operator payload carries direct-write keys")
+    if dated:
+        return OPERATOR_DUE_DATE_PAYLOAD_VERSION
     return GUIDED_PAYLOAD_VERSION if any(key in item for item in lines for key in OPERATOR_GUIDED_LINE_KEYS) else 0
 
 
@@ -182,10 +192,8 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
         info["company"] = str(batch["company"])[:140]  # 站点上的公司编号：CC 重启后页面拿它向站点核这一批
     if not info["id"] or info["index"] < 1 or info["total"] < info["index"]:
         raise ValueError("bad operator batch")
-    # 票面的到期日（12-22）代录还不会填：先不带，照旧用对方档的账期。代录接上时连同 ``_DIRECT_ONLY_HEADER``、载荷版本一起放开
-    payload = {key: value for key, value in payload.items() if key != "due_date_be"}
     operator = {"batch": info, "vat_included": bool(vat_included)}
-    floor = max(OPERATOR_PAYLOAD_VERSION, _operator_guided_floor(payload))
+    floor = max(OPERATOR_PAYLOAD_VERSION, _operator_guided_floor(payload, target))
     if target != TARGET_EXPRESS:
         operator["target"] = target
         floor = max(floor, MRERP_OPERATOR_PAYLOAD_VERSION)
@@ -203,8 +211,27 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
             "payload_version": max(int(payload.get("payload_version") or 1), floor)}
 
 
-# 库里存的载荷 JSON 是不是代录的（SQL ``LIKE``，同 :func:`is_operator`）：领单取排头时用，不逐条读载荷
-OPERATOR_LIKE = '%"entry_mode"%"operator"%'
+def queued(payload: dict, batch: dict, *, target: str = TARGET_EXPRESS, **options) -> dict:
+    """排队用的代录载荷：同 :func:`for_operator`，但到期日先放在 ``operator`` 里、不算进版本——哪台电脑来领这时还不知道，按 27 排的话
+    还没更新的桌面版领不到这张单。交给电脑那一刻 :func:`for_device` 按它报的版本决定带不带。MR.ERP 没有这一栏，不放。"""
+    due = payload.get("due_date_be") if target == TARGET_EXPRESS else None
+    made = for_operator({key: value for key, value in payload.items() if key != "due_date_be"}, batch, target=target, **options)
+    if due:
+        made["operator"]["due_date_be"] = due
+    return made
+
+
+def for_device(payload: dict, reported) -> dict:
+    """领单交付时：执行电脑报的载荷版本够 27 的，到期日放回表头、版本盖 27；不够或没报过的去掉，照旧用对方档的账期。
+    ``payload`` 不是带着到期日排队的代录单时原样返回。"""
+    operator = payload.get("operator") if isinstance(payload, dict) else None
+    if not isinstance(operator, dict) or "due_date_be" not in operator:
+        return payload
+    made = {**payload, "operator": {key: value for key, value in operator.items() if key != "due_date_be"}}
+    if type(reported) is int and reported >= OPERATOR_DUE_DATE_PAYLOAD_VERSION:
+        made.update(due_date_be=operator["due_date_be"],
+                    payload_version=max(int(payload.get("payload_version") or 1), OPERATOR_DUE_DATE_PAYLOAD_VERSION))
+    return made
 
 
 def is_operator(payload) -> bool:
