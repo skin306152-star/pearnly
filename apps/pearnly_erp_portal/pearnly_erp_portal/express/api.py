@@ -56,7 +56,10 @@ def _document(doctype, name, write=False):
     from pearnly_erp_portal.express import pending
 
     day = pending.KINDS[doctype].date if doctype in pending.KINDS else ""
-    row = frappe.db.get_value(doctype, name, fields + ([day] if day else []), as_dict=True)
+    mine = guard.scope_filters(doctype)  # 只看自己的（用户 12-15）：别人的单按没有权限拒绝，看、选、再写、标处理同一道
+    row = frappe.db.get_value(doctype, name, list(dict.fromkeys(fields + ([day] if day else []) + list(mine))), as_dict=True)
+    if row and any(row.get(field) != person for field, person in mine.items()):
+        row = None
     if row:
         row.company = push.company_of(doctype, name)   # 出入库单没有公司栏，按仓库的公司
         row.day = str(row.get(day) or "")[:10] if day else ""   # 单据日期（「没有账套」那句要说出这天）
