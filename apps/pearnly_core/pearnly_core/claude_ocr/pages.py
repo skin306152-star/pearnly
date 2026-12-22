@@ -5,6 +5,8 @@
 """
 import io
 
+from pearnly_core.originals import frames
+
 LONG_EDGE = 2000
 PDF_DPI = 170
 
@@ -12,6 +14,9 @@ PDF_DPI = 170
 def upright(data, media_type, skipped=None):
     """转正（EXIF + 方向模型，同 ``pearnly_core.ocr.orient``）→ ``(字节, 类型)``。"""
     from pearnly_core.ocr_models import orient
+
+    if media_type != "application/pdf" and frames.count(data) > 1:
+        return data, media_type  # 多页 TIFF 转正要逐页做（:func:`jpeg`）：整份转会只剩第一页
 
     return orient.orient(data, media_type, skipped=skipped)
 
@@ -25,9 +30,9 @@ def _save(img):
 
 
 def count(data, media_type):
-    """一个文件有几页：PDF 按页数，图片算一页。"""
+    """一个文件有几页：PDF 按页数，多页 TIFF 按帧数（``originals.frames``），其余图片算一页。"""
     if media_type != "application/pdf":
-        return 1
+        return frames.count(data)
     import pymupdf
 
     with pymupdf.open(stream=data, filetype="pdf") as document:
@@ -47,10 +52,11 @@ def jpeg(data, media_type, skipped=None, first=1, last=None):
                 png, _mime = upright(page.get_pixmap(dpi=PDF_DPI).tobytes("png"), "image/png", skipped)
                 out.append(_save(Image.open(io.BytesIO(png)).convert("RGB")))
         return out
-    if first > 1 or last == 0:
-        return out
-    data, media_type = upright(data, media_type, skipped)
-    return [_save(ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB"))]
+    size = frames.count(data)
+    for number in range(first, (size if last is None else min(size, last)) + 1):
+        picture, _mime = upright(frames.single(data, number), "image/png" if size > 1 else media_type, skipped)
+        out.append(_save(ImageOps.exif_transpose(Image.open(io.BytesIO(picture))).convert("RGB")))
+    return out
 
 
 def total(files):
@@ -78,7 +84,7 @@ MAX_FRAME_PIXELS = 40_000_000
 
 
 def frame(data, media_type, number, skipped=None):
-    """对账文档的一页 → ``(bytes, media_type)``：PDF 这一页按 200 DPI 渲染成 PNG、照片原样，再转正；之后同样经 :func:`prepare`。
+    """对账文档的一页 → ``(bytes, media_type)``：PDF 这一页按 200 DPI 渲染成 PNG、照片原样（多页 TIFF 取这一帧），再转正；之后同样经 :func:`prepare`。
     甲骨文按原件地址逐页读对账文档时用，出的图与 ``PageSource.frame`` 逐字节相同（tests/test_claude_ocr_pages.py）。
     页号不对、页面太大抛 ``ValueError``。"""
     import math
@@ -98,8 +104,7 @@ def frame(data, media_type, number, skipped=None):
             data = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("png")
         media_type = "image/png"
     else:
-        if number != 1:
-            raise ValueError("bad page")
+        data = frames.single(data, number)
         with Image.open(io.BytesIO(data)) as image:
             media_type = "image/" + (image.format or "png").lower()
     return upright(data, media_type, skipped)

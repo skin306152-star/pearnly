@@ -42,7 +42,7 @@ def _latest_key(job):
 
 
 def page_count(filename, content):
-    """上传的这份有几页：PDF 数页，照片 1 页，表格不按页（0）。"""
+    """上传的这份有几页：PDF 数页，照片 1 页（多页 TIFF 按帧），表格不按页（0）。"""
     extension = str(filename or "").lower().rsplit(".", 1)[-1]
     if extension in SPREADSHEETS:
         return 0
@@ -54,7 +54,12 @@ def page_count(filename, content):
                 return document.page_count
         except Exception:
             return 0
-    return 1
+    from pearnly_core.originals import frames
+
+    try:
+        return frames.count(content)
+    except ValueError:
+        return 1
 
 
 # 每份文件的进度按字段分开存（缓存里的哈希）：识别任务与对账后台任务在不同进程里同时写，整份读改写会把别人刚写的

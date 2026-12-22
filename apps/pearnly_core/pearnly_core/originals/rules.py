@@ -48,11 +48,12 @@ def recognition_type(filename: str | None) -> str | None:
 	return RECOGNITION_TYPES.get(file_extension(filename))
 
 
-def validate_input_metadata(filename, size_bytes, *, pdf_page_count=None,
+def validate_input_metadata(filename, size_bytes, *, pdf_page_count=None, image_page_count=1,
 							max_bytes=MAX_FILE_BYTES, max_pages=MAX_PDF_PAGES) -> dict:
 	"""Validate trusted byte length and parsed count without reading a file.
 
-	Images count as one page even if their container has multiple frames.
+	Images count as one page, except a multi-page TIFF: pass its page count
+	(`originals.frames.count`) and it follows the PDF limit (2026-12-22).
 	Table/text input uses legacy `excel` character billing; its provisional
 	page_count=1 is not a billable page count or a parsed worksheet count.
 	"""
@@ -76,7 +77,13 @@ def validate_input_metadata(filename, size_bytes, *, pdf_page_count=None,
 		if pdf_page_count > max_pages:
 			raise OcrInputError("ocr.too_many_pages", max=max_pages, actual=pdf_page_count)
 		family, page_count = "pdf", pdf_page_count
+	elif extension in IMAGE_EXTENSIONS:
+		if isinstance(image_page_count, bool) or not isinstance(image_page_count, int) or image_page_count < 1:
+			raise OcrInputError("ocr.invalid_input_metadata")
+		if image_page_count > max_pages:
+			raise OcrInputError("ocr.too_many_pages", max=max_pages, actual=image_page_count)
+		family, page_count = "image", image_page_count
 	else:
-		family, page_count = ("image" if extension in IMAGE_EXTENSIONS else "table"), 1
+		family, page_count = "table", 1
 	return {"extension": extension, "family": family, "page_count": page_count,
 			"billing_kind": "excel" if family == "table" else "pdf"}
