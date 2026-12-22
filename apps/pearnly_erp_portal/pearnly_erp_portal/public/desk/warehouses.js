@@ -28,6 +28,8 @@
 			p.clear_page(page);
 			page.set_title(__("nav.warehouses"));
 			p.breadcrumbs({label: __("nav.warehouses"), route: p.subroute("pearnly-warehouses")});
+			const search = page.add_field({fieldname: "q", label: __("Search"), fieldtype: "Data",
+				change: () => void list?.reload()});
 			selection = p.selection_action({
 				page, list: () => list, sound: "click", empty: restore_new,
 				label: rows => (rows.every(row => !Number(row.is_active))
@@ -69,15 +71,11 @@
 				],
 				on_open: row => (can_manage() ? editor(row) : null),
 				// 行内那颗「设为默认」跟着"默认仓"一起删了（它写的就是 `is_default`）。
-				// 列头点一下排序：一次取全，在本地排（同 core `p.sort_rows`）。
-				sort_fields: ["warehouse_name", "display_code", "company_name", "note", "is_active"],
-				load: async ({sort_by, sort_order}) => {
-					const rows = await p.call(api + "api_company_warehouses",
-						{company_name: frappe.boot.pearnly_company, include_inactive: 1});
-					const items = p.sort_rows(rows, {sort_by, sort_order,
-						fields: ["warehouse_name", "display_code", "company_name", "note", "is_active"]});
-					return {items, total: items.length};
-				},
+				// 按页取、在服务端排序与搜索，同部门页（用户 12-22）
+				sort_fields: ["warehouse_name", "display_code", "note", "is_active"],
+				load: ({start, page_length, sort_by, sort_order}) => p.call(api + "api_company_warehouses",
+					{company_name: frappe.boot.pearnly_company, include_inactive: 1, start, limit: page_length,
+						search: search.get_value() || "", sort_by, sort_order}),
 				empty_action: can_create()
 					? {label: t("company.newWarehouse"), action: () => editor(null)} : null});
 			restore_new();
@@ -89,8 +87,10 @@
 				// 别处选择框点「新建」过来：接了 Express 的公司说在 Express 里建（与服务端同一句）
 				await p.take_create("pearnly-warehouses", "ERP Warehouse", () => (can_create() ? editor(null)
 					: frappe.msgprint(__("Create the warehouse in Express, then use Sync Express on the company page"))));
-				await p.take_open("pearnly-warehouses", "ERP Warehouse", name => {
-					const row = (list.data || []).find(item => item.name === name);
+				await p.take_open("pearnly-warehouses", "ERP Warehouse", async name => {
+					// 不在这一页的单独取
+					const row = (list.data || []).find(item => item.name === name)
+						|| await p.call("frappe.client.get", {doctype: "ERP Warehouse", name});
 					if (row) editor(row);
 				});
 			}
