@@ -1092,6 +1092,14 @@ class OptionalStepTests(Base):
         run.confirm(name, found["version"])
         self.assertEqual(self.released[0][2]["note"], "hello")
 
+    def test_only_a_current_value_is_shown_for_what_was_left_alone(self):
+        # 改已有的一条时没动的格写现值；只是建议、没点就不算数的（增值税上月留抵）不写
+        name, _found = self.reviewed()
+        doc = self.docs[name]
+        guide = run.registry.find("collection")
+        line = lambda source: run._unfilled(guide, {}, run._answers(doc), {"note": {"value": "120.00", "source": source}}, {"tag"})[0]["value"]
+        self.assertEqual((line("current"), line("draft:2026-10")), ("120.00", ""))
+
     def test_reopening_and_skipping_again_returns_to_the_review(self):
         name, found = self.reviewed()
         back = run.reopen(name, "note", found["version"])

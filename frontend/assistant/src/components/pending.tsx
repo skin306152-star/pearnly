@@ -25,6 +25,7 @@
 import { useAui, useAuiState } from "@assistant-ui/react";
 import { ChevronDownIcon, InboxIcon, LoaderIcon } from "lucide-react";
 import { type FC, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 import { focusComposer, useStartIn } from "@/components/assistant-ui/projects";
 import { co, t } from "@/i18n";
 import {
@@ -245,7 +246,7 @@ const PendingGroup: FC<{
   // 归不上公司 / 没有日期的没有那个月的对话：照旧打开单据页
   const guideThere = (item: PendingItem) => {
     const month = pendingMonth(item);
-    wanted = { company, month, document: item.document, at: Date.now() };
+    useWanted.setState({ wanted: { company, month, document: item.document, at: Date.now() } });
     hintTitle(company, title);
     void openMonth(company, month);
   };
@@ -517,11 +518,11 @@ export const PendingAsk: FC<{
 /** 在别处（会话栏其余月份、公司页）点了要出题的一行：先去那个月的对话，框出来后接着开引导。只认刚点的那一下（对话切过去、
  *  列表取回来要几秒），那段对话正有别的引导开着时框不出，过了时限就不算，不会突然弹出来。 */
 const WANT_MS = 30_000;
-let wanted: { company: string; month: string; document: string; at: number } | null = null;
+const useWanted = create<{ wanted: { company: string; month: string; document: string; at: number } | null }>(() => ({ wanted: null }));
 const takeWanted = (company: string, month: string): string => {
-  const found = wanted;
+  const found = useWanted.getState().wanted;
   if (!found || found.company !== company || found.month !== month) return "";
-  wanted = null;
+  useWanted.setState({ wanted: null });
   return Date.now() - found.at < WANT_MS ? found.document : "";
 };
 /** 这段对话该不该出框、出哪家哪个月（文件头）：新对话按草稿的公司、月份，已有对话按它挂的公司、月份。 */
@@ -565,12 +566,13 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
   const [failure, setFailure] = useState("");
   // 别处点过来的：列表取回来了就替他点那一行
   const open = useRef<(item: PendingItem) => void>(() => {});
+  const wanted = useWanted((s) => s.wanted);   // 本来就在那段对话里点的（框已经在）也接得住
   useEffect(() => {
     if (!items?.length) return;
     const document = takeWanted(company, month);
     const item = document ? items.find((row) => row.document === document && guidable(row)) : undefined;
     if (item) open.current(item);
-  }, [items, company, month]);
+  }, [items, company, month, wanted]);
   if (!items || !items.length) return null;
   // 要人选的采购 / 销售单：在这段对话开单据引导（同一业务的这几张一起交），停在未选账套的卡上最前面问本对话账套
   const guide = (item: PendingItem) => {
