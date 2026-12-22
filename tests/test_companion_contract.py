@@ -1789,7 +1789,7 @@ class UpdateBlocked(unittest.TestCase):
         self.assertIn("update_blocked=desktop_update.parse(body.get(desktop_update.KEY))", machine)
 
     def test_the_reasons_an_update_is_on_hold_are_known_on_both_sides(self):
-        """新版下好了、在等上次没走完的写入撤回（12-11 记，1.12.50 起报）：CC 报 ``版本:原因码``，服务端两条通道都只收认得的码。"""
+        """新版下好了、在等上次没走完的写入撤回（12-11 记，1.12.51 起报）：CC 报 ``版本:原因码``，服务端两条通道都只收认得的码。"""
         reasons = module_constants(COMPANION / "shared_write.py")["LEFTOVER_REASONS"]
         server = _module("contract_route", ROOT / "apps/pearnly_core/pearnly_core/cc_desktop/wire/route_contracts.py")
         for code in reasons:

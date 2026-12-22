@@ -391,7 +391,7 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
     # 索引重建程序在不在 / 能不能跑（1.12.3 起报；缺了就拒写转人工）：旧版不带，保留上次
     if body.get("reindex_runner") in RUNNER_STATES and previous.get("reindex_runner") != body["reindex_runner"]:
         patch["reindex_runner"] = body["reindex_runner"]
-    # 自动更新在等遗留的写入撤销日志（1.12.50 起报，空串 = 没在等）：旧版不带、认不出的不记，保留上次；变了才写
+    # 自动更新在等遗留的写入撤销日志（1.12.51 起报，空串 = 没在等）：旧版不带、认不出的不记，保留上次；变了才写
     hold = route_contracts.stored_hold(body.get("update_hold"))
     if hold is not None and (previous.get("update_hold") or "") != hold:
         patch["update_hold"] = hold
