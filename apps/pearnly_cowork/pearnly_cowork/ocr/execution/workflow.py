@@ -24,6 +24,7 @@ from pearnly_cowork.history import certificates, document_policy
 from pearnly_cowork.history.recognition import persist_batch
 from pearnly_cowork.ocr.engine import run_invoice
 from pearnly_cowork.ocr.engine.config import config_from_environment
+from pearnly_cowork.ocr.engine.errors import ALL_UNREAD, ContentError, EngineError
 from pearnly_cowork.ocr.engine.fewshot import fewshot_for_text
 from pearnly_cowork.access import own_company
 from pearnly_cowork.ocr.execution import access, replay, service, settings, store
@@ -359,6 +360,13 @@ def run(batch_name):
                     # （原来落成 workflow_error 并写错误日志，2026-10-01 测试租户）。不扣费；LINE 照常收到失败通知。
                     frappe.db.rollback()
                     return {"failed": error.code or "ocr.provider_http_error"}
+                except EngineError as error:
+                    # 模型答了但整份读不出：不是程序错误，记失败交人，不再付费重读（12-22 H13）。其余引擎错误照旧往外抛
+                    if error.code != ALL_UNREAD and not isinstance(error, ContentError):
+                        raise
+                    frappe.db.rollback()
+                    frappe.logger("pearnly.ocr").warning("document unreadable (%s) %s", error.code, error.stage)
+                    return {"failed": ALL_UNREAD}
             try:
                 with core_work.step("persist"):
                     doc = _persist(doc)
