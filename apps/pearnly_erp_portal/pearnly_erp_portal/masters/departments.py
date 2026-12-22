@@ -20,6 +20,7 @@ NAME_LENGTH = 140  # 同其它主档名称（Express TYPDES 50）
 SHORT_LENGTH = 30  # Express SHORTNAM 15
 CODE_TAKEN = "This department code already exists"
 LEDGER_FIRST = "Create the department in Express, then use Sync Express on the company page"
+MRERP_FIRST = "Create the department in MR.ERP, then use Sync MR.ERP on the company page"
 FIELDS = ("name", "department_code", "department_name", "name_alt", "short_name", "company", "is_active",
           "ledger", "express_code")
 READ_TYPES = ("read", "select", "print", "export", "report")
@@ -52,12 +53,30 @@ def _require_manage():
         frappe.throw(_("Not permitted"), frappe.PermissionError)
 
 
-def ledger_managed(company) -> bool:
-    """这家公司的部门归账本管：此刻接着 Express，或已有从账本读回的部门（MR.ERP、或 Express 暂时断开时照旧只读）。"""
+def ledger_of(company) -> str:
+    """这家公司的部门归哪种账本管：``"mrerp"`` / ``"express"``，都没接回空串（自己建）。
+    MR.ERP 按公司上的开关判（第一次读回之前就算，不让人先建出账本里没有的部门）；Express 此刻接着就算，电脑暂时离线、
+    但公司仍勾着 Express 且已有读回的部门也算。两种都关掉了的公司回到自己建。"""
     from pearnly_erp_portal.express import push as express_push
 
-    return bool(express_push.linked(company)
-                or frappe.db.exists(DOCTYPE, {"company": company, "ledger": ["in", ["express", "mrerp"]]}))
+    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "mrerp_enabled"], as_dict=True) if company else None
+    if not row:
+        return ""
+    if row.mrerp_enabled:
+        return "mrerp"
+    if row.express_enabled and (express_push.linked(company)
+                                or frappe.db.exists(DOCTYPE, {"company": company, "ledger": "express"})):
+        return "express"
+    return ""
+
+
+def ledger_managed(company) -> bool:
+    return bool(ledger_of(company))
+
+
+def ledger_first(company) -> str:
+    """接了账本的公司新建部门时的提示：去它接的那种账本里建。"""
+    return _(MRERP_FIRST if ledger_of(company) == "mrerp" else LEDGER_FIRST)
 
 
 # ── 原生权限钩子（hooks.py `has_permission` / `permission_query_conditions`）────────────────
@@ -104,7 +123,7 @@ def list_departments(company=None, include_inactive=True, start=0, limit=50, sea
     direction = "desc" if str(sort_order).lower() == "desc" else "asc"
     rows = frappe.get_all(DOCTYPE, filters=filters, or_filters=or_filters, fields=list(FIELDS),
                           order_by=f"{order} {direction}, name asc", limit_start=max(int(start or 0), 0),
-                          limit_page_length=min(max(int(limit or 50), 1), 500))
+                          limit_page_length=max(int(limit or 50), 1))
     total = list_filters.count(DOCTYPE, filters, or_filters, ignore_permissions=True)  # 同上面的列表：范围由条件给
     return {"items": rows, "total": total, "managed": ledger_managed(company)}
 
@@ -115,7 +134,7 @@ def create_department(*, company=None, department_code=None, department_name=Non
     _require_manage()
     company = _companies().document_company(company)
     if ledger_managed(company):
-        frappe.throw(_(LEDGER_FIRST))
+        frappe.throw(ledger_first(company))
     doc = frappe.get_doc({"doctype": DOCTYPE, "company": company, "department_code": clean_code(department_code),
                           "department_name": str(department_name or "").strip()[:NAME_LENGTH],
                           "name_alt": str(name_alt or "").strip()[:NAME_LENGTH],
