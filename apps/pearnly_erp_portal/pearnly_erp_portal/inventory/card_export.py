@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import gc
 import html
 import re
 from decimal import ROUND_HALF_UP, Decimal
@@ -494,6 +495,41 @@ DETAIL_WIDTHS = (21, 40, *([24] * 9))          # mm，照 58.php / 199.php（日
 SUMMARY_WIDTHS = (20, 29, *([19] * 12))        # mm，照 60.php
 
 
+# 分页时要连在一起的行：段首（仓、物料、结转）跟着下一行，小计与合计跟着上一行
+HEAD_KINDS = ("store", "product", "carried")
+TAIL_KINDS = ("subtotal", "note", "store-total", "gap", "grand")
+
+
+def _together(body) -> list:
+    """把表格行分成不能拆到两页的组：普通明细自成一组，段首并进它后面那一行，小计、合计并进它前面那一行——
+    合计行不会单独落到下一页，仓库行也不会孤零零留在页尾（用户 12-22 看样张）。"""
+    groups: list = []
+    for row in body:
+        if groups and (row["kind"] in TAIL_KINDS or groups[-1][-1]["kind"] in HEAD_KINDS):
+            groups[-1].append(row)
+        else:
+            groups.append([row])
+    return groups
+
+
+# PDF 一次最多排这么多行：生成器的内存、时间都随一份文档的行数涨（12-22 实测 5,000 行约 0.8 GB、1 万行约 1.6 GB，
+# 时间按平方涨），线上后台进程只有 768 MB。超过的分段出、再接成一份，行数不设上限、也不截断。
+PDF_ROWS = 1000
+
+
+def _pieces(groups) -> list:
+    """按 `PDF_ROWS` 把行组切成几段（组不拆）；过了半段正好换仓就在那里切。每段另起一页，所以只有大报表才切。"""
+    pieces, size = [[]], 0
+    for group in groups:
+        full = size + len(group) > PDF_ROWS or (group[0]["kind"] == "store" and size >= PDF_ROWS // 2)
+        if full and pieces[-1]:
+            pieces.append([])
+            size = 0
+        pieces[-1].append(group)
+        size += len(group)
+    return pieces
+
+
 def _html_value(spec) -> str:
     value = spec["value"]
     if value is None:
@@ -503,7 +539,7 @@ def _html_value(spec) -> str:
     return html.escape(str(value))
 
 
-def _html(layout) -> str:
+def _html(layout, groups=None) -> str:
     from pearnly_erp_portal.printing import context as printing
 
     columns = layout["columns"]
@@ -527,10 +563,13 @@ table.r .subtotal td, table.r .store-total td {{ background: #f2f2f2; font-weigh
 table.r .grand td {{ background: #e7e7e7; font-weight: bold; border-bottom: 3px double #555; }}
 table.r .note td {{ border: 0; }}
 table.r .gap td {{ border: 0; height: 3mm; padding: 0; }}
+table.r tr.keep > td {{ border: 0; padding: 0; font-size: 0; line-height: 0; }}
+table.r tr.keep div {{ display: inline-block; vertical-align: top; width: 277mm; margin-top: -1px; font-size: {"8.5pt" if small else "9pt"}; line-height: normal; }}
+table.r tr.keep table {{ border-collapse: collapse; width: 277mm; table-layout: fixed; font-size: inherit; }}
 .right {{ text-align: right; }} .center {{ text-align: center; }} .left {{ text-align: left; }}
 </style></head><body><table class="r"><colgroup>"""]
-    parts += [f'<col style="width:{width}mm">' for width in widths]
-    parts.append("</colgroup><thead>")
+    cols = "".join(f'<col style="width:{width}mm">' for width in widths)
+    parts.append(f"{cols}</colgroup><thead>")
     for index, (left, right) in enumerate(layout["lines"]):
         css = "t1" if index == 0 else "tl"
         if right:
@@ -545,22 +584,70 @@ table.r .gap td {{ border: 0; height: 3mm; padding: 0; }}
                         if not (row["kind"] == "head2" and spec["value"] is None))
         parts.append(f'<tr class="head">{cells}</tr>')
     parts.append("</thead><tbody>")
-    for row in layout["body"]:
-        cells = "".join(f'<td colspan="{spec["span"]}" class="{spec["pdf_align"]}">{_html_value(spec)}</td>'
-                        for spec in row["cells"])
-        parts.append(f'<tr class="{row["kind"]}">{cells}</tr>')
+    for group in _together(layout["body"]) if groups is None else groups:
+        rows = "".join(f'<tr class="{row["kind"]}">' + "".join(
+            f'<td colspan="{spec["span"]}" class="{spec["pdf_align"]}">{_html_value(spec)}</td>' for spec in row["cells"]) + "</tr>"
+            for row in group)
+        # wkhtmltopdf 只认单个 `tr` 的 page-break-inside（`tbody` 上写了不起作用，12-22 实测）：一组多行装进一行里的
+        # 小表；外面那层 inline-block 是整块不拆的，少了它小表里的行会各自再避一次分页、多出空隙
+        parts.append(rows if len(group) == 1 else
+                     f'<tr class="keep"><td colspan="{columns}"><div><table><colgroup>{cols}</colgroup>{rows}</table></div></td></tr>')
     parts.append("</tbody></table></body></html>")
     return "".join(parts)
+
+
+PAGE = {"orientation": "Landscape", "page-size": "A4", "margin-top": "12mm", "margin-bottom": "10mm",
+        "margin-left": "10mm", "margin-right": "10mm"}
+PAGE_NUMBER = {"header-right": "[page]/[topage]", "header-font-size": "9", "header-spacing": "3"}
+NUMBER_BELOW_TOP = 32.25  # 页码基线离页顶的距离（pt），量自生成器自己的页眉
 
 
 def _pdf(layout) -> bytes:
     from frappe.utils.pdf import get_pdf
 
     # 照 MR.ERP PDF：A4 横、每页右上「页码/总页数」（wkhtmltopdf 自带的页眉替换，不靠页面脚本）、每页重复表头（thead）
-    return get_pdf(_html(layout), options={
-        "orientation": "Landscape", "page-size": "A4", "margin-top": "12mm", "margin-bottom": "10mm",
-        "margin-left": "10mm", "margin-right": "10mm", "header-right": "[page]/[topage]", "header-font-size": "9",
-        "header-spacing": "3"})
+    pieces = _pieces(_together(layout["body"]))
+    if len(pieces) == 1:
+        return get_pdf(_html(layout, pieces[0]), options={**PAGE, **PAGE_NUMBER})
+    from pypdf import PdfWriter
+
+    whole = PdfWriter()
+    for piece in pieces:
+        get_pdf(_html(layout, piece), options=dict(PAGE), output=whole)
+        gc.collect()  # 每段解析 HTML 留下的树互相引用，不主动收会一段段攒着（1.5 万行时高峰从 560 MB 降到 400 MB）
+    _number_pages(whole)
+    output = BytesIO()
+    whole.write(output)
+    return output.getvalue()
+
+
+def _number_pages(whole) -> None:
+    """接成一份之后每页右上补「页码/总页数」，位置、字号同生成器自己的页眉。只在页内容后面追加一小段文字，不解开原内容
+    （pypdf 的 `merge_page` 会把每页解压重写，1 万行的文件从 16 MB 变成 440 MB）。"""
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject
+
+    def stream(text):
+        item = DecodedStreamObject()
+        item.set_data(text.encode("ascii"))
+        return whole._add_object(item)
+
+    font = whole._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica")}))
+    # Helvetica 的字宽（千分之一字号）：数字都是 556，斜杠 278
+    size, digit, slash, right, below = 9, 0.556, 0.278, 10 * 72 / 25.4, NUMBER_BELOW_TOP
+    before = stream("q\n")
+    for index, page in enumerate(whole.pages, start=1):
+        text = f"{index}/{len(whole.pages)}"
+        x = float(page.mediabox.width) - right - size * (digit * (len(text) - 1) + slash)
+        y = float(page.mediabox.height) - below
+        content = page.get(NameObject("/Contents"))   # 空白页没有内容流
+        parts = [] if content is None else list(content) if isinstance(content, ArrayObject) else [page.raw_get("/Contents")]
+        page[NameObject("/Contents")] = ArrayObject([before, *parts, stream(
+            f"\nQ q BT /PearnlyPageNo {size} Tf {x:.2f} {y:.2f} Td ({text}) Tj ET Q\n")])
+        resources = page.setdefault(NameObject("/Resources"), DictionaryObject()).get_object()
+        fonts = resources.setdefault(NameObject("/Font"), DictionaryObject()).get_object()
+        fonts[NameObject("/PearnlyPageNo")] = font
 
 
 # ── 出文件 ─────────────────────────────────────────────────────────────────────
