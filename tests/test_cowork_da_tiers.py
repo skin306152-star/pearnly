@@ -895,7 +895,8 @@ def _folder_push(judged, adapter="express", *, created=dt.datetime(2026, 10, 20,
     contracts = importlib.import_module("pearnly_cowork.folder_intake.contracts")
     destinations = ns(of=lambda adapter: ns(confirm=lambda *a: calls["confirm"].append(a)),
                       READY="ready", UNREACHABLE="unreachable", MISSING="missing",
-                      writer_state=lambda adapter, connection, device="": "ready", ready=lambda adapter, p: True)
+                      writer_state=lambda adapter, connection, device="": "ready", ready=lambda adapter, p: True,
+                      route_device=lambda adapter, connection, account, reader: reader)
     push_state = ns(record_assessment=lambda history, **kwargs: calls["judged"].append(kwargs),
                     record_failure=lambda *a, **k: None,
                     retarget=lambda history, connection, account_set: calls["retarget"].append((connection, account_set)))
@@ -1262,6 +1263,7 @@ def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), read
         seen.setdefault("overrides", []).append((connection, key, dict(values)))
         return list(overrides or ())
     service = ns(
+        ledger=ns(route_device=lambda connection, key, reader: reader),
         _express_context=lambda doc, loaded, key: {
             "target": ns(account_set=BOOK), "flat": {}, "fields": fields, "direction": direction,
             "preparation": {"mappings": {}, "supplier_profiles": {}, "bank_index": ()},

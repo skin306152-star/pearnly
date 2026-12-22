@@ -393,6 +393,19 @@ def basis_hash(facts, payload, *, masters_unread=()):
     return preparation_sources.basis(used_facts(payload, facts, masters_unread=masters_unread))
 
 
+def route_device(connection, account_key, reader):
+    """定时任务的票写进这份账套时钉哪台电脑（``route_device``）：照旧是读文件夹的那台 ``reader``；它够不到、而云端 Express 的
+    电脑够得到这份账套时不钉（回空串），写账件按目标账套走正常派单（负责人的单，云端那台来领，12-22）——读仍由办公室那台做，与 MR.ERP 任务「读文件夹的电脑和推送目标分开」（2026-10-09）同一做法。只读。"""
+    reader = str(reader or '')
+    if not reader:
+        return ''
+    names = account_pool.reachers(connection, account_key)
+    if reader in names:
+        return reader
+    peers = account_pool.presence(connection) if names else {}
+    return '' if any((peers.get(name) or {}).get('cloud') for name in names) else reader
+
+
 def has_writer(connection, account_key, *, actor, route_device=''):
     """有没有一台电脑会写这张单（不要求在线，D4，排队等开机）：确认与「这份准备还能不能确认」的判据。给了 ``route_device``
     （定时任务读文件夹的那台）只看它；否则是 ``actor`` 自己登录过 CC 的电脑（`connections.pool.owned`），或公司里别人的电脑——
