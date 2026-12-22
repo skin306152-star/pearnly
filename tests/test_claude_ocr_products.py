@@ -285,6 +285,24 @@ class LongFiles(unittest.TestCase):
         self.assertEqual(got["pages_unread"], [])
         self.assertIn(f"claude:voucher:original:{'f' * 64}::p4-11", CHECKPOINTS)
 
+    def test_the_first_page_alone_is_asked_with_its_range(self):
+        """第 1 页张数偏少要单独再读（12-22）：不带页范围的话，取到的是第一段整段的检查点，别的页的票会全算到第 1 页上。"""
+        sent = []
+
+        def post(path, body, timeout):
+            sent.append(body)
+            first, last = body.get("page_range") or [1, 4]
+            left_out = 1 if last > first else 0  # 整段读漏掉第 1 页最后一张
+            answer = outcome(voucher(*[doc(page=n - first + 1, invoice_number=f"N{n}-{k}", total=f"{n}{k}.00")
+                                       for n in range(first, last + 1) for k in range(1, 4 - (left_out if n == 1 else 0))]))
+            return answer | {"page_total": 4, "page_range": [first, last]}
+        with patch.object(client, "internal", side_effect=post):
+            got = client.read_original("voucher", "s/originals/CWS-x.pdf", "f" * 64)
+        self.assertEqual([body.get("page_range") for body in sent], [None, [1, 1]])
+        self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]],
+                         [f"N{n}-{k}" for n in range(1, 5) for k in (1, 2, 3)])
+        self.assertIn(f"claude:voucher:original:{'f' * 64}::p1-1", CHECKPOINTS)
+
     def test_erp_attachments_are_counted_as_one_page_sequence(self):
         sent, post = self.answers(11)
         with patch.object(client, "internal", side_effect=post):
