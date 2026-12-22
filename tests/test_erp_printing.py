@@ -133,14 +133,51 @@ class StockMoves(unittest.TestCase):
         self.assertEqual([C.print_language(lang) for lang in ("zh", "zh-CN", "en-US", "ja", "th", "fr", "", None)],
                          ["zh", "zh", "en", "ja", "th", "th", "th", "th"])
 
-    def slip(self, kind, lang="th", count=2, **over):
-        info = [[("from_warehouse", "01 · A"), ("express_no", "RL0001")], [("to_warehouse", "02 · B")]] if kind == "transfer" else [
-            [("warehouse", "01 · A")], [("count", "นับสิ้นปี")]]
+    def lines(self, *values, warehouse=lambda i: "01 · A", unit="ชิ้น", cost="10"):
+        return [{**row, "value": value, "qty": C.signed(value), "unit": unit, "warehouse": warehouse(i), "price": "10.00" if value > 0 else "",
+                 "amount": C.money(value * 10) if value > 0 else "", "cost_total": C.d(cost) * value if value > 0 and cost else None}
+                for i, (row, value) in enumerate(zip(rows(len(values)), values))]
+
+    def slip(self, kind, lang="th", lines=None, **over):
         ctx = {"kind": kind, "lang": lang, "company": COMPANY, "number": "TF-1", "date": "22/12/2026", "remarks": "R-NOTE", "void": False,
-               "currency": "THB", "info": info, "pages": C.pages([{**row, "warehouse": "01 · A"} for row in rows(count)]), "page_count": 1,
-               "signs": ["issued", "approved", "received"] if kind == "transfer" else ["prepared", "checked", "approved"]}
+               "currency": "THB", "express_no": "", "page_count": 1}
+        if kind == "transfer":
+            lines = lines or rows(2)
+            ctx.update(pages=C.pages(lines), from_warehouse="01 · A", to_warehouse="02 · B", item_total=len(lines), qty_total="3 ชิ้น",
+                       signs=["issued", "approved", "received"])
+        else:
+            sections = C.adjust_sections(lines or self.lines(5, -2))
+            ctx.update(pages=C.adjust_pages(sections), sections=sections, warehouses=["01 · A"], count="", signs=["prepared", "checked", "approved"])
         ctx.update(over)
         return render("stock_move", **ctx)
+
+    def test_an_adjustment_is_cut_into_what_went_up_and_what_went_down(self):
+        up, down = C.adjust_sections(self.lines(5, -2, 3, -1, warehouse=lambda i: "B" if i in (0, 3) else "A"))
+        self.assertEqual([(row["name"], row["no"], row["qty"]) for row in up["rows"]], [("สินค้า 1", 1, "+5"), ("สินค้า 3", 2, "+3")])
+        self.assertEqual([(row["name"], row["no"], row["qty"]) for row in down["rows"]], [("สินค้า 4", 3, "-1"), ("สินค้า 2", 4, "-2")])  # 同仓排一起
+        self.assertEqual((up["count"], up["qty"], up["amount"]), (2, "+8 ชิ้น", "80.00"))
+        self.assertEqual((down["count"], down["qty"], down["amount"]), (2, "-3 ชิ้น", ""))  # 减少的行单上不存成本
+        self.assertEqual([section["key"] for section in C.adjust_sections(self.lines(-1))], ["decrease"])
+
+    def test_totals_are_left_out_when_they_would_mislead(self):
+        mixed = self.lines(5) + self.lines(2, unit="กก.")
+        self.assertEqual(C.adjust_sections(mixed)[0]["qty"], "")  # 单位不同不合计数量
+        self.assertEqual(C.adjust_sections(self.lines(5) + self.lines(2, cost=None))[0]["amount"], "")  # 有一行没有成本不合计金额
+
+    def test_sections_carry_over_pages_with_their_heading(self):
+        for up in range(0, 25):
+            for down in range(0, 25):
+                if not up + down:
+                    continue
+                pages = C.adjust_pages(C.adjust_sections(self.lines(*[1] * up, *[-1] * down)))
+                self.assertTrue(all(len(page) == 10 for page in pages))
+                kept = [[line for line in page if line] for page in pages]
+                self.assertEqual([line["no"] for page in kept for line in page if line["line"] == "item"], list(range(1, up + down + 1)))
+                for page in kept:
+                    self.assertEqual(page[0]["line"], "head")          # 每页开头都看得出是哪一段
+                    self.assertNotEqual(page[-1]["line"], "head")      # 段标题不落在页尾
+                    self.assertNotIn(("head", "total"), list(zip([line["line"] for line in page], [line["line"] for line in page[1:]])))  # 小计不单独翻页
+                self.assertEqual(sum(line["line"] == "total" for page in kept for line in page), bool(up) + bool(down))
 
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
     def test_every_word_has_the_four_languages(self):
@@ -151,9 +188,10 @@ class StockMoves(unittest.TestCase):
 
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
     def test_both_slips_in_each_language(self):
-        expected = {"transfer": {"th": ("ใบโอนย้ายสินค้า", "คลังต้นทาง", "ผู้จ่ายสินค้า"), "zh": ("调拨单", "调出仓库", "发货人"),
+        expected = {"transfer": {"th": ("ใบโอนย้ายสินค้า", "คลังต้นทาง", "2 รายการ", "ผู้จ่ายสินค้า"), "zh": ("调拨单", "调出仓库", "2 条明细", "发货人"),
                                  "ja": ("移動伝票", "移動元倉庫", "出庫者"), "en": ("STOCK TRANSFER", "From Warehouse", "Issued by")},
-                    "adjust": {"th": ("ใบปรับปรุงสินค้า", "ตรวจนับสต็อก", "ผู้จัดทำ"), "zh": ("物料调整单", "单位成本", "制单人"),
+                    "adjust": {"th": ("ใบปรับปรุงสินค้า", "เพิ่ม / Increase", "ลด / Decrease", "ผู้จัดทำ"),
+                               "zh": ("物料调整单", "增加 / Increase", "减少 / Decrease", "单位成本", "制单人"),
                                "ja": ("商品調整伝票", "単位原価", "作成者"), "en": ("PRODUCT ADJUSTMENT", "Unit Cost (THB)", "Prepared by")}}
         for kind, languages in expected.items():
             for lang, texts in languages.items():
@@ -169,7 +207,7 @@ class StockMoves(unittest.TestCase):
 
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
     def test_more_than_ten_lines_continue_and_the_note_prints_once(self):
-        html = self.slip("transfer", count=23, page_count=3)
+        html = self.slip("transfer", lines=rows(23), page_count=3)
         self.assertEqual(html.count('class="pp-page'), 3)
         self.assertIn(">23<", html)
         self.assertEqual(html.count("R-NOTE"), 1)
@@ -177,9 +215,19 @@ class StockMoves(unittest.TestCase):
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
     def test_unit_numbers_print_under_the_line_and_data_is_escaped(self):
         lines = [{**rows(1)[0], "name": "<b>x</b>", "sub": C.vehicle_lines([{"serial_no": "VIN1", "secondary_no": "ENG1", "color": "แดง"}])}]
-        html = self.slip("transfer", "zh", pages=C.pages(lines))
-        for text in ("车架号 VIN1", "发动机号 ENG1", "颜色 แดง", "&lt;b&gt;x"):
-            self.assertIn(text, html)
+        adjusted = [{**self.lines(1)[0], **lines[0], "qty": "+1"}]
+        for html in (self.slip("transfer", "zh", lines=lines), self.slip("adjust", "zh", lines=adjusted)):
+            for text in ("车架号 VIN1", "发动机号 ENG1", "颜色 แดง", "&lt;b&gt;x"):
+                self.assertIn(text, html)
+
+    @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+    def test_an_adjustment_names_its_count_and_shows_the_warehouse_column_only_when_lines_differ(self):
+        self.assertNotIn("按盘点结果调整物料", self.slip("adjust", "zh"))
+        html = self.slip("adjust", "zh", count="นับสิ้นปี")
+        self.assertIn("按盘点结果调整物料", html)
+        self.assertIn("นับสิ้นปี", html)
+        self.assertEqual(self.slip("adjust", "zh").count("<th "), 7)
+        self.assertEqual(self.slip("adjust", "zh", warehouses=["01 · A", "02 · B"]).count("<th "), 8)
 
 
 class SecondBatchRules(unittest.TestCase):
