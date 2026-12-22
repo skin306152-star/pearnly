@@ -227,6 +227,8 @@ class Engine:
         self._line_recovered = False
         self._stage = ""
         self._header_label = ""  # 表头这会儿在哪一格（码不在主档时分对方 / 部门）
+        self.trail = None  # 逐步留证（``trail``，只在本机开关打开时由宿主接上）
+        self._lines_done = 0
         self._line_cell = ""  # 明细这会儿录到哪一格（item / name / loc / qty / price）：弹查找框时按它定原因
         self._names: Dict[str, str] = {}  # 这张单各品码在商品主档里的品名（认品名格用，见 :meth:`_past_name_column`）
         self._warehouses: Dict[str, str] = {}  # 这本账套的仓库表 {码: 名}
@@ -246,7 +248,15 @@ class Engine:
         self.batch_id = ""  # 写日志用（批次给）
 
     # ── 记录 ────────────────────────────────────────────────────────────────
+    def where(self) -> str:
+        """引擎认为自己在哪一格（逐格记录、日志、逐步留证同一个写法）：``line1.qty`` / ``header.วันที่`` / ``save``；还没录为空。"""
+        if self._stage == "line":
+            return f"line{self._lines_done + 1}.{self._line_cell}"
+        return f"header.{self._header_label}" if self._stage == "header" and self._header_label else self._stage
+
     def _event(self, kind: str, **data) -> None:
+        if self.trail is not None:
+            self.trail.write("event", event=kind, **data)
         self.rec["events"].append({"t": round(time.monotonic() - self._t0, 2), "kind": kind, **data})
 
     def _layer(self, name: str, n: int = 1) -> None:
@@ -821,8 +831,7 @@ class Engine:
         if rule.get("reason") != "master_missing":
             return Blocked(reason, self._text(w)[:200])
         if reason == "unknown_screen":
-            at = f"line{self._lines_done + 1}.{self._line_cell}" if self._stage == "line" else self._stage
-            return Blocked(reason, f"stopped · {at}: lookup box")
+            return Blocked(reason, f"stopped · {self.where()}: lookup box")
         line = self.draft.lines[self._lines_done] if self.draft and self._stage == "line" else None
         code = {"item_missing": line.item_code, "unit_missing": line.item_code, "warehouse_missing": line.loc}.get(reason, "") if line else \
             (self.draft.department if reason == "department_missing" else self.draft.party_code) if self.draft else ""
@@ -1218,7 +1227,7 @@ class Engine:
         cells = self.rec.pop("cells", None) or []
         if not cells or self.rec.get("outcome") == "saved":
             return
-        at = f"line{self._lines_done + 1}.{self._line_cell}" if self._stage == "line" else self._stage
+        at = self.where()
         self.rec.setdefault("issues", []).append({"kind": "cells", "at": at, "cells": cells})
         log.info(f"operator cells · batch={self.batch_id or '-'} · doc={self.rec.get('doc_id') or '-'} · stopped at {at} · "
                  + " ".join(f"{c['cell']}@{c['x'][0]}-{c['x'][1]}{'' if c['seen'] else ':blank'}" for c in cells[-8:]))
