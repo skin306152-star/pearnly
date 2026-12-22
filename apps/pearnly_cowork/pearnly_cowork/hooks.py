@@ -503,7 +503,7 @@ cowork_push_account_history = ["pearnly_cowork.readback.history.for_push"]
 # 多带 ``push_waiting``，网页据此显示现成那句 ``intake.error.ACCOUNT_BUSY_LOCKED``（11-12；读的时候算，不写票）
 # 撤回中（正在写时点了撤回，12-03 NLT #8）的多带 ``push_withdrawing``，网页显示「撤回中」、不再给撤回
 cowork_history_push_marks = ["pearnly_cowork.push.express_wait.mark", "pearnly_cowork.push.unknown.mark", "pearnly_cowork.push.recheck.mark",
-                             "pearnly_cowork.push.withdrawing.mark"]
+                             "pearnly_cowork.push.withdrawing.mark", "pearnly_cowork.push.address_note.mark"]
 cowork_history_push_filters = ["pearnly_cowork.push.unknown.list_filters"]
 cowork_push_state_changed = ["pearnly_cowork.folder_intake.events.pushed", "pearnly_core.express_operator.feed.receipt",
                              "pearnly_cowork.line.save.pushed"]

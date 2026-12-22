@@ -2941,6 +2941,32 @@ class LineDecisionSharedTest(unittest.TestCase):
                 self.assertIn("uses_account_item", calls)
 
 
+class AddressNotWritten(unittest.TestCase):
+    """新建对方档的地址放不下（12-22 H12）：桌面版回执 ``notes.address_cut`` 经服务端净化留下来，显示在写成结果里；两端同名。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.express_rules.push import address_cut, common, written_check
+        cls.rules, cls.common, cls.check = address_cut, common, written_check
+
+    def test_the_receipt_note_survives_and_reads_the_same_everywhere(self):
+        self.assertEqual(module_constants(COMPANION / "master_create.py")["NOTE_ADDRESS_CUT"], self.rules.META)
+        meta = {"notes": {"address_cut": {"ก001": "จ.สมุทรสาคร  ภาคกลาง"}}, "verify": {"state": "ok", "fields": []}}
+        clean = self.common.sanitize_push_meta(meta)
+        self.assertEqual(clean["address_cut"], [{"code": "ก001", "rest": "จ.สมุทรสาคร ภาคกลาง"}])
+        self.assertEqual(clean["verify"]["state"], "ok")                         # 照样算写成，不算核对不符
+        self.assertEqual(self.rules.of(meta), self.rules.of(clean))              # ERP 存原样、Cowork 存净化过的，读出来一样
+        self.assertEqual(self.rules.text(clean["address_cut"], lambda _key: "{0} / {1}"), "ก001 / จ.สมุทรสาคร ภาคกลาง")
+
+    def test_odd_notes_are_left_out_and_a_long_one_says_it_goes_on(self):
+        for raw in (None, "x", {"notes": "x"}, {"notes": {"address_cut": "x"}}, {"notes": {"address_cut": {"": "x", "A": " ", "B": 3}}}):
+            self.assertEqual(self.rules.of(raw), [])
+        self.assertNotIn("address_cut", self.common.sanitize_push_meta({"docnum": "RR1"}))
+        rest = self.rules.of({"notes": {"address_cut": {"A": "ก" * 900}}})[0]["rest"]
+        self.assertEqual((len(rest), rest[-1]), (500, "…"))
+
+
 class CatalogCompleteness(unittest.TestCase):
     """主档目录报没报全（12-22 限制整改 M1）：旧桌面版读到 2 万行（科目表 3000 行）就停、不说，服务端按恰好这么多行认作没报全；新桌面版
     读全，读不全的明说（``catalog.truncated``、上报体的 ``accounts_truncated``）。没报全时「没读到」不当成账套里没有。"""

@@ -41,6 +41,7 @@ Add official account,Add official account
 Add operator,Add operator
 Add row,Add row
 Address,Address
+Address of {0} exceeds the Express fields. Not entered: {1},Address of {0} exceeds the Express fields. Not entered: {1}
 Admin Account,Admin Account
 Admin Password,Admin Password
 Administrator,Administrator
@@ -1820,6 +1821,7 @@ purchase.refresh,Refresh
 purchase.saving,Saving…
 purchase.subtitle,Manage purchase orders and payment details.
 purchase.title,Purchase Records
+push.address_cut,Address of {0} exceeds the Express fields. Not entered: {1}
 receivable,receivable
 roster.add,Add operator
 roster.addHint,"Enter the display name, DMS account and password. Issue bind codes after saving."

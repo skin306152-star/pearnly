@@ -28,6 +28,7 @@ from frappe import _
 from pearnly_core.assistant import direct_push
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules, unknown_rules
+from pearnly_core.express_rules.push import address_cut
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import api, contracts, pending, push, target
 from pearnly_erp_portal import mrerp
@@ -255,6 +256,13 @@ def _waiting(names) -> dict:
     return {name: label for name in found}
 
 
+def _address_cut(state, row) -> dict:
+    """写成了、新建的对方档地址没写全：``{"address_cut": 给人看的那句}``（`express_rules.push.address_cut`，12-22）；没有回空。"""
+    job = jobs.find_by_name(row.ledger_job) if state == contracts.WRITTEN and row.get("ledger_job") else None
+    text = address_cut.text(job.get("address_cut"), _) if job else ""
+    return {"address_cut": text} if text else {}
+
+
 def _outcome(kind, name) -> dict:
     """一张单此刻的推送结论（同 Cowork 推送结果的词）：entered / queued / needs_choice / waiting_for_cc / unconfirmed /
     with_operator / failed。"""
@@ -266,6 +274,7 @@ def _outcome(kind, name) -> dict:
             out["mismatch"] = True  # 写进去了，但电脑读回核对不上
         if state == contracts.HANDLED:
             out["handled"] = True  # 人在 Express 里手工处理的
+        out.update(_address_cut(state, row))
         return out
     if state == contracts.QUEUED:
         out = {"status": direct_push.QUEUED}
@@ -512,7 +521,8 @@ def _list_row(kind, row, waiting=None) -> dict:
         out["push_again"] = True
     if LAST_STATUS.get(state) == "success":
         out["written"] = direct_push.filled({"docnum": row.ledger_docnum or "", "mismatch": state == contracts.MISMATCH or None,
-                                             "handled": state == contracts.HANDLED or None})
+                                             "handled": state == contracts.HANDLED or None,
+                                             **_address_cut(state, row)})
     return {**direct_push.filled(out), "last_push_status": out["last_push_status"]}
 
 
@@ -951,7 +961,7 @@ EXPRESS_WAIT_NOTE = ("waiting on a document that is queued or pending is why it 
                      "is not a failure and the user has nothing else to do.")
 ROW_NOTE = ("name is the document id for the other tools (P purchase, S sales, M stock movement, transfer or adjustment, D POS day "
             "summary, C stock count); invoice_no is its number in ERP. last_push_status is pending (on its way to "
-            "Express), success (entered: written.docnum is its number in Express; mismatch means the computer's check "
+            "Express), success (entered: written.docnum is its number in Express; address_cut is part of a new supplier's or customer's address that did not fit, tell the user; mismatch means the computer's check "
             "after writing did not match; handled means a person handled it in Express), manual (stopped: reason says "
             "why; result_unknown means Express may or may not have it; needs_person means it is in Express as "
             "written.docnum and a person handles it there, do not push it again) or failed. A document of a company whose books "

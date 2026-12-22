@@ -719,6 +719,8 @@
 				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
 					.on("click", event => void withdraw(record, $(event.currentTarget))).appendTo(row);
 			} else if (waiting) $("<div class='form-message blue'>").text(waiting).appendTo(wrapper);
+			// 写成了、新建的对方档地址没写全：黄条说明没写进去的是哪一截（服务端读时补的 `push_note`，12-22）
+			if (record?.push_note) $("<div class='form-message yellow'>").text(record.push_note).appendTo(wrapper);
 			// 上次因为是借项 / 贷项通知单停下、人已把单据类型改掉（12-22）：那句原因不再成立，不显示，再点「提交」就是
 			const released = /^(mrerp_)?(credit|debit)_note\b/.test(String(record?.last_push_reason || "")) && !record.note_kind;
 			if ((record?.last_push_reason && !released && (pushed === "manual" || !pushed)) || many) {

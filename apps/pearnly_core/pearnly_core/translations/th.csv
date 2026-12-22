@@ -41,6 +41,7 @@ Add official account,เพิ่มบัญชีทางการเป็�
 Add operator,เพิ่มพนักงาน
 Add row,เพิ่มรายการ
 Address,ที่อยู่
+Address of {0} exceeds the Express fields. Not entered: {1},ที่อยู่ของ {0} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {1}
 Admin Account,บัญชีผู้ดูแลระบบ
 Admin Password,รหัสผ่านผู้ดูแลระบบ
 Administrator,ผู้ดูแลระบบ
@@ -1822,6 +1823,7 @@ purchase.refresh,รีเฟรช
 purchase.saving,กำลังบันทึก…
 purchase.subtitle,จัดการเอกสารซื้อและรายละเอียดการชำระเงิน
 purchase.title,บันทึกการจัดซื้อ
+push.address_cut,ที่อยู่ของ {0} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {1}
 receivable,ลูกหนี้
 roster.add,เพิ่มพนักงาน
 roster.addHint,กรอกชื่อที่แสดง บัญชีและรหัสผ่าน DMS ของพนักงานรายนี้ แล้วสร้างรหัสผูกแยกแต่ละรายหลังบันทึก

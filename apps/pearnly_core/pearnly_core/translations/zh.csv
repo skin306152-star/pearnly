@@ -41,6 +41,7 @@ Add official account,添加官方账号为好友
 Add operator,新增操作员
 Add row,添加明细
 Address,地址
+Address of {0} exceeds the Express fields. Not entered: {1},{0} 的地址超出 Express 栏位长度，未写入：{1}
 Admin Account,管理员账号
 Admin Password,管理员密码
 Administrator,管理员
@@ -1822,6 +1823,7 @@ purchase.refresh,刷新
 purchase.saving,提交中…
 purchase.subtitle,管理采购单据及付款明细。
 purchase.title,采购记录
+push.address_cut,{0} 的地址超出 Express 栏位长度，未写入：{1}
 receivable,应收
 roster.add,新增操作员
 roster.addHint,填写显示名及该操作员的 DMS 账号和密码，保存后分别生成绑定码

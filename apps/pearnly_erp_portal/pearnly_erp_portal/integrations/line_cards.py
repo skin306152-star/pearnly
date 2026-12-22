@@ -21,6 +21,8 @@ from urllib.parse import urlencode
 import frappe
 from frappe import _
 
+from pearnly_core.cc_desktop import jobs
+from pearnly_core.express_rules.push import address_cut
 from pearnly_erp_portal.integrations import line_flow
 from pearnly_core.tax_documents import codes as tax_codes, unsure
 
@@ -414,7 +416,7 @@ def result(doc, created=None, *, final=False, name=""):
 
     doctype, name = recorded(doc, name or (created or {}).get("name") or "")
     row = frappe.db.get_value(doctype, name, ["name", "system_no", "ledger_state", "ledger_reason", "ledger_docnum",
-                                              "ledger_needed", "doc_date"], as_dict=True) if name else None
+                                              "ledger_needed", "ledger_job", "doc_date"], as_dict=True) if name else None
     if not row:
         return saved(doc, created) if created else entering(doc) if final else None
     state, reason = row.get("ledger_state") or "", row.get("ledger_reason") or ""
@@ -438,7 +440,10 @@ def result(doc, created=None, *, final=False, name=""):
     word = express_contracts.ledger_word(state, reason)
     if word == express_contracts.SUCCEEDED:
         number = row.get("ledger_docnum") or row.get("system_no") or row.name
-        return {"type": "text", "text": f"{_(word)} · {number}"}
+        # 新建的对方档地址没写全：另起一行说明没写进去的是哪一截（12-22）
+        job = jobs.find_by_name(row.ledger_job) if state == express_contracts.WRITTEN and row.get("ledger_job") else None
+        cut = address_cut.text(job.get("address_cut"), _) if job else ""
+        return {"type": "text", "text": "\n".join(part for part in (f"{_(word)} · {number}", cut) if part)[:2000]}
     why = _(express_contracts.MISMATCH_REASON) if state == express_contracts.MISMATCH else pending.reason_label(state, reason)
     if state == express_contracts.HELD and reason.startswith(express_contracts.CHOICE):
         why = choice_reason(row.get("ledger_needed")) or why

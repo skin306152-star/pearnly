@@ -17,6 +17,9 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_lengt
             if isinstance(want, list) and want[0] == "in":
                 if row.get(key) not in want[1]:
                     return False
+            elif isinstance(want, list) and want[0] == "like":
+                if want[1].strip("%") not in str(row.get(key) or ""):
+                    return False
             elif row.get(key) != want:
                 return False
         return True
@@ -27,6 +30,7 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_lengt
 
 
 sys.modules.setdefault("frappe", types.ModuleType("frappe")).get_all = _get_all
+sys.modules["frappe"]._ = lambda text: text
 
 from pearnly_core.cc_desktop.wire import ack_rules  # noqa: E402
 from pearnly_cowork.push import express_wait  # noqa: E402
@@ -92,6 +96,28 @@ class ExpressWait(unittest.TestCase):
         self.assertFalse(express_wait.account("CONN", "s2", NOW))
         self.assertFalse(express_wait.account("OTHER", "s1", NOW))
         self.assertFalse(express_wait.account("CONN", "", NOW))
+
+
+class AddressNote(unittest.TestCase):
+    """写成了、新建的对方档地址没写全：票的行带只读的 ``push_note``（12-22）；没有的、没写成的不带。"""
+
+    def test_only_written_records_with_a_cut_address_carry_the_note(self):
+        import json
+        from unittest import mock
+
+        from pearnly_cowork.push import address_note
+
+        body = json.dumps({"meta": {"address_cut": [{"code": "S9", "rest": "Bangkok"}]}})
+        ROWS[:] = [{"name": "CWP-1", "status": "success", "response_json": body},
+                   {"name": "CWP-2", "status": "success", "response_json": json.dumps({"meta": {}})},
+                   {"name": "CWP-3", "status": "manual", "response_json": body},
+                   {"name": "CWP-4", "status": "success", "response_json": '{"address_cut" broken'}]
+        rows = [{"last_push_status": "manual" if number == 3 else "success", "last_push_record": f"CWP-{number}"}
+                for number in (1, 2, 3, 4)] + [{"last_push_status": None}]
+        with mock.patch.object(address_note, "_", lambda _key: "{0}: {1}"):
+            address_note.mark(rows)
+        self.assertEqual([row.get("push_note") for row in rows], ["S9: Bangkok", None, None, None, None])
+        self.assertEqual(address_note.many([]), {})
 
 
 if __name__ == "__main__":

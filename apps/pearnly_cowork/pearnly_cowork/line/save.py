@@ -73,7 +73,9 @@ def _outcome(name):
 
     found = card_save.outcome(name)
     if found["status"] == "success":
-        return {"type": "text", "text": " · ".join(part for part in (_("Succeeded"), found["docnum"]) if part)}
+        # 新建的对方档地址没写全：另起一行说明没写进去的是哪一截（同 ERP `line_cards.result`，12-22）
+        head = " · ".join(part for part in (_("Succeeded"), found["docnum"]) if part)
+        return {"type": "text", "text": "\n".join(part for part in (head, found["reason"]) if part)[:2000]}
     if found["status"] == "failed":
         return _stopped(name, " · ".join(part for part in (_("Failed"), found["reason"]) if part))
     if found["status"] == "unknown":

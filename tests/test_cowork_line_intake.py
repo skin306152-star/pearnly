@@ -947,6 +947,12 @@ class LineCardSaveTest(unittest.TestCase):
         from pearnly_cowork.push.application import card_save as save
 
         self.line_save, self.save = line_save, save
+        from pearnly_cowork.push import address_note
+
+        self.address_notes = {}  # 推送记录名 → 新建的对方档地址没写全的那句（`push.address_note`，12-22）
+        noted = mock.patch.object(address_note, "many", side_effect=lambda names: dict(self.address_notes))
+        noted.start()
+        self.addCleanup(noted.stop)
         self.record = mock.MagicMock(pages="[]", total_amount="1.00", record_version=3, posting_kind="")
         self.record.name = "CWH-3"
         self.values = {"intake_target": "express", "push_connection": "CON-X", "push_account_set": "ACC-1",
@@ -1115,6 +1121,9 @@ class LineCardSaveTest(unittest.TestCase):
         with mock.patch.object(self.line_save, "_", side_effect=lambda text, *a, **k: text):
             self.after = {"last_push_status": "success", "last_push_reason": "", "last_push_record": "PR-1"}
             self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Succeeded · EX-1")
+            self.address_notes = {"PR-1": "S9: Bangkok"}  # 新建的对方档地址没写全：成功照说，另起一行说没写进去的那一截
+            self.assertEqual(self.line_save._save("CWH-3", cancel=True)[1]["text"], "Succeeded · EX-1\nS9: Bangkok")
+            self.address_notes = {}
             self.after = {"last_push_status": "pending", "last_push_reason": "", "last_push_record": "PR-1"}
             self.assertIsNone(self.line_save._save("CWH-3", cancel=True)[1])  # 同「保存」等回执：三个点，等不到才回录入中
             self.values.update(staged=0)

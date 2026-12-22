@@ -94,8 +94,9 @@ class Workbench(unittest.TestCase):
         hooks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")
         # 两个只读标记：在等 Express 关闭、结果不明（11-25，`push.unknown.mark`）；筛选另登记一项
         # 结果不明由谁核（12-24，`push.recheck.mark`，排在 unknown 后面）、撤回中（12-03 NLT #8，`push.withdrawing.mark`）
+        # 新建对方的地址没写全（12-22，`push.address_note.mark`）
         self.assertIn('cowork_history_push_marks = ["pearnly_cowork.push.express_wait.mark", "pearnly_cowork.push.unknown.mark", "pearnly_cowork.push.recheck.mark",\n'
-                      '                             "pearnly_cowork.push.withdrawing.mark"]', hooks)
+                      '                             "pearnly_cowork.push.withdrawing.mark", "pearnly_cowork.push.address_note.mark"]', hooks)
         self.assertIn('cowork_history_push_filters = ["pearnly_cowork.push.unknown.list_filters"]', hooks)
 
 
