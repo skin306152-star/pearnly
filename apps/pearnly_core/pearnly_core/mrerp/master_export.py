@@ -46,6 +46,8 @@ STOCK_MENU = 55
 STOCK_REPORT = 241
 UNIT_LIST = "stkmas/component/bshlistboxdata.php"
 UNIT_KEYS = ("txtunit_usell", "txtunit_ubuy", "txtunit_ustd", "txtunit_ucc")
+# 部门（แผนก）：收款、销售新单页的下拉里都有（`masters.SOURCES["dept"]`），先读收款页，没有这一栏再读销售页
+DEPARTMENT_LISTS = ("fabillrev/component/bshlistboxdata.php", "artran/component/bshlistboxdata.php")
 XLSX_MAX_BYTES = 64 * 1024 * 1024
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -231,6 +233,18 @@ class _Reader:
             raise ExportError(rules.UNREADABLE, path)
         return found
 
+    def departments(self) -> Optional[list]:
+        """部门清单 ``[{code, name}]``；两页都读不出部门这一栏回 None。读不到不算整读失败：部门只是单据上可选的一栏，
+        不因它丢掉客户、供应商、物料、库存这一轮。"""
+        for path in DEPARTMENT_LISTS:
+            try:
+                found = rules.masters([self.listbox(path)]).get("dept")
+            except ExportError:
+                continue
+            if found is not None:
+                return found
+        return None
+
     def listed_rows(self, kind) -> list:
         module, code_key, _prefix = EXPORTS[kind]
         rows = [item for item in self.listbox(f"{module}/component/bshlistboxdata.php").get(code_key) or []
@@ -296,6 +310,9 @@ def read_session(session, today: Optional[date] = None) -> tuple:
     unit, items = rules.masters([listed_items]).get("unit"), new_units.item_marks(listed_items)
     facts["observed"] = {**({"unit": unit} if unit else {}), rules.ITEMS: items}
     facts["warehouses"], facts["stock"] = reader.stock(today or date.today())
+    found = reader.departments()
+    if found is not None:  # 读不到（账号没开这两页的菜单）就不带这一键：ERP 落库时部门一条不动，不当成「账本里没有部门」
+        facts["departments"] = found
     # 主仓：MR.ERP 网页新建单据默认取编码排第一的仓（`artran/component/javascript/allform.js`，见 `masters.py` 文件头）；
     # ERP 建公司时自带的那一个没编码的仓第一次落库认作它（同 Express 的 mainloc）
     facts["settings"] = {"mainloc": facts["warehouses"][0]["code"]} if facts["warehouses"] else {}

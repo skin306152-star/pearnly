@@ -99,6 +99,8 @@ class FakeSession:
                 body = {"txtstkcodebegin": [[1, "EXPENSE", "x", 1]]}
             elif path.startswith("stkmas"):
                 body = {"txtunit_usell": [[1, "คัน", "คัน"]], "inpdupdata": [[1, "P-1", "Known item"]]}
+            elif path.startswith("fabillrev"):
+                body = {"txtothdept_h": [[1, "00", "สำนักงานใหญ่"], [2, "SALE", "ฝ่ายขาย"], [3, "X", "รหัสสั้นเกิน"]]}
             else:
                 body = {"txtstorebegin": [[1, "0000", "สนง ใหญ่", 1], [3, "0002", "คลัง สาขา 2", 3]],
                         "txtstkmasbegin": [[1, "EXPENSE", "x", 1], [2, "P6506F369EE8", "y", 2]]}
@@ -129,7 +131,9 @@ class ReadTests(unittest.TestCase):
     def test_fixed_requests_and_ranges(self):
         session = FakeSession()
         facts, stats = mx.read_session(session, today=date(2026, 11, 14))
-        self.assertEqual(stats["requests"], 11)  # 11-19 起多读一次出库新单网页的「允许负库存」（读不到不进 settings）
+        self.assertEqual(stats["requests"], 12)  # 11-19 起多读一次出库新单网页的「允许负库存」；12-22 起多读一次部门下拉
+        # 部门：收款页下拉里的（代码 2–20 位才算，同写入时的口径）
+        self.assertEqual(facts["departments"], [{"code": "00", "name": "สำนักงานใหญ่"}, {"code": "SALE", "name": "ฝ่ายขาย"}])
         self.assertEqual(len(facts["customers"]), 7)
         self.assertEqual(facts["units"], [{"code": "คัน", "name": "คัน"}])
         self.assertEqual(facts["settings"], {"mainloc": "0000"})
@@ -141,6 +145,29 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(session.last["txtstkmasdate"], "14/11/2569")
         # 仓库：列表接口的全部仓（没有结存的仓也建），报表里另见到的补上
         self.assertLessEqual({"0000", "0002"}, {row["code"] for row in facts["warehouses"]})
+
+    def test_departments_fall_back_to_the_sales_page_and_an_unreadable_list_is_not_an_empty_one(self):
+        class SalesOnly(FakeSession):
+            def request(self, method, path, **kwargs):
+                if path.startswith("artran"):
+                    import json
+                    self.calls.append((method, path))
+                    return FakeResponse(json.dumps({"txtdept[]": [[1, "01", "บัญชี"]]}))
+                return super().request(method, path, **kwargs)
+
+        facts, _stats = mx.read_session(SalesOnly(broken="fabillrev/component/bshlistboxdata.php"), today=date(2026, 11, 14))
+        self.assertEqual(facts["departments"], [{"code": "01", "name": "บัญชี"}])
+
+        class Neither(FakeSession):
+            def request(self, method, path, **kwargs):
+                if path.startswith(("fabillrev", "artran")):
+                    self.calls.append((method, path))
+                    return FakeResponse("<script>alert('x')</script>No database selected")
+                return super().request(method, path, **kwargs)
+
+        facts, _stats = mx.read_session(Neither(), today=date(2026, 11, 14))
+        self.assertNotIn("departments", facts)
+        self.assertEqual(len(facts["customers"]), 7, "部门读不到不丢掉这一轮的其它主档")
 
     def test_unreadable_list_is_an_error_not_an_empty_ledger(self):
         with self.assertRaises(mx.ExportError):
