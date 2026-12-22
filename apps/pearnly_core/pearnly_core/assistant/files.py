@@ -315,6 +315,18 @@ def taken(file_id) -> str:
     return _start(row, file_id)
 
 
+def operator_refused() -> str:
+    """当前工具调用在代录会话里、这家公司的账本代录此刻承接不了：给用户看的原因（`express_operator.products.unavailable_text`）；
+    别处回空串。产品的「识别附件」工具据此不交识别、不扣费（上传那一步已拒收，:func:`taken` 会回空，12-22）。"""
+    context = getattr(frappe.local, "pearnly_assistant", None) or {}
+    row = sessions.owned(context.get("session_id"), allow_archived=True)
+    if not row.get("operator_task"):
+        return ""
+    from pearnly_core.express_operator import products
+
+    return products.unavailable_text(row.get("project"), frappe.session.user)
+
+
 KEPT = "assistant-attachments"
 # 用户上传以外的两种来源，各占会话目录下的一个子目录：工具生成的、产品从文件夹取来的。
 ORIGINS = ("tool", "folder")

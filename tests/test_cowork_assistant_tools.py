@@ -438,6 +438,8 @@ class RecognizeAttachmentTests(unittest.TestCase):
             ref, ref)
         self.taken = {}  # 代录会话里放进输入框时已交给任务识别的：{文件编号: 识别任务号}
         chat.taken = lambda file_id: self.taken.get(file_id, "")
+        self.refused = ""  # 代录会话里这家公司的账本代录承接不了时的那句原因
+        chat.operator_refused = lambda: self.refused
         originals = types.ModuleType("pearnly_cowork.files.service")
         originals.create = lambda workspace, name, content, key: self.created.append((name, content, key)) or {"name": "CWS-1"}
         ocr = types.ModuleType("pearnly_cowork.ocr.execution.service")
@@ -504,6 +506,13 @@ class RecognizeAttachmentTests(unittest.TestCase):
         out = json.loads(tools.recognize_attachments({"files": ["receipt.jpg"]}))["results"][0]
         self.assertEqual((self.created, self.submitted), ([], []))
         self.assertEqual((out["file"], out["batch"], out["state"]), ("receipt.jpg", "B-UPLOAD", "saved"))
+
+    def test_an_operator_conversation_on_a_ledger_no_computer_can_enter_recognizes_nothing(self):
+        # 12-22：上传那一步拒收后 taken 回空，本工具原来当作没交过、按自己的请求号另交，照常扣费
+        self.refused = "MR.ERP 账套暂不支持代录"
+        out = json.loads(tools.recognize_attachments({"files": ["receipt.jpg"]}))["results"][0]
+        self.assertEqual((self.created, self.submitted), ([], []))
+        self.assertEqual((out["status"], out["reason"]), ("not_started", "MR.ERP 账套暂不支持代录"))
 
     def test_an_operator_upload_that_failed_is_recognized_again_by_the_tool(self):
         self.taken = {"file_abc": "B-UPLOAD"}
@@ -3683,6 +3692,7 @@ class ConversationDocumentsTests(unittest.TestCase):
         chat.attachments = lambda: [{"file_id": "file_a", "filename": "june.pdf"}, {"file_id": "file_b", "filename": "july.pdf"},
                                     {"file_id": "file_t", "filename": "page.png", "origin": "tool"}]
         chat.taken = lambda fid: "B-TASK" if fid == "file_b" else ""
+        chat.operator_refused = lambda: ""
         self.asked = []
         ocr = types.SimpleNamespace(detail=lambda batch: {"history_records": {"B-A": ["D1", "D2"], "B-A2": ["D3"],
                                                                               "B-TASK": ["D4"]}.get(batch, [])})
