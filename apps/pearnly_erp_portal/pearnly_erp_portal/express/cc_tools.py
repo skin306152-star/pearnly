@@ -228,13 +228,21 @@ def reason_words(reason, state=contracts.HELD) -> str:
     return pending.reason_label(state, reason)
 
 
+def _model_code(reason) -> str:
+    """给对话模型的原因码：代录回执去掉录单模型写的话（`express_operator.feed.model_reason`），其余原样。"""
+    reason = str(reason or "")
+    if not reason.startswith("[OPERATOR_"):
+        return reason
+    from pearnly_core.express_operator import feed
+
+    return feed.model_reason(reason)
+
+
 def _reason(state, reason) -> dict:
     """原因：给人看的一句（:func:`reason_words`）与原因码（给后面的调用用）；没有回空。"""
     if not reason:
         return {}
-    from pearnly_core.express_operator import feed
-
-    return {"reason": reason_words(reason, state), "reason_code": feed.model_reason(reason)[:300]}
+    return {"reason": reason_words(reason, state), "reason_code": _model_code(reason)[:300]}
 
 
 def push_again(company, state, reason) -> bool:
@@ -731,9 +739,7 @@ def document_detail(tool_input) -> str:
            "push_state": state, "push_reason": reason_words(reason, state), "docnum": doc.get("ledger_docnum") or "",
            "url": pending._url({"doctype": kind.doctype, "name": name, "direction": ""})}
     if reason:
-        from pearnly_core.express_operator import feed
-
-        reason = feed.model_reason(reason)  # 下面 checks 里的 push 同一份
+        reason = _model_code(reason)  # 下面 checks 里的 push 同一份
         out["push_reason_code"] = reason[:300]
         out["push_reason"] = (target.mrerp_no_book(doc.get("company"), out["date"][:10]) if reason == contracts.NO_BOOK else "") \
             or out["push_reason"]
@@ -847,8 +853,6 @@ PRINTED_NOTE = ("Only the printed total was saved; nothing was written into Expr
 def pending_items(tool_input) -> str:
     """ERP 版 CC 的「待处理」（同侧栏待处理一个后端 `express.pending`）：要人处理的单与原因。识别来的采购 / 销售单另带 ``checks``：
     识别时的复核码、票面合计与单据合计（写账前核对，`contracts.printed_hold`），CC 据此去看单据、问人。"""
-    from pearnly_core.express_operator import feed as operator_feed
-
     companies, scope, reason = _companies(tool_input)
     if reason:
         return direct_push.dumps({"status": direct_push.FAILED, "reason": reason})
@@ -870,7 +874,7 @@ def pending_items(tool_input) -> str:
         if item["doctype"] in (push.PURCHASE, push.SALES):
             saved = frappe.db.get_value(item["doctype"], item["document"],
                                         ["ocr_review", "printed_total", "grand_total", "ledger_reason"], as_dict=True) or {}
-            row["reason_code"] = operator_feed.model_reason(saved.get("ledger_reason"))
+            row["reason_code"] = _model_code(saved.get("ledger_reason"))
             if saved.get("ocr_review"):
                 try:
                     review = json.loads(saved["ocr_review"])
