@@ -37,6 +37,6 @@ H12、M3、M4 与 M1 的桌面一半归第三批。桌面一半没改之前，�
 
 要在测试官方号走：连发 4 张票，答到第 2 张时去点「收款」再取消，回话末尾应有「还有 N 张」+【继续】，点了接着问；另一次停 31 分钟后点旧按钮，应从没出卡的那张重新问。
 
-真机记录 | cowork.line.postback.precheck | 2026-12-22 | a88e2e25b | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | erp.line.postback.erp_item | 2026-12-22 | a88e2e25b | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
-真机记录 | erp.line.postback.precheck | 2026-12-22 | a88e2e25b | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.line.postback.precheck | 2026-12-22 | cf08d4ba3 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_item | 2026-12-22 | cf08d4ba3 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.precheck | 2026-12-22 | cf08d4ba3 | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
