@@ -137,6 +137,13 @@
 			const translated = __(key);
 			if (translated !== key) return code === "STOCK_INSUFFICIENT" ? [translated, ...stock_shortages(text)].join("\n") : translated;
 		}
+		// 代录停下的（`[OPERATOR_X]`）：同代录报告的原因句（同 `express_operator.feed.reason_line`）
+		if (/^\[OPERATOR_/.test(text)) {
+			if (code === "OPERATOR_STOPPED") return __("operator.end.stopped");
+			const key = `operator.report.reason.${code.slice("OPERATOR_".length).toLowerCase()}`;
+			const translated = __(key);
+			return translated !== key ? translated : __("operator.report.reason.unknown");
+		}
 		// 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），同服务端 `export_facts.reason_text`
 		return /^\[[A-Z0-9_]+\]/.test(text) ? __("Failed") : __(text);
 	};
