@@ -4,24 +4,25 @@
 ``payment_method``，到期日在 ``due_date``，「เครดิต 30 วัน」「Net 30」「Payment Terms: CASH」没有专门的栏，写在 ``payment_method`` 或
 ``notes``。原来 ERP 整栏丢掉、Cowork 只认几个词，老客户的现金票就按记住的赊账写了。这里不改提示词，只把抄下来的字认成结论。
 
-先认账期：写明账期天数（大于 0）、「เครดิต / เงินเชื่อ」→ 赊。票上同时写着「โอนเงิน」时多半是请客户转账的账户，不是已经付了，所以账期在前。
-写明「เงินสด」且没有账期天数的是现金。没写、只是付款渠道说明（「ชำระผ่านธนาคาร」）、远期支票的不下结论。
+付款方式栏写明「เงินสด」的是现金，备注里的账期不盖它。其余先认账期：写明账期天数（大于 0）、「เครดิต / เงินเชื่อ」→ 赊；票上同时写着
+「โอนเงิน」时多半是请客户转账的账户，不是已经付了，除非印了实收金额（税票兼收据、税票与收据钉在一起）。没写、只是付款渠道说明（「ชำระผ่านธนาคาร」）、远期支票的不下结论。
 只印了到期日的也不下结论：水电费、账单都印到期日，照它写会盖掉这家记住的「现金」；到期日仍只当预选依据（`write_precheck.preselect`），
 有它时「转账 / 刷卡」不算已付。
 """
 import re
 from typing import Mapping
 
-from pearnly_core.tax_documents import rules
+from pearnly_core.tax_documents import amounts, rules
 
 CREDIT = "credit"
 _DAYS = r"(?:วัน|days?\b)"
 _NUMBER = r"[eE]?0*([1-9]\d{0,2})"
-# 账期天数：前面要有「账期 / 付款条件」的字样，或写成 Net 30 / 30 days net；光有「30 วัน」不算（保修、送货期）
+# 账期天数：前面要有「账期 / 付款条件」的字样，或写成 Net 30 / 30 days net；光有「30 วัน」不算（保修、送货期）。泛称「เงื่อนไข / terms」
+# 后面要紧跟天数：「เงื่อนไขการคืนสินค้า ภายใน 7 วัน」（退货期）、「เงื่อนไข: รับประกัน 30 วัน」（保修）不是付款账期
 _TERM_DAYS = re.compile(
-    r"(?:เครดิต(?:\s*เทอม)?|เครดิท|credit(?:\s*terms?)?|terms?\s+of\s+payment|payment\s+(?:terms?|conditions?)|terms?"
-    r"|เงื่อนไข(?:การ)?(?:ชำระ(?:เงิน)?)?|กำหนดชำระ(?:เงิน)?)"
-    r"[^\d\n;|]{0,24}?" + _NUMBER + r"\s*" + _DAYS
+    r"(?:(?:(?<!บัตร)เครดิต(?!\s*การ์ด)(?:\s*เทอม)?|เครดิท|\bcredit(?!\s*(?:card|note))(?:\s*terms?)?|\bterms?\s+of\s+payment"
+    r"|\bpayment\s+(?:terms?|conditions?)|เงื่อนไข(?:การ)?ชำระ(?:เงิน)?|กำหนดชำระ(?:เงิน)?)[^\d\n;|]{0,24}?"
+    r"|(?:\bterms?|เงื่อนไข)[\s:：.\-]{0,4})" + _NUMBER + r"\s*" + _DAYS
     + r"|\bnet\s*" + _NUMBER + r"\b(?!\s*[.,]\d)|\b" + _NUMBER + r"\s*days?\s+net\b", re.I)
 _ON_CREDIT = re.compile(r"เงินเชื่อ|ขายเชื่อ|(?<!บัตร)เครดิต(?!\s*การ์ด)|\bon\s+credit\b|^\s*credit\s*(?:term|sale)?s?\s*$", re.I)
 _LABELLED_CASH = re.compile(
@@ -44,9 +45,13 @@ def printed(doc: Mapping) -> str:
     """``cash`` / ``transfer`` / ``promptpay`` / ``cheque`` / ``other``（卡）= 票面写明已付；``credit`` = 票面写明赊；没写明回空。
     ``doc`` 是识别标准格式的一张票（``claude_ocr.spec.DOC_FIELDS``）。"""
     method, notes = _text(doc.get("payment_method")), _text(doc.get("notes"))
-    if any(_TERM_DAYS.search(text) for text in (method, notes)) or _ON_CREDIT.search(method):
-        return CREDIT
     code = "" if _NOT_YET.search(method) else next((code for code, words in _METHODS if words.search(method)), "")
+    if _TERM_DAYS.search(method) or _ON_CREDIT.search(method):
+        return CREDIT
+    if code and code != "cash" and any((amounts.money(doc.get(field)) or 0) > 0 for field in ("payment_received", "cash_amount")):
+        return code
+    if code != "cash" and _TERM_DAYS.search(notes):
+        return CREDIT
     if code == "cash" or (not method and _LABELLED_CASH.search(notes)):
         return "cash"
     due, day = _text(doc.get("due_date")), _text(doc.get("date"))
@@ -57,6 +62,11 @@ def settled(doc: Mapping, document_type) -> str:
     """:func:`printed`，但收据 / 简易税票上印的账期不算赊：收据在场就是已收，照原来按票种判（`rules.paid_hint`）。"""
     code = printed(doc)
     return "" if code == CREDIT and rules.paid_hint(document_type) is True else code
+
+
+def is_cash(text) -> bool:
+    """付款方式那几个字写的是现金（「สด」「ชำระโดยเงินสด」都算；同时写了支票、转账等先按 :data:`_METHODS` 的次序）。"""
+    return next((code for code, words in _METHODS if words.search(_text(text))), "") == "cash"
 
 
 def method(code, allowed) -> str:

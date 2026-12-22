@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))
-from pearnly_core.tax_documents.payment_terms import method, printed, settled  # noqa: E402
+from pearnly_core.tax_documents.payment_terms import is_cash, method, printed, settled  # noqa: E402
 
 DAY, LATER = "2026-12-15", "2027-01-14"
 
@@ -23,7 +23,7 @@ class Printed(unittest.TestCase):
                 (None, "Term of Payment 15 วัน; Salesman", None), (None, "Term of payment -30 DAYS; Packing", None),
                 (None, "Payment condition: Invoice, 60 days (until", None), (None, "Payment Terms: Net 30; Sales Order", None),
                 ("เครดิต", None, None), ("เงินเชื่อ", None, None), ("Credit", None, None),
-                ("โอนเงิน", "เงื่อนไขการชำระเงิน: credit 30 วัน; บัญชี", None),)):  # 印的是请客户转账的账户
+                ("โอนเงิน", "เงื่อนไขการชำระเงิน: credit 30 วัน; บัญชี", None)):  # 印的是请客户转账的账户
             self.assertEqual(read(method, notes, due), "credit", (method, notes, due))
 
     def test_paid(self):
@@ -47,6 +47,20 @@ class Printed(unittest.TestCase):
                 (None, "fee amount in case of credit fail 0.00", None), (None, "warranty 30 วัน", None),
                 (None, "Payment terms: 30% advance on signing the quotation", None), (None, "ชำระโดย เงินสด หรือ เช็ค", None)):
             self.assertEqual(read(method, notes, due), "", (method, notes, due))
+
+    def test_return_and_warranty_days_are_not_payment_terms(self):
+        for notes in ("เงื่อนไขการคืนสินค้า ภายใน 7 วัน", "เงื่อนไข: รับประกัน 30 วัน", "terms: return within 7 days",
+                      "credit card refund 14 days", "บัตรเครดิต คืนเงินภายใน 30 วัน", "Credit note issued within 30 days"):
+            self.assertEqual((read(None, notes), read("เงินสด", notes)), ("", "cash"), notes)
+
+    def test_what_was_received_beats_the_terms(self):
+        doc = {"date": DAY, "payment_method": "โอนเงิน", "notes": "เครดิต 30 วัน"}
+        self.assertEqual((printed(doc), printed({**doc, "payment_received": "1,605.00"})), ("credit", "transfer"))
+        self.assertEqual(read("เงินสด", "เงื่อนไขการชำระเงิน: เครดิต 30 วัน"), "cash")
+
+    def test_cash_words(self):
+        self.assertEqual([is_cash(text) for text in ("สด", "ชำระโดยเงินสด", "Cash", "โอนเงิน", "เช็ค / เงินสด", "")],
+                         [True, True, True, False, False, False])
 
     def test_a_receipt_with_terms_stays_with_the_document_kind(self):
         doc = {"date": DAY, "payment_method": "เครดิต 30 วัน"}
