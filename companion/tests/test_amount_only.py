@@ -157,7 +157,7 @@ def _amount_only(**over):
                   {"acc": "11-05-04-01", "side": "D", "amount": "35.00", "desc": "ภาษีซื้อ"},
                   {"acc": "21-02-01-00", "side": "C", "amount": "535.00", "desc": "เจ้าหนี้"}],
         "items": [], "items_status": "empty", "items_account": EXPENSE_ACC,
-        "entry_mode": "operator", "operator": {"batch": {"id": "b1", "index": 1, "total": 1}},
+        "srv_vattyp": "1", "entry_mode": "operator", "operator": {"batch": {"id": "b1", "index": 1, "total": 1}},
     }
     payload.update(over)
     return payload
