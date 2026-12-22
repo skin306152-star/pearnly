@@ -980,3 +980,12 @@ def test_a_slow_express_does_not_walk_past_the_header_discount():
     _late_enter(sim, lambda s: s.focus == ("head", "ประเภทราคา"))
     rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
     assert sim.held_once and rec["outcome"] == "saved" and rec["readback"]["ok"], rec["detail"]
+
+
+def test_a_sale_below_cost_is_saved_through_a_notice_for_every_line():
+    """D-15（12-22 真机 IV2300017）：每个低于成本的行弹一次 4653，只有「ตกลง」；直写不查，这里照存。正文里的物料码 4224 不当成负库存。"""
+    draft = samples()[2]
+    draft.lines = [Line("501780", str(n + 1), "10") for n in range(12)]
+    recs, sim, site, _shots = run_docs([draft], inject={"below_cost": 12})
+    assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == [], recs[0]["detail"]
+    assert sim.inject["below_cost"] == 0

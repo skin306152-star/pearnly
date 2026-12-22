@@ -528,7 +528,7 @@ class Engine:
 
     def _auto_dialogs(self) -> None:
         """认得出的弹窗按配方规则处理；拦单的抛 Blocked；认不出的交给 AI。另一台在存的锁重试框先等它自己消失（``_wait_locks``）。"""
-        for _ in range(4):
+        for _ in range(4 + len(self.draft.lines if self.draft else ())):  # 存档时有的提醒每行弹一次（低于成本 4653）
             self._wait_blocked()
             pending = []
             for w in self._dialogs():

@@ -525,6 +525,8 @@ class FakeExpress:
             self.head = {self.docnum_label(): f"{self.form}{last:07d}"} if last else {}
         elif d["name"] == "void" and button == "ตกลง":
             self._void()
+        elif d["name"] == "4653":
+            self._save()
         elif d["name"] == "choice":
             self.choice_answered = True
             self._save()
@@ -613,6 +615,10 @@ class FakeExpress:
             self.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
 
     def _save(self) -> None:
+        if self.inject.get("below_cost", 0) > 0:  # 每个低于成本的行弹一次（12-22 真机 4653）
+            self.inject["below_cost"] -= 1
+            self.dialog("4653", "Message#. 4653", "คำเตือน!  ขายสินค้าต่ำกว่าทุน...  รหัสสินค้า  [4224]  ราคาทุน 605", buttons=("ตกลง",))
+            return
         if any(d["name"] == "lock" for d in self.dialogs):
             return  # 锁框是模态的：开着时什么键都存不了
         party = self.head.get(PARTY[self.form], "").strip()
