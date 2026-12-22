@@ -1,5 +1,7 @@
 """识别来的采购 / 销售单写账前的票面合计核对（2026-11-03「CC 通用疑难处理」）：判据在 `contracts.printed_hold`，这里只读单据。
 Express 直写与代录交单（`push.send`）、代录预检（`push.prepare_only`）、MR.ERP 导入（`mrerp.push.prepare`）写账前都调 :func:`hold`。"""
+import json
+
 import frappe
 
 from pearnly_erp_portal.express import contracts
@@ -8,14 +10,25 @@ SALES = "ERP Sales Document"
 PURCHASE = "Purchase Document"
 
 
+def recognised(review) -> bool:
+    """单上的标记是不是识别留下的（带复核码 ``codes``）：手工单在 CC 里改到期日时标记里只有到期日，不按识别来的单核票面合计。"""
+    if not review:
+        return False
+    try:
+        found = json.loads(review) if isinstance(review, str) else review
+    except ValueError:
+        return True
+    return not isinstance(found, dict) or "codes" in found or not set(found) <= {"due"}
+
+
 def hold(doctype, name):
     """停下的原因码（票面合计没有 / 对不上），可以写回 ``None``。不是采购 / 销售单、没有识别标记的单一律 ``None``。"""
     if doctype not in (PURCHASE, SALES):
         return None
     fields = ["ocr_review", "printed_total", "grand_total"] + (["net_payable"] if doctype == PURCHASE else [])
     row = frappe.db.get_value(doctype, name, fields, as_dict=True) or {}
-    return contracts.printed_hold(bool(row.get("ocr_review")), row.get("printed_total"), row.get("grand_total"),
-                                  row.get("net_payable"), contracts.confirmed_total(row.get("ocr_review")))
+    return contracts.printed_hold(recognised(row.get("ocr_review")), row.get("printed_total"), row.get("grand_total"),
+                                  row.get("net_payable"))
 
 
 # 停在这两种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）

@@ -5735,6 +5735,13 @@ class PrintedTotal(PushModule):
                 mock.patch.object(frappe.db, "commit", lambda: None, create=True):
             return self.push.send(doctype or self.push.PURCHASE, "PI-1", operator=operator)
 
+    def test_a_due_date_alone_does_not_make_a_manual_document_a_recognised_one(self):
+        from pearnly_erp_portal.express import printed
+
+        for review, want in ((None, False), ("", False), ('{"due":"2027-01-14"}', False), (self.MARK, True), ("bad", True),
+                             ('{"codes":[],"total":1,"due":"2027-01-14"}', True)):
+            self.assertEqual(printed.recognised(review), want, review)
+
     def test_the_due_date_goes_down_only_when_the_document_or_a_person_gave_it(self):
         """采购网页表单的到期日有按设置带出的默认：票面写了（标记 ``due``）才下发，改过的以改后的为准；销售单与收单提交的单没有默认，有就用。"""
         mark = json.dumps({"codes": [], "due": "2027-01-14"})
