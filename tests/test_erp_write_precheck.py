@@ -511,6 +511,20 @@ class Access(Precheck):
                 out = self.precheck.check("CO-1", ["I:LI-1"])
         self.assertEqual(out["documents"], [{"doc_id": "I:LI-1", "state": card.NOT_WRITABLE, "reason": E.DISCONNECTED, "reason_text": DETACHED}])
 
+    def test_an_operator_conversation_on_mr_erp_refuses_erp_documents_like_intake_records(self):
+        # 12-22：已经是 ERP 单据的（待处理交来的 P: / S:）原来按直写判成能写，代录对话里照样录不了
+        doc = lambda company, doc_id: ("document", ("Purchase Document", doc_id.partition(":")[2]))  # noqa: E731
+        for operator, state in ((True, card.NOT_WRITABLE), (False, card.CHECK)):
+            with mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
+                    mock.patch.object(self.push, "enabled", lambda company: False), \
+                    mock.patch.object(self.precheck.mrerp_push, "handles", lambda company: True), \
+                    mock.patch.object(self.precheck, "target_of", doc), \
+                    mock.patch.object(self.precheck, "mrerp_view", lambda doc_id, *found: {"doc_id": doc_id, "state": card.CHECK}), \
+                    mock.patch.object(self.precheck, "_operator_conversation", lambda record=None, on=operator: on):
+                [found] = self.precheck.check("CO-1", ["P:PI-1"])["documents"]
+            self.assertEqual(found["state"], state)
+            self.assertEqual(found.get("reason"), "operator_mrerp" if operator else None)
+
     def test_an_unwritable_ticket_carries_the_documents_page_sentence_unless_the_shared_table_has_one(self):
         # 12-14 拼车补验 P2：缺单号（low_confidence:invoice_no_missing）共用原因表里没有，复核卡只剩「无法写入」
         from pearnly_erp_portal.express import pending

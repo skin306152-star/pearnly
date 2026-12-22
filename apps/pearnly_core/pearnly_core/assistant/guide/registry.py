@@ -98,6 +98,17 @@ def fits_company(guide: Mapping[str, Any], company: str) -> bool:
     return not guide.get("needs_company") or bool(company)
 
 
+def operator_refusal(guide: Mapping[str, Any], mode: str, company: str) -> str:
+    """代录对话里按单据办的业务（采购、销售），这家公司的账本此刻没有电脑承接 → 原因码；能承接、不是代录、还没挂公司回空串。
+    声明的 ``ledgers`` 说产品做了哪几种账本，这里说此刻真有没有电脑来录（`express_operator.products.unavailable`，产品按电脑报上来的
+    能力判，12-22）。菜单（`guided.offered_for`）、开始与改投（`run.start` / `run._can_open`）、交文件（`documents.answer`）同一处判。"""
+    if mode != "operator" or not company or guide.get("source") != declaration.DOCUMENTS:
+        return ""
+    from pearnly_core.express_operator import products
+
+    return products.unavailable(company, frappe.session.user)
+
+
 def menu(mode: str, ledger: str | None = None) -> List[Dict[str, Any]]:
     """这个模式的业务菜单：``[{id, label_key, icon, order, source}]``（``label_key`` 是术语表键，由调用方按本轮语言翻）。
     ``ledger``：这段对话的账本种类（:func:`ledger_of`）——不在声明 ``ledgers`` 里的业务不出现（不置灰、不说明，11-19）。"""
@@ -111,4 +122,4 @@ def offered(ledger: str | None = None) -> Dict[str, List[str]]:
     return {mode: [item["id"] for item in menu(mode, ledger)] for mode in declaration.MODES}
 
 
-__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered"]
+__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered", "operator_refusal"]

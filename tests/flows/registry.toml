@@ -3778,6 +3778,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.operator-mrerp"
+title = "Cowork CC 代录 × MR.ERP 账本：没有电脑会录时菜单不出采购 / 销售、直接开被拒并说「MR.ERP 账套暂不支持代录」、不收文件不排队；电脑报上来入口自己就开；直写不受影响"
+module = "scripts/flows/cowork_cc_guide_operator_mrerp.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/pool.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.mrerp-sales"
 title = "Cowork 版 CC 销售引导在接 MR.ERP 的公司直写对话里：账套两个已关联导入菜单未选 → 题卡问导入菜单（代码 · 名称）→ 复核卡 →「立即录入」→ 结果卡；菜单记在账套名下、票推向这份账套（编造的 MR.ERP 连接，不带凭据）"
 module = "scripts/flows/cowork_cc_guide_mrerp_sales.py"

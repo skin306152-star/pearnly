@@ -672,6 +672,8 @@ pearnly_express_operator = {
     "intake": "pearnly_erp_portal.express.operator.intake",
     "uploads": "pearnly_erp_portal.express.operator.uploads",
     "target": "pearnly_erp_portal.express.operator.target",
+    # 这种账本此刻有没有电脑会代录（同 Cowork，12-22）
+    "unavailable": "pearnly_erp_portal.express.operator.unavailable",
     "submit": "pearnly_erp_portal.express.operator.submit",
     "status": "pearnly_erp_portal.express.operator.status",
     "pending": "pearnly_erp_portal.express.operator.pending_documents",

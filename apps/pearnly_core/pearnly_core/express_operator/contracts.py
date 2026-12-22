@@ -77,6 +77,8 @@ TARGETS = (TARGET_EXPRESS, TARGET_MRERP)
 # 时产品对所有公司回 Express、出 Express 载荷，与没有 MR.ERP 代录时逐字节相同。只在服务端（CC 桌面版那一份契约不需要它：
 # 站点不派 MR.ERP 代录单，CC 就不会收到）。
 MRERP_OPERATOR_ENABLED = True
+# 账本是 MR.ERP 的公司此刻代录不了（没有电脑报过这项能力，或产品还没接上）：各产品、各入口同一个原因码，文字 ``guide.reason.operator_mrerp``
+OPERATOR_MRERP = "operator_mrerp"
 
 # ── 载荷：直写同一份载荷 + 代录标记（载荷 16，CC 桌面版 payload_contract 同号）───────────────────
 OPERATOR_PAYLOAD_VERSION = 16

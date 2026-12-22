@@ -203,6 +203,45 @@ class ProductTarget(unittest.TestCase):
         self.hooks.pop("submit")
         self.assertEqual(self.products.submit("CO-1", ["h1"], {"id": "b3"}, "", None), [])
 
+    def test_a_ledger_no_computer_can_enter_is_refused_with_one_reason_everywhere(self):
+        """12-22：MR.ERP 账本没有电脑会代录时，交单、收文件、等电脑时说的话都是同一个原因；能力报上来就照常。"""
+        import types
+        from unittest import mock
+
+        frappe = sys.modules["frappe"]
+        frappe.session = types.SimpleNamespace(user="a@x.th")
+        frappe.log_error = lambda **kwargs: self.calls.append(("log", kwargs["title"]))
+        capable, taken = [], []
+        paths = {"t.submit": lambda *a: self.calls.append(a) or [{"doc_id": "h1", "status": "pending"}],
+                 "t.target": lambda company: "mrerp" if company == "CO-M" else None,
+                 "t.intake": lambda *a: taken.append(a) or {"accepted": True, "name": "B1"},
+                 "t.waiting_on": lambda company, user: "PC-1", "t.computer_state": lambda company, user: "",
+                 "t.unavailable": lambda company, user: "operator_mrerp" if company == "CO-M" and user not in capable else "",
+                 "t.broken": lambda company, user: 1 / 0}
+        frappe.get_attr = lambda path: paths[path]
+        self.hooks.update({key: "t." + key for key in ("submit", "target", "intake", "waiting_on", "computer_state", "unavailable")})
+        reasons = types.ModuleType("pearnly_core.assistant.guide.reasons")
+        reasons.text = lambda code: {"operator_mrerp": "MR.ERP 账套暂不支持代录"}.get(code, "")
+        guide = types.ModuleType("pearnly_core.assistant.guide")
+        guide.reasons = reasons
+        said = "MR.ERP 账套暂不支持代录"
+        with mock.patch.dict(sys.modules, {"pearnly_core.assistant": types.ModuleType("pearnly_core.assistant"),
+                                           "pearnly_core.assistant.guide": guide, "pearnly_core.assistant.guide.reasons": reasons}):
+            P = self.products
+            self.assertEqual(P.submit("CO-M", ["h1", "h2"], {"id": "b"}, "", None),
+                             [{"doc_id": d, "status": "failed", "reason": "operator_mrerp"} for d in ("h1", "h2")])
+            self.assertEqual(P.intake("CO-M", "a.pdf", b"x", "k"), {"accepted": False, "code": "operator_mrerp"})
+            self.assertEqual((self.calls, taken), ([], []))  # 产品的交单、识别一次都没碰（不扣费）
+            self.assertEqual((P.waiting_on("CO-M", "a@x.th"), P.computer_words("CO-M", "a@x.th")), ("", said))
+            self.assertEqual(P.reason_text("operator_mrerp"), said)
+            self.assertEqual((P.unavailable("CO-1", "a@x.th"), P.waiting_on("CO-1", "a@x.th")), ("", "PC-1"))
+            capable.append("a@x.th")  # 电脑报上来了：入口、交单、收文件都照常
+            self.assertEqual(P.submit("CO-M", ["h1"], {"id": "b"}, "", None)[0]["status"], "pending")
+            self.assertTrue(P.intake("CO-M", "a.pdf", b"x", "k")["accepted"])
+            self.assertEqual(P.waiting_on("CO-M", "a@x.th"), "PC-1")
+            self.hooks["unavailable"] = "t.broken"  # 判不出：不关入口，只记日志
+            self.assertEqual(P.unavailable("CO-M", "a@x.th"), "")
+
 
 class Comparison(unittest.TestCase):
     def runs(self):
