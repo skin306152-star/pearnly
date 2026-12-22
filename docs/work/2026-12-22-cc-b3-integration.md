@@ -33,7 +33,10 @@
    影响面只有「带票面到期日的代录单 × 还没更新的电脑」：转人工「CC 桌面版版本过旧」，更新后用原按钮再交；直写不受影响。
    人在复核里确认过的到期日，不悄悄录成另一个。部署顺序：服务端 → 识别 → **马上发 CC**。处置已登记在 `scripts/release-live-cc.json`，
    CC 正式版发出后删掉这一条。
-5. **正式版版本号**：1.12.50–1.12.54 都被测试包用过，冻结时改成没用过的号（1.12.55 或更高），`version.py`、README 与本文一起改。
+5. **正式版版本号：冻结那一刻取当时用过的最大号 + 1**，不写死（12-22 21 时：1.12.50–1.12.55 都被测试包用过，所以至少 1.12.56）。
+   先看三处的最大号：标签 `git ls-remote --tags origin 'companion-v*'`；测试包产物名
+   `gh api 'repos/{owner}/{repo}/actions/artifacts?per_page=100' -q '.artifacts[].name' | grep -oE '^companion-.*-[0-9]+\.[0-9]+\.[0-9]+'`（产物只留 1 天）；
+   各远端分支的 `companion/src/companion/version.py`。定了改 `version.py`、README 与本文。
 6. **「新物料没单位」**：让人选的那一版 23:00 定赶不赶得上。赶不上就只摘代录 1ddc0bf09（本分支 433b367a3）里默认单位那两个文件的改动
    （`stock_defaults.py` 与它的测试），回到与线上一致，同一提交里的税码、叠框、无单位预检留着。
    叠到包 6 之后改成两步：先 `git revert 85ea891e6`（同名免税 / 应税各问单位），再 `git apply ~/pearnly-devtools/1222/退回-单位让人选一次.patch`（已试过）。
