@@ -115,11 +115,53 @@ def test_cloud_main_window_holding_another_book_stops_as_the_wrong_company(tmp_p
         assert e.value.reason == "company_mismatch" and not s.attached
 
 
-def test_cloud_main_window_not_held_or_unqueryable_ends_as_an_unknown_screen(tmp_path):
-    desk, s, *_ = _cloud(tmp_path / "a", holders={"T": [], "D": []})
+def test_cloud_main_window_holding_no_book_defers_the_check_to_the_document_window(tmp_path):
+    """12-22 真机：云端这版 Express 停在主窗时一个表文件都不开，主窗上按占用核永远是 none。等一小会儿仍查不到（没出错）就先
+    放行、记「推迟」，单据窗口打开后再核：开着目标账套才清掉；开着别的 → 开错公司；一直查不到 → 认不出的画面。都不写。"""
+    desk, s, target, other = _cloud(tmp_path / "a", holders={"T": [], "D": []})
+    s.ensure_open()
+    assert s.attached and s.company_deferred and len(desk.asked) >= 2
+    desk.holders = {target: [PID], other: []}          # 单据窗口打开后 Express 才开这本账套的表
+    s.confirm_company()
+    assert not s.company_deferred and s.holder_verdict == H.OK
+    asked = len(desk.asked)
+    s.confirm_company()                                # 没推迟过：不再查
+    assert len(desk.asked) == asked
+
+    desk, s, target, other = _cloud(tmp_path / "b", holders={"T": [], "D": []})
+    s.ensure_open()
+    desk.holders = {target: [], other: [PID]}
     with pytest.raises(NeedHuman) as e:
-        s.ensure_open()
-    assert e.value.reason == "unknown_screen" and "book holders: none" in e.value.detail and not s.attached
+        s.confirm_company()
+    assert e.value.reason == "company_mismatch" and s.company_deferred
+
+    desk, s, *_ = _cloud(tmp_path / "c", holders={"T": [], "D": []})
+    s.ensure_open()
+    with pytest.raises(NeedHuman) as e:
+        s.confirm_company()
+    assert e.value.reason == "unknown_screen" and "document window open" in e.value.detail and \
+        "book holders: none" in e.value.detail and s.company_deferred
+
+
+def test_holders_showing_up_a_moment_after_the_document_window_are_waited_for(tmp_path):
+    """占用比窗口晚 1–2 秒出现：单据窗口打开后的核对接着查，不在第一次 none 时下结论；主窗上 none 的那一小会儿也不判成开错公司。"""
+    desk, s, target, other = _cloud(tmp_path, holders={"T": [], "D": []})
+    s.ensure_open()                     # 主窗上 none：没有 company_mismatch，推迟
+    late = {"n": 0}
+    plain = desk.act
+
+    def act(actions, windows=True):
+        if actions and actions[0].get("do") == "book_holders":
+            late["n"] += 1
+            desk.holders = {target: [PID] if late["n"] >= 3 else [], other: []}
+        return plain(actions, windows)
+
+    desk.act = act
+    s.confirm_company()
+    assert late["n"] == 3 and not s.company_deferred and s.holder_verdict == H.OK
+
+
+def test_cloud_main_window_unqueryable_ends_as_an_unknown_screen(tmp_path):
     desk, s, *_ = _cloud(tmp_path / "b", fail=True)
     with pytest.raises(NeedHuman) as e:
         s.ensure_open()
@@ -140,10 +182,9 @@ def test_each_change_of_the_holders_verdict_is_logged_once_with_what_was_found(t
 
     desk, s, *_ = _cloud(tmp_path / "a", holders={"T": [], "D": []})
     with caplog.at_level(logging.INFO):
-        with pytest.raises(NeedHuman):
-            s.ensure_open()
+        s.ensure_open()   # 一直查不到：推迟到单据窗口再核（不抛）
     lines = [r.getMessage() for r in caplog.records if "operator book holders" in r.getMessage()]
-    assert len(desk.asked) > 1 and len(lines) == 1
+    assert len(desk.asked) > 1 and len(lines) == 1 and s.company_deferred
     assert f"pid={PID}" in lines[0] and "dirs=2" in lines[0] and "target=TEST" in lines[0] and "verdict=none" in lines[0]
 
     desk, s, *_ = _cloud(tmp_path / "b", holders={"T": [PID], "D": [7]})

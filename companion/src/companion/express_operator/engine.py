@@ -199,8 +199,10 @@ class Engine:
                  presence: Optional[Callable[[], None]] = None, evidence: Optional[Callable[[str, str], None]] = None,
                  log: Callable[[str], None] = lambda _m: None, sleep: Callable[[float], None] = time.sleep,
                  may_void: Callable[[str], bool] = lambda _docnum: True, menus=None,
-                 clock: Optional[Callable[[], float]] = None):
+                 clock: Optional[Callable[[], float]] = None, confirm_book: Optional[Callable[[], None]] = None):
         self.desk, self.recipe, self.book = desk, recipe, book
+        # 单据窗口打开之后、点新增之前再核一次进的是不是这本账套（``Session.confirm_company``：主窗上核不出来的 Express 用）
+        self.confirm_book = confirm_book
         # 等待的时限按这个钟算（默认 monotonic；假 Express 带自己的钟，随假等待前进）
         self.clock: Callable[[], float] = clock or getattr(desk, "clock", None) or time.monotonic
         # 这一张已经等满停下（锁框 / Express 无响应）之后的两件事，分开记（12-04 审查）：
@@ -248,6 +250,11 @@ class Engine:
     # ── 记录 ────────────────────────────────────────────────────────────────
     def _event(self, kind: str, **data) -> None:
         self.rec["events"].append({"t": round(time.monotonic() - self._t0, 2), "kind": kind, **data})
+        # 每一步也记进这台电脑的日志（12-22：云端真机上新增、填格、保存各步只能靠取回的日志定因）；只带这一步自己的事实，截短
+        try:
+            log.info("operator step · %s · %s", kind, " ".join(f"{k}={str(v)[:120]}" for k, v in data.items())[:400])
+        except Exception:  # noqa: BLE001 - 记日志不影响录入
+            pass
 
     def _layer(self, name: str, n: int = 1) -> None:
         self.rec["layers"][name] = self.rec["layers"].get(name, 0) + n
@@ -961,6 +968,7 @@ class Engine:
         options = self._menu_options.get(doc_type)
         want = M.pick(options, *self._menu_hint_now()) if options else ""
         if self.form_open == doc_type and self._is_form(form, fg) and (not options or (want and want == self._form_choice)):
+            self._confirm_book()
             return
         # 一次只开一种单据窗口：每个单据窗口各带一条工具栏，开着几个时读不准哪条（试点实测）。Ctrl+F4 关掉当前的
         self._close_forms(fg)
@@ -1008,6 +1016,19 @@ class Engine:
         else:
             self.checkpoint("form_open", expect_text, {"form": doc_type}, reverify=opened)
         self.form_open, self._form_choice = doc_type, choice
+        self._confirm_book()
+
+    def _confirm_book(self) -> None:
+        """单据窗口开着、还在浏览态（没点新增、没动格子）：核账套。核不上就把刚开的单据窗口关掉再停（什么都没写）。"""
+        if self.confirm_book is None:
+            return
+        try:
+            self.confirm_book()
+        except NeedHuman:
+            self._event("book_not_confirmed")
+            self.act([{"do": "close_form"}, {"do": "wait", "ms": 900}])
+            self.form_open, self._form_choice = None, ""
+            raise
 
     def _close_forms(self, fg: str) -> None:
         """关掉开着的单据窗口（前台标题带「[单据名]」的，即子窗口最大化时），最多 6 个；关时弹 1312（未存）框点确定。同线上 1.12.27：
