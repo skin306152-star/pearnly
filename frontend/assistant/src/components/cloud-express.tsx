@@ -68,6 +68,8 @@ export type CloudStatus = {
   /** 桥起过安装连接却没拿到配对回执（服务商不放行连接时启动程序等）：显示需服务商处理 */
   installBlocked: boolean;
   installLogoff: boolean;
+  /** 远程桌面连着，但云端那份 CC 超过在线时限没有动静（停了 / 不在这个会话里）：不写已连接 */
+  silent: boolean;
 };
 
 const DEFAULT_PORT = 3389;
@@ -77,7 +79,7 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
   const value = (raw ?? {}) as {
     ok?: boolean; state?: string; link?: CloudStatus["link"]; places?: unknown; remembered?: unknown; reason?: unknown;
     cloud?: Partial<CloudSummary> | null; forget?: unknown; installing?: unknown; install_blocked?: unknown; install_logoff?: unknown;
-    operator_remembered?: unknown; step?: unknown;
+    operator_remembered?: unknown; step?: unknown; silent?: unknown;
   };
   if (!value.ok) return null;
   const states: CloudState[] = ["idle", "connecting", "connected", "login_failed", "replaced"];
@@ -100,6 +102,7 @@ export function cloudStatus(raw: unknown): CloudStatus | null {
     step: typeof value.step === "string" ? value.step : "",
     installBlocked: value.install_blocked === true,
     installLogoff: value.install_logoff === true,
+    silent: value.silent === true,
   };
 }
 
@@ -134,8 +137,10 @@ export function crumbsOf(path: string): { name: string; path: string }[] {
 }
 
 /** 状态行：字 + 圆点颜色（同电脑列表的 cc-status-line）。登录失败写桥给的同一个原因（同连接弹窗，``loginReason``）。 */
-export function cloudStatusLine(state: CloudState, reason = "", installLogoff = false): { text: string; tone: string } {
+export function cloudStatusLine(state: CloudState, reason = "", installLogoff = false, silent = false): { text: string; tone: string } {
   if (state === "connecting") return { text: st.status.connecting, tone: "connecting" };
+  // 云端那份 CC 没动静：单据没人领，照电脑列表里离线的电脑写
+  if (state === "connected" && silent) return { text: st.status.offline, tone: "offline" };
   if (state === "connected") return { text: st.status.online, tone: "online" };
   if (state === "login_failed") return { text: loginReason(reason), tone: "attention" };
   // 挂着「需先注销云端登录」时被挤：多半是人按提示用服务商登录程序进去注销，挤下了 CC 的连接——仍写需先注销（12-18 主会话），
@@ -212,8 +217,9 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
   if (!status) return null;
   const { link, state, places, cloud } = status;
   // 云端那份 CC 报过状态：浏览、移除文件夹才发得出去（没报过时桥回 not_ready）
-  const ready = state === "connected" && !!cloud;
-  const line = cloudStatusLine(state, status.reason, status.installLogoff);
+  const silent = state === "connected" && status.silent;
+  const ready = state === "connected" && !!cloud && !silent;
+  const line = cloudStatusLine(state, status.reason, status.installLogoff, silent);
   // 桥替人装云端 CC 时在做哪一步（11-28 用户：等待时要知道在做什么）：只用官方 Spinner + 一行字
   const step = status.step ? (st.cloudStep as Record<string, string>)[status.step] ?? "" : "";
   const pair = () => setPairing((n) => (n ?? 0) + 1);
@@ -245,7 +251,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
       reload();
     });
   };
-  const offerReconnect = link && (state === "replaced" || state === "idle") && !status.step && !status.installing;
+  const offerReconnect = link && (state === "replaced" || state === "idle" || silent) && !status.step && !status.installing;
   return (
     <>
       {/* 同本地 Express 一行（第二车 12-16 / 12-17 排版）：点行开合看云端报上来的数据文件夹（向右缩进一档）；行上的按钮进
@@ -301,7 +307,7 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
               {st.connect}
             </Button>
           )}
-          {link && state === "connected" && (
+          {link && state === "connected" && !silent && (
             <>
               <Button variant="outline" onClick={rescan} data-slot="cc-cloud-express-rescan">
                 {st.findAgain}

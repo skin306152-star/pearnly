@@ -70,6 +70,7 @@ WORKERS = 4
 INSTALL_HELLO = "install-hello"   # 安装脚本一开始写的握手文件（ctl\ 下）
 INSTALL_DONE = "install-done"     # 安装脚本带 -Logoff 时结束前写的：logoff（注销了刚新建的安装会话）/ kept（护栏判定不是，没注销）/
 #                                   running（本用户已有在跑的云端 CC，没重新配对；刚新建的会话照样注销）
+SILENT_SECONDS = 180.0   # 多久没动静算云端 CC 不在：同服务端判电脑在线的时限（pearnly_core/cc_desktop/contracts.ONLINE_SECONDS）
 SUBST_TIMEOUT = 15
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 # 会话结束：不在连、不在已连上（断开、等重连、停住）
@@ -295,6 +296,9 @@ class CloudHost:
         self._pairing: Optional[pairing.BridgePairing] = None
         # 云端那份 CC 报的状态（ctl\\status.json，D4）：最近一份，只在内存
         self.cloud_state: Optional[dict] = None
+        # 云端那份 CC 最近一次有动静的时刻（领单、心跳、状态文件都算；换会话从头算），和上次告诉界面的结论（:meth:`silent`）
+        self._heard_at = 0.0
+        self._silent_told = False
         self._session_wanted_at: Optional[float] = None   # 上次响应云端「请换会话」的时刻（单调时钟）
         self._set_title = set_title or _queued_title
         self._title_lang = ""
@@ -499,6 +503,7 @@ class CloudHost:
         self._session = session
         # 新会话：云端那份 CC 要用它重新报状态（换会话时它会马上报）；旧的那份可能属于已经不在的进程，不能再当「云端在报」
         self.cloud_state = None
+        self._heard_at = self._clock()
         log.info("云端连接换了新会话 · 主机=%s", self.host)
         _step("publish members", self.publish_members)
         with self._cred_lock:
@@ -580,6 +585,7 @@ class CloudHost:
             log.info("云端状态文件不对 · 原因=%s", error.code)
             return False
         self.cloud_state = payload
+        self._heard_at = self._clock()
         try:
             self._on_change(None, "")
         except Exception:
@@ -714,8 +720,26 @@ class CloudHost:
                     self.pump()
                 else:
                     self._timers()
+                _step("tell silence", self._tell_silence)
         finally:
             _step("close directory watch", watcher.close)
+
+    def silent(self) -> bool:
+        """云端那份 CC 超过 :data:`SILENT_SECONDS` 没有动静（停了、死了，或重连回了它不在的会话）：远程桌面还连着，但单据没人领。
+        只在登记了站点时算：没有站点时它本来就不领单。"""
+        return self._running and self._clock() - self._heard_at > SILENT_SECONDS and bool(self.members())
+
+    def _tell_silence(self) -> None:
+        """结论变了就告诉界面（页面只在有变化时重取状态）。"""
+        silent = self.silent()
+        if silent == self._silent_told:
+            return
+        self._silent_told = silent
+        log.info("云端 CC %s · 主机=%s", "没有动静" if silent else "又有动静", self.host)
+        try:
+            self._on_change(None, "")
+        except Exception:
+            log.exception("云端连接状态通知失败")
 
     def _timers(self) -> None:
         """到点的定时事：凭据交接的兜底删、配对的过期 / 等回执超时 / 兜底删。"""
@@ -946,7 +970,8 @@ class CloudHost:
 
     def _process(self, relay, path) -> None:
         try:
-            relay.process(path)
+            if relay.process(path):
+                self._heard_at = self._clock()
         except Exception:
             log.exception("隧道处理请求失败")
         finally:

@@ -668,7 +668,10 @@ class WriteCheck(unittest.TestCase):
         handle = method_source_of(COMPANION / "worker.py", "_handle_dbf_task")
         self.assertIn("task_journal.remember(task_journal.key_of(task), {'docnum': res.docnum, 'line_modes': res.line_modes, 'meta': meta})",
                       handle)
-        self.assertIn("meta={**(done.get('meta') or {}), 'written': False, 'duplicate_skipped': True}", handle)
+        again = method_source_of(COMPANION / "worker.py", "_ack_already_written")
+        self.assertIn("meta={**(done.get('meta') or {}), 'written': False, 'duplicate_skipped': True}", again)
+        # 拿锁前、持锁后各查一次写没写过（12-22：两份 CC 同时领到同一件），都照上次的回执回报
+        self.assertEqual(2, handle.count("return _ack_already_written(qc, task, done)"))
 
     def test_the_operator_submenu_receipt_keys_are_the_ones_the_server_keeps(self):
         """代录停在定制菜单的子菜单（11-05 修法 D）：CC 宿主回执 meta 带 doc_type / menu_options，worker 放进 meta.operator；
