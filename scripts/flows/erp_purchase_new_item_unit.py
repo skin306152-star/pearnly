@@ -47,7 +47,7 @@ facts.save(key, {{"version": 2, "customers": [], "suppliers": [], "departments":
 frappe.db.commit()
 payload = {{"company": company, "doc_date": frappe.utils.nowdate(), "has_vat": 1, "vat_rate": 7, "doc_kind": "tax_invoice",
            "supplier_name": "ผู้ขายใหม่ {tag}", "supplier_tax_id": "", "warehouse": {manifest["warehouses"][0]["name"]!r}, "update_stock": 1,
-           "paid_amount": 107, "payment_method": "cash", "payment_date": frappe.utils.nowdate(), "bill_no": "NU-{tag}",
+           "paid_amount": 107, "payment_method": "cash", "payment_date": frappe.utils.nowdate(), "doc_no": "NU-{tag}",
            "lines": [{{"item_type": "goods", "description": "ของใหม่ไม่มีหน่วย {tag}", "qty": 1, "unit": "", "unit_price": 100,
                       "vat_applicable": 1, "warehouse": {manifest["warehouses"][0]["name"]!r}}}]}}
 print(json.dumps({{"company": company, "path": path, "backup": backup, "tag": "{tag}", "payload": payload}}, default=str))

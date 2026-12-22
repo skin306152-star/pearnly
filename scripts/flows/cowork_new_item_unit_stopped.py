@@ -47,7 +47,7 @@ def payload(name):
 first = pushed("FLOW-US-{tag}")
 seen = {{"first": first, "first_units": payload(first["record"])}}
 for handle in take(mine["machine"])[1]:
-    answer(handle, result="needs_review", error="[UNIT_CHOICE] the unit of line 1 needs a choice", meta={{"choice": {{
+    answer(handle, result="failed", outcome="needs_review", error="[UNIT_CHOICE] the unit of line 1 needs a choice", meta={{"choice": {{
         "code": "UNIT_CHOICE", "line": 1, "name": {NAME!r}, "unit_table": ["ชน", "กล"], "lines": [{{"line": 1, "name": {NAME!r}}}]}}}})
 seen["stopped"] = record(first["record"])
 row = frappe.get_all("Cowork OCR History", filters={{"name": first["doc"]}}, fields=["*"])[0]
