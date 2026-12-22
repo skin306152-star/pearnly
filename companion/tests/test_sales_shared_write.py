@@ -75,7 +75,7 @@ def _service(name, amount, **extra):
 
 def _stock(name, qty, amount, code="", **extra):
     return {"name": name, "code": code, "qty": str(qty), "unit_price": str(amount / qty), "amount": f"{amount:.2f}",
-            "unit": "", "item_mode": "stock_sale", **extra}
+            "unit": "ถัง", "item_mode": "stock_sale", **extra}
 
 
 # ── 各场景的关键结果 ─────────────────────────────────────────────────────────────────────────────────

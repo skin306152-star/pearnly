@@ -128,6 +128,17 @@ class OperatorMastersTest(unittest.TestCase):
         finally:
             t.close()
 
+    def test_a_new_stock_item_without_a_unit_waits_for_a_person_before_express_opens(self):
+        """12-22 用户定「让人选一次」：代录同直写——单位定不出就不建、不开 Express，候选带回去。"""
+        self._seed_stock()
+        before = _digest(self.acct, ("STMAS", *TRANSACTION_TABLES))
+        for unit in ("", "กระสอบ"):
+            ready = self._prepare(_purchase(items=[{"name": "ผงชูรส", "qty": "2", "unit_price": "50", "amount": "100.00",
+                                                    "unit": unit, "item_mode": "stock_item"}]))
+            self.assertEqual((ready.ok, ready.error_code, ready.outcome), (False, "UNIT_CHOICE", "needs_review"))
+            self.assertEqual(ready.choice["lines"], [{"line": 1, "name": "ผงชูรส", "stkcod": "", "units": []}])
+        self.assertEqual(_digest(self.acct, ("STMAS", *TRANSACTION_TABLES)), before)
+
     def test_a_new_stock_item_takes_the_unit_group_category_and_negative_option_of_its_line(self):
         """载荷 21 的四个行键（11-12 晚，引导式第 1 期）：代录开工前建新物料照这一行给的单位码、科目组、分类、允许负库存建，
         不再静默取众数；同直写 ``stock_purchase`` 的建法。"""
