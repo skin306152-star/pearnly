@@ -94,8 +94,8 @@ def field_labels() -> Dict[str, str]:
     经 `__getattr__` 仍可用；名字里的 `_TH` 是历史遗留，内容已跟随收件人语言）。"""
     return {f: _t(f"diff.{f}") for f in _DIFF_FIELD_NAMES}
 
-# LINE 上给人认领的相似 / 同名客户最多列几位：快捷回复最多 13 个按钮，留一个给「新客户」/「编辑」。与 ERP、Cowork 的 LINE
-#「选一个」同一个数（本文件不依赖别的 App，tests/test_dms_candidates_listed.py 核对）；还有更多时末行写「另有 N 项」。
+# LINE 上给人认领的相似 / 同名客户最多列几位：快捷回复最多 13 个按钮，留一个给「新客户」/「编辑」。
+# 还有更多时末行写「另有 N 项」。
 CANDIDATES_MAX = 12
 
 
