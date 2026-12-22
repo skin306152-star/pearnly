@@ -343,7 +343,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
         from pearnly_core.express_operator import contracts as operator_contracts
 
         # 定制菜单的子菜单多个候选（评估 2026-11-05 修法 D）：这家这本账套这种单记住的菜单文字，与按票面付款文字认的现金 / 转账
-        payload = operator_contracts.for_operator(
+        payload = operator_contracts.queued(
             payload, operator, form_choice=choice_store.operator_form(loaded.doc.name, target.account_set,
                                                                       payload.get("doctype")),
             pay_route=operator_pay_route(fields),
