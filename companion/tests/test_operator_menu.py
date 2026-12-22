@@ -552,6 +552,44 @@ def test_a_half_done_form_the_user_left_open_unmaximized_is_not_closed_before_a_
             FORMS.pop(cmd, None)
 
 
+def test_a_half_done_form_the_user_left_open_maximized_is_kept_too(tmp_path):
+    """子窗口最大化时主窗口标题带「[」：以前开新单前连用户没存的半张单一起关（1312 按「ตกลง」丢掉）。现在按「ยกเลิก」留着，
+    新单开在它上面录成；没有没存内容的窗口照旧先关。"""
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=Scripted([]), titles=NLT_TITLES)
+        sim.under = [{"name": USER_HALF, "editing": True}, {"name": "HP - ซื้อเงินสด", "editing": False}]
+        rec = engine.run(iv(form_choice=CP_IV))
+        assert rec["outcome"] == "saved", (rec["reason"], rec["detail"])
+        assert [w["name"] for w in sim.under] == [USER_HALF] and not getattr(sim, "discarded", [])
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
+def test_a_half_done_document_of_the_same_type_in_front_is_never_typed_over(tmp_path):
+    """菜单把用户录到一半的同一种单带到前面：不在它上面录、不取消，停下交人。"""
+    FORMS.update({60011: "IV", 60012: "IV"})
+    try:
+        engine, sim = engine_for(tmp_path, nlt_menu(), transport=Scripted([]), titles=NLT_TITLES)
+        real = sim.do
+
+        def do(a):
+            out = real(a)
+            if a.get("do") == "menu" and sim.form and not sim.editing:
+                sim._command(53504)
+                sim.head["รหัสลูกค้า"] = "USER"
+            return out
+
+        sim.do = do
+        rec = engine.run(iv(form_choice=CP_IV))
+        assert rec["reason"] == "left_open" and rec["held"] is True
+        assert sim.editing and sim.head["รหัสลูกค้า"] == "USER" and not sim.dialogs and not rec["voided"]
+    finally:
+        for cmd in (60011, 60012):
+            FORMS.pop(cmd, None)
+
+
 def test_a_wrong_form_opened_over_the_users_half_done_form_is_the_only_one_closed(tmp_path):
     """没最大化 + 本批按记住的选项开错：只关本批刚开的那一个，用户原来那张还在，停下重问（不交 AI）。"""
     site = Scripted([])

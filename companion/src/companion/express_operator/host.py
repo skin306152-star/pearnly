@@ -98,6 +98,17 @@ def express_alive(pid: int) -> bool:
         kernel.CloseHandle(handle)
 
 
+def _before_open(draft, payload: Dict, account_dir) -> Optional[Dict]:
+    """:func:`precheck.before_open`；账套目录不在（测试的假账套、断线）或查的时候出错都不拦，照录。"""
+    from .precheck import before_open
+
+    try:
+        return before_open(draft, payload, account_dir) if Path(str(account_dir)).is_dir() else None
+    except Exception as error:  # noqa: BLE001
+        log.warning("operator precheck failed · %s: %s", type(error).__name__, str(error)[:200])
+        return None
+
+
 def operator_root() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home())
     return Path(base) / "Pearnly" / "operator"
@@ -106,13 +117,15 @@ def operator_root() -> Path:
 class Host:
     def __init__(self, root: Optional[Path] = None, *, factory: Optional[Callable] = None,
                  notify: Callable[[Dict], None] = lambda _s: None, clock: Callable[[], float] = time.time,
-                 alive: Callable[[int], bool] = express_alive, assemblers: Optional[Dict[str, Callable]] = None):
+                 alive: Callable[[int], bool] = express_alive, assemblers: Optional[Dict[str, Callable]] = None,
+                 precheck: Optional[Callable] = None):
         self.root = Path(root or operator_root())
         self.factory = factory or default_factory
         # 每种执行目标一个装配函数；``factory`` 是 Express 的（测试注入假 Express 用它）；MR.ERP 只在开发开关打开时装（ADR-026）
         self.assemblers: Dict[str, Callable] = {**enabled_assemblers(), K.TARGET_EXPRESS: self.factory,
                                                 **(assemblers or {})}
         self.notify, self.clock, self.alive = notify, clock, alive
+        self.precheck = precheck or _before_open  # 动 Express 之前核这张要的码都在账套里（测试的假账套没有 DBF，注入自己的）
         self.started_at = clock()
         self._orphans_done = False
         self.runners: Dict[str, object] = {}
@@ -152,7 +165,12 @@ class Host:
         if self._held_elsewhere(batch_id, str(getattr(settings, "account_dir", "") or "")):
             return self._busy(batch_id)
         try:
-            runner.add(draft, task_id)
+            state = runner.add(draft, task_id)
+            if target == K.TARGET_EXPRESS and state.status == K.PENDING:
+                issue = self.precheck(draft, payload, settings.account_dir)
+                if issue:
+                    log.info("operator precheck stopped · batch=%s · doc=%s · %s", batch_id, draft.doc_id, issue["reason"])
+                    runner.refuse(draft.doc_id, issue)
             doc = runner.run_one(draft.doc_id)
         except Held:
             # 这本账套的 Express 正留着等人答框（这一批前面那张保存途中停住）：这张不录、不碰 Express，按「等账套」放回
@@ -427,6 +445,10 @@ class Host:
                 "reports": doc.reports, "seconds": doc.seconds, "reason": doc.reason}
         if doc.reason == "menu_choice":  # 站点据此问一次走哪个菜单、记住后按 operator.form_choice 再交
             meta.update(doc_type=doc.doc_type, menu_options=list(doc.menu_options))
+        missing = next((i.get("missing") for i in reversed(getattr(doc, "issues", None) or [])
+                        if i.get("kind") == "precheck" and i.get("reason") == doc.reason), None)
+        if missing:  # 开工前查出账套里没有的码（一张也没开、没占号）
+            meta["missing"] = [dict(row) for row in missing]
         dialog = getattr(doc, "dialog", None)  # 别的目标（MR.ERP）的单据状态没有这一项
         if dialog:  # 配方外业务选择框（dialog_choice，或保存途中留了半截单的 partial_saved）：原文与按钮带回对话出卡（1.12.23 ③）
             meta["dialog"] = dict(dialog)
