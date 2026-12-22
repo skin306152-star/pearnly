@@ -72,7 +72,7 @@ def _steps(params):
               " else { done.push([k, await radio(k)]); } } "
               "const before=card()?.innerText||''; const submit=[...card().querySelectorAll('button')].find(b=>b.innerText.split('\\n')[0].trim()==='提交'); "
               "const enabled=!!submit&&!submit.disabled; submit?.click(); "
-              "await until(()=>card()&&card().innerText!==before, 60); await sleep(800); "
+              "await turned(card,before); await sleep(800); "
               "return {done, enabled, status: card()?.dataset.status||'', next: keys(), offset: window.__offsetBox||null, "
               "invoice_total: window.__invoiceTotal||''};")
     return [
