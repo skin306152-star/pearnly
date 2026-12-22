@@ -809,7 +809,7 @@ class Engine:
         reason = rule.get("reason", "unknown_screen")
         if reason == "master_missing":
             if self._stage == "line":
-                if self._line_cell == "qty" and any(self.form.spec["unit_dialog"] in self._text(w) for w in self._dialogs()):
+                if self._line_cell in ("qty", "unit", "factor") and any(self.form.spec["unit_dialog"] in self._text(w) for w in self._dialogs()):
                     return "unit_missing"  # 单位框还开着、上面又弹查找框：这件物料没有单位，Express 逼着选（12-22 真机 NLTTEST PN00001）
                 return {"item": "item_missing", "loc": "warehouse_missing"}.get(self._line_cell, "unknown_screen")
             if self._stage == "save":
@@ -1298,7 +1298,22 @@ class Engine:
         else:
             self._recover(where, "no discount cell after the price", text, {"stage": "line"})
 
-    def close_unit_dialog(self, where: str, text: str, qty_x: Optional[int] = None) -> None:
+    def _fill_unit(self, where: str, text: str, name: str, line) -> None:
+        """单位框（12-22 原生录单记录，NLTTEST IV2300010 / RR2400194）：光标在可改的单位格 → 回车到倍数格 → 再回车框关、光标到单价。
+        换了单位 Express 不带这件物料的系数（带的是单位表的比率，常是 0，回车不放行），所以两格都填、都读回再往下走。"""
+        for cell, value in (("unit", line.unit_code), ("factor", line.factor)):
+            if not same(value, self.seen(self.state())[1]):
+                self._type_cell(f"{where}.{cell}", value, text)
+                if self._line_recovered:
+                    return
+            self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 600}], text, {"stage": "line"})
+            if self._line_recovered:
+                return
+        self._line_cell = "qty"
+        if any(name in self._text(w) for w in self.state().get("windows", [])):
+            self._recover(where, f"the unit box did not take {line.unit_code} × {line.factor}", text, {"stage": "line"})
+
+    def close_unit_dialog(self, where: str, text: str, qty_x: Optional[int] = None, line=None) -> None:
         """单位框：框里回车是跳格不是确定（试点实测），所以按框里的「ตกลง」。有的商品不弹。
         Express 慢时框会晚弹（11-01 录制机）：等到框弹出来，或光标已走到右边的单价格（这件商品不弹），最多 ``UNIT_WAIT_S``；
         不等就会把单价打进晚弹的单位框，整行错位。"""
@@ -1309,14 +1324,15 @@ class Engine:
                   [w for w in self.state().get("windows", []) if name in self._text(w)]
             if hit:
                 self._layer("win32")
-                self.step(where, [{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}], text,
-                          {"stage": "line"})
+                if line is not None and line.unit_code:
+                    self._fill_unit(where, text, name, line)
+                else:
+                    self.step(where, [{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}], text,
+                              {"stage": "line"})
                 return
             rect = self._cell().get("rect") or [0, 0, 0, 0]
-            if qty_x is None or rect[0] > qty_x + 8:
-                return  # 光标已到单价格：这件商品不弹单位框
-            if self.clock() >= deadline:
-                return
+            if qty_x is None or rect[0] > qty_x + 8 or self.clock() >= deadline:
+                return  # 光标已到单价格：这件商品不弹单位框（单位对不对由存好后的读回比）
             self.act([{"do": "wait", "ms": SLOW_STEP_MS}], windows=False)
 
     def enter_lines(self) -> None:
@@ -1347,7 +1363,7 @@ class Engine:
                    lambda: line.loc and self._type_cell(f"{where}.loc", line.loc, text), lambda: enter(400),
                    lambda: self._type_cell(f"{where}.qty", line.qty, text),
                    lambda: qty_cell.update(self._cell()), lambda: enter(900),
-                   lambda: self.close_unit_dialog(where, text, (qty_cell.get("rect") or [None])[0]),
+                   lambda: self.close_unit_dialog(where, text, (qty_cell.get("rect") or [None])[0], line),
                    lambda: self._type_cell(f"{where}.price", line.unit_price, text),
                    lambda: line.disc and self._type_discount(where, line.disc, text)]
             for op in ops:

@@ -777,3 +777,28 @@ def test_a_form_whose_credit_cell_is_never_reached_does_not_save_with_the_master
     draft.due = (draft.day + dt.timedelta(days=30)).isoformat()
     recs, sim, _site, _shots = run_docs([draft], with_ai=False, inject={"skip_label": "เครดิต"})
     assert recs[0]["outcome"] == "need_human"
+
+
+def _in_unit(draft, code, factor):
+    draft.lines[0].unit_code, draft.lines[0].factor = code, factor
+    return draft
+
+
+def test_a_line_is_entered_in_the_unit_the_direct_write_uses():
+    """12-22 原生记录：换单位后倍数变 0、回车不放行，两格都要填；单位就是默认的那个，回车两次过。"""
+    for default, want in ((("พค", "7.0"), ("พค", "7")), (("พค", "7.0"), ("ชน", "1")), (("ชน", "1.0"), ("พค", "7"))):
+        for background in (False, True):
+            draft = _in_unit(samples()[2], *want)
+            sim = FakeExpress(RECIPE.data, background=background)
+            sim.unit_defaults = {"501780": default}
+            rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+            assert rec["outcome"] == "saved" and rec["readback"]["ok"], (default, want, rec)
+            row = sim.book["STCRD"][0]
+            assert (row["TQUCOD"], row["TFACTOR"], row["TRNQTY"]) == (want[0], float(want[1]), 3.0)
+
+
+def test_the_readback_reports_a_line_saved_in_another_unit():
+    recs, sim, _site, _shots = run_docs([_in_unit(samples()[2], "พค", "7")])
+    sim.book["STCRD"][0].update(TQUCOD="ชน", TFACTOR=1.0)
+    found = compare(_in_unit(samples()[2], "พค", "7"), sim.book, recs[0]["docnum"])
+    assert [d["field"] for d in found["diffs"]] == ["line1.unit", "line1.factor"]

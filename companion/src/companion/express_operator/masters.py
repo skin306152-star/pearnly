@@ -281,6 +281,37 @@ def _with_codes(payload: Dict, plan: _Plan) -> Dict:
     return out
 
 
+ENTRY_UNIT = "entry_unit"  # 明细行键：单位框里要填的 {"code", "factor"}（只在本机，开工前算好写进载荷）
+
+
+def _with_units(account_dir, payload: Dict) -> Dict:
+    """库存行按哪个单位录：与直写同一个 ``stock_units.resolve``（库存单位、主档的包装单位与系数、来源自己的换算率）定好写回载荷，
+    录单照填、读回照比。来源换算率折成库存单位的行，数量换成折好的、单价按行金额反推。主档没有单位的不写（开工前另有一道拦）。"""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from .. import stock_units
+
+    rows = []
+    for item in payload.get("items") or []:
+        code = str(item.get("code") or "").strip() if isinstance(item, dict) else ""
+        if not code or str(item.get("item_mode") or "").strip() not in STOCK_MODES or stock_units._master(account_dir, code) is None:
+            rows.append(item)
+            continue
+        qty = stock_units._dec(item.get("qty")) or Decimal(1)
+        units = stock_units.resolve(account_dir, code, str(item.get("unit") or ""), qty, item.get("factor"))
+        if not units.unit:
+            rows.append(item)
+            continue
+        row = {**item, "unit": units.unit, ENTRY_UNIT: {"code": units.unit, "factor": f"{units.factor.normalize():f}"}}
+        row.pop("factor", None)
+        if units.qty != qty:
+            row["qty"] = f"{units.qty.normalize():f}"
+            amount = stock_units._dec(item.get("amount")) or qty * stock_units._dec(item.get("unit_price"))
+            row["unit_price"] = str((amount / units.qty).quantize(Decimal("0.0001"), ROUND_HALF_UP))
+        rows.append(row)
+    return {**payload, "items": rows}
+
+
 def written_codes(payload: Dict) -> Dict:
     """这张单交给 Express 时实际用的对方码与逐行存货码（随单新建的、按名字认到的现有档都算）：回执顶层同直写的 ``party_code`` /
     ``line_codes``（``{seq, name, code}``），服务端据此把单上的对方档、随单建的本地物料挂上 Express 码（11-16 验收：以前只在
@@ -366,7 +397,7 @@ def prepare(payload: Dict, settings) -> Prepared:
         return Prepared(False, payload, error_code=refusal.code, error=refusal.detail, outcome="needs_review",
                         choice=refusal.choice)
     if not plan.creates:
-        return Prepared(True, _with_codes(payload, plan))
+        return Prepared(True, _with_units(account_dir, _with_codes(payload, plan)))
     # 同直写的三道闸：账套名在这台电脑选的账套里、写盘目录就是选的那个、目录里的公司就是选的公司
     validate = validate_purchase_payload if side == "purchase" else validate_sales_payload
     checked = validate(payload, allowed=allowed_account_sets(settings.account_set))
@@ -392,7 +423,7 @@ def prepare(payload: Dict, settings) -> Prepared:
         code = _failure_code(exc)
         outcome = "waiting_lock" if code == dbf_writer.ERR_WAITING_LOCK else "needs_review"
         return Prepared(False, payload, error_code=code, error=str(exc)[:300], outcome=outcome)
-    return Prepared(True, _with_codes(payload, plan), created=created, notes=dict(rec.notes))
+    return Prepared(True, _with_units(account_dir, _with_codes(payload, plan)), created=created, notes=dict(rec.notes))
 
 
 def _failure_code(exc: Exception) -> str:
