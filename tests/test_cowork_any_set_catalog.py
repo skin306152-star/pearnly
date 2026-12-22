@@ -431,8 +431,8 @@ BROKEN = {"products": [], "customers": [], "suppliers": TWINS[:1], "departments"
 class HeldMasters(unittest.TestCase):
     """12-20：线上 CC 桌面版 1.12.27 读主档时某张表读不了（被独占、读到一半出错、那一刻文件不在），把客户 / 供应商 / 物料里的个别表
     报成空列表、回执照样成功；科目表不空就照样落、盖掉好的那份并发布空下拉，「同税号几个档必须选」那道题在空窗内失效。
-    按表防护：这次带来的某张是空表、这份账套原来那份不空（有 → 空）的不落、不发布，沿用上次，其余照落；网页「重新读取」请的
-    那一次照落（账套里真删光了的出口）。"""
+    按表防护：这次带来的某张是空表、这份账套原来那份不空（有 → 空）又说不准的不落、不发布，沿用上次，其余照落。真清空的三个出口：
+    1.12.49 起客户 / 供应商 / 物料读不到会报失败，报的空当场照落；其余的连续读空满一天照落；网页「重新读取」请的那一次照落。"""
     heartbeat, lease = AnySetCatalog.heartbeat, AnySetCatalog.lease
 
     def setUp(self):
@@ -524,6 +524,49 @@ class HeldMasters(unittest.TestCase):
         self.read({**FULL, "suppliers": []})   # 之后自动的读又照防
         self.assertEqual(len(self.facts()["reported_suppliers"]), 2)
         self.assertEqual(len(fake.LOGS), 1)
+
+    def test_a_new_desktop_reporting_the_three_masters_empty_is_believed_at_once(self):
+        # 1.12.49 起这三张读不到报失败，报空就是账套里真清空了；部门 / 仓库 / 存货科目组读坏了仍给空表，先沿用
+        self.version = "1.12.49"
+        self.read(FULL)
+        self.read({**BROKEN, "suppliers": []})
+        found = self.facts()
+        self.assertEqual((found["reported_customers"], found["reported_suppliers"], found["reported_products"]), ([], [], []))
+        self.assertEqual(found["catalog_fingerprint"]["stock_master_count"], 0)
+        self.assertEqual((self.snapshot()["masters"]["customers"], self.snapshot()["masters"]["products"]), ([], []))
+        self.assertEqual(found["reported_departments"][0]["code"], "BKK")
+        self.assertIn("empty=reported_departments,reported_stock_acc_groups,reported_warehouses", fake.LOGS[-1][1])
+
+    def test_a_table_that_stays_empty_for_a_day_is_believed(self):
+        self.version = "1.12.49"
+        self.read(FULL)
+        self.read({**FULL, "departments": []})
+        self.now += timedelta(hours=20)
+        self.read({**FULL, "departments": []})
+        self.assertEqual(self.facts()["reported_departments"][0]["code"], "BKK")   # 还不满一天
+        self.read(FULL)                                                            # 中间读回过一次不空：重新计时
+        self.now += timedelta(hours=5)
+        self.read({**FULL, "departments": []})
+        self.assertEqual(self.facts()["reported_departments"][0]["code"], "BKK")
+        self.now += timedelta(hours=24)
+        self.read({**FULL, "departments": []})
+        self.assertEqual(self.facts()["reported_departments"], [])
+        self.assertEqual({key: value for key, value in pool.fact_notes("CONN", KEYS["DEMO02"]).items() if value}, {})
+        self.read(FULL)
+        self.assertEqual(self.facts()["reported_departments"][0]["code"], "BKK")
+
+    def test_an_old_desktop_never_clears_the_three_masters_until_it_is_updated(self):
+        # 1.12.27 可能一直读坏同一张表：空多久都不作数；升级后的第一次读回照落
+        self.version = "1.12.27"
+        self.read(FULL)
+        for _ in range(3):
+            self.now += timedelta(hours=24)
+            self.read({**FULL, "customers": [], "warehouses": []})
+        self.assertEqual(self.facts()["reported_customers"][0]["code"], "C1")
+        self.assertEqual(self.facts()["reported_warehouses"], [])
+        self.version = "1.12.49"
+        self.read({**FULL, "customers": []})
+        self.assertEqual(self.facts()["reported_customers"], [])
 
     def test_an_empty_chart_still_fails_and_keeps_everything(self):
         self.read(FULL)

@@ -26,8 +26,8 @@ REREAD_AFTER = timedelta(minutes=30)
 RETRY_AFTER_FAILURE = timedelta(minutes=10)
 
 
-# 网页「重新读取」（:func:`ensure` 的 ``force``）请的那一次读回来时照落空表（`collector`：平时「有 → 空」的那几张表不落、沿用上次）。
-# 记在缓存里到读回为止，最长这么久（电脑领读的租约 15 分钟，`refresh.LEASE_SECONDS`）
+# 网页「重新读取」（:func:`ensure` 的 ``force``）请的那一次读回来时照落空表（`collector`：平时「有 → 空」的那几张表说不准时沿用上次）。
+# 记在缓存里到读回为止（读失败换一台再读的，留给真读回的那次），最长这么久（电脑领读的租约 15 分钟，`refresh.LEASE_SECONDS`）
 MANUAL = "cowork-manual-read:"
 MANUAL_TTL = 1800
 

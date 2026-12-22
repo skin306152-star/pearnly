@@ -795,34 +795,74 @@ class MasterSync(Base):
         self.assertFalse(self.sync.empty_chart(good))
         self.assertFalse(self.sync.empty_chart({"customers": []}))   # 旧版不带科目表的照旧
 
+    def read_back(self, key, read, meta=None, hours=0):
+        """这份账套读回 ``read``（离第一次 ``hours`` 小时）→ 存下的那份。"""
+        import copy
+        import gzip
+        from datetime import datetime, timedelta
+        from unittest import mock
+        from pearnly_core.cc_desktop import devices
+        taken = types.SimpleNamespace(take=lambda name: (gzip.compress(json.dumps(copy.deepcopy(read)).encode()), meta))
+        with mock.patch.object(self.sync, "requests", taken), \
+                mock.patch.object(devices, "now", lambda: datetime(2026, 12, 20, 3) + timedelta(hours=hours)):
+            return self.sync._store({"key": key}, {"request": "R7", "status": "done"})
+
+    ACCOUNTS_READ = {"accounts": [{"code": "4100", "name": "Sales"}]}
+
     def test_a_table_that_went_empty_keeps_the_last_one_instead_of_retiring_it(self):
         # 12-20：读取那一刻表文件不在（Express 整理账套时换文件），CC 桌面版当缺表给 []；科目表不空照样存、落库时同步来的档全停用。
-        # 原来那份里不空、这次空的几张沿用上次（存下的资料里记着沿用了哪几张），其余照新的；原来就空的照空、各仓结存照新的
-        import gzip
-        import types
-        from unittest import mock
+        # 原来那份里不空、这次空的几张先沿用上次（记着各自第一次读到空的时刻），其余照新的；原来就空的照空、各仓结存照新的
         key = "af714e1f" + "3" * 32
-        warehouses = [{"code": "01", "name": "Main"}]
+        warehouses, groups = [{"code": "01", "name": "Main"}], [{"code": "ST01", "fit": True}]
         facts.save(key, {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS,
-                         "warehouses": warehouses, "departments": [], "stock": [{"code": "ICE-01", "loc": "01", "qty": "5"}],
-                         "facts": {"accounts": [{"code": "4100", "name": "Sales"}]}})
+                         "warehouses": warehouses, "departments": [], "salesmen": [{"code": "S1"}],
+                         "stock": [{"code": "ICE-01", "loc": "01", "qty": "5"}],
+                         "facts": {**self.ACCOUNTS_READ, "catalog": {"isacc_candidates": groups}},
+                         facts.WRITTEN: {"customers": [{"code": "C99", "name": "Written"}],
+                                         "suppliers": [{"code": "S99", "name": "Written"}]}})
         read = {"version": 2, "customers": [], "suppliers": SUPPLIERS[:1], "products": [], "warehouses": [],
-                "departments": [], "stock": [], "facts": {"accounts": [{"code": "4100", "name": "Sales"}]}}
-        meta = {"folder": "T9", "counts": {"customers": 0}}
-        taken = types.SimpleNamespace(take=lambda name: (gzip.compress(json.dumps(read).encode()), meta))
-        with mock.patch.object(self.sync, "requests", taken):
-            stored = self.sync._store({"key": key}, {"request": "R7", "status": "done"})
+                "departments": [], "salesmen": [], "stock": [],
+                "facts": {**self.ACCOUNTS_READ, "catalog": {"isacc_candidates": []}}}
+        stored = self.read_back(key, read, {"folder": "T9", "counts": {"customers": 0}})
         self.assertEqual((stored["customers"], stored["products"], stored["warehouses"]), (CUSTOMERS, PRODUCTS, warehouses))
         self.assertEqual((stored["suppliers"], stored["departments"], stored["stock"]), (SUPPLIERS[:1], [], []))
+        self.assertEqual((stored["salesmen"], stored["facts"]["catalog"]["isacc_candidates"]), ([{"code": "S1"}], groups))
         saved = facts.load(key)
         self.assertEqual(saved["customers"], CUSTOMERS)
-        self.assertEqual(saved["read_meta"], {"folder": "T9", "counts": {"customers": 0},
-                                              "held": ["customers", "products", "warehouses"]})
-        # 下一次读回不空：照常换成那份
-        read = {**read, "customers": [{"code": "C02", "name": "New", "tax_id": "", "branch": "00000"}]}
-        with mock.patch.object(self.sync, "requests", taken):
-            self.assertEqual(self.sync._store({"key": key}, {"request": "R8", "status": "done"})["customers"][0]["code"], "C02")
-        self.assertEqual(facts.load(key)["read_meta"]["held"], ["products", "warehouses"])
+        # 沿用的那张连同写成回执带回的新建行一起留；读回了的那张照旧以读回为准
+        self.assertEqual(saved[facts.WRITTEN], {"customers": [{"code": "C99", "name": "Written"}]})
+        self.assertEqual((saved["read_meta"]["folder"], saved["read_meta"]["counts"]), ("T9", {"customers": 0}))
+        self.assertEqual(sorted(saved["read_meta"]["empty_since"]),
+                         ["customers", "isacc_candidates", "products", "salesmen", "warehouses"])
+        # 下一次读回不空：照常换成那份、不再计时
+        back = {**read, "customers": [{"code": "C02", "name": "New", "tax_id": "", "branch": "00000"}]}
+        self.assertEqual(self.read_back(key, back, hours=1)["customers"][0]["code"], "C02")
+        self.assertNotIn("customers", facts.load(key)["read_meta"]["empty_since"])
+
+    def test_a_table_that_stays_empty_for_a_day_is_cleared_for_real(self):
+        # 账套里真把这几类删光了：连续读空满一天照落（ERP 每天至少整读一次），不会一直停在旧的
+        key = "af714e1f" + "4" * 32
+        full = {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS, "facts": self.ACCOUNTS_READ}
+        emptied = {**full, "suppliers": []}
+        self.read_back(key, full)
+        self.assertEqual(self.read_back(key, emptied, hours=1)["suppliers"], SUPPLIERS)
+        self.assertEqual(self.read_back(key, emptied, hours=24)["suppliers"], SUPPLIERS)   # 差一小时
+        stored = self.read_back(key, emptied, hours=25)
+        self.assertEqual((stored["suppliers"], stored["customers"]), ([], CUSTOMERS))
+        self.assertNotIn("empty_since", facts.load(key).get("read_meta") or {})
+        self.assertEqual(self.read_back(key, emptied, hours=26)["suppliers"], [])
+
+    def test_one_class_of_the_code_table_read_back_proves_the_others_empty(self):
+        # 单位、仓库、部门同出 ISTAB 一次读：单位读到了，部门的空就是真空，当场照落
+        key = "af714e1f" + "5" * 32
+        full = {"version": 2, "customers": CUSTOMERS, "units": [{"code": "PC"}], "warehouses": [{"code": "01"}],
+                "departments": [{"code": "BKK"}], "facts": self.ACCOUNTS_READ}
+        self.read_back(key, full)
+        self.assertEqual(self.read_back(key, {**full, "departments": []}, hours=1)["departments"], [])
+        self.read_back(key, full, hours=2)
+        gone = self.read_back(key, {**full, "units": [], "warehouses": [], "departments": []}, hours=3)
+        self.assertEqual((gone["units"], gone["warehouses"], gone["departments"]),
+                         (full["units"], full["warehouses"], full["departments"]))
 
     def test_local_records_are_claimed_only_when_the_tenant_has_one_company(self):
         # 10-24 审查：几家公司时本地档认领进一家，就从别家的列表、选择里消失了

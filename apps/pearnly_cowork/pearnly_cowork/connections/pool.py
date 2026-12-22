@@ -897,23 +897,34 @@ NOTES = "_notes"
 
 def fact_note(connection, account_key, key):
     """这份账套资料上记的一条附注（没有资料或没记过回空串）。只读。"""
+    return str(fact_notes(connection, account_key).get(key) or "")
+
+
+def fact_notes(connection, account_key) -> dict:
+    """这份账套资料上记的全部附注（没有回空）。只读。"""
     row = frappe.db.get_value(FACTS, facts_name(connection, identity(account_key)), "body")
-    body = model.parse(row, {}) if row else {}
-    return str(((body or {}).get(NOTES) or {}).get(key) or "")
+    return dict(((model.parse(row, {}) if row else {}) or {}).get(NOTES) or {})
 
 
 def set_fact_note(connection, account_key, key, value) -> bool:
-    """在这份账套资料上记一条附注（资料淘汰时随之没了）；没有资料不记。上报合并照旧保留它（`put_facts` 与已存的合并）。"""
+    """在这份账套资料上记一条附注（:func:`set_fact_notes`）。"""
+    return set_fact_notes(connection, account_key, {key: value})
+
+
+def set_fact_notes(connection, account_key, values) -> bool:
+    """在这份账套资料上记几条附注（资料淘汰时随之没了；空值 = 去掉这条）；没有资料不记。上报合并照旧保留它们（`put_facts` 与已存的
+    合并）。"""
     name = facts_name(connection, identity(account_key))
     if not frappe.db.get_value(FACTS, name, "name", for_update=True):
         return False
     record = frappe.get_doc(FACTS, name, for_update=True)
     body = model.parse(record.body, {}) or {}
     notes = dict(body.get(NOTES) or {})
-    if notes.get(key) == value:
+    wanted = {**notes, **{key: str(value or "")[:100] for key, value in values.items()}}
+    wanted = {key: value for key, value in wanted.items() if value}
+    if wanted == notes:
         return False
-    notes[key] = str(value or "")[:100]
-    record.body = model.dumps({**body, NOTES: notes})
+    record.body = model.dumps({**body, NOTES: wanted})
     access.write(record)
     return True
 
@@ -1126,7 +1137,7 @@ def seed_legacy(connection, *, device, referenced=None, now, protected=None):
     return {"registrations": len(_rows(Q_REGISTRATIONS, (doc.name,), True)) - before, "facts": seeded}
 
 
-__all__ = ["ACCOUNT_SET", "FACTS", "FACTS_BYTES_PER_CONNECTION", "FACTS_IDLE", "FACT_KEYS", "NOTES", "OK", "fact_note", "set_fact_note", "PENDING_IDENTITY", "REACH", "STALE",
+__all__ = ["ACCOUNT_SET", "FACTS", "FACTS_BYTES_PER_CONNECTION", "FACTS_IDLE", "FACT_KEYS", "NOTES", "OK", "fact_note", "fact_notes", "set_fact_note", "set_fact_notes", "PENDING_IDENTITY", "REACH", "STALE",
            "add_new_masters", "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
            "facts_name", "forget_device", "has_pending", "listing", "local_keys", "local_paths", "mark_stale", "masters",
            "move_device", "note_written", "owned", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",
