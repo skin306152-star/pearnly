@@ -26,7 +26,8 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
     调用方提交。"""
     current = frappe.db.get_value(doctype, name, "ledger_job")
     for _attempt in range(2):
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"], as_dict=True, for_update=True) if current else None
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"],  # loop-query: 最多两件
+                                  as_dict=True, for_update=True) if current else None
         if job and job.status in jobs.OPEN:
             if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
                 return SETTLED
@@ -124,11 +125,11 @@ def withdraw_push(tool_input) -> str:
         frappe.throw(_("Invalid request"))
     results = []
     for document in documents:
-        kind, name, row, refused = _found(document, tool_input)
+        kind, name, row, refused = _found(document, tool_input)  # loop-query: 一次最多 WITHDRAW_MAX 张
         if refused:
             results.append(refused)
             continue
-        number = _number(kind, name)
+        number = _number(kind, name)  # loop-query: 同上
         try:
             view = api.withdraw(kind.doctype, name)  # loop-query: 一次最多 WITHDRAW_MAX 张，逐张锁
         except (frappe.ValidationError, frappe.PermissionError) as error:
@@ -148,18 +149,19 @@ def preview(tool_input) -> list:
     """允许卡上列的（只读）：哪几张，单号 · 对方。"""
     out = []
     for document in _asked(tool_input):
-        kind, name, _row, refused = _found(document, tool_input)
+        kind, name, _row, refused = _found(document, tool_input)  # loop-query: 一次最多 WITHDRAW_MAX 张
         if refused:
             continue
         party = frappe.db.get_value(kind.doctype, name, kind.party) if kind.party else ""  # loop-query: 一次最多 WITHDRAW_MAX 张
-        out.append({"field": _("Withdraw"), "before": "", "after": " · ".join(p for p in (_number(kind, name), party) if p)})
+        number = _number(kind, name)  # loop-query: 同上
+        out.append({"field": _("Withdraw"), "before": "", "after": " · ".join(p for p in (number, party) if p)})
     return out
 
 
 def note(tool_input) -> str:
     """卡片问句下面那一行事实：哪家公司的单。"""
     for document in _asked(tool_input):
-        _kind, _name, row, refused = _found(document, tool_input)
+        _kind, _name, row, refused = _found(document, tool_input)  # loop-query: 一次最多 WITHDRAW_MAX 张
         if not refused:
             return str(frappe.db.get_value("ERP Company", row.company, "company_name") or "")  # loop-query: 找到第一张就回
     return ""

@@ -126,10 +126,9 @@
 	// 不知道的，加迟到写成（已写进 Express、需人工处理：说「失败」会让人重录、变两张，主会话 11-28）；原因栏各说各的
 	const UNKNOWN_REASONS = ["cc_desktop.result_unknown", "mrerp.result_unknown"];
 	p.shown_unknown = (state, reason) => state === "held" && UNKNOWN_REASONS.some(code => String(reason || "").startsWith(code));
-	p.ledger_word = (state, reason) => (!state ? "" : state === "held" && AUTO_RETRY.includes(reason || "") ? __("Entering")
+	// 列表传 `row`：写着时点了撤回、还没了结的写「撤回中」（服务端读时补的 `ledger_waiting`，12-22，同 Cowork 录入列表）
+	p.ledger_word = (state, reason, row) => (!state ? "" : row?.ledger_waiting === "withdrawing" ? __("Withdrawing") : state === "held" && AUTO_RETRY.includes(reason || "") ? __("Entering")
 		: p.shown_unknown(state, reason) ? __("Result unknown") : __(LEDGER_WORDS[state] || state));
-	// 列表 Express 一栏：写着时点了撤回、还没了结的写「撤回中」（服务端读时补的 `ledger_waiting`，12-22，同 Cowork 录入列表）
-	p.ledger_row_word = row => (row?.ledger_waiting === "withdrawing" ? __("Withdrawing") : p.ledger_word(row?.ledger_state, row?.ledger_reason));
 	const EXPRESS_REASONS = {
 		"express.company_tax_missing": "express.reason.taxMissing", "express.account_set_missing": "express.reason.noBook",
 		"express.no_writer": "express.reason.noWriter", "express.masters_reading": "express.reason.reading",
