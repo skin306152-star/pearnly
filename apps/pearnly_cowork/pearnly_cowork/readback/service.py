@@ -50,7 +50,6 @@ CONNECTION = "Cowork ERP Connection"
 KIND = "express_read"
 DATA_VERSION = 1
 FILE_KINDS = ("general_ledger", "sales_vat", "purchase_vat", "changes")
-CHANGES_KEPT = 200
 # 解压后的读账结果最多这么大（防压缩包解开过大）
 RAW_MAX_BYTES = 400 * 1024 * 1024
 BANGKOK = ZoneInfo("Asia/Bangkok")
@@ -423,8 +422,8 @@ def _build(row, raw, data):
         "sales_vat": contracts.totals(sales), "purchase_vat": contracts.totals(purchases),
         "pushed": found["counts"], "warnings": contracts.warnings(data)}
     row.update({"status": "ready", "summary_json": json.dumps(summary, ensure_ascii=False),
-                "changes_json": json.dumps({"changes": found["changes"][:CHANGES_KEPT],
-                                            "direct": found["direct"][:CHANGES_KEPT]}, ensure_ascii=False),
+                "changes_json": json.dumps({"changes": found["changes"],
+                                            "direct": found["direct"]}, ensure_ascii=False),
                 "files_json": json.dumps(names, ensure_ascii=False), "read_at": read_at, "ready_at": _now(),
                 "data_version": DATA_VERSION})
 
@@ -612,7 +611,7 @@ def month_changes(sets, period) -> list:
     （``[{connection, key}]``）这个月完成时间最晚的那份回读（谁发起的都算，同月结台账「核对」一段）→ ``[{"connection", "key",
     "readback", "requested_at", "changes": {推送记录: changed|deleted|voided|missing}, "kinds": {推送记录: [改了的类]},
     "truncated"}]``；没有完成的回读的账套不列。``kinds``：改了科目 / 现 / 赊 / 对方档里的哪几类（`diff.changed_kinds`，R2 的回读改动
-    比例用，10-18）。``truncated``：差异表只存前 `CHANGES_KEPT` 行，存下的单比摘要里的变化张数少（调用方把覆盖的单都当被改、改了哪几
+    比例用，10-18）。``truncated``：12-22 以前的回读差异表只存前 200 行，存下的单比摘要里的变化张数少（调用方把覆盖的单都当被改、改了哪几
     类按不知道）。只给评估用，不核权限、不出给页面；只读。"""
     try:
         when = contracts.period(period)

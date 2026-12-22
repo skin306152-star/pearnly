@@ -2,7 +2,7 @@
 
 - 四段：收单 intake（单据日期在本月、归这家的识别记录，定时任务（含跟着这家公司走当年账套的，T1）与它们这个月登记的文件）、录账 entry（推送结果）、
   核对 verify（Express 回读，只有 Express 公司有）、报税 tax（申报草稿）。每段给计数与状态（`exceptions.stage_state`）。
-- 统一异常清单：码见 `exceptions.CODES`，与「待处理」同一套；只给码与数据，文案在页面。``items`` 最多 ``limit`` 条，
+- 统一异常清单：码见 `exceptions.CODES`，与「待处理」同一套；只给码与数据，文案在页面。``items`` 全部给（带 ``limit`` 只要前几条；页面自己一组先露几条、「显示更多」），
   ``total`` / ``counts``（按码，汇总的按件数）/ ``severities``（按严重度的条数）都按全部算，页面卡头与组标题用它们。
 - 单据：一次有界查询（原生行权限 `get_list`，按单据日期在本月、本方税号或推往这家的账套），最多 `LEDGER_MAX` 张，超了
   ``truncated``；没有单据日期的另查一次（本月上传的）。取回后用 `pending.company_of` 再认一次归属（同待处理）。
@@ -29,8 +29,7 @@ from pearnly_cowork.push.automation import rules as tier_rules
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 HISTORY = pending.HISTORY
-LEDGER_MAX = 5000
-LIMIT_MAX = 200
+LEDGER_MAX = 5000  # 台账现算不存、一次读进内存：一家公司一个月几百到两三千张，到这个数回 ``truncated``，页面照说只算了一部分
 READBACK_HOOK = "cowork_company_month_readback"
 FIELDS = pending.FIELDS + ["duplicate_check_status", "duplicate_level", "duplicate_match"]
 FOLDER_MISSING = ("root_missing", "folder_missing")
@@ -43,11 +42,12 @@ def _period(value) -> str:
     return text
 
 
-def _limit(value) -> int:
+def _limit(value) -> "int | None":
+    """只要前几条；没给（页面不给）就全部。"""
     try:
-        return max(1, min(int(value or LIMIT_MAX), LIMIT_MAX))
+        return max(1, int(value)) if value else None
     except (TypeError, ValueError):
-        return LIMIT_MAX
+        return None
 
 
 def bounds(period) -> tuple[date, date]:
