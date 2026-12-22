@@ -162,6 +162,18 @@ const g = globalThis as any;
   const wq = withConditions(waits, waits.map((i) => docItemQuestion(i, "CO-1", "IV-1 · Shop")));
   assert.deepEqual(wq[1]!.showIf, { question: 1, labels: [wq[0]!.options[1]!.label] });
   assert.equal(wq[0]!.showIf, undefined);
+  // 整单一题等全部物料题（用户 12-22）；几张票并成一题时等的取并集，有一张不用等的直接问
+  const need = (kind: string, subject: string, when?: unknown) => ({ kind, subject, label: subject, options: [{ code: "__new__" }, { code: "__expense__" }], ...(when ? { when } : {}) });
+  const card = (...docs: unknown[][]) => { const found = itemsOfNeeded(docs.map((needed, i) => ({ doc_id: `D${i}`, state: "choose", needed })) as any);
+    return { kinds: found.map((i) => i.subject), waits: withConditions(found, found.map((i) => docItemQuestion(i, "CO-1", ""))).at(-1)!.waits, when: found.find((i) => i.kind === "account")!.when }; };
+  const whole = card([need("account", "S", { kind: "item", subjects: ["L1", "L2"], value: "__expense__" }), need("item", "L1"), need("item", "L2")]);
+  assert.deepEqual(whole.kinds, ["L1", "L2", "S"]);
+  assert.deepEqual(whole.waits!.questions, [1, 2]);
+  assert.equal(whole.waits!.labels!.length, 1);
+  const one = (line: string) => [need("item", line), need("account", "S", { kind: "item", subject: line, value: "__expense__" })];
+  assert.deepEqual(card(one("L1"), one("L2")).kinds, ["L1", "L2", "S"]);
+  assert.deepEqual(card(one("L1"), one("L2")).when, { keys: ["item\nL1", "item\nL2"], value: "__expense__" });
+  assert.equal(card(one("L1"), [need("account", "S")]).when, undefined);
   const startItems = itemsOfNeeded([
     { doc_id: "A", state: "choose", needed: [{ kind: "detail", subject: "S9", label: "Shop F", options: [{ code: "amount_only" }, { code: "skip" }] }] },
     { doc_id: "B", state: "choose", needed: [{ kind: "detail", subject: "S9", label: "Shop F", options: [] }] },

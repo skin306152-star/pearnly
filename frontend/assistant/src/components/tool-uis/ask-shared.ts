@@ -37,6 +37,8 @@ export type AskQuestion = {
   choices?: ChoiceOption[];
   /** 前面第几题（从 1 起）选中这几个之一才问（工具入参 show_if）。 */
   showIf?: { question: number; labels: string[] };
+  /** 前面这几题（从 1 起）都答完才问；有 labels 的还要其中一题选中它（整单一题的费用科目等全部物料题，12-22）。 */
+  waits?: { questions: number[]; labels?: string[] };
   /** 题目下面一行灰字（引导卡：这一题管哪家几张单）。 */
   subtitle?: string;
   /** 描述句（用户 12-17：为什么问 + 请做什么，服务端按本轮语言给）：卡片左上角放它、取代题名；题名 ``question`` 留给答过后那一行。 */
@@ -110,6 +112,12 @@ function showIfOf(raw: unknown): { showIf?: { question: number; labels: string[]
 export function shownQuestions(questions: readonly AskQuestion[], states: readonly (AskState | undefined)[]): number[] {
   const shown: boolean[] = [];
   questions.forEach((q, i) => {
+    if (q.waits) {
+      const waits = q.waits.questions.map((n) => n - 1).filter((n) => shown[n]);
+      shown[i] = waits.every((n) => answered(states[n], questions[n]))
+        && (!q.waits.labels || waits.some((n) => (states[n]?.labels ?? []).some((l) => q.waits!.labels!.includes(l))));
+      return;
+    }
     const at = q.showIf ? q.showIf.question - 1 : -1;
     shown[i] = !q.showIf || (at >= 0 && at < i && !!shown[at] && !states[at]?.skipped && (states[at]?.labels ?? []).some((l) => q.showIf!.labels.includes(l)));
   });
@@ -259,8 +267,8 @@ export type AskItem = {
   docs: string[];
   /** 这一项涉及的单号（共用判定 `write_precheck.merge` 的 refs）：题目上写，看得出问的是哪张（12-04 真机） */
   refs?: string[];
-  /** 只在 key 那一项最后选成 value 时才成立（共用判定的 when）。 */
-  when?: { key: string; value: string };
+  /** 只在等的那几项答完 / 选成 value 时才成立（共用判定的 when）。 */
+  when?: AskWhen;
   /** 共用判定给的分组（科目题按它叫费用科目 / 收入科目 / 存货科目，`write_precheck.contracts.group_of`）。 */
   group?: string;
 };
@@ -362,15 +370,23 @@ export function itemQuestions(items: readonly AskItem[], company: string): AskQu
   return withConditions(items, items.map((item) => itemQuestion(item, company)));
 }
 
-/** 题已经画好了，按各项的 when 挂上 show_if（题与项一一对应、同序）。 */
+/** 题已经画好了，按各项的 when 挂上条件（题与项一一对应、同序）。 */
 export function withConditions(items: readonly AskItem[], questions: readonly AskQuestion[]): AskQuestion[] {
-  return questions.map((q, i) => {
-    const when = items[i]!.when;
-    const at = when ? items.findIndex((other) => other.key === when.key) : -1;
-    if (!when || at < 0 || at >= i) return q;
-    const label = questions[at]!.options.find((_o, n) => itemValue(items[at]!, questions[at]!, { header: "", question: "", labels: [questions[at]!.options[n]!.label] }) === when.value)?.label;
-    return label ? { ...q, showIf: { question: at + 1, labels: [label] } } : q;
-  });
+  return questions.map((q, i) => ({ ...q, ...conditionOf(items[i]!.when, i, (key) => items.findIndex((other) => other.key === key),
+    (at, value) => questions[at]!.options.find((_o, n) => itemValue(items[at]!, questions[at]!, { header: "", question: "", labels: [questions[at]!.options[n]!.label] }) === value)?.label) }));
+}
+
+/** 一题的 when → 挂在题上的条件：等一题的是 show_if；等几题的是 waits（都答完，有 value 的还要其中一题选中它）。等的题不在前面、
+ *  要的那个值哪一题的选项里都没有时回空（照常问）。引导卡与待处理 / 代录卡共用。 */
+export function conditionOf(when: AskWhen | undefined, index: number, find: (key: string) => number,
+  labelAt: (at: number, value: string) => string | undefined): Pick<AskQuestion, "showIf" | "waits"> {
+  if (!when) return {};
+  const at = whenKeys(when).map(find).filter((n) => n >= 0 && n < index);
+  if (!at.length) return {};
+  const labels = when.value ? [...new Set(at.map((n) => labelAt(n, when.value!)).filter((l): l is string => !!l))] : undefined;
+  if (labels && !labels.length) return {};
+  if (at.length === 1 && labels) return { showIf: { question: at[0]! + 1, labels } };
+  return { waits: { questions: at.map((n) => n + 1), ...(labels ? { labels } : {}) } };
 }
 
 /** 一题的答 → 这一项选的值（编码）：选项按出题时的顺序对回编码；「其他」用选的编码或打的字；跳过回空。 */
@@ -435,19 +451,35 @@ export function itemsOfCheck(reply: unknown): AskItem[] {
     .reduce<AskItem[]>(afterWhatTheyNeed, []);
 }
 
-function whenOf(raw: unknown): { when?: { key: string; value: string } } {
-  const w = raw as { key?: unknown; value?: unknown } | null | undefined;
+/** 共用判定的条件：等一项 ``{key, value}``；等几项 ``{keys, value?}``（都答完、有一项选成 value；没有 value = 都答完就问，12-22）。 */
+export type AskWhen = { key?: string; keys?: string[]; value?: string };
+const whenKeys = (when: AskWhen | undefined): string[] => when?.keys ?? (when?.key ? [when.key] : []);
+
+function whenOf(raw: unknown): { when?: AskWhen } {
+  const w = raw as { key?: unknown; keys?: unknown; value?: unknown } | null | undefined;
+  if (Array.isArray(w?.keys) && w.keys.length) return { when: { keys: w.keys.map(String), ...(typeof w.value === "string" ? { value: w.value } : {}) } };
   return w && typeof w.key === "string" && typeof w.value === "string" ? { when: { key: w.key, value: w.value } } : {};
 }
 
-/** 排序：带 when 的项排在它依赖的那一项后面（卡片按组内状态排，未定的出库仓会排在预选的入账方式前面）。 */
+/** 排序：带 when 的项排在它依赖的那几项后面（卡片按组内状态排，未定的出库仓会排在预选的入账方式前面）。 */
 function afterWhatTheyNeed(out: AskItem[], item: AskItem, _i: number, all: readonly AskItem[]): AskItem[] {
   if (out.includes(item)) return out;
-  const waiting = all.filter((other) => other.when?.key === item.key && !out.includes(other));
-  if (item.when && !out.some((other) => other.key === item.when!.key) && all.some((other) => other.key === item.when!.key)) return out; // 等依赖的那一项
-  return [...out, item, ...waiting];
+  const waits = whenKeys(item.when).filter((key) => key !== item.key && all.some((other) => other.key === key));
+  if (waits.some((key) => !out.some((other) => other.key === key))) return out; // 等依赖的那几项
+  return all.filter((other) => whenKeys(other.when).includes(item.key)).reduce((placed, other) => afterWhatTheyNeed(placed, other, 0, all), [...out, item]);
 }
 
+/** 几张票并成一题、各等各的：等的取并集；有一张不用等的整题直接问（同服务端 `write_precheck.contracts._either`，12-22）。 */
+function eitherWhen(one: AskWhen | undefined, other: AskWhen | undefined): AskWhen | undefined {
+  if (!one || !other) return undefined;
+  const keys = [...new Set([...whenKeys(one), ...whenKeys(other)])];
+  if (keys.length === 1 && one.value === other.value) return one;
+  return { keys, ...(one.value && one.value === other.value ? { value: one.value } : {}) };
+}
+
+const needWhen = (when: NonNullable<PrecheckNeed["when"]>): AskWhen => (when.subjects
+  ? { keys: when.subjects.map((subject) => `${when.kind}\n${subject}`), ...(when.value ? { value: when.value } : {}) }
+  : { key: `${when.kind}\n${when.subject}`, value: when.value });
 
 /** 代录 precheck 一张单要选的（needed：同一类同一对象只问一次）。预选（current）排第一、带「推荐」，只能搜的项带 search：11-20 线上
  *  代录 H3，丢了这两样的物料题只剩「其他」打字，交回的字服务端不认（417）。 */
@@ -460,6 +492,7 @@ export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: strin
       const key = `${need.kind}\n${need.subject}`;
       const found = map.get(key);
       if (found) {
+        found.when = eitherWhen(found.when, need.when && needWhen(need.when));
         if (!found.docs.includes(doc.doc_id)) {
           found.docs.push(doc.doc_id);
           const ref = refOf(doc.doc_id);
@@ -472,7 +505,7 @@ export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: strin
         ...(refOf(doc.doc_id) ? { refs: [refOf(doc.doc_id)] } : {}),
         ...(need.current ? { value: String(need.current), ...(need.value_label ? { value_label: String(need.value_label) } : {}) } : {}),
         ...(need.search ? { search: String(need.search) } : {}),
-        ...(need.when ? { when: { key: `${need.when.kind}\n${need.when.subject}`, value: need.when.value } } : {}),
+        ...(need.when ? { when: needWhen(need.when) } : {}),
       });
     }
   }
