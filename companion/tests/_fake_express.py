@@ -268,9 +268,11 @@ class FakeExpress:
 
     def focus_info(self) -> Dict:
         if self.dialogs:
+            if self.focus == ("unit", "ok"):
+                return {"hwnd": self.dialogs[-1]["hwnd"] + 2, "cls": "Button", "text": "ตกลง", "rect": [800, 520, 900, 550]}
             unit = self.focus and self.focus[0] == "unit"
             return {"hwnd": self.dialogs[-1]["hwnd"] + 1, "cls": "Edit", "text": "" if not unit else self.unit_code if self.focus[1] == "code" else self.unit_mult,
-                    "rect": [800, 450, 900, 480]}
+                    "rect": [800, 480, 900, 510] if self.focus == ("unit", "mult") else [800, 450, 900, 480]}
         if self.focus is None:
             return {"hwnd": 0, "cls": "", "text": "", "rect": None}
         if self.focus[0] == "head":
@@ -334,10 +336,15 @@ class FakeExpress:
         if self.dialogs:
             d = self.dialogs[-1]
             if d["name"] == "unit":
+                if self.focus == ("unit", "ok"):
+                    return
                 if self.focus != ("unit", "mult"):
                     self.focus, self.select_all = ("unit", "mult"), True
                 elif float(self.unit_mult or 0):  # 倍数 0 回车不放行
-                    self._press(d, "ตกลง")
+                    if self.background:  # 后台发的回车只把焦点移到「ตกลง」钮、框不关（12-22 真机包 4）；真键盘回车关框
+                        self.focus = ("unit", "ok")
+                    else:
+                        self._press(d, "ตกลง")
                 return
             if d["name"] != "picker":
                 self._press(d, d["buttons"][0])

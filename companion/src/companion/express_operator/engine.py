@@ -1320,8 +1320,12 @@ class Engine:
                 self._type_cell(f"{where}.disc", "0", text)
 
     def _fill_unit(self, where: str, text: str, name: str, line) -> None:
-        """单位框（12-22 原生录单记录，NLTTEST IV2300010 / RR2400194）：光标在可改的单位格 → 回车到倍数格 → 再回车框关、光标到单价。
+        """单位框：光标在可改的单位格 → 回车到倍数格 → 再回车到「ตกลง」钮，按它关框、光标到单价（12-22 真机包 4：引擎后台发的回车只移动
+        焦点、不关框；真键盘那一下回车会直接关框，原生录单记录 IV2300010 / RR2400194——两种都认）。
         换了单位 Express 不带这件物料的系数（带的是单位表的比率，常是 0，回车不放行），所以两格都填、都读回再往下走。"""
+        def is_open() -> bool:
+            return any(name in self._text(w) for w in self.state().get("windows", []))
+
         for cell, value in (("unit", line.unit_code), ("factor", line.factor)):
             if not same(value, self.seen(self.state())[1]):
                 self._type_cell(f"{where}.{cell}", value, text)
@@ -1331,14 +1335,16 @@ class Engine:
             self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 600}], text, {"stage": "line"})
             if self._line_recovered:
                 return
-            self._moved_from(before)  # Express 慢：等光标真的离开这一格再打下一格，免得倍数打进单位格
+            if cell == "unit":
+                self._moved_from(before)  # Express 慢：等光标真的到了倍数格再打，免得倍数打进单位格
         self._line_cell = "qty"
-
-        def still_open() -> bool:
-            return any(name in self._text(w) for w in self.state().get("windows", []))
-
-        self._wait_for(lambda: not still_open(), UNIT_WAIT_S)
-        if still_open():
+        self._wait_for(lambda: self._cell().get("cls") == "Button" or not is_open(), UNIT_WAIT_S)
+        if is_open():
+            self.step(where, [{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 600}], text, {"stage": "line"})
+            if self._line_recovered:
+                return
+            self._wait_for(lambda: not is_open(), UNIT_WAIT_S)
+        if is_open():
             self._recover(where, f"the unit box did not take {line.unit_code} × {line.factor}", text, {"stage": "line"})
 
     def close_unit_dialog(self, where: str, text: str, qty_x: Optional[int] = None, line=None) -> None:
