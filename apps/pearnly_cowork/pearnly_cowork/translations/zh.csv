@@ -1883,6 +1883,7 @@ The card no longer exists,卡片不存在
 The cash customer could not be copied from the original year,原年度账套的现金客户档没能复制过来
 The chosen Express item no longer exists. Choose again,所选的 Express 物料已不存在，请重新选择
 The chosen Express stock item no longer exists. Choose again,所选的 Express 存货已不存在，请重新选择
+The chosen account cannot be posted in Express. Choose another account,所选科目在 Express 中不能记账，请另选科目
 The chosen account set belongs to another company. Check the account set,所选账套属于其他公司，请核对账套
 The chosen value is not in this account set. Choose again,所选项不在此账套中，请重新选择
 The client fields are invalid.,客户字段无效。
@@ -3683,7 +3684,7 @@ intake.error.ACCOUNT_BUSY_TOO_LONG,Express 一直开着此账套，未写入
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,此科目码已是 Express 库存品的编码
 intake.error.ACCOUNT_COMPANY_MISMATCH,所选账套属于其他公司，请核对账套
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC 桌面版没有此账套的写入权限，请检查 CC 桌面版所选账套
-intake.error.ACCOUNT_NOT_POSTABLE,收款科目在 Express 中不能记账，请重新选择
+intake.error.ACCOUNT_NOT_POSTABLE,所选科目在 Express 中不能记账，请另选科目
 intake.error.ACCOUNT_SET_UNREACHABLE,暂时无法访问此账套，连接后将自动推送
 intake.error.ACCOUNT_WRITER_BUSY,另一台电脑正在写入此账套，完成后将自动推送
 intake.error.BAD_DOCTYPE,此单据类型无法写入 Express，请核对后重新提交

@@ -1883,6 +1883,7 @@ The card no longer exists,ไม่พบการ์ดนี้
 The cash customer could not be copied from the original year,คัดลอกลูกค้าเงินสดจากชุดบัญชีปีเดิมไม่ได้
 The chosen Express item no longer exists. Choose again,สินค้าที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
 The chosen Express stock item no longer exists. Choose again,สินค้าคงเหลือที่เลือกไม่มีใน Express แล้ว กรุณาเลือกใหม่
+The chosen account cannot be posted in Express. Choose another account,บัญชีที่เลือกบันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 The chosen account set belongs to another company. Check the account set,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 The chosen value is not in this account set. Choose again,รายการที่เลือกไม่มีอยู่ในชุดบัญชีนี้ กรุณาเลือกใหม่
 The client fields are invalid.,ข้อมูลลูกค้าไม่ถูกต้อง
@@ -3683,7 +3684,7 @@ intake.error.ACCOUNT_BUSY_TOO_LONG,Express เปิดชุดบัญชี�
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,รหัสบัญชีนี้เป็นรหัสสินค้าคงคลังใน Express แล้ว
 intake.error.ACCOUNT_COMPANY_MISMATCH,ชุดบัญชีที่เลือกเป็นของบริษัทอื่น กรุณาตรวจสอบชุดบัญชี
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC เดสก์ท็อปไม่มีสิทธิ์บันทึกข้อมูลลงชุดบัญชีนี้ กรุณาตรวจสอบชุดบัญชีที่เลือกใน CC เดสก์ท็อป
-intake.error.ACCOUNT_NOT_POSTABLE,บัญชีรับเงินนี้บันทึกรายการใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
+intake.error.ACCOUNT_NOT_POSTABLE,บัญชีที่เลือกบันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 intake.error.ACCOUNT_SET_UNREACHABLE,ไม่สามารถเข้าถึงชุดบัญชีนี้ได้ในขณะนี้ ระบบจะส่งให้อัตโนมัติเมื่อเชื่อมต่อได้
 intake.error.ACCOUNT_WRITER_BUSY,เครื่องอื่นกำลังบันทึกลงชุดบัญชีนี้อยู่ ระบบจะส่งให้อัตโนมัติเมื่อเสร็จ
 intake.error.BAD_DOCTYPE,ประเภทเอกสารนี้บันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่

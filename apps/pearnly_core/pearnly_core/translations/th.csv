@@ -1295,8 +1295,8 @@ connect.yes,ใช่
 e.g. Ming (sales),เช่น สมชาย (ฝ่ายขาย)
 express.account.chosen,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 express.account.setting,บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express
-express.account.use.deferred_input_vat,ภาษีซื้อยังไม่ถึงกำหนด
-express.account.use.deferred_output_vat,ภาษีขายยังไม่ถึงกำหนด
+express.account.use.deferred_input_vat,ภาษีซื้อ-ยังไม่ถึงกำหนด
+express.account.use.deferred_output_vat,ภาษีขาย-รอเรียกเก็บ
 express.account.use.receivable,ลูกหนี้
 express.item.negallow,อนุญาตให้สินค้าติดลบ
 express.item.negallow.no,ไม่ใช่
@@ -1860,8 +1860,8 @@ shell.wait.checking,กำลังตรวจสอบ {0}/{1} หน้า
 shell.wait.elapsed,ผ่านไป {0} วินาที
 shell.wait.pages,อ่านแล้ว {0}/{1} หน้า · {2}%
 state is invalid or has expired,state ไม่ถูกต้องหรือหมดอายุ
-undue input VAT,ภาษีซื้อยังไม่ถึงกำหนด
-undue output VAT,ภาษีขายยังไม่ถึงกำหนด
+undue input VAT,ภาษีซื้อ-ยังไม่ถึงกำหนด
+undue output VAT,ภาษีขาย-รอเรียกเก็บ
 upload.deferred,ยังอัปโหลดไม่ได้ในขณะนี้ กรุณาลองใหม่ภายหลัง
 upload.fileEmpty,ไฟล์ว่างเปล่า
 upload.tooLarge,ไฟล์มีขนาดเกิน {0} MB
