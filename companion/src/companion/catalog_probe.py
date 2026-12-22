@@ -13,7 +13,8 @@
   算 275 本两个以上,只按进货 / 销货算 175 本)。云端只在「在用的仓」有两个以上时才让人选仓(Express 模板自带 01、02,按代码表判
   等于每家都问)。main / used 是 "1",否则不带。
 
-全程只读;目录可上万条 → 限量。读坏的分两种(12-14 K):
+全程只读。商品 / 客户 / 供应商不限行数,每次上报都带 ``truncated``(没报全的那几张的名字,现在恒为空列表;服务端按它认,见服务端
+`report_rules.catalog_incomplete`,12-22 M1:原来读到 2 万行就停、不说,后面的被当成账套里没有,建议新建)。读坏的分两种(12-14 K):
 - 主档三张(STMAS 商品 / ARMAS 客户 / APMAS 供应商)读不到 —— 表不在、账套目录够不着、被 Express 锁着 / 独占打开、读到一半出错 ——
   抛 :class:`MasterReadFailed`(带原因码),绝不当成「读出来是空的」交上去:12-14 线上一台电脑在 Express 占着账套时读,三张全吞成
   0 条、回报成功,服务端拿空表盖掉了好的资料,引导卡把 25 张票卡在「读不到科目表」。表在、打得开、确实 0 行的照实报空。
@@ -35,8 +36,9 @@ from .logger import get_logger
 
 log = get_logger(__name__)
 
-_MAX_CATALOG = 20000
-_MAX_STCRD_SCAN = 100000  # 指纹只需算比例 · 超大账套扫够即止(防拖垮心跳)
+# 库存卡只扫最近这么多行(表尾):判「哪些仓在用」「这家动不动库存」看近期就够,整表扫(百万行)会拖住每 30 分钟一次的目录上报。
+# 12-22 M3 前扫的是开头(最老)的 10 万行,后来启用的仓判成不在用、不问就写主仓
+_MAX_STCRD_SCAN = 100000
 _MAX_ISACC_CANDIDATES = 20  # 候选是给会计点的下拉,不是把整张 ISACC 搬上云
 _FIXED_ASSET_ACCTYP = "F"  # ISACC.ACCTYP:S=商品/服务科目组 · F=固定资产模块自己的组
 
@@ -167,14 +169,13 @@ def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
         is_stock = str(_gv(r, "STKTYP")) == "0"
         if is_stock:
             stock_n += 1
-        if len(out) < _MAX_CATALOG:
-            out.append(with_accounts(
-                {
-                    "code": code,
-                    "name": name,
-                    "kind": "stock" if is_stock else "non_stock",
-                }, _gv(r, "ACCCOD"), accounts)
-            )
+        out.append(with_accounts(
+            {
+                "code": code,
+                "name": name,
+                "kind": "stock" if is_stock else "non_stock",
+            }, _gv(r, "ACCCOD"), accounts)
+        )
     return out, stock_n
 
 
@@ -199,8 +200,6 @@ def probe_customers(account_dir) -> List[Dict[str, str]]:
                 **({"srv": known.get(code) or service_vat.NO_HISTORY} if read else {}),
             }
         )
-        if len(out) >= _MAX_CATALOG:
-            break
     return out
 
 
@@ -232,14 +231,11 @@ def probe_suppliers(account_dir) -> List[Dict[str, str]]:
                 **({input_vat.KEY: claims.get(code) or input_vat.NO_HISTORY} if claims_read else {}),
             }
         )
-        if len(out) >= _MAX_CATALOG:
-            break
     return out
 
 
 # Express 部门表:ISTAB 里 TABTYP='50' 的行(真账 69SINCER:原账部门码 SUTI 在这里,单头 DEPCOD 4 位)。
 _DEPARTMENT_TABTYP = "50"
-_MAX_DEPARTMENTS = 500
 
 
 def probe_departments(account_dir) -> List[Dict[str, str]]:
@@ -252,13 +248,11 @@ def probe_departments(account_dir) -> List[Dict[str, str]]:
         if not code:
             continue
         out.append({"code": code, "name": _gv(r, "TYPDES") or _gv(r, "SHORTNAM")})
-        if len(out) >= _MAX_DEPARTMENTS:
-            break
     return out
 
 
 # 部门用法（1.12.28，Cowork 12-15 按批预选部门的预填依据）：销货 / 进货单头表里近 12 个月有效单（含 PEARNLY 写的、不含作废）
-# 按单种数各部门码几张，``""`` = 没填。只读表尾这么多行（一次预取，同 `_head_records` 不逐行隔网读）
+# 按单种数各部门码几张，``""`` = 没填。只读表尾这么多行（一次预取，同 `_scan_stcrd` 不逐行隔网读）
 _MAX_USAGE_SCAN = 30000
 _USAGE_DAYS = 365
 _USAGE_TABLES = (("ARTRN", {code: kind for kind, code in S.SALES_RECTYP.items()}),
@@ -267,6 +261,7 @@ _USAGE_TABLES = (("ARTRN", {code: kind for kind, code in S.SALES_RECTYP.items()}
 
 # 部门用法按表的（大小, 修改时间）与日期记在本进程：表没变（没录新单、没改单）就不重扫（例行上报每 30 分钟一次，老办公机要轻）
 _USAGE_CACHE: Dict[str, tuple] = {}
+_STCRD_CACHE: Dict[str, tuple] = {}  # 库存卡那一遍（`_scan_stcrd`）同样：路径 → (（路径, 大小, 修改时间）, 结果)
 
 
 def _stamp(account_dir, name: str):
@@ -281,7 +276,7 @@ def _stamp(account_dir, name: str):
 
 
 def probe_department_usage(account_dir, today: Optional[_dt.date] = None) -> Dict[str, Dict[str, int]]:
-    """``{"IV": {部门码: 张数}, "HS": …, "RR": …, "HP": …}``（读到的单种都有一键，空的也有；码至多 :data:`_MAX_DEPARTMENTS` 个）。
+    """``{"IV": {部门码: 张数}, "HS": …, "RR": …, "HP": …}``（读到的单种都有一键，空的也有）。
     表不在就没有那两键；读坏了抛（调用方不报这一块，服务端当没读到、不预填）。表没变、同一天的照用上次数的。"""
     today = today or _dt.date.today()
     since = today - _dt.timedelta(days=_USAGE_DAYS)
@@ -310,8 +305,7 @@ def probe_department_usage(account_dir, today: Optional[_dt.date] = None) -> Dic
                         continue
                     code = _gv(r, "DEPCOD")
                     bucket = counts[kind]
-                    if code in bucket or len(bucket) < _MAX_DEPARTMENTS:
-                        bucket[code] = bucket.get(code, 0) + 1
+                    bucket[code] = bucket.get(code, 0) + 1
             out.update(counts)
             if stamp:
                 _USAGE_CACHE[stamp[0]] = ((stamp, today), {kind: dict(found) for kind, found in counts.items()})
@@ -337,19 +331,6 @@ def has_department(account_dir, code: str):
         return None
 
 
-def _head_records(account_dir, name: str, limit: int):
-    """前 ``limit`` 行里的非删除记录：这一段一次预取进内存（登记用途 ``report``），不逐行隔网读（12-10：BIGA 上逐行读 10 万次往返 111 秒）；
-    软删行多、要读过这一段时其余照常读。"""
-    t = _open_ro(account_dir, name)
-    if t is None:
-        return
-    try:
-        with S.purpose("report"):
-            yield from S.range_rows(t, live_only=True, ahead=limit)
-    finally:
-        t.close()
-
-
 def probe_stcrd_fingerprint(account_dir) -> Tuple[int, int]:
     """STCRD → (stcrd_lines, stcrd_lines_moving_stock)。moving = 有真实库存影响的明细行。"""
     lines, moving, _locations = _scan_stcrd(account_dir)
@@ -361,29 +342,42 @@ _TRADE_POSOPR = (S.STCRD_POSOPR_PURCHASE, S.STCRD_POSOPR)
 
 
 def _scan_stcrd(account_dir) -> Tuple[int, int, set]:
-    """STCRD 一遍 → (行数, 动库存的行数, 动库存的进货 / 销货行用过的仓码)。同记账指纹限量 `_MAX_STCRD_SCAN`。"""
-    lines = 0
-    moving = 0
+    """STCRD 表尾 `_MAX_STCRD_SCAN` 行（最近的）→ (没删的行数, 动库存的行数, 动库存的进货 / 销货行用过的仓码)。服务端只用前两个数的比例
+    （`posting_profile._moving_ratio`）。这一段一次预取进内存（登记用途 ``report``），不逐行隔网读（12-10：BIGA 逐行读 10 万次往返
+    111 秒）；表没变（大小、修改时间）就用上次数的，不重扫。"""
+    stamp = _stamp(account_dir, "STCRD")
+    cached = _STCRD_CACHE.get(stamp[0]) if stamp else None
+    if cached and cached[0] == stamp:
+        lines, moving, locations = cached[1]
+        return lines, moving, set(locations)
+    t = _open_ro(account_dir, "STCRD")
+    if t is None:
+        return 0, 0, set()
+    lines = moving = 0
     locations: set = set()
-    for r in _head_records(account_dir, "STCRD", _MAX_STCRD_SCAN):
-        lines += 1
-        if not S.stcrd_no_stock_impact(r):
-            moving += 1
-            code = _gv(r, "LOCCOD")
-            if code and _gv(r, "POSOPR") in _TRADE_POSOPR:
-                locations.add(code)
-        if lines >= _MAX_STCRD_SCAN:
-            break
+    try:
+        with S.purpose("report"):
+            for r in S.range_rows(t, max(0, len(t) - _MAX_STCRD_SCAN), live_only=True):
+                lines += 1
+                if not S.stcrd_no_stock_impact(r):
+                    moving += 1
+                    code = _gv(r, "LOCCOD")
+                    if code and _gv(r, "POSOPR") in _TRADE_POSOPR:
+                        locations.add(code)
+    finally:
+        t.close()
+    if stamp:
+        _STCRD_CACHE[stamp[0]] = (stamp, (lines, moving, frozenset(locations)))
     return lines, moving, locations
 
 
 # Express 仓库代码表:ISTAB 里 TABTYP='21' 的行(写入时校验仓库码、ERP 按需读主档用的也是这一段)。
 _WAREHOUSE_TABTYP = "21"
-_MAX_WAREHOUSES = 200
 
 
 def probe_warehouses(account_dir, used=()) -> List[Dict[str, str]]:
     """ISTAB(TABTYP=21)+ 主仓 → [{code,name,main?,used?}]。``used``:STCRD 动库存的进货 / 销货行出现过的仓码(`_scan_stcrd`)。
+    代码表里的全列(12-22:原来列到 200 个就停,真实账套里有 278 个的,近半年在用的 44、45、46 仓排在后面、选不到也不问)。
     主仓不在代码表里(少见)也列上、标 main / used:写入时不带仓码就是写它。"""
     main = _main_location(account_dir)
     used = set(used or ()) | ({main} if main else set())
@@ -397,8 +391,6 @@ def probe_warehouses(account_dir, used=()) -> List[Dict[str, str]]:
             continue
         seen.add(code)
         out.append(_warehouse(code, _plain(_gv(r, "TYPDES") or _gv(r, "SHORTNAM")), main, used))
-        if len(out) >= _MAX_WAREHOUSES:
-            break
     if main and main not in seen:
         out.insert(0, _warehouse(main, "", main, used))
     return out
@@ -543,12 +535,13 @@ def master_catalog_payload(account_dir) -> Dict[str, Any]:
     products, customers, _ = _catalog_masters(account_dir)
     return {"products": products, "customers": customers,
             "suppliers": _suppliers(account_dir),
-            "departments": _optional(probe_departments, account_dir)}
+            "departments": _optional(probe_departments, account_dir),
+            "truncated": []}
 
 
 @S.entry("catalog_report")   # 只读入口（ADR-029）
 def catalog_payload(account_dir) -> Dict[str, Any]:
-    """{products, customers, suppliers, departments, warehouses, fingerprint, isacc_candidates}。商品 / 客户 / 供应商读不到抛
+    """{products, customers, suppliers, departments, warehouses, fingerprint, isacc_candidates, truncated}。商品 / 客户 / 供应商读不到抛
     :class:`MasterReadFailed`(不交这一份);其余逐块隔离,仓库读坏了不带这个键(云端当旧版、照写主仓),不报空表冒充「没有仓」。"""
     products, customers, stock_n = _catalog_masters(account_dir)
     lines = moving = 0
@@ -596,4 +589,5 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
             "stcrd_lines_moving_stock": moving,
         },
         "isacc_candidates": candidates,
+        "truncated": [],
     }

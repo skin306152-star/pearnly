@@ -484,7 +484,6 @@ def account_sets_payload(
 # ACCTYP='0'=可记账(postable)·'1'=汇总(summary·不可贴记)/ STATUS='A'=启用 / GROUP=科目大类。
 # 只报【可记账 + 启用】科目(汇总科目贴记会错账,不进下拉)。账套可自定义→必须按账套读,不写死。
 _GLACC_DBF = "GLACC.DBF"
-_MAX_CHART = 3000
 
 
 @dataclass(frozen=True)
@@ -495,7 +494,7 @@ class ChartAccount:
 
 
 def probe_chart_of_accounts(account_dir: str | Path) -> List[ChartAccount]:
-    """读账套目录下 GLACC.DBF → 可记账(ACCTYP='0')且启用(STATUS='A')科目。
+    """读账套目录下 GLACC.DBF → 可记账(ACCTYP='0')且启用(STATUS='A')科目,全部(12-22 前读到 3000 个就停、不说)。
 
     全程只读;文件缺/坏 → 抛 RegistryUnavailable(由 best-effort 包装吞掉,不拖垮心跳)。
     """
@@ -530,8 +529,6 @@ def probe_chart_of_accounts(account_dir: str | Path) -> List[ChartAccount]:
             out.append(
                 ChartAccount(code=code, name=name, type=_clean(getattr(r, "GROUP", "")))
             )
-            if len(out) >= _MAX_CHART:
-                break
     finally:
         t.close()
     return out

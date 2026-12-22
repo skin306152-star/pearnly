@@ -164,6 +164,7 @@ class QueueClient:
             body["account_sets_unchanged"] = True
         if accounts is not None:
             body["accounts"] = accounts
+            body["accounts_truncated"] = False  # 科目表读全了才报(不限行数);不带这个键时云端按恰好 3000 行猜旧版没报全
         if method is not None:
             body["method"] = method
         if mapping is not None:
