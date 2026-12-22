@@ -169,6 +169,7 @@ class FakeExpress:
         self.cursor = [0, 0]
         self.unit_code, self.unit_mult, self.unit_defaults = "", "1.000", {}  # 物料 → 表单默认带出的（单位，系数）
         self.visible_rows, self.top_row = 6, 0
+        self.carried: Dict[str, str] = {}
         self.trap_saves = 0
         self.esc_pressed = 0
         self.log: List[str] = []
@@ -435,6 +436,9 @@ class FakeExpress:
             else:
                 show_unit()
         elif col == "price":
+            carried = self.carried.get(cell.get("item"))  # 上一张同对方同物料的折扣自动带进来（12-22 真机）
+            if carried and not cell.get("disc"):
+                cell["disc"] = carried
             self._set_focus(("grid", row, "disc"))
         elif col == "disc":
             self._set_focus(("grid", row, "amount"))
@@ -531,6 +535,8 @@ class FakeExpress:
         elif name in ("{DEL}", "{DELETE}"):
             if self.focus and self.focus[0] == "head" and self.select_all:
                 self.head[self.focus[1]] = ""
+            elif self.focus and self.focus[0] == "grid" and self.select_all and not self.inject.get("no_delete"):
+                self.grid[self.focus[1]][self.focus[2]] = ""
             self.select_all = False
         elif len(name) == 1:
             self._type(name)
