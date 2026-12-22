@@ -151,7 +151,7 @@ def _supplier_flgvat(doctype: str, has_vat: bool) -> str:
 # 末尾的邮编：5 位、10–96 开头（泰国各府；语料 108 本账 3 万多条不同的手录地址，这样结尾的都是邮编），前面不是数字、斜杠、连字号，
 # 也不是「号 / 电话 / 邮政信箱」这类后面跟号码的词。后面只允许再跟国名
 _ZIP_TAIL = re.compile(r"^(?P<head>.*[^0-9/\\#-])(?P<zip>(?:[1-8][0-9]|9[0-6])[0-9]{3})(?P<tail>[\s,.]*(?:ประเทศไทย|Thailand)?[\s.]*)$", re.I | re.S)
-_NOT_ZIP_AFTER = re.compile(r"(?:เลขที่|บ้านเลขที่|ห้อง|หมู่|หมู่ที่|ม\.|โทร\.?|โทรศัพท์|แฟกซ์|ต่อ|ตู้\s*ปณ\.?|ปณ\.?|box|no\.?|tel\.?|fax\.?|room|ext\.?)[\s:]*$", re.I)
+_NOT_ZIP_AFTER = re.compile(r"(?:เลขที่|บ้านเลขที่|ห้อง|หมู่|หมู่ที่|ม\.|โทร\.?|โทรศัพท์|แฟกซ์|ต่อ|ตู้\s*ปณ\.?|ปณ\.?|(?<![a-z])(?:box|no\.?|tel\.?|fax\.?|room|ext\.?))[\s:]*$", re.I)
 _ZIP_LABEL = re.compile(r"\s*(?:รหัสไปรษณีย์|รหัส\s*ปณ\.?|zip\s*code|postal\s*code|post\s*code)[\s:.]*$", re.I)
 # 会计手录的缩写（同一批语料里 จ. / อ. / ต. 是全称的 28–39 倍）：三栏放不下时才换，词首的才换
 _SHORT = tuple((re.compile(rf"(?<!\S){word}\s*(?=\S)"), short) for word, short in (
