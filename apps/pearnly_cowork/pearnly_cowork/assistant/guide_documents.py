@@ -197,7 +197,7 @@ def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
     row = {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
            "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
     return card.with_type(row, doc_sanity.shown_type(fields), doc_sanity.note_kind(fields), _,
-                          manual=bool(fields.get(doc_sanity.TYPE_MANUAL)))
+                          chosen=bool(fields.get(doc_sanity.TYPE_MANUAL)))
 
 
 def review(ctx, doc_ids) -> dict:
