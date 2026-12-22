@@ -160,7 +160,7 @@ def _options(item, data):
         return rows
     kind = item["kind"]
     # 一批单一起判定时同一份账套同一类的选项只整理一次（整份科目表、物料目录各几千条）
-    return list(reuse.once(("erp_options", id(data), kind, bool(item.get("non_stock")),
+    return list(reuse.once(("erp_options", id(data), kind, choice_rules.item_range(item) if kind == "item" else "",
                             item["subject"] if kind in ("account", "receipt", "refund") else ""),
                            lambda: (data, _reported_options(item, data)))[1])
 
@@ -169,9 +169,7 @@ def _reported_options(item, data):
     reported = facts.reported(data)
     accounts = reported.get("reported_accounts") or []
     # 收银日汇总非现金付款方式的收款科目（kind receipt）、收银退货单的退货科目（kind refund）也是从这份账套的科目表里选
-    # 存货题带 ``non_stock``（没声明过账类型的行、销售的服务行 12-18）：库存品与非库存品都列（同 Cowork 网页 ``products_all``）
-    source = {"item": [row for row in reported.get("reported_products") or []
-                       if item.get("non_stock") or row.get("kind", "stock") == "stock"],
+    source = {"item": choice_rules.items_in(reported.get("reported_products"), choice_rules.item_range(item)),
               "account": accounts, "receipt": accounts, "refund": accounts,
               "department": reported.get("reported_departments") or []}.get(item["kind"])
     if source is None:

@@ -26,7 +26,7 @@ from pearnly_core.transaction import snapshot
 from frappe import _
 
 from pearnly_core.assistant import guided as assistant_guided
-from pearnly_core.express_rules.push import stock_acc_group
+from pearnly_core.express_rules.push import choices as choice_rules, stock_acc_group
 
 from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
@@ -52,6 +52,7 @@ DECIDED_BY = {"remembered": card.REMEMBERED, "company_rule": card.COMPANY_RULE,
               "express_history": card.EXPRESS_HISTORY}
 SHOWN_DECIDED = ("account", "payment", "vat")  # 已定区列出、可改的类（定时任务默认处理定下的不列）
 # 大列表的类 → 搜索类型（共用接口 ``write_precheck.api.search``）：超过 ``contracts.SMALL_LIST`` 条时 item 里只给预选值
+ITEM_SEARCHES = (choice_rules.ITEMS_STOCK, choice_rules.ITEMS_ALL, choice_rules.ITEMS_SERVICE)  # 存货题的搜索类型 = 能选的范围
 SEARCH_OF = {"account": "accounts", "receipt": "accounts", "item": "products", "party": "parties"}
 
 
@@ -444,7 +445,7 @@ def _with_new(item, rows) -> list:
 
 def _options(item, shared) -> list:
     kind = item.get("kind")
-    products = shared.get("products_all") if kind == "item" and item.get("non_stock") else shared.get("products")
+    products = shared.get(choice_rules.item_range(item)) if kind == "item" else None
     options = item.get("options") or (products if kind == "item" else
                                       shared.get("accounts") if kind in ("account", "receipt") else []) or []
     return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in options
@@ -583,7 +584,7 @@ def choice_items(view, fields, direction) -> list:
         if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
             # 同税号几个对方档那一题（``record_subject``，12-14）只在这几个候选里选，不走整张对方表搜索
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
-            entry["search"] = SEARCH_OF[item["kind"]] + ("_all" if item["kind"] == "item" and item.get("non_stock") else "")
+            entry["search"] = choice_rules.item_range(item) if item["kind"] == "item" else SEARCH_OF[item["kind"]]
             entry["value_label"] = next((row["name"] for row in rows if row["code"] == value), "") or _special_label(value)
             if item["kind"] == "item":
                 # 「新建存货」「记费用」是固定可点的选项（同 LINE 按行追问的按钮，12-04）：大存货表也直接列出，「选已有」走搜索
@@ -626,11 +627,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
         # 这一边常用的大类在前（进项费用 5、销项收入 4），同 ERP（共用 `side_first`；12-19 真机：「其他」打开头五项是现金 / 银行 / 应收）
         rows = account_suggest.side_first([row for row in config.get("reported_accounts") or [] if isinstance(row, dict)],
                                           f"{found['direction'] or 'purchase'}|")
-    elif kind == "products":
-        rows = [row for row in config.get("reported_products") or []
-                if isinstance(row, dict) and str(row.get("kind") or "stock") == "stock"]
-    elif kind == "products_all":
-        rows = [row for row in config.get("reported_products") or [] if isinstance(row, dict)]  # 没声明过账类型的行
+    elif kind in ITEM_SEARCHES:
+        rows = choice_rules.items_in(config.get("reported_products"), kind)
     else:
         rows = config.get("reported_customers" if found["direction"] == "sales" else "reported_suppliers") or []
     needle = str(txt or "").strip().casefold()
@@ -641,7 +639,7 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
 
     matched = card_rules.search_order(matched, needle)  # 编码开头的在前（同 ERP，共用一处）
     # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
-    if kind in ("products", "products_all", "parties") and not needle:
+    if kind in (*ITEM_SEARCHES, "parties") and not needle:
         matched.append({"code": NEW, "name": ""})
     if kind == "products_all" and not needle and found["direction"] != "sales":
         matched.append({"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）

@@ -218,7 +218,8 @@ def _pick_question(asking) -> dict:
     """点了「选已有存货」：先取这份账套的存货 13 件判多少——不超过 12 件直接列序号按钮，多于 12 件请打名称或编码找。"""
     asking["search"] = True
     find = _side("search")
-    options = [row for row in (find(asking["history"], "", MAX_RESULTS + 1) if find else []) if row.get("code")]
+    line = asking["rows"][asking["i"]]
+    options = [row for row in (find(asking["history"], "", MAX_RESULTS + 1, line) if find else []) if row.get("code")]
     first, second = _("Choose the item"), _("Type the item name or code to find it")
     if not options or not pick.listable(len(options)):
         asking.pop("offered", None)
@@ -372,8 +373,8 @@ def search(payload, text) -> list | None:
     if row.get("kind") == "location":
         return _search_location(asking, row, wanted)
     find = _side("search")
-    options = [row for row in (find(asking["history"], wanted[:60], MAX_RESULTS + 1) if find else [])
-               if row.get("code")]
+    options = [found for found in (find(asking["history"], wanted[:60], MAX_RESULTS + 1, row) if find else [])
+               if found.get("code")]
     if not options:
         return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _row_question(asking)]
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）

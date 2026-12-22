@@ -347,33 +347,47 @@ class SalesServiceItemAnswer(Precheck):
     def sell(self, given=None):
         return self.precheck.collect(self.push.SALES, "CO-1", self.sale, given)
 
-    def book(self, stock_items):
+    def book(self, stock_items, services=1):
         key, = self.computer([base.book()])
         self.masters(key, products=[{"code": f"P{n:03d}", "name": f"สินค้า {n}", "kind": "stock"} for n in range(stock_items)]
-                     + [{"code": "SRV01", "name": "ค่าบริการอื่น", "kind": "non_stock"}])
+                     + [{"code": f"SRV{n:02d}", "name": f"ค่าบริการอื่น {n}", "kind": "non_stock"} for n in range(1, services + 1)])
+        return key
 
     def test_a_non_stock_item_can_be_chosen_and_reaches_the_payload(self):
-        for stock_items in (3, 40):  # 选项直接列出的、走搜索的两种题
-            with self.subTest(stock_items=stock_items):
+        for services in (1, 40):  # 选项直接列出的、走搜索的两种题
+            with self.subTest(services=services):
                 fake.STATE.db.table(choices.CHOICE).clear()
-                self.book(stock_items)
+                self.book(3, services)
                 question = next(item for item in self.sell()["items"] if item["kind"] == "item")
-                self.assertTrue(question["non_stock"])
-                if stock_items > self.precheck.SMALL:
-                    self.assertEqual(question["search"], "products_all")
-                    self.assertEqual([row["code"] for row in question["options"]], [C.NEW])  # 「新建」固定列出（同 Cowork）
+                # ERP 的单每行都写明入库 / 只记账：只记账的行只列非库存品与新建（选了库存品也用不上，主会话 12-23）
+                self.assertEqual(question.get("search"), "products_service" if services > self.precheck.SMALL else None)
+                self.assertEqual([row["code"] for row in question["options"]],
+                                 [C.NEW] if services > self.precheck.SMALL else ["SRV01", C.NEW])  # 「新建」固定列出（同 Cowork）
                 answer = [{"kind": "item", "subject": question["subject"], "value": "SRV01"}]
                 self.assertEqual(self.precheck.save("CO-1", self.sell(self.precheck.given_of(answer)), answer), 1)
                 line, = self.write_prepare(self.sale())["payload"]["items"]
                 self.assertEqual((line["item_mode"], line["item_choice"], line["code"]), ("non_stock_item", "code", "SRV01"))
 
     def test_the_web_dialog_lists_the_non_stock_item(self):
-        """网页提交前弹窗、代录预检的整张选项（`operator.legacy_needed`）同一个标记：也列得出非库存品。"""
+        """网页提交前弹窗、代录预检的整张选项（`operator.legacy_needed`）与服务端搜索（LINE、CC 引导卡）同一个范围。"""
         from pearnly_erp_portal.express import operator
 
-        self.book(40)
+        key = self.book(40, 30)
         question = next(item for item in operator.legacy_needed(self.sell()) if item["kind"] == "item")
-        self.assertIn("SRV01", [row["code"] for row in question["options"]])
+        services = [f"SRV{n:02d}" for n in range(1, 31)]
+        self.assertEqual([row["code"] for row in question["options"]], [*services, C.NEW])
+        self.assertEqual([row["code"] for row in self.precheck.search_rows(key, "sales", question["search"], "", 0, 50)["options"]],
+                         [*services, C.NEW])
+        self.assertEqual(self.precheck.search_rows(key, "sales", question["search"], "P001")["options"], [])
+
+    def test_a_stock_item_is_refused_and_one_remembered_before_is_asked_again(self):
+        self.book(3)
+        question = next(item for item in self.sell()["items"] if item["kind"] == "item")
+        answer = [{"kind": "item", "subject": question["subject"], "value": "P001"}]
+        with self.assertRaises(frappe.ValidationError):
+            self.precheck.save("CO-1", self.sell(self.precheck.given_of(answer)), answer)
+        choices.remember("CO-1", "item", question["subject"], "P001")  # 12-23 以前记下的
+        self.assertEqual(self.write_prepare(self.sale())["hold"], "choice_needed:item")
 
 
 class VatHistory(Precheck):
