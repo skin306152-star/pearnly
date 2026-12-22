@@ -1256,6 +1256,38 @@ class HandsInByBatches(Base):
         self.assertEqual(len(self.submitted), 1)
         return len(self.waiting())
 
+    def refusing(self, error):
+        """D0205 排着时被删了 / 撞上冲突：带着它的那一次产品整批报错。"""
+        submit = STATE["attrs"]["p.submit"]
+
+        def refuse(company, doc_ids, *rest):
+            if "D0205" in doc_ids:
+                raise error
+            return submit(company, doc_ids, *rest)
+
+        STATE["attrs"]["p.submit"] = refuse
+
+    def test_a_document_deleted_while_it_waits_does_not_hold_up_the_ones_behind_it(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        self.refusing(ValidationError_("gone"))
+        with mock.patch.object(frappe, "log_error", lambda *a, **k: None, create=True):
+            while self.queued:
+                _job, kw = self.queued.pop()
+                self.queued.clear()
+                tasks.hand_next(kw["name"])
+        rows = {row.doc_id: (row.state, row.reason) for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}
+        self.assertEqual(rows.pop("D0205"), ("not_done", "read_failed"))
+        self.assertEqual((set(rows.values()), len(rows)), ({("queued", "")}, 449))
+        handed = [i for ids, _batch, _answers in self.submitted for i in ids]
+        self.assertEqual(len(handed), len(set(handed)))
+
+    def test_a_conflict_is_not_blamed_on_the_document_and_the_next_round_tries_again(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        self.refusing(frappe.TimestampMismatchError("busy"))
+        with self.assertRaises(frappe.TimestampMismatchError):
+            tasks.hand_next(self.task)
+        self.assertEqual(len(self.waiting()), 250)
+
     def test_two_rounds_at_once_do_not_hand_in_the_same_documents_twice(self):
         api.hand_in("CO-1", self.task, self.ids)
         self.locked = True    # 上一趟还在交

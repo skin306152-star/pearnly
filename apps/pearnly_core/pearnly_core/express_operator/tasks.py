@@ -754,9 +754,7 @@ def hand_next(name) -> None:
             if not batch or doc.status not in ("queued", "running"):
                 return
             with guided.within(doc.session_id or ""):
-                results = {str(r.get("doc_id")): r for r in products.submit(  # loop-query: 每次几张，交一次记一次
-                    doc.company, batch, {"id": doc.name, "total": len(batch), "start_at": 0, "task": doc.name}, doc.computer or "",
-                    {doc_id: held[doc_id] for doc_id in batch if held.get(doc_id)})}
+                results = _hand_part(doc, batch, held)  # loop-query: 每次几张，交一次记一次
             left = _current(lambda: _handed_batch(name, set(batch), results))  # loop-query: 同上
             frappe.db.commit()
         if left:
@@ -767,6 +765,29 @@ def hand_next(name) -> None:
             lock.release()
         except Exception:  # noqa: BLE001 — 锁到点自己过期了
             pass
+
+
+def _hand_part(doc, batch, held) -> dict:
+    """后台交这几张：``{单: 产品的结论}``。有一张交不了（排着时被删了、没权限看了）产品整批报错：改成逐张交，那张记「数据有误」，
+    别的照交——不然每分钟重来都停在同一张上，后面的一直是「排队」。撞上等锁 / 冲突的照旧往外抛，下一分钟再来。"""
+    from pearnly_core.express_operator import isolate
+
+    def submit(ids):
+        return {str(r.get("doc_id")): r for r in products.submit(
+            doc.company, ids, {"id": doc.name, "total": len(ids), "start_at": 0, "task": doc.name}, doc.computer or "",
+            {doc_id: held[doc_id] for doc_id in ids if held.get(doc_id)})}
+
+    try:
+        return submit(batch)
+    except (frappe.ValidationError, frappe.PermissionError) as error:
+        if isinstance(error, frappe.TimestampMismatchError):  # conflict-ok: 冲突不算这张的错，往外抛等下一趟
+            raise
+        frappe.db.rollback()
+        frappe.clear_messages()
+        if len(batch) == 1:
+            frappe.log_error(title=f"operator.hand_in: {batch[0]}"[:140])
+            return {batch[0]: isolate.failed(batch[0])}
+    return {doc_id: result for item in batch for doc_id, result in _hand_part(doc, [item], held).items()}  # loop-query: 只在整批报错时
 
 
 def _handed_batch(name, batch, results) -> int:
