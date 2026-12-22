@@ -102,13 +102,22 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
 
         return rows_where(wrong)
 
+    def party_tax() -> List[Dict]:
+        """采购：供应商档上税率是 0、票面有税 → Express 按档上带 0%，税算不出来，录到存盘前合计对不上（12-22 真机 RR0000665）。
+        客户档没有这一栏，不判。"""
+        if spec["side"] != "purchase" or draft.totals()["vat"] == 0 or not there(MASTERS["purchase"][0]):
+            return []
+        rows = [r for r in _rows_with(book, *MASTERS["purchase"], [draft.party_code]) if not r.get("_del")]
+        zero = [r for r in rows if str(r.get("VATRAT") if r.get("VATRAT") is not None else "").strip() and float(r["VATRAT"]) == 0]
+        return [{"kind": "party_tax", "code": draft.party_code}] if zero else []
+
     def per_item_vat() -> bool:
         from .. import account_rules
 
         return account_rules.per_item_vat(account_dir)
 
     for reason, look in (("party_missing", party), ("item_missing", item), ("warehouse_missing", warehouse),
-                         ("unit_missing", unit), ("item_tax_mismatch", tax)):
+                         ("unit_missing", unit), ("item_tax_mismatch", tax), ("tax_setting_mismatch", party_tax)):
         try:
             missing = look()
         except Exception as error:  # noqa: BLE001 — 读不了不拦
