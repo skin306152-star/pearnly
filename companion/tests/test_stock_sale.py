@@ -151,6 +151,7 @@ def _sell_one(acct, name, qty, unit_price, amount, **over):
                     "qty": qty,
                     "unit_price": unit_price,
                     "amount": amount,
+                    "unit": "ถัง",
                     "item_mode": "stock_sale",
                 }
             ]
@@ -246,6 +247,7 @@ def test_mixed_known_and_unknown_both_land(acct):
                 {
                     "name": "สินค้าใหม่เอี่ยม",  # 账里没档 → 建档卖负
                     "qty": "1",
+                    "unit": "ถัง",
                     "unit_price": "400",
                     "amount": "400",
                     "item_mode": "stock_sale",

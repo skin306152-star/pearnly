@@ -311,7 +311,16 @@ def test_a_failed_readback_rolls_everything_back(book):
 
 
 def _new(name, qty, **extra):
-    return {"code": "", "name": name, "qty": str(qty), "unit": "ถัง", "new_ok": True, **extra}
+    return {"code": "", "name": name, "qty": str(qty), **{"unit": "ถัง", "new_ok": True, **extra}}
+
+
+def test_a_new_item_without_a_unit_the_book_knows_waits_for_a_person(book):
+    """12-22 用户定「让人选一次」：库存单里人选了新建、单位定不出的也不猜，整张不写；人选好的单位码（``unit_code``）照它建。"""
+    before = _rows(book, "STMAS")
+    for unit in ("", "กระสอบ"):
+        res = _write(book, _entry("TK", [_new("ถ่านอัดแท่ง", 3, unit=unit)], payload_version=15))
+        assert not res.ok and res.error_code == "UNIT_CHOICE" and res.choice["lines"][0]["name"] == "ถ่านอัดแท่ง"
+    assert _rows(book, "STMAS") == before
 
 
 def test_a_line_marked_new_creates_the_item_once_and_writes_it(book):

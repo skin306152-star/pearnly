@@ -4,7 +4,7 @@
 真机 69EXP/TEST 推库存票成功、账务全对,但建出来的 STMAS 只有编码/品名/科目/余额/审计几列,
 单位和类别全空,建档日还写成了发票日。这三件各自的判据:
 
-- 单位:票面给了按票面的,没给退账套众数,**并且要标出来是猜的**(line_modes.unit_guessed);
+- 单位:票面给了按票面的,没给或这套账没有就不建、让人选(12-22)(line_modes.unit_guessed);
 - 类别:账套众数直接填(70EXP 05 占 144/162),不必惊动会计;
 - 建档日:主档的 CREDAT/CHGDAT 记真实建档日,不是单据日期。
 
@@ -135,21 +135,14 @@ def _row(d, stkcod):
 def test_invoice_unit_wins_and_is_not_flagged_as_a_guess(acct):
     made = PM.ensure_stock_item(acct, _NEW, unit="ถัง")
     assert _row(acct, made.stkcod)["QUCOD"] == "ถง"  # 码 ≠ 名字前两字
-    assert made.unit_guessed is False
-    assert made.unit_code == ""
 
 
-def test_missing_invoice_unit_falls_back_to_the_account_mode(acct):
-    """票面没给单位 → 拿这套账最常用的单位,而不是留空、也不是克隆模板那一行的单位。"""
-    made = PM.ensure_stock_item(acct, _NEW, unit="")
-    assert _row(acct, made.stkcod)["QUCOD"] == "ลต"
-    assert (made.unit_guessed, made.unit_code) == (True, "ลต")
-
-
-def test_unit_the_account_does_not_know_also_falls_back(acct):
-    # 票面写了个这套账 ISTAB 里没有的说法 → 不硬塞,同样退众数并标成猜的。
-    made = PM.ensure_stock_item(acct, _NEW, unit="กระสอบ")
-    assert (made.unit_guessed, made.unit_code) == (True, "ลต")
+def test_a_unit_that_is_missing_or_unknown_to_the_account_is_never_guessed(acct):
+    """12-22 用户定「让人选一次」：票面没给单位、或写的单位这套账没有 → 不取众数、不留空，不建。"""
+    for unit in ("", "กระสอบ"):
+        with pytest.raises(PM.StockUnitMissing):
+            PM.ensure_stock_item(acct, _NEW, unit=unit)
+    assert PM.find_stock_item_code(acct, _NEW) in (None, "")
 
 
 def test_all_four_unit_columns_move_together(acct):
@@ -162,20 +155,10 @@ def test_all_four_unit_columns_move_together(acct):
     )  # 换算系数仍克隆模板
 
 
-def test_bare_account_leaves_the_unit_empty_instead_of_inventing_one(bare_acct):
-    """账里一件库存品都没有 → 没有众数可取:留空,绝不抄服务品档的单位,也不谎报猜过。"""
-    made = PM.ensure_stock_item(bare_acct, _NEW, unit="", acccod="ST01")
-    row = _row(bare_acct, made.stkcod)
-    assert row["QUCOD"] == "" and row["CQUCOD"] == ""
-    assert (made.unit_guessed, made.unit_code) == (False, "")
-
-
-def test_reused_item_reports_no_guess(acct):
-    # 复用既有档没建任何东西 → 不许标「猜了单位」,否则推送日志上全是狼来了。
-    first = PM.ensure_stock_item(acct, _NEW, unit="")
+def test_an_item_already_in_the_book_needs_no_unit(acct):
+    first = PM.ensure_stock_item(acct, _NEW, unit="ถัง")
     again = PM.ensure_stock_item(acct, _NEW, unit="")
-    assert again.stkcod == first.stkcod
-    assert (again.created, again.unit_guessed) == (False, False)
+    assert (again.stkcod, again.created) == (first.stkcod, False)
 
 
 # ── 负库存开关 ────────────────────────────────────────────────────────────
@@ -195,7 +178,7 @@ def test_new_item_follows_the_book_on_negative_stock(acct):
 
 def test_bare_account_new_item_also_follows_the_book(bare_acct):
     """零库存主档的账套走的是"抄服务品档"那条路,同样留空 —— 别只在一条路上生效。"""
-    made = PM.ensure_stock_item(bare_acct, _NEW, unit="", acccod="ST01")
+    made = PM.ensure_stock_item(bare_acct, _NEW, unit="ถัง", acccod="ST01")
     assert _row(bare_acct, made.stkcod)["NEGALLOW"].strip() == ""
 
 
@@ -232,7 +215,7 @@ def test_group_takes_the_account_mode_without_flagging(acct):
 
 
 def test_bare_account_leaves_the_group_empty(bare_acct):
-    made = PM.ensure_stock_item(bare_acct, _NEW, unit="", acccod="ST01")
+    made = PM.ensure_stock_item(bare_acct, _NEW, unit="ถัง", acccod="ST01")
     assert _row(bare_acct, made.stkcod)["STKGRP"] == ""  # 不抄服务品的 คช
 
 
@@ -251,36 +234,32 @@ def test_master_records_the_real_creation_date_not_the_invoice_date(acct):
 # ── line_modes 契约(主站按这两个键在推送日志上标注)───────────────────────
 
 
-def test_purchase_line_modes_carry_the_guess(acct):
+def test_purchase_line_modes_say_the_item_is_new(acct):
     rec = W.Recorder(acct)  # 进货库存行只有记录式写入（12-04）：行与新建的存货记进记录器
     with W.recording(rec):
         modes, _ = SP.write_stock_in_lines(
             acct,
             "PV-001",
             _DOCDAT,
-            [{"name": _NEW, "qty": "3", "amount": "300", "unit": ""}],
+            [{"name": _NEW, "qty": "3", "amount": "300", "unit": "ถัง"}],
             "SUP",
             rec=rec,
         )
     assert modes[0]["created"] is True
-    assert modes[0]["unit_guessed"] is True
-    assert modes[0]["unit_code"] == "ลต"
 
 
-def test_sale_line_modes_carry_the_guess(acct):
+def test_sale_line_modes_say_the_item_is_new(acct):
     rec = W.Recorder(acct)  # 销货库存行只有记录式写入（12-04）：行与新建的存货记进记录器
     with W.recording(rec):
         modes, _ = SS.write_stock_lines(
             acct,
             "IV-001",
             _DOCDAT,
-            [{"name": _NEW, "qty": "2", "unit_price": "50", "amount": "100", "unit": ""}],
+            [{"name": _NEW, "qty": "2", "unit_price": "50", "amount": "100", "unit": "ถัง"}],
             "CUS",
             rec=rec,
         )
     assert modes[0]["reason"] == SS.REASON_NEW_ITEM
-    assert modes[0]["unit_guessed"] is True
-    assert modes[0]["unit_code"] == "ลต"
 
 
 def test_every_line_mode_declares_the_two_keys(acct):

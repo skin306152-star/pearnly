@@ -200,7 +200,7 @@ def test_two_receipts_roll_moving_average(acct):
             acct,
             f"RR69060{seq}-009",
             dt.date(2026, 6, seq),
-            [_item("ผงซักฟอก", qty, amt)],
+            [_item("ผงซักฟอก", qty, amt, unit="ถัง")],
             "S001",
         )
     hit = SS.find_stock_item(acct, "ผงซักฟอก")

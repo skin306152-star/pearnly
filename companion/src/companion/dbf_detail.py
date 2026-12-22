@@ -82,14 +82,13 @@ def line_mode(
     mode: str,
     reason: str = "",
     created: bool = False,
-    unit_guessed: bool = False,
-    unit_code: str = "",
     cost_ignored: bool = False,
 ) -> dict:
     """逐行回执(`line_modes`)的唯一构造口 —— 非库存/卖库存/进库存三条路共用。
 
     这些键名是与云端的**契约**:主站 services/erp/push_log_meta 按 reason 标「未结转成本」、
-    按 created 标「新建了主档」、按 unit_guessed + unit_code 标「单位是系统按账套众数填的」。
+    按 created 标「新建了主档」、按 unit_guessed + unit_code 标「单位是系统按账套众数填的」
+    (12-22 起新物料的单位不再猜、定不出就让人选,这两个键恒为 False / 空,旧版回执还会带值)。
     三处各拼一份 dict,漏一个键就是推送日志上少一条标注、还不报错 —— 故收成一个函数。
     改键名必须连着改主站那侧,否则字段名对不上=标记静默消失。
     """
@@ -100,8 +99,8 @@ def line_mode(
         "stkcod": stkcod,
         "reason": reason,
         "created": created,
-        "unit_guessed": unit_guessed,
-        "unit_code": unit_code,
+        "unit_guessed": False,
+        "unit_code": "",
     }
     if cost_ignored:
         # 载荷 21:这一行带了人填的单位成本,但账里有成本基础(正结存的移动均价 / 标准成本),没用它。只在发生时带这个键

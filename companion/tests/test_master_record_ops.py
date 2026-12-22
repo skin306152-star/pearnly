@@ -229,7 +229,7 @@ def test_in_a_book_without_stock_items_the_second_new_stock_item_copies_the_firs
 
     def run(folder, rec):
         first = PM.ensure_stock_item(folder, "น้ำมันเครื่อง", unit="ลิตร", acccod="ST01", exempt=True, rec=rec)
-        second = PM.ensure_stock_item(folder, "จาระบี", acccod="", rec=rec)      # 不给单位、不给科目组：跟本单先建的那件
+        second = PM.ensure_stock_item(folder, "จาระบี", unit="ลิตร", acccod="", rec=rec)      # 不给科目组：跟本单先建的那件
         return first, second
 
     want = run(old, None)
