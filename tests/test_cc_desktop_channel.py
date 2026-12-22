@@ -357,6 +357,15 @@ class Queue(Base):
         devices.record_report(self.office, runner="whatever")  # 不认的值不写
         self.assertEqual(frappe.db.get_value(documents.DEVICE, self.office.device, "reindex_runner"), "broken")
 
+    def test_the_heartbeat_records_why_an_update_is_on_hold_and_clears_it(self):
+        read = lambda: frappe.db.get_value(documents.DEVICE, self.office.device, "update_hold") or ""  # noqa: E731
+        devices.record_report(self.office, hold="1.12.50:account_busy")
+        devices.record_report(self.office)                       # 旧版不报：保留
+        devices.record_report(self.office, hold="D:/BOOK")       # 认不出：不动
+        self.assertEqual(read(), "1.12.50:account_busy")
+        devices.record_report(self.office, hold="")
+        self.assertEqual(read(), "")
+
     def test_a_missing_index_tool_goes_to_a_person(self):
         job = self.enqueue()
         self.lease(self.office)

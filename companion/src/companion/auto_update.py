@@ -26,6 +26,7 @@ from typing import Callable, Optional
 
 from . import runtime_mode
 from .logger import get_logger
+from .shared_write import leftover_code
 from .update_block import UpdateMemory, blocked_code
 
 RETRY_SECONDS = 600  # 下载失败后隔多久再下
@@ -134,7 +135,7 @@ class AutoUpdate:
 
     def _wait_for_leftovers(self, reason: str) -> str:
         """遗留的写入撤销日志没处理完：这次不装，恢复工作，隔 ``LEFTOVER_RETRY_SECONDS`` 再停手重试；原因变了才记警告（每次都记一行
-        信息），日志里查得到为什么一直没更新。不记成「没装上」（不进退避、界面不显示更新失败）。"""
+        信息），日志里查得到为什么一直没更新，原因码另随心跳报给服务端（:meth:`UpdateMemory.hold`）。不记成「没装上」（不进退避、界面不显示更新失败）。"""
         version = self.path_version or (self.pending[0] if self.pending else "")
         self.stopping, self.leftover_at = False, self._clock()
         if reason != self.leftover_reason:
@@ -143,6 +144,7 @@ class AutoUpdate:
         else:
             log.info("自动更新 v%s 仍在等遗留的写入撤销日志处理完：%s", version, reason)
         self.leftover_reason = reason
+        self.memory.hold(version, leftover_code(reason))
         self._resume_work()
         return "leftovers"
 
@@ -209,6 +211,7 @@ class AutoUpdate:
                 return self._wait_for_leftovers(reason)
             # 先记下「启动了安装包」再启动：安装器随时会关掉本进程，重开后还是旧版本就知道这次没装上
             self._installing = self.path_version or self.pending[0]
+            self.memory.hold()
             self.memory.attempt(self._installing, self._clock())
             try:
                 self.installer = self._install(self.path)
