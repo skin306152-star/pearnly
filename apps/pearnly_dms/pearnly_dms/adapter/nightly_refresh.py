@@ -53,8 +53,8 @@
 2. 对方 DMS 夜里若在做维护，这一晚的读取会失败并记下错误码；老数据继续可用。
 3. 这是一次**只读**的全量重读：不写对方任何东西，也不改变我们已发布的代际语义
    （整代成功才替换，失败保留旧代）。
-4. **单组快照有存储上限**（`store.MAX_BYTES`）。大数据量租户的客户组会到 20MB 以上，
-   上限太小会让读取在写到一半时就断掉。上限与 MariaDB 的 `max_allowed_packet` 必须
+4. **单组快照有存储上限**（`store.MAX_STORED_BYTES`，按压缩后算）。放不下时这一组报
+   `ERR_DMS_SNAPSHOT_TOO_LARGE`、旧代保留。上限与 MariaDB 的 `max_allowed_packet` 必须
    互相覆盖（生产 compose 已带 `--max-allowed-packet=64M`）。
 """
 from __future__ import annotations

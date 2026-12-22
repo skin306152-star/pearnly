@@ -22,6 +22,8 @@ const INTERNAL_KEYS = new Set([
   "instruction",
   // 交回模型时带的界面语言（pearnly_core contracts.reply_language，10-19）：只给模型读
   "reply_language",
+  // 结果太长、清单只列了一部分时给模型的说明（contracts.fit_result）
+  "result_cut_note",
 ]);
 
 /** 编号式的内部名字：Anthropic 的文件 / 会话 / 消息编号等（file_011C…、sesn_01…）。后缀里必须带数字，

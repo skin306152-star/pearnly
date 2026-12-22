@@ -72,14 +72,47 @@ class SnapshotStorageTests(unittest.TestCase):
         self.assertIsNone(store._load_big(""))
         self.assertIsNone(store._load_big(None))
 
-    def test_bound_still_applies_to_the_uncompressed_size(self):
-        # The bound is about how much data we accept, not how many bytes it lands
-        # in: compressing must not quietly widen what a tenant may store.
-        huge = {"blob": "x" * (store.MAX_BYTES + 1)}
-        with self.assertRaises(DmsClientError) as raised:
-            store._dump_big(huge)
-        self.assertEqual(raised.exception.error_code, "ERR_DMS_SNAPSHOT_INCOMPLETE")
+    def test_bound_applies_to_the_bytes_that_land_in_the_row(self):
+        # 12-22：按落库的字节算（MariaDB 一个包 64M，一行三格）。以前按压缩前 24MB 算，1.5 万客户就用到 92%。
+        self.assertLess(3 * store.MAX_STORED_BYTES, 64 * 1024 * 1024)
+        import random
 
+        rng = random.Random(1)
+        with patch.object(store, "MAX_STORED_BYTES", 64 * 1024):
+            store._dump_big({"blob": "x" * (200 * 1024)})   # 压缩后很小：照收
+            noise = {"blob": "".join(rng.choice("0123456789abcdef") for _ in range(200 * 1024))}
+            with self.assertRaises(DmsClientError) as raised:
+                store._dump_big(noise)
+        self.assertEqual(raised.exception.error_code, "ERR_DMS_SNAPSHOT_TOO_LARGE")
+
+    def test_the_most_customers_the_reader_accepts_fit_in_one_field(self):
+        # 读取端的防呆阀放行多少位，存储就要放得下多少位（每位约 1.5KB，姓名证号电话地址各不相同）
+        import random
+
+        from pearnly_dms.client.snapshot_reader import SnapshotLimits
+
+        rng = random.Random(7)
+        thai = "กขคงจฉชซญดตถทธนบปผฝพฟภมยรลวศษสหอ"
+        word = lambda n: "".join(rng.choice(thai) for _ in range(n))
+        fields = [f"txt{name}" for name in "code name surname people tel mobile line addr moo soi road sub dist prov zip birth job note bank acc".split()]
+        customers = {str(i): {**{field: "" for field in fields}, "cuscode": f"C{i:06d}", "name": word(12), "surname": word(16),
+                              "people_id": str(rng.randrange(10 ** 12, 10 ** 13)), "tel": str(rng.randrange(10 ** 9)),
+                              "addr": word(40), "acc": str(rng.randrange(10 ** 10)), "pad": "0" * 700}
+                     for i in range(SnapshotLimits().max_customers)}
+        self.assertGreater(len(json.dumps(customers, ensure_ascii=False).encode()), 24 * 1024 * 1024)
+        store._dump_big({"customers": customers})
+
+    def test_a_full_snapshot_is_reported_once_a_day_and_other_failures_are_not(self):
+        cache = Mock(get_value=Mock(side_effect=[None, 1]))
+        with patch.object(store.frappe, "cache", cache), patch.object(store.frappe, "log_error", create=True) as logged, \
+                patch.object(store, "endpoint_name", side_effect=str):
+            full = DmsClientError("full", store.TOO_LARGE)
+            self.assertTrue(store.report_too_large(full, "EP"))
+            self.assertTrue(store.report_too_large(full, "EP"))
+            self.assertFalse(store.report_too_large(DmsClientError("x", "ERR_AUTH"), "EP"))
+            self.assertFalse(store.report_too_large(ValueError("x"), "EP"))
+        self.assertEqual(logged.call_count, 1)
+        self.assertTrue(logged.call_args.kwargs["defer_insert"])
 
 
 class FakeCacheDatabase:

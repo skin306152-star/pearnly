@@ -422,7 +422,8 @@ def _probe_write(endpoint, cid, fields, expected_scope):
         if store.probed_customer(endpoint, str(cid), fields, expected_scope=expected_scope):
             return True
         return False   # 完整客户组不在了（换了读档账号等）：不写、不前进
-    except Exception:
+    except Exception as exc:
+        store.report_too_large(exc, endpoint)
         logger.warning("[dms changes] 探读到的新客户写回失败（编号 %s），下一轮再读", cid)
         return False
 
@@ -812,6 +813,7 @@ def _apply_customers(client, events, *, endpoint, expected_scope, retry=()):
                 raise LookupError("not resolved")
             store.verified_customer(endpoint, cid, fields, expected_scope=expected_scope)
         except Exception as exc:
+            store.report_too_large(exc, endpoint)
             # 原因：采集器的固定短语（`DmsClientError`）或"没认出"；其它异常只记类名，不记客户字段。
             reason = str(exc) if isinstance(exc, DmsClientError) else type(exc).__name__
             logger.warning("[dms changes] 客户代码 %s 这一轮补不上（读档账号看不到、读取失败或代码已改），"

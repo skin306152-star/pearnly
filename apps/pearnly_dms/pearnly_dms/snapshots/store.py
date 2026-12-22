@@ -24,12 +24,15 @@ from pearnly_dms.contracts.endpoint import endpoint_name
 
 DT = "DMS Read Snapshot"
 INTERVAL = 300
-# 单组快照（含读取中的检查点）的存储上限。2026-09-25 实测：rayong 有 15,135 个客户，
-# 检查点每客户约 1.3–1.5KB，整组要 **20MB 以上**；旧的 8MB 让任务在读到一半时
-# 写检查点这一步就报"超出存储预算"，任务链直接断掉（夜间定时任务也会同样断在这里）。
-# 24MB 留出余量。同时必须保证 MariaDB 的 `max_allowed_packet` 覆盖它：
-# 生产 compose 的 mariadb 已带 `--max-allowed-packet=64M`。
-MAX_BYTES = 24 * 1024 * 1024
+# 一格快照（payload / staging / overlays）存进库里的上限，按**压缩后**实际落库的字节算（12-22；原来按压缩前 24MB 算，最大的
+# 租户 1.5 万客户已用到 92%，再多一两千位夜里就读不进、白天的新客户也写不进）。理由是 MariaDB 的 `max_allowed_packet`
+# （生产 compose 的 mariadb 与备份客户端都是 64M）：一行的三格一起备份、一起更新，3 × 20MB 仍在一个包里。
+# 压缩后约为原来的几分之一，20MB 放得下的客户数远超读取端的防呆阀 `snapshot_reader.SnapshotLimits.max_customers`。
+MAX_STORED_BYTES = 20 * 1024 * 1024
+# 小字段（读取申请，``_dump``）不压缩，正常几百字节；到这么大就是写错了
+MAX_BYTES = 1024 * 1024
+# 数据量超过上限（同 `client.snapshot_reader.TOO_LARGE`）：页面文案是「数据量超过读取上限，请联系管理员」，不与「读得不完整」混
+TOO_LARGE = "ERR_DMS_SNAPSHOT_TOO_LARGE"
 # 每个操作员最多留多少组菜单 5 查询的结果。必要理由：一组是这次条件下的整份销售列表（可到几千行），条件由操作员随便打、
 # 组数没有自然上界，不收就一直占着快照表和每天的备份。结果只供翻页（`sales_readback` 新鲜度口径），留最近 32 组绰绰有余。
 # 超出不拒绝查询：淘汰最久没查的那几组，再查时照常现读（12-22 前是第 33 种报「已登记的查询条件过多」）。
@@ -169,12 +172,29 @@ def _dump_big(data):
     为什么必须压缩：rayong 租户 15,135 个客户的快照有 22MB，塞在一行里会让
     `mariadb-dump` 在备份时断开（2026-09-25 实际卡住两次发布），也让读取时要
     800MB 以上的内存。压缩后通常只剩几分之一，备份和落库都轻松。
-    `MAX_BYTES` 卡的是**压缩前**的数据量，语义不变。
+    `MAX_STORED_BYTES` 卡的是压缩后实际落库的字节数；超过报 `TOO_LARGE`，调用方不许吞掉（`report_too_large`）。
     """
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-    if len(raw) > MAX_BYTES:
-        raise DmsClientError("DMS snapshot exceeds storage budget", "ERR_DMS_SNAPSHOT_INCOMPLETE")
-    return _GZ + base64.b64encode(zlib.compress(raw, 6)).decode("ascii")
+    stored = _GZ + base64.b64encode(zlib.compress(raw, 6)).decode("ascii")
+    if len(stored) > MAX_STORED_BYTES:
+        raise DmsClientError(f"DMS snapshot exceeds storage budget: {len(stored)} of {MAX_STORED_BYTES} bytes", TOO_LARGE)
+    return stored
+
+
+def report_too_large(error, endpoint) -> bool:
+    """白天逐条写回时放不下：这几处写回失败不影响业务、原来只留一行日志，新客户从此进不了本地却没人知道。写进站点错误记录
+    （每个连接一天一条；走延迟写入，不受调用方回滚影响）。回是不是这一种失败。"""
+    if getattr(error, "error_code", "") != TOO_LARGE:
+        return False
+    try:
+        key = f"dms_snapshot_too_large:{endpoint_name(endpoint)}"
+        if not frappe.cache.get_value(key):
+            frappe.cache.set_value(key, 1, expires_in_sec=86400)
+            frappe.log_error(title="DMS customer snapshot is full", defer_insert=True,
+                             message=f"endpoint={endpoint_name(endpoint)} {str(error)[:200]}")
+    except Exception:
+        pass  # 记不进去不影响业务写回
+    return True
 
 
 def _load_big(raw):
