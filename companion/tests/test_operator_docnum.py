@@ -49,6 +49,28 @@ def test_another_book_on_the_form_is_left_to_express():
     assert rec["outcome"] == "saved" and draft.docnum == "" and sim.book["ARTRN"][0]["DOCNUM"] == "IV0000001"
 
 
+def test_entering_again_after_the_number_was_used_is_left_to_express():
+    """录到一半崩了、作废过的，同一批里重录不再经过开工前那一查：号已在账套里就不再打。"""
+    sim = FakeExpress(RECIPE.data)
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock)
+    assert engine.run(_sale())["outcome"] == "saved"
+    sim.book["ARTRN"][0]["DOCSTAT"] = "C"
+    again = _sale()
+    assert engine.run(again)["outcome"] == "saved" and again.docnum == ""
+    assert [head["DOCNUM"] for head in sim.book["ARTRN"]] == ["IV6912999", "IV0000001"]
+
+
+def test_a_typed_number_is_not_taken_for_saved_while_express_is_still_saving():
+    """单号格早就是正式号：存盘正忙、工具栏读不到「保存」时，不能当成已存好。"""
+    sim = FakeExpress(RECIPE.data, inject={"slow_save": 4})
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock)
+    real = engine.toolbar_on
+    engine.toolbar_on = lambda: real() if not sim.save_delay else set()
+    rec = engine.run(_sale())
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
+    assert sim.book["ARTRN"][0]["NETAMT"] > 0
+
+
 def test_the_readback_reports_a_number_that_differs():
     rec, sim = _run(_sale())
     other = _sale(number="IV6912998")
