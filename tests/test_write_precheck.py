@@ -507,6 +507,21 @@ class Conditional(unittest.TestCase):
         self.assertEqual((errors, [row["kind"] for row in result["D1"]]), ([], ["location"]))
         self.assertEqual(c.held_back(card, answers), [])
 
+    def test_documents_waiting_for_different_items_share_a_question_that_is_always_asked(self):
+        # 12-22 审查：同一供应商两张票各等自己那一行的物料，并成一题只留一张的条件时，另一张漏问科目、还当成可以写
+        def ticket(name, line, waits=True):
+            item = {"kind": "item", "subject": f"purchase|1|{line}", "label": line, "value": "", "options": [{"code": "__new__"}, {"code": "__expense__"}]}
+            when = {"when": {"kind": "item", "subject": item["subject"], "value": "__expense__"}} if waits else {}
+            return doc(name, item, {"kind": "account", "subject": "purchase|1", "label": "S", "value": "", "options": [{"code": "51"}], **when})
+
+        account = lambda card: next(item for item in c.items_of(card) if item["kind"] == "account")
+        both = c.merge([ticket("A", "ice"), ticket("B", "cup")])
+        self.assertNotIn("when", account(both))
+        answers = [{"key": c.item_key("item", "purchase|1|ice"), "value": "__new__"}, {"key": c.item_key("item", "purchase|1|cup"), "value": "__expense__"}]
+        self.assertIn("B", c.held_back(both, answers))   # B 的科目没答：不当可以写
+        self.assertNotIn("when", account(c.merge([ticket("A", "ice"), ticket("B", "cup", waits=False)])))
+        self.assertIn("when", account(c.merge([ticket("A", "ice"), ticket("B", "ice")])))   # 等的是同一题：条件留着
+
     def test_a_malformed_condition_is_a_programming_error(self):
         with self.assertRaises(c.PrecheckError):
             c.normalize_item({**self.LOCATION, "when": {"kind": "nope", "subject": "x", "value": "y"}})

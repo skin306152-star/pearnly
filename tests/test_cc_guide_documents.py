@@ -17,6 +17,7 @@
     python3 tests/test_cc_guide_documents.py
 """
 import datetime
+import inspect
 import json
 import sys
 import types
@@ -435,6 +436,17 @@ class Walk(Base):
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["account"])
         found = self.answer_card(name, [{"key": found["card"]["questions"][0]["key"], "value": "51-01"}])
         self.assertEqual(found["stage"], documents.REVIEW)
+
+    def test_a_question_whose_turn_never_came_is_not_counted_as_asked(self):
+        # 12-22：物料题选了已有的非库存物料，科目题没出过；重判后仍要定科目，下一轮要照问（记成问过票就被留下）
+        account = {"key": "acc", "when": {"key": "it", "value": "__expense__"}}
+        reached = lambda *rows: not documents._not_reached(account, [{"key": key, "value": value} for key, value in rows])
+        self.assertFalse(reached(("it", "P-1")))
+        self.assertTrue(reached(("it", "__expense__")))
+        self.assertTrue(reached())                      # 物料题没答：照旧（票本来就留下）
+        self.assertFalse(documents._not_reached({"key": "x"}, [{"key": "it", "value": "P-1"}]))
+        source = inspect.getsource(documents.answer)
+        self.assertIn("if not _not_reached(q, rows)", source)
 
     def test_a_source_answer_on_the_card_brings_its_dependent_question_into_the_same_card_without_saving(self):
         # 车 2（12-18）：付款点了还没交，peek 按暂答判出科目题，同一张卡就地补；不记、不存、不推、版本不变，判定整笔回滚
