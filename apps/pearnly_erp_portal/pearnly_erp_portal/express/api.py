@@ -16,7 +16,7 @@ from pearnly_core.express_rules.push import choices as choice_rules, new_item_ne
 from pearnly_core.write_precheck import choice_pages
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting
+from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
 
@@ -266,6 +266,8 @@ def _view(doctype, row):
                 # 作废那一件排队中、此刻在等 Express 关闭（同下）
                 "waiting": waiting.of_job(row.ledger_void_state, row.ledger_void_job)}
     stuck = _pos_stuck(doctype, row, job)
+    writer = guard.has(CAPABILITIES[doctype][1])
+    pulled = withdrawing.shown(doctype, row, job)
     return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
             # 原因的四语说法（认不出的空，页面不露原文，`pending.known_label`，12-03 NLT）
             "reason_label": pending.known_label(row.ledger_reason),
@@ -280,10 +282,13 @@ def _view(doctype, row):
             # 迟到写成转人工（已写进 Express、单号在单据上）不给「再写一次」：再写就是第二张（主会话 11-28；`retry` 也拒）
             "can_retry": bool((job and job["status"] == "manual" and not blocked
                                and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY))
+                              or withdrawing.can_retry(row, job)  # 撤回了的：从头再写一次
                               or (stuck and not needed and (not job or job["status"] in ("manual", "cancelled"))))
             and row.ledger_reason != contracts.MOVED_DURING_WRITE and guard.has(CAPABILITIES[doctype][1]),
             # 收银日汇总 / 退货单停住（定不了、跨年、原单是手工处理的…）的出口：人标记「已在 Express 手工处理」（主会话 10-26）
             "can_mark_handled": bool(stuck) and guard.has(CAPABILITIES[doctype][1]),
+            # 还在等电脑的直写能撤回；写着时点了撤回、还没了结的显示「撤回中」（12-22，同 Cowork 录入页）
+            "can_withdraw": pulled["can_withdraw"] and writer, "withdrawing": pulled["withdrawing"],
             "vat_whole": bool(row.get("vat_whole_document")),
             # 排队中、此刻在等 Express 关闭（有人开着这本账套；读的时候算、不写单据的原因栏）：弹窗显示现成那句
             "waiting": waiting.of_job(row.ledger_state, row.ledger_job)}
@@ -476,6 +481,24 @@ def resolve_unknown(doctype, name, entered, docnum=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def withdraw(doctype, name):
+    """撤回还在等电脑写进 Express 的直写（不另确认，同 Cowork 录入页「撤回」）：没被领走的当场撤，单据停下、可【重试】；电脑正在写的
+    记「撤回中」，没写成就撤掉、写成了照实记单号。已写入、结果不明、归代录、账本是 MR.ERP 的拒。重复点回同一结果。"""
+    from pearnly_core.transaction import conflicts
+
+    row = _document(doctype, name, write=True)
+    if doc_ledger(row) == LEDGER_MRERP:
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
+    _require_enabled(row)
+    frappe.db.commit()  # 只读过：结束读视图，下面撞上领单的锁整笔重来
+    done = conflicts.retried(withdrawing.pull_back, doctype, name, contracts.WITHDRAWN, busy=True)
+    if done == withdrawing.SETTLED:
+        frappe.throw(_("Already has a result. Cannot withdraw."))
+    frappe.db.commit()
+    return _view(doctype, _document(doctype, name))
+
+
+@frappe.whitelist(methods=["POST"])
 def retry(doctype, name):
     """转人工的写账再写一次（人看过、处理好了）。电脑写失败会整笔回滚，所以按单据此刻的内容重新准备一件（重新取编码、
     重新核记住的选择，不对的停下来在这里选），不拿原来那份载荷再试；只有结果不明的（可能已经写进去了）原样再排、钉在原来
@@ -499,6 +522,11 @@ def retry(doctype, name):
         frappe.db.commit()
         return _view(doctype, _document(doctype, name))
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
+    if withdrawing.can_retry(row, job):
+        if withdrawing.release(doctype, name):
+            frappe.db.commit()
+            push.send(doctype, name)
+        return _view(doctype, _document(doctype, name))
     if doctype == push.POS_DAY and row.ledger_state in (contracts.HELD, contracts.FAILED) and \
             (not job or job["status"] == "cancelled"):
         # 收银日汇总 / 退货单停下了（没交进队列）：按此刻的内容重新准备一次

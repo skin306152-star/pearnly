@@ -713,6 +713,8 @@ def _send(doctype, name, operator, poll=False):
         return mrerp_push.send(doctype, name)  # 账本是 MR.ERP 的单（「再写一次」、对话直写）：走 MR.ERP 导入直写
     if not row or row.status != ready(doctype) or row.ledger_job or row.ledger_state not in contracts.OPEN_STATES:
         return {"status": "already_queued" if row and row.ledger_job else "not_ready"}
+    if not operator and row.ledger_reason == contracts.WITHDRAWN:
+        return {"status": "held", "reason": contracts.WITHDRAWN}  # 撤回了的：晚到的后台准备不接，点【重试】先放回排队（`withdraw.release`）
     if poll and not _polled(row):
         # 巡检用普通读列出这张时它还该交，拿到锁时已被别的路径改了（转成要人选、被人改原因…）：按锁内的现值放弃，不准备、不排件
         # （11-28 B ③b：按旧值决定要不要写）。人工「再写一次」、答题后的 `resume` 不带 ``poll``，照原路径

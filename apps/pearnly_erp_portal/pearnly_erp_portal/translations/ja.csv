@@ -113,6 +113,7 @@ All record only,すべて記帳のみ
 All the items have been already returned.,すべての商品は返品済みです
 Already collected. Current balance:,入金済みです。現在の残高：
 Already exists,すでに存在します
+Already has a result. Cannot withdraw.,結果が出ているため取り下げできません。
 Already received,このファイルは受け取り済みです
 Already recorded:,記録済み:
 Already recorded; skipped,登録済み・重複登録なし
@@ -2040,10 +2041,13 @@ Who can comment,コメントできる人
 Whole document taxed,会計データの設定どおり全体に課税
 With differences,差異あり
 Withdraw,取り下げ
+Withdraw these pushes?,これらの送信を取り下げますか？
 Withdraw this collection?,この入金を取り下げますか？
 Withdrawing a collection,入金を取り下げています
+Withdrawing pushes,送信を取り下げています
 Withdrawn,取り消し済み
 Withdrew a collection,入金を取り下げました
+Withdrew pushes,送信を取り下げました
 Withholding Tax,源泉税
 Withholding Tax Certificate,源泉徴収証明書
 Withholding Tax Rate,源泉徴収税率

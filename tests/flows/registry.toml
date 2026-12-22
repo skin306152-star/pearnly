@@ -3100,6 +3100,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.withdraw"
+title = "ERP 直写等电脑时撤回：弹窗撤回 → 已取消可重试；撤回后电脑上线领不到；撤回与领单同时到只成一边（12-22）"
+module = "scripts/flows/erp_express_withdraw.py"
+start = "/desk/pearnly-sales"
+user = "sales"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/withdraw.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+]
+
+[[flow]]
 id = "erp.writer-at-claim"
 title = "ERP 领单时判写账人（11-17 定稿）：两台电脑同时抢同一件只领到一次、记下替写人；切换前排的旧件不替也不挡新件；本人电脑在线时不替"
 module = "scripts/flows/erp_writer_at_claim.py"
