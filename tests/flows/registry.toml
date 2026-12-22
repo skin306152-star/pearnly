@@ -1359,6 +1359,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.departments.documents"
+title = "ERP 单据的部门：采购 / 销售 / 出库单头一栏、调拨没有、列表列与筛选、打印与导出、别家公司和停用的拒收（12-22）"
+module = "scripts/flows/erp_department_documents.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/document_department.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-fields.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-fields.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js",
+]
+
+[[flow]]
 id = "erp.warehouses.rules"
 title = "ERP 仓库：有货不能停用、空仓停用启用、仓位清单只管盘点记实际仓位、入库只按仓（多仓 P0；11-19 取消仓位）"
 module = "scripts/flows/erp_warehouse_rules.py"
