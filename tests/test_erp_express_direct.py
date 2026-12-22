@@ -3236,6 +3236,52 @@ class UnmappedWarehouse(PushModule):
         self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_reason"]), ("held", E.WAREHOUSE_UNMAPPED))
 
 
+class OperatorStop(PushModule):
+    """12-22 真机（testerp RR0000657）：等电脑时点停止，电脑一上线照样录进账套。停止当场撤掉没被领走的写账件，每分钟那一轮也不再交。"""
+
+    def stop(self, doc, job=None):
+        from pearnly_erp_portal.express import operator
+        docs = fake.STATE.db.table(self.push.PURCHASE)
+        docs["PI-1"] = {"name": "PI-1", "status": self.push.ready(self.push.PURCHASE), "owner": "a@x", "ledger_reason": "", **doc}
+        rows = {"J1": dict(job or {})}
+        real, asked = frappe.db.get_value, []
+
+        def get_value(doctype, name, *args, **kw):
+            if doctype == operator.jobs.JOB:
+                return types.SimpleNamespace(**rows[name])
+            return real(doctype, name, *args, **kw)
+
+        def cancel(name, reason="cancelled"):
+            asked.append(name)
+            if rows[name]["status"] == "queued":
+                rows[name]["status"] = "cancelled"
+            return dict(rows[name])
+
+        with mock.patch.object(frappe.db, "get_value", get_value), \
+                mock.patch.object(operator.jobs, "request_cancel", cancel), \
+                mock.patch.object(operator, "_target", lambda company, doc_id: (self.push.PURCHASE, "PI-1")):
+            return operator.withdraw("CO-1", ["P:PI-1"])["P:PI-1"], docs["PI-1"], asked
+
+    def test_a_job_no_computer_has_taken_is_withdrawn_and_nothing_sends_it_again(self):
+        key = self.push.OPERATOR_KEY + "b1:PI-1"
+        out, doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, {"status": "queued", "request_key": key})
+        self.assertEqual((out, asked), ("withdrawn", ["J1"]))
+        self.assertEqual((doc["ledger_state"], doc["ledger_job"], doc["ledger_reason"]), ("held", None, "[OPERATOR_STOPPED]"))
+        self.assertNotIn(doc["ledger_reason"], E.POLL_REASONS)
+
+    def test_a_document_still_waiting_for_a_computer_is_not_left_for_the_minute_poll_to_write_directly(self):
+        out, doc, _asked = self.stop({"ledger_state": "held", "ledger_job": None, "ledger_reason": E.NO_WRITER})
+        self.assertEqual((out, doc["ledger_reason"]), ("withdrawn", "[OPERATOR_STOPPED]"))
+
+    def test_what_the_computer_is_writing_or_has_finished_is_left_to_it(self):
+        key = self.push.OPERATOR_KEY + "b1:PI-1"
+        out, doc, asked = self.stop({"ledger_state": "queued", "ledger_job": "J1"}, {"status": "leased", "request_key": key})
+        self.assertEqual((out, asked, doc["ledger_state"]), ("writing", ["J1"], "queued"))
+        for job in ({"status": "manual", "request_key": key}, {"status": "queued", "request_key": "erp:purchase:PI-1"}):
+            out, doc, asked = self.stop({"ledger_state": "held", "ledger_job": "J1", "ledger_reason": "lost"}, job)
+            self.assertEqual((out, asked, doc["ledger_reason"]), ("settled", [], "lost"))
+
+
 class OperatorExclusion(PushModule):
     """主会话 10-27：交给代录、还没录成的单（最近一件写账请求号带 ``erp:operator:``、不是 success / cancelled）直写不接，「再写一次」
     也不改成直写；代录再录时先撤掉停在转人工的那一件、单据回到排队，再按代录交。"""

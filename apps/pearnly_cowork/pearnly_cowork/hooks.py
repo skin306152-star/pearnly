@@ -714,6 +714,8 @@ pearnly_express_operator = {
     # 账本不能代录的公司（MR.ERP）：不建代录任务、不出业务入口、不收文件、不交单（12-22）
     "unavailable": "pearnly_cowork.assistant.operator_source.unavailable",
     "status": "pearnly_cowork.assistant.operator_source.status",
+    # 点停止：还没被电脑领走的推送当场撤回（12-22）
+    "withdraw": "pearnly_cowork.assistant.operator_source.withdraw",
     "resolve": "pearnly_cowork.assistant.operator_source.resolve",
     "pending": "pearnly_cowork.assistant.operator_source.pending_documents",
     # 没录成的原因给模型的那句话（express_operator_status，测试机1 11-12：模型把原因码原样说给用户）
