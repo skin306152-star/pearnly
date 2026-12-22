@@ -1303,3 +1303,4 @@ The {0} account {1} cannot be posted in Express. Change it to a postable account
 undue input VAT	未到期进项税	ภาษีซื้อ-ยังไม่ถึงกำหนด	期日未到来の仮払付加価値税	express.account.use.deferred_input_vat
 undue output VAT	未到期销项税	ภาษีขาย-รอเรียกเก็บ	期日未到来の仮受付加価値税	express.account.use.deferred_output_vat
 receivable	应收	ลูกหนี้	売掛金	express.account.use.receivable
+Address of {0} exceeds the Express fields. Not entered: {1}	{0} 的地址超出 Express 栏位长度，未写入：{1}	ที่อยู่ของ {0} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {1}	{0} の住所が Express の欄に収まりません。未入力：{1}	push.address_cut
