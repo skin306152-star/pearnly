@@ -22,7 +22,7 @@ import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
 import { CardFrame, CardLine } from "./card-frame";
-import { distinctLabels, isMarkerOption, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState } from "./ask-shared";
+import { conditionOf, distinctLabels, isMarkerOption, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState, type AskWhen } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
@@ -55,7 +55,7 @@ export type GuideQuestion = {
   /** 源题（产品标 drives）：答了它别的题要按这个答重判，卡上当场补出依赖题（车 2） */
   drives?: boolean;
   /** 另一题答成这个值才问（费用科目等物料题答「记费用」，12-22）；服务端把它排在那题后面 */
-  when?: { key: string; value: string };
+  when?: AskWhen;
 };
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
 /** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
@@ -234,13 +234,9 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(long ? { choices: (question.options ?? []).flatMap((option, i) => isMarkerOption(option.code) ? [] : [{ code: option.code, name: texts[i]! }]) } : {}),
     };
   });
-  // 带条件的题：它等的那题排在前面、选项里有那个值才挂 show_if，否则照常问（同 ask-shared.withConditions）
-  return drawn.map((q, i) => {
-    const when = card.questions[i]!.when;
-    const at = when ? card.questions.findIndex((other) => other.key === when.key) : -1;
-    const label = when && at >= 0 && at < i ? drawn[at]!.options.find((option) => option.value === when.value)?.label : undefined;
-    return label ? { ...q, showIf: { question: at + 1, labels: [label] } } : q;
-  });
+  // 带条件的题：它等的题排在前面、选项里有那个值才挂条件，否则照常问（同 ask-shared.withConditions）
+  return drawn.map((q, i) => ({ ...q, ...conditionOf(card.questions[i]!.when, i, (key) => card.questions.findIndex((other) => other.key === key),
+    (at, value) => drawn[at]!.options.find((option) => option.value === value)?.label) }));
 }
 
 /** 提问卡交回的答（按题序）→ 服务端要的 [{key, value}]：跳过的不交；选项按编码；允许自己填的题「其他」交填的字。 */

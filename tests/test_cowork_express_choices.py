@@ -346,6 +346,25 @@ class ExpenseAccountAfterItem(unittest.TestCase):
         waits = {row["label"]: "when" in row for row in result["needed"] if row["kind"] == "account"}
         self.assertEqual(waits, {"ของใหม่": False, "ของใหม่ 2": True})
 
+    def test_the_account_for_the_whole_document_waits_for_every_item(self):
+        # 用户 12-22：费用科目题都等物料题答完。简易税票科目按整家对方问：几行都还没定时等全部，答完有一行记费用才问
+        two = [*self.ONE, {"name": "ของใหม่ 2", "qty": "1", "price": "5", "subtotal": "5"}]
+        first, second = (C.item_subject(*self.PARTY, row["name"]) for row in two)
+        ask = lambda **item: self.resolve(two, {"item": {{"a": first, "b": second}[key]: value for key, value in item.items()}}, fields={})["needed"]
+        needed = ask()
+        self.assertEqual([row["kind"] for row in needed], ["item", "item", "account"])
+        self.assertEqual(needed[2]["when"], {"kind": "item", "subjects": [first, second], "value": C.EXPENSE})
+        self.assertTrue(C.conditional(needed[2], needed))
+        self.assertFalse(C.conditional(needed[2], [needed[2]]))
+        # 一行已定记费用：科目一定要问，但仍等另一行的物料答完（答什么都问）
+        needed = ask(a=C.EXPENSE)
+        self.assertEqual(needed[-1]["when"], {"kind": "item", "subjects": [second]})
+        # 一行已定库存、另一行没定：还不知道有没有费用行，只问物料；答「记费用」后重判再问（下一条断言）
+        self.assertEqual([row["kind"] for row in ask(a=C.NEW)], ["item"])
+        # 都答完：有一行记费用就问、不再带条件；都是库存不问
+        self.assertEqual([("when" in row, row["kind"]) for row in ask(a=C.NEW, b=C.EXPENSE)], [(False, "account")])
+        self.assertEqual(ask(a=C.NEW, b=C.NEW), [])
+
     def test_the_supplier_account_answered_once_is_still_remembered(self):
         # 「问一次记住」的供应商费用科目照旧：记过的只作这一行的预选（12-14 逐行按物料定科目）；公司规则定了的直接用、不问
         accounts = [row["code"] for row in CONFIG["reported_accounts"]]

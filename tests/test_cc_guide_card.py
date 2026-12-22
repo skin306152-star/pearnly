@@ -98,6 +98,17 @@ import { co, guide, op } from "@/i18n";
     return resultFrom(waitQ, [{ labels: [waitQ[0]!.options[at]!.label], other: null, picks: [at] }, { labels: [waitQ[1]!.options[0]!.label], other: null, picks: [0] }]); };
   assert.deepEqual(guideAnswersOf(waitCard, pickItem("__new__")).map((a) => a.key), ["k-item"]);
   assert.deepEqual(guideAnswersOf(waitCard, pickItem("__expense__")).map((a) => a.key), ["k-item", "k-acc"]);
+  // 整单一题的科目等全部物料题（用户 12-22）：都答完、有一题记费用才出
+  const wholeCard = { questions: [waitCard.questions[0], { ...waitCard.questions[0], key: "k-item2" },
+    { ...waitCard.questions[1], when: { keys: ["k-item", "k-item2"], value: "__expense__" } }], decided: [] } as any;
+  const wholeQ = askQuestionsOf(wholeCard);
+  assert.deepEqual(wholeQ[2]!.waits!.questions, [1, 2]);
+  const pickBoth = (...values: string[]) => resultFrom(wholeQ, [...values.map((value) => { const at = wholeQ[0]!.options.findIndex((o) => o.value === value);
+    return at < 0 ? { labels: [], other: null } : { labels: [wholeQ[0]!.options[at]!.label], other: null, picks: [at] }; }), { labels: [wholeQ[2]!.options[0]!.label], other: null, picks: [0] }]);
+  const has = (...values: string[]) => guideAnswersOf(wholeCard, pickBoth(...values)).some((a) => a.key === "k-acc");
+  assert.deepEqual([has("__expense__", ""), has("__new__", "__expense__"), has("__new__", "__new__")], [false, true, false]);
+  const anyQ = askQuestionsOf({ ...wholeCard, questions: [wholeCard.questions[0], wholeCard.questions[1], { ...wholeCard.questions[2], when: { keys: ["k-item", "k-item2"] } }] } as any);
+  assert.deepEqual(anyQ[2]!.waits, { questions: [1, 2] });
   // 新建 / 只记账这类固定动作在大列表里也一直列出，勾选框照旧在「新建」上
   const itemsCard = { questions: [{ key: "k-item", kind: "item", title: "ITEM", options: [...locs.slice(0, 20), { code: "__new__" }, { code: "@record" }] }], decided: [] } as any;
   const [iq] = askQuestionsOf(itemsCard);

@@ -507,8 +507,9 @@ class Conditional(unittest.TestCase):
         self.assertEqual((errors, [row["kind"] for row in result["D1"]]), ([], ["location"]))
         self.assertEqual(c.held_back(card, answers), [])
 
-    def test_documents_waiting_for_different_items_share_a_question_that_is_always_asked(self):
-        # 12-22 审查：同一供应商两张票各等自己那一行的物料，并成一题只留一张的条件时，另一张漏问科目、还当成可以写
+    def test_documents_waiting_for_different_items_share_a_question_that_waits_for_all_of_them(self):
+        # 12-22 审查：同一供应商两张票各等自己那一行的物料，并成一题只留一张的条件时，另一张漏问科目、还当成可以写。
+        # 用户 12-22：费用科目题都等物料题答完——等的取并集，都答完、有一张记费用就问；有一张不用等的直接问
         def ticket(name, line, waits=True):
             item = {"kind": "item", "subject": f"purchase|1|{line}", "label": line, "value": "", "options": [{"code": "__new__"}, {"code": "__expense__"}]}
             when = {"when": {"kind": "item", "subject": item["subject"], "value": "__expense__"}} if waits else {}
@@ -516,8 +517,14 @@ class Conditional(unittest.TestCase):
 
         account = lambda card: next(item for item in c.items_of(card) if item["kind"] == "account")
         both = c.merge([ticket("A", "ice"), ticket("B", "cup")])
-        self.assertNotIn("when", account(both))
-        answers = [{"key": c.item_key("item", "purchase|1|ice"), "value": "__new__"}, {"key": c.item_key("item", "purchase|1|cup"), "value": "__expense__"}]
+        ice, cup = c.item_key("item", "purchase|1|ice"), c.item_key("item", "purchase|1|cup")
+        self.assertEqual(account(both)["when"], {"keys": [ice, cup], "value": "__expense__"})
+        by_key = {item["key"]: item for item in c.items_of(both)}
+        asked = lambda **given: c.applies(account(both), by_key, [{"key": {"ice": ice, "cup": cup}[key], "value": value} for key, value in given.items()])
+        self.assertFalse(asked(ice="__expense__"))                       # 还有一题没答
+        self.assertTrue(asked(ice="__new__", cup="__expense__"))
+        self.assertFalse(asked(ice="__new__", cup="__new__"))
+        answers = [{"key": ice, "value": "__new__"}, {"key": cup, "value": "__expense__"}]
         self.assertIn("B", c.held_back(both, answers))   # B 的科目没答：不当可以写
         self.assertNotIn("when", account(c.merge([ticket("A", "ice"), ticket("B", "cup", waits=False)])))
         self.assertIn("when", account(c.merge([ticket("A", "ice"), ticket("B", "ice")])))   # 等的是同一题：条件留着
@@ -525,6 +532,14 @@ class Conditional(unittest.TestCase):
     def test_a_malformed_condition_is_a_programming_error(self):
         with self.assertRaises(c.PrecheckError):
             c.normalize_item({**self.LOCATION, "when": {"kind": "nope", "subject": "x", "value": "y"}})
+        for subjects in ([], "x", [""], [1]):
+            with self.assertRaises(c.PrecheckError):
+                c.normalize_item({**self.LOCATION, "when": {"kind": "item", "subjects": subjects}})
+
+    def test_a_condition_without_a_value_holds_once_everything_it_waits_for_is_answered(self):
+        when = c.normalize_item({**self.LOCATION, "when": {"kind": "item", "subjects": ["a", "b", "a"]}})["when"]
+        self.assertEqual(when, {"keys": [c.item_key("item", "a"), c.item_key("item", "b")]})
+        self.assertEqual([c.when_holds(when, values) for values in (["", ""], ["x", ""], ["x", "y"])], [False, False, True])
 
 
 
