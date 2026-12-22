@@ -26,6 +26,7 @@ READ_BACK = {"ledger": "general_ledger", "sales_vat": "sales_vat"}
 TITLES = {"bank": "cowork.nav.reconBank", "income": "cowork.nav.reconIncome", "vat": "cowork.nav.reconVat"}
 BANK_HINT = "cowork.recon.bank.leftHint"
 EXPORT_TTL = 7 * 86400
+FAILED_TTL = 300  # 没做成（含做好了过期没取）的只记几分钟：过后再看这张卡就重新出一份，不会一直没有文件；也不让每次取卡都重排
 
 
 @contextlib.contextmanager
@@ -274,7 +275,7 @@ def _export(ctx, kind, task) -> dict:
             kept = export_files.deliver(count=SERVICES[kind] + "export_size", build=SERVICES[kind] + "export",
                                         args={"task_id": task, "lang": frappe.local.lang or "th"}, filename=f"recon-{kind}-{task}.xlsx",
                                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        frappe.cache.set_value(key, kept, expires_in_sec=EXPORT_TTL)
+        frappe.cache.set_value(key, kept, expires_in_sec=EXPORT_TTL if kept.get("files") or kept.get("wait") else FAILED_TTL)
         frappe.db.commit()  # 取卡是 GET：排进后台的任务当场落库，才排得出去
         if kept.get("wait"):
             return {"status": "queued", "wait": True}
