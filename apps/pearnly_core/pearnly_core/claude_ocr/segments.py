@@ -319,7 +319,8 @@ def _spend(result, outcome, page):
     result["stages"] += [dict(stage, pages=[page, page], reread=True) for stage in outcome.get("stages") or []]
     result["usd"] = round((result.get("usd") or 0) + (outcome.get("usd") or 0), 6)
     result["seconds"] = round((result.get("seconds") or 0) + (outcome.get("seconds") or 0), 2)
-    return (outcome.get("read") or {}).get("documents") or []
+    read = outcome.get("read") or {}
+    return (read.get("documents") or []) if read.get("entry") == "enter" else []  # 单独读判为不录：里面列的不拿来补票、替换
 
 
 def _numbers(docs, page):

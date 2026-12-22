@@ -518,6 +518,14 @@ class Recount(unittest.TestCase):
                                                                     for i, d in enumerate(docs)])
         self.assertEqual([n for p, n in self.numbers(segments.read_all(6, read)) if p == 2], ["1", "2"])  # 原来的票对不回去
 
+    def test_a_page_read_alone_as_not_to_be_entered_adds_nothing(self):
+        read, _calls = self.read({"TX9A-2611-0023"})
+
+        def alone_rejected(first, last, **kw):
+            got = read(first, last, **kw)
+            return dict(got, read=dict(got["read"], entry="not_invoice")) if first == last else got
+        self.assertEqual([n for p, n in self.numbers(segments.read_all(6, alone_rejected)) if p == 2], ["1", "2"])
+
     def test_one_invoice_a_page_never_triggers(self):
         read, calls = self.read(set())
         self.FILE = {page: 1 for page in range(1, 7)}
