@@ -325,16 +325,124 @@ class Steps(Base):
         record = T.S.table("ERP Collection")[self.payload()["name"]]
         self.assertEqual((record["status"], str(record["cash"])), (C.DRAFT, "50.00"))
 
-    def test_an_exact_code_with_two_invoices_or_a_partial_match_still_shows_the_invoice_card(self):
+    def test_one_open_invoice_skips_the_invoice_card_however_the_customer_was_chosen(self):
+        """用户 12-22 真机：按名称搜到再点客户，仍出只有一张的选发票卡。客户怎么定下来的都一样：直接问收款方式，写明是哪位、哪一张。"""
+        ways = {
+            "part of the name": lambda: self.type("ลุงชัย"),
+            "invoice number": lambda: self.type("iv3"),
+            "button on the opening list": lambda: self.pick("ร้านลุงชัย"),
+            "number on the opening list": lambda: self.type("2"),
+            "button on the search result": lambda: (self.type("ร้าน"), self.pick("ร้านลุงชัย")),
+            "number on the search result": lambda: (self.type("ร้าน"), self.type("2")),
+            "invoice number typed on another customer's card": lambda: (self.type(C1), self.type("IV3")),
+        }
+        for way, choose in ways.items():
+            with self.subTest(way):
+                self.tap("a=col&s=start")
+                choose()
+                self.assertEqual((self.step(), self.payload()["customer"], self.payload()["picked"]), ("method", "2100900", ["IV3"]))
+                self.assertFalse(self.flex_buttons())
+                self.assertEqual(self.last_text().split("\n")[:3],
+                                 ["ร้านลุงชัย · IV3", "1 selected · total 50.00", "Choose the collection method"])
+                self.pick("Cash")
+                self.type("50")
+                self.assertEqual(self.step(), "card")  # 照旧要点【保存】才写
+                self.assertIn("IV3", json.dumps(self.last(), ensure_ascii=False))
+                self.tap("a=col&s=cancel")
+
+    def test_a_name_matching_one_customer_with_several_invoices_goes_to_the_invoice_card(self):
         self.tap("a=col&s=start")
-        self.type(C1)  # 编号打全，但有两张：照旧出选发票卡
-        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", []))
+        self.type("ป้าแดง")  # 只对上一位：不列「找到 1 个」
+        self.assertEqual((self.step(), self.payload()["customer"], self.payload()["picked"]), ("invoices", C1, []))
         self.assertEqual([item["label"] for item in self.flex_buttons()], ["Select", "Select", "Next step"])
-        self.tap("a=col&s=cancel")
+
+    def test_an_invoice_number_ticks_that_invoice_when_the_customer_has_several(self):
+        """点名了哪张就先勾上哪张，不替他进下一步（可能还要一起收别的）。"""
         self.tap("a=col&s=start")
-        self.type("IV3")  # 按发票号找到、只有一张：不是打全的客户编号，照旧出卡
-        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", []))
-        self.assertEqual([item["label"] for item in self.flex_buttons()], ["Select", "Next step"])
+        self.type("iv2")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["IV2"]))
+        self.assertEqual([item["label"] for item in self.flex_buttons()], ["Select", "Selected", "Next step"])
+        self.tap("a=col&s=start")
+        self.type("IV1 IV3")  # 两位客户：先选客户，点名的那张照样勾上
+        self.assertEqual(self.step(), "customer")
+        self.pick("ร้านป้าแดง")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["IV1"]))
+        self.tap("a=col&s=start")
+        self.type("nothing like it")
+        self.type(C1)  # 后来改打编号：不带上次的
+        self.assertEqual(self.payload()["picked"], [])
+
+    def test_a_part_of_a_number_ticks_only_when_one_invoice_has_it(self):
+        self.assertEqual(flow._named("0042", ["IV0000042"]), ["IV0000042"])
+        self.assertEqual(flow._named("0042", ["IV0000042", "IV0000142X0042"]), [])
+        self.assertEqual(flow._named("c1 iv1 IV2", ["IV1", "IV2"]), ["IV1", "IV2"])
+
+    def test_the_only_invoice_left_is_not_swapped_in_for_the_one_that_was_named(self):
+        """点名的那张已不在（刚收清）、只剩另一张：不替人换成没说过的那张，出卡让他看。"""
+        real = service.open_invoices
+        left = lambda *args, **kw: {**(found := real(*args, **kw)),  # noqa: E731
+                                    "items": [row for row in found["items"] if row["docnum"] != "IV1"]}
+        with mock.patch.object(service, "open_invoices", side_effect=left):
+            self.tap("a=col&s=start")
+            self.type("IV1")
+        self.assertEqual((self.step(), self.payload()["order"], self.payload()["picked"]), ("invoices", ["IV2"], []))
+
+    def test_no_open_invoices_names_the_customer(self):
+        T.S.table("ERP Customer")["X1"] = {"name": "X1", "express_company": "CO-1", "express_code": "99001",
+                                          "customer_name": "shop one", "is_active": 1}
+        self.tap("a=col&s=start")
+        with mock.patch.object(T.snapshot, "request", return_value="ready"):
+            self.type("shop")
+        self.assertEqual(self.last_text().split("\n")[:2], ["shop one", "No open invoices"])
+
+    def test_one_open_invoice_read_while_waiting_goes_on_to_the_method_question(self):
+        """选客户时电脑还在读、读好了只有一张：等到的那条回复直接是收款方式；收款方式也还在读，就出卡、那张已勾好。"""
+        real = service.open_invoices
+        reading = lambda *args, **kw: {**real(*args, **kw), "items": [], "refresh": "reading"}  # noqa: E731
+        for methods_reading in (False, True):
+            with self.subTest(methods_reading=methods_reading):
+                self.tap("a=col&s=start")
+                with mock.patch.object(service, "open_invoices", side_effect=reading):
+                    self.type("ลุงชัย", event="evt-w")
+                self.assertEqual(self.step(), "customer")
+                with contextlib.ExitStack() as stack:
+                    if methods_reading:
+                        stack.enter_context(mock.patch.object(
+                            service, "_catalog", side_effect=C.CollectionError("express.masters_reading")))
+                    line_receipt.resume("erp:col-read:U1")
+                self.assertEqual(LINE.replies[-1][0], "r-evt-w")
+                self.assertEqual(self.payload()["picked"], ["IV3"])
+                if methods_reading:
+                    self.assertEqual((self.step(), [item["label"] for item in self.flex_buttons()]),
+                                     ("invoices", ["Selected", "Next step"]))
+                    self.tap("a=col&s=invoices&v=done")
+                self.assertEqual(self.step(), "method")
+                self.assertIn("ร้านลุงชัย · IV3", self.last_text())
+
+    def test_a_single_collection_method_is_not_asked(self):
+        """同类：只有一种收款方式能选时不问，直接问金额，问句里写着是哪一种。"""
+        only_cash = {"cash": True, "transfers": [], "discount": None}
+        with mock.patch.object(service, "methods", return_value=only_cash):
+            self.tap("a=col&s=start")
+            self.type("ลุงชัย")
+        self.assertEqual((self.step(), self.payload()["pending"]), ("amount", "@cash"))
+        self.assertEqual(self.last_text().split("\n"),
+                         ["ร้านลุงชัย · IV3", "1 selected · total 50.00", "Enter the amount for Cash"])
+
+    def test_a_draft_refused_with_one_of_the_picked_invoices_left_says_why_and_goes_on(self):
+        """建草稿时别人刚收走一张、剩下勾过的一张：说原因，接着问那张的收款方式。"""
+        self.to_invoices(("IV1", "IV2"))
+        self.pick("Cash")
+        real = service.open_invoices
+        left = lambda *args, **kw: {**(found := real(*args, **kw)),  # noqa: E731
+                                    "items": [row for row in found["items"] if row["docnum"] != "IV1"]}
+        with mock.patch.object(service, "open_invoices", side_effect=left), \
+                mock.patch.object(service, "create_draft", side_effect=C.CollectionError(C.OVER_COLLECTED, {"available": {"IV1": "0.00"}})):
+            self.type("1500")
+        self.assertEqual((self.step(), self.payload()["picked"]), ("method", ["IV2"]))
+        self.assertEqual([message["type"] for message in self.last()], ["text", "text"])
+        self.assertIn("IV2", self.last()[1]["text"])
+        self.assertIn("1 selected · total 500.00", self.last()[1]["text"])
 
     def test_a_typed_number_picks_that_numbered_choice(self):
         """12-03 线上真机：列着序号时打数字被当关键字搜。打序号＝点第几个按钮（找到的客户、收款方式），超出列表的照旧当关键字。"""
@@ -472,9 +580,11 @@ class Steps(Base):
         self.type("no such thing")
         self.assertEqual((self.last()[0]["text"], self.last()[1]["type"]), ("No match for “no such thing”", "flex"))
         self.assertEqual(self.payload()["picked"], ["IV2"])
-        self.type("IV3")                                  # 别的客户的发票号：换到那位客户，出他的发票
+        self.type("IV3")                                  # 别的客户的发票号：换到那位客户，只有这一张就直接问收款方式（12-22）
         self.assertEqual((self.step(), self.payload()["customer"], self.payload()["order"], self.payload()["picked"]),
-                         ("invoices", "2100900", ["IV3"], []))
+                         ("method", "2100900", ["IV3"], ["IV3"]))
+        self.tap("a=col&s=start")
+        self.type(C1)
         self.type("ร้าน")                                 # 对上好几位：回到选客户、列出来点
         self.assertEqual((self.step(), [item["label"] for item in self.buttons()][:2]), ("customer", ["1. ร้านป้าแดง", "2. ร้านลุงชัย"]))
         self.type("1")
@@ -1738,6 +1848,19 @@ class Offsets(Base):
         self.to_invoices(("IV2", "AI1"))
         self.assertEqual(self.step(), "card")
         self.assertEqual(self.rows(), {"IV2": ("500.00", "3"), "AI1": ("500.00", "0")})
+
+    def test_one_invoice_with_an_offset_still_shows_the_card(self):
+        """一张发票加抵减单：抵不抵要人定，照旧出卡；打抵减单号点名的先勾上。"""
+        real = service.open_invoices
+        left = lambda *args, **kw: {**(found := real(*args, **kw)),  # noqa: E731
+                                    "items": [row for row in found["items"] if row["docnum"] in ("IV2", "SR1")]}
+        with mock.patch.object(service, "open_invoices", side_effect=left):
+            self.tap("a=col&s=start")
+            self.type(C1)
+            self.assertEqual((self.step(), self.payload()["order"], self.payload()["picked"]), ("invoices", ["IV2", "SR1"], []))
+            self.tap("a=col&s=start")
+            self.type("SR1")
+            self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["SR1"]))
 
     def test_only_offsets_stay_on_the_invoice_step(self):
         self.to_invoices(("SR1",))

@@ -167,3 +167,19 @@ test('读取中先列出的快照行：再取到时已勾、已填的按单号�
   const rows = dialog().fields_dict.invoices.df.data;
   assert.deepEqual(rows.map(row => [row.docnum, row.amount, !!row.__checked]), [['IV0000051', 60, true], ['IV0000052', 0, false]]);
 });
+
+test('读完只有一张未收的发票：先勾上、填未收余额；读取中、多张、抵减单不替人勾', async () => {
+  const rows = async answers => {
+    const {p, dialog} = boot(answers);
+    await p.collection_new();
+    await settle();
+    dialog().set_value('customer', 'C1');
+    await settle();
+    return dialog().fields_dict.invoices.df.data.map(row => [row.docnum, row.amount, !!row.__checked]);
+  };
+  assert.deepEqual(await rows([{items: [ROW], refresh: 'ready'}]), [['IV0000051', 160.5, true]]);
+  assert.deepEqual(await rows([{items: [ROW], refresh: 'reading'}, {items: [ROW], refresh: 'ready'}]), [['IV0000051', 160.5, true]]);
+  assert.deepEqual(await rows([{items: [ROW], refresh: 'reading'}, {items: [ROW, {...ROW, docnum: 'IV0000052'}], refresh: 'ready'}]),
+    [['IV0000051', 0, false], ['IV0000052', 0, false]]);
+  assert.deepEqual(await rows([{items: [{...ROW, offset: true}], refresh: 'ready'}]), [['IV0000051', 0, false]]);
+});

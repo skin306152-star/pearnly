@@ -161,7 +161,8 @@ def cancel(line_user_id, reply_token):
     _text(reply_token, _("Cancelled"))
 
 
-def answer(line_user_id, data, reply_token):
+def answer(line_user_id, data, reply_token, note=""):
+    """按钮点回来的一步。``note``：打字只对上一项、直接选上的那项名称，写在下一问的第一行（没有按钮字可看）。"""
     from pearnly_cowork.connections import batch_fields
 
     params = {key: values[0] for key, values in parse_qs(data or "").items()}
@@ -195,7 +196,7 @@ def answer(line_user_id, data, reply_token):
         payload.pop("department_view", None)
     else:
         payload[step] = value
-    _next(line_user_id, payload, reply_token)
+    _next(line_user_id, payload, reply_token, note=note)
 
 
 def _pending(payload):
@@ -216,8 +217,10 @@ def _pending(payload):
     return "upload"
 
 
-def _next(line_user_id, payload, reply_token):
+def _next(line_user_id, payload, reply_token, note=""):
     from pearnly_cowork.connections import batch_fields
+
+    picked = note
 
     while True:
         step = _pending(payload)
@@ -233,7 +236,7 @@ def _next(line_user_id, payload, reply_token):
             if _department_settled(payload):  # loop-query: 部门这一步在循环里只判一次（定下就进下一步，不再回到这里）
                 continue  # 不出这一格（没有主档）或这份账套跳过（基本不填）：已按规则定下
             if _department_search_only(payload):
-                return _ask_department_search(line_user_id, payload, reply_token)  # loop-query: 问了就返回，不再循环
+                return _ask_department_search(line_user_id, payload, reply_token, note=picked)  # loop-query: 问了就返回，不再循环
             options, note = _department_options(payload), ""
         else:
             options, note = _options(step, payload), ""
@@ -249,7 +252,7 @@ def _next(line_user_id, payload, reply_token):
     _save(line_user_id, payload)
     items = [_button(label, urlencode({"a": "cowork", "s": step, "v": index}))
              for index, (_key, label) in enumerate(options[:MAX_CHOICES])]
-    question = _QUESTIONS[step]()
+    question = (picked + "\n" if picked else "") + _QUESTIONS[step]()
     _ask(reply_token, question + ("\n" + note if note else ""), items)
 
 
@@ -401,6 +404,9 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in found]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
     _save(line_user_id, payload)
+    if total == 1:  # 只对上一个：直接选上（用户 12-22：结果唯一不再让人点）
+        answer(line_user_id, urlencode({"s": batch_fields.KIND, "v": 0}), reply_token, note=labels[0])
+        return True
     # 抬头写「找到 N 个部门」（12-17 真机：共用账套那条写成「个账套」，用户同意改）
     text = pick.results(_("Found {0} departments. Tap the number to choose:").format(total), labels, more,
                         _("Too many matches; type a few more letters to narrow it down"))
@@ -505,6 +511,9 @@ def search(line_user_id, text, reply_token) -> bool:
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     _offer(line_user_id, payload, [row["value"] for row in found], [row["label"] for row in found])
+    if total == 1:  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
+        answer(line_user_id, urlencode({"s": "account", "v": 0}), reply_token, note=found[0]["label"])
+        return True
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数
                         [row["label"] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
     items = [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index}))

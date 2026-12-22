@@ -168,6 +168,15 @@ class LineFlowTest(unittest.TestCase):
         self.assertEqual(self.last()["text"].splitlines()[1:3],
                          ["Choose the account set", "Type the company name, tax ID or account set to find it"])
 
+    def test_a_word_matching_one_account_set_takes_it_and_names_it_on_the_next_question(self):
+        """用户 12-22：结果唯一不再列只有一项的单子让人点；选上的是哪份写在下一问的第一行。"""
+        self.books = self.many_books()
+        flow.start("U1", "tok")
+        self.tap("MR.ERP")
+        self.assertTrue(self.search("2507"))
+        self.assertEqual(self.last()["text"].splitlines()[:2], ["A · Alpha · 2507", "Purchase or sales?"])
+        self.assertEqual(flow.choices("U1")["account_set_key"], "7:1")
+
     def test_a_single_account_set_is_taken_without_asking(self):
         self.books = MRERP_BOOKS[:1]
         flow.start("U1", "tok")
@@ -253,11 +262,12 @@ class LineFlowTest(unittest.TestCase):
             self._express_to_direction()
             self.assertIn("Type the department name or code to find it", self.last()["text"])
             self.assertEqual(self.labels(), ["cowork.department.none"[:20], "Cancel"])
-            self.search("D12")
-            self.assertIn("1. D12 แผนก12", self.last()["text"])
+            self.search("D1")
+            self.assertIn("3. D12 แผนก12", self.last()["text"])
             # 抬头是「找到 N 个部门」，不是账套搜索那一条（12-17 真机：写成「找到 9 个账套」）
-            self.assertEqual(self.last()["text"].splitlines()[0], "Found 1 departments. Tap the number to choose:")
-            self.search("1")
+            self.assertEqual(self.last()["text"].splitlines()[0], "Found 3 departments. Tap the number to choose:")
+            self.search("D12")  # 只对上一个：直接选上（12-22），汇总里写着是哪个
+            self.assertIn("D12 แผนก12", self.last()["text"])
             payload = flow.choices("U1")
         self.assertEqual(payload["department"], "D12")
         self.assertTrue(flow.ready(payload))

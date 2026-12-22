@@ -211,8 +211,11 @@
 		};
 		const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 		// 再取到的发票换进表格：已勾的行、已填的「本次收」按单号留着（读取中先列出的快照行，人可能已经在填）
-		const show_invoices = (rows, keep) => {
+		// settled：这次读完了。只有一张未收的发票就先勾上、填未收余额（同 LINE，用户 12-22）；读取中先列出的那份可能还不全，不替人勾
+		const show_invoices = (rows, keep, settled) => {
 			const kept = Object.fromEntries((keep || []).map(row => [row.docnum, row]));
+			const only = settled && rows.length === 1 && !rows[0].offset ? rows[0].docnum : "";
+			if (only && !kept[only]?.__checked && !amount(kept[only]?.amount)) kept[only] = {amount: amount(rows[0].available), __checked: 1};
 			open = rows;
 			// 行要有 name：原生表格的勾选按行名记（`grid.js` setup_check），没名字的行勾了也不算选中
 			// 抵减单（减项 / 定金，服务端 `offset`）列在发票下面、未收记负数：勾上从合计里扣（交回时按正数，服务端按类型扣）
@@ -236,7 +239,8 @@
 					const found = await p.call("pearnly_erp_portal.collection.api.api_collection_open_invoices",
 						{company, customer, day: dialog.get_value("doc_date") || ""}, "POST");
 					if (!still()) return;
-					show_invoices(found.items || [], attempt ? dialog.fields_dict.invoices.grid.get_data() : []);
+					show_invoices(found.items || [], attempt ? dialog.fields_dict.invoices.grid.get_data() : [],
+						found.refresh !== "reading");
 					if (found.refresh !== "reading" || attempt + 1 >= READ_TRIES) return;
 					await wait(read_delay(attempt));
 					if (!still()) return;
