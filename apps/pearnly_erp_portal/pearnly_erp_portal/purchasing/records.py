@@ -7,11 +7,11 @@ from frappe import _
 from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
-from pearnly_erp_portal.masters import company as companies, document_search
+from pearnly_erp_portal.masters import company as companies, document_department, document_search
 from pearnly_erp_portal.purchasing import access, amounts
 
 FIELDS = ("name", "system_no", "doc_no", "doc_date", "creation", "supplier", "supplier_name",
-          "summary", "doc_kind", "source", "status", "payment_status", "currency",
+          "summary", "doc_kind", "department", "source", "status", "payment_status", "currency",
           "fx_rate", "grand_total", "vat_amount", "wht_amount", "net_payable", "paid_amount", "stock_posted_at",
           "ledger_state", "ledger_docnum", "ledger_reason")
 
@@ -21,7 +21,7 @@ def query(params=None):
     filters = [[key, "=", value] for key, value in guard.scope_filters("Purchase Document").items()]
     # 一租户多公司：导出与列表都只看当前公司（切换公司改的是用户默认值里的 company）。
     filters.append(["company", "=", companies.active_company()])
-    for key in ("status", "supplier", "payment_status", "doc_kind"):
+    for key in ("status", "supplier", "payment_status", "doc_kind", "department"):
         value = params.get(key)
         if value:
             filters.append([key, "in" if isinstance(value, list) else "=", value])
@@ -47,6 +47,7 @@ def query(params=None):
     filters.extend(list_filters.conditions(params.get("conditions"), {
         "doc_kind": "doc_kind", "payment_status": "payment_status", "status": "status",
         "supplier": {"column": "supplier", "link": ("ERP Supplier", "supplier_name")},
+        "department": document_department.FILTER,
         "doc_date": datefield}))
     # 「Express 状态」按状态词筛（结果不明单列一档；同格子的 `express.contracts.ledger_word`，服务端换成原生嵌套条件）
     filters = express_contracts.with_ledger_words(filters, express_contracts.ledger_word_filter(
@@ -88,7 +89,7 @@ def rows(params=None, *, start=0, limit=20, sort_by=None, sort_order=None):
     for row in result:
         row["attachment_count"] = int(attachments.get(row.name) or 0)
         row["categories"] = ", ".join(filter(None, [labels.get(key) for key in categories.get(row.name, {})]))
-    return result
+    return document_department.attach_names(result)
 
 
 # 合计只用这几列。原来借 `rows(limit=0)` 取全部行，每行还另查附件数和分类（3 次查询 × 全部单据），每翻一页都跑一遍

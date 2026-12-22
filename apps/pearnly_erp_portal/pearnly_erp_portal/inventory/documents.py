@@ -8,6 +8,7 @@ from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
 from pearnly_erp_portal.inventory import access, contracts, positions, serials, stock, warehouses
+from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.numbering import service as numbering
 
 DOCTYPE = "ERP Stock Entry"
@@ -29,7 +30,7 @@ COUNT_REF = access.COUNT_REF
 ZERO_QTY = "Quantity cannot be 0"
 
 LIST_FIELDS = ("name", "direction", "posting_date", "warehouse", "to_warehouse", "supplier", "doc_no",
-               "status", "purpose", "reason", "ref_type", "ref_id", "stock_count", "submitted_at", "ledger_state", "ledger_docnum",
+               "status", "purpose", "department", "reason", "ref_type", "ref_id", "stock_count", "submitted_at", "ledger_state", "ledger_docnum",
                "ledger_reason", "ledger_void_state")
 
 # 用途（录制问题 #14：以前只有自由填写的备注）：入库是退库，出库是内部领用 / 报损 / 样品 / 生产领料；都可选「其他」或不填。
@@ -187,7 +188,8 @@ def _adjust_lines(lines, raw, *, trusted=False) -> list:
 
 def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=None,
                  reason=None, ref_type=None, ref_id=None, dedupe_key=None, submit=False,
-                 commit=True, purpose=None, to_warehouse=None, stock_count=None, trusted=False):
+                 commit=True, purpose=None, to_warehouse=None, stock_count=None, trusted=False,
+                 department=document_department.NOT_GIVEN):
     """建一张入库 / 出库 / 调拨 / 物料调整单；`submit=True` 时同一事务里过账。
 
     `commit=True`（默认）在建单 / 过账后提交事务；服务端自己的流程（盘点生成调整单草稿）传 `commit=False` 自己决定何时提交。
@@ -225,6 +227,9 @@ def create_entry(*, direction, posting_date, lines, warehouse=None, supplier=Non
         "doctype": DOCTYPE, "direction": direction, "posting_date": posting_date,
         "warehouse": warehouse, "to_warehouse": destination, "supplier": None if transfer or direction == ADJUST else supplier,
         "doc_no": doc_no, "reason": reason, "purpose": _purpose(direction, purpose),
+        # 部门（12-22）：单头一个、可以留空；没给这一栏的取建议值，调拨不带（`masters.document_department`）
+        "department": document_department.settle(company, document_department.kind_of(direction), department,
+                                                day=posting_date, warehouse=warehouse),
         "ref_type": ref_type, "ref_id": ref_id, "stock_count": stock_count, "dedupe_key": dedupe_key, "status": "draft",
         # 调拨不带单价（调出按调出位置均价、调入随调出，过账时算）
         "lines": [{**_line_row(line), **({"unit_cost": None} if transfer else {})} for line in lines],
@@ -266,7 +271,7 @@ SORT_FIELDS = {
 
 
 def _entry_filters(*, direction=None, warehouse=None, status=None, date_from=None, date_to=None, ledger_word=None,
-                   conditions=None) -> tuple:
+                   conditions=None, department=None) -> tuple:
     """列表的 ``(filters, or_filters)``。种类按 `access.entry_kind`：物料调整 = 方向 adjust **或** 历史盘点生成的 AD 单
     （``ref_type = count``）；入库 / 出库 / 调拨不含 AD 单（岳父 11-06）。"""
     guard.require("stock.read")
@@ -293,6 +298,9 @@ def _entry_filters(*, direction=None, warehouse=None, status=None, date_from=Non
                     for key, value in warehouses.scope_filter().items()]
     if status:
         filters.append(["status", "=", status])
+    if department:
+        filters.append(["department", "=", department])
+    filters += list_filters.conditions(conditions, {"department": document_department.FILTER})
     if date_from and date_to:
         filters.append(["posting_date", "between", [date_from, date_to]])
     # 「Express 状态」按状态词筛（结果不明单列一档；同采购 / 销售列表，`express.contracts.ledger_word_filter`）
@@ -301,17 +309,19 @@ def _entry_filters(*, direction=None, warehouse=None, status=None, date_from=Non
 
 
 def count_entries(*, direction=None, warehouse=None, status=None, date_from=None, date_to=None, ledger_word=None,
-                  conditions=None) -> int:
+                  conditions=None, department=None) -> int:
     """出入库单列表的总数（与列表同一份筛选、同一道权限，数据库里数）。"""
     filters, or_filters = _entry_filters(direction=direction, warehouse=warehouse, status=status, date_from=date_from,
-                                         date_to=date_to, ledger_word=ledger_word, conditions=conditions)
+                                         date_to=date_to, ledger_word=ledger_word, conditions=conditions,
+                                         department=department)
     return list_filters.count(DOCTYPE, filters, or_filters)
 
 
 def list_entries(*, direction=None, warehouse=None, status=None, date_from=None, date_to=None, ledger_word=None,
-                 conditions=None, limit=50, start=0, sort_by=None, sort_order=None):
+                 conditions=None, department=None, limit=50, start=0, sort_by=None, sort_order=None):
     filters, or_filters = _entry_filters(direction=direction, warehouse=warehouse, status=status, date_from=date_from,
-                                         date_to=date_to, ledger_word=ledger_word, conditions=conditions)
+                                         date_to=date_to, ledger_word=ledger_word, conditions=conditions,
+                                         department=department)
     rows = frappe.get_list(DOCTYPE, filters=filters, or_filters=or_filters, fields=list(LIST_FIELDS),
                            order_by=listing.order_by(sort_by, sort_order, SORT_FIELDS,
                                                      "posting_date desc, creation desc"),
@@ -323,7 +333,7 @@ def list_entries(*, direction=None, warehouse=None, status=None, date_from=None,
     for row in rows:
         row["warehouse_name"] = names.get(row.warehouse) or row.warehouse
         row["to_warehouse_name"] = (names.get(row.to_warehouse) or row.to_warehouse) if row.to_warehouse else ""
-    return _shown_reasons(rows)
+    return _shown_reasons(document_department.attach_names(rows))
 
 
 def adjustment_note(title) -> str:
@@ -394,6 +404,9 @@ def update_entry(name, **changes):
     # `doc_no` 不在可改字段里：号是发出去的，改它等于让历史流水对不上单据。
     if "purpose" in changes:
         doc.purpose = _purpose(doc.direction, changes["purpose"])
+    if "department" in changes:
+        doc.department = document_department.settle(company, document_department.kind_of(doc.direction),
+                                                    changes["department"], keep=doc.get("department"))
     before = doc.warehouse
     transfer = doc.direction == TRANSFER
     for field in ("posting_date", "warehouse", "supplier", "reason"):

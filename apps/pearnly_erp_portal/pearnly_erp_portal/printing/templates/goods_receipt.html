@@ -55,7 +55,7 @@
         </td></tr>
         <tr><td class="pp-k">{{ t("สถานที่รับสินค้า") }}</td><td class="pp-c">:</td><td colspan="4"><div class="pp-line"></div></td></tr>
         <tr><td class="pp-k">{{ t("ผู้รับสินค้า") }}</td><td class="pp-c">:</td><td><div class="pp-line"></div></td>
-            <td style="padding-left: 13.5px !important">{{ t("แผนก") }}</td><td class="pp-c">:</td><td><div class="pp-line"></div></td></tr>
+            <td style="padding-left: 13.5px !important">{{ t("แผนก") }}</td><td class="pp-c">:</td><td><div class="pp-line">{{ ctx.department | e }}</div></td></tr>
         <tr><td class="pp-k">{{ t("วิธีการขนส่ง") }}</td><td class="pp-c">:</td><td class="pp-opts" colspan="4">
           <span class="pp-opt">{{ cb(false) }}{{ t("รถบริษัท") }}</span>
           <span class="pp-opt">{{ cb(false) }}{{ t("ผู้ขายจัดส่ง") }}</span>

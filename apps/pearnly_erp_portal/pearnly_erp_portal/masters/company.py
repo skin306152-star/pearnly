@@ -222,12 +222,15 @@ def company_options(user=None) -> list:
            for row in rows]
     # 当前这家接没接 Express（只算当前这一家，不逐家查）：接了的期初从 Express 读回，库存页不给期初入口（出入库第一期）
     from pearnly_erp_portal.express import push as express_push
+    from pearnly_erp_portal.masters import document_department
 
     for row in out:
         if row["is_current"]:
             row["express_linked"] = express_push.linked(row["name"])
             # 接过 Express（同步落过库）：列表照常出 Express 列，断开后已写 / 已断开的单照样看得见
             row["express_used"] = bool(frappe.db.get_value(DOCTYPE, row["name"], "express_book"))
+            # 有启用的部门：采购 / 销售 / 出入库列表出「部门」列与筛选
+            row["departments"] = document_department.used(row["name"])  # loop-query: 只算当前这一家
             # 页面按当前公司的类型显示按台管理（`p.unit_tracking`）
             row["company_type"] = company_type(row["name"])
     return out

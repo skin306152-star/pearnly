@@ -68,6 +68,8 @@ def workbook(params=None):
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
+    from pearnly_erp_portal.masters import document_department
+
     selected = records.rows(params, limit=0)
     book = Workbook()
     book.remove(book.active)
@@ -84,8 +86,10 @@ def workbook(params=None):
             cell.font = Font(bold=True)
         sheet.freeze_panes = "B2" if child else "A2"
         sheets.append((sheet, columns, child))
+    departments = document_department.labels(row.get("department") for row in selected)  # 部门一列印「编号 · 名称」，不出档名
     for row in selected:
         doc = frappe._dict(records.get(row.name))
+        doc.department = departments.get(doc.get("department")) or ""
         for sheet, columns, child in sheets:
             for record in doc.get(child, []) if child else [doc]:
                 sheet.append(([doc.name] if child else []) + [_cell(record, key) for key, label in columns])

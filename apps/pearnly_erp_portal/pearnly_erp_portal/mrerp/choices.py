@@ -70,6 +70,14 @@ def chosen(row, book=None) -> tuple:
     return menu_rules.chosen_map(row.mrerp_menus, account), master_rules.chosen_map(row.mrerp_defaults, account)
 
 
+def with_department(defaults, body) -> dict:
+    """单头选了部门的用它（12-22），没选的照这份账套的默认部门（MR.ERP 必填）。``body``：单据体，``department`` 是账本部门码。"""
+    from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
+
+    code = str(body.get("department") or "").strip()
+    return {**(defaults or {}), "dept": code} if code and code != DEPARTMENT_NONE else dict(defaults or {})
+
+
 def request_read(company, *, manual):
     """申请去 MR.ERP 读这家公司账套的导入菜单与主档（只限管理员；同一连接同一账套只排一件）。
 

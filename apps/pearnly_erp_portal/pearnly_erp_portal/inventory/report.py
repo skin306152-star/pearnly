@@ -290,6 +290,8 @@ def card(*, product, warehouse=None, date_from=None, date_to=None, location=None
     warehouse_names = _warehouse_names(r["warehouse"] for _line, r in rolled)
     # 每行点开的那张单（库存页弹窗、二级页明细整行可点；读不到的单服务端不给，12-12）
     opens = sources.targets((r["ref_type"], r["ref_id"]) for _line, r in rolled)
+    departments = sources.departments(opens)
+    department_of = lambda target: departments.get((target["doctype"], target["name"]), "") if target else ""  # noqa: E731
     return {
         "product": product, "product_name": meta.get("product_name"), "spec": meta.get("spec") or "",
         "unit": meta.get("base_unit") or meta.get("unit"),
@@ -305,6 +307,7 @@ def card(*, product, warehouse=None, date_from=None, date_to=None, location=None
                      "date": r["posting_date"], "kind": r["movement_type"], "doc_no": r["doc_no"],
                      "desc": r["ref_id"] or r["reason"] or r["movement_type"],
                      "ref_type": r["ref_type"], "open": opens.get((r["ref_type"] or "", r["ref_id"])),
+                     "department": department_of(opens.get((r["ref_type"] or "", r["ref_id"]))),
                      "qty": float(r["qty_base"]), "unit_price": line.unit_price,
                      "amount": line.amount, "bal_qty": float(line.bal_qty),
                      "bal_unit_cost": line.bal_price, "bal_value": line.bal_amount},

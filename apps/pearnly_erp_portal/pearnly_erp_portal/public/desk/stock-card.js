@@ -192,13 +192,15 @@
 	// 该仓位结存/单位成本），只有布局沿用"字段两栏 + 表格在下占满宽度"那一版。
 	// 与 `p.ledger_table`（分组表头 + 合计行）是两套东西，不要合并。
 	// 第一格带上「这一行可点」的记号（样式按它给整行手形与悬停，stock.css）；格子内容仍是转义过的文字
+	// 公司有部门时单据号后面多一列「部门」（来源单据的；库存本身不分部门）
 	const movement_columns = t => [{ name: t("trade.date"), format: value => value },
-		...["trade.kind", "trade.reference", "trade.qty", "trade.balance", "trade.cost"].map(key => t(key))];
+		...["trade.kind", "trade.reference"].map(key => t(key)), ...(p.department.used() ? [__("Department")] : []),
+		...["trade.qty", "trade.balance", "trade.cost"].map(key => t(key))];
 	// "关联单据"优先显示**单据号**（入库 IR / 出库 IS / 采购 PE / 销售 SI 那种系统号，
 	// 旧线上报表显示的就是它）；没有号的来源（如盘点过账）才落回内部单据名。
 	const opened = (m, text) => (m.open ? `<span class="pearnly-open-row">${p.escape(text)}</span>` : p.escape(text));
 	const movement_rows = card => card.rows.map(m => [opened(m, m.date), __(m.kind), m.doc_no || m.desc,
-		p.number(m.qty), p.number(m.bal_qty), p.money(m.bal_unit_cost)]);
+		...(p.department.used() ? [m.department || ""] : []), p.number(m.qty), p.number(m.bal_qty), p.money(m.bal_unit_cost)]);
 
 	p.stockLedger = async (row, dates = {}) => {
 		const t = await p.trade.texts();

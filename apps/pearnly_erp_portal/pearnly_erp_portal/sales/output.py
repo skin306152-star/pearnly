@@ -60,6 +60,7 @@ def workbook(params=None):
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
+    from pearnly_erp_portal.masters import document_department
     from pearnly_erp_portal.sales import access
 
     selected = records.rows(params, limit=0)
@@ -82,11 +83,13 @@ def workbook(params=None):
             cell.font = Font(bold=True)
         sheet.freeze_panes = "B2" if child else "A2"
         sheets.append((sheet, columns, child))
+    departments = document_department.labels(row.get("department") for row in selected)  # 部门一列印「编号 · 名称」，不出档名
     for row in selected:
         if row.get("source") == records.SOURCE_POS:
             doc = frappe._dict(row)
         else:
             doc = frappe._dict(access.get_document(row.name).as_dict())
+        doc.department = departments.get(doc.get("department")) or ""
         for sheet, columns, child in sheets:
             if child and row.get("source") == records.SOURCE_POS:
                 # 收银明细在 `ERP Sale Line` 上，字段名与销售明细基本同名，直接映射。

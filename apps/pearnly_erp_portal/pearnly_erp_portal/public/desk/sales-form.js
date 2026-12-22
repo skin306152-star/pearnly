@@ -31,6 +31,9 @@
 		if (!still_current()) return () => {state.disposed = true;};
 		state.single_warehouse = place.single;
 		state.default_warehouse = editable ? place.warehouse : "";
+		state.departments = place.departments;
+		await p.department.title(doc.department);
+		if (!still_current()) return () => {state.disposed = true;};
 		state.form = p.layout(page.main, u.fields(state, changes));
 		const form = state.form;
 		state.party_choice = p.bind_entry_choice(form, {kind: "customer", context: "sales", reference: "customer", title: "buyer_name", editable,
@@ -53,7 +56,8 @@
 			return {...Object.fromEntries(["source", "source_file", "image_sha256", "ocr_review"]
 				.filter(key => doc[key] !== undefined).map(key => [key, doc[key]])),
 				...(state.ocr_review ? {ocr_review: state.ocr_review} : {}),
-				source: state.source || doc.source || "web", ...state.ocr_buyer, ...values, lines};
+				source: state.source || doc.source || "web", ...state.ocr_buyer, ...values,
+				department: p.department.value(values), lines};
 		};
 		const label_lines = () => state.lines.forEach((line, i) => {
 			// Preserve the framework's collapse indicator/listeners while changing text.
@@ -119,6 +123,8 @@
 			source: "web", ...Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "lines")), is_paid: paid,
 			// 带着「未付」打开的没有收款方式：人改勾「已付款」时从新单默认的现金开始，不留空
 			...(doc.name ? {} : {payment_method: doc.payment_method || "cash"}),
+			// 部门：已存的单照单上的，新单预填建议值
+			department: doc.department || (doc.name || !editable ? "" : place.department),
 			stock_posted_at: p.datetime_text(doc.stock_posted_at)});
 		await state.party_choice.show();
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）

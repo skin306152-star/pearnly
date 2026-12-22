@@ -35,6 +35,7 @@ from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMAR
 from pearnly_core.express_rules.targets import stock_groups
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, target
+from pearnly_erp_portal.masters import document_department
 from pearnly_erp_portal.products import ticket_units
 
 DOCTYPE = "ERP Stock Entry"
@@ -233,6 +234,8 @@ def document(name, ref, base=False) -> dict:
         body["receipt"] = True  # 入库：写 PI 簿
     if doctype == TRANSFER:
         body["to_loccod"] = warehouses.get(doc.to_warehouse, "")
+    elif doc.get("department"):
+        body["department"] = document_department.ledger_code(doc.department)  # 单头选的部门（12-22）；调拨不带
     missing = contracts.unmapped(warehouses)
     if missing:
         body["unmapped_warehouses"] = missing  # Express 里没有对应仓库的仓：`push.send` 停下交人（G15）
@@ -431,6 +434,10 @@ def prepare(body, company_row, ensure_masters) -> dict:
         payload["payload_version"] = max(payload["payload_version"], STOCK_BOOK_PAYLOAD_VERSION)
     if account:
         payload["account"] = account
+    # 部门码只交这份账套里有的（同采购 / 销售 `express_rules.push.choices.resolve`：主档里没有的当没选）。没选的 CC 桌面版留空
+    department = str(body.get("department") or "").strip()
+    if department and department in {row.get("code") for row in facts.reported(data).get("reported_departments") or []}:
+        payload["depcod"] = department[:4]
     return {"payload": _with_group(payload, company_row["name"], book, data), "book": book}
 
 

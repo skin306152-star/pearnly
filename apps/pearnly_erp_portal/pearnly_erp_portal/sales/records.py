@@ -20,7 +20,7 @@ from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
 from pearnly_erp_portal.inventory import warehouses
-from pearnly_erp_portal.masters import company as companies, document_search
+from pearnly_erp_portal.masters import company as companies, document_department, document_search
 from pearnly_erp_portal.sales import access, contracts
 
 DOCTYPE = "ERP Sales Document"
@@ -36,14 +36,15 @@ POS_FIELDS = ("name", "receipt_no", "sold_at", "creation", "sale_type", "status"
               "note")
 
 FIELDS = ("name", "system_no", "doc_date", "creation", "customer", "buyer_name", "party_type",
-          "summary", "doc_kind", "source", "status", "payment_status", "payment_method",
+          "summary", "doc_kind", "department", "source", "status", "payment_status", "payment_method",
           "payment_date", "subtotal", "vat_amount", "grand_total", "paid_amount",
           "stock_posted_at", "ledger_state", "ledger_docnum", "ledger_reason")
 
 # 原生筛选里「等于 / 介于」以外的条件（不等于、包含、在…之中…）可用的字段（页面 sales.js 的 filter_fields）。
 CONDITION_FIELDS = ("doc_kind", "payment_status", "source")
 # 收银小票这三项恒定（收据、已收款、来源收银）：条件对它们按 list_filters.matches 判断要不要列收银单。
-POS_CONSTANTS = {"doc_kind": contracts.RECEIPT, "payment_status": PAYMENT_PAID, "source": SOURCE_POS}
+POS_CONSTANTS = {"doc_kind": contracts.RECEIPT, "payment_status": PAYMENT_PAID, "source": SOURCE_POS,
+                 "department": ""}  # 收银小票没有部门（日汇总写账时照账本默认）
 
 
 def query(params=None):
@@ -52,7 +53,7 @@ def query(params=None):
     filters = [[key, "=", value] for key, value in guard.scope_filters("ERP Sales Document").items()]
     # 一租户多公司：销售记录只看**当前公司**（切换公司改的是用户默认值里的 company）。
     filters.append(["company", "=", companies.active_company()])
-    for key in ("doc_kind", "payment_status", "source"):
+    for key in ("doc_kind", "payment_status", "source", "department"):
         value = params.get(key)
         if value:
             filters.append([key, "in" if isinstance(value, list) else "=", value])
@@ -73,7 +74,8 @@ def query(params=None):
             " 23:59:59.999999" if datefield == "creation" else "")
         filters.append([datefield, "<=", end])
     filters.extend(list_filters.conditions(params.get("conditions"), {
-        **{field: field for field in CONDITION_FIELDS}, "doc_date": datefield}))
+        **{field: field for field in CONDITION_FIELDS}, "department": document_department.FILTER,
+        "doc_date": datefield}))
     # 「Express 状态」按状态词筛（结果不明单列一档；同格子的 `express.contracts.ledger_word`，服务端换成原生嵌套条件）
     filters = express_contracts.with_ledger_words(filters, express_contracts.ledger_word_filter(
         params.get(express_contracts.LEDGER_WORD_FIELD), params.get("conditions"))[0])
@@ -88,7 +90,7 @@ def _doc_rows(params=None, *, start=0, limit=20):
                            limit_start=max(0, int(start)), limit_page_length=max(0, int(limit)))
     for row in data:
         row["attachment_count"] = frappe.db.count("ERP Sales Attachment", {"parent": row.name})
-    return data
+    return document_department.attach_names(data)
 
 
 def wanted_sources(params=None):
@@ -113,6 +115,8 @@ def _pos_applies(params) -> bool:
     wanted = wanted_sources(params)
     if wanted is not None and SOURCE_POS not in wanted:
         return False
+    if params.get("department"):
+        return False
     kind = params.get("doc_kind")
     if kind and contracts.RECEIPT not in (kind if isinstance(kind, (list, tuple)) else [kind]):
         return False
@@ -123,7 +127,7 @@ def _pos_applies(params) -> bool:
     if not express_contracts.ledger_word_filter(params.get(express_contracts.LEDGER_WORD_FIELD), params.get("conditions"))[1]:
         return False  # 收银小票不单独写 Express（账本状态空着）：按「Express 状态」筛了某几档就不列它
     for column, operator, value in list_filters.conditions(params.get("conditions"), {
-            field: field for field in CONDITION_FIELDS}):
+            field: field for field in (*CONDITION_FIELDS, "department")}):
         if not list_filters.matches(POS_CONSTANTS[column], operator, value):
             return False
     status = params.get("payment_status")

@@ -411,13 +411,15 @@ def unit_remarks(units: list, kind: str) -> list:
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
-             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", unnumbered=False) -> dict:
+             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", unnumbered=False,
+             department: str = "") -> dict:
     """一张已提交的 ERP 单 → 交给网关的单据。``ticket``：还没提交的收单给收单记录名（只管这一张的答案按它记，:func:`pages`）。
     ``unnumbered``：采购单没填供应商发票号（``number`` 是我方单号）：Express 的发票号栏留空，同 Cowork（:func:`pages`，用户 12-22）；
     MR.ERP 的发票号是必填，照旧用我方单号（`mrerp.contracts`）。
 
     ``lines``：``[{name, code, unit, qty, amount（行金额，ERP 原样）, loccod, stock}]``。税前额 = 含税总额 − 税额，
-    逐行金额摊成合计等于税前额（ERP 的行金额可能含税、可能没扣整单折扣），单价 = 行金额 / 数量。"""
+    逐行金额摊成合计等于税前额（ERP 的行金额可能含税、可能没扣整单折扣），单价 = 行金额 / 数量。
+    ``department``：单头部门在账本里的码，或「不记部门」（`masters.document_department.wire`）；空的不放这一键，照旧由账本默认定。"""
     total, vat = d(total), d(vat) if has_vat else Decimal(0)
     base = total - vat
     rows = [line for line in lines if d(line.get("qty")) > 0]
@@ -455,6 +457,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
             "currency": (str(currency or "THB").strip().upper() or "THB")[:3],
             "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items,
+            **({"department": str(department).strip()[:20]} if str(department or "").strip() else {}),
             # 还没答「抵不抵」的小票 / 简易税票（提交前的写账判定，用户 12-03）：票种与票面税额交给 :func:`pages` 出那道题
             **({"slip": {"document_type": str(slip.get("document_type") or ""), "vat": money(d(slip.get("vat")))}}
                if isinstance(slip, dict) and not has_vat and d(slip.get("vat")) > 0 else {})}
