@@ -230,6 +230,25 @@ def test_a_program_folder_with_its_own_registry_is_the_only_list_read(monkeypatc
     assert s._registry_target() == (0, "") and seen == [str(year)]
 
 
+def test_a_book_only_the_data_root_registers_opens_express_there_and_picks_its_row(monkeypatch, tmp_path):
+    """A5（12-22）：程序所在文件夹有登记表但没登记这本、数据根登记了 → Express 从数据根起，行号也取数据根那份，不停下请人选公司。"""
+    from companion import account_probe
+
+    year, data = tmp_path / "70EXP", tmp_path / "DATA"
+    exe = _exe(year)
+    _registry(year)
+    _registry(data)
+    books = {str(year): [SimpleNamespace(path="X", row=2, name="A")],
+             str(data): [SimpleNamespace(path="D:\\c\\TEST", row=5, name="Z1")]}
+    monkeypatch.setattr(account_probe, "probe_account_sets", lambda root, include_details=False: books[root])
+    s, _ = _session(exe, express_root=str(data))
+    assert s._registry_target() == (5, "Z1") and s.workdir(exe) == str(data)   # 列表与起始位置同一份
+    books[str(year)].append(SimpleNamespace(path="D:\\c\\TEST", row=3, name="Z1"))
+    assert s._registry_target() == (3, "Z1") and s.workdir(exe) == str(year)   # 程序文件夹登记了：照原来的
+    books[str(year)], books[str(data)] = [], []
+    assert s._registry_target() == (0, "") and s.workdir(exe) == str(year)     # 都没登记：请人选
+
+
 def test_a_running_express_of_another_year_is_never_borrowed(tmp_path):
     """本地：69EXP 的单、成员程序不在了，人开着 70EXP 的 Express（它的文件夹有自己的登记表）→ 不借，报找不到。"""
     other = tmp_path / "70EXP"
