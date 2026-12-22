@@ -62,6 +62,17 @@ def main():
     check("支票：只有空格也能拆（号 + 簿号）",
           bp.parse_payment_detail("cheque", "12345 678")
           == {"cheque_no": "12345", "cheque_book_no": "678"})
+    # 12-22 真机：提示写着「用 | , / 或 · 分隔」，号码与簿号都是数字时逗号、斜杠必须能用
+    for text in ("122201,01,KBank", "122201, 01, KBank", "122201/01/KBank", "122201·01·KBank", "122201|01|KBank"):
+        for channel, no, book in (("cheque", "cheque_no", "cheque_book_no"), ("cashier_cheque", "cashier_no", "cashier_book_no")):
+            got = bp.parse_payment_detail(channel, text, manual_bank=True)
+            check(f"{channel} 三栏照提示写都能过：{text}", got == {no: "122201", book: "01", "bank_name": "KBank"}, got)
+    for text in ("122201,01", "122201/01", "122201 01", "122201|01"):
+        got = bp.parse_payment_detail("cheque", text)
+        check(f"支票两栏照提示写都能过：{text}", got == {"cheque_no": "122201", "cheque_book_no": "01"}, got)
+    check("号码自带斜杠、空格分簿号的照旧", bp.parse_payment_detail("cheque", "123/456 01") == {"cheque_no": "123/456", "cheque_book_no": "01"})
+    check("日期、带小数的金额不当支票资料", bp.parse_payment_detail("cheque", "19/09/2569", manual_bank=True) is None
+          and bp.parse_payment_detail("cheque", "1,000.00") is None)
     check("支票：拆不出来 → None（让用户重问，不猜）",
           bp.parse_payment_detail("cheque", "只有一段") is None)
     check("刷卡：整行就是卡种", bp.parse_payment_detail("card", "VISA") == {"card_type": "VISA"})

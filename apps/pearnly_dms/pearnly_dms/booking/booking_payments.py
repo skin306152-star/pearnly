@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any, Dict, Optional, Tuple
 
@@ -66,8 +67,22 @@ def _two_parts(value: str) -> Optional[Tuple[str, str]]:
         return (left, right) if left and right else None
     words = normalized.split()
     if len(words) < 2:
-        return None
+        numbers = _numbers(value, 2)
+        return (numbers[0], numbers[1]) if numbers else None
     return words[0], " ".join(words[1:])
+
+
+# 支票 / 本票的号码与簿号：只有字母、数字、连字符（带小数点的是金额，不认）。
+_NUMBER_RE = re.compile(r"[0-9A-Za-z\-]+")
+
+
+def _numbers(value: str, expected: int) -> Optional[list]:
+    """「122201,01」「122201/01/KBank」：默认规则把夹在数字中间的 `,` `/` 当千位逗号 / 日期，这里两栏本来就是号码。
+    前两栏必须像号码；第三栏是银行名称，全是数字的（如日期 19/09/2569）不认。"""
+    parts = split_fields(value, expected, numbers=True)
+    if parts is None or not all(_NUMBER_RE.fullmatch(part) for part in parts[:2]):
+        return None
+    return None if expected == 3 and parts[2].isdigit() else parts
 
 
 def parse_payment_detail(
@@ -92,7 +107,7 @@ def parse_payment_detail(
         return {"card_type" if channel == "card" else "detail": value} if value != "-" else None
     keys = _DETAIL_KEYS.get(channel)
     if keys and manual_bank and channel != "card":
-        parts = split_fields(value, 3)
+        parts = split_fields(value, 3) or _numbers(value, 3)
         if parts is None or any(part == "-" for part in parts):
             return None
         return {keys[0]: parts[0], keys[1]: parts[1], "bank_name": parts[2]}
