@@ -22,7 +22,7 @@
     options(ctx, txt="", start=0, page_length=20, codes=None) -> {"options": [{code, name, ...}], "more": bool}
 
 ``ctx = {session, user, business, company, ledger, period, answers, run}``；``codes`` 给了就只回这几个里还在的（核答案用）。
-默认值函数 ``default(ctx) -> {value, value_label?, source?} | None``；``draft(ctx, values) -> 草稿号``；``review(ctx, draft) -> 复核视图``；
+默认值函数 ``default(ctx) -> {value, value_label?, source?} | None``（``source: current`` = 改已有的一条时的现值）；``draft(ctx, values) -> 草稿号``；``review(ctx, draft) -> 复核视图``；
 ``confirm(ctx, values, draft, consent) -> 结果``；``result(ctx, draft) -> 结果行``（``ctx["done"]`` = 确定时存下的回包：没有草稿的
 业务据此找到确定时才建的对象，约定 N10；回 None 照存下的显示）；``follow(ctx, draft, answers) -> 新的结果``。
 """
@@ -521,16 +521,18 @@ def view(doc) -> Dict[str, Any]:
 
 def _unfilled(guide: Mapping[str, Any], ctx: Dict[str, Any], answers: Mapping[str, Any],
               decided: Mapping[str, Mapping[str, Any]], shown) -> List[Dict[str, str]]:
-    """空着的可选步骤（:func:`steps.unfilled`）里 ``shown`` 没有的那几步：``[{key, title, value}]``。``value``：产品给了此刻的值的
-    （修改客户：没改的电话）写那个值，否则空。"""
+    """空着的可选步骤（:func:`steps.unfilled`）里 ``shown`` 没有的那几步：``[{key, title, value}]``。``value``：改已有的一条时
+    没动的那几格写现值（默认值函数的 ``source`` 是 ``current``：客户的电话、任务的说明），否则空——只是建议、没点就不算数的
+    （增值税上月留抵）不写，免得看着像已经填了。"""
     by_key = {step["key"]: step for step in guide["steps"]}
     out = []
     for key in steps.unfilled(guide, answers, decided):
         if key in shown:
             continue
         now = decided.get(key) or {}
+        now = now if now.get("source") == "current" else {}
         value = now.get("value_label") or now.get("value") or ""
-        if value and not now.get("value_label") and by_key[key]["input"] == "choice":
+        if value and value == now.get("value") and by_key[key]["input"] == "choice":
             value = next((row.get("name") for row in _options(by_key[key], ctx, codes=[value])["options"]), "")  # loop-query: 空着的可选单选题（声明里有界）
         out.append({"key": key, "title": _t(f"guide.step.{guide['id']}.{key}"), "value": value if isinstance(value, str) else ""})
     return out

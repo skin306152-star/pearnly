@@ -366,6 +366,8 @@ class EditSupplier(Base):
         self.assertEqual(found["consent"], "confirm")
         self.assertEqual(self.lines(found)["party"], "Alpha Trading")
         self.assertEqual(self.lines(found)["tax_id"], "9990000000022")   # 没改的列此刻的值，点了能回去改
+        shown = {row["code"]: row["name"] for row in guide_party.status_options({})["options"]}
+        self.assertEqual(self.lines(found)["status"], shown["active"])   # 写选项的名称，不写码
         done = run.confirm(name, found["version"])
         self.assertEqual(STATE["writes"], [("suppliers", "update", "SUP-1",
                                             {"supplier_name": "Alpha Trading", "branch_type": "head", "branch_no": "",
