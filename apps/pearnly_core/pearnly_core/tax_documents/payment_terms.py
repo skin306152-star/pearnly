@@ -1,0 +1,64 @@
+"""票面写的付款方式 / 账期（2026-12-22）：Claude 读出的栏 → 这张票已付（怎么付的）还是赊。Cowork 与 ERP 的 Claude 路线共用。纯函数。
+
+读法本来就把付款信息照票面抄了下来（虚构票样 16 种写法 × 3 遍、金标 / Express 语料都核过），只是散在几栏：现金 / 转账 / 卡在
+``payment_method``，到期日在 ``due_date``，「เครดิต 30 วัน」「Net 30」「Payment Terms: CASH」没有专门的栏，写在 ``payment_method`` 或
+``notes``。原来 ERP 整栏丢掉、Cowork 只认几个词，老客户的现金票就按记住的赊账写了。这里不改提示词，只把抄下来的字认成结论。
+
+先认账期：写明账期天数（大于 0）、「เครดิต / เงินเชื่อ」→ 赊。票上同时写着「โอนเงิน」时多半是请客户转账的账户，不是已经付了，所以账期在前。
+写明「เงินสด」且没有账期天数的是现金。没写、只是付款渠道说明（「ชำระผ่านธนาคาร」）、远期支票的不下结论。
+只印了到期日的也不下结论：水电费、账单都印到期日，照它写会盖掉这家记住的「现金」；到期日仍只当预选依据（`write_precheck.preselect`），
+有它时「转账 / 刷卡」不算已付。
+"""
+import re
+from typing import Mapping
+
+from pearnly_core.tax_documents import rules
+
+CREDIT = "credit"
+_DAYS = r"(?:วัน|days?\b)"
+_NUMBER = r"[eE]?0*([1-9]\d{0,2})"
+# 账期天数：前面要有「账期 / 付款条件」的字样，或写成 Net 30 / 30 days net；光有「30 วัน」不算（保修、送货期）
+_TERM_DAYS = re.compile(
+    r"(?:เครดิต(?:\s*เทอม)?|เครดิท|credit(?:\s*terms?)?|terms?\s+of\s+payment|payment\s+(?:terms?|conditions?)|terms?"
+    r"|เงื่อนไข(?:การ)?(?:ชำระ(?:เงิน)?)?|กำหนดชำระ(?:เงิน)?)"
+    r"[^\d\n;|]{0,24}?" + _NUMBER + r"\s*" + _DAYS
+    + r"|\bnet\s*" + _NUMBER + r"\b(?!\s*[.,]\d)|\b" + _NUMBER + r"\s*days?\s+net\b", re.I)
+_ON_CREDIT = re.compile(r"เงินเชื่อ|ขายเชื่อ|(?<!บัตร)เครดิต(?!\s*การ์ด)|\bon\s+credit\b|^\s*credit\s*(?:term|sale)?s?\s*$", re.I)
+_LABELLED_CASH = re.compile(
+    r"(?:ชำระ(?:เงิน)?(?:โดย|ด้วย)|เงื่อนไข(?:การ)?ชำระ(?:เงิน)?|terms?\s+of\s+payment|payment\s+(?:terms?|method)|paid\s+by)"
+    r"\s*[:：]?\s*(?:เงินสด|cash)(?![\w/ ]*(?:/|หรือ|or\b))", re.I)
+# 付款方式的字 → 平台的付款方式码（次序即先后；同时写了几种的按第一种）
+_METHODS = (("cheque", re.compile(r"เช็ค|เช็ก|\bche(?:que|ck)\b", re.I)),
+            ("promptpay", re.compile(r"พร้อมเพย์|prompt\s*_?pay|\bqr\b|คิวอาร์", re.I)),
+            ("other", re.compile(r"บัตร(?:เครดิต|เดบิต)|(?:credit|debit)\s*cards?|\bcards?\b|\bvisa\b|master\s*card|\bjcb\b", re.I)),
+            ("cash", re.compile(r"เงินสด|^\s*สด\s*$|\bcash\b", re.I)),
+            ("transfer", re.compile(r"โอน|\btransfer(?:red)?\b", re.I)))
+_NOT_YET = re.compile(r"\bpdc\b|post[- ]?dated|ล่วงหน้า", re.I)  # 远期支票、预付条件：不下结论
+
+
+def _text(value) -> str:
+    return " ".join(str(value or "").split())
+
+
+def printed(doc: Mapping) -> str:
+    """``cash`` / ``transfer`` / ``promptpay`` / ``cheque`` / ``other``（卡）= 票面写明已付；``credit`` = 票面写明赊；没写明回空。
+    ``doc`` 是识别标准格式的一张票（``claude_ocr.spec.DOC_FIELDS``）。"""
+    method, notes = _text(doc.get("payment_method")), _text(doc.get("notes"))
+    if any(_TERM_DAYS.search(text) for text in (method, notes)) or _ON_CREDIT.search(method):
+        return CREDIT
+    code = "" if _NOT_YET.search(method) else next((code for code, words in _METHODS if words.search(method)), "")
+    if code == "cash" or (not method and _LABELLED_CASH.search(notes)):
+        return "cash"
+    due, day = _text(doc.get("due_date")), _text(doc.get("date"))
+    return "" if due and day and due > day else code
+
+
+def settled(doc: Mapping, document_type) -> str:
+    """:func:`printed`，但收据 / 简易税票上印的账期不算赊：收据在场就是已收，照原来按票种判（`rules.paid_hint`）。"""
+    code = printed(doc)
+    return "" if code == CREDIT and rules.paid_hint(document_type) is True else code
+
+
+def method(code, allowed) -> str:
+    """付款方式码换成这个入口可选的那几个；没有的（销售没有支票）记「其他」。"""
+    return code if code in allowed else "other"

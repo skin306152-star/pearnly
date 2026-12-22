@@ -293,7 +293,8 @@ def keep_web(*, direction, company, attachments, extras) -> list:
             "source": SOURCE_WEB, "language": language, "media_type": media_type,
             "source_file": source.file_url, "source_file_name": source.name, "file_hash": file_hash,
             "received_at": now(), "company": company,
-            "party": line_flow.FROM_DOCUMENT, "is_paid": 1, "payment_method": "cash",  # 同网页新建的默认「已付、现金」
+            # 票面写明的照票面，没写明的同网页新建的默认「已付、现金」
+            "party": line_flow.FROM_DOCUMENT, "is_paid": 1, "payment_method": "cash", **line_flow.printed_payment(direction, extra),
             "result": json.dumps(result, ensure_ascii=False, default=str)}).insert(ignore_permissions=True)
         line_items.prepare(record, result)  # loop-query: 每行预选并存上（同 LINE / CC 逐张），张数有界
         party = extra.get("supplier_name") if direction == "purchase" else extra.get("buyer_name")
