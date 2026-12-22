@@ -4612,3 +4612,48 @@ covers = [
   "frontend/assistant/src/components/tool-uis/ask-card.tsx",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
 ]
+
+[[flow]]
+id = "erp.page-menu"
+title = "ERP 页头右上角的「…」任何时候都在最右：全部页面逐个打开，各种按钮组合（没有 / 一个 / 多个 / 分组 / 主次按钮 / 操作 / 图标 / 状态标签、后出现的按钮）× 电脑与手机各三档宽度（用户 12-22）"
+module = "scripts/flows/desk_page_menu.py"
+product = "erp"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_page_menu.py",
+  "scripts/smoke/head-menu.mjs",
+]
+
+[[flow]]
+id = "cowork.page-menu"
+title = "Cowork 页头右上角的「…」任何时候都在最右：全部页面逐个打开，各种按钮组合（没有 / 一个 / 多个 / 分组 / 主次按钮 / 操作 / 图标 / 状态标签、后出现的按钮）× 电脑与手机各三档宽度（用户 12-22）"
+module = "scripts/flows/desk_page_menu.py"
+product = "cowork"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_page_menu.py",
+  "scripts/smoke/head-menu.mjs",
+]
+
+[[flow]]
+id = "dms.page-menu"
+title = "DMS 页头右上角的「…」任何时候都在最右：全部页面逐个打开，各种按钮组合（没有 / 一个 / 多个 / 分组 / 主次按钮 / 操作 / 图标 / 状态标签、后出现的按钮）× 电脑与手机各三档宽度（用户 12-22）"
+module = "scripts/flows/desk_page_menu.py"
+product = "dms"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "scripts/flows/desk_page_menu.py",
+  "scripts/smoke/head-menu.mjs",
+]
