@@ -164,7 +164,7 @@ Express 组 6901915（8 张作废税票，账上已清 0）字段不计入读错
 
 - 样本只在甲骨文语料：`corpus/cases/fb-*`（视频窗口做的虚构油票：无标签买方块单张 / 一页 3 张、字淡、带标签买方栏、真简易税票、一页混放）
   与用户的 3 份原件（`fuel*`）；答案与本公司税号在 `corpus/fuel-buyer/answers.json`、`own.json`（含真实客户税号，不进仓库）。
-- 跑：`GATE_DIRECT_KEY_FILE=<6QAA 密钥> bash scripts/claude-ocr/run-gate.sh invoices --set cases --ids <fb-* 与 fuel*> --name <轮次>N
+- 跑：`GATE_DIRECT_KEY_FILE=<评测密钥> bash scripts/claude-ocr/run-gate.sh invoices --set cases --ids <fb-* 与 fuel*> --name <轮次>N
   --own-tax /corpus/fuel-buyer/own.json --cap 0.5`，N = 1、2、3 各一遍（漏读是概率性的，读一遍看不出）。约 0.1 美元一遍。
 - 打分：`python3 scripts/claude-ocr/score_slip_buyer.py corpus/fuel-buyer/answers.json runs-prod/cases-<轮次>{1,2,3}-cowork.jsonl`。
   两项门槛都是 0，三遍每遍都要过：**印了买方却没读到**；**产品判的票种错**（完整税票 / 简易税票，看 Cowork 存下的票种，
