@@ -396,6 +396,10 @@ class FakeExpress:
                 if self.form in ("IV", "HS") and (party, cell.get("item")) not in self.sold:
                     self.sold.add((party, cell.get("item")))
                     self.dialog("4079", "Message#. 4079", "ลูกค้ารายนี้ไม่เคยซื้อสินค้านี้")
+                if f"deposit:{party}" in self.inject and not getattr(self, "deposit_asked", False):
+                    self.deposit_asked = True   # 这个对方有没冲完的定金：问一次（12-22 云端真机 Message#. 4652）
+                    self.dialog("4652", "Message#. 4652", "มีใบจ่ายมัดจำของผู้จำหน่ายรายนี้ค้างอยู่ จะนำมาตัดกับเอกสารนี้หรือไม่",
+                                buttons=("ตกลง", "ยกเลิก"))
                 if f"warn4108:{party}" in self.inject:
                     self.dialog("4108", "Message#. 4108", "คำเตือน! ไม่มีประวัติการซื้อจากผู้จำหน่ายรายนี้")
             self.unit_mult = "1.000"
@@ -438,6 +442,7 @@ class FakeExpress:
 
     def _press(self, d: Dict, button: str) -> None:
         self.dialogs.remove(d)
+        self.pressed = getattr(self, "pressed", []) + [(d["name"], button)]
         if d["name"] == "unit":
             if button == "ตกลง" and d.get("after"):
                 d["after"]()
