@@ -221,6 +221,31 @@ def test_the_background_round_runs_under_the_account_writer_lock_and_retries_whe
     assert len(seen) == 2 and timers == [R.SETTLE_SECONDS * 2]
 
 
+def test_an_account_out_of_reach_is_retried_and_kept_for_next_time(book, monkeypatch, tmp_path, caplog):
+    """12-20 晚办公室断网：打开账套抛 OSError 以前当成没接住的异常、这一轮就此结束；现在同「占着」一样隔一阵再试，仍够不着就留在落盘
+    清单里，下次照写 / 启动再补。"""
+    monkeypatch.setattr(R, "PENDING_FILE", tmp_path / "pending.json")
+    seq = R._remember(str(book), {"GLJNL": 0}, {})
+    tries = []
+
+    def unreachable(*_a):
+        tries.append(1)
+        raise OSError(53, "The network path was not found")
+
+    class Now:
+        def __init__(self, _delay, fn, args):
+            self.fn, self.args, self.daemon = fn, args, True
+
+        def start(self):
+            self.fn(*self.args)
+
+    monkeypatch.setattr(R, "run", unreachable)
+    monkeypatch.setattr(R.threading, "Timer", Now)
+    R._fire(book, {"GLJNL": 0}, {}, 0, seq)
+    assert len(tries) == R.RETRIES and str(book) in R._pending_load()
+    assert "out of reach" in caplog.text and not [r for r in caplog.records if r.exc_info]
+
+
 def test_a_document_someone_holds_open_is_left_for_the_next_round_and_the_lock_is_taken_only_to_write(book, monkeypatch):
     import contextlib
 

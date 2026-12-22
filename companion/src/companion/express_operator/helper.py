@@ -5,7 +5,7 @@
 截图只在要 AI 判断时上传，用完即删。站点那边按每张 / 每批的费用上限把关，到了回 ``budget``。
 
 - ``check``：一张截图 + 期望 → 结构化判断（Haiku 5.5，不开思考）；
-- ``take_over``：电脑操作循环（``computer_toolset_20260801``），先 Haiku 5.5（≤8 轮）再 Opus 5.5（≤14 轮），
+- ``take_over``：电脑操作循环（``computer_toolset_20260801``），先 Haiku 5.5（≤8 轮）再 Opus 5.6（≤14 轮），
   模型给的每个动作照样过前台守卫、落点守卫（``Desk`` 实现里写死的）。
 
 没接站点时用 ``NoHelper``：判断不了一律「必须人工」。
@@ -18,7 +18,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Tuple
 from ..logger import get_logger
 
 HAIKU = "claude-haiku-5-5"
-OPUS = "claude-opus-5-5"
+OPUS = "claude-opus-5-6"
 CHAIN: Tuple[Tuple[str, int, str], ...] = ((HAIKU, 8, "medium"), (OPUS, 14, "medium"))
 SHOT = (1280, 720)
 # 请求体只用不需要 beta 头的字段（站点转发不带任何 anthropic-beta 头；11-05 测试机：带了上下文编辑 context_management，接手第一轮
@@ -26,6 +26,7 @@ SHOT = (1280, 720)
 # 一段对话最多带这么多张截图；再多就另起一段新对话（目标 + 已做过的事 + 最新一张截图），旧对话整段丢弃。
 # 已发出的消息绝不改写：模型的 thinking 块带签名，前面的内容变了 Anthropic 回 400（11-05 测试机：把旧截图换成文字后第 5 轮 400）
 SEGMENT_SHOTS = 5
+UNUSABLE_TURNS = 2  # 连着这么多轮回来的内容不能用（:meth:`ComputerUseHelper._loop`）就不再重试
 log = get_logger(__name__)
 GA_FIELDS = frozenset({"model", "max_tokens", "system", "messages", "tools", "thinking", "output_config", "cache_control"})
 
@@ -254,6 +255,7 @@ class ComputerUseHelper:
         messages: List[Dict] = [{"role": "user", "content": [{"type": "text", "text": goal},
                                                              png_block(tools.screenshot("takeover"))]}]
         steps: List[str] = []  # 这次接手做过的动作（换段时写进新一段的首条消息）
+        unusable = 0
         for _ in range(max_turns):
             if count_images(messages) > SEGMENT_SHOTS:
                 # 只追加、不改写：图多了就另起一段，旧对话（含 thinking 块）整段丢弃，不回放
@@ -274,6 +276,17 @@ class ComputerUseHelper:
             if response.get("stop_reason") == "refusal":
                 return "need_human", "refusal"
             content = response.get("content", [])
+            # 动作只在 stop_reason=tool_use 时执行：截断（max_tokens）或参数没对上 schema（schema_enforcement_failed，
+            # Opus 5.6 起）回来的调用可能不完整，在账套里照做会录错。整轮丢弃、原样重问；连着几轮都这样就换下一个模型 / 交人
+            stop = response.get("stop_reason")
+            if stop in ("schema_enforcement_failed", "max_tokens") or (
+                    stop != "tool_use" and any(b.get("type") == "tool_use" for b in content)):
+                unusable += 1
+                log.warning(f"operator ai turn unusable · batch={self.batch or '-'} · model={model} · stop={stop}")
+                if unusable >= UNUSABLE_TURNS:
+                    return "escalate", str(stop)
+                continue
+            unusable = 0
             messages.append({"role": "assistant", "content": content})
             uses = [b for b in content if b.get("type") == "tool_use"]
             if not uses:

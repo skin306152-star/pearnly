@@ -42,7 +42,7 @@ log = get_logger(__name__)
 STATES = ("launched", "blocked", "failed")
 STATE_FILE = "update_state.json"
 _LOCK = threading.RLock()
-_REPORT: dict = {"value": None}   # 心跳线程读的那一份（本进程内，不为心跳每拍读盘）
+_REPORT: dict = {"value": None, "hold": ""}   # 心跳线程读的那一份（本进程内，不为心跳每拍读盘）
 
 
 def blocked_code(error: BaseException) -> Optional[int]:
@@ -104,6 +104,13 @@ def reported() -> Optional[dict]:
         return dict(value) if value else None
 
 
+def held() -> str:
+    """心跳里的 ``update_hold``：新版下好了、在等遗留的写入撤销日志处理完才装，``版本:原因码``（``shared_write.LEFTOVER_REASONS``）；
+    没在等是空串（服务端据此清掉）。只给我们排查，不在界面提示（人做不了什么）；与被 Windows 拦下是两回事。"""
+    with _LOCK:
+        return _REPORT["hold"]
+
+
 class UpdateMemory:
     """本机记下的安装结果。``path`` 为 None 只记在内存（测试、没有托盘时）。
 
@@ -148,6 +155,12 @@ class UpdateMemory:
         if record is None or record.state != "blocked" or (version and record.version != version):
             return None
         return record
+
+    def hold(self, version: str = "", code: str = "") -> None:
+        """在等遗留的写入撤销日志、暂不安装；不给版本 = 不等了。只记在本进程：重开后更新器会重新查。"""
+        if self.publish:
+            with _LOCK:
+                _REPORT["hold"] = f"{version}:{code}" if version and code else ""
 
     def take_notice(self) -> Optional[str]:
         """被拦了、还没弹过通知：记成已弹，回版本号（同一版本只弹一次，重开 CC 也不再弹）。"""

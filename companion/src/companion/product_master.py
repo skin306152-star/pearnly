@@ -261,24 +261,11 @@ def _pending_value(row: Dict, field: str):
     return value.strip() if isinstance(value, str) else value
 
 
-@S.purpose("new-code")
-def _all_values(account_dir: Path, table: str, field: str, rec=None) -> List[str]:
-    """某列已用过的全部值(**含软删行**)—— 只给 _next_stkcod / _next_acccod 发新码用。
-
-    删掉的商品 PN00007 在旧库存卡、旧单据明细上仍是这个码;跳过软删行发号就是把它再发一次。
-    查商品/科目"还在不在"另有 find_item_code / _find_acccod(都过 dbf.is_deleted)。
-    """
-    t = _open(account_dir, table, dbf.READ_ONLY)
-    try:
-        found = [v for v in (str(r[field] or "").strip() for r in S.field_rows(t, [field])) if v]   # 连软删行，按栏快读（同 master_create._all_codes，12-10）
-    finally:
-        t.close()
-    return found + [str(row.get(field) or "").strip() for row in _pending(rec, table) if str(row.get(field) or "").strip()]
-
-
 def _next_stkcod(account_dir: Path, rec=None) -> str:
     """生成不与现有 STKCOD(含本单待追加的)冲突的自动建档码(PN+5位序号·C(20) 容得下)。"""
-    seen = set(_all_values(account_dir, "STMAS", "STKCOD", rec))
+    from . import master_create
+
+    seen = set(master_create.used_codes(account_dir, "STMAS", "STKCOD", rec))
     n = 1
     while f"{_STKCOD_PREFIX}{n:05d}" in seen:
         n += 1
@@ -319,7 +306,9 @@ def _fit_isacc(account_dir: Path, field: str, desc: str) -> str:
 
 def _next_acccod(account_dir: Path, rec=None) -> str:
     """生成不冲突的 ACCCOD(C(4))。Pxx 段·与现有 00NN/003X/STxx(及本单待追加的)不撞。"""
-    seen = set(_all_values(account_dir, "ISACC", "ACCCOD", rec))
+    from . import master_create
+
+    seen = set(master_create.used_codes(account_dir, "ISACC", "ACCCOD", rec))
     n = 1
     while f"P{n:03d}" in seen:
         n += 1

@@ -152,6 +152,13 @@ class CompanionReportTests(unittest.TestCase):
         for value, previous in (("ok", {"reindex_runner": "ok"}), ("gone", {}), (None, {"reindex_runner": "ok"})):
             self.assertNotIn("reindex_runner", plan_report({"reindex_runner": value}, previous, NOW).patch)
 
+    def test_the_update_hold_is_kept_cleared_and_ignored_when_unknown(self):
+        held = {"update_hold": "1.12.50:runner_missing"}
+        self.assertEqual(plan_report(held, {}, NOW).patch["update_hold"], "1.12.50:runner_missing")
+        self.assertEqual(plan_report({"update_hold": ""}, held, NOW).patch["update_hold"], "")
+        for sent, previous in ((held, held), ({"update_hold": ""}, {}), ({}, held), ({"update_hold": "D:/BOOK"}, held)):
+            self.assertNotIn("update_hold", plan_report(sent, previous, NOW).patch)
+
     def test_operator_targets_are_kept_only_when_they_change(self):
         # 能代录到哪些目标（ADR-026，载荷 18 起报）：排好存成一行；旧版不带、认不出的保留上次
         self.assertEqual(plan_report({"operator_targets": ["mrerp", "express"]}, {"operator_targets": "express"}, NOW)

@@ -134,7 +134,7 @@ def leave(context: Context) -> dict:
 
 
 def record_report(context: Context, *, version=None, payload_version=None, offline=False, full=False, runner=None,
-                  targets=None, logins=None, users=None, link=None, page=None):
+                  targets=None, logins=None, users=None, link=None, page=None, hold=None):
     """心跳报到：版本、最高载荷版本、索引重建程序在不在 / 能不能跑、能代录到哪些目标（ADR-026；旧版不报，保留上次）、
     这台电脑上已授权了哪些 MR.ERP 连接（只有连接号，ADR-026 第 7 条；旧版不报，保留上次）、
     最近报到时间（报离线就清掉，马上算离线）；收到整份名单就不再要求整份重报；经哪台电脑连上来（云端 Express 的来源标记，
@@ -148,6 +148,9 @@ def record_report(context: Context, *, version=None, payload_version=None, offli
         values["max_payload_version"] = payload_version
     if runner in contracts.RUNNER_STATES:
         values["reindex_runner"] = runner
+    held = route_contracts.stored_hold(hold)   # 自动更新在等遗留的写入撤销日志：只给我们排查，旧版不报保留上次
+    if held is not None and not offline:
+        values["update_hold"] = held
     stored = route_contracts.stored_targets(targets)
     if stored:
         values["operator_targets"] = stored

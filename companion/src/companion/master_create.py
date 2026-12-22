@@ -328,21 +328,28 @@ def _next_code(existing: List[str], prefix: str) -> str:
     return f"{prefix}{n:03d}"
 
 
-@S.purpose("new-code")
-def _all_codes(account_dir: Path, table: str, codefield: str, rec=None) -> List[str]:
-    """已用过的码(**含软删行**)—— 只给 _next_code 发新码用。
+def used_codes(account_dir: Path, table: str, field: str, rec=None) -> List[str]:
+    """某列已用过的全部值(**含软删行**)—— 只给发新码用(对方码、品码、科目组码同一处)。
 
     删掉的客户 ก001 在旧单据、旧对账单上仍是这个码;跳过软删行发号就会把它再发给别的客户,
     PACK 前索引里同码两条、PACK 后历史单据指向新客户。发号问"用没用过",与查重问
     "还算不算数"(_find_code 走 S.live_rows)是两个判据。
+
+    盘上的一次写入(一个记录器)只读一遍:一张单建几件新物料以前每件都把 STMAS 读一遍(12-11 b62 一张单 3 遍 11.8 MB)。
+    同一刻别人也建了同码由写后的 :func:`indexed_once` 认出、撤回重写。
     """
+    on_disk = (_used_on_disk(account_dir, table, field) if rec is None
+               else rec.once(("used-codes", table, field), lambda: _used_on_disk(account_dir, table, field)))
+    return on_disk + [v for v in (str(row.get(field) or "").strip() for row in _pending(rec, table)) if v]
+
+
+@S.purpose("new-code")
+def _used_on_disk(account_dir: Path, table: str, field: str) -> List[str]:
     t = _open(account_dir, table, dbf.READ_ONLY)
     try:
-        found = [v for v in (str(r[codefield] or "").strip() for r in S.field_rows(t, [codefield])) if v]   # 连软删行，按栏快读（12-06）
+        return [v for v in (str(r[field] or "").strip() for r in S.field_rows(t, [field])) if v]   # 连软删行，按栏快读（12-06）
     finally:
         t.close()
-    return found + [str(row.get(codefield) or "").strip() for row in _pending(rec, table)
-                    if str(row.get(codefield) or "").strip()]
 
 
 def _find_code(
@@ -894,7 +901,7 @@ def ensure_supplier(
     if found:
         return found
 
-    codes = _all_codes(account_dir, "APMAS", "SUPCOD", rec)
+    codes = used_codes(account_dir, "APMAS", "SUPCOD", rec)
     code = _next_code(codes, _code_prefix(core))
     accnum = _ap_acc_from_lines(entry.lines, ap_acc or account_rules.default_account(account_dir, _DEFAULT_AP_SLOT))
     if not accnum:
@@ -973,7 +980,7 @@ def ensure_customer(
     if found:
         return found
 
-    codes = _all_codes(account_dir, "ARMAS", "CUSCOD", rec)
+    codes = used_codes(account_dir, "ARMAS", "CUSCOD", rec)
     # 现金客户码被删过(软删行还占着码):不复用这个码,另发一个,免得旧单据指向新档
     code = wanted if wanted and wanted not in codes else _next_code(codes, _code_prefix(core))
     # 现金客户 / 现销:分录借方是现金,不是应收 → 客户档科目取这套账的默认应收科目
