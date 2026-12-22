@@ -156,6 +156,26 @@ class ReadTests(unittest.TestCase):
         facts, _stats = mx.read_session(SalesOnly(broken="fabillrev/component/bshlistboxdata.php"), today=date(2026, 11, 14))
         self.assertEqual(facts["departments"], [{"code": "01", "name": "บัญชี"}])
 
+        class Empty(SalesOnly):  # 收款页有这一栏但清单是空的：接着读销售页，不当成「没有部门」
+            def request(self, method, path, **kwargs):
+                if path.startswith("fabillrev"):
+                    self.calls.append((method, path))
+                    return FakeResponse('{"txtothdept_h": []}')
+                return super().request(method, path, **kwargs)
+
+        facts, _stats = mx.read_session(Empty(), today=date(2026, 11, 14))
+        self.assertEqual(facts["departments"], [{"code": "01", "name": "บัญชี"}])
+
+        class Dropped(FakeSession):  # 最后这一步断连：前面读好的照样交出来
+            def request(self, method, path, **kwargs):
+                if path.startswith(("fabillrev", "artran")):
+                    raise mx.SessionError("ERR_TECHNICAL", "timeout")
+                return super().request(method, path, **kwargs)
+
+        facts, _stats = mx.read_session(Dropped(), today=date(2026, 11, 14))
+        self.assertNotIn("departments", facts)
+        self.assertEqual(len(facts["customers"]), 7)
+
         class Neither(FakeSession):
             def request(self, method, path, **kwargs):
                 if path.startswith(("fabillrev", "artran")):

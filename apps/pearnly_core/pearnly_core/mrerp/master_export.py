@@ -233,14 +233,14 @@ class _Reader:
         return found
 
     def departments(self) -> Optional[list]:
-        """部门清单 ``[{code, name}]``；两页都读不出部门这一栏回 None。读不到不算整读失败：部门只是单据上可选的一栏，
+        """部门清单 ``[{code, name}]``；两页都读不出、或都是空的回 None。读不到不算整读失败：部门只是单据上可选的一栏，
         不因它丢掉客户、供应商、物料、库存这一轮。"""
         for path in DEPARTMENT_LISTS:
             try:
                 found = rules.masters([self.listbox(path)]).get("dept")
-            except ExportError:
+            except (ExportError, SessionError):  # 会话的网络错误（超时、断连）也只算这一页没读到
                 continue
-            if found is not None:
+            if found:  # 空清单当没读到：账号没开这个菜单时回的就是空的，当真会把已有的部门全停用
                 return found
         return None
 
