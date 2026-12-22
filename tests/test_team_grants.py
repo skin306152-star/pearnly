@@ -118,7 +118,7 @@ class CoworkThreeTiers(unittest.TestCase):
         menu = (cowork / "access/menu.py").read_text(encoding="utf-8")
         self.assertIn('TEAM_ROLE = "Cowork Team"', menu)
         self.assertIn('"team": (None, TEAM_ROLE, "pearnly-team")', menu)
-        self.assertIn("TEAM_ROLE)", menu.split("OWN_ROLES = ")[1].splitlines()[0])
+        self.assertIn("TEAM_ROLE,", menu.split("OWN_ROLES = ")[1].splitlines()[0])
         hooks = (cowork / "hooks.py").read_text(encoding="utf-8")
         self.assertIn("'pearnly-team': {'any_role': ['Cowork Team', 'Cowork Admin']}", hooks)
         self.assertIn("('User Settings', ['user', 'pearnly-team'])", hooks)

@@ -91,7 +91,7 @@ def readable(user=None):
 
 def references(source_name):
     # 每份原件每次核权限都要读：参数化查询，不经查询构建器（与原来的 get_all 同样不套权限、取全部）。
-    return frappe.db.sql(f"""select name, workspace, client, source_page_indices from `tab{HISTORY}`
+    return frappe.db.sql(f"""select name, owner, workspace, client, source_page_indices from `tab{HISTORY}`
         where source_file=%s order by creation desc""", (source_name,), as_dict=True)
 
 
@@ -108,6 +108,8 @@ def page_indices(value):
 def full_allowed(source, user=None):
     user = user or frappe.session.user
     if not readable(user) or not scope.contains(source.workspace, source.client, user):
+        return False
+    if not scope.sees(source.uploaded_by, user):  # 只看自己的（用户 12-15）：别人传的原件、批次、取回都不给
         return False
     rows = references(source.name)
     # 同一份原件拆出的几张票归属一般都相同：每种（归属，客户）只核一次，与原件本身那一对相同的不再重核。
@@ -130,7 +132,7 @@ def require_full(source, user=None):
 
 
 def require_page(history, page):
-    if not readable() or not scope.contains(history.workspace, history.client):
+    if not readable() or not scope.contains(history.workspace, history.client) or not scope.sees(history.owner):
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     if type(page) is not int or page not in page_indices(history.source_page_indices):
         frappe.throw(_("The requested page is not part of this invoice."), frappe.PermissionError)
@@ -146,7 +148,8 @@ def require_page(history, page):
     # Several invoices can occupy one physical page. Do not expose a hidden
     # company's other invoice merely because the requested invoice is visible.
     for row in references(history.source_file):
-        if page in page_indices(row.source_page_indices) and not scope.contains(row.workspace, row.client):
+        if page in page_indices(row.source_page_indices) and not (
+                scope.contains(row.workspace, row.client) and scope.sees(row.owner)):
             frappe.throw(_("Not Permitted"), frappe.PermissionError)
 
 
