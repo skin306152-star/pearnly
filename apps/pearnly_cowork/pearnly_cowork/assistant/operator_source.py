@@ -18,9 +18,9 @@ def allowed(user, company) -> bool:
     return bool(company) and scope.allowed("intake", user)
 
 
-def waiting_on(company, user) -> str:
+def waiting_on(company, user, computer="") -> str:
     """代录任务排着等电脑时在等的本人电脑名称（共用层 ``products.waiting_on``）：这家账套所在各条连接上，``user`` 自己能写、
-    此刻不在线的那几台（`folder_intake.destinations.waiting_on`）；没有回空串。"""
+    此刻不在线的那几台（`folder_intake.destinations.waiting_on`）；没有回空串。``computer``：任务钉的那台（12-22），只看它。"""
     from pearnly_cowork.companies import service
     from pearnly_cowork.folder_intake import destinations
 
@@ -28,6 +28,9 @@ def waiting_on(company, user) -> str:
         return ""
     connections = sorted({place[0] for book in service.listed_books(service.get(company), None)
                           for place in book.get("places") or [(book.get("connection"), book.get("key"))] if place[0]})
+    if computer:
+        states = [destinations.waiting_for(connection, computer) for connection in connections]  # loop-query: 这家账套所在的几条连接
+        return "" if "" in states else next((state for state in states if state), "")
     names = []
     for connection in connections:
         names += destinations.waiting_on(connection, user)
@@ -582,7 +585,8 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         # 入账类型明传：单据列（识别那一批选的）在推送里比页面字段优先，拖动 / 记住的分组写在页面上，不明传就不生效
         posting = _settle(name, memory) or None
         result = tools._push_one(name, posting_kind=posting, route_device=computer, operator={**batch, "index": index, "doc": name, "company": company})
-        return {"doc_id": name, "status": result.get("status") or "", "reason": str(result.get("reason") or "")}
+        return {"doc_id": name, "status": result.get("status") or "", "reason": str(result.get("reason") or ""),
+                **({"computer": result["computer"]} if result.get("computer") else {})}
 
     for index, name in enumerate(doc_ids, start=1):
         # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张旧坏单让整次开始失败）：回滚这一张、原因

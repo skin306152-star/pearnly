@@ -332,8 +332,10 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
              # 任务号：产品按任务会话的本对话账套写（A 线 11-12）
              "task": str(task or "")}
     results = products.submit(company, doc_ids, batch, str(computer or ""), answers)
+    # 产品入队时钉的那台（:func:`products.submit` 的回执带 ``computer``）：记在任务上，之后重交、作答仍交回它（12-22）
+    computer = tasks.computer_of(results) or str(computer or "")
     if task:
-        tasks.attach(task, results, groups, str(computer or ""),
+        tasks.attach(task, results, groups, computer,
                      datetime.fromtimestamp(float(start_at)) if float(start_at or 0) else None)
     return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
 

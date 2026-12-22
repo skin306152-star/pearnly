@@ -1085,6 +1085,14 @@ class StartTakesTheWholeListTests(Base):
         self.assertEqual(sorted(item["doc_id"] for item in out["skipped"]), ["D007", "D200"])
         self.assertTrue(all(item["reason"] for item in out["skipped"]))
 
+    def test_the_pinned_computer_of_the_hand_in_is_kept_on_the_task(self):
+        # 12-22 真机：同一本账套挂两台，单子落到另一台——产品钉的那台记在任务上，重交仍交回它
+        submit = STATE["attrs"]["p.submit"]
+        STATE["attrs"]["p.submit"] = lambda *args: [{**row, "computer": "D-1"} for row in submit(*args)]
+        with mock.patch.object(tasks, "attach") as attach:
+            api.hand_in("CO-1", self.task, ["D001"])
+        self.assertEqual(attach.call_args.args[3], "D-1")
+
     def test_an_expired_task_is_not_handed_in(self):
         # B04：已失效的代录任务（7 天没动作 / 新任务已含同一张票）交单服务端拒，一张都不交
         planned, _groups, _skipped = api.waiting("CO-1", "2026-10", [])

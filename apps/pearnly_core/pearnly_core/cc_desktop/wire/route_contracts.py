@@ -3,7 +3,8 @@
 
 准备时不选电脑，电脑来领任务（拉模式，每 3 秒一次）时才决定由谁写：
 
-- 归属（:func:`owns`）：定时任务的单冻结了读文件夹的那台（``route_device``），只有它写；其余的单只由录入人自己登录过
+- 归属（:func:`owns`）：定时任务的单冻结了读文件夹的那台、代录的单入队时钉了执行的那台（``route_device``，:func:`pin`，12-22），
+  只有它写；其余的单只由录入人自己登录过
   CC 的电脑写（:func:`serves`；一个登录记录都没有的电脑过渡期照旧谁的都写）。同事的电脑等多久都不领，
   没有档位、没有「排了多久谁都能领」；
 - 资格：这台电脑够得到这份账套（可达行状态正常、可写），它的 CC 桌面版支持这张单的载荷版本；
@@ -68,6 +69,8 @@ class Peer(NamedTuple):
     targets: frozenset | None = None
     # 这台 CC 窗口里对话页的页面编号（心跳 ``attention_device``，CC 桌面版 12-04 起带）：认出「发起的这台」用；空 = 没报
     page: str = ""
+    # 还连着（令牌有效）；在 CC 桌面版里断开了的不算他名下的电脑（:func:`registered`）
+    connected: bool = True
 
 
 class Job(NamedTuple):
@@ -77,7 +80,7 @@ class Job(NamedTuple):
     # 录入人（定时任务是规则负责人）
     actor: str
     payload_version: int = 1
-    # 定时任务：读文件夹的那台电脑（只有它写）；空 = 录入人自己的电脑写
+    # 定时任务：读文件夹的那台电脑；代录：入队时钉的那台（:func:`pin`）——只有它写；空 = 录入人自己的电脑写
     route_device: str = ""
     # 无人值守的自动推（冻结了 ``automation``，数字会计员第 3 期第 5 条）：电脑前不会有人等它
     automated: bool = False
@@ -380,6 +383,41 @@ def order(candidates: Iterable[str], *, origin: str = "", own: Iterable[str] = (
     return sorted(set(candidates or ()), key=lambda item: (item != origin, item not in own, item))
 
 
+def registered(actor: str, peers: Mapping[str, Peer]) -> list:
+    """``actor`` 名下登记着的电脑（他在上面登录过 CC、没断开）。没有登录记录的旧电脑不算任何人的。纯函数。"""
+    return sorted(name for name, peer in peers.items()
+                  if actor and (peer or Peer()).connected and actor in ((peer or Peer()).users or ()))
+
+
+def pin(actor: str, reachers: Iterable[str], peers: Mapping[str, Peer], *, origin: str = "", chosen: str = "",
+        last: str = "", version: int = 1) -> str | None:
+    """代录单入队时钉哪台电脑（``route_device``；用户 10-16「谁的活谁的电脑做」，12-22 真机：同一本账套挂在两台上时单子落到另一台）。
+    钉住以后只有那台领，它关着就排队等、不放开给别的电脑（:func:`owns`）。``reachers``：够得到、能写这份账套的电脑。
+
+    - 这个任务已经钉过的（``chosen``）还够得到就仍是它：一个任务从头到尾一台电脑，重交、作答后也不换；
+    - 从 CC 桌面版窗口发起的钉发起的这台（:func:`origin`）；
+    - 从网页 / 手机发起的钉他自己在线的那台；一台都不在线也钉他自己的、等它上线，不让同事的电脑替——代录要占用那台电脑上的
+      Express（与直写有意不同：直写 11-17 起同事的可以替）。几台可选时取上次给他录单的那台（``last``），没有按设备号；
+    - 他名下登记过电脑、却没有一台能写这份账套 → ``None``（交单时就说没有能写的电脑，不落到同事那儿）；
+    - 他名下一台都没登记过（只用手机的成员）→ 不钉，照直写在领单时判（:func:`decide`）；只有没登录记录的旧电脑在线时钉它。
+    几台里先取支持这个载荷版本的；都不支持照样钉，领单时说「需更新」。纯函数。"""
+    reachers = {item for item in reachers or () if item in peers}
+    if chosen and chosen in reachers:
+        return chosen
+    own = registered(actor, peers)
+    if own:
+        able = [item for item in own if item in reachers]
+        if not able:
+            return None
+        able = [item for item in able if supports(peers[item], version)] or able
+        if origin in able:
+            return origin
+        able = [item for item in able if peers[item].online] or able
+        return last if last in able else able[0]
+    return next((item for item in sorted(reachers) if not peers[item].users and peers[item].online
+                 and supports(peers[item], version)), "")
+
+
 _PAGE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")  # 同对话页报「在看」时站点认的页面编号
 
 
@@ -456,5 +494,5 @@ __all__ = ["Account", "Decision", "EXPRESS", "Job", "MAX_HEADS", "MAX_TARGETS", 
            "OWN", "PREFER_SECONDS", "Peer", "READER", "ROUTES", "TRIED", "next_try", "order", "origin", "stored_page", "tried_of", "with_tried",
            "yields", "STAND_IN", "STICKY", "STICKY_SECONDS", "STUCK", "UNREACHABLE", "VERSION", "WRITER_CONNECTED", "WRITER_MISSING",
            "WRITER_NEEDS_UPDATE", "WRITER_NO_WRITER", "WRITER_OFFLINE", "WRITER_RULE_SINCE", "attended", "db_time", "decide",
-           "heads", "needs_update", "operates", "owner_online_elsewhere", "owns", "pick_user", "serves", "stand_in_open",
+           "heads", "needs_update", "operates", "owner_online_elsewhere", "owns", "pick_user", "pin", "registered", "serves", "stand_in_open",
            "stored_targets", "sticky_holder", "supports", "targets_of", "writer_status"]

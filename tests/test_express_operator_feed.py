@@ -224,7 +224,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
         return [{"doc_id": i, "status": "sent"} for i in ids]
 
     products.status, products.submit = status, submit
-    products.waiting_on = lambda company, user: state.get("waiting_on", {}).get((company, user), "")
+    products.waiting_on = lambda company, user, computer="": state.get("waiting_on", {}).get((company, user, computer) if computer else (company, user), "")
     # 本人此刻没有能写的电脑时那一句（产品 computer_state + reason_text；默认能写，回空串）
     products.computer_words = lambda company, user: state.get("computer", {}).get((company, user), "")
     products.withdraw = lambda company, ids: {}
@@ -428,7 +428,7 @@ class ProjectionTests(unittest.TestCase):
     def test_a_task_waiting_for_the_computer_names_the_owners_computer(self):
         # A 线 11-12：任务排着等电脑时，整段进度带上在等的本人电脑名称（产品钩子 waiting_on，按任务主人；同事的电脑不算），
         # 页面写「等待电脑 · 名称」；在录、产品没给时不带
-        self.state["waiting_on"] = {("CO-1", "a@example.com"): "PC-ME"}
+        self.state["waiting_on"] = {("CO-1", "a@example.com", "CCD-1"): "PC-ME"}
         whole = lambda status: [e for e in self.project(_task(status, [_doc(1, "queued")]))
                                 if e["type"] == "pearnly.progress" and not e["tool_use_id"]]
         self.assertEqual([(e["label"], e["detail"]) for e in whole("queued")], [("waiting_computer", "PC-ME")])
@@ -444,8 +444,11 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual([(e["label"], e["detail"]) for e in rows], [("waiting_computer", "CC Desktop not connected")])
         self.assertEqual([(e["label"], e["detail"]) for e in self.project(_task("running", [_doc(1, "queued")]))
                           if e["type"] == "pearnly.progress" and e["tool_use_id"]], [("queued", "")])  # 在录时照旧
-        self.state["waiting_on"] = {("CO-1", "a@example.com"): "PC-ME"}  # 本人有电脑在等（关着）：照旧写电脑名
+        self.state["waiting_on"] = {("CO-1", "a@example.com", "CCD-1"): "PC-ME"}  # 本人有电脑在等（关着）：照旧写电脑名
         self.assertEqual([e["detail"] for e in whole("queued")], ["PC-ME"])
+        # 12-22：任务钉了一台（CCD-1）只看那台：他别的电脑关着不算在等
+        self.state["waiting_on"], self.state["computer"] = {("CO-1", "a@example.com"): "PC-OTHER"}, {}
+        self.assertEqual([e["detail"] for e in whole("queued")], [""])
 
     def test_the_end_is_in_the_language_of_the_conversation_page_live_and_on_replay(self):
         """12-22 用户定：对话里服务端写的话跟那段对话页面的语言（账号是泰文、页面是中文时，收尾那句以前是泰文）；实时推送与整段重放

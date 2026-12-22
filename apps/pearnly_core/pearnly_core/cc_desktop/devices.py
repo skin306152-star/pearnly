@@ -123,8 +123,9 @@ def revalidate(context: Context) -> Context:
 def leave(context: Context) -> dict:
     """电脑自己断开（CC 桌面版删掉这个成员）：作废这把令牌、删掉它报的账套名单（再连上时心跳整份重报），电脑行与登录记录留着。
     名单留着的话产品还会按它挑账套、建公司（10-23：断开的电脑名单里的账套被挑中，读主档一直「电脑离线」）。"""
-    from pearnly_core.cc_desktop import books
+    from pearnly_core.cc_desktop import books, jobs
 
+    jobs.release_pins(context.device)  # 先动写账件、再动电脑行（同领单的次序）
     doc = frappe.get_doc(DEVICE, context.device, for_update=True)
     doc.update({"token_digest": None, "last_seen_at": None})
     documents.persist(doc)
@@ -209,7 +210,7 @@ def peers() -> dict:
                                            online=bool(row.token_digest) and contracts.online(row.last_seen_at, moment),
                                            payload_version=row.max_payload_version or None,
                                            targets=route_contracts.targets_of(row.operator_targets),
-                                           page=row.page_device or "")
+                                           page=row.page_device or "", connected=bool(row.token_digest))
             for row in rows}
 
 

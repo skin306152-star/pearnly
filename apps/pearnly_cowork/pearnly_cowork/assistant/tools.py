@@ -1091,6 +1091,14 @@ def _submit_one(name, connection, account_set_key, posting_kind, route_device, o
                 frappe.db.commit()
             return {"document": name, **staged}
         operator = {**operator, application.MRERP_OPERATOR_STAGE: staged["block"]}
+    if operator and adapter == "express":
+        # 代录钉在发起的那台电脑上（谁的活谁的电脑做，12-22）：``route_device`` 传进来的是这个任务已经钉过的
+        route_device = destinations.pin(target, going["account_set"], chosen=route_device)
+        if route_device is None:
+            # 他自己的电脑没有一台能写这份账套：同确认时的原因，不落到同事的电脑上（代录要占用那台的 Express）
+            push_state.record_failure(name, "push.no_writer", **going)
+            frappe.db.commit()
+            return {"document": name, "status": "failed", "reason": "push.no_writer"}
     result = application.submit(name, target, key, doc.record_version, revision, account_set, None, None, posting_kind,
                                 route_device=route_device if adapter == "express" or mrerp_operator else "",
                                 operator=operator,
@@ -1100,7 +1108,7 @@ def _submit_one(name, connection, account_set_key, posting_kind, route_device, o
     frappe.db.commit()
     if result.get("status") in ("failed", "cancelled", "manual"):
         return {"document": name, "status": result.get("status"), "reason": str(result.get("reason") or "")[:300]}
-    return {"submitted": (adapter, target, key, result)}
+    return {"submitted": (adapter, target, key, result), **({"computer": route_device} if operator and route_device else {})}
 
 
 def _push_one(name, connection=None, account_set_key=None, posting_kind=None, route_device="", operator=None) -> dict:
@@ -1138,7 +1146,8 @@ def _push_one(name, connection=None, account_set_key=None, posting_kind=None, ro
             frappe.db.commit()
             return {"document": name, "status": "failed", "reason": str(error)[:300]}
     # 账本记录名只给下面等结论用（`_settle`），不交给模型
-    sent = {"document": name, "status": "sent", "adapter": adapter, "record": result.get("name")}
+    sent = {"document": name, "status": "sent", "adapter": adapter, "record": result.get("name"),
+            **({"computer": staged["computer"]} if staged.get("computer") else {})}
     if adapter == "express":
         # Express 由那台电脑上的 CC 桌面版写入：不在线就先排着，连上后自动写。
         sent["cc_desktop_online"] = destinations.online(adapter, target)
