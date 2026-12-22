@@ -343,6 +343,8 @@ def save(values, *, cc_session=None):
             if direction == "sales" and accounts is not None:
                 # 销项的默认科目是收入科目：只收这份账套科目表里的收入类（用户 2026-10-20）
                 accounts = contracts.income_codes(found.get("reported_accounts"))
+            elif found.get("reported_accounts_incomplete"):
+                accounts = None  # 科目表没报全：不拿它核（同没读到），推送时电脑按账套现状核
             defaults = contracts.defaults(_faithful(values.get("defaults"), accounts, departments), direction=direction,
                                           posting_kind=posting_kind, accounts=accounts, departments=departments)
     except contracts.ContractError as error:

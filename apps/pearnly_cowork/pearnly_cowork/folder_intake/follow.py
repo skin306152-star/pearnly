@@ -21,6 +21,7 @@ import frappe
 from pearnly_cowork.connections import preparation
 from pearnly_cowork.folder_intake import contracts
 from pearnly_cowork.push.native import service as ledger
+from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
 HISTORY = "Cowork OCR History"
@@ -100,6 +101,6 @@ def fixed_in(rule, account_set, fixed):
         if kind not in kept:
             continue
         codes = {str(row.get("code")) for row in masters.get(field) or [] if isinstance(row, dict) and row.get("code")}
-        if kept[kind] not in codes:
+        if kept[kind] not in codes and not choice_rules.incomplete(masters, field):  # 没报全：找不到不等于没有
             kept.pop(kind)
     return kept
