@@ -30,6 +30,9 @@ INTERVAL = 300
 # 24MB 留出余量。同时必须保证 MariaDB 的 `max_allowed_packet` 覆盖它：
 # 生产 compose 的 mariadb 已带 `--max-allowed-packet=64M`。
 MAX_BYTES = 24 * 1024 * 1024
+# 每个操作员最多留多少组菜单 5 查询的结果。必要理由：一组是这次条件下的整份销售列表（可到几千行），条件由操作员随便打、
+# 组数没有自然上界，不收就一直占着快照表和每天的备份。结果只供翻页（`sales_readback` 新鲜度口径），留最近 32 组绰绰有余。
+# 超出不拒绝查询：淘汰最久没查的那几组，再查时照常现读（12-22 前是第 33 种报「已登记的查询条件过多」）。
 MAX_REQUESTS = 32
 REQUEST_TTL = 7 * 86400
 #: 变更流水的水位（模块事件总数 + 已处理的流水号）。不是快照，只走内部读写。
@@ -580,11 +583,13 @@ def request(endpoint, dataset, params, *, reader="sales"):
         name = _name(key, dataset)
         guard = _name(key, "request_guard")
         _ensure(guard, key, "request_guard", exclusive=True, _database=database)
-        active = database.sql(f"SELECT dataset FROM `tab{DT}` WHERE scope_key=%s "
-            "AND requested_at>%s AND COALESCE(request_json, '')!='' FOR UPDATE",
-            (key, time.time() - REQUEST_TTL), pluck=True)
-        if len(active) >= MAX_REQUESTS and dataset not in active:
-            raise SnapshotUnavailable("ERR_DMS_SNAPSHOT_REQUEST_LIMIT")
+        kept = database.sql(f"SELECT name FROM `tab{DT}` WHERE scope_key=%s AND name!=%s "
+            "AND COALESCE(request_json, '')!='' ORDER BY requested_at DESC, name FOR UPDATE",
+            (key, name), pluck=True)
+        # 只清结果、不删行：那一行若正有读取在跑，读完照样落地、照样出结果
+        if kept[MAX_REQUESTS - 1:]:
+            database.sql(f"UPDATE `tab{DT}` SET payload=NULL, generation=NULL, request_json=NULL, requested_at=0, "
+                "modified=UTC_TIMESTAMP(6) WHERE name IN %s", (tuple(kept[MAX_REQUESTS - 1:]),))
         _ensure(name, key, dataset, _database=database)
         database.sql(f"UPDATE `tab{DT}` SET request_json=%s, requested_at=%s, "
             "modified=UTC_TIMESTAMP(6) WHERE name=%s", (raw, time.time(), name))

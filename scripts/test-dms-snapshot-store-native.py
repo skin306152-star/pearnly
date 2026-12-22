@@ -413,6 +413,31 @@ class NativeSnapshotStore(SnapshotLabCase):
         self.unavailable("ERR_DMS_SNAPSHOT_PENDING", store.read, a, "sales.query", reader="sales")
         self.assertEqual(self.observe(dataset="sales.query", reader="sales"), {"unavailable": "ERR_DMS_SNAPSHOT_PENDING"})
 
+    def test_the_33rd_query_condition_is_read_and_the_least_recent_result_is_dropped(self):
+        """12-22: the 33rd different condition within 7 days was refused with "too many query conditions"."""
+        key = self.key(reader="sales")
+        for index in range(store.MAX_REQUESTS):
+            store.request(self.endpoint, "query.kept" + str(index), {"query": "SYNTHETIC"})
+            frappe.db.commit()
+            self.assertTrue(store.publish(self.endpoint, "query.kept" + str(index), {"rows": [index]}, time.time(),
+                                          reader="sales", expected_scope=key))
+            frappe.db.commit()
+        store.request(self.endpoint, "query.kept0", {"query": "SYNTHETIC"})  # asked again: no longer the least recent
+        store.request(self.endpoint, "query.new", {"query": "SYNTHETIC"})
+        frappe.db.commit()
+        store.publish(self.endpoint, "query.new", {"rows": ["new"]}, time.time(), reader="sales", expected_scope=key)
+        frappe.db.commit()
+        self.assertEqual(store.read(self.endpoint, "query.new", reader="sales")["data"], {"rows": ["new"]})
+        self.assertEqual(store.read(self.endpoint, "query.kept0", reader="sales")["data"], {"rows": [0]})
+        self.unavailable("ERR_DMS_SNAPSHOT_PENDING", store.read, self.endpoint, "query.kept1", reader="sales")
+        self.assertEqual(len(store.requested(self.endpoint)), store.MAX_REQUESTS)
+        # the dropped condition is simply read again when it is asked for
+        store.request(self.endpoint, "query.kept1", {"query": "SYNTHETIC"})
+        frappe.db.commit()
+        store.publish(self.endpoint, "query.kept1", {"rows": ["again"]}, time.time(), reader="sales", expected_scope=key)
+        frappe.db.commit()
+        self.assertEqual(store.read(self.endpoint, "query.kept1", reader="sales")["data"], {"rows": ["again"]})
+
     def test_query_request_limit_serializes_two_old_snapshot_contenders(self):
         self.key(reader="sales")
         for index in range(31):
@@ -439,12 +464,12 @@ class NativeSnapshotStore(SnapshotLabCase):
                 output, error = child.communicate(timeout=20)
                 self.assertEqual(child.returncode, 0, error[-1500:])
                 results.append(json.loads(output))
-            self.assertCountEqual(results, [{"ok": True}, {"error": "ERR_DMS_SNAPSHOT_REQUEST_LIMIT"}])
+            self.assertEqual(results, [{"ok": True}, {"ok": True}])  # both are served; one old condition makes room
             frappe.db.rollback()
             requests = store.requested(self.endpoint)
             self.assertEqual(len(requests), 32)
             self.assertEqual(sum(row["dataset"] in {"sales.limit.first", "sales.limit.second"}
-                                 for row in requests), 1)
+                                 for row in requests), 2)
         finally:
             for child in children:
                 if child.poll() is None:
