@@ -588,10 +588,10 @@ class StockSearch(unittest.TestCase):
                    "qr_payload": "https://example.test/item/42", "internal_code": "TC-FT-0028", "category_name": "Drinks",
                    "attribute": "Green"}
         for query in ("matcha", "p-0007", "8850001112223", "item/42", "tc-ft", "drinks", "green", "prd-00042",
-                      "matcha latte", "matcha  latte", "", None):
+                      "matcha latte", "matcha  latte", "latte matcha", "green p-0007", "", None):  # 不论先后、可以跨栏（12-22）
             self.assertTrue(matches(product, query), query)
         self.assertFalse(matches(product, "8850009999999"))
-        self.assertFalse(matches(product, "latte matcha"))  # 几个词按顺序（同选择框 ``like`` 口径）
+        self.assertFalse(matches(product, "latte mocha"))  # 每个词都要有
         self.assertFalse(matches({}, "x"))
 
 

@@ -202,7 +202,12 @@ class WritePlanTests(unittest.TestCase):
                     for item in items if item["state"] == "proposed" and set(item["docs"]) & set(docs)]
 
         guide.documents = types.SimpleNamespace(proposals=proposals)
-        modules = {"frappe": _frappe(), "pearnly_core": types.ModuleType("pearnly_core"), "pearnly_core.assistant": assistant,
+        # 打几个词怎么算（`desk.text_search`，真实现，纯规则）
+        desk = types.ModuleType("pearnly_core.desk")
+        spec = importlib.util.spec_from_file_location("pearnly_core.desk.text_search", CORE / "desk/text_search.py")
+        desk.text_search = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(desk.text_search)
+        modules = {"frappe": _frappe(), "pearnly_core.desk": desk, "pearnly_core": types.ModuleType("pearnly_core"), "pearnly_core.assistant": assistant,
                    "pearnly_core.assistant.sessions": sessions, "pearnly_core.assistant.contracts": assistant.contracts,
                    "pearnly_core.write_precheck": write_precheck, "pearnly_core.write_precheck.products": products,
                    "pearnly_core.express_operator": express_operator, "pearnly_core.express_operator.api": operator_api,
