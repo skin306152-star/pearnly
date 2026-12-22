@@ -18,6 +18,11 @@ export const offerCompanyPicker = (open: Asker) => { asker = open; };
 /** 说过「最近」的对话（本页内，按对话的本地编号）；同一段对话正弹着的那一次（一批加几份票只弹一次）。 */
 const declined = new Set<string>();
 const asking = new Map<string, Promise<boolean>>();
+/** 拖进来的几份票是一份接一份加的：关掉弹窗的答案留这么久给后面几份用，不每份再弹一次（人来不及在这么短里再加一次）。 */
+const SAME_DROP_MS = 300;
+/** 卡开出来已经弹过一次的引导：切走再回来、卡重新挂上都不再弹（要挂公司点「公司」）。 */
+const offered = new Set<string>();
+export const offerOnce = (run: string) => !offered.has(run) && !!offered.add(run);
 export const declineCompany = (thread: string) => { declined.add(thread); };
 export const companyDeclined = (thread: string) => declined.has(thread);
 
@@ -55,7 +60,7 @@ export async function chooseCompany(sessionId: string | null, id: string, title:
 export function companyFirst(thread: string, sessionId: string | null, again = false): Promise<boolean> {
   const running = asking.get(thread);
   if (running) return running;
-  const run = (async () => {
+  const run: Promise<boolean> = (async () => {
     await projectsReady();
     if (!companyMissing(sessionId) || (declined.has(thread) && !again)) return true;
     const operator = !sessionId && listMode() === "operator";
@@ -70,7 +75,9 @@ export function companyFirst(thread: string, sessionId: string | null, again = f
         done(true);
       }, () => done(false), operator ? null : "");   // 代录一定要有公司：不给「最近」
     });
-  })().finally(() => asking.delete(thread));
+  })();
   asking.set(thread, run);
+  const over = () => void asking.delete(thread);
+  run.then((go) => { if (go) over(); else setTimeout(over, SAME_DROP_MS); }, over);
   return run;
 }
