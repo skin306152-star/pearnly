@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.line_ui import pick
-from pearnly_core.line_ui.labels import typed_number
+from pearnly_core.line_ui.labels import fit_lines, typed_number
 
 ASKING = "items"
 ACTION = "cowork_item"
@@ -110,14 +110,16 @@ def first_question(history, rows) -> dict:
     ask = " · ".join(part for part in (_("choice.ask.item"), _scope(items[0]) if items else "") if part)
     expense = bool(items) and all(row.get("expense", True) for row in items)
     # 文案第一行是描述句（用户 12-17）
-    lines = [_why(expense), _title(history), ask, _("cowork.line.items.new")] + [f"{index}. {_row_text(row)}"
-                                                                                for index, row in enumerate(items, 1)]
+    # 行数没有上限、一条消息的字数有：装不下的写「另有 N 项」（选「逐项选择」时照样一行一行问到）
+    text = fit_lines([_why(expense), _title(history), ask, _("cowork.line.items.new")],
+                     [f"{index}. {_row_text(row)}" for index, row in enumerate(items, 1)],
+                     lambda left: _("line.list.more").format(left))
     # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
     from pearnly_core.write_precheck import preselect
 
     each = preselect.common(BUTTON_OF.get(row.get("preselect") or "", "") for row in _items(rows))
     first = {"new": "all_new", "expense": "all_expense", preselect.MIXED: "each"}.get(each, "")
-    return _message("\n".join(part for part in lines if part), _first([
+    return _message(text, _first([
         _button(_("cowork.line.items.allNew"), v="all_new"),
         *([_button(_("cowork.line.items.allExpense"), v="all_expense")] if expense else []),
         _button(_("cowork.line.items.each"), v="each")], first))

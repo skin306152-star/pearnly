@@ -1637,6 +1637,7 @@ intake.title,取り込みワークベンチ
 intake.wait.page,{0}/{1} ページ目
 intake.wait.queued,順番待ち
 intake.wait.uploading,アップロード中
+line.list.more,ほか {0} 件
 line.queue.more,残り {0} 件
 nav.cashier,POS レジ
 nav.clients,顧客管理
@@ -1875,6 +1876,7 @@ username / password are required,username / password は必須です
 {0} is not entered in {1},{0} は {1} に未入力
 {0} is not entered in {1}: {2},{0} は {1} に未入力：{2}
 {0} more documents,残り {0} 件
+{0} more items,ほか {0} 件
 {0} not done: {1},未完了 {0} 件：{1}
 {0} of {1} pages used this cycle; {2} remaining.,今期{0}/{1}ページ使用、残り{2}ページ。
 {0} pages per cycle,1期間あたり{0}ページ

@@ -1635,6 +1635,7 @@ intake.title,Intake Workbench
 intake.wait.page,Page {0}/{1}
 intake.wait.queued,Queued
 intake.wait.uploading,Uploading
+line.list.more,{0} more items
 line.queue.more,{0} more documents
 nav.cashier,POS
 nav.clients,Customers
@@ -1873,6 +1874,7 @@ username / password are required,username / password are required
 {0} is not entered in {1},{0} is not entered in {1}
 {0} is not entered in {1}: {2},{0} is not entered in {1}: {2}
 {0} more documents,{0} more documents
+{0} more items,{0} more items
 {0} not done: {1},{0} not done: {1}
 {0} of {1} pages used this cycle; {2} remaining.,{0} of {1} pages used this cycle; {2} remaining.
 {0} pages per cycle,{0} pages per cycle

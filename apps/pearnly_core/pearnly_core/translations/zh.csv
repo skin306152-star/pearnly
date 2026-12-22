@@ -1637,6 +1637,7 @@ intake.title,录入工作台
 intake.wait.page,第 {0}/{1} 页
 intake.wait.queued,排队中
 intake.wait.uploading,上传中
+line.list.more,另有 {0} 项
 line.queue.more,还有 {0} 张
 nav.cashier,收银 POS
 nav.clients,客户管理
@@ -1875,6 +1876,7 @@ username / password are required,username / password 必填
 {0} is not entered in {1},{0} 未写入 {1}
 {0} is not entered in {1}: {2},{0} 未写入 {1}：{2}
 {0} more documents,还有 {0} 张
+{0} more items,另有 {0} 项
 {0} not done: {1},未完成 {0} 张：{1}
 {0} of {1} pages used this cycle; {2} remaining.,本周期已用 {0}/{1} 页，剩余 {2} 页。
 {0} pages per cycle,每周期 {0} 页

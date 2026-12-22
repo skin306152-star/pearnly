@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
-from pearnly_core.line_ui import pick  # noqa: E402
+from pearnly_core.line_ui import labels, pick  # noqa: E402
 
 FIRST, SECOND, MORE = "选择仓库", "输入仓库名称或编号查找", "结果过多"
 
@@ -65,6 +65,27 @@ class Results(unittest.TestCase):
         # 调用方只多取了一个、不知道总数：``more`` 照样出末行
         self.assertEqual([pick.sure(text) for text in ("7", "๑๒", "500", "0042", "acme", "a1")], [False, False, False, True, True, True])
         self.assertEqual(pick.results("找到 12+ 个", ["A"] * 12, True, MORE).splitlines()[-1], MORE)
+
+
+class FitLines(unittest.TestCase):
+    """一条消息装不下全部行：列到装得下为止，末行说还有几行（限制整改 M36，原来超过 5000 字整条发不出、卡片永远不出）。"""
+
+    def test_everything_fits_without_a_last_line(self):
+        self.assertEqual(labels.fit_lines(["Choose", ""], ["1. Ice", "2. Cup"], str), "Choose\n1. Ice\n2. Cup")
+
+    def test_what_does_not_fit_is_counted(self):
+        rows = [f"{n}. {'น้ำแข็งหลอด ' * 8}" for n in range(1, 121)]
+        text = labels.fit_lines(["Choose"], rows, lambda left: f"{left} more")
+        lines = text.split("\n")
+        self.assertLessEqual(len(text.encode("utf-16-le")) // 2, labels.MESSAGE_MAX)
+        self.assertEqual(lines[1:-1], rows[:len(lines) - 2])
+        self.assertEqual(lines[-1], f"{120 - (len(lines) - 2)} more")
+        self.assertGreater(len(lines), 30)
+
+    def test_wide_characters_count_twice_as_line_does(self):
+        text = labels.fit_lines([], ["😀" * 30] * 100, lambda left: f"{left} more")
+        self.assertLessEqual(len(text.encode("utf-16-le")) // 2, labels.MESSAGE_MAX)
+        self.assertTrue(text.endswith(" more"))
 
 
 class OneLimit(unittest.TestCase):
