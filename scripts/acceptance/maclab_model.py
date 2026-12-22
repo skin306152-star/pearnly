@@ -6,8 +6,10 @@
     python3 scripts/acceptance/maclab_model.py status erp|cowork  # 只看接没接（只报有没有、尾号，不报值）
 
 - 栈由 `scripts/maclab.sh` 的同一组环境变量定（MACLAB_STACK、MACLAB_CONFIG_DIR、端口……），与运行器一致。
-- 密钥只从本机 `~/.config/pearnly-claude-ocr/runtime.env` 的 PEARNLY_ANTHROPIC_API_KEY 取（用户 11-10 定：测试一律 6QAA 那把），
-  写两处：栈的运行参数文件（600，进容器环境 → `claude_ocr.client` 没有远端地址时本进程直连）与站点配置 `pearnly_assistant_api_key`
+- **不是改识别的测试不接真模型**（用户 12-22 定）：用假模型 `scripts/scenarios/ocr_stub.py`，做法见 `docs/development/test-environment.md`
+  「不调真识别」。确实要真模型的，先报预计花费，用户同意后按当时给的测试密钥跑。
+- 密钥从 `PEARNLY_ACC_MODEL_KEYS` 指的文件（一行 `PEARNLY_ANTHROPIC_API_KEY=…`）取，没有默认值；`~/.config/pearnly-claude-ocr/runtime.env` 是线上
+  识别服务的配置（`scripts/claude-ocr/deploy.sh` 每次部署照线上重写），给了它也拒绝。写两处：栈的运行参数文件（600，进容器环境 → `claude_ocr.client` 没有远端地址时本进程直连）与站点配置 `pearnly_assistant_api_key`
   （CC 对话）。经标准输入交给容器，不进命令行、不打印；回读只比尾号。
 - 识别准入与「已配置」的站点项沿用 `scripts/scenarios/real_run_preflight.py` 的 OCR_CONFIG（合成值，只为过判断），引擎 claude。
 - 改了运行参数文件要重建容器：`on` / `off` 末尾自动 `maclab.sh up <产品>`（同一份栈，只重建变了的容器）。
@@ -22,7 +24,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KEY_FILE = Path(os.environ.get("PEARNLY_ACC_MODEL_KEYS", Path.home() / ".config" / "pearnly-claude-ocr" / "runtime.env"))
+KEY_FILE_ENV = "PEARNLY_ACC_MODEL_KEYS"
+PRODUCTION_MARK = "PEARNLY_CLAUDE_OCR_URL="  # 带着线上识别服务地址的就是线上那份配置
 KEY_NAME = "PEARNLY_ANTHROPIC_API_KEY"
 SITE_KEY = "pearnly_assistant_api_key"
 # 对话引擎（`pearnly_core.assistant.engines.ENGINES` 的代码）：只配密钥不配引擎时站点回「本站点尚未设置 CC」（11-24 首跑三条对话场景就是这样红的）
@@ -44,12 +47,18 @@ def stack(app: str) -> dict:
 
 
 def read_key() -> str:
-    for line in KEY_FILE.read_text(encoding="utf-8").splitlines():
+    named = os.environ.get(KEY_FILE_ENV, "")
+    if not named:
+        raise SystemExit(f"没有给测试密钥：{KEY_FILE_ENV}=<密钥文件>。不是改识别的测试用假模型 scripts/scenarios/ocr_stub.py")
+    lines = Path(named).expanduser().read_text(encoding="utf-8").splitlines()
+    if any(line.startswith(PRODUCTION_MARK) for line in lines):
+        raise SystemExit(f"{named} 是线上识别服务的配置，测试不用线上的密钥")
+    for line in lines:
         if line.startswith(KEY_NAME + "="):
             key = line.split("=", 1)[1].strip()
             if key.startswith("sk-ant-"):
                 return key
-    raise SystemExit(f"{KEY_FILE} 里没有像样的 {KEY_NAME}")
+    raise SystemExit(f"{named} 里没有像样的 {KEY_NAME}")
 
 
 def tail(value: str) -> str:
