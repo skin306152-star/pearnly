@@ -214,7 +214,7 @@ def test_the_write_line_says_half_way_when_it_cannot_even_reach_the_account_set(
 
     monkeypatch.setattr(worker, "_task_settings", unreachable)
     monkeypatch.setattr(worker.task_journal, "written", lambda _key: None)
-    task = SimpleNamespace(id="t1", key="k1", payload=job("D1", 1, 1), invoice_no="")
+    task = SimpleNamespace(id="t1", key="k1", payload={**job("D1", 1, 1), "account_set": "TEST"}, invoice_no="")  # 不带账套的在这之前就拒了
     assert worker._handle_dbf_task(SimpleNamespace(ui_lang="zh"), qc, task) == "waiting_lock"
     assert sent[0].get("meta") == ({"operator": {K.MAYBE_WRITTEN: True}} if half else None)
     worker._HalfwayAcks(qc, task).ack_failure("t1", "x", error_code="CHOICE", outcome="needs_review", meta={"choice": 1})
