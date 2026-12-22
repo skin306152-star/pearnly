@@ -167,8 +167,9 @@ def _document_options(ctx, txt="", start=0, page_length=20, codes=None):
     with _conversation(ctx):
         found = json.loads(tools.list_documents({"invoice_date_from": month[0], "invoice_date_to": month[1],
                                                  "search": str(txt or "").strip(), "limit": size,
-                                                 "offset": max(0, int(start or 0))}))
-    rows = _own_only(ctx, [row for row in found.get("documents") or () if isinstance(row, dict) and row.get("name")])
+                                                 "offset": max(0, int(start or 0)),
+                                                 **({"own_only": True} if _answer(ctx, "action") in AT else {})}))
+    rows = [row for row in found.get("documents") or () if isinstance(row, dict) and row.get("name")]
     following = found.get("next_offset")
     return {"options": [_document_row(row) for row in rows],
             "more": following is not None and int(following) < int(found.get("total") or 0)}

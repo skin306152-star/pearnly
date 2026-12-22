@@ -1636,8 +1636,20 @@ class PendingTests(unittest.TestCase):
                         modified=datetime(2026, 10, 15, index, 0)) for index in range(3)]
         frappe.db.tables["Cowork OCR History"] = {**{row.name: row for row in rows},   # 替身按放进去的顺序取，新的在前
                                                   **frappe.db.tables["Cowork OCR History"]}
-        self.assertEqual([row.name for row in pending._candidates(limit=2)], ["mine"])
-        self.assertEqual([row.name for row in pending._candidates(limit=4)], ["mine", "task"])
+        plain = frappe.get_list
+        limited = lambda doctype, limit_page_length=None, **kw: plain(doctype, **kw)[:limit_page_length or None]  # noqa: E731 替身不认条数上限
+        with mock.patch.object(frappe, "get_list", limited):
+            self.assertEqual([row.name for row in pending._candidates(limit=2)], ["mine"])
+            self.assertEqual([row.name for row in pending._candidates(limit=4)], ["mine", "task"])
+        # 清单在库里按同一判据筛（`ownership.only_mine`）：代录可选单、「单据」卡的处理 / 改票面
+        from pearnly_cowork.folder_intake import ownership
+
+        filters = ownership.only_mine({"guide_rejected": 0})
+        self.assertEqual(filters["guide_rejected"], 0)
+        self.assertEqual(filters["owner"], ["in", [frappe.session.user, "boss@example.com"]])
+        self.assertEqual(filters["name"], ["not in", ["boss0", "boss1", "boss2"]])
+        frappe.db.tables["Cowork Folder Intake Rule"] = {}
+        self.assertEqual(ownership.only_mine({"guide_rejected": 0}), {"guide_rejected": 0, "owner": frappe.session.user})
 
     def test_an_automatic_push_stopped_on_two_account_sets_for_the_date_is_switched_on_the_spot(self):
         """数字会计员第 3 期（用户 10-17）：自动推前判出多份同期账套（C 类，``book_many``）同「待选账套」：当场列这一组候选
@@ -1895,12 +1907,6 @@ class OperatorSourceTests(unittest.TestCase):
         before = getattr(package, "precheck_source", None)
         package.precheck_source = checking
         self.addCleanup(lambda: setattr(package, "precheck_source", before) if before else delattr(package, "precheck_source"))
-        # 进不进本人待录（`folder_intake.ownership.keep`）另有用例；这里的单都算本人的
-        self.kept = None
-        mine = mock.patch.object(module, "_mine", lambda rows: [row for row in rows
-                                                                  if self.kept is None or row.get("name") in self.kept])
-        mine.start()
-        self.addCleanup(mine.stop)
         return module, calls
 
     def test_precheck_runs_the_push_preparation_for_each_document(self):
@@ -1977,10 +1983,11 @@ class OperatorSourceTests(unittest.TestCase):
         sys.modules["pearnly_cowork.assistant.tools"].list_documents = lambda _q: json.dumps(listed)
         out = module.sources("CO1", "2026-10", 0, 50)
         self.assertEqual([d["group"] for d in out["documents"]], ["expense", "purchase"])
-        # 代录可选单只留进本人待录的（用户 12-04：同事没确认的单不进别人的待录；判据 `folder_intake.ownership.keep`）
-        self.kept = {"h2"}
-        self.assertEqual([d["doc_id"] for d in module.sources("CO1", "2026-10", 0, 50)["documents"]], ["h2"])
-        self.kept = None
+        # 代录可选单只取进本人待录的（用户 12-04）：交给清单在库里筛，取回后不再筛（页、起点、总数都是筛过的）
+        asked = []
+        sys.modules["pearnly_cowork.assistant.tools"].list_documents = lambda q: asked.append(q) or json.dumps(listed)
+        module.sources("CO1", "2026-10", 0, 50)
+        self.assertIs(asked[0]["own_only"], True)
         # 能拖到哪几组（只在入账的三组之间，去掉自己这组；共用层按 regroup 声明认）
         self.assertEqual([d["moves"] for d in out["documents"]], [["purchase", "sales"], ["expense", "sales"]])
         module.precheck("CO1", ["h1", "h2"])

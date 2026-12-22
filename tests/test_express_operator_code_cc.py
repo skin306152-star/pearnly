@@ -646,18 +646,9 @@ class CoworkElsewhereTests(unittest.TestCase):
         parents = {"pearnly_cowork": types.ModuleType("pearnly_cowork"),
                    "pearnly_cowork.assistant": types.ModuleType("pearnly_cowork.assistant")}
         parents["pearnly_cowork.assistant"].tools = tools
-        # 进不进本人待录（`folder_intake.ownership.keep`，用户 12-04）：这里全算本人的，只核每页都经它筛
-        ownership = types.ModuleType("pearnly_cowork.folder_intake.ownership")
-        kept_calls = []
-        ownership.keep = lambda names: kept_calls.append(list(names)) or set(names)
-        folder = types.ModuleType("pearnly_cowork.folder_intake")
-        folder.ownership = ownership
-        parents["pearnly_cowork"].folder_intake = folder
-        with mock.patch.dict(sys.modules, {**parents, "pearnly_cowork.assistant.tools": tools,
-                                           "pearnly_cowork.folder_intake": folder,
-                                           "pearnly_cowork.folder_intake.ownership": ownership}):
+        with mock.patch.dict(sys.modules, {**parents, "pearnly_cowork.assistant.tools": tools}):
             out = source.elsewhere("CO-1", "2026-10")
-            self.assertEqual(len(kept_calls), 3)
+            self.assertTrue(all(c["own_only"] is True for c in calls))  # 只数进本人待录的（用户 12-04），在库里筛
             self.assertEqual(out, [{"month": "2026-11", "count": 1}, {"month": "2026-06", "count": 2},
                                    {"month": "2026-05", "count": 1}])
             self.assertEqual([(c.get("invoice_date_to"), c.get("invoice_date_from"), c["offset"]) for c in calls],

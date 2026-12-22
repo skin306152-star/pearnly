@@ -64,12 +64,14 @@ def scope(user: str | None = None, spec: dict | None = None) -> Scope | None:
 
 
 def target_grants(sc: Scope, held: dict) -> dict:
-    """对方持有的、参与「能不能管」的部分：只看本租户可发的值与只留给主账号的值（Desk User、平台角色不算）。"""
+    """对方持有的、参与「能不能管」的部分：只看本租户可发的值与只留给主账号的值（Desk User、平台角色不算）。「为空即不限」的维度
+    （公司）看全部：停用的公司也算授权，丢掉会让管理员管到带着范围外公司的人（公司重新启用后就看得到）。"""
     reserved = sc.spec.get("reserved") or {}
+    whole = set(sc.spec.get("open_dims", ()))
     result = {}
     for dim in set(sc.spec["assignable"]) | set(reserved):
         universe = set(sc.spec["assignable"].get(dim) or ()) | set(reserved.get(dim) or ())
-        result[dim] = [value for value in (held.get(dim) or ()) if value in universe]
+        result[dim] = [value for value in (held.get(dim) or ()) if dim in whole or value in universe]
     return result
 
 
