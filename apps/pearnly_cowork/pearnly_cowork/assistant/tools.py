@@ -2806,7 +2806,8 @@ def withdraw_push(tool_input) -> str:
     from pearnly_cowork.push.application import service as application_service
 
     scope.require("intake")
-    names = list(dict.fromkeys(str(n) for n in tool_input.get("documents") or [] if n))[:WITHDRAW_MAX]
+    given = list(dict.fromkeys(str(n) for n in tool_input.get("documents") or [] if n))
+    names = given[:WITHDRAW_MAX]
     if not names:
         frappe.throw(_("No documents were given."))
     refused = _documents_company_refusal(names)
@@ -2835,7 +2836,7 @@ def withdraw_push(tool_input) -> str:
             results.append({"document": name, "status": "not_withdrawn", "reason": str(error)[:300]})
     if any(item["status"] == "withdrawn" for item in results):
         frappe.db.commit()
-    return _json({"results": results})
+    return _json({"results": results + direct_push.beyond(given, WITHDRAW_MAX, "not_withdrawn")})
 
 
 def preview_withdraw_push(tool_input) -> list:
@@ -2858,7 +2859,8 @@ def delete_documents(tool_input) -> str:
     from pearnly_cowork.history import removal
 
     scope.require("intake")
-    names = [str(n) for n in (tool_input.get("documents") or [])][:DELETE_MAX]
+    given = list(dict.fromkeys(str(n) for n in tool_input.get("documents") or []))
+    names = given[:DELETE_MAX]
     if not names:
         frappe.throw(_("No documents were given."))
     refused = _documents_company_refusal(names)  # 卡片前已拒过；放行后再核一次
@@ -2871,7 +2873,8 @@ def delete_documents(tool_input) -> str:
         frappe.db.rollback()
         frappe.clear_messages()
         return _json({"status": "not_deleted", "reason": str(error)[:300]})
-    return _json(result)
+    left = direct_push.beyond(given, DELETE_MAX, "not_deleted")
+    return _json({**result, "results": left} if left else result)
 
 
 def export_review_workbook(tool_input) -> str:
@@ -2882,7 +2885,8 @@ def export_review_workbook(tool_input) -> str:
     from pearnly_cowork.roundtrip.export import ExportError
 
     scope.require_read()
-    names = list(dict.fromkeys(str(n) for n in (tool_input.get("documents") or [])))[:EXPORT_MAX]
+    given = list(dict.fromkeys(str(n) for n in (tool_input.get("documents") or [])))
+    names = given[:EXPORT_MAX]
     if not names:
         frappe.throw(_("No documents were given."))
     try:
@@ -2896,7 +2900,9 @@ def export_review_workbook(tool_input) -> str:
     # 站点时区的时间（容器里的 time.strftime 是 UTC，2026-10-11 测试：凌晨 2 点导出的文件名写成前一天 19 点）
     stamp = frappe.utils.now_datetime().strftime("%Y%m%d-%H%M%S")
     path = chat_files.add_to_conversation(f"cowork-review-{stamp}.xlsx", content, XLSX)
-    return _json(_added_to_chat({"status": "exported", "documents": len(names), "file": path}, path))
+    left = direct_push.beyond(given, EXPORT_MAX, "not_exported")
+    return _json(_added_to_chat({"status": "exported", "documents": len(names), "file": path,
+                                 **({"results": left} if left else {})}, path))
 
 
 # ---------------- 对账：银行对账、收入对账、销项税核查（同一套 recon_center，按 kind） ----------------

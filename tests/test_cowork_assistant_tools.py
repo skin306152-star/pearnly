@@ -1225,6 +1225,13 @@ class DeleteAndExportTests(unittest.TestCase):
         self.assertEqual(self.calls, [("delete", ["H1", "H2"])])
         self.assertEqual(out, {"deleted": 1, "skipped": 1})
 
+    def test_what_is_over_the_limit_is_reported_not_dropped(self):
+        # 限制整改（12-22）：超出一次上限的几张原来悄悄切掉，照推送工具同一写法逐张回
+        out = json.loads(tools.delete_documents({"documents": [f"H{n}" for n in range(tools.DELETE_MAX + 2)]}))
+        self.assertEqual(len(self.calls[0][1]), tools.DELETE_MAX)
+        self.assertEqual([(row["document"], row["status"], row["reason"]) for row in out["results"]],
+                         [("H500", "not_deleted", "too_many"), ("H501", "not_deleted", "too_many")])
+
     def test_export_adds_the_workbook_to_the_conversation(self):
         import datetime
 
@@ -4135,12 +4142,13 @@ class CompanyScopeTests(unittest.TestCase):
                 mock.patch.object(frappe.db, "savepoint", lambda name: None, create=True), \
                 mock.patch.object(frappe.db, "rollback", lambda **kw: None, create=True), \
                 mock.patch.object(frappe.db, "commit", lambda: None, create=True):
-            out = json.loads(tools.withdraw_push({"documents": ["Q1", "Q2", "S1", "nope"]}))
+            out = json.loads(tools.withdraw_push({"documents": ["Q1", "Q2", "S1", "nope", *(f"X{n}" for n in range(20))]}))
         by = {item["document"]: item for item in out["results"]}
         self.assertEqual(by["Q1"]["status"], "withdrawn")
         self.assertEqual((by["Q2"]["status"], by["Q2"]["reason"]), ("not_withdrawn", "Writing now. Cannot withdraw."))
         self.assertEqual((by["S1"]["status"], by["S1"]["reason"]), ("not_withdrawn", "not_queued"))
         self.assertEqual(by["nope"]["status"], "not_found")
+        self.assertEqual((by["X19"]["status"], by["X19"]["reason"]), ("not_withdrawn", "too_many"))
         self.assertEqual(withdrawn, ["CWP-1"])
         tool = next(item for item in tools.TOOLS if item["name"] == "cowork_withdraw_push")
         self.assertIs(tool["approval"], True)
