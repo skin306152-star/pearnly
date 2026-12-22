@@ -684,6 +684,8 @@ class SharedUploadStateTests(unittest.TestCase):
         # ERP 收单记录读到哪了（共用识别进度）：同 Cowork 一样带页数
         self.assertEqual(work("queued", "running", pages={"pages_done": 63, "page_count": 70, "checked": 0, "to_check": 0}),
                          {"state": "reading", "pages_done": 63, "page_count": 70, "code": ""})
+        self.assertEqual(work("queued", "deferred", pages={"pages_done": 35, "page_count": 70})["state"], "reading")  # 读到一半暂缓
+        self.assertEqual(work("ready", "succeeded", pages={"pages_done": 70, "page_count": 70})["state"], "done")
         self.assertEqual(work("queued", "queued"), {"state": "queued", "pages_done": 0, "page_count": 0, "code": ""})
         self.assertEqual(work("queued", "running")["state"], "reading")
         self.assertEqual(work("ready", "succeeded")["state"], "done")
