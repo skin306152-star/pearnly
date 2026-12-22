@@ -2303,6 +2303,40 @@ covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
 ]
 
 [[flow]]
+id = "erp.express.choice-search"
+title = "ERP Express 弹窗选项多的题（物料 900 项）：到服务端按页搜，「新建」总在末尾看得到，按编码 / 名称搜到第 850 项并选上，选项过期自己续（12-02 真机：887 项里新建排最后，手机只画前 99 项）"
+module = "scripts/flows/erp_express_choice_search.py"
+product = "erp"
+start = "/desk/pearnly-purchase/{doc}"
+user = "purchase"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/write_precheck/choice_pages.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+]
+
+[[flow]]
+id = "cowork.intake.submit-choice-search"
+title = "Cowork 录入编辑页「提交」弹窗选项多的题（物料 5200 项）：到服务端按页搜，排在 5000 项以后的也搜得到、选得上、记得下，选项过期自己续（12-22：原来悄悄只给前 5000 项）"
+module = "scripts/flows/cowork_intake_submit_choice_search.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/write_precheck/choice_pages.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-pick-account"
 title = "Cowork 录入编辑页「提交」没记账套的票（LINE / CC 传进来没定去向、老票）：当场弹「新建录入」同一个弹窗只问账套，选完这一下推出去、票上记成这份账套；连接也没记时摆 ERP 卡；刷新后同样；关掉不推（12-15 目录证据无效修复）"
 module = "scripts/flows/cowork_intake_submit_pick_account.py"

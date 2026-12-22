@@ -399,7 +399,7 @@
 
 	/* 题目说清楚（提问重做 12-16 / 12-17）：标题、顶部单号与对方、题名、分节、原件按共用排法（`pearnly_core/public/desk/choice-dialog.js`，
 	 * ERP 同一份）；这里只给每题的选项。 */
-	function choice_field(item, index, view) {
+	function choice_field(item, index, renew) {
 		// 对方档按方向叫 Express 的栏名「客户编号 / 供应商编号」（12-14 用户同意）；有上下文时题名直说「选择客户 / 选择商品…」
 		const kind = item.kind === "party" ? (String(item.subject || "").startsWith("sales|") ? "customer" : "supplier") : item.kind;
 		const label = p.choice_dialog.label(item) || [__(`cowork.choice.${kind}`), item.label].filter(Boolean).join(" · ");
@@ -420,15 +420,14 @@
 			return {...base, fieldtype: "Select", options: CHOICE_VALUES[item.kind].map(value => ({value,
 				label: __(`cowork.choice.${value}`)}))};
 		}
-		const rows = item.kind === "item" ? (item.non_stock || item.expense ? view.options?.products_all : view.options?.products) : view.options?.accounts;
-		// 费用科目的建议（服务端 `pearnly_core.write_precheck.account_suggest`）排在清单最前、预选第一项；仍要点「保存」才算选定。
+		// 物料 / 科目：服务端把这一题的选项排好交来（建议在最前，「新建」「记费用」在末尾，`service.with_options`），多的打字按页取
+		const text = row => (row.code === NEW_CHOICE ? __("cowork.choice.new") : row.code === EXPENSE_CHOICE ? __("cowork.choice.expenseLine")
+			: [row.code, row.name].filter(Boolean).join(" · "));
 		const suggested = (item.suggested || []).filter(row => row?.code);
-		const first = new Set(suggested.map(row => row.code));
-		const ordered = [...suggested, ...(rows || []).filter(row => !first.has(row.code))];
-		const options = ordered.map(row => ({value: row.code, label: [row.code, row.name].filter(Boolean).join(" · ")}));
-		if (item.kind === "item") options.push({value: NEW_CHOICE, label: __("cowork.choice.new")});
-		if (item.kind === "item" && item.expense) options.push({value: EXPENSE_CHOICE, label: __("cowork.choice.expenseLine")});
-		if (!base.default && suggested.length) base.default = suggested[0].code;  // 服务端没给预选（旧回包）：照旧预选第一条建议
+		if (!base.default && suggested.length) base.default = suggested[0].code;  // 没有预选时预选第一条建议；仍要点「保存」才算选定
+		const long = p.choice_dialog.long(item, text, renew);
+		if (long) return {...base, ...long};
+		const options = (item.options || []).map(row => ({value: row.code, label: text(row)}));
 		// 主档没报上来（科目表空）时只能手填科目码，服务端照样核。
 		return {...base, fieldtype: options.length ? "Autocomplete" : "Data", options};
 	}
@@ -450,7 +449,8 @@
 	 * 不留到推送时停成「需人工」（12-17 真机 A1：两张票 `choice_needed:service_vat`，要再点一次提交）。每轮至少问一道这次没问过的题，
 	 * 服务端再回已问过的（没收下）就停，交推送照常判。 */
 	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking, batch, closed} = {}) {
-		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined};
+		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined, options: "page"};
+		const renew = async () => (await p.call(PUSH_API + "choices", args))?.needed;
 		const asked = new Set();  // 这次已问过 / 已照用的题（类别 + 记答案的键）
 		const asked_key = item => `${item.kind}|${item.record_subject || item.subject}`;
 		for (;;) {
@@ -469,12 +469,12 @@
 			const all = (view?.needed || []).filter(item => !asked.has(asked_key(item)));
 			if (!all.length) return true;
 			all.forEach(item => asked.add(asked_key(item)));
-			if (!await express_choices_round(connection, account_set_key, history, view, all, {asking, batch, closed})) return false;
+			if (!await express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed})) return false;
 		}
 	}
 
 	/** 一轮：这几道题里同一次提交答过的照用，其余弹窗问齐；存下回 true，关掉弹窗回 false。 */
-	async function express_choices_round(connection, account_set_key, history, view, all, {asking, batch, closed} = {}) {
+	async function express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed} = {}) {
 		// 同税号几个对方档：答案记在这张票自己的键（``record_subject``）上；这一次提交里同一题（``subject``）答过的照用，不再弹
 		const key = item => `${account_set_key}|${item.subject}`;
 		const known = all.filter(item => item.record_subject && batch?.has(key(item)));
@@ -491,7 +491,7 @@
 		return new Promise(resolve => {
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
-			const fields = p.choice_dialog.fields(needed, (item, index) => [choice_field(item, index, view),
+			const fields = p.choice_dialog.fields(needed, (item, index) => [choice_field(item, index, renew),
 				...(offers_negallow(item) ? [negallow_field(index)] : [])]);
 			let saved = false;
 			// 没有描述句的题（旧回包）兜底同多题那句「这张票有 N 项需要选择」，不再露旧词「此账套仅需选择一次」

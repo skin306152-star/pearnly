@@ -26,7 +26,7 @@ from pearnly_cowork.push import choices as choice_store
 from pearnly_cowork.push.application.provenance import original_history
 from pearnly_cowork.push.automation import rules as automation_rules
 from pearnly_cowork.push.automation import service as automation_service
-from pearnly_core.write_precheck import account_suggest
+from pearnly_core.write_precheck import account_suggest, contracts as card_rules
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_cowork.push.express import decide as decide_rules
 from pearnly_cowork.push.express import goods_posting
@@ -725,14 +725,14 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     if "item" in kinds:
         options["products"] = [{"code": row["code"], "name": row.get("name") or ""}
                                for row in config.get("reported_products") or []
-                               if isinstance(row, dict) and str(row.get("kind") or "stock") == "stock"][:5000]
+                               if isinstance(row, dict) and str(row.get("kind") or "stock") == "stock"]
     if any(item.get("kind") == "item" and item.get("non_stock") for item in decision["needed"]):
         # 没声明过账类型的行（11-06 按行选）：库存品、非库存品都能选（选非库存品 = 这一行记费用并挂这件）
         options["products_all"] = [{"code": row["code"], "name": row.get("name") or ""}
-                                   for row in config.get("reported_products") or [] if isinstance(row, dict)][:5000]
+                                   for row in config.get("reported_products") or [] if isinstance(row, dict)]
     if kinds & {"account", "receipt"}:
         options["accounts"] = [{"code": row["code"], "name": row.get("name") or ""}
-                               for row in config.get("reported_accounts") or [] if isinstance(row, dict)][:2000]
+                               for row in config.get("reported_accounts") or [] if isinstance(row, dict)]
     state, changed = _suggest(decision["needed"], loaded.doc.name, target.account_set, fields, config, hint=hint,
                               refresh=True)
     if changed:
@@ -775,6 +775,27 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     elif planned:
         result["planned"] = planned  # 没有要选的：推出去会怎么写（与入账后的 written 同一个函数）
     return result, decision, (posting_kind, posting_from, today)
+
+
+LISTED_KINDS = ("item", "account", "receipt", "refund")  # 选项是这份账套整张物料表 / 科目表的题
+
+
+def with_options(item, listed) -> dict:
+    """一题带上自己的全部选项（网页提交弹窗，``listed`` = `choices_view` 的 ``options``）：照主档的顺序，「新建」「记费用」在末尾
+    （12-16 各入口同一位置）；少的把费用科目的建议排最前，多的由弹窗先列建议（`write_precheck.choice_pages`，整张不随票变，几张票共用
+    一份缓存）。不是物料 / 科目的题原样回。"""
+    if item.get("kind") not in LISTED_KINDS:
+        return item
+    goods = item["kind"] == "item"
+    whole = item.get("non_stock") or item.get("expense")
+    rows = listed.get(("products_all" if whole else "products") if goods else "accounts") or []
+    if len(rows) <= card_rules.SMALL_LIST:
+        first = [row["code"] for row in item.get("suggested") or () if row.get("code")]
+        rows = sorted(rows, key=lambda row: first.index(row["code"]) if row["code"] in first else len(first))
+    actions = [{"code": choice_rules.NEW, "name": ""}] if goods else []
+    if goods and item.get("expense"):
+        actions.append({"code": choice_rules.EXPENSE, "name": ""})
+    return {**item, "options": [*rows, *actions]}
 
 
 def _operator_target(doc, loaded, found) -> dict:

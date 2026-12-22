@@ -12,6 +12,7 @@ from frappe import _
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import choices as choice_rules, new_item_negallow
+from pearnly_core.write_precheck import choice_pages
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting
@@ -313,15 +314,28 @@ def mark_handled(doctype, name, reason=None):
     return _view(doctype, _document(doctype, name))
 
 
+def require_member() -> None:
+    """取弹窗长选项前核的权限（`write_precheck.choice_pages`）：要有任一类单据的查看权（令牌只在看得到那张单时给本人；选了能不能存
+    由 :func:`answer` / :func:`preflight` 按开单权判）。"""
+    if not any(guard.has(capability) for pair in CAPABILITIES.values() for capability in pair):
+        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+
+
+def _paged(needed, scope, wanted) -> list:
+    """网页弹窗（``paged=1``）：选项多的题只带令牌，打字时按页取；服务端自己调的（LINE、库存引导、CC）照旧整张。"""
+    return choice_pages.paged(needed, scope, f"{__name__}.require_member") if frappe.utils.cint(wanted) else needed
+
+
 @frappe.whitelist(methods=["POST"])
-def document_express(doctype, name):
+def document_express(doctype, name, paged=0):
     """单据上的 Express 写账状态（单据页 `p.express`）。POST：转人工要人选对方档 / 存货科目组时，要先按单据此刻的内容准备一遍
     （`push.document`，日汇总会重算小票税额、存回合计），Frappe 不提交 GET 请求，这些写在 GET 里白做、被回滚。"""
-    return _view(doctype, _document(doctype, name))
+    found = _view(doctype, _document(doctype, name))
+    return {**found, "needed": _paged(found["needed"], f"{doctype}|{name}", paged)}
 
 
 @frappe.whitelist(methods=["POST"])
-def preflight(doctype, payload, answers=None, name=None):
+def preflight(doctype, payload, answers=None, name=None, paged=0):
     """提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：表单此刻的内容（不存）按写账规则准备一遍，回要人定的
     项 ``{"needed": [...]}``，页面当场弹窗问；``answers`` 给了先照选的记住（同 :func:`answer` 的核对）再判一遍，直到没有要问的。
     要问的一次收齐（写账前置判定 `express.precheck.collect_form`：账套、选择项、存货科目组、库存单科目），``current`` 是预选。
@@ -348,7 +362,7 @@ def preflight(doctype, payload, answers=None, name=None):
         write_precheck.save(company, found, answers)
         frappe.db.commit()
     items = operator.legacy_needed(write_precheck.collect_form(doctype, payload, company))
-    return {"needed": items}
+    return {"needed": _paged(items, f"{doctype}|{name if isinstance(name, str) else ''}", paged)}
 
 
 @frappe.whitelist(methods=["POST"])

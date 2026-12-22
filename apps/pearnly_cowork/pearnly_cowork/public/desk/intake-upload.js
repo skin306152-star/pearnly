@@ -743,7 +743,8 @@
 			const target = resolve_target(record, await connection_rows);
 			if (target.connection?.adapter !== "express" || !target.args.account_set_key) return;
 			const view = await p.call(PUSH + "choices", {history: record.name, connection: target.connection.name,
-				account_set_key: target.args.account_set_key, posting_kind: record.posting_kind || undefined})
+				account_set_key: target.args.account_set_key, posting_kind: record.posting_kind || undefined,
+				options: "none"})
 				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); return null; });
 			if (current?.name !== record.name || !view?.party) return;
 			party_view = {...view.party, target};
@@ -1124,7 +1125,7 @@
 				const target = resolve_target(record, rows);
 				if (target.connection?.adapter !== "express" || !target.args.account_set_key) return;
 				const view = await p.call(PUSH + "choices", {history: record.name, connection: target.connection.name,
-					account_set_key: target.args.account_set_key});
+					account_set_key: target.args.account_set_key, options: "none"});
 				if (view?.wait || !(view?.needed || []).length || current?.name !== record.name) return;
 				await submit({names: [record.name]});
 			} catch (caughtError) { globalThis.pearnlyCaught?.(caughtError, "intake-upload"); }
