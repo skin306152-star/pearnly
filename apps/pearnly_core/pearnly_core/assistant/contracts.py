@@ -24,6 +24,8 @@ TITLE_SOURCE_MAX = 1_000
 TITLE_REPLY_MAX = 400
 TEXT_MAX = 20_000
 DENY_MAX = 2_000
+# 一次工具结果最多交给模型这么多字：结果整段留在对话里、后面每一轮都要再读一遍（占上下文、按量计费），约 200 张单的清单就到。
+# 超过时不切字符：清单少列几条、写明列了几条共几条（:func:`fit_result`），模型翻页或分批再取。
 TOOL_RESULT_MAX = 50_000
 # 增量拉取一次最多回溯这么多条；超过说明客户端离线太久，改为整段重放。
 TAIL_MAX = 500
@@ -667,9 +669,62 @@ def confirmations(items) -> list[dict]:
     return events
 
 
+RESULT_CUT_NOTE = ("This result was too long, so the lists named in result_cut are shown only in part. Get the rest before "
+                   "counting or concluding: call the tool again with an offset, a narrower filter, or fewer documents at a time. "
+                   "Use the totals here, never the number of rows shown.")
+TEXT_CUT_NOTE = "\n[Result cut: the first {shown} of {total} characters. Ask for less at a time to see the rest.]"
+
+
+def _lists(value, path=""):
+    """结果里的清单（两条以上），外层在前：``(父容器, 键, 路径, 清单)``；清单里面的清单只在外层只剩一条时才看。"""
+    pairs = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for key, item in pairs:
+        here = f"{path}[{key}]" if isinstance(value, list) else f"{path}.{key}" if path else str(key)
+        if isinstance(item, list) and len(item) > 1:
+            yield value, key, here, item
+        elif isinstance(item, (dict, list)):
+            yield from _lists(item, here)
+
+
+def fit_result(text) -> str:
+    """工具结果超过 :data:`TOOL_RESULT_MAX` 时收短：JSON 从最长的清单末尾整条地去掉，仍是完整的 JSON，最前面写明哪个清单列了几条、
+    共几条（``result_cut``）；不是 JSON、或没有清单可收的，截断处写明只有前多少字。没超过的原样交回。"""
+    text = str(text or "")
+    if len(text) <= TOOL_RESULT_MAX:
+        return text
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = None
+    if isinstance(value, list):
+        value = {"items": value}
+    if isinstance(value, dict):
+        cut = {}
+        while True:
+            told = {"result_cut": [{"list": path, "shown": shown, "total": total} for path, (shown, total) in cut.items()],
+                    "result_cut_note": RESULT_CUT_NOTE}
+            out = json.dumps({**told, **value}, ensure_ascii=False)
+            over = len(out) - TOOL_RESULT_MAX
+            if over <= 0:
+                return out
+            found = [(len(json.dumps(item, ensure_ascii=False)), parent, key, path, item)
+                     for parent, key, path, item in _lists(value)]
+            if not found:
+                break
+            _size, parent, key, path, item = max(found, key=lambda row: row[0])
+            kept, freed = len(item), 0
+            while kept > 1 and freed < over + 100:  # 100：说明里多出的这一行
+                kept -= 1
+                freed += len(json.dumps(item[kept], ensure_ascii=False)) + 2
+            cut[path] = (kept, cut.get(path, (0, len(item)))[1])
+            parent[key] = item[:kept]
+    note = TEXT_CUT_NOTE.format(shown=TOOL_RESULT_MAX - 200, total=len(text))
+    return text[:TOOL_RESULT_MAX - 200] + note
+
+
 def tool_result(tool_use_id, text, is_error=False) -> dict:
     return {"type": "user.custom_tool_result", "custom_tool_use_id": event_id(tool_use_id),
-            "content": [{"type": "text", "text": str(text or "")[:TOOL_RESULT_MAX]}],
+            "content": [{"type": "text", "text": fit_result(text)}],
             "is_error": bool(is_error)}
 
 

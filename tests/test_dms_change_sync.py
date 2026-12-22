@@ -99,6 +99,9 @@ class FakeStore:
         self.verified = []
         self.forgotten = []
 
+    def report_too_large(self, error, endpoint):
+        return False
+
     def scope(self, endpoint, **_kwargs):
         return self.scope_key
 

@@ -1953,6 +1953,36 @@ class ToolAndDefinitionTests(unittest.TestCase):
         # 语言标记的写法与说明里说的一致
         self.assertIn("<language>Chinese</language>", contracts.language_note("Chinese"))
 
+    def test_a_long_tool_result_stays_json_and_says_what_it_left_out(self):
+        # 12-22 限制整改 M6：原来到 5 万字硬切，切在 JSON 中间，模型拿到半截、不知道少了几张
+        docs = [{"doc_id": f"P:{i}", "party": "บริษัท ตัวอย่าง จำกัด", "lines": ["x" * 40] * 6} for i in range(400)]
+        raw = json.dumps({"count": 400, "documents": docs, "next_offset": None}, ensure_ascii=False)
+        self.assertGreater(len(raw), contracts.TOOL_RESULT_MAX)
+        sent = contracts.tool_result("sevt_1", raw)["content"][0]["text"]
+        self.assertLessEqual(len(sent), contracts.TOOL_RESULT_MAX)
+        found = json.loads(sent)
+        self.assertEqual(found["count"], 400)
+        shown = len(found["documents"])
+        self.assertTrue(100 < shown < 400)
+        self.assertEqual(found["documents"], docs[:shown])  # 整条去掉，留下的一条不少内容
+        self.assertEqual(found["result_cut"], [{"list": "documents", "shown": shown, "total": 400}])
+        self.assertIn("offset", found["result_cut_note"])
+        # 顶层就是清单；外层只有一条时收里面的
+        found = json.loads(contracts.fit_result(json.dumps(docs, ensure_ascii=False)))
+        self.assertEqual(found["result_cut"][0]["total"], 400)
+        found = json.loads(contracts.fit_result(json.dumps({"documents": [{"lines": ["y" * 100] * 900}]})))
+        self.assertEqual(found["result_cut"], [{"list": "documents[0].lines", "shown": len(found["documents"][0]["lines"]), "total": 900}])
+        # 两个长清单都收，总数各记各的
+        found = json.loads(contracts.fit_result(json.dumps({"a": ["y" * 100] * 600, "b": ["z" * 100] * 600})))
+        self.assertEqual({row["list"]: row["total"] for row in found["result_cut"]}["a"], 600)
+        # 不是 JSON、没有清单可收：末尾写明
+        for long in ("t" * 60_000, json.dumps({"text": "t" * 60_000})):
+            cut = contracts.fit_result(long)
+            self.assertLessEqual(len(cut), contracts.TOOL_RESULT_MAX)
+            self.assertIn(f"of {len(long)} characters", cut)
+        self.assertEqual(contracts.fit_result('{"ok": true}'), '{"ok": true}')
+        self.assertEqual(contracts.fit_result(None), "")
+
     def test_tool_results_carry_the_interface_language_for_notes_between_calls(self):
         # 10-19 lab：中文对话里连着几次工具后，CC 在两次调用之间写了一句英文（「The defaults are saved. The push ran before
         # they took effect, so I'm pushing again.」）。交回模型的 JSON 结果最前面带上 reply_language；英文、不是 JSON 的原样
