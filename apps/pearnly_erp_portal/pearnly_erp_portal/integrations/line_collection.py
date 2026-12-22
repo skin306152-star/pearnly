@@ -623,7 +623,8 @@ def _ask_customer(reply_token, note="", line_user_id=None, payload=None):
          [_button(text, _data("customer", row["code"])) for text, row in zip(choice_labels([row["name"] for row in items]), items)])
 
 
-def _type_customer(line_user_id, payload, typed, reply_token):
+def _type_customer(line_user_id, payload, typed, reply_token, switching=False):
+    """打字找客户。``switching``：停在选发票卡上打的（已有一位客户、可能勾过），只有编号打全或打发票号才直接换人，其余列出来点。"""
     if not typed:
         return _ask_customer(reply_token, line_user_id=line_user_id, payload=payload)
     found = _service().customers(payload["company"], typed, limit=MAX_CHOICES)
@@ -631,7 +632,8 @@ def _type_customer(line_user_id, payload, typed, reply_token):
     # 打的是发票号：点名的那几张记下来，选定客户后先勾上（:func:`_pick_customer`）
     payload["named"] = {code: _named(typed, docnums) for code, docnums in (found.get("invoices") or {}).items()}
     exact = [row for row in items if str(row["code"]).casefold() == typed.casefold()]
-    if len(exact) == 1 or len(items) == 1:  # 编号打全，或（名称、税号、电话、发票号）只对上一位：直接选上，不列只有一项的单子（同选公司）
+    # 编号打全，或（名称、税号、电话、发票号）只对上一位：直接选上，不列只有一项的单子（同选公司）
+    if len(exact) == 1 or (len(items) == 1 and (found.get("invoices") or (pick.sure(typed) and not switching))):
         return _pick_customer(line_user_id, payload, (exact or items)[0]["code"], reply_token)
     if not items:
         return _ask_customer(reply_token, note=_("No match for “{0}”").format(typed[:40]), line_user_id=line_user_id, payload=payload)
@@ -772,7 +774,7 @@ def _type_on_invoices(line_user_id, payload, typed, reply_token):
         return _show_invoices(payload, reply_token, note=_("No match for “{0}”").format(typed[:40]))
     if codes == [payload.get("customer")]:  # 还是这位客户：勾的不动
         return _show_invoices(payload, reply_token)
-    _type_customer(line_user_id, payload, typed, reply_token)
+    _type_customer(line_user_id, payload, typed, reply_token, switching=True)
 
 
 READING_CODES = ("express.masters_reading", "collection.mrerp_reading")  # 主档还在读（Express / MR.ERP）

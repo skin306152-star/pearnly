@@ -372,6 +372,19 @@ class Steps(Base):
         self.type(C1)  # 后来改打编号：不带上次的
         self.assertEqual(self.payload()["picked"], [])
 
+    def test_a_short_number_or_a_word_on_the_invoice_card_never_switches_the_customer_by_itself(self):
+        """评审：序号打错、在选发票卡上打金额，会按税号 / 电话片段对上不相干的一位——列出来让人点，不直接选上。"""
+        T.S.table("ERP Customer")["X1"] = {"name": "X1", "express_company": "CO-1", "express_code": "77500",
+                                          "customer_name": "shop one", "is_active": 1}
+        self.tap("a=col&s=start")
+        self.type("775")
+        self.assertEqual((self.step(), [item["label"] for item in self.buttons()]), ("customer", ["1. shop one", "Cancel"]))
+        self.tap("a=col&s=start")
+        self.type(C1)
+        self.tap("a=col&s=inv&v=IV1")
+        self.type("ลุงชัย")
+        self.assertEqual((self.step(), self.payload()["customer"], self.payload()["picked"]), ("customer", C1, ["IV1"]))
+
     def test_a_part_of_a_number_ticks_only_when_one_invoice_has_it(self):
         self.assertEqual(flow._named("0042", ["IV0000042"]), ["IV0000042"])
         self.assertEqual(flow._named("0042", ["IV0000042", "IV0000142X0042"]), [])

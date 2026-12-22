@@ -404,7 +404,7 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in found]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
     _save(line_user_id, payload)
-    if total == 1:  # 只对上一个：直接选上（用户 12-22：结果唯一不再让人点）
+    if total == 1 and (pick.sure(words) or words == found[0]["code"].lower()):  # 只对上一个：直接选上（用户 12-22：结果唯一不再让人点）
         answer(line_user_id, urlencode({"s": batch_fields.KIND, "v": 0}), reply_token, note=labels[0])
         return True
     # 抬头写「找到 N 个部门」（12-17 真机：共用账套那条写成「个账套」，用户同意改）
@@ -511,7 +511,7 @@ def search(line_user_id, text, reply_token) -> bool:
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     _offer(line_user_id, payload, [row["value"] for row in found], [row["label"] for row in found])
-    if total == 1:  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
+    if total == 1 and pick.sure(text):  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
         answer(line_user_id, urlencode({"s": "account", "v": 0}), reply_token, note=found[0]["label"])
         return True
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数
