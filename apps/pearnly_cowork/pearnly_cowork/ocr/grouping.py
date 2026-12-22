@@ -119,6 +119,9 @@ def _build_invoice_from_pages(pages_group: List[Dict]) -> Dict[str, Any]:
     # 作废标记相反：并成一张的几页里哪一页认出作废，整张都算（只让自动推送停下，认多了不丢票，12-15）
     if any((p.get("fields") or {}).get("marked_cancelled") is True for p in pages_group):
         merged_fields["marked_cancelled"] = True
+    # 票面写明的现 / 赊：税票页写账期、同号收据页写已付时，收据在场就是已付（12-22），不按先后取第一页的
+    if any((p.get("fields") or {}).get("payment_status") == "paid" for p in pages_group):
+        merged_fields["payment_status"] = "paid"
     for k in _PROVENANCE_FIELDS:
         v = _first_non_empty(pages_group, k)
         if not _is_empty(v):
