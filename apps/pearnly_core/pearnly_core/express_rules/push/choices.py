@@ -1498,7 +1498,7 @@ def items_in(catalog, wanted: str) -> List[Dict[str, Any]]:
     rows = [row for row in catalog or [] if isinstance(row, dict)]
     if wanted == ITEMS_ALL:
         return rows
-    return [row for row in rows if (str(row.get("kind") or "stock") == "stock") == (wanted == ITEMS_STOCK)]
+    return _split_stock(rows)[0 if wanted == ITEMS_STOCK else 1]
 
 
 def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used, subject_of,
