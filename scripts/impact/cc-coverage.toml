@@ -330,7 +330,7 @@ erp_operator = ["out:ERP 无此业务"]
 [[row.link]]
 cell = "cowork_direct.express_local"
 basis = "Cowork 声明 recon（form 源，确定 + 结果 + 追问，9f35ba9d6 / 295e2d2bc）；交两份 xlsx、卡上答到可确定 → 页面上确定卡（没有复核步骤的表单答完）点「确定」→ 结果卡就绪、带追问，页面上点追问选项「提交」后追问消失、记成预设（11-23 实验栈电脑 / 手机两格；作答一段走页面同一组接口）"
-page_flows = ["cowork.cc.guide.recon-follow"]
+page_flows = ["cowork.cc.guide.recon-follow", "cowork.cc.guide.recon-background"]
 
 [[row.link]]
 cell = "cowork_direct.mrerp"
@@ -479,7 +479,7 @@ erp_operator = ["out:只做直写"]
 [[row.link]]
 cell = "erp_direct"
 basis = "ERP 声明 stock_card（form 源，同导出对话框的题：报表、格式定为 Excel、日期按对话月份建议、物料范围可选、仓库范围；只读不写、确定出表放进对话；cc-guided-stock-card 29625d9d6）；结果步骤 = 共用 guide.form_result（11-28 C2，结果卡带文件）；真页面照推荐作答 → 结果卡成功带一份文件、对话里服务端同名（实验栈电脑 / 手机两格）；离线单测 test_erp_stock_card_guide"
-page_flows = ["erp.cc.guide.stock-card"]
+page_flows = ["erp.cc.guide.stock-card", "erp.cc.guide.stock-card-background"]
 
 [[row]]
 id = "add_company"
