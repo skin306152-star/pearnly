@@ -254,7 +254,6 @@ def _checkpointed(key, call, again=True):
     由产品按读不出处理（2026-12-22 H13：原来不存，每次重跑都再付一次费，Cowork 每 30 秒重读一次直到排队时限）。
     ``again=False``：这次读只为核对别的读法（定向重读），读不出不必再读。不在工作单里（没有检查点）时原样返回，由人再试。"""
     from pearnly_core.execution import work
-    from pearnly_core.execution.errors import Deferred
 
     done = work.checkpoint(key) or {}
     if done.get("state") == "done" and done.get("body"):
@@ -262,6 +261,7 @@ def _checkpointed(key, call, again=True):
     result = _charge(key, call(_request_id(key, 2 if done.get("state") == UNREAD else 1)))
     if result.get("read") is None and again and done.get("state") != UNREAD:
         if work.checkpoint(key, UNREAD, result) is not None:
+            from pearnly_core.execution.errors import Deferred
             raise Deferred("claude_no_result", UNREAD_RETRY_SECONDS)
         return result
     work.checkpoint(key, "done", result)

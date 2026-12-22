@@ -155,7 +155,7 @@ class Ocr(unittest.TestCase):
         client, _work = self._client()
         recorded, paid = [], []
         with mock.patch.object(client.ledger, "record", lambda purpose, rows, **kw: recorded.append((purpose, rows, kw))):
-            def call():
+            def call(_request):
                 paid.append(1)
                 return dict(self.RESULT)
             first = client._checkpointed("claude:voucher:abc", call)
@@ -170,9 +170,9 @@ class Ocr(unittest.TestCase):
         client, work = self._client()
         recorded = []
         with mock.patch.object(client.ledger, "record", lambda purpose, rows, **kw: recorded.append(rows)):
-            client._checkpointed("k", lambda: {"read": None, "usd": 0.3, "stages": []})
+            client._checkpointed("k", lambda _request: {"read": None, "usd": 0.3, "stages": []})
         self.assertEqual([[r["usd"] for r in rows] for rows in recorded], [[Decimal("0.3")]])
-        self.assertNotIn("k", work.store)  # 读不出不存检查点（下次重读、照付照记）
+        self.assertEqual(work.store["k"]["state"], client.UNREAD)  # 记下读不出过一次：再读一次就不再读（12-22 H13）
 
 
 class Operator(unittest.TestCase):
