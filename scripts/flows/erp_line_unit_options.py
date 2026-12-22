@@ -49,6 +49,7 @@ const last=(...keys)=>(window.__fgs||[]).filter(f=>f.fields_dict&&keys.every(k=>
 
 def _trade(route, flag, code):
     return JS + CAPTURE + UNIT + f"""
+window.__fgs=[];  // 上一页的表单还没藏起来：只认这一页新建的
 frappe.set_route('{route}','new');
 const entry=await until(()=>last('entry_manual'),20000); if(entry){{await entry.set_value('entry_manual',1); await idle();}}  // 默认「上传识别」
 const line=await until(()=>last('entry_choice','qty','{flag}'),25000);
