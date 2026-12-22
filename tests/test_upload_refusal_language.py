@@ -1,6 +1,6 @@
 """上传被服务端拒收时，回给调用方的原因走词条、跟请求语言（主会话 11-12）。
 
-页面选文件时已按服务端清单当场拒收（「文件超过 40 MB」「不支持此文件类型」「文件为空」），但服务端那条路仍有人走：CC 桌面版文件夹
+页面选文件时已按服务端清单当场拒收（「文件超过 44 MB」「不支持此文件类型」「文件为空」），但服务端那条路仍有人走：CC 桌面版文件夹
 放进对话、工具放进对话、直接调接口。以前 CC 契约 `contracts.upload_name` 抛的是英文原句（`unsupported file type`、`file is empty`），
 `sessions._guard` 原样 `frappe.throw`，泰文 / 中文 / 日文用户看到英文。现在契约错误带词条键，`_guard` 经 `_()` 按请求语言翻：
 - 不收的类型 → `upload.typeUnsupported`、空文件 → `upload.fileEmpty`（同页面那两句，四语在核心 `messages.tsv`）；
@@ -64,7 +64,7 @@ class UploadRefusals(unittest.TestCase):
         text = lambda error: self.contracts.refusal_text(error, translate)  # noqa: E731
         self.assertEqual(text(self.refusal("setup.exe", 10)), "不支持此文件类型")
         self.assertEqual(text(self.refusal("empty.pdf", 0)), "文件为空")
-        self.assertEqual(text(self.refusal("big.pdf", self.contracts.UPLOAD_MAX_BYTES + 1)), "文件超过 40 MB")
+        self.assertEqual(text(self.refusal("big.pdf", self.contracts.UPLOAD_MAX_BYTES + 1)), "文件超过 44 MB")
         # 不是上传那几句的契约错误（编号格式不对这类，只有接口调用方碰得到）照旧原句
         with self.assertRaises(self.contracts.ContractError) as caught:
             self.contracts.session_id("../x")
