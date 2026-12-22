@@ -126,6 +126,27 @@ def test_a_server_back_before_the_scan_ends_is_read_at_the_next_look(books, monk
     assert sorted(row["code"] for row in _next(books)["account_sets"]) == ["A", "B", "X", "Z"]
 
 
+def test_a_root_that_stalled_in_a_routine_scan_is_read_again_once_the_server_is_back(books, monkeypatch):
+    """登记表变了触发的平时重扫（登记表标记在扫之前就算好）读到一半卡住：服务器回来后下一眼照样重扫。"""
+    monkeypatch.setattr(master_refresh, "_WATCH_INTERVAL_S", 0.0)
+    real, stalled = scan_pace.Pace.account, []
+
+    def stall(self, root, started):
+        if "69EXP" in str(root) and not stalled:
+            stalled.append(root)
+            raise scan_pace.HostStalled("nas")
+        return real(self, root, started)
+
+    monkeypatch.setattr(scan_pace.Pace, "account", stall)
+    _add(books.old, "W")
+    first = _next(books)
+    assert stalled and first["unread_roots"] == [str(books.old)]
+    projection_refresh.apply_endpoint_snapshot(books.state, first, books.state["last_master"] + 1e-6)
+    books.state["last_master"] = master_refresh.request_master(
+        str(books.new), str(books.new / "A"), authorized_roots=[str(books.old)])[1]
+    assert sorted(row["code"] for row in _next(books)["account_sets"]) == ["A", "B", "W", "X", "Y", "Z"]
+
+
 def _next(books):
     deadline = time.time() + 10
     while time.time() < deadline:
@@ -216,6 +237,12 @@ def test_a_year_folder_that_is_gone_takes_its_account_sets_with_it(books, tmp_pa
     books.old.rename(tmp_path / "gone")
     books.rescan()
     assert books.codes() == ["A", "B"]
+
+
+def test_a_year_folder_whose_registry_was_deleted_has_no_account_sets(books):
+    (books.old / "secure" / "SCCOMP.DBF").unlink()        # 文件夹还在、登记表真删了：读成了，就是没有
+    payload = books.rescan()
+    assert books.codes() == ["A", "B"] and not payload.get("unread_roots")
 
 
 def test_a_partial_snapshot_keeps_a_root_that_was_not_read(books, monkeypatch):
