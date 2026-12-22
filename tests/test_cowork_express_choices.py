@@ -518,6 +518,10 @@ class SalesServiceLineChosen(unittest.TestCase):
         again = self.declared(label, {"item": {question["subject"]: stock}})
         self.assertEqual(self.question(again)["subject"], question["subject"])
         self.assertFalse(again["applied"].get("items"))
+        before = C.item_subject("sales", BIGC, "", label)  # 12-23 以前按「对方 × 品名」一个键记的
+        self.assertEqual(self.question(self.declared(label, {"item": {before: stock}}))["subject"], question["subject"])
+        self.assertEqual(self.declared(label, {"item": {before: "SRV01"}})["applied"]["services"],
+                         {C.norm_name(label): {"choice": "code", "code": "SRV01"}})  # 还能用的照用，不重问
         for batch in ("service", None):
             with self.subTest(batch=batch):
                 asked = self.question(self.resolve(label, posting_kind=batch))
@@ -530,6 +534,24 @@ class SalesServiceLineChosen(unittest.TestCase):
         items = [{"name": label, "qty": "1", "price": "300", "subtotal": "300", "posting_kind": "service"}]
         return C.resolve(sale(items=items), direction="sales", posting_kind=None,
                          config={**CONFIG, "reported_products": self.CATALOG}, remembered={"party": {}, **(remembered or {})})
+
+    def test_the_same_goods_shipped_on_one_line_and_record_only_on_another_are_asked_apart(self):
+        """同一品名一行出库、一行只记账（一张票里，或一批单并在一张卡上）：能选的物料不同，各问各的、各写各的，不共用一个答案。"""
+        label = "ของใหม่"
+        items = [{"name": label, "qty": "1", "price": "100", "subtotal": "100", "posting_kind": kind} for kind in ("stock", "service")]
+
+        def resolve(answers):
+            return C.resolve(sale(items=items), direction="sales", posting_kind=None,
+                             config={**CONFIG, "reported_products": self.CATALOG}, remembered={"party": {}, "item": answers})
+
+        ship, record = [item for item in resolve({})["needed"] if item["kind"] == "item"]
+        self.assertEqual((C.item_range(ship), C.item_range(record)), (C.ITEMS_STOCK, C.ITEMS_SERVICE))
+        self.assertNotEqual(ship["subject"], record["subject"])
+        applied = resolve({ship["subject"]: PRODUCTS[0]["code"], record["subject"]: "SRV01"})["applied"]
+        payload = {"direction": "sales", "payload_version": 1, "items": [{"name": label, "item_mode": "stock_sale"},
+                                                                         {"name": label, "item_mode": "non_stock_item"}]}
+        C.apply_to_payload(payload, applied)
+        self.assertEqual([row.get("code") for row in payload["items"]], [PRODUCTS[0]["code"], "SRV01"])
 
     def test_whatever_is_offered_and_chosen_reaches_the_sales_line(self):
         """选了什么就用什么（主会话 12-23）：行上写没写明 × 整批声明 × 记账画像 × 品名在账套里对得上几件，题上列出的每一件选了都在写账
