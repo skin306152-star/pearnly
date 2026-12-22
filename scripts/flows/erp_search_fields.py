@@ -4,8 +4,8 @@
 - 明细搜索框（浏览器在已载入的行上比，`stocktake.js` 的 `detail_found`）；
 - 录入框的选择框查询（原生 Link 的 `get_query`：`api_stock_count_product_search` → `count.count_products`，在页面里经
   `frappe.desk.search.search_link` 调，同录入框打字）。
-搜法：系统编码 P-…、内部编码、条码、二维码内容、名称、名称的一段、两个词、分类名、特性、记录号、售卖单位条码；
-反例：单位条码只打一半、词序倒过来。其余入口（物料列表、Link 框、引导卡、LINE）的同一套字段由离线单测与 `erp.search.fields`
+搜法：系统编码 P-…、内部编码、条码、二维码内容、名称、名称的一段、两个词（顺着、倒着、跨两栏打，12-22）、分类名、特性、记录号、售卖单位条码；
+反例：单位条码只打一半、多打一个没有的词。其余入口（物料列表、Link 框、引导卡、LINE）的同一套字段由离线单测与 `erp.search.fields`
 共用件清单覆盖。
 """
 from __future__ import annotations
@@ -43,14 +43,14 @@ print(json.dumps({{"count": doc["name"], "product": product.name, "name": produc
 def _terms(params) -> dict:
     tag = params["tag"]
     return {"code": "P-F" + tag, "internal": "TC-F" + tag, "barcode": "BCF" + tag, "qr": "QRF" + tag,
-            "name": "FLOW" + tag + " Natural", "name_part": "natural oak", "two_words": "FLOW" + tag + " oak",
+            "name": "FLOW" + tag + " Natural", "name_part": "natural oak", "two_words": "FLOW" + tag + " oak", "reversed": "oak FLOW" + tag, "across": "BCF" + tag + " natural",
             "category": "FlowFloor" + tag, "attribute": "lightbrown" + tag, "record": params["product"],
             "unit_barcode": "BOXF" + tag + "12"}
 
 
 def _misses(params) -> dict:
     tag = params["tag"]
-    return {"unit_barcode_half": "BOXF" + tag, "reversed": "oak FLOW" + tag}
+    return {"unit_barcode_half": "BOXF" + tag, "missing_word": "oak FLOW" + tag + " nowhere"}
 
 
 def steps(params, camera_code=None):
