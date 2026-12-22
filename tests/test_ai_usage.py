@@ -37,6 +37,7 @@ frappe.enqueued = []
 frappe.enqueue = lambda method, **kwargs: frappe.enqueued.append((method, kwargs))
 sys.modules["frappe"] = frappe
 
+from pearnly_core.assistant import engines  # noqa: E402
 from pearnly_core.ai_usage import contracts, ledger, prices, report  # noqa: E402
 from pearnly_core.express_operator import ai  # noqa: E402
 
@@ -59,6 +60,29 @@ class Prices(unittest.TestCase):
         for table in (engine["PRICE"], ai.PRICE):
             for model, row in table.items():
                 self.assertEqual(tuple(Decimal(str(v)) for v in row), prices.PRICES[model], model)
+
+    def test_the_official_prices_of_every_model_cc_can_run(self):
+        # 官方价格页 2026-12-22：输入、输出、写 5 分钟缓存、读缓存（美元 / 百万 token）
+        official = {"claude-opus-5-6": ("4", "20", "5", "0.20"), "claude-sonnet-5-6": ("2", "10", "2.50", "0.10"),
+                    "claude-fable-5-2": ("8", "40", "10", "0.20"), "claude-haiku-5-5": ("0.10", "0.50", "0.125", "0.01")}
+        [engine] = engines.ENGINES
+        self.assertEqual(set(engine.models), set(official))
+        for model, row in official.items():
+            self.assertEqual(prices.PRICES[model], tuple(Decimal(v) for v in row), model)
+            self.assertTrue(all(isinstance(v, Decimal) for v in prices.PRICES[model]), model)
+        for old, _new in engine.replaced:  # 已建的会话还停在旧型号上，照旧价算
+            self.assertTrue(prices.known(old), old)
+        self.assertEqual(prices.usd("claude-fable-5-2", 1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000),
+                         Decimal("74.20"))
+
+    def test_the_test_scripts_estimate_with_the_default_cc_model_s_price(self):
+        want = prices.PRICES[engines.ENGINES[0].models[0]]
+        for path in ("scripts/acceptance/cc_driver.py", "scripts/e2e/stress.py"):
+            [node] = [n for n in ast.parse((ROOT / path).read_text(encoding="utf-8")).body
+                      if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PRICE"]
+            price = ast.literal_eval(node.value)
+            keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+            self.assertEqual(tuple(Decimal(str(price[k])) for k in keys), want, path)
 
     def test_cache_writes_are_a_quarter_over_input_and_the_1h_ones_double(self):
         for model, (pin, _out, pwrite, _read) in prices.PRICES.items():

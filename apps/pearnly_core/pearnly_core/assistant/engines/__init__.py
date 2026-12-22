@@ -23,6 +23,8 @@ class Engine:
     models: tuple[str, ...]  # 后台可选的模型（经该厂商接口实测可用），第一个是默认
     package: str  # 运行镜像里装的 SDK（锁定版本，见 infrastructure/images/frappe.Dockerfile）
     tiers: tuple[tuple[str, int], ...] = ()  # (模型, 单次请求输入超过多少 token 就按更高价计费)
+    # (停用的型号, 接替它的型号)：站点配置里还存着旧型号时按接替的走，不用先逐站改配置，也不会因旧型号下架而打不开 CC
+    replaced: tuple[tuple[str, str], ...] = ()
     title_model: str = ""  # 概括侧栏短标题用的最便宜模型（须在 models 里）；留空就不概括、用首条消息原文
 
 
@@ -30,9 +32,11 @@ ENGINES = (
     Engine(code="anthropic-managed-agents", label="Claude Managed Agents",
            adapter="pearnly_core.assistant.engines.anthropic_managed_agents.Adapter",
            key_pattern=r"sk-ant-[A-Za-z0-9_-]{20,}",
-           # 2026-10-10 用建智能体实测：这几个都被接受，不存在的模型编号会被拒。
-           models=("claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-haiku-5-5"),
-           # 官方价格页 2026-10-10：Haiku 5.5 单次请求输入（含缓存读写）超过 10 万 token，整次按 5 倍价计费；
+           # 用建智能体实测：这几个都被接受，不存在的模型编号会被拒。
+           models=("claude-opus-5-6", "claude-fable-5-2", "claude-sonnet-5-6", "claude-haiku-5-5"),
+           replaced=(("claude-opus-5-5", "claude-opus-5-6"), ("claude-fable-5-1", "claude-fable-5-2"),
+                     ("claude-sonnet-5-5", "claude-sonnet-5-6")),
+           # 官方价格页 2026-12-22：Haiku 5.5 单次请求输入（含缓存读写）超过 10 万 token，整次按 5 倍价计费；
            # 其余几个在 1M 上下文内同价。引擎自带的压缩要到接近 1M 才触发，所以分档由站点自己控制。
            tiers=(("claude-haiku-5-5", 100_000),),
            # 每个对话一次（超宽时多问一次）：输入几百 token（首条消息与 CC 第一段回复的开头）、输出十来个 token，
@@ -81,11 +85,13 @@ def context_limit(code, model) -> int | None:
 
 
 def check(code, api_key, model="") -> tuple[str, str, str]:
-    """校验一组智能体设置，返回去掉空白后的 (引擎, 密钥, 模型)；模型须是该引擎登记的，留空表示用默认模型。"""
+    """校验一组智能体设置，返回去掉空白后的 (引擎, 密钥, 模型)；模型须是该引擎登记的，留空表示用默认模型；
+    已停用的旧型号换成接替它的型号。"""
     engine = get(code)
     key, model = str(api_key or "").strip(), str(model or "").strip()
     if not re.fullmatch(engine.key_pattern, key):
         raise EngineError("the API key does not match the selected engine")
+    model = dict(engine.replaced).get(model, model)
     if model and model not in engine.models:
         raise EngineError("model not offered by the selected engine")
     return engine.code, key, model

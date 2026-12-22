@@ -330,7 +330,7 @@ class EngineRegistryTests(unittest.TestCase):
 
     def test_price_tiers_set_the_continuation_point(self):
         self.assertEqual(engines.context_limit(CLAUDE, "claude-haiku-5-5"), 60_000)  # 10 万分档线的 60%
-        self.assertIsNone(engines.context_limit(CLAUDE, "claude-opus-5-5"))  # 1M 内同价：交给引擎自带的压缩
+        self.assertIsNone(engines.context_limit(CLAUDE, "claude-opus-5-6"))  # 1M 内同价：交给引擎自带的压缩
         for e in engines.ENGINES:
             for model, limit in e.tiers:
                 self.assertIn(model, e.models)
@@ -338,11 +338,23 @@ class EngineRegistryTests(unittest.TestCase):
 
     def test_check_follows_each_engines_own_rules(self):
         self.assertEqual(engines.check(CLAUDE, f"  {KEY} ", " "), (CLAUDE, KEY, ""))
-        self.assertEqual(engines.check(CLAUDE, KEY, "claude-sonnet-5-5")[2], "claude-sonnet-5-5")
+        self.assertEqual(engines.check(CLAUDE, KEY, "claude-sonnet-5-6")[2], "claude-sonnet-5-6")
         for code, key, model in ((CLAUDE, "sk-proj-abc", ""), ("someone-else", KEY, ""), ("", KEY, ""),
                                  (CLAUDE, "", ""), (CLAUDE, KEY, "bad model"), (CLAUDE, KEY, "claude-not-listed")):
             with self.assertRaises(engines.EngineError):
                 engines.check(code, key, model)
+
+    def test_a_retired_model_still_stored_in_a_site_config_runs_on_its_successor(self):
+        for old, new in (("claude-opus-5-5", "claude-opus-5-6"), ("claude-fable-5-1", "claude-fable-5-2"),
+                         ("claude-sonnet-5-5", "claude-sonnet-5-6")):
+            self.assertEqual(engines.check(CLAUDE, KEY, old), (CLAUDE, KEY, new))
+            _configure(model=old)
+            self.assertEqual(config.settings().model, new)
+            self.assertEqual(config.unavailable(), "")
+        for e in engines.ENGINES:
+            for old, new in e.replaced:
+                self.assertNotIn(old, e.models)
+                self.assertIn(new, e.models)
 
     def test_every_registered_engine_is_complete(self):
         codes = [e.code for e in engines.ENGINES]
@@ -387,8 +399,8 @@ class ConfigTests(unittest.TestCase):
         _configure()
         s = config.settings()
         self.assertEqual((s.engine.code, s.api_key, s.model), (CLAUDE, KEY, engines.default_model(CLAUDE)))
-        _configure(model="claude-sonnet-5-5")
-        self.assertEqual(config.settings().model, "claude-sonnet-5-5")
+        _configure(model="claude-sonnet-5-6")
+        self.assertEqual(config.settings().model, "claude-sonnet-5-6")
 
     def test_missing_or_unknown_settings_mean_not_set_up(self):
         for setup in ({"engine_code": ""}, {"key": ""}, {"engine_code": "gone-vendor"}, {"key": "sk-other"}):
@@ -1653,7 +1665,7 @@ class RelayTests(unittest.TestCase):
         api = types.SimpleNamespace(messages=types.SimpleNamespace(create=create))
         api.with_options = lambda **kw: api
         sdk.api = api
-        adapter = claude.Adapter(KEY, "claude-opus-5-5")
+        adapter = claude.Adapter(KEY, "claude-opus-5-6")
         prompt = contracts.title_prompt("Please summarise all invoices", "Here is the summary")
         replies.append(said("end_turn", text("Invoice summary")))
         self.assertEqual(adapter.summarize(prompt, "claude-haiku-5-5"), "Invoice summary")
@@ -1763,7 +1775,7 @@ class ToolAndDefinitionTests(unittest.TestCase):
         self.assertTrue({"erp_task", "erp_ping"} <= operator and "erp_push" not in operator)
         self.assertTrue({"erp_push", "erp_ping"} <= chat and "erp_task" not in chat)
         self.assertTrue({"erp_push", "erp_task"} <= {t["name"] for t in definition.brief("erp")["tools"]})  # 智能体按全套建
-        spec = claude.spec(brief, "claude-opus-5-5")
+        spec = claude.spec(brief, "claude-opus-5-6")
         self.assertEqual([t["name"] for t in spec["tools"] if t["type"] == "custom"], names)
         self.assertEqual(tools.run("erp_ping", {}), ("pong", False))
         self.assertTrue(tools.run("not_declared", {})[1])
@@ -1891,10 +1903,10 @@ class ToolAndDefinitionTests(unittest.TestCase):
         self.assertIn("def tool_steps():\n    return tools.steps()", api)
 
     def test_fingerprint_follows_the_definition_and_model(self):
-        first = claude.spec(definition.brief("erp"), "claude-opus-5-5")["metadata"]["pearnly_spec"]
-        self.assertEqual(first, claude.spec(definition.brief("erp"), "claude-opus-5-5")["metadata"]["pearnly_spec"])
-        self.assertNotEqual(first, claude.spec(definition.brief("dms"), "claude-opus-5-5")["metadata"]["pearnly_spec"])
-        self.assertNotEqual(first, claude.spec(definition.brief("erp"), "claude-sonnet-5-5")["metadata"]["pearnly_spec"])
+        first = claude.spec(definition.brief("erp"), "claude-opus-5-6")["metadata"]["pearnly_spec"]
+        self.assertEqual(first, claude.spec(definition.brief("erp"), "claude-opus-5-6")["metadata"]["pearnly_spec"])
+        self.assertNotEqual(first, claude.spec(definition.brief("dms"), "claude-opus-5-6")["metadata"]["pearnly_spec"])
+        self.assertNotEqual(first, claude.spec(definition.brief("erp"), "claude-sonnet-5-6")["metadata"]["pearnly_spec"])
 
     def test_sandbox_tools_run_without_platform_review_and_ours_keep_our_allow(self):
         # 内置工具一律放行（不让平台逐次评估，用户 2026-10-11）；Pearnly 工具不带平台权限策略，要授权的走站点自己的「允许」
@@ -1983,9 +1995,9 @@ class ToolAndDefinitionTests(unittest.TestCase):
         self.addCleanup(setattr, frappe, "guidance", [])
         system = definition.brief("erp")["system"]
         self.assertEqual(system, shared + "\n- Name account sets by company.\n- Second rule.")
-        first = claude.spec(definition.brief("erp"), "claude-opus-5-5")["metadata"]["pearnly_spec"]
+        first = claude.spec(definition.brief("erp"), "claude-opus-5-6")["metadata"]["pearnly_spec"]
         frappe.guidance = []
-        self.assertNotEqual(first, claude.spec(definition.brief("erp"), "claude-opus-5-5")["metadata"]["pearnly_spec"])
+        self.assertNotEqual(first, claude.spec(definition.brief("erp"), "claude-opus-5-6")["metadata"]["pearnly_spec"])
         hooks = (ROOT / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")
         self.assertRegex(hooks, r'pearnly_assistant_guidance = \["pearnly_cowork\.assistant\.tools\.GUIDANCE"[,\]]')
 
@@ -1993,7 +2005,7 @@ class ToolAndDefinitionTests(unittest.TestCase):
         # 欠账 B64（2026-11-08 testerp：ERP 版 CC 没有识别工具，27 页发票 PDF 在沙箱里逐页自己看，还说「服务器没有泰文识别引擎」，
         # 没过自检、不进单据、不按页收费）。共用说明（两个产品、直写与代录同一份）写死：票据只交识别工具
         for product in ("erp", "cowork"):
-            system = claude.spec(definition.brief(product), "claude-opus-5-5")["system"]
+            system = claude.spec(definition.brief(product), "claude-opus-5-6")["system"]
             for phrase in ("are read only by a Pearnly recognition tool",
                            "Never read one yourself (by looking at its pages, OCR or text extraction in the sandbox)",
                            "Looking at an original page a tool put into the chat to check a field the tools point to is fine",
@@ -2053,7 +2065,7 @@ class PrepareTests(unittest.TestCase):
         sdk.api = _FakeApi()
         first = engine.adapter()
         self.assertIs(engine.adapter(), first)  # 同一组设置复用同一个客户端（保持连接）
-        _configure(model="claude-sonnet-5-5")
+        _configure(model="claude-sonnet-5-6")
         sdk.api = _FakeApi()
         self.assertIsNot(engine.adapter(), first)
 
@@ -2184,7 +2196,7 @@ class PrepareTests(unittest.TestCase):
 
     def test_a_new_key_or_model_prepares_again(self):
         self._prepare(_FakeApi())
-        for change in ({"key": "sk-ant-api03-" + "y" * 40}, {"model": "claude-sonnet-5-5"}):
+        for change in ({"key": "sk-ant-api03-" + "y" * 40}, {"model": "claude-sonnet-5-6"}):
             _configure(**change)
             api = _FakeApi()
             self._prepare(api)
@@ -4312,7 +4324,7 @@ class DocumentPreviewTests(unittest.TestCase):
                 sessions=types.SimpleNamespace(resources=types.SimpleNamespace(list=lambda conversation: list(resources))),
                 files=types.SimpleNamespace(list=lambda scope_id, betas: list(scoped))))
             sdk.api = api
-            return claude.Adapter(KEY, "claude-opus-5-5")
+            return claude.Adapter(KEY, "claude-opus-5-6")
 
         scoped = [item(id="file_017iCopy", filename="PP-6909-0077.pdf", size_bytes=20, mime_type="application/pdf",
                        downloadable=False, created_at="2026-10-16 09:00:01"),
@@ -4348,11 +4360,11 @@ class DocumentPreviewTests(unittest.TestCase):
         sdk.api = types.SimpleNamespace(beta=types.SimpleNamespace(
             sessions=types.SimpleNamespace(resources=types.SimpleNamespace(list=missing)),
             files=types.SimpleNamespace(list=lambda scope_id, betas: [])))
-        self.assertEqual(claude.Adapter(KEY, "claude-opus-5-5").files("sesn_remote"), [])
+        self.assertEqual(claude.Adapter(KEY, "claude-opus-5-6").files("sesn_remote"), [])
         down = sdk.APIStatusError("overloaded")  # 别的错照旧抛
         sdk.api.beta.sessions.resources.list = lambda conversation: (_ for _ in ()).throw(down)
         with self.assertRaises(sdk.APIStatusError):
-            claude.Adapter(KEY, "claude-opus-5-5").files("sesn_remote")
+            claude.Adapter(KEY, "claude-opus-5-6").files("sesn_remote")
 
         # 经会话文件列表：刷新后附件按上传时的编号列出，带本站留存那份的大小与页数（卡片据此显示第一页与「PDF · N 页」）
         sessions = types.SimpleNamespace(owned=lambda sid, allow_archived=False: types.SimpleNamespace(name="row1"),

@@ -35,8 +35,8 @@ import scenarios  # noqa: E402  登录、cc() 页面帮手同一份
 
 LEDGER = Path(os.environ.get("PEARNLY_STRESS_LEDGER", Path.home() / "pearnly-devtools" / "test-window" / "round12" / "ocr-spend.md"))
 SPENT_FILE = Path(os.environ.get("PEARNLY_STRESS_SPENT", Path.home() / "pearnly-devtools" / "e2e-runs" / "stress-spent.json"))
-# Opus 5.5 每百万 token 美元（输入 / 输出 / 写缓存 / 读缓存），CC 引擎所用模型；用量从会话事件 span.model_request_end 取
-PRICE = {"input_tokens": 5.0, "output_tokens": 25.0, "cache_creation_input_tokens": 6.25, "cache_read_input_tokens": 0.5}
+# Opus 5.6 每百万 token 美元（输入 / 输出 / 写缓存 / 读缓存），CC 引擎所用模型；用量从会话事件 span.model_request_end 取
+PRICE = {"input_tokens": 4.0, "output_tokens": 20.0, "cache_creation_input_tokens": 5.0, "cache_read_input_tokens": 0.2}
 # 识别按页估：多页扫描件分段读 Haiku+Opus，11-07/11-08 BJC 12 页实数约 0.47（≈0.04/页）；单页小票约 0.01
 OCR_PER_PAGE = 0.04
 # 用户界面上不该出现的内部名词（11-08 事故：「Express operator」「CWH-哈希」）
