@@ -3,7 +3,7 @@
 
 - `pearnly_assistant_engine`：用哪家引擎（取值见 `engines.ENGINES`）。
 - `pearnly_assistant_api_key`：该引擎的密钥。
-- `pearnly_assistant_model`：模型；留空用该引擎的默认模型。
+- `pearnly_assistant_model`：模型；留空用该引擎的默认模型；停用的旧型号自动用接替它的型号。
 
 远端的智能体与运行环境不配置，站点按这组设置自动备好（见 `engine`），换引擎、换密钥、换账号都不需要手工步骤。
 只有业务站点（开通时写过 `pearnly_product`）能用；本机管理后台没有产品，直接拒绝。
@@ -54,4 +54,4 @@ def settings() -> Settings:
     except engines.EngineError:
         frappe.throw(_("CC is not set up for this site yet."))
     engine = engines.get(code)
-    return Settings(engine, key, model or engines.default_model(code))
+    return Settings(engine, key, engines.running_model(code, model))

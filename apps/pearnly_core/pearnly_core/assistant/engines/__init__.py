@@ -71,6 +71,11 @@ def default_model(code) -> str:
     return get(code).models[0]
 
 
+def running_model(code, model) -> str:
+    """站点配置里的型号 → 这次真正用的型号：留空用默认，停用的旧型号用接替它的。"""
+    return dict(get(code).replaced).get(model, model) or default_model(code)
+
+
 def get(code) -> Engine:
     found = next((e for e in ENGINES if e.code == str(code or "").strip()), None)
     if not found:
@@ -85,13 +90,12 @@ def context_limit(code, model) -> int | None:
 
 
 def check(code, api_key, model="") -> tuple[str, str, str]:
-    """校验一组智能体设置，返回去掉空白后的 (引擎, 密钥, 模型)；模型须是该引擎登记的，留空表示用默认模型；
-    已停用的旧型号换成接替它的型号。"""
+    """校验一组智能体设置，返回去掉空白后的 (引擎, 密钥, 模型)；模型须是该引擎登记的，留空表示用默认模型。
+    已停用的旧型号也收、原样返回（写进站点配置的仍是它，回退到上一版照样认得），取用时才换（:func:`running_model`）。"""
     engine = get(code)
     key, model = str(api_key or "").strip(), str(model or "").strip()
     if not re.fullmatch(engine.key_pattern, key):
         raise EngineError("the API key does not match the selected engine")
-    model = dict(engine.replaced).get(model, model)
-    if model and model not in engine.models:
+    if model and model not in engine.models and model not in dict(engine.replaced):
         raise EngineError("model not offered by the selected engine")
     return engine.code, key, model
