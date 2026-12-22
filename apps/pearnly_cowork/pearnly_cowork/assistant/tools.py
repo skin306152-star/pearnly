@@ -1470,6 +1470,10 @@ def _admit(file_id, choices) -> dict:
     taken = chat_files.taken(fid)
     if taken and _recognition().detail(taken).get("state") not in RETRY_STATES:
         return {"file": file_id, "filename": filename, "batch": taken}
+    refused = chat_files.operator_refused()
+    if refused:
+        # 代录对话、这家公司的账本此刻没有电脑会录（12-22）：上传那一步已拒收，这里也不另交识别、不扣费，说同一句原因
+        return {"file": file_id, "filename": filename, "status": "not_started", "reason": refused}
     try:
         for attempt in range(1, RECOGNIZE_ATTEMPTS + 1):
             key = base if attempt == 1 else f"{base}:{attempt}"
