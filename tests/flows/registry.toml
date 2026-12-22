@@ -2273,6 +2273,54 @@ covers = ["apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
 ]
 
 [[flow]]
+id = "cowork.intake.submit-new-item-unit"
+title = "Cowork 录入编辑页「提交」：没写单位的新物料，物料题与单位题一次问完，选的单位随载荷带出（12-22）"
+module = "scripts/flows/cowork_intake_submit_new_item_unit.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+]
+
+[[flow]]
+id = "cowork.pending.unit-stopped"
+title = "Cowork：电脑以「单位要人选」停下的票进待处理，选一次单位再推就写成（12-22）"
+module = "scripts/flows/cowork_new_item_unit_stopped.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/pending.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+]
+
+[[flow]]
+id = "erp.purchase.new-item-unit"
+title = "ERP 采购提交前：没写单位的新物料，物料题与单位题一次问完，载荷带选的单位码（12-22）"
+module = "scripts/flows/erp_purchase_new_item_unit.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+]
+
+[[flow]]
 id = "cowork.intake.submit-service-new"
 title = "Cowork 录入编辑页「提交」：销售服务行对不上出物料题，选「新建」下面不出「允许负库存」（12-19 真机 B6：新建的是非库存服务品，原来出了勾选框、勾了写不进）"
 module = "scripts/flows/cowork_intake_submit_service_new.py"

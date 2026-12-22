@@ -539,6 +539,23 @@ class Facts(Base):
         self.assertEqual(stock_effects.apply("CONN", {"account_set": r"S:\NONE", "root_key": ""}, 1)["state"],
                          "target_changed")
 
+    def test_the_unit_table_comes_with_the_catalog_or_from_a_receipt_that_stopped_for_a_unit(self):
+        """12-22：单位题的选项是这份账套的单位表。心跳目录带了就用它；旧版不带的，写单时以 ``UNIT_CHOICE`` 停下的回执带回单位码，
+        没读过单位表时才记下；下一次读回带了单位表整张换掉。"""
+        def read(at, **catalog):
+            self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B",
+                               catalog={"products": [], "customers": [], **catalog}), at)
+            return pool.facts("CONN", key).get("reported_units")
+        key = r"\\acc-01\s$\x\b"
+        self.assertIsNone(read(NOW))                                     # 旧版不报：不写空表
+        self.assertFalse(pool.add_units("CONN", key, []))
+        self.assertTrue(pool.add_units("CONN", key, ["ชน", "กล", "ชน", ""]))
+        self.assertEqual(pool.facts("CONN", key)["reported_units"], [{"code": "ชน"}, {"code": "กล"}])
+        units = [{"code": "ชน", "name": "ชิ้น", "short": "ชิ้น"}]
+        self.assertEqual(read(NOW + timedelta(minutes=20), units=units), units)
+        self.assertFalse(pool.add_units("CONN", key, ["XX"]))            # 读回过的不动
+        self.assertFalse(pool.add_units("CONN", "nowhere", ["ชน"]))
+
     def test_new_master_rows_from_a_receipt_join_the_account_sets_catalog(self):
         """写成回执带回的新建主档行（CC 桌面版 meta.new_masters，12-05）并进这份账套资料的目录：同名 / 相似判定不等定时读回；
         已有的码不动、重发幂等、没读过的目录不建、下一次读回整张换掉不重复、冻结的根不同如实回状态。"""

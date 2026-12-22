@@ -63,6 +63,15 @@ import { co, guide, op } from "@/i18n";
   assert.equal(rice.answers[0]!.checks, undefined);
   assert.deepEqual(guideAnswersOf(itemCard, rice), [{ key: "k-item", value: "P1" }]);
   // 12-18：这一题的「新建」写不进 Express（MR.ERP、没接账本，服务端标 no_negallow）：不出勾选、不交这一项
+  // 新建物料的单位（12-22）：带 when 的题只在物料题选「新建」时才问；没问到的不交
+  const unitCard = { questions: [itemCard.questions[0], { key: "k-unit", kind: "unit", title: "UNIT", options: [{ code: "U1", name: "Piece" }, { code: "U2", name: "Box" }],
+    when: { key: "k-item", value: "__new__" } }], decided: [] } as any;
+  const unitAsk = askQuestionsOf(unitCard);
+  assert.deepEqual(unitAsk[1].showIf, { question: 1, labels: [unitAsk[0].options[1].label] });
+  assert.deepEqual(guideAnswersOf(unitCard, { answers: [{ header: "", question: "", labels: [], values: ["P1"] }, { header: "", question: "", labels: [], not_asked: true }] } as any),
+    [{ key: "k-item", value: "P1" }]);
+  assert.deepEqual(guideAnswersOf(unitCard, { answers: [{ header: "", question: "", labels: [], values: ["__new__"] }, { header: "", question: "", labels: [], values: ["U2"] }] } as any)[1],
+    { key: "k-unit", value: "U2" });
   const quietCard = { questions: [{ ...itemCard.questions[0], no_negallow: true }], decided: [] } as any;
   const [quiet] = askQuestionsOf(quietCard);
   assert.ok(quiet!.options.every((o) => o.check === undefined));

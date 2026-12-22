@@ -104,7 +104,7 @@ export function choiceSection(choice: Pick<Choice, "source" | "kind" | "directio
   return choice.source;
 }
 
-const SECTION_ORDER = ["party_sales", "party_purchase", "party", "account", "payment", "vat", "posting", "group", "item", "negallow", "department", "location", "receipt", "current_book", "pos", "income",
+const SECTION_ORDER = ["party_sales", "party_purchase", "party", "account", "payment", "vat", "posting", "group", "item", "unit", "negallow", "department", "location", "receipt", "current_book", "pos", "income",
   "vatCheck", "history", "posting_history", "mrerp_menu", "mrerp_default", "operator_form", "stock_group"];
 
 // ---------------------------------------------------------------- 卡片外框

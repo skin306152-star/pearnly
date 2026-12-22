@@ -948,7 +948,8 @@ class ResultTally(unittest.TestCase):
         self.assertIn('_later(entry, result.get("seconds") or OFFLINE_SECONDS, result["reason"])',
                       (APP / "folder_intake/pump.py").read_text())
         # 要人选一次的几类，与推送那边同一组
-        self.assertEqual(self._constant("../../pearnly_core/pearnly_core/express_rules/push/choices.py", "KINDS"), contracts.CHOICE_KINDS)
+        self.assertEqual(self._constant("../../pearnly_core/pearnly_core/express_rules/push/choices.py", "KINDS") + ("unit",),
+                         contracts.CHOICE_KINDS)  # ``unit``：新建物料选一次单位（12-22），不是给人看的长期选择，不在 KINDS 里
 
     def test_not_uploaded_counts_failures_and_files_still_being_written(self):
         runs = [Row(upload_failed=2, note="still_writing:3"), Row(upload_failed=1, note="folder_missing"),

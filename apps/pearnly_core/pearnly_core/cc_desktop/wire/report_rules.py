@@ -105,6 +105,10 @@ DEPARTMENT_KEYS = ("code", "name")
 # 仓库（ISTAB 21 + 主仓，CC 桌面版 1.12.18 起报）：main / used 是 "1"（主仓 / 本账动库存用过的仓），Cowork 多仓账套选仓用
 WAREHOUSE_KEYS = ("code", "name", "main", "used")
 
+# 单位表（ISTAB 20）：名称 TYPDES、简称 SHORTNAM。随单新建的库存物料要人选单位时的选项（`express_rules.push.choices` 的 `unit`，12-22）。
+# ERP 的整读（``express_masters``）一直带；心跳目录 ``catalog.units`` 由报它的 CC 桌面版带，旧版不带
+UNIT_KEYS = ("code", "name", "short")
+
 FINGERPRINT_INT_KEYS = ("stock_master_count", "stcrd_lines", "stcrd_lines_moving_stock")
 
 MAX_CATALOG = 20000

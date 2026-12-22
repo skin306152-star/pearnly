@@ -54,6 +54,8 @@ export type GuideQuestion = {
   original?: { url: string; label: string };
   /** 源题（产品标 drives）：答了它别的题要按这个答重判，卡上当场补出依赖题（车 2） */
   drives?: boolean;
+  /** 只在 key 那一题选成 value 时才问（新建物料的单位，12-22）；服务端保证它排在那一题后面 */
+  when?: { key: string; value: string };
 };
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
 /** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
@@ -210,11 +212,14 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
     const long = longFixed(question);
     if (long) options.sort((a, b) => Number(!!b.recommended || !!b.hint) - Number(!!a.recommended || !!a.hint));
     const count = question.count ?? 1;
+    const at = question.when ? card.questions.findIndex((other) => other.key === question.when!.key) : -1;
+    const pick = at < 0 ? -1 : (card.questions[at]!.options ?? []).findIndex((option) => option.code === question.when!.value);
     // 说明就是题目本身的（仓库题的说明是「仓库」）只管一张时不再写第二遍：11-22 测试环境「仓库」下面又一行「仓库」
     const same = !!question.title && label.trim().toLocaleLowerCase() === question.title.trim().toLocaleLowerCase();
     return {
       id: question.key,
       ...(question.drives ? { drives: true } : {}),
+      ...(pick >= 0 ? { showIf: { question: at + 1, labels: [optionTexts(card.questions[at]!)[pick]!] } } : {}),
       question: question.title || label,
       header: question.title || label,
       // 大列表只列前几项；新建 / 只记账这类固定动作一直列出（带的勾选框只在列出的项上）

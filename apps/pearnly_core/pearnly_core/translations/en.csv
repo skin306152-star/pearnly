@@ -813,6 +813,7 @@ Select item,Select item
 Select payment method,Select payment method
 Select receiving account,Select receiving account
 Select supplier,Select supplier
+Select unit,Select unit
 Select warehouse,Select warehouse
 Seller,Seller
 Seller Tax ID,Seller Tax ID
@@ -952,6 +953,7 @@ The tool failed. Try again later.,The tool failed. Try again later.
 The total is calculated automatically.,The total is calculated automatically.
 The two new passwords do not match,The two new passwords do not match
 The two passwords do not match,The two passwords do not match
+The unit of this new item could not be determined. Select a unit.,The unit of this new item could not be determined. Select a unit.
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.
 "There is no DMS customer reference, so it cannot be pushed","There is no DMS customer reference, so it cannot be pushed"
 This ERP account has no company or year to choose.,This ERP account has no company or year to choose.
@@ -1040,6 +1042,7 @@ Type the inventory account group name or account code to find it,Type the invent
 Type the menu name or code to find it,Type the menu name or code to find it
 "Type the name, code or tax ID to find it","Type the name, code or tax ID to find it"
 Type the product name or code to find it,Type the product name or code to find it
+Type the unit name or code to find it,Type the unit name or code to find it
 Type the warehouse name or code to find it,Type the warehouse name or code to find it
 Type {0} or more characters for results.,Type {0} or more characters for results.
 UI language,UI language
@@ -1170,6 +1173,7 @@ choice.ask.location,Select warehouse
 choice.ask.payment,Select payment method
 choice.ask.receipt,Select receiving account
 choice.ask.supplier,Select supplier
+choice.ask.unit,Select unit
 choice.ctx.customer,Customer
 choice.ctx.supplier,Supplier
 choice.manyTitle,This document has {0} items to select
@@ -1201,6 +1205,7 @@ choice.why.service_vat_sales,This credit sale has service lines. Select accrual 
 choice.why.supplier_branch,The supplier records with this tax ID have a different branch from the document. Select one or create one.
 choice.why.supplier_several,This tax ID has several supplier records. Select the one for this document.
 choice.why.supplier_similar,"A supplier with a similar name exists. Confirm it is the same one, or create a new one."
+choice.why.unit,The unit of this new item could not be determined. Select a unit.
 choice.why.vat,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
 common.backHome,Back to home
 common.cancel,Cancel
@@ -1324,6 +1329,7 @@ guide.line.search.menu,Type the menu name or code to find it
 guide.line.search.mrerpMenu,Type the menu name or code to find it
 guide.line.search.party,"Type the name, code or tax ID to find it"
 guide.line.search.stockGroup,Type the inventory account group name or account code to find it
+guide.line.search.unit,Type the unit name or code to find it
 guide.option.business.follow,Post as on the document
 guide.option.business.skip,Skip
 guide.option.cost_basis.given,Enter unit cost

@@ -2448,6 +2448,7 @@ cowork.choice.service_vat,服务品进项税
 cowork.choice.subject_missing,缺少要记住的对象
 cowork.choice.supplier,供应商编号
 cowork.choice.task_default,此项由定时任务的默认处理决定，请在定时任务中修改
+cowork.choice.unit,单位
 cowork.choice.vat,票面税额
 cowork.company.branch_n,分店 {0}
 cowork.company.choice.fiscal_year,{0} 年度

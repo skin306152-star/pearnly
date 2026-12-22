@@ -2448,6 +2448,7 @@ cowork.choice.service_vat,Service input VAT
 cowork.choice.subject_missing,The subject of the choice is missing
 cowork.choice.supplier,Supplier Code
 cowork.choice.task_default,This is set by the scheduled task's default handling. Change it in the task
+cowork.choice.unit,Unit
 cowork.choice.vat,Tax on this receipt
 cowork.company.branch_n,Branch {0}
 cowork.company.choice.fiscal_year,Fiscal year {0}

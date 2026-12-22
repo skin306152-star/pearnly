@@ -815,6 +815,7 @@ Select item,品目を選択
 Select payment method,支払方法を選択
 Select receiving account,入金勘定を選択
 Select supplier,仕入先を選択
+Select unit,単位を選択
 Select warehouse,倉庫を選択
 Seller,売り手
 Seller Tax ID,売り手税番号
@@ -954,6 +955,7 @@ The tool failed. Try again later.,ツールの実行に失敗しました。し�
 The total is calculated automatically.,合計金額は自動計算されます。
 The two new passwords do not match,新しいパスワードが2回で一致しません
 The two passwords do not match,パスワードが一致しません
+The unit of this new item could not be determined. Select a unit.,この新しい品目の単位を特定できません。単位を選択してください。
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,LINEの webhookEventId。一意制約が冪等性の根拠で、再配信された古いイベントは二度処理されません。
 "There is no DMS customer reference, so it cannot be pushed",DMS顧客参照がないため送信できません
 This ERP account has no company or year to choose.,この ERP アカウントには選択できる会社・年度がありません。
@@ -1042,6 +1044,7 @@ Type the inventory account group name or account code to find it,在庫勘定グ
 Type the menu name or code to find it,メニュー名またはコードを入力して検索
 "Type the name, code or tax ID to find it",名前・コード・納税者番号を入力して検索
 Type the product name or code to find it,商品名またはコードを入力して検索
+Type the unit name or code to find it,単位名またはコードを入力して検索
 Type the warehouse name or code to find it,倉庫名またはコードを入力して検索
 Type {0} or more characters for results.,{0} 文字以上入力してください
 UI language,表示言語
@@ -1172,6 +1175,7 @@ choice.ask.location,倉庫を選択
 choice.ask.payment,支払方法を選択
 choice.ask.receipt,入金勘定を選択
 choice.ask.supplier,仕入先を選択
+choice.ask.unit,単位を選択
 choice.ctx.customer,顧客
 choice.ctx.supplier,仕入先
 choice.manyTitle,この伝票で選択が必要な項目は {0} 件です
@@ -1203,6 +1207,7 @@ choice.why.service_vat_sales,この掛売上にはサービス明細がありま
 choice.why.supplier_branch,この税番号の仕入先の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
 choice.why.supplier_several,この税番号には仕入先が複数あります。この伝票の取引先を選択してください。
 choice.why.supplier_similar,名前の似た仕入先があります。同じ取引先か確認するか、新規作成してください。
+choice.why.unit,この新しい品目の単位を特定できません。単位を選択してください。
 choice.why.vat,このレシートには税額が記載されています。仕入税額控除するか経費にするかを選択してください。
 common.backHome,ホームに戻る
 common.cancel,キャンセル
@@ -1326,6 +1331,7 @@ guide.line.search.menu,メニュー名またはコードを入力して検索
 guide.line.search.mrerpMenu,メニュー名またはコードを入力して検索
 guide.line.search.party,名前・コード・納税者番号を入力して検索
 guide.line.search.stockGroup,在庫勘定グループ名または勘定科目コードを入力して検索
+guide.line.search.unit,単位名またはコードを入力して検索
 guide.option.business.follow,書類どおりに記帳
 guide.option.business.skip,記帳しない
 guide.option.cost_basis.given,単位原価を入力

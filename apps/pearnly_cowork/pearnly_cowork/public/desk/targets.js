@@ -412,7 +412,7 @@
 				label: [row.code, row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · ")})),
 				{value: NEW_CHOICE, label: __("cowork.choice.new")}]};
 		}
-		if (item.kind === "department" || item.kind === "location") {
+		if (["department", "location", "unit"].includes(item.kind)) {
 			return {...base, fieldtype: "Select", options: (item.options || []).map(row => ({value: row.code,
 				label: [row.code, row.name].filter(Boolean).join(" · ")}))};
 		}
@@ -491,14 +491,15 @@
 		return new Promise(resolve => {
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
-			const fields = p.choice_dialog.fields(needed, (item, index) => [choice_field(item, index, view),
+			const fields = p.choice_dialog.fields(needed, (item, index) => [{...choice_field(item, index, view), ...p.choice_dialog.when(needed, item, at => `c${at}`)},
 				...(offers_negallow(item) ? [negallow_field(index)] : [])]);
 			let saved = false;
 			// 没有描述句的题（旧回包）兜底同多题那句「这张票有 N 项需要选择」，不再露旧词「此账套仅需选择一次」
 			const d = p.dialog(p.choice_dialog.title(needed, __("choice.manyTitle", [needed.length])), fields,
 				__("Save"), async values => {
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
-						value: values[`c${index}`], label: item.label || ""}));
+						value: values[`c${index}`], label: item.label || ""}))
+						.filter((_answer, index) => p.choice_dialog.applies(needed, needed[index], at => values[`c${at}`]));
 					// 选了「新建」的存货：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 					needed.forEach((item, index) => {
 						if (offers_negallow(item) && values[`c${index}`] === NEW_CHOICE) {

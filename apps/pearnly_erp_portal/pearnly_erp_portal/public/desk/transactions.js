@@ -159,6 +159,7 @@
 		stock_group: "express.kind.stockGroup", receipt: "express.kind.receipt", vat_registered: "express.kind.vatRegistered",
 		stock_book: "trade.kind",  // 出库用途对应的领用簿这份账套没有：选这份账套里领用类的哪一本
 		refund: "express.kind.refundAccount", exempt_mode: "express.kind.exemptMode", service_vat: {sales: "guide.q.service_vat", purchase: "express.kind.serviceVat"},
+		unit: "Unit",  // 随单新建的物料用哪个单位（12-22）
 		location: "Warehouse",  // 多仓账套这一行进哪个仓（按行问，12-05）
 		// 账本是 MR.ERP 的单（`express.api._mrerp_view`）：导入菜单 / 默认值，选项说明是服务端译好的单据类型 / 字段
 		mrerp_menu: "mrerp.menu.title", mrerp_default: "mrerp.default.title",
@@ -175,8 +176,8 @@
 	const offers_new = item => item.kind === "item" && !item.no_negallow && (item.options || []).some(option => option.code === NEW_CHOICE);
 	const negallow_field = index => ({fieldtype: "Check", fieldname: `neg_${index}`, label: __("express.item.negallow"), default: 0,
 		depends_on: `eval:doc.pick_${index} === "${NEW_CHOICE}"`});
-	const needed_fields = (needed, direction) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction));
-	const needed_field = (item, index, direction) => {
+	const needed_fields = (needed, direction) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction, needed));
+	const needed_field = (item, index, direction, needed = []) => {
 		const kind = EXPRESS_KINDS[item.kind];
 		const options = item.options.map(option => ({value: option.code,
 			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
@@ -192,10 +193,12 @@
 					? {label: p.choice_dialog.label(item, {erp: true})}
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
-			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]}, ...(offers_new(item) ? [negallow_field(index)] : [])];
+			options: options.length > 20 ? options : [{value: "", label: ""}, ...options],
+			...p.choice_dialog.when(needed, item, at => `pick_${at}`)}, ...(offers_new(item) ? [negallow_field(index)] : [])];
 	};
 	const answers_of = (needed, values) => [...needed.map((item, index) =>
-		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]})),
+		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]}))
+		.filter((_answer, index) => p.choice_dialog.applies(needed, needed[index], at => values[`pick_${at}`])),
 		// 选了「新建」的物料：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 		...needed.flatMap((item, index) => offers_new(item) && values[`pick_${index}`] === NEW_CHOICE
 			? [{kind: "negallow", subject: item.subject, value: values[`neg_${index}`] ? "Y" : "N"}] : [])];

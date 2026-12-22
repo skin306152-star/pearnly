@@ -163,7 +163,7 @@ def resolve_unit(facts, text) -> str:
     if not key or not rows:
         return ""
     for row in rows:
-        if key in (norm(row["code"]), norm(row["short"]), norm(row["name"])):
+        if key in (norm(row["code"]), norm(row.get("short")), norm(row.get("name"))):
             return row["code"]
     fallback = UNIT_FALLBACK.get(_text(text).lower(), "")
     return fallback if fallback and any(fallback == row["code"] for row in rows) else ""

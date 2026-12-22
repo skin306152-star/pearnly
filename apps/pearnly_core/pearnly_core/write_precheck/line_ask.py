@@ -59,7 +59,7 @@ SEARCH_PROMPTS = {"parties": "guide.line.search.party", "products": "guide.line.
 # 候选内匹配（:data:`CANDIDATES`，认编码与名称）按题目类
 POOL_PROMPTS = {"item": "guide.line.search.item", "account": "guide.line.search.account", "refund": "guide.line.search.account",
                 "receipt": "guide.line.search.account", "cash_account": "guide.line.search.account",
-                "location": "guide.line.search.location", "account_set": "guide.line.search.accountSet",
+                "location": "guide.line.search.location", "unit": "guide.line.search.unit", "account_set": "guide.line.search.accountSet",
                 "current_book": "guide.line.search.accountSet", "stock_group": "guide.line.search.stockGroup",
                 "mrerp_menu": "guide.line.search.mrerpMenu"}
 CHOOSE = "guide.line.choose"     # 第一行「选择 {label}」（只用于下面这些「从候选里选一个」的题；其余题目照原样）

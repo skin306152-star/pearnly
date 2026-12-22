@@ -76,7 +76,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "user_active": ask("fixed", DESKTOP, "p2"),                         # 人在账本里操作打断了 CC：继续 / 停止（用户 11-14，总设计 10.6）
     "account_busy": wait("ledger_free"), "waiting_start": wait("start_time"),
     # ── 直写回执（cc_desktop.wire.ack_rules、express_rules.push.common）────────────────────────────────────────
-    "UNIT_CHOICE": ask("receipt:choice", DESKTOP, "p2"),
+    "UNIT_CHOICE": ask("receipt:choice", DESKTOP, live=True),          # 随单新建的物料选一次单位再交（12-22）
     "COST_BASIS_CHOICE": ask("receipt:choice", DESKTOP, "p2"),
     "CASH_ACCOUNT_CHOICE": ask("receipt:choice", DESKTOP, "p2"),
     "UNIT_CODE_NOT_FOUND": ask("precheck:unit", SERVER, "p2"),

@@ -109,6 +109,18 @@ GROUP_CODES = frozenset({"STOCK_ACC_GROUP_UNFIT"})
 SERVICE_VAT_CODES = frozenset({service_vat.CHOICE_CODE})
 
 
+# 电脑回报随单新建的库存物料定不了单位（12-22）：在 ERP 里选一次单位再交
+UNIT_CODES = frozenset({"UNIT_CHOICE"})
+
+
+def unit_needed(doc, company_row):
+    """被电脑以单位为由拦下后让人选的那几项（``kind = unit``，一张单几件新物料一次列全）：按这张单此刻的内容用写账规则重判。
+    读不到账套资料、判不出（已选过、单位表读回了票面那个单位）回 []：点「重试」照新的准备再写。"""
+    found = prepare(doc, company_row, lambda *_args: None)
+    return [{key: value for key, value in item.items() if key != "when"} for item in found.get("needed") or ()
+            if item.get("kind") == choice_rules.UNIT and not item.get("when")]
+
+
 def service_vat_needed(doc, company_row):
     """被电脑以服务品进项税口径为由拦下后让人选的那一项（``kind = service_vat``，选项 เกณฑ์สิทธิ / เกณฑ์เงินสด）。
     归类键同写账规则问的那一项（`choices.service_vat_subject`，带账套键）；没有账套回 []。"""

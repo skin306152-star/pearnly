@@ -2448,6 +2448,7 @@ cowork.choice.service_vat,サービスの仮払付加価値税
 cowork.choice.subject_missing,記憶する対象がありません
 cowork.choice.supplier,仕入先コード
 cowork.choice.task_default,この項目は定期タスクの既定の処理で決まっています。定期タスクで変更してください
+cowork.choice.unit,単位
 cowork.choice.vat,この領収書の税額
 cowork.company.branch_n,支店 {0}
 cowork.company.choice.fiscal_year,{0} 年度

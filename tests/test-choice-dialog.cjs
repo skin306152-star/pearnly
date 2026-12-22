@@ -59,3 +59,19 @@ test('the original is a secondary action only when there is an address', () => {
   dialog.original(fake, [old], '/files/x.jpg');
   assert.equal(made.length, 4);
 });
+
+test('the unit of a new item follows its item question and stands only when New is picked', () => {
+  const dialog = load();
+  const goods = {kind: 'item', subject: 's1', label: 'Box', context: {why: 'choice.why.item'}};
+  const cash = {kind: 'payment', subject: 'p', context: {why: 'choice.why.payment'}};
+  const unit = {kind: 'unit', subject: 's1', label: 'Box', when: {kind: 'item', subject: 's1', value: '__new__'}, context: {why: 'choice.why.unit'}};
+  const needed = [goods, cash, unit];
+  const order = dialog.fields(needed, one => ({fieldname: one.kind})).map(field => field.fieldname).filter(Boolean);
+  same(order, ['item', 'unit', 'payment']);
+  const shown = 'eval:doc.c0 === "__new__"';
+  same(dialog.when(needed, unit, at => `c${at}`), {reqd: 0, depends_on: shown, mandatory_depends_on: shown});
+  same(dialog.when(needed, goods, at => `c${at}`), {});
+  assert.equal(dialog.applies(needed, unit, () => 'ICE01'), false);
+  assert.equal(dialog.applies(needed, unit, () => '__new__'), true);
+  same(dialog.when([unit], unit, at => `c${at}`), {});  // 物料早已定成新建：单独一题，照常必填
+});

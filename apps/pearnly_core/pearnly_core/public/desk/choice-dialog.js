@@ -12,7 +12,7 @@
 	const p = frappe.pearnly;
 	const ASK = {customer: "choice.ask.customer", supplier: "choice.ask.supplier", item: "choice.ask.item",
 		erp_item: "choice.ask.erp_item", account: "choice.ask.account", payment: "choice.ask.payment",
-		location: "choice.ask.location", department: "choice.ask.department", receipt: "choice.ask.receipt",
+		location: "choice.ask.location", unit: "choice.ask.unit", department: "choice.ask.department", receipt: "choice.ask.receipt",
 		service_vat_sales: "guide.q.service_vat"};  // 销项服务税口径（进项那道题照旧用各产品自己的「服务品进项税」）
 	const scope_text = context => {
 		if (context?.scope === "party") return __(context.doc?.direction === "sales" ? "choice.scope.customer" : "choice.scope.supplier");
@@ -22,19 +22,36 @@
 		? `${String(line.qty).trim()} × ${format_number(Number(line.price), null, 2)}` : "");
 	const several = item => Boolean(item.record_subject) || item.context?.scope === "batch";
 
+	// 「物料那题答了新建」才成立的题（``when``，单位题）：紧跟在它那道题后面，没答成那个值时不出、不必填
+	const parent = (needed, item) => (item.when
+		? needed.find(other => other.kind === item.when.kind && other.subject === item.when.subject) : undefined);
+
 	/** 按描述句分组，同税号几个对方档的题排最前；没有描述句的（旧回包、MR.ERP）归一组、不写节标题。 */
 	const groups = needed => {
 		const out = [];
-		for (const item of [...needed.filter(several), ...needed.filter(item => !several(item))]) {
+		const own = needed.filter(item => !parent(needed, item));
+		for (const item of [...own.filter(several), ...own.filter(item => !several(item))]) {
 			const key = item.context?.why || "";
 			let group = out.find(row => row.key === key);
 			if (!group) out.push(group = {key, title: key ? __(key) : "", items: []});
-			group.items.push(item);
+			group.items.push(item, ...needed.filter(other => parent(needed, other) === item));
 		}
 		return out;
 	};
 
 	p.choice_dialog = {
+		/** 有条件的题的显示与必填（原生 ``depends_on`` / ``mandatory_depends_on``）；没有条件的回空对象。``name(index)``：那道题的字段名。 */
+		when: (needed, item, name) => {
+			const other = parent(needed, item);
+			if (!other) return {};
+			const shown = `eval:doc.${name(needed.indexOf(other))} === ${JSON.stringify(item.when.value)}`;
+			return {reqd: 0, depends_on: shown, mandatory_depends_on: shown};
+		},
+		/** 这道题此刻成不成立（保存时没成立的不交）。``value(index)``：第几题选的值。 */
+		applies: (needed, item, value) => {
+			const other = parent(needed, item);
+			return !other || value(needed.indexOf(other)) === item.when.value;
+		},
 		/** 弹窗标题：只有一种描述句时就是它，几种时「这张票有 N 项需要选择」，都没有用 ``fallback``。 */
 		title: (needed, fallback) => {
 			const found = groups(needed || []);

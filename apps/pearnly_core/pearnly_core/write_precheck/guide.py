@@ -72,7 +72,7 @@ def _title_key(item: Mapping[str, Any]) -> str:
 
 
 # 有题目上下文时题名用的词条（`choice.ask.<类>`，四语在共用层术语表；ERP 的存货叫物料 ``erp_item``）
-ASK_TITLES = frozenset({"customer", "supplier", "item", "erp_item", "account", "payment", "location", "department", "receipt"})
+ASK_TITLES = frozenset({"customer", "supplier", "item", "erp_item", "account", "payment", "location", "unit", "department", "receipt"})
 
 
 def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
@@ -126,6 +126,12 @@ def build(card: Mapping[str, Any]) -> Dict[str, Any]:
                                if item.get("options") else {})})
         else:
             questions.append(_question(item))
+    # 有条件的题紧跟在它依赖的那一题后面（新建物料的单位，12-22）：各入口按顺序一题一题问，先问依赖的那一题
+    for question in [question for question in questions if question.get("when")]:
+        parent = next((other for other in questions if other["key"] == question["when"]["key"]), None)
+        if parent:
+            questions.remove(question)
+            questions.insert(questions.index(parent) + 1, question)
     return {"version": VERSION, "questions": questions, "decided": decided,
             "facts": {"unknown": list(card.get("unknown") or ()), "not_writable": list(card.get("not_writable") or ()),
                       "waiting": list(card.get("waiting") or ())},

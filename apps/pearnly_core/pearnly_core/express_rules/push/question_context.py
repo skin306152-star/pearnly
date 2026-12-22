@@ -20,14 +20,14 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, REVENUE_SUBJECT, is_document_subject,
+from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, REVENUE_SUBJECT, UNIT, is_document_subject,
                                                        norm_name, supplier_subject, without_blank_lines)
 
 TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
 # 只管这一张的类（同 `write_precheck.contracts.PER_DOCUMENT_KINDS`；纯规则层不反向依赖写账前置，测试守两边一致）
 _PER_DOCUMENT = frozenset({"posting_kind", "detail", "cost_basis", "new_party", "new_item"})
-_LINE_KINDS = ("item", "location", "account")  # 按行问的题（费用科目只有按「对方 × 品名」记的那种才是按行）
+_LINE_KINDS = ("item", "location", UNIT, "account")  # 按行问的题（费用科目只有按「对方 × 品名」记的那种才是按行）
 
 
 def _party(fields: Mapping[str, Any], direction: str) -> tuple:
@@ -92,7 +92,7 @@ def _line(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) ->
 
 
 # 描述句（用户 12-17 定稿）：题型（对方档按方向分客户 / 供应商）+ 出题原因 → 词条键 ``choice.why.<键>``，四语在共用层术语表
-_WHY_FIXED = {"payment": "payment", "vat": "vat", "service_vat": "service_vat", DETAIL: "detail", LOCATION: "location",
+_WHY_FIXED = {"payment": "payment", "vat": "vat", "service_vat": "service_vat", DETAIL: "detail", LOCATION: "location", UNIT: "unit",
               "receipt": "receipt", REFUND: "refund"}  # 部门不在这类（用户 12-17：上传前按批一个原生选择框，不加说明）
 
 

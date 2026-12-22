@@ -468,10 +468,12 @@ export function itemsOfNeeded(docs: ReadonlyArray<{ doc_id: string; state: strin
         ...(refOf(doc.doc_id) ? { refs: [refOf(doc.doc_id)] } : {}),
         ...(need.current ? { value: String(need.current), ...(need.value_label ? { value_label: String(need.value_label) } : {}) } : {}),
         ...(need.search ? { search: String(need.search) } : {}),
+        // 物料题答「新建」才成立的单位题（12-22）：预检交的是那道题的类与归类键，换成这里的键
+        ...(need.when ? { when: { key: `${need.when.kind}\n${need.when.subject}`, value: need.when.value } } : {}),
       });
     }
   }
-  return [...map.values()];
+  return [...map.values()].reduce(afterWhatTheyNeed, []);
 }
 
 // ── 站点请求 ────────────────────────────────────────────────────────────────

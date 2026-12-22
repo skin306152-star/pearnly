@@ -125,6 +125,25 @@ class Prepare(Base):
         self.assertNotIn("hold", sales, sales)
         self.assertEqual((sales["payload"]["doctype"], sales["payload"]["customer"]["code"]), ("HS", "C01"))
 
+    def test_a_new_stock_item_without_a_unit_is_asked_with_the_item_and_written_with_the_chosen_code(self):
+        """12-22 用户「让人选一次」：票面没写单位的新物料，物料题与单位题一次问完；选了带 ``unit_code``，电脑以单位拦下的也能当场选。"""
+        key, = self.computer([book()])
+        self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}], facts={
+            "accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}})
+        body = doc()
+        body["items"][0].update(name="กระสอบ", code="", unit="")
+        asked = self.prepare(body)
+        self.assertEqual([q["kind"] for q in asked["needed"]], ["item", "unit"])
+        subject = asked["needed"][0]["subject"]
+        self.assertEqual(asked["needed"][1]["when"], {"kind": "item", "subject": subject, "value": C.NEW})
+        choices.remember(COMPANY["name"], "item", subject, C.NEW)
+        self.assertEqual([q["kind"] for q in prepare.unit_needed(body, COMPANY)], ["unit"])
+        choices.remember(COMPANY["name"], "unit", subject, "กล")
+        result = self.prepare(body)
+        self.assertNotIn("hold", result, result)
+        self.assertEqual([item.get("unit_code") for item in result["payload"]["items"]], ["กล", None])
+        self.assertEqual(prepare.unit_needed(body, COMPANY), [])
+
     def test_default_accounts_follow_whichever_was_read_later(self):
         """12-18：ISINFO 的 6 个默认科目，读回资料（盯守见 ISINFO 变就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的；
         旧资料没有读回时刻、或扫描名单后来又变过，以账套行为准；缺的键互相补。"""
@@ -4116,6 +4135,19 @@ class StockEntries(Base):
         payload = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]
         self.assertNotIn("negallow", payload["items"][0])
         self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
+
+    def test_a_new_item_whose_unit_is_not_in_the_unit_table_is_asked_for_one(self):
+        """12-22 用户「让人选一次」：出入库单随单新建的物料同采购 / 销售；选的单位码放在行上 ``unit``（电脑按码认）。"""
+        key = self.computer([book()])[0]
+        self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}])
+        asked = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))
+        self.assertEqual([(q["kind"], q.get("when", {}).get("value")) for q in asked["needed"]], [("item", None), ("unit", C.NEW)])
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        asked = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))
+        self.assertEqual((asked["hold"], [row["code"] for row in asked["needed"][0]["options"]]), (E.CHOICE + ":unit", ["ชน", "กล"]))
+        choices.remember(COMPANY["name"], "unit", "stock|PRD-9", "กล")
+        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]["items"][0]["unit"], "กล")
+        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="ชิ้น")]))["payload"]["items"][0]["unit"], "ชิ้น")
 
     def test_a_same_name_item_or_a_code_on_the_line_is_not_asked(self):
         key = self.computer([book()])[0]
