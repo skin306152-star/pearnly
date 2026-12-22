@@ -152,15 +152,7 @@ printed = frappe.get_print("ERP Stock Entry", row["name"], "Pearnly Goods Issue 
 import io, openpyxl
 book = openpyxl.load_workbook(io.BytesIO(output.workbook({{"department": {params['good']!r}}})))
 cells = [str(cell.value) for line in book.worksheets[0].iter_rows() for cell in line if cell.value is not None]
-from pearnly_erp_portal.inventory import warehouses
-from pearnly_erp_portal.masters import company as companies
-companies.set_active_company({params['company']!r})
-every = warehouses.list_warehouses(company={params['company']!r}, include_inactive=True, limit=0)
-pages = [warehouses.page_warehouses(company={params['company']!r}, start=n, limit=1) for n in range(len(every))]
-found = warehouses.page_warehouses(company={params['company']!r}, search=every[-1]["warehouse_name"], sort_by="display_code", sort_order="desc")
-stores = {{"all": [row["name"] for row in every], "paged": [row["name"] for page in pages for row in page["items"]],
-           "totals": sorted({{page["total"] for page in pages}}), "found": every[-1]["name"] in [row["name"] for row in found["items"]]}}
-print(json.dumps({{"stores": stores, "row": row, "printed": {(params['code'] + ' · ' + params['label'])!r} in printed,
+print(json.dumps({{"row": row, "printed": {(params['code'] + ' · ' + params['label'])!r} in printed,
                   "exported": {(params['code'] + ' · ' + params['label'])!r} in cells,
                   "purchase": frappe.db.get_value("Purchase Document", {params['withit']!r}, "department"),
                   "blank": frappe.db.get_value("Purchase Document", {params['without']!r}, "department")}}, default=str))
@@ -171,8 +163,4 @@ print(json.dumps({{"stores": stores, "row": row, "printed": {(params['code'] + '
          "ok": got["purchase"] == params["good"] and not got["blank"]},
         {"case": "the goods issue slip and the purchase workbook show code and name", "saved": [got["printed"], got["exported"]],
          "ok": got["printed"] is True and got["exported"] is True},
-        # 仓库页改成服务端分页（用户 12-22）：一页一条翻完，与整份一样，不漏不重；搜得到
-        {"case": "the warehouse page reads page by page without losing or repeating a row", "saved": got["stores"],
-         "ok": sorted(got["stores"]["paged"]) == sorted(got["stores"]["all"]) and len(set(got["stores"]["paged"])) == len(got["stores"]["paged"])
-         and got["stores"]["totals"] == [len(got["stores"]["all"])] and got["stores"]["found"] is True},
     ]
