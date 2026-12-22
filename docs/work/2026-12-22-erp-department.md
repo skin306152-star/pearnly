@@ -156,6 +156,8 @@
 - 3ee10113f：全闸门通过（344 项，无 FAIL）；流程 `erp.departments.rules` 4 格全过（两套数据 × 电脑 / 手机）；自己的实验栈已收（含卷）。
 - 0820c06a4：受影响流程 16 条全过；全闸门 5 项不过，4 项是老测试的替身不认部门（0346428bc 改好），1 项是产品地图等真机记录。
 - 0346428bc GitHub：Development checks 只红在产品地图那两条真机记录；候选检查红 1 条，是老测试认 `build_payload` 直接取行，部门改成外层带上后要认里面的 `_build_payload`，已改；Flows 被取消，没有结果。
+- 06c3283c3：全闸门 345 项通过；流程 `erp.departments.documents` 4 格、`erp.warehouses.rules` 2 格通过，`erp.departments.rules` 4 格不过：部门页打开空白，是这一提交把弹窗参数放错位置，修在 eb8746b62。
+- eb8746b62：全闸门 345 项通过，无 FAIL；流程 `erp.departments.rules`、`erp.departments.documents` 各 4 格全过；自己的实验栈已收（含卷）。
 
 ## 真机记录（12-23 凌晨，A 段）
 
