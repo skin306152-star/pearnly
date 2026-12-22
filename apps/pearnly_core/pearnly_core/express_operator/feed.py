@@ -95,33 +95,52 @@ DETAIL_MAX = 2000
 
 
 def reason_detail(raw) -> str:
-    """CC 回执 ``[OPERATOR_X] 说明`` 里的说明原文（AI 接手的结论在最前，1.12.15 起整段带来）：卡片照原文显示；
-    去掉旧版开头的本机截图路径；不是代录回执的（产品的码、结果不明）没有说明。"""
+    """CC 回执 ``[OPERATOR_X] 说明`` 里能给用户看的那部分：账本自己的话（弹窗原文）与查不到的那个码。模型写的话、固定流程的诊断
+    （步骤名、英文说明、本机路径）都不上卡——原因由产品按原因码说（``reason`` / ``reason_text``），停在哪一步由 :func:`stop_at`
+    给结构、页面用自己的词（12-20 真机：模型原话与事实不符，且不随用户语言）。不是代录回执的没有说明。"""
     text = str(raw or "").strip()
     found = tasks._ACK_REASON.match(text)
     if not found:
         return ""
-    return _user_part(_LOCAL_PATH.sub("", text[found.end():].strip(), count=1).strip())[:DETAIL_MAX]
+    return _user_part(found.group(1).lower(), _LOCAL_PATH.sub("", text[found.end():].strip(), count=1).strip())[:DETAIL_MAX]
 
 
-# AI 接手后转人工的说明是「ai: <结论> · <步骤>: <固定流程的问题>」（CC 桌面版 `engine._takeover`）：卡片只给结论；步骤与问题
-# （form_open: screen wrong…）、AI 没接上 / 出错 / 没给答案（ai not connected / ai unavailable: … / ai gave no answer）是
-# 开发诊断，不给用户看（12-19 真机：整段原样上卡），卡上只剩产品那句原因
-_AI_SAID = re.compile(r"^ai:\s*")
-_AI_NONE = re.compile(r"^ai (?:not connected|gave no answer|unavailable\b)")
-_STEP_TAIL = re.compile(r"\s·\s[a-z][a-z0-9_.]*:\s", re.IGNORECASE)
+# 这几种的说明不是账本的话：候选 / 框的原文已在题里（menu_choice、dialog_choice），其余是「哪一步 · 先前的原因」
+_NO_DETAIL = frozenset({"menu_choice", "dialog_choice", "interrupted", "left_open", "partial_saved", "readback_mismatch"})
+_MISSING = frozenset({"party_missing", "item_missing", "warehouse_missing", "department_missing", "negative_stock"})
+_AI = re.compile(r"^ai(?::|\s+(?:not connected|gave no answer|unavailable\b))")
+_BOX = re.compile(r"unknown dialog:\s*(.+)$", re.DOTALL)  # 认不出的框：后面是框上的原文
+_BUTTON_WORDS = re.compile(r"&?(?:ตกลง|ยกเลิก|ค้นหา|ปิด|เพิ่ม <Alt\+&A>)(?=\s|$)")
+_THAI = re.compile(r"[\u0e00-\u0e7f]")
+_STEP = re.compile(r"(?:^|\s·\s)(form_menu|form_open|new|header|line|before_save|save|after_save)(\d*)(?:\.[^:]*)?:")
+_STEPS = {"form_menu": "menu", "form_open": "menu", "new": "header", "header": "header", "line": "line", "before_save": "save",
+          "save": "save", "after_save": "save"}
 
 
-def _user_part(text: str) -> str:
-    if _AI_NONE.match(text):
+def _user_part(reason: str, text: str) -> str:
+    if reason in _NO_DETAIL:
         return ""
-    said = _AI_SAID.match(text)
-    if not said:
-        return text
-    body = text[said.end():]
-    # 结论在前、步骤与问题在后（问题原文里也可能有「 · 词: 」）：切在结论后的第一处
-    tail = _STEP_TAIL.search(body)
-    return (body[:tail.start()] if tail else body).strip()
+    box = _BOX.search(text)
+    if box:
+        text = box.group(1)
+    elif _AI.match(text):
+        return ""
+    text = " ".join(_BUTTON_WORDS.sub(" ", text).split())
+    # 账本的话是泰文；查不到的码、缺的库存照给；其余没有泰文的是开发诊断
+    return text if _THAI.search(text) or reason in _MISSING else ""
+
+
+def stop_at(raw) -> dict:
+    """停在录单的哪一步（CC 桌面版说明里「 · <步骤>: 」那一段）：``{"step": menu / header / line / save, "line"?: 第几行}``；没有回空。"""
+    text = str(raw or "").strip()
+    found = tasks._ACK_REASON.match(text)
+    step = _STEP.search(text[found.end():].strip()) if found else None
+    if not step:
+        return {}
+    out = {"step": _STEPS[step.group(1)]}
+    if out["step"] == "line" and step.group(2):
+        out["line"] = int(step.group(2))
+    return out
 
 
 def left_behind(row) -> str:
@@ -419,7 +438,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         if _resumable(item["raw"]):
             stopped.append(item)
             continue
-        asked.append(dict(item, view={**view, "reason": code, **_said(item), "level": contracts.level(code),
+        stop = stop_at(item["raw"])
+        asked.append(dict(item, view={**view, "reason": code, **_said(item), **({"stop": stop} if stop else {}), "level": contracts.level(code),
                                       "reason_text": _ask_reason(item["raw"]),
                                       "result_unknown": unknown}))
 
@@ -802,6 +822,11 @@ def _reason_text(code, translate) -> str:
     return translate("operator.report.reason.unknown")
 
 
+def reason_line(raw, translate) -> str:
+    """代录停下的一句原因（同代录报告那一栏）；不是代录回执的回空串（调用方用产品自己的说法）。"""
+    return _reason_text(reason_code(raw), translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
+
+
 def report_rows(task, translate) -> list[list[str]]:
     """每张单一行：单号、对方、金额、状态、Express 单号、原因、用时（同原来页面上的 ``reportCsv``）。金额与每张用时只在执行
     电脑上，服务端不估、不补，留空。"""
@@ -846,5 +871,6 @@ def report(name):
 
 
 __all__ = ["PREFIX", "SESSION_PREFIX", "TOOL_NAMES", "awaiting", "events", "is_local", "last_time", "project", "publish",
-           "end_text", "outcomes", "reason_detail", "receipt", "reason_code", "refresh", "report", "report_csv", "report_rows", "run_state", "session_of", "since",
+           "end_text", "reason_detail", "stop_at", "receipt", "reason_code", "reason_line", "refresh", "report", "report_csv",
+           "report_rows", "run_state", "session_of", "since", "outcomes",
            "stamp", "stored_rows"]
