@@ -1300,8 +1300,8 @@ connect.yes,はい
 e.g. Ming (sales),例：ミン（営業）
 express.account.chosen,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
 express.account.setting,{0}勘定 {1} は Express で記帳できません。Express で記帳できる勘定に変更してください
-express.account.use.deferred_input_vat,未到期仮払消費税
-express.account.use.deferred_output_vat,未到期仮受消費税
+express.account.use.deferred_input_vat,期日未到来の仮払付加価値税
+express.account.use.deferred_output_vat,期日未到来の仮受付加価値税
 express.account.use.receivable,売掛金
 express.item.negallow,マイナス在庫を許可
 express.item.negallow.no,いいえ
@@ -1872,8 +1872,8 @@ shell.wait.elapsed,経過 {0} 秒
 shell.wait.pages,{0}/{1} ページ読み取り済み · {2}%
 state is invalid or has expired,state が無効か期限切れです
 team.allRecords,すべての記録を表示
-undue input VAT,未到期仮払消費税
-undue output VAT,未到期仮受消費税
+undue input VAT,期日未到来の仮払付加価値税
+undue output VAT,期日未到来の仮受付加価値税
 upload.deferred,現在アップロードできません。後でもう一度お試しください。
 upload.fileEmpty,ファイルが空です
 upload.tooLarge,ファイルが {0} MB を超えています

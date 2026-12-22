@@ -1884,6 +1884,7 @@ The card no longer exists,カードはもうありません
 The cash customer could not be copied from the original year,前年度の会計データから現金顧客を複製できません
 The chosen Express item no longer exists. Choose again,選んだ Express の品目はもうありません。選び直してください
 The chosen Express stock item no longer exists. Choose again,選んだ Express の在庫品目はもうありません。選び直してください
+The chosen account cannot be posted in Express. Choose another account,選んだ勘定は Express で記帳できません。別の勘定を選んでください
 The chosen account set belongs to another company. Check the account set,選んだ会計データは別の会社のものです。会計データを確認してください
 The chosen value is not in this account set. Choose again,選んだ値はこの会計データにありません。選び直してください
 The client fields are invalid.,顧客の項目が正しくありません。
@@ -3684,7 +3685,7 @@ intake.error.ACCOUNT_BUSY_TOO_LONG,Express でこの会計データが開かれ�
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,この勘定コードは Express の在庫品コードです
 intake.error.ACCOUNT_COMPANY_MISMATCH,選んだ会計データは別の会社のものです。会計データを確認してください
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC デスクトップはこの会計データに書き込めません。CC デスクトップの会計データ設定を確認してください
-intake.error.ACCOUNT_NOT_POSTABLE,この入金勘定は Express で記帳できません。別の勘定を選んでください
+intake.error.ACCOUNT_NOT_POSTABLE,選んだ勘定は Express で記帳できません。別の勘定を選んでください
 intake.error.ACCOUNT_SET_UNREACHABLE,現在この会計データにアクセスできません。接続後に自動で送信します
 intake.error.ACCOUNT_WRITER_BUSY,別のパソコンがこの会計データに書き込み中です。完了後に自動で送信します
 intake.error.BAD_DOCTYPE,この書類の種類は Express に書き込めません。確認して再送信してください

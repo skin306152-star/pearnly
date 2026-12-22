@@ -6,7 +6,8 @@ pos_journal 的收款科目，guided 的现金科目，dbf_stock 的库存单科
 - 用户自己选的科目（收款、现金、库存单）：所选科目 {代码}…请另选科目；
 - 来自账套设置的（:data:`SETTINGS`）：{用途}科目 {代码}…请在 Express 中改为可记账的科目。账套里没填这个科目时没有代码，不写。
 
-认不出的回空串，由产品写自己那条不带代码的说法。改了 CC 桌面版的原文要同步这里（`tests/test_account_refusal.py` 对着源码核）。
+两个未到期科目的泰文名照 Express 账套科目表里的叫法（12-22 读 107 份账套：ACCNUM28 91 份「ภาษีซื้อ-ยังไม่ถึงกำหนด」、
+ACCNUM27 84 份「ภาษีขาย-รอเรียกเก็บ」）。认不出的回空串，由产品写自己那条不带代码的说法。改了 CC 桌面版的原文要同步这里（`tests/test_account_refusal.py` 对着源码核）。
 纯函数：``say`` 是按本轮语言翻词条的函数（`frappe._`）。网页列表的同一套在 Cowork `public/desk/intake-upload.js`。
 """
 from __future__ import annotations
