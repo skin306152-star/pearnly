@@ -676,6 +676,8 @@ pearnly_express_operator = {
     "unavailable": "pearnly_erp_portal.express.operator.unavailable",
     "submit": "pearnly_erp_portal.express.operator.submit",
     "status": "pearnly_erp_portal.express.operator.status",
+    # 点停止：还没被电脑领走的写账件当场撤掉（12-22）
+    "withdraw": "pearnly_erp_portal.express.operator.withdraw",
     "pending": "pearnly_erp_portal.express.operator.pending_documents",
     # 没录成的原因给模型的那句话（express_operator_status，测试机1 11-12：模型把原因码原样说给用户）
     "reason_text": "pearnly_erp_portal.express.cc_tools.reason_words",
