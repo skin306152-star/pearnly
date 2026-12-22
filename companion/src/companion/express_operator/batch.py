@@ -365,8 +365,8 @@ class Runner:
 
     def _found_since(self, d: DocState) -> None:
         """同一件被派回来核（站点把结果不明的钉回这台，12-22）：上次没弄清存没存的，只读一次账套，已完整就记已写入、回原单号；没有的照上次的
-        结论回，不在这里重录（不是新指令）。读不了当没看到，标记留着，下次再交仍先读。"""
-        if not (d.recheck and d.counts_before and d.status in (K.WAITING, K.SKIPPED)) or d.held:
+        结论回，不在这里重录（不是新指令）。读不了当没看到，标记留着，下次再交仍先读。已带着单号交人核对的（读回对不上）不重判。"""
+        if not (d.recheck and d.counts_before and d.status in (K.WAITING, K.SKIPPED)) or d.held or d.docnum:
             return
         try:
             found = self._in_book(d, self.draft_type(**d.draft))

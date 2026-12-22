@@ -221,6 +221,18 @@ def test_the_write_line_says_half_way_when_it_cannot_even_reach_the_account_set(
     assert sent[1]["meta"] == {"choice": 1}
 
 
+def test_a_document_saved_with_a_difference_stays_with_a_person_when_the_same_job_comes_back(tmp_path):
+    """存好了但读回对不上、交人核对的：回执没送到、同一件再派来，照样回「读回对不上」和单号，不改报成已写入。"""
+    rig = Rig(tmp_path)
+    host = rig.host()
+    rig.after_run = lambda _draft, rec: {**rec, "outcome": "need_human", "reason": "readback_mismatch", "recheck": True}
+    first = host.handle("w1", job("D1", 1, 1), rig.st)
+    again = host.handle("w1", job("D1", 1, 1), rig.st)
+    for out in (first, again):
+        assert (out["status"], out["reason"], out["meta"]["docnum"]) == ("human", "readback_mismatch", rig.heads()[0])
+        assert K.MAYBE_WRITTEN not in out["meta"]
+
+
 def test_a_saved_document_handed_back_returns_its_number_without_entering_again(tmp_path):
     rig = Rig(tmp_path)
     host = rig.host()
