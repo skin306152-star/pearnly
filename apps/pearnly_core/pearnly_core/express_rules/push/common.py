@@ -279,15 +279,21 @@ def guided_keys_used(payload) -> bool:
                for block in GUIDED_PARTY_BLOCKS)
 
 
+DUE_MAX_DAYS = 999  # Express 的账期栏（PAYTRM）只有 3 位
+
+
 def due_date_be(due, docdate_be: str) -> str:
-    """赊账单（RR / IV）的到期日 → 佛历 ``YYMMDD``（载荷 21 的 ``due_date_be``，直写按它写 DUEDAT）。没给、不是日期、早于单据日期回空：
-    不带键，CC 桌面版照旧用对方档的账期。"""
+    """赊账单（RR / IV）的到期日 → 佛历 ``YYMMDD``（载荷 21 的 ``due_date_be``，直写按它写 DUEDAT）。没给、不是日期、早于单据日期、
+    晚过 :data:`DUE_MAX_DAYS` 天回空：不带键，CC 桌面版照旧用对方档的账期。"""
+    base = str(docdate_be or "")
     try:
         parsed = date.fromisoformat(str(due or "")[:10])
+        start = date(1957 + int(base[:2]), int(base[2:4]), int(base[4:6]))  # 佛历两位年 25xx
     except ValueError:
         return ""
-    found = f"{(parsed.year + 543) % 100:02d}{parsed.month:02d}{parsed.day:02d}"
-    return found if found >= str(docdate_be or "") else ""
+    if not 0 <= (parsed - start).days <= DUE_MAX_DAYS:
+        return ""
+    return f"{(parsed.year + 543) % 100:02d}{parsed.month:02d}{parsed.day:02d}"
 
 
 def mixed_lines(items) -> bool:
