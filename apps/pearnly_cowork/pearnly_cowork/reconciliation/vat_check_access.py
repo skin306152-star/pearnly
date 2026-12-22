@@ -13,7 +13,7 @@ ROLES = _access.ROLES
 
 allowed = _access.allowed
 require = _access.require
-open_task = _access.open
+require_task = _access.require_task
 own_filters = _access.own_filters
 has_permission = _access.has_permission
 reject_share = _access.reject_share

@@ -316,7 +316,7 @@ def export_size(task_id, lang="th"):
 	"""Rows the export of this task holds, behind the same access check as ``export``
 	(``pearnly_core.exports`` decides from it whether to answer now or in the background)."""
 	doc = frappe.get_doc(TASK, task_id)
-	income_recon_access.open_task(doc)
+	income_recon_access.require_task(doc)
 	return frappe.db.count(ROW, {"task": doc.name})
 
 
@@ -329,7 +329,7 @@ def export(task_id, lang="th"):
 	until a later slice reads them.
 	"""
 	doc = frappe.get_doc(TASK, task_id)
-	income_recon_access.open_task(doc)
+	income_recon_access.require_task(doc)
 	if lang not in EXPORT_LANGUAGES:
 		lang = "th"
 	rows = frappe.get_all(ROW, filters={"task": doc.name}, fields=list(ROW_EXPORT_FIELDS),
