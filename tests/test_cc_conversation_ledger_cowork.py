@@ -413,7 +413,7 @@ class CrossComputerTests(_Ledger):
 
 class ServingTests(unittest.TestCase):
     """挑执行的那一处：替这件活干的电脑——这位用户自己的，加上公司里能替他写的别人的（用户 11-17 定稿，`connections.pool.stand_ins`：
-    别人的、能写这本、上面有此刻仍能用这条连接的登录人）——能写且在线的在前；都不在线取第一处有能写的电脑的（排队，谁先上线谁写）；
+    别人的、能写这本、上面有此刻仍能用这条连接的登录人）——在线的在前、同样在线或同样关着时自己的在前；
     哪一处都没有回第一处（推送那边照旧说没有能写的电脑）。"""
 
     def _pick(self, presence, writers, may=()):
@@ -455,6 +455,14 @@ class ServingTests(unittest.TestCase):
         writers = {"EXP1": {"PC1"}, "EXP2": {"PC2"}}
         self.assertEqual(self._pick(presence, writers, may={"other@x"}), ("EXP2", MAPPED))  # 同事的在线、他能替写
         self.assertEqual(self._pick(presence, writers), ("EXP1", UNC))  # 同事不能用这条连接：排在我自己（关着）的那处
+
+    def test_this_users_own_computer_comes_before_a_colleagues_whichever_connection_is_first(self):
+        # 12-23：同一本账经两条连接合成一本后这里才真有两处。同事那条排在前面时：都在线写自己的（同一条连接上的规矩），
+        # 都关着排在自己那条上等，不排到同事那条上（自己的电脑上线也领不到）
+        writers = {"EXP1": {"PC1"}, "EXP2": {"PC2"}}
+        for mine, theirs, wanted in ((True, True, ("EXP2", MAPPED)), (False, False, ("EXP2", MAPPED)), (False, True, ("EXP1", UNC))):
+            presence = {"EXP1": {"PC1": {"users": {"other@x"}, "online": theirs}}, "EXP2": {"PC2": {"users": {"me@x"}, "online": mine}}}
+            self.assertEqual(self._pick(presence, writers, may={"other@x"}), wanted, (mine, theirs))
 
     def test_with_no_computer_of_this_user_a_colleagues_place_or_else_the_first(self):
         presence = {"EXP2": {"PC2": {"users": {"other@x"}, "online": True}}}

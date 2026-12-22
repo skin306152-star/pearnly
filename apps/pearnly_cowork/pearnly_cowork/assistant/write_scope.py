@@ -141,22 +141,22 @@ def _pool():
 
 def _serving(places, user) -> tuple:
     """同一本账套有几处（几台电脑各配一条连接）时写进哪一处：替这件活干的电脑——这位用户自己登录 CC 的电脑
-    （`connections.pool.owned`），加上公司里能替他写的别人的电脑（`connections.pool.stand_ins`，用户 11-17 定稿）——能写这本、
-    此刻在线的那一处在前；都不在线取第一处有能写的电脑的（单子排在那条连接上，谁先上线谁写）；哪一处都没有回第一处
+    （`connections.pool.owned`），加上公司里能替他写的别人的电脑（`connections.pool.stand_ins`，用户 11-17 定稿）——能写这本的那几处里，
+    依次取：他自己的在线、能替写的在线、他自己的关着、能替写的关着（单子排在那条连接上，等那条上的电脑）；同在一条连接上时就是这个
+    先后（`route_contracts.decide`：自己的在线时别人的不替），各配一条连接时一样，不看哪条连接排在前面。哪一处都没有回第一处
     （推送那边照旧回没有能写的电脑）。只读。"""
-    pool, first = _pool(), None
+    pool, found = _pool(), {}
     for connection, key in places:
         doc, peers = frappe.get_doc("Cowork ERP Connection", connection), pool.presence(connection)
         mine = pool.owned(peers, user)
-        writers = set(pool.writers(doc, key, peers=mine) if mine else [])
+        own = pool.writers(doc, key, peers=mine) if mine else []
         helpers = pool.stand_ins(doc, key, user, peers=peers)  # loop-query: 同一本账套的几处
-        working = {**mine, **{name: peers[name] for name in helpers}}
-        writers |= set(helpers)
-        if any((working.get(device) or {}).get("online") for device in writers):
-            return connection, key
-        if writers and first is None:
-            first = (connection, key)
-    return first or tuple(places[0])
+        for order, devices, working in ((0, own, mine), (1, helpers, peers)):
+            for device in devices:
+                found.setdefault(order if (working.get(device) or {}).get("online") else order + 2, (connection, key))
+        if 0 in found:
+            break
+    return found[min(found)] if found else tuple(places[0])
 
 
 is_pin = _is_pin  # 这条连接与账套是不是本对话账套（:func:`pinned` 的结果）
