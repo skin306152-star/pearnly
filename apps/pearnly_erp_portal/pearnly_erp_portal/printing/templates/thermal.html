@@ -1,7 +1,12 @@
 {#- 热敏 80 mm：收银小票（销售 / 退货）与交班小结（主会话 10-26 审定）。浏览器直打热敏为主，存 PDF 作存档：
     PDF 生成器要固定页高，`.print-format` 上的 page-width / page-height 由 Frappe 读出交给 wkhtmltopdf（`ctx.paper_mm` 按行数估）。
     页眉只印公司抬头资料，不加感谢语；小票印「ใบเสร็จรับเงิน」，不印简易税票。 -#}
-{% from "pearnly_erp_portal/printing/templates/_labels.html" import TITLES, TOTALS, STRONG, branch, payment, vehicle %}
+{% from "pearnly_erp_portal/printing/templates/_labels.html" import TITLES, TOTALS, STRONG, PAYMENTS, payment, vehicle %}
+{% from "pearnly_erp_portal/printing/templates/_slip_words.html" import main, small, pair, lang_styles -%}
+{#- 只有交班小结给 `ctx.lang`；收银小票是给客人的，不给、固定泰英。文字按打印语言（`ctx.lang`，谁打用谁的界面语言）：泰文照样板原样，其余按词表 -#}
+{% macro t(text) -%}{{ main(text, ctx.lang) }}{%- endmacro -%}
+{% macro en(text) -%}{{ small(text, ctx.lang) }}{%- endmacro -%}
+{% macro both(text) -%}{{ pair(text, ctx.lang) }}{%- endmacro -%}
 <style>
 {{ ctx.fonts_css }}
 @page { margin: 0; }
@@ -21,23 +26,26 @@
 .print-format .tp-void { text-align: center; font-weight: bold; font-size: 13px; border: 1.5px solid #111; padding: 2px 0; margin: 4px 0; letter-spacing: 1px; }
 .print-format .tp-sign { margin-top: 18px; }
 @media screen { .print-format { width: 80mm !important; min-height: 0 !important; padding: 4mm !important; } }
-</style>
+</style>{{ lang_styles(ctx.lang, ".tp") }}
 {% macro company_block(company) -%}
 <div class="tp-c">
   {% if company.logo %}<div class="tp-logo"><img src="{{ company.logo }}" alt=""></div>{% endif %}
   <div class="tp-name">{{ company.name | e }}</div>
-  {% if company.branch %}<div>{{ branch(company.branch) }}</div>{% endif %}
+  {% if company.branch %}<div>{% if company.branch.head %}{{ t("สำนักงานใหญ่") }}{% else %}{{ t("สาขา") }} {{ company.branch.no | e }}{% endif %}</div>{% endif %}
   {% if company.address %}<div>{{ company.address | e }}</div>{% endif %}
-  {% if company.phone %}<div>โทร. {{ company.phone | e }}</div>{% endif %}
-  {% if company.tax_id %}<div>เลขประจำตัวผู้เสียภาษี {{ company.tax_id | e }}</div>{% endif %}
+  {% if company.phone %}<div>{{ t("โทร.") }} {{ company.phone | e }}</div>{% endif %}
+  {% if company.tax_id %}<div>{{ t("เลขประจำตัวผู้เสียภาษี") }} {{ company.tax_id | e }}</div>{% endif %}
 </div>
 {%- endmacro %}
+{# 对账小表头三列窄：中日文只印一种文字 -#}
+{% macro narrow(text) -%}{{ t(text.split(" / ")[0]) if ctx.lang in ("zh", "ja") else both(text) }}{%- endmacro -%}
+{% macro pay(method) -%}{{ both(payment(method)) if method in PAYMENTS else payment(method) }}{%- endmacro -%}
 {% macro rows_of(items) -%}
-<table>{% for row in items %}<tr class="{{ 'tp-strong' if row.key in STRONG else '' }}"><td>{{ TOTALS[row.key] if row.key else payment(row.method) }}</td><td class="tp-r">{{ row.value }}</td></tr>{% endfor %}</table>
+<table>{% for row in items %}<tr class="{{ 'tp-strong' if row.key in STRONG else '' }}"><td>{{ both(TOTALS[row.key]) if row.key else pay(row.method) }}</td><td class="tp-r">{{ row.value }}</td></tr>{% endfor %}</table>
 {%- endmacro %}
 <div class="tp">
   {{ company_block(ctx.company) }}
-  <div class="tp-title"><b>{{ TITLES[ctx.title][0] }}</b><br>{{ TITLES[ctx.title][1] }}</div>
+  <div class="tp-title"><b>{{ t(TITLES[ctx.title][0]) }}</b><br>{{ en(TITLES[ctx.title][1]) }}</div>
   {% if ctx.void %}<div class="tp-void">ยกเลิก / VOIDED</div>{% endif %}
   {% if ctx.kind == "pos" %}
   <table>
@@ -72,12 +80,12 @@
   {% if ctx.refund and ctx.remarks %}<div class="tp-hr"></div><div>เหตุผล / Reason: {{ ctx.remarks | e }}</div>{% endif %}
   {% else %}
   <table>
-    <tr><td>เครื่อง / POS</td><td class="tp-r">{{ ctx.number | e }}</td></tr>
-    <tr><td>พนักงาน / Cashier</td><td class="tp-r">{{ ctx.cashier | e }}</td></tr>
-    <tr><td>เปิดกะ / Opened</td><td class="tp-r">{{ ctx.opened }}</td></tr>
-    <tr><td>ปิดกะ / Closed</td><td class="tp-r">{{ ctx.closed }}</td></tr>
-    <tr><td>จำนวนบิลขาย / Sales</td><td class="tp-r">{{ ctx.counts.sales }}</td></tr>
-    <tr><td>จำนวนบิลคืน / Refunds</td><td class="tp-r">{{ ctx.counts.refunds }}</td></tr>
+    <tr><td>{{ both("เครื่อง / POS") }}</td><td class="tp-r">{{ ctx.number | e }}</td></tr>
+    <tr><td>{{ both("พนักงาน / Cashier") }}</td><td class="tp-r">{{ ctx.cashier | e }}</td></tr>
+    <tr><td>{{ both("เปิดกะ / Opened") }}</td><td class="tp-r">{{ ctx.opened }}</td></tr>
+    <tr><td>{{ both("ปิดกะ / Closed") }}</td><td class="tp-r">{{ ctx.closed }}</td></tr>
+    <tr><td>{{ both("จำนวนบิลขาย / Sales") }}</td><td class="tp-r">{{ ctx.counts.sales }}</td></tr>
+    <tr><td>{{ both("จำนวนบิลคืน / Refunds") }}</td><td class="tp-r">{{ ctx.counts.refunds }}</td></tr>
   </table>
   <div class="tp-hr"></div>
   {{ rows_of(ctx.totals) }}
@@ -87,14 +95,14 @@
   {% if ctx.balances %}
   <div class="tp-hr"></div>
   <table>
-    <tr><td></td><td class="tp-r">ควรมี / Exp.</td><td class="tp-r">นับได้ / Cnt.</td><td class="tp-r">ต่าง / Diff.</td></tr>
-    {% for row in ctx.balances %}<tr><td>{{ payment(row.method).split(" / ")[0] }}</td><td class="tp-r">{{ row.expected }}</td><td class="tp-r">{{ row.counted }}</td><td class="tp-r">{{ row.difference }}</td></tr>{% endfor %}
+    <tr><td></td><td class="tp-r">{{ narrow("ควรมี / Exp.") }}</td><td class="tp-r">{{ narrow("นับได้ / Cnt.") }}</td><td class="tp-r">{{ narrow("ต่าง / Diff.") }}</td></tr>
+    {% for row in ctx.balances %}<tr><td>{{ pay(row.method).split(" / ")[0] }}</td><td class="tp-r">{{ row.expected }}</td><td class="tp-r">{{ row.counted }}</td><td class="tp-r">{{ row.difference }}</td></tr>{% endfor %}
   </table>
   {% endif %}
-  {% if ctx.remarks %}<div class="tp-hr"></div><div>หมายเหตุ / Note: {{ ctx.remarks | e }}</div>{% endif %}
+  {% if ctx.remarks %}<div class="tp-hr"></div><div>{{ both("หมายเหตุ / Note") }}: {{ ctx.remarks | e }}</div>{% endif %}
   <table class="tp-sign"><tr>
-    <td class="tp-c">..........................<br>พนักงานเก็บเงิน<br>Cashier</td>
-    <td class="tp-c">..........................<br>ผู้ตรวจสอบ<br>Checked by</td>
+    <td class="tp-c">..........................<br>{{ t("พนักงานเก็บเงิน") }}<br>{{ en("Cashier") }}</td>
+    <td class="tp-c">..........................<br>{{ t("ผู้ตรวจสอบ") }}<br>{{ en("Checked by") }}</td>
   </tr></table>
   {% endif %}
 </div>

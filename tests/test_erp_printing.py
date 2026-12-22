@@ -7,6 +7,7 @@
 - 作废单才有「已作废」水印；ERP 没有的栏位留空，不冒充。
 """
 import pathlib
+import re
 import sys
 import unittest
 
@@ -387,6 +388,68 @@ class SecondBatchLayouts(unittest.TestCase):
         for text in ("ผลการตรวจนับ", "Book Qty", "Counted", "Difference", ">-2<"):
             self.assertIn(text, result)
         self.assertEqual(self.count("sheet", [{"code": f"P{i}"} for i in range(30)]).count('class="pp-page'), 2)
+
+
+@unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+class PrintLanguage(unittest.TestCase):
+    """12-22 用户定：内部单据跟打印人的界面语言走，下面小字英文；对外的单固定泰文 + 英文。"""
+
+    THAI = re.compile("[\u0e00-\u0e7f]+")
+    PLAIN = {"company": {**COMPANY, "name": "ACME", "address": "1 Road", "branch": {"head": True}, "tax_id": "0105"}, "number": "N-1",
+             "date": "22/12/2026", "remarks": "note", "void": True, "currency": "THB", "page_count": 1, "warehouse": "Main"}
+    LINES = [{"code": "P1", "name": "Pipe", "unit": "pc", "qty": "1", "price": "1.00", "amount": "1.00"}]
+
+    def internal(self, lang):
+        shift = {"kind": "shift", "title": "shift", "void": False, "opened": "o", "closed": "c", "cashier": "k", "counts": {"sales": 3, "refunds": 1},
+                 "totals": [{"key": key, "value": "1"} for key in ("sales", "refunds", "net")],
+                 "methods": [{"method": key, "value": "1"} for key in ("cash", "promptpay", "card", "transfer", "bank", "cheque", "other", "coupon")],
+                 "cash": [{"key": key, "value": "1"} for key in ("opening_float", "expected_cash", "counted_cash", "difference")],
+                 "balances": [{"method": "transfer", "expected": "1", "counted": "1", "difference": "0"}]}
+        ctx = {**self.PLAIN, **({"lang": lang} if lang else {})}
+        yield "issue", render("goods_issue", **ctx, pages=C.pages(self.LINES), purpose=C.issue_purpose("damage", "x"))
+        yield "receipt", render("goods_receipt", **ctx, pages=C.pages(self.LINES), warehouse_check=C.warehouse_check(False, "B"),
+                                supplier={"code": "S1", "name": "S", "address": "", "phone": "", "email": "", "tax_id": ""})
+        for mode, title in (("sheet", "count_sheet"), ("result", "count_result"), ("check", "count_check")):
+            yield title, render("stock_count", **ctx, mode=mode, title=title, count_title="Oct", item_total=1, counted_total=1,
+                                difference_total=0, pages=C.pages(self.LINES, C.COUNT_ROWS_PER_PAGE))
+        for branch in ({"head": True}, {"no": "00002"}):
+            yield "shift", render("thermal", **{**ctx, **shift, "company": {**ctx["company"], "branch": branch}})
+
+    def test_internal_slips_print_in_the_language_of_who_prints_them(self):
+        titles = {"zh": {"issue": "出库单", "receipt": "入库单", "count_sheet": "盘点表", "count_result": "盘点结果", "count_check": "盘点核对表",
+                         "shift": "交班小结"},
+                  "ja": {"issue": "出庫伝票", "receipt": "入庫伝票", "count_sheet": "棚卸表", "count_result": "棚卸結果", "count_check": "棚卸確認表",
+                         "shift": "シフト集計"},
+                  "en": {"issue": "GOODS ISSUE SLIP", "receipt": "GOODS RECEIPT NOTE", "count_sheet": "STOCK COUNT SHEET",
+                         "count_result": "STOCK COUNT RESULT", "count_check": "STOCK COUNT CHECK", "shift": "SHIFT SUMMARY"}}
+        for lang, wanted in titles.items():
+            for kind, html in self.internal(lang):
+                self.assertIn(wanted[kind], html, (lang, kind))
+                self.assertEqual(self.THAI.findall(html), [], (lang, kind))
+                self.assertNotIn(" /  ", html)
+        english = dict(self.internal("en"))
+        self.assertIn("Amount (THB)", english["issue"])  # 币种跟着主文字
+        self.assertEqual(english["issue"].count("GOODS ISSUE SLIP"), 1)  # 英文界面不重复小字
+
+    def test_the_thai_slips_are_what_they_were(self):
+        # 泰文界面是岳父样板那一版：给不给语言都一样，也不带别的语言的字体样式
+        for (kind, plain), (_kind, thai) in zip(self.internal(None), self.internal("th")):
+            self.assertEqual(plain, thai, kind)
+            self.assertNotIn("WenQuanYi", thai)
+
+    def test_every_word_has_the_other_three_languages(self):
+        words = ENV.get_template("pearnly_erp_portal/printing/templates/_slip_words.html").module.SLIP_WORDS
+        for thai, word in words.items():
+            self.assertTrue(all(word.get(lang) for lang in ("en", "zh", "ja")), thai)
+            self.assertFalse(any(self.THAI.search(word[lang]) for lang in ("en", "zh", "ja")), thai)
+
+    def test_what_the_other_party_sees_stays_thai_and_english(self):
+        source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/printing/context.py").read_text(encoding="utf-8")
+        body = lambda name: source.split(f"def {name}(", 1)[1].split("\ndef ", 1)[0]  # noqa: E731
+        for name in ("_sales", "_sale"):
+            self.assertNotIn("lang", body(name), name)
+        for name in ("_stock", "_stock_move", "_purchase", "_shift", "_count"):
+            self.assertIn("lang=_lang()", body(name), name)
 
 
 if __name__ == "__main__":

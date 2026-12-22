@@ -1,7 +1,9 @@
 """按单据取打印要的数（Jinja 方法 `pearnly_print_context`，在 Print Format 里 `{% set ctx = pearnly_print_context(doc) %}`）。
 
 - 出库单 → 领料单（ใบเบิกสินค้า / GOODS ISSUE SLIP）；入库单、带入库的采购单 → 收货单（ใบรับสินค้า / GOODS RECEIPT NOTE）。
-- 调拨单 → ใบโอนย้ายสินค้า，物料调整单 → ใบปรับปรุงสินค้า（12-22，没有样板、同一风格；版面文字跟打印语言走，泰 / 英 / 中 / 日）。
+- 调拨单 → ใบโอนย้ายสินค้า，物料调整单 → ใบปรับปรุงสินค้า（12-22，没有样板、同一风格）。
+- 内部单据（出入库、调拨、调整、采购收货单、盘点、交班小结）的版面文字跟打印人的界面语言走（泰 / 英 / 中 / 日，下面小字英文）；
+  对外的报价单、送货单、收据、收银小票固定泰文 + 英文。
 - 抬头按**单据所属公司**取（出入库单按仓库的公司，采购单按单上的公司），不读当前用户的默认公司：名称、地址、电话、邮箱、Logo。
   接了 Express 的公司名称 / 地址 / 电话同步时以 Express 为准（`express.locks.COMPANY_LOCKED`）。没传 Logo 用 App 自带的 PEARNLY。
   Logo 内嵌成 data URI：PDF 生成器（wkhtmltopdf）拿不到私有文件地址。
@@ -179,6 +181,12 @@ def _supplier(name, fallback=None, company=None) -> dict:
             "branch": fallback.get("branch") or contracts.branch_text(row.branch_type, row.branch_no)}
 
 
+def _lang() -> str:
+    """内部单据的打印语言：打印人的界面语言（谁打用谁的，不加选项，用户 12-22）；没有版面的语言印泰文。对外的单（报价、送货、收据、
+    小票）不取，固定泰英。"""
+    return contracts.print_language(frappe.local.lang)
+
+
 def _base(kind, doc, company, number, posting_date, remarks, void) -> dict:
     # 单据标题（泰英）是样板版面的一部分，写在模板里（`templates/goods_*.html`）
     return {"kind": kind, "company": header(company), "fonts_css": fonts_css(),
@@ -229,7 +237,7 @@ def _stock_move(doc) -> dict:
                      "price": contracts.money(cost), "amount": contracts.money(cost_total),
                      "sub": contracts.vehicle_lines(units.get(int(line.idx or 0), []))})
     ctx = _base(doc.direction, doc, company, doc.doc_no, doc.posting_date, doc.reason, doc.status == "void")
-    ctx.update(lang=contracts.print_language(frappe.local.lang), express_no=doc.ledger_docnum or "")
+    ctx.update(lang=_lang(), express_no=doc.ledger_docnum or "")
     if doc.direction == TRANSFER:
         ctx.update(pages=contracts.pages(rows), from_warehouse=places.get(doc.warehouse, ""), to_warehouse=places.get(doc.to_warehouse, ""),
                    signs=["issued", "approved", "received"])
@@ -258,7 +266,7 @@ def _stock(doc) -> dict:
     kind = ISSUE if doc.direction == "out" else RECEIPT
     ctx = _base(kind, doc, company, doc.doc_no, doc.posting_date, doc.reason, doc.status == "void")
     warehouse = _warehouse(doc.warehouse)
-    ctx.update(pages=contracts.pages(rows), warehouse=warehouse)
+    ctx.update(lang=_lang(), pages=contracts.pages(rows), warehouse=warehouse)
     if kind == ISSUE:
         ctx["purpose"] = contracts.issue_purpose(doc.purpose, doc.reason)
     else:
@@ -286,7 +294,7 @@ def _purchase(doc) -> dict:
     warehouse_id = next((line.warehouse for line in stock_lines if line.warehouse), "")
     warehouse = _warehouse(warehouse_id)
     ctx = _base(RECEIPT, doc, doc.company, doc.system_no, doc.doc_date, doc.notes, doc.status == "void")
-    ctx.update(pages=contracts.pages(rows), warehouse=warehouse or "",
+    ctx.update(lang=_lang(), pages=contracts.pages(rows), warehouse=warehouse or "",
                supplier=_supplier(doc.supplier, {"name": doc.supplier_name, "tax_id": doc.supplier_tax_id,
                                                  "address": doc.supplier_address}, doc.company),
                warehouse_check=contracts.warehouse_check(_is_main(warehouse_id, doc.company), warehouse or ""),
@@ -430,7 +438,7 @@ def _shift(doc) -> dict:
                for method, amount in (data.get("by_method") or {}).items()]
     ctx = _base("shift", doc, terminal.company, f"{terminal.terminal_name or doc.terminal} #{doc.shift_seq or ''}",
                 doc.closed_at, doc.note, False)
-    ctx.update(thermal=True, title="shift", terminal=terminal.terminal_name or "",
+    ctx.update(lang=_lang(), thermal=True, title="shift", terminal=terminal.terminal_name or "",
                cashier=_user_name(doc.cashier), opened=_stamp(doc.opened_at), closed=_stamp(doc.closed_at),
                counts={"sales": data.get("sales_count", 0), "refunds": data.get("refund_count", 0)},
                totals=_totals([("sales", data.get("gross"), True), ("refunds", data.get("refunded"), True),
@@ -486,7 +494,7 @@ def _count(doc) -> dict:
         rows.append(row)
     ctx = _base("count", doc, company, doc.name, doc.posted_at or doc.closed_at or doc.creation, doc.notes, False)
     warehouse = _warehouse(doc.warehouse)
-    ctx.update(mode=mode, title={"sheet": "count_sheet", "check": "count_check"}.get(mode, "count_result"),
+    ctx.update(lang=_lang(), mode=mode, title={"sheet": "count_sheet", "check": "count_check"}.get(mode, "count_result"),
                pages=contracts.pages(rows, contracts.COUNT_ROWS_PER_PAGE), warehouse=warehouse,
                count_title=doc.title or "", item_total=len(rows),
                counted_total=sum(1 for item in items if item.counted),

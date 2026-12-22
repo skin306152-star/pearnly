@@ -1,54 +1,62 @@
 {#- 领料单 ใบเบิกสินค้า / GOODS ISSUE SLIP：岳父样板 17 1:1（出库单）。数据见 `printing.context`。 -#}
 {% from "pearnly_erp_portal/printing/templates/_parts.html" import styles, head, field, cb, items, remarks, sign %}
-{{ styles(ctx.fonts_css) }}
+{% from "pearnly_erp_portal/printing/templates/_slip_words.html" import main, small, pair, lang_styles -%}
+{#- 文字按打印语言（`ctx.lang`，谁打用谁的界面语言）：泰文照样板原样，其余按词表 -#}
+{% macro t(text) -%}{{ main(text, ctx.lang) }}{%- endmacro -%}
+{% macro en(text) -%}{{ small(text, ctx.lang) }}{%- endmacro -%}
+{% macro both(text) -%}{{ pair(text, ctx.lang) }}{%- endmacro -%}
+{#- 英文界面主文字就是英文，币种跟在主文字后面 -#}
+{% set money = " (" ~ (ctx.currency or "THB") ~ ")" if ctx.lang == "en" else "" -%}
+{{ styles(ctx.fonts_css) }}{{ lang_styles(ctx.lang) }}
 {% set columns = [
-  {"key": "no", "th": "ลำดับ", "en": "No.", "width": "5%"},
-  {"key": "code", "th": "รหัสสินค้า", "en": "Item Code", "width": "11%"},
-  {"key": "name", "th": "รายละเอียดสินค้า", "en": "Item Description", "width": "20%"},
-  {"key": "unit", "th": "หน่วยนับ", "en": "Unit", "width": "7%", "cls": "pp-c-txt"},
-  {"key": "request", "th": "จำนวนที่ขอเบิก", "en": "Request Qty", "width": "9%", "cls": "pp-r"},
-  {"key": "qty", "th": "จำนวนที่จ่าย", "en": "Issue Qty", "width": "9%", "cls": "pp-r"},
-  {"key": "price", "th": "ราคา/หน่วย", "en": "Unit Price", "width": "9%", "cls": "pp-r"},
-  {"key": "amount", "th": "รวมเงิน", "en": "Amount (" ~ (ctx.currency or "THB") ~ ")", "width": "12%", "cls": "pp-r"},
-  {"key": "remark", "th": "หมายเหตุ", "en": "Remarks", "width": "18%"},
+  {"key": "no", "th": t("ลำดับ"), "en": en("No."), "width": "5%"},
+  {"key": "code", "th": t("รหัสสินค้า"), "en": en("Item Code"), "width": "11%"},
+  {"key": "name", "th": t("รายละเอียดสินค้า"), "en": en("Item Description"), "width": "20%"},
+  {"key": "unit", "th": t("หน่วยนับ"), "en": en("Unit"), "width": "7%", "cls": "pp-c-txt"},
+  {"key": "request", "th": t("จำนวนที่ขอเบิก"), "en": en("Request Qty"), "width": "9%", "cls": "pp-r"},
+  {"key": "qty", "th": t("จำนวนที่จ่าย"), "en": en("Issue Qty"), "width": "9%", "cls": "pp-r"},
+  {"key": "price", "th": t("ราคา/หน่วย"), "en": en("Unit Price"), "width": "9%", "cls": "pp-r"},
+  {"key": "amount", "th": t("รวมเงิน") ~ money, "en": en("Amount (" ~ (ctx.currency or "THB") ~ ")"), "width": "12%", "cls": "pp-r"},
+  {"key": "remark", "th": t("หมายเหตุ"), "en": en("Remarks"), "width": "18%"},
 ] %}
 <div class="pp">
 {% for page in ctx.pages %}
 <div class="pp-page{{ ' pp-last' if loop.last else '' }}">
-  {% if ctx.void %}<div class="pp-void">ยกเลิก / VOIDED</div>{% endif %}
-  {{ head(ctx, loop.index, {"title_th": "ใบเบิกสินค้า", "title_en": "GOODS ISSUE SLIP", "date": "วันที่"}) }}
+  {% if ctx.void %}<div class="pp-void">{{ both("ยกเลิก / VOIDED") }}</div>{% endif %}
+  {{ head(ctx, loop.index, {"title_th": t("ใบเบิกสินค้า"), "title_en": en("GOODS ISSUE SLIP"), "date": t("วันที่"),
+    "phone": t("โทร."), "email": t("อีเมล"), "number": t("เลขที่เอกสาร"), "page": t("หน้า")}) }}
   <table style="margin-top: 8.5px"><tr>
     <td class="pp-box" style="width: 51%"><table class="pp-f">
-      {{ field("ฝ่ายที่เบิก") }}
-      {{ field("ผู้เบิก") }}
-      {{ field("แผนก") }}
-      <tr><td class="pp-k">วัตถุประสงค์</td><td class="pp-c">:</td><td class="pp-opts">
-        <span class="pp-opt">{{ cb(ctx.purpose.checked.internal) }}ใช้งานภายใน</span>
-        <span class="pp-opt">{{ cb(ctx.purpose.checked.production) }}ผลิตสินค้า</span>
-        <span class="pp-opt">{{ cb(ctx.purpose.checked.sales) }}ขาย/จัดส่งลูกค้า</span>
-        <span class="pp-opt">{{ cb(ctx.purpose.checked.other) }}อื่นๆ <span class="pp-dots" style="width: 53px">{{ ctx.purpose.other_text | e }}</span></span>
+      {{ field(t("ฝ่ายที่เบิก")) }}
+      {{ field(t("ผู้เบิก")) }}
+      {{ field(t("แผนก")) }}
+      <tr><td class="pp-k">{{ t("วัตถุประสงค์") }}</td><td class="pp-c">:</td><td class="pp-opts">
+        <span class="pp-opt">{{ cb(ctx.purpose.checked.internal) }}{{ t("ใช้งานภายใน") }}</span>
+        <span class="pp-opt">{{ cb(ctx.purpose.checked.production) }}{{ t("ผลิตสินค้า") }}</span>
+        <span class="pp-opt">{{ cb(ctx.purpose.checked.sales) }}{{ t("ขาย/จัดส่งลูกค้า") }}</span>
+        <span class="pp-opt">{{ cb(ctx.purpose.checked.other) }}{{ t("อื่นๆ") }} <span class="pp-dots" style="width: 53px">{{ ctx.purpose.other_text | e }}</span></span>
       </td></tr>
     </table></td>
     <td class="pp-gap"></td>
     <td class="pp-box"><table class="pp-f">
-      {{ field("คลังสินค้า", ctx.warehouse) }}
-      {{ field("สถานที่จัดส่ง") }}
-      <tr><td class="pp-k">อ้างอิงเอกสาร</td><td class="pp-c">:</td><td class="pp-opts">
-        <span class="pp-opt">{{ cb(false) }}ใบสั่งผลิต (MO)</span>
-        <span class="pp-opt">{{ cb(false) }}ใบสั่งขาย (SO)</span>
-        <span class="pp-opt">{{ cb(false) }}ใบขอเบิก</span>
-        <span class="pp-opt">{{ cb(false) }}อื่นๆ <span class="pp-dots" style="width: 47px"></span></span>
+      {{ field(t("คลังสินค้า"), ctx.warehouse) }}
+      {{ field(t("สถานที่จัดส่ง")) }}
+      <tr><td class="pp-k">{{ t("อ้างอิงเอกสาร") }}</td><td class="pp-c">:</td><td class="pp-opts">
+        <span class="pp-opt">{{ cb(false) }}{{ t("ใบสั่งผลิต") }} (MO)</span>
+        <span class="pp-opt">{{ cb(false) }}{{ t("ใบสั่งขาย") }} (SO)</span>
+        <span class="pp-opt">{{ cb(false) }}{{ t("ใบขอเบิก") }}</span>
+        <span class="pp-opt">{{ cb(false) }}{{ t("อื่นๆ") }} <span class="pp-dots" style="width: 47px"></span></span>
       </td></tr>
-      {{ field("เลขที่อ้างอิง") }}
+      {{ field(t("เลขที่อ้างอิง")) }}
     </table></td>
   </tr></table>
   {{ items(page, columns, (loop.index - 1) * 10) }}
   <table class="pp-foot"><tr>
-    <td style="width: 40%">{{ remarks("หมายเหตุ", ctx.remarks if loop.last else "") }}</td>
-    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign("ผู้เบิก", "Requested by") }}</td>
-    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign("ผู้อนุมัติ", "Approved by") }}</td>
-    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign("ผู้จ่ายสินค้า", "Issued by") }}</td>
-    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign("ผู้รับสินค้า", "Received by") }}</td>
+    <td style="width: 40%">{{ remarks(t("หมายเหตุ"), ctx.remarks if loop.last else "", en("/ Remarks")) }}</td>
+    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign(t("ผู้เบิก"), en("Requested by"), t("วันที่")) }}</td>
+    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign(t("ผู้อนุมัติ"), en("Approved by"), t("วันที่")) }}</td>
+    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign(t("ผู้จ่ายสินค้า"), en("Issued by"), t("วันที่")) }}</td>
+    <td class="pp-gap"></td><td class="pp-sign-cell">{{ sign(t("ผู้รับสินค้า"), en("Received by"), t("วันที่")) }}</td>
   </tr></table>
 </div>
 {% endfor %}

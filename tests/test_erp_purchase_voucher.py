@@ -29,7 +29,6 @@ class Row(dict):
 class Header(unittest.TestCase):
     def render(self, company):
         env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(APP)))
-        env.globals["_"] = lambda text: text
         doc = Row(name="PUR-1", system_no="PE2569-000001", doc_date="2026-11-08", supplier_name="S", doc_no="", supplier_tax_id="",
                   supplier_branch_no="", supplier_branch_name="", supplier_address="", currency="THB", notes="",
                   lines=[Row(description="x", qty=1, unit_price=1, line_total=1, wht_amount=0)])
@@ -47,6 +46,18 @@ class Header(unittest.TestCase):
     def test_filled_lines_are_kept_one_per_line_and_escaped(self):
         head = self.header(self.render({"company_name": "A & B", "tax_id": "0105", "address": "1 Road"}))
         self.assertEqual(head.strip(), "<p>A &amp; B<br>0105<br>1 Road</p>")
+
+
+@unittest.skipIf(jinja2 is None, "jinja2 not installed")
+class FixedLanguage(Header):
+    def test_the_labels_are_thai_and_english_whatever_the_interface_language(self):
+        # 给对方和税局看的单据不跟界面语言（用户 12-22）：模板里没有取界面译文的写法
+        html = self.render({"company_name": "A"})
+        for text in ("ผู้จำหน่าย / Supplier", "เลขประจำตัวผู้เสียภาษี / Tax ID", "ภาษีหัก ณ ที่จ่าย / Withholding Tax", "ผู้รับเงิน / Received By"):
+            self.assertIn(text, html)
+        source = OUTPUT.read_text(encoding="utf-8")
+        self.assertIn("หนังสือรับรองการหักภาษี ณ ที่จ่าย / Withholding Tax Certificate", source)
+        self.assertIn('"title": VOUCHER_TITLES[kind]', source)
 
 
 class AttachIsRetried(unittest.TestCase):
