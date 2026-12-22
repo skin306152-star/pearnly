@@ -22,15 +22,19 @@ from __future__ import annotations
 
 import datetime as _dt
 import difflib
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import dbf
 
 from . import account_rules
 from . import dbf_schema as S
+from .logger import get_logger
+
+log = get_logger(__name__)
 
 _PRENAMES = (
     "บริษัทจำกัด",
@@ -68,8 +72,6 @@ _PERSONAL_PRENAMES = (
 _MAX_NAME = 60
 _MAX_TAXID = 15
 _MAX_PRENAM = 15
-# 地址列宽逐列对真 DATAT gold(ADDR01/02 C50 · ADDR03 C30)。
-_ADDR_WIDTHS = (50, 50, 30)
 
 # 新建对方档的科目:分录里的应付 / 应收行 → 没有就取这套账的默认科目(ISINFO.ACCNUM07 / 02)。
 # 以前兜底写死 21-02-01-00 / 11-02-01-00:测试机 62 套真实账套里 28 套没有这个码(2026-10-08 删)。
@@ -146,26 +148,95 @@ def _supplier_flgvat(doctype: str, has_vat: bool) -> str:
     return "1" if str(doctype or "").upper() == "HP" else "2"
 
 
-def _split_address(addr: str) -> Tuple[str, str, str]:
-    """单行地址 → ADDR01/02/03。优先在列宽边界前的空白处断行(不切断词);无空白则硬切。
-    与真账录入一致:地址进主档,开全额税票时随名字/税号带出。空地址 → 三空串。"""
-    s = " ".join((addr or "").split())  # 归一空白
-    if not s:
-        return "", "", ""
+# 末尾的邮编：5 位、10–96 开头（泰国各府；语料 108 本账 3 万多条不同的手录地址，这样结尾的都是邮编），前面不是数字、斜杠、连字号，
+# 也不是「号 / 电话 / 邮政信箱」这类后面跟号码的词。后面只允许再跟国名
+_ZIP_TAIL = re.compile(r"^(?P<head>.*[^0-9/\\#-])(?P<zip>(?:[1-8][0-9]|9[0-6])[0-9]{3})(?P<tail>[\s,.]*(?:ประเทศไทย|Thailand)?[\s.]*)$", re.I | re.S)
+_NOT_ZIP_AFTER = re.compile(r"(?:เลขที่|บ้านเลขที่|ห้อง|หมู่|หมู่ที่|ม\.|โทร\.?|โทรศัพท์|แฟกซ์|ต่อ|ตู้\s*ปณ\.?|ปณ\.?|box|no\.?|tel\.?|fax\.?|room|ext\.?)[\s:]*$", re.I)
+_ZIP_LABEL = re.compile(r"\s*(?:รหัสไปรษณีย์|รหัส\s*ปณ\.?|zip\s*code|postal\s*code|post\s*code)[\s:.]*$", re.I)
+# 会计手录的缩写（同一批语料里 จ. / อ. / ต. 是全称的 28–39 倍）：三栏放不下时才换，词首的才换
+_SHORT = tuple((re.compile(rf"(?<!\S){word}\s*(?=\S)"), short) for word, short in (
+    ("จังหวัด", "จ."), ("อำเภอ", "อ."), ("ตำบล", "ต."), ("ถนน", "ถ."), ("หมู่ที่", "ม."), ("ซอย", "ซ.")))
+
+
+def _take_zip(address: str) -> Tuple[str, str]:
+    """末尾的 5 位邮编拆出来 → (去掉邮编的地址, 邮编)；末尾不是邮编的原样、邮编空串。"""
+    found = _ZIP_TAIL.match(address)
+    if not found or _NOT_ZIP_AFTER.search(found["head"]):
+        return address, ""
+    head = _ZIP_LABEL.sub("", found["head"]).rstrip(" ,")
+    country = found["tail"].strip(" ,.")
+    return f"{head} {country}".strip(), found["zip"]
+
+
+def _by_words(text: str, widths) -> Tuple[List[str], str]:
+    """按词断行分到各栏 → (各栏, 放不下的)。一个词比整栏还长的硬切。"""
     parts: List[str] = []
-    for i, width in enumerate(_ADDR_WIDTHS):
-        if not s:
-            parts.append("")
-            continue
-        if len(s) <= width or i == len(_ADDR_WIDTHS) - 1:
-            parts.append(s[:width])
-            s = s[width:]
-            continue
-        cut = s.rfind(" ", 0, width + 1)
-        cut = cut if cut > 0 else width
-        parts.append(s[:cut].rstrip())
-        s = s[cut:].lstrip()
-    return parts[0], parts[1], parts[2]
+    for index, width in enumerate(widths):
+        if len(text) <= width:
+            cut = len(text)
+        else:
+            cut = text.rfind(" ", 0, width + 1)
+            cut = cut if cut > 0 else _grapheme_cut(text, width)
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return parts, text
+
+
+def _filled(text: str, widths) -> Tuple[List[str], str]:
+    """每栏填满再换栏 → (各栏, 放不下的)：按词断行会浪费栏位，放不下时才这样分。"""
+    parts: List[str] = []
+    for width in widths:
+        cut = _grapheme_cut(text, width)
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return parts, text
+
+
+def _grapheme_cut(text: str, width: int) -> int:
+    """不超过 ``width`` 的断点，不把上下元音、声调和它的辅音拆到两栏。"""
+    import unicodedata
+
+    cut = min(width, len(text))
+    while 0 < cut < len(text) and (unicodedata.category(text[cut]) == "Mn" or text[cut] == "ำ"):
+        cut -= 1
+    return cut or min(width, len(text))
+
+
+def _split_address(address: str, widths=(50, 50, 30)) -> Tuple[List[str], str]:
+    """单行地址 → (ADDR01–03 三栏, 放不下的那一截)。先按词断行（同会计手录）；放不下再把行政区划的全称换成常用缩写，
+    还放不下就每栏填满。都不够才有放不下的，调用方在回执里说明。"""
+    text = " ".join((address or "").split())
+    short = text
+    for word, abbreviation in _SHORT:
+        short = word.sub(abbreviation, short)
+    for candidate, split in ((text, _by_words), (short, _by_words), (text, _filled), (short, _filled)):
+        parts, rest = split(candidate, widths)
+        if not rest:
+            break
+    return parts, rest
+
+
+def _address_fields(table, address: str) -> Tuple[Dict[str, str], str]:
+    """新建对方档的地址四栏 → (栏值, 放不下的那一截)。栏宽照真表（供应商第三栏 20、客户 30）。
+
+    邮编进 ``ZIPCOD``、不留在地址里：会计手录就写在这一栏（语料 27 万个有地址的档，18 万个填了），Express 的税票、信封版式打印的是
+    「ADDR03 + 空格 + ZIPCOD」，两处都写会印两遍（12-22 H12；原来不写邮编、第三栏放不下就悄悄截掉，常是府名和邮编）。"""
+    columns = {name.upper() for name in table.field_names}
+    text, code = " ".join((address or "").split()), ""
+    if "ZIPCOD" in columns:
+        text, code = _take_zip(text)
+    names = ("ADDR01", "ADDR02", "ADDR03")
+    parts, rest = _split_address(text, [table.field_info(name)[1] for name in names])
+    return {**dict(zip(names, parts)), **({"ZIPCOD": code} if code else {})}, rest
+
+
+NOTE_ADDRESS_CUT = "address_cut"  # 回执 ``meta.notes`` 里的键：{码: 地址里没写进去的那一截}
+
+
+def _note_address_cut(rec, code: str, rest: str) -> None:
+    if rest:
+        log.warning("[master] %s: the address does not fit the Express columns, not written: %s", code, rest)
+        rec.notes.setdefault(NOTE_ADDRESS_CUT, {})[code] = rest
 
 
 def _norm_space(s: str) -> str:
@@ -910,10 +981,10 @@ def ensure_supplier(
     # 有税率还要有税额才算有税
     has_vat = (str(entry.vat_rate or "0") not in ("0", "")
                and Decimal(str(getattr(entry, "vat_amount", "0") or "0")) != 0)
-    addr1, addr2, addr3 = _split_address(getattr(entry, "supplier_address", ""))
 
     t = _open(account_dir, "APMAS", dbf.READ_ONLY)
     try:
+        address, rest = _address_fields(t, getattr(entry, "supplier_address", ""))
         _put(t, "APMAS", rec,
             {
                 "SUPCOD": code,
@@ -923,9 +994,7 @@ def ensure_supplier(
                 **_payterm(t, getattr(entry, "supplier_payterm", None)),
                 "PRENAM": _prename_for(entry.supplier_prename, entry.supplier_name)[:_MAX_PRENAM],
                 "SUPNAM": core[:_MAX_NAME],
-                "ADDR01": addr1,
-                "ADDR02": addr2,
-                "ADDR03": addr3,
+                **address,
                 "VATRAT": 7.0 if has_vat else 0.0,
                 "FLGVAT": _supplier_flgvat(getattr(entry, "doctype", ""), has_vat),
                 "ACCNUM": accnum,
@@ -940,6 +1009,7 @@ def ensure_supplier(
         )
     finally:
         t.close()
+    _note_address_cut(rec, code, rest)
     return code   # 读回在提交后(verify_created)
 
 
@@ -988,10 +1058,10 @@ def ensure_customer(
               else _ar_acc_from_lines(entry.lines, ar_acc or account_rules.default_account(account_dir, _DEFAULT_AR_SLOT)))
     if not accnum:
         raise ValueError("新客户没有可用的应收科目(分录与账套默认科目都没有)")
-    addr1, addr2, addr3 = _split_address(getattr(entry, "customer_address", ""))
 
     t = _open(account_dir, "ARMAS", dbf.READ_ONLY)
     try:
+        address, rest = _address_fields(t, getattr(entry, "customer_address", ""))
         _put(t, "ARMAS", rec,
             {
                 "CUSCOD": code,
@@ -1001,9 +1071,7 @@ def ensure_customer(
                 **_payterm(t, getattr(entry, "customer_payterm", None)),
                 "PRENAM": _prename_for(entry.customer_prename, entry.customer_name)[:_MAX_PRENAM],
                 "CUSNAM": core[:_MAX_NAME],
-                "ADDR01": addr1,
-                "ADDR02": addr2,
-                "ADDR03": addr3,
+                **address,
                 "ACCNUM": accnum,
                 "TABPR": "0",
                 "TAXID": entry.customer_tax_id[:_MAX_TAXID],
@@ -1017,4 +1085,5 @@ def ensure_customer(
         )
     finally:
         t.close()
+    _note_address_cut(rec, code, rest)
     return code   # 读回在提交后(verify_created)

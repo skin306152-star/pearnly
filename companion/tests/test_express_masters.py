@@ -23,7 +23,7 @@ _ISINFO = "THINAM C(60); MAINLOC C(4); NEGALLOW C(1); COSMTD C(1); USEDEP C(1)"
 _ISINFO_NEG = "; NEGAUTH C(10); CHKNEGLEV C(1)"  # 1.12.23 起读（A3 四题）
 # 真表的商品主档另有这些列（合成规格只建写入器要碰的）
 _STMAS_EXTRA = "BARCOD C(20); SELLPR1 B; SELLPR2 B; SELLPR3 B; SELLPR4 B; SELLPR5 B"
-_PARTY_EXTRA = "ZIPCOD C(5); TELNUM C(50); PAYTRM N(3,0)"
+_PARTY_EXTRA = "TELNUM C(50); PAYTRM N(3,0)"
 
 
 def _table(path: Path, spec: str, rows):

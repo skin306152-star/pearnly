@@ -303,6 +303,7 @@ REQUIRED_FIELDS = {
         {"field": "ADDR01", "auto": ["face"]},
         {"field": "ADDR02", "auto": ["face"]},
         {"field": "ADDR03", "auto": ["face"]},
+        {"field": "ZIPCOD", "auto": ["face"]},  # 票面地址末尾的邮编（CC 桌面版拆出来，12-22）
         {"field": "ACCNUM", "auto": ["book_setting", "book_mode"], "ask": "new_party", "gap": "G-A8"},  # 应付 / 应收科目：预选账套默认，收起可改
         {"field": "PAYTRM", "auto": ["face"], "default": {"value": "0", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}, "gap": "G-R2"},  # 账期：票面写明天数且与到期日对得上才带（``push.common.with_new_party_terms``）；原生供应商档 91%、客户档 70% 是 0；单上的到期日另由 due_date_be 给
         {"field": "FLGVAT", "auto": ["book_mode"]},
@@ -327,6 +328,7 @@ REQUIRED_FIELDS = {
         {"field": "ADDR01", "auto": ["face"]},
         {"field": "ADDR02", "auto": ["face"]},
         {"field": "ADDR03", "auto": ["face"]},
+        {"field": "ZIPCOD", "auto": ["face"]},  # 票面地址末尾的邮编（CC 桌面版拆出来，12-22）
         {"field": "ACCNUM", "auto": ["book_setting", "book_mode"], "ask": "new_party", "gap": "G-A8"},  # 应付 / 应收科目：预选账套默认，收起可改
         {"field": "PAYTRM", "auto": ["face"], "default": {"value": "0", "basis": "docs/work/2026-11-12-cc-guided-entry-express-coverage.md#section-9.2"}, "gap": "G-R2"},  # 账期：票面写明天数且与到期日对得上才带（``push.common.with_new_party_terms``）；原生供应商档 91%、客户档 70% 是 0；单上的到期日另由 due_date_be 给
         {"field": "FLGVAT", "auto": ["book_mode"]},

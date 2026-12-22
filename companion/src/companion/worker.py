@@ -402,6 +402,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             lang=cfg.ui_lang,
             inv=res.docnum or str(task.invoice_no or "?"),
         )
+        _tell_address_cut(meta, cfg.ui_lang)
         return None
     outcome = _outcome_for(res.error_code)
     from .dbf_writer import ERR_WAITING_LOCK
@@ -418,6 +419,14 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     )
     _note_failed(payload, res.error_code, cfg.ui_lang)
     return outcome  # waiting_lock 等 → 调用方据此设托盘状态(占用≠失败)
+
+
+def _tell_address_cut(meta: dict, lang: str) -> None:
+    """新建的对方档地址放不下（Express 三栏合计供应商 120、客户 130 字）：活动日志说明没写进去的是哪一截，会计好去主档里补。"""
+    from .master_create import NOTE_ADDRESS_CUT
+
+    for code, rest in ((meta.get("notes") or {}).get(NOTE_ADDRESS_CUT) or {}).items():
+        activity("log_address_cut", lang=lang, code=code, rest=rest)
 
 
 def _note_failed(payload: dict, code: Optional[str], lang: str) -> None:
@@ -498,6 +507,9 @@ def _handle_operator_task(cfg, qc, task, st):
             **operator_masters.written_codes(ready.payload)}  # 顶层同直写：实际用的对方码与逐行存货码（1.12.23）
     if created_masters.payload():
         meta[new_masters.META_KEY] = created_masters.payload()
+    if ready.notes:
+        meta["notes"] = dict(ready.notes)
+        _tell_address_cut(meta, cfg.ui_lang)
     return _ack_operator(cfg, qc, task, result, meta)
 
 

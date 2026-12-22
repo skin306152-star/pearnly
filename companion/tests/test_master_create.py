@@ -329,14 +329,84 @@ def test_suspected_customer_dup_entry(datat):
 
 # ── 地址落档(B2B 全额税票一致性) ────────────────────────────
 def test_split_address():
-    assert M._split_address("") == ("", "", "")
-    assert M._split_address("   ") == ("", "", "")
-    assert M._split_address("123 Main St") == ("123 Main St", "", "")
+    assert M._split_address("") == (["", "", ""], "")
+    assert M._split_address("   ") == (["", "", ""], "")
+    assert M._split_address("123 Main St") == (["123 Main St", "", ""], "")
     # 跨段但未超总容量(130):按词断行不切词,各段不超列宽 50/50/30,词全保留
     spanning = " ".join(f"word{i}" for i in range(15))
-    p = M._split_address(spanning)
-    assert len(p[0]) <= 50 and len(p[1]) <= 50 and len(p[2]) <= 30
+    p, rest = M._split_address(spanning)
+    assert len(p[0]) <= 50 and len(p[1]) <= 50 and len(p[2]) <= 30 and rest == ""
     assert " ".join(x for x in p if x).split() == spanning.split()
+
+
+@pytest.mark.parametrize("address, expected", [
+    ("104 ถ.สุรวงศ์ เขตบางรัก กรุงเทพฯ 10500", ("104 ถ.สุรวงศ์ เขตบางรัก กรุงเทพฯ", "10500")),
+    ("99 หมู่ 1 จ.สมุทรสาคร74110", ("99 หมู่ 1 จ.สมุทรสาคร", "74110")),
+    ("99 หมู่ 1 จ.สมุทรสาคร รหัสไปรษณีย์ 74110", ("99 หมู่ 1 จ.สมุทรสาคร", "74110")),
+    ("1 Silom Rd., Bangkok 10500, Thailand", ("1 Silom Rd., Bangkok Thailand", "10500")),
+    # 没有邮编、末尾 5 位不是邮编：原样
+    ("104 ถ.สุรวงศ์ เขตบางรัก กรุงเทพฯ", ("104 ถ.สุรวงศ์ เขตบางรัก กรุงเทพฯ", "")),
+    ("จ.นนทบุรี โทร. 12345", ("จ.นนทบุรี โทร. 12345", "")),
+    ("อาคารเอ ห้อง 21005", ("อาคารเอ ห้อง 21005", "")),
+    ("P.O.BOX 15300", ("P.O.BOX 15300", "")),
+    ("ถ.สุขุมวิท 99/12345", ("ถ.สุขุมวิท 99/12345", "")),
+    ("กรุงเทพฯ 0212345", ("กรุงเทพฯ 0212345", "")),
+    ("Dhaka 04778", ("Dhaka 04778", "")),
+    ("10500", ("10500", "")),
+])
+def test_only_a_postcode_at_the_end_is_taken_out(address, expected):
+    assert M._take_zip(address) == expected
+
+
+# 140 字的泰文地址（全称、无缩写）：原来第三栏放不下的直接截掉，丢的正是府名和邮编
+_LONG = ("เลขที่ 1234/56 อาคารสมุทรสาครพลาซ่า ชั้น 12 หมู่ที่ 7 ซอยเศรษฐกิจ 1 ถนนเศรษฐกิจ ตำบลอ้อมน้อย "
+         "อำเภอกระทุ่มแบน จังหวัดสมุทรสาคร ภาคกลาง 74130")
+
+
+def _columns(datat, table, field, code):
+    t = dbf.Table(str(datat / f"{table}.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        r = next(x for x in t if (x[field] or "").strip() == code)
+        return [(r[name] or "").strip() for name in ("ADDR01", "ADDR02", "ADDR03", "ZIPCOD")]
+    finally:
+        t.close()
+
+
+@pytest.mark.parametrize("table, field, make", [
+    ("APMAS", "SUPCOD", lambda d, a: M.ensure_supplier(d, _sup_entry(supplier={"address": a}), created_date=_TODAY)),
+    ("ARMAS", "CUSCOD", lambda d, a: M.ensure_customer(d, _cus_entry(customer={"name": "ลูกค้าใหม่", "address": a}),
+                                                       created_date=_TODAY)),
+])
+def test_a_long_thai_address_is_written_whole_with_its_postcode(datat, table, field, make):
+    assert len(_LONG) >= 138
+    *parts, code = _columns(datat, table, field, make(datat, _LONG))
+    assert code == "74130"
+    squeeze = lambda text: "".join(text.split())  # noqa: E731
+    for full, short in (("จังหวัด", "จ."), ("อำเภอ", "อ."), ("ตำบล", "ต."), ("ถนน", "ถ."), ("หมู่ที่", "ม."), ("ซอย", "ซ.")):
+        parts = [part.replace(full, short) for part in parts]
+    want = _LONG[:-5]
+    for full, short in (("จังหวัด", "จ."), ("อำเภอ", "อ."), ("ตำบล", "ต."), ("ถนน", "ถ."), ("หมู่ที่", "ม."), ("ซอย", "ซ.")):
+        want = want.replace(full, short)
+    assert squeeze("".join(parts)) == squeeze(want)
+
+
+def test_what_does_not_fit_is_said_in_the_receipt_notes(datat):
+    from companion import shared_write as W
+
+    rec = W.Recorder(datat)
+    long = "ก" * 200 + " 10500"
+    with W.recording(rec):
+        code = M.ensure_supplier(datat, _sup_entry(supplier={"address": long}), created_date=_TODAY, rec=rec)
+    assert W.commit(rec).notes[M.NOTE_ADDRESS_CUT] == {code: "ก" * 80}   # 供应商三栏合计 120
+    assert _columns(datat, "APMAS", "SUPCOD", code) == ["ก" * 50, "ก" * 50, "ก" * 20, "10500"]
+
+
+def test_a_column_never_starts_with_a_loose_vowel_or_tone_mark():
+    parts, _rest = M._split_address("ที่" * 60, (50, 50, 20))
+    import unicodedata
+
+    assert all(unicodedata.category(part[0]) != "Mn" for part in parts)
 
 
 def _addr_of(datat, table, codefield, code):
@@ -348,6 +418,7 @@ def _addr_of(datat, table, codefield, code):
             (r.ADDR01 or "").strip(),
             (r.ADDR02 or "").strip(),
             (r.ADDR03 or "").strip(),
+            (r.ZIPCOD or "").strip(),
         ]
         return " ".join(p for p in parts if p), (r.TAXID or "").strip()
     finally:
