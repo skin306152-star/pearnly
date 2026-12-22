@@ -460,8 +460,12 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     # 刷新又问同一题，卡片永远到不了「就绪」）；只有预选、没人点过的照问（11-08 管钱：不按默认「已付、现金」悄悄交单）
     own = [needed_of(item, item.get("options") or []) for item in asked if item.get("source") not in SETTLED]
     if found is None:
-        check = {**view, "state": "check", "items": asked}
-        return {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own, "precheck": check}
+        # 记录自己的行 / 仓没定，Express 那侧整张判不出：先把与这些答案无关的几题一起问出来，不等答完再出第二张（12-22）
+        early = early_items(company, row.name, asked)
+        check = {**view, "state": "check", "items": [*asked, *early]}
+        return {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment",
+                "needed": [*own, *(needed_of(item, item.get("options") or []) for item in early if not item.get("value"))],
+                "precheck": check}
     state, reason = write_precheck._state(found["result"])
     if slip and state != card.CHECK:
         # 小票税额抵不抵是这张 ERP 单自己的题（12-03 E11-B）：Express 那边在等电脑 / 读主档、或写不了时照样先问它，答完再按
@@ -641,6 +645,35 @@ def intake_found(company, doc, asked, given=None):
             raise
         frappe.clear_messages()
         return None
+
+
+def _whatever_is_answered(item) -> bool:
+    """Express 那侧这一题与行怎么定、进哪个仓无关：写哪本账套、对方档、销售的收入科目。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_erp_portal.express import choices
+
+    return item.get("kind") in ("party", choices.ACCOUNT_SET) \
+        or (item.get("kind") == "account" and item.get("subject") == choice_rules.REVENUE_SUBJECT)
+
+
+def early_items(company, name, asked) -> list:
+    """记录自己的题（行、仓、付款）还没答时，Express 那侧与它们无关的几题（:func:`_whatever_is_answered`）：在另取的一份记录上临时按
+    各题的第一个可选值往下判一遍（不写库、不当预选给人看，同 `precheck._probe`），只取这几题。判不出就回空，照旧答完再出。"""
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    trial = frappe.get_doc(chat_intake.DOCTYPE, name)
+    answers = []
+    for item in asked:
+        value = item.get("value") or next((str(row["code"]) for row in item.get("options") or () if row.get("code")), "")
+        if value:
+            answers.append({"kind": item.get("kind"), "subject": item.get("subject"), "value": value})
+    given, _taken, _settled = assume_on(company, trial, answers)
+    try:
+        found = intake_found(company, trial, asked, given)
+    except frappe.ValidationError:
+        frappe.clear_messages()
+        return []
+    return [item for item in (found or {}).get("items") or () if _whatever_is_answered(item)]
 
 
 def intake_view(company, doc_id) -> dict | None:

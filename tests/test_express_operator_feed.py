@@ -863,8 +863,8 @@ class ProjectionTests(unittest.TestCase):
 
 
 class DetailTests(unittest.TestCase):
-    """AI 接手的结论完整到卡片（11-05 真机：feed 只留原因码、单据行截 140，卡片只剩「无法识别的 Express 画面」）：CC 回执
-    ``[OPERATOR_X] ai: <结论> · <步骤>: <问题>`` 整段记在单据行，单据结果、停下等人的卡片、整批停的卡片都带 ``detail``；
+    """代录停下的说明：整段记在单据行；上卡的只有账本自己的话、查不到的码与停在哪一步（12-22 起模型的话不上卡）。CC 回执
+    ``[OPERATOR_X] ai: <结论> · <步骤>: <问题>`` 整段记在单据行，单据结果、停下等人的卡片、整批停的卡片都带 ``detail``（可能为空）；
     旧版 CC 开头的本机截图路径不给页面；产品自己的原因码没有说明。"""
 
     def setUp(self):
@@ -884,30 +884,41 @@ class DetailTests(unittest.TestCase):
         task, events = self.stopped("[OPERATOR_UNKNOWN_SCREEN] " + conclusion)
         self.assertEqual(task["documents"][0]["reason"], "[OPERATOR_UNKNOWN_SCREEN] " + conclusion)
         card = next(e for e in events if e.get("name") == self.feed.CHOOSE)
-        # 卡上只给 AI 的结论：「ai: 」与「· 步骤: 问题」的开发诊断不上卡（12-19 真机）
-        shown = conclusion[len("ai: "):-len(" · form_open: 画面不对")]
-        self.assertEqual((card["input"]["reason"], card["input"]["detail"]), ("unknown_screen", shown))
+        # 模型的话不上卡（12-22：与事实不符、不随用户语言）；卡上是产品那一句 + 停在哪一步，整段原文只留在单据行
+        self.assertEqual((card["input"]["reason"], card["input"]["detail"]), ("unknown_screen", ""))
+        self.assertEqual(card["input"]["stop"], {"step": "menu"})
         # 卡上照产品那一句说原因（11-16 真机 H5：卡上只有「重试」不说为什么）
         self.assertEqual(card["input"]["reason_text"], "words:[OPERATOR_UNKNOWN_SC")
         result = next(e for e in events if e["type"] == "agent.tool_result" and "_rnot_done_" in e["id"])
-        self.assertEqual(json.loads(result["content"][0]["text"])["detail"], shown)
+        self.assertEqual(json.loads(result["content"][0]["text"])["detail"], "")
 
     def test_an_old_computer_s_screenshot_path_is_not_shown_and_product_codes_have_no_detail(self):
         old = "[OPERATOR_UNKNOWN_SCREEN] C:\\Users\\skin3\\AppData\\Local\\CC\\operator\\b1\\need-human.png · form_open: ai: 没打开"
-        self.assertEqual(self.feed.reason_detail(old), "form_open: ai: 没打开")
-        # 12-19 真机 NLTTEST：AI 结论后面接的步骤诊断不上卡；AI 没接上 / 没给答案整段是诊断
+        self.assertEqual(self.feed.reason_detail(old), "")
+        # 模型写的话、步骤诊断都不上卡；AI 没接上 / 没给答案整段是诊断
         real = ("[OPERATOR_UNKNOWN_SCREEN] ai: 未能达成目标，停止操作。原因：菜单下没有这张单据。 · "
                 "form_open: screen wrong: 已打开的是 IO - ขายเงินเชื่อ-OTHER-IO 窗口")
-        self.assertEqual(self.feed.reason_detail(real), "未能达成目标，停止操作。原因：菜单下没有这张单据。")
-        self.assertEqual(self.feed.reason_detail(real + " · ref: IO2400040"), "未能达成目标，停止操作。原因：菜单下没有这张单据。")
+        self.assertEqual(self.feed.reason_detail(real), "")
+        self.assertEqual(self.feed.stop_at(real), {"step": "menu"})
         for none in ("ai not connected · form_open: x", "ai unavailable: http 502 · line1: y", "ai gave no answer · z: q"):
             self.assertEqual(self.feed.reason_detail("[OPERATOR_UNKNOWN_SCREEN] " + none), "")
-        self.assertEqual(self.feed.reason_detail("[OPERATOR_LOGIN_MISSING] no login"), "no login")
+        self.assertEqual(self.feed.reason_detail("[OPERATOR_LOGIN_MISSING] no login"), "")
+        # 账本自己的话（弹窗原文，去掉按钮字）与查不到的码照给；12-20 真机：查找框只有按钮字，等于没有说明
+        for raw, shown in (("[OPERATOR_ITEM_MISSING] ตกลง ยกเลิก ค้นหา", ""), ("[OPERATOR_ITEM_MISSING] PN00001", "PN00001"),
+                           ("[OPERATOR_NEGATIVE_STOCK] PN00002 · 01 · 5 > 1", "PN00002 · 01 · 5 > 1"),
+                           ("[OPERATOR_PERIOD_OUTSIDE] Message#. 70 วันที่ไม่อยู่ในงวด &ตกลง", "Message#. 70 วันที่ไม่อยู่ในงวด"),
+                           ("[OPERATOR_UNKNOWN_SCREEN] ai: 说了什么 · line2.qty: unknown dialog: ยอดไม่ตรง &ตกลง", "ยอดไม่ตรง"),
+                           ("[OPERATOR_LEFT_OPEN] unknown_screen: ai: ภาษาไทย", ""),
+                           ("[OPERATOR_MENU_CHOICE] IV: ขายเงินเชื่อ-A | ขายเงินเชื่อ-B", "")):
+            self.assertEqual(self.feed.reason_detail(raw), shown, raw)
+        self.assertEqual(self.feed.stop_at("[OPERATOR_UNKNOWN_SCREEN] stopped · line2.qty: lookup box"), {"step": "line", "line": 2})
+        self.assertEqual(self.feed.stop_at("[OPERATOR_UNKNOWN_SCREEN] ai: x · header.วันที่: y"), {"step": "header"})
+        self.assertEqual(self.feed.stop_at("[OPERATOR_ITEM_MISSING] PN00001"), {})
         for code in ("needs_choice", "push.result_unknown", ""):
             self.assertEqual(self.feed.reason_detail(code), "")
         _task, events = self.stopped("[OPERATOR_LOGIN_MISSING] " + "登录" * 400)
         card = next(e for e in events if e.get("name") == self.feed.RESUME)
-        self.assertEqual(card["input"]["detail"], "登录" * 400)
+        self.assertEqual(card["input"]["detail"], "")
 
 
 class StampTests(unittest.TestCase):

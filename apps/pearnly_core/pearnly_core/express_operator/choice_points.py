@@ -77,7 +77,8 @@ MRERP_DIALOGS: List[Dict[str, Any]] = [
 
 DIALOGS: Dict[str, List[Dict[str, Any]]] = {EXPRESS: EXPRESS_DIALOGS, MRERP: MRERP_DIALOGS}
 # 配方回的原因不是代录原因码本身、由引擎再拆的：登记它拆成哪几个
-REASON_ALIASES = {"master_missing": ("party_missing", "item_missing", "department_missing")}
+REASON_ALIASES = {"master_missing": ("party_missing", "item_missing", "warehouse_missing", "department_missing",
+                                      "unknown_screen")}
 # 业务选择框里「开始前问了、但运行时不会按答案点」的（账本, 名字）：存量，只许减少（接上一个删一个）
 NOT_WIRED = frozenset({(EXPRESS, "unit")})
 

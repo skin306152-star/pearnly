@@ -111,6 +111,16 @@ import "cc-test-setup";
 import assert from "node:assert/strict";
 import { BATCH_STOPPERS, isRawCode, levelOf, REASONS, reasonText } from "@/components/tool-uis/operator-shared";
 import { op } from "@/i18n";
+import { messagesTick } from "@/lib/guide-run";
+
+// 代录重试的结论写进已有那条消息的块里：消息条数不变也要看得见；流式打字不算（12-20 真机结果卡不更新）
+const said = [{ content: [{ type: "text", text: "a" }, { type: "tool-call" }] }];
+assert.notEqual(messagesTick(said), messagesTick([{ content: [said[0]!.content[0]!, { type: "tool-call", result: "{}" }] }] as any));
+assert.notEqual(messagesTick(said), messagesTick([{ content: [...said[0]!.content, { type: "tool-call" }] }]));
+assert.equal(messagesTick(said), messagesTick([{ content: [{ type: "text", text: "abc" }, { type: "tool-call" }] }]));
+for (const at of ["menu", "header", "line", "save"]) assert.ok(op.stopAt(at));
+assert.ok(op.stopAt("line", 2).includes("2"));
+assert.equal(op.stopAt("brand_new"), "");
 
 const g = globalThis as any;
 function words(value: unknown): string[] {
@@ -124,7 +134,7 @@ assert.equal(levelOf("company_pick"), "human");
 assert.equal(levelOf("duplicate_ref"), "auto_reported");
 assert.equal(levelOf("screen_locked"), "auto");
 assert.equal(levelOf("brand_new"), "human");
-assert.equal(Object.keys(REASONS).length, 38);  // 12-03 加 record_locked；12-18 加 department_missing（部门码不在 Express 部门主档）
+assert.equal(Object.keys(REASONS).length, 39);  // 12-22 加 warehouse_missing； 12-03 加 record_locked；12-18 加 department_missing（部门码不在 Express 部门主档）
 assert.deepEqual([...BATCH_STOPPERS].sort(), ["account_in_use", "account_set_unavailable", "budget", "company_mismatch", "license", "login_failed", "login_missing", "network_down"]);
 // 每个原因代码都有这种语言的文案，且不是代码本身；原码不外露
 for (const code of Object.keys(REASONS)) {

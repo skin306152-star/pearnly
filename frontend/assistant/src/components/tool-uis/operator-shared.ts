@@ -24,6 +24,7 @@ export type Level = "auto" | "auto_reported" | "human";
 export const REASONS = {
   // 必须人工（这张停下等人）
   party_missing: "human",
+  warehouse_missing: "human",
   item_missing: "human",
   department_missing: "human",
   tax_setting_mismatch: "human",
@@ -181,9 +182,9 @@ export type StartInput = { task: string; company: string; company_title?: string
 export type StartResult = { sent?: number; not_sent?: Array<DocRef & { reason?: string }>; computer?: string; start_at?: number };
 
 /** operator_choose 的 input：每张没做成、要人处理的单一张（整批停的不在这里）。 */
-/** detail：CC 回执的说明原文（AI 接手的结论在最前，站点 feed.reason_detail，最多 2000 字），没有就不显示。 */
+/** detail：账本自己的话（弹窗原文、查不到的码，站点 feed.reason_detail），没有就不显示；stop：停在录单的哪一步（feed.stop_at）。 */
 /** 写入中停下等人的一张单（补问卡里的一行）。 */
-export type RoundDoc = { doc_id: string; ref?: string; party?: string; reason?: string; reason_text?: string; detail?: string; docnum?: string; level?: Level; result_unknown?: boolean };
+export type RoundDoc = { doc_id: string; ref?: string; party?: string; reason?: string; reason_text?: string; detail?: string; docnum?: string; stop?: { step: string; line?: number }; level?: Level; result_unknown?: boolean };
 /** operator_choose 的 input：同一轮停下的单并成一张（12-17，``docs``）；旧服务端一张一张（只有第一张那几个字段）。 */
 /** ``stopped``：同一时刻还有因停止 / 整批停没录成的单，并在这张卡的后一段（12-23，同一时刻最多一张待答卡），【继续】只管这几张。 */
 export type ChooseInput = RoundDoc & { task: string; company: string; docs?: RoundDoc[]; stopped?: ResumeInput & { docs?: RoundDoc[] } };
