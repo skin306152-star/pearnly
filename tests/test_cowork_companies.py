@@ -2768,9 +2768,61 @@ class CurrentBookGroupTests(unittest.TestCase):
         one = module._continue_one
         with mock.patch.object(module, "_continue_one", lambda row, book: users.append((row.name, frappe.session.user)) or one(row, book)), \
                 mock.patch.object(scope, "allowed", lambda feature, user=None: user != "left@example.com"):
-            module.continue_colleagues(kw["names"], kw["account_set"])
+            module.continue_colleagues(kw["found"], kw["names"])
         self.assertEqual(users, [("b", "b@example.com")])  # 所有者停用的那张跳过、照旧停着
         self.assertEqual(frappe.session.user, me)
+
+    def test_a_large_mixed_group_is_finished_and_colleagues_are_never_reported(self):
+        """限制整改 M30 × 只看自己的：一组超过 50 张、我的和同事的混在一起，几段后台下来都判到，各以该用的身份；我的回包里没有同事的单。"""
+        many = {"auto_class": "C", "auto_reasons": "book_many", "auto_checked_at": datetime(2026, 10, 19)}
+        table, me = frappe.db.tables["Cowork OCR History"], frappe.session.user
+        theirs = {f"m{n:03}" for n in range(130) if n % 2}
+        for index in range(130):
+            name = f"m{index:03}"
+            table[name] = history(name, workspace="WS1", **many)
+            table[name]["owner"] = "b@example.com" if name in theirs else me
+        module, _calls = self._module({}, rules=self.rules, tasks={"a", "b"})
+        queued, users, clock = [], {}, [0.0]
+        one = module._continue_one
+
+        def tracked(row, book):
+            clock[0] += 1.5  # 每张 1.5 秒：当场最多 20 秒、后台一段最多 45 秒，都装不下，要分好几段
+            users.setdefault(row.name, frappe.session.user)
+            return one(row, book)
+
+        with mock.patch.object(scope, "mine_only", True), mock.patch.object(module, "_continue_one", tracked), \
+                mock.patch.object(module, "time", types.SimpleNamespace(monotonic=lambda: clock[0])), \
+                mock.patch.object(frappe, "enqueue", lambda path, **kw: queued.append((path, kw)), create=True):
+            fresh_request()
+            out, _result = module.push_to_account_set("a", "S:\\69EXP\\ABC2")
+            told, runs = json.dumps(out), 0
+            while queued:
+                path, kw = queued.pop(0)
+                runs += 1
+                getattr(module, path.rsplit(".", 1)[-1])(kw["found"], kw["names"])
+        self.assertGreater(runs, 4)
+        self.assertFalse([name for name in theirs if name in told])
+        self.assertEqual({name for name, user in users.items() if user == "b@example.com"}, theirs)
+        self.assertEqual({name for name, user in users.items() if user == me} & {f"m{n:03}" for n in range(130)},
+                         {f"m{n:03}" for n in range(130)} - theirs)
+        self.assertEqual(frappe.session.user, me)
+
+    def test_what_is_left_is_not_mentioned_when_only_colleagues_have_it(self):
+        table, me = frappe.db.tables["Cowork OCR History"], frappe.session.user
+        many = {"auto_class": "C", "auto_reasons": "book_many", "auto_checked_at": datetime(2026, 10, 19)}
+        for index in range(3):
+            table[f"z{index}"] = history(f"z{index}", workspace="WS1", invoice_date="2026-12-01", **many)
+            table[f"z{index}"]["owner"] = "b@example.com"
+        for row in table.values():
+            if not row.name.startswith("z"):
+                row["owner"] = me
+        module, _calls = self._module({}, rules=self.rules, tasks={"a", "b"})
+        rows = [row for row in table.values() if row.name.startswith("z")]
+        with mock.patch.object(scope, "mine_only", True), mock.patch.object(module, "_carry_on", lambda *a: (["b"], len(a[1]) - len(rows))), \
+                mock.patch.object(module.frappe, "get_all", lambda *a, **k: [table["b"], *rows], create=True), \
+                mock.patch.object(frappe, "enqueue", lambda path, **kw: None, create=True):
+            settled, left = module._continue_group({"workspace": "WS1", "key": "k", "value": "v"}, "a")
+        self.assertEqual((settled, left), (["b"], 0))
 
     def test_a_group_waiting_for_the_document_kind_choice_stops_there(self):
         module, calls = self._module({}, rules=self.rules, tasks={"a", "b"})
