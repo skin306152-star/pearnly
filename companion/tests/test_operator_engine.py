@@ -676,3 +676,43 @@ def test_a_key_run_cut_off_by_a_hang_sends_only_the_keys_that_did_not_go():
     reply = engine.act([{"do": "keys", "text": "{ENTER 6}"}, {"do": "wait", "ms": 300}])
     assert sent[0] == ["{ENTER 6}", "wait"] and sent[-1] == ["{ENTER 4}", "wait"]
     assert len(reply["results"]) == 2 and all(r["ok"] for r in reply["results"])
+
+
+# ── 明细里品码与仓之间多停一格品名（12-20 测试机 1 NLTTEST：仓码打进品名、数量打进仓格 → 查找框 → 作废占号）─────────────────
+def _with_loc():
+    docs = samples()
+    for d in docs:
+        for line in d.lines:
+            line.loc = line.loc or "01"
+    return docs
+
+
+def test_a_book_that_stops_on_the_item_name_gets_the_warehouse_and_quantity_in_their_own_cells():
+    for name in ("NEG19-SY สินค้าทดสอบ", "NEG19-SY"):
+        for docs in (samples(), _with_loc()):  # 带不带仓都一样
+            recs, sim, site, _ = run_docs(docs, inject={"name_column": name})
+            assert [r["outcome"] for r in recs] == ["saved"] * 4, [(r["reason"], r["detail"]) for r in recs]
+            assert all(r["readback"]["ok"] and not r["voided"] and not r["fallbacks"] for r in recs)
+            assert site.calls == []
+            assert {r["LOCCOD"] for r in sim.book["STCRD"]} <= {"01", "02"}
+            assert "cells" not in recs[0] and not recs[0]["issues"]  # 录成的不留逐格记录
+
+
+def test_a_short_item_name_is_told_from_a_warehouse_code_by_the_item_master():
+    sim = FakeExpress(RECIPE.data, inject={"name_column": "ไก่"})
+    book = FakeBook(sim)
+    book.item_names = lambda codes: {c: "ไก่" for c in codes}
+    book.warehouses = lambda: {"01": "a", "02": "b"}
+    rec = Engine(sim, RECIPE, book, sleep=lambda _s: None).run(_with_loc()[2])
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"]
+
+
+def test_a_lookup_box_names_the_cell_it_came_from_and_keeps_the_cell_log():
+    d = _with_loc()[2]
+    d.lines[0].loc = "99"
+    [rec], _, site, _ = run_docs([d])
+    assert rec["reason"] == "warehouse_missing" and site.calls == []
+    [kept] = [i for i in rec["issues"] if i["kind"] == "cells"]
+    assert kept["at"] == "line1.loc"
+    assert [c["cell"] for c in kept["cells"]] == ["line1.item", "line1.after_item", "line1.loc"]
+    assert kept["cells"][-1]["want"] == "99"
