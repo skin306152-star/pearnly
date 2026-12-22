@@ -685,8 +685,13 @@ class WindowsDesk:
         main = self.main_window()
         if not main:
             raise Refused("no Express window")
-        return [ch for ch in self._children(HWND(main["hwnd"]))
-                if self._cls(ch) == "ToolbarWindow32" and user32.IsWindowVisible(ch)]
+
+        def visible(parent) -> List:
+            return [ch for ch in self._children(parent)
+                    if self._cls(ch) == "ToolbarWindow32" and user32.IsWindowVisible(ch)]
+
+        # 每个单据窗口各带一条工具栏：先看当前激活的那个窗口自己的（用户开着的半张单留在后面时，不把它的「保存」当成这张的）
+        return visible(self.active_form()) or visible(HWND(main["hwnd"]))
 
     def _bar_for(self, cmd: int):
         """带这个命令的那条工具栏（开着几张单据窗口时有几条，取按钮最多的那条）。"""

@@ -532,7 +532,7 @@ class Engine:
             w, rule = pending[0]
             self._layer("win32")
             if rule.get("outcome") == "blocked":
-                raise Blocked(self._reason(rule), self._text(w)[:200])
+                raise self._blocked(rule, w)
             self._event("dialog", name=rule["name"])
             if rule.get("reason"):
                 self._report(rule["reason"])
@@ -809,7 +809,19 @@ class Engine:
         for w in self._dialogs():
             rule = self._match(w)
             if rule and rule.get("outcome") == "blocked":
-                raise Blocked(self._reason(rule), self._text(w)[:200])
+                raise self._blocked(rule, w)
+
+    def _blocked(self, rule: Dict, w: Dict) -> Blocked:
+        """拦单的框 → 停下的原因与说明。查找框上只有按钮字（「ตกลง ยกเลิก ค้นหา」），说明写查不到的那个码；画面对不上时写停在哪一格。"""
+        reason = self._reason(rule)
+        if rule.get("reason") != "master_missing":
+            return Blocked(reason, self._text(w)[:200])
+        if reason == "unknown_screen":
+            return Blocked(reason, f"stopped · line{self._lines_done + 1}.{self._line_cell}: lookup box")
+        line = self.draft.lines[self._lines_done] if self.draft and self._stage == "line" else None
+        code = {"item_missing": line.item_code, "warehouse_missing": line.loc}.get(reason, "") if line else \
+            (self.draft.department if reason == "department_missing" else self.draft.party_code) if self.draft else ""
+        return Blocked(reason, code)
 
     def _dialog(self, w: Dict) -> Dict:
         return dialog_info(w, self.draft.doc_type if self.draft else "", "saving" if self._save_pressed else "editing")
@@ -1010,14 +1022,17 @@ class Engine:
         self.form_open, self._form_choice = doc_type, choice
 
     def _close_forms(self, fg: str) -> None:
-        """关掉开着的单据窗口（前台标题带「[单据名]」的，即子窗口最大化时），最多 6 个；关时弹 1312（未存）框点确定。同线上 1.12.27：
-        子窗口没最大化时标题不带「[」，不关（批次前用户开着的半张单不动）。"""
+        """关掉开着的单据窗口（前台标题带「[单据名]」的，即子窗口最大化时），最多 6 个。关时弹 1312（未存）= 那是用户开着的半张单
+        （本批自己的单录完都已存好或收拾干净）：按「ยกเลิก」留着它、不再往下关，新单据窗口开在它上面——同子窗口没最大化时（标题
+        不带「[」，本来就不关）一样，用户没存的内容不丢（12-20；以前最大化时按「ตกลง」丢掉了）。"""
         for _ in range(6):
             if "[" not in fg:
                 break
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
             if any("1312" in w.get("title", "") for w in self.windows):
-                self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1000}])
+                self.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 1000}])
+                self._event("user_form_kept", title=self._fg_title()[:120])
+                break
             fg = (self.act([{"do": "wait", "ms": 100}]).get("fg") or {}).get("title", "")
 
     @staticmethod
@@ -1356,6 +1371,7 @@ class Engine:
         self.ensure_form(T)
         header_text = (f"正在新建一张 {T} 单（单号显示 {T}**NEW**），表头对方码 {d.party_code}、日期 {d.date_be}"
                        + (f"、对方单号 {d.ref_no}" if d.ref_no else "") + "，没有弹窗。")
+        self._not_a_half_document(T)
         self.command("new")
         self.act([{"do": "wait", "ms": 1200}])
         self._dialogs_after("new", header_text, {"stage": "header"})  # 新建之后当场查弹框（B1 E4：-330 授权等）
@@ -1413,6 +1429,14 @@ class Engine:
             return docnum
         self.checkpoint("after_save", saved_text, {"stage": "saved", "saved": True}, reverify=lambda: self.saved_check(T))
         return self.saved_check(T) or SAVED_UNREAD
+
+    def _not_a_half_document(self, T: str) -> None:
+        """按「新建」之前：前台这个窗口的单号格已是新单（「IV**NEW**」，或赊销 / 现销刚新建的「IV」）——是用户录到一半的同一种单，
+        不在它上面录、不取消，原样交人。"""
+        number = self.docnum_text().upper()
+        if "NEW" in number or number == T:
+            self._hands_off = True
+            raise NeedHuman(LEFT_OPEN, "an unsaved document of the same type was already open: left as it is")
 
     def abandon(self) -> List[str]:
         """放弃这张：关掉提醒框 → 编辑中就点「取消」（还没明细时 Express 问 1312 → 按「ตกลง」）→
