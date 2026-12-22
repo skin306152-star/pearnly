@@ -253,6 +253,7 @@ Older address data as of {time}; ask an administrator to refresh if needed,{time
 Older data as of {time}; refresh manually if needed,{time} 時点の古いデータです。必要に応じて手動で更新してください。
 Older data: {0},古いデータ：{0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",日付は1日ずつ入力してください。例：15/09/2569（仏暦）。期間では検索できません。
+Only the first {count} are listed,先頭の {count} 名のみ表示しています
 Open DMS,DMS を開く
 Original Excel,原本 Excel
 Original PDF,原本 PDF
@@ -555,6 +556,7 @@ dms.card.TXT_BOOKING_CUSTOMER,システムに顧客データがあります
 dms.card.TXT_BOOKING_FAIL,予約を作成できませんでした。もう一度お試しください。
 dms.card.TXT_BOOKING_REF,予約番号: {booking_no}
 dms.card.TXT_CANDIDATES_ALT,該当する顧客を選択
+dms.card.TXT_CANDIDATES_FIRST,先頭の {count} 名のみ表示しています
 dms.card.TXT_CANDIDATES_HEAD,以下の類似する顧客が見つかりました。該当する顧客を選択してください。該当しない場合は「新規顧客」を選択してください。
 dms.card.TXT_DIFF_ALT,顧客データに違いがあります
 dms.card.TXT_DIFF_HEAD,既存データがありますが、一部が一致しません

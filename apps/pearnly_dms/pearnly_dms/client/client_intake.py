@@ -89,9 +89,9 @@ _CUSCODE_TAKEN = re.compile(r'err::\s*"\s*รหัสลูกค้า\s*"\s*�
 _SPARE_CODES = 3
 # DMS 不收同名客户（`err::"ชื่อ นามสกุลลูกค้า" ซ้ำ`，2026-09-24 实测原文，2026-10-29 ris 生产同一句）。
 # 按证号又查无本人时，只读列出 DMS 里同名的几位交给操作员认领（`_name_holders`），最多这么多位
-# （与 LINE 候选卡同一上限）。
+# （LINE 候选卡能列的位数 `line.cards.CANDIDATES_MAX` 再多一位：多出来的那位只让卡上知道没列全，见 `line.cards._candidate_rows`）。
 _NAME_TAKEN = re.compile(r'err::\s*"\s*ชื่อ นามสกุลลูกค้า\s*"\s*ซ้ำ')
-_NAME_HOLDERS = 4
+_NAME_HOLDERS = 13
 # 地址下拉「选中标签」键 → DMS select 名（各加 ""/_ct/_sd 后缀）· 仅供显示现值
 _GEO_LABEL_MAP = {
     "province_name": "selprovinces",
@@ -528,7 +528,7 @@ class DmsClientIntakeMixin:
             return []
         holders: List[Dict[str, Any]] = []
         try:
-            for row in self.search_customers_detailed(target, limit=10):
+            for row in self.search_customers_detailed(target, limit=50):
                 if " ".join(row["name"].split()) != target:
                     continue
                 current = self.read_customer(row["customer_id"])

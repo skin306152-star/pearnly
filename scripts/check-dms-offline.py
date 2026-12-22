@@ -40,6 +40,7 @@ UNIT_TESTS = (
     "tests/test_dms_booking_outcome.py",
     "tests/test_dms_booking_review.py",
     "tests/test_dms_card_address_line.py",
+    "tests/test_dms_candidates_listed.py",
     "tests/test_dms_ask_missing.py",
     "tests/test_dms_customer_diff_normalize.py",
     "tests/test_dms_booking_review_fix.py",
