@@ -101,6 +101,7 @@ class LineAskTest(unittest.TestCase):
         self.company = "CO-1"
         self.refused = set()  # 一本可写的账套都没有的票
         self.held = set()  # 题问完写不进又没得选的票（账套里一个合格的存货科目组都没有）
+        self.stopped = set()  # 票面推之前一定会停的票（借项单……，12-22）：一开始就知道
         store = self.store
         self.kept, self.settled = {}, set()  # 没出卡的名单（`line_ui.waiting`，12-22）；已在网页处理掉的票
 
@@ -132,10 +133,11 @@ class LineAskTest(unittest.TestCase):
                        side_effect=lambda name, finished=False: {
                            "company": self.company, "heading": "ABC · " + name,
                            **({"refused": "cowork.company.not_in_catalog"} if name in self.refused else {}),
-                           **({"hold": "intake.error.STOCK_ACC_GROUP_UNFIT"} if finished and name in self.held else {})}),
+                           **({"hold": "intake.error.STOCK_ACC_GROUP_UNFIT"} if finished and name in self.held else {}),
+                           **({"hold": "intake.error.debit_note", "company": ""} if name in self.stopped else {})}),
             mock.patch.object(cards, "previews", side_effect=lambda records, pending, answered=None, held=None: [
                 {"type": "flex", "card": name, "answered": list((answered or {}).get(name) or ()),
-                 **({"save": False} if name in (held or ()) else {})} for name in records]),
+                 **({"stop": held[name]} if name in (held or {}) else {})} for name in records]),
             mock.patch.object(save, "drop", side_effect=self.dropped.append),
             mock.patch.object(ask.line, "reply_or_push",
                               side_effect=lambda to, messages, token="": self.sent.append(messages) or self.tokens.append(token)),
@@ -569,18 +571,28 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([m["card"] for m in self.cards_sent()], ["H2"])  # H1 没有带「保存」的卡
         self.assertEqual(self.dropped, [])  # 不删（票照常在网页列表里）
 
-    def test_no_fit_stock_group_says_the_reason_before_a_card_without_save(self):
-        """题问完再判一次（11-19）：账套里一个合格的存货科目组都没有，写不进也没得选 → 出卡前说那句现有原因、卡上不放「保存」；
+    def test_no_fit_stock_group_puts_the_reason_at_the_bottom_of_a_card_without_save(self):
+        """题问完再判一次（11-19）：账套里一个合格的存货科目组都没有，写不进也没得选 → 卡底写那句现有原因、不放「保存」；
         有合格组、要选的出题（推荐挂得最多的，见 test_account_set_stock_group_and_counterparty_are_asked_in_line_before_the_card）。"""
         self.held = {"H1"}
         self.backend.docs = {"H1": [PAY]}
         self.arrive("H1")
         self.tap("Cash")
-        self.assertEqual(self.sent[-1], [{"type": "text", "text": "intake.error.STOCK_ACC_GROUP_UNFIT"},
-                                         {"type": "flex", "card": "H1", "save": False,
+        self.assertEqual(self.sent[-1], [{"type": "flex", "card": "H1", "stop": "intake.error.STOCK_ACC_GROUP_UNFIT",
                                           "answered": [{"label": "Payment · ABC", "value": "Cash"}]}])
         self.assertEqual([m["card"] for m in self.arrive("H2")], ["H2"])  # 其余照常带「保存」
-        self.assertNotIn("save", self.cards_sent()[-1])
+        self.assertNotIn("stop", self.cards_sent()[-1])
+
+    def test_a_document_its_face_will_stop_gets_its_card_at_once_and_the_next_goes_on(self):
+        """12-22：借项 / 贷项单这类票面原因推之前一定停 → 不问题，直接出带原因、不带「保存」的卡；排着的下一张照常问。"""
+        self.stopped = {"H1"}
+        self.backend.docs = {"H1": [PAY], "H2": [PAY]}
+        self.rows = {"H1": [{"label": "x"}]}
+        messages = self.arrive("H1", "H2")
+        self.assertEqual(messages[0], {"type": "flex", "card": "H1", "answered": [], "stop": "intake.error.debit_note"})
+        self.assertIn("Payment", messages[-1]["text"])
+        self.assertIn("H2", messages[-1]["text"])
+        self.assertEqual(self.dropped, [])
 
     # ── 一次回复放不下：「还有 N 张」+【继续】（12-18，不推送） ──
 
@@ -633,22 +645,17 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([m.get("card") for m in self.sent[-1]], ["H5", "H6", "H7"])
         self.replied_within_five()
 
-    def test_a_reason_and_a_card_that_do_not_fit_move_whole_to_the_next_page(self):
-        """按真实条数装（主会话 12-18）：一张出两条（写不进又没得选：先一句原因、再不带「保存」的卡），这一页装不下就整张留到下一页
-        最前面，不拆开、不丢、不重算；都只有一条的照样一页 4 张。"""
+    def test_a_held_card_carries_its_own_reason_and_takes_one_place_on_the_page(self):
+        """12-22：原因写在卡底，录不了的一张也只占一条，一页照样 4 张（原来先一句原因、再一张卡，要整张留到下一页）。"""
         self.held = {"H4"}
         self.backend.docs = {"H4": [PAY]}
         self.backend.memory[(PAY["kind"], PAY["subject"])] = "cash"  # 记住了：不再问，直接出（原因 + 卡）
         first = self.arrive(*[f"H{index}" for index in range(1, 8)])
-        self.assertEqual([m.get("card") for m in first[:3]], ["H1", "H2", "H3"])
-        self.assertEqual(self.more_data(first[3]), "a=cowork_item&v=more&n=4")
+        self.assertEqual([m.get("card") for m in first[:4]], ["H1", "H2", "H3", "H4"])
+        self.assertEqual(first[3]["stop"], "intake.error.STOCK_ACC_GROUP_UNFIT")
+        self.assertEqual(self.more_data(first[4]), "a=cowork_item&v=more&n=3")
         self.tap("Continue")
-        page = self.sent[-1]
-        self.assertEqual(page[0], {"type": "text", "text": "intake.error.STOCK_ACC_GROUP_UNFIT"})
-        self.assertEqual([m.get("card") for m in page[1:4]], ["H4", "H5", "H6"])
-        self.assertEqual(self.more_data(page[4]), "a=cowork_item&v=more&n=1")
-        self.tap("Continue")
-        self.assertEqual([m.get("card") for m in self.sent[-1]], ["H7"])
+        self.assertEqual([m.get("card") for m in self.sent[-1]], ["H5", "H6", "H7"])
         self.assertEqual([m["card"] for m in self.cards_sent()], [f"H{index}" for index in range(1, 8)])
         self.replied_within_five()
 

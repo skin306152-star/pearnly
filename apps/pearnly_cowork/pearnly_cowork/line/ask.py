@@ -264,7 +264,7 @@ def with_question(line_user_id, messages) -> list:
 
 
 def _final(ticket) -> dict:
-    """题都问完、出卡前再判一次：``hold`` = 写不进又没得选（账套里一个合格的存货科目组都没有，11-19）的那句现有原因；``payment`` =
+    """题都问完、出卡前再判一次：``hold`` = 一定录不了的那句现有原因（票面推之前必停，12-22；账套里一个合格的存货科目组都没有，11-19）；``payment`` =
     这张按什么付款方式录（答过的 / 记住的，12-22）。判不了回空（照常出卡，保存时照现有兜底）。"""
     try:
         from pearnly_cowork.assistant import precheck_source
@@ -278,15 +278,14 @@ def _final(ticket) -> dict:
 
 
 def _card(ticket) -> list:
-    """出卡（带答过的结果）；写不进又没得选的票先说那句原因、卡上不放「保存」。"""
+    """出卡（带答过的结果）；一定录不了的票卡底写那句原因、不放「保存」。"""
     from pearnly_cowork.line import cards
 
     found = _final(ticket)
     hold, payment = str(found.get("hold") or ""), found.get("payment")
-    said = [{"type": "text", "text": hold[:2000]}] if hold else []
     card = {**ticket["card"], **({"payment": payment} if payment else {})}
-    return said + cards.previews([ticket["name"]], card, {ticket["name"]: ticket.get("answers") or []},
-                                 held={ticket["name"]} if hold else None)
+    return cards.previews([ticket["name"]], card, {ticket["name"]: ticket.get("answers") or []},
+                                 held={ticket["name"]: hold} if hold else None)
 
 
 def _cancel(ticket) -> list:
@@ -305,6 +304,9 @@ def _party(payload, ticket, messages) -> bool:
         from pearnly_cowork.assistant import precheck_source
 
         found = precheck_source.line_ticket(ticket["name"])
+        if found.get("hold"):
+            ticket["stopped"] = True  # 票面推之前必停（借项 / 贷项单、外币、缺总额……，12-22）：不问题，直接出带原因的卡
+            return False
         if found.get("refused") or not found.get("company"):
             return False  # 没有可写的账套 / 归不上公司：整份判定那一段照现有说法处理
         outcome = line_ask.enqueue(payload, found["company"], [ticket["name"]], ref=ticket["name"],
@@ -396,7 +398,12 @@ def _start(payload, ticket, messages) -> bool:
 
         messages.extend(cards.previews([ticket["name"]], ticket["card"]))
         return False
-    return _party(payload, ticket, messages) or _rest(payload, ticket, messages)
+    if _party(payload, ticket, messages):
+        return True
+    if ticket.get("stopped"):
+        messages.extend(_card(ticket))
+        return False
+    return _rest(payload, ticket, messages)
 
 
 def _rest(payload, ticket, messages) -> bool:

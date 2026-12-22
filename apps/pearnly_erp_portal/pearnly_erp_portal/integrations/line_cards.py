@@ -72,6 +72,11 @@ def _kv(label, value, *, accent=None, unsure_row=False):
          "wrap": True}]}
 
 
+def _stop_row(text):
+    """卡底那句「录不了」的原因（没有「保存」时，12-22，同 Cowork）。"""
+    return {"type": "text", "text": str(text), "size": "sm", "weight": "bold", "color": "#1B1B2B", "margin": "md", "wrap": True}
+
+
 def _separator():
     return {"type": "separator", "margin": "md", "color": "#EEEAF7"}
 
@@ -211,18 +216,18 @@ def _amounts(doc, totals):
     return before, discount or None, vat, wht, grand
 
 
-def preview(doc, result, totals, save=True) -> dict:
-    """一张 Flex 气泡：旧卡片的字段顺序 + LINE 里的选择 + 全部明细，底部「保存」「编辑」「取消」。``save`` 为假时不放「保存」
-    （写不进 Express、又不是要人选的，例如账套里没有合格的存货科目组，11-19）：只留「编辑」「取消」。"""
+def preview(doc, result, totals, stop="") -> dict:
+    """一张 Flex 气泡：旧卡片的字段顺序 + LINE 里的选择 + 全部明细，底部「保存」「编辑」「取消」。``stop``：写不进 Express、
+    又不是要人选的（例如账套里没有合格的存货科目组，11-19）那句原因：写在卡底、不放「保存」，留「编辑」「取消」。"""
     shown = len(result.get("lines") or [])
     while True:
-        card = _card(doc, result, totals, shown, save)
+        card = _card(doc, result, totals, shown, stop)
         if shown == 0 or len(json.dumps(card, ensure_ascii=False).encode()) <= MAX_BYTES:
             return card
         shown -= 1
 
 
-def _card(doc, result, totals, shown, save=True) -> dict:
+def _card(doc, result, totals, shown, stop="") -> dict:
     from pearnly_erp_portal.integrations import line_items
 
     accent, head = COLORS[doc.direction], _(line_flow.DIRECTION_LABELS[doc.direction])
@@ -263,6 +268,7 @@ def _card(doc, result, totals, shown, save=True) -> dict:
         _kv(_("Document total"), _money(grand), accent=accent, unsure_row="total" in flagged),
         _kv(_("Currency"), result.get("currency") or "THB"),
         _kv(_("Payment method"), _payment(doc)),
+        *([_separator(), _stop_row(stop)] if stop else []),
     ]
     title = f"{_('Review document')} · {head}"
     # 「保存」在「编辑」上方（用户 11-18）：保存 = 直接提交（同编辑页的提交，`intake.save_card`）
@@ -275,7 +281,7 @@ def _card(doc, result, totals, shown, save=True) -> dict:
                {"type": "button", "style": "secondary", "height": "sm", "margin": "sm",
                 "action": {"type": "postback", "label": _("Cancel")[:20], "displayText": _("Cancel")[:20],
                            "data": urlencode({"a": "erp_cancel", "n": doc.name})}}]  # = CANCEL_ACTION
-    if not save:
+    if stop:
         buttons = buttons[1:]
         buttons[0] = {key: value for key, value in buttons[0].items() if key != "margin"}
     alt = f"{title} · {_money(grand)}" if grand not in (None, "") else title
