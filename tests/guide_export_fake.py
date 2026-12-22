@@ -1,5 +1,5 @@
 """引导卡导出测试共用的替身：`pearnly_core.exports.service`（行数、排后台、取文件）与引导记录那一行的读写。
-行数默认 1（当场出）；``BIG`` 行 = 网页转后台的规则（12-22，四种引导导出同一条）。"""
+行数默认 1（当场出）；``BIG`` 行 = 网页转后台的规则（12-22，六种引导导出同一条）。"""
 import json
 import sys
 import types
@@ -51,21 +51,24 @@ def install():
     before = getattr(frappe.db, "get_value", None)
 
     def get_value(doctype, name, field=None, *args, **kwargs):
-        if field == "result" and kwargs.get("for_update"):
-            return FAKE.docs[name].result
+        if name in FAKE.docs and kwargs.get("for_update"):
+            return FAKE.docs[name].get(field)
         return before(doctype, name, field, *args, **kwargs)
 
     frappe.db.get_value = get_value
     frappe.db.set_value = lambda doctype, name, field, value, **kwargs: FAKE.docs[name].update({field: value})
 
 
-def goes_to_the_background(test, run, done, files, build, company):
+def goes_to_the_background(test, run, done, files, build, company=None):
     """超过 1000 行：确定只排后台、卡上等；做完后文件放进对话一次，之后再看不重放。``files`` = 放进对话的记录（列表）。"""
     doc = FAKE.docs[done["run"]]
     test.assertEqual((done["result"]["status"], done["result"]["wait"], files), ("queued", True, []))
     test.assertNotIn("files", done["result"])
     job, = FAKE.jobs.values()
-    test.assertEqual((job["args"]["build"], job["args"]["company"]), (build, company))   # 网页同一个生成函数、对话的公司
+    if company:
+        test.assertEqual((job["args"]["build"], job["args"]["company"]), (build, company))   # 网页同一个生成函数、对话的公司
+    else:
+        test.assertEqual(job["build"], build)
     test.assertTrue(run.view(doc)["result"]["wait"])
     FAKE.work()
     shown = run.view(doc)["result"]

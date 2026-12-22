@@ -3448,6 +3448,13 @@ def stocktake_close(tool_input) -> str:
     return _json(_call(desk_api.api_stock_count_close, str(tool_input.get("count") or "")))
 
 
+def stocktake_filename(count) -> str:
+    """文件名用盘点名称 + 日期（不用内部单号，2026-10-10 测试）；文件名里不能有的字符换成「-」。盘点引导同用。"""
+    title = frappe.db.get_value("Cowork Stocktake Task", count, "title") or "stocktake"
+    name = re.sub(r'[\\/:*?"<>|]+', "-", str(title)).strip(" .-")[:80] or "stocktake"
+    return f"{name}-{frappe.utils.now_datetime().strftime('%Y%m%d')}.xlsx"
+
+
 def stocktake_export(tool_input) -> str:
     from pearnly_core.assistant import files as chat_files
 
@@ -3459,11 +3466,7 @@ def stocktake_export(tool_input) -> str:
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.clear_messages()
         return _json({"status": "not_exported", "reason": str(error)[:300]})
-    # 文件名用盘点名称 + 日期（不用内部单号，2026-10-10 测试）；文件名里不能有的字符换成「-」
-    title = frappe.db.get_value("Cowork Stocktake Task", count, "title") or "stocktake"
-    name = re.sub(r'[\\/:*?"<>|]+', "-", str(title)).strip(" .-")[:80] or "stocktake"
-    stamp = frappe.utils.now_datetime().strftime("%Y%m%d")
-    path = chat_files.add_to_conversation(f"{name}-{stamp}.xlsx", content, XLSX)
+    path = chat_files.add_to_conversation(stocktake_filename(count), content, XLSX)
     return _json(_added_to_chat({"status": "exported", "file": path}, path))
 
 

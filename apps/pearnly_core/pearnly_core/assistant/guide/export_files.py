@@ -36,6 +36,31 @@ def _put(name, content, content_type) -> Dict[str, str]:
     return {"file": chat_files.resolve(chat_files.add_to_conversation(name, content, content_type)), "name": name}
 
 
+def collect(session, job) -> Dict[str, Any]:
+    """后台那份此刻：还在做 ``queued`` + ``wait``；做好了放进这段对话 ``entered`` + ``files``；没做成 ``failed`` + 原因（过期没取、权限
+    被收回同样）。对话引擎一时收不下文件：回滚、记日志，照旧等，下次再放。调用方锁住再调、存下结论并提交（文件已放进对话，不能重放）。"""
+    before = getattr(frappe.local, "pearnly_assistant", None)
+    frappe.local.pearnly_assistant = {**(before or {}), "session_id": str(session or "")}
+    waiting = {"status": "queued", "wait": True}
+    try:
+        state = exports.status(job)
+        if state["status"] in ("queued", "running"):
+            return waiting
+        if state["status"] == "done":
+            return {"status": form_result.ENTERED, "files": [_put(*exports.read(job))]}
+        return {"status": form_result.FAILED, "reason_text": state["error"]}
+    except REFUSED as error:
+        frappe.clear_messages()
+        return {"status": form_result.FAILED, "reason_text": str(error)[:300]}
+    except Exception:  # noqa: BLE001 — 一直不行到过期时写「文件已过期」
+        frappe.db.rollback()
+        frappe.log_error(title="Guide export could not be added to the conversation")
+        frappe.db.commit()  # 取卡是 GET：日志当场落库（前面已回滚，没有别的改动）
+        return waiting
+    finally:
+        frappe.local.pearnly_assistant = before
+
+
 def settled(ctx: Mapping[str, Any], done: Mapping[str, Any]) -> Dict[str, Any]:
     """确定的回包此刻的样子：没排后台的原样；还在做的照旧等；做好了放进对话、没做成写原因，结论存回这次引导——之后再看不重放，
     后台那份 1 小时后清掉也不影响。两台设备同时来取：锁住这次引导这一行，后到的看到先到的结论。"""
@@ -45,32 +70,12 @@ def settled(ctx: Mapping[str, Any], done: Mapping[str, Any]) -> Dict[str, Any]:
         return dict(done)
     latest = frappe.db.get_value(DOCTYPE, ctx["run"], "result", for_update=True)
     done = json.loads(latest or "null") or dict(done)
-    job = done.get(JOB)
-    if not job:
+    if not done.get(JOB):
         return done
-    before = getattr(frappe.local, "pearnly_assistant", None)
-    frappe.local.pearnly_assistant = {**(before or {}), "session_id": str(ctx.get("session") or "")}
-    kept = {key: value for key, value in done.items() if key not in (JOB, "wait", "status")}
-    try:
-        state = exports.status(job)
-        if state["status"] in ("queued", "running"):
-            return {**kept, "status": "queued", "wait": True}
-        if state["status"] == "done":
-            out = {**kept, "status": form_result.ENTERED, "files": [_put(*exports.read(job))]}
-        else:
-            out = {**kept, "status": form_result.FAILED, "reason_text": state["error"]}
-    except REFUSED as error:  # 过期没取、权限被收回
-        frappe.clear_messages()
-        out = {**kept, "status": form_result.FAILED, "reason_text": str(error)[:300]}
-    except Exception:  # noqa: BLE001 — 对话引擎一时收不下文件：卡片接着等、下次再放；一直不行到过期时写「文件已过期」
-        frappe.db.rollback()
-        frappe.log_error(title="Guide export could not be added to the conversation")
-        frappe.db.commit()  # 取卡是 GET：日志当场落库（前面已回滚，没有别的改动）
-        return {**kept, "status": "queued", "wait": True}
-    finally:
-        frappe.local.pearnly_assistant = before
-    frappe.db.set_value(DOCTYPE, ctx["run"], "result", json.dumps(out, ensure_ascii=False, default=str), update_modified=False)
-    frappe.db.commit()  # 取卡是 GET、请求结束不提交：文件已放进对话，结论当场落库
+    out = {**{key: value for key, value in done.items() if key not in (JOB, "wait", "status")}, **collect(ctx.get("session"), done[JOB])}
+    if not out.get("wait"):
+        frappe.db.set_value(DOCTYPE, ctx["run"], "result", json.dumps(out, ensure_ascii=False, default=str), update_modified=False)
+        frappe.db.commit()  # 取卡是 GET、请求结束不提交：文件已放进对话，结论当场落库
     return out
 
 
@@ -82,4 +87,4 @@ def result(ctx: Mapping[str, Any], draft: str = "") -> Optional[Dict[str, Any]]:
     return done if done.get("wait") else form_result.result({**ctx, "done": done}, draft)
 
 
-__all__ = ["deliver", "result", "settled"]
+__all__ = ["JOB", "collect", "deliver", "result", "settled"]
