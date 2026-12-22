@@ -331,6 +331,16 @@ def test_a_new_stock_item_takes_the_unit_code_or_asks_for_one(acct):
     assert _state(acct) == before
 
 
+def test_two_lines_of_the_same_new_item_need_the_unit_only_once(acct):
+    """同一张单里同名的新物料只建一次、按先写的那行建：先写的有单位，后面没写的不问；反过来第一行就定不出，照问。"""
+    res = _buy(acct, _purchase([_new("stock_item", unit="ขวด"), _new("stock_item", unit="")]))
+    assert res.ok, res.error
+    assert len(_rows(acct, "STMAS", STKDES=NEW)) == 1
+    other = {"name": "ของอีกอย่าง"}
+    res = _buy(acct, _purchase([_new("stock_item", unit="", **other), _new("stock_item", unit="ขวด", **other)], ref_no="PO-8"))
+    assert res.error_code == "UNIT_CHOICE" and [row["line"] for row in res.choice["lines"]] == [1]
+
+
 # ---------------- 新建库存品的科目组、分类 A10 ----------------
 
 
