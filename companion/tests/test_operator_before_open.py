@@ -95,3 +95,34 @@ def test_an_item_whose_vat_code_disagrees_with_the_line_stops_only_in_books_that
     assert _judge(_iv_book(monkeypatch, VATCOD=""), exempt=True) is None and _judge(_iv_book(monkeypatch, VATCOD="")) is None
     assert _judge(_iv_book(monkeypatch, per_item=False, VATCOD="0")) is None
     assert _judge(_iv_book(monkeypatch, VATCOD="0"), vat="0.00") is None  # 整单不收税
+
+
+def _lines(*rows, doctype="RR"):
+    pay = payload(doctype, "P001", "501780", "1", "10.00", 1, 1)
+    pay["items"] = [{"code": "501780", "qty": q, "unit_price": p, "amount": a} for q, p, a in rows]
+    return pay
+
+
+def _fit(*rows, places=(3, 1)):
+    from companion.express_operator.draft import fit_lines
+
+    draft = from_payload("D1", _lines(*rows))
+    return fit_lines(draft, *places), [(line.unit_price, line.disc, str(line.amount)) for line in draft.lines]
+
+
+def test_lines_take_the_books_decimals_and_still_make_the_line_amount():
+    assert _fit(("3", "33.3333", "100.00"), ("120", "15.8925", "1907.10"), ("2", "100", "200.00")) == \
+        ([], [("33.333", "", "100.00"), ("15.893", "0.06", "1907.10"), ("100", "", "200.00")])
+    assert _fit(("3", "33.3333", "100.00"), places=(2, 3)) == ([], [("33.34", "0.02", "100.00")])  # 两位小数怎么取都差几分：填折扣格
+    assert _fit(("10", "100", "900.00")) == ([], [("100", "100.00", "900.00")])  # 行折扣：票面单价留着
+    assert _fit(("2", "90", "200.00")) == ([], [("100", "", "200.00")])  # 票面单价乘出来不够：按行金额
+    assert _fit(("2.25", "10", "22.50"))[0] == [1]  # 数量只留一位
+    assert _fit(("2.25", "10", "22.50"), places=(2, 3))[0] == []
+
+
+def test_a_quantity_the_book_cannot_hold_stops_before_express(monkeypatch):
+    monkeypatch.setattr(precheck, "places", lambda _d: (2, 1))
+    found = _look(_lines(("2.25", "10", "22.50")))
+    assert found["reason"] == "qty_decimals" and found["detail"] == "501780 · 2.25"
+    monkeypatch.setattr(precheck, "places", lambda _d: None)
+    assert _look(_lines(("2.25", "10", "22.50"))) is None  # 读不到小数位不拦

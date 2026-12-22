@@ -733,6 +733,8 @@ Push status must be one of {0},推送状态只能是 {0}
 Push to an external ERP,推送到外部 ERP
 Pushed,已推送
 Qty,数量
+Quantity has more decimal places than the account set allows,数量小数位超过账套设置
+Quantity × price does not equal the line amount,数量 × 单价与行金额不符
 Query access,查询权限
 Queued,排队中
 Queued At,排队时间
@@ -1775,6 +1777,7 @@ operator.report.reason.party_missing,Express 中没有此对方
 operator.report.reason.period_locked,期间已关账
 operator.report.reason.period_outside,日期不在账套期间内
 operator.report.reason.placeholder_left,Express 留有空单待作废
+operator.report.reason.qty_decimals,数量小数位超过账套设置
 operator.report.reason.read_failed,数据有误
 operator.report.reason.readback_mismatch,金额和税不一致
 operator.report.reason.recipe_mismatch,此类单据暂不支持

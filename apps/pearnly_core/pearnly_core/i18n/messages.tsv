@@ -1007,6 +1007,7 @@ Item not in Express	Express 中没有此物料	ไม่มีสินค้า
 Warehouse not in Express	Express 中没有此仓库	ไม่มีคลังนี้ใน Express	Express に倉庫がありません	operator.report.reason.warehouse_missing
 Item has no unit	物料没有单位	สินค้าไม่มีหน่วยนับ	品目に単位がありません	operator.report.reason.unit_missing
 Item VAT setting differs from the invoice	物料税务设置与票面不符	การตั้งค่าภาษีของสินค้าไม่ตรงกับใบกำกับ	品目の税設定が請求書と一致しません	operator.report.reason.item_tax_mismatch
+Quantity has more decimal places than the account set allows	数量小数位超过账套设置	จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด	数量の小数桁数が会計データの設定を超えています	operator.report.reason.qty_decimals
 Department not in Express	Express 中没有此部门	ไม่มีแผนกนี้ใน Express	Express に部門がありません	operator.report.reason.department_missing
 Party VAT setting differs from the invoice	对方税务设置与票面不符	การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ	取引先の税設定が請求書と異なります	operator.report.reason.tax_setting_mismatch
 Period closed	期间已关账	งวดปิดบัญชีแล้ว	期間は締め済みです	operator.report.reason.period_locked

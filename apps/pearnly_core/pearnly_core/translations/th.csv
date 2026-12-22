@@ -733,6 +733,8 @@ Push status must be one of {0},สถานะการส่งต้องเ�
 Push to an external ERP,ส่งข้อมูลไป ERP ภายนอก
 Pushed,ส่งแล้ว
 Qty,จำนวน
+Quantity has more decimal places than the account set allows,จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด
+Quantity × price does not equal the line amount,จำนวน × ราคาไม่เท่ากับจำนวนเงินของรายการ
 Query access,สิทธิ์ค้นหา
 Queued,รอคิว
 Queued At,เวลาเข้าคิว
@@ -1775,6 +1777,7 @@ operator.report.reason.party_missing,ไม่มีคู่ค้านี้�
 operator.report.reason.period_locked,งวดปิดบัญชีแล้ว
 operator.report.reason.period_outside,วันที่อยู่นอกงวดของชุดบัญชี
 operator.report.reason.placeholder_left,มีเอกสารว่างรอยกเลิก
+operator.report.reason.qty_decimals,จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด
 operator.report.reason.read_failed,ข้อมูลไม่ถูกต้อง
 operator.report.reason.readback_mismatch,ยอดเงินและภาษีไม่ตรงกัน
 operator.report.reason.recipe_mismatch,ยังไม่รองรับเอกสารประเภทนี้

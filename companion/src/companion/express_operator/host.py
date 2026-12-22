@@ -171,6 +171,8 @@ class Host:
                 if issue:
                     log.info("operator precheck stopped · batch=%s · doc=%s · %s", batch_id, draft.doc_id, issue["reason"])
                     runner.refuse(draft.doc_id, issue)
+                else:
+                    runner.replan(draft)  # 单价与折扣换成账套小数位录得进、正好是行金额的（``draft.fit_lines``）
             doc = runner.run_one(draft.doc_id)
         except Held:
             # 这本账套的 Express 正留着等人答框（这一批前面那张保存途中停住）：这张不录、不碰 Express，按「等账套」放回

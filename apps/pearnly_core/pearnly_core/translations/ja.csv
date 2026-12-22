@@ -733,6 +733,8 @@ Push status must be one of {0},送信ステータスは {0} のいずれかで�
 Push to an external ERP,外部ERPへ連携
 Pushed,送信済み
 Qty,数量
+Quantity has more decimal places than the account set allows,数量の小数桁数が会計データの設定を超えています
+Quantity × price does not equal the line amount,数量 × 単価が明細金額と一致しません
 Query access,照会権限
 Queued,待機中
 Queued At,キュー投入日時
@@ -1775,6 +1777,7 @@ operator.report.reason.party_missing,Express に取引先がありません
 operator.report.reason.period_locked,期間は締め済みです
 operator.report.reason.period_outside,日付が会計データの期間外です
 operator.report.reason.placeholder_left,取消待ちの空伝票があります
+operator.report.reason.qty_decimals,数量の小数桁数が会計データの設定を超えています
 operator.report.reason.read_failed,データに誤りがあります
 operator.report.reason.readback_mismatch,金額と税が不一致
 operator.report.reason.recipe_mismatch,この種類の伝票はまだ対応していません

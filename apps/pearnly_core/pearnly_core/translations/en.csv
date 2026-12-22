@@ -731,6 +731,8 @@ Push status must be one of {0},Push status must be one of {0}
 Push to an external ERP,Push to an external ERP
 Pushed,Pushed
 Qty,Qty
+Quantity has more decimal places than the account set allows,Quantity has more decimal places than the account set allows
+Quantity × price does not equal the line amount,Quantity × price does not equal the line amount
 Query access,Query access
 Queued,Queued
 Queued At,Queued At
@@ -1773,6 +1775,7 @@ operator.report.reason.party_missing,Party not in Express
 operator.report.reason.period_locked,Period closed
 operator.report.reason.period_outside,Date outside the account set period
 operator.report.reason.placeholder_left,Blank document left to void
+operator.report.reason.qty_decimals,Quantity has more decimal places than the account set allows
 operator.report.reason.read_failed,Data error
 operator.report.reason.readback_mismatch,Amount and VAT differ
 operator.report.reason.recipe_mismatch,Document type not supported yet
