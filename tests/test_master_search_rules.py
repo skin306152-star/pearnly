@@ -148,5 +148,42 @@ class Parties(unittest.TestCase):
         self.assertEqual(rules.LEDGER_PARTY, ("code", "name", "core", "tax_id", "branch", "phone"))
 
 
+class Documents(unittest.TestCase):
+    """12-22 S4：每类单据、按台记录的搜索字段只在 `search_rules.DOCUMENTS` 定义一次（各入口用 ``document_filters``）。"""
+
+    def test_a_document_is_found_by_every_number_party_and_tax_id(self):
+        found = rules.document_filters("Purchase Document", "iv69")
+        self.assertEqual([row[0] for row in found], ["name", "system_no", "doc_no", "ledger_docnum", "supplier_name",
+                                                     "supplier_tax_id", "summary"])
+        self.assertTrue(all(row[1:] == ["like", "%iv69%"] for row in found))
+        self.assertIn("customer.tax_id", [row[0] for row in rules.document_filters("ERP Sales Document", "iv69")])
+
+    def test_what_every_entry_found_before_is_still_searched(self):
+        before = {"Purchase Document": {"supplier_name", "doc_no", "system_no", "summary", "supplier_tax_id", "ledger_docnum"},
+                  "ERP Sales Document": {"buyer_name", "system_no", "summary", "note", "ledger_docnum"},
+                  "ERP Sale": {"receipt_no", "note", "customer.customer_name"},
+                  "ERP Collection": {"customer", "customer_name", "invoice_summary", "docnum"},
+                  "ERP Stock Entry": {"doc_no", "ledger_docnum"}, "ERP POS Day Summary": {"ledger_docnum"},
+                  "ERP Stock Count": {"title", "ledger_docnum"}, "ERP Serial No": {"serial_no", "secondary_no", "color"}}
+        self.assertEqual(set(before), set(rules.DOCUMENTS))
+        for doctype, columns in before.items():
+            self.assertLessEqual({"name", *columns}, {row[0] for row in rules.document_filters(doctype, "x")}, doctype)
+
+    def test_the_serial_fields_are_the_doctype_search_fields(self):
+        meta = json.loads((APP / "pearnly_erp_portal/doctype/erp_serial_no/erp_serial_no.json").read_text())
+        self.assertEqual(rules.DOCUMENTS["ERP Serial No"], tuple(meta["search_fields"].split(",")))
+
+    def test_a_tax_id_typed_with_dashes_is_also_compared_by_its_digits(self):
+        found = rules.document_filters("Purchase Document", "0-1055-61000-01")
+        self.assertIn(["supplier_tax_id", "like", "%0105561000" + "01%"], found)
+        self.assertEqual([row for row in rules.document_filters("Purchase Document", "12-3") if row[2] == "%123%"], [])
+        self.assertEqual(rules.tax_digits("IV-10556"), "")
+
+    def test_words_wildcards_and_nothing_typed(self):
+        self.assertEqual(rules.document_filters("ERP Sale", " 50%  a_b ")[0][2], "%50\\%%a\\_b%")
+        for nothing in ("", "   ", None):
+            self.assertIsNone(rules.document_filters("ERP Sale", nothing))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,6 @@ ADD, RECOUNT = "add", "recount"
 MODES = ((ADD, "stock.workbench.record"), (RECOUNT, "stock.workbench.recount"))
 # 各动作能选的盘点单状态（同盘点页：记数、结束、删除只对进行中的；调整只对已结束、差异还没调的）
 STATUSES = {COUNT: "Active", NEW_PRODUCT: "Active", CLOSE: "Active", DELETE: "Active", ADJUST: "Closed"}
-SCAN_PAGE, SCAN_PAGES = 100, 20
 REVIEW_ROWS = 200
 DRAFT_SEP = "@"
 
@@ -124,7 +123,7 @@ def _status(ctx):
 
 
 def count_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """这家公司的盘点单（同盘点页列表 `list_counts`，按动作只列对应状态的）；``codes`` 给了逐个核（`get_count`：还在、状态还对）。"""
+    """这家公司的盘点单（同盘点页列表 `list_counts`，服务端搜索、分页，按动作只列对应状态的）；``codes`` 给了逐个核（`get_count`：还在、状态还对）。"""
     counts, status = _counts(), _status(ctx)
     with _acting(ctx):
         if codes is not None:
@@ -138,15 +137,11 @@ def count_options(ctx, txt="", start=0, page_length=20, codes=None):
                 if found["name"] == str(code) and (not status or found["status"] == status):
                     rows.append({"code": found["name"], "name": found["title"] or found["name"]})
             return {"options": rows, "more": False}
-        found = []
-        for number in range(SCAN_PAGES):
-            page = counts.list_counts(status=status, limit=SCAN_PAGE, start=number * SCAN_PAGE)  # loop-query: 列表按页取，最多 20 页
-            found.extend(page)
-            if len(page) < SCAN_PAGE:
-                break
+        start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), 50))
+        found = counts.list_counts(status=status, q=str(txt or "").strip() or None, limit=size + 1, start=start)
     rows = [{"code": row["name"], "name": row["title"] or row["name"],
              **({"note": row["warehouse_name"]} if row.get("warehouse_name") else {})} for row in found]
-    return _page(rows, txt, start, page_length)
+    return {"options": rows[:size], "more": len(rows) > size}
 
 
 # ── 记数：物料 + 数量 ────────────────────────────────────────────────────────────

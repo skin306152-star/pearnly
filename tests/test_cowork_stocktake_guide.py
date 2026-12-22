@@ -85,10 +85,11 @@ TASKS = [{"id": "T1", "name": "Shelf A", "status": "active"}, {"id": "T2", "name
 ITEMS = {"I1": ("Apple", "A01", "885001"), "I2": ("Banana", "B01", ""), "I3": ("Cherry", "C01", "")}
 
 
-def _records(start=0, limit=20, sort_by="created_at", sort_order="desc"):
+def _records(start=0, limit=20, sort_by="created_at", sort_order="desc", search=None, statuses=None):
     STATE["record_calls"] += 1
-    return {"tasks": [dict(row, total=3, counted=1, differences=1) for row in STATE["tasks"][start:start + limit]],
-            "total": len(STATE["tasks"])}
+    rows = [row for row in STATE["tasks"] if (not statuses or row["status"] in statuses)
+            and str(search or "").strip().casefold() in f"{row['id']} {row['name']}".casefold()]
+    return {"tasks": [dict(row, total=3, counted=1, differences=1) for row in rows[start:start + limit]], "total": len(rows)}
 
 
 def _summaries(names):
@@ -403,7 +404,9 @@ class Others(Base):
         STATE["tasks"] = [{"id": f"T{n}", "name": f"Shelf {n}", "status": "active"} for n in range(250)]
         found = guide.count_options({"answers": {"action": "export"}}, txt="shelf 24", page_length=50)
         self.assertEqual([row["code"] for row in found["options"]], ["T24"] + [f"T{n}" for n in range(240, 250)])
-        self.assertEqual(STATE["record_calls"], 3)   # 按页取（每页 100）
+        self.assertEqual(STATE["record_calls"], 1)   # 服务端搜索、分页：一次只取这一页
+        first = guide.count_options({"answers": {"action": "export"}}, page_length=20)
+        self.assertEqual((len(first["options"]), first["more"]), (20, True))
 
 
 if __name__ == "__main__":

@@ -86,7 +86,8 @@ COUNTS = [{"name": "SC1", "title": "Shelf A", "status": "Active", "warehouse_nam
 PRODUCTS = {"P1": ("Apple", "A01"), "P2": ("Banana", "B01")}
 
 
-def _list_counts(*, status=None, limit=50, start=0, sort_by=None, sort_order=None):
+def _list_counts(*, status=None, q=None, limit=50, start=0, sort_by=None, sort_order=None):
+    STATE.setdefault("listed", []).append((q, limit, start))
     rows = [dict(row) for row in STATE["counts"] if not status or row["status"] == status]
     return rows[start:start + limit]
 

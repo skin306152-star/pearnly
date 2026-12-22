@@ -2,7 +2,7 @@
 （`collection.service.customers`）同一份（11-15 真机：各写各的，有的认税号、有的不认）。
 
 **全部搜索框认哪些字段只在这里定义一次**（用户 12-10：「搜索框条件覆盖完整：所有产品所有功能」；12-12 S1 物料、S2 仓库，
-12-14 S3 客户、供应商）。
+12-14 S3 客户、供应商，12-22 S4 单据、序列号）。闸门 `scripts/check-search-fields.py` 守着：各入口自己写搜索条件就不过。
 各入口不再自己写字段名，按查法取用：SQL 片段与 ``get_list`` 的 ``or_filters`` 由 `link_search.text_condition` /
 `link_search.or_filters` 生成，已取回的有界小表（库存一览的结存行、一家公司的仓）用 :func:`row_matches`。
 
@@ -32,6 +32,44 @@ PRODUCT_CATEGORY = ("ERP Product Category", "category_name")
 PRODUCT_UNIT_BARCODE = ("ERP Product Unit", "barcode")
 # 已取回的物料行上补的分类名键（`inventory.stock` 按分类主档补到行上）
 CATEGORY_NAME = "category_name"
+
+# 单据（S4 12-22）：每类单据的搜索框认的列，另加记录号 ``name``。记录页、导出、CC 找单据、引导选单据都用 :func:`document_filters`。
+# 带点的是客户主档上的列（框架原生的 Link 点号条件）：销售单、收银小票自己没存对方税号 / 编码 / 电话
+DOCUMENTS = {
+    # 系统单号、票号、Express 单号、供应商名称、税号、摘要
+    "Purchase Document": ("system_no", "doc_no", "ledger_docnum", "supplier_name", "supplier_tax_id", "summary"),
+    "ERP Sales Document": ("system_no", "ledger_docnum", "buyer_name", "customer.tax_id", "summary", "note"),
+    "ERP Sale": ("receipt_no", "customer.customer_name", "customer.express_code", "customer.tax_id", "customer.contact_phone",
+                 "note"),
+    # 收款记的是账本客户编码，客户税号由 `collection.records` 先按主档查出编码
+    "ERP Collection": ("docnum", "customer", "customer_name", "invoice_summary"),
+    "ERP Stock Entry": ("doc_no", "ledger_docnum"),
+    "ERP Stock Count": ("title", "ledger_docnum"),
+    "ERP POS Day Summary": ("ledger_docnum",),
+    # 按台记录：主号、副号、末 8 位、颜色（= DocType ``search_fields``）
+    "ERP Serial No": ("serial_no", "secondary_no", "serial_tail", "color"),
+}
+TEXT_MAX = 140
+
+
+def document_filters(doctype, text):
+    """打的字 → 单据列表的 ``or_filters``（``get_list`` / ``get_all``）；没打字回 None。几个词按顺序都要有、``%`` ``_`` 按字面，
+    同主档（:func:`pattern`）；税号打了横线、空格也按数字比。几列必须一起进 ``or_filters``（与 ``filters`` 之间是「且」）。"""
+    text = " ".join(str(text or "").split())[:TEXT_MAX]
+    if not text:
+        return None
+    like = pattern(text)
+    found = [[column, "like", like] for column in ("name", *DOCUMENTS[doctype])]
+    digits = tax_digits(text)
+    if digits and digits != text:
+        found += [[column, "like", f"%{digits}%"] for column in DOCUMENTS[doctype] if column.endswith("tax_id")]
+    return found
+
+
+def tax_digits(text) -> str:
+    """打的字像税号的一段（去掉横线、空格后全是数字，至少 5 位）时回数字串，否则空串。"""
+    digits = phone_digits(text)
+    return digits if len(digits) >= 5 else ""
 
 
 def columns(doctype) -> tuple:
