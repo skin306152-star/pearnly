@@ -336,6 +336,13 @@ class CloseAdjustDelete(Base):
         self.assertEqual((done["result"]["status"], done["result"]["docnum"]),
                          ("entered", next(row["title"] for row in STATE["counts"] if row["name"] == "SC1")))
 
+    def test_more_differences_than_the_card_lists_are_counted_on_its_last_line(self):
+        rows = [{"code": str(n), "name": f"P{n}", "amount": 1} for n in range(230)]
+        shown = guide.shown(rows)
+        self.assertEqual((len(shown), shown[-1]["name"], shown[:200]), (201, "30 more items", rows[:200]))
+        self.assertIs(guide.shown(rows[:200]).__class__, list)
+        self.assertEqual(guide.shown(rows[:200]), rows[:200])
+
     def test_adjust_offers_closed_counts_and_makes_the_draft(self):
         name, found = self.walk({"action": "adjust"})
         self.assertEqual([row["code"] for row in self.questions(found)["count"]["options"]], ["SC2"])

@@ -430,7 +430,7 @@ RETURNABLE = "returnable"  # 退回能选的台：已售或已出库
 WORKBOOK_FIELDS = ("serial_no", "secondary_no", "color", "warehouse")
 PRIMARY_LABELS = {"vehicle": "serial.vehicle.primary", "device": "serial.device.primary"}
 SECONDARY_LABELS = {"vehicle": "serial.vehicle.secondary", "device": "serial.device.secondary"}
-MAX_IMPORT = 2000
+MAX_IMPORT = 2000  # 一次开按台要在一个请求里逐台建档、整份全有或全无，太多会撞上网页请求时限；超出当场说
 
 
 def _require_read():
@@ -653,7 +653,7 @@ def api_turn_on_from_file(product=None, file_url=None, kind=None):
 
 @frappe.whitelist()
 def api_export_units(product=None, status=None, warehouse=None, q=None):
-    """按台记录导出 Excel（这家公司、按筛选，最多 :data:`MAX_IMPORT` 行，分页取）。"""
+    """按台记录导出 Excel（这家公司、按筛选，分页取全）。"""
     import io
 
     import openpyxl
@@ -666,7 +666,7 @@ def api_export_units(product=None, status=None, warehouse=None, q=None):
     sheet = book.active
     sheet.append([labels[field] for field in WORKBOOK_FIELDS] + [_("Status")])
     names, start = {}, 0
-    while start < MAX_IMPORT:
+    while True:
         rows = frappe.get_list(DOCTYPE, filters=filters, or_filters=or_filters, fields=LIST_FIELDS,
                                order_by="serial_no asc", limit_start=start, limit_page_length=500)
         for row in rows:
