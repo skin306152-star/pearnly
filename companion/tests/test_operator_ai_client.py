@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 
 from companion import operator_ai as site_ai
 from companion.config import CompanionConfig
@@ -69,6 +70,31 @@ def test_check_and_turn_requests_use_only_fields_that_need_no_beta_header():
     for kind, request in sent:
         assert set(request) <= ga, (kind, set(request) - ga)
         assert "context_management" not in json.dumps(request)
+
+
+@pytest.mark.parametrize("stop", ["schema_enforcement_failed", "max_tokens"])
+def test_a_cut_off_or_invalid_turn_is_thrown_away_and_asked_again(stop):
+    """官方口径：动作只在 stop_reason=tool_use 时执行。截断 / 没对上 schema 的调用可能不完整，不在账套里照做。"""
+    from companion.express_operator import helper as H
+
+    sent, done = [], []
+    bad = {"content": [{"type": "tool_use", "id": "x", "name": "key", "input": {"text": "F"}}], "stop_reason": stop}
+
+    def transport(kind, request):
+        sent.append((request["model"], json.dumps(request["messages"])))
+        if len(sent) in (1, 3, 4):   # Haiku 第 1 轮坏一次；第 2 轮好；第 3、4 轮连着坏 → 换 Opus
+            return bad
+        if len(sent) == 2:
+            return {"content": [{"type": "tool_use", "id": "a", "name": "screenshot", "input": {}}], "stop_reason": "tool_use"}
+        return {"content": [{"type": "tool_use", "id": "b", "name": "finish",
+                             "input": {"status": "resolved", "note": "ok"}}], "stop_reason": "tool_use"}
+
+    tools = type("Tools", (), {"screenshot": lambda self, purpose: "iVBOR",
+                               "member": lambda self, name, inp: done.append(name) or [{"type": "text", "text": "OK"}]})()
+    assert H.ComputerUseHelper(transport, sleep=lambda _s: None).take_over("目标", tools) == ("resolved", "ok")
+    assert done == ["screenshot"]   # 坏的那几轮里的按键一次都没执行
+    assert sent[0] == sent[1] and sent[2] == sent[3]   # 原样重问，坏的内容不进对话
+    assert [model for model, _m in sent] == [H.HAIKU] * 4 + [H.OPUS]
 
 
 def _scripted_takeover(monkeypatch, tools, turns=16):

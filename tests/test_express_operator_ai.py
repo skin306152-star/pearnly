@@ -1,6 +1,7 @@
 """代录 AI 接手的模型请求转发（`pearnly_core.express_operator.ai`，2026-11-03）：只认两种调用、两个模型、白名单字段与
 ``max_tokens`` 上限；每批费用上限到了回 budget（不再调）；没配密钥不调；累计按价目表估算。"""
 import os
+import re
 from pathlib import Path
 import sys
 import types
@@ -148,8 +149,15 @@ class Prices(unittest.TestCase):
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in ("PRICE", "HAIKU", "OPUS") \
                     or isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple):
                 exec(compile(ast.Module([node], []), "engine", "exec"), {}, found)  # noqa: S102 — 只取常量
-        self.assertEqual((found["HAIKU"], found["OPUS"]), (ai.HAIKU, ai.OPUS))
-        self.assertEqual(found["PRICE"], ai.PRICE)
+        for model, price in found["PRICE"].items():   # 识别与代录各自换型号（代录随 CC 发版、旧版电脑还在用旧型号），同一型号价必须一样
+            self.assertEqual(ai.PRICE[model], price, model)
+
+    def test_every_accepted_model_has_a_price_and_the_older_desktop_s_model_is_still_accepted(self):
+        self.assertEqual(set(ai.MODELS), set(ai.PRICE))
+        self.assertIn("claude-opus-5-5", ai.MODELS)   # 1.12.49 及更早写死的型号：没更新的电脑照样能用
+        helper = (ROOT / "companion/src/companion/express_operator/helper.py").read_text(encoding="utf-8")
+        for model in re.findall(r'"(claude-[a-z0-9-]+)"', helper):
+            self.assertIn(model, ai.MODELS)
 
 
 class OlderCcDesktop(unittest.TestCase):

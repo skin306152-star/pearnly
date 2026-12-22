@@ -51,6 +51,12 @@ class Origin(unittest.TestCase):
         self.assertIsNone(rc.stored_page(None))               # 旧版不报：不动
         self.assertIsNone(rc.stored_page(123))
 
+    def test_why_an_update_is_on_hold_is_a_version_and_a_known_reason(self):
+        self.assertEqual(rc.stored_hold("1.12.50:account_busy"), "1.12.50:account_busy")
+        self.assertEqual(rc.stored_hold(""), "")              # 没在等：清掉
+        for other in (None, 5, "1.12.50", "1.12.50:D:/BOOK", "x:account_busy"):
+            self.assertIsNone(rc.stored_hold(other), other)   # 旧版不报、认不出的：不动
+
 
 class Yields(unittest.TestCase):
     def test_another_computer_waits_for_the_origin_up_to_fifteen_seconds(self):
