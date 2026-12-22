@@ -138,7 +138,7 @@ def test_catalog_payload_shape(acct):
     _add(acct, "STCRD", STKCOD="0001", MREMBAL=1.0)
     pay = CP.catalog_payload(acct)
     assert set(pay) == {"products", "customers", "suppliers", "departments", "warehouses", "fingerprint",
-                        "isacc_candidates", "department_usage"}
+                        "isacc_candidates", "department_usage", "truncated"}
     assert pay["fingerprint"] == {
         "stock_master_count": 1,
         "stcrd_lines": 1,

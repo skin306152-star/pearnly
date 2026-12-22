@@ -38,6 +38,8 @@ from .logger import get_logger
 log = get_logger(__name__)
 
 VERSION = 1
+# 1.12.49 及以前读科目表到这么多行就停（12-22 起读全）：升级上来时存着的那份可能是截过的，不用，重读一次
+_OLD_CHART_LIMIT = 3000
 KEEP_DAYS = 30
 KEEP_CHARTS = 8
 _ANY = object()
@@ -77,6 +79,12 @@ def _details_value(value) -> Optional[tuple]:
     return str(company or ""), str(tax_id or ""), dict(mapping), dict(extra)
 
 
+def _maybe_unread(stamp: tuple, value: tuple) -> bool:
+    """文件在、读出来却是空的：1.12.49 及以前没读成（被 Express 占着、断网）也这样存下来，文件不变就一直空着。重启后重读一次。"""
+    company, tax_id, _mapping, extra = value
+    return bool((stamp[0] and not (company or tax_id)) or (stamp[1] and not extra.get("period_end")))
+
+
 class AccountIndex:
     """见文件头。所有方法都可以在任何线程调；第一次用到时才读本机文件。"""
 
@@ -107,7 +115,7 @@ class AccountIndex:
         for key, entry in (raw.get("details") or {}).items():
             if isinstance(entry, list) and len(entry) == 3:
                 stamp, value = _details_stamp(entry[0]), _details_value(entry[1])
-                if stamp is not None and value is not None:
+                if stamp is not None and value is not None and not _maybe_unread(stamp, value):
                     self._details[str(key)] = [stamp, value, str(entry[2] or today)]
         for key, entry in (raw.get("registry") or {}).items():
             if isinstance(entry, list) and len(entry) == 3 and isinstance(entry[1], list):
@@ -120,7 +128,7 @@ class AccountIndex:
             if isinstance(entry, list) and len(entry) == 4 and isinstance(entry[1], list):
                 stamp = _pair(entry[0])
                 rows = [dict(row) for row in entry[1] if isinstance(row, dict)]
-                if stamp is not None:
+                if stamp is not None and len(rows) != _OLD_CHART_LIMIT:
                     self._charts[str(key)] = [stamp, rows, str(entry[2] or today), int(entry[3] or 0)]
                     self._order = max(self._order, int(entry[3] or 0))
         for key, entry in (raw.get("entries") or {}).items():
