@@ -854,6 +854,21 @@ def test_a_void_that_did_not_take_is_reported_as_left_in_the_book():
         assert any(r["reason"] == "voided" for r in rec["reports"]) is works
 
 
+def test_a_unit_other_than_the_one_the_form_brings_is_taken_in_the_background():
+    """D-11（12-22 真机 RR2400204 / IV2300018）：后台打进单位框的字 Express 不当成换了单位；先让单位框以为自己是激活的就认。"""
+    for doc in (samples()[0], samples()[2]):
+        for background in (False, True):
+            for brought, unit, factor in ((("พค", "7.0"), "ชน", "1"), (("ชน", "1.0"), "พค", "7"), (("พค", "7.0"), "พค", "7")):
+                draft = Draft(doc.doc_id, doc.doc_type, doc.date, doc.party_code,
+                              [Line("501780", "3", "10", unit_code=unit, factor=factor), Line("500310", "2", "50")], ref_no=doc.ref_no)
+                sim = FakeExpress(RECIPE.data, background=background)
+                sim.unit_defaults = {"501780": brought}
+                rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
+                assert rec["outcome"] == "saved" and rec["readback"]["ok"], (doc.doc_type, background, unit, rec["detail"])
+                row = sim.book["STCRD"][0]
+                assert (row["TQUCOD"], row["TFACTOR"], row["XTRNQTY"]) == (unit, float(factor), 3 * float(factor))
+
+
 def test_a_total_that_shows_only_a_dash_is_not_read_as_a_number():
     """P-11：底部合计格只有「-」时原来抛异常、整批停下。"""
     engine = _engine(FakeExpress(RECIPE.data))

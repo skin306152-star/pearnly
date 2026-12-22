@@ -167,6 +167,7 @@ class FakeExpress:
         self.book: Dict[str, List[Dict]] = {"APTRN": [], "ARTRN": [], "STCRD": [], "ISVAT": [], "GLJNL": []}
         self.refs = set()
         self.cursor = [0, 0]
+        self.box_active, self.unit_before = False, None  # 单位框以为自己是不是激活的；后台打了字、Express 却没当成换了单位（原来的单位）
         self.unit_code, self.unit_mult, self.unit_defaults = "", "1.000", {}  # 物料 → 表单默认带出的（单位，系数）
         self.visible_rows, self.top_row = 6, 0
         self.carried: Dict[str, str] = {}
@@ -326,8 +327,12 @@ class FakeExpress:
             if self.dialogs[-1]["name"] == "unit" and self.focus == ("unit", "mult"):
                 self.unit_mult = text if self.select_all else self.unit_mult + text
             elif self.dialogs[-1]["name"] == "unit" and self.focus == ("unit", "code"):
-                # 换了单位：倍数取单位表的比率，不是这件物料的系数（12-22 原生记录）
-                self.unit_code, self.unit_mult = text if self.select_all else self.unit_code + text, "0.0"
+                # 换了单位：倍数取单位表的比率，不是这件物料的系数（12-22 原生记录）。后台打的字，单位框不以为自己激活时不当成换了单位：
+                # 字在格里、倍数不变，按「ตกลง」又还原、弹 13（12-22 真机 RR2400204）
+                if self.background and not self.box_active:
+                    self.unit_before = self.unit_before or self.unit_code
+                self.unit_code = text if self.select_all else self.unit_code + text
+                self.unit_mult = self.unit_mult if self.unit_before else "0.0"
             self.select_all = False
             return
         if self.focus is None:
@@ -369,7 +374,7 @@ class FakeExpress:
                 if self.focus != ("unit", "mult"):
                     self.focus, self.select_all = ("unit", "mult"), True
                 elif float(self.unit_mult or 0):  # 倍数 0 回车不放行
-                    if self.background:  # 后台发的回车只把焦点移到「ตกลง」钮、框不关（12-22 真机包 4）；真键盘回车关框
+                    if self.background and not self.box_active:  # 后台发的回车只把焦点移到「ตกลง」钮、框不关（12-22 真机包 4）；真键盘回车关框
                         self.focus = ("unit", "ok")
                     else:
                         self._press(d, "ตกลง")
@@ -466,6 +471,7 @@ class FakeExpress:
             def show_unit():
                 self.dialog("unit", "ป้อนหน่วยนับที่ซื้อ", "หน่วยย่อยนับเป็น", buttons=("ตกลง", "ยกเลิก"), after=after_unit)
                 self.dialogs[-1]["row"] = row
+                self.box_active, self.unit_before = False, None
                 self.focus, self.select_all = ("unit", "code"), True  # 光标一开始在可改的单位格（12-22 原生记录）
 
             # 慢的 Express：单位框过几次等待才弹，这之前光标还在数量格（inject「late_unit」= 还要等几次）
@@ -509,6 +515,11 @@ class FakeExpress:
         if d["name"] == "unit" and button == "ตกลง" and self.inject.get("no_unit"):
             self.dialogs.append(d)  # 物料没有单位：单位框不收，上面再压一个单位查找框（12-22 真机 NLTTEST PN00001）
             self.dialog("picker", "", "ค้นหา", buttons=("ตกลง", "ยกเลิก", "ค้นหา"))
+            return
+        if d["name"] == "unit" and button == "ตกลง" and self.unit_before:
+            self.unit_code, self.unit_mult, self.unit_before = self.unit_before, "0.0", None
+            self.dialogs.append(d)
+            self.dialog("13", "Message#. 13", "ยอดที่ใส่ต้องไม่ติดลบ หรือเท่ากับศูนย์")
             return
         if d["name"] == "unit" and button == "ยกเลิก":
             self._set_focus(("grid", d.get("row", 0), "qty"))
@@ -763,6 +774,9 @@ class FakeExpress:
             return {"moved": []}
         if op == "activate":
             return {"title": self.title()}
+        if op == "box_active":
+            self.box_active = bool(self.dialogs)
+            return {"active": self.box_active}
         if op == "menu_tree":
             return {"tree": self.menus or []}
         if op == "menu" and self.menus is not None:

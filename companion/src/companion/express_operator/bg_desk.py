@@ -46,6 +46,7 @@ if IS_WIN:
 
 WM_KEYDOWN, WM_KEYUP, WM_CHAR, WM_COMMAND, WM_SYSCOMMAND = 0x0100, 0x0101, 0x0102, 0x0111, 0x0112
 WM_ACTIVATE, WA_ACTIVE = 0x0006, 1
+WM_NCACTIVATE = 0x0086
 WM_INPUTLANGCHANGEREQUEST, LANG_THAI = 0x0050, 0x041E
 WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON, SC_CLOSE = 0x0201, 0x0202, 0x0001, 0xF060
 EM_SETSEL, CB_SETEDITSEL = 0x00B1, 0x0142
@@ -167,6 +168,20 @@ class BackgroundDesk(WindowsDesk):
             return None
         self._last_focus = int(again)
         return again
+
+    def box_active(self) -> Dict:
+        """给当前格所在的弹窗发一条「你是激活的」（``WM_NCACTIVATE``），不动主窗口、不抢前台。单位框不在前台时不认打进去的单位
+        （12-22 测试机 1 试了 13 种发法：完整按键、补通知、按键状态、``WM_ACTIVATE``、``WM_ACTIVATEAPP`` 都不认，只有带这一条的认；
+        只发给框本身就够）。当前格不在弹窗里就什么都不发。"""
+        hwnd = self._focus()
+        while hwnd and self._cls(hwnd) != "#32770":
+            hwnd = user32.GetParent(hwnd)
+        if not hwnd:
+            return {"active": False}
+        if not _send(hwnd, WM_NCACTIVATE, 1, 0):
+            raise Hung("express not responding (activating a box)")
+        self.sent += 1
+        return {"active": True}
 
     def activate(self) -> Dict:
         return {"title": self.foreground()["title"], "background": True}
@@ -436,6 +451,8 @@ class BackgroundDesk(WindowsDesk):
             return {"waited": round(self.settle(min(int(a.get("ms", 500)), 30000)), 3)}
         if op == "menu":
             return self.menu(a["path"], str(a.get("name") or ""))
+        if op == "box_active":
+            return self.box_active()
         if op == "close_form":
             self.close_form()
             return {}
