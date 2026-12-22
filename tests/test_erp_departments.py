@@ -179,7 +179,7 @@ class ServiceTests(unittest.TestCase):
             {"name": "DEP-9", "company": "CO-2", "department_code": "01", "department_name": "Other", "is_active": 1,
              "ledger": "express", "express_code": "01"},
         ])
-        self.caps, self.allowed, self.linked, self.inserted = {"company.read", "company.manage"}, ["CO-1"], set(), []
+        self.caps, self.allowed, self.linked, self.inserted = {"company.read", "departments.manage"}, ["CO-1"], set(), []
         table, test = self.table, self
 
         def throw(message, exc=Refused):
@@ -233,6 +233,11 @@ class ServiceTests(unittest.TestCase):
         packages["pearnly_erp_portal.masters"].company = company
         packages["pearnly_erp_portal.access"].guard = guard
         packages["pearnly_erp_portal.express"].push = push
+        filters_module = types.ModuleType("pearnly_core.desk.list_filters")
+        filters_module.count = lambda doctype, filters, or_filters=None, ignore_permissions=False: len(
+            table.find(filters, or_filters))
+        packages["pearnly_core"], packages["pearnly_core.desk"] = (types.ModuleType(n) for n in ("pearnly_core", "pearnly_core.desk"))
+        packages["pearnly_core.desk"].list_filters = packages["pearnly_core.desk.list_filters"] = filters_module
         patched = mock.patch.dict(sys.modules, {"frappe": frappe, **packages, company.__name__: company,
                                                 guard.__name__: guard, push.__name__: push})
         patched.start()
@@ -263,7 +268,7 @@ class ServiceTests(unittest.TestCase):
             self.module.create_department(company="CO-2", department_code="05", department_name="Stores")
         with self.assertRaises(NotPermitted):
             self.module.update_department("DEP-9", department_name="Mine now")
-        self.caps.discard("company.manage")
+        self.caps.discard("departments.manage")
         with self.assertRaises(NotPermitted):
             self.module.create_department(company="CO-1", department_code="05", department_name="Stores")
         with self.assertRaises(NotPermitted):
@@ -295,7 +300,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.module.list_query(), "`tabERP Department`.`company` in ('CO-1')")
         self.assertTrue(self.module.permission("DEP-1", "read"))
         self.assertFalse(self.module.permission("DEP-9", "read"))
-        self.caps.discard("company.manage")
+        self.caps.discard("departments.manage")
         self.assertTrue(self.module.permission(mine, "read"))
         self.assertFalse(self.module.permission(mine, "write"))
         self.caps.clear()

@@ -1162,7 +1162,8 @@ def _departments(company, book, data, ledger=None):
     limit = 4 if (ledger or EXPRESS) == EXPRESS else 20  # Express 部门码（ISTAB.TYPCOD）最多 4 位；MR.ERP 照原样
     fields = ["name", "department_code", "department_name", "name_alt", "short_name", "is_active", "ledger",
               "express_code", "express_book", "company"]
-    existing = frappe.get_all(DEPARTMENT, filters={"company": company}, fields=fields, limit_page_length=0)
+    existing = frappe.get_all(DEPARTMENT, filters={"company": company},  # bounded: 一家公司的部门，后台落库要整份比对
+                              fields=fields, limit_page_length=0)
     current = {row.name: row for row in existing}
     by_code = {row.express_code: row.name for row in existing if row.express_code}
     local = {row.department_code: row.name for row in existing if not row.express_code}
