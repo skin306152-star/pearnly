@@ -1327,11 +1327,18 @@ class Engine:
                 self._type_cell(f"{where}.{cell}", value, text)
                 if self._line_recovered:
                     return
+            before = self._cell().get("rect")
             self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 600}], text, {"stage": "line"})
             if self._line_recovered:
                 return
+            self._moved_from(before)  # Express 慢：等光标真的离开这一格再打下一格，免得倍数打进单位格
         self._line_cell = "qty"
-        if any(name in self._text(w) for w in self.state().get("windows", [])):
+
+        def still_open() -> bool:
+            return any(name in self._text(w) for w in self.state().get("windows", []))
+
+        self._wait_for(lambda: not still_open(), UNIT_WAIT_S)
+        if still_open():
             self._recover(where, f"the unit box did not take {line.unit_code} × {line.factor}", text, {"stage": "line"})
 
     def close_unit_dialog(self, where: str, text: str, qty_x: Optional[int] = None, line=None) -> None:
@@ -1413,13 +1420,17 @@ class Engine:
 
     def _moved_from(self, before) -> List[int]:
         """按过回车之后焦点格的位置：Express 慢（滚屏、算这一行）时等它离开原来那格再读，最多 ``UNIT_WAIT_S``——没等就再按一下，会多走一格。"""
-        rect = self._cell().get("rect") or []
+        def look() -> List[int]:  # 滚屏那一瞬焦点可能落在整张表上：只认输入格（真机各格都是 Edit）
+            cell = self._cell()
+            return list(cell.get("rect") or []) if cell.get("cls") == "Edit" else []
+
+        rect = look()
         deadline = self.clock() + UNIT_WAIT_S
         while (not rect or rect == before) and self.clock() < deadline:
             self.act([{"do": "wait", "ms": SLOW_STEP_MS}], windows=False)
             self._auto_dialogs()
-            rect = self._cell().get("rect") or []
-        return list(rect)
+            rect = look()
+        return rect
 
     def _load_line_masters(self) -> None:
         """认品名格要的两样（只读）：这张单各品码的主档品名、这本账套的仓库表。读不到就空着，只按字的长短认。"""
@@ -1620,6 +1631,7 @@ class Engine:
         if failed:
             self._event("void_failed", docnums=failed)
             self.rec["voided"] = [n for n in self.rec["voided"] if n not in failed]
+            self.rec.update(void_failed=failed, recheck=True)  # 单还在账套里（可能已录完整）：带单号报给人，再交先读账套，不录第二张
             self.rec["reports"] = [r for r in self.rec.get("reports", []) if r.get("reason") != "voided" or r.get("docnum") not in failed]
         return rows
 
@@ -1871,6 +1883,7 @@ class Engine:
                 else:  # 没存成：录到明细时 Express 已写的金额 0 空单头（没作废掉的）报给人
                     self.rec["placeholders"] = [n for n in B.find_saved(draft, rows)["placeholders"]
                                                 if n not in self.rec["voided"]]
+                    self.rec["placeholders"] += [n for n in self.rec.pop("void_failed", []) if n not in self.rec["placeholders"]]
             except Exception as e:  # noqa: BLE001 — 读不回不当成录对了
                 self.rec["readback"] = {"ok": False, "error": str(e)[:200]}
                 if self.rec["outcome"] == "saved":

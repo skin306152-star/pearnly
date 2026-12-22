@@ -383,6 +383,21 @@ class Runner:
         d.recheck = True
         self._set(current="")
 
+    def _in_book(self, d: DocState, draft) -> Dict:
+        return self.find_saved(draft, d.counts_before) if self.find_saved else B.state_of(draft, self.book, d.counts_before)
+
+    def starts_over(self, doc_id: str) -> bool:
+        """这张接下来会不会从头录：还没录过的；或再交时要先读账套、账套里一行都没有的。读不了的按不是（录的时候照旧报）。"""
+        d = self.state.doc(doc_id)
+        if d.status != K.ENTERING:
+            return d.status == K.PENDING
+        try:
+            found = self._in_book(d, self.draft_type(**d.draft))
+        except Exception as error:  # noqa: BLE001
+            log.info("operator recheck unread before entry · %s", type(error).__name__)
+            return False
+        return not found["docnum"] and not found["placeholders"]
+
     def replan(self, draft: Draft) -> None:
         """开工前核过的草稿（单价与折扣按账套小数位换过）换进批次文件，录与续录都用它。"""
         self.state.doc(draft.doc_id).draft = asdict(draft)
@@ -555,8 +570,7 @@ class Runner:
         if d is not None and d.status == K.WAITING and d.counts_before:
             try:
                 draft = self.draft_type(**d.draft)
-                found = (self.find_saved(draft, d.counts_before) if self.find_saved
-                         else B.state_of(draft, self.book, d.counts_before))
+                found = self._in_book(d, draft)
             except Exception:  # noqa: BLE001 — 读不了：当没存完放手，再交来照样先读账套
                 found = {}
             if found.get("docnum"):
@@ -714,8 +728,7 @@ class Runner:
         draft = self.draft_type(**d.draft)
         while True:
             if d.status == K.ENTERING:
-                found = (self.find_saved(draft, d.counts_before) if self.find_saved
-                         else B.state_of(draft, self.book, d.counts_before))
+                found = self._in_book(d, draft)
                 if found["docnum"]:
                     d.status, d.docnum = K.SAVED, found["docnum"]
                     d.reports.append({"reason": "express_restarted"})

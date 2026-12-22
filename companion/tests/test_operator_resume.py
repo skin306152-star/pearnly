@@ -242,3 +242,28 @@ def test_the_writing_line_passes_the_stable_job_key_not_the_delivery_number(monk
                  SimpleNamespace(id="erp-job-1", key=None, payload={}, invoice_no="")):
         worker._handle_operator_task(SimpleNamespace(ui_lang="zh"), Queue(), task, st)
     assert seen == ["record-key", "erp-job-1"]
+
+
+def test_a_document_entered_again_from_scratch_is_prechecked_and_fitted_again(tmp_path):
+    """停过的单再交时先读账套；账套里没有、从头录的，照样先预检、换好单价（原来跳过，拿 4 位小数的单价录）。"""
+    from companion.express_operator.draft import fit_lines
+    from companion.express_operator.engine import Stopped
+
+    rig, checked, typed = Rig(tmp_path), [], []
+
+    def check(draft, _payload, _dir):
+        checked.append(draft.doc_id)
+        fit_lines(draft, 2, 1)
+
+    def stop_once(draft):
+        typed.append(draft.lines[0].unit_price)
+        rig.before_run = lambda d: typed.append(d.lines[0].unit_price)
+        raise Stopped()
+
+    rig.before_run = stop_once
+    host = Host(tmp_path, factory=rig.factory, precheck=check)
+    payload = job("D1", 1, 1)
+    payload["items"][0].update(qty="3", unit_price="3.3333", amount="10.00")
+    host.handle("w1", payload, rig.st)
+    assert host.handle("w2", payload, rig.st)["status"] == "saved"
+    assert checked == ["D1", "D1"] and typed == ["3.34", "3.34"]
