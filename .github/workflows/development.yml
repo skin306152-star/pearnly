@@ -253,6 +253,8 @@ jobs:
         run: python3 tests/test_claude_ocr_deploy_bundle.py
       - name: Verify evaluation scripts refuse the production claude-ocr route and replays drop it
         run: python3 tests/test_claude_ocr_eval_guard.py
+      - name: Verify the fake recognition model answers prepared readings and nothing else
+        run: python3 tests/test_ocr_stub.py
       - name: Every release gate (build-production, stage-production, companion-release, deploy.sh, deploy-run.sh) is registered in scripts/release-gates.json, and what the release runs also runs before merge
         run: python3 scripts/check-release-gates.py && python3 tests/test_release_gates.py
       - name: "Release debt: the CC release matrix results still belong to this companion/src tree (report only unless RELEASE_MATRIX_POLICY says block)"
