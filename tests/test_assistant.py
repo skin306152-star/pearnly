@@ -1310,6 +1310,7 @@ class RelayTests(unittest.TestCase):
         heic.needs_jpeg = heic.is_heic
         heic.to_jpeg = lambda content: b"JPEG" + content[4:]
         heic.jpeg_name = lambda name: name.rsplit(".", 1)[0] + ".jpg"
+        heic.for_chat = lambda content, name: (heic.to_jpeg(content), heic.jpeg_name(name), "image/jpeg")
         sys.modules["pearnly_core.desk.heic"] = sys.modules["pearnly_core.desk"].heic = heic
         files = _load("pearnly_core.assistant.files", CORE / "assistant/files.py")
         source = (CORE / "assistant/files.py").read_text(encoding="utf-8")
