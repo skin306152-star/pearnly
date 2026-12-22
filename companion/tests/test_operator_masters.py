@@ -46,7 +46,7 @@ def _purchase(**over):
                   {"acc": "21-02-01-00", "side": "C", "amount": "107.00", "desc": "เจ้าหนี้"}],
         "items": [{"name": "ค่าบริการ", "qty": "1", "unit_price": "100", "amount": "100.00", "unit": "ครั้ง",
                    "item_mode": "non_stock_item"}],
-        "items_status": "ok", "items_account": EXPENSE_ACC,
+        "items_status": "ok", "items_account": EXPENSE_ACC, "srv_vattyp": "1",
         "entry_mode": "operator", "operator": {"batch": {"id": "b1", "index": 1, "total": 1}},
     }
     payload.update(over)
@@ -128,6 +128,46 @@ class OperatorMastersTest(unittest.TestCase):
                 t.append({"TABTYP": tabtyp, "TYPCOD": code, "TYPDES": code})
         finally:
             t.close()
+
+    def _add(self, table, **row):
+        t = dbf.Table(str(self.acct / f"{table}.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        t.append(row)
+        t.close()
+
+    def test_the_service_vat_basis_comes_from_the_book_like_the_direct_write(self):
+        """对照直写 G-04：供应商历史 → 整本账历史 → 人选的；都没有就不录、让人选（原来没带就点默认钮，一贯记收付实现的会记错）。"""
+        ready = self._prepare(_purchase(srv_vattyp=""))
+        self.assertEqual((ready.ok, ready.error_code, ready.outcome), (False, "SERVICE_VAT_BASIS_CHOICE", "needs_review"))
+        with mock.patch("companion.service_vat.history", return_value={"S9": "2"}):
+            ready = self._prepare(_purchase(srv_vattyp="1"))
+        self.assertEqual(ready.payload["srv_vattyp"], "2")
+
+    def test_a_closed_period_or_an_overlong_sales_number_stops_before_express(self):
+        """对照直写 G-10、G-17：直写会拒的，代录同一个错误码先拒，不占号。"""
+        with mock.patch("companion.fiscal_period.locked", return_value=True):
+            self.assertEqual(self._prepare(_purchase(respect_period_lock=True)).error_code, "PERIOD_LOCKED")
+            self.assertTrue(self._prepare(_purchase()).ok)  # 不带标记的（Cowork）照旧
+        sale = {**_purchase(doctype="IV", ref_no="SALE-NUMBER-2026-001"), "customer": {"code": "", "name": "ลูกค้า"}}
+        ready = self._prepare(sale)
+        self.assertEqual(ready.ok, False)
+        self.assertIn("exceeds 15 bytes", ready.error)
+
+    def test_a_stock_line_without_a_warehouse_takes_the_main_one_when_the_book_has_several(self):
+        """对照直写 G-09：没指定仓 → 主仓，不用 Express 表单带出的；只有一个仓的账套照旧不敲。"""
+        self._seed_stock()
+        item = {"name": "ดีเซล", "code": "OIL01", "qty": "2", "unit_price": "50", "amount": "100.00", "item_mode": "stock_item"}
+
+        def loc(**extra):
+            ready = self._prepare(_purchase(items=[{**item, **extra}]))
+            self.assertTrue(ready.ok, ready.error)
+            return from_payload("D", ready.payload).lines[0].loc
+
+        self._add("ISTAB", TABTYP="21", TYPCOD="01", TYPDES="A")
+        self.assertEqual(loc(), "")
+        self._add("ISTAB", TABTYP="21", TYPCOD="1001", TYPDES="B")
+        with mock.patch("companion.account_rules.main_location", return_value="1001"):
+            self.assertEqual((loc(), loc(loccod="01")), ("1001", "01"))
 
     def test_each_stock_line_is_entered_in_the_unit_the_direct_write_uses(self):
         """12-22：单位、系数、数量由直写同一个 ``stock_units.resolve`` 定好写进载荷，代录照填；非库存行不写。"""

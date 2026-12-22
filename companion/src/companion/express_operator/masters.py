@@ -281,6 +281,44 @@ def _with_codes(payload: Dict, plan: _Plan) -> Dict:
     return out
 
 
+def _decide(payload: Dict, account_dir: Path, side: str, plan) -> tuple:
+    """直写在电脑上读账套才定的几样，用直写同一个函数先定好写回载荷，引擎照敲（12-22 对照直写的缺口）；直写会拒的这里同一个错误码先拒，
+    不开 Express、不占号。回 ``(载荷, 拒收的 Prepared 或 None)``。
+
+    - 会计期已关账（ERP 的单带 ``respect_period_lock``）→ 不录；
+    - 销售票号超过税表 REFNUM 的宽度 → 不录（截短就不是票面的号了）；
+    - 赊购单有服务品的进项税口径：供应商历史 → 整本账历史 → 载荷里人选的，定不了 → 不录、让人选（原来没带就点默认钮）；
+    - 没指定仓的库存行 → 主仓（原来用 Express 表单带出的）。只在这本账不止一个仓时写。"""
+    from .. import account_rules, dbf_sales, dbf_schema, dbf_writer, fiscal_period, service_vat, stock_location, stock_units
+
+    def refuse(code: str, detail: str) -> tuple:
+        return payload, Prepared(False, payload, error_code=code, error=detail, outcome="needs_review")
+
+    day = dbf_schema.be_yymmdd_to_greg(str(payload["docdate_be"]))
+    if payload.get("respect_period_lock") and fiscal_period.locked(account_dir, day):
+        return refuse(fiscal_period.ERR_PERIOD_LOCKED, f"accounting period of {day} is locked in Express")
+    ref = str(payload.get("ref_no") or "").strip()
+    if side == "sales" and len(ref.encode("cp874", "replace")) > dbf_sales._MAX_REFNUM:
+        return refuse(dbf_writer.ERR_VALIDATION, f"ref_no exceeds {dbf_sales._MAX_REFNUM} bytes: {ref!r}")
+    items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
+    if str(payload.get("doctype") or "").strip().upper() == "RR":
+        has_vat = stock_units._dec(payload.get("vat_amount")) > 0 or bool(payload.get("vat_fields"))
+        service = not items or any(str(it.get("item_mode") or "").strip() != "stock_item" for it in items)
+        srv = service_vat.for_purchase(account_dir, has_vat=has_vat, cash=False, service=service, supplier_code=plan.party_code,
+                                       chosen=payload.get(service_vat.PAYLOAD_KEY) or "")
+        if srv is None:
+            return refuse(dbf_writer.ERR_SERVICE_VAT, f"service input VAT basis of supplier {plan.party_code!r} not decided")
+        if srv in service_vat.VALUES:
+            payload = {**payload, service_vat.PAYLOAD_KEY: srv}
+    if stock_location._file(account_dir, stock_location.TABLE) and len(stock_location.warehouses(account_dir)) > 1:
+        main = account_rules.main_location(account_dir)
+        header = str(payload.get("loccod") or "").strip()
+        payload = {**payload, "items": [
+            {**it, "loccod": header or main} if isinstance(it, dict) and str(it.get("item_mode") or "").strip() in STOCK_MODES
+            and not str(it.get("loccod") or "").strip() else it for it in payload.get("items") or []]}
+    return payload, None
+
+
 ENTRY_UNIT = "entry_unit"  # 明细行键：单位框里要填的 {"code", "factor"}（只在本机，开工前算好写进载荷）
 
 
@@ -396,6 +434,9 @@ def prepare(payload: Dict, settings) -> Prepared:
     if refusal is not None:  # 新物料定不出单位：不开 Express、不占号，等人选
         return Prepared(False, payload, error_code=refusal.code, error=refusal.detail, outcome="needs_review",
                         choice=refusal.choice)
+    payload, refused = _decide(payload, account_dir, side, plan)
+    if refused is not None:
+        return refused
     if not plan.creates:
         return Prepared(True, _with_units(account_dir, _with_codes(payload, plan)))
     # 同直写的三道闸：账套名在这台电脑选的账套里、写盘目录就是选的那个、目录里的公司就是选的公司
