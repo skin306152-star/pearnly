@@ -6,7 +6,8 @@
 1. 两张都钉在 one：two、A 那台按领单同一个函数来领都空手；one 领到第一张；没录成退回排队后 two 仍领不到，还是 one 领。
 2. one 关着再交一张：钉在 one、排着，单据页写「等待电脑 · 名称」；two、A 那台领不到。
 3. 从浏览器发起、one 关着：钉在他在线的 two。
-4. 从浏览器发起、他两台都关着：钉在他上次录单的 two、排队等它，同事 A 那台在线也领不到。
+4. 从浏览器发起、他两台都关着：钉在他上次录单的 two、排队等它，同事 A 那台在线也领不到；two 上线领走、走正式回执录成，单据收尾。
+5. 被钉的 two 在 CC 里断开：排着的那张停下（状态词「未完成」，不是「录入中」）、不给同事；重交钉到他自己的 one，录成收尾。
 
 没有页面步骤、不调模型。cleanup：撤写账件、作废单据、删对话、移除三台电脑与账套行、删主档种子。
 """
@@ -54,7 +55,7 @@ def start(*numbers):
     frappe.db.commit()
     rows = [frappe.db.get_value(push.SALES, name, ["ledger_job", "ledger_reason"], as_dict=True) for name in docs]
     JOBS.extend(row.ledger_job for row in rows if row.ledger_job)
-    out = {{"docs": docs, "results": results, "notes": [row.ledger_reason or "" for row in rows], "jobs": [row.ledger_job for row in rows],
+    out = {{"docs": docs, "task": made["task"], "results": results, "notes": [row.ledger_reason or "" for row in rows], "jobs": [row.ledger_job for row in rows],
             "routes": [frappe.db.get_value("Pearnly CC Job", row.ledger_job or "", "route_device") for row in rows]}}
     frappe.set_user("Administrator")
     return out
@@ -131,7 +132,39 @@ finish(browser["jobs"][0], "success")
 online(at["two"], False)
 dark = start(5)
 out["dark"] = {{**dark, "claims": [["office", take(at["office"])]]}}
-finish(dark["jobs"][0], "success")
+def saved(device, job):
+    if not job:
+        return  # 没排上件：下面核对时照实不通过
+    jobs.acknowledge(devices.Context(frappe.local.site, device, {B!r}), {{"log_id": job, "result": "success",
+        "error": None, "agent_id": "flow", "meta": {{"verify": {{"state": "ok"}}}}}})
+    frappe.db.commit()
+def shown(name):
+    from pearnly_erp_portal.express import contracts
+    row = frappe.db.get_value(push.SALES, name, ["ledger_state", "ledger_reason", "ledger_docnum", "ledger_job"], as_dict=True)
+    return {{**row, "word": contracts.ledger_word(row.ledger_state, row.ledger_reason)}}
+online(at["two"], True)
+out["dark"]["claims"].append(["two", take(at["two"])])
+saved(at["two"], dark["jobs"][0])
+out["dark"]["end"] = shown(dark["docs"][0])
+# 5. 被钉的 two 在 CC 里断开
+online(at["two"], False)
+left = start(6)
+devices.leave(devices.Context(frappe.local.site, at["two"], {B!r}))
+frappe.db.commit()
+stopped = shown(left["docs"][0])
+claims = [["office", take(at["office"])]]
+frappe.set_user({B!r})
+again = operator.submit(CO, [next(key for key, (doctype, _c) in operator.KINDS.items() if doctype == push.SALES) + ":" + left["docs"][0]],
+                        {{"id": left["task"], "total": 1, "start_at": 0, "task": left["task"]}}, at["two"], None)
+frappe.db.commit()
+frappe.set_user("Administrator")
+job = shown(left["docs"][0])["ledger_job"]
+JOBS.append(job)
+claims.append(["office", take(at["office"])])
+online(at["one"], True)
+claims.append(["one", take(at["one"])])
+saved(at["one"], job)
+out["left"] = {{**left, "stopped": stopped, "again": again, "job": job, "claims": claims, "end": shown(left["docs"][0])}}
 frappe.cache.delete_value(attention.LAST + {B!r})
 print(json.dumps({{**out, "sessions": SESSIONS}}, default=str))
 """)}
@@ -162,7 +195,13 @@ def verify(lab, manifest, params, camera_code=None):
          "ok": browser["routes"] == [at["two"]] and browser["claims"] == [["office", []], ["two", browser["jobs"]]]},
         {"case": "他两台都关着：钉在他上次录单的那台、写明在等哪台，同事在线也领不到", "saved": params["dark"],
          "ok": params["dark"]["routes"] == [at["two"]] and "flow pinned two" in (params["dark"]["notes"] or [""])[0]
-         and params["dark"]["claims"] == [["office", []]]},
+         and params["dark"]["claims"] == [["office", []], ["two", params["dark"]["jobs"]]]
+         and params["dark"]["end"]["ledger_state"] == "written"},
+        {"case": "被钉的电脑在 CC 里断开：单据写未完成、同事领不到；重交钉他自己的另一台、录成", "saved": params["left"],
+         "ok": params["left"]["routes"] == [at["two"]] and params["left"]["stopped"]["ledger_reason"] == "express.no_writer"
+         and params["left"]["stopped"]["ledger_state"] == "failed" and params["left"]["again"][0].get("computer") == at["one"]
+         and params["left"]["claims"] == [["office", []], ["office", []], ["one", [params["left"]["job"]]]]
+         and params["left"]["end"]["ledger_state"] == "written"},
     ]
 
 
@@ -192,6 +231,6 @@ for sid in {list(params.get('sessions') or [])!r}:
 frappe.db.commit()
 print("{{}}")
 """)
-    docs = [name for key in ("both", "off", "browser", "dark") for name in (params.get(key) or {}).get("docs") or []]
+    docs = [name for key in ("both", "off", "browser", "dark", "left") for name in (params.get(key) or {}).get("docs") or []]
     if docs:
         void_documents(lab, manifest["site"], docs, doctype="ERP Sales Document")

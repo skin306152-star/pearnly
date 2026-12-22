@@ -977,24 +977,37 @@ def reroute(connection, old, new):
     return moved
 
 
-def release_route(device, *, reason='push.no_writer'):
+def release_route(device, *, reason='push.no_writer', connection='', operator_only=False):
     """电脑 ``device`` 退役（「电脑」列表移除、没人认领的旧电脑一把密钥都不剩，且没有同一台的新记录接手）：冻结给它、还在排队的
     定时任务单再也没人写，转人工，原因用现有的 ``push.no_writer``（「没有可写入该账套的电脑」，待处理页显示、能重推），
     不让它永远停在「推送中」（ADR-021 第 51、53 条，10-16 审查）。已准备的确认时自会按同一原因被拒；正在写的照常等回执或
     租约过期转「结果不明」。排队的单不持写者锁（领取时才取），这里不碰锁。
 
+    ``connection``：只管这条连接上的；``operator_only``：只管代录的（:func:`release_operators`）。
+
     调用方在锁电脑行之前调用（加锁顺序：推送记录在电脑行之前）。回转了几张。"""
+    from pearnly_core.express_operator import contracts as operator_contracts
+
     if not device:
         return 0
     moved = 0
-    for name in _routed(device, ('pending',)):
+    for name in _routed(device, ('pending',), connection=connection):
         row = _current(RECORD, name)
         if row.status != 'pending' or row.result_unknown or row.route_device != device:
+            continue
+        if operator_only and not operator_contracts.is_operator(row.payload_json):
             continue
         row.status, row.reason = 'manual', reason
         _save_record(row, now_utc())
         moved += 1
     return moved
+
+
+def release_operators(connection, device):
+    """电脑 ``device`` 在 ``connection`` 上断开了（CC 桌面版「断开连接」，一把有效密钥都不剩；`companion.devices.after_revoke`）：
+    钉给它、还在排队的代录单转人工（同 ERP `cc_desktop.jobs.release_pins`），重来时钉发起人自己的另一台。定时任务的单不动：
+    读文件夹的那台没退役，重新连上照旧由它写。结果不明的不动。调用方同 :func:`release_route`。"""
+    return release_route(device, connection=connection, operator_only=True) if connection else 0
 
 
 def _attempt(row, adapter, token, fence):

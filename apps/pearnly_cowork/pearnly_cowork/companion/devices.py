@@ -186,6 +186,8 @@ def after_revoke(key, actor, *, successor=None):
         _move(key.connection, device, successor)
     if not current_key(key.connection, device):
         pool.forget_device(device, connection=key.connection)
+        for path in frappe.get_hooks('cowork_device_left') or []:  # 钉给它、还在排队的代录单转人工（推送记录在电脑行之前锁）
+            frappe.get_attr(path)(key.connection, device)
     retire_orphan(device, actor)
 
 
