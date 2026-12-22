@@ -303,9 +303,6 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if confirm_duplicate and payload:
         # 小助手的查重闸认这个键：Express 已有同号不同内容 / 上一版还在时，会计确认过就照写（`duplicate_gate`）。
         payload["duplicate_confirmed"] = True
-    if payload:
-        # 单据日期所在的会计期在 Express 里已关账：CC 桌面版不写、回 PERIOD_LOCKED，单据上写明原因（同 ERP `express.prepare`；直写、代录同一个键）
-        payload = {**payload, "respect_period_lock": True}
     # 电脑来领时只核这一份（证据 v2，D5）：服务端事实 + 这份载荷实际用到的主档行，不比日期、电脑、版本
     # 准备时还没读到的主档表（新账套从没读过、电脑离线排队，或旧版不报的表，12-15 a）：这几类不进指纹，电脑上线读回后领单不再判
     # 「目标已变」，改由领单把关逐类核本单用到的码（`native.service.masters_gate`）
