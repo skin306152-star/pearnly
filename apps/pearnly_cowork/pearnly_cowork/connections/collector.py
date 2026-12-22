@@ -177,6 +177,11 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
     if identified:
         # 一份登记刚补上文件号 / 网络路径：别的电脑等着它的待认定行这就能认上
         changed = pool.reconsider(doc, member, now, others=True, protected=protected) or changed
+    if changed:
+        # 名单真变了：开着的 CC 引导卡再取一次（同 ERP `express.companies.announce`），提交后才推
+        from pearnly_core.assistant.guide import run as guide_run
+
+        guide_run.ledgers_changed()
     if plan.account_sets is not None or changed:
         observation, dropped = pool.union_observation(doc.name, observed_at)
         # 并集超过上限时截掉的份数记在目录指针上（各台的名单各自不超过上限，并集可能超过：不让心跳因此失败）

@@ -414,6 +414,21 @@ class PeekTests(unittest.TestCase):
         self.assertIn('post<GuidePeek>("guide_peek", { run_name: run, answers: JSON.stringify(answers), version })', lib)
 
 
+class LedgersChangedTests(unittest.TestCase):
+    """账套名单变了，开着的引导卡自己再取一次（12-22）：不用切走再切回；点过源题的按那时的答重判后再换上。"""
+
+    def test_an_open_card_fetches_itself_again_and_keeps_what_was_picked(self):
+        read = lambda name: (Path(ROOT) / "frontend/assistant/src" / name).read_text(encoding="utf-8")
+        server = (Path(ROOT) / "apps/pearnly_core/pearnly_core/assistant/guide/run.py").read_text(encoding="utf-8")
+        self.assertIn('LEDGERS_EVENT = "pearnly_ledgers_changed"', server)
+        self.assertIn('export const LEDGERS_EVENT = "pearnly_ledgers_changed";', read("lib/guide-run.ts"))
+        run = read("components/tool-uis/guide-run-card.tsx")
+        self.assertIn("const off = onSiteEvent(LEDGERS_EVENT, () => {", run)
+        card = read("components/tool-uis/guide-card.tsx")
+        self.assertIn("if (peek && rejudge) setStale(stale + 1);", card)
+        self.assertIn("setLive(next ?? fresh.current);", card)
+
+
 class EmptyResultTests(unittest.TestCase):
     def test_an_empty_result_is_not_parsed_and_not_reported(self):
         source = (Path(ROOT) / "frontend/assistant/src/components/tool-uis/guide-card.tsx").read_text(encoding="utf-8")

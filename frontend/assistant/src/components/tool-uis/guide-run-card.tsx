@@ -29,7 +29,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, reaskGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocResult, isDocReview, isWaiting, nextPoll, readingWait, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitsOnPerson, waitSignal, wakesOn,
+  followsLedgers, isDocResult, isDocReview, isWaiting, LEDGERS_EVENT, nextPoll, readingWait, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitsOnPerson, waitSignal, wakesOn,
 } from "@/lib/guide-run";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
@@ -380,6 +380,8 @@ export const GuideRunView: FC<{
 
 /** 识别推送来了以后多久取一次卡（几份同时逐页推时合成一次）。 */
 const OCR_WAKE_MS = 1500;
+/** 账套名单变了推来的事件合成一次的间隔 */
+const LEDGERS_WAKE_MS = 2000;
 
 const NO_TICK = () => () => {};
 /** 这段对话收到过几条消息（变了就是来了新的）；没有会话回 0。 */
@@ -464,6 +466,17 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
     });
     return () => { off(); if (timer) window.clearTimeout(timer); };
   }, [reading, load]);
+  // 可写的账套变了：开着的卡马上再取一次（卡是服务端现算的），不用切走再切回。几件事挨着推时合成一次；版本不变，答了没交的留着
+  const follows = followsLedgers(view);
+  useEffect(() => {
+    if (!follows) return;
+    let timer = 0;
+    const off = onSiteEvent(LEDGERS_EVENT, () => {
+      if (timer) return;
+      timer = window.setTimeout(() => { timer = 0; tries.current = 0; setGaveUp(false); load(); }, LEDGERS_WAKE_MS);
+    });
+    return () => { off(); if (timer) window.clearTimeout(timer); };
+  }, [follows, load]);
   // 回到这个窗口（切回来、电脑从睡眠醒来）：还在等的卡再取一次、次数从头算（取的次数用完后人回来看时不停在旧的那一版；
   // 识别中在后台时不排定时器，也靠这一下接上）
   useEffect(() => {
