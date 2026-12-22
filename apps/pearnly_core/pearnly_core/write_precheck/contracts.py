@@ -304,14 +304,44 @@ def entry_answer(options, value) -> Optional[str]:
     return None if found is None else f"{code.strip()}:{found}"
 
 
-def _when(raw) -> Dict[str, str]:
-    """``{kind, subject, value}``（产品交来的：另一项的类与归类键、要它答成的值）→ ``{key, value}``。"""
+def _when(raw) -> Dict[str, Any]:
+    """``{kind, subject, value}``（产品交来的：另一项的类与归类键、要它答成的值）→ ``{key, value}``。
+    等几项的（12-22）``{kind, subjects, value?}`` → ``{keys, value?}``：都答完、其中有一项答成 ``value`` 才成立；没有 ``value`` = 都答完就成立。"""
     if not isinstance(raw, Mapping) or str(raw.get("kind") or "") not in KINDS:
         raise PrecheckError("bad condition")
+    if "subjects" in raw:
+        subjects = raw["subjects"]
+        if not isinstance(subjects, (list, tuple)) or not subjects \
+                or any(not isinstance(one, str) or not one or len(one) > SUBJECT_MAX for one in subjects):
+            raise PrecheckError("bad condition")
+        value = _text(raw.get("value"), VALUE_MAX)
+        return {"keys": [item_key(str(raw["kind"]), one) for one in dict.fromkeys(subjects)], **({"value": value} if value else {})}
     subject, value = raw.get("subject"), _text(raw.get("value"), VALUE_MAX)
     if not isinstance(subject, str) or not subject or len(subject) > SUBJECT_MAX or not value:
         raise PrecheckError("bad condition")
     return {"key": item_key(str(raw["kind"]), subject), "value": value}
+
+
+def when_keys(when: Mapping[str, Any] | None) -> List[str]:
+    """条件等的是哪几项（``{key, value}`` 或 ``{keys, value?}``）；没有条件回空。"""
+    return list(when.get("keys") or ([when["key"]] if when.get("key") else [])) if when else []
+
+
+def when_holds(when: Mapping[str, Any], values: Sequence[str]) -> bool:
+    """等的那几项此刻的值（空串 = 还没定）让条件成立没有：都定了，且有一项是要的那个值（没写要哪个值的，都定了就成立）。"""
+    return all(values) and (not when.get("value") or when["value"] in values)
+
+
+def _either(conditions: Sequence[Mapping[str, Any] | None]) -> Dict[str, Any] | None:
+    """几张票并成一题、各等各的物料题（12-22 用户：费用科目题都等物料题答完）：等的取并集，都答完、有一张用得上就问。有一张不用等的
+    （它现在就要问）整题直接问，回 None——拿其中一张的条件管住别的几张会漏问（12-22 审查）。"""
+    if not all(conditions):
+        return None
+    if all(one == conditions[0] for one in conditions):
+        return dict(conditions[0])
+    values = {str(one.get("value") or "") for one in conditions}
+    value = next(iter(values)) if len(values) == 1 else ""
+    return {"keys": list(dict.fromkeys(key for one in conditions for key in when_keys(one))), **({"value": value} if value else {})}
 
 
 def applies(item: Mapping[str, Any], by_key: Mapping[str, Mapping[str, Any]],
@@ -321,13 +351,14 @@ def applies(item: Mapping[str, Any], by_key: Mapping[str, Mapping[str, Any]],
     when = item.get("when")
     if not when:
         return True
-    other = by_key.get(when["key"])
-    if other is None:
+    waits = [key for key in when_keys(when) if key in by_key]
+    if not waits:
         return True
-    value = next((_text(answer.get("value"), VALUE_MAX) for answer in answers or ()
-                  if isinstance(answer, Mapping) and str(answer.get("key") or "") == when["key"]
-                  and not _text(answer.get("doc_id"), 200) and str(answer.get("value") or "").strip()), other["value"])
-    return value == when["value"]
+    given: Dict[str, str] = {}
+    for answer in answers or ():
+        if isinstance(answer, Mapping) and not _text(answer.get("doc_id"), 200) and str(answer.get("value") or "").strip():
+            given.setdefault(str(answer.get("key") or ""), _text(answer.get("value"), VALUE_MAX))
+    return when_holds(when, [given.get(key) or str(by_key[key].get("value") or "") for key in waits])
 
 
 def state_of(item: Mapping[str, Any]) -> str:
@@ -445,10 +476,10 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         chosen.setdefault("label", "")
         if not chosen["label"]:
             chosen["label"] = next((c["label"] for c in candidates if c["label"]), "")
-        if any(c.get("when") != chosen.get("when") for c in candidates):
-            # 几张票并成一题、各等各的那一题（同一家供应商的整单费用科目，每张等自己那一行的物料；有的不用等）：照常问，不拿其中一张
-            # 的条件管住别的几张——那样会漏问，别的那张被当成可以写（12-22 审查）
-            chosen.pop("when", None)
+        when = _either([c.get("when") for c in candidates])   # 几张票并成一题（同一家供应商的整单费用科目）：各等各的取并集
+        chosen.pop("when", None)
+        if when:
+            chosen["when"] = when
         if any(c.get("drives") for c in candidates):
             chosen["drives"] = True
         if "options" not in chosen:

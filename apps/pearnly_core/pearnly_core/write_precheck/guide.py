@@ -108,20 +108,19 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _after_what_they_need(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """带 ``when`` 的题排在它等的那题后面（卡片按组内状态排，带预选的科目题会排到还没定的物料题前面）；其余顺序不动。"""
+    """带 ``when`` 的题排在它等的那题（等几题的，最后那题）后面（卡片按组内状态排，带预选的科目题会排到还没定的物料题前面）；
+    其余顺序不动。"""
     keys = {question["key"] for question in questions}
-    later: Dict[str, List[Dict[str, Any]]] = {}
-    for question in questions:
-        needs = str((question.get("when") or {}).get("key") or "")
-        if needs in keys and needs != question["key"]:
-            later.setdefault(needs, []).append(question)
-    waiting = {id(question) for rows in later.values() for question in rows}
+    needs = {question["key"]: {key for key in c.when_keys(question.get("when")) if key in keys and key != question["key"]}
+             for question in questions}
     out: List[Dict[str, Any]] = []
-    todo = [question for question in questions if id(question) not in waiting][::-1]
+    done: set = set()
+    todo = [question for question in questions if not needs[question["key"]]][::-1]
     while todo:
         question = todo.pop()
         out.append(question)
-        todo.extend(later.get(question["key"], ())[::-1])
+        done.add(question["key"])
+        todo.extend([other for other in questions if question["key"] in needs[other["key"]] and needs[other["key"]] <= done][::-1])
     return out if len(out) == len(questions) else questions   # 互相等的（产品写错）照原样
 
 

@@ -55,6 +55,7 @@ class Tiers(unittest.TestCase):
         kinds = [q["kind"] for q in built["questions"]]
         self.assertLess(kinds.index("item"), kinds.index("account"))
         self.assertEqual(sorted(kinds), ["account", "item", "payment"])
+        self.assertLess(kinds.index("item"), kinds.index("account"))
         self.assertEqual(built["questions"][kinds.index("account")]["when"], {"key": c.item_key("item", item["subject"]), "value": "__expense__"})
 
     def test_whether_question_is_never_preselected(self):

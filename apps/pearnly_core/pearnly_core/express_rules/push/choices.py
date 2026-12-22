@@ -499,11 +499,25 @@ def _expense_only(needed, subject) -> Dict[str, Any]:
     return {"when": {"kind": "item", "subject": subject, "value": EXPENSE}} if waiting else {}
 
 
+def _after_items(needed, expense_lines) -> Dict[str, Any]:
+    """整单一题的费用科目（说不清对哪一行）等这张票所有还没定的物料题答完（用户 12-22：费用科目题都等物料题答完）：其中有一行答了
+    「记费用」才问；已经有一行定为费用 / 服务的（``expense_lines``），答完就问。没有在问的物料题回空（直接问）。
+    只等一题时条件同 :func:`_expense_only`；等几题的写成 ``subjects``，没有 ``value`` = 答了什么都问。"""
+    asking = [item for item in needed if item.get("kind") == "item"]
+    subjects = list(dict.fromkeys(str(item["subject"]) for item in asking))
+    if not subjects or not (expense_lines or any(item.get("expense") for item in asking)):
+        return {}
+    if len(subjects) == 1 and not expense_lines:
+        return {"when": {"kind": "item", "subject": subjects[0], "value": EXPENSE}}
+    return {"when": {"kind": "item", "subjects": subjects, **({} if expense_lines else {"value": EXPENSE})}}
+
+
 def conditional(item, needed) -> bool:
-    """这一题此刻还不该问：挂着 ``when``、依赖的那题就在同一批 ``needed`` 里（还没答）。把要选的项直接列成文字的入口用它略过。"""
+    """这一题此刻还不该问：挂着 ``when``、依赖的题有在同一批 ``needed`` 里的（还没答）。把要选的项直接列成文字的入口用它略过。"""
     when = item.get("when") if isinstance(item, Mapping) else None
-    return bool(when) and any(other.get("kind") == when["kind"] and other.get("subject") == when["subject"]
-                              for other in needed or () if isinstance(other, Mapping))
+    waits = (when.get("subjects") or [when.get("subject")]) if when else ()
+    return any(other.get("kind") == when["kind"] and other.get("subject") in waits
+               for other in needed or () if isinstance(other, Mapping)) if when else False
 
 
 def _payment_question(subject, label, fields, guided) -> Dict[str, Any]:
@@ -551,7 +565,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     `config`：推送准备用的账套配置（含小助手上报的 `reported_customers / reported_suppliers / reported_products /
     reported_accounts / reported_departments`）；`remembered`：`{kind: {subject: value}}`，这份账套里记过的；
     `account_resolved`：费用科目已由科目映射（分类 → 科目）定下，不用再问。
-    `needed` 每条：`{kind, subject, label, options?, current?, when?}`，页面据此弹一次框（``when``：另一题答成这个值才问，:func:`_expense_only`）。
+    `needed` 每条：`{kind, subject, label, options?, current?, when?}`，页面据此弹一次框（``when``：别的题答完 / 答成这个值才问，:func:`_expense_only`、:func:`_after_items`）。
     `fixed`：`{kind: value}`，自动录入规则给这条规则定的值（付款 / 抵进项 / 费用科目或销项收入科目 / 存货 / 部门），只对这张票生效、
     优先于账套里记过的，不写进账套记忆（用户 2026-10-08：规则的默认值只管自己的票）。对方档不在此列。
     `receipts`：POS 日汇总票里非现金的付款方式 `[(subject, label)]`（`contracts.pos`）；每一种要一个收款科目，
@@ -797,10 +811,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["account"] = next(iter(by_line.values()))
             applied["account_from"] = "remembered"
         else:
-            # 整单一题：只有一行的票，那一行还等着选物料时同样挂条件；几行的说不清靠哪一行，照旧直接问
-            only = item_subject(direction, tax, name, str(rows_all[0].get("name") or "").strip()[:50]) if len(rows_all) == 1 else ""
+            # 整单一题：等这张票的物料题都答完再问（:func:`_after_items`）
             needed.append({"kind": "account", "subject": party_key, "label": name, "current": value or "",
-                           **_expense_only(needed, only)})
+                           **_after_items(needed, expense_lines)})
 
     # ── 销项的收入科目：只有定时任务设了默认收入科目才定（用户 2026-10-20），不用账套记忆、不问；没设照连接的默认收入科目。
     # 与进项同一口径：科目映射（分类 → 科目）已定的照映射，科目须在这份账套的科目表里

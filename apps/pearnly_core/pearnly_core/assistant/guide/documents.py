@@ -982,11 +982,13 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
 
 
 def _not_reached(question: Mapping[str, Any], rows: List[Mapping[str, Any]]) -> bool:
-    """这一题挂着条件（``when``），它等的那题答成了别的值：卡上没出过，不算问过（12-22：物料题选了已有的非库存物料，重判后仍要定
+    """这一题挂着条件（``when``），它等的题没答完、或答成了别的值：卡上没出过，不算问过（12-22：物料题选了已有的非库存物料，重判后仍要定
     费用科目，下一轮照问；记成问过就再也不出，票被留下）。"""
     when = question.get("when") or {}
-    values = {str(row.get("value") or "") for row in rows if when and str(row.get("key") or "") == when.get("key")}
-    return bool(values) and when.get("value") not in values
+    waits = card_contracts.when_keys(when)
+    given = {str(row.get("key") or ""): str(row.get("value") or "") for row in rows}
+    values = [given.get(key, "") for key in waits]
+    return any(values) and not card_contracts.when_holds(when, values)
 
 
 def _answer_rows(answers) -> List[Dict[str, str]]:

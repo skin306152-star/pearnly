@@ -471,6 +471,10 @@ class Walk(Base):
         self.assertTrue(reached(("it", "__expense__")))
         self.assertTrue(reached())                      # 物料题没答：照旧（票本来就留下）
         self.assertFalse(documents._not_reached({"key": "x"}, [{"key": "it", "value": "P-1"}]))
+        account = {"key": "acc", "when": {"keys": ["it", "it2"], "value": "__expense__"}}   # 整单一题等全部物料题
+        self.assertFalse(reached(("it", "__expense__")))
+        self.assertFalse(reached(("it", "P-1"), ("it2", "P-2")))
+        self.assertTrue(reached(("it", "P-1"), ("it2", "__expense__")))
         source = inspect.getsource(documents.answer)
         self.assertIn("if not _not_reached(q, rows)", source)
 
