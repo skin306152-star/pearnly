@@ -86,9 +86,12 @@ def ask_running_to_show(wait_ms: int = HANDOVER_MS, gone: Callable[[], bool] = l
             # Windows 的本地管道没有缓冲：对面读走了这边的写才算完成，所以给足剩下的时间（托盘界面线程可能正忙）。没写完管道就断了：
             # 对面刚读完就断开、或正在退出，分不清 —— 再连一次（多交一次「显示窗口」无妨），退出了的由 gone 认出
             sock.write(SHOW + b"\n")
-            if sock.waitForBytesWritten(max(1, int((deadline - time.monotonic()) * 1000))):
-                sock.disconnectFromServer()
-                return True
+            while time.monotonic() < deadline and sock.state() == QLocalSocket.LocalSocketState.ConnectedState:
+                if sock.waitForBytesWritten(1000):
+                    sock.disconnectFromServer()
+                    return True
+                if gone():   # 对面没读就没了时 Windows 不会叫醒上面那句等待（12-22 实测），所以每秒看一次它还在不在
+                    return None
         sock.abort()
         if gone():
             return None

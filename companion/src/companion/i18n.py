@@ -367,12 +367,24 @@ _M = {
         "Entered 1 invoice ({inv}).",
         "請求書を 1 件入力しました（{inv}）。",
     ),
-    "log_record_fail": (
-        "发票录入失败：{err}",
-        "บันทึกใบกำกับภาษีไม่สำเร็จ: {err}",
-        "Invoice entry failed: {err}",
-        "請求書を入力できませんでした：{err}",
+    # 没写进 Express：哪种单 + 原因（原因取两产品同一句，write_reasons.py）；没有对应说法的码不写原因，原文在 companion.log
+    "log_doc_failed": (
+        "{doc}未录入 Express：{reason}",
+        "ไม่ได้บันทึก{doc}เข้า Express: {reason}",
+        "{doc} not entered in Express: {reason}",
+        "{doc}を Express に入力できませんでした：{reason}",
     ),
+    "log_doc_failed_plain": (
+        "{doc}未录入 Express。",
+        "ไม่ได้บันทึก{doc}เข้า Express",
+        "{doc} not entered in Express.",
+        "{doc}を Express に入力できませんでした。",
+    ),
+    "doc_purchase": ("采购发票", "ใบแจ้งหนี้ซื้อ", "Purchase Invoice", "仕入請求書"),
+    "doc_sales": ("销售发票", "ใบกำกับภาษีขาย", "Sales Invoice", "売上請求書"),
+    "doc_pos": ("收银日汇总", "ยอดขายรายวันจาก POS", "POS Daily Sales", "POS 日次売上"),
+    "doc_stock": ("库存单", "เอกสารสต็อก", "Stock Entry", "在庫伝票"),
+    "doc_receipt": ("收款单", "ใบเสร็จรับเงิน", "Receipt", "領収書"),
     # 连上 Pearnly（池里的电脑不属于某一份账套，不再写账套名；第 7 批 C11，10-18）
     "log_paired": ("已连接 Pearnly。", "เชื่อมต่อ Pearnly แล้ว", "Connected to Pearnly.", "Pearnly に接続しました。"),
     "log_quit": ("CC 已退出。", "CC ปิดการทำงานแล้ว", "CC quit.", "CC を終了しました。"),
