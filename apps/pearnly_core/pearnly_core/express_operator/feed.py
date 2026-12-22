@@ -33,6 +33,7 @@ CONCLUDED = ("saved", "not_done", "cancelled", "skipped")
 GROUPS = ("purchase", "sales", "expense", "payment", "skip")
 RECEIPT_STATES = ("queued", "running", "attention")  # 回执可能还改得动的任务
 RECEIPT_JOB = "pearnly_core.express_operator.feed.refresh"
+HANDED_KEPT = 3
 PUSH_WINDOW = timedelta(minutes=2)  # 取不到保存前的样子时，推这么久以内的事件（页面按编号去重）
 REPORT_URL = "/api/method/pearnly_core.express_operator.feed.report?name="
 
@@ -207,23 +208,63 @@ def _round_id(p: str, done) -> str:
     return f"{p}round_{_ms(done)}"
 
 
-def _round(out, p: str, base: dict, asked: list, anchor, requeued=()) -> str:
+def _both_id(card: str, done) -> str:
+    """补问卡上还带着已停止的单（:func:`_stopped`）时的编号：停下的那批变了就换一个。"""
+    return f"{card}_s{_ms(done)}"
+
+
+def _handed_since(requeued, moment) -> list:
+    """``moment`` 之后又交回过的单（人点过【重试】【继续】或答过题）。"""
+    return [item for item in requeued if item["queued"] > moment]
+
+
+def _stopped(base: dict, stopped: list) -> dict:
+    """因整批停 / 停止没录成的单（【继续】管的那几张）：单独一张继续卡、或补问卡的后一段（12-23：同一时刻最多一张待答卡），内容同一份。"""
+    stopper = next((item for item in sorted(stopped, key=lambda i: i["done"])
+                    if reason_code(item["raw"]) in contracts.BATCH_STOPPERS), stopped[0])
+    views = [_doc_view(item) for item in stopped]
+    return {**base, **_doc_view(stopper), "reason": reason_code(stopper["raw"]), "detail": reason_detail(stopper["raw"]),
+            "doc_ids": [view["doc_id"] for view in views]}
+
+
+def _round(out, p: str, base: dict, asked: list, anchor, requeued=(), stopped=(), resume="") -> list:
     """这一轮停下等人的单（按停下先后）并成一张 ``operator_choose``：输入带 ``docs``（每张单号 · 对方 · 原因），页面一次预检、
     同一题（同对象、同一个 Express 框）只问一次、结果不明的每张一页、其余随提交一起交回。页面按编号去重、先到的为准，
     所以同一轮后到的单并进来时换新编号，这一轮之前出过的编号各补一条「已并入」把旧卡收掉（页面不画）。
     排在开始那一行之后（``anchor``），不排到它上面。这一轮里已有单交回、剩下的还在等（结果不明的还没核对）：编号带上交回的时刻，
     不与交回前出过、已收掉的编号重名。回这一轮用过的编号（最后一个是这张卡）。"""
     asked = sorted(asked, key=lambda item: item["done"])
-    later = [item["queued"] for item in requeued if item["done"] >= asked[0]["done"]]
+    # 停下之后又交回过的（点了【继续】，或先答了一部分）同样换编号：并着已停止的单出过的那张已收掉
+    later = [item["queued"] for item in requeued if item["done"] >= asked[0]["done"] or item["queued"] > asked[-1]["done"]]
     tail = f"_{_ms(max(later))}" if later else ""
     ids = list(dict.fromkeys(_round_id(p, item["done"]) + tail for item in asked))
-    card, last = ids[-1], asked[-1]["done"]
+    card, last = ids[-1], max([asked[-1]["done"], *later])  # 换了编号的排在它顶替的那张后面（页面按先后让位，`laterRound`）
+    more = {}
+    if stopped:
+        # 同一时刻还有已停止的单：并进这一张、放在后一段，【继续】只管那几张（主会话 12-23）；单独出过的两张收掉
+        when = max(item["done"] for item in stopped)
+        more = {"stopped": {**_stopped(base, stopped), "docs": [_doc_view(item) for item in stopped]}}
+        ids += [resume, _both_id(card, when)]
+        card, last = ids[-1], max(last, when)
+    elif later and _round_id(p, asked[-1]["done"]) not in ids:
+        ids.insert(0, _round_id(p, asked[-1]["done"]))
     for earlier in ids[:-1]:
         out.answer(earlier, {"merged": True}, max(last, anchor), bump=1)
     first = asked[0]["view"]
-    out.tool(card, CHOOSE, {**base, **first, "docs": [item["view"] for item in asked]}, max(last, anchor), custom=True, bump=2)
+    out.tool(card, CHOOSE, {**base, **first, "docs": [item["view"] for item in asked], **more}, max(last, anchor), custom=True, bump=2)
     out.run(card, "awaiting_approval", max(last, anchor), bump=2)
     return ids
+
+
+def _moved_on(when, requeued, left):
+    """已停止的那批停下（``when``）之后，别的单又交回、或核对出结论的最晚时刻；没有回 ``None``。"""
+    return max([*(item["queued"] for item in _handed_since(requeued, when)), *(item["done"] for item in left if item["done"] > when)],
+               default=None)
+
+
+def _resume_id(p: str, when, moved) -> str:
+    """继续卡的编号：按最后停下那张的时刻；停下之后别的单又有变化（:func:`_moved_on`；并着的那张可能已收掉）就带上那个时刻，换一张。"""
+    return f"{p}resume_{_ms(when)}" + (f"_{_ms(moved)}" if moved else "")
 
 
 def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]:
@@ -351,31 +392,48 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                                       "result_unknown": unknown}))
 
     # E11 写入中要人处理的单：同一轮并成一张卡（用户 12-16：问题一起冒出来、同一个框问几遍；12-17 定「同一轮并卡、答完自动接着录」）
-    live = _round(out, p, base, asked, anchor, requeued) if asked else []
+    # 能「继续」的：任务停下了；或停下之后人只交回了别的几张、它们还在录（剩下的照样能继续，`tasks.resume` 同一判据）
+    if stopped and not (status in ("attention", "stopped") or (
+            status in ("queued", "running") and _handed_since(requeued, max(item["done"] for item in stopped)))):
+        stopped = []
+    halted = max((item["done"] for item in stopped), default=None)
+    moved = _moved_on(halted, requeued, left) if stopped else None
+    resume = _resume_id(p, halted, moved) if stopped else ""
+    live = _round(out, p, base, asked, anchor, requeued, stopped, resume) if asked else []
     awaiting += live[-1:]
     # 交回了（或核对完）的单：它在过的那张补问卡收口。编号按它停下的时刻（:func:`_round_id`，含这一轮有单交回后带上的时刻）；
     # 此刻这一轮还在用的编号不收（同一次保存里几张单停下的时刻相同）
-    tails = [""] + sorted({f"_{_ms(item['queued'])}" for item in requeued})
+    tails, closed = [""] + sorted({f"_{_ms(item['queued'])}" for item in requeued}), set()
+    # 并着已停止的单出过的那张：其中一段交回了，整张收掉（剩下的那一段换新编号再出）。一起交回的几张按最后停下的那张算
+    handed = {item["queued"]: max(other["done"] for other in requeued if other["queued"] == item["queued"]) for item in requeued}
+    # 只看最近几次交回（一张张重试几十次时不出成堆的收口）；更早的那几张当时已经收过，页面也按先后让位
+    recent = sorted(handed)[-HANDED_KEPT:]
+    handed, late = {at: handed[at] for at in recent}, ["", *(f"_{_ms(at)}" for at in recent)]
+    rounds = {*handed.values(), *(max(item["done"] for item in group) for group in (asked,) if group)}
+    halts = {*handed.values(), *(max(item["done"] for item in group) for group in (stopped,) if group)}
+    for closing in sorted({_both_id(_round_id(p, done) + tail, halt) for done in rounds for tail in late for halt in halts}
+                          if handed else ()):
+        if closing not in live:
+            out.answer(closing, {"answered": True}, max(handed), bump=2)
     for item in [*requeued, *left]:
         for tail in tails:
             closing = _round_id(p, item["done"]) + tail
-            if closing not in live:
+            if closing not in live and closing not in closed:
+                closed.add(closing)
                 out.answer(closing, {"answered": True}, item["queued"] if item in requeued else item["done"], bump=2)
 
-    # E12 整批停 → 继续
+    # E12 整批停 → 继续（同时还有等人处理的单时在上面那张里）
     if requeued:
+        # 一起交回的几张按最后停下的那张算（:func:`_resume_id`）；停下之后交回过别的单、换过编号的那张也收
         key = max(item["done"] for item in requeued)
-        out.answer(f"{p}resume_{_ms(key)}", {"resumed": True}, max(item["queued"] for item in requeued), bump=3)
-    if stopped and status in ("attention", "stopped"):
-        when = max(item["done"] for item in stopped)
-        stopper = next((item for item in sorted(stopped, key=lambda i: i["done"])
-                        if reason_code(item["raw"]) in contracts.BATCH_STOPPERS), stopped[0])
-        card = f"{p}resume_{_ms(when)}"
-        out.tool(card, RESUME, {**base, **_doc_view(stopper), "reason": reason_code(stopper["raw"]),
-                                "detail": reason_detail(stopper["raw"]),
-                                "doc_ids": [_doc_view(item)["doc_id"] for item in stopped]}, when, custom=True, bump=2)
-        out.run(card, "awaiting_approval", when, bump=2)
-        awaiting.append(card)
+        for closing in dict.fromkeys(f"{p}resume_{_ms(done)}{tail}" for done in [*sorted(handed.values()), key] for tail in late):
+            if closing not in (*live, resume):
+                out.answer(closing, {"resumed": True}, max(handed), bump=3)
+    if resume and not asked:
+        shown = max(halted, moved or halted)
+        out.tool(resume, RESUME, _stopped(base, stopped), shown, custom=True, bump=2)
+        out.run(resume, "awaiting_approval", shown, bump=2)
+        awaiting.append(resume)
 
     # E7 / E14 / E17 整个会话的状态
     last = max(last_time(task), anchor)  # 排在开始前卡片之后：它的时刻取过用户这次的话

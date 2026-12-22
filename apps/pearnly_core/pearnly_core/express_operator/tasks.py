@@ -734,14 +734,17 @@ def wake_waiting(*_args, **_kwargs) -> None:
 
 def resume(name) -> dict:
     """整批停下以后的「继续」（登录类先在 CC 授权）：先以站点为准收尾一次，再把这个任务里因整批停而没录成的单（卡住的那张 + 因停止
-    被跳过的）按原批次号交回原来那台电脑；别的未完成的单不动。只给本人、任务在「需要你处理 / 已停止」。"""
+    被跳过的）按原批次号交回原来那台电脑；别的未完成的单不动。只给本人、任务在「需要你处理 / 已停止」，或停下之后只交回了别的几张、
+    它们还在录（12-23：同一张卡上先点了【重试】，剩下的照样能继续；同 `feed` 出卡的判据）。"""
     doc = _own(name, for_update=True)
     _require_company(doc.company)
     if expired(doc):
         return _expired_view(doc)
     _conclude(doc)
     rows = [row for row in doc.get("documents") or [] if row.state == "not_done" and _batch_stopped(row.reason)]
-    if doc.status not in ("attention", "stopped") or not rows:
+    halted = max((str(row.done_at or "") for row in rows), default="")
+    handed = halted and any(row.state in OPEN_STATES and str(row.queued_at or "") > halted for row in doc.get("documents") or [])
+    if not rows or not (doc.status in ("attention", "stopped") or (doc.status in ("queued", "running") and handed)):
         frappe.throw(_("Invalid request"))
     _resubmit(doc, rows)
     _save(doc)

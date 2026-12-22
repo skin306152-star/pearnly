@@ -162,6 +162,8 @@ export const AskCard: FC<{
   slot?: string;
   /** 选项下面、按钮上面的附加区（引导卡的「已定 n 项」）。 */
   extra?: ReactNode;
+  /** 按钮行最左边的次按钮：不交这几题、管别的事（补问卡上已停止的单的【继续】）。 */
+  aside?: readonly { slot: string; label: string; onClick: () => void }[];
   /** 一开始停在第几题（展示页截图用）。 */
   startAt?: number;
   /** 推荐项默认选中。一律不预选（主会话 11-19，用户定「钱和对象的题不预选」，同引导卡）：推荐项只排第一、标「推荐」，点了才算。 */
@@ -172,7 +174,7 @@ export const AskCard: FC<{
   onAnswer?: (states: readonly AskState[], at: number) => void;
   /** 答了还没交的存本机用的号（哪张卡、第几版）：切走对话、刷新后回来接着答；不给就不存。 */
   keep?: { card: string; version: number };
-}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, startAt = 0, preselect = false, typed, onAnswer, keep }) => {
+}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, aside = [], startAt = 0, preselect = false, typed, onAnswer, keep }) => {
   // pos：此刻要问的题里的第几题（带 show_if 的题随前面的回答收起，不占位置）
   const [pos, setPos] = useState(startAt);
   // 上次离开时答了没交的：按题的键接回，选项已经没有了的那题空着
@@ -370,6 +372,15 @@ export const AskCard: FC<{
             </div>
           )}
           <QuestionnaireActions>
+            {aside.length > 0 && (
+              <div className="cc-card-actions col-start-1 justify-self-start">
+                {aside.map((button) => (
+                  <Button key={button.slot} type="button" variant="secondary" size="xs" data-slot={button.slot} disabled={busy} onClick={button.onClick}>
+                    {button.label}
+                  </Button>
+                ))}
+              </div>
+            )}
             {!q.required && (
               <Button type="button" variant="secondary" size="xs" className="col-start-2" data-slot="cc-askq-skip" disabled={busy} onClick={skip}>
                 {ask.skip}
