@@ -1666,6 +1666,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.sales-item-answer"
+title = "ERP 销售票答物料题：非库存品 / 库存品各一遍，网页、CC 引导卡、LINE 选了哪件写账就是哪件；只记账的行不列库存品（12-23 夜间真机：回「请求无效」、另建一件）"
+module = "scripts/flows/erp_express_sales_item_answer.py"
+start = "/desk/pearnly-sales"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/line_ask.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+]
+
+[[flow]]
 id = "erp.express.walkin-choice"
 title = "散客按名称认到带税号的客户档：提交前答过的物料题，提交后推送照用、排出写账件（12-02 真机 SI2569-000014 停在要人选）"
 module = "scripts/flows/erp_express_walkin_choice.py"
