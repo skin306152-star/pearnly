@@ -8,8 +8,8 @@
    「连接|键」）读时都认回这一本，会话里存着旧编号的照样是「已选」。
 2. 代录：A 的电脑关着、B 的在线，票上原来指着 B 那条连接；A 开代录对话（默认就是这一本）交单 → 钉在 A 自己那台、写进第二条连接，
    B 那台领不到；A 的上线就领到、录成。
-3. 页面直写：新建页选这家，账套胶囊只有一本、已默认选好；建计划、点「写入」、按计划开始、推送 → 交在 A 自己在线那台的连接上，
-   那台领到、B 那台领不到。
+3. 页面直写：新建页选这家，账套胶囊只有一本、已默认选好；建计划、点「写入」、按计划开始、推送；两台都在线、B 那条
+   连接排在前面 → 交在 A 自己那台的连接上，那台领到、B 那台领不到。
 不连 Express、不调模型（假智能体 `lab_agents.py` 照 [lab-tool] 调工具）。cleanup 删会话与造的数据。
 """
 from __future__ import annotations
@@ -42,11 +42,11 @@ def drop():
     frappe.db.commit()
 '''
 TAKE = '''
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pearnly_cowork.companion import credentials, receipt_auth, transport
 def seen(machine, online):
     frappe.db.set_value(credentials.DOCTYPE, machine.credential_id, "last_seen_at",
-                        frappe.utils.now_datetime() - timedelta(hours=0 if online else 1), update_modified=False)
+                        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=0 if online else 1), update_modified=False)
     frappe.db.commit()
 def take(token, finish=True):
     """按正式领单入口领一次，领到就照写完回执；回领到的单据。"""
@@ -126,7 +126,8 @@ operator["mine"] = take(my_token)
 operator["end"] = frappe.db.get_value("Cowork Push Record", record or "", "status")
 direct = remembered("FLOW-ONE-{tag}-2")
 frappe.db.set_value("Cowork ERP Connection", first["name"], "modified", frappe.utils.now_datetime(), update_modified=False)  # 同事那条排在前面
-seen(theirs["machine"], False)
+seen(theirs["machine"], True)
+seen(mine["machine"], True)
 print(json.dumps({{"company": company["id"], "offered": offered, "places": places, "mapped": mapped, "olds": olds,
     "books": [[item["identity"], sorted(item["places"])] for item in books], "first": first["name"], "second": second["name"],
     "devices": {{"theirs": theirs["device"], "mine": mine["device"]}}, "tokens": [their_token, my_token], "operator": operator, "direct": direct}},
@@ -204,7 +205,7 @@ print(json.dumps(out, default=str))
         {"case": "代录：本人的关着、同事的在线，钉在本人那台、写进他那条连接；同事领不到，本人上线领到录成", "seen": op,
          "ok": op["record"] == {**own, "route_device": params["devices"]["mine"]} and op["theirs"] == [] and op["mine"] == [op["doc"]]
          and op["end"] == "success"},
-        {"case": "直写：交在本人在线那台的连接上，只有一条推送记录，同事领不到、本人领到录成", "seen": got,
+        {"case": "直写：两台都在线、同事那条连接排在前面，交在本人那台的连接上，只有一条推送记录，同事领不到、本人领到录成", "seen": got,
          "ok": {k: got.get(k) for k in own} == own and got.get("records") == 1 and got.get("theirs") == [] and got.get("mine") == [params["direct"]]
          and got.get("end") == "success"},
     ]

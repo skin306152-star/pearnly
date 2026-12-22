@@ -14,7 +14,7 @@ from pearnly_cowork.companies import identity, provider
 from pearnly_cowork.connections import model, state
 
 GUIDE = "Pearnly Assistant Guide Run"
-OPEN = ("asking", "reviewing")  # 同 `pearnly_core.assistant.guide.run.OPEN`；已结束的引导不再按答案做事
+OPEN = ("asking", "reviewing")  # 同引导运行里的 OPEN；已结束的引导不再按答案做事
 FIELDS = (("Pearnly Assistant Session", "project_ledger"), ("Pearnly Assistant Write Plan", "ledger"), (GUIDE, "ledger"))
 ANSWERS = ("answers", "reopened")
 
