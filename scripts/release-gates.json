@@ -216,6 +216,14 @@
           "production-config"
         ]
       },
+      "read_live": {
+        "role": "helper",
+        "note": "读生产正在跑的镜像与提交，只打印；读不到或三个产品不一致只提醒，不拦"
+      },
+      "coverage_note": {
+        "role": "helper",
+        "note": "存量提醒：改到还没有流程兜底的模块，只打印，不拦"
+      },
       "batch_note": {
         "role": "helper",
         "note": "只打印本批真机单，不拦"
