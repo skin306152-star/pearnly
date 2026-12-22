@@ -91,7 +91,7 @@ if(!dialog) return {{via, error:'no choice dialog'}};
 window.__choice=dialog;
 """ + FIELD + """
 const f=field();
-return {via, title: dialog.title||'', type: f&&f.df.fieldtype, offered: f&&(f.df.options||[]).length, value: f&&f.get_value()};"""
+return {via, title: dialog.title||'', say: f?'':dialog.$body.text().trim().slice(0,300), type: f&&f.df.fieldtype, offered: f&&(f.df.options||[]).length, value: f&&f.get_value()};"""
 
 
 def steps(params, camera_code=None):
@@ -102,7 +102,7 @@ def steps(params, camera_code=None):
         {"name": "供应商题", "shot": True, "file": "0-party", "js": lib + "window.__want='供应商'; const open=await typeIn(''); const list=await typeIn('V037'); "
          "const tax=await typeIn('00038'); await typeIn('V037'); const got=await pick('V037'); return {open: open.length, last: open.at(-1), list, tax, ...got};"},
         {"name": "仓库题", "shot": True, "file": "0-warehouse", "js": lib + "window.__want='仓库'; const open=await typeIn(''); const list=await typeIn('W115'); const got=await pick('W115'); "
-         "window.__want=''; window.__choice.hide(); await pause(500); return {open: open.length, list, ...got};"},
+         "window.__want=''; window.__choice.hide(); for(let k=0;k<40&&!(cur_dialog&&cur_dialog!==window.__choice&&cur_dialog.display);k++) await pause(250); if(cur_dialog&&cur_dialog.display) cur_dialog.hide(); await pause(500); return {open: open.length, list, ...got};"},
         {"name": "点提交", "js": _open_and_submit(record)},
         {"name": "点开下拉", "shot": True, "file": "1-open", "js": lib + "const list=await typeIn(''); return {first:list[0], last:list.at(-1), n:list.length};"},
         {"name": "按编码搜", "shot": True, "file": "2-code", "js": lib + f"const list=await typeIn({code}); return {{list:list.slice(0,5), last:list.at(-1)}};"},
