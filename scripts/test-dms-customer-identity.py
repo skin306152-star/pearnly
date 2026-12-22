@@ -643,15 +643,17 @@ class IdentityTests(unittest.TestCase):
             self.name_refused(lambda: client.save_customer(fields=FIELDS, mode="create"), transport, [])
 
     def test_name_holders_are_capped_at_the_candidate_card_size(self):
-        ids = [f"old{n}" for n in range(6)]
+        ids = [f"old{n:02}" for n in range(15)]
         client, transport = self.client({cid: self.legacy() for cid in ids}, [[], [], [], [], ids])
         transport.create_collision = True
         transport.collision_body = 'err::"ชื่อ นามสกุลลูกค้า" ซ้ำ'
         with self.assertRaises(DmsClientError) as caught:
             client.save_customer(fields=FIELDS, mode="create")
         holders = caught.exception.response_body["name_taken"]["candidates"]
-        self.assertEqual([h["customer_id"] for h in holders], ids[:4])
-        self.assertEqual(sum(p == "cus/form.php" and d.get("status") == "e" for p, d in transport.calls), 4)
+        # 卡上列 12 位（逐位直读现值），其余只留编号、不读，卡上写「另有 N 项」（限制整改 M37，原来只有 4 位）
+        self.assertEqual([h["customer_id"] for h in holders], ids)
+        self.assertEqual([len(h) > 1 for h in holders], [True] * 12 + [False] * 3)
+        self.assertEqual(sum(p == "cus/form.php" and d.get("status") == "e" for p, d in transport.calls), 12)
 
     def test_name_refusal_on_overwrite_stays_a_plain_rejection(self):
         client, transport = self.client({"old": record()})

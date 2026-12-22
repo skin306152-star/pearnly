@@ -2710,6 +2710,23 @@ class CurrentBookGroupTests(unittest.TestCase):
         judged = {item[0] for item in self.assessed}
         self.assertEqual(judged, {"b", "c", "again", *(f"m{n:03}" for n in range(120))} - {job["names"][0]})
 
+    def test_a_document_pushed_while_it_was_judged_is_left_alone(self):
+        module, calls = self._module({}, rules=self.rules, tasks={"a", "b"})
+        table = frappe.db.tables["Cowork OCR History"]
+        service = sys.modules["pearnly_cowork.push.application.service"]
+        plain = service.assess
+
+        def pushed_meanwhile(name, *args, **kw):
+            if name == "b":
+                table["b"].last_push_status = "success"
+            return plain(name, *args, **kw)
+
+        with mock.patch.object(service, "assess", pushed_meanwhile):
+            fresh_request()
+            out = module.choose_account_set("a", "S:\\69EXP\\ABC2")
+        self.assertEqual(out["settled"], 2)  # c、again
+        self.assertFalse([call for call in calls if call[0] in ("judged", "stop") and call[1] == "b"])
+
     def test_the_background_stops_once_another_account_set_is_chosen(self):
         module, _calls = self._module({}, rules=self.rules, tasks={"a", "b"})
         queued = []
