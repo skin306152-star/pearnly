@@ -24,11 +24,13 @@
   （`prepare.book_group_needed`，按账套记住）。写完 `push.link_products` 把电脑用的码挂回 ERP 商品，之后不再问。没读到存货表时
   不问：出入库照旧交品名，盘点停在 ``item_unmapped``。
 """
+from collections import Counter
+
 import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
-from pearnly_core.express_rules.push import new_item_negallow
-from pearnly_core.express_rules.push.choices import NEW, norm_name
+from pearnly_core.express_rules.push import book_questions, new_item_negallow
+from pearnly_core.express_rules.push.choices import NEW, UNIT, norm_name
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
 
@@ -274,9 +276,29 @@ def _item_choices(body, data, company):
         return None
     products = [row for row in facts.reported(data).get("reported_products") or []
                 if str(row.get("kind") or "stock") == "stock"]
-    names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}
+    named = [(norm_name(row.get("name")), str(row.get("code") or "").strip()) for row in products if norm_name(row.get("name"))]
+    names = dict(named)
+    single = {norm for norm, count in Counter(norm for norm, _code in named).items() if count == 1}
+    by_name = {book_questions.norm(row.get("name")) for row in products}   # 电脑照名找只去空白、大小写（同 `choices.resolve`，12-22）
     codes = {str(row.get("code") or "").strip() for row in products} - {""}
     needed, asked = [], set()
+    table = facts.reported(data).get("reported_units") or []
+    units = choices.chosen_many(company, UNIT, [item_subject(line.get("product")) for line in body["lines"] if line.get("product")])
+
+    def unit_of(line, subject, new) -> None:
+        """随单新建的物料：单位在这份账套的单位表里没有就让人选一次（同采购 / 销售，12-22）；选过的单位码放进行上 ``unit``（电脑按码认）。"""
+        if not table or book_questions.resolve_unit({"units": table}, line.get("unit")):
+            return
+        value = units.get(subject) or ""
+        if new and value in {str(row.get("code") or "") for row in table}:
+            line["unit"] = value
+        elif (UNIT, subject) not in asked:
+            asked.add((UNIT, subject))
+            needed.append({"kind": UNIT, "subject": subject, "label": str(line.get("name") or "")[:140], "current": "",
+                           "options": [{"code": row["code"], "name": row.get("name") or row.get("short") or ""}
+                                       for row in table if row.get("code")],
+                           **({} if new else {"when": {"kind": ITEM, "subject": subject, "value": NEW}})})
+
     # 新建行的「允许负库存」答案一次取回（12-17）
     negallow = choices.chosen_many(company, new_item_negallow.KIND,
                                    [item_subject(line.get("product")) for line in body["lines"] if line.get("product")])
@@ -291,14 +313,19 @@ def _item_choices(body, data, company):
             value = new_item_negallow.value_for(negallow.get(subject))
             if value:
                 line["negallow"] = value
+            unit_of(line, subject, True)
         elif value and value in codes:
             line["code"] = value
-        elif norm_name(line.get("name")) in names and not value:
+        elif norm_name(line.get("name")) in names and not value and (
+                book_questions.norm(line.get("name")) in by_name or norm_name(line.get("name")) in single):
+            if book_questions.norm(line.get("name")) not in by_name:
+                line["code"] = names[norm_name(line.get("name"))]   # 宽归一才对上、只此一件：带上码，电脑不再新建
             continue  # Express 里有同名存货：电脑照名认得到，不用问
         elif subject not in asked:
             asked.add(subject)
             needed.append({"kind": ITEM, "subject": subject, "label": str(line.get("name") or "")[:140],
                            "current": value or ""})
+            unit_of(line, subject, False)
     return needed
 
 

@@ -187,3 +187,20 @@ test('a dialog without an item question is left alone', async () => {
   const {live, asked, dialog} = follow(() => [], [{...old}]);
   same([await live.settled(), asked, dialog.titles], [false, [], []]);
 });
+
+test('the unit of a new item follows its item question and stands only when New is picked', async () => {
+  const goods = {...item, options: []};
+  const unit = {kind: 'unit', subject: goods.subject, label: 'Box', context: {doc, ask: 'unit', scope: 'party', why: 'choice.why.unit'}};
+  const waiting = {...unit, when: {kind: 'item', subject: goods.subject, value: '__new__'}};
+  const {dialog, needed, shared} = follow(picked => (picked[0].value === '__new__' ? [goods, unit] : [goods]), [{...goods}, {...waiting}]);
+  same(dialog.shown(), ['c0']);
+  dialog.pick('c0', '__new__'); await tick();
+  same(dialog.shown(), ['c0', 'c1']);                                   // 重判回来不带条件的同一题：不再多出一道
+  same(needed.map(row => row.kind), ['item', 'unit']);
+  same(needed.map(row => shared.asked(needed, row, at => ['__new__', ''][at])), [true, true]);
+  dialog.pick('c0', 'P-1'); await tick();
+  same(dialog.shown(), ['c0']);
+  same(needed.map(row => shared.asked(needed, row, at => ['P-1', ''][at])), [true, false]);
+  dialog.pick('c0', '__new__'); await tick();
+  same(dialog.shown(), ['c0', 'c1']);
+});

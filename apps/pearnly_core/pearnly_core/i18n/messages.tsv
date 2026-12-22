@@ -1240,6 +1240,7 @@ Select supplier	选择供应商	เลือกผู้จำหน่าย	�
 Select account	选择科目	เลือกรหัสบัญชี	勘定科目を選択	choice.ask.account
 Select payment method	选择付款方式	เลือกวิธีชำระเงิน	支払方法を選択	choice.ask.payment
 Select warehouse	选择仓库	เลือกคลังสินค้า	倉庫を選択	choice.ask.location
+Select unit	选择单位	เลือกหน่วยนับ	単位を選択	choice.ask.unit
 Select department	选择部门	เลือกแผนก	部門を選択	choice.ask.department
 Select receiving account	选择收款科目	เลือกบัญชีรับเงิน	入金勘定を選択	choice.ask.receipt
 This document only	仅此张	เฉพาะเอกสารนี้	この伝票のみ	choice.scope.ticket
@@ -1273,6 +1274,7 @@ This credit purchase has service lines. Select accrual or cash basis for service
 This credit sale has service lines. Select accrual or cash basis for service VAT.	此赊销单有服务项目，请选择服务税按权责发生制或收付实现制。	ใบขายเชื่อนี้มีรายการบริการ กรุณาเลือกภาษีบริการตามเกณฑ์สิทธิหรือเกณฑ์เงินสด	この掛売上にはサービス明細があります。サービスの消費税を発生主義か現金主義か選択してください。	choice.why.service_vat_sales
 The lines on the document do not add up to the total. Select record the amount only, or do not record.	票面明细与合计对不上，请选择只记金额或不入账。	รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก	明細が合計と一致しません。金額のみ記帳するか、記帳しないかを選択してください。	choice.why.detail
 This account set has several warehouses. Select the warehouse for this line.	此账套有多个仓库，请选择这一行物料的仓库。	ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้	この会計データには倉庫が複数あります。この明細の倉庫を選択してください。	choice.why.location
+The unit of this new item could not be determined. Select a unit.	无法确定这件新物料的单位，请选择单位。	ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ	この新しい品目の単位を特定できません。単位を選択してください。	choice.why.unit
 This payment method has no receiving account yet. Select one.	这种收款方式还没有对应的收款科目，请选择。	วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก	この入金方法には入金勘定がありません。選択してください。	choice.why.receipt
 No sales return account has been set for this account set. Select one.	此账套还没有记过销货退回科目，请选择。	ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก	この会計データには売上返品の科目がありません。選択してください。	choice.why.refund
 This document has {0} items to select	这张票有 {0} 项需要选择	เอกสารนี้มี {0} รายการที่ต้องเลือก	この伝票で選択が必要な項目は {0} 件です	choice.manyTitle
@@ -1288,6 +1290,7 @@ Type the name, code or tax ID to find it	输入名称、编号或税号查找	�
 Type the product name or code to find it	输入物料名称或编码查找	พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา	商品名またはコードを入力して検索	guide.line.search.item
 Type the account name or code to find it	输入科目名称或编号查找	พิมพ์ชื่อหรือรหัสบัญชีเพื่อค้นหา	勘定科目名または勘定科目コードを入力して検索	guide.line.search.account
 Type the warehouse name or code to find it	输入仓库名称或编号查找	พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา	倉庫名またはコードを入力して検索	guide.line.search.location
+Type the unit name or code to find it	输入单位名称或代码查找	พิมพ์ชื่อหรือรหัสหน่วยนับเพื่อค้นหา	単位名またはコードを入力して検索	guide.line.search.unit
 Type the account set name to find it	输入账套名称查找	พิมพ์ชื่อชุดบัญชีเพื่อค้นหา	会計データ名を入力して検索	guide.line.search.accountSet
 Type the inventory account group name or account code to find it	输入存货科目组名称或科目编号查找	พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา	在庫勘定グループ名または勘定科目コードを入力して検索	guide.line.search.stockGroup
 Type the menu name or code to find it	输入菜单名称或代码查找	พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา	メニュー名またはコードを入力して検索	guide.line.search.mrerpMenu

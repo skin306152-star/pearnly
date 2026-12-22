@@ -465,7 +465,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
     # 的照旧不出（交了以后也不再问），只有选了没挂 Express 码的已有物料才在同一张卡上接着问对应哪件
     holding = [item for item in asked if (item.get("kind"), item.get("subject")) not in assumed_keys - settled]
     check = {**view, "state": state, **({"reason": reason} if reason else {}), **write_precheck.waited(state, reason),
-             **({"items": [*asked, *same_line_once(holding, found["items"])]} if state == "check" else {})}
+             **({"items": [*asked, *same_line_once(holding, found["items"], given)]} if state == "check" else {})}
     legacy = legacy_row(doc_id, found)
     if legacy["state"] == "ready" and own:
         legacy = {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment", "needed": own}
@@ -549,17 +549,24 @@ def assume_on(company, doc, answers) -> tuple:
     return given or None, taken, {lines[index] for index, *_rest in implied}
 
 
-def same_line_once(asked, express_items) -> list:
+def same_line_once(asked, express_items, given=None) -> list:
     """同一张卡上，这条收单记录还在问「ERP 物料」的行，账本那边同一行的「物料」题先不出：答了 ERP 物料两份记忆都写
     （`line_items.remember_express_items`，评估 ④），账本那边按它定；选了没挂 Express 码的已有物料时下一轮再问对应哪件。按品名（前 50 字、
-    规范化，同共用写账规则的存货对照）认同一行。"""
+    规范化，同共用写账规则的存货对照）认同一行。依赖那一题的（新物料的单位，``when``）跟着一起先不出，除非按暂答 ``given`` 已经成立：
+    被依赖的题不在卡上时共用层当它成立，会在人还没说是哪件物料时就要答（12-22 审查）。"""
     from pearnly_core.express_rules.push import choices as choice_rules
 
     own = {choice_rules.norm_name(str(item.get("label") or "")[:50]) for item in asked
            if item.get("kind") == "item" and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
     own.discard("")
-    return [item for item in express_items or ()
-            if not (item.get("kind") == "item" and choice_rules.norm_name(str(item.get("label") or "")[:50]) in own)]
+    def waits(item):
+        return item.get("kind") == "item" and choice_rules.norm_name(str(item.get("label") or "")[:50]) in own
+
+    told = (given or {}).get("item") or {}
+    dropped = {item.get("subject") for item in express_items or () if waits(item)}
+    return [item for item in express_items or () if not waits(item)
+            and not ((item.get("when") or {}).get("subject") in dropped
+                     and told.get(item["when"]["subject"]) != item["when"].get("value"))]
 
 
 def intake_payload(doc) -> dict:

@@ -292,7 +292,7 @@ def _texts(raw: Any) -> List[str]:
 
 
 def _subs(raw: Any) -> List[Dict[str, Any]]:
-    """产品给的子题（``{key, input, title, options?, preselected?, required?, facts?}``）：形状不对的那一题不出、记一笔日志。"""
+    """产品给的子题（``{key, input, title, options?, preselected?, required?, facts?, when?}``）：形状不对的那一题不出、记一笔日志。"""
     out: List[Dict[str, Any]] = []
     for item in raw or ():
         ok = isinstance(item, Mapping) and isinstance(item.get("key"), str) and item.get("input") in d.SUB_INPUTS \
@@ -306,6 +306,9 @@ def _subs(raw: Any) -> List[Dict[str, Any]]:
                               for row in item["options"] if isinstance(row, Mapping) and row.get("code") not in (None, "")]
         if item.get("preselected") not in (None, "", [], {}):
             sub["preselected"] = item["preselected"]
+        when = item.get("when")
+        if isinstance(when, Mapping) and isinstance(when.get("key"), str) and isinstance(when.get("value"), str):
+            sub["when"] = {"key": when["key"], "value": when["value"]}  # 前面那一题答成这个值才问（新建物料的单位，12-22）
         # 页面把事实行、说明当文字渲染（`lib/guide-run.ts` 约定是已翻好的句子）：只收文字，对象 / 别的样子不交给页面（12-04 拼车 O2：
         # 文档卡的事实对象整页崩，同类口子一起收）
         facts = _texts(item.get("facts"))
@@ -332,7 +335,8 @@ def _sub_problem(subs: List[Dict[str, Any]], given: Any) -> str:
             return found
         if "options" in sub and any(code not in {row["code"] for row in sub["options"]} for code in _codes_of(value)):
             return "not offered"
-    if any(sub["required"] and sub["key"] not in given for sub in subs):
+    if any(sub["required"] and sub["key"] not in given and ("when" not in sub or given.get(sub["when"]["key"]) == sub["when"]["value"])
+           for sub in subs):
         return "incomplete"
     return ""
 

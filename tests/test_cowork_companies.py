@@ -1578,6 +1578,9 @@ class PendingTests(unittest.TestCase):
 
     def test_each_reason_is_classified(self):
         classify = pending.classify
+        # 电脑以「单位要人选」停下（12-22）：整张没写，当场选一次再推，不当失败
+        stopped = history("u", last_push_status="manual", last_push_reason="[UNIT_CHOICE] the unit of line 1 needs a choice")
+        self.assertEqual((classify(stopped, "2026-01-01"), pending.choice_kinds(stopped["last_push_reason"])), ("choice_needed", ["unit"]))
         self.assertEqual(classify(history("a", last_push_status="manual", last_push_reason="choice_needed:party,vat"),
                                   self.CUTOFF), "choice_needed")
         self.assertEqual(classify(history("b", last_push_status="manual",

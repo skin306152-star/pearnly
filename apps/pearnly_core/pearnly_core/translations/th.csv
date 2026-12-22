@@ -821,6 +821,7 @@ Select item,เลือกสินค้า
 Select payment method,เลือกวิธีชำระเงิน
 Select receiving account,เลือกบัญชีรับเงิน
 Select supplier,เลือกผู้จำหน่าย
+Select unit,เลือกหน่วยนับ
 Select warehouse,เลือกคลังสินค้า
 Seller,ผู้ขาย
 Seller Tax ID,เลขประจำตัวผู้เสียภาษีของผู้ขาย
@@ -961,6 +962,7 @@ The tool failed. Try again later.,เครื่องมือทำงาน�
 The total is calculated automatically.,ระบบคำนวณยอดรวมอัตโนมัติ
 The two new passwords do not match,รหัสผ่านใหม่ที่กรอกสองครั้งไม่ตรงกัน
 The two passwords do not match,รหัสผ่านทั้งสองไม่ตรงกัน
+The unit of this new item could not be determined. Select a unit.,ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,webhookEventId จากแพลตฟอร์ม LINE มีข้อจำกัดไม่ให้ซ้ำ อีเวนต์ที่ส่งซ้ำจะไม่ถูกประมวลผลซ้ำ
 The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express
 "There is no DMS customer reference, so it cannot be pushed",ไม่มีรหัสอ้างอิงลูกค้า DMS จึงไม่สามารถส่งได้
@@ -1050,6 +1052,7 @@ Type the inventory account group name or account code to find it,พิมพ์
 Type the menu name or code to find it,พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา
 "Type the name, code or tax ID to find it",พิมพ์ชื่อ รหัส หรือเลขประจำตัวผู้เสียภาษีเพื่อค้นหา
 Type the product name or code to find it,พิมพ์ชื่อหรือรหัสสินค้าเพื่อค้นหา
+Type the unit name or code to find it,พิมพ์ชื่อหรือรหัสหน่วยนับเพื่อค้นหา
 Type the warehouse name or code to find it,พิมพ์ชื่อหรือรหัสคลังสินค้าเพื่อค้นหา
 Type {0} or more characters for results.,พิมพ์อย่างน้อย {0} ตัวอักษร
 UI language,ภาษาของหน้าจอ
@@ -1181,6 +1184,7 @@ choice.ask.location,เลือกคลังสินค้า
 choice.ask.payment,เลือกวิธีชำระเงิน
 choice.ask.receipt,เลือกบัญชีรับเงิน
 choice.ask.supplier,เลือกผู้จำหน่าย
+choice.ask.unit,เลือกหน่วยนับ
 choice.ctx.customer,ลูกค้า
 choice.ctx.supplier,ผู้จำหน่าย
 choice.manyTitle,เอกสารนี้มี {0} รายการที่ต้องเลือก
@@ -1212,6 +1216,7 @@ choice.why.service_vat_sales,ใบขายเชื่อนี้มีรา
 choice.why.supplier_branch,สาขาของผู้จำหน่ายที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
 choice.why.supplier_several,เลขผู้เสียภาษีนี้มีข้อมูลผู้จำหน่ายหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.supplier_similar,มีข้อมูลผู้จำหน่ายชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
+choice.why.unit,ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ
 choice.why.vat,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก
@@ -1340,6 +1345,7 @@ guide.line.search.menu,พิมพ์ชื่อหรือรหัสเม
 guide.line.search.mrerpMenu,พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา
 guide.line.search.party,พิมพ์ชื่อ รหัส หรือเลขประจำตัวผู้เสียภาษีเพื่อค้นหา
 guide.line.search.stockGroup,พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา
+guide.line.search.unit,พิมพ์ชื่อหรือรหัสหน่วยนับเพื่อค้นหา
 guide.option.business.follow,บันทึกบัญชีตามเอกสาร
 guide.option.business.skip,ไม่บันทึกบัญชี
 guide.option.cost_basis.given,กรอกต้นทุนต่อหน่วย

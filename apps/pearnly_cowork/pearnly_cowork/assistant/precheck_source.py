@@ -34,7 +34,7 @@ from pearnly_cowork.access import scope
 
 # 写账规则问的类（记在账套记忆，`service.save_choices` 认得的那几类）
 # ``negallow``：存货题答「新建」时一起交来的「允许负库存」勾选（12-17，`write_precheck.contracts.expand` 展开）
-CHOICE_KINDS = ("party", "item", "account", "receipt", "department", "payment", "vat", "service_vat", "location", "detail", "negallow")
+CHOICE_KINDS = ("party", "item", "account", "receipt", "department", "payment", "vat", "service_vat", "location", "detail", "negallow", "unit")
 DIRECTION = "direction"
 DOCUMENT_POLICY = "document_policy"
 GOODS_POSTING = "goods_posting"
@@ -573,6 +573,8 @@ def choice_items(view, fields, direction) -> list:
             notes[value] = str(_(note))
         entry = {"kind": item["kind"], "subject": item["subject"], "label": str(item.get("label") or ""),
                  "value": value, "source": source, "direction": direction}
+        if item.get("when"):
+            entry["when"] = item["when"]  # 物料题答「新建」才成立的单位题（12-22）
         if item.get("context"):
             entry["context"] = item["context"]  # 哪张票、哪一行、问什么、管多久（`service._choices` 挂的，提问重做 12-16）
         if item["kind"] == "item":

@@ -79,6 +79,15 @@ class ChoicePages(unittest.TestCase):
         self.assertEqual([row["code"] for row in found["options"]], ["P00500", "P00700", NEW, EXPENSE])
         self.assertTrue(found["choice_token"])
 
+    def test_a_long_unit_table_is_searched_by_code_and_name(self):
+        """新物料的单位题（12-22）：单位表长的账套同样只带令牌，按码、按名称都搜得到，没有「新建」这类动作项。"""
+        units = [{"code": f"U{i:02d}", "name": f"หน่วย {i:02d}"} for i in range(1, 80)] + [{"code": "กล", "name": "กล่อง"}]
+        found = self.one({"kind": "unit", "subject": "s", "current": "", "options": units})
+        self.assertEqual(found["options"], [])
+        for text in ("กล่อง", "กล", "กล · กล่อง"):
+            self.assertIn("กล", [row["code"] for row in self.pages.options(found["choice_token"], text)["options"]])
+        self.assertEqual([row["code"] for row in self.pages.options(found["choice_token"], "u79")["options"]], ["U79"])
+
     def test_every_row_can_be_found_and_actions_are_not_rows(self):
         token = self.one(question(rows(6000)))["choice_token"]
         first = self.pages.options(token)

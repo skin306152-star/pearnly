@@ -25,7 +25,8 @@ def masters(rng, size=120):
             "reported_customers": [party(i) for i in range(size)],
             "reported_products": [{"code": f"P{i}", "name": rng.choice(["น้ำมันดีเซล", "Diesel B7", "diesel b7", "Ice", "ค่าบริการ", ""]),
                                    "kind": rng.choice(["stock", "service", None])} for i in range(size)],
-            "reported_accounts": [{"code": f"{5000 + i}", "name": f"Account {i}", "group": "5", "level": 4} for i in range(20)]}
+            "reported_accounts": [{"code": f"{5000 + i}", "name": f"Account {i}", "group": "5", "level": 4} for i in range(20)],
+            "reported_units": [{"code": "01", "name": "ชิ้น", "short": "PC"}, {"code": "02", "name": "", "short": "BOX"}, {"code": "03"}]}
 
 
 def ticket(rng):
@@ -33,6 +34,7 @@ def ticket(rng):
             "seller_branch": "00000", "buyer_name": rng.choice(WORDS), "buyer_tax": "0105561000021", "document_type": "tax_invoice",
             "subtotal": "100", "vat": "7", "total_amount": "107", "date": "2026-06-09",
             "items": [{"name": rng.choice(["Diesel B7", "Ice", "new thing", "ค่าบริการ"]), "qty": "1", "subtotal": "100",
+                       "unit": rng.choice(["", "PC", "ชิ้น", "03", "ลังใหญ่"]),
                        "posting_kind": rng.choice(["", "stock", "service"])} for _ in range(rng.randrange(0, 3))]}
 
 
@@ -104,6 +106,29 @@ class Batch(unittest.TestCase):
             self.assertFalse(together[3]["applied"].get("party"))
             asked = [[item["record_subject"] for item in found["needed"] if item["kind"] == "party"] for found in together]
             self.assertEqual(asked, [[], [], [], [keys[3]]])
+
+    def test_a_new_item_without_a_usable_unit_is_asked_the_same_in_a_batch_and_alone(self):
+        config = masters(random.Random(3))
+        before = copy.deepcopy(config)
+        head = {"seller_name": "ABC", "seller_tax": "0105561000021", "seller_branch": "00000", "document_type": "tax_invoice",
+                "subtotal": "100", "vat": "7", "total_amount": "107", "date": "2026-06-09"}
+        line = {"name": "ของใหม่ 1", "qty": "1", "subtotal": "100", "posting_kind": "stock"}
+        tickets = [{**head, "items": [{**line, "unit": unit}]} for unit in ("", "ลังใหญ่", "ชิ้น", "ลังใหญ่")]
+        key = choices.item_subject("purchase", head["seller_tax"], head["seller_name"], line["name"])
+        for remembered in ({}, {"item": {key: choices.NEW}}, {"item": {key: choices.NEW}, "unit": {key: "02"}}):
+            judge = lambda fields: choices.resolve(copy.deepcopy(fields), direction="purchase", posting_kind=None,  # noqa: E731,B023
+                                                   config=dict(config), remembered=copy.deepcopy(remembered), guided=True)
+            alone = [judge(fields) for fields in tickets]
+            with reuse.reading():
+                self.assertEqual([judge(fields) for fields in tickets], alone)
+            asked = [[row["options"] for row in made["needed"] if row["kind"] == "unit"] for made in alone]
+            if remembered.get("unit"):
+                self.assertEqual(asked, [[], [], [], []])
+                self.assertEqual([list(made["applied"].get("units", {}).values()) for made in alone], [["02"], ["02"], [], ["02"]])
+            else:
+                rows = [{"code": "01", "name": "ชิ้น"}, {"code": "02", "name": "BOX"}, {"code": "03", "name": ""}]
+                self.assertEqual(asked, [[rows], [rows], [], [rows]])
+        self.assertEqual(config, before)
 
     def test_nothing_outlives_the_batch_and_a_failure_is_not_remembered(self):
         calls = []

@@ -29,7 +29,7 @@ from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.express_rules.contracts.push import PushContractError, require_external_history
 from pearnly_core.express_rules.push import common
 from pearnly_core.express_rules.push import new_item_negallow, written_check
-from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES
+from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES, UNIT_CHOICE
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
 from pearnly_core.cc_desktop.wire import ack_rules, report_rules
 from pearnly_core.transaction import conflicts
@@ -1150,6 +1150,9 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
         if masters:
             _merge_new_masters(row, target, masters)
+        asked = (response.get('meta') or {}).get(common.CHOICE_META) or {}
+        if asked.get('code') == UNIT_CHOICE:
+            account_pool.add_units(row.connection, row.account_key, asked.get('unit_table'))  # 单位题的选项：这份账套没读过单位表时记下（12-22）
         if transition.status == 'success':
             completion.success(row, timestamp)
             checked = _written_check(row, target, response)

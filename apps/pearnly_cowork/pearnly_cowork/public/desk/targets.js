@@ -413,7 +413,7 @@
 		if (!base.default && suggested.length) base.default = suggested[0].code;  // 没有预选时预选第一条建议；仍要点「保存」才算选定
 		const long = p.choice_dialog.long(item, text, renew);
 		if (long) return {...base, ...long};
-		if (["party", "department", "location"].includes(item.kind)) {
+		if (["party", "department", "location", "unit"].includes(item.kind)) {
 			return {...base, fieldtype: "Select", options: (item.options || []).map(row => ({value: row.code, label: text(row)}))};
 		}
 		if (CHOICE_VALUES[item.kind]) {
