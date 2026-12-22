@@ -186,6 +186,7 @@ frappe.utils = types.SimpleNamespace(now_datetime=lambda: datetime.datetime(2026
                                      get_system_timezone=lambda: "Asia/Bangkok")
 utils = types.ModuleType("frappe.utils")
 utils.now_datetime = frappe.utils.now_datetime
+utils.add_to_date = utils.get_datetime = lambda value=None, **_step: value  # 待处理引导的导出转后台时才用到，这里只要能导入
 sys.modules["frappe"] = frappe
 sys.modules["frappe.utils"] = utils
 
