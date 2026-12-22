@@ -813,3 +813,15 @@ def test_a_service_line_takes_the_invoice_wording_where_the_book_lets_the_name_b
         assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"], recs[0]
         names = [row.get("name") for row in sim.saved_grid]
         assert names[:2] == (["ค่าขนส่งเดือน ต.ค.", "ค่าบริการทั่วไป"] if inject else [None, None])
+
+
+def test_an_item_with_an_empty_name_still_steps_past_the_name_cell():
+    """D-04：主档品名空着的物料停在品名格时格里没有字；账套设置写着品名可改就认它是品名格，不把仓码打进品名。"""
+    draft = samples()[0]
+    draft.lines[0].loc = "02"
+    sim = FakeExpress(RECIPE.data, inject={"name_column": ""})
+    book = FakeBook(sim)
+    book.name_editable = lambda side: side == "purchase"
+    rec = Engine(sim, RECIPE, book, sleep=lambda _s: None).run(draft)
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
+    assert sim.book["STCRD"][0]["LOCCOD"] == "02"
