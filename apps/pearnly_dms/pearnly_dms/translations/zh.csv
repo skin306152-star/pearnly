@@ -459,6 +459,7 @@ Title,称谓
 Too dark or too bright. Move to better light,光线过暗或过亮，请调整拍摄位置
 "Too many new date ranges are waiting to sync. Please wait, then retry the same query.",待同步的新日期范围过多，请稍候再重试当前查询。
 Too many query conditions are registered. Please retry the same conditions later instead of adding new ones.,已登记的查询条件过多，请稍后重试当前条件，暂勿增加新条件。
+Too many records match. Narrow the conditions and search again.,符合条件的记录过多，请缩小条件后重新查询。
 Top sales,销售排行
 Top sales from DMS,DMS 销售排行
 Total deposit,订金合计
@@ -1074,6 +1075,7 @@ dms.err.ERR_DMS_MASTER_UNMATCHED,所选项目在 DMS 主档里已变更或不存
 dms.err.ERR_DMS_PAYMENT_INCOMPLETE,订车尚未提交：收款资料不完整。草稿已保留，请补齐账户信息后重新确认。
 dms.err.ERR_DMS_PREFIX_MISSING,客户称谓未选择。
 dms.err.ERR_DMS_QUERY_SCOPE,当前 DMS 账号未开放销售排行，请联系 DMS 管理员。
+dms.err.ERR_DMS_QUERY_TOO_MANY,符合条件的记录过多，请缩小条件后重新查询。
 dms.err.ERR_DMS_SNAPSHOT_BUSY,DMS 账号持续占用，自动重试未成功，请稍后再试。
 dms.err.ERR_DMS_SNAPSHOT_INCOMPLETE,DMS 未返回完整资料，未发布不完整结果。请在每晚读取完成后再试。
 dms.err.ERR_DMS_SNAPSHOT_INTERRUPTED,本次读取已中断，此前成功的资料仍保留。系统会重新读取，请稍后再试。

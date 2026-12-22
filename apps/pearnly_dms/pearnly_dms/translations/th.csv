@@ -459,6 +459,7 @@ Title,คำนำหน้า
 Too dark or too bright. Move to better light,มืดหรือสว่างเกินไป กรุณาปรับตำแหน่งการถ่ายภาพ
 "Too many new date ranges are waiting to sync. Please wait, then retry the same query.",มีช่วงวันที่ใหม่รอซิงก์มากเกินไป กรุณารอสักครู่แล้วลองค้นหาเดิมอีกครั้ง
 Too many query conditions are registered. Please retry the same conditions later instead of adding new ones.,มีเงื่อนไขการค้นหาที่ลงทะเบียนมากเกินไป กรุณาลองเงื่อนไขเดิมภายหลัง แทนการเพิ่มเงื่อนไขใหม่
+Too many records match. Narrow the conditions and search again.,พบรายการตามเงื่อนไขมากเกินไป กรุณาระบุเงื่อนไขให้แคบลงแล้วค้นหาใหม่
 Top sales,อันดับยอดขาย
 Top sales from DMS,อันดับยอดขายจาก DMS
 Total deposit,ยอดเงินจองรวม
@@ -1074,6 +1075,7 @@ dms.err.ERR_DMS_MASTER_UNMATCHED,รายการที่เลือกไ�
 dms.err.ERR_DMS_PAYMENT_INCOMPLETE,ยังไม่ได้ส่งใบจอง: ข้อมูลรับเงินไม่ครบ เก็บร่างไว้แล้ว กรุณากรอกข้อมูลบัญชีให้ครบและยืนยันอีกครั้ง
 dms.err.ERR_DMS_PREFIX_MISSING,ยังไม่ได้เลือกคำนำหน้าชื่อลูกค้า
 dms.err.ERR_DMS_QUERY_SCOPE,บัญชี DMS นี้ยังไม่มีสิทธิ์ดูอันดับยอดขาย กรุณาติดต่อผู้ดูแล DMS
+dms.err.ERR_DMS_QUERY_TOO_MANY,พบรายการตามเงื่อนไขมากเกินไป กรุณาระบุเงื่อนไขให้แคบลงแล้วค้นหาใหม่
 dms.err.ERR_DMS_SNAPSHOT_BUSY,บัญชี DMS ไม่ว่างอย่างต่อเนื่อง ระบบลองใหม่อัตโนมัติแล้วแต่ไม่สำเร็จ กรุณาลองใหม่ภายหลัง
 dms.err.ERR_DMS_SNAPSHOT_INCOMPLETE,DMS ส่งข้อมูลมาไม่ครบ จึงไม่แสดงข้อมูลชุดที่ไม่ครบ กรุณาลองอีกครั้งหลังการอ่านข้อมูลรอบกลางคืน
 dms.err.ERR_DMS_SNAPSHOT_INTERRUPTED,การอ่านครั้งนี้ถูกขัดจังหวะ ข้อมูลที่อ่านสำเร็จก่อนหน้ายังคงอยู่ ระบบจะอ่านใหม่อีกครั้ง กรุณาลองใหม่ภายหลัง

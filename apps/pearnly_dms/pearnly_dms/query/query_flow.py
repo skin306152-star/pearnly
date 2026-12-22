@@ -538,6 +538,8 @@ def _failure_text(result: dict) -> str:
         return friendly(result["error_code"])[i18n.line_lang()]
     if result.get("error_code") == "ERR_DMS_QUERY_FORBIDDEN":
         return query_cards.TXT_DENIED
+    if result.get("error_code") == sales_readback.TOO_MANY:
+        return friendly(sales_readback.TOO_MANY, i18n.line_lang())
     return (result.get("error_friendly") or {}).get(i18n.line_lang()) or query_cards.TXT_QUERY_FAILED
 
 

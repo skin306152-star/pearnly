@@ -459,6 +459,7 @@ Title,Title
 Too dark or too bright. Move to better light,Too dark or too bright. Move to better light
 "Too many new date ranges are waiting to sync. Please wait, then retry the same query.","Too many new date ranges are waiting to sync. Please wait, then retry the same query."
 Too many query conditions are registered. Please retry the same conditions later instead of adding new ones.,Too many query conditions are registered. Please retry the same conditions later instead of adding new ones.
+Too many records match. Narrow the conditions and search again.,Too many records match. Narrow the conditions and search again.
 Top sales,Top sales
 Top sales from DMS,Top sales from DMS
 Total deposit,Total deposit
@@ -1074,6 +1075,7 @@ dms.err.ERR_DMS_MASTER_UNMATCHED,"The selected item is no longer in the DMS mast
 dms.err.ERR_DMS_PAYMENT_INCOMPLETE,Booking was not submitted: payment details are incomplete. Your draft is saved. Complete the account details and confirm again.
 dms.err.ERR_DMS_PREFIX_MISSING,The customer's title is not selected.
 dms.err.ERR_DMS_QUERY_SCOPE,Sales rankings are not available to this DMS account. Contact your DMS administrator.
+dms.err.ERR_DMS_QUERY_TOO_MANY,Too many records match. Narrow the conditions and search again.
 dms.err.ERR_DMS_SNAPSHOT_BUSY,The DMS account stayed busy; automatic retries did not get through. Please try again later.
 dms.err.ERR_DMS_SNAPSHOT_INCOMPLETE,"DMS returned incomplete data, so nothing was published. Try again after the nightly read."
 dms.err.ERR_DMS_SNAPSHOT_INTERRUPTED,"This read was interrupted; previously completed data was kept. The system will read again, so please try later."
