@@ -89,7 +89,7 @@ def create(workspace, title, request_id, statement_rows, gl_rows, header=None,
 		previous = frappe.get_doc(TASK, replace_task, for_update=True)
 		if previous.workspace != workspace:
 			frappe.throw(_("reconciliation.request_conflict"))
-		bank_recon_access.open_task(previous)
+		bank_recon_access.require_task(previous)
 		TASKS._remove(previous)
 		# 旧地址（停在旧标签页、后退、刷新、列表旧数据）打开时转到新的这份，不报「找不到」（独立复查 2026-10-01）。
 		frappe.cache.set_value(f"{MOVED}{replace_task}", name, expires_in_sec=7 * 24 * 3600)
@@ -1108,7 +1108,7 @@ def _review_diagnostics(statement, filename, names=None):
 
 def review(task_id):
 	doc = frappe.get_doc(TASK, task_id)
-	bank_recon_access.open_task(doc)
+	bank_recon_access.require_task(doc)
 	value = _review_state(doc)
 	return {"name": doc.name, "status": doc.status, "revision": value["revision"],
 		"rows": bank_review.editable_rows(value["statement_rows"]),
@@ -1136,7 +1136,7 @@ def _check_review(value, rows):
 
 def check_review(task_id, rows):
 	doc = frappe.get_doc(TASK, task_id)
-	bank_recon_access.open_task(doc)
+	bank_recon_access.require_task(doc)
 	value = _review_state(doc)
 	_, _, _, checks = _check_review(value, rows)
 	return {"revision": value["revision"], "checks": checks, "ok": all(row["ok"] for row in checks)}
@@ -1145,9 +1145,9 @@ def check_review(task_id, rows):
 def confirm_review(task_id, rows, expected_revision):
 	# Lock the same task that deletion locks. No parser, file store, queue or OCR
 	# is consulted: both sides of the original parse are frozen in review_json.
-	bank_recon_access.open_task(frappe.get_doc(TASK, task_id))
+	bank_recon_access.require_task(frappe.get_doc(TASK, task_id))
 	doc = frappe.get_doc(TASK, task_id, for_update=True)
-	bank_recon_access.open_task(doc)
+	bank_recon_access.require_task(doc)
 	value = _review_state(doc)
 	if type(expected_revision) is not int or expected_revision != 1:
 		frappe.throw(_("reconciliation.request_conflict"))
@@ -1320,7 +1320,7 @@ def export_size(task_id, lang="th"):
 	"""Rows the export of this task holds, behind the same access and status checks as ``export``
 	(``pearnly_core.exports`` decides from it whether to answer now or in the background)."""
 	doc = frappe.get_doc(TASK, task_id)
-	bank_recon_access.open_task(doc)
+	bank_recon_access.require_task(doc)
 	if doc.status != "completed":
 		frappe.throw(_("reconciliation.review_required"))
 	return frappe.db.count(ROW, {"task": doc.name})
@@ -1335,7 +1335,7 @@ def export(task_id, lang="th"):
 	them, exactly like the deployed workbook.
 	"""
 	doc = frappe.get_doc(TASK, task_id)
-	bank_recon_access.open_task(doc)
+	bank_recon_access.require_task(doc)
 	if doc.status != "completed":
 		frappe.throw(_("reconciliation.review_required"))
 	if lang not in EXPORT_LANGUAGES:
@@ -1368,13 +1368,13 @@ def detail(task_id, start=0, limit=100):
 
 
 def delete(task_id):
-	bank_recon_access.open_task(frappe.get_doc(TASK, task_id))
+	bank_recon_access.require_task(frappe.get_doc(TASK, task_id))
 	frappe.get_doc(TASK, task_id, for_update=True)
 	return TASKS.delete(task_id)
 
 
 def delete_many(task_ids):
 	for name in sorted(recon_tasks._batch_names(task_ids)):
-		bank_recon_access.open_task(frappe.get_doc(TASK, name))
+		bank_recon_access.require_task(frappe.get_doc(TASK, name))
 		frappe.get_doc(TASK, name, for_update=True)
 	return TASKS.delete_many(task_ids)
