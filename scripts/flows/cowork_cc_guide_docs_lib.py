@@ -39,7 +39,7 @@ pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowt8",
 frappe.db.commit()
 
 
-def guided_doc(business, number, day="2026-06-09", undeclared=False):
+def guided_doc(business, number, day="2026-06-09", undeclared=False, items=None):
     mine = {"tax": %(my)r, "name": "Flow Ledger Co"}
     other = {"tax": %(other)r, "name": "Flow party " + number}
     seller, buyer = (other, mine) if business == "purchase" else (mine, other)
@@ -49,6 +49,8 @@ def guided_doc(business, number, day="2026-06-09", undeclared=False):
     if undeclared:
         # 判不出方向的票（票上没写方向、两边都没有税号，`tools.judged_direction` 回空）：题卡先问方向（源题，车 2）
         fields = {**fields, "direction": "", "seller_tax": "", "buyer_tax": ""}
+    if items:
+        fields = {**fields, "items": items, "posting_payment_manual": "credit"}   # 逐行问物料的票：付款写明，题卡上只剩物料与科目
     pages = [{"page_index": 1, "fields": fields}]
     made = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
     # 推送目标同真实上传（`operator_source.intake`：按这家公司现用的连接与账套交识别）
@@ -56,7 +58,7 @@ def guided_doc(business, number, day="2026-06-09", undeclared=False):
         "push_account_set": frappe.db.get_value("Cowork Company", company["id"], "seed_account_set")})
     # 采购的费用科目按卖方记住（题卡上只问付款方式）；销售什么都不记（同第一次录这家：收入科目、付款方式都在题卡上问——
     # 11-23 前出题不在对话里、按网页口径算定了这两项不出题，推送时在对话里又要，被跳过；`guide.documents.in_conversation` 修）
-    if business == "purchase":
+    if business == "purchase" and not items:
         application.save_choices(made["name"], conn["name"], "FLOWT8", json.dumps([
             {"kind": "account", "subject": "purchase|" + other["tax"], "value": "5300", "label": other["name"]}]))
     frappe.db.commit()
@@ -83,7 +85,8 @@ def _seed_code() -> str:
     return ledger._mine(ledger.CLEANUP) + ledger.EXTRA_CLEANUP + SALES_CLEANUP + ledger.SEED + ledger.LEDGER_IDS + DOC
 
 
-def prepare(lab, manifest, business, undeclared=False):
+def prepare(lab, manifest, business, undeclared=False, items=None, facts=None):
+    """``items``：票上的明细（逐行问物料的流程）；``facts``：另给这份账套的资料（盖在科目表上：物料目录、记账指纹）。"""
     site = manifest["site"]
     lab.python(site, f'frappe.db.set_value("User", {USER!r}, "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
     tag = "gd" + uuid.uuid4().hex[:6]
@@ -91,7 +94,11 @@ def prepare(lab, manifest, business, undeclared=False):
     out = lab.python(site, _seed_code() + f"""
 from pearnly_core.assistant import sessions
 from pearnly_core.assistant.guide import run
-name = guided_doc({business!r}, {number!r}, undeclared={bool(undeclared)!r})
+if {bool(facts)!r}:
+    pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowt8", {facts or {}!r}, device="lab", routine=False,
+                   now=frappe.utils.now_datetime())
+    frappe.db.commit()
+name = guided_doc({business!r}, {number!r}, undeclared={bool(undeclared)!r}, items={items!r})
 made = sessions.create(project=company["id"], period={ledger.CHAT_MONTH!r}, ledger=ids.get({ledger.T8!r}, ""))
 sid = made["id"]
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": sid}}, "title", {tag!r})
