@@ -479,13 +479,18 @@ def ocr_failed(arguments, code):
     if not doc or doc.status != QUEUED:
         return
     _drop(doc, FAILED, code)
-    frappe.local.lang = doc.language or line.user_language(arguments.get("line_user_id"), default=channel_language())
+    _tell_failed(doc, arguments.get("line_user_id"), code)
+
+
+def _tell_failed(doc, line_user_id, code):
+    """识别没成，按本人的语言回一句（还在等就用那次的令牌，否则进待取箱）。"""
+    frappe.local.lang = doc.language or line.user_language(line_user_id, default=channel_language())
     from pearnly_core.execution import reasons
 
     text = (_("The recognition result needs checking. Please do not resend this document yet.")
             if code == "provider_outcome_unknown" else reasons.known(code) if code == reasons.UNAVAILABLE
             else _("Could not read this document. Please send it again."))
-    line_out.deliver(recog_key(arguments.get("intake")), arguments.get("line_user_id"), [{"type": "text", "text": text}])
+    line_out.deliver(recog_key(doc.name), line_user_id, [{"type": "text", "text": text}])
 
 
 # ── 预览卡 → 入账 ────────────────────────────────────────────────────────────
@@ -1214,8 +1219,11 @@ def receive_amend(*, name, session_id="") -> dict:
 
 
 def expire_stale():
-    """每小时：卡在排队里超过 6 小时的记录落为失败并清掉源文件（卡片本身不过期）。"""
+    """每小时：卡在排队里超过 6 小时的记录落为失败并清掉源文件（卡片本身不过期）。LINE 发来的照识别失败那句请本人重发：不推送，进待取箱，
+    他下次在 LINE 里有动作时回（12-22，原来不说，本人一直以为还在读）。"""
     cutoff = add_to_date(now_datetime(), hours=-6)
     for row in frappe.get_all(DOCTYPE, filters={"status": QUEUED, "received_at": ["<", cutoff]},
-                              fields=["name", "source_file_name"], limit_page_length=500):
+                              fields=["name", "source_file_name", "status", "line_user_id", "language"], limit_page_length=500):
         _drop(row, FAILED, "stale")
+        if row.line_user_id:
+            _tell_failed(row, row.line_user_id, "stale")

@@ -3204,6 +3204,21 @@ class _Card:
         self.saves.append({"status": self.status, "source_file_name": self.source_file_name})
 
 
+class QueuedTooLong(Base):
+    """排队满 6 小时判失败的，照识别失败那句请本人重发（限制整改 M40，12-22：原来不说）；不是从 LINE 来的没有人可回。"""
+
+    def test_the_sender_is_asked_to_send_it_again(self):
+        rows = [frappe._dict(name="LI-1", source_file_name="", status=intake.QUEUED, line_user_id="U1", language="zh"),
+                frappe._dict(name="LI-2", source_file_name="", status=intake.QUEUED, line_user_id="", language="")]
+        with patch.object(frappe, "get_all", return_value=rows), patch.object(intake, "_drop") as drop, \
+                patch.object(intake, "add_to_date"), patch.object(intake, "now_datetime"), \
+                patch.object(intake.line_out, "deliver") as deliver:
+            intake.expire_stale()
+        self.assertEqual([call.args[0].name for call in drop.call_args_list], ["LI-1", "LI-2"])
+        deliver.assert_called_once()
+        self.assertEqual(deliver.call_args.args[:2], (intake.recog_key("LI-1"), "U1"))
+
+
 class SaveConflict(Base):
     """④ #12：识别任务记结果 / 记原件撞保存前比对（关快照隔离后另一路在识别期间改过这张）只重来库内那一段：识别、扣费、取件、上传都
     只做一次；用尽按队列稍后再来，重跑从检查点取回结果；记不上的原件登记删掉。"""
