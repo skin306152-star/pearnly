@@ -14,15 +14,15 @@ steps, judge = base.steps, base.judge
 
 def prepare(lab, manifest):
     params = base.prepare(lab, manifest)
-    since = lab.python(manifest["site"], "print(json.dumps(str(frappe.utils.now_datetime())))")
+    since = lab.python(manifest["site"], "print(json.dumps({'now': str(frappe.utils.now_datetime())}))")["now"]
     return {**params, "since": since, "before": lab.site_config(manifest["site"], {KEY: 0}).get(KEY)}
 
 
 def verify(lab, manifest, params, camera_code=None):
     jobs = lab.python(manifest["site"], f"""
-print(json.dumps(frappe.get_all("Pearnly Export", filters={{"user": {base.USER!r}, "creation": [">=", {params["since"]!r}],
-    "build_method": "pearnly_cowork.reconciliation.income_recon_service.export"}}, pluck="status", limit_page_length=5)))
-""")
+print(json.dumps({{"jobs": frappe.get_all("Pearnly Export", filters={{"user": {base.USER!r}, "creation": [">=", {params["since"]!r}],
+    "build_method": "pearnly_cowork.reconciliation.income_recon_service.export"}}, pluck="status", limit_page_length=5)}}))
+""")["jobs"]
     return [*base.verify(lab, manifest, params, camera_code),
             {"case": "工作簿只排过一次后台、已做完", "seen": jobs, "ok": jobs == ["done"]}]
 

@@ -14,7 +14,7 @@ KEY = "pearnly_export_sync_rows"
 
 def prepare(lab, manifest):
     params = base.prepare(lab, manifest)
-    since = lab.python(manifest["site"], "print(json.dumps(str(frappe.utils.now_datetime())))")
+    since = lab.python(manifest["site"], "print(json.dumps({'now': str(frappe.utils.now_datetime())}))")["now"]
     return {**params, "since": since, "before": lab.site_config(manifest["site"], {KEY: 0}).get(KEY)}
 
 
@@ -32,9 +32,9 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     jobs = lab.python(manifest["site"], f"""
-print(json.dumps(frappe.get_all("Pearnly Export", filters={{"user": "admin@erp.regression", "creation": [">=", {params["since"]!r}],
-    "build_method": "pearnly_erp_portal.masters.company_export.build"}}, fields=["status", "arguments"], limit_page_length=5)))
-""")
+print(json.dumps({{"jobs": frappe.get_all("Pearnly Export", filters={{"user": "admin@erp.regression", "creation": [">=", {params["since"]!r}],
+    "build_method": "pearnly_erp_portal.masters.company_export.build"}}, fields=["status", "arguments"], limit_page_length=5)}}))
+""")["jobs"]
     return [*base.verify(lab, manifest, params, camera_code),
             {"case": "排过一条后台导出、已做完、带着这家公司", "seen": jobs,
              "ok": len(jobs) == 1 and jobs[0]["status"] == "done" and '"company": ""' not in jobs[0]["arguments"]}]
