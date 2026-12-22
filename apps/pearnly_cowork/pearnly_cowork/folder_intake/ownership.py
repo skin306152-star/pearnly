@@ -7,7 +7,7 @@
 `docs/work/2026-12-15-cowork-own-records-评估.md` 第 3.2 节，本步记录 `docs/work/2026-12-15-cowork-own-cards-step3.md`。
 
 定时任务的单在识别记录上没有单独的标记（``request_key`` 存的是散列），只能按原件（``source_file``）对回
-「Cowork Folder Intake File」的文件行（同 `push.source_rules`）。
+「Cowork Folder Intake File」的文件行（:func:`task_histories`，自动推扫描与待处理共用这一个判据）。
 """
 
 import frappe
@@ -15,6 +15,22 @@ import frappe
 HISTORY = "Cowork OCR History"
 FILE = "Cowork Folder Intake File"
 RULE = "Cowork Folder Intake Rule"
+
+
+def task_histories(names):
+    """钩子 ``cowork_push_task_histories``：这几张票里出自定时任务的（原件登记在任务的文件行里）。网页上传 / LINE 的自动推扫描
+    据此不碰它们（定时任务的票由 `folder_intake.push.push_one` 自己判）。只读。"""
+    names = [name for name in dict.fromkeys(names or ()) if name]
+    if not names:
+        return set()
+    rows = frappe.get_all(HISTORY, filters={"name": ["in", names]}, fields=["name", "source_file"],  # bounded: 传进来的几张
+                          ignore_permissions=True, limit_page_length=len(names))
+    sources = sorted({row.source_file for row in rows if row.source_file})
+    if not sources:
+        return set()
+    known = set(frappe.get_all(FILE, filters={"source_file": ["in", sources]}, pluck="source_file",  # bounded: 上面那几张的原件
+                               ignore_permissions=True, limit_page_length=0))
+    return {row.name for row in rows if row.source_file in known}
 
 
 def owners(user=None) -> list:
@@ -30,10 +46,6 @@ def keep(names, user=None) -> set:
     names = [name for name in dict.fromkeys(names or ()) if name]
     if not names:
         return set()
-    rows = frappe.get_all(HISTORY, filters={"name": ["in", names]}, fields=["name", "owner", "source_file"],  # bounded: 传进来的几张
-                          limit_page_length=len(names))
-    mine = {row.name for row in rows if row.owner == user}
-    sources = {row.source_file for row in rows if row.name not in mine and row.source_file}
-    from_tasks = set(frappe.get_all(FILE, filters={"source_file": ["in", sorted(sources)]}, pluck="source_file",  # bounded: 上面那几张的原件
-                                    limit_page_length=len(sources))) if sources else set()
-    return mine | {row.name for row in rows if row.name not in mine and row.source_file in from_tasks}
+    mine = set(frappe.get_all(HISTORY, filters={"name": ["in", names], "owner": user}, pluck="name",  # bounded: 传进来的几张
+                              limit_page_length=len(names)))
+    return mine | task_histories([name for name in names if name not in mine])
