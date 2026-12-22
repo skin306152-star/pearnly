@@ -100,12 +100,14 @@ def recognise(attachments, document_name=None, billing_reference=None, progress=
         line_memory.fill(result.get("lines"), company=company, direction="sales",
                          party_tax=contracts.buyer_tax(result.get("buyer_tax_id")) or "", party_name=result.get("buyer_name"),
                          ledger=book_match.matcher(company, book_match.book_for(company, result.get("doc_date"))))
+    from pearnly_erp_portal.integrations import line_flow
+
     customer = _customer(result, company)
     # 同税号几个客户档（`_customer` 回空）：页面客户栏留空、必填并聚焦，提交时必须选一个（`masters.selection.require_pick`，12-14）
     several = not customer and _several(result, company)
     result = {**result, "customer": customer, "party_several": several, "source": contracts.SOURCE_OCR,
               "image_sha256": files.combined_hash(hashes), "review": issues, "ocr_model": model, "additional": extras}
-    return {**result, **checks.marks(result)}
+    return {**result, **checks.marks(result), **line_flow.printed_payment("sales", result)}
 
 
 def _customer(result, company):
@@ -150,6 +152,8 @@ def _structured(raw):
         result["document_type"] = tax_rules.normalize(raw.get("document_type")) or tax_codes.OTHER
     if raw.get("debit_note") is True:
         result["debit_note"] = True
+    if raw.get("printed_payment"):
+        result["printed_payment"] = raw["printed_payment"]  # 票面写明的现 / 赊（`recognition.claude.to_raw`）
     if isinstance(raw.get("party_marks"), dict):
         result["party_marks"] = raw["party_marks"]  # 票面客户编号 / 分店原文（`recognition.claude.to_raw`），随识别标记落单
     _finish(result)

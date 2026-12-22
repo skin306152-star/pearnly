@@ -45,6 +45,19 @@ DIRECTION_LABELS = {"purchase": "Buy", "sales": "Sell"}
 MAX_CHOICES = pick.LIMIT
 PURCHASE_METHODS = ("cash", "transfer", "promptpay", "bank", "cheque", "other")
 SALES_METHODS = ("cash", "transfer", "promptpay", "other")
+
+
+def printed_payment(direction, result) -> dict:
+    """票面写明的付款（识别结果的 ``printed_payment``，12-22）→ 单据的 ``is_paid`` / ``payment_method``；票面没写明回空（各入口照原来的
+    默认与记住的）。"""
+    from pearnly_core.tax_documents import payment_terms
+
+    code = str((result or {}).get("printed_payment") or "")
+    if not code:
+        return {}
+    if code == payment_terms.CREDIT:
+        return {"is_paid": 0}
+    return {"is_paid": 1, "payment_method": payment_terms.method(code, PURCHASE_METHODS if direction == "purchase" else SALES_METHODS)}
 METHOD_LABELS = {"cash": "Cash", "transfer": "Transfer", "promptpay": "PromptPay",
                  "bank": "Bank", "cheque": "Cheque", "other": "Other"}
 # 手打也能选方向。用户手打的词不翻译；日文同按钮上的字（仕入 / 売上，11-08）。
