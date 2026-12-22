@@ -122,14 +122,17 @@ def save(name) -> dict:
 
 def outcome(name) -> dict:
     """这张票此刻的推送结果（同录入列表，票上的推送状态）：``{"status": "" | pending | success | failed | unknown, "docnum", "reason"}``；
-    ``reason`` 是给人看的那句（同列表悬浮，`export_facts.reason_text`）；停在「要人选」的另带 ``choice``（:func:`_to_choose`）。没推过 / 已删回空状态；
+    ``reason`` 是给人看的那句（成功的只在新建对方的地址没写全时有；同列表悬浮，`export_facts.reason_text`）；停在「要人选」的另带 ``choice``（:func:`_to_choose`）。没推过 / 已删回空状态；
     空状态是被人撤回来的另带 ``taken_back``（撤掉的那条推送记录）。LINE 卡片「保存」后的回执用（`line.save`）。"""
     row = frappe.db.get_value(HISTORY, name, ["last_push_status", "last_push_reason", "last_push_record"], as_dict=True) or {}
     status = row.get("last_push_status") or ""
     if status == "success":
         docnum = frappe.db.get_value("Cowork Push Record", row.get("last_push_record"), "external_docnum") \
             if row.get("last_push_record") else ""
-        return {"status": "success", "docnum": docnum or "", "reason": ""}
+        from pearnly_cowork.push import address_note
+
+        record = row.get("last_push_record")
+        return {"status": "success", "docnum": docnum or "", "reason": address_note.many([record]).get(record, "")}
     if status == "pending":
         return {"status": "pending", "docnum": "", "reason": _idle_reason(name)}
     from pearnly_cowork.push import unknown
