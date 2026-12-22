@@ -73,12 +73,14 @@ def _business(rows) -> str:
 def start(task_name: str) -> Dict[str, Any]:
     """代录任务准备中：开（或重开）这次开始前的那张卡。本人、任务还在准备中才开。回引导运行的样子。"""
     from pearnly_core.assistant.guide import run
-    from pearnly_core.express_operator import tasks
+    from pearnly_core.express_operator import api, tasks
 
     task = tasks.read(task_name)
     if task.get("status") != "preparing":
         frappe.throw(_("Invalid request"))
     rows = _candidates(task["company"], task.get("period") or "")
+    if len(rows) > api.SOURCES_MAX:
+        api.too_many()
     return run.start(str(task.get("session_id") or ""), _business(rows), doc_ids=[str(row["doc_id"]) for row in rows],
                      at="asking", operator={"task": task_name, "period": str(task.get("period") or "")})
 

@@ -1218,9 +1218,14 @@ class HandsInByBatches(Base):
                                "p.status": lambda company, ids: [{"doc_id": i, "state": "queued"} for i in ids],
                                "p.precheck": lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}})
         self.task = tasks.create("CO-1", "2026-10")["name"]
-        for patcher in (mock.patch.object(frappe, "enqueue", lambda job, **kw: self.queued.append(kw), create=True),
-                        mock.patch.object(tasks, "hold_answers", lambda company, answers: self.remembered.update(
-                            {doc_id: rows for doc_id, rows in answers.items() if rows}))):
+        self.locked = False
+        lock = types.SimpleNamespace(acquire=lambda blocking=True: not self.locked, release=lambda: None)
+        cache = types.SimpleNamespace(lock=lambda *a, **k: lock, get_value=self.remembered.get,
+                                      set_value=lambda key, value, expires_in_sec=None: self.remembered.__setitem__(key, value))
+        for patcher in (mock.patch.object(frappe, "enqueue", lambda job, **kw: self.queued.append((job, kw)), create=True),
+                        mock.patch.object(frappe, "cache", cache, create=True),
+                        mock.patch.object(frappe, "set_user", lambda user: None, create=True),
+                        mock.patch.object(frappe.local, "site", "s", create=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -1233,14 +1238,37 @@ class HandsInByBatches(Base):
         self.assertEqual(len(out["results"]), 450)
         self.assertEqual((len(self.submitted[0][0]), len(self.waiting()), len(self.queued)), (200, 250, 1))
         self.assertIn("D0449", self.submitted[0][0])            # 说了再录一次的在当场这一批（放行只跟着这次交单）
-        self.assertEqual(list(self.remembered), ["D0300"])       # 后面几批的答案先记下
+        self.assertEqual(self.waiting_after_settle(), 250)       # 页面收尾不抢着交
         while self.queued:                                       # 后台一趟接一趟
-            self.queued.pop()
-            tasks.settle(self.task)
-        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [200, 200, 50])
+            job, kw = self.queued.pop()
+            self.queued.clear()
+            self.assertEqual(job, tasks.HAND_JOB)
+            tasks.hand_next(kw["name"])
+        given = {doc_id: rows for _ids, _batch, answers in self.submitted for doc_id, rows in answers.items()}
+        self.assertEqual(given["D0300"], [{"kind": "payment", "value": "cash"}])   # 同意过的答案随那一批交
+        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [200] + [20] * 12 + [10])
         self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)   # 不重不漏
         self.assertEqual(self.waiting(), [])
         self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).status, "queued")
+
+    def waiting_after_settle(self):
+        tasks.settle(self.task)
+        self.assertEqual(len(self.submitted), 1)
+        return len(self.waiting())
+
+    def test_two_rounds_at_once_do_not_hand_in_the_same_documents_twice(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        self.locked = True    # 上一趟还在交
+        tasks.hand_next(self.task)
+        self.assertEqual((len(self.submitted), len(self.waiting())), (1, 250))
+
+    def test_stopping_the_task_hands_in_nothing_more_and_continue_picks_them_up(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        tasks.push_control(self.task, tasks.STOP, [])
+        tasks.hand_next(self.task)
+        self.assertEqual((len(self.submitted), self.waiting()), (1, []))
+        left = [row for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents if row.state == "not_done"]
+        self.assertEqual((len(left), {tasks._batch_stopped(row.reason) for row in left}), (250, {True}))
 
     def test_exactly_200_go_in_at_once(self):
         api.hand_in("CO-1", self.task, self.ids[:200])

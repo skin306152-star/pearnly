@@ -12,6 +12,7 @@ CC 本机只缓存执行中的进度（任务号即 CC 的批次号）。
 from __future__ import annotations
 
 import re
+from collections import Counter
 from datetime import datetime, timedelta
 
 import frappe
@@ -43,6 +44,7 @@ WAITING_FOR_CC = "waiting_for_cc"
 # 接着按批交完（:func:`_conclude`），不整批拒、不要人分几次点（12-22；原来 201–1000 张开始时整批「请求无效」）
 HAND_MAX = 200
 HANDING_IN = "handing_in"
+HAND_STEP = 20  # 后台每交这么多张记一次、看一眼停止没有
 WRITTEN = "written"  # 产品交单回执：同一张票已写进 Express，默认跳过（``api.start`` 的 again 放行）
 CHOICE_NEEDED = "choice_needed"  # 两产品「要人选一次」的原因前缀（Cowork 推送准备、ERP `express.contracts.CHOICE`）
 FINAL = ("finished", "stopped")
@@ -383,14 +385,11 @@ def handing(name, doc_ids) -> set:
 
 def _conclude(doc) -> None:
     """没定下来的单问产品，写回子表；都有结论了推出任务状态。等电脑的单（还没推出去，产品会说「已取消」）不问，先再交一次；排着等交单的
-    （:data:`HANDING_IN`）一次接着交一批，还有就再排一趟。"""
+    （:data:`HANDING_IN`）也不问，由 :func:`hand_next` 按批交。"""
     waiting = [row for row in doc.get("documents") or [] if _waiting(row)]
-    handing = [row for row in doc.get("documents") or [] if _handing(row)]
-    if handing:
-        _resubmit(doc, handing, by=None)
     if waiting:
         _resubmit(doc, waiting, by=None, split=False)
-    waiting += handing
+    waiting += [row for row in doc.get("documents") or [] if _handing(row)]
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
                    (row.state in OPEN_STATES or _may_land(row))])
     _finish(doc)
@@ -454,6 +453,9 @@ def settle(name) -> dict:
         _conclude(doc)
         _reopen(doc)
         _save(doc)
+        left = sum(1 for row in doc.get("documents") or [] if _handing(row))
+        if left:
+            hand_on(doc.name, left)  # 还排着没交的：后台那一趟在就不重排，中断了就接上
         return view(doc)
 
     return _current(change)
@@ -553,6 +555,9 @@ def _withdraw(doc) -> bool:
     """停止当场生效（12-22 真机：等电脑时点停止，只记下等电脑来取，电脑一上线先领单、照录进账套）：没定下来的单全部撤回——还没推出去
     在等电脑的、排在写账队列里的，都记成「已停止」，之后不再交、不会被领走；电脑正在录的照原来的停止规则由它自己收。
     回还有没有在电脑手里的单。"""
+    for row in doc.get("documents") or []:
+        if _handing(row):
+            row.state, row.reason = "not_done", STOPPED_REASON  # 还没轮到交的（:data:`HANDING_IN`）没有东西要撤，不再交
     rows = [row for row in doc.get("documents") or [] if row.state in OPEN_STATES]
     done = products.withdraw(doc.company, [row.doc_id for row in rows])
     for row in rows:
@@ -646,15 +651,14 @@ def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
     ``None`` = 不是人点的（等电脑的后台再交），不改。"""
     from pearnly_core.assistant import guided
 
+    for row in rows if by is not None else ():
+        row.handed_by = by  # 留给后台接着交的那几张也记：是同一次点的
     later = []
     if split and len(rows) > HAND_MAX:
         rows, later = first_batch(rows, again, key=lambda row: row.doc_id)
-        with guided.within(doc.session_id or ""):
-            hold_answers(doc.company, {row.doc_id: (answers or {}).get(row.doc_id) for row in later})
+        hold_answers(doc.name, {row.doc_id: (answers or {}).get(row.doc_id) for row in later})
         for row in later:
             row.state, row.reason = "queued", HANDING_IN
-            if by is not None:
-                row.handed_by = by
     batch = {"id": doc.name, "total": len(rows), "start_at": 0, "task": doc.name}
     listed = [row.doc_id for row in rows if row.doc_id in set(again or ())]
     if listed:
@@ -666,19 +670,7 @@ def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
                                                                     doc.computer or "", answers or {})}
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     for row in rows:
-        result = results.get(row.doc_id) or {}
-        if by is not None:
-            row.handed_by = by
-        row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
-        if str(result.get("status") or "") in ("sent", "queued"):
-            row.state, row.reason = "queued", ""
-        elif str(result.get("status") or "") == WAITING_FOR_CC:
-            row.state, row.reason = "queued", WAITING_FOR_CC
-        elif str(result.get("status") or "") == WRITTEN:
-            row.state, row.reason = "skipped", str(result.get("reason") or "")[:REASON_MAX]  # 同首次交单（:func:`attach`）：原因是那张的单号
-        else:
-            row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
-            row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
+        _took(row, results.get(row.doc_id) or {})
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     # 没有另交、因为已有一件：在排的照实写排队，已写成的写已入账与单号，不记成没录成
     _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason in ALREADY])
@@ -686,6 +678,20 @@ def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
         doc.status, doc.finished_at = "queued", None
     if later:
         hand_on(doc.name, len(later))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
+
+
+def _took(row, result) -> None:
+    """产品对这一张的交单结论写到那一行。"""
+    row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
+    if str(result.get("status") or "") in ("sent", "queued"):
+        row.state, row.reason = "queued", ""
+    elif str(result.get("status") or "") == WAITING_FOR_CC:
+        row.state, row.reason = "queued", WAITING_FOR_CC
+    elif str(result.get("status") or "") == WRITTEN:
+        row.state, row.reason = "skipped", str(result.get("reason") or "")[:REASON_MAX]  # 同首次交单（:func:`attach`）：原因是那张的单号
+    else:
+        row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
+        row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
 
 
 def first_batch(items, again=(), key=str) -> tuple:
@@ -704,20 +710,81 @@ def first_batch(items, again=(), key=str) -> tuple:
     return now, later
 
 
-def hold_answers(company, answers) -> None:
-    """留给后台交的那些单，这次一起给的答案先照开始前同一套记法记下（后台交单时按记下的判，不再带答案）。"""
-    from pearnly_core.write_precheck import products as precheck_products
+ANSWERS_KEEP = int(timedelta(days=7).total_seconds())  # 同任务失效（:data:`EXPIRE_AFTER`）
 
+
+def _answers_key(name) -> str:
+    return f"pearnly_operator_answers:{name}"
+
+
+def hold_answers(name, answers) -> None:
+    """留给后台交的那些单，这次一起给的答案原样留着，轮到时随那一批交给产品（不能先照「记住」的记法记：用户同意的预选只用在这一次，
+    ``remember`` 为假的记不下，11-30 同一个坑）。缓存丢了，那几张照常停下问人。"""
     given = {doc_id: list(rows) for doc_id, rows in (answers or {}).items() if rows}
     if given:
-        precheck_products.remember(company, given)
+        held = frappe.cache.get_value(_answers_key(name)) or {}
+        frappe.cache.set_value(_answers_key(name), {**held, **given}, expires_in_sec=ANSWERS_KEEP)
 
 
 def hand_on(name, left: int) -> None:
-    """提交后排一趟后台收尾，把 :data:`HANDING_IN` 的单接着交一批（``left``：还剩几张，同一批只排一趟）。后台中断了，页面打开任务
-    时的收尾、:func:`wake_waiting` 会接着交。"""
-    frappe.enqueue(REFRESH_JOB, queue="default", enqueue_after_commit=True, job_id=f"pearnly-operator-hand:{name}:{left}",
-                   deduplicate=True, task=name)
+    """提交后排一趟后台，把 :data:`HANDING_IN` 的单接着交一批（``left``：还剩几张，同一批只排一趟）。"""
+    frappe.enqueue(HAND_JOB, queue="default", enqueue_after_commit=True, job_id=f"pearnly-operator-hand:{name}:{left}",
+                   deduplicate=True, name=name)
+
+
+def hand_next(name) -> None:
+    """后台：以任务主人身份把排着的（:data:`HANDING_IN`）交一批，还有就再排一趟。同一个任务同一时刻只有一趟在交（按任务加锁，不等）：
+    交单途中产品会提交、任务行的锁放开，不锁的话两趟会认领同一批、各交一遍。交完重新锁任务行，按最新的样子写结论。"""
+    owner = frappe.db.get_value(DOCTYPE, {"name": str(name)}, "owner")
+    if not owner:
+        return
+    frappe.set_user(owner)
+    from pearnly_core.assistant import guided
+
+    lock = frappe.cache.lock(f"{frappe.local.site}:pearnly_operator_hand:{name}", timeout=HAND_SECONDS)
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        held, left = frappe.cache.get_value(_answers_key(name)) or {}, 0
+        for _part in range(HAND_MAX // HAND_STEP):
+            frappe.db.commit()  # 结束读快照：读到上一趟刚写的、用户刚点的停止
+            doc = _own(name)
+            batch = [row.doc_id for row in doc.get("documents") or [] if _handing(row)][:HAND_STEP]
+            if not batch or doc.status not in ("queued", "running"):
+                return
+            with guided.within(doc.session_id or ""):
+                results = {str(r.get("doc_id")): r for r in products.submit(  # loop-query: 每次几张，交一次记一次
+                    doc.company, batch, {"id": doc.name, "total": len(batch), "start_at": 0, "task": doc.name}, doc.computer or "",
+                    {doc_id: held[doc_id] for doc_id in batch if held.get(doc_id)})}
+            left = _current(lambda: _handed_batch(name, set(batch), results))  # loop-query: 同上
+            frappe.db.commit()
+        if left:
+            hand_on(name, left)
+            frappe.db.commit()
+    finally:
+        try:
+            lock.release()
+        except Exception:  # noqa: BLE001 — 锁到点自己过期了
+            pass
+
+
+def _handed_batch(name, batch, results) -> int:
+    """这一批的结论写回任务；回还排着几张。交到一半点了停止的：那时这几张还没交成、停止没撤到它们，这里照停止再撤一次；
+    电脑已经在录的那张，把停止交给那台电脑。"""
+    doc = _own(name, for_update=True)
+    stopped = False
+    for row in doc.get("documents") or []:
+        if row.doc_id in batch and (_handing(row) or row.reason == STOPPED_REASON):
+            halted = row.reason == STOPPED_REASON
+            _took(row, results.get(row.doc_id) or {})
+            stopped = stopped or (halted and row.state in OPEN_STATES)
+    if stopped and _withdraw(doc):
+        if doc.status in FINAL + ("attention",):
+            doc.status, doc.finished_at = "running", None
+        doc.controls = frappe.as_json([{"action": STOP, "doc_id": "", "at": str(now_datetime())}])
+    left = sum(1 for row in doc.get("documents") or [] if _handing(row))
+    _save(doc)
+    return left
 
 
 # 交过一次的任务再按写入计划交单（`api.start` 任务不在准备中时，:func:`rehand`）：跳过的单逐张给原因（给 CC 如实转述）
@@ -860,6 +927,8 @@ def _batch_stopped(reason) -> bool:
 
 
 # ── 等电脑的单（:data:`WAITING_FOR_CC`）：电脑读到账套资料后叫醒任务再交 ────────────────────────────────────
+HAND_JOB = "pearnly_core.express_operator.tasks.hand_next"
+HAND_SECONDS = 600  # 一批最多交这么久（比队列任务的时限长：任务被杀后锁自己放开）
 REFRESH_JOB = "pearnly_core.express_operator.feed.refresh"  # 以任务主人身份 settle（同产品回执写回后的刷新）
 
 
@@ -873,8 +942,8 @@ def waiting_documents() -> list:
         return []
     rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", open_tasks], "state": "queued",  # bounded: 开着的任务里等电脑的单
                                              "reason": ["in", [WAITING_FOR_CC, HANDING_IN]]},
-                          fields=["parent", "doc_id"], order_by="parent asc, idx asc", limit_page_length=0)
-    return [{"task": r.parent, "doc_id": r.doc_id} for r in rows]
+                          fields=["parent", "doc_id", "reason"], order_by="parent asc, idx asc", limit_page_length=0)
+    return [{"task": r.parent, "doc_id": r.doc_id, "reason": r.reason} for r in rows]
 
 
 def wake_waiting(*_args, **_kwargs) -> None:
@@ -883,7 +952,10 @@ def wake_waiting(*_args, **_kwargs) -> None:
     from pearnly_core.transaction.queue import enqueue_latest
 
     try:
-        for name in dict.fromkeys(item["task"] for item in waiting_documents()):
+        waiting = waiting_documents()
+        for name, left in Counter(item["task"] for item in waiting if item["reason"] == HANDING_IN).items():
+            hand_on(name, left)  # 后台那一趟中断了的接着交
+        for name in dict.fromkeys(item["task"] for item in waiting if item["reason"] == WAITING_FOR_CC):
             enqueue_latest(REFRESH_JOB, queue="short", enqueue_after_commit=True, job_id=f"pearnly-operator-feed:{name}", task=name)
     except Exception:
         frappe.log_error(title="Operator waiting wake failed")

@@ -42,7 +42,7 @@ def hand(guide_decl: Mapping[str, Any], ctx: Dict[str, Any], files: List[str]) -
         return {"batches": [], "refused": {}, "todo": list(files)}
     refused = {str(item): str(reason) for item, reason in (made.get("refused") or {}).items()}
     busy = [item for item in now if refused.get(item) in BUSY]
-    _record(ctx, [item for item in now if item not in refused])
+    _record(ctx, [item for item in now if item not in busy])   # 没收下的也走一遍：由它把原因记在任务那一行上（没识别、不扣费）
     return {"batches": [str(batch) for batch in made.get("batches") or ()],
             "refused": {item: reason for item, reason in refused.items() if item not in busy}, "todo": [*busy, *todo]}
 
@@ -110,6 +110,7 @@ def _one(guide_decl, ctx, item) -> Dict[str, Any]:
         frappe.db.rollback()
         frappe.clear_messages()
         frappe.log_error(title="Assistant guide file hand-in failed")
+        _record(ctx, [item])
         return {"batches": [], "refused": {item: READ_FAILED}, "todo": []}
 
 

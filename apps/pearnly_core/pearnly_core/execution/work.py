@@ -55,8 +55,19 @@ def submit(kind, reference, arguments, user):
 
 
 def room() -> int:
-    """这个站点此刻还能再排几份识别（每个商户的名额减去没落定的）；交之前先看，不够就等，不去撞 ``QueueFull``。"""
-    return max(0, budget.config()["tenant_pending"] - frappe.db.count(DT, {"status": ["in", ACTIVE]}))
+    """这个站点此刻还能再排几份识别：同 :func:`submit` 受理的几道——识别没暂停、本站没落定的、本商户与全部商户已占的名额；读不到按没有
+    名额。交之前先看，不够就等：有的产品要先建记录、存原件才知道交不进去（ERP 收单），撞一次留一条失败记录。"""
+    if frappe.conf.get("pearnly_ocr_paused") or frappe.conf.get("maintenance_mode"):
+        return 0
+    cfg, now = budget.config(), utcnow().replace(tzinfo=timezone.utc).timestamp()
+    pending = budget.PREFIX + "pending"
+    try:
+        client = budget.redis()
+        everyone, mine = client.zcount(pending, now, "+inf"), client.zcount(pending + ":" + budget.tenant(), now, "+inf")
+    except (RedisError, Deferred):
+        return 0
+    mine = max(mine, frappe.db.count(DT, {"status": ["in", ACTIVE]}))
+    return max(0, min(cfg["tenant_pending"] - mine, cfg["pending"] - everyone))
 
 
 def _submit(kind, reference, arguments, user):

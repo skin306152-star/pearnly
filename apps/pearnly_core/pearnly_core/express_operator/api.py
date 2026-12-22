@@ -229,6 +229,11 @@ def remember(company, answers, task=""):
 LEFT_OUT = "left_out"  # 写入计划跳过原因：用户在对话里说这次不录（`tasks.leave_out`）
 
 
+def too_many() -> None:
+    """这个月的待录单超过一次能判的张数：说清几张、怎么办（开始卡 `guide_start.start` 与写入计划同一句）。"""
+    frappe.throw(_(SOURCES_TOO_MANY).format(f"{SOURCES_MAX:,}"))
+
+
 def source_rows(company, period) -> list:
     """这家公司这个月此刻的全部资料行（产品 ``sources`` 分页取全、按单号去重）；超过 ``SOURCES_MAX`` 照实拒，不悄悄截断。"""
     rows, offset = [], 0
@@ -241,7 +246,7 @@ def source_rows(company, period) -> list:
             break
         offset = int(following)
     if len(rows) > SOURCES_MAX:
-        frappe.throw(_(SOURCES_TOO_MANY).format(f"{SOURCES_MAX:,}"))
+        too_many()
     return list({str(row["doc_id"]): row for row in rows}.values())
 
 
@@ -399,7 +404,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     now, later = tasks.first_batch(doc_ids, again) if task else (doc_ids, [])
     if later:
         # 一次请求里只交前一批，其余记成排队、由后台接着交（`tasks.HANDING_IN`）
-        tasks.hold_answers(company, {doc_id: answers.get(doc_id) for doc_id in later})
+        tasks.hold_answers(str(task), {doc_id: answers.get(doc_id) for doc_id in later})
     resumed = bool(admitted.get("submitting"))
     admitted["submitting"] = True
     results = admitted.get("results")
