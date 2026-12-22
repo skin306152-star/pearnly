@@ -69,13 +69,20 @@ def steps(params, camera_code=None):
     title, line, company = params["title"], params["line"], params["company"]
     plan_line = params["tag"] + " 写入 [lab-tool]" + json.dumps({"name": "pearnly_write_plan", "input": {}}) + "[/lab-tool]"
     return [
-        {"name": "切到代录", "js": JS + "const switched=await toMode('operator'); const ok=await until(()=>q('[data-slot=\"cc-chin-company\"]')); "
+        {"name": "切到代录", "js": JS + f"const TITLE={json.dumps(title)}; " + "const switched=await toMode('operator'); const ok=await until(()=>q('[data-slot=\"cc-chin-company\"]')); "
          "const before=(await listed('operator')).map(s=>s.id); "
+         # 本人只有一家公司：新建页自动选上（12-02 一套菜单规则）；在选择公司窗口点「最近」清掉公司，回到没选公司
+         "const chinText=()=>(q('[data-slot=\"cc-chin-company\"]')?.innerText||'').trim(); "
+         "const auto=await until(()=>chinText().includes(TITLE),40); "
+         "if(auto){q('[data-slot=\"cc-chin-company\"]').click(); const box=()=>q('[data-slot=\"cc-company-picker\"]'); await until(box,40); "
+         "const recents=()=>q('[data-slot=\"cc-company-picker-recents\"]'); await until(()=>recents()&&!recents().disabled,40); "
+         "recents().click(); await until(()=>!box(),40); await sleep(1000);} "
+         "const cleared=!chinText().includes(TITLE); "
          # 没选公司：写了字也发不出（代录任务要公司和月份，同直写「先选公司」的下巴）
          "const ta=q('textarea.aui-composer-input'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ta,'x'); "
          "ta.dispatchEvent(new Event('input',{bubbles:true})); await sleep(400); const blocked=!!q('button.aui-composer-send')?.disabled; "
          "Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ta,''); ta.dispatchEvent(new Event('input',{bubbles:true})); "
-         "return {switched, ok, mode: mode(), welcome: !!q('.aui-thread-welcome-root'), blocked, before};"},
+         "return {switched, ok, auto, cleared, mode: mode(), welcome: !!q('.aui-thread-welcome-root'), blocked, before};"},
         {"name": "选公司说一句", "js": JS + f"const picked=await pickCompany({json.dumps(title)}); "
          "const period=q('[data-slot=\"cc-period-chip\"]')?.innerText.trim()||''; "
          # 实验室不起 socketio：页面的实时通道连不上，事件全靠补拉（11-23 Flows 手机格开始前卡片不出那一路）
@@ -140,8 +147,9 @@ def judge(params, results, camera_code=None):
     new = [sid for sid in side.get("mine") or [] if sid not in (switch.get("before") or [])]
     row = next((s for s in side.get("operator") or [] if s["id"] in new), {})
     return [
-        {"case": "切到代录：新建页就是直写的新建页（问候、下巴的公司胶囊），没选公司写了字也发不出", "seen": switch,
-         "ok": bool(switch.get("ok")) and switch.get("mode") == "operator" and bool(switch.get("welcome")) and bool(switch.get("blocked"))},
+        {"case": "切到代录：新建页就是直写的新建页（问候、下巴的公司胶囊），没选公司（只有一家时自动选上的先点「最近」清掉）写了字也发不出", "seen": switch,
+         "ok": bool(switch.get("ok")) and switch.get("mode") == "operator" and bool(switch.get("welcome"))
+         and bool(switch.get("cleared")) and bool(switch.get("blocked"))},
         {"case": "选了公司（月份默认当月）说一句：交给这段会话的 CC，回复照对话画，等回复时出状态行、回复到了收起", "seen": made,
          "ok": bool(made.get("picked")) and bool(made.get("sent")) and bool(made.get("got")) and params["line"] in (made.get("user") or [])
          and bool(made.get("indicator")) and made.get("after") == 0 and made.get("mode") == "operator"},

@@ -70,6 +70,11 @@ export function moveSession(sessionId: string, filing: Filing, ledger?: string):
     ...(ledger ? { ledger } : {}) });
 }
 
+/** 还没挂公司的对话挂上用户刚选的那家（只能挂一次）；refused 时 reason 是原因码。 */
+export function fileFirst(sessionId: string, project: string, period: string): Promise<{ status: string; reason?: string; project?: string; period?: string }> {
+  return post("file_first", { session_id: sessionId, project, period });
+}
+
 /** 本对话账套的一项（服务端 pearnly_core.assistant.ledger，编号由产品给、页面不拆）：covers = 覆盖这个月。 */
 export type LedgerOption = { id: string; label: string; covers: boolean };
 /** 右栏账套下拉（GET，只读）：current 是本对话账套的编号（"" = 未定）；这家没有本对话账套时 options 为空。 */

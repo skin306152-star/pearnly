@@ -48,8 +48,8 @@ class TitleBarSourceTests(unittest.TestCase):
         self.assertIn("if (!remoteId || !project || !title) return null;", company)
         self.assertNotIn("useOpenCompany", company)
         mobile = projects.split("export const MobileCompanyItem: FC", 1)[1].split("\n};", 1)[0]
-        self.assertIn("onSelect={openCompanyCard}", mobile)
-        self.assertIn("if (!kind || !remoteId || !project || !title) return null;", mobile)
+        self.assertIn("onSelect={choose ?? openCompanyCard}", mobile)
+        self.assertIn("if (!kind || !remoteId || (project ? !title : !choose)) return null;", mobile)
         self.assertIn("<MobileCompanyItem />", app.split("function MobileChatPill(", 1)[1].split("\nfunction ", 1)[0])
 
     def test_top_right_files_and_panel_toggle(self):

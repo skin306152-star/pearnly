@@ -58,37 +58,50 @@ def _allowed(guide: Dict[str, Any]) -> bool:
 
 # 产品声明「这段对话的账本是哪一种」：``pearnly_guide_ledger = ["<点路径>"]``，函数(对话号, project=None) → ``declaration.LEDGERS`` 之一
 # （没有对话号的新建页以 ``project=`` 交首页选的公司，12-02；只收对话号的旧写法会判不出、菜单不过滤）；
-# 公司没接账本回 :data:`NO_LEDGER`；对话还没挂公司回 :data:`NO_COMPANY`；判不出回 None（不按账本过滤）。没声明的产品不按账本过滤
+# 公司没接账本回 :data:`NO_LEDGER`；对话还没挂公司回 :data:`NO_COMPANY`。判不出（出错、回了不认识的值）是 :data:`UNKNOWN`。没声明的产品回 None，不按账本过滤
 LEDGER_HOOK = "pearnly_guide_ledger"
-NO_LEDGER, NO_COMPANY = "none", "no_company"
+NO_LEDGER, NO_COMPANY, UNKNOWN = "none", "no_company", "unknown"
 
 
 def ledger_of(session_id: str, project: str = "") -> str | None:
-    """这段对话此刻的账本种类（产品判，见 :data:`LEDGER_HOOK`）；判不出 / 出错回 None。
+    """这段对话此刻的账本种类（产品判，见 :data:`LEDGER_HOOK`）；产品没声明回 None；判不出 / 出错回 :data:`UNKNOWN`，照常上报。
     ``project``：还没有对话的新建页，按首页选的公司判（调用方先核过本人能用，`guided.offered_for`）；有对话号时不看它。"""
     paths = frappe.get_hooks(LEDGER_HOOK) or []
-    if not (session_id or project) or not paths:
+    if not paths:
         return None
+    if not (session_id or project):
+        return NO_COMPANY
     try:
         hook = frappe.get_attr(paths[-1])
         found = hook(session_id) if session_id else hook("", project=project)
-    except Exception:  # noqa: BLE001 — 判不出不挡菜单：按不过滤处理
+    except Exception:  # noqa: BLE001 — 判不出不挡整份菜单：只出不挑账本的
         frappe.log_error(title="Assistant guide ledger check failed")
-        return None
-    return found if found in declaration.LEDGERS or found in (NO_LEDGER, NO_COMPANY) else None
+        return UNKNOWN
+    if found in declaration.LEDGERS or found in (NO_LEDGER, NO_COMPANY):
+        return found
+    frappe.log_error(title="Assistant guide ledger check failed", message=f"unknown ledger kind: {found!r}"[:300])
+    return UNKNOWN
+
+
+def _any_ledger(guide: Mapping[str, Any]) -> bool:
+    return set(guide.get("ledgers") or ()) >= set(declaration.LEDGERS)
 
 
 def fits_ledger(guide: Mapping[str, Any], ledger: str | None, mode: str = "chat") -> bool:
-    """这项业务在这个模式里对这种账本出不出现：None（判不出 / 产品没声明）不过滤；没接账本的一项都不出；还没挂公司时只出不挑账本的
-    （声明里三种账本都写了的；只对某几种账本的，选好公司再按账本出——没选公司先露出来、点了又被拒，是给人添堵，主会话 11-19）；
-    其余看声明的 ``ledgers``（代录不含 MR.ERP，`declaration.ledgers_of`，12-22）。"""
+    """菜单上这项业务在这个模式里对这种账本出不出现（直写 / 代录、ERP / Cowork 同一条，用户 12-02 / 12-22 定：先选公司再出菜单）：
+    None（产品没声明账本判定）不过滤；没挂公司、没接账本的一项都不出；判不出只出不挑账本的（宁可少出不错出）；其余看声明的
+    ``ledgers``（代录不含 MR.ERP，`declaration.ledgers_of`，12-22）。"""
     if ledger is None:
         return True
-    ledgers = set(guide.get("ledgers") or ())
-    if ledger == NO_COMPANY:
-        # 只认本对话公司的（``needs_company``，预扣税、公司资料）：没选公司露出来点了没有出路，同样选好公司再出（12-19 真机）
-        return ledgers >= set(declaration.LEDGERS) and fits_company(guide, "")
-    return ledger != NO_LEDGER and ledger in declaration.ledgers_of(guide, mode)
+    if ledger in (NO_COMPANY, NO_LEDGER):
+        return False
+    return _any_ledger(guide) if ledger == UNKNOWN else ledger in declaration.ledgers_of(guide, mode)
+
+
+def opens_on(guide: Mapping[str, Any], ledger: str | None, mode: str = "chat") -> bool:
+    """能不能开这项业务的卡：同菜单，另放行还没挂公司的对话（打字说要收款）——卡开出来页面随即弹「选择公司」，选好接着走；只放不挑账本
+    的，挑账本的要先知道是哪家。"""
+    return _any_ledger(guide) if ledger == NO_COMPANY else fits_ledger(guide, ledger, mode)
 
 
 def fits_company(guide: Mapping[str, Any], company: str) -> bool:
@@ -134,4 +147,4 @@ def opens(guide: Mapping[str, Any], mode: str) -> bool:
     return guide["id"] in offered().get(mode, []) or bool(guide.get("handed") and mode in guide["modes"] and _allowed(dict(guide)))
 
 
-__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered", "opens", "operator_refusal"]
+__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "UNKNOWN", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered", "opens", "opens_on", "operator_refusal"]

@@ -8,6 +8,7 @@
 // 卡上交回的值都是服务端给的选项码、对话文件 id 或用户在卡上填的数，按键交回（answerGuide），页面不拼、不改、不经模型。
 // 标题、选项名、事实行由服务端按本页语言翻好。只用标准组件（问卷部件、按钮、徽章、折叠）与 globals.css 的令牌。
 
+import { useAuiState } from "@assistant-ui/react";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { type FC, type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
@@ -24,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ask, guide, steps, t } from "@/i18n";
 import { businessName, noteRunView } from "@/lib/business";
 import { reportCaught } from "@/lib/caught";
+import { companyFirst, companyMissing } from "@/lib/company-first";
 import { dropCard, loadCard, saveCard } from "@/lib/managed-agents/drafts";
 import { type KeptForm, keptForm, packForm } from "@/lib/guide-kept";
 import { NearBottom } from "@/lib/follow-scroll";
@@ -512,6 +514,12 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   // 不在答题了（到了复核、办完、取消、失效）：存在本机的那份删掉
   const answering = !view || (view.status === "asking" && !!view.card);
   useEffect(() => { if (!answering) for (const tail of ["", "+decided"]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run]);
+  // 没选公司时开出来的卡（打字说收款）：随即弹「选择公司」，选好这张卡接着走（服务端补进这次引导，不算换卡）；关掉了可点下面的「公司」
+  const thread = useAuiState((s) => s.threadListItem.id);
+  const unfiled = !!view && OPEN_STEP.has(view.status) && !view.company && companyMissing(sessionId);
+  useEffect(() => {
+    if (unfiled) void companyFirst(thread, sessionId, true).then((chosen) => { if (chosen) load(); });
+  }, [unfiled, thread, sessionId, load]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   const act: Act = useMemo(() => (call, options) => {

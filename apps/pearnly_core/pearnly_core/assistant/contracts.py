@@ -1087,6 +1087,10 @@ GUIDE_ROUTED_FILES_NOTE = ("<guide_files>The files in this message were handed t
                            "these files yourself and do not ask which business they are; say in one short sentence that the card "
                            "is reading them.</guide_files>")
 
+NO_COMPANY_FILES_NOTE = ("<guide_files>The user's message carries files and this conversation is not filed under a company, so no "
+                         "card was opened and nothing was read or charged. When the files are documents to record, ask which company "
+                         "first (ask_user, then pearnly_file_conversation) and open the card with pearnly_guide and these files; "
+                         "otherwise answer the message.</guide_files>")
 GUIDE_BUSY_NOTE = ("<guide_files>A {business} guide card is still open in this conversation and has moved past taking files, so "
                    "the files in this message were not read. Tell the user in one short sentence to finish or cancel that card "
                    "first and then send these files again. Do not recognise or enter them another way.</guide_files>")
@@ -1099,6 +1103,8 @@ def composer_files_note(planned) -> str:
         if planned.get("guessed"):
             return GUIDE_ROUTED_FILES_NOTE
         return GUIDE_FILES_NOTE.format(business=_tag_body(planned.get("business"), 40))
+    if planned.get("no_company"):
+        return NO_COMPANY_FILES_NOTE
     if planned.get("busy"):
         return GUIDE_BUSY_NOTE.format(business=_tag_body(planned.get("busy"), 40))
     return ""

@@ -203,12 +203,18 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(chat(), ["collection", "purchase"])
         kind[0] = registry.NO_LEDGER
         self.assertEqual(chat(), [])
-        kind[0] = None  # 判不出：不过滤
-        self.assertEqual(chat(), ["collection", "purchase"])
-        kind[0] = registry.NO_COMPANY  # 还没挂公司：只出不挑账本的（三种都声明了），只对 Express 的选好公司再出（主会话 11-19）
+        kind[0] = "abacus"  # 回了不认识的值：判不出，只出不挑账本的，错误上报（宁可少出不错出）
         self.assertEqual(chat(), ["purchase"])
+        self.assertIn("Assistant guide ledger check failed", [title for title, _m in LOGGED])
+        kind[0] = registry.NO_COMPANY  # 还没挂公司：一项都不出（先选公司再出菜单，用户 12-02 / 12-22 定）
+        self.assertEqual(chat(), [])
+        # 打字说要收款仍开得了卡（开出来页面弹「选择公司」）：只放不挑账本的
+        self.assertEqual([guide["id"] for guide in registry.declared() if registry.opens_on(guide, registry.NO_COMPANY)], ["purchase"])
+        self.assertFalse(registry.opens_on(express_only, "mrerp"))
+        LOGGED.clear()
         ATTRS["app.ledger"] = lambda session_id: 1 / 0
-        self.assertIsNone(registry.ledger_of("S1"))
+        self.assertEqual(registry.ledger_of("S1"), registry.UNKNOWN)
+        self.assertEqual(registry.ledger_of(""), registry.NO_COMPANY)
         self.assertIn("Assistant guide ledger check failed", [title for title, _m in LOGGED])
         HOOKS.pop(registry.LEDGER_HOOK)
         self.assertIsNone(registry.ledger_of("S1"))  # 产品没声明：不过滤
@@ -223,7 +229,8 @@ class RegistryTests(unittest.TestCase):
         kind = [registry.NO_COMPANY]
         ATTRS["app.ledger"] = lambda session_id: kind[0]
         chat = lambda: [item["id"] for item in registry.menu("chat", registry.ledger_of("S1"))]  # noqa: E731
-        self.assertEqual(chat(), ["purchase"])
+        self.assertEqual(chat(), [])
+        self.assertFalse(registry.fits_company(needs, ""))  # 没声明账本判定的产品靠它拦
         kind[0] = "express_local"
         self.assertEqual(chat(), ["collection", "purchase"])
         HOOKS.pop(registry.LEDGER_HOOK)
@@ -274,14 +281,14 @@ class RegistryTests(unittest.TestCase):
                 mock.patch("pearnly_core.assistant.projects", projects, create=True), \
                 mock.patch("pearnly_core.assistant.sessions", sessions, create=True):
             chat = lambda *args: guided.offered_for(*args)["chat"]  # noqa: E731
-            self.assertEqual(chat("", ""), ["purchase"])  # 没选公司：只出不挑账本的
+            self.assertEqual(chat("", ""), [])  # 没选公司：一项都不出
             self.assertEqual(chat("", "CO-EXP"), ["collection", "purchase"])  # 选了 Express 公司：Express 的业务出来
             self.assertEqual(chat("", "CO-MR"), ["purchase"])
-            self.assertEqual(chat("", "CO-OTHER"), ["purchase"])  # 本人不能用：当没选，不问产品
+            self.assertEqual(chat("", "CO-OTHER"), [])  # 本人不能用：当没选，不问产品
             self.assertNotIn(("", "CO-OTHER"), seen)
             self.assertEqual(chat("S1", "CO-MR"), ["collection", "purchase"])  # 有对话号：只看对话
             self.assertEqual(seen[-1], ("S1", None))
-            # 12-22 用户定：代录不含 MR.ERP；直写不受影响。没选公司时照出（点了先选公司，名单里没有 MR.ERP）
+            # 12-22 用户定：代录不含 MR.ERP；直写不受影响
             self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["purchase"], "operator": []})
             self.assertEqual(guided.offered_for("", "CO-EXP")["operator"], ["purchase"])
             # 早先选着云端账套的代录对话（公司另有本地账套）：代录一项不出，直写照旧
@@ -289,7 +296,7 @@ class RegistryTests(unittest.TestCase):
             CLOUD_SESSIONS["S1"] = "operator_cloud"
             self.assertEqual(guided.offered_for("S1"), {"chat": ["collection", "purchase"], "operator": []})
             CLOUD_SESSIONS.clear()
-            self.assertEqual(guided.offered_for("", "")["operator"], ["purchase"])
+            self.assertEqual(guided.offered_for("", "")["operator"], [])
             # 产品没声明账本判定（Cowork）：靠产品的 unavailable 拦
             HOOKS.pop(registry.LEDGER_HOOK)
             self.assertEqual(guided.offered_for("", "CO-MR")["operator"], ["purchase"])

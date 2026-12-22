@@ -51,6 +51,12 @@ def move(session_id, project="", period=None, scope=None, ledger=None):
                          ledger_id=ledger or None)
 
 
+# 还没挂公司的对话：用户在「选择公司」里选了一家，挂上（只能从「最近」挂一次，见 `sessions.file_first`）
+@frappe.whitelist(methods=["POST"])
+def file_first(session_id, project, period=None):
+    return sessions.file_first(session_id, project, period=period or None)
+
+
 # 引导卡（pearnly_guide）：页面取服务端出好的卡（存在执行记录里；页面拿到的调用参数只有单据），只认本人本对话这一次调用
 @frappe.whitelist(methods=["GET"])
 def guide_card(session_id, tool_use_id):

@@ -40,10 +40,9 @@ def offered() -> dict:
 
 
 def offered_for(session_id: str, project: str = "") -> dict:
-    """:func:`offered` 再按这段对话的账本种类过滤（`guide.registry.ledger_of`：产品判；判不出不过滤；还没挂公司、新建页（对话号空）
-    只出不挑账本的业务；产品没声明账本判定的不过滤），并按挂没挂公司过滤（`guide.registry.fits_company`：要公司的业务没挂公司不出，
-    所有产品一样，不靠账本判定）。
-    只认本人的对话。菜单、选业务（`sessions.set_business`）、开始引导（`guide.run.start`）都按它，不信页面。
+    """:func:`offered` 再按公司与账本种类过滤（先选公司再出菜单，用户 12-02 / 12-22 定，`guide.registry.fits_ledger`）：没公司一项都不出；
+    有公司按「账本种类 × 模式 × 权限」出。没声明账本判定的产品只按挂没挂公司过滤（`guide.registry.fits_company`）。
+    只认本人的对话。菜单、选业务（`sessions.set_business`）都按它，不信页面；开卡见 `guide.registry.opens_on`。
     ``project``：新建页（对话号空）首页下巴里选的公司——本人能用（`projects.allowed`，同建对话时挂公司的核对）就按它的账本判，
     不能用当没选（12-02 真机：首页选了 Express 公司，「…」里仍没有入库 / 出库 / 调拨 / 物料调整）。有对话号时不看它。"""
     found = offered()
@@ -57,9 +56,8 @@ def offered_for(session_id: str, project: str = "") -> dict:
         company = str(project)
         ledger = registry.ledger_of("", project=company)
     else:
-        # 新建页（还没有对话）没选公司：产品声明了账本判定的，同样只出不挑账本的业务（选好公司页面带上重取）
-        company = ""
-        ledger = registry.NO_COMPANY if frappe.get_hooks(registry.LEDGER_HOOK) else None
+        company = ""   # 新建页（还没有对话）没选公司：选好公司页面带上重取
+        ledger = registry.ledger_of("")
     declared = {guide["id"]: guide for guide in registry.declared()}
     # 代录不出账本是 MR.ERP、账套在云端 Express 的（12-22）
     refused = bool(found.get("operator") and registry.operator_refusal("operator", company, str(session_id or "")))

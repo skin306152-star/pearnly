@@ -28,7 +28,9 @@ def prepare(lab, manifest):
     set_language(lab, site, USER, "zh")
     tag = "gs" + uuid.uuid4().hex[:6]
     since = lab.python(site, 'print(json.dumps({"at": str(frappe.utils.now_datetime())}))').get("at")
-    return {**seed(lab, manifest, tag), "tag": tag, "since": since, "cases": []}
+    seeded = seed(lab, manifest, tag)
+    title = lab.python(site, f"print(json.dumps({{'t': frappe.db.get_value('ERP Company', {seeded['company']!r}, 'company_name')}}))")["t"]
+    return {**seeded, "tag": tag, "since": since, "title": title, "cases": []}
 
 
 def steps(params, camera_code=None):
@@ -41,6 +43,8 @@ SID = "const sid=new URL(location.href).searchParams.get('c')||''; "
 
 def _steps(params):
     return [
+        # 12-02 一套菜单规则：没挂公司的对话没有业务菜单——同真实用户，先在新建页选公司再说话（只有一家时已自动选上，再选同一家不变）
+        {"name": "选公司", "js": JS + f"const chosen=await pickCompany({json.dumps(params['title'])}); return {{chosen}};"},
         {"name": "开对话", "js": JS + f"const sent=await say({json.dumps(params['tag'] + ' 你好')}); await sleep(1500); return {{sent}};"},
         # 菜单项一律经 pickBusiness（这一排有就点，收进「更多」的开「更多」点）
         {"name": "点收款", "js": JS + HELP + "await until(()=>menuRow(),120); const picked=await pickBusiness('collection'); "

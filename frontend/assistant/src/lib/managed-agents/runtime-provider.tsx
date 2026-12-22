@@ -29,6 +29,7 @@ import {
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { noticesShown } from "./activity";
 import { createAttachmentAdapter, filesToSend } from "./attachments";
+import { companyFirst } from "../company-first";
 import { ensureSessionOf } from "./ensure-session";
 import { beginPendingText, clearPending, pendingShownAs } from "./pending-send";
 import { watchList } from "./list-sync";
@@ -123,8 +124,11 @@ function useSessionThreadRuntime() {
   const threadId = useAuiState((s) => s.threadListItem.id);
   const threadNow = useRef(threadId);
   threadNow.current = threadId;
+  const sessionNow = useRef<string | null>(null);
+  sessionNow.current = sessionId ?? null;
   const attachments = useMemo(
-    () => createAttachmentAdapter(ensureSession, (message) => noteRefusedFile(threadNow.current, message), opening),
+    () => createAttachmentAdapter(ensureSession, (message) => noteRefusedFile(threadNow.current, message), opening,
+      () => companyFirst(threadNow.current, sessionNow.current)),
     [ensureSession],
   );
   // 链接 / 通知正在打开某段对话（lib/opening.ts）：切到那里之前输入框不可用，加附件、发送都不落进眼前这段

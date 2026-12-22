@@ -4083,6 +4083,46 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.company-first"
+title = "ERP 版 CC 先选公司：没选没有业务菜单；直接加票先弹选择公司、选好票接着传并开卡；没挂公司的老对话打字说收款，选好公司收款卡接着走（用户 12-02 / 12-22 定）"
+module = "scripts/flows/cc_company_first.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/lib/company-first.ts",
+  "frontend/assistant/src/components/company-picker.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/lib/managed-agents/attachments.ts",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/registry.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_projects.py",
+]
+
+[[flow]]
+id = "cowork.cc.company-first"
+title = "Cowork 版 CC 先选公司：没选没有业务菜单；直接加票先弹选择公司、选好票接着传并开卡；没挂公司的老对话点「公司」选好就挂上、菜单出来（用户 12-02 / 12-22 定）"
+module = "scripts/flows/cowork_cc_company_first.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/lib/company-first.ts",
+  "frontend/assistant/src/components/company-picker.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/lib/managed-agents/attachments.ts",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/registry.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/provider.py",
+]
+
+[[flow]]
 id = "erp.cc.home-stock-menu"
 title = "ERP 版 CC 新建页首页选公司后业务菜单即按公司出（12-02 真机：选了 Express 公司「…」里仍没有库存四项）：选 Express 公司（直写）有入库 / 出库 / 调拨 / 物料调整与库存单；没选公司、代录没有；下巴显示公司名（电脑 / 手机）"
 module = "scripts/flows/erp_cc_home_stock_menu.py"

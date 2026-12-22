@@ -61,6 +61,7 @@ import {
   useProjects,
 } from "@/lib/managed-agents/projects";
 import { useListMode } from "@/lib/managed-agents/list-mode";
+import { chooseCompany, companyDeclined, companyMissing, declineCompany } from "@/lib/company-first";
 import { useModePlace, useView } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { shownError } from "@/lib/frappe";
@@ -404,6 +405,7 @@ export const WelcomeFiling: FC = () => {
 const DraftChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
   const withPeriod = useProjects((s) => s.period);
   const draft = useProjects((s) => s.draft);
+  const threadId = useAuiState((s) => s.threadListItem.id);
   const title = useCompanyTitle(draft.project);
   // 本对话账套（测试机1 11-12）：第一句之前就能选；服务端的默认预选，建会话时一起交上（session-list-adapter 的 initialize）
   const ledger = useDraftLedgerOf(draft);
@@ -412,9 +414,17 @@ const DraftChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
       titles.set(project, label);
       hintTitle(project, label); // 挂进侧栏还没有的公司时先按这个名称搭出这一组
     }
+    if (!project) declineCompany(threadId);   // 说了「最近」：这段新对话不再自动选、加票不再弹
     if (project === draft.project) return;
     setDraft(project ? { project, period: withPeriod ? chatMonth() : "", scope: "" } : NO_FILING);
   };
+  // 本人只有一家公司：新对话自动选上（先选公司再出菜单）；多家不预选；代录模式按能代录的算（不含 MR.ERP、云端 Express）
+  const operator = useListMode((s) => s.mode === "operator");
+  const only = useProjects((s) => (operator ? s.onlyOperator : s.only));
+  useEffect(() => {
+    if (!only || draft.project || companyDeclined(threadId)) return;
+    pick(only.id, only.title);
+  }, [only, threadId, draft.project]); // eslint-disable-line react-hooks/exhaustive-deps -- 只看「该不该自动选」变了没有
   return (
     <>
       <button
@@ -437,7 +447,15 @@ const DraftChin: FC<{ side?: "top" | "bottom" }> = ({ side = "top" }) => {
   );
 };
 
-/** 已有对话：挂在公司下才有（没挂公司的已有对话不能再归到公司，下巴空着）。公司名点了打开右侧会话栏并展开公司卡（同顶栏）；
+/** 已有对话还没挂公司：「公司 ▾」点了选一家挂上（只能挂一次），业务菜单随即出来。 */
+function usePickForSession(): (() => void) | null {
+  const remoteId = useAuiState((s) => s.threadListItem.remoteId) ?? null;
+  useProjects((s) => s.filings);
+  if (!remoteId || !companyMissing(remoteId)) return null;
+  return () => openCompanyPicker((id, label) => void chooseCompany(remoteId, id, label));
+}
+
+/** 已有对话：挂了公司的写公司名，还没挂的给「公司 ▾」。公司名点了打开右侧会话栏并展开公司卡（同顶栏）；
  *  月份、分店改了就 move（会话还没建好时先不可改）。 */
 const SessionChin: FC = () => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
@@ -445,7 +463,16 @@ const SessionChin: FC = () => {
   useProjects((s) => s.filings);
   const project = filingOf(remoteId, localId).project;
   const title = useCompanyTitle(project);
-  if (!project) return null;
+  const choose = usePickForSession();
+  if (!project) {
+    return choose && (
+      <button type="button" className="cc-chin-btn" data-slot="cc-chin-company" aria-haspopup="dialog" onClick={choose}>
+        <Building2Icon />
+        <Marquee className="min-w-0 truncate">{co.companies}</Marquee>
+        <ChevronDownIcon />
+      </button>
+    );
+  }
   return (
     <>
       {/* 会话栏要对话已存到服务端：还没存好的那一小段时间先不可点 */}
@@ -476,7 +503,7 @@ export const ConversationCompany: FC<{ className?: string }> = ({ className }) =
   );
 };
 
-/** 手机对话页胶囊菜单最上面的公司名（挂在公司下时）：点了全屏打开右侧会话栏，返回键关。 */
+/** 手机对话页胶囊菜单最上面的公司名（挂在公司下时）：点了全屏打开右侧会话栏，返回键关；还没挂公司的给「公司」，点了选一家。 */
 export const MobileCompanyItem: FC = () => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
   const localId = useAuiState((s) => s.threadListItem.id);
@@ -484,12 +511,13 @@ export const MobileCompanyItem: FC = () => {
   useProjects((s) => s.filings);
   const project = filingOf(remoteId, localId).project;
   const title = useCompanyTitle(kind ? project : "");
-  if (!kind || !remoteId || !project || !title) return null;
+  const choose = usePickForSession();
+  if (!kind || !remoteId || (project ? !title : !choose)) return null;
   return (
     <>
-      <DropdownMenu.Item className="cc-menu-item" onSelect={openCompanyCard}>
+      <DropdownMenu.Item className="cc-menu-item" data-slot="cc-menu-company" onSelect={choose ?? openCompanyCard}>
         <Building2Icon />
-        <Marquee className="min-w-0 flex-1 truncate">{title}</Marquee>
+        <Marquee className="min-w-0 flex-1 truncate">{choose ? co.companies : title}</Marquee>
       </DropdownMenu.Item>
       <DropdownMenu.Separator className="cc-menu-sep" />
     </>

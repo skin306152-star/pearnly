@@ -62,6 +62,19 @@ def _visible(user) -> set:
     return set(cc_service.visible(user))
 
 
+def only(user, mode="chat") -> str:
+    """本人可见、启用的公司恰好一家时回它（共用层新对话自动选上，`assistant.projects.only`）；否则回空。``mode="operator"``：不能代录的
+    （账本是 MR.ERP、账套全在云端 Express，12-22）不算在内，同选公司弹窗的名单。"""
+    visible = _visible(user)
+    if mode == "operator" and visible:
+        from pearnly_erp_portal.masters import cc_service
+
+        rows = frappe.get_all(cc_service.COMPANY, filters={"name": ["in", sorted(visible)]},
+                              fields=["name", "express_enabled", "mrerp_connection", "tax_id", "branch"], limit_page_length=0)
+        visible = visible - cc_service.not_operable(rows)
+    return next(iter(visible)) if len(visible) == 1 else ""
+
+
 def allowed(ref, user) -> bool:
     return isinstance(ref, str) and bool(ref) and len(ref) <= 140 and ref in _visible(user)
 
