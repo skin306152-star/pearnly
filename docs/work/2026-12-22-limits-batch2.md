@@ -50,3 +50,23 @@
   （`mrerp/push/xlsx/stock.py`、`push/stock_form.py`，写明出处，超长生成前就拦）。我方单号 `STE-年-五位` 14 字，碰不到。只剩备注超过 50 字时
   后半段不说就截掉：改成接着写进空着的备注 2。`mrerp/stock.py` 正被 ERP 部门窗口改，等它进来再改。
 - M20 等云端两个窗口的分支进集成后再改；M11 等用服务器上的 Express 实测。
+
+## 真机
+
+要在测试官方号走（与第一批真机同一趟，由主会话排）：
+1. 收款：找一位未收发票超过 50 张的客户，卡片末页写「另有 N 项」，打一张没列出来的单号能勾上。
+2. 手机盘点：打开后停 31 分钟再保存，应请重新从 LINE 打开；一直在用则超过 30 分钟仍能保存。
+3. 连发 5 张票照片，都收得到、都出卡。
+
+真机记录 | cowork.line.postback.cowork_save | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.line.postback.precheck | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_save | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_cancel | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.erp_item | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | erp.line.postback.precheck | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要三星 LINE 的原生相机，等拼车窗口安排
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，做时连带看停下 31 分钟才要重新打开，等拼车窗口安排
+真机记录 | dms.line.menu.manual | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：只因共用的 LINE 传输层改了取原件一段才命中，等拼车窗口安排
+真机记录 | erp.line.menu.manual | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
+真机记录 | dms.line.stock-report | 2026-12-22 | 972c73dcb | 未上真机 | 没测到：要真 LINE 官方号与三星，等拼车窗口安排
