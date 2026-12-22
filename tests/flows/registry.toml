@@ -922,13 +922,14 @@ covers = [
 
 [[flow]]
 id = "erp.print.all"
-title = "ERP 打印：入库、出库、采购收货、销售、盘点、收银小票、交班汇总的原生打印页（打印第一、二批）"
+title = "ERP 打印：入库、出库、调拨、物料调整、采购收货、销售、盘点、收银小票、交班汇总的原生打印页（打印第一、二批）"
 module = "scripts/flows/erp_print_all.py"
 start = "/desk/pearnly-home"
 user = "admin"
 datasets = ["new", "old"]
-viewports = ["desktop"]
+viewports = ["desktop", "mobile"]
 covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/printing/*.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/printing/**/*.html",
   "apps/pearnly_erp_portal/pearnly_erp_portal/**/print_format/**/*",

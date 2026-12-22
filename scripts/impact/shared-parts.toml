@@ -2548,8 +2548,8 @@ files = ["apps/pearnly_core/pearnly_core/public/desk/actions.js", "apps/pearnly_
 id = "erp.print.stock-entry"
 product = "ERP"
 where = "出入库单弹窗「打印」（已提交 / 已作废）"
-steps = "入库 / 出库 → 打开一张已提交的单 → 打印 → 原生打印预览；存 PDF"
-expect = "出库打领料单、入库打收货单（岳父样板 1:1），A4 横一页，泰文字体 Prompt；作废单带水印；读不到的单拒打"
+steps = "入库 / 出库 / 调拨 / 物料调整 → 打开一张已提交的单 → 打印 → 原生打印预览；存 PDF"
+expect = "出库打领料单、入库打收货单（岳父样板 1:1），调拨打调拨单、物料调整打物料调整单（同风格，文字跟界面语言走）；A4 横每 10 行一页，泰文字体 Prompt；作废单带水印；读不到的单拒打"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js", "apps/pearnly_erp_portal/pearnly_erp_portal/printing/context.py"]
 

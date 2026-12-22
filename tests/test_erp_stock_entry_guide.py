@@ -785,15 +785,17 @@ class Actions(Base):
         files.add_to_conversation = lambda name, content, mime: STATE["added"].append((name, mime)) or f"/mnt/session/uploads/F9/{name}"
         files.resolve = lambda path: path.split("/")[-2]
 
-    def test_a_separate_card_lists_the_actions_and_print_only_for_in_and_out(self):
+    def test_a_separate_card_lists_the_actions_and_only_the_ticked_kinds(self):
         self.assertIn("stock_entries", registry.offered()["chat"])
         found = run.start(SESSION, "stock_entries")
         self.assertEqual(list(self.questions(found)), ["action"])
         self.assertEqual(self.codes(self.questions(found)["action"]), ["void", "submit_draft", "delete_draft", "attach", "detach", "print"])
         found = run.answer(found["run"], {"action": "print"})
-        self.assertEqual(self.codes(self.questions(found)["direction"]), ["out", "in"])
-        STATE["caps"] = {"stock.transfer"}   # 只勾了调拨：没有能打印的单，不出打印
-        self.assertNotIn("print", self.codes(self.questions(run.start(SESSION, "stock_entries"))["action"]))
+        self.assertEqual(sorted(self.codes(self.questions(found)["direction"])), ["adjust", "in", "out", "transfer"])   # 四种单都能打印
+        STATE["caps"] = {"stock.transfer"}   # 只勾了调拨：照样能打印，哪种单只列调拨
+        name = run.start(SESSION, "stock_entries")["run"]
+        found = run.answer(name, {"action": "print"})
+        self.assertEqual(self.codes(self.questions(found)["direction"]), ["transfer"])
         STATE["caps"] = {"stock.in"}   # 只勾了入库：哪种单只列入库
         name = run.start(SESSION, "stock_entries")["run"]
         found = run.answer(name, {"action": "void"})
@@ -854,6 +856,19 @@ class Actions(Base):
         done = run.confirm(name, found["version"])
         self.assertEqual(STATE["calls"], [("pdf", ("ERP Stock Entry", "SE-OUT-2", "Pearnly Goods Issue Slip"), {})])
         self.assertEqual(done["result"]["files"], [{"file": "F9", "name": "IS2.pdf"}])
+
+    def test_print_picks_the_format_by_the_entrys_own_direction(self):
+        TABLES["ERP Stock Entry"] += [
+            {"name": "SE-ADJ-1", "doc_no": "IA1", "direction": "adjust", "status": "submitted", "posting_date": "2026-11-18", "warehouse": "WH1"},
+            {"name": "SE-TF-1", "doc_no": "TF1", "direction": "transfer", "status": "submitted", "posting_date": "2026-11-18",
+             "warehouse": "WH1", "to_warehouse": "WH2"}]
+        next(row for row in TABLES["ERP Stock Entry"] if row["name"] == "SE-AD-OLD")["status"] = "submitted"
+        for kind, item, print_format in (("transfer", "SE-TF-1", "Pearnly Stock Transfer"), ("adjust", "SE-ADJ-1", "Pearnly Stock Adjustment"),
+                                         ("adjust", "SE-AD-OLD", "Pearnly Goods Issue Slip")):  # 历史盘点 AD 单方向是出库
+            STATE["calls"].clear()
+            name, found = self.walk("stock_entries", {"action": "print"}, {"direction": kind}, {"item": item})
+            run.confirm(name, found["version"])
+            self.assertEqual(STATE["calls"], [("pdf", ("ERP Stock Entry", item, print_format), {})])
 
     def test_an_entry_that_changed_before_confirm_goes_back_and_a_refusal_keeps_the_service_words(self):
         name, found = self.walk("stock_entries", {"action": "void"}, {"direction": "out"}, {"item": "SE-OUT-1"})

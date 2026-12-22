@@ -65,6 +65,23 @@ class PrintOnlyStoredReadableDocuments(unittest.TestCase):
                 context.pearnly_print_context(types.SimpleNamespace(doctype=doctype, name="X-1"))
 
 
+    def test_a_draft_transfer_or_adjustment_does_not_print(self):
+        import frappe
+
+        from pearnly_erp_portal.printing import context
+
+        for direction in ("transfer", "adjust"):
+            for status, allowed in (("draft", False), ("submitted", True), ("void", True)):
+                entry = types.SimpleNamespace(doctype=context.STOCK, name="STE-1", direction=direction, status=status,
+                                              has_permission=lambda ptype: True)
+                exists, get_doc = self.stored(entry)
+                with exists, get_doc:
+                    if allowed:
+                        context.before_print(entry, "before_print", {})
+                    else:
+                        with self.assertRaises(frappe.PermissionError):
+                            context.before_print(entry, "before_print", {})
+
     def test_refusals_happen_before_the_native_print_renders(self):
         """拒打在原生打印渲染前（`before_print`）判，打印页 / PDF 回 403，不是模板出错的 417（验收 10-27）。"""
         import frappe

@@ -56,9 +56,10 @@
 
 {% macro branch(b) -%}{% if b and b.head %}สำนักงานใหญ่{% elif b and b.no %}สาขา {{ b.no | e }}{% endif %}{%- endmacro %}
 
-{% macro vehicle(unit) -%}
+{#- `words`：按打印语言给的号码名（库存移动单），不给就是泰文 -#}
+{% macro vehicle(unit, words=none) -%}
 {%- set sep = joiner("&nbsp;&nbsp;") -%}
-{%- if unit.serial_no %}{{ sep() }}เลขตัวถัง {{ unit.serial_no | e }}{% endif -%}
-{%- if unit.secondary_no %}{{ sep() }}เลขเครื่อง {{ unit.secondary_no | e }}{% endif -%}
-{%- if unit.color %}{{ sep() }}สี {{ unit.color | e }}{% endif -%}
+{%- if unit.serial_no %}{{ sep() }}{{ words.serial_no if words else "เลขตัวถัง" }} {{ unit.serial_no | e }}{% endif -%}
+{%- if unit.secondary_no %}{{ sep() }}{{ words.secondary_no if words else "เลขเครื่อง" }} {{ unit.secondary_no | e }}{% endif -%}
+{%- if unit.color %}{{ sep() }}{{ words.color if words else "สี" }} {{ unit.color | e }}{% endif -%}
 {%- endmacro %}

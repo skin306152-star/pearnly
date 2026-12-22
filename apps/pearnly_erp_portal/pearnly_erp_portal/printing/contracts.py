@@ -75,6 +75,16 @@ def warehouse_check(is_main: bool, name: str) -> dict:
     return {"main": bool(is_main), "other": not is_main and bool(name), "other_text": "" if is_main else str(name or "")}
 
 
+# 库存移动单（调拨、物料调整）：版面文字跟打印语言走（四种，`templates/_stock_labels.html`），别的语言印泰文
+PRINT_LANGUAGES = ("th", "en", "zh", "ja")
+
+
+def print_language(lang) -> str:
+    """界面语言标签（`zh`、`zh-CN`、`en-US`）归到版面有的四种；没有的印泰文，同其余单据。"""
+    base = str(lang or "").strip().lower().replace("_", "-").split("-")[0]
+    return base if base in PRINT_LANGUAGES else "th"
+
+
 COUNT_ROWS_PER_PAGE = 22  # 盘点表 A4 竖版每页行数
 
 # 单据标题、栏位、付款方式的泰英文字都在模板 `templates/_labels.html`，这里只给键。
@@ -136,6 +146,6 @@ def thermal_height_mm(item_lines: int, extra_lines: int = 0) -> int:
     return int(120 + 9 * max(int(item_lines), 0) + 5 * max(int(extra_lines), 0))
 
 
-__all__ = ["BRANCH_HEAD", "COUNT_ROWS_PER_PAGE", "ISSUE_PURPOSES", "ROWS_PER_PAGE", "TITLE_KEYS", "branch_text",
-           "company_branch", "count_mode", "day", "issue_purpose", "money", "pages", "pos_title", "qty", "sales_title",
+__all__ = ["BRANCH_HEAD", "COUNT_ROWS_PER_PAGE", "ISSUE_PURPOSES", "ROWS_PER_PAGE", "PRINT_LANGUAGES", "TITLE_KEYS", "branch_text",
+           "company_branch", "count_mode", "day", "issue_purpose", "money", "pages", "pos_title", "print_language", "qty", "sales_title",
            "thermal_height_mm", "vehicle_lines", "warehouse_check"]

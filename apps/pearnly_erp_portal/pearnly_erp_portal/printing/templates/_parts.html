@@ -83,13 +83,13 @@
   <td style="padding-left: 10.5px !important">
     <div class="pp-co-name">{{ ctx.company.name | e }}</div>
     <div class="pp-co-line">{{ ctx.company.address | e }}</div>
-    <div class="pp-co-line">{% if ctx.company.phone %}โทร. {{ ctx.company.phone | e }}{% endif %}{% if ctx.company.phone and ctx.company.email %}&nbsp;&nbsp;&nbsp;{% endif %}{% if ctx.company.email %}อีเมล: {{ ctx.company.email | e }}{% endif %}</div>
+    <div class="pp-co-line">{% if ctx.company.phone %}{{ labels.phone or "โทร." }} {{ ctx.company.phone | e }}{% endif %}{% if ctx.company.phone and ctx.company.email %}&nbsp;&nbsp;&nbsp;{% endif %}{% if ctx.company.email %}{{ labels.email or "อีเมล" }}: {{ ctx.company.email | e }}{% endif %}</div>
   </td>
   <td class="pp-title"><div class="pp-title-th">{{ labels.title_th }}</div><div class="pp-title-en">{{ labels.title_en }}</div></td>
   <td class="pp-meta"><table>
-    <tr><td class="pp-k">เลขที่เอกสาร</td><td class="pp-c">:</td><td class="pp-v">{{ ctx.number | e }}</td></tr>
+    <tr><td class="pp-k">{{ labels.number or "เลขที่เอกสาร" }}</td><td class="pp-c">:</td><td class="pp-v">{{ ctx.number | e }}</td></tr>
     <tr><td class="pp-k">{{ labels.date }}</td><td class="pp-c">:</td><td>{{ ctx.date }}</td></tr>
-    <tr><td class="pp-k">หน้า</td><td class="pp-c">:</td><td>{{ page_no }} / {{ ctx.page_count }}</td></tr>
+    <tr><td class="pp-k">{{ labels.page or "หน้า" }}</td><td class="pp-c">:</td><td>{{ page_no }} / {{ ctx.page_count }}</td></tr>
   </table></td>
 </tr></table>
 {%- endmacro %}
@@ -98,19 +98,19 @@
 <tr><td class="pp-k">{{ label }}</td><td class="pp-c">:</td><td><div class="pp-line">{{ value | e }}{{ extra }}</div></td></tr>
 {%- endmacro %}
 
-{% macro items(rows, columns, offset) -%}
+{% macro items(rows, columns, offset, unit_words=none) -%}
 <div class="pp-items"><table>
   <tr>{% for col in columns %}<th style="width: {{ col.width }}">{{ col.th }}<small>{{ col.en }}</small></th>{% endfor %}</tr>
   {% for row in rows %}{% set n = offset + loop.index %}
   <tr class="{{ 'pp-alt' if loop.index is even else '' }}">
-    {% for col in columns %}{% if col.key == "no" %}<td>{{ n }}</td>{% else %}<td class="{{ col.cls or '' }}">{{ (row.get(col.key, "") if row else "") | e }}{% if row and col.key == "name" %}{% if row.get("spec") %}<div class="pp-sub">{{ row.spec | e }}</div>{% endif %}{% for unit in row.get("sub") or [] %}<div class="pp-sub">{{ vehicle(unit) }}</div>{% endfor %}{% endif %}</td>{% endif %}{% endfor %}
+    {% for col in columns %}{% if col.key == "no" %}<td>{{ n }}</td>{% else %}<td class="{{ col.cls or '' }}">{{ (row.get(col.key, "") if row else "") | e }}{% if row and col.key == "name" %}{% if row.get("spec") %}<div class="pp-sub">{{ row.spec | e }}</div>{% endif %}{% for unit in row.get("sub") or [] %}<div class="pp-sub">{{ vehicle(unit, unit_words) }}</div>{% endfor %}{% endif %}</td>{% endif %}{% endfor %}
   </tr>
   {% endfor %}
 </table></div>
 {%- endmacro %}
 
-{% macro remarks(title_th, text) -%}
-<div class="pp-remark"><div class="pp-remark-title">{{ title_th }} <span>/ Remarks</span></div><div class="pp-remark-body">{{ text | e }}</div></div>
+{% macro remarks(title_th, text, title_en="/ Remarks") -%}
+<div class="pp-remark"><div class="pp-remark-title">{{ title_th }}{% if title_en %} <span>{{ title_en }}</span>{% endif %}</div><div class="pp-remark-body">{{ text | e }}</div></div>
 {%- endmacro %}
 
 {% macro totals(rows) -%}
@@ -119,7 +119,7 @@
 </table></div>
 {%- endmacro %}
 
-{% macro sign(th, en) -%}
+{% macro sign(th, en, date="วันที่") -%}
 <div class="pp-sign"><div class="pp-sign-title">{{ th }}<small>{{ en }}</small></div>
-<div class="pp-sign-body"><div><span class="pp-dots" style="width: 100%"></span></div><div>( <span class="pp-dots"></span> )</div><div>วันที่ <span class="pp-dots"></span></div></div></div>
+<div class="pp-sign-body"><div><span class="pp-dots" style="width: 100%"></span></div><div>( <span class="pp-dots"></span> )</div><div>{{ date }} <span class="pp-dots"></span></div></div></div>
 {%- endmacro %}
