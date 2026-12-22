@@ -54,6 +54,17 @@ class Rules(unittest.TestCase):
         self.assertEqual(read["documents"][1]["buyer_tax"], "0105549999999")  # 差太多：是另一家，不改
         self.assertEqual(rules.fix_own_tax(read, "0000000000000"), 0)
 
+    def test_a_wrong_company_tax_never_overwrites_a_right_reading(self):
+        """公司资料里的税号自己校验位不对（填错一位）：票上读对的不许改成它，也不因此每张都交 Opus；转换字段那一步同样不改。"""
+        from pearnly_core.tax_documents import claude_kinds
+        wrong = GOOD_TAX[:-1] + str((int(GOOD_TAX[-1]) + 1) % 10)
+        read = {"entry": "enter", "documents": [doc(buyer_tax=GOOD_TAX)]}
+        self.assertEqual(rules.fix_own_tax(read, wrong), 0)
+        self.assertEqual(rules.voucher_problems(read, 1), [])
+        printed = {"seller_tax": "0105500000992", "buyer_tax": GOOD_TAX}
+        self.assertIs(claude_kinds.with_own_buyer(printed, wrong), printed)
+        self.assertEqual(claude_kinds.own_buyer(dict(printed, buyer_tax=wrong), wrong), wrong)  # 一位不差的照旧认作本公司
+
     def test_id_card_checks(self):
         body = "110040012345"
         valid = body + str((11 - sum(int(body[i]) * (13 - i) for i in range(12)) % 11) % 10)
@@ -482,7 +493,7 @@ class Kinds(unittest.TestCase):
 
 class OwnBuyer(unittest.TestCase):
     """本公司税号判买方（`claude_kinds.own_buyer` / `with_own_buyer`，用户 12-03「点采购后，那买方肯定是当前账套」）。"""
-    OWN = "0105500000123"  # 虚构
+    OWN = "0105500000127"  # 虚构，校验位对（不对的不按「差一两位」更正，12-22）
     STATION = "0105500000999"  # 虚构的油站
 
     def kind(self, kind, own=OWN, **fields):
@@ -492,8 +503,8 @@ class OwnBuyer(unittest.TestCase):
     def test_own_tax_anywhere_but_the_seller_makes_a_full_tax_invoice(self):
         from pearnly_core.tax_documents import codes
         self.assertEqual(self.kind("fuel_receipt"), codes.SIMPLIFIED_TAX_INVOICE)  # 没印买方
-        self.assertEqual(self.kind("fuel_receipt", notes="operator 0105-5000-00123 plate 82-0727"), codes.TAX_INVOICE)
-        self.assertEqual(self.kind("fuel_receipt", buyer_name="บริษัท ก จำกัด 0105500000123"), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("fuel_receipt", notes="operator 0105-5000-00127 plate 82-0727"), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("fuel_receipt", buyer_name="บริษัท ก จำกัด 0105500000127"), codes.TAX_INVOICE)
         self.assertEqual(self.kind("fuel_receipt", buyer_tax="0105500000128"), codes.TAX_INVOICE)  # 买方栏读错一位
         self.assertEqual(self.kind("receipt_tax_invoice", price_mode="inclusive", notes=self.OWN), codes.TAX_INVOICE)
 
@@ -502,18 +513,18 @@ class OwnBuyer(unittest.TestCase):
         self.assertEqual(self.kind("fuel_receipt", own="", notes=self.OWN), codes.SIMPLIFIED_TAX_INVOICE)  # 公司没有税号
         self.assertEqual(self.kind("fuel_receipt", own="0" * 13, notes="0" * 13), codes.SIMPLIFIED_TAX_INVOICE)
         # 交易号里嵌着本公司税号那几位数字，不是税号
-        self.assertEqual(self.kind("fuel_receipt", notes="Tran No F33SMP2026010550000012399"), codes.SIMPLIFIED_TAX_INVOICE)
+        self.assertEqual(self.kind("fuel_receipt", notes="Tran No F33SMP2026010550000012799"), codes.SIMPLIFIED_TAX_INVOICE)
         # 销售：卖方就是本公司（热敏组 57 张自家简易税票），不当成印了买方
         sale = claude_kinds.document_type("fuel_receipt", {"seller_tax": self.OWN, "notes": self.OWN}, self.OWN)
         self.assertEqual(sale, codes.SIMPLIFIED_TAX_INVOICE)
         # 印着另一家买方的不改；普通收据（没有税票标题）印了买方也不是税票
-        other = {"seller_tax": self.STATION, "buyer_tax": "0105500000777", "notes": self.OWN}
-        self.assertEqual(claude_kinds.with_own_buyer(other, self.OWN)["buyer_tax"], "0105500000777")
+        other = {"seller_tax": self.STATION, "buyer_tax": "0105566000777", "notes": self.OWN}
+        self.assertEqual(claude_kinds.with_own_buyer(other, self.OWN)["buyer_tax"], "0105566000777")
         self.assertEqual(self.kind("receipt", notes=self.OWN), codes.RECEIPT)
         # 收据兼税票没印买方、本公司税号已知却哪里都没有 → 简易税票（12-03 评测 ABB 被当完整税票）；不知道本公司税号时照旧
         self.assertEqual(self.kind("receipt_tax_invoice"), codes.SIMPLIFIED_TAX_INVOICE)
         self.assertEqual(self.kind("receipt_tax_invoice", own=""), codes.TAX_INVOICE)
-        self.assertEqual(self.kind("receipt_tax_invoice", buyer_tax="0105500000777"), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("receipt_tax_invoice", buyer_tax="0105566000777"), codes.TAX_INVOICE)
 
     def test_with_own_buyer_fills_the_buyer_tax_and_leaves_the_input_alone(self):
         from pearnly_core.tax_documents import claude_kinds

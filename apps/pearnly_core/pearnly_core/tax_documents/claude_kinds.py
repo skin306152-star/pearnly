@@ -11,7 +11,7 @@
 import re
 from typing import Mapping
 
-from pearnly_core.tax_documents import codes as tax_codes
+from pearnly_core.tax_documents import amounts, codes as tax_codes
 
 # 不在表里的按「其他」。
 TYPES = {"tax_invoice": tax_codes.TAX_INVOICE, "receipt_tax_invoice": tax_codes.TAX_INVOICE, "debit_note": tax_codes.TAX_INVOICE,
@@ -22,7 +22,7 @@ TYPES = {"tax_invoice": tax_codes.TAX_INVOICE, "receipt_tax_invoice": tax_codes.
 
 _JOINED = re.compile(r"(?<=\d)[\s-](?=\d)")  # 税号中间的空格、横线
 _NUMBER = re.compile(r"(?<!\d)\d{13}(?!\d)")
-_TYPO_DIGITS = 2  # 买方栏税号读错几位以内仍认作本公司（同 `claude_ocr.rules.fix_own_tax`）
+_TYPO_DIGITS = 2  # 买方栏税号读错几位以内仍认作本公司（同 `claude_ocr.rules.fix_own_tax`；本公司税号自己校验位不对时一位都不让）
 
 
 def _digits(value) -> str:
@@ -53,7 +53,8 @@ def own_buyer(doc, own_tax) -> str:
         return ""
     buyer = _digits(doc.get("buyer_tax"))
     if len(buyer) == 13:
-        return own if sum(a != b for a, b in zip(buyer, own)) <= _TYPO_DIGITS else ""
+        allowed = _TYPO_DIGITS if amounts.valid_tax_id(own) else 0
+        return own if sum(a != b for a, b in zip(buyer, own)) <= allowed else ""
     found = any(own in _numbers(value) for key, value in doc.items() if key != "seller_tax")
     return own if found else ""
 
