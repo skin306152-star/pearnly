@@ -73,8 +73,21 @@
 .print-format .pp-portrait .pp-title-th { font-size: 22px; }
 .print-format .pp-portrait td.pp-meta { width: 190px; }
 .print-format .pp-portrait .pp-items td { height: 26px; }
-@media screen { .print-format { max-width: {{ "8.27in" if portrait else "11.69in" }} !important; min-height: {{ "11.69in" if portrait else "8.27in" }} !important; padding: 0.3in !important; } }
+{#- 网页预览（只在屏幕上；PDF 与打印不受影响）：纸按 A4 实宽排，屏幕比纸窄时（手机）整页缩到屏宽，不往右超出，要看细处照常双指放大（12-23）。
+    缩放比例由下面这段按外面那一层的宽度算（纸宽加左右各 7mm 边距）；PDF 生成器的老 WebKit 不认 CSS 变量、也没有 `CSS.supports`，两处都不起作用。 -#}
+@media screen { .print-format { box-sizing: border-box; width: {{ "8.27in" if portrait else "11.69in" }}; max-width: {{ "8.27in" if portrait else "11.69in" }} !important; min-height: {{ "11.69in" if portrait else "8.27in" }} !important; padding: 0.3in !important; zoom: var(--pp-fit, 1); } }
 </style>
+<script>
+(function () {
+  if (!window.CSS || !CSS.supports || !CSS.supports("zoom", "0.5")) return;
+  function fit() {
+    var sheet = document.querySelector(".print-format"), room = sheet && sheet.parentElement.clientWidth;
+    if (room) sheet.style.setProperty("--pp-fit", Math.min(1, room / (({{ "8.27" if portrait else "11.69" }} + 14 / 25.4) * 96)));
+  }
+  fit();
+  window.addEventListener("resize", fit);
+})();
+</script>
 {%- endmacro %}
 
 {% macro cb(checked) -%}<span class="pp-cb">{% if checked %}&#10003;{% endif %}</span>{%- endmacro %}
