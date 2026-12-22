@@ -1652,6 +1652,7 @@ Search cards,ค้นหาการ์ด
 Search name or barcode,ค้นหาชื่อหรือบาร์โค้ด
 Searched tasks,ค้นหางานแล้ว
 Searching tasks,กำลังค้นหางาน
+See all records,ดูรายการทั้งหมด
 Seed Account Set,ชุดบัญชีต้นทาง
 Seed Connection,การเชื่อมต่อต้นทาง
 Seen At (UTC),เวลารายงาน (UTC)
@@ -3233,6 +3234,7 @@ cowork.tax.total,รวม
 cowork.team.action.bulkDisable,ปิดใช้งาน {0}
 cowork.team.action.bulkEnable,เปิดใช้งาน {0}
 cowork.team.active,ใช้งาน
+cowork.team.allRecords,ดูรายการทั้งหมด
 cowork.team.disable,ปิดใช้งาน
 cowork.team.email,อีเมล
 cowork.team.enable,เปิดใช้งาน

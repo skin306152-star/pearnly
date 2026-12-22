@@ -65,6 +65,7 @@ def delete(records):
             continue
         doc = frappe.get_doc(storage.DOCTYPE, name)
         scope.require_scope(doc.workspace, doc.client)
+        scope.require_own(doc.owner)
         busy, pushed = _pushing(doc)
         if busy:
             skipped += 1

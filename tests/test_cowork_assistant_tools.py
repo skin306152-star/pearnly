@@ -135,7 +135,7 @@ def _install():
     for name in names:
         sys.modules[name] = types.ModuleType(name)
     leaf = {
-        "pearnly_cowork.access.scope": dict(require_read=lambda: None, require=lambda feature: None),
+        "pearnly_cowork.access.scope": dict(require_read=lambda: None, require=lambda feature: None, own_filters=lambda *a: {}),
         # 「本公司」（`access.own_company`，12-14）：这里的用例没有公司主档，按工作空间税号兜底（同改前口径）
         "pearnly_cowork.access.own_company": dict(
             tax=lambda workspace, **k: (sys.modules["frappe"].db.get_value("Cowork Workspace", workspace, "tax_id") or "")

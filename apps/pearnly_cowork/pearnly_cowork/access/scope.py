@@ -16,6 +16,7 @@ READ_FEATURES = ("intake", "ocr_history")
 READ_TYPES = {"read", "select", "report", "export", "print"}
 COWORK_TYPES = ("Cowork Workspace", "Cowork Client", "Cowork OCR History")
 MEMO = "__cowork_scope__"
+HISTORY = "Cowork OCR History"
 
 
 def _once(key, read):
@@ -101,6 +102,32 @@ def administrator(user=None):
     return "Cowork Admin" in frappe.get_roles(user or frappe.session.user)
 
 
+def own_only(user=None, doctype=HISTORY, ptype="read") -> bool:
+    """这个人在 ``doctype`` 上是不是只看自己的（用户 12-15：员工与管理员默认如此，勾了「看全部记录」或主账号看全部）：读那张表的原生
+    If Owner（共用 `pearnly_core.desk.own_records`）。没有角色权限行的内部表（原件、批次、定时任务、读回）跟识别记录走，用默认值。"""
+    from pearnly_core.desk import own_records
+
+    return own_records.own_only(doctype, user, ptype)
+
+
+def sees(owner, user=None, doctype=HISTORY) -> bool:
+    """``owner`` 名下的记录这个人看不看得到。"""
+    user = user or frappe.session.user
+    return owner == user or not own_only(user, doctype)
+
+
+def require_own(owner, doctype=HISTORY):
+    """不经原生读权限的服务取到一条记录后核一次：只看自己的人碰到别人的记录，按没有权限拒绝。"""
+    if not sees(owner, doctype=doctype):
+        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+
+
+def own_filters(doctype=HISTORY, user=None) -> dict:
+    """不经原生 ``get_list`` 的查询要并上的条件：看全部的回空。"""
+    user = user or frappe.session.user
+    return {"owner": user} if own_only(user, doctype) else {}
+
+
 def contains(workspace, client=None, user=None):
     # 只核对引用一致（归属存在且启用、客户属于它），不按人分公司 / 客户。热路径上一份发票要核十几次：直接写参数化查询，
     # 不经查询构建器每次拼一遍 SQL（判据同 frappe.db.exists）。
@@ -173,7 +200,11 @@ def history_query(user=None):
     if not allowed_any(READ_FEATURES, user):
         return "1=0"
     table = "`tabCowork OCR History`"
-    return _scope_query(table, user, client=True)
+    condition = _scope_query(table, user, client=True)
+    if own_only(user):
+        # 原生 get_list 自己会按 If Owner 收窄；这一句给拿本条件拼 SQL 的读法（查重），同一判据
+        condition += f" AND {table}.`owner` = {frappe.db.escape(user or frappe.session.user)}"
+    return condition
 
 
 def workspace_permission(doc, ptype=None, user=None, **kwargs):

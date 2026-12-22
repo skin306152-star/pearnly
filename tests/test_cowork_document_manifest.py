@@ -84,7 +84,7 @@ class DocumentManifestTests(unittest.TestCase):
             db=SimpleNamespace(savepoint=lambda *a: self.events.append(("savepoint", *a)),
                 rollback=lambda **kw: self.events.append(("rollback", kw))))
         self.scope = SimpleNamespace(READ_FEATURES=("intake",), allowed=lambda *a: True, allowed_any=lambda *a: True,
-            contains=lambda workspace, client, user=None: workspace not in self.denied,
+            contains=lambda workspace, client, user=None: workspace not in self.denied, sees=lambda owner, user=None: True,
             require=lambda feature: self.events.append(("feature", feature)), require_scope=self.require_scope)
         constants = {}
         tree = ast.parse((APP / "files/access.py").read_text())

@@ -316,7 +316,9 @@ def _continue_group(found, chosen) -> list:
             same = pending.current_book_choice(row, found["value"])
             if not same or same["key"] != found["key"]:
                 continue  # 别家、别的分店、别的年段或别的候选组合：不是这一组
-            if _continue_one(row, found["value"]):
+            with pending._as(row.owner):  # 账套是全所共用的选择：同事名下停在同一问上的单，以他的身份接着判
+                done = _continue_one(row, found["value"])
+            if done and scope.sees(row.owner):
                 settled.append(row.name)
             frappe.db.commit()
         except Exception:  # noqa: BLE001 — 一张出意外只记日志、照旧停着，不挡刚选的那张与别的

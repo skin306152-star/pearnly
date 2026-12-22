@@ -1652,6 +1652,7 @@ Search cards,カードを検索
 Search name or barcode,名前・バーコードで検索
 Searched tasks,タスクを検索しました
 Searching tasks,タスクを検索しています
+See all records,すべての記録を表示
 Seed Account Set,元の会計データ
 Seed Connection,元の接続
 Seen At (UTC),報告日時 (UTC)
@@ -3233,6 +3234,7 @@ cowork.tax.total,合計
 cowork.team.action.bulkDisable,{0}件を無効化
 cowork.team.action.bulkEnable,{0}件を有効化
 cowork.team.active,正常
+cowork.team.allRecords,すべての記録を表示
 cowork.team.disable,無効化
 cowork.team.email,メール
 cowork.team.enable,有効化
