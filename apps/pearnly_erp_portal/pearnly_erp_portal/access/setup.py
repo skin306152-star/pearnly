@@ -58,26 +58,28 @@ def sync_roles():
         for role in (rules.COLLECTOR_ROLE, rules.ADMIN_ROLE):
             if frappe.db.exists("Role", role):
                 _grant("ERP Collection", role, {**read, "report": 1, "export": 1})
-    own_rows(write)
+    own_rows()
     from pearnly_erp_portal.access.sharing import remove_legacy_shares
 
     remove_legacy_shares()
     frappe.clear_cache()
 
 
-def own_rows(write):
+def own_rows():
     """只看自己的（用户 12-15）：`rules.PERSONAL` 几张表上，除主账号与「看全部记录」外每个岗位的权限行都勾原生 If Owner；「看全部记录」
     一行不带、能读能改不能建（建单仍要那个功能的岗位）。`_grant` 不看也不改 If Owner，所以放在全部授权之后；每次迁移照此补齐。
+    开户与后开通功能时控制面在装好之后才给旧岗位建行（`ensure_feature_roles`），所以也挂在「租户就绪」上再补一遍。
     **不给任何人勾这个角色**：由各租户的主账号 / 管理员在团队管理里自己勾。"""
     _ensure_role(rules.ALL_RECORDS_ROLE)
     keep = [*rules.ADMIN_ROLES, rules.ALL_RECORDS_ROLE]
+    grant = {"read": 1, "select": 1, "write": 1, "report": 1, "export": 1}
     for doctype in rules.PERSONAL:
-        if not frappe.db.exists("DocType", doctype):  # loop-query: 四张表
-            continue
-        _grant(doctype, rules.ALL_RECORDS_ROLE, {**write, "create": 0})  # loop-query: 四张表
-        for name in frappe.get_all("Custom DocPerm", filters={"parent": doctype, "role": ["not in", keep], "permlevel": 0,  # loop-query: 四张表
-                                                              "if_owner": 0}, pluck="name"):
-            frappe.db.set_value("Custom DocPerm", name, "if_owner", 1)  # loop-query: 每张表几个岗位
+        if frappe.db.exists("DocType", doctype):  # loop-query: 四张表
+            _grant(doctype, rules.ALL_RECORDS_ROLE, grant)  # loop-query: 四张表
+    for name in frappe.get_all("Custom DocPerm", pluck="name", filters={  # bounded: 四张表的岗位权限行
+            "parent": ["in", rules.PERSONAL], "role": ["not in", keep], "permlevel": 0, "if_owner": 0}):
+        frappe.db.set_value("Custom DocPerm", name, "if_owner", 1)  # loop-query: 只补还没勾的行，补过之后没有
+    frappe.clear_cache()
 
 
 def _grant_admin_opened(read, write, dependencies):
