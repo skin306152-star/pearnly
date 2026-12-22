@@ -3220,6 +3220,20 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.recon-background"
+title = "Cowork 版 CC 对账引导（结果工作簿行数多转后台，12-22）：对账完、后台出好工作簿 → 结果卡带文件与追问；只放一次"
+module = "scripts/flows/cowork_cc_guide_recon_background.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/export_files.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/recon.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.recon-mrerp"
 title = "Cowork 版 CC 对账引导在接 MR.ERP 的公司对话里：交总账、税报两份 xlsx → 确定 → 结果卡带追问；答第一题后追问消失、记下预设（编造的 MR.ERP 连接与目录，不带凭据）"
 module = "scripts/flows/cowork_cc_guide_recon_mrerp.py"
@@ -3270,6 +3284,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/guided/stocktake.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/form_result.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/export_files.py",
 ]
 
 [[flow]]

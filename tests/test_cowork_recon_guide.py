@@ -54,7 +54,7 @@ def _throw(message, exc=ValueError):
 frappe.throw = _throw
 frappe.db = types.SimpleNamespace(commit=lambda: None, rollback=lambda: None)
 frappe.utils = types.SimpleNamespace(get_datetime=lambda value: value, now_datetime=lambda: datetime.datetime(2026, 11, 16, 10, 5))  # 放太久失效（run._idle）：同测试里的时钟
-frappe.cache = types.SimpleNamespace(get_value=lambda key: CACHE.get(key),
+frappe.cache = types.SimpleNamespace(get_value=lambda key, use_local_cache=True: CACHE.get(key),
                                      set_value=lambda key, value, expires_in_sec=None: CACHE.__setitem__(key, value))
 frappe.publish_realtime = lambda *args, **kwargs: None
 sys.modules["frappe"] = frappe
@@ -67,7 +67,7 @@ def _module(name, **attrs):
     return module
 
 
-_module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event")
+_module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event", upload_name=lambda name, size: name)
 _module("pearnly_core.assistant.write_plan", _iso=lambda moment: moment.isoformat() + "Z")
 
 STATE = {}
@@ -166,7 +166,13 @@ _module("pearnly_cowork.recon_center.presets", answer=_answer)
 _module("pearnly_cowork.reconciliation")
 for _name in ("bank_recon_service", "income_recon_service", "vat_check_service"):
     _module(f"pearnly_cowork.reconciliation.{_name}",
-            export=lambda task, lang=None: STATE["exported"].append(task) or {"filename": f"{task}.xlsx", "content": b"PK"})
+            export=lambda task_id, lang=None: STATE["exported"].append(task_id) or {"filename": f"{task_id}.xlsx", "content": b"PK"},
+            export_size=lambda task_id, lang=None: FAKE.size())
+
+import guide_export_fake as export_fake  # noqa: E402
+from guide_export_fake import BIG, FAKE  # noqa: E402
+
+export_fake.install()
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_cowork.assistant.guided import recon  # noqa: E402
@@ -193,6 +199,7 @@ class Base(unittest.TestCase):
         CACHE.clear()
         HOOKS["pearnly_guides"] = ["pearnly_cowork.assistant.guided.recon.GUIDES"]
         self.docs, self.clock = {}, [0]
+        FAKE.reset(self.docs)
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO1", "ledger": EXPRESS_ID, "period": "2026-10",
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
@@ -371,6 +378,29 @@ class Result(Base):
         self.assertEqual(result["files"], [{"file": "F1", "name": "CBR-1.xlsx"}])
         run.view(self.docs[name])
         self.assertEqual(STATE["exported"], ["CBR-1"])
+
+    def test_a_workbook_of_more_than_a_thousand_rows_goes_to_the_background_like_the_page(self):
+        FAKE.rows = BIG
+        for kind, service in (("bank", "bank_recon_service"), ("income", "income_recon_service"), ("vat", "vat_check_service")):
+            self.assertEqual(recon.SERVICES[kind], f"pearnly_cowork.reconciliation.{service}.")
+        _name, found = self.bank_done()
+        shown = export_fake.goes_to_the_background(self, run, found, STATE["added"], "pearnly_cowork.reconciliation.bank_recon_service.export")
+        self.assertEqual((shown["status"], shown["title"], len(shown["questions"])), ("ready", "KBank 10", 2))
+        self.assertEqual((shown["files"], STATE["exported"]), ([{"file": "F1", "name": "CBR-1.xlsx"}], ["CBR-1"]))
+
+    def test_a_background_workbook_that_fails_leaves_the_result_with_the_reason(self):
+        FAKE.rows = BIG
+        name, _found = self.bank_done()
+        FAKE.jobs["JOB1"].update(status="failed", error="The export could not be created.")
+        for _twice in range(2):
+            shown = run.view(self.docs[name])["result"]
+            self.assertEqual((shown["status"], shown["files"], shown["reason_text"]), ("ready", [], "The export could not be created."))
+        self.assertEqual(len(FAKE.jobs), 1)
+
+    def test_a_workbook_already_added_before_the_upgrade_is_not_added_again(self):
+        CACHE["pearnly_assistant:recon-guide:s1:" + SESSION + ":CBR-1"] = "/mnt/session/uploads/F5/old.xlsx"
+        _name, found = self.bank_done()
+        self.assertEqual((found["result"]["files"], STATE["exported"]), ([{"file": "F5", "name": "old.xlsx"}], []))
 
     def test_a_failed_reconciliation_gives_its_reason(self):
         name, found = self.bank_upload()
