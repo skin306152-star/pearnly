@@ -104,6 +104,7 @@ class SalesRecords(unittest.TestCase):
         found.loader.exec_module(masters.search_rules)
         masters.document_search = types.SimpleNamespace(documents=lambda doctype, filters, text: (
             filters, masters.search_rules.document_filters(doctype, text)))
+        masters.document_department = types.SimpleNamespace(FILTER="department")
         sales = types.ModuleType("pearnly_erp_portal.sales")
         sales.access = types.SimpleNamespace()
         sales.contracts = types.SimpleNamespace(SOURCE_POS="pos", RECEIPT="receipt", SUBMITTED="submitted")

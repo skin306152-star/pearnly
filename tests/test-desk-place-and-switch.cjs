@@ -118,7 +118,7 @@ test('按行选仓：新行跟上一行，第一行用建议仓；不再从明�
 
 test('建议仓带「只有一个仓」：只有一个仓的公司明细不出仓库栏', async () => {
   const { p } = load();
-  assert.deepEqual({ ...await p.place.defaults('sales') }, { warehouse: 'WH-2', single: false });
+  assert.deepEqual({ ...await p.place.defaults('sales') }, { warehouse: 'WH-2', single: false, departments: false, department: '' });  // 没有部门的公司不出部门栏（12-22）
 });
 
 test('预填问服务端 `warehouses.api_prefill`（单据类型 + 当前公司），不读启动数据', async () => {
