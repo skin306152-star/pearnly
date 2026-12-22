@@ -286,16 +286,33 @@ export const GuideCardBody: FC<{
 }> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit }) => {
   // 卡上此刻的题：一开始是服务端出的卡，点了源题按重判换成新的整张（同一张卡、同一个版本，答案按题的键接回，`carryStates`）
   const [live, setLive] = useState(card);
+  const [rejudge, setRejudge] = useState(false);   // 人点过源题（卡上的题是按暂答重判过的）
   // 按卡的内容认「服务端换了卡」：调用方每次渲染都会新建同样内容的卡对象（`guideCardOf`），按对象比会在对话来新消息、
   // 忙闲切换时把重判补出的题打回原卡、丢掉依赖题的答
   const cardKey = JSON.stringify(card);
   const [base, setBase] = useState(cardKey);
+  // 卡按同一版换了新（账套名单变了，12-22）：人已点过源题的，新卡先按那时的答重判一次再换上，补出来的题和它们的答不丢
+  const [stale, setStale] = useState(0);
   if (base !== cardKey) {
     setBase(cardKey);
-    setLive(card);
+    if (peek && rejudge) setStale(stale + 1);
+    else setLive(card);
   }
   const questions = useMemo(() => askQuestionsOf(live, company), [live, company]);
   const changed = useRef<Record<string, string>>({});
+  const fresh = useRef(card);
+  fresh.current = card;
+  useEffect(() => {
+    if (!stale || !peek) return;
+    const seq = ++peeking.current.seq;
+    setJudging(true);
+    void peek(JSON.parse(peeking.current.sent || "[]") as GuideAnswer[]).then(
+      (next) => { if (seq === peeking.current.seq) { setJudging(false); setLive(next ?? fresh.current); } },
+      (err) => { if (seq === peeking.current.seq) { setJudging(false); setLive(fresh.current); } reportCaught(err, "guide-peek"); },
+    );
+    // 只在卡换了时重判一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale]);
   // 重判在途：排在后面的才算（前一次的回包晚到不换上）；同样的答不重判；在途时不让交（交了也是按旧卡）
   const peeking = useRef({ seq: 0, sent: "" });
   const [judging, setJudging] = useState(false);
@@ -306,6 +323,7 @@ export const GuideCardBody: FC<{
     if (sent === peeking.current.sent) return;
     const seq = ++peeking.current.seq;
     peeking.current.sent = sent;
+    setRejudge(true);
     setJudging(true);
     void peek(given).then(
       (next) => {

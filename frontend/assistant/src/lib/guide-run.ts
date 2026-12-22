@@ -295,6 +295,11 @@ export function wakesOn(view: GuideView | null, data: unknown): boolean {
   return !reference || (view?.uploads?.files ?? []).some((file) => file.batch === reference);
 }
 
+/** 可写的账套变了（电脑刚连上、新账套刚报上来；服务端 `guide/run.LEDGERS_EVENT`）时这张卡要不要跟着再取一次：还开着的，
+ *  和结果卡上等人开电脑的。办完、取消、失效的不动。 */
+export const LEDGERS_EVENT = "pearnly_ledgers_changed";
+export const followsLedgers = (view: GuideView | null) => !!view && !isClosed(view) && (OPEN_RUN.has(view.status) || waitsOnPerson(view));
+
 /** 取卡连着失败（网络断了、服务端一时出错）这么多次才停下给「重试」：不封顶的识别等待也一样，不对着出错的接口一直取。 */
 export const MISS_TRIES = WAIT_TRIES;
 

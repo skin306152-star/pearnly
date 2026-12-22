@@ -1359,6 +1359,26 @@ def _announce(doc) -> None:
         pass
 
 
+LEDGERS_EVENT = "pearnly_ledgers_changed"   # 站点事件：可写的账套变了，开着引导卡的页面再取一次卡（不带内容）
+
+
+def ledgers_changed() -> int:
+    """电脑报来的账套名单（或 MR.ERP 目录）有变化时由产品调（ERP `express.companies.announce`、Cowork `connections.collector`）：
+    开着的引导卡是现算的，只差有人告诉页面该再取一次（12-22：卡开着时电脑才连上，卡上一直是「没有账套」，要切走再切回）。
+    只推给此刻有开着的引导、:data:`IDLE_MINUTES` 内动过的人，提交后才推；不改运行、不加版本（别处正要交的答案照收，选项仍由
+    服务端在作答时按此刻核）。推不出去不影响调用方。回推给几个人。"""
+    try:
+        since = frappe.utils.add_to_date(frappe.utils.now_datetime(), minutes=-IDLE_MINUTES)
+        users = sorted(set(frappe.get_all(DOCTYPE, filters={"status": ["in", OPEN], "modified": [">=", since]},  # bounded: 两小时内开着的引导
+                                          pluck="user", limit_page_length=0)))
+        for user in users:
+            frappe.publish_realtime(LEDGERS_EVENT, {}, user=user, after_commit=True)
+        return len(users)
+    except Exception:  # noqa: BLE001 — 只是提醒页面再取一次，不挡名单上报
+        frappe.log_error(title="Assistant guide ledgers event failed")
+        return 0
+
+
 def feed(session_id: str, since=None) -> List[Dict[str, Any]]:
     """这段对话的引导事件（整段时每次引导此刻的一条，增量时锚点之后改过的）；只给本人。读不出不挡取事件。"""
     try:
