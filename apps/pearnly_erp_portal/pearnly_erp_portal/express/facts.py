@@ -164,6 +164,15 @@ def _reported(data) -> dict:
     return out
 
 
+def departments(data) -> dict:
+    """这份账套平时怎么记部门：``usage`` 近一年各单种各部门几张（同 Cowork 心跳那一份的净化）、``books`` 各本单据簿的默认部门
+    （ISRUN.DEPCOD，账套里没有的簿没有键）。旧版 CC 桌面版不报，两样都空。"""
+    found = data.get("facts") if isinstance(data, dict) and isinstance(data.get("facts"), dict) else {}
+    books = found.get("department_books") if isinstance(found.get("department_books"), dict) else {}
+    return {"usage": report_rules.sanitize_department_usage(found.get("department_usage")),
+            "books": {str(prefix): str(code or "").strip()[:4] for prefix, code in books.items()}}
+
+
 def accounts_first(rows, subject) -> list:
     """要人选科目时的顺序：这一边最常用的大类在前（进项费用 5、销项收入 4、收银收款 1），其余照旧跟在后面。共用层
     `write_precheck.account_suggest.side_first` 一处定义（Cowork「其他」下拉同用，12-19）。"""
