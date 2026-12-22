@@ -36,7 +36,7 @@ import json as _json
 from pearnly_cowork.companion import credentials, heartbeat, queue_heads, pool as pool_state
 from pearnly_cowork.push.application import service as app_service
 mapping = {{k: conf[k] for k in ("fallback_acc", "vat_input_acc", "ap_acc", "revenue_acc", "vat_output_acc", "ar_acc")}}
-def computer(users):
+def computer(users, uid="f10f0069-00000001"):
     """签发一台电脑的密钥、按心跳报够得到 FLOWOP，登录记录设成 ``users``；回 ``{{machine（领单用的密钥上下文）, device}}``。"""
     # 新版 CC 桌面版的样子：每台电脑带自己的设备密钥登记（`credentials._register_device`，签发人 = 登录的那位），彼此不顶替
     frappe.set_user(sorted(users)[0])
@@ -51,7 +51,7 @@ def computer(users):
         # 只报本机写法时第二台起认不出是同一本，可达行停在「待认定」、够不到账套（11-19 备用 A 诊断：office2、office3、B 的 reach
         # 为空）。不带网络路径：带了规范键就换成网络路径，与下面推单用的 FLOWOP 对不上
         "account_sets": [{{"code": "FLOWOP", "name": "Flow operator 69", "path": "FLOWOP", "root": "D:\\\\FLOWOP",
-                           "uid": "f10f0069-00000001",
+                           "uid": uid,
                            "writable": True, "mapping": mapping, "company": "Flow Operator Co", "tax_id": "0994000777001"}}],
         "accounts": [{{"code": code}} for code in ("A", "V", "P", "S", "O", "R", "5300")],
         "catalog": {{"products": [], "customers": [], "suppliers": []}},  # 供应商同真 CC 一起报（09-28 起）

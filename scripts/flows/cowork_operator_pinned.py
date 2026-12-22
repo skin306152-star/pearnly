@@ -8,8 +8,8 @@ FLOWOP）。B 登录两台（one 的 CC 窗口开着他的对话页，two 是他
 2. one 关着再交一张（另一段代录对话）：照样钉在 one、排着；two、A 那台领不到；任务状态给出在等的电脑名称；one 一上线就领到。
 3. 从浏览器发起（他最后在用的页面不在任何一台 CC 里）、one 关着：钉在他在线的 two。
 4. 从浏览器发起、他两台都关着：钉在他上次录单的 two、排队等它，同事 A 那台在线也领不到；two 上线就领。
-5. 每台电脑各配一条连接：同事那台在另一条连接上在线、他的都关着，票上原来指着同事那条、对话选他那条上的账套，仍写进他那一处；
-   他那台上线领走、回执成功，推送记录与任务都收尾。对话选的是只在同事那条上的账套：当场说没有能写的电脑，不给同事。
+5. 每台电脑各配一条连接，同事那条上是另一本账：同事那台在线、他的都关着，票上原来指着同事那条、对话选他那条上的账套，仍写进他那一处；
+   他那台上线领走、回执成功，推送记录与任务都收尾。对话选的是只在同事那条上的那本：当场说没有能写的电脑，不给同事。
 6. 被钉的电脑在 CC 里断开：排着的那张转人工、不给同事；重交钉到他自己的另一台，录完收尾。
 
 7. 上线迁移（12-22 代录不含云端）：排着队时这本账的电脑都成了云端的 → 没领走的撤回、票回到没推、任务收尾写原因；代录不再钉、不再出这本。
@@ -116,7 +116,7 @@ seen(two, False)
 first_conn = conn
 conn = connections.configure(ws, "express", uuid4().hex, {LABEL!r}, conf, users=[{A!r}, {B!r}])
 frappe.db.commit()
-colleague = computer([{A!r}])
+colleague = computer([{A!r}], uid="f10f0069-00000002")  # 另一本：同一个文件号两条连接报的是同一本，见 `cowork_one_book_two_computers.py`
 places = [(conn["name"], "flowop"), (first_conn["name"], "flowop")]
 other = frappe.get_doc("Cowork ERP Connection", conn["name"])
 result["places"] = {{"writers": pool.writers(other, "flowop"), "colleague": colleague["device"],
