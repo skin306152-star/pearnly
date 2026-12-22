@@ -4698,7 +4698,7 @@ covers = [
 
 [[flow]]
 id = "erp.company.masters.emptied"
-title = "ERP 主档「有 → 空」：一次读空不停用同步来的档、照样选得到；连续读空满一天才停用，读回来再启用（12-22）"
+title = "ERP 主档「有 → 空」：一次读空不停用同步来的档、照样选得到；连续读空满一天才停用，读回来再启用；人点「同步 Express」当场生效（12-22）"
 module = "scripts/flows/erp_masters_emptied.py"
 start = "/desk"
 user = "admin"

@@ -852,6 +852,34 @@ class MasterSync(Base):
         self.assertNotIn("empty_since", facts.load(key).get("read_meta") or {})
         self.assertEqual(self.read_back(key, emptied, hours=26)["suppliers"], [])
 
+    def test_a_read_someone_asked_for_by_hand_lands_what_it_finds_once(self):
+        # 用户 12-22：人点「同步 Express」当场生效，同 Cowork「重新读取」；只认读回的那一次，读回空科目表（没读出来）的不算
+        from unittest import mock
+        key = "af714e1f" + "6" * 32
+        fake.STATE.db.table("ERP Company")["CO-1"] = {"name": "CO-1", "tax_id": OWN, "branch": "00012"}
+        book_row = {"key": key, "path": PATH, "label": "T.9"}
+        full = {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS, "facts": self.ACCOUNTS_READ}
+        emptied = {**full, "suppliers": [], "products": []}
+        def click(waiting=None, made=None):
+            with mock.patch.object(self.sync.target, "current", lambda row, day: book_row, create=True), \
+                    mock.patch.object(self.sync, "requests", mock.Mock(find=lambda kind, wanted: made, waiting=lambda kind, wanted: waiting)), \
+                    mock.patch.object(frappe, "enqueue", lambda *a, **kw: None, create=True):
+                return self.sync.start("CO-1")["state"]
+        self.read_back(key, full)
+        self.assertEqual(self.read_back(key, emptied, hours=1)["suppliers"], SUPPLIERS)              # 自动读的：先沿用
+        self.assertEqual(click(made={"request": "R7", "status": "requested"}), "reading")
+        self.assertIsNone(self.read_back(key, {**emptied, "facts": {"accounts": []}}, hours=1))      # 没读出来：留给真读回的那次
+        stored = self.read_back(key, emptied, hours=1)
+        self.assertEqual((stored["suppliers"], stored["products"], stored["customers"]), ([], [], CUSTOMERS))
+        self.assertNotIn("empty_since", facts.load(key).get("read_meta") or {})
+        self.read_back(key, full, hours=2)
+        self.assertEqual(self.read_back(key, emptied, hours=3)["suppliers"], SUPPLIERS)              # 点一次只管一次
+        self.assertEqual(click(waiting={"reason": "offline"}), "offline")                            # 电脑没开：开了读回来照落
+        self.assertEqual(self.read_back(key, emptied, hours=3)["suppliers"], [])
+        self.read_back(key, full, hours=4)
+        self.assertEqual(click(waiting={"reason": "update_needed"}), "outdated")                     # 读不了：不留到以后
+        self.assertEqual(self.read_back(key, emptied, hours=5)["suppliers"], SUPPLIERS)
+
     def test_one_class_of_the_code_table_read_back_proves_the_others_empty(self):
         # 单位、仓库、部门同出 ISTAB 一次读：单位读到了，部门的空就是真空，当场照落
         key = "af714e1f" + "5" * 32

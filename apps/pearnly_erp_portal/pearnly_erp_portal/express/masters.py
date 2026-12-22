@@ -67,6 +67,9 @@ STOCK_COMMIT_EVERY = 200  # 库存对齐一段最多这么多笔（同评估第 
 POLL_EVERY = 8
 EVENT = "pearnly_erp_express_sync"  # 手动同步做完推给发起人：{company, state, note}
 NOTIFY_KEY = "erp-express-sync-notify:"  # 缓存：哪几个人在等这家公司的同步结果
+# 人点「同步 Express」请的那一次读回来时照落空表（平时「有 → 空」说不准的先沿用上次，:func:`_hold_emptied`）：按账套记到读回为止，
+# 最长这么久（同 Cowork `connections.account_masters` 的「重新读取」，用户 12-22「都按建议」）
+MANUAL_KEY, MANUAL_TTL = "erp-express-manual-read:", 1800
 OFFLINE_CHECK_KEY = "erp-express-offline-check"
 CHECKING_KEY = "erp-express-checking"  # 用时再核发出去、等每分钟 :func:`advance` 比的公司（:func:`check_soon`）
 DIRTY_KEY = "erp-express-dirty:"       # 在读 / 在落库时又报变了：落完再排一轮（:func:`kick`）
@@ -313,8 +316,11 @@ def _ar_changed(company, book, data):
 
 def start(company):
     """管理员在公司页点「同步 Express」：请求里只看能不能读、发起读取，不等电脑、不落库；读好、落库交后台任务（做完推给
-    本人）。回 ``{"state": reading | offline | outdated | <原因码>}``。"""
+    本人）。读回来读到什么落什么：账套里真把某类主档删光了也认（:data:`MANUAL_KEY`）。
+    回 ``{"state": reading | offline | outdated | <原因码>}``。"""
     result = _request(company, fresh=True)
+    if result.get("state") in (READING, OFFLINE) and result.get("book"):
+        frappe.cache.set_value(MANUAL_KEY + result["book"]["key"], 1, expires_in_sec=MANUAL_TTL)
     if result.get("state") == READING:
         _record(company, {"state": READING})
         enqueue(company, notify=frappe.session.user)
@@ -471,6 +477,15 @@ def _hold_emptied(book_key, data, now) -> dict:
     return marks
 
 
+def _take_manual(book_key) -> bool:
+    """这份账套有没有人点了「同步 Express」、还没读回：有就取走（只认读回的这一次；读不出、换台再读的留给真读回的那次）。"""
+    key = MANUAL_KEY + book_key
+    if not frappe.cache.get_value(key):
+        return False
+    frappe.cache.delete_value(key)
+    return True
+
+
 def _store(book, made):
     """电脑读好的整套主档存成这份账套的资料（`facts`）：回存下的那份，读不出 / 读回空科目表回 None（原来那份资料照旧用）。
 
@@ -492,7 +507,7 @@ def _store(book, made):
     from pearnly_core.cc_desktop import devices
 
     now = devices.now()
-    held = _hold_emptied(book["key"], data, now) if isinstance(data, dict) else {}
+    held = _hold_emptied(book["key"], data, now) if isinstance(data, dict) and not _take_manual(book["key"]) else {}
     if isinstance(data, dict) and (meta or held):
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
         data[facts.READ_META] = {**{key: meta[key] for key in facts.META_KEYS if key in (meta or {})},
@@ -630,7 +645,7 @@ def _request(company, fresh=False):
     if made is None:
         waiting = requests.waiting(KIND, book["key"])
         if waiting:  # 够得到这份账套的电脑都不在线，或 CC 桌面版太旧不认这种请求：不建，过一会儿再来
-            return {"state": "outdated" if waiting.get("reason") == "update_needed" else "offline"}
+            return {"state": "outdated" if waiting.get("reason") == "update_needed" else "offline", "book": book}
         made = requests.create(KIND, _request_key(book), _params(book), book_key=book["key"],
                                actor=frappe.session.user)
     return {"state": READING, "book": book, "made": made}

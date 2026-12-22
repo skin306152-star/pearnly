@@ -4,7 +4,8 @@
 （`masters.kick`），结果按电脑交回的形状存好，再由主档同步取件落库：
 - 完整一份落库；下一份客户 / 供应商 / 物料 / 仓库都是空 → 已同步的档都还启用，采购单选供应商的搜索照样搜得到；
 - 供应商第一次读空满一天后再读回仍是空 → 供应商停用、搜不到，其余照旧；
-- 再读回完整 → 重新启用。
+- 再读回完整 → 重新启用；
+- 人点「同步 Express」（`masters.start`）请的那次读回供应商是空的 → 当场停用；之后再读回完整 → 重新启用（用户 12-22，同 Cowork）。
 用完删掉造的数据。
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_company_masters_reconnect_reread import cleanup as _cleanup, prepare as _prepare  # noqa: E402
 
-TITLE = "ERP 主档「有 → 空」：一次读空不停用同步来的档、照样选得到；连续读空满一天才停用，读回来再启用"
+TITLE = "ERP 主档「有 → 空」：一次读空不停用同步来的档、照样选得到；连续读空满一天才停用，读回来再启用；人点「同步 Express」当场生效"
 KINDS = ("Customer", "Supplier", "Product", "Warehouse")
 
 
@@ -46,8 +47,9 @@ full = {{"version": 2, "settings": {{"mainloc": "01"}}, "customers": [party("C1"
          "products": [{{"code": "P1", "name": "Item " + tag, "kind": "stock", "unit": "PC", "balance": "0"}}],
          "units": [{{"code": "PC", "name": "PC"}}], "warehouses": [{{"code": "01", "name": "Main " + tag}}], "departments": [], "stock": [],
          "facts": {{"accounts": [{{"code": "4100", "name": "Sales"}}]}}}}
-def read(data):
-    masters.kick(company); frappe.db.commit()
+masters.enqueue = lambda *args, **more: None   # 落库由下面的 `_sync_once` 做，不让实验栈的后台任务同时来取
+def read(data, by_hand=False):
+    (masters.start if by_hand else masters.kick)(company); frappe.db.commit()
     name = frappe.get_all(documents.REQUEST, filters={{"book_key": book, "status": ["in", ["requested", "leased"]]}}, pluck="name", limit=1)[0]
     store.write(name, 0, gzip.compress(json.dumps(data).encode()))
     frappe.db.set_value(documents.REQUEST, name, {{"status": "done", "completed_at": devices.now(), "meta_json": "{{}}"}})
@@ -69,6 +71,8 @@ kept[facts.READ_META]["empty_since"]["suppliers"] = (devices.now() - timedelta(h
 facts.save(book, kept)
 out["states"].append(read({{**full, "suppliers": []}})); out["emptied"] = seen()
 out["states"].append(read(full)); out["back"] = seen()
+out["states"].append(read({{**full, "suppliers": []}}, by_hand=True)); out["by_hand"] = seen()
+out["states"].append(read(full)); out["again"] = seen()
 for doctype in ("ERP Customer", "ERP Supplier", "ERP Product"):
     frappe.db.delete(doctype, {{"express_company": company}})
 frappe.db.delete("Pearnly CC Request", {{"book_key": book}})
@@ -77,11 +81,13 @@ print(json.dumps(out, default=str))
 """)
     whole = {**{kind: 1 for kind in KINDS}, "found": 1}
     return [
-        {"case": "完整一份落库，选得到", "saved": got, "ok": got["full"] == whole and got["states"] == ["ready"] * 4},
+        {"case": "完整一份落库，选得到", "saved": got, "ok": got["full"] == whole and got["states"] == ["ready"] * 6},
         {"case": "四张一起读空：档都还启用、选得到，记下各自第一次读空的时刻", "saved": got,
          "ok": got["broken"] == whole and got["since"] == ["customers", "products", "suppliers", "units", "warehouses"]},
         {"case": "供应商连续读空满一天：停用、搜不到，其余照旧", "saved": got, "ok": got["emptied"] == {**whole, "Supplier": 0, "found": 0}},
         {"case": "再读回来：重新启用", "saved": got, "ok": got["back"] == whole},
+        {"case": "人点「同步 Express」读回供应商是空的：当场停用、搜不到，其余照旧；再读回来重新启用", "saved": got,
+         "ok": got["by_hand"] == {**whole, "Supplier": 0, "found": 0} and got["again"] == whole},
     ]
 
 
