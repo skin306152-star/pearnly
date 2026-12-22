@@ -336,8 +336,8 @@ def resume_owed(key):
                 done = outbox.hold(found["to"], list(messages.get("hold") or ()), lasting=False)
                 return
             # 失败 / 结果不明：推送一次（登记的例外，`line.PUSH_ALLOWED`）。推不出去（网络）：欠条放回去，下次落库再推（去重键相同）
-            done = not messages or bool(_line().push(found["to"], _with_question(found["to"], list(messages)[:5]), retry_key=retry_key(key, messages),
-                                                       allow="saved-result-late"))
+            done = not messages or bool(_line().push(found["to"], _with_question(found["to"], list(messages)[:5]),
+                                                     retry_key=retry_key(key, messages), allow="saved-result-late"))
     except Exception:  # noqa: BLE001 —— 拼不出就留着欠条，下次落库再试；记日志
         frappe.db.rollback()
         frappe.log_error(title="LINE owed result failed", message=frappe.get_traceback()[-1500:])
