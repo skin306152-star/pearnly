@@ -37,6 +37,11 @@ FEATURE_ROLES = {
     "collection": "ERP Collector",
 }
 COLLECTOR_ROLE = FEATURE_ROLES["collection"]
+# 看全部记录（用户 12-15，两产品同一口径）：员工与管理员（「团队管理」）默认只看自己录的采购、销售与自己收的小票、班次；团队管理里
+# 逐人勾这一项才看全部，主账号看全部。开关是那几张表权限行上的原生 If Owner（`access.setup.own_rows`、`guard.own_only`），这个角色
+# 只在那几张表上给一行不带 If Owner 的读写。不分人的：收款（用户 11-14）、库存与盘点（用户 12-15）、主档
+ALL_RECORDS_ROLE = "ERP All Records"
+PERSONAL = ("Purchase Document", "ERP Sales Document", "ERP Sale", "ERP Shift")
 
 # 能力 → 允许的功能码（可多个）。能力码属于 ERP 自己，不复用旧平台的
 # pos.* / accounting.* / workorder.* 码（`product_manifest.py` 的 must_not 仍禁止那些）。
@@ -96,8 +101,7 @@ LINE_CAPABILITIES = ("integration.read", "integration.manage")
 COST_ROLES = (ADMIN_ROLE, FEATURE_ROLES["warehouses"])
 
 # 管理员（产品管理员与平台管理员）：只用来判「是不是管理员」（团队管理、角色迁移），不管能看谁的记录。
-# 看谁的记录见 `guard.own_only`：勾了功能、授权了公司就看本公司该功能的全部（用户 11-14 / 12-04），
-# 「只看自己的」只在原生角色权限里给某岗位勾 If Owner 时才生效。
+# 看谁的记录见 `guard.own_only` 与上面的 :data:`ALL_RECORDS_ROLE`。
 ADMIN_ROLES = (ADMIN_ROLE, SYSTEM_ADMIN_ROLE)
 
 # 公司资料的写入方：产品管理员。这不是"功能角色"，所以不放进 FEATURE_ROLES。

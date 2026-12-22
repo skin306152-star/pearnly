@@ -82,9 +82,9 @@ def _require_pos_for_cashier(capability: str, user=None) -> None:
 def own_only(doctype, user=None) -> bool:
     """「只看自己的」：本人角色在这张表上的读权限（Frappe 原生 DocPerm / Custom DocPerm，层级 0）**全部**勾了 If Owner 才是。
 
-    默认都不勾：勾了功能、授权了公司（`masters.company.allowed_companies`，原生 User Permission），就看本公司该功能的全部单据，
-    不分谁录的（用户 11-14 / 12-04）。真有岗位要只看自己的，在原生「角色权限管理」给那个角色勾 If Owner 即生效，不改代码。
-    管理员永远看全部。"""
+    采购、销售、收银小票与班次（`rules.PERSONAL`）每个岗位都勾着（用户 12-15，`access.setup.own_rows`）；团队管理里勾了
+    「看全部记录」的人多一行不带的，就看授权公司（`masters.company.allowed_companies`，原生 User Permission）的全部。
+    其余表不勾，不分谁录的。管理员永远看全部。"""
     from pearnly_core.desk import own_records
 
     if not doctype or _is_superuser(user):
@@ -97,7 +97,7 @@ SCOPE_FIELDS = {"ERP Sale": "cashier", "ERP Shift": "cashier"}
 
 
 def scope_filters(doctype, user=None, field=None) -> dict:
-    """列表、汇总、单张的「看谁的」条件：默认 ``{}``（全部）；这张表对本人只看自己的（:func:`own_only`）时 ``{列: 本人}``，
+    """列表、汇总、单张的「看谁的」条件：看全部的 ``{}``；这张表对本人只看自己的（:func:`own_only`）时 ``{列: 本人}``，
     列按 :data:`SCOPE_FIELDS`（收银两表是收银员，其余是录入人）。"""
     if not own_only(doctype, user):
         return {}
