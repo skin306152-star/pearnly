@@ -12,6 +12,7 @@
   "doc_date",
   "warehouse",
   "department",
+  "department_cleared",
   "customer",
   "column_break_buyer",
   "buyer_name",
@@ -119,6 +120,15 @@
    "label": "Department",
    "options": "ERP Department",
    "search_index": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "department_cleared",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Department Cleared",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "system_no",

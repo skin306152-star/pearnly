@@ -514,8 +514,11 @@ def department_of(doc, result):
         return result[DEPARTMENT] or None
     if doc.get("amends"):
         return frappe.db.get_value("Purchase Document", doc.amends, "department")
-    return document_department.offered(doc.company, doc.direction, result.get("doc_date"),
-                                       (line_items.choices_of(doc) or {}).get("warehouse") or doc.get("warehouse"))
+    # 仓同提交时单头的仓：有入库 / 出库行才有（:func:`_place`），只记账的票不按仓库绑的部门取
+    chosen = line_items.choices_of(doc)
+    warehouse = _place(chosen, [row for row in chosen["lines"] if row]).get("warehouse") if chosen \
+        else doc.get("warehouse") if doc.get("item_kind") == "goods" else None
+    return document_department.offered(doc.company, doc.direction, result.get("doc_date"), warehouse)
 
 
 def build_payload(doc, result=None) -> dict:

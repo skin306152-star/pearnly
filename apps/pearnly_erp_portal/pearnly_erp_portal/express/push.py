@@ -482,8 +482,7 @@ def _document(doctype, name) -> dict:
                               # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
                               ticket=doc.system_no or doc.name,
                               unnumbered=doctype == PURCHASE and not str(doc.doc_no or "").strip(),
-                              department=document_department.wire(doc.company, doc.get("department"), DIRECTIONS[doctype],
-                                                                  day=doc.doc_date, warehouse=doc.get("warehouse")))
+                              department=document_department.wire(doc))
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in lines if line["stock"] and line["warehouse"]})
     if missing:
         body["unmapped_warehouses"] = missing

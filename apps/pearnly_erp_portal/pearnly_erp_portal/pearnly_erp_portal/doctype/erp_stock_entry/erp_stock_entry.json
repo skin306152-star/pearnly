@@ -9,6 +9,7 @@
   "warehouse",
   "to_warehouse",
   "department",
+  "department_cleared",
   "column_break_head",
   "supplier",
   "doc_no",
@@ -75,6 +76,15 @@
    "label": "Department",
    "options": "ERP Department",
    "search_index": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "department_cleared",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Department Cleared",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "column_break_head",

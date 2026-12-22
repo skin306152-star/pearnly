@@ -915,7 +915,6 @@ def _view(doc) -> dict:
             # 写进 MR.ERP 结果不明：人去 MR.ERP 核对后记下（「已在 MR.ERP 核对」，:func:`check_unknown`）
             "checkable": ledger.handles(doc.company) and ledger.unknown(doc),
             "salesman": doc.salesman or "", "department": doc.department or "",
-            "department_label": department_label(doc),
             "balances": frappe.parse_json(doc.balances) if doc.balances else {},
             # 写前被电脑拒、退回草稿（带原因，改了再放行；`push.job_changed`）
             "returned": doc.status == contracts.DRAFT and bool(int(doc.get("attempt") or 0)) and bool(doc.reason),
@@ -934,7 +933,7 @@ def card(name) -> dict:
     （例如转账还没凭证），这时不出【确认】。"""
     doc = _own(name)
     view = _view(doc)
-    view.update(ready=False, problem="")
+    view.update(ready=False, problem="", department_label=department_label(doc))  # 只给单张卡：要读整份账套资料，列表不带
     _label_methods(doc, view)
     if doc.status == contracts.DRAFT:
         try:
