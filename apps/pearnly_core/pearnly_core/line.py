@@ -44,7 +44,7 @@ EVENT = "Pearnly LINE Event"
 # 用户收到两条。2026-10 宿主机 DNS 偶尔超时，回复撞上就改推送、推送同一瞬间也失败，消息就丢了。
 # 建连超时、读超时、对方断开都不在内：那些情况请求可能已经到了 LINE。
 CONNECT_RETRY_DELAYS = (0.5, 1.5)
-# 取原件只读、没有副作用：断线、超时、LINE 那边 5xx 都再取（见 `download_message_content`）。取一份最长约两分钟（两次读超时），
+# 取原件只读、没有副作用：断线、读超时、LINE 那边 5xx 都再取（见 `download_message_content`）。取一份最长约两分钟（两次读超时），
 # 过了这个时刻不再开始新的一次：识别任务自己的硬时限是 600 秒，要留够读票的时间。
 DOWNLOAD_RETRY_UNTIL = 75
 
@@ -985,8 +985,8 @@ def download_message_content(message_id: str, *, max_bytes=20 * 1024 * 1024, ses
     `session`：调用方自己持有的 `requests.Session`，用来复用到 LINE 下载服务器的连接（DMS 用）；不传照旧每次新建连接。
 
     偶发的断线、超时、5xx 隔一会儿再取（次数同 `CONNECT_RETRY_DELAYS`，时限见 `DOWNLOAD_RETRY_UNTIL`），不为一次抖动叫人重发
-    （10 月 DNS 抖动，一次发 20 张常断一张）；再取一律用新连接，复用的空闲连接可能刚被 LINE 关掉。过期、无权（4xx）和超过大小
-    不再取。三个产品（收单、收款凭证、身份证）共用这一处。"""
+    （10 月 DNS 抖动，一次发 20 张常断一张）；再取一律用新连接，复用的空闲连接可能刚被 LINE 关掉。过期、无权（4xx）、超过大小、
+    建连超时不再取。三个产品（收单、收款凭证、身份证）共用这一处。"""
     if not message_id:
         return b""
     started = time.monotonic()
@@ -995,6 +995,8 @@ def download_message_content(message_id: str, *, max_bytes=20 * 1024 * 1024, ses
         try:
             content = _download_once(message_id, max_bytes, session)
             why = "HTTP 5xx"
+        except requests.exceptions.ConnectTimeout:
+            raise  # 已经等满一次建连时限：那边此刻连不上，再等一遍只会让人多等一分钟
         except requests.RequestException as exc:
             if last or time.monotonic() - started > DOWNLOAD_RETRY_UNTIL:
                 raise

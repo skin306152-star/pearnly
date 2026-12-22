@@ -11,7 +11,7 @@
 | M7 CC 看到的明细 | Cowork 只给前 30 行，不说总数 | 列不全时带 `items_total`（ERP 早有 `lines_total`） | `assistant/tools.py` | `test_cowork_assistant_tools` |
 | M26 长的一轮对话 | 满 15 分钟就不再推送、不再执行工具；整轮只重接 3 次 | 15 分钟没有任何事件才收线；收到过事件，断线重接的次数重新数 | `assistant/relay.py` | `test_assistant` |
 | M33 预扣税草稿 | 改动 200 处、记所得类型 50 个、删草稿 50 份，多出的不处理也不说 | 去掉，全部处理 | — | `test_cowork_tax_service` |
-| M35 LINE 取原件 | 断一次就叫人重发 | 断线、超时、5xx 自动再取两次，约两分钟内；过期、无权、过大不再取 | `line.py` | `test_core_line_token` |
+| M35 LINE 取原件 | 断一次就叫人重发 | 断线、读超时、5xx 自动再取两次，约两分钟内；过期、无权、过大、建连超时不再取 | `line.py` | `test_core_line_token` |
 | M36 LINE 按行追问 | 行数太多时整条超过 5000 字，发不出去，卡片也不出 | 装得下几行列几行，末行写「另有 N 项」；逐项选择仍一行一行问到 | `line_ui/labels.py` | `test_core_line_pick` |
 | M37 DMS 相似、同名客户 | 只列 4 位 | 12 位（LINE 按钮上限），更多时末行「另有 N 项」 | `line/cards.py` | `test_dms_candidates_listed` |
 | M39 手机盘点页 | 打开 30 分钟就失效 | 在用就续期，停下 30 分钟才失效；从打开算起最长 12 小时 | `inventory/line_mobile.py` | `test_line_stocktake_ticket` |
