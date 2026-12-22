@@ -959,13 +959,15 @@ class LineCardSaveTest(unittest.TestCase):
         self.assertEqual(self.save.save("CWH-3"), {"sent": True})
 
     def test_a_card_held_for_a_fact_has_no_save_button(self):
-        """写不进又没得选（账套里一个合格的存货科目组都没有，11-19）：卡上不放「保存」，只剩编辑、取消。"""
+        """写不进又没得选（账套里一个合格的存货科目组都没有，11-19；借项单，12-22）：卡底写原因、不放「保存」，只剩编辑、取消。"""
         from pearnly_cowork.line import cards
 
         with mock.patch.object(cards, "_", side_effect=lambda text, *a, **k: text), \
                 mock.patch.object(cards.frappe.utils, "get_url", return_value="https://t.example"), \
                 mock.patch("pearnly_cowork.connections.directory.account_label", return_value="69EXP"):
-            buttons = cards.preview(self.record, {"target": "x"}, save=False)["contents"]["footer"]["contents"]
+            bubble = cards.preview(self.record, {"target": "x"}, stop="debit note reason")["contents"]
+        buttons = bubble["footer"]["contents"]
+        self.assertEqual(bubble["body"]["contents"][-1]["text"], "debit note reason")
         self.assertEqual([(b["action"]["type"], b["action"].get("data")) for b in buttons],
                          [("uri", None), ("postback", "a=cowork_cancel&n=CWH-3")])
 

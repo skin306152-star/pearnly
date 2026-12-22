@@ -57,6 +57,11 @@ def _kv(label, value, *, accent=None, unsure_row=False):
          "wrap": True}]}
 
 
+def _stop_row(text):
+    """卡底那句「录不了」的原因（没有「保存」时，12-22）。"""
+    return {"type": "text", "text": str(text), "size": "sm", "weight": "bold", "color": "#1B1B2B", "margin": "md", "wrap": True}
+
+
 def _separator():
     return {"type": "separator", "margin": "md", "color": "#EEEAF7"}
 
@@ -123,7 +128,7 @@ def _answered(rows):
     return [_kv(row.get("label") or "-", row.get("value")) for row in rows or () if isinstance(row, dict)]
 
 
-def _card(record, pending, shown, labels=None, answered=(), save=True):
+def _card(record, pending, shown, labels=None, answered=(), stop=""):
     fields = _primary(json.loads(record.pages or "[]"))
     direction = fields.get("direction") or pending.get("direction") or "purchase"
     accent = COLORS.get(direction, COLORS["purchase"])
@@ -159,6 +164,7 @@ def _card(record, pending, shown, labels=None, answered=(), save=True):
             unsure_row="total" in flagged),
         _kv(_("Currency"), fields.get("currency") or "THB"),
         _kv(_("Payment method"), _(PAYMENTS[payment]) if payment in PAYMENTS else "-"),
+        *([_separator(), _stop_row(stop)] if stop else []),
     ]
     title = f"{_('Review document')} · {head}"
     # 经免密入口：LINE 里未登录直接走 LINE 登录（与 ERP 卡片同一入口）。
@@ -176,33 +182,34 @@ def _card(record, pending, shown, labels=None, answered=(), save=True):
                 "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": body},
                 "footer": {"type": "box", "layout": "vertical", "paddingAll": "14px", "contents": [
                     # 三个实底按钮（用户 11-18、11-19，与 ERP 卡片同一个样子）：保存 = 业务色（推往 ERP 的票推送、「仅识别」的票
-                    # 完成，`line.save`）、编辑 = 灰、取消 = 灰（这一张什么都不做、记录删掉）。写不进又没得选的票不放「保存」（11-19）
+                    # 完成，`line.save`）、编辑 = 灰、取消 = 灰（这一张什么都不做、记录删掉）。录不了的票（``stop``）卡底写原因、不放「保存」（11-19，12-22）
                     *([{"type": "button", "style": "primary", "height": "sm", "color": accent,
                         "action": {"type": "postback", "label": str(_("Save"))[:20], "displayText": str(_("Save"))[:20],
-                                   "data": urlencode({"a": "cowork_save", "n": record.name})}}] if save else []),  # = SAVE_ACTION
-                    {"type": "button", "style": "secondary", "height": "sm", "margin": "sm" if save else "none",
+                                   "data": urlencode({"a": "cowork_save", "n": record.name})}}] if not stop else []),  # = SAVE_ACTION
+                    {"type": "button", "style": "secondary", "height": "sm", "margin": "none" if stop else "sm",
                      "action": {"type": "uri", "label": str(_("Edit"))[:20], "uri": uri}},
                     {"type": "button", "style": "secondary", "height": "sm", "margin": "sm",
                      "action": {"type": "postback", "label": str(_("Cancel"))[:20], "displayText": str(_("Cancel"))[:20],
                                 "data": urlencode({"a": "cowork_cancel", "n": record.name})}}]}}}
 
 
-def preview(record, pending, labels=None, answered=(), save=True) -> dict:
+def preview(record, pending, labels=None, answered=(), stop="") -> dict:
+    """``stop``：这张一定录不了的那句原因（`line.ask._final`）：写在卡底、不放「保存」，留「编辑」「取消」。"""
     items = _primary(json.loads(record.pages or "[]")).get("items") or []
     shown = len(items)
     labels = {} if labels is None else labels
     while True:
-        card = _card(record, pending, shown, labels, answered, save)
+        card = _card(record, pending, shown, labels, answered, stop)
         if shown == 0 or len(json.dumps(card, ensure_ascii=False).encode()) <= MAX_BYTES:
             return card
         shown -= 1
 
 
 def previews(records, pending, answered=None, held=None) -> list:
-    """``answered``：``{单号: [{label, value}]}``，出卡前在 LINE 里答过的（`line.ask`）；``held``：写不进又没得选、卡上不放「保存」的单号。"""
+    """``answered``：``{单号: [{label, value}]}``，出卡前在 LINE 里答过的（`line.ask`）；``held``：``{单号: 原因}``，录不了、卡上不放「保存」的。"""
     rows = {row.name: row for row in frappe.get_all(
         "Cowork OCR History", filters={"name": ["in", records]},
         fields=["name", "pages", "total_amount", "intake_target", "push_connection", "push_account_set"])}
     labels = {}  # 同一批的账套名只按连接读一次目录
-    return [preview(rows[name], pending, labels, (answered or {}).get(name) or (), name not in (held or ()))
+    return [preview(rows[name], pending, labels, (answered or {}).get(name) or (), (held or {}).get(name) or "")
             for name in records if name in rows]

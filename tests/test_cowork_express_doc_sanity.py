@@ -153,5 +153,45 @@ class TaxIdTests(unittest.TestCase):
     def test_short_party_tax_ids_pass(self):
         for fields in (_fields(seller_tax='01055560123'), _fields(buyer_tax='12345'), _fields(seller_tax='999')):
             self.assertIsNone(check_document(fields, _hist(), today=TODAY))
+class FaceStopTests(unittest.TestCase):
+    """票面推之前一定停在哪（`face_stop`，12-22）：推送准备、MR.ERP 分流、LINE 出卡同一判据，只把现有的提前，不多拦。"""
+    TOTAL = {'subtotal': '100.00', 'vat': '7.00', 'total_amount': '107.00', 'invoice_number': 'IV-1', 'date': '2025-12-01'}
+
+    def flat(self, **over):
+        fields = _fields(**{**self.TOTAL, **over})
+        return {'fields': fields, 'invoice_date': fields['date'], 'invoice_number': fields['invoice_number'],
+                'total_amount': fields['total_amount']}
+
+    def test_each_book_gets_its_own_code_and_an_ordinary_document_does_not_stop(self):
+        from pearnly_core.express_rules.push import face_stop
+        for over, express, mrerp, kind in (
+                ({}, None, None, False),
+                ({'doc_kind': 'debit_note'}, 'debit_note', 'mrerp_debit_note', True),
+                ({'document_type': 'credit_note'}, 'credit_note', 'mrerp_credit_note', True),
+                ({'currency': 'USD'}, 'currency_not_thb:usd', 'mrerp_currency_not_thb:usd', True),
+                ({'total_amount': ''}, 'amounts_not_consistent', 'ERR_NO_TOTAL_AMOUNT', False),
+                ({'total_amount': '900.00'}, 'amounts_not_consistent', 'ERR_AMOUNTS_NOT_CLOSED', False),
+                ({'invoice_number': ''}, 'low_confidence:invoice_no_missing', 'ERR_NO_INVOICE_NO', False),
+                ({'date': ''}, 'bad_or_missing_date', 'ERR_NO_INVOICE_DATE', False),
+                ({'date': '2026-12-31'}, 'date_future', 'date_future', False)):
+            with self.subTest(over=over):
+                flat = self.flat(**over)
+                self.assertEqual(face_stop.of('express', flat, today=TODAY), express)
+                self.assertEqual(face_stop.of('mrerp', flat, today=TODAY), mrerp)
+                self.assertEqual((face_stop.by_kind(express), face_stop.by_kind(mrerp)), (kind, kind))
+        self.assertIsNone(face_stop.of('', self.flat(currency='USD'), today=TODAY))
+
+    def test_changing_the_document_type_by_hand_drops_the_kind_the_reader_gave(self):
+        """【编辑】不能是死路：识别把普通票误判成借项单，人改了单据类型，识别给的种类（``doc_kind``）就不再作数。"""
+        from pearnly_core.express_rules.contracts import history
+        before = [{'fields': _fields(doc_kind='debit_note')}, {'fields': _fields(doc_kind='debit_note')}]
+        edited = [{'fields': _fields(doc_kind='debit_note', document_type='receipt')}, before[1]]
+        self.assertEqual(check_document(before[0]['fields'], _hist(), today=TODAY), 'debit_note')
+        saved = history.prepare_pages(edited, previous=before)
+        self.assertIsNone(check_document(saved[0]['fields'], _hist(), today=TODAY))
+        self.assertEqual(saved[1]['fields']['doc_kind'], 'debit_note')  # 没改类型的页不动
+        self.assertEqual(history.prepare_pages(before)[0]['fields']['doc_kind'], 'debit_note')  # 识别入库不动
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

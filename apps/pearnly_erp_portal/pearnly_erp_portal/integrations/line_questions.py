@@ -83,16 +83,16 @@ def _ready(name):
     return doc if doc.status == intake.READY and doc.sent_by == frappe.session.user else None
 
 
-def _card(doc, save=True, result=None):
+def _card(doc, stop="", result=None):
     if result is None:
         doc.reload()
         result = json.loads(doc.result or "{}")
     totals = intake.totals(doc, result)
-    return line_cards.preview(doc, result, totals) if save else line_cards.preview(doc, result, totals, save=False)
+    return line_cards.preview(doc, result, totals, stop) if stop else line_cards.preview(doc, result, totals)
 
 
 def cards_of(doc, result=None) -> list:
-    """问完的这张出卡：写不进 Express、又没得选的（账套里没有合格的存货科目组，`intake.stopped_reason`）先说一句原因、卡上不放
+    """问完的这张出卡：写不进 Express、又没得选的（账套里没有合格的存货科目组，`intake.stopped_reason`）卡底写原因、不放
     「保存」；在等要人处理的（电脑没开、要更新、读失败、没有能写的电脑，`intake.waiting_reason`）先说那句原因、卡上「保存」照留；
     其余照常一张带「保存」的卡。判不出来不挡卡（卡片「保存」再按判定兜底）。"""
     try:
@@ -103,8 +103,8 @@ def cards_of(doc, result=None) -> list:
         frappe.log_error(title="ERP LINE card check failed", message=frappe.get_traceback()[-1500:])
         stop = waiting = ""
     if stop:
-        return [_text(stop), _card(doc, False, result) if result is not None else _card(doc, save=False)]
-    card = [_card(doc, True, result) if result is not None else _card(doc)]
+        return [_card(doc, stop, result)]
+    card = [_card(doc, "", result) if result is not None else _card(doc)]
     return [_text(waiting), *card] if waiting else card
 
 

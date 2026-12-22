@@ -485,7 +485,9 @@ class FrozenTarget(unittest.TestCase):
 _ROUTING_STUBS = {
     **CORE,
     "pearnly_core.express_rules.contracts.push": push_contract,
-    "pearnly_core.express_rules.push.doc_sanity": types.SimpleNamespace(check_document=lambda *a, **k: None),
+    "pearnly_core.express_rules": types.ModuleType("pearnly_core.express_rules"),
+    "pearnly_core.express_rules.push": types.SimpleNamespace(
+        face_stop=types.SimpleNamespace(mrerp_kind=lambda *a, **k: None)),
     "pearnly_core.express_rules.push.field_rules": types.SimpleNamespace(
         item_verdict=lambda fields, today: (fields.get("posting_item_type_manual") == "expense", "stub")),
     "pearnly_core.express_rules.push.payment": types.SimpleNamespace(
