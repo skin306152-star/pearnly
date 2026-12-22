@@ -3570,6 +3570,24 @@ class DirectWithdraw(PushModule):
         self.taken = lambda name: self.rows[name].update(status="leased")
         self.assertEqual((self.pull(), self.docs["PI-1"]["ledger_state"]), ("writing", "queued"))
 
+    def test_the_cc_tool_reports_every_document_over_the_limit_as_not_done(self):
+        """对话里一次给了超过上限的单：做前 20 张，多出来的逐张回没做（同 `cowork_withdraw_push`），不悄悄切掉。"""
+        import json
+        import types
+        taken, kind = [], types.SimpleNamespace(doctype=self.push.PURCHASE, number="", party="")
+        api = types.ModuleType("pearnly_erp_portal.express.api")
+        api.withdraw = lambda doctype, name: taken.append(name) or {}
+        import pearnly_erp_portal.express as package
+        names = [f"P:PI-{n}" for n in range(1, 23)]
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.express.api": api}), \
+                mock.patch.object(package, "api", api, create=True), \
+                mock.patch.object(self.withdraw, "_found", lambda document, _input: (kind, document[2:], {}, None)):
+            out = json.loads(self.withdraw.withdraw_push({"documents": [*names, names[0]]}))["results"]
+        self.assertEqual([item["document"] for item in out], names)
+        self.assertEqual(taken, [name[2:] for name in names[:20]])
+        self.assertEqual({item["status"] for item in out[:20]}, {"withdrawn"})
+        self.assertEqual([(item["status"], item["reason"]) for item in out[20:]], [("not_withdrawn", "too_many")] * 2)
+
     def test_a_job_queued_while_withdrawing_is_the_one_taken_back(self):
         """撤回开头还没有件、锁到单据时后台刚排上：撤那一件，不留一件在队里。"""
         self.put()
