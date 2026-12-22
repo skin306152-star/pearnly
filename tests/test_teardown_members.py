@@ -53,10 +53,10 @@ class SharedLogin(unittest.TestCase):
         from pearnly_control import teardown
 
         with patch.object(teardown.frappe, "get_all", return_value=[{"name": "OTHER"}]) as query:
-            self.assertTrue(teardown._subject_used_elsewhere("mail", keep_issues={"B", "A"}))
+            self.assertTrue(teardown._subject_used_elsewhere("mail", keep_issues={"B", "A", None}))
         self.assertEqual(query.call_args.kwargs["filters"]["name"], ["not in", ["A", "B"]])
         with patch.object(teardown.frappe, "get_all", return_value=[]):
-            self.assertFalse(teardown._subject_used_elsewhere("mail", keep_issues=set()))
+            self.assertFalse(teardown._subject_used_elsewhere("mail", keep_issues={None}))
 
 
 if __name__ == "__main__":
