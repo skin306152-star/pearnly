@@ -14,7 +14,12 @@
   跳过；这份文件出现过多票页后，这些页没有着落，从最后一张票的下一页接着读（12-14 线上那次最后一级读法正常结束、却只回了
   第一页的 2 张），文件末段同理（:func:`attributed`）。
 结果闸：合并时逐页对账，不在任何一段读法范围里的页一律进 ``pages_unread``。
+
+页内少票（2026-12-22，70 页油票 173 / 176）：一页印着三张、一次读法只交两张时，页有着落、上面几道都看不出来。读完后张数少于
+这份文件多数页的页单独再读一次（:func:`recount`），多读出来的票补进来；定向重读（:func:`reconcile`）多读出来的同样补，
+不再因为「张数不同」整页丢掉。
 """
+import collections
 import copy
 import re
 
@@ -239,36 +244,144 @@ def read_all(total, read_part, on_pages=None):
             break
         first = last + 1 if short and last == span else next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
-    return reconcile(merge(parts, total, unread, spent), read_part)
+    return reconcile(recount(merge(parts, total, unread, spent), read_part), read_part)
+
+
+def short_pages(documents):
+    """张数少于这份文件多数页的页（升序）：``[(页, 读出几张)]``。多数页不到两张（一页一张的普通文件）不算。并列取大的。"""
+    counts = collections.Counter(doc.get("page") for doc in documents or [] if type(doc.get("page")) is int)
+    if len(counts) < 2:
+        return []
+    sizes = collections.Counter(counts.values())
+    usual = max(sizes, key=lambda size: (sizes[size], size))
+    return sorted((page, n) for page, n in counts.items() if n < usual) if usual >= 2 else []
+
+
+def missed(old, new, others):
+    """单独读一页比原来多读出的票：``[(插在原来第几张之后, 票)]``；认不准时回空（原读法不动）。
+    原来的每一张都要在新读法里找得到（先按票号，再按合计），剩下的才是漏掉的；漏掉的要有票号与合计，票号在整份文件里没出现过
+    （``others`` = 别的页的票号）、卖方与这一页的一致，免得把同一张票的另一联、流水号当成新的一张。"""
+    left = list(enumerate(new))
+    where = {}  # 新读法的次序 → 原来第几张
+    for same in (_number, lambda doc: consensus._digits(doc.get("total"))):
+        for i, doc in enumerate(old):
+            if i in where.values() or not same(doc):
+                continue
+            hit = next((k for k, other in left if same(other) == same(doc)), None)
+            if hit is not None:
+                where[hit] = i
+                left = [(k, other) for k, other in left if k != hit]
+    if len(where) < len(old) or not left:
+        return []
+    known = {_number(doc) for doc in old} | set(others)
+    sellers = {consensus._digits(doc.get("seller_tax")) for doc in old} - {""}
+    out = []
+    for k, doc in left:
+        number, seller = _number(doc), consensus._digits(doc.get("seller_tax"))
+        if not number or number in known or not consensus._digits(doc.get("total")) or (sellers and seller not in sellers):
+            return []
+        known.add(number)
+        out.append((max((i for at, i in where.items() if at < k), default=-1), doc))
+    return out
+
+
+def _insert(result, page, extras):
+    """把漏掉的票按票面次序插进这一页（原地改 ``result``，``result["read"]["documents"]`` 换成新列表）；各处的 ``documents[i]``
+    跟着改序号。→ 旧序号到新序号的对应。"""
+    read = result["read"]
+    docs = read["documents"]
+    here = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+    out, mapping = [], {}
+    before = [dict(doc, page=page) for after, doc in extras if after < 0]
+    for i, doc in enumerate(docs):
+        if i == here[0]:
+            out += before
+        mapping[i] = len(out)
+        out.append(doc)
+        if i in here:
+            out += [dict(extra, page=page) for after, extra in extras if after == here.index(i)]
+    read["documents"] = out
+    read["uncertain"] = _renumber(read.get("uncertain"), mapping)
+    for name in ("why", "why_after", "settled"):
+        if name in result:
+            result[name] = _renumber(result[name], mapping)
+    return mapping
+
+
+def _spend(result, outcome, page):
+    """单独读一页的调用记进整份的调用明细、费用、耗时。"""
+    result["stages"] += [dict(stage, pages=[page, page], reread=True) for stage in outcome.get("stages") or []]
+    result["usd"] = round((result.get("usd") or 0) + (outcome.get("usd") or 0), 6)
+    result["seconds"] = round((result.get("seconds") or 0) + (outcome.get("seconds") or 0), 2)
+    return (outcome.get("read") or {}).get("documents") or []
+
+
+def _numbers(docs, page):
+    return {_number(doc) for doc in docs if doc.get("page") != page} - {""}
+
+
+def _own(result):
+    """要改动的几样换成自己的一份（不动传进来的结果与检查点）。"""
+    read = result["read"]
+    return dict(result, read=dict(read, documents=list(read.get("documents") or []), uncertain=list(read.get("uncertain") or [])),
+                stages=list(result.get("stages") or []))
+
+
+def recount(result, read_part):
+    """页内少票：张数少于多数页的页单独再读一次（同级、不带提示），多出来的票补进来（:func:`missed`），原来读出的不动。
+    同样张数 = 两次独立读法一致，就是这么多。普通文件（多数页一张）不触发，原样返回。"""
+    read = result.get("read")
+    if not read or read.get("entry") != "enter":
+        return result
+    # 本来就要定向重读的页不在这里再读：:func:`reconcile` 读它时一样会补漏掉的票
+    suspects = suspected(read.get("documents"))[2]
+    pages = [(page, count) for page, count in short_pages(read.get("documents")) if page not in suspects]
+    if not pages:
+        return result
+    result = _own(result)
+    for page, count in pages:
+        found = _spend(result, read_part(page, page), page)
+        docs = result["read"]["documents"]
+        extras = missed([doc for doc in docs if doc.get("page") == page], found, _numbers(docs, page)) if len(found) > count else []
+        if extras:
+            _insert(result, page, extras)
+    return result
+
+
+def suspected(documents):
+    """要定向重读的：``(同卖方共性, 号段顺序不对的票序号, 要重读的页（升序）)``。"""
+    rules, disorder = consensus.norms(documents), consensus.out_of_order(documents)
+    pages = set(consensus.suspect_pages(documents, rules)) | {documents[i].get("page") for i in disorder
+                                                               if type(documents[i].get("page")) is int}
+    return rules, disorder, sorted(pages)
 
 
 def reconcile(result, read_part):
     """一致性定向重读（``consensus``）：读完整份后，偏离同卖方共性的票所在页单独重读——先同级带提示，不过再 Opus；
-    张数、合计都对得上、偏离消失才替换这一页的票；仍不过就保留原读法，把偏离的栏记进 ``uncertain``（不当成读对了）。
+    多读出漏掉的票先补进来（:func:`missed`），张数、合计都对得上、偏离消失才替换这一页的票；仍不过就保留原读法，把偏离的栏记进 ``uncertain``（不当成读对了）。
     ``read_part(首页, 末页, hint=…, strong=…)``。没有可疑的票时原样返回。"""
     read = result.get("read")
     if not read or read.get("entry") != "enter":
         return result
-    rules = consensus.norms(read.get("documents"))
-    disorder = consensus.out_of_order(read.get("documents"))
-    pages = sorted(set(consensus.suspect_pages(read.get("documents"), rules))
-                   | {read["documents"][i].get("page") for i in disorder if type(read["documents"][i].get("page")) is int})
+    rules, disorder, pages = suspected(read.get("documents"))
     if not pages:
         return result
-    docs = list(read.get("documents") or [])
-    result = dict(result, read=dict(read, documents=docs, uncertain=list(read.get("uncertain") or [])),
-                  stages=list(result.get("stages") or []))
+    result = _own(result)
+    docs = result["read"]["documents"]
     for page in pages:
-        where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
-        old = [docs[i] for i in where]
-        text = consensus.hint(rules, old, page)
+        text = consensus.hint(rules, [doc for doc in docs if doc.get("page") == page], page)
         new = None
         for strong in (False, True):
-            outcome = read_part(page, page, hint=text, strong=strong)
-            result["stages"] += [dict(stage, pages=[page, page], reread=True) for stage in outcome.get("stages") or []]
-            result["usd"] = round((result.get("usd") or 0) + (outcome.get("usd") or 0), 6)
-            result["seconds"] = round((result.get("seconds") or 0) + (outcome.get("seconds") or 0), 2)
-            found = (outcome.get("read") or {}).get("documents") or []
+            found = _spend(result, read_part(page, page, hint=text, strong=strong), page)
+            where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+            old = [docs[i] for i in where]
+            extras = missed(old, found, _numbers(docs, page)) if len(found) > len(old) else []
+            if extras:  # 重读多读出了漏掉的票：先补进来，再按补齐后的张数判断这次重读能不能用
+                mapping = _insert(result, page, extras)
+                disorder = {mapping[i] for i in disorder}
+                docs = result["read"]["documents"]
+                where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+                old = [docs[i] for i in where]
             if consensus.accept(old, found, rules) and not set(where) & consensus.out_of_order(_put(docs, where, found, page)):
                 new = found
                 break
