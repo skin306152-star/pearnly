@@ -251,9 +251,17 @@ class PanelStylesSourceTests(unittest.TestCase):
         # 12-05：ERP 对话里停在未选账套的单原来在框里点了只打开单据页（对话外按日期选），本对话账套没有入口；现在在这段对话开
         # 单据引导（guide_start 带单据，同待处理引导交单），卡上最前面是共用账套题，答一次记在会话上；同一业务的几张一起交
         box = read("components/pending.tsx").split("const ChatPendingBox: FC", 1)[1].split("\n};\n", 1)[0]
-        self.assertIn("const docs = items.filter((row) => guidable(row) && row.guide === item.guide).map((row) => row.doc_id ?? \"\");", box)
-        self.assertIn("void startGuide(sessionId, item.guide, docs)", box)
-        self.assertIn("noteStartedRun(sessionId,", box)
+        self.assertIn("const docs = [item, ...items.filter((row) => row !== item && guidable(row) && row.guide === business)]", box)
+        self.assertIn(".then((id) => startGuide(id, business, docs).then((view) => noteStartedRun(id,", box)
+        # 12-22：还没存的新对话先建会话再开；别处（会话栏其余月份、公司页）点的先去那个月的对话，列表取回来替他点那一行
+        self.assertIn("ensureSessionOf(aui.threadListItem(), getSessionController)", box)
+        self.assertIn("const document = takeWanted(company, month);", box)
+        group = read("components/pending.tsx").split("const PendingGroup: FC", 1)[1].split("\n};\n", 1)[0]
+        self.assertIn("onGuide={guide ?? (company && isPeriod(pendingMonth(item)) ? guideThere : undefined)}", group)
+        self.assertIn("void openMonth(company, month);", group)
+        opened = read("lib/nav.ts").split("export function useOpenMonth()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (known && (await openConversation(aui, known))) {", opened)
+        self.assertIn("setDraft({ project: company,", opened)
         self.assertIn("<PendingItems {...state} items={rows} company={company} embedded ask={ask} guide={guide} />", box)
         self.assertIn('{failure && <p role="alert" className="text-danger text-body">{failure}</p>}', box)
         run = read("lib/guide-run.ts")
@@ -1067,7 +1075,7 @@ const old = renderToStaticMarkup(createElement(PendingItems, { items: [cowork], 
 assert.match(old, /<div[^>]*data-slot="cc-pending-row"/);
 assert.ok(old.includes('data-slot="cc-hand-to-cc"'));
 // ERP 对话里停在未选账套的单（服务端带 guide 业务与 doc_id，12-05）：对话末尾的框给了 guide 就是开引导的那一行（不打开单据页）；
-// 别处（没给 guide：会话栏其余月份、还没存的新对话）照旧打开单据页
+// 别处（没给 guide：会话栏其余月份、公司页）同样在对话里出题，先去那个月的对话（12-22）；没有日期的没有那个月，照旧打开单据页
 const held = { ...erpItem, reason_code: "choice_needed", doc_id: "P:PUR-1", guide: "purchase" };
 const guided: string[] = [];
 const inChat = renderToStaticMarkup(createElement(PendingItems, { items: [held], error: "", done: noop, changed: noop, company: "CO-00001",
@@ -1075,7 +1083,9 @@ const inChat = renderToStaticMarkup(createElement(PendingItems, { items: [held],
 assert.match(inChat, /<button[^>]*data-slot="cc-pending-row"[^>]*data-act="guide"/);
 assert.ok(!inChat.includes(t("openInBrowser")));
 const elsewhere = renderToStaticMarkup(createElement(PendingItems, { items: [held], error: "", done: noop, changed: noop, company: "CO-00001" }));
-assert.ok(!elsewhere.includes('data-act="guide"') && elsewhere.includes(t("openInBrowser")));
+assert.ok(elsewhere.includes('data-act="guide"') && !elsewhere.includes(t("openInBrowser")));
+const undated = renderToStaticMarkup(createElement(PendingItems, { items: [{ ...held, date: "" }], error: "", done: noop, changed: noop, company: "CO-00001" }));
+assert.ok(!undated.includes('data-act="guide"') && undated.includes(t("openInBrowser")));
 const { guidable } = await import("@/components/pending");
 assert.equal(guidable(held), true);
 assert.equal(guidable({ ...held, guide: undefined }), false);
