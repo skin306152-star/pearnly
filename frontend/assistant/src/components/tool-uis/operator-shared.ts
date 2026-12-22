@@ -158,6 +158,7 @@ export type UploadResult = {
   state?: "done" | "failed";
   page_count?: number;
   code?: string;
+  message?: string;
   documents?: Array<{ doc_id?: string; ref?: string; date?: string; party?: string; in_period?: boolean; listed?: boolean }>;
 };
 

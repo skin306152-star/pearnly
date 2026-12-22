@@ -12,6 +12,11 @@ FILE = "Cowork Folder Intake File"
 REFRESHED = ("pushing", "done")
 
 
+def waits_for_balance(batch) -> bool:
+    """hooks ``cowork_ocr_waits_for_balance``：这份识别是文件夹任务交的，余额不足时等充值、自然接着做（用户 10-07）。"""
+    return bool(frappe.db.exists(FILE, {"batch": batch}))
+
+
 def recognized(batch):
     if str(batch.get("request_key") or "").startswith("folder:"):
         from pearnly_cowork.folder_intake import pump

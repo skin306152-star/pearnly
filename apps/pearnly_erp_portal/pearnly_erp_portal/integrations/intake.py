@@ -480,8 +480,11 @@ def ocr_failed(arguments, code):
         return
     _drop(doc, FAILED, code)
     frappe.local.lang = doc.language or line.user_language(arguments.get("line_user_id"), default=channel_language())
+    from pearnly_core.execution import reasons
+
     text = (_("The recognition result needs checking. Please do not resend this document yet.")
-            if code == "provider_outcome_unknown" else _("Could not read this document. Please send it again."))
+            if code == "provider_outcome_unknown" else reasons.known(code) if code == reasons.UNAVAILABLE
+            else _("Could not read this document. Please send it again."))
     line_out.deliver(recog_key(arguments.get("intake")), arguments.get("line_user_id"), [{"type": "text", "text": text}])
 
 
@@ -1067,6 +1070,8 @@ CHAT_FIELDS = ["name", "status", "direction", "company", "file_hash", "received_
 def chat_records(names) -> list:
     """本人在对话里交的收单记录此刻怎样（同一文件拆出的几张一起列）：状态、识别出的单头与合计（网页同一套算法）、提交后的单据。
     别人的、不是对话来的不列。交来几条就看几条（12-22；原来截到 50 条，代录待录清单与「已识别未提交」跟着只有 50 张）。"""
+    from pearnly_core.execution import reasons
+
     user = frappe.session.user
     wanted = list(dict.fromkeys(str(name) for name in names or () if name))
     if not wanted:
@@ -1092,7 +1097,7 @@ def chat_records(names) -> list:
         item = {"record": doc.name, "status": doc.status, "direction": doc.direction, "company": doc.company,
                 "file_hash": doc.file_hash or ""}
         if doc.status == FAILED:
-            item["reason"] = doc.error or ""
+            item["reason"] = reasons.text(doc.error)  # 记着的可能是识别队列的码（程序出错、排队超时）：不给人看码
         if doc.status in (READY, CONFIRMED):
             party = result.get("supplier_name") if doc.direction == "purchase" else result.get("buyer_name")
             item.update(doc_no=result.get("doc_no"), doc_date=result.get("doc_date"), party=party,

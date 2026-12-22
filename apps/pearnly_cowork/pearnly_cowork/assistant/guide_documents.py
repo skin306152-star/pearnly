@@ -119,13 +119,10 @@ def uploads(ctx, batches) -> dict:
 
 def failure_text(code) -> str:
     """没识别成的那份：录入工作台同一句（`intake-upload.js` 的 ``code_text``：``intake.error.<码>``，再按码本身的词条，例如
-    ``ocr.invalid_pdf``「无法读取该 PDF 文件」）；没有词条回空（卡上只写状态，不把码给人看）。引导卡原来只写「失败」（12-14 补验）。"""
-    code = str(code or "").strip()
-    for key in (f"intake.error.{code}", f"intake.error.{code.lower()}", code):
-        text = _(key) if code else key
-        if code and text != key:
-            return str(text)
-    return ""
+    ``ocr.invalid_pdf``「无法读取该 PDF 文件」）；没有词条的说「识别失败，请重试。」（共用 `execution.reasons`，不把码给人看）。引导卡原来只写「失败」（12-14 补验）。"""
+    from pearnly_core.execution import reasons
+
+    return reasons.text(code)
 
 
 def progress(state) -> dict:

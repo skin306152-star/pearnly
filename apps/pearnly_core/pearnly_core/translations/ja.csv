@@ -734,6 +734,7 @@ Recognition Records,認識記録
 Recognition Task,認識タスク
 Recognition failed,読み取りに失敗しました
 Recognition failed. Please try again.,読み取りに失敗しました。もう一度お試しください。
+Recognition is unavailable. Please contact support.,読み取りサービスを利用できません。サポートにお問い合わせください。
 Recognition records,認識記録
 Recognition result,読み取り結果
 Recognition returned no result,認識結果が返されませんでした
@@ -1131,6 +1132,7 @@ Yes,はい
 You're offline,オフラインです
 Your access domain,アクセスドメイン
 Your account was updated elsewhere. Sign in again to load the current username.,別の場所でアカウントが更新されました。再ログインして現在のユーザー名を取得してください。
+Your recognition balance is not enough. Please top up and upload again.,読み取りの残高が不足しています。チャージしてからもう一度アップロードしてください。
 account.cancel,キャンセル
 account.changePassword,パスワード変更
 account.error.http,リクエスト失敗（HTTP {0}）
@@ -1561,10 +1563,12 @@ intake.dir.sales,売上
 intake.dir.salesFull,売上（発行した請求書）
 intake.empty,記録がありません
 intake.error.http,リクエスト失敗（HTTP {0}）
+intake.error.insufficient_balance,読み取りの残高が不足しています。チャージしてからもう一度アップロードしてください。
 intake.error.poll_unreachable,ネットワークエラー
 intake.error.provider_outcome_unknown,読み取り結果はまだ確定していません。後で更新して確認してください。
 intake.error.queue_expired,読み取り待ちが長すぎました。再アップロードしてください。
 intake.error.queue_full,読み取り待ちがいっぱいです。後でもう一度お試しください。
+intake.error.recognition_unavailable,読み取りサービスを利用できません。サポートにお問い合わせください。
 intake.error.timeout,読み取りに時間がかかりすぎました。後でもう一度お試しください。
 intake.error.workflow_error,読み取りに失敗しました。もう一度お試しください。
 intake.field.buyer,買い手

@@ -54,7 +54,9 @@ def upload_view(row, found, period: str) -> dict:
             "filename": _text(row.get("filename"), 255), "size": _int(row.get("size")), "batch": _text(row.get("batch")),
             "uploaded_at": str(row.get("uploaded_at") or ""), "state": state, "pages_done": pages_done,
             "page_count": page_count, **_checking(found, state),
-            "code": code if state in ("failed", "queued") else "", "documents": documents}
+            "code": code if state in ("failed", "queued") else "", "documents": documents,
+            # 产品已写好的失败原因（ERP 收单记录上的那句）
+            **({"message": _text(found["message"], 300)} if state == "failed" and found.get("message") else {})}
 
 
 def _checking(found, state) -> dict:

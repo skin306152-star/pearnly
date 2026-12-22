@@ -734,6 +734,7 @@ Recognition Records,识别记录
 Recognition Task,识别任务
 Recognition failed,识别失败
 Recognition failed. Please try again.,识别失败，请重试。
+Recognition is unavailable. Please contact support.,识别服务暂不可用，请联系客服。
 Recognition records,识别记录
 Recognition result,识别结果
 Recognition returned no result,识别未返回结果
@@ -1131,6 +1132,7 @@ Yes,是
 You're offline,无法连接网络
 Your access domain,您的访问域名
 Your account was updated elsewhere. Sign in again to load the current username.,账户已在其它地方更新，请重新登录以读取当前用户名。
+Your recognition balance is not enough. Please top up and upload again.,识别余额不足，请充值后重新上传。
 account.cancel,取消
 account.changePassword,更改密码
 account.error.http,请求失败（HTTP {0}）
@@ -1561,10 +1563,12 @@ intake.dir.sales,销项
 intake.dir.salesFull,销项（开具的发票）
 intake.empty,暂无记录
 intake.error.http,请求失败（HTTP {0}）
+intake.error.insufficient_balance,识别余额不足，请充值后重新上传。
 intake.error.poll_unreachable,网络错误
 intake.error.provider_outcome_unknown,识别结果尚未确认，请稍后刷新查看。
 intake.error.queue_expired,识别排队超时，请重新上传。
 intake.error.queue_full,识别队列已满，请稍后重试。
+intake.error.recognition_unavailable,识别服务暂不可用，请联系客服。
 intake.error.timeout,识别超时，请稍后重试。
 intake.error.workflow_error,识别失败，请重试。
 intake.field.buyer,买方

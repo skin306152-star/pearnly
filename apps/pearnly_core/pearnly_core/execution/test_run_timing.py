@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from pearnly_core.execution import work
-from pearnly_core.execution.errors import Deferred
+from pearnly_core.execution.errors import Deferred, Refused
 
 
 class RunTiming(unittest.TestCase):
@@ -59,6 +59,15 @@ class RunTiming(unittest.TestCase):
         finish, line = self.run_work(handler)
         finish.assert_called_once_with("W1", "deferred", "remote_dispatched", 300)
         self.assertEqual(line["outcome"], "deferred:remote_dispatched")
+
+    def test_a_definite_refusal_ends_the_job_at_once(self):
+        """没额度、余额不足这类重试也好不了的：当场落定失败（产品照常收到失败通知），不推迟到排队过期（12-22）。"""
+        def handler():
+            raise Refused("recognition_unavailable")
+
+        finish, line = self.run_work(handler)
+        finish.assert_called_once_with("W1", "failed", "recognition_unavailable")
+        self.assertEqual(line["outcome"], "failed:recognition_unavailable")
 
     def test_a_step_outside_a_run_does_nothing(self):
         with patch.object(work.frappe, "flags", frappe._dict()):

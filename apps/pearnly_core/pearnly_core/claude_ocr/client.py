@@ -11,6 +11,7 @@ import frappe
 
 from pearnly_core.ai_usage import contracts as usage_contracts, ledger
 from pearnly_core.claude_ocr import engine as claude_engine, pages as page_prep, segments
+from pearnly_core.execution import reasons
 
 ENGINES = ("google", "claude")
 SEND_TIMEOUT = (5, 240)
@@ -73,6 +74,39 @@ def _session():
     return session, url.rstrip("/")
 
 
+def _refusal(name, detail):
+    """Anthropic 出错里重试也好不了的那几种 → 识别队列的失败码；会自己好的（限流、过载、连不上）回 ``None``，照旧稍后再试。
+    ``name``：SDK 的错误类名（甲骨文 502 正文的 ``error``）。12-22 线上账户余额用完：每份都重试到排队过期，人干等 30 分钟。"""
+    if name in ("AuthenticationError", "PermissionDeniedError", "NotFoundError") or "credit balance" in str(detail or "").lower():
+        return reasons.UNAVAILABLE
+    if name in ("BadRequestError", "UnprocessableEntityError", "RequestTooLargeError"):
+        return reasons.FAILED
+    return None
+
+
+def _raise_for(name, detail, reason, delay=5):
+    from pearnly_core.execution.errors import Deferred, Refused
+
+    code = _refusal(name, detail)
+    if not code:
+        raise Deferred(reason, delay)
+    frappe.logger("pearnly.ocr").error("Anthropic refused (%s): %s", name, str(detail or "")[:300])
+    if code == reasons.UNAVAILABLE and frappe.cache.set("pearnly:ocr:refused-logged", 1, nx=True, ex=600):
+        # 我们的账户出了问题（没额度、密钥失效）：每十分钟记一条错误日志，运维看得到
+        frappe.log_error(title="Recognition account refused", message=f"{name}: {str(detail or '')[:300]}")
+    raise Refused(code)
+
+
+def _raise_for_response(response, reason, delay=5):
+    """甲骨文回 502 = Anthropic 出错，正文带错误类名与说明。"""
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    _raise_for(str(body.get("error") or ""), body.get("detail"), reason, delay)
+
+
 def internal(path, body, timeout=(5, 60)):
     """调甲骨文服务的内部接口（只放行生产 IP）：回 JSON。没配、连不上、对方出错都抛 ``Deferred``（调用方让页面 / 队列稍后再来）。
     ``body`` 是 dict 就按 JSON 发；是可读的流（知道长度，例如存原件的 ``originals.oracle.JsonUpload``）就原样边读边发。"""
@@ -92,6 +126,8 @@ def internal(path, body, timeout=(5, 60)):
         raise Deferred("oracle_unreachable", 10) from error
     if response.status_code != 200:
         frappe.logger("pearnly.ocr").warning("oracle edge answered HTTP %s %s", response.status_code, path)
+        if response.status_code == 502:
+            _raise_for_response(response, "oracle_error", 10)
         raise Deferred("oracle_error", 10)
     return response.json()
 
@@ -113,8 +149,7 @@ def _remote(kind, pages, own_tax, text=None, hint="", strong=False):
         frappe.logger("pearnly.ocr").warning("claude-ocr unreachable (%s); reading on this server", type(error).__name__)
         return None
     if response.status_code == 502:
-        from pearnly_core.execution.errors import Deferred
-        raise Deferred("claude_unavailable")
+        _raise_for_response(response, "claude_unavailable")
     if response.status_code != 200:
         frappe.logger("pearnly.ocr").warning("claude-ocr answered HTTP %s; reading on this server", response.status_code)
         return None
@@ -135,9 +170,8 @@ def _local(kind, pages, own_tax, text=None, hint="", strong=False):
     try:
         result = claude_engine.run(_direct, kind, pages, own_tax, text, hint=hint, strong=strong)
     except anthropic.APIError as error:
-        from pearnly_core.execution.errors import Deferred
         frappe.logger("pearnly.ocr").warning("Anthropic error %s", type(error).__name__)
-        raise Deferred("claude_unavailable") from error
+        _raise_for(type(error).__name__, error, "claude_unavailable")
     result["where"] = "local"
     return result
 

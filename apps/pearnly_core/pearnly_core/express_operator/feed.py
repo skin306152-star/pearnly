@@ -296,7 +296,14 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             out.result(f"{use}_rdone", use, {"state": "done", "page_count": found.get("page_count") or 0,
                                              "documents": found.get("documents") or []}, item["at"], bump=2)
         else:
-            out.result(f"{use}_rfailed", use, {"state": "failed", "code": found.get("code") or ""}, item["at"],
+            # 原因码的给人看的那句（没识别成的统一说法，`execution.reasons`）；读不到记录的（unavailable）页面自己有词
+            message = found.get("message") or ""
+            if not message and found.get("code") not in (None, "", shapes.UNAVAILABLE):
+                from pearnly_core.execution import reasons
+
+                message = reasons.text(found["code"])
+            out.result(f"{use}_rfailed", use, {"state": "failed", "code": found.get("code") or "",
+                                               **({"message": message} if message else {})}, item["at"],
                        is_error=True, bump=2)
 
     # E8 / E9 每张单；E11 要人处理的单；中途交回的卡片收口
