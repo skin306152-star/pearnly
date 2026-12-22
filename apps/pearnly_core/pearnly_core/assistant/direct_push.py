@@ -77,6 +77,14 @@ def at_most(names) -> tuple[list, list]:
                               for name in names[PUSH_MAX:]]
 
 
+def beyond(names, most, status) -> list:
+    """别的批量工具（撤回、删除、导出）一次给了超过 ``most`` 张：多出来的这次没做，照 :func:`at_most` 同一写法逐张照实回
+    （``status``：那个工具自己「没做」的词）。"""
+    return [{"document": str(name), "status": status, "reason": TOO_MANY,
+             "note": f"Not done: this tool takes at most {most} documents at a time. Call it again with these."}
+            for name in list(names or ())[most:]]
+
+
 def batches(names) -> list:
     """整批要推的单按 :data:`PUSH_MAX` 一批切开（同序）：页面确定的一次可达几百张，推送工具一次只推 PUSH_MAX 张。"""
     names = [str(name) for name in names or ()]
