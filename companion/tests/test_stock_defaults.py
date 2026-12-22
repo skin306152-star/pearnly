@@ -113,3 +113,18 @@ def test_the_most_used_unit_that_is_not_in_the_unit_table_gives_way_to_the_most_
     """12-22 真机 NLTTEST：888 件里 401 件记 BA，单位表里却没有 BA，众数作废、新物料单位全空，代录时 Express 逼着选单位。"""
     _seed(datat, [("0", "BA", "05")] * 3 + [("0", "ถง", "05")] * 2 + [("0", "กง", "05")])
     assert SD.read(datat).qucod == "ถง"
+
+
+def test_the_most_used_unit_is_only_read_for_non_stock_items():
+    """12-22 用户定新建库存品的单位「让人选一次」：取最常用单位只留给服务品补形状，别处（尤其库存品建档）不许再用。"""
+    import ast
+
+    src = Path(__file__).resolve().parents[1] / "src" / "companion"
+    users = []
+    for path in src.rglob("*.py"):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            found = {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                     and n.value.id == "defaults"}
+            if "qucod" in found:
+                users.append((path.name, getattr(node, "name", "")))
+    assert users == [("product_master.py", "_shape_defaults")]
