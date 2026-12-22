@@ -98,6 +98,10 @@ class SalesRecords(unittest.TestCase):
         inventory.warehouses = types.SimpleNamespace()
         masters = types.ModuleType("pearnly_erp_portal.masters")
         masters.company = types.SimpleNamespace(active_company=lambda: "CO-1")
+        found = importlib.util.spec_from_file_location(  # 搜索字段声明（纯规则），按原样加载
+            "pearnly_erp_portal.masters.search_rules", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py")
+        masters.search_rules = importlib.util.module_from_spec(found)
+        found.loader.exec_module(masters.search_rules)
         sales = types.ModuleType("pearnly_erp_portal.sales")
         sales.access = types.SimpleNamespace()
         sales.contracts = types.SimpleNamespace(SOURCE_POS="pos", RECEIPT="receipt", SUBMITTED="submitted")
