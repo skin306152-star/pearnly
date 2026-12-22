@@ -165,6 +165,7 @@ Assigned to me,มอบหมายให้ฉัน
 "At a {1}% card fee, {0} deposits match",ที่อัตราค่าธรรมเนียม {1}% จับคู่ได้ {0} รายการ
 At least one invoice page is required when editing.,เมื่อแก้ไขต้องมีหน้าใบกำกับภาษีอย่างน้อยหนึ่งหน้า
 At most 5 photos per entry,แต่ละรายการแนบรูปได้ไม่เกิน 5 รูป
+At most {0} files per reconciliation,กระทบยอดแต่ละครั้งได้ไม่เกิน {0} ไฟล์
 At most {0} photos per entry,แต่ละรายการแนบรูปได้ไม่เกิน {0} รูป
 At time of due date,เมื่อถึงกำหนด
 Attachments,ไฟล์แนบ
@@ -3994,6 +3995,7 @@ reconciliation.files_ledger_not_statement,ไฟล์ต่อไปนี้�
 reconciliation.files_no_movement,ไฟล์ต่อไปนี้ไม่มีรายการเคลื่อนไหว (หน้าปกหรือหน้าข้อมูลบัญชี) จึงข้ามแล้ว: {0}
 reconciliation.files_not_a_statement,ตารางต่อไปนี้ไม่ใช่รายการเดินบัญชีที่ส่งออกจากธนาคาร (ไม่มีคอลัมน์ยอดคงเหลือ) จึงไม่ได้รวมไว้: {0}
 reconciliation.files_required,กรุณาอัปโหลดไฟล์ทั้งสอง
+reconciliation.files_too_many,กระทบยอดแต่ละครั้งได้ไม่เกิน {0} ไฟล์
 reconciliation.files_unread,ไม่สามารถอ่านไฟล์ต่อไปนี้ได้ จึงไม่ได้นำมารวมในการกระทบยอดครั้งนี้ กรุณาอัปโหลดใหม่: {0}
 reconciliation.gl_account_auto,บัญชีแยกประเภททั่วไปมีหลายรหัสบัญชี ระบบเลือกรหัสบัญชี {0} ซึ่งตรงกับรายการเดินบัญชีธนาคารมากที่สุด
 reconciliation.gl_no_revenue_rows,ไม่พบรายการบัญชีรายได้ในบัญชีแยกประเภท

@@ -165,6 +165,7 @@ Assigned to me,分配给我的
 "At a {1}% card fee, {0} deposits match",按手续费率 {1}% 可匹配 {0} 笔到账
 At least one invoice page is required when editing.,编辑时必须保留至少一页发票。
 At most 5 photos per entry,每条记录最多 5 张照片
+At most {0} files per reconciliation,每次对账最多 {0} 份文件
 At most {0} photos per entry,每条记录最多 {0} 张照片
 At time of due date,到期时
 Attachments,附件
@@ -3994,6 +3995,7 @@ reconciliation.files_ledger_not_statement,以下文件为总账而非银行账�
 reconciliation.files_no_movement,以下文件没有流水（封面或账户信息页），已跳过：{0}
 reconciliation.files_not_a_statement,以下表格不是网银导出的账单（无余额列），未纳入本次对账：{0}
 reconciliation.files_required,请上传两份文件。
+reconciliation.files_too_many,每次对账最多 {0} 份文件
 reconciliation.files_unread,以下文件无法读取，未计入本次对账，请重新上传：{0}
 reconciliation.gl_account_auto,总账中有多个科目，已选用与银行流水最匹配的科目 {0}。
 reconciliation.gl_no_revenue_rows,总账中没有收入科目的行。

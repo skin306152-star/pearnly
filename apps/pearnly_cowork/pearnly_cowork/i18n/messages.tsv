@@ -906,6 +906,7 @@ The request is invalid. Reload and try again.	请求无效，请刷新后重试�
 This request was already used for different content.	此请求已用于其他内容。	คำขอนี้ถูกใช้กับข้อมูลอื่นแล้ว	このリクエストは別の内容で使用済みです。	reconciliation.request_conflict
 The opening and closing values are invalid.	期初期末数值无效。	ยอดยกมาและยอดยกไปไม่ถูกต้อง	期首・期末の値が無効です。	reconciliation.header_invalid
 Upload both files.	请上传两份文件。	กรุณาอัปโหลดไฟล์ทั้งสอง	両方のファイルをアップロードしてください。	reconciliation.files_required
+At most {0} files per reconciliation	每次对账最多 {0} 份文件	กระทบยอดแต่ละครั้งได้ไม่เกิน {0} ไฟล์	1回の照合につきファイルは {0} 件までです	reconciliation.files_too_many
 A file is larger than 25 MB.	文件超过 25 MB。	มีไฟล์ขนาดเกิน 25 MB	25MBを超えるファイルがあります。	reconciliation.file_too_large
 This file type is not supported. Use PDF, Excel or CSV.	不支持此文件类型，请使用 PDF、Excel 或 CSV。	ไม่รองรับไฟล์ประเภทนี้ กรุณาใช้ PDF, Excel หรือ CSV	このファイル形式は使えません。PDF、Excel、CSV を使ってください。	reconciliation.file_type_unsupported
 The reconciliation could not be completed.	对账未完成。	การกระทบยอดไม่สำเร็จ	照合を完了できませんでした。	reconciliation.failed

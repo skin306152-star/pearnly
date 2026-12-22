@@ -165,6 +165,7 @@ Assigned to me,Assigned to me
 "At a {1}% card fee, {0} deposits match","At a {1}% card fee, {0} deposits match"
 At least one invoice page is required when editing.,At least one invoice page is required when editing.
 At most 5 photos per entry,At most 5 photos per entry
+At most {0} files per reconciliation,At most {0} files per reconciliation
 At most {0} photos per entry,At most {0} photos per entry
 At time of due date,At time of due date
 Attachments,Attachments
@@ -3994,6 +3995,7 @@ reconciliation.files_ledger_not_statement,"These files are general ledger export
 reconciliation.files_no_movement,These files have no transactions (a cover or account page) and were skipped: {0}
 reconciliation.files_not_a_statement,These spreadsheets are not bank statement exports (no balance column) and were left out: {0}
 reconciliation.files_required,Upload both files.
+reconciliation.files_too_many,At most {0} files per reconciliation
 reconciliation.files_unread,These files could not be read and were left out; upload them again to include them: {0}
 reconciliation.gl_account_auto,The general ledger has several accounts; account {0} was used because it matches the bank statement best.
 reconciliation.gl_no_revenue_rows,The general ledger has no revenue account rows.
