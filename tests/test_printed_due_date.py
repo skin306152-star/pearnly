@@ -58,30 +58,21 @@ class DueDate(unittest.TestCase):
             self.assertEqual(made["doctype"], doctype)
             self.assertNotIn("due_date_be", made)
 
-    def test_an_operator_document_is_taken_by_every_desktop_and_dated_only_for_the_ones_that_fill_it(self):
-        """服务端先上、客户电脑升级有先后：排队的版本不因到期日抬高，领单那一刻按来领的电脑报的版本决定带不带。"""
-        from pearnly_core.cc_desktop.wire.route_contracts import Peer, supports
+    def test_an_operator_document_with_a_due_date_waits_for_a_desktop_that_fills_it(self):
+        """人在复核里确认过的到期日不许悄悄换成对方档的账期（主会话 12-22 更正）：带到期日的代录单一律带键、盖 27，旧桌面版不领、
+        转人工「版本过旧」，更新后用原按钮再交；不带的版本不变，旧桌面版照常领。"""
+        from pearnly_core.cc_desktop.wire.route_contracts import Peer, needs_update, supports
 
         batch = {"id": "b", "index": 1, "total": 1}
         for direction in ("purchase", "sales"):
-            queued = operator.queued(payload(direction, due_date="2027-01-14"), batch)
-            self.assertNotIn("due_date_be", queued)
-            for version in (26, 27, 30):
-                self.assertTrue(supports(Peer(payload_version=version), queued["payload_version"]), version)  # 旧版照常领到
-            for version in (None, 21, 26):
-                old = operator.for_device(queued, version)
-                self.assertNotIn("due_date_be", old)
-                self.assertNotIn("due_date_be", old["operator"])
-                self.assertEqual(old["payload_version"], queued["payload_version"])
-            new = operator.for_device(queued, 27)
-            self.assertEqual((new["due_date_be"], new["payload_version"]), ("700114", 27))
-            self.assertNotIn("due_date_be", new["operator"])
-            self.assertEqual(new, operator.for_operator(payload(direction, due_date="2027-01-14"), batch))
-            plain = operator.queued(payload(direction), batch)
-            self.assertEqual(plain, operator.for_operator(payload(direction), batch))
-            self.assertIs(operator.for_device(plain, 27), plain)
-        direct = payload("purchase", due_date="2027-01-14")
-        self.assertIs(operator.for_device(direct, 21), direct)  # 直写原样
+            dated = operator.for_operator(payload(direction, due_date="2027-01-14"), batch)
+            self.assertEqual((dated["due_date_be"], dated["payload_version"]), ("700114", 27))
+            self.assertEqual([supports(Peer(payload_version=v), dated["payload_version"]) for v in (26, 27)], [False, True])
+            self.assertTrue(needs_update(dated["payload_version"], ["PC"], {"PC": Peer(payload_version=26)}))
+            plain = operator.for_operator(payload(direction), batch)
+            self.assertNotIn("due_date_be", plain)
+            self.assertEqual(plain["payload_version"], 16)
+            self.assertTrue(supports(Peer(payload_version=26), plain["payload_version"]))
 
     def test_the_review_card_shows_it_and_marks_an_impossible_one(self):
         from pearnly_core.write_precheck import review
