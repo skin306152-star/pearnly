@@ -128,7 +128,8 @@
 			page_index = Math.floor((lines.length - 1) / page_size); render_page(line);
 		}
 		function render_line(line, index) {
-			const initial = line.data, result = review_rows.get(line);
+			// 数量不带多余的 .00（文件里带来的「3.00」显示成 3，数一样）
+			const initial = {...line.data, qty: p.quantity_text(line.data.qty)}, result = review_rows.get(line);
 			const wrapper = $("<div>").appendTo(form.fields_dict.rows.$wrapper);
 			const outer = p.layout(wrapper, [
 				{ fieldtype: "Section Break", label: `${w("item")} ${index + 1}`, collapsible: 1 },

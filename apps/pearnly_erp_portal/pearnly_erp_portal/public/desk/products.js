@@ -234,7 +234,7 @@
 				{ fieldtype: "Link", fieldname: "warehouse", options: "ERP Warehouse", label: __("stock.col.warehouse"),
 					get_query: p.warehouse_query(), only_select: true, reqd: 1, in_list_view: 1, columns: 3, default: warehouse || "" },
 				// 数量、成本都必填（同期初页；服务端没有成本就整件不建，验收复核 P1）
-				{ fieldtype: "Float", fieldname: "qty", label: __("stock.opening.qty"), reqd: 1, in_list_view: 1, columns: 2 },
+				{ fieldtype: "Float", fieldname: "qty", label: __("stock.opening.qty"), reqd: 1, in_list_view: 1, columns: 2, formatter: value => p.number(value) },
 				{ fieldtype: "Currency", fieldname: "unit_cost", options: "THB", label: __("stock.opening.cost"), reqd: 1, in_list_view: 1, columns: 2 },
 			] },
 		];
@@ -525,7 +525,7 @@
 			...(can_open() ? [
 				{ fieldtype: "Link", fieldname: "opening_warehouse", options: "ERP Warehouse", label: __("stock.col.warehouse"),
 					get_query: p.warehouse_query(), only_select: true, columns: 2, default: opening_warehouse },
-				{ fieldtype: "Float", fieldname: "opening_qty", label: __("stock.opening.qty"), columns: 2 },
+				{ fieldtype: "Float", fieldname: "opening_qty", label: __("stock.opening.qty"), columns: 2, formatter: value => p.number(value) },
 				{ fieldtype: "Currency", fieldname: "opening_cost", options: "THB", label: __("stock.opening.cost"), columns: 2 },
 			] : []),
 		];
