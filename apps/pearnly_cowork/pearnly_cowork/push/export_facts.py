@@ -70,6 +70,10 @@ def reason_text(reason):
                 if translated != key:
                     return "\n".join([translated, *(_shortages(text) if match.group(1) == "STOCK_INSUFFICIENT" else _unfit(text))])
             if pattern is _REASON_CODES[0]:
+                if match.group(1).startswith("OPERATOR_"):  # 代录停下的：同代录报告的原因句
+                    from pearnly_core.express_operator import feed
+
+                    return feed.reason_line(text, _)
                 return _("Failed")  # 小助手回报的「[码] 原文」没有词条：不露原文（12-03 NLT），`scripts/check-express-error-copy.py` 拦漏词条
             return _(text)
     return _(text) if text else text

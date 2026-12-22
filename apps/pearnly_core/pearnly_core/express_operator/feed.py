@@ -834,6 +834,14 @@ def reason_line(raw, translate) -> str:
     return _reason_text(reason_code(raw), translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
 
 
+def model_reason(raw) -> str:
+    """给对话模型的原因码：代录回执只留 ``[OPERATOR_X]`` 与账本自己的话（:func:`reason_detail`），录单模型写的话与步骤诊断不给，
+    否则会被转述给用户（语言不随用户、说的也未必是事实）。其余原样。"""
+    text = str(raw or "").strip()
+    found = tasks._ACK_REASON.match(text)
+    return " ".join(part for part in (found.group(0), reason_detail(text)) if part) if found else str(raw or "")
+
+
 def report_rows(task, translate) -> list[list[str]]:
     """每张单一行：单号、对方、金额、状态、Express 单号、原因、用时（同原来页面上的 ``reportCsv``）。金额与每张用时只在执行
     电脑上，服务端不估、不补，留空。"""
@@ -883,6 +891,6 @@ def report(name):
 
 
 __all__ = ["PREFIX", "SESSION_PREFIX", "TOOL_NAMES", "awaiting", "events", "is_local", "last_time", "project", "publish",
-           "end_text", "reason_detail", "stop_at", "receipt", "reason_code", "reason_line", "refresh", "report", "report_csv",
-           "report_rows", "run_state", "session_of", "since", "outcomes",
+           "end_text", "reason_detail", "stop_at", "receipt", "reason_code", "model_reason", "reason_line", "refresh", "report",
+           "report_csv", "report_rows", "run_state", "session_of", "since", "outcomes",
            "stamp", "stored_rows"]
