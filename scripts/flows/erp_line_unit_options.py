@@ -51,7 +51,9 @@ def _trade(route, flag, code):
     return JS + CAPTURE + UNIT + f"""
 frappe.set_route('{route}','new');
 const entry=await until(()=>last('entry_manual'),20000); if(entry){{await entry.set_value('entry_manual',1); await idle();}}  // 默认「上传识别」
-const line=await until(()=>last('entry_choice','qty','{flag}'),25000); if(!line) return {{error:'no line'}};
+const line=await until(()=>last('entry_choice','qty','{flag}'),25000);
+if(!line) return {{error:'no line', route: frappe.get_route().join('/'), entry: !!entry, dialog: window.cur_dialog?.$wrapper?.text().trim().slice(0,200)||'',
+  groups: (window.__fgs||[]).slice(-6).map(f=>[Object.keys(f.fields_dict||{{}}).slice(0,40).join(','), $(f.wrapper).is(':visible')]), body: document.body.innerText.slice(0,500)}};
 await idle(); await sleep(800);
 const free=await type(line,'crate');
 const i=line.fields_dict.entry_choice.input; i.focus(); i.value={code}; i.dispatchEvent(new Event('input',{{bubbles:true}}));
