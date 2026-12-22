@@ -94,6 +94,7 @@ PRINTED_TOTAL_MISMATCH = "express.printed_total_mismatch"
 # 交给代录、还没录成的单（最近一件写账是代录交的）：直写、「再写一次」都不接，由代录去录（主会话 10-27）
 OPERATOR_OWNED = "express.operator_owned"
 REFUND_ORIGINAL_MANUAL = "express.pos_refund_original_manual"  # 原 HS 是人手工处理的：Express 单号不知道，退货单也要手工处理
+WITHDRAWN = "express.withdrawn"  # 人撤回了还在等电脑的直写（`withdraw.pull_back`，12-22）：停下，点【重试】才从头再写
 DISCONNECTED = "express.disconnected"  # 断开 Express 时还没写进去（`push.detach`）
 # 采购单 / 销售单在 ERP 作废时电脑已在写，写完才回来：Express 里有这张、ERP 已作废——转人工，人去 Express 里处理（11-13）
 VOIDED_AFTER_WRITE = "express.voided_after_write"

@@ -1380,8 +1380,9 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 def withdraw(company, doc_ids) -> dict:
     """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还没被电脑领走的写账件撤掉，单据停在「已停止」（同 CC 桌面版
     停止后没录的单），每分钟那一轮不再交它（代录、直写都不交）。电脑正在录的记下要撤：这一轮没写成就不再派，写成了照实记。
-    电脑领走后没了回执、还排着等它核的转成结果不明，不再派；已有结论的不动。先锁写账件、再动单据（与领单同一个次序）。"""
+    结果不明、已有结论的不动。撤的那一段与直写「撤回」同一份（`withdraw.pull_back`）。"""
     from pearnly_core.express_operator.tasks import STOPPED_REASON
+    from pearnly_erp_portal.express import withdraw as withdrawing
 
     out = {}
     for doc_id in doc_ids:
@@ -1395,29 +1396,8 @@ def withdraw(company, doc_ids) -> dict:
             target = _target(company, doc_id)  # loop-query: 同上
         if not target:
             continue
-        doctype, name = target
-        current = frappe.db.get_value(doctype, name, "ledger_job")  # loop-query: 同上
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"],
-                                  as_dict=True, for_update=True) if current else None
-        if job and job.status in ("queued", "leased"):
-            if not str(job.request_key or "").startswith(push.OPERATOR_KEY):
-                out[doc_id] = "settled"
-                continue
-            if jobs.maybe_written(job):
-                jobs.park_lost(current, STOPPED_REASON)  # loop-query: 同上
-                out[doc_id] = "settled"  # 电脑领走后没了回执：可能已录进 Express，不撤、也不再录，停在结果不明（同 Cowork），人点继续才回原电脑核
-                continue
-            if jobs.request_cancel(current, STOPPED_REASON).get("status") != "cancelled":  # loop-query: 同上
-                out[doc_id] = "writing"
-                continue
-        row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}  # loop-query: 同上
-        cancelled = bool(job) and job.status == "queued"
-        if not cancelled and (row.get("ledger_job") or row.get("ledger_state") not in (None, "", *contracts.OPEN_STATES)):
-            out[doc_id] = "settled"  # 已写入、转人工（含结果不明）
-            continue
-        push._set(doctype, name, {"ledger_state": contracts.HELD, "ledger_job": None, "ledger_reason": STOPPED_REASON,
-                                   "ledger_needed": None})
-        out[doc_id] = "withdrawn"
+        # loop-query: 同上
+        out[doc_id] = withdrawing.pull_back(*target, STOPPED_REASON, operator=True)
     return out
 
 

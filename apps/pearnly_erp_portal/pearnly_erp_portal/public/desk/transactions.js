@@ -128,6 +128,8 @@
 	p.shown_unknown = (state, reason) => state === "held" && UNKNOWN_REASONS.some(code => String(reason || "").startsWith(code));
 	p.ledger_word = (state, reason) => (!state ? "" : state === "held" && AUTO_RETRY.includes(reason || "") ? __("Entering")
 		: p.shown_unknown(state, reason) ? __("Result unknown") : __(LEDGER_WORDS[state] || state));
+	// 列表 Express 一栏：写着时点了撤回、还没了结的写「撤回中」（服务端读时补的 `ledger_waiting`，12-22，同 Cowork 录入列表）
+	p.ledger_row_word = row => (row?.ledger_waiting === "withdrawing" ? __("Withdrawing") : p.ledger_word(row?.ledger_state, row?.ledger_reason));
 	const EXPRESS_REASONS = {
 		"express.company_tax_missing": "express.reason.taxMissing", "express.account_set_missing": "express.reason.noBook",
 		"express.no_writer": "express.reason.noWriter", "express.masters_reading": "express.reason.reading",
@@ -150,7 +152,7 @@
 		"mrerp.account_busy": "mrerp.reason.accountBusy",
 		"mrerp.importing": "mrerp.reason.importing",
 		"mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
-		"cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled",
+		"cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
 		"disconnected": "express.state.detached", "express.disconnected": "express.state.detached",
 	};
 	const EXPRESS_KINDS = {
@@ -163,7 +165,8 @@
 		// 账本是 MR.ERP 的单（`express.api._mrerp_view`）：导入菜单 / 默认值，选项说明是服务端译好的单据类型 / 字段
 		mrerp_menu: "mrerp.menu.title", mrerp_default: "mrerp.default.title",
 	};
-	const EXPRESS_CODES = {PERIOD_LOCKED: "express.reason.periodLocked", STOCK_INSUFFICIENT: "express.reason.stockInsufficient"};
+	const EXPRESS_CODES = {PERIOD_LOCKED: "express.reason.periodLocked", STOCK_INSUFFICIENT: "express.reason.stockInsufficient",
+		OPERATOR_STOPPED: "Cancelled"};
 	const EXPRESS_OPTIONS = {cash: "Cash", credit: "Credit", claim: "express.option.claim", expense: "express.option.expense",
 		__new__: "New", yes: "express.option.yes", no: "express.option.no", split: "express.option.exemptSplit",
 		whole: "express.option.exemptWhole", accrual: "express.option.accrual", cash_basis: "express.option.cashBasis"};
@@ -313,7 +316,7 @@
 			: info.state === "detached" ? __("express.state.detached") : info.state === "mismatch" ? __("express.reason.mismatch") : "";
 		const fields = [
 			{fieldtype: "Data", fieldname: "state", label: __("Status"), read_only: 1,
-				default: p.ledger_word(info.state, info.reason)},
+				default: info.withdrawing ? __("Withdrawing") : p.ledger_word(info.state, info.reason)},
 			...(info.docnum ? [{fieldtype: "Data", fieldname: "docnum", label: mrerp_ledger ? __("MR.ERP No.") : __("Express No."),
 				read_only: 1, default: info.docnum}] : []),
 			// 已写进 Express 又在 ERP 作废的单：Express 作废原单的进度
@@ -369,6 +372,18 @@
 				await p.express(doctype, name, reload, original);
 			}
 		});
+		// 还在等电脑的直写可以撤回（误操作要能撤回，不另确认，同 Cowork 录入页）：撤了停在「已取消」、可重试；正在写的先是「撤回中」
+		if (info.can_withdraw) {
+			shown.set_secondary_action_label(__("Withdraw"));
+			shown.set_secondary_action(() => void p.trade.act(shown, async () => {
+				const view = await p.call(api + "withdraw", {doctype, name}, "POST");
+				shown.hide();
+				frappe.show_alert(view?.withdrawing ? {message: __("Withdrawing"), indicator: "blue"}
+					: view?.reason === "express.withdrawn" ? {message: __("Cancelled"), indicator: "green"}
+					: {message: p.ledger_word(view?.state, view?.reason), indicator: "blue"});
+				await reload?.();
+			}));
+		}
 		if (info.can_answer) p.choice_dialog.original(shown, info.needed, original);  // 要答题时底部带「原件」（同提交前那个弹窗）
 	};
 	p.trade = {

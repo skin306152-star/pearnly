@@ -3411,6 +3411,130 @@ class OperatorStop(PushModule):
             self.assertEqual((out, asked, doc["ledger_reason"]), ("settled", [], "lost"))
 
 
+class DirectWithdraw(PushModule):
+    """用户 12-22「都按建议」：等电脑时撤回，ERP 直写补上，与代录停止同一段（`withdraw.pull_back`）；撤回后不再写，点【重试】才从头写。"""
+
+    KEY = "erp:purchase:PI-1"
+
+    def setUp(self):
+        super().setUp()
+        sys.modules.pop("pearnly_erp_portal.express.withdraw", None)
+        self.addCleanup(sys.modules.pop, "pearnly_erp_portal.express.withdraw", None)
+        from pearnly_erp_portal.express import withdraw
+        self.withdraw = withdraw
+        self.docs = fake.STATE.db.table(self.push.PURCHASE)
+        self.rows, self.asked = {}, []
+        real = frappe.db.get_value
+
+        def get_value(doctype, name, *args, **kw):
+            if doctype == self.push.jobs.JOB:
+                self.taken(name)
+                return types.SimpleNamespace(**self.rows[name])
+            return real(doctype, name, *args, **kw)
+
+        def request_cancel(name, reason="cancelled"):
+            self.asked.append((name, reason))
+            row = self.rows[name]
+            if row["status"] == "queued":
+                row["status"] = "cancelled"
+            else:
+                row["cancel_requested"] = reason
+            return dict(row)
+
+        self.taken = lambda name: None  # 锁件那一刻别人做了什么
+        self.enterContext(mock.patch.object(frappe.db, "get_value", get_value))
+        self.enterContext(mock.patch.object(self.push.jobs, "request_cancel", request_cancel))
+
+    def put(self, state="queued", job=None, reason="", **doc):
+        self.docs["PI-1"] = {"name": "PI-1", "status": self.push.ready(self.push.PURCHASE), "owner": "a@x", "ledger_state": state,
+                             "ledger_job": "J1" if job else None, "ledger_reason": reason, **doc}
+        if job:
+            self.rows["J1"] = {"request_key": self.KEY, **job}
+
+    def pull(self):
+        return self.withdraw.pull_back(self.push.PURCHASE, "PI-1", E.WITHDRAWN)
+
+    def test_a_queued_job_is_taken_back_and_nothing_writes_it_until_retry(self):
+        self.put(job={"status": "queued"}, reason=E.OFFLINE)
+        self.assertEqual(self.pull(), "withdrawn")
+        doc = self.docs["PI-1"]
+        self.assertEqual((self.asked, doc["ledger_state"], doc["ledger_job"], doc["ledger_reason"]),
+                         ([("J1", E.WITHDRAWN)], "held", None, E.WITHDRAWN))
+        self.assertEqual(E.ledger_word("held", E.WITHDRAWN), "Failed")
+        self.assertNotIn(E.WITHDRAWN, E.POLL_REASONS)                        # 每分钟那一轮不接
+        self.assertEqual(self.pull(), "withdrawn")                           # 再撤一次同一结果
+        self.assertEqual(len(self.asked), 1)
+        with mock.patch.object(self.push.jobs, "of_source", lambda *a: []), \
+                mock.patch.object(self.push, "document", side_effect=AssertionError("must not prepare")):
+            self.assertEqual(self.push.send(self.push.PURCHASE, "PI-1"), {"status": "held", "reason": E.WITHDRAWN})  # 晚到的后台准备
+        self.assertTrue(self.withdraw.release(self.push.PURCHASE, "PI-1"))
+        self.assertEqual((doc["ledger_state"], doc["ledger_job"], doc["ledger_reason"]), ("queued", None, ""))
+        self.assertFalse(self.withdraw.release(self.push.PURCHASE, "PI-1"))  # 连点两次：第二次不动
+
+    def test_waiting_without_a_job_yet_is_taken_back_too(self):
+        for state, reason in (("queued", ""), ("held", E.NO_WRITER), ("held", E.NO_BOOK)):
+            self.put(state, reason=reason)
+            self.assertEqual((self.pull(), self.docs["PI-1"]["ledger_reason"]), ("withdrawn", E.WITHDRAWN), (state, reason))
+
+    def test_what_a_computer_is_writing_is_marked_and_what_has_a_result_is_left(self):
+        self.put(job={"status": "leased"})
+        self.assertEqual((self.pull(), self.docs["PI-1"]["ledger_state"]), ("writing", "queued"))
+        self.assertEqual(self.rows["J1"]["cancel_requested"], E.WITHDRAWN)   # 没写成时按这个原因撤掉，单据显示已取消
+        self.put("failed", job={"status": "cancelled"}, reason=E.WITHDRAWN)  # 写着时撤成的那种
+        self.assertEqual(self.pull(), "withdrawn")
+        self.assertTrue(self.withdraw.can_retry(self.docs["PI-1"], {"status": "cancelled"}))
+        for state, job, reason in (("written", {"status": "success"}, ""), ("held", {"status": "manual"}, E.LOST),
+                                   ("held", None, "choice_needed:account"), (None, None, "")):
+            self.put(state, job=job, reason=reason)
+            before = dict(self.docs["PI-1"])
+            self.assertEqual((self.pull(), self.docs["PI-1"]), ("settled", before), (state, reason))
+
+    def test_the_operator_s_documents_are_stopped_there_not_here(self):
+        self.put(job={"status": "queued", "request_key": self.push.OPERATOR_KEY + "b1:PI-1"})
+        self.assertEqual((self.pull(), self.asked), ("settled", []))
+        self.put("held", reason=E.NO_WRITER, ledger_task="T1")
+        with mock.patch.object(self.push, "task_open", lambda task: task == "T1"):
+            self.assertEqual(self.pull(), "settled")
+
+    def test_a_computer_that_takes_it_first_wins(self):
+        """撤回读到「排队中」、等锁时电脑领走了：锁里按最新状态判，记「撤回中」，不当撤成了。"""
+        self.put(job={"status": "queued"})
+        self.taken = lambda name: self.rows[name].update(status="leased")
+        self.assertEqual((self.pull(), self.docs["PI-1"]["ledger_state"]), ("writing", "queued"))
+
+    def test_a_job_queued_while_withdrawing_is_the_one_taken_back(self):
+        """撤回开头还没有件、锁到单据时后台刚排上：撤那一件，不留一件在队里。"""
+        self.put()
+        self.rows["J1"] = {"request_key": self.KEY, "status": "queued"}
+        real = frappe.db.get_value
+
+        def late(doctype, name, fields, *args, **kw):
+            found = real(doctype, name, fields, *args, **kw)
+            if doctype == self.push.PURCHASE and fields == "ledger_job":
+                self.docs["PI-1"]["ledger_job"] = "J1"
+            return found
+
+        with mock.patch.object(frappe.db, "get_value", late):
+            self.assertEqual(self.pull(), "withdrawn")
+        self.assertEqual((self.rows["J1"]["status"], self.docs["PI-1"]["ledger_job"]), ("cancelled", None))
+
+    def test_what_the_dialog_offers(self):
+        class Row(dict):
+            __getattr__ = dict.get
+
+        shown = lambda job: self.withdraw.shown(self.push.PURCHASE, Row(self.docs["PI-1"]), job)  # noqa: E731
+        self.put(job={"status": "queued"})
+        job = {"status": "queued", "request_key": self.KEY}
+        self.assertEqual(shown(job), {"can_withdraw": True, "withdrawing": False})
+        self.assertEqual(shown({**job, "status": "leased", "cancel_requested": E.WITHDRAWN}), {"can_withdraw": False, "withdrawing": True})
+        self.assertFalse(shown({**job, "request_key": self.push.OPERATOR_KEY + "b1"})["can_withdraw"])
+        self.assertFalse(shown({**job, "status": "success"})["can_withdraw"])
+        self.put("held", reason=E.WITHDRAWN)
+        self.assertFalse(shown(None)["can_withdraw"])
+        self.put("held", reason=E.NO_WRITER)
+        self.assertTrue(shown(None)["can_withdraw"])
+
+
 class OperatorExclusion(PushModule):
     """主会话 10-27：交给代录、还没录成的单（最近一件写账请求号带 ``erp:operator:``、不是 success / cancelled）直写不接，「再写一次」
     也不改成直写；代录再录时先撤掉停在转人工的那一件、单据回到排队，再按代录交。"""
@@ -5159,7 +5283,8 @@ class ExpressWaiting(PushModule):
         self.assertEqual({row["name"]: row.get("ledger_waiting") for row in rows},
                          {"PUR-1": "express_open", "PUR-2": None, "PUR-3": None, "PUR-4": None, "PUR-5": None,
                           "PUR-6": None})
-        self.assertEqual(asked, ["Purchase Document", "Pearnly CC Job"])   # 这一页排队中的单一次、写账件一次
+        # 这一页排队中的单一次、写账件两次（在等 Express 关闭的、写着时要撤的 12-22），不随张数变
+        self.assertEqual(asked, ["Purchase Document", "Pearnly CC Job", "Pearnly CC Job"])
         self.assertTrue(all("ledger_job" not in row for row in rows))       # 任务名不带给页面
         self.assertEqual(fake.STATE.db.table("Purchase Document")["PUR-1"]["ledger_reason"], "")   # 单据上不写原因
         # 这一页没有排队中的单：不查

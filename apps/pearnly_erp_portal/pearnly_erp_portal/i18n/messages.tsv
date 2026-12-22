@@ -1902,6 +1902,10 @@ Checked push choices	查看了推送前要选的项	ตรวจสอบสิ�
 Checking push choices	正在查看推送前要选的项	กำลังตรวจสอบสิ่งที่ต้องเลือกก่อนส่ง	送信前の選択項目を確認しています
 Saved push choices	保存了推送选项	บันทึกตัวเลือกการส่งแล้ว	送信の選択を保存しました
 Saving push choices	正在保存推送选项	กำลังบันทึกตัวเลือกการส่ง	送信の選択を保存しています
+Withdrew pushes	已撤回推送	ถอนการส่งแล้ว	送信を取り下げました
+Withdrawing pushes	正在撤回推送	กำลังถอนการส่ง	送信を取り下げています
+Withdraw these pushes?	确定要撤回以下推送吗？	ถอนการส่งเหล่านี้หรือไม่	これらの送信を取り下げますか？
+Already has a result. Cannot withdraw.	已有结果，无法撤回。	มีผลแล้ว ถอนไม่ได้	結果が出ているため取り下げできません。
 Confirmed a push result	确认了推送结果	ยืนยันผลการส่งแล้ว	送信結果を確定しました
 Confirming a push result	正在确认推送结果	กำลังยืนยันผลการส่ง	送信結果を確定しています
 Checked push results	查看了推送结果	ตรวจสอบผลการส่งแล้ว	送信結果を確認しました
