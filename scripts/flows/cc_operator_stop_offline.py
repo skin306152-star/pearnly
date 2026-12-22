@@ -25,7 +25,16 @@ from pearnly_erp_portal.express import contracts, push
 frappe.set_user({USER!r})
 queued, waiting = {params["docs"][0]!r}, {params["docs"][2]!r}
 job = frappe.db.get_value(push.PURCHASE, queued, "ledger_job")
-# 这张从没推出去过：提交时后台按直写排的那件撤掉（留着的话，任务再交时会接回它）
+# 这张从没推出去过：它是在对话外提交的，后台稍后会按直写排一件——等那件排出来再撤（撤早了它随后才出来，任务再交时会接回它），
+# 再照真实代录交单记上任务号（之后直写的巡检不接）
+import time
+for _ in range(30):
+    if frappe.db.count("Pearnly CC Job", {{"source_name": waiting}}) or \
+            frappe.db.get_value(push.PURCHASE, waiting, "ledger_state") not in (None, "", contracts.QUEUED):
+        break
+    time.sleep(1)
+    frappe.db.rollback()
+push.claim_task(push.PURCHASE, waiting, {params["task"]!r})
 for old in frappe.get_all("Pearnly CC Job", filters={{"source_name": waiting, "status": ["in", ["queued", "manual"]]}}, pluck="name"):
     frappe.db.set_value("Pearnly CC Job", old, "status", "cancelled", update_modified=False)
 frappe.db.set_value("Pearnly CC Job", job, {{"status": "queued", "reason": "", "meta_json": None, "last_device": None}}, update_modified=False)
