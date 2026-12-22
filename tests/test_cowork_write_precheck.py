@@ -13,6 +13,7 @@
 
     python3 tests/test_cowork_write_precheck.py
 """
+import contextlib
 import importlib.util
 import json
 import sys
@@ -373,6 +374,90 @@ class Collect(unittest.TestCase):
         doc.pages = pages
         plain = module.check("CO1", ["h1"])["documents"][0]
         self.assertEqual([item["kind"] for item in plain["items"]], ["direction"])
+
+    # ── 物料题的暂答（12-22）：点了就按写账规则（真的）再判，仓库、科目当场补出，不等交了再来一轮 ──
+    BOOK_CONFIG = {"reported_products": [{"code": "P1", "name": "HDMI", "kind": "stock"}, {"code": "SV", "name": "ค่าขนส่ง", "kind": "service"}],
+                   "reported_accounts": [{"code": "5100", "name": "ค่าใช้จ่าย"}],
+                   "reported_warehouses": [{"code": "01", "name": "คลังหลัก", "main": "1", "used": "1"},
+                                           {"code": "02", "name": "คลังสอง", "used": "1"}]}
+    LINE = "purchase|0105555000011|led9w"
+
+    def judged_by_the_rules(self, config=None, undeclared=True, posting=None):
+        from pearnly_core.express_rules.push import choices as rules
+
+        doc = document(pages=json.dumps([{"fields": {
+            "direction": "purchase", "seller_name": "ร้าน A", "seller_tax": "0105555000011", "document_type": "tax_invoice",
+            "items": [{"name": "LED 9W", "qty": "2", "price": "50", "subtotal": "100"}]}}]))
+        module, calls, patcher = load(doc)
+        self.addCleanup(patcher.stop)
+        service = sys.modules["pearnly_cowork.push.application.service"]
+        store = sys.modules["pearnly_cowork.push.choices"]
+        memory, assumed = {"party": {}, "payment": {"purchase|0105555000011": "cash"}}, []
+
+        @contextlib.contextmanager
+        def assuming(values):
+            assumed.append(values)
+            try:
+                yield
+            finally:
+                assumed.append(None)
+
+        store.assuming = assuming
+
+        def choices(_doc, _loaded, found, kind, **_kw):
+            seen = {**memory, **((assumed[-1] if assumed else None) or {})}
+            settled = rules.resolve(found["fields"], direction="purchase", posting_kind=kind or posting,
+                                    config=config or self.BOOK_CONFIG, remembered=seen, undeclared_lines=undeclared)
+            needed = [item for item in settled["needed"] if item["kind"] in ("item", "location", "account")]
+            return {"needed": needed, "options": {"accounts": self.BOOK_CONFIG["reported_accounts"], "products_all": [
+                {"code": row["code"], "name": row["name"]} for row in self.BOOK_CONFIG["reported_products"]]}}, \
+                {"needed": needed, "applied": {}, "decided_by": {}}, (None, "", None)
+
+        service._choices = choices
+        return module, calls, assumed
+
+    def asked(self, module, value=None, *extra):
+        rows = [{"kind": "item", "subject": self.subject, "value": value}] if value else []
+        return module.check("CO1", ["h1"], assume={"h1": [*rows, *extra]})["documents"][0]
+
+    def test_picking_the_product_brings_up_its_warehouse_on_the_same_card(self):
+        module, calls, assumed = self.judged_by_the_rules()
+        first = self.asked_first(module)
+        self.assertTrue(first["drives"])
+        for value, others in (("P1", ["location"]), ("__new__", ["location"]), ("__expense__", ["account"])):
+            with self.subTest(value=value):
+                found = self.asked(module, value)
+                kinds = [item["kind"] for item in found["items"]]
+                self.assertEqual(kinds[0], "item")  # 点过的物料题还在卡上，不当已定
+                self.assertEqual(found["items"][0], first)
+                self.assertEqual(kinds[1:], others)
+                location = next((item for item in found["items"] if item["kind"] == "location"), None)
+                if location:
+                    self.assertEqual((location["value"], [row["code"] for row in location["options"]]), ("", ["01", "02"]))  # 不预选、不推荐
+        self.assertIsNone(assumed[-1])  # 出了判定就撤掉
+        self.assertFalse([call for call in calls if call[0] in ("save", "record")])  # 不记
+        self.assertNotIn("location", [item["kind"] for item in self.asked(module)["items"]])  # 没点就不出
+
+    def asked_first(self, module):
+        found = module.check("CO1", ["h1"])["documents"][0]
+        item = next(item for item in found["items"] if item["kind"] == "item")
+        self.subject = item["subject"]
+        return item
+
+    def test_one_warehouse_is_used_without_asking(self):
+        module, _calls, _assumed = self.judged_by_the_rules({**self.BOOK_CONFIG, "reported_warehouses": self.BOOK_CONFIG["reported_warehouses"][:1]})
+        self.asked_first(module)
+        self.assertNotIn("location", [item["kind"] for item in self.asked(module, "P1")["items"]])
+
+    def test_an_answer_for_another_line_or_one_that_cannot_be_written_leaves_the_card_as_it_was(self):
+        module, _calls, assumed = self.judged_by_the_rules()
+        first = self.asked_first(module)
+        plain = module.check("CO1", ["h1"])["documents"][0]
+        other = module.check("CO1", ["h1"], assume={"h1": [{"kind": "item", "subject": "purchase|x|y", "value": "P1"}]})["documents"][0]
+        self.assertEqual((other, assumed), (plain, []))
+        real = module.document
+        module.document = lambda *a, **k: {**real(*a, **k), "state": card.NOT_WRITABLE, "items": []} if assumed and assumed[-1] else real(*a, **k)
+        self.assertEqual(self.asked(module, "__new__")["items"][0], first)  # 题还在，人能改选
 
     def test_facts_are_not_choices(self):
         found, _calls, _m = self.run_document(document(last_push_reason="UNKNOWN", last_push_record="PR-1"))
