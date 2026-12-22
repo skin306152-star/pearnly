@@ -83,13 +83,12 @@ def _seed_code() -> str:
     return ledger._mine(ledger.CLEANUP) + ledger.EXTRA_CLEANUP + SALES_CLEANUP + ledger.SEED + ledger.LEDGER_IDS + DOC
 
 
-def prepare(lab, manifest, business, undeclared=False, extra=""):
-    """``extra``：造单之前另跑的片段（补账套资料、换造单函数）。"""
+def prepare(lab, manifest, business, undeclared=False):
     site = manifest["site"]
     lab.python(site, f'frappe.db.set_value("User", {USER!r}, "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
     tag = "gd" + uuid.uuid4().hex[:6]
     number = "FLOW-GD-" + uuid.uuid4().hex[:6].upper()
-    out = lab.python(site, _seed_code() + extra + f"""
+    out = lab.python(site, _seed_code() + f"""
 from pearnly_core.assistant import sessions
 from pearnly_core.assistant.guide import run
 name = guided_doc({business!r}, {number!r}, undeclared={bool(undeclared)!r})
