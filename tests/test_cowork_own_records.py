@@ -144,5 +144,17 @@ class OwnRecords(unittest.TestCase):
         self.assertEqual(ownership.rule_filters("all@x"), {})
 
 
+class MonthLedgerReadsAreNative(unittest.TestCase):
+    """右栏「月结 · 需处理」另有一处取数（`companies.ledger`）：识别记录只许走原生 ``get_list``（按 If Owner 收窄，只看自己的人不列同事的单，
+    12-22 真机），不许换成不按人的 ``get_all`` / SQL；定时任务并上本人的条件。真收窄在实验栈上实测。"""
+
+    def test_documents_come_from_get_list_only(self):
+        source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/ledger.py").read_text(encoding="utf-8")
+        self.assertEqual((source.count("frappe.get_list(HISTORY"), source.count("frappe.get_all(HISTORY"), source.count("frappe.db.sql")),
+                         (3, 0, 0))
+        self.assertIn("frappe.get_all(RULE, filters={\"connection\": [\"in\", usable], **ownership.rule_filters()}", source)
+        self.assertNotIn("ignore_permissions", source.split("def _documents", 1)[1].split("\ndef ", 1)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
