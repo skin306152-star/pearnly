@@ -127,3 +127,20 @@ def test_a_quantity_the_book_cannot_hold_stops_before_express(monkeypatch):
     assert found["reason"] == "qty_decimals" and found["detail"] == "501780 · 2.25"
     monkeypatch.setattr(precheck, "places", lambda _d: None)
     assert _look(_lines(("2.25", "10", "22.50"))) is None  # 读不到小数位不拦
+
+
+def test_a_purchase_with_vat_from_a_supplier_whose_rate_is_zero_stops_before_express():
+    """D-13（12-22 真机 RR0000665）：Express 按供应商档上的税率 0 带出，税算不出来、合计对不上。客户档没有这一栏。"""
+    def look(doctype, party, table, column, vat="0.70", **master):
+        pay = payload(doctype, party, "501780", "1", "10.00", 1, 1)
+        pay.update(base_amount="10.00", vat_amount=vat, total_amount=str(10 + float(vat)))
+        book = _book()
+        next(r for r in book.masters[table] if r[column] == party).update(master)
+        found = precheck.before_open(from_payload("D1", pay), pay, "/nowhere", book=book)
+        return found and found["reason"]
+
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=0.0) == "tax_setting_mismatch"
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=7.0) is None
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=None) is None
+    assert look("RR", "P001", "APMAS", "SUPCOD", vat="0.00", VATRAT=0.0) is None
+    assert look("IV", "5001", "ARMAS", "CUSCOD", VATRAT=0.0) is None
