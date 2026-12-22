@@ -100,10 +100,11 @@ def fits_company(guide: Mapping[str, Any], company: str) -> bool:
 
 def menu(mode: str, ledger: str | None = None) -> List[Dict[str, Any]]:
     """这个模式的业务菜单：``[{id, label_key, icon, order, source}]``（``label_key`` 是术语表键，由调用方按本轮语言翻）。
-    ``ledger``：这段对话的账本种类（:func:`ledger_of`）——不在声明 ``ledgers`` 里的业务不出现（不置灰、不说明，11-19）。"""
+    ``ledger``：这段对话的账本种类（:func:`ledger_of`）——不在声明 ``ledgers`` 里的业务不出现（不置灰、不说明，11-19）。
+    只办交来的单的（``handed``，12-22）不上菜单。"""
     return [{"id": guide["id"], "label_key": guide["label_key"], "icon": guide["icon"], "order": guide["order"],
              "source": guide["source"]}
-            for guide in declared() if mode in guide["modes"] and fits_ledger(guide, ledger) and _allowed(guide)]
+            for guide in declared() if mode in guide["modes"] and not guide.get("handed") and fits_ledger(guide, ledger) and _allowed(guide)]
 
 
 def offered(ledger: str | None = None) -> Dict[str, List[str]]:
@@ -111,4 +112,9 @@ def offered(ledger: str | None = None) -> Dict[str, List[str]]:
     return {mode: [item["id"] for item in menu(mode, ledger)] for mode in declaration.MODES}
 
 
-__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered"]
+def opens(guide: Mapping[str, Any], mode: str) -> bool:
+    """这个人在这个模式能不能开、能不能办这项业务：菜单上有的，加上只办交来的单的（``handed``，不上菜单，开的时候要带单据）。"""
+    return guide["id"] in offered().get(mode, []) or bool(guide.get("handed") and mode in guide["modes"] and _allowed(dict(guide)))
+
+
+__all__ = ["HOOK", "LEDGER_HOOK", "NO_COMPANY", "NO_LEDGER", "declared", "find", "fits_company", "fits_ledger", "ledger_of", "menu", "offered", "opens"]

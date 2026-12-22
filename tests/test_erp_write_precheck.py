@@ -631,7 +631,7 @@ class Access(Precheck):
         self.assertNotIn("doc_id", pending._item({**row, "ledger_reason": E.NO_WRITER}))
         self.assertEqual(self.precheck.doc_id_of(self.push.POS_DAY, "D1"), "D:D1")
         # 12-05：对话里停在「未选账套」的单也是要人选——带单号，对话里交给单据引导时卡上问本对话账套（原来只能开单据页）
-        both = ("purchase", "sales")
+        both = (self.push.PURCHASE, self.push.SALES)
         held = pending._item({**row, "ledger_reason": "ledger_needed"}, writable=both)
         self.assertEqual((held["reason_code"], held["doc_id"]), ("choice_needed", "P:PI-1"))
         self.assertEqual(pending.reason_code(E.FAILED, "ledger_needed"), "failed")
@@ -640,21 +640,43 @@ class Access(Precheck):
         self.assertTrue(held["url"])
         sale = pending._item({**row, "name": "SI-1", "doctype": self.push.SALES, "ledger_reason": "ledger_needed"}, writable=both)
         self.assertEqual((sale["doc_id"], sale["guide"]), ("S:SI-1", "sales"))
-        # 12-22：全部「要人选」都在对话里出题；没有开单权的、不是要人选的、没有单据引导的（收银日汇总…）照旧打开单据页
+        # 12-22：全部「要人选」都在对话里出题；没有开单权的、不是要人选的照旧打开单据页
         asked = pending._item(row, writable=both)
         self.assertEqual((asked["guide"], bool(asked["url"])), ("purchase", True))
-        self.assertNotIn("guide", pending._item(row, writable=("sales",)))
+        self.assertNotIn("guide", pending._item(row, writable=(self.push.SALES,)))
         self.assertNotIn("guide", pending._item({**row, "ledger_reason": E.NO_WRITER}, writable=both))
         self.assertNotIn("guide", pending._item({**row, "ledger_state": E.FAILED, "ledger_reason": "ledger_needed"}, writable=both))
-        self.assertNotIn("guide", pending._item({**row, "name": "D1", "doctype": self.push.POS_DAY}, writable=both))
+        # 收银日汇总、出入库、盘点同一条（用户 12-22：待处理都在对话里答）：交「待处理的单」那项引导；没有开单权的照旧
+        for doctype, doc_id in ((self.push.POS_DAY, "D:X1"), (self.push.STOCK, "T:X1"), (self.push.COUNT, "C:X1")):
+            other = {**row, "name": "X1", "doctype": doctype, "direction": "in"}
+            found = pending._item(other, writable=(doctype,))
+            self.assertEqual((found["doc_id"], found["guide"], bool(found["url"])), (doc_id, "posted", True))
+            self.assertNotIn("guide", pending._item(other, writable=both))
+            self.assertNotIn("guide", pending._item({**other, "ledger_state": E.FAILED}, writable=(doctype,)))
+        self.assertEqual([pending.guide_of(doc) for doc in ("P:1", "S:1", "D:1", "T:1", "C:1", "I:1", "M:1", "T:", "")],
+                         ["purchase", "sales", "posted", "posted", "posted", "", "", "", ""])
 
-    def test_only_businesses_the_person_may_enter_are_offered_in_place(self):
+    def test_the_stock_book_question_is_a_card_question(self):
+        """12-22：「写进哪本单据簿」漏登记在共用题类里，出入库单停在这一题时整张卡判不出来。"""
+        from pearnly_core.write_precheck import contracts as card, guide
+        from pearnly_erp_portal.express import stock_entry
+
+        raw = {"kind": stock_entry.STOCK_BOOK, "subject": "stock_book:sample", "label": "IS-1", "current": "",
+               "options": [{"code": "IS", "name": "เบิกใช้"}, {"code": "IU", "name": "เบิกอื่น"}]}
+        item = self.precheck._item(raw, None, {"name": "CO-1"}, {}, self.push.STOCK, "T1")
+        built = guide.build(card.merge([{"doc_id": "T:T1", "ref": "IS-1", "direction": "purchase", "state": card.CHECK, "items": [item]}]))
+        question, = built["questions"]
+        self.assertEqual((question["title_key"], [row["code"] for row in question["options"]], question["preselected"]),
+                         ("trade.kind", ["IS", "IU"], ""))
+
+    def test_only_documents_the_person_may_enter_are_offered_in_place(self):
         from pearnly_erp_portal.express import pending
 
         with mock.patch.object(pending.guard, "has", lambda capability, user=None: capability == "sales.write"):
-            self.assertEqual(pending._writable(), ("sales",))
+            self.assertEqual(pending.writable(), (self.push.SALES,))
+        self.assertEqual({doctype: capability for doctype, (_business, capability) in pending.GUIDED.items()}, self.precheck.WRITE)
         source = (Path(base.__file__).resolve().parents[1] / "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py").read_text("utf-8")
-        self.assertIn(f"DIRECTION_CAPABILITY = {json.dumps(pending.GUIDED)}", source)
+        self.assertIn(f"DIRECTION_CAPABILITY = {json.dumps({business: capability for business, capability in pending.GUIDED.values() if business != pending.POSTED})}", source)
 
 
 class DroppedTicket(Precheck):

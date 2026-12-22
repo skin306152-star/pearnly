@@ -4762,3 +4762,19 @@ covers = [
   "frontend/assistant/src/components/pending.tsx",
   "frontend/assistant/src/lib/nav.ts",
 ]
+
+[[flow]]
+id = "erp.cc.pending-posted"
+title = "ERP 版 CC 待处理「要人选」的收银日汇总、出入库、盘点原处出题：点一行，三张的题一张卡答完 → 复核 → 确定 → 结果（12-22）"
+module = "scripts/flows/erp_cc_pending_posted.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_posted.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+]
+

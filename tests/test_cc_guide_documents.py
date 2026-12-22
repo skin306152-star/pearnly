@@ -797,6 +797,25 @@ class HandOver(Base):
         self.assertEqual(found["stage"], documents.ASKING)
         self.assertEqual([q["docs"] for q in found["card"]["questions"]], [["I:1"]])
 
+    def test_a_guide_only_for_handed_documents_runs_from_the_card_to_the_result(self):
+        """12-22：待处理里停下的收银日汇总、出入库、盘点——没有交文件与改票面，只能带单据开，其余走同一套。"""
+        posted = {**{key: value for key, value in PURCHASE.items() if key not in ("intake", "uploads", "edit", "reject", "restore")},
+                  "id": "posted", "modes": ["chat"], "steps": [], "handed": True}
+        ATTRS["app.GUIDES"] = [PURCHASE, posted]
+        self.assertRaises(ValueError, run.start, "S1", "posted")
+        self.assertRaises(ValueError, run.start, "S1", "posted", doc_ids=["I:1"], at="fill")
+        found = run.start("S1", "posted", doc_ids=["I:1"])
+        name = found["run"]
+        self.assertEqual((found["business"], found["stage"]), ("posted", documents.ASKING))
+        self.assertEqual(run.answer(name, {"documents": ["F1"]}, found["version"])["refused"]["documents"]["code"], "not offered")
+        found = self.answer_card(name, [{"key": found["card"]["questions"][0]["key"], "value": "cash"}])
+        self.assertEqual(found["stage"], documents.REVIEW)
+        done = run.confirm(name, found["version"], seen=found["review"]["seen"])
+        self.assertNotIn(done.get("outcome"), ("refused", "changed"))
+        self.assertEqual(self.confirmed[-1][0], ["I:1"])
+        self.now["mode"] = "operator"
+        self.assertRaises(ValueError, run.start, "S1", "posted", doc_ids=["I:1"])
+
     def test_bad_hand_overs_are_refused_before_anything_is_replaced(self):
         first = run.start("S1", "purchase")["run"]
         self.assertRaises(ValueError, run.start, "S1", "purchase", doc_ids=[])

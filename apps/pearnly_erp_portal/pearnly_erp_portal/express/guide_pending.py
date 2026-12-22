@@ -1,7 +1,8 @@
 """ERP 待处理的引导式（总表 ERP-D-PD）：声明 `express.cc_guide_pending.GUIDES` 点名的产品函数。
 
-清单只转调 `express.pending.pending`（侧栏「待处理」与 CC 工具 ``erp_pending`` 同一个），按本对话公司、只列采购 / 销售单（码写成单据源认的
-``P:`` / ``S:``）；确定后 `assistant.guide.run.start(业务, doc_ids=[那张], at="asking")` 交给单据引导（业务按 `express.guide_documents.direction_of`）。
+清单只转调 `express.pending.listed`（侧栏「待处理」与 CC 工具 ``erp_pending`` 同一个），按本对话公司，五种写账本的单都列（12-22 用户定
+待处理都在对话里答；原来只列采购 / 销售），本人没有开单权的不列（交过去也办不了）。码是写账判定的单号（``P:`` / ``S:`` / ``D:`` / ``T:`` /
+``C:``）；确定后 `assistant.guide.run.start(业务, doc_ids=[那张], at="asking")` 交给单据引导（业务按 `express.pending.guide_of`）。
 单据源核不过（不是本人能写的、不是这家公司的）退回选单那一步、带原因。
 """
 from __future__ import annotations
@@ -15,21 +16,20 @@ from frappe import _
 
 LIMIT = 200
 DOCUMENTS = "documents"   # 单据维护那份声明的业务 id（同一组函数，清单来源不同）
-PREFIX = {"Purchase Document": "P", "ERP Sales Document": "S"}   # 同 `express.push.PURCHASE / SALES` 与单据源的 DOCUMENT_PREFIXES
 
 
 def _items(ctx, search=None) -> list:
     from pearnly_erp_portal.express import pending
 
-    company = str(ctx.get("company") or "")
-    return [{"code": f"{PREFIX[item['doctype']]}:{item['document']}",
+    company, mine = str(ctx.get("company") or ""), pending.writable()
+    return [{"code": pending.precheck_id(item["doctype"], item["document"]),
              "name": " · ".join(part for part in (item.get("invoice_no"), item.get("counterparty")) if part) or item["document"],
              "note": " · ".join(part for part in (item.get("reason_label"), item.get("amount"), item.get("date")) if part)}
-            for item in pending.listed([company] if company else None, search or None) if item.get("doctype") in PREFIX]
+            for item in pending.listed([company] if company else None, search or None) if item.get("doctype") in mine]
 
 
 def item_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """待处理的采购 / 销售单（服务端按待处理页同一口径搜索，清单是全部待处理、内存分页）；``codes`` 给了按原样核。"""
+    """待处理的单（服务端按待处理页同一口径搜索，清单是全部待处理、内存分页）；``codes`` 给了按原样核。"""
     if codes is not None:
         wanted = {str(code) for code in codes}
         return {"options": [row for row in _items(ctx) if row["code"] in wanted], "more": False}
@@ -51,15 +51,15 @@ def _pending_review(ctx, draft) -> dict:
 
 
 def _pending_confirm(ctx, values, draft, consent) -> dict:
-    """交给单据引导（本段对话里开一次采购 / 销售引导，从判定卡接着走）。"""
+    """交给单据引导（本段对话里开一次采购 / 销售 / 待处理的单的引导，从判定卡接着走）。"""
     from pearnly_core.assistant.guide import run
 
-    from pearnly_erp_portal.express import guide_documents
+    from pearnly_erp_portal.express import pending
 
     document = str(values["item"])
     # 结果卡写「单号 · 对方」（交出前清单里那一行的名字；交出后多半已不在待处理里），不写内部编号（主会话 11-25）
     shown = next(iter(item_options(ctx, codes=[document])["options"]), None)
-    business = guide_documents.direction_of(document)
+    business = pending.guide_of(document)
     if not business:
         return {"returned": {"item": {"reason": "not offered"}}}
     try:

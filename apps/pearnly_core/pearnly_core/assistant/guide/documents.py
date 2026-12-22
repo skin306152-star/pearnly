@@ -880,7 +880,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     st = state(doc)
     if FILE_KEY in given:
         files = [str(item) for item in given.get(FILE_KEY) or () if item]
-        if not files or (st["batches"] and not stage(guide_decl, doc, ctx).get("again")):
+        if not files or not guide_decl.get("intake") or (st["batches"] and not stage(guide_decl, doc, ctx).get("again")):
             # 已交过、还在识别或已往下走的不再收；交过的都没识别成的（:func:`stage` 的 ``again``）可以换一份再交
             return {"refused": {FILE_KEY: "not offered"}}
         if not str(ctx.get("company") or "").strip():
@@ -1019,8 +1019,8 @@ def edit(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], doc_id: str, f
     加一行 / 删一行（`write_precheck.review.line_op`）之后这次转成先填票面（:data:`FILL`）：新行还没填完就会判出新题（物料、入不入账），
     不在人填到一半时跳回题卡；填完点「确定」再出判定卡（P3 11-30）。改一格照旧留在复核。"""
     now = stage(guide_decl, doc, ctx)
-    if now["stage"] != REVIEW or str(doc_id) not in now["review_docs"]:
-        return {"refused": "not offered"}
+    if now["stage"] != REVIEW or str(doc_id) not in now["review_docs"] or not guide_decl.get("edit"):
+        return {"refused": "not offered"}   # 只办交来的单的业务（``handed``）没有改票面
     found = _call(guide_decl["edit"], ctx, str(doc_id), str(field or ""), value) or {}
     if not found.get("refused") and review_card.line_op(field)[0]:
         _save_state(doc, {**state(doc), "at": FILL})

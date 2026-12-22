@@ -1,7 +1,7 @@
 """ERP 待处理的引导式（总表 ERP-D-PD，`express.cc_guide_pending` 声明 + `express.guide_pending` 产品函数）：共用引擎真实现走一遍。
 
-断言的是应有状态：能开采购或销售单的人才见「待处理」；清单按本对话公司、只列采购 / 销售单（码 P: / S:）、能搜索；
-确定后把那张单交给单据引导（业务按单据源的方向判断），从判定卡接着走；单据源核不过退回选单那一步。
+断言的是应有状态：有任一种写账本单据开单权的人才见「待处理」；清单按本对话公司、五种单都列（12-22，码 P: / S: / D: / T: / C:）、
+没有开单权的不列、能搜索；确定后把那张单交给单据引导（业务按单据类型），从判定卡接着走；单据源核不过退回选单那一步。
 
     python3 tests/test_erp_pending_guide.py
 """
@@ -82,7 +82,11 @@ def _pending(company=None, limit=None, search=None):
 _module("pearnly_erp_portal.access.guard", has=lambda capability, user=None: STATE["write"],
         require=lambda capability: STATE["required"].append(capability))
 _module("pearnly_erp_portal.integrations.intake", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
+PREFIXES = {"Purchase Document": "P", "ERP Sales Document": "S", "ERP Stock Entry": "T"}
 _module("pearnly_erp_portal.express.pending", pending=_pending,
+        writable=lambda user=None: STATE["writable"] if STATE["write"] else (),
+        precheck_id=lambda doctype, name: f"{PREFIXES[doctype]}:{name}",
+        guide_of=lambda doc: {"P": "purchase", "S": "sales", "T": "posted"}.get(str(doc).partition(":")[0], ""),
         listed=lambda companies=None, search=None: _pending((companies or [None])[0], None, search)["items"])
 _module("pearnly_erp_portal.express.guide_documents",
         direction_of=lambda doc: {"P": "purchase", "S": "sales"}.get(str(doc).partition(":")[0]))
@@ -189,7 +193,7 @@ class Doc(dict):
 class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
-        STATE.update(write=True, asked=[], started=[], rollbacks=[], required=[], queries=[], deleted=[], exported=[], files=[])
+        STATE.update(write=True, writable=tuple(PREFIXES), asked=[], started=[], rollbacks=[], required=[], queries=[], deleted=[], exported=[], files=[])
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.express.cc_guide_pending.GUIDES"]
         self.docs, self.clock = {}, [0]
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO-1", "ledger": "BOOK", "period": "2026-11",
@@ -229,16 +233,19 @@ class Base(unittest.TestCase):
 
 
 class Pending(Base):
-    def test_menu_follows_purchase_or_sales_writing(self):
+    def test_menu_follows_writing_any_ledger_document(self):
         self.assertEqual(registry.offered()["chat"], ["pending", "documents"])
         self.assertEqual(registry.offered()["operator"], ["documents"])
         STATE["write"] = False
         self.assertEqual(registry.offered()["chat"], [])
 
-    def test_only_purchase_and_sales_documents_of_this_company_are_offered(self):
+    def test_documents_of_this_company_the_person_may_write_are_offered(self):
         found = run.start(SESSION, "pending")
         options = found["card"]["questions"][0]["options"]
-        self.assertEqual([row["code"] for row in options], ["P:PD-1", "S:SD-2"])
+        self.assertEqual([row["code"] for row in options], ["P:PD-1", "S:SD-2", "T:SE-3"])   # 12-22：出入库、日汇总、盘点也列
+        STATE["writable"] = ("ERP Sales Document",)
+        self.assertEqual([row["code"] for row in guide.item_options({"company": "CO-1"})["options"]], ["S:SD-2"])   # 没有开单权的不列
+        STATE["writable"] = tuple(PREFIXES)
         self.assertEqual(STATE["asked"][-1], ("CO-1", None))
         self.assertEqual([row["code"] for row in guide.item_options({"company": "CO-1"}, txt="buyer")["options"]], ["S:SD-2"])
 
@@ -257,7 +264,13 @@ class Pending(Base):
         back = run.confirm(name, found["version"])
         self.assertEqual(back["card"]["returned"]["item"]["text"], "Not permitted")
 
-    def test_a_stock_entry_is_not_accepted(self):
+    def test_a_stock_entry_is_handed_to_the_posted_documents_guide_under_its_precheck_id(self):
+        name = run.start(SESSION, "pending")["run"]
+        found = run.answer(name, {"item": "T:SE-3"})
+        run.confirm(name, found["version"])
+        self.assertEqual(STATE["started"], [(SESSION, "posted", ["T:SE-3"], "asking")])
+
+    def test_a_number_that_is_not_on_the_list_is_not_accepted(self):
         name = run.start(SESSION, "pending")["run"]
         self.assertEqual({key: value["code"] for key, value in run.answer(name, {"item": "M:SE-3"})["refused"].items()}, {"item": "not offered"})  # 拒收照引擎形状 {格: {code, text}}，只比码
 

@@ -398,7 +398,7 @@ def confirm(ctx, doc_ids, consent) -> dict:
     with _conversation(ctx), conversation.for_session(str(ctx.get("session") or "")):
         for doc_id in _ids(doc_ids):
             if doc_id.partition(":")[0] in DOCUMENT_PREFIXES:
-                docs.append(_push_document(ctx, doc_id))  # loop-query: 已经是 ERP 单据的逐张推（对话推送同一条），最多 DOCS_MAX 张
+                docs.append(push_document(ctx, doc_id))  # loop-query: 已经是 ERP 单据的逐张推（对话推送同一条），最多 DOCS_MAX 张
                 continue
             row = found.get(doc_id)
             if row is None:
@@ -424,12 +424,12 @@ def confirm(ctx, doc_ids, consent) -> dict:
     return {"status": "done", "docs": docs}
 
 
-def _push_document(ctx, doc_id) -> dict:
+def push_document(ctx, doc_id, document="") -> dict:
     """已经是 ERP 单据的（待处理里停下的、代录待录里的）：对话推送同一条（`cc_tools._push_one`：写入计划的门、本对话账套、
-    结果不明不再推、交给代录的不接）。"""
+    结果不明不再推、交给代录的不接）。``document``：推送工具认的编号，与 ``doc_id`` 不同时给（`guide_posted`）。"""
     from pearnly_erp_portal.express import cc_tools
 
-    found = cc_tools._push_one(doc_id, {"company": str(ctx.get("company") or "")})
+    found = cc_tools._push_one(document or doc_id, {"company": str(ctx.get("company") or "")})
     status = str(found.get("status") or "")
     if status in ("sent", "already_success", "already_pending", "queued", "entered", "waiting_for_cc"):
         return {"doc_id": doc_id, "status": QUEUED}
@@ -506,23 +506,30 @@ def result(ctx, doc_ids) -> dict:
                 rows.append({"doc_id": doc_id, "status": ENTERED, "document": document, "doctype": NUMBERED[record.direction][0],
                              **({"docnum": row["system_no"]} if row.get("system_no") else {})})
                 continue
-        # 每张单的写账状态同对话推送结果逐张判（`cc_tools._outcome`）
-        outcome = cc_tools._outcome(cc_tools.KINDS[record.direction], document)  # loop-query: 逐张判写账状态，最多 DOCS_MAX 张
-        status = {"entered": ENTERED, "queued": QUEUED, "unconfirmed": UNCONFIRMED}.get(
-            outcome.get("status"), FAILED if outcome.get("status") == "failed" else HELD)
-        # 排队中而要人处理才会写（能写的电脑都关着…，`cc_tools._outcome` 的 ``person``）：这一行说原因、不转圈，页面不为它重取
-        # （12-04 真机 6，同复核卡等待的「会自己好 / 要人处理」）
-        person = status == QUEUED and bool(outcome.get("person"))
-        wait = wait or (status == QUEUED and not person)
-        text = outcome.get("reason") or (outcome.get("note") if person else "")
-        # 写入时（后台准备）停在要人选：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来对话里没有卡、只有网页弹窗事件）
-        choose = outcome.get("status") == "needs_choice"
-        rows.append({"doc_id": doc_id, "status": status, "document": document, "doctype": NUMBERED[record.direction][0],
-                     **({"choose": True} if choose else {}),
-                     **({"docnum": outcome["docnum"]} if outcome.get("docnum") else {}),
-                     **({"reason_text": text} if text else {}), **({"wait": False} if person else {})})
+        row, waits = outcome_row(doc_id, cc_tools.KINDS[record.direction], document)  # loop-query: 逐张判写账状态，最多 DOCS_MAX 张
+        wait = wait or waits
+        rows.append({**row, "document": document, "doctype": NUMBERED[record.direction][0]})
     _numbers(rows)
     return {"rows": rows, "wait": wait}
+
+
+def outcome_row(doc_id, kind, name) -> tuple:
+    """一张单的结果行与要不要接着等：写账状态同对话推送结果逐张判（`cc_tools._outcome`）。``kind`` 是 `cc_tools.KINDS` 的一种
+    （`guide_posted` 同用）。"""
+    from pearnly_erp_portal.express import cc_tools
+
+    outcome = cc_tools._outcome(kind, name)
+    status = {"entered": ENTERED, "queued": QUEUED, "unconfirmed": UNCONFIRMED}.get(
+        outcome.get("status"), FAILED if outcome.get("status") == "failed" else HELD)
+    # 排队中而要人处理才会写（能写的电脑都关着…，`cc_tools._outcome` 的 ``person``）：这一行说原因、不转圈，页面不为它重取
+    # （12-04 真机 6，同复核卡等待的「会自己好 / 要人处理」）
+    person = status == QUEUED and bool(outcome.get("person"))
+    text = outcome.get("reason") or (outcome.get("note") if person else "")
+    # 写入时（后台准备）停在要人选：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来对话里没有卡、只有网页弹窗事件）
+    choose = outcome.get("status") == "needs_choice"
+    return {"doc_id": doc_id, "status": status, **({"choose": True} if choose else {}),
+            **({"docnum": outcome["docnum"]} if outcome.get("docnum") else {}),
+            **({"reason_text": text} if text else {}), **({"wait": False} if person else {})}, status == QUEUED and not person
 
 
 def _ledgerless(company, seen) -> bool:
@@ -558,4 +565,4 @@ def _numbers(rows) -> None:
 
 
 __all__ = ["DOCUMENT_PREFIXES", "direction_of", "COMPUTED", "ENTERED", "FAILED", "HELD", "NOT_AVAILABLE", "PAYMENT_UNDECIDED", "QUEUED", "UNDECIDED_LINES",
-           "confirm", "edit", "intake", "result", "review", "uploads"]
+           "confirm", "edit", "intake", "outcome_row", "push_document", "result", "review", "uploads"]
