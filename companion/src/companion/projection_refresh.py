@@ -108,21 +108,45 @@ def _root_key(value: object) -> str:
     return _norm_path(str(value or "").replace("/", "\\"))
 
 
-def merge_partial(previous: list[dict], incoming: list[dict], scanned_roots: list) -> list[dict]:
-    """「进行中」快照（master_refresh 扫得慢时先交的）：读完的数据根换成新读到的，其余沿用上次报的。
+def with_unread(previous: list[dict], master: dict) -> list[dict]:
+    """这一份快照的账套清单，没读到的沿用上次报的 ``previous``：
 
-    这样重启后清单不会先缩水再长回来（服务端看到的账套不会一会儿没了一会儿又有），没读到的数据根也不会凭空多出来。"""
-    scanned = {_root_key(root) for root in scanned_roots or ()}
-    kept = [item for item in previous if isinstance(item, dict) and _root_key(item.get("root")) not in scanned]
-    return [*incoming, *kept]
+    - 「进行中」快照（``partial``，扫得慢时先交的）里还没读完的数据根：重启后清单不会先缩水再长回来；
+    - 没读成的数据根（``unread_roots``：服务器不在、登记表被占着、读到一半卡住）与够不着的账套（``unread_paths``），12-22 M4；
+    - 报了但有几样没读成的账套（``refill_paths``）：空着的几格用上次的；上次没有、这次又没取到文件号的先不报（服务端认不出身份会
+      另登记一份），下一遍读成了再报。
+
+    读成了而名单里没有的照样消失；不再授权的数据根不在任何一种里，它的账套也不留。"""
+    before = {_row_key(item): item for item in previous if isinstance(item, dict)}
+    refill = {_norm_path(path) for path in master.get("refill_paths") or ()}
+    rows = []
+    for item in master.get("account_sets") or []:
+        if isinstance(item, dict) and _norm_path(item.get("path")) in refill:
+            old = before.get(_row_key(item))
+            if old is None and "uid" not in item:
+                continue
+            item = {**(old or {}), **{key: value for key, value in item.items() if value not in ("", None, {})}}
+        rows.append(item)
+    partial = bool(master.get("partial"))
+    scanned = {_root_key(root) for root in master.get("scanned_roots") or ()}
+    roots = {_root_key(root) for root in master.get("unread_roots") or ()}
+    paths = {_norm_path(path) for path in master.get("unread_paths") or ()}
+    have = {_row_key(item) for item in rows if isinstance(item, dict)}
+    kept = [item for key, item in before.items()
+            if key not in have and (key[0] in roots or key[1] in paths or (partial and key[0] not in scanned))]
+    if kept and not partial:
+        log.info("[heartbeat] 有没读成的数据根或账套，%d 份沿用上次报的", len(kept))
+    return [*rows, *kept]
+
+
+def _row_key(item: dict) -> tuple[str, str]:
+    return _root_key(item.get("root")), _norm_path(item.get("path"))
 
 
 def apply_endpoint_snapshot(state: dict, master: dict, version: float) -> None:
-    incoming_sets = master.get("account_sets") or []
     previous = state.get("reported_account_sets") or []
-    if master.get("partial"):
-        incoming_sets = merge_partial(previous, incoming_sets, master.get("scanned_roots") or [])
-    elif not incoming_sets and previous:
+    incoming_sets = with_unread(previous, master)
+    if not master.get("partial") and not incoming_sets and previous:
         # 重扫一个账套都没读到（登记表这会儿打不开，如 Express 正在打开账套）：保留上一份，
         # 不让网页和服务端看到「0 个账套」（2026-09-28 录制：心跳连续 2 分钟报 0 个，之后自行恢复）。
         log.warning("[heartbeat] 重扫没读到账套，沿用上一份 %d 个", len(previous))

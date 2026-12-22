@@ -1153,7 +1153,7 @@ def _run_periodic(
                 # 新建的年度文件夹照样找进来，只在给这个成员的「Express 位置」下面找（用户 10-24：不再整台电脑、局域网去搜）
                 discover=tuple(_member_or_all_places(cfg)),
             )
-            # 扫得慢时先交「进行中」快照（读完的数据根换成新的、其余沿用上次报的，master_refresh / merge_partial）：
+            # 扫得慢时先交「进行中」快照（读完的数据根换成新的、其余沿用上次报的，master_refresh / with_unread）：
             # 照常上报，但不算网页「重新读取」已完成、不存本机清单、不记新年度文件夹，等完整快照。
             complete = master is not None and not master.get("partial")
             if master is not None:

@@ -1,0 +1,233 @@
+# -*- coding: utf-8 -*-
+"""一个数据根没读成，它的账套不从名单里消失（12-22 限制整改 M4）。
+
+整套扫描的完整名单会整份替掉上一份，服务端把名单里没有的账套当成没有了。以前一个数据根没读成（服务器断开、读到一半卡住、
+登记表被 Express 占着、读途中断网）就按「0 份账套」交上去，只有全部数据根都空时才沿用上一份——两个根断一个，那个根的账套全丢。
+现在：没读成的沿用上一份，读成了的照报（真删了的照样消失）。
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+
+import dbf
+import pytest
+
+from companion import express_locate, master_refresh, projection_refresh, scan_pace
+from test_account_index import _bump, _complete, _data_root, _isinfo
+
+
+@pytest.fixture(autouse=True)
+def _fresh(monkeypatch, tmp_path):
+    monkeypatch.setattr(express_locate, "candidate_roots", lambda: [])
+    master_refresh._reset_for_tests()
+    yield
+    master_refresh._reset_for_tests()
+
+
+class _Books:
+    """两个数据根（69EXP 有 X、Y、Z，70EXP 有 A、B）与一份「上次报的」；``rescan`` = 整套重扫一遍并交给心跳那一层。"""
+
+    def __init__(self, tmp_path):
+        self.old = _data_root(tmp_path / "69EXP", ["X", "Y", "Z"])
+        self.new = _data_root(tmp_path / "70EXP", ["A", "B"])
+        self.state: dict = {}
+        self.rescan()
+        assert self.codes() == ["A", "B", "X", "Y", "Z"]
+
+    def rescan(self, *, roots=None):
+        master_refresh.rescan_soon()
+        payload, version = _complete(self.new, self.new / "A", authorized_roots=[str(r) for r in roots or [self.old]])
+        projection_refresh.apply_endpoint_snapshot(self.state, payload, version)
+        return payload
+
+    def codes(self):
+        return sorted(row["code"] for row in self.state["reported_account_sets"])
+
+    def row(self, code):
+        return next(row for row in self.state["reported_account_sets"] if row["code"] == code)
+
+
+@pytest.fixture
+def books(tmp_path):
+    return _Books(tmp_path)
+
+
+def _registry(root: Path, change) -> None:
+    path = root / "secure" / "SCCOMP.DBF"
+    table = dbf.Table(str(path), codepage="cp874")
+    table.open(dbf.READ_WRITE)
+    change(table)
+    table.close()
+    _bump(path)
+
+
+def _drop(root: Path, code: str) -> None:
+    def change(table):
+        for record in table:
+            if record.COMPCOD.strip() == code:
+                dbf.delete(record)
+
+    _registry(root, change)
+
+
+def _add(root: Path, code: str) -> None:
+    _registry(root, lambda table: table.append({"COMPNAM": f"9.{code}", "COMPCOD": code, "PATH": code, "CANDEL": "Y"}))
+    _isinfo(root / code, f"บริษัท {code}")
+
+
+class _Locked:
+    """这份文件被 Express 独占打开：开它就报共享冲突。"""
+
+    def __init__(self, monkeypatch, path: Path):
+        self.on = True
+        real, target = dbf.Table.open, str(path).lower()
+
+        def opening(table, *args, **kwargs):
+            if self.on and str(table.filename).lower() == target:
+                raise PermissionError(13, "sharing violation")
+            return real(table, *args, **kwargs)
+
+        monkeypatch.setattr(dbf.Table, "open", opening)
+
+
+def test_a_server_out_of_reach_keeps_its_account_sets(books, monkeypatch):
+    real = scan_pace.GATE.reachable
+    down = {"on": True}
+    monkeypatch.setattr(scan_pace.GATE, "reachable",
+                        lambda path, **kw: not (down["on"] and "69EXP" in str(path)) and real(path, **kw))
+    books.rescan()
+    assert books.codes() == ["A", "B", "X", "Y", "Z"]
+
+    down["on"] = False                                    # 连上了：照常重扫，这期间删的、加的都跟上
+    _drop(books.old, "Y")
+    _add(books.old, "W")
+    books.rescan()
+    assert books.codes() == ["A", "B", "W", "X", "Z"]
+
+
+def test_a_server_back_before_the_scan_ends_is_read_at_the_next_look(books, monkeypatch):
+    """扫的时候 69EXP 所在服务器不在，整套扫完时已经回来：下一次每分钟那一眼就重扫，不等每天一次的。"""
+    answers = {"down": True}
+    real_publish = master_refresh._snapshot
+
+    def snapshot(*args, **kwargs):
+        answers["down"] = False
+        return real_publish(*args, **kwargs)
+
+    monkeypatch.setattr(master_refresh, "_snapshot", snapshot)
+    monkeypatch.setattr(scan_pace.GATE, "reachable", lambda path, **kw: not (answers["down"] and "69EXP" in str(path)))
+    _drop(books.old, "Y")
+    books.rescan()
+    assert books.codes() == ["A", "B", "X", "Y", "Z"]
+    monkeypatch.setattr(master_refresh, "_WATCH_INTERVAL_S", 0.0)
+    assert sorted(row["code"] for row in _next(books)["account_sets"]) == ["A", "B", "X", "Z"]
+
+
+def _next(books):
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        payload, _version = master_refresh.request_master(
+            str(books.new), str(books.new / "A"), newer_than=books.state["last_master"], authorized_roots=[str(books.old)])
+        if payload is not None:
+            return payload
+        time.sleep(0.01)
+    raise AssertionError("没有自己重读")
+
+
+def test_a_root_that_stalls_half_way_keeps_what_was_not_reached(books, monkeypatch):
+    _isinfo(books.old / "X", "บริษัท ใหม่")
+    _bump(books.old / "X" / "ISINFO.DBF")
+    real = scan_pace.Pace.account
+
+    def stall(self, root, started):
+        if "69EXP" in str(root):
+            raise scan_pace.HostStalled("nas")
+        return real(self, root, started)
+
+    monkeypatch.setattr(scan_pace.Pace, "account", stall)
+    books.rescan()
+    assert books.codes() == ["A", "B", "X", "Y", "Z"]
+    assert books.row("X")["company"] == "บริษัท ใหม่"       # 卡住之前读到的用新的
+    assert books.row("Y")["company"] == "บริษัท Y"
+
+
+def test_a_registry_held_open_by_express_keeps_its_account_sets_and_is_tried_again_soon(books, monkeypatch):
+    lock = _Locked(monkeypatch, books.old / "secure" / "SCCOMP.DBF")
+    monkeypatch.setattr(master_refresh, "_UNREAD_RETRY_S", (0.0,))
+    _bump(books.old / "secure" / "SCCOMP.DBF")            # 有改动，索引里那份不算数，得现读
+    books.rescan()
+    assert books.codes() == ["A", "B", "X", "Y", "Z"]
+
+    # 不等登记表再变、也不等每天一次的重扫：隔一会儿自己再读
+    lock.on = False
+    monkeypatch.setattr(master_refresh, "_WATCH_INTERVAL_S", 0.0)
+    payload = _next(books)
+    assert not payload.get("unread_roots")
+    assert sorted(row["code"] for row in payload["account_sets"]) == ["A", "B", "X", "Y", "Z"]
+
+
+def test_a_server_lost_while_reading_does_not_look_like_deleted_folders(books, monkeypatch):
+    """断网时 Windows 报 53（找不到网络路径），Python 当成 FileNotFoundError：以前剩下的账套都按「目录不在」不报。"""
+    real = os.stat
+
+    def stat(path, *args, **kwargs):
+        if str(path).startswith((str(books.old / "Y"), str(books.old / "Z"))):
+            error = FileNotFoundError(2, "network path not found")
+            error.winerror = 53
+            raise error
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat)
+    books.rescan()
+    assert books.codes() == ["A", "B", "X", "Y", "Z"]
+    assert books.row("Y")["company"] == "บริษัท Y"
+
+
+def test_a_company_file_held_open_keeps_the_name_and_accounts(books, monkeypatch):
+    lock = _Locked(monkeypatch, books.old / "Y" / "ISINFO.DBF")
+    _bump(books.old / "Y" / "ISINFO.DBF")
+    before = dict(books.row("Y"))
+    payload = books.rescan()
+    assert {k: books.row("Y").get(k) for k in ("company", "tax_id", "mapping", "branch")} == \
+        {k: before.get(k) for k in ("company", "tax_id", "mapping", "branch")}
+    assert before["company"] == "บริษัท Y" and before["mapping"]
+    assert not [key for row in payload["account_sets"] for key in row if key.startswith("_")]   # 内部记号不报上去
+
+    lock.on = False                                       # 文件没再变也要重读：没读成的不记进本机索引
+    books.rescan()
+    assert books.row("Y")["company"] == "บริษัท Y"
+
+
+def test_what_was_read_and_is_not_there_still_goes(books, tmp_path):
+    _drop(books.old, "Y")                                 # 登记里删了一本
+    (books.old / "Z").rename(tmp_path / "moved")          # 目录挪走了一本
+    books.rescan()
+    assert books.codes() == ["A", "B", "X"]
+
+    other = _data_root(tmp_path / "71EXP", ["N"])
+    books.rescan(roots=[other])                           # 这台不再授权 69EXP：它的账套不留
+    assert books.codes() == ["A", "B", "N"]
+
+
+def test_a_year_folder_that_is_gone_takes_its_account_sets_with_it(books, tmp_path):
+    books.old.rename(tmp_path / "gone")
+    books.rescan()
+    assert books.codes() == ["A", "B"]
+
+
+def test_a_partial_snapshot_keeps_a_root_that_was_not_read(books, monkeypatch):
+    monkeypatch.setattr(master_refresh, "_PARTIAL_AFTER_S", 0.0)
+    third = _data_root(books.new.parent / "71EXP", ["N"])
+    seen = []
+    monkeypatch.setattr(master_refresh, "_publish_partial", lambda key, payload: seen.append(payload))
+    lock = _Locked(monkeypatch, books.old / "secure" / "SCCOMP.DBF")
+    _bump(books.old / "secure" / "SCCOMP.DBF")
+    monkeypatch.setattr(master_refresh, "_PARTIAL_EVERY_S", 0.0)
+    books.rescan(roots=[books.old, third])
+    assert lock.on and [Path(root).name for root in seen[-1]["scanned_roots"]] == ["70EXP"]
+    state = {"reported_account_sets": [{"path": str(books.old / "X"), "root": str(books.old), "code": "X"}]}
+    projection_refresh.apply_endpoint_snapshot(state, seen[-1], 9.0)
+    assert sorted(row["code"] for row in state["reported_account_sets"]) == ["A", "B", "X"]

@@ -363,14 +363,17 @@ def test_network_errors_mark_the_server_down_but_a_missing_folder_does_not(monke
 
 
 def test_server_that_stalls_mid_scan_is_dropped_for_this_pass(tmp_path, opened):
-    """读到一半服务器没响应（某份账套光读文件就超过 slow_seconds）：这个数据根这一轮报空、这台服务器进退避，
-    不再一份一份地等超时。"""
+    """读到一半服务器没响应（某份账套光读文件就超过 slow_seconds）：只报已读到的、注明这个数据根没读完、这台服务器进退避，
+    不再一份一份地等超时，也不再去它上面取文件号。"""
     root = _data_root(tmp_path / "70EXP", ["A", "B", "C"])
     opened.clear()  # 建合成账套时的打开不算
     on_server = scan_pace.HostGate(lambda path: True)
     on_server.host = lambda path: r"\\nas\books"  # 当作这个数据根在服务器上（合成账套只能建在本机临时目录）
     late = scan_pace.Pace(gate=on_server, slow_seconds=15, clock=lambda: time.monotonic() + 100, sleep=lambda s: None)
-    assert account_probe.account_sets_payload(str(root), pace=late) == []
+    unread = account_probe.Unread()
+    rows = account_probe.account_sets_payload(str(root), pace=late, unread=unread)
+    assert [row["code"] for row in rows] == ["A"] and "uid" not in rows[0]
+    assert unread.roots == [str(root)] and unread.refill == [str(root / "A")] and unread.retry is False
     assert opened.get("ISINFO.DBF") == 1  # 第一份读完就停：后面两份没再去读
 
     opened.clear()
