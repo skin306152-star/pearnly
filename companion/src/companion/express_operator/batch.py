@@ -209,6 +209,7 @@ class Runner:
         self._pause = threading.Event()
         self._stop = threading.Event()
         self._skip: set = set()
+        self.unread = ""  # 这一轮里录到一半、还没读到账套里有没有它的那张（回执 ``maybe_written``，宿主用）
         self._paused_by: str = ""
         self._probed: set = set()
         # 下一张先开 / 接管 Express 并核公司：批中途为建主档退出过（close_express），或 CC 重启后接着同一批（批次已开始）
@@ -330,7 +331,7 @@ class Runner:
         - 换了写账件号（站点按原批次号交来的新指令：人在任务里作答、点重试、整批继续，10-30 实机）：已存的不重录、回原单号；
           等人 / 跳过的换上新草稿重录（作废过的单号留着进汇报；没写成的才会是这两种，重录不会重复入账）；停下时正在录的
           （结果不明）先读账套判断存没存；这一批已经停了就重新打开（第一张照常重开 Express、核登录与公司）。"""
-        d = self.state.doc(draft.doc_id)
+        d, self.unread = self.state.doc(draft.doc_id), ""
         if d is None:
             d = DocState(draft.doc_id, draft.doc_type, asdict(draft), task=task)
             self.state.docs.append(d)
@@ -338,6 +339,7 @@ class Runner:
             return d
         if task and task == d.task:
             self._found_since(d)
+            self.unread = d.doc_id if d.status == K.ENTERING else self.unread
             return d
         d.task = task
         if d.held and self.state.held == d.doc_id and self.still_held():
@@ -352,7 +354,7 @@ class Runner:
             if (d.recheck or d.placeholders or d.partial) and d.counts_before:
                 # 账套里可能已有这张的行（保存后出事、留了半截单 / 空单头）：开录前行数留着，先读这之后新增的行，
                 # 已完整回单号、半截带单号交人，确认一行都没有才从头录（11-13 设计要点 3：半截单再交不出第二张）
-                d.status, d.recheck = K.ENTERING, False
+                d.status, d.recheck, self.unread = K.ENTERING, False, d.doc_id
             else:
                 d.status = K.PENDING
                 d.counts_before, d.issues, d.readback_ok = {}, [], None
@@ -370,6 +372,7 @@ class Runner:
             found = self._in_book(d, self.draft_type(**d.draft))
         except Exception as error:  # noqa: BLE001
             log.info("operator recheck unread · %s", type(error).__name__)
+            self.unread = d.doc_id
             return
         if found["docnum"]:
             d.status, d.docnum, d.reason, d.detail, d.partial, d.recheck = K.SAVED, found["docnum"], "", "", {}, False
@@ -400,7 +403,9 @@ class Runner:
         self._set(current="")
 
     def _in_book(self, d: DocState, draft) -> Dict:
-        return self.find_saved(draft, d.counts_before) if self.find_saved else B.state_of(draft, self.book, d.counts_before)
+        found = self.find_saved(draft, d.counts_before) if self.find_saved else B.state_of(draft, self.book, d.counts_before)
+        self.unread = ""
+        return found
 
     def starts_over(self, doc_id: str) -> bool:
         """这张接下来会不会从头录：还没录过的；或再交时要先读账套、账套里一行都没有的。读不了的按不是（录的时候照旧报）。"""
@@ -797,6 +802,7 @@ class Runner:
             if outcome == "crash":
                 d.crashes += 1
                 self._set()
+                self.unread = d.doc_id
                 if not self._recover_crash():
                     return False
                 continue  # 还是「正在录」：回到循环开头先读账套判断

@@ -143,7 +143,32 @@ class Host:
         建通道，没有令牌，每一批都没接上 AI）。
 
         ``task_id``：写账件号（写账线给 ``task_journal.key_of``：同一件写账每次派都一样，投递号会换）。同一件再派来照上次的结果；
-        换了号是站点按原批次号交来的新指令，已停的这一批重新打开（``batch.Runner.add``）。"""
+        换了号是站点按原批次号交来的新指令，已停的这一批重新打开（``batch.Runner.add``）。
+
+        录到一半断了、没读到账套里有没有它的，回执说明里带 ``maybe_written``（12-22）：等账套 / 等网络的看批次文件（:meth:`maybe_written`），
+        转人工的只在这一轮没读成账套时带（读过的照结论回）；登录、开公司时断的还没开始录，不带。只有 Express 目标。"""
+        result = self._enter(task_id, payload, settings, member)
+        if K.target_of(payload) != K.TARGET_EXPRESS or result["status"] == "saved":
+            return result
+        runner, doc = self._entered(payload, task_id)
+        if self.maybe_written(payload, task_id) if result["status"] == "waiting" else (
+                doc is not None and not doc.held and getattr(runner, "unread", "") == doc.doc_id):
+            result["meta"] = {**(result.get("meta") or {}), K.MAYBE_WRITTEN: True}
+        return result
+
+    def _entered(self, payload: Dict, task_id: str):
+        """交来的这张在本机的批次与记录（内存里的，没有就读批次文件）；没录过的回 ``(None, None)``。"""
+        info = (payload.get("operator") or {}).get("batch") or {}
+        batch_id = str(info.get("id") or f"single-{task_id}")
+        state, _store = self._state_of(batch_id)
+        return self.runners.get(batch_id), state.doc(str(info.get("doc") or task_id)) if state is not None else None
+
+    def maybe_written(self, payload: Dict, task_id: str) -> bool:
+        """这张在这台电脑上录到一半、或已录成过：还没读账套就要回执时（够不到账套、被占着、断网）据此说明。"""
+        _runner, doc = self._entered(payload, task_id)
+        return doc is not None and (doc.recheck or doc.status in (K.ENTERING, K.SAVED))
+
+    def _enter(self, task_id: str, payload: Dict, settings, member=None) -> Dict:
         info = (payload.get("operator") or {}).get("batch") or {}
         batch_id = str(info.get("id") or f"single-{task_id}")
         target = K.target_of(payload)
