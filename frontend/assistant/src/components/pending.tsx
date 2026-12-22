@@ -16,15 +16,15 @@
 //   推送 / 作答回包停在要人选时不报错、直接重取；其余失败显示服务端给人看的话，没有就写通用的「推送失败」，不显示原因码。
 //   其余一组一行「交给 CC」：在这家公司下开新对话（月份取单据月份），输入框预填「处理这几张：…」并带上单据编号，不自动发送。
 //   带 url 的（ERP：写账本没成的采购 / 销售单，服务端 express/pending.py，action 只有 open）：点那一行在新窗口打开单据页，
-//   在那里选一次、再写一次；不进「交给 CC」。例外（12-05）：对话里停在未选账套的单（服务端带 guide 业务与 doc_id）在对话末尾
-//   的框里点了在这段对话开单据引导（guide_start 带单据，同待处理引导交单），卡上最前面是共用账套题，答一次记在会话上、选完接着
-//   判、写；同一业务的这几张一起交。对话外（会话栏其余月份、还没存的新对话）照旧打开单据页。这家的待处理变了服务端推 pearnly.project（part pending），同样重取。
+//   在那里选一次、再写一次；不进「交给 CC」。要人选的采购 / 销售单例外（12-05、12-22；服务端带 guide 业务与 doc_id，没有开单权的不带）：
+//   在对话末尾的框里点了在这段对话开单据引导（guide_start 带单据，同待处理引导交单），答完接着判、写；同一业务的这几张一起交。
+//   在别处（会话栏其余月份、公司页）点了先去那个月的对话，再同样开（takeWanted）。这家的待处理变了服务端推 pearnly.project（part pending），同样重取。
 //   处理完实时消失：推送状态的站点事件（cowork_intake_changed）来了重取，回到前台重取（lib/live.ts）。
 //   金额是服务端的十进制字符串，只插千分位。样式只用 globals.css 的 .cc-* 与变量。
 
 import { useAui, useAuiState } from "@assistant-ui/react";
 import { ChevronDownIcon, InboxIcon, LoaderIcon } from "lucide-react";
-import { type FC, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type FC, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { focusComposer, useStartIn } from "@/components/assistant-ui/projects";
 import { co, t } from "@/i18n";
 import {
@@ -49,7 +49,10 @@ import {
 import { noteStartedRun } from "@/lib/business";
 import { startGuide } from "@/lib/guide-run";
 import { useLiveRefresh } from "@/lib/live";
+import { ensureSessionOf } from "@/lib/managed-agents/ensure-session";
 import { filingOf, hintTitle, useProjects, useSection } from "@/lib/managed-agents/projects";
+import { getSessionController } from "@/lib/managed-agents/session-controller";
+import { useOpenMonth } from "@/lib/nav";
 import { shownError } from "@/lib/frappe";
 import { Marquee } from "@/components/ui/marquee";
 import { reportCaught, withReport } from "../lib/caught";
@@ -80,8 +83,11 @@ export function accountSetChoosable(item: PendingItem): boolean {
   return item.action === "account_set" && !!item.choice?.connection;
 }
 
-/** ERP 对话里停在未选账套的单（服务端带 guide 业务与 doc_id）：对话末尾的框里点了开单据引导、出共用账套题（12-05）。 */
+/** ERP 要人选的采购 / 销售单（服务端带 guide 业务与 doc_id）：点了在这家公司这个月的对话开单据引导、原处出题（12-05、12-22）。 */
 export const guidable = (item: PendingItem) => !!item.guide && !!item.doc_id;
+
+/** 一次引导最多交几张（服务端 guide/documents.DOCS_MAX）。 */
+const GUIDE_DOCS = 200;
 
 /** 停在要人定的前置条件、页面当场出提问卡的那几类：当场选（choose）、待选账套（account_set）、MR.ERP 导入菜单 / 默认值（mrerp）。 */
 export const asksFirst = (item: PendingItem) => choosable(item) || accountSetChoosable(item) || mrerpChoosable(item);
@@ -235,6 +241,14 @@ const PendingGroup: FC<{
 }> = ({ company, title, items, onDone, onChanged, ask: askHere, guide }) => {
   const askNew = useAskCC(company, title);
   const ask = askHere ?? askNew;
+  const openMonth = useOpenMonth();
+  // 归不上公司 / 没有日期的没有那个月的对话：照旧打开单据页
+  const guideThere = (item: PendingItem) => {
+    const month = pendingMonth(item);
+    wanted = { company, month, document: item.document, at: Date.now() };
+    hintTitle(company, title);
+    void openMonth(company, month);
+  };
   // 归不上公司的没法判定：照旧一行一行、交给 CC
   const asks = company ? items.filter(asksFirst) : [];
   const hand = items.filter((item) => !item.url && !asks.includes(item) && !proposal(item));
@@ -248,7 +262,7 @@ const PendingGroup: FC<{
         proposal(item) ? (
           <ProposalRow key={item.document} item={item} onDone={onDone} onChanged={onChanged} />
         ) : (
-          <PendingRow key={item.document} item={item} onGuide={guide} />
+          <PendingRow key={item.document} item={item} onGuide={guide ?? (company && isPeriod(pendingMonth(item)) ? guideThere : undefined)} />
         ),
       )}
       {hand.length > 0 && (
@@ -281,7 +295,7 @@ const Summary: FC<{ item: PendingItem }> = ({ item }) => (
 );
 
 const PendingRow: FC<{ item: PendingItem; onGuide?: (item: PendingItem) => void }> = ({ item, onGuide }) => {
-  // 在本对话出卡（停在未选账套的行）与在浏览器打开单据页共用同一个行按钮
+  // 在对话里出卡（要人选的采购 / 销售单）与在浏览器打开单据页共用同一个行按钮
   const guide = !!onGuide && guidable(item);
   return guide || item.url ? (
     <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row"
@@ -500,6 +514,16 @@ export const PendingAsk: FC<{
 };
 
 // ---------------------------------------------------------------- 对话末尾的「需要处理」框
+/** 在别处（会话栏其余月份、公司页）点了要出题的一行：先去那个月的对话，框出来后接着开引导。只认刚点的那一下（对话切过去、
+ *  列表取回来要几秒），那段对话正有别的引导开着时框不出，过了时限就不算，不会突然弹出来。 */
+const WANT_MS = 30_000;
+let wanted: { company: string; month: string; document: string; at: number } | null = null;
+const takeWanted = (company: string, month: string): string => {
+  const found = wanted;
+  if (!found || found.company !== company || found.month !== month) return "";
+  wanted = null;
+  return Date.now() - found.at < WANT_MS ? found.document : "";
+};
 /** 这段对话该不该出框、出哪家哪个月（文件头）：新对话按草稿的公司、月份，已有对话按它挂的公司、月份。 */
 function useChatPending(): { company: string; month: string } | null {
   const kind = useSection("pending");
@@ -539,22 +563,35 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
   const sessionId = useAuiState((s) => s.threadListItem.remoteId) ?? "";
   const [guiding, setGuiding] = useState(false);
   const [failure, setFailure] = useState("");
+  // 别处点过来的：列表取回来了就替他点那一行
+  const open = useRef<(item: PendingItem) => void>(() => {});
+  useEffect(() => {
+    if (!items?.length) return;
+    const document = takeWanted(company, month);
+    const item = document ? items.find((row) => row.document === document && guidable(row)) : undefined;
+    if (item) open.current(item);
+  }, [items, company, month]);
   if (!items || !items.length) return null;
-  // 停在未选账套的单：在这段对话开单据引导（同一业务的这几张一起交），卡上最前面问本对话账套；还没存的新对话照旧打开单据页
-  const guide = sessionId ? (item: PendingItem) => {
+  // 要人选的采购 / 销售单：在这段对话开单据引导（同一业务的这几张一起交），停在未选账套的卡上最前面问本对话账套
+  const guide = (item: PendingItem) => {
     if (guiding || !item.guide) return;
-    const docs = items.filter((row) => guidable(row) && row.guide === item.guide).map((row) => row.doc_id ?? "");
+    const business = item.guide;
+    // 点的那张排最前；一次最多 GUIDE_DOCS 张（服务端同一上限），其余办完再点
+    const docs = [item, ...items.filter((row) => row !== item && guidable(row) && row.guide === business)].map((row) => row.doc_id ?? "").slice(0, GUIDE_DOCS);
     setGuiding(true);
     setFailure("");
-    void startGuide(sessionId, item.guide, docs)
-      .then((view) => noteStartedRun(sessionId, { run: view.run, business: view.business, status: view.status, version: view.version,
-        startedAt: new Date().toISOString(), actedAt: view.acted_at }))
+    // 还没存的新对话先建会话（同点菜单上的业务，带上选好的公司、月份）
+    const session = sessionId ? Promise.resolve(sessionId) : ensureSessionOf(aui.threadListItem(), getSessionController);
+    void session
+      .then((id) => startGuide(id, business, docs).then((view) => noteStartedRun(id, { run: view.run, business: view.business, status: view.status, version: view.version,
+        startedAt: new Date().toISOString(), actedAt: view.acted_at })))
       .catch((caughtError: unknown) => {
         reportCaught(caughtError, "pending-guide");
         setFailure(shownError(caughtError));
       })
       .finally(() => setGuiding(false));
-  } : undefined;
+  };
+  open.current = guide;
   // 「交给 CC」：在这段对话的输入框里预填，不另开对话、不自动发送
   const ask = (rows: readonly PendingItem[]) => {
     aui.thread().composer().setText(handText(rows));
