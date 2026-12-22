@@ -121,3 +121,26 @@ def test_cc_marks_every_input_it_sends(monkeypatch):
     desk._send([key, mouse])
     assert [x.u.ki.dwExtraInfo if x.type == 1 else x.u.mi.dwExtraInfo for x in sent] == [CC_INPUT_MARK] * 2
     assert desk.last_input_tick == 5
+
+
+def test_a_box_in_the_background_is_told_it_is_active_and_nothing_else_is(monkeypatch):
+    """D-11（12-22 真机）：只有给单位框本身发 WM_NCACTIVATE，它才认打进去的单位；主窗口不发。"""
+    from companion.express_operator.desk import Hung
+
+    parents, classes = {42: 50, 50: 41, 41: 0}, {42: "Edit", 50: "#32770", 41: "Afx:1"}
+    sent = []
+
+    class User32:
+        def GetParent(self, hwnd):
+            return parents[hwnd]
+
+    monkeypatch.setattr(bg_desk, "user32", User32(), raising=False)
+    monkeypatch.setattr(bg_desk, "_send", lambda hwnd, msg, w, l, **_k: sent.append((hwnd, msg, w)) or True)
+    monkeypatch.setattr(Desk, "_cls", lambda self, hwnd: classes[hwnd], raising=False)
+    assert Desk().box_active() == {"active": True} and sent == [(50, bg_desk.WM_NCACTIVATE, 1)]
+    parents[42] = 41  # 当前格不在弹窗里：什么都不发
+    assert Desk().box_active() == {"active": False} and len(sent) == 1
+    parents[42] = 50
+    monkeypatch.setattr(bg_desk, "_send", lambda *_a, **_k: False)
+    with pytest.raises(Hung):
+        Desk().box_active()
