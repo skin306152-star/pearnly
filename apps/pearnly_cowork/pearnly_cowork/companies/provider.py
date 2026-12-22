@@ -89,7 +89,7 @@ def _month(period) -> str:
 def ledgers(ref, period, work_scope, user, mode="") -> dict:
     """这家这个月可选的账套与默认（见文件头；``work_scope`` 不看，12-16）。只读：读接口也调（`listed_books`，不补存主档税号）。
     ``mode="operator"``：代录里的，不含云端 Express（`service.operable_sets`，12-22）。"""
-    from pearnly_cowork.companies import current_book, service
+    from pearnly_cowork.companies import service
 
     if not service.exists(ref):
         return {"options": [], "default": ""}
@@ -101,8 +101,7 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
     covering = identity.covering(sets, month)
     if len(covering) > 1:
         workspace = frappe.db.get_value(COMPANY, ref, "workspace")
-        picked = current_book.pick(workspace, row.get("identity"), f"{month}-01", covering)
-        chosen = picked[0] if len(picked) == 1 else None
+        chosen = _current(workspace, row.get("identity"), f"{month}-01", covering)
     elif covering:
         chosen = covering[0]
     else:
@@ -114,6 +113,24 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
                for item, label in zip(shown, identity.ledger_labels(shown))]
     return {"options": options, "default": chosen["identity"] if chosen else ""}
 
+
+
+def _current(workspace, company, day, covering) -> dict | None:
+    """覆盖这个月的有几本时默认哪本：这家记住的现用账套，没记过就是唯一写得进的那本（同 `current_book.pick`），都不是回 None（问一次）。
+    现用账套按连接上的账套键记（定时任务、自动推在各自连接上问、记）：同一组账套经几条连接报上来时逐条看，只有一条记过、或几条
+    记的是同一本才用；记的不是同一本就不替人定。"""
+    from pearnly_cowork.companies import current_book
+
+    picked = {}
+    for connection in dict.fromkeys(place[0] for item in covering for place in item["places"]):
+        mine = [{**item, "connection": connection, "key": key} for item in covering for owner, key in item["places"] if owner == connection]
+        found = current_book.remembered(workspace, company, day, mine) if len(mine) == len(covering) else []
+        if len(found) == 1:
+            picked[found[0]["identity"]] = True
+    if picked:
+        return next((item for item in covering if item["identity"] in picked), None) if len(picked) == 1 else None
+    writable = identity.writable_first(covering)
+    return writable[0] if len(writable) == 1 else None
 
 
 def book_of(ref, value, work_scope="") -> dict | None:
