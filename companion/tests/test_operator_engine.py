@@ -838,3 +838,28 @@ def test_documents_longer_than_the_grid_shows_are_entered_whole():
                 rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
                 assert rec["outcome"] == "saved" and rec["readback"]["ok"], (count, doc.doc_type, inject, rec.get("detail"))
                 assert [r["TRNQTY"] for r in sim.book["STCRD"]] == [float(n + 1) for n in range(count)] and not rec["voided"]
+
+
+def test_a_void_that_did_not_take_is_reported_as_left_in_the_book():
+    """P-08：作废没成的单不能说成「已作废」，要当没作废的半截单报给人。"""
+    for works in (True, False):
+        draft = samples()[0]
+        draft.lines[1].item_code = "NOPE"
+        sim = FakeExpress(RECIPE.data)
+        if not works:
+            sim._void = lambda: None
+        rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+        assert rec["outcome"] != "saved"
+        assert (rec["voided"], rec["placeholders"]) == ((["RR0000001"], []) if works else ([], ["RR0000001"]))
+        assert any(r["reason"] == "voided" for r in rec["reports"]) is works
+
+
+def test_a_total_that_shows_only_a_dash_is_not_read_as_a_number():
+    """P-11：底部合计格只有「-」时原来抛异常、整批停下。"""
+    engine = _engine(FakeExpress(RECIPE.data))
+    engine.draft, engine.form = samples()[0], RECIPE.forms["RR"]
+    engine.field_map = lambda: {n: {"label": label, "text": text, "rect": [n, 0, n + 1, 1]}
+                                for n, (label, text) in enumerate((("จำนวนเงิน", "-"), ("%", "."), ("จำนวนเงินรวมทั้งสิ้น", "")))}
+    looked = []
+    engine.checkpoint = lambda *a, **_k: looked.append(a[0])
+    assert engine.check_totals("text") is True and looked == ["before_save"]
