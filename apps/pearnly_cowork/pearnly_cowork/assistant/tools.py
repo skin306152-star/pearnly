@@ -1427,7 +1427,7 @@ BROKEN = ("failed", "uncertain", "cancelled")
 RETRY_STATES = ("failed", "uncertain")
 RECOGNIZE_ATTEMPTS = 5  # 同一个附件最多识别几次（第 2 次起请求号带「:次数」）
 RECOGNIZE_KEYS = 50  # 连同不算次数的（服务停了、余额不足）最多用几个请求号：每次都从第一个号查起，不无限加长
-ITEMS_SHOWN = 30
+ITEMS_SHOWN = 30  # 明细只给模型前几行（长票整张给太占上下文）；更多时带 ``items_total``，让它知道没列全
 # 对话里能交给识别的：票据照片与 PDF（HEIC 照片在对话上传时已转成 JPEG），以及表格（改好发回的复核工作簿走同一条
 # 识别路，同网页上传）。文本、Word 等不在这里识别：说不清是什么单据，识别服务只会回「文件是空的」这种误导的话。
 RECOGNIZABLE = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".tiff", ".tif", ".bmp", ".gif", ".xlsx", ".xls", ".xlsm",
@@ -1667,7 +1667,14 @@ def _document(name, names=None) -> dict:
     if policy_rules.document_class(page) == policy_rules.CERTIFICATE:
         out["document_kind"] = policy_rules.CERTIFICATE
     out["items"] = (page.get("items") or [])[:ITEMS_SHOWN]
+    out.update(_items_total(page))
     return _filled(out)
+
+
+def _items_total(fields) -> dict:
+    """明细没列全时说一共几行（列全了不带）。"""
+    total = len(fields.get("items") or [])
+    return {"items_total": total} if total > ITEMS_SHOWN else {}
 
 
 def _result(batch, names=None) -> dict:
@@ -2461,6 +2468,7 @@ def _detail(doc) -> dict:
     out["items"] = [_filled({key: row.get(key) if key != "subtotal" else row.get("subtotal", row.get("amount"))
                              for key in ITEM_COLUMNS}) for row in (fields.get("items") or [])[:ITEMS_SHOWN]
                     if isinstance(row, dict)]
+    out.update(_items_total(fields))
     reason = str(doc.get("last_push_reason") or "")
     if reason.startswith("document_policy_needed_"):
         out["handling_choice_needed"] = reason[len("document_policy_needed_"):]
