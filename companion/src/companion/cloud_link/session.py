@@ -22,6 +22,10 @@ from .reasons import Outcome
 RETRY_DELAYS = (60, 120, 240, 480)
 RETRY_MAX = 15 * 60
 STABLE_SECONDS = 10 * 60
+# 「正在连接」最多等多久（秒）：到点控件还没报登录完成、也没报断开 / 登录失败，就按登录失败停住、关掉这次连接、不自动重连。
+# 12-22 真机：密码被拒时控件弹了系统要密码的框（被连接窗口挡住），不发任何事件，页面一直「正在连接」。网络不通控件自己会报
+# 断开（走退避重连），到这里还没动静的只见过等凭据这一种；按登录失败停住也不会拿错密码反复试（防锁号）。
+CONNECT_SECONDS = 120
 
 
 class State(str, Enum):
@@ -63,6 +67,7 @@ class CloudSession:
         self._retry_at: Optional[float] = None
         self._connected_since: Optional[float] = None
         self._login_failed = False   # 这次连接里 OnLogonError 报过登录真失败
+        self._connect_started: Optional[float] = None   # 这次连接是什么时候起的（只在「正在连接」时有值）
 
     # ---- 读状态 ----
     @property
@@ -103,6 +108,17 @@ class CloudSession:
             return True
         return False
 
+    def connect_overdue(self) -> bool:
+        """「正在连接」超过 :data:`CONNECT_SECONDS` 还没结果：按登录失败停住并关掉这次连接；停了回 True。别的状态、没到点不动。"""
+        if self._state is not State.CONNECTING or self._connect_started is None:
+            return False
+        if self._clock() - self._connect_started < CONNECT_SECONDS:
+            return False
+        self._login_failed = True
+        self._enter_halt(Outcome.LOGIN_FAILED, "connect_timeout")
+        self._close()
+        return True
+
     # ---- 控件事件 ----
     def on_connected(self) -> None:
         """``OnConnected``：网络与协议通了，还没登录完，状态不变。"""
@@ -114,6 +130,7 @@ class CloudSession:
         self._state = State.CONNECTED
         self._connected_since = self._clock()
         self._retry_at = None
+        self._connect_started = None
 
     def on_logon_error(self, code: int) -> None:
         """``OnLogonError``：登录真失败就停住并关掉这次连接（远端可能停在登录界面）；其余只是提示，不改状态。"""
@@ -150,6 +167,7 @@ class CloudSession:
         self._retry_at = None
         self._connected_since = None
         self._login_failed = False
+        self._connect_started = self._clock()
         try:
             self._open()
         except Exception as error:
@@ -170,9 +188,11 @@ class CloudSession:
             self._attempt += 1
             self._state = State.RETRY_WAIT
             self._connected_since = None
+            self._connect_started = None
             self._last_outcome, self._last_reason = outcome, name
 
     def _enter_halt(self, outcome: Outcome, name: str) -> None:
+        self._connect_started = None
         self._state = State.HALTED
         self._halt = outcome
         self._retry_at = None
@@ -180,6 +200,7 @@ class CloudSession:
         self._last_outcome, self._last_reason = outcome, name
 
     def _enter_idle(self, outcome: Optional[Outcome], name: str) -> None:
+        self._connect_started = None
         self._state = State.IDLE
         self._halt = None
         self._retry_at = None

@@ -14,6 +14,7 @@ from companion.cloud_link import window
 
 CONTROL = 0x1000
 NS3 = 0x2000
+NS5 = 0x2800
 DRIVES = 0x3000
 
 
@@ -37,6 +38,10 @@ class FakeCalls:
         self.log.append(("query", ptr, iid))
         if self._hr("query"):
             raise ns.NonScriptableError("QueryInterface")
+        if iid == ns.IID_NONSCRIPTABLE5:
+            if self.fail.get("no_ns5"):
+                raise ns.NonScriptableError("QueryInterface 80004002")
+            return self._take(NS5)
         return self._take(NS3)
 
     def release(self, ptr):
@@ -50,10 +55,15 @@ class FakeCalls:
             self.states[ptr - 0x4000] = value
         if not hr and ptr == NS3 and index == ns.V_PUT_ENABLE_CREDSSP:
             self.credssp = value
+        if not hr and ptr == NS5 and index == ns.V_PUT_ALLOW_PROMPTING:
+            self.prompting = value
         return hr
 
     def get_bool(self, ptr, index):
         self.log.append(("read", ptr, index))
+        if ptr == NS5:
+            assert index == ns.V_GET_ALLOW_PROMPTING
+            return self._hr(("read", index)), getattr(self, "prompting", True)
         if ptr == NS3:
             assert index == ns.V_GET_ENABLE_CREDSSP
             value = self.credssp if not self.fail.get("ignore_credssp") else False
@@ -169,7 +179,7 @@ def test_every_setting_is_read_back():
     calls = FakeCalls(["C:", "X:"])
     ns.apply(CONTROL, drive="X", calls=calls)
     reads = [entry for entry in calls.log if entry[0] == "read"]
-    assert reads == [("read", NS3, ns.V_GET_ENABLE_CREDSSP), ("read", 0x4000, ns.V_GET_REDIRECTION_STATE),
+    assert reads == [("read", NS3, ns.V_GET_ENABLE_CREDSSP), ("read", NS5, ns.V_GET_ALLOW_PROMPTING), ("read", 0x4000, ns.V_GET_REDIRECTION_STATE),
                      ("read", 0x4001, ns.V_GET_REDIRECTION_STATE)]
 
 
@@ -205,3 +215,18 @@ def test_for_widget_uses_the_borrowed_control_pointer_and_does_not_release_it():
 def test_real_calls_unavailable_off_windows():
     with pytest.raises(ns.NonScriptableError):
         ns.ComCalls()
+
+
+def test_the_control_is_told_not_to_prompt_for_credentials_and_an_old_control_still_connects():
+    """12-22 真机：密码被拒时控件弹系统要密码的框（被连接窗口挡住）、不发事件。第 5 版非脚本接口的 AllowPromptingForCredentials
+    设为假并读回；旧控件没有这个接口、设不进去都照常连（两项主设置不受影响），指针照样全部 Release。"""
+    assert (ns.IID_NONSCRIPTABLE5, ns.V_PUT_ALLOW_PROMPTING, ns.V_GET_ALLOW_PROMPTING) == (
+        "{4F6996D5-D7B1-412C-B0FF-063718566907}", 63, 64)
+    calls = FakeCalls(["C:", "X:"])
+    ns.apply(CONTROL, drive="X", calls=calls)
+    assert ("query", CONTROL, ns.IID_NONSCRIPTABLE5) in calls.log
+    assert ("put", NS5, ns.V_PUT_ALLOW_PROMPTING, False) in calls.log and calls.prompting is False
+    assert ("read", NS5, ns.V_GET_ALLOW_PROMPTING) in calls.log and balanced(calls)
+    for fail in ({"no_ns5": True}, {("put", ns.V_PUT_ALLOW_PROMPTING): 0x80004005}):
+        old = FakeCalls(["C:", "X:"], fail=fail)
+        assert ns.apply(CONTROL, drive="X", calls=old) == ["C", "X"] and old.credssp is True and balanced(old)

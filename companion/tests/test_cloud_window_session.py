@@ -658,3 +658,29 @@ def test_module_imports_off_windows():
     assert "云端 Express" in window.WINDOW_TITLE
     if sys.platform != "win32":
         assert not window.available()
+
+
+def test_window_halts_a_connection_that_never_reports_and_tells_the_page(qt_app, monkeypatch):
+    """12-22 真机：控件等凭据时不发事件。每次起连接都开总超时；到点还在「正在连接」→ 按登录失败停住、通知上层；已登录的不动。"""
+    from companion.cloud_link import session as session_mod
+
+    changes = []
+    w, host, log = _fake_window(monkeypatch, changes=changes)
+    now = [0.0]
+    w.session._clock = lambda: now[0]
+    w.connect_now()
+    assert w._deadline.isActive()
+    w._connect_due()                                   # 没到点：不动
+    assert w.session.state is State.CONNECTING and changes == []
+    now[0] = session_mod.CONNECT_SECONDS + 1
+    w._connect_due()
+    snap = w.session.snapshot()
+    assert (snap.state, snap.halt, snap.last_reason) == (State.HALTED, Outcome.LOGIN_FAILED, "connect_timeout")
+    assert changes == [(State.HALTED, "")] and not w._deadline.isActive()
+    w.connect_now()
+    w.events.on_login_complete()
+    assert not w._deadline.isActive()                  # 登录完成：超时停表
+    now[0] += session_mod.CONNECT_SECONDS * 2
+    w._connect_due()
+    assert w.session.state is State.CONNECTED
+    w.close()

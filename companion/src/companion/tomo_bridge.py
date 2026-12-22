@@ -1052,8 +1052,8 @@ class TomoBridge(QObject):
         picked = str(self._pick_program(start) or "")
         if not picked:
             return {"ok": False, "cancelled": True}
-        if not picked.lower().endswith(".exe") or len(picked) > 260:
-            return {"ok": False, "code": "invalid"}
+        if not picked.lower().endswith(".exe") or len(picked) > 260 or _own_program(picked):
+            return {"ok": False, "code": "invalid"}   # CC 自己目录里的程序不是服务商登录程序（12-22 真机选成了账套索引工具）
         self._cloud_program = picked
         before = self._rdp_stamp()
         started = False
@@ -1397,6 +1397,20 @@ class TomoBridge(QObject):
     def shutdown(self) -> None:
         self._stop_cloud_host()
         self._probes.shutdown()
+
+
+def _own_program(path: str, home: str = "") -> bool:
+    """这个程序是不是在 CC 自己的安装目录里（含子目录）。``home`` 不给时取本进程程序所在文件夹（只在打包后的 CC 里取，源码运行回 False）。"""
+    import ntpath
+    import sys
+
+    if not home:
+        if not getattr(sys, "frozen", False):
+            return False
+        home = ntpath.dirname(sys.executable)
+    home = ntpath.normcase(ntpath.normpath(home)).rstrip("\\")
+    target = ntpath.normcase(ntpath.normpath(str(path or "")))
+    return bool(home) and target.startswith(home + "\\")
 
 
 def _launch_program(path: str) -> bool:

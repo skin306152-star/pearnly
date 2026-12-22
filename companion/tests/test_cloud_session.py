@@ -193,3 +193,30 @@ def test_windows_store_read_forget_roundtrip():
         assert credentials.forget(host)
     assert not credentials.exists(host)
     assert credentials.forget(host) is False
+
+
+def test_connecting_with_no_result_after_the_limit_halts_as_login_failed_and_never_retries():
+    """12-22 真机：密码被拒时控件弹系统要密码的框、不发任何事件，页面一直「正在连接」。到总超时按登录失败停住、关掉这次连接、
+    不排重连（不拿错密码反复试）；没到点、已登录、已停住都不动。"""
+    from companion.cloud_link import session as mod
+
+    now = [0.0]
+    log = []
+    s = mod.CloudSession(lambda: log.append("open"), lambda: log.append("close"), lambda: now[0])
+    assert s.connect_overdue() is False                 # 没在连
+    s.connect()
+    now[0] = mod.CONNECT_SECONDS - 1
+    assert s.connect_overdue() is False and s.state is mod.State.CONNECTING
+    now[0] = mod.CONNECT_SECONDS
+    assert s.connect_overdue() is True
+    snap = s.snapshot()
+    assert (snap.state, snap.halt, snap.last_reason, snap.retry_at) == (
+        mod.State.HALTED, mod.Outcome.LOGIN_FAILED, "connect_timeout", None)
+    assert log == ["open", "close"] and s.tick() is False and s.connect_overdue() is False
+    # 之后控件补报的断开不改结果；人再点「连接」照常起，登录完成后不再算超时
+    s.on_disconnected(3, 0)
+    assert s.snapshot().halt is mod.Outcome.LOGIN_FAILED
+    s.connect()
+    s.on_login_complete()
+    now[0] += mod.CONNECT_SECONDS * 3
+    assert s.connect_overdue() is False and s.state is mod.State.CONNECTED

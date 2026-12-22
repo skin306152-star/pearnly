@@ -395,3 +395,15 @@ def test_the_tray_asks_the_window_process_to_show_the_program_picker():
     assert "pick_program=host.pick_file" in (src / "gui_tray.py").read_text(encoding="utf-8")
     assert 'elif op == "pick_file":' in (src / "window_main.py").read_text(encoding="utf-8")
     assert 'request("pick_file"' in (src / "window_link.py").read_text(encoding="utf-8")
+
+
+def test_a_program_inside_the_cc_folder_is_not_a_login_program():
+    """12-22 真机：「登录程序」选成了 CC 自己目录里的账套索引工具。CC 安装目录（含子目录）里的程序不收；别处的、同前缀的别的文件夹照收。"""
+    from companion.tomo_bridge import _own_program
+
+    home = "C:\\Users\\a\\AppData\\Local\\Programs\\CC"
+    assert _own_program(home + "\\cdx_reindex_runner.exe", home)
+    assert _own_program("c:/users/a/appdata/local/programs/cc/tools/x.exe", home)
+    assert not _own_program("C:\\Users\\a\\AppData\\Local\\Programs\\CC-Other\\x.exe", home)
+    assert not _own_program("C:\\Tools\\TSplus-Client.exe", home)
+    assert not _own_program("C:\\Tools\\TSplus-Client.exe")   # 源码运行（没打包）：不拦
