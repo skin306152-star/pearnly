@@ -94,6 +94,38 @@ class Plan(unittest.TestCase):
                               lambda done, total, checking=None: reports.append((done, total, checking)))
         self.assertEqual(reports, [(5, 5, None), (5, 5, (0, 2)), (5, 5, (1, 2)), (5, 5, (2, 2))])
 
+    def test_rereading_pages_that_came_up_short_keeps_the_progress_moving(self):
+        """长文件重读时进度会动：张数少的页单独再读与定向重读连着数，只进不退，读完是 n / n。"""
+        suspects = [6]  # 补漏以后定向重读的页可能变多（5、6）或一页都不剩
+        for after in ([5, 6], [6], []):
+            reports, asked = [], []
+            counts = {page: 2 if page in (2, 4) else 3 for page in range(1, 8)}
+            whole = outcome(*(doc(page, f"N{page}-{n}") for page, count in counts.items() for n in range(count)))
+            first_pass = []
+
+            def pages(docs, rules):
+                first_pass.append(1)
+                return suspects if len(first_pass) == 1 else after
+
+            def read(first, last, hint="", strong=False):
+                asked.append((first, last))
+                return whole if len(asked) == 1 else outcome(doc(1, "X"))
+
+            with mock.patch.object(segments.consensus, "suspect_pages", pages), \
+                    mock.patch.object(segments.consensus, "norms", lambda docs: {}), \
+                    mock.patch.object(segments.consensus, "out_of_order", lambda docs: set()), \
+                    mock.patch.object(segments.consensus, "hint", lambda rules, old, page: "hint"), \
+                    mock.patch.object(segments.consensus, "deviations", lambda doc, rules: []), \
+                    mock.patch.object(segments.consensus, "accept", lambda old, new, rules: False):
+                segments.read_all(7, read, lambda done, total, checking=None: reports.append((done, total, checking)))
+            said = [checking for _done, _total, checking in reports if checking]
+            with self.subTest(after=after):
+                self.assertEqual(asked[1:3], [(2, 2), (4, 4)])
+                self.assertEqual(said[:3], [(0, 3), (1, 3), (2, 3)])  # 每单独再读完一页就动一次
+                self.assertEqual(said, sorted(said))
+                self.assertEqual(len(said), len(set(said)))
+                self.assertEqual(said[-1], (4, 4) if len(after) == 2 else (3, 3))
+
     def test_bjc_shape_eleven_invoices_one_spanning_pages_nine_and_ten(self):
         """BJC 税票 12 页 11 张：第 9、10 页是同一张单的 1/2、2/2，模型按规则只报一张、记在第 9 页。"""
         starts = {page: f"N{page}" for page in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12)}
@@ -280,7 +312,8 @@ class Attribution(unittest.TestCase):
         read_pages = {d["page"] for d in got["read"]["documents"]}
         self.assertEqual(sorted(read_pages | set(got["pages_unread"])), list(range(1, 71)))
         self.assertTrue(got["pages_unread"])
-        self.assertLessEqual(sum(last - first + 1 for first, last in reader.calls), segments.PAGE_BUDGET)
+        recounts = len(segments.short_pages(got["read"]["documents"]))  # 读完后张数偏少的页各单独再读一次，不占分段的页数预算
+        self.assertLessEqual(sum(last - first + 1 for first, last in reader.calls) - recounts, segments.PAGE_BUDGET)
 
     def test_old_oracle_still_reads_every_page(self):
         """新站点配旧版甲骨文（截断后升级、只回第一页、不带 ``pages_read``）：多票页规则接着读，慢、贵，但不丢页。"""
@@ -342,7 +375,7 @@ class Attribution(unittest.TestCase):
         续页上同单号的单并入，不重复。"""
         reader = Reader({1: "A", 3: "C"}, long={"B": (1, 2)})
         got = segments.read_all(3, reader)
-        self.assertEqual(reader.calls, [(1, 3), (2, 3)])
+        self.assertEqual(reader.calls, [(1, 3), (2, 3), (3, 3)])  # 第 3 页张数比第 1 页少：单独再读一次，还是一张
         self.assertEqual(sorted(d["invoice_number"] for d in got["read"]["documents"]), ["A", "B", "C"])
 
     def test_one_invoice_page_then_blank_pages(self):
@@ -384,7 +417,7 @@ class Attribution(unittest.TestCase):
             return outcome(*docs)
         calls = []
         got = segments.read_all(11, lambda first, last: (calls.append((first, last)), read(first, last))[1])
-        self.assertEqual(calls, [(1, 8), (9, 11), (10, 11)])  # 核查里那份实跑的调用形状
+        self.assertEqual(calls, [(1, 8), (9, 11), (10, 11), (1, 1)])  # 核查里那份实跑的调用形状，加第 1 页的张数复读
         long = got["read"]["documents"][0]
         self.assertEqual([line["description"] for line in long["lines"]], [f"L p{p}" for p in range(1, 11)])
         self.assertEqual(long["total"], "999.00")
@@ -426,6 +459,80 @@ def slip(page, n, buyer="0105546099991", number=None):
     d = doc(page, number or f"TX9A-2611-{page:03d}{n}", total=f"{page}{n}.00")
     d.update(buyer_tax=buyer, seller_tax="0105546015062", date=f"2026-11-{page:02d}")
     return d
+
+
+class Recount(unittest.TestCase):
+    """页内少票（2026-12-22，70 页油票 173 / 176）：一页三张只交了两张，页有着落、号段也看不出，读完后按张数单独再读，漏的补进来。"""
+
+    FILE = {1: 3, 2: 3, 3: 3, 4: 1, 5: 3, 6: 2}
+
+    def read(self, lost, alone=None):
+        """整段读漏掉 ``lost`` 里的票，单独读一页时按 ``alone``（没给就全读出来）。"""
+        calls = []
+
+        def answer(first, last, hint="", strong=False):
+            calls.append((first, last, strong))
+            docs = [slip(page, n) for page in range(first, last + 1) for n in range(1, self.FILE.get(page, 0) + 1)]
+            if first == last and alone is not None:
+                docs = alone(docs)
+            elif first != last:
+                docs = [d for d in docs if d["invoice_number"] not in lost]
+            return outcome(*[dict(d, page=d["page"] - first + 1) for d in docs], uncertain=["documents[7].total"])
+        return answer, calls
+
+    def numbers(self, got):
+        return [(d["page"], d["invoice_number"][-1]) for d in got["read"]["documents"]]
+
+    ALL = [(page, str(n)) for page, count in FILE.items() for n in range(1, count + 1)]
+
+    def test_a_slip_left_out_of_a_page_is_put_back_in_its_place(self):
+        for lost in ({"TX9A-2611-0022"}, {"TX9A-2611-0051", "TX9A-2611-0053"}):
+            read, calls = self.read(lost)
+            got = segments.read_all(6, read)
+            self.assertEqual(self.numbers(got), self.ALL, lost)
+            singles = [first for first, last, _strong in calls if first == last]
+            self.assertEqual(singles, sorted({4, 6} | {int(n[-2]) for n in lost}))  # 只有张数偏少的页再读，各一次
+            self.assertAlmostEqual(got["usd"], 0.01 * len(calls), places=6)
+
+    def test_paths_follow_the_documents_that_moved(self):
+        read, _calls = self.read({"TX9A-2611-0011"})
+        got = segments.read_all(6, read)
+        # 首读里 documents[7] 是第 3 页最后一张（前面漏了一张）；补进来后序号往后挪，仍指同一张
+        at = int(got["read"]["uncertain"][0].split("[")[1].split("]")[0])
+        self.assertEqual((at, self.numbers(got)[at]), (8, (3, "3")))
+
+    def test_the_same_count_twice_changes_nothing(self):
+        read, _calls = self.read(set())
+        got = segments.read_all(6, read)
+        self.assertEqual(self.numbers(got), self.ALL)
+
+    def test_doubtful_extras_are_not_taken(self):
+        bad = {"没有票号": lambda d: dict(d, invoice_number=None), "没有合计": lambda d: dict(d, total=None),
+               "别的页已有的票号": lambda d: dict(d, invoice_number="TX9A-2611-0011"),
+               "别的卖方": lambda d: dict(d, seller_tax="0105500000001")}
+        for why, change in bad.items():
+            read, _calls = self.read({"TX9A-2611-0023"}, lambda docs, c=change: [*docs[:2], c(docs[2])] if len(docs) == 3 else docs)
+            got = segments.read_all(6, read)
+            self.assertEqual([n for p, n in self.numbers(got) if p == 2], ["1", "2"], why)
+        read, _calls = self.read({"TX9A-2611-0023"}, lambda docs: [dict(d, invoice_number=f"Z{i}", total=f"9{i}.00")
+                                                                    for i, d in enumerate(docs)])
+        self.assertEqual([n for p, n in self.numbers(segments.read_all(6, read)) if p == 2], ["1", "2"])  # 原来的票对不回去
+
+    def test_one_invoice_a_page_never_triggers(self):
+        read, calls = self.read(set())
+        self.FILE = {page: 1 for page in range(1, 7)}
+        segments.read_all(6, read)
+        self.assertEqual(calls, [(1, 6, False)])
+
+    def test_a_targeted_reread_that_finds_one_more_is_not_thrown_away(self):
+        """买方空着的页定向重读、读出三张（原来两张）：改前张数不同整页丢掉，漏的那张永远补不进来。"""
+        docs = [slip(p, n) for p in range(1, 5) for n in (1, 2)] + [slip(5, 1, buyer=None), slip(5, 3, buyer=None)]
+        file = {"read": {"entry": "enter", "documents": docs, "uncertain": []}, "stages": [], "usd": 0.1, "seconds": 1.0, "why": []}
+        got = segments.reconcile(file, lambda first, last, hint="", strong=False: outcome(slip(5, 1), slip(5, 2), slip(5, 3)))
+        page5 = [d for d in got["read"]["documents"] if d["page"] == 5]
+        self.assertEqual([d["total"] for d in page5], ["51.00", "52.00", "53.00"])
+        self.assertTrue(all(d["buyer_tax"] for d in page5))
+        self.assertEqual(got["read"]["uncertain"], [])
 
 
 class Consensus(unittest.TestCase):
