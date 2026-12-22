@@ -185,8 +185,8 @@ def _party_blocked(doctype, row, job):
             needed = prepare.book_group_needed(push._company(row.company), body["date"], body.get(contracts.CONVERSATION_BOOK))
         else:
             needed = prepare.group_needed(push.document(doctype, row.name), push._company(row.company))
-    elif code in prepare.UNIT_CODES and doctype not in (push.STOCK, push.COUNT):
-        needed = prepare.unit_needed(push.document(doctype, row.name), push._company(row.company))
+    elif code in prepare.UNIT_CODES:
+        needed = prepare.units_asked(push.prepare_only(doctype, row.name))
     elif code in prepare.SERVICE_VAT_CODES:
         needed = prepare.service_vat_needed(push.document(doctype, row.name), push._company(row.company))
     else:

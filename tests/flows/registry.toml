@@ -2305,6 +2305,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.pending.unit-stopped"
+title = "ERP：电脑以「单位要人选」停下的采购单（直写 / 代录）、入库单，在单据上选一次单位，原单再交带上单位码（12-22）"
+module = "scripts/flows/erp_new_item_unit_stopped.py"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/prepare.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/stock_entry.py",
+]
+
+[[flow]]
 id = "erp.purchase.new-item-unit"
 title = "ERP 采购提交前：没写单位的新物料，物料题与单位题一次问完，载荷带选的单位码（12-22）"
 module = "scripts/flows/erp_purchase_new_item_unit.py"

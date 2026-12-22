@@ -113,12 +113,10 @@ SERVICE_VAT_CODES = frozenset({service_vat.CHOICE_CODE})
 UNIT_CODES = frozenset({"UNIT_CHOICE"})
 
 
-def unit_needed(doc, company_row):
-    """被电脑以单位为由拦下后让人选的那几项（``kind = unit``，一张单几件新物料一次列全）：按这张单此刻的内容用写账规则重判。
-    读不到账套资料、判不出（已选过、单位表读回了票面那个单位）回 []：点「重试」照新的准备再写。"""
-    found = prepare(doc, company_row, lambda *_args: None)
-    return [{key: value for key, value in item.items() if key != "when"} for item in found.get("needed") or ()
-            if item.get("kind") == choice_rules.UNIT and not item.get("when")]
+def units_asked(result) -> list:
+    """准备的结论（`push.prepare_only`，采购 / 销售 / 收银日汇总 / 出入库 / 调拨 / 盘点同一条路）里已定新建、只差单位的那几项（``kind = unit``，
+    一张单几件新物料一次列全）。没有（已选过、单位表读回了票面那个单位）回 []：点「重试」照新的准备再写。"""
+    return [item for item in (result or {}).get("needed") or () if item.get("kind") == choice_rules.UNIT and not item.get("when")]
 
 
 def service_vat_needed(doc, company_row):
