@@ -1604,6 +1604,67 @@ class Ledger(unittest.TestCase):
         self.assertEqual(result["status"], "pending")
         self.assertNotIn("queued_at", row)   # 没有换手计时：退回排队后照旧只等它自己的电脑
 
+    def _half(self, meta, *, outcome="waiting_lock", attempt=None, row=None, error="[OPERATOR_NETWORK_DOWN] network_down"):
+        """代录断网回执走一遍真 ``ack``：回 (给电脑的结果, 记录, 尝试, 锁)。"""
+        row = row or Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0,
+                            written_by_device=A, active_attempt="AT", reason="")
+        attempt = attempt or Record(status="leased", fence=1)
+        lock = Record(name="LOCK", holder="CWP-1", holder_fence=1)
+        self.values[("CWP-1", "target_json")] = json.dumps(self.target(lock_scheme=LOCK_SCHEME))
+        adapter = self.ledger.trusted_adapter_context("CONN", "companion:x", 0)
+        with mock.patch.object(self.ledger, "_receipt_scope"), \
+                mock.patch.object(self.ledger, "_locks", return_value=[lock]), \
+                mock.patch.object(self.ledger, "_record", return_value=row), \
+                mock.patch.object(self.ledger, "_attempt", return_value=attempt), \
+                mock.patch.object(self.ledger, "project", side_effect=lambda r: dict(r)), \
+                mock.patch.object(self.ledger, "_save_record") as saved:
+            result = self.ledger.ack("CWP-1", context=self.context, adapter=adapter, fence=1, attempt_token="t", success=False,
+                                     outcome=outcome, error=error, meta=meta)
+        self.saves = saved.call_count
+        return result, row, attempt, lock
+
+    def test_an_operator_document_cut_off_half_way_keeps_its_lock_and_goes_back_only_to_its_own_computer(self):
+        """12-22：代录录明细时服务器断了（``meta.operator.maybe_written``）：同租约过期——结果不明、写者锁不放，只重发给原电脑。"""
+        half = {"operator": {"batch": "b1", "maybe_written": True}}
+        for outcome, status in (("waiting_lock", "pending"), ("needs_review", "manual")):
+            with self.subTest(outcome=outcome):
+                result, row, attempt, lock = self._half(half, outcome=outcome)
+                self.assertEqual((row.status, row.result_unknown, row.reason), ("manual", 1, self.ledger.UNKNOWN_REASON))
+                self.assertEqual((attempt.status, lock.holder, self.saves), ("unknown", "CWP-1", 1))
+                self.assertTrue(result["kept_unknown"])
+                reply = queue_contracts.ack_response(result)      # 回给电脑的照这一轮本来的结论
+                self.assertEqual((reply["status"], reply["stage"]), (status, outcome))
+                with mock.patch.object(self.ledger, "_lost_attempts", return_value=1):
+                    self.assertTrue(self.ledger.redeliverable(row, A))
+                    self.assertFalse(self.ledger.redeliverable(row, B))
+                again, *_ = self._half(half, outcome=outcome, row=row, attempt=attempt)   # 回执重发：不再动
+                self.assertEqual((queue_contracts.ack_response(again)["status"], self.saves), (status, 0))
+
+    def test_a_half_document_waiting_for_the_book_rests_and_is_not_counted_as_lost(self):
+        """录到一半的再派回原电脑时账套被占着 / 够不到：锁照旧不放，歇够了才重发、不计次数（同别的等账套）。"""
+        half = {"operator": {"maybe_written": True}}
+        for error, waits in (("[ACCOUNT_BUSY_LOCKED] open", True), ("[ACCOUNT_WRITER_BUSY] busy", True),
+                             ("[ACCOUNT_SET_UNREACHABLE] later", True), ("[OPERATOR_NETWORK_DOWN] network_down", False)):
+            with self.subTest(error=error):
+                _result, row, attempt, lock = self._half(half, error=error)
+                self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("manual", 1, "unknown", "CWP-1"))
+                self.assertEqual(attempt.get("outcome"), "waiting_lock" if waits else None)
+                self.values.update({("AT", key): attempt.get(key) for key in ("status", "outcome", "completed_at")})
+                counted = []
+                self.ledger.frappe.db.count = lambda doctype, filters: counted.append(filters) or 0
+                self.assertEqual(self.ledger.redeliverable(row, A), not waits)
+                self.assertEqual(counted[0]["outcome"], ["is", "not set"])
+                if waits:
+                    self.values[("AT", "completed_at")] = attempt.completed_at - timedelta(seconds=31)
+                    self.assertTrue(self.ledger.redeliverable(row, A))
+
+    def test_a_document_not_started_or_from_an_older_cc_desktop_goes_back_to_the_queue_as_before(self):
+        for meta in ({"operator": {"batch": "b1"}}, {"operator": {"maybe_written": "yes"}}, None):
+            with self.subTest(meta=meta):
+                result, row, attempt, lock = self._half(meta)
+                self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("pending", 0, "finished", None))
+                self.assertEqual(result["status"], "pending")
+
     def test_an_mrerp_adapter_carries_no_computer(self):
         adapter = self.ledger.trusted_adapter_context("CONN", "server:mrerp", 0)
         self.assertEqual((adapter.device, adapter.device_owner, adapter.route), ("", "", ""))

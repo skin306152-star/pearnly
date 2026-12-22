@@ -372,6 +372,32 @@ class CompanionTransport(unittest.TestCase):
         self.assertEqual(self.ack(handle)['status'], 'success')
         self.assertEqual(frappe.db.count(self.native.WRITER_LOCK, {'holder': name}), 0)
 
+    def test_operator_document_cut_off_half_way_keeps_its_lock_and_is_sent_again_only_after_a_rest_when_the_book_is_busy(self):
+        """代录录到一半断了（``meta.operator.maybe_written``，12-22）：结果不明、写者锁不放，重发给原电脑；等账套的歇够再发、不计次数。"""
+        half = {'operator': {'maybe_written': True}}
+        name, handle = self.claimed()
+        waiting = {'ok': True, 'status': 'pending', 'stage': 'waiting_lock', 'retry': True}
+        cut = dict(result='failed', express_docnum=None, outcome='waiting_lock', error='[OPERATOR_NETWORK_DOWN] network_down', meta=half)
+        for _ in range(2):  # 回执重发：同样的答复
+            self.assertEqual(self.ack(handle, **cut), waiting)
+        row = frappe.get_doc(self.native.RECORD, name)
+        self.assertEqual((row.status, row.result_unknown, row.reason), ('manual', 1, self.native.UNKNOWN_REASON))
+        self.assertEqual(frappe.db.count(self.native.WRITER_LOCK, {'holder': name}), LOCKS)
+        self.assertEqual(self.native._lost_attempts(row), 1)
+        again = self.take()['jobs'][0]['log_id']
+        self.assertNotEqual(again, handle)
+        self.assertEqual(self.ack(again, **{**cut, 'error': '[ACCOUNT_WRITER_BUSY] busy'}), waiting)
+        self.assertEqual(self.take()['jobs'], [])
+        row = frappe.get_doc(self.native.RECORD, name)
+        self.assertEqual(self.native._lost_attempts(row), 1)
+        self.assertEqual(frappe.db.count(self.native.WRITER_LOCK, {'holder': name}), LOCKS)
+        frappe.db.set_value(self.native.ATTEMPT, row.active_attempt, 'completed_at',
+                            self.native.now_utc() - timedelta(seconds=31), update_modified=False)
+        last = self.take()['jobs'][0]['log_id']
+        self.assertEqual(self.ack(last, express_docnum='RR0000007')['status'], 'success')
+        self.assertEqual(frappe.db.get_value(self.native.RECORD, name, 'external_docnum'), 'RR0000007')
+        self.assertEqual(frappe.db.count(self.native.WRITER_LOCK, {'holder': name}), 0)
+
     def test_rotation_can_mark_old_lease_unknown_without_releasing_writer(self):
         name, handle = self.claimed()
         new = self.rotate(); self.machine = self.credentials.authenticate(new['token'])

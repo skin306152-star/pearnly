@@ -26,7 +26,7 @@ from frappe import _
 from pearnly_core.cc_desktop import books, contracts, devices, documents, products, writer_rule
 from pearnly_core.cc_desktop.wire import ack_rules, queue_contracts, report_rules, route_contracts
 from pearnly_core.express_operator import contracts as operator_contracts
-from pearnly_core.express_rules.push import new_item_negallow, wire_location
+from pearnly_core.express_rules.push import common, new_item_negallow, wire_location
 
 JOB = documents.JOB
 OPEN = ("queued", "leased")
@@ -359,6 +359,19 @@ def waiting_on(actor, book_keys) -> list:
 # ── 电脑领单 ───────────────────────────────────────────────────────────────────
 
 
+def _pin_lost(doc):
+    """领走的这件结果不明：回到排队、钉在领它的那台电脑上，计一次；到 3 次转人工（租约过期 :func:`_recover`，电脑回执说可能录到一半
+    :func:`acknowledge`，同一套）。"""
+    attempt = int(doc.attempt or 0) + 1
+    values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "attempt": attempt,
+              "route_device": doc.lease_device, "reason": LOST}
+    # 写着时要撤的（:func:`request_cancel`）不再派：结果不明转人工（可能已写进去，不能当撤了，也不再写一次）
+    values["status"] = "manual" if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested else "queued"
+    doc.update(values)
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
+
+
 def _recover(moment, device):
     """领走后过了租约还没回报的：回到排队、钉在原来那台电脑上（它本机记着写没写过），计一次；到 3 次转人工。
 
@@ -374,14 +387,7 @@ def _recover(moment, device):
             doc.lease_expires_at = moment + timedelta(seconds=ack_rules.LEASE_SECONDS)
             documents.persist(doc)
             continue
-        attempt = int(doc.attempt or 0) + 1
-        values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "attempt": attempt,
-                  "route_device": doc.lease_device, "reason": LOST}
-        # 写着时要撤的（:func:`request_cancel`）不再派：结果不明转人工（可能已写进去，不能当撤了，也不再写一次）
-        values["status"] = "manual" if attempt >= ack_rules.MAX_ATTEMPTS or doc.cancel_requested else "queued"
-        doc.update(values)
-        documents.persist(doc)
-        products.job_changed(view(doc.as_dict()))
+        _pin_lost(doc)
 
 
 def _redeliver(context, moment):
@@ -469,7 +475,7 @@ def _heads(keys, device, peer, moment=None, since=None):
                 since is not None and not row.route_device and _open(row.creation)):
             continue
         seen.add(row.book_key)
-        if (ack_rules.rests(row.reason) and moment is not None and row.lease_expires_at
+        if ((ack_rules.rests(row.reason) or row.reason == LOST) and moment is not None and row.lease_expires_at
                 and row.lease_expires_at > moment):
             continue  # 这本账套的排头在等账套（Express 开着 / 别的电脑在写 / 暂时够不到）、还没歇够：整本先不派（后面的单也等它），看别的账套
         heads.append(row)
@@ -716,6 +722,13 @@ def acknowledge(context, body) -> dict:
         raise frappe.AuthenticationError
     transition = ack_rules.acknowledgement(branch="legacy", attempt=int(doc.attempt or 0), success=success,
                                            outcome=request["outcome"], error=request["error"])
+    half = common.operator_maybe_written(success, request["meta"])
+    if half and (doc.status != "leased" or doc.cancel_requested or not ack_rules.rests(transition.reason)):
+        # 代录录到一半断了（12-22）：不放开给别的电脑。已经按结果不明收过的（回执重发、人点了停止）不再动
+        if doc.status == "leased":
+            doc.update({"stage": transition.stage, "meta_json": _meta_json(_stored_meta(request))})
+            _pin_lost(doc)
+        return _reply(doc, transition.stage, wire=transition.status)
     values = {"lease_device": None, "lease_expires_at": None, "writing_key": None, "stage": transition.stage,
               "meta_json": _meta_json(_stored_meta(request))}
     if transition.status == "success":
@@ -725,7 +738,9 @@ def acknowledge(context, body) -> dict:
                       written_at=_now(), route_device=None)
     elif transition.status == "pending":
         # 等账套 / 普通失败重试：没写进去（CC 桌面版失败整单回滚），谁的电脑能写都行；代录的仍归钉的那台（:func:`_kept`）
-        values.update(status="queued", attempt=transition.attempt, reason=transition.reason or "", route_device=_kept(doc))
+        # 代录录到一半的（``half``）在等账套：照样歇、不计次数，但仍是结果不明、钉在原电脑
+        values.update(status="queued", attempt=transition.attempt, reason=LOST if half else transition.reason or "",
+                      route_device=context.device if half else _kept(doc))
         if ack_rules.rests(transition.reason):
             # 这本账套此刻写不了（Express 开着 / 别的电脑在写 / 暂时够不到，`ack_rules.REST_CODES`）：歇一会儿再派（排队中的记录借
             # 租约到期栏记「这之前不派」，同一个时钟；`_heads` 据此跳过整本）。不歇的话 CC 桌面版处理过一件就立刻再领，约 1.5 秒一次
