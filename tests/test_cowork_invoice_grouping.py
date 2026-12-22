@@ -52,6 +52,12 @@ class MoneyContract(unittest.TestCase):
 
 
 class InvoiceGrouping(unittest.TestCase):
+    def test_a_receipt_page_that_says_paid_beats_the_terms_on_the_invoice_page(self):
+        """税票页写「เครดิต 30 วัน」、同号收据页写已付（12-22）：收据在场就是已付，不按先后取第一页的。"""
+        same = {"invoice_number": "IV-1", "seller_tax": "0735527000289", "total_amount": "107.00", "subtotal": "100.00", "vat": "7.00"}
+        merged = group_invoices([page(1, **same, payment_status="credit"), page(2, **same, payment_status="paid", payment_method="โอนเงิน")])
+        self.assertEqual([g["invoice_fields"]["payment_status"] for g in merged], ["paid"])
+
     def test_empty_and_fallback_add_missing_physical_indices_without_mutating_input(self):
         self.assertEqual(group_invoices([]), [])
         source = [{"fields": {"seller_name": "First", "notes": "a", "items": [item("One")]}},

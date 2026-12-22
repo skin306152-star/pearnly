@@ -77,9 +77,11 @@ _DATE_COLS_1 = {2, 8, 12}
 
 def _is_cash(history: Dict[str, Any]) -> bool:
     from pearnly_core.express_rules.push.payment import payment_is_paid
+    from pearnly_core.tax_documents.payment_terms import is_cash
 
     fields = history.get("fields") if isinstance(history.get("fields"), dict) else history
-    return payment_is_paid(fields) and str(fields.get("payment_method", "")).lower() in ("", "cash", "เงินสด")
+    return payment_is_paid(fields) and (not str(fields.get("payment_method") or "").strip()
+                                        or is_cash(fields.get("payment_method")))
 
 
 def _receipt_account(history: Dict[str, Any], mappings: Dict[str, Any]) -> str:
