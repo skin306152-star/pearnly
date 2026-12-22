@@ -15,9 +15,10 @@ def start(login):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-@rate_limit(limit=60, seconds=60)
-def callback(code=None, state=None, error=None, **_ignored):
-    entry.callback(code=code, state=state, error=error)
+# 一次登录最多回来三次（静默确认、结束旧登录后再确认、密码页通过），同一办公室出口的人共用这个额度
+@rate_limit(limit=180, seconds=60)
+def callback(code=None, state=None, error=None, iss=None, **_ignored):
+    entry.callback(code=code, state=state, error=error, iss=iss)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

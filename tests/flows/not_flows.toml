@@ -20,6 +20,14 @@ file = "apps/pearnly_core/pearnly_core/identity.py"
 reason = "身份绑定与登录回调：bind_identity 只给开户脚本和系统管理员在后台调（没有页面），callback 是身份服务登录跳回来的协议入口，要真身份服务与浏览器登录；离线由 pearnly_core.account.test_identity_callback 等候选检查守住"
 
 [[file]]
+file = "apps/pearnly_core/pearnly_core/account/line_login.py"
+reason = "LINE 链接进网页的登录与绑定同步：要真身份服务与 LINE 登录；回归实验室没有身份服务。由登录实验栈 scripts/entry-login-lab.sh（真 Keycloak、假 LINE、真浏览器的 D1–D4）与 pearnly_core.account.test_line_login 候选检查守住"
+
+[[file]]
+file = "apps/pearnly_control/pearnly_control/assistant_entry/api.py"
+reason = "智能体入口 fatcc.com 的登录接口：要真身份服务的两个账号池；回归实验室没有身份服务。由登录实验栈 scripts/entry-login-lab.sh（A1–A15、B1）与 tests/test_assistant_entry.py 守住，部署后由 e2e.erp.login / e2e.cowork.login / switch-site 实测"
+
+[[file]]
 file = "apps/pearnly_cowork/pearnly_cowork/stocktake/api.py"
 reason = "Cowork 盘点的只读原生 RPC（records / detail / entries；没人调的建盘点、记数、关闭、报告、导出 11-05 删了），产品页面不调它（页面走 stocktake/desk_api.py，由 cowork.stocktake.list / cowork.exports 覆盖）"
 

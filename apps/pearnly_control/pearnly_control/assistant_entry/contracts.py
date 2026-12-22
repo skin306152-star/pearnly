@@ -93,6 +93,14 @@ def authorize_url(issuer_url: str, *, redirect_uri: str, state: str, nonce: str,
     return f"{issuer(issuer_url)}/protocol/openid-connect/auth?{urlencode(params)}"
 
 
+def end_session_url(endpoint: str, *, back: str, state: str, id_token: str = "") -> str:
+    """结束账号池里的登录后回 `back`（登记在 pearnly-ai 客户端的退出跳转里），`state` 由登录服务原样带回。"""
+    params = {"client_id": CLIENT_ID, "post_logout_redirect_uri": back, "state": state}
+    if id_token:
+        params["id_token_hint"] = id_token
+    return f"{endpoint}?{urlencode(params)}"
+
+
 def site_entry_url(site_name: str, locale: str = "", picked: bool = False) -> str:
     """进入某个公司站点的智能体：交给站点自己的统一登录口，账号池里已有登录状态时不再要密码。
     `locale` 是入口页这次显示的语言，`picked` 表示是用户点选的（不是按浏览器 / 系统语言自动显示的）。

@@ -175,7 +175,7 @@ class SiteSwitchTests(unittest.TestCase):
         if last:
             self.cookies[self.entry.SITE_COOKIE] = last
         self.entry._take = lambda key: dict(saved)
-        self.entry._verify = lambda code, state: {"sub": "u1", "preferred_username": "somchai"}
+        self.entry._verify = lambda code, state: ({"sub": "u1", "preferred_username": "somchai"}, "id-token")
         self.entry._billing = lambda action, **kw: {"sites": [{"site": name} for name in sites]}
         self.entry._remember = lambda *a: None
         self.entry._store = lambda: types.SimpleNamespace(set_value=lambda *a, **kw: None)
@@ -193,15 +193,15 @@ class SiteSwitchTests(unittest.TestCase):
 
     def test_a_site_the_identity_cannot_enter_goes_back_to_the_entry_sign_in(self):
         # 旧代码在这里是 go(a.pearnly.com)：送回原站
-        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), ["a.pearnly.com"]), "https://fatcc.com/?fresh=1#")
-        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), []), "https://fatcc.com/?fresh=1#")
+        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), ["a.pearnly.com"]), "https://fatcc.com/?fresh=1")
+        self.assertEqual(self.run_callback(self.silent("b.pearnly.com"), []), "https://fatcc.com/?fresh=1")
 
     def test_without_a_site_nothing_changes(self):
         self.assertTrue(self.run_callback(self.silent(), ["a.pearnly.com"]).startswith("https://a.pearnly.com/"))
         self.assertTrue(self.run_callback(self.silent(), ["a.pearnly.com", "b.pearnly.com"], last="b.pearnly.com")
                         .startswith("https://b.pearnly.com/"))
         self.assertTrue(self.run_callback(self.silent(), ["a.pearnly.com", "b.pearnly.com"]).startswith("https://fatcc.com/?pick="))
-        self.assertEqual(self.run_callback(self.silent(), []), "https://fatcc.com/?none=1#")
+        self.assertEqual(self.run_callback(self.silent(), []), "https://fatcc.com/?none=1")
 
     def test_the_site_is_checked_before_it_is_kept(self):
         calls = []
@@ -216,6 +216,84 @@ class SiteSwitchTests(unittest.TestCase):
     def test_the_entry_page_passes_the_site_along(self):
         page = (CONTROL / "www/ai.py").read_text(encoding="utf-8")
         self.assertIn('entry.resume_url(args.get("site") or "")', page)
+
+
+class TypedAccountTests(unittest.TestCase):
+    """输谁就是谁（2026-12-20 两台测试机：输 A 登进 B，错密码也进）：填了账号的登录先静默确认，账号池里有人登着就
+    先结束那次登录，绝不拿旧身份进站。真 Keycloak、真浏览器的回归在 scripts/entry-login-lab.sh。"""
+
+    def setUp(self):
+        GoTests.setUp(self)
+        self.native.conf.update({"pearnly_assistant_entry": 1, "pearnly_assistant_entry_url": "https://fatcc.com"})
+        self.kept, self.calls = {}, []
+        store = types.SimpleNamespace(set_value=lambda key, value, **kw: self.kept.__setitem__(key, value))
+        self.entry._store = lambda: store
+        self.entry._take = lambda key: self.kept.pop(key, None) or {}
+        self.entry._authorize = lambda issuer, **kw: self.calls.append((issuer, kw)) or "https://auth/next"
+        self.entry._discovery = lambda issuer: {"end_session_endpoint": issuer + "/logout"}
+        self.entry._verify = lambda code, saved: ({"sub": "someone-else"}, "old-id-token")
+        self.entry._billing = lambda action, **kw: ({"issuers": [COWORK]} if action == "issuers"
+                                                    else self.fail("旧身份不能拿去查站点"))
+        self.entry._remember = lambda *a: self.fail("旧身份不能记成上次的账号池")
+
+    def back(self, ended=False, **answer):
+        self.kept["pearnly_ai_state:s"] = {"issuer": COWORK, "verifier": "v", "nonce": "n", "silent": True, "site": "",
+                                           "login": "somying", "ended": ended}
+        self.entry.callback(state="s", **answer)
+        return self.native.local.response["location"]
+
+    def test_the_typed_account_is_checked_silently_first(self):
+        self.assertEqual(self.entry.start("SomYing"), "https://auth/next")
+        self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying"})])
+
+    def test_nobody_signed_in_goes_on_to_the_password_page(self):
+        self.assertEqual(self.back(error="login_required"), "https://auth/next")
+        self.assertEqual(self.calls, [(COWORK, {"login_hint": "somying"})])
+
+    def test_somebody_signed_in_is_signed_out_before_the_typed_account_signs_in(self):
+        location = urlsplit(self.back(code="c"))
+        query = {k: v[0] for k, v in parse_qs(location.query).items()}
+        self.assertEqual(location.path, "/realms/pearnly-cowork/logout")
+        self.assertEqual((query["id_token_hint"], query["post_logout_redirect_uri"], query["client_id"]),
+                         ("old-id-token", "https://fatcc.com/", "pearnly-ai"))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.entry.after_sign_out(query["state"]), "https://auth/next")
+        self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying", "ended": True})])
+        self.assertEqual(self.entry.after_sign_out(query["state"]), "")      # 只用一次
+        self.assertEqual(self.entry.after_sign_out("forged"), "")
+
+    def test_a_sign_in_that_needs_an_action_is_ended_without_a_hint(self):
+        location = self.back(error="interaction_required")
+        self.assertIn("/realms/pearnly-cowork/logout?", location)
+        self.assertNotIn("id_token_hint", location)
+
+    def test_a_kept_sign_in_that_cannot_be_read_never_stops_on_an_error_page(self):
+        # 停在本站报错页，地址栏里就是刚输的密码
+        self.native.logger = lambda name: mock.Mock()
+        self.entry._verify = mock.Mock(side_effect=RuntimeError("token endpoint is down"))
+        location = self.back(code="c")
+        self.assertIn("/realms/pearnly-cowork/logout?", location)
+        self.assertNotIn("id_token_hint", location)
+
+    def test_a_forgotten_state_confirms_the_pool_that_just_signed_in_not_the_remembered_one(self):
+        self.native.conf["pearnly_assistant_entry_default_issuer"] = ISSUER
+        self.cookies[self.entry.ISSUER_COOKIE] = quote(COWORK)
+        self.entry.callback(code="c", state="gone", iss=ISSUER)
+        self.assertEqual(self.calls, [(ISSUER, {"silent": True})])
+        for answer in ({"code": "c"}, {"code": "c", "iss": "https://evil.test/realms/pearnly-business"},
+                       {"error": "access_denied", "iss": ISSUER}):
+            self.entry.callback(state="gone", **answer)
+            self.assertEqual(self.native.local.response["location"], "https://fatcc.com/?fresh=1", answer)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_sign_in_that_survives_the_sign_out_never_gets_in_and_never_loops(self):
+        self.assertEqual(self.back(ended=True, code="c"), "https://fatcc.com/?fresh=1")
+        self.assertEqual((self.calls, self.kept), ([], {}))
+
+    def test_the_callback_allowance_covers_three_returns_per_sign_in(self):
+        api = (CONTROL / "assistant_entry/api.py").read_text(encoding="utf-8")
+        limits = dict((name, int(limit)) for limit, name in re.findall(r"@rate_limit\(limit=(\d+), seconds=60\)\ndef (\w+)", api))
+        self.assertGreaterEqual(limits["callback"], 3 * limits["start"])
 
 
 class _Frappe(types.ModuleType):

@@ -17,6 +17,7 @@ LINE Login 频道算出的别名（一个频道一个入口，见 `line_login_co
 """
 
 import re
+import secrets
 from urllib.parse import parse_qsl, quote, urlencode
 
 import frappe
@@ -24,6 +25,7 @@ from frappe import _
 from frappe.utils import now
 
 from pearnly_core.account import line_login_contract as contract
+from pearnly_core.execution import state as pearnly_state
 
 BINDING = "Pearnly LINE Binding"
 SESSION = "Pearnly Session"
@@ -128,6 +130,46 @@ def enter(to=None):
     from pearnly_core import identity
 
     identity.begin_login_via(target, idp_hint=alias)
+
+
+# 从 LINE 点进来，但身份服务里还留着这台手机上以前用密码登的人：结束那次登录后再走 LINE（2026-12-22 登录串号同类）。
+ENDED_TTL = 120
+
+
+def _ended_key(token: str) -> str:
+    return f"pearnly_line_after_end:{token}"
+
+
+def took_over(claims: dict) -> bool:
+    """要的是 LINE 登录，身份服务却直接给了留着的密码登录。那个人在本站有生效的 LINE 绑定就照旧放行
+    （同一个人先用密码登过）；没有绑定或不是本站的人，这个 LINE 绑的就是别人。"""
+    if is_line_login(claims):
+        return False
+    user = frappe.db.get_value(IDENTITY, {"issuer": claims.get("iss"), "subject": claims.get("sub"), "status": "active"},
+                               "user")
+    return not active_line_of(user)
+
+
+def end_then_line(id_token: str, redirect_to) -> str:
+    """结束留着的登录，回到本站首页 `/?state=…`，由 `after_end` 接着走 LINE 登录。"""
+    token = secrets.token_urlsafe(24)
+    pearnly_state.store().set_value(_ended_key(token), {"redirect_to": redirect_to}, expires_in_sec=ENDED_TTL)
+    return end_session_url(id_token) + "&" + urlencode({"state": token})
+
+
+def after_end(token) -> str:
+    """旧登录结束后回到本站：返回接着走 LINE 登录的地址；记号不认得返回空串（照常登录）。"""
+    from pearnly_core import identity
+
+    alias = enabled_alias()
+    if not token or not alias:
+        return ""
+    # 不删、等它自己过期：LINE 内置浏览器会把同一个地址发两次，第二次也要接着走 LINE。它只决定去哪一页，不是登录凭据。
+    saved = pearnly_state.store().get_value(_ended_key(str(token)))
+    if not saved:
+        return ""
+    identity.begin_login_via(saved.get("redirect_to"), idp_hint=alias, ended=True)
+    return frappe.local.response.pop("location")
 
 
 # ── 登录核对（identity.callback 调用） ────────────────────────────────────────

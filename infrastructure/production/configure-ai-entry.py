@@ -53,6 +53,9 @@ def readback_failures(actual: dict, origins) -> list[str]:
         "redirectUris": sorted(actual.get("redirectUris") or []) == sorted(wanted["redirectUris"]),
         "pkce": attributes.get("pkce.code.challenge.method") == "S256",
         "login_theme": attributes.get("login_theme") == "pearnly-ai",
+        # 换账号时先结束旧登录再回入口（assistant_entry.entry._end_session）；缺了登录会停在退出出错页
+        "post.logout.redirect.uris": {o + "/" for o in origins} <= set(
+            str(attributes.get("post.logout.redirect.uris") or "").split("##")),
     }
     return [name for name, ok in checks.items() if not ok]
 

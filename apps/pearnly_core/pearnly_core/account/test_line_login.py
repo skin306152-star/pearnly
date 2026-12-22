@@ -60,6 +60,38 @@ class Base(unittest.TestCase):
         return [getattr(r, pluck) for r in found] if pluck else found
 
 
+class TestKeptPasswordLogin(Base):
+    """从 LINE 点进来，身份服务里却留着以前用密码登的人（2026-12-22 登录串号同类）。"""
+
+    def test_only_a_person_without_an_active_line_here_is_replaced(self):
+        people = {"with-line": "owner@example.test", "no-line": "clerk@example.test"}
+        self.users["clerk@example.test"] = 1
+        plain = self.native.db.get_value.side_effect
+        self.native.db.get_value.side_effect = lambda doctype, filters, field=None, **kw: (
+            people.get(filters["subject"]) if doctype == line_login.IDENTITY else plain(doctype, filters, field, **kw))
+        self.assertFalse(line_login.took_over({"iss": "i", "sub": "with-line"}))
+        self.assertTrue(line_login.took_over({"iss": "i", "sub": "no-line"}))
+        self.assertTrue(line_login.took_over({"iss": "i", "sub": "another-company"}))
+        self.assertFalse(line_login.took_over({"iss": "i", "sub": "x", line_login.contract.CLAIM_IDP: ALIAS}))
+
+    def test_after_the_sign_out_line_goes_on_to_the_same_page(self):
+        kept = {}
+        store = SimpleNamespace(set_value=lambda key, value, expires_in_sec: kept.__setitem__(key, value),
+                                get_value=kept.get)
+        identity = MagicMock()
+        identity.begin_login_via.side_effect = lambda *a, **kw: self.native.local.response.update(location="https://auth/line")
+        with patch.object(line_login.pearnly_state, "store", return_value=store), \
+                patch.object(line_login, "end_session_url", return_value="https://auth/logout?id_token_hint=t"), \
+                patch.dict(sys.modules, {"pearnly_core.identity": identity}), \
+                patch("pearnly_core.identity", identity, create=True):
+            url = line_login.end_then_line("t", "/desk/x")
+            token = url.rpartition("&state=")[2]
+            self.assertEqual(line_login.after_end("forged"), "")
+            self.assertEqual(line_login.after_end(token), "https://auth/line")
+            identity.begin_login_via.assert_called_once_with("/desk/x", idp_hint=ALIAS, ended=True)
+            self.assertEqual(line_login.after_end(token), "https://auth/line")      # LINE 浏览器发第二次
+
+
 class TestConfigAndEntry(Base):
     def test_alias_must_match_computed_value(self):
         self.assertEqual(line_login.enabled_alias(), ALIAS)
