@@ -346,6 +346,22 @@ class Attribution(unittest.TestCase):
         self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(per_page))
         self.assertEqual(got["pages_unread"], [])
 
+    def test_any_page_left_out_whole_is_read_alone_and_comes_back(self):
+        """整页拿空（12-22）：70 页里任何一页的票在整段读里全漏——只漏一次，或每次整段读都漏——都会接着读 / 单独读这一页补回来。"""
+        for page in SEVENTY:
+            for always in (False, True):
+                slips, dropped = Slips(SEVENTY), []
+
+                def read(first, last):
+                    got = slips(first, last)
+                    if first != last and first <= page <= last and (always or not dropped):
+                        dropped.append(1)
+                        got["read"]["documents"] = [d for d in got["read"]["documents"] if d["page"] != page - first + 1]
+                    return got
+                got = segments.read_all(70, read)
+                self.assertEqual([d["invoice_number"] for d in got["read"]["documents"]], every_slip(SEVENTY), (page, always))
+                self.assertEqual(got["pages_unread"], [])
+
     def test_a_cut_answer_that_skipped_a_page_before_the_cut(self):
         """截断的读法里也会整页漏读：第 1–8 页这次写到第 5 页被截断，第 3 页一张没写 → 只认第 1–2 页，从第 3 页接着读。"""
         per_page = {page: 3 for page in range(1, 9)}
