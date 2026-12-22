@@ -124,7 +124,7 @@ TABLE_SPECS = {
     # 主档(自动建档写的列;真表 36/39 列,合成只建建档器要碰的)
     "APMAS": (
         "SUPCOD C(10); SUPTYP C(2); PRENAM C(15); SUPNAM C(60); "
-        "ADDR01 C(50); ADDR02 C(50); ADDR03 C(30); VATRAT N(5,2); "
+        "ADDR01 C(50); ADDR02 C(50); ADDR03 C(20); ZIPCOD C(5); VATRAT N(5,2); "
         "FLGVAT C(1); ACCNUM C(15); TAXID C(15); ORGNUM N(5,0); USERID C(8); "
         "CREBY C(8); CREDAT D; CHGDAT D; STATUS C(1); "
         # 供应商余额与最后进货日：Express 录赊购 RR 时加余额、记 LASRCV（实录 RR0000015 / 16，11-07）
@@ -132,7 +132,7 @@ TABLE_SPECS = {
     ),
     "ARMAS": (
         "CUSCOD C(10); CUSTYP C(2); PRENAM C(15); CUSNAM C(60); "
-        "ADDR01 C(50); ADDR02 C(50); ADDR03 C(30); ACCNUM C(15); "
+        "ADDR01 C(50); ADDR02 C(50); ADDR03 C(30); ZIPCOD C(5); ACCNUM C(15); "
         "TABPR C(1); TAXID C(15); ORGNUM N(5,0); USERID C(8); CREBY C(8); "
         "CREDAT D; CHGDAT D; STATUS C(1); "
         # 客户余额:Express 录退货单 SR 退现金时也冲减它(实录 SR0000001 160.5 → 60.5)

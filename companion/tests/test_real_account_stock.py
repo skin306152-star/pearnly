@@ -466,15 +466,11 @@ def test_zero_stock_account_without_account_group_escalates(
 
 
 # 本批之前就存在的列宽漂移,逐条记在案(不是"忽略",是"另立条目"):
-#   APMAS.ADDR03 真表 C(20) 而 master_create._ADDR_WIDTHS 按 30 切 —— 会写溢出,另派单修;
-#   APTRN/ARTRN 的 DEPCOD/BILNUM 是单据头的列,不在本批(库存建档)范围内。
+#   APTRN/ARTRN 的 BILNUM 是单据头的列,不在本批(库存建档)范围内。
 # 闸对**新增**漂移照咬,只是不让既有欠账把本批堵死。
 _KNOWN_SPEC_DRIFT = {
-    ("APTRN", "DEPCOD"),
     ("APTRN", "BILNUM"),
-    ("ARTRN", "DEPCOD"),
     ("ARTRN", "BILNUM"),
-    ("APMAS", "ADDR03"),
 }
 
 
