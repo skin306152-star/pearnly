@@ -578,7 +578,7 @@ import assert from "node:assert/strict";
 import { docAnswers, itemQuestion, itemsOfNeeded, itemValue, kindName } from "@/components/tool-uis/ask-shared";
 import { docTitle, optionLabel } from "@/components/tool-uis/operator-words";
 import { unknownQuestion } from "@/components/tool-uis/operator-choose";
-import { laterRound, roundDocs, roundKey } from "@/components/tool-uis/operator-shared";
+import { handedIn, laterRound, roundDocs, roundKey } from "@/components/tool-uis/operator-shared";
 import { docsToStart } from "@/components/tool-uis/operator-start";
 import { op } from "@/i18n";
 
@@ -657,6 +657,12 @@ assert.equal(roundKey("pop_t1_round_100_130_s120"), "pop_t1_round_100");
 assert.notEqual(roundKey("pop_t1_round_140"), roundKey("pop_t1_round_100"));
 assert.equal(roundKey("toolu_1"), "toolu_1");
 assert.equal(laterRound([{ content: [choose("r3", "T2", ["C"]), choose("r1", "T2", ["D"])] }], "r3", "T2", ["C"]), false); // 单不重叠不算
+// 12-23 真机：交过单的代录对话处理月份不能再改（开始前那张卡有了结果）；没交单的、直写的照旧能改
+const startCard = { type: "tool-call", toolName: "operator_start", toolCallId: "st", args: { task: "T1" } };
+assert.equal(handedIn([]), false);
+assert.equal(handedIn([{ content: [startCard] }]), false);
+assert.equal(handedIn([{ content: [{ type: "tool-call", toolName: "ask_user", result: "x" }] }]), false);
+assert.equal(handedIn([{ content: [{ type: "text", text: "x" }] }, { content: [{ ...startCard, result: { text: "{}" } }] }]), true);
 // 12-19 真机：ERP 销售付款是 4 种收款方式 +「未付」，旧卡只列前 4 个、把未付（赊账）截掉；固定小列表全列，带搜索的大列表照旧截
 const pay = { kind: "payment", subject: "erp-intake-pay:sales|1", label: "CP", value: "", docs: ["D1"], options: ["cash", "transfer", "promptpay", "other", "credit"].map((code) => ({ code, name: code })) } as any;
 const payQ = itemQuestion(pay, "CO");
