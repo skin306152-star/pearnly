@@ -62,7 +62,7 @@ def cleanup(lab, manifest, params):
 
 
 DOCUMENT = "pearnly_cowork.push.application.api.choices"
-FIELD = "const field=()=>{const d=window.__choice; return d&&Object.values(d.fields_dict).find(f=>/^c\\d+$/.test(f.df.fieldname)&&f.df.search_rows);};"
+FIELD = "const field=()=>{const d=window.__choice; return d&&Object.values(d.fields_dict).find(f=>/^c\\d+$/.test(f.df.fieldname)&&f.df.fieldtype==='Autocomplete');};"
 
 
 def _open_and_submit(record):
