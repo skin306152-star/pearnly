@@ -42,9 +42,6 @@ def _plain(value: Decimal) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-DISC_WIDTH = 10  # STCRD.DISC C(10)
-
-
 @dataclass
 class Line:
     item_code: str
@@ -175,9 +172,13 @@ def vat_included(payload: Dict) -> bool:
 
 def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
     """Express 按账套的小数位记数量与单价（ISINFO 的 DSIMLQTY / DSIMLPRI；NLTTEST 1 / 3 位，69EXP\\TEST 3 / 2 位），行金额 = 数量 × 单价
-    四舍五入到分 − 行折扣。把每行换成录得进去、又正好是行金额的单价与折扣（整单折扣摊进各行后的单价常有 4 位小数，照打进去 Express 只留
-    几位，合计差几分）：票面单价录得进就留着，否则取离得最近的；还多出来的填「ส่วนลด」格（原生就有直接填金额的，如 15.84）。
-    回数量小数位多于账套、录不进去的行号（从 1 数）。"""
+    四舍五入到分 − 行折扣。把每行换成录得进去、又正好是行金额的单价与折扣：票面单价乘得出行金额就照录；乘不出的（整单折扣摊进各行、
+    行上有折扣、单价位数不够）按行金额反推单价，凑不出的几分填「ส่วนลด」格。折扣格只放这点凑整差额（不超过单价末位一个单位 × 数量），
+    真折扣体现在单价里（同服务端摊进各行的做法）。
+
+    依据（12-22 统计真账套副本 24 本，其中 8 本有人工录的明细，共 36 万行；早期程序写的已剔除）：没有一行改「จำนวนเงิน」，没有一行单价超过账套位数，补几分的都填折扣
+    （行折扣 RO2100511 0.01；单头折扣 IV002600535 0.06、RO2300258 0.01 等 8 张，都是同一家公司）。
+    回录不进去的行号（从 1 数）：数量小数位多于账套。"""
     step, unfit = Decimal(1).scaleb(-price_places), []
     for n, line in enumerate(draft.lines, start=1):
         qty, want = Decimal(line.qty), money(line.want) if line.want else line.amount
@@ -187,9 +188,12 @@ def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
         if qty <= 0 or want < 0:
             continue
         printed, near = Decimal(line.unit_price), (want / qty).quantize(step, ROUND_HALF_UP)
-        choices = [(p, money(qty * p) - want) for p in (printed, near, (want / qty).quantize(step, ROUND_CEILING))
-                   if p == p.quantize(step, ROUND_HALF_UP)]
-        price, over = next((p, over) for p, over in choices if over >= 0 and len(str(over)) <= DISC_WIDTH)
+        price = next((p for p in (printed, near) if p == p.quantize(step, ROUND_HALF_UP) and money(qty * p) == want),
+                     (want / qty).quantize(step, ROUND_CEILING))
+        over = money(qty * price) - want
+        if not 0 <= over <= max(money(qty * step), Decimal("0.01")):
+            unfit.append(n)  # 按行金额反推的单价到不了这里；守住「折扣格只放凑整差额」
+            continue
         line.unit_price, line.disc = _plain(price), str(over) if over else ""
     return unfit
 
