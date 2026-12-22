@@ -181,16 +181,54 @@ class FaceStopTests(unittest.TestCase):
                 self.assertEqual((face_stop.by_kind(express), face_stop.by_kind(mrerp)), (kind, kind))
         self.assertIsNone(face_stop.of('', self.flat(currency='USD'), today=TODAY))
 
-    def test_changing_the_document_type_by_hand_drops_the_kind_the_reader_gave(self):
-        """【编辑】不能是死路：识别把普通票误判成借项单，人改了单据类型，识别给的种类（``doc_kind``）就不再作数。"""
+    def saved(self, before, **picked):
         from pearnly_core.express_rules.contracts import history
-        before = [{'fields': _fields(doc_kind='debit_note')}, {'fields': _fields(doc_kind='debit_note')}]
-        edited = [{'fields': _fields(doc_kind='debit_note', document_type='receipt')}, before[1]]
-        self.assertEqual(check_document(before[0]['fields'], _hist(), today=TODAY), 'debit_note')
-        saved = history.prepare_pages(edited, previous=before)
-        self.assertIsNone(check_document(saved[0]['fields'], _hist(), today=TODAY))
-        self.assertEqual(saved[1]['fields']['doc_kind'], 'debit_note')  # 没改类型的页不动
-        self.assertEqual(history.prepare_pages(before)[0]['fields']['doc_kind'], 'debit_note')  # 识别入库不动
+        return history.prepare_pages([{'fields': {**before, **picked}}], previous=[{'fields': before}])[0]['fields']
+
+    def test_the_type_shown_is_the_one_the_reason_talks_about(self):
+        """卡上说「借项通知单」，编辑页就显示借项通知单（12-22）；判的和显示的是同一个函数。"""
+        from pearnly_core.express_rules.push import doc_sanity
+        for over, shown in (({'doc_kind': 'debit_note'}, 'debit_note'), ({'notes': 'ใบเพิ่มหนี้ อ้างอิง IV-1'}, 'debit_note'),
+                            ({'document_type': 'credit_note'}, 'credit_note'), ({'notes': 'ใบลดหนี้ อ้างอิง IV-1'}, 'credit_note'),
+                            ({}, 'tax_invoice'), ({'document_type': 'receipt'}, 'receipt')):
+            with self.subTest(over=over):
+                fields = _fields(**over)
+                self.assertEqual(doc_sanity.shown_type(fields), shown)
+                reason = check_document(fields, _hist(), today=TODAY)
+                self.assertEqual(reason, shown if shown in ('debit_note', 'credit_note') else None)
+
+    def test_a_person_picking_the_type_releases_a_misread_note_at_once(self):
+        """【编辑】不能是死路：识别成借项 / 贷项（按种类或按票面措辞），人改成税务发票保存一次即解除，不用绕路。"""
+        for over in ({'doc_kind': 'debit_note'}, {'notes': 'ใบเพิ่มหนี้'}, {'document_type': 'credit_note', 'doc_kind': 'credit_note'},
+                     {'notes': 'ใบลดหนี้'}):
+            with self.subTest(over=over):
+                before = _fields(**over)
+                self.assertIsNotNone(check_document(before, _hist(), today=TODAY))
+                after = self.saved(before, document_type='tax_invoice', document_type_manual='tax_invoice')
+                self.assertEqual(after['document_type'], 'tax_invoice')
+                self.assertIsNone(check_document(after, _hist(), today=TODAY))
+                self.assertIsNone(check_document(self.saved(after, total_amount='9.00'), _hist(), today=TODAY))  # 之后再改别的也不回头
+
+    def test_a_real_debit_note_stays_stopped_when_only_the_amount_is_edited(self):
+        """真借项单只改了别的字段：不是改类型，照旧停（不能当税务发票推出去）。"""
+        for over in ({'doc_kind': 'debit_note'}, {'notes': 'ใบเพิ่มหนี้'}):
+            after = self.saved(_fields(**over), total_amount='900.00', notes=over.get('notes', ''))
+            self.assertEqual(check_document(after, _hist(), today=TODAY), 'debit_note')
+
+    def test_a_person_can_also_say_it_is_a_debit_note(self):
+        after = self.saved(_fields(doc_kind='tax_invoice'), document_type='debit_note', document_type_manual='debit_note')
+        self.assertEqual((after['document_type'], check_document(after, _hist(), today=TODAY)), ('tax_invoice', 'debit_note'))
+        odd = self.saved(_fields(doc_kind='debit_note'), document_type_manual='whatever')
+        self.assertNotIn('document_type_manual', odd)
+        self.assertEqual(check_document(odd, _hist(), today=TODAY), 'debit_note')
+
+    def test_the_total_only_guard_follows_the_type_the_person_picked(self):
+        from pearnly_core.express_rules.push import ledger
+        fields = _fields(doc_kind='tax_invoice', invoice_number='IV-1', date='2025-12-01', total_amount='107.00')
+        flat = lambda f: {'fields': f, 'invoice_date': f['date']}
+        self.assertEqual(ledger.express_reason(flat(fields)), 'amounts_not_consistent')
+        self.assertEqual(ledger.express_reason(flat({**fields, 'document_type_manual': 'tax_invoice'})), 'amounts_not_consistent')
+        self.assertIsNone(ledger.express_reason(flat({**fields, 'document_type': 'receipt', 'document_type_manual': 'receipt'})))
 
 
 if __name__ == '__main__':

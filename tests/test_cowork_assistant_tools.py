@@ -935,6 +935,19 @@ class EditDocumentTests(unittest.TestCase):
         self.assertEqual(fields["items"], [{"name": "A"}])
         self.assertEqual((out["status"], out["version"]), ("saved", 5))
 
+    def test_the_type_told_is_the_one_judged_and_picking_another_is_kept_as_the_persons(self):
+        """12-22：判成借项的，CC 也说借项通知单；用户说是税务发票 → 记成人定的，改动记录写得出从哪改到哪。"""
+        self.doc["pages"][1]["fields"].update(document_type="tax_invoice", doc_kind="debit_note")
+        self.assertEqual(json.loads(tools.document_detail({"document": "H1"}))["document_type"], "debit_note")
+        noted = []
+        with mock.patch.object(tools.document_checks, "record", lambda name, before, after, keys, **kw: noted.append(
+                (before["document_type"], after["document_type"]))):
+            out = json.loads(tools.edit_document({"document": "H1", "version": 4, "basis": "the user said so",
+                                                  "changes": {"document_type": "tax_invoice"}}))
+        self.assertEqual((out["status"], out["document_type"]), ("saved", "tax_invoice"))
+        self.assertEqual(self.saved[0][1][1]["fields"]["document_type_manual"], "tax_invoice")
+        self.assertEqual(noted, [("debit_note", "tax_invoice")])
+
     def test_editing_items_keeps_each_lines_posting_kind(self):
         """11-06（按行选物料 C8）：复核页逐行选的服务 / 存货，CC 改明细时没给就沿用同名那一行的；给了照给的；乱填不保存。"""
         self.doc["pages"][1]["fields"]["items"] = [{"name": "Freight", "subtotal": "40", "posting_kind": "service"},
