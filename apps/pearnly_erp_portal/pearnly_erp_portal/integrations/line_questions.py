@@ -363,17 +363,17 @@ def _elsewhere(line_user_id) -> bool:
     return bool(state) and state != line_flow.STATE
 
 
-def _adopt(line_user_id, payload, done=()) -> bool:
+def _adopt(line_user_id, payload, done=()) -> set:
     """名单里有、会话里没有的（上一次会话过期 / 被收款换掉时留下的）接到排队最后；已处理掉的不接。``done``：这一步刚问完 / 取消的，
-    已从会话拿下、名单还没写回。回接了没有。"""
+    已从会话拿下、名单还没写回。回这次从名单读到的全部票名（:func:`_keep` 写回时只动读到过的）。"""
     from pearnly_core.line_ui import waiting
 
     held = {*_held(payload), *done}
-    names = [row["name"] for row in waiting.listed(line_flow.STATE, line_user_id) if row["name"] not in held]
-    names = [name for name in names if _ready(name) is not None]  # loop-query: 本人发了没出卡的几张，平常没有
+    listed = [row["name"] for row in waiting.listed(line_flow.STATE, line_user_id)]
+    names = [name for name in listed if name not in held and _ready(name) is not None]  # loop-query: 本人发了没出卡的几张，平常没有
     if names:
         payload[WAITING] = list(payload.get(WAITING) or ()) + names
-    return bool(names)
+    return set(listed)
 
 
 def reminder(line_user_id):
@@ -393,8 +393,7 @@ def more(line_user_id, reply_token):
 
     with line_session.serialized(line_user_id):
         payload = line_flow.choices(line_user_id)
-        if not _elsewhere(line_user_id):
-            _adopt(line_user_id, payload)
+        known = set() if _elsewhere(line_user_id) else _adopt(line_user_id, payload)
         reading = _still_reading(payload) if payload and not _busy(payload) and not (
             payload.get(WAITING) or payload.get(CARRY)) else None
         if reading is not None:
@@ -404,7 +403,7 @@ def more(line_user_id, reply_token):
         else:
             seen = set(payload.get(WAITING) or ())
             # 读与写都在这个人的串行块里（同 `begin`）；写回前再并上别人刚排进来的（:func:`_keep`）
-            messages = _keep(line_user_id, payload, seen, _drive(payload))  # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
+            messages = _keep(line_user_id, payload, seen, _drive(payload), known)  # overwrite-ok: 本人串行块内加锁读，_keep 写回前重读并上别人新排的票
     send(line_user_id, messages, reply_token)
 
 
@@ -441,12 +440,13 @@ def _drive(payload, messages=()) -> list:
 # ── 入口 ─────────────────────────────────────────────────────────────────────
 
 
-def _keep(line_user_id, payload, seen, messages=()) -> list:
+def _keep(line_user_id, payload, seen, messages=(), known=()) -> list:
     """写回会话前再读一次，并上别人刚排进来的票（``seen`` 外的，`begin` 交进来的）再写：一次发几张、几张同时识别完时，
     读会话与写回之间有人排进来，原来整份写回就把它盖掉了，那张一直不出（12-03 拼车 E9，第 2 张 LI-231194 停在待出卡）。
     此刻没在问的，并进来的接着开始（同 :func:`_drive`）。回补出的消息。"""
     messages = list(messages)
     fresh = line_flow.choices(line_user_id)
+    known = {*known, *_held(fresh)}  # 这一步经手过的：从名单读到的、原来就在会话里的
     mine = list(payload.get(WAITING) or [])
     extra = [name for name in fresh.get(WAITING) or [] if name not in seen and name not in mine]
     if extra:
@@ -456,7 +456,7 @@ def _keep(line_user_id, payload, seen, messages=()) -> list:
     line_flow.keep(line_user_id, payload)  # overwrite-ok: 调用方都在本人串行块内；刚重读并上了别人新排的票，其余键以本次为准
     from pearnly_core.line_ui import waiting
 
-    waiting.save(line_flow.STATE, line_user_id, [{"name": name} for name in _held(payload)])
+    waiting.save(line_flow.STATE, line_user_id, [{"name": name} for name in _held(payload)], known)
     return messages
 
 
@@ -479,7 +479,7 @@ def begin(line_user_id, names):
             # 照旧答案定下、不再问）
             payload.pop(line_items.BATCH_ITEMS, None)
         payload[WAITING] = waiting + [name for name in names if name not in waiting]
-        _adopt(line_user_id, payload)
+        known = _adopt(line_user_id, payload)
         seen = set(payload[WAITING])
         messages = _drive(payload)
         if not messages and _busy(payload):
@@ -488,13 +488,13 @@ def begin(line_user_id, names):
             again = _again(payload)
             buttons = (again[-1] if again else {}).get("quickReply")
             messages = [{**_text(_("Queued")), "quickReply": buttons}] if buttons else [_text(_("Queued")), *again]
-        return _keep(line_user_id, payload, seen, messages)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
+        return _keep(line_user_id, payload, seen, messages, known)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
 
 
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
     """`line_items` 问完一张（``doc``）：接着问写前判定，问完出卡；在物料 / 仓库那几步点了「取消」（``cancelled``）：这张作废。
     然后接排着的下一张。"""
-    _adopt(line_user_id, payload, [row.name for row in (doc, cancelled) if row is not None])
+    known = _adopt(line_user_id, payload, [row.name for row in (doc, cancelled) if row is not None])
     seen = set(payload.get(WAITING) or [])
     if doc is not None:
         messages = _precheck(payload, doc)
@@ -503,14 +503,14 @@ def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
             _forget_head(payload, cancelled.name)
         messages = _cancel(cancelled.name) if cancelled is not None else [_text(_("Cancelled"))]
     # overwrite-ok: 回给 LINE 的消息，不写回收单
-    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages)), reply_token)
+    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, messages), known), reply_token)
 
 
 def _after(line_user_id, payload, outcome, reply_token):
-    _adopt(line_user_id, payload, [row.get("ref") for key in ("finished", "cancelled") for row in outcome.get(key) or ()])
+    known = _adopt(line_user_id, payload, [row.get("ref") for key in ("finished", "cancelled") for row in outcome.get(key) or ()])
     seen = set(payload.get(WAITING) or [])
     # overwrite-ok: 回给 LINE 的消息，不写回收单
-    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, _settle(payload, outcome))), reply_token)
+    send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, _settle(payload, outcome)), known), reply_token)
 
 
 def answer(line_user_id, user, data, reply_token):

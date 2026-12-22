@@ -117,7 +117,7 @@ class LineAskTest(unittest.TestCase):
         redis = mock.Mock(make_key=lambda key: key, execute_command=command)
         patches = [
             mock.patch("pearnly_core.line_ui.outbox._store", return_value=redis),
-            mock.patch("pearnly_core.line_ui.outbox._account", return_value="a@x"),
+            mock.patch("pearnly_core.line_ui.waiting._bound", return_value="a@x"),
             mock.patch("pearnly_core.line_ui.outbox._acting", return_value="a@x"),
             mock.patch.object(ask, "_open", side_effect=lambda rows: [row for row in rows if row["name"] not in self.settled]),
             mock.patch.object(flow.line_session, "serialized", lambda user, **kwargs: contextlib.nullcontext()),
@@ -505,6 +505,19 @@ class LineAskTest(unittest.TestCase):
         ask.step("U1", batch["messages"][-1]["quickReply"]["items"][0]["action"]["data"], "tok")
         self.tap("Cash")
         self.assertEqual([m["card"] for m in self.cards_sent()], ["H1", "H2", "H3"])
+        self.assertEqual(self.kept, {})
+
+    def test_a_failed_read_of_the_waiting_list_does_not_wipe_it(self):
+        # 审查 12-22：那一次读不到名单时，写回不能把没读到的几张盖掉
+        self.backend.docs = {"H1": [PAY]}
+        self.arrive("H1")
+        self.store.clear()
+        self.backend.docs = {"H2": [PAY]}
+        with mock.patch("pearnly_core.line_ui.waiting._bound", side_effect=RuntimeError("db")):
+            self.arrive("H2")
+        self.assertEqual([row["name"] for row in json.loads(next(iter(self.kept.values())))], ["H2", "H1"])
+        self.tap("Cash")
+        self.assertEqual([m["card"] for m in self.cards_sent()], ["H2", "H1"])
         self.assertEqual(self.kept, {})
 
     def test_a_failing_precheck_or_an_unattributed_company_still_sends_the_card(self):

@@ -190,24 +190,27 @@ def _elsewhere(line_user_id) -> bool:
     return bool(state) and state != flow.STATE
 
 
-def _adopt(line_user_id, payload) -> bool:
-    """名单里有、会话里没有的（上一次会话过期 / 被别的流程换掉时留下的）接到排队最后。回接了没有。"""
+def _adopt(line_user_id, payload) -> tuple:
+    """名单里有、会话里没有的（上一次会话过期 / 被别的流程换掉时留下的）接到排队最后。回 ``(接了没有, 这次从名单读到的全部票名)``
+    （后者给 :func:`_keep`：写回时只动读到过的）。"""
     from pearnly_core.line_ui import waiting
 
     if _elsewhere(line_user_id):
-        return False
+        return False, set()
     held = {row["name"] for row in _held(payload)}
-    rows = _open([row for row in waiting.listed(flow.STATE, line_user_id) if row["name"] not in held])
+    listed = waiting.listed(flow.STATE, line_user_id)
+    rows = _open([row for row in listed if row["name"] not in held])
     _state(payload)["queue"].extend({**_entry(row), "answers": []} for row in rows)
-    return bool(rows)
+    return bool(rows), {row["name"] for row in listed}
 
 
-def _keep(line_user_id, payload) -> None:
+def _keep(line_user_id, payload, known=()) -> None:
     """会话存好，名单跟着写成此刻还没出卡的那几张。"""
     from pearnly_core.line_ui import waiting
 
+    known = {*known, *(row["name"] for row in _held(flow.choices(line_user_id)))}  # 经手过的：从名单读到的、原来就在会话里的
     flow.keep(line_user_id, payload)  # overwrite-ok: 调用方都在本人串行块里读的会话
-    waiting.save(flow.STATE, line_user_id, _held(payload))
+    waiting.save(flow.STATE, line_user_id, _held(payload), known)
 
 
 def _reminder(line_user_id):
@@ -468,13 +471,13 @@ def arrive(line_user_id, records, pending) -> list:
         state["to"] = line_user_id
         state["queue"].extend({"name": name, "card": card, "answers": [], **({"plain": True} if plain else {})}
                               for name in records)
-        _adopt(line_user_id, payload)
+        _adopted, known = _adopt(line_user_id, payload)
         seen = _names(state)
         # 正在问别的：新票排在后面，这次只重带当前这道题（按钮还在最后一条上）
         messages = [] if state.get("current") else _run(payload, [])
         _merged(line_user_id, payload, seen, messages)
         messages = _prompted(state, messages)
-        _keep(line_user_id, payload)
+        _keep(line_user_id, payload, known)
     return messages
 
 
@@ -497,7 +500,7 @@ def step(line_user_id, data, reply_token):
     with line_session.serialized(line_user_id):
         payload = flow.choices(line_user_id)
         existed = bool(payload)
-        adopted = _adopt(line_user_id, payload)
+        adopted, known = _adopt(line_user_id, payload)
         existed = existed or adopted
         state = _state(payload)
         state["to"] = line_user_id
@@ -525,7 +528,7 @@ def step(line_user_id, data, reply_token):
             _merged(line_user_id, payload, seen, messages)
         _prompted(state, messages)
         if existed:
-            _keep(line_user_id, payload)
+            _keep(line_user_id, payload, known)
     send(line_user_id, messages, reply_token)
 
 
