@@ -141,6 +141,22 @@ def claude_originals(files):
     return refs if all(ref and len(ref) == 2 for ref in refs) else None
 
 
+def _pages(content, mime):
+    """一份附件 → 交识别的几张图：多页 TIFF 一帧一张（页数、计费、转正都按张走，上限同 PDF）；其余原样一份。"""
+    from pearnly_core.originals import frames
+
+    from pearnly_erp_portal.recognition import inputs
+
+    try:
+        total = 1 if mime == "application/pdf" else frames.count(content)
+    except ValueError:
+        frappe.throw(_("Invalid file"))
+    if total > inputs.MAX_PAGES:
+        frappe.throw(_("This PDF has more than {0} pages").format(inputs.MAX_PAGES))
+    return [(content, mime)] if total == 1 else [(frames.single(content, number), "image/png")
+                                                 for number in range(1, total + 1)]
+
+
 def contents(chosen):
     """``[(File, 类型)]`` → 识别要的 ``[(字节, 类型)]`` 与各份字节的 sha256（原件在原件层的从那边取回；存本机的旧 iPhone 照片读之前
     转成 JPEG，``pearnly_core.desk.heic``）。"""
@@ -151,6 +167,6 @@ def contents(chosen):
         content = registered.content(file)
         if heic.is_heic(content):
             content, mime = heic.to_jpeg(content), "image/jpeg"
-        images.append((content, mime))
+        images += _pages(content, mime)
         hashes.append(hashlib.sha256(content).hexdigest())
     return images, hashes
