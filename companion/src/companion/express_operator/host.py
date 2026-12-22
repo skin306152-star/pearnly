@@ -737,7 +737,7 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     account_key = str(settings.account_dir).lower()
     engine = Engine(desk, recipe, book, presence=presence, evidence=evidence.save,
                     helper=ComputerUseHelper(transport, batch=state.id) if transport else None,
-                    menus=MenuMemory(probes, account_key, recipe.version))
+                    menus=MenuMemory(probes, account_key, recipe.version), confirm_book=lambda: session.confirm_company())
     if trail is not None:
         trail.engine = engine
         engine.trail = trail
