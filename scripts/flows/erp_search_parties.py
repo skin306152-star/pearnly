@@ -7,8 +7,8 @@ prepare 按正式函数建一位客户（简称、税号、分店号、联系人
 - 客户 / 供应商选择框（原生 Link 的 ``search_link`` 经 `link_search.search`，全部表单、记录页筛选、收银台客户框同一个）；
 - 供应商列表页、CC「列出供应商」、供应商引导卡共用的 ``api_list_suppliers``；
 - 采购 / 销售单的客户 / 供应商格（``selection.api_choices``）。
-搜法：名称一段、两个词、账本编码、税号一段、电话（带不带横线）、简称、分店号、联系人、邮箱、记录号；供应商另有分店名。
-反例：词序倒过来、别人的电话。LINE 选客户 / 供应商、收款选客户、待处理选账套对方由离线单测与 `erp.search.parties` 共用件清单覆盖。
+搜法：名称一段、两个词（顺着、倒着、跨两栏打，12-22）、账本编码、税号一段、电话（带不带横线）、简称、分店号、联系人、邮箱、记录号；供应商另有分店名。
+反例：多打一个没有的词、别人的电话。LINE 选客户 / 供应商、收款选客户、待处理选账套对方由离线单测与 `erp.search.parties` 共用件清单覆盖。
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ print(json.dumps({{"customer_id": customer, "supplier_id": supplier}}))
 
 def customer_terms(params) -> dict:
     tag, phone = params["tag"], params["customer_phone"]
-    return {"name_part": "rice trading", "two_words": f"flowparty{tag} trading", "ledger_code": "FC" + tag,
+    return {"name_part": "rice trading", "two_words": f"flowparty{tag} trading", "reversed": f"trading flowparty{tag}", "across": f"fc{tag} rice", "ledger_code": "FC" + tag,
             "tax_part": params["customer_tax"][2:10], "phone_as_stored": phone, "phone_digits": phone.replace("-", ""),
             "short_name": "fps" + tag, "branch_no": "0" + tag[:4], "contact": "khun flow" + tag,
             "email": f"buyer_{tag}@flow", "record": params["customer_id"]}
@@ -64,7 +64,7 @@ def customer_terms(params) -> dict:
 
 def supplier_terms(params) -> dict:
     tag, phone = params["tag"], params["supplier_phone"]
-    return {"name_part": "steel supply", "two_words": f"flowvendor{tag} supply", "ledger_code": "FS" + tag,
+    return {"name_part": "steel supply", "two_words": f"flowvendor{tag} supply", "reversed": f"supply flowvendor{tag}", "across": f"fs{tag} steel", "ledger_code": "FS" + tag,
             "tax_part": params["supplier_tax"][3:11], "phone_as_stored": phone, "phone_digits": phone.replace(" ", ""),
             "branch_no": "1" + tag[:4], "branch_name": "bangna" + tag, "record": params["supplier_id"]}
 
@@ -72,7 +72,7 @@ def supplier_terms(params) -> dict:
 def misses(params, kind) -> dict:
     tag = params["tag"]
     name = f"flowparty{tag}" if kind == "customer" else f"flowvendor{tag}"
-    return {"reversed": f"trading {name}" if kind == "customer" else f"supply {name}", "other_phone": "0899999999" + tag[:1]}
+    return {"missing_word": f"{name} nowhere", "other_phone": "0899999999" + tag[:1]}
 
 
 def steps(params, camera_code=None):
