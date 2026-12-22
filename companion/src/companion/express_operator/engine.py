@@ -1238,10 +1238,13 @@ class Engine:
                  + " ".join(f"{c['cell']}@{c['x'][0]}-{c['x'][1]}{'' if c['seen'] else ':blank'}" for c in cells[-8:]))
 
     def _is_name_cell(self, line, seen: str) -> bool:
-        """品码回车后停的这一格是不是品名格：格里带出的就是这个品码的主档品名，或者是一段放不进仓码栏的字。空的、像仓码的不是。"""
+        """品码回车后停的这一格是不是品名格：格里带出的就是这个品码的主档品名，或者是一段放不进仓码栏的字。像仓码的不是；空的
+        只有这本账套设了品名可改才是（主档品名空着的物料，12-22）。"""
         text = seen.strip()
-        if not text or _norm(text) in {_norm(code) for code in self._warehouses}:
+        if _norm(text) in {_norm(code) for code in self._warehouses}:
             return False
+        if self._name_editable or not text:
+            return bool(self._name_editable)
         name = _norm(self._names.get(line.item_code, ""))
         shown = _norm(text)
         return bool(name and shown == name) or len(text) > LOCCOD_MAX
@@ -1392,8 +1395,10 @@ class Engine:
 
     def _load_line_masters(self) -> None:
         """认品名格要的两样（只读）：这张单各品码的主档品名、这本账套的仓库表。读不到就空着，只按字的长短认。"""
-        self._names, self._warehouses = {}, {}
+        self._names, self._warehouses, self._name_editable = {}, {}, None
         try:
+            if hasattr(self.book, "name_editable"):
+                self._name_editable = self.book.name_editable(self.draft.side)
             if hasattr(self.book, "item_names"):
                 self._names = self.book.item_names({line.item_code for line in self.draft.lines})
             if hasattr(self.book, "warehouses"):

@@ -153,32 +153,18 @@ class DbfBook:
         return {str(r.get("STKCOD") or "").strip(): str(r.get("STKDES") or "").strip()
                 for r in self.rows_with("STMAS", "STKCOD", codes)}
 
+    def name_editable(self, side: str) -> Optional[bool]:
+        """这本账套录单时品名能不能改（ISINFO 的 ED_PSTKDES 采购 / ED_SSTKDES 销售 = Y）：能改的，品码回车后先停在品名格。读不到回 None。"""
+        from ..account_rules import _first
+
+        value = (_first(self.dir, "ISINFO") or {}).get("ED_PSTKDES" if side == "purchase" else "ED_SSTKDES")
+        return None if value is None else str(value).strip().upper() == "Y"
+
     def warehouses(self) -> Dict[str, str]:
         """这本账套的仓库表 ``{仓码: 名称}``（与直写核仓码同一份读法）。"""
         from ..stock_location import warehouses
 
         return warehouses(self.dir)
-
-    def ref_keys(self, table: str, party: str, ref: str) -> set:
-        """未删单头的（对方码, 对方单号）集合（对方单号不空的）：按栏块读两栏（登记用途 ``precheck``，每批一次、报数）。"""
-        import dbf
-
-        from .. import dbf_schema as S
-
-        path = self._path(table)
-        if path is None:
-            return set()
-        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-        t.open(dbf.READ_ONLY)
-        try:
-            if not {party, ref} <= {str(c).upper() for c in t.field_names}:
-                return set()
-            with S.purpose("precheck"):
-                return {(str(r[party] or "").strip(), str(r[ref] or "").strip())
-                        for r in S.field_rows(t, [party, ref], live_only=True) if str(r[ref] or "").strip()}
-        finally:
-            t.close()
-
 
 
 # ── 核对 ──────────────────────────────────────────────────────────────────

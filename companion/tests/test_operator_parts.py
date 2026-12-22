@@ -12,7 +12,6 @@ import pytest
 from _fake_express import FakeBook, FakeExpress, samples, tiny_png
 
 from companion.express_operator import book as B
-from companion.express_operator import precheck
 from companion.express_operator import recipe as R
 from companion.express_operator.draft import Draft, Line, from_payload
 from companion.express_operator.engine import Engine, NeedHuman, Stopped
@@ -59,28 +58,6 @@ def test_draft_from_the_direct_write_payload():
     # 供应商票号超过 REFNUM 的 15 字节：照直写的缩法（10-27 实机：Express 栏位只收前 15 字节，填完核对对不上）
     long = from_payload("T3", {**payload, "ref_no": "PDM-INV-0926-018-OP"})
     assert long.ref_no == "PDMINV0926018OP"
-
-
-# ── 预检 ──────────────────────────────────────────────────────────────────
-def test_precheck_lists_what_a_human_must_decide():
-    sim = FakeExpress(RECIPE.data)
-    book = FakeBook(sim)
-    book.masters["APMAS"].append({"SUPCOD": "P009", "VATRAT": 0, "_del": False})
-    sim.book["APTRN"].append({"_row": 0, "_del": False, "DOCNUM": "RR0000001", "SUPCOD": "P001", "REFNUM": "INV-7781",
-                              "NETAMT": 1.0})
-    drafts = samples() + [
-        Draft("NEWP", "RR", "2026-10-20", "P777", [Line("501780", "1", "1")], ref_no="A"),
-        Draft("NEWI", "RR", "2026-10-20", "P001", [Line("ZZZ", "1", "1")], ref_no="B"),
-        Draft("TAX", "RR", "2026-10-20", "P009", [Line("501780", "1", "1")], ref_no="C"),
-        Draft("LOCK", "RR", "2025-01-05", "P001", [Line("501780", "1", "1")], ref_no="D"),
-        Draft("RE", "RE", "2026-10-20", "5001", [Line("501780", "1", "1")]),
-    ]
-    issues = precheck.check(drafts, book, RECIPE,
-                            period=lambda day: "period_locked" if day < dt.date(2026, 1, 1) else None)
-    reasons = {k: [i["reason"] for i in v] for k, v in issues.items()}
-    assert reasons == {"S-RR-1": ["duplicate_ref"], "NEWP": ["party_missing"], "NEWI": ["item_missing"],
-                       "TAX": ["tax_setting_mismatch"], "LOCK": ["period_locked"], "RE": ["unsupported"]}
-    assert issues["RE"][0]["phase"] == 1
 
 
 # ── 锁屏 / 有人在用：只在真冲突时停，留证据 ───────────────────────────────────
@@ -830,9 +807,6 @@ def test_the_book_reads_tails_codes_and_refs_through_the_read_layer_with_the_sam
     want = [r for r in every if r["SUPCOD"] in {"P001", "P002", "P005"} and not r["_del"]]
     got = book.rows_with("APMAS", "SUPCOD", ["P001", "P002", "P005", ""])
     assert [(r["SUPCOD"], r["SUPNAM"]) for r in got] == [(r["SUPCOD"], r["SUPNAM"]) for r in want]
-    heads = whole("APTRN")
-    assert book.ref_keys("APTRN", "SUPCOD", "REFNUM") == {(r["SUPCOD"], r["REFNUM"]) for r in heads
-                                                          if not r["_del"] and r["REFNUM"]}
 
 
 def test_the_book_waits_for_a_locked_table_and_never_copies_it_whole(tmp_path, monkeypatch):
