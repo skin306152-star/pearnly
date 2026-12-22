@@ -206,7 +206,7 @@ def _costs(doc) -> dict:
 
 
 def _stock_move(doc) -> dict:
-    """调拨单 / 物料调整单：调拨先印从哪个仓到哪个仓，调整按增加 / 减少分段（用户 12-22「按照主要的事件展示」）；
+    """调拨单 / 物料调整单：抬头照领料单的样子（用户 12-22 定「丁」），调整单明细按增加 / 减少分段；
     单据是签字留档用的，不做报表式的汇总卡片（用户 12-22）。
     调整单数量带正负，各行可以不同仓（同界面）；成本见 `_costs`。"""
     from pearnly_erp_portal.inventory import documents, warehouses
