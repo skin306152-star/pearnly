@@ -711,6 +711,8 @@ pearnly_express_operator = {
     "regroup": "pearnly_cowork.assistant.operator_source.regroup",
     "submit": "pearnly_cowork.assistant.operator_source.submit",
     "target": "pearnly_cowork.assistant.operator_source.target",
+    # 这种账本此刻有没有电脑会代录（MR.ERP 要电脑报过这项能力）：没有的不出采购 / 销售入口、不收文件、不交单（12-22）
+    "unavailable": "pearnly_cowork.assistant.operator_source.unavailable",
     "status": "pearnly_cowork.assistant.operator_source.status",
     "resolve": "pearnly_cowork.assistant.operator_source.resolve",
     "pending": "pearnly_cowork.assistant.operator_source.pending_documents",

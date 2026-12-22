@@ -18,10 +18,9 @@
 # 账本线开没开：一组写 "open"、"closed:<为什么>"，或一串 "路径:常量名"（全为 True 才算开）。线关着的格只能标 wait 或 out。
 [line.mrerp]
 cowork_direct = "open"
-cowork_operator = ["apps/pearnly_core/pearnly_core/express_operator/contracts.py:MRERP_OPERATOR_ENABLED"]
+cowork_operator = "closed:12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开"
 erp_direct = ["apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/__init__.py:MRERP_LEDGER_ENABLED"]
-erp_operator = ["apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/__init__.py:MRERP_LEDGER_ENABLED",
-                "apps/pearnly_core/pearnly_core/express_operator/contracts.py:MRERP_OPERATOR_ENABLED"]
+erp_operator = "closed:12-22 起入口按电脑报上来的能力判（express_operator.products.unavailable）：正式版 CC 不报 MR.ERP 代录，代录 × MR.ERP 不出采购 / 销售、交了也拒并说明原因；电脑报上来入口自己就开；ERP 代录还没接 MR.ERP（operator.target 只回 Express）"
 
 [line.cloud]
 cowork_direct = "closed:11-24 真机首测端到端没通：云端那份 CC 没有成员（D3）、受限权限下找不到账套（D4）；入口 12-16 起已全开（用户定），第二阶段在分支"
@@ -31,6 +30,7 @@ erp_operator = "closed:11-24 真机首测端到端没通：云端那份 CC 没�
 
 # 引导相关、但不对应某一格的流程 / 真机记录 / 验收场景（写为什么）
 [unlinked.flows]
+"cowork.cc.guide.operator-mrerp" = "验的是代录 × MR.ERP 的入口按电脑能力出不出、拒绝时说的原因（12-22），不从题走到结果；那一格仍是 wait:mrerp"
 "cc.attach-delete" = "验的是对话页添加文件、删除对话；没选业务带文件时开出的引导卡只核对开出、不交模型、随对话删除，不走哪项业务从题到结果"
 "cowork.cc.attach-delete" = "同 cc.attach-delete（Cowork）：验添加文件与删除对话，引导卡只核对开出、不交模型、随对话删除"
 "cc.operator.upload-on-send" = "验的是代录会话选中就上传、发出后才识别（不识别不扣费、移除不识别、失败卡）；12-19 起兼核代录交票开引导卡时旧开始卡让位（同一时刻一张等答的卡），不走哪项业务从题到结果"
@@ -47,9 +47,9 @@ id = "purchase"
 name = "采购：赊购、现购；货品 / 费用 / 服务；无税卖家；带折扣"
 guide = "purchase"
 cowork_direct = ["done", "done", "wait:cloud"]
-cowork_operator = ["done", "half:p2", "wait:cloud"]
+cowork_operator = ["done", "wait:mrerp", "wait:cloud"]
 erp_direct = ["done", "done", "wait:cloud"]
-erp_operator = ["done", "half:p2", "wait:cloud"]
+erp_operator = ["done", "wait:mrerp", "wait:cloud"]
 
 [[row.link]]
 cell = "cowork_direct.express_local"
@@ -78,15 +78,6 @@ page_flows = ["erp.cc.guide.operator-purchase", "erp.cc.guide.operator-other-mon
 flows = ["erp.cc.operator.intake", "erp.cc.guide.documents-edit", "erp.cc.guide.reject"]  # reject 12-03：复核卡拒绝 = 收单记录 rejected、撤回回到复核
 
 [[row.link]]
-cell = "cowork_operator.mrerp"
-basis = "MR.ERP 代录开关 MRERP_OPERATOR_ENABLED 11-22 用户定打开；声明含 operator 与 MR.ERP 账本，同本地 Express 那格的开始前卡；没有 MR.ERP 代录引导的页面流程，CC 桌面版在 MR.ERP 网页里录要测试机，没测"
-
-[[row.link]]
-cell = "erp_operator.mrerp"
-basis = "MR.ERP 账本与代录两个开关 11-22 用户定打开；ERP 声明 purchase 含 operator 与 MR.ERP 账本。11-24 核实：代录对话里 MR.ERP 公司的 CC 收单走不通（ERP 代录写的是 Express），原来报错原因 express.disconnected，cc-guide-mrerp-direct 起如实报「不支持」，11-28 起原因句「MR.ERP 账套暂不支持代录」（operator_mrerp）；按闸门规则声明覆盖、线开着只能标 half，实际打字也办不了，留在要测试机1 的清单"
-
-
-[[row.link]]
 cell = "erp_direct.express_local"
 basis = "ERP 声明 purchase 11-23 放开直写（modes = chat + operator，同 Cowork；主会话 11-23）：题卡与代录同一张（同一份写账前置判定，test_cc_guide_documents 直写与代录同卡），确定时写入计划逐张重算判定、直写调 express.guide_documents.confirm 走网页同一个入账函数 submit_chat（付款没定 / 行没定的这一张留下）；离线单测 test_erp_guide_documents，页面流程真点卡从题到结果（本地 Express）；11-28 加交文件那段：先选业务再用输入框 + 上传只发文件，进该业务引导并交识别（erp.cc.guide.purchase-composer，修前没卡、没运行）"
 page_flows = ["erp.cc.guide.purchase", "erp.cc.guide.purchase-composer", "erp.cc.guide.guessed-composer"]  # guessed-composer 12-04 B2：不点业务交票开卡、不交模型
@@ -102,9 +93,9 @@ id = "sales"
 name = "销售：赊销、现销；同上各类票"
 guide = "sales"
 cowork_direct = ["done", "done", "wait:cloud"]
-cowork_operator = ["done", "half:p2", "wait:cloud"]
+cowork_operator = ["done", "wait:mrerp", "wait:cloud"]
 erp_direct = ["done", "done", "wait:cloud"]
-erp_operator = ["done", "half:p2", "wait:cloud"]
+erp_operator = ["done", "wait:mrerp", "wait:cloud"]
 
 [[row.link]]
 cell = "cowork_direct.express_local"
@@ -129,15 +120,6 @@ cell = "erp_operator.express_local"
 basis = "ERP 声明 sales 只开 operator（express/cc_guides.py）；代录对话里真页面从题卡点到复核、确定、结果卡交进代录，运行 done、一份写入计划、票进代录任务一次（11-23 实验栈电脑 / 手机两格；收单记录由 run.start(doc_ids) 交进来）；另有开始前卡作答提交成销售单的接口级流程"
 page_flows = ["erp.cc.guide.operator-sales"]
 flows = ["erp.cc.operator.intake.sales"]
-
-[[row.link]]
-cell = "cowork_operator.mrerp"
-basis = "MR.ERP 代录开关 MRERP_OPERATOR_ENABLED 11-22 用户定打开；声明含 operator 与 MR.ERP 账本，同本地 Express 那格的开始前卡；没有 MR.ERP 代录引导的页面流程，CC 桌面版在 MR.ERP 网页里录要测试机，没测"
-
-[[row.link]]
-cell = "erp_operator.mrerp"
-basis = "MR.ERP 账本与代录两个开关 11-22 用户定打开；ERP 声明 sales 含 operator 与 MR.ERP 账本。11-24 核实：代录对话里 MR.ERP 公司的 CC 收单走不通（ERP 代录写的是 Express），原来报错原因 express.disconnected，cc-guide-mrerp-direct 起如实报「不支持」，11-28 起原因句「MR.ERP 账套暂不支持代录」（operator_mrerp）；按闸门规则声明覆盖、线开着只能标 half，实际打字也办不了，留在要测试机1 的清单"
-
 
 [[row.link]]
 cell = "erp_direct.express_local"
@@ -290,7 +272,7 @@ id = "resolve"
 name = "结果不明核对、待处理"
 guide = "pending"
 cowork_direct = ["done", "half:p2", "wait:cloud"]
-cowork_operator = ["done", "half:p2", "wait:cloud"]
+cowork_operator = ["done", "wait:mrerp", "wait:cloud"]
 erp_direct = ["done", "half:p2", "wait:cloud"]
 erp_operator = ["todo:p2", "wait:mrerp", "wait:cloud"]
 
@@ -303,10 +285,6 @@ page_flows = ["cowork.cc.guide.pending"]
 cell = "cowork_operator.express_local"
 basis = "pending 声明 11-24 加 operator：代录对话里待处理清单只列对话月份（按发票日期）的单，同代录交单的清单；真页面同一条删除走到结果卡（11-24 本机实验栈电脑 / 手机两格）"
 page_flows = ["cowork.cc.guide.pending-operator"]
-
-[[row.link]]
-cell = "cowork_operator.mrerp"
-basis = "同代录 · 本地那格的声明（面向 MR.ERP）；没有 MR.ERP 公司上的流程"
 
 [[row.link]]
 cell = "cowork_direct.mrerp"

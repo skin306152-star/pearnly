@@ -71,6 +71,9 @@ _module("pearnly_core.assistant.ledger", SET="set", view=lambda session: LEDGER[
         choose=lambda session, ledger_id, by="page": {"status": "set"})
 _plan = _module("pearnly_core.assistant.write_plan", STARTED="started", _iso=lambda moment: moment.isoformat() + "Z")
 _module("pearnly_core.express_operator", __path__=[str(ROOT / "apps/pearnly_core/pearnly_core/express_operator")])
+UNAVAILABLE = {}   # {公司: 原因码}：代录此刻承接不了的账本（`express_operator.products.unavailable`）
+_module("pearnly_core.express_operator.products", unavailable=lambda company, user: UNAVAILABLE.get(company, ""))
+sys.modules["pearnly_core.express_operator"].products = sys.modules["pearnly_core.express_operator.products"]
 _module("pearnly_core.express_operator.api",
         hand_in=lambda company, task, doc_ids, again=None: HANDED.append((company, task, list(doc_ids))) or {"handed": len(doc_ids)})
 
@@ -416,6 +419,29 @@ class Walk(Base):
         self.assertEqual(self.recorded[-1], {"answers": [{"key": pay["key"], "value": "credit"}], "guided": True})
         self.assertEqual(found["stage"], documents.REVIEW)
         self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])
+
+    def test_a_ledger_no_computer_can_enter_opens_no_operator_card_and_takes_no_files(self):
+        # 12-22：账本是 MR.ERP 的公司，代录入口全开着，单子排了队没有一台电脑会来领。没有承接的：开不了卡，早先开着的卡不收文件
+        # （不交识别、不扣费），都说同一句原因；直写不受影响
+        saved = frappe._
+        frappe._ = lambda text: {"guide.reason.operator_mrerp": "MR.ERP 账套暂不支持代录"}.get(text, text)
+        self.addCleanup(lambda: (setattr(frappe, "_", saved), UNAVAILABLE.clear()))
+        self.now["mode"] = "operator"
+        sessions = sys.modules["pearnly_core.assistant.sessions"]
+        self.addCleanup(setattr, sessions, "owned", sessions.owned)
+        sessions.owned = lambda session_id: {"session_id": session_id, "operator_task": "TK1"}
+        name = run.start("S1", "purchase")["run"]
+        UNAVAILABLE["CO1"] = "operator_mrerp"
+        given = run.answer(name, {"documents": ["f1"]})
+        self.assertEqual(given["outcome"], run.REFUSED)
+        self.assertEqual(given["refused"], {"documents": {"code": "operator_mrerp", "text": "MR.ERP 账套暂不支持代录"}})
+        self.assertFalse(json.loads(self.docs[name].documents or "{}").get("batches"))
+        with self.assertRaises(Exception) as caught:
+            run.start("S1", "purchase")
+        self.assertEqual(str(caught.exception), "MR.ERP 账套暂不支持代录")
+        self.assertFalse(run._can_open("purchase", "S1"))
+        self.now["mode"] = "chat"
+        self.assertEqual(run.start("S1", "purchase")["status"], "asking")
 
     def test_direct_write_and_operator_ask_the_same_card_from_the_same_precheck(self):
         # 写账判定与推送同一判据（ERP 直写放开，主会话 11-23）：题卡不分模式，直写与代录同一张卡（题键、档、选项、推荐一样）
@@ -979,7 +1005,7 @@ class OperatorStart(Base):
                                "next_offset": None},
                            precheck=lambda company, ids: {"documents": [{"doc_id": d, **self.pre.get(d, {"state": "ready"})} for d in ids]},
                            elsewhere=lambda company, period: list(self.months),
-                           computer_words=lambda company, user: "")
+                           computer_words=lambda company, user: "", unavailable=lambda company, user: UNAVAILABLE.get(company, ""))
         api = sys.modules["pearnly_core.express_operator.api"]
         api.SOURCES_MAX, api.BATCH_MAX = 1000, 200
         api.precheck = lambda company, ids, task="": {"targets": [{"account_set_title": "T.8", "count": len(ids)}]}

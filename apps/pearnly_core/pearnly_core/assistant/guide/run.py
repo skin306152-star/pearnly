@@ -620,6 +620,15 @@ def _checked(name: str):
 
 
 # ── 走法 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def _refuse_unavailable(guide: Mapping[str, Any], now: Mapping[str, Any]) -> None:
+    """代录对话里这家公司的账本此刻没有电脑承接：拒绝，说原因（`registry.operator_refusal`，12-22）。"""
+    from pearnly_core.assistant.guide import reasons
+
+    code = registry.operator_refusal(guide, now["mode"], now["company"])
+    if code:
+        frappe.throw(reasons.text(code) or _("Invalid request"))
+
+
 def start(session_id: str, business: str, doc_ids=None, at: str = "asking", operator=None, hint: str = "",
           guessed: bool = False) -> Dict[str, Any]:
     """点菜单上的业务开一次引导。``doc_ids``（只对按单据的业务，公开入口）：别的引导 / 代录开始前把已有单据交进来，不交文件、不等识别，
@@ -633,6 +642,7 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
             or not registry.fits_ledger(guide, registry.ledger_of(session_id)) \
             or not registry.fits_company(guide, now["company"]):
         frappe.throw(_("Invalid request"))  # 账本种类不在声明 ledgers 里 / 要公司的没挂公司：菜单上本来就没有，不信页面（11-19、12-20）
+    _refuse_unavailable(guide, now)
     if _documents(guide) and not all(guide.get(key) for key in DOCUMENT_HOOKS):
         frappe.throw(_("Invalid request"))  # 声明还没点名 documents 源要的产品函数（这一格还不能在页面上办）
     if doc_ids is not None and not _documents(guide):
@@ -1123,7 +1133,8 @@ def _can_open(business: str, session_id: str) -> bool:
     mode = now["mode"]
     return bool(guide and _documents(guide) and all(guide.get(key) for key in DOCUMENT_HOOKS)
                 and mode in guide["modes"] and business in registry.offered().get(mode, [])
-                and registry.fits_ledger(guide, registry.ledger_of(session_id)) and registry.fits_company(guide, now["company"]))
+                and registry.fits_ledger(guide, registry.ledger_of(session_id)) and registry.fits_company(guide, now["company"])
+                and not registry.operator_refusal(guide, mode, now["company"]))
 
 
 def _rerouted(guide: Mapping[str, Any], doc) -> bool:

@@ -768,6 +768,11 @@ def check(company, doc_ids, hint=None, assume=None) -> dict:
                                "drives": True, "options": [{"code": code} for code in ("purchase", "expense", "sales")]},
                               *(found.get("items") or [])]
         documents.append(found)
+    refused = operator_source.unavailable(company, frappe.session.user) if _operator_session() else ""
+    if refused:
+        # 代录对话、这家公司的账本此刻没有电脑会录（12-22）：每张都写不了，原因同 ERP 一句；要人选的项不问（答了也录不了）
+        documents = [{"doc_id": doc["doc_id"], "ref": doc.get("ref") or "", "party": doc.get("party") or "",
+                      "direction": doc.get("direction") or "", "state": card.NOT_WRITABLE, "reason": refused} for doc in documents]
     title = frappe.db.get_value("Cowork Company", company, "title") if company else ""
     return {"company_title": title or "", "documents": documents}
 

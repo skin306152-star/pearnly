@@ -26,6 +26,9 @@
                                  # ``batch["target"]`` 是这家公司的执行目标（见 ``target``），产品出载荷时交给 ``for_operator(target=…)``
         "target": "<点路径>",    # 可选：(company) -> "express" / "mrerp"：这家公司代录录到哪种账本（ADR-026）；没声明 = Express。
                                  # 产品要先有那个目标的准备与派单才声明（MR.ERP：Cowork 第 3 步、ERP 第 6 步）
+        "unavailable": "<点路径>",  # 可选：(company, user) -> 原因码：这家公司的账本此刻**代录承接不了**（例如账本是 MR.ERP、``user`` 的
+                                 # 电脑没有一台报过这项能力）；能承接回空串。按实际能力判，不写死：能力一报上来入口自己就开。
+                                 # 代录的采购 / 销售入口、收文件识别、交单与等电脑时说的原因都经它（:func:`unavailable`）
         "resolve": "<点路径>",   # 可选：(company, doc_id, entered, docnum) -> {"ok"}：上次推送结果不明的单，人在 Express 里核对后
                                  # 标「已入账（单号）/ 没有入账」（同产品复核页的核对那条路）；没声明的产品回 unsupported
         "status": "<点路径>",    # (company, doc_ids) -> [{"doc_id", "state": saved / queued / not_done / cancelled / unknown,
@@ -105,6 +108,36 @@ def precheck(company, doc_ids) -> dict:
     return frappe.get_attr(path)(company, list(doc_ids))
 
 
+def unavailable(company, user) -> str:
+    """这家公司的账本此刻代录承接不了的原因码（``unavailable`` 钩子）；能承接、没声明回空串。判不出（出错）当能承接、只记日志：
+    后面交单那一步产品照旧自己核，不因这里读库出错把好好的入口关掉。"""
+    path = _path("unavailable")
+    if not path or not company or not user:
+        return ""
+    try:
+        return str(frappe.get_attr(path)(company, user) or "")
+    except Exception:
+        frappe.log_error(title="Express operator availability check failed")
+        return ""
+
+
+def _refused(company) -> str:
+    """当前用户对这家公司的 :func:`unavailable`；产品没声明这一项的不问。"""
+    return unavailable(company, frappe.session.user) if _path("unavailable") else ""
+
+
+def unavailable_text(company, user) -> str:
+    """:func:`unavailable` 的原因 → 按当前语言给人看的一句；能承接回空串。"""
+    code = unavailable(company, user)
+    return _reason(code) if code else ""
+
+
+def _reason(code) -> str:
+    from pearnly_core.assistant.guide import reasons
+
+    return reasons.text(code)
+
+
 def can_intake() -> bool:
     """产品收不收任务里的上传（声明了 ``intake``）。"""
     return bool(_path("intake"))
@@ -114,6 +147,9 @@ def intake(company, filename: str, content: bytes, request_key: str) -> dict:
     path = _path("intake")
     if not path:
         return {"accepted": False, "code": "unsupported"}
+    refused = _refused(company)
+    if refused:
+        return {"accepted": False, "code": refused}  # 录不进去的不交识别、不扣费
     return frappe.get_attr(path)(company, filename, content, request_key)
 
 
@@ -151,12 +187,18 @@ def submit(company, doc_ids, batch: dict, computer: str, answers=None) -> list:
     path = _path("submit")
     if not path:
         return []
+    refused = _refused(company)
+    if refused:
+        # 没有承接的不交：交了只会一直「等待电脑」，到期作废（12-22）。逐张带原因，票留在待录清单里
+        return [{"doc_id": doc_id, "status": "failed", "reason": refused} for doc_id in doc_ids]
     batch = {**batch, "target": target_of(company)}
     return list(frappe.get_attr(path)(company, list(doc_ids), batch, computer, answers or {}))
 
 
 def reason_text(reason) -> str:
     """产品给这条原因的一句话（``reason_text``）；没声明、给不出、出错回空串（调用方照原样）。"""
+    if str(reason or "") == contracts.OPERATOR_MRERP:
+        return _reason(str(reason))  # 共用层自己的原因：各产品同一句
     path = _path("reason_text")
     if not path or not reason:
         return ""
@@ -171,8 +213,8 @@ def waiting_on(company, user) -> str:
     """任务排着等电脑时在等的那位用户自己的电脑（名称，``waiting_on`` 钩子）；没声明、没有、出错回空串（页面照旧「排队」）。
     同事的电脑不算——活只归任务主人的电脑（谁的活谁的电脑做，A 线 11-12）。"""
     path = _path("waiting_on")
-    if not path or not company or not user:
-        return ""
+    if not path or not company or not user or unavailable(company, user):
+        return ""  # 没有电脑会录这种账本：不是在等哪台开机，原因由 :func:`computer_words` 说
     try:
         return str(frappe.get_attr(path)(company, user) or "")[:120]
     except Exception:
@@ -194,7 +236,11 @@ def computer_state(company, user) -> str:
 
 
 def computer_words(company, user) -> str:
-    """:func:`computer_state` 的码 → 按当前语言给人看的一句（产品 ``reason_text``，同单据页 / 直写的词条）；能写或给不出回空串。"""
+    """:func:`computer_state` 的码 → 按当前语言给人看的一句（产品 ``reason_text``，同单据页 / 直写的词条）；能写或给不出回空串。
+    这种账本代录承接不了的（:func:`unavailable`）先说这个：已经排着队的也照它说，不只写「等待电脑」。"""
+    said = unavailable_text(company, user)
+    if said:
+        return said
     code = computer_state(company, user)
     return (reason_text(code) or "") if code else ""
 

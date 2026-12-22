@@ -62,7 +62,11 @@ def offered_for(session_id: str, project: str = "") -> dict:
         ledger = registry.NO_COMPANY if frappe.get_hooks(registry.LEDGER_HOOK) else None
     fits = {guide["id"] for guide in registry.declared()
             if registry.fits_ledger(guide, ledger) and registry.fits_company(guide, company)}
-    return {mode: [business for business in values if business in fits] for mode, values in found.items()}
+    refused = {guide["id"] for guide in registry.declared()  # 代录：这家公司的账本此刻没有电脑承接的不出（12-22 MR.ERP）
+               if guide["id"] in fits and guide["id"] in found.get("operator", ())
+               and registry.operator_refusal(guide, "operator", company)}
+    return {mode: [business for business in values if business in fits and not (mode == "operator" and business in refused)]
+            for mode, values in found.items()}
 
 
 def business_of(session_id: str) -> str:

@@ -73,6 +73,25 @@ def target(company) -> str:
     return contracts.TARGET_EXPRESS
 
 
+def _mrerp_computers(company, user) -> list:
+    """``user`` 的电脑里会代录 MR.ERP 的，最近报到的在前（`folder_intake.destinations.operating_computers`）。"""
+    from pearnly_core.express_operator import contracts
+    from pearnly_cowork.folder_intake import destinations
+
+    workspace = frappe.db.get_value("Cowork Company", company, "workspace") if company else None
+    return destinations.operating_computers(workspace, contracts.TARGET_MRERP, user) if workspace else []
+
+
+def unavailable(company, user) -> str:
+    """这家公司的账本此刻代录承接不了的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP 的，要本人有电脑报过能录它才承接
+    （12-22：入口全开着，单子排了队没有一台会来领，只写「等待电脑」，7 天后作废）。能力一报上来入口自己就开。"""
+    from pearnly_core.express_operator import contracts
+
+    if not company or frappe.db.get_value("Cowork Company", company, "adapter") != contracts.TARGET_MRERP:
+        return ""
+    return "" if target(company) == contracts.TARGET_MRERP and _mrerp_computers(company, user) else contracts.OPERATOR_MRERP
+
+
 def _month(period: str):
     year, month = (int(part) for part in str(period).split("-")[:2])
     return f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
@@ -538,6 +557,8 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     again = set((batch or {}).get("again") or ())
     if target(company) == "mrerp":
         _release_kick(doc_ids)
+        # MR.ERP 只派给选定的那台（`route_contracts._decide_chosen`）；开始时没选的，用本人会录它的电脑里最近报到的那台
+        computer = computer or next(iter(_mrerp_computers(company, frappe.session.user)), "")
     from pearnly_core.express_operator import isolate
 
     def one(index, name):

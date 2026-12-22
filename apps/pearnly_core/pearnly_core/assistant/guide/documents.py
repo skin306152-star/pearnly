@@ -888,8 +888,14 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
             # 还可能把票收进别的公司
             return {"refused": {FILE_KEY: COMPANY_NEEDED}}
         from pearnly_core.assistant import files as chat_files, sessions
+        from pearnly_core.assistant.guide import registry
 
-        chat_files.commit(sessions.owned(ctx["session"]), files, via="guide")
+        row = sessions.owned(ctx["session"])
+        refused = registry.operator_refusal(guide_decl, "operator" if row.get("operator_task") else "chat", ctx["company"])
+        if refused:
+            # 早先开着的卡：这家公司的账本此刻没有电脑会代录，不收文件、不识别、不扣费，卡上说原因（12-22）
+            return {"refused": {FILE_KEY: {"code": refused, "text": _fact_text(refused)}}}
+        chat_files.commit(row, files, via="guide")
         made = _call(guide_decl["intake"], {**ctx, **({"guessed": True} if st.get("guessed") else {})}, files) or {}
         if not made.get("batches"):
             # 一份都没收下：卡上说产品给的原因（读不了的文件等；原因码按共用原因表翻，翻不出不造字）

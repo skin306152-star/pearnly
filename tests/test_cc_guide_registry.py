@@ -33,6 +33,12 @@ sys.modules["frappe"] = frappe
 
 from pearnly_core.assistant.guide import declaration as d, registry  # noqa: E402
 
+UNAVAILABLE = {}   # {公司: 原因码}：代录此刻承接不了的账本（`express_operator.products.unavailable`）
+_operator = types.ModuleType("pearnly_core.express_operator")
+_operator.products = types.ModuleType("pearnly_core.express_operator.products")
+_operator.products.unavailable = lambda company, user: UNAVAILABLE.get(company, "")
+sys.modules.update({"pearnly_core.express_operator": _operator, "pearnly_core.express_operator.products": _operator.products})
+
 _spec = importlib.util.spec_from_file_location("check_cc_guides", ROOT / "scripts/check-cc-guides.py")
 gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
@@ -250,6 +256,14 @@ class RegistryTests(unittest.TestCase):
             self.assertNotIn(("", "CO-OTHER"), seen)
             self.assertEqual(chat("S1", "CO-MR"), ["collection", "purchase"])  # 有对话号：只看对话
             self.assertEqual(seen[-1], ("S1", None))
+            # 12-22：代录按电脑实际能力出：这家公司的账本没有电脑会录就不出，能力一报上来自己就开；直写不受影响
+            self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["purchase"], "operator": ["purchase"]})
+            UNAVAILABLE["CO-MR"] = "operator_mrerp"
+            self.addCleanup(UNAVAILABLE.clear)
+            self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["purchase"], "operator": []})
+            self.assertEqual(guided.offered_for("", "CO-EXP")["operator"], ["purchase"])
+            UNAVAILABLE.clear()
+            self.assertEqual(guided.offered_for("", "CO-MR")["operator"], ["purchase"])
         # 权限与新建页、对话内同一处（声明的 allowed，按账号判）：没勾这项功能的人选了 Express 公司也看不到，勾了才看得到
         ATTRS["app.may_collect"] = lambda user: user == "boss@example.com"
         self.declare(changed(express_only, allowed="app.may_collect"), changed(DOCS, ledgers=["express_local", "express_cloud", "mrerp"]))

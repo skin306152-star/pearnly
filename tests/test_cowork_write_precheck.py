@@ -68,7 +68,7 @@ def frappe_stub(calls):
     module = types.ModuleType("frappe")
     module.__dict__.update(
         _=lambda text, *a, **k: text, throw=throw, ValidationError=Stop, PermissionError=PermissionError,
-        DoesNotExistError=LookupError, clear_messages=lambda: None,
+        DoesNotExistError=LookupError, clear_messages=lambda: None, local=ns(), session=ns(user="acc@firm.example"),  # 不在 CC 对话里
         db=ns(rollback=lambda save_point=None: calls.append(("rollback",) + ((save_point,) if save_point else ())),
               commit=lambda: calls.append(("commit",)), savepoint=lambda name: calls.append(("savepoint", name)),
               get_value=lambda *a, **k: "ABC Co"))
@@ -211,7 +211,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.companies.pending": pending, "pearnly_cowork.companies.rules": ns(groups=lambda company: {}),
         "pearnly_cowork.assistant": ns(
             operator_source=ns(regroup=lambda company, name, value: calls.append(("regroup", company, name, value)),
-                               _settle=lambda name, memory, write=True: None, ENTRY_GROUPS=("purchase", "expense", "sales"),
+                               unavailable=lambda company, user: "", _settle=lambda name, memory, write=True: None, ENTRY_GROUPS=("purchase", "expense", "sales"),
                                group_fields=lambda group: {"purchase": {"direction": "purchase", "posting_kind": "stock"},
                                                            "expense": {"direction": "purchase", "posting_kind": "service"},
                                                            "sales": {"direction": "sales"}}[group],
@@ -1317,9 +1317,11 @@ class ConversationBook(unittest.TestCase):
         self.scope = ns(aim=aim, key_of=lambda value: str(value or "").casefold(),
                         label_of=lambda connection, key: {"T9": "T.9"}.get(key, key))
 
-    def _check(self, original, stop_book=None):
+    def _check(self, original, stop_book=None, unavailable="", operator=True):
         module, calls, patcher = load(original, stop_book=stop_book)
         self.addCleanup(patcher.stop)
+        sys.modules["pearnly_cowork.assistant"].operator_source.unavailable = lambda company, user: unavailable
+        module._operator_session = lambda: operator
         sys.modules["frappe"].local = ns(pearnly_assistant={"session_id": "sesn_1"})
         sys.modules["pearnly_cowork.assistant"].write_scope = self.scope
         sys.modules["pearnly_cowork.assistant.write_scope"] = self.scope
@@ -1342,6 +1344,14 @@ class ConversationBook(unittest.TestCase):
         for book in ("t8", ""):
             found, _calls = self._check(document(push_account_set=book))
             self.assertNotIn("retargeted", found)
+
+    def test_an_operator_conversation_on_a_ledger_no_computer_can_enter_says_so_and_asks_nothing(self):
+        # 12-22：账本是 MR.ERP、没有电脑会代录：同 ERP 一句原因，要人选的项不问；直写对话照常判
+        found, _calls = self._check(document(push_account_set="T8"), unavailable="operator_mrerp")
+        self.assertEqual((found["state"], found["reason"]), (card.NOT_WRITABLE, "operator_mrerp"))
+        self.assertFalse(found.get("items"))
+        found, _calls = self._check(document(push_account_set="T8"), unavailable="operator_mrerp", operator=False)
+        self.assertNotEqual(found.get("reason"), "operator_mrerp")
 
     def test_another_companys_book_is_not_retargeted(self):
         found, _calls = self._check(document(push_account_set="OTHER"))

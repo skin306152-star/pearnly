@@ -1231,6 +1231,7 @@ const OPERATOR = {
       not_found: "Document not found", not_permitted: "Not permitted", needs_choice: "Choice needed", failed: "Not submitted",
       not_ready: "Document not ready", held: "Waiting", waiting_for_cc: "Waiting for CC Desktop", already: "Already submitted",
       reading: "Reading",
+      operator_mrerp: "Proxy entry is not yet available for MR.ERP account sets",
     } as Record<string, string>,
     dur: {
       h: (h: number, m: number) => `${h} h ${m} min`, m: (m: number, s: number) => `${m} min ${s} s`, s: (s: number) => `${s} s`,
@@ -1310,6 +1311,7 @@ const OPERATOR = {
       not_found: "未找到单据", not_permitted: "无权限", needs_choice: "需要选择", failed: "未提交",
       not_ready: "单据未就绪", held: "等待", waiting_for_cc: "等待 CC 桌面版", already: "已提交过",
       reading: "识别中",
+      operator_mrerp: "MR.ERP 账套暂不支持代录",
     } as Record<string, string>,
     dur: {
       h: (h: number, m: number) => `${h} 小时 ${m} 分`, m: (m: number, s: number) => `${m} 分 ${s} 秒`, s: (s: number) => `${s} 秒`,
@@ -1389,6 +1391,7 @@ const OPERATOR = {
       not_found: "ไม่พบเอกสาร", not_permitted: "ไม่มีสิทธิ์", needs_choice: "ต้องเลือก", failed: "ยังไม่ได้ส่ง",
       not_ready: "เอกสารยังไม่พร้อม", held: "รอคิว", waiting_for_cc: "รอ CC เดสก์ท็อป", already: "ส่งแล้ว",
       reading: "กำลังอ่านเอกสาร",
+      operator_mrerp: "ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน",
     } as Record<string, string>,
     dur: {
       h: (h: number, m: number) => `${h} ชม. ${m} นาที`, m: (m: number, s: number) => `${m} นาที ${s} วินาที`, s: (s: number) => `${s} วินาที`,
@@ -1468,6 +1471,7 @@ const OPERATOR = {
       not_found: "伝票が見つかりません", not_permitted: "権限がありません", needs_choice: "選択が必要です", failed: "提出されていません",
       not_ready: "伝票の準備ができていません", held: "待機中", waiting_for_cc: "CC デスクトップを待っています", already: "提出済みです",
       reading: "読み取り中",
+      operator_mrerp: "MR.ERP の帳簿は代行入力に未対応",
     } as Record<string, string>,
     dur: {
       h: (h: number, m: number) => `${h} 時間 ${m} 分`, m: (m: number, s: number) => `${m} 分 ${s} 秒`, s: (s: number) => `${s} 秒`,
