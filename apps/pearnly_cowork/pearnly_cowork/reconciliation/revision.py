@@ -709,7 +709,7 @@ def task(kind, task_id, *, for_update=False):
 	if not task_id or not frappe.db.exists(doctype, task_id):
 		frappe.throw(_("reconciliation.task_not_found"), frappe.DoesNotExistError)
 	doc = frappe.get_doc(doctype, task_id, for_update=for_update)
-	access.open_task(doc)
+	access.require_task(doc)
 	return doc
 
 

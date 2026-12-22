@@ -119,13 +119,13 @@ class OwnRecords(unittest.TestCase):
 
     def test_a_reconciliation_of_a_colleague_is_neither_opened_nor_listed(self):
         mine, theirs = (Row(name=n, workspace="WS", owner=o) for n, o in (("T1", "a@x"), ("T2", "b@x")))
-        bank.open_task(mine)
+        bank.require_task(mine)
         with self.assertRaises(PermissionError):
-            bank.open_task(theirs)
+            bank.require_task(theirs)
         self.assertEqual(bank.own_filters(), {"owner": "a@x"})
         self.assertIn("t.owner='a@x'", bank.row_query())
         frappe.session.user = "all@x"
-        bank.open_task(theirs)
+        bank.require_task(theirs)
         self.assertEqual(bank.own_filters(), {})
         self.assertNotIn("t.owner", bank.row_query())
 

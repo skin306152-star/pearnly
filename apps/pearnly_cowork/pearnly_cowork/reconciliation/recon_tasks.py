@@ -89,7 +89,7 @@ class ReconTasks:
 
 	def detail(self, task_id, start=0, limit=100):
 		doc = frappe.get_doc(self.task, task_id)
-		self.access.open_task(doc)
+		self.access.require_task(doc)
 		start, limit = _window(start, limit, ROW_LIMIT)
 		rows = frappe.get_all(self.row, filters={"task": doc.name}, fields=["*"],
 			order_by="row_index asc", limit_start=start, limit_page_length=limit)
@@ -99,7 +99,7 @@ class ReconTasks:
 
 	def delete(self, task_id):
 		doc = frappe.get_doc(self.task, task_id)
-		self.access.open_task(doc)
+		self.access.require_task(doc)
 		return self._remove(doc)
 
 	def delete_many(self, task_ids):
@@ -117,7 +117,7 @@ class ReconTasks:
 			if not frappe.db.exists(self.task, name):
 				frappe.throw(_("reconciliation.task_not_found"), frappe.DoesNotExistError)
 			doc = frappe.get_doc(self.task, name)
-			self.access.open_task(doc)
+			self.access.require_task(doc)
 			documents.append(doc)
 		rows_deleted = 0
 		for doc in documents:

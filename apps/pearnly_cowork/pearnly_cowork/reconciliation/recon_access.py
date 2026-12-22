@@ -39,7 +39,7 @@ class ReconAccess:
 		if not self.allowed() or (workspace is not None and not scope.contains(workspace)):
 			frappe.throw(_("Not Permitted"), frappe.PermissionError)
 
-	def open(self, doc):
+	def require_task(self, doc):
 		"""Checks before a service hands out, changes or deletes one stored task: feature and role, and that a member
 		who only sees their own records (native If Owner on the task, user 12-15) is its creator."""
 		self.require(doc.workspace)
