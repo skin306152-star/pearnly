@@ -661,17 +661,31 @@ class Access(Precheck):
         self.assertNotIn("doc_id", pending._item({**row, "ledger_reason": E.NO_WRITER}))
         self.assertEqual(self.precheck.doc_id_of(self.push.POS_DAY, "D1"), "D:D1")
         # 12-05：对话里停在「未选账套」的单也是要人选——带单号，对话里交给单据引导时卡上问本对话账套（原来只能开单据页）
-        held = pending._item({**row, "ledger_reason": "ledger_needed"})
+        both = ("purchase", "sales")
+        held = pending._item({**row, "ledger_reason": "ledger_needed"}, writable=both)
         self.assertEqual((held["reason_code"], held["doc_id"]), ("choice_needed", "P:PI-1"))
         self.assertEqual(pending.reason_code(E.FAILED, "ledger_needed"), "failed")
         # 带单据引导的业务：对话末尾的框里点它在这段对话开单据引导、出共用账套题；单据页地址照旧（对话外仍打开单据页）
         self.assertEqual((held["guide"], held["action"]), ("purchase", "open"))
         self.assertTrue(held["url"])
-        sale = pending._item({**row, "name": "SI-1", "doctype": self.push.SALES, "ledger_reason": "ledger_needed"})
+        sale = pending._item({**row, "name": "SI-1", "doctype": self.push.SALES, "ledger_reason": "ledger_needed"}, writable=both)
         self.assertEqual((sale["doc_id"], sale["guide"]), ("S:SI-1", "sales"))
-        # 别的「要人选」（对话外按日期选、单据页处理）不带
-        self.assertNotIn("guide", pending._item(row))
-        self.assertNotIn("guide", pending._item({**row, "ledger_state": E.FAILED, "ledger_reason": "ledger_needed"}))
+        # 12-22：全部「要人选」都在对话里出题；没有开单权的、不是要人选的、没有单据引导的（收银日汇总…）照旧打开单据页
+        asked = pending._item(row, writable=both)
+        self.assertEqual((asked["guide"], bool(asked["url"])), ("purchase", True))
+        self.assertNotIn("guide", pending._item(row, writable=("sales",)))
+        self.assertNotIn("guide", pending._item({**row, "ledger_reason": E.NO_WRITER}, writable=both))
+        self.assertNotIn("guide", pending._item({**row, "ledger_state": E.FAILED, "ledger_reason": "ledger_needed"}, writable=both))
+        self.assertNotIn("guide", pending._item({**row, "name": "D1", "doctype": self.push.POS_DAY}, writable=both))
+
+    def test_only_businesses_the_person_may_enter_are_offered_in_place(self):
+        from pearnly_erp_portal.express import pending
+
+        intake = types.SimpleNamespace(DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": intake}), \
+                mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
+                mock.patch.object(pending.guard, "has", lambda capability, user=None: capability == "sales.write"):
+            self.assertEqual(pending._writable(), ("sales",))
 
 
 class DroppedTicket(Precheck):

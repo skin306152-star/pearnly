@@ -297,6 +297,24 @@ async function openConversation(aui: Aui, id: string, live: () => boolean = () =
   }
 }
 
+/** 去这家公司这个月的对话（待处理里点一行「在对话里出题」，12-22）：服务端指定了那段就打开它，没有（或打不开）开新对话。
+ *  那些对话都是直写的，在代录里点先回对话模式（同提醒点开待处理，下面 useDeepLinks）。 */
+export function useOpenMonth() {
+  const aui = useAui();
+  const { setView } = useView();
+  return async (company: string, month: string) => {
+    const known = usePendingCounts.getState().months?.find((row) => row.company === company && row.month === month)?.conversation;
+    if (useModePlace.getState().mode === "operator") useModePlace.setState({ mode: "chat", operatorView: "operator" });
+    if (known && (await openConversation(aui, known))) {
+      setView("chat");
+      return;
+    }
+    setDraft({ project: company, period: useProjects.getState().period ? month : "", scope: "" });
+    setView("chat");
+    void aui.threads().switchToNewThread();
+  };
+}
+
 /**
  * 接三处来源的「打开」（见文件头）。hasTasks：这个产品有没有定时任务页（取不到时按没有）。
  */
