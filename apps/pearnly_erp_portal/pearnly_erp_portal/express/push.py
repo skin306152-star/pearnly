@@ -493,9 +493,12 @@ def release_operator(doctype, name) -> bool:
     撤旧件的做法，只是之后仍交代录）。不是代录的件、或件还在排队 / 在写，什么都不做。"""
     current = frappe.db.get_value(doctype, name, "ledger_job")
     job = jobs.find_by_name(current) if current else None
-    if not job or job.get("status") != "manual" or not str(job.get("request_key") or "").startswith(OPERATOR_KEY):
+    if not job or job.get("status") not in ("manual", "cancelled") \
+            or not str(job.get("request_key") or "").startswith(OPERATOR_KEY):
         return False
-    jobs.cancel(job["job"], "replaced")
+    if job["status"] == "manual":
+        jobs.cancel(job["job"], "replaced")
+    # 已撤掉的（停止时电脑正拿着、没写成就撤了，12-22）：件不用再撤，单据照样回到排队，「继续」才交得出去
     _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
     return True
 
