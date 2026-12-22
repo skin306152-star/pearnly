@@ -344,6 +344,11 @@ class FakeExpress:
             label = self.focus[1]
             if label == PRICE:
                 self.head[label] = PRICE_TEXT.get(text[:1], self.head.get(label, ""))
+            elif label == self.docnum_label():
+                # 单号格（销售）：前缀锁着，整格重打也只落在前缀后面；最多 12 个字。inject「docnum_free」= 前缀不锁
+                free = self.inject.get("docnum_free")
+                kept = "" if free and self.select_all else self.head.get(label, "")[:2] if self.select_all else self.head.get(label, "")
+                self.head[label] = (kept + text)[:12]
             elif label in DATES and self.select_all:
                 self.head[label] = _date_text(text)
             else:
@@ -409,7 +414,7 @@ class FakeExpress:
                     return
                 if f"incl_party:{code}" in self.inject:
                     self.head[PRICE] = PRICE_TEXT["1"]
-                if self.form in ("IV", "HS"):
+                if self.form in ("IV", "HS") and not self.head[self.docnum_label()][2:].strip():
                     self.head[self.docnum_label()] = f"{self.form}**NEW**"
             if label == DEPT and self.head.get(DEPT, "").strip() and self.head[DEPT].strip() not in self.departments:
                 # 码不在部门主档：弹部门选择框（12-18 实录 d08，同配方 picker）
@@ -498,6 +503,10 @@ class FakeExpress:
         T = self.form
         self.counters[T] = self.counters.get(T, 0) + 1
         docnum = f"{T}{self.counters[T]:07d}"
+        typed = self.head.get(self.docnum_label(), "").strip()
+        if typed[2:].strip() and "NEW" not in typed:  # 单号格打了号就用它，流水不动
+            docnum = typed
+            self.counters[T] -= 1
         self.head["_docnum"] = docnum
         table = "APTRN" if T in ("RR", "HP") else "ARTRN"
         party_col, ref_col = ("SUPCOD", "REFNUM") if table == "APTRN" else ("CUSCOD", "YOUREF")
@@ -582,6 +591,8 @@ class FakeExpress:
                 self.dialogs.pop()
             elif self.editing and self.grid:
                 self._trap_save()
+        elif name == "{RIGHT}":
+            self.select_all = False
         elif name in ("{HOME}", "{END}"):
             self.select_all = True
         elif name in ("{DEL}", "{DELETE}"):
