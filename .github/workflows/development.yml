@@ -251,6 +251,8 @@ jobs:
         run: python3 tests/test_claude_ocr_deploy_bundle.py
       - name: Verify evaluation scripts refuse the production claude-ocr route and replays drop it
         run: python3 tests/test_claude_ocr_eval_guard.py
+      - name: Verify the fake recognition model answers prepared readings and nothing else
+        run: python3 tests/test_ocr_stub.py
       - name: Verify DMS queue and reply-token call contracts
         run: python3 scripts/test-dms-call-contracts.py
       - name: Verify exact DMS customer identity before automatic writes

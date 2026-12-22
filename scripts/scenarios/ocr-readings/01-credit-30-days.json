@@ -1,0 +1,55 @@
+{
+ "doc_kind": "tax_invoice",
+ "entry": "enter",
+ "copy_marking": "none",
+ "documents": [
+  {
+   "page": 1,
+   "invoice_number": "TS6912-0001",
+   "date": "2026-12-15",
+   "date_raw": "15/12/2569",
+   "due_date": "2027-01-14",
+   "seller_name": "บริษัท ทดสอบวัสดุ จำกัด",
+   "seller_tax": "0105569122108",
+   "seller_branch": "00000",
+   "seller_address": "99/1 ถนนทดสอบ เขตบางรัก กรุงเทพฯ 10500",
+   "buyer_name": "บริษัท ตัวอย่างการค้า จำกัด",
+   "buyer_tax": "0105531092104",
+   "buyer_branch": "00000",
+   "buyer_address": "1 ถนนตัวอย่าง เขตปทุมวัน กรุงเทพฯ 10330",
+   "seller_branch_text": "สำนักงานใหญ่",
+   "buyer_branch_text": "สำนักงานใหญ่",
+   "buyer_customer_no": null,
+   "currency": "THB",
+   "price_mode": "exclusive",
+   "subtotal": "1500.00",
+   "discount": null,
+   "vat": "105.00",
+   "total": "1605.00",
+   "wht_rate": null,
+   "wht_amount": null,
+   "payment_method": null,
+   "payment_received": null,
+   "cash_amount": null,
+   "change_amount": null,
+   "notes": "เงื่อนไขการชำระเงิน: เครดิต 30 วัน",
+   "marked_cancelled": false,
+   "lines": [
+    {
+     "description": "ปูนซีเมนต์ 50 กก.",
+     "code": "CEM-50",
+     "barcode": null,
+     "item_type": "goods",
+     "qty": "10",
+     "unit": "ถุง",
+     "unit_price": "150.00",
+     "discount": null,
+     "discount_percent": null,
+     "amount": "1500.00",
+     "vat_rate": "7"
+    }
+   ]
+  }
+ ],
+ "uncertain": []
+}
