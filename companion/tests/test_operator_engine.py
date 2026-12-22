@@ -825,3 +825,16 @@ def test_an_item_with_an_empty_name_still_steps_past_the_name_cell():
     rec = Engine(sim, RECIPE, book, sleep=lambda _s: None).run(draft)
     assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
     assert sim.book["STCRD"][0]["LOCCOD"] == "02"
+
+
+def test_documents_longer_than_the_grid_shows_are_entered_whole():
+    """D-09（12-22 真机 12 行采购两次停在第 6 行后）：明细表显示 6 行，录满滚屏后下一行反而更靠上。"""
+    for count in (6, 7, 12, 30):
+        for doc in (samples()[0], samples()[2]):
+            for inject in ({}, {"name_column": "สินค้า"}, {"line_no_column": True}, {"name_column": "สินค้า", "line_no_column": True}):
+                draft = Draft(doc.doc_id, doc.doc_type, doc.date, doc.party_code,
+                              [Line(("501780", "500310")[n % 2], str(n + 1), "10") for n in range(count)], ref_no=doc.ref_no)
+                sim = FakeExpress(RECIPE.data, inject=dict(inject))
+                rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+                assert rec["outcome"] == "saved" and rec["readback"]["ok"], (count, doc.doc_type, inject, rec.get("detail"))
+                assert [r["TRNQTY"] for r in sim.book["STCRD"]] == [float(n + 1) for n in range(count)] and not rec["voided"]
