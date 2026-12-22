@@ -304,42 +304,14 @@ def ensure_for_company(company, name=None) -> str:
     return existing
 
 
-# 仓库页列头排序（列名 → 库里的列）。编号那一栏是几栏取第一个有的（:func:`display_code`），照同一个先后排；这一页只列一家公司，公司列不用排
-SORT_FIELDS = {"warehouse_name": "warehouse_name", "display_code": "express_code", "note": "note", "is_active": "is_active"}
-
-
 def list_warehouses(*, include_inactive=False, limit=50, company=None) -> list[dict]:
     guard.require("stock.read")
     filters = {"company": companies.document_company(company)}
     if not include_inactive:
         filters["is_active"] = 1
-    return _listed(frappe.get_list(DOCTYPE, filters=filters, fields=list(FIELDS),
-                                   order_by="warehouse_name asc",
-                                   limit_page_length=int(limit)))
-
-
-def page_warehouses(*, company=None, include_inactive=True, start=0, limit=20, search="", sort_by=None, sort_order=None) -> dict:
-    """仓库页的一页 ``{items, total}``：服务端分页、搜索（字段同全部仓库搜索框 `masters.link_search`）、排序，同部门页
-    （用户 12-22：仓库页也分页）。"""
-    from pearnly_core.desk import list_filters
-    from pearnly_erp_portal.access import listing
-    from pearnly_erp_portal.masters import link_search
-
-    guard.require("stock.read")
-    filters = [["company", "=", companies.document_company(company)]]
-    if not include_inactive:
-        filters.append(["is_active", "=", 1])
-    or_filters = link_search.or_filters(DOCTYPE, search)
-    order = listing.order_by(sort_by, sort_order, SORT_FIELDS, "warehouse_name asc")
-    if sort_by == "display_code":
-        direction = "desc" if str(sort_order).lower() == "desc" else "asc"
-        order = f"express_code {direction}, warehouse_code {direction}"
-    rows = frappe.get_list(DOCTYPE, filters=filters, or_filters=or_filters, fields=list(FIELDS), order_by=order + ", name asc",
-                           limit_start=max(int(start or 0), 0), limit_page_length=max(int(limit or 20), 1))
-    return {"items": _listed(rows), "total": list_filters.count(DOCTYPE, filters, or_filters)}
-
-
-def _listed(rows) -> list:
+    rows = frappe.get_list(DOCTYPE, filters=filters, fields=list(FIELDS),
+                           order_by="warehouse_name asc",
+                           limit_page_length=int(limit))
     # 每行带上**公司抬头**：仓库属于公司，界面上要看得见这个绑定（用户 2026-09-24：
     # "现在的仓库和公司数据是否联动"）—— 显示的是抬头，不是 `CO-00552`。
     names = {row["company"] for row in rows if row.get("company")}

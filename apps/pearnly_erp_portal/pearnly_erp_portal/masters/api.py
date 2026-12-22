@@ -50,12 +50,12 @@ def api_get_profile(**kwargs):
 
 
 @frappe.whitelist()
-def api_company_warehouses(company_name=None, include_inactive=1, start=0, limit=20, search="", sort_by=None, sort_order=None):
-    """仓库页的一页：某家公司名下的仓库，默认看当前公司。"""
+def api_company_warehouses(company_name=None, include_inactive=1):
+    """某家公司名下的仓库（公司页里那一节）。默认看当前公司。"""
     from pearnly_erp_portal.inventory import warehouses
 
-    return warehouses.page_warehouses(company=company_name, include_inactive=bool(int(include_inactive)), start=start,
-                                      limit=limit, search=search, sort_by=sort_by, sort_order=sort_order)
+    return warehouses.list_warehouses(include_inactive=bool(int(include_inactive)),
+                                      limit=0, company=company_name)
 
 
 # ── 公司页的「收银台 / 收款方式」那一节 ──────────────────────────────────────
