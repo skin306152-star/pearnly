@@ -2,7 +2,7 @@
 
 原来答了没提交的只在页面内存里：切到别的对话、刷新页面，整张卡从头答。现在存在本机，按这次引导的这一版接回；提交了就删。
 造数据同 `cowork_cc_guide_direction_peek`（票上没写方向，点「采购」才补出后面的题）。全在页面上点，不连 Express、不调模型：
-1. 点「采购」→ 补出后面的题 → 翻到第 2 题点一项（不是推荐的那项也行），不提交；
+1. 点「采购」→ 补出后面的题 → 翻到第 2 题点一项、把「已定」里的付款方式改成现购，不提交；
 2. 侧栏点「新建」再点回来（电脑宽度）；3. 刷新页面：两次回来都停在第 2 题、选的还在，翻回第 1 题方向仍是采购，版本没变（没提交过）；
 4. 接着答完、提交 → 复核卡；本机存的那份删掉了。
 """
@@ -20,7 +20,18 @@ BUSINESS = "purchase"
 
 
 def prepare(lab, manifest):
-    return lib.prepare(lab, manifest, BUSINESS, undeclared=True)
+    made = lib.prepare(lab, manifest, BUSINESS, undeclared=True)
+    # 这家的付款方式记过一次（赊购）：点「采购」后它进「已定」，在卡上把它改掉
+    lab.python(manifest["site"], f"""
+from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_cowork.push import choices as choice_store
+doc = frappe.get_doc("Cowork OCR History", {made['doc']!r})
+choice_store.record(doc.push_connection, doc.push_account_set, "payment", choice_rules.supplier_subject("purchase", "", "Flow party " + {made['number']!r}),
+                    "credit", "Flow party")
+frappe.db.commit()
+print("{{}}")
+""")
+    return made
 
 
 def steps(params, camera_code=None):
@@ -70,9 +81,9 @@ def judge(params, results, camera_code=None):
                 and seen.get("fixed") == half.get("fixed"))
 
     return [
-        {"case": "点「采购」补出后面的题，第 2 题点一项、不提交：本机存了一份", "seen": {"started": params.get("started"), **half},
-         "ok": (half.get("pages") or 0) > 1 and same(half) and half.get("kept") == 1},
-        {"case": "切到新对话再点回来：停在第 2 题、选的还在，第 1 题仍是采购，没提交过", "seen": back, "ok": came_back(back.get("away")) and same(back)},
+        {"case": "点「采购」补出后面的题，第 2 题点一项、「已定」里的付款方式改成现购、不提交：本机存了一份", "seen": {"started": params.get("started"), **half},
+         "ok": (half.get("pages") or 0) > 1 and half.get("fixed") == "cash" and same(half) and half.get("kept") == 1},
+        {"case": "切到新对话再点回来：停在第 2 题、选的与改过的已定项还在，第 1 题仍是采购，没提交过", "seen": back, "ok": came_back(back.get("away")) and same(back)},
         {"case": "刷新页面：同样还在", "seen": again, "ok": same(again)},
         {"case": "接着答完提交：到复核卡，本机那份删掉了", "seen": done, "ok": bool(done.get("review")) and not done.get("stuck") and done.get("kept") == 0},
     ]
