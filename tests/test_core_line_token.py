@@ -143,6 +143,63 @@ class ConnectRetry(unittest.TestCase):
         self.assertNotIn("long-lived", str(caught.exception))
 
 
+class MediaRetry(unittest.TestCase):
+    """取原件只读：一次抖动自己再取，不叫人重发（限制整改 M35，三个产品共用这一处）。"""
+
+    def setUp(self):
+        self.enterContext(patch.object(line.frappe, "conf", {"pearnly_line_channel_access_token": "long-lived"}))
+        self.enterContext(patch.object(line.frappe, "logger", create=True))
+        self.sleep = self.enterContext(patch.object(line.time, "sleep"))
+        self.get = self.enterContext(patch.object(line.requests, "get"))
+
+    def response(self, status=200, chunks=(b"file",), headers=None):
+        found = Mock(status_code=status, headers=headers or {})
+        found.iter_content.return_value = iter(chunks)
+        found.__enter__ = lambda _self: found
+        found.__exit__ = lambda *_args: False
+        return found
+
+    def broken(self):
+        found = self.response()
+        found.iter_content.side_effect = requests.exceptions.ChunkedEncodingError("cut")
+        return found
+
+    def test_a_drop_a_timeout_and_a_server_error_are_fetched_again(self):
+        for first in (unsent(), requests.exceptions.ReadTimeout("read"), self.broken(), self.response(502)):
+            self.get.side_effect = [first, self.response()]
+            self.assertEqual(line.download_message_content("m1"), b"file")
+
+    def test_it_gives_up_after_the_same_number_of_tries(self):
+        self.get.side_effect = requests.exceptions.ConnectionError("down")
+        with self.assertRaises(requests.exceptions.ConnectionError):
+            line.download_message_content("m1")
+        self.assertEqual(self.get.call_count, len(line.CONNECT_RETRY_DELAYS) + 1)
+        self.get.side_effect = None
+        self.get.return_value = self.response(503)
+        self.assertEqual(line.download_message_content("m1"), b"")
+
+    def test_no_new_try_once_the_time_is_used_up(self):
+        self.enterContext(patch.object(line.time, "monotonic", side_effect=[0, line.DOWNLOAD_RETRY_UNTIL + 1, line.DOWNLOAD_RETRY_UNTIL + 1]))
+        self.get.side_effect = requests.exceptions.ReadTimeout("read")
+        with self.assertRaises(requests.exceptions.ReadTimeout):
+            line.download_message_content("m1")
+        self.assertEqual(self.get.call_count, 1)
+
+    def test_expired_and_oversized_files_are_not_fetched_again(self):
+        self.get.side_effect = [self.response(404)]
+        self.assertEqual(line.download_message_content("m1"), b"")
+        self.get.side_effect = [self.response(headers={"Content-Length": "9"})]
+        with self.assertRaises(line.MediaTooLarge):
+            line.download_message_content("m1", max_bytes=8)
+
+    def test_a_dropped_reused_connection_is_replaced_by_a_new_one(self):
+        session = Mock()
+        session.get.side_effect = requests.exceptions.ConnectionError("closed")
+        self.get.side_effect = [self.response()]
+        self.assertEqual(line.download_message_content("m1", session=session), b"file")
+        self.assertEqual((session.get.call_count, self.get.call_count), (1, 1))
+
+
 class WebhookTestEvent(unittest.TestCase):
     """部署前站外设置对比（scripts/production/external-config-collect.py，11-05）请 LINE 往每个站点的 webhook 发一次测试事件：
     LINE 的测试推送是带签名的空事件列表。站点必须安静收下：回 200，不分派处理器、不记事件、不回消息、不记 Error Log。"""
