@@ -14,21 +14,17 @@ import frappe
 from frappe import _
 
 from pearnly_core.desk import scan_codes
+from pearnly_cowork.access import search_rules
 from pearnly_cowork.stocktake import access, service
 
 TASK, ITEM, ENTRY, OPERATION = access.TYPES
 PHOTO_LIMIT = 5
 
 
-# 盘点录入框（打字找）与盘点明细搜索框（`public/desk/stocktake.js`）认的字段只在这里定义一次（12-12 搜索框字段统一 S1，
+# 盘点录入框（打字找）与盘点明细搜索框（`public/desk/stocktake.js`）认的字段只在 `access.search_rules` 定义一次（12-12 搜索框字段统一 S1，
 # Cowork 盘点行自己的字段：名称、编码、条码、分类、仓库、仓位；Cowork 没有内部编码、特性）。几个词按顺序都要有，% _ 当字面量。
-SEARCH_FIELDS = ("product_name", "product_code", "barcode", "category", "warehouse", "location")
-
-
-def like_pattern(text) -> str:
-    """``like`` 用的串：几个词按顺序都要有（「%甲%乙%」），每个词按字面量。"""
-    words = [word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") for word in str(text or "").split()]
-    return "%" + "%".join(words) + "%"
+SEARCH_FIELDS = search_rules.STOCKTAKE_ITEM
+like_pattern = search_rules.pattern
 
 
 def search(task_id, txt="", start=0, page_len=20):

@@ -31,18 +31,17 @@ from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import api, contracts, pending, push
 from pearnly_erp_portal import mrerp
+from pearnly_erp_portal.masters import search_rules
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
 
-Kind = namedtuple("Kind", "code prefix doctype date number party amount by_warehouse search")
+Kind = namedtuple("Kind", "code prefix doctype date number party amount by_warehouse")
 Owner = namedtuple("Owner", "company")  # 只为过公司闸（`_other_company` 只看单据的公司）
 KINDS = {
-    "purchase": Kind("purchase", "P", push.PURCHASE, "doc_date", "system_no", "supplier_name", "grand_total", False,
-                     ("name", "system_no", "doc_no", "supplier_name", "supplier_tax_id", "ledger_docnum")),
-    "sales": Kind("sales", "S", push.SALES, "doc_date", "system_no", "buyer_name", "grand_total", False,
-                  ("name", "system_no", "buyer_name", "ledger_docnum")),
-    "stock": Kind("stock", "M", push.STOCK, "posting_date", "doc_no", "", "", True, ("name", "doc_no", "ledger_docnum")),
-    "pos_day": Kind("pos_day", "D", push.POS_DAY, "day", "", "", "grand_total", False, ("name", "ledger_docnum")),
-    "count": Kind("count", "C", push.COUNT, "posted_at", "title", "", "", True, ("name", "title", "ledger_docnum")),
+    "purchase": Kind("purchase", "P", push.PURCHASE, "doc_date", "system_no", "supplier_name", "grand_total", False),
+    "sales": Kind("sales", "S", push.SALES, "doc_date", "system_no", "buyer_name", "grand_total", False),
+    "stock": Kind("stock", "M", push.STOCK, "posting_date", "doc_no", "", "", True),
+    "pos_day": Kind("pos_day", "D", push.POS_DAY, "day", "", "", "grand_total", False),
+    "count": Kind("count", "C", push.COUNT, "posted_at", "title", "", "", True),
 }
 PREFIXES = {kind.prefix: kind for kind in KINDS.values()}
 LIST_MAX = direct_push.LIST_MAX
@@ -537,7 +536,7 @@ def _conversation_unsubmitted(companies) -> list:
 
 
 def _unsubmitted_rows(names, search="") -> list:
-    """收单记录 → ``recognized_not_submitted`` 的行（还等着提交、没写进 Express）；``search`` 按票号或对方筛。"""
+    """收单记录 → ``recognized_not_submitted`` 的行（还等着提交、没写进 Express）；``search`` 按票号、对方或对方税号筛。"""
     from pearnly_erp_portal.integrations import intake
 
     wanted = str(search or "").strip().casefold()
@@ -545,7 +544,7 @@ def _unsubmitted_rows(names, search="") -> list:
     for row in intake.chat_records(names) if names else []:
         if row["status"] != intake.READY or row["record"] not in names:
             continue
-        if wanted and not any(wanted in str(row.get(key) or "").casefold() for key in ("doc_no", "party")):
+        if wanted and not any(wanted in str(row.get(key) or "").casefold() for key in ("doc_no", "party", "party_tax_id")):
             continue
         out.append({"doc_id": f"{INTAKE_DOC}:{row['record']}", "kind": row.get("direction") or "purchase",
                     "company": row.get("company") or "", "invoice_no": row.get("doc_no") or "",
@@ -595,9 +594,7 @@ def _filters(kind, companies, tool_input, only=None) -> tuple:
     if since or until:
         filters[kind.date] = ["between", [since or "1900-01-01", (until or "2999-12-31")
                                           + (" 23:59:59" if kind.date == "posted_at" else "")]]
-    search = str(tool_input.get("search") or "").strip()
-    or_filters = [[field, "like", f"%{search}%"] for field in kind.search] if search else None
-    return filters, or_filters
+    return filters, search_rules.document_filters(kind.doctype, tool_input.get("search"))
 
 
 def list_documents(tool_input) -> str:

@@ -73,7 +73,8 @@ def _modules():
         # 入口层冲突重来（B ① 11-26）：只要能导入，这里的用例不撞冲突
         "pearnly_core.transaction": types.SimpleNamespace(conflicts=types.SimpleNamespace(
             attempt=lambda function, *args, **kwargs: function(*args, **kwargs))),
-        "pearnly_cowork": package, "pearnly_cowork.access": types.SimpleNamespace(scope=scope),
+        "pearnly_cowork": package, "pearnly_cowork.access": types.SimpleNamespace(
+            scope=scope, search_rules=types.SimpleNamespace(STOCKTAKE_ITEM=(), STOCKTAKE_TASK=(), pattern=str)),
     }
     try:
         import openpyxl  # noqa: F401  # 候选镜像里有；开发闸门的系统 Python 没有，导出模块只需要能导入

@@ -20,7 +20,7 @@ from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
 from pearnly_erp_portal.inventory import warehouses
-from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.masters import company as companies, search_rules
 from pearnly_erp_portal.sales import access, contracts
 
 DOCTYPE = "ERP Sales Document"
@@ -44,9 +44,6 @@ FIELDS = ("name", "system_no", "doc_date", "creation", "customer", "buyer_name",
 CONDITION_FIELDS = ("doc_kind", "payment_status", "source")
 # 收银小票这三项恒定（收据、已收款、来源收银）：条件对它们按 list_filters.matches 判断要不要列收银单。
 POS_CONSTANTS = {"doc_kind": contracts.RECEIPT, "payment_status": PAYMENT_PAID, "source": SOURCE_POS}
-
-# 搜索只搜"人会在搜索框里打的字"：客户、我方单号、明细摘要、备注。
-SEARCH_FIELDS = ("buyer_name", "system_no", "summary", "note")
 
 
 def query(params=None):
@@ -77,12 +74,10 @@ def query(params=None):
         filters.append([datefield, "<=", end])
     filters.extend(list_filters.conditions(params.get("conditions"), {
         **{field: field for field in CONDITION_FIELDS}, "doc_date": datefield}))
-    text = str(params.get("q") or "").strip()
     # 「Express 状态」按状态词筛（结果不明单列一档；同格子的 `express.contracts.ledger_word`，服务端换成原生嵌套条件）
     filters = express_contracts.with_ledger_words(filters, express_contracts.ledger_word_filter(
         params.get(express_contracts.LEDGER_WORD_FIELD), params.get("conditions"))[0])
-    or_filters = [[field, "like", "%" + text + "%"] for field in SEARCH_FIELDS] if text else None
-    return filters, or_filters, datefield
+    return filters, search_rules.document_filters(DOCTYPE, params.get("q")), datefield
 
 
 def _doc_rows(params=None, *, start=0, limit=20):
@@ -158,9 +153,7 @@ def _pos_query(params=None):
     if status:
         filters.append(["status", "=", "completed" if status == contracts.SUBMITTED else status])
     filters.extend(list_filters.conditions(params.get("conditions"), {"doc_date": datefield}))
-    text = str(params.get("q") or "").strip()
-    or_filters = [[field, "like", "%" + text + "%"] for field in ("receipt_no", "note")] if text else None
-    return filters, or_filters, datefield
+    return filters, search_rules.document_filters(POS, params.get("q")), datefield
 
 
 def _pos_rows(params=None, *, start=0, limit=20):

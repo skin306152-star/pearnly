@@ -35,7 +35,6 @@ ACTIVE = "active"
 STATUS_LABELS = {"active": "cowork.stock.count.statusActive", "closed": "cowork.stock.count.statusClosed"}
 # 各动作能选的盘点单状态（记数、结束只对进行中的；导出、删除不限，同盘点页）
 STATUSES = {COUNT: (ACTIVE,), CLOSE: (ACTIVE,)}
-SCAN_PAGE, SCAN_PAGES = 100, 20          # 盘点单选项按页扫列表（`upload.records` 每页最多 100），最多 2000 张
 REVIEW_ROWS = 200                         # 结束前的差异表最多列多少行（只列有差异的）
 DRAFT_SEP = "@"
 
@@ -84,20 +83,6 @@ def action_options(ctx, txt="", start=0, page_length=20, codes=None):
 # ── 盘点单 ───────────────────────────────────────────────────────────────────
 
 
-def _tasks():
-    """本工作空间的盘点单（新的在前），同盘点页列表（`upload.records`，按页取，最多 :data:`SCAN_PAGES` 页）。"""
-    from pearnly_cowork.stocktake import upload
-
-    out = []
-    for number in range(SCAN_PAGES):
-        found = upload.records(number * SCAN_PAGE, SCAN_PAGE)  # loop-query: 列表接口按页取（每页有上限），最多 20 页
-        rows = found.get("tasks") or []
-        out.extend(rows)
-        if len(rows) < SCAN_PAGE or len(out) >= int(found.get("total") or 0):
-            break
-    return out
-
-
 def _row(task):
     return {"code": task["id"], "name": task["name"] or task["id"], "note": _(STATUS_LABELS.get(task["status"], "Closed"))}
 
@@ -116,8 +101,9 @@ def count_options(ctx, txt="", start=0, page_length=20, codes=None):
         rows = [{"code": code, "name": row["title"]} for code, row in found.items()
                 if not statuses or row["status"] in statuses]
         return {"options": rows, "more": False}
-    rows = [_row(task) for task in _tasks() if not statuses or task["status"] in statuses]
-    return _page(rows, txt, start, page_length)
+    start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), 50))
+    found = upload.records(start, size, search=txt, statuses=statuses)  # 同盘点页列表，服务端搜索、分页
+    return {"options": [_row(task) for task in found["tasks"]], "more": int(found["total"]) > start + size}
 
 
 # ── 记数：物料 + 数量 ────────────────────────────────────────────────────────────
