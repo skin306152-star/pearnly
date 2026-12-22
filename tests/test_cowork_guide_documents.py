@@ -317,5 +317,28 @@ class Rejected(Base):
         self.assertEqual(self.docs["H2"]["guide_rejected"], 0)
 
 
+class MenuPermissionTests(unittest.TestCase):
+    def test_purchase_and_sales_show_only_to_who_has_document_entry(self):
+        # 12-22：两项都没写权限，没勾录入的人菜单上仍看得到
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("cowork_guides_under_test",
+                                                      ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/guides.py")
+        guides = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guides)
+        asked = []
+        scope = types.ModuleType("pearnly_cowork.access.scope")
+        scope.allowed = lambda feature, user=None: asked.append((feature, user)) or user == "clerk@x.th"
+        access = types.ModuleType("pearnly_cowork.access")
+        access.scope = scope
+        with mock.patch.dict(sys.modules, {"pearnly_cowork.access": access, "pearnly_cowork.access.scope": scope}):
+            self.assertTrue(guides.allowed("clerk@x.th"))
+            self.assertFalse(guides.allowed("recon@x.th"))
+        self.assertEqual(asked, [("intake", "clerk@x.th"), ("intake", "recon@x.th")])
+        self.assertEqual({guide["id"]: guide["allowed"] for guide in guides.GUIDES},
+                         {"purchase": "pearnly_cowork.assistant.guides.allowed", "sales": "pearnly_cowork.assistant.guides.allowed"})
+
+
 if __name__ == "__main__":
     unittest.main()

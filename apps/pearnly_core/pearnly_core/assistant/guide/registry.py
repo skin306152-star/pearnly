@@ -46,7 +46,7 @@ def find(guide_id: str) -> Dict[str, Any] | None:
 
 def _allowed(guide: Dict[str, Any]) -> bool:
     """这个人能不能办这项业务（声明的 ``allowed(user) -> bool``：产品里这项功能的那一处权限判断，勾了这个功能的人才有）；
-    没声明 = 跟着产品的 CC 入口权限走。公司一层（本人可用的公司）在开始引导时由业务函数自己核。"""
+    没声明 = 跟着产品的 CC 入口权限走（只有开场一句的引导可以不写，闸门 ``scripts/check-cc-guides.py`` 拦）。公司一层（本人可用的公司）在开始引导时由业务函数自己核。"""
     if not guide.get("allowed"):
         return True
     try:

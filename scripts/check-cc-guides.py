@@ -11,7 +11,9 @@
 4. ``tool``（打字路径上办同一件事的工具）在这个产品的工具声明里；
 5. 用允许卡确定的引导（``consent`` 是 ``allow`` 或字典）在这个产品的术语表 ``i18n/messages.tsv`` 里有问句、四语都有字（卡上的问句，
    同线上允许卡「要……吗」）：``allow`` 一句 ``guide.consent.<id>``；按答案换的每个值一句 ``guide.consent.<id>.<值>``；
-6. 一个产品里同一个 id 只声明一次；两个产品都有的业务（采购、销售）菜单上的字、图标、顺序、出题方式一致。
+6. 能办成事的引导（按单据的、按表单的）都写了 ``allowed``（这项功能在产品里的那一处权限判断）：不写就对所有能进 CC 的人显示
+   （12-22 真机：没有销售权限的人仍看得到「销售」，交了文件才被拒）；
+7. 一个产品里同一个 id 只声明一次；两个产品都有的业务（采购、销售）菜单上的字、图标、顺序、出题方式一致。
 
     python3 scripts/check-cc-guides.py            # 检查
     python3 scripts/check-cc-guides.py --list     # 列出每个产品声明了哪些业务
@@ -167,6 +169,8 @@ def check(root: Path = ROOT) -> List[str]:
             if name in seen:
                 errors.append(f"{app}: {name}: declared twice")
             seen.add(name)
+            if declaration.complete(guide) and not guide.get("allowed"):
+                errors.append(f"{app}: {name}: allowed is missing (without it everyone who can open CC sees this business)")
             errors.extend(f"{app}: {name}: {dotted} does not exist" for dotted in declaration.paths(guide)
                           if not _defines(root, dotted))
             if guide.get("tool"):
