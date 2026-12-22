@@ -4,27 +4,29 @@
 
 ## 真机记录
 
-- 真机记录 | erp.line.menu.purchase | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST（手机中文） | 通过 | 采购录入 → 上传识别 → Pearnly → 按票面识别 → 未付，两张连发，一次问一张，第二张显示「排队中」
-- 真机记录 | erp.line.menu.sales | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 销售录入 → 上传识别 → 打公司名查找 → 按票面识别 → 未付 → 出题
-- 真机记录 | erp.line.postback.erp_item | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 「全部新建并入库」→ 允许负库存「否」→ 仓库 → 运费科目 → 卡上「新建 · 入库」「只记账」正确；题上「取消」→「已取消」，接着出下一张的题
-- 真机记录 | erp.line.postback.precheck | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 科目题打无关字「没有找到」并重问，打 52 列出 12 个；同税号两个供应商档选 ZA5B 后能写成
-- 真机记录 | erp.line.postback.erp_save | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST + CC 1.12.49 | 不通过：销售票同税号几个客户档时，LINE 上答过仍存不了 | SL-6912-2201 选了 ท001，点「保存」只回「客户 · 名称」+「编辑」。其余通过：采购 RR691222-001、RR691222-002，普通客户销售 IV0000587，再点只回原单号
-- 真机记录 | erp.line.postback.erp_cancel | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 |「取消」→「已取消」，再点「保存」仍「已取消」，点「编辑」→ 单据已不可用，采购列表没有这张
-- 真机记录 | erp.line.card-edit | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 不通过：销售卡「未付」，编辑页却勾着「已付款」 | 采购编辑页的入库勾选、仓库、付款状态都与卡片一致
-- 真机记录 | erp.line.menu.collection | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST + CC 1.12.49 | 通过 | 按单号找到刚写成的 IV0000587 → 现金 374.50 → 选日期 → 保存 →「成功 · RE0000153」
-- 真机记录 | erp.line.postback.col | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 选发票、收款方式、金额、日期逐步走完；中途看手册再打 menu，原来那一步重出并能接着答
-- 真机记录 | erp.line.menu.manual | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST（手机中文） | 通过 | 两步文字 + 快捷按钮，收款答到一半点也不接重出的题；视频没有重新点开
-- 真机记录 | erp.line.menu.stocktake | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 富菜单「盘点」→ 网页盘点列表打开（只打开）
-- 真机记录 | cowork.line.menu.intake | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 本地 Express、MR.ERP、识别后导出三个目标各走一遍
-- 真机记录 | cowork.line.postback.precheck | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 不通过：一张票的题在等答时，另一张卡「保存」的结果回来后，题的按钮消失且不重带 | 打一句字才重新出题。其余通过：科目、付款方式、同税号客户档、仓库各题
-- 真机记录 | cowork.line.postback.cowork_save | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test + CC 1.12.49 | 通过 | Express RR691222-003、IV0000588；MR.ERP 测试账套 PG691222-454443；再点「此发票已推送成功」；「识别后导出」的票回「已保存」
-- 真机记录 | cowork.line.postback.cowork_cancel | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 卡片「取消」→「已取消」
-- 真机记录 | cowork.line.message.file | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 7 页 PDF 先出 4 张 +「还有 3 张」，点「继续」出齐
-- 真机记录 | cowork.line.card-edit | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 编辑页打开，内容与票面一致；第一次白屏约 20 秒
-- 真机记录 | cowork.line.menu.stocktake | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 盘点列表打开（只打开）
-- 真机记录 | cowork.line.menu.work | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 任务看板打开（只打开）
-- 真机记录 | dms.line.menu.manual | 2026-12-22 | 743ab595f | 三星 SM-A146P · DMS-TEST（手机中文） | 不通过：选主题时打数字「1」进了主菜单的「客户资料」 | 菜单态打 6 出三个主题；快捷按钮今天没有再点
-- 真机记录 | dms.line.stock-report | 2026-12-22 | 743ab595f | 三星 SM-A146P · DMS-TEST | 没测到：测试系统没有在库车，汇总图与下载出不来 | 点按钮选「全部」→「没有可显示的车辆。」；选报表时打数字「1」进了「客户资料」（与上一行同因）
+> 下面测的都是线上版 `743ab595f`，不是第一批的改动，所以标「线上版真机记录」，产品地图检查不拿它当本批的通过或不通过；本批改到的入口在集成真机上另测另记。
+
+- 线上版真机记录 | erp.line.menu.purchase | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST（手机中文） | 通过 | 采购录入 → 上传识别 → Pearnly → 按票面识别 → 未付，两张连发，一次问一张，第二张显示「排队中」
+- 线上版真机记录 | erp.line.menu.sales | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 销售录入 → 上传识别 → 打公司名查找 → 按票面识别 → 未付 → 出题
+- 线上版真机记录 | erp.line.postback.erp_item | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 「全部新建并入库」→ 允许负库存「否」→ 仓库 → 运费科目 → 卡上「新建 · 入库」「只记账」正确；题上「取消」→「已取消」，接着出下一张的题
+- 线上版真机记录 | erp.line.postback.precheck | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 科目题打无关字「没有找到」并重问，打 52 列出 12 个；同税号两个供应商档选 ZA5B 后能写成
+- 线上版真机记录 | erp.line.postback.erp_save | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST + CC 1.12.49 | 不通过：销售票同税号几个客户档时，LINE 上答过仍存不了 | SL-6912-2201 选了 ท001，点「保存」只回「客户 · 名称」+「编辑」。其余通过：采购 RR691222-001、RR691222-002，普通客户销售 IV0000587，再点只回原单号
+- 线上版真机记录 | erp.line.postback.erp_cancel | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 |「取消」→「已取消」，再点「保存」仍「已取消」，点「编辑」→ 单据已不可用，采购列表没有这张
+- 线上版真机记录 | erp.line.card-edit | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 不通过：销售卡「未付」，编辑页却勾着「已付款」 | 采购编辑页的入库勾选、仓库、付款状态都与卡片一致
+- 线上版真机记录 | erp.line.menu.collection | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST + CC 1.12.49 | 通过 | 按单号找到刚写成的 IV0000587 → 现金 374.50 → 选日期 → 保存 →「成功 · RE0000153」
+- 线上版真机记录 | erp.line.postback.col | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 选发票、收款方式、金额、日期逐步走完；中途看手册再打 menu，原来那一步重出并能接着答
+- 线上版真机记录 | erp.line.menu.manual | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST（手机中文） | 通过 | 两步文字 + 快捷按钮，收款答到一半点也不接重出的题；视频没有重新点开
+- 线上版真机记录 | erp.line.menu.stocktake | 2026-12-22 | 743ab595f | 三星 SM-A146P · ERP-TEST | 通过 | 富菜单「盘点」→ 网页盘点列表打开（只打开）
+- 线上版真机记录 | cowork.line.menu.intake | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 本地 Express、MR.ERP、识别后导出三个目标各走一遍
+- 线上版真机记录 | cowork.line.postback.precheck | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 不通过：一张票的题在等答时，另一张卡「保存」的结果回来后，题的按钮消失且不重带 | 打一句字才重新出题。其余通过：科目、付款方式、同税号客户档、仓库各题
+- 线上版真机记录 | cowork.line.postback.cowork_save | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test + CC 1.12.49 | 通过 | Express RR691222-003、IV0000588；MR.ERP 测试账套 PG691222-454443；再点「此发票已推送成功」；「识别后导出」的票回「已保存」
+- 线上版真机记录 | cowork.line.postback.cowork_cancel | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 卡片「取消」→「已取消」
+- 线上版真机记录 | cowork.line.message.file | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 7 页 PDF 先出 4 张 +「还有 3 张」，点「继续」出齐
+- 线上版真机记录 | cowork.line.card-edit | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 编辑页打开，内容与票面一致；第一次白屏约 20 秒
+- 线上版真机记录 | cowork.line.menu.stocktake | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 盘点列表打开（只打开）
+- 线上版真机记录 | cowork.line.menu.work | 2026-12-22 | 743ab595f | 三星 SM-A146P · Cowork-test | 通过 | 任务看板打开（只打开）
+- 线上版真机记录 | dms.line.menu.manual | 2026-12-22 | 743ab595f | 三星 SM-A146P · DMS-TEST（手机中文） | 不通过：选主题时打数字「1」进了主菜单的「客户资料」 | 菜单态打 6 出三个主题；快捷按钮今天没有再点
+- 线上版真机记录 | dms.line.stock-report | 2026-12-22 | 743ab595f | 三星 SM-A146P · DMS-TEST | 没测到：测试系统没有在库车，汇总图与下载出不来 | 点按钮选「全部」→「没有可显示的车辆。」；选报表时打数字「1」进了「客户资料」（与上一行同因）
 
 ## 没有地图行的 DMS 步骤
 
