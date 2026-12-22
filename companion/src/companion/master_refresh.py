@@ -302,9 +302,9 @@ def _scan(
         except Exception:
             log.exception("Express registry stamp failed: %s", account_dir)
             signature = ()
-        # 扫的时候服务器不在、扫完它已经回来了：按「没看到登记表」记，下一眼就会重扫（记成现在的样子就要等每天一次的重扫）
-        offline = {_norm(root) for root in unread.offline}
-        signature = tuple((key, None if key in offline else stamp) for key, stamp in signature)
+    # 这一遍服务器不在 / 读到一半卡住的：按「没看到登记表」记，它一回来下一眼就会重扫（记成登记表的样子就要等每天一次的重扫）
+    offline = {_norm(root) for root in unread.offline}
+    signature = tuple((path, None if path in offline else stamp) for path, stamp in signature)
     with _lock:
         refresh = _refreshes.get(key)
         if refresh is not None:

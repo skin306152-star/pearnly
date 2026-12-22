@@ -464,8 +464,9 @@ def account_sets_payload(
     except RegistryUnavailable as error:
         from .express_machine import root_gone
 
-        # 年度文件夹确实没了才算「没有账套」；文件夹在、登记表读不到（Express 正占着、断网）是没读成
-        if root and not root_gone(root):
+        # 年度文件夹、或里面的登记表确实没了才算「没有账套」；登记表在、这会儿读不到（Express 正占着、断网）是没读成
+        missing_file = isinstance(error.__cause__, FileNotFoundError) and not scan_pace.network_error(error.__cause__)
+        if root and not (root_gone(root) or (missing_file and os.path.isdir(root))):
             log.info("[accounts] 数据根 %s 的登记表这会儿读不到，沿用上次报的：%s", root_label, error)
             unread.roots.append(root)
             unread.retry = True
