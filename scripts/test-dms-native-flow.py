@@ -394,6 +394,33 @@ class NativeFlow(unittest.TestCase):
         self.assertEqual(receipts[0]["replyToken"], "reply-" + event)
         self.assertFalse(any(url.endswith("/push") for _, url, _ in self.http))
 
+    def test_a_year_typed_in_line_survives_the_editor_and_the_confirmed_booking_carries_it(self):
+        """12-22 testdms: after a save in the editor the typed year was gone, confirm was refused as "changed in DMS"."""
+        from datetime import date, timedelta
+        from pearnly_dms.editor import booking_edit
+        self.dms.masters["cars"] = [["car", "CAR", "Car"]]  # this car has no year in DMS: the salesperson types it
+        nonce = self.review()
+        payload = store.get_session(self.uid)["payload"]
+        payload["qa"]["answers"]["manuyear"] = "2026"
+        store.set_session(self.uid, "booking_review", payload)
+        customer = {**self.dms.read_customer("customer")}
+        geo = {level: [["1", "", "1"]] for level in ("provinces", "districts", "subdistricts", "zipcodes")}
+        masters = {**self.dms.masters, "company_banks": [], "prefixes": [["17", "", "นาย"]], "source_banks": [],
+                   "cheque_banks": [], "cashier_banks": [], "card_banks": []}
+        snapshot = {"masters": masters, "prefixes": masters["prefixes"], "geo": geo,
+                    "paints": {"car": [["paint", "PAINT", "Paint"]]}}
+        day = date.today() + timedelta(days=14)
+        with patch.object(booking_edit, "_snapshot", return_value=snapshot):
+            saved = booking_edit.save(self.uid, nonce, {"customer": customer, "answers": {
+                "place_id": "place", "car_id": "car", "paint_id": "paint", "term_id": "term", "regis_id": "regis",
+                "delivery_date_be": f"{day.day:02d}/{day.month:02d}/{day.year + 543}", "regis_name": self.label},
+                "payments": [{"channel": "cash", "amount": "10.25", "extra": {}}]}, deliver=lambda user, card: True)
+        frappe.db.commit()
+        self.send(action=cards.ACT_CONFIRM_BOOKING, nonce=saved)
+        self.assertEqual(self.drain(), 1)
+        self.assertEqual([row["booking"].manuyear for row in self.dms.orders], ["2026"])
+        self.assertIsNone(store.get_session(self.uid))
+
     def test_verified_booking_does_not_automatically_refresh_sales_or_claim_fresh_data(self):
         from pearnly_dms.snapshots import store as snapshots
         from pearnly_dms.query import snapshot_sync
