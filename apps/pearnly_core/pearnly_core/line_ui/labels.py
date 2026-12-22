@@ -72,8 +72,15 @@ def distinguish(names, details, keys=None) -> list:
     return out
 
 
-def fit_lines(head, rows, more, limit=MESSAGE_MAX) -> str:
-    """一条消息：``head`` 几行 + ``rows`` 逐行，装得下几行列几行，装不下的不悄悄丢，末行 ``more(还有几行)``（调用方按本轮语言给句子）。
+def more(count) -> str:
+    """列不下时的末行「另有 N 项」（本轮语言）。LINE 上消息、卡片明细、候选名单都用这一句，不另写别的说法。"""
+    from frappe import _
+
+    return _("{0} more items").format(count)
+
+
+def fit_lines(head, rows, more=more, limit=MESSAGE_MAX) -> str:
+    """一条消息：``head`` 几行 + ``rows`` 逐行，装得下几行列几行，装不下的不悄悄丢，末行 :func:`more`。
     全部装得下就没有末行。空行去掉。"""
     size = lambda text: len(text.encode("utf-16-le")) // 2 + 1  # noqa: E731 — 加换行
     head, rows = [str(line) for line in head if line], [str(row) for row in rows if row]
@@ -99,4 +106,4 @@ def typed_number(text, count):
     return index if 0 <= index < count else None
 
 
-__all__ = ["MESSAGE_MAX", "QUICK_LABEL_MAX", "choice_labels", "distinguish", "fit_lines", "typed_number"]
+__all__ = ["MESSAGE_MAX", "QUICK_LABEL_MAX", "choice_labels", "distinguish", "fit_lines", "more", "typed_number"]

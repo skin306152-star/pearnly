@@ -186,8 +186,10 @@ def _items(doc, result, totals, shown):
              "weight": "bold", "color": "#1B1B2B", "align": "end", "flex": 2, "wrap": True}]})
         rows.append({"type": "text", "text": detail, "size": "xxs", "color": "#6F688C", "wrap": True})
     if len(lines) > shown:
+        from pearnly_core.line_ui import labels
+
         rows.append({"type": "text", "size": "xxs", "color": "#6F688C", "margin": "sm",
-                     "text": _("{0} more items").format(len(lines) - shown)})
+                     "text": labels.more(len(lines) - shown)})
     if not lines:
         rows.append({"type": "text", "size": "xxs", "color": "#6F688C", "text": _("No items were read")})
     # 明细不加底色（用户 09-26）：与上面的字段同一块白底。

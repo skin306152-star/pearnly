@@ -1637,7 +1637,6 @@ intake.title,取り込みワークベンチ
 intake.wait.page,{0}/{1} ページ目
 intake.wait.queued,順番待ち
 intake.wait.uploading,アップロード中
-line.list.more,ほか {0} 件
 line.queue.more,残り {0} 件
 nav.cashier,POS レジ
 nav.clients,顧客管理
