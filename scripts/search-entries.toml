@@ -64,6 +64,7 @@ reason = "不是搜索框：按内部编号、状态词、原因码、文件名�
 places = [
   "apps/pearnly_core/pearnly_core/assistant/codes.py::canonical",
   "apps/pearnly_core/pearnly_core/assistant/files.py::_kept",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py::sweep",
   "apps/pearnly_core/pearnly_core/assistant/notices.py::for_references",
   "apps/pearnly_core/pearnly_core/assistant/waits.py::_by_key",
   "apps/pearnly_core/pearnly_core/assistant/webhook.py::_local",
