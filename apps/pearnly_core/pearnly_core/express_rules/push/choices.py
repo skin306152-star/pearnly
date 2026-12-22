@@ -410,6 +410,13 @@ def item_subject(direction, party_tax, party_name, item_name) -> str:
     return f"{supplier_subject(direction, party_tax, party_name)}|{norm_name(item_name)}"
 
 
+def service_item_subject(subject: str) -> str:
+    """行上写明只记账的销售行自己的归类键（12-23）：同一件东西出库时与只记账时能选的物料不同，一个键答不了两种，一批单并成一题会卡住。
+    第二段仍是对方、最后一段仍是品名（记住的选择列表照旧认）。"""
+    party, _sep, name = subject.rpartition("|")
+    return f"{party}|@service|{name}"
+
+
 def _money(value):
     try:
         amount = Decimal(str(value).replace(",", "").strip())
@@ -1509,16 +1516,28 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
         norm: str(row.get("code") or "").strip() for row, norm in zip(others, _norms(others))})
     asked = {question.get("subject") for question in needed if question.get("kind") == "item"}
     services: Dict[str, Dict[str, str]] = {}
-    for line, own in zip(rows_all, own_kinds):
+    undeclared = {subject_of(str(line.get("name") or "").strip()[:50]) for line, own in zip(rows_all, own_kinds) if not own}
+    # 写明只记账的排在后面看：同名的没写明的行先定（定成服务行就是同一件，不另问）
+    for line, own in sorted(zip(rows_all, own_kinds), key=lambda pair: pair[1] == "service"):
         if str(line.get("code") or "").strip() or str(line.get("account") or "").strip():
             continue
         label = str(line.get("name") or "").strip()[:50]
         norm, key = norm_name(label), subject_of(label)
-        if not norm or own == "stock" or kinds.get(norm) == "stock" or norm in items or key in asked \
-                or (batch == "stock" and own != "service" and kinds.get(norm) != "service") \
-                or (direct and not own and norm not in kinds):
+        if own == "service":
+            shared, key = key, service_item_subject(key)
+            if not norm or norm in services or key in asked or (shared in asked and shared in undeclared):
+                continue
+            # 自己的键没记过时，按这家对方 × 品名记过的（12-23 以前记的、公司规则）能用的照用；库存品用不上，重问
+            key, value = next(((subject, picked) for subject in (key, shared) for picked in (chosen("item", subject),)
+                               if picked == NEW or picked in other_codes), (key, ""))
+            if value:
+                services[norm] = {"choice": "new", "code": ""} if value == NEW else {"choice": "code", "code": value}
+                used("item", key)
+                continue
+        elif not norm or own == "stock" or kinds.get(norm) == "stock" or norm in items or key in asked \
+                or (batch == "stock" and kinds.get(norm) != "service") or (direct and norm not in kinds):
             continue
-        value = chosen("item", key)
+        value = "" if own == "service" else chosen("item", key)
         if value == NEW:
             services[norm] = {"choice": "new", "code": ""}
             used("item", key)
@@ -1526,7 +1545,7 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
             services[norm] = {"choice": "code", "code": value}
             kinds[norm] = "service"
             used("item", key)
-        elif value in codes and own != "service":
+        elif value in codes:
             items[norm], kinds[norm] = value, "stock"  # 人把这一行对到了一件库存品：照库存行写
             used("item", key)
         elif counts.get(norm) == 1 and norm in other_names:

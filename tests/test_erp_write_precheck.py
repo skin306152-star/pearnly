@@ -380,6 +380,22 @@ class SalesServiceItemAnswer(Precheck):
                          [*services, C.NEW])
         self.assertEqual(self.precheck.search_rows(key, "sales", question["search"], "P001")["options"], [])
 
+    def test_a_batch_with_one_line_shipped_and_one_record_only_can_be_answered_together(self):
+        """一批单：同一客户同一品名，一张只记账、一张出库。并成一题的话选库存品会整批被拒（`save` 按每张能选的核）；各是一题，一次答完。"""
+        self.book(3)
+        shipped = self.sale()
+        shipped["items"][0]["stock"] = True
+        collect = lambda body, given=None: self.precheck.collect(self.push.SALES, "CO-1", lambda: copy.deepcopy(body), given)  # noqa: E731
+        merged = card.merge([{"doc_id": f"S:{n}", "items": collect(body)["items"]} for n, body in enumerate((self.sale(), shipped))])
+        asked = [item for item in card.items_of(merged) if item["kind"] == "item"]
+        self.assertEqual([item["docs"] for item in sorted(asked, key=lambda item: item["docs"])], [["S:0"], ["S:1"]])
+        by_doc = {item["docs"][0]: item for item in asked}
+        seen = set()
+        for doc_id, body, value in (("S:0", self.sale(), "SRV01"), ("S:1", shipped, "P001")):
+            answer = [{"kind": "item", "subject": by_doc[doc_id]["subject"], "value": value}]
+            self.assertEqual(self.precheck.save("CO-1", collect(body, self.precheck.given_of(answer)), answer, seen), 1)
+        self.assertEqual([self.write_prepare(body)["payload"]["items"][0]["code"] for body in (self.sale(), shipped)], ["SRV01", "P001"])
+
     def test_a_stock_item_is_refused_and_one_remembered_before_is_asked_again(self):
         self.book(3)
         question = next(item for item in self.sell()["items"] if item["kind"] == "item")
