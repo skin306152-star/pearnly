@@ -420,6 +420,42 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(relay.finished({"type": "session.status_idle", "stop_reason": {"type": "requires_action"}}))
         self.assertFalse(relay.finished({"type": "agent.message"}))
 
+    def _relay_run(self, streams, clock):
+        """``streams``：每次接上事件流依次给的事件；``clock``：事件之间过去的秒数。回实际推出去的事件数与接了几次。"""
+        relay = sys.modules["pearnly_core.assistant.relay"]
+        now, opened, pushed = [0.0], [], []
+
+        def stream(_remote, ready):
+            ready()
+            opened.append(1)
+            for event in streams[len(opened) - 1]:
+                now[0] += clock
+                if event is None:
+                    raise ConnectionError("dropped")
+                yield event
+
+        api = types.SimpleNamespace(stream=stream, status=lambda _remote: "running")
+        fakes = {"_hold": lambda *_a: True, "_execute": lambda *_a: None, "_active": lambda *_a: None, "_note": lambda *_a: None,
+                 "_turn_ended": lambda *_a: None, "_reply_done": lambda *_a: None, "_keep_stopped": lambda *_a: None,
+                 "usage": mock.Mock(), "engine": types.SimpleNamespace(adapter=lambda: api),
+                 "time": types.SimpleNamespace(monotonic=lambda: now[0]),
+                 "frappe": mock.Mock(publish_realtime=lambda *_a, **_k: pushed.append(1), cache=mock.Mock(get=lambda _k: b""))}
+        with mock.patch.multiple(relay, **fakes):
+            relay._run("s", "p", "conv", "remote", "u", "key", "token", types.SimpleNamespace(set=lambda: None))
+        return len(pushed), len(opened)
+
+    def test_a_long_turn_is_followed_to_its_end(self):
+        # 限制整改 M26：原来一轮满 15 分钟就收线，之后模型调的工具没人执行
+        message, ended = {"type": "agent.message"}, {"type": "session.status_idle", "stop_reason": {"type": "end_turn"}}
+        self.assertEqual(self._relay_run([[message] * 40 + [ended]], 120), (41, 1))
+        # 中途断几次都接回来：收到过事件就重新数
+        self.assertEqual(self._relay_run([[message, None]] * 8 + [[ended]], 60), (9, 9))
+
+    def test_a_silent_session_does_not_hold_the_thread(self):
+        relay = sys.modules["pearnly_core.assistant.relay"]
+        self.assertEqual(self._relay_run([[None]] * 9, 1), (0, relay.RECONNECTS + 1))
+        self.assertEqual(self._relay_run([[None]] * 9, relay.QUIET_SECONDS + 1), (0, 1))
+
     def test_user_side_actions_attach_the_relay_before_posting(self):
         source = (CORE / "assistant/sessions.py").read_text(encoding="utf-8")
         for name, action in (("send", ".post("), ("confirm", ".post("), ("run_tool", "toolrun.execute(")):
