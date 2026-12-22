@@ -53,7 +53,7 @@ CREATE_ONLY = {
 }
 
 # 不是业务单据岗位的菜单：只勾这些的人不因此看得到商品、库存。
-NON_BUSINESS = ("home", "profile", "team", "tasks")
+NON_BUSINESS = ("home", "profile", "team", "tasks", "departments")
 
 
 # 产品管理员（同 `rules.ADMIN_ROLE`）：拥有本租户已开通的全部功能（`rules.admin_held`，用户 11-15），

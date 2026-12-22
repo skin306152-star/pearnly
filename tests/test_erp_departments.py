@@ -293,6 +293,8 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(self.module.permission(mine, "write"))
         self.assertFalse(self.module.permission(theirs, "read"))
         self.assertEqual(self.module.list_query(), "`tabERP Department`.`company` in ('CO-1')")
+        self.assertTrue(self.module.permission("DEP-1", "read"))
+        self.assertFalse(self.module.permission("DEP-9", "read"))
         self.caps.discard("company.manage")
         self.assertTrue(self.module.permission(mine, "read"))
         self.assertFalse(self.module.permission(mine, "write"))
@@ -350,6 +352,15 @@ class LockTests(unittest.TestCase):
         before = {"department_code": "01", "department_name": "Sales", "is_active": 1, "company": "CO-1",
                   "express_code": None}
         self.namespace["guard"](self.doc(before, department_name="Sales team", is_active=0))
+
+
+class MenuTests(unittest.TestCase):
+    def test_ticking_departments_gives_nothing_but_department_upkeep(self):
+        namespace = {}
+        exec(compile((ERP / "access/menu.py").read_text(), "menu.py", "exec"), namespace)
+        self.assertEqual(namespace["capabilities"]({namespace["role"]("departments")}),
+                         {"departments.manage", "company.read"})
+        self.assertIn("departments", namespace["NON_BUSINESS"])
 
 
 if __name__ == "__main__":
