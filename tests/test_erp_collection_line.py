@@ -584,6 +584,12 @@ class Steps(Base):
             self.assertEqual(self.payload()["picked"], ["IV6900079"])
             self.assertIn("IV6900079", card)  # 勾上的一定列出来
             self.assertIn("1 selected · total 10.00", card)
+            SESSIONS["U1"]["payload"]["picked"] = [row["docnum"] for row in rows[:50]]
+            self.type("IV6900079")  # 满 50 张再勾：当场说，不加进去
+            self.assertEqual(self.last_text(), "At most 50 invoices")
+            self.assertEqual(len(self.payload()["picked"]), 50)
+            SESSIONS["U1"]["payload"]["picked"] = ["IV6900079"]
+            self.tap("a=col&s=inv&v=IV6900000")
             self.assertEqual(len([item for item in self.flex_buttons() if "s=inv&" in item["data"]]), 50)
 
     def test_picking_invoices_toggles_and_shows_the_running_total(self):

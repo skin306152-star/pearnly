@@ -2611,7 +2611,7 @@ class CurrentBookGroupTests(unittest.TestCase):
         self.remembered = []
         document_policy = types.SimpleNamespace(
             record=lambda workspace, key, value, seen="": self.remembered.append((workspace, key, value)),
-            read=lambda workspace: {})
+            read=lambda workspace: {key: value for _workspace, key, value in self.remembered})
         self.assessed = []
 
         def assess(name, connection, account_set, posting_kind=None, *, trigger, route_device="", **kw):
@@ -2709,6 +2709,20 @@ class CurrentBookGroupTests(unittest.TestCase):
         self.assertEqual(len(queued), 1)
         judged = {item[0] for item in self.assessed}
         self.assertEqual(judged, {"b", "c", "again", *(f"m{n:03}" for n in range(120))} - {job["names"][0]})
+
+    def test_the_background_stops_once_another_account_set_is_chosen(self):
+        module, _calls = self._module({}, rules=self.rules, tasks={"a", "b"})
+        queued = []
+        with mock.patch.object(frappe, "enqueue", lambda path, **kw: queued.append(kw), create=True), \
+                mock.patch.object(module, "GROUP_NOW", 1):
+            fresh_request()
+            module.choose_account_set("a", "S:\\69EXP\\ABC2")
+            [job] = queued
+            workspace, key, _value = self.remembered[-1]
+            self.remembered.append((workspace, key, "s:\\69exp\\abc"))  # 排队期间改选了另一份
+            before = list(self.assessed)
+            module.continue_group(job["found"], job["names"])
+        self.assertEqual((self.assessed, len(queued)), (before, 1))
 
     def test_the_cc_tool_gets_the_names_of_the_group_it_carried_on(self):
         """CC 工具列同组每张交 CC 转告（10-19 lab）：`push_to_account_set` 带接着判了的单据名（按单据日期先后），页面不给。"""
