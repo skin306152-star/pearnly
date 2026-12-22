@@ -750,8 +750,25 @@ class WindowsDesk:
 
         tree = self.menu_tree(max(MENU_DEPTH, len(path) + 1))
         if not tree:
-            raise Refused("menu not found")
+            raise Refused(f"menu not found ({self._menu_note()})")
         return M.resolve(tree, path, name)
+
+    def _menu_note(self) -> str:
+        """菜单读不到时带进说明的事实（只读）：主窗有没有原生菜单句柄、顶层几项、主窗看得见的子控件类名。云端 Express 主窗是
+        另一套界面库（BCGControlBar），菜单读不到时要分清是「没有原生菜单」还是「有句柄但读不出项」。"""
+        try:
+            main = self.main_window()
+            hwnd = HWND(main["hwnd"]) if main else None
+            menu = user32.GetMenu(hwnd) if hwnd else None
+            count = int(user32.GetMenuItemCount(menu)) if menu else 0
+            kids = []
+            for child in (self._children(hwnd) if hwnd else []):
+                name = self._cls(child).split(":")[0] if user32.IsWindowVisible(child) else ""
+                if name and name not in kids:
+                    kids.append(name)
+            return f"GetMenu={'yes' if menu else 'null'} items={count} main={str((main or {}).get('cls') or '')[:24]} kids={','.join(kids[:10])}"
+        except Exception as error:  # noqa: BLE001 - 说明拿不到不影响原来的拒绝
+            return f"note failed: {type(error).__name__}"
 
     def menu_command(self, path: List[str], name: str = "") -> int:
         return self.menu_resolve(path, name)[0]

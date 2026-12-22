@@ -132,3 +132,30 @@ def test_a_readable_status_bar_never_falls_back_to_file_holders(tmp_path):
     with pytest.raises(NeedHuman):
         s.ensure_open()
     assert desk.asked == [] and not s.attached
+
+
+def test_each_change_of_the_holders_verdict_is_logged_once_with_what_was_found(tmp_path, caplog):
+    """云端真机上这一步只能靠日志定因：进程号、比了几个目录、目标目录表文件数、谁开着哪个目录；等待中每 2 秒查一次，结论不变不重复记。"""
+    import logging
+
+    desk, s, *_ = _cloud(tmp_path / "a", holders={"T": [], "D": []})
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(NeedHuman):
+            s.ensure_open()
+    lines = [r.getMessage() for r in caplog.records if "operator book holders" in r.getMessage()]
+    assert len(desk.asked) > 1 and len(lines) == 1
+    assert f"pid={PID}" in lines[0] and "dirs=2" in lines[0] and "target=TEST" in lines[0] and "verdict=none" in lines[0]
+
+    desk, s, *_ = _cloud(tmp_path / "b", holders={"T": [PID], "D": [7]})
+    with caplog.at_level(logging.INFO):
+        caplog.clear()
+        s.ensure_open()
+    line = next(r.getMessage() for r in caplog.records if "operator book holders" in r.getMessage())
+    assert "verdict=ok" in line and f"TEST=[{PID}]" in line and "DAT=[7]" in line
+
+    desk, s, *_ = _cloud(tmp_path / "c", fail=True)
+    with caplog.at_level(logging.INFO):
+        caplog.clear()
+        with pytest.raises(NeedHuman):
+            s.ensure_open()
+    assert any("error='book holders query timed out'" in r.getMessage() for r in caplog.records)

@@ -64,7 +64,7 @@ class Queue:
 
 def test_an_operator_result_that_was_not_saved_is_written_to_the_log(caplog):
     task = SimpleNamespace(id="t9", invoice_no="", payload={"operator": {"batch": {"id": "b1", "doc": "CC11214-0002"}}})
-    result = {"status": "human", "reason": "menu_choice", "detail": "HP: " + "x" * 400,
+    result = {"status": "human", "reason": "menu_choice", "detail": "HP: " + "x" * 1200,
               "meta": {"batch": "b1", "doc_type": "HP", "menu_options": ["a", "b"]}}
     with caplog.at_level(logging.INFO):
         out = worker._ack_operator(SimpleNamespace(ui_lang="zh"), Queue(), task, result, {"operator": result["meta"]})
@@ -73,7 +73,7 @@ def test_an_operator_result_that_was_not_saved_is_written_to_the_log(caplog):
     text = line.getMessage()
     assert line.levelno == logging.WARNING
     assert "doc=CC11214-0002" in text and "status=human" in text and "reason=menu_choice" in text
-    assert "menu_options=2" in text and "x" * 196 in text and "x" * 201 not in text  # 说明只取前 200 字
+    assert "menu_options=2" in text and "x" * 996 in text and "x" * 1001 not in text  # 说明只取前 1000 字
     caplog.clear()
     with caplog.at_level(logging.INFO):
         worker._ack_operator(SimpleNamespace(ui_lang="zh"), Queue(), task,
