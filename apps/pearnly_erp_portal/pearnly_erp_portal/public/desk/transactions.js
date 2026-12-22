@@ -793,16 +793,17 @@
 	// 没选物料的行没有选项、照旧手打。已存 / 识别带来的单位不在里面时留着显示（清掉会被当成基本单位、数量就错了），提交照旧由服务端拒。
 	// `active` 给了且为假（采购 / 销售只记账的行）：不限。
 	// 换物料时先清空旧选项再写新单位：控件按手上的选项核，旧选项会把新物料的单位当成不认得的清掉。
-	p.trade.unit_field = editable => editable ? {fieldtype: "Autocomplete", max_items: 50} : {fieldtype: "Data"};
+	p.trade.unit_field = editable => ({fieldtype: editable ? "Autocomplete" : "Data", ...(editable ? {max_items: 50} : {})});
 	// 同一次选物料会连着要几回，几秒内用同一份；不留更久——人去物料页加了单位回来要看得到。
 	const UNITS_KEPT_MS = 5000;
 	const product_units = new Map();
 	const units_of = product => {
 		const kept = product_units.get(product);
 		if (kept && Date.now() - kept.at < UNITS_KEPT_MS) return kept.units;
-		const units = p.call("pearnly_erp_portal.masters.selection.api_units", {product});
+		// 取不到的不留着，下回再取；错照样交给调用方（`bind_units` 记下来）
+		const units = Promise.resolve(p.call("pearnly_erp_portal.masters.selection.api_units", {product}))
+			.catch(error => { product_units.delete(product); throw error; });
 		product_units.set(product, {at: Date.now(), units});
-		units.catch(() => product_units.delete(product));
 		return units;
 	};
 	p.trade.bind_units = async (form, {active} = {}) => {

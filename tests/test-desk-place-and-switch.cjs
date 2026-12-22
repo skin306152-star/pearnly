@@ -150,7 +150,8 @@ function load_editor() {
   const frappe = { provide() {}, pearnly: {}, boot: { pearnly_pages: [], pearnly_company: 'CO-1', pearnly_companies: [] },
     re_route: {}, model: {}, realtime: { on() {}, off() {} }, ui: { Sidebar: class {} }, datetime: { str_to_user: v => v },
     breadcrumbs: { set_custom_breadcrumbs() {}, add() {} }, utils: { escape_html: v => v, get_link_title: () => 'Main', fetch_link_title: async () => 'Main' },
-    msg_dialog: null, call: async ({ method, args }) => { calls.push({ method, args }); return { message: { unit_cost: 12, unit: 'pc' } }; } };
+    msg_dialog: null, call: async ({ method, args }) => { calls.push({ method, args });
+      return { message: method.endsWith('api_units') ? ['pc', 'box'] : { unit_cost: 12, unit: 'pc' } }; } };
   const context = { frappe, window: { addEventListener() {} }, document: { body: { classList: { add() {} } }, addEventListener() {},
     createTextNode: text => text }, $: node, __: k => k, locals: {}, setTimeout, clearTimeout,
     localStorage: { getItem() { return null; }, setItem() {}, length: 0, key() {} } };
@@ -160,7 +161,8 @@ function load_editor() {
   p.layout = (_parent, fields) => {
     const values = {}, fields_dict = {};
     for (const df of fields) if (df.fieldname) fields_dict[df.fieldname] = { df, $wrapper: node(), input: { addEventListener() {} },
-      $input: { val: () => '' }, get_value: () => values[df.fieldname] };
+      $input: { val: () => '' }, get_value: () => values[df.fieldname], set_input(value) { values[df.fieldname] = value; },
+      set_data(rows) { this.rows = rows.map(value => ({ value, label: value })); }, get_data() { return this.rows || []; } };
     return { fields_dict, sections: [{ head: node(), collapse() {} }], get_value: key => values[key],
       set_value: async (key, value) => { values[key] = value; }, set_values: async changes => { Object.assign(values, changes); },
       set_df_property: (key, prop, value) => { if (fields_dict[key]) fields_dict[key].df[prop] = value; } };
