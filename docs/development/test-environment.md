@@ -191,15 +191,12 @@ bash scripts/testenv.sh lab-stop cowork    # testcowork 切回线上 → 停栈�
   只在需要不接统一身份的空白站点时用；它现在与导入的账本共用一个账本站，`lab-init` 会往里登记 `T-TESTCOWORK`。
 - 与线上不同 / 边界：OCR 读的是测试机 `/run/secrets/ocr.json`（线上真凭据，识别是**真实付费调用**，只在人工验收时用）；
   账本是导入时的副本，扣费不回写线上。Cowork 独立账号池 `pearnly-cowork` 线上已有（erpcowork 签在那里）；`testcowork` 是拆池前开的，仍签到业务账号池，搬池方案见 [testcowork 改到 Cowork 号池](../work/2026-10-19-testcowork-cowork-realm.md)。搬过之后测试机上导入的那份还是搬之前的副本（签业务池），要和线上一致就 `PEARNLY_TESTENV_REFRESH=1` 重新导入。
-- **测 Claude 路线 / 统一原件层（2026-10-18 原件层实测的做法）**：
-  1. 甲骨文 8443 已对办公室 IP 放行。办公室 IP 变了，要在甲骨文安全列表（用户点）和那台的 iptables 里同时改。
-  2. `lab-start` 会重写 `/opt/pearnly-testenv/env`，所以要在它之后把甲骨文那 6 个变量（本机
-     `~/.config/pearnly-claude-ocr/runtime.env`）追加进这个文件，再跑一次 `live <app>`，让容器带上变量重建。
-  3. 用 `bench --site <测试租户> set-config pearnly_ocr_engine claude` 切到 Claude，再 `clear-cache`。
-     `bench --site … execute pearnly_core.originals.store.where` 回 `oracle` 就对了。
-  4. 测完先 `set-config pearnly_ocr_engine None` 删掉这个键（测试租户原来都没有），从 env 删掉那 6 个变量，再 `lab-stop`。
-  - 这样测时原件真的存在甲骨文（生产同一台），Claude 调用真的付费，所以只用小样本、测完删数据。
-    删单 / 删登记会连甲骨文原件一起删。
+- **测试栈不接真实识别（2026-12-22 用户定）**：不许把 `~/.config/pearnly-claude-ocr/runtime.env` 追加进测试栈的 `env`，
+  那里的地址就是线上识别服务，追加后每次识别都花线上的钱。10-18 写在这里的追加做法作废。不是改识别本身的测试按下面取票面：
+  - 不从上传开始测的，直接造「已识别」的记录：Cowork 照 `scripts/flows/cowork_cc_guide_docs_lib.py`，ERP 照 `scripts/flows/erp_cc_operator_intake.py`；
+  - 要从上传开始测的，放本机实验栈，只把「模型看图」换成假的；
+  - 域名指向线上时，在 testerp / testcowork 上传票就是线上真识别，测试不这样传；
+  - 确实要走真识别的端到端，先由主会话点名并定张数。
 - **Cowork 识别的 Cloud Run 地址（2026-10-02 发现；10-18 再看已指向生产 `cowork-ocr`）**：测试机这份 `testcowork` 的 `pearnly_cowork_ocr_remote.url` 仍是
   `https://cowork-ocr-test-…a.run.app`，这个 Cloud Run 服务已经不存在（404），所以上传在转发 Cloud Run 那一步就失败
   （`RemoteError: remote_http_404`）。要在测试机上真实上传 / 识别，先补一个测试用 Cloud Run 服务，或临时把 url 指向生产
