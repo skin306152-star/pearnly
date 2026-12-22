@@ -87,7 +87,7 @@ def print_language(lang) -> str:
 
 def adjust_sections(rows: list) -> list:
     """物料调整单按「增加 / 减少」分两段（没有的那段不出）：同一个仓的行排在一起，序号按印出来的顺序往下编。每段带小计：几条明细；
-    单位都一样才合计数量；每行都有成本才合计金额（减少的行单上不存成本，不合计）。"""
+    单位都一样才合计数量；每行都有成本才合计金额。"""
     order = list(dict.fromkeys(row.get("warehouse") for row in rows))
     out, number = [], 0
     for key, kept in (("increase", [row for row in rows if d(row["value"]) > 0]), ("decrease", [row for row in rows if d(row["value"]) < 0])):
@@ -116,20 +116,20 @@ def same_unit_total(rows: list, sign: bool = True) -> str:
 
 
 def adjust_pages(sections: list, size: int = ROWS_PER_PAGE) -> list:
-    """两段连着排，每页 ``size`` 格：段标题、明细、小计各占一格。段标题不落在页尾，小计总跟着最后一条明细；换页接着印的段重出标题
-    （``more``）；空格补在页尾。"""
+    """两段连着排，每页 ``size`` 格：段标题、明细各占一格。换页接着印的段重出标题（``more``），段标题不落在页尾；小计每段只出一次、
+    总跟在最后一条明细下面（正好满页时多占一格，版面放得下）。空格只补在末页，中间的页不留空行。"""
     out = [[]]
     for section in sections:
-        lines = [[{"line": "item", **row}] for row in section["rows"]]
-        lines[-1].append({"line": "total", "key": section["key"], "count": section["count"], "qty": section["qty"], "amount": section["amount"]})
-        if size - len(out[-1]) < 1 + len(lines[0]):
+        if size - len(out[-1]) < 2:
             out.append([])
         out[-1].append({"line": "head", "key": section["key"], "more": False})
-        for group in lines:
-            if size - len(out[-1]) < len(group):
+        for row in section["rows"]:
+            if len(out[-1]) >= size:
                 out.append([{"line": "head", "key": section["key"], "more": True}])
-            out[-1] += group
-    return [page + [None] * (size - len(page)) for page in out]
+            out[-1].append({"line": "item", **row})
+        out[-1].append({"line": "total", "key": section["key"], "count": section["count"], "qty": section["qty"], "amount": section["amount"]})
+    out[-1] += [None] * (size - len(out[-1]))
+    return out
 
 
 COUNT_ROWS_PER_PAGE = 22  # 盘点表 A4 竖版每页行数

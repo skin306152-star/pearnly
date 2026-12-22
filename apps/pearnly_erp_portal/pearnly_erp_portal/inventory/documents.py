@@ -93,6 +93,31 @@ def _destination(warehouse, to_warehouse, company) -> str:
     return to_warehouse
 
 
+def posted_costs(doc) -> dict:
+    """出货的行过账时的实际成本（行上不存，只在库存流水里）→ ``{行号: {unit_cost, amount}}``，都是 Decimal：``unit_cost`` 按行上单位、
+    不带符号，``amount`` 是那笔流水的金额、记成负数（流水上的金额不带方向）。草稿（没有流水）、过账时成本还没确立的行不在结果里——没有就是没有，不当 0。
+    作废的单照取原来那笔（冲回的流水 ``ref_type = void``，不算）。一行一笔流水，按 物料 + 仓 + 数量 对上；同样的几行都按同一个均价出。"""
+    lines = [line for line in doc.lines if doc.direction == "out" or (doc.direction == ADJUST and contracts.d(line.qty) < 0)]
+    if not lines or doc.status == "draft":
+        return {}
+
+    def key(product, warehouse, qty):
+        return product, warehouse, contracts.d(qty).quantize(contracts.d("0.001"))
+
+    moves = {}
+    for move in frappe.get_all(stock.MOVEMENT, filters={"ref_type": doc.ref_type or "stock_entry", "ref_id": doc.name},  # bounded: 这张单的流水
+                               fields=["product", "warehouse", "qty", "factor", "cost_known", "unit_cost", "value_delta"],
+                               order_by="creation asc, name asc", limit_page_length=0):
+        moves.setdefault(key(move.product, move.warehouse, move.qty), []).append(move)
+    out = {}
+    for line in lines:
+        found = moves.get(key(line.product, line.warehouse or doc.warehouse, line.qty))
+        move = found.pop(0) if found else None
+        if move and move.cost_known:
+            out[line.idx] = {"unit_cost": contracts.d(move.unit_cost) * contracts.d(move.factor or 1), "amount": -abs(contracts.d(move.value_delta))}
+    return out
+
+
 def _line_row(line) -> dict:
     return {"product": line["product"], "qty": line["qty"], "unit": line.get("unit"), "unit_cost": line.get("unit_cost"),
             "unit_cost_manual": 1 if line.get("unit_cost_manual") else 0, "warehouse": line["warehouse"]}

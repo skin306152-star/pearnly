@@ -186,11 +186,28 @@ def _base(kind, doc, company, number, posting_date, remarks, void) -> dict:
             "void": bool(void), "currency": "THB"}
 
 
+def _costs(doc) -> dict:
+    """出入库单每行的单位成本与金额 → ``{行号: (单价, 金额)}``（入库、出库、物料调整同一处取，12-22）：
+    出货的行（出库、调整的减少行）印库存流水里过账时的实际成本（`documents.posted_costs`），金额为负；
+    入货的行印单上的成本。没有成本的行（没过账、成本还没确立、入库没填单价）不在结果里，版面留空，不印 0.00；
+    看不到成本的人一行都没有。"""
+    from pearnly_erp_portal.access import guard
+    from pearnly_erp_portal.inventory import documents
+
+    if not guard.cost_visible():
+        return {}
+    out = {idx: (row["unit_cost"], row["amount"]) for idx, row in documents.posted_costs(doc).items()}
+    for line in doc.lines:
+        cost = contracts.d(line.unit_cost)
+        incoming = doc.direction == "in" or (doc.direction == ADJUST and contracts.d(line.qty) > 0)
+        if incoming and (cost or line.unit_cost_manual):  # 库里没有成本也存成 0：不是人填的 0 当作没有
+            out[line.idx] = (cost, cost * contracts.d(line.qty))
+    return out
+
+
 def _stock_move(doc) -> dict:
     """调拨单 / 物料调整单：先印这张单做了什么（从哪个仓到哪个仓；增加、减少各几条），再列明细（用户 12-22「按照主要的事件展示」）。
-    调整单按增加 / 减少分两段，数量带正负，各行可以不同仓（同界面）；单位成本只有增加的行有（减少的行按出货时均价出，单上不存），
-    看不到成本的人两栏都空着。"""
-    from pearnly_erp_portal.access import guard
+    调整单按增加 / 减少分两段，数量带正负，各行可以不同仓（同界面）；成本见 `_costs`。"""
     from pearnly_erp_portal.inventory import documents, warehouses
 
     company = frappe.db.get_value("ERP Warehouse", doc.warehouse, "company")
@@ -200,14 +217,11 @@ def _stock_move(doc) -> dict:
     places = {row.name: warehouses.label(row) for row in frappe.get_all(  # bounded: 这张单上的仓
         "ERP Warehouse", filters={"name": ["in", names or [""]]},
         fields=["name", "warehouse_name", "warehouse_code", "express_code"], limit_page_length=0)}
-    units, costs = _units(doc), doc.direction == ADJUST and guard.cost_visible()
+    units, costs = _units(doc), _costs(doc) if doc.direction == ADJUST else {}
     rows = []
     for line in doc.lines:
         product = products.get(line.product) or {}
-        cost = contracts.d(line.unit_cost) if costs and contracts.d(line.qty) > 0 else None
-        if not cost and not line.unit_cost_manual:
-            cost = None  # 库里没有成本存成 0：不是人填的 0 当作没有，不印 0.00
-        cost_total = cost * contracts.d(line.qty) if cost is not None else None
+        cost, cost_total = costs.get(line.idx) or (None, None)
         rows.append({"code": contracts.goods_code(product), "name": product.get("product_name") or "",
                      "spec": product.get("spec") or "", "value": line.qty, "cost_total": cost_total, "warehouse": places.get(line.warehouse or doc.warehouse, ""),
                      "unit": line.unit or base_units.get(line.product) or "", "qty": contracts.signed(line.qty) if doc.direction == ADJUST else contracts.qty(line.qty),
@@ -233,15 +247,14 @@ def _stock(doc) -> dict:
         return _stock_move(doc)
     company = frappe.db.get_value("ERP Warehouse", doc.warehouse, "company")
     products = _products(line.product for line in doc.lines)
-    rows = []
+    rows, costs = [], _costs(doc)
     for line in doc.lines:
         product = products.get(line.product) or {}
-        cost = contracts.d(line.unit_cost)
+        cost, amount = costs.get(line.idx) or (None, None)
         rows.append({"code": contracts.goods_code(product), "name": product.get("product_name") or "",
                      "spec": product.get("spec") or "",
                      "unit": line.unit or product.get("unit") or "", "qty": contracts.qty(line.qty),
-                     "price": contracts.money(cost) if cost is not None else "",
-                     "amount": contracts.money(cost * contracts.d(line.qty)) if cost is not None else ""})
+                     "price": contracts.money(cost), "amount": contracts.money(None if amount is None else abs(amount))})
     kind = ISSUE if doc.direction == "out" else RECEIPT
     ctx = _base(kind, doc, company, doc.doc_no, doc.posting_date, doc.reason, doc.status == "void")
     warehouse = _warehouse(doc.warehouse)
