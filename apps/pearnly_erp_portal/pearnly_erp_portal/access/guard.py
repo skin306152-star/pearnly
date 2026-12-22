@@ -84,21 +84,28 @@ def own_only(doctype, user=None) -> bool:
 
     采购、销售、收银小票与班次（`rules.PERSONAL`）每个岗位都勾着（用户 12-15，`access.setup.own_rows`）；团队管理里勾了
     「看全部记录」的人多一行不带的，就看授权公司（`masters.company.allowed_companies`，原生 User Permission）的全部。
-    其余表不勾，不分谁录的。管理员永远看全部。"""
+    收银日汇总跟着小票走（:data:`WHOLE_OF`）。其余表不勾，不分谁录的。管理员永远看全部。"""
     from pearnly_core.desk import own_records
+
+    doctype = WHOLE_OF.get(doctype, doctype)
 
     if not doctype or _is_superuser(user):
         return False
     return own_records.own_only(doctype, user, admin_roles=rules.ADMIN_ROLES)
 
 
+# 由别人的单一起合成、没有归属人的单：只看自己小票的人看不到全天合计（里面有别的收银员收的款）。按小票那张表判，一张都不算「自己的」；
+# 待处理、CC 列表与取单、答题核对、单据页弹窗都从 :func:`scope_filters` 拿同一个结果
+WHOLE_OF = {"ERP POS Day Summary": "ERP Sale"}
 # 「自己的」按哪一列认：收银小票与班次按收银员，其余按录入人（网页、收银台、原生钩子、CC 同一份）。
 SCOPE_FIELDS = {"ERP Sale": "cashier", "ERP Shift": "cashier"}
 
 
 def scope_filters(doctype, user=None, field=None) -> dict:
     """列表、汇总、单张的「看谁的」条件：看全部的 ``{}``；这张表对本人只看自己的（:func:`own_only`）时 ``{列: 本人}``，
-    列按 :data:`SCOPE_FIELDS`（收银两表是收银员，其余是录入人）。"""
+    列按 :data:`SCOPE_FIELDS`（收银两表是收银员，其余是录入人）；没有归属人的合成单（:data:`WHOLE_OF`）一张都没有。"""
     if not own_only(doctype, user):
         return {}
+    if doctype in WHOLE_OF:
+        return {"name": ""}  # 单号不会是空的：列表查不到、单张对不上
     return {field or SCOPE_FIELDS.get(doctype, "owner"): user or frappe.session.user}

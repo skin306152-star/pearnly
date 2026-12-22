@@ -5561,6 +5561,70 @@ class ExpressWaiting(PushModule):
                 with mock.patch.object(api.guard, "scope_filters", lambda doctype, mine=mine: mine, create=True):
                     self.assertEqual(api._document("Purchase Document", "PUR-1")["name"], "PUR-1")
 
+    def test_a_day_summary_is_only_for_people_who_see_all_receipts(self):
+        """收银日汇总是全天合计：只看自己小票的收银员，待处理清单、CC 取单、答题核对、单据页弹窗四处都拿不到、动不了；自己小票上点
+        「Express」只给状态。看全部的人（主账号、勾了「看全部记录」）四处都照旧。"""
+        api = self.api()
+        from pearnly_core.desk import own_records
+        from pearnly_erp_portal.express import cc_tools, pending, precheck
+
+        day, sale = api.push.POS_DAY, api.pos_day.SALE
+        row = {"name": "PDS-1", "company": "CO-1", "owner": "Administrator", "day": "2026-12-01", "status": "submitted",
+               "ledger_state": "held", "ledger_reason": "express.pos_net_negative", "grand_total": 900}
+        receipts = [("PDS-1", "mine@x"), ("PDS-1", "other@x")]
+        asked = []
+
+        def get_value(doctype, name, fields, as_dict=False):
+            return Row({key: row.get(key) for key in fields}) if as_dict else row.get(fields)
+
+        def get_all(doctype, filters=None, **kwargs):
+            asked.append(filters)
+            return [] if filters.get("name") == "" else [Row({**{key: row.get(key) for key in kwargs["fields"]}, "modified": ""})]
+
+        def exists(doctype, filters):
+            return doctype == sale and any(filters["express_summary"] == name and filters.get("cashier", who) == who for name, who in receipts)
+
+        def throw(message, exc=Exception):
+            raise exc(message)
+
+        def four(user):
+            api.frappe.session.user = user
+            listed = [item["name"] for item in pending._ledger_rows(day, companies=["CO-1"], user=user)]
+            try:
+                opened = api._document(day, "PDS-1", write=True)["name"]
+            except api.frappe.PermissionError:
+                opened = None
+            fetched = cc_tools._row(cc_tools.KINDS["pos_day"], "PDS-1")
+            return listed, bool(fetched), precheck.resolve_target("CO-1", "D:PDS-1"), opened
+
+        before = api.frappe.session.user
+        self.addCleanup(lambda: setattr(api.frappe.session, "user", before))
+        with mock.patch.object(own_records, "own_only", lambda doctype, user=None, ptype="read", admin_roles=():
+                               doctype == sale and (user or api.frappe.session.user) not in ("boss@x", "all@x")), \
+                mock.patch.object(api.guard, "require", lambda capability: None), \
+                mock.patch.object(api.guard, "has", lambda capability, user=None: True), \
+                mock.patch.object(api.guard, "_is_superuser", lambda user=None: False), \
+                mock.patch.object(api.frappe.db, "get_value", get_value), mock.patch.object(api.frappe.db, "exists", exists, create=True), \
+                mock.patch.object(api.frappe, "get_all", get_all, create=True), mock.patch.object(api.frappe, "throw", throw), \
+                mock.patch.object(api.frappe, "clear_messages", lambda: None, create=True), \
+                mock.patch.object(cc_tools, "_pos_off", lambda kind, name: False), \
+                mock.patch.object(api.push, "company_of", lambda d, n: "CO-1"), mock.patch.object(api, "doc_ledger", lambda found: "express"), \
+                mock.patch.object(api.companies, "allowed_companies", lambda user=None: ["CO-1"]):
+            for user in ("mine@x", "nobody@x"):
+                self.assertEqual(four(user), ([], False, None, None), user)
+            for user in ("boss@x", "all@x"):
+                self.assertEqual(four(user), (["PDS-1"], True, (day, "PDS-1"), "PDS-1"), user)
+            api.frappe.session.user = "mine@x"
+            shown = api.document_express(day, "PDS-1")
+            self.assertEqual((shown["state"], shown["reason"], shown["ledger"]), ("held", "express.pos_net_negative", "express"))
+            self.assertEqual((shown["needed"], shown["can_answer"], shown["can_retry"], shown["can_mark_handled"]), ([], False, False, False))
+            for act in (lambda: api.retry(day, "PDS-1"), lambda: api.answer(day, "PDS-1", "[]"), lambda: api.mark_handled(day, "PDS-1", "x")):
+                with self.assertRaises(api.frappe.PermissionError):
+                    act()
+            api.frappe.session.user = "nobody@x"  # 这天没有自己的小票：状态也不给
+            with self.assertRaises(api.frappe.PermissionError):
+                api.document_express(day, "PDS-1")
+
     def test_mrerp_retry_and_answer_go_to_the_mrerp_import(self):
         api = self.api()
         failed = Row(name="PUR-1", company="CO-1", ledger_target="mrerp", ledger_state="failed", ledger_reason="ERR_X",
