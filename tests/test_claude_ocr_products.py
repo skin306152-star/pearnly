@@ -354,6 +354,20 @@ class Upright(unittest.TestCase):
 
 
 class Erp(unittest.TestCase):
+    def test_payment_written_on_the_document_reaches_both_products(self):
+        """12-22：读法早就抄下了付款方式与账期，ERP 整栏丢掉、Cowork 只认几个词。两边按同一份 ``payment_terms`` 定。"""
+        from pearnly_cowork.ocr.execution import claude as cowork
+        from pearnly_erp_portal.recognition import claude
+
+        for kind, extra, erp, status in (
+                ("tax_invoice", {"payment_method": "เงินสด"}, "cash", "paid"), ("tax_invoice", {"payment_method": "โอนเงิน"}, "transfer", "paid"),
+                ("tax_invoice", {"notes": "เงื่อนไขการชำระเงิน: เครดิต 30 วัน"}, "credit", "credit"),
+                ("receipt", {"notes": "Terms 30 days"}, None, ""), ("tax_invoice", {"due_date": "2026-05-31"}, None, "")):
+            read = voucher(doc(**extra), kind=kind)
+            self.assertEqual(claude.to_raw(read, read["documents"][0], "sales").get("printed_payment"), erp, extra)
+            self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase").get("printed_payment"), erp, extra)
+            self.assertEqual(cowork.invoice(read, read["documents"][0], False)["payment_status"], status, extra)
+
     def test_purchase_and_sales_fields(self):
         from pearnly_erp_portal.recognition import claude
         read = voucher(doc())

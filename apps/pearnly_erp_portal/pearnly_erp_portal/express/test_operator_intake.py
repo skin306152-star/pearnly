@@ -222,6 +222,27 @@ class Precheck(Base):
         self.assertEqual(operator.payment_subject("sales", result), "erp-intake-pay:sales|0107536000633")
         self.assertEqual(operator.payment_subject("sales", {**result, "doc_no": "IV2"}), operator.payment_subject("sales", result))
 
+    def test_payment_written_on_the_document_is_settled_before_what_was_remembered(self):
+        """12-20 真机：老客户按记住的「赊」，票面写明「ชำระโดย: เงินสด」的那张被写成 IV。票面写明的另归一类：记住的赊不盖它、不再问；
+        没写明的照旧用记住的；人把写明的改掉过一次，只管这一对方写着同样付款的票。"""
+        cash = {"buyer_name": "Pearnly", "buyer_tax_id": "0105531092104", "doc_no": "ES-1", "printed_payment": "cash"}
+        plain = {key: value for key, value in cash.items() if key != "printed_payment"}
+        memory = {operator.payment_subject("sales", plain): operator.UNPAID}
+        doc = self.doc(lines=[{"decided": True}])
+        with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject: memory.get(subject, "")):
+            item = operator.intake_items("CO-1", doc, cash)[0]
+            self.assertEqual((item["value"], item["source"]), ("cash", "face"))
+            item = operator.intake_items("CO-1", doc, plain)[0]
+            self.assertEqual((item["value"], item["source"]), (operator.UNPAID, "remembered"))
+            for face, want in ((cash, "cash"), ({**plain, "printed_payment": "credit"}, operator.UNPAID),
+                               ({**plain, "printed_payment": "cheque"}, "other"), (plain, operator.UNPAID)):  # 销售没有支票
+                record = SimpleNamespace(direction="sales", result=json.dumps(face))
+                self.assertEqual(operator.remembered_payment("CO-1", record), want, face)
+            memory[operator.payment_subject("sales", cash)] = "transfer"
+            item = operator.intake_items("CO-1", doc, cash)[0]
+            self.assertEqual((item["value"], item["source"]), ("transfer", "remembered"))
+        self.assertLessEqual(len(operator.payment_subject("sales", {"buyer_name": "น" * 200, "printed_payment": "cash"})), 140)
+
     def test_payment_is_asked_even_when_express_asks_too(self):
         """11-08 复核（管钱）：Express 那边也要人选（例如同税号几个客户）时，原来只问 Express 那几项，付款没问、交单按默认已付现金。"""
         doc = self.doc()
@@ -693,6 +714,19 @@ class Submit(Base):
         # 记住的「未付」写回记录（同时记成已定）后才提交
         self.assertEqual([(values["is_paid"], json.loads(values["line_choices"])["payment_decided"]) for values in written],
                          [(0, True)])
+
+    def test_payment_written_on_the_document_is_written_without_asking(self):
+        self.choices = {"lines": [{"decided": True}]}
+        self.db.get_value.side_effect = lambda doctype, name, fields=None, as_dict=False, **kw: (
+            SimpleNamespace(line_choices=json.dumps(self.choices), direction="sales",
+                            result=json.dumps({"buyer_name": "Pearnly", "buyer_tax_id": "0105531092104", "printed_payment": "cash"}))
+            if isinstance(fields, list) and "line_choices" in fields else self.record(doctype, name, fields, as_dict))
+        written = []
+        self.db.set_value.side_effect = lambda doctype, name, values: written.append(values)
+        with patch.object(intake, "submit_chat", side_effect=frappe.ValidationError("stop here")), \
+                patch("pearnly_erp_portal.express.choices.chosen", return_value=""):
+            operator.submit("CO-1", ["I:LI-1"], {"task": "T1"}, "PC-1")
+        self.assertEqual([(values["is_paid"], values["payment_method"]) for values in written], [(1, "cash")])
 
     def test_a_purchase_preselect_nobody_clicked_is_not_written(self):
         """主会话 11-16「卡上没点过的预选不生效」：采购按票面能推出预选（没有到期日 = 已付、现金），但没人点过、这个对方也没记过：

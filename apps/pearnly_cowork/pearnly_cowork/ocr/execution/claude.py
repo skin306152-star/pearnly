@@ -8,7 +8,7 @@ import mimetypes
 import time
 
 from pearnly_core.claude_ocr import client, lines as claude_lines, segments, spec
-from pearnly_core.tax_documents import claude_kinds, codes as tax_codes, printed_parties
+from pearnly_core.tax_documents import claude_kinds, codes as tax_codes, payment_terms, printed_parties
 from pearnly_cowork.ocr.results import UNREAD_STAGE
 from pearnly_cowork.ocr.schema import PipelineResult
 from pearnly_cowork.ocr.validation.accounting import normalize_amounts
@@ -41,8 +41,10 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
     kind = read.get("doc_kind")
     doc = printed_parties.settle(claude_kinds.with_own_buyer(doc, own_tax), own_tax, own_name)
     currency = _s(doc.get("currency")).strip()
+    document_type = claude_kinds.document_type(kind, doc, own_tax)
+    paid = payment_terms.settled(doc, document_type)  # 票面写明的现 / 赊（12-22，与 ERP 同一份）：写账时在记住的选择之前
     return {
-        "document_type": claude_kinds.document_type(kind, doc, own_tax), "is_not_invoice": read.get("entry") != "enter" and kind not in POLICY_KINDS,
+        "document_type": document_type, "is_not_invoice": read.get("entry") != "enter" and kind not in POLICY_KINDS,
         "is_copy_or_duplicate": copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
         "doc_kind": _s(kind),
         "marked_cancelled": doc.get(spec.CANCELLED) is True,
@@ -55,7 +57,8 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
         "vat": _s(doc.get("vat")), "wht_rate": _s(doc.get("wht_rate")), "wht_amount": _s(doc.get("wht_amount")),
         "discount": _s(doc.get("discount")), "total_amount": doc.get("total"), "payment_received": _s(doc.get("payment_received")),
         "cash_amount": _s(doc.get("cash_amount")), "change_amount": _s(doc.get("change_amount")),
-        "payment_method": _s(doc.get("payment_method")), "currency": "" if currency.upper() in BAHT else currency,
+        "payment_method": _s(doc.get("payment_method")),
+        "payment_status": "" if not paid else "credit" if paid == payment_terms.CREDIT else "paid", "currency": "" if currency.upper() in BAHT else currency,
         "items": [{"name": _s(line.get("description")), "qty": _s(line.get("qty")), "price": _s(line.get("unit_price")),
                    "subtotal": _s(line.get("amount"))} for line in doc.get("lines") or []],
         "notes": _s(doc.get("notes")), "category": "", "additional_invoices": [], "source_refs": {},
