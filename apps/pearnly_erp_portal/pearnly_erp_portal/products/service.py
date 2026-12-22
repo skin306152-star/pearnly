@@ -343,10 +343,10 @@ def _filters(search=None, include_inactive=False, is_active=None, conditions=Non
         filters.append(["is_active", "=", 1 if int(is_active) else 0])
     elif not include_inactive and not filters:
         filters.append(["is_active", "=", 1])
-    # 物料列表、收银台、CC「物料」、代录卡片、物料引导同一份（`link_search.or_filters`：字段在 `search_rules`）
+    # 物料列表、收银台、CC「物料」、代录卡片、物料引导同一份（`link_search.masters`：字段在 `search_rules`）
     from pearnly_erp_portal.masters import link_search
 
-    return filters, link_search.or_filters(DOCTYPE, search)
+    return link_search.masters(DOCTYPE, filters, search)
 
 
 # 列头排序白名单（前端列名 → 真正能排的库字段）。`order_by` 是拼进 SQL 的，

@@ -9,6 +9,8 @@
 ``COLUMNS`` 与各 DocType 的 ``search_fields`` 一致（名称列在前），由 `tests/test_master_search_rules.py` 对照 DocType 定义守住。
 """
 
+from pearnly_core.desk import text_search
+
 PRODUCT = "ERP Product"
 WAREHOUSE = "ERP Warehouse"
 # 选择框（`link_search.search`）服务的主档；仓库走原生 Link（DocType ``search_fields``），不在此列
@@ -66,6 +68,27 @@ def document_filters(doctype, text):
     return found
 
 
+def every(conditions, word="and") -> list:
+    """几个条件 → 一组原生嵌套条件（``[甲, "and", 乙]``）；只有一个就是它自己。"""
+    out = []
+    for index, item in enumerate(conditions):
+        out += [word, item] if index else [item]
+    return out[0] if len(out) == 1 else out
+
+
+def loose_filters(columns, text, extra=None):
+    """不论先后那一步的条件：每个词都要出现在任一列。不到两个词没有这一步，回 None。``extra(词)`` 给这个词另外的条件。"""
+    found = words(" ".join(str(text or "").split())[:TEXT_MAX])
+    if len(found) < 2:
+        return None
+    return every([every([*([column, "like", f"%{literal(word)}%"] for column in columns), *(extra(word) if extra else ())], "or")
+                  for word in found])
+
+
+def loose_document_filters(doctype, text):
+    return loose_filters(("name", *DOCUMENTS[doctype]), text)
+
+
 def tax_digits(text) -> str:
     """打的字像税号的一段（去掉横线、空格后全是数字，至少 5 位）时回数字串，否则空串。"""
     digits = phone_digits(text)
@@ -92,50 +115,22 @@ def row_fields(doctype) -> tuple:
     return (*fields(doctype), CATEGORY_NAME) if doctype == PRODUCT else fields(doctype)
 
 
-# Express 主档的称谓 / 法人前缀（PRENAM 常见值，长的在前）。档名是「前缀 + 空格 + 核心名」（`express.contracts.display_name`），
-# 人常连着打（「ร้านลีฟ」）：打的字以前缀开头就在前缀后断开，连着打、隔空格打、只打核心名都找得到。
-PREFIXES = ("ห้างหุ้นส่วนจำกัด", "ห้างหุ้นส่วนสามัญ", "ห้างหุ้นส่วน", "บริษัทจำกัด", "บริษัท", "หจก.", "หจก", "หสน.", "บจก.", "บจก",
-            "บมจ.", "บจ.", "ร้าน", "นางสาว", "นาย", "นาง", "คุณ")
+# 公司（S1 12-22）：记录号、名称、简称、税号、分店号；另认账套目录名、账套键、年度（`masters.company_search` 取）
+COMPANY = ("name", "company_name", "short_name", "tax_id", "branch")
 
-
-def words(text) -> list:
-    found = str(text or "").split()
-    if found:
-        head = next((p for p in PREFIXES if found[0].startswith(p) and len(found[0]) > len(p)), "")
-        if head:
-            found[:1] = [head, found[0][len(head):]]
-    return found
-
-
-def literal(word) -> str:
-    """``like`` 里原样当字面量的词：``\\``、``%``、``_`` 转义（打的「P_01」「50%」不当通配符）。"""
-    return str(word).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def pattern(text) -> str:
-    """``like`` 用的串：几个词按顺序都要有（「%甲%乙%」），每个词按字面量（:func:`literal`）；不分大小写由库的排序规则负责。"""
-    return "%" + "%".join(literal(word) for word in words(text)) + "%"
-
-
-def text_matches(value, found) -> bool:
-    """一个值里按顺序都有这几个词（不分大小写；与 ``like`` :func:`pattern` 同一口径）。"""
-    hay, at = str(value or "").casefold(), 0
-    for word in found:
-        at = hay.find(word.casefold(), at)
-        if at < 0:
-            return False
-        at += len(word)
-    return True
+# 打几个词怎么算搜到：共用层一条规则（`pearnly_core.desk.text_search`，ERP 与 Cowork 同一份）
+PREFIXES, words, literal, pattern, text_matches = (text_search.PREFIXES, text_search.words, text_search.literal, text_search.pattern,
+                                                   text_search.text_matches)
 
 
 def row_matches(row, text, doctype) -> bool:
-    """已取回的一行（dict）是否命中打的字：任一个 :func:`row_fields` 的值按顺序含全部词（空字恒命中）。
+    """已取回的一行（dict）是否命中打的字（空字恒命中），比 :func:`row_fields` 那几个值。
     售卖单位条码这类不在行上的由调用方另判。"""
     found = words(" ".join(str(text or "").split()))
     if not found:
         return True
     row = row or {}
-    return any(text_matches(row.get(field), found) for field in row_fields(doctype))
+    return text_search.rank([row.get(field) for field in row_fields(doctype)], found) != text_search.MISS
 
 
 # Express / MR.ERP 账套读回的对方档（不是 ERP 主档：收款按读回的客户表选客户 `collection.service`、待处理 / 代录选账套里的对方
@@ -145,20 +140,32 @@ def row_matches(row, text, doctype) -> bool:
 LEDGER_PARTY = ("code", "name", "core", "tax_id", "branch", "phone")
 
 
-def ledger_party_matches(row, text) -> bool:
-    """账套读回的一行对方档是否命中打的字：每个词（称谓前缀同 :func:`words` 拆开）都要在某个键里出现（不分大小写，不论先后：
-    「编码 + 名称」这样跨两格打也认）；电话样子的词按数字比（不论横线）。空字恒命中。"""
-    found = words(" ".join(str(text or "").split()))
-    if not found:
-        return True
+def found_in(values, wanted) -> bool:
+    return text_search.rank(values, wanted) != text_search.MISS
+
+
+def ledger_party_rank(row, text) -> int:
+    """账套读回的一行对方档搜得怎么样（`text_search.ORDERED` / ``LOOSE`` / ``MISS``）；电话样子的词按数字比（不论横线）。"""
     row = row or {}
-    values = [str(row.get(key) or "").casefold() for key in LEDGER_PARTY]
     phone = phone_digits(row.get("phone") or "")
-    for word in found:
+
+    def dialled(word):
         digits = phone_digits(word)
-        if not any(word.casefold() in value for value in values) and not (digits and phone and digits in phone):
-            return False
-    return True
+        return bool(digits and phone and digits in phone)
+    return text_search.rank([row.get(key) for key in LEDGER_PARTY], words(text), also=dialled)
+
+
+def ledger_party_matches(row, text) -> bool:
+    return not words(text) or ledger_party_rank(row, text) != text_search.MISS
+
+
+def ledger_parties(rows, text) -> list:
+    """账套读回的对方档里搜到的几行：顺序对的在前。没打字原样回。"""
+    rows = list(rows)
+    if not words(text):
+        return rows
+    ranked = [(ledger_party_rank(row, text), row) for row in rows]
+    return [row for level in (text_search.ORDERED, text_search.LOOSE) for at, row in ranked if at == level]
 
 
 # 电话列：库里有的带横线 / 空格（081-234-5678），有的不带；打的字只要是电话样子，两边都去掉这些再比（11-15 真机：带横线才搜得到）

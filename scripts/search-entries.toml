@@ -5,58 +5,22 @@
 [[group]]
 reason = "字段声明本身，或由声明生成条件的取数层"
 places = [
+  "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py::loose_document_filters",
+  "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py::sql_conditions",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::_category_names",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::in_order",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py::loose_filters",
   "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py::document_filters",
-  "apps/pearnly_cowork/pearnly_cowork/stocktake/counting.py::search",
-  "apps/pearnly_cowork/pearnly_cowork/stocktake/upload.py::records",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::_phone_names",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::or_filters",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::text_condition",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py::document_filters",
 ]
 
 [[group]]
 reason = "单据搜索里的补充：收款按客户税号先查出有收款的客户编码；还没提交的收单记录、待处理条目是已取回的有界小表，认单号、对方、对方税号等"
 places = [
-  "apps/pearnly_cowork/pearnly_cowork/companies/pending.py::matches",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py::_by_customer_tax",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py::_unsubmitted_rows",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py::matches",
-]
-
-[[group]]
-reason = "引导卡的选项已全部取回（有界小表：动作、方式、公司、账套、单条连接等），按显示的字比；物料、仓、盘点单、主档另走服务端查询"
-places = [
-  "apps/pearnly_core/pearnly_core/assistant/work_guide.py::_page",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/company.py::_page",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/folder_task.py::_page",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/readback.py::book_options",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/stocktake.py::_page",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py::_page",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py::_page",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py::_page",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py::note_options",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py::pending_options",
-]
-
-[[group]]
-reason = "公司与账套名单（一个租户有界）：按名称、简称、税号、年度比"
-places = [
-  "apps/pearnly_cowork/pearnly_cowork/companies/service.py::_matches",
-  "apps/pearnly_cowork/pearnly_cowork/companies/service.py::listing",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::_catalog",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::choices",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::connection_list",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::listing",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py::account_sets",
-]
-
-[[group]]
-reason = "账本读回的科目 / 存货 / MR.ERP 默认值选项（只有编码与名称两栏）按编码或名称找；对方走账套对方档的那一份键"
-places = [
-  "apps/pearnly_core/pearnly_core/write_precheck/contracts.py::search_hit",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py::_mrerp_compact",
-  "apps/pearnly_cowork/pearnly_cowork/push/application/line_items.py::search",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py::search_rows",
 ]
 
 [[group]]
@@ -124,7 +88,13 @@ places = [
 ]
 
 [[group]]
-reason = "共用的可输入搜索下拉：新一页还没回来时先在已显示的几行里筛，真正的搜索在服务端（choice_pages.options，按 contracts.search_hit）"
+reason = "共用的可输入搜索下拉：新一页还没回来时先在已显示的几行里筛，真正的搜索在服务端（choice_pages.options，按 contracts.searched）"
 places = [
   "apps/pearnly_core/pearnly_core/public/desk/select.js::",
+]
+
+[[group]]
+reason = "盘点明细：整份已在页面上，按行上显示的几格比；规则同服务端 `count._row_found`（共用的 `text_search`）"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js::",
 ]

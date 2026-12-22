@@ -83,7 +83,7 @@ class ErpFindByLedgerAndTaxNumber(unittest.TestCase):
         with patch.object(line_flow.frappe, "get_all", return_value=[company]), \
                 patch.object(books, "for_company", return_value=found):
             rows = line_flow.company_rows(["CO-7"])
-        self.assertEqual(rows, [("CO-7", "บริษัท เดโม่ ทู จำกัด", ["CO-7", "0105599210021", "DEMO02", "k-2569", "k-2568"])])
+        self.assertEqual(rows, [("CO-7", "บริษัท เดโม่ ทู จำกัด", ["CO-7", "0105599210021", "DEMO02", "k-2569", "k-2568"], ["00000"])])
 
 
 class CollectionCompanyTyped(unittest.TestCase):

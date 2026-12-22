@@ -228,7 +228,9 @@ def matches(item, search) -> bool:
         return True
     parts = (item.get("invoice_no"), item.get("counterparty"), item.get("document"), item.get("reason_label"),
              item.get("amount"), item.get("date"))
-    return needle in " ".join(str(part or "") for part in parts).lower()
+    from pearnly_core.desk import text_search
+
+    return text_search.matches((" ".join(str(part or "") for part in parts),), needle)
 
 
 # ---------------- 读 ----------------

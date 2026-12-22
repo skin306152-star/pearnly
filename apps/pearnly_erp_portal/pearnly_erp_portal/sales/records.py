@@ -20,7 +20,7 @@ from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
 from pearnly_erp_portal.inventory import warehouses
-from pearnly_erp_portal.masters import company as companies, search_rules
+from pearnly_erp_portal.masters import company as companies, document_search
 from pearnly_erp_portal.sales import access, contracts
 
 DOCTYPE = "ERP Sales Document"
@@ -77,7 +77,7 @@ def query(params=None):
     # 「Express 状态」按状态词筛（结果不明单列一档；同格子的 `express.contracts.ledger_word`，服务端换成原生嵌套条件）
     filters = express_contracts.with_ledger_words(filters, express_contracts.ledger_word_filter(
         params.get(express_contracts.LEDGER_WORD_FIELD), params.get("conditions"))[0])
-    return filters, search_rules.document_filters(DOCTYPE, params.get("q")), datefield
+    return *document_search.documents(DOCTYPE, filters, params.get("q")), datefield
 
 
 def _doc_rows(params=None, *, start=0, limit=20):
@@ -153,7 +153,7 @@ def _pos_query(params=None):
     if status:
         filters.append(["status", "=", "completed" if status == contracts.SUBMITTED else status])
     filters.extend(list_filters.conditions(params.get("conditions"), {"doc_date": datefield}))
-    return filters, search_rules.document_filters(POS, params.get("q")), datefield
+    return *document_search.documents(POS, filters, params.get("q")), datefield
 
 
 def _pos_rows(params=None, *, start=0, limit=20):

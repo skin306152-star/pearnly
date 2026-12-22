@@ -83,8 +83,9 @@ def note_options(ctx, txt="", start=0, page_length=20, codes=None):
     rows = [{"code": note["id"], "name": note["text"]} for note in _notes(ctx)]
     if codes is not None:
         return _only(rows, codes)
-    text = str(txt or "").strip().casefold()
-    rows = [row for row in rows if text in row["name"].casefold()] if text else rows
+    from pearnly_core.desk import text_search
+
+    rows = text_search.pick(rows, txt, lambda row: (row["name"],))
     start, size = max(0, int(start or 0)), max(1, int(page_length or 20))
     return {"options": rows[start:start + size], "more": len(rows) > start + size}
 
@@ -196,6 +197,7 @@ def _catalog_rows(search=None):
 def pending_options(ctx, txt="", start=0, page_length=20, codes=None):
     """连接里还没接进 ERP 的公司（服务端按页、搜索）；能管公司的人第一页最前面多一项「新建公司」（P4，`guide_company.new_option`，
     之后各页按目录的位置顺延一格，不漏不重）。"""
+    from pearnly_core.desk import text_search
     from pearnly_erp_portal.masters import guide_company
 
     service = _service()
@@ -205,7 +207,7 @@ def pending_options(ctx, txt="", start=0, page_length=20, codes=None):
         rows = [_row(item) for item in _catalog_rows() if item["identity"] in wanted]
         return {"options": ([guide_company.new_option()] if extra and guide_company.NEW in wanted else []) + rows, "more": False}
     text = str(txt or "").strip()
-    head = [guide_company.new_option()] if extra and (not text or text.casefold() in guide_company.new_option()["name"].casefold()) else []
+    head = [guide_company.new_option()] if extra and text_search.matches((guide_company.new_option()["name"],), text) else []
     size, start = max(1, min(int(page_length or 20), service.PAGE_MAX)), max(0, int(start or 0))
     first = start - len(head) if start else 0          # 目录里的起点：第一页让出 head 那一格
     shown = head if not start else []

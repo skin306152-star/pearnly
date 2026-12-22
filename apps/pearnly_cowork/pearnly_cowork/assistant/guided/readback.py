@@ -110,9 +110,9 @@ def book_options(ctx, txt="", start=0, page_length=20, codes=None):
         # 这家这个月一本可选的都没有（12-05）：说没有账套，不说「只能回读 Express」
         told = reasons.text("no_account_set") if found["none"] else _("Only Express account sets can be read back.")
         return {"options": [], "more": False, "facts": [told]}
-    text = str(txt or "").strip().casefold()
-    if text:
-        rows = [row for row in rows if text in row["name"].casefold()]
+    from pearnly_core.desk import text_search
+
+    rows = text_search.pick(rows, txt, lambda row: (row["name"],))
     start, size = max(0, int(start or 0)), max(1, int(page_length or 20))
     return {"options": rows[start:start + size], "more": len(rows) > start + size}
 

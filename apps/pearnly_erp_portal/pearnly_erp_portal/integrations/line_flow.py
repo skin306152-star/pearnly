@@ -28,7 +28,7 @@ from pearnly_core.line_ui.labels import choice_labels, typed_number
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.masters import access as master_access
-from pearnly_erp_portal.masters import labels as master_labels
+from pearnly_erp_portal.masters import company_search, labels as master_labels, search_rules
 from pearnly_erp_portal.integrations import line_out
 
 STATE = "erp_intake"
@@ -490,7 +490,8 @@ def match(rows, text):
         by_name = all(word in name for word in words)
         folded = [_fold(code) for code in [*codes, *(others[0] if others else ())] if code]
         if by_name or all(any(word in code for code in folded) for word in words):
-            hits.append(((not by_name, name != _fold(wanted), not name.startswith(words[0]), len(name)), key, label))
+            ordered = any(search_rules.text_matches(value, words) for value in (name, *folded))  # 顺序对的在前（12-22）
+            hits.append(((not by_name, not ordered, name != _fold(wanted), not name.startswith(words[0]), len(name)), key, label))
     hits.sort(key=lambda item: item[0])
     return None, [(key, label) for _rank, key, label in hits]
 
@@ -504,11 +505,13 @@ def company_rows(names):
                           fields=["name", "company_name", "short_name", "tax_id", "branch"])
     out = []
     for row, label in zip(rows, company_labels(rows)):
-        codes = [row.name, row.short_name or "", row.tax_id or ""]
+        codes, years = [row.name, row.short_name or "", row.tax_id or ""], []
         for item in books.for_company(row.tax_id, row.branch) if row.tax_id else []:  # loop-query: 本人可用的几家公司，打字找公司时一次
             path = str(item.get("path") or "").replace("/", "\\").rstrip("\\")
             codes += [path.rsplit("\\", 1)[-1], str(item.get("key") or "")]
-        out.append((row.name, label, [code for code in dict.fromkeys(codes) if code]))
+            years += company_search.years(item.get("period_end"))
+        # 分店号、年度只认模糊命中（同一个分店号、年度好几家都有，不当整串编号）；字段同全部公司搜索框（`masters.company_search`）
+        out.append((row.name, label, [code for code in dict.fromkeys(codes) if code], [row.branch or "", *years]))
     return out
 
 
@@ -533,8 +536,6 @@ def _searchable(step, payload, user, text):
         return [(code, label, [code, short.get(code) or ""]) for code, label in (payload.get("books") or {}).items()]
     if step == "warehouse":
         # 仓库按名称、手填编号、Express 仓库码、记录号都认（字段同全部仓库搜索框 `search_rules`）；一家公司的仓是有界小表
-        from pearnly_erp_portal.masters import search_rules
-
         columns = search_rules.fields(search_rules.WAREHOUSE)
         rows = frappe.get_all("ERP Warehouse", filters={"company": payload["company"], "is_active": 1},
                               fields=list(columns))
@@ -546,8 +547,6 @@ def _searchable(step, payload, user, text):
     rows = link_search.rows(master, payload["company"], text, limit=200, filters={"is_active": 1})
     # 第 4 项：其余可搜的列（电话、简称、分店、联系人、邮箱……，`search_rules`）只用来认模糊命中，不当整串编号直接选上
     # （S3 12-14：库里按电话 / 简称找到的几条原来在 :func:`match` 里又被筛掉，只剩名称、编码、税号认得）
-    from pearnly_erp_portal.masters import search_rules
-
     others = [column for column in search_rules.fields(master) if column not in (search_rules.TITLES[master], "express_code", "tax_id")]
     return [(row.name, label, [row.express_code or "", row.tax_id or ""], [str(row.get(column) or "") for column in others])
             for row, label in zip(rows, party_labels(rows))]

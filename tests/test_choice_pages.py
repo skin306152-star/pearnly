@@ -103,10 +103,11 @@ class ChoicePages(unittest.TestCase):
         token = self.one(party)["choice_token"]
         self.assertEqual([row["code"] for row in self.pages.options(token, "00001 0105500000012")["options"]], ["V012"])   # 对方：税号、几个词不论先后
         goods = self.one(question(rows(30)), "doc-2")["choice_token"]
-        self.assertEqual(self.pages.options(goods, "00012 สินค้า")["options"], [])   # 物料、科目：编码或名称里包含整串
+        self.assertEqual([row["code"] for row in self.pages.options(goods, "00012 สินค้า")["options"]], ["P00012"])   # 物料、科目也一样（12-22 S2）
+        self.assertEqual(self.pages.options(goods, "00012 zzz")["options"], [])
         self.assertEqual(self.pages.PAGE, 20)
         guide = (ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py").read_text(encoding="utf-8")
-        self.assertIn('return card.search_hit(row, needle, kind == "parties")', guide)
+        self.assertIn('in card.searched(', guide)
 
     def test_reopening_the_same_question_replaces_what_was_kept(self):
         token = self.one(question(rows(900)))["choice_token"]

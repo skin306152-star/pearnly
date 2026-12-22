@@ -89,6 +89,10 @@ class DocumentPartyCell(unittest.TestCase):
             selection.api_choices("customer", "sales", txt="0812345678")
             or_filters.assert_called_once_with("ERP Customer", "0812345678")
             self.assertIs(get_all.call_args.kwargs["or_filters"], searched)
+            with mock.patch.object(selection.frappe, "get_list", side_effect=frappe.PermissionError), \
+                    mock.patch.object(selection.frappe, "get_meta", return_value=Meta()):
+                selection.api_choices("customer", "sales", txt="acme trading")   # 两个词先看有没有按先后的：不要主档权限
+            self.assertIsNone(get_all.call_args.kwargs["or_filters"])
             selection.api_choices("supplier", "purchase", txt="C-0042", scan=1)   # 回车按名称、编码完全相同
             self.assertEqual(get_all.call_args.kwargs["or_filters"],
                              [["supplier_name", "=", "C-0042"], ["express_code", "=", "C-0042"], ["tax_id", "=", "C-0042"],
@@ -115,13 +119,13 @@ class LedgerParties(unittest.TestCase):
 
 class CoworkLedgerParties(unittest.TestCase):
     def test_found_by_tax_id_and_branch(self):
-        from pearnly_cowork.assistant import precheck_source
+        from pearnly_core.write_precheck import contracts as card
 
         row = {"code": "S1", "name": "NBC Trading", "tax_id": "0105536012345", "branch": "00012"}
-        for typed in ("0105536", "00012", "nbc s1", "s1 nbc", ""):
-            self.assertTrue(precheck_source._search_hit(row, typed, "parties"), typed)
-        self.assertFalse(precheck_source._search_hit(row, "nbc s2", "parties"))
-        self.assertFalse(precheck_source._search_hit(row, "0105536", "accounts"))   # 科目、存货照旧只比编码、名称
+        for typed in ("0105536", "00012", "nbc s1", "s1 nbc", "trading nbc", ""):
+            self.assertEqual(card.searched([row], typed, True), [row], typed)
+        self.assertEqual(card.searched([row], "nbc s2", True), [])
+        self.assertEqual(card.searched([row], "0105536"), [])   # 科目、存货只比编码、名称
 
 
 if __name__ == "__main__":

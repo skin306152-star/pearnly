@@ -26,6 +26,7 @@ from collections import Counter
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from pearnly_core.desk import text_search
 from pearnly_core.express_rules.contracts import codes as code_rules
 from pearnly_core.tax_documents.amounts import money
 
@@ -648,15 +649,11 @@ def preview(card: Mapping[str, Any], limit: int = 4) -> Dict[str, Any]:
 PARTY_SEARCH_KEYS = ("code", "name", "tax_id", "branch")
 
 
-def search_hit(row: Mapping[str, Any], needle: str, party: bool = False) -> bool:
-    """大列表打字过滤（Cowork 引导卡 / LINE 与两产品网页弹窗同一份）：对方按 :data:`PARTY_SEARCH_KEYS`、几个词都要有（不论先后）；
-    科目、存货按编码或名称包含整串。``needle`` 已规整（去空白、不分大小写），空的都算对上。"""
-    if not needle:
-        return True
-    if not party:
-        return needle in str(row.get("code")).casefold() or needle in str(row.get("name") or "").casefold()
-    values = [str(row.get(key) or "").casefold() for key in PARTY_SEARCH_KEYS]
-    return all(any(word in value for value in values) for word in needle.split())
+def searched(rows, needle: str, party: bool = False) -> list:
+    """大列表打字过滤（Cowork 引导卡 / LINE 与两产品网页弹窗同一份）：对方按 :data:`PARTY_SEARCH_KEYS`，科目、存货按编码与名称；
+    几个词怎么算同全部搜索框（`desk.text_search`：都要有、不论先后，顺序对的在前）。空的原样回。"""
+    keys = PARTY_SEARCH_KEYS if party else ("code", "name")
+    return text_search.pick(rows, needle, lambda row: [row.get(key) for key in keys])
 
 
 def search_order(rows, needle: str) -> List[Dict[str, Any]]:
@@ -680,5 +677,5 @@ __all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "
            "PURCHASE", "PrecheckError", "REMEMBERED", "RULE", "SALES", "SERVICE", "SMALL_LIST", "SOURCES", "STATES", "STOCK",
            "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "asked", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
            "WAIT_READING", "WAIT_REFUND", "WAIT_UNAVAILABLE", "WAIT_UPDATE", "SELF_HEALING_WAITS", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
-           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "PARTY_SEARCH_KEYS", "search_hit", "search_order", "state_of",
+           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "PARTY_SEARCH_KEYS", "searched", "search_order", "state_of",
            "waits_by_itself", "writable"]

@@ -1291,7 +1291,7 @@ class ResultUnknown(Base):
         options = next(f["options"] for f in meta["fields"] if f["fieldname"] == "status").split("\n")
         self.assertIn(C.RESULT_UNKNOWN_STATUS, options)  # 原生筛选的下拉里有这一档
         records = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py").read_text(encoding="utf-8")
-        self.assertIn("return contracts.status_filters(filters), or_filters", records)
+        self.assertIn("document_search.searched(DOCTYPE, contracts.status_filters(filters), or_filters,", records)
 
     def test_the_page_offers_retry_instead_of_withdraw_and_shows_the_word(self):
         page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js").read_text(encoding="utf-8")
@@ -1986,6 +1986,14 @@ class WebPage(Base):
         self.assertEqual(records.total({"status": C.QUEUED}), 1)
         self.assertEqual(records.total({"q": "IV1"}), 5)
         self.assertEqual(records.total({"q": "nothing"}), 0)
+
+    def test_words_out_of_order_with_a_status_filter_still_make_one_valid_condition(self):
+        # 「结果不明」换成两个库里的条件之后再放宽；放宽后每两个条件之间都有 and，框架才认
+        filters, or_filters = records.query({"q": "zz yy", "status": "result_unknown"})
+        self.assertIsNone(or_filters)
+        self.assertTrue(all(isinstance(item, list) for item in filters[::2]) and set(filters[1::2]) == {"and"}, filters)
+        self.assertIn(["reason", "like", C.UNKNOWN_LIKE], filters)
+        self.assertNotIn(["status", "=", "result_unknown"], filters)
 
     def test_a_part_of_a_tax_id_shared_by_many_customers_is_not_cut_off(self):
         # 12-22：原来先取前 50 个客户编码，「01055」这样很多公司共用的一段会漏掉后面的，也不说

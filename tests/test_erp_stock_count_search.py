@@ -101,7 +101,9 @@ class StockCountSearch(unittest.TestCase):
         for typed in ("p-000226", "natural oak", "flooring", "light", "PRD-1", "box-12", "old name", "1a01", "oak p-000226",
                       "name TC-FT"):  # 跨两格的整串（以前整串包含能搜到）照样搜到
             self.assertTrue(count._row_found(row, words(typed)), typed)
-        for typed in ("box-1", "dark", "oak trmb09", "oak natural"):  # 单位条码只认完全相同；同一个值不重复接，倒过来的词序不碰上
+        for typed in ("oak trmb09", "oak natural"):  # 不论先后（12-22）
+            self.assertTrue(count._row_found(row, words(typed)), typed)
+        for typed in ("box-1", "dark", "oak dark"):  # 单位条码只认完全相同；少一个词不算
             self.assertFalse(count._row_found(row, words(typed)), typed)
 
     def test_desk_detail_search_uses_the_same_rule(self):

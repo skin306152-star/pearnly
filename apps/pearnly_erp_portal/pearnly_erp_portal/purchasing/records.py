@@ -7,7 +7,7 @@ from frappe import _
 from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.express import contracts as express_contracts
-from pearnly_erp_portal.masters import company as companies, search_rules
+from pearnly_erp_portal.masters import company as companies, document_search
 from pearnly_erp_portal.purchasing import access, amounts
 
 FIELDS = ("name", "system_no", "doc_no", "doc_date", "creation", "supplier", "supplier_name",
@@ -51,7 +51,7 @@ def query(params=None):
     # 「Express 状态」按状态词筛（结果不明单列一档；同格子的 `express.contracts.ledger_word`，服务端换成原生嵌套条件）
     filters = express_contracts.with_ledger_words(filters, express_contracts.ledger_word_filter(
         params.get(express_contracts.LEDGER_WORD_FIELD), params.get("conditions"))[0])
-    return filters, search_rules.document_filters("Purchase Document", params.get("q")), datefield
+    return *document_search.documents("Purchase Document", filters, params.get("q")), datefield
 
 
 # 列头排序白名单（列表那一层的列名 → 能排的库字段）。日期那一列点的是 `doc_date`，

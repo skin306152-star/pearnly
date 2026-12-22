@@ -102,7 +102,8 @@ def product_options(ctx, txt="", start=0, page_length=20, codes=None):
                                     limit_page_length=len(wanted) or 1)
             return {"options": [{"code": row.name, "name": row.product_name or row.name} for row in found], "more": False}
         size = max(1, min(int(page_length or 20), 50))
-        rows = frappe.get_list(PRODUCT, or_filters=link_search.or_filters(PRODUCT, txt),
+        filters, or_filters = link_search.masters(PRODUCT, [], txt)
+        rows = frappe.get_list(PRODUCT, filters=filters, or_filters=or_filters,
                                fields=["name", "product_name", "code", "internal_code"], order_by="product_name asc, name asc",
                                limit_start=max(0, int(start or 0)), limit_page_length=size + 1)
     out = [{"code": row["name"], "name": row.get("product_name") or row["name"],

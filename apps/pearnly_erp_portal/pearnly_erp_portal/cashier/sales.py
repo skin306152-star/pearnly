@@ -20,7 +20,7 @@ from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.cashier import contracts, shifts, terminals, vat
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
-from pearnly_erp_portal.masters import company as companies, search_rules
+from pearnly_erp_portal.masters import company as companies, document_search
 from pearnly_erp_portal.numbering import service as numbering
 
 DT = "ERP Sale"
@@ -299,11 +299,10 @@ def _sale_query(*, shift=None, cashier=None, date_from=None, date_to=None, sale_
         filters["sold_at"] = ["between", [f"{date_from} 00:00:00", f"{date_to} 23:59:59"]]
     # 单号、内部单号、备注，以及客户的名称、账本编码、税号、电话：客户的列不在本表上，用框架原生的 Link 点号条件（JOIN 客户表；
     # 原来先把名字命中的客户编号全取出来拼成一个大 IN，客户几万家时很慢，2026-10-25 排查）。
-    or_filters = search_rules.document_filters(DT, q)
     # 原生筛选里「等于 / 介于」以外的条件（页面 pos-receipts.js 的 filter_fields）
     filters = [[key, *value] if isinstance(value, list) else [key, "=", value] for key, value in filters.items()]
     filters += list_filters.conditions(conditions, {"sold_at": "sold_at", "sale_type": "sale_type", "status": "status"})
-    return filters, or_filters
+    return document_search.documents(DT, filters, q)
 
 
 def count_sales(**query) -> int:

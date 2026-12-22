@@ -22,9 +22,8 @@ PHOTO_LIMIT = 5
 
 
 # 盘点录入框（打字找）与盘点明细搜索框（`public/desk/stocktake.js`）认的字段只在 `access.search_rules` 定义一次（12-12 搜索框字段统一 S1，
-# Cowork 盘点行自己的字段：名称、编码、条码、分类、仓库、仓位；Cowork 没有内部编码、特性）。几个词按顺序都要有，% _ 当字面量。
+# Cowork 盘点行自己的字段：名称、编码、条码、分类、仓库、仓位；Cowork 没有内部编码、特性）。几个词都要有、顺序对的在前，% _ 当字面量。
 SEARCH_FIELDS = search_rules.STOCKTAKE_ITEM
-like_pattern = search_rules.pattern
 
 
 def search(task_id, txt="", start=0, page_len=20):
@@ -35,11 +34,11 @@ def search(task_id, txt="", start=0, page_len=20):
     if not task:
         service.fail("stocktake.not_found")
     access.require(task.workspace)
-    matches = " or ".join(f"`{field}` like %(like)s" for field in SEARCH_FIELDS)
+    ordered, loose, values = search_rules.sql_conditions(SEARCH_FIELDS, txt)
     rows = frappe.db.sql(f"""select name, product_name, product_code, barcode from `tabCowork Stocktake Item`
-        where task = %(task)s and workspace = %(workspace)s and ({matches})
-        order by product_name, name limit %(start)s, %(page_len)s""",
-        {"task": task.name, "workspace": task.workspace, "like": like_pattern(txt),
+        where task = %(task)s and workspace = %(workspace)s and ({ordered}{loose})
+        order by ({ordered}) desc, product_name, name limit %(start)s, %(page_len)s""",
+        {"task": task.name, "workspace": task.workspace, **values,
          "start": max(0, int(start or 0)), "page_len": min(max(1, int(page_len or 20)), 50)}, as_dict=True)
     return [[row.name, row.product_name, " · ".join(filter(None, (row.product_code, row.barcode)))] for row in rows]
 

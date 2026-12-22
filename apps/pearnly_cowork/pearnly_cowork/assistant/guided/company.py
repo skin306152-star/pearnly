@@ -64,8 +64,9 @@ def _only(rows, codes):
 
 
 def _page(rows, txt="", start=0, page_length=20):
-    text = str(txt or "").strip().casefold()
-    rows = [row for row in rows if text in f"{row['name']} {row.get('note') or ''}".casefold()] if text else rows
+    from pearnly_core.desk import text_search
+
+    rows = text_search.pick(rows, txt, lambda row: (f"{row['name']} {row.get('note') or ''}",))
     start, size = max(0, int(start or 0)), max(1, int(page_length or 20))
     return {"options": rows[start:start + size], "more": len(rows) > start + size}
 

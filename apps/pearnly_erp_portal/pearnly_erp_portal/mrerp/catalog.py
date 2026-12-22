@@ -76,12 +76,13 @@ def _sets(name) -> list:
 def account_sets(name, start=0, page_length=20, search=None) -> dict:
     """这条连接的账套（只限管理员），服务端按页切：``{rows: [{key, label, company, period_start, period_end, tax_id}], total}``。"""
     connections.require_admin()
-    text = str(search or "").strip().lower()
+    from pearnly_core.desk import text_search
+
     rows = [{"key": row["source_id"], "label": row.get("label") or row["source_id"],
              **{k: v for k, v in (row.get("attributes") or {}).items()
                 if k in ("company", "period_start", "period_end", "tax_id")}} for row in _sets(name)]
-    if text:
-        rows = [row for row in rows if text in f"{row['label']} {row.get('company') or ''}".lower()]
+    rows = text_search.pick(rows, search, lambda row: (row["label"], row.get("company"), row.get("tax_id"), row["key"],
+                                                       row.get("period_start"), row.get("period_end")))
     start, size = max(int(start or 0), 0), min(max(int(page_length or 20), 1), PAGE_MAX)
     return {"rows": rows[start:start + size], "total": len(rows)}
 

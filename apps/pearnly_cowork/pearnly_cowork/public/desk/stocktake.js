@@ -320,7 +320,9 @@
 			// 明细搜索框：字段同录入框（`stocktake/counting.py` 的 SEARCH_FIELDS）加实际仓位，连成一串、几个词按顺序都要有
 			const words = q.split(/\s+/).filter(Boolean);
 			const in_order = (value) => { let at = 0; for (const word of words) { at = value.indexOf(word, at); if (at < 0) return false; at += word.length; } return true; };
-			const rows = state.items.filter(r => in_scope(r) && (!q || in_order([r.product_name,r.code,r.barcode,r.category,r.warehouse,r.location,r.actual_positions].join(" ").toLowerCase()))
+			// 规则同服务端 `text_search`：每个词都要有，不论先后；行照原来的次序
+			const matched = value => in_order(value) || words.every(word => value.includes(word));
+			const rows = state.items.filter(r => in_scope(r) && (!q || matched([r.product_name,r.code,r.barcode,r.category,r.warehouse,r.location,r.actual_positions].join(" ").toLowerCase()))
 				&& (item_filter !== "uncounted" || !r.counted)
 				&& (item_filter !== "differences" || r.counted && (Number(r.difference) || r.location_difference))
 				&& (item_filter !== "locations" || r.location_difference));

@@ -634,8 +634,9 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     else:
         rows = config.get("reported_customers" if found["direction"] == "sales" else "reported_suppliers") or []
     needle = str(txt or "").strip().casefold()
-    matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in rows
-               if isinstance(row, dict) and row.get("code") and _search_hit(row, needle, kind)]
+    # 打字过滤共用一处（`contracts.searched`，网页提交弹窗的长选项同一份）
+    matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in card.searched(
+        [row for row in rows if isinstance(row, dict) and row.get("code")], needle, kind == "parties")]
     from pearnly_core.write_precheck import contracts as card_rules
 
     matched = card_rules.search_order(matched, needle)  # 编码开头的在前（同 ERP，共用一处）
@@ -645,11 +646,6 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     if kind == "products_all" and not needle and found["direction"] != "sales":
         matched.append({"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
     return {"options": matched[start:start + page_length], "more": len(matched) > start + page_length}
-
-
-def _search_hit(row, needle, kind) -> bool:
-    """大列表打字过滤：共用一处（`write_precheck.contracts.search_hit`，网页提交弹窗的长选项同一份；对方认编码、名称、税号、分店号，S3 12-14）。"""
-    return card.search_hit(row, needle, kind == "parties")
 
 
 DOCUMENT_SUBJECT = "document:"  # 这张单自己定的那一项的归类键前缀（只管这一张，不和同一家别的单合并）

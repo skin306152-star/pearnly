@@ -75,9 +75,9 @@ class OneDefinition(unittest.TestCase):
 
     def test_a_product_is_found_by_any_of_its_fields(self):
         for typed in ("trmb09", "natural oak", "P-000226", "p-0002", "TC-FT-0028", "ex-77", "TC001278", "q/9", "light",
-                      "flooring", "PRD-00042", "trmb09 oak", ""):
+                      "flooring", "PRD-00042", "trmb09 oak", "oak trmb09", ""):  # 不论先后（12-22）
             self.assertTrue(rules.row_matches(self.PRODUCT, typed, rules.PRODUCT), typed)
-        for typed in ("oak trmb09", "P-999", "dark"):
+        for typed in ("oak dark", "P-999", "dark"):
             self.assertFalse(rules.row_matches(self.PRODUCT, typed, rules.PRODUCT), typed)
 
     def test_a_warehouse_is_found_by_name_code_express_code_and_record_name(self):

@@ -127,8 +127,11 @@ def records(start=0, limit=20, sort_by="created_at", sort_order="desc", search=N
         where += " AND t.status IN %(statuses)s"
         values["statuses"] = tuple(statuses)
     if str(search or "").strip():
-        where += " AND (" + " OR ".join(f"t.`{field}` LIKE %(like)s" for field in search_rules.STOCKTAKE_TASK) + ")"
-        values["like"] = search_rules.pattern(search)
+        ordered, loose, words = search_rules.sql_conditions(search_rules.STOCKTAKE_TASK, search, prefix="t.")
+        values.update(words)
+        # 先按先后找，一份都没有才放宽成不论先后（列表照人选的排序，同 ERP `link_search.searched`）
+        strict = loose and frappe.db.sql(f"SELECT 1 FROM `tabCowork Stocktake Task` t WHERE {where} AND ({ordered}) LIMIT 1", values)
+        where += f" AND ({ordered}{'' if strict else loose})"
     # 列名来自上面的固定映射，数值一律参数化。
     rows = frappe.db.sql(f"""SELECT t.name, t.title, t.status, t.created_at, t.created_by,
         COUNT(i.name) AS total, COUNT(NULLIF(i.actual_qty,'')) AS counted,
