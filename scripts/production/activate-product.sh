@@ -43,6 +43,18 @@ bash /opt/pearnly/deploy/scripts/production/ensure-swap.sh >/dev/null
 python3 /opt/pearnly/deploy/infrastructure/production/capacity.py --product "$product" --wait-seconds 600
 previous_container=$("${compose[@]}" ps --quiet "$product-web")
 previous_image=$(docker inspect "$previous_container" --format '{{.Image}}')
+# 长任务的后台先收：停掉它就不再接新的，在跑的那一件给 15 分钟跑完（ERP 主档落库、Cowork 对账常超过下面别的后台那 660 秒；中途
+# 杀掉不丢数据，但主档要从头再读一遍、大账套多花约一小时）。放在关站之前，等的这段时间用户照常用；排着的留在队列里，新版起来接着做。
+long_worker=
+if [[ "$product" == cowork ]]; then long_worker=cowork-long-worker; fi
+if [[ "$product" == erp ]]; then long_worker=erp-masters-worker; fi
+if [[ -n "$long_worker" ]]; then
+  long_container=$("${compose[@]}" ps --quiet "$long_worker")
+  "${compose[@]}" stop -t 900 "$long_worker"
+  if [[ -n "$long_container" && "$(docker inspect "$long_container" --format '{{.State.ExitCode}}')" == 137 ]]; then
+    printf '%s was still working after 15 minutes and was stopped; its task runs again after activation.\n' "$long_worker" >&2
+  fi
+fi
 # Close admission before draining. Use the still-running version to back up its
 # own schema. An interrupted migration must never automatically reopen traffic
 # or start an old worker against a partially upgraded database.
@@ -53,9 +65,8 @@ trap '[[ -z "$image_record_temp" ]] || rm -f "$image_record_temp"; printf "Activ
 "${compose[@]}" stop -t 130 "$product-web" "$product-socketio"
 workers=("$product-worker" "$product-ocr-worker")
 if [[ "$product" == dms ]]; then workers+=(dms-sync-worker); fi
-if [[ "$product" == cowork ]]; then workers+=(cowork-long-worker); fi
-if [[ "$product" == erp ]]; then workers+=(erp-masters-worker); fi
 "${compose[@]}" stop -t 660 "${workers[@]}"
+if [[ -n "$long_worker" ]]; then workers+=("$long_worker"); fi  # 上面已停；起新版时一起起
 PEARNLY_IMAGE="$previous_image" "${compose[@]}" run --rm --no-deps "$product-web" bench --site all backup --with-files
 "${compose[@]}" run --rm --no-deps "$product-web" env/bin/python -m pearnly_core.execution.configuration --redis-url redis://redis-queue:6379/6
 # 请求体上限（Frappe 没配时 25MB，CC 一份 30MB 的附件在约 25MB 处被回 413；11-10）：三个产品同一个值，幂等
