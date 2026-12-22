@@ -242,7 +242,7 @@ def _probe(item, raw, data) -> str:
     「不是」试：「是」才会多出免税商品写法那一问，不该先问。"""
     if item["kind"] == pos_day.VAT_REGISTERED:
         return companies.VAT_NO
-    rows = item.get("options") or full_options(raw, data)
+    rows = (None if item.get("search") else item.get("options")) or full_options(raw, data)
     return next((row["code"] for row in rows if row.get("code")), "")
 
 
@@ -253,9 +253,11 @@ def _direction(doctype, body, raw) -> str:
 
 
 def full_options(raw, data) -> list:
-    """一项能选的全部值（同单据页「选一次」的范围，`api._options`）。"""
+    """一项能选的全部值（同单据页「选一次」的范围，`api._options`）。走搜索的物料题带着的只是固定的「新建」（:func:`_item`），不当全部。"""
     from pearnly_erp_portal.express import api
 
+    if raw.get("kind") == "item" and raw.get("search"):
+        raw = {key: value for key, value in raw.items() if key != "options"}
     return api._options(raw, data)
 
 
@@ -293,6 +295,9 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
         # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；带 ``non_stock`` 的存货题（销售服务行 12-18、
         # 没声明过账类型的行）库存品与非库存品一起搜（同 Cowork ``products_all``）
         item["search"] = PRODUCTS_ALL if kind == "item" and raw.get("non_stock") else SEARCH[kind]
+        if kind == "item":
+            # 「新建」固定列出、已有的走搜索（同 Cowork `precheck_source.choice_items`）：题面写着「或新建」，LINE 打字搜不到它（12-23）
+            item["options"] = [_option(row) for row in rows if row["code"] == choice_rules.NEW]
         return item
     first = [_option(chosen, note)] if chosen else []
     if kind == "account" and item["direction"] != "sales" and subject != "revenue":

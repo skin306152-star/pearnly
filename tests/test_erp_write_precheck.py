@@ -284,7 +284,7 @@ class Collect(Precheck):
                   "loccod": "02", "stock": True}]
         item, = [entry for entry in self.collect(base.doc(items=lines))["items"] if entry["kind"] == "item"]
         self.assertEqual((item["search"], item["value"]), ("products", ""))  # 存货 / 物料题不预选（12-16 必须点一次）
-        self.assertNotIn("options", item)  # 大列表不给选项，只给搜索类型
+        self.assertEqual(item["options"], [{"code": C.NEW, "name": ""}])  # 大列表只给固定的「新建」（同 Cowork）与搜索类型
         normalized = card.normalize_item(item)
         self.assertEqual((normalized["state"], normalized["value"]), (card.OPEN, ""))
 
@@ -361,6 +361,7 @@ class SalesServiceItemAnswer(Precheck):
                 self.assertTrue(question["non_stock"])
                 if stock_items > self.precheck.SMALL:
                     self.assertEqual(question["search"], "products_all")
+                    self.assertEqual([row["code"] for row in question["options"]], [C.NEW])  # 「新建」固定列出（同 Cowork）
                 answer = [{"kind": "item", "subject": question["subject"], "value": "SRV01"}]
                 self.assertEqual(self.precheck.save("CO-1", self.sell(self.precheck.given_of(answer)), answer), 1)
                 line, = self.write_prepare(self.sale())["payload"]["items"]
