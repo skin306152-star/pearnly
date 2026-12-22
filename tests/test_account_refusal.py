@@ -51,6 +51,27 @@ class Words(unittest.TestCase):
             self.assertEqual(said(raw), "")
 
 
+class DeployedVersions(unittest.TestCase):
+    """线上在跑的 CC 桌面版 1.12.27（197814a22）与 1.12.49（a24afe6d8）回报的原文，两版一样；改本仓源码也不许丢掉这些写法。"""
+
+    REPORTED = [*SETTINGS, *CHOSEN, "customer 'ก001' has no receivable account and ISINFO.ACCNUM01 is empty",
+                "receiving account '11-02-01-00' is not a postable account", "PU account '51-01' is not a postable account"]
+
+    def test_every_sentence_they_report_is_recognised(self):
+        for raw in self.REPORTED:
+            text = said(f"[{r.CODE}] {raw}", "th")
+            self.assertTrue(text, raw)
+            self.assertNotIn(raw, text)
+
+    def test_a_blank_or_missing_code_falls_back(self):
+        for raw in ("cash account '' is not a postable account", "receiving account None is not a postable account"):
+            self.assertEqual(said(f"[{r.CODE}] {raw}"), "")
+
+    def test_the_thai_names_are_the_ones_in_the_express_chart(self):
+        self.assertEqual(WORDS["express.account.use.deferred_input_vat"]["th"], "ภาษีซื้อ-ยังไม่ถึงกำหนด")
+        self.assertEqual(WORDS["express.account.use.deferred_output_vat"]["th"], "ภาษีขาย-รอเรียกเก็บ")
+
+
 class Contracts(unittest.TestCase):
     def test_the_desktop_still_writes_these_sentences(self):
         source = "".join((ROOT / "companion/src/companion" / name).read_text(encoding="utf-8")

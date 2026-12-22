@@ -1884,6 +1884,7 @@ The card no longer exists,The card no longer exists
 The cash customer could not be copied from the original year,The cash customer could not be copied from the original year
 The chosen Express item no longer exists. Choose again,The chosen Express item no longer exists. Choose again
 The chosen Express stock item no longer exists. Choose again,The chosen Express stock item no longer exists. Choose again
+The chosen account cannot be posted in Express. Choose another account,The chosen account cannot be posted in Express. Choose another account
 The chosen account set belongs to another company. Check the account set,The chosen account set belongs to another company. Check the account set
 The chosen value is not in this account set. Choose again,The chosen value is not in this account set. Choose again
 The client fields are invalid.,The client fields are invalid.
@@ -3684,7 +3685,7 @@ intake.error.ACCOUNT_BUSY_TOO_LONG,"Express kept this account set open, so it wa
 intake.error.ACCOUNT_CODE_IS_STOCK_ITEM,This account code is already a stock item code in Express
 intake.error.ACCOUNT_COMPANY_MISMATCH,The chosen account set belongs to another company. Check the account set
 intake.error.ACCOUNT_DIR_NOT_ALLOWED,CC Desktop is not allowed to write to this account set. Check the account set chosen in CC Desktop
-intake.error.ACCOUNT_NOT_POSTABLE,The receiving account cannot be posted to in Express. Choose another account
+intake.error.ACCOUNT_NOT_POSTABLE,The chosen account cannot be posted in Express. Choose another account
 intake.error.ACCOUNT_SET_UNREACHABLE,The account set cannot be reached right now. It will be sent automatically once connected.
 intake.error.ACCOUNT_WRITER_BUSY,Another computer is writing to this account set. It is sent automatically once it is done
 intake.error.BAD_DOCTYPE,This document type cannot be written to Express. Check it and submit again.
