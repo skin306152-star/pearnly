@@ -450,7 +450,7 @@ class Erp(unittest.TestCase):
             read = voucher(doc(**extra), kind=kind)
             self.assertEqual(claude.to_raw(read, read["documents"][0], "sales").get("printed_payment"), erp, extra)
             self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase").get("printed_payment"), erp, extra)
-            self.assertEqual(cowork.invoice(read, read["documents"][0], False)["payment_status"], status, extra)
+            self.assertEqual(cowork.invoice(cowork.standard.document(read, read["documents"][0]))["payment_status"], status, extra)
 
     def test_the_printed_due_date_reaches_both_products_and_the_document_marks(self):
         from pearnly_cowork.ocr.execution import claude as cowork
