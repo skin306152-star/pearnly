@@ -183,7 +183,7 @@ def erp_document(code, tax=TAX, direction="sales"):
 
 
 class ErpPickedAndRequeued(unittest.TestCase):
-    def patched(self, several, doc, job_status="queued", doctype=None):
+    def patched(self, several, doc, job_status="queued", doctype=None, reason=""):
         values = {("company",): "CO"}
         doctype = doctype or erp_push.SALES
 
@@ -192,8 +192,8 @@ class ErpPickedAndRequeued(unittest.TestCase):
                 return "CO"
             if asked == doctype:
                 return Row(company="CO", ledger_job="JOB-1")
-            if fields == "status":
-                return job_status
+            if fields == ["status", "reason"]:  # 写账件：撤不撤看状态与原因（结果不明的不换，12-23）
+                return Row(status=job_status, reason=reason)
             return values.get((fields,))
 
         return [mock.patch.object(erp_push.frappe, "db", types.SimpleNamespace(get_value=mock.Mock(side_effect=get_value))),
@@ -249,6 +249,9 @@ class ErpPickedAndRequeued(unittest.TestCase):
                                            lambda: erp_push.requeue_several(erp_push.SALES, "S1")))
             self.assertFalse(self.run_with(self.patched(False, erp_document("C-1")),
                                            lambda: erp_push.requeue_several(erp_push.SALES, "S1")))
+            for status in ("queued", "manual"):  # 结果不明：可能已写进 Express，换一件就是第二张
+                self.assertFalse(self.run_with(self.patched(True, erp_document("C-1"), job_status=status, reason=erp_push.jobs.LOST),
+                                               lambda: erp_push.requeue_several(erp_push.SALES, "S1")))
             cancel.assert_not_called()
 
 
