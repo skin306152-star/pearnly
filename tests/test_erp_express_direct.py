@@ -3414,7 +3414,9 @@ class DirectWithdraw(PushModule):
         before = dict(self.docs["PI-1"])
         self.assertEqual((self.pull(), self.asked, self.docs["PI-1"]), ("settled", [], before))
         self.rows["J1"]["request_key"] = self.push.OPERATOR_KEY + "b1:PI-1"
-        self.assertEqual(self.withdraw.pull_back(self.push.PURCHASE, "PI-1", "[OPERATOR_STOPPED]", operator=True), "settled")
+        with mock.patch.object(self.push.jobs, "park_lost") as park:  # 代录停止：不撤，转成结果不明、不再派
+            self.assertEqual(self.withdraw.pull_back(self.push.PURCHASE, "PI-1", "[OPERATOR_STOPPED]", operator=True), "settled")
+        park.assert_called_once_with("J1", "[OPERATOR_STOPPED]")
         # 人点过重试：原因清空了，仍钉在原来那台
         self.put(job={"status": "queued", "route_device": "PC-1", "fence": 1})
         self.assertEqual((self.pull(), self.asked), ("settled", []))

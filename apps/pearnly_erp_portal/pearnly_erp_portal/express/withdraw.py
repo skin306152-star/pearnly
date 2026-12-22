@@ -3,7 +3,7 @@
 - 代录任务点「停止」（`operator.withdraw`）与直写「撤回」（单据的 Express 弹窗、CC 工具 ``erp_withdraw_push``）走同一段
   :func:`pull_back`，只差单据上记的原因：单据停在要人处理（「失败 · 已取消」），直写给【重试】，代录给「继续」。
 - 撤回后不再写：排队中的写账件当场撤掉，领单只领排队中的；电脑正在写的记「要撤」，这一轮没写成就不再派，写成了照实记单号；
-  结果不明、钉在原来那台电脑上的（可能已写进去）不撤；每分钟那一轮不接这个原因，晚到的后台准备在锁里见到也不排件（`push._send`），人点【重试】才从头准备（:func:`release`）。
+  电脑领走后没了回执、钉在原来那台上的（可能已写进去）不撤，代录停止转成结果不明、不再派；每分钟那一轮不接这个原因，晚到的后台准备在锁里见到也不排件（`push._send`），人点【重试】才从头准备（:func:`release`）。
 - MR.ERP 的单不等电脑、Express 原生作废那一件撤了会留下 ERP 已作废而 Express 还在：都不给撤。
 """
 import frappe
@@ -32,6 +32,8 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
             if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
                 return SETTLED
             if jobs.maybe_written(job):
+                if operator:
+                    jobs.park_lost(current, reason)  # loop-query: 代录停止：不撤也不再录，停在结果不明，人点继续才回原电脑核
                 return SETTLED  # 电脑领走后没了回执、钉回原来那台等它核：可能已写进 Express，撤了再写就是第二张（同 Cowork 结果不明不撤）
             if jobs.request_cancel(current, reason).get("status") != "cancelled":  # loop-query: 最多两件
                 return WRITING

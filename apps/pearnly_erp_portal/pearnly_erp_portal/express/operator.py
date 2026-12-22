@@ -1380,7 +1380,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 def withdraw(company, doc_ids) -> dict:
     """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还没被电脑领走的写账件撤掉，单据停在「已停止」（同 CC 桌面版
     停止后没录的单），每分钟那一轮不再交它（代录、直写都不交）。电脑正在录的记下要撤：这一轮没写成就不再派，写成了照实记。
-    结果不明、已有结论的不动。撤的那一段与直写「撤回」同一份（`withdraw.pull_back`）。"""
+    电脑领走后没了回执、还排着等它核的转成结果不明，不再派；已有结论的不动。撤的那一段与直写「撤回」同一份（`withdraw.pull_back`）。"""
     from pearnly_core.express_operator.tasks import STOPPED_REASON
     from pearnly_erp_portal.express import withdraw as withdrawing
 
