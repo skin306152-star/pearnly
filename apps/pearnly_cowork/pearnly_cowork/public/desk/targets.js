@@ -443,7 +443,11 @@
 	 * 服务端再回已问过的（没收下）就停，交推送照常判。 */
 	async function express_choices_ready(connection, account_set_key, history, posting_kind, {asking, batch, closed} = {}) {
 		const args = {history, connection: connection.name, account_set_key, posting_kind: posting_kind || undefined, options: "page"};
-		const renew = async () => (await p.call(PUSH_API + "choices", args))?.needed;
+		// ``picked``：弹窗里已选、还没保存的物料（W8）；主档还没读到时回空，弹窗先不动
+		const fetch = async picked => {
+			const view = await p.call(PUSH_API + "choices", picked.length ? {...args, picked: JSON.stringify(picked)} : args, picked.length ? "POST" : "GET");
+			return view?.wait ? null : view?.needed;
+		};
 		const asked = new Set();  // 这次已问过 / 已照用的题（类别 + 记答案的键）
 		const asked_key = item => `${item.kind}|${item.record_subject || item.subject}`;
 		for (;;) {
@@ -461,18 +465,21 @@
 			}
 			const all = (view?.needed || []).filter(item => !asked.has(asked_key(item)));
 			if (!all.length) return true;
-			const skipped = await express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed});
-			if (!skipped) return false;
+			const later = async picked => (await fetch(picked))?.filter(item => !asked.has(asked_key(item)));
+			const answered = await express_choices_round(connection, account_set_key, history, later, all, {asking, batch, closed});
+			if (!answered) return false;
 			// 没轮到问的（费用科目等物料题答「记费用」）不算问过：物料选了别的、服务端仍要定科目时下一轮照问
-			all.filter(item => !skipped.includes(item)).forEach(item => asked.add(asked_key(item)));
+			answered.forEach(item => asked.add(asked_key(item)));
 		}
 	}
 
-	/** 一轮：这几道题里同一次提交答过的照用，其余弹窗问齐；存下回这一轮没轮到问的题（多半是空的），关掉弹窗回 false。 */
-	async function express_choices_round(connection, account_set_key, history, renew, all, {asking, batch, closed} = {}) {
+	/** 一轮：这几道题里同一次提交答过的照用，其余弹窗问齐；存下回这一轮问到的题，关掉弹窗回 false。``fetch(picked)``：按弹窗里
+	 * 已选的物料再取一次题（`choice_dialog.follow`）。 */
+	async function express_choices_round(connection, account_set_key, history, fetch, all, {asking, batch, closed} = {}) {
 		// 同税号几个对方档：答案记在这张票自己的键（``record_subject``）上；这一次提交里同一题（``subject``）答过的照用，不再弹
 		const key = item => `${account_set_key}|${item.subject}`;
-		const known = all.filter(item => item.record_subject && batch?.has(key(item)));
+		const reused = item => Boolean(item.record_subject && batch?.has(key(item)));
+		const known = all.filter(reused);
 		const needed = all.filter(item => !known.includes(item));
 		const reuse = known.map(item => ({kind: item.kind, subject: item.record_subject, value: batch.get(key(item)),
 			label: item.label || ""}));
@@ -480,20 +487,27 @@
 			items: JSON.stringify(items)}, "POST");
 		if (!needed.length) {
 			await save(reuse);
-			return [];
+			return known;
 		}
 		asking?.();
 		return new Promise(resolve => {
 			// 标题 = 描述句（用户 12-17，取代 12-16 的「选择对应档案 / 此账套仅需选择一次」）：只有一种描述句时标题就是它；几种时标题
 			// 「这张票有 N 项需要选择」、每种一节（节标题 = 描述句）。同税号几个对方档题排最前（同以前）；管多久仍在每题题名后面
-			const fields = p.choice_dialog.fields(needed, (item, index) => [
-				{...choice_field(item, index, renew), ...p.choice_dialog.depends(needed, item, at => `c${at}`)},
-				...(offers_negallow(item) ? [negallow_field(index)] : [])]);
+			const name = at => `c${at}`;
+			const later = async picked => (await fetch(picked))?.filter(item => !reused(item));
+			let live;
+			const renew = () => later(live?.picked() || []);  // 令牌过期时按此刻的暂答重取：补出来的题也找得回
+			const field = (item, index) => [
+				{...choice_field(item, index, renew), ...p.choice_dialog.depends(needed, item, name)},
+				...(offers_negallow(item) ? [negallow_field(index)] : [])];
+			const fields = p.choice_dialog.fields(needed, field);
+			const fallback = __("choice.manyTitle", [needed.length]);
 			let saved = false;
 			// 没有描述句的题（旧回包）兜底同多题那句「这张票有 N 项需要选择」，不再露旧词「此账套仅需选择一次」
-			const d = p.dialog(p.choice_dialog.title(needed, __("choice.manyTitle", [needed.length])), fields,
+			const d = p.dialog(p.choice_dialog.title(needed, fallback), fields,
 				__("Save"), async values => {
-					const skipped = needed.filter(item => !p.choice_dialog.asked(needed, item, at => values[`c${at}`]));
+					if (await live.settled()) return;  // 刚选的物料又带出（或收起）了题：弹窗留着接着答
+					const skipped = needed.filter(item => !p.choice_dialog.asked(needed, item, at => values[name(at)]));
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
 						value: values[`c${index}`], label: item.label || ""})).filter((_answer, index) => !skipped.includes(needed[index]));
 					// 选了「新建」的存货：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
@@ -507,8 +521,9 @@
 					await save([...items, ...reuse]);
 					saved = true;
 					d.hide();
-					resolve(skipped);
+					resolve([...known, ...needed.filter(item => !skipped.includes(item))]);
 				});
+			live = p.choice_dialog.follow(d, needed, {name, field, fetch: later, fallback});
 			p.choice_dialog.original(d, needed);  // 原件：底部与「保存」同一行，新标签页开原件第一页（用户 12-17）
 			// 人关掉了弹窗（区别于账套主档还在读）：调用方据此记失败（12-16）；存下后收起的不算关掉
 			d.onhide = () => { if (saved) return; closed?.(); resolve(false); };

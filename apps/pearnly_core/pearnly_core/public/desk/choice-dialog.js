@@ -6,6 +6,8 @@
  *   · 顶部只读「单据号」「客户 / 供应商」；
  *   · 每题题名「选择… · 品名 · 数量 × 单价 · 管多久」（字段说明在这版 Desk 里收成 ⓘ 悬浮，看不见，写进题名）；
  *   · 「原件」是弹窗底部官方的次要操作按钮（与「保存」同一行），新标签页打开。
+ * 物料题在弹窗里一选（不等「保存」），就把这几项暂答交服务端按写账规则再判一遍，仓库题、科目题（ERP 的物料「新建」是存货科目组）在同一个弹窗里接着出（`follow`，
+ * 用户 12-22 W8，同 CC 引导卡）；暂答不记，点「保存」才算。
  * 各产品自己给的只有：每题的选项（`field(item, index)`）、没有上下文时的题名、原件地址从哪来、弹窗何时出现。
  */
 (() => {
@@ -39,12 +41,27 @@
 	const waits_for = (needed, item) => (!item.when ? [] : needed.flatMap((other, at) => (other.kind === item.when.kind
 		&& (item.when.subjects || [item.when.subject]).includes(other.subject) ? [at] : [])));
 
+	const drives = item => item.kind === "item";  // 物料定了才判得出仓库、科目的题（同 CC 引导卡的 ``drives``）
+	/** 几题各自的条件合成一节的条件：有一题直接问的回空（节总在），全是没轮到的跟着它们一起出。官方布局只在整张刷新时算「空节」，
+	 *  题后来出来了、节还当空的藏着。 */
+	const together = waits => (waits.length && waits.every(Boolean)
+		? `eval:${[...new Set(waits)].map(when => `(${when.replace(/^eval:/, "")})`).join(" || ")}` : "");
+	/** 一种描述句的一节：节标题 + 各题的字段。没有描述句的那一组（旧回包、MR.ERP）不起空标题的一节，接在前一节里。 */
+	const section = (group, needed, field, titled) => {
+		const at = group.items.map(item => needed.indexOf(item));
+		const items = at.map(index => [field(needed[index], index)].flat());
+		const depends_on = together(items.map(([pick]) => pick?.depends_on));
+		return [...(titled && group.title ? [{fieldtype: "Section Break", label: group.title, choices: at, ...(depends_on ? {depends_on} : {})}] : []),
+			...items.flat()];
+	};
+
 	const MARKER = /^__.+__$/;  // 「新建」「记费用」这类动作项：不是主档里的一行，总排在结果末尾、不参与筛选
 	const PAGES = "pearnly_core.write_precheck.choice_pages.options";
 
 	p.choice_dialog = {
 		/** 挂了条件的题的字段属性（官方 ``depends_on``：没轮到时不出、不必填）；``name``：第几题的字段名。没有条件回空。 */
 		depends: (needed, item, name) => {
+			if (item.off) return {reqd: 0, depends_on: "eval:0", mandatory_depends_on: "eval:0"};
 			const waits = waits_for(needed, item);
 			if (!waits.length) return {};
 			const chosen = item.when.value ? waits.map(at => `doc.${name(at)} === ${JSON.stringify(item.when.value)}`).join(" || ") : "";
@@ -54,6 +71,7 @@
 		},
 		/** 这一题这次有没有问到（没有条件的都问到；有条件的看它等的那题答成了没有）。答案只收问到的，没问到的下一轮照问。 */
 		asked: (needed, item, value_at) => {
+			if (item.off) return false;  // 物料改选后不用再问的（`follow`）
 			const values = waits_for(needed, item).map(value_at);
 			return !values.length || (values.every(Boolean) && (!item.when.value || values.includes(item.when.value)));
 		},
@@ -86,7 +104,7 @@
 		},
 		/** 弹窗标题：只有一种描述句时就是它，几种时「这张票有 N 项需要选择」，都没有用 ``fallback``。 */
 		title: (needed, fallback) => {
-			const now = (needed || []).filter(item => !waits_for(needed, item).length);  // 要等别的题的先不算进项数
+			const now = (needed || []).filter(item => !item.off && !waits_for(needed, item).length);  // 要等别的题的先不算进项数
 			const found = groups(now);
 			return found.length > 1 ? __("choice.manyTitle", [now.length]) : (found[0]?.title || fallback);
 		},
@@ -110,17 +128,83 @@
 				{fieldtype: "Section Break"},
 			] : [];
 			const found = groups(needed);
-			return [...head, ...found.flatMap(group => {
-				const items = group.items.map(item => [field(item, needed.indexOf(item))].flat());
-				// 一节里全是没轮到的题：节跟着它们一起出。官方布局只在整张刷新时算「空节」，题后来出来了、节还当空的藏着
-				const waits = items.map(([pick]) => pick?.depends_on);
-				const depends = waits.length && waits.every(Boolean)
-					? {depends_on: `eval:${[...new Set(waits)].map(when => `(${when.replace(/^eval:/, "")})`).join(" || ")}`} : {};
-				return [
-					// 没有描述句的那一组（旧回包、MR.ERP）不起空标题的一节，接在前一节里
-					...(found.length > 1 && group.title ? [{fieldtype: "Section Break", label: group.title, ...depends}] : []),
-					...items.flat()];
-			})];
+			// 只有一种描述句时标题就是它、不起节；有物料题的例外：选了物料会再出别的节，先起好、节标题由 `follow` 收着
+			const titled = found.length > 1 || needed.some(drives);
+			return [...head, ...found.flatMap(group => section(group, needed, field, titled))];
+		},
+		/** 物料题一选就接着出后面的题（W8）：``fetch(picked)`` 拿这几项暂答（``[{kind, subject, value}]``，没选的不在内）问服务端，回这时
+		 * 要问的全部题（取不到回空，弹窗不动、照旧存完再问）。新题用官方 ``add_fields`` 接在后面，不用再问的收起来（``off``），
+		 * 别的题上已填的不动；``needed`` 就地更新，位置不变，保存时照它收答案。``name(at)`` 第几题的字段名，``field`` 同 `fields`。
+		 * 回 ``{picked, settled}``：``picked()`` 此刻的暂答；``settled()`` 点「保存」时先等这一遍判完，题变了回 true（弹窗留着接着答）。 */
+		follow: (dialog, needed, {name, field, fetch, fallback}) => {
+			const value_at = at => dialog.fields_dict[name(at)]?.value;
+			const picked = () => needed.flatMap((item, at) => {
+				const value = drives(item) ? value_at(at) : "";  // 只认选定的值：框里正打着的字不算
+				return value ? [{kind: item.kind, subject: item.subject, value}] : [];
+			});
+			if (!needed.some(drives)) return {picked: () => [], settled: async () => false};
+			const first = needed.map(item => ({...item}));  // 一件都没选时的题就是打开时这些，清空了不用再问服务端
+			let seen = "[]", running = null, version = 0;
+			const heads = () => {  // 只剩一种描述句时节标题收着（弹窗标题就是它）
+				const many = groups(needed.filter(item => !item.off && !waits_for(needed, item).length)).length > 1;
+				Object.values(dialog.sections_dict).filter(part => part.df.choices).forEach(part => part.head?.toggle(many));
+				dialog.set_title(p.choice_dialog.title(needed, fallback));
+			};
+			const shown = () => needed.filter(item => p.choice_dialog.asked(needed, item, value_at)).map(item => `${item.kind}|${item.subject}`).join("\n");
+			const listen = item => { if (drives(item)) dialog.fields_dict[name(needed.indexOf(item))].df.onchange = () => { void check(); }; };
+			const apply = found => {
+				const before = shown();
+				const same = (a, b) => a.kind === b.kind && a.subject === b.subject;
+				const changed = new Set();
+				needed.forEach((item, at) => {
+					if (drives(item)) return;
+					const now = found.find(row => same(row, item));
+					if (Boolean(item.off) === !now && JSON.stringify(item.when) === JSON.stringify(now?.when)) return;
+					item.off = !now;
+					if (now) item.when = now.when;
+					changed.add(at);
+				});
+				const more = found.filter(row => !needed.some(item => same(row, item)));
+				const known = new Set(needed.map(item => item.context?.why || ""));
+				needed.push(...more);
+				if (more.length) {
+					const added = groups(more).flatMap(group => section(group, needed, field, !known.has(group.key)));
+					dialog.add_fields(added);
+					more.forEach(listen);
+					void dialog.set_values(Object.fromEntries(added.filter(df => df.default).map(df => [df.fieldname, df.default])));
+				}
+				for (const at of changed) {
+					const depends = p.choice_dialog.depends(needed, needed[at], name);
+					const df = dialog.fields_dict[name(at)].df;
+					df.depends_on = depends.depends_on || "eval:1";
+					df.mandatory_depends_on = depends.mandatory_depends_on || "eval:1";
+				}
+				for (const {df} of Object.values(dialog.sections_dict)) {
+					if (df.choices) df.depends_on = together(df.choices.map(at => dialog.fields_dict[name(at)].df.depends_on)) || "eval:1";
+				}
+				dialog.refresh_dependency();
+				dialog.refresh_sections();
+				heads();
+				if (before !== shown()) version += 1;  // 问到的题变了（新出的、收起的、条件去掉露出来的）
+			};
+			const check = () => {
+				const now = JSON.stringify(picked());
+				if (now === seen) return running;
+				seen = now;
+				running = (async () => {
+					const found = now === "[]" ? first : await fetch(JSON.parse(now)).catch(error => { globalThis.pearnlyCaught?.(error, "choice-dialog"); return null; });
+					if (found && now === seen && dialog.display !== false) apply(found);  // 又改选了、弹窗关了：这一份作废
+				})();
+				return running;
+			};
+			needed.forEach(listen);
+			heads();
+			void check();  // 带着预选打开的：照预选先判一遍
+			return {picked, settled: async () => {
+				const before = version;
+				for (let run = check(); run; run = check() === run ? null : running) await run;
+				return version !== before;
+			}};
 		},
 		/** 原件：弹窗底部官方的次要操作按钮（与「保存」同一行）。``url`` 没给就用题目上下文里的（Cowork 服务端给的原件页）。 */
 		original: (dialog, needed, url) => {

@@ -178,10 +178,20 @@
 	const negallow_field = index => ({fieldtype: "Check", fieldname: `neg_${index}`, label: __("express.item.negallow"), default: 0,
 		depends_on: `eval:doc.pick_${index} === "${NEW_CHOICE}"`});
 	// ``renew``：重新取一次要选的题（弹窗开久了、服务端留的选项过期时接着搜）
-	const needed_fields = (needed, direction, renew) => p.choice_dialog.fields(needed, (item, index) => {
+	const pick_name = at => `pick_${at}`;
+	const pick_field = (needed, direction, renew) => (item, index) => {
 		const [pick, ...rest] = needed_field(item, index, direction, renew);
-		return [{...pick, ...p.choice_dialog.depends(needed, item, at => `pick_${at}`)}, ...rest];
-	});
+		return [{...pick, ...p.choice_dialog.depends(needed, item, pick_name)}, ...rest];
+	};
+	/** 要答的题的字段与「选了物料接着出题」（共用排法 `choice_dialog.follow`，W8）：``fetch(picked)`` 按弹窗里已选、还没保存的物料取题。
+	 * 用法：``fields`` 摆进弹窗，弹窗建好立刻 ``start(dialog)``，「保存」里先看 ``settled()``。 */
+	const needed_form = (needed, direction, fetch) => {
+		let live = null;
+		const field = pick_field(needed, direction, () => fetch(live?.picked() || []));  // 令牌过期时按此刻的暂答重取
+		return {fields: p.choice_dialog.fields(needed, field),
+			start: dialog => { live = p.choice_dialog.follow(dialog, needed, {name: pick_name, field, fetch, fallback: __("Express")}); },
+			settled: async () => Boolean(await live?.settled())};
+	};
 	const was_asked = (needed, values) => item => p.choice_dialog.asked(needed, item, at => values[`pick_${at}`]);
 	const needed_field = (item, index, direction, renew) => {
 		const kind = EXPRESS_KINDS[item.kind];
@@ -217,7 +227,7 @@
 		// 表单本身的错（缺仓库等，服务端已弹出原因）：不提交，同提交时一样被拒；网络 / 服务出错不拦，提交后照常准备、要选的再弹出
 		const shown = error => Boolean(error?._server_messages || error?.responseJSON?._server_messages);
 		const args = {doctype, payload: JSON.stringify(payload), name: name || undefined, paged: 1};
-		const renew = async () => (await p.call(api, args, "POST"))?.needed;
+		const fetch = async picked => (await p.call(api, picked.length ? {...args, picked: JSON.stringify(picked)} : args, "POST"))?.needed;
 		let info;
 		try {
 			info = await p.call(api, args, "POST");
@@ -229,13 +239,16 @@
 			const needed = info.needed;
 			const answers = await new Promise(resolve => {
 				let picked = false;
+				const form = needed_form(needed, direction, fetch);
 				// 标题 = 描述句（用户 12-17）；没有描述句的照旧「Express」
-				const dialog = p.dialog(p.choice_dialog.title(needed, __("Express")), needed_fields(needed, direction, renew),
+				const dialog = p.dialog(p.choice_dialog.title(needed, __("Express")), form.fields,
 					__("Save"), async (values, d) => {
+					if (await form.settled()) return;  // 刚选的物料又带出（或收起）了题：弹窗留着接着答
 					picked = true;
 					d.hide();
 					resolve(answers_of(needed, values));
 				});
+				form.start(dialog);
 				p.choice_dialog.original(dialog, needed, original);
 				dialog.onhide = () => { if (!picked) resolve(null); };
 			});
@@ -281,7 +294,8 @@
 	};
 	p.express = async (doctype, name, reload, original) => {
 		const api = "pearnly_erp_portal.express.api.";
-		const read = () => p.call(api + "document_express", {doctype, name, paged: 1}, "POST");
+		const read = (picked = []) => p.call(api + "document_express",
+			{doctype, name, paged: 1, ...(picked.length ? {picked: JSON.stringify(picked)} : {})}, "POST");
 		const info = await read();
 		const direction = doctype === "Purchase Document" ? "purchase" : "sales";
 		const mrerp_ledger = info.ledger === "mrerp";  // 同一个弹窗按账本来源取标题与单号栏（服务端 `ledger_of`）
@@ -313,6 +327,7 @@
 				|| info.reason_label || ""), ...shortages].filter(Boolean).join("\n")
 			// 已断开：原因写「未写入 Express（已断开）」；核对不一致：原因写「核对不一致」（状态词都是「失败」）
 			: info.state === "detached" ? __("express.state.detached") : info.state === "mismatch" ? __("express.reason.mismatch") : "";
+		const form = info.needed?.length ? needed_form(info.needed, direction, async picked => (await read(picked))?.needed) : null;
 		const fields = [
 			{fieldtype: "Data", fieldname: "state", label: __("Status"), read_only: 1,
 				default: info.withdrawing ? __("Withdrawing") : p.ledger_word(info.state, info.reason)},
@@ -326,7 +341,7 @@
 			...(info.vat_whole ? [{fieldtype: "Check", fieldname: "vat_whole", label: __("Whole document taxed"),
 				read_only: 1, default: 1}] : []),
 			// 题另起一节：共用排法的顶部单号 / 对方带分栏，不另起会把上面的状态几格挤进左半栏（代码审查 12-17）
-			...(info.needed?.length ? [{fieldtype: "Section Break"}, ...needed_fields(info.needed, direction, async () => (await read())?.needed)] : []),
+			...(form ? [{fieldtype: "Section Break"}, ...form.fields] : []),
 			// MR.ERP 结果不明：人去 MR.ERP 看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
 			...(info.can_check ? [
 				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
@@ -349,6 +364,7 @@
 		const shown = p.dialog(mrerp_ledger ? "MR.ERP" : info.can_answer ? p.choice_dialog.title(info.needed, __("Express")) : __("Express"),
 			fields, action,
 			async (values, dialog) => {
+			if (info.can_answer && await form.settled()) return;  // 刚选的物料又带出（或收起）了题：弹窗留着接着答
 			let after = null;
 			if (info.can_answer) {
 				after = await p.call(api + "answer", {doctype, name, answers: JSON.stringify(answers_of(info.needed, values))}, "POST");
@@ -383,6 +399,7 @@
 				await reload?.();
 			}));
 		}
+		if (info.can_answer) form.start(shown);
 		if (info.can_answer) p.choice_dialog.original(shown, info.needed, original);  // 要答题时底部带「原件」（同提交前那个弹窗）
 	};
 	p.trade = {

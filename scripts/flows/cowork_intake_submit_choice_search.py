@@ -106,7 +106,9 @@ def steps(params, camera_code=None):
         {"name": "点提交", "js": _open_and_submit(record)},
         {"name": "点开下拉", "shot": True, "file": "1-open", "js": lib + "const list=await typeIn(''); return {first:list[0], last:list.at(-1), n:list.length};"},
         {"name": "按编码搜", "shot": True, "file": "2-code", "js": lib + f"const list=await typeIn({code}); return {{list:list.slice(0,5), last:list.at(-1)}};"},
-        {"name": "过期后再搜", "js": lib + f"window.__pages.expire=1; const at=window.__pages.calls.length; const list=await typeIn({code});"
+        # 上一步打的是完整编码，离开输入框就算选定，弹窗会按它问一次还要补什么题（12-23）：先让这一次落稳，下面只数过期重取
+        {"name": "过期后再搜", "js": lib + "field().$input[0].blur(); await pause(800); for(let k=0;k<40&&$.active;k++) await pause(250);"
+         f"window.__pages.expire=1; const at=window.__pages.calls.length; const list=await typeIn({code});"
          f"return {{list:list.slice(0,5), reread:window.__pages.calls.slice(at).filter(m=>m==={json.dumps(DOCUMENT)}).length, message:document.querySelectorAll('.modal.show .msgprint').length}};"},
         {"name": "选上并保存", "shot": True, "file": "3-saved", "js": lib + f"const got=await pick({code}); window.__choice.get_primary_btn().click();"
          "for(let k=0;k<60&&window.__choice.display;k++) await pause(500); return {...got, closed:!window.__choice.display};"},

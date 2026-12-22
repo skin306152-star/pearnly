@@ -5075,6 +5075,38 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.submit-item-follow"
+title = "Cowork 录入编辑页「提交」多仓账套：选了物料，仓库题 / 科目题在同一个弹窗里当场补出，存完不弹第二个（12-22 W8）"
+module = "scripts/flows/cowork_intake_submit_item_follow.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/choices.py",
+]
+
+[[flow]]
+id = "erp.express.item-follow"
+title = "ERP 单据 Express 弹窗：物料选「新建」，存货科目组在同一个弹窗里当场补出、一起存（12-22 W8）"
+module = "scripts/flows/erp_express_item_follow.py"
+product = "erp"
+start = "/desk/pearnly-purchase/{doc}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+]
+
+[[flow]]
 id = "cowork.cc.guide.item-then-account"
 title = "Cowork 版 CC 采购引导卡：物料题答「记费用」才出费用科目题，选「新建」不出；题下数量写 3 不写 3.00；作答后到复核（12-22）"
 module = "scripts/flows/cowork_cc_guide_item_then_account.py"

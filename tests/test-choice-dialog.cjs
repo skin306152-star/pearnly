@@ -89,3 +89,101 @@ test('the original is a secondary action only when there is an address', () => {
   dialog.original(fake, [old], '/files/x.jpg');
   assert.equal(made.length, 4);
 });
+
+// W8（12-22）：物料一选就在同一个弹窗里接着出仓库 / 科目题。替身只做弹窗用到的那几个官方方法，条件照真的按 doc 求值。
+function live_dialog(fields, first = {}) {
+  const values = {...first}, titles = [];
+  const dialog = {display: true, titles, fields_dict: {}, sections_dict: {}, order: [],
+    add_fields(more) {
+      for (const df of more) {
+        if (df.fieldtype === 'Section Break') { dialog.sections_dict[`s${dialog.order.length}`] = {df, head: {on: true, toggle(on) { this.on = on; }}}; dialog.order.push(df.label || ''); continue; }
+        if (!df.fieldname) continue;
+        dialog.fields_dict[df.fieldname] = {df, get value() { return values[df.fieldname]; }}; dialog.order.push(df.fieldname);
+      }
+    },
+    get_value: name => dialog.typed?.[name] ?? (values[name] || ''),
+    set_values: async more => { Object.assign(values, more); },
+    set_title: title => titles.push(title),
+    refresh_dependency() {}, refresh_sections() {},
+    pick(name, value) { values[name] = value; dialog.fields_dict[name].df.onchange?.(); },
+    heads: () => Object.values(dialog.sections_dict).filter(part => part.df.label).map(part => [part.df.label, part.head.on]),
+    shown: () => Object.values(dialog.fields_dict).filter(({df}) => /^c/.test(df.fieldname)
+      && (!df.depends_on || new Function('doc', `return ${df.depends_on.slice(5)}`)(values))).map(({df}) => df.fieldname)};
+  dialog.add_fields(fields);
+  return dialog;
+}
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function follow(answers, needed = [{...item, options: []}], first) {
+  const shared = load(), asked = [], name = at => `c${at}`;
+  const field = (row, index) => ({fieldname: name(index), default: row.current, ...shared.depends(needed, row, name)});
+  const dialog = live_dialog(shared.fields(needed, field), first);
+  const live = shared.follow(dialog, needed, {name, field, fallback: 'Express', fetch: async picked => { asked.push(JSON.stringify(picked)); return JSON.parse(JSON.stringify(await answers(picked))); }});  // 每次都是新回包
+  return {shared, needed, dialog, live, asked};
+}
+const place = {kind: 'location', subject: 's|i', label: 'Ice', context: {doc, ask: 'location', scope: 'party', why: 'choice.why.location'}};
+const account_of = more => ({kind: 'account', subject: 's', label: 'Shop', context: {doc, ask: 'account', scope: 'party', why: 'choice.why.account'}, ...more});
+
+test('picking the item brings up its warehouse in the same dialog, and an expense puts it away for the account', async () => {
+  const waiting = account_of({when: {kind: 'item', subject: 's|i', value: '__expense__'}});
+  const {dialog, needed, asked, live, shared} = follow(picked => (picked[0].value === '__expense__' ? [item, account_of({})] : [item, place]), [{...item}, {...waiting}]);
+  same([dialog.shown(), dialog.titles.at(-1), dialog.heads().map(([, on]) => on)], [['c0'], 'choice.why.item', [false, false]]);
+  dialog.pick('c0', 'P-1'); await tick();
+  same(asked, ['[{"kind":"item","subject":"s|i","value":"P-1"}]']);
+  same(needed.map(row => [row.kind, Boolean(row.off)]), [['item', false], ['account', true], ['location', false]]);
+  same([dialog.shown(), dialog.titles.at(-1)], [['c0', 'c2'], 'choice.manyTitle(2)']);
+  assert.ok(dialog.heads().every(([, on]) => on));
+  same(needed.map(row => shared.asked(needed, row, at => ['P-1', '', '30'][at])), [true, false, true]);  // 收答案也照此刻的题
+  dialog.pick('c0', '__expense__'); await tick();
+  same(dialog.shown(), ['c0', 'c1']);  // 字段没重建：仓库收起、科目直接出
+  same(Object.keys(dialog.fields_dict).filter(name => /^c/.test(name)), ['c0', 'c1', 'c2']);
+  dialog.pick('c0', ''); await tick();
+  same([asked.length, dialog.shown(), dialog.titles.at(-1)], [2, ['c0'], 'choice.why.item']);  // 清空回到打开时的题，不再问服务端
+  same(live.picked(), []);
+});
+
+test('saving waits for the check that is still running and stays open when it brought up a question', async () => {
+  let release;
+  const {dialog, live} = follow(() => new Promise(resolve => { release = () => resolve([item, place]); }));
+  dialog.pick('c0', 'P-1');
+  const settled = live.settled();
+  release();
+  assert.equal(await settled, true);
+  assert.equal(await live.settled(), false);  // 补出来的题答完再点「保存」：照常存
+});
+
+test('an account that stops waiting counts as a new question, and an item brought up later is followed too', async () => {
+  const waiting = account_of({when: {kind: 'item', subject: 's|i', value: '__expense__'}});
+  const sold = follow(() => [item, account_of({})], [{...item}, waiting]);
+  sold.dialog.pick('c0', 'SV');
+  assert.equal(await sold.live.settled(), true);  // 已有非库存物料也要科目：刚露出来，不能带着空科目存
+  same(sold.dialog.shown(), ['c0', 'c1']);
+  const second = {...item, subject: 's|j'};
+  const chain = follow(picked => [item, second, ...(picked.length > 1 ? [{...place, subject: 's|j'}] : [])]);
+  chain.dialog.pick('c0', 'P-1'); await tick();
+  chain.dialog.pick('c1', 'P-2'); await tick();
+  same(chain.dialog.shown(), ['c0', 'c1', 'c2']);
+});
+
+test('a late answer for an item since changed is dropped, a failed check leaves the dialog as it was, and a preselected item is checked at once', async () => {
+  const waits = [];
+  const late = follow(picked => new Promise(resolve => waits.push(() => resolve(picked[0].value === 'P-1' ? [item, place] : [item]))));
+  late.dialog.pick('c0', 'P-1'); late.dialog.pick('c0', 'S-1');
+  waits[1](); await tick(); waits[0](); await tick();
+  same(late.dialog.shown(), ['c0']);
+  late.dialog.typed = {c0: 'P'};  // 正在打字、还没选定
+  assert.equal(await late.live.settled(), false);
+  assert.equal(late.asked.length, 2);
+  const failed = follow(async () => { throw new Error('offline'); });
+  failed.dialog.pick('c0', 'P-1');
+  assert.equal(await failed.live.settled(), false);
+  same(failed.dialog.shown(), ['c0']);
+  const ready = follow(() => [item, {...place, current: '01'}], [{...item, current: 'P-1'}], {c0: 'P-1'});
+  await tick();
+  same([ready.dialog.shown(), ready.dialog.get_value('c1')], [['c0', 'c1'], '01']);
+});
+
+test('a dialog without an item question is left alone', async () => {
+  const {live, asked, dialog} = follow(() => [], [{...old}]);
+  same([await live.settled(), asked, dialog.titles], [false, [], []]);
+});

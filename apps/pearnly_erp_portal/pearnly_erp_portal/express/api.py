@@ -366,22 +366,50 @@ def _paged(needed, scope, wanted) -> list:
 
 
 @frappe.whitelist(methods=["POST"])
-def document_express(doctype, name, paged=0):
+def document_express(doctype, name, paged=0, picked=None):
     """单据上的 Express 写账状态（单据页 `p.express`）。POST：转人工要人选对方档 / 存货科目组时，要先按单据此刻的内容准备一遍
-    （`push.document`，日汇总会重算小票税额、存回合计），Frappe 不提交 GET 请求，这些写在 GET 里白做、被回滚。"""
+    （`push.document`，日汇总会重算小票税额、存回合计），Frappe 不提交 GET 请求，这些写在 GET 里白做、被回滚。``picked``：弹窗里已选、还没保存的物料
+    ``[{kind, subject, value}]``，按它再判、接着要问的一并回（:func:`_after_picks`，不记）。"""
     if doctype == push.POS_DAY and guard.own_only(doctype):
         return _own_receipt_day(name)
     found = _view(doctype, _document(doctype, name))
+    if picked and found["can_answer"]:
+        found = {**found, "needed": _after_picks(doctype, name, found["needed"], picked)}
     return {**found, "needed": _paged(found["needed"], f"{doctype}|{name}", paged)}
 
 
+def _picked(picked) -> dict:
+    """弹窗里已选、还没保存的物料 → ``{"item": {subject: value}}``（别的题的暂答不影响后面问什么，不收）。"""
+    from pearnly_erp_portal.express import precheck as write_precheck
+
+    picked = frappe.parse_json(picked) if isinstance(picked, str) else picked
+    if not isinstance(picked, list):
+        frappe.throw(_("Invalid request"))
+    found = write_precheck.given_of(picked).get("item")
+    return {"item": found} if found else {}
+
+
+def _after_picks(doctype, name, needed, picked) -> list:
+    """单据页弹窗选了物料、还没点「保存」：按写账前置判定（`express.precheck.collect_document`）把它当刚答的再收一遍，接着要问的
+    （选「新建」要定的存货科目组等）在同一个弹窗里问（用户 12-22 W8，同 CC 引导卡与提交前弹窗）。这张单没在问物料的、这遍判不出题的，照原来的题。"""
+    from pearnly_erp_portal.express import operator, precheck as write_precheck
+
+    asked = {item["subject"] for item in needed if item["kind"] == "item"}
+    given = {"item": {subject: value for subject, value in (_picked(picked).get("item") or {}).items() if subject in asked}}
+    if not given["item"]:
+        return needed
+    found = operator.legacy_needed(write_precheck.collect_document(doctype, name, given))
+    return found if any(item["kind"] == "item" and item["subject"] in given["item"] for item in found) else needed
+
+
 @frappe.whitelist(methods=["POST"])
-def preflight(doctype, payload, answers=None, name=None, paged=0):
+def preflight(doctype, payload, answers=None, name=None, paged=0, picked=None):
     """提交前（用户 10-23：「点提交后，缺字段应该马上弹窗要求选择」）：表单此刻的内容（不存）按写账规则准备一遍，回要人定的
     项 ``{"needed": [...]}``，页面当场弹窗问；``answers`` 给了先照选的记住（同 :func:`answer` 的核对）再判一遍，直到没有要问的。
     要问的一次收齐（写账前置判定 `express.precheck.collect_form`：账套、选择项、存货科目组、库存单科目），``current`` 是预选。
     这家公司没接 Express、主档还没读到、没有账套这类不用人选的：回空，照常提交（提交后自动接着走）。``name``：改的是已有的草稿
-    （采购「修改」给原单）—— 开始早于接上时刻的单不写进 Express，也不问（`push.started_linked`）。"""
+    （采购「修改」给原单）—— 开始早于接上时刻的单不写进 Express，也不问（`push.started_linked`）。``picked``：弹窗里已选、还没保存的
+    物料，按它收齐、不记（同 :func:`document_express`）。"""
     if doctype not in CAPABILITIES:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     guard.require(CAPABILITIES[doctype][1])
@@ -402,7 +430,7 @@ def preflight(doctype, payload, answers=None, name=None, paged=0):
         found = write_precheck.collect_form(doctype, payload, company, write_precheck.given_of(answers))
         write_precheck.save(company, found, answers)
         frappe.db.commit()
-    items = operator.legacy_needed(write_precheck.collect_form(doctype, payload, company))
+    items = operator.legacy_needed(write_precheck.collect_form(doctype, payload, company, _picked(picked) if picked else None))
     return {"needed": _paged(items, f"{doctype}|{name if isinstance(name, str) else ''}", paged)}
 
 
@@ -425,6 +453,12 @@ def answer(doctype, name, answers):
         frappe.throw(_("Invalid request"))
     data = facts.load(row.ledger_book) if row.ledger_book else None
     needed = {(item["kind"], item["subject"]): item for item in (blocked or _needed(row))}
+    if not blocked and _beyond(needed, answers):
+        # 弹窗里选了物料当场补出来的题（W8）一起答了：照补题那一份判定核对、记下
+        from pearnly_erp_portal.express import precheck as write_precheck
+
+        write_precheck.save(row.company, write_precheck.collect_document(doctype, name, write_precheck.given_of(answers)), answers)
+        return _saved(doctype, name)
     try:  # 存货题选「新建」时一起交来的「允许负库存」勾选（12-17）：配上同一批的「新建」才认
         answers, ticks = new_item_negallow.split_answers(answers)
     except new_item_negallow.Unpaired:
@@ -451,6 +485,17 @@ def answer(doctype, name, answers):
     if blocked:
         jobs.cancel(job["job"], "replaced")  # 拦下的那件没写进去（整笔回滚）：撤掉，按选的对方档重新准备一件
         push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None})
+    return _saved(doctype, name)
+
+
+def _beyond(needed, answers) -> bool:
+    """答案里有单据停下时没列的题（``negallow`` 是随物料题来的勾选，不算）。"""
+    return any(isinstance(given, dict) and given.get("kind") != new_item_negallow.KIND
+               and (given.get("kind"), given.get("subject")) not in needed for given in answers)
+
+
+def _saved(doctype, name) -> dict:
+    """答完记下了：清掉停下的原因，照新答案再准备一次。"""
     push._set(doctype, name, {"ledger_reason": "", "ledger_needed": None})
     frappe.db.commit()
     push.send(doctype, name)

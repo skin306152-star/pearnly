@@ -232,6 +232,44 @@ class Collect(Precheck):
                                  {k: item[k] for k in set(item) - {"options", "value_label"}})
                 self.assertEqual(need["current"], item.get("value") or "")
 
+    def test_an_item_picked_in_the_documents_dialog_brings_up_what_follows_and_both_are_saved_together(self):
+        """W8（12-22）：单据页弹窗选了物料还没保存：「新建」要定的存货科目组当场补出、不记；一起答了照补题那份判定核对、记下、再写一次。"""
+        sys.modules.pop("pearnly_erp_portal.express.api", None)
+        self.addCleanup(sys.modules.pop, "pearnly_erp_portal.express.api", None)
+        from pearnly_erp_portal.express import api
+
+        key, = self.computer([base.book()])
+        groups = [{"code": code, "desc": code, "inv_acc": "11-04-01-00", "fit": True} for code in ("DM", "P002")]
+        self.masters(key, facts={"accounts": base.ACCOUNTS, "mapping": base.MAPPING, "catalog": {"isacc_candidates": groups}})
+        body = base.doc(items=[{"name": "LED 9W", "code": "", "unit": "", "qty": "2", "price": "150", "amount": "300.00", "loccod": "02",
+                                "stock": True}])
+        held = self.write_prepare(body)
+        item, = held["needed"]
+        row = types.SimpleNamespace(company="CO-1", ledger_state=E.HELD, ledger_job=None, ledger_book=key, ledger_reason=held["hold"],
+                                    ledger_needed=json.dumps(held["needed"]))
+        pick = [{"kind": "item", "subject": item["subject"], "value": C.NEW}]
+        sent = []
+        with mock.patch.object(self.precheck, "collect_document", lambda doctype, name, given=None: self.collect(body, given)), \
+                mock.patch.object(api, "_document", lambda *a, **k: row), mock.patch.object(api, "_require_enabled", lambda row: None), \
+                mock.patch.object(api, "doc_ledger", lambda row: "express"), mock.patch.object(api, "_party_blocked", lambda *a: []), \
+                mock.patch.object(api, "_view", lambda *a: {}), mock.patch.object(self.push, "_set", lambda *a: None), \
+                mock.patch.object(self.push, "send", lambda *a: sent.append(a)), \
+                mock.patch.object(frappe, "parse_json", json.loads, create=True), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+            after = api._after_picks(self.push.PURCHASE, "PI-1", held["needed"], json.dumps(pick))
+            self.assertEqual([need["kind"] for need in after], ["item", "stock_group"])
+            self.assertEqual(choices.remembered("CO-1"), {})
+            for other in ([{**pick[0], "subject": "purchase|x|y"}], [{"kind": "party", "subject": item["subject"], "value": "B004"}]):
+                self.assertIs(api._after_picks(self.push.PURCHASE, "PI-1", held["needed"], other), held["needed"])
+            both = [*pick, {"kind": "stock_group", "subject": after[1]["subject"], "value": "P002"}]
+            with self.assertRaises(frappe.ValidationError):  # 补出来的题也只认能选的值，整批不记
+                api.answer(self.push.PURCHASE, "PI-1", [pick[0], {**both[1], "value": "ZZ"}])
+            self.assertEqual((choices.remembered("CO-1"), sent), ({}, []))
+            api.answer(self.push.PURCHASE, "PI-1", both)
+        self.assertEqual(sent, [(self.push.PURCHASE, "PI-1")])
+        payload = self.write_prepare(body)["payload"]
+        self.assertEqual(payload["stock_acccod"], "P002")
+
     def test_sales_several_customers_answer_lands_on_this_document(self):
         self._several_answer_lands_on_this_document("sales")
 
