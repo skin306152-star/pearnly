@@ -2300,6 +2300,10 @@ To Product	截止物料	ถึงรหัสสินค้า	終了品目	gui
 From Warehouse Code	起始仓库	รหัสคลังสินค้า	開始倉庫	guide.step.stock_card.warehouse_from
 To Warehouse Code	截止仓库	ถึงรหัสคลังสินค้า	終了倉庫	guide.step.stock_card.warehouse_to
 Pending	待处理	รอดำเนินการ	処理待ち	guide.business.pending
+Yes	是	ใช่	はい	guide.option.vat_registered.yes
+No	否	ไม่ใช่	いいえ	guide.option.vat_registered.no
+Split exempt items	按商品免税拆开写	แยกสินค้ายกเว้นภาษี	免税品を分けて記帳	guide.option.exempt_mode.split
+Tax the whole document as the account set does	照账套现在的设置整张计税	คิดภาษีทั้งใบตามชุดบัญชี	会計データの設定どおり全体に課税	guide.option.exempt_mode.whole
 Choose a document.	选择单据。	เลือกเอกสาร	書類を選択してください。	guide.open.pending
 Document	单据	เอกสาร	書類	guide.step.pending.item
 Documents	单据	เอกสาร	書類	guide.business.documents

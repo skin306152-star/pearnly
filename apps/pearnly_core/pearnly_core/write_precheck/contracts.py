@@ -94,6 +94,8 @@ KIND_GROUPS = {
     "operator_dialog": BOOK,
     "vat": PURCHASE,
     "refund": SALES, "vat_registered": SALES, "exempt_mode": SALES,
+    # 库存单写进这份账套的哪一本单据簿（ERP 出入库、调整，`express.stock_entry.STOCK_BOOK`；12-22 前漏登记，判到这一题整张报错）
+    "stock_book": STOCK,
     "item": STOCK, "stock_group": STOCK, "goods_posting": STOCK, "location": STOCK,
     "service_vat": SERVICE, "posting_kind": SERVICE,
     "payment": PAYMENT, "receipt": PAYMENT,
