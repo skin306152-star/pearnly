@@ -211,6 +211,18 @@ def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
     return "needs_review"
 
 
+def _ack_already_written(qc: QueueClient, task, done: dict) -> None:
+    """这一件写过了：照上次的回执回报，不写第二张。"""
+    log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")
+    qc.ack_success(
+        task.id,
+        extracted_invoice_no=done.get("docnum"),
+        line_modes=done.get("line_modes"),
+        meta={**(done.get("meta") or {}), "written": False, "duplicate_skipped": True},
+    )
+    return None
+
+
 def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     """DBF 直写一张票:先验 payload_version,再按 direction 路由进项/销项,成功回 DOCNUM,
     失败如实 ack。版本不支持 → 诚实失败,绝不落 DBF 一行(见 payload_contract)。
@@ -248,14 +260,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     # 这会儿账套找不到、文件号对不上都不能让它回到排队交给别的电脑再写一遍。
     done = task_journal.written(task_journal.key_of(task))
     if done is not None:
-        log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")
-        qc.ack_success(
-            task.id,
-            extracted_invoice_no=done.get("docnum"),
-            line_modes=done.get("line_modes"),
-            meta={**(done.get("meta") or {}), "written": False, "duplicate_skipped": True},
-        )
-        return None
+        return _ack_already_written(qc, task, done)
     # 代录到 Express 以外的目标（载荷 18 起 operator.target，ADR-026）：不找 Express 账套，直接交给代录（按目标分路）
     from .payload_contract import ENTRY_OPERATOR
 
@@ -368,7 +373,13 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         # 这一件新建的主档行（``new_masters``，交成之后才记：撞上重试的前几轮没交成、一行不记）：写成后随回执 meta.new_masters 回云端，
         # 服务端不等定时读回就并进目录（12-05）
         with held(st.account_dir), new_masters.recording() as created_masters:
-            res, glbal_unmarked = _quick_retry(write_once, task.id)
+            # 持着账套锁再查一次、写成当场记下：同一个 Windows 账号的两个会话各跑一份 CC（云端主机每次登录都会起一份，单实例锁只管本会话）
+            # 会领到同一件，后拿到锁的那份要看得到前一份刚写的，否则写第二张（12-22）。完整回执放锁后再补记
+            done = task_journal.written(task_journal.key_of(task))
+            if done is None:
+                res, glbal_unmarked = _quick_retry(write_once, task.id)
+                if res.ok:
+                    task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
     except Busy:
         log.info(f"… dbf task {task.id} another computer is writing this account set, retry later")
         qc.ack_failure(
@@ -378,6 +389,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
             outcome="waiting_lock",
         )
         return "waiting_lock"
+    if done is not None:
+        return _ack_already_written(qc, task, done)
     meta = _push_meta(res, direction, st.account_dir, writer=common["userid"])
     if res.ok and glbal_unmarked:
         meta["glbal_unmarked"] = list(glbal_unmarked)[:40]  # 这张单有几格科目余额没标待重算：要人在 Express 里跑一次重算
