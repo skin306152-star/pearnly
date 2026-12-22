@@ -279,6 +279,17 @@ def guided_keys_used(payload) -> bool:
                for block in GUIDED_PARTY_BLOCKS)
 
 
+def due_date_be(due, docdate_be: str) -> str:
+    """赊账单（RR / IV）的到期日 → 佛历 ``YYMMDD``（载荷 21 的 ``due_date_be``，直写按它写 DUEDAT）。没给、不是日期、早于单据日期回空：
+    不带键，CC 桌面版照旧用对方档的账期。"""
+    try:
+        parsed = date.fromisoformat(str(due or "")[:10])
+    except ValueError:
+        return ""
+    found = f"{(parsed.year + 543) % 100:02d}{parsed.month:02d}{parsed.day:02d}"
+    return found if found >= str(docdate_be or "") else ""
+
+
 def mixed_lines(items) -> bool:
     """明细里库存行（``stock_item`` / ``stock_sale``）与非库存行都有。"""
     kinds = {str(item.get("item_mode") or "").strip() in _STOCK_MODES for item in items or [] if isinstance(item, dict)}

@@ -69,6 +69,7 @@ from pearnly_core.express_rules.push.common import (
     resolve_account,
     resolve_account_sourced,
     SRC_DEFAULT,
+    due_date_be,
 )
 from pearnly_core.express_rules.push.account_rules import stock_lane_enabled
 from pearnly_core.express_rules.push.posting_profile import (
@@ -438,6 +439,9 @@ def build_express_sales_payload(
             "filename": history.get("filename"),
         },
     }
+    due = due_date_be(fields.get("due_date"), docdate_be) if doctype == "IV" else ""
+    if due:
+        payload["due_date_be"] = due  # 票面的到期日 / 账期（12-22）；没有就不带，沿用客户档的账期
     # 选了「新建」对方时带上人否掉的候选（rejected_codes，12-05）：按这份账套已上报的对方档目录算
     try:
         apply_to_payload(payload, choices, config.get("reported_customers"))

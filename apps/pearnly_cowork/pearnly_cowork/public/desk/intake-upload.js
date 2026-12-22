@@ -79,7 +79,7 @@
 	const FIELD_KEYS = direction => {
 		const {party, other} = PARTY(direction);
 		return {party_name: `${party}_name`, party_tax: `${party}_tax`, party_addr: `${party}_addr`,
-			party_branch: `${party}_branch`, invoice_number: "invoice_number", date_raw: "date_raw",
+			party_branch: `${party}_branch`, invoice_number: "invoice_number", date_raw: "date_raw", due_date: "due_date",
 			document_type: "document_type", subtotal: "subtotal", vat: "vat", discount: "discount",
 			total_amount: "total_amount", currency: "currency", notes: "notes",
 			other_name: `${other}_name`, other_tax: `${other}_tax`, wht_amount: "wht_amount",
@@ -367,6 +367,8 @@
 			{fieldtype: "Select", fieldname: "posting_payment_manual", label: __("Payment Method"),
 				options: [{value: "", label: ""}, {value: "cash", label: __("Cash")},
 					{value: "credit", label: __("Credit")}]},
+			// 票面的到期日（或单据日期加账期天数）：赊账写进账本；空着沿用对方档的账期
+			{fieldtype: "Date", fieldname: "due_date", label: __("Due Date")},
 			// 货品 / 费用（旧版复核屏的人工裁决，只对进项有意义）：空着＝按票面自动判断。
 			{fieldtype: "Select", fieldname: "posting_item_type_manual", label: t("intake.field.itemType"),
 				options: [{value: "", label: ""}, {value: "goods", label: t("intake.itemType.goods")},
