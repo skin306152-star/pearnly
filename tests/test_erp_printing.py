@@ -224,11 +224,20 @@ class StockMoves(unittest.TestCase):
                 self.assertIn(text, html)
 
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
-    def test_an_adjustment_names_its_count_and_shows_the_warehouse_column_only_when_lines_differ(self):
-        self.assertNotIn("按盘点结果调整物料", self.slip("adjust", "zh"))
+    def test_the_reason_boxes_are_ticked_by_hand_except_for_a_count(self):
+        html = self.slip("transfer", "zh")
+        for text in ("调拨原因 (Transfer Reason)", "补货", "调仓", "退回", "其他", "参考单号 (Reference No.)"):
+            self.assertIn(text, html)
+        self.assertNotIn("&#10003;", html)
+        self.assertNotIn("&#10003;", self.slip("adjust", "zh"))  # 手工调整：原因留给人勾
         html = self.slip("adjust", "zh", count="นับสิ้นปี")
-        self.assertIn("按盘点结果调整物料", html)
-        self.assertIn("นับสิ้นปี", html)
+        self.assertIn('&#10003;</span>盘点差异', html)
+        self.assertEqual(html.count("&#10003;"), 1)
+        for text in ("来源盘点 (Stock Count)", "นับสิ้นปี", "调整原因 (Adjustment Reason)", "报损"):
+            self.assertIn(text, html)
+
+    @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+    def test_the_warehouse_column_shows_only_when_lines_differ(self):
         self.assertEqual(self.slip("adjust", "zh").count("<th "), 7)
         self.assertEqual(self.slip("adjust", "zh", warehouses=["01 · A", "02 · B"]).count("<th "), 8)
 
