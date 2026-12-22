@@ -28,7 +28,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, reaskGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  isDocResult, isDocReview, isWaiting, resultProgress, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
+  isDocResult, isDocReview, isWaiting, messagesTick, resultProgress, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitDelay, waitsOnPerson, waitTries,
 } from "@/lib/guide-run";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
@@ -375,10 +375,11 @@ export const GuideRunView: FC<{
 };
 
 const NO_TICK = () => () => {};
-/** 这段对话收到过几条消息（变了就是来了新的）；没有会话回 0。 */
+/** 这段对话里有了几条消息、几个块、几个有结果的块（变了就是来了新的）：代录重试的结论写进已有那条消息的块里，只数消息条数看不见
+ *  （12-20 真机：重试写成 IV0000586，结果卡仍是没写成）。没有会话回 0。 */
 function useConversationTick(sessionId: string | null): number {
   const controller = sessionId ? getSessionController(sessionId) : null;
-  return useSyncExternalStore(controller?.subscribe ?? NO_TICK, () => controller?.getSnapshot().messages.length ?? 0);
+  return useSyncExternalStore(controller?.subscribe ?? NO_TICK, () => controller ? messagesTick(controller.getSnapshot().messages) : 0);
 }
 
 /** 对话里的一次引导：按事件的版本取 view；在等读取时退避再取；作答 / 确定 / 取消后用服务端回的那份。 */
