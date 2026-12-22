@@ -56,8 +56,9 @@ def _record(ctx: Mapping[str, Any], files: List[str]) -> None:
 
 
 def queue(run_name: str, user: str) -> None:
-    frappe.enqueue(JOB, queue="default", enqueue_after_commit=True, job_id=f"pearnly-guide-feed:{run_name}", deduplicate=True,
-                   run_name=run_name, user=user)
+    from pearnly_core.transaction.queue import enqueue_once
+
+    enqueue_once(JOB, job_id=f"pearnly-guide-feed:{run_name}", queue="default", enqueue_after_commit=True, run_name=run_name, user=user)
 
 
 def feed(run_name: str, user: str) -> None:
@@ -73,7 +74,7 @@ def feed(run_name: str, user: str) -> None:
         until = time.monotonic() + SECONDS
         while time.monotonic() < until:
             frappe.db.commit()   # 结束读快照：读到用户刚取消、刚换业务的
-            doc = frappe.get_doc(run.DOCTYPE, run_name) if frappe.db.exists(run.DOCTYPE, run_name) else None
+            doc = frappe.get_doc(run.DOCTYPE, run_name) if frappe.db.exists(run.DOCTYPE, run_name) else None  # loop-query: 每交一份重读一次，读到刚点的取消
             st = documents.state(doc) if doc else {}
             guide_decl = registry.find(doc.business) if doc else None
             if not guide_decl or doc.user != user or doc.status not in run.OPEN or not st.get("todo"):
@@ -81,7 +82,7 @@ def feed(run_name: str, user: str) -> None:
             if st.get("lang"):
                 language.settle(st["lang"])   # 产品记失败原因按交文件时的界面语言（同 `composer.hand_in`）
             item = str(st["todo"][0])
-            made = _one(guide_decl, {**run._ctx(doc, {}), **({"guessed": True} if st.get("guessed") else {})}, item)
+            made = _one(guide_decl, {**run._ctx(doc, {}), **({"guessed": True} if st.get("guessed") else {})}, item)  # loop-query: 一次交一份，中断了从下一份接着
             if made["todo"]:
                 return   # 满了：排着
             doc = run._locked(run_name)  # loop-query: 每交一份记一次，中断了从下一份接着

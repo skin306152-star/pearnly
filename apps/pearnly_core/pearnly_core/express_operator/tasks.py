@@ -728,8 +728,9 @@ def hold_answers(name, answers) -> None:
 
 def hand_on(name, left: int) -> None:
     """提交后排一趟后台，把 :data:`HANDING_IN` 的单接着交一批（``left``：还剩几张，同一批只排一趟）。"""
-    frappe.enqueue(HAND_JOB, queue="default", enqueue_after_commit=True, job_id=f"pearnly-operator-hand:{name}:{left}",
-                   deduplicate=True, name=name)
+    from pearnly_core.transaction.queue import enqueue_once
+
+    enqueue_once(HAND_JOB, job_id=f"pearnly-operator-hand:{name}:{left}", queue="default", enqueue_after_commit=True, name=name)
 
 
 def hand_next(name) -> None:
@@ -748,7 +749,7 @@ def hand_next(name) -> None:
         held, left = frappe.cache.get_value(_answers_key(name)) or {}, 0
         for _part in range(HAND_MAX // HAND_STEP):
             frappe.db.commit()  # 结束读快照：读到上一趟刚写的、用户刚点的停止
-            doc = _own(name)
+            doc = _own(name)  # loop-query: 每交一批重读一次，读到刚点的停止
             batch = [row.doc_id for row in doc.get("documents") or [] if _handing(row)][:HAND_STEP]
             if not batch or doc.status not in ("queued", "running"):
                 return
