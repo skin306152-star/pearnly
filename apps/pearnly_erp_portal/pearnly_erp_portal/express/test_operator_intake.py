@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         self.enterContext(patch("pearnly_erp_portal.access.guard.has", return_value=True))
         self.enterContext(patch.object(operator, "_company_ok", side_effect=lambda user, company: company == "CO-1"))
         self.rows = {name: SimpleNamespace(**vars(row)) for name, row in ROWS.items()}
-        self.db = Mock(get_value=Mock(side_effect=self.get_value))
+        self.db = Mock(get_value=Mock(side_effect=self.get_value), sql_list=Mock(return_value=[]))
         self.enterContext(patch.object(frappe, "db", self.db, create=True))
         self.enterContext(patch.object(frappe, "clear_messages", create=True))
         self.written = []  # 已写进 Express 的采购单（同票号的候选）
