@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+from unittest import mock
 
 import cowork_cc_guide_docs_lib as lib
 from cc_lib import JS
@@ -28,7 +29,7 @@ pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowt8", 
     "catalog_fingerprint": {{"stcrd_lines": 100, "stcrd_lines_moving_stock": 100, "stock_master_count": 1}}}},  # 永续账套：没声明的行按行问物料
     device="lab", routine=False, now=frappe.utils.now_datetime())
 _plain = guided_doc
-def guided_doc(business, number, undeclared=False):
+def guided_doc(business, number, **_more):
     name = _plain(business, number)
     pages = json.loads(frappe.db.get_value("Cowork OCR History", name, "pages"))
     pages[0]["fields"].update(items=[{{"name": {ITEM!r}, "qty": "1", "price": "100", "subtotal": "100"}}])
@@ -39,7 +40,8 @@ def guided_doc(business, number, undeclared=False):
 
 
 def prepare(lab, manifest):
-    return lib.prepare(lab, manifest, BUSINESS, extra=EXTRA)
+    with mock.patch.object(lib, "_seed_code", lambda seed=lib._seed_code: seed() + EXTRA):  # 造单之前补这份账套的资料、换造单函数
+        return lib.prepare(lab, manifest, BUSINESS)
 
 
 PICK = (
