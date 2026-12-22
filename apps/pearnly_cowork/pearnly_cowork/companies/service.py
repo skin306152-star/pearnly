@@ -26,6 +26,7 @@ from pearnly_cowork.connections import service as connections
 from pearnly_cowork.folder_intake import agent, company_folders
 from pearnly_cowork.folder_intake import contracts as folder_contracts
 from pearnly_cowork.folder_intake import readers as folder_readers
+from pearnly_cowork.folder_intake import ownership
 from pearnly_cowork.folder_intake.access import RULE
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
@@ -572,7 +573,7 @@ def tasks_of(sets, company="") -> list | None:
     usable = sorted({item["connection"] for item in sets})
     if not usable:
         return []
-    rows = frappe.get_all(RULE, filters={"connection": ["in", usable]},
+    rows = frappe.get_all(RULE, filters={"connection": ["in", usable], **ownership.rule_filters()},
                           fields=["name", "title", "enabled", "connection", "reader", "reader_device", "account_set_key",
                                   "account_label", "root_id", "folder", "company"],
                           order_by="creation asc", ignore_permissions=True, limit_page_length=0)
@@ -760,7 +761,7 @@ def task_overview() -> dict:
     usable = [row["name"] for row in usable_connections()]
     if not usable:
         return empty
-    rows = frappe.get_all(RULE, filters={"connection": ["in", usable]},
+    rows = frappe.get_all(RULE, filters={"connection": ["in", usable], **ownership.rule_filters()},
                           fields=["name", "enabled", "connection", "reader", "reader_device", "account_set_key", "company"],
                           order_by="creation asc", ignore_permissions=True, limit_page_length=0)
     by_set, _by_tax = attribution()
