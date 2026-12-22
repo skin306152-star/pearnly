@@ -646,7 +646,7 @@ def _run_task(monkeypatch, acct, payload, task_id="T-RE-1"):
     found = SimpleNamespace(account_dir=str(acct), account_set="NLTTEST", account_company="", has_selection=lambda: True)
     monkeypatch.setattr(worker, "_task_settings", lambda cfg, p: found)
     monkeypatch.setattr(writer_id, "resolve", lambda path: "PEARNLY")
-    monkeypatch.setattr(task_journal, "written", lambda key: None)
+    monkeypatch.setattr(task_journal, "written", lambda key, **_: None)
     monkeypatch.setattr(task_journal, "remember", lambda key, value: None)
     queue = _Queue()
     outcome = worker._handle_dbf_task(SimpleNamespace(default_depcod="", ui_lang="en"), queue,

@@ -410,7 +410,7 @@ def test_the_worker_hands_a_stock_entry_to_the_stock_writer(monkeypatch, tmp_pat
                             has_selection=lambda: True)
     monkeypatch.setattr(worker, "_task_settings", lambda cfg, p: found)
     monkeypatch.setattr(device_facts, "file_uid", lambda path, api=None: "")
-    monkeypatch.setattr(task_journal, "written", lambda task_id: None)
+    monkeypatch.setattr(task_journal, "written", lambda task_id, **_: None)
     monkeypatch.setattr(task_journal, "remember", lambda task_id, value: None)
     acks = []
     queue = SimpleNamespace(ack_success=lambda task_id, **kw: acks.append(("ok", kw.get("extracted_invoice_no"))),

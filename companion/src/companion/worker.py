@@ -375,11 +375,17 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         with held(st.account_dir), new_masters.recording() as created_masters:
             # 持着账套锁再查一次、写成当场记下：同一个 Windows 账号的两个会话各跑一份 CC（云端主机每次登录都会起一份，单实例锁只管本会话）
             # 会领到同一件，后拿到锁的那份要看得到前一份刚写的，否则写第二张（12-22）。完整回执放锁后再补记
-            done = task_journal.written(task_journal.key_of(task))
+            done = task_journal.written(task_journal.key_of(task), strict=True)
             if done is None:
                 res, glbal_unmarked = _quick_retry(write_once, task.id)
                 if res.ok:
                     task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
+    except task_journal.Unreadable:
+        # 登记一直读不出 = 不知道写没写过：不写，也不回执。回「等账套」会解开「只归这台」，别的电脑没有登记、会再写一张；不回执时服务端
+        # 当这件丢在这台手里，只重发给这台（那时多半读得出了），3 次还不行就转人工、结果不明
+        # 有意偏保守：一直读不出时 3 次重发可能十几秒就用完，没写过的单也会停在结果不明等人核对，好过写两张
+        log.warning(f"✗ dbf task {task.id} cannot tell whether it was already written, not writing and not reporting")
+        return "waiting_lock"
     except Busy:
         log.info(f"… dbf task {task.id} another computer is writing this account set, retry later")
         qc.ack_failure(

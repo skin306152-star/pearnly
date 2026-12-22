@@ -5,10 +5,11 @@
 照写（用户 2026-09-30、2026-10-08：不查重、不拦）。这里只防一种情况 —— 写完了但回执没送到服务器
 （断网、关机、CC 被结束），服务器把同一个任务再发下来。
 
-同一个 Windows 账号的两个会话各跑一份 CC 时共用这一份文件：改它之前先锁住旁边的 ``.lock``（:func:`_alone`），
-否则两份各写各的账套时会互相盖掉对方刚记的一条。
+同一个 Windows 账号的两个会话各跑一份 CC 时共用这一份文件：读它、改它都先锁住旁边的 ``.lock``（:func:`_alone`），
+否则两份各写各的账套时会互相盖掉对方刚记的一条；读的那份会撞上另一份正在覆盖文件，读不出被当成「没写过」（12-22）。
 
-文件在 ``%APPDATA%\\Pearnly\\written_tasks.json``，只留最近 ``KEEP`` 个任务，读写失败就当没记过（照常写）。
+文件在 ``%APPDATA%\\Pearnly\\written_tasks.json``，只留最近 ``KEEP`` 个任务。没有这个文件、内容坏了 = 没记过（照常写）；文件在、此刻
+读不出（:class:`Unreadable`）时，持着账套锁的那次查不当成没写过（``strict``），这件不写也不回执，由服务端再发给这台。
 """
 
 from __future__ import annotations
@@ -32,12 +33,12 @@ KEEP = 1000
 _LOCK = threading.Lock()
 
 
-LOCK_SECONDS = 5.0   # 另一份 CC 正在改这个文件时最多等这么久；等不到照改（记不全好过不记）
+LOCK_SECONDS = 5.0   # 另一份 CC 正在改这个文件时最多等这么久；等不到照读照改（记不全好过不记）
 
 
 @contextmanager
 def _alone(path: Path):
-    """改登记文件期间不让别的进程改（锁不到、建不了锁文件都不挡）。"""
+    """读、改登记文件期间不让别的进程改（锁不到、建不了锁文件都不挡）。"""
     from .account_write_lock import _lock, _unlock
 
     try:
@@ -54,7 +55,7 @@ def _alone(path: Path):
                 locked = True
             except OSError:
                 if time.monotonic() >= deadline:
-                    log.warning("written task journal is busy in another CC, saving anyway")
+                    log.warning("written task journal is busy in another CC, going on anyway")
                     break
                 time.sleep(random.uniform(0.02, 0.1))
         try:
@@ -64,13 +65,39 @@ def _alone(path: Path):
                 _unlock(fd)
 
 
+class Unreadable(Exception):
+    """登记文件在，这会儿读不出（被别的程序占着、没权限）：不知道写没写过。"""
+
+
+TRIES = 20            # 文件此刻被占着时隔 TRY_SECONDS 再试一次，最多这么多次（约 1 秒）
+TRY_SECONDS = 0.05
+
+
+def _patiently(action):
+    """文件此刻被别的程序占着（Windows 上另一份 CC 正在覆盖、杀毒软件在扫）：隔一会儿再试，都不行抛最后一次的错。"""
+    for left in range(TRIES - 1, -1, -1):
+        try:
+            return action()
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if not left:
+                raise
+            time.sleep(TRY_SECONDS)
+
+
 def _load(path: Path) -> dict:
+    """登记的内容；没有文件、内容坏了回空，文件在却读不出抛 :class:`Unreadable`。"""
     try:
-        with open(path, encoding="utf-8") as handle:
-            value = json.load(handle)
-        return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+        value = json.loads(_patiently(lambda: path.read_bytes()))
+    except FileNotFoundError:
         return {}
+    except OSError as exc:
+        raise Unreadable(str(exc)) from exc
+    except ValueError:
+        log.warning("written task journal is damaged, starting a new one")
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def key_of(task) -> str:
@@ -79,12 +106,20 @@ def key_of(task) -> str:
     return str(getattr(task, "key", None) or task.id)
 
 
-def written(task_id: str, path: Optional[Path] = None) -> Optional[dict]:
-    """这个任务上次写成功时的回执（docnum / line_modes / meta）；没写过返回 None。"""
+def written(task_id: str, path: Optional[Path] = None, *, strict: bool = False) -> Optional[dict]:
+    """这个任务上次写成功时的回执（docnum / line_modes / meta）；没写过返回 None。登记此刻读不出：``strict``（持着账套锁、马上要写的
+    那次查）抛 :class:`Unreadable`，否则返回 None（后面持锁时还会再查）。"""
     if not task_id:
         return None
-    with _LOCK:
-        found = _load(path or FILE).get(str(task_id))
+    path = path or FILE
+    with _LOCK, _alone(path):
+        try:
+            found = _load(path).get(str(task_id))
+        except Unreadable as exc:
+            log.warning("written task journal cannot be read right now: %s", exc)
+            if strict:
+                raise
+            return None
     return found if isinstance(found, dict) else None
 
 
@@ -94,15 +129,21 @@ def remember(task_id: str, receipt: dict, path: Optional[Path] = None) -> None:
         return
     path = path or FILE
     with _LOCK, _alone(path):
-        data = _load(path)
+        try:
+            data = _load(path)
+        except Unreadable as exc:
+            # 有意的取舍：刚写成的这一条最可能被重发，读不出旧的也照记；代价是旧的登记被盖掉，那些件若再被重发会重写一张
+            log.warning("written task journal cannot be read, keeping only the new entry: %s", exc)
+            data = {}
         data[str(task_id)] = {**receipt, "at": time.time()}
         if len(data) > KEEP:
             newest = sorted(data.items(), key=lambda item: float((item[1] or {}).get("at") or 0))[-KEEP:]
             data = dict(newest)
-        temporary = path.with_suffix(".part")
+        temporary = path.with_suffix(f".{os.getpid()}.part")   # 带进程号：锁不到照改时两份 CC 也不写同一个临时文件
         try:
             with open(temporary, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False)
-            os.replace(temporary, path)
+            _patiently(lambda: os.replace(temporary, path))
         except OSError as exc:
             log.warning("written task journal not saved: %s", exc)
+            temporary.unlink(missing_ok=True)

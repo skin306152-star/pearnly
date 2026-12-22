@@ -36,7 +36,7 @@ def _run(monkeypatch, task_id, writes):
     queue = _Queue()
     cfg = SimpleNamespace(default_depcod="", ui_lang="en")
     worker._handle_dbf_task(cfg, queue, SimpleNamespace(id=task_id, payload={"direction": "purchase"}, invoice_no="X"))
-    return queue.acks[-1]
+    return queue.acks[-1] if queue.acks else None
 
 
 def test_redelivered_task_is_not_written_twice(monkeypatch):
@@ -99,6 +99,93 @@ def test_two_ccs_handed_the_same_task_at_once_write_it_once(monkeypatch, tmp_pat
     assert [a[0] for a in acks] == ["success", "success"]
     assert {a[2] for a in acks} == {"RR-1"}
     assert sorted(bool(a[3].get("duplicate_skipped")) for a in acks) == [False, True]
+
+
+def _shut(monkeypatch, path, times):
+    """登记文件被别的程序占着：前 ``times`` 次打开被拒（Windows 上另一份 CC 正在覆盖它的那一刻）。"""
+    from pathlib import Path
+
+    real, left = Path.read_bytes, [times]
+
+    def read_bytes(self):
+        if self == path and left[0] > 0:
+            left[0] -= 1
+            raise PermissionError(13, "in use")
+        return real(self)
+
+    monkeypatch.setattr(task_journal, "TRY_SECONDS", 0.001)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    return left
+
+
+def test_a_journal_in_use_for_a_moment_is_read_again(monkeypatch, tmp_path):
+    path = tmp_path / "written_tasks.json"
+    task_journal.remember("T1", {"docnum": "RR-1"}, path)
+    _shut(monkeypatch, path, 3)
+    assert task_journal.written("T1", path, strict=True)["docnum"] == "RR-1"
+
+
+def test_a_journal_that_stays_unreadable_is_never_taken_as_not_written(monkeypatch, tmp_path):
+    """文件在、一直读不出：持着账套锁的那次查不当成没写过——不写、不回执：回「等账套」会放开给别的电脑（没有这份登记）再写一张；
+    不回执时服务端只重发给这台、满 3 次转人工结果不明（`cc_desktop.jobs._redeliver`、Cowork `transport._redeliver`）。"""
+    import pytest
+
+    path = task_journal.FILE
+    task_journal.remember("CWP-1", {"docnum": "RR-1"})
+    left = _shut(monkeypatch, path, 10 ** 6)
+    assert task_journal.written("CWP-1") is None
+    with pytest.raises(task_journal.Unreadable):
+        task_journal.written("CWP-1", strict=True)
+    writes = []
+    monkeypatch.setattr(worker, "_task_settings", lambda cfg, payload: None)
+    assert _run(monkeypatch, "CWP-1", writes) is None   # 一条回执都没有
+    assert writes == []
+    left[0] = 0   # 占着的程序放开了：照上次的回执回，不写第二张
+    assert _run(monkeypatch, "CWP-1", writes)[:3] == ("success", "CWP-1", "RR-1")
+    assert writes == []
+
+
+def test_a_replace_refused_for_a_moment_is_tried_again(monkeypatch, tmp_path):
+    path = tmp_path / "written_tasks.json"
+    real, left = task_journal.os.replace, [3]
+
+    def replace(source, target):
+        if left[0]:
+            left[0] -= 1
+            raise PermissionError(13, "in use")
+        return real(source, target)
+
+    monkeypatch.setattr(task_journal, "TRY_SECONDS", 0.001)
+    monkeypatch.setattr(task_journal.os, "replace", replace)
+    task_journal.remember("T1", {"docnum": "RR-1"}, path)
+    assert task_journal.written("T1", path)["docnum"] == "RR-1"
+    assert not list(tmp_path.glob("*.part"))
+
+
+def _rewrite(path, stop):
+    n = 0
+    while not stop.is_set():
+        n += 1
+        task_journal.remember(f"N{n % 50}", {"docnum": "x" * 400}, path)
+
+
+def test_a_process_reading_while_another_keeps_rewriting_always_finds_the_entry(tmp_path):
+    path = tmp_path / "written_tasks.json"
+    task_journal.remember("KEEP", {"docnum": "RR-1"}, path)
+    context = multiprocessing.get_context("spawn")
+    stop = context.Event()
+    other = context.Process(target=_rewrite, args=(path, stop))
+    other.start()
+    try:
+        deadline = time.monotonic() + 30
+        while len(task_journal._load(path)) < 2 and time.monotonic() < deadline:   # 等另一份真的在改了
+            time.sleep(0.01)
+        found = [task_journal.written("KEEP", path, strict=True) for _ in range(200)]
+    finally:
+        stop.set()
+        other.join(60)
+    assert other.exitcode == 0
+    assert all(item and item["docnum"] == "RR-1" for item in found)
 
 
 def _remember_many(path, prefix):
