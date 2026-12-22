@@ -135,8 +135,9 @@ def _has_factor(item: dict) -> bool:
 def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> Optional[dict]:
     """这一行的单位要不要人选：要 → 候选行 ``{line, name, stkcod, units}``。``strict`` = 引导模式。"""
     explicit = str(item.get("unit_code") or "").strip()
-    if not (strict or explicit) and unit_code.resolve(account_dir, str(item.get("unit") or "")):
-        return None  # 非引导：只管「要新建而定不出单位」的，单位认得就不用查物料
+    if not (strict or explicit) and (str(item.get("code") or "").strip()
+                                     or unit_code.resolve(account_dir, str(item.get("unit") or ""))):
+        return None  # 非引导：只管「要新建而定不出单位」的，给了码或单位认得就不用查物料
     found, sure = _found(account_dir, item, mode)
     if not sure:
         return None
@@ -217,10 +218,33 @@ def unit_refusal(account_dir, lines: List[dict]) -> Refusal:
                    _choice(ERR_UNIT_CHOICE, lines, unit_table=unit_code.legal_codes(account_dir)))
 
 
+def _unit_of(account_dir, item: dict) -> str:
+    return unit_code.resolve(account_dir, str(item.get("unit_code") or item.get("unit") or ""))
+
+
+def _units_by_name(account_dir, rows) -> Dict[str, int]:
+    """同一张单里同名的新物料只建一次、按先写的那行建：``{比对名: 行号}``，只收第一次出现且单位可用的（后面同名的行跟它走）。"""
+    made: Dict[str, int] = {}
+    seen = set()
+    for index, item in rows:
+        key = stock_lookup.match_key(account_dir, str(item.get("name") or ""))
+        if key not in seen and not str(item.get("code") or "").strip():
+            seen.add(key)
+            if _unit_of(account_dir, item):
+                made[key] = index
+    return made
+
+
+def _made_before(account_dir, made: Dict[str, int], index: int, name) -> bool:
+    return made.get(stock_lookup.match_key(account_dir, str(name or "")), index) < index
+
+
 def new_item_units(account_dir, rows) -> Optional[Refusal]:
     """``rows`` = 已知要新建库存品的 ``(行号, 行)``：有定不出单位的 → 整单不写、让人选（代录建档、库存单）。"""
+    rows = list(rows)
+    made = _units_by_name(account_dir, rows)
     lines = [{"line": index, "name": str(item.get("name") or ""), "stkcod": "", "units": []} for index, item in rows
-             if not unit_code.resolve(account_dir, str(item.get("unit_code") or item.get("unit") or ""))]
+             if not _unit_of(account_dir, item) and not _made_before(account_dir, made, index, item.get("name"))]
     return unit_refusal(account_dir, lines) if lines else None
 
 
@@ -229,8 +253,10 @@ def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[
     strict = guided(payload)
     if not active(payload):  # 版本 ≤ 20 的行不读新键
         payload = {**payload, "items": items(payload)}
-    lines = [row for row in (_unit_line(account_dir, index, item, mode, strict)
-                             for index, item in _stock_lines(payload, mode)) if row]
+    rows = list(_stock_lines(payload, mode))
+    made = _units_by_name(account_dir, rows)
+    lines = [row for row in (_unit_line(account_dir, index, item, mode, strict) for index, item in rows)
+             if row and (row["stkcod"] or not _made_before(account_dir, made, row["line"], row["name"]))]
     if lines:
         return unit_refusal(account_dir, lines)
     if not strict:
