@@ -742,7 +742,8 @@ class FakeJobs:
         row = self.rows[name]
         return {"job": name, "source_doctype": row["source_doctype"], "source_name": row["source_name"],
                 "status": row["status"], "docnum": row.get("docnum", ""), "reason": row.get("reason", ""),
-                "book_key": row["book_key"]}
+                "book_key": row["book_key"],  # `maybe_written` 同真的 `cc_desktop.jobs.maybe_written`
+                "maybe_written": row["status"] == "queued" and (row.get("reason") == C.EXPRESS_UNKNOWN or bool(row.get("pinned")))}
 
     def enqueue(self, *, source_doctype, source_name, request_key, actor, book_key, payload, payload_version=1, label=""):
         # 同真的：按请求号去重；请求号带次数（写前被拒、退回草稿再放行）是另一件，投递号 J-<记录号>-<次数>
@@ -1137,6 +1138,26 @@ class Withdraw(Base):
         self.assertEqual(service.withdraw(queued["name"])["status"], C.WITHDRAWN)
         self.assertEqual(self.jobs.rows["J-" + queued["name"]]["status"], "cancelled")
         self.assertEqual(frappe.db.get_value("ERP Collection", queued["name"], "status"), C.WITHDRAWN)  # 撤掉的回执不改它
+
+    def test_one_that_may_already_be_written_is_not_withdrawn(self):
+        """电脑领走后没了回执、钉回原来那台（排队中、结果不明）：Express 里可能已有，撤了重录就是第二笔；等它核过再说。"""
+        made = self.draft("100")
+        service.release(made["name"], 1, "line:evt-1")
+        self.jobs.report("J-" + made["name"], "leased")
+        self.jobs.report("J-" + made["name"], "queued", reason=C.EXPRESS_UNKNOWN)
+        with self.assertRaises(C.CollectionError) as caught:
+            service.withdraw(made["name"])
+        self.assertEqual(caught.exception.code, C.BUSY)
+        self.assertEqual((self.jobs.rows["J-" + made["name"]]["status"], frappe.db.get_value("ERP Collection", made["name"], "status")),
+                         ("queued", C.QUEUED))
+        # 转人工后点了重试：原因清空、仍钉在原来那台，照样不撤
+        self.jobs.report("J-" + made["name"], "manual", reason=C.EXPRESS_UNKNOWN)
+        service.retry(made["name"])
+        with self.assertRaises(C.CollectionError):
+            service.withdraw(made["name"])
+        self.assertEqual(self.jobs.rows["J-" + made["name"]]["status"], "queued")
+        self.jobs.report("J-" + made["name"], "success", docnum="RE2403081")   # 原来那台核到已写进：照实记
+        self.assertEqual(frappe.db.get_value("ERP Collection", made["name"], "docnum"), "RE2403081")
 
     def test_a_status_change_tells_people_who_see_the_collections_page_by_record_name_only(self):
         """11-15 真机：「待写入」写完不自己变。回执改了状态，推给有「收款·查看」的人一个只带单号的事件，收款页据此刷新。"""
