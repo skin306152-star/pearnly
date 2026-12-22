@@ -3895,6 +3895,7 @@ not_billable,无需计费
 not_due,尚无需计费
 not_invoice,非发票
 number appears twice,单号重复
+ocr.all_pages_unread,无法识别此单据，请重新发送。
 ocr.empty_file,上传文件为空。
 ocr.file_too_large,文件超过允许的大小上限。
 ocr.invalid_input_metadata,文件大小或页数信息无效。

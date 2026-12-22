@@ -3895,6 +3895,7 @@ not_billable,ไม่ต้องเรียกเก็บเงิน
 not_due,ยังไม่ถึงกำหนดเรียกเก็บเงิน
 not_invoice,ไม่ใช่ใบกำกับภาษี
 number appears twice,เลขที่เอกสารซ้ำ
+ocr.all_pages_unread,ไม่สามารถอ่านเอกสารนี้ได้ กรุณาส่งใหม่
 ocr.empty_file,ไฟล์ที่อัปโหลดว่างเปล่า
 ocr.file_too_large,ไฟล์มีขนาดเกินขีดจำกัดที่อนุญาต
 ocr.invalid_input_metadata,ข้อมูลขนาดไฟล์หรือจำนวนหน้าไม่ถูกต้อง

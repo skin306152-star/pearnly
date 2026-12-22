@@ -3895,6 +3895,7 @@ not_billable,課金対象外
 not_due,課金処理前
 not_invoice,請求書以外
 number appears twice,番号が重複
+ocr.all_pages_unread,書類を読み取れませんでした。もう一度送信してください。
 ocr.empty_file,アップロードしたファイルは空です。
 ocr.file_too_large,ファイルサイズが上限を超えています。
 ocr.invalid_input_metadata,ファイルサイズまたはページ情報が無効です。

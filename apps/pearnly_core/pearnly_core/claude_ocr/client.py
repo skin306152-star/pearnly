@@ -183,16 +183,29 @@ def _charge(key, result):
     return result
 
 
-def _checkpointed(key, call):
-    """同一个检查点的结果直接用（不重复付费、不再记账）；没有就调 ``call()``（记账一次），读出来了存下。"""
-    from pearnly_core.execution import work
+# 检查点状态：模型答了、但读不出（输出不合格式、拒答、写满上限），还可以再读一次。
+UNREAD = "unread"
+UNREAD_RETRY_SECONDS = 5
 
-    done = work.checkpoint(key)
-    if done and done.get("state") == "done" and done.get("body"):
+
+def _checkpointed(key, call, again=True):
+    """同一个检查点的结果直接用（不重复付费、不再记账）；没有就调 ``call()``（记账一次），读出来了存下。
+
+    模型答了但读不出（``read`` 为 None；连不上、限流早已抛 ``Deferred``，不到这里）：工作单里再读一次，仍读不出就存成结论，
+    由产品按读不出处理（2026-12-22 H13：原来不存，每次重跑都再付一次费，Cowork 每 30 秒重读一次直到排队时限）。
+    ``again=False``：这次读只为核对别的读法（定向重读），读不出不必再读。不在工作单里（没有检查点）时原样返回，由人再试。"""
+    from pearnly_core.execution import work
+    from pearnly_core.execution.errors import Deferred
+
+    done = work.checkpoint(key) or {}
+    if done.get("state") == "done" and done.get("body"):
         return dict(done["body"], where="checkpoint")
     result = _charge(key, call())
-    if result.get("read") is not None:
-        work.checkpoint(key, "done", result)
+    if result.get("read") is None and again and done.get("state") != UNREAD:
+        if work.checkpoint(key, UNREAD, result) is not None:
+            raise Deferred("claude_no_result", UNREAD_RETRY_SECONDS)
+        return result
+    work.checkpoint(key, "done", result)
     return result
 
 
@@ -214,7 +227,7 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
         digest = hashlib.sha256(b"".join(data for _media, data in pages) + (text or "").encode()
                                 + (own_tax or "").encode() + (f"\n{hint}\n{strong}" if hint or strong else "").encode()).hexdigest()
         return _checkpointed(f"claude:{kind}:{digest}", lambda: _remote(kind, pages, own_tax, text, hint, strong)
-                             or _local(kind, pages, own_tax, text, hint, strong))
+                             or _local(kind, pages, own_tax, text, hint, strong), again=not (hint or strong))
 
     return segments.read_all(max(total, 1), part, on_pages)
 
@@ -238,7 +251,7 @@ def _edge_part(key, body):
             return dict(internal("/v1/read", body | ({"page_range": [first, last]} if ranged else {}) | extra,
                                  timeout=SEND_TIMEOUT), where="oracle")
 
-        result = _checkpointed(here, call)
+        result = _checkpointed(here, call, again=not extra)
         if "page_total" not in result and result.get("where") == "checkpoint":
             result = _charge(here, call())  # 部署前存的检查点不知道一共几页：这一段重读（又付一次费，照记）
             if result.get("read") is not None:

@@ -9,6 +9,7 @@ import time
 
 from pearnly_core.claude_ocr import client, lines as claude_lines, segments, spec
 from pearnly_core.tax_documents import claude_kinds, codes as tax_codes, payment_terms, printed_parties
+from pearnly_cowork.ocr.engine.errors import ALL_UNREAD, ContentError
 from pearnly_cowork.ocr.results import UNREAD_STAGE
 from pearnly_cowork.ocr.schema import PipelineResult
 from pearnly_cowork.ocr.validation.accounting import normalize_amounts
@@ -126,10 +127,8 @@ def evidence(outcome):
 
 
 def recognize(content, filename, page_count, anchor_year, on_pages=None, own_tax="", own_name=""):
-    """返回 ``(pipeline_json, evidence)``（与 ``forward.recognize`` 同形）。读不出时抛 ``Deferred`` 交工作单重试。
+    """返回 ``(pipeline_json, evidence)``（与 ``forward.recognize`` 同形）。两次都读不出（``client`` 已再读过一次）抛 ``ContentError``，由工作单记失败。
     ``on_pages(已读完几页, 共几页)``：长文件分段读时每段读完报一次（``claude_ocr.segments``）。"""
-    from pearnly_core.execution.errors import Deferred
-
     media_type = mimetypes.guess_type(filename or "")[0] or ""
     if not media_type.startswith("image/") and media_type != "application/pdf":
         from pearnly_core import ocr
@@ -137,7 +136,7 @@ def recognize(content, filename, page_count, anchor_year, on_pages=None, own_tax
     started = time.monotonic()
     outcome = client.read("voucher", [(content, media_type)], on_pages=on_pages)
     if not outcome.get("read"):
-        raise Deferred("claude_no_result", delay=30)
+        raise ContentError(ALL_UNREAD)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))
     return to_pipeline(outcome, page_count, anchor_year, own_tax, own_name).model_dump_json(), evidence(outcome)
 
@@ -145,12 +144,10 @@ def recognize(content, filename, page_count, anchor_year, on_pages=None, own_tax
 def recognize_original(stored, filename, page_count, anchor_year, on_pages=None, own_tax="", own_name=""):
     """原件存在甲骨文（ADR-023，``files.service.edge_original``）：只交 ``(对象名, sha256)``，甲骨文读文件、转正、渲染、交 Claude。
     返回同 :func:`recognize`。甲骨文连不上抛 ``Deferred``（原件就在那台上，等它回来再读）。"""
-    from pearnly_core.execution.errors import Deferred
-
     started = time.monotonic()
     outcome = client.read_original("voucher", *stored, on_pages=on_pages)
     if not outcome.get("read"):
-        raise Deferred("claude_no_result", delay=30)
+        raise ContentError(ALL_UNREAD)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))
     return to_pipeline(outcome, page_count, anchor_year, own_tax, own_name).model_dump_json(), evidence(outcome)
 
@@ -158,14 +155,13 @@ def recognize_original(stored, filename, page_count, anchor_year, on_pages=None,
 def recognize_table(document, anchor_year):
     """表格文件（Excel / Word，``table_inputs`` 解出的逻辑页）：每个逻辑页的文字交 Claude（与谷歌路线 ``run_table`` 同样按页读），
     每页的结果放回同一页号。返回 ``(pipeline_json, evidence)``。"""
-    from pearnly_core.execution.errors import Deferred
     from pearnly_cowork.ocr.engine.runner import page_text
 
     pages, rows, usd, seconds = [], [], 0.0, 0.0
     for logical in document.pages:
         outcome = client.read("voucher", [], text=page_text(logical))
         if not outcome.get("read"):
-            raise Deferred("claude_no_result", delay=30)
+            raise ContentError(ALL_UNREAD)
         page = to_pipeline(outcome, 1, anchor_year).pages[0]
         page.page_number = logical.page_number
         pages.append(page)
