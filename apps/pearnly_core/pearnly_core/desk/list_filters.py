@@ -2,7 +2,7 @@
 
 页面上那颗官方 Filter 按钮给的是 Frappe 原生条件 `[字段, 运算符, 值]`（`like` 已由框架补好 `%`，`in` 已拆成数组）。
 页面原样交上来（`p.filter_conditions`），服务端在这里按**本页白名单**换成 `frappe.get_list` 的过滤条件，
-运算符由 Frappe 自己执行（参数化）。不在白名单的字段、不认识的运算符一律丢掉，不报错也不变成别的条件。
+运算符由 Frappe 自己执行（参数化）。条数不设上限：丢掉一条，列出来的就比人筛的多。不在白名单的字段、不认识的运算符一律丢掉，不报错也不变成别的条件。
 
 Link 字段（库里存的是编号，如 `SUP-00012`）：弹层里人输入的「包含 / 不包含」是名称，白名单写成
 `{"column": 列, "link": (DocType, 名称字段)}`，条件换成 Frappe 原生的 `Link字段.名称字段`（16.33 的 `get_list` 走
@@ -18,7 +18,6 @@ import json
 from datetime import date, datetime
 
 OPERATORS = ("=", "!=", "like", "not like", "in", "not in", "is", ">", "<", ">=", "<=", "between", "timespan")
-MAX_CONDITIONS = 20
 
 
 def conditions(raw, allowed: dict) -> list[list]:
@@ -43,8 +42,6 @@ def conditions(raw, allowed: dict) -> list[list]:
             if isinstance(value, (list, dict)) or not str(value or "").strip():
                 continue
             out.append([f"{column}.{link[1]}", operator, value])
-            if len(out) >= MAX_CONDITIONS:
-                break
             continue
         if operator in ("in", "not in", "between"):
             value = [str(item) for item in value] if isinstance(value, (list, tuple)) else [
@@ -54,8 +51,6 @@ def conditions(raw, allowed: dict) -> list[list]:
         elif isinstance(value, (list, dict)):
             continue
         out.append([column, operator, value])
-        if len(out) >= MAX_CONDITIONS:
-            break
     return out
 
 
