@@ -660,6 +660,17 @@ class WhtDraft(Base):
         reset = self.draft(edits=[{"row": "REF-1", "reset": True}])
         self.assertEqual(reset["forms"]["pnd3"]["lines"], [])
 
+    def test_every_edit_answer_and_draft_is_handled(self):
+        # 限制整改 M33：原来第 201 处改动、第 51 个所得类型、第 51 份要删的草稿悄悄不处理
+        edits = [{"row": f"NOPE-{n}", "include": True} for n in range(250)] + [{"row": "REF-1", "include": True}]
+        summary = self.draft(edits=edits)
+        self.assertEqual(len(summary["edits_rejected"]), 250)
+        self.assertEqual([line["row"] for line in summary["forms"]["pnd3"]["lines"]], ["REF-1"])
+        saved = service.answer([{"category": f"c{n}", "income_type": "rent"} for n in range(60)])["saved"]
+        self.assertEqual(len(saved), 60)
+        gone = service.delete([f"none-{n}" for n in range(60)] + [summary["draft"]])
+        self.assertEqual((len(gone["missing"]), gone["deleted"]), (60, [summary["draft"]]))
+
     def test_company_tax_id_and_read_access_are_required(self):
         with self.assertRaises(frappe.ValidationError):
             self.draft(tax_id="12345")
