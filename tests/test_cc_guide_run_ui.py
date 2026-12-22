@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { answeredOk, firstPosition, initialValue, isClosed, isWaiting, resultProgress, splitTotal, toSend, WAIT_TRIES, waitDelay,
   type GuideQuestion } from "@/lib/guide-run";
 import { menuOf, businessName, useBusiness } from "@/lib/business";
-import { guidePlacement, MISS_TRIES, nextPoll, READING_TRIES, readingWait, retryInsteadOfWrite, waitSignal, wakesOn, waitsOnPerson, waitTries } from "@/lib/guide-run";
+import { followsLedgers, guidePlacement, MISS_TRIES, nextPoll, READING_TRIES, readingWait, retryInsteadOfWrite, waitSignal, wakesOn, waitsOnPerson, waitTries } from "@/lib/guide-run";
 import { NEAR_BOTTOM_PX, NearBottom, revealTop } from "@/lib/follow-scroll";
 
 const q = (input: string, extra: Partial<GuideQuestion> = {}): GuideQuestion =>
@@ -201,6 +201,13 @@ assert.equal(waitTries({ ...reviewing, card: { questions: [q("amounts", { wait: 
 assert.equal(waitTries({ ...reviewing, status: "done", result: { status: "queued", wait: true, reason_text: "x" } } as any), READING_TRIES);
 // 12-19 真机：逐张写入的结果也按长档（电脑一张要几分钟才回结论，取 12 次约 4 分钟就停、停下的那张一直是「录入中」）
 assert.equal(waitTries({ ...reviewing, status: "done", result: { status: "started", wait: true, rows: [{ doc_id: "D1", status: "queued" }] } } as any), READING_TRIES);
+// ── 账套名单变了（12-22）：开着的卡跟着再取，办完 / 取消 / 失效的不动 ──
+for (const status of ["asking", "reviewing"]) assert.equal(followsLedgers({ run: "R", business: "purchase", status, version: 1 } as any), true);
+for (const status of ["done", "confirmed", "failed", "cancelled", "expired"]) assert.equal(followsLedgers({ run: "R", business: "purchase", status, version: 1 } as any), false);
+assert.equal(followsLedgers({ run: "R", business: "purchase", status: "asking", version: 1, stale: true } as any), false);
+assert.equal(followsLedgers({ run: "R", business: "purchase", status: "done", version: 1,
+  result: { status: "queued", rows: [{ doc_id: "D", status: "queued", wait: false }] } } as any), true);   // 等人开电脑的结果
+assert.equal(followsLedgers(null), false);
 // ── 长识别（12-20 线上 70 页油票）：卡片的取卡计划 nextPoll ──
 const readingView = (done: number, extra: any = {}) => ({ run: "R", business: "purchase", status: "asking", version: 2, stage: "reading",
   source: "documents", card: { version: 2, source: "documents", ready: false, decided: [], questions: [], wait: true },

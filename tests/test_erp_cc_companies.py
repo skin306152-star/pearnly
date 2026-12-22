@@ -969,7 +969,11 @@ class AddCompanyTests(unittest.TestCase):
         push.connected = lambda name: name == "CO-00001"
         rejudged = []
         push.rejudge_no_book = lambda: rejudged.append(1)  # 12-04：名单一变，停在「没有账套」的单当场按新名单再准备一次
+        from pearnly_core.assistant.guide import run as guide_run
+
+        told = []   # 12-22：开着的引导卡再取一次，放在重判之后（卡上按新名单算）
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.express.push": push}), \
+                mock.patch.object(guide_run, "ledgers_changed", lambda: told.append(len(rejudged))), \
                 mock.patch.object(frappe, "publish_realtime", lambda event, data, **kw: published.append((event, data)), create=True):
             frappe.cache.values.clear()
             first = companies.announce()
@@ -979,6 +983,7 @@ class AddCompanyTests(unittest.TestCase):
         self.assertEqual(len(STATE.db.table("ERP Company")), 3)          # 一家也没建
         self.assertEqual(self.queued, ["CO-00001", "CO-00001"])
         self.assertEqual(rejudged, [1, 1])
+        self.assertEqual(told, [1, 2])
 
     def test_cc_tools_list_and_add_the_same_companies_as_the_page(self):
         """ADR-027：公司页「从连接添加」在 CC 里同样能办——同一份目录（`service.pending`）、同一个建法（`create_many`）。"""

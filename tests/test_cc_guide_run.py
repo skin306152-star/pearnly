@@ -17,6 +17,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1127,6 +1128,40 @@ class OptionalStepTests(Base):
         ATTRS["app.draft"] = lambda ctx, values: {"returned": {"method": {"reason": "over"}}}
         _name, found = self.reviewed()
         self.assertEqual((found["status"], self.keys(found)), ("asking", ["method"]))
+
+
+class LedgersChangedTests(Base):
+    """电脑报来的账套名单变了（12-22）：开着引导卡的人各收一次站点事件，页面再取一次卡；不带内容、不加版本。"""
+
+    def tell(self, rows):
+        asked, sent = [], []
+
+        def get_all(doctype, filters=None, **kwargs):
+            asked.append(filters)
+            return rows
+
+        patches = (mock.patch.object(frappe, "get_all", get_all, create=True),
+                   mock.patch.object(frappe, "publish_realtime", lambda event, message, user=None, after_commit=False:
+                                     sent.append((event, message, user, after_commit))),
+                   mock.patch.object(frappe.utils, "add_to_date", lambda value, minutes=0: value + datetime.timedelta(minutes=minutes), create=True))
+        with patches[0], patches[1], patches[2]:
+            count = run.ledgers_changed()
+        return count, asked, sent
+
+    def test_each_person_with_an_open_card_is_told_once(self):
+        count, asked, sent = self.tell(["b@x", "a@x", "b@x"])
+        self.assertEqual(count, 2)
+        self.assertEqual(sent, [("pearnly_ledgers_changed", {}, "a@x", True), ("pearnly_ledgers_changed", {}, "b@x", True)])
+        self.assertEqual(asked[0]["status"], ["in", run.OPEN])
+        self.assertEqual(asked[0]["modified"][0], ">=")   # 放久了的（已失效）不推
+
+    def test_nobody_has_a_card_open(self):
+        self.assertEqual(self.tell([])[2], [])
+
+    def test_a_failure_never_blocks_the_report(self):
+        with mock.patch.object(frappe, "get_all", side_effect=RuntimeError("db"), create=True), \
+                mock.patch.object(frappe, "log_error", lambda **kw: None, create=True):
+            self.assertEqual(run.ledgers_changed(), 0)
 
 
 class SearchAnyOptionStepTests(Base):

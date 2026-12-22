@@ -68,6 +68,19 @@ class AnySetCatalog(unittest.TestCase):
                         master_refresh_account_set=refresh["account_set_key"], master_refresh_error=error)
         return self.pc.report(body, self.now)
 
+    def test_open_guide_cards_are_told_only_when_the_list_really_changed(self):
+        # 12-22：开着的 CC 引导卡再取一次；例行心跳名单没变不推
+        from pearnly_core.assistant.guide import run as guide_run
+        from unittest import mock
+
+        told = []
+        with mock.patch.object(guide_run, "ledgers_changed", lambda: told.append(1)):
+            self.heartbeat()
+            self.assertEqual(told, [])
+            with mock.patch.dict(SETS, {"DEMO09": EXP + "\\DEMO09"}):
+                self.heartbeat()
+            self.assertEqual(told, [1])
+
     def lease(self, selected=None, now=None):
         return self.pc.lease(now or self.now, selected)
 
