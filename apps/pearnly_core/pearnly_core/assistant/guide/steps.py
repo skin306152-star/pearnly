@@ -13,6 +13,9 @@
 - 值的形状按输入方式核（:func:`value_problem`）；值在不在选项里由调用方拿着选项核。
 - **可不答的步骤**（``required: False``）：没答不挡「问完」；``after`` 点名它的步骤照常问（同一张卡上一起出）；``when`` 依赖它的步骤
   在它没答时不适用，也不算「没轮到」；交给业务函数的值里没有它。
+- **跳过的可选步骤**（``skipped``：一张卡交上来时没填的那几步，:func:`left_blank`）：同一次引导里不再自动问（12-22：每一轮都重复问
+  备注和附件）；仍可以回去补（:func:`unfilled` 列在复核卡上）、交来答案照收。依赖的步骤改了答案，跳过也跟着作废（换了一件要改的对象，
+  就是新的题）。
 """
 from __future__ import annotations
 
@@ -96,14 +99,28 @@ def _undecided(step: Mapping[str, Any], answers: Mapping[str, Any], decided: Map
     return step["rule"] == d.ALWAYS or not _has(((decided or {}).get(step["key"]) or {}).get("value"))
 
 
-def to_ask(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: Mapping[str, Mapping[str, Any]]) -> List[Dict[str, Any]]:
-    """现在这张卡上问哪几步（照声明顺序）：适用、依赖都有值、还没定的。"""
+def to_ask(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: Mapping[str, Mapping[str, Any]],
+           skipped: Iterable[str] = ()) -> List[Dict[str, Any]]:
+    """现在这张卡上问哪几步（照声明顺序）：适用、依赖都有值、还没定的；跳过的可选步骤（``skipped``）不再问。"""
+    passed = set(skipped) & _optional_keys(guide)
     values = _values(guide, answers, decided)
     out = _ruled_out_keys(guide, values)
     skip = _optional_keys(guide) | out
     return [dict(step) for step in guide.get("steps") or ()
             if step["key"] not in out and applies(step, values) and all(_has(values.get(name)) for name in _needs(step, skip))
-            and _undecided(step, answers, decided)]
+            and _undecided(step, answers, decided) and step["key"] not in passed]
+
+
+def unfilled(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """此刻适用、还空着的可选步骤（照声明顺序，跳过没跳过都算）：复核卡上列出来，点了回去补。"""
+    optional = _optional_keys(guide)
+    return [step["key"] for step in to_ask(guide, answers, decided) if step["key"] in optional]
+
+
+def left_blank(guide: Mapping[str, Any], asked: Iterable[Mapping[str, Any]], given: Mapping[str, Any]) -> List[str]:
+    """这张卡（``asked``）交上来时没填的可选步骤 = 跳过了。页面一次交整张卡。"""
+    optional = _optional_keys(guide)
+    return [step["key"] for step in asked if step["key"] in optional and step["key"] not in given]
 
 
 def blocked(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: Mapping[str, Mapping[str, Any]]) -> List[str]:
@@ -237,7 +254,7 @@ def value_problem(step: Mapping[str, Any], value: Any) -> str:
 def problems_in(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: Mapping[str, Mapping[str, Any]],
                 given: Mapping[str, Any]) -> Dict[str, str]:
     """页面交来的这批答案哪里不收（``{步骤 key: 原因}``，空 = 都收）：只收此刻可以问的步骤与「已定」里的步骤，值要合形状。"""
-    asked = {step["key"]: step for step in to_ask(guide, answers, decided)}
+    asked = {step["key"]: step for step in to_ask(guide, answers, decided)}   # 跳过了的可选步骤也在内：改主意交来答案照收
     for item in settled(guide, answers, decided):
         asked[item["key"]] = next(step for step in guide["steps"] if step["key"] == item["key"])
     # 已经答过的步骤也可以改（改了以后依赖它的各步作废，由调用方处理）
@@ -257,4 +274,4 @@ def problems_in(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: M
 
 
 __all__ = ["ASKING", "FILES_MAX", "NOTHING_TO_SPLIT", "QUESTIONS_MAX", "READY", "ROWS_MAX", "TEXT_MAX", "amount", "applies", "blocked", "dependents", "final_values",
-           "problems_in", "settled", "state", "to_ask", "value_problem", "without_dependents"]
+           "left_blank", "problems_in", "settled", "state", "to_ask", "unfilled", "value_problem", "without_dependents"]

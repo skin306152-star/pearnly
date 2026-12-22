@@ -36,6 +36,7 @@ export type GuideDecided = { key: string; input?: string; title: string; value: 
 export type GuideReturned = Record<string, { reason: string; text?: string }>;
 export type GuideCard = {
   version?: number; questions: GuideQuestion[]; decided: GuideDecided[]; ready: boolean; answers?: Record<string, unknown>;
+  /** 空着的可选步骤（跳过了的，不再自动问）：确定卡上列一行，点了回去补 */ skipped?: { key: string; title: string; value?: string }[];
   returned?: GuideReturned;
 };
 export type GuideReviewLine = { key: string; label: string; value: string; step?: string };

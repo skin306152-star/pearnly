@@ -16,6 +16,7 @@
   "period",
   "answers",
   "reopened",
+  "skipped",
   "documents",
   "draft",
   "version",
@@ -91,6 +92,12 @@
    "read_only": 1
   },
   {
+   "fieldname": "skipped",
+   "fieldtype": "Small Text",
+   "label": "Skipped",
+   "read_only": 1
+  },
+  {
    "fieldname": "documents",
    "fieldtype": "Long Text",
    "label": "Documents",
@@ -137,7 +144,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 15:00:00.000000",
+ "modified": "2026-12-22 19:30:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly Core",
  "name": "Pearnly Assistant Guide Run",
