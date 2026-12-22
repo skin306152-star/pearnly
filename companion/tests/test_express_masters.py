@@ -134,7 +134,9 @@ def test_reads_the_whole_master_and_stock_by_warehouse_without_touching_the_book
     # 逐行 VAT（ISINFO.VAT_INITEM）：这份合成账套的 ISINFO 没有这一栏 = 没开（空）
     assert data["facts"] == {"accounts": [{"code": "11-01-01-00", "name": "เงินสด", "type": "1"}], "mapping": {},
                              "vat_initem": "", "stock_books": {}, "stock_books_checked": ["JU", "OU", "RL", "TK"], "stock_book_list": [],
-                             "catalog": {"isacc_candidates": []}}
+                             "catalog": {"isacc_candidates": []},
+                             # 平时怎么记部门（12-22）：没有单据簿、近一年没有单
+                             "department_books": {}, "department_usage": {"RR": {}, "HP": {}, "IV": {}, "HS": {}}}
     assert data["read_at"].endswith("Z")
     assert data["settings"] == {"mainloc": "01", "negallow": "Y", "cosmtd": "F", "usedep": "Y", "negauth": "BOSS",
                                 "chkneglev": "1", "address": "", "phone": ""}
@@ -155,7 +157,7 @@ def test_reads_the_whole_master_and_stock_by_warehouse_without_touching_the_book
     assert {row["code"] for row in data["units"]} == {code for code, _s, _d in _synth_account.ISTAB_UNITS}
     assert data["warehouses"] == [{"code": "01", "name": "คลังสำนักงานใหญ่", "short": "สนญ."},
                                   {"code": "02", "name": "สาขา", "short": "สาขา"}]
-    assert data["departments"] == [{"code": "SUTI", "name": "ฝ่ายขาย", "short": ""}]
+    assert data["departments"] == [{"code": "SUTI", "name": "ฝ่ายขาย", "name2": "", "short": ""}]
     assert data["stock"] == [{"code": "P01", "loccod": "01", "qty": "405747.8", "value": "1234.57"},
                              {"code": "P01", "loccod": "02", "qty": "-3", "value": "0.00"}]
     assert result.meta["counts"] == {"customers": 1, "suppliers": 1, "products": 2, "units": 7, "warehouses": 2,
@@ -264,3 +266,21 @@ def test_the_facts_say_whether_the_book_records_vat_by_line(books):
 def test_the_book_settings_carry_the_company_address_and_phone(books):
     _result, data = _read(books)
     assert set(data["settings"]) >= {"address", "phone"}
+
+
+def test_the_department_facts_of_a_book(books, monkeypatch):
+    """12-22：各本单据簿的默认部门、近一年各部门几张；仓库绑的部门只在账套开了「按仓库定部门」（ISINFO.LOC_DEP）时才算数。"""
+    from account_rules_fixture import seed
+    from companion import catalog_probe
+
+    seed(books.acct, "ISRUN", [{"DOCTYP": "RR", "PREFIX": "RR", "DEPCOD": "SUTI"}, {"DOCTYP": "RL", "PREFIX": "RL", "DEPCOD": ""},
+                               {"DOCTYP": "PO", "PREFIX": "PO", "DEPCOD": "SUTI"}])
+    monkeypatch.setattr(catalog_probe, "probe_department_usage", lambda folder: {"RR": {"SUTI": 3}})
+    assert express_masters._department_facts(books.acct) == {"department_books": {"RR": "SUTI", "RL": ""},
+                                                            "department_usage": {"RR": {"SUTI": 3}}}
+    row = {"code": "01", "name": "คลัง", "name2": "Main", "short": "", "department": "SUTI"}
+    base = {"code": "01", "name": "คลัง", "short": ""}
+    assert express_masters._kept(express_masters.WAREHOUSE_TABTYP, row, True) == {**base, "department": "SUTI"}
+    assert express_masters._kept(express_masters.WAREHOUSE_TABTYP, row, False) == base
+    assert express_masters._kept(express_masters.DEPARTMENT_TABTYP, row, True) == {**base, "name2": "Main"}
+    assert express_masters._kept(express_masters.UNIT_TABTYP, row, True) == base

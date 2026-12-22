@@ -57,6 +57,8 @@ PARAM_KEYS = ("account_set", "account_root")
 UNIT_TABTYP = "20"
 WAREHOUSE_TABTYP = "21"
 DEPARTMENT_TABTYP = "50"
+# ERP 单据会写进的那几本簿（同 ERP `masters.document_department.PREFIXES`，加调拨 RL）
+DEPARTMENT_BOOKS = frozenset({"RR", "HP", "IV", "HS", "PI", "OU", "ZZ", "XS", "PD", "JU", "TK", "RL"})
 PRICE_SLOTS = ("SELLPR1", "SELLPR2", "SELLPR3", "SELLPR4", "SELLPR5")
 # negauth / chkneglev（1.12.23，A3 四题：服务端开始前判负库存与 stock_guard 一致）：扣成负库存要不要批准、检查到哪一级，原样字符串
 SETTINGS = {"mainloc": "MAINLOC", "negallow": "NEGALLOW", "cosmtd": "COSMTD", "usedep": "USEDEP", "negauth": "NEGAUTH",
@@ -164,7 +166,47 @@ def _code_table(rec, columns, _gone):
         return None
     return (_code(get(rec, columns, "TABTYP")),
             {"code": code, "name": text(get(rec, columns, "TYPDES")) or text(get(rec, columns, "SHORTNAM")),
+             "name2": text(get(rec, columns, "TYPDES2")), "department": _code(get(rec, columns, "DEPCOD")),  # 只有用得上的段留着，见 :func:`_kept`
              "short": text(get(rec, columns, "SHORTNAM"))})  # 简称原样另给（1.12.23，A3：单位按简称认）
+
+
+def _kept(kind, row, by_warehouse) -> dict:
+    """代码表一行交回去的栏：部门带第二名称；仓库绑了部门的带 ``department``（账套开了「按仓库定部门」ISINFO.LOC_DEP 才算数）；
+    其余段照旧只有代码、名称、简称。"""
+    row = dict(row)
+    name2, department = row.pop("name2"), row.pop("department")
+    if kind == DEPARTMENT_TABTYP:
+        row["name2"] = name2
+    elif kind == WAREHOUSE_TABTYP and by_warehouse and department:
+        row["department"] = department
+    return row
+
+
+def _department_facts(folder: Path) -> dict:
+    """这份账套平时怎么记部门（ERP 单据的建议部门，12-22）：``department_books`` 各本单据簿（ISRUN 的 PREFIX）的默认部门，账套里没有的簿没有键；
+    ``department_usage`` 近 12 个月各单种各部门几张（同心跳那一份，表没变不重数）。读不出的那块不带。"""
+    from . import account_rules, catalog_probe
+
+    out = {}
+    try:
+        table = account_rules._open(folder, "ISRUN")
+        if table is not None:
+            try:
+                books = {}
+                for row in S.live_rows(table):
+                    prefix = account_rules._gv(row, "PREFIX")
+                    if prefix in DEPARTMENT_BOOKS:
+                        books.setdefault(prefix, account_rules._gv(row, "DEPCOD"))
+                out["department_books"] = books
+            finally:
+                table.close()
+    except Exception:
+        log.info("单据簿读不出，这份不带默认部门")
+    try:
+        out["department_usage"] = catalog_probe.probe_department_usage(folder)
+    except Exception:
+        log.info("部门用法读不出，这份不带")
+    return out
 
 
 def _stock(rec, columns, _gone):
@@ -287,7 +329,9 @@ def collect(folder: Path) -> tuple:
     infos = express_read._rows(folder, "ISINFO", diag,
                                lambda r, c, _g: {**{key: _code(get(r, c, field)) for key, field in SETTINGS.items()},
                                                  "address": _address(r, c), "phone": text(get(r, c, "TELNUM"))})
-    codes = express_read._rows(folder, "ISTAB", diag, _code_table)
+    by_warehouse = any(express_read._rows(folder, "ISINFO", {"rows": {}, "bad_rows": {}},
+                                          lambda r, c, _g: _code(get(r, c, "LOC_DEP")).upper() == "Y"))
+    codes = [(kind, _kept(kind, row, by_warehouse)) for kind, row in express_read._rows(folder, "ISTAB", diag, _code_table)]
     data = {
         "version": RESULT_VERSION,
         "settings": infos[0] if infos else {**{key: "" for key in SETTINGS}, "address": "", "phone": ""},
@@ -428,6 +472,7 @@ def read_masters(cfg, params: dict, *, sleep: Callable[[float], None] = time.sle
     if read is None:
         raise RequestFailed("account_unreadable")
     data, diag = read
+    data["facts"].update(_department_facts(folder))
     data["suppliers"] = _service_vat(data["suppliers"], folder)
     data["customers"] = _service_vat_customers(data["customers"], folder)
     data["receipt_types"] = _method_uses(data.get("receipt_types") or [], data.get("receipt_run"), folder)
