@@ -359,3 +359,5 @@ assistant:OPERATOR.precheck.kind.item	zh	物料	2026-12-19	docs/work/2026-12-19-
 assistant:OPERATOR.reason.item_missing	zh	Express 中没有此物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第三节（用户 12-19 经主会话：CC 网页「商品 / 存货」统一成「物料」，看过清单后回「可以」）
 pearnly_core:operator.report.reason.item_missing	zh	Express 中没有此物料	2026-12-19	docs/work/2026-12-19-car6-integration.md 第三节（用户 12-19 经主会话：CC 网页「商品 / 存货」统一成「物料」，看过清单后回「可以」）
 pearnly_dms:dms.edit.reviewSaved	zh	已保存，请返回聊天查看结果。	2026-12-22	docs/work/2026-12-22-dms-booking-editor.md 用户 12-22「文案同意」
+companion:log_doc_failed	zh	{doc}未写入 Express：{reason}	2026-12-22	docs/work/2026-12-22-cc-b3-misc.md
+companion:log_doc_failed_plain	zh	{doc}未写入 Express。	2026-12-22	docs/work/2026-12-22-cc-b3-misc.md

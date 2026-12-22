@@ -110,9 +110,9 @@ def test_the_resolvers_never_fall_back_to_the_member_default():
 
 
 @pytest.mark.parametrize("payload, code, line", [
-    ({"direction": "stock"}, "STOCK_INSUFFICIENT", "库存单未录入 Express：Express 库存不足"),
-    ({"direction": "sales", "pos": {"cash": 1}}, "PERIOD_LOCKED", "收银日汇总未录入 Express：会计期间已在 Express 关账"),
-    ({}, "SOMETHING_NEW", "采购发票未录入 Express。"),
+    ({"direction": "stock"}, "STOCK_INSUFFICIENT", "库存单未写入 Express：Express 库存不足"),
+    ({"direction": "sales", "pos": {"cash": 1}}, "PERIOD_LOCKED", "收银日汇总未写入 Express：会计期间已在 Express 关账"),
+    ({}, "SOMETHING_NEW", "采购发票未写入 Express。"),
 ])
 def test_the_activity_log_names_the_document_and_the_reason_in_the_users_language(monkeypatch, payload, code, line):
     """以前一律「发票录入失败：<英文原文>」（12-11 记）：写哪种单、为什么；没有对应说法的码不露码。"""
