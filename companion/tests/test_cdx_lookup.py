@@ -74,7 +74,7 @@ PAYLOADS = [
 
 
 @pytest.mark.parametrize("over", PAYLOADS)
-def test_indexed_reads_write_the_same_bytes_as_whole_table_reads(acct, tmp_path, indexed, over, monkeypatch):
+def test_indexed_reads_write_the_same_bytes_as_whole_table_reads(acct, tmp_path, indexed, over, monkeypatch, frozen_clock):
     import shutil
 
     twin = tmp_path / "twin" / acct.name
@@ -127,7 +127,7 @@ def _open(acct, mode=dbf.READ_ONLY):
 
 
 @pytest.mark.parametrize("over", PAYLOADS)
-def test_express_style_indexes_without_deleted_rows_write_the_same_bytes(acct, tmp_path, monkeypatch, over):
+def test_express_style_indexes_without_deleted_rows_write_the_same_bytes(acct, tmp_path, monkeypatch, over, frozen_clock):
     """真账套的标签不含软删行：只看未删行的查找照用索引；单号占没占过（连软删行）走发号水位（``docno.counter_number``，不再要软删行
     索引）；写出的字节与整表读相同。"""
     import shutil
