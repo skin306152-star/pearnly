@@ -92,6 +92,15 @@ class ReasonText(unittest.TestCase):
         self.assertEqual(self._reason_text("th")("[SOME_NEW_CODE] 写入失败：索引重建超时"), "ล้มเหลว")
         self.assertNotIn("索引", self._reason_text("zh")("[SOME_NEW_CODE] 写入失败：索引重建超时"))
 
+    def test_an_operator_stop_gives_its_reason_in_the_viewer_language(self):
+        """12-22：代录停下的单在录入列表、结果表格、停下的卡上只写「失败」，看不出原因；录单模型的原话照样不露。"""
+        feed = types.ModuleType("pearnly_core.express_operator.feed")
+        feed.reason_line = lambda raw, translate: "line:" + raw.split("]")[0][1:]
+        package = types.ModuleType("pearnly_core.express_operator")
+        package.feed = feed
+        with mock.patch.dict(sys.modules, {"pearnly_core.express_operator": package, "pearnly_core.express_operator.feed": feed}):
+            self.assertEqual(self._reason_text("zh")("[OPERATOR_PARTY_MISSING] ai: 模型的话"), "line:OPERATOR_PARTY_MISSING")
+
     def test_the_stable_code_of_a_reason(self):
         # 月结台账的异常带 detail（`export_facts.reason_code`）：与 `reason_text` 认码同一套写法；整句原文认不出给空串
         stub = types.SimpleNamespace
@@ -117,6 +126,7 @@ class Sources(unittest.TestCase):
         body = source[source.index("p.intake_push_reason = reason =>"):source.index("const RESULT_UNKNOWN")]
         self.assertIn("if (!code) return text ? __(text) : text;", body)
         self.assertIn("`intake.error.${code.toLowerCase()}`", body)
+        self.assertIn("`operator.report.reason.${code.slice(\"OPERATOR_\".length).toLowerCase()}`", body)  # 代录停下的写原因句
         self.assertIn('return /^\\[[A-Z0-9_]+\\]/.test(text) ? __("Failed") : __(text);', body)  # 没有词条的「[码] 原文」不露原文
         # 「码; 原文」同「码:细节」：网页列表与服务端（export_facts）同一条规则
         self.assertIn("(?=$|[:;])/)?.[1];", body)

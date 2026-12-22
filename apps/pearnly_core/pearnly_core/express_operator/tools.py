@@ -21,11 +21,14 @@ def _numbered(view: dict) -> list:
 def _worded(row: dict) -> dict:
     """没录成的原因给模型的是产品给的那句话（``products.reason_text``，按当前语言），码放 ``reason_code``（测试机1 11-12：模型把
     choice_needed:account_set 原样说给用户）；产品给不出话、或话就是原文的照原样。"""
-    from pearnly_core.express_operator import products
+    from pearnly_core.express_operator import feed, products
 
     raw = str(row.get("reason") or "")
     text = products.reason_text(raw) if raw else ""
-    return {**row, "reason": text, "reason_code": raw} if text and text != raw else row
+    code = feed.model_reason(raw)
+    if text and text != raw:
+        return {**row, "reason": text, "reason_code": code}
+    return {**row, "reason": code} if raw else row
 
 
 def status(tool_input) -> str:

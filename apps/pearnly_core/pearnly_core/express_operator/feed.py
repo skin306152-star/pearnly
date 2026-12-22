@@ -657,6 +657,8 @@ def _reason_text(code, translate) -> str:
         return ""
     if code == tasks.RESULT_UNKNOWN:
         return translate("operator.report.reason.result_unknown")
+    if code == "stopped":  # 用户点了停止，电脑没写成就撤下的
+        return translate("operator.end.stopped")
     if code in contracts.REASONS:
         return translate(f"operator.report.reason.{code}")
     return translate("operator.report.reason.unknown")
@@ -665,6 +667,14 @@ def _reason_text(code, translate) -> str:
 def reason_line(raw, translate) -> str:
     """代录停下的一句原因（同代录报告那一栏）；不是代录回执的回空串（调用方用产品自己的说法）。"""
     return _reason_text(reason_code(raw), translate) if tasks._ACK_REASON.match(str(raw or "").strip()) else ""
+
+
+def model_reason(raw) -> str:
+    """给对话模型的原因码：代录回执只留 ``[OPERATOR_X]`` 与账本自己的话（:func:`reason_detail`），录单模型写的话与步骤诊断不给，
+    否则会被转述给用户（语言不随用户、说的也未必是事实）。其余原样。"""
+    text = str(raw or "").strip()
+    found = tasks._ACK_REASON.match(text)
+    return " ".join(part for part in (found.group(0), reason_detail(text)) if part) if found else str(raw or "")
 
 
 def report_rows(task, translate) -> list[list[str]]:
@@ -716,5 +726,5 @@ def report(name):
 
 
 __all__ = ["PREFIX", "SESSION_PREFIX", "TOOL_NAMES", "awaiting", "events", "is_local", "last_time", "project", "publish",
-           "end_text", "reason_detail", "stop_at", "receipt", "reason_code", "reason_line", "refresh", "report", "report_csv", "report_rows", "run_state", "session_of", "since",
+           "end_text", "reason_detail", "stop_at", "receipt", "reason_code", "model_reason", "reason_line", "refresh", "report", "report_csv", "report_rows", "run_state", "session_of", "since",
            "stamp", "stored_rows"]
