@@ -228,6 +228,97 @@ class Rules(unittest.TestCase):
         self.assertIn("真机不通过：erp.d", found)                                                  # 有一条不通过就不放行
         self.assertEqual(gate.enforce_hits(product_map, {}, FLOWS, IMPACT, [], root), [])
 
+    def test_rule_6_a_device_record_counts_only_when_the_tested_commit_has_the_change(self):
+        # 12-22 真实例子：线上旧版的 LINE 真机记录随文档分支进了集成分支，cowork_save 的「通过」把本批刚改的入口顶绿，
+        # dms.line.menu.manual 的「不通过」又一直压着、补测通过也转不绿。
+        import os
+        import subprocess
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        clock = [1766300000]
+
+        def git(*args):
+            clock[0] += 60
+            stamp = f"{clock[0]} +0700"
+            env = dict(os.environ, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+            return subprocess.run(["git", "-c", "core.quotepath=off", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", *args],
+                                  cwd=root, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+        def commit(message, **files):
+            for name, text in files.items():
+                (root / f"{name}.py").write_text(text, encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", message)
+            return git("rev-parse", "HEAD")
+
+        body = "def save():\n    return {}\n\n\ndef other():\n    return {}\n"
+        git("init", "-q", "-b", "main")
+        (root / "docs/work").mkdir(parents=True)
+        live = commit("live", cards=body.format(1, 1), ask="a = 1\n")
+        git("checkout", "-qb", "source")
+        source = commit("the change", cards=body.format(2, 1))
+        git("checkout", "-q", "main")
+        fork = commit("main moves on", ask="a = 2\n")
+        git("checkout", "-qb", "batch")
+        git("cherry-pick", source)
+        batch = git("rev-parse", "HEAD")
+        self.assertNotEqual(source, batch)
+        product_map = pm.Map({"erp.d": row("nav:erp:d", parts=["line"], tests=[], device_only="要真 LINE App", device="点卡片")}, {}, {}, [], [])
+        record = root / "docs/work/device.md"
+
+        def judged(*lines, names=None):
+            record.write_text("".join(f"真机记录 | erp.d | {line}\n" for line in lines), encoding="utf-8")
+            commits = gate.TestedCommits({"erp.d": {"cards.py": names}}, fork, root)
+            return "\n".join(gate.enforce_hits(product_map, {"erp.d": ["改到入口文件"]}, FLOWS, IMPACT, ["docs/work/device.md"], root, commits))
+
+        # 旧版的「通过」不能让本批改动转绿；旧版的「不通过」也不当成本批的不通过，都按没测处理并说原因
+        for verdict in ("通过", "不通过：按钮消失"):
+            found_errors = judged(f"2026-12-22 | {live} | 三星 | {verdict}")
+            self.assertIn("命中要附真机记录：erp.d", found_errors)
+            self.assertIn(f"被测提交 {live} 还没有 {batch[:9]} 对 cards.py 的改动", found_errors)
+        # 测的提交已包含这次改动：算数；搬进集成分支后提交号变了、改法没变的也算
+        for tested in (batch, batch[:9], source):
+            self.assertEqual(judged(f"2026-12-22 | {tested} | 三星 | 通过"), "", tested)
+        self.assertIn("真机不通过：erp.d", judged(f"2026-12-22 | {batch} | 三星 | 不通过：白屏"))
+        # 旧「不通过」不再永久压着：补测通过转绿，行的先后不影响
+        for order in (1, -1):
+            self.assertEqual(judged(*[f"2026-12-22 | {live} | 三星 | 不通过：按钮消失", f"2026-12-22 | {batch} | 三星 | 通过"][::order]), "")
+        # 提交号在仓库里找不到、没写提交号：没测，说明原因
+        self.assertIn("被测提交 0123456789 在仓库里找不到", judged("2026-12-22 | 0123456789 | 三星 | 通过"))
+        self.assertIn("没写被测提交号", judged("2026-12-22 | 三星 | 通过"))
+        # 最新一条为准：同一天按被测提交的先后；新的不通过盖掉旧的通过，新的通过盖掉旧的不通过
+        later = commit("something else", ask="a = 3\n")
+        for old, new, expected in (("通过", "不通过：白屏", "真机不通过：erp.d"), ("不通过：白屏", "通过", "")):
+            for order in (1, -1):
+                got = judged(*[f"2026-12-22 | {batch} | 三星 | {old}", f"2026-12-22 | {later} | 三星 | {new}"][::order])
+                self.assertIn(expected, got) if expected else self.assertEqual(got, "")
+        self.assertEqual(judged(f"2026-12-22 | {later} | 三星 | 不通过：断网", f"2026-12-22 | {later} | 三星 | 通过"), "")  # 同一台设备重测
+        self.assertEqual(judged(f"2026-12-22 | {batch} | 三星 | 通过", f"2026-12-23 | {later} | 三星 | 没测到：手机不在线"), "")
+        # 测完又改到同一处：要重测。按函数算的入口，只改别的函数不用重测；没提交的改动也算没测到
+        commit("another function", cards=body.format(2, 9))
+        self.assertIn("还没有", judged(f"2026-12-22 | {later} | 三星 | 通过"))
+        self.assertEqual(judged(f"2026-12-22 | {later} | 三星 | 通过", names={"save"}), "")
+        head = commit("the same function", cards=body.format(3, 9))
+        self.assertIn("还没有", judged(f"2026-12-22 | {later} | 三星 | 通过", names={"save"}))
+        (root / "cards.py").write_text(body.format(4, 9), encoding="utf-8")
+        self.assertIn("cards.py 还有没提交的改动", judged(f"2026-12-22 | {head} | 三星 | 通过"))
+
+    def test_the_files_behind_a_hit_are_known_for_every_reason(self):
+        rows = [row("nav:erp:a", parts=["line"]), row("nav:erp:b", config=["site:pearnly_liff"]), row("nav:erp:c")]
+        product_map = pm.Map({r.id: r for r in rows}, {}, {}, [], [])
+        shared = next(p for p in __import__("tomllib").loads((ROOT / "scripts/impact/shared-parts.toml").read_text(encoding="utf-8"))["part"]
+                      if any("*" not in path for path in p["paths"]))
+        rows[0].parts = [shared["id"]]
+        part_file = next(path for path in shared["paths"] if "*" not in path)
+        api = pm.Endpoint("x.api.save", "apps/x/api.py", ["apps/x/a.js"])
+        triggers = {}
+        hits, _ = gate.impact_rows(product_map, found("nav:erp:a", "nav:erp:b", "nav:erp:c"), {"pearnly_liff": ["apps/y/reads.py"]},
+                                   ["apps/x/a.js", part_file, "apps/x/api.py", "apps/y/reads.py"],
+                                   endpoints={api.dotted: api}, functions={"apps/x/api.py": {"save", "other"}}, triggers=triggers)
+        self.assertEqual(sorted(hits), ["erp.a", "erp.b"])
+        self.assertEqual(triggers, {"erp.a": {"apps/x/a.js": None, part_file: None, "apps/x/api.py": {"save"}},
+                                    "erp.b": {"apps/y/reads.py": None}})
+
     def test_rule_5_siblings_missing_or_weaker_and_their_baseline(self):
         rows = [row("nav:erp:a", group="g"), row("nav:cowork:a", id="cowork.a", product="Cowork", tests=["flow:f.desk"], group="g"),
                 row("nav:erp:x", id="erp.x", group="lonely")]

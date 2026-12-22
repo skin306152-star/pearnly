@@ -15,7 +15,8 @@
 5. 对照组：同一 group 里 ERP / Cowork 缺一边又没写 na，或同一端某行的测试比兄弟弱 → 失败，
    除非在 sibling_baseline.txt（只许减少）。
 6. 命中要补测试（主会话 11-04）：这次改动命中的「上线必验」行、带共用件（parts）的行或出过事（incidents）的行，某端是红 / 黄 → 失败，
-   同一提交补绿测试；只能真机的行要同一提交在 docs/work/ 附固定格式的真机记录（一行六栏：标记、行 id、日期、被测提交 SHA、设备、结果）。存量不追溯，只管命中的。
+   同一提交补绿测试；只能真机的行要同一提交在 docs/work/ 附固定格式的真机记录（一行六栏：标记、行 id、日期、被测提交 SHA、设备、结果）；
+   被测提交要已包含触发要求的那次改动才算数，同一行以最新一条为准（12-22，`TestedCommits`）。存量不追溯，只管命中的。
 
     python3 scripts/check-product-map.py                      # 闸门 + 影响清单（相对 origin/main 的分叉点，含未提交）
     python3 scripts/check-product-map.py --markdown --out F   # 清单按 Markdown 写进 F（CI 摘要）
@@ -235,37 +236,125 @@ def device_records(text: str) -> dict[str, list[dict]]:
     栏目不全、顺序不对、日期或 SHA 不成形、不通过 / 没测到没写原因的行不算条目——提到行 id 的句子、待办、散落在别处的 SHA 都不算
     （11-14：一句「剩 … 要真机记录」的待办因为同文件别处有日期和十六进制串被当成了记录）。"""
     found: dict[str, list[dict]] = {}
+    for row_id, item, _problem in record_lines(text):
+        if item:
+            found.setdefault(row_id, []).append(item)
+    return found
+
+
+def record_lines(text: str):
+    """逐行读「真机记录 | …」：给出（行 id, 条目, ""），不成条目的给（行 id, None, 为什么）——闸门报红时照说，不悄悄丢掉（12-22）。"""
     for line in text.splitlines():
         cells = [cell.strip().strip("`*").strip() for cell in re.split(r"[|｜]", line.strip().lstrip("-*").strip())]
         while cells and not cells[0]:
             cells.pop(0)
-        if len(cells) < 6 or cells[0] != RECORD_MARK:
+        if len(cells) < 2 or cells[0] != RECORD_MARK or not cells[1]:
             continue
-        row_id, date, sha, device, result = cells[1:6]
+        row_id = cells[1]
+        if len(cells) < 4 or not RECORD_SHA.fullmatch(cells[3]):
+            yield row_id, None, "没写被测提交号（第 4 栏）"
+            continue
+        if len(cells) < 6:
+            yield row_id, None, "栏目不全"
+            continue
+        date, sha, device, result = cells[2:6]
         verdict, _, reason = re.sub(r"[:：（(]", "：", result, count=1).partition("：")
         verdict, reason = verdict.strip(), reason.strip("）) 　")
         try:
             datetime.date.fromisoformat(date)
         except ValueError:
+            yield row_id, None, "日期不成立"
             continue
-        if not (row_id and device and RECORD_DATE.fullmatch(date) and RECORD_SHA.fullmatch(sha) and verdict in RECORD_RESULTS):
+        if not (device and RECORD_DATE.fullmatch(date) and verdict in RECORD_RESULTS):
+            yield row_id, None, "日期、设备或结果写法不对"
             continue
         if verdict != "通过" and not reason:
+            yield row_id, None, f"「{verdict}」没写原因"
             continue
-        found.setdefault(row_id, []).append({"date": date, "sha": sha, "device": device, "result": verdict, "reason": reason})
-    return found
+        yield row_id, {"date": date, "sha": sha, "device": device, "result": verdict, "reason": reason}, ""
 
 
-def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, root=ROOT) -> list[str]:
+class TestedCommits:
+    """真机记录的「被测提交」算不算数（12-22：线上旧版的记录随文档分支进了集成分支，「通过」把本批刚改的入口顶绿，「不通过」又一直压着）。
+
+    `triggers`：{行 id: {触发要求的文件: 改到的函数名集合，None = 整个文件}}（`impact_rows` 填）。分叉点 `fork` 到 HEAD 之间改到这些文件的提交，
+    被测提交要全部已经包含，记录才算数。包含 = 是它的祖先；或它里面有改法相同的提交（变基、逐个搬进集成分支后提交号会变，
+    `git rev-list --cherry-pick` 按改动内容认）。搬的时候解过冲突、改法变了的不算，要重测。"""
+
+    def __init__(self, triggers: dict, fork: str | None, root=ROOT):
+        self.triggers, self.fork, self.root, self.cache = triggers, fork, root, {}
+
+    def git(self, *args) -> str | None:
+        result = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=self.root, capture_output=True, text=True)
+        return result.stdout if result.returncode == 0 else None
+
+    def _once(self, *key):
+        if key not in self.cache:
+            self.cache[key] = self.git(*key)
+        return self.cache[key]
+
+    def time(self, sha: str) -> int:
+        """提交时间：同一天的几条记录按被测提交的先后排。"""
+        return int((self._once("show", "-s", "--format=%ct", sha + "^{commit}") or "0").strip() or 0)
+
+    def _touches(self, commit: str, path: str, names) -> bool:
+        if names is None:
+            return True
+        diff = self._once("diff", "-U0", commit + "^", commit, "--", path)
+        if diff is None:
+            return True
+        changed_names = pm.function_changes(self._once("show", f"{commit}^:{path}"), self._once("show", f"{commit}:{path}"), diff) if diff else set()
+        return changed_names is None or bool(changed_names & names)
+
+    def missing(self, row_id: str, sha: str) -> str:
+        """空 = 算数；否则为什么不算。"""
+        if self._once("rev-parse", "--verify", "--quiet", sha + "^{commit}") is None:
+            return f"被测提交 {sha} 在仓库里找不到"
+        files = self.triggers.get(row_id) or {}
+        if not files:
+            return ""
+        if not self.fork:
+            return "取不到分叉点，核不了被测提交"
+        paths = sorted(files)
+        dirty = (self._once("diff", "--name-only", "HEAD", "--", *paths) or "") + (self._once("ls-files", "--others", "--exclude-standard", "--", *paths) or "")
+        if dirty.strip():
+            return f"{dirty.split()[0]} 还有没提交的改动"
+        for path in paths:
+            commits = self._once("rev-list", "--cherry-pick", "--right-only", f"{sha}...HEAD", "^" + self.fork, "--", path)
+            if commits is None:
+                return f"核不了被测提交 {sha}"
+            for commit in commits.split():
+                if self._touches(commit, path, files[path]):
+                    return f"被测提交 {sha} 还没有 {commit[:9]} 对 {path} 的改动"
+        return ""
+
+
+def latest_record(items: list, commits: "TestedCommits | None") -> dict | None:
+    """同一行的几条算数的记录以最新一条为准：先比日期，同一天比被测提交的先后；「没测到」不是测试结果，不盖掉别的。
+    日期与提交都相同（同一版在几台设备上测）：同一份记录里同一台设备后写的顶掉先写的，几台之间有一条不通过就算不通过。"""
+    tested = [item for item in items if item["result"] != "没测到"] or items
+    if not tested:
+        return None
+    age = lambda item: (item["date"], commits.time(item["sha"]) if commits else 0)
+    newest = max(map(age, tested))
+    by_device = {(item.get("file"), item["device"]): item for item in tested if age(item) == newest}
+    return next((item for item in by_device.values() if item["result"] == "不通过"), list(by_device.values())[-1])
+
+
+def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, root=ROOT, commits: TestedCommits | None = None) -> list[str]:
     """规则 6（主会话 11-04）：这次改动命中的「上线必验」行、带共用件（parts）的行或出过事（incidents）的行，某端是红 / 黄就失败——同一提交补上该端的绿测试。
     只能真机的行（device_only）要同一提交附真机记录：docs/work/ 下改到的 .md 里有这一行的固定格式条目（`device_records`）。
-    要有一条结果是「通过」的条目才放行；「不通过」「没测到」都失败（主会话 11-14：只能真机的入口没测不进 main，这类改动进集成分支、
+    被测提交已包含触发要求的改动的条目才算数（`commits`），其中最新一条是「通过」才放行；「不通过」「没测到」都失败（主会话 11-14：只能真机的入口没测不进 main，这类改动进集成分支、
     由拼车窗口安排真机，做完带着记录一起进）。存量不追溯，只管命中的。"""
     records = [path for path in changes if path.startswith("docs/work/") and path.endswith(".md") and (root / path).is_file()]
     entries: dict[str, list[dict]] = {}
+    unread: dict[str, list[str]] = {}
     for path in records:
-        for row_id, items in device_records((root / path).read_text(encoding="utf-8", errors="ignore")).items():
-            entries.setdefault(row_id, []).extend({**item, "file": path} for item in items)
+        for row_id, item, problem in record_lines((root / path).read_text(encoding="utf-8", errors="ignore")):
+            if item:
+                entries.setdefault(row_id, []).append({**item, "file": path})
+            else:
+                unread.setdefault(row_id, []).append(f"{path}：{problem}")
     errors = []
     for row_id in sorted(hits):
         row = product_map.rows[row_id]
@@ -278,19 +367,25 @@ def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, 
             errors.append(f"命中要补测试：{row_id}（{why}；{row.where}）这次被改到（{'；'.join(hits[row_id])}），"
                           f"{'、'.join(gaps)} —— 同一提交给这一端补绿测试（流程 / 单测 / 业务冒烟）；确实只能真机的写 device_only 与 device")
         elif row.device_only:
-            mine = entries.get(row_id, [])
-            passed = [item for item in mine if item["result"] == "通过"]
-            failed = [item for item in mine if item["result"] == "不通过"]
+            mine, ignored = [], list(unread.get(row_id, []))
+            for item in entries.get(row_id, []):
+                problem = commits.missing(row_id, item["sha"]) if commits else ""
+                if problem:
+                    ignored.append(f"{item['file']}，{item['date']}「{item['result']}」：{problem}")
+                else:
+                    mine.append(item)
+            last = latest_record(mine, commits)
             way_out = "此改动需真机记录：进集成分支，由拼车窗口安排真机，做完带着记录一起进 main"
-            if failed:
-                errors.append(f"真机不通过：{row_id}（{failed[-1]['file']}，{failed[-1]['date']} {failed[-1]['device']}：{failed[-1]['reason']}）"
+            if last and last["result"] == "不通过":
+                errors.append(f"真机不通过：{row_id}（{last['file']}，{last['date']} {last['device']}：{last['reason']}）"
                               f"—— 修好后在真机上重测并补一条新的记录")
-            elif not passed and mine:
-                errors.append(f"真机没测到：{row_id}（{mine[-1]['file']}，{mine[-1]['date']} {mine[-1]['device']}：{mine[-1]['reason']}）"
+            elif last and last["result"] == "没测到":
+                errors.append(f"真机没测到：{row_id}（{last['file']}，{last['date']} {last['device']}：{last['reason']}）"
                               f"—— 只能真机的入口没测不进 main。{way_out}")
-            elif not passed:
+            elif not last:
                 errors.append(f"命中要附真机记录：{row_id}（只能真机：{row.device_only}）这次被改到 —— 同一提交在 docs/work/ 下的记录里按固定格式"
-                              f"写一行：{RECORD_FORMAT}；提到这一行的句子、待办、只在提交说明里写「已真机」都不算。{way_out}")
+                              f"写一行：{RECORD_FORMAT}；提到这一行的句子、待办、只在提交说明里写「已真机」都不算。{way_out}"
+                              + (f"。已有的记录不算数，按没测处理：{'；'.join(ignored)}" if ignored else ""))
     return errors
 
 
@@ -322,12 +417,13 @@ def changed(base: str, root=ROOT) -> list[str]:
     return sorted(name for name in names if name)
 
 
-def impact_rows(product_map, found, keys, changes, root=ROOT, endpoints=None, functions=None, removed=None):
+def impact_rows(product_map, found, keys, changes, root=ROOT, endpoints=None, functions=None, removed=None, triggers=None):
     """改动 → 命中的行与原因（入口文件、它调用的接口、共用件、读到的配置键）。
 
     「改到它调用的接口」按函数算（主会话 11-05）：`functions` 是 {改到的 .py: 函数体有 diff 的函数名，None = 整个文件算}，
     只有这一行调用的那个接口函数被改动才命中，同文件里别的函数删改不算；没给 `functions`（`--files`、测试）就按整个文件算。
-    `removed` 是 {文件: 这次删掉的白名单接口名}：页面还提到这个名字（同模块）的行照样命中。"""
+    `removed` 是 {文件: 这次删掉的白名单接口名}：页面还提到这个名字（同模块）的行照样命中。
+    `triggers` 给一个空字典就填上 {行 id: {命中它的文件: 改到的函数名集合，None = 整个文件}}，真机记录按它核被测提交（`TestedCommits`）。"""
     called = {}
     for endpoint in (endpoints or {}).values():
         for caller in endpoint.callers:
@@ -338,8 +434,8 @@ def impact_rows(product_map, found, keys, changes, root=ROOT, endpoints=None, fu
     def endpoint_changed(file, name):
         return file in changed_set and (functions.get(file) is None or name in functions[file])
 
-    def calls_removed(files):
-        for path, names in (removed or {}).items():
+    def calls_removed(files, only=None):
+        for path, names in (removed if only is None else {only: removed[only]}).items():
             module = pm.module_of(path) if path.startswith("apps/") else ""
             for caller in files:
                 text = (root / caller).read_text(encoding="utf-8", errors="ignore") if (root / caller).is_file() else ""
@@ -368,6 +464,17 @@ def impact_rows(product_map, found, keys, changes, root=ROOT, endpoints=None, fu
             why.append("改到读这项配置的代码")
         if why:
             hits[row.id] = why
+            if triggers is not None:  # 每一种原因都算，不只写进 why 的第一种
+                mine = triggers.setdefault(row.id, {})
+                for path in files:
+                    for file, name in called.get(path, ()):
+                        if endpoint_changed(file, name):
+                            mine[file] = None if functions.get(file) is None else (mine.get(file) or set()) | {name}
+                whole = changed_set & set(files)
+                whole |= {path for path in removed or {} if calls_removed(files, path)}
+                whole |= {c for c in changes for pid in hit_parts & set(row.parts) for p in part_paths[pid] if pm._match(c, p)}
+                whole |= {f for ref in row.config if ref.startswith("site:") for f in keys.get(ref.partition(":")[2], ()) if f in changed_set}
+                mine.update(dict.fromkeys(whole))
     return hits, hit_parts
 
 
@@ -376,7 +483,7 @@ def flows_of(rows) -> list[str]:
     return sorted({ref.partition(":")[2].partition("@")[0] for row in rows for ref in row.tests if ref.startswith("flow:")})
 
 
-def hits_for(base="auto", files=None, root=ROOT):
+def hits_for(base="auto", files=None, root=ROOT, triggers=None):
     """改动 → 命中的地图行（同 main 的算法：相对 base 的分叉点，接口按函数算；给了 files 就按整个文件算）。"""
     repo = pm.Repo(root)
     product_map = pm.load()
@@ -393,7 +500,7 @@ def hits_for(base="auto", files=None, root=ROOT):
                        and (names := pm.deleted_whitelisted(git_show(fork, path, root), _read(root / path)))}
         else:
             functions = {path: None for path in changes}
-    hits, _ = impact_rows(product_map, found, keys, changes, root=root, endpoints=endpoints, functions=functions, removed=removed)
+    hits, _ = impact_rows(product_map, found, keys, changes, root=root, endpoints=endpoints, functions=functions, removed=removed, triggers=triggers)
     return product_map, found, keys, endpoints, changes, hits
 
 
@@ -541,7 +648,8 @@ def main(argv=None) -> int:
     if args.suggest:
         print(suggest(pm.load(), pm.discover(repo)))
         return 0
-    product_map, found, keys, endpoints, changes, hits = hits_for(args.base, args.files)
+    triggers = {}
+    product_map, found, keys, endpoints, changes, hits = hits_for(args.base, args.files, triggers=triggers)
     _, families = pm.discover_config(repo)
     flows, impact, parts = pm.test_sources(ROOT)
     if args.batch:
@@ -551,7 +659,7 @@ def main(argv=None) -> int:
     errors += pm.validate_e2e(pm.e2e_scenarios())
     errors += check_siblings(sibling_gaps(product_map, flows, impact), sibling_baseline())
     errors += check_cc(product_map, cc_baseline())
-    errors += enforce_hits(product_map, hits, flows, impact, changes)
+    errors += enforce_hits(product_map, hits, flows, impact, changes, commits=TestedCommits(triggers, merge_base(args.base)))
     report = render(product_map, hits, flows, impact, args.markdown)
     print(report)
     if args.out:
