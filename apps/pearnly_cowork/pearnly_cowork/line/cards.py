@@ -85,8 +85,10 @@ def _items(items, shown):
         rows.append({"type": "text", "text": f"{_number(row.get('qty') or 1)} × {_money(row.get('price'))}",
                      "size": "xxs", "color": "#6F688C", "wrap": True})
     if len(items) > shown:
+        from pearnly_core.line_ui import labels
+
         rows.append({"type": "text", "size": "xxs", "color": "#6F688C", "margin": "sm",
-                     "text": _("{0} more items").format(len(items) - shown)})
+                     "text": labels.more(len(items) - shown)})
     if not items:
         rows.append({"type": "text", "size": "xxs", "color": "#6F688C", "text": _("No items were read")})
     return {"type": "box", "layout": "vertical", "margin": "md", "contents": rows}

@@ -253,7 +253,6 @@ Older address data as of {time}; ask an administrator to refresh if needed,ข�
 Older data as of {time}; refresh manually if needed,ข้อมูลเดิม ณ {time} หากต้องการข้อมูลใหม่ กรุณากดอ่านอีกครั้ง
 Older data: {0},ข้อมูลเก่า ณ {0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.",ระบุได้ครั้งละหนึ่งวันที่เท่านั้น เช่น 15/09/2569 (พ.ศ.) ไม่สามารถค้นหาเป็นช่วงวันที่ได้
-Only the first {count} are listed,แสดงเฉพาะ {count} รายแรก
 Open DMS,เข้าสู่ระบบ DMS
 Original Excel,ต้นฉบับ Excel
 Original PDF,ต้นฉบับ PDF
@@ -556,7 +555,6 @@ dms.card.TXT_BOOKING_CUSTOMER,พบข้อมูลลูกค้าใน�
 dms.card.TXT_BOOKING_FAIL,สร้างใบจองไม่สำเร็จ กรุณาลองใหม่
 dms.card.TXT_BOOKING_REF,เลขที่รายการ: {booking_no}
 dms.card.TXT_CANDIDATES_ALT,กรุณาเลือกลูกค้าที่ตรงกัน
-dms.card.TXT_CANDIDATES_FIRST,แสดงเฉพาะ {count} รายแรก
 dms.card.TXT_CANDIDATES_HEAD,ระบบพบลูกค้าที่มีข้อมูลใกล้เคียงดังต่อไปนี้ กรุณาเลือกลูกค้าที่ตรงกัน หากไม่มีรายการที่ตรงกัน กรุณาเลือก «ลูกค้าใหม่»
 dms.card.TXT_DIFF_ALT,พบข้อมูลลูกค้าที่ต่างกัน
 dms.card.TXT_DIFF_HEAD,พบข้อมูลเดิม มีบางส่วนไม่ตรงกัน

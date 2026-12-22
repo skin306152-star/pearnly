@@ -253,7 +253,6 @@ Older address data as of {time}; ask an administrator to refresh if needed,Older
 Older data as of {time}; refresh manually if needed,Older data as of {time}; refresh manually if needed
 Older data: {0},Older data: {0}
 "Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched.","Only one date at a time, e.g. 15/09/2569 (Buddhist year). A range cannot be searched."
-Only the first {count} are listed,Only the first {count} are listed
 Open DMS,Open DMS
 Original Excel,Original Excel
 Original PDF,Original PDF
@@ -556,7 +555,6 @@ dms.card.TXT_BOOKING_CUSTOMER,Customer found in the system
 dms.card.TXT_BOOKING_FAIL,The booking could not be created. Please try again.
 dms.card.TXT_BOOKING_REF,Booking no.: {booking_no}
 dms.card.TXT_CANDIDATES_ALT,Choose the matching customer
-dms.card.TXT_CANDIDATES_FIRST,Only the first {count} are listed
 dms.card.TXT_CANDIDATES_HEAD,"The following similar customers were found. Please select the matching customer, or select New customer if none of them match."
 dms.card.TXT_DIFF_ALT,Customer data differs
 dms.card.TXT_DIFF_HEAD,"Existing data found, but some fields differ"

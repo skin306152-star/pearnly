@@ -1637,7 +1637,6 @@ intake.title,录入工作台
 intake.wait.page,第 {0}/{1} 页
 intake.wait.queued,排队中
 intake.wait.uploading,上传中
-line.list.more,另有 {0} 项
 line.queue.more,还有 {0} 张
 nav.cashier,收银 POS
 nav.clients,客户管理

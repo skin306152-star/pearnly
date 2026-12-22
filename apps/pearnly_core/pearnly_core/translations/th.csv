@@ -1637,7 +1637,6 @@ intake.title,ศูนย์บันทึกเอกสาร
 intake.wait.page,หน้า {0}/{1}
 intake.wait.queued,รอคิว
 intake.wait.uploading,กำลังอัปโหลด
-line.list.more,และอีก {0} รายการ
 line.queue.more,เหลืออีก {0} ฉบับ
 nav.cashier,ขายหน้าร้าน POS
 nav.clients,จัดการลูกค้า

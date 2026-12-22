@@ -89,9 +89,9 @@ _CUSCODE_TAKEN = re.compile(r'err::\s*"\s*รหัสลูกค้า\s*"\s*�
 _SPARE_CODES = 3
 # DMS 不收同名客户（`err::"ชื่อ นามสกุลลูกค้า" ซ้ำ`，2026-09-24 实测原文，2026-10-29 ris 生产同一句）。
 # 按证号又查无本人时，只读列出 DMS 里同名的几位交给操作员认领（`_name_holders`），最多这么多位
-# （LINE 候选卡能列的位数 `line.cards.CANDIDATES_MAX` 再多一位：多出来的那位只让卡上知道没列全，见 `line.cards._candidate_rows`）。
+# （与 LINE 候选卡 `line.cards.CANDIDATES_MAX` 同数）；再多的只留编号，卡上写「另有 N 项」。
 _NAME_TAKEN = re.compile(r'err::\s*"\s*ชื่อ นามสกุลลูกค้า\s*"\s*ซ้ำ')
-_NAME_HOLDERS = 13
+_NAME_HOLDERS = 12
 # 地址下拉「选中标签」键 → DMS select 名（各加 ""/_ct/_sd 后缀）· 仅供显示现值
 _GEO_LABEL_MAP = {
     "province_name": "selprovinces",
@@ -518,7 +518,7 @@ class DmsClientIntakeMixin:
         return exc
 
     def _name_holders(self, name: str) -> List[Dict[str, Any]]:
-        """只读：DMS 里姓名与 ``name`` 相同的客户（去掉多余空白后完全一致），最多 `_NAME_HOLDERS` 位。
+        """只读：DMS 里姓名与 ``name`` 相同的客户（去掉多余空白后完全一致）：前 `_NAME_HOLDERS` 位。
 
         列表搜索是模糊匹配、行上的姓名只是标签，所以逐位直读表单、按表单里的姓名核对；
         每位带上直读到的现值（`baseline`），认领时拿它做三方合并。读取出错 → 空列表（照样拒收，
@@ -528,8 +528,11 @@ class DmsClientIntakeMixin:
             return []
         holders: List[Dict[str, Any]] = []
         try:
-            for row in self.search_customers_detailed(target, limit=50):
+            for row in self.search_customers_detailed(target, limit=200):
                 if " ".join(row["name"].split()) != target:
+                    continue
+                if len(holders) >= _NAME_HOLDERS:
+                    holders.append({"customer_id": row["customer_id"]})
                     continue
                 current = self.read_customer(row["customer_id"])
                 if " ".join(str(current.get("name") or "").split()) != target:
@@ -537,8 +540,6 @@ class DmsClientIntakeMixin:
                 holders.append({"customer_id": row["customer_id"], "cuscode": current.get("cuscode", ""),
                                 "name": current.get("name", ""), "people_id": current.get("people_id", ""),
                                 "baseline": current})
-                if len(holders) >= _NAME_HOLDERS:
-                    break
         except Exception as exc:
             logger.warning("[dms] 同名拒收后读同名客户失败：%s", type(exc).__name__)
             return []

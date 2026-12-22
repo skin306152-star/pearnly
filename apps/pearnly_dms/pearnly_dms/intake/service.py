@@ -40,6 +40,9 @@ def _merge_geo_rows(base: Optional[List[Any]], extra: Optional[List[Any]]) -> Li
 from pearnly_dms.adapter.operations import err, run_logged_in
 
 
+SEARCH_ROWS = 200  # 按姓名搜一次取几行（一次请求，与读车型、银行主档的一页同数）；同名、近名到不了这么多
+
+
 def score_candidates(
     rows: List[Dict[str, str]], *, people_id: str, name: str
 ) -> List[Dict[str, Any]]:
@@ -195,9 +198,10 @@ def recognize_lookup(
             ]
         else:
             field_diffs = []
-            # 卡上最多列 `CANDIDATES_MAX` 位；多取一位，卡上才知道没列全（逐位直读现值只读列得出的）
-            rows = cl.search_customers_detailed(name, limit=CANDIDATES_MAX + 1) if (name or "").strip() else []
+            rows = cl.search_customers_detailed(name, limit=SEARCH_ROWS) if (name or "").strip() else []
             candidates = score_candidates(rows, people_id=people_id, name=name or "")
+            # 卡上最多列 `CANDIDATES_MAX` 位：逐位直读现值只读这几位，其余只留编号（卡上按张数写「另有 N 项」）
+            candidates[CANDIDATES_MAX:] = [{"customer_id": row["customer_id"]} for row in candidates[CANDIDATES_MAX:]]
             for candidate in candidates[:CANDIDATES_MAX]:
                 candidate["baseline"] = cl.read_customer(str(candidate["customer_id"]))
             scenario = "similar" if candidates else "none"
