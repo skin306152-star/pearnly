@@ -85,6 +85,53 @@ def print_language(lang) -> str:
     return base if base in PRINT_LANGUAGES else "th"
 
 
+def adjust_sections(rows: list) -> list:
+    """物料调整单按「增加 / 减少」分两段（没有的那段不出）：同一个仓的行排在一起，序号按印出来的顺序往下编。每段带小计：几条明细；
+    单位都一样才合计数量；每行都有成本才合计金额（减少的行单上不存成本，不合计）。"""
+    order = list(dict.fromkeys(row.get("warehouse") for row in rows))
+    out, number = [], 0
+    for key, kept in (("increase", [row for row in rows if d(row["value"]) > 0]), ("decrease", [row for row in rows if d(row["value"]) < 0])):
+        if not kept:
+            continue
+        kept = [{**row, "no": number + index} for index, row in enumerate(sorted(kept, key=lambda row: order.index(row.get("warehouse"))), start=1)]
+        number += len(kept)
+        amounts = [row.get("cost_total") for row in kept]
+        out.append({"key": key, "rows": kept, "count": len(kept), "qty": same_unit_total(kept),
+                    "amount": "" if None in amounts else money(sum(amounts))})
+    return out
+
+
+def signed(value) -> str:
+    """调整数量带正负号（`+5`、`-2.5`）。"""
+    return ("+" if d(value) > 0 else "") + qty(value)
+
+
+def same_unit_total(rows: list, sign: bool = True) -> str:
+    """单位全一样时的合计数量「数量 单位」；单位不一样加起来没有意义，留空。"""
+    units = {row.get("unit") or "" for row in rows}
+    if len(units) != 1 or not rows:
+        return ""
+    total = sum(d(row["value"]) for row in rows)
+    return f"{signed(total) if sign else qty(total)} {units.pop()}".strip()
+
+
+def adjust_pages(sections: list, size: int = ROWS_PER_PAGE) -> list:
+    """两段连着排，每页 ``size`` 格：段标题、明细、小计各占一格。段标题不落在页尾，小计总跟着最后一条明细；换页接着印的段重出标题
+    （``more``）；空格补在页尾。"""
+    out = [[]]
+    for section in sections:
+        lines = [[{"line": "item", **row}] for row in section["rows"]]
+        lines[-1].append({"line": "total", "key": section["key"], "count": section["count"], "qty": section["qty"], "amount": section["amount"]})
+        if size - len(out[-1]) < 1 + len(lines[0]):
+            out.append([])
+        out[-1].append({"line": "head", "key": section["key"], "more": False})
+        for group in lines:
+            if size - len(out[-1]) < len(group):
+                out.append([{"line": "head", "key": section["key"], "more": True}])
+            out[-1] += group
+    return [page + [None] * (size - len(page)) for page in out]
+
+
 COUNT_ROWS_PER_PAGE = 22  # 盘点表 A4 竖版每页行数
 
 # 单据标题、栏位、付款方式的泰英文字都在模板 `templates/_labels.html`，这里只给键。
@@ -146,6 +193,6 @@ def thermal_height_mm(item_lines: int, extra_lines: int = 0) -> int:
     return int(120 + 9 * max(int(item_lines), 0) + 5 * max(int(extra_lines), 0))
 
 
-__all__ = ["BRANCH_HEAD", "COUNT_ROWS_PER_PAGE", "ISSUE_PURPOSES", "ROWS_PER_PAGE", "PRINT_LANGUAGES", "TITLE_KEYS", "branch_text",
+__all__ = ["BRANCH_HEAD", "COUNT_ROWS_PER_PAGE", "ISSUE_PURPOSES", "ROWS_PER_PAGE", "PRINT_LANGUAGES", "TITLE_KEYS", "adjust_pages", "adjust_sections", "branch_text",
            "company_branch", "count_mode", "day", "issue_purpose", "money", "pages", "pos_title", "print_language", "qty", "sales_title",
-           "thermal_height_mm", "vehicle_lines", "warehouse_check"]
+           "same_unit_total", "signed", "thermal_height_mm", "vehicle_lines", "warehouse_check"]

@@ -187,7 +187,8 @@ def _base(kind, doc, company, number, posting_date, remarks, void) -> dict:
 
 
 def _stock_move(doc) -> dict:
-    """调拨单 / 物料调整单：栏位同网页查看窗。调整单数量带正负，单位成本只有增加的行有（减少的行按出货时均价出，单上不存），
+    """调拨单 / 物料调整单：先印这张单做了什么（从哪个仓到哪个仓；增加、减少各几条），再列明细（用户 12-22「按照主要的事件展示」）。
+    调整单按增加 / 减少分两段，数量带正负，各行可以不同仓（同界面）；单位成本只有增加的行有（减少的行按出货时均价出，单上不存），
     看不到成本的人两栏都空着。"""
     from pearnly_erp_portal.access import guard
     from pearnly_erp_portal.inventory import documents, warehouses
@@ -204,21 +205,25 @@ def _stock_move(doc) -> dict:
     for line in doc.lines:
         product = products.get(line.product) or {}
         cost = contracts.d(line.unit_cost) if costs and contracts.d(line.qty) > 0 else None
+        if not cost and not line.unit_cost_manual:
+            cost = None  # 库里没有成本存成 0：不是人填的 0 当作没有，不印 0.00
+        cost_total = cost * contracts.d(line.qty) if cost is not None else None
         rows.append({"code": contracts.goods_code(product), "name": product.get("product_name") or "",
-                     "spec": product.get("spec") or "", "warehouse": places.get(line.warehouse or doc.warehouse, ""),
-                     "unit": line.unit or base_units.get(line.product) or "", "qty": contracts.qty(line.qty),
-                     "price": contracts.money(cost), "amount": contracts.money(cost * contracts.d(line.qty)) if cost is not None else "",
+                     "spec": product.get("spec") or "", "value": line.qty, "cost_total": cost_total, "warehouse": places.get(line.warehouse or doc.warehouse, ""),
+                     "unit": line.unit or base_units.get(line.product) or "", "qty": contracts.signed(line.qty) if doc.direction == ADJUST else contracts.qty(line.qty),
+                     "price": contracts.money(cost), "amount": contracts.money(cost_total),
                      "sub": contracts.vehicle_lines(units.get(int(line.idx or 0), []))})
     ctx = _base(doc.direction, doc, company, doc.doc_no, doc.posting_date, doc.reason, doc.status == "void")
-    express_no = [("express_no", doc.ledger_docnum)] if doc.ledger_docnum else []
+    ctx.update(lang=contracts.print_language(frappe.local.lang), express_no=doc.ledger_docnum or "")
     if doc.direction == TRANSFER:
-        info = [[("from_warehouse", places.get(doc.warehouse, "")), *express_no], [("to_warehouse", places.get(doc.to_warehouse, ""))]]
+        ctx.update(pages=contracts.pages(rows), from_warehouse=places.get(doc.warehouse, ""), to_warehouse=places.get(doc.to_warehouse, ""),
+                   item_total=len(rows), qty_total=contracts.same_unit_total(rows, sign=False), signs=["issued", "approved", "received"])
     else:
-        used = dict.fromkeys(row["warehouse"] for row in rows if row["warehouse"])
-        count = frappe.db.get_value(COUNT, doc.stock_count, "title") or doc.stock_count if doc.stock_count else ""
-        info = [[("warehouse", " / ".join(used)), *express_no], [("count", count)]]
-    ctx.update(lang=contracts.print_language(frappe.local.lang), pages=contracts.pages(rows), info=info,
-               signs=["issued", "approved", "received"] if doc.direction == TRANSFER else ["prepared", "checked", "approved"])
+        sections = contracts.adjust_sections(rows)
+        ctx.update(pages=contracts.adjust_pages(sections), sections=sections,
+                   warehouses=list(dict.fromkeys(row["warehouse"] for row in rows if row["warehouse"])),
+                   count=frappe.db.get_value(COUNT, doc.stock_count, "title") or doc.stock_count if doc.stock_count else "",
+                   signs=["prepared", "checked", "approved"])
     ctx["page_count"] = len(ctx["pages"])
     return ctx
 
