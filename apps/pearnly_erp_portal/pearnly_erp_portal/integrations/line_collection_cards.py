@@ -74,10 +74,15 @@ def _invoice_row(docnum, payload):
 
 
 def invoices(payload) -> dict:
-    """未收清发票的多选列表（日期早的在前；抵减单在发票下面，标类型、金额带负号）。"""
-    from pearnly_erp_portal.integrations.line_collection import PER_BUBBLE, _picked_total
+    """未收清发票的多选列表（日期早的在前；抵减单在发票下面，标类型、金额带负号）。列不下的写「另有 N 项」；勾上的一定列出来。"""
+    from pearnly_core.line_ui import labels
+    from pearnly_erp_portal.integrations.line_collection import LISTED, PER_BUBBLE, _picked_total
 
-    order = payload["order"]
+    order, picked = payload["order"], set(payload.get("picked") or [])
+    if len(order) > LISTED:
+        others = [docnum for docnum in order if docnum not in picked][:max(0, LISTED - len(picked))]
+        order = [docnum for docnum in order if docnum in picked or docnum in others]
+    left = len(payload["order"]) - len(order)
     footer = {"type": "box", "layout": "vertical", "spacing": "sm", "contents": [
         {"type": "text", "text": _("{0} selected · total {1}").format(len(payload.get("picked") or []),
                                                                        _money(_picked_total(payload))),
@@ -86,6 +91,8 @@ def invoices(payload) -> dict:
     bubbles = []
     for start in range(0, len(order), PER_BUBBLE):
         rows = [_invoice_row(docnum, payload) for docnum in order[start:start + PER_BUBBLE]]
+        if left and start + PER_BUBBLE >= len(order):
+            rows.append({"type": "text", "size": "sm", "color": "#777777", "margin": "md", "wrap": True, "text": labels.more(left)})
         bubbles.append({"type": "bubble", "size": "mega",
                         "header": _header(_("Choose invoices"), payload.get("customer_name") or payload["customer"]),
                         "body": {"type": "box", "layout": "vertical", "contents": rows},
