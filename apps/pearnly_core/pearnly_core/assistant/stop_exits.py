@@ -43,6 +43,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     # ── 代录（express_operator.contracts.REASONS）──────────────────────────────────────────────────────────────
     "party_missing": ask("precheck:new_party", DESKTOP, "p2"),          # 换成已有的 / 新建
     "item_missing": ask("precheck:new_item", DESKTOP, "p2"),
+    "warehouse_missing": ask("precheck:location", SERVER, live=True),   # 仓码不在账套里：再判时去掉它，按行重问仓库
     "department_missing": ask("precheck:department", SERVER, "p2"),    # 部门码不在 Express 部门主档：重选这一批的部门
     "tax_setting_mismatch": ask("review", SERVER, "p2"),
     "period_locked": act("period_locked", "p2"),
