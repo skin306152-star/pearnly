@@ -374,6 +374,10 @@ class CompanionTransport(unittest.TestCase):
 
     def test_operator_document_cut_off_half_way_keeps_its_lock_and_is_sent_again_only_after_a_rest_when_the_book_is_busy(self):
         """代录录到一半断了（``meta.operator.maybe_written``，12-22）：结果不明、写者锁不放，重发给原电脑；等账套的歇够再发、不计次数。"""
+        # 这把合成密钥没有登记电脑、报不出版本：当成认得重发的版本
+        newer = patch.object(self.transport.request_contracts, 'supports', return_value=True)
+        newer.start()
+        self.addCleanup(newer.stop)
         half = {'operator': {'maybe_written': True}}
         name, handle = self.claimed()
         waiting = {'ok': True, 'status': 'pending', 'stage': 'waiting_lock', 'retry': True}

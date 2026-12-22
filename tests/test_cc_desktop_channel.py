@@ -734,6 +734,48 @@ class Queue(Base):
             self.assertEqual((row["status"], row["reason"]), ("cancelled", "[OPERATOR_STOPPED]"), late)
             self.assertEqual(self.lease(self.office)["jobs"], [])
 
+    def lose(self, job):
+        """收回时的样子（`_pin_lost`）：领走后没了回执。"""
+        self.lease(self.office)
+        row = fake.STATE.db.table(documents.JOB)[job]
+        row.update(status="queued", reason=jobs.LOST, route_device=self.office.device, lease_device=None, lease_expires_at=None,
+                   writing_key=None, attempt=1)
+        return row
+
+    def test_a_product_that_drops_a_job_which_may_be_written_keeps_it_as_result_unknown(self):
+        """12-23：单据作废、断开 Express 时（`drop`）：没写过的撤掉；结果不明的（还排着的、已转人工的）不撤、不再派，迟到的回执说写成了
+        照记，说没写进去才撤。"""
+        plain = self.enqueue(name="SD-D0")
+        self.assertEqual(jobs.drop(plain["job"], "voided")["status"], "cancelled")
+        for number, parked in enumerate((False, True)):
+            for late, want in (({}, "success"), (self.NETWORK, "cancelled")):
+                job = self.enqueue(name=f"SD-D{number}-{want}")["job"]
+                row = self.lose(job)
+                if parked:
+                    row["status"] = "manual"
+                self.assertEqual((jobs.drop(job, "voided")["status"], jobs.drop(job, "voided")["reason"]), ("manual", jobs.LOST))
+                self.assertEqual(self.lease(self.office)["jobs"], [])
+                self.ack(self.office, job, **late)
+                self.assertEqual(jobs.find_by_name(job)["status"], want)
+
+    def test_a_job_taken_back_just_before_its_cancel_is_kept_as_result_unknown(self):
+        """要撤的那一刻件刚因租约过期收回（排队中、结果不明）：`request_cancel` 也不撤它。"""
+        job = self.enqueue(name="SD-R")["job"]
+        self.lose(job)
+        self.assertEqual(jobs.request_cancel(job, "disconnected")["reason"], jobs.LOST)
+        self.assertEqual(jobs.find_by_name(job)["status"], "manual")
+
+    def test_a_job_which_may_be_written_is_parked_when_its_document_turns_out_unwanted_at_lease(self):
+        """领单前兜底：来源单据已作废、件可能已写进去——不派也不撤，停在结果不明（没写过的照旧撤，见上）。"""
+        fake.STATE.hooks["pearnly_cc_desktop"]["still_wanted"] = ["t.wanted"]
+        fake.STATE.attrs["t.wanted"] = lambda view: True
+        job = self.enqueue(name="SD-V")["job"]
+        self.lose(job)
+        fake.STATE.attrs["t.wanted"] = lambda view: False
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+        found = jobs.find_by_name(job)
+        self.assertEqual((found["status"], found["reason"]), ("manual", jobs.LOST))
+
     def test_a_withdrawn_job_lost_in_the_computer_stays_result_unknown(self):
         """要撤的一件领走后丢在电脑手里（CC 重启再来领）：不重发、不当撤了——可能已写进去，转人工、结果不明。"""
         job = self.enqueue()
