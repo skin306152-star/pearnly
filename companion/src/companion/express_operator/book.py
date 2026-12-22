@@ -306,6 +306,8 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
             check(f"line{index}.loc", line.loc, _text(got.get("LOCCOD")))
         check(f"line{index}.qty", _qty(line.qty), _qty(got.get("TRNQTY")))
         check(f"line{index}.price", money(line.unit_price), _num(got.get("UNITPR")))
+        if line.disc:
+            check(f"line{index}.disc", money(line.disc), _num(got.get("DISCAMT")))
         check(f"line{index}.amount", line.amount, _num(got.get("TRNVAL")))
         if dept is not None:
             check(f"line{index}.department", dept, _text(got.get("DEPCOD")))

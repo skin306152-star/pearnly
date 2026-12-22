@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Dict, List, Optional
 
 CENT = Decimal("0.01")
@@ -42,6 +42,9 @@ def _plain(value: Decimal) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+DISC_WIDTH = 10  # STCRD.DISC C(10)
+
+
 @dataclass
 class Line:
     item_code: str
@@ -49,11 +52,13 @@ class Line:
     unit_price: str
     loc: str = ""  # 空 = 用 Express 带出的默认仓
     unit: str = ""
+    want: str = ""  # 这一行该记的金额（载荷的行金额；按含税价录时是摊好的含税额）；空 = 载荷没给，按数量 × 单价
+    disc: str = ""  # 「ส่วนลด」格要填的金额（``fit_lines`` 定；空 = 不填）
     exempt: bool = False  # 免税行（载荷 vat_exempt）：Express 原生记 VATCOD '0'、单头与进项税记录记零税额 AMTRAT0
 
     @property
     def amount(self) -> Decimal:
-        return money(Decimal(self.qty) * Decimal(self.unit_price))
+        return money(Decimal(self.qty) * Decimal(self.unit_price)) - Decimal(self.disc or 0)
 
 
 @dataclass
@@ -130,6 +135,7 @@ class Draft:
         """给模型看的一段说明（只有单据内容，不含任何凭据）。"""
         t = self.totals()
         rows = "\n".join(f"  {i + 1}. 品码 {l.item_code}  仓 {l.loc or '默认'}  数量 {l.qty}  单价 {l.unit_price}"
+                         + (f"  折扣 {l.disc}" if l.disc else "")
                          for i, l in enumerate(self.lines))
         return (f"单种 {self.doc_type}，日期 {self.date_be}，对方码 {self.party_code}"
                 + (f"，部门 {self.department}" if self.department else "，部门留空" if self.department_none else "")
@@ -160,8 +166,29 @@ def vat_included(payload: Dict) -> bool:
     return (vat is not None and vat > 0) or bool(payload.get("vat_fields"))
 
 
-def _gross_prices(items, total) -> List[Optional[Decimal]]:
-    """按含税价录时各行的含税单价：各行含税额由直写同一个 `dbf_fields.line_grosses` 摊（免税行含税额 = 税前额，尾差落最后一个
+def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
+    """Express 按账套的小数位记数量与单价（ISINFO 的 DSIMLQTY / DSIMLPRI；NLTTEST 1 / 3 位，69EXP\\TEST 3 / 2 位），行金额 = 数量 × 单价
+    四舍五入到分 − 行折扣。把每行换成录得进去、又正好是行金额的单价与折扣（整单折扣摊进各行后的单价常有 4 位小数，照打进去 Express 只留
+    几位，合计差几分）：票面单价录得进就留着，否则取离得最近的；还多出来的填「ส่วนลด」格（原生就有直接填金额的，如 15.84）。
+    回数量小数位多于账套、录不进去的行号（从 1 数）。"""
+    step, unfit = Decimal(1).scaleb(-price_places), []
+    for n, line in enumerate(draft.lines, start=1):
+        qty, want = Decimal(line.qty), money(line.want) if line.want else line.amount
+        if qty != qty.quantize(Decimal(1).scaleb(-qty_places), ROUND_HALF_UP):
+            unfit.append(n)
+            continue
+        if qty <= 0 or want < 0:
+            continue
+        printed, near = Decimal(line.unit_price), (want / qty).quantize(step, ROUND_HALF_UP)
+        choices = [(p, money(qty * p) - want) for p in (printed, near, (want / qty).quantize(step, ROUND_CEILING))
+                   if p == p.quantize(step, ROUND_HALF_UP)]
+        price, over = next((p, over) for p, over in choices if over >= 0 and len(str(over)) <= DISC_WIDTH)
+        line.unit_price, line.disc = _plain(price), str(over) if over else ""
+    return unfit
+
+
+def _gross_prices(items, total) -> List[tuple]:
+    """按含税价录时各行的（含税单价，含税额）：各行含税额由直写同一个 `dbf_fields.line_grosses` 摊（免税行含税额 = 税前额，尾差落最后一个
     应税行，合计 = 含税合计），÷ 数量（4 位小数，同按金额反推单价）。行没有税前额的按数量 × 单价补上再摊。"""
     from ..dbf_fields import line_grosses
 
@@ -173,7 +200,7 @@ def _gross_prices(items, total) -> List[Optional[Decimal]]:
             amount = money(qty * (_dec(it.get("unit_price")) or Decimal(0)))
         rows.append(({**it, "amount": str(amount)}, qty))
     grosses = line_grosses([row for row, _qty in rows], total)
-    return [(gross / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else gross
+    return [((gross / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else gross, gross)
             for gross, (_row, qty) in zip(grosses, rows)]
 
 
@@ -187,16 +214,17 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
     items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
     inclusive = vat_included(payload)
     total = _dec(payload.get("total_amount"))
-    grossed = _gross_prices(items, total) if inclusive and total is not None and items else [None] * len(items)
+    grossed = _gross_prices(items, total) if inclusive and total is not None and items else [(None, None)] * len(items)
     lines = []
-    for it, gross_price in zip(items, grossed):
+    for it, (gross_price, gross) in zip(items, grossed):
         qty = _dec(it.get("qty")) or Decimal(1)
+        amount = _dec(it.get("amount"))
         price = gross_price if gross_price is not None else _dec(it.get("unit_price"))
         if price is None:
-            amount = _dec(it.get("amount")) or Decimal(0)
-            price = (amount / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else amount
+            price = ((amount or Decimal(0)) / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else amount or Decimal(0)
         lines.append(Line(item_code=str(it.get("code") or "").strip(), qty=_plain(qty), unit_price=_plain(price),
                           loc=str(it.get("loccod") or head_loc).strip(), unit=str(it.get("unit") or "").strip(),
+                          want=str(money(gross if gross is not None else amount)) if (gross if gross is not None else amount) is not None else "",
                           exempt=it.get("vat_exempt") is True))
     expected = {}
     for key, name in (("net", "base_amount"), ("vat", "vat_amount"), ("total", "total_amount")):
