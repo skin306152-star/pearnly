@@ -119,6 +119,17 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
                 return [{"kind": "party_tax", "code": draft.party_code}]
         return []
 
+    def own_number() -> str:
+        """销售：票面号以这种单的单据簿前缀开头、放得进单号格 → 单号就用票面号（同直写 ``dbf_sales.printed_book``）。Express 把单号
+        当票号写进销项税表（原生 20 万张单税表票号都等于单号），由它往下编的话税表上就不是票面那个号。只认前缀与单别同名的那本
+        （代录开的就是它）；这个号账套里已经用过的打不进去，照旧由 Express 编。"""
+        from .. import dbf_sales
+
+        matched = dbf_sales.printed_book(dbf_sales._sales_books(account_dir, draft.doc_type), draft.ref_no)
+        if matched is None or matched["prefix"] != draft.doc_type or not there("ARTRN"):
+            return ""
+        return "" if _rows_with(book, "ARTRN", "DOCNUM", [draft.ref_no]) else draft.ref_no
+
     def per_item_vat() -> bool:
         from .. import account_rules
 
@@ -146,6 +157,10 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
         return {"kind": PRECHECK, "reason": "qty_decimals", "missing": [],
                 "detail": ", ".join(f"{line.item_code} · {line.qty}" for line in rows)[:200]}
     if spec["side"] == "sales":
+        try:
+            draft.docnum = own_number()
+        except Exception as error:  # noqa: BLE001 — 读不了单据簿：照旧由 Express 编号
+            log.info("operator precheck books unread · %s", type(error).__name__)
         try:
             from .. import stock_guard
 

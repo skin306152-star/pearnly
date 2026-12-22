@@ -1164,6 +1164,8 @@ class Engine:
             self._header_label = label
             self._layer("win32")
             value = values.get(label)
+            if label == self.form.docnum_label and d.docnum:
+                self._fill_docnum(label, header_text, hdr)
             if value:
                 # 下拉框（价格类型）只打首字选项，不按 Home / End（会跳到第一 / 最后一项）
                 select = [] if focus.get("cls") == "ComboBox" else [{"do": "keys", "text": "{HOME}+{END}"}]
@@ -1200,6 +1202,30 @@ class Engine:
                 self._fill_footer(header_text)
                 return
         self._recover("header", "30 Enters did not reach the last header field", header_text, hdr)
+
+    def _fill_docnum(self, label: str, header_text: str, hdr: Dict) -> None:
+        """单号格填票面号（只有销售、``Draft.docnum`` 有值时）。这一格新建时只有单据簿的前缀，会计在前缀后面接着打号；先照这样打，
+        读回不对再整格重打。开的是别的单据簿（前缀不同）就不打，由 Express 往下编。"""
+        d = self.draft
+        _layer, seen = self.seen(self.state())
+        if seen.strip() and seen.strip() != d.docnum[:2]:
+            self._event("docnum_left_to_express", seen=seen.strip()[:20])
+            d.docnum = ""
+            return
+        layer = "none"
+        for keys, text in (("{HOME}{RIGHT 2}{DEL 10}", d.docnum[2:]), ("{HOME}+{END}", d.docnum)):
+            self.step(f"header.{label}", [{"do": "keys", "text": keys}, {"do": "type", "text": text}, {"do": "wait", "ms": 200}],
+                      header_text, hdr)
+            layer, seen = self.seen(self.state())
+            if layer == "none":
+                self._layer("unreadable")
+                self._unread += 1
+                return
+            if same(d.docnum, seen):
+                self._layer(layer)
+                self._event("docnum_typed", docnum=d.docnum)
+                return
+        self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{d.docnum}'", header_text, hdr)
 
     def _fill_footer(self, header_text: str) -> None:
         """单头底部要填的格（凑整的单头折扣、供应商档上是 0 的税率）：表头走完再回车依次是 单头折扣 → 定金单 → 税率 → 税额，
