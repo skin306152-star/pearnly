@@ -337,7 +337,8 @@ export const CloudExpressRow: FC<{ api: Desktop }> = ({ api }) => {
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={disconnect}>
-                {st.disconnect}
+                {/* 旧桌面版（1.12.49 及以前，回包不带 forget）的断开连同连接与密码一起删：如实写「移除」 */}
+                {status.forget ? st.disconnect : st.remove}
               </DropdownMenuItem>
               {status.forget && (
                 <DropdownMenuItem variant="destructive" onSelect={forget} data-slot="cc-cloud-express-forget">
