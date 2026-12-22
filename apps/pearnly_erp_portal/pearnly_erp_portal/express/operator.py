@@ -1377,6 +1377,45 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     return results
 
 
+def withdraw(company, doc_ids) -> dict:
+    """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还没被电脑领走的写账件撤掉，单据停在「已停止」（同 CC 桌面版
+    停止后没录的单），每分钟那一轮不再交它（代录、直写都不交）。电脑正在录的记下要撤：这一轮没写成就不再派，写成了照实记。
+    结果不明、已有结论的不动。先锁写账件、再动单据（与领单同一个次序）。"""
+    from pearnly_core.express_operator.tasks import STOPPED_REASON
+
+    out = {}
+    for doc_id in doc_ids:
+        if str(doc_id).startswith(INTAKE + ":"):
+            row = _intake(company, doc_id)  # loop-query: 一个任务里没定下来的几张
+            target = _submitted(row) if row else None
+            if row and not target:
+                out[doc_id] = "withdrawn"  # 还没提交成单据：没有写账件
+                continue
+        else:
+            target = _target(company, doc_id)  # loop-query: 同上
+        if not target:
+            continue
+        doctype, name = target
+        current = frappe.db.get_value(doctype, name, "ledger_job")  # loop-query: 同上
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key"], as_dict=True, for_update=True) if current else None
+        if job and job.status in ("queued", "leased"):
+            if not str(job.request_key or "").startswith(push.OPERATOR_KEY):
+                out[doc_id] = "settled"
+                continue
+            if jobs.request_cancel(current).get("status") != "cancelled":  # loop-query: 同上
+                out[doc_id] = "writing"
+                continue
+        row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}  # loop-query: 同上
+        cancelled = bool(job) and job.status == "queued"
+        if not cancelled and (row.get("ledger_job") or row.get("ledger_state") not in (None, "", *contracts.OPEN_STATES)):
+            out[doc_id] = "settled"  # 已写入、转人工（含结果不明）
+            continue
+        push._set(doctype, name, {"ledger_state": contracts.HELD, "ledger_job": None, "ledger_reason": STOPPED_REASON,
+                                   "ledger_needed": None})
+        out[doc_id] = "withdrawn"
+    return out
+
+
 def waiting_targets() -> set:
     """代录任务里等电脑的单对应的 ERP 单据 ``{(doctype, 名)}``：每分钟那一轮（`push.poll`）不按直写重试它们（归代录）。
     收单记录（``I:``）按它提交出的单据认。"""

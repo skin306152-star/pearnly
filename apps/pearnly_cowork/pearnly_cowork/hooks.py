@@ -709,6 +709,8 @@ pearnly_express_operator = {
     "submit": "pearnly_cowork.assistant.operator_source.submit",
     "target": "pearnly_cowork.assistant.operator_source.target",
     "status": "pearnly_cowork.assistant.operator_source.status",
+    # 点停止：还没被电脑领走的推送当场撤回（12-22）
+    "withdraw": "pearnly_cowork.assistant.operator_source.withdraw",
     "resolve": "pearnly_cowork.assistant.operator_source.resolve",
     "pending": "pearnly_cowork.assistant.operator_source.pending_documents",
     # 没录成的原因给模型的那句话（express_operator_status，测试机1 11-12：模型把原因码原样说给用户）

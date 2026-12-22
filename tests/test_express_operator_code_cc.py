@@ -619,6 +619,39 @@ class CoworkUploadStateTests(unittest.TestCase):
             {"doc_id": "h3", "ref": "IV-3", "date": "2026-10-05", "party": "Makro", "waiting": False, "rejected": True}])
 
 
+class CoworkStopTests(unittest.TestCase):
+    """12-22：代录点停止，排队中的推送当场撤回（录入页「撤回」同一条路）；电脑正在写的记撤回中；别的不动。"""
+
+    def test_only_operator_pushes_still_queued_are_withdrawn(self):
+        scope, access = types.ModuleType("pearnly_cowork.access.scope"), types.ModuleType("pearnly_cowork.access")
+        access.scope = scope
+        source = _load("cowork_operator_source_stop", ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+                       {"pearnly_cowork": types.ModuleType("pearnly_cowork"), "pearnly_cowork.access": access,
+                        "pearnly_cowork.access.scope": scope})
+        docs = {"queued": ("pending", True), "writing": ("pending", True), "late": ("pending", True), "waiting": ("", False),
+                "direct": ("pending", False), "done": ("success", False), "held": ("manual", True)}
+        called = []
+
+        def withdraw(record):
+            called.append(record)
+            if record == "R-late":
+                raise source.frappe.ValidationError("settled")
+            return {"status": "cancelled" if record == "R-queued" else "leased"}
+
+        storage = types.SimpleNamespace(read=lambda name: Row(name=name, last_push_status=docs[name][0], last_push_record="R-" + name))
+        service = types.SimpleNamespace(operator_owned=lambda doc: docs[doc["name"]][1], withdraw=withdraw)
+        with mock.patch.dict(sys.modules, {"pearnly_cowork": types.ModuleType("pearnly_cowork"),
+                                           "pearnly_cowork.history": types.SimpleNamespace(storage=storage),
+                                           "pearnly_cowork.push": types.ModuleType("pearnly_cowork.push"),
+                                           "pearnly_cowork.push.application": types.SimpleNamespace(service=service)}), \
+                mock.patch.object(source.frappe, "ValidationError", ValueError, create=True), \
+                mock.patch.object(source.frappe, "clear_messages", lambda: None, create=True):
+            out = source.withdraw("CO-1", list(docs))
+        self.assertEqual(out, {"queued": "withdrawn", "writing": "writing", "late": "settled", "waiting": "withdrawn",
+                               "direct": "settled", "done": "settled", "held": "settled"})
+        self.assertEqual(called, ["R-queued", "R-writing", "R-late"])
+
+
 class CoworkElsewhereTests(unittest.TestCase):
     """A 线 11-15：这个月以外还等着录的单按月计数，与资料区同一个列表（`tools.list_documents` 的 waiting、按公司账套），只换日期。"""
 

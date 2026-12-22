@@ -166,6 +166,8 @@ class TaskTests(unittest.TestCase):
         products.reason_text = lambda reason: ""  # 产品没声明 reason_text（同真模块：回空串）
         products.computer_words = lambda company, user: ""  # 本人有能写的电脑（同真模块：能写回空串）
         products.status = lambda company, ids: [{"doc_id": i, **self.statuses.get(i, {"state": "queued"})} for i in ids]
+        self.withdrawn, self.asked_back = {}, []
+        products.withdraw = lambda company, ids: self.asked_back.append(list(ids)) or dict(self.withdrawn)
         self.submitted_in = []
         products.submit = lambda company, ids, batch, computer, answers: self.submitted_in.append(self.within[0]) or self.submitted.append(
             (company, list(ids), batch, computer, answers)) or [{"doc_id": i, "status": "sent"} for i in ids]
@@ -416,6 +418,35 @@ class TaskTests(unittest.TestCase):
         self.allowed.clear()
         with self.assertRaises(PermissionError_):
             self.tasks.push_control(name, "skip", ["h1"])  # 公司权限收回后不再收
+
+    def test_stopping_while_waiting_for_the_computer_takes_the_documents_back_at_once(self):
+        """12-22 真机：等电脑时点停止只记下等电脑来取，电脑一上线先领单，照样录进账套。"""
+        name = self._started()
+        self.withdrawn = {"h1": "withdrawn", "h2": "withdrawn"}
+        self.tasks.push_control(name, "retry", ["h3"])  # 之前交代的重做也作罢
+        self.submitted.clear()
+        self.assertEqual(self.tasks.push_control(name, "stop", [])["queued"], [])
+        task = self.tasks.read(name)
+        self.assertEqual({d["state"] for d in task["documents"]}, {"not_done"})
+        self.assertEqual([d["reason"] for d in task["documents"]][:2], ["[OPERATOR_STOPPED]"] * 2)
+        self.assertEqual(self.asked_back, [["h1", "h2"]])  # 只撤没定下来的
+        self.assertNotIn(task["status"], ("queued", "running"))
+        self.assertEqual(self.tasks.take_controls(name), [])
+        self.tasks.settle(name)  # 电脑上线后的收尾：不再交、不再问成排队
+        self.assertEqual(self.submitted, [])
+        self.tasks.resume(name)  # 人点了「继续」才再交
+        self.assertEqual(len(self.submitted), 1)
+
+    def test_stopping_with_one_document_in_the_computers_hands_still_tells_that_computer(self):
+        made = self.tasks.create("CO-1", "2026-10")
+        name = made["name"]
+        self.tasks.attach(name, [{"doc_id": f"h{n}", "status": "sent"} for n in (1, 2, 3)], {}, "CCD-1", None)
+        self.withdrawn = {"h1": "writing", "h2": "withdrawn", "h3": "settled"}
+        self.statuses = {"h3": {"state": "saved", "docnum": "RR3"}}
+        self.assertEqual([c["action"] for c in self.tasks.push_control(name, "stop", [])["queued"]], ["stop"])
+        states = {d["doc_id"]: d["state"] for d in self.tasks.read(name)["documents"]}
+        self.assertEqual(states, {"h1": "queued", "h2": "not_done", "h3": "saved"})
+        self.assertEqual([c["action"] for c in self.tasks.take_controls(name)], ["stop"])
 
     def test_an_answer_resubmits_only_a_not_done_document_into_the_same_task(self):
         name = self._started()

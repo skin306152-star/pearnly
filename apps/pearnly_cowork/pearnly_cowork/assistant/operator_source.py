@@ -605,6 +605,35 @@ def status(company, doc_ids) -> list:
     return out
 
 
+def withdraw(company, doc_ids) -> dict:
+    """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还在排队的推送撤回（同录入页「撤回」一条路，
+    `push.application.service.withdraw`）；电脑正在写的记「撤回中」，这一轮没写成就撤掉；还没推的没有东西要撤；已有结论、结果不明的不动。"""
+    from pearnly_cowork.history import storage
+    from pearnly_cowork.push.application import service
+
+    out = {}
+    for name in doc_ids:
+        try:
+            doc = storage.read(name)
+        except (frappe.DoesNotExistError, frappe.PermissionError):
+            frappe.clear_messages()
+            continue
+        if not service.operator_owned(doc):  # 还没推出去（在等电脑），或上一次推送早已了结
+            out[name] = "settled" if doc.get("last_push_status") in ("success", "pending") else "withdrawn"
+            continue
+        if doc.get("last_push_status") != "pending":
+            out[name] = "settled"
+            continue
+        try:
+            found = service.withdraw(doc.get("last_push_record"))
+        except frappe.ValidationError:
+            frappe.clear_messages()  # 撤的那一刻刚有了结论
+            out[name] = "settled"
+            continue
+        out[name] = "withdrawn" if found.get("status") == "cancelled" else "writing"
+    return out
+
+
 def _partial_docnum(raw) -> str:
     """代录保存途中停住、Express 里留下的半截单号（回执 ``meta.operator.partial``）：未完成的单只多显示这个单号。"""
     from pearnly_core.express_rules.push.common import operator_partial_docnum

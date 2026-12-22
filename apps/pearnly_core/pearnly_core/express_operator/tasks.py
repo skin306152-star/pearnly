@@ -348,6 +348,11 @@ def _conclude(doc) -> None:
         _resubmit(doc, waiting)
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
                    (row.state in OPEN_STATES or (row.state == "not_done" and row.reason == RESULT_UNKNOWN))])
+    _finish(doc)
+
+
+def _finish(doc) -> None:
+    """每张都有结论了，推出任务状态。"""
     rows = doc.get("documents") or []
     if rows and all(row.state not in OPEN_STATES for row in rows) and doc.status not in FINAL + ("preparing",):
         if any(row.state == "not_done" for row in rows):
@@ -438,6 +443,11 @@ def push_control(name, action: str, doc_ids) -> dict:
         if doc.status not in ("queued", "running"):
             frappe.throw(_("Invalid request"))
         wanted = [""]
+        if not _withdraw(doc):
+            # 没有哪张还在电脑手里：当场就停了，不用等执行的那台电脑来取；之前交代的跳过 / 重做也作罢（留着的重做会在电脑上线后又交单）
+            doc.controls = ""
+            _save(doc)
+            return {"queued": [], "computer": doc.computer or ""}
     else:
         known = {row.doc_id for row in doc.get("documents") or []}
         wanted = [str(d) for d in doc_ids or [] if str(d) in known]
@@ -448,6 +458,23 @@ def push_control(name, action: str, doc_ids) -> dict:
     doc.controls = frappe.as_json((pending + added)[-CONTROLS_MAX:])
     _save(doc)
     return {"queued": added, "computer": doc.computer or ""}
+
+
+STOPPED_REASON = "[OPERATOR_STOPPED]"  # 同 CC 桌面版停止后没录的单回执的原因：卡片「已停止」、可以「继续」
+
+
+def _withdraw(doc) -> bool:
+    """停止当场生效（12-22 真机：等电脑时点停止，只记下等电脑来取，电脑一上线先领单、照录进账套）：没定下来的单全部撤回——还没推出去
+    在等电脑的、排在写账队列里的，都记成「已停止」，之后不再交、不会被领走；电脑正在录的照原来的停止规则由它自己收。
+    回还有没有在电脑手里的单。"""
+    rows = [row for row in doc.get("documents") or [] if row.state in OPEN_STATES]
+    done = products.withdraw(doc.company, [row.doc_id for row in rows])
+    for row in rows:
+        if done.get(row.doc_id) == "withdrawn":
+            row.state, row.reason, row.blocked_by = "not_done", STOPPED_REASON, ""
+    _refresh(doc, [row for row in rows if done.get(row.doc_id) == "settled"])
+    _finish(doc)
+    return any(row.state in OPEN_STATES for row in doc.get("documents") or [])
 
 
 LEFT_OUT_MAX = 1000  # 同 `api.SOURCES_MAX`：一个月的待录单最多这么多张
