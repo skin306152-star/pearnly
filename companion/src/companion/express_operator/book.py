@@ -300,8 +300,7 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
             # 动结存的是库存单位数量（12-22 真机 RR2400197：3 件按 ×7 入了 21 件，金额还是对的）
             check(f"line{index}.base_qty", _qty(Decimal(line.qty) * Decimal(line.factor)), _qty(got.get("XTRNQTY")))
         check(f"line{index}.price", money(line.unit_price), _num(got.get("UNITPR")))
-        if line.disc:
-            check(f"line{index}.disc", money(line.disc), _num(got.get("DISCAMT")))
+        check(f"line{index}.disc", money(line.disc or 0), _num(got.get("DISCAMT")))
         check(f"line{index}.amount", line.amount, _num(got.get("TRNVAL")))
         if dept is not None:
             check(f"line{index}.department", dept, _text(got.get("DEPCOD")))
