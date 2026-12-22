@@ -26,10 +26,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const idle=async()=>{let q=0;for(let k=0;k<80&&q<2;k++){await sleep(250);q=($.active===0)?q+1:0;}};
 const here=()=>[...document.querySelectorAll('.page-container[data-page-route]')].find(e=>e.offsetParent);
 const settle=async()=>{await sleep(400); await idle(); await sleep(400);};
-// 盘点差异报表的 onload 有意把旧书签换到盘点工作台（用户到不了报表页）：这里要量的是原生报表页头，先开一次让脚本加载，摘掉跳转再开
+// 盘点差异报表的 onload 有意把旧书签换到盘点工作台（用户到不了报表页）：这里要量的是原生报表页头，先开一次让脚本加载，摘掉跳转再开。
+// 图表也关掉：本用例接着就改窗口宽度，图表库（frappe-charts）动画没放完时重画会报 removeChild，与页头无关
 const go=async (route,count)=>{const [kind,name]=route.split('/');
   if(kind==='query-report'){const open=()=>frappe.set_route(kind,name,{count});
-    if(!frappe.query_reports[name]){open(); await settle();} frappe.query_reports[name].onload=()=>{}; open();}
+    if(!frappe.query_reports[name]){open(); await settle();} Object.assign(frappe.query_reports[name],{onload:()=>{},get_chart_data:()=>null}); open();}
   else frappe.set_route(route==='Form/User'?`Form/User/${frappe.session.user}`:route);
   await settle();};
 const menu=()=>here()?.querySelector('.page-head .standard-actions > .menu-btn-group');
