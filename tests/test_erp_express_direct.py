@@ -160,6 +160,10 @@ class Prepare(Base):
         with mock.patch.object(facts, "reported", lambda data: {**real(data), "reported_warehouses": rows}):
             result = self.prepare(doc())
             self.assertEqual({item["kind"] for item in result.get("needed") or []}, {"location"}, result)
+        # 不出仓库题的账套（在用的仓不到两个）：旧码留着让写账停下，不清空后悄悄写进主仓
+        kept = prepare._current_codes([{"fields": {"items": [{"posting_kind": "service", "code": "", "loccod": "02"}]}}],
+                                      {"reported_warehouses": rows[:1]})
+        self.assertEqual(kept[0]["fields"]["items"][0]["loccod"], "02")
         kept = prepare._current_codes([{"fields": {"items": [{"posting_kind": "service", "code": "", "loccod": "02"}]}}],
                                       {"reported_warehouses": [*rows, {"code": "02"}]})
         self.assertEqual(kept[0]["fields"]["items"][0]["loccod"], "02")  # 仓库表里有的（没在用也算）不动
