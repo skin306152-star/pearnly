@@ -190,8 +190,8 @@ def requeue_several(doctype, name) -> bool:
     row = frappe.db.get_value(doctype, name, ["company", "ledger_job"], as_dict=True) if doctype in (SALES, PURCHASE) else None
     if not row or not row.ledger_job:
         return False
-    status = frappe.db.get_value(jobs.JOB, row.ledger_job, "status")
-    if status not in ("queued", "manual"):
+    job = frappe.db.get_value(jobs.JOB, row.ledger_job, ["status", "reason"], as_dict=True) or {}
+    if job.get("status") not in ("queued", "manual") or jobs.unknown(job):  # 结果不明的不换：可能已写进去，换一件就是第二张
         return False
     try:
         doc = contracts.checked(document(doctype, name))
@@ -891,8 +891,13 @@ def detach(company) -> int:
                 job_name = frappe.db.get_value(doctype, name, "ledger_job")
                 job = jobs.find_by_name(job_name) if job_name else None
                 if job and job["status"] in ("queued", "manual"):
-                    jobs.cancel(job["job"], "disconnected")  # 回执记回单据（`job_changed`），随后改成已断开
+                    # 回执记回单据（`job_changed`），随后改成已断开；结果不明的不撤，单据停在「结果不明」等核对
+                    if jobs.drop(job["job"], "disconnected")["status"] != "cancelled":  # loop-query: 一批 POLL_MAX
+                        skipped.append(name)
+                        continue
                 elif job and job["status"] not in ("cancelled", "done"):
+                    if job["status"] == "leased":
+                        jobs.request_cancel(job["job"], "disconnected")  # loop-query: 同上；这一轮没写进去就撤掉，不再派
                     skipped.append(name)  # 电脑正在写：等结果
                     continue
                 _set(doctype, name, {"ledger_state": contracts.DETACHED, "ledger_reason": contracts.DISCONNECTED,
@@ -923,15 +928,20 @@ def void(doctype, name):
     # 不变式（11-28 B ③）：作废的单没有没撤销的写账件。按来源单据在写账件表里加锁找出全部还没写的（排队中、转人工）一律撤掉，
     # 不只认单据上记的 ``ledger_job``：作废前用旧副本保存过的路径（「修改」作废原单、别的事务里调作废）会把它盖回空。
     # 「照 Express 原生作废原单」那一件不在此列。电脑正在写的撤不了，写完回执到了再按作废处理（`job_changed`）。
-    unwritten = _cancel_unwritten(doctype, name)
+    # 结果不明的（电脑领走后没了回执）不撤：单据停在「结果不明」，迟到的回执说写成了再照作废处理，说没写进去才撤（12-23）
+    unwritten, kept = _cancel_unwritten(doctype, name)
     # 迟到写成转人工（停下，但确实写进了 Express、单号在单据上，11-28 ④）按已写入作废：不清账本栏（清了就成了「没写过」，
     # Express 里那张没人管；「修改」作废原单后再写新单也不会被当成第一张），出入库照样排作废原单
     late = row.ledger_state == contracts.HELD and row.ledger_reason == contracts.MOVED_DURING_WRITE and bool(row.ledger_docnum)
     if row.ledger_state in contracts.OPEN_STATES and not late:
+        if kept:
+            return
         # 还没写进去：排队中的写账撤掉（电脑正在写的撤不了，写完回执到了再作废，见 `job_changed`；验收 10-25）
         job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
         if job and job["job"] not in unwritten and job["status"] in ("queued", "manual"):
-            jobs.cancel(job["job"], "voided")  # 单据上记的那件照旧也撤（与按来源单据撤的取并集）
+            # 单据上记的那件照旧也撤（与按来源单据撤的取并集）；结果不明的同上不撤
+            if jobs.drop(job["job"], "voided")["status"] != "cancelled":
+                return
         if not job or job["job"] in unwritten or job["status"] in ("queued", "manual", "cancelled"):
             _set(doctype, name, {"ledger_state": None, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
         return
@@ -949,17 +959,17 @@ def void(doctype, name):
     _set(doctype, name, {"ledger_void_state": contracts.QUEUED, "ledger_void_job": job["job"], "ledger_void_reason": ""})
 
 
-def _cancel_unwritten(doctype, name) -> set:
-    """撤掉这张单全部还没写的写账件（排队中、转人工；不含原生作废那一件），回撤掉的件名。加锁读：别人刚排上的也看得到。"""
+def _cancel_unwritten(doctype, name) -> tuple:
+    """撤掉这张单全部还没写的写账件（排队中、转人工；不含原生作废那一件），回（撤掉的件名，结果不明没撤的件名）。加锁读：别人刚排上的
+    也看得到。"""
     rows = frappe.db.sql(f"""SELECT name, request_key FROM `tab{jobs.JOB}` WHERE source_doctype = %s AND source_name = %s
         AND status IN ('queued', 'manual') FOR UPDATE""", (doctype, name), as_dict=True)
-    done = set()
+    done, kept = set(), set()
     for row in rows:
         if str(row.request_key or "").startswith(stock_entry.VOID_REQUEST):
             continue
-        jobs.cancel(row.name, "voided")
-        done.add(row.name)
-    return done
+        (done if jobs.drop(row.name, "voided")["status"] == "cancelled" else kept).add(row.name)
+    return done, kept
 
 
 def _void_changed(view):
@@ -1096,8 +1106,8 @@ def job_changed(view):
     _set(doctype, name, values)
     if state != contracts.QUEUED:
         _follow_up(doctype, name, state, values)
-    if state not in (contracts.WRITTEN, contracts.MISMATCH) and before.company and not enabled(before.company):
-        # 断开时电脑正在写、结果没写成（或撤掉的那件）：不再写，标已断开（:func:`detach`）
+    if state not in (contracts.WRITTEN, contracts.MISMATCH) and not jobs.unknown(view) and before.company and not enabled(before.company):
+        # 断开时电脑正在写、结果没写成（或撤掉的那件）：不再写，标已断开（:func:`detach`）；结果不明的照实留着
         _set(doctype, name, {"ledger_state": contracts.DETACHED, "ledger_reason": contracts.DISCONNECTED,
                              "ledger_needed": None})
         return

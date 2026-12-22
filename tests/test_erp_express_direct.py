@@ -1682,7 +1682,7 @@ class PurchaseSalesVoid(PushModule):
 
     def setUp(self):
         super().setUp()
-        self.cancelled = []
+        self.cancelled, self.lost = [], False
 
     def queued(self, doctype, status="submitted", job_status="queued"):
         table = fake.STATE.db.table(doctype)
@@ -1694,7 +1694,8 @@ class PurchaseSalesVoid(PushModule):
     def run_void(self, doctype):
         from unittest import mock
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, "status": self.job_status}), \
-                mock.patch.object(self.push.jobs, "cancel", lambda name, reason: self.cancelled.append((name, reason))):
+                mock.patch.object(self.push.jobs, "drop", lambda name, reason: self.cancelled.append((name, reason)) or {
+                    "status": "manual" if self.lost else "cancelled"}):
             self.push.void(doctype, "D-1")
 
     def test_voiding_a_queued_purchase_or_sales_document_cancels_its_write(self):
@@ -1704,6 +1705,25 @@ class PurchaseSalesVoid(PushModule):
             self.run_void(doctype)
             self.assertEqual(self.cancelled, [("J1", "voided")], doctype)
             self.assertEqual((table["D-1"]["ledger_state"], table["D-1"]["ledger_job"]), (None, None), doctype)
+
+    def test_voiding_what_may_already_be_in_express_keeps_the_job_until_it_is_known(self):
+        """12-23：电脑领走后没了回执（结果不明）时作废：不撤、账本栏不清（清了，Express 里那张就没人知道）；迟到的回执说写成了 → 作废后写进了、
+        单号留着；说没写进去（件被撤掉）才清。"""
+        from unittest import mock
+        self.lost = True
+        for doctype in ("Purchase Document", "ERP Sales Document"):
+            for receipt, want in (("success", ("held", self.push.contracts.VOIDED_AFTER_WRITE, "J1", "HP-9")),
+                                  ("cancelled", (None, "", None, ""))):
+                table = self.queued(doctype, status="void")
+                table["D-1"].update(ledger_state="held", ledger_reason=self.push.jobs.LOST)
+                self.run_void(doctype)
+                self.assertEqual((table["D-1"]["ledger_state"], table["D-1"]["ledger_reason"], table["D-1"]["ledger_job"]),
+                                 ("held", self.push.jobs.LOST, "J1"), doctype)
+                with mock.patch.object(self.push, "company_of", lambda doctype, name: ""):
+                    self.push.job_changed({"source_doctype": doctype, "source_name": "D-1", "status": receipt, "job": "J1",
+                                           "docnum": "HP-9" if receipt == "success" else "", "reason": ""})
+                self.assertEqual((table["D-1"]["ledger_state"], table["D-1"]["ledger_reason"], table["D-1"]["ledger_job"],
+                                  table["D-1"]["ledger_docnum"]), want, (doctype, receipt))
 
     def test_voiding_a_late_write_keeps_the_ledger_columns(self):
         # 迟到写成转人工的采购 / 销售单作废：确实写进了 Express，同已写入——账本栏不清（不当成「没写过」），采购 / 销售没有原生作废载荷
@@ -1824,7 +1844,7 @@ class StockVoid(PushModule):
         self.written(ledger_state="queued", ledger_docnum="", ledger_job="J1")
         cancelled = []
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, "status": "queued"}), \
-                mock.patch.object(self.push.jobs, "cancel", lambda name, reason: cancelled.append((name, reason))):
+                mock.patch.object(self.push.jobs, "drop", lambda name, reason: cancelled.append((name, reason)) or {"status": "cancelled"}):
             self.push.void("ERP Stock Entry", "SE-1")
         self.assertEqual(cancelled, [("J1", "voided")])
         self.assertEqual((self.docs["SE-1"]["ledger_state"], self.docs["SE-1"]["ledger_job"]), (None, None))
@@ -2304,11 +2324,13 @@ class LinkStates(PushModule):
         电脑正在写的撤不了，结果回来：写成了记写入，没写成标已断开。已写进去的、别家公司的不动。"""
         self.company()
         statuses = self.detach_fixture()
-        cancelled = []
+        cancelled, stopping = [], []
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, "status": statuses[name]}), \
-                mock.patch.object(self.push.jobs, "cancel", lambda name, reason: cancelled.append((name, reason))):
+                mock.patch.object(self.push.jobs, "drop", lambda name, reason: cancelled.append((name, reason)) or {"status": "cancelled"}), \
+                mock.patch.object(self.push.jobs, "request_cancel", lambda name, reason: stopping.append((name, reason))):
             self.company(enabled=0, linked_at=None)
             self.assertEqual(self.push.detach("CO-1"), 4)
+        self.assertEqual(stopping, [("J3", "disconnected")])  # 正在写的记「要撤」：这一轮没写进去就不再派
         self.assertEqual(sorted(cancelled), [("J1", "disconnected"), ("J2", "disconnected")])
         table = fake.STATE.db.table("ERP Stock Entry")
         state = lambda doctype, name: (fake.STATE.db.table(doctype)[name]["ledger_state"],  # noqa: E731
@@ -2330,6 +2352,35 @@ class LinkStates(PushModule):
             self.push.job_changed({"source_doctype": "ERP Stock Entry", "source_name": "SE-L", "status": "success",
                                    "job": "J3", "request_key": "erp:stock:SE-L@x", "docnum": "OU-9"})
         self.assertEqual((table["SE-L"]["ledger_state"], table["SE-L"]["ledger_docnum"]), ("written", "OU-9"))
+
+    def test_disconnecting_leaves_what_may_already_be_in_express_as_result_unknown(self):
+        """12-23：断开时有一件结果不明（可能已写进去）：不撤，单据停在「结果不明」，不标已断开；迟到的回执说写成了照记单号，说没写进去
+        （件被撤掉）才标已断开。"""
+        self.company()
+        statuses = self.detach_fixture()
+        lost = {"source_doctype": "ERP Stock Entry", "source_name": "SE-Q", "status": "manual", "job": "J1",
+                "request_key": "erp:stock:SE-Q@x", "reason": self.push.jobs.LOST}
+
+        def drop(name, reason):
+            if name != "J1":
+                return {"status": "cancelled"}
+            self.push.job_changed(lost)  # 共用通道在同一事务里交来
+            return lost
+
+        row = fake.STATE.db.table("ERP Stock Entry")["SE-Q"]
+        with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, "status": statuses[name]}), \
+                mock.patch.object(self.push.jobs, "drop", drop), \
+                mock.patch.object(self.push.jobs, "request_cancel", lambda name, reason: None), \
+                mock.patch.object(self.push, "link_party", lambda *a: None), \
+                mock.patch.object(self.push, "link_products", lambda *a: None):
+            self.company(enabled=0, linked_at=None)
+            self.assertEqual(self.push.detach("CO-1"), 3)
+            self.assertEqual((row["ledger_state"], row["ledger_reason"], row["ledger_job"]), ("held", self.push.jobs.LOST, "J1"))
+            self.push.job_changed({**lost, "status": "cancelled", "reason": "disconnected"})
+            self.assertEqual((row["ledger_state"], row["ledger_reason"]), (E.DETACHED, E.DISCONNECTED))
+            row.update(ledger_state="held", ledger_reason=self.push.jobs.LOST)
+            self.push.job_changed({**lost, "status": "success", "reason": "", "docnum": "OU-7"})
+            self.assertEqual((row["ledger_state"], row["ledger_docnum"]), ("written", "OU-7"))
 
     def test_after_disconnecting_send_poll_answer_retry_and_mark_handled_write_nothing(self):
         """断开后 send / poll / answer / retry / mark_handled 都复核勾选：不再准备、不再交进写账队列（原来照写，评估 4.a 反证 4）。"""
@@ -2857,7 +2908,8 @@ class LinkRulesUnchanged(PushModule):
         statuses = {"J1": "queued", "J2": "manual", "J3": "leased", "J4": "done"}
         cancelled = []
         with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {"job": name, "status": statuses[name]}), \
-                mock.patch.object(self.push.jobs, "cancel", lambda name, reason: cancelled.append([name, reason])):
+                mock.patch.object(self.push.jobs, "drop", lambda name, reason: cancelled.append([name, reason]) or {"status": "cancelled"}), \
+                mock.patch.object(self.push.jobs, "request_cancel", lambda name, reason: None):
             self.company(enabled=0, linked_at=None)
             out["detach|count"] = self.push.detach("CO-1")
         out["detach|cancelled"] = sorted(cancelled)

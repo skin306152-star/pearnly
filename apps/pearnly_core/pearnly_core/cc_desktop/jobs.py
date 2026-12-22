@@ -69,6 +69,23 @@ def park_lost(name, reason="cancelled") -> dict:
     return view(doc.as_dict())
 
 
+def unknown(row) -> bool:
+    """结果不明：账套里可能已经有了、还没核过——排队中等原电脑核的（:func:`maybe_written`），或已转人工的。"""
+    return maybe_written(row) or (row.get("status") == "manual" and row.get("reason") == LOST)
+
+
+def drop(name, reason="cancelled") -> dict:
+    """产品不要这件了（单据作废、断开 Express）：还没写的撤掉（同 :func:`cancel`）；结果不明的（:func:`unknown`）不撤——撤了，Express 里
+    那张就没人知道了。停在转人工、结果不明，仍钉在原来那台，不再派；迟到的回执说写成了照记，说没写进去才撤掉（同 :func:`park_lost`）。"""
+    doc = frappe.get_doc(JOB, name, for_update=True)
+    if not unknown(doc.as_dict()):
+        return cancel(name, reason)
+    doc.update({"status": "manual", "reason": LOST, "lease_expires_at": None, "cancel_requested": str(reason or "cancelled")[:140]})
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
+    return view(doc.as_dict())
+
+
 def lost_computer_left(name) -> bool:
     """结果不明的这件钉着的那台电脑已经断开 / 移除（没有令牌）：排回去也没有电脑能领、能核。"""
     pinned = frappe.db.get_value(JOB, name, "route_device")
@@ -277,7 +294,7 @@ def request_cancel(name, reason="cancelled") -> dict:
     已了结的（成功、撤掉）原样回。"""
     doc = frappe.get_doc(JOB, name, for_update=True)
     if doc.status in ("queued", "manual"):
-        return cancel(name, reason)
+        return drop(name, reason)  # 调用方看到「正在写」之后刚被收回的（结果不明）不撤
     if doc.status == "leased" and not doc.cancel_requested:
         doc.cancel_requested = str(reason or "cancelled")[:140]
         documents.persist(doc)
@@ -535,6 +552,9 @@ def _claim(context, request, moment):
             continue
         if (doc.cancel_requested and doc.reason != LOST) or not products.still_wanted(view(doc.as_dict())):
             # 领单前兜底（11-13）：来源单据排队后作废、撤写账件那一步没接上的路径，也不交给电脑写；写着时要撤的（:func:`request_cancel`）同
+            if unknown(doc.as_dict()):  # 单据不要了、可能已写进去的：不派也不撤，停在结果不明
+                drop(doc.name, doc.cancel_requested or VOIDED)  # loop-query: 每份账套一件排头（至多 MAX_HEADS），少见
+                continue
             doc.update({"status": "cancelled", "reason": doc.cancel_requested or VOIDED, "route_device": None})
             documents.persist(doc)
             products.job_changed(view(doc.as_dict()))
