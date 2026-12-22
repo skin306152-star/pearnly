@@ -893,6 +893,43 @@ class Amounts(Base):
         self.assertIn("Save", [item["label"] for item in self.flex_buttons()])
 
 
+    def _two_slips(self):
+        """连发两张：两张都在等凭证那一步收到，后台先后处理。"""
+        for message in ("M1", "M2"):
+            flow.receive_voucher("U1", "a@x", {"type": "image", "id": message}, f"r-{message}")
+        jobs = [{key: value for key, value in kwargs.items() if key not in ("queue", "enqueue_after_commit")}
+                for _path, kwargs in self.enqueued[-2:]]
+        flow.store_voucher(**jobs[0])
+        return jobs[1]
+
+    def test_the_second_slip_photo_is_answered_and_the_first_stays(self):
+        # 限制整改 M38（12-22）：原来第二张存完就删、不回话
+        self.to_invoices(("IV2",))
+        self.tap(next(item["data"] for item in self.buttons() if "BB" in item["data"]))
+        self.type("500")
+        second = self._two_slips()
+        self.assertEqual(self.step(), "pick")
+        kept = [row["voucher"] for row in self.payload()["methods"]]
+        flow.store_voucher(**second)
+        self.assertIn("the first photo is used", self.last_text())
+        self.assertIn("datetimepicker", json.dumps(self.last()))  # 当前这一步再问一遍，按钮不被这句盖掉
+        self.assertEqual(([row["voucher"] for row in self.payload()["methods"]], self.step()), (kept, "pick"))
+        self._auto_pick("U1", "evt-img")  # 第二张更晚才处理到，确认卡已经出了：照样说，卡再出一张
+        self.assertEqual(self.step(), "card")
+        flow.store_voucher(**second)
+        self.assertIn("the first photo is used", self.last_text())
+        self.assertIn("Save", [item["label"] for item in self.flex_buttons()])
+
+    def test_a_slip_that_arrives_after_cancelling_says_nothing(self):
+        self.to_invoices(("IV2",))
+        self.tap(next(item["data"] for item in self.buttons() if "BB" in item["data"]))
+        self.type("500")
+        second = self._two_slips()
+        SESSIONS.pop("U1")
+        replies = len(LINE.replies)
+        flow.store_voucher(**second)
+        self.assertEqual(len(LINE.replies), replies)
+
     def test_a_deadlock_while_the_slip_goes_into_the_draft_is_retried_whole(self):
         # 11-28 并发窗口实测：别笔草稿正在改时放行，改草稿那路被回滚（1213）；LINE 补凭证同样整笔重来，凭证文件先提交
         frappe.session.user = "a@x"

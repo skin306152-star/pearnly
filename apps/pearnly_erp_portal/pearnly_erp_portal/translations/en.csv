@@ -42,6 +42,7 @@ A submitted entry cannot be changed,A submitted entry cannot be changed
 A supplier needs a name,A supplier needs a name
 A tax ID failed its check digit,A tax ID failed its check digit
 A terminal needs a name,A terminal needs a name
+"A transfer slip is already attached and the first photo is used. To use another one, cancel and start again.","A transfer slip is already attached and the first photo is used. To use another one, cancel and start again."
 A warehouse must belong to a company,A warehouse must belong to a company
 A warehouse needs a name,A warehouse needs a name
 A warehouse with stock cannot be turned off,A warehouse with stock cannot be turned off

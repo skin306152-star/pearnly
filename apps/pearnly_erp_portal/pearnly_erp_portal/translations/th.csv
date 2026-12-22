@@ -42,6 +42,7 @@ A submitted entry cannot be changed,ไม่สามารถแก้ไข�
 A supplier needs a name,กรุณากรอกชื่อผู้จำหน่าย
 A tax ID failed its check digit,เลขประจำตัวผู้เสียภาษีมีหลักตรวจสอบไม่ถูกต้อง
 A terminal needs a name,กรุณากรอกชื่อจุดขาย
+"A transfer slip is already attached and the first photo is used. To use another one, cancel and start again.",แนบสลิปการโอนแล้ว โดยใช้รูปแรก หากต้องการเปลี่ยน กรุณายกเลิกแล้วเริ่มใหม่
 A warehouse must belong to a company,คลังสินค้าต้องสังกัดบริษัท
 A warehouse needs a name,กรุณากรอกชื่อคลังสินค้า
 A warehouse with stock cannot be turned off,คลังที่มีสต็อกปิดใช้งานไม่ได้
