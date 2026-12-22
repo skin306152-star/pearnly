@@ -26,7 +26,7 @@ from pearnly_core.tax_documents.amounts import digits, quantity, valid_tax_id
 
 NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE = "number", "duplicate", "tax_id", "amount", "date"
 MARKS = (NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE)
-FIELDS = ("doc_no", "party_name", "party_tax", "party_branch", "date", "subtotal", "vat", "total")
+FIELDS = ("doc_no", "party_name", "party_tax", "party_branch", "date", "due_date", "subtotal", "vat", "total")
 LINE_FIELDS = ("description", "qty", "unit_price", "amount")
 EDITABLE = frozenset(FIELDS)
 MONEY_FIELDS = ("subtotal", "vat", "total")
@@ -83,9 +83,10 @@ NOT_A_DATE = object()
 def face(fields: Mapping[str, Any]) -> Dict[str, Any]:
     """产品给的票面 → 复核卡一行的形状（只留认识的格，文字截长，日期按 :func:`day` 规整成公历写法）。"""
     out = {key: _text(fields.get(key)) for key in FIELDS}
-    parsed = day(out["date"])
-    if isinstance(parsed, date):
-        out["date"] = parsed.isoformat()
+    for key in ("date", "due_date"):
+        parsed = day(out[key])
+        if isinstance(parsed, date):
+            out[key] = parsed.isoformat()
     # 明细不设行数上限（12-15：原截到 200 行，260 行长单后 60 行看不到、改不了，行合计按截断后的行算会误标；写账用的是完整明细）
     out["lines"] = [{key: quantity(line.get(key)) if key == "qty" else _text(line.get(key)) for key in LINE_FIELDS}
                     for line in (fields.get("lines") or ()) if isinstance(line, Mapping)]
@@ -126,6 +127,9 @@ def check(row: Mapping[str, Any], unsettled: Mapping[str, str] | None = None) ->
     if parsed is None or parsed is NOT_A_DATE:
         cells["date"] = DATE
         blocking.append("date")
+    due = day(row.get("due_date"))
+    if due is NOT_A_DATE or (isinstance(due, date) and isinstance(parsed, date) and due < parsed):
+        cells["due_date"] = DATE  # 只标出：写账时不合理的到期日不下发、照对方档的账期
     tax = digits(row.get("party_tax"))
     if row.get("party_tax") and (len(tax) != 13 or not valid_tax_id(tax)):
         cells["party_tax"] = TAX_ID
@@ -187,7 +191,7 @@ def edit(row: Mapping[str, Any], field: str, value: Any) -> Tuple[Dict[str, Any]
         del out["lines"][at]
     elif field in EDITABLE:
         text = _text(value)
-        if field == "date":
+        if field in ("date", "due_date"):
             parsed = day(text)
             text = parsed.isoformat() if isinstance(parsed, date) else text
         out[field] = text

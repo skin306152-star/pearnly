@@ -154,6 +154,8 @@ def _structured(raw):
         result["debit_note"] = True
     if raw.get("printed_payment"):
         result["printed_payment"] = raw["printed_payment"]  # 票面写明的现 / 赊（`recognition.claude.to_raw`）
+    if raw.get("printed_due"):
+        result["printed_due"] = result["due_date"] = raw["printed_due"]
     if isinstance(raw.get("party_marks"), dict):
         result["party_marks"] = raw["party_marks"]  # 票面客户编号 / 分店原文（`recognition.claude.to_raw`），随识别标记落单
     _finish(result)

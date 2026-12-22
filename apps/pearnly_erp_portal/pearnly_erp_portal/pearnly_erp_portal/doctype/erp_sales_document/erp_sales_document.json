@@ -32,6 +32,7 @@
   "payment_status",
   "payment_method",
   "payment_date",
+  "due_date",
   "section_links",
   "summary",
   "source_file",
@@ -248,6 +249,11 @@
    "label": "Collection Date"
   },
   {
+   "fieldname": "due_date",
+   "fieldtype": "Date",
+   "label": "Due Date"
+  },
+  {
    "description": "Free note kept with the collection record (who took the money, reference).",
    "fieldname": "payment_note",
    "fieldtype": "Small Text",
@@ -449,7 +455,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-22 16:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Sales Document",
  "owner": "Administrator",

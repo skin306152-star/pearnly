@@ -368,6 +368,18 @@ class Erp(unittest.TestCase):
             self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase").get("printed_payment"), erp, extra)
             self.assertEqual(cowork.invoice(read, read["documents"][0], False)["payment_status"], status, extra)
 
+    def test_the_printed_due_date_reaches_both_products_and_the_document_marks(self):
+        from pearnly_cowork.ocr.execution import claude as cowork
+        from pearnly_erp_portal.recognition import checks, claude
+
+        for extra, due in (({"notes": "เครดิต 30 วัน"}, "2026-05-31"), ({"due_date": "2026-05-16"}, "2026-05-16"), ({}, None)):
+            read = voucher(doc(**extra))
+            for side in ("purchase", "sales"):
+                raw = claude.to_raw(read, read["documents"][0], side)
+                self.assertEqual(raw.get("printed_due"), due, extra)
+                self.assertEqual(json.loads(checks.marks(raw)["ocr_review"]).get("due"), due, extra)
+            self.assertEqual(cowork.invoice(read, read["documents"][0], False)["due_date"], due or "", extra)
+
     def test_purchase_and_sales_fields(self):
         from pearnly_erp_portal.recognition import claude
         read = voucher(doc())

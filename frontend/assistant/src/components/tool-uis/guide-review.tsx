@@ -248,7 +248,7 @@ const MARK_WORD: Record<Exclude<DocMark, "doc_type">, () => string> = {
 };
 const HEAD_LABEL: Record<(typeof HEAD_FIELDS)[number], () => string> = {
   doc_no: () => co.proposal.docNo, party_name: () => co.proposal.party, party_tax: () => guide.taxId, party_branch: () => co.branchShort,
-  date: () => co.proposal.date, subtotal: () => co.proposal.beforeVat, vat: () => co.proposal.vat, total: () => co.proposal.total,
+  date: () => co.proposal.date, due_date: () => co.proposal.dueDate, subtotal: () => co.proposal.beforeVat, vat: () => co.proposal.vat, total: () => co.proposal.total,
 };
 const LINE_LABEL: Record<(typeof LINE_FIELDS)[number], () => string> = {
   description: () => guide.description, qty: () => guide.qty, unit_price: () => guide.unitPrice, amount: () => guide.amount,

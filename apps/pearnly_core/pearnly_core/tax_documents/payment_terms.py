@@ -10,6 +10,7 @@
 有它时「转账 / 刷卡」不算已付。
 """
 import re
+from datetime import date, timedelta
 from typing import Mapping
 
 from pearnly_core.tax_documents import amounts, rules
@@ -62,6 +63,37 @@ def settled(doc: Mapping, document_type) -> str:
     """:func:`printed`，但收据 / 简易税票上印的账期不算赊：收据在场就是已收，照原来按票种判（`rules.paid_hint`）。"""
     code = printed(doc)
     return "" if code == CREDIT and rules.paid_hint(document_type) is True else code
+
+
+DUE_MAX_DAYS = 366  # 到期日最远一年：再远多半是年份读错（佛历 / 公历），不下发、照旧用对方档的账期
+
+
+def days(doc: Mapping) -> int:
+    """票面写明的账期天数（「เครดิต 30 วัน」→ 30）；没写回 0。退货期、保修期、送货期不算（同 :func:`printed` 的认法）。"""
+    for field in ("payment_method", "notes"):
+        found = _TERM_DAYS.search(_text(doc.get(field)))
+        if found:
+            return int(next(group for group in found.groups() if group))
+    return 0
+
+
+def _date(value):
+    try:
+        return date.fromisoformat(_text(value)[:10])
+    except ValueError:
+        return None
+
+
+def due(doc: Mapping) -> str:
+    """票面的到期日（``YYYY-MM-DD``）：印了到期日就是它，只印账期天数的按单据日期加上；都没印、早于单据日期、远过一年回空
+    （写账沿用对方档的账期）。"""
+    day, printed_due = _date(doc.get("date")), _date(doc.get("due_date"))
+    if day is None:
+        return ""
+    if printed_due is None or not 0 <= (printed_due - day).days <= DUE_MAX_DAYS:
+        term = days(doc)
+        printed_due = day + timedelta(days=term) if 0 < term <= DUE_MAX_DAYS else None
+    return printed_due.isoformat() if printed_due else ""
 
 
 def is_cash(text) -> bool:
