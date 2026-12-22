@@ -59,7 +59,7 @@ def steps(params, camera_code=None):
          " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); "
          " await until(()=>!c.querySelector('[data-slot=\"cc-askq-option\"] input[disabled]'),80); if((c.querySelector('[data-slot=\"cc-askq-question\"]')?.innerText.trim()||'')!==(title)) continue; "
             " const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!next||next.disabled) return {...head, asked, stuck: title}; "
-         " const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
+         " const before=c.innerText; next.click(); await turned(card,before); await sleep(500);} "
          "return {...head, asked};"},
         {"name": "复核", "shot": True, "file": "1-review", "js": JS + HELP +
          "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"][data-source=\"documents\"]'),200); await sleep(1200); "

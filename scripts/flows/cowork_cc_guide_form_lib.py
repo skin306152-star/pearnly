@@ -98,11 +98,11 @@ def answer(want: dict, name: str = "作答"):
             "  else { const inp=qn.querySelector('[data-slot=\"cc-guide-value\"]')||qn.querySelector('input'); if(inp) setVal(inp,String(w)); did='value'; } } "
             " else { const skip=c.querySelector('[data-slot=\"cc-askq-skip\"]'); "
             "  if(skip&&!skip.disabled&&!opts.some(o=>o.hasAttribute('data-checked'))&&!(qn.querySelector('[data-slot=\"cc-guide-value\"]')?.value)){ "
-            "   const before=c.innerText; skip.click(); pages.push({key,input,did:'skip'}); await until(()=>!card()||card().innerText!==before,80); await sleep(500); continue; } "
+            "   const before=c.innerText; skip.click(); pages.push({key,input,did:'skip'}); await turned(card,before); await sleep(500); continue; } "
             "  if(opts.length&&!opts.some(o=>o.hasAttribute('data-checked'))){ const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts[0]; hit.click(); did='first:'+(hit.dataset.code||''); } } "
             " await sleep(250); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); pages.push({key,input,did,enabled:!!next&&!next.disabled}); "
             " if(!next||next.disabled) break; const before=c.innerText; next.click(); "
-            " await until(()=>!card()||card().innerText!==before,120); await sleep(600);} "
+            " await turned(card,before); await sleep(600);} "
             "return {pages, stage: card()?.dataset.stage||'', status: card()?.dataset.status||''};"}
 
 

@@ -66,7 +66,7 @@ def steps(params, camera_code=None):
          " asked.push(title()); if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(400); "
          " await until(()=>!c.querySelector('[data-slot=\"cc-askq-option\"] input[disabled]'),80); if(title()!==asked[asked.length-1]) continue; "
             " const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); if(!next||next.disabled) return {back, asked, stuck: title()}; "
-         " const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
+         " const before=c.innerText; next.click(); await turned(card,before); await sleep(500);} "
          "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); await sleep(800); "
          "const r=card()?.querySelector('[data-slot=\"cc-guide-review\"]'); "
          "return {back, asked, review: !!r, docs: [...(r?.querySelectorAll('[data-slot=\"cc-guide-doc\"]')||[])].map(d=>d.dataset.doc)};"},

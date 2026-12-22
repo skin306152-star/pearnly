@@ -55,7 +55,7 @@ def steps(params, camera_code=None):
          "for(let k=0;k<12;k++){const c=card(); const opts=[...(c?.querySelectorAll('[data-slot=\"cc-askq-option\"]')||[])]; if(!opts.length) break; "
          " const hit=opts.find(o=>o.querySelector('[data-slot=\"badge\"]'))||opts.find(o=>PREFER.includes(o.innerText.trim().split('\\n')[0]))||opts[0]; "
          " if(!hit.hasAttribute('data-checked')) hit.click(); await sleep(250); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); "
-         " if(!next||next.disabled) return {stuck: true}; const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,80); await sleep(500);} "
+         " if(!next||next.disabled) return {stuck: true}; const before=c.innerText; next.click(); await turned(card,before); await sleep(500);} "
          "await until(()=>card()?.querySelector('[data-slot=\"cc-guide-review\"]'),160); await sleep(800); "
          "return {docs: [...(card()?.querySelectorAll('[data-slot=\"cc-guide-doc\"]')||[])].map(d=>d.dataset.doc), "
          "held: !!card()?.querySelector('[data-slot=\"cc-guide-held\"][data-reason=\"held\"]')};"},

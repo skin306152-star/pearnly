@@ -72,7 +72,7 @@ def pick(code: str, key: str = "items"):
             "const opt=()=>qn()?.querySelector('[data-slot=\"cc-guide-option\"][data-code=\"'+W+'\"]'); "
             "await until(()=>opt(),160); const o=opt(); if(o&&!o.hasAttribute('data-checked')) o.click(); await sleep(300); "
             "const next=card()?.querySelector('[data-slot=\"cc-askq-next\"]'); const before=card()?.innerText||''; "
-            "const enabled=!!next&&!next.disabled; next?.click(); await until(()=>card()&&card().innerText!==before,120); await sleep(600); "
+            "const enabled=!!next&&!next.disabled; next?.click(); await turned(card,before); await sleep(600); "
             "return {picked: !!o, enabled, status: card()?.dataset.status||''};"}
 
 

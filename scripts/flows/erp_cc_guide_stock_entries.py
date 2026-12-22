@@ -83,12 +83,12 @@ PAGES = form.HELP + (
     "  else { const inp=qn.querySelector('[data-slot=\"cc-guide-value\"]')||qn.querySelector('textarea,input'); if(inp) setVal(inp,String(w)); did='value'; } }"
     " else { const skip=c.querySelector('[data-slot=\"cc-askq-skip\"]');"
     "  if(skip&&!skip.disabled&&input!=='questions'&&!opts().some(o=>o.hasAttribute('data-checked'))){ const before=c.innerText; skip.click(); out.push({key,input,did:'skip'});"
-    "   await until(()=>!card()||card().innerText!==before,80); await sleep(500); continue; }"
+    "   await turned(card,before); await sleep(500); continue; }"
     "  const groups=[...qn.querySelectorAll('[role=\"radiogroup\"],[role=\"group\"]')]; for(const g of (groups.length?groups:[qn])){"
     "   const os=[...g.querySelectorAll('[data-slot=\"cc-guide-option\"]')]; if(os.length&&!os.some(o=>o.hasAttribute('data-checked'))){"
     "    const hit=os.find(o=>o.querySelector('[data-slot=\"badge\"]'))||os[0]; hit.click(); await sleep(200); did+='first:'+(hit.dataset.code||'')+' '; } } }"
     " await sleep(300); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); out.push({key,input,did,enabled:!!next&&!next.disabled});"
-    " if(!next||next.disabled) break; const before=c.innerText; next.click(); await until(()=>!card()||card().innerText!==before,120); await sleep(700);}"
+    " if(!next||next.disabled) break; const before=c.innerText; next.click(); await turned(card,before); await sleep(700);}"
     " return out;};"
 )
 

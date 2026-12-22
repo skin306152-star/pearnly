@@ -76,7 +76,7 @@ def steps(params, camera_code=None):
             f"const hit=opts.find(o=>o.innerText.includes({json.dumps(TWINS[1][1])})); if(!hit) return {{error:'no twin'}}; "
             "hit.click(); await sleep(300); const next=c.querySelector('[data-slot=\"cc-askq-next\"]'); "
             "if(!next||next.disabled) return {stuck: true}; const before=c.innerText; next.click(); "
-            "await until(()=>!card()||card().innerText!==before,80); await sleep(500); return {picked: true};"}
+            "await turned(card,before); await sleep(500); return {picked: true};"}
     rest = {**_asked, "name": "其余题"}
     return [opened, first, pick, rest, review, done]
 
@@ -96,6 +96,8 @@ def judge(params, results, camera_code=None):
         {"case": "点第二个档、下一题", "seen": pick, "ok": pick.get("picked") is True},
         {"case": "其余题逐题点完没有卡住，不再问供应商编号（描述句不再出现）", "seen": rest,
          "ok": not rest.get("stuck") and not any((item.get("title") or "") == QUESTION for item in rest.get("asked") or [])},
+        {"case": "答过的题不再问第二遍（两张票同一家供应商、合成一题）", "seen": rest.get("asked"),
+         "ok": bool(rest.get("asked")) and len({item.get("title") for item in rest["asked"]}) == len(rest["asked"])},
         {"case": "复核卡：两张票、都不挡写入，确定能点", "seen": review,
          "ok": bool(review.get("review")) and sorted(d.get("doc") for d in review.get("docs") or []) == sorted(names)
          and not any(d.get("blocking") for d in review.get("docs") or []) and bool(review.get("enabled"))},

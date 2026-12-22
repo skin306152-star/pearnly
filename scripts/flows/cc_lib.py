@@ -119,6 +119,12 @@ TOOL_RESULT = (
 )
 JS += TOOL_RESULT
 
+# 引导卡 / 问答卡点了「下一步 / 提交 / 跳过」之后等这一步落定：卡上的字变了、而且不在提交途中（途中选项都禁用）。只等字变会把
+# 「提交途中」当成下一题，再读到同一题；复核卡换上来时手里那张旧卡已不在页面上，等到超时判「卡住」（12-22：答案其实收下了）
+TURNED = ("const turned=async(card,before,n=160)=>until(()=>{const c=card(); return !c||(c.innerText!==before"
+          "&&!c.querySelector('[data-slot=\"cc-askq-option\"] input[disabled],[data-slot=\"cc-guide-option\"] input[disabled]'));},n);")
+JS += TURNED
+
 # 引导卡在对话里的位置（12-03 引导式一步接一步往下走）：last = 这张卡后面没有消息、也没有别的引导卡（要人操作的、刚办完的都在最下面）；
 # seen = 卡至少有一截在视口里、没被底栏（输入框）盖住；head = 卡顶（标题）没被手机顶栏盖住；top / gap = 卡顶离上沿（手机顶栏下沿）、
 # 卡底离底栏上沿各多少像素（截图核对用）
