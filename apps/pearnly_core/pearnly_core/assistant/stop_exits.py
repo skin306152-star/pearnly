@@ -177,6 +177,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "REINDEX_UNAVAILABLE": act("desktop_reinstall", "p2"),               # 正式包里的索引重建程序跑不起来：重装 CC 桌面版
     "POS_INVALID": act("desktop_update", "p3"),                          # 这台电脑的 CC 桌面版不收 POS 块：更新
     "express.disconnected": act("company_link", "p2"),                   # 断开 Express 时还没写进去：重新连接
+    "express.withdrawn": ask("fixed", SERVER, live=True),                # 人点了撤回：要写就点【重试】，从头写
     # 等（不用人做事）
     "express.operator_owned": wait("operator_done"),                     # 交给代录、还没录成：等代录录完，直写不接
     "collection.not_retryable": wait("reported"),                        # 不是写进 Express 结果不明的，不能重试：看结果即可
