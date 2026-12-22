@@ -89,6 +89,8 @@ class ChoiceBox(Exception):
 
 
 DIALOG_CHOICE = "dialog_choice"
+CELLS_MAX = 120  # 逐格记录一张单最多留多少条（留最近的）
+LOCCOD_MAX = 4  # 仓码栏宽（STCRD.LOCCOD C(4)，同 ``stock_location.LOCCOD_MAX``）：比它长的字不会是仓码
 DIALOG_TEXT_MAX, DIALOG_BUTTONS_MAX, DIALOG_BUTTON_MAX = 600, 8, 60
 
 
@@ -225,6 +227,9 @@ class Engine:
         self._line_recovered = False
         self._stage = ""
         self._header_label = ""  # 表头这会儿在哪一格（码不在主档时分对方 / 部门）
+        self._line_cell = ""  # 明细这会儿录到哪一格（item / name / loc / qty / price）：弹查找框时按它定原因
+        self._names: Dict[str, str] = {}  # 这张单各品码在商品主档里的品名（认品名格用，见 :meth:`_past_name_column`）
+        self._warehouses: Dict[str, str] = {}  # 这本账套的仓库表 {码: 名}
         self._before = None  # 这张开录前账套各表行数（放弃时只作废之后新出现的单号）
         self._settling = False  # 正在按放弃收尾：等人时不再因「停止」「一直有人在点」中断
         # 记住的菜单路径（AI 选对后按「账套 + 配方版本 + 单种」记在本机 probe.json，``probe.MenuMemory``）：get(单种) / put(单种, 路径, 标题)
@@ -789,11 +794,12 @@ class Engine:
         return M.summary(self.menu_tree(), focus=self.form.menu[0] if self.form else "")
 
     def _reason(self, rule: Dict) -> str:
-        """主档里找不到码时 Express 弹选择框：表头上是对方没有，明细里是商品没有。"""
+        """主档里找不到码时 Express 弹选择框：表头上是对方没有；明细里按录到哪一格定——品码格是商品没有，仓格是仓没有，别的格弹
+        查找框不是主档缺码（画面与录法对不上），不说成缺物料（12-20 真机：数量落进仓格弹框，被说成「没有此物料」）。"""
         reason = rule.get("reason", "unknown_screen")
         if reason == "master_missing":
             if self._stage == "line":
-                return "item_missing"
+                return {"item": "item_missing", "loc": "warehouse_missing"}.get(self._line_cell, "unknown_screen")
             # 表头上停在部门格（12-18 实录 d08：部门码不在主档同样弹查找框）：部门没有，不是对方没有
             return "department_missing" if self.form and self.form.values.get(self._header_label) == "department" \
                 else "party_missing"
@@ -1179,12 +1185,53 @@ class Engine:
             self._event("line_number_column", where=where)
             self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 300}], text, {"stage": "line"})
 
+    def _note_cell(self, cell: str, want: str, focus: Dict) -> None:
+        """逐格记录（只留在本机批次文件，转人工时写进 ``issues``）：哪一行哪一格、要打的、读到的、格子在屏幕上的左右边。"""
+        rect = focus.get("rect") or [0, 0, 0, 0]
+        cells = self.rec.setdefault("cells", [])
+        cells.append({"cell": cell, "want": str(want)[:40], "seen": str(focus.get("text") or "").strip()[:40],
+                      "x": [rect[0], rect[2]]})
+        del cells[:-CELLS_MAX]
+
+    def _keep_cells(self) -> None:
+        """没录成的单把逐格记录留进 ``issues``（随批次文件落盘），日志记停在哪一格与各格位置（日志不写格子里的字）。"""
+        cells = self.rec.pop("cells", None) or []
+        if not cells or self.rec.get("outcome") == "saved":
+            return
+        at = f"line{self._lines_done + 1}.{self._line_cell}" if self._stage == "line" else self._stage
+        self.rec.setdefault("issues", []).append({"kind": "cells", "at": at, "cells": cells})
+        log.info(f"operator cells · batch={self.batch_id or '-'} · doc={self.rec.get('doc_id') or '-'} · stopped at {at} · "
+                 + " ".join(f"{c['cell']}@{c['x'][0]}-{c['x'][1]}{'' if c['seen'] else ':blank'}" for c in cells[-8:]))
+
+    def _is_name_cell(self, line, seen: str) -> bool:
+        """品码回车后停的这一格是不是品名格：格里带出的就是这个品码的主档品名，或者是一段放不进仓码栏的字。空的、像仓码的不是。"""
+        text = seen.strip()
+        if not text or _norm(text) in {_norm(code) for code in self._warehouses}:
+            return False
+        name = _norm(self._names.get(line.item_code, ""))
+        shown = _norm(text)
+        return bool(name and shown == name) or len(text) > LOCCOD_MAX
+
+    def _past_name_column(self, where: str, text: str, line) -> None:
+        """有的账套录单时品名可以改：品码回车先停在品名格、再回车才到仓格（12-20 测试机 1 NLTTEST 赊销 STOCK-CP-IV；69EXP\\TEST
+        不停）。原来不认这一格：仓码打进品名、数量打进仓格，Express 拿数量当仓码去查、弹查找框，整张作废占号。停在品名格就再按一下
+        回车，品名不改。最多一格。"""
+        focus = self._cell()
+        self._note_cell(f"{where}.after_item", "", focus)
+        if self._is_name_cell(line, str(focus.get("text") or "")):
+            self._line_cell = "name"
+            self._event("name_column", where=where)
+            self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 400}], text, {"stage": "line"})
+        self._line_cell = "loc"
+
     def _type_cell(self, where: str, value: str, line_text: str) -> None:
+        self._line_cell = where.rsplit(".", 1)[-1]
         self.step(where, [{"do": "keys", "text": "{HOME}+{END}"}, {"do": "type", "text": value},
                           {"do": "wait", "ms": 200}], line_text, {"stage": "line"})
         st = self.state()
         self._auto_dialogs()
         layer, seen = self.seen(st)
+        self._note_cell(where, value, st.get("focus") or {})
         if layer == "none":
             self._layer("unreadable")
             self._unread += 1
@@ -1216,6 +1263,7 @@ class Engine:
 
     def enter_lines(self) -> None:
         self._stage = "line"
+        self._load_line_masters()
         for index, line in enumerate(self.draft.lines, start=1):
             self._lines_done = index - 1  # 前面这几行已录完（AI 接手换段时据此写明已落的行）
             where = f"line{index}"
@@ -1237,6 +1285,7 @@ class Engine:
                                          text, {"stage": "line"})
             qty_cell: Dict = {}
             ops = [lambda: self._type_cell(f"{where}.item", line.item_code, text), lambda: enter(1000),
+                   lambda: self._past_name_column(where, text, line),
                    lambda: line.loc and self._type_cell(f"{where}.loc", line.loc, text), lambda: enter(400),
                    lambda: self._type_cell(f"{where}.qty", line.qty, text),
                    lambda: qty_cell.update(self._cell()), lambda: enter(900),
@@ -1261,6 +1310,17 @@ class Engine:
             else:
                 self._recover(where, "Enter did not reach the next line", text, {"stage": "line"})
             self._lines_done = index
+
+    def _load_line_masters(self) -> None:
+        """认品名格要的两样（只读）：这张单各品码的主档品名、这本账套的仓库表。读不到就空着，只按字的长短认。"""
+        self._names, self._warehouses = {}, {}
+        try:
+            if hasattr(self.book, "item_names"):
+                self._names = self.book.item_names({line.item_code for line in self.draft.lines})
+            if hasattr(self.book, "warehouses"):
+                self._warehouses = self.book.warehouses()
+        except Exception as error:  # noqa: BLE001 — 主档读不到不影响照录
+            log.info(f"operator line masters unread · {type(error).__name__}")
 
     def check_totals(self, before_text: str) -> bool:
         """保存前读底部合计（不截图）：都和草稿对上才存。「จำนวนเงิน」按含税价录时显示含税额。回「是否已看过一眼」。"""
@@ -1517,6 +1577,7 @@ class Engine:
         self._t0 = time.monotonic()
         self._unread = 0
         self._lines_done = 0
+        self._stage = self._line_cell = ""
         self.rec = {"doc_id": draft.doc_id if draft else "", "doc_type": doc_type, "events": [], "reports": [],
                     "layers": {}, "checkpoints": 0, "fallbacks": [], "shots_ai": 0, "shots_evidence": 0, "voided": [],
                     "outcome": "", "reason": "", "detail": "", "docnum": "", "readback": None,
@@ -1660,5 +1721,6 @@ class Engine:
                 self._time("evidence", time.monotonic() - started)
         if self.rec["outcome"] in ("need_human", "crash", STOPPED):
             self.form_open = None  # 画面状态不明，下一张从菜单重新打开
+        self._keep_cells()
         self.rec["seconds"] = round(time.monotonic() - self._t0, 1)
         return self.rec

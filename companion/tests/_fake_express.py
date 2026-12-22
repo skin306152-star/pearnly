@@ -144,6 +144,7 @@ class FakeExpress:
         self.inject = inject or {}
         self.parties, self.items, self.company, self.exe = set(parties), set(items), company, exe
         self.departments = set(DEPARTMENTS)
+        self.warehouses = {"01", "02"}
         self.menu_active, self.menu = False, []
         self.menus, self.menu_forms, self.menu_titles = menus, dict(menu_forms or {}), dict(menu_titles or {})
         self.menu_sent: List[int] = []  # 按真菜单发出的命令号
@@ -278,6 +279,8 @@ class FakeExpress:
         cell = self.grid[row].get(col, "") if row < len(self.grid) else ""
         if col == "no":  # 账套设了「允许插入明细行」（ISINFO.INSERTIT = Y）：最左多一栏可编辑的行号，窄
             return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [50, 470 + row * 30, 95, 498 + row * 30]}
+        if col == "name":  # 品名可改的账套：品码与仓之间多停一格（12-20 测试机 1 NLTTEST，窗口小时这一栏很窄）
+            return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [242, 470 + row * 30, 248, 498 + row * 30]}
         x = 100 + GRID_COLS.index(col) * 150
         return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [x, 470 + row * 30, x + 140, 498 + row * 30]}
 
@@ -375,10 +378,17 @@ class FakeExpress:
             if f"block_item:{cell.get('item')}" in self.inject:
                 self.dialog("neg", "Message#. 4224", "ยอดคงเหลือของสินค้าติดลบ")
             cell.setdefault("loc", "01")
-            self._set_focus(("grid", row, "loc"))
+            if "name_column" in self.inject:  # 值 = 主档品名：品码回车带出品名并停在这一格
+                cell["name"] = self.inject["name_column"]
+            self._set_focus(("grid", row, "name" if "name_column" in self.inject else "loc"))
             if row == 0 and self.form:
                 self._prewrite()
+        elif col == "name":
+            self._set_focus(("grid", row, "loc"))
         elif col == "loc":
+            if cell.get("loc", "").strip() not in self.warehouses:  # 仓库表里没有这个码：弹查找框（同 picker）
+                self.dialog("picker", "", "ค้นหา", buttons=("ตกลง", "ยกเลิก", "ค้นหา"))
+                return
             self._set_focus(("grid", row, "qty"))
         elif col == "qty":
             def after_unit():

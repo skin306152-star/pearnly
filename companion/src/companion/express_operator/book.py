@@ -148,6 +148,17 @@ class DbfBook:
         finally:
             t.close()
 
+    def item_names(self, codes: Iterable[str]) -> Dict[str, str]:
+        """这几个品码在商品主档里的品名 ``{码: STKDES}``（按索引只读命中行）。"""
+        return {str(r.get("STKCOD") or "").strip(): str(r.get("STKDES") or "").strip()
+                for r in self.rows_with("STMAS", "STKCOD", codes)}
+
+    def warehouses(self) -> Dict[str, str]:
+        """这本账套的仓库表 ``{仓码: 名称}``（与直写核仓码同一份读法）。"""
+        from ..stock_location import warehouses
+
+        return warehouses(self.dir)
+
     def ref_keys(self, table: str, party: str, ref: str) -> set:
         """未删单头的（对方码, 对方单号）集合（对方单号不空的）：按栏块读两栏（登记用途 ``precheck``，每批一次、报数）。"""
         import dbf
