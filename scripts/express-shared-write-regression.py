@@ -54,6 +54,7 @@ def common():
 
 
 def one(args) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")   # 父进程按 UTF-8 读；以 -I 启动时 PYTHONIOENCODING 不生效，英文系统上打印泰文报错会崩
     sys.path.insert(0, args.companion)
     from companion import cdx_reindex
 

@@ -522,6 +522,7 @@
     ".github/workflows/candidate-offline.yml": "合入前：分支候选检查（线上镜像挂本提交源码，三条车道）",
     ".github/workflows/flows.yml": "合入前：流程用例（分支跑受影响的；scope=all 回写全套，部署闸认它）",
     ".github/workflows/companion.yml": "合入前：Companion checks（改到 companion/ 时）",
-    ".github/workflows/companion-build.yml": "手动：给未合入的 CC 分支打测试安装包，不发布"
+    ".github/workflows/companion-build.yml": "手动：给未合入的 CC 分支打测试安装包，不发布",
+    ".github/workflows/cc-matrix.yml": "手动：CC 发版矩阵的回归 65 格分份跑，只收结果；通不通过由本机 merge 后 express-matrix.py check 判"
   }
 }

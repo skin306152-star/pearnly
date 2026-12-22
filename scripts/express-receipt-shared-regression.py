@@ -38,6 +38,7 @@ IGNORED = {"CHGTIM"}
 
 
 def one(args) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")   # 父进程按 UTF-8 读；以 -I 启动时 PYTHONIOENCODING 不生效，英文系统上打印泰文报错会崩
     sys.path.insert(0, args.companion)
     from companion import cdx_reindex
 
@@ -93,6 +94,7 @@ def calsta_left(book: Path, docnum: str, unmarked: list) -> dict:
 
 def compare(args) -> int:
     """子进程：同一批载荷按索引与整表读各算一遍检查与操作清单（不写盘：交给 runner 那一步换成记下清单就停）。"""
+    sys.stdout.reconfigure(encoding="utf-8")   # 同 one()
     sys.path.insert(0, args.companion)
     from companion import cdx_lookup, cdx_reindex
 
