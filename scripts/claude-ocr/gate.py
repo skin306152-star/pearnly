@@ -142,14 +142,16 @@ client.read = _recording_read
 
 # ── 回放基准（2026-10-27，票面自洽表）：每份存 Haiku 首读与 Opus 重读，之后任何升级策略都离线回放、不再付费 ──────────
 # ``--record DIR``：每次发票类读法都读两遍（Haiku 无提示；Opus 带「现行自检 ∪ 自洽表全部检查」的提示），存成 DIR/<编号>#<次序>.json，
-# 再按 ``--escalation`` 选一份交给产品代码（打分看的是这一份）。``--replay DIR``：不调模型，按 ``--escalation`` 从存档里选。
+# 再按 ``--escalation`` 选一份交给产品代码（打分看的是这一份）。``--haiku-from DIR``：录制时 Haiku 首读取 DIR 里同一次请求
+# （页面、提示、模型相同）的存档，只付费读 Opus —— 换 Opus 型号时两份基准只差这一个变量（12-22）；``--opus`` 指定 Opus 型号。
+# ``--replay DIR``：不调模型，按 ``--escalation`` 从存档里选。
 # 策略：``legacy`` = 改动前的硬性自检；``current`` = 现在代码里的（硬性自检 + ``consistency.POLICY``）；
 # 也可以直接写检查代码，逗号分隔（硬性自检 + 这几条），例如 ``line_math,lines_vs_document``。
 
 from pearnly_core.claude_ocr import consistency, engine as claude_engine, rules as claude_rules  # noqa: E402
 
 _real_run = claude_engine.run
-REPLAY = {"dir": None, "record": False, "policy": "current", "spent": 0.0, "fill": False, "fill_cap": 0.0}
+REPLAY = {"dir": None, "record": False, "policy": "current", "spent": 0.0, "fill": False, "fill_cap": 0.0, "haiku_from": None}
 
 
 def _policy_why(read, pages, policy):
@@ -189,6 +191,25 @@ def _choose(rec, policy, own_tax):
     return result
 
 
+def _request(kind, images, hint, strong, text):
+    """一次读法请求的指纹：同样的页面、提示才算同一次（长文件分段受前一段读法影响，次序相同不等于请求相同）。"""
+    import hashlib
+
+    digest = hashlib.sha256(json.dumps([kind, hint, bool(strong), text or ""]).encode())
+    for _media, data in images:
+        digest.update(hashlib.sha256(data).digest())
+    return digest.hexdigest()
+
+
+def _kept_haiku(name, request):
+    """``--haiku-from`` 里同一次请求的 Haiku 首读 ``(读法, 阶段)``；没有或不是同一次请求回 ``(None, None)``（照常真读）。"""
+    path = Path(REPLAY["haiku_from"]) / name
+    rec = json.loads(path.read_text()) if path.exists() else {}
+    if rec.get("request") != request or not rec.get("haiku_stage"):
+        return None, None
+    return rec["haiku"], dict(rec["haiku_stage"], kept=True)
+
+
 def _replay_run(api, kind, images, own_tax=None, text=None, hint="", strong=False):  # hint / strong：定向重读（按调用次序取存档）
     if kind != "voucher":
         return _real_run(api, kind, images, own_tax, text, hint=hint, strong=strong)
@@ -203,7 +224,10 @@ def _replay_run(api, kind, images, own_tax=None, text=None, hint="", strong=Fals
     else:
         import copy
 
-        haiku, first = claude_engine._call(api, claude_engine.OPUS if strong else claude_engine.HAIKU, kind, images, hint, text)
+        request = _request(kind, images, hint, strong, text)
+        haiku, first = _kept_haiku(path.name, request) if REPLAY["haiku_from"] and not strong else (None, None)
+        if first is None:
+            haiku, first = claude_engine._call(api, claude_engine.OPUS if strong else claude_engine.HAIKU, kind, images, hint, text)
         kept = copy.deepcopy(haiku)
         done = claude_engine._trim(kept, first, len(images))  # 截断时 Opus 只看读完了的页（同 engine.run）
         hints = list(dict.fromkeys(claude_rules._voucher_basics(kept, done)
@@ -213,10 +237,10 @@ def _replay_run(api, kind, images, own_tax=None, text=None, hint="", strong=Fals
                 + ("\n\n" + hint if hint else "")) if hints and not strong else ""
         opus, second = claude_engine._call(api, claude_engine.OPUS, kind, images[:done], hint, text) if done else (None, {})
         rec = {"pages": len(images), "haiku": haiku, "haiku_stage": first, "opus": opus, "opus_stage": second,
-               "hints": hints, "own_tax": own_tax}
+               "hints": hints, "own_tax": own_tax, "request": request}
         path.write_text(json.dumps(rec, ensure_ascii=False))
         with LOCK:
-            REPLAY["spent"] += (first.get("usd") or 0) + (second.get("usd") or 0)
+            REPLAY["spent"] += (0 if first.get("kept") else first.get("usd") or 0) + (second.get("usd") or 0)
     result = _choose(rec, REPLAY["policy"], own_tax)
     if REPLAY["fill"] and not text and REPLAY["spent"] < REPLAY["fill_cap"]:
         # 明细补读（claude_ocr.lines，生产在 engine.run 收尾时做）：``--fill`` 时走真实 Haiku（付费，到 ``--fill-cap`` 美元就不再补），不加则不补
@@ -369,7 +393,7 @@ def invoices(args):
     budget = {"spent": spent}
     if args.record or args.replay:
         REPLAY.update(dir=args.record or args.replay, record=bool(args.record), policy=args.escalation, fill=args.fill,
-                      fill_cap=args.fill_cap)
+                      fill_cap=args.fill_cap, haiku_from=args.haiku_from)
         Path(REPLAY["dir"]).mkdir(parents=True, exist_ok=True)
         claude_engine.run = _replay_run
 
@@ -533,6 +557,8 @@ def main():
     one.add_argument("--policy", choices=("skip", "none"), default="skip")
     one.add_argument("--name", default="prod", help="结果文件名中间那段：<set>-<name>-cowork.jsonl / -erp.jsonl")
     one.add_argument("--record", help="回放基准目录：读两遍（Haiku、Opus）存下")
+    one.add_argument("--haiku-from", help="录制时 Haiku 首读取这个基准目录里同一次请求的存档，只读 Opus")
+    one.add_argument("--opus", help="Opus 用这个型号（默认引擎里的；价目按引擎里 Opus 那一档估）")
     one.add_argument("--replay", help="回放基准目录：不调模型，按 --escalation 选读法")
     one.add_argument("--escalation", default="current", help="legacy | current | 检查代码逗号分隔")
     one.add_argument("--fill", action="store_true", help="回放 / 录制时也做明细补读（与生产一致；走真实 Haiku，付费）")
@@ -554,6 +580,9 @@ def main():
         OWN_TAX.update(json.loads(Path(args.own_tax).read_text(encoding="utf-8")))
     if getattr(args, "own_name", None):
         OWN_NAME.update(json.loads(Path(args.own_name).read_text(encoding="utf-8")))
+    if getattr(args, "opus", None) and args.opus != claude_engine.OPUS:
+        claude_engine.PRICE[args.opus] = claude_engine.PRICE[claude_engine.OPUS]
+        claude_engine.OPUS = args.opus
     {"invoices": invoices, "recon": recon}[args.cmd](args)
 
 
