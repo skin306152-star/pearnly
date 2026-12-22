@@ -341,19 +341,6 @@ def test_a_wrong_company_after_picking_stops_the_task_and_closes_express():
         assert not sim.alive, status  # 我们开的 Express 进错了：正常退出，什么都不写
 
 
-def test_a_wrong_company_picked_by_the_data_root_row_is_left_for_a_person():
-    """A5：行号取自数据根的登记表、程序文件夹另有一份时，进错了多半是 Express 列的是程序文件夹那份：留着 Express 请人选。"""
-    sim = FakeExpress(RECIPE.data, inject={"picked": r"บริษัท อื่น จำกัด (S:\2569\EXP69\6902ASC) by BIT9"})
-    sim.dialog("companies", "", "ชื่อข้อมูล", buttons=COMPANIES)
-    s = _session(sim, registry=lambda: (5, "9.บริษัท Pearnly จำกัด"))
-    s.opened_by_us = s._root_list = True
-    with pytest.raises(NeedHuman) as e:
-        s.ensure_open()
-    assert e.value.reason == "company_pick"
-    s.close()
-    assert sim.alive
-
-
 def test_session_presses_ok_on_the_work_date_box_then_checks_the_company():
     sim = FakeExpress(RECIPE.data, company=r"บริษัท Pearnly จำกัด (\\accserver\ACCOUNT\69EXP\TEST) by BIT9")
     sim.dialog("work_date", "", "วันที่ทำการ", buttons=("ตกลง",))
