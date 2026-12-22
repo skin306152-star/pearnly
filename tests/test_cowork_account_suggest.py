@@ -636,6 +636,23 @@ class PushService(unittest.TestCase):
         self.assertEqual(self.commits, [1])  # 建了 / 了结了读历史的请求：当场提交（网页是 GET）
         self.assertNotIn("history", view)
 
+    def test_each_web_question_carries_its_own_options(self):
+        """12-22 网页提交弹窗：每题自己带选项——费用科目的建议在最前（长的由弹窗先列，不改整张的顺序，几张票共用一份），
+        「新建」「记费用」在末尾；物料 / 科目整张给，不截断。"""
+        service = self._service({"state": "ready", "accounts": [], "changed": False})
+        chart = [{"code": code, "name": code} for code in ("1111", "5310", "5320")]
+        asked = {"kind": "account", "subject": "S", "suggested": [{"code": "5320"}, {"code": "5310"}]}
+        self.assertEqual([row["code"] for row in service.with_options(asked, {"accounts": chart})["options"]], ["5320", "5310", "1111"])
+        chart = [{"code": f"{i:05d}", "name": ""} for i in range(6000)]
+        self.assertEqual(service.with_options({**asked, "suggested": [{"code": "05999"}]}, {"accounts": chart})["options"], chart)
+        listed = {"products": chart[:1], "products_all": chart[:2]}
+        for item, want in (({}, ["00000", "__new__"]), ({"non_stock": True}, ["00000", "00001", "__new__"]),
+                           ({"non_stock": True, "expense": True}, ["00000", "00001", "__new__", "__expense__"])):
+            found = service.with_options({"kind": "item", "subject": "x", **item}, listed)
+            self.assertEqual([row["code"] for row in found["options"]], want)
+        party = {"kind": "party", "options": [{"code": "A"}]}
+        self.assertIs(service.with_options(party, listed), party)
+
     def test_a_stock_group_refused_by_the_desktop_is_asked_again(self):
         """12-05：上次 CC 桌面版以存货科目组不合格拒写（STOCK_ACC_GROUP_UNFIT），账套也没记过组：这一轮照样出存货科目组那一题（同 ERP）。"""
         service = self._service({"state": "ready", "accounts": [], "changed": False})
