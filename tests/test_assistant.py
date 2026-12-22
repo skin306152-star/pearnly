@@ -347,7 +347,7 @@ class EngineRegistryTests(unittest.TestCase):
     def test_a_retired_model_still_stored_in_a_site_config_runs_on_its_successor(self):
         for old, new in (("claude-opus-5-5", "claude-opus-5-6"), ("claude-fable-5-1", "claude-fable-5-2"),
                          ("claude-sonnet-5-5", "claude-sonnet-5-6")):
-            self.assertEqual(engines.check(CLAUDE, KEY, old), (CLAUDE, KEY, new))
+            self.assertEqual(engines.check(CLAUDE, KEY, old), (CLAUDE, KEY, old))  # 推到站点的原样不变，回退到上一版照样认得
             _configure(model=old)
             self.assertEqual(config.settings().model, new)
             self.assertEqual(config.unavailable(), "")
