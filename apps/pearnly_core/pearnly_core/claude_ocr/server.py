@@ -10,9 +10,11 @@ import json
 import os
 import ssl
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from pearnly_core.claude_ocr import engine, pages
+from pearnly_core.claude_ocr.held import ID, Held
 
 MAX_BODY = 60 * 1024 * 1024
 MEDIA = {"image/jpeg", "image/png", "image/webp", "image/gif"}
@@ -21,6 +23,7 @@ MEDIA = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     client = None
+    held = Held()
 
     def log_message(self, fmt, *args):  # 不记录请求内容；只记方法、路径、状态
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
@@ -36,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        self._send(200, {"ok": True}) if self.path == "/healthz" else self._send(404, {"error": "not_found"})
+        self._send(200, {"ok": True, "held": True}) if self.path == "/healthz" else self._send(404, {"error": "not_found"})
 
     def authorized(self):
         token = os.environ["CLAUDE_OCR_TOKEN"]
@@ -50,11 +53,12 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < length <= MAX_BODY:
             return self._send(413, {"error": "too_large"})
         try:
-            body = json.loads(self.rfile.read(length))
+            raw = self.rfile.read(length)
+            body = json.loads(raw)
         except ValueError:
             return self._send(400, {"error": "bad_json"})
         if self.path == "/v1/read":
-            return self.read(body)
+            return self.read(body, raw)
         answer = self.route(self.path, body)
         return self._send(*answer) if answer else self._send(404, {"error": "not_found"})
 
@@ -62,31 +66,43 @@ class Handler(BaseHTTPRequestHandler):
         """别的内部接口（同一服务里的原件存取，见 ``infrastructure/claude-ocr/serve.py``）：回 ``(状态, 正文)``，不认识回 ``None``。"""
         return None
 
-    def read(self, body):
+    def read(self, body, raw=b""):
+        """带编号的同一份请求只读一次（``held``）：站点等不及再来要时接着等、或直接给读完的结果。"""
+        started, request = time.monotonic(), body.get("request") if isinstance(body, dict) else None
+        if isinstance(request, str) and ID.fullmatch(request):
+            answer = self.held.run((request, hashlib.sha256(raw).hexdigest()), lambda: self.answer(body))
+        else:
+            answer = self.answer(body)
+        self.log_message("read %s in %.0fs", answer[0], time.monotonic() - started)  # 只记耗时，不记内容
+        self._send(*answer)
+
+    def answer(self, body):
+        """读一份 → ``(状态, 正文)``。"""
         try:
             text = body.get("text") or None
             if body.get("original") or body.get("originals"):
                 found = (stored_pages(body["original"], body.get("page_range")) if body.get("original")
                          else stored_set(body["originals"], orient=bool(body.get("orient")), page_range=body.get("page_range")))
                 if found is None:
-                    return self._send(404, {"error": "original_missing"})
+                    return 404, {"error": "original_missing"}
                 images, total, page_range = found
             else:
                 images = [(i["media_type"], base64.b64decode(i["data"])) for i in body.get("images") or []]
                 if not (images or isinstance(text, str)) or any(m not in MEDIA for m, _ in images):
-                    return self._send(400, {"error": "bad_images"})
+                    return 400, {"error": "bad_images"}
                 total = len(images)
                 page_range = [1, min(total, engine.PAGES_PER_CALL)]
             hint = body.get("hint") or ""
             if not isinstance(hint, str) or len(hint) > 2000:
                 raise ValueError("bad hint")
-            result = engine.run(self.client, body["kind"], images, body.get("own_tax"), text, hint=hint, strong=bool(body.get("strong")))
+            result = engine.run(self.client, body["kind"], images, body.get("own_tax"), text, hint=hint, strong=bool(body.get("strong")),
+                                deadline=time.monotonic() + engine.LIMIT_SECONDS)
         except (KeyError, ValueError) as error:
-            return self._send(400, {"error": type(error).__name__})
+            return 400, {"error": type(error).__name__}
         except Exception as error:  # noqa: BLE001  Anthropic 出错：交给生产按工作单重试
-            return self._send(502, {"error": type(error).__name__, "detail": str(error)[:300]})
+            return 502, {"error": type(error).__name__, "detail": str(error)[:300]}
         # 一共几页、这次读的是哪几页：站点据此按段读完长文件（``segments``），并核对这台认得页范围
-        self._send(200, result | {"page_total": total, "page_range": page_range})
+        return 200, result | {"page_total": total, "page_range": page_range}
 
 
 # 存在这台上的原件（原件层，``pearnly_core.originals``）：``<站点>/originals/<原件名><扩展名>``，原件目录由 ORIGINALS_ROOT 给。
