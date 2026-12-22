@@ -272,7 +272,7 @@ def held_by_many(names, moment=None) -> dict:
         return {}
     asked = []
     for status in ({"status": "queued", "reason": ack_rules.EXPRESS_OPEN}, {"status": "leased"}):
-        asked += frappe.get_all(JOB, filters={"book_key": ["in", sorted(set(books_of.values()))], **status},
+        asked += frappe.get_all(JOB, filters={"book_key": ["in", sorted(set(books_of.values()))], **status},  # loop-query: 固定两轮，排队中与领取中各一次
                                 fields=[*_WAIT_FIELDS, "meta_json"], order_by="lease_expires_at desc", limit_page_length=HEAD_SCAN)
     waiting, held = _waits(asked, moment or _now()), {}
     for row in asked:
