@@ -30,7 +30,11 @@ def owner_after(rule) -> str:
     from pearnly_cowork.folder_intake import machine
 
     kept = rule.get("rule_owner")
-    return kept if kept and machine.owner_ready(rule) else frappe.session.user
+    if kept and machine.owner_ready(rule):
+        return kept
+    if kept:
+        frappe.clear_messages()  # `owner_ready` 判不过时吞了异常，提示还留着：不清会跟着保存成功的回包弹「没有权限」
+    return frappe.session.user
 
 
 def task_histories(names):

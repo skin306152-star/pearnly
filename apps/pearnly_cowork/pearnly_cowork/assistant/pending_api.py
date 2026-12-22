@@ -306,9 +306,9 @@ def _continue_group(found, chosen) -> list:
                           or_filters=[["last_push_reason", "=", ACCOUNT_SET_AMBIGUOUS],
                                       ["auto_reasons", "like", f"%{pending.BOOK_MANY}%"]],
                           fields=GROUP_FIELDS, order_by="invoice_date asc", limit_page_length=GROUP_SCAN)
-    settled = []
+    settled, colleagues = [], []
     for row in rows:
-        if len(settled) >= GROUP_MAX:
+        if len(settled) + len(colleagues) >= GROUP_MAX:
             break
         if row.name == chosen or not (row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or pending.book_many(row)):
             continue
@@ -316,9 +316,10 @@ def _continue_group(found, chosen) -> list:
             same = pending.current_book_choice(row, found["value"])
             if not same or same["key"] != found["key"]:
                 continue  # 别家、别的分店、别的年段或别的候选组合：不是这一组
-            with pending._as(row.owner):  # 账套是全所共用的选择：同事名下停在同一问上的单，以他的身份接着判
-                done = _continue_one(row, found["value"])
-            if done and scope.sees(row.owner):
+            if not scope.sees(row.owner):
+                colleagues.append(row.name)  # 账套是全所共用的选择：看不到的同事的单也接着判，交后台以他本人的身份做
+                continue
+            if _continue_one(row, found["value"]):
                 settled.append(row.name)
             frappe.db.commit()
         except Exception:  # noqa: BLE001 — 一张出意外只记日志、照旧停着，不挡刚选的那张与别的
@@ -326,7 +327,35 @@ def _continue_group(found, chosen) -> list:
             frappe.clear_messages()
             frappe.log_error(title="Cowork current account set: continuing a waiting document failed",
                              message=frappe.get_traceback()[-1500:])
+    if colleagues:
+        # 网页请求里不切身份（`frappe.set_user` 会改当前会话）：排后台任务
+        frappe.enqueue("pearnly_cowork.assistant.pending_api.continue_colleagues", queue="default", enqueue_after_commit=True,
+                       names=colleagues, account_set=found["value"])
+        frappe.db.commit()
     return settled
+
+
+def continue_colleagues(names, account_set):
+    """（后台任务）选「现用账套」的人看不到的同事的单（`_continue_group` 已核过是同一组），以各自所有者的身份接着判。排队期间已推走、
+    已不停在「多份账套」的，和所有者已停用、没有录入权限的跳过，照旧停着。"""
+    from pearnly_cowork.companies import pending
+    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
+
+    rows = frappe.get_all(HISTORY, filters={"name": ["in", list(names)[:GROUP_MAX]], "guide_rejected": 0,
+                                            "last_push_status": ["not in", list(pending.SETTLED)]},
+                          fields=GROUP_FIELDS, limit_page_length=GROUP_MAX)
+    for row in rows:
+        if not (row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or pending.book_many(row)) or not scope.allowed("intake", row.owner):
+            continue
+        try:
+            with pending._as(row.owner):
+                _continue_one(row, account_set)
+            frappe.db.commit()
+        except Exception:  # noqa: BLE001 — 一张出意外只记日志、照旧停着，不挡别的
+            frappe.db.rollback()
+            frappe.clear_messages()
+            frappe.log_error(title="Cowork current account set: continuing a colleague's document failed",
+                             message=frappe.get_traceback()[-1500:])
 
 
 def _continue_one(row, account_set) -> bool:
