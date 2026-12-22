@@ -172,8 +172,10 @@ class StockCard(Base):
 
     def test_first_card_suggests_the_conversation_month_and_decides_excel(self):
         found = run.start(SESSION, "stock_card")
+        self.assertEqual(list(self.questions(found)), ["report"])   # 先只问报表，仓库两题才来得及和别的题一起出
+        found = run.answer(found["run"], {"report": "all"})
         asked = self.questions(found)
-        self.assertEqual(list(asked), ["report", "date_from", "date_to", "product_from", "product_to"])
+        self.assertEqual(list(asked), ["date_from", "date_to", "product_from", "product_to"])
         self.assertEqual(asked["date_from"]["preselected"], "2026-02-01")
         self.assertEqual({item["key"]: item["value"] for item in found["card"]["decided"]}, {"format": "xlsx"})
         self.assertEqual(asked["date_to"]["preselected"], "2026-02-28")   # 2 月末
@@ -187,6 +189,7 @@ class StockCard(Base):
         for report, asked in (("summary_by_warehouse", True), ("summary", False), ("all", False)):   # 汇总 · 分仓也问仓（用户 12-22）
             found = run.answer(run.start(SESSION, "stock_card")["run"], {"report": report})
             self.assertEqual("warehouse_from" in self.questions(found), asked, report)
+            self.assertFalse(found["card"]["ready"], report)   # 仓库和日期、物料同一轮问，没有哪一轮把它跳过去
 
     def test_the_card_offers_the_four_reports_of_the_page(self):
         found = run.start(SESSION, "stock_card")
@@ -195,7 +198,8 @@ class StockCard(Base):
 
     def test_an_end_before_the_start_is_refused(self):
         name = run.start(SESSION, "stock_card")["run"]
-        found = run.answer(name, {"report": "all", "date_from": "2026-02-10", "date_to": "2026-02-01"})
+        run.answer(name, {"report": "all"})
+        found = run.answer(name, {"date_from": "2026-02-10", "date_to": "2026-02-01"})
         self.assertEqual(_codes(found), {"date_to": "trade.export.error.dateOrder"})
 
     def test_products_search_natively_and_are_checked_by_what_the_user_can_see(self):
@@ -205,7 +209,8 @@ class StockCard(Base):
 
     def test_confirming_builds_once_with_only_the_ranges_given_and_files_it(self):
         name = run.start(SESSION, "stock_card")["run"]
-        found = run.answer(name, {"report": "summary", "date_from": "2026-02-01", "date_to": "2026-02-28", "product_from": "P3"})
+        run.answer(name, {"report": "summary"})
+        found = run.answer(name, {"date_from": "2026-02-01", "date_to": "2026-02-28", "product_from": "P3"})
         self.assertTrue(found["card"]["ready"])
         done = run.confirm(name, found["version"])
         run.confirm(name, found["version"])
@@ -214,10 +219,21 @@ class StockCard(Base):
         self.assertEqual(done["result"]["files"], [{"file": "F1", "name": "stock-card.xlsx"}])
         self.assertIn("CO-1", STATE["acting"])
 
+    def test_the_picked_warehouses_reach_the_export(self):
+        for report in ("by_warehouse", "summary_by_warehouse"):
+            STATE["built"].clear()
+            name = run.start(SESSION, "stock_card")["run"]
+            run.answer(name, {"report": report})
+            found = run.answer(name, {"date_from": "2026-02-01", "date_to": "2026-02-28", "warehouse_from": "WH1", "warehouse_to": "WH2"})
+            run.confirm(name, found["version"])
+            self.assertEqual(STATE["built"], [{"report": report, "format": "xlsx", "date_from": "2026-02-01", "date_to": "2026-02-28",
+                                               "warehouse_from": "WH1", "warehouse_to": "WH2"}])
+
     def test_a_refused_export_goes_back_to_the_dates(self):
         STATE["refuse"] = "trade.export.error.productOrder"
         name = run.start(SESSION, "stock_card")["run"]
-        found = run.answer(name, {"report": "all", "date_from": "2026-02-01", "date_to": "2026-02-28"})
+        run.answer(name, {"report": "all"})
+        found = run.answer(name, {"date_from": "2026-02-01", "date_to": "2026-02-28"})
         back = run.confirm(name, found["version"])
         self.assertEqual(back["card"]["returned"]["date_from"]["text"], "trade.export.error.productOrder")
 
