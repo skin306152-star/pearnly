@@ -2293,6 +2293,14 @@ class OperatorSourceTests(unittest.TestCase):
                           ("cancelled", "", ""), ("not_done", "", "push.result_unknown"), ("unknown", "", "")])
         self.assertIn("ref", out[0])  # 单号、对方随状态回给页面（CC 重启后靠它写「单号 · 对方」）
         self.assertNotIn("blocked_by", out[1])  # 同账套里结果不明的 h5 不挡排着的 h2（用户 12-26）
+        # D-16：前面一张停在半路、Express 留着等人 / 人自己开着这本账套 / 占着的那张本人看不到
+        with mock.patch.object(frappe.db, "get_value", lambda *a, **k: "HS0000014", create=True):
+            for holder, waiting, blocker in (("h3", "held_before", "h3"), ("", "account_busy", None), ("gone", "account_busy", None)):
+                wait = types.SimpleNamespace(held_by=lambda names, holder=holder: {name: holder for name in names})
+                with mock.patch.dict(sys.modules, {"pearnly_cowork.push.express_wait": wait}), \
+                        mock.patch.object(sys.modules["pearnly_cowork.push"], "express_wait", wait, create=True):
+                    row = module.status("CO1", ["h2"])[0]
+                self.assertEqual((row["waiting"], (row.get("blocked_by") or {}).get("doc_id")), (waiting, blocker))
 
     def test_a_document_whose_last_push_is_unknown_is_resolved_through_the_review_pages_path(self):
         docs = {"h1": {"last_push_status": "manual", "last_push_reason": "ERP_CONFIRMED_PUSH_RESULT_UNKNOWN",

@@ -219,6 +219,9 @@ assert.deepEqual(documentRow(docA.result, !!docA.isError, stepProgress(state.pro
 const blocked = documentRow(docB.result, !!docB.isError, stepProgress(state.progress, docB));
 assert.equal(blocked.tone, "queued");
 assert.equal(blocked.detail, `INV-0 · X · ${co.ledger.code.result_unknown}`);
+// 前面一张停在半路等人处理：写明是哪张；账套正被人开着
+assert.equal(progressText({ done: 0, total: 0, label: "held", detail: "INV-0 · X" }), `INV-0 · X · ${op.unknownReason}`);
+assert.equal(progressText({ done: 0, total: 0, label: "account_busy", detail: "" }), op.reason.account_busy);
 // 等电脑（科目表还没读到 / 电脑不在线，线上 11-10）：步骤行写明在等 CC 桌面版，不是「未完成」
 assert.equal(progressText({ done: 0, total: 0, label: "waiting_for_cc", detail: "" }), op.reason.waiting_for_cc);
 assert.ok(op.reason.waiting_for_cc && op.reason.waiting_for_cc !== "waiting_for_cc");

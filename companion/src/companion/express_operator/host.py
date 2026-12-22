@@ -128,6 +128,7 @@ class Host:
         self.precheck = precheck or _before_open  # 动 Express 之前核这张要的码都在账套里（测试的假账套没有 DBF，注入自己的）
         self.started_at = clock()
         self._orphans_done = False
+        self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
         self.runners: Dict[str, object] = {}
         self.parts: Dict[str, Dict] = {}  # 批次号 → 这一批的 desk / evidence / presence（实时画面、证据用）
         self.last_used: Dict[str, float] = {}
@@ -174,9 +175,10 @@ class Host:
                 else:
                     runner.replan(draft)  # 单价与折扣换成账套小数位录得进、正好是行金额的（``draft.fit_lines``）
             doc = runner.run_one(draft.doc_id)
-        except Held:
+        except Held as held:
             # 这本账套的 Express 正留着等人答框（这一批前面那张保存途中停住）：这张不录、不碰 Express，按「等账套」放回
             self.last_used[batch_id] = self.clock()
+            self._holder = str(held)
             return self._busy(batch_id)
         except NeedHuman as error:
             # 整批停在哪一步、看到了什么（没截图时也查得到）；停在半路的这张记等人（原因同整批），再交来时先读账套判断存没存
@@ -214,9 +216,10 @@ class Host:
             runner.close_express()
 
     def _busy(self, batch_id: str) -> Dict:
-        """这本账套的 Express 留着等人答框：这张不录、不碰 Express，按「Express 开着这本账套」放回（``express_open``）。"""
-        return {"status": "waiting", "reason": "account_busy", "express_open": True,
-                "meta": {"batch": batch_id, "held": self._held_info()}}
+        """这本账套的 Express 留着等人答框：这张不录、不碰 Express，按「Express 开着这本账套」放回（``express_open``）。带上是哪张单
+        占着（``held.doc``），站点在排着的单上写明在等谁（D-16，12-22 真机：后面的单一直排队、没有说明）。"""
+        held = {**self._held_info(), **({"doc": self._holder[:140]} if self._holder else {})}
+        return {"status": "waiting", "reason": "account_busy", "express_open": True, "meta": {"batch": batch_id, "held": held}}
 
     @staticmethod
     def _held_info(account_set: str = "") -> Dict:
@@ -236,6 +239,7 @@ class Host:
                 continue
             if getattr(runner.state, "held", "") and runner.still_held():
                 log.info("operator held elsewhere · batch=%s waits for batch %s (in memory)", batch_id, other)
+                self._holder = str(runner.state.held)
                 return True
         return self._stored_held(account_dir, skip=batch_id)
 
@@ -263,6 +267,7 @@ class Host:
             if self._settle_stored(store, state, alive=alive):
                 log.info("operator held elsewhere · batch=%s still held after restart (express pid %s alive=%s)", batch_id,
                          pid, alive)
+                self._holder = str(state.held)
                 return True
         return False
 

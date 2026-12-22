@@ -613,7 +613,7 @@ def status(company, doc_ids) -> list:
     from pearnly_cowork.push import lifecycle
     from pearnly_cowork.push.application.service import RESULT_UNKNOWN
 
-    out, halves = [], {}
+    out, halves, queued = [], {}, {}
     for name in doc_ids:
         try:
             doc = storage.read(name)
@@ -642,6 +642,8 @@ def status(company, doc_ids) -> list:
         row = {"doc_id": name, "state": state, "docnum": docnum, "reason": reason,
                "ref": str(doc.get("invoice_no") or ""),
                "party": str(doc.get("buyer_name" if sales else "seller_name") or "")}
+        if state == "queued" and doc.get("last_push_record"):
+            queued[len(out)] = doc.get("last_push_record")
         out.append(row)
     if halves:
         names = list(set(halves.values()))
@@ -649,6 +651,15 @@ def status(company, doc_ids) -> list:
                                                                   fields=["name", "response_json"], limit_page_length=len(names))}
         for index, record in halves.items():
             out[index]["docnum"] = _partial_docnum(found.get(record))
+    if queued:
+        from pearnly_cowork.push import express_wait
+
+        waits = express_wait.held_by(queued.values())
+        names = {holder: _named(holder) for holder in set(waits.values()) if holder}
+        for index, record in queued.items():
+            if record in waits:
+                blocker = names.get(waits[record]) or {}
+                out[index].update(waiting="held_before" if blocker else "account_busy", **({"blocked_by": blocker} if blocker else {}))
     return out
 
 
@@ -700,6 +711,20 @@ def _partial_docnum(raw) -> str:
     except (TypeError, ValueError):
         return ""
     return operator_partial_docnum(response.get("meta") if isinstance(response, dict) else None)
+
+
+def _named(name) -> dict:
+    """挡着别的单的那一张：``{doc_id, ref, party}``；本人看不到的不说是哪张，回空。"""
+    from pearnly_cowork.history import storage
+
+    try:
+        doc = storage.read(name)
+    except (frappe.DoesNotExistError, frappe.PermissionError):
+        frappe.clear_messages()
+        return {}
+    sales = _directions([doc.name]).get(doc.name) == "sales"
+    return {"doc_id": doc.name, "ref": str(doc.get("invoice_no") or ""),
+            "party": str(doc.get("buyer_name" if sales else "seller_name") or "")}
 
 
 def pending_documents() -> list:

@@ -602,12 +602,14 @@ _CHOICE_TEXT = {"name": 200, "stkcod": 40, "balance": 30}
 _CHOICE_UNIT_TABLE_MAX = 400
 OPERATOR_DOC_TYPE_MAX = 10
 # 代录保存途中停住（原因 partial_saved / 认不出的框，CC 桌面版 1.12.22 起）：``partial`` = 账套里留下的半截单 {docnum, missing}
-# （missing ⊆ OPERATOR_PARTIAL_GAPS），``held`` = Express 原样留着等人答框的那台电脑与账套 {computer, account_set}。
+# （missing ⊆ OPERATOR_PARTIAL_GAPS），``held`` = Express 原样留着等人答框的那台电脑与账套
+# {computer, account_set}；排着的单被它挡住时另带 doc = 留着 Express 的那张单在站点上的编号。
 OPERATOR_PARTIAL_GAPS = ("total", "lines", "journal", "vat")
 OPERATOR_DOCNUM_MAX = 20
 OPERATOR_MAYBE_WRITTEN = "maybe_written"  # 回执 meta.operator 里：这张可能录到一半（:func:`operator_maybe_written`）
 OPERATOR_HELD_TEXT = 60
 OPERATOR_OPTIONS_MAX = 10
+OPERATOR_HELD_DOC = 140
 OPERATOR_OPTION_LEN = 120
 # 中途配方外的业务选择框（原因 dialog_choice，CC 桌面版 1.12.23 起，``engine.dialog_info``）：``dialog`` = {digest（16 位十六进制指纹）,
 # title, text, buttons, doc_type, stage: editing|saving}，对话里照原文出卡；答案按指纹记住、经载荷 operator.dialog_answers 下发。
@@ -628,7 +630,7 @@ def operator_maybe_written(success: Any, meta: Any) -> bool:
 
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
-    （半截单 {docnum, missing}）、``held``（{computer, account_set}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。"""
+    （半截单 {docnum, missing}）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）与 ``dialog``（配方外业务选择框），认不出的回空。"""
     if not isinstance(raw, dict):
         return {}
     out: Dict[str, Any] = {}
@@ -650,6 +652,8 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     if isinstance(held, dict):
         kept_held = {key: str(held[key]).strip()[:OPERATOR_HELD_TEXT] for key in ("computer", "account_set")
                      if isinstance(held.get(key), str) and held[key].strip()}
+        if isinstance(held.get("doc"), str) and held["doc"].strip():
+            kept_held["doc"] = held["doc"].strip()[:OPERATOR_HELD_DOC]
         if kept_held:
             out["held"] = kept_held
     masters = _clean_masters(raw.get("masters"))
@@ -703,6 +707,13 @@ def written_codes(meta: Any) -> Dict[str, Any]:
     lines = meta.get("line_codes") if isinstance(meta.get("line_codes"), list) and meta.get("line_codes") else [
         {"name": row.get("name", ""), "code": row["code"]} for row in masters if row["kind"] == "item"]
     return {"party_code": party, "line_codes": lines}
+
+
+def operator_held_by(meta: Any) -> str:
+    """存下的回执 meta 里，这张在等哪张单（代录停在半路、Express 留着等人的那张，站点上的单据编号）；没有回空串。"""
+    if not isinstance(meta, dict):
+        return ""
+    return str((clean_operator_meta(meta.get(OPERATOR_META)).get("held") or {}).get("doc") or "")
 
 
 def operator_partial_docnum(meta: Any) -> str:

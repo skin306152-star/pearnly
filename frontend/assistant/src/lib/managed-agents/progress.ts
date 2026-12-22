@@ -60,6 +60,8 @@ export function progressText(event: Pick<ProgressEvent, "done" | "total" | "labe
       return [total > 0 ? op.nth(Math.min(done + 1, total), total) : "", run.stopping].filter(Boolean).join(" · ");
     case "blocked":
       return [event.detail, co.ledger.code.result_unknown].filter(Boolean).join(" · ");
+    case "held": // 前面一张停在半路、Express 留着等人处理：写明是哪张
+      return [event.detail, op.unknownReason].filter(Boolean).join(" · ");
     default: {
       // 等电脑空闲时是已有结论的张数；在做（或暂停）时说正在第几张
       const count = total > 0 ? op.nth(Math.min(done + (event.label === "waiting_computer" ? 0 : 1), total), total) : "";

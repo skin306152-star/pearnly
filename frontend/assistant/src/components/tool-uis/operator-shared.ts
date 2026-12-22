@@ -167,7 +167,7 @@ export type UploadResult = {
 };
 
 /** operator_document 的 input / result（n 从 1 数；state saved / not_done / cancelled / skipped，not_done 时 is_error；reason 是代码，
- *  结果不明 = push.result_unknown 且 result_unknown）。排着是 pearnly.progress（queued；被结果不明的单挡着 blocked，detail = 「单号 · 对方」）。 */
+ *  结果不明 = push.result_unknown 且 result_unknown）。排着是 pearnly.progress（queued；被结果不明的单挡着 blocked、被停在半路等人的单挡着 held，detail = 「单号 · 对方」）。 */
 export type DocumentInput = { task: string; n?: number; doc_id: string; ref?: string; party?: string; group?: string };
 export type DocumentResult = {
   state?: "saved" | "not_done" | "cancelled" | "skipped";

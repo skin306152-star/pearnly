@@ -410,10 +410,16 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             blocked = str(_get(row, "blocked_by") or "")
             # 等电脑（科目表还没读到 / 电脑不在线，`tasks.WAITING_FOR_CC`）：步骤行写明在等什么，交上以后换回「排队」
             waiting = item["raw"] == tasks.WAITING_FOR_CC
-            label = "blocked" if blocked else tasks.WAITING_FOR_CC if waiting else "queued"
-            if not blocked and no_computer:
+            # 前面一张停在半路、Express 留着等人（写明是哪张）/ 这本账套正被人开着：不只写「排队」（12-22 D-16）
+            ledger = item["raw"] if item["raw"] in tasks.LEDGER_WAITS else ""
+            if ledger:
+                label = "held" if blocked and ledger == tasks.HELD_BEFORE else tasks.ACCOUNT_BUSY
+            else:
+                label = "blocked" if blocked else tasks.WAITING_FOR_CC if waiting else "queued"
+            if not blocked and not ledger and no_computer:
                 label = "waiting_computer"  # 页面「等待电脑 · 原因」（同整段状态行的写法）
-            out.progress(f"{use}_q{_ms(item['queued'])}" + ("_w" if waiting else "") + ("_n" if label == "waiting_computer" else ""),
+            out.progress(f"{use}_q{_ms(item['queued'])}" + ("_w" if waiting else "") + ("_n" if label == "waiting_computer" else "")
+                         + (f"_{ledger}" if ledger else ""),
                          use, 0, 0, label, item["queued"], detail=blocked or (no_computer if label == "waiting_computer" else ""),
                          bump=1)
             if item["done"] and item["done"] < item["queued"]:
@@ -840,6 +846,11 @@ def report_rows(task, translate) -> list[list[str]]:
             reason = translate("operator.report.mismatch" if code == "readback_mismatch" else "operator.report.match")
         elif state in OPEN:
             reason = str(_get(row, "blocked_by") or "")
+            wait = str(_get(row, "reason") or "")
+            if wait in tasks.LEDGER_WAITS:
+                held = wait == tasks.HELD_BEFORE and reason
+                reason = " · ".join(part for part in (reason if held else "", translate(
+                    "operator.report.reason.unknown" if held else "operator.report.reason.account_busy")) if part)
         else:
             parts = [_reason_text(code or ("voided" if state == "cancelled" else ""), translate)]
             if _get(row, "voided_docnum"):
