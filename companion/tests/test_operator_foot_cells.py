@@ -105,3 +105,24 @@ def test_a_form_without_the_cell_stops_without_taking_a_number():
         rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
         assert rec["outcome"] == "need_human" and not rec["voided"] and not sim.book["APTRN"], rec["detail"]
         assert "header.footer" in rec["detail"] and not sim.editing
+
+
+def test_a_book_with_vat_by_item_has_its_rate_cell_left_of_the_percent_sign():
+    """12-22 真机 NLTTEST：税率格左边没有字、「%=」在右边；填法与别的账套一样，进明细前填。"""
+    def run(**inject):
+        draft = samples()[0]
+        draft.tax_rate = "7"
+        sim = CarryingExpress(RECIPE.data, inject={"per_item_vat": True, **inject})
+        sim.party_rates = {draft.party_code: "0.00"}
+        return Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft), sim
+
+    rec, sim = run()
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], (rec["detail"], rec["readback"])
+    assert sim.book["APTRN"][0]["VATRAT"] == 7.0 and sim.book["APTRN"][0]["VATAMT"] > 0
+    # 认不出税率格（右边也没有「%=」）：进明细前就停，不占号
+    sim_row, FakeExpress.per_item_row = FakeExpress.per_item_row, lambda self: []
+    try:
+        rec, sim = run()
+    finally:
+        FakeExpress.per_item_row = sim_row
+    assert rec["outcome"] != "saved" and not sim.book["APTRN"]
