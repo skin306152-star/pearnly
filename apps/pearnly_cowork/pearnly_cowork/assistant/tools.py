@@ -2270,8 +2270,11 @@ def intake_options(tool_input) -> str:
     pin = _conversation_pin()
     if pin:
         # 本对话账套（A 线 11-12）：它就是写入目标，推荐它、明说，不按上次用的另推
-        last = {"target": _adapter_of(pin["connection"]), "connection": pin["connection"], "account_set_key": pin["key"],
-                "account_label": pin.get("label") or pin["key"], "conversation_account_set": True}
+        from pearnly_cowork.assistant import write_scope
+
+        connection, key = write_scope.place(pin)  # 几台电脑各报一处时，取这位用户自己能写的那处（同识别、写入）
+        last = {"target": _adapter_of(connection), "connection": connection, "account_set_key": key,
+                "account_label": pin.get("label") or key, "conversation_account_set": True}
         extra["note"] = INTAKE_LEDGER_NOTE
     else:
         last = _account_named(last, last.get("connection"), cache=names)

@@ -153,9 +153,12 @@ def subtitle(row) -> str:
     return row.get("tax_id") or ""
 
 
-def books(company, limit=identity.BOOKS_MAX) -> list:
+def books(company, limit=identity.BOOKS_MAX, each_place=False) -> list:
     """这家公司有哪些账套（本人能用的连接上），每次现算、不存：新年度在前，最多 `limit` 份（页面与 CC 说明截到
     `identity.BOOKS_MAX`；删 / 改记住的选择要全集，给 None，否则多分店多年度删不干净、改不全）。
+    同一本经几条连接报上来的合成一条（给人看、给人选、对话写账用，``places`` 是各处）；``each_place`` 时每条连接各一行：
+    按连接取东西的（定时任务与自动推在哪条连接上找账套、月结台账、记住的选择、按公司筛单）用它，合成的那条只带一条连接，
+    拿去按连接筛会把另一条连接上的漏掉。
     按名称建的主档，同一连接同名称的行后来报了有效税号 → 顺手补上税号（那个 `tax:` 键没被别的主档占用时；占了就不动，
     只记日志）。读接口用 `listed_books`（同一份结果，不补存）。"""
     company = dict(company)
@@ -164,17 +167,17 @@ def books(company, limit=identity.BOOKS_MAX) -> list:
         _taken(company, fill)
     elif fill and _autofill(company, fill):
         company.update(fill)
-    return _found(company, limit)
+    return _found(company, limit, each_place)
 
 
-def listed_books(company, limit=identity.BOOKS_MAX) -> list:
+def listed_books(company, limit=identity.BOOKS_MAX, each_place=False) -> list:
     """`books` 的只读版：要补的税号只在这次结果里用上、不存（读接口多是 GET，Frappe 不提交 GET 请求，存了也会被回滚；
     `scripts/check-get-writes.py` 拦再犯）。下次打开主档页（`books`）照常补上。"""
     company = dict(company)
     fill, taken = _tax_fill(company)
     if fill and not taken:
         company.update(fill)
-    return _found(company, limit)
+    return _found(company, limit, each_place)
 
 
 def _tax_fill(company) -> tuple[dict | None, bool]:
@@ -196,10 +199,10 @@ def _tax_fill(company) -> tuple[dict | None, bool]:
     return None, False
 
 
-def _found(company, limit) -> list:
+def _found(company, limit, each_place=False) -> list:
     found = [identity.book(adapter, connection, row) for connection, adapter, row in _rows()
              if adapter == company.get("adapter") and identity.belongs(company, adapter, connection, row)]
-    found = identity.newest_first(_merged(found))
+    found = identity.newest_first(found if each_place else _merged(found))
     return found if limit is None else found[:limit]
 
 
@@ -245,9 +248,9 @@ def operator_refusal(row, sets=None) -> str:
     return operator_contracts.refusal(kind)
 
 
-def work_sets(company) -> list:
-    """CC 在这家公司的对话里看的账套（`books` 全集：各年度、各分店；12-16 起对话不再指定分店）。"""
-    return books(_company_row(company), None)
+def work_sets(company, each_place=False) -> list:
+    """CC 在这家公司的对话里看的账套（`books` 全集：各年度、各分店；12-16 起对话不再指定分店）。``each_place`` 同 `books`。"""
+    return books(_company_row(company), None, each_place)
 
 
 _TAKEN_LOGGED: set = set()
@@ -660,6 +663,7 @@ def detail(company, period=None) -> dict:
     # 「全部账套」里覆盖这个月的高亮（A 线 11-12）：服务端标，页面不按日期现算；复制一份再标，不改缓存的账套行
     marked = {id(item) for item in covering}
     sets = [{**item, "covers": id(item) in marked} for item in sets]
+    placed = listed_books(row, each_place=True)  # 记住的选择、定时任务按连接找：每条连接各一行
     found = {
         "company": {**_view_row(row), "created_by": row.created_by or "", "created_at": str(row.creation or "")},
         "account_sets": sets,
@@ -668,8 +672,8 @@ def detail(company, period=None) -> dict:
                         "connection": covering[0]["connection"]} if covering else None),
         "folders": folders_view(row.name, period),
         "notes": notes.listing(row.name),
-        "choices": choices.listing(row, sets) if scope.allowed("intake") else None,
-        "tasks": tasks_of(sets, row.name),
+        "choices": choices.listing(row, placed) if scope.allowed("intake") else None,
+        "tasks": tasks_of(placed, row.name),
         "drafts": drafts_of(row),
     }
     # 库里的时间是站点时区的裸时间：给页面前换成带时区的 UTC（页面按这台设备的时区显示，不自己猜时区）

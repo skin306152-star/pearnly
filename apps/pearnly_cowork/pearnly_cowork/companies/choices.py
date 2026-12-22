@@ -347,7 +347,7 @@ def _full_sets(company, sets) -> list:
     from pearnly_cowork.companies import identity, service
 
     sets = list(sets)
-    return sets if len(sets) < identity.BOOKS_MAX else service.books(company, None)
+    return sets if len(sets) < identity.BOOKS_MAX else service.books(company, None, each_place=True)
 
 
 def _branch_label(branch) -> str:

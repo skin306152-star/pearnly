@@ -9,7 +9,7 @@
 - `LEDGER` / `ledgers`：本对话账套（共用层 `pearnly_core.assistant.ledger`，A 线 11-12）：这家的账套（各分店），
   覆盖本月的按 `identity.covering`，多本时按记住的现用账套 / 可写优先（`current_book.pick`，同定时任务与自动推），恰好一本即默认；
   一本都不覆盖用最新一本可写的（同原右栏兜底）。编号 = 账套与电脑无关的编号（`identity.book_id`，同 ERP 的 ``book_key``，
-  A 线 11-12）；11-12 以前存下的 ``"<连接>|<账套键>"``（:func:`ledger_id` / :func:`ledger_parts`）读时经 :func:`canonical_ledger` 映射。
+  A 线 11-12）；以前存下的写法（:func:`is_book`）读时经 :func:`canonical_ledger` 映射。
 - `API` / `SECTIONS`：给页面的声明（共用层 `projects.listing` 原样转交）：公司接口的方法前缀，与 Cowork 有的全部分区
   （页面只出声明了的；`sections()` 按本人收窄：改名、删除只给管理员；ERP 声明自己的一份，见 `pearnly_erp_portal.masters.cc_projects`）。
 """
@@ -117,24 +117,31 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
 
 
 def book_of(ref, value, work_scope="") -> dict | None:
-    """本对话账套编号（新编号，或 11-12 以前存下的「连接|键」）→ 这家的那本账套（`service` 的样子，带 ``places``）；
+    """本对话账套编号（此刻的，或以前存下的写法，:func:`is_book`）→ 这家的那本账套（`service` 的样子，带 ``places``）；
     不是这家的、认不出回 None。只读。"""
     from pearnly_cowork.companies import service
 
     text = str(value or "")
     if not text or not service.exists(ref):
         return None
-    sets = service.listed_books(service.get(ref), None)
-    connection, key = ledger_parts(text)
-    for item in sets:
-        if item["identity"] == text or (key and any(
-                place[0] == connection and _same_key(place[1], key) for place in item.get("places") or ())):
-            return item
-    return None
+    return next((item for item in service.listed_books(service.get(ref), None) if is_book(item, text)), None)
+
+
+def is_book(item, value) -> bool:
+    """``value`` 是不是这本账套的编号：此刻的编号，或以前给它的写法——11-12 以前的「连接|键」、没认出文件号时按（连接，账套键）
+    算的编号（11-12 至 12-23 存下的都是它；电脑后来才报文件号的也是）。在它的每一处上比。"""
+    value = str(value or "")
+    if not value:
+        return False
+    if item.get("identity") == value:
+        return True
+    connection, key = ledger_parts(value)
+    return any((place[0] == connection and _same_key(place[1], key)) if key else identity.book_id(*place) == value
+               for place in item.get("places") or [(item.get("connection"), item.get("key"))])
 
 
 def canonical_ledger(ref, value) -> str:
-    """共用层读本对话账套 / 写入计划时的映射（``canonical_ledger`` 钩子）：旧编号「连接|键」换成这本现在的编号，
+    """共用层读本对话账套 / 写入计划时的映射（``canonical_ledger`` 钩子）：旧编号（:func:`is_book`）换成这本现在的编号，
     认不出照原样（按失效处理，同账套从目录消失）。"""
     found = book_of(ref, value)
     return found["identity"] if found else str(value or "")

@@ -7,6 +7,7 @@ import ast
 import base64
 import contextlib
 import csv
+import functools
 import importlib
 import json
 import pathlib
@@ -293,6 +294,16 @@ class Scope(types.ModuleType):
 scope = Scope()
 
 
+@functools.lru_cache
+def fact_keys():
+    """真目录视图放行哪些属性（`connections.service.FACT_KEYS`）：替身照它筛，假数据里多带的字不会让测试比线上看到的多
+    （11-12 合并同一本账时视图漏放行文件号，单测的假数据自带文件号，漏了一个多月才发现）。"""
+    names = {"pool.BOOK_UID": "book_uid"}
+    tree = ast.parse((APP / "connections/service.py").read_text(encoding="utf-8"))
+    found = next(node.value for node in tree.body if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "FACT_KEYS")
+    return tuple(item.value if isinstance(item, ast.Constant) else names[ast.unparse(item)] for item in found.elts)
+
+
 class Connections(types.ModuleType):
     """连接目录替身：`catalogs[连接] = [目录行]`；`users[连接]` 是能用它的人；`written[(连接, 规范键)]` 是池登记上那份账套最近一次
     经 CC 桌面版写成的时刻（`account_sets_written`）；`entered[(连接, 规范键)]` 是 CC 桌面版报的录入标记（`account_sets_entered`，
@@ -325,7 +336,8 @@ class Connections(types.ModuleType):
         if frappe.session.user not in self.users.get(name, {frappe.session.user}):
             raise frappe.PermissionError("connection")
         return {"connection": name, "adapter": self.adapters[name], "status": "ok",
-                "account_sets": [dict(row) for row in self.catalogs[name]]}
+                "account_sets": [{**row, "attributes": {key: value for key, value in row["attributes"].items() if key in fact_keys()}}
+                                 for row in self.catalogs[name]]}
 
 
 connections = Connections()
@@ -1222,7 +1234,7 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(choices.forget(company, sets, key), {"removed": 2})
         self.assertEqual(express_choices.rows, [])
         api = (APP / "companies/api.py").read_text(encoding="utf-8")
-        self.assertEqual(api.count("service.books(row, limit=None)"), 3)  # choice_forget、choice_set、choice_promote
+        self.assertEqual(api.count("service.books(row, limit=None, each_place=True)"), 3)  # choice_forget、choice_set、choice_promote
 
     def test_a_tampered_key_or_a_connection_the_user_cannot_push_to_is_refused(self):
         rows = {row["kind"]: row for row in choices.listing(self.company, self.sets)}
@@ -1370,7 +1382,8 @@ class PolicyChoiceTests(unittest.TestCase):
         # 主档页给的账套截到 20 份：名称与还起作用的组合照样按全集算
         real = service.books
         with mock.patch.object(identity, "BOOKS_MAX", 2), \
-                mock.patch.object(service, "books", lambda company, limit=2: real(company, limit)):
+                mock.patch.object(service, "books", lambda company, limit=2, **kw: real(company, limit, **kw)), \
+                mock.patch.object(service, "listed_books", lambda company, limit=2, _real=service.listed_books, **kw: _real(company, limit, **kw)):
             fresh_request()
             page = service.detail(self.company.name, "2026-10")
         names = sorted(row["value_label"] for row in page["choices"] if row["kind"] == "current_book")
@@ -3220,6 +3233,101 @@ class BookIdentityTests(unittest.TestCase):
         fresh_request()
         book = provider.book_of(company, old)
         self.assertEqual((book["identity"], len(book["places"])), (new, 2))
+
+    def test_an_id_made_from_either_place_before_the_file_id_was_read_finds_the_same_book(self):
+        # 11-12 至 12-23 存下的编号是按（连接，账套键）算的：两条连接上的都认回这一本；别的连接、别的账套键的认不回
+        company = self._company()
+        fresh_request()
+        new = provider.ledgers(company, "2026-10", "", "a@example.com")["default"]
+        for connection, path in (("C1", self.UNC), ("C2", self.MAPPED)):
+            old = identity.book_id(connection, path)
+            self.assertNotEqual(old, new)
+            self.assertEqual(provider.canonical_ledger(company, old), new)
+        for other in (identity.book_id("C9", self.UNC), identity.book_id("C1", self.MAPPED), "", "|"):
+            self.assertEqual(provider.canonical_ledger(company, other), other)
+
+    def test_what_is_looked_up_per_connection_still_sees_the_book_on_each_of_them(self):
+        # 合成一本只给人看、给人选；定时任务、自动推按自己那条连接找账套，两条连接上的都要找得到（只剩合成的那条时，
+        # 另一条连接上的任务会停在「没有账套」）
+        company = self._company()
+        tasks = importlib.import_module("pearnly_cowork.companies.tasks")
+        automation = importlib.import_module("pearnly_cowork.companies.automation")
+        for connection, row in zip(("C1", "C2"), self._rows()):
+            key = identity.book("express", connection, row)["key"]
+            for read in (tasks.books_of, tasks.listed_books_of):
+                self.assertEqual([item["key"] for item in read(company, connection, "2026-10-05")], [key])
+            self.assertEqual(automation.day_books(connection, row, "2026-10-05"), [key])
+        frappe.db.tables["Cowork Folder Intake Rule"] = {
+            name: Row(name=name, title=name, enabled=1, connection=connection, account_set_key=path, folder="", creation=name)
+            for name, connection, path in (("R1", "C1", self.UNC), ("R2", "C2", self.MAPPED))}
+        express_choices.rows = [{"connection": connection, "account_set": identity.book("express", connection, row)["key"], "kind": "department",
+                                 "subject": f"purchase|{connection}", "label": connection, "value": "D1", "chosen_by": "a@example.com",
+                                 "chosen_at": datetime(2026, 10, 15, 12, 0)} for connection, row in zip(("C1", "C2"), self._rows())]
+        fresh_request()
+        page = service.detail(company, "2026-10")
+        self.assertEqual((len(page["account_sets"]), page["account_sets"][0]["covers"]), (1, True))
+        self.assertEqual(sorted(item["name"] for item in page["tasks"]), ["R1", "R2"])
+        self.assertEqual(len([item for item in page["choices"] if item["source"] == "express"]), 2)
+        tools = importlib.import_module("pearnly_cowork.assistant.company_tools")
+        with mock.patch.object(tools, "_filed", lambda: (company, "2026-10", "")):
+            found = tools.default_scope({})
+        self.assertEqual(sorted((item["connection"]) for item in found["sets"]), ["C1", "C2"])
+        self.assertEqual(found["scope"]["account_sets"], 1)
+
+    def test_a_company_on_one_connection_reads_the_same_either_way(self):
+        reset(C1=[self._rows()[0]])
+        company = service.get(make(key=self.UNC)["id"])
+        fresh_request()
+        merged, placed = service.books(company), service.books(company, each_place=True)
+        self.assertEqual(merged, placed)
+        self.assertEqual(merged[0]["places"], [("C1", merged[0]["key"])])
+
+    def test_the_upgrade_moves_stored_ids_to_the_ones_the_page_lists(self):
+        # 补丁 v0_0_34：对话、写入计划、引导记录（与开着的引导的答案）换成选择器此刻列的编号；认不出的、没文件号的原样；重跑不动
+        company = self._company()
+        fresh_request()
+        new = provider.ledgers(company, "2026-10", "", "a@example.com")["default"]
+        one, two = (identity.book_id("C1", self.UNC), identity.book_id("C2", self.MAPPED))
+        pair = provider.ledger_id("C2", identity.book("express", "C2", self._rows()[1])["key"])
+        plain = express_row("S:\\OLD", "OLD")  # 旧版 CC 报的，没有文件号
+        unread = identity.book_id("C2", "S:\\OLD")
+        heads = json.dumps({"endpoint": {"snapshot_id": "S1"}})
+        frappe.db.tables.update({
+            "Cowork ERP Connection": {
+                "C1": Row(name="C1", adapter="express", projection_heads=heads),
+                "C2": Row(name="C2", adapter="express", projection_heads=heads.replace("S1", "S2")),
+                "C9": Row(name="C9", adapter="express", projection_heads=None),
+                "M1": Row(name="M1", adapter="mrerp", projection_heads=heads)},
+            "Cowork ERP Snapshot": {
+                "S1": Row(name="S1", body=json.dumps({"account_sets": [self._rows()[0]]})),
+                "S2": Row(name="S2", body=json.dumps({"account_sets": [self._rows()[1], plain]}))},
+            "Pearnly Assistant Session": {name: Row(name=name, project_ledger=value) for name, value in (
+                ("s1", one), ("s2", two), ("s3", pair), ("s4", unread), ("s5", ""), ("s6", "C9|x:\\gone"), ("s7", new))},
+            "Pearnly Assistant Write Plan": {"p1": Row(name="p1", ledger=two)},
+            "Pearnly Assistant Guide Run": {
+                "g1": Row(name="g1", ledger=one, status="asking", answers=json.dumps({"book": one, "title": "งาน", "days": [1, two]}, ensure_ascii=False),
+                          reopened=json.dumps({"book": two})),
+                "g2": Row(name="g2", ledger=two, status="done", answers=json.dumps({"book": two}), reopened=None),
+                "g3": Row(name="g3", ledger="", status="asking", answers="", reopened="{broken")}})
+        connection = types.SimpleNamespace(**vars(sys.modules["pearnly_cowork.connections"]),
+                                           model=types.SimpleNamespace(parse=lambda value, default=None: json.loads(value)),
+                                           state=types.SimpleNamespace(CONNECTION="Cowork ERP Connection", SNAPSHOT="Cowork ERP Snapshot",
+                                                                       scope=lambda account: ("endpoint", "", "endpoint")))
+        with mock.patch.dict(sys.modules, {"pearnly_cowork.connections": connection}):
+            patch = importlib.import_module("pearnly_cowork.patches.v0_0_34_one_book_ids")
+            patch.execute()
+            stored = json.dumps(frappe.db.tables, default=str, ensure_ascii=False)
+            patch.execute()
+            self.assertEqual(json.dumps(frappe.db.tables, default=str, ensure_ascii=False), stored)
+        sessions = {name: row["project_ledger"] for name, row in frappe.db.tables["Pearnly Assistant Session"].items()}
+        self.assertEqual(sessions, {"s1": new, "s2": new, "s3": new, "s4": unread, "s5": "", "s6": "C9|x:\\gone", "s7": new})
+        self.assertEqual(frappe.db.tables["Pearnly Assistant Write Plan"]["p1"]["ledger"], new)
+        runs = frappe.db.tables["Pearnly Assistant Guide Run"]
+        self.assertEqual([runs[name]["ledger"] for name in ("g1", "g2", "g3")], [new, new, ""])
+        self.assertEqual(json.loads(runs["g1"]["answers"]), {"book": new, "title": "งาน", "days": [1, new]})
+        self.assertEqual(json.loads(runs["g1"]["reopened"]), {"book": new})
+        self.assertEqual(json.loads(runs["g2"]["answers"]), {"book": two})  # 已结束的不改
+        self.assertEqual(runs["g3"]["reopened"], "{broken")
 
 
 class ProviderAndToolTests(unittest.TestCase):

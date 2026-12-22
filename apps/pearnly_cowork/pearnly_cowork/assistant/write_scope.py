@@ -117,15 +117,11 @@ def _identity(item) -> str:
 
 
 def _book_of(company, ledger_id):
-    """本对话公司（代录给了 ``company``）里编号是 ``ledger_id`` 的那本：新编号，或 11-12 以前存下的「连接|键」（读时映射）。"""
+    """本对话公司（代录给了 ``company``）里编号是 ``ledger_id`` 的那本（以前存下的写法也认，`companies.provider.is_book`）。"""
     from pearnly_cowork.companies import provider
 
     found = allowed(company)
-    connection, key = provider.ledger_parts(ledger_id)
-    for item in (found or {}).get("sets") or ():
-        if _identity(item) == ledger_id or (key and (connection, key_of(key)) in _keyed(item)):
-            return item
-    return None
+    return next((item for item in (found or {}).get("sets") or () if provider.is_book(item, ledger_id)), None)
 
 
 def _keyed(item) -> set:

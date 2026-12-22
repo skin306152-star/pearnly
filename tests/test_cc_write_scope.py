@@ -39,10 +39,15 @@ write_scope = _load_scope()
 
 
 def _provider():
-    """Cowork 的 provider（只用它的编号拆法 `ledger_parts`，纯函数）：按文件载入，依赖的几个模块给替身。"""
+    """Cowork 的 provider（只用它认编号的几个纯函数）：按文件载入，依赖的几个模块给替身。"""
+    identity = importlib.util.module_from_spec(found := importlib.util.spec_from_file_location("cowork_identity_for_scope", COWORK / "companies/identity.py"))
+    groups = types.SimpleNamespace(distinct_labels=None, year_rank=None)  # 只有显示名用它，这里不测
+    with mock.patch.dict(sys.modules, {"pearnly_cowork.targets": types.SimpleNamespace(catalog_groups=groups),
+                                       "pearnly_cowork.targets.catalog_groups": groups}):
+        found.loader.exec_module(identity)  # 编号的算法用真的（`is_book` 认以前的写法）
     stubs = {"pearnly_cowork.access": types.ModuleType("pearnly_cowork.access"),
              "pearnly_cowork.access.scope": types.ModuleType("pearnly_cowork.access.scope"),
-             "pearnly_cowork.companies.identity": types.ModuleType("pearnly_cowork.companies.identity"),
+             "pearnly_cowork.companies.identity": identity,
              "pearnly_cowork.companies.access": types.SimpleNamespace(COMPANY="Cowork Company"),
              "pearnly_cowork.companies": types.ModuleType("pearnly_cowork.companies")}
     stubs["pearnly_cowork.access"].scope = stubs["pearnly_cowork.access.scope"]
@@ -79,7 +84,7 @@ class _Conversation(unittest.TestCase):
         ledger.of_session = lambda session=None: self.ledger
         ledger.of_task = lambda task: self.task_ledgers.get(task)
         real = _provider()
-        provider = types.SimpleNamespace(ledger_parts=real.ledger_parts, ledger_id=real.ledger_id)
+        provider = types.SimpleNamespace(ledger_parts=real.ledger_parts, ledger_id=real.ledger_id, is_book=real.is_book)
         companies = types.SimpleNamespace(identity=identity, service=service, provider=provider)
         patches += [mock.patch.dict(sys.modules, {"pearnly_cowork.companies": companies,
                                                   "pearnly_cowork.companies.identity": identity,

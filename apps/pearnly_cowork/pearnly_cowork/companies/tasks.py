@@ -86,7 +86,7 @@ def books_of(company, connection, day=None, branch="", *, remembered=True) -> li
         return None
     service.forget_cache()
     row = service.get(company)
-    return _narrowed(company, row, service.books(row, None), connection, day, branch, remembered)
+    return _narrowed(company, row, service.books(row, None, each_place=True), connection, day, branch, remembered)
 
 
 def listed_books_of(company, connection, day=None, branch="", *, remembered=True) -> list | None:
@@ -95,7 +95,7 @@ def listed_books_of(company, connection, day=None, branch="", *, remembered=True
         return None
     service.forget_cache()
     row = service.get(company)
-    return _narrowed(company, row, service.listed_books(row, None), connection, day, branch, remembered)
+    return _narrowed(company, row, service.listed_books(row, None, each_place=True), connection, day, branch, remembered)
 
 
 def _narrowed(company, row, sets, connection, day, branch, remembered) -> list | None:

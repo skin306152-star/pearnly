@@ -310,9 +310,10 @@ def targets(name):
 
 
 # 公司主档（ADR-020，`companies`）认公司、列账套要的目录属性。`targets()` 的形状网页和 LINE 共用，不放宽；
-# 这里另给一份只读视图，只给 `companies` 调用。
+# 这里另给一份只读视图，只给 `companies` 调用。文件号（`pool.BOOK_UID`）：两台电脑各配一条连接报的同一本账，公司按它认成一本
+# （`companies.identity.book_id`；11-12 做合并时这里漏了放行，一直各算一本，12-22 发现）。
 FACT_KEYS = ("company", "company_name", "tax_id", "branch", "period_start", "period_end", "next_end", "row", "root",
-             "root_label", "writable")
+             "root_label", "writable", pool.BOOK_UID)
 
 
 def account_set_facts(name):

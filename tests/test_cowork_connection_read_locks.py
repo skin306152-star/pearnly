@@ -211,7 +211,8 @@ class ConnectionReadLocks(unittest.TestCase):
                                              {"source_id": ACCOUNT, "label": "Demo 01", "active": True,
                                               "attributes": {"path": ACCOUNT, "root": r"C:\ACCOUNT\70EXP",
                                                              "writable": True, "company": "Demo Co",
-                                                             "tax_id": "0105599210021"}}]}))}
+                                                             "tax_id": "0105599210021",
+                                                             "book_uid": "v1:0001"}}]}))}
         DB.docs[REFRESH] = {"REF": Doc(doctype=REFRESH, name="REF", connection="CONN", connection_revision=1,
                                        status="succeeded", account_set_key="", adapter="express",
                                        result_revision=1, binding_generation=0)}
@@ -229,6 +230,7 @@ class ConnectionReadLocks(unittest.TestCase):
         self.assertEqual(sorted(row["name"] for row in rows), ["CONN", "MRERP"])
         facts = service.account_set_facts("CONN")
         self.assertEqual(facts["account_sets"][0]["attributes"]["tax_id"], "0105599210021")
+        self.assertEqual(facts["account_sets"][0]["attributes"]["book_uid"], "v1:0001")  # 公司按它认同一本账（12-23）
         self.assertEqual(len(DB.queries), 2)  # 列表与每种 ERP 的主连接（ADR-021）两句，确实跑过、都不加锁
         self.assertNoLocks()
 
