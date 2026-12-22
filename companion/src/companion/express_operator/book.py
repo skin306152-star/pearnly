@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import struct
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Protocol
 
@@ -176,6 +176,11 @@ def _num(value) -> Decimal:
     return money(value or 0)
 
 
+def _near(value) -> Decimal:
+    """库存数量、换算系数：双精度栏带尾巴，Express 存到 3 位小数（35.851 × 35.851 存成 1285.294）。"""
+    return Decimal(str(value or 0)).quantize(Decimal("0.001"), ROUND_HALF_UP)
+
+
 def _qty(value) -> str:
     text = f"{Decimal(str(value or 0)):f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
@@ -296,9 +301,9 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
         check(f"line{index}.qty", _qty(line.qty), _qty(got.get("TRNQTY")))
         if line.unit_code:
             check(f"line{index}.unit", line.unit_code, _text(got.get("TQUCOD")))
-            check(f"line{index}.factor", _qty(line.factor), _qty(got.get("TFACTOR")))
+            check(f"line{index}.factor", _near(line.factor), _near(got.get("TFACTOR")))
             # 动结存的是库存单位数量（12-22 真机 RR2400197：3 件按 ×7 入了 21 件，金额还是对的）
-            check(f"line{index}.base_qty", _qty(Decimal(line.qty) * Decimal(line.factor)), _qty(got.get("XTRNQTY")))
+            check(f"line{index}.base_qty", _near(Decimal(line.qty) * Decimal(line.factor)), _near(got.get("XTRNQTY")))
         check(f"line{index}.price", money(line.unit_price), _num(got.get("UNITPR")))
         check(f"line{index}.disc", money(line.disc or 0), _num(got.get("DISCAMT")))
         check(f"line{index}.amount", line.amount, _num(got.get("TRNVAL")))

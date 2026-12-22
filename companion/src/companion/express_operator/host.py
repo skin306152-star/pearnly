@@ -166,7 +166,7 @@ class Host:
             return self._busy(batch_id)
         try:
             state = runner.add(draft, task_id)
-            if target == K.TARGET_EXPRESS and state.status == K.PENDING and not runner.stop_requested():
+            if target == K.TARGET_EXPRESS and not runner.stop_requested() and runner.starts_over(state.doc_id):
                 issue = self.precheck(draft, payload, settings.account_dir)
                 if issue:
                     log.info("operator precheck stopped · batch=%s · doc=%s · %s", batch_id, draft.doc_id, issue["reason"])
