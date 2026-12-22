@@ -491,6 +491,9 @@ class RecognizeAttachmentTests(unittest.TestCase):
         doc = out["documents"][0]
         self.assertEqual((out["state"], doc["invoice_no"], doc["seller_tax"], doc["vat"]), ("saved", "R308", "0107542000011", 5.89))
         self.assertEqual(doc["items"], [{"description": "Americano"}])
+        self.assertNotIn("items_total", doc)
+        # 限制整改 M7：明细只列前几行时说一共几行
+        self.assertEqual(tools._items_total({"items": [{}] * 31}), {"items_total": 31})
         self.assertFalse(out["needs_review"])
         self.assertNotIn("billing", out)  # 刚存完那一刻的「待扣」会被模型说成扣了两次
         self.assertNotIn("currency", doc)  # 空项不给
