@@ -229,6 +229,7 @@ class Precheck(Base):
         plain = {key: value for key, value in cash.items() if key != "printed_payment"}
         memory = {operator.payment_subject("sales", plain): operator.UNPAID}
         doc = self.doc(lines=[{"decided": True}])
+        doc.direction = "sales"
         with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject: memory.get(subject, "")):
             item = operator.intake_items("CO-1", doc, cash)[0]
             self.assertEqual((item["value"], item["source"]), ("cash", "face"))
