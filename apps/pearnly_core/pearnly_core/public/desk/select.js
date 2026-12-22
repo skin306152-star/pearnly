@@ -27,23 +27,33 @@
 			if (!this.df.search_rows) return;
 			this.$input.attr("autocomplete", "off");
 			// A field with a value: native asks only when the input is empty, so opening it again shows nothing
-			this.$input.on("focus", () => { if (this.$input.val()) this.execute_query_if_exists(this.$input.val()); });
+			this.$input.on("focus", () => {
+				const term = this.$input.val();
+				// The chosen option's own label is not a search: show the list from the top
+				if (term) this.ask_rows(this.value && term === this.format_for_input(this.value) ? "" : term);
+			});
 		}
 		get_awesomplete_settings() {
 			const settings = super.get_awesomplete_settings();
 			if (this.df.search_rows) {
-				settings.filter = () => true;
+				// Until the page for this very input is here, narrow the rows already shown: Enter must never take the first
+				// row of an earlier search
+				settings.filter = (item, input) => input === this.shown_for
+					|| String(item.label).toLowerCase().includes(String(input).trim().toLowerCase());
 				settings.item = text_item;
 			}
 			return settings;
 		}
 		execute_query_if_exists(term) {
-			if (!this.df.search_rows) return super.execute_query_if_exists(term);
+			return this.df.search_rows ? this.ask_rows(term) : super.execute_query_if_exists(term);
+		}
+		ask_rows(txt) {
 			const asked = this.search_asked = (this.search_asked || 0) + 1;
-			// The chosen option's own label is not a search: show the list from the top
-			const txt = this.seen_rows?.some(row => row.label === term) ? "" : term;
+			const typed = this.$input.val();
 			this.df.search_rows(txt).then(rows => {
-				if (asked === this.search_asked && this.$input.is(":focus")) this.set_data(rows);
+				if (asked !== this.search_asked || !this.$input.is(":focus") || this.$input.val() !== typed) return;
+				this.shown_for = typed;
+				this.set_data(rows);
 			}, error => globalThis.pearnlyCaught?.(error, "select"));
 		}
 		set_data(data) {

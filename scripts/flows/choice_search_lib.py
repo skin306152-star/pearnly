@@ -18,6 +18,10 @@ const shown=()=>[...(field()?.$wrapper[0].querySelectorAll('.awesomplete ul li')
 const typeIn=async t=>{ const f=field(); const before=window.__pages.asked.length; f.$input.trigger('blur'); f.$input[0].blur(); await pause(100);
   f.$input[0].focus(); f.$input.val(t); f.$input[0].dispatchEvent(new Event('input',{bubbles:true}));
   for(let k=0;k<60;k++){ await pause(200); if(window.__pages.asked.length>before&&!$.active&&shown().length) break; } await pause(400); return shown(); };
+// 打完字、服务端那一页还没回来就看下拉：只该是和所打的字对得上的（这时回车会选中第一项）
+const tooSoon=async t=>{ const f=field(); f.$input[0].blur(); await pause(100); f.$input[0].focus(); f.$input.val(''); f.$input[0].dispatchEvent(new Event('input',{bubbles:true}));
+  for(let k=0;k<60&&shown().length<10;k++) await pause(200); f.$input.val(t); f.$input[0].dispatchEvent(new Event('input',{bubbles:true}));
+  return {rows:shown(), pending:$.active}; };
 const pick=async text=>{ const f=field(); const at=shown().findIndex(row=>row.includes(text)); if(at<0) return {picked:false};
   f.awesomplete.goto(at); f.awesomplete.select(); await pause(300); f.$input[0].blur(); await pause(400);
   return {picked:true, value:f.get_value(), text:f.$input.val()}; };

@@ -99,6 +99,7 @@ def steps(params, camera_code=None):
          "return {button:true, field:true, type:f.df.fieldtype, offered:(f.df.options||[]).length};"},
         {"name": "点开下拉", "shot": True, "file": "1-open", "js": lib + "const list=await typeIn(''); return {first:list[0], last:list.at(-1), n:list.length, asked:window.__pages.asked.length};"},
         {"name": "按编码搜", "shot": True, "file": "2-code", "js": lib + f"const list=await typeIn({code}); return {{list:list.slice(0,5), last:list.at(-1), n:list.length}};"},
+        {"name": "没等结果就看", "js": lib + f"return await tooSoon({code});"},
         {"name": "按名称搜", "js": lib + f"const list=await typeIn({name}); return {{list:list.slice(0,5), last:list.at(-1), n:list.length}};"},
         {"name": "过期后再搜", "shot": True, "file": "3-expired", "js": lib + f"window.__pages.expire=1; const at=window.__pages.calls.length; const list=await typeIn({code});"
          f"return {{list:list.slice(0,5), reread:window.__pages.calls.slice(at).filter(m=>m==={json.dumps(DOCUMENT)}).length, message:document.querySelectorAll('.modal.show .msgprint').length}};"},
@@ -115,7 +116,10 @@ def judge(params, results, camera_code=None):
         by.get(k) or {} for k in ("打开弹窗", "点开下拉", "按编码搜", "按名称搜", "过期后再搜", "选上", "离开再点开"))
     code = params["target_code"]
     has = lambda found: any(code in row for row in found.get("list") or [])
+    soon = by.get("没等结果就看") or {}
     return [
+        {"case": "打完字、结果还没回来：下拉里没有上一次搜索的无关项（这时回车不会选错）", "seen": soon,
+         "ok": (soon.get("pending") or 0) >= 1 and all(code in row for row in soon.get("rows") or [])},
         {"case": "单据 Express 弹窗：物料题是原生 Autocomplete，选项不整张下发（弹窗拿到的不到 20 条）",
          "seen": opened, "ok": opened.get("field") is True and opened.get("type") == "Autocomplete" and 0 < (opened.get("offered") or 0) < 20},
         {"case": "点开下拉：一页 50 件，最后一项是「新建」（中文界面），选项向服务端取",
