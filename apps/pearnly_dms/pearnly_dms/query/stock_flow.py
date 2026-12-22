@@ -58,8 +58,10 @@ def open_report(binding: dict, line_user_id: str, reply_token: str) -> None:
     if not query_access.can_query(binding):
         _reply_text(line_user_id, i18n.t("dms.card.query.TXT_DENIED", lang=i18n.line_lang()), reply_token)
         return
+    from pearnly_core import line_session
     from pearnly_dms.line import out
 
+    line_session.set_session(line_user_id, "query_menu", {"report": "stock"})  # 这一步打字重出范围，不按「请选择报表」的序号认
     out.send(line_user_id, scope_message(), reply_token)
 
 

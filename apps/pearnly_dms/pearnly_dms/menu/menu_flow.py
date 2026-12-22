@@ -109,6 +109,16 @@ def can_query(binding: dict) -> bool:
     return bool(QUERY_FLOW_LANDED and query_access.can_query(binding))
 
 
+_ALL_VIDEOS = "all"
+
+
+def _open_manual(binding, line_user_id, reply_token, sess, cell="") -> None:
+    """看手册。只有停在主菜单时记一笔「刚出的是手册列表」（接着打的序号认视频）；别的会话一个字不动。再开菜单、选别的项就没了。"""
+    manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)), cell)
+    if (sess or {}).get("state") == "menu":
+        store.set_session(line_user_id, "menu", {**(sess.get("payload") or {}), "manual": cell or _ALL_VIDEOS})
+
+
 def handle_choice(
     binding: dict, line_user_id: str, reply_token: str, sess: Optional[dict], text: str
 ) -> bool:
@@ -117,11 +127,16 @@ def handle_choice(
     只认这几个单字符：其余数字文本（如手机号）交回调用方走号码路。
     """
     stripped = text.strip()
-    if (sess or {}).get("state") != "menu" or stripped not in _MENU_CHOICES:
+    if (sess or {}).get("state") != "menu":
+        return False
+    shown = ((sess or {}).get("payload") or {}).get("manual")
+    if shown and manual.open_number(reply_token, stripped, "" if shown == _ALL_VIDEOS else shown):
+        return True  # 刚出的是使用手册那张编号列表：序号认视频，不认主菜单（12-22 真机）
+    if stripped not in _MENU_CHOICES:
         return False
     action = _MENU_CHOICES[stripped]
     if action == cards.ACT_MENU_MANUAL:
-        manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)))  # 看手册不动会话
+        _open_manual(binding, line_user_id, reply_token, sess)
         return True
     if action == cards.ACT_MENU_QUERY:
         if not QUERY_FLOW_LANDED:
@@ -147,12 +162,11 @@ def handle_postback(
         _choose(binding, line_user_id, reply_token, sess, action)
     elif action == cards.ACT_MENU_MANUAL:
         # 第 6 项「คู่มือ」：所有已绑定的人都能看，不看购买功能、不看花名册那一栏；
-        # 不动会话（进行中的建档 / 订车照旧）。选功能 → 选视频 → 打开 YouTube（12-01 三个产品统一）。
-        manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)))
+        # 不动进行中的建档 / 订车。选功能 → 选视频 → 打开 YouTube（12-01 三个产品统一）。
+        _open_manual(binding, line_user_id, reply_token, sess)
     elif action == cards.ACT_MANUAL_VIDEO:
         # 「使用手册」里点的功能分类（``item=`` 分类码；10 月旧聊天里的 6.x 按钮也走这里）
-        manual.open_manual(reply_token, lambda: menu_cards.menu_card(can_query=can_query(binding)),
-                           str(pb.get("item") or ""))
+        _open_manual(binding, line_user_id, reply_token, sess, str(pb.get("item") or ""))
     elif action == cards.ACT_CONTINUE_BOOKING:
         _continue_booking(binding, line_user_id, reply_token, pb, sess)
     else:  # ACT_RETAKE

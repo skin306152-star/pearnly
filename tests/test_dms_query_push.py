@@ -130,6 +130,39 @@ class FailedReads(unittest.TestCase):
         get_attr.assert_called_once_with("pearnly_dms.query.snapshot_sync.notify_failed")
 
 
+class ChoosingByNumber(unittest.TestCase):
+    """12-22 真机：选报表时打「1」，回的是「请发送客户的身份证照片和电话号码」。"""
+
+    def setUp(self):
+        self.enterContext(patch.object(query_flow, "_can_query", return_value=True))
+        self.send = self.enterContext(patch.object(query_flow, "_send"))
+        self.stock = self.enterContext(patch.object(query_flow.stock_flow, "open_report"))
+        self.sales = self.enterContext(patch.object(query_flow, "_pick_type"))
+
+    def typed(self, text, state="query_menu", payload=None):
+        return query_flow.handle_text(BINDING, USER, "tok", {"state": state, "payload": payload or {}}, text)
+
+    def test_the_numbers_on_the_two_reports_open_them(self):
+        self.assertTrue(self.typed("1"))
+        self.stock.assert_called_once_with(BINDING, USER, "tok")
+        self.assertTrue(self.typed(" 2 "))
+        self.sales.assert_called_once_with(BINDING, USER, "tok", "sales")
+        self.send.assert_not_called()
+
+    def test_other_text_shows_the_same_step_again(self):
+        self.assertTrue(self.typed("7"))
+        self.assertTrue(self.typed("abc", "query_top_metric"))
+        self.assertEqual([call.args[1] for call in self.send.call_args_list],
+                         [query_flow.query_cards.query_type_message(), query_flow.query_cards.top_metric_message()])
+        # 库存停放那一步的范围没有序号：打「2」重出范围，不跳去销售记录
+        self.assertTrue(self.typed("2", payload={"report": "stock"}))
+        self.stock.assert_called_once()
+        self.sales.assert_not_called()
+
+    def test_a_phone_number_still_goes_to_the_customer_flow(self):
+        self.assertFalse(self.typed("0811111111"))
+
+
 class WhileWaiting(unittest.TestCase):
     """等结果时打的字不掉进建档；日期维度只收一个日期。"""
 

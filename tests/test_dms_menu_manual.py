@@ -269,7 +269,25 @@ class MenuFlowTests(Isolated):
         with self.tutorials(catalog(("customer", [("customer", YOUTUBE)]))):
             self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "6"))
         self.assertEqual(self.replies[-1][1][0]["quickReply"]["items"][0]["action"]["uri"], YOUTUBE)
-        self.assertFalse(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "66"))
+        with self.tutorials(catalog(("customer", [("customer", YOUTUBE)]))):
+            self.assertFalse(self.menu.handle_choice({"user_id": "u"}, "U1", "tok", self.store.session, "66"))
+
+    def test_a_number_typed_after_the_manual_means_the_video_not_the_main_menu(self):
+        """12-22 真机：6 → 手册列出 1/2/3 → 打「1」进了客户资料。"""
+        chosen = self.enterContext(patch.object(self.menu, "_choose"))
+        self.store.session = {"state": "menu", "payload": {"phone": "0811111111"}}
+        two = catalog(("customer", [("customer", YOUTUBE)]), ("booking", [("booking", "https://youtu.be/YKyLuja5Ldg")]))
+        with self.tutorials(two):
+            self.menu.handle_choice({"user_id": "u"}, "U1", "t1", self.store.session, "6")
+            self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "t2", self.store.session, "2"))
+            self.assertEqual(self.replies[-1], ("t2", [{"type": "text", "text": "2 th booking\nhttps://youtu.be/YKyLuja5Ldg"}]))
+            chosen.assert_not_called()
+            self.assertEqual(self.store.session["payload"]["phone"], "0811111111")
+            # 再开主菜单，序号又是主菜单的
+            self.menu.open_menu({"user_id": "u"}, "U1", "t3", self.store.session)
+            self.assertNotIn("manual", self.store.session["payload"])
+            self.assertTrue(self.menu.handle_choice({"user_id": "u"}, "U1", "t4", self.store.session, "2"))
+        chosen.assert_called_once()
 
 
 class PostbackRoutingTests(Isolated):
