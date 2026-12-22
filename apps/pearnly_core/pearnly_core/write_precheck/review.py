@@ -22,7 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Tuple
 
 from pearnly_core.tax_documents import unsure
-from pearnly_core.tax_documents.amounts import digits, valid_tax_id
+from pearnly_core.tax_documents.amounts import digits, quantity, valid_tax_id
 
 NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE = "number", "duplicate", "tax_id", "amount", "date"
 MARKS = (NUMBER, DUPLICATE, TAX_ID, AMOUNT, DATE)
@@ -85,7 +85,7 @@ def face(fields: Mapping[str, Any]) -> Dict[str, Any]:
     if isinstance(parsed, date):
         out["date"] = parsed.isoformat()
     # 明细不设行数上限（12-15：原截到 200 行，260 行长单后 60 行看不到、改不了，行合计按截断后的行算会误标；写账用的是完整明细）
-    out["lines"] = [{key: _text(line.get(key)) for key in LINE_FIELDS}
+    out["lines"] = [{key: quantity(line.get(key)) if key == "qty" else _text(line.get(key)) for key in LINE_FIELDS}
                     for line in (fields.get("lines") or ()) if isinstance(line, Mapping)]
     return out
 
