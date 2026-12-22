@@ -118,7 +118,6 @@ class Session:
         self._read_uid = uid or _file_uid
         self.registry = registry or self._registry_target
         self.picked: Dict = {}
-        self._root_list = False  # 选公司的行号取自数据根的登记表、而程序文件夹另有一份（``_list_home`` 第 2 条）
         self.express_exe, self.account_dir, self.company_name = express_exe, account_dir, company_name
         self.credential_target = credential_target
         self.account_open = account_open
@@ -158,22 +157,20 @@ class Session:
         return self._list_home(os.path.dirname(exe))[0]
 
     def _list_home(self, home: str) -> Tuple[str, int, str]:
-        """公司列表用哪个文件夹的登记表：(文件夹, 这本账套的行号, 显示名)；没登记行号回 0。开 Express 的起始位置与选公司的行号都从
-        这里来，两边总是同一份（A5，12-22：开始前选定的账套跟着单走，不在 Express 里再问一次）：
+        """公司列表用哪个文件夹的登记表：(起始位置, 这本账套的行号, 显示名)；没登记行号回 0 = 请人选。
 
-        1. 程序所在文件夹有登记表、登记了这本账套：用它（本地服务器版 Express，原来的取法）；
-        2. 那里没有登记表或没登记这本，而这张单的数据根登记了它：用数据根（Express 从那里起，列表就是那一份）；
-        3. 都没登记：照原来的取法（程序文件夹有登记表用它，否则数据根），行号 0 = 请人选。
+        Express 显示的公司列表是程序所在文件夹的那份登记表，不跟起始位置走（12-22 本机实测：起始位置设成数据根，列的仍是程序文件夹
+        那份；两份差一行，按数据根的行号点开了另一家，被核公司拦下）。所以：
+
+        1. 程序所在文件夹有登记表：行号只认它，那里没登记这本就在动列表之前停下请人选；起始位置是程序文件夹；
+        2. 程序文件夹里没有登记表（云端程序装在别处，12-01）：起始位置与行号用这张单的数据根。
         按行号选完照旧逐字核对公司与账套路径（:meth:`company_ok`），对不上停下、不写。"""
         root = str(self.express_root or "")
-        here, there = _has_registry(home), bool(root) and _has_registry(root)
-        self._root_list = False
-        for folder in [home, *([root] if there else [])] if here else [root or home]:
-            row, name = self._row_in(folder) if folder else (0, "")
-            if row:
-                self._root_list = here and folder != home
-                return (folder if folder == home or there else home), row, name
-        return (root if there and not here else home), 0, ""
+        if _has_registry(home):
+            return (home, *self._row_in(home))
+        folder = root or home
+        row, name = self._row_in(folder) if folder else (0, "")
+        return (root if root and _has_registry(root) else home), row, name
 
     def _row_in(self, folder: str) -> Tuple[int, str]:
         """这本账套在这个文件夹的公司登记表里的行号与显示名（表按 COMPNAM 升序，行号 = CC 的 account_set_row）；读不到、没登记回 (0, "")。"""
@@ -409,11 +406,7 @@ class Session:
         raise NeedHuman("unknown_screen", detail[:600])
 
     def _wrong_company(self, detail: str) -> NeedHuman:
-        """进的不是这家公司：整批停。行号取自数据根那份登记表、而程序文件夹另有一份时，也可能是 Express 没认起始位置、列的是程序文件夹
-        那份：留着 Express 请人选这家（同找不到行号时），不把能由人选好的停成开错公司。"""
-        if self._root_list and self.opened_by_us and self.picked:
-            self.leave_open = True
-            return NeedHuman("company_pick", f"company list: pick by hand | {detail}"[:300])
+        """进的不是这家公司：整批停。"""
         return NeedHuman("company_mismatch", detail[:300])
 
     def _period_refused(self) -> str:

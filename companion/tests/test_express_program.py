@@ -230,8 +230,9 @@ def test_a_program_folder_with_its_own_registry_is_the_only_list_read(monkeypatc
     assert s._registry_target() == (0, "") and seen == [str(year)]
 
 
-def test_a_book_only_the_data_root_registers_opens_express_there_and_picks_its_row(monkeypatch, tmp_path):
-    """A5（12-22）：程序所在文件夹有登记表但没登记这本、数据根登记了 → Express 从数据根起，行号也取数据根那份，不停下请人选公司。"""
+def test_a_book_only_the_data_root_registers_is_left_for_a_person_and_express_starts_at_its_own_folder(monkeypatch, tmp_path):
+    """12-22 本机实测：Express 列的是程序所在文件夹的登记表，不跟起始位置走。程序文件夹有登记表但没登记这本、数据根登记了
+    → 不拿数据根的行号去点（两份差一行就点开另一家），行号 0 请人选，起始位置仍是程序文件夹。"""
     from companion import account_probe
 
     year, data = tmp_path / "70EXP", tmp_path / "DATA"
@@ -240,13 +241,14 @@ def test_a_book_only_the_data_root_registers_opens_express_there_and_picks_its_r
     _registry(data)
     books = {str(year): [SimpleNamespace(path="X", row=2, name="A")],
              str(data): [SimpleNamespace(path="D:\\c\\TEST", row=5, name="Z1")]}
-    monkeypatch.setattr(account_probe, "probe_account_sets", lambda root, include_details=False: books[root])
+    seen = []
+    monkeypatch.setattr(account_probe, "probe_account_sets",
+                        lambda root, include_details=False: seen.append(root) or books[root])
     s, _ = _session(exe, express_root=str(data))
-    assert s._registry_target() == (5, "Z1") and s.workdir(exe) == str(data)   # 列表与起始位置同一份
+    assert s._registry_target() == (0, "") and s.workdir(exe) == str(year)
+    assert set(seen) == {str(year)}                                            # 数据根那份没读
     books[str(year)].append(SimpleNamespace(path="D:\\c\\TEST", row=3, name="Z1"))
-    assert s._registry_target() == (3, "Z1") and s.workdir(exe) == str(year)   # 程序文件夹登记了：照原来的
-    books[str(year)], books[str(data)] = [], []
-    assert s._registry_target() == (0, "") and s.workdir(exe) == str(year)     # 都没登记：请人选
+    assert s._registry_target() == (3, "Z1") and s.workdir(exe) == str(year)   # 程序文件夹登记了：用它的行号
 
 
 def test_a_running_express_of_another_year_is_never_borrowed(tmp_path):
