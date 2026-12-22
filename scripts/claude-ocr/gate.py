@@ -565,7 +565,9 @@ def main():
     one.add_argument("--fill-cap", type=float, default=0.5, help="明细补读的花费上限（美元）")
     one.add_argument("--own-tax", help="JSON 文件 {编号: 本公司税号}：按本公司税号判票种（不给 = 不传，同旧口径）")
     one.add_argument("--own-name", help="JSON 文件 {编号: 本公司名称}：识别后规整的本方名称（不给 = 不换）")
+    one.add_argument("--day-cap", type=float, default=eval_guard.DAY_CAP, help="当日累计上限（美元，所有窗口合计）")
     two = sub.add_parser("recon")
+    two.add_argument("--day-cap", type=float, default=eval_guard.DAY_CAP, help="当日累计上限（美元，所有窗口合计）")
     two.add_argument("--list", required=True)
     two.add_argument("--cap", type=float, default=3.0)
     two.add_argument("--workers", type=int, default=4)
@@ -583,6 +585,11 @@ def main():
     if getattr(args, "opus", None) and args.opus != claude_engine.OPUS:
         claude_engine.PRICE[args.opus] = claude_engine.PRICE[claude_engine.OPUS]
         claude_engine.OPUS = args.opus
+    if not getattr(args, "replay", None):  # 真读：先试一次最小请求，每次调用核单次与当日上限（余额与线上共用，见 ``eval_guard``）
+        import anthropic
+
+        eval_guard.preflight(anthropic.Anthropic(api_key=os.environ["PEARNLY_ANTHROPIC_API_KEY"], max_retries=1, timeout=60), claude_engine.HAIKU)
+        claude_engine._call = eval_guard.Meter(eval_guard.day_file(RUNS), args.cap, args.day_cap).wrap(claude_engine._call)
     {"invoices": invoices, "recon": recon}[args.cmd](args)
 
 
