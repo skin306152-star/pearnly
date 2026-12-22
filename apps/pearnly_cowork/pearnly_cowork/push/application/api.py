@@ -77,12 +77,16 @@ def require_intake() -> None:
 
 
 @frappe.whitelist()
-def choices(history, connection, account_set_key=None, posting_kind=None, options=None):
+def choices(history, connection, account_set_key=None, posting_kind=None, options=None, picked=None):
     """提交前要人选一次的项（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）与可选值。
 
     ``options``：``"page"`` = 提交弹窗，每题自己带选项，长的只带令牌、打字时按页取（`write_precheck.choice_pages`）；``"none"`` = 页面只看
-    有没有要选的，不带物料表与科目表；不给照旧整张。"""
-    view = _local_transaction(service.choices_view, history, connection, account_set_key, posting_kind)
+    有没有要选的，不带物料表与科目表；不给照旧整张。``picked``：弹窗里已选、还没保存的物料 ``[{kind, subject, value}]``，按它再判、
+    接着要问的一并回（`service.choices_picked`，不记）。"""
+    if picked:
+        view = _local_transaction(service.choices_picked, history, connection, account_set_key, posting_kind, picked)
+    else:
+        view = _local_transaction(service.choices_view, history, connection, account_set_key, posting_kind)
     if options not in ("page", "none"):
         return view
     listed = view.get("options") or {}

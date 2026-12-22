@@ -687,6 +687,29 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
     return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
 
 
+def choices_picked(history, connection, account_set_key, posting_kind, picked):
+    """提交弹窗里选了物料、还没点「保存」：把它当作这份账套记过的再判一次（`push.choices.assuming`，只在内存里），写账规则自己就会问出
+    库存行的仓、记费用那行的科目（用户 12-22 W8，同 CC 引导卡）；选过的物料题照原样留着。只认这张票此刻在问的物料题；按暂答要等电脑读
+    主档的照原判定回，存了以后照现有的说。"""
+    picked = json.loads(picked) if isinstance(picked, str) else picked
+    if not isinstance(picked, list) or len(picked) > 200:
+        frappe.throw(_("connection.config_invalid"))
+    found = choices_view(history, connection, account_set_key, posting_kind)
+    asked = {item["subject"] for item in found["needed"] if item.get("kind") == "item"}
+    values = {str(row["subject"]): str(row.get("value") or "").strip() for row in picked
+              if isinstance(row, dict) and row.get("kind") == "item" and row.get("subject") in asked}
+    values = {subject: value for subject, value in values.items() if value}
+    if not values:
+        return found
+    with choice_store.assuming({"item": values}):
+        after = choices_view(history, connection, account_set_key, posting_kind)
+    if after.get("wait"):
+        return found
+    chosen = [item for item in found["needed"] if item.get("kind") == "item" and item["subject"] in values]
+    rest = [item for item in after["needed"] if item.get("kind") != "item" or item["subject"] not in values]
+    return {**after, "options": {**found["options"], **after["options"]}, "needed": [*chosen, *rest]}
+
+
 def original_url(doc) -> str:
     """这张票原件第一页的地址（Cowork 自己的私有文件服务 `files.api.page`，同复核页预览）；不是实体页的票没有，回空。"""
     from urllib.parse import urlencode
