@@ -2749,6 +2749,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.sales-several"
+title = "ERP LINE 销售收单：票面税号有两个客户档，答过后预排单号被别的单占掉，点「保存」直接入账、写账任务带选的客户；「编辑」打开照卡片上的未付、客户栏已填（12-22 真机）"
+module = "scripts/flows/erp_line_sales_several.py"
+start = "/desk/pearnly-sales"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-form.js",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+]
+
+[[flow]]
 id = "erp.line.edit-several-supplier"
 title = "ERP LINE 进项收单「编辑」打开网页采购单：票面供应商税号在本公司有两个供应商档时供应商栏留空、必填、光标在这一栏（12-14 同税号多档，ERP 网页位置截图）"
 module = "scripts/flows/erp_line_edit_several_supplier.py"

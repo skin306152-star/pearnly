@@ -837,9 +837,10 @@ class DroppedTicket(Precheck):
                                            "pearnly_erp_portal.numbering.service": numbering}), \
                 mock.patch("pearnly_erp_portal.integrations.intake", intake, create=True), \
                 mock.patch("pearnly_erp_portal.numbering.service", numbering, create=True):
-            sales = self.operator.intake_payload(types.SimpleNamespace(direction="sales"))
-            purchase = self.operator.intake_payload(types.SimpleNamespace(direction="purchase"))
-        self.assertEqual(sales["system_no"], "SI2569-000007")
+            sales = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="sales"))
+            purchase = self.operator.intake_payload(types.SimpleNamespace(name="LI-1", direction="purchase"))
+        self.assertEqual((sales["system_no"], sales["intake"]), ("SI2569-000007", "LI-1"))  # 只管这一张的答案按收单记（12-22）
+        self.assertNotIn("intake", purchase)  # 采购按票面号记，提交前后不变
         self.assertEqual(previews, [("sales", "2026-11-16")])
         self.assertNotIn("system_no", purchase)  # 采购按票面号判（同网页）
 

@@ -181,10 +181,12 @@ def party_group_subject(fields, direction) -> str:
 
 
 def party_document_subject(fields, direction) -> str:
-    """这张票自己的对方档答案的键：``方向|税号|doc:票号|名称``。只管这一张、不跨批；票面税号或名称被人改了键就变，旧答案作废重问。"""
+    """这张票自己的对方档答案的键：``方向|税号|doc:票号|名称``。只管这一张、不跨批；票面税号或名称被人改了键就变，旧答案作废重问。
+    ``ticket_key``：票号还没定（或会变）的票由调用方给的固定记号（ERP 收单提交前给收单记录名：销售单号提交时才分配，预排的号别的单
+    先提交就变，12-22 真机），给了就用它。"""
     fields = fields if isinstance(fields, Mapping) else {}
     name, tax, _branch = _party(fields, direction)
-    number = str(fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
+    number = str(fields.get("ticket_key") or fields.get("invoice_number") or fields.get("invoice_no") or "").strip()
     return mark_subject(direction, tax, f"{MARK_DOC}{customer_ref(number)}|{norm_name(name)}")
 
 

@@ -121,24 +121,64 @@ def remember_picked_party(doctype, name) -> bool:
     （旧单可能是旧规则自动挂的，12-14），只认这张票的答案。回记了没有；没接 Express、单据不合形状、只有一个档、没挂码都不记。"""
     from pearnly_erp_portal.masters.selection import several_by_tax
 
-    if doctype not in (SALES, PURCHASE):
-        return False
-    company = frappe.db.get_value(doctype, name, "company")
-    if not enabled(company):
-        return False
-    try:
-        doc = contracts.checked(document(doctype, name))
-    except Exception:  # noqa: BLE001 — 记不下只是写账时再问一次，不挡提交（不合形状的单写账准备另报原因）
-        frappe.clear_messages()
-        return False
-    fields = contracts.pages(doc)[0]["fields"]
+    company, direction, fields = _face(doctype, name)
     code = str(fields.get("party_code") or "").strip()
-    side, kind = ("buyer", "customer") if doc["direction"] == "sales" else ("seller", "supplier")
+    side, kind = ("buyer", "customer") if direction == "sales" else ("seller", "supplier")
     if not code or not several_by_tax(kind, fields.get(f"{side}_tax"), company=company):
         return False
-    choices.remember(company, "party", choice_rules.party_document_subject(fields, doc["direction"]), code,  # overwrite-ok: 人刚在表单里选的档就是这张票的答案，以它为准
+    choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), code,  # overwrite-ok: 人刚在表单里选的档就是这张票的答案，以它为准
                      str(fields.get(f"{side}_name") or ""))
     return True
+
+
+def _face(doctype, name) -> tuple:
+    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields)``；没接 Express、单据不合形状回空票面（记不下只是写账时再问一次，
+    不挡提交；不合形状的单写账准备另报原因）。"""
+    company = frappe.db.get_value(doctype, name, "company") if doctype in (SALES, PURCHASE) else None
+    if not enabled(company):
+        return company, "", {}
+    try:
+        doc = contracts.checked(document(doctype, name))
+    except Exception:  # noqa: BLE001 — 见上
+        frappe.clear_messages()
+        return company, "", {}
+    return company, doc["direction"], contracts.pages(doc)[0]["fields"]
+
+
+def carry_party_answer(intake, doctype, name) -> bool:
+    """收单提交成单据的那一刻（同一个事务、排写账之前）：LINE / CC 里答过的「同税号几个对方档选哪个」从收单的键转记到这张单自己的键上
+    （票面税号、名称没改才是同一题）。提交前的答案按收单记（`operator.intake_payload`），单据按落定的单号找。回转记了没有。"""
+    company, direction, fields = _face(doctype, name)
+    if not fields:
+        return False
+    value = choices.chosen(company, "party", choice_rules.party_document_subject({**fields, "ticket_key": intake}, direction))
+    if not value:
+        return False
+    side = "buyer" if direction == "sales" else "seller"
+    choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), value,  # overwrite-ok: 同一张票的同一个答案，换成单据的键
+                     str(fields.get(f"{side}_name") or ""))
+    return True
+
+
+def answered_party(doc):
+    """这条收单上答过的对方档 → ERP 客户 / 供应商档名（网页编辑页打开时填进那一栏，不让人再选一遍）；没答、选了「新建」、这家公司没有
+    挂这个码的档回空。"""
+    from pearnly_erp_portal.express import operator
+    from pearnly_erp_portal.masters import access as master_access
+
+    doctype, master = (PURCHASE, "ERP Supplier") if doc.direction == "purchase" else (SALES, "ERP Customer")
+    if not enabled(doc.company):
+        return ""
+    try:
+        face = contracts.checked(form_document(doctype, operator.intake_payload(doc), doc.company))
+    except Exception:  # noqa: BLE001 — 认不出只是照旧留空让人选（网页照样必填）
+        frappe.clear_messages()
+        return ""
+    fields = contracts.pages(face)[0]["fields"]
+    code = choices.chosen(doc.company, "party", choice_rules.party_document_subject(fields, face["direction"]))
+    if not code or code == choice_rules.NEW:
+        return ""
+    return frappe.db.get_value(master, {"express_code": code, master_access.OWNER: doc.company, "is_active": 1}, "name") or ""
 
 
 def requeue_several(doctype, name) -> bool:
@@ -367,7 +407,7 @@ def form_document(doctype, payload, company) -> dict:
                               frappe.utils.nowdate()), number=number, company=company_row, party=party, paid=paid,
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
-                              currency=currency,
+                              currency=currency, ticket=str(payload.get("intake") or ""),
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")
                               else None)

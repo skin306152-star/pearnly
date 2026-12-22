@@ -148,6 +148,50 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class IntakeAnswerFollowsTheTicket(Base):
+    """12-22 三星真机：销售收单在 LINE 上答过「选择客户」（同税号两个档），点「保存」又让人选。答案按票号记，销售单号提交时才分配：
+    出卡前按预排的号、保存时没有号，别的单先提交预排的号还会变。提交前改按收单记，提交时转记到单据自己的键上。"""
+
+    def setUp(self):
+        super().setUp()
+        self.store = {}
+        self.enterContext(patch.object(push.choices, "chosen", side_effect=lambda company, kind, subject: self.store.get(subject, "")))
+        self.enterContext(patch.object(push.choices, "remember",
+                                       side_effect=lambda company, kind, subject, value, label="": self.store.__setitem__(subject, value)))
+        self.enterContext(patch.object(push, "enabled", return_value=True))
+
+    def face(self, number, ticket="", name="Twin"):
+        party = {"name": name, "tax_id": VALID_TAX}
+        return push.contracts.document(ref="preflight", direction="sales", doc_date="2026-12-22", number=number, company={"tax_id": VALID_TAX},
+                                       party=party, paid=False, has_vat=False, total=30, vat=0, ticket=ticket,
+                                       lines=[{"name": "x", "qty": 1, "amount": 30}])
+
+    def subject(self, doc):
+        return choice_rules.party_document_subject(push.contracts.pages(doc)[0]["fields"], "sales")
+
+    def test_the_key_does_not_move_with_the_expected_number(self):
+        asked = self.subject(self.face("SI-0041", "LI-1"))
+        self.assertEqual({self.subject(self.face(number, "LI-1")) for number in ("SI-0042", "", "-")}, {asked})
+        self.assertNotEqual(self.subject(self.face("SI-0041", "LI-2")), asked)  # 只管这一张
+        self.assertEqual(push.contracts.pages(self.face("SI-0041", "LI-1"))[0]["fields"]["invoice_number"], "SI-0041")  # 给人看的号照旧
+
+    def submit(self, name="Twin"):
+        with patch.object(push, "document", return_value=self.face("SI-0042", name=name)), \
+                patch.object(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: COMPANY), create=True):
+            return push.carry_party_answer("LI-1", push.SALES, "SAL-1")
+
+    def test_the_answer_is_carried_to_the_document_when_it_is_submitted(self):
+        self.store[self.subject(self.face("SI-0041", "LI-1"))] = "C-2"
+        self.assertTrue(self.submit())
+        self.assertEqual(self.store[self.subject(self.face("SI-0042"))], "C-2")
+
+    def test_nothing_is_carried_without_an_answer_or_for_another_buyer(self):
+        self.assertFalse(self.submit())
+        self.store[self.subject(self.face("SI-0041", "LI-1"))] = "C-2"
+        self.assertFalse(self.submit(name="Someone else"))
+        self.assertNotIn(self.subject(self.face("SI-0042", name="Someone else")), self.store)
+
+
 class WebFormPick(Base):
     """12-14：同税号几个客户 / 供应商档时，网页表单（识别后 / LINE 卡片「编辑」打开）客户 / 供应商栏留空、必填，提交必须选一个；
     不再按税号建 / 用不挂码的本地档。LINE、CC 提交不受影响（那里按票面记号出题、答案逐张记）。"""
