@@ -308,6 +308,9 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
         if line.loc:
             check(f"line{index}.loc", line.loc, _text(got.get("LOCCOD")))
         check(f"line{index}.qty", _qty(line.qty), _qty(got.get("TRNQTY")))
+        if line.unit_code:
+            check(f"line{index}.unit", line.unit_code, _text(got.get("TQUCOD")))
+            check(f"line{index}.factor", _qty(line.factor), _qty(got.get("TFACTOR")))
         check(f"line{index}.price", money(line.unit_price), _num(got.get("UNITPR")))
         if line.disc:
             check(f"line{index}.disc", money(line.disc), _num(got.get("DISCAMT")))
