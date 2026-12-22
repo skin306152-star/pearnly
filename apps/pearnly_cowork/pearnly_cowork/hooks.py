@@ -585,6 +585,7 @@ boot_session = "pearnly_cowork.line.boot.boot_session"
 pearnly_line_handlers = ["pearnly_cowork.line.handlers.handle"]
 # 团队层级（用户 12-15）：别人的账号只有主账号能改，绕开团队页直接保存也一样；判据在共用层 `desk.team_policy`
 pearnly_team_policy = ["pearnly_cowork.team.policy.declare"]
+pearnly_line_open_question = ["pearnly_cowork.line.ask.with_question"]  # 后台结果末尾重带等答的题（12-22，同 ERP）
 
 
 # MR.ERP 推送的兜底巡检：丢失的排队任务重新排上、过期的执行转结果不明（见 push.mrerp.runner.sweep）。

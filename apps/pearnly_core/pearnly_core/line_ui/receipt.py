@@ -209,7 +209,14 @@ def settle(key, messages) -> bool:
     found = _take(key)
     if not found or not found.get("token"):
         return False
-    return bool(_line().reply(found["token"], list(messages)[:5]))
+    return bool(_line().reply(found["token"], _with_question(found.get("to"), list(messages)[:5])))
+
+
+def _with_question(line_user_id, messages) -> list:
+    """后台结果末尾重带这个人在等答的题（`line_ui.question`）。"""
+    from pearnly_core.line_ui import question
+
+    return question.attach(line_user_id, messages)
 
 
 def claim(key, line_user_id="") -> str:
@@ -233,6 +240,8 @@ def deliver(key, line_user_id, messages, reply_token="", *, lasting=True) -> boo
     if not messages:
         return True
     first, rest = messages[:5], messages[5:]
+    if token and not rest:
+        first = _with_question(line_user_id, first)  # 进待取箱的不带：放出时那次回复自己重带
     if token and not rest and len(first) < 5 and not (isinstance(first[-1], dict) and first[-1].get("quickReply")) \
             and outbox.expecting(line_user_id):
         first = first + outbox.waiting_messages()
@@ -327,7 +336,7 @@ def resume_owed(key):
                 done = outbox.hold(found["to"], list(messages.get("hold") or ()), lasting=False)
                 return
             # 失败 / 结果不明：推送一次（登记的例外，`line.PUSH_ALLOWED`）。推不出去（网络）：欠条放回去，下次落库再推（去重键相同）
-            done = not messages or bool(_line().push(found["to"], list(messages)[:5], retry_key=retry_key(key, messages),
+            done = not messages or bool(_line().push(found["to"], _with_question(found["to"], list(messages)[:5]), retry_key=retry_key(key, messages),
                                                        allow="saved-result-late"))
     except Exception:  # noqa: BLE001 —— 拼不出就留着欠条，下次落库再试；记日志
         frappe.db.rollback()

@@ -2142,6 +2142,20 @@ class MenuCard(Base):
         self.assertEqual([item["action"]["type"] for item in features["quickReply"]["items"]], ["postback"])
         self.assertEqual([item["action"]["type"] for item in topics["quickReply"]["items"]], ["uri"])
 
+    def test_a_saved_card_s_background_result_ends_with_the_question_still_waiting(self):
+        """12-22（Cowork 三星真机，ERP 同类）：保存后的写账结论由 `line_ui.receipt` 直接回、不经 `line_out`，等答的题的按钮会被顶掉；
+        现经 hooks ``pearnly_line_open_question`` 重带。"""
+        from pearnly_erp_portal import hooks
+        from pearnly_erp_portal.integrations import line_out, line_questions
+
+        self.assertEqual(hooks.pearnly_line_open_question, ["pearnly_erp_portal.integrations.line_out.with_question"])
+        question = {"type": "text", "text": "Which item?", "quickReply": {"items": [
+            {"type": "action", "action": {"type": "postback", "data": "a=q&v=1", "label": "1"}}]}}
+        result = {"type": "text", "text": "Succeeded · RR1"}
+        with patch.object(line_out, "_waiting", return_value=True), \
+                patch.object(line_questions, "open_question", return_value=question):
+            self.assertEqual(line_out.with_question("U1", [result]), [result, question])
+
     def test_the_menu_card_during_a_collection_is_followed_by_that_step(self):
         """真机 12-01：收款答题中打「เมนู」，卡后接收款当前这一步（`line_collection.ask_again`，同一次回复）。"""
         from pearnly_erp_portal.integrations import line_collection

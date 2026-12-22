@@ -40,6 +40,8 @@ PARTY = {"kind": "party", "subject": "purchase|0105550000001", "label": "ABC", "
 PAY = {"kind": "payment", "subject": "purchase|0105550000001", "label": "ABC", "value": "credit", "source": c.RULE,
        "options": [{"code": "cash"}, {"code": "credit"}]}
 
+PAY_OPEN = {key: value for key, value in PAY.items() if key not in ("value", "source")}
+
 
 class Backend:
     """替身判定（出题器的 backend）：每张票的项按 ``docs`` 给；记住的答案下次取卡时是已定。"""
@@ -654,6 +656,24 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([call.args[1] for call in step.call_args_list], ["a=precheck&b=t1&n=1&q=x&k=0", "a=cowork_item&v=each"])
         account_search.assert_called_once_with("U1", "abc", "tok")  # 只在重新点菜单、停在选账套时才接
         typed.assert_called_once_with("U1", "abc", "tok")
+
+    def test_a_background_result_and_an_edit_only_reply_keep_the_question_last(self):
+        """12-22 三星真机：另一张卡的保存结果回来后，等答的题的按钮没了。后台结果经 hooks 重带；webhook 里最后一条只有【编辑】也重带；
+        使用手册的按钮留在最后、不重带。"""
+        self.backend.docs["H1"] = [PAY_OPEN]
+        self.arrive("H1")
+        question = self.last()
+        result = {"type": "text", "text": "Succeeded · RR1"}
+        self.assertEqual(ask.with_question("U1", [result]), [result, question])
+        self.assertEqual(ask.with_question("U2", [result]), [result])  # 没题在等答
+        hooks = (root / "apps/pearnly_cowork/pearnly_cowork/hooks.py").read_text(encoding="utf-8")
+        self.assertIn('pearnly_line_open_question = ["pearnly_cowork.line.ask.with_question"]', hooks)
+        edit = {"type": "text", "text": "Failed", "quickReply": {"items": [{"type": "action", "action": {"type": "uri", "uri": "https://t"}}]}}
+        for batch, expected in (({"messages": [edit]}, [edit, question]), ({"messages": [question]}, [question]),
+                                ({"messages": [edit], "own_buttons": True}, [edit])):
+            with mock.patch.object(ask.line, "_collects", return_value=batch):
+                ask.reattach("U1")
+            self.assertEqual(batch["messages"], expected)
 
     def test_line_reaches_assistant_only_through_line_ticket(self):
         """架构登记 line → assistant（11-19）只为出卡前的提问：line 域只许导入 `assistant.precheck_source`、只调它的 `line_ticket`。"""

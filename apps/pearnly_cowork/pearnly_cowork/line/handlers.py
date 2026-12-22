@@ -59,6 +59,9 @@ def _tutorial(user_id, bound, data, reply_token):
         _menu_card(user_id, bound, reply_token, _("Tap the menu to start"))
         return
     line.reply(reply_token, messages)
+    pending = line._collects(to=user_id)
+    if pending is not None:
+        pending["own_buttons"] = True  # `ask.reattach`：手册的按钮（含只打开 YouTube 的）留在最后一条，这次不重带题
 
 
 def handle(event: dict) -> bool:
