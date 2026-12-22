@@ -5,7 +5,7 @@
 造数据沿用 `cowork_operator_lib`（换成本流程自己的连接名、账套键与公司税号）：两张进项票，一张识别成借项通知单，一张普通税票，
 付款方式都没记（本来要问）。LINE 一侧用产品自己的出卡函数（`line.ask._start`，不发 LINE）：
 - 借项单：不问题，直接一张卡，最后一行是那句原因，按钮只有编辑、取消；普通税票：照常先问付款。
-页面：打开借项单的编辑页（卡上【编辑】的同一页），单据类型显示「借项通知单」；只改备注保存 → 仍是借项通知单、仍停；
+页面：打开借项单的编辑页（卡上【编辑】的同一页），单据类型显示「借项通知单」；只改单号保存 → 仍是借项通知单、仍停；
 改成税务发票保存一次 → 即解除。库里：先后各看一眼判定，没有推送记录。
 不连 Express、不发 LINE、不调模型。
 """
@@ -59,7 +59,14 @@ def ticket(number, kind):
     frappe.db.commit()
     return made["name"]
 debit, plain = ticket("FLOW-FS-D-{tag}", "debit_note"), ticket("FLOW-FS-T-{tag}", "tax_invoice")
-print(json.dumps({{"connection": conn["name"], "debit": debit, "debit_line": face_card(debit), "plain_line": face_card(plain)}}, default=str))
+def settled(kind, value):
+    application.save_choices(plain, conn["name"], "FLOWFS", json.dumps([
+        {{"kind": kind, "subject": "purchase|{SELLER}", "value": value, "label": "Flow seller"}}]))
+    frappe.db.commit()
+settled("account", "5300")  # 科目先记住（实验栈没有电脑读科目表）；付款方式不记，LINE 本来要问
+out = {{"connection": conn["name"], "debit": debit, "debit_line": face_card(debit), "plain_line": face_card(plain)}}
+settled("payment", "credit")  # 看过两张 LINE 卡再记住：网页点提交才不先停在选择框上
+print(json.dumps(out, default=str))
 """), "cases": []}
 
 
@@ -85,12 +92,17 @@ def steps(params, camera_code=None):
 frappe.pearnly.intake_choice=null; frappe.set_route('pearnly-intake', 'new', {record});
 await until(()=>frappe.get_route()[2]==={record}&&all('.page-head .primary-action, .page-head .btn-primary')[0], 25000); await idle(); await sleep(800);
 const field=all('.frappe-control[data-fieldname="document_type"]').find(e=>e.offsetParent);
-return {{shown: !!field, value: $(field).find('select, input').val()||''}};"""},
-        {"name": "点提交", "shot": True, "file": "2-submit", "js": JS + ACTION + """
-const via=await action(__('Submit')); await until(()=>document.querySelector('.form-message.red, .msgprint, .desk-alert'), 30000); await idle(); await sleep(1500);
-return {via, said: [...document.querySelectorAll('.form-message, .msgprint, .desk-alert')].filter(e=>e.offsetParent).map(e=>e.innerText.trim())};"""},
-        {"name": "只改备注保存", "shot": True, "file": "3-still-debit", "js": SAVE % ("notes", "'flow checked'", record)},
-        {"name": "改成税务发票保存", "shot": True, "file": "4-tax-invoice", "js": SAVE % ("document_type", "'tax_invoice'", record)},
+return {{shown: !!field, value: field?.fieldobj?.get_value()||'', text: $(field).find('select, input').val()||''}};"""},
+        {"name": "点提交", "wait_ms": 1500, "shot": True, "file": "2-submit", "js": JS + ACTION + """
+const via=await action(__('Submit')); await until(()=>frappe.get_route().length===1, 40000); await idle(); await sleep(1200);
+return {via, route: frappe.get_route()};"""},
+        # 提交后回到列表：再打开这张，页上那条红色提示写着停下的原因
+        {"name": "停下的原因", "shot": True, "file": "3-reason", "js": JS + f"""
+frappe.set_route('pearnly-intake', 'new', {record});
+await until(()=>document.querySelector('.form-message.red'), 25000); await idle(); await sleep(800);
+return {{said: [...document.querySelectorAll('.form-message')].filter(e=>e.offsetParent).map(e=>e.innerText.trim())}};"""},
+        {"name": "只改单号保存", "shot": True, "file": "4-still-debit", "js": SAVE % ("invoice_number", "'FLOW-FS-EDITED'", record)},
+        {"name": "改成税务发票保存", "shot": True, "file": "5-tax-invoice", "js": SAVE % ("document_type", "'tax_invoice'", record)},
     ]
 
 
@@ -104,11 +116,11 @@ def judge(params, results, camera_code=None):
          and len(card.get("buttons") or []) == 2 and not any("cowork_save" in b for b in card["buttons"])},
         {"case": "普通税票照常先问（付款方式没记）", "seen": plain,
          "ok": bool(plain.get("asking")) and (plain.get("messages") or [{}])[-1].get("quick", 0) > 1},
-        {"case": "编辑页的单据类型显示借项通知单，和原因对得上；点提交照旧在页面上说原因（12-19 定这一页先不改）", "seen": [by.get("打开编辑页"), by.get("点提交")],
-         "ok": (by.get("打开编辑页") or {}).get("value") == "debit_note" and any("Express" in text for text in (by.get("点提交") or {}).get("said") or [])},
-        {"case": "只改备注保存：还是借项通知单，仍然停", "seen": by.get("只改备注保存"),
-         "ok": bool((by.get("只改备注保存") or {}).get("via")) and (by.get("只改备注保存") or {}).get("type") == "debit_note"
-         and (by.get("只改备注保存") or {}).get("note") == "debit_note"},
+        {"case": "编辑页的单据类型显示借项通知单，和原因对得上；点提交照旧在页面上说原因（12-19 定这一页先不改）", "seen": [by.get("打开编辑页"), by.get("停下的原因")],
+         "ok": (by.get("打开编辑页") or {}).get("value") == "debit_note" and any("Express" in text for text in (by.get("停下的原因") or {}).get("said") or [])},
+        {"case": "只改单号保存：还是借项通知单，仍然停", "seen": by.get("只改单号保存"),
+         "ok": bool((by.get("只改单号保存") or {}).get("via")) and (by.get("只改单号保存") or {}).get("type") == "debit_note"
+         and (by.get("只改单号保存") or {}).get("note") == "debit_note"},
         {"case": "改成税务发票保存一次：不再判成借项", "seen": by.get("改成税务发票保存"),
          "ok": bool((by.get("改成税务发票保存") or {}).get("via")) and (by.get("改成税务发票保存") or {}).get("type") == "tax_invoice"
          and (by.get("改成税务发票保存") or {}).get("note") == ""},
@@ -122,8 +134,8 @@ from pearnly_cowork.history import storage
 from pearnly_cowork.push.application import service
 doc = storage.read({params['debit']!r})
 fields = json.loads(doc.pages)[0]["fields"]
-print(json.dumps({{"type": fields.get("document_type"), "manual": fields.get("document_type_manual"), "notes": fields.get("notes"), "stop": service.face_stop(doc),
+print(json.dumps({{"type": fields.get("document_type"), "manual": fields.get("document_type_manual"), "number": fields.get("invoice_number"), "stop": service.face_stop(doc),
                   "line": face_card(doc.name)}}, default=str))
 """)
-    return [{"case": "改了类型就照人定的：不再拦，LINE 照常往下问；备注那次也存住了", "saved": got,
-             "ok": got.get("type") == "tax_invoice" and got.get("manual") == "tax_invoice" and got.get("notes") == "flow checked" and got.get("stop") == "" and bool((got.get("line") or {}).get("asking"))}]
+    return [{"case": "改了类型就照人定的：不再拦，LINE 出带「保存」的卡；改单号那次也存住了", "saved": got,
+             "ok": got.get("type") == "tax_invoice" and got.get("manual") == "tax_invoice" and got.get("number") == "FLOW-FS-EDITED" and got.get("stop") == "" and any("cowork_save" in b for m in (got.get("line") or {}).get("messages") or [] for b in m.get("buttons") or [])}]
