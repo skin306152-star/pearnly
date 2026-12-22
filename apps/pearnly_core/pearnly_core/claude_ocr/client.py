@@ -229,7 +229,8 @@ def _edge_part(key, body):
         import hashlib
 
         extra = {"hint": hint, "strong": strong} if hint or strong else {}  # 一致性定向重读（``segments.reconcile``）
-        ranged = first > 1 or bool(extra)
+        # 只读第一段里的几页（单独再读第 1 页）也要带页范围：不带的话对上的是第一段整段的检查点，拿回来的是前 8 页的票
+        ranged = first > 1 or bool(extra) or last < claude_engine.PAGES_PER_CALL
         here = key + (f":p{first}-{last}" if ranged else "") + (
             f":h{hashlib.sha256(f'{hint}{strong}'.encode()).hexdigest()[:16]}" if extra else "")
 
