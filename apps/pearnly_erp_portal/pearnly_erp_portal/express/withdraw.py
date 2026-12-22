@@ -97,8 +97,12 @@ def release(doctype, name) -> bool:
 # ---------------- CC 工具（同 Cowork `cowork_withdraw_push`：先出允许卡，逐张撤、逐张回结果） ----------------
 
 
+def _given(tool_input) -> list:
+    return list(dict.fromkeys(str(item) for item in tool_input.get("documents") or [] if item))
+
+
 def _asked(tool_input) -> list:
-    return list(dict.fromkeys(str(item) for item in tool_input.get("documents") or [] if item))[:WITHDRAW_MAX]
+    return _given(tool_input)[:WITHDRAW_MAX]
 
 
 def _found(document, tool_input) -> tuple:
@@ -118,7 +122,7 @@ def _found(document, tool_input) -> tuple:
 
 
 def withdraw_push(tool_input) -> str:
-    """撤回还在等电脑写进 Express 的单（同单据 Express 弹窗的「撤回」，`api.withdraw`）。"""
+    """撤回还在等电脑写进 Express 的单（同单据 Express 弹窗的「撤回」，`api.withdraw`）。超过一次上限的逐张回「没做」（同 Cowork）。"""
     from pearnly_erp_portal.express import api
 
     documents = _asked(tool_input)
@@ -139,7 +143,7 @@ def withdraw_push(tool_input) -> str:
             results.append({"document": document, "number": number, "status": "not_withdrawn", "reason": str(error)[:300]})
             continue
         results.append({"document": document, "number": number, "status": "withdrawing" if view.get("withdrawing") else "withdrawn"})
-    return direct_push.dumps({"results": results})
+    return direct_push.dumps({"results": results + direct_push.beyond(_given(tool_input), WITHDRAW_MAX, "not_withdrawn")})
 
 
 def _number(kind, name) -> str:
