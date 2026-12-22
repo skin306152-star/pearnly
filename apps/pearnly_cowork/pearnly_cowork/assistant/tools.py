@@ -24,6 +24,7 @@ from pearnly_core.assistant import direct_push, projects, waits
 from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.connections import api as connections_api
+from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.mrerp import needs as mrerp_needs
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.folder_intake import destinations, rules
@@ -312,6 +313,7 @@ def _with_page(row, anchors=None) -> dict:
         pages = None
     page = history_contracts.primary_page_fields(pages if isinstance(pages, list) else [])
     row.update({key: page.get(key) for key in PAGE_SHOWN})
+    row["document_type"] = doc_sanity.shown_type(page) or None
     row["direction"] = judged_direction(page, workspace, row.get("push_connection"), row.get("push_account_set"),
                                         anchors) or None
     return row
@@ -1661,6 +1663,7 @@ def _document(name, names=None) -> dict:
     out.update(_push_target(doc))
     out.update({key: page.get(key) for key in ("document_type", "seller_tax", "seller_branch", "buyer_name",
                                                 "buyer_tax", "subtotal", "vat", "discount", "wht_amount", "currency")})
+    out["document_type"] = doc_sanity.shown_type(page) or None
     # 50 ทวิ 的 document_type 是 other：说清是预扣税凭证（转账凭条的票种本身已说明），同存档、推送门槛同一条规则
     if policy_rules.document_class(page) == policy_rules.CERTIFICATE:
         out["document_kind"] = policy_rules.CERTIFICATE
@@ -2390,7 +2393,7 @@ EDITABLE = ("seller_name", "seller_tax", "seller_addr", "seller_branch", "buyer_
             "wht_amount", "currency", "notes", "direction", "posting_kind")
 AMOUNTS = ("subtotal", "vat", "discount", "total_amount", "wht_amount")
 TAX_IDS = ("seller_tax", "buyer_tax")
-CHOICES = {"document_type": ("tax_invoice", "simplified_tax_invoice", "receipt", "credit_note", "payment_evidence",
+CHOICES = {"document_type": ("tax_invoice", "simplified_tax_invoice", "receipt", "credit_note", "debit_note", "payment_evidence",
                              "order_evidence", "other"),
            "direction": ("purchase", "sales"), "posting_kind": ("service", "stock")}
 # 明细行：品名 / 数量 / 单价 / 金额，加复核页每行的过账类型（服务 / 存货，Express 行级判据 `item_posting_kinds`）
@@ -2463,6 +2466,7 @@ def _detail(doc) -> dict:
            "duplicate_warning": doc.get("duplicate_warning"), "pages": len(pages), **_push_target(doc)}
     out = _account_named(_with_stop_target(out, _stop_target(doc)), doc.get("push_connection"), "push_account_set")
     out.update({key: fields.get(key) for key in DETAIL_FIELDS})
+    out["document_type"] = doc_sanity.shown_type(fields) or None
     out["items"] = [_filled({key: row.get(key) if key != "subtotal" else row.get("subtotal", row.get("amount"))
                              for key in ITEM_COLUMNS}) for row in (fields.get("items") or [])[:ITEMS_SHOWN]
                     if isinstance(row, dict)]
@@ -2597,12 +2601,17 @@ def edit_document(tool_input) -> str:
                 fields.pop("date", None)
         else:
             fields[target] = value
+        if key == "document_type":
+            # 用户定的类型压过识别判的借项 / 贷项（同编辑页，`doc_sanity.note_kind`）
+            fields.pop(doc_sanity.TYPE_MANUAL, None) if value is None else fields.update({doc_sanity.TYPE_MANUAL: value})
     if rows is not None:
         fields["items"] = _kept_kinds(before.get("items"), rows)
     pages[index] = {**pages[index], "fields": fields}
     try:
         saved = storage.update_pages(name, pages, str(tool_input["version"]))
-        document_checks.record(name, before, fields, [("date_raw" if key == "date" else key) for key in cleaned] +
+        # 改动记录里的单据类型写人看到的那一个（借项通知单 → 税务发票），不写存的票种码
+        seen = [{**side, "document_type": doc_sanity.shown_type(side) or None} for side in (before, fields)]
+        document_checks.record(name, *seen, [("date_raw" if key == "date" else key) for key in cleaned] +
                                (["date"] if "date" in cleaned else []), items_changed=rows is not None, basis=basis)
         frappe.db.commit()
     except (frappe.ValidationError, frappe.PermissionError) as error:

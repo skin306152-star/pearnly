@@ -1164,6 +1164,7 @@ Transaction type	业务类型	ประเภทรายการ	取引区分
 Tax Invoice	税务发票	ใบกำกับภาษี	税務請求書	
 Abbreviated Tax Invoice	简式税务发票	ใบกำกับภาษีอย่างย่อ	簡易税務請求書	
 Credit Note	贷项通知单	ใบลดหนี้	返品・値引伝票	
+Debit Note	借项通知单	ใบเพิ่มหนี้	追加請求伝票	
 Payment Evidence	付款凭证	หลักฐานการชำระเงิน	支払証跡	
 Order Evidence	订单截图	หลักฐานคำสั่งซื้อ	注文記録	
 Other	其他	อื่น ๆ	その他	

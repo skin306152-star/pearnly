@@ -25,7 +25,7 @@ import re
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from pearnly_core.tax_documents import rules as tax_rules
+from pearnly_core.tax_documents import codes, rules as tax_rules
 
 # 票面 currency 字段归一小写后,视为"泰铢/未标注"的取值(放行)。其余一律视外币。
 _THB_CURRENCY = {"", "thb", "บาท", "baht", "฿", "thai baht"}
@@ -84,6 +84,29 @@ def _parse_iso_date(raw: Any) -> Optional[date]:
         return None
 
 
+TYPE_MANUAL = "document_type_manual"  # 人在编辑页 / 对话里定的单据类型（票种码，或 ``debit_note``）：定了就照它，不再看识别与措辞
+
+
+def note_kind(fields: Dict[str, Any]) -> str:
+    """这张票判成贷项（``credit_note``）/ 借项（``debit_note``）通知单还是都不是（空串）：人定的类型 > 票种码与识别给的种类 > 票面措辞。
+    推送前停下（:func:`check_document`）与卡片、编辑页上显示的单据类型同一判据，说的和看到的对得上（12-22）。"""
+    manual = str(fields.get(TYPE_MANUAL) or "").strip().lower()
+    if manual:
+        return manual if manual in codes.NOTE_LABELS else ""
+    blob = _text_blob(fields)
+    doc_type = str(fields.get("document_type") or "").strip().lower()
+    if doc_type == codes.CREDIT_NOTE or any(k in blob for k in _CREDIT_KW):
+        return codes.CREDIT_NOTE
+    if tax_rules.is_debit_note(fields.get("doc_kind") or doc_type, blob):
+        return codes.DEBIT_NOTE
+    return ""
+
+
+def shown_type(fields: Dict[str, Any]) -> str:
+    """给人看的单据类型：判成借项 / 贷项的显示判出来的，其余是票种码。"""
+    return note_kind(fields) or str(fields.get("document_type") or "")
+
+
 def check_document(
     fields: Dict[str, Any],
     history: Dict[str, Any],
@@ -107,13 +130,11 @@ def check_document(
             return f"currency_not_thb:{marker[:12]}"
 
     # 2 · 贷项/退货单:应走负向冲销。document_type 优先,措辞兜底。
-    doc_type = str(fields.get("document_type") or "").strip().lower()
-    if doc_type == "credit_note" or any(k in blob for k in _CREDIT_KW):
-        return "credit_note"
-
     # 2b · 增项通知单:Claude 识别给的种类(``doc_kind``,票种码记作税票)优先,票面措辞兜底(同贷项)。
-    if tax_rules.is_debit_note(fields.get("doc_kind") or doc_type, blob):
-        return "debit_note"
+    # 人定过单据类型的照人定的(:func:`note_kind`)。
+    note = note_kind(fields)
+    if note:
+        return note
 
     # 3 · 日期合理性:古董日期(POS 时钟没设印佛历 2513=1970 · 真机语料)/ 未来日期 → 标可疑复核。
     # 与录入侧 ocr_corrections 日期合理窗同口径(y<2000 必假)。

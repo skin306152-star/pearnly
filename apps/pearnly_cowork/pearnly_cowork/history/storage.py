@@ -14,6 +14,7 @@ from . import categories, duplicates, names, review
 from pearnly_core.express_rules.contracts.history import (HistoryContractError, PARTY_FIELDS, initial_history, prepare_pages,
     extract_party_fields, extract_summary_fields, list_status, normalize_posting_kind, primary_page, primary_page_fields)
 from pearnly_core.express_rules.contracts.push import declared_direction_pages
+from pearnly_core.express_rules.push import doc_sanity
 
 DOCTYPE = "Cowork OCR History"
 _CREATE_TOKEN = object()
@@ -282,6 +283,8 @@ def project(doc, warn=True):
         result[key] = parse(doc.get(key) or "null")
     result["review_reasons"] = parse(doc.get("review_reasons") or "[]")
     result["posting_kind"] = normalize_posting_kind(doc.posting_kind)
+    # 判成借项 / 贷项通知单的：编辑页「单据类型」照判出来的显示（与卡片上的原因、推送停下的同一判据，12-22）
+    result["note_kind"] = doc_sanity.note_kind(primary_page_fields(result["pages"] or []) or {})
     result["duplicate_check_status"] = doc.duplicate_check_status or "not_checked"
     result["duplicate_warning"] = duplicates.warning(doc) if warn else None
     if doc.source_file:
