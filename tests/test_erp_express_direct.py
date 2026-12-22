@@ -1976,16 +1976,28 @@ class LinkStates(PushModule):
         with mock.patch.object(operator, "waiting_targets", lambda: set()), mock.patch.object(tasks, "wake_waiting", lambda: None), \
                 mock.patch.object(self.push, "send", send), mock.patch.object(frappe, "cache", cache, create=True), \
                 mock.patch.object(self.push.time, "monotonic", lambda: clock[0]):
-            with mock.patch.object(self.push, "POLL_SECONDS", 1000):
+            kinds = len(self.push.DIRECTIONS)
+            with mock.patch.object(self.push, "POLL_SECONDS", 1000 * kinds):
                 self.push.poll()
             self.assertEqual(sorted(sent), [f"Q-{index:03d}" for index in range(130)])
             self.assertEqual(kept, {})
             sent.clear()
-            with mock.patch.object(self.push, "POLL_SECONDS", 70):
+            with mock.patch.object(self.push, "POLL_SECONDS", 70 * kinds):
                 self.push.poll()
                 self.assertEqual(len(sent), 70)
                 self.push.poll()
             self.assertEqual(set(sent), {f"Q-{index:03d}" for index in range(130)})  # 两轮合起来一张不漏
+            # 一类积压很多时，别的类这一轮照样轮到；名单变化当场重判的也有时限（在报名单的那次请求里）
+            fake.STATE.db.table("ERP Sales Document")["SD-9"] = {
+                "name": "SD-9", "status": "submitted", "company": "CO-1", "creation": self.AFTER,
+                F["state"]: "held", F["reason"]: E.NO_BOOK, F["job"]: None}
+            sent.clear()
+            with mock.patch.object(self.push, "POLL_SECONDS", 5 * kinds):
+                self.push.poll()
+            self.assertIn("SD-9", sent)
+            sent.clear()
+            self.push.rejudge_no_book()
+            self.assertEqual(len(sent), self.push.REJUDGE_SECONDS)
 
     def test_a_lock_wait_on_one_document_does_not_stop_the_minute_round(self):
         """12-03 取号等锁 ⑥：每分钟那一轮里一张撞上等锁超时（1205）或冲突：只回滚这一张、下一分钟再交；这一轮照常往下走

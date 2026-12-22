@@ -45,6 +45,7 @@ POLL_MAX = 100  # 改状态的整批重排（:func:`detach`、:func:`requeue_unm
 # 每分钟那一轮（:func:`poll`）最多做这么久：定时任务的默认时限是 300 秒，超了整轮被杀、代录叫醒与 MR.ERP 巡检都不跑。做不完的
 # 下一轮从停下的地方接着（:func:`_retry`），不是每轮都从最旧的开始
 POLL_SECONDS = 120
+REJUDGE_SECONDS = 10  # 名单变化时当场重判（:func:`rejudge_no_book`，在报名单的那次请求里）最多做这么久，剩下的归下一分钟那一轮
 COMPANY = "ERP Company"
 
 
@@ -1274,8 +1275,8 @@ def poll():
     setattr(frappe.local, TASK_CACHE, {})  # 这一轮里一个代录任务只查一次（`task_open`）；frappe.local 随这次后台任务结束
     # 交给代录、在任务里等电脑的单不按直写重试（归代录；原来会被这一轮当成直写写进去），由任务自己再交（11-10）
     hands_on = operator.waiting_targets()
-    until = time.monotonic() + POLL_SECONDS
     for doctype in DIRECTIONS:
+        until = time.monotonic() + POLL_SECONDS / len(DIRECTIONS)  # 每类各一份时间：一类积压很多时别的类照样轮到
         _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "status": ready(doctype)}, hands_on, until)
     hands_on_tasks.wake_waiting()  # 代录任务里等电脑的单：叫醒任务再按代录交一次（电脑没好就继续等）
     mrerp_push.poll()  # 功能关着时直接返回
@@ -1285,15 +1286,16 @@ def poll():
 def rejudge_no_book():
     """账套名单有变化（电脑新报上 / 改了账套，`companies.announce`）：停在「没有账套」的单当场按此刻的名单再准备一次，不等每分钟那
     一轮（12-04 testerp：准备时这家一本账套都没连，之后账套报上来了，单子却一直停着，待处理那句按此刻名单列期间、读起来自相矛盾；
-    测试环境调度停着时一直不好）。同每分钟那一轮：交给代录的不动、MR.ERP 的不看、全部看完、一张撞等锁只回滚这一张。"""
+    测试环境调度停着时一直不好）。同每分钟那一轮：交给代录的不动、MR.ERP 的不看、最多做 :data:`REJUDGE_SECONDS`、一张撞等锁只回滚这一张。"""
     from pearnly_erp_portal.express import operator
 
     setattr(frappe.local, TASK_CACHE, {})
     hands_on = operator.waiting_targets()
+    until = time.monotonic() + REJUDGE_SECONDS
     try:
         for doctype in DIRECTIONS:
             _retry(doctype, {"ledger_state": ["in", contracts.OPEN_STATES], "ledger_reason": contracts.NO_BOOK,
-                             "status": ready(doctype)}, hands_on)
+                             "status": ready(doctype)}, hands_on, until)
     finally:
         setattr(frappe.local, TASK_CACHE, None)
 
