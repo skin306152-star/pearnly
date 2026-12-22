@@ -95,6 +95,7 @@
 			f("payment_method", "Collection Method", "Select", {options: u.options(["cash", "transfer", "promptpay", "other"]),
 				depends_on: "eval:doc.is_paid && doc.doc_kind === 'receipt'"}),
 			f("payment_date", "Collection Date", "Date", {depends_on: "eval:doc.is_paid && doc.doc_kind === 'receipt'"}),
+			f("due_date", "Due Date", "Date", {depends_on: "eval:!doc.is_paid && doc.doc_kind === 'receipt'"}),
 			f("payment_note", "Collection Remarks", "Small Text", {hidden: editable, read_only: 1}),
 			u.section("trade.buyer"),
 			p.entry_choice_field("Customer", editable),

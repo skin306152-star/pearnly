@@ -182,6 +182,8 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
         info["company"] = str(batch["company"])[:140]  # 站点上的公司编号：CC 重启后页面拿它向站点核这一批
     if not info["id"] or info["index"] < 1 or info["total"] < info["index"]:
         raise ValueError("bad operator batch")
+    # 票面的到期日（12-22）代录还不会填：先不带，照旧用对方档的账期。代录接上时连同 ``_DIRECT_ONLY_HEADER``、载荷版本一起放开
+    payload = {key: value for key, value in payload.items() if key != "due_date_be"}
     operator = {"batch": info, "vat_included": bool(vat_included)}
     floor = max(OPERATOR_PAYLOAD_VERSION, _operator_guided_floor(payload))
     if target != TARGET_EXPRESS:

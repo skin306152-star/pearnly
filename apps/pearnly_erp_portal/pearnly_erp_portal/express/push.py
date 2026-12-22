@@ -312,6 +312,18 @@ def marks_of(review) -> dict:
             if isinstance(marks, dict) and str(marks.get(key) or "").strip()}
 
 
+def due_of(doctype, doc) -> str:
+    """赊账单写账用的到期日，没有回空（沿用对方档的账期）。销售单的到期日只有票面读出或人填的，有就用；采购单的到期日有按设置带出的
+    默认，票面写了（识别标记 `recognition.checks.marks` 的 ``due``）才用，人改过的以改后的为准。"""
+    if doctype == SALES:
+        return str(doc.get("due_date") or "")[:10]
+    try:
+        found = json.loads(doc.get("ocr_review") or "null")
+    except (TypeError, ValueError):
+        found = None
+    return str(doc.get("due_date") or "")[:10] if isinstance(found, dict) and found.get("due") else ""
+
+
 def party_of(doctype, row, name, tax_id="", branch=""):
     """交给写账规则的对方（码、名称、税号、分店）：挂的档 ``row`` + 单头的名称（采购还有单头的税号、分店，销售单不存）。
     推送（:func:`_party`，存下的单）与提交前的判定（:func:`form_document`，提交时会挂上的档）都从这里取，「要人选一次」的答案
@@ -459,7 +471,7 @@ def form_document(doctype, payload, company) -> dict:
     company_row = frappe.db.get_value(COMPANY, company, ["tax_id", "branch"], as_dict=True) or {}
     return {**unfit, **contracts.document(ref="preflight", direction=DIRECTIONS[doctype], doc_date=str(payload.get("doc_date") or
                               frappe.utils.nowdate()), number=number, company=company_row, party=party, paid=paid,
-                              has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""),
+                              has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""), due=due_of(doctype, payload),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
                               currency=currency, ticket=str(payload.get("intake") or ""),
                               unnumbered=doctype == PURCHASE and not str(payload.get("doc_no") or "").strip(),
@@ -527,7 +539,7 @@ def _document(doctype, name) -> dict:
     body = contracts.document(ref=ref(doc.name, doc.creation), direction=DIRECTIONS[doctype],
                               doc_date=str(doc.doc_date), number=number,
                               company=company, party=_party(doctype, doc), paid=paid, has_vat=bool(doc.has_vat),
-                              total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency,
+                              total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency, due=due_of(doctype, doc),
                               # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
                               ticket=doc.system_no or doc.name,
                               unnumbered=doctype == PURCHASE and not str(doc.doc_no or "").strip(),

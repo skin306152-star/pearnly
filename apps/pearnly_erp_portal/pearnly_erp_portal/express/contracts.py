@@ -411,8 +411,7 @@ def unit_remarks(units: list, kind: str) -> list:
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
-             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", unnumbered=False,
-             department: str = "") -> dict:
+             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", due="") -> dict:
     """一张已提交的 ERP 单 → 交给网关的单据。``ticket``：还没提交的收单给收单记录名（只管这一张的答案按它记，:func:`pages`）。
     ``unnumbered``：采购单没填供应商发票号（``number`` 是我方单号）：Express 的发票号栏留空，同 Cowork（:func:`pages`，用户 12-22）；
     MR.ERP 的发票号是必填，照旧用我方单号（`mrerp.contracts`）。
@@ -458,6 +457,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       # 提交前的表单里人在客户 / 供应商栏选的档（`push.form_document`）：同税号几个档时它就是这张票的答案
                       **({"picked": True} if party.get("picked") is True else {})},
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
+            # 票面的到期日 / 账期（赊账单才带）：写账按它写到期日；不带沿用对方档的账期
+            **({"due_date": str(due)[:10]} if due and not paid else {}),
             "currency": (str(currency or "THB").strip().upper() or "THB")[:3],
             "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items,
             **({"department": str(department).strip()[:20]} if str(department or "").strip() else {}),
@@ -603,6 +604,7 @@ def pages(doc: dict) -> list:
         "currency": doc["currency"],
         "subtotal": doc["subtotal"], "vat": doc["vat"], "total_amount": doc["total"],
         "payment_status": "paid" if doc["paid"] else "unpaid",
+        **({"due_date": doc["due_date"]} if doc.get("due_date") else {}),
         # 进项按可抵进项的货票车道（有明细、按行声明库存 / 服务）
         "posting_item_type_manual": "goods",
         f"{them}_name": party["name"], f"{them}_tax": party["tax_id"], f"{them}_branch": party["branch"],

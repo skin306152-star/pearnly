@@ -25,7 +25,7 @@ from pearnly_erp_portal.masters import access as master_access
 DOCTYPE = "ERP Sales Document"
 LINE_DOCTYPE = "ERP Sales Document Line"
 
-HEAD_FIELDS = ("customer", "party_type", "address", "source", "source_file", "note",
+HEAD_FIELDS = ("customer", "party_type", "address", "source", "source_file", "note", "due_date",
                "image_sha256", "printed_total", "ocr_review")
 LINE_FIELDS = ("item_type", "product", "description", "qty", "unit", "unit_price", "discount",
                "discount_pct", "vat_applicable", "warehouse", "new_item", "unit_read")
