@@ -676,6 +676,8 @@
 				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
 					.on("click", event => void withdraw(record, $(event.currentTarget))).appendTo(row);
 			} else if (waiting) $("<div class='form-message blue'>").text(waiting).appendTo(wrapper);
+			// 写成了、新建的对方档地址没写全：黄条说明没写进去的是哪一截（服务端读时补的 `push_note`，12-22）
+			if (record?.push_note) $("<div class='form-message yellow'>").text(record.push_note).appendTo(wrapper);
 			if ((record?.last_push_reason && (pushed === "manual" || !pushed)) || many) {
 				const reason = String(record.last_push_reason || ACCOUNT_SET_AMBIGUOUS);
 				// 结果不明（服务端按推送记录判的 `push_unknown`，同录入列表；旧码照旧认）：黄条、先写「结果不明」，给「核对」（11-25）
