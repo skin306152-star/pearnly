@@ -92,7 +92,7 @@ class NoDrift(unittest.TestCase):
         self.assertNotIn("simplified_tax_invoice", express)
 
     def test_the_contract_is_pure(self):
-        allowed = {"re", "dataclasses", "decimal", "typing", "pearnly_core"}
+        allowed = {"re", "dataclasses", "datetime", "decimal", "typing", "pearnly_core"}  # 标准库里的纯计算；日期只做加减（账期 → 到期日，12-22）
         for path in (ROOT / "apps/pearnly_core/pearnly_core/tax_documents").glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
