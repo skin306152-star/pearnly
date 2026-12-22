@@ -284,6 +284,10 @@ class FakeExpress:
         return [{"hwnd": 2100 + n, "cls": "Edit", "rect": [1200, 834 + n * 34, 1300, 866 + n * 34], "text": text, "label": label}
                 for n, (label, text) in enumerate(cells)]
 
+    def foot_key(self) -> str:
+        return {"หักส่วนลด": "disc", "หักเงินมัดจำ": "deposit", "ภาษีมูลค่าเพิ่ม": "rate",
+                "สถานที่ส่งของ": "place"}[self.footer()[self.focus[1]]["label"]]
+
     def focus_info(self) -> Dict:
         if self.dialogs:
             if self.focus == ("unit", "ok"):
@@ -329,8 +333,7 @@ class FakeExpress:
         if self.focus is None:
             return
         if self.focus[0] == "foot":
-            key = {"หักส่วนลด": "disc", "หักเงินมัดจำ": "deposit", "ภาษีมูลค่าเพิ่ม": "rate",
-                   "สถานที่ส่งของ": "place"}[self.footer()[self.focus[1]]["label"]]
+            key = self.foot_key()
             self.foot[key] = text if self.select_all else self.foot.get(key, "") + text
         elif self.focus[0] == "head":
             label = self.focus[1]
@@ -575,6 +578,8 @@ class FakeExpress:
                 self.head[self.focus[1]] = ""
             elif self.focus and self.focus[0] == "grid" and self.select_all and not self.inject.get("no_delete"):
                 self.grid[self.focus[1]][self.focus[2]] = ""
+            elif self.focus and self.focus[0] == "foot" and self.select_all:
+                self.foot[self.foot_key()] = ""
             self.select_all = False
         elif len(name) == 1:
             self._type(name)
