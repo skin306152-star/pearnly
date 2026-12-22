@@ -324,6 +324,49 @@ class PurchaseToSaleLoopTest(unittest.TestCase):
         self.assertEqual(kept(old.docnum), before)
         self.assertEqual(kept(new.docnum)[0], "0")
 
+    def test_same_named_stock_items_take_the_one_whose_tax_matches_the_line(self):
+        """12-22：同名库存品免税、应税各一件（应税那件在前），原来取第一件，免税的货记到应税那件的库存上。采购、销售同一处定。"""
+        self.assertTrue(self._buy(_purchase("PO-7701", "1000.00", "70.00", "1070.00", 100, 10)).ok)
+        taxed = product_master.find_stock_item_code(self.acct, ITEM)
+        t = dbf.Table(str(self.acct / "STMAS.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        try:
+            row = next({name: r[name] for name in t.field_names} for r in t if (r.STKCOD or "").strip() == taxed)
+            t.append({**row, "STKCOD": "FREE-01", "VATCOD": "0"})
+        finally:
+            t.close()
+
+        def code(result):
+            self.assertTrue(result.ok, result.error)
+            return self._rows("STCRD", DOCNUM=result.docnum)[0].STKCOD.strip()
+
+        def bought(ref, exempt, **over):
+            vat = "0.00" if exempt else "7.00"
+            payload = _purchase(ref, "100.00", vat, f"{100 + float(vat):.2f}", 10, 10)
+            if exempt:
+                payload["lines"] = [{"acc": PURCHASE_ACC, "side": "D", "amount": "100.00", "desc": "ซื้อ"},
+                                    {"acc": AP_ACC, "side": "C", "amount": "100.00", "desc": "เจ้าหนี้"}]
+                payload["items"] = [{**payload["items"][0], "vat_exempt": True}]
+                payload["vat_fields"] = {"AMT01": "0.00", "AMTRAT0": "100.00"}
+            payload["items"] = [{**payload["items"][0], **over}]
+            return code(self._buy(payload))
+
+        self.assertEqual(bought("PO-7702", True), taxed)  # 没开「按商品记增值税」：税码不起作用，照旧第一件
+        with mock.patch.object(W.account_rules, "per_item_vat", lambda _d: True):
+            self.assertEqual(bought("PO-7703", True), "FREE-01")
+            self.assertEqual(bought("PO-7704", False), taxed)
+            self.assertEqual(bought("PO-7705", True, code=taxed), taxed)  # 人选定的照人选
+            plain = _purchase("PO-7706", "100.00", "0.00", "100.00", 10, 10)  # 没有税也没标免税：分不出，照旧
+            plain["lines"] = [{"acc": PURCHASE_ACC, "side": "D", "amount": "100.00", "desc": "ซื้อ"},
+                              {"acc": AP_ACC, "side": "C", "amount": "100.00", "desc": "เจ้าหนี้"}]
+            self.assertEqual(code(self._buy(plain)), taxed)
+            sale = _sale(5, 30, "150.00", "0.00", "150.00")
+            sale["lines"] = [line for line in sale["lines"] if float(line["amount"])]
+            sale["items"] = [{**sale["items"][0], "vat_exempt": True}]
+            sale["vat_fields"] = {"AMT01": "0.00", "AMTRAT0": "150.00"}
+            self.assertEqual(code(self._sell(sale)), "FREE-01")
+            self.assertEqual(code(self._sell({**_sale(5, 30, "150.00", "10.50", "160.50"), "ref_no": "SO-7702"})), taxed)
+
     def test_two_receipts_then_sale_carries_real_cogs(self):
         """进 100@฿10 + 100@฿14 → 200 件 / ฿2400 / 均价 ฿12;卖 50 件 → COGS ฿600、结存 150 件 / ฿1800。
 

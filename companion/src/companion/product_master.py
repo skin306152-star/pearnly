@@ -559,6 +559,30 @@ def line_exempt(item, per_item_vat: bool) -> Optional[bool]:
     return bool(isinstance(item, dict) and item.get("vat_exempt") is True)
 
 
+def same_name_by_vat(account_dir: Path, payload: Dict) -> Dict:
+    """库存行没选定编码、账套里同名库存品免税与应税各有的：定成税种对得上的那件（填 ``code``），其余原样回（主会话 12-22 定）。
+
+    原来取找到的第一件，免税的货可能记在应税那件的库存上。只管开了「按商品记增值税」的账套（别的账套物料税码不起作用）、票上有税或标了
+    免税的单；同名的税种都一样、或没有对得上的，照旧按品名找。代录开工前本来就看税种（``express_operator.masters``）。"""
+    items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
+    rows = [it for it in items if str(it.get("item_mode") or "").strip() in ("stock_item", "stock_sale") and not str(it.get("code") or "").strip()]
+    if not rows or not (payload.get("vat_fields") or float(payload.get("vat_amount") or 0)):
+        return payload
+    from . import account_rules
+
+    if not account_rules.per_item_vat(account_dir):
+        return payload
+    chosen = {}
+    for it in rows:
+        found = stock_lookup.find_rows(account_dir, str(it.get("name") or ""), (_STOCK_TYPE,))
+        fits = [row for row in found if (row["vatcod"] == EXEMPT_VATCOD) == bool(line_exempt(it, True))]
+        if fits and len(fits) < len(found):  # 有存货的优先，同 ``stock_sale.find_stock_item``
+            chosen[id(it)] = next((row for row in fits if row["totbal"] > 0), fits[0])["stkcod"]
+    if not chosen:
+        return payload
+    return {**payload, "items": [{**it, "code": chosen[id(it)]} if id(it) in chosen else it for it in payload.get("items") or []]}
+
+
 def uses_account_item(account_dir: Path, mode: str, account: str, *, exempt: Optional[bool] = None, rec=None) -> bool:
     """这一行落到「编码 = 科目码」的物料上吗——直写(`dbf_detail.resolve_line`)与代录开工前建档(`express_operator.masters`)
     同一个判定(12-10 用户定「已定科目为准」,评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md):行上已经定了科目

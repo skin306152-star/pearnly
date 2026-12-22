@@ -21,8 +21,8 @@ HP/RR 格,按日历月只能解释 17 个、按 ISPRD 期号 206 个全中。
 
 本文件与 `bridge/writepath/fiscal_period.py` 是**同源复制而非共享**:桥与小助手是两条独立
 发版线,互不 import(闸 `test_bridge_never_imports_companion` 锁着反向)。桥那份还带关账锁
-闸(LOCK 列 → 拒单);小助手这条写路原来只搬期号判定这一半,1.12.0 起只对带 ``respect_period_lock`` 的载荷(ERP 的单)
-看锁(:func:`locked`),Cowork 的推送照旧不看。
+闸(LOCK 列 → 拒单);小助手这条写路原来只搬期号判定这一半,1.12.0 起对带 ``respect_period_lock`` 的载荷(ERP 的单,
+12-22 起 Cowork 的也带)看锁(:func:`locked`)。
 """
 
 from __future__ import annotations
@@ -161,7 +161,7 @@ def locked(account_dir, day: dt.date) -> bool:
     全年都锁）。表读不到、日期不在期间窗里：判不出，回 False（这两种由 :func:`resolve_month_field` 照旧报原因）。
 
     1.12.0：只给带 ``respect_period_lock`` 的载荷用（ERP 的单，用户 10-23：上一年度账套被锁写不进时 ERP 要显示原因）。Cowork 的
-    推送不带这个标记，照旧写（行为不变）。"""
+    推送 12-22 起也带。"""
     path = Path(account_dir) / f"{TABLE}.DBF"
     if not path.is_file():
         return False
