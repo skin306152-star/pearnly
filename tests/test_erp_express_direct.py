@@ -3429,7 +3429,7 @@ class DirectWithdraw(PushModule):
         def get_value(doctype, name, *args, **kw):
             if doctype == self.push.jobs.JOB:
                 self.taken(name)
-                return types.SimpleNamespace(**self.rows[name])
+                return types.SimpleNamespace(**{"reason": "", **self.rows[name]})
             return real(doctype, name, *args, **kw)
 
         def request_cancel(name, reason="cancelled"):
@@ -3488,6 +3488,16 @@ class DirectWithdraw(PushModule):
             self.put(state, job=job, reason=reason)
             before = dict(self.docs["PI-1"])
             self.assertEqual((self.pull(), self.docs["PI-1"]), ("settled", before), (state, reason))
+
+    def test_a_job_that_may_already_be_written_is_not_taken_back(self):
+        """电脑领走后没了回执、钉回原来那台（排队中、结果不明）：Express 里可能已有，撤了再重试就是第二张；代录停止同一段。"""
+        self.put(job={"status": "queued", "reason": self.push.jobs.LOST}, reason=E.waiting_computer("PC-1"))
+        before = dict(self.docs["PI-1"])
+        self.assertEqual((self.pull(), self.asked, self.docs["PI-1"]), ("settled", [], before))
+        self.rows["J1"]["request_key"] = self.push.OPERATOR_KEY + "b1:PI-1"
+        self.assertEqual(self.withdraw.pull_back(self.push.PURCHASE, "PI-1", "[OPERATOR_STOPPED]", operator=True), "settled")
+        job = {"status": "queued", "request_key": self.KEY, "reason": self.push.jobs.LOST}
+        self.assertEqual(self.withdraw.shown(self.push.PURCHASE, before, job), {"can_withdraw": False, "withdrawing": False})
 
     def test_the_operator_s_documents_are_stopped_there_not_here(self):
         self.put(job={"status": "queued", "request_key": self.push.OPERATOR_KEY + "b1:PI-1"})
