@@ -810,6 +810,7 @@ Saved as a draft; confirm it before it can be pushed,保存为草稿，确认后
 Saved push choices,保存了推送选项
 Saving push choices,正在保存推送选项
 "Scan to add this account, then send the bind code in LINE.",扫码添加好友，再发送此绑定码。
+See all records,看全部记录
 Seen At,上报时间
 Select Columns,选择列
 Select account,选择科目
@@ -1862,6 +1863,7 @@ shell.wait.checking,核对中 {0}/{1} 页
 shell.wait.elapsed,已用 {0} 秒
 shell.wait.pages,已识别 {0}/{1} 页 · {2}%
 state is invalid or has expired,state 无效或已过期
+team.allRecords,看全部记录
 upload.deferred,暂时无法上传，请稍后重试。
 upload.fileEmpty,文件为空
 upload.tooLarge,文件超过 {0} MB

@@ -1652,7 +1652,6 @@ Search cards,搜索卡片
 Search name or barcode,搜索名称或条码
 Searched tasks,搜索了任务
 Searching tasks,正在搜索任务
-See all records,看全部记录
 Seed Account Set,来源账套
 Seed Connection,来源连接
 Seen At (UTC),上报时间（UTC）
@@ -3234,7 +3233,6 @@ cowork.tax.total,合计
 cowork.team.action.bulkDisable,停用 {0}
 cowork.team.action.bulkEnable,启用 {0}
 cowork.team.active,正常
-cowork.team.allRecords,看全部记录
 cowork.team.disable,停用
 cowork.team.email,邮箱
 cowork.team.enable,启用

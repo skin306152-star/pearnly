@@ -75,7 +75,7 @@ def role_catalog(sc=None) -> list:
                             "grantable": role in mine})
             continue
         if role == menu.ALL_RECORDS_ROLE:
-            catalog.append({"name": role, "label": _("cowork.team.allRecords"), "group": _(groups.get("user", "User Settings")),
+            catalog.append({"name": role, "label": _("team.allRecords"), "group": _(groups.get("user", "User Settings")),
                             "grantable": role in mine})
             continue
         route = routes[role]

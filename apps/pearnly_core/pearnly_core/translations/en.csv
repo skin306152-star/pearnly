@@ -808,6 +808,7 @@ Saved as a draft; confirm it before it can be pushed,Saved as a draft; confirm i
 Saved push choices,Saved push choices
 Saving push choices,Saving push choices
 "Scan to add this account, then send the bind code in LINE.","Scan to add this account, then send the bind code in LINE."
+See all records,See all records
 Seen At,Seen At
 Select Columns,Select Columns
 Select account,Select account
@@ -1860,6 +1861,7 @@ shell.wait.checking,Checking {0}/{1} pages
 shell.wait.elapsed,{0} seconds so far
 shell.wait.pages,Recognized {0}/{1} pages · {2}%
 state is invalid or has expired,state is invalid or has expired
+team.allRecords,See all records
 upload.deferred,Unable to upload right now. Please try again later.
 upload.fileEmpty,File is empty
 upload.tooLarge,File is larger than {0} MB
