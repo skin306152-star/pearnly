@@ -684,7 +684,9 @@
 				$("<button type='button' class='btn btn-xs btn-default ml-2'>").text(__("cowork.push.withdraw"))
 					.on("click", event => void withdraw(record, $(event.currentTarget))).appendTo(row);
 			} else if (waiting) $("<div class='form-message blue'>").text(waiting).appendTo(wrapper);
-			if ((record?.last_push_reason && (pushed === "manual" || !pushed)) || many) {
+			// 上次因为是借项 / 贷项通知单停下、人已把单据类型改掉（12-22）：那句原因不再成立，不显示，再点「提交」就是
+			const released = /^(mrerp_)?(credit|debit)_note\b/.test(String(record?.last_push_reason || "")) && !record.note_kind;
+			if ((record?.last_push_reason && !released && (pushed === "manual" || !pushed)) || many) {
 				const reason = String(record.last_push_reason || ACCOUNT_SET_AMBIGUOUS);
 				// 结果不明（服务端按推送记录判的 `push_unknown`，同录入列表；旧码照旧认）：黄条、先写「结果不明」，给「核对」（11-25）
 				const unknown = Boolean(record.push_unknown) || RESULT_UNKNOWN.test(String(record.last_push_reason));
