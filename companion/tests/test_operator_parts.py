@@ -836,3 +836,13 @@ def test_the_book_waits_for_a_locked_table_and_never_copies_it_whole(tmp_path, m
         book.rows_since({}, ["APTRN"])
     assert caught.value.code == "account_busy"
     assert waits == list(B.DbfBook.BUSY_WAITS)
+
+
+def test_an_amount_that_looks_like_a_message_number_is_not_taken_for_that_message():
+    """P-06：提醒框按编号认；框里只是出现金额 605.00、4,107 的不是那条提醒，不自动按「ตกลง」。"""
+    def name(text):
+        rule = RECIPE.match_dialog(text)
+        return rule["name"] if rule else None
+
+    assert name("Message#. 605 ของไม่พอ") == "stock_warning" and name("Message#.4107.") == "zero_price_list"
+    assert [name(text) for text in ("ยอดรวม 605.00 บาท", "จำนวนเงิน 14,107 บาท", "4,107.50", "0.605")] == [None] * 4
