@@ -1609,6 +1609,54 @@ class PendingTests(unittest.TestCase):
         self.assertTrue(pending.matches({"reason_label": "Choose party", "amount": "1070.50"}, "1070"))
         self.assertFalse(pending.matches({"invoice_no": "A"}, "zz"))
 
+    def _crowded(self):
+        """本人 520 张、同事自己上传 530 张、定时任务读进来 60 张（负责人是同事），时间交错；共 1110 张。"""
+        reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69")])
+        make()
+        rows = {}
+        for prefix, count, owner, source in (("mine", 520, "a@example.com", "F-A"), ("theirs", 530, "boss@example.com", "F-LINE"),
+                                             ("task", 60, "boss@example.com", "F-TASK")):
+            for n in range(count):
+                rows[f"{prefix}{n:03d}"] = history(f"{prefix}{n:03d}", last_push_reason="push.failed", owner=owner, source_file=source,
+                                                   modified=datetime(2026, 10, 14) - timedelta(minutes=n))
+        frappe.db.tables["Cowork OCR History"] = rows
+        frappe.db.tables["Cowork Folder Intake Rule"] = {"R1": Row(name="R1", rule_owner="boss@example.com")}
+        frappe.db.tables["Cowork Folder Intake File"] = {"FI1": Row(name="FI1", source_file="F-TASK")}
+        fresh_request()
+
+    def test_past_five_hundred_i_still_see_only_mine_and_the_scheduled_ones(self):
+        """两条叠在一起（权限第 3 步「只列进本人待录的」+ 去掉 500 张上限）：范围——超过 500 张也只有本人的与定时任务的，一张不少、
+        不混进同事自己上传的；早报不按人，数全部。"""
+        self._crowded()
+        self.assertEqual(frappe.session.user, "a@example.com")
+        names = pending.documents()
+        self.assertEqual(len(names), 580)
+        self.assertEqual({name.rstrip("0123456789") for name in names}, {"mine", "task"})
+        self.assertEqual(len(pending._candidates(permitted=False)), 1110)
+
+    def test_past_five_hundred_the_pages_join_up_in_time_order(self):
+        """同上：分页——两份（本人的、定时任务的）合并按时间排好再切页，翻到底不重不漏。"""
+        self._crowded()
+        pages = [pending.pending(None, 200, None, start)["items"] for start in (0, 200, 400)]
+        self.assertEqual([len(page) for page in pages], [200, 200, 180])
+        joined = [item["document"] for page in pages for item in page]
+        self.assertEqual(joined, pending.documents())
+        self.assertEqual(len(set(joined)), 580)
+        self.assertEqual(set(joined[:4]), {"mine000", "task000", "mine001", "task001"})  # 新的在前，两份交错
+
+    def test_past_five_hundred_the_counts_match_what_i_can_page_to(self):
+        """同上：计数——列表的 count、侧栏总数、CC 工具的 count 都是本人翻得到的张数，不是截过的、也不是全所的。"""
+        self._crowded()
+        self.assertEqual(pending.pending(None, 200)["count"], 580)
+        self.assertEqual(pending.pending_counts()["total"], 580)
+        with mock.patch.object(self._company_tools(), "_filed", lambda: ("", "", "")):
+            last = json.loads(self._company_tools().pending_items({"offset": 550}))
+        self.assertEqual((last["count"], len(last["items"]), last["next_offset"]), (580, 30, None))
+
+    @staticmethod
+    def _company_tools():
+        return importlib.import_module("pearnly_cowork.assistant.company_tools")
+
     def test_a_colleagues_document_is_not_in_my_pending_list(self):
         """用户 12-04：同事上传、还没确认的单不进别人的待处理（代录 / 直写的可选单同一份）；后台汇总（不按人）照常数它。"""
         reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69")])
