@@ -18,7 +18,7 @@
 - 主档三张(STMAS 商品 / ARMAS 客户 / APMAS 供应商)读不到 —— 表不在、账套目录够不着、被 Express 锁着 / 独占打开、读到一半出错 ——
   抛 :class:`MasterReadFailed`(带原因码),绝不当成「读出来是空的」交上去:12-14 线上一台电脑在 Express 占着账套时读,三张全吞成
   0 条、回报成功,服务端拿空表盖掉了好的资料,引导卡把 25 张票卡在「读不到科目表」。表在、打得开、确实 0 行的照实报空。
-- 其余几块(部门、仓库、记账指纹、存货科目组)照旧逐块隔离:读坏了不带 / 给空,不挡主档。
+- 其余几块(部门、仓库、单位表、记账指纹、存货科目组)照旧逐块隔离:读坏了不带 / 给空,不挡主档。
 读不到时调用方不交这一份:按需重读回失败与原因码,平时的心跳不带目录(服务端留着上一份)。
 """
 
@@ -401,6 +401,22 @@ def probe_warehouses(account_dir, used=()) -> List[Dict[str, str]]:
     return out
 
 
+# Express 单位表:ISTAB 里 TABTYP='20' 的行(写账认单位用的也是这一段,`unit_code`)。
+_UNIT_TABTYP = "20"
+
+
+def probe_units(account_dir) -> List[Dict[str, str]]:
+    """ISTAB(TABTYP=20)→ [{code,name,short}]:随单新建的库存物料定不出单位时让人选(12-22),与 ERP 整读(`express_masters`)同形状。"""
+    out: Dict[str, Dict[str, str]] = {}
+    for r in _iter_records(account_dir, "ISTAB"):
+        code = _gv(r, "TYPCOD")
+        if _gv(r, "TABTYP") != _UNIT_TABTYP or not code or code in out:
+            continue
+        short = _gv(r, "SHORTNAM")
+        out[code] = {"code": code, "name": _gv(r, "TYPDES") or short, "short": short}
+    return list(out.values())
+
+
 def _main_location(account_dir) -> str:
     """主仓 ISINFO.MAINLOC(写入时没带仓库码就写它;只读、读不到回空)。"""
     for r in _iter_records(account_dir, "ISINFO"):
@@ -561,8 +577,8 @@ def master_catalog_payload(account_dir) -> Dict[str, Any]:
 
 @S.entry("catalog_report")   # 只读入口（ADR-029）
 def catalog_payload(account_dir) -> Dict[str, Any]:
-    """{products, customers, suppliers, departments, warehouses, fingerprint, isacc_candidates, truncated}。商品 / 客户 / 供应商读不到抛
-    :class:`MasterReadFailed`(不交这一份);其余逐块隔离,仓库读坏了不带这个键(云端当旧版、照写主仓),不报空表冒充「没有仓」。"""
+    """{products, customers, suppliers, departments, warehouses, units, fingerprint, isacc_candidates, truncated}。商品 / 客户 / 供应商读不到抛
+    :class:`MasterReadFailed`(不交这一份);其余逐块隔离,仓库、单位表读坏了不带这个键(云端当旧版:仓照写主仓,单位留着上一份),不报空表冒充「没有仓 / 没有单位」。"""
     products, customers, stock_n = _catalog_masters(account_dir)
     lines = moving = 0
     locations: set = set()
@@ -578,6 +594,11 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
             warehouses = probe_warehouses(account_dir, locations)
         except Exception:
             log.exception("probe_warehouses failed: %s", account_dir)
+    units: List[Dict[str, str]] = []
+    try:
+        units = probe_units(account_dir)
+    except Exception:
+        log.exception("probe_units failed: %s", account_dir)
     usage = None
     try:
         usage = probe_department_usage(account_dir)
@@ -600,6 +621,8 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
         **lists,
         "departments": _optional(probe_departments, account_dir),
         **({"warehouses": warehouses} if warehouses is not None else {}),
+        # 单位表是空的 = 没读到（每本 Express 账都有单位）：不带这个键，云端留着上一份
+        **({"units": units} if units else {}),
         # 读坏了不带这个键（云端当没读到、不预填），不报空的冒充「这份账套从不填部门」
         **({"department_usage": usage} if usage is not None else {}),
         "fingerprint": {

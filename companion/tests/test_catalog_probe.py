@@ -385,3 +385,22 @@ def test_isacc_and_glacc_are_read_once_per_entry_call_however_many_groups(chart,
     assert len(got) == len(plain) + 12 and many == few
     assert got == {c["code"]: c["fit"] for c in CP.probe_isacc_candidates(chart)}
     assert [got[f"S{i:03d}"] for i in range(3)] == [False, True, False]   # 没配成本科目的组不合格
+
+
+def test_the_unit_table_is_reported_like_the_full_read_and_left_out_when_it_cannot_be_read(acct, monkeypatch):
+    """12-22：随单新建的库存物料定不出单位时让人选，选项 = 这本账的单位表（代码、名称、简称，与 ERP 整读同形状）；读不到不带这个键。"""
+    from companion import unit_code
+
+    assert "units" not in CP.catalog_payload(acct)  # 空表 = 没读到
+    for code, short, name in (("ถง", "ถง", "ถัง"), ("CT", "", "หีบ")):
+        _add(acct, "ISTAB", TABTYP="20", TYPCOD=code, SHORTNAM=short, TYPDES=name)
+    _add(acct, "ISTAB", TABTYP="21", TYPCOD="01", TYPDES="คลัง")
+    units = CP.catalog_payload(acct)["units"]
+    assert units == [{"code": "ถง", "name": "ถัง", "short": "ถง"}, {"code": "CT", "name": "หีบ", "short": ""}]
+    assert [row["code"] for row in units] == unit_code.legal_codes(acct)
+
+    def broken(_dir):
+        raise OSError("locked")
+
+    monkeypatch.setattr(CP, "probe_units", broken)
+    assert "units" not in CP.catalog_payload(acct)

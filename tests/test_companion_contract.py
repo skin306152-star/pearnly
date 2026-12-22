@@ -2045,6 +2045,30 @@ class CatalogWarehouses(unittest.TestCase):
                       (ROOT / "apps/pearnly_cowork/pearnly_cowork/connections/reports.py").read_text(encoding="utf-8"))
 
 
+class UnitTableReport(unittest.TestCase):
+    """单位表随心跳目录报（12-22 主会话定：新物料的单位让人选一次，Cowork 要有选项）：``catalog.units`` = ``[{code, name, short}]``，
+    与 ERP 整读（``express_masters`` 的 ``units``）同形状、同一段代码表（ISTAB 20，写账认单位的那一段）；读不到不带这个键。"""
+
+    KEYS = ("code", "name", "short")
+
+    def test_the_catalog_reports_the_unit_table_in_the_shape_of_the_full_read(self):
+        probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
+        self.assertIn('**({"units": units} if units else {})', probe)
+        body = method_source_of(COMPANION / "catalog_probe.py", "probe_units")
+        full = method_source_of(COMPANION / "express_masters.py", "_code_table")
+        for key in self.KEYS:
+            self.assertTrue(quoted(body, key) and quoted(full, key), key)
+        tabtyp = {module_constants(COMPANION / name)[key] for name, key in (
+            ("catalog_probe.py", "_UNIT_TABTYP"), ("express_masters.py", "UNIT_TABTYP"), ("unit_code.py", "_UNIT_TABTYP"))}
+        self.assertEqual(tabtyp, {"20"})
+
+    def test_the_server_keeps_the_same_keys(self):
+        kept = module_constants(WIRE / "report_rules.py").get("UNIT_KEYS")
+        if kept is None:
+            self.skipTest("the server half (unit choice) is not on this branch yet")
+        self.assertEqual(tuple(kept), self.KEYS)
+
+
 class OperatorReceiptDetail(unittest.TestCase):
     """代录回执（写账回执 ``ack_failure``，CC 桌面版 1.12.15 起）：说明（detail）以 AI 接手的结论原文开头
     （``ai: <结论> · <步骤>: <固定流程问题>``）、最多 2000 字，**不再以截图路径开头**；转人工那一刻的截图本机路径放在
