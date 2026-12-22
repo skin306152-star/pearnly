@@ -212,6 +212,18 @@ def _native_running(artrn, book: Dict[str, str], account_dir=None) -> Optional[T
     return None
 
 
+def printed_number(ref_no: str) -> str:
+    """票面号能不能当销项单号：放得进 DOCNUM C(12) 就回它，否则空串。"""
+    printed = (ref_no or "").strip()
+    return printed if printed and len(printed.encode("cp874", "replace")) <= _MAX_DOCNUM else ""
+
+
+def printed_book(books: List[Dict[str, str]], ref_no: str) -> Optional[Dict[str, str]]:
+    """票面号前两位是哪本两位前缀的簿（直写与代录同一个判定）：那本簿里单号就用票面号；没有或票面号太长回 None。"""
+    printed = printed_number(ref_no)
+    return next((b for b in books if len(b["prefix"]) == 2 and printed[:2] == b["prefix"]), None) if printed else None
+
+
 def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: str,
                   ref_no: str, account_dir=None) -> Tuple[str, str, Optional[str]]:
     """销项凭证号 → (单号, 用的那本簿的前缀, 写完后这本簿 ISRUN.DOCNUM 该记的号；None = 照旧加一)。
@@ -232,7 +244,7 @@ def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: 
     if os.environ.get("PEARNLY_SALES_DOCNUM", "").strip().lower() == "seq":
         return seq_number(doctype), doctype, None
     printed = (ref_no or "").strip()
-    fits = bool(printed) and len(printed.encode("cp874", "replace")) <= _MAX_DOCNUM
+    fits = bool(printed_number(printed))
     if not books:
         if fits:
             return printed, doctype, None
@@ -241,7 +253,7 @@ def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: 
     if fits:
         # Express 按单号前两位找 ISRUN（Message 43「ISRUN(K1)」）：只认两位前缀的簿；一位前缀的簿（T9WNF 的 S / R …）它怎么找没实证，
         # 票号首字母碰巧相同（SSIVA02001 对上 S 簿）也照原生由默认簿往下编，不冒这个险
-        matched = next((b for b in books if len(b["prefix"]) == 2 and printed[:2] == b["prefix"]), None)
+        matched = printed_book(books, printed)
         if matched:
             return printed, matched["prefix"], None
     book = next((b for b in books if b["prefix"] == doctype), books[0])

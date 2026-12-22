@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""销售票面号当 Express 单号（12-22）：Express 把单号当票号写进销项税表，由它往下编时税表上就不是票面那个号。判定与直写同一个。"""
+from __future__ import annotations
+
+import pytest
+from _fake_express import FakeBook, FakeExpress, samples
+from _synth_account import _seed, build
+
+from companion import dbf_sales
+from companion.express_operator import precheck
+from companion.express_operator import recipe as R
+from companion.express_operator.book import DbfBook, compare
+from companion.express_operator.draft import Draft, Line
+from companion.express_operator.engine import Engine
+
+RECIPE = R.load()
+
+
+def _sale(doc_type="IV", number="IV6912999"):
+    doc = next(d for d in samples() if d.doc_type == doc_type)
+    return Draft("D1", doc_type, doc.date, doc.party_code, [Line("501780", "2", "90")], ref_no=number, docnum=number)
+
+
+def _run(draft, **inject):
+    sim = FakeExpress(RECIPE.data, inject=inject)
+    rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
+    return rec, sim
+
+
+@pytest.mark.parametrize("inject", [{}, {"docnum_free": True}])
+@pytest.mark.parametrize("doc_type,number", [("IV", "IV6912999"), ("HS", "HS69120001")])
+def test_the_printed_number_becomes_the_document_number(doc_type, number, inject):
+    rec, sim = _run(_sale(doc_type, number), **inject)
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"], rec
+    assert [head["DOCNUM"] for head in sim.book["ARTRN"]] == [number]
+    assert sim.book["ISVAT"][0]["DOCNUM"] == number
+
+
+def test_without_a_number_express_goes_on_counting():
+    draft = _sale()
+    draft.docnum = ""
+    rec, sim = _run(draft)
+    assert rec["outcome"] == "saved" and sim.book["ARTRN"][0]["DOCNUM"] == "IV0000001"
+
+
+def test_another_book_on_the_form_is_left_to_express():
+    draft = _sale(number="IO2400999")
+    rec, sim = _run(draft)
+    assert rec["outcome"] == "saved" and draft.docnum == "" and sim.book["ARTRN"][0]["DOCNUM"] == "IV0000001"
+
+
+def test_the_readback_reports_a_number_that_differs():
+    rec, sim = _run(_sale())
+    other = _sale(number="IV6912998")
+    other.ref_no = "IV6912999"
+    assert "docnum" in [d["field"] for d in compare(other, sim.book)["diffs"]]
+    assert rec["readback"]["ok"]
+
+
+@pytest.fixture
+def account(tmp_path):
+    acct = build(tmp_path)
+    _seed(acct, "ISRUN", [{"DOCTYP": "IV", "PREFIX": "IV", "DOCNUM": "0000010"}, {"DOCTYP": "IV", "PREFIX": "IO", "DOCNUM": "0000001"}])
+    return acct
+
+
+def _number(account, ref_no):
+    draft = _sale(number=ref_no)
+    draft.docnum, draft.party_code, draft.lines = "", "", []  # 只看单号：物料、对方另有用例
+    assert precheck.before_open(draft, {"items": []}, account, book=DbfBook(account)) is None
+    return draft.docnum
+
+
+def test_the_number_is_used_only_when_the_direct_write_would_use_it(account):
+    assert _number(account, "IV6912999") == "IV6912999"
+    assert _number(account, "SI2569-000032") == ""       # 不是任何一本簿的前缀
+    assert _number(account, "IV69129990001") == ""       # 放不进 12 位
+    assert _number(account, "IO2400999") == ""           # 别的簿：代录开的是 IV 那本
+    books = dbf_sales._sales_books(account, "IV")
+    assert dbf_sales.printed_book(books, "IO2400999")["prefix"] == "IO"
+
+
+def test_a_number_already_in_the_book_is_left_to_express(account):
+    _seed(account, "ARTRN", [{"RECTYP": "3", "DOCNUM": "IV6912999", "CUSCOD": "C001"}])
+    assert _number(account, "IV6912999") == ""
+    assert _number(account, "IV6913000") == "IV6913000"

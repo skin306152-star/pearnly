@@ -89,6 +89,7 @@ class Draft:
     department_none: bool = False
     head_disc: str = ""  # 单头折扣（``fit_lines``：各行凑整多出来的几分合在一起）；空 = 不填
     tax_rate: str = ""  # 要在单头改成的税率：供应商档上是 0、票面有税时（``precheck.before_open``）；空 = 用 Express 带出的
+    docnum: str = ""  # 销售：要打进单号格的票面号（与直写同一个判定，``precheck.before_open``）；空 = 由 Express 往下编
     due: str = ""  # 到期日，公历 ISO（载荷 ``due_date_be``，与直写同一份）；空 = 载荷没带，用 Express 按对方档带出的账期
 
     def __post_init__(self):
