@@ -1985,6 +1985,10 @@ class OperatorSourceTests(unittest.TestCase):
             self.assertEqual(module._group(row, fields, "", memory), ("expense", "expense"))
             self.assertEqual(module._group(row, {**fields, "posting_kind": "stock"}, "", {}), ("purchase", "purchase"))
         self.assertEqual(module._group({"direction": "purchase", "document_type": "receipt"}, fields, "", memory), ("purchase", "expense"))
+        # 清单行没带票种的（别的月份放进来的单）按页面字段判，与交单前同一组
+        self.assertEqual(module._group({"direction": "purchase"}, {**fields, "document_type": "order_evidence"}, "", memory),
+                         ("expense", "expense"))
+        self.assertEqual(module._group({"direction": "purchase"}, {**fields, "is_not_invoice": True}, "", memory), ("skip", "skip"))
 
     def test_a_pos_daily_total_is_never_handed_in_as_a_cash_sale(self):
         """12-22 G-13：收银日汇总代录录不了（少转账凭证与票号起止）：直接交来也不建推送记录，回原因；别的照交。"""

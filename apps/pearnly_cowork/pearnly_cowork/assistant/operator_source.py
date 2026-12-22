@@ -318,8 +318,10 @@ def _group(row, fields, column, memory) -> tuple:
     from pearnly_core.express_rules.contracts.push import normalize_direction
 
     direction = normalize_direction(fields.get("direction")) or row.get("direction") or ""
+    # 票种、是不是发票：清单行上没带的（别的月份放进来的单、清单不出「不是发票」）按页面字段，与交单前 :func:`_settle` 判成同一组
+    row = {**row, **{key: row.get(key) or fields.get(key) for key in ("document_type", "is_not_invoice")}}
     own = group_of({**row, "direction": direction}, _posting(fields, column))
-    if own not in ENTRY_GROUPS or str(row.get("document_type") or "") in _AS_READ_TYPES:
+    if own not in ENTRY_GROUPS or str(row["document_type"] or "") in _AS_READ_TYPES:
         return own, own
     subject, _name = party_key({**row, **fields}, direction)
     return memory.get(subject, own) if subject else own, own
