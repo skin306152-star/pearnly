@@ -1014,3 +1014,42 @@ def test_the_outstanding_deposit_question_is_declined_and_the_document_is_saved(
     assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and not sim.dialogs
     assert ("4652", "ยกเลิก") in sim.pressed and ("4652", "ตกลง") not in sim.pressed
     assert site.calls == [] and not any(e["kind"] == "lock_wait" for e in recs[0]["events"])
+
+
+def test_item_codes_are_typed_without_the_separators_the_books_code_picture_fills_in_itself():
+    """12-22 云端真机：TEST 的 ISINFO.STPICT = 99-!!!!-!!!!!!，光标到分隔位时 Express 自己补「-」并跳过，照原样敲成了
+    15--GEN-I-PS2。固定位上正是那个字符就不敲；编码里的空格照敲；编码不合格式、账套没有格式都原样敲（读回核对兜底）。"""
+    from companion.express_operator import book as B
+
+    pict = "99-!!!!-!!!!!!      "
+    assert B.keys_for_picture("15-GENI-PS2", pict) == "15GENIPS2"
+    assert B.keys_for_picture("14-SUH -PS2", pict) == "14SUH PS2"
+    assert B.keys_for_picture("08-ADI -F72017", pict) == "08ADI F72017"
+    assert B.keys_for_picture("15", pict) == "15" and B.keys_for_picture("15-", pict) == "15"
+    assert B.keys_for_picture("15GENIPS2", pict) == "15GENIPS2"            # 固定位上不是「-」：不合格式，原样
+    assert B.keys_for_picture("15-GENI-PS2-TOO-LONG-CODE", pict) == "15-GENI-PS2-TOO-LONG-CODE"
+    for none in ("", "   ", "!!!!!!!!!!!!!!!", "999999"):                       # 没有分隔符的格式：原样
+        assert B.keys_for_picture("15-GENI-PS2", none) == "15-GENI-PS2"
+    assert B.keys_for_picture("1101-01", "9999-99        ") == "110101"
+
+    sim = FakeExpress(RECIPE.data)
+    book = FakeBook(sim)
+    engine = Engine(sim, RECIPE, book, sleep=lambda _s: None)
+    engine.begin(samples()[0])
+    assert engine._item_keys("15-GENI-PS2") == "15-GENI-PS2"                   # 账套对象读不到格式：原样
+    book.picture = lambda name="STPICT": pict if name == "STPICT" else ""
+    assert engine._item_keys("15-GENI-PS2") == "15GENIPS2"
+    assert any(e["kind"] == "item_picture" for e in engine.rec["events"])
+
+
+def test_the_code_picture_is_read_once_from_the_books_settings_and_missing_reads_as_none(tmp_path):
+    from companion.express_operator.book import DbfBook
+
+    book = DbfBook(tmp_path)
+    calls = []
+    book._tail = lambda name, start: calls.append(name) or [{"STPICT": "99-!!!!-!!!!!!      ", "GLPICT": "9999-99   "}]
+    assert book.picture() == "99-!!!!-!!!!!!" and book.picture("STPICT") == "99-!!!!-!!!!!!" and calls == ["ISINFO"]
+    assert book.picture("JBPICT") == ""
+    broken = DbfBook(tmp_path)
+    broken._tail = lambda name, start: (_ for _ in ()).throw(OSError("gone"))
+    assert broken.picture() == ""
