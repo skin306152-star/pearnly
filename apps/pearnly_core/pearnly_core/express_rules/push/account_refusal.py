@@ -19,11 +19,11 @@ CODE = "ACCOUNT_NOT_POSTABLE"
 CHOSEN_KEY, SETTING_KEY, USE_KEY = "express.account.chosen", "express.account.setting", "express.account.use."
 # 用途 → 原文的写法（第一组是科目代码；没填的是空）
 SETTINGS = (
-    ("deferred_input_vat", re.compile(r"deferred input VAT account '([^']*)'")),
-    ("deferred_output_vat", re.compile(r"deferred output VAT account '([^']*)'")),
+    ("deferred_input_vat", re.compile(r"deferred input VAT account '(.*?)'")),
+    ("deferred_output_vat", re.compile(r"deferred output VAT account '(.*?)'")),
     ("receivable", re.compile(r"has no receivable account()")),
 )
-CHOSEN = re.compile(r"\baccount '([^']+)' is not a postable account")
+CHOSEN = re.compile(r"\baccount '(.+?)' is not a postable account")
 
 
 def account_refusal(reason: Any, say: Callable[[str], str]) -> str:

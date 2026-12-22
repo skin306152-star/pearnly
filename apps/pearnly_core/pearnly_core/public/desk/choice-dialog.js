@@ -78,10 +78,17 @@
 				{fieldtype: "Section Break"},
 			] : [];
 			const found = groups(needed);
-			return [...head, ...found.flatMap(group => [
-				// 没有描述句的那一组（旧回包、MR.ERP）不起空标题的一节，接在前一节里
-				...(found.length > 1 && group.title ? [{fieldtype: "Section Break", label: group.title}] : []),
-				...group.items.flatMap(item => field(item, needed.indexOf(item)))])];
+			return [...head, ...found.flatMap(group => {
+				const items = group.items.map(item => [field(item, needed.indexOf(item))].flat());
+				// 一节里全是没轮到的题：节跟着它们一起出。官方布局只在整张刷新时算「空节」，题后来出来了、节还当空的藏着
+				const waits = items.map(([pick]) => pick?.depends_on);
+				const depends = waits.length && waits.every(Boolean)
+					? {depends_on: `eval:${[...new Set(waits)].map(when => `(${when.replace(/^eval:/, "")})`).join(" || ")}`} : {};
+				return [
+					// 没有描述句的那一组（旧回包、MR.ERP）不起空标题的一节，接在前一节里
+					...(found.length > 1 && group.title ? [{fieldtype: "Section Break", label: group.title, ...depends}] : []),
+					...items.flat()];
+			})];
 		},
 		/** 原件：弹窗底部官方的次要操作按钮（与「保存」同一行）。``url`` 没给就用题目上下文里的（Cowork 服务端给的原件页）。 */
 		original: (dialog, needed, url) => {

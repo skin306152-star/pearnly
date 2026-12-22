@@ -139,14 +139,14 @@
 		return /^\[[A-Z0-9_]+\]/.test(text) ? __("Failed") : __(text);
 	};
 	/** 科目不能记账：同服务端 `express_rules.push.account_refusal`（自己选的科目 / 账套设置的科目两句，契约测试比对）。 */
-	const ACCOUNT_SETTINGS = [["deferred_input_vat", /deferred input VAT account '([^']*)'/],
-		["deferred_output_vat", /deferred output VAT account '([^']*)'/], ["receivable", /has no receivable account()/]];
+	const ACCOUNT_SETTINGS = [["deferred_input_vat", /deferred input VAT account '(.*?)'/],
+		["deferred_output_vat", /deferred output VAT account '(.*?)'/], ["receivable", /has no receivable account()/]];
 	const account_refusal = text => {
 		for (const [use, pattern] of ACCOUNT_SETTINGS) {
 			const found = text.match(pattern);
 			if (found) return __("express.account.setting", [__(`express.account.use.${use}`), found[1]]).replace(/\s+/g, " ").trim();
 		}
-		const chosen = text.match(/\baccount '([^']+)' is not a postable account/);
+		const chosen = text.match(/\baccount '(.+?)' is not a postable account/);
 		return chosen ? __("express.account.chosen", [chosen[1]]) : "";
 	};
 	/** 库存不足逐件的说法（「物料 · 仓 01：需要 1，现有 0」）：同服务端 `express_rules.push.common.shortages_in_text` 的解析

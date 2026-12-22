@@ -61,6 +61,10 @@ test('a question waiting for another one shows, and is collected, only once that
   const asked = value => needed.map(row => dialog.asked(needed, row, at => [value, 'left over'][at]));
   same(asked('__new__'), [true, false]);
   same(asked('__expense__'), [true, true]);
+  // 节也跟着出：全是没轮到的题的那一节挂同样的条件，有直接问的题的节不挂
+  const fields = dialog.fields(needed, (row, index) => [{fieldname: name(index), ...dialog.depends(needed, row, name)}]);
+  same(fields.filter(row => row.fieldtype === 'Section Break' && row.label).map(row => [row.label, row.depends_on || '']),
+    [['choice.why.item', ''], ['choice.why.account_line', 'eval:(doc.c0 === "__expense__")']]);
 });
 
 test('the original is a secondary action only when there is an address', () => {
