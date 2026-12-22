@@ -84,7 +84,8 @@ class Hooks(unittest.TestCase):
         service = types.ModuleType("pearnly_erp_portal.masters.cc_service")
         service.ledger_kind = lambda company: kinds.get(company, "")
         isolate = types.ModuleType("pearnly_core.express_operator.isolate")
-        self.modules(**{"pearnly_core.express_operator.isolate": isolate,
+        limits = _load("ola_limits", CORE / "express_operator/limits.py")
+        self.modules(**{"pearnly_core.express_operator.isolate": isolate, "pearnly_core.express_operator.limits": limits,
                         "pearnly_core.cc_desktop": _package("pearnly_core.cc_desktop", jobs=ns()),
                         "pearnly_erp_portal": _package("pearnly_erp_portal"),
                         "pearnly_erp_portal.access": _package("pearnly_erp_portal.access", guard=ns()),
@@ -94,6 +95,7 @@ class Hooks(unittest.TestCase):
                         "pearnly_erp_portal.masters.company": types.ModuleType("company"),
                         "pearnly_erp_portal.masters.cc_service": service})
         sys.modules["pearnly_core.express_operator"].isolate = isolate
+        sys.modules["pearnly_core.express_operator"].limits = limits
         source = _load("ola_erp_operator", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py")
         self.assertEqual(source.unavailable("CO-M", "a@x.th"), "operator_mrerp")
         self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-E", "CO-P", "", None)], [""] * 4)
