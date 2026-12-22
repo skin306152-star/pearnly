@@ -695,6 +695,7 @@ Products & Stock,物料与库存
 Provide at least one line item,请至少填写一行明细
 Proxy Entry Ledgers,代录账本
 Proxy Entry Task,代录任务
+Proxy entry is not yet available for Cloud Express account sets,云端 Express 账套暂不支持代录
 Proxy entry is not yet available for MR.ERP account sets,MR.ERP 账套暂不支持代录
 Proxy entry is not yet available for POS daily totals,收银日汇总暂不支持代录
 Proxy entry is not yet available for documents tracked by unit,按台管理的单据暂不支持代录
@@ -1431,6 +1432,7 @@ guide.reason.not_permitted,没有权限
 guide.reason.not_this_company_book,其他公司的账套
 guide.reason.not_this_conversation_book,非本对话账套
 guide.reason.not_writable,无法写入
+guide.reason.operator_cloud,云端 Express 账套暂不支持代录
 guide.reason.operator_mrerp,MR.ERP 账套暂不支持代录
 guide.reason.operator_pos_day,收银日汇总暂不支持代录
 guide.reason.operator_serial_units,按台管理的单据暂不支持代录

@@ -80,3 +80,5 @@ pearnly_erp_portal.patches.v1_33_warehouse_only_stock
 pearnly_erp_portal.patches.v1_36_default_keys
 # 同税号几个对方档（12-14）：按各账套已读到的主档删掉这些对方的旧对方档记忆（每批必选、不记忆）
 pearnly_erp_portal.patches.v1_37_drop_several_party_choices
+# 代录不含云端 Express（12-22）：上线时还排着队、没领走的云端账套代录单撤回，单据停下等人（不自动改成直写），任务收尾写明原因
+pearnly_erp_portal.patches.v1_38_no_cloud_operator

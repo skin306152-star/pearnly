@@ -669,11 +669,11 @@ def _checked(name: str):
 
 
 # ── 走法 ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def _refuse_unavailable(guide: Mapping[str, Any], now: Mapping[str, Any]) -> None:
+def _refuse_unavailable(now: Mapping[str, Any], session_id: str) -> None:
     """代录对话里这家公司的账本不能代录：拒绝，说原因（`registry.operator_refusal`，12-22）。"""
     from pearnly_core.assistant.guide import reasons
 
-    code = registry.operator_refusal(guide, now["mode"], now["company"])
+    code = registry.operator_refusal(now["mode"], now["company"], session_id)
     if code:
         frappe.throw(reasons.text(code) or _("Invalid request"))
 
@@ -687,7 +687,7 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
     now = _conversation(session_id)
     guide = registry.find(business)
     if guide and now["mode"] in guide["modes"]:
-        _refuse_unavailable(guide, now)  # 先判：声明在代录里不含 MR.ERP，放后面只会回「请求无效」、不说原因
+        _refuse_unavailable(now, session_id)  # 先判：声明在代录里不含 MR.ERP，放后面只会回「请求无效」、不说原因
     if not guide or guide["source"] not in (d.FORM, d.DOCUMENTS) or now["mode"] not in guide["modes"] \
             or not registry.opens(guide, now["mode"]) \
             or not registry.fits_ledger(guide, registry.ledger_of(session_id), now["mode"]) \
@@ -1194,7 +1194,7 @@ def _can_open(business: str, session_id: str) -> bool:
     return bool(guide and _documents(guide) and all(guide.get(key) for key in d.document_hooks(guide))
                 and mode in guide["modes"] and business in registry.offered().get(mode, [])
                 and registry.fits_ledger(guide, registry.ledger_of(session_id), mode) and registry.fits_company(guide, now["company"])
-                and not registry.operator_refusal(guide, mode, now["company"]))
+                and not registry.operator_refusal(mode, now["company"], session_id))
 
 
 def _rerouted(guide: Mapping[str, Any], doc) -> bool:

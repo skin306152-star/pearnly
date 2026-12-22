@@ -277,6 +277,8 @@ BOOKS = {}
 books = types.ModuleType("pearnly_core.cc_desktop.books")
 books.BOOK = "Pearnly CC Desktop Book"
 books.for_company = lambda tax, branch=None, devices=None: list(BOOKS.get((tax, branch), []))
+CLOUD = set()  # 账套全是云端 Express 报来的（税号, 分店）
+books.cloud_only = lambda pairs: {(str(tax or ""), str(branch or "")) for tax, branch in pairs} & CLOUD
 sys.modules["pearnly_core.cc_desktop.books"] = books
 import pearnly_core.cc_desktop as core_cc  # noqa: E402
 
@@ -792,7 +794,18 @@ class AddCompanyTests(unittest.TestCase):
         self.assertEqual(cc_companies.choices(adapter="mrerp", mode="operator")["rows"], [])
         seen = cc_projects.view(["CO-00001", "CO-00002"], "boss@x")
         self.assertEqual((seen["CO-00001"].get("operator"), seen["CO-00002"].get("operator")), (None, False))
-        self.assertEqual([cc_service.ledger_kind(name) for name in ("CO-00001", "CO-00002", "", None)], ["express", "mrerp", "", ""])
+        self.assertEqual([cc_service.operator_refusal(name) for name in ("CO-00001", "CO-00002", "", None)], ["", "operator_mrerp", "", ""])
+        # 同一天定：账套全在云端 Express 的公司同样不出（建过的、没建的都算），直写照旧
+        siam = STATE.db.table("ERP Company")["CO-00001"]
+        CLOUD.add((siam["tax_id"], siam["branch"]))
+        self.addCleanup(CLOUD.clear)
+        self.assertEqual([row["title"] for row in cc_companies.choices(mode="operator")["rows"]], ["Chiang Mai Rice"])
+        self.assertIn("Siam Trading", [row["title"] for row in cc_companies.choices()["rows"]])
+        self.assertEqual((cc_projects.view(["CO-00001"], "boss@x")["CO-00001"].get("operator"), cc_service.operator_refusal("CO-00001")),
+                         (False, "operator_cloud"))
+        self.assertEqual(cc_service.operable_books([{"key": "a", "source": "local"}, {"key": "b", "source": "cloud"}]),
+                         [{"key": "a", "source": "local"}])
+        CLOUD.clear()
         korat.clear()
         korat.update(before)
         self.assertEqual([row["title"] for row in cc_companies.choices(adapter="erp")["rows"]], ["Korat Branch"])

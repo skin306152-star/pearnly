@@ -52,8 +52,8 @@ ends = ["desktop"]
 kind = "cc-operator-hook"
 anchor = "operator:erp:unavailable"
 group = "cc.operator.unavailable"
-where = "代录：账本是 MR.ERP 的公司不能代录（12-22），选公司的地方不出、接口拒并说原因"
-tests = ["unit:tests/test_operator_ledger_available.py", "flow:cc.operator-no-mrerp"]
+where = "代录：账本是 MR.ERP、账套全在云端 Express 的公司不能代录（12-22），选公司的地方不出、接口拒并说原因"
+tests = ["unit:tests/test_operator_ledger_available.py", "flow:cc.operator-no-mrerp", "flow:cc.operator-no-cloud"]
 
 [[row]]
 id = "erp.cc.operator.pending"

@@ -796,9 +796,14 @@ def check(company, doc_ids, hint=None, assume=None) -> dict:
                                "drives": True, "options": [{"code": code} for code in ("purchase", "expense", "sales")]},
                               *(found.get("items") or [])]
         documents.append(found)
-    refused = operator_source.unavailable(company, frappe.session.user) if _operator_session() else ""
+    refused = ""
+    if _operator_session():
+        from pearnly_core.assistant import ledger
+
+        refused = operator_source.unavailable(company, frappe.session.user) \
+            or ledger.operator_refusal_of(_session_id())
     if refused:
-        # 早先挂着 MR.ERP 公司的代录对话（12-22 起代录里选不到）：每张都写不了，原因同 ERP 一句；要人选的项不问（答了也录不了）
+        # 早先挂着 MR.ERP 公司、选着云端账套的代录对话（12-22 起代录里选不到）：每张都写不了，原因同 ERP 一句；要人选的项不问（答了也录不了）
         documents = [{"doc_id": doc["doc_id"], "ref": doc.get("ref") or "", "party": doc.get("party") or "",
                       "direction": doc.get("direction") or "", "state": card.NOT_WRITABLE, "reason": refused} for doc in documents]
     title = frappe.db.get_value("Cowork Company", company, "title") if company else ""
@@ -954,9 +959,14 @@ def remember(company, answers) -> dict:
     return {"saved": saved}
 
 
+def _session_id() -> str:
+    """此刻的对话号；不在对话里回空串。"""
+    return str((getattr(getattr(frappe, "local", None), "pearnly_assistant", None) or {}).get("session_id") or "")
+
+
 def _operator_session() -> bool:
     """此刻在代录对话里（会话挂着代录任务，同共用引擎 `assistant.guide.run._conversation` 认模式的判据）。"""
-    session = str((getattr(getattr(frappe, "local", None), "pearnly_assistant", None) or {}).get("session_id") or "")
+    session = _session_id()
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
 
 

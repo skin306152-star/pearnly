@@ -1433,11 +1433,15 @@ class ConversationBook(unittest.TestCase):
         self.scope = ns(aim=aim, key_of=lambda value: str(value or "").casefold(),
                         label_of=lambda connection, key: {"T9": "T.9"}.get(key, key))
 
-    def _check(self, original, stop_book=None, unavailable="", operator=True):
+    def _check(self, original, stop_book=None, unavailable="", operator=True, cloud=""):
         module, calls, patcher = load(original, stop_book=stop_book)
         self.addCleanup(patcher.stop)
         sys.modules["pearnly_cowork.assistant"].operator_source.unavailable = lambda company, user: unavailable
         module._operator_session = lambda: operator
+        patch = mock.patch.dict(sys.modules, {"pearnly_core.assistant.ledger": ns(operator_refusal_of=lambda session_id="", task="": cloud)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        sys.modules["pearnly_core.assistant"].ledger = sys.modules["pearnly_core.assistant.ledger"]
         sys.modules["frappe"].local = ns(pearnly_assistant={"session_id": "sesn_1"})
         sys.modules["pearnly_cowork.assistant"].write_scope = self.scope
         sys.modules["pearnly_cowork.assistant.write_scope"] = self.scope
@@ -1482,6 +1486,8 @@ class ConversationBook(unittest.TestCase):
         self.assertFalse(found.get("items"))
         found, _calls = self._check(document(push_account_set="T8"), unavailable="operator_mrerp", operator=False)
         self.assertNotEqual(found.get("reason"), "operator_mrerp")
+        found, _calls = self._check(document(push_account_set="T8"), cloud="operator_cloud")  # 早先选着云端账套的
+        self.assertEqual((found["state"], found["reason"]), (card.NOT_WRITABLE, "operator_cloud"))
 
     def test_another_companys_book_is_not_retargeted(self):
         found, _calls = self._check(document(push_account_set="OTHER"))

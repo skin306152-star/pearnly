@@ -12,6 +12,8 @@ FLOWOP）。B 登录两台（one 的 CC 窗口开着他的对话页，two 是他
    他那台上线领走、回执成功，推送记录与任务都收尾。对话选的是只在同事那条上的账套：当场说没有能写的电脑，不给同事。
 6. 被钉的电脑在 CC 里断开：排着的那张转人工、不给同事；重交钉到他自己的另一台，录完收尾。
 
+7. 上线迁移（12-22 代录不含云端）：排着队时这本账的电脑都成了云端的 → 没领走的撤回、票回到没推、任务收尾写原因；代录不再钉、不再出这本。
+
 没有页面步骤、不调模型。cleanup 按连接删掉造的数据、对话、任务与电脑。
 """
 from __future__ import annotations
@@ -156,6 +158,24 @@ seen(one, True)
 claims.append(["one", take(one)])
 done(one)
 result["left"] = {{**left, "stopped": stopped, "claims": claims, "end": ended(left)}}
+# 7. 上线迁移：这本账的电脑都是云端的
+from pearnly_cowork.patches import v0_0_33_no_cloud_operator as patch
+seen(one, False)
+queued = start("FLOW-PIN-{tag}-9", ledger=ledgers[first_conn["name"]])
+frappe.db.sql("update `tab" + {DEVICES!r} + "` set link_kind = 'cloud' where label = %s", ({LABEL!r},))
+frappe.db.commit()
+patch.execute()
+patch.execute()
+frappe.db.commit()
+record = frappe.db.get_value("Cowork Push Record", {{"history": queued["docs"][0]}}, ["status", "reason"], as_dict=True)
+frappe.set_user({B!r})
+gone = tasks.read(queued["task_name"])
+frappe.local.cache = {{}}
+result["cloud"] = {{**queued, "record": record, "ticket": frappe.db.get_value("Cowork OCR History", queued["docs"][0], ["last_push_status", "last_push_record"]),
+                   "status": gone["status"], "rows": [[row["state"], row["reason"]] for row in gone["documents"]],
+                   "pin": pool.pin(frappe.get_doc("Cowork ERP Connection", first_conn["name"]), "flowop", {B!r}),
+                   "off": products.unavailable(company["id"], {B!r})}}
+frappe.set_user({A!r})
 frappe.cache.delete_value(attention.LAST + {B!r})
 print(json.dumps(result, default=str))
 """)
@@ -212,6 +232,11 @@ print(json.dumps({{**leftovers(), "devices": frappe.db.count({DEVICES!r}, {{"lab
          and params["left"]["claims"] == [["office", []], ["colleague", []]] * 2 + [["one", params["left"]["docs"]]]
          and (params["left"]["end"]["status"], params["left"]["end"]["written_by_device"], params["left"]["end"]["task"])
          == ("success", where["one"], "finished")},
+        {"case": "上线迁移：云端账套还排着的代录单撤回、票回到没推、任务收尾写明原因；这家不再能代录", "seen": params["cloud"],
+         "ok": len(params["cloud"]["routes"]) == 1 and bool(params["cloud"]["routes"][0])
+         and params["cloud"]["record"] == {"status": "cancelled", "reason": "push.withdrawn"} and params["cloud"]["ticket"] == [None, None]
+         and (params["cloud"]["status"], params["cloud"]["rows"]) == ("attention", [["not_done", "operator_cloud"]])
+         and params["cloud"]["pin"] is None and params["cloud"]["off"] == "operator_cloud"},
         {"case": "造的连接、公司、锁、电脑都清掉了", "seen": left, "ok": not any((left or {}).values())},
     ]
 

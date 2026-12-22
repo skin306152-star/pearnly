@@ -93,6 +93,11 @@ def waiting(adapter, connection):
         return {}
 
 
+def cloud_places() -> set:
+    """账套只由云端 Express 主机报来的那几处（`companion.pool.cloud_places`）。"""
+    return pool.cloud_places()
+
+
 def waiting_on(connection, user) -> list:
     """``user`` 自己能写、此刻不在线的电脑名称（按人，不看当前请求是谁；代录任务按任务主人问，A 线 11-12）；读不出回空。"""
     try:

@@ -217,6 +217,34 @@ def _merged(books) -> list:
     return list(merged.values())
 
 
+def cloud_places() -> set:
+    """账套只由云端 Express 报来的那几处 ``{(连接, 账套键)}``（请求内只算一次）；代录做云端时不用分，回空。"""
+    if operator_contracts.operable(operator_contracts.LEDGER_CLOUD):
+        return set()
+    cache = _cache()
+    if "cloud" not in cache:
+        from pearnly_cowork.folder_intake import destinations
+
+        cache["cloud"] = destinations.cloud_places()
+    return cache["cloud"]
+
+
+def operable_sets(sets) -> list:
+    """账套里能代录的（12-22 不含云端 Express：报这本的电脑全是云端的）。"""
+    cloud = cloud_places()
+    return [item for item in sets if not cloud or not all((str(c), str(k)) in cloud for c, k in item["places"])]
+
+
+def operator_refusal(row, sets=None) -> str:
+    """这家公司（主档行，或弹窗里还没建的那行带 ``sets``）不能代录的原因码：账本是 MR.ERP、账套全在云端 Express（12-22）；能代录回空串。"""
+    kind = row.get("adapter")
+    if kind == "express" and cloud_places():
+        sets = _sets_of(row, None) if sets is None else sets  # 全部账套：截过的那份会漏看旧年度的本地账套
+        if sets and not operable_sets(sets):
+            kind = operator_contracts.LEDGER_CLOUD
+    return operator_contracts.refusal(kind)
+
+
 def work_sets(company) -> list:
     """CC 在这家公司的对话里看的账套（`books` 全集：各年度、各分店；12-16 起对话不再指定分店）。"""
     return books(_company_row(company), None)
@@ -286,15 +314,16 @@ def _index() -> dict:
     return cache["index"]
 
 
-def _sets_of(row) -> list:
-    """列表页用的轻量版 `books`：从请求内的目录索引取，不补税号。"""
+def _sets_of(row, limit=identity.BOOKS_MAX) -> list:
+    """列表页用的轻量版 `books`：从请求内的目录索引取，不补税号；``limit`` 给 None 取全部。"""
     by_key, by_name = _index()
     found = list(by_key.get(row.identity) or [])
     if row.adapter == "express" and row.seed_connection and row.name_key:
         seen = {(item["connection"], item["key"]) for item in found}
         found += [item for item in by_name.get((row.adapter, row.seed_connection, row.name_key)) or []
                   if (item["connection"], item["key"]) not in seen]
-    return identity.newest_first(found)[:identity.BOOKS_MAX]
+    found = identity.newest_first(found)
+    return found if limit is None else found[:limit]
 
 
 def _built(keys, named) -> dict:
@@ -366,7 +395,7 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
     行同 `_catalog`（`company` 是已建的编号，没建是 None，点了用 `create` 顺手建）；已建但目录里已经没有账套的照样列
     （下面有对话）。没建的只给有录入权限的人（建要录入权限，同 `create`）。``adapter``：只要 MR.ERP / Express 一种（弹窗标签）；
     ``adapters``：不按标签筛时有哪几种（弹窗只出有的标签）。顺序：我有对话的按我最近的活动在前，其余按名称。一页最多 50 行。
-    ``mode="operator"``：代录模式打开的，不出不能代录的账本（MR.ERP，`express_operator.contracts.operable`，12-22）。"""
+    ``mode="operator"``：代录模式打开的，不出不能代录的（账本是 MR.ERP、账套全在云端 Express，:func:`operator_refusal`，12-22）。"""
     require_read()
     try:
         start, limit = max(0, int(start or 0)), max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
@@ -385,11 +414,12 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
                      "branches": [item["branch"] for item in identity.branches(sets)], "adapter": row.adapter or "",
                      "years": _years(sets), "connection": newest.get("connection") or row.seed_connection or "",
                      "account_set_key": newest.get("key") or row.seed_account_set or "", "company": row.name,
-                     "words": _book_words(sets)})
+                     "words": _book_words(sets),
+                     "refused": mode == "operator" and bool(operator_refusal(row))})  # loop-query: 目录与云端名单有请求内缓存，只查一次
     if scope.allowed("intake"):
-        rows += [item for item in _catalog(words=True) if item["company"] is None]
-    if mode == "operator":
-        rows = [row for row in rows if operator_contracts.operable(row["adapter"])]
+        rows += [{**item, "refused": mode == "operator" and bool(operator_refusal(item, _index()[0].get(item["identity"]) or []))}  # loop-query: 同上
+                 for item in _catalog(words=True) if item["company"] is None]
+    rows = [row for row in rows if not row.pop("refused")]
     adapters = sorted({row["adapter"] for row in rows if row["adapter"]})
     rows = [row for row in rows if not wanted or row["adapter"] == wanted]
     mine = projects.mine(frappe.session.user, [row["company"] for row in rows if row["company"]]) if rows else {}

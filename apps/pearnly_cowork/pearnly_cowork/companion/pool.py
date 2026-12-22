@@ -30,7 +30,7 @@ from pearnly_cowork.connections import pool as account_pool
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_core.cc_desktop.wire import route_contracts
 
-from . import credentials, queue_heads
+from . import credentials, devices, queue_heads
 
 CONNECTION = 'Cowork ERP Connection'
 
@@ -72,6 +72,21 @@ def state(connection, account_key=None, *, user=None, device=None, now=None):
     return result
 
 
+def cloud_places():
+    """报这份账套的电脑全是云端 Express 主机的 ``{(连接, 规范账套键)}``（共用 `link_contracts.source_of`；有一台本地的就算本地）。没有云端
+    电脑的站点只查一次就回空。只读，不核权限（只回答「是不是云端」，账套名单由调用方按权限取）。"""
+    from pearnly_core.cc_desktop.wire import link_contracts
+
+    if not frappe.db.exists(devices.DOCTYPE, {'link_kind': link_contracts.CLOUD, 'retired_at': ['is', 'not set']}):
+        return set()
+    kinds = {}
+    for connection, key, kind in frappe.db.sql(f"""SELECT r.connection, r.account_key, COALESCE(d.link_kind, '')
+            FROM `tab{account_pool.REACH}` r LEFT JOIN `tab{devices.DOCTYPE}` d ON d.name = r.device
+            WHERE d.name IS NULL OR d.retired_at IS NULL"""):
+        kinds.setdefault((connection, key), []).append(kind)
+    return {place for place, found in kinds.items() if link_contracts.source_of(found) == link_contracts.SOURCE_CLOUD}
+
+
 def for_user(connection, account_key=None, *, device=''):
     """当前用户能用这条连接时的 :func:`state`，按当前用户自己的电脑（给了 ``device`` 就是那台）算（录入入口、LINE、CC、
     定时任务都走它；不要求管理权限）。不能用就抛权限错误。"""
@@ -88,4 +103,4 @@ def waiting_for(connection, device) -> str | None:
     return '' if peer.get('online') else str(peer.get('label') or '')
 
 
-__all__ = ['for_user', 'state', 'waiting_for']
+__all__ = ['cloud_places', 'for_user', 'state', 'waiting_for']

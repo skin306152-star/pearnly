@@ -272,7 +272,7 @@ class OpenEverywhere(unittest.TestCase):
 
     def test_all_entries_render(self):
         self.assertIn("<CloudExpressRow api={api} />", read(SETTINGS))
-        self.assertIn("return kinds.length ? [...kinds, CLOUD] : [];", read(SPA / "components/company-picker.tsx"))
+        self.assertIn("return kinds.length && listMode() !== \"operator\" ? [...kinds, CLOUD] : kinds;", read(SPA / "components/company-picker.tsx"))
         desktop = read(SPA / "lib/desktop.ts")
         self.assertEqual(desktop.count("registerCloud(api, tried)"), 2)
         connect = read(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/company-connect.js")

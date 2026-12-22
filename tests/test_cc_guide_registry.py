@@ -38,6 +38,12 @@ _operator = types.ModuleType("pearnly_core.express_operator")
 _operator.products = types.ModuleType("pearnly_core.express_operator.products")
 _operator.products.unavailable = lambda company, user: UNAVAILABLE.get(company, "")
 sys.modules.update({"pearnly_core.express_operator": _operator, "pearnly_core.express_operator.products": _operator.products})
+CLOUD_SESSIONS = {}  # {对话号: 原因码}：选定的账套不能代录（云端 Express）
+_ledger = types.ModuleType("pearnly_core.assistant.ledger")
+_ledger.operator_refusal_of = lambda session_id="", task="": CLOUD_SESSIONS.get(session_id, "")
+sys.modules["pearnly_core.assistant.ledger"] = _ledger
+import pearnly_core.assistant as _assistant  # noqa: E402
+_assistant.ledger = _ledger
 
 _spec = importlib.util.spec_from_file_location("check_cc_guides", ROOT / "scripts/check-cc-guides.py")
 gate = importlib.util.module_from_spec(_spec)
@@ -278,6 +284,11 @@ class RegistryTests(unittest.TestCase):
             # 12-22 用户定：代录不含 MR.ERP；直写不受影响。没选公司时照出（点了先选公司，名单里没有 MR.ERP）
             self.assertEqual(guided.offered_for("", "CO-MR"), {"chat": ["purchase"], "operator": []})
             self.assertEqual(guided.offered_for("", "CO-EXP")["operator"], ["purchase"])
+            # 早先选着云端账套的代录对话（公司另有本地账套）：代录一项不出，直写照旧
+            self.assertEqual(guided.offered_for("S1")["operator"], ["purchase"])
+            CLOUD_SESSIONS["S1"] = "operator_cloud"
+            self.assertEqual(guided.offered_for("S1"), {"chat": ["collection", "purchase"], "operator": []})
+            CLOUD_SESSIONS.clear()
             self.assertEqual(guided.offered_for("", "")["operator"], ["purchase"])
             # 产品没声明账本判定（Cowork）：靠产品的 unavailable 拦
             HOOKS.pop(registry.LEDGER_HOOK)

@@ -33,6 +33,7 @@ import {
   requestKey,
 } from "@/lib/companies";
 import { openSettings, useHasConnections } from "@/lib/desktop";
+import { listMode } from "@/lib/managed-agents/list-mode";
 import { useSection } from "@/lib/managed-agents/projects";
 import { shownError } from "@/lib/frappe";
 import { Marquee } from "@/components/ui/marquee";
@@ -59,10 +60,11 @@ const ERPS = [
 ];
 
 /** 摆哪几个标签（服务端 adapters 里认得的，按 ERPS 的先后，最后是占位的「云端 Express」）；一种都没有时不摆。
+ *  代录模式不摆「云端 Express」（代录不含云端，12-22）。
  *  「云端 Express」12-16 起所有部署都摆（用户定：云端入口全开）。 */
 export function tabsOf(adapters: readonly string[]): string[] {
   const kinds = ERPS.map((e) => e.adapter).filter((a) => a !== CLOUD && adapters.includes(a));
-  return kinds.length ? [...kinds, CLOUD] : [];
+  return kinds.length && listMode() !== "operator" ? [...kinds, CLOUD] : kinds;
 }
 
 /** 没点过标签时停在哪个：第一行那种（我最近用的那家的 ERP），第一行认不出就第一个标签；不摆标签时 ""（不按标签筛）。 */

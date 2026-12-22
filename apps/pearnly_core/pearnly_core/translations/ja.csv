@@ -695,6 +695,7 @@ Products & Stock,商品と在庫
 Provide at least one line item,明細を1行以上入力してください
 Proxy Entry Ledgers,代行入力先の帳簿
 Proxy Entry Task,代行入力タスク
+Proxy entry is not yet available for Cloud Express account sets,クラウド Express の帳簿は代行入力に未対応
 Proxy entry is not yet available for MR.ERP account sets,MR.ERP の帳簿は代行入力に未対応
 Proxy entry is not yet available for POS daily totals,POS 日次集計は代行入力に未対応
 Proxy entry is not yet available for documents tracked by unit,個体管理の伝票は代行入力に未対応
@@ -1431,6 +1432,7 @@ guide.reason.not_permitted,権限がありません
 guide.reason.not_this_company_book,別会社の帳簿
 guide.reason.not_this_conversation_book,この会話の帳簿ではありません
 guide.reason.not_writable,書き込めません
+guide.reason.operator_cloud,クラウド Express の帳簿は代行入力に未対応
 guide.reason.operator_mrerp,MR.ERP の帳簿は代行入力に未対応
 guide.reason.operator_pos_day,POS 日次集計は代行入力に未対応
 guide.reason.operator_serial_units,個体管理の伝票は代行入力に未対応

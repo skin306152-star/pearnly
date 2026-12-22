@@ -69,7 +69,7 @@ _module("pearnly_core.assistant.files", commit=lambda row, ids, via: COMMITTED.a
 _module("pearnly_core.assistant.sessions", owned=lambda session_id: {"session_id": session_id})
 LEDGER = {"view": {"current": "B1", "options": []}}
 _module("pearnly_core.assistant.ledger", SET="set", view=lambda session: LEDGER["view"],
-        choose=lambda session, ledger_id, by="page": {"status": "set"})
+        choose=lambda session, ledger_id, by="page": {"status": "set"}, operator_refusal_of=lambda session_id="", task="": "")
 _plan = _module("pearnly_core.assistant.write_plan", STARTED="started", _iso=lambda moment: moment.isoformat() + "Z")
 _module("pearnly_core.express_operator", __path__=[str(ROOT / "apps/pearnly_core/pearnly_core/express_operator")])
 UNAVAILABLE = {}   # {公司: 原因码}：代录此刻承接不了的账本（`express_operator.products.unavailable`）

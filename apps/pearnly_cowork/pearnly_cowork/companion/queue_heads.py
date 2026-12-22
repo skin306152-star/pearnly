@@ -25,7 +25,8 @@ _QUEUED = ("{r}.connection=%(connection)s AND {r}.workspace=%(workspace)s AND CO
 _OWNED = ("(%(everyone)s=1 OR ({r}.route_device=%(device)s AND %(device)s<>'') "
           "OR (COALESCE({r}.route_device,'')='' AND (%(anyone)s=1 "
           "OR COALESCE(NULLIF({r}.entered_by,''),{r}.actor) IN %(users)s "
-          "OR (%(since)s<>'' AND {r}.created_at>=%(since)s))))")
+          "OR (%(since)s<>'' AND {r}.created_at>=%(since)s "
+          "AND (%(not_like)s='' OR {r}.payload_json NOT LIKE %(not_like)s)))))")
 
 # 先按账套取最早的建立时间（一次分组），再取那一刻的那几张（同一时刻建的由 `route_contracts.heads` 按名字取第一张）。
 # 内外两层同一套过滤：排头是「这台能写的单」里最早的那张
@@ -62,14 +63,14 @@ def scope(*, device='', users=None, user=None, since=''):
     return {'everyone': 1, 'device': '', 'anyone': 0, 'users': ('',), 'since': ''}
 
 
-def heads(connection, workspace, client, account_keys, *, device='', users=None, user=None, since=''):
+def heads(connection, workspace, client, account_keys, *, device='', users=None, user=None, since='', not_like=''):
     """``account_keys`` 里每份账套的排头（按排头的先后），只取分派要用的几列，只在 :func:`scope` 筛出的单里取。
-    同一时刻建的按名字取第一张。"""
+    同一时刻建的按名字取第一张。``not_like``：替别人写的单里不取载荷像它的（云端那台不替人做代录，12-22）。"""
     keys = tuple(sorted({key for key in account_keys or () if key}))
     if not connection or not keys:
         return []
     rows = frappe.db.sql(Q_HEADS, {'connection': connection, 'workspace': workspace, 'client': client or '',
-                                   'keys': keys, **scope(device=device, users=users, user=user, since=since)}, as_dict=True)
+                                   'keys': keys, 'not_like': not_like, **scope(device=device, users=users, user=user, since=since)}, as_dict=True)
     return route_contracts.heads(rows, limit=max(1, len(keys)))
 
 

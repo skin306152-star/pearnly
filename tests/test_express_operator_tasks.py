@@ -165,6 +165,8 @@ class TaskTests(unittest.TestCase):
         products.pending_documents = lambda: set(self.listed)
         self.refused = {}  # 账本不能代录的公司 → 原因码（products.unavailable，12-22 MR.ERP）
         products.unavailable = lambda company, user: self.refused.get(company, "")
+        self.cloud_tasks = {}  # 对话选着云端账套的任务 → 原因码
+        products.task_refusal = lambda task: self.cloud_tasks.get(task, "")
         products.unavailable_text = lambda company, user: self.refused.get(company, "")
         products.reason_text = lambda reason: ""  # 产品没声明 reason_text（同真模块：回空串）
         products.computer_words = lambda company, user: ""  # 本人有能写的电脑（同真模块：能写回空串）
@@ -283,6 +285,7 @@ class TaskTests(unittest.TestCase):
                                     {"doc_id": "h4", "status": "failed", "reason": "x"}], {}, "", None)
         self.tasks.attach(running, [{"doc_id": "h3", "status": "sent"}, {"doc_id": "h5", "status": "sent"}], {}, "", None)
         self.refused["CO-M"] = "operator_mrerp"
+        self.frappe.set_user = lambda user: setattr(self.frappe.session, "user", user)
         self.frappe.conf.pop("pearnly_product")  # 没配产品的站点，迁移照样跑得完
         self.assertEqual(self.tasks.close_refused(["h0", "h1", "h5"]), 2)
         self.frappe.conf["pearnly_product"] = "cowork"
@@ -294,6 +297,18 @@ class TaskTests(unittest.TestCase):
         self.assertEqual((half["status"], [d["state"] for d in half["documents"]]), ("queued", ["queued", "not_done"]))
         self.assertEqual([self.tasks.read(name)["status"] for name in (made["name"], preparing)], ["queued", "preparing"])
         self.assertEqual(self.tasks.close_refused(["h1", "h5"]), 0)
+        self.assertEqual(self.frappe.session.user, "a@example.com")  # 逐个任务换成主人算名单，算完换回来
+        # 公司另有本地账套、任务的对话选着云端那本：同样收尾，原因是云端
+        self.cloud_tasks[made["name"]] = "operator_cloud"
+        self.assertEqual(self.tasks.close_refused(["h0"]), 1)
+        self.assertEqual([(d["state"], d["reason"]) for d in self.tasks.read(made["name"])["documents"]], [("not_done", "operator_cloud")])
+        # 主人已停用 / 失权：按他的名单算不出原因，刚撤回的单照样收尾；没撤回的不动
+        self.cloud_tasks.clear()
+        lost = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(lost, [{"doc_id": "h8", "status": "sent"}, {"doc_id": "h9", "status": "waiting_for_cc"}], {}, "", None)
+        self.assertEqual(self.tasks.close_refused(["h8"], "operator_cloud"), 1)
+        self.assertEqual([(d["state"], d["reason"]) for d in self.tasks.read(lost)["documents"]],
+                         [("not_done", "operator_cloud"), ("queued", "waiting_for_cc")])
         self.assertEqual(self.tasks.delete(waiting), {"deleted": waiting})
 
     def test_rename_and_pin_anytime_but_company_and_month_only_while_preparing(self):

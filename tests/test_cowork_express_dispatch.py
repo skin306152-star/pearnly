@@ -477,6 +477,7 @@ class Transport(unittest.TestCase):
         # 排头按这台电脑上登录过 CC 的人取（`devices.signed_in_of`，与 `pool_peers` 的 users 同一来源）
         devices = types.SimpleNamespace(DOCTYPE="Cowork CC Desktop Device",
                                         signed_in_of=lambda device: frozenset(self.peers.get(device, {}).get("users") or ()),
+                                        links=lambda names: {},
                                         member=lambda *a, **k: types.SimpleNamespace(selected=""),
                                         note_index_pending=lambda device, uids: self.calls.append(("index", device, uids)))
         # 领取时连接行锁着：每份账套的可达与登记一次批量取回，不逐份查（第 3 批审查）
@@ -876,14 +877,14 @@ class QueueHeadsQuery(unittest.TestCase):
         return [Record(dict(row)) for row in self.db.execute(query, args).fetchall()]
 
     def add(self, key, *, created, source="", status="pending", connection="CONN", client="", unknown=0, version=1,
-            actor=ME, entered_by=None, route_device=None, writer=""):
+            actor=ME, entered_by=None, route_device=None, writer="", payload=None):
         self.serial += 1
         name = f"CWP-{self.serial:05d}"
         self.db.execute("INSERT INTO `tabCowork OCR History` VALUES (?, ?)", ("H" + name, source))
         self.db.execute("INSERT INTO `tabCowork Push Record` VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (name, key, actor, actor if entered_by is None else entered_by, writer, route_device,
                          f"2026-10-16 03:{created // 60:02d}:{created % 60:02d}", version,
-                         json.dumps({"payload_version": 3}), connection, "WS", client, "legacy", 0, status, unknown,
+                         json.dumps(payload or {"payload_version": 3}), connection, "WS", client, "legacy", 0, status, unknown,
                          "H" + name, "", None, None))
         return name
 
@@ -935,6 +936,16 @@ class QueueHeadsQuery(unittest.TestCase):
         self.assertEqual(names(device=B, users={OTHER}, since="2026-10-16 03:00:00"), [theirs])
         self.assertEqual(names(device=B, users={OTHER}, since="2026-10-16 03:00:02"), [])  # 切换前排的别人的单：不替，也不挡排头
         self.assertEqual(names(user=OTHER), [])  # 池的状态按人：只看他自己的单
+
+    def test_a_cloud_computer_does_not_stand_in_for_operator_documents(self):
+        # 12-22 代录不含云端：别人的代录单不进云端那台的排头，也不挡后面的直写；钉在它上面的旧件照旧看得到
+        payload = {"entry_mode": "operator", "operator": {}}
+        self.add("s1", created=1, actor="phone@example.com", payload=payload)
+        direct = self.add("s1", created=2, actor="phone@example.com")
+        pinned = self.add("s2", created=1, actor=OTHER, route_device=B, payload=payload)
+        like = _load("_operator_contracts", ROOT / "apps/pearnly_core/pearnly_core/express_operator/contracts.py", {}).OPERATOR_LIKE
+        found = self.heads.heads("CONN", "WS", "", ["s1", "s2"], device=B, users={OTHER}, since="2026-10-16 03:00:00", not_like=like)
+        self.assertEqual({row.name for row in found}, {direct, pinned})
 
 
 # ── 推送账本的判据（替身模块上加载真 `push/native/service.py`）──────────────────────────────
@@ -1705,13 +1716,25 @@ class PoolState(unittest.TestCase):
         self.lost = set()
         pool = types.SimpleNamespace(writers=writers, owned=account_pool_owned, stand_ins=stand_ins_of(writers, self.lost))
         credentials = types.SimpleNamespace(pool_peers=lambda c, now=None: self.peers)
+        self.devices = types.SimpleNamespace(DOCTYPE="Cowork CC Desktop Device")
         heads = _load("pearnly_cowork.companion.queue_heads", APP / "companion/queue_heads.py",
                       {"frappe": frappe, "pearnly_core.cc_desktop.wire.route_contracts": rc})
         modules = {"frappe": frappe, "pearnly_cowork.connections.pool": pool,
                    "pearnly_cowork.connections.access": types.SimpleNamespace(require_connection=lambda doc, lock: None),
                    "pearnly_cowork.companion.credentials": credentials,
+                   "pearnly_cowork.companion.devices": self.devices,
                    "pearnly_cowork.companion.queue_heads": heads}
         self.pool = _load("pearnly_cowork.companion._pool_under_test", APP / "companion/pool.py", modules)
+
+    def test_an_account_set_reported_only_by_cloud_computers_is_cloud(self):
+        # 12-22 代录不含云端：按电脑心跳报的连接类型判；有一台本地的、没挂电脑的旧密钥都算本地；没有云端电脑不查可达表
+        frappe = self.pool.frappe
+        self.pool.account_pool.REACH = "Cowork Express Reach"
+        frappe.db.exists = lambda doctype, filters: None
+        self.assertEqual((self.pool.cloud_places(), self.queries), (set(), []))
+        frappe.db.exists = lambda doctype, filters: "CCD-X"
+        frappe.db.sql = lambda q, values=(): [("C1", "a", "cloud"), ("C1", "a", "cloud"), ("C1", "b", "cloud"), ("C1", "b", ""), ("C2", "a", "")]
+        self.assertEqual(self.pool.cloud_places(), {("C1", "a")})
 
     def state(self, key=None, user=ME, **kw):
         found = dict(self.pool.state("CONN", key, user=user, **kw))

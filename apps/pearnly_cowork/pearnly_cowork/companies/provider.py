@@ -15,7 +15,6 @@
 """
 import frappe
 
-from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_cowork.access import scope
 from pearnly_cowork.companies import identity
 from pearnly_cowork.companies.access import COMPANY
@@ -61,11 +60,12 @@ def view(refs, user) -> dict:
     names = [ref for ref in dict.fromkeys(refs or ()) if isinstance(ref, str) and ref][:500]
     if not names or not scope.allowed("intake", user):
         return {}
-    rows = frappe.get_all(COMPANY, filters={"name": ["in", names]}, fields=["name", "title", "tax_id", "adapter"],
-                          limit_page_length=0)
-    # operator: False = 不能代录（账本是 MR.ERP）：代录模式里选不到它（12-22）；能代录的不带
+    from pearnly_cowork.companies import service
+
+    rows = frappe.get_all(COMPANY, filters={"name": ["in", names]}, fields=service.FIELDS, limit_page_length=0)
+    # operator: False = 不能代录（账本是 MR.ERP、账套全在云端 Express）：代录模式里选不到它（12-22）；能代录的不带
     return {row.name: {"title": row.title or "", "subtitle": row.tax_id or "",
-                       **({} if operator_contracts.operable(row.adapter) else {"operator": False})} for row in rows}
+                       **({"operator": False} if service.operator_refusal(row) else {})} for row in rows}  # loop-query: 账套目录与云端名单都有请求内缓存，只查一次
 
 
 def ledger_id(connection, key) -> str:
@@ -86,14 +86,17 @@ def _month(period) -> str:
     return str(nowdate())[:7]
 
 
-def ledgers(ref, period, work_scope, user) -> dict:
-    """这家这个月可选的账套与默认（见文件头；``work_scope`` 不看，12-16）。只读：读接口也调（`listed_books`，不补存主档税号）。"""
+def ledgers(ref, period, work_scope, user, mode="") -> dict:
+    """这家这个月可选的账套与默认（见文件头；``work_scope`` 不看，12-16）。只读：读接口也调（`listed_books`，不补存主档税号）。
+    ``mode="operator"``：代录里的，不含云端 Express（`service.operable_sets`，12-22）。"""
     from pearnly_cowork.companies import current_book, service
 
     if not service.exists(ref):
         return {"options": [], "default": ""}
     row = service.get(ref)
     sets = service.listed_books(row, None)
+    if mode == "operator":
+        sets = service.operable_sets(sets)
     month = _month(period)
     covering = identity.covering(sets, month)
     if len(covering) > 1:

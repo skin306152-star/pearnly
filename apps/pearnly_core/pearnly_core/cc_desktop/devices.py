@@ -205,12 +205,13 @@ def peers() -> dict:
     moment = now()
     rows = frappe.get_all(DEVICE, filters={"retired_at": ["is", "not set"]},
                           fields=["name", "signed_in_users", "last_seen_at", "max_payload_version", "token_digest",
-                                  "operator_targets", "page_device"])
+                                  "operator_targets", "page_device", "link_kind"])
     return {row.name: route_contracts.Peer(users=frozenset(contracts.users(row.signed_in_users)),
                                            online=bool(row.token_digest) and contracts.online(row.last_seen_at, moment),
                                            payload_version=row.max_payload_version or None,
                                            targets=route_contracts.targets_of(row.operator_targets),
-                                           page=row.page_device or "", connected=bool(row.token_digest))
+                                           page=row.page_device or "", connected=bool(row.token_digest),
+                                           cloud=row.link_kind == link_contracts.CLOUD)
             for row in rows}
 
 

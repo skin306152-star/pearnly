@@ -3952,6 +3952,31 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator-no-cloud"
+title = "ERP CC 代录选不到云端 Express：账套全在云端的公司切到代录清掉、弹窗没有它也没有「云端 Express」标签、直接调接口被拒并说原因；另有本地账套的只列本地的，早先选着云端账套的代录对话不收文件不交单；直写不受影响"
+module = "scripts/flows/cc_operator_no_cloud.py"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/lib/conversation-ledger.ts",
+  "apps/pearnly_core/pearnly_core/assistant/ledger.py",
+  "apps/pearnly_core/pearnly_core/cc_desktop/books.py",
+  "frontend/assistant/src/components/company-picker.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/lib/managed-agents/projects.ts",
+  "frontend/assistant/src/lib/business.ts",
+  "frontend/assistant/src/components/operator/mode-switch.tsx",
+  "apps/pearnly_core/pearnly_core/express_operator/contracts.py",
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py",
+]
+
+[[flow]]
 id = "cowork.cc.operator-no-mrerp"
 title = "Cowork CC 代录选不到 MR.ERP 的公司：正选着它切到代录会清掉、选公司弹窗没有它也没有 MR.ERP 标签、组头没有「＋」、直接调接口被拒并说原因、早先的代录对话不出业务、上线时排着队的单撤回收尾；直写不受影响"
 module = "scripts/flows/cc_operator_no_mrerp.py"
@@ -3973,6 +3998,32 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
   "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
   "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_32_no_mrerp_operator.py",
+]
+
+[[flow]]
+id = "cowork.cc.operator-no-cloud"
+title = "Cowork CC 代录选不到云端 Express：账套全在云端的公司切到代录清掉、弹窗没有它也没有「云端 Express」标签、直接调接口被拒并说原因；另有本地账套的只列本地的，早先选着云端账套的代录对话不收文件不交单；直写不受影响"
+module = "scripts/flows/cc_operator_no_cloud.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/lib/conversation-ledger.ts",
+  "apps/pearnly_core/pearnly_core/assistant/ledger.py",
+  "frontend/assistant/src/components/company-picker.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/lib/managed-agents/projects.ts",
+  "frontend/assistant/src/lib/business.ts",
+  "frontend/assistant/src/components/operator/mode-switch.tsx",
+  "apps/pearnly_core/pearnly_core/express_operator/contracts.py",
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/companion/pool.py",
 ]
 
 [[flow]]

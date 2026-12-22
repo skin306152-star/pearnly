@@ -98,15 +98,21 @@ def fits_company(guide: Mapping[str, Any], company: str) -> bool:
     return not guide.get("needs_company") or bool(company)
 
 
-def operator_refusal(guide: Mapping[str, Any], mode: str, company: str) -> str:
-    """代录对话里这家公司的账本不能代录 → 原因码，哪项业务都不出；能代录、不是代录、还没挂公司回空串。
+def operator_refusal(mode: str, company: str, session_id: str = "") -> str:
+    """代录对话里这家公司的账本、或这段对话选定的账套（``session_id``，早先选的云端 Express）不能代录 → 原因码，哪项业务都不出；
+    能代录、不是代录、还没挂公司回空串。
     没声明账本判定（:data:`LEDGER_HOOK`）的产品（Cowork）只靠它拦，声明了的也由它说出原因（`express_operator.products.unavailable`，
     12-22）。菜单（`guided.offered_for`）、开始与改投（`run.start` / `run._can_open`）、交文件（`documents.answer`）同一处判。"""
     if mode != "operator" or not company:
         return ""
     from pearnly_core.express_operator import products
 
-    return products.unavailable(company, frappe.session.user)
+    refused = products.unavailable(company, frappe.session.user)
+    if refused or not session_id:
+        return refused
+    from pearnly_core.assistant import ledger
+
+    return ledger.operator_refusal_of(session_id)
 
 
 def menu(mode: str, ledger: str | None = None) -> List[Dict[str, Any]]:

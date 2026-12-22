@@ -73,18 +73,35 @@ def level(reason: str) -> str:
 TARGET_EXPRESS = "express"
 TARGET_MRERP = "mrerp"
 TARGETS = (TARGET_EXPRESS, TARGET_MRERP)
-# MR.ERP 代录开没开（全平台一处，主会话 11-03；不按站点 / 租户开关，10-07 定）：11-22 开过，12-22 用户定不做 MR.ERP 代录、关掉
-# ——代录里选公司 / 账套的地方都不出 MR.ERP（:func:`operable`），直写照旧。False 时产品对所有公司回 Express、出 Express 载荷，与没有
-# MR.ERP 代录时逐字节相同。只在服务端（CC 桌面版那一份契约不需要它：站点不派 MR.ERP 代录单，CC 就不会收到）。
-MRERP_OPERATOR_ENABLED = False
-# 账本是 MR.ERP 的公司不能代录：各产品、各入口同一个原因码，文字 ``guide.reason.operator_mrerp``（选不到以后，只有早先挂着这类公司的
-# 代录对话、公司后来改接 MR.ERP、没刷新的旧页面会看到）
-OPERATOR_MRERP = "operator_mrerp"
+# 代录做哪几种账本（全平台一处，不按站点 / 租户开关，10-07 定；取值同引导声明的 ``LEDGERS``）。12-22 用户定只做本地 Express：「东西先
+# 保留，但是入口关闭，选代录，反应就不显示云端和mr.erp」——代录里选公司 / 账套的地方不出、服务端不受理（:func:`operable`），直写照旧；
+# 云端、MR.ERP 代录的引擎与桌面端模块都留着，走不到。**要重开，把 ``express_cloud`` / ``mrerp`` 加回这里**（MR.ERP 另要补「自动选电脑」，
+# 见 ADR-026）。
+LEDGER_CLOUD = "express_cloud"
+OPERATOR_LEDGERS = ("express_local",)
+# MR.ERP 代录开没开（11-22 开过）：False 时产品对所有公司回 Express、出 Express 载荷，与没有 MR.ERP 代录时逐字节相同。只在服务端
+# （CC 桌面版那一份契约不需要它：站点不派 MR.ERP 代录单，CC 就不会收到）
+MRERP_OPERATOR_ENABLED = TARGET_MRERP in OPERATOR_LEDGERS
+CLOUD_OPERATOR_ENABLED = LEDGER_CLOUD in OPERATOR_LEDGERS
+# 不能代录的原因码：各产品、各入口同一个，文字 ``guide.reason.<码>``（选不到以后，只有早先的代录对话、公司后来改接、没刷新的旧页面会看到）
+OPERATOR_MRERP, OPERATOR_CLOUD = "operator_mrerp", "operator_cloud"
+OPERATOR_REFUSALS = (OPERATOR_MRERP, OPERATOR_CLOUD)
 
 
-def operable(adapter) -> bool:
-    """这种账本能不能代录（12-22）。代录模式的公司名单、侧栏的「＋」与占位行、引导入口、建任务与交单都按这一处判，不各写一份。"""
-    return adapter != TARGET_MRERP or MRERP_OPERATOR_ENABLED
+def refusal(ledger) -> str:
+    """这种账本不能代录的原因码；能代录（含认不出的、没接账本的）回空串。``ledger``：``express`` / ``express_cloud`` / ``mrerp``…
+    （云端按电脑心跳报的连接类型认，`cc_desktop.wire.link_contracts.adapter_of`，不看名字）。代录模式的公司与账套名单、侧栏的「＋」与
+    占位行、引导入口、建任务、交单、领单都按这一处判，不各写一份（12-22）。"""
+    if ledger == TARGET_MRERP and not MRERP_OPERATOR_ENABLED:
+        return OPERATOR_MRERP
+    if ledger == LEDGER_CLOUD and not CLOUD_OPERATOR_ENABLED:
+        return OPERATOR_CLOUD
+    return ""
+
+
+def operable(ledger) -> bool:
+    """这种账本能不能代录（:func:`refusal`）。"""
+    return not refusal(ledger)
 
 
 # ── 载荷：直写同一份载荷 + 代录标记（载荷 16，CC 桌面版 payload_contract 同号）───────────────────
@@ -182,6 +199,10 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
             operator["dialog_answers"] = answers
     return {**payload, "entry_mode": ENTRY_MODE, "operator": operator,
             "payload_version": max(int(payload.get("payload_version") or 1), floor)}
+
+
+# 库里存的载荷 JSON 是不是代录的（SQL ``LIKE``，同 :func:`is_operator`）：领单取排头时用，不逐条读载荷
+OPERATOR_LIKE = '%"entry_mode"%"operator"%'
 
 
 def is_operator(payload) -> bool:
