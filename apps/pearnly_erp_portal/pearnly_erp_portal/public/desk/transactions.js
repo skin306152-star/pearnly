@@ -282,7 +282,8 @@
 		// CC 桌面版回报的「[错误码] 原文」：认得的码给译文（会计期间已关账等）；认不出的不露原文（服务端 `reason_label`，12-03 NLT）
 		const code = (info.reason || "").match(/^\[([A-Z0-9_]+)\]/)?.[1];
 		// 其余电脑回报的码照 Cowork 同一套文案（`express.error.<码>`）
-		const coded = code && __(`express.error.${code}`) !== `express.error.${code}` ? `express.error.${code}` : "";
+		// 科目不能记账：服务端按原文说清是哪个科目（`reason_label`，`express_rules.push.account_refusal`）
+		const coded = code && code !== "ACCOUNT_NOT_POSTABLE" && __(`express.error.${code}`) !== `express.error.${code}` ? `express.error.${code}` : "";
 		// MR.ERP 账本的单（同 `express.pending.reason_label`）：结果不明一句；共用层的「码」「码:细节」「码; 原文」用 `mrerp.error.<码>`
 		const bare = (info.reason || "").match(/^(ERR_[A-Z0-9_]+|[a-z][a-z0-9_]*)(?=$|[:;])/)?.[1];
 		// 写入前通用检查的码（low_confidence:vendor_missing、bad_or_missing_date…，同 `express.pending.reason_label`）用 `express.fail.<码>`

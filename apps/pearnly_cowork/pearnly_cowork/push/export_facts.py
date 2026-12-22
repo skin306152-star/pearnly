@@ -44,7 +44,12 @@ def reason_text(reason):
     """推送账本记的原因 → 给人看的话，与网页列表 `p.intake_push_reason` 同一套词条 `intake.error.<码>`：
     小助手回报 `[码] 原文`、服务端预检 `码` 或 `码:细节`；其余是存的词条原文（`push_state.source_text`），
     按当前语言再翻一次（结果表格按负责人的语言出）；翻不了的原样返回。"""
+    from pearnly_core.express_rules.push.account_refusal import account_refusal
+
     text = str(reason or "").strip()
+    said = account_refusal(text, _)   # 科目不能记账：说清是哪个科目、自己选的还是账套设置的
+    if said:
+        return said
     for pattern in _REASON_CODES:
         match = pattern.match(text)
         if match:

@@ -187,6 +187,11 @@ def known_label(reason) -> str:
         # 库存不足逐行带物料与仓（12-02 线上：LINE 只说「Express 库存不足」，单据页弹窗才有明细）：LINE、CC、待处理与单据页同一份
         return "\n".join([_(CODES[code]), *stock_shortages(reason)]) if code == "STOCK_INSUFFICIENT" else _(CODES[code])
     if code:
+        from pearnly_core.express_rules.push.account_refusal import account_refusal
+
+        said = account_refusal(reason, _)   # 科目不能记账：说清是哪个科目、自己选的还是账套设置的
+        if said:
+            return said
         key = f"express.error.{code}"
         text = _(key)
         return text if text != key else ""

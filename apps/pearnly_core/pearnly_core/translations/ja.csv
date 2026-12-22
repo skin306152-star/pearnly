@@ -924,6 +924,7 @@ The bind code has expired — please regenerate,連携コードの期限が切�
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.",LINE 内ではカメラを開けません。「ブラウザで開く」をタップするか、スマートフォンの設定で LINE のカメラを許可してから再試行してください。
 "The camera could not start. Try again, or enter the code.",カメラを起動できません。もう一度お試しいただくか、コードを入力してください。
 The camera is being used by another app. Close that app and try again.,カメラが他のアプリで使用中です。そのアプリを閉じてから、もう一度お試しください。
+The chosen account {0} cannot be posted in Express. Choose another account,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
 The control plane is not affected,コントロールプレーンは影響を受けません
 The current password is wrong,現在のパスワードが正しくありません
 The customer records with this tax ID have a different branch from the document. Select one or create one.,この税番号の顧客の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
@@ -960,6 +961,7 @@ The total is calculated automatically.,合計金額は自動計算されます�
 The two new passwords do not match,新しいパスワードが2回で一致しません
 The two passwords do not match,パスワードが一致しません
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,LINEの webhookEventId。一意制約が冪等性の根拠で、再配信された古いイベントは二度処理されません。
+The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,{0}勘定 {1} は Express で記帳できません。Express で記帳できる勘定に変更してください
 "There is no DMS customer reference, so it cannot be pushed",DMS顧客参照がないため送信できません
 This ERP account has no company or year to choose.,この ERP アカウントには選択できる会社・年度がありません。
 This Express write is in progress.,この Express への書き込みは処理中です。
@@ -1296,6 +1298,11 @@ connect.state.notConnected,未接続
 connect.title,DMSに接続
 connect.yes,はい
 e.g. Ming (sales),例：ミン（営業）
+express.account.chosen,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
+express.account.setting,{0}勘定 {1} は Express で記帳できません。Express で記帳できる勘定に変更してください
+express.account.use.deferred_input_vat,未到期仮払消費税
+express.account.use.deferred_output_vat,未到期仮受消費税
+express.account.use.receivable,売掛金
 express.item.negallow,マイナス在庫を許可
 express.item.negallow.no,いいえ
 express.item.negallow.yes,はい
@@ -1768,6 +1775,7 @@ purchase.refresh,更新
 purchase.saving,保存中…
 purchase.subtitle,仕入伝票と支払明細を管理します。
 purchase.title,仕入記録
+receivable,売掛金
 roster.add,オペレーターを追加
 roster.addHint,表示名と DMS アカウント・パスワードを入力し、保存後に連携コードを発行します
 roster.advisor.auto,自動照合（DMSアカウント基準）
@@ -1864,6 +1872,8 @@ shell.wait.elapsed,経過 {0} 秒
 shell.wait.pages,{0}/{1} ページ読み取り済み · {2}%
 state is invalid or has expired,state が無効か期限切れです
 team.allRecords,すべての記録を表示
+undue input VAT,未到期仮払消費税
+undue output VAT,未到期仮受消費税
 upload.deferred,現在アップロードできません。後でもう一度お試しください。
 upload.fileEmpty,ファイルが空です
 upload.tooLarge,ファイルが {0} MB を超えています
