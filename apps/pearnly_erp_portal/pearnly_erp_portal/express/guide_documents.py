@@ -26,8 +26,6 @@ from frappe import _
 from pearnly_core.write_precheck import review as card
 
 INTAKE = "I"
-FILES_MAX = 20                  # 一次交几份文件
-DOCS_MAX = 200                  # 一次引导几张票（同写入计划 DIRECT_MAX）
 # 票面格 ↔ 收单记录识别结果的键（两个方向各一份；合计、税额是算出来的，不在这里）
 FACE_KEYS = {
     "purchase": {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplier_tax_id",
@@ -79,7 +77,7 @@ def _record(ctx, doc_id):
 
 
 def _ids(doc_ids) -> list:
-    return list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))[:DOCS_MAX]
+    return list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
 
 
 # 一次取回的列：判据 + 复核票面与合计（`intake.build_payload` 读的那几列）+ 提交前的付款 / 行
@@ -169,11 +167,11 @@ def intake(ctx, file_ids) -> dict:
     direction = "" if ctx.get("guessed") else _direction(ctx)
     batches, refused = [], {}
     with _conversation(ctx):
-        for file_id in list(dict.fromkeys(str(item) for item in file_ids or () if item))[:FILES_MAX]:
-            filename, content = files.attachment(file_id)  # loop-query: 卡上一次交的文件，最多 FILES_MAX 份
+        for file_id in list(dict.fromkeys(str(item) for item in file_ids or () if item)):
+            filename, content = files.attachment(file_id)  # loop-query: 卡上一次交的文件，逐份交
             # 每份文件一条收单记录交识别（同代录放文件）
             try:
-                found = chat_intake.receive_chat(company=_company(ctx), direction=direction, filename=filename,  # loop-query: 最多 FILES_MAX 份
+                found = chat_intake.receive_chat(company=_company(ctx), direction=direction, filename=filename,  # loop-query: 逐份交
                                                  content=content, request_key=file_id, session_id=str(ctx.get("session") or ""))
             except frappe.ValidationError as error:
                 # 这一份交不进（读不了的文件等）：同 Cowork 记下原因、接着交下一份（原来整次交文件 500）；没有权限照旧整次拒绝
@@ -208,7 +206,7 @@ def uploads(ctx, batches) -> dict:
             wait = True
         for document in state.get("documents") or ():
             doc_ids.append(document["doc_id"])
-    return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids))[:DOCS_MAX], "wait": wait}
+    return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids)), "wait": wait}
 
 
 # ── 复核 ─────────────────────────────────────────────────────────────────────
@@ -335,7 +333,7 @@ def review(ctx, doc_ids) -> dict:
     rows = []
     for doc_id in _ids(doc_ids):
         if doc_id.partition(":")[0] in DOCUMENT_PREFIXES:
-            got = _document_row(doc_id)  # loop-query: 已经是 ERP 单据的按单据页同一判据逐张读，一次引导最多 DOCS_MAX 张
+            got = _document_row(doc_id)  # loop-query: 已经是 ERP 单据的按单据页同一判据逐张读，一次引导最多一张卡（引擎 DOCS_MAX）
             if got:
                 rows.append(_document_review(doc_id, *got))
             continue
@@ -348,7 +346,7 @@ def review(ctx, doc_ids) -> dict:
             continue
         if row is None or row.status != chat_intake.READY:
             continue
-        rows.append(_row(doc_id, row, used))  # loop-query: 合计按网页同一个算法逐张算（intake.totals），一次引导最多 DOCS_MAX 张
+        rows.append(_row(doc_id, row, used))  # loop-query: 合计按网页同一个算法逐张算（intake.totals），一次引导最多一张卡（引擎 DOCS_MAX）
     shown = [row["face"].get(DEPARTMENT) for row in rows]
     choices = _department_choices(_company(ctx), shown) if used or any(shown) else {}
     return {"rows": rows, **({"choices": choices} if choices else {})}
@@ -474,10 +472,10 @@ def _flip(ctx, doc_ids, before, after) -> dict:
 
     done = []
     for doc_id in _ids(doc_ids):
-        row = _record(ctx, doc_id)  # loop-query: 一张卡上的票，最多 DOCS_MAX 张
+        row = _record(ctx, doc_id)  # loop-query: 一张卡上的票，最多一张卡（引擎 DOCS_MAX）
         if row is None or row.status != before or operator._submitted(row):
             continue
-        doc = chat_intake._owned(row.name, lock=True)  # loop-query: 逐张加锁改状态，一张卡最多 DOCS_MAX 张
+        doc = chat_intake._owned(row.name, lock=True)  # loop-query: 逐张加锁改状态，一张卡最多一张卡（引擎 DOCS_MAX）
         if doc.status != before:
             continue
         doc.status = after
@@ -516,23 +514,23 @@ def confirm(ctx, doc_ids, consent) -> dict:
     with _conversation(ctx), conversation.for_session(str(ctx.get("session") or "")):
         for doc_id in _ids(doc_ids):
             if doc_id.partition(":")[0] in DOCUMENT_PREFIXES:
-                docs.append(push_document(ctx, doc_id))  # loop-query: 已经是 ERP 单据的逐张推（对话推送同一条），最多 DOCS_MAX 张
+                docs.append(push_document(ctx, doc_id))  # loop-query: 已经是 ERP 单据的逐张推（对话推送同一条），最多一张卡（引擎 DOCS_MAX）
                 continue
             row = found.get(doc_id)
             if row is None:
                 docs.append({"doc_id": doc_id, "status": HELD, "reason": "not_permitted"})
                 continue
-            problem = _not_ready(row)  # loop-query: 付款按对方记住的要查记忆（每张一次），一次引导最多 DOCS_MAX 张
+            problem = _not_ready(row)  # loop-query: 付款按对方记住的要查记忆（每张一次），一次引导最多一张卡（引擎 DOCS_MAX）
             if problem:
                 frappe.db.commit()  # 记住的付款写回了记录也留着
                 docs.append({"doc_id": doc_id, "status": HELD, "reason": problem,
-                             "reason_text": _held_text(row)})  # loop-query: 留下的那张查一次这家的仓数，最多 DOCS_MAX 张
+                             "reason_text": _held_text(row)})  # loop-query: 留下的那张查一次这家的仓数，最多一张卡（引擎 DOCS_MAX）
                 continue
             frappe.db.commit()  # 核的时候记住的付款写回了记录：先落下，下面这一张整笔重来时不带走
             try:
                 # 逐张用网页同一个入账函数提交、一张一事务（同代录开录 `operator._submit_intake`）；撞数据库冲突整笔重来，同网页提交
                 # （`purchasing.api._fresh`）：固定请求号，重来只有一张
-                created = conflicts.attempt(chat_intake.submit_chat, row.name, busy=True)  # loop-query: 一张一事务提交，最多 DOCS_MAX 张
+                created = conflicts.attempt(chat_intake.submit_chat, row.name, busy=True)  # loop-query: 一张一事务提交，最多一张卡（引擎 DOCS_MAX）
             except Exception as error:  # noqa: BLE001 — 只说这一张：前面几张已经入账，不能整张卡写成失败（12-23）
                 frappe.db.rollback()
                 frappe.clear_messages()
@@ -599,7 +597,7 @@ def _held_text(row) -> str:
     if operator._warehouse_missing(row.company, _choices(row)):
         return _(operator.NO_WAREHOUSE_TEXT)
     # 记住的付款算已定（同 :func:`_not_ready` 的 `operator.settle_payment`；原来只认这一张点过的，提交被拒回滚后误报「未选付款方式」）
-    if _choices(row).get("payment_decided") or operator.remembered_payment(row.company, row):  # loop-query: 留下的那张读一次这个对方记住的付款，最多 DOCS_MAX 张
+    if _choices(row).get("payment_decided") or operator.remembered_payment(row.company, row):  # loop-query: 留下的那张读一次这个对方记住的付款，最多一张卡（引擎 DOCS_MAX）
         return ""
     return _(operator.NO_PAYMENT_TEXT)
 
@@ -622,7 +620,7 @@ def result(ctx, doc_ids) -> dict:
             continue
         document = record.purchase if record.direction == "purchase" else record.sales_document
         if record.status != chat_intake.CONFIRMED or not document:
-            text = _held_text(record) if record.status == chat_intake.READY else ""  # loop-query: 留下的那张查一次这家的仓数，最多 DOCS_MAX 张
+            text = _held_text(record) if record.status == chat_intake.READY else ""  # loop-query: 留下的那张查一次这家的仓数，最多一张卡（引擎 DOCS_MAX）
             # 还没提交成单据：票面单号从识别结果来（原来只写「单据」，看不出是哪张，D-24）
             number = str((json.loads(record.result or "{}")).get("doc_no") or "") if prefix == INTAKE else ""
             rows.append({"doc_id": doc_id, "status": HELD, **({"doc_no": number} if number else {}),
@@ -631,13 +629,13 @@ def result(ctx, doc_ids) -> dict:
         bare = prefix not in DOCUMENT_PREFIXES and _ledgerless(record.company, ledgerless)  # loop-query: 按公司只判一次
         if bare:
             # 这家公司没接任何账本：提交进 ERP 就办完了（同 LINE，主会话 11-24 定），不排写账；原来按写账状态判成「未完成」
-            row = frappe.db.get_value(NUMBERED[record.direction][0], document, ["ledger_state", "system_no"],  # loop-query: 逐张读单号，最多 DOCS_MAX 张
+            row = frappe.db.get_value(NUMBERED[record.direction][0], document, ["ledger_state", "system_no"],  # loop-query: 逐张读单号，最多一张卡（引擎 DOCS_MAX）
                                       as_dict=True) or {}
             if not row.get("ledger_state"):
                 rows.append({"doc_id": doc_id, "status": ENTERED, "document": document, "doctype": NUMBERED[record.direction][0],
                              **({"docnum": row["system_no"]} if row.get("system_no") else {})})
                 continue
-        row, waits = outcome_row(doc_id, cc_tools.KINDS[record.direction], document)  # loop-query: 逐张判写账状态，最多 DOCS_MAX 张
+        row, waits = outcome_row(doc_id, cc_tools.KINDS[record.direction], document)  # loop-query: 逐张判写账状态，最多一张卡（引擎 DOCS_MAX）
         wait = wait or waits
         rows.append({**row, "document": document, "doctype": NUMBERED[record.direction][0]})
     _numbers(rows)

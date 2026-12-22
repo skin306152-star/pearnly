@@ -30,7 +30,7 @@ from pearnly_core.assistant.guide import declaration as d
 ASKING, READY = "asking", "ready"
 TEXT_MAX = 500           # 一格输入最长
 ROWS_MAX = 200           # 多选 / 金额多选 / 分摊最多几行
-FILES_MAX = 20           # 一步最多交几份
+FILES_MAX = 200          # 表单一步最多交几份：产品在一次请求里逐份读（同网页对账 `recon_center.jobs.MAX_FILES`）；单据引导不走这里、不限
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _SUB_KEY = re.compile(r"^[A-Za-z0-9_.:\-]{1,80}$")   # 子题 key（产品给的问题编号，如对账的 rule、POS 的列名编号）

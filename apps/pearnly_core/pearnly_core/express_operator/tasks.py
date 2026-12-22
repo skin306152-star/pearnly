@@ -39,6 +39,10 @@ ALREADY = (ALREADY_QUEUED, "already_pending", "already_success")
 # 产品交单回执：电脑还没读到这份账套的资料（科目表 / 主档）、或电脑不在线，现在交不了。照「电脑关了就排队」：记成排队、原因是这个，
 # 任务等着；之后每次收尾先再交一次（线上 11-10 testcowork 代录：当场记「未完成」收尾，之后没人再交）
 WAITING_FOR_CC = "waiting_for_cc"
+# 一次请求里交给产品几张（每张都跑一遍写账准备）。一次开始 / 重交超过这么多：先交这些，其余记成排队、原因 HANDING_IN，提交后由后台
+# 接着按批交完（:func:`_conclude`），不整批拒、不要人分几次点（12-22；原来 201–1000 张开始时整批「请求无效」）
+HAND_MAX = 200
+HANDING_IN = "handing_in"
 WRITTEN = "written"  # 产品交单回执：同一张票已写进 Express，默认跳过（``api.start`` 的 again 放行）
 CHOICE_NEEDED = "choice_needed"  # 两产品「要人选一次」的原因前缀（Cowork 推送准备、ERP `express.contracts.CHOICE`）
 FINAL = ("finished", "stopped")
@@ -284,8 +288,8 @@ def attach(name, results, groups=None, computer: str = "", start_at=None) -> dic
         status = str(item.get("status") or "")
         sent = status in ("sent", "queued")
         # 同一张票已写进 Express（产品回 written，原因带那张的单号）：跳过，不是要人处理的「未完成」；等电脑的排着（见 WAITING_FOR_CC）
-        state = "queued" if sent or status == WAITING_FOR_CC else "skipped" if status == WRITTEN else "not_done"
-        reason = "" if sent else WAITING_FOR_CC if status == WAITING_FOR_CC else str(item.get("reason") or status or "")
+        state = "queued" if sent or status in (WAITING_FOR_CC, HANDING_IN) else "skipped" if status == WRITTEN else "not_done"
+        reason = "" if sent else status if status in (WAITING_FOR_CC, HANDING_IN) else str(item.get("reason") or status or "")
         rows.append({"doc_id": doc_id, "doc_group": groups.get(doc_id) or None, "state": state, "reason": reason[:REASON_MAX]})
     doc.set("documents", rows)
     _name_rows(doc, doc.get("documents"))
@@ -367,11 +371,26 @@ def _waiting(row) -> bool:
     return row.state == "queued" and row.reason == WAITING_FOR_CC
 
 
+def _handing(row) -> bool:
+    return row.state == "queued" and row.reason == HANDING_IN
+
+
+def handing(name, doc_ids) -> set:
+    """这个任务里排着、还没轮到交的那几张（:data:`HANDING_IN`）。只读。"""
+    return set(frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": str(name), "doc_id": ["in", list(doc_ids)],  # bounded: 点名的几张
+                                                 "state": "queued", "reason": HANDING_IN}, pluck="doc_id", limit_page_length=0))
+
+
 def _conclude(doc) -> None:
-    """没定下来的单问产品，写回子表；都有结论了推出任务状态。等电脑的单（还没推出去，产品会说「已取消」）不问，先再交一次。"""
+    """没定下来的单问产品，写回子表；都有结论了推出任务状态。等电脑的单（还没推出去，产品会说「已取消」）不问，先再交一次；排着等交单的
+    （:data:`HANDING_IN`）一次接着交一批，还有就再排一趟。"""
     waiting = [row for row in doc.get("documents") or [] if _waiting(row)]
+    handing = [row for row in doc.get("documents") or [] if _handing(row)]
+    if handing:
+        _resubmit(doc, handing, by=None)
     if waiting:
-        _resubmit(doc, waiting, by=None)
+        _resubmit(doc, waiting, by=None, split=False)
+    waiting += handing
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
                    (row.state in OPEN_STATES or _may_land(row))])
     _finish(doc)
@@ -620,13 +639,22 @@ def computer_of(results) -> str:
     return next((str(item["computer"]) for item in results or [] if item.get("computer")), "")
 
 
-def _resubmit(doc, rows, answers=None, again=(), by="") -> None:
+def _resubmit(doc, rows, answers=None, again=(), by="", split=True) -> None:
     """把这几张按原批次号（任务号）交回产品、派给原来那台电脑；交上的转「排队」、任务回「等电脑空闲」，没交上的记原因。
     ``again``：用户说了「再录一次」的单（同一张票已写进 Express 的产品默认跳过，按 ``batch["again"]`` 放行，同 `api.start`）。
     ``by``：人点的是哪个按钮交回的（:data:`WRITE` = 引导卡 / 写入计划的「写入」；空 = 上一张卡自己的「继续」「重试」），上一张卡收成一行时照它写；
     ``None`` = 不是人点的（等电脑的后台再交），不改。"""
     from pearnly_core.assistant import guided
 
+    later = []
+    if split and len(rows) > HAND_MAX:
+        rows, later = first_batch(rows, again, key=lambda row: row.doc_id)
+        with guided.within(doc.session_id or ""):
+            hold_answers(doc.company, {row.doc_id: (answers or {}).get(row.doc_id) for row in later})
+        for row in later:
+            row.state, row.reason = "queued", HANDING_IN
+            if by is not None:
+                row.handed_by = by
     batch = {"id": doc.name, "total": len(rows), "start_at": 0, "task": doc.name}
     listed = [row.doc_id for row in rows if row.doc_id in set(again or ())]
     if listed:
@@ -654,8 +682,42 @@ def _resubmit(doc, rows, answers=None, again=(), by="") -> None:
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     # 没有另交、因为已有一件：在排的照实写排队，已写成的写已入账与单号，不记成没录成
     _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason in ALREADY])
-    if any(row.state == "queued" for row in rows) and doc.status in ("attention", "finished", "stopped"):
+    if (later or any(row.state == "queued" for row in rows)) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
+    if later:
+        hand_on(doc.name, len(later))  # 放最后：交单途中会提交，早排的那趟会读到还没记下的样子
+
+
+def first_batch(items, again=(), key=str) -> tuple:
+    """这次先交的一批与留给后台接着交的。用户说了「再录一次」的都在这一批：放行只跟着当场这一次交单走，留到后面会被当成重复跳过。"""
+    marked = {str(doc_id) for doc_id in again or ()}
+    room = HAND_MAX - sum(1 for item in items if str(key(item)) in marked)
+    now, later = [], []
+    for item in items:
+        if str(key(item)) in marked:
+            now.append(item)
+        elif room > 0:
+            now.append(item)
+            room -= 1
+        else:
+            later.append(item)
+    return now, later
+
+
+def hold_answers(company, answers) -> None:
+    """留给后台交的那些单，这次一起给的答案先照开始前同一套记法记下（后台交单时按记下的判，不再带答案）。"""
+    from pearnly_core.write_precheck import products as precheck_products
+
+    given = {doc_id: list(rows) for doc_id, rows in (answers or {}).items() if rows}
+    if given:
+        precheck_products.remember(company, given)
+
+
+def hand_on(name, left: int) -> None:
+    """提交后排一趟后台收尾，把 :data:`HANDING_IN` 的单接着交一批（``left``：还剩几张，同一批只排一趟）。后台中断了，页面打开任务
+    时的收尾、:func:`wake_waiting` 会接着交。"""
+    frappe.enqueue(REFRESH_JOB, queue="default", enqueue_after_commit=True, job_id=f"pearnly-operator-hand:{name}:{left}",
+                   deduplicate=True, task=name)
 
 
 # 交过一次的任务再按写入计划交单（`api.start` 任务不在准备中时，:func:`rehand`）：跳过的单逐张给原因（给 CC 如实转述）
@@ -810,7 +872,7 @@ def waiting_documents() -> list:
     if not open_tasks:
         return []
     rows = frappe.get_all(DOCUMENT, filters={"parenttype": DOCTYPE, "parent": ["in", open_tasks], "state": "queued",  # bounded: 开着的任务里等电脑的单
-                                             "reason": WAITING_FOR_CC},
+                                             "reason": ["in", [WAITING_FOR_CC, HANDING_IN]]},
                           fields=["parent", "doc_id"], order_by="parent asc, idx asc", limit_page_length=0)
     return [{"task": r.parent, "doc_id": r.doc_id} for r in rows]
 

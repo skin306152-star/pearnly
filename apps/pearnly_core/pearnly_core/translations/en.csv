@@ -15,6 +15,7 @@ A new record can only start as uploaded or recognized,A new record can only star
 A one-time short code. The user sends it to this tenant's LINE official account to bind.,A one-time short code. The user sends it to this tenant's LINE official account to bind.
 A purchase document needs at least one line,A purchase document needs at least one line
 "A supplier with a similar name exists. Confirm it is the same one, or create a new one.","A supplier with a similar name exists. Confirm it is the same one, or create a new one."
+A task holds up to {0} files. Start a new task for the rest.,A task holds up to {0} files. Start a new task for the rest.
 Account,Account
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first","Account ""{0}"" already has a default connection ({1}); clear that one's default first"
 Account With Write Access,Account With Write Access
@@ -1008,6 +1009,7 @@ This invoice has already been recorded: {0},This invoice has already been record
 This is not a product barcode,This is not a product barcode
 This item has no cost to post. Select how to record the cost.,This item has no cost to post. Select how to record the cost.
 This month,This month
+This month has more than {0} documents waiting. Enter part of them from the pending list first.,This month has more than {0} documents waiting. Enter part of them from the pending list first.
 This operator's DMS account,This operator's DMS account
 This operator's DMS password,This operator's DMS password
 This payment method has no receiving account yet. Select one.,This payment method has no receiving account yet. Select one.
@@ -1772,6 +1774,8 @@ operator.report.state.saved,Succeeded
 operator.report.state.skipped,Skipped
 operator.report.state.waiting,Waiting
 operator.report.voided,Voided {0}
+operator.sources_too_many,This month has more than {0} documents waiting. Enter part of them from the pending list first.
+operator.uploads_too_many,A task holds up to {0} files. Start a new task for the rest.
 purchase.action.addLine,Add row
 purchase.action.new,New purchase order
 purchase.action.removeLine,Delete

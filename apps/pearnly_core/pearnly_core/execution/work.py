@@ -54,6 +54,11 @@ def submit(kind, reference, arguments, user):
         raise Deferred("capacity_unavailable", 15) from exc
 
 
+def room() -> int:
+    """这个站点此刻还能再排几份识别（每个商户的名额减去没落定的）；交之前先看，不够就等，不去撞 ``QueueFull``。"""
+    return max(0, budget.config()["tenant_pending"] - frappe.db.count(DT, {"status": ["in", ACTIVE]}))
+
+
 def _submit(kind, reference, arguments, user):
     if frappe.conf.get("pearnly_ocr_paused") or frappe.conf.maintenance_mode:
         raise Deferred("ocr_paused", 30)

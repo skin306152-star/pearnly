@@ -24,7 +24,7 @@ from pearnly_core.originals import local_file, upload_limits
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
 PAGE_MAX = 100
-BATCH_MAX = 200
+BATCH_MAX = tasks.HAND_MAX  # 页面一次问 / 答几张（每张都跑一遍产品的写账准备）；开始一批不受它限（:func:`start` 分批交）
 
 
 def _require(company):
@@ -64,10 +64,10 @@ def documents(company, period, offset=0, limit=50, task=""):
     return found
 
 
-def _ids(doc_ids) -> list:
+def _ids(doc_ids, most=BATCH_MAX) -> list:
     doc_ids = [str(d) for d in (frappe.parse_json(doc_ids) if isinstance(doc_ids, str) else doc_ids or [])]
     doc_ids = list(dict.fromkeys(d for d in doc_ids if d))
-    if not doc_ids or len(doc_ids) > BATCH_MAX:
+    if not doc_ids or len(doc_ids) > most:
         frappe.throw(_("Invalid request"))
     return doc_ids
 
@@ -207,7 +207,9 @@ def regroup(company, doc_id, group):
     return products.regroup(company, str(doc_id), str(group))
 
 
-SOURCES_MAX = 1000  # 一个月的待录单交一次的上限（超过照实拒，不悄悄截断）
+# 一家公司一个月的待录清单一次最多几张：开始前要在一次请求里逐张判（约 0.012 秒一张），再多会超时。超过照实说，不悄悄截断
+SOURCES_MAX = 1000
+SOURCES_TOO_MANY = "operator.sources_too_many"
 
 
 @frappe.whitelist(methods=["POST"])
@@ -239,7 +241,7 @@ def source_rows(company, period) -> list:
             break
         offset = int(following)
     if len(rows) > SOURCES_MAX:
-        frappe.throw(_("Invalid request"))
+        frappe.throw(_(SOURCES_TOO_MANY).format(f"{SOURCES_MAX:,}"))
     return list({str(row["doc_id"]): row for row in rows}.values())
 
 
@@ -328,7 +330,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     认上一次放行的，不当成「不在任务里」。"""
     admitted = {} if admitted is None else admitted
     _require(company)
-    doc_ids = _ids(doc_ids)
+    doc_ids = _ids(doc_ids, SOURCES_MAX)
     answers = frappe.parse_json(answers) if isinstance(answers, str) else (answers or {})
     groups = frappe.parse_json(groups) if isinstance(groups, str) else (groups or {})
     again = frappe.parse_json(again) if isinstance(again, str) and again else (again or [])
@@ -394,11 +396,15 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
              # 任务号：产品按任务会话的本对话账套写（A 线 11-12）
              "task": str(task or "")}
+    now, later = tasks.first_batch(doc_ids, again) if task else (doc_ids, [])
+    if later:
+        # 一次请求里只交前一批，其余记成排队、由后台接着交（`tasks.HANDING_IN`）
+        tasks.hold_answers(company, {doc_id: answers.get(doc_id) for doc_id in later})
     resumed = bool(admitted.get("submitting"))
     admitted["submitting"] = True
     results = admitted.get("results")
     if results is None:
-        results = products.submit(company, doc_ids, batch, str(computer or ""), answers)
+        results = products.submit(company, now, batch, str(computer or ""), answers)
         if resumed:
             # 上一次交到一半撞上冲突：已有一件的就是那一次交进去的，照「已交」记，不记成没录成
             results = [{**item, "status": "queued"} if item.get("status") in tasks.ALREADY else item for item in results]
@@ -406,9 +412,12 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         admitted["results"] = results
     # 产品入队时钉的那台（:func:`products.submit` 的回执带 ``computer``）：记在任务上，之后重交、作答仍交回它（12-22）
     computer = tasks.computer_of(results) or str(computer or "")
+    results = [*results, *({"doc_id": doc_id, "status": tasks.HANDING_IN, "reason": ""} for doc_id in later)]
     if task:
         tasks.attach(task, results, groups, computer,
                      site_time.at(start_at) if float(start_at or 0) else None)
+        if later:
+            tasks.hand_on(str(task), len(later))
     return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
 
 

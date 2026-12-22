@@ -40,7 +40,8 @@ class LeftOutWaitingTests(unittest.TestCase):
         products = types.SimpleNamespace(
             sources=lambda company, period, offset, limit: {"documents": [dict(r) for r in sources], "next_offset": None},
             precheck=lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]})
-        tasks = types.SimpleNamespace(DOCTYPE="Pearnly Express Operator Task", RESULT_UNKNOWN="push.result_unknown",
+        tasks = types.SimpleNamespace(DOCTYPE="Pearnly Express Operator Task", RESULT_UNKNOWN="push.result_unknown", HAND_MAX=200,
+                                      first_batch=lambda ids, again=(): (list(ids), []),
                                       _user=lambda: frappe.session.user,
                                       left_out=lambda doc: [str(i) for i in json.loads(doc.get("left_out") or "[]")],
                                       entered_choices=lambda name: {})

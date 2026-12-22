@@ -83,6 +83,7 @@ class ComposerTests(unittest.TestCase):
         documents.FILE_KEY = "documents"
         documents.COMPANY_NEEDED = "company_needed"
         documents.state = lambda doc: {"files": [], "batches": [], **json.loads(doc.documents or "{}")}
+        documents.handed = lambda st: bool(st.get("batches") or st.get("todo"))
         files = types.ModuleType("pearnly_core.assistant.files")
         files.ids_in = lambda row, text: list(self.attached) if "/uploads/" in text else []
         files.resolve = lambda ref: str(ref).split("/")[-2] if "/" in str(ref) else str(ref)

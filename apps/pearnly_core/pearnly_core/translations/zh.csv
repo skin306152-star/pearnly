@@ -15,6 +15,7 @@ A new record can only start as uploaded or recognized,新记录只能从 uploade
 A one-time short code. The user sends it to this tenant's LINE official account to bind.,一次性短码。用户把它发给本租户的 LINE 官方号即可完成绑定
 A purchase document needs at least one line,采购单至少需要一行明细
 "A supplier with a similar name exists. Confirm it is the same one, or create a new one.",账套里有名称相近的供应商档案，请确认是否同一家，或新建。
+A task holds up to {0} files. Start a new task for the rest.,一个任务最多 {0} 份文件，其余请新建任务上传。
 Account,账号
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first",账号「{0}」已有默认连接（{1}），请先取消该连接的默认设置
 Account With Write Access,有修改权限的账号
@@ -1010,6 +1011,7 @@ This invoice has already been recorded: {0},该发票已录入：{0}
 This is not a product barcode,这不是商品条码
 This item has no cost to post. Select how to record the cost.,该物料没有可结转的成本，请选择成本的记法。
 This month,本月
+This month has more than {0} documents waiting. Enter part of them from the pending list first.,该月待录单据超过 {0} 张，请先在待处理中录入一部分。
 This operator's DMS account,该操作员的 DMS 账号
 This operator's DMS password,该操作员的 DMS 密码
 This payment method has no receiving account yet. Select one.,这种收款方式还没有对应的收款科目，请选择。
@@ -1774,6 +1776,8 @@ operator.report.state.saved,成功
 operator.report.state.skipped,已跳过
 operator.report.state.waiting,等待
 operator.report.voided,已作废 {0}
+operator.sources_too_many,该月待录单据超过 {0} 张，请先在待处理中录入一部分。
+operator.uploads_too_many,一个任务最多 {0} 份文件，其余请新建任务上传。
 purchase.action.addLine,添加明细
 purchase.action.new,新建采购单
 purchase.action.removeLine,删除

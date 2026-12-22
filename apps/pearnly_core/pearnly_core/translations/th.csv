@@ -15,6 +15,7 @@ A new record can only start as uploaded or recognized,ระเบียนใ�
 A one-time short code. The user sends it to this tenant's LINE official account to bind.,รหัสสั้นใช้ครั้งเดียว ผู้ใช้ส่งรหัสนี้ไปยังบัญชี LINE Official ของพื้นที่ทำงานนี้เพื่อผูกบัญชี
 A purchase document needs at least one line,เอกสารซื้อต้องมีรายการอย่างน้อยหนึ่งบรรทัด
 "A supplier with a similar name exists. Confirm it is the same one, or create a new one.",มีข้อมูลผู้จำหน่ายชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
+A task holds up to {0} files. Start a new task for the rest.,หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ
 Account,บัญชี
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first","บัญชี ""{0}"" มีการเชื่อมต่อเริ่มต้นอยู่แล้ว ({1}) กรุณายกเลิกการตั้งค่าเริ่มต้นของการเชื่อมต่อนั้นก่อน"
 Account With Write Access,บัญชีที่มีสิทธิ์แก้ไข
@@ -1010,6 +1011,7 @@ This invoice has already been recorded: {0},ใบกำกับภาษีน
 This is not a product barcode,นี่ไม่ใช่บาร์โค้ดสินค้า
 This item has no cost to post. Select how to record the cost.,สินค้านี้ไม่มีต้นทุนสำหรับลงบัญชี กรุณาเลือกวิธีบันทึกต้นทุน
 This month,เดือนนี้
+This month has more than {0} documents waiting. Enter part of them from the pending list first.,เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน
 This operator's DMS account,บัญชี DMS ของพนักงานรายนี้
 This operator's DMS password,รหัสผ่าน DMS ของพนักงานรายนี้
 This payment method has no receiving account yet. Select one.,วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก
@@ -1774,6 +1776,8 @@ operator.report.state.saved,สำเร็จ
 operator.report.state.skipped,ข้ามแล้ว
 operator.report.state.waiting,รอคิว
 operator.report.voided,ยกเลิก {0} แล้ว
+operator.sources_too_many,เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน
+operator.uploads_too_many,หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ
 purchase.action.addLine,เพิ่มรายการ
 purchase.action.new,สร้างเอกสารซื้อใหม่
 purchase.action.removeLine,ลบ

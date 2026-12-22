@@ -325,7 +325,7 @@
 | 12-15 已在主线修掉 | M2 `e69da0452`、M5 `5db32a690`、H16 `5dcc7d4c6` |
 | 12-22 第一批（分支 `pearnly/limits-batch1-3ec57d`） | H17、M6 `5d10cadd7`；H3、H4、H5 `38926e452`；H6 的 ERP 一半 `819f848c3`；H7、H8、H9、H11 `f4ded3c2e`；H10、M18 `e94eb6abd`；M1 的服务端一半 `4eb9024b3` |
 | 12-22 第二批（分支 `pearnly/limits-batch2-1222-2b2516`，见 [第二批](2026-12-22-limits-batch2.md)） | M7、M10、M26、M28、M30、M33、M34、M35、M36、M37、M39、M42、M43 |
-| 等别的分支 | H1、H2（长文件卡片分支）、H6 的 Cowork 一半（权限分支） |
+| 等别的分支 | H1、H2 与 H6 的 Cowork 一半都已做（`2026-12-22-guide-split-batches.md`、`2026-12-22-limits-batch1.md`） |
 | 归第二批末尾 | H13、H14、H15 |
 | 归第三批（桌面版） | H12、M3、M4、M1 的桌面一半 |
 | 12-22 第三组（分支 `pearnly/limits-batch3-1222`，见 [第三组](2026-12-22-limits-batch3.md)） | M38、M40、M41，与低级 4 条 |

@@ -187,7 +187,7 @@ def statement_facts(ctx) -> list:
 def _files(file_ids) -> list:
     from pearnly_core.assistant import files as chat_files
 
-    return [chat_files.attachment(file_id)  # loop-query: 一步最多 20 份（引擎 steps.FILES_MAX）
+    return [chat_files.attachment(file_id)  # loop-query: 一步的份数有上限（引擎 steps.FILES_MAX）
             for file_id in file_ids or ()]
 
 

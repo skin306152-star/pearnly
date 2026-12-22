@@ -15,6 +15,7 @@ A new record can only start as uploaded or recognized,新規レコードは uplo
 A one-time short code. The user sends it to this tenant's LINE official account to bind.,1回限りの短いコード。テナントのLINE公式アカウントに送ると連携が完了します。
 A purchase document needs at least one line,購買伝票には1行以上の明細が必要です
 "A supplier with a similar name exists. Confirm it is the same one, or create a new one.",名前の似た仕入先があります。同じ取引先か確認するか、新規作成してください。
+A task holds up to {0} files. Start a new task for the rest.,1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。
 Account,アカウント
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first",同一アカウントで「{0}」に既定の接続が既にあります（{1}）。先にそちらの既定を解除してください
 Account With Write Access,書き込み権限のあるアカウント
@@ -1010,6 +1011,7 @@ This invoice has already been recorded: {0},この請求書は既に登録済み
 This is not a product barcode,これは商品バーコードではありません
 This item has no cost to post. Select how to record the cost.,この品目には計上できる原価がありません。原価の記帳方法を選択してください。
 This month,今月
+This month has more than {0} documents waiting. Enter part of them from the pending list first.,この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。
 This operator's DMS account,このオペレーターのDMSアカウント
 This operator's DMS password,このオペレーターのDMSパスワード
 This payment method has no receiving account yet. Select one.,この入金方法には入金勘定がありません。選択してください。
@@ -1774,6 +1776,8 @@ operator.report.state.saved,成功
 operator.report.state.skipped,スキップ
 operator.report.state.waiting,待機中
 operator.report.voided,取消済み {0}
+operator.sources_too_many,この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。
+operator.uploads_too_many,1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。
 purchase.action.addLine,明細を追加
 purchase.action.new,仕入伝票を作成
 purchase.action.removeLine,削除

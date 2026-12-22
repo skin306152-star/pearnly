@@ -237,6 +237,12 @@ def _queue_start(row, keys) -> None:
                    user=frappe.session.user, lang=getattr(frappe.local, "lang", None) or "")
 
 
+def start_handed(row, file_ids) -> None:
+    """引导卡已把这几份交进识别（`guide.feeding`）：代录会话的任务行补上识别任务号（后台照同一请求键再交，认回原来那件，不重复扣费）。"""
+    if row.get("operator_task"):
+        _queue_start(row, list(file_ids))
+
+
 def start_sent(session, keys, user, lang="") -> None:
     """后台任务：以发消息的人的身份、按那时的界面语言，把消息带着的几份逐份交给会话挂的任务识别（``uploads.start``）。
     一份出错只记日志，接着交下一份（交不成的原因已记在那一行上，卡片显示失败）。"""

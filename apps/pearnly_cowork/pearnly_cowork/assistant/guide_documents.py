@@ -23,8 +23,6 @@ from frappe import _
 from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.write_precheck import review as card
 
-FILES_MAX = 20
-DOCS_MAX = 200
 HISTORY = "Cowork OCR History"
 # 票面格 ↔ 单据主页字段（对方按方向取：采购是卖方，销售是买方）
 PARTY = {"purchase": ("seller_name", "seller_tax", "seller_branch"), "sales": ("buyer_name", "buyer_tax", "buyer_branch")}
@@ -48,7 +46,7 @@ def _conversation(ctx):
 
 
 def _ids(doc_ids) -> list:
-    return list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))[:DOCS_MAX]
+    return list(dict.fromkeys(str(doc_id) for doc_id in doc_ids or () if doc_id))
 
 
 # ── 交文件 / 识别 ────────────────────────────────────────────────────────────
@@ -62,11 +60,11 @@ def intake(ctx, file_ids) -> dict:
     batches, refused = [], {}
     task = _operator_task(ctx)
     with _conversation(ctx):
-        for file_id in list(dict.fromkeys(str(item) for item in file_ids or () if item))[:FILES_MAX]:
-            filename, content = files.attachment(file_id)  # loop-query: 卡上一次交的文件，最多 FILES_MAX 份
+        for file_id in list(dict.fromkeys(str(item) for item in file_ids or () if item)):
+            filename, content = files.attachment(file_id)  # loop-query: 卡上一次交的文件，逐份交
             try:
                 # 每份存成来源文件交识别（同代录资料区）
-                found = operator_source.intake(str(ctx.get("company") or ""), filename, content, file_id)  # loop-query: 最多 FILES_MAX 份
+                found = operator_source.intake(str(ctx.get("company") or ""), filename, content, file_id)  # loop-query: 逐份交
             except (frappe.ValidationError, frappe.PermissionError) as error:
                 frappe.clear_messages()
                 refused[file_id] = str(error)[:200]
@@ -80,7 +78,7 @@ def intake(ctx, file_ids) -> dict:
                     from pearnly_core.express_operator import uploads as operator_uploads
 
                     try:
-                        operator_uploads.record(task, file_id, filename, len(content), found)  # loop-query: 最多 FILES_MAX 份
+                        operator_uploads.record(task, file_id, filename, len(content), found)  # loop-query: 逐份交
                     except (frappe.ValidationError, frappe.PermissionError):
                         # 识别已交（已扣费）：记不进任务（任务被删等）不让这份交文件失败，只记日志；这张确定时照旧按清单判
                         frappe.clear_messages()
@@ -115,7 +113,7 @@ def uploads(ctx, batches) -> dict:
                       **({"reason_text": said} if said else {}), **progress(state)})
         wait = wait or state["state"] in ("queued", "reading")
         doc_ids.extend(document["doc_id"] for document in state.get("documents") or ())
-    return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids))[:DOCS_MAX], "wait": wait}
+    return {"files": files, "doc_ids": list(dict.fromkeys(doc_ids)), "wait": wait}
 
 
 def failure_text(code) -> str:
@@ -206,9 +204,9 @@ def review(ctx, doc_ids) -> dict:
 
     rows, anchors = [], tools.direction_anchors()   # 判方向的本方税号一批内按工作空间 / 账套缓存
     for doc_id in _ids(doc_ids):
-        doc = _read(doc_id)  # loop-query: 单据带各页字段，按存储同一个读法逐张读（同复核页），一次引导最多 DOCS_MAX 张
+        doc = _read(doc_id)  # loop-query: 单据带各页字段，按存储同一个读法逐张读（同复核页），一次引导最多一张卡（引擎 DOCS_MAX）
         if doc and doc.get("pages"):
-            rows.append(_row(doc_id, doc, str(ctx.get("business") or ""), anchors))  # loop-query: 最多 DOCS_MAX 张，税号一批内缓存
+            rows.append(_row(doc_id, doc, str(ctx.get("business") or ""), anchors))  # loop-query: 最多一张卡（引擎 DOCS_MAX），税号一批内缓存
     return {"rows": rows}
 
 
@@ -308,7 +306,7 @@ def confirm(ctx, doc_ids, consent) -> dict:
     results = []
     with _conversation(ctx):
         for batch in direct_push.batches(_ids(doc_ids)):
-            results += json.loads(tools.push_documents({"documents": batch})).get("results") or []  # loop-query: 按批推，一次引导最多 DOCS_MAX 张
+            results += json.loads(tools.push_documents({"documents": batch})).get("results") or []  # loop-query: 按批推，一次引导最多一张卡（引擎 DOCS_MAX）
     docs = [{"doc_id": str(item.get("document") or ""), "status": QUEUED if item.get("status") in ("queued", "success", "entered")
              else HELD, **({"reason_text": str(item["reason"])} if item.get("reason") else {})}
             for item in results if item.get("document")]
@@ -359,7 +357,7 @@ def result(ctx, doc_ids) -> dict:
             from pearnly_cowork.push.application import card_save
 
             # 在等电脑写、能写的电脑都关着：说「电脑离线」、这一行不转圈、页面不为它重取（12-04 真机 6，同 LINE 保存）
-            reason = card_save._idle_reason(doc_id)  # loop-query: 只看在写的几张，一次引导最多 DOCS_MAX 张
+            reason = card_save._idle_reason(doc_id)  # loop-query: 只看在写的几张，一次引导最多一张卡（引擎 DOCS_MAX）
             if reason:
                 out["wait"] = False
         wait = wait or (status == QUEUED and out.get("wait") is not False)

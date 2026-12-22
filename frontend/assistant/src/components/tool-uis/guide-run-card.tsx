@@ -330,7 +330,7 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
   // 服务端不收的原因（已翻好的字）写在卡上（出错 / 等锁照旧在卡脚），不再「点了不动、不说原因」（12-14 erpcowork）
   // 直写也是一张卡：业务名（代录是「写入 公司 · 账套 · 电脑」）作卡头、事实行在下，题目接在同一张卡里（12-17：原来直写有事实行时
   // 业务名单独一个框、题目另一个框，看着是两张卡）
-  const facts = !!title || !!view.card?.facts;
+  const facts = !!title || !!view.card?.facts || !!view.later;
   const body = (
     <GuideCardBody key={`${view.run}:${view.version}`} card={guideCardOf({ card: view.card })} company={view.company} phase="ask"
       busy={busy} framed={!facts} failure={view.outcome === "refused" ? refusedText(view) : ""}

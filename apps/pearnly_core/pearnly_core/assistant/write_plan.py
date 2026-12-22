@@ -315,8 +315,10 @@ def make(tool_input) -> dict:
         skipped_first = held
     else:
         doc_ids = list(dict.fromkeys(str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id))
-        if not doc_ids or len(doc_ids) > DIRECT_MAX:
+        if not doc_ids:
             frappe.throw(_("Invalid request"))
+        if len(doc_ids) > DIRECT_MAX:
+            return {"status": "too_many", "plan": "", "count": len(doc_ids), "max": DIRECT_MAX, "note": TOO_MANY_NOTE}
     card, versions = _judge(company, doc_ids) if doc_ids else ({}, {})
     write, skipped = _sorted_out(card, doc_ids, versions)
     skipped = skipped_first + skipped
@@ -461,6 +463,9 @@ def start(tool_input) -> dict:
 
 # 整家公司一个口径、不随单据变的预选：照预选写进去了就按预选记住（= `write_precheck.api.KEPT_PROPOSALS`，单测核两处一致；
 # 不从那里导入：会话读写导入本模块时不带起判定层）
+TOO_MANY_NOTE = (f"No plan was made: one plan holds at most {DIRECT_MAX} documents. Make a plan with the first {DIRECT_MAX}, say it "
+                 "back, and after it is written make the next plan with the rest. Tell the user how many are left each time.")
+
 KEPT_PROPOSALS = ("goods_posting",)
 
 def agreed_answers(card: dict, write: list) -> dict:

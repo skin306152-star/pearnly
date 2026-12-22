@@ -43,7 +43,7 @@ export const GuideOperatorHead: FC<{ view: GuideView; busy: boolean; act: Act }>
     return () => { alive = false; };
   }, [operator]);
   const connect = view.card?.act === "connect" && facts.length > 0;
-  if (!(block && login) && !block?.computer && !facts.length) return null;
+  if (!(block && login) && !block?.computer && !facts.length && !view.later) return null;
   const setUp = () => act(async () => {
     try {
       if (await authorizeHere()) setLogin(await askLogin());
@@ -68,6 +68,9 @@ export const GuideOperatorHead: FC<{ view: GuideView; busy: boolean; act: Act }>
       )}
       {block?.computer && (
         <div className="cc-op-line" data-slot="cc-op-computer"><span className="min-w-0 flex-1 wrap-break-word">{block.computer}</span></div>
+      )}
+      {view.later && (
+        <div className="cc-op-line" data-slot="cc-guide-later"><span className="min-w-0 flex-1 wrap-break-word">{view.later.text}</span></div>
       )}
       {facts.map((fact) => (
         <div key={fact} className="cc-op-line" data-slot="cc-guide-fact"><span className="min-w-0 flex-1 wrap-break-word"><PlainText value={fact} /></span></div>

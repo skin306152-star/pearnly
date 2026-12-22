@@ -1194,6 +1194,65 @@ class StartTakesTheWholeListTests(Base):
 
 
 
+class HandsInByBatches(Base):
+    """12-22 限制整改 G-15：一次 201–1000 张原来开始时整批「请求无效」。先当场交一批，其余记成排队、由后台接着按批交完；答案先记下。"""
+
+    def setUp(self):
+        super().setUp()
+        self.submitted, self.queued, self.remembered = [], [], {}
+        self.rows = [{"doc_id": f"D{n:04d}", "group": "purchase"} for n in range(450)]
+        self.ids = [row["doc_id"] for row in self.rows]
+
+        def sources(company, period, offset, limit):
+            page = self.rows[offset:offset + limit]
+            following = offset + len(page)
+            return {"documents": [dict(row) for row in page], "next_offset": following if following < len(self.rows) else None}
+
+        def submit(company, doc_ids, batch, computer, answers):
+            self.submitted.append((list(doc_ids), dict(batch), dict(answers or {})))
+            return [{"doc_id": doc_id, "status": "sent"} for doc_id in doc_ids]
+
+        STATE["hooks"]["pearnly_express_operator"].update(sources="p.sources", submit="p.submit", precheck="p.precheck",
+                                                          status="p.status")
+        STATE["attrs"].update({"p.sources": sources, "p.submit": submit,
+                               "p.status": lambda company, ids: [{"doc_id": i, "state": "queued"} for i in ids],
+                               "p.precheck": lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]}})
+        self.task = tasks.create("CO-1", "2026-10")["name"]
+        for patcher in (mock.patch.object(frappe, "enqueue", lambda job, **kw: self.queued.append(kw), create=True),
+                        mock.patch.object(tasks, "hold_answers", lambda company, answers: self.remembered.update(
+                            {doc_id: rows for doc_id, rows in answers.items() if rows}))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def waiting(self):
+        return [row.doc_id for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents
+                if row.reason == tasks.HANDING_IN]
+
+    def test_450_documents_go_in_by_batches_and_none_is_refused(self):
+        out = api.hand_in("CO-1", self.task, self.ids, again=["D0449"], answers={"D0300": [{"kind": "payment", "value": "cash"}]})
+        self.assertEqual(len(out["results"]), 450)
+        self.assertEqual((len(self.submitted[0][0]), len(self.waiting()), len(self.queued)), (200, 250, 1))
+        self.assertIn("D0449", self.submitted[0][0])            # 说了再录一次的在当场这一批（放行只跟着这次交单）
+        self.assertEqual(list(self.remembered), ["D0300"])       # 后面几批的答案先记下
+        while self.queued:                                       # 后台一趟接一趟
+            self.queued.pop()
+            tasks.settle(self.task)
+        self.assertEqual([len(ids) for ids, _batch, _answers in self.submitted], [200, 200, 50])
+        self.assertEqual(sorted(i for ids, _batch, _answers in self.submitted for i in ids), self.ids)   # 不重不漏
+        self.assertEqual(self.waiting(), [])
+        self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).status, "queued")
+
+    def test_exactly_200_go_in_at_once(self):
+        api.hand_in("CO-1", self.task, self.ids[:200])
+        self.assertEqual((len(self.submitted), self.queued, self.waiting()), (1, [], []))
+
+    def test_more_than_a_month_can_hold_says_so(self):
+        self.rows = [{"doc_id": f"D{n:04d}", "group": "purchase"} for n in range(1001)]
+        with self.assertRaises(ValidationError_) as said:
+            api.source_rows("CO-1", "2026-10")
+        self.assertIn(api.SOURCES_TOO_MANY, str(said.exception))
+
+
 class ListedDocumentsStayListedTests(Base):
     """代录列出快照（主会话 11-24）：列出阶段不锁；列出过的单之后被直写写进账本，资料清单、给模型的准备中清单、写入计划都如实给出
     「已入账 · 单号」、开始时跳过，不从清单里凭空消失（L3 首跑：ERP 每分钟那一轮把排队中的单直写掉，代录清单时有时无）。"""

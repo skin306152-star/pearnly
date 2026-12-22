@@ -133,6 +133,12 @@ class PageEndpointTests(unittest.TestCase):
         end = self.API.find("\n@frappe.whitelist", start)
         return self.API[start:end if end > 0 else None]
 
+    def test_the_card_says_how_many_documents_come_on_the_next_card(self):
+        # 12-22 H1：一张卡办 200 张，其余接着开；题卡（没有别的事实行也要出卡头）、复核卡同一处显示「还有 N 张」
+        self.assertIn('data-slot="cc-guide-later"', read("components/tool-uis/guide-operator.tsx"))
+        self.assertIn("!facts.length && !view.later) return null", read("components/tool-uis/guide-operator.tsx"))
+        self.assertIn("!!view.card?.facts || !!view.later", read("components/tool-uis/guide-run-card.tsx"))
+
     def test_card_gets_commit_what_their_option_reads_wrote(self):
         """11-30 train-1130 副本：取卡的 GET 里题目选项请电脑读一次、把读好的落库并取走请求行（收款未收发票），Frappe 的 GET
         结束时默认整笔回滚——页面拿到新数据、库里回滚，请求行一直「读好了」，带 wait 的卡片重取不停（转圈 60 秒）。取卡、搜索选项

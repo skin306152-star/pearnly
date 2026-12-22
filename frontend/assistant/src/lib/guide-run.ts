@@ -152,6 +152,7 @@ export type GuideView = {
   source?: "documents";
   /** documents：此刻在哪一段（files 交文件 / reading 识别中 / asking 题卡 / review 复核） */
   stage?: "files" | "reading" | "asking" | "review";
+  /** documents：一张卡办 200 张，这张办完（或拒绝）后接着开的还有几张（「还有 N 张」，已翻译，12-22） */ later?: { count: number; text: string };
   uploads?: GuideUploads;
 };
 /** 只读重判的回包：此刻该有的整张题卡；判定变了（不在出题）/ 版本变了回 changed，页面按正常取卡重画。 */

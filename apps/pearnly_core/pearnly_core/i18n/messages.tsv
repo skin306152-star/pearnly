@@ -1315,3 +1315,5 @@ Your permissions have changed. Export the file again.	权限已变更，请重�
 The record changed. Reload it before saving.	记录已被修改，请重新加载后再保存。	รายการมีการเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนบันทึก	レコードが変更されました。再読み込みしてから保存してください。	
 Download	下载	ดาวน์โหลด	ダウンロード
 The company has changed. Export the file again.	公司已切换，请重新导出。	บริษัทมีการเปลี่ยนแปลง กรุณาส่งออกใหม่	会社が変更されました。もう一度エクスポートしてください。	
+This month has more than {0} documents waiting. Enter part of them from the pending list first.	该月待录单据超过 {0} 张，请先在待处理中录入一部分。	เดือนนี้มีเอกสารรอบันทึกเกิน {0} ฉบับ กรุณาบันทึกบางส่วนจากรายการรอดำเนินการก่อน	この月の未入力伝票は {0} 件を超えています。先に未処理一覧から一部を入力してください。	operator.sources_too_many
+A task holds up to {0} files. Start a new task for the rest.	一个任务最多 {0} 份文件，其余请新建任务上传。	หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ	1つのタスクに登録できるファイルは {0} 件までです。残りは新しいタスクで登録してください。	operator.uploads_too_many

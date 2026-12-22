@@ -52,7 +52,7 @@ def check(name, company, request_key) -> None:
         frappe.throw(_("Invalid request"))
     rows = doc.get("uploads") or []
     if len(rows) >= shapes.UPLOADS_MAX and not any(row.request_key == key for row in rows):
-        frappe.throw(_("Invalid request"))
+        frappe.throw(_("operator.uploads_too_many").format(f"{shapes.UPLOADS_MAX:,}"))
 
 
 def record(name, request_key, filename, size, result, pending: bool = False) -> dict:

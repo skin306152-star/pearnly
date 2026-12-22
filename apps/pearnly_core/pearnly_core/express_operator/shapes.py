@@ -12,7 +12,7 @@ from __future__ import annotations
 
 UPLOAD_STATES = ("queued", "reading", "done", "failed")
 UNAVAILABLE = "unavailable"
-UPLOADS_MAX = 200  # 一个任务最多记这么多份上传（同一批最多交 200 张）
+UPLOADS_MAX = 1000  # 一个任务最多记这么多份上传：同一个月的待录清单一次最多几张（`api.SOURCES_MAX`），再多也录不进这个任务
 TEXT_MAX = 140
 TARGET_FIELDS = ("account_set", "account_set_title", "account_set_path", "connection", "connection_title")
 

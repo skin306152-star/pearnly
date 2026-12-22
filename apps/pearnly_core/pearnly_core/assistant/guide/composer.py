@@ -25,7 +25,6 @@ from pearnly_core.assistant.guide import declaration as d
 from pearnly_core.assistant.guide import registry
 
 HAND_JOB = "pearnly_core.assistant.guide.composer.hand_in"
-FILES_MAX = 20   # 一次交几份（同产品 intake 的上限）
 
 
 def documents_businesses(session_id: str, mode: str) -> List[str]:
@@ -66,7 +65,7 @@ def _run_taking_files(session_id: str, business: str) -> str | None:
         if doc.business != business:
             continue
         state = documents.state(doc)
-        return name if not state.get("preset") and not state["batches"] else None
+        return name if not state.get("preset") and not documents.handed(state) else None
     return ""
 
 
@@ -93,7 +92,7 @@ def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
     ``{"no_company": True, "files"}``（还没选公司）/ ``{}``（不接）。出错不挡发消息，只记日志。"""
     from pearnly_core.assistant import files
 
-    ids = files.ids_in(row, text)[:FILES_MAX]
+    ids = files.ids_in(row, text)
     if not ids:
         return {}
     try:
@@ -183,8 +182,8 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
     offered = documents_businesses(row.session_id, _mode(row))
     if business not in offered:
         return {"status": "refused", "reason": "business_not_offered", "offered": offered}
-    given = [str(ref) for ref in refs or () if str(ref or "").strip()][:FILES_MAX]
-    ids = list(dict.fromkeys(files.resolve(ref) for ref in given))  # loop-query: 模型给的文件，最多 FILES_MAX 份，逐份按本对话认编号
+    given = [str(ref) for ref in refs or () if str(ref or "").strip()]
+    ids = list(dict.fromkeys(files.resolve(ref) for ref in given))  # loop-query: 模型给的文件，逐份按本对话认编号
     if not ids:
         return {"status": "refused", "reason": "no_files"}
     held = _run_holding(row.session_id, ids)

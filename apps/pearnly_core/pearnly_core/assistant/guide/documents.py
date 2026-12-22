@@ -389,11 +389,14 @@ def held_on_card(card: Mapping[str, Any]) -> List[str]:
 
 
 AT = (ASKING, REVIEW, FILL)      # 已有单据交进来时从哪一步接着走（:func:`initial` 的 ``at``）
-DOCS_MAX = 200                   # 一次引导最多几张（同写入计划 DIRECT_MAX）
+# 一张卡办几张（同写入计划 DIRECT_MAX：一次判定、一次写入都按它）。多出来的不丢、不拒：这张办完或拒绝后接着开下一张卡
+# （:func:`following`，不重新识别、不再扣费），卡上写还有几张（12-22；原来第 201 张起已识别、已扣费却不上卡也不说）
+DOCS_MAX = 200
 OPERATOR_DOCS_MAX = 1000         # 代录开始前：这个月的完整待录清单（同 `express_operator.api.SOURCES_MAX`）
 
 
-def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None = None, guessed: bool = False) -> str:
+def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None = None, guessed: bool = False,
+            later: List[Mapping[str, Any]] | None = None) -> str:
     """新开一次的 ``documents`` 列：文件、识别批次、问过的题、留下的单、业务题答了什么。
 
     ``doc_ids``（公开入口，别的引导 / 代录开始前交来已有的单：待处理改票面、收银日汇总建好的票、这个月的待录清单）：不交文件、
@@ -401,13 +404,17 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
     （单据不是这次按菜单交的票）。``at=fill``（单据卡的手工新建、修改）：先在复核卡上填票面（不判定、不写），确定后按
     ``at=asking`` 接着走（出判定卡 → 复核 → 写入）。
 
+    张数不限：一张卡办 :data:`DOCS_MAX` 张，其余接着开。``later``：这张之后还排着的（:func:`following`）。
+
     ``operator``（代录开始前那张卡，`express_operator.guide_start`）：``{task, period}``；单据可以是空的（这个月没有可录的，卡上问月份）。"""
     found = {"files": [], "batches": [], "asked": [], "held": [], "mismatch": ""}
     if doc_ids is not None:
         ids = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids if doc_id))
-        if (not ids and not operator) or len(ids) > (OPERATOR_DOCS_MAX if operator else DOCS_MAX) or at not in AT:
+        if (not ids and not operator) or (operator and len(ids) > OPERATOR_DOCS_MAX) or at not in AT:
             frappe.throw(_("Invalid request"))
         found.update(doc_ids=ids, preset=True, at=at, mismatch=SKIP)
+        if later:
+            found["later"] = [dict(item) for item in later]
     if operator:
         found.update(operator={"task": str(operator.get("task") or ""), "period": str(operator.get("period") or "")}, again=[])
     if guessed and doc_ids is None:
@@ -418,7 +425,7 @@ def initial(doc_ids=None, at: str = ASKING, operator: Mapping[str, Any] | None =
 
 def handed_ids(value) -> List[str] | None:
     """页面交来的已有单据编号（`api.guide_start` 的 ``doc_ids``，JSON 数组，12-05 对话末尾「需要处理」框）：没给回 None；不是
-    非空的字符串数组按请求错误拒。张数上限、本人能不能写由 :func:`initial` / :func:`check_handed` 核。"""
+    非空的字符串数组按请求错误拒。本人能不能写由 :func:`initial` / :func:`check_handed` 核。"""
     if value is None or value == "":
         return None
     try:
@@ -434,8 +441,14 @@ def check_handed(company: str, doc_ids: List[str], session: str = "") -> None:
     """交进来的已有单据先核（`run.start` 开运行之前，核不过开着的那次不动）：写账判定只回本人能写、这家公司的单，判定里一张都
     没出现的（不是本人的、不是这家公司的、找不到）拒，抛 ``PermissionError``。已推送 / 等电脑 / 写不了的照开，卡上的事实行说明。
     ``session``：这次引导的对话（判定在对话里做，同出题）。"""
-    if not doc_ids:
-        return
+    for start in range(0, len(doc_ids or ()), DOCS_MAX):
+        batch = [str(doc_id) for doc_id in doc_ids[start:start + DOCS_MAX]]
+        if set(batch) - _seen(company, batch, session):  # loop-query: 一次判定最多 DOCS_MAX 张，按批核
+            frappe.throw(_("Not permitted"), frappe.PermissionError)
+
+
+def _seen(company: str, doc_ids: List[str], session: str) -> set:
+    """这几张里写账判定认得的（本人能写、这家公司的单；已推送 / 等电脑 / 写不了的也算）。一次最多 :data:`DOCS_MAX` 张。"""
     with guided.within(session):
         found = precheck_api.card(company, list(doc_ids))
     seen = {str(doc_id) for doc_id in found.get("ready") or ()}
@@ -443,8 +456,82 @@ def check_handed(company: str, doc_ids: List[str], session: str = "") -> None:
         seen.update(str(doc_id) for doc_id in item.get("docs") or ())
     for key in (card_contracts.WAITING, card_contracts.NOT_WRITABLE, card_contracts.UNKNOWN):
         seen.update(str(fact.get("doc_id")) for fact in found.get(key) or () if isinstance(fact, Mapping))
-    if any(str(doc_id) not in seen for doc_id in doc_ids):
-        frappe.throw(_("Not permitted"), frappe.PermissionError)
+    return seen
+
+
+def _ids_of(guide_decl: Mapping[str, Any], ctx: Dict[str, Any], st: Mapping[str, Any]) -> tuple[Dict[str, Any] | None, List[str]]:
+    """（识别进度，这次的全部单）：别的引导交来的已有单据没有识别进度。混批改投后只算这张卡留下的方向。"""
+    uploads = None if st.get("preset") else _uploads(guide_decl, ctx, st)
+    ids = [str(item) for item in (st["doc_ids"] if uploads is None else uploads.get("doc_ids") or ()) if item]
+    if st.get("only") is not None:
+        only = set(st["only"])
+        ids = [doc_id for doc_id in ids if doc_id in only]
+    return uploads, ids
+
+
+def _uploads(guide_decl: Mapping[str, Any], ctx: Dict[str, Any], st: Mapping[str, Any]) -> Dict[str, Any]:
+    """交的每一份此刻怎样：交进识别的问产品；还没交进去的（``todo``，识别队列满了排着，`guide.feeding`）算排队中；产品没收下的
+    列成失败带原因（原来几份里有一份没收下，卡上不说）。"""
+    found = dict(_call(guide_decl["uploads"], ctx, st["batches"]) or {}) if st["batches"] else {}
+    todo = [str(item) for item in st.get("todo") or ()]
+    found["files"] = [*(found.get("files") or ()), *({"batch": item, "state": "queued"} for item in todo),
+                      *({"batch": str(item), "state": "failed", "reason": str(reason)}
+                        for item, reason in (st.get("refused") or {}).items())]
+    found["wait"] = bool(found.get("wait") or todo)
+    return found
+
+
+def following(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """这张卡办完（或拒绝）后接着开的 ``[{business, doc_ids}]``：这次还没上卡的（一张卡 :data:`DOCS_MAX` 张）、混批改投的另一个方向、
+    原来就排着的。已经接着开过的、代录开始前那张（整月清单一张卡）回空。"""
+    st = state(doc)
+    if st.get("opened") or st.get("operator") or not (st.get("preset") or handed(st)):
+        return []
+    uploads, ids = _ids_of(guide_decl, ctx, st)
+    if uploads is not None and uploads.get("wait"):
+        return []   # 还在识别就结束了这张卡：没有出过题的票
+    return _after(doc, st, ids)
+
+
+def _after(doc, st: Mapping[str, Any], ids: List[str]) -> List[Dict[str, Any]]:
+    """:func:`following` 的算法（``ids``：这次的全部单）。"""
+    try:
+        shown = (json.loads(doc.get("result") or "null") or {}).get("docs")
+    except (AttributeError, ValueError):
+        shown = None
+    # 确定过的按确定那一刻卡上的那几张算（期间有单被删、后面的不会顶上来又被当成办过）
+    shown = set(shown) if shown else set(ids[:DOCS_MAX])
+    rest = [doc_id for doc_id in ids if doc_id not in shown]
+    return [*([{"business": str(doc.business), "doc_ids": rest}] if rest else []),
+            *([dict(st["next"])] if st.get("next") else []), *(dict(item) for item in st.get("later") or ())]
+
+
+def still_here(company: str, session: str, queue: List[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """接着开之前：排在最前的那一张卡的票里已不在的（期间删了、不归本人了）去掉，不因为一张不在让其余的都开不了；整张都不在就看
+    下一批。后面几批到开它们时再核。"""
+    queue = [dict(item) for item in queue]
+    while queue:
+        ids = [str(doc_id) for doc_id in queue[0].get("doc_ids") or ()]
+        batch = ids[:DOCS_MAX]
+        seen = _seen(company, batch, session) if batch else set()  # loop-query: 每轮去掉一批，通常一轮
+        kept = [doc_id for doc_id in batch if doc_id in seen]
+        if kept:
+            return [{**queue[0], "doc_ids": [*kept, *ids[DOCS_MAX:]]}, *queue[1:]]
+        if ids[DOCS_MAX:]:
+            queue[0]["doc_ids"] = ids[DOCS_MAX:]
+        else:
+            queue.pop(0)
+    return []
+
+
+def opened(doc) -> None:
+    """记下后面排着的已经接着开了：这张之后又回到出题、撤回拒绝再办完，不再开一遍。"""
+    _save_state(doc, {**state(doc), "opened": True})
+
+
+def handed(st: Mapping[str, Any]) -> bool:
+    """交过文件了：有交进识别的，或识别队列满了还排着的。"""
+    return bool(st.get("batches") or st.get("todo"))
 
 
 def state(doc) -> Dict[str, Any]:
@@ -474,25 +561,22 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
     """这次此刻走到哪（现算，不写库）：``{stage, uploads?, doc_ids, card?, found?, review_docs?, held}``。``answers``：卡上的暂答
     （作答、只看时交来的，:func:`assumed_card`）：按它们判，定了才判得出的题一并在这张卡上。"""
     st = state(doc)
-    if st.get("preset"):
-        uploads, doc_ids = None, list(st["doc_ids"])   # 别的引导交来的已有单据：不交文件、不等识别
-    elif not st["batches"]:
+    if not st.get("preset") and not handed(st) and not st.get("refused"):
         return {"stage": FILES, "doc_ids": [], "held": []}
-    else:
-        uploads = _call(guide_decl["uploads"], ctx, st["batches"]) or {}
-        doc_ids = [str(item) for item in uploads.get("doc_ids") or () if item]
-        if not uploads.get("wait") and not doc_ids:
+    uploads, all_ids = _ids_of(guide_decl, ctx, st)
+    # 一张卡办 DOCS_MAX 张，其余接着开（:func:`following`）；代录开始前那张是整月清单，一张卡
+    doc_ids = all_ids if st.get("operator") else all_ids[:DOCS_MAX]
+    if uploads is not None:
+        if not uploads.get("wait") and not uploads.get("doc_ids"):
             # 交的文件都识别完了、一张能往下走的票都没有（都没识别成 / 读出来不是票据）：回到交文件，卡上照旧列每份的原因，
             # 人可以换一份再交（12-14 实验栈：识别失败后卡片停在「识别中」，没有出口）
             return {"stage": FILES, "uploads": uploads, "doc_ids": [], "held": [], "again": True}
         if uploads.get("wait"):
             return {"stage": READING, "uploads": uploads, "doc_ids": doc_ids, "held": []}
-    if st.get("only") is not None:
-        doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(st["only"])]   # 混批改投后这张卡留下的那几张
     if st.get("at") == FILL:
         # 先填票面：票面还空着（没有对方、没有明细）判不出写账要定的项，先不判；复核卡列交进来的全部单，确定后才出判定卡
         empty = {"questions": [], "decided": [], "counts": {"questions": 0}, "facts": {"waiting": [], "not_writable": []}}
-        return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": empty, "found": {}, "review_docs": doc_ids,
+        return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "all_ids": all_ids, "card": empty, "found": {}, "review_docs": doc_ids,
                 "held": [], "fill": True}
     held = [doc_id for doc_id in st["held"] if doc_id in doc_ids]
     own: List[Dict[str, Any]] = []
@@ -533,14 +617,14 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
     fresh = [q for q in built["questions"] if (q["key"] not in set(st["asked"]) and q.get("kind") != "operator_again_all")
              or str(q.get("key") or "").startswith(LEDGER_PREFIX)]
     if fresh and (needs_card(built) or built["questions"]) and st.get("at") != REVIEW:
-        return {"stage": ASKING, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found, "held": held}
+        return {"stage": ASKING, "uploads": uploads, "doc_ids": doc_ids, "all_ids": all_ids, "card": built, "found": found, "held": held}
     writable = [doc_id for doc_id in guide.writable(found, []) if doc_id in doc_ids and doc_id not in held] if found else []
     # 等电脑读账套的单（科目表 / 主档还没读到，`write_precheck` 的 waiting）不算留下：读到后重判、该问的再问（12-03 录制：
     # 3 张都在等科目表时卡上写成「ข้ามแล้ว 3」、不说原因也不再取）
     waiting = [doc_id for doc_id in _fact_docs(found, card_contracts.WAITING) if doc_id in doc_ids and doc_id not in writable]
     # 判成借项 / 贷项单的照样列进复核卡：单据类型那格标着、这一张不写，人改了类型就接着判（用户 12-22「都能改」）
     retype = [doc_id for doc_id in _retype(found) if doc_id in doc_ids]
-    return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found,
+    return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "all_ids": all_ids, "card": built, "found": found,
             "review_docs": [doc_id for doc_id in doc_ids if doc_id in {*writable, *retype}], "waiting": waiting,
             "entered": _entered_docs(own),
             "held": [doc_id for doc_id in doc_ids if doc_id not in {*writable, *waiting, *retype}]}
@@ -584,7 +668,13 @@ def route(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, 
     now = stage(guide_decl, doc, ctx)
     if not _route_ready(now):
         return None
-    return route_of(str(ctx.get("business") or ""), now.get("found") or {}, now["doc_ids"]) or {}
+    # 先分方向再切批：这张卡没列的那些也判方向（按批），否则后面的销售票会留在采购卡里
+    ids = now["all_ids"]
+    directions = dict((now.get("found") or {}).get("directions") or {})
+    for start in range(DOCS_MAX, len(ids), DOCS_MAX):
+        more = precheck_api.card(ctx["company"], ids[start:start + DOCS_MAX])  # loop-query: 一次判定最多 DOCS_MAX 张，按批判
+        directions.update(more.get("directions") or {})
+    return route_of(str(ctx.get("business") or ""), {"directions": directions}, ids) or {}
 
 
 def _route_ready(now: Mapping[str, Any]) -> bool:
@@ -714,9 +804,9 @@ def reading_failures(session_id: str) -> List[Dict[str, Any]]:
         doc = frappe.get_doc(run.DOCTYPE, name)  # loop-query: 一段对话同一时刻最多一条开着的引导（_open_runs 有界）
         guide_decl = registry.find(doc.business)
         st = state(doc)
-        if not guide_decl or guide_decl.get("source") != declaration.DOCUMENTS or st.get("preset") or not st["batches"]:
+        if not guide_decl or guide_decl.get("source") != declaration.DOCUMENTS or st.get("preset") or not (handed(st) or st.get("refused")):
             continue
-        files = list((_call(guide_decl["uploads"], run._ctx(doc, {}), st["batches"]) or {}).get("files") or ())
+        files = list(_uploads(guide_decl, run._ctx(doc, {}), st)["files"])
         groups: Dict[str, Dict[str, Any]] = {}
         for item in files:
             if not isinstance(item, Mapping) or item.get("state") != "failed":
@@ -875,6 +965,10 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
         from pearnly_core.express_operator import guide_start
 
         out["operator"] = guide_start.card_head(ctx, now["doc_ids"], operator)
+    if now.get("all_ids") and not operator and not st.get("opened"):
+        more = sum(len(item.get("doc_ids") or ()) for item in _after(doc, st, now["all_ids"]))
+        if more:
+            out["later"] = {"count": more, "text": _("line.queue.more").format(more)}   # 这张办完接着开的：「还有 N 张」
     if now["stage"] == FILES:
         if now.get("uploads"):
             # 交过的都没识别成：每份的原因照旧列在卡上（页面识别那一行），下面接着交文件
@@ -933,7 +1027,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     st = state(doc)
     if FILE_KEY in given:
         files = [str(item) for item in given.get(FILE_KEY) or () if item]
-        if not files or not guide_decl.get("intake") or (st["batches"] and not stage(guide_decl, doc, ctx).get("again")):
+        if not files or not guide_decl.get("intake") or (handed(st) and not stage(guide_decl, doc, ctx).get("again")):
             # 已交过、还在识别或已往下走的不再收；交过的都没识别成的（:func:`stage` 的 ``again``）可以换一份再交
             return {"refused": {FILE_KEY: "not offered"}}
         if not str(ctx.get("company") or "").strip():
@@ -941,24 +1035,29 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
             # 还可能把票收进别的公司
             return {"refused": {FILE_KEY: COMPANY_NEEDED}}
         from pearnly_core.assistant import files as chat_files, sessions
-        from pearnly_core.assistant.guide import registry
+        from pearnly_core.assistant.guide import feeding, registry
 
         row = sessions.owned(ctx["session"])
         refused = registry.operator_refusal("operator" if row.get("operator_task") else "chat", ctx["company"], ctx["session"])
         if refused:
             # 早先开着的卡：这家公司的账本不能代录，不收文件、不识别、不扣费，卡上说原因（12-22）
             return {"refused": {FILE_KEY: {"code": refused, "text": _fact_text(refused)}}}
-        chat_files.commit(row, files, via="guide")
-        made = _call(guide_decl["intake"], {**ctx, **({"guessed": True} if st.get("guessed") else {})}, files) or {}
-        if not made.get("batches"):
+        # ``guided``：交识别由这里按顺序交，不另排后台（同一份两边同时交，ERP 收单按请求键查重不加锁，会各建一条）
+        chat_files.commit(row, files, via="guide", guided=files)
+        # 当场交前几份，其余由后台接着交（一份要存原件、走网络，一次请求里交不完几十份）；识别队列满了的也排着，不算没收下
+        made = feeding.hand(guide_decl, {**ctx, **({"guessed": True} if st.get("guessed") else {})}, files[:feeding.NOW])
+        todo = [*made["todo"], *files[feeding.NOW:]]
+        if not made["batches"] and not todo:
             # 一份都没收下：卡上说产品给的原因（读不了的文件等；原因码按共用原因表翻，翻不出不造字）
             reasons = [_fact_text(str(reason)) for reason in (made.get("refused") or {}).values()]
             text = next((reason for reason in reasons if reason), "")
             return {"refused": {FILE_KEY: {"code": "not accepted", "text": text} if text else "not accepted"},
                     "detail": made.get("refused") or {}}
-        kept = {key: value for key, value in st.items() if key != "refused"}   # 换一份再交：上次那几份的拒收不留
-        _save_state(doc, {**kept, "files": files, "batches": list(made["batches"]),
+        kept = {key: value for key, value in st.items() if key not in ("refused", "todo")}   # 换一份再交：上次那几份的拒收不留
+        _save_state(doc, {**kept, "files": files, "batches": list(made["batches"]), **({"todo": todo, "lang": getattr(frappe.local, "lang", None) or ""} if todo else {}),
                           **({"refused": made["refused"]} if made.get("refused") else {})})
+        if todo:
+            feeding.queue(doc.name, str(doc.user or ""))
         return {}
     # 按交来的答案判这张卡（车 2，12-18）：源题答了才判得出的题是页面就地补出来的（:func:`peek`），核答案要对着同一张卡
     now = stage(guide_decl, doc, ctx, answers=_answer_rows(given.get("answers")))
@@ -1184,6 +1283,10 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
     stored["held"] = [*(earlier.get("held") or ()), *(stored.get("held") or ())]
     found = (_call(guide_decl["result"], ctx, write) or {}) if write else {}
     rows = {str(row.get("doc_id")): dict(row) for row in found.get("rows") or () if row.get("doc_id") in write}
+    behind = _handing(stored)
+    for doc_id in behind & set(rows):
+        # 代录一次交几百张：后面几批由后台接着交，还没轮到的是排队，不是「已跳过」
+        rows[doc_id] = {"doc_id": doc_id, "status": "queued"}
     for item in stored.get("held") or ():
         rows.setdefault(str(item["doc_id"]), {"doc_id": str(item["doc_id"]), "status": "held",
                                                "reason": str(item.get("reason") or ""),
@@ -1219,12 +1322,23 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
                     row.pop(key, None)
                 row.update(seen)
     out = {"status": stored.get("status") or "", "rows": [rows[doc_id] for doc_id in docs if doc_id in rows],
-           "wait": bool(found.get("wait"))}
+           "wait": bool(found.get("wait") or behind)}
     if stored.get("mode") != "operator" and any(row.get("choose") for row in out["rows"]):
         out["reask"] = True   # 直写写入后有要选的：页面随即调 ``guide_reask`` 让这张卡转回出题（代录的归代录补问卡）
     # 写入计划没建成（确定时 ``reason``）：整次的原因也带上，页面在逐张那几行上面显示
     text = reason_text(str(stored.get("reason") or "")) if stored.get("reason") else ""
     return {**out, "reason_text": text} if text else out
+
+
+def _handing(stored: Mapping[str, Any]) -> set:
+    """代录交单时排着由后台接着交的（`express_operator.tasks.HANDING_IN`）里，此刻还没交出去的。"""
+    results = ((stored.get("handed") or {}) if isinstance(stored.get("handed"), Mapping) else {}).get("results") or ()
+    late = [str(item.get("doc_id")) for item in results if isinstance(item, Mapping) and item.get("status") == "handing_in"]
+    if not late:
+        return set()
+    from pearnly_core.express_operator import tasks
+
+    return tasks.handing(str(stored["handed"].get("batch") or ""), late)
 
 
 _CODE = re.compile(r"[a-z][a-z0-9]*(?:[_.:-][a-z0-9]+)+")
@@ -1296,5 +1410,5 @@ def search(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], key: str, tx
 
 
 __all__ = ["ASKING", "AnswerError", "COMPANY_NEEDED", "assumed_card", "peek", "reask_held", "reask_written", "reject", "rejected", "restore", "route", "route_of", "routed", "FILES", "FILE_KEY", "FILL", "FOLLOW", "NEXT", "LEDGER_PREFIX", "MISMATCH_PREFIX", "READING", "REVIEW",
-           "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "held_on_card", "initial", "ledger_question",
+           "SKIP", "answer", "card_for", "check_answers", "confirm", "edit", "following", "handed", "held_on_card", "initial", "opened", "still_here", "ledger_question",
            "mismatch_question", "needs_card", "record", "result", "search", "stage", "state", "view"]

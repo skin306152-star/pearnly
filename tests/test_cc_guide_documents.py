@@ -64,8 +64,12 @@ def _module(name, **attrs):
 
 
 _module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event")
-COMMITTED, HANDED, PLANS = [], [], []
-_module("pearnly_core.assistant.files", commit=lambda row, ids, via: COMMITTED.append((row, list(ids), via)))
+COMMITTED, HANDED, PLANS, STARTED, QUEUED = [], [], [], [], []
+ROOM = {"left": 50}      # 识别队列还剩几个名额
+_module("pearnly_core.execution.work", room=lambda: ROOM["left"])
+frappe.enqueue = lambda job, **kw: QUEUED.append((job, kw))
+_module("pearnly_core.assistant.files", commit=lambda row, ids, via, guided=(): COMMITTED.append((row, list(ids), via)),
+        start_handed=lambda row, ids: STARTED.append(list(ids)))
 _module("pearnly_core.assistant.sessions", owned=lambda session_id: {"session_id": session_id})
 LEDGER = {"view": {"current": "B1", "options": []}}
 _module("pearnly_core.assistant.ledger", SET="set", view=lambda session: LEDGER["view"],
@@ -116,7 +120,8 @@ class Base(unittest.TestCase):
         self.recorded, self.confirmed, self.edits, self.asked_results = [], [], [], []
         self.faces = {doc_id: {"doc_no": f"IV{doc_id[-1]}", "total": "107.00"} for doc_id in self.doc_ids}
         self.row_version = {doc_id: 1 for doc_id in self.doc_ids}
-        COMMITTED.clear(), HANDED.clear(), PLANS.clear(), LOGGED.clear()
+        COMMITTED.clear(), HANDED.clear(), PLANS.clear(), LOGGED.clear(), STARTED.clear(), QUEUED.clear()
+        ROOM["left"] = 50
         HOOKS["pearnly_guides"] = ["app.GUIDES"]
         ATTRS.clear()
         ATTRS.update({
@@ -966,7 +971,6 @@ class HandOver(Base):
         first = run.start("S1", "purchase")["run"]
         self.assertRaises(ValueError, run.start, "S1", "purchase", doc_ids=[])
         self.assertRaises(ValueError, run.start, "S1", "purchase", doc_ids=["I:1"], at="files")
-        self.assertRaises(ValueError, run.start, "S1", "purchase", doc_ids=[f"I:{n}" for n in range(201)])
         self.assertRaises(PermissionError, run.start, "S1", "purchase", doc_ids=["I:1", "I:9"])  # 不是本人能写的
         self.assertEqual(self.docs[first].status, "asking")  # 核不过不作废开着的那次
 
@@ -1819,6 +1823,165 @@ class SameConversation(Base):
         self.assertTrue(judged and written)
         self.assertEqual(set(judged), set(written))
         self.assertEqual(set(judged), {"S1"})
+
+
+class ManyDocuments(Base):
+    """12-22 限制整改 H1 / H2：一张卡办 200 张、其余接着开下一张卡；一次交多少份都交识别，识别队列满了排着等。"""
+
+    def many(self, count, sales=()):
+        self.doc_ids = [f"I:{n:03d}" for n in range(count)]
+        self.items = {doc_id: [dict(PAY, source=c.REMEMBERED)] for doc_id in self.doc_ids}   # 都定了：直接到复核
+        self.directions = {doc_id: "sales" if doc_id in sales else "purchase" for doc_id in self.doc_ids}
+        self.faces = {doc_id: {"doc_no": doc_id, "total": "107.00"} for doc_id in self.doc_ids}
+        self.row_version = {doc_id: 1 for doc_id in self.doc_ids}
+
+    def confirm_open(self):
+        name = next(d.name for d in self.docs.values() if d.status in run.OPEN)
+        found = run.view(self.docs[name])
+        run.confirm(name, found["version"], found["review"]["seen"])
+        return name, found
+
+    def test_250_documents_are_written_on_two_cards(self):
+        self.many(250)
+        _name, found = self.to_card()
+        self.assertEqual((found["stage"], len(found["review"]["rows"]), found["later"]["count"]), ("review", 200, 50))
+        first, _found = self.confirm_open()
+        second, found = self.confirm_open()   # 第一张办完自动接着开：页面关了也在
+        self.assertNotEqual(first, second)
+        self.assertEqual(len(found["review"]["rows"]), 50)
+        self.assertNotIn("later", found)
+        self.assertEqual([len(docs) for docs, _consent in self.confirmed], [200, 50])
+        self.assertEqual([d for docs, _consent in self.confirmed for d in docs], self.doc_ids)   # 一张不少、不重
+        self.assertEqual([d for d in self.docs.values() if d.status in run.OPEN], [])
+        self.assertEqual(len(COMMITTED), 1)   # 第二张卡不重新交识别
+
+    def test_exactly_200_documents_open_one_card(self):
+        self.many(200)
+        _name, found = self.to_card()
+        self.assertNotIn("later", found)
+        self.confirm_open()
+        self.assertEqual(len(self.docs), 1)
+
+    def test_rejecting_the_first_card_goes_on_with_the_rest_and_never_brings_the_rejected_back(self):
+        self.many(250)
+        name, _found = self.to_card()
+        ATTRS["app.reject"] = lambda ctx, ids: {"doc_ids": ids}
+        ATTRS["app.restore"] = lambda ctx, ids: {"doc_ids": ids}
+        with mock.patch.dict(PURCHASE, {"reject": "app.reject", "restore": "app.restore"}):
+            run.cancel(name, reject=True)
+        self.assertEqual(len(documents.rejected(self.docs[name])), 200)
+        _second, found = self.confirm_open()
+        self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], self.doc_ids[200:])
+
+    def test_the_rest_is_opened_once_even_when_the_first_card_comes_back(self):
+        self.many(250)
+        name, _found = self.to_card()
+        self.confirm_open()
+        run._open_next(self.docs[name])   # 写入后又回到出题、再办完
+        self.assertEqual(len(self.docs), 2)
+
+    def test_one_missing_document_does_not_keep_the_rest_from_opening(self):
+        self.many(250)
+        self.to_card()
+        del self.items["I:220"]   # 期间删了
+        self.confirm_open()
+        _name, found = self.confirm_open()
+        self.assertEqual(len(found["review"]["rows"]), 49)
+
+    def test_mixed_directions_are_split_first_and_cut_into_cards_after(self):
+        sales = [f"I:{n:03d}" for n in range(230, 250)]   # 第一张卡放不下的那一段里
+        self.many(250, sales)
+        ATTRS["app.GUIDES"] = [PURCHASE, {**PURCHASE, "id": "sales", "order": 21}]
+        name = run.start("S1", "purchase", guessed=True)["run"]
+        run.answer(name, {"documents": ["F1"]})
+        self.reading = False
+        run.reroute(name)
+        self.assertEqual(run.view(self.docs[name])["later"]["count"], 50)
+        cards = []
+        while any(d.status in run.OPEN for d in self.docs.values()):
+            opened, found = self.confirm_open()
+            cards.append((self.docs[opened].business, len(found["review"]["rows"])))
+        self.assertEqual(cards, [("purchase", 200), ("purchase", 30), ("sales", 20)])
+
+    def test_handed_documents_past_200_are_taken_and_a_foreign_one_is_still_refused(self):
+        self.many(250)
+        run.start("S1", "purchase", doc_ids=list(self.doc_ids))
+        with self.assertRaises(PermissionError):
+            run.start("S1", "purchase", doc_ids=[*self.doc_ids, "I:other"])
+
+    # ── 交文件 ──
+    def feed(self):
+        from pearnly_core.assistant.guide import feeding
+        from pearnly_core.execution import language
+
+        lock = types.SimpleNamespace(acquire=lambda blocking=True: True, release=lambda: None)
+        with mock.patch.object(frappe, "set_user", lambda user: None, create=True), \
+                mock.patch.object(frappe, "cache", types.SimpleNamespace(lock=lambda *a, **k: lock), create=True), \
+                mock.patch.object(frappe.local, "site", "s", create=True), \
+                mock.patch.object(frappe.db, "exists", lambda doctype, name: name in self.docs, create=True), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: self.docs[name], create=True), \
+                mock.patch.object(language, "settle", lambda lang: None):
+            feeding.feed(next(iter(self.docs)), "u@example.com")
+
+    def test_sixty_files_wait_for_the_queue_and_all_get_read(self):
+        taken = []
+
+        def intake(ctx, files):
+            ROOM["left"] -= len(files)
+            taken.extend(files)
+            return {"batches": [f"B-{f}" for f in files]}
+
+        ATTRS["app.intake"] = intake
+        files = [f"F{n}" for n in range(60)]
+        name = run.start("S1", "purchase")["run"]
+        found = run.answer(name, {"documents": files})
+        self.assertEqual((len(taken), len(QUEUED)), (20, 1))   # 当场交 20 份，其余后台
+        self.assertEqual((found["stage"], len(found["uploads"]["files"]), found["uploads"]["wait"]), ("reading", 60, True))
+        self.feed()
+        self.assertEqual((len(taken), ROOM["left"]), (50, 0))   # 名额满了：排着，不算失败
+        self.reading = False
+        found = run.view(self.docs[name])
+        self.assertEqual((found["stage"], sum(f["state"] == "queued" for f in found["uploads"]["files"])), ("reading", 10))
+        ROOM["left"] = 50
+        self.feed()
+        self.assertEqual(taken, files)   # 一份不少、每份只交一次
+        self.assertEqual(run.view(self.docs[name])["stage"], "asking")
+        self.assertEqual([f for part in STARTED for f in part], files)
+
+    def test_a_queue_that_fills_up_halfway_keeps_the_files_waiting(self):
+        from pearnly_core.execution.errors import QueueFull
+
+        def full(ctx, files):
+            raise QueueFull("full")
+
+        ATTRS["app.intake"] = full
+        name = run.start("S1", "purchase")["run"]
+        found = run.answer(name, {"documents": ["F1", "F2"]})
+        self.assertNotIn("refused", found)
+        self.assertEqual([f["state"] for f in found["uploads"]["files"]], ["queued", "queued"])
+
+    def test_nothing_more_is_handed_in_once_the_card_is_refused(self):
+        taken = []
+        ATTRS["app.intake"] = lambda ctx, files: taken.extend(files) or {"batches": list(files)}
+        name = run.start("S1", "purchase")["run"]
+        run.answer(name, {"documents": [f"F{n}" for n in range(30)]})
+        run.cancel(name, reject=True)
+        self.feed()
+        self.assertEqual(len(taken), 20)
+
+    def test_a_file_that_cannot_be_read_later_is_listed_and_the_others_go_on(self):
+        def intake(ctx, files):
+            if files == ["F25"]:
+                raise RuntimeError("broken")
+            return {"batches": [f"B-{f}" for f in files]}
+
+        ATTRS["app.intake"] = intake
+        name = run.start("S1", "purchase")["run"]
+        run.answer(name, {"documents": [f"F{n}" for n in range(30)]})
+        self.feed()
+        self.reading = False
+        failed = [f for f in run.view(self.docs[name])["uploads"]["files"] if f["state"] == "failed"]
+        self.assertEqual([f["batch"] for f in failed], ["F25"])
 
 
 class Reject(Base):
