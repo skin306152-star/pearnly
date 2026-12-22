@@ -25,6 +25,8 @@ export const REASONS = {
   // 必须人工（这张停下等人）
   party_missing: "human",
   warehouse_missing: "human",
+  unit_missing: "human",
+  item_tax_mismatch: "human",
   item_missing: "human",
   department_missing: "human",
   tax_setting_mismatch: "human",
