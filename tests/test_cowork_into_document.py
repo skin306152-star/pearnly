@@ -51,6 +51,8 @@ frappe = _module("frappe", db=Db(), ValidationError=ValueError, DoesNotExistErro
 for name in ("pearnly_cowork", "pearnly_cowork.access", "pearnly_cowork.assistant", "pearnly_cowork.history",
              "pearnly_cowork.files", "pearnly_core", "pearnly_core.assistant"):
     _module(name)
+# 多页 TIFF 按页取用的是真的 `pearnly_core.originals.frames`（纯计算）：给空壳包一个真实路径，子模块照常导入
+sys.modules["pearnly_core"].__path__ = [str(ROOT / "apps/pearnly_core/pearnly_core")]
 _module("pearnly_cowork.access.scope", require=lambda feature: None, default_workspace=lambda: "W1")
 RECORDS = []
 _module("pearnly_cowork.assistant.document_checks", record=lambda *a, **k: RECORDS.append((a, k)))
