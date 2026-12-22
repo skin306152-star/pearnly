@@ -359,12 +359,13 @@ class EditSupplier(Base):
         self.assertEqual((asked["tax_id"]["preselected"], asked["branch_type"]["preselected"]), ("9990000000022", "head"))
         found = run.answer(name, {"branch_type": "head"})
         asked = self.questions(found)
-        self.assertEqual(list(asked), ["tax_id", "name", "phone", "address", "note", "status"])   # 没答的可不答题留在卡上
+        self.assertEqual(list(asked), ["name", "phone", "address", "note", "status"])   # 跳过的税号不再问（12-22）
         self.assertEqual((asked["name"]["preselected"], asked["name"].get("value")), ("Alpha Trading", None))   # 推荐、点了才算
         self.assertEqual((asked["phone"]["preselected"], asked["status"]["preselected"]), ("02-111", "active"))
         found = run.answer(name, {"name": "Alpha Trading", "phone": "02-222"})
         self.assertEqual(found["consent"], "confirm")
         self.assertEqual(self.lines(found)["party"], "Alpha Trading")
+        self.assertEqual(self.lines(found)["tax_id"], "9990000000022")   # 没改的列此刻的值，点了能回去改
         done = run.confirm(name, found["version"])
         self.assertEqual(STATE["writes"], [("suppliers", "update", "SUP-1",
                                             {"supplier_name": "Alpha Trading", "branch_type": "head", "branch_no": "",

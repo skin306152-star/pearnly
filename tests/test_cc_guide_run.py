@@ -1047,6 +1047,88 @@ class ReopenTests(Base):
         self.assertEqual(run.reopen(unanswered, "invoices", 1)["outcome"], "refused")   # 还没答过的不用「改」
 
 
+class OptionalStepTests(Base):
+    """可选题跳过后，同一次引导里不再自动问（12-22：出入库第二轮又问一遍备注和附件）；复核卡上列着、点了能回去补；依赖的步骤改了、
+    产品退回「至少填一项」时重新问。"""
+
+    def setUp(self):
+        super().setUp()
+        registry = run.registry
+        guide = registry.find("collection")
+        guide = {**guide, "steps": [*guide["steps"],
+                                    {"key": "note", "input": "text", "rule": "always", "required": False},
+                                    {"key": "tag", "input": "text", "rule": "always", "required": False, "after": ["customer"]}]}
+        original = registry.find
+        registry.find = lambda business: guide if business == "collection" else original(business)
+        self.addCleanup(setattr, registry, "find", original)
+
+    def keys(self, found):
+        return [q["key"] for q in found["card"]["questions"]]
+
+    def reviewed(self):
+        name = run.start("S1", "collection")["run"]
+        run.answer(name, {"customer": "C001"})
+        run.answer(name, {"invoices": IV})
+        return name, run.answer(name, {"method": CASH})
+
+    def test_a_skipped_optional_step_is_not_asked_again(self):
+        started = run.start("S1", "collection")
+        self.assertEqual(self.keys(started), ["customer", "note"])
+        found = run.answer(started["run"], {"customer": "C001"})
+        self.assertEqual(self.keys(found), ["invoices", "tag"])   # 备注跳过了，不再问；第一次出现的照问
+        self.assertEqual([item["key"] for item in found["card"]["skipped"]], ["note"])
+        found = run.answer(started["run"], {"invoices": IV})
+        self.assertEqual(self.keys(found), ["method"])
+
+    def test_the_review_lists_what_is_still_empty_and_each_can_be_filled(self):
+        name, found = self.reviewed()
+        self.assertEqual([(line["step"], line["value"]) for line in found["review"]["lines"]], [("note", ""), ("tag", "")])
+        back = run.reopen(name, "note", found["version"])
+        self.assertEqual((back["status"], self.keys(back)), ("asking", ["note"]))
+        self.assertNotIn("value", back["card"]["questions"][0])
+        found = run.answer(name, {"note": "hello"})
+        self.assertEqual((found["status"], [line["step"] for line in found["review"]["lines"]]), ("reviewing", ["tag"]))
+        run.confirm(name, found["version"])
+        self.assertEqual(self.released[0][2]["note"], "hello")
+
+    def test_reopening_and_skipping_again_returns_to_the_review(self):
+        name, found = self.reviewed()
+        back = run.reopen(name, "note", found["version"])
+        self.assertEqual(run.answer(name, {}, back["version"])["status"], "reviewing")
+
+    def test_an_answer_can_be_cleared(self):
+        name, found = self.reviewed()
+        run.reopen(name, "note", found["version"])
+        found = run.answer(name, {"note": "hello"})
+        back = run.reopen(name, "note", found["version"])
+        self.assertEqual(back["card"]["questions"][0]["value"], "hello")
+        found = run.answer(name, {})
+        self.assertEqual((found["status"], [line["step"] for line in found["review"]["lines"]]), ("reviewing", ["note", "tag"]))
+        run.confirm(name, found["version"])
+        self.assertNotIn("note", self.released[0][2])
+
+    def test_an_empty_answer_is_refused_while_something_must_be_answered(self):
+        name = run.start("S1", "collection")["run"]
+        self.assertRaises(ValueError, run.answer, name, {})
+        self.assertEqual(self.keys(run.view(self.docs[name])), ["customer", "note"])
+
+    def test_changing_the_step_it_depends_on_asks_it_again(self):
+        name, found = self.reviewed()
+        back = run.reopen(name, "customer", found["version"])
+        self.assertEqual(self.keys(back), ["customer"])
+        self.assertEqual(self.keys(run.answer(name, {"customer": "C002"})), ["invoices", "tag"])
+
+    def test_a_returned_optional_step_brings_the_skipped_ones_back(self):
+        ATTRS["app.draft"] = lambda ctx, values: {"returned": {"note": {"reason": "nothing"}}}
+        _name, found = self.reviewed()
+        self.assertEqual((found["status"], self.keys(found)), ("asking", ["note", "tag"]))
+
+    def test_a_returned_required_step_leaves_the_skipped_ones_alone(self):
+        ATTRS["app.draft"] = lambda ctx, values: {"returned": {"method": {"reason": "over"}}}
+        _name, found = self.reviewed()
+        self.assertEqual((found["status"], self.keys(found)), ("asking", ["method"]))
+
+
 class SearchAnyOptionStepTests(Base):
     """guide_search 对任何选项步骤都给（不只声明了 search 的）：不带字时给第一页，「已定」里点改、翻页都用它（A2 约定第 3 条；
     wire 上已经如此，这条守住）。"""

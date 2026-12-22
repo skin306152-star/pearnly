@@ -231,6 +231,9 @@ export const GuideReady: FC<Props> = (props) => {
           <StepRow key={item.key} label={item.title} step={item.key} busy={busy} onBack={back}
             value={item.value_label ?? (typeof item.value === "string" ? item.value : "")} />
         ))}
+        {(card.skipped ?? []).map((item) => (
+          <StepRow key={item.key} label={item.title} step={item.key} busy={busy} onBack={back} value={item.value} />
+        ))}
       </div>
     </CardFrame>
   );

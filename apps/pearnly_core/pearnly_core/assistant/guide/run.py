@@ -166,6 +166,19 @@ def _reopened(doc) -> Dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
+def _skipped(doc) -> List[str]:
+    """这次引导里用户跳过的可选步骤（:func:`steps.left_blank`）：不再自动问，复核卡上可以点回去补。"""
+    try:
+        found = json.loads(doc.get("skipped") or "[]")
+    except ValueError:
+        found = []
+    return [str(key) for key in found] if isinstance(found, list) else []
+
+
+def _set_skipped(doc, keys) -> None:
+    doc.skipped = json.dumps(list(dict.fromkeys(keys)))
+
+
 def _decided(guide: Mapping[str, Any], doc, answers: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
     """后台此刻能定的各步（声明了 ``default`` 的）：依赖的步骤有值了才去问产品；问不出、出错都当没有（降成问）。
     一步定了可能让下一步的依赖满足，所以转到不再有新值为止。"""
@@ -386,7 +399,7 @@ def _question(guide: Mapping[str, Any], step: Mapping[str, Any], ctx: Dict[str, 
         out["preselected"] = hint
     if answers.get(step["key"]) not in (None, "", [], {}):
         out["value"] = [] if answers[step["key"]] == steps.NOTHING_TO_SPLIT else answers[step["key"]]
-    elif step["key"] in reopened:
+    elif reopened.get(step["key"]) is not None:
         out["value"] = reopened[step["key"]]   # 点「改」回来重问：原来的值放进 value（不当推荐）
     return out
 
@@ -469,7 +482,7 @@ def view(doc) -> Dict[str, Any]:
         out["consent_note"] = _note(guide, ctx)
     if doc.status == ASKING:
         decided = _decided(guide, doc, answers)
-        asked = steps.to_ask(guide, answers, decided)
+        asked = steps.to_ask(guide, answers, decided, _skipped(doc))
         settled = steps.settled(guide, answers, decided)
         reopened = _reopened(doc)
         query_key = _query_key(guide, doc, asked, answers)
@@ -478,6 +491,7 @@ def view(doc) -> Dict[str, Any]:
                                                    for step in asked],
                        "decided": [{**item, "title_key": f"guide.step.{guide['id']}.{item['key']}",
                                     "title": _t(f"guide.step.{guide['id']}.{item['key']}")} for item in settled],
+                       "skipped": _unfilled(guide, ctx, answers, decided, {step["key"] for step in asked}),
                        "ready": steps.state(guide, answers, decided) == steps.READY,
                        "answers": dict(answers)}  # 已答的值（分摊那一步的合计等由页面按它算；页面只回显，值以服务端为准）
         returned = _returned(doc)
@@ -488,6 +502,13 @@ def view(doc) -> Dict[str, Any]:
         for part in ("lines", "tables"):
             if part in review:
                 review[part] = [{**item, "label": _t(item.get("label_key") or "")} for item in review[part] or ()]
+        if out["consent"] != "allow":
+            # 空着的可选步骤也列一行，点了回那一步补；产品自己已经列了的不重复。允许式确定卡不能点回去，不列
+            shown = {item.get("step") for part in ("lines", "tables") for item in review.get(part) or ()}
+            empty = [{"key": item["key"], "label": item["title"], "value": item["value"], "step": item["key"]}
+                     for item in _unfilled(guide, ctx, answers, _decided(guide, doc, answers), shown)]
+            if empty:
+                review["lines"] = [*(review.get("lines") or ()), *empty]
         out["review"] = review
     elif doc.status in (CONFIRMED, DONE, FAILED):
         out["result"] = json.loads(doc.result or "null")
@@ -495,6 +516,23 @@ def view(doc) -> Dict[str, Any]:
             out["result"] = _call(guide["result"], {**ctx, "done": out["result"]}, doc.draft or "") or out["result"]
         if isinstance(out["result"], Mapping) and out["result"].get("questions") is not None:
             out["result"] = {**out["result"], "questions": _subs(out["result"]["questions"])}
+    return out
+
+
+def _unfilled(guide: Mapping[str, Any], ctx: Dict[str, Any], answers: Mapping[str, Any],
+              decided: Mapping[str, Mapping[str, Any]], shown) -> List[Dict[str, str]]:
+    """空着的可选步骤（:func:`steps.unfilled`）里 ``shown`` 没有的那几步：``[{key, title, value}]``。``value``：产品给了此刻的值的
+    （修改客户：没改的电话）写那个值，否则空。"""
+    by_key = {step["key"]: step for step in guide["steps"]}
+    out = []
+    for key in steps.unfilled(guide, answers, decided):
+        if key in shown:
+            continue
+        now = decided.get(key) or {}
+        value = now.get("value_label") or now.get("value") or ""
+        if value and not now.get("value_label") and by_key[key]["input"] == "choice":
+            value = next((row.get("name") for row in _options(by_key[key], ctx, codes=[value])["options"]), "")  # loop-query: 空着的可选单选题（声明里有界）
+        out.append({"key": key, "title": _t(f"guide.step.{guide['id']}.{key}"), "value": value if isinstance(value, str) else ""})
     return out
 
 
@@ -548,10 +586,19 @@ def _returned(doc) -> Dict[str, Any]:
     return dict(found.get("returned") or {}) if isinstance(found, dict) and doc.status == ASKING else {}
 
 
+def _still_skipped(guide: Mapping[str, Any], skipped, changed) -> List[str]:
+    """改了 ``changed`` 这几步之后还算跳过的：依赖它们的可选步骤重新问（同答案作废，`steps.without_dependents`）。"""
+    again = {name for key in changed for name in steps.dependents(guide, key)}
+    return [key for key in skipped if key not in again]
+
+
 def _send_back(guide: Mapping[str, Any], doc, answers: Dict[str, Any], returned: Mapping[str, Any]) -> None:
     """把业务函数退回的那几步（与依赖它们的后面各步）作废、回到问的状态，原因留在卡上；其余答案保留。"""
     keys = [key for key in returned if any(step["key"] == key for step in guide["steps"])]
     answers = steps.without_dependents(guide, answers, keys)
+    skipped = _skipped(doc)
+    # 退回的就是跳过了的可选步骤（「至少改一项」「至少一行」）：整组可选题重新问；退回别的步骤，跳过的照旧不问
+    _set_skipped(doc, [] if set(keys) & set(skipped) else _still_skipped(guide, skipped, keys))
     for key in keys:
         answers.pop(key, None)
     doc.answers = json.dumps(answers, ensure_ascii=False, default=str)
@@ -695,7 +742,7 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
         return {**_shown(doc), "outcome": REFUSED}
     if version is not None and int(version) != int(doc.version or 0):
         return {**_shown(doc), "outcome": CHANGED}
-    if not isinstance(given, Mapping) or not given:
+    if not isinstance(given, Mapping) or (not given and _documents(guide)):
         frappe.throw(_("Invalid request"))
     if _documents(guide):
         if _rerouted(guide, doc):
@@ -703,6 +750,10 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
         return _answer_documents(guide, doc, given)
     answers = _answers(doc)
     decided = _decided(guide, doc, answers)
+    asked = steps.to_ask(guide, answers, decided, _skipped(doc))
+    blank = steps.left_blank(guide, asked, given)
+    if not given and (not blank or len(blank) != len(asked)):
+        frappe.throw(_("Invalid request"))   # 一题没答：只有整张卡都是可选题（全跳过）才收
     by_key = {step["key"]: step for step in guide["steps"]}
     ctx = _ctx(doc, answers)
     given = _nothing_to_split(by_key, ctx, given)
@@ -735,9 +786,11 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None) -> D
     for key in changed:
         if by_key[key].get("apply"):
             _call(by_key[key]["apply"], _ctx(doc, answers), given[key])
+    _set_skipped(doc, [key for key in (*_still_skipped(guide, _skipped(doc), changed), *blank) if key not in given])
     reopened = _reopened(doc)
-    if any(key in reopened for key in given):
-        doc.reopened = json.dumps({key: value for key, value in reopened.items() if key not in given}, ensure_ascii=False, default=str)
+    done = {*given, *blank}   # 点「改」回来又清空的可选步骤：算跳过，原来的值不留
+    if any(key in reopened for key in done):
+        doc.reopened = json.dumps({key: value for key, value in reopened.items() if key not in done}, ensure_ascii=False, default=str)
     if changed and any(by_key[key].get("apply") for key in changed):
         _fill_context(doc, _conversation(doc.session_id))
     _acted(doc)
@@ -1008,7 +1061,7 @@ def tool_end(_tool_input) -> str:
 
 def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     """复核卡或「已定」上点某一步「改」（页面接口 ``guide_reopen``）：回到那一步重问。本人、版本与看到的一致、运行还开着；那一步要是这次
-    引导此刻适用、已有值（答过的或后台定的）。原值记进 ``reopened``，题上作为 ``value``；依赖它的后面各步作废；回 asking、版本 +1；
+    引导此刻适用、已有值（答过的或后台定的），或是还空着的可选步骤（跳过了又想补，12-22）。原值记进 ``reopened``，题上作为 ``value``；依赖它的后面各步作废；回 asking、版本 +1；
     草稿号保留，交给下一次 ``draft``（产品据它作废上一张）。
     按单据的业务（复核就地改一格，:func:`edit`）不走这里。"""
     doc, guide, _now = _checked(name)
@@ -1031,11 +1084,13 @@ def reopen(name: str, key: str, version: int) -> Dict[str, Any]:
     answers = _answers(doc)
     decided = _decided(guide, doc, answers)
     values = steps.final_values(guide, answers, decided)
-    if key not in {step["key"] for step in guide["steps"]} or values.get(key) in (None, "", [], {}):
+    empty = values.get(key) in (None, "", [], {})
+    if key not in {step["key"] for step in guide["steps"]} or (empty and key not in steps.unfilled(guide, answers, decided)):
         return {**_shown(doc), "outcome": REFUSED, "refused": _refusal({key or "step": "not offered"})}
     kept = steps.without_dependents(guide, answers, [key])
     kept.pop(key, None)
-    doc.reopened = json.dumps({**_reopened(doc), key: values[key]}, ensure_ascii=False, default=str)
+    doc.reopened = json.dumps({**_reopened(doc), key: values.get(key)}, ensure_ascii=False, default=str)
+    _set_skipped(doc, [name for name in _still_skipped(guide, _skipped(doc), [key]) if name != key])
     doc.answers = json.dumps(kept, ensure_ascii=False, default=str)
     # 草稿号留着：下一次生成草稿时产品据 ``ctx["draft"]`` 作废上一张（收款：作废旧草稿再建新的），清掉就留下孤儿草稿（A2 11-19）
     doc.status, doc.result = ASKING, ""
