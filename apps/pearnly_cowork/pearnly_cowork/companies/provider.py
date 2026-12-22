@@ -124,7 +124,7 @@ def _current(workspace, company, day, covering) -> dict | None:
     picked = {}
     for connection in dict.fromkeys(place[0] for item in covering for place in item["places"]):
         mine = [{**item, "connection": connection, "key": key} for item in covering for owner, key in item["places"] if owner == connection]
-        found = current_book.remembered(workspace, company, day, mine) if len(mine) == len(covering) else []
+        found = current_book.remembered(workspace, company, day, mine) if len(mine) == len(covering) else []  # loop-query: 这几本账所在的几条连接
         if len(found) == 1:
             picked[found[0]["identity"]] = True
     if picked:
