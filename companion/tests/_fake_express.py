@@ -167,7 +167,7 @@ class FakeExpress:
         self.book: Dict[str, List[Dict]] = {"APTRN": [], "ARTRN": [], "STCRD": [], "ISVAT": [], "GLJNL": []}
         self.refs = set()
         self.cursor = [0, 0]
-        self.unit_mult = "1.000"
+        self.unit_code, self.unit_mult, self.unit_defaults = "", "1.000", {}  # 物料 → 表单默认带出的（单位，系数）
         self.trap_saves = 0
         self.esc_pressed = 0
         self.log: List[str] = []
@@ -267,7 +267,7 @@ class FakeExpress:
     def focus_info(self) -> Dict:
         if self.dialogs:
             unit = self.focus and self.focus[0] == "unit"
-            return {"hwnd": self.dialogs[-1]["hwnd"] + 1, "cls": "Edit", "text": self.unit_mult if unit else "",
+            return {"hwnd": self.dialogs[-1]["hwnd"] + 1, "cls": "Edit", "text": "" if not unit else self.unit_code if self.focus[1] == "code" else self.unit_mult,
                     "rect": [800, 450, 900, 480]}
         if self.focus is None:
             return {"hwnd": 0, "cls": "", "text": "", "rect": None}
@@ -288,7 +288,11 @@ class FakeExpress:
     def _type(self, text: str) -> None:
         if self.dialogs:
             if self.dialogs[-1]["name"] == "unit" and self.focus == ("unit", "mult"):
-                self.unit_mult = text  # 单位框里打字进「倍数」格（实测陷阱）
+                self.unit_mult = text if self.select_all else self.unit_mult + text
+            elif self.dialogs[-1]["name"] == "unit" and self.focus == ("unit", "code"):
+                # 换了单位：倍数取单位表的比率，不是这件物料的系数（12-22 原生记录）
+                self.unit_code, self.unit_mult = text if self.select_all else self.unit_code + text, "0.0"
+            self.select_all = False
             return
         if self.focus is None:
             return
@@ -321,7 +325,10 @@ class FakeExpress:
         if self.dialogs:
             d = self.dialogs[-1]
             if d["name"] == "unit":
-                self.focus, self.select_all = ("unit", "mult"), True
+                if self.focus != ("unit", "mult"):
+                    self.focus, self.select_all = ("unit", "mult"), True
+                elif float(self.unit_mult or 0):  # 倍数 0 回车不放行
+                    self._press(d, "ตกลง")
                 return
             if d["name"] != "picker":
                 self._press(d, d["buttons"][0])
@@ -406,12 +413,12 @@ class FakeExpress:
                     self.dialog("4079", "Message#. 4079", "ลูกค้ารายนี้ไม่เคยซื้อสินค้านี้")
                 if f"warn4108:{party}" in self.inject:
                     self.dialog("4108", "Message#. 4108", "คำเตือน! ไม่มีประวัติการซื้อจากผู้จำหน่ายรายนี้")
-            self.unit_mult = "1.000"
+            self.unit_code, self.unit_mult = self.unit_defaults.get(cell.get("item"), ("ชน", "1.000"))
 
             def show_unit():
                 self.dialog("unit", "ป้อนหน่วยนับที่ซื้อ", "หน่วยย่อยนับเป็น", buttons=("ตกลง", "ยกเลิก"), after=after_unit)
                 self.dialogs[-1]["row"] = row
-                self.focus = ("grid", row, "price")
+                self.focus, self.select_all = ("unit", "code"), True  # 光标一开始在可改的单位格（12-22 原生记录）
 
             # 慢的 Express：单位框过几次等待才弹，这之前光标还在数量格（inject「late_unit」= 还要等几次）
             self.unit_delay = int(self.inject.pop("late_unit", 0))
@@ -456,6 +463,8 @@ class FakeExpress:
             self._set_focus(("grid", d.get("row", 0), "qty"))
             return
         if d["name"] == "unit":
+            if button == "ตกลง":
+                self.grid[d.get("row", 0)].update(unit=self.unit_code, factor=self.unit_mult)
             if button == "ตกลง" and d.get("after"):
                 d["after"]()
             self.focus, self.select_all = ("grid", d.get("row", 0), "price"), True
@@ -616,7 +625,7 @@ class FakeExpress:
         for i, r in enumerate(self.complete_rows(), start=1):
             self.book["STCRD"].append({"_row": len(self.book["STCRD"]), "_del": False, "DOCNUM": docnum, "SEQNUM": str(i),
                                        "STKCOD": r["item"], "LOCCOD": r.get("loc", "01"), "TRNQTY": float(r["qty"]),
-                                       "UNITPR": float(r["price"]),
+                                       "TQUCOD": r.get("unit", ""), "TFACTOR": float(r.get("factor") or 1), "UNITPR": float(r["price"]),
                                        "DISC": r.get("disc", ""), "DISCAMT": float(r.get("disc") or 0),
                                        "TRNVAL": float(money(Decimal(r["qty"]) * Decimal(r["price"])) - Decimal(r.get("disc") or 0)),
                                        "DEPCOD": self.head.get(DEPT, "").strip()})

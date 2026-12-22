@@ -49,6 +49,8 @@ class Line:
     unit_price: str
     loc: str = ""  # 空 = 用 Express 带出的默认仓
     unit: str = ""
+    unit_code: str = ""  # 单位框里要填的单位码与换算系数（``masters._with_units`` 按直写同一套定好）；空 = 用 Express 带出的
+    factor: str = ""
     want: str = ""  # 这一行该记的金额（载荷的行金额；按含税价录时是摊好的含税额）；空 = 载荷没给，按数量 × 单价
     disc: str = ""  # 「ส่วนลด」格要填的金额（``fit_lines`` 定；空 = 不填）
     exempt: bool = False  # 免税行（载荷 vat_exempt）：Express 原生记 VATCOD '0'、单头与进项税记录记零税额 AMTRAT0
@@ -137,7 +139,7 @@ class Draft:
     def describe(self) -> str:
         """给模型看的一段说明（只有单据内容，不含任何凭据）。"""
         t = self.totals()
-        rows = "\n".join(f"  {i + 1}. 品码 {l.item_code}  仓 {l.loc or '默认'}  数量 {l.qty}  单价 {l.unit_price}"
+        rows = "\n".join(f"  {i + 1}. 品码 {l.item_code}  仓 {l.loc or '默认'}  数量 {l.qty}{' ' + l.unit_code if l.unit_code else ''}  单价 {l.unit_price}"
                          + (f"  折扣 {l.disc}" if l.disc else "")
                          for i, l in enumerate(self.lines))
         return (f"单种 {self.doc_type}，日期 {self.date_be}，对方码 {self.party_code}"
@@ -235,6 +237,8 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
             price = ((amount or Decimal(0)) / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else amount or Decimal(0)
         lines.append(Line(item_code=str(it.get("code") or "").strip(), qty=_plain(qty), unit_price=_plain(price),
                           loc=str(it.get("loccod") or head_loc).strip(), unit=str(it.get("unit") or "").strip(),
+                          unit_code=str((it.get("entry_unit") or {}).get("code") or ""),
+                          factor=str((it.get("entry_unit") or {}).get("factor") or ""),
                           want=str(money(gross if gross is not None else amount)) if (gross if gross is not None else amount) is not None else "",
                           exempt=it.get("vat_exempt") is True))
     expected = {}
