@@ -94,7 +94,9 @@ def field_labels() -> Dict[str, str]:
     经 `__getattr__` 仍可用；名字里的 `_TH` 是历史遗留，内容已跟随收件人语言）。"""
     return {f: _t(f"diff.{f}") for f in _DIFF_FIELD_NAMES}
 
-_MAX_CANDIDATES = 4  # 候选上限（与原候选卡一致；quick reply 最多 13 项）
+# LINE 上给人认领的相似 / 同名客户最多列几位：快捷回复最多 13 个按钮，留一个给「新客户」/「编辑」。与共用层 `line_ui.pick.LIMIT`
+# 同一个数（本文件不依赖别的 App，tests/test_dms_candidates_listed.py 核对）；还有更多时卡上末行说明只列了前几位。
+CANDIDATES_MAX = 12
 
 
 # ── 构造器 ───────────────────────────────────────────────────────────────
@@ -370,7 +372,7 @@ def name_taken_message(candidates: List[Dict[str, str]], nonce: str, notice: str
 def _candidate_rows(candidates: List[Dict[str, str]], nonce: str):
     """候选逐行文案（码 · 姓名 · 证号尾 4）与对应的认领按钮。"""
     lines, actions = [], []
-    for number, c in enumerate(candidates[:_MAX_CANDIDATES], 1):
+    for number, c in enumerate(candidates[:CANDIDATES_MAX], 1):
         cid = str(c.get("customer_id") or "")
         tail = (str(c.get("people_id") or ""))[-4:]
         line = f"{number}. {c.get('cuscode') or '—'} · {c.get('name') or ''}"
@@ -380,6 +382,8 @@ def _candidate_rows(candidates: List[Dict[str, str]], nonce: str):
         label = f"{number}. {c.get('cuscode') or ''}".strip()[:20]
         actions.append({"type": "postback", "label": label,
                         "data": _data(ACT_PICK, nonce=nonce, cid=cid), "displayText": line[:300]})
+    if len(candidates) > CANDIDATES_MAX:
+        lines.append(_t("TXT_CANDIDATES_FIRST", count=CANDIDATES_MAX))
     return lines, actions
 
 

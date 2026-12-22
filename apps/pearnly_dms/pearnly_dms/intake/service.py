@@ -11,6 +11,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from pearnly_dms.intake.customer_diff import SAME_NAME_RATIO, diff_customer_fields, master_name_if_close  # noqa: F401
+from pearnly_dms.line.cards import CANDIDATES_MAX
 from pearnly_dms.line.errors import friendly
 from pearnly_dms.contracts.endpoint import endpoint_name
 from pearnly_dms.contracts.id_validate import normalize_thai_id
@@ -194,9 +195,10 @@ def recognize_lookup(
             ]
         else:
             field_diffs = []
-            rows = cl.search_customers_detailed(name) if (name or "").strip() else []
+            # 卡上最多列 `CANDIDATES_MAX` 位；多取一位，卡上才知道没列全（逐位直读现值只读列得出的）
+            rows = cl.search_customers_detailed(name, limit=CANDIDATES_MAX + 1) if (name or "").strip() else []
             candidates = score_candidates(rows, people_id=people_id, name=name or "")
-            for candidate in candidates:
+            for candidate in candidates[:CANDIDATES_MAX]:
                 candidate["baseline"] = cl.read_customer(str(candidate["customer_id"]))
             scenario = "similar" if candidates else "none"
 
