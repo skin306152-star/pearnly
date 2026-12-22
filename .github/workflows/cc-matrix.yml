@@ -1,0 +1,74 @@
+name: CC matrix regression
+
+# CC 发版矩阵的回归格（small / b62 / nlt68，multi_wh 从 b62 取）在 GitHub 的 Windows 机器上分份跑（scripts/express-matrix-ci.py）。
+# 语料是加密的账套副本，放私有存储；日志只有类型与计数，逐本结果加密后作产物、留 1 天。这里绿只说明结果收齐，通不通过由本机
+# merge → express-matrix.py record / check 判。不跟 pull_request（外人的 PR 拿不到密钥，也不该在这里跑）。
+# 改到脚本或本文件时只跑自检（合成数据、不用密钥）；整套回归手动触发，或分支提交说明带 [cc-matrix]（合入前校准用）。
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/cc-matrix.yml', 'scripts/express-matrix-ci.py']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cc-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: '3.13'  # 同测试机上回归用的版本
+      - name: Install what the regression reads (pins from the CC build)
+        shell: bash
+        run: grep -E '^(dbf|aenum|cryptography|cffi|pycparser)==' companion/packaging/requirements-build.txt > pins.txt && python -m pip install --quiet --no-deps -r pins.txt
+      - name: The write runner starts here and the pack, split, run and merge path works on made-up books
+        run: python scripts/express-matrix-ci.py selftest
+
+  regression:
+    needs: selftest
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[cc-matrix]')
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      # 账号同时最多 20 台，给别的窗口的检查留 8 台
+      max-parallel: 12
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install what the regression reads (pins from the CC build)
+        shell: bash
+        run: grep -E '^(dbf|aenum|cryptography|cffi|pycparser)==' companion/packaging/requirements-build.txt > pins.txt && python -m pip install --quiet --no-deps -r pins.txt
+      - name: Run shard ${{ matrix.shard }}
+        shell: bash
+        env:
+          CC_MATRIX_KEY: ${{ secrets.CC_MATRIX_KEY }}
+          CC_MATRIX_CORPUS: ${{ secrets.CC_MATRIX_CORPUS }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.CC_MATRIX_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CC_MATRIX_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: python scripts/express-matrix-ci.py run --corpus "$CC_MATRIX_CORPUS" --shard ${{ matrix.shard }}/12 --lanes 3 --work "$RUNNER_TEMP/m" --out shard-${{ matrix.shard }}.bin
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        if: always()
+        with:
+          name: cc-matrix-shard-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}.bin
+          if-no-files-found: ignore
+          retention-days: 1

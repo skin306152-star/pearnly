@@ -740,5 +740,7 @@ jobs:
         run: python3 tests/test_testenv_dual.py
       - name: Workflow files GitHub can read (no colon and space in unquoted values, no reserved first characters, no tab indentation, full parse when PyYAML is there)
         run: python3 tests/test_check_workflows.py && python3 scripts/check-workflows.py
+      - name: The CC release matrix shards cover every book and type once, and an incomplete run writes no result
+        run: python3 tests/test_express_matrix_ci.py
       - name: Check whitespace
         run: git diff --check
