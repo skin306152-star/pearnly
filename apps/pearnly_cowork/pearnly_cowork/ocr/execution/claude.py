@@ -59,7 +59,7 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
         "cash_amount": _s(doc.get("cash_amount")), "change_amount": _s(doc.get("change_amount")),
         "payment_method": _s(doc.get("payment_method")),
         "payment_status": "" if not paid else "credit" if paid == payment_terms.CREDIT else "paid",
-        "due_date": payment_terms.due(doc), "currency": "" if currency.upper() in BAHT else currency,
+        "due_date": _s(doc.get("due_date")), "currency": "" if currency.upper() in BAHT else currency,
         "items": [{"name": _s(line.get("description")), "qty": _s(line.get("qty")), "price": _s(line.get("unit_price")),
                    "subtotal": _s(line.get("amount"))} for line in doc.get("lines") or []],
         "notes": _s(doc.get("notes")), "category": "", "additional_invoices": [], "source_refs": {},
@@ -105,6 +105,8 @@ def to_pipeline(outcome, page_count, anchor_year, own_tax="", own_name=""):
         for invoice_ in [page.invoice, *(getattr(page.invoice, "additional_invoices", None) or [])]:
             if invoice_ is not None and not getattr(invoice_, "is_not_invoice", False):
                 normalize_amounts(invoice_)
+                # 到期日：账期天数从最后定下的单据日期算起（模型给的年份读错时，`ThaiInvoice` 已按票面原文改正）
+                invoice_.due_date = payment_terms.due(invoice_.model_dump(include={"date", "due_date", "payment_method", "notes"}))
     return result
 
 
