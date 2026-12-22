@@ -5,7 +5,8 @@
 票面品名在账套里没有。不连 Express、不发 LINE、不调模型。
 1. 打开这张，点页头「提交」：弹窗里物料题是原生 Autocomplete，拿到的选项不到 20 条；点开下拉最后一项是「新建」；
 2. 打第 5150 件的编码：下拉里有它；过期后再打字，页面自己重新取一次接着搜，不出错误提示；
-3. 点它、按「保存」：这份账套记下的就是它。
+3. 点它、按「保存」：这份账套记下的就是它；
+4. 另一张进项库存票只剩仓库要选、账套有 120 个仓：打编号搜到第 115 个、选得上。
 """
 from __future__ import annotations
 
@@ -42,7 +43,9 @@ def prepare(lab, manifest):
     out = lab.python(manifest["site"], _mine(CLEANUP + BASE) + f"""
 row = frappe.get_doc("Cowork ERP Connection", conn["name"])
 pool.put_facts(row, "flowcs", {{"reported_customers": [], "reported_suppliers": [], "reported_products": [{{"code": f"CS{{i:05d}}", "name": f"สินค้าค้นหา ลำดับ {{i:05d}}", "kind": "stock" if i % 2 else "non_stock"}}
-                                                                   for i in range(1, {COUNT} + 1)]}},
+                                                                   for i in range(1, {COUNT} + 1)] + [{{"code": "ICE01", "name": "Ice flow", "kind": "stock"}}],
+    # 多仓账套一百多个仓（12-19 真机 NLTTEST 那种）
+    "reported_warehouses": [{{"code": f"W{{i:03d}}", "name": f"คลัง {{i:03d}}", "used": "1", **({{"main": "1"}} if i == 1 else {{}})}} for i in range(1, 121)]}},
                device="lab", routine=False, now=frappe.utils.now_datetime())
 fields = {{"direction": "sales", "seller_name": "Flow Operator Co", "seller_tax": {MY_TAX!r}, "buyer_name": "Flow buyer",
           "buyer_tax": {BUYER_TAX!r}, "subtotal": "100", "vat": "7", "total_amount": "107", "date": period + "-01",
@@ -51,8 +54,16 @@ fields = {{"direction": "sales", "seller_name": "Flow Operator Co", "seller_tax"
 pages = [{{"page_index": 1, "fields": fields}}]
 made = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
 storage.set_push_targets([made["name"]], conn["name"], "FLOWCS", "express")
+# 第二张：进项库存行，物料对得上，只剩「进哪个仓」要选
+stock = {{"direction": "purchase", "seller_name": "Flow seller", "seller_tax": "0107561000013", "buyer_tax": {MY_TAX!r}, "buyer_name": "Flow Operator Co",
+         "subtotal": "100", "vat": "7", "total_amount": "107", "date": period + "-01", "document_type": "tax_invoice", "invoice_number": "FLOW-CSW-{tag}",
+         "posting_kind": "stock", "items": [{{"name": "Ice flow", "qty": "1", "price": "100", "subtotal": "100", "posting_kind": "stock"}}]}}
+pages = [{{"page_index": 1, "fields": stock}}]
+place = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
+storage.set_push_targets([place["name"]], conn["name"], "FLOWCS", "express")
+application.save_choices(place["name"], conn["name"], "FLOWCS", json.dumps([{{"kind": "payment", "subject": "purchase|0107561000013", "value": "credit", "label": "Flow seller"}}]))
 frappe.db.commit()
-print(json.dumps({{"connection": conn["name"], "ticket": made["name"]}}, default=str))
+print(json.dumps({{"connection": conn["name"], "ticket": made["name"], "place": place["name"]}}, default=str))
 """)
     return {**out, "cases": []}
 
@@ -83,6 +94,8 @@ def steps(params, camera_code=None):
     record, code = js_value(params["ticket"]), json.dumps(_code(TARGET))
     lib = FIELD + SEARCH
     return [
+        {"name": "仓库题", "js": _open_and_submit(js_value(params["place"]))},
+        {"name": "仓库题搜", "shot": True, "file": "0-warehouse", "js": lib + "const list=await typeIn('W115'); const got=await pick('W115'); window.__choice.hide(); await pause(500); return {list, ...got};"},
         {"name": "点提交", "js": _open_and_submit(record)},
         {"name": "点开下拉", "shot": True, "file": "1-open", "js": lib + "const list=await typeIn(''); return {first:list[0], last:list.at(-1), n:list.length};"},
         {"name": "按编码搜", "shot": True, "file": "2-code", "js": lib + f"const list=await typeIn({code}); return {{list:list.slice(0,5), last:list.at(-1)}};"},
@@ -98,11 +111,14 @@ def judge(params, results, camera_code=None):
     shown, first, found, renewed, picked = (by.get(k) or {} for k in ("点提交", "点开下拉", "按编码搜", "过期后再搜", "选上并保存"))
     code = _code(TARGET)
     has = lambda seen: any(code in row for row in seen.get("list") or [])
+    place = by.get("仓库题搜") or {}
     return [
+        {"case": "120 个仓的仓库题：打编号搜到第 115 个、选得上（同一套搜法，不只物料）", "seen": {"opened": by.get("仓库题"), **place},
+         "ok": place.get("value") == "W115" and len(place.get("list") or []) == 1},
         {"case": "点「提交」：物料题是原生 Autocomplete、不预选，选项不整张下发（弹窗拿到的不到 20 条）", "seen": shown,
          "ok": shown.get("type") == "Autocomplete" and 0 < (shown.get("offered") or 0) < 20 and not shown.get("value")},
         {"case": "点开下拉：先列物料，「新建」在末尾看得到", "seen": first,
-         "ok": _code(1) in str(first.get("first")) and "新建" in str(first.get("last")) and first.get("n") == 51},
+         "ok": _code(1) in str(first.get("first")) and "新建" in str(first.get("last")) and first.get("n") == 21},
         {"case": f"打第 {TARGET} 件的编码（原来 5000 件以后选不到）：下拉里有它，「新建」仍在末尾", "seen": found,
          "ok": has(found) and "新建" in str(found.get("last"))},
         {"case": "服务端留的选项过期后再打字：页面自己重新取一次接着搜到，不出错误提示", "seen": renewed,

@@ -785,7 +785,10 @@ LISTED_KINDS = ("item", "account", "receipt", "refund")  # 选项是这份账套
 def with_options(item, listed) -> dict:
     """一题带上自己的全部选项（网页提交弹窗，``listed`` = `choices_view` 的 ``options``）：照主档的顺序，「新建」「记费用」在末尾
     （12-16 各入口同一位置）；少的把费用科目的建议排最前，多的由弹窗先列建议（`write_precheck.choice_pages`，整张不随票变，几张票共用
-    一份缓存）。不是物料 / 科目的题原样回。"""
+    一份缓存）。对方档的题自带候选，只把「新建」归到末尾、只留一个（12-05：规则带了、页面又加，出过两个）；其余题原样回。"""
+    if item.get("kind") == "party":
+        return {**item, "options": [*(row for row in item.get("options") or () if row.get("code") != choice_rules.NEW),
+                                    {"code": choice_rules.NEW, "name": ""}]}
     if item.get("kind") not in LISTED_KINDS:
         return item
     from pearnly_core.write_precheck import contracts as card_rules

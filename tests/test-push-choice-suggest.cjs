@@ -169,3 +169,22 @@ test('a second ticket of the same batch reuses the counterparty answer and still
   assert.equal(await ready, true);
   same(JSON.parse(calls.find(call => call.method.endsWith('save_choices')).args.items).map(item => item.value), ['S2']);
 });
+
+// 12-22：多仓账套一百多个仓、同税号很多对方档：长的不分哪种题都到服务端按页搜，不能只剩预选那几项；短的照旧全列
+test('a long warehouse, department or party question is searched too, a short one lists every option', async () => {
+  const kept = [{code: 'W001', name: 'หลัก'}];
+  const {targets, dialogs} = load({needed: [
+    {kind: 'location', subject: 'a', label: 'L', preselect: {value: 'W001'}, options: kept, choice_token: 'T'},
+    {kind: 'party', subject: 'purchase|1', label: 'P', options: [{code: 'V1', name: 'A', branch: '00002'}, {code: '__new__', name: ''}], choice_token: 'T2'},
+    {kind: 'department', subject: 'd', label: 'D', options: [{code: 'D1', name: 'x'}, {code: 'D2', name: 'y'}]}], options: {}});
+  targets.express_choices_ready({name: 'C1'}, 'K', 'H1');
+  await new Promise(resolve => setImmediate(resolve));
+  const [place, party, department] = dialogs[0].fields;
+  assert.equal(place.fieldtype, 'Autocomplete');
+  assert.equal(typeof place.search_rows, 'function');
+  assert.equal(place.default, 'W001');
+  assert.equal(typeof party.search_rows, 'function');
+  same(party.options.map(row => [row.value, row.label]), [['V1', 'V1 · A · 00002'], ['__new__', 'cowork.choice.new']]);
+  assert.equal(department.fieldtype, 'Select');
+  same(department.options.map(row => row.value), ['D1', 'D2']);
+});

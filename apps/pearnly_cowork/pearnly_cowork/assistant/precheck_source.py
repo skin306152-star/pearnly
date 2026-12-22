@@ -53,9 +53,6 @@ DECIDED_BY = {"remembered": card.REMEMBERED, "company_rule": card.COMPANY_RULE,
 SHOWN_DECIDED = ("account", "payment", "vat")  # 已定区列出、可改的类（定时任务默认处理定下的不列）
 # 大列表的类 → 搜索类型（共用接口 ``write_precheck.api.search``）：超过 ``contracts.SMALL_LIST`` 条时 item 里只给预选值
 SEARCH_OF = {"account": "accounts", "receipt": "accounts", "item": "products", "party": "parties"}
-# 选账套里的对方（``parties``）打字认的键：CC 桌面版上报的对方档（``reported_customers`` / ``reported_suppliers``）带的编码、名称、
-# 税号、分店号（S3 12-14，原来只认编码、名称；ERP 同类在 `pearnly_erp_portal.masters.search_rules.LEDGER_PARTY`，各产品各自声明）
-PARTY_SEARCH_KEYS = ("code", "name", "tax_id", "branch")
 
 
 def _row(doc) -> dict:
@@ -623,13 +620,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
 
 
 def _search_hit(row, needle, kind) -> bool:
-    """大列表打字过滤：对方按 :data:`PARTY_SEARCH_KEYS`、几个词都要有（不论先后）；科目、存货照旧按编码或名称包含整串。"""
-    if not needle:
-        return True
-    if kind != "parties":
-        return needle in str(row.get("code")).casefold() or needle in str(row.get("name") or "").casefold()
-    values = [str(row.get(key) or "").casefold() for key in PARTY_SEARCH_KEYS]
-    return all(any(word in value for value in values) for word in needle.split())
+    """大列表打字过滤：共用一处（`write_precheck.contracts.search_hit`，网页提交弹窗的长选项同一份；对方认编码、名称、税号、分店号，S3 12-14）。"""
+    return card.search_hit(row, needle, kind == "parties")
 
 
 DOCUMENT_SUBJECT = "document:"  # 这张单自己定的那一项的归类键前缀（只管这一张，不和同一家别的单合并）
