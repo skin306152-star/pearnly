@@ -36,6 +36,7 @@ from frappe import _
 from frappe.utils import now_datetime, nowdate
 
 from pearnly_core.cc_desktop import jobs, requests
+from pearnly_core.ledger_sync import emptied_masters
 
 from pearnly_erp_portal.express import bulk, contracts, facts, push, target
 from pearnly_erp_portal.inventory import contracts as stock_contracts
@@ -432,25 +433,42 @@ def empty_chart(data) -> bool:
     return isinstance(found.get("accounts"), list) and not found["accounts"]
 
 
-# 读取那一刻表文件不在（Express 整理账套时换文件；``companion.express_read`` 复制时当缺表）CC 桌面版给 []：这几张原来那份资料里
-# 不空、这次是空的，沿用上次，不按「Express 里没有了」把同步来的档停用（同 Cowork `connections.collector.HELD_KEYS`，12-20）。
-# 下次读回不空照常换成那份；账套里真把这几类删光了的，沿用上次（不停用）。各仓结存不在其列：全部卖完是正常的空
-HELD_LISTS = ("customers", "suppliers", "products", "warehouses")
-HELD = "held"   # 资料的读回附带信息（`facts.READ_META`）里记这次沿用了哪几张
+# 读取那一刻表文件不在（Express 整理账套时换文件；``companion.express_read`` 复制时当缺表）CC 桌面版给 []：这几张原来那份资料里不空、
+# 这次是空的，先沿用上次，不按「Express 里没有了」把同步来的档停用；连续读空满一天才认作真清空（判据在共用层 `emptied_masters`，
+# Cowork 同一份，12-20）。各仓结存不在其列：全部卖完是正常的空，表没读到时与物料总结存对不上、本来就不动 ERP 的数（`stock_differences`）
+CODE_TABLE = ("units", "warehouses", "departments")   # 同出代码表 ISTAB 一次读：有一类不空 = 这张表读到了，另外两类的空是真空
+HELD_LISTS = ("customers", "suppliers", "products", *CODE_TABLE, "salesmen", "receipt_types")
+STOCK_GROUPS = "isacc_candidates"   # 存货科目组在 ``facts.catalog`` 里
+HELD = "empty_since"   # 资料的读回附带信息（`facts.READ_META`）里记沿用了哪几张、各自第一次读到空的时刻
 
 
-def _hold_emptied(book_key, data) -> list:
-    """这次读回为空、原来那份资料里不空的那几张（有 → 空）换回原来那份；回这几张的键（排好）。"""
-    empty = [key for key in HELD_LISTS if isinstance(data.get(key), list) and not data[key]]
-    if not empty:
-        return []
-    before = facts.load(book_key) or {}
-    held = sorted(key for key in empty if isinstance(before.get(key), list) and before[key])
+def _groups_home(data) -> dict:
+    """存货科目组所在的那一层（``facts.catalog``）；没有回空。"""
+    found = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+    return found["catalog"] if isinstance(found.get("catalog"), dict) else {}
+
+
+def _hold_emptied(book_key, data, now) -> dict:
+    """这次读回为空、原来那份资料里不空、还说不准是不是真清空的那几张换回原来那份；回 ``{键: 第一次读到空的时刻}``。"""
+    found = {key: data[key] for key in HELD_LISTS if key in data}
+    if STOCK_GROUPS in _groups_home(data):
+        found[STOCK_GROUPS] = _groups_home(data)[STOCK_GROUPS]
+    if all(found.values()):
+        return {}
+    kept = facts.load(book_key) or {}
+    before = {**{key: kept.get(key) for key in HELD_LISTS}, STOCK_GROUPS: _groups_home(kept).get(STOCK_GROUPS)}
+    since = (kept.get(facts.READ_META) or {}).get(HELD) or {}
+    held, marks = emptied_masters.review(found, before, since, now,
+                                         trusted=CODE_TABLE if any(data.get(key) for key in CODE_TABLE) else ())
+    written = kept.get(facts.WRITTEN) or {}
     for key in held:
-        data[key] = before[key]
+        (_groups_home(data) if key == STOCK_GROUPS else data)[key] = before[key]
+        if written.get(key):
+            # 那份之后写成回执带回的新建行也跟着留下（只随读回的那张换掉）
+            data[facts.WRITTEN] = {**(data.get(facts.WRITTEN) or {}), key: written[key]}
     if held:
         frappe.logger("pearnly_erp_portal").warning("ERP Express masters held: book=%s empty=%s", book_key, ",".join(held))
-    return held
+    return marks
 
 
 def _store(book, made):
@@ -471,15 +489,16 @@ def _store(book, made):
         # Express 账套总有科目表：读回空科目表 = 这次没读出来（同 Cowork `connections.collector`，12-14 erpcowork 一次空读把好资料
         # 盖掉）。不存、不落进 ERP 主档——落了会把同步来的客户、供应商、物料都当成 Express 里没有了而停用；原来那份资料照旧用
         return None
-    held = _hold_emptied(book["key"], data) if isinstance(data, dict) else []
+    from pearnly_core.cc_desktop import devices
+
+    now = devices.now()
+    held = _hold_emptied(book["key"], data, now) if isinstance(data, dict) else {}
     if isinstance(data, dict) and (meta or held):
         # 读的是哪一本、各表读了几行（CC 桌面版 meta 的 ``folder`` / ``rows`` / ``counts``）：随资料存下，查「读回 0 条」用
         data[facts.READ_META] = {**{key: meta[key] for key in facts.META_KEYS if key in (meta or {})},
                                  **({HELD: held} if held else {})}
     if isinstance(data, dict):
-        from pearnly_core.cc_desktop import devices
-
-        data[facts.READ_AT] = devices.now().isoformat()
+        data[facts.READ_AT] = now.isoformat()
     facts.save(book["key"], data)
     return data
 

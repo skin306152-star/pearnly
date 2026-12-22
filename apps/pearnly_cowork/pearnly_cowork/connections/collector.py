@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 
 import frappe
 from frappe import _
+from pearnly_core.ledger_sync import emptied_masters
 from pearnly_cowork.connections import desktop_update
 from pearnly_cowork.targets.projection import normalize_projection
 from . import access, account_masters, model, pool, refresh, snapshots, state
@@ -49,11 +50,15 @@ def _empty_chart(values) -> bool:
     return isinstance(values.get('reported_accounts'), list) and not values['reported_accounts']
 
 
-# 电脑读不了某张表时报成空列表的几项（12-20）：CC 桌面版 1.12.27 及以前读客户 / 供应商 / 物料遇到被独占、读到一半出错、那一刻
-# 文件不在都给 []、回执照样成功（1.12.49 起这三张按原因报读失败、不带这一份）；部门、存货科目组至今读坏了也给 []，仓库那一刻
-# 代码表不在给 []。科目表另有空科目表那道（:data:`EMPTY_CHART`）。
+# 有 → 空时要判是没读出来还是真清空的几项（12-20；判据在共用层 `emptied_masters`）。科目表另有空科目表那道（:data:`EMPTY_CHART`）
 HELD_KEYS = ('reported_customers', 'reported_suppliers', 'reported_products', 'reported_departments',
              'reported_warehouses', 'reported_stock_acc_groups')
+# 这三张从 CC 桌面版 1.12.49 起读不到就报读失败、不交这一份（`companion.catalog_probe.MasterReadFailed`），所以它报的空就是真空，照落；
+# 更早的版本被独占、读到一半出错、文件不在都给 []，空多久都不作数。部门、仓库、存货科目组各版本都可能读坏了给 []，按连续读空的时间认
+FAILURE_REPORTED = ('reported_customers', 'reported_suppliers', 'reported_products')
+FAILURE_REPORTED_MIN_VERSION = '1.12.49'
+# 账套资料附注里记「第一次读到空的时刻」的键（:func:`pool.set_fact_notes`）
+EMPTY_NOTE = 'empty_since:'
 # 物料表这次为空时同一次读出的记账指纹也沿用上次：1.12.27 读不了物料表时库存品数报 0，会被当成「这份账套没有库存品」
 FINGERPRINT = 'catalog_fingerprint'
 
@@ -62,13 +67,19 @@ def _masters(plan):
     return {key: value for key, value in plan.patch.items() if key in pool.FACT_KEYS and key not in VOLATILE_KEYS}
 
 
-def _emptied(doc, account, values):
-    """这次带来的空表里，这份账套原来那份不空的（有 → 空）：回这几个键（排好）。原来就空、这次有、这次少了几条的都不算。"""
-    empty = [key for key in HELD_KEYS if isinstance(values.get(key), list) and not values[key]]
-    if not empty:
-        return []
-    before = pool.facts(doc.name, account) or {}
-    return sorted(key for key in empty if isinstance(before.get(key), list) and before[key])
+def _emptied(doc, account, values, member, now):
+    """这次带来的空表里不落、沿用上次的几个键（排好），与账套资料上该改的附注（第一次读到空的时刻，清掉的给空串）。"""
+    found = {key: values[key] for key in HELD_KEYS if key in values}
+    if not found:
+        return [], {}   # 只带科目表的心跳（每拍）：不多读一次账套资料
+    notes = pool.fact_notes(doc.name, account)
+    since = {key: notes[EMPTY_NOTE + key] for key in found if notes.get(EMPTY_NOTE + key)}
+    empty = any(isinstance(rows, list) and not rows for rows in found.values())
+    before = (pool.facts(doc.name, account) or {}) if empty else {}
+    reports = refresh.version_tuple(member.version) >= refresh.version_tuple(FAILURE_REPORTED_MIN_VERSION)
+    held, marks = emptied_masters.review(found, before, since, now,
+                                         **{'trusted' if reports else 'doubtful': FAILURE_REPORTED})
+    return held, {EMPTY_NOTE + key: marks.get(key, '') for key in {*since, *marks} if marks.get(key, '') != since.get(key, '')}
 
 
 def _hold(values, held):
@@ -173,20 +184,26 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
         # Express 账套总有科目表：读回空科目表 = 这次没读出来，不记、不盖掉原来那份（12-14 erpcowork：一台电脑一次空读把好的
         # 账套资料整份盖掉，出题卡上 25 张变成「电脑读不到科目表」，另一台电脑照样写得进）；按账套读的那次照失败收尾（下面）
         values = {}
-    held = []
+    held, notes = [], {}
     if values and account:
-        # 网页「重新读取」请的这一次（`account_masters.ensure` 的 ``force``）读回来了：照落，账套里真把某类主档删光了也认
+        # 网页「重新读取」请的那一次读回来了（`account_masters.ensure` 的 ``force``；读失败换台再读的，留给真读回的那次）
         manual = bool(plan.refreshed_account and completed is not None and completed.scope_kind == 'account_set'
                       and completed.account_set_key == account and account_masters.take_manual(doc.name, account))
-        held = [] if manual else _emptied(doc, account, values)
+        held, notes = _emptied(doc, account, values, member, now)
+        if manual and held:
+            # 人点了「重新读取」：读到什么落什么，账套里真把某类主档删光了也认
+            notes.update({EMPTY_NOTE + key: '' for key in held})
+            held = []
     if held:
-        # 有 → 空：多半是这次没读出来（1.12.27 读不了就报空表、回执照样成功）。这几项不落、不发布，沿用上次，其余照落
+        # 有 → 空、还说不准是不是真清空：这几项不落、不发布，沿用上次，其余照落
         values = _hold(values, held)
         frappe.logger('pearnly_cowork').warning('Cowork masters held: connection=%s account=%s device=%s empty=%s',
                                                 doc.name, account, member.device, ','.join(held))
     if values and account:
         pool.put_facts(doc, account, values, device=member.device, routine=account == selected, now=now,
                        protected=protected)
+        if notes:
+            pool.set_fact_notes(doc.name, account, notes)
         for path in frappe.get_hooks('cowork_account_masters_read') or []:
             # 读到的对方档里同税号几个档的：这份账套记过的旧对方档记忆删掉（12-14，`push.choices.masters_read`）；
             # 失败不挡心跳（判定本来就不用它们，准备推送、迁移补丁还会删）
