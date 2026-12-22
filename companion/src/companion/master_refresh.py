@@ -17,6 +17,8 @@
   (``partial``,心跳把这些数据根换成新的、其余沿用上次报的),扫得慢时之后每隔一会儿再交一份,全部读完交完整快照。
 - 局域网服务器断开 / 很慢:每台服务器每轮先限时问一次(scan_pace.HostGate),不在就整台跳过、按 1–15 分钟退避,
   不反复卡在超时上,也不因为它反复整套重扫。
+- 没读成的数据根 / 账套(服务器不在、读到一半卡住、登记表或 ISINFO 被 Express 占着)沿用上次报的,不当成没有了;读成了的照报
+  (真删了的照样消失),12-22 M4,见 account_probe.Unread。
 - 找新年度文件夹(整盘、共享盘深层查找)不再每次启动都做:距上次超过 24 小时才做(时间记在本机),「重新读取」照旧马上找。
 """
 
@@ -41,6 +43,9 @@ _DISCOVER_INTERVAL_S = 24 * 3600.0  # 多久找一次新的年度文件夹(重�
 # 扫得快(几秒内读完)就只交完整快照,与原来一样。
 _PARTIAL_AFTER_S = 3.0
 _PARTIAL_EVERY_S = 10.0
+# 有没读成的（登记表 / ISINFO 被 Express 占着、够不着）：隔这么久自己再读，连着没读成就越隔越久，读成了清零。登记表没再变，
+# 平时每分钟那一眼看不出要重读，不自己读就得等每天一次的重扫。封顶一小时：坏了的登记表不让老电脑每几分钟整套看一遍
+_UNREAD_RETRY_S = (60.0, 120.0, 300.0, 900.0, 3600.0)
 
 
 @dataclass
@@ -52,6 +57,8 @@ class _Refresh:
     checked_at: float = 0.0
     signature: tuple = ()
     generation: int = 0  # 上一次整套重扫时的 _rescan_generation
+    unread_passes: int = 0  # 连着几遍有没读成的
+    retry_at: float = 0.0  # 有没读成的：到这时整套再读（_UNREAD_RETRY_S）
 
 
 _lock = threading.Lock()
@@ -159,8 +166,10 @@ def _scan_order(roots: list[str], account_dir: str) -> list[str]:
     return [owner, *(root for root in roots if root is not owner)]
 
 
-def _snapshot(roots: list[str], done: dict, chart: Optional[list], *, partial: bool) -> Dict[str, Any]:
-    """按数据根原来的顺序拼账套清单(同一数据根下同一路径只报一次);``partial`` 时只含读完的数据根并注明是哪些。"""
+def _snapshot(roots: list[str], done: dict, chart: Optional[list], unread, *, partial: bool) -> Dict[str, Any]:
+    """按数据根原来的顺序拼账套清单(同一数据根下同一路径只报一次);``partial`` 时只含读完的数据根并注明是哪些。
+    没读成的(``account_probe.Unread``)一并带上,交给 ``projection_refresh.with_unread`` 沿用上一份;它们不算读完。"""
+    failed = {_norm(root) for root in unread.roots}
     seen_accounts: set[tuple[str, str]] = set()
     account_sets: list[dict] = []
     scanned: list[str] = []
@@ -168,7 +177,8 @@ def _snapshot(roots: list[str], done: dict, chart: Optional[list], *, partial: b
         normalized_root = _norm(root)
         if normalized_root not in done:
             continue
-        scanned.append(root)
+        if normalized_root not in failed:
+            scanned.append(root)
         for account in done[normalized_root]:
             identity = (normalized_root, _norm(account.get("path")))
             if not identity[1] or identity in seen_accounts:
@@ -176,6 +186,9 @@ def _snapshot(roots: list[str], done: dict, chart: Optional[list], *, partial: b
             seen_accounts.add(identity)
             account_sets.append(account)
     payload: Dict[str, Any] = {"account_sets": account_sets}
+    for name, values in (("unread_roots", unread.roots), ("unread_paths", unread.paths), ("refill_paths", unread.refill)):
+        if values:
+            payload[name] = list(values)
     if partial:
         payload["partial"] = True
         payload["scanned_roots"] = scanned
@@ -214,7 +227,7 @@ def _scan(
     try:
         from . import device_facts, scan_pace
         from .account_index import INDEX
-        from .account_probe import account_sets_payload, chart_accounts_payload
+        from .account_probe import Unread, account_sets_payload, chart_accounts_payload
 
         locator = device_facts.Locator()  # 本机共享表、各盘符的映射这一遍只问一次
         roots = _roots(express_root, authorized_roots)
@@ -237,22 +250,25 @@ def _scan(
             # 读不到回 None：快照不带 accounts，服务端与本机都留着上一份（不拿空表盖，12-14 K）
             chart = chart_accounts_payload(account_dir) if account_dir else []
         done: dict = {}
+        unread = Unread()
         began = time.monotonic()
         published = None
         for root in _scan_order(roots, account_dir):
             if scan_pace.GATE.reachable(root, retry=force):
-                rows = account_sets_payload(root, locator=locator, pace=pace, reuse_registry=True)
+                rows = account_sets_payload(root, locator=locator, pace=pace, reuse_registry=True, unread=unread)
             else:
-                rows = []  # 所在服务器这会儿不在(退避期内):不读,这一轮不报它
+                rows = []  # 所在服务器这会儿不在(退避期内):不读,这个数据根沿用上次报的
+                unread.roots.append(root)
+                unread.offline.append(root)
             done[_norm(root)] = rows
             now = time.monotonic()
             if len(done) < len(roots) and now - began >= _PARTIAL_AFTER_S and (
                 published is None or now - published >= _PARTIAL_EVERY_S
             ):
                 INDEX.save()  # 扫到一半关机 / 退出也不白读：已读到的下次启动直接用
-                _publish_partial(key, _snapshot(roots, done, chart, partial=True))
+                _publish_partial(key, _snapshot(roots, done, chart, unread, partial=True))
                 published = now
-        payload = _snapshot(roots, done, None if account_sets_only else chart, partial=False)
+        payload = _snapshot(roots, done, None if account_sets_only else chart, unread, partial=False)
         if looked:
             payload["roots"] = roots
         if pace.slept:
@@ -275,12 +291,20 @@ def _scan(
         if payload is None:
             refresh.running = False
             return
+        if unread.retry:
+            wait = _UNREAD_RETRY_S[min(refresh.unread_passes, len(_UNREAD_RETRY_S) - 1)]
+            refresh.unread_passes, refresh.retry_at = refresh.unread_passes + 1, time.time() + wait
+        else:
+            refresh.unread_passes, refresh.retry_at = 0, 0.0
     if signature is None:
         try:
             signature = _signature(roots, account_dir, not account_sets_only)
         except Exception:
             log.exception("Express registry stamp failed: %s", account_dir)
             signature = ()
+        # 扫的时候服务器不在、扫完它已经回来了：按「没看到登记表」记，下一眼就会重扫（记成现在的样子就要等每天一次的重扫）
+        offline = {_norm(root) for root in unread.offline}
+        signature = tuple((key, None if key in offline else stamp) for key, stamp in signature)
     with _lock:
         refresh = _refreshes.get(key)
         if refresh is not None:
@@ -320,7 +344,8 @@ def request_master(
             return None, 0.0
         if not force and not stale and refresh.completed_at and now - refresh.checked_at < _WATCH_INTERVAL_S:
             return None, 0.0
-        full = force or stale or not refresh.completed_at or now - refresh.completed_at >= refresh_interval
+        full = (force or stale or not refresh.completed_at or now - refresh.completed_at >= refresh_interval
+                or bool(refresh.retry_at and now >= refresh.retry_at))
         if stale:  # 新的一遍交出（含「进行中」快照）之前，上一代的结果谁都不再拿到
             refresh.payload, refresh.completed_at = None, 0.0
         refresh.generation = _rescan_generation

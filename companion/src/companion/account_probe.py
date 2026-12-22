@@ -24,7 +24,7 @@ import os
 import ntpath
 from stat import S_ISDIR
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
 
@@ -69,8 +69,16 @@ def _branch_no(value) -> str:
     return f"{number:05d}" if 0 <= number <= 99999 else ""
 
 
-def _read_isinfo(account_dir: Path) -> Tuple[str, str, str, dict]:
-    """只读账套 ISINFO 首行 → (公司名 THINAM, 税号 TAXID, 本公司分店号 ORGNUM, 默认科目向量);无/坏档返 ('','','',{})。
+def _out_of_reach(error: BaseException) -> bool:
+    """这次没读成（被 Express 占着、网络断了、文件够不着），过会儿再读可能就好；文件本身坏了的不算。"""
+    from .catalog_probe import ERR_READ_FAILED, reason
+
+    return reason(error).code != ERR_READ_FAILED
+
+
+def _read_isinfo(account_dir: Path) -> Optional[Tuple[str, str, str, dict]]:
+    """只读账套 ISINFO 首行 → (公司名 THINAM, 税号 TAXID, 本公司分店号 ORGNUM, 默认科目向量);无/坏档返 ('','','',{});
+    这次没读成（:func:`_out_of_reach`）返 None —— 不能当成「公司名是空的」记下来。
 
     分店号用来在同一税号下分开总公司与各分店各自的账套(用户 2026-09-27:旧项目分店票录错)。
     默认科目与 ``probe_default_accounts`` 同一口径;扫账套清单时一次打开全读完(原来公司名、默认科目各开一次 ISINFO,
@@ -88,16 +96,18 @@ def _read_isinfo(account_dir: Path) -> Tuple[str, str, str, dict]:
                     r = t[0]
                     names = {name.upper() for name in t.field_names}
 
-                    def field(name: str) -> str:
+                    def text(name: str) -> str:
                         return _clean(getattr(r, name, "")) if name in names else ""
 
                     branch = _branch_no(getattr(r, "ORGNUM", "")) if "ORGNUM" in names else ""
-                    mapping = {key: field(slot) for key, slot in _ISINFO_DEFAULT_SLOTS.items() if field(slot)}
-                    return field("THINAM"), field("TAXID"), branch, mapping
+                    mapping = {key: text(slot) for key, slot in _ISINFO_DEFAULT_SLOTS.items() if text(slot)}
+                    return text("THINAM"), text("TAXID"), branch, mapping
             finally:
                 t.close()
-        except Exception:
+        except Exception as error:
             log.exception("ISINFO read failed: %s", p)
+            if _out_of_reach(error):
+                return None
     return "", "", "", {}
 
 
@@ -117,19 +127,19 @@ def _stat_first(account_dir: Path, names) -> Tuple[Optional[Path], Optional[tupl
     return None, None
 
 
-def _fiscal_window(account_dir: str) -> dict:
+def _fiscal_window(account_dir: str) -> Optional[dict]:
     """账套会计期间(ISPRD):本年起止(CY 第 1 期起 ~ 第 12 期止)与次年止(NY 第 12 期止)。
 
     用来按单据日期挑账套(用户 2026-09-27:文件夹名不一定是会计年度,如 69LJLAND 登记在 68EXP 里)。
-    读不到返 {}(调用方按判不出处理)。
+    坏档返 {}(调用方按判不出处理);这次没读成(:func:`_out_of_reach`)返 None。
     """
     from . import fiscal_period
 
     try:
         calendar = fiscal_period.load(account_dir)
-    except Exception:
+    except Exception as error:
         log.exception("ISPRD read failed: %s", account_dir)
-        return {}
+        return None if _out_of_reach(error) else {}
     if calendar is None:
         return {}
     current = [p for p in calendar.periods if p.slot == fiscal_period.SLOT_CY]
@@ -144,12 +154,14 @@ def _fiscal_window(account_dir: str) -> dict:
 
 
 _NO_DETAILS = ("", "", {}, {})
+_UNREAD = "_unread"  # 详情第四项里的内部记号：这次有一样没读成（不上报，account_sets_payload 取走）
 
 
 def _account_details(account_dir: str) -> tuple:
     """(公司名, 税号, 默认科目向量, 会计期间);按 ISINFO / ISPRD 的大小与修改时间缓存(本机索引,重启后仍有效)。
 
-    文件没变:两次 stat,不开 DBF。变了 / 第一次:ISINFO 开一次、ISPRD 开一次。"""
+    文件没变:两次 stat,不开 DBF。变了 / 第一次:ISINFO 开一次、ISPRD 开一次。
+    有一样没读成(被占着、断网):带 :data:`_UNREAD`、不记进索引 —— 记了的话,文件不再变就一直是空的(12-22)。"""
     if not account_dir:
         return _NO_DETAILS
     base = Path(account_dir)
@@ -162,11 +174,15 @@ def _account_details(account_dir: str) -> tuple:
     cached = INDEX.details(identity, stamp)
     if cached is not None:
         return cached
-    company, tax_id, branch, mapping = _read_isinfo(base) if info is not None else ("", "", "", {})
-    extra = _fiscal_window(account_dir) if periods_stamp is not None else {}
+    identified = _read_isinfo(base) if info is not None else ("", "", "", {})
+    company, tax_id, branch, mapping = identified or ("", "", "", {})
+    window = _fiscal_window(account_dir) if periods_stamp is not None else {}
+    extra = dict(window or {})
     if branch:
-        extra = {**extra, "branch": branch}
+        extra["branch"] = branch
     details = (company, tax_id, mapping, extra)
+    if identified is None or window is None:
+        return (*details[:3], {**extra, _UNREAD: True})
     INDEX.remember_details(identity, stamp, details)
     return details
 
@@ -355,16 +371,31 @@ def with_identity(rows: List[dict], locator=None) -> List[dict]:
     return rows
 
 
-def _present(path: str) -> bool:
-    """账套目录此刻在不在（只 stat 一次）：找不到 / 不是目录才算不在；别的读盘错误当作在（不因一次出错丢掉账套）。"""
+def _present(path: str) -> Optional[bool]:
+    """账套目录此刻在不在（只 stat 一次）：找不到 / 不是目录才算不在；别的读盘错误当作在（不因一次出错丢掉账套）。
+    网络断了回 None（说不清）：Windows 报 53 / 67 时 Python 也抛 FileNotFoundError，以前读途中断网，剩下的账套全当成目录没了。"""
+    from .scan_pace import network_error
+
     if not str(path or "").strip():
         return False
     try:
         return S_ISDIR(os.stat(path).st_mode)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    except OSError:
-        return True
+    except OSError as error:
+        if network_error(error):
+            return None
+        return not isinstance(error, (FileNotFoundError, NotADirectoryError))
+
+
+@dataclass
+class Unread:
+    """一遍扫描里没读成的（12-22 M4）：完整名单会整份替掉上一份，没读成的不说出来就等于「没有了」。交给
+    ``projection_refresh.with_unread`` 沿用上一份；读成了、确实没有的不进这里，照样从名单里消失。"""
+
+    roots: List[str] = field(default_factory=list)  # 整个数据根没读成，或只读到一半
+    paths: List[str] = field(default_factory=list)  # 数据根读成了，这几份账套够不着
+    refill: List[str] = field(default_factory=list)  # 账套报了，但有几样没读成：空着的沿用上一份
+    offline: List[str] = field(default_factory=list)  # ``roots`` 里因为服务器不在 / 卡住的：等它回来再读（master_refresh）
+    retry: bool = False  # 服务器在、却有没读成的：要过一会儿自己再读
 
 
 def account_sets_payload(
@@ -374,29 +405,37 @@ def account_sets_payload(
     locator=None,
     pace=None,
     reuse_registry: bool = False,
+    unread: Optional[Unread] = None,
 ) -> List[dict]:
     """heartbeat 上报用(best-effort):登记表缺/坏 → 返空(心跳不因此中断;配对路径才严格报错)。
+    没读成的记进 ``unread``(:class:`Unread`);返空本身分不出「没读成」与「没有」。
 
     带详情时每行另报 ``uid`` / ``share``（``with_identity``；一次扫描共用一个 ``locator``）与录入标记 ``entry_mark``
     （GLJNL.DBF 表头的日期 / 记录数，1.9.1；读不到不报）。
     后台扫账套清单时(master_refresh)另给:``pace``(scan_pace.Pace,每份账套读完让一下 CPU;某份读得太久 → 这台服务器
-    这一轮跳过,这个数据根报空)、``reuse_registry``(登记表没变就用本机索引里的行)。"""
+    这一轮跳过,这个数据根只报已读到的,其余记进 ``unread``)、``reuse_registry``(登记表没变就用本机索引里的行)。"""
     from . import scan_pace
 
     root = str(express_root or "").strip()
     root_label = ntpath.basename(root.rstrip("\\/")) or root
     rows = []
     missing = []
+    unread = unread if unread is not None else Unread()
     try:
         for account, details, started in _probe_rows(
             express_root, include_details=include_details, reuse_registry=reuse_registry
         ):
             # ISINFO、ISPRD 都没 stat 到（详情为空）才再看一眼目录本身：平常的账套不多一次读盘
-            if include_details and details == _NO_DETAILS and not _present(account.path):
+            present = _present(account.path) if include_details and details == _NO_DETAILS else True
+            if not present:
                 # 登记表里还有、账套目录已经不在（改名、挪走、删了）：不报这一行。报了的话服务端读不出它的身份，会另登记
                 # 一份带本机名的写法，候选里多出一份写不进的（2026-10-20 测试机 T8SINCER 改名）。所在服务器整台不在由
                 # 关卡（scan_pace）先跳过，走不到这里
-                missing.append(account.name or account.code)
+                if present is None:
+                    unread.paths.append(account.path)
+                    unread.retry = True
+                else:
+                    missing.append(account.name or account.code)
                 if pace is not None:
                     pace.account(express_root, started)
                 continue
@@ -406,6 +445,9 @@ def account_sets_payload(
             if include_details:
                 row["mapping"] = dict(details[2])
                 row.update(details[3])  # period_start / period_end / next_end / branch
+                if row.pop(_UNREAD, False):
+                    unread.refill.append(account.path)
+                    unread.retry = True
                 mark = _entry_mark(account.path)
                 if mark:
                     row[ENTRY_KEY] = mark
@@ -419,11 +461,22 @@ def account_sets_payload(
             log.info("[accounts] 数据根 %s 里 %d 份账套的目录不在，不报：%s", root_label, len(missing),
                      "、".join(missing[:5]))
         return with_identity(rows, locator) if include_details else rows
-    except RegistryUnavailable:
+    except RegistryUnavailable as error:
+        from .express_machine import root_gone
+
+        # 年度文件夹确实没了才算「没有账套」；文件夹在、登记表读不到（Express 正占着、断网）是没读成
+        if root and not root_gone(root):
+            log.info("[accounts] 数据根 %s 的登记表这会儿读不到，沿用上次报的：%s", root_label, error)
+            unread.roots.append(root)
+            unread.retry = True
         return []
     except scan_pace.HostStalled:
-        log.info("[accounts] 数据根 %s 读到一半服务器没响应，这一轮先不报它（%d 份已读）", root_label, len(rows))
-        return []
+        log.info("[accounts] 数据根 %s 读到一半服务器没响应，读到的 %d 份用新的，其余沿用上次报的", root_label, len(rows))
+        unread.roots.append(root)
+        unread.offline.append(root)
+        # 不再去这台服务器上取文件号与网络路径（每份都可能等一次超时），沿用上一份的
+        unread.refill.extend(row["path"] for row in rows)
+        return rows
 
 
 # ── 科目表(chart of accounts)· 读所选账套 GLACC.DBF → 供 Pearnly「科目映射」下拉按名字选 ──
