@@ -613,7 +613,7 @@ def status(company, doc_ids) -> list:
     from pearnly_cowork.push import lifecycle
     from pearnly_cowork.push.application.service import RESULT_UNKNOWN
 
-    out, halves = [], {}
+    out, halves, queued = [], {}, {}
     for name in doc_ids:
         try:
             doc = storage.read(name)
@@ -646,6 +646,8 @@ def status(company, doc_ids) -> list:
             blocker = _blocker(doc.get("last_push_record"))
             if blocker:
                 row["blocked_by"] = blocker
+            else:
+                queued[len(out)] = doc.get("last_push_record")
         out.append(row)
     if halves:
         names = list(set(halves.values()))
@@ -653,6 +655,15 @@ def status(company, doc_ids) -> list:
                                                                   fields=["name", "response_json"], limit_page_length=len(names))}
         for index, record in halves.items():
             out[index]["docnum"] = _partial_docnum(found.get(record))
+    if queued:
+        from pearnly_cowork.push import express_wait
+
+        waits = express_wait.held_by(queued.values())
+        names = {holder: _named(holder) for holder in set(waits.values()) if holder}
+        for index, record in queued.items():
+            if record in waits:
+                blocker = names.get(waits[record]) or {}
+                out[index].update(waiting="held_before" if blocker else "account_busy", **({"blocked_by": blocker} if blocker else {}))
     return out
 
 
@@ -699,18 +710,21 @@ def _partial_docnum(raw) -> str:
 def _blocker(record) -> dict:
     """排着的这张被同一份账套里哪张「结果不明」的单挡着（写者锁由它持有、人还没核对，ADR-021 11-02 修订）：
     ``{doc_id, ref, party}``，没有就空。只看同一连接同一账套键（同 `push.native.service._older_writer` 的第一道）；读不到的不说。"""
-    from pearnly_cowork.history import storage
-
     found = frappe.db.get_value("Cowork Push Record", record, ["connection", "account_key"], as_dict=True)
     if not found:
         return {}
     rows = frappe.db.sql("""SELECT history FROM `tabCowork Push Record` WHERE connection = %s AND account_key = %s
         AND name <> %s AND status = 'manual' AND result_unknown = 1 ORDER BY created_at, name LIMIT 1""",
                          (found.connection, found.account_key, record), as_dict=True)
-    if not rows:
-        return {}
+    return _named(rows[0].history) if rows else {}
+
+
+def _named(name) -> dict:
+    """挡着别的单的那一张：``{doc_id, ref, party}``；本人看不到的不说是哪张，回空。"""
+    from pearnly_cowork.history import storage
+
     try:
-        doc = storage.read(rows[0].history)
+        doc = storage.read(name)
     except (frappe.DoesNotExistError, frappe.PermissionError):
         frappe.clear_messages()
         return {}

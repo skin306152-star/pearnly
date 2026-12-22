@@ -488,6 +488,28 @@ class Queue(Base):
                 self.assertIsNone(fake.STATE.db.table(documents.JOB)[job["job"]]["lease_expires_at"])
                 fake.STATE.db.table(documents.JOB)[job["job"]]["status"] = "cancelled"
 
+    def test_every_document_behind_the_one_a_person_must_finish_says_which_one_it_waits_for(self):
+        # D-16（12-22 真机）：一张停在半路、Express 留着等人，后面的单一直排队、没有说明。只派排头那件去问，后面几件自己从不回报
+        head, behind = self.enqueue(name="SD-1"), self.enqueue(name="SD-2")
+        names = [head["job"], behind["job"], "NOPE"]
+        self.assertEqual(jobs.held_by_many(names), {})
+        busy = lambda meta: self.ack(self.office, head["job"], result="failed", express_docnum=None, outcome="waiting_lock",
+                                     error="[ACCOUNT_BUSY_LOCKED] Express has this account set open", meta=meta)
+        self.lease(self.office)
+        busy({"operator": {"batch": "b1", "held": {"computer": "PC-1", "doc": "P:PI-9"}}})
+        now, both = devices.now(), {head["job"]: "P:PI-9", behind["job"]: "P:PI-9"}
+        self.assertEqual(jobs.held_by_many(names, now), both)
+        self.assertEqual(jobs.held_by_many(names, now + timedelta(seconds=ack_rules.EXPRESS_OPEN_SHOWN_SECONDS + 1)), {})
+        fake.STATE.db.table(documents.JOB)[head["job"]]["lease_expires_at"] = now - timedelta(seconds=1)
+        self.lease(self.office)
+        self.assertEqual(jobs.held_by_many(names), both)   # 排头又去问一次的那一两秒不来回变
+        busy({})                                           # 旧版 CC、人自己开着 Express：说不出是哪张
+        self.assertEqual(jobs.held_by_many(names), {head["job"]: "", behind["job"]: ""})
+        fake.STATE.db.table(documents.JOB)[head["job"]]["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+        self.lease(self.office)
+        self.ack(self.office, head["job"])
+        self.assertEqual((jobs.held_by_many(names), jobs.held_by_many([])), ({}, {}))
+
     def test_waiting_for_express_is_readable_per_job_and_per_book_and_expires(self):
         # 给各产品显示「Express 正在使用此账套…」：读的时候算，不另存；电脑不再回报 90 秒后不再说在等 Express
         key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))

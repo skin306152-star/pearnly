@@ -427,6 +427,19 @@ class TaskTests(unittest.TestCase):
         self.statuses = {"h2": {"state": "saved", "docnum": "RR9", "blocked_by": {"ref": "x"}}}
         self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["blocked_by"], "")
 
+    def test_a_queued_document_records_that_it_waits_for_one_a_person_must_finish(self):
+        made = self.tasks.create("CO-1", "2026-10")
+        self.tasks.attach(made["name"], [{"doc_id": "h2", "status": "sent"}], {}, "", None)
+        row = lambda **status: [self.statuses.update(h2=status), self.tasks.settle(made["name"])["documents"][0]][1]
+        held = row(state="queued", waiting="held_before", blocked_by={"doc_id": "h1", "ref": "INV-1", "party": "Siam"})
+        self.assertEqual((held["state"], held["reason"], held["blocked_by"]), ("queued", "held_before", "INV-1 · Siam"))
+        busy = row(state="queued", waiting="account_busy")
+        self.assertEqual((busy["reason"], busy["blocked_by"]), ("account_busy", ""))
+        self.assertEqual(row(state="queued", waiting="something else")["reason"], "")
+        row(state="queued", waiting="account_busy")
+        done = row(state="saved", docnum="RR9")
+        self.assertEqual((done["state"], done["reason"], done["blocked_by"]), ("saved", "", ""))
+
     def test_an_unknown_result_is_asked_again_until_someone_checks_it(self):
         # CC 重启打断、站点定成结果不明的单：人在 Express 核对之前一直「需要处理」，核对后再收尾就按核对的结论（10-29 测试机）
         made = self.tasks.create("CO-1", "2026-10")

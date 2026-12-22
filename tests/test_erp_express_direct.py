@@ -4225,6 +4225,12 @@ class OperatorPrecheck(PushModule):
                 mock.patch.object(frappe.db, "get_value", lambda doctype, name, fields, as_dict=False:
                                   types.SimpleNamespace(**rows[name]), create=True):
             out = self.operator.status("CO-1", ["P:PI-1", "P:PI-2", "P:PI-3", "P:PI-4", "P:PI-5"])
+            for waits, waiting, blocker in (({"J2": "P:PI-1"}, "held_before", {"doc_id": "P:PI-1", "ref": "PE-1", "party": "ISUZU"}),
+                                            ({"J2": ""}, "account_busy", None), ({"J2": "P:PI-5"}, "account_busy", None), ({}, None, None)):
+                # D-16：前面一张停在半路、Express 留着等人（写明是哪张）/ 人自己开着账套 / 占着的那张不是这家的
+                with mock.patch.object(self.operator.jobs, "held_by_many", lambda names, waits=waits: waits):
+                    row = self.operator.status("CO-1", ["P:PI-2"])[0]
+                self.assertEqual((row["state"], row.get("waiting"), row.get("blocked_by")), ("queued", waiting, blocker))
         self.assertEqual([(r["state"], r["docnum"], r["reason"]) for r in out],
                          [("saved", "RR0000005", ""), ("queued", "", ""), ("not_done", "", "express.warehouse_unmapped"),
                           ("cancelled", "", ""), ("unknown", "", "")])

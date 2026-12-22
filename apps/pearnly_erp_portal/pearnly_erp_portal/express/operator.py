@@ -1900,7 +1900,7 @@ def status(company, doc_ids) -> list:
     """CC 重启后恢复出来的任务，以站点为准收尾（共用层 ``status``）：按单据的 Express 写账状态——已写入 → 已入账（带单号）、
     排着写账件 → 仍在队列、停住 / 失败 / 对不上 → 未完成（带原因）、没排或已撤回、人标了手工处理 → 已取消；不是这家公司、
     本人没权限的 → unknown。"""
-    out, halves = [], {}
+    out, halves, queued = [], {}, {}
     for doc_id in doc_ids:
         if str(doc_id).startswith(INTAKE + ":"):
             found = _intake(company, doc_id)
@@ -1939,6 +1939,8 @@ def status(company, doc_ids) -> list:
         docnum = (row.ledger_docnum or "") if state == "saved" else ""
         if state == "not_done" and row.ledger_job:
             halves[len(out)] = row.ledger_job  # 半截单号：循环外按名单一次取回写账件的回执
+        if state == "queued":
+            queued[len(out)] = row.ledger_job
         out.append({"doc_id": doc_id, "state": state, "docnum": docnum,
                     "reason": reason if state == "not_done" else "",
                     "ref": str(getattr(row, "system_no", None) or target[1]),
@@ -1946,4 +1948,25 @@ def status(company, doc_ids) -> list:
     if halves:
         for index, docnum in _partial_docnums(halves).items():
             out[index]["docnum"] = docnum
+    if queued:
+        waits = jobs.held_by_many(queued.values())
+        names = {holder: _named(company, holder) for holder in set(waits.values()) if holder}
+        for index, job in queued.items():
+            if job in waits:
+                blocker = names.get(waits[job]) or {}
+                out[index].update(waiting="held_before" if blocker else "account_busy", **({"blocked_by": blocker} if blocker else {}))
     return out
+
+
+def _named(company, doc_id) -> dict:
+    """排着的单在等的那张（代录停在半路、Express 留着等人）：``{doc_id, ref, party}``；不是这家公司的、本人没权限看的不说是哪张，回空。"""
+    if str(doc_id).startswith(INTAKE + ":"):
+        found = _intake(company, doc_id)
+        target = _submitted(found) if found else None
+    else:
+        target = _target(company, doc_id)
+    row = frappe.db.get_value(target[0], target[1], ["system_no", PARTY_FIELD[target[0]]], as_dict=True) if target else None
+    if not row:
+        return {}
+    return {"doc_id": doc_id, "ref": str(getattr(row, "system_no", None) or target[1]),
+            "party": str(getattr(row, PARTY_FIELD[target[0]], None) or "")}

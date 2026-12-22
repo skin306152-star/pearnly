@@ -597,6 +597,21 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(first, again)
         self.assertEqual(json.dumps(first, sort_keys=True), json.dumps(again, sort_keys=True))
 
+    def test_a_queued_document_says_what_it_waits_for(self):
+        """D-16（12-22 真机）：前面一张停在半路、Express 留着等人，后面的单原来只写「排队」。"""
+        def line(**kw):
+            task = _task("running", [_doc(1, "queued", **kw)])
+            event, = [e for e in self.project(task) if e["type"] == "pearnly.progress" and e["tool_use_id"].endswith("_d" + "1")] or \
+                [e for e in self.project(task) if e["type"] == "pearnly.progress" and e["label"] not in ("entering", "waiting_computer")]
+            return event, self.feed.report_rows(task, lambda text: text)[1][5]
+
+        plain, _reason = line()
+        held, reason = line(reason="held_before", blocked_by="IV9 · X")
+        self.assertEqual((held["label"], held["detail"], reason), ("held", "IV9 · X", "IV9 · X · operator.report.reason.unknown"))
+        busy, reason = line(reason="account_busy")
+        self.assertEqual((busy["label"], busy["detail"], reason), ("account_busy", "", "operator.report.reason.account_busy"))
+        self.assertEqual(len({plain["id"], held["id"], busy["id"]}), 3)  # 换了说法要推得出去（只推新编号）
+
     def test_the_start_card_follows_the_users_first_message(self):
         """11-08 生产：资料与开始前卡片锚在建任务那一刻，排在用户第一句之前；11-09 发布前流程：单多时卡片很高，用户的话和回复被
         挤出视口；锚成「建任务 + 2 秒」时卡片是未来的时刻，页面先收到未来的「等你点开始」，后到的「本轮结束」被当成旧的丢掉，

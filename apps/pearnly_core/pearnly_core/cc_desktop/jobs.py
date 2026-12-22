@@ -255,6 +255,36 @@ def cancel_requested_many(names) -> set:
                               pluck="name", limit_page_length=len(names)))
 
 
+def held_by_many(names, moment=None) -> dict:
+    """``{任务名: 占着这本账套的那张单}``，只含所在账套此刻在等 Express 的那几件：代录停在半路、Express 留着等人的，回那张单在产品里的
+    编号（回执 ``meta.operator.held.doc``）；说不出是哪张（人自己开着 Express、旧版 CC）回空串。
+
+    按账套判：一本账套每次只派排头那一件去问，后面几件自己从不回报。排头每 30 秒领一次再放回，领着的那一两秒照它上一次的回执算，
+    不来回变。"""
+    from pearnly_core.express_rules.push.common import operator_held_by
+
+    names = sorted({str(name) for name in names or () if name})
+    if not names:
+        return {}
+    books_of = {row["name"]: row["book_key"] for row in frappe.get_all(
+        JOB, filters={"name": ["in", names], "status": ["in", list(OPEN)]}, fields=["name", "book_key"], limit_page_length=len(names))}
+    if not books_of:
+        return {}
+    asked = []
+    for status in ({"status": "queued", "reason": ack_rules.EXPRESS_OPEN}, {"status": "leased"}):
+        asked += frappe.get_all(JOB, filters={"book_key": ["in", sorted(set(books_of.values()))], **status},
+                                fields=[*_WAIT_FIELDS, "meta_json"], order_by="lease_expires_at desc", limit_page_length=HEAD_SCAN)
+    waiting, held = _waits(asked, moment or _now()), {}
+    for row in asked:
+        try:
+            holder = operator_held_by(json.loads(row.get("meta_json") or "{}"))
+        except ValueError:
+            holder = ""
+        if row["name"] in waiting or (holder and row["status"] == "leased"):
+            held[row["book_key"]] = held.get(row["book_key"]) or holder
+    return {name: held[key] for name, key in books_of.items() if key in held}
+
+
 def book_express_wait(book_key, moment=None) -> dict:
     """这本账套此刻有没有任何一件在等 Express 关闭 → ``{"waiting": bool, "since": ISO UTC | None}``（取最近一次回报）。"""
     if not book_key:

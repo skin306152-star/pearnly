@@ -146,11 +146,13 @@ def test_the_host_reports_the_half_number_and_where_express_is_held_and_idle_doe
     assert meta["held"]["account_set"] == "TEST" and meta["held"]["computer"]
     second = host.handle("t2", payload("HS", "CASH", "500310", "1", "53.50", 2, 2, ref="R2"), st)
     assert second["status"] == "waiting" and second["reason"] == "account_busy"  # 等账套，不录、不关
+    assert second["meta"]["held"]["doc"] == meta["doc"]  # 说清在等哪张（D-16，12-22 真机：后面的单一直排队、没有说明）
     host.last_used["b1"] = 0.0
     host.idle()
     assert sims[0].alive and sims[0].dialogs  # 闲置收尾也不退出 Express
     other = host.handle("t3", payload("HS", "CASH", "500310", "1", "53.50", 1, 1, batch="b2", ref="R3"), st)
     assert other["status"] == "waiting" and other["reason"] == "account_busy"  # 同一本账套别的批次也等着
+    assert other["meta"]["held"]["doc"] == meta["doc"]
     assert K.REASONS["partial_saved"] == K.HUMAN
 
 
