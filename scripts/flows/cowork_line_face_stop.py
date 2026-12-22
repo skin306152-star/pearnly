@@ -82,7 +82,8 @@ const before=control('document_type')?.get_value();
 await target.set_value(%s); $(target.wrapper).find('input, textarea, select').first().trigger('change'); await sleep(700);
 const via=await action(__('Save')); await sleep(900); await idle(); await sleep(700);
 const kept=await frappe.call({method:'pearnly_cowork.history.api.detail', type:'GET', args:{name: %s}});
-return {via, before, type: control('document_type')?.get_value(), note: kept?.message?.note_kind};"""
+return {via, before, type: control('document_type')?.get_value(), note: kept?.message?.note_kind,
+  red: [...document.querySelectorAll('.form-message.red')].filter(e=>e.offsetParent).map(e=>e.innerText.trim())};"""
 
 
 def steps(params, camera_code=None):
@@ -120,10 +121,10 @@ def judge(params, results, camera_code=None):
          "ok": (by.get("打开编辑页") or {}).get("value") == "debit_note" and any("Express" in text for text in (by.get("停下的原因") or {}).get("said") or [])},
         {"case": "只改单号保存：还是借项通知单，仍然停", "seen": by.get("只改单号保存"),
          "ok": bool((by.get("只改单号保存") or {}).get("via")) and (by.get("只改单号保存") or {}).get("type") == "debit_note"
-         and (by.get("只改单号保存") or {}).get("note") == "debit_note"},
-        {"case": "改成税务发票保存一次：不再判成借项", "seen": by.get("改成税务发票保存"),
+         and (by.get("只改单号保存") or {}).get("note") == "debit_note" and bool((by.get("只改单号保存") or {}).get("red"))},
+        {"case": "改成税务发票保存一次：不再判成借项，页上那句原因也收掉", "seen": by.get("改成税务发票保存"),
          "ok": bool((by.get("改成税务发票保存") or {}).get("via")) and (by.get("改成税务发票保存") or {}).get("type") == "tax_invoice"
-         and (by.get("改成税务发票保存") or {}).get("note") == ""},
+         and (by.get("改成税务发票保存") or {}).get("note") == "" and (by.get("改成税务发票保存") or {}).get("red") == []},
     ]
 
 
