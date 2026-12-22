@@ -14,7 +14,7 @@ import frappe
 from redis.exceptions import RedisError, LockError
 
 from . import budget
-from .errors import Deferred, QueueFull, Uncertain
+from .errors import Deferred, QueueFull, Refused, Uncertain
 
 DT = "Pearnly OCR Work"
 # 检查点按行存（2026-10-01 生产：每次调用都把整块检查点 JSON 重写进 Work，多页文件几 MB，几十个连接同时写把 MariaDB 的
@@ -356,6 +356,11 @@ def run(name):
         timing["outcome"] = "deferred:" + str(exc.reason)
         frappe.db.rollback()
         _finish(name, "deferred", exc.reason, exc.delay)
+    except Refused as exc:
+        # 重试也好不了的（模型账户被拒、租户余额不足）：当场落定失败、照常告诉产品，不推迟到排队过期
+        timing["outcome"] = "failed:" + str(exc.code)
+        frappe.db.rollback()
+        _finish(name, "failed", exc.code)
     except Uncertain:
         timing["outcome"] = "uncertain"
         frappe.db.rollback()

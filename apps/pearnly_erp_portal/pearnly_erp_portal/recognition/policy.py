@@ -134,7 +134,8 @@ def for_web(call):
     """网页端「上传识别」是同步请求：限流 / 容量不足 / 结果不确定给人话，不把内部异常抛到页面上。
     只给网页入口用 —— LINE 收单在队列里跑，`Deferred` 要原样抛出去让队列按时重试。"""
     from frappe import _
-    from pearnly_core.execution.errors import Deferred, QueueFull, Uncertain
+    from pearnly_core.execution import reasons
+    from pearnly_core.execution.errors import Deferred, QueueFull, Refused, Uncertain
 
     try:
         return call()
@@ -142,6 +143,8 @@ def for_web(call):
         if getattr(exc, "reason", "") == "billing_unavailable":
             frappe.throw(_("The balance could not be checked right now. Please try again in a minute."))
         frappe.throw(_("Recognition is busy right now. Please try again in a minute."))
+    except Refused as exc:
+        frappe.throw(reasons.text(exc.code))
     except Uncertain:
         frappe.throw(_("The recognition service did not answer in time. Please try again."))
 

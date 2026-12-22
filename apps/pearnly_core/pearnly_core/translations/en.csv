@@ -732,6 +732,7 @@ Recognition Records,Recognition Records
 Recognition Task,Recognition Task
 Recognition failed,Recognition failed
 Recognition failed. Please try again.,Recognition failed. Please try again.
+Recognition is unavailable. Please contact support.,Recognition is unavailable. Please contact support.
 Recognition records,Recognition records
 Recognition result,Recognition result
 Recognition returned no result,Recognition returned no result
@@ -1129,6 +1130,7 @@ Yes,Yes
 You're offline,You're offline
 Your access domain,Your access domain
 Your account was updated elsewhere. Sign in again to load the current username.,Your account was updated elsewhere. Sign in again to load the current username.
+Your recognition balance is not enough. Please top up and upload again.,Your recognition balance is not enough. Please top up and upload again.
 account.cancel,Cancel
 account.changePassword,Change password
 account.error.http,Request failed (HTTP {0})
@@ -1559,10 +1561,12 @@ intake.dir.sales,Sale
 intake.dir.salesFull,Sales (issued invoices)
 intake.empty,No records
 intake.error.http,Request failed (HTTP {0})
+intake.error.insufficient_balance,Your recognition balance is not enough. Please top up and upload again.
 intake.error.poll_unreachable,Network error
 intake.error.provider_outcome_unknown,The recognition result is not confirmed yet. Refresh later to check.
 intake.error.queue_expired,Recognition waited too long in the queue. Please upload again.
 intake.error.queue_full,The recognition queue is full. Please try again later.
+intake.error.recognition_unavailable,Recognition is unavailable. Please contact support.
 intake.error.timeout,Recognition took too long. Please try again later.
 intake.error.workflow_error,Recognition failed. Please try again.
 intake.field.buyer,Buyer

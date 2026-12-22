@@ -823,6 +823,8 @@ File is empty	文件为空	ไฟล์ว่างเปล่า	ファイル�
 Recognition took too long. Please try again later.	识别超时，请稍后重试。	การอ่านใช้เวลานานเกินไป กรุณาลองใหม่ภายหลัง	読み取りに時間がかかりすぎました。後でもう一度お試しください。	intake.error.timeout
 Network error	网络错误	เครือข่ายผิดพลาด	ネットワークエラー	intake.error.poll_unreachable
 Recognition failed. Please try again.	识别失败，请重试。	การอ่านไม่สำเร็จ กรุณาลองใหม่	読み取りに失敗しました。もう一度お試しください。	intake.error.workflow_error
+Recognition is unavailable. Please contact support.	识别服务暂不可用，请联系客服。	ระบบอ่านเอกสารไม่พร้อมใช้งาน กรุณาติดต่อฝ่ายสนับสนุน	読み取りサービスを利用できません。サポートにお問い合わせください。	intake.error.recognition_unavailable
+Your recognition balance is not enough. Please top up and upload again.	识别余额不足，请充值后重新上传。	ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วอัปโหลดใหม่	読み取りの残高が不足しています。チャージしてからもう一度アップロードしてください。	intake.error.insufficient_balance
 The recognition result is not confirmed yet. Refresh later to check.	识别结果尚未确认，请稍后刷新查看。	ยังไม่ยืนยันผลการอ่าน กรุณารีเฟรชภายหลัง	読み取り結果はまだ確定していません。後で更新して確認してください。	intake.error.provider_outcome_unknown
 Recognition waited too long in the queue. Please upload again.	识别排队超时，请重新上传。	รอคิวการอ่านนานเกินไป กรุณาอัปโหลดใหม่	読み取り待ちが長すぎました。再アップロードしてください。	intake.error.queue_expired
 Invoice No. / Count	发票	ใบกำกับภาษี	請求書	intake.field.invoice

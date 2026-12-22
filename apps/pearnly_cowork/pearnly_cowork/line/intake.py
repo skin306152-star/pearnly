@@ -172,8 +172,17 @@ def ocr_failed(arguments=None, code=""):
     pending = _take(source) if source else None
     if pending:
         _with_language(pending, lambda: _say(pending["line_user_id"],
-                       _("Could not read this document. Please send it again."), pending.get("reply_token"),
+                       _failure_text(code), pending.get("reply_token"),
                        pending.get("receipt") or ""))
+
+
+def _failure_text(code):
+    """重发也没用的（识别服务停了、余额不足）说原因；其余照旧请他重发。"""
+    from pearnly_core.execution import reasons
+
+    if code == reasons.BALANCE:
+        return _("There is not enough recognition balance. Top up and send the document again.")
+    return reasons.known(code) if code == reasons.UNAVAILABLE else _("Could not read this document. Please send it again.")
 
 
 def announce(source_name, phase, records):

@@ -55,7 +55,7 @@ export function uploadStateOf(result: unknown, isError: boolean, progress: Progr
   if (progress) return progress.label === "reading_pages" ? { kind: "reading", pagesDone: progress.done, pageCount: progress.total } : { kind: "queued" };
   const read = resultOf<UploadResult>(result);
   if (!read) return { kind: "queued" };
-  if (isError || read.state === "failed") return { kind: "failed", stage: "read", reason: reasonText(read.code) };
+  if (isError || read.state === "failed") return { kind: "failed", stage: "read", reason: reasonText(read.code, read.message) };
   const documents = read.documents ?? [];
   return { kind: "done", documents: documents.length, outside: documents.filter((d) => d.in_period === false).length };
 }

@@ -162,13 +162,16 @@ class Walk(Base):
         self.assertEqual((found["doc_ids"], found["wait"]), (["H1", "H2"], True))
         # 引导卡识别那一行的真数（12-14：70 页的文件一直「识别中 0/1」）：在读的写到第几页，读完的写识别出几张
         self.assertEqual((found["files"][0]["documents"], found["files"][1]["pages_done"], found["files"][1]["page_count"]), (2, 12, 70))
-        # 没识别成的那份：录入工作台同一句（12-14 补验：引导卡只写「失败」）；没有词条的码不上卡
+        # 没识别成的那份：录入工作台同一句（12-14 补验：引导卡只写「失败」）；没有词条的码说「识别失败，请重试。」、不上卡（12-22）
         words = {"ocr.invalid_pdf": "无法读取该 PDF 文件。"}
         operator_source.uploads = lambda company, period, batches: {
             "P1": {"state": "failed", "code": "ocr.invalid_pdf"}, "P2": {"state": "failed", "code": "ocr.provider_http_error"}}
-        with mock.patch.object(G, "_", lambda text: words.get(text, text)):
+        from pearnly_core.execution import reasons
+
+        words["intake.error.workflow_error"] = "识别失败，请重试。"
+        with mock.patch.object(reasons, "_", lambda text: words.get(text, text)):
             lines = G.uploads(CTX, ["P1", "P2"])["files"]
-        self.assertEqual([line.get("reason_text") for line in lines], ["无法读取该 PDF 文件。", None])
+        self.assertEqual([line.get("reason_text") for line in lines], ["无法读取该 PDF 文件。", "识别失败，请重试。"])
 
     def test_files_given_in_an_operator_conversation_are_recorded_on_its_task(self):
         """P4 11-24：代录对话里经引导交的文件同资料区上传一样记进代录任务（别月的票才交得进这次代录）；直写对话不记。"""

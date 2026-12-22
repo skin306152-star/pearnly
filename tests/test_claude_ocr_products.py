@@ -153,9 +153,30 @@ class Client(unittest.TestCase):
     def test_anthropic_down_defers(self):
         env = {"PEARNLY_CLAUDE_OCR_URL": "https://203.0.113.1:8443", "PEARNLY_CLAUDE_OCR_TOKEN": "t",
                "PEARNLY_CLAUDE_OCR_CERT_SHA256": "ab" * 32}
-        with patch.dict("os.environ", env), patch("requests.Session.post", return_value=types.SimpleNamespace(status_code=502)):
+        with patch.dict("os.environ", env), patch("requests.Session.post", return_value=types.SimpleNamespace(status_code=502, json=lambda: {"error": "OverloadedError", "detail": "x"})):
             with self.assertRaises(Deferred):
                 client.read("voucher", [(jpeg(), "image/jpeg")])
+
+    def test_a_refusal_that_retrying_cannot_fix_fails_at_once(self):
+        """12-22 线上账户没额度：每份每 5 秒重试一次、直到排队过期（约 30 分钟）才失败。没额度、密钥失效当场失败。"""
+        from pearnly_core.execution.errors import Refused
+
+        env = {"PEARNLY_CLAUDE_OCR_URL": "https://203.0.113.1:8443", "PEARNLY_CLAUDE_OCR_TOKEN": "t",
+               "PEARNLY_CLAUDE_OCR_CERT_SHA256": "ab" * 32}
+        for name, detail, code in (
+                ("BadRequestError", "Error code: 400 - Your credit balance is too low to access the Anthropic API.", "recognition_unavailable"),
+                ("AuthenticationError", "invalid x-api-key", "recognition_unavailable"),
+                ("BadRequestError", "image exceeds the limit", "workflow_error")):
+            answer = types.SimpleNamespace(status_code=502, json=lambda: {"error": name, "detail": detail})  # noqa: B023
+            with patch.dict("os.environ", env), patch("requests.Session.post", return_value=answer), \
+                    patch.object(client.frappe, "cache", types.SimpleNamespace(set=lambda *a, **k: False), create=True), \
+                    self.assertRaises(Refused) as caught:
+                client.read("voucher", [(jpeg(), "image/jpeg")])
+            self.assertEqual(caught.exception.code, code)
+            with patch.dict("os.environ", env), patch("requests.Session.post", return_value=answer), \
+                    patch.object(client.frappe, "cache", types.SimpleNamespace(set=lambda *a, **k: False), create=True), \
+                    self.assertRaises(Refused):
+                client.internal("/v1/read", {})  # 原件在甲骨文的那条路同样
 
     def test_not_configured_defers_never_google(self):
         with patch.dict("os.environ", {}, clear=True), self.assertRaises(Deferred):

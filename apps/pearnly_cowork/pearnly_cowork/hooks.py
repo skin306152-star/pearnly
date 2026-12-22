@@ -482,6 +482,8 @@ pearnly_ocr_handlers = {"cowork.invoice": "pearnly_cowork.ocr.execution.workflow
                         # 对账三类文档（银行账单 / 总账 / 销项税报告）要模型读的：扫描件、照片、要模型兜底的 PDF
                         "cowork.recon_document": "pearnly_cowork.recon_center.document_ocr.run"}
 # LINE 发来的单据：识别落成票后推卡、最终失败时回一句（不是从 LINE 来的原件什么都不做）。
+# 轮到识别时余额不足、要等充值后自己接着做的来源（文件夹任务，用户 10-07 定）；别的来源当场失败、说余额不足
+cowork_ocr_waits_for_balance = ["pearnly_cowork.folder_intake.events.waits_for_balance"]
 cowork_ocr_recognized = ["pearnly_cowork.line.intake.recognized", "pearnly_cowork.folder_intake.events.recognized"]
 # 推送时这张票已定的选择（push/application/service.py 的 `_fixed`）：定时任务的票推往该任务的连接与账套时带任务默认处理，
 # 网页复核页、手机、CC 重推同一口径；取不到回 {}（2026-10-12）。

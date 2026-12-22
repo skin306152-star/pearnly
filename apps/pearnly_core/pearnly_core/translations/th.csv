@@ -734,6 +734,7 @@ Recognition Records,บันทึกการอ่านเอกสาร
 Recognition Task,งานอ่านเอกสาร
 Recognition failed,อ่านไม่สำเร็จ
 Recognition failed. Please try again.,การอ่านไม่สำเร็จ กรุณาลองใหม่
+Recognition is unavailable. Please contact support.,ระบบอ่านเอกสารไม่พร้อมใช้งาน กรุณาติดต่อฝ่ายสนับสนุน
 Recognition records,บันทึกการอ่านเอกสาร
 Recognition result,ผลการอ่าน
 Recognition returned no result,การอ่านเอกสารไม่ได้ผลลัพธ์
@@ -1131,6 +1132,7 @@ Yes,ใช่
 You're offline,ไม่มีการเชื่อมต่ออินเทอร์เน็ต
 Your access domain,โดเมนสำหรับเข้าใช้งาน
 Your account was updated elsewhere. Sign in again to load the current username.,บัญชีถูกเปลี่ยนจากที่อื่น กรุณาเข้าสู่ระบบอีกครั้งเพื่อโหลดชื่อผู้ใช้ปัจจุบัน
+Your recognition balance is not enough. Please top up and upload again.,ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วอัปโหลดใหม่
 account.cancel,ยกเลิก
 account.changePassword,เปลี่ยนรหัสผ่าน
 account.error.http,คำขอไม่สำเร็จ (HTTP {0})
@@ -1561,10 +1563,12 @@ intake.dir.sales,ขาย
 intake.dir.salesFull,ขาย (ใบกำกับภาษีที่ออก)
 intake.empty,ไม่มีรายการ
 intake.error.http,คำขอไม่สำเร็จ (HTTP {0})
+intake.error.insufficient_balance,ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วอัปโหลดใหม่
 intake.error.poll_unreachable,เครือข่ายผิดพลาด
 intake.error.provider_outcome_unknown,ยังไม่ยืนยันผลการอ่าน กรุณารีเฟรชภายหลัง
 intake.error.queue_expired,รอคิวการอ่านนานเกินไป กรุณาอัปโหลดใหม่
 intake.error.queue_full,คิวการอ่านเต็ม กรุณาลองใหม่ภายหลัง
+intake.error.recognition_unavailable,ระบบอ่านเอกสารไม่พร้อมใช้งาน กรุณาติดต่อฝ่ายสนับสนุน
 intake.error.timeout,การอ่านใช้เวลานานเกินไป กรุณาลองใหม่ภายหลัง
 intake.error.workflow_error,การอ่านไม่สำเร็จ กรุณาลองใหม่
 intake.field.buyer,ผู้ซื้อ
