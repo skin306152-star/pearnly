@@ -516,12 +516,15 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       return { ...state, notices: insertNotice(state.notices, event) };
 
     case "pearnly.progress": {
-      // 同一步只认 processed_at 最新的一条；相同时刻认 done 大的
+      // 同一步只认 processed_at 最新的一条；相同时刻认后一段的（读完各页才逐页重读），同一段认 done 大的
       const key = event.tool_use_id ?? "";
       const known = state.progress.get(key);
       const at = serverTime(event.processed_at) ?? Infinity;
       const was = known ? (serverTime(known.processed_at) ?? -Infinity) : -Infinity;
-      const newer = !known || at > was || (at === was && event.done >= known.done);
+      const stage = (label: string) => (label === "checking_pages" ? 1 : 0);
+      const ahead = !known || stage(event.label) > stage(known.label) ||
+        (stage(event.label) === stage(known.label) && event.done >= known.done);
+      const newer = !known || at > was || (at === was && ahead);
       if (!newer) return state;
       return { ...state, progress: new Map(state.progress).set(key, event) };
     }

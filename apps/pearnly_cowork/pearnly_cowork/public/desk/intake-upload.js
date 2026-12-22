@@ -46,7 +46,7 @@
 			if (data?.kind !== "cowork.invoice") return;
 			if (data.status === undefined && data.reading) progressed.get(data.reference)?.({reading: true});
 			else if (data.status === undefined && Number.isFinite(data.pages_done)) {
-				progressed.get(data.reference)?.({pages_done: data.pages_done});
+				progressed.get(data.reference)?.({pages_done: data.pages_done, checked: data.checked, to_check: data.to_check});
 			} else woken.get(data.reference)?.();
 		});
 	};
@@ -1248,6 +1248,10 @@
 			const open = progress.rows.filter(row => !row.finished);
 			if (progress.rows.length === 1 && open.length === 1) {
 				const row = open[0], now = stage_of(row);
+				// 各页都读完、在逐页重读：重读到第几页
+				if (now === "reading" && row.to_check && Number(row.pages_done) >= row_pages(row)) {
+					return [__("shell.wait.checking", [Math.min(Number(row.checked) || 0, row.to_check), row.to_check])];
+				}
 				// 多页文件读到第几页（第 N 页：已读完 N−1 页）
 				return [now === "reading" && row_pages(row) > 1
 					? t("intake.wait.page", Math.min(row_pages(row), (Number(row.pages_done) || 0) + 1), row_pages(row))
@@ -1346,7 +1350,10 @@
 						const paged = (Number(latest.pages_done) || 0) > (Number(row.pages_done) || 0);
 						if (reading) row.reading = true;
 						if (paged) row.pages_done = latest.pages_done;
-						if (reading || paged) paint_progress();
+						const checked = Number(latest.to_check) > 0
+							&& (!row.to_check || (Number(latest.checked) || 0) > (Number(row.checked) || 0));
+						if (checked) Object.assign(row, {checked: Number(latest.checked) || 0, to_check: Number(latest.to_check)});
+						if (reading || paged || checked) paint_progress();
 					});
 			} catch (error) {
 				if (!error?._server_messages && !error?.responseJSON) console.error(error);

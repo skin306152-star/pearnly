@@ -839,6 +839,7 @@ Withdrawing	撤回中	กำลังถอนรายการ	取り下げ中
 Subscription and top-up	订阅与充值	สมัครแพ็กเกจและเติมเงิน	プランとチャージ	home.billing
 {0} seconds so far	已用 {0} 秒	ผ่านไป {0} วินาที	経過 {0} 秒	shell.wait.elapsed
 Recognized {0}/{1} pages · {2}%	已识别 {0}/{1} 页 · {2}%	อ่านแล้ว {0}/{1} หน้า · {2}%	{0}/{1} ページ読み取り済み · {2}%	shell.wait.pages
+Checking {0}/{1} pages	核对中 {0}/{1} 页	กำลังตรวจสอบ {0}/{1} หน้า	確認中 {0}/{1} ページ	shell.wait.checking
 Uploading	上传中	กำลังอัปโหลด	アップロード中	intake.wait.uploading
 Queued	排队中	รอคิว	順番待ち	intake.wait.queued
 Page {0}/{1}	第 {0}/{1} 页	หน้า {0}/{1}	{0}/{1} ページ目	intake.wait.page

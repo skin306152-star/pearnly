@@ -51,6 +51,7 @@ function useStepProgress(part: StepPart): ProgressEvent | null {
 // ---------------------------------------------------------------- 上传
 /** 一份资料此刻的卡片状态：进度比结果新（或没结果）按进度（排队中 / 识别中 n/m 页）；否则已识别 / 失败；什么都没有是排队中。 */
 export function uploadStateOf(result: unknown, isError: boolean, progress: ProgressEvent | null): UploadState {
+  if (progress?.label === "checking_pages") return { kind: "checking", checked: progress.done, toCheck: progress.total };
   if (progress) return progress.label === "reading_pages" ? { kind: "reading", pagesDone: progress.done, pageCount: progress.total } : { kind: "queued" };
   const read = resultOf<UploadResult>(result);
   if (!read) return { kind: "queued" };

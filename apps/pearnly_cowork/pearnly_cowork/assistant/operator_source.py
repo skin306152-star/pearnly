@@ -448,6 +448,7 @@ def upload_state(project) -> dict:
     state = str(project.get("state") or "")
     return shapes.upload_state(done=state in _DONE_PHASES, failed=state in _FAILED_WORK, reading=bool(project.get("reading")),
                                pages_done=project.get("pages_done") or 0, page_count=project.get("page_count") or 0,
+                               checked=project.get("checked") or 0, to_check=project.get("to_check") or 0,
                                code=str(project.get("last_code") or (state if state in _FAILED_WORK else "")))
 
 

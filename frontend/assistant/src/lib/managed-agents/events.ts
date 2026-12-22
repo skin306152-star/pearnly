@@ -65,7 +65,8 @@ export type ToolRunEvent = {
 };
 
 /** 一步（或整段对话）进行到哪（方案 14.10，服务端 assistant/contracts.py 的 progress_event，只在站点与页面之间）：
- *  tool_use_id 空串 = 整段对话的状态行。label 是代码：单据步骤 queued / reading_pages / blocked（detail = 挡着它的「单号 · 对方」），
+ *  tool_use_id 空串 = 整段对话的状态行。label 是代码：单据步骤 queued / reading_pages / checking_pages（各页读完后逐页重读，
+ *  done / total = 重读完几页 / 共几页）/ blocked（detail = 挡着它的「单号 · 对方」），
  *  整段对话 waiting_computer / entering（done / total = 已有结论 / 交出张数）；执行电脑上的页面按桥合成同一种（components/operator/bridge.ts，
  *  不落库、不推送，编号 local- 开头），暂停时 label 是暂停原因码。同一步（同一个 tool_use_id）只认 processed_at 最新的一条（结果或进度），
  *  相同时刻认 done 大的。 */

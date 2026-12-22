@@ -5,6 +5,7 @@ from unittest import mock
 
 
 
+from pearnly_core.execution import reading
 from pearnly_cowork.ocr.execution import store, workflow
 
 
@@ -16,7 +17,9 @@ class PagesRead(unittest.TestCase):
 
 	def test_reaching_page_n_means_the_pages_before_it_are_read(self):
 		doc = SimpleNamespace(name="B1", page_count=5)
-		with mock.patch.object(store.frappe, "cache", self.cache, create=True):
+		with mock.patch.object(store.frappe, "cache", self.cache, create=True), \
+				mock.patch.object(store.frappe, "session", SimpleNamespace(user="a@x"), create=True), \
+				mock.patch.object(store.frappe, "publish_realtime", create=True):
 			for page in (1, 1, 2, 4, 3):  # 同一页复核、续跑重放、先读后页的旧回报都不倒退
 				store.pages_reached("B1", page)
 			self.assertEqual(store.pages_done(doc, "running"), 3)
@@ -29,6 +32,32 @@ class PagesRead(unittest.TestCase):
 		with mock.patch.object(store.frappe, "cache", broken, create=True):
 			store.pages_reached("B1", 3)
 			self.assertEqual(store.pages_done(SimpleNamespace(name="B1", page_count=5), "running"), 0)
+
+	def test_rereading_pages_is_pushed_and_read_back_until_the_result_is_in(self):
+		"""12-20 线上 70 页油票：各页读完后逐页重读，报重读到第几页；有结论后不再带。"""
+		doc = SimpleNamespace(name="B1", page_count=70)
+		with mock.patch.object(store.frappe, "cache", self.cache, create=True), \
+				mock.patch.object(store.frappe, "publish_realtime", create=True) as publish:
+			store.pages_reached("B1", 71, user="a@x")
+			self.assertEqual((store.pages_done(doc, "running"), store.rechecking(doc, "running")), (70, {}))
+			for checked in (0, 1, 1, 0):  # 续跑重放不倒退、同样的数不重复推
+				store.pages_reached("B1", 71, user="a@x", checking=(checked, 19))
+			self.assertEqual(store.rechecking(doc, "running"), {"checked": 1, "to_check": 19})
+			self.assertEqual(store.rechecking(doc, "saved"), {})
+		self.assertEqual([call.args[1] for call in publish.call_args_list],
+			[{"kind": "cowork.invoice", "reference": "B1", "pages_done": 70},
+			 {"kind": "cowork.invoice", "reference": "B1", "pages_done": 70, "checked": 0, "to_check": 19},
+			 {"kind": "cowork.invoice", "reference": "B1", "pages_done": 70, "checked": 1, "to_check": 19}])
+		self.assertEqual({call.kwargs["user"] for call in publish.call_args_list}, {"a@x"})
+
+	def test_reading_from_the_start_again_forgets_the_first_pass(self):
+		self.cache.delete_value = lambda key: self.values.pop(key, None)
+		with mock.patch.object(store.frappe, "cache", self.cache, create=True), \
+				mock.patch.object(store.frappe, "publish_realtime", create=True):
+			reading.note("erp.cc_intake", "I1", 70, 70, checking=(3, 5), user="a@x")
+			reading.clear("erp.cc_intake", "I1")
+			reading.note("erp.cc_intake", "I1", 7, 70, user="a@x")
+			self.assertEqual(reading.read("erp.cc_intake", "I1"), {"pages_done": 7, "page_count": 70, "checked": 0, "to_check": 0})
 
 	def test_starting_to_read_is_pushed_to_the_submitter(self):
 		with mock.patch.object(store.frappe, "publish_realtime", create=True) as publish:

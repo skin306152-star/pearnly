@@ -48,6 +48,8 @@ export function progressText(event: Pick<ProgressEvent, "done" | "total" | "labe
   switch (event.label) {
     case "reading_pages":
       return readingText(done, total);
+    case "checking_pages":
+      return run.checkingPages(Math.min(done, total), total);
     case "queued":
       return run.queued;
     case "blocked":

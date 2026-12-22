@@ -1807,7 +1807,7 @@ def _wait_key(batch) -> str:
     from pearnly_cowork.ocr.execution import store
 
     return store.wait_key(batch)
-# 挂着的识别必须交回时（`waits.release` / 到上限）给模型的说明：只给模型读，不经 _()
+# 挂着的识别必须交回时（`waits.release` / 核对不出此刻怎样）给模型的说明：只给模型读，不经 _()
 STILL_RUNNING = {
     waits.DEADLINE: ("Recognition is still running after a long wait. Tell the user it is still running and that you will "
                      "check when they ask; check with cowork_recognition_results and these batches."),
@@ -1847,8 +1847,9 @@ def recognition_wait(tool_input, interim, final=None) -> dict | None:
 
 
 def _reading(items) -> dict:
-    """这几份此刻一共读了几页（挂起后的核对与当场等时同一个算法）：有结论的按整份算、还在读的按已读页；都还没开始读是排队中。"""
-    pages, done, reading = 0, 0, False
+    """这几份此刻一共读了几页（挂起后的核对与当场等时同一个算法）：有结论的按整份算、还在读的按已读页；都还没开始读是排队中；
+    各页都读完、只剩逐页重读的，报重读到第几页。"""
+    pages, done, reading, checked, to_check = 0, 0, False, 0, 0
     for item in items:
         if not item.get("batch") or item.get("state") == "not_found":
             continue
@@ -1864,7 +1865,11 @@ def _reading(items) -> dict:
         else:
             done += int(detail.get("pages_done") or 0)
             reading = reading or bool(detail.get("reading"))
-    return {"done": done, "total": pages, "label": "reading_pages" if reading or done else "queued"}
+            checked += int(detail.get("checked") or 0)
+            to_check += int(detail.get("to_check") or 0)
+    checking = bool(to_check) and done >= pages
+    return {"done": checked if checking else done, "total": to_check if checking else pages,
+            "label": "checking_pages" if checking else "reading_pages" if reading or done else "queued"}
 
 
 def recognition_finished(name, kind, status, code):

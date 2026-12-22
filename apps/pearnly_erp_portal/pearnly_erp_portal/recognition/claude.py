@@ -83,13 +83,9 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
 def read_all(images, *, structured, review, label, finish=None, progress=None, own_tax=None, originals=None, own_name=None):
     """与 ``policy.read_all`` 同样的返回：[(结果, 检查代码, 模型), …]，第一张在前；读不出返回 []。
     ``originals``：附件都在甲骨文（原件层，ADR-024）时只交引用，甲骨文按同样做法转正、渲染，原件不经过生产。"""
-    if progress:
-        progress(0, 1)
-    # 长文件分段读时每段读完报一次真实页数（``claude_ocr.segments``，2026-11-06）
+    # 每段读完、逐页重读时报真实页数（``claude_ocr.segments``）；读完第一段以前没有真数，不报（原来先报 0/1、最后报 1/1，不是页数）
     outcome = (client.read_originals("voucher", originals, own_tax, on_pages=progress) if originals
                else client.read("voucher", images, own_tax, on_pages=progress))
-    if progress:
-        progress(1, 1)
     if outcome.get("pages_unread"):
         # 长文件按段读到上限还有页没读（``claude_ocr.segments``）：整份拒收、不扣费，不把读到的几张当成全部
         import frappe

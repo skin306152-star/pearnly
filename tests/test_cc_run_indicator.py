@@ -1990,6 +1990,48 @@ assert.deepEqual(toolCalls().map((x: any) => x.body.tool_use_id), ["t1"]);
 assert.equal(toolPart(c.getSnapshot(), "t1").approval.ask, "Disable this task?");
 """)
 
+    def test_a_page_opened_in_the_background_still_loads_its_conversation_once(self):
+        # 12-20 线上（70 页油票读完后刷新）：标签页在后台，25 秒里一次取事件的请求都没发，整段停在骨架。第一次照取；取到以后才按后台停
+        self.run_page(r"""
+import { getSessionController } from "@/lib/managed-agents/session-controller";
+---
+const S = "sesn_hidden_open";
+site.log.push(ev("u0", "user.message", 1, { content: text("hi") }), ev("i0", "session.status_idle", 2, { stop_reason: { type: "end_turn" } }));
+g.document.visibilityState = "hidden";
+const c = getSessionController(S);
+c.attach();
+await g.sleep(40);
+assert.equal(c.getSnapshot().isLoaded, true);
+assert.equal(c.getSnapshot().messages.length, 1);
+const asked = () => g.calls.filter((c: any) => c.method === "events").length;
+const before = asked();
+assert.ok(before > 0);
+c.refreshStatus();                                                           // 已取到过：在后台照旧不取
+await g.sleep(40);
+assert.equal(asked(), before);
+g.document.visibilityState = "visible";
+g.document.fire("visibilitychange");
+await g.sleep(40);
+assert.ok(asked() > before);
+""")
+
+    def test_checking_pages_follow_reading_pages_at_the_same_moment(self):
+        # 代录上传卡片的进度都记在交文件那一刻：各页读完（70/70）之后逐页重读从 0/19 起，数小也要接上，之后不倒回去
+        self.run_page(r"""
+import { applyEvent, initialProjection } from "@/lib/managed-agents/reducer";
+import { progressText } from "@/lib/managed-agents/progress";
+import { run } from "@/i18n";
+---
+const step = (id: string, label: string, done: number, total: number) =>
+  ({ type: "pearnly.progress", id, processed_at: at(1), tool_use_id: "u1", done, total, label, detail: "" }) as any;
+let s = initialProjection();
+for (const e of [step("a", "reading_pages", 70, 70), step("b", "checking_pages", 0, 19), step("c", "checking_pages", 4, 19),
+                 step("d", "reading_pages", 70, 70), step("e", "checking_pages", 3, 19)]) s = applyEvent(s, e);
+const now = s.progress.get("u1")!;
+assert.deepEqual([now.label, now.done, now.total], ["checking_pages", 4, 19]);
+assert.equal(progressText(now), run.checkingPages(4, 19));
+""")
+
     def test_a6b_a_turn_started_elsewhere_brings_the_next_backfill_forward(self):
         # 第 11 轮重测 A6b：手机空闲时排下的补拉在 30 秒后（PUSHED_IDLE_MS）；别的设备上发起的一轮推来「开跑」后，已排的那次提前到
         # 在跑的间隔（PUSHED_RUNNING_MS），推送漏了「停下来等工具」时 8 秒内也有一次补拉兜底

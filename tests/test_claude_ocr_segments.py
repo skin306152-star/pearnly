@@ -4,6 +4,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))
 from pearnly_core.claude_ocr import consensus, engine, segments  # noqa: E402
@@ -63,21 +64,35 @@ class Plan(unittest.TestCase):
 
     def test_each_segment_reports_the_pages_really_read(self):
         """代录卡片识别期间一直「0 / 12 页」（2026-11-06）：每段读完报一次真实已读页数（下一段从第 8 页重读 → 前 7 页读完）；
-        只有一段的文件中途没有可报的页数；报进度出错不影响读。"""
+        只有一段的文件读完才报；报进度出错不影响读。"""
         reports = []
         reader = Reader({page: f"N{page}" for page in range(1, 25)})
         segments.read_all(24, reader, lambda done, total: reports.append((done, total)))
         self.assertEqual(reader.calls, [(1, 8), (8, 15), (15, 22), (22, 24)])
-        self.assertEqual(reports, [(7, 24), (14, 24), (21, 24)])
+        self.assertEqual(reports, [(7, 24), (14, 24), (21, 24), (24, 24)])  # 最后一段读完也报（12-20 线上停在 63/70）
         reports.clear()
-        segments.read_all(None, Reader({1: "N1"}), lambda done, total: reports.append((done, total)))
-        self.assertEqual(reports, [])
+        segments.read_all(None, lambda first, last: {**outcome(doc(1, "N1")), "page_total": 3}, lambda done, total: reports.append((done, total)))
+        self.assertEqual(reports, [(3, 3)])
 
         def broken(done, total):
             raise RuntimeError("socket down")
 
         got = segments.read_all(12, Reader({page: f"N{page}" for page in range(1, 13)}), broken)
         self.assertEqual(len(got["read"]["documents"]), 12)
+
+    def test_the_page_by_page_rereading_reports_how_many_pages_it_went_through(self):
+        """12-20 线上：70 页读完后逐页重读约 9 分钟没有任何进度。开始重读报 0 / n，每重读完一页报一次，直到 n / n。"""
+        reports = []
+        read = outcome(*(doc(page, f"N{page}") for page in range(1, 6)))
+        with mock.patch.object(segments.consensus, "suspect_pages", lambda docs, rules: [2, 4]), \
+                mock.patch.object(segments.consensus, "norms", lambda docs: {}), \
+                mock.patch.object(segments.consensus, "out_of_order", lambda docs: set()), \
+                mock.patch.object(segments.consensus, "hint", lambda rules, old, page: "hint"), \
+                mock.patch.object(segments.consensus, "deviations", lambda doc, rules: []), \
+                mock.patch.object(segments.consensus, "accept", lambda old, new, rules: False):
+            segments.read_all(5, lambda first, last, hint="", strong=False: read,
+                              lambda done, total, checking=None: reports.append((done, total, checking)))
+        self.assertEqual(reports, [(5, 5, None), (5, 5, (0, 2)), (5, 5, (1, 2)), (5, 5, (2, 2))])
 
     def test_bjc_shape_eleven_invoices_one_spanning_pages_nine_and_ten(self):
         """BJC 税票 12 页 11 张：第 9、10 页是同一张单的 1/2、2/2，模型按规则只报一张、记在第 9 页。"""

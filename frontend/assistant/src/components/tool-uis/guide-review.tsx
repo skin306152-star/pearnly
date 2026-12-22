@@ -412,6 +412,7 @@ export const GuideReview: FC<Props & { head?: ReactNode }> = (props) => {
 // ── 识别中（documents ②）─────────────────────────────────────────────────────────────────────────────
 
 /** 交了文件、还在识别：一行真数。在读的多页文件写读到第几页（同代录上传卡片，`readingText`；几份同时在读按页数相加），
+ *  各页都读完、在逐页重读的写重读到第几页（`checkingPages`），
  *  交了几份、还在读时后面带已读完 / 共几份；识别完只写识别出几张票（不带份数）；全都没识别成的不写「已识别 0 张」。
  *  识别不了的那份写原因。 */
 export const GuideUploadsLine: FC<{ uploads: GuideUploads }> = ({ uploads }) => {
@@ -421,13 +422,16 @@ export const GuideUploadsLine: FC<{ uploads: GuideUploads }> = ({ uploads }) => 
   const paged = uploads.files.filter((file) => file.state === "reading" && (file.page_count ?? 0) > 0);
   const pages = paged.reduce((sum, file) => sum + (file.page_count ?? 0), 0);
   const read = paged.reduce((sum, file) => sum + Math.min(file.pages_done ?? 0, file.page_count ?? 0), 0);
+  const toCheck = paged.reduce((sum, file) => sum + (file.to_check ?? 0), 0);
+  const checked = paged.reduce((sum, file) => sum + Math.min(file.checked ?? 0, file.to_check ?? 0), 0);
+  const reading = toCheck > 0 && read >= pages ? runWords.checkingPages(checked, toCheck) : readingText(read, pages);
   const counted = uploads.files.every((file) => file.state !== "done" || typeof file.documents === "number");
   const tickets = uploads.files.reduce((sum, file) => sum + (file.state === "done" ? file.documents ?? 0 : 0), 0);
   return (
     <div data-slot="cc-guide-uploads" className="cc-guide-body flex min-w-0 flex-col gap-(--cc-space-4)">
       {uploads.wait || failed.length < total ? <div className="flex items-center gap-(--cc-space-8)">
         {uploads.wait ? <Spinner /> : null}
-        <span>{uploads.wait ? readingText(read, pages) : runWords.read(counted ? tickets : done - failed.length)}</span>
+        <span>{uploads.wait ? reading : runWords.read(counted ? tickets : done - failed.length)}</span>
         {/* 读完份数 / 共几份只在几份还在读时带（读完后挂在「已识别 n 张」后面会被读成票数，12-14 一份 25 张显示「已识别 1 张 1/1」） */}
         {uploads.wait && total > 1 ? <span className="tabular-nums">{done}/{total}</span> : null}
       </div> : null}

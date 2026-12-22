@@ -9,6 +9,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.execution import reading
 from pearnly_cowork.ocr.execution import access
 
 WRITE = object()
@@ -83,8 +84,8 @@ def actor(user):
 
 
 # 录入识别按页的进度（用户 2026-09-30：「录入工作台按页分进度，不要按份」）：引擎一页一页按顺序读，开始读第 N 页时
-# 前 N−1 页已读完。只作展示，存在缓存里；读完（已存 / 不是发票）就是全部页数。
-PAGES_KEY = "cowork:ocr-pages:"
+# 前 N−1 页已读完。只作展示，存在共用的识别进度里（`pearnly_core.execution.reading`）；读完（已存 / 不是发票）就是全部页数。
+KIND = "cowork.invoice"  # 共用识别队列的类别
 
 
 def wait_key(name) -> str:
@@ -99,22 +100,17 @@ def _touch_waits(name):
     waits.touch(wait_key(name))
 
 
-def pages_reached(name, page, user=None):
-    """``user``：推给谁（默认当前用户；任务派发的进度回调里当前用户是访客，由调用方给出提交人）。"""
+def pages_reached(name, page, user=None, checking=None):
+    """``user``：推给谁（默认当前用户；任务派发的进度回调里当前用户是访客，由调用方给出提交人）。``checking``：各页都读完后
+    逐页重读 ``(重读完几页, 共几页)``。有新进展就推给提交人（原生实时推送，`pearnly_core.execution.reading`）：等候页收到直接更新，
+    轮询只作兜底、可以放慢（2026-10-01 生产压测：每人同时等 6 份、每份每 5 秒读一次状态，上百人同时用时网页进程被这些读状态占满）。"""
     if not page:
         return
     try:
-        key = PAGES_KEY + name
-        if page - 1 > int(frappe.cache.get_value(key) or 0):
-            frappe.cache.set_value(key, page - 1, expires_in_sec=6 * 3600)
-            # 读到新的一页就推给提交人（原生实时推送）：等候页收到直接更新按页进度，轮询只作兜底、可以放慢
-            # （2026-10-01 生产压测：每人同时等 6 份、每份每 5 秒读一次状态，上百人同时用时网页进程被这些读状态占满）。
-            frappe.publish_realtime("pearnly_ocr_work", {"kind": "cowork.invoice", "reference": name,
-                                                         "pages_done": page - 1},
-                                    user=user or frappe.session.user, after_commit=False)
+        if reading.note(KIND, name, page - 1, checking=checking, user=user):
             _touch_waits(name)
     except Exception:
-        pass  # 进度只作展示：缓存一时写不了 / 推送不了不影响识别
+        pass  # 进度只作展示：不影响识别
 
 
 def reading_started(name, user=None):
@@ -130,10 +126,15 @@ def reading_started(name, user=None):
 def pages_done(doc, state):
     if state in {"saved", "not_invoice"}:
         return int(doc.page_count or 0)
-    try:
-        return min(int(frappe.cache.get_value(PAGES_KEY + doc.name) or 0), int(doc.page_count or 0))
-    except Exception:
-        return 0
+    return min(reading.read(KIND, doc.name)["pages_done"], int(doc.page_count or 0))
+
+
+def rechecking(doc, state):
+    """各页都读完后又在逐页重读的：``{checked, to_check}``；没在重读的回空。"""
+    if state in {"saved", "not_invoice"}:
+        return {}
+    now = reading.read(KIND, doc.name)
+    return {"checked": min(now["checked"], now["to_check"]), "to_check": now["to_check"]} if now["to_check"] else {}
 
 
 def project(doc):
@@ -148,7 +149,7 @@ def project(doc):
             "reference_kind": doc.get("reference_kind") or "physical_page",
             "billing_kind": doc.get("billing_kind") or "pdf",
             "billing_units": int(doc.billing_units) if doc.get("billing_kind") else int(doc.page_count),
-            "state": state, "pages_done": pages_done(doc, state),
+            "state": state, "pages_done": pages_done(doc, state), **rechecking(doc, state),
             # 已开始识别（离开队列）：等候页「排队中 / 识别中」按这个分，推送丢了时轮询兜底
             "reading": state not in {"saved", "not_invoice"} and doc.phase in {"recognizing", "recognized"},
             "billing_state": doc.billing_state, "billing_code": doc.billing_code or "",

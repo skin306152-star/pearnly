@@ -8,8 +8,9 @@
   `{"done", "text", "is_error", "progress"}`。有结论（或 `final` 给了原因，必须交）就抢占这条记录（`wait_until` 清空、状态写成
   done / error，只交一次），推执行记录（带 `settled`，对话页马上补拉、接上推送），再把结果交回引擎。
 - 什么时候交：等的那件事结束时产品调 `finished(键)`（排一个短任务）；用户在挂着时又发消息，先按 `user_message` 交回再发
-  （引擎停在等工具结果时不收用户消息）；到上限（`WAIT_MINUTES`）按 `deadline` 交回；共用的每分钟巡检（`sweep`）把结束了却
-  没交回的（结束提醒漏了、进程重启）补交。点停止、这一轮结束：作废（`cancel`），之后结束了也不再交。
+  （引擎停在等工具结果时不收用户消息）；共用的每分钟巡检（`sweep`）把结束了却没交回的（结束提醒漏了、进程重启）补交。
+  等多久不设上限：巡检核对到那件事确实还在做就续等（`WAIT_MINUTES` 一次）；只有到点又核对不出它此刻怎样（核对函数出错）
+  才按 `deadline` 交回，不让会话一直挂着。点停止、这一轮结束：作废（`cancel`），之后结束了也不再交。
 - 进度：等的事有了新进度时产品调 `touch(键)`，按核对函数回的 `progress` 推一条 `pearnly.progress`（按调用编号）；对话页
   重开、补拉时由 `progress_events` 现算并进来。挂起之前工具当场等的那段，工具自己按同一形状调 `report(progress)`。只用真实数字。
 - 核对函数由声明工具的产品给（点路径），共用层不认识产品的等待内容。
@@ -24,7 +25,9 @@ from pearnly_core.transaction import snapshot
 from pearnly_core.assistant import contracts
 
 TOOL_RUN = "Pearnly Assistant Tool Run"
-# 挂着的上限：按识别实际最长耗时定（一份 12 页约 3–4 分钟，排队高峰再加几分钟），到了就把「还在做」交回、结束这一轮
+# 核对不出那件事此刻怎样时最多再等多久（不是等识别的上限：核对得出还在做就一直续，见文件头）。原来到 15 分钟一律交回「还在做」，
+# 70 页要读 22 分钟，用户得自己再问一次（12-20）。续等有头：识别队列每份都会落定（`execution.work`：过期时限 + PAID_GRACE），
+# 引擎那边等工具结果没有时限、会话留到我们删，等着不花钱；用户随时发消息、点停止都能结束等待。
 WAIT_MINUTES = 15
 KEYS_MAX = 20
 # 当场等时报的最近一条进度留多久（对话页重开、补拉时并进来，`report`）：比当场等的上限长、比挂着的上限短
@@ -232,14 +235,31 @@ def cancel(conversation: str) -> int:
     return len(changed)
 
 
+def _renew(name: str) -> bool:
+    """到点了：那件事核对得出还在做就续等一次，返回续了没有（核对不出的不续，由 `sweep` 交回）。"""
+    row = _row(name)
+    if row is None:
+        return True  # 这期间已交回 / 作废
+    with _as_owner(row.user):
+        found = _check(row, None)
+    snapshot.fresh("waits._renew")
+    if not found or found.get("done"):
+        return False
+    frappe.db.sql(f"UPDATE `tab{TOOL_RUN}` SET wait_until=%s WHERE name=%s AND status='running' AND wait_until IS NOT NULL",
+                  (_now() + timedelta(minutes=WAIT_MINUTES), name))
+    frappe.db.commit()
+    return True
+
+
 def sweep() -> None:
-    """每分钟（共用识别巡检同一个时刻）：到上限的交回「还在做」；没到的核对一次，结束了却没交回的补交。"""
+    """每分钟（共用识别巡检同一个时刻）：逐条核对一次，结束了却没交回的补交；到点还在做的续等，核对不出的交回。"""
     snapshot.fresh("waits.sweep")
     now = _now()
     for name in _parked("", ()):
         try:
             until = frappe.db.get_value(TOOL_RUN, name, "wait_until")
-            _settle(name, final=DEADLINE if until and until <= now else None)
+            if not _settle(name) and until and until <= now and not _renew(name):
+                _settle(name, final=DEADLINE)
         except Exception:
             frappe.db.rollback()
             frappe.log_error(title="Assistant wait sweep failed")

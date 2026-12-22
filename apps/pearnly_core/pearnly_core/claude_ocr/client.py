@@ -167,7 +167,8 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
     返回 claude_ocr.engine.run 的结果加 ``where``；read 为 None 表示读不出。超过一次调用页数的文件按段读完再合并
     （``segments``，每段一次调用、一个检查点）；不超过的与原来一次调用完全相同。
     在识别工作单里时每段按内容存断点：同一份重跑直接用上次读到的，不重复付费（与谷歌路线的检查点同一张表）。
-    ``on_pages(已读完几页, 共几页)``：分段读时每段读完报一次真实进度（``segments.read_all``）。"""
+    ``on_pages(已读完几页, 共几页, checking=(已重读几页, 共几页))``：分段读时每段读完、逐页重读时报一次真实进度
+    （``segments.read_all``；``checking`` 只在重读时带）。"""
     import hashlib
 
     total = page_prep.total(files) if files else 0

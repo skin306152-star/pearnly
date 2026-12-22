@@ -147,6 +147,7 @@ Checking page by page,Checking page by page
 Checking push choices,Checking push choices
 Checking the proxy entry task,Checking the proxy entry task
 Checking your account,Checking your account
+Checking {0}/{1} pages,Checking {0}/{1} pages
 Checkpoint Key,Checkpoint Key
 Checkpoints,Checkpoints
 Choose a plan,Choose a plan
@@ -1845,6 +1846,7 @@ shell.bootCard.title,Tenant boot data
 shell.notBuilt,Page unavailable
 shell.notBuilt.body,Return to the home page to continue.
 shell.notBuilt.title,Page unavailable
+shell.wait.checking,Checking {0}/{1} pages
 shell.wait.elapsed,{0} seconds so far
 shell.wait.pages,Recognized {0}/{1} pages · {2}%
 state is invalid or has expired,state is invalid or has expired

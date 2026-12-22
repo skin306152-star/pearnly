@@ -147,6 +147,7 @@ Checking page by page,1 ページずつ確認中
 Checking push choices,送信前の選択項目を確認しています
 Checking the proxy entry task,代行入力タスクを確認しています
 Checking your account,アカウント情報を確認しています
+Checking {0}/{1} pages,確認中 {0}/{1} ページ
 Checkpoint Key,チェックポイントキー
 Checkpoints,チェックポイント
 Choose a plan,プランを選ぶ
@@ -1847,6 +1848,7 @@ shell.bootCard.title,このサイトの起動データ
 shell.notBuilt,このページは利用できません
 shell.notBuilt.body,ホームに戻って操作を続けてください。
 shell.notBuilt.title,このページは利用できません
+shell.wait.checking,確認中 {0}/{1} ページ
 shell.wait.elapsed,経過 {0} 秒
 shell.wait.pages,{0}/{1} ページ読み取り済み · {2}%
 state is invalid or has expired,state が無効か期限切れです

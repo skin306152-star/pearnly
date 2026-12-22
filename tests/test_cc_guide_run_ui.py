@@ -236,6 +236,9 @@ const reviewWait = { ...readingView(70), stage: "review", uploads: { wait: false
 assert.notEqual(waitSignal(readingView(70)), waitSignal(reviewWait));
 assert.notEqual(waitSignal(rowsOf("entered", "queued") as any), waitSignal(rowsOf("entered", "entered") as any));
 assert.equal(waitSignal(null), "");
+const rechecking = (checked: number) => readingView(70, { uploads: { wait: true, files: [{ batch: "OCR-1", state: "reading", pages_done: 70,
+  page_count: 70, checked, to_check: 19 }] } });
+assert.notEqual(waitSignal(rechecking(3)), waitSignal(rechecking(4)));
 // 识别推送：只认这张卡在等的那份；读完了、别的批次的不取
 assert.equal(wakesOn(readingView(63), { kind: "cowork.invoice", reference: "OCR-1", pages_done: 64 }), true);
 assert.equal(wakesOn(readingView(63), { kind: "cowork.invoice", reference: "OCR-9", status: "succeeded" }), false);
@@ -598,6 +601,11 @@ const line = (uploads: any) => renderToStaticMarkup(createElement(GuideUploadsLi
 assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 12, page_count: 70 }] }), words.readingPages(12, 70));
 assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 0, page_count: 70 }] }), words.readingTotal(70));
 assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading" }] }), words.reading);
+// 各页都读完、在逐页重读（12-20 线上：最后约 9 分钟停在 63/70）：写重读到第几页；还有别的份没读完的照旧写读到第几页
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 70, page_count: 70, checked: 3, to_check: 19 }] }),
+             words.checkingPages(3, 19));
+assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 70, page_count: 70, checked: 3, to_check: 19 },
+  { batch: "B2", state: "reading", pages_done: 2, page_count: 10 }] }), `${words.readingPages(72, 80)} 0/2`);
 assert.equal(line({ wait: true, files: [{ batch: "B1", state: "reading", pages_done: 5, page_count: 10 }, { batch: "B2", state: "done", documents: 3 }] }),
              `${words.readingPages(5, 10)} 1/2`);
 assert.equal(line({ wait: false, files: [{ batch: "B1", state: "done", documents: 4 }] }), words.read(4));

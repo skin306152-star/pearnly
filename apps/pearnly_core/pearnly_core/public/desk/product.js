@@ -511,7 +511,8 @@ frappe.provide("frappe.pearnly");
 	// 用户 2026-09-30：识别时「白屏加动画」，不再用整屏灰遮罩。盖住这一页的内容区，顶栏与侧栏照常；页头按钮
 	// 等候期间停用（识别结果回来前不让提交 / 保存），结束后按原样恢复。文字只写真实的数（份数、已用秒数），不估算。
 	// Cowork 录入、ERP 采购 / 销售共用。`elapsed: true` 时下面多一行「已用 N 秒」。
-	// `pages: async () => ({done, total})`：每 1.5 秒问一次服务端读了几页，多一行「已识别 N/总 页 · 百分比」
+	// `pages: async () => ({done, total, checked, to_check})`：每 1.5 秒问一次服务端读了几页，多一行「已识别 N/总 页 · 百分比」；
+	// 各页都读完、在逐页重读时换成重读到第几页（`to_check`）
 	// （用户 2026-09-30「按页分进度，不要按份」）；问不到或还没开始读就不显示这一行。
 	// `image`：刚选的图片在本机的地址（`URL.createObjectURL`），文字下面直接摆原图，不等上传和识别；浏览器显示不了
 	// （如桌面浏览器的 HEIC）就不摆。地址由调用方收回。
@@ -540,7 +541,11 @@ frappe.provide("frappe.pearnly");
 			try {
 				const now = await pages();
 				const done = Number(now?.done) || 0, total = Number(now?.total) || 0;
-				if (total) {
+				const to_check = Number(now?.to_check) || 0;
+				if (to_check && done >= total) {
+					read = __("shell.wait.checking", [Math.min(Number(now.checked) || 0, to_check), to_check]);
+					paint();
+				} else if (total) {
 					read = __("shell.wait.pages", [Math.min(done, total), total, Math.round(Math.min(done, total) * 100 / total)]);
 					paint();
 				}

@@ -1006,10 +1006,17 @@ ISSUED_HERE = "This document was issued by this company, not a purchase document
 
 
 def _read_chat(doc):
+    from pearnly_core.execution import reading
+
     files = [{"file": _file_name(doc), "kind": "bill"}]
+
+    def progress(done, total, checking=None):
+        # 读到第几页：引导卡、代录上传卡片现读（`express.operator.uploads`），并推给交的人
+        reading.note(CC_OCR_KIND, doc.name, done, total, checking=checking, user=doc.sent_by)
+
     try:
         return _recogniser(doc.direction).recognise(files, billing_reference=CC_OCR_KIND + ":" + doc.name,
-                                                    company=doc.company, prefill=False)
+                                                    company=doc.company, prefill=False, progress=progress)
     except frappe.ValidationError as exc:
         if not (doc.get("direction_guessed") and doc.direction == "purchase" and str(exc) == _(ISSUED_HERE)
                 and guard.has(DIRECTION_CAPABILITY["sales"])):
@@ -1020,8 +1027,9 @@ def _read_chat(doc):
     # 方向改定先提交（④ #12）：记结果撞冲突整笔重来时不能把它一起回滚掉（重跑从检查点取回结果、不再读这一遍）
     frappe.db.commit()
     doc.direction = "sales"
+    reading.clear(CC_OCR_KIND, doc.name)  # 从头再读一遍：采购那遍的页数不算
     return _recogniser("sales").recognise(files, billing_reference=CC_OCR_KIND + ":" + doc.name, company=doc.company,
-                                          prefill=False)
+                                          prefill=False, progress=progress)
 
 
 def chat_failed(arguments, code):

@@ -3,7 +3,8 @@
 // - 推送（主）：服务端转发线程接引擎的事件流，经站点实时通道推过来（realtime.ts），产生即到。
 // - 补拉（兜底）：按间隔拉「上次之后的新事件」。实时通道连着时只低频补拉（推送丢了、进程重启时补齐）；
 //   断开时退回高频轮询。引擎的「列出事件」偶尔单次要 30 多秒，所以不能靠它出回复（2026-10-10 实测）。
-// 页面在后台时停止补拉。
+// 页面在后台时停止补拉；还一次都没取到的照取：打开 / 刷新时页面恰好在后台（另开的标签页、窗口被挡住），不取就只有骨架
+// （12-20 线上：读完后刷新，25 秒里一次取事件的请求都没发，整段停在骨架）。取到过一次之后才按后台停。
 // 本站提醒（pearnly.notice）两路都会来，同样按编号去重；但它不在引擎的事件记录里，不能当补拉锚点。
 //
 // 回到前台、从后台缓存恢复（pageshow）、重新联网、实时通道断开后重连，这几个时刻马上补拉一次并顺带要一份服务端读回的
@@ -70,6 +71,8 @@ export class PollingSource {
   private queued: number | null = null;
   // 下一次补拉顺带要运行状态（某个时刻要求的，取到为止）
   private wantStatus = false;
+  // 取到过一次没有（见文件头：没取到过的，页面在后台也照取）
+  private everOpened = false;
   // 实时通道断过（或尾巴建起来时就不在线，见构造）：再连上算重连
   private realtimeLost = false;
   // 缺口（见文件头）：开着时推来的先压着；gapSeq 每开一次加一，补拉发出时记下，回来时没再开过新的缺口才收口
@@ -208,7 +211,7 @@ export class PollingSource {
 
   private async tick() {
     this.timer = null;
-    if (document.visibilityState === "hidden") return this.schedule(SLOW_MS);
+    if (document.visibilityState === "hidden" && this.everOpened) return this.schedule(SLOW_MS);
     const withStatus = this.wantStatus;
     this.wantStatus = false;
     const askedAt = Date.now();
@@ -222,6 +225,7 @@ export class PollingSource {
       this.onalive?.(); // 有回应就算连着，哪怕这页没有新事件
       if (this.readyState === PollingSource.CONNECTING) {
         this.readyState = PollingSource.OPEN;
+        this.everOpened = true;
         this.onopen?.();
       }
       // 服务端这次没读到引擎（partial）：这页只有本站提醒（不当锚点），不算补齐（见文件头）

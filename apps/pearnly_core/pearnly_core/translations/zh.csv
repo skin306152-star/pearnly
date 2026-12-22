@@ -147,6 +147,7 @@ Checking page by page,正在逐页核对
 Checking push choices,正在查看推送前要选的项
 Checking the proxy entry task,正在查看代录任务
 Checking your account,正在查看账号信息
+Checking {0}/{1} pages,核对中 {0}/{1} 页
 Checkpoint Key,检查点键
 Checkpoints,检查点
 Choose a plan,选择套餐
@@ -1847,6 +1848,7 @@ shell.bootCard.title,本站点启动数据
 shell.notBuilt,页面暂不可用
 shell.notBuilt.body,请返回首页继续操作。
 shell.notBuilt.title,页面暂不可用
+shell.wait.checking,核对中 {0}/{1} 页
 shell.wait.elapsed,已用 {0} 秒
 shell.wait.pages,已识别 {0}/{1} 页 · {2}%
 state is invalid or has expired,state 无效或已过期
