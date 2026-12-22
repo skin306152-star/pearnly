@@ -81,6 +81,30 @@ class Batch(unittest.TestCase):
                 self.assertEqual(together, alone)
                 self.assertEqual(config, before)
 
+    def test_tickets_whose_tax_id_has_several_records_keep_their_own_answers_in_a_batch(self):
+        """同税号几个对方档（12-22 按这一张单记）：一批一起判与逐张判一样；同一批、同一个税号、同一个票号的两张各用各选的，没答的照样问。"""
+        tax = "0105561000021"
+        for direction, side, reported in (("purchase", "seller", "reported_suppliers"), ("sales", "buyer", "reported_customers")):
+            config = {**masters(random.Random(3), 0),
+                      reported: [{"code": code, "name": f"Twin {code}", "tax_id": tax, "branch": "00000"} for code in ("T-1", "T-2")]}
+            face = {f"{side}_name": "Twin", f"{side}_tax": tax, f"{side}_branch": "00000", "document_type": "tax_invoice",
+                    "subtotal": "100", "vat": "7", "total_amount": "107", "date": "2026-06-09", "payment_status": "unpaid", "items": []}
+            tickets = [choices.ticket_fields({**face, "invoice_number": number}, name)
+                       for name, number in (("H-1", "IV-1"), ("H-2", "IV-1"), ("H-3", ""), ("H-4", ""))]
+            keys = [choices.party_document_subject(fields, direction) for fields in tickets]
+            self.assertEqual(len(set(keys)), 4)
+            remembered = {"party": {keys[0]: "T-1", keys[1]: "T-2", keys[2]: "T-2"}}
+            judge = lambda fields: choices.resolve(copy.deepcopy(fields), direction=direction, posting_kind="service",  # noqa: E731,B023
+                                                   config=dict(config), remembered=remembered, guided=True)  # noqa: B023
+            alone = [judge(fields) for fields in tickets]
+            with reuse.reading():
+                together = [judge(fields) for fields in tickets]
+            self.assertEqual(together, alone)
+            self.assertEqual([found["applied"].get("party") for found in together[:3]], ["T-1", "T-2", "T-2"])
+            self.assertFalse(together[3]["applied"].get("party"))
+            asked = [[item["record_subject"] for item in found["needed"] if item["kind"] == "party"] for found in together]
+            self.assertEqual(asked, [[], [], [], [keys[3]]])
+
     def test_nothing_outlives_the_batch_and_a_failure_is_not_remembered(self):
         calls = []
 
