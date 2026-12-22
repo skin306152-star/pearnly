@@ -116,13 +116,26 @@ _c = outbox._store()
 _full = _c.make_key(outbox._BOX + {params['line_user_id']!r})
 held = [outbox._entry(raw) or {{}} for raw in (_c.execute_command("LRANGE", _full, 0, -1) or ())]
 body = held[-1] if held else {{}}
+# 电脑版 LINE 不推送（用户 12-22）：回聊天随便发一句，那次的回复里就带着新卡，只出一次
+from unittest.mock import patch
+from pearnly_core import line
+replies = []
+def _record(token, messages):
+    replies.append([token, list(messages)])
+    return True, 200, ""
+with patch.object(line, "_post_reply", _record):
+    for _n in (1, 2):
+        line._dispatch({{"type": "message", "mode": "active", "replyToken": "tok-%d" % _n, "source": {{"type": "user", "userId": {params['line_user_id']!r}}},
+                        "message": {{"type": "text", "id": "m%d" % _n, "text": "ok"}}}})
+frappe.db.commit()
+left = outbox.count({params['line_user_id']!r})
 _c.execute_command("DEL", _full)
 store.clear_session({params['line_user_id']!r})  # 下一轮从新草稿开始
 frappe.db.commit()
 print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or {{}}).get("nonce"),
                   "delivery": (qa.get("answers") or {{}}).get("delivery_date_be"),
                   "mirrored_after": frappe.db.count("Pearnly Push Log", {{"trigger": "line_mirror", "business_key": {params['line_user_id']!r}}}),
-                  "held_after": len(held),
+                  "held_after": len(held), "next_action": replies, "held_left": left,
                   "card": json.dumps(body.get("messages") or [], ensure_ascii=False)}}, ensure_ascii=False))
 """)
     card = got["card"]
@@ -136,6 +149,9 @@ print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or 
          "ok": got["held_after"] == 1 and got["mirrored_after"] == params["mirrored_before"]},
         {"case": "the preview card is this draft's, with the corrected date and the new nonce", "saved": card[:300],
          "ok": '"flex"' in card and params["good"] in card and str(got["nonce"]) in card and BAD_DATE not in card},
+        {"case": "the next message in the chat brings that card on its reply token, once", "saved": [[r[0], json.dumps(r[1], ensure_ascii=False)[:120]] for r in got["next_action"]],
+         "ok": [r[0] for r in got["next_action"]] == ["tok-1", "tok-2"] and str(got["nonce"]) in json.dumps(got["next_action"][0][1])
+         and str(got["nonce"]) not in json.dumps(got["next_action"][1][1]) and got["held_left"] == 0},
         # 11-01 真机：编辑保存后的卡地址丢了 หมู่ / ซ. / ต. / อ. / จ. 前缀（与首张卡同一个拼法 `intake.draft.address_line`）
         {"case": "the preview card writes the address with its Thai prefixes", "saved": card[:300],
          "ok": "หมู่ 5" in card and "ซ.Lab 71" in card and "จ." in card},
