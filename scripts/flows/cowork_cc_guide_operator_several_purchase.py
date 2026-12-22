@@ -5,7 +5,7 @@
 开引导时交两张票：
 1. 题卡第一题是「供应商编号」：两个档都在、都没勾、没有推荐标；点第二个档，其余题照推荐或第一项点完；
 2. 复核卡两张、不挡写入；点确定，结果卡两张都交进代录。
-库里：引导运行 done；两张都交进代录任务各一次；人选的档逐张记在每张票自己的键上（``purchase|税号|doc:票号|名称``），
+库里：引导运行 done；两张都交进代录任务各一次；人选的档逐张记在每张票自己的键上（``purchase|税号|doc:这张票的记录名|名称``，12-22 起不按票号），
 没有记成这家供应商通用的账套记忆。实验栈没有电脑来领代录任务。不连 Express、不调模型。
 """
 from __future__ import annotations
@@ -121,7 +121,7 @@ memory = express_choices.remembered({params['connection']!r}, "flowt8").get("par
 own = {{}}
 for name in {names!r}:
     fields = primary_page_fields(json.loads(frappe.db.get_value("Cowork OCR History", name, "pages") or "[]"))
-    own[name] = choice_rules.party_document_subject(fields, "purchase")
+    own[name] = choice_rules.party_document_subject(choice_rules.ticket_fields(fields, name), "purchase")
 print(json.dumps({{"guide": guide, "handed": handed, "party_memory": memory, "own": own}}, default=str, ensure_ascii=False))
 """)
     memory, own = got.get("party_memory") or {}, got.get("own") or {}
