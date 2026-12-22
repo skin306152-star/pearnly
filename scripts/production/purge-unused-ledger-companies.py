@@ -181,10 +181,9 @@ def main(argv=None) -> int:
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--plan", default="")
     args = parser.parse_args(argv)
-    import frappe
+    import bench_site
 
-    frappe.init(site=args.site, sites_path=args.sites_path)
-    frappe.connect()
+    frappe = bench_site.start(args.site, args.sites_path)
     try:
         frappe.set_user("Administrator")
         purge, keep, owned_by = plan(frappe)

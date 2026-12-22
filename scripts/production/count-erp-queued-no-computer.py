@@ -61,10 +61,9 @@ def main(argv=None) -> int:
     parser.add_argument("--site", required=True)
     parser.add_argument("--sites-path", default="/home/frappe/frappe-bench/sites")
     args = parser.parse_args(argv)
-    import frappe
+    import bench_site
 
-    frappe.init(site=args.site, sites_path=args.sites_path)
-    frappe.connect()
+    frappe = bench_site.start(args.site, args.sites_path)
     try:
         frappe.set_user("Administrator")
         print(json.dumps({"site": args.site, **summarize(collect(frappe))}, ensure_ascii=False, default=str))

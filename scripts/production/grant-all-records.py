@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
 
 PRODUCTS = ("cowork", "erp")
@@ -107,11 +106,9 @@ def main(argv=None) -> int:
     parser.add_argument("--execute", action="store_true", help="真写；必须先得到用户同意")
     parser.add_argument("--plan", default="", help="用户看过的那份演练名单的指纹")
     args = parser.parse_args(argv)
-    import frappe
+    import bench_site
 
-    os.chdir(args.sites_path)  # 框架的日志目录按当前目录的 ../logs 找：不在 sites 里跑，一连库就报错
-    frappe.init(site=args.site, sites_path=args.sites_path)
-    frappe.connect()
+    frappe = bench_site.start(args.site, args.sites_path)
     try:
         frappe.set_user("Administrator")
         jobs, admins, target, own_only = _product(frappe)

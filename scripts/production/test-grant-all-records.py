@@ -56,16 +56,16 @@ class Site:
 class Grant(unittest.TestCase):
     def run_script(self, site, *argv, role_exists=True, product="erp"):
         db = types.SimpleNamespace(exists=lambda *a: role_exists, commit=site.commit, rollback=site.rollback)
-        frappe = types.SimpleNamespace(init=lambda **k: None, connect=lambda: None, destroy=lambda: None, set_user=lambda u: None,
+        frappe = types.SimpleNamespace(destroy=lambda: None, set_user=lambda u: None,
                                        clear_cache=lambda: None, conf={"pearnly_product": product}, db=db, get_all=site.get_all,
                                        get_doc=site.get_doc)
         facts = ({JOB, ALL}, (ADMIN, "System Manager"), ALL, lambda user: ALL not in site.users[user][1])
         out = io.StringIO()
         patched = {} if product != "erp" else {"_product": lambda _frappe: facts}
-        with mock.patch.dict(sys.modules, {"frappe": frappe}), mock.patch.dict(script["main"].__globals__, patched), \
-                contextlib.redirect_stdout(out), mock.patch.object(script["os"], "chdir") as entered:
+        started = types.SimpleNamespace(start=lambda site, sites_path: frappe)
+        with mock.patch.dict(sys.modules, {"bench_site": started}), mock.patch.dict(script["main"].__globals__, patched), \
+                contextlib.redirect_stdout(out):
             code = script["main"](["--site", "s", *argv])
-        entered.assert_called_once_with("/home/frappe/frappe-bench/sites")  # 从哪个目录起都能跑（框架按当前目录找日志）
         lines = [json.loads(line) for line in out.getvalue().splitlines() if line.startswith("{")]
         return code, {line["list"]: line for line in lines}, out.getvalue()
 
