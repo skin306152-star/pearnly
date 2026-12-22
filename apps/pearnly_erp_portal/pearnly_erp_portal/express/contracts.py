@@ -393,8 +393,10 @@ def unit_remarks(units: list, kind: str) -> list:
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
-             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="") -> dict:
+             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="", unnumbered=False) -> dict:
     """一张已提交的 ERP 单 → 交给网关的单据。``ticket``：还没提交的收单给收单记录名（只管这一张的答案按它记，:func:`pages`）。
+    ``unnumbered``：采购单没填供应商发票号（``number`` 是我方单号）：Express 的发票号栏留空，同 Cowork（:func:`pages`，用户 12-22）；
+    MR.ERP 的发票号是必填，照旧用我方单号（`mrerp.contracts`）。
 
     ``lines``：``[{name, code, unit, qty, amount（行金额，ERP 原样）, loccod, stock}]``。税前额 = 含税总额 − 税额，
     逐行金额摊成合计等于税前额（ERP 的行金额可能含税、可能没扣整单折扣），单价 = 行金额 / 数量。"""
@@ -422,6 +424,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
     return {"version": VERSION, "ref": ref, "direction": direction, "date": str(doc_date)[:10],
             "number": str(number or "").strip()[:40],
             **({"ticket": str(ticket)[:60]} if ticket else {}),
+            **({"unnumbered": True} if unnumbered else {}),
             "company": {"tax_id": tax13(company.get("tax_id")), "branch": branch5(company.get("branch"))},
             "party": {"code": str(party.get("code") or "").strip()[:20], "name": str(party.get("name") or "").strip()[:200],
                       "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch")),
@@ -563,11 +566,13 @@ def pages(doc: dict) -> list:
     行编码与仓库、货 / 服务）只管这一张，由写账规则照写（`express_rules.push.choices` / `common` 的按码直落）。"""
     party, own = doc["party"], doc["company"]
     them, us = ("seller", "buyer") if doc["direction"] == "purchase" else ("buyer", "seller")
+    own_number = doc["number"] or doc["ref"].split("@")[0][:40]
     fields = {
         "direction": doc["direction"],
         "date": doc["date"],
-        "invoice_number": doc["number"] or doc["ref"].split("@")[0][:40],
-        **({"ticket_key": doc["ticket"]} if doc.get("ticket") else {}),
+        # 没填发票号的采购单不拿我方单号冒充票面号（写进 Express 就是一个票上没有的号）；只管这一张的答案照旧按我方单号记
+        "invoice_number": "" if doc.get("unnumbered") else own_number,
+        **({"ticket_key": doc.get("ticket") or own_number} if doc.get("ticket") or doc.get("unnumbered") else {}),
         "document_type": "tax_invoice" if doc["has_vat"] else "receipt",
         # 币种照 ERP 单据写明（不让写账规则按品名 / 单号里的外币记号去猜）
         "currency": doc["currency"],

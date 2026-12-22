@@ -426,6 +426,20 @@ class PinnedCodes(unittest.TestCase):
         self.assertEqual(common.finalize_payload({"items": detail["items"]})["payload_version"], 1)
 
 
+class PurchaseWithoutANumber(Base):
+    def test_it_is_written_with_the_number_left_empty(self):
+        # 12-22 用户定，同 Cowork：收据没填供应商发票号，Express 的发票号栏留空；填了照写
+        key, = self.computer([book()])
+        self.masters(key)
+        slip = dict(has_vat=False, vat="0.00", total="300.00")
+        for more, written in (({"number": "PE-1", "unnumbered": True}, ""), ({"number": "IV-1"}, "IV-1")):
+            result = self.prepare(doc(**slip, **more))
+            self.assertNotIn("hold", result, result)
+            self.assertEqual(result["payload"]["ref_no"], written)
+        # 含税的（完整税票）没有号照旧停；页面上提交前就要求填
+        self.assertEqual(self.prepare(doc(number="PE-1", unnumbered=True))["hold"], "low_confidence:invoice_no_missing")
+
+
 class ErpSide(unittest.TestCase):
     def test_document_spreads_lines_to_base(self):
         body = E.document(ref="SD-00001", direction="sales", doc_date="2026-10-20", number="SD-00001",
@@ -439,6 +453,22 @@ class ErpSide(unittest.TestCase):
         fields = E.pages(E.checked(body))[0]["fields"]
         self.assertEqual((fields["seller_tax"], fields["payment_status"], fields["items"][0]["posting_kind"]),
                          (OWN, "paid", "stock"))
+
+    def test_a_purchase_without_a_supplier_number_leaves_the_express_number_empty(self):
+        # 12-22 用户定，同 Cowork：采购单没填供应商发票号，不拿我方单号冒充；含税的提交前就要求填（`purchasing.entry`）
+        def body(**more):
+            return E.document(ref="PUR-1@x", direction="purchase", doc_date="2026-10-20", number="PE-1", company={"tax_id": OWN, "branch": ""},
+                              party={"code": "S01", "name": "ผู้ขาย"}, paid=False, has_vat=False, total="120.00", vat="0",
+                              lines=[{"name": "A", "qty": 1, "amount": "120.00"}], **more)
+        fields = lambda found: E.pages(E.checked(found))[0]["fields"]  # noqa: E731
+        plain, blank, intake = fields(body()), fields(body(unnumbered=True)), fields(body(unnumbered=True, ticket="LI-9"))
+        self.assertEqual((plain["invoice_number"], "ticket_key" in plain), ("PE-1", False))
+        self.assertEqual((blank["invoice_number"], blank["ticket_key"]), ("", "PE-1"))
+        self.assertEqual((intake["invoice_number"], intake["ticket_key"]), ("", "LI-9"))
+        self.assertEqual(body(unnumbered=True)["number"], "PE-1")  # MR.ERP 的发票号必填，照旧用我方单号
+        # 答过的「选哪个档」还认得：键与留空以前一样
+        from pearnly_core.express_rules.push import choices as rules
+        self.assertEqual(rules.party_document_subject(plain, "purchase"), rules.party_document_subject(blank, "purchase"))
 
     def test_unit_numbers_become_line_remarks_express_can_hold(self):
         """汽车一台两条（标签照的三项连同标签放一条超过 50 字节）；手机电器按 S/N 装满一条再换；空的项不写；再长也折行不截断。"""
