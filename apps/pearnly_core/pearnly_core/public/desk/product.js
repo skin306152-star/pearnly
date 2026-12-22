@@ -40,7 +40,9 @@ frappe.provide("frappe.pearnly");
 		const native_format = float_control.format_for_input;
 		float_control.format_for_input = function (value) {
 			const text = native_format.call(this, value);
-			return (this.grid || this.layout?.grid) && ["Float", "Percent"].includes(this.df?.fieldtype) ? p.quantity_text(text) : text;
+			// 只管 ERP 与 Cowork（用户 12-22：DMS 不是同一类产品，不动）
+			return ["erp", "cowork"].includes(frappe.boot?.pearnly_product) && (this.grid || this.layout?.grid)
+				&& ["Float", "Percent"].includes(this.df?.fieldtype) ? p.quantity_text(text) : text;
 		};
 	}
 	p.tidy_number = (field) => {
