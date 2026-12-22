@@ -970,8 +970,9 @@ class Payload(Base):
                  for node in tree.body if isinstance(node, ast.FunctionDef)}
         for name in ("save_card", "open_for_edit", "submit_chat"):
             self.assertIn("build_payload", calls[name], name)
-        self.assertIn("_ticket_units", calls["build_payload"])
-        self.assertNotIn("build_payload", calls["submit"])
+        self.assertIn("_build_payload", calls["build_payload"])  # 部门在外层带上，取行仍只有里面这一处
+        self.assertIn("_ticket_units", calls["_build_payload"])
+        self.assertFalse({"build_payload", "_build_payload"} & calls["submit"])
 
     def test_fallback_names_are_stored_in_the_channel_language(self):
         seen = []

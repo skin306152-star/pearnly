@@ -110,7 +110,8 @@ def list_query(user=None):
 def list_departments(company=None, include_inactive=True, start=0, limit=50, search="",
                      sort_by="department_code", sort_order="asc") -> dict:
     """这家公司的部门，服务端分页与搜索（部门多的账套有两千多个，不一次取全）。回 ``{items, total, managed, used}``
-    （``used``：有启用的部门，单据页据此出不出「部门」一栏）。"""
+    （``used``：有启用的部门，单据页据此出不出「部门」一栏；
+    ``create_in``：接了账本的公司新建时要说的那句，与 :func:`create_department` 拒的同一句）。"""
     _guard().require("company.read")
     company = _companies().document_company(company)
     filters = [["company", "=", company]]
@@ -127,6 +128,7 @@ def list_departments(company=None, include_inactive=True, start=0, limit=50, sea
                           limit_page_length=max(int(limit or 50), 1))
     total = list_filters.count(DOCTYPE, filters, or_filters, ignore_permissions=True)  # 同上面的列表：范围由条件给
     return {"items": rows, "total": total, "managed": ledger_managed(company),
+            "create_in": ledger_first(company) if ledger_managed(company) else "",
             "used": bool(frappe.db.exists(DOCTYPE, {"company": company, "is_active": 1}))}
 
 
