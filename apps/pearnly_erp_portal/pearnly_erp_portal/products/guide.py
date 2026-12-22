@@ -237,7 +237,9 @@ def category_options(ctx, txt="", start=0, page_length=20, codes=None):
 def _category_page(filters, txt, start, page_length):
     size = max(1, min(int(page_length or 20), 50))
     if str(txt or "").strip():
-        filters = {**filters, "category_name": ["like", f"%{str(txt).strip()}%"]}
+        from pearnly_erp_portal.masters import search_rules
+
+        filters = {**filters, "category_name": ["like", search_rules.pattern(txt)]}
     rows = frappe.get_list(CATEGORY, filters=filters, fields=["name", "category_name", "is_active"],
                            order_by="category_name asc", limit_start=max(0, int(start or 0)), limit_page_length=size + 1)
     return {"options": [{"code": row["name"], "name": row["category_name"],

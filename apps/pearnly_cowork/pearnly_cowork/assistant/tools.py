@@ -22,7 +22,7 @@ from frappe import _
 
 from pearnly_core.assistant import direct_push, projects, waits
 from pearnly_cowork.access import own_company
-from pearnly_cowork.access import scope
+from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.connections import api as connections_api
 from pearnly_core.mrerp import needs as mrerp_needs
 from pearnly_cowork.connections import service as connections
@@ -650,12 +650,8 @@ def list_documents(tool_input) -> str:
     search = str(tool_input.get("search") or "").strip()
     failed_only = or_filters is not None
     if search:
-        # 按单号、双方名称或税号找（税号去掉分隔符比），不限最近几张；「失败」那组条件改在取回后筛
-        digits = "".join(ch for ch in search if ch.isdigit())
-        # 文件名也算（复审第 3 轮：「交给 CC」预填里单号、对方、金额、日期都没有的单写文件名）
-        or_filters = [[field, "like", f"%{search}%"] for field in ("invoice_no", "seller_name", "buyer_name", "filename")]
-        if len(digits) >= 5:
-            or_filters += [[field, "like", f"%{digits}%"] for field in ("seller_tax", "buyer_tax", "invoice_no")]
+        # 按记录号、单号、双方名称、文件名或税号找（字段在 `access.search_rules`），不限最近几张；「失败」那组条件改在取回后筛
+        or_filters = search_rules.document_filters(search)
     # 走 DocType 自己的权限查询条件（与录入列表同一判据），看不见的行取不到。
     query = {"filters": filters, "or_filters": or_filters,
              "fields": DOC_FIELDS + ["pages", "workspace", "last_push_record", *STOP_FIELDS],

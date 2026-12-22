@@ -220,6 +220,29 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.search.documents"
+title = "ERP 单据搜索框：采购 / 销售记录页真打字，收银小票、收款、按台记录与选台下拉、手机采购页、待处理、盘点引导选盘点单、CC 列出单据，按单号 / Express 单号 / 对方 / 税号（带不带横线）/ 摘要 / 记录号 / 末 8 位都搜得到；词序倒过来、% _ 当普通字、别家公司的搜不到"
+module = "scripts/flows/erp_search_documents.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/records.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/records.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/sales.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/serials.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py",
+]
+
+[[flow]]
 id = "erp.line.stocktake"
 title = "LINE 手机盘点：当场新建商品、选库位记数（盘点菜单做完整 S3 / S5）"
 module = "scripts/flows/erp_line_stocktake.py"

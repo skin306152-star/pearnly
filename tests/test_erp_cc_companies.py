@@ -1092,6 +1092,14 @@ class PendingTests(unittest.TestCase):
         document(SALES, "SAL-2", "CO-00002", E.HELD, E.WAREHOUSE_UNMAPPED, modified="2026-11-01 08:00:00")
         document(SALES, "SAL-3", "CO-00003", E.FAILED, "x")                             # 停用公司：不算
 
+    def test_an_item_is_found_by_the_counterparty_tax_id(self):
+        from pearnly_erp_portal.express import pending
+
+        item = {"invoice_no": "PO-1", "counterparty": "Thai Steel", "party_tax": "0105548064214"}
+        for text, found in (("0-1055-48064", True), ("48064", True), ("thai steel", True), ("9999964214", False), ("x48064", False)):
+            self.assertEqual(pending.matches(item, text), found, text)
+        self.assertEqual(pending.KINDS[PURCHASE].tax, "supplier_tax_id")
+
     def test_items_follow_the_cowork_shape_with_open_actions_to_the_document_page(self):
         found = cc_companies.pending()
         self.assertEqual(found["count"], 4)

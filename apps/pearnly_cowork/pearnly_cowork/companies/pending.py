@@ -120,6 +120,13 @@ def counterparty(row, tax_of_company="") -> str:
     return str(row.get("seller_name") or row.get("buyer_name") or "")
 
 
+def counterparty_tax(row, tax_of_company="") -> str:
+    """对方税号（数字）：哪一边同 :func:`counterparty`。"""
+    seller, buyer = identity.digits(row.get("seller_tax")), identity.digits(row.get("buyer_tax"))
+    mine = identity.digits(tax_of_company)
+    return buyer if mine and seller == mine else seller
+
+
 def amount(value) -> str:
     try:
         number = Decimal(str(value or "").replace(",", "").strip())
@@ -533,6 +540,7 @@ def _items(rows, by_set, by_tax, tax_ids) -> list:
         item = {"document": row.name, "company": company or None, "reason_code": code, "code": stable,
                 "reason_label": _reason_label(code, row.get("last_push_reason"), row),
                 "invoice_no": row.get("invoice_no") or "", "counterparty": counterparty(row, tax_ids.get(company, "")),
+                "party_tax": counterparty_tax(row, tax_ids.get(company, "")),
                 "amount": amount(row.get("total_amount")), "date": str(row.get("invoice_date") or ""),
                 "filename": row.get("filename") or "", "month": month_of(row),
                 "action": "choose" if code == "choice_needed" and row.get("push_connection") else "open"}
@@ -568,21 +576,30 @@ def _attribution():
 
 
 def matches(item, search) -> bool:
-    """页面搜索的口径（`frontend/assistant/src/components/pending.tsx` 的 matchesPending）：单号、对方、单据号、原因、金额、日期。"""
+    """页面搜索的口径（`frontend/assistant/src/components/pending.tsx` 的 matchesPending）：单号、对方、
+    对方税号（不论横线，至少 5 位）、单据号、原因、金额、日期。"""
     needle = str(search or "").strip().lower()
     if not needle:
+        return True
+    digits = identity.digits(needle) if not any(ch.isalpha() for ch in needle) else ""
+    if len(digits) >= 5 and digits in str(item.get("party_tax") or ""):
         return True
     parts = (item.get("invoice_no"), item.get("counterparty"), item.get("document"), item.get("reason_label"),
              item.get("amount"), item.get("date"))
     return needle in " ".join(str(part or "") for part in parts).lower()
 
 
+def _shown(items) -> list:
+    """给页面 / CC 的行：只供搜索比的对方税号不带出去（行的形状不变）。"""
+    return [{key: value for key, value in item.items() if key != "party_tax"} for item in items]
+
+
 def listed(company=None, search=None) -> list:
     """要人处理的单，全部（当前用户看得到的，新 → 旧）；给了 `company` 只看这家；`search` 按页面同一口径筛（:func:`matches`）。"""
     scope.require_read()
     by_set, by_tax, tax_ids = _attribution()
-    return [item for item in _items(_candidates(), by_set, by_tax, tax_ids)
-            if (not company or item["company"] == company) and matches(item, search)]
+    return _shown(item for item in _items(_candidates(), by_set, by_tax, tax_ids)
+                  if (not company or item["company"] == company) and matches(item, search))
 
 
 def pending(company=None, limit=None, search=None, start=None) -> dict:

@@ -12,7 +12,7 @@ from pearnly_core.desk import list_filters
 
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.collection import contracts
-from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.masters import access, company as companies, search_rules
 
 DOCTYPE = "ERP Collection"
 VIEW = "collection.view"
@@ -21,11 +21,20 @@ FIELDS = ("name", "doc_date", "creation", "collector", "source", "customer", "cu
           "confirmed_at", "written_at", "book_label", "job", "withdraw_requested")
 # 原生筛选里「等于 / 介于」以外的条件可用的字段（页面 collections.js 的 filter_fields）
 CONDITION_FIELDS = ("status", "source", "collector")
-SEARCH_FIELDS = ("name", "customer", "customer_name", "invoice_summary", "docnum")
+CUSTOMER = "ERP Customer"
+CUSTOMER_MAX = 50  # 按税号先查出的客户名单上限
 SORT_FIELDS = {"doc_date": "doc_date", "collector": "collector", "customer_name": "customer_name", "cash": "cash",
                "transfer": "transfer", "discount": "discount", "total": "total", "status": "status",
                "docnum": "docnum", "creation": "creation"}
 DEFAULT_ORDER = "doc_date desc, creation desc"
+
+
+def _by_customer_tax(company, digits) -> list:
+    """客户税号含这串数字的收款：收款单只记账本客户编码，先按这家的客户主档查出编码（有上限），再作 ``in``。"""
+    codes = frappe.get_all(CUSTOMER, filters=[[access.OWNER, "=", company], ["express_code", "is", "set"],
+                                              ["tax_id", "like", f"%{digits}%"]],
+                           pluck="express_code", order_by="express_code asc", limit_page_length=CUSTOMER_MAX)
+    return [["customer", "in", codes]] if codes else []
 
 
 def query(params=None):
@@ -42,7 +51,9 @@ def query(params=None):
         filters.append(["doc_date", "<=", str(frappe.utils.getdate(params["date_to"]))])
     filters.extend(list_filters.conditions(params.get("conditions"), {
         **{field: field for field in CONDITION_FIELDS}, "doc_date": "doc_date"}))
-    or_filters = listing.search_or(params.get("q"), SEARCH_FIELDS)
+    or_filters = search_rules.document_filters(DOCTYPE, params.get("q"))
+    if search_rules.tax_digits(params.get("q")):
+        or_filters += _by_customer_tax(companies.active_company(), search_rules.tax_digits(params.get("q")))
     # 「状态」里结果不明单列一档、失败不含它（`contracts.status_filters`，同状态词的判据）
     return contracts.status_filters(filters), or_filters
 

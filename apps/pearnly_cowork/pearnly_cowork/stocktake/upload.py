@@ -15,7 +15,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import frappe
 
-from pearnly_cowork.access import scope
+from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.stocktake import access, service, upload_sheet
 from pearnly_cowork.stocktake.contracts import MAX_BYTES, MAX_UNCOMPRESSED_BYTES
 from pearnly_cowork.stocktake.documents import persist
@@ -114,7 +114,7 @@ def create(title, request_id, content):
             "problems": problems}
 
 
-def records(start=0, limit=20, sort_by="created_at", sort_order="desc"):
+def records(start=0, limit=20, sort_by="created_at", sort_order="desc", search=None, statuses=None):
     workspace = scope.existing_workspace()  # 列表是读接口：不建归属（GET 不提交）
     access.require(workspace or None)
     if not workspace:
@@ -122,6 +122,13 @@ def records(start=0, limit=20, sort_by="created_at", sort_order="desc"):
     start, limit = service.page(start, limit)
     column = SORTS.get(sort_by, SORTS["created_at"])
     order = "ASC" if str(sort_order).lower() == "asc" else "DESC"
+    where, values = "t.workspace=%(workspace)s", {"workspace": workspace}
+    if statuses:
+        where += " AND t.status IN %(statuses)s"
+        values["statuses"] = tuple(statuses)
+    if str(search or "").strip():
+        where += " AND (" + " OR ".join(f"t.`{field}` LIKE %(like)s" for field in search_rules.STOCKTAKE_TASK) + ")"
+        values["like"] = search_rules.pattern(search)
     # 列名来自上面的固定映射，数值一律参数化。
     rows = frappe.db.sql(f"""SELECT t.name, t.title, t.status, t.created_at, t.created_by,
         COUNT(i.name) AS total, COUNT(NULLIF(i.actual_qty,'')) AS counted,
@@ -129,9 +136,9 @@ def records(start=0, limit=20, sort_by="created_at", sort_order="desc"):
             CAST(i.actual_qty AS DECIMAL(20,6)) <> CAST(i.book_qty AS DECIMAL(20,6)) THEN 1 ELSE 0 END),0) AS differences
         FROM `tabCowork Stocktake Task` t LEFT JOIN `tabCowork Stocktake Item` i
             ON i.task=t.name AND i.workspace=t.workspace
-        WHERE t.workspace=%s GROUP BY t.name ORDER BY {column} {order}, t.name DESC
-        LIMIT %s OFFSET %s""", (workspace, limit, start), as_dict=True)
-    total = frappe.db.count(TASK, {"workspace": workspace})
+        WHERE {where} GROUP BY t.name ORDER BY {column} {order}, t.name DESC
+        LIMIT %(limit)s OFFSET %(start)s""", {**values, "limit": limit, "start": start}, as_dict=True)
+    total = int(frappe.db.sql(f"SELECT COUNT(*) FROM `tabCowork Stocktake Task` t WHERE {where}", values)[0][0])
     return {"tasks": [{"id": row.name, "name": row.title, "status": row.status, "created_at": row.created_at,
                        "created_by": row.created_by, "total": int(row.total), "counted": int(row.counted),
                        "differences": int(row.differences)} for row in rows], "total": total}

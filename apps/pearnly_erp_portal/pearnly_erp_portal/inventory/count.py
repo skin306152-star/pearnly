@@ -604,13 +604,22 @@ SORT_FIELDS = {
 }
 
 
-def list_counts(*, status=None, limit=50, start=0, sort_by=None, sort_order=None) -> list[dict]:
+def _count_search(text):
+    """盘点单按打的字找（引导选盘点单）：记录号、标题、Express 单号，以及仓库（字段同全部仓库搜索框 `warehouses.matching`）。"""
+    found = search_rules.document_filters(COUNT, text)
+    if not found:
+        return None
+    places = warehouses.matching(warehouses.names_of() or [], text)
+    return found + ([["warehouse", "in", places]] if places else [])
+
+
+def list_counts(*, status=None, q=None, limit=50, start=0, sort_by=None, sort_order=None) -> list[dict]:
     guard.require("count.read")
     filters = dict(warehouses.scope_filter())
     if status:
         filters["status"] = status
     rows = frappe.get_list(
-        COUNT, filters=filters,
+        COUNT, filters=filters, or_filters=_count_search(q),
         fields=["name", "title", "status", "warehouse", "item_total", "counted_total",
                 "difference_total", "creation", "modified", "closed_at", "posted_at"],
         order_by=listing.order_by(sort_by, sort_order, SORT_FIELDS, "creation desc"),

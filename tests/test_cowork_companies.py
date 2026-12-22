@@ -2711,6 +2711,20 @@ class PendingContractTests(unittest.TestCase):
         fresh_request()
         self.assertEqual(sorted(pending.documents()), listed)
 
+    def test_a_pending_document_is_found_by_the_counterparty_tax_id(self):
+        # 12-22 S4：待处理按对方税号搜（不论横线，至少 5 位）；本方是卖方时对方是买方；税号只供比，不带给页面
+        reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69")])
+        make()
+        frappe.db.tables["Cowork OCR History"] = {row.name: row for row in (
+            history("h1", last_push_reason="push.failed", seller_tax="0-1055-48064-21-4"),)}
+        for text, found in (("0105548064214", ["h1"]), ("0-1055-48064", ["h1"]), ("48064", ["h1"]), ("9999964214", []), ("x48064", [])):
+            fresh_request()
+            rows = pending.pending(search=text)["items"]
+            self.assertEqual([row["document"] for row in rows], found, text)
+            self.assertFalse(any("party_tax" in row for row in rows))
+        self.assertEqual(pending.counterparty_tax({"seller_tax": "0105548064214", "buyer_tax": "0107561000013"}, "0105548064214"),
+                         "0107561000013")
+
     def test_task_overview_is_what_the_sidebar_reads(self):
         reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69")])
         abc = make()["id"]

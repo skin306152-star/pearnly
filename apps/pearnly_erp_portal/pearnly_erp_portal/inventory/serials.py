@@ -16,6 +16,8 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate
 
+from pearnly_erp_portal.masters import search_rules
+
 DOCTYPE = "ERP Serial No"
 MOVEMENT = "ERP Serial Movement"
 PRODUCT = "ERP Product"
@@ -457,7 +459,7 @@ def api_lookup(code=None, product=None, warehouse=None, status=None, company=Non
 @frappe.whitelist()
 def search_units(doctype=None, txt="", searchfield=None, start=0, page_len=20, filters=None):
     """选台下拉（原生 Link 的 ``get_query``，服务端分页搜索）：``filters`` 可带 product / warehouse / status / out_ref。
-    只列本公司的台；搜主号、副号、颜色。"""
+    只列本公司的台；搜主号、副号、末 8 位、颜色（`search_rules.DOCUMENTS`）。"""
     _require_read()
     filters = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
     status = filters.get("status")
@@ -466,8 +468,7 @@ def search_units(doctype=None, txt="", searchfield=None, start=0, page_len=20, f
     for field in ("product", "warehouse", "out_ref"):
         if filters.get(field):
             conditions[field] = filters[field]
-    text = clean(txt, MAX_NO)
-    or_filters = [[field, "like", f"%{text}%"] for field in ("serial_no", "secondary_no", "color")] if text else None
+    or_filters = search_rules.document_filters(DOCTYPE, clean(txt, MAX_NO))
     rows = frappe.get_all(DOCTYPE, filters=conditions, or_filters=or_filters,
                           fields=["name", "serial_no", "secondary_no", "color"], order_by="serial_no asc",
                           limit_start=int(start or 0), limit_page_length=min(int(page_len or 20), 50))
@@ -483,9 +484,7 @@ def _list_filters(product=None, status=None, warehouse=None, q=None, company=Non
         filters["status"] = status
     if warehouse:
         filters["warehouse"] = warehouse
-    text = clean(q, MAX_NO)
-    or_filters = [[field, "like", f"%{text}%"] for field in ("serial_no", "secondary_no", "color")] if text else None
-    return filters, or_filters
+    return filters, search_rules.document_filters(DOCTYPE, clean(q, MAX_NO))
 
 
 @frappe.whitelist()

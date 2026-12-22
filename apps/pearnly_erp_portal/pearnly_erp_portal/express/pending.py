@@ -37,6 +37,7 @@ class Kind(NamedTuple):
     capability: str  # 读权限（同 `express.api.CAPABILITIES` 的查看权）
     route: str  # 单据页（出入库按方向另取，`STOCK_ROUTES`）
     party: str  # 对方名称字段（没有对方的单据为空）
+    tax: str  # 对方税号字段（销售单自己没存，取客户主档上的）
     number: str  # 单号字段
     date: str  # 日期字段
     total: str  # 金额字段（没有金额的单据为空）
@@ -44,12 +45,12 @@ class Kind(NamedTuple):
     by_warehouse: bool  # 单据上没有公司栏，按仓库的公司
 
 
-KINDS = {PURCHASE: Kind("purchase.read", "pearnly-purchase", "supplier_name", "system_no", "doc_date", "grand_total",
+KINDS = {PURCHASE: Kind("purchase.read", "pearnly-purchase", "supplier_name", "supplier_tax_id", "system_no", "doc_date", "grand_total",
                         "submitted", False),
-         SALES: Kind("sales.read", "pearnly-sales", "buyer_name", "system_no", "doc_date", "grand_total", "submitted", False),
-         POS_DAY: Kind("cashier.read", "pearnly-pos-receipts", "", "name", "day", "grand_total", "submitted", False),
-         STOCK: Kind("stock.read", "", "", "doc_no", "posting_date", "", "submitted", True),
-         COUNT: Kind("count.read", "pearnly-stock-count", "", "title", "posted_at", "", "Posted", True)}
+         SALES: Kind("sales.read", "pearnly-sales", "buyer_name", "customer.tax_id", "system_no", "doc_date", "grand_total", "submitted", False),
+         POS_DAY: Kind("cashier.read", "pearnly-pos-receipts", "", "", "name", "day", "grand_total", "submitted", False),
+         STOCK: Kind("stock.read", "", "", "", "doc_no", "posting_date", "", "submitted", True),
+         COUNT: Kind("count.read", "pearnly-stock-count", "", "", "title", "posted_at", "", "Posted", True)}
 STOCK_ROUTES = {"in": "pearnly-stock-in", "out": "pearnly-stock-out", "transfer": "pearnly-stock-transfer",
                 "adjust": "pearnly-stock-adjust"}  # 物料调整（岳父 11-06）
 # 写账前置判定的单号前缀（`express.precheck`）：采购、销售同代录；收银日汇总 / 退货单、出入库单、盘点另起
@@ -204,9 +205,14 @@ def counts(items) -> dict:
 
 
 def matches(item, search) -> bool:
-    """页面搜索的口径（同 Cowork `pending.matches`）：单号、对方、单据号、原因、金额、日期。"""
+    """页面搜索的口径（同 Cowork `pending.matches`）：单号、对方、对方税号（不论横线）、单据号、原因、金额、日期。"""
     needle = str(search or "").strip().lower()
     if not needle:
+        return True
+    from pearnly_erp_portal.masters import search_rules
+
+    digits = search_rules.tax_digits(needle)
+    if digits and digits in str(item.get("party_tax") or ""):
         return True
     parts = (item.get("invoice_no"), item.get("counterparty"), item.get("document"), item.get("reason_label"),
              item.get("amount"), item.get("date"))
@@ -237,6 +243,7 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
     fields = ["name", "status", kind.date, kind.number, "ledger_state", "ledger_reason", "ledger_book", "ledger_book_from",
               "modified"]
     fields += [field for field in (kind.party, kind.total) if field]
+    fields += [f"{kind.tax} as party_tax"] if kind.tax else []
     fields += ["warehouse"] if kind.by_warehouse else ["company"]
     fields += ["direction"] if doctype == STOCK else []
     owners = {}
@@ -275,7 +282,7 @@ def _ledger_rows(doctype, *, companies=None, names=None, attention=True, user=No
                 frappe.db.get_value("ERP Warehouse", row.warehouse, "company") if row.warehouse else None
         out.append({"doctype": doctype, "name": row.name, "company": company or "", "status": row.status,
                     "ready": row.status == kind.ready, "date": str(row.get(kind.date) or "")[:10],
-                    "number": row.get(kind.number) or row.name, "party": (row.get(kind.party) or "") if kind.party else "",
+                    "number": row.get(kind.number) or row.name, "party": (row.get(kind.party) or "") if kind.party else "", "party_tax": row.get("party_tax") or "",
                     "total": row.get(kind.total) if kind.total else None, "direction": row.get("direction") or "",
                     "ledger_state": row.ledger_state or "", "ledger_reason": row.ledger_reason or "",
                     # 单上记着本对话账套（建单时，`push.queue`）：「没有账套」说的是那本没连接，不是日期不在期间里
@@ -313,7 +320,7 @@ def _item(row, no_book=None) -> dict:
             # 「没有账套」说出日期与已连接各本的期间（用户 11-14；每家公司只查一次，`target.no_book_texts`）
             "reason_label": _no_book_label(row, no_book) if row["ledger_reason"] == contracts.NO_BOOK
             else reason_label(row["ledger_state"], row["ledger_reason"]),
-            "invoice_no": row["number"], "counterparty": row["party"], "amount": _amount(row["total"]),
+            "invoice_no": row["number"], "counterparty": row["party"], "party_tax": row.get("party_tax") or "", "amount": _amount(row["total"]),
             "date": row["date"], "filename": "", "month": row["date"][:7], "action": "open", "url": _url(row)}
     if item["reason_code"] == "choice_needed":
         # 要人选的单（含对话里停在未选账套的）：带写账前置判定的单号（`express.precheck`），对话尾部的确认卡片、待处理引导交给单据
@@ -365,12 +372,17 @@ def _items(companies, user=None) -> list:
     return [_item(row, no_book) for row in rows]
 
 
+def _shown(items) -> list:
+    """给页面 / CC 的行：只供搜索比的对方税号不带出去（行的形状不变）。"""
+    return [{key: value for key, value in item.items() if key != "party_tax"} for item in items]
+
+
 def listed(companies=None, search=None) -> list:
     """要人处理的单，全部（当前用户看得到的，新 → 旧）；``companies`` 给了只看这几家（不在本人可见公司里的不算）。"""
     mine = visible()
     if companies is not None:
         mine = [name for name in mine if name in companies]
-    return [item for item in _items(mine) if matches(item, search)]
+    return _shown(item for item in _items(mine) if matches(item, search))
 
 
 def pending(company=None, limit=None, search=None, start=None) -> dict:

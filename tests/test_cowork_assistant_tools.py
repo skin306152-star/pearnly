@@ -187,6 +187,7 @@ def _install():
                        ("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py"),
                        ("pearnly_core.tax_documents.printed_parties", CORE / "tax_documents/printed_parties.py"),
                        ("pearnly_cowork.contracts.document_policy", COWORK / "contracts/document_policy.py"),
+                       ("pearnly_cowork.access.search_rules", COWORK / "access/search_rules.py"),
                        ("pearnly_cowork.tax.periods", COWORK / "tax/periods.py"),
                        ("pearnly_cowork.tax.thai_words", COWORK / "tax/thai_words.py"),
                        ("pearnly_cowork.tax.wht", COWORK / "tax/wht.py")):
@@ -330,6 +331,8 @@ class BehaviourTests(unittest.TestCase):
         self.assertIn(["seller_name", "like", "%0107-5650-00620%"], call["or_filters"])
         self.assertIn(["filename", "like", "%0107-5650-00620%"], call["or_filters"])  # 预填只有文件名的单（复审第 3 轮）
         self.assertIn("seller_tax", call["fields"])
+        tools.list_documents({"search": "scan_01 50%"})  # 记录号也认；% _ 按字面，几个词按顺序都要有（S4 12-22）
+        self.assertIn(["name", "like", "%scan\\_01%50\\%%"], frappe.calls[-1]["or_filters"])
         tools.list_documents({"search": "Advice", "push_state": "failed"})
         self.assertEqual(frappe.calls[-1]["limit_page_length"], tools.LIST_SCAN_PAGE)  # 失败条件改在取回后筛
 
