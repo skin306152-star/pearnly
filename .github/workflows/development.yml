@@ -183,6 +183,8 @@ jobs:
         run: python3 tests/test_express_line_basis.py
       - name: ERP master records synced from Express keep their identity fields
         run: python3 tests/test_erp_express_locks.py
+      - name: ERP departments are read back from the books by code, cannot be built here for a company on books, stay inside their company, and CC lists the same rows
+        run: python3 tests/test_erp_departments.py
       - name: ERP product internal code (typed for local products, the Express code for synced ones; scans, stocktake and the product template read it)
         run: python3 tests/test_erp_internal_code.py
       - name: ERP product category master and attribute / colour (dialog order, import and stock sheet columns, four language words)

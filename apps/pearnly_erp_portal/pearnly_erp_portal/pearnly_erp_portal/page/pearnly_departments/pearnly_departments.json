@@ -1,0 +1,13 @@
+{
+ "doctype": "Page",
+ "name": "pearnly-departments",
+ "page_name": "pearnly-departments",
+ "title": "nav.departments",
+ "module": "Pearnly ERP Portal",
+ "standard": "Yes",
+ "roles": [
+  {
+   "role": "Desk User"
+  }
+ ]
+}

@@ -1345,6 +1345,20 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.departments.rules"
+title = "ERP 部门主档：自建公司新建 / 查重 / 搜索，接账本的公司从账本读回、只读、服务端拒新建（12-22）"
+module = "scripts/flows/erp_department_rules.py"
+start = "/desk/pearnly-departments"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/departments.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/departments.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_departments/pearnly_departments.js",
+]
+
+[[flow]]
 id = "erp.warehouses.rules"
 title = "ERP 仓库：有货不能停用、空仓停用启用、仓位清单只管盘点记实际仓位、入库只按仓（多仓 P0；11-19 取消仓位）"
 module = "scripts/flows/erp_warehouse_rules.py"

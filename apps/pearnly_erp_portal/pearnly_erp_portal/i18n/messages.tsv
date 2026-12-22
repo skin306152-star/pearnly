@@ -2503,3 +2503,11 @@ No amount received, no slip	未收款项，无凭证	ไม่มียอดร
 Download Time	下载时间	เวลาดาวน์โหลด	ダウンロード日時
 Date Type	日期类型	ประเภทวันที่	日付の種類	erp.collection.dateBasis
 The slip of {0} could not be read. Please try again shortly.	{0} 的凭证读取失败，请稍后重试。	อ่านหลักฐานของ {0} ไม่สำเร็จ กรุณาลองใหม่ภายหลัง	{0} の証憑を読み取れませんでした。しばらくしてからもう一度お試しください。
+Departments	部门	แผนก	部門	nav.departments
+New department	新建部门	เพิ่มแผนก	部門を追加	company.newDepartment
+Department code	部门编号	รหัสแผนก	部門コード	company.col.departmentCode
+Department name	部门名称	ชื่อแผนก	部門名	company.col.department
+Name (English)	名称（英文）	ชื่อ (อังกฤษ)	名称（英語）	company.col.departmentNameAlt
+This department code already exists	部门编号已存在	รหัสแผนกนี้มีอยู่แล้ว	この部門コードは既に存在します
+Create the department in Express, then use Sync Express on the company page	请在 Express 中建部门，再在公司页点「同步 Express」	สร้างแผนกใน Express แล้วกด「ซิงค์ Express」ที่หน้าบริษัท	Express で部門を作成し、会社ページで「Express と同期」を押してください
+Listed departments	列出了部门	แสดงรายการแผนก	部門一覧を表示

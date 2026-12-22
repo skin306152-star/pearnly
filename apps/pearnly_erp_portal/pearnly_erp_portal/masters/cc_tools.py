@@ -268,6 +268,22 @@ def parties(tool_input) -> str:
         for row in rows[:LIST_MAX]]})
 
 
+def departments(tool_input) -> str:
+    """部门主档：网页「部门」页同一个查询（权限与公司归属由它判；工具执行期间当前公司 = 本对话公司，`acting_filed`）。
+    只读；新建、修改、停用在部门页（接了账本的公司在账本里维护）。"""
+    from pearnly_erp_portal.masters import departments as service_departments
+
+    try:
+        start = max(0, int(tool_input.get("start") or 0))
+    except (TypeError, ValueError):
+        start = 0
+    found = service_departments.list_departments(None, True, start, LIST_MAX, str(tool_input.get("search") or "").strip())
+    return _json({"total": found["total"], "kept_in_ledger": found["managed"], "departments": [
+        {"id": row["name"], "code": row["department_code"], "name": row["department_name"],
+         "name_english": row.get("name_alt") or "", "short_name": row.get("short_name") or "",
+         "active": bool(int(row.get("is_active") or 0))} for row in found["items"]]})
+
+
 COMPANY_PROP = {"type": "string", "description": "Company id from erp_companies; leave out for the company this "
                                                  "conversation is filed under."}
 
@@ -339,4 +355,12 @@ TOOLS = [
                                                        "search": {"type": "string"}, "start": {"type": "integer"}},
                       "required": ["kind"]},
      "handler": "pearnly_erp_portal.masters.cc_tools.parties"},
+    {"name": "erp_departments", "label": "Listed departments",
+     "description": "List this company's departments, the same list as the department page: id, code, name, English "
+                    "name, short name and whether it is active, 20 per page from start, with the total; search matches "
+                    "the code or a name. kept_in_ledger true means the departments come from the company's Express or "
+                    "MR.ERP books and are maintained there. Read only: departments are added or changed on the "
+                    "department page.",
+     "input_schema": {"type": "object", "properties": {"search": {"type": "string"}, "start": {"type": "integer"}}},
+     "handler": "pearnly_erp_portal.masters.cc_tools.departments"},
 ]
