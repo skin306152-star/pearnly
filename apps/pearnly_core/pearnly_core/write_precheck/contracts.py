@@ -603,6 +603,21 @@ def preview(card: Mapping[str, Any], limit: int = 4) -> Dict[str, Any]:
     return {"rows": shown, "more": max(0, len(rows) - len(shown))}
 
 
+# 账套里的对方档打字找时认的键（编码、名称、税号、分店号）；科目、物料只认编码与名称
+PARTY_SEARCH_KEYS = ("code", "name", "tax_id", "branch")
+
+
+def search_hit(row: Mapping[str, Any], needle: str, party: bool = False) -> bool:
+    """大列表打字过滤（Cowork 引导卡 / LINE 与两产品网页弹窗同一份）：对方按 :data:`PARTY_SEARCH_KEYS`、几个词都要有（不论先后）；
+    科目、存货按编码或名称包含整串。``needle`` 已规整（去空白、不分大小写），空的都算对上。"""
+    if not needle:
+        return True
+    if not party:
+        return needle in str(row.get("code")).casefold() or needle in str(row.get("name") or "").casefold()
+    values = [str(row.get(key) or "").casefold() for key in PARTY_SEARCH_KEYS]
+    return all(any(word in value for value in values) for word in needle.split())
+
+
 def search_order(rows, needle: str) -> List[Dict[str, Any]]:
     """大列表打字查找的结果顺序（两产品同一份，12-19 真机：LINE 费用科目题打「5」，前 12 条是 11-05-xx 而不是 5 字头）：编码以打的字开头的
     在前，再是编码里包含的，最后是只有名称对上的；同一档内照原顺序。``needle`` 已规整（去空白、不分大小写）。"""
@@ -624,5 +639,5 @@ __all__ = ["REFS_SHOWN", "shown_label", "BOOK", "BOOK_SETTING", "CC", "CHECK", "
            "PURCHASE", "PrecheckError", "REMEMBERED", "RULE", "SALES", "SERVICE", "SMALL_LIST", "SOURCES", "STATES", "STOCK",
            "STOCK_ACCOUNT_PREFIX", "SUGGESTED", "TASK_DEFAULT", "UNKNOWN", "WAITING", "asked", "WAIT_FAILED", "WAIT_MISSING", "WAIT_NO_WRITER", "WAIT_OFFLINE",
            "WAIT_READING", "WAIT_REFUND", "WAIT_UNAVAILABLE", "WAIT_UPDATE", "SELF_HEALING_WAITS", "applies", "defaults", "entry_answer", "entry_number", "expand", "group_of",
-           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "search_order", "state_of",
+           "held_back", "item_key", "items_of", "merge", "needs_card", "normalize_item", "preview", "PARTY_SEARCH_KEYS", "search_hit", "search_order", "state_of",
            "waits_by_itself", "writable"]

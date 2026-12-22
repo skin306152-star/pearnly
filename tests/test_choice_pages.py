@@ -89,12 +89,24 @@ class ChoicePages(unittest.TestCase):
         self.assertEqual([row["code"] for row in self.pages.options(token, "P00130 · สินค้า ทดสอบ 0013")["options"]], ["P00130"])
         self.assertEqual(self.pages.options(token, "zzz"), {"options": [], "more": False})
         self.assertNotIn(NEW, [row["code"] for row in first["options"]])
-        self.assertEqual(self.pages.options(token, "", 50)["options"][0]["code"], "P00051")
+        self.assertEqual(self.pages.options(token, "", 20)["options"][0]["code"], "P00021")
 
     def test_the_code_typed_from_its_start_comes_first(self):
         listed = [{"code": "11-05-01", "name": "cash"}, {"code": "55-01", "name": "rent 5"}, *rows(30)]
         token = self.one(question(listed))["choice_token"]
         self.assertEqual(self.pages.options(token, "5")["options"][0]["code"], "55-01")
+
+    def test_what_counts_as_found_is_the_shared_rule_of_the_guide_card_and_line(self):
+        """12-22 同类只许一套规则：怎么算对上与引导卡「其他」、LINE 打字找同一个函数，一页条数也相同。"""
+        listed = [{"code": f"V{i:03d}", "name": f"บริษัท {i:03d}", "tax_id": f"01055{i:08d}", "branch": "00001"} for i in range(30)]
+        party = {"kind": "party", "subject": "s", "options": listed}
+        token = self.one(party)["choice_token"]
+        self.assertEqual([row["code"] for row in self.pages.options(token, "00001 0105500000012")["options"]], ["V012"])   # 对方：税号、几个词不论先后
+        goods = self.one(question(rows(30)), "doc-2")["choice_token"]
+        self.assertEqual(self.pages.options(goods, "00012 สินค้า")["options"], [])   # 物料、科目：编码或名称里包含整串
+        self.assertEqual(self.pages.PAGE, 20)
+        guide = (ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py").read_text(encoding="utf-8")
+        self.assertIn('return card.search_hit(row, needle, kind == "parties")', guide)
 
     def test_reopening_the_same_question_replaces_what_was_kept(self):
         token = self.one(question(rows(900)))["choice_token"]

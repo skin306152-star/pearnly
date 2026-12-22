@@ -20,7 +20,7 @@ import frappe
 from pearnly_core.express_rules.push.choices import EXPENSE, NEW
 from pearnly_core.write_precheck import contracts
 
-PAGE = 50              # 一页几条（输入更多字缩小范围，同原生链接框）
+PAGE = 20              # 一页几条（同引导卡「其他」、收款选客户、单据的对方 / 物料格）
 TTL = 30 * 60
 ACTIONS = (NEW, EXPENSE)  # 「新建」「记费用」不是主档里的一行：一直随题带着、排在结果末尾（12-16 各入口同一位置），不参与筛选
 
@@ -45,7 +45,7 @@ def paged(needed, scope, guard) -> list:
             out.append(item)
             continue
         body = [row for row in rows if row.get("code") not in ACTIONS]
-        packed = json.dumps([guard, body], ensure_ascii=False, sort_keys=True).encode()
+        packed = json.dumps([guard, str(item.get("kind") or ""), body], ensure_ascii=False, sort_keys=True).encode()
         token = hashlib.sha256(packed).hexdigest()[:32]
         slot = _slot_key(scope, item)
         before = frappe.cache.get_value(slot)
@@ -63,27 +63,23 @@ def paged(needed, scope, guard) -> list:
     return out
 
 
-def _hit(row, words) -> bool:
-    values = [str(row.get(key) or "").casefold() for key in ("code", "name", "branch")]
-    return all(any(word in value for value in values) for word in words)
-
-
 @frappe.whitelist(methods=["POST"])
 def options(token, txt="", start=0):
     """弹窗里一题的可选值，一页 :data:`PAGE` 条：``{"options": [...], "more": bool}``（不含动作项）；这份已经不在了回
-    ``{"expired": True}``。编码、名称、分店里包含打的每个词；编码以打的字开头的在前（同引导卡与 LINE，`contracts.search_order`）。"""
+    ``{"expired": True}``。怎么算对上、谁在前同引导卡与 LINE
+    （`contracts.search_hit` / `contracts.search_order`）。"""
     key = _data_key(str(token or "")[:64])
     packed = frappe.cache.get_value(key)
     if not packed:
         return {"expired": True}
-    guard, rows = json.loads(zlib.decompress(packed))
+    guard, kind, rows = json.loads(zlib.decompress(packed))
     frappe.get_attr(guard)()
     frappe.cache.set_value(key, packed, expires_in_sec=TTL)
-    # 「编码 · 名称」是页面上的写法：在选好的文字上改几个字再找时，中间的点不是要找的字
-    needle = " ".join(word for word in str(txt or "").split() if word != "·").casefold()[:100]
+    # 「编码 · 名称」是页面上的写法：在选好的文字上改几个字再找时，点两边各自要对得上
+    parts = [part for part in (" ".join(part.split()).casefold() for part in str(txt or "")[:200].split("·")) if part]
     start = max(0, frappe.utils.cint(start))
-    if needle:
-        rows = contracts.search_order([row for row in rows if _hit(row, needle.split())], needle)
+    if parts:
+        rows = contracts.search_order([row for row in rows if all(contracts.search_hit(row, part, kind == "party") for part in parts)], parts[0])
     return {"options": rows[start:start + PAGE], "more": len(rows) > start + PAGE}
 
 

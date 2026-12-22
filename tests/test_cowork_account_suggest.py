@@ -650,8 +650,11 @@ class PushService(unittest.TestCase):
                            ({"non_stock": True, "expense": True}, ["00000", "00001", "__new__", "__expense__"])):
             found = service.with_options({"kind": "item", "subject": "x", **item}, listed)
             self.assertEqual([row["code"] for row in found["options"]], want)
-        party = {"kind": "party", "options": [{"code": "A"}]}
-        self.assertIs(service.with_options(party, listed), party)
+        # 对方档：规则带了「新建」的也只留一个、归到末尾（12-05 出过两个）；仓库这类照原样
+        party = {"kind": "party", "options": [{"code": "__new__"}, {"code": "A"}]}
+        self.assertEqual([row["code"] for row in service.with_options(party, listed)["options"]], ["A", "__new__"])
+        place = {"kind": "location", "options": [{"code": "W1"}]}
+        self.assertIs(service.with_options(place, listed), place)
 
     def test_a_stock_group_refused_by_the_desktop_is_asked_again(self):
         """12-05：上次 CC 桌面版以存货科目组不合格拒写（STOCK_ACC_GROUP_UNFIT），账套也没记过组：这一轮照样出存货科目组那一题（同 ERP）。"""
