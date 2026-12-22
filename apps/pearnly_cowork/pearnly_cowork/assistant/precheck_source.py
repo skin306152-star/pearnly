@@ -907,7 +907,7 @@ def remember(company, answers) -> dict:
 
 def _operator_session() -> bool:
     """此刻在代录对话里（会话挂着代录任务，同共用引擎 `assistant.guide.run._conversation` 认模式的判据）。"""
-    session = str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
+    session = str((getattr(getattr(frappe, "local", None), "pearnly_assistant", None) or {}).get("session_id") or "")
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
 
 

@@ -210,7 +210,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork.companies.identity": identity, "pearnly_cowork.companies.service": companies,
         "pearnly_cowork.companies.pending": pending, "pearnly_cowork.companies.rules": ns(groups=lambda company: {}),
         "pearnly_cowork.assistant": ns(
-            operator_source=ns(regroup=lambda company, name, value: calls.append(("regroup", company, name, value)),
+            operator_source=ns(limit_of=lambda pages: "operator_pos_day" if '"pos"' in str(pages or "") else "", regroup=lambda company, name, value: calls.append(("regroup", company, name, value)),
                                unavailable=lambda company, user: "", _settle=lambda name, memory, write=True: None, ENTRY_GROUPS=("purchase", "expense", "sales"),
                                group_fields=lambda group: {"purchase": {"direction": "purchase", "posting_kind": "stock"},
                                                            "expense": {"direction": "purchase", "posting_kind": "service"},
@@ -1328,6 +1328,20 @@ class ConversationBook(unittest.TestCase):
         # 同真的存取：每次读都是库里的那一份（判定在内存里换掉的不会留下）
         sys.modules["pearnly_cowork.history"].storage.read = lambda name: Doc(**vars(original))
         return module.check("CO1", ["h1"])["documents"][0], calls
+
+    def test_a_pos_daily_total_says_why_only_in_an_operator_conversation(self):
+        """12-22 代录对照直写 G-13：代录对话里收银日汇总写不了、带原因码、不出题；直写对话照旧判。判据只在 `operator_source.limit_of`。"""
+        original = document(pages=json.dumps([{"fields": {"direction": "sales"}, "_extraction_audit": {"pos": {"version": 1}}}]))
+        for task, expected in (("TASK-1", True), (None, False)):
+            module, _calls, patcher = load(original)
+            self.addCleanup(patcher.stop)
+            with mock.patch.object(module, "_operator_session", lambda task=task: bool(task)):
+                found = module.check("CO1", ["h1"])["documents"][0]
+            self.assertEqual((found["state"], found.get("reason")) == ("not_writable", "operator_pos_day"), expected)
+        module, _calls, patcher = load(original)
+        self.addCleanup(patcher.stop)
+        legacy = module.operator_check("h1")  # 代录开录前预检：不管有没有对话
+        self.assertEqual((legacy["state"], legacy["reason"]), ("blocked", "operator_pos_day"))
 
     def test_a_document_aimed_at_another_book_is_judged_on_the_conversation_book_and_listed(self):
         original = document(push_account_set="T9", invoice_date="2026-06-15")

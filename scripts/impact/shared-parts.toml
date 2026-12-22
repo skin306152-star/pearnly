@@ -2738,7 +2738,7 @@ where = "代录对话的开始前卡片（预检出题、答了只记下；ERP �
 steps = "流程 erp.cc.operator.intake / erp.cc.operator.intake.sales（采购、销售票放进代录对话 → 开始卡逐题作答 → 写入计划列入 → 开始）+ 离线 tests/test_express_operator_code_cc.py（预检与记答案都在任务对话里）"
 expect = "开始卡上出的每一题答了都记得下，写入计划不再判未定；出题与记答案同一口径（任务对话里走引导口径，引导口径才问的收入科目 / 明细对不上也一样）；科目题按分组叫费用 / 收入 / 存货科目"
 check = "offline"
-files = ["apps/pearnly_core/pearnly_core/express_operator/api.py", "frontend/assistant/src/components/tool-uis/operator-start.tsx", "frontend/assistant/src/components/tool-uis/operator-shared.ts", "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py"]
+files = ["apps/pearnly_core/pearnly_core/express_operator/api.py", "apps/pearnly_core/pearnly_core/express_operator/limits.py", "frontend/assistant/src/components/tool-uis/operator-start.tsx", "frontend/assistant/src/components/tool-uis/operator-shared.ts", "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py"]
 
 [[entry]]
 id = "cc.operator.thread"
