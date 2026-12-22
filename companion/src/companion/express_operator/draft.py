@@ -87,6 +87,8 @@ class Draft:
     # 都没带 = 不碰这一格，照 Express 单据簿默认（同直写的旧口径）
     department: str = ""
     department_none: bool = False
+    head_disc: str = ""  # 单头折扣（``fit_lines``：各行凑整多出来的几分合在一起）；空 = 不填
+    tax_rate: str = ""  # 要在单头改成的税率：供应商档上是 0、票面有税时（``precheck.before_open``）；空 = 用 Express 带出的
     due: str = ""  # 到期日，公历 ISO（载荷 ``due_date_be``，与直写同一份）；空 = 载荷没带，用 Express 按对方档带出的账期
 
     def __post_init__(self):
@@ -120,7 +122,7 @@ class Draft:
     def totals(self) -> Dict[str, Decimal]:
         if self.expected:
             return {k: money(v) for k, v in self.expected.items()}
-        gross = sum((line.amount for line in self.lines), Decimal(0))
+        gross = sum((line.amount for line in self.lines), Decimal(0)) - Decimal(self.head_disc or 0)
         rate = Decimal(self.vat_rate) / 100
         if self.vat_included:
             vat = money(gross * rate / (1 + rate))
@@ -147,6 +149,7 @@ class Draft:
                 + (f"，部门 {self.department}" if self.department else "，部门留空" if self.department_none else "")
                 + (f"，对方单号 {self.ref_no}" if self.ref_no else "")
                 + (f"，账期 {self.credit_days} 天" if self.due else "")
+                + (f"，单头折扣 {self.head_disc}" if self.head_disc else "") + (f"，税率 {self.tax_rate}%" if self.tax_rate else "")
                 + f"，价格{'含税' if self.vat_included else '不含税'}\n明细：\n{rows}\n"
                 + f"合计：税前 {t['net']}、税 {t['vat']}、含税 {t['total']}")
 
@@ -176,13 +179,15 @@ def vat_included(payload: Dict) -> bool:
 def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
     """Express 按账套的小数位记数量与单价（ISINFO 的 DSIMLQTY / DSIMLPRI；NLTTEST 1 / 3 位，69EXP\\TEST 3 / 2 位），行金额 = 数量 × 单价
     四舍五入到分 − 行折扣。把每行换成录得进去、又正好是行金额的单价与折扣：票面单价乘得出行金额就照录；乘不出的（整单折扣摊进各行、
-    行上有折扣、单价位数不够）按行金额反推单价，凑不出的几分填「ส่วนลด」格。折扣格只放这点凑整差额（不超过单价末位一个单位 × 数量），
-    真折扣体现在单价里（同服务端摊进各行的做法）。
+    行上有折扣、单价位数不够）按行金额反推单价，凑不出的几分各行合起来填单头折扣（主会话 12-22 定：单头折扣不会变成这件物料下次的默认
+    折扣，行折扣会——会计以后手工录单也会被带出来；人工也多记在单头）。免税与应税混在一张上的例外，填各自的行折扣：单头折扣由 Express 按
+    比例摊给两边，税会差几分。只放这点凑整差额（每行不超过单价末位一个单位 × 数量），真折扣体现在单价里（同服务端摊进各行的做法）。
 
     依据（12-22 统计真账套副本 24 本，其中 8 本有人工录的明细，共 36 万行；早期程序写的已剔除）：没有一行改「จำนวนเงิน」，没有一行单价超过账套位数，补几分的都填折扣
     （行折扣 RO2100511 0.01；单头折扣 IV002600535 0.06、RO2300258 0.01 等 8 张，都是同一家公司）。
     回录不进去的行号（从 1 数）：数量小数位多于账套。"""
     step, unfit = Decimal(1).scaleb(-price_places), []
+    draft.head_disc = ""
     for n, line in enumerate(draft.lines, start=1):
         qty, want = Decimal(line.qty), money(line.want) if line.want else line.amount
         if qty != qty.quantize(Decimal(1).scaleb(-qty_places), ROUND_HALF_UP):
@@ -198,6 +203,11 @@ def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
             unfit.append(n)  # 按行金额反推的单价到不了这里；守住「折扣格只放凑整差额」
             continue
         line.unit_price, line.disc = _plain(price), str(over) if over else ""
+    if len({line.exempt for line in draft.lines}) == 1:
+        together = sum((Decimal(line.disc or 0) for line in draft.lines), Decimal(0))
+        draft.head_disc = str(together) if together else ""
+        for line in draft.lines:
+            line.disc = ""
     return unfit
 
 

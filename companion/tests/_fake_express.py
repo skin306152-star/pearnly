@@ -170,6 +170,8 @@ class FakeExpress:
         self.unit_code, self.unit_mult, self.unit_defaults = "", "1.000", {}  # 物料 → 表单默认带出的（单位，系数）
         self.visible_rows, self.top_row = 6, 0
         self.carried: Dict[str, str] = {}
+        self.foot: Dict[str, str] = {}
+        self.party_rates: Dict[str, str] = {}  # 供应商档上的税率（没写的 7）
         self.trap_saves = 0
         self.esc_pressed = 0
         self.log: List[str] = []
@@ -245,14 +247,17 @@ class FakeExpress:
         return [r for r in self.grid if r.get("item") and r.get("qty") and r.get("price")]
 
     def totals(self) -> Dict[str, Decimal]:
-        gross = sum((money(Decimal(r["qty"]) * Decimal(r["price"])) - Decimal(r.get("disc") or 0) for r in self.complete_rows()), Decimal(0))
+        shown = sum((money(Decimal(r["qty"]) * Decimal(r["price"])) - Decimal(r.get("disc") or 0) for r in self.complete_rows()), Decimal(0))
+        gross = shown - Decimal(self.foot.get("disc") or 0)
+        party = self.head.get(PARTY[self.form], "").strip()
+        rate = Decimal(self.foot.get("rate") or self.party_rates.get(party, "7")) / 100
         if self.head.get(PRICE, "").startswith("0"):  # ไม่มี VAT：不算税
-            return {"net": gross, "vat": Decimal(0), "total": gross, "shown": gross}
+            return {"net": gross, "vat": Decimal(0), "total": gross, "shown": shown}
         if self.incl():
-            vat = money(gross * 7 / Decimal(107))
-            return {"net": gross - vat, "vat": vat, "total": gross, "shown": gross}
-        vat = money(gross * Decimal("0.07"))
-        return {"net": gross, "vat": vat, "total": gross + vat, "shown": gross}
+            vat = money(gross * rate / (1 + rate))
+            return {"net": gross - vat, "vat": vat, "total": gross, "shown": shown}
+        vat = money(gross * rate)
+        return {"net": gross, "vat": vat, "total": gross + vat, "shown": shown}
 
     def fields(self) -> List[Dict]:
         out = []
@@ -264,7 +269,18 @@ class FakeExpress:
             for j, (label, key) in enumerate((("จำนวนเงิน", "shown"), ("%", "vat"), ("จำนวนเงินรวมทั้งสิ้น", "total"))):
                 out.append({"hwnd": 2000 + j, "cls": "Edit", "rect": [1694, 800 + j * 34, 1852, 832 + j * 34],
                             "text": f"{t[key]:.2f}", "label": label})
+            out += self.footer()
         return out
+
+    def footer(self) -> List[Dict]:
+        """单头底部可以走到的格（12-22 原生记录）：单头折扣 → 定金单 → 税率 → 税额（销售没有单独的税率标签）。"""
+        party = self.head.get(PARTY[self.form], "").strip()
+        rate = self.foot.get("rate", self.party_rates.get(party, "7.00"))
+        cells = [("หักส่วนลด", self.foot.get("disc", "")), ("หักเงินมัดจำ", "AE")]
+        if self.form in ("RR", "HP"):
+            cells.append(("ภาษีมูลค่าเพิ่ม", rate))
+        return [{"hwnd": 2100 + n, "cls": "Edit", "rect": [1200, 834 + n * 34, 1300, 866 + n * 34], "text": text, "label": label}
+                for n, (label, text) in enumerate(cells)]
 
     def focus_info(self) -> Dict:
         if self.dialogs:
@@ -275,6 +291,9 @@ class FakeExpress:
                     "rect": [800, 480, 900, 510] if self.focus == ("unit", "mult") else [800, 450, 900, 480]}
         if self.focus is None:
             return {"hwnd": 0, "cls": "", "text": "", "rect": None}
+        if self.focus[0] == "foot":
+            f = self.footer()[self.focus[1]]
+            return {"hwnd": f["hwnd"], "cls": "Edit", "text": f["text"], "rect": f["rect"]}
         if self.focus[0] == "head":
             i = self.labels().index(self.focus[1])
             return {"hwnd": 1000 + i, "cls": "ComboBox" if self.focus[1] == PRICE else "Edit",
@@ -307,7 +326,10 @@ class FakeExpress:
             return
         if self.focus is None:
             return
-        if self.focus[0] == "head":
+        if self.focus[0] == "foot":
+            key = ("disc", "deposit", "rate")[self.focus[1]]
+            self.foot[key] = text if self.select_all else self.foot.get(key, "") + text
+        elif self.focus[0] == "head":
             label = self.focus[1]
             if label == PRICE:
                 self.head[label] = PRICE_TEXT.get(text[:1], self.head.get(label, ""))
@@ -351,6 +373,10 @@ class FakeExpress:
             return
         if self.focus is None:
             return
+        if self.focus[0] == "foot":
+            last = self.focus[1] + 1 >= len(self.footer())
+            self._set_focus(None if last else ("foot", self.focus[1] + 1))
+            return
         if self.focus[0] == "head":
             label = self.focus[1]
             order = self.labels()
@@ -387,7 +413,7 @@ class FakeExpress:
             nxt = order.index(label) + 1
             if nxt < len(order) and order[nxt] == self.inject.get("skip_label"):
                 nxt += 1  # 光标不经过这一格
-            self._set_focus(("head", order[nxt]) if nxt < len(order) else None)
+            self._set_focus(("head", order[nxt]) if nxt < len(order) else ("foot", 0))
             return
         _, row, col = self.focus
         cell = self.grid[row] if row < len(self.grid) else {}
@@ -554,6 +580,7 @@ class FakeExpress:
         if cmd == NEW and self.form and not self.editing:
             self.editing, self.grid = True, []
             self.head = {label: "" for label in self.labels()}
+            self.foot = {}
             self.head["วันที่"] = "20261026"
             self.head[self.docnum_label()] = self.form if self.form in ("IV", "HS") else f"{self.form}**NEW**"
             self.head[PRICE] = PRICE_TEXT["1"] if self.form == "HS" else PRICE_TEXT["2"]
@@ -621,7 +648,8 @@ class FakeExpress:
         t = self.totals()
         table = "APTRN" if self.form in ("RR", "HP") else "ARTRN"
         head = next(r for r in self.book[table] if r["DOCNUM"] == docnum)
-        head.update({"NETVAL": float(t["net"]), "VATAMT": float(t["vat"]), "NETAMT": float(t["total"])})
+        head.update({"DISCAMT": float(self.foot.get("disc") or 0), "VATRAT": float(self.footer()[-1]["text"]) if self.form in ("RR", "HP") else 7.0,
+                     "NETVAL": float(t["net"]), "VATAMT": float(t["vat"]), "NETAMT": float(t["total"])})
         if getattr(self, "basis_button", ""):  # 答了服务品税口径框：照 Express 记进表头（เกณฑ์เงินสด → '2'，否则 '1'）
             head["SRV_VATTYP"] = "2" if self.basis_button == "เกณฑ์เงินสด" else "1"
             self.basis_button = ""

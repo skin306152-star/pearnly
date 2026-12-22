@@ -1197,8 +1197,38 @@ class Engine:
             if label == self.form.stop_after:
                 if d.due and "credit" not in filled:  # 光标没经过账期格：不能带着对方档的账期存下去
                     self._recover("header.credit", "the credit days cell was not reached", header_text, hdr)
+                self._fill_footer(header_text)
                 return
         self._recover("header", "30 Enters did not reach the last header field", header_text, hdr)
+
+    def _fill_footer(self, header_text: str) -> None:
+        """单头底部要填的格（凑整的单头折扣、供应商档上是 0 的税率）：表头走完再回车依次是 单头折扣 → 定金单 → 税率 → 税额，
+        一进明细税率格就变灰，所以在进明细之前填（12-22 原生记录 RR0000668 / RR2400201）。没有要填的什么都不按。"""
+        d, hdr = self.draft, {"stage": "header"}
+        wanted = {label: getattr(d, key) for label, key in (self.form.spec.get("footer") or {}).items() if getattr(d, key)}
+        missing = [key for key in ("head_disc", "tax_rate") if getattr(d, key) and key not in (self.form.spec.get("footer") or {}).values()]
+        if missing:
+            self._recover("header.footer", f"this form has no cell for {', '.join(missing)}", header_text, hdr)
+            return
+        if wanted:  # Express 慢：等光标离开价格类型格再往下走，多按一下回车就走过头了
+            self._moved_from(next((f["rect"] for f in self.field_map().values() if f["label"] == self.form.stop_after), None))
+        for _ in range(8):
+            if not wanted:
+                return
+            st = self.state()
+            focus = st.get("focus") or {}
+            label = next((f["label"] for h, f in self.field_map().items() if h == focus.get("hwnd")), "")
+            value = wanted.pop(label, "")
+            if value:
+                self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}"}, {"do": "type", "text": value},
+                                              {"do": "wait", "ms": 200}], header_text, hdr)
+                seen = self.seen(self.state())[1]
+                if not same(value, seen):
+                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{value}'", header_text, hdr)
+            self.step(f"header.{label or 'footer'}", [{"do": "keys", "text": "{ENTER}"},
+                                                      {"do": "wait", "ms": self.form.header.get("wait_ms", 350)}], header_text, hdr)
+            self._moved_from(focus.get("rect"))
+        self._recover("header.footer", f"the cursor did not reach {', '.join(wanted)}", header_text, hdr)
 
     def _cell(self) -> Dict:
         st = self.state()
@@ -1456,6 +1486,8 @@ class Engine:
         want = self.draft.totals()
         if self.draft.vat_included:
             want = dict(want, net=want["total"])
+        if self.draft.head_disc:  # 「จำนวนเงิน」是各行合计，还没减单头折扣
+            want = dict(want, net=want["net"] + Decimal(self.draft.head_disc))
         boxes: Dict[str, List[Dict]] = {}
         for f in self.field_map().values():
             if f["label"]:
