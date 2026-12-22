@@ -66,6 +66,8 @@ def permission(doc, ptype="read", user=None, **kwargs):
     if not (guard.has("company.read", user) if ptype in READ_TYPES else can_manage(user)):
         return False
     allowed = companies.allowed_companies(user)
+    if isinstance(doc, str):  # 框架有时只给档名
+        return frappe.db.get_value(DOCTYPE, doc, "company") in allowed
     if doc.company not in allowed:
         return False
     if ptype in READ_TYPES or doc.is_new():
