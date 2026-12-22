@@ -3895,6 +3895,7 @@ not_billable,Not Billable
 not_due,Not Yet Billable
 not_invoice,Not an Invoice
 number appears twice,number appears twice
+ocr.all_pages_unread,Could not read this document. Please send it again.
 ocr.empty_file,The uploaded file is empty.
 ocr.file_too_large,The file exceeds the allowed size.
 ocr.invalid_input_metadata,The file size or page metadata is invalid.
