@@ -53,7 +53,7 @@ places = [
 [[group]]
 reason = "账本读回的科目 / 存货 / MR.ERP 默认值选项（只有编码与名称两栏）按编码或名称找；对方走账套对方档的那一份键"
 places = [
-  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py::_search_hit",
+  "apps/pearnly_core/pearnly_core/write_precheck/contracts.py::search_hit",
   "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py::_mrerp_compact",
   "apps/pearnly_cowork/pearnly_cowork/push/application/line_items.py::search",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py::search_rows",
@@ -121,4 +121,10 @@ places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::forget_several",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::listing",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py::_word_condition",
+]
+
+[[group]]
+reason = "共用的可输入搜索下拉：新一页还没回来时先在已显示的几行里筛，真正的搜索在服务端（choice_pages.options，按 contracts.search_hit）"
+places = [
+  "apps/pearnly_core/pearnly_core/public/desk/select.js::",
 ]
