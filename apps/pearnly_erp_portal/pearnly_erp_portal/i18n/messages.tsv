@@ -2098,6 +2098,7 @@ Enter the amount for {0}	输入{0}的金额	พิมพ์จำนวนเง
 Enter a valid amount	请输入有效金额	กรุณาพิมพ์จำนวนเงินที่ถูกต้อง	正しい金額を入力してください
 More than the amount due {0}. Enter the amount again	超过未收金额 {0}，请重新输入	เกินยอดค้างชำระ {0} กรุณาพิมพ์ใหม่	未入金額 {0} を超えています。もう一度入力してください
 More than the amount due. Enter the amount again	超过未收金额，请重新输入	เกินยอดค้างชำระ กรุณาพิมพ์ใหม่	未入金額を超えています。もう一度入力してください
+A transfer slip is already attached and the first photo is used. To use another one, cancel and start again.	已附上转账凭证，以第一张照片为准。如需更换，请取消后重新开始。	แนบสลิปการโอนแล้ว โดยใช้รูปแรก หากต้องการเปลี่ยน กรุณายกเลิกแล้วเริ่มใหม่	振込明細は添付済みで、最初の写真を使用します。変更する場合は、キャンセルして最初からやり直してください。	
 Send a photo of the transfer slip	请发送转账凭证照片	กรุณาส่งรูปสลิปการโอน	振込明細の写真を送ってください
 Add a method	再加一种方式	เพิ่มวิธีรับชำระ	方法を追加
 Collect later	下次再收	รับครั้งหน้า	次回に回収

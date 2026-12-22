@@ -42,6 +42,7 @@ A submitted entry cannot be changed,送信済みの入出庫は変更できま�
 A supplier needs a name,仕入先には名前が必要です
 A tax ID failed its check digit,税番号のチェックディジットが一致しません
 A terminal needs a name,レジには名前が必要です
+"A transfer slip is already attached and the first photo is used. To use another one, cancel and start again.",振込明細は添付済みで、最初の写真を使用します。変更する場合は、キャンセルして最初からやり直してください。
 A warehouse must belong to a company,倉庫は必ず会社に属します
 A warehouse needs a name,倉庫には名前が必要です
 A warehouse with stock cannot be turned off,在庫のある倉庫は無効にできません
