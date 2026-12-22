@@ -5224,6 +5224,28 @@ class ExpressWaiting(PushModule):
             view = self.mrerp_view(ledger_state=state, ledger_reason=reason, ledger_docnum="PG691114-1")
             self.assertEqual((view["can_answer"], view["can_retry"], view["docnum"]), (False, False, "PG691114-1"), state)
 
+    def test_only_ones_own_document_is_opened_by_the_posting_dialog(self):
+        """只看自己的人（用户 12-15）知道单号也看不到、动不了同事单据的写账情况：看、选、再写、改票面合计、标处理都经 `_document`。"""
+        api = self.api()
+        row = {"name": "PUR-1", "company": "CO-1", "owner": "b@x", "doc_date": "2026-12-01"}
+
+        def get_value(doctype, name, fields, as_dict=False):
+            return Row({key: row.get(key) for key in fields})
+
+        def throw(message, exc=Exception):
+            raise exc(message)
+
+        with mock.patch.object(api.guard, "require", lambda capability: None), mock.patch.object(api.frappe.db, "get_value", get_value), \
+                mock.patch.object(api.frappe, "throw", throw), mock.patch.object(api.push, "company_of", lambda d, n: "CO-1"), \
+                mock.patch.object(api.companies, "allowed_companies", lambda user=None: ["CO-1"]):
+            with mock.patch.object(api.guard, "scope_filters", lambda doctype: {"owner": "a@x"}, create=True):
+                for write in (False, True):
+                    with self.assertRaises(api.frappe.PermissionError):
+                        api._document("Purchase Document", "PUR-1", write=write)
+            for mine in ({"owner": "b@x"}, {}):  # 本人的、看全部的
+                with mock.patch.object(api.guard, "scope_filters", lambda doctype, mine=mine: mine, create=True):
+                    self.assertEqual(api._document("Purchase Document", "PUR-1")["name"], "PUR-1")
+
     def test_mrerp_retry_and_answer_go_to_the_mrerp_import(self):
         api = self.api()
         failed = Row(name="PUR-1", company="CO-1", ledger_target="mrerp", ledger_state="failed", ledger_reason="ERR_X",
