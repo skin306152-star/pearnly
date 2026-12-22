@@ -40,6 +40,8 @@ erp_operator = "closed:12-22 用户定代录不做云端 Express（express_opera
 "erp.search.documents" = "验的是网页记录页、待处理与 CC 找单据按同一份字段搜得到（12-22）；引导选盘点单只核搜得到哪几张，不走哪项业务从题到结果"
 "cowork.cc.guide.answers-kept" = "验的是卡上答到一半离开、刷新后回来答案还在（所有卡共用的本机暂存），不提交、不走哪项业务从题到结果"
 "erp.cc.guide.answers-kept" = "同 cowork.cc.guide.answers-kept（ERP：收款表单卡与单据卡），不走哪项业务从题到结果"
+"cc.company-first" = "验的是先选公司再出菜单（共用入口）：加票、说收款时弹选择公司，选好卡接着走；只核对卡开出、票交识别、挂在这家公司，不走哪项业务从题到结果"
+"cowork.cc.company-first" = "同 cc.company-first（Cowork）：老对话点「公司」挂上，不走哪项业务从题到结果"
 
 [unlinked.records]
 "guided-core.erp-cc" = "只验接线后新对话照常回复、控制台 0 报错（本分支不加界面），不是哪项业务的引导"
