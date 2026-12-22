@@ -752,6 +752,8 @@ def _answer_invoice(line_user_id, payload, value, reply_token):
     picked = list(payload.get("picked") or [])
     if value in picked:
         picked.remove(value)
+    elif len(picked) >= contracts.MAX_INVOICES:  # 当场说，不等到出确认卡才拒；勾上的都要列在卡上，再多这张卡也发不出去
+        return _show_invoices(payload, reply_token, note=_explain(contracts.CollectionError(contracts.INVOICES_TOO_MANY)))
     else:
         picked.append(value)
     payload["picked"] = [docnum for docnum in payload["order"] if docnum in picked]
