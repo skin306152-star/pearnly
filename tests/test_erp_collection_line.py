@@ -567,6 +567,25 @@ class Steps(Base):
                 self.assertNotIn("No open invoices", self.last_text())
                 self.pick("Cancel")
 
+    def test_more_invoices_than_one_card_holds(self):
+        # 限制整改 M10（12-22）：原来只取前 50 张，不说还有，打第 51 张的单号也对不上
+        rows = [{"docnum": f"IV6900{n:03}", "available": "10.00", "doc_date": "2026-01-01", "rectyp": "3"} for n in range(80)]
+        found = {"items": rows, "refresh": "ready"}
+        with mock.patch.object(service, "open_invoices", return_value=found):
+            self.tap("a=col&s=start")
+            self.type(C1)
+            card = json.dumps(self.last(), ensure_ascii=False)
+            self.assertLess(len(card.encode()), 50_000)  # LINE：一条 carousel 最多 50KB
+            self.assertEqual(len([item for item in self.flex_buttons() if "s=inv&" in item["data"]]), 50)
+            self.assertEqual(card.count("30 more items"), 1)
+            self.assertNotIn("IV6900079", card)
+            self.type("IV6900079")
+            card = json.dumps(self.last(), ensure_ascii=False)
+            self.assertEqual(self.payload()["picked"], ["IV6900079"])
+            self.assertIn("IV6900079", card)  # 勾上的一定列出来
+            self.assertIn("1 selected · total 10.00", card)
+            self.assertEqual(len([item for item in self.flex_buttons() if "s=inv&" in item["data"]]), 50)
+
     def test_picking_invoices_toggles_and_shows_the_running_total(self):
         self.tap("a=col&s=start")
         self.type(C1)

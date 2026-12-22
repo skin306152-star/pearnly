@@ -51,8 +51,9 @@ CASH = "@cash"
 DISCOUNT = "@discount"
 OLDEST, EACH = "@oldest", "@each"
 MAX_CHOICES = pick.LIMIT  # 一次最多列几个（唯一定义在共用件 ``line_ui.pick``：快捷回复 13 个，留一个给「取消」）
-# Flex 发票列表：每张气泡 10 张，最多 5 张气泡（一笔收款最多 `contracts.MAX_INVOICES` 张）
+# Flex 发票列表：每张气泡 10 张，一次最多列 50 张（一条 Flex 最多约 50KB，一行约 700 字节）；其余写「另有 N 项」，打单号能勾到
 PER_BUBBLE = 10
+LISTED = 50
 EDIT_ROUTE = "/desk/pearnly-collections/"  # 11-14 起「收款」一页（旧的 pearnly-my-collections/<记录> 仍转过来）
 # 打字确认（用户手打的词不翻译；四种语言 + ok）。比较时去掉空白、不分大小写
 CONFIRM_WORDS = frozenset(("ยืนยัน", "确认", "確認", "ok", "confirm"))
@@ -665,12 +666,12 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
     payload.pop("offered", None)
     kept = list(payload.get("picked") or []) if value == payload.get("customer") else []  # 点回同一位客户：勾过的还在
     payload.update(customer=value, customer_name=name, direct="", picked=[], cash="0", methods=[], allocation=None,
-                   due={row["docnum"]: row["available"] for row in found["items"][:contracts.MAX_INVOICES]},
-                   dates={row["docnum"]: row["doc_date"] for row in found["items"][:contracts.MAX_INVOICES]},
+                   due={row["docnum"]: row["available"] for row in found["items"]},
+                   dates={row["docnum"]: row["doc_date"] for row in found["items"]},
                    # 抵减单（减项 / 定金，从合计里扣，列在发票下面）：单号 → 类型
-                   kinds={row["docnum"]: row["rectyp"] for row in found["items"][:contracts.MAX_INVOICES]
+                   kinds={row["docnum"]: row["rectyp"] for row in found["items"]
                           if contracts.is_offset(row.get("rectyp"))},
-                   order=[row["docnum"] for row in found["items"][:contracts.MAX_INVOICES]])
+                   order=[row["docnum"] for row in found["items"]])
     wanted = [*kept, *((payload.get("named") or {}).get(value) or [])]
     payload["picked"] = [docnum for docnum in payload["order"] if docnum in wanted]
     if not payload["order"]:
