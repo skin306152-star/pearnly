@@ -54,6 +54,8 @@ REASONS = {
     "party_missing": HUMAN,  # 对方主档没有（第 3 期前预检里选「直写建档 / 选已有 / 跳过」）
     "item_missing": HUMAN,  # 商品主档没有
     "warehouse_missing": HUMAN,  # 明细的仓码不在这本账套的仓库表
+    "unit_missing": HUMAN,  # 物料主档一个单位都没有：录完数量 Express 逼着选单位
+    "item_tax_mismatch": HUMAN,  # 按商品记增值税的账套：物料的税码与这一行免税 / 应税对不上
     "department_missing": HUMAN,  # 表头部门码不在部门主档（弹部门选择框，12-18 实录 d08）
     "tax_setting_mismatch": HUMAN,  # 主档税务设置与票面不符
     "period_locked": HUMAN,  # 单据日期所在期间已关账

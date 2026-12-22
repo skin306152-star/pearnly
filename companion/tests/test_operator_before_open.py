@@ -62,3 +62,36 @@ def test_the_host_stops_before_opening_express_and_a_new_task_checks_again(tmp_p
     assert host.handle("T1", _iv(), settings)["reason"] == "warehouse_missing"  # 同一件再派：原样回，不重查
     again = host.handle("T2", _iv(), settings)  # 改好后重交
     assert again["status"] == "saved" and "missing" not in again["meta"]
+
+
+def _iv_book(monkeypatch, per_item=True, **master):
+    from companion import account_rules
+
+    monkeypatch.setattr(account_rules, "per_item_vat", lambda _d: per_item)
+    book = _book()
+    for row in book.masters["STMAS"]:
+        row.update({"STKTYP": "0", "QUCOD": "EA", "SQUCOD": "", "PQUCOD": "", "CQUCOD": "", "VATCOD": "1", **master})
+    return book
+
+
+def _judge(book, exempt=False, vat="0.70"):
+    pay = _iv()
+    pay["items"][0]["vat_exempt"] = exempt
+    pay.update(base_amount="10.00", vat_amount=vat, total_amount=str(10 + float(vat)))
+    return precheck.before_open(from_payload("D1", pay), pay, "/nowhere", book=book)
+
+
+def test_an_item_with_no_unit_at_all_stops_before_express(monkeypatch):
+    assert _judge(_iv_book(monkeypatch)) is None
+    assert _judge(_iv_book(monkeypatch, QUCOD=""))["reason"] == "unit_missing"
+    assert _judge(_iv_book(monkeypatch, QUCOD="", STKTYP="3")) is None  # 服务品不问单位
+
+
+def test_an_item_whose_vat_code_disagrees_with_the_line_stops_only_in_books_that_take_vat_from_items(monkeypatch):
+    found = _judge(_iv_book(monkeypatch, VATCOD="0"))
+    assert (found["reason"], found["detail"]) == ("item_tax_mismatch", "501780")
+    assert _judge(_iv_book(monkeypatch, VATCOD="0"), exempt=True) is None
+    assert _judge(_iv_book(monkeypatch, VATCOD="1"), exempt=True)["reason"] == "item_tax_mismatch"
+    assert _judge(_iv_book(monkeypatch, VATCOD=""), exempt=True) is None and _judge(_iv_book(monkeypatch, VATCOD="")) is None
+    assert _judge(_iv_book(monkeypatch, per_item=False, VATCOD="0")) is None
+    assert _judge(_iv_book(monkeypatch, VATCOD="0"), vat="0.00") is None  # 整单不收税

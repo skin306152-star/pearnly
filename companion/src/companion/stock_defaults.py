@@ -58,8 +58,10 @@ def read(account_dir, pending: Iterable[dict] = ()) -> StockDefaults:
         if str(row.get("STKTYP")) == stock_lookup.STOCK_TYPE:
             qucods.append(_text(row.get("QUCOD")))
             stkgrps.append(_text(row.get("STKGRP")))
+    legal = set(unit_code.legal_codes(account_dir))
     return StockDefaults(
-        qucod=unit_code.resolve(account_dir, mode(qucods)),
+        # 只在这套账单位表认的码里取众数（12-22 NLTTEST：用得最多的 BA 不在单位表里，众数作废、新物料单位全空，代录时 Express 逼着选单位）
+        qucod=mode([code for code in qucods if code in legal]),
         stkgrp=mode(stkgrps),
     )
 

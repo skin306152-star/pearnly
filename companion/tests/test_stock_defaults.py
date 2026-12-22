@@ -107,3 +107,9 @@ def test_illegal_unit_mode_is_dropped_not_written(datat):
     out = SD.read(datat)
     assert out.qucod == ""
     assert out.stkgrp == "05"  # 类别不受单位码表影响,照样给
+
+
+def test_the_most_used_unit_that_is_not_in_the_unit_table_gives_way_to_the_most_used_one_that_is(datat):
+    """12-22 真机 NLTTEST：888 件里 401 件记 BA，单位表里却没有 BA，众数作废、新物料单位全空，代录时 Express 逼着选单位。"""
+    _seed(datat, [("0", "BA", "05")] * 3 + [("0", "ถง", "05")] * 2 + [("0", "กง", "05")])
+    assert SD.read(datat).qucod == "ถง"

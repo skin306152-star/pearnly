@@ -736,3 +736,10 @@ def test_a_slow_express_still_on_the_item_cell_is_not_taken_for_the_item_name():
     for inject in ({"late_item": 4}, {"late_item": 4, "name_column": "NEG19-SY สินค้า"}):
         recs, _, site, _ = run_docs([samples()[2]], inject=dict(inject))
         assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == [], (recs[0]["reason"], recs[0]["detail"])
+
+
+def test_an_item_without_a_unit_is_named_and_both_stacked_boxes_are_closed_in_one_go():
+    recs, sim, site, _ = run_docs([_with_loc()[2]], inject={"no_unit": True}, with_ai=False)
+    rec = recs[0]
+    assert (rec["reason"], rec["detail"]) == ("unit_missing", "501780")
+    assert not sim.dialogs and not sim.editing and not rec.get("held") and site.calls == []
