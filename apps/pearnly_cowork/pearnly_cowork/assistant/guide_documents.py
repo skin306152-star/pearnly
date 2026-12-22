@@ -26,7 +26,7 @@ from pearnly_core.write_precheck import review as card
 HISTORY = "Cowork OCR History"
 # 票面格 ↔ 单据主页字段（对方按方向取：采购是卖方，销售是买方）
 PARTY = {"purchase": ("seller_name", "seller_tax", "seller_branch"), "sales": ("buyer_name", "buyer_tax", "buyer_branch")}
-FACE_FIELDS = {"doc_no": "invoice_number", "date": "date", "subtotal": "subtotal", "vat": "vat", "total": "total_amount"}
+FACE_FIELDS = {"doc_no": "invoice_number", "date": "date", "due_date": "due_date", "subtotal": "subtotal", "vat": "vat", "total": "total_amount"}
 LINE_FIELDS = {"description": "name", "qty": "qty", "unit_price": "price", "amount": "subtotal"}
 BASIS = "CC review card"        # 改动记录的依据（复核卡上本人改的，同 CC 改单据要写依据）
 NOT_AVAILABLE = "not_available"

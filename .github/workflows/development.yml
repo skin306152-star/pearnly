@@ -234,7 +234,7 @@ jobs:
       - name: Verify post-recognition rules (own-side name, branch number, blank detail rows)
         run: python3 tests/test_ocr_printed_parties.py
       - name: Verify the payment written on a document (cash, transfer, card, credit terms) is told from the words the reading copied
-        run: python3 tests/test_payment_terms.py
+        run: python3 tests/test_payment_terms.py && python3 tests/test_printed_due_date.py
       - name: Verify Claude OCR reads long files in segments to the last page
         run: python3 tests/test_claude_ocr_segments.py && python3 tests/test_ocr_work_lease_renew.py
       - name: Verify the ledger guard holds documents whose money does not close, on every direct write path

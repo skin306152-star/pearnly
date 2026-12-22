@@ -74,6 +74,7 @@ from pearnly_core.express_rules.push.common import (
     resolve_account,
     resolve_account_sourced,
     SRC_DEFAULT,
+    due_date_be,
 )
 from pearnly_core.express_rules.push.account_rules import stock_lane_enabled
 from pearnly_core.express_rules.push.posting_profile import (
@@ -380,6 +381,9 @@ def build_express_payload(
             "filename": history.get("filename"),
         },
     }
+    due = due_date_be(fields.get("due_date"), docdate_be) if doctype == "RR" else ""
+    if due:
+        payload["due_date_be"] = due  # 票面的到期日 / 账期（12-22）；没有就不带，沿用供应商档的账期
     if is_expense:
         # 留痕:这张票原本会读到多少进项税,现改折进成本(VAT capitalized · 排障/对账用)。
         payload["vat_capitalized"] = vat_capitalized
