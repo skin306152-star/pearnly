@@ -44,11 +44,11 @@ _DIGIT_DOT_RE = re.compile(r"\d\s*\.\s*\d")
 _DOT_THEN_SPACE_RE = re.compile(r"\.\s")
 
 
-def _by_chars(chars: Tuple[str, ...], value: str) -> Optional[List[str]]:
+def _by_chars(chars: Tuple[str, ...], value: str, numbers: bool = False) -> Optional[List[str]]:
     if not any(ch in value for ch in chars):
         return None
     guard = _DIGIT_GUARDS.get(chars)
-    if guard is not None and guard.search(value):
+    if guard is not None and not numbers and guard.search(value):
         return None
     parts = [value]
     for ch in chars:
@@ -77,8 +77,11 @@ _RULES: Tuple[Callable[[str], Optional[List[str]]], ...] = (
 )
 
 
-def split_fields(text: Optional[str], expected: int) -> Optional[List[str]]:
+def split_fields(text: Optional[str], expected: int, *, numbers: bool = False) -> Optional[List[str]]:
     """一行资料 → 恰好 `expected` 段（已去首尾空白）；没有一种规则能给到这个段数就回 `None`。
+
+    `numbers=True`：前后两栏本来就都是号码（支票号、支票簿号），紧夹在数字中间的 `,` `/` 也当分隔符
+    （「122201,01,KBank」，12-22 真机）；只在默认规则拆不出时用。
 
     段里出现空串也算这条规则不成立（空段不是字段）：`「A |  | C」` 不会被当成三段。
     """
@@ -87,7 +90,9 @@ def split_fields(text: Optional[str], expected: int) -> Optional[List[str]]:
     value = str(text or "").replace("｜", "|").strip()
     if not value:
         return None
-    for rule in _RULES:
+    rules = _RULES if not numbers else tuple(
+        lambda value, chars=chars: _by_chars(chars, value, True) for chars in _DIGIT_GUARDS)
+    for rule in rules:
         parts = rule(value)
         if parts is None or len(parts) != expected:
             continue
