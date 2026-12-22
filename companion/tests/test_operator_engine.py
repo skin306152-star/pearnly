@@ -802,3 +802,14 @@ def test_the_readback_reports_a_line_saved_in_another_unit():
     sim.book["STCRD"][0].update(TQUCOD="ชน", TFACTOR=1.0)
     found = compare(_in_unit(samples()[2], "พค", "7"), sim.book, recs[0]["docnum"])
     assert [d["field"] for d in found["diffs"]] == ["line1.unit", "line1.factor"]
+
+
+def test_a_service_line_takes_the_invoice_wording_where_the_book_lets_the_name_be_edited():
+    """对照直写 G-08：非库存行直写写票面品名。品名可改的账套填进品名格；不可改的没有这一格，照旧。"""
+    for inject in ({"name_column": "ค่าบริการทั่วไป"}, {}):
+        draft = samples()[0]
+        draft.lines[0].name = "ค่าขนส่งเดือน ต.ค."
+        recs, sim, _site, _shots = run_docs([draft], with_ai=False, inject=inject)
+        assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"], recs[0]
+        names = [row.get("name") for row in sim.saved_grid]
+        assert names[:2] == (["ค่าขนส่งเดือน ต.ค.", "ค่าบริการทั่วไป"] if inject else [None, None])

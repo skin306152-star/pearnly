@@ -622,6 +622,7 @@ class FakeExpress:
         docnum = docnum or self.head.get("_docnum", "")
         if any(r["DOCNUM"] == docnum for r in self.book["STCRD"]):
             return
+        self.saved_grid = [dict(r) for r in self.grid]
         for i, r in enumerate(self.complete_rows(), start=1):
             self.book["STCRD"].append({"_row": len(self.book["STCRD"]), "_del": False, "DOCNUM": docnum, "SEQNUM": str(i),
                                        "STKCOD": r["item"], "LOCCOD": r.get("loc", "01"), "TRNQTY": float(r["qty"]),

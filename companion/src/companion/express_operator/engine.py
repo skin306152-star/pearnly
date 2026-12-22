@@ -1249,7 +1249,7 @@ class Engine:
     def _past_name_column(self, where: str, text: str, line, item_x: int) -> None:
         """有的账套录单时品名可以改：品码回车先停在品名格、再回车才到仓格（12-20 测试机 1 NLTTEST 赊销 STOCK-CP-IV；69EXP\\TEST
         不停）。原来不认这一格：仓码打进品名、数量打进仓格，Express 拿数量当仓码去查、弹查找框，整张作废占号。停在品名格就再按一下
-        回车，品名不改。最多一格。"""
+        回车；库存行品名不改，非库存行填票面品名（12-22，同直写）。最多一格。"""
         focus = self._cell()
         deadline = self.clock() + UNIT_WAIT_S
         # Express 慢：焦点还停在品码格，格里的字是品码不是品名，先等它走开再认（认错多按一次回车，后面整行错位）
@@ -1263,6 +1263,10 @@ class Engine:
         if self._is_name_cell(line, str(focus.get("text") or "")):
             self._line_cell = "name"
             self._event("name_column", where=where)
+            if line.name and _norm(line.name) != _norm(str(focus.get("text") or "")):
+                self._type_cell(f"{where}.name", line.name, text)
+                if self._line_recovered:
+                    return
             self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": 400}], text, {"stage": "line"})
         self._line_cell = "loc"
 
