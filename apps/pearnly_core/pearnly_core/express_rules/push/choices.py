@@ -39,7 +39,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -283,7 +283,18 @@ def several_party_rows(config, direction, tax) -> List[Dict[str, Any]]:
     side_key = "reported_customers" if direction == "sales" else "reported_suppliers"
     if len(digits(tax)) != 13:
         return []
-    return [row for row in _rows((config or {}).get(side_key)) if digits(row.get("tax_id")) == digits(tax)]
+    rows = _rows((config or {}).get(side_key))
+    return list(_by_tax(rows).get(digits(tax)) or ())
+
+
+def _by_tax(rows) -> Dict[str, List[Dict[str, Any]]]:
+    """对方档按税号（只留数字）分开，先后照主档。"""
+    def build():
+        found: Dict[str, List[Dict[str, Any]]] = {}
+        for row in rows:
+            found.setdefault(digits(row.get("tax_id")), []).append(row)
+        return found
+    return reuse.derived(rows, "tax", build)
 
 
 def several_party_taxes(config) -> Dict[str, set]:
@@ -399,17 +410,34 @@ def _money(value):
 
 
 def _rows(value) -> List[Dict[str, Any]]:
-    return [row for row in value or [] if isinstance(row, Mapping) and str(row.get("code") or "").strip()]
+    return reuse.derived(value, "rows", lambda: [row for row in value or [] if isinstance(row, Mapping)
+                                                 and str(row.get("code") or "").strip()])
 
 
 def _codes(rows) -> set:
-    return {str(row["code"]).strip() for row in rows}
+    return reuse.derived(rows, "codes", lambda: {str(row["code"]).strip() for row in rows})
+
+
+def _norms(rows) -> List[str]:
+    """各行的规范名称（与 ``rows`` 同序）。"""
+    return reuse.derived(rows, "norms", lambda: [norm_name(row.get("name")) for row in rows])
+
+
+def _named(rows) -> Dict[str, Any]:
+    """规范名称 → 编码（同名的取后面那件；没有名称的不算）。"""
+    return reuse.derived(rows, "named", lambda: {norm: row["code"] for row, norm in zip(rows, _norms(rows)) if norm})
+
+
+def _counts(rows) -> Counter:
+    """规范名称 → 几件。"""
+    return reuse.derived(rows, "counts", lambda: Counter(norm for norm in _norms(rows) if norm))
 
 
 def _split_stock(catalog):
     """账套物料分成（库存品, 其它）：没标类别的按库存品（同目录口径）。"""
-    stock = [row for row in catalog if str(row.get("kind") or "stock") == "stock"]
-    return stock, [row for row in catalog if str(row.get("kind") or "stock") != "stock"]
+    return reuse.derived(catalog, "stock", lambda: (
+        [row for row in catalog if str(row.get("kind") or "stock") == "stock"],
+        [row for row in catalog if str(row.get("kind") or "stock") != "stock"]))
 
 
 def _party(fields, direction):
@@ -625,12 +653,11 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     items: Dict[str, str] = {}
     kinds: Dict[str, str] = {}
     if rows_all and catalog:
-        names = {norm_name(row.get("name")): row["code"] for row in products if norm_name(row.get("name"))}
-        other_names = {norm_name(row.get("name")) for row in others if norm_name(row.get("name"))}
+        names, other_names = _named(products), _named(others)
         codes, other_codes = _codes(products), _codes(others)
         # 同名几件（库存与非库存一起数）：照名找会取到哪件说不准（12-15 69SINCER「น้ำแข็งยูนิต」按袋、按公斤两件，照名配到按公斤那件），
         # 不照名配、出题让人选（不预选），选了才把码写到行上（评估 docs/work/2026-12-18-gaps-711-评估.md 一）
-        name_counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
+        name_counts = _counts(catalog)
         several = {norm for norm, count in name_counts.items() if count > 1}
         for line, own in zip(rows_all, own_kinds):
             if str(line.get("code") or "").strip():
@@ -832,7 +859,7 @@ def _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products, 
     主档目录没报上来（旧版小助手）判不出新不新：不列。答案按存货题同一个归类键（:func:`item_subject`）读；只有勾了（``Y``）才列。"""
     if not rows_all or not catalog:
         return {}
-    names = {norm_name(row.get("name")) for row in products if norm_name(row.get("name"))}
+    names = _named(products)
     out: Dict[str, str] = {}
     seen = set()
     for line, kind in zip(rows_all, line_kinds(rows_all, posting_kind, kinds)):
@@ -1051,8 +1078,8 @@ def refused_party_question(fields, direction, config, applied, needed) -> Option
     same = [row for row in rows if len(wanted) == 13 and digits(row.get("tax_id")) == wanted]
     similar = same or suspected_duplicates(rows, tax, name)
     if not similar and norm_name(name):
-        similar = [row for row in rows if norm_name(name) in norm_name(row.get("name"))
-                   or (norm_name(row.get("name")) or "\0") in norm_name(name)]
+        wanted = norm_name(name)
+        similar = [row for row, norm in zip(rows, _norms(rows)) if wanted in norm or (norm or "\0") in wanted]
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
                for row in (similar or rows)[:2000]]
     several = several_party_question(fields, direction, rows)
@@ -1125,27 +1152,44 @@ def suspected_duplicates(rows, tax, name) -> list:
     ② 没有同税号的档、有完全同名的档（两边去法人前缀后空白归一相同，税号与票面不同的别家不算）：桌面版直接用它；
     ③ 否则名称归一（去法人前缀、只留字母数字）相同、或相似度 ≥ :data:`DUP_RATIO` 的别的档（税号不同或缺）就是疑似重复。
     核心名太短（< 3 个字）桌面版不比。"""
+    rows = _rows(rows)
+    if not reuse.active():
+        return _suspected(rows, tax, name)
+    # 同一批里同一家的票只比一次名称
+    return list(reuse.derived(rows, ("suspected", digits(tax), str(name or "")), lambda: _suspected(rows, tax, name)))
+
+
+def _by_name(rows) -> Dict[str, List[Dict[str, Any]]]:
+    """对方档按名称分开（原样与去掉称谓后各算一个写法，空白归一）。"""
+    def build():
+        found: Dict[str, List[Dict[str, Any]]] = {}
+        for row in rows:
+            for text in {_norm_space(row.get("name")), _norm_space(_strip_prename(row.get("name")))}:
+                found.setdefault(text, []).append(row)
+        return found
+    return reuse.derived(rows, "name", build)
+
+
+def _suspected(rows, tax, name) -> list:
     import difflib
 
     wanted_tax = digits(tax)
-    rows = [row for row in rows or () if isinstance(row, Mapping) and str(row.get("code") or "").strip()]
-    if wanted_tax and any(digits(row.get("tax_id")) == wanted_tax for row in rows):
+    if wanted_tax and _by_tax(rows).get(wanted_tax):
         return []
     core = _norm_space(_strip_prename(name))
     # 完全同名（两边去掉称谓再比）的档桌面版直接用它——税号与票面不同（别家）的不算（同桌面版 ``_find_code`` ③，12-15）
-    if core and any(_norm_space(row.get("name")) == core or _norm_space(_strip_prename(row.get("name"))) == core
-                    for row in same_entity_possible(rows, tax)):
+    if core and same_entity_possible(_by_name(rows).get(core), tax):
         return []
     target = _norm_match(name)
     if len(target) < 3:
         return []
     found = []
-    for row in rows:
-        other = digits(row.get("tax_id"))
-        if wanted_tax and other and other == wanted_tax:
+    names = reuse.derived(rows, "norm", lambda: [_norm_match(row.get("name")) for row in rows])
+    for row, cand in zip(rows, names):
+        # 相似度最高也只有 2×短的 ÷ 两个之和：长度差太多的不用逐字比（同 ``SequenceMatcher.real_quick_ratio``）
+        if not cand or 2.0 * min(len(target), len(cand)) / (len(target) + len(cand)) < DUP_RATIO:
             continue
-        cand = _norm_match(row.get("name"))
-        if cand and (cand == target or difflib.SequenceMatcher(None, target, cand).ratio() >= DUP_RATIO):
+        if (cand == target or difflib.SequenceMatcher(None, target, cand).ratio() >= DUP_RATIO):
             found.append(row)
     return found
 
@@ -1236,6 +1280,10 @@ def _expense_lane_now(fields, applied) -> bool:
 def catalog_accounts(catalog, *, sales=False) -> Dict[str, str]:
     """账套物料目录里非库存品按规范品名 → 它挂的科目（CC 桌面版 1.12.28 起上报 ``account`` / ``income``）：同名几件、科目不一的不算。
     原生一行一件物料、科目跟着物料走（12-14 真账统计），同名物料就是人手录时会选的那件。旧版目录不带科目时为空。"""
+    return reuse.derived(catalog, ("accounts", bool(sales)), lambda: _catalog_accounts(catalog, sales))
+
+
+def _catalog_accounts(catalog, sales) -> Dict[str, str]:
     key = "income" if sales else "account"
     found: Dict[str, set] = {}
     for row in catalog or ():
@@ -1374,7 +1422,7 @@ def rejected_parties(rows, tax, name) -> List[str]:
     if len(tax) == 13:
         found = [row for row in rows if digits(row.get("tax_id")) == tax]
     elif wanted:
-        found = [row for row in rows if norm_name(row.get("name")) == wanted]
+        found = [row for row, norm in zip(rows, _norms(rows)) if norm == wanted]
     else:
         found = []
     return list(dict.fromkeys(str(row["code"]).strip() for row in found))[:MAX_REJECTED]
@@ -1388,9 +1436,10 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
     「编码 = 科目码」那件物料，不按品名新建，不在这里。返回 ``{规范品名: {"choice", "code"}}``，`apply_to_payload` 写到服务行上。"""
     stock, others = _split_stock(catalog)
     other_codes, codes = _codes(others), _codes(stock)
-    counts = Counter(norm_name(row.get("name")) for row in catalog if norm_name(row.get("name")))
-    other_names = {norm_name(row.get("name")) for row in others}
-    other_code_by_name = {norm_name(row.get("name")): str(row.get("code") or "").strip() for row in others}
+    counts = _counts(catalog)
+    other_names = reuse.derived(others, "norm_set", lambda: set(_norms(others)))
+    other_code_by_name = reuse.derived(others, "code_by_name", lambda: {
+        norm: str(row.get("code") or "").strip() for row, norm in zip(others, _norms(others))})
     asked = {question.get("subject") for question in needed if question.get("kind") == "item"}
     services: Dict[str, Dict[str, str]] = {}
     for line, own in zip(rows_all, own_kinds):

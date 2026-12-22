@@ -29,6 +29,7 @@ from pearnly_core.shell import entitlements
 
 from pearnly_cowork.masters import push_inputs
 from pearnly_cowork.targets import TargetAccess, TargetEvidence, catalog_groups
+from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_cowork.targets.projection import normalize_projection, normalize_scope
 from pearnly_core.mrerp import masters as master_rules, menus as menu_rules
@@ -700,6 +701,15 @@ def install_snapshot(name, observation, request_id, expected_revision, preparati
 def read_for_push(connection_id, workspace, client=None, actor=None, lock=True):
     if lock is not True:
         _error("connection.lock_required")
+    if not reuse.active():
+        return _read_for_push(connection_id, workspace, client, actor)
+    # 一批单一起判定（只看不写）：连接照旧先锁上（读主档 / 历史的请求同一时刻只排一个），版本没变就用这一批读过的那份
+    now = frappe.db.get_value(CONNECTION, connection_id, "record_revision", for_update=True) if connection_id else None
+    key = ("read_for_push", connection_id, workspace, client or "", actor or frappe.session.user, now)
+    return reuse.once(key, lambda: _read_for_push(connection_id, workspace, client, actor))
+
+
+def _read_for_push(connection_id, workspace, client=None, actor=None):
     doc = _read(CONNECTION, connection_id, lock=True)
     actor = access.require_connection(doc, actor=actor)
     if (doc.workspace, doc.client or "") != (workspace, client or ""):

@@ -17,6 +17,8 @@ import contextvars
 
 import frappe
 
+from pearnly_core.express_rules.push import reuse
+
 SESSION = "Pearnly Assistant Session"
 LEDGER_NEEDED = "ledger_needed"  # 同 Cowork `write_scope.LEDGER_NEEDED`
 NONE = "none"  # :func:`pinned` 的 status：这家这个月一本可选的都没有（共用层 `ledger.NONE`）
@@ -83,6 +85,11 @@ def session() -> str:
 
 
 def _conversation_of(task):
+    """:func:`_read_conversation`；一批单一起判定时只取一次（只读）。"""
+    return reuse.once(("erp_conversation", task, session()), lambda: _read_conversation(task))
+
+
+def _read_conversation(task):
     """(对话挂的公司, 本对话账套 `ledger.current` 的样子或 None)：代录任务按任务的会话，否则按此刻的对话；都不在回 ("", None)。"""
     from pearnly_core.assistant import ledger, projects
 

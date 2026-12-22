@@ -18,7 +18,7 @@ import frappe
 
 from pearnly_core.assistant import guided as assistant_guided
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import question_context
+from pearnly_core.express_rules.push import question_context, reuse
 from pearnly_core.express_rules.push import service_vat, stock_acc_group
 from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.preflight import ExpressContext
@@ -74,8 +74,9 @@ def new_stock_group(payload, config) -> tuple:
 def _current_codes(pages, config):
     """明细行的存货码（ERP 商品上记的 Express 编码）这份账套里已经没有了（Express 改了 / 删了，ERP 还没同步）：去掉这个码，
     交给写账规则按品名认，认不出就停下让人在 ERP 里选（不把认不出的码交给电脑，写一次失败一次）。没读到存货表时不核。"""
-    codes = {str(row.get("code") or "").strip() for row in config.get("reported_products") or []
-             if str(row.get("kind") or "stock") == "stock"}
+    catalog = config.get("reported_products")
+    codes = reuse.derived(catalog, "stock_codes", lambda: {str(row.get("code") or "").strip() for row in catalog or []
+                                                           if str(row.get("kind") or "stock") == "stock"})
     if not codes:
         return pages
     for item in pages[0]["fields"]["items"]:

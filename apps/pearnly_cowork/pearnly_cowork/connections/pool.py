@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 import frappe
 from frappe import _
 
+from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.targets import identity as rules
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key as identity
 from pearnly_core.cc_desktop.wire import report_rules, route_contracts
@@ -841,6 +842,11 @@ def facts(connection, account_key):
     key = identity(account_key)
     if not connection or not key:
         return None
+    # 一批单一起判定时（`express_rules.push.reuse`）同一份账套只读、只解析一次，各张共用、只读不改
+    return reuse.once(("facts", connection, key), lambda: _facts(connection, key))
+
+
+def _facts(connection, key):
     row = frappe.db.get_value(FACTS, facts_name(connection, key), ["body", "routine", "seen_at", "source_device"],
                               as_dict=True)
     if not row:

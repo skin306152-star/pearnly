@@ -14,7 +14,7 @@ from pearnly_cowork.connections import access as connection_access
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.assistant import guided as assistant_guided
-from pearnly_core.express_rules.push import stock_acc_group
+from pearnly_core.express_rules.push import reuse, stock_acc_group
 from pearnly_core.express_rules.targets import stock_groups
 from pearnly_cowork.contracts import document_policy as policy_rules
 from pearnly_core.express_rules.contracts import codes as code_rules
@@ -503,7 +503,9 @@ def _company_rules(connection, account_set, account_row):
         try:
             if callable(account_row):
                 account_row = account_row()
-            found = frappe.get_attr(path)(connection, account_set, account_row)
+            # 一批单一起判定时同一份账套的规则只取一次（只读）
+            found = reuse.once(("company_rules", path, connection, account_set),
+                               lambda: frappe.get_attr(path)(connection, account_set, account_row))  # noqa: B023
         except Exception:  # noqa: BLE001 — 取规则失败只让这一张多问一次，不挡推送
             frappe.log_error(title="Cowork push company choices failed", message=frappe.get_traceback()[-1500:])
             frappe.clear_messages()
@@ -878,10 +880,13 @@ def masters_message(masters) -> str:
 def account_masters(connection, account_set):
     """这份 Express 账套的主档在不在；缺的、读过很久的请电脑读（`connections.ensure_account_masters`，同一时刻只排一个）。
     建了请求就当场提交（网页取「要选的项」是 GET，不提交就被回滚掉）。"""
-    found = connections.ensure_account_masters(connection, account_set)
-    if found.pop("requested", False):
-        frappe.db.commit()
-    return found
+    def ask():
+        found = connections.ensure_account_masters(connection, account_set)
+        if found.pop("requested", False):
+            frappe.db.commit()
+        return found
+
+    return dict(reuse.once(("account_masters", connection, account_set), ask))  # 一批单一起判定时同一份账套只问一次
 
 
 def party_field(decision) -> dict:
@@ -1083,7 +1088,7 @@ def _express_context(doc, loaded, account_set_key):
         frappe.throw(_(error.code), frappe.PermissionError if error.status_code == 403 else frappe.ValidationError)
     selected = endpoint_with_account_choice(deepcopy(loaded.endpoint), choice)
     own_tax = _own_tax(doc, loaded.doc.name, target.account_set)[0]
-    history_value = storage.project(doc)
+    history_value = storage.project(doc, warn=not reuse.active())  # 一批单一起判定用不到疑似重复提醒，不逐张查
     history_value.update(id=doc.name, client_id=doc.client or None,
         tenant_id=loaded.access.tenant_id, workspace_client_id=doc.workspace)
     pages = history_value.get("pages") or []
@@ -1098,7 +1103,8 @@ def _express_context(doc, loaded, account_set_key):
     preparation, _evidence = preparation_sources.collect(loaded, target,
         seller_tax=seller_tax if direction == 'purchase' else '',
         invoice_date=invoice_date.isoformat() if invoice_date else None)
-    selected['config'].update(deepcopy(preparation['reported_config']))
+    reported = preparation['reported_config']
+    selected['config'].update(reported if reuse.active() else deepcopy(reported))  # 一批单一起判定时共用一份、只读
     return {"target": target, "flat": flat, "fields": fields, "direction": direction, "preparation": preparation,
             "selected": selected, "history_value": history_value, "own_tax": own_tax, "account_row": account_row,
             "invoice_date": invoice_date}

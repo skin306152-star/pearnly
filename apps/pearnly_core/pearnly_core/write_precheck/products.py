@@ -64,7 +64,10 @@ def check(company, doc_ids, hint="", assume=None) -> dict:
     if assume and "assume" in params:
         # 暂答只交给声明了这个参数的产品（没声明的照已记下的判，暂答带出的题等交了再出）
         extra["assume"] = {str(doc_id): list(rows) for doc_id, rows in assume.items() if rows}
-    found = function(company, list(doc_ids), **extra)
+    from pearnly_core.express_rules.push import reuse
+
+    with reuse.reading():  # 一批单同一份账套的主档、连接只读一次（只看不写）
+        found = function(company, list(doc_ids), **extra)
     return found if isinstance(found, dict) else {"documents": []}
 
 

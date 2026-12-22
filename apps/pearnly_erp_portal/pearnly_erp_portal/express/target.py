@@ -17,6 +17,7 @@ CC 对话 / 代录任务里（A 线 11-12）：调用方经 `conversation.wanted
 import frappe
 from frappe import _
 from pearnly_core.cc_desktop import books
+from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.targets import account_match
 
 from pearnly_erp_portal.express import choices, contracts, conversation
@@ -43,7 +44,9 @@ def candidates(company_row, day) -> list:
 def named(company_row, wanted) -> dict | None:
     """这家公司（税号 + 分店）名单里的那一本（``wanted`` 是账套键）；不在名单里回 None。"""
     tax = contracts.tax13(company_row.get("tax_id"))
-    every = books.for_company(tax, company_row.get("branch")) if tax and wanted else []
+    # 一批单一起判定时同一家的账套名单只取一次（只读）
+    every = reuse.once(("erp_books", tax, company_row.get("branch")),
+                       lambda: books.for_company(tax, company_row.get("branch"))) if tax and wanted else []
     return next((item for item in every if item["key"] == wanted), None)
 
 

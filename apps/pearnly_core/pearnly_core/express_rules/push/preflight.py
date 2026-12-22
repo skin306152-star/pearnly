@@ -15,7 +15,7 @@ from pearnly_core.express_rules.push.doc_sanity import check_document
 from pearnly_core.express_rules.push.mapper import build_express_payload
 from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
 from pearnly_core.express_rules.push.history import flatten_history_for_mrerp
-from pearnly_core.express_rules.push import confidence, ledger
+from pearnly_core.express_rules.push import confidence, ledger, reuse
 
 @dataclass(frozen=True)
 class ExpressContext:
@@ -199,7 +199,7 @@ def preflight_express(
     posting_kind:本批过账去向(录入向导每批开关)· 销项/进项两个 mapper 都消费:销项据此扣
     库存结转 COGS,进项据此建库存品真入库(合起来才是一条闭环)· 解析口径见 posting_kind 模块。
     """
-    endpoint, history = deepcopy(endpoint), deepcopy(history)
+    endpoint, history = reuse.copied(endpoint), deepcopy(history)
     config = (endpoint or {}).get("config") or {}
     pf = Preflight()
 

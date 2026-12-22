@@ -16,6 +16,7 @@ import frappe
 
 from pearnly_core.cc_desktop.contracts import MAPPING_KEYS
 from pearnly_core.cc_desktop.wire import report_rules
+from pearnly_core.express_rules.push import reuse
 
 FOLDER = "erp_express_facts"
 # 读回那一刻的附带信息（CC 桌面版 meta：读的哪个文件夹、各表读了几行、各键条数），`masters._land` 存进资料里这一键
@@ -73,7 +74,14 @@ def exists(key) -> bool:
 
 
 def load(key):
-    """读回来的整份（没读过回 None）。"""
+    """读回来的整份（没读过回 None）。一批单一起判定时（`express_rules.push.reuse`）同一份账套只读一次，各张共用、只读。"""
+    found = reuse.once(("erp_facts", key), lambda: _load(key))
+    if found is None:
+        reuse.forget("erp_facts")  # 还没读过的不记：请电脑读好了，同一批后面的单就用得上
+    return found
+
+
+def _load(key):
     try:
         with open(_path(key), "rb") as handle:
             return json.loads(gzip.decompress(handle.read()))
@@ -123,6 +131,10 @@ def reported(data) -> dict:
     """整份结果 → 写账规则认的账套资料（``reported_*``，与 Cowork 心跳的净化同一套）。"""
     if not isinstance(data, dict):
         return {}
+    return dict(reuse.derived(data, "reported", lambda: _reported(data)))
+
+
+def _reported(data) -> dict:
     out = {
         "reported_customers": report_rules.sanitize_catalog(data.get("customers") or [], report_rules.CUSTOMER_KEYS),
         "reported_suppliers": report_rules.sanitize_catalog(data.get("suppliers") or [], report_rules.SUPPLIER_KEYS),
