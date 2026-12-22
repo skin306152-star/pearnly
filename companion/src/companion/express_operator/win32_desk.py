@@ -1015,7 +1015,7 @@ class WindowsDesk:
             raise Hung(f"express not responding ({state.get('why', '')})")
 
     GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
-                       "click", "drag", "scroll", "mouse"})
+                       "box_active", "click", "drag", "scroll", "mouse"})
 
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
@@ -1037,6 +1037,8 @@ class WindowsDesk:
                   "close_express": self.close_express}
         if op in simple:
             return simple[op]()
+        if op == "box_active":
+            return {}  # 真键盘做法 Express 本来就在前台
         if op == "maximize_main":
             self.guard()
             user32.ShowWindowAsync(HWND(self.main_window()["hwnd"]), 3)

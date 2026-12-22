@@ -52,7 +52,7 @@ READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsi
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
              "close_form",
-             "activate", "us_layout", "move", "mouse"}
+             "activate", "box_active", "us_layout", "move", "mouse"}
 
 
 class NeedHuman(Exception):
@@ -1377,8 +1377,16 @@ class Engine:
         def is_open() -> bool:
             return any(name in self._text(w) for w in self.state().get("windows", []))
 
+        active = False
         for cell, value in (("unit", line.unit_code), ("factor", line.factor)):
             if not same(value, self.seen(self.state())[1]):
+                if not active:
+                    # 要改框里的字（D-11，12-22 真机逐种试过）：Express 不在前台时，这个框认为自己没激活，打进去的单位不当成改过，按「ตกลง」
+                    # 又还原、弹 13；先让它以为自己是激活的就认，之后倍数格回车会像真键盘那样直接关框
+                    self.step(where, [{"do": "box_active"}, {"do": "wait", "ms": 200}], text, {"stage": "line"})
+                    active = True
+                    if self._line_recovered:
+                        return
                 self._type_cell(f"{where}.{cell}", value, text)
                 if self._line_recovered:
                     return
