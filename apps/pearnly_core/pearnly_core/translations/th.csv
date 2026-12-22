@@ -810,6 +810,7 @@ Saved as a draft; confirm it before it can be pushed,บันทึกเป็
 Saved push choices,บันทึกตัวเลือกการส่งแล้ว
 Saving push choices,กำลังบันทึกตัวเลือกการส่ง
 "Scan to add this account, then send the bind code in LINE.",สแกนเพื่อเพิ่มเพื่อน แล้วส่งรหัสผูกนี้ใน LINE
+See all records,ดูรายการทั้งหมด
 Seen At,เวลารายงาน
 Select Columns,เลือกคอลัมน์
 Select account,เลือกรหัสบัญชี
@@ -1862,6 +1863,7 @@ shell.wait.checking,กำลังตรวจสอบ {0}/{1} หน้า
 shell.wait.elapsed,ผ่านไป {0} วินาที
 shell.wait.pages,อ่านแล้ว {0}/{1} หน้า · {2}%
 state is invalid or has expired,state ไม่ถูกต้องหรือหมดอายุ
+team.allRecords,ดูรายการทั้งหมด
 upload.deferred,ยังอัปโหลดไม่ได้ในขณะนี้ กรุณาลองใหม่ภายหลัง
 upload.fileEmpty,ไฟล์ว่างเปล่า
 upload.tooLarge,ไฟล์มีขนาดเกิน {0} MB

@@ -810,6 +810,7 @@ Saved as a draft; confirm it before it can be pushed,保存すると下書きに
 Saved push choices,送信の選択を保存しました
 Saving push choices,送信の選択を保存しています
 "Scan to add this account, then send the bind code in LINE.",スキャンして友だち追加し、LINEでこの連携コードを送信してください。
+See all records,すべての記録を表示
 Seen At,報告日時
 Select Columns,列の選択
 Select account,勘定科目を選択
@@ -1862,6 +1863,7 @@ shell.wait.checking,確認中 {0}/{1} ページ
 shell.wait.elapsed,経過 {0} 秒
 shell.wait.pages,{0}/{1} ページ読み取り済み · {2}%
 state is invalid or has expired,state が無効か期限切れです
+team.allRecords,すべての記録を表示
 upload.deferred,現在アップロードできません。後でもう一度お試しください。
 upload.fileEmpty,ファイルが空です
 upload.tooLarge,ファイルが {0} MB を超えています

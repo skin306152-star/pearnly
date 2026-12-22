@@ -648,7 +648,6 @@ User Settings	用户菜单	เมนูผู้ใช้	ユーザーメニュ�
 Email	邮箱	อีเมล	メール	cowork.team.email
 Initial Password	初始密码	รหัสผ่านเริ่มต้น	初期パスワード	cowork.team.password
 Job Roles	功能权限	สิทธิ์การใช้งาน	機能権限	cowork.team.roles
-See all records	看全部记录	ดูรายการทั้งหมด	すべての記録を表示	cowork.team.allRecords
 Last Login	最后登录	เข้าใช้ล่าสุด	最終ログイン	cowork.team.lastLogin
 Status	状态	สถานะ	状態	cowork.team.status
 Active	正常	ใช้งาน	正常	cowork.team.active
