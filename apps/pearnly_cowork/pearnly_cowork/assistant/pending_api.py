@@ -27,6 +27,7 @@
   第 51 条，10-16 审查）：点按钮的会计员只用网页或手机、或账套只在那台电脑上时照样推得进去。CC 对话里主动推送仍按发起人。
 """
 import json
+import time
 
 import frappe
 from frappe import _
@@ -257,13 +258,14 @@ def push_to_account_set(document, account_set_key, posting_kind=None) -> tuple[d
     out = _answer(name, result)
     if accepted and current:
         out["current_book"] = current["value"]
-        out.update(_settled(_continue_group(current, name)))
+        out.update(_settled(*_continue_group(current, name)))
     return out, result
 
 
-def _settled(names) -> dict:
-    """同组接着判了的单 → 回包里的张数 ``settled``，非 0 时另带单据名 ``settled_documents``（CC 工具列出来交 CC 转告）。"""
-    return {"settled": len(names), **({"settled_documents": list(names)} if names else {})}
+def _settled(names, rest=0) -> dict:
+    """同组接着判了的单 → 回包里的张数 ``settled``，非 0 时另带单据名 ``settled_documents``（CC 工具列出来交 CC 转告）；
+    还有没看的交后台接着判时带 ``settling``（真）。"""
+    return {"settled": len(names), **({"settled_documents": list(names)} if names else {}), **({"settling": True} if rest else {})}
 
 
 def _remember(found) -> None:
@@ -273,16 +275,18 @@ def _remember(found) -> None:
 
 
 HISTORY = "Cowork OCR History"
-# 记住现用账套时，同一组还停在「多份账套」的单一次最多接着判这么多张（每张一次只看不记的判定）；多的仍停着，展开时预选记住的那份
-GROUP_MAX = 50
-GROUP_SCAN = 500
+# 记住现用账套时，人在等的这一次请求里先接着判这么多张、最多这么久（每张一次只看不记的判定，约零点几秒）；其余交后台按同一套
+# 接着判完（`continue_group`），后台一段最多 GROUP_STEP_SECONDS、没完再排一段（同定时任务的 `pump.STEP_SECONDS`，不占住别的后台任务）
+GROUP_NOW = 50
+GROUP_SECONDS = 20
+GROUP_STEP_SECONDS = 45
 GROUP_FIELDS = ["name", "invoice_date", "seller_name", "seller_tax", "buyer_name", "buyer_tax", "intake_target",
                 "push_connection", "push_account_set", "last_push_status", "last_push_reason", "last_push_record",
                 "auto_class", "auto_reasons", "source", "posting_kind", "workspace", "owner", "creation"]
 LINE_SOURCE = "cowork_line"  # 同 `push.automation.sweep.LINE_SOURCE`
 
 
-def _continue_group(found, chosen) -> list:
+def _continue_group(found, chosen) -> tuple[list, int]:
     """刚记住了这家公司这一组现用的账套（``found``：`companies.pending.current_book_choice` / `current_book_rechoice` 的结果，
     已提交）：这个工作空间里同一组（同公司、同分店、同一段、同一组候选，按各单自己的候选现算出同一个键）还停在「多份账套」的
     别的单（定时任务 T1 的「多于一份」、自动推前判出的 ``book_many``；``chosen`` 是刚选的那张，已推），按记住的那份接着判
@@ -294,24 +298,115 @@ def _continue_group(found, chosen) -> list:
     - 都定了 → 原因清掉，判定（`application.assess`，与扫描、定时任务同一套）记在票上：A / B 冻结提议（待处理「推送」），
       C 成「没推」交人。档位允许自动推的也只出提议：这几张不替人推，推送照旧由人发起。
 
-    推送去向都改成记住的那份。判的时候出错、另一份有了更新录入要重问（仍判出 ``book_many``）的不动，照旧停着。回接着判了的
-    单据名（按单据日期先后）。"""
+    推送去向都改成记住的那份。判的时候出错、另一份有了更新录入要重问（仍判出 ``book_many``）的不动，照旧停着。回（这一次接着判了的
+    单据名，按单据日期先后；交后台接着看的、他看得到的张数）。同事的单都不带。"""
     from pearnly_cowork.companies import pending
     from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
 
-    rows = frappe.get_all(HISTORY, filters={"workspace": found["workspace"], "push_connection": ["is", "set"],
-                                            "invoice_date": ["is", "set"],
-                                            "last_push_status": ["not in", list(pending.SETTLED)],
-                                            "guide_rejected": 0},   # 引导卡上拒绝的单不算
+    rows = frappe.get_all(HISTORY,  # bounded: 只取本工作空间里还停在「多份账套」的单
+                          filters={"workspace": found["workspace"], "push_connection": ["is", "set"],
+                                   "invoice_date": ["is", "set"],
+                                   "last_push_status": ["not in", list(pending.SETTLED)],
+                                   "guide_rejected": 0},   # 引导卡上拒绝的单不算
                           or_filters=[["last_push_reason", "=", ACCOUNT_SET_AMBIGUOUS],
                                       ["auto_reasons", "like", f"%{pending.BOOK_MANY}%"]],
-                          fields=GROUP_FIELDS, order_by="invoice_date asc", limit_page_length=GROUP_SCAN)
-    settled, colleagues = [], []
-    for row in rows:
-        if len(settled) + len(colleagues) >= GROUP_MAX:
-            break
-        if row.name == chosen or not (row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or pending.book_many(row)):
+                          fields=GROUP_FIELDS, order_by="invoice_date asc",
+                          limit_page_length=0)
+    rows = [row for row in rows if row.name != chosen and _waits_for_book(row)]
+    settled, seen = _carry_on(found, rows, GROUP_NOW, GROUP_SECONDS)
+    rest = rows[seen:]
+    if rest:
+        _later("continue_group", found, [row.name for row in rest])
+    owners = {row.owner for row in rest}
+    visible = {owner for owner in owners if scope.sees(owner)}  # loop-query: 一组单的几位所有者
+    return settled, sum(row.owner in visible for row in rest)
+
+
+def _later(method, found, names):
+    """排后台接着判。网页请求里不切身份（`frappe.set_user` 会改当前会话），同事的单也走这里。"""
+    frappe.enqueue(f"pearnly_cowork.assistant.pending_api.{method}", queue="default", enqueue_after_commit=True,
+                   found=found, names=names)
+    frappe.db.commit()
+
+
+def continue_group(found, names):
+    """（后台）同组余下的单接着判（见 `_continue_group`），以选账套的那个人的身份；轮到时重读一次，已经不停在「多份账套」的不动；
+    排着或判着时这一组改选了另一份就停（改选那一次自己会接着判）。"""
+    names = list(names)
+    rows = {row.name: row for row in frappe.get_all(HISTORY, filters={"name": ["in", names], "guide_rejected": 0},
+                                                    fields=GROUP_FIELDS + ["guide_rejected"], limit_page_length=len(names))}
+    waiting = [rows[name] for name in names if name in rows and _waits_for_book(rows[name])]
+    # overwrite-ok: 写之前逐张加锁重看还在不在等（_still_waits），不写回这里读出的值
+    _settled_now, seen = _carry_on(found, waiting, len(waiting), GROUP_STEP_SECONDS)
+    if waiting[seen:]:
+        _later("continue_group", found, [row.name for row in waiting[seen:]])
+    frappe.db.commit()
+
+
+def continue_colleagues(found, names):
+    """（后台）选「现用账套」的人看不到的同事的单（`_carry_on` 已核过是同一组），以各自所有者的身份接着判，不限张数：一段最多
+    ``GROUP_STEP_SECONDS``、没完再排一段。排队期间已推走、已不停在「多份账套」的，和所有者已停用、没有录入权限的跳过，照旧停着；
+    这一组改选了另一份就停。"""
+    from pearnly_cowork.companies import pending
+
+    names, until = list(names), time.monotonic() + GROUP_STEP_SECONDS
+    for index, name in enumerate(names):
+        if time.monotonic() > until:
+            _later("continue_colleagues", found, names[index:])
+            return
+        if not _still_remembered(found):  # loop-query: 一段最多几十秒
+            return
+        # 排队期间这张可能已被推走、删掉：逐张加锁读此刻的样子再判
+        row = frappe.db.get_value(HISTORY, name, [*GROUP_FIELDS, "guide_rejected"], as_dict=True, for_update=True)  # loop-query: 逐张判
+        ready = bool(row) and scope.allowed("intake", row.owner)  # loop-query: 逐张判，各自的所有者
+        if not ready or row.guide_rejected or not _waits_for_book(row):
+            frappe.db.commit()  # 放开这一行的锁
             continue
+        try:
+            with pending._as(row.owner):
+                _continue_one(row, found["value"])  # loop-query: 逐张判
+            frappe.db.commit()
+        except Exception:  # noqa: BLE001 — 一张出意外只记日志、照旧停着，不挡别的
+            frappe.db.rollback()
+            frappe.clear_messages()
+            frappe.log_error(title="Cowork current account set: continuing a colleague's document failed",
+                             message=frappe.get_traceback()[-1500:])
+
+
+def _still_remembered(found) -> bool:
+    """这家公司这一组此刻记住的还是 ``found`` 那一份（没有人改选、没有人删掉）。"""
+    from pearnly_cowork.history import document_policy as policy_store
+
+    return policy_store.read(found["workspace"]).get(found["key"]) == found["value"]
+
+
+def _waits_for_book(row) -> bool:
+    from pearnly_cowork.companies import pending
+    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
+
+    return str(row.get("last_push_status") or "") not in pending.SETTLED and (
+        row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or bool(pending.book_many(row)))
+
+
+def _still_waits(name) -> bool:
+    """写之前加锁再看一眼（锁到这张写完提交）：读出来到判完之间有人推了、换了账套的，不拿旧结果盖掉。"""
+    row = frappe.db.get_value(HISTORY, name, ["last_push_status", "last_push_reason", "auto_class", "auto_reasons"],
+                              as_dict=True, for_update=True)
+    return bool(row) and _waits_for_book(row)
+
+
+def _carry_on(found, rows, most, seconds) -> tuple[list, int]:
+    """以当前这个人的身份逐张按记住的那份接着判，判满 ``most`` 张或过了 ``seconds`` 秒就停。他看不到的同事的单不判，排后台以所有者
+    的身份做（`continue_colleagues`）。回（判了的单据名——不含同事的，看过的张数）。"""
+    from pearnly_cowork.companies import pending
+
+    settled, colleagues, seen, until = [], [], 0, time.monotonic() + seconds
+    for row in rows:
+        if len(settled) >= most or time.monotonic() > until:
+            break
+        if not _still_remembered(found):  # loop-query: 一次最多几十秒的一段
+            return settled, len(rows)
+        seen += 1
         try:
             same = pending.current_book_choice(row, found["value"])
             if not same or same["key"] != found["key"]:
@@ -328,36 +423,8 @@ def _continue_group(found, chosen) -> list:
             frappe.log_error(title="Cowork current account set: continuing a waiting document failed",
                              message=frappe.get_traceback()[-1500:])
     if colleagues:
-        # 网页请求里不切身份（`frappe.set_user` 会改当前会话）：排后台任务
-        frappe.enqueue("pearnly_cowork.assistant.pending_api.continue_colleagues", queue="default", enqueue_after_commit=True,
-                       names=colleagues, account_set=found["value"])
-        frappe.db.commit()
-    return settled
-
-
-def continue_colleagues(names, account_set):
-    """（后台任务）选「现用账套」的人看不到的同事的单（`_continue_group` 已核过是同一组），以各自所有者的身份接着判。排队期间已推走、
-    已不停在「多份账套」的，和所有者已停用、没有录入权限的跳过，照旧停着。"""
-    from pearnly_cowork.companies import pending
-    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
-
-    for name in list(names)[:GROUP_MAX]:
-        # 排队期间这张可能已被推走、删掉：逐张加锁读此刻的样子再判
-        row = frappe.db.get_value(HISTORY, name, [*GROUP_FIELDS, "guide_rejected"], as_dict=True, for_update=True)  # loop-query: 一组几张
-        ready = bool(row) and scope.allowed("intake", row.owner)  # loop-query: 一组几张，各自的所有者
-        if (not ready or row.guide_rejected or row.last_push_status in pending.SETTLED
-                or not (row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or pending.book_many(row))):
-            frappe.db.commit()  # 放开这一行的锁
-            continue
-        try:
-            with pending._as(row.owner):
-                _continue_one(row, account_set)  # loop-query: 一组几张，逐张判
-            frappe.db.commit()
-        except Exception:  # noqa: BLE001 — 一张出意外只记日志、照旧停着，不挡别的
-            frappe.db.rollback()
-            frappe.clear_messages()
-            frappe.log_error(title="Cowork current account set: continuing a colleague's document failed",
-                             message=frappe.get_traceback()[-1500:])
+        _later("continue_colleagues", found, colleagues)
+    return settled, seen
 
 
 def _continue_one(row, account_set) -> bool:
@@ -373,6 +440,8 @@ def _continue_one(row, account_set) -> bool:
     block = document_policy.push_block(primary_page_fields(json.loads(doc.pages or "[]")),
                                        policy_store.read(doc.workspace))
     if block:
+        if not _still_waits(name):
+            return False
         push_state.record_failure(name, block, connection=connection, account_set=account_set)
         return True
     since = None
@@ -389,7 +458,7 @@ def _continue_one(row, account_set) -> bool:
         frappe.db.rollback()
         frappe.clear_messages()
         return False
-    if not judged.get("assessed") or _still_many(judged.get("codes")):
+    if not judged.get("assessed") or _still_many(judged.get("codes")) or not _still_waits(name):
         return False
     needed = judged.get("needed") or []
     reason = "choice_needed:" + ",".join(dict.fromkeys(item["kind"] for item in needed)) if needed else ""
@@ -419,7 +488,7 @@ def remember_current_book(doc, account_set_key) -> dict | None:
         return None
     _remember(found)
     frappe.db.commit()  # 接着判同组停着的单之前先落下记住的那份（判定只看不记、结束回滚）
-    return {"current_book": found["value"], **_settled(_continue_group(found, _row(doc).get("name")))}
+    return {"current_book": found["value"], **_settled(*_continue_group(found, _row(doc).get("name")))}
 
 
 def rechoose_current_book(doc, account_set_key) -> dict | None:
@@ -435,4 +504,4 @@ def rechoose_current_book(doc, account_set_key) -> dict | None:
         return None
     _remember(found)
     frappe.db.commit()  # 接着判同组停着的单之前先落下记住的那份（判定只看不记、结束回滚）
-    return {"current_book": found["value"], **_settled(_continue_group(found, _row(doc).get("name")))}
+    return {"current_book": found["value"], **_settled(*_continue_group(found, _row(doc).get("name")))}
