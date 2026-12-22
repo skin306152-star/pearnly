@@ -52,8 +52,8 @@ def steps(params, camera_code=None):
          + OPEN_PANEL +
          "const box=()=>q('[data-slot=\"cc-company-pending\"]'); await until(()=>box(),120); "
          "if(box()&&!box().querySelector('[data-slot=\"cc-pending-row\"]')) box().querySelector('.cc-panel-card-toggle[aria-expanded=\"false\"]')?.click(); "
-         "const rows=()=>[...(box()?.querySelectorAll('[data-slot=\"cc-pending-row\"]')||[])]; await until(()=>rows().length,80); await sleep(500); "
-         "return {inChat: !!q('[data-slot=\"cc-pending-in-chat\"]'), rows: rows().map(r=>({act: r.dataset.act||'', text: r.innerText.slice(0,120)}))};"},
+         "const lines=()=>[...(box()?.querySelectorAll('[data-slot=\"cc-pending-row\"]')||[])]; await until(()=>lines().length,80); await sleep(500); "
+         "return {inChat: !!q('[data-slot=\"cc-pending-in-chat\"]'), rows: lines().map(r=>({act: r.dataset.act||'', text: r.innerText.slice(0,120)}))};"},
         {"name": "点那一行", "shot": True, "file": "2-card", "js": JS + HELP +
          "const row=qa('[data-slot=\"cc-company-pending\"] [data-slot=\"cc-pending-row\"][data-act=\"guide\"]')[0]; row?.click(); "
          "await until(()=>card()?.dataset.business==='sales',240); await sleep(1500); "
