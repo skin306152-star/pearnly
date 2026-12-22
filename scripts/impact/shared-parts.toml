@@ -2363,7 +2363,7 @@ where = "ERP 识别后税务判断"
 steps = "采购 / 销售识别（含收据兼税票、水电费）"
 expect = "进项税 / 税号判断正确"
 check = "manual"
-files = ["apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/contracts.py", "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/recognition.py", "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/checks.py", "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/claude.py", "apps/pearnly_erp_portal/pearnly_erp_portal/sales/recognition.py"]
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/contracts.py", "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/recognition.py", "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/checks.py", "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/claude.py", "apps/pearnly_erp_portal/pearnly_erp_portal/sales/recognition.py"]
 
 [[entry]]
 id = "shared.transaction"
