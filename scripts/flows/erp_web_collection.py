@@ -30,11 +30,8 @@ def cleanup(lab, manifest, params):
     restore(lab, manifest, params)
 
 
-def _fill(params, typed, cash):
-    """同人的操作：选好客户后两张发票都勾上（勾上带出未收余额），再点格子改 ``typed``（行号 → 金额）那几行的「本次收」，
-    现金填 ``cash``，提交。点勾选框、点格子都会让客户框失焦（11-14 真机：失焦又报一次 change、重拉发票，把勾选与填的金额冲成 0，
-    提交报「请至少选择一张发票」），所以这里一律真点，不改行对象。"""
-    edits = "".join(f"await editCell({index}, '{value}');" for index, value in sorted(typed.items()))
+def _pick(params):
+    """打开新建弹窗、选好本次的客户（`_fill` 与「只剩一张」共用）。"""
     return f"""
 frappe.set_route('pearnly-collections');
 await until(()=>pageOf('pearnly-collections')&&all('.page-actions .primary-action, .page-actions .btn-primary').length, 25000);
@@ -53,7 +50,16 @@ const pickOwn=async(input,text)=>{{input.focus();input.value=text;input.dispatch
   if(!li) return false; li.dispatchEvent(new MouseEvent('mousedown',{{bubbles:true}})); li.click(); await sleep(400); return true;}};
 const picked=await pickOwn(dialog.fields_dict.customer.$input[0], {json.dumps(params["customer"])});
 await idle();
-const rows=await until(()=>(dialog.fields_dict.invoices.df.data||[]).length===2&&dialog.fields_dict.invoices.df.data, 20000);
+"""
+
+
+def _fill(params, typed, cash):
+    """同人的操作：选好客户后两张发票都勾上（勾上带出未收余额），再点格子改 ``typed``（行号 → 金额）那几行的「本次收」，
+    现金填 ``cash``，提交。点勾选框、点格子都会让客户框失焦（11-14 真机：失焦又报一次 change、重拉发票，把勾选与填的金额冲成 0，
+    提交报「请至少选择一张发票」），所以这里一律真点，不改行对象。"""
+    edits = "".join(f"await editCell({index}, '{value}');" for index, value in sorted(typed.items()))
+    return f"""
+{_pick(params)}const rows=await until(()=>(dialog.fields_dict.invoices.df.data||[]).length===2&&dialog.fields_dict.invoices.df.data, 20000);
 const listed=(rows||[]).map(r=>[r.docnum, r.available]);
 const grid=dialog.fields_dict.invoices.grid;
 const rowAt=i=>grid.grid_rows[i];
@@ -90,6 +96,14 @@ def steps(params, camera_code=None):
 for (let i=0; i<4 && window.cur_dialog && cur_dialog.display; i++) { cur_dialog.hide(); await sleep(400); }
 return {closed: !(window.cur_dialog&&cur_dialog.display)};"""},
             {"name": "新建并提交", "js": JS + _fill(params, {1: 300}, 1300)},
+            {"name": "只剩一张", "js": JS + _pick(params) + """
+// 上一笔占满了第一张：这位客户只剩第二张的余额，读完就先勾上、填好（同 LINE，用户 12-22）；看完就关，不提交
+await until(()=>(dialog.fields_dict.invoices.df.data||[]).some(r=>r.__checked), 60000);
+const grid=dialog.fields_dict.invoices.grid;
+const one=(grid.get_data()||[]).map(r=>[r.docnum, Number(r.amount||0), !!r.__checked]);
+const box=!!grid.grid_rows[0]?.row.find('.grid-row-check')[0]?.checked;
+dialog.hide(); await sleep(400);
+return {one, box};""", "shot": True},
             {"name": "列表", "js": JS + """
 await until(()=>!(window.cur_dialog&&cur_dialog.display), 10000); await sleep(800); await idle();
 const rows=all('.list-row-container').length;
@@ -115,6 +129,8 @@ def judge(params, results, camera_code=None):
          "seen": made.get("filled"), "ok": made.get("filled") == [[first, 1000, True], [second, 500, True]]},
         {"case": "typing an amount into a cell keeps it and the other row", "seen": made.get("edited"),
          "ok": made.get("edited") == [[first, 1000, True], [second, 300, True]]},
+        {"case": "the only invoice left is ticked and filled with what is still due", "seen": seen.get("只剩一张"),
+         "ok": seen.get("只剩一张", {}).get("one") == [[second, 200, True]] and seen["只剩一张"].get("box") is True},
         {"case": "a valid submit closes the dialog", "seen": {k: made.get(k) for k in ("closed", "msg", "alerts")},
          "ok": bool(made.get("closed"))},
         {"case": "the dialog fits the screen width", "seen": made.get("wide"), "ok": made.get("wide") is True},
