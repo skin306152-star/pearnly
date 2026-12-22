@@ -219,6 +219,15 @@ export function laterRound(messages: readonly { content: readonly unknown[] }[],
   return false;
 }
 
+/** 这段对话交过单没有：开始前那张卡有了结果 = 代录任务已经不在准备中（服务端 `express_operator.feed` 交单后给的），处理月份从此
+ *  不能再改（`express_operator.tasks.update` 会拒绝）。直写对话没有这张卡，永远是 false。 */
+export function handedIn(messages: readonly { content: readonly unknown[] }[]): boolean {
+  return messages.some((message) => message.content.some((raw) => {
+    const part = raw as { type?: string; toolName?: string; result?: unknown };
+    return part.type === "tool-call" && part.toolName === "operator_start" && part.result !== undefined;
+  }));
+}
+
 /** 站点 precheck 一张单的结论（开始前、中途选都用）。 */
 /** current：预选；value_label：预选的说法；search：只能去服务端搜的类（物料等，没有选项）。 */
 export type PrecheckNeed = { kind: string; subject: string; label: string; options: ChoiceOption[]; current?: string; value_label?: string; search?: string;

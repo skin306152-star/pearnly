@@ -769,6 +769,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.month"
+title = "代录交过单的对话不能再改处理月份，没交单的照旧能改（12-23 夜班真机：回「请求无效」）"
+module = "scripts/flows/cc_operator_month.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/components/period-chip.tsx",
+  "frontend/assistant/src/components/tool-uis/operator-shared.ts",
+]
+
+[[flow]]
 id = "cc.operator.upload-on-send"
 title = "ERP CC 代录会话选中就上传、发送后才识别（11-14）：没发出时任务里没有上传、不识别不扣费；移除的不识别、留存删掉；上传失败留失败卡；发出后才交识别"
 module = "scripts/flows/cc_operator_upload_on_send.py"
@@ -1824,6 +1839,22 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/feed.py",
   "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
   "frontend/assistant/src/components/tool-uis/operator-resume.tsx",
+]
+
+[[flow]]
+id = "cowork.operator.month"
+title = "Cowork 代录交过单的对话不能再改处理月份，没交单的照旧能改（12-23，同 cc.operator.month）"
+module = "scripts/flows/cc_operator_month.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/components/period-chip.tsx",
+  "frontend/assistant/src/components/tool-uis/operator-shared.ts",
 ]
 
 [[flow]]

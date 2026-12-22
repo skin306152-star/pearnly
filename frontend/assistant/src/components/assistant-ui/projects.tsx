@@ -28,6 +28,7 @@ import { openCompanyPicker } from "@/components/company-picker";
 import { CompanyMenuItems, saveCompanyName, useRenameAfterMenu } from "@/components/company-menu";
 import { InlineRename } from "@/components/assistant-ui/thread-list";
 import { LedgerChip, PeriodChip, PeriodChoices } from "@/components/period-chip";
+import { handedIn } from "@/components/tool-uis/operator-shared";
 import { chooseDraftLedger, useDraftLedgerOf } from "@/lib/conversation-ledger";
 import { GroupHeader, GroupNew, GroupSortMenu, useCloseDrawer } from "@/components/assistant-ui/sidebar-group";
 import type { DragHandle } from "@/components/ui/drag";
@@ -513,19 +514,20 @@ export const MobileChatTitle: FC = () => {
   );
 };
 
-/** 对话的处理月份（挂在公司下才有，只在输入框下巴）：改了就 move，不改最后活动时间。 */
+/** 对话的处理月份（挂在公司下才有，只在输入框下巴）：改了就 move，不改最后活动时间。代录交过单的照样写着、点不了（handedIn）。 */
 const FilingChips: FC<{ look?: "cc-chip-btn" | "cc-chin-btn"; side?: "top" | "bottom" }> = ({ look, side }) => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
   const withPeriod = useProjects((s) => s.period);
   useProjects((s) => s.filings);
   const filing = filingOf(remoteId);
+  const fixed = useAuiState((s) => handedIn(s.thread.messages));
   if (!remoteId || !filing.project) return null;
   const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));
-  return withPeriod ? <PeriodChip look={look} side={side} value={filing.period} onChange={(period) => change({ period })} /> : null;
+  return withPeriod ? <PeriodChip look={look} side={side} value={filing.period} disabled={fixed} onChange={(period) => change({ period })} /> : null;
 };
 
 /** 手机对话页「…」里的「处理月份」（手机没有输入框下巴，用户 10-17：基础信息放上面，同线上旧版；挂在公司下才有）：
- *  改了就 move（公司不变），不改最后活动时间。 */
+ *  改了就 move（公司不变），不改最后活动时间。代录交过单的写着月份、点不了（同下巴）。 */
 export const MobileFilingItems: FC = () => {
   const remoteId = useAuiState((s) => s.threadListItem.remoteId);
   const localId = useAuiState((s) => s.threadListItem.id);
@@ -533,7 +535,17 @@ export const MobileFilingItems: FC = () => {
   const withPeriod = useProjects((s) => s.period);
   useProjects((s) => s.filings);
   const filing = filingOf(remoteId, localId);
+  const fixed = useAuiState((s) => handedIn(s.thread.messages));
   if (!kind || !remoteId || !filing.project || !withPeriod) return null;
+  if (fixed) {
+    return (
+      <DropdownMenu.Item className="cc-menu-item" disabled>
+        <CalendarIcon />
+        <span className="flex-1">{co.period}</span>
+        <span>{monthLabel(filing.period)}</span>
+      </DropdownMenu.Item>
+    );
+  }
   const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));
   return (
     <SubMenu icon={<CalendarIcon />} label={co.period} className="cc-menu min-w-(--cc-menu-w-sm) [--cc-menu-max:var(--cc-menu-max-list)]">
