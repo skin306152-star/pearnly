@@ -309,8 +309,12 @@ NEEDED_KINDS = {"party": {"sales": "Customer", "purchase": "Supplier"}, "item": 
 
 
 def needed_text(doc, needed) -> str:
+    from pearnly_core.express_rules.push.choices import conditional
+
     rows = []
     for item in needed:
+        if conditional(item, needed):
+            continue  # 物料定了才知道要不要问的费用科目：先不列
         kind = NEEDED_KINDS.get(item.get("kind"))
         label = _(kind.get(doc.direction) if isinstance(kind, dict) else kind or item.get("kind") or "")
         rows.append(" · ".join(dict.fromkeys(part for part in (label, item.get("label") or "") if part)))

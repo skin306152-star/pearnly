@@ -48,6 +48,21 @@ test('the question name carries what, which line and how long; ERP calls the ite
   assert.equal(dialog.label(old), '');
 });
 
+test('a question waiting for another one shows, and is collected, only once that one is answered so', () => {
+  const dialog = load();
+  const account = {kind: 'account', subject: 's|i', label: 'Ice', context: {doc, ask: 'account', scope: 'party', why: 'choice.why.account_line'},
+    when: {kind: 'item', subject: 's|i', value: '__expense__'}};
+  const needed = [item, account], name = at => `c${at}`;
+  const when = 'eval:doc.c0 === "__expense__"';
+  same(dialog.depends(needed, account, name), {reqd: 0, depends_on: when, mandatory_depends_on: when});
+  same(dialog.depends(needed, item, name), {});
+  same(dialog.depends([account], account, name), {});  // 等的那题不在这一轮：照常问
+  assert.equal(dialog.title(needed, 'Express'), 'choice.why.item');  // 没轮到的不算进项数
+  const asked = value => needed.map(row => dialog.asked(needed, row, at => [value, 'left over'][at]));
+  same(asked('__new__'), [true, false]);
+  same(asked('__expense__'), [true, true]);
+});
+
 test('the original is a secondary action only when there is an address', () => {
   const dialog = load();
   const made = [];

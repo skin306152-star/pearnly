@@ -176,7 +176,11 @@
 	const negallow_field = index => ({fieldtype: "Check", fieldname: `neg_${index}`, label: __("express.item.negallow"), default: 0,
 		depends_on: `eval:doc.pick_${index} === "${NEW_CHOICE}"`});
 	// ``renew``：重新取一次要选的题（弹窗开久了、服务端留的选项过期时接着搜）
-	const needed_fields = (needed, direction, renew) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction, renew));
+	const needed_fields = (needed, direction, renew) => p.choice_dialog.fields(needed, (item, index) => {
+		const [pick, ...rest] = needed_field(item, index, direction, renew);
+		return [{...pick, ...p.choice_dialog.depends(needed, item, at => `pick_${at}`)}, ...rest];
+	});
+	const was_asked = (needed, values) => item => p.choice_dialog.asked(needed, item, at => values[`pick_${at}`]);
 	const needed_field = (item, index, direction, renew) => {
 		const kind = EXPRESS_KINDS[item.kind];
 		const label = option => EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
@@ -196,7 +200,7 @@
 				...item.options.map(option => ({value: option.code, label: label(option)}))]})}, ...(offers_new(item) ? [negallow_field(index)] : [])];
 	};
 	const answers_of = (needed, values) => [...needed.map((item, index) =>
-		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]})),
+		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]})).filter((_answer, index) => was_asked(needed, values)(needed[index])),
 		// 选了「新建」的物料：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 		...needed.flatMap((item, index) => offers_new(item) && values[`pick_${index}`] === NEW_CHOICE
 			? [{kind: "negallow", subject: item.subject, value: values[`neg_${index}`] ? "Y" : "N"}] : [])];
@@ -360,7 +364,7 @@
 			if (info.can_answer || info.can_check || info.can_retry) await reload?.();
 			// 答完才判得出的后续题（选完对方档才知道要不要问服务品进项税口径等）：同一次接着弹，不等再点一次（同 Cowork 整批提交，
 			// 12-17 真机 A1）；回来的还是刚答过的那几题（没收下）不再弹
-			const answered = new Set((info.needed || []).map(item => `${item.kind}|${item.subject}`));
+			const answered = new Set((info.needed || []).filter(was_asked(info.needed || [], values)).map(item => `${item.kind}|${item.subject}`));
 			if (after?.can_answer && after.needed?.some(item => !answered.has(`${item.kind}|${item.subject}`))) {
 				await p.express(doctype, name, reload, original);
 			}
