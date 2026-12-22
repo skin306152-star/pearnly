@@ -26,7 +26,7 @@ from pearnly_cowork.push import choices as choice_store
 from pearnly_cowork.push.application.provenance import original_history
 from pearnly_cowork.push.automation import rules as automation_rules
 from pearnly_cowork.push.automation import service as automation_service
-from pearnly_core.write_precheck import account_suggest, contracts as card_rules
+from pearnly_core.write_precheck import account_suggest
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_cowork.push.express import decide as decide_rules
 from pearnly_cowork.push.express import goods_posting
@@ -786,6 +786,8 @@ def with_options(item, listed) -> dict:
     一份缓存）。不是物料 / 科目的题原样回。"""
     if item.get("kind") not in LISTED_KINDS:
         return item
+    from pearnly_core.write_precheck import contracts as card_rules
+
     goods = item["kind"] == "item"
     whole = item.get("non_stock") or item.get("expense")
     rows = listed.get(("products_all" if whole else "products") if goods else "accounts") or []
