@@ -16,14 +16,14 @@
 //   推送 / 作答回包停在要人选时不报错、直接重取；其余失败显示服务端给人看的话，没有就写通用的「推送失败」，不显示原因码。
 //   其余一组一行「交给 CC」：在这家公司下开新对话（月份取单据月份），输入框预填「处理这几张：…」并带上单据编号，不自动发送。
 //   带 url 的（ERP：写账本没成的采购 / 销售单，服务端 express/pending.py，action 只有 open）：点那一行在新窗口打开单据页，
-//   在那里选一次、再写一次；不进「交给 CC」。要人选的采购 / 销售单例外（12-05、12-22；服务端带 guide 业务与 doc_id，没有开单权的不带）：
-//   在对话末尾的框里点了在这段对话开单据引导（guide_start 带单据，同待处理引导交单），答完接着判、写；同一业务的这几张一起交。
-//   在别处（会话栏其余月份、公司页）点了先去那个月的对话，再同样开（takeWanted）。这家的待处理变了服务端推 pearnly.project（part pending），同样重取。
+//   在那里选一次、再写一次；不进「交给 CC」。要人选的五种单例外（12-05、12-22；服务端带 guide 业务与 doc_id，没有开单权的不带）：
+//   在对话末尾的框里点了在这段对话开单据引导（guide_start 带单据，同待处理引导交单），答完接着判、写；同一业务的这几张一起交；
+//   行尾的「在浏览器中打开」照旧开单据页。在别处（会话栏其余月份、公司页）点了先去那个月的对话，再同样开（takeWanted）。这家的待处理变了服务端推 pearnly.project（part pending），同样重取。
 //   处理完实时消失：推送状态的站点事件（cowork_intake_changed）来了重取，回到前台重取（lib/live.ts）。
 //   金额是服务端的十进制字符串，只插千分位。样式只用 globals.css 的 .cc-* 与变量。
 
 import { useAui, useAuiState } from "@assistant-ui/react";
-import { ChevronDownIcon, InboxIcon, LoaderIcon } from "lucide-react";
+import { ChevronDownIcon, ExternalLinkIcon, InboxIcon, LoaderIcon } from "lucide-react";
 import { type FC, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { focusComposer, useStartIn } from "@/components/assistant-ui/projects";
@@ -55,6 +55,7 @@ import { filingOf, hintTitle, useProjects, useSection } from "@/lib/managed-agen
 import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useOpenMonth } from "@/lib/nav";
 import { shownError } from "@/lib/frappe";
+import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { reportCaught, withReport } from "../lib/caught";
 import { AskCard } from "./tool-uis/ask-card";
@@ -84,7 +85,7 @@ export function accountSetChoosable(item: PendingItem): boolean {
   return item.action === "account_set" && !!item.choice?.connection;
 }
 
-/** ERP 要人选的采购 / 销售单（服务端带 guide 业务与 doc_id）：点了在这家公司这个月的对话开单据引导、原处出题（12-05、12-22）。 */
+/** ERP 要人选的单（服务端带 guide 业务与 doc_id）：点了在这家公司这个月的对话开单据引导、原处出题（12-05、12-22）。 */
 export const guidable = (item: PendingItem) => !!item.guide && !!item.doc_id;
 
 /** 一次引导最多交几张（服务端 guide/documents.DOCS_MAX）。 */
@@ -296,15 +297,28 @@ const Summary: FC<{ item: PendingItem }> = ({ item }) => (
 );
 
 const PendingRow: FC<{ item: PendingItem; onGuide?: (item: PendingItem) => void }> = ({ item, onGuide }) => {
-  // 在对话里出卡（要人选的采购 / 销售单）与在浏览器打开单据页共用同一个行按钮
+  // 在对话里出卡（要人选的单）与在浏览器打开单据页共用同一个行按钮；点了是出卡的，行尾另给「在浏览器中打开」看原单（12-23：
+  // 改成对话里答之后，从待处理就没有地方能打开单据页了）
   const guide = !!onGuide && guidable(item);
-  return guide || item.url ? (
-    <button type="button" className="cc-list-item items-center text-start" data-slot="cc-pending-row"
+  const row = (
+    <button type="button" className="cc-list-item min-w-0 flex-1 items-center text-start" data-slot="cc-pending-row"
       data-act={guide ? "guide" : undefined} title={guide ? undefined : t("openInBrowser")}
       onClick={() => (guide ? onGuide?.(item) : openSitePage(item.url ?? ""))}>
       <Summary item={item} />
     </button>
-  ) : (
+  );
+  if (guide && item.url) {
+    return (
+      <div className="flex w-full items-center gap-(--cc-space-4)">
+        {row}
+        <Button type="button" variant="ghost" size="icon-sm" className="cc-tap" data-slot="cc-pending-open" aria-label={t("openInBrowser")}
+          title={t("openInBrowser")} onClick={() => openSitePage(item.url ?? "")}>
+          <ExternalLinkIcon />
+        </Button>
+      </div>
+    );
+  }
+  return guide || item.url ? row : (
     <div className="cc-list-item items-center" data-slot="cc-pending-row">
       <Summary item={item} />
     </div>
@@ -576,7 +590,7 @@ const ChatPendingBox: FC<{ company: string; month: string }> = ({ company, month
     if (item) open.current(item);
   }, [items, company, month, wanted]);
   if (!items || !items.length) return null;
-  // 要人选的采购 / 销售单：在这段对话开单据引导（同一业务的这几张一起交），停在未选账套的卡上最前面问本对话账套
+  // 要人选的单：在这段对话开单据引导（同一业务的这几张一起交），停在未选账套的卡上最前面问本对话账套
   const guide = (item: PendingItem) => {
     if (guiding || !item.guide) return;
     const business = item.guide;

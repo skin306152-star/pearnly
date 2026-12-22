@@ -1081,9 +1081,14 @@ const guided: string[] = [];
 const inChat = renderToStaticMarkup(createElement(PendingItems, { items: [held], error: "", done: noop, changed: noop, company: "CO-00001",
   guide: (item: any) => guided.push(item.doc_id) }));
 assert.match(inChat, /<button[^>]*data-slot="cc-pending-row"[^>]*data-act="guide"/);
-assert.ok(!inChat.includes(t("openInBrowser")));
+// 行尾照旧能打开单据页看原单（12-23：改成对话里答之后原来没有地方能打开了）；行本身不再写「在浏览器中打开」
+const opens = new RegExp(`<button[^>]*(data-slot="cc-pending-open"[^>]*aria-label="${t("openInBrowser")}"|aria-label="${t("openInBrowser")}"[^>]*data-slot="cc-pending-open")`);
+assert.match(inChat, opens);
+assert.ok(!inChat.match(/<button[^>]*data-slot="cc-pending-row"[^>]*>/)![0].includes(t("openInBrowser")));
+assert.ok(!page.includes("cc-pending-open"));   // 点行就打开的不再多给一个
 const elsewhere = renderToStaticMarkup(createElement(PendingItems, { items: [held], error: "", done: noop, changed: noop, company: "CO-00001" }));
-assert.ok(elsewhere.includes('data-act="guide"') && !elsewhere.includes(t("openInBrowser")));
+assert.ok(elsewhere.includes('data-act="guide"'));
+assert.match(elsewhere, opens);
 const undated = renderToStaticMarkup(createElement(PendingItems, { items: [{ ...held, date: "" }], error: "", done: noop, changed: noop, company: "CO-00001" }));
 assert.ok(!undated.includes('data-act="guide"') && undated.includes(t("openInBrowser")));
 const { guidable } = await import("@/components/pending");

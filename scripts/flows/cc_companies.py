@@ -2,8 +2,8 @@
 公司页上的东西搬进对话右侧栏与组头「···」）——侧栏没有「公司」「待处理」入口；选择公司弹窗列本人可见的公司与电脑报来还没建的账套，
 点没建的就建好、在这段新对话里用它（不开新窗口）；代录模式选已建的 A 进新建页（不建任务）；挂 A 的对话右侧栏只出 ERP 声明的分区
 （公司、待处理、知识库；没有月结、文件夹、定时任务、记住的选择、草稿），公司卡与组头「···」只有「在浏览器中打开」（ERP 不在 CC 里改名、
-删除）；知识库新增落库；待处理点开到 ERP 单据页（不交给 CC）；页面不调 Cowork 接口。待处理也列同样写账本的出入库单、收银日汇总：
-点开到入库 / 出库页带单号、收银记录页带日汇总单号。
+删除）；知识库新增落库；待处理要人选的行点了在对话里出题、行尾「在浏览器中打开」开到 ERP 单据页（不交给 CC）；页面不调 Cowork 接口。待处理也列同样写账本的出入库单、收银日汇总：
+同样能开到入库 / 出库页带单号、收银记录页带日汇总单号（日汇总这张不是要人选的，点行就开）。
 
 准备：旧数据集（两家公司）里把 A 公司那张已提交的采购单标成「停下等人选」（同电脑回报的状态），给采购员只分 A 公司；一台在用的假电脑
 报两份账套（A 公司的、一家还没有的）。落库检查后还原单据状态、删掉这次记的知识库、撤掉分公司、删掉建的公司、任务、假电脑与账套。
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cc_lib import JS  # noqa: E402
 from erp_lib import ensure_documents  # noqa: E402
 
-TITLE = "ERP 版 CC 按公司：对话里选公司弹窗（对话 / 代录两种模式）、右侧栏只出 ERP 分区、「···」、知识库落库、待处理点开到单据页"
+TITLE = "ERP 版 CC 按公司：对话里选公司弹窗（对话 / 代录两种模式）、右侧栏只出 ERP 分区、「···」、知识库落库、待处理能打开单据页"
 READY = "document.readyState === 'complete' && !!document.querySelector('[data-slot=\"cc-chin-company\"]')"
 
 WAIT = JS + (  # cc_lib 的帮手（until / sleep / q / qa / say / pickCompany / toMode / press …）+ 这条流程自己的几个
@@ -141,10 +141,13 @@ def steps(params, camera_code=None):
          "if(!await until(()=>rowsAll().length>=3,80)) return {error:'pending rows missing', rows: rowsAll().map(r=>r.innerText.trim().slice(0,80)), nav: navText()}; "
          "await new Promise(r=>setTimeout(r,800)); "
          "const prow=rowsAll(); let opened=''; window.open=(u)=>{opened=String(u); return null;}; "
-         "const openOf=(text)=>{opened=''; const row=prow.find(r=>r.innerText.includes(text)); if(row) row.click(); return opened;}; "
+         # 要人选的行（data-act=guide）点了是在对话里出题，看原单走行尾的「在浏览器中打开」；其余点行就开单据页
+         "const openOf=(text)=>{opened=''; const row=prow.find(r=>r.innerText.includes(text)); if(!row) return {}; "
+         "const guide=row.dataset.act==='guide'; const button=guide?row.parentElement.querySelector('[data-slot=\"cc-pending-open\"]'):row; "
+         "button?.click(); return {url: opened, guide, label: guide?button?.getAttribute('aria-label')||'':''};}; "
          f"const entry=openOf({json.dumps(params['entry_no'])}); const day=openOf({json.dumps(params['day'])}); "
-         f"(prow.find(r=>r.innerText.includes({json.dumps(params['number'])}))||prow[0])?.click(); "
-         "return {rows: prow.map(r=>[r.tagName, r.innerText.trim().slice(0,120)]), opened, entry, day, "
+         f"const purchase=openOf({json.dumps(params['number'])}); "
+         "return {rows: prow.map(r=>[r.tagName, r.innerText.trim().slice(0,120)]), purchase, entry, day, "
          "hand: !!document.querySelector('[data-slot=\"cc-hand-to-cc\"]'), "
          "box: !!q('[data-slot=\"cc-pending-in-chat\"]'), "
          "cowork: calls().filter(n=>n.includes('pearnly_cowork')).slice(0,5), "
@@ -174,12 +177,12 @@ def judge(params, results, camera_code=None):
         {"case": "点「在浏览器中打开」开的是这家在 ERP 里的公司页", "seen": group.get("opened"),
          "ok": len(group.get("opened") or []) == 1 and group["opened"][0].endswith(f"/desk/pearnly-company/{params['a']}")},
         {"case": "知识库新增一条（右侧栏知识库卡）", "seen": note, "ok": bool(note.get("got"))},
-        {"case": "提醒链接打开这家这个月的对话：末尾「需要处理」框与右侧栏待处理卡；点开到 ERP 单据页、不交给 CC", "seen": pending,
-         "ok": bool(pending.get("box")) and pending.get("opened") == f"/desk/pearnly-purchase/{params['document']}" and not pending.get("hand")
+        {"case": "提醒链接打开这家这个月的对话：末尾「需要处理」框与右侧栏待处理卡；要人选的采购单点行在对话里出题、行尾能打开这张单的单据页，不交给 CC", "seen": pending,
+         "ok": bool(pending.get("box")) and pending.get("purchase") == {"url": f"/desk/pearnly-purchase/{params['document']}", "guide": True, "label": "在浏览器中打开"} and not pending.get("hand")
          and all(tag == "BUTTON" for tag, _text in pending.get("rows") or [["x", ""]])},
-        {"case": "待处理也列出入库单与收银日汇总，点开到各自的页面", "seen": pending,
-         "ok": pending.get("entry") == f"/desk/pearnly-stock-{params['entry_direction']}/{params['entry']}"
-         and pending.get("day") == f"/desk/pearnly-pos-receipts/{params['day']}"},
+        {"case": "待处理也列出入库单与收银日汇总，都能打开各自的页面（出入库单从行尾、日汇总点行）", "seen": pending,
+         "ok": pending.get("entry") == {"url": f"/desk/pearnly-stock-{params['entry_direction']}/{params['entry']}", "guide": True, "label": "在浏览器中打开"}
+         and pending.get("day") == {"url": f"/desk/pearnly-pos-receipts/{params['day']}", "guide": False, "label": ""}},
         {"case": "页面不调 Cowork 接口、公司接口走 ERP 声明的前缀", "seen": pending,
          # 只核前缀：这一步调没调到 ERP 声明的公司接口、没碰 Cowork 的；调几次随有没有这个月的对话而变（11-16 新对话默认当月起，
          # 前面几步建的对话在本月，待处理那个月是新开的一段，少读一次会话）
