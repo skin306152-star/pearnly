@@ -86,6 +86,7 @@ print(json.dumps({{"rows": rows, "lost": jobs({params["lost_doc"]!r}), "halted":
     return [
         {"case": "结果不明那张没有被【继续】带走：还是结果不明，只有原来那一件、没有再派", "seen": [lost, seen["lost"]],
          "ok": lost[0] == "not_done" and lost[1].endswith("result_unknown") and seen["lost"] == [[params["lost_job"], "manual"]]},
-        {"case": "已停止那张交回去了：同一时刻只有一件在排", "seen": [halted, seen["halted"]],
-         "ok": halted[0] == "queued" and len(live) == 1 and live[0][1] == "queued"},
+        # 代录只钉发起人自己的电脑（12-22）：实验栈没有他能写的电脑时先等电脑、不排件；有就只排一件
+        {"case": "已停止那张交回去了：排着一件，或在等他的电脑；没有多出一件", "seen": [halted, seen["halted"]],
+         "ok": halted[0] == "queued" and ([row[1] for row in live] == ["queued"] or (not live and halted[1] == "waiting_for_cc"))},
     ]

@@ -196,6 +196,10 @@ export function roundDocs(input: ChooseInput): RoundDoc[] {
   return input.docs?.length ? input.docs : [input];
 }
 
+/** 这一轮的键（服务端 `feed._round_id`：``…_round_<最后停下的时刻>``，后面才是换编号带的尾巴）：点了【继续】，剩下那几张换了一张卡，
+ *  答到一半的还接得回来；这几张重新停下时时刻变了，不接上一轮的答。认不出就用整个编号。 */
+export const roundKey = (toolCallId: string): string => /^.*_round_\d+/.exec(toolCallId)?.[0] ?? toolCallId;
+
 /** 同一任务里排在这张后面、还有这几张单之一的补问卡 / 继续卡（编号）：重交以后这张又停下，服务端按新停下的时刻出了新一轮的卡，
  *  前一轮那张的编号按第一次停下的时刻、重交后已算不回来，收不了口（12-19 cowork.cc.operator.rehand：「开始」时两张补问卡都在等答）。
  *  页面按它让位，同「已并入」。 */

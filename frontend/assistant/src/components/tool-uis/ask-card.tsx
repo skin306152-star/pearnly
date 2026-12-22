@@ -373,7 +373,7 @@ export const AskCard: FC<{
           )}
           <QuestionnaireActions>
             {aside.length > 0 && (
-              <div className="cc-card-actions col-start-1 justify-self-start">
+              <div className="col-start-1 flex flex-wrap items-center gap-(--cc-space-8) justify-self-start">
                 {aside.map((button) => (
                   <Button key={button.slot} type="button" variant="secondary" size="xs" data-slot={button.slot} disabled={busy} onClick={button.onClick}>
                     {button.label}

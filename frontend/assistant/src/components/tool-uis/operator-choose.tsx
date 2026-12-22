@@ -19,7 +19,7 @@ import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswer
 import { CardLine } from "./card-frame";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
 import { resumeButtons, resumeQuestion, useCanAuthorize } from "./operator-resume";
-import { cardPhase, type ChooseInput, docTitle, laterRound, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs } from "./operator-shared";
+import { cardPhase, type ChooseInput, docTitle, laterRound, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs, roundKey } from "./operator-shared";
 
 const isUnknown = (doc: RoundDoc) => !!doc.result_unknown || doc.reason === RESULT_UNKNOWN;
 
@@ -142,7 +142,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
       });
     return (
       <AskCard questions={questions} preselect={false} phase={sent ? "answered" : phase} result={sent} busy={action.busy}
-        failure={action.failure} onSubmit={submit} keep={{ card: `tool:${props.toolCallId}`, version: 0 }}
+        failure={action.failure} onSubmit={submit} keep={{ card: `tool:${roundKey(props.toolCallId)}`, version: 0 }}
         extra={retried.length || stopped ? <>{retried.length ? <DocLines docs={retried} /> : null}{stopped ? <StoppedLines stopped={stopped} /> : null}</> : undefined}
         aside={resuming} />
     );
