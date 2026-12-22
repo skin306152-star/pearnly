@@ -102,7 +102,7 @@ def folder_unbind(company, reader):
 def choice_forget(company, key):
     service.require_write()
     row = service.get(company)
-    found = saved_choices.forget(row, service.books(row, limit=None), key)
+    found = saved_choices.forget(row, service.books(row, limit=None, each_place=True), key)
     service.announce("upsert", row.name, part="choices")
     frappe.db.commit()
     return found
@@ -112,7 +112,7 @@ def choice_forget(company, key):
 def choice_set(company, key, value, period=None):
     service.require_write()
     row = service.get(company)
-    found = saved_choices.set_value(row, service.books(row, limit=None), key, value, str(period or ""))
+    found = saved_choices.set_value(row, service.books(row, limit=None, each_place=True), key, value, str(period or ""))
     service.announce("upsert", row.name, part="choices")
     frappe.db.commit()
     return found
@@ -123,7 +123,7 @@ def choice_promote(company, key, branch=None, period=None):
     """「设为全公司」（第 2 期公司规则）：账套行或 Express 历史行提升成这家公司的规则；``branch`` 给了就只管那个分店。"""
     service.require_write()
     row = service.get(company)
-    found = saved_choices.promote(row, service.books(row, limit=None), key, str(branch or ""), str(period or ""))
+    found = saved_choices.promote(row, service.books(row, limit=None, each_place=True), key, str(branch or ""), str(period or ""))
     service.announce("upsert", row.name, part="choices")
     frappe.db.commit()
     return found

@@ -109,6 +109,15 @@ def canonical(project, value, found=None) -> str:
         return text
 
 
+def _offered_id(project, value, ids) -> str:
+    """``value`` 是可选的（``ids``）里哪一本：就是它，或以前的写法经 :func:`canonical` 映射后是它（页面开着时编号换了写法、存的是
+    旧写法）；不在可选里回空串。"""
+    ledger = _ledger_id(value)
+    if ledger and ledger not in ids:
+        ledger = canonical(project, ledger)
+    return ledger if ledger in ids else ""
+
+
 def same(project, left, right) -> bool:
     """两个本对话账套编号是不是同一本（写入计划记的与此刻的；旧编号经 :func:`canonical` 映射后再比）。"""
     left, right = str(left or ""), str(right or "")
@@ -191,8 +200,8 @@ def initial(project, period, scope, user, wanted=None, mode="") -> str:
     可选的里，不在按请求错误拒绝（同 :func:`kept`）；没选能定就是默认，否则空。"""
     found = options_of(project, period, scope, user, mode=mode)
     if wanted is not None and str(wanted).strip():
-        ledger = _ledger_id(wanted)
-        if not found or ledger not in {item["id"] for item in found["options"]}:
+        ledger = _offered_id(project, wanted, {item["id"] for item in found["options"]} if found else ())
+        if not ledger:
             raise contracts.ContractError("invalid ledger")
         return ledger
     return found["default"] if found else ""
@@ -216,12 +225,11 @@ def kept(row, project, period, scope, wanted=None) -> str | None:
         return None
     ids = {item["id"] for item in found["options"]}
     if wanted is not None and str(wanted).strip():
-        ledger = _ledger_id(wanted)
-        if ledger not in ids:
+        ledger = _offered_id(project, wanted, ids)
+        if not ledger:
             raise contracts.ContractError("invalid ledger")
         return ledger
-    stored = str(row.get(FIELD) or "")
-    return stored if stored in ids else found["default"]
+    return _offered_id(project, row.get(FIELD), ids) or found["default"]
 
 
 def _row(session_id, user=None):
@@ -304,6 +312,9 @@ def choose(session_id, ledger_id, by="page") -> dict:
     wanted = str(ledger_id or "").strip()
     picked = next((item for item in found["options"] if item["id"] == wanted), None) \
         or next((item for item in found["options"] if item["label"] == wanted), None)
+    if not picked:
+        known = _offered_id(row.get("project") or "", wanted, {item["id"] for item in found["options"]})
+        picked = next((item for item in found["options"] if item["id"] == known), None)
     if not picked:
         return {"status": "refused", "reason": NOT_AN_OPTION}
     if by == "cc":

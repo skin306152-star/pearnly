@@ -197,7 +197,7 @@ def documents(company, period) -> tuple:
     from pearnly_cowork.tax import periods as tax_periods
 
     first, last = tax_periods.bounds(int(period[:4]), int(period[5:7]))
-    books = [item for item in service.books(service.get(company), None) if item.get("adapter") == "express"]
+    books = [item for item in service.books(service.get(company), None, each_place=True) if item.get("adapter") == "express"]
     sets = [{"connection": item["connection"], "key": item["key"], "label": item.get("label") or ""}
             for item in identity.covering(books, period)]
     if not sets:

@@ -121,6 +121,22 @@ class LedgerTests(unittest.TestCase):
         del self.provider.canonical_ledger  # 产品没声明映射（ERP）：只按原样比
         self.assertFalse(self.ledger.same("co_abc1", "OLD|t8", T8))
 
+    def test_an_old_id_from_an_open_page_or_kept_in_the_conversation_stays_the_same_book(self):
+        """12-23：编号换了写法时，开着的页面手里还是旧编号、对话里存的也可能是旧编号——新建、改月份、选账套都认回同一本；
+        改月份时不因存的是旧写法就换成默认；映射后仍不在可选里的照旧拒绝。"""
+        self.provider.canonical_ledger = lambda ref, value: {"OLD|t8": T8, "OLD|t9": T9}.get(value, value)
+        self.assertEqual(self.ledger.initial("co_abc1", "2026-10", "", self.OWNER, "OLD|t9"), T9)
+        self.row["project_ledger"] = "OLD|t9"
+        self.assertEqual(self.ledger.kept(self.row, "co_abc1", "2026-09", ""), T9)  # 默认是 T.8，不被冲掉
+        self.assertEqual(self.ledger.kept(self.row, "co_abc1", "2026-10", "", "OLD|t8"), T8)
+        for call in (lambda: self.ledger.initial("co_abc1", "2024-05", "", self.OWNER, "OLD|t9"),
+                     lambda: self.ledger.kept(self.row, "co_abc1", "2024-05", "", "OLD|t9")):
+            with self.assertRaises(contracts.ContractError):
+                call()
+        self.row["engine_code"] = base.CLAUDE
+        self.assertEqual(self.ledger.choose("sesn_abc001", "OLD|t8")["ledger"], T8)
+        self.assertEqual(self.ledger.choose("sesn_abc001", "OLD|gone")["status"], "refused")
+
     def test_no_ledger_without_a_company_a_declaration_or_a_working_provider(self):
         self.assertIsNone(self.ledger.current(self.db.rows[0]))  # 「最近」
         self.provider.broken = True

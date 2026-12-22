@@ -181,8 +181,14 @@ def company_refusal(tool_input) -> str | None:
 # 调用没点账套、连接或公司时，挂在公司下的对话默认只看这家的账套；会计员问所有公司 / 别家时才由 all_companies 放开。
 
 
+def _counted(sets) -> int:
+    """几本账套：同一本经几条连接报上来的算一本。"""
+    return len({item["identity"] for item in sets})
+
+
 def default_scope(tool_input) -> dict | None:
-    """这次读哪家公司的账套。回 ``{"scope": 给模型看的范围, "sets": 账套（`service.book` 的样子）或 None = 不限}``：
+    """这次读哪家公司的账套。回 ``{"scope": 给模型看的范围, "sets": 账套（`service.book` 的样子，每条连接各一行，按连接与
+    账套键筛单）或 None = 不限}``：
 
     - 给了 ``company``（别的那家）：那家的全部账套（各年度、各分店）。
     - 本对话挂在某家公司：没给 ``all_companies`` → 这家的账套（各年度、各分店，`service.work_sets`）；
@@ -198,15 +204,15 @@ def default_scope(tool_input) -> dict | None:
         return {"failed": reason}
     if wanted and wanted != filed:
         row = service.get(wanted)
-        sets = service.work_sets(row.name)
-        return {"scope": {"company": row.title, "company_id": row.name, "account_sets": len(sets)}, "sets": sets}
+        sets = service.work_sets(row.name, each_place=True)
+        return {"scope": {"company": row.title, "company_id": row.name, "account_sets": _counted(sets)}, "sets": sets}
     if not filed:
         return None
     if tool_input.get("all_companies") and not wanted:
         return {"scope": {"all_companies": True}, "sets": None}
     row = service.get(filed)
-    sets = service.work_sets(row.name)
-    view = {"company": row.title, "company_id": row.name, "conversation_company": True, "account_sets": len(sets)}
+    sets = service.work_sets(row.name, each_place=True)
+    view = {"company": row.title, "company_id": row.name, "conversation_company": True, "account_sets": _counted(sets)}
     return {"scope": view, "sets": sets}
 
 
@@ -581,7 +587,7 @@ def choice_save(tool_input) -> str:
         return _json(refused)
     if row.adapter == "mrerp":
         return _json({"status": "not_saved", "reason": MRERP_NO_RULES})
-    sets = service.books(row, limit=None)
+    sets = service.books(row, limit=None, each_place=True)
     branch, period = _branch(row, tool_input), _period(row, tool_input)
     if tool_input.get("key"):
         saved = saved_choices.promote(row, sets, str(tool_input["key"]), branch, period, session=_session())
@@ -615,7 +621,7 @@ def choice_remove(tool_input) -> str:
     key = str(tool_input.get("key") or "")
     if saved_choices.decode(key)[0] != "rule":
         frappe.throw(_("cowork.company.choice_not_found"), frappe.DoesNotExistError)
-    removed = saved_choices.forget(row, service.books(row, limit=None), key)
+    removed = saved_choices.forget(row, service.books(row, limit=None, each_place=True), key)
     service.announce("upsert", row.name, part="choices")
     return _json({"status": "removed", "company": row.title, "removed": removed.get("removed", 0)})
 
@@ -630,7 +636,7 @@ def _described(row, tool_input) -> tuple:
     key = str(tool_input.get("key") or "")
     if key and row:
         parts = saved_choices.decode(key)
-        item = saved_choices.find(row, service.books(row, limit=None), key)
+        item = saved_choices.find(row, service.books(row, limit=None, each_place=True), key)
         if item:
             value = item.get("value_label") or item.get("value") or ""
             return f"{item.get('subject_label') or ''} → {value}", item.get("branch") or "", parts[0]

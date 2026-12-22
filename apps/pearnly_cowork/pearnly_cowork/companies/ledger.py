@@ -351,7 +351,7 @@ def month(company, period, limit=None) -> dict:
     service.require_read()
     period, limit = _period(period), _limit(limit)
     row = service._company_row(company)
-    sets = service.books(row, None)
+    sets = service.books(row, None, each_place=True)
     row = service._company_row(company)  # 可能刚补了税号
     covering = service._covering(sets, period)
     first, after = bounds(period)
