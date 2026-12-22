@@ -69,12 +69,14 @@ class Computers(unittest.TestCase):
     def test_each_row_says_who_signed_in_last_and_when_it_last_reported(self):
         # 12-16 连接页：同名的几台（同一台电脑的两个 Windows 用户、换过设备密钥）靠这两项分得清；最后报到按 UTC 写成 ISO
         import datetime
-        seen = datetime.datetime(2026, 12, 15, 11, 32, 0)
+        # 取「昨天」而不是写死日期：没报过账本、不在线满 7 天的记录不列（4.10），写死的 12-15 到 12-22 就过了线
+        seen = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
+                - datetime.timedelta(days=1))
         result = self.run_computers([{"name": "C-E", "adapter": "express", "enabled": 1}],
                                     members={"C-E": {"PC1": {"online": False, "user": "a@example.com", "last_seen": seen},
                                                      "PC2": {"online": True}}})
         self.assertEqual([(row["id"], row["user"], row["last_seen"]) for row in result],
-                         [("PC1", "a@example.com", "2026-12-15T11:32:00Z"), ("PC2", "", "")])
+                         [("PC1", "a@example.com", seen.strftime("%Y-%m-%dT%H:%M:%SZ")), ("PC2", "", "")])
 
     def test_one_computer_on_express_and_mrerp_is_one_row_and_dead_records_are_hidden(self):
         """云端 Express 第二阶段 4.10：同一台电脑挂在 Express 与 MR.ERP 两条连接上合成一行（adapters 两种、文件夹并起来）；
