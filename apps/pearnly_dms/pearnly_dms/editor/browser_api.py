@@ -245,17 +245,17 @@ def browser_save(ticket: str, nonce: str, form: Any = None) -> dict:
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def browser_page_deliver(ticket: str, code: str = "") -> dict:
-    """编辑页发不了消息（LIFF 没有 `chat_message.write` / 不在 LINE 里）时的回落：把存着的新卡推播回聊天。"""
+def browser_page_deliver(ticket: str, code: str = "", phone: Any = None) -> dict:
+    """编辑页 / 修改页发不了消息（LIFF 没有 `chat_message.write` / 不在 LINE 里）时的回落，见 `page_reply.fallback`。"""
     from pearnly_dms.line import page_reply
 
     who = _ticket_line_user(ticket)
-    delivered = page_reply.deliver(who["line_user_id"], code)
-    if delivered is None:
+    result = page_reply.fallback(who["line_user_id"], code, bool(frappe.utils.cint(phone)))
+    if result is None:
         _fail("dms_booking.expired", 409)
-    if not delivered:
+    if not result["delivered"] and not result["chat_url"]:
         _fail("dms_booking.preview_send_failed", 503)
-    return {"delivered": True}
+    return result
 
 
 # ── 开单回执差异卡的修改页 ───────────────────────────────────────────────
@@ -280,15 +280,18 @@ def browser_review(ticket: str, draft: str) -> dict:
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def browser_review_save(ticket: str, draft: str, choices: Any = None) -> dict:
-    """修改页保存 → 排队改同一张单；结果由后台任务发回 LINE。"""
+    """修改页保存 → 先存着选定的值，页面替业务员发的那句话到了再改同一张单，结果用那次的令牌回 LINE（`line.page_reply`）。"""
+    from pearnly_dms import i18n
     from pearnly_dms.booking.conversation import review_fix
+    from pearnly_dms.line import page_reply
 
     line_user_id = _review_user(ticket)
     try:
-        review_fix.page_save(line_user_id, draft, _as_dict(choices))
+        review_fix.page_check(line_user_id, draft)
     except PermissionError:
         _fail("dms_booking.expired", 409)
-    return {"queued": True}
+    with i18n.line_language(line_user_id):
+        return page_reply.hold_review(line_user_id, draft, _as_dict(choices))
 
 
 # ── 扫身份证 ─────────────────────────────────────────────────────────────
@@ -330,9 +333,14 @@ def browser_scan(ticket: str, image: str = "") -> dict:
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def browser_scan_start(ticket: str, code: str = "") -> dict:
-    """扫描页发不了消息（LIFF 没有 `chat_message.write`）时的回落：直接开始识别，结果走推播。"""
+def browser_scan_start(ticket: str, code: str = "", phone: Any = None) -> dict:
+    """扫描页发不了消息时的回落。手机：打开聊天预填那句话，等它的令牌来了再识别；其余直接开始识别，结果进待取箱。"""
+    from pearnly_dms.line import page_reply
+
     line_user_id = _scan_user(ticket)
+    chat_url = page_reply.chat_link() if frappe.utils.cint(phone) else ""
+    if chat_url:
+        return {"started": False, "chat_url": chat_url}
     return {"started": bool(_scan(lambda scan: scan.start(line_user_id, code)))}
 
 

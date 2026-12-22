@@ -1214,7 +1214,7 @@ covers = [
   "frontend/src/pages/dms/EditorPage.vue",
   "frontend/src/lib/dms-editor.ts",
   "frontend/src/lib/i18n.ts",
-  # 编辑页背后的服务端：票据、读草稿、保存、交接页推送回落（DMS 第一条流程，这几处跟着转为拦截）
+  # 编辑页背后的服务端：票据、读草稿、保存、交接页回落（待取箱）（DMS 第一条流程，这几处跟着转为拦截）
   "apps/pearnly_dms/pearnly_dms/editor/browser_api.py",
   "apps/pearnly_dms/pearnly_dms/www/liff/dms-booking.html",
 ]

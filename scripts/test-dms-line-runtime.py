@@ -580,6 +580,19 @@ class DmsIdScan(unittest.TestCase):
         with self.assertRaises(self.scan.ScanError):
             self.scan.start("U-sales", "ffffff")
 
+    def test_phone_fallback_waits_for_the_sentence_and_other_devices_start_at_once(self):
+        from pearnly_dms.editor import browser_api
+        from pearnly_dms.line import page_reply
+
+        result = self.scan.store_upload("U-sales", self.JPEG)
+        self.enterContext(patch.object(browser_api, "_scan_user", return_value="U-sales"))
+        with patch.object(page_reply, "chat_link", return_value="https://line.me/R/oaMessage/%40shop/?"):
+            self.assertEqual(browser_api.browser_scan_start("t", result["code"], 1),
+                             {"started": False, "chat_url": "https://line.me/R/oaMessage/%40shop/?"})
+            self.begin.assert_not_called()
+            self.assertEqual(browser_api.browser_scan_start("t", result["code"], 0), {"started": True})
+        self.begin.assert_called_once()
+
     def test_booking_attaches_the_scanned_card_from_the_site_not_line(self):
         from pearnly_dms.booking import attachments
         from pearnly_dms.line import out
@@ -691,11 +704,69 @@ class DmsPageReply(unittest.TestCase):
         self.assertEqual(self.send.call_count, 1, "the card is sent once")
         self.reply.assert_called_once()
 
+    def test_a_card_that_could_not_be_kept_is_still_there_for_the_next_try(self):
+        # 12-20：先删暂存再送，待取箱存不进时新卡没了、旧卡已作废，两头落空。
+        held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
+        self.send.return_value = False
+        self.assertIs(self.page_reply.deliver("U-sales", held["code"]), False)
+        self.send.side_effect = ConnectionError("store down")
+        with self.assertRaises(ConnectionError):
+            self.page_reply.deliver("U-sales", held["code"])
+        self.send.side_effect, self.send.return_value = None, True
+        self.assertTrue(self.page_reply.deliver("U-sales", held["code"]))
+        self.assertEqual(self.send.call_args.args[1], [{"type": "text", "text": "card"}])
+        self.assertIsNone(self.page_reply.deliver("U-sales", held["code"]), "delivered once")
+
+    def test_phone_fallback_opens_the_chat_and_the_sentence_brings_the_card(self):
+        from pearnly_core.line_ui import outbox
+
+        held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
+        with patch.object(self.page_reply, "chat_link", return_value="https://line.me/R/oaMessage/%40shop/?"):
+            result = self.page_reply.fallback("U-sales", held["code"], True)
+        self.assertEqual(result, {"delivered": True, "chat_url": "https://line.me/R/oaMessage/%40shop/?"})
+        self.assertEqual(self.send.call_args.args[2], "", "kept in the outbox in case the sentence is never sent")
+        card = [{"type": "text", "text": "card"}]
+        with patch.object(outbox, "count", return_value=1), patch.object(outbox, "view", return_value=card):
+            self.assertTrue(self.page_reply.route("U-sales", "tok", held["marker"]))
+        self.reply.assert_called_once_with("tok", card)
+
+    def test_chat_link_is_this_sites_account_or_empty(self):
+        self.enterContext(patch.object(line, "mirroring", return_value=False))
+        with patch.object(line, "is_configured", return_value=True):
+            with patch.object(line, "public_account", return_value={"basic_id": "@shop"}):
+                self.assertEqual(self.page_reply.chat_link(), "https://line.me/R/oaMessage/%40shop/?")
+            with patch.object(line, "public_account", side_effect=ValueError("LINE down")), \
+                    patch.object(frappe, "clear_last_message"):
+                self.assertEqual(self.page_reply.chat_link(), "")
+        with patch.object(line, "is_configured", return_value=False):
+            self.assertEqual(self.page_reply.chat_link(), "")
+
+    def test_desktop_fallback_has_no_chat_link(self):
+        held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
+        with patch.object(self.page_reply, "chat_link", side_effect=AssertionError("LINE for PC cannot prefill")):
+            self.assertEqual(self.page_reply.fallback("U-sales", held["code"], False),
+                             {"delivered": True, "chat_url": ""})
+            self.assertIsNone(self.page_reply.fallback("U-sales", held["code"], False))
+
+    def test_review_page_choices_run_with_the_token_of_the_sentence(self):
+        from pearnly_dms.booking.conversation import review_fix
+
+        held = self.page_reply.hold_review("U-sales", "rec.n1", {"sum.phone": {"use": "sent"}})
+        with patch.object(review_fix, "page_save") as save:
+            with patch.object(self.page_reply, "chat_link", return_value="https://line.me/R/oaMessage/%40shop/?"):
+                self.assertFalse(self.page_reply.fallback("U-sales", held["code"], True)["delivered"])
+            save.assert_not_called()
+            self.assertTrue(self.page_reply.route("U-sales", "tok", held["marker"]))
+            save.assert_called_once_with("U-sales", "rec.n1", {"sum.phone": {"use": "sent"}}, "tok")
+        held = self.page_reply.hold_review("U-sales", "rec.n2", {})
+        with patch.object(review_fix, "page_save", side_effect=PermissionError):
+            self.assertIsNone(self.page_reply.deliver("U-sales", held["code"], "tok"))
+
     def test_page_fallback_pushes_and_only_the_owner_can_take_the_card(self):
         held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
         self.assertIsNone(self.page_reply.deliver("U-other", held["code"]))
         self.assertTrue(self.page_reply.deliver("U-sales", held["code"]))
-        self.assertEqual(self.send.call_args.args[2], "", "no token: push")
+        self.assertEqual(self.send.call_args.args[2], "", "no token: the outbox")
         self.assertIsNone(self.page_reply.deliver("U-sales", held["code"]))
 
     def test_editor_save_keeps_the_card_for_the_page_sentence(self):

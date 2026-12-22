@@ -2418,8 +2418,8 @@ files = ["apps/pearnly_cowork/pearnly_cowork/stocktake/upload.py"]
 id = "dms.browser-text"
 product = "DMS"
 where = "DMS 编辑页"
-steps = "LIFF 编辑页"
-expect = "同上"
+steps = "LIFF 编辑页：订车 / 客户 / 差异修改各保存一次；手机上从系统浏览器打开再保存一次"
+expect = "文案正确；在 LINE 里保存后聊天自动出结果；从浏览器保存后打开聊天、那句话已填好，点发送出新卡；手填的生产年份还在"
 check = "manual"
 files = ["apps/pearnly_dms/pearnly_dms/editor/browser_api.py"]
 

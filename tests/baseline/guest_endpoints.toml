@@ -173,7 +173,7 @@ guard = "编辑票据"
 
 [[guest]]
 method = "pearnly_dms.editor.browser_api.browser_review_save"
-reason = "修改页保存，排队改单"
+reason = "修改页保存：选定的值先存着，那句话到了再改单"
 guard = "编辑票据"
 
 [[guest]]
@@ -183,7 +183,7 @@ guard = "编辑票据"
 
 [[guest]]
 method = "pearnly_dms.editor.browser_api.browser_scan_start"
-reason = "扫描页发不了消息时直接开始识别"
+reason = "扫描页发不了消息时：手机给打开聊天的链接，其余直接开始识别"
 guard = "编辑票据"
 
 [[guest]]

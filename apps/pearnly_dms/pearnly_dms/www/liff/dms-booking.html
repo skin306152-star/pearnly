@@ -62,12 +62,25 @@
       #msg.error {
         color: #171717;
       }
+      #chat {
+        display: inline-block;
+        padding: 10px 20px;
+        border-radius: 8px;
+        background: #171717;
+        color: #fff;
+        font-size: 15px;
+        text-decoration: none;
+      }
+      #chat[hidden] {
+        display: none;
+      }
     </style>
   </head>
   <body>
     <div class="card">
       <div id="spin"><span class="spinner"></span></div>
       <p id="msg"></p>
+      <a id="chat" hidden></a>
     </div>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
     <script>
@@ -214,8 +227,29 @@
         }
 
         // 扫描页传完照片 / 编辑页保存后回到这里：替业务员在聊天里发那句话（webhook 用它的免费回覆令牌
-        // 开始识别 / 送回新卡，`line/page_reply.py`）；LIFF 没有发消息权限或不在 LINE 里 → 调回落接口，
-        // 结果走推播。然后关窗回聊天。
+        // 开始识别 / 送回新卡，`line/page_reply.py`），然后关窗回聊天。LIFF 没有发消息权限或不在 LINE 里 → 调回落接口：
+        // 手机上打开官方号聊天并预填这句话（业务员点发送），电脑上结果进本人的待取箱。
+        function onPhone() {
+          try {
+            if (window.liff && window.liff.getOS) return ["ios", "android"].includes(window.liff.getOS());
+          } catch (e) {
+            /* 按浏览器判 */
+          }
+          return /Android|iPhone|iPad|iPod/.test(navigator.userAgent || "");
+        }
+
+        async function fallBack(kind, payload) {
+          for (var tries = 1; ; tries++) {
+            try {
+              return await post(kind === "edit" ? "browser_page_deliver" : "browser_scan_start", payload);
+            } catch (error) {
+              // 503 = 暂时没送成，存着的还在：自己再试两次
+              if (error.status !== 503 || tries >= 3) throw error;
+              await new Promise(function (r) { setTimeout(r, 1500); });
+            }
+          }
+        }
+
         async function finishPage() {
           var ticket = stored(TICKET_KEY);
           var marker = stored(PAGE_MARKER_KEY);
@@ -238,7 +272,7 @@
               sent = false;
             }
           }
-          if (!sent) await post(kind === "edit" ? "browser_page_deliver" : "browser_scan_start", { ticket: ticket, code: code });
+          var fell = sent ? null : await fallBack(kind, { ticket: ticket, code: code, phone: onPhone() ? 1 : 0 });
           try {
             sessionStorage.removeItem(PAGE_MARKER_KEY);
             sessionStorage.removeItem(PAGE_CODE_KEY);
@@ -247,6 +281,15 @@
             /* 留着也只是一句已发过的话，短码对不上时服务端不会再开始一次 */
           }
           document.getElementById("spin").hidden = true;
+          if (fell && fell.chat_url) {
+            var chat = document.getElementById("chat");
+            chat.href = fell.chat_url + encodeURIComponent(marker);
+            chat.textContent = text("dms.edit.scanBack");
+            chat.hidden = false;
+            msg.textContent = "";
+            location.href = chat.href;
+            return;
+          }
           msg.textContent = text("dms.edit.scanSent");
           if (window.liff && window.liff.isInClient && window.liff.isInClient()) window.liff.closeWindow();
         }
@@ -255,7 +298,7 @@
           var draft = param("draft");
           var editor = ["customer", "scan", "page_sent", "review"].includes(param("editor")) ? param("editor") : "booking";
           var accountAction = ["portal", "credentials"].includes(param("action")) ? param("action") : "";
-          await loadTexts(["dms.edit.loading", "dms.edit.failed", "dms.edit.liffUnavailable", "dms.edit.scanSent", "dms.edit.expired"]);
+          await loadTexts(["dms.edit.loading", "dms.edit.failed", "dms.edit.liffUnavailable", "dms.edit.scanSent", "dms.edit.scanBack", "dms.edit.expired"]);
           msg.textContent = text("dms.edit.loading");
           if (editor === "page_sent") return finishPage();
           if (!draft && !accountAction && editor !== "scan") return showError("dms.edit.expired");

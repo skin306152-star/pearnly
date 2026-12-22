@@ -170,13 +170,20 @@ def page_load(line_user_id: str, draft: str) -> Dict[str, Any]:
     return {"booking_no": card.get("booking_no") or "", "items": items}
 
 
-def page_save(line_user_id: str, draft: str, choices: Any) -> None:
+def page_check(line_user_id: str, draft: str) -> None:
+    """这张差异卡还能不能改（保存时先核一次，不认领）。"""
+    record, nonce = _split(draft)
+    if _current(record, nonce, line_user_id) is None or _claimed(record, nonce):
+        raise PermissionError("dms_booking.expired")
+
+
+def page_save(line_user_id: str, draft: str, choices: Any, reply_token: str = "") -> None:
     """编辑页保存：`choices = {项目键: {"use": "sent"|"dms", "inputs": {字段: 值}}}` → 排队改单。"""
     record, nonce = _split(draft)
     card = _current(record, nonce, line_user_id)
     if card is None or not _claim(record, nonce):
         raise PermissionError("dms_booking.expired")
-    _queue(card, line_user_id, choices if isinstance(choices, dict) else {}, "")
+    _queue(card, line_user_id, choices if isinstance(choices, dict) else {}, reply_token)
 
 
 def _clean(value: Any) -> str:
@@ -288,4 +295,4 @@ def _audit(card: Dict[str, Any], todo: List[Dict[str, Any]], outcome: str, bindi
                              actor=(binding or {}).get("user_id"))
 
 
-__all__ = ["ACTIONS", "apply", "handle_postback", "open_card", "page_load", "page_save", "targets"]
+__all__ = ["ACTIONS", "apply", "handle_postback", "open_card", "page_check", "page_load", "page_save", "targets"]

@@ -227,6 +227,25 @@ class EditorDeliveryDateTests(Isolated):
                     self.card.reset_mock()
                     self.refused(be(outside))
 
+    # 12-20 三星：员工在 LINE 填的生产年份，编辑页改交车日期保存后没了（主档没有年份的车型）。
+    def test_the_year_typed_in_line_survives_a_save_that_keeps_the_car(self):
+        self.payload["qa"]["answers"].update(car={"id": "C1", "label": "2.5"}, manuyear="2026")
+        self.save(be(self.TODAY + timedelta(days=9)))
+        stored = self.store.replace_review_payload.call_args.args[2]["qa"]["answers"]
+        self.assertEqual(stored["manuyear"], "2026")
+
+    def test_the_typed_year_goes_with_another_car_or_a_car_that_has_its_own_year(self):
+        with_year = ["C1", "DMAX", "2.5"] + [""] * 10 + ["2025"]
+        for old_car, row in (("C9", SNAPSHOT["masters"]["cars"][0]), ("C1", with_year)):
+            with self.subTest(old_car=old_car):
+                self.payload["qa"]["answers"].update(car={"id": old_car, "label": "x"}, manuyear="2026")
+                snapshot = copy.deepcopy(SNAPSHOT)
+                snapshot["masters"]["cars"] = [row]
+                self.edit._snapshot.return_value = snapshot
+                self.save(be(self.TODAY + timedelta(days=9)))
+                stored = self.store.replace_review_payload.call_args.args[2]["qa"]["answers"]
+                self.assertNotIn("manuyear", stored)
+
     def test_malformed_date_keeps_its_old_answer(self):
         self.refused("32/01/2569")
 
