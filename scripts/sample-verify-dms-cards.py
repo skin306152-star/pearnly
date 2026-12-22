@@ -129,13 +129,14 @@ def main():
     cands = [
         {"customer_id": str(i), "cuscode": f"C{i}", "name": f"ชื่อ{i}",
          "people_id": "1234567890123"}
-        for i in range(6)
+        for i in range(14)
     ]
     cc = C.candidates_message(cands, "n6")
     qr = [item["action"] for item in cc["quickReply"]["items"]]
     picks = [a for a in qr if parse_qs(a.get("data", "")).get("action", [""])[0] == "pick"]
     check("候选是文案 + 原生快捷按钮，不是卡片（用户 2026-10-06）", cc["type"] == "text", cc["type"])
-    check("候选按钮最多 4 个", len(picks) == 4, len(picks))
+    check("候选按钮最多 12 个（LINE 一条 13 个，留一个给「新客户」）", len(picks) == 12, len(picks))
+    check("列不下的写还有几项", cc["text"].endswith("2 more items"), cc["text"][-40:])
     check("候选按钮标签带序号与客户码，不超过 LINE 的 20 字",
           picks[0]["label"] == "1. C0" and all(len(a["label"]) <= 20 for a in qr), [a["label"] for a in qr])
     check("候选文案逐行列出客户码 + 姓名 + 证号尾 4", "1. C0 · ชื่อ0 · x0123" in cc["text"], cc["text"])
