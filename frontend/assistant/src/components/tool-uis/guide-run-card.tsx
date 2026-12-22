@@ -24,6 +24,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { ask, guide, steps, t } from "@/i18n";
 import { businessName, noteRunView } from "@/lib/business";
 import { reportCaught } from "@/lib/caught";
+import { dropCard, loadCard, saveCard } from "@/lib/managed-agents/drafts";
+import { type KeptForm, keptForm, packForm } from "@/lib/guide-kept";
 import { NearBottom } from "@/lib/follow-scroll";
 import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
@@ -35,7 +37,7 @@ import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
 import {
-  AmountsField, ChoiceField, FileField, SearchAmountsField, SplitField, SubQuestionsField, ValueField,
+  AmountsField, ChoiceField, type ChoiceItem, FileField, SearchAmountsField, SplitField, SubQuestionsField, ValueField,
 } from "./guide-inputs";
 import { CardFoot, CardFrame, CardLine, QuestionFrame } from "./card-frame";
 import { GuideCardBody, guideCardOf } from "./guide-card";
@@ -57,8 +59,9 @@ type Act = GuideAct;
 /** 一题的输入（按 input 选组件）。 */
 const QuestionBody: FC<{
   run: string; sessionId: string | null; question: GuideQuestion; all: readonly GuideQuestion[]; values: Values; disabled: boolean;
+  known?: readonly ChoiceItem[]; onKnown: (rows: ChoiceItem[]) => void;
   onChange: (value: unknown) => void;
-}> = ({ run, sessionId, question: q, all, values, disabled, onChange }) => {
+}> = ({ run, sessionId, question: q, all, values, disabled, known, onKnown, onChange }) => {
   const value = values[q.key];
   // 取服务端的选项：声明了搜索的打字搜，带 more 的「显示更多」取下一页（guide_search 任何选项步骤都给，约定第 3 条）；
   // 搜索框只在声明了搜索的题上出
@@ -70,12 +73,12 @@ const QuestionBody: FC<{
       return (
         <ChoiceField options={q.options ?? []} more={q.more} search={search} searchBox={box} multi={q.input === "multi"} label={q.title} disabled={disabled}
           value={value as string | string[] | undefined} recommended={q.tier === "how" && typeof q.preselected === "string" ? q.preselected : undefined}
-          query={q.query} onChange={onChange} />
+          query={q.query} known={known} onKnown={onKnown} onChange={onChange} />
       );
     case "amounts":
       return search || q.more ? (
         <SearchAmountsField options={q.options ?? []} more={q.more} search={search} searchBox={box} rows={(value as AmountRow[]) ?? []} zero={q.zero} qty={q.qty} maxRows={q.max_rows}
-          label={q.title} disabled={disabled} onChange={onChange} />
+          label={q.title} disabled={disabled} known={known} onKnown={onKnown} onChange={onChange} />
       ) : (
         <AmountsField options={q.options ?? []} rows={(value as AmountRow[]) ?? []} zero={q.zero} qty={q.qty} maxRows={q.max_rows} disabled={disabled} onChange={onChange} />
       );
@@ -163,9 +166,16 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
 }) => {
   const card = view.card!;
   const questions = card.questions;
-  const [pos, setPos] = useState(() => firstPosition(questions, card.returned));
+  // 上次离开时答了没交的（存本机，同一次引导的同一版才接）：接回答案、回到离开时那一题；有被退回的题时停在退回的那题
+  const keepAs = `guide:${view.run}`;
+  const [kept] = useState<KeptForm | null>(() => keptForm(loadCard(keepAs, view.version), questions, card.decided));
+  const [pos, setPos] = useState(() => {
+    const left = kept && !Object.keys(card.returned ?? {}).length ? questions.findIndex((question) => question.key === kept.at) : -1;
+    return left >= 0 ? left : firstPosition(questions, card.returned);
+  });
   // 只记人动过的（取消勾选、跳过也算动过）；没动过的照题此刻的开头值——选项读好后才来的 prefill 也带得上，又多出一张时跟着撤
-  const [touched, setValues] = useState<Values>({});
+  const [touched, setValues] = useState<Values>(kept?.values ?? {});
+  const [known, setKnown] = useState<Record<string, ChoiceItem[]>>(kept?.known ?? {});
   const values: Values = { ...Object.fromEntries(questions.map((q) => [q.key, initialValue(q)])), ...touched };
   const place = Math.min(pos, Math.max(questions.length - 1, 0));
   const q = questions[place];
@@ -177,7 +187,13 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
   // 只在页面还在过一会儿再取时拦：取的次数用完（电脑没开、读失败）还拦就卡死、只剩拒绝，那时照旧可跳过
   const loading = (question: GuideQuestion) => !!polling && !!question.wait && !(question.options ?? []).length;
   const ready = !questions.some(loading) && questions.every((question) => ok(question) || skippable(question));
-  const [decidedValues, setDecided] = useState<Values>({});
+  const [decidedValues, setDecided] = useState<Values>(kept?.decided ?? {});
+  const at = q?.key ?? "";
+  useEffect(() => {
+    const pack = packForm({ at, values: touched, decided: decidedValues, known });
+    if (pack) saveCard(keepAs, view.version, pack);
+    else dropCard(keepAs);
+  }, [keepAs, view.version, at, touched, decidedValues, known]);
   const submit = () => {
     const given: Values = {};
     for (const question of questions) if (ok(question)) given[question.key] = toSend(question, values[question.key]);
@@ -243,6 +259,7 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
             <GuideSkeleton />
           ) : (
             <QuestionBody run={view.run} sessionId={sessionId} question={q} all={questions} values={all} disabled={busy}
+              known={known[q.key]} onKnown={(rows) => setKnown((s) => (rows.length || s[q.key]?.length ? { ...s, [q.key]: rows } : s))}
               onChange={(value) => setValues((s) => ({ ...s, [q.key]: value }))} />
           )}
         </QuestionnaireItem>
@@ -314,6 +331,7 @@ const DocumentsCard: FC<{ view: GuideView; busy: boolean; failure: string; act: 
         if (out.changed) act((now) => viewGuide(now.run), { quiet: true });
         return out.card?.questions ? guideCardOf({ card: out.card }) : null;
       })}
+      keep={{ card: `guide:${view.run}`, version: view.version }}
       onSubmit={(answers) => act((now) => answerGuide(now.run, { answers }, now.version))} />
   );
   if (facts) {
@@ -491,6 +509,9 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
     window.addEventListener("focus", back);
     return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
   }, [view, load]);
+  // 不在答题了（到了复核、办完、取消、失效）：存在本机的那份删掉
+  const answering = !view || (view.status === "asking" && !!view.card);
+  useEffect(() => { if (!answering) dropCard(`guide:${run.run}`); }, [answering, run.run]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   const act: Act = useMemo(() => (call, options) => {

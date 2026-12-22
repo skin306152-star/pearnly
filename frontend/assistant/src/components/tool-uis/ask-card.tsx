@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/questionnaire";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught, withReport } from "@/lib/caught";
+import { dropCard, loadCard, saveCard } from "@/lib/managed-agents/drafts";
 import { approvalCard, floatingAsk, type Gates } from "@/lib/approval-card";
 import { noteSentAnswer, offerAskReply, useSentAnswer } from "@/lib/ask-reply";
 import { getSessionController } from "@/lib/managed-agents/session-controller";
@@ -57,8 +58,8 @@ import {
   resultFrom,
   shownLabel,
   shownQuestions,
-  isPicked, toggle,
-  toggleOther,
+  isPicked, keptAnswers, packAnswers, questionKey, toggle,
+  toggleOther, unpackAnswer,
 } from "./ask-shared";
 import type { CardPhase } from "./card-phase";
 import { useSessionId } from "./operator-card";
@@ -169,23 +170,60 @@ export const AskCard: FC<{
   typed?: { current: ((text: string) => void) | null };
   /** 某一题的答改了（点选项、「其他」、填数）：引导卡点了源题按此刻的答重判（车 2）。 */
   onAnswer?: (states: readonly AskState[], at: number) => void;
-}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, startAt = 0, preselect = false, typed, onAnswer }) => {
+  /** 答了还没交的存本机用的号（哪张卡、第几版）：切走对话、刷新后回来接着答；不给就不存。 */
+  keep?: { card: string; version: number };
+}> = ({ questions, phase, result, busy, failure, onSubmit, framed = true, status = framed, slot = "cc-askq", extra, startAt = 0, preselect = false, typed, onAnswer, keep }) => {
   // pos：此刻要问的题里的第几题（带 show_if 的题随前面的回答收起，不占位置）
   const [pos, setPos] = useState(startAt);
-  const [states, setStates] = useState<AskState[]>(() => initialStates(questions, preselect));
+  // 上次离开时答了没交的：按题的键接回，选项已经没有了的那题空着
+  const [kept] = useState(() => (keep && phase === "ask" ? keptAnswers(loadCard(keep.card, keep.version)) : null));
+  const back = (list: readonly AskQuestion[], now: AskState[]) =>
+    now.map((s, i) => (answered(s) || s.skipped || s.other !== null ? s : unpackAnswer(list[i]!, kept?.answers[questionKey(list[i]!, i)]) ?? s));
+  const [states, setStates] = useState<AskState[]>(() => back(questions, initialStates(questions, preselect)));
+  // 接回来的还没落定：源题要按接回的答重判，补出来的题回来后再接它们的答、回到离开时那一题；人一动手就不再接
+  const [settling, setSettling] = useState(!!kept);
   // 题目换了（引导卡点源题后重判回来的整张题）：当场按题的键接回答案（`carryStates`），不等下一轮，免得一帧用错位的答
   const [seen, setSeen] = useState(questions);
   if (seen !== questions) {
     setSeen(questions);
-    setStates(carryStates(seen, states, questions, preselect));
+    const carried = carryStates(seen, states, questions, preselect);
+    setStates(settling ? back(questions, carried) : carried);
   }
   const shown = shownQuestions(questions, states);
+  const left = settling ? shown.findIndex((i) => questionKey(questions[i]!, i) === kept?.at) : -1;
+  if (left >= 0 && left !== pos) setPos(left);
   const place = Math.min(pos, Math.max(shown.length - 1, 0));
   const at = shown[place] ?? 0;
   const q = questions[at];
   const state = states[at] ?? { labels: [], other: null };
   const last = place >= shown.length - 1;
+  // 换题、改答都存；还在接回时不存（补出来的题还没回来，存了会丢它们的答）。答完就删；取消、失效的放着自己过期
+  const card = keep?.card ?? "";
+  const version = keep?.version ?? 0;
+  useEffect(() => {
+    if (!card) return;
+    if (phase === "answered") return dropCard(card);
+    if (phase !== "ask" || settling) return;
+    const pack = packAnswers(questions, states, at);
+    if (pack) saveCard(card, version, pack);
+    else dropCard(card);
+  }, [card, version, phase, settling, questions, states, at]);
+  const judged = useRef(false);
+  useEffect(() => {
+    if (!kept || !settling) return;
+    const here = new Set(questions.map(questionKey));
+    const all = Object.keys(kept.answers).every((key) => here.has(key));
+    const source = questions.findIndex((question, i) => question.drives && answered(states[i], question));
+    if (source >= 0 && onAnswer && (!judged.current || !all)) {
+      judged.current = true;
+      onAnswer(states, source);
+    } else if (all) setSettling(false);
+    // 接回来时、重判换了题时各看一次（答的变化不用看：人一动手就落定）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions]);
+  const move = (next: number) => { setSettling(false); setPos(next); };
   const set = (next: AskState) => {
+    setSettling(false);
     const all = states.map((s, i) => (i === at ? next : s));
     setStates(all);
     onAnswer?.(all, at);
@@ -196,6 +234,7 @@ export const AskCard: FC<{
   const pickAndGo = (label: string, index: number) => {
     if (q.multiSelect || last || busy || Date.now() - touched.current > PICK_MS) return;
     const next = states.map((s, i) => (i === at ? toggle(q, s, label, index) : s));
+    setSettling(false);
     setStates(next);
     forward(next);
     onAnswer?.(next, at);
@@ -204,7 +243,7 @@ export const AskCard: FC<{
     const visible = shownQuestions(questions, next);
     const now = visible.indexOf(at);
     if (now < 0 || now >= visible.length - 1) onSubmit(resultFrom(questions, next));
-    else setPos(now + 1);
+    else move(now + 1);
   };
   const primary = () => forward(states);
   const skip = () => {
@@ -272,14 +311,14 @@ export const AskCard: FC<{
                 )}
                 {shown.length > 1 && (
                   <>
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.prev} disabled={place === 0} onClick={() => setPos(place - 1)}>
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.prev} disabled={place === 0} onClick={() => move(place - 1)}>
                       <ChevronLeftIcon />
                     </Button>
                     <span className="cc-askq-nth cc-ui-questionnaire-progress">
                       <span data-slot="cc-askq-nth-long">{ask.nth(place + 1, shown.length)}</span>
                       <span data-slot="cc-askq-nth-short">{place + 1} / {shown.length}</span>
                     </span>
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.after} disabled={last} onClick={() => setPos(place + 1)}>
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label={ask.after} disabled={last} onClick={() => move(place + 1)}>
                       <ChevronRightIcon />
                     </Button>
                   </>
@@ -416,6 +455,7 @@ export const AskUserBody: FC<{
       onSubmit={submit}
       status={status}
       typed={floating ? typed : undefined}
+      keep={part.approval ? { card: `ask:${part.approval.id}`, version: 0 } : undefined}
     />
   );
 };

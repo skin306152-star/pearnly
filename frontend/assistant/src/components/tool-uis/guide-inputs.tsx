@@ -193,12 +193,14 @@ export type SearchFn = (txt: string, start: number) => Promise<{ options: Choice
 export const FIRST_ROWS = 5;
 
 /** query：搜索框的初值（服务端已按它搜好了 first 这一页，例：对话里说的客户名预填进「客户」）；只是初值，不当答案、不勾选。 */
-export function useOptions(first: readonly ChoiceItem[], firstMore: boolean, search: SearchFn | undefined, picked: readonly string[], query = "") {
+export function useOptions(first: readonly ChoiceItem[], firstMore: boolean, search: SearchFn | undefined, picked: readonly string[], query = "",
+  known: readonly ChoiceItem[] = [], onKnown?: (rows: ChoiceItem[]) => void) {
   const [txt, setTxtRaw] = useState(query);
   const [shown, setShown] = useState(FIRST_ROWS);
   const setTxt = (next: string) => { setTxtRaw(next); setShown(FIRST_ROWS); };
   const [page, setPage] = useState<{ options: ChoiceItem[]; more: boolean }>({ options: [...first], more: firstMore });
   const seen = useRef(new Map<string, ChoiceItem>());
+  for (const option of known) if (!seen.current.has(option.code)) seen.current.set(option.code, option);
   for (const option of first) seen.current.set(option.code, option);
   for (const option of page.options) seen.current.set(option.code, option);
   const firstKey = first.map((o) => o.code).join("\n");
@@ -211,6 +213,14 @@ export function useOptions(first: readonly ChoiceItem[], firstMore: boolean, sea
     return () => { alive = false; window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [txt, firstKey]);
+  // 选中而不在题目自带那一页里的（搜出来的）：把名字交出去存着，回来时照样显示名字
+  const pickedKey = picked.join("\n");
+  useEffect(() => {
+    if (!onKnown) return;
+    const listed = new Set(first.map((o) => o.code));
+    onKnown(picked.filter((code) => !listed.has(code)).flatMap((code) => seen.current.get(code) ?? []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedKey]);
   const more = () => {
     if (search && page.more && page.options.length <= shown + FIRST_ROWS) {
       void search(txt.trim(), page.options.length).then(
@@ -252,10 +262,13 @@ export const ChoiceField: FC<{
   searchBox?: boolean;
   label: string;
   disabled?: boolean;
+  /** 存着的选中项（名字）与它们变了时交出去（答了没交的存本机，`guide-run-card` 的 Asking） */
+  known?: readonly ChoiceItem[];
+  onKnown?: (rows: ChoiceItem[]) => void;
   onChange: (value: string | string[]) => void;
-}> = ({ options, more = false, search, searchBox = !!search, multi, value, recommended, query, label, disabled, onChange }) => {
+}> = ({ options, more = false, search, searchBox = !!search, multi, value, recommended, query, label, disabled, known, onKnown, onChange }) => {
   const picked = Array.isArray(value) ? value : value ? [value] : [];
-  const found = useOptions(options, more, search, picked, query);
+  const found = useOptions(options, more, search, picked, query, known, onKnown);
   const toggle = (code: string) => {
     if (!multi) return onChange(code);
     onChange(picked.includes(code) ? picked.filter((c) => c !== code) : [...picked, code]);
@@ -282,9 +295,11 @@ export const SearchAmountsField: FC<{
   searchBox?: boolean;
   label: string;
   disabled?: boolean;
+  known?: readonly ChoiceItem[];
+  onKnown?: (rows: ChoiceItem[]) => void;
   onChange: (rows: AmountRow[]) => void;
-}> = ({ options, more = false, search, searchBox = !!search, rows, zero, qty, maxRows, label, disabled, onChange }) => {
-  const found = useOptions(options, more, search, rows.map((row) => row.code));
+}> = ({ options, more = false, search, searchBox = !!search, rows, zero, qty, maxRows, label, disabled, known, onKnown, onChange }) => {
+  const found = useOptions(options, more, search, rows.map((row) => row.code), "", known, onKnown);
   return (
     <div className="flex min-w-0 flex-col">
       {search && searchBox && <SearchBox value={found.txt} label={label} disabled={disabled} onChange={found.setTxt} />}

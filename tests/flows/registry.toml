@@ -5035,3 +5035,40 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
 ]
 
+[[flow]]
+id = "cowork.cc.guide.answers-kept"
+title = "Cowork CC 单据引导卡：答到一半切走对话、刷新，回来答过的还在、停在离开时那一题，点了源题补出来的题也在；提交后本机不留（12-22）"
+module = "scripts/flows/cowork_cc_guide_answers_kept.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/tool-uis/ask-card.tsx",
+  "frontend/assistant/src/components/tool-uis/ask-shared.ts",
+  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
+  "frontend/assistant/src/lib/guide-kept.ts",
+  "frontend/assistant/src/lib/managed-agents/drafts.ts",
+]
+
+[[flow]]
+id = "erp.cc.guide.answers-kept"
+title = "ERP CC 收款引导卡：选了客户、填了本次收还没提交，切走对话、刷新，回来都还在，客户名照样显示；提交后不留（12-22）"
+module = "scripts/flows/erp_cc_guide_answers_kept.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/tool-uis/ask-card.tsx",
+  "frontend/assistant/src/components/tool-uis/ask-shared.ts",
+  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+  "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
+  "frontend/assistant/src/lib/guide-kept.ts",
+  "frontend/assistant/src/lib/managed-agents/drafts.ts",
+]

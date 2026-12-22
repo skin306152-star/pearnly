@@ -158,6 +158,52 @@ export function carryStates(before: readonly AskQuestion[], states: readonly Ask
   });
 }
 
+// ── 答了还没交的存本机（12-22，`drafts.saveCard`）─────────────────────────────────────────────────
+/** 存下的一题：选项按自己的键（value，没有按字）记，不按序号、也不按题的顺序——回来时选项可能换了序、多了几项。 */
+export type KeptAnswer = { picks?: string[]; other?: string; otherCode?: string; skipped?: true; entries?: Record<string, string>; checks?: Record<string, boolean> };
+export type KeptAnswers = { at: string; answers: Record<string, KeptAnswer> };
+
+const optionKey = (option: AskOption) => option.value ?? option.label;
+/** 题的键：引导卡是服务端的 key；模型出的题没有键，用序号加题面。 */
+export const questionKey = (question: AskQuestion, index: number) => question.id ?? `${index}|${question.question}`;
+
+/** 此刻的答 → 存下的样子；没答过的题、没轮到的题（show_if）不存；一题都没有回 null。 */
+export function packAnswers(questions: readonly AskQuestion[], states: readonly AskState[], at: number): KeptAnswers | null {
+  const answers: Record<string, KeptAnswer> = {};
+  for (const i of shownQuestions(questions, states)) {
+    const [q, s] = [questions[i]!, states[i]];
+    if (!s) continue;
+    const picked = q.options.flatMap((o, n) => (isPicked(s, n, o.label) ? [[o, n] as const] : []));
+    if (!picked.length && s.other === null && !s.skipped) continue;
+    const entries = picked.filter(([o]) => s.entries?.[o.label]).map(([o]) => [optionKey(o), s.entries![o.label]!]);
+    const checks = picked.filter(([, n]) => s.checks?.[n] !== undefined).map(([o, n]) => [optionKey(o), s.checks![n]!]);
+    answers[questionKey(q, i)] = {
+      ...(picked.length ? { picks: picked.map(([o]) => optionKey(o)) } : {}),
+      ...(s.other !== null ? { other: s.other } : {}), ...(s.otherCode ? { otherCode: s.otherCode } : {}), ...(s.skipped ? { skipped: true as const } : {}),
+      ...(entries.length ? { entries: Object.fromEntries(entries) } : {}), ...(checks.length ? { checks: Object.fromEntries(checks) } : {}),
+    };
+  }
+  return Object.keys(answers).length ? { at: questions[at] ? questionKey(questions[at]!, at) : "", answers } : null;
+}
+
+/** 存下的一题 → 这一题此刻的答：选项已经没有了的不接（那一题空着，重新选）；对不上回 null。 */
+export function unpackAnswer(question: AskQuestion, kept: KeptAnswer | undefined): AskState | null {
+  if (!kept || typeof kept !== "object") return null;
+  const wanted = Array.isArray(kept.picks) ? kept.picks : [];
+  const picks = wanted.map((key) => question.options.findIndex((o) => optionKey(o) === key)).filter((n) => n >= 0);
+  const other = typeof kept.other === "string" && !question.noOther ? kept.other : null;
+  if (!picks.length && other === null && !(kept.skipped && !question.required)) return null;
+  const by = <T,>(from: Record<string, T> | undefined, name: (n: number) => string | number) =>
+    Object.fromEntries(picks.flatMap((n) => { const v = from?.[optionKey(question.options[n]!)]; return v === undefined ? [] : [[name(n), v] as const]; }));
+  return { picks, labels: picks.map((n) => question.options[n]!.label), other, ...(other !== null && kept.otherCode ? { otherCode: kept.otherCode } : {}),
+    ...(kept.skipped && !question.required ? { skipped: true } : {}),
+    ...(kept.entries ? { entries: by(kept.entries, (n) => question.options[n]!.label) } : {}), ...(kept.checks ? { checks: by(kept.checks, (n) => n) } : {}) };
+}
+
+/** 读回来的东西是不是存下的样子（坏数据当没有）。 */
+export const keptAnswers = (raw: unknown): KeptAnswers | null =>
+  raw && typeof raw === "object" && (raw as KeptAnswers).answers && typeof (raw as KeptAnswers).answers === "object" ? (raw as KeptAnswers) : null;
+
 /** 这个选项此刻选中没有：记了点中的序号就按序号（同名两项各是各的），旧状态照字。 */
 export const isPicked = (state: AskState, index: number, label: string) =>
   state.picks ? state.picks.includes(index) : state.labels.includes(label);

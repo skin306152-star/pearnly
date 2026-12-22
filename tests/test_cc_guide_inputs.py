@@ -151,9 +151,9 @@ class GuideInputTests(unittest.TestCase):
         # query（Cowork 引导第二线 11-19）：带搜索的单选题，搜索框初值；服务端已按它搜好第一页，页面不再搜一遍；只是初值，不当答案、不勾选
         self.assertIn('const [txt, setTxtRaw] = useState(query);', code)
         self.assertIn("if (!txt || (query && txt === query)) return setPage({ options: [...first], more: firstMore });", code)
-        self.assertIn("const found = useOptions(options, more, search, picked, query);", code)
+        self.assertIn("const found = useOptions(options, more, search, picked, query, known, onKnown);", code)
         card = (src / "components/tool-uis/guide-run-card.tsx").read_text(encoding="utf-8")
-        self.assertIn("query={q.query} onChange={onChange} />", card)
+        self.assertIn("query={q.query} known={known} onKnown={onKnown} onChange={onChange} />", card)
         self.assertNotIn("value={q.query", card)
         # 约定第 3 条（docs/work/2026-11-19-cc-guide-page-endpoints.md）：带 more 的选项题「显示更多」去服务端取下一页（guide_search 任何选项步骤都给）；
         # 搜索框只在声明了 search 的题上出

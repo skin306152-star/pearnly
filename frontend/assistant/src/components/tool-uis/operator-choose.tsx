@@ -140,7 +140,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
       });
     return (
       <AskCard questions={questions} preselect={false} phase={sent ? "answered" : phase} result={sent} busy={action.busy}
-        failure={action.failure} onSubmit={submit} extra={retried.length ? <DocLines docs={retried} /> : undefined} />
+        failure={action.failure} onSubmit={submit} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} extra={retried.length ? <DocLines docs={retried} /> : undefined} />
     );
   }
 
