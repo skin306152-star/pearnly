@@ -1203,13 +1203,22 @@ class Engine:
 
     def _fill_footer(self, header_text: str) -> None:
         """单头底部要填的格（凑整的单头折扣、供应商档上是 0 的税率）：表头走完再回车依次是 单头折扣 → 定金单 → 税率 → 税额，
-        一进明细税率格就变灰，所以在进明细之前填（12-22 原生记录 RR0000668 / RR2400201）。没有要填的什么都不按。"""
+        一进明细税率格就变灰，所以在进明细之前填（12-22 原生记录 RR0000668 / RR0000670）。没有要填的什么都不按。
+
+        对方档上设了默认折扣的（APMAS / ARMAS 的 DISC，真账套里有一百多家客户这样设），单头折扣格可能已经带着数：单据上没有就清空，
+        不然录到存盘前合计才对不上、作废占号。"""
         d, hdr = self.draft, {"stage": "header"}
         wanted = {label: getattr(d, key) for label, key in (self.form.spec.get("footer") or {}).items() if getattr(d, key)}
         missing = [key for key in ("head_disc", "tax_rate") if getattr(d, key) and key not in (self.form.spec.get("footer") or {}).values()]
         if missing:
             self._recover("header.footer", f"this form has no cell for {', '.join(missing)}", header_text, hdr)
             return
+        clear = "" if d.head_disc else next((
+            f["label"] for f in self.field_map().values() if (self.form.spec.get("footer") or {}).get(f["label"]) == "head_disc"
+            and re.search(r"[1-9]", str(f.get("text") or ""))), "")
+        if clear:
+            self._event("party_discount_cleared")
+            wanted[clear] = ""
         if wanted:  # Express 慢：等光标离开价格类型格再往下走，多按一下回车就走过头了
             self._moved_from(next((f["rect"] for f in self.field_map().values() if f["label"] == self.form.stop_after), None))
         for _ in range(8):
@@ -1218,8 +1227,13 @@ class Engine:
             st = self.state()
             focus = st.get("focus") or {}
             label = next((f["label"] for h, f in self.field_map().items() if h == focus.get("hwnd")), "")
-            value = wanted.pop(label, "")
-            if value:
+            value = wanted.pop(label, None)
+            if value == "":
+                self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}], header_text, hdr)
+                seen = self.seen(self.state())[1]
+                if re.search(r"[1-9]", seen):
+                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want empty", header_text, hdr)
+            elif value:
                 self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}"}, {"do": "type", "text": value},
                                               {"do": "wait", "ms": 200}], header_text, hdr)
                 seen = self.seen(self.state())[1]
