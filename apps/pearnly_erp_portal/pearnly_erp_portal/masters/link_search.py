@@ -14,7 +14,7 @@
 import frappe
 from frappe import _
 
-from pearnly_erp_portal.masters import access, company as companies, search_rules
+from pearnly_erp_portal.masters import access, company as companies, document_search, search_rules
 
 PAGE_MAX = 50
 TITLES = search_rules.TITLES
@@ -36,21 +36,64 @@ def text_condition(doctype, text, values, *, prefix="") -> str:
     if not text:
         return ""
     meta = frappe.get_meta(doctype)
-    values["like"] = search_rules.pattern(text)
     values["text"] = text
-    parts = [f"{prefix}`{column}` like %(like)s" for column in search_rules.fields(doctype)
+    ordered = _word_condition(doctype, meta, text, search_rules.pattern(text), "", values, prefix)
+    if doctype == search_rules.PRODUCT:
+        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
+        ordered.append(f"{prefix}`name` in (select `parent` from `tab{unit}` where `parenttype` = '{doctype}' and `{barcode}` = %(text)s)")
+    found = search_rules.words(text)
+    loose = [" or ".join(_word_condition(doctype, meta, word, f"%{search_rules.literal(word)}%", f"_{at}", values, prefix))
+             for at, word in enumerate(found)] if len(found) > 1 else []
+    return "(" + " or ".join([*ordered, *(["(" + " and ".join(f"({part})" for part in loose) + ")"] if loose else [])]) + ")"
+
+
+def _word_condition(doctype, meta, text, like, suffix, values, prefix) -> list:
+    """这一串字出现在哪几列（含电话去掉横线、物料的分类名）的条件；参数名带 ``suffix`` 写进 ``values``。"""
+    values["like" + suffix] = like
+    parts = [f"{prefix}`{column}` like %(like{suffix})s" for column in search_rules.fields(doctype)
              if column == "name" or meta.has_field(column)]
     phones = [column for column in search_rules.PHONES.get(doctype, ()) if meta.has_field(column)]
     digits = search_rules.phone_digits(text) if phones else ""
     if digits:
-        values["phone"] = f"%{digits}%"
-        parts += [f"{search_rules.phone_column(column)} like %(phone)s" for column in phones]
+        values["phone" + suffix] = f"%{digits}%"
+        parts += [f"{search_rules.phone_column(column)} like %(phone{suffix})s" for column in phones]
     if doctype == search_rules.PRODUCT:
         category, title = search_rules.PRODUCT_CATEGORY
-        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
-        parts.append(f"{prefix}`category` in (select `name` from `tab{category}` where `{title}` like %(like)s)")
-        parts.append(f"{prefix}`name` in (select `parent` from `tab{unit}` where `parenttype` = '{doctype}' and `{barcode}` = %(text)s)")
-    return "(" + " or ".join(parts) + ")"
+        parts.append(f"{prefix}`category` in (select `name` from `tab{category}` where `{title}` like %(like{suffix})s)")
+    return parts
+
+
+def in_order(doctype, text, *, prefix="") -> str:
+    """排序片段：几个词按先后出现在同一列的在前（``%(like)s`` 由 :func:`text_condition` 写好）；不到两个词没有，回空串。"""
+    if len(search_rules.words(text)) < 2:
+        return ""
+    meta = frappe.get_meta(doctype)
+    return "(" + " or ".join(f"ifnull({prefix}`{column}`, '') like %(like)s" for column in search_rules.fields(doctype)
+                             if column == "name" or meta.has_field(column)) + ") desc"
+
+
+def masters(doctype, filters, text, *, read=None) -> tuple:
+    """主档列表按打的字找：默认按本人权限看有没有（列表页）；用 ``get_all`` 取数的入口把它传进来。字段同 :func:`or_filters`，先后规则见 `document_search.searched`。"""
+    return document_search.searched(doctype, filters, or_filters(doctype, text), loose_filters(doctype, text), read=read or frappe.get_list)
+
+
+def loose_filters(doctype, text):
+    if len(search_rules.words(text)) < 2:
+        return None
+    meta = frappe.get_meta(doctype)
+
+    def extra(word):
+        digits = search_rules.phone_digits(word) if doctype in search_rules.PHONES else ""
+        phoned = _phone_names(doctype, digits) if digits else []
+        named = _category_names(search_rules.pattern(word)) if doctype == search_rules.PRODUCT else []
+        return [*([["name", "in", phoned]] if phoned else []), *([["category", "in", named]] if named else [])]
+    return search_rules.loose_filters([column for column in search_rules.fields(doctype) if column == "name" or meta.has_field(column)],
+                                      text, extra)
+
+
+def _category_names(like) -> list:
+    category, title = search_rules.PRODUCT_CATEGORY
+    return frappe.get_all(category, filters={title: ["like", like]}, pluck="name", limit_page_length=CATEGORY_MAX)
 
 
 # ``or_filters`` 路径先查出的分类 / 单位条码 / 电话名单的上限（只用来缩小，不放宽范围）
@@ -82,9 +125,8 @@ def or_filters(doctype, text):
     meta = frappe.get_meta(doctype)
     found = [[column, "like", like] for column in search_rules.fields(doctype) if column == "name" or meta.has_field(column)]
     if doctype == search_rules.PRODUCT:
-        category, title = search_rules.PRODUCT_CATEGORY
         unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
-        named = frappe.get_all(category, filters={title: ["like", like]}, pluck="name", limit_page_length=CATEGORY_MAX)
+        named = _category_names(like)
         if named:
             found.append(["category", "in", named])
         parents = frappe.get_all(unit, filters={barcode: text, "parenttype": doctype}, pluck="parent", limit_page_length=UNIT_MAX)
@@ -101,7 +143,7 @@ def or_filters(doctype, text):
 def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
     """搜索条件（选择框、LINE 选客户 / 供应商、收款选客户同一份）：``(where 片段列表, 参数, 排序片段列表, 名称列, 展示列)``。
     范围同权限口径；``ledger_only`` 只要这家的账本档（带账本编码，收款只能挂账本里有的客户）；打字按 :func:`text_condition`
-    （名称、编码、账本编码、条码、税号等，物料另加分类名与单位条码；几个词按顺序都要有），账本编码 / 条码完全相同的排最前。"""
+    （名称、编码、账本编码、条码、税号等，物料另加分类名与单位条码；几个词都要有，顺序对的排在前面），账本编码 / 条码完全相同的排最前。"""
     title = TITLES[doctype]
     meta = frappe.get_meta(doctype)
     searched = [column for column in search_rules.columns(doctype) if meta.has_field(column)]
@@ -125,7 +167,7 @@ def _conditions(doctype, company, text, filters=None, *, ledger_only=False):
     # 本公司之后先列有账本编码的（11-15 实验栈复现：本公司随单 / 盘点新建、还没写进账本的物料按名称排在前，第一页 10 条占 9 条，
     # 上千条账本物料挤不进第一页）
     coded = "(ifnull(`express_code`, '') != '') desc" if meta.has_field("express_code") else ""
-    order = [f"({exact}) desc" if exact else "", f"(`{access.OWNER}` = %(own)s) desc", coded, f"`{title}` asc", "`name` asc"]
+    order = [f"({exact}) desc" if exact else "", in_order(doctype, text) if matched else "", f"(`{access.OWNER}` = %(own)s) desc", coded, f"`{title}` asc", "`name` asc"]
     return where, values, [part for part in order if part], title, [column for column in searched if column != title][:3]
 
 

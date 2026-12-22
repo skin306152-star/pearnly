@@ -26,7 +26,7 @@ from pearnly_core.account import names as person_names
 from pearnly_core.desk import list_filters, scan_codes
 from pearnly_erp_portal.access import guard, listing, rules
 from pearnly_erp_portal.masters import access as company_access
-from pearnly_erp_portal.masters import link_search, search_rules
+from pearnly_erp_portal.masters import document_search, link_search, search_rules
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.inventory import stock as stock_service
 from pearnly_erp_portal.express import bulk
@@ -613,13 +613,18 @@ def _count_search(text):
     return found + ([["warehouse", "in", places]] if places else [])
 
 
+def _count_filters(filters, text) -> tuple:
+    return document_search.searched(COUNT, filters, _count_search(text), search_rules.loose_document_filters(COUNT, text), read=frappe.get_list)
+
+
 def list_counts(*, status=None, q=None, limit=50, start=0, sort_by=None, sort_order=None) -> list[dict]:
     guard.require("count.read")
     filters = dict(warehouses.scope_filter())
     if status:
         filters["status"] = status
+    filters, or_filters = _count_filters(filters, q)
     rows = frappe.get_list(
-        COUNT, filters=filters, or_filters=_count_search(q),
+        COUNT, filters=filters, or_filters=or_filters,
         fields=["name", "title", "status", "warehouse", "item_total", "counted_total",
                 "difference_total", "creation", "modified", "closed_at", "posted_at"],
         order_by=listing.order_by(sort_by, sort_order, SORT_FIELDS, "creation desc"),
@@ -825,12 +830,12 @@ def _warehouse_of(value, fallback, company) -> str:
 
 def _row_found(row, wanted) -> bool:
     """明细一行是否命中打的字（同网页明细搜索框 `stocktake.js`）：行上显示的几格、实际仓位与物料现在的可搜字段连成一串，
-    按顺序含全部词（以前整串包含能搜到的照样搜到）；或打的字就是售卖单位条码（完全相同）。"""
+    含全部词（规则同全部搜索框，`text_search`）；或打的字就是售卖单位条码（完全相同）。"""
     values = [row.get(key) for key in ("product_name", "code", "barcode", "category", "attribute", "actual_positions")]
     # 同一个值只接一次（行上的品名 / 码与物料现在的常是同一个，重复了会让倒过来的词序也碰上）
     joined = " ".join(dict.fromkeys(str(value) for value in [*values, *(row.get("search_values") or [])] if value))
     typed = " ".join(wanted).casefold()
-    return search_rules.text_matches(joined, wanted) or any(typed == str(code).casefold() for code in row.get("unit_barcodes") or ())
+    return search_rules.found_in([joined], wanted) or any(typed == str(code).casefold() for code in row.get("unit_barcodes") or ())
 
 
 def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=False, product=None) -> list[dict]:
@@ -1284,8 +1289,10 @@ def count_products(*, count, txt="", start=0, page_len=20, product=None) -> list
     else:
         owned = company_access.product_query() or "1=1"
     # 认的字段与全部物料搜索框同一份（`link_search.text_condition`：名称、全部码、特性、记录号、分类名、单位条码；
-    # 几个词按顺序都要有，打的 % _ 当字面量）；盘点明细（`_with_specs` 的 ``search_values``）同一份字段
+    # 几个词都要有，打的 % _ 当字面量）；盘点明细（`_with_specs` 的 ``search_values``）同一份字段
     matches = link_search.text_condition(PRODUCT, txt, params, prefix="`tabERP Product`.") or "1=1"
+    in_order = link_search.in_order(PRODUCT, txt, prefix="`tabERP Product`.")
+    in_order = in_order + ", " if in_order else ""
     if product:
         params["product"] = str(product)
         matches += " and `tabERP Product`.name = %(product)s"
@@ -1298,7 +1305,7 @@ def count_products(*, count, txt="", start=0, page_len=20, product=None) -> list
                    select product from `tabERP Stock Balance` where qty_on_hand > 0 and {in_stock})))
           and {owned}
           and {matches}
-        order by `tabERP Product`.product_name, `tabERP Product`.name
+        order by {in_order}`tabERP Product`.product_name, `tabERP Product`.name
         limit %(start)s, %(page_len)s""", params, as_dict=True)
 
 

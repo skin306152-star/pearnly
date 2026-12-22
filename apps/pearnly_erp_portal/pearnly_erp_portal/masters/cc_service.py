@@ -19,9 +19,10 @@ import frappe
 from frappe import _
 
 from pearnly_core.assistant import projects
+from pearnly_core.desk import text_search
 from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.masters import cc_context, company_notes
+from pearnly_erp_portal.masters import cc_context, company_notes, company_search
 from pearnly_erp_portal.masters import company as companies
 
 COMPANY = "ERP Company"
@@ -158,7 +159,7 @@ def _period(value) -> str:
 
 
 def listing(search=None, start=0, limit=PAGE_MAX) -> list:
-    """本人可见的公司：我有对话的按我最近的活动排在前，其余按名称排；按名称、简称、税号搜（服务端）；一页最多 50 家。"""
+    """本人可见的公司：我有对话的按我最近的活动排在前，其余按名称排；搜索认的字段见 `masters.company_search`；一页最多 50 家。"""
     user = require_read()
     try:
         start, limit = max(0, int(start or 0)), max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
@@ -167,13 +168,11 @@ def listing(search=None, start=0, limit=PAGE_MAX) -> list:
     names = visible(user)
     if not names:
         return []
-    needle = " ".join(str(search or "").split())[:140]
-    or_filters = [[field, "like", f"%{needle}%"] for field in ("company_name", "short_name", "tax_id")] if needle else None
-    rows = frappe.get_all(COMPANY, filters={"name": ["in", names], "is_active": 1}, or_filters=or_filters, fields=FIELDS,
+    rows = frappe.get_all(COMPANY, filters={"name": ["in", names], "is_active": 1}, fields=FIELDS,
                           order_by="company_name asc, name asc", limit_page_length=COMPANY_MAX)
     mine = projects.mine(user, [row.name for row in rows]) if rows else {}
     ours = sorted((row for row in rows if row.name in mine), key=lambda row: mine[row.name]["last_active"], reverse=True)
-    rows = ours + [row for row in rows if row.name not in mine]
+    rows = company_search.pick(ours + [row for row in rows if row.name not in mine], str(search or "")[:140])
     return [_row(row, mine) for row in rows[start:start + limit]]
 
 
@@ -458,12 +457,8 @@ def _catalog(search=None, check_admin=True) -> list:
                     "connection": group["connection"], "connection_title": group.get("host") or "", "account_set_key": ident,
                     "folders": [], "company": found.name if found else None, "linkable": False,
                     "state": _state(found, False)})
-    needle = " ".join(str(search or "").split()).casefold()
-    if needle:
-        out = [item for item in out
-               if needle in " ".join([item["title"], item.get("book") or "", item["tax_id"], *item["years"]]).casefold()]
     out.sort(key=lambda item: (STATE_ORDER[item["state"]], item["title"].casefold()))
-    return out
+    return _found(out, search)
 
 
 ADAPTERS = ("express", "mrerp", "erp")
@@ -501,27 +496,26 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
     wanted = str(adapter or "").strip()
     if wanted not in ADAPTERS:
         wanted = ""
-    needle = " ".join(str(search or "").split()).casefold()
     names = visible(user)
     built = frappe.get_all(COMPANY, filters={"name": ["in", names], "is_active": 1},
                            fields=[*FIELDS, "mrerp_connection", "mrerp_account_set"],
                            order_by="company_name asc, name asc", limit_page_length=COMPANY_MAX) if names else []
     rows = [{"identity": row.name, "title": row.company_name or row.name, "legal_name": row.company_name or "",
-             "tax_id": row.tax_id or "", "branch": row.branch or "", "branches": [row.branch] if row.branch else [],
-             "adapter": _adapter(row), "years": [], "connection": row.mrerp_connection or "",
+             "tax_id": row.tax_id or "", "short_name": row.short_name or "", "branch": row.branch or "",
+             "branches": [row.branch] if row.branch else [], "adapter": _adapter(row), "years": [], "connection": row.mrerp_connection or "",
              "account_set_key": row.mrerp_account_set or "", "company": row.name} for row in built]
     if can_build(user):
         rows += [item for item in _catalog() if item["state"] == NEW and item["company"] is None]
     if mode == "operator":
         rows = [row for row in rows if operator_contracts.operable(row["adapter"])]
     adapters = sorted({row["adapter"] for row in rows})
-    rows = [row for row in rows if (not wanted or row["adapter"] == wanted)
-            and (not needle or needle in " ".join([row["title"], row["tax_id"], *row["years"]]).casefold())]
+    rows = [row for row in rows if not wanted or row["adapter"] == wanted]
     mine = projects.mine(user, [row["company"] for row in rows if row["company"]]) if rows else {}
     ours = sorted((row for row in rows if row["company"] in mine), key=lambda row: mine[row["company"]]["last_active"],
                   reverse=True)
     rest = sorted((row for row in rows if row["company"] not in mine), key=lambda row: row["title"].casefold())
-    page = (ours + rest)[start:start + limit]
+    page = [{key: value for key, value in row.items() if key != "short_name"}
+            for row in _found(ours + rest, search)[start:start + limit]]
     for row in page:
         row["mine_last_active"] = when((mine.get(row["company"]) or {}).get("last_active"))
     return {"rows": page, "adapters": adapters}
@@ -535,6 +529,17 @@ def _companies() -> list:
 def waiting(row) -> bool:
     """目录里这一行还要人勾：没建公司，或有同税号的手工公司还没接账本。"""
     return row["state"] == NEW
+
+
+def _found(rows, search) -> list:
+    """选公司弹窗、「从连接添加」的行（已建的公司与目录里的账套混在一张表，键名不同于公司表）里搜到的；字段同 `masters.company_search`。"""
+    if not text_search.words(search):
+        return list(rows)
+    known = company_search.book_words(rows)
+    return text_search.pick(rows, search, lambda row: [row.get("company"), row.get("title"), row.get("legal_name"), row.get("short_name"),
+                                                       row.get("book"), row.get("tax_id"), row.get("branch"), *(row.get("branches") or ()),
+                                                       *(row.get("years") or ()), *(row.get("folders") or ()),
+                                                       *known.get(str(row.get("tax_id") or ""), ())])
 
 
 def pending(search=None, adapter=None, start=0, limit=PAGE_MAX) -> dict:
@@ -570,9 +575,7 @@ def connection_list(search=None, adapter=None, start=0, limit=PAGE_MAX) -> dict:
     wanted = str(adapter or "").strip()
     # 点了某个标签就只给这一种（没有这一种就是空的，页面显示空状态；11-20 标签一律显示）；不带标签（第一次打开）给全部
     rows = [row for row in every if row["adapter"] == wanted] if wanted else every
-    needle = " ".join(str(search or "").split()).casefold()
-    if needle:
-        rows = [row for row in rows if needle in " ".join([row["title"], row.get("book") or "", row["tax_id"], *row["years"], *row["folders"]]).casefold()]
+    rows = _found(rows, search)
     connected = bool(every) or bool(express_companies.devices()) or (
         _mrerp_on() and bool(frappe.get_all(connections.CONNECTION, pluck="name", limit_page_length=1)))
     return {"rows": rows[start:start + limit], "adapters": adapters, "total": len(rows), "connected": connected}

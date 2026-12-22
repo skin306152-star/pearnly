@@ -18,7 +18,7 @@ PACKAGE = ROOT / "apps/pearnly_core/pearnly_core/write_precheck"
 PRODUCTS = ("frappe", "pearnly_cowork", "pearnly_erp_portal", "pearnly_dms", "pearnly_control")
 # tax_documents.amounts：票面金额与税号的共用纯函数（只依赖标准库）；复核卡的校验（`review.py`）照它算税号校验位与金额
 # line_ui.labels：LINE 快捷回复序号标签的共用纯函数（只依赖标准库）；LINE 出题器（`line_ask.py`）照它截按钮名
-SHARED = ("pearnly_core.write_precheck", "pearnly_core.express_rules", "pearnly_core.tax_documents", "pearnly_core.line_ui")
+SHARED = ("pearnly_core.write_precheck", "pearnly_core.express_rules", "pearnly_core.tax_documents", "pearnly_core.line_ui", "pearnly_core.desk.text_search", "pearnly_core.desk")  # 后者：打几个词怎么算（纯规则，12-22）
 # line_backend：LINE 出题器在站点上用的取卡 / 记答 / 搜索（转调 ``api`` / ``products``）
 FRAMEWORK_LAYER = ("api.py", "products.py", "line_backend.py", "peek.py", "choice_pages.py")  # peek：只看开关（frappe.local 上的标与回滚）
 STDLIB = {"__future__", "collections", "contextlib", "sys", "datetime", "decimal", "hashlib", "inspect", "json", "re", "secrets", "typing", "unicodedata", "zlib",

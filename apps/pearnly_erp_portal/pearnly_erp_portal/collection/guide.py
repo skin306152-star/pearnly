@@ -83,9 +83,9 @@ def _page(rows, txt, start, page_length, codes, fields=("code", "name")) -> dict
     if codes is not None:
         wanted = {str(code) for code in codes}
         return {"options": [row for row in rows if row["code"] in wanted], "more": False}
-    text = str(txt or "").strip().casefold()
-    if text:
-        rows = [row for row in rows if any(text in str(row.get(key) or "").casefold() for key in fields)]
+    from pearnly_core.desk import text_search
+
+    rows = text_search.pick(rows, txt, lambda row: [row.get(key) for key in fields])
     start, size = max(0, int(start or 0)), max(1, int(page_length or 20))
     return {"options": rows[start:start + size], "more": len(rows) > start + size}
 
@@ -109,7 +109,17 @@ def company_default(ctx):
 
 
 def company_options(ctx, txt="", start=0, page_length=20, codes=None):
-    return _page(_companies(), txt, start, page_length, codes)
+    from pearnly_core.desk import text_search
+    from pearnly_erp_portal.masters import company_search
+
+    rows = _companies()
+    if codes is None and text_search.words(txt):  # 搜索认的字段同全部公司搜索框；列出的名称（同名补分店号）照旧
+        full = frappe.get_all(service.COMPANY, filters={"name": ["in", [row["code"] for row in rows]]}, limit_page_length=0,  # bounded: 本人能收款的几家公司
+                              fields=["name", "company_name", "short_name", "tax_id", "branch"])
+        shown = {row["code"]: row for row in rows}
+        full.sort(key=lambda row: list(shown).index(row.name))
+        rows, txt = [shown[row.name] for row in company_search.pick(full, txt)], ""
+    return _page(rows, txt, start, page_length, codes)
 
 
 # ── 收款日期（`service.day_options`：今天能录就不问；不在任何已连接账套的期间里才问）──────────────────────

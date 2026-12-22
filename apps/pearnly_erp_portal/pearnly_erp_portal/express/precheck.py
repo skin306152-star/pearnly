@@ -1076,10 +1076,11 @@ def search_rows(key, direction, search, txt="", start=0, page_length=20) -> dict
         # 对方：同收款选账套客户（`search_rules.ledger_party_matches`：编码、名称、税号、分店号，几个词都要有；S3 12-14 原来只认编码、名称）
         from pearnly_erp_portal.masters import search_rules
 
-        rows = [row for row in rows if row["code"] != choice_rules.NEW and search_rules.ledger_party_matches(row, needle)]
+        rows = search_rules.ledger_parties([row for row in rows if row["code"] != choice_rules.NEW], needle)
     elif needle:
-        rows = [row for row in rows if row["code"] != choice_rules.NEW
-                and (needle in row["code"].casefold() or needle in row["name"].casefold())]
+        from pearnly_core.desk import text_search
+
+        rows = text_search.pick([row for row in rows if row["code"] != choice_rules.NEW], needle, lambda row: (row["code"], row["name"]))
     from pearnly_core.write_precheck import contracts as card_rules
 
     rows = card_rules.search_order(rows, needle)  # 编码开头的在前（同 Cowork，共用一处；12-19 LINE 打「5」先出 11-05-xx）

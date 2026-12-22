@@ -331,8 +331,13 @@ class BehaviourTests(unittest.TestCase):
         self.assertIn(["seller_name", "like", "%0107-5650-00620%"], call["or_filters"])
         self.assertIn(["filename", "like", "%0107-5650-00620%"], call["or_filters"])  # 预填只有文件名的单（复审第 3 轮）
         self.assertIn("seller_tax", call["fields"])
-        tools.list_documents({"search": "scan_01 50%"})  # 记录号也认；% _ 按字面，几个词按顺序都要有（S4 12-22）
-        self.assertIn(["name", "like", "%scan\\_01%50\\%%"], frappe.calls[-1]["or_filters"])
+        # 记录号也认；% _ 按字面；先按先后找，一条都没有才放宽成不论先后（12-22）
+        before = len(frappe.calls)
+        tools.list_documents({"search": "scan_01 50%"})
+        made = frappe.calls[before:]
+        self.assertIn(["name", "like", "%scan\\_01%50\\%%"], made[0]["or_filters"])
+        if len(made) > 1 and made[-1]["or_filters"] is None:
+            self.assertIn(["name", "like", "%50\\%%"], made[-1]["filters"][-1])
         tools.list_documents({"search": "Advice", "push_state": "failed"})
         self.assertEqual(frappe.calls[-1]["limit_page_length"], tools.LIST_SCAN_PAGE)  # 失败条件改在取回后筛
 

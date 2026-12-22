@@ -75,8 +75,10 @@ def _acting(company, user=None):
 _module("pearnly_erp_portal.masters.company", acting=_acting)
 PRODUCTS = [{"name": f"P{n}", "product_name": f"Item {n}", "description": f"C{n}"} for n in range(30)]
 # `link_search.or_filters` 的替身（真字段见 `test_master_search_rules`）：这里只按品名包含比
-_module("pearnly_erp_portal.masters.link_search", or_filters=lambda doctype, text: [
-    ["product_name", "like", str(text).strip()]] if str(text or "").strip() else None)
+_or_filters = lambda doctype, text: [
+    ["product_name", "like", str(text).strip()]] if str(text or "").strip() else None
+_module("pearnly_erp_portal.masters.link_search", or_filters=_or_filters,
+        masters=lambda doctype, filters, text: (filters, _or_filters(doctype, text)))
 
 
 class Row(dict):

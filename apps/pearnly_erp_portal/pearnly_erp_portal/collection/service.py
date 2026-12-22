@@ -258,7 +258,7 @@ def customers(company, q="", start=0, limit=12) -> dict:
     book = _book_customers(company)
     if book is not None:
         # 收款写进本对话账套（网页 / LINE 按今天选的那本）：客户按这本已读回的客户表列，不等主档同步落进 ERP（11-30 收款选客户为空）
-        found = [row for row in book if _hit(row, text)]
+        found = _hits(book, text)
         if not found and text:
             return _customers_by_invoice(company, text, start, limit)
         return {"items": [{"code": row["code"], "name": row["name"], "tax_id": row["tax_id"]} for row in found[start:start + limit]],
@@ -282,12 +282,11 @@ def _book_customers(company):
     return book_match.parties("customers", company)
 
 
-def _hit(row, text) -> bool:
-    """账套读回的客户：编码、名称、核心名、税号、分店号、电话（不论横线），几个词都要有（`search_rules.ledger_party_matches`，
-    待处理 / 代录选账套对方同一份；S3 12-14 补分店号）。"""
+def _hits(rows, text) -> list:
+    """账套读回的客户里搜到的：编码、名称、核心名、税号、分店号、电话（不论横线），规则同待处理 / 代录选账套对方（`search_rules.ledger_parties`）。"""
     from pearnly_erp_portal.masters import search_rules
 
-    return search_rules.ledger_party_matches(row, text)
+    return search_rules.ledger_parties(rows, text)
 
 
 def _customers_by_invoice(company, text, start, limit) -> dict:

@@ -220,7 +220,7 @@ def api_choices(kind, context, txt="", scan=False, company=None):
         if not exact:
             # 没公司时打字找：同全部物料 / 客户 / 供应商搜索框的字段（`link_search.or_filters`，S3 12-14：客户、供应商原来另有一份
             # 只认名称、编码、税号的）
-            matches = link_search.or_filters(doctype, text)
+            filters, matches = link_search.masters(doctype, filters, text, read=frappe.get_all)  # 同下面的取数：有录单权限、没有主档权限的人也能选
         rows = frappe.get_all(doctype, filters=filters, or_filters=matches, fields=fields,
                               order_by=f"{title} asc, name asc", limit_page_length=20)
     if company:

@@ -12,7 +12,7 @@ from pearnly_core.desk import list_filters
 
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.collection import contracts
-from pearnly_erp_portal.masters import access, company as companies, search_rules
+from pearnly_erp_portal.masters import access, company as companies, document_search, search_rules
 
 DOCTYPE = "ERP Collection"
 VIEW = "collection.view"
@@ -56,8 +56,9 @@ def query(params=None):
     or_filters = search_rules.document_filters(DOCTYPE, params.get("q"))
     if search_rules.tax_digits(params.get("q")):
         or_filters += _by_customer_tax(companies.active_company(), search_rules.tax_digits(params.get("q")))
-    # 「状态」里结果不明单列一档、失败不含它（`contracts.status_filters`，同状态词的判据）
-    return contracts.status_filters(filters), or_filters
+    # 「状态」里结果不明单列一档、失败不含它（`contracts.status_filters`，同状态词的判据）；先换成库里的条件，再看按先后搜不搜得到
+    return document_search.searched(DOCTYPE, contracts.status_filters(filters), or_filters,
+                                    search_rules.loose_document_filters(DOCTYPE, params.get("q")))
 
 
 def rows(params=None, *, start=0, limit=20, sort_by=None, sort_order=None):

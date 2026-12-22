@@ -654,6 +654,12 @@ def list_documents(tool_input) -> str:
     if search:
         # 按记录号、单号、双方名称、文件名或税号找（字段在 `access.search_rules`），不限最近几张；「失败」那组条件改在取回后筛
         or_filters = search_rules.document_filters(search)
+        loose = search_rules.loose_document_filters(search)
+        if loose and not frappe.get_list(HISTORY, filters=filters, or_filters=or_filters, pluck="name", limit_page_length=1):
+            # 先按先后找，这个范围里一条都没有才放宽成不论先后（同 ERP `link_search.searched`）
+            rows = [[key, *value] if isinstance(value, (list, tuple)) else [key, "=", value] for key, value in filters.items()] \
+                if isinstance(filters, dict) else list(filters or [])
+            filters, or_filters = [part for row in rows for part in (row, "and")] + [loose] if rows else loose, None
     # 走 DocType 自己的权限查询条件（与录入列表同一判据），看不见的行取不到。
     query = {"filters": filters, "or_filters": or_filters,
              "fields": DOC_FIELDS + ["pages", "workspace", "last_push_record", *STOP_FIELDS],
@@ -2365,7 +2371,9 @@ def _mrerp_compact(view, tool_input) -> dict:
         return view
     direction = str(tool_input.get("direction") or "") or None
     wanted = {str(field) for field in tool_input.get("fields") or ()}
-    search = str(tool_input.get("search") or "").strip().casefold()
+    from pearnly_core.desk import text_search
+
+    search = str(tool_input.get("search") or "").strip()
     needed = mrerp_needs.needed(view, direction)
     used_kinds, used_fields = mrerp_needs.used(direction)
     # 菜单选过哪个只给编号（idmenu）时，CC 照说「idmenu 68」（10-19 lab）：同默认值的 chosen_name，带上给人看的菜单名；
@@ -2386,8 +2394,7 @@ def _mrerp_compact(view, tool_input) -> dict:
         out = {"chosen": item.get("chosen"), **({"chosen_name": chosen.get("name")} if chosen else {}),
                "needed": bool(item.get("needed")), "reason": item.get("reason"), "options_total": len(options)}
         if item.get("needed") or field in wanted:
-            found = [row for row in options if not search
-                     or search in f"{row.get('code')} {row.get('name')}".casefold()]
+            found = text_search.pick(options, search, lambda row: (row.get("code"), row.get("name")))
             out.update(options=found[:CHOICE_OPTIONS_SHOWN], options_matched=len(found))
         fields[field] = out
     return {**view, "kinds": kinds, "defaults": {**view["defaults"], "fields": fields},

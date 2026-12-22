@@ -14,7 +14,7 @@ from frappe.utils import now, nowdate
 
 from pearnly_core.desk import list_filters
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.masters import company as companies, search_rules
+from pearnly_erp_portal.masters import company as companies, document_search
 from pearnly_erp_portal.purchasing import contracts, settings
 
 DOCTYPE = "Purchase Document"
@@ -198,7 +198,7 @@ def _purchase_query(*, supplier=None, supplier_name=None, status=None, kind=None
         filters["doc_date"] = [">=", date_from]
     elif date_to:
         filters["doc_date"] = ["<=", date_to]
-    return filters, search_rules.document_filters("Purchase Document", q)
+    return document_search.documents("Purchase Document", filters, q)
 
 
 def list_purchases(*, supplier=None, supplier_name=None, status=None, kind=None, unpaid=False,

@@ -265,7 +265,7 @@ class Collect(Precheck):
             whole = self.precheck.search("CO-1", "P:PI-1", "products", "", 0, 100)["options"]
             self.assertEqual(whole[-1]["code"], C.NEW)  # 「新建」在已有档之后（12-16 各入口同一位置）
             found = self.precheck.search("CO-1", "P:PI-1", "products", "สินค้า 3", 0, 50)
-            self.assertEqual([row["code"] for row in found["options"]], ["P003", *[f"P{n:03d}" for n in range(30, 40)]])
+            self.assertEqual([row["code"] for row in found["options"]], ["P003", "P013", "P023", *[f"P{n:03d}" for n in range(30, 40)]])  # 同主档：词之间隔着字也算
             self.assertFalse(found["more"])
             parties = self.precheck.search("CO-1", "P:PI-1", "parties", "B00", 0, 10)
             self.assertEqual([row["code"] for row in parties["options"]], ["B004", "B005"])

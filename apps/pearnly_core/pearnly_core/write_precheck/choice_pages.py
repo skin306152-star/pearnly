@@ -67,7 +67,7 @@ def paged(needed, scope, guard) -> list:
 def options(token, txt="", start=0):
     """弹窗里一题的可选值，一页 :data:`PAGE` 条：``{"options": [...], "more": bool}``（不含动作项）；这份已经不在了回
     ``{"expired": True}``。怎么算对上、谁在前同引导卡与 LINE
-    （`contracts.search_hit` / `contracts.search_order`）。"""
+    （`contracts.searched` / `contracts.search_order`）。"""
     key = _data_key(str(token or "")[:64])
     packed = frappe.cache.get_value(key)
     if not packed:
@@ -79,7 +79,9 @@ def options(token, txt="", start=0):
     parts = [part for part in (" ".join(part.split()).casefold() for part in str(txt or "")[:200].split("·")) if part]
     start = max(0, frappe.utils.cint(start))
     if parts:
-        rows = contracts.search_order([row for row in rows if all(contracts.search_hit(row, part, kind == "party") for part in parts)], parts[0])
+        for part in parts:
+            rows = contracts.searched(rows, part, kind == "party")
+        rows = contracts.search_order(rows, parts[0])
     return {"options": rows[start:start + PAGE], "more": len(rows) > start + PAGE}
 
 

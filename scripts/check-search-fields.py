@@ -25,6 +25,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))  # 声明用到共用的比法（`pearnly_core.desk.text_search`，不依赖框架）
 REGISTRY = ROOT / "scripts" / "search-entries.toml"
 APPS = ("pearnly_erp_portal", "pearnly_cowork", "pearnly_dms", "pearnly_core", "pearnly_control")
 SQL_LIKE = re.compile(r"\blike\s+%(?:\(\w+\))?s", re.I)

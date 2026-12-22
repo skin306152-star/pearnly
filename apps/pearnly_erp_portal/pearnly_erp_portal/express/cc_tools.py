@@ -31,7 +31,7 @@ from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import api, contracts, pending, push
 from pearnly_erp_portal import mrerp
-from pearnly_erp_portal.masters import search_rules
+from pearnly_erp_portal.masters import document_search, search_rules
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
 
 Kind = namedtuple("Kind", "code prefix doctype date number party amount by_warehouse")
@@ -595,7 +595,7 @@ def _filters(kind, companies, tool_input, only=None) -> tuple:
     if since or until:
         filters[kind.date] = ["between", [since or "1900-01-01", (until or "2999-12-31")
                                           + (" 23:59:59" if kind.date == "posted_at" else "")]]
-    return filters, search_rules.document_filters(kind.doctype, tool_input.get("search"))
+    return document_search.documents(kind.doctype, filters, tool_input.get("search"))
 
 
 def list_documents(tool_input) -> str:

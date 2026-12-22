@@ -101,25 +101,25 @@ def _terms(params) -> dict:
     dashed = "-".join((tax[0], tax[1:5], tax[5:10], tax[10:12], tax[12:]))
     party = {"tax": tax, "tax_part": tax[2:10], "tax_dashed": dashed}
     return {
-        "purchase": {"system": "psys" + tag, "number": "PNO" + tag, "ledger": "PRR" + tag, "party": f"flowdoc{tag} supply", **party,
+        "purchase": {"system": "psys" + tag, "number": "PNO" + tag, "ledger": "PRR" + tag, "party": f"flowdoc{tag} supply", "reversed": f"supply flowdoc{tag}", "across": f"PNO{tag} supply", **party,
                      "summary": "pipe " + tag, "percent": "100% pipe", "record": ids["purchase"]},
-        "sales": {"system": "ssys" + tag, "ledger": "SIV" + tag, "party": f"flowdoc{tag} buyer", **party, "summary": "sold pipe " + tag,
+        "sales": {"system": "ssys" + tag, "ledger": "SIV" + tag, "party": f"flowdoc{tag} buyer", "reversed": f"buyer flowdoc{tag}", **party, "summary": "sold pipe " + tag,
                   "note": "gate " + tag, "record": ids["sales"]},
-        "receipt": {"number": "RCP" + tag, "party": f"flowdoc{tag} buyer", "code": "FD" + tag, **party, "phone": f"081-{tag[:3]}",
+        "receipt": {"number": "RCP" + tag, "party": f"flowdoc{tag} buyer", "reversed": f"buyer flowdoc{tag}", "code": "FD" + tag, **party, "phone": f"081-{tag[:3]}",
                     "note": "till " + tag, "record": ids["receipt"]},
-        "collection": {"record": ids["collection"], "ledger": "CRE" + tag, "code": "FD" + tag, "party": f"flowdoc{tag} buyer",
+        "collection": {"record": ids["collection"], "ledger": "CRE" + tag, "code": "FD" + tag, "party": f"flowdoc{tag} buyer", "reversed": f"buyer flowdoc{tag}",
                        "invoice": "CIV" + tag, **party},
         "serial": {"main": "chassis" + tag, "second": "ENGINE" + tag, "tail": "TL" + tag[:6], "color": "flowblue" + tag, "record": ids["serial"]},
-        "mobile": {"system": "PSYS" + tag, "number": "PNO" + tag, "party": f"flowdoc{tag} supply", **party, "ledger": "PRR" + tag},
-        "pending": {"system": "PSYS" + tag, "party": f"flowdoc{tag} steel", **party, "record": ids["purchase"]},
+        "mobile": {"system": "PSYS" + tag, "number": "PNO" + tag, "party": f"flowdoc{tag} supply", "reversed": f"supply flowdoc{tag}", **party, "ledger": "PRR" + tag},
+        "pending": {"system": "PSYS" + tag, "party": f"flowdoc{tag} steel", "reversed": f"steel flowdoc{tag}", **party, "record": ids["purchase"]},
     }
 
 
 def _misses(params) -> dict:
     tag = params["tag"]
-    return {"purchase": {"reversed": f"supply flowdoc{tag}", "wildcard": f"psys%{tag[3:]}"},
-            "sales": {"reversed": f"buyer flowdoc{tag}", "wildcard": f"ssys_{tag[1:]}"}, "receipt": {"other": "RCP0" + tag},
-            "collection": {"other": "9" + params["tax"][1:]}, "serial": {"other": "TX" + tag}, "mobile": {"reversed": f"supply flowdoc{tag}"},
+    return {"purchase": {"missing": f"supply nowhere{tag}", "wildcard": f"psys%{tag[3:]}"},
+            "sales": {"missing": f"buyer nowhere{tag}", "wildcard": f"ssys_{tag[1:]}"}, "receipt": {"other": "RCP0" + tag},
+            "collection": {"other": "9" + params["tax"][1:]}, "serial": {"other": "TX" + tag}, "mobile": {"missing": f"supply nowhere{tag}"},
             "pending": {"other": "9" + params["tax"][1:]}}
 
 

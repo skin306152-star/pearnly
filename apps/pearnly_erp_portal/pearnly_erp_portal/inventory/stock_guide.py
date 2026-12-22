@@ -115,9 +115,9 @@ def _company(ctx) -> str:
 
 
 def _page(rows, txt="", start=0, page_length=20):
-    text = str(txt or "").strip().casefold()
-    if text:
-        rows = [row for row in rows if text in f"{row['name']} {row.get('note') or ''}".casefold()]
+    from pearnly_core.desk import text_search
+
+    rows = text_search.pick(rows, txt, lambda row: (f"{row['name']} {row.get('note') or ''}",))
     start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), PAGE_MAX))
     return {"options": rows[start:start + size], "more": len(rows) > start + size}
 
@@ -252,10 +252,11 @@ def _products(names=None, txt="") -> dict:
         if not wanted:
             return {}
         filters.append(["name", "in", wanted])
-    or_filters = link_search.or_filters(PRODUCT, txt)
+    limit = MATCH_MAX if names is None else len(filters[-1][2])
+    filters, or_filters = link_search.masters(PRODUCT, filters, txt)
     rows = frappe.get_list(PRODUCT, filters=filters, or_filters=or_filters,
                            fields=["name", "product_name", "internal_code", "base_unit", "unit"],
-                           order_by="product_name asc", limit_page_length=MATCH_MAX if names is None else len(filters[-1][2]))
+                           order_by="product_name asc", limit_page_length=limit)
     return {row["name"]: row for row in rows}
 
 

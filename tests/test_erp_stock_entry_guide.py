@@ -172,9 +172,11 @@ def _warehouse_matching(names, text):
 
 sys.modules["pearnly_erp_portal.inventory.warehouses"].matching = _warehouse_matching
 # `link_search.or_filters` 的替身：真字段（`search_rules.fields`），内存表替身按「包含」比
-_module("pearnly_erp_portal.masters.link_search", or_filters=lambda doctype, text: [
-    [field, "like", f"%{' '.join(str(text).split())}%"] for field in _rules.fields(doctype)] if str(text or "").strip() else None)
+_or_filters = lambda doctype, text: [
+    [field, "like", f"%{' '.join(str(text).split())}%"] for field in _rules.fields(doctype)] if str(text or "").strip() else None
 _module("pearnly_erp_portal.express.push", STOCK="ERP Stock Entry")
+_module("pearnly_erp_portal.masters.link_search", or_filters=_or_filters,
+        masters=lambda doctype, filters, text: (filters, _or_filters(doctype, text)))
 
 
 def _search_units(doctype=None, txt="", searchfield=None, start=0, page_len=20, filters=None):

@@ -352,9 +352,11 @@
 		};
 		function detail_found(r, q) {
 			const words = q.split(/\s+/).filter(Boolean);
-			// 同一个值只接一次（行上的品名 / 码与物料现在的常是同一个，重复了会让倒过来的词序也碰上）
-			return in_order([...new Set([r.product_name, r.code, r.barcode, r.category, r.attribute, r.actual_positions, ...(r.search_values || [])]
-				.filter(Boolean).map(String))].join(" "), words) || (r.unit_barcodes || []).some(code => String(code).toLowerCase() === words.join(" "));
+			// 规则同服务端 `count._row_found`：每个词都要有，不论先后；同一个值只接一次
+			const joined = [...new Set([r.product_name, r.code, r.barcode, r.category, r.attribute, r.actual_positions, ...(r.search_values || [])]
+				.filter(Boolean).map(String))].join(" ");
+			return in_order(joined, words) || words.every(word => joined.toLowerCase().includes(word))
+				|| (r.unit_barcodes || []).some(code => String(code).toLowerCase() === words.join(" "));
 		}
 		async function render_data() {
 			if (!state || !table_host || !table_host[0].isConnected) return;

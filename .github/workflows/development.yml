@@ -75,7 +75,7 @@ jobs:
       - name: LINE actions that wait for a result show the loading dots and reply the result with the same reply token, a fallback only after the wait, once; LINE handlers never reply process words before the result; status words are one table for the web and LINE
         run: python3 tests/test_line_receipt.py
       - name: Master search rules shared by the pickers, LINE supplier / customer search and LINE collection customer search (columns match each DocType's search fields)
-        run: python3 tests/test_master_search_rules.py
+        run: python3 tests/test_master_search_rules.py && python3 tests/test_text_search.py
       - name: ERP collections in CC chat (erp_collection_* tools on the collection service, release through the write plan after the user's next message, changed after said back not written, stop, operator conversation keeps the draft, slip from a chat attachment, rights, withdraw, results)
         run: python3 tests/test_erp_collection_cc.py
       - name: ERP collection guided in CC (form guide over the shared engine, decided steps, read-back facts, amounts held to what can be collected now, slips per transfer, review, consent by the click, sent-back steps, changed drafts, dates outside the period)

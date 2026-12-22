@@ -98,12 +98,12 @@ def search(history, text, limit) -> list:
         return []
     finally:
         frappe.db.rollback()
-    needle = str(text or "").strip().casefold()
+    from pearnly_core.desk import text_search
+
     rows_ = found["selected"]["config"].get("reported_products") or []
     matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in rows_
-               if isinstance(row, dict) and row.get("code")
-               and (needle in str(row.get("code")).casefold() or needle in str(row.get("name") or "").casefold())]
-    return matched[:limit]
+               if isinstance(row, dict) and row.get("code")]
+    return text_search.pick(matched, text, lambda row: (row["code"], row["name"]))[:limit]
 
 
 __all__ = ["rows", "save", "search", "title"]

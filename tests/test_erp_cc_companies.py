@@ -275,6 +275,7 @@ sys.modules["pearnly_erp_portal.masters.company"] = company_master
 # CC 桌面版报来的账套（按税号 + 分店）
 BOOKS = {}
 books = types.ModuleType("pearnly_core.cc_desktop.books")
+books.BOOK = "Pearnly CC Desktop Book"
 books.for_company = lambda tax, branch=None, devices=None: list(BOOKS.get((tax, branch), []))
 sys.modules["pearnly_core.cc_desktop.books"] = books
 import pearnly_core.cc_desktop as core_cc  # noqa: E402

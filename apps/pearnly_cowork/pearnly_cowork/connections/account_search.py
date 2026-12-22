@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+from pearnly_core.desk import text_search
 from pearnly_cowork.targets.catalog_groups import year_rank
 
 _UNORDERED = 10**9
@@ -66,11 +67,10 @@ def _order(adapter: object, row: Mapping[str, Any]):
 
 def search(adapter: object, rows: Iterable[Any] | None, query: object) -> list[dict[str, str]]:
     """→ 匹配的账套 `[{value: 账套键, label: 全名}]`，按上面的顺序；没有词就返空。"""
-    terms = [term.casefold() for term in _text(query).split() if term]
-    if not terms:
+    if not text_search.words(_text(query)):
         return []
-    found = [row for row in usable(adapter, rows) if all(term in _haystack(adapter, row) for term in terms)]
-    found.sort(key=lambda row: _order(adapter, row))
+    found = text_search.pick(sorted(usable(adapter, rows), key=lambda row: _order(adapter, row)), _text(query),
+                             lambda row: (_haystack(adapter, row),))
     return [{"value": _text(row.get("source_id")), "label": text} for row, text in zip(found, labels(adapter, found))]
 
 

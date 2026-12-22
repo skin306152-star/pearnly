@@ -314,7 +314,7 @@ def _built(keys, named) -> dict:
     return built
 
 
-def _catalog(search=None) -> list:
+def _catalog(search=None, words=False) -> list:
     """连接里按身份合并的账套目录（`choices` 里还没建的那些行从这里来；不截断、不判权限，调用方判）：`[{identity, title,
     legal_name, tax_id, branch, branches, adapter, years, connection, account_set_key, company}]`。只看本人能用的连接，不可写的账套
     不列；`company` 是已建的主档编号（没建是 None）。"""
@@ -332,7 +332,6 @@ def _catalog(search=None) -> list:
     named = {key: (group["books"][0][0]["connection"], group["identity"]["name_key"]) for key, group in groups.items()
              if not group["identity"]["tax_id"] and group["identity"]["name_key"] and key.startswith("name:")}
     built = _built(list(groups), named)
-    needle = str(search or "").strip().casefold()
     out = []
     for key, group in groups.items():
         sets = identity.newest_first([item for item, _row in group["books"]])
@@ -342,16 +341,24 @@ def _catalog(search=None) -> list:
                 "branch": newest["branch"], "branches": [b["branch"] for b in identity.branches(sets)],
                 "adapter": newest["adapter"], "years": _years(sets), "connection": newest["connection"],
                 "account_set_key": newest["key"], "company": built.get(key)}
-        text = " ".join([item["title"], item["legal_name"], item["tax_id"], *item["years"]]).casefold()
-        if needle and needle not in text:
-            continue
+        item["words"] = _book_words(sets)
         out.append(item)
     out.sort(key=lambda item: (item["company"] is not None, item["title"].casefold()))
-    return out
+    return out if words else _searched(out, search)  # ``words``：调用方还要搜，带着只用来搜的字
 
 
-def _matches(needle, *parts) -> bool:
-    return not needle or needle in " ".join(str(part or "") for part in parts).casefold()
+def _book_words(sets) -> list:
+    return [str(item.get(key) or "") for item in sets for key in ("label", "key", "year_label", "branch", "period_start", "period_end")]
+
+
+def _searched(rows, search) -> list:
+    """搜公司认的字段（S1 12-22，公司列表、选公司弹窗、「从连接添加」同一份）：编号、名称、法定名称、税号、分店号，这家账套的名称、键、
+    年度与起止；顺序对的在前（共用规则 `text_search`）。``words`` 只用来搜，不带出去。"""
+    from pearnly_core.desk import text_search
+
+    rows = text_search.pick(rows, search, lambda row: [*(row.get(key) for key in ("company", "name", "title", "legal_name", "tax_id", "branch")),
+                                                       *(row.get("words") or ())])
+    return [{key: value for key, value in row.items() if key != "words"} for row in rows]
 
 
 def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> dict:
@@ -368,7 +375,6 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
     wanted = str(adapter or "").strip()
     if wanted and wanted not in ADAPTERS:
         wanted = ""
-    needle = " ".join(str(search or "").split()).casefold()
     built = frappe.get_all(COMPANY, fields=FIELDS, order_by="title asc", limit_page_length=COMPANY_MAX)
     rows = []
     for row in built:
@@ -378,19 +384,19 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
                      "tax_id": row.tax_id or "", "branch": row.branch or "",
                      "branches": [item["branch"] for item in identity.branches(sets)], "adapter": row.adapter or "",
                      "years": _years(sets), "connection": newest.get("connection") or row.seed_connection or "",
-                     "account_set_key": newest.get("key") or row.seed_account_set or "", "company": row.name})
+                     "account_set_key": newest.get("key") or row.seed_account_set or "", "company": row.name,
+                     "words": _book_words(sets)})
     if scope.allowed("intake"):
-        rows += [item for item in _catalog() if item["company"] is None]
+        rows += [item for item in _catalog(words=True) if item["company"] is None]
     if mode == "operator":
         rows = [row for row in rows if operator_contracts.operable(row["adapter"])]
     adapters = sorted({row["adapter"] for row in rows if row["adapter"]})
-    rows = [row for row in rows if (not wanted or row["adapter"] == wanted)
-            and _matches(needle, row["title"], row["legal_name"], row["tax_id"], *row["years"])]
+    rows = [row for row in rows if not wanted or row["adapter"] == wanted]
     mine = projects.mine(frappe.session.user, [row["company"] for row in rows if row["company"]]) if rows else {}
     ours = sorted((row for row in rows if row["company"] in mine), key=lambda row: mine[row["company"]]["last_active"],
                   reverse=True)
     rest = sorted((row for row in rows if row["company"] not in mine), key=lambda row: row["title"].casefold())
-    page = (ours + rest)[start:start + limit]
+    page = _searched(ours + rest, search)[start:start + limit]
     for row in page:
         stat = mine.get(row["company"]) or {}
         row["mine_last_active"] = when(stat.get("last_active"))
@@ -405,14 +411,14 @@ def listing(search=None, start=0, limit=PAGE_MAX) -> list:
     except (TypeError, ValueError):
         start, limit = 0, PAGE_MAX
     rows = frappe.get_all(COMPANY, fields=FIELDS, order_by="title asc", limit_page_length=COMPANY_MAX)
-    needle = str(search or "").strip().casefold()
-    if needle:
-        rows = [row for row in rows if needle in " ".join(
-            [row.title or "", row.legal_name or "", row.tax_id or ""]).casefold()]
     mine = projects.mine(frappe.session.user, [row.name for row in rows]) if rows else {}
     ours = sorted((row for row in rows if row.name in mine), key=lambda row: mine[row.name]["last_active"],
                   reverse=True)
     rows = ours + [row for row in rows if row.name not in mine]
+    if str(search or "").strip():
+        by_name = {row.name: row for row in rows}
+        rows = [by_name[row["name"]] for row in _searched(
+            [{**row, "words": _book_words(_sets_of(row))} for row in rows], search)]  # loop-query: `_index` 一次请求只读一遍，逐家只查字典
     return [_view_row(row, _sets_of(row), mine) for row in rows[start:start + limit]]
 
 

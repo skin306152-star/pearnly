@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate
 
-from pearnly_erp_portal.masters import search_rules
+from pearnly_erp_portal.masters import document_search
 
 DOCTYPE = "ERP Serial No"
 MOVEMENT = "ERP Serial Movement"
@@ -468,7 +468,7 @@ def search_units(doctype=None, txt="", searchfield=None, start=0, page_len=20, f
     for field in ("product", "warehouse", "out_ref"):
         if filters.get(field):
             conditions[field] = filters[field]
-    or_filters = search_rules.document_filters(DOCTYPE, clean(txt, MAX_NO))
+    conditions, or_filters = document_search.documents(DOCTYPE, conditions, clean(txt, MAX_NO))
     rows = frappe.get_all(DOCTYPE, filters=conditions, or_filters=or_filters,
                           fields=["name", "serial_no", "secondary_no", "color"], order_by="serial_no asc",
                           limit_start=int(start or 0), limit_page_length=min(int(page_len or 20), 50))
@@ -484,7 +484,7 @@ def _list_filters(product=None, status=None, warehouse=None, q=None, company=Non
         filters["status"] = status
     if warehouse:
         filters["warehouse"] = warehouse
-    return filters, search_rules.document_filters(DOCTYPE, clean(q, MAX_NO))
+    return document_search.documents(DOCTYPE, filters, clean(q, MAX_NO))
 
 
 @frappe.whitelist()
