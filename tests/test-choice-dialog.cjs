@@ -61,6 +61,17 @@ test('a question waiting for another one shows, and is collected, only once that
   const asked = value => needed.map(row => dialog.asked(needed, row, at => [value, 'left over'][at]));
   same(asked('__new__'), [true, false]);
   same(asked('__expense__'), [true, true]);
+  // 整单一题等全部物料题（12-22）：都答完、有一题记费用才出；没有 value 的都答完就出
+  const second = {...item, subject: 's|j'}, whole = {...account, when: {kind: 'item', subjects: ['s|i', 's|j'], value: '__expense__'}};
+  const three = [item, second, whole];
+  assert.equal(dialog.depends(three, whole, name).depends_on,
+    'eval:doc.c0 && doc.c1 && (doc.c0 === "__expense__" || doc.c1 === "__expense__")');
+  const shown = (...values) => dialog.asked(three, whole, at => values[at]);
+  same([shown('__expense__', ''), shown('__new__', '__expense__'), shown('__new__', 'P-1')], [false, true, false]);
+  const any = {...whole, when: {kind: 'item', subjects: ['s|i', 's|j']}};
+  assert.equal(dialog.depends([item, second, any], any, name).depends_on, 'eval:doc.c0 && doc.c1');
+  same([['x', ''], ['x', 'y']].map(values => dialog.asked([item, second, any], any, at => values[at])), [false, true]);
+  assert.equal(dialog.depends([second, any], any, name).depends_on, 'eval:doc.c0');
   // 节也跟着出：全是没轮到的题的那一节挂同样的条件，有直接问的题的节不挂
   const fields = dialog.fields(needed, (row, index) => [{fieldname: name(index), ...dialog.depends(needed, row, name)}]);
   same(fields.filter(row => row.fieldtype === 'Section Break' && row.label).map(row => [row.label, row.depends_on || '']),
