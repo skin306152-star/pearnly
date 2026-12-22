@@ -149,9 +149,18 @@ class DocumentDepartment(unittest.TestCase):
     def test_a_department_used_all_year_comes_before_the_book_default(self):
         self.defaults(usage={"RR": {"02": 40, "": 5}, "HP": {"02": 3}}, RR="01", HP="01")
         self.assertEqual(self.m.offered("A", "purchase"), "D2", "近一年固定用的")
-        for usage in ({"RR": {"02": 5}}, {"RR": {"02": 15, "01": 15}}, {"RR": {"": 100, "02": 3}}, {"RR": {"77": 90}}):
+        for usage in ({"RR": {"02": 5}}, {"RR": {"02": 15, "01": 15}}, {"RR": {"77": 90}}):
             self.defaults(usage=usage, RR="01", HP="01")
             self.assertEqual(self.m.offered("A", "purchase"), "D1", f"没有固定用的照单据簿默认：{usage}")
+
+    def test_books_that_hardly_ever_use_departments_get_none_like_cowork(self):
+        """用户 12-22：平时基本不填部门的账套预填「不记部门」，不取单据簿默认；仓库绑了部门的照样先用绑的。"""
+        self.defaults(usage={"RR": {"": 100, "02": 3}}, RR="01", HP="01")
+        blank = {"department": None, "department_cleared": 1}
+        self.assertEqual(self.m.settle("A", "purchase"), blank)
+        self.assertEqual(self.m.settle("A", "purchase", ""), blank)
+        self.assertEqual(self.m.settle("A", "purchase", "D1"), {"department": "D1", "department_cleared": 0})
+        self.assertEqual(self.m.offered("A", "purchase", warehouse="W2"), "D2")
 
     def test_no_offer_without_ledger_facts_or_when_the_department_is_gone(self):
         self.assertIsNone(self.m.offered("A", "purchase"), "没接账本 / 还没读过")

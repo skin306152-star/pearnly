@@ -6,7 +6,7 @@
 - 没给这一栏（LINE、CC、接口没问的）按 :func:`offered` 取建议值，没有建议就留空——不出必答题。
 
 建议值只来自账本（CC 桌面版读主档时报来的 ``facts``），依次是：仓库绑定的部门（``warehouses[].department``）→ 这类单近一年固定用的那个
-（``department_usage``，口径在共用层 `express_rules.push.department_usage`，与 Cowork 按批预选同一份）→ 单据簿的默认部门
+（``department_usage``，口径在共用层 `express_rules.push.department_usage`，与 Cowork 按批预选同一份；平时基本不填的预填「不记部门」，到此为止）→ 单据簿的默认部门
 （``department_books``，这类单的几本簿都一样才给）。没报的（旧版、没接 Express 的公司）没有建议。表单打开时预填的也是它
 （`warehouses.api_prefill`），看得见、可以改。
 
@@ -57,43 +57,53 @@ def _by_code(company, code):
 
 def offered(company, kind, day=None, warehouse=None):
     """建议用哪个部门（档名）；没有回 None。只读账本报来的资料。"""
+    return advice(company, kind, day, warehouse)[0]
+
+
+def advice(company, kind, day=None, warehouse=None) -> tuple:
+    """``(建议的部门档名或 None, 空着算不算明确不记)``。平时基本不填部门的账套预填「不记部门」，不取单据簿默认（同 Cowork 按批预选，
+    用户 12-22 定）。"""
     if kind not in PREFIXES or not used(company):
-        return None
+        return None, False
     from pearnly_core.express_rules.push import department_usage
     from pearnly_erp_portal.express import book_match, contracts, facts
 
     book = book_match.book_for(company, day)
     data = book_match.data_of(book) if book else None
     if not data:
-        return None
+        return None, False
     if warehouse:
         code = frappe.db.get_value("ERP Warehouse", warehouse, "express_code")
         bound = next((row.get("department") for row in contracts.rows(data.get("warehouses"))
                       if code and str(row["code"]).strip() == code), None)
         if bound:
-            return _by_code(company, bound)
+            return _by_code(company, bound), False
     found = facts.departments(data)
     codes = [str(row["code"]).strip() for row in contracts.rows(data.get("departments"))]
     usage = department_usage.counts(found["usage"], PREFIXES[kind])
     state, code = department_usage.usual(usage, codes)
     if state == department_usage.FIXED:
-        return _by_code(company, code)
-    # 没有固定用的（张数太少、基本不填、在几个里换）：同 Express 新建单据，照单据簿默认
+        return _by_code(company, code), False
+    if state == department_usage.UNUSED:
+        return None, True
+    # 没有固定用的（张数太少、在几个里换）：同 Express 新建单据，照单据簿默认
     defaults = {found["books"][prefix] for prefix in PREFIXES[kind] if prefix in found["books"]}  # 账套里没有的簿不影响
-    return _by_code(company, next(iter(defaults))) if len(defaults) == 1 else None
+    return (_by_code(company, next(iter(defaults))) if len(defaults) == 1 else None), False
 
 
 def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None) -> dict:
     """存单时单头写的两栏 ``{"department", "department_cleared"}``。``value``：载荷里的值，没有这一栏给 :data:`NOT_GIVEN`；``keep``：单上
-    原来的。``department_cleared``：存单这一刻有建议、人却交了空的——明确不记，写账时不再取账本默认（:func:`wire`）。只在存单时定：
+    原来的。``department_cleared``：存单这一刻有建议、人却交了空的，或这份账套平时基本不填——明确不记，写账时不再取账本默认（:func:`wire`）。只在存单时定：
     账套资料可能单据存下之后才读到，那时才有的建议不算人清空过。"""
     if kind not in PREFIXES:
         return {"department": None, "department_cleared": 0}
-    if value is NOT_GIVEN:
-        return {"department": keep or offered(company, kind, day, warehouse), "department_cleared": 0}
-    department = choose(company, value, keep)
-    cleared = not department and bool(offered(company, kind, day, warehouse))
-    return {"department": department, "department_cleared": int(cleared)}
+    department = keep if value is NOT_GIVEN else choose(company, value, keep)
+    if department:
+        return {"department": department, "department_cleared": 0}
+    found, none = advice(company, kind, day, warehouse)
+    if value is NOT_GIVEN and found:
+        return {"department": found, "department_cleared": 0}
+    return {"department": None, "department_cleared": int(bool(found) or none)}
 
 
 def wire(doc):
