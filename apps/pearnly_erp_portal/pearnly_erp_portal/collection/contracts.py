@@ -38,7 +38,7 @@ CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
 MAX_INVOICES = 50
 MAX_METHODS = 10
-REF_MAX = 30
+REF_MAX = 30  # 我方收款单号（系统编的 COL + 年月日 + 4 位，14 字）；只是防呆，正常碰不到
 
 # 记录状态
 DRAFT, QUEUED, WRITING, WRITTEN, FAILED, WITHDRAWN = "draft", "queued", "writing", "written", "failed", "withdrawn"

@@ -28,7 +28,7 @@ ADD, RECOUNT = "add", "recount"
 MODES = ((ADD, "stock.workbench.record"), (RECOUNT, "stock.workbench.recount"))
 # 各动作能选的盘点单状态（同盘点页：记数、结束、删除只对进行中的；调整只对已结束、差异还没调的）
 STATUSES = {COUNT: "Active", NEW_PRODUCT: "Active", CLOSE: "Active", DELETE: "Active", ADJUST: "Closed"}
-REVIEW_ROWS = 200
+REVIEW_ROWS = 200  # 结束前卡上最多列几行差异（过账按全部）；更多的末行写「另有 N 项」
 DRAFT_SEP = "@"
 
 
@@ -241,11 +241,20 @@ def review(ctx, draft) -> dict:
             out["lines"] += [_line("counted", "stock.count.countedRows", counted),
                              _line("uncounted", "stock.count.rowUncounted", max(total - counted, 0))]
             items = counts.review_count(count).get("items") or ()
+            differences = [{"code": item["name"], "name": item.get("product_name") or item.get("code") or "",
+                            "note": item.get("code") or "", "amount": item["difference"]}
+                           for item in items if item.get("counted") and item.get("difference")]
             out["tables"].append({"key": "differences", "label_key": "stock.workbench.quantityDiff", "step": "count",
-                                  "rows": [{"code": item["name"], "name": item.get("product_name") or item.get("code") or "",
-                                            "note": item.get("code") or "", "amount": item["difference"]}
-                                           for item in items if item.get("counted") and item.get("difference")][:REVIEW_ROWS]})
+                                  "rows": shown(differences)})
     return out
+
+
+def shown(rows) -> list:
+    """卡上列得下的几行；还有更多时末行「另有 N 项」。"""
+    from pearnly_core.line_ui import labels
+
+    left = len(rows) - REVIEW_ROWS
+    return rows if left <= 0 else [*rows[:REVIEW_ROWS], {"code": "more", "name": labels.more(left), "amount": ""}]
 
 
 def _record(ctx, count, rows, mode):

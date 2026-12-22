@@ -19,6 +19,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -359,6 +360,13 @@ class Close(Base):
         lines = {line["key"]: line["value"] for line in found["review"]["lines"]}
         self.assertEqual((lines["count"], lines["counted"], lines["uncounted"]), ("Shelf A", 1, 2))
         self.assertEqual([(row["name"], row["amount"]) for row in found["review"]["tables"][0]["rows"]], [("Apple", -2.0)])
+
+    def test_more_differences_than_the_card_lists_are_counted_on_its_last_line(self):
+        items = [{"name": f"R{n}", "product_name": f"P{n}", "code": "", "counted": 1, "difference": 1} for n in range(230)]
+        desk = sys.modules["pearnly_cowork.stocktake.desk_api"]
+        with mock.patch.object(desk, "api_stock_count_review", return_value={"items": items}):
+            _review, rows = guide._differences("T1")
+        self.assertEqual((len(rows), rows[-1]["name"]), (201, "30 more items"))
 
     def test_confirming_closes_then_puts_the_variance_workbook_in_the_conversation(self):
         name, found = self.walk({"action": "close"}, {"count": "T1"})

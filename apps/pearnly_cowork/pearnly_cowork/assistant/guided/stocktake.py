@@ -35,7 +35,7 @@ ACTIVE = "active"
 STATUS_LABELS = {"active": "cowork.stock.count.statusActive", "closed": "cowork.stock.count.statusClosed"}
 # 各动作能选的盘点单状态（记数、结束只对进行中的；导出、删除不限，同盘点页）
 STATUSES = {COUNT: (ACTIVE,), CLOSE: (ACTIVE,)}
-REVIEW_ROWS = 200                         # 结束前的差异表最多列多少行（只列有差异的）
+REVIEW_ROWS = 200                         # 结束前的差异表最多列多少行（只列有差异的）；更多的末行写「另有 N 项」
 DRAFT_SEP = "@"
 
 
@@ -210,7 +210,12 @@ def _differences(count):
     rows = [{"code": item["name"], "name": item["product_name"] or item["code"] or item["name"],
              "note": item.get("code") or "", "amount": item["difference"]}
             for item in review.get("items") or () if item.get("counted") and item.get("difference")]
-    return review, rows[:REVIEW_ROWS]
+    left = len(rows) - REVIEW_ROWS
+    if left > 0:
+        from pearnly_core.line_ui import labels
+
+        rows = [*rows[:REVIEW_ROWS], {"code": "more", "name": labels.more(left), "amount": ""}]
+    return review, rows
 
 
 def review(ctx, draft) -> dict:

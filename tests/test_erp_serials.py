@@ -346,5 +346,24 @@ class SerialRoles(unittest.TestCase):
         self.assertNotIn(("ERP Serial No", menu.role("tasks")), grants)
 
 
+
+class ExportEveryUnit(unittest.TestCase):
+    def test_the_export_pages_to_the_end(self):
+        # 限制整改（12-22）：原来只导出前 2000 台，文件里不说
+        units = [types.SimpleNamespace(serial_no=f"S{n:05}", secondary_no="", color="", warehouse="W", status="In Stock") for n in range(2300)]
+        rows = []
+        sheet = types.SimpleNamespace(append=rows.append)
+        book = types.SimpleNamespace(active=sheet, save=lambda buffer: None)
+        get_list = lambda doctype, limit_start=0, limit_page_length=0, **kw: units[limit_start:limit_start + limit_page_length]
+        with mock.patch.dict(sys.modules, {"openpyxl": types.SimpleNamespace(Workbook=lambda: book)}), \
+                mock.patch.multiple(S, _require_read=lambda: None, _list_filters=lambda *a, **k: ([], None),
+                                    _labels=lambda kind: dict.fromkeys(S.WORKBOOK_FIELDS, "x"), _=lambda text: text), \
+                mock.patch.object(frappe, "get_list", get_list, create=True), \
+                mock.patch.object(frappe, "db", types.SimpleNamespace(get_value=lambda *a, **k: "Main")), \
+                mock.patch.object(frappe, "local", types.SimpleNamespace(response=types.SimpleNamespace())):
+            S.api_export_units()
+        self.assertEqual(len(rows), 2301)
+
+
 if __name__ == "__main__":
     unittest.main()
