@@ -34,7 +34,37 @@
 		return out;
 	};
 
+	const MARKER = /^__.+__$/;  // 「新建」「记费用」这类动作项：不是主档里的一行，总排在结果末尾、不参与筛选
+	const PAGES = "pearnly_core.write_precheck.choice_pages.options";
+
 	p.choice_dialog = {
+		/** 选项多的题（服务端只给了 ``choice_token``，`write_precheck/choice_pages.py`）：原生 Autocomplete，打字到服务端按页取。
+		 * ``label(row)``：产品给一项的说法；``renew()``：重新取一次要选的题（令牌过期、缓存被清时自己接着搜，人看不到）。
+		 * 没有令牌的回 null，照旧用产品自己的字段。 */
+		long: (item, label, renew) => {
+			if (!item.choice_token) return null;
+			const as_option = row => ({value: row.code, label: label(row)});
+			const first = item.options.filter(row => !MARKER.test(row.code));
+			const actions = item.options.filter(row => MARKER.test(row.code));
+			let token = item.choice_token;
+			const page = txt => p.call(PAGES, {token, txt}, "POST");
+			const search_rows = async txt => {
+				let found = await page(txt);
+				if (found?.expired) {
+					const again = (await renew() || []).find(row => row.kind === item.kind && row.subject === item.subject);
+					// 重取后这题的选项变少了（整张给回来、没有令牌）：就在这几条里
+					if (again && !again.choice_token) return again.options.map(as_option);
+					if (again) {
+						token = again.choice_token;
+						found = await page(txt);
+					}
+				}
+				const rows = found?.options || [];
+				const top = txt ? [] : first;  // 没打字时先列预选与建议的那几项
+				return [...top, ...rows.filter(row => !top.some(shown => shown.code === row.code)), ...actions].map(as_option);
+			};
+			return {fieldtype: "Autocomplete", options: [...first, ...actions].map(as_option), get_query: () => ({}), search_rows};
+		},
 		/** 弹窗标题：只有一种描述句时就是它，几种时「这张票有 N 项需要选择」，都没有用 ``fallback``。 */
 		title: (needed, fallback) => {
 			const found = groups(needed || []);

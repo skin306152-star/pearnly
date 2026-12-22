@@ -175,15 +175,15 @@
 	const offers_new = item => item.kind === "item" && !item.no_negallow && (item.options || []).some(option => option.code === NEW_CHOICE);
 	const negallow_field = index => ({fieldtype: "Check", fieldname: `neg_${index}`, label: __("express.item.negallow"), default: 0,
 		depends_on: `eval:doc.pick_${index} === "${NEW_CHOICE}"`});
-	const needed_fields = (needed, direction) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction));
-	const needed_field = (item, index, direction) => {
+	// ``renew``：重新取一次要选的题（弹窗开久了、服务端留的选项过期时接着搜）
+	const needed_fields = (needed, direction, renew) => p.choice_dialog.fields(needed, (item, index) => needed_field(item, index, direction, renew));
+	const needed_field = (item, index, direction, renew) => {
 		const kind = EXPRESS_KINDS[item.kind];
-		const options = item.options.map(option => ({value: option.code,
-			label: EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
-				: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
-				: [option.code, option.name, option.branch].filter(Boolean).join(" · ")}));
-		// 选项多（科目表、整张对方档表）用官方可输入搜索的下拉，少的用普通下拉
-		return [{fieldtype: options.length > 20 ? "Autocomplete" : "Select", fieldname: `pick_${index}`, reqd: 1,
+		const label = option => EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
+			: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
+			: [option.code, option.name, option.branch].filter(Boolean).join(" · ");
+		// 选项多（科目表、整张对方档表、物料）到服务端按页搜，少的用普通下拉
+		return [{fieldname: `pick_${index}`, reqd: 1,
 			// MR.ERP 的导入菜单 / 主档默认值：同类几项一起问时，标题用这一项自己的名字（ซื้อ (สินค้า)、บัญชีเจ้าหนี้…），
 			// 同类总称挪进说明（用户 11-16 定，沿用现成词条；Express 各项不变）
 			...(item.kind.startsWith("mrerp_") && item.label
@@ -192,7 +192,8 @@
 					? {label: p.choice_dialog.label(item, {erp: true})}
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
-			options: options.length > 20 ? options : [{value: "", label: ""}, ...options]}, ...(offers_new(item) ? [negallow_field(index)] : [])];
+			...(p.choice_dialog.long(item, label, renew) || {fieldtype: "Select", options: [{value: "", label: ""},
+				...item.options.map(option => ({value: option.code, label: label(option)}))]})}, ...(offers_new(item) ? [negallow_field(index)] : [])];
 	};
 	const answers_of = (needed, values) => [...needed.map((item, index) =>
 		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]})),
@@ -209,9 +210,11 @@
 		const direction = doctype === "Purchase Document" ? "purchase" : "sales";
 		// 表单本身的错（缺仓库等，服务端已弹出原因）：不提交，同提交时一样被拒；网络 / 服务出错不拦，提交后照常准备、要选的再弹出
 		const shown = error => Boolean(error?._server_messages || error?.responseJSON?._server_messages);
+		const args = {doctype, payload: JSON.stringify(payload), name: name || undefined, paged: 1};
+		const renew = async () => (await p.call(api, args, "POST"))?.needed;
 		let info;
 		try {
-			info = await p.call(api, {doctype, payload: JSON.stringify(payload), name: name || undefined}, "POST");
+			info = await p.call(api, args, "POST");
 		} catch (error) { globalThis.pearnlyCaught?.(error, "transactions");
 			if (shown(error)) return false;
 			info = null;
@@ -221,7 +224,7 @@
 			const answers = await new Promise(resolve => {
 				let picked = false;
 				// 标题 = 描述句（用户 12-17）；没有描述句的照旧「Express」
-				const dialog = p.dialog(p.choice_dialog.title(needed, __("Express")), needed_fields(needed, direction),
+				const dialog = p.dialog(p.choice_dialog.title(needed, __("Express")), needed_fields(needed, direction, renew),
 					__("Save"), async (values, d) => {
 					picked = true;
 					d.hide();
@@ -231,7 +234,7 @@
 				dialog.onhide = () => { if (!picked) resolve(null); };
 			});
 			if (!answers) return false;
-			info = await p.call(api, {doctype, payload: JSON.stringify(payload), answers: JSON.stringify(answers), name: name || undefined}, "POST")
+			info = await p.call(api, {...args, answers: JSON.stringify(answers)}, "POST")
 				.catch((caughtError) => { globalThis.pearnlyCaught?.(caughtError, "transactions"); return (() => null)(caughtError); });
 		}
 		return true;
@@ -272,7 +275,8 @@
 	};
 	p.express = async (doctype, name, reload, original) => {
 		const api = "pearnly_erp_portal.express.api.";
-		const info = await p.call(api + "document_express", {doctype, name}, "POST");
+		const read = () => p.call(api + "document_express", {doctype, name, paged: 1}, "POST");
+		const info = await read();
 		const direction = doctype === "Purchase Document" ? "purchase" : "sales";
 		const mrerp_ledger = info.ledger === "mrerp";  // 同一个弹窗按账本来源取标题与单号栏（服务端 `ledger_of`）
 		// CC 桌面版回报的「[错误码] 原文」：认得的码给译文（会计期间已关账等）；认不出的不露原文（服务端 `reason_label`，12-03 NLT）
@@ -315,7 +319,7 @@
 			...(info.vat_whole ? [{fieldtype: "Check", fieldname: "vat_whole", label: __("Whole document taxed"),
 				read_only: 1, default: 1}] : []),
 			// 题另起一节：共用排法的顶部单号 / 对方带分栏，不另起会把上面的状态几格挤进左半栏（代码审查 12-17）
-			...(info.needed?.length ? [{fieldtype: "Section Break"}, ...needed_fields(info.needed, direction)] : []),
+			...(info.needed?.length ? [{fieldtype: "Section Break"}, ...needed_fields(info.needed, direction, async () => (await read())?.needed)] : []),
 			// MR.ERP 结果不明：人去 MR.ERP 看过后记下（同 Cowork 复核页「核对」那张：结果 + 单号）
 			...(info.can_check ? [
 				{fieldtype: "Select", fieldname: "outcome", label: __("mrerp.unknown.outcome"), reqd: 1,
