@@ -353,6 +353,7 @@ class DmsMediaConnection(unittest.TestCase):
         from pearnly_dms.line import out
         self.out = out
         self.enterContext(patch.object(out, "_media_session", None))
+        self.real = line.download_message_content
         self.download = self.enterContext(patch.object(line, "download_message_content", return_value=b"img"))
 
     def test_downloads_reuse_one_connection_pool_without_cookies(self):
@@ -369,10 +370,15 @@ class DmsMediaConnection(unittest.TestCase):
         self.assertFalse(first.cookies.get_policy().set_ok(cookie, request))
 
     def test_dropped_reused_connection_downloads_once_more_on_a_fresh_one(self):
-        self.download.side_effect = [requests.ConnectionError("closed by peer"), b"img"]
-        self.assertEqual(self.out.download_image("m1", 10), b"img")
-        first, second = (call.kwargs["session"] for call in self.download.call_args_list)
-        self.assertIsNot(first, second)
+        # 再取由共用层做（12-22，`line.download_message_content`）：复用的连接断了，换一条新的再取一次
+        self.download.side_effect = self.real
+        answer = Mock(status_code=200, headers={}, iter_content=lambda size: iter([b"img"]))
+        answer.__enter__, answer.__exit__ = lambda _self: answer, lambda *_args: False
+        with patch.object(self.out._line_media_session(), "get", side_effect=requests.ConnectionError("closed by peer")) as reused, \
+                patch.object(line, "_headers", return_value={}), patch.object(line.time, "sleep"), \
+                patch.object(line.requests, "get", return_value=answer) as fresh:
+            self.assertEqual(self.out.download_image("m1", 10), b"img")
+        self.assertEqual((reused.call_count, fresh.call_count), (1, 1))
 
     def test_id_card_loading_runs_alongside_and_lands_before_the_reply(self):
         from pearnly_dms.intake import flow

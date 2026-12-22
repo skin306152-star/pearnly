@@ -178,6 +178,12 @@ class MediaRetry(unittest.TestCase):
         self.get.return_value = self.response(503)
         self.assertEqual(line.download_message_content("m1"), b"")
 
+    def test_an_unreachable_server_is_not_tried_again(self):
+        self.get.side_effect = requests.exceptions.ConnectTimeout("connect")
+        with self.assertRaises(requests.exceptions.ConnectTimeout):
+            line.download_message_content("m1")
+        self.assertEqual(self.get.call_count, 1)
+
     def test_no_new_try_once_the_time_is_used_up(self):
         self.enterContext(patch.object(line.time, "monotonic", side_effect=[0, line.DOWNLOAD_RETRY_UNTIL + 1, line.DOWNLOAD_RETRY_UNTIL + 1]))
         self.get.side_effect = requests.exceptions.ReadTimeout("read")
