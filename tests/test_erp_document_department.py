@@ -67,6 +67,14 @@ def load():
     express.book_match = types.SimpleNamespace(book_for=lambda company, day=None: DATA.get(company) and {"key": company},
                                                data_of=lambda book: DATA[book["key"]])
     express.contracts = types.SimpleNamespace(rows=lambda value: [row for row in value or [] if row.get("code")])
+    # 账套资料取部门用法那一段用真代码（其余要连库 / 文件锁，不载入）
+    import ast
+    source = (MODULE.parents[1] / "express/facts.py").read_text()
+    node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "departments")
+    from pearnly_core.cc_desktop.wire import report_rules
+    scope = {"report_rules": report_rules}
+    exec(compile(ast.Module([node], []), "facts.py", "exec"), scope)
+    express.facts = types.SimpleNamespace(departments=scope["departments"])
     stubs = {"frappe": frappe, "pearnly_erp_portal": package, "pearnly_erp_portal.masters": masters,
              "pearnly_erp_portal.express": express}
     spec = importlib.util.spec_from_file_location("document_department_under_test", MODULE)
@@ -100,9 +108,11 @@ class DocumentDepartment(unittest.TestCase):
         ]
         DATA.clear()
 
-    def defaults(self, **found):
+    def defaults(self, usage=None, **books):
+        """``books``：各本簿的默认部门（ISRUN）；``usage``：近一年各单种各部门几张。"""
         DATA["A"] = {"warehouses": [{"code": "01", "name": "หลัก"}, {"code": "02", "name": "สาขา", "department": "02"}],
-                     "facts": {"department_defaults": found}}
+                     "departments": [{"code": "01"}, {"code": "02"}],
+                     "facts": {"department_books": books, **({"department_usage": usage} if usage else {})}}
 
     def test_a_given_department_must_be_an_active_one_of_the_same_company(self):
         settle = self.m.settle
@@ -135,6 +145,13 @@ class DocumentDepartment(unittest.TestCase):
         self.assertIsNone(offered("A", "stock_in"), "用过、定不下来")
         self.assertEqual(offered("A", "stock_out"), "D1", "没报的单别不影响")
         self.assertIsNone(offered("A", "stock_adjust"), "一种都没报")
+
+    def test_a_department_used_all_year_comes_before_the_book_default(self):
+        self.defaults(usage={"RR": {"02": 40, "": 5}, "HP": {"02": 3}}, RR="01", HP="01")
+        self.assertEqual(self.m.offered("A", "purchase"), "D2", "近一年固定用的")
+        for usage in ({"RR": {"02": 5}}, {"RR": {"02": 15, "01": 15}}, {"RR": {"": 100, "02": 3}}, {"RR": {"77": 90}}):
+            self.defaults(usage=usage, RR="01", HP="01")
+            self.assertEqual(self.m.offered("A", "purchase"), "D1", f"没有固定用的照单据簿默认：{usage}")
 
     def test_no_offer_without_ledger_facts_or_when_the_department_is_gone(self):
         self.assertIsNone(self.m.offered("A", "purchase"), "没接账本 / 还没读过")

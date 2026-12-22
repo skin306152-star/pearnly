@@ -30,7 +30,7 @@ import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
 from pearnly_core.express_rules.push import book_questions, new_item_negallow, pack_lines
-from pearnly_core.express_rules.push.choices import NEW, UNIT, norm_name
+from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, norm_name
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
 
@@ -234,8 +234,10 @@ def document(name, ref, base=False) -> dict:
         body["receipt"] = True  # 入库：写 PI 簿
     if doctype == TRANSFER:
         body["to_loccod"] = warehouses.get(doc.to_warehouse, "")
-    elif doc.get("department"):
-        body["department"] = document_department.ledger_code(doc.department)  # 单头选的部门（12-22）；调拨不带
+    else:
+        # 单头选的部门（12-22）：码、「不记部门」（人清空了预填的）或空（`document_department.wire`）；调拨不带
+        body["department"] = document_department.wire(document_department.company_of(doc), doc.get("department"),
+                                                      document_department.kind_of(doc.direction), doc.posting_date, doc.warehouse)
     missing = contracts.unmapped(warehouses)
     if missing:
         body["unmapped_warehouses"] = missing  # Express 里没有对应仓库的仓：`push.send` 停下交人（G15）
@@ -434,9 +436,12 @@ def prepare(body, company_row, ensure_masters) -> dict:
         payload["payload_version"] = max(payload["payload_version"], STOCK_BOOK_PAYLOAD_VERSION)
     if account:
         payload["account"] = account
-    # 部门码只交这份账套里有的（同采购 / 销售 `express_rules.push.choices.resolve`：主档里没有的当没选）。没选的 CC 桌面版留空
+    # 部门码只交这份账套里有的（同采购 / 销售 `express_rules.push.choices.resolve`：主档里没有的当没选）；没选的由 CC 桌面版取
+    # 单据簿默认。「不记部门」不盖版本号：认不得它的旧版写库存单本来就不取默认，写出来同样是空
     department = str(body.get("department") or "").strip()
-    if department and department in {row.get("code") for row in facts.reported(data).get("reported_departments") or []}:
+    if department == DEPARTMENT_NONE:
+        payload["depcod_none"] = True
+    elif department and department in {row.get("code") for row in facts.reported(data).get("reported_departments") or []}:
         payload["depcod"] = department[:4]
     return {"payload": _with_group(payload, company_row["name"], book, data), "book": book}
 

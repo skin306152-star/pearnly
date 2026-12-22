@@ -11,10 +11,11 @@
 - 出不出：推往 Express、所选账套读回过部门主档且不空才出（CC 预选卡、LINE）；没有主档 = 不记，从无到有下一次读到主档就自动出现。
   网页（新建录入弹窗、网页文件夹任务）例外（用户 12-18，:func:`offered` / :func:`dialog`）：没有部门时照样出，只有「不记部门」并预选。
 - 选项：第一项「不记部门」（:data:`NONE`），其余是这份账套的部门主档（代码 · 名称）。
-- 预填（:func:`judge`，按这份账套这一方向近 12 个月的有效单，会计录的与经我们写入的都算，CC 桌面版 1.12.28 起随主档报 ``department_usage``）：
-  · 不足 :data:`USAGE_MIN` 张或没读到 → 不预填、可不选（不选 = 照旧口径：单据簿默认或不记）；
-  · 填部门的不到 :data:`UNUSED_SHARE` → 预填「不记部门」（``unused``）；
-  · 填了的里同一个部门至少 :data:`FIXED_SHARE` → 预填它；
+- 预填（:func:`judge`，按这份账套这一方向近 12 个月的有效单，会计录的与经我们写入的都算，CC 桌面版 1.12.28 起随主档报 ``department_usage``；
+  口径在共用层 `express_rules.push.department_usage`，ERP 单据的建议部门同一份）：
+  · 不足 `department_usage.USAGE_MIN` 张或没读到 → 不预填、可不选（不选 = 照旧口径：单据簿默认或不记）；
+  · 填部门的不到 `department_usage.UNUSED_SHARE` → 预填「不记部门」（``unused``）；
+  · 填了的里同一个部门至少 `department_usage.FIXED_SHARE` → 预填它；
   · 其他（在变）→ 不预填、必须选。
 - LINE 跳过（:func:`line_skip`）：``unused`` 且部门主档的指纹与第一次判为跳过时记下的一样（记在账套资料附注 :data:`BASELINE_NOTE`）。
   主档新增 / 改名 / 删除 → 指纹不同，或这类单开始有人填部门 → 不再 ``unused``：自动恢复出这一步，之后不再自己藏回去。
@@ -27,11 +28,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping
 
 import frappe
 
+from pearnly_core.express_rules.push import department_usage
 from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_cowork.connections import access as connection_access
@@ -43,9 +44,6 @@ AFTER = "direction"  # 三处都排在「进项 / 销项」之后
 HIDDEN, SHOWN = "hidden", "shown"
 # 这一方向的单在 Express 里是哪几种（进项现购 / 赊购，销项赊销 / 现销）
 USAGE_TYPES = {"purchase": ("RR", "HP"), "sales": ("IV", "HS")}
-USAGE_MIN = 20                 # 少于这么多张不据此预填（统计口径同 12-15 的 143 本账）
-UNUSED_SHARE = Decimal("0.1")  # 填了部门的不到 1 成 = 基本不填
-FIXED_SHARE = Decimal("0.95")  # 填了的里同一个部门至少 95% = 固定用一个
 # LINE 上「基本不填」的账套跳过部门这一步（用户 12-15 定；条件一变自动恢复，见 :func:`line_skip`）。只此一处判断
 LINE_SKIP_WHEN_UNUSED = True
 # 基准记在账套资料附注里的键（按方向）
@@ -66,24 +64,6 @@ def fingerprint(departments: Any) -> str:
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()[:32]
 
 
-def _counts(usage: Any, direction: str) -> Optional[Dict[str, int]]:
-    if not isinstance(usage, Mapping):
-        return None
-    total: Dict[str, int] = {}
-    seen = False
-    for kind in USAGE_TYPES.get(direction, ()):
-        counts = usage.get(kind)
-        if not isinstance(counts, Mapping):
-            continue
-        seen = True
-        for code, number in counts.items():
-            try:
-                total[str(code or "").strip()] = total.get(str(code or "").strip(), 0) + max(0, int(number))
-            except (TypeError, ValueError):
-                continue
-    return total if seen else None
-
-
 def judge(departments: Any, usage: Any, direction: str) -> Dict[str, Any]:
     """这一方向的部门格（纯函数）：``{"state", "options", "preselect", "required", "unused", "fingerprint"}``。
 
@@ -97,19 +77,14 @@ def judge(departments: Any, usage: Any, direction: str) -> Dict[str, Any]:
     codes = {row["code"] for row in rows}
     out = {"state": SHOWN, "options": [{"code": NONE}] + rows, "preselect": "", "required": False, "unused": False,
            "fingerprint": fingerprint(rows)}
-    counts = _counts(usage, direction)
-    total = sum(counts.values()) if counts else 0
-    if not counts or total < USAGE_MIN:
+    state, code = department_usage.usual(department_usage.counts(usage, USAGE_TYPES[direction]), codes)
+    if state == department_usage.UNKNOWN:
         return out
     out["required"] = True
-    filled = {code: number for code, number in counts.items() if code}
-    used = sum(filled.values())
-    if Decimal(used) < UNUSED_SHARE * total:
+    if state == department_usage.UNUSED:
         out.update(preselect=NONE, unused=True)
-        return out
-    top, number = max(filled.items(), key=lambda item: (item[1], item[0]))
-    if top in codes and Decimal(number) >= FIXED_SHARE * used:
-        out["preselect"] = top
+    elif state == department_usage.FIXED:
+        out["preselect"] = code
     return out
 
 
@@ -182,5 +157,5 @@ def _subject(direction: str) -> str:
     return "sales" if direction == "sales" else "purchase"
 
 
-__all__ = ["AFTER", "BASELINE_NOTE", "FIXED_SHARE", "HIDDEN", "KIND", "LINE_SKIP_WHEN_UNUSED", "NONE", "SHOWN", "UNUSED_SHARE",
-           "USAGE_MIN", "USAGE_TYPES", "dialog", "fingerprint", "judge", "label", "line_skip", "offered", "skip_on_line", "valid", "view"]
+__all__ = ["AFTER", "BASELINE_NOTE", "HIDDEN", "KIND", "LINE_SKIP_WHEN_UNUSED", "NONE", "SHOWN",
+           "USAGE_TYPES", "dialog", "fingerprint", "judge", "label", "line_skip", "offered", "skip_on_line", "valid", "view"]

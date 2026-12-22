@@ -4650,7 +4650,9 @@ class StockEntries(Base):
         for doctype in ("OU", "JU", "TK"):
             payload = got(doctype=doctype, department="01")
             self.assertEqual((payload["depcod"], payload["payload_version"]), ("01", 6))
-        self.assertNotIn("depcod", got())
+        cleared = got(department="__none__")
+        self.assertEqual((cleared.get("depcod"), cleared["depcod_none"], cleared["payload_version"]), (None, True, 6))
+        self.assertFalse({"depcod", "depcod_none"} & set(got()))
         self.assertNotIn("depcod", got(department="99"), "这份账套里没有的不带")
         self.assertNotIn("depcod", got(doctype="RL", loccod="01", to_loccod="02", department="01"))
 
