@@ -736,16 +736,23 @@ def open_for_edit(name) -> dict:
                 other.file_name = registered.filename(other.name)
             form["attachments"].append({"file": other.name, "file_name": other.file_name, "file_url": other.file_url,
                                         "kind": "bill", "intake": True})
+    from pearnly_erp_portal.masters.selection import several_by_tax
+
+    party, tax = (("supplier", form.get("supplier_tax_id")) if doc.direction == "purchase"
+                  else ("customer", form.get("buyer_tax_id")))
+    several = not form.get(party) and several_by_tax(party, tax, company=doc.company)
+    if several:
+        from pearnly_erp_portal.express import push as express_push
+
+        answered = express_push.answered_party(doc)  # LINE / CC 里已经选过是哪个档：照填，不让人再选一遍（12-22）
+        if answered:
+            form[party], several = answered, False
     if doc.direction == "purchase" and form.get("supplier"):
         form["supplier_name"] = frappe.db.get_value("ERP Supplier", form["supplier"], "supplier_name")
     if doc.direction == "sales" and form.get("customer"):
         form["buyer_name"] = frappe.db.get_value("ERP Customer", form["customer"], "customer_name")
-    from pearnly_erp_portal.masters.selection import several_by_tax
-
     # 同税号几个对方档、还没选：页面客户 / 供应商栏留空、必填并聚焦（同网页识别，`masters.selection.require_pick`，12-14）
-    party, tax = (("supplier", form.get("supplier_tax_id")) if doc.direction == "purchase"
-                  else ("customer", form.get("buyer_tax_id")))
-    form["party_several"] = not form.get(party) and several_by_tax(party, tax, company=doc.company)
+    form["party_several"] = several
     form.pop("company", None)
     form.pop("ocr_review", None)  # 识别标记提交时由服务端按这张卡补上（:func:`submit`）
     if not doc.get("amends"):  # 识别拿不准的格（`recognition.checks.unsure_fields`）：编辑页框出来，一改就去掉
@@ -782,6 +789,8 @@ def submit(name, payload, pick_party=False) -> dict:
         link = "purchase" if doc.direction == "purchase" else "sales_document"
         frappe.db.set_value(DOCTYPE, doc.name, {link: created["name"], "status": CONFIRMED,
                                                 "decided_at": now()})
+        if not pick_party:  # 网页编辑页提交：以人在栏里选的为准（`push.remember_picked_party`），不带 LINE 上先前答的
+            _carry_party(doc, created["name"])
 
     if doc.direction == "purchase":
         from pearnly_erp_portal.purchasing import entry
@@ -789,6 +798,14 @@ def submit(name, payload, pick_party=False) -> dict:
         from pearnly_erp_portal.sales import entry
     return entry.post(payload, request_id="line-intake:" + doc.name, finalize=finish, allow_duplicate=True,
                       pick_party=pick_party)
+
+
+def _carry_party(doc, created) -> None:
+    """销售：答过的「选哪个客户档」转记到单据自己的键上（提交前按收单记，`push.carry_party_answer`）；采购一直按票面号记，不用转。"""
+    if doc.direction == "sales":
+        from pearnly_erp_portal.express import push as express_push
+
+        express_push.carry_party_answer(doc.name, EXPRESS_DOCTYPES["sales"], created)
 
 
 EXPRESS_DOCTYPES = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}
@@ -819,7 +836,10 @@ def save_card(name) -> dict:
     from pearnly_erp_portal.express import api as express_api, push as express_push
 
     if express_push.linked(doc.company):
-        needed = express_api.preflight(EXPRESS_DOCTYPES[doc.direction], payload).get("needed") or []
+        # 与出卡前问的同一个入参（:func:`operator.intake_payload`）：答案才认得出是这张的（12-22 真机：销售答过客户，保存又让人选）
+        from pearnly_erp_portal.express import operator
+
+        needed = express_api.preflight(EXPRESS_DOCTYPES[doc.direction], operator.intake_payload(doc)).get("needed") or []
         if needed:
             return {"needed": needed}
     payload.pop("ocr_review", None)  # 由 :func:`submit` 按这张卡补上
@@ -1112,6 +1132,7 @@ def submit_chat(name) -> dict:
     def finish(created):
         link = "purchase" if doc.direction == "purchase" else "sales_document"
         frappe.db.set_value(DOCTYPE, doc.name, {link: created["name"], "status": CONFIRMED, "decided_at": now()})
+        _carry_party(doc, created["name"])
 
     if doc.direction == "purchase":
         from pearnly_erp_portal.purchasing import entry

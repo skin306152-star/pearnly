@@ -393,8 +393,8 @@ def unit_remarks(units: list, kind: str) -> list:
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
-             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None) -> dict:
-    """一张已提交的 ERP 单 → 交给网关的单据。
+             has_vat: bool, total, vat, lines: list, currency: str = "THB", slip=None, ticket="") -> dict:
+    """一张已提交的 ERP 单 → 交给网关的单据。``ticket``：还没提交的收单给收单记录名（只管这一张的答案按它记，:func:`pages`）。
 
     ``lines``：``[{name, code, unit, qty, amount（行金额，ERP 原样）, loccod, stock}]``。税前额 = 含税总额 − 税额，
     逐行金额摊成合计等于税前额（ERP 的行金额可能含税、可能没扣整单折扣），单价 = 行金额 / 数量。"""
@@ -421,6 +421,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       "stock": bool(line.get("stock"))})
     return {"version": VERSION, "ref": ref, "direction": direction, "date": str(doc_date)[:10],
             "number": str(number or "").strip()[:40],
+            **({"ticket": str(ticket)[:60]} if ticket else {}),
             "company": {"tax_id": tax13(company.get("tax_id")), "branch": branch5(company.get("branch"))},
             "party": {"code": str(party.get("code") or "").strip()[:20], "name": str(party.get("name") or "").strip()[:200],
                       "tax_id": tax13(party.get("tax_id")), "branch": branch5(party.get("branch")),
@@ -566,6 +567,7 @@ def pages(doc: dict) -> list:
         "direction": doc["direction"],
         "date": doc["date"],
         "invoice_number": doc["number"] or doc["ref"].split("@")[0][:40],
+        **({"ticket_key": doc["ticket"]} if doc.get("ticket") else {}),
         "document_type": "tax_invoice" if doc["has_vat"] else "receipt",
         # 币种照 ERP 单据写明（不让写账规则按品名 / 单号里的外币记号去猜）
         "currency": doc["currency"],

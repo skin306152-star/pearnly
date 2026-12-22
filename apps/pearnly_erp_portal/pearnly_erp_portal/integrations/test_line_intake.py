@@ -3528,6 +3528,23 @@ class CardSave(Web):
         self.assertEqual(payload["attachments"][0]["file"], "FILE-1")
         self.preflight.assert_not_called()  # 没接 Express：不判
 
+    def test_save_is_judged_on_the_payload_the_card_was_asked_with(self):
+        # 12-22：销售答过客户、保存又让人选——判定用的入参与出卡前不是同一个
+        self.linked.return_value = True
+        with patch("pearnly_erp_portal.express.operator.intake_payload", return_value={"judged": 1}):
+            self.press()
+        self.assertEqual(self.preflight.call_args.args, ("Purchase Document", {"judged": 1}))
+
+    def test_a_sales_answer_goes_with_the_card_and_the_edit_page_keeps_what_was_picked_there(self):
+        self.doc.direction = "sales"
+        self.roles["buyer"] |= {"sales.write"}
+        with patch("pearnly_erp_portal.express.push.carry_party_answer") as carry, \
+                patch("pearnly_erp_portal.sales.entry.post", side_effect=self.post.side_effect):
+            intake.submit("LI-1", {"lines": []}, pick_party=True)
+            carry.assert_not_called()
+            intake.submit("LI-1", {"lines": []})
+        carry.assert_called_once_with("LI-1", "ERP Sales Document", "PD-1")
+
     def test_save_does_not_post_when_express_needs_a_person(self):
         self.linked.return_value = True
         self.preflight.return_value = {"needed": [{"kind": "account", "subject": "x", "label": "Freight", "options": [],

@@ -52,7 +52,10 @@ class LineEdit(unittest.TestCase):
         intake = read("integrations/intake.py")
         self.assertIn('party, tax = (("supplier", form.get("supplier_tax_id")) if doc.direction == "purchase"\n'
                       '                  else ("customer", form.get("buyer_tax_id")))', intake)
-        self.assertIn('form["party_several"] = not form.get(party) and several_by_tax(party, tax, company=doc.company)', intake)
+        self.assertIn('several = not form.get(party) and several_by_tax(party, tax, company=doc.company)', intake)
+        # 卡片上已经选过是哪个档：照填，不再当「还没选」（12-22；行为见流程 erp.line.sales-several）
+        self.assertIn('form[party], several = answered, False', intake)
+        self.assertIn('form["party_several"] = several', intake)
 
 
 if __name__ == "__main__":
