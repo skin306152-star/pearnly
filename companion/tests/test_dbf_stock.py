@@ -16,6 +16,7 @@ from unittest import mock
 import pytest
 
 from account_rules_fixture import cost_method, glacc, isinfo, seed
+from companion import account_rules
 from companion import dbf_stock
 from companion import payload_contract
 from companion import stock_guard
@@ -466,7 +467,7 @@ def test_a_failed_write_also_rolls_back_the_new_item(book):
 
 def test_payload_six_is_supported_and_older_cc_desktops_refuse_it():
     assert payload_contract.check_payload_version({"payload_version": 6}) is None
-    assert payload_contract.check_payload_version({"payload_version": 29}) == payload_contract.ERR_PAYLOAD_VERSION
+    assert payload_contract.check_payload_version({"payload_version": 30}) == payload_contract.ERR_PAYLOAD_VERSION
 
 
 def test_the_worker_hands_a_stock_entry_to_the_stock_writer(monkeypatch, tmp_path):
@@ -802,3 +803,16 @@ def test_a_new_stock_item_without_a_balance_gets_no_extra_location_row(book):
     res = _write(book, _entry("JU", [_line("ICE02", 2, loccod="02", unit_cost="10")]))
     assert res.ok, res.error
     assert _stloc(book, "ICE02", "01") is None and _stloc(book, "ICE02", "02")["LOCBAL"] == 2.0
+
+
+@pytest.mark.parametrize("given, default, written", [("01", "02", "01"), ("", "02", "02"), ("", "", ""),
+                                                     (account_rules.NO_DEPARTMENT, "02", "")])
+def test_a_stock_document_without_a_department_takes_the_book_default_like_purchases_and_sales(acct, given, default, written):
+    """12-22 补接：原来没给就留空，不看这本簿设的默认部门（采购、销售一直会看）；「不记部门」明确留空。单头与明细一致。"""
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y")
+    glacc(acct, (ISSUE_ACC, "วัสดุสิ้นเปลืองใช้ไป"))
+    seed(acct, "ISRUN", [{"DOCTYP": "OU", "PREFIX": "OU", "DOCNUM": "0000001", "JNLTYP": "00", "ACCNUM01": ISSUE_ACC, "DEPCOD": default}])
+    res = _write(acct, _entry("OU", [_line("ICE01", 1)]), depcod=given)
+    assert res.ok, res.error
+    assert _rows(acct, "STTRN", DOCNUM=res.docnum)[0]["DEPCOD"].strip() == written
+    assert [row["DEPCOD"].strip() for row in _rows(acct, "STCRD", DOCNUM=res.docnum)] == [written]

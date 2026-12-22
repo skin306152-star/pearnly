@@ -153,7 +153,7 @@ def _validate(payload: Dict[str, Any]) -> Optional[str]:
 
 
 def book_row(account_dir, doctype: str, prefix: str = "") -> Optional[Dict[str, str]]:
-    """ISRUN 里这个单别那一行（DOCTYP OU / JU、PREFIX = 簿前缀，没给就是单别本身）：``{prefix, jnltyp, account}``；没有或有几行不同
+    """ISRUN 里这个单别那一行（DOCTYP OU / JU、PREFIX = 簿前缀，没给就是单别本身）：``{prefix, jnltyp, account, depcod}``；没有或有几行不同
     → None。出库按用途选簿（OU 自用 / ZZ 报损 / XS 样品 / PD 生产领料）、调增选 JU 或 PI，都是同一 DOCTYP 下的不同前缀（载荷 22 ``book``）。"""
     prefix = prefix or doctype
     table = account_rules._open(account_dir, "ISRUN")
@@ -164,12 +164,13 @@ def book_row(account_dir, doctype: str, prefix: str = "") -> Optional[Dict[str, 
                 if account_rules._gv(r, "DOCTYP") == KINDS[doctype] and account_rules._gv(r, "PREFIX") == prefix]
         field = "ACCNUM01" if KINDS[doctype] == ISSUE else "ACCNUM02"
         found = {(account_rules._gv(r, "JNLTYP"), account_rules._gv(r, field)) for r in rows}
+        depcod = account_rules._gv(rows[0], "DEPCOD") if rows else ""
     finally:
         table.close()
     if len(found) != 1:
         return None
     jnltyp, account = found.pop()
-    return {"prefix": prefix, "jnltyp": jnltyp or GENERAL_JOURNAL, "account": account}
+    return {"prefix": prefix, "jnltyp": jnltyp or GENERAL_JOURNAL, "account": account, "depcod": depcod}
 
 
 def _perpetual(account_dir) -> bool:
@@ -338,6 +339,7 @@ def write_stock_entry(
                               error=f"no single {payload.get('book') or doctype} book (DOCTYP {kind}) in ISRUN")
     # 盘点没给科目：对方科目按存货的科目组取（见 ``_write``），这里留空、不查 TK 簿的默认科目；人在 ERP 里选过的照旧用
     account = str(payload.get("account") or "").strip() or ("" if doctype == COUNT else book["account"])
+    depcod = account_rules.department(depcod, book["depcod"])  # 没给的照单据簿默认，同采购 / 销售（12-22 补接）
     if (account or doctype != COUNT) and not account_rules.postable_account(account_dir, account):
         return DbfWriteResult(False, error_code=ERR_ACCOUNT,
                               error=f"{doctype} account {account!r} is not a postable account")
@@ -410,7 +412,7 @@ def write_stock_entry(
     def verify(applied) -> None:
         clock.lap("write")
         _verify_created(account_dir, created)
-        _verify(account_dir, docnum, len(lines), total, posted)
+        _verify(account_dir, docnum, len(lines), total, posted, depcod)
         verify_locations(account_dir, stloc_expected)
         chain_problems = stock_chain.verify(account_dir, chain_expected)
         if chain_problems:
@@ -697,8 +699,8 @@ def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, 
     return [(side, acc, _q2(amount)) for side, acc, amount in rows]
 
 
-def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: List[Tuple]) -> None:
-    """读回：单头恰好一行、明细行数与货值合计、凭证分录与要写的一致且借贷平衡。不符抛写盘错误（回滚）。"""
+def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: List[Tuple], depcod: str = "") -> None:
+    """读回：单头恰好一行、单头与明细的部门、明细行数与货值合计、凭证分录与要写的一致且借贷平衡。不符抛写盘错误（回滚）。"""
     def fail(what, table):
         raise _WriteError(f"stock entry {docnum}: {what}", ERR_VERIFY,
                           {"kind": "readback_verify", "table": table, "docnum": docnum})
@@ -711,6 +713,8 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
         head.close()
     if len(heads) != 1:
         fail(f"{len(heads)} header rows", "STTRN")
+    if account_rules._gv(heads[0], "DEPCOD") != depcod:
+        fail(f"department {account_rules._gv(heads[0], 'DEPCOD')!r}, expected {depcod!r}", "STTRN")
     # STCRD / GLJNLIT 只按行号读 commit 动手之后追加的尾部（本批的 + 别人同时新存的同号行），不经索引：Express 抢这两张表的
     # 索引锁只试一次，撞上 STCRD 报 -120、撞上 GLJNLIT 静默丢整张单的分录（12-04 两台实测）。不在读回期间才照旧按索引读
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)
@@ -720,8 +724,11 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
                 if (r.DOCNUM or "").strip() == docnum]
         signed = sum((_dec(r.XTRNVAL) * (-1 if (r.POSOPR or "").strip() == S.STCRD_POSOPR_ISSUE else 1) for r in rows),
                      Decimal(0))
+        departments = {account_rules._gv(r, "DEPCOD") for r in rows}
     finally:
         table.close()
+    if departments - {depcod}:
+        fail(f"detail departments {sorted(departments)}, expected {depcod!r}", "STCRD")
     if len(rows) != line_count or _q2(signed) != _q2(total):
         fail(f"{len(rows)} detail rows worth {signed}, expected {line_count} worth {total}", "STCRD")
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
