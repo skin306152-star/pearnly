@@ -61,7 +61,9 @@ def open_report(binding: dict, line_user_id: str, reply_token: str) -> None:
     from pearnly_core import line_session
     from pearnly_dms.line import out
 
-    line_session.set_session(line_user_id, "query_menu", {"report": "stock"})  # 这一步打字重出范围，不按「请选择报表」的序号认
+    if (line_session.get_session(line_user_id) or {}).get("state") == "query_menu":
+        # 这一步打字重出范围，不按「请选择报表」的序号认；从旧消息点进来、别的事正做到一半时不动那份会话
+        line_session.set_session(line_user_id, "query_menu", {"report": "stock"})
     out.send(line_user_id, scope_message(), reply_token)
 
 
