@@ -49,6 +49,7 @@ from .dbf_fields import (
     amount_fields,
     inclusive_items,
     audit_fields,
+    exempt_as_untaxed,
 )  # noqa: F401  抽出·再导出供 dbf_sales 复用
 from .dbf_schema import account_dir_allowed  # noqa: F401  re-export · 逻辑在 dbf_schema
 from .logger import get_logger
@@ -271,6 +272,9 @@ def write_purchase(
     co_ok, co_reason = account_company_matches(account_dir, expected_company)
     if not co_ok:
         return DbfWriteResult(False, error_code=ERR_COMPANY, error=co_reason)
+    if entry.vat_fields and not account_rules.per_item_vat(account_dir):
+        payload = exempt_as_untaxed(payload)
+        entry = build_purchase_entry(payload)
     # 没有明细的票补一行「编码 = 科目码」的服务品（11-24：只有单头的单在 Express 里修改再存会被清零，见 ``amount_only``）
     amount_only.fill(entry, payload, account_dir)
     if not (entry.supplier_code or entry.supplier_name):
@@ -311,9 +315,9 @@ def write_purchase(
         Decimal(entry.vat_amount),
         Decimal(entry.total_amount),
     )
-    # 整单免税（来源标了免税行、带 `vat_fields`：AMT01 0、AMTRAT0 全额）照原生主流也是有税的单：价格类型 1 / 2、单头 AMTRAT0
+    # 整单免税（来源标了免税行、带 `vat_fields`：AMT01 0、AMTRAT0 全额），开了「按商品记增值税」的账套照原生主流也是有税的单：价格类型 1 / 2、单头 AMTRAT0
     # 记全额、明细 VATCOD '0'，不写进项税记录（语料 5,078 张全免税进货单：这样记的 55%，价格类型 0 的 28%，另写了税记录的 5%；
-    # 主会话 10-29）。供应商不开税票、没有免税行的单才是 FLGVAT 0
+    # 主会话 10-29）。没开的账套在前面已换成无增值税的写法（``exempt_as_untaxed``，12-22）。供应商不开税票、没有免税行的单是 FLGVAT 0
     has_vat = vat > 0 or bool(entry.vat_fields)
 
     # 不查重:账套里已有同号 / 同票的单照写(用户 2026-09-30、2026-10-08:Express 手工录入也不拦重复)。

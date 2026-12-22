@@ -240,7 +240,8 @@ class PurchaseToSaleLoopTest(unittest.TestCase):
                                 {"acc": AP_ACC, "side": "C", "amount": "150.00", "desc": "เจ้าหนี้"}]
             payload["items"] = [{**_item(15, 10, "150.00", "stock_item"), "vat_exempt": True}]
             payload["vat_fields"] = {"AMT01": "0.00", "AMTRAT0": "150.00"}
-            res = self._buy(payload)
+            with mock.patch.object(W.account_rules, "per_item_vat", lambda _d: True):  # 开了「按商品记增值税」的账套
+                res = self._buy(payload)
             self.assertTrue(res.ok, res.error)
             head = self._rows("APTRN", DOCNUM=res.docnum)[0]
             self.assertEqual((head.FLGVAT.strip(), Decimal(str(head.VATAMT)), Decimal(str(head.AMTRAT0)),
@@ -257,6 +258,30 @@ class PurchaseToSaleLoopTest(unittest.TestCase):
         self.assertTrue(res.ok, res.error)
         self.assertEqual(self._rows("APTRN", DOCNUM=res.docnum)[0].FLGVAT.strip(), "0")
         self.assertEqual(self._rows("ISVAT", DOCNUM=res.docnum), [])
+
+    def test_a_whole_exempt_purchase_in_a_book_without_vat_by_item_is_written_as_untaxed(self):
+        """12-22（158 本语料，没开「按商品记增值税」的 137 本）：会计录的整单免税进货 99% 是价格类型 0、明细不标、单头不记免税额，界面上
+        也只能这样录。金额与分录不变。"""
+        lines = [{"acc": PURCHASE_ACC, "side": "D", "amount": "150.00", "desc": "ซื้อ"},
+                 {"acc": AP_ACC, "side": "C", "amount": "150.00", "desc": "เจ้าหนี้"}]
+        for doctype in ("HP", "RR"):
+            got = []
+            for ref, exempt in ((f"PO-74{doctype}1", True), (f"PO-74{doctype}2", False)):
+                payload = {**_purchase(ref, "150.00", "0.00", "150.00", 15, 10), "doctype": doctype, "lines": lines}
+                if exempt:
+                    payload.update(vat_rate=7.0, vat_fields={"AMT01": "0.00", "AMTRAT0": "150.00"},
+                                   items=[{**_item(15, 10, "150.00", "stock_item"), "vat_exempt": True}])
+                else:
+                    payload.update(vat_rate=0, items=[_item(15, 10, "150.00", "stock_item")])
+                res = self._buy(payload)
+                self.assertTrue(res.ok, res.error)
+                head, line = self._rows("APTRN", DOCNUM=res.docnum)[0], self._rows("STCRD", DOCNUM=res.docnum)[0]
+                self.assertEqual(self._rows("ISVAT", DOCNUM=res.docnum), [])
+                got.append([head.FLGVAT.strip(), float(head.VATRAT), float(head.AMTRAT0 or 0), float(head.NETAMT), head.SRV_VATTYP.strip(),
+                            (line.VATCOD or "").strip(), float(line.NETVAL),
+                            sorted((r.ACCNUM.strip(), r.TRNTYP, float(r.AMOUNT)) for r in self._rows("GLJNLIT", VOUCHER=res.docnum))])
+            self.assertEqual(got[0], got[1], doctype)  # 与没有标免税的无税单逐栏一样
+            self.assertEqual(got[0][:4], ["0", 0.0, 0.0, 150.0], doctype)
 
     def test_two_receipts_then_sale_carries_real_cogs(self):
         """进 100@฿10 + 100@฿14 → 200 件 / ฿2400 / 均价 ฿12;卖 50 件 → COGS ฿600、结存 150 件 / ฿1800。
