@@ -1205,7 +1205,7 @@ def _paged(pushes, per_period=None):
 
 
 def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), readback="2026-09", trigger="upload",
-            prior=(), sql=None, recent=None, posting=(None, ""), marks=None, decided=None, payload_over=None,
+            prior=(), sql=None, recent=None, posting=(None, ""), marks=None, number="IV69-001", decided=None, payload_over=None,
             suppliers=None, direction="purchase", fields_over=None, responses=None, posting_history="", marks_hook=None,
             overrides=None, stamped=False, simulated=None, today=dt.date(2026, 10, 25), task_since=None):
     fields = {"document_type": "tax_invoice", "direction": "purchase", "seller_name": "ผู้ขาย", "seller_tax": SELLER,
@@ -1231,7 +1231,7 @@ def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), read
     marks = {f"R{index}": "confirmed" for index in range(len(recent))} if marks is None else marks
 
     def run_sql(query, values=(), as_dict=False):
-        if "INNER JOIN" in query:
+        if "h.last_push_record" in query:
             seen.setdefault("recent_sql", []).append((query, values))
             # 回执（``response_json``）：CC 桌面版实际写的对方档码、各行写入模式；没给的按旧记录（没有这一列）
             return [ns(name=f"R{index}", payload_json=json.dumps(item), completed_at=dt.datetime(2026, 9, 5),
@@ -1245,7 +1245,7 @@ def _assess(*, site_ok=True, capable=True, tier=None, text=True, needed=(), read
     frappe.db = ns(rollback=lambda: seen.__setitem__("rollback", seen["rollback"] + 1), sql=sql or run_sql)
     frappe.utils = ns(getdate=lambda value: dt.date.fromisoformat(str(value)[:10]))
     doc = ns(name="H1", workspace="W1", client="", review_reasons="[]", creation=dt.datetime(2026, 10, 21, 9, 0),
-             source_total=1, invoice_no="IV69-001")
+             source_total=1, invoice_no=number, seller_tax=SELLER, invoice_date=dt.date(2026, 10, 20))
     loaded = ns(endpoint={"adapter": "express"}, doc=ns(name="C1"), access=ns(tenant_id="T"),
                 evidence=ns(snapshot={"account_sets": [account]}))
     config = {"reported_suppliers": suppliers or [{"code": "S001", "tax_id": SELLER, "branch": "00000"}],
@@ -1727,6 +1727,21 @@ class Judging(unittest.TestCase):
         self.assertEqual(found["class"], "A")
         found, _seen = _assess(prior=[{**queued, "direction": "sales"}])
         self.assertEqual(found["class"], "A")
+
+    def test_an_already_queued_ticket_without_a_number_is_not_pushed_again(self):
+        # 12-22：收据、简式税票没有票号照推；同一张传两次，按同对方税号、同日期、同含税额认出来
+        queued = {"direction": "purchase", "supplier": {"tax_id": SELLER}, "ref_no": "", "docdate_be": "691020",
+                  "total_amount": "1070.00"}
+        case = {"number": "", "fields_over": {"invoice_number": "", "document_type": "receipt"},
+                "payload_over": {"ref_no": "", "docdate_be": "691020"}}
+        found, seen = _assess(prior=[queued], **case)
+        self.assertEqual(found["action"], "stop")
+        self.assertIn("duplicate_number", found["reasons"])
+        query, values = seen["sql"][0]
+        self.assertIn("h.invoice_date=%s", query)
+        self.assertEqual(values[3:6], ("W1", (SELLER,), dt.date(2026, 10, 20)))
+        found, _seen = _assess(prior=[{**queued, "docdate_be": "691021"}], **case)
+        self.assertNotIn("duplicate_number", found["reasons"])
 
     def test_images_and_needed_choices_stop(self):
         found, _seen = _assess(text=False)
