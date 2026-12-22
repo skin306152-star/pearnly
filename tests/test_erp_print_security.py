@@ -200,8 +200,11 @@ class ConversationPdfKeepsTheLayout(unittest.TestCase):
         from pearnly_erp_portal.printing import pdf
 
         sent = []
-        with mock.patch("frappe.www.printview.get_html_and_style", lambda *args: {"html": "<p>x</p>", "style": "s{}"}), \
-                mock.patch("frappe.utils.pdf.get_pdf", lambda html: sent.append(html) or b"%PDF"):
+        # 两个框架模块整个换掉：真的 `frappe.utils.pdf` 一导入就要写站点日志目录，离线检查里没有
+        native = {"frappe.utils.pdf": types.SimpleNamespace(get_pdf=lambda html: sent.append(html) or b"%PDF"),
+                  "frappe.www.printview": types.SimpleNamespace(
+                      get_html_and_style=lambda *args: {"html": "<p>x</p>", "style": "s{}"})}
+        with mock.patch.dict("sys.modules", native):
             self.assertEqual(pdf.format_pdf("ERP Stock Entry", "STE-1", "Pearnly Stock Transfer"), b"%PDF")
         self.assertIn('<div class="print-format"><p>x</p></div>', sent[0])
         self.assertIn("s{}", sent[0])
