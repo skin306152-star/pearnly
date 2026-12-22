@@ -920,6 +920,17 @@ class Amounts(Base):
         self.assertIn("the first photo is used", self.last_text())
         self.assertIn("Save", [item["label"] for item in self.flex_buttons()])
 
+    def test_the_buttons_of_a_part_payment_stay_after_the_second_slip(self):
+        self.to_invoices(("IV1",))
+        self.tap(next(item["data"] for item in self.buttons() if "BB" in item["data"]))
+        self.type("400")
+        second = self._two_slips()
+        self.assertEqual(self.step(), "more")
+        labels = [item["label"] for item in self.buttons()]
+        flow.store_voucher(**second)
+        self.assertIn("the first photo is used", self.last_text())
+        self.assertEqual([item["label"] for item in self.buttons()], labels)
+
     def test_a_slip_that_arrives_after_cancelling_says_nothing(self):
         self.to_invoices(("IV2",))
         self.tap(next(item["data"] for item in self.buttons() if "BB" in item["data"]))

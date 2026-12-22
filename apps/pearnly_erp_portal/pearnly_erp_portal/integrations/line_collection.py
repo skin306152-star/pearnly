@@ -1083,7 +1083,7 @@ def store_voucher(line_user_id, user, message_id, filename, prefix, reply_token=
     with acting(user), speaking(line_user_id, language) as language:
         payload = payload_of(line_user_id)
         if payload.get("step") != "voucher" or payload.get("voucher_for") != prefix:
-            return _slip_taken(line_user_id, user, payload, prefix, line_receipt.claim(receipt_key, line_user_id))
+            return _slip_taken(line_user_id, prefix, line_receipt.claim(receipt_key, line_user_id))
         try:
             content = line.download_message_content(message_id)
             stored = _service().store_voucher(filename, content) if content else None
@@ -1105,22 +1105,27 @@ def store_voucher(line_user_id, user, message_id, filename, prefix, reply_token=
             if payload.get("step") != "voucher" or payload.get("voucher_for") != prefix:
                 frappe.delete_doc("File", stored["file"], ignore_permissions=True, force=True)
                 frappe.db.commit()
-                return _slip_taken(line_user_id, user, payload, prefix, reply_token)
+                return _slip_taken(line_user_id, prefix, reply_token)
             return _attach_voucher(line_user_id, payload, prefix, stored, reply_token)
 
 
-def _slip_taken(line_user_id, user, payload, prefix, reply_token):
+def _slip_taken(line_user_id, prefix, reply_token):
     """等凭证那一步已经过去。这种转账刚附过凭证（连发了两张照片）：以第一张为准，说一声、再问一遍当前这一步（12-22，原来第二张删掉不说）；
-    取消了、换了一笔的不说。"""
-    attached = payload.get("methods") or ()
-    if payload.get("name"):  # 已经出了确认卡：看这笔草稿
-        with contextlib.suppress(contracts.CollectionError, frappe.PermissionError):
+    取消了、换了一笔的不说。重问会写会话（重出确认卡）：进本人的串行块里重读一次再做，同他此刻点的按钮不互相盖。"""
+    with line_session.serialized(line_user_id), background(line_user_id, reply_token), _guarded(reply_token):
+        payload = payload_of(line_user_id)
+        attached = payload.get("methods") or ()
+        if payload.get("name"):  # 已经出了确认卡：看这笔草稿
             attached = _service().card(payload["name"]).get("methods") or ()
-    if not payload.get("step") or not any(row["prefix"] == prefix and row.get("voucher") for row in attached):
-        return None
-    text = _("A transfer slip is already attached and the first photo is used. To use another one, cancel and start again.")
-    line_out.reply_or_push(line_user_id, [{"type": "text", "text": text}, *ask_again(line_user_id, user)], reply_token)
-    return None
+        if not payload.get("step") or not any(row["prefix"] == prefix and row.get("voucher") for row in attached):
+            return
+        # 说明放在重问的那一条前面一起发：LINE 的快捷按钮只跟最后一条
+        frappe.local.pearnly_collection_prefix = [{"type": "text", "text": _(
+            "A transfer slip is already attached and the first photo is used. To use another one, cancel and start again.")}]
+        try:
+            _repeat(line_user_id, payload, reply_token)  # overwrite-ok: 本人串行块里读的会话（块里是加锁读）
+        finally:
+            frappe.local.pearnly_collection_prefix = []
 
 
 def _attach_voucher(line_user_id, payload, prefix, stored, reply_token):
