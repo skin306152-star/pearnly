@@ -472,7 +472,7 @@ class _FakeState:
     def set_value(self, key, value, expires_in_sec=None):
         self.values[key] = value
 
-    def get_value(self, key):
+    def get_value(self, key, use_local_cache=True):
         return self.values.get(key)
 
     def set(self, key, value, ex=None, nx=False):

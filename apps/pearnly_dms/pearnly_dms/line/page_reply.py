@@ -110,7 +110,7 @@ def hold_review(line_user_id: str, draft: str, choices: dict) -> dict:
 
 def _held(line_user_id: str, code: str) -> Optional[dict]:
     """存着的那份；不是这个人的、过期的、已送过的返回 None。"""
-    held = _state().get_value(_HELD + str(code or ""))
+    held = _state().get_value(_HELD + str(code or ""), use_local_cache=False)  # 抢到占用后要再读一次真值
     return held if isinstance(held, dict) and held.get("line_user_id") == line_user_id else None
 
 
