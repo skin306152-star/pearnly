@@ -638,6 +638,14 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     recipe = R.load()
     exe = express_program(settings)
     desk = BackgroundDesk(exe)
+    evidence_root = root / "evidence"
+    evidence = Evidence(evidence_root, state.id)
+    trail = None
+    if (root / "trail.on").is_file():  # 同 ``trail.enabled``，没开就连模块都不导入；逐步留证（实测用，``trail``）：本机放了开关文件才导入、才套这一层
+        from .trail import Trail, TrailDesk
+
+        trail = Trail(evidence)
+        desk = TrailDesk(desk, trail)
     book = DbfBook(settings.account_dir)
     session = Session(desk, recipe, express_exe=exe, account_dir=str(settings.account_dir),
                       company_name=str(getattr(settings, "account_company", "") or ""),
@@ -646,8 +654,6 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
                       on_gone=lambda pid: unmark(root, pid),
                       own_pids=lambda: [int(pid) for pid in read_marks(root)],
                       ensure_login=cloud_login())
-    evidence_root = root / "evidence"
-    evidence = Evidence(evidence_root, state.id)
     holder: Dict = {}
     presence = Presence(WindowsSignals(target=lambda: desk.pid), lambda: desk.last_input_tick,
                         stop_requested=lambda: holder["runner"].stop_requested(),
@@ -664,6 +670,9 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     engine = Engine(desk, recipe, book, presence=presence, evidence=evidence.save,
                     helper=ComputerUseHelper(transport, batch=state.id) if transport else None,
                     menus=MenuMemory(probes, account_key, recipe.version))
+    if trail is not None:
+        trail.engine = engine
+        engine.trail = trail
 
     def probe(doc_type):
         cached = probes.get(account_key, recipe.version, doc_type)

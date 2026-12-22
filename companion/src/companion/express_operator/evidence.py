@@ -49,14 +49,34 @@ class Evidence:
 
     def save(self, doc_id: str, png_b64: str) -> Path:
         self.dir.mkdir(parents=True, exist_ok=True)
-        manifest = self._manifest()
         name = f"{_safe(doc_id)}.png"
         (self.dir / name).write_bytes(base64.b64decode(png_b64))
-        manifest["files"][str(doc_id)] = name
+        self._list(str(doc_id), name)
+        return self.dir / name
+
+    def _list(self, key: str, name) -> None:
+        manifest = self._manifest()
+        if name:
+            manifest["files"][key] = name
+        else:
+            manifest["files"].pop(key, None)
         tmp = self.dir / (MANIFEST + ".tmp")
         tmp.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.dir / MANIFEST)
-        return self.dir / name
+
+    def append(self, key: str, name: str, text: str) -> None:
+        """往这一批目录里的文本文件续写（逐步留证）；头一次登记进清单，随截图到期一起删。"""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        path = self.dir / name
+        if not path.is_file():
+            self._list(key, name)
+        with path.open("a", encoding="utf-8") as out:
+            out.write(text)
+
+    def forget(self, key: str) -> None:
+        """删掉一张（逐步留证超过上限时的最旧一张）。"""
+        self.path(key).unlink(missing_ok=True)
+        self._list(key, None)
 
     def path(self, doc_id: str) -> Path:
         return self.dir / f"{_safe(doc_id)}.png"
