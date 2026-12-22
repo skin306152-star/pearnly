@@ -27,6 +27,7 @@ ALLOWED_SITES = {
     "dms-booking-retry": {"apps/pearnly_dms/pearnly_dms/booking/claim_recovery.py"},
     "dms-attachment-failed": {"apps/pearnly_dms/pearnly_dms/booking/delivery.py"},
     "dms-booking-receipt": {"apps/pearnly_dms/pearnly_dms/booking/delivery.py"},
+    "dms-edit-saved": {"apps/pearnly_dms/pearnly_dms/line/page_reply.py"},
 }
 
 
