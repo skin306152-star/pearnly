@@ -26,13 +26,14 @@ class CompanyFirst(unittest.TestCase):
         run_ts(r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { companyDeclined, companyFirst, companyMissing, offerCompanyPicker } from "@/lib/company-first";
+import { companyDeclined, companyFirst, companyMissing, offerCompanyPicker, offerOnce } from "@/lib/company-first";
 import { NO_FILING, resetProjects, useProjects } from "@/lib/managed-agents/projects";
 import { useListMode } from "@/lib/managed-agents/list-mode";
 const g = globalThis as any;
 const shown: any[] = [];
 offerCompanyPicker((chosen, closed, current) => shown.push({ chosen, closed, current }));
 const start = (more: any = {}) => { resetProjects(); shown.length = 0; useProjects.setState({ loaded: true, kind: "company", period: true, ...more }); };
+const later = () => new Promise((r) => setTimeout(r, 350));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 (async () => {
   // 一批三份票只弹一次，选好三份都接着走；公司与这个月记进新对话
@@ -48,10 +49,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   assert.match(useProjects.getState().draft.period, /^\d{4}-\d{2}$/);
   assert.equal(await companyFirst("t1", null), true);       // 选过了：不再弹
   assert.equal(shown.length, 1);
-  // 关掉：这一份不加；下一份再问
+  // 关掉：这一份不加，同一下拖进来的后几份也不加、不再弹；过后再加再问
   start();
   const closed = companyFirst("t2", null); await tick(); shown[0].closed();
   assert.equal(await closed, false);
+  assert.equal(await companyFirst("t2", null), false);
+  assert.equal(shown.length, 1);
+  await later();
   const again = companyFirst("t2", null); await tick(); assert.equal(shown.length, 2);
   // 点「最近」：照加，这段对话之后不再弹；明说要录单（打字说收款）时再问一次
   shown[1].chosen("", "");
@@ -82,6 +86,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   start({ kind: null });
   assert.equal(await companyFirst("t5", null), true);
   assert.equal(shown.length, 0);
+  // 卡开出来只弹一次：卡重新挂上不再弹
+  assert.deepEqual([offerOnce("r1"), offerOnce("r1"), offerOnce("r2")], [true, false, true]);
   g.done();
 })().catch((e) => { console.error(e); process.exit(1); });
 """, stubs={"socket.io-client": SOCKET_STUB})
@@ -90,7 +96,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
         self.assertIn("() => companyFirst(threadNow.current, sessionNow.current)", read("lib/managed-agents/runtime-provider.tsx"))   # 加附件（选、拖、贴）
         adapter = read("lib/managed-agents/attachments.ts")
         self.assertLess(adapter.index("if (ready && !(await ready())) return;"), adapter.index("const upload = store(id, file"))         # 先选公司，后建会话、上传
-        self.assertIn("companyFirst(thread, sessionId, true)", read("components/tool-uis/guide-run-card.tsx"))                           # 打字说收款开出来的卡
+        self.assertIn("if (unfiled && offerOnce(run.run)) void companyFirst(thread, sessionId, true)", read("components/tool-uis/guide-run-card.tsx"))                           # 打字说收款开出来的卡
         chin = read("components/assistant-ui/projects.tsx")
         self.assertIn("chooseCompany(remoteId, id, label)", chin)                                                                        # 老对话点「公司 ▾」
         self.assertIn('if (!only || draft.project || companyDeclined(threadId)) return;', chin)

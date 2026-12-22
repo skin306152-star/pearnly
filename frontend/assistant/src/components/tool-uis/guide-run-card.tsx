@@ -25,7 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ask, guide, steps, t } from "@/i18n";
 import { businessName, noteRunView } from "@/lib/business";
 import { reportCaught } from "@/lib/caught";
-import { companyFirst, companyMissing } from "@/lib/company-first";
+import { companyFirst, companyMissing, offerOnce } from "@/lib/company-first";
 import { dropCard, loadCard, saveCard } from "@/lib/managed-agents/drafts";
 import { type KeptForm, keptForm, packForm } from "@/lib/guide-kept";
 import { NearBottom } from "@/lib/follow-scroll";
@@ -516,10 +516,10 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   useEffect(() => { if (!answering) for (const tail of ["", "+decided"]) dropCard(`guide:${run.run}${tail}`); }, [answering, run.run]);
   // 没选公司时开出来的卡（打字说收款）：随即弹「选择公司」，选好这张卡接着走（服务端补进这次引导，不算换卡）；关掉了可点下面的「公司」
   const thread = useAuiState((s) => s.threadListItem.id);
-  const unfiled = !!view && OPEN_STEP.has(view.status) && !view.company && companyMissing(sessionId);
+  const unfiled = latest && !!view && OPEN_STEP.has(view.status) && !view.company && companyMissing(sessionId);
   useEffect(() => {
-    if (unfiled) void companyFirst(thread, sessionId, true).then((chosen) => { if (chosen) load(); });
-  }, [unfiled, thread, sessionId, load]);
+    if (unfiled && offerOnce(run.run)) void companyFirst(thread, sessionId, true).then((chosen) => { if (chosen) load(); });
+  }, [unfiled, run.run, thread, sessionId, load]);
   // 本页记的运行状态跟上（菜单在引导开着时不出，推送断开时也按卡上这一版判）
   useEffect(() => { if (view && sessionId) noteRunView(sessionId, view); }, [view, sessionId]);
   const act: Act = useMemo(() => (call, options) => {
