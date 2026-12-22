@@ -222,12 +222,21 @@ def _unit_of(account_dir, item: dict) -> str:
     return unit_code.resolve(account_dir, str(item.get("unit_code") or item.get("unit") or ""))
 
 
-def _units_by_name(account_dir, rows) -> Dict[str, int]:
-    """同一张单里同名的新物料只建一次、按先写的那行建：``{比对名: 行号}``，只收第一次出现且单位可用的（后面同名的行跟它走）。"""
-    made: Dict[str, int] = {}
+def _new_item_key(account_dir, item: dict, per_item_vat: bool) -> tuple:
+    """同一张单里两行是不是同一件新物料：比对名相同；开了「按商品记增值税」的账套还要税码相同（免税、应税各建一件）。代录的行已带
+    算好的 ``exempt``。"""
+    from . import product_master
+
+    exempt = item["exempt"] if "exempt" in item else product_master.line_exempt(item, per_item_vat)
+    return stock_lookup.match_key(account_dir, str(item.get("name") or "")), exempt
+
+
+def _units_by_name(account_dir, rows, per_item_vat: bool) -> Dict[tuple, int]:
+    """同一张单里的同一件新物料只建一次、按先写的那行建：``{物料: 行号}``，只收第一次出现且单位可用的（后面同一件的行跟它走）。"""
+    made: Dict[tuple, int] = {}
     seen = set()
     for index, item in rows:
-        key = stock_lookup.match_key(account_dir, str(item.get("name") or ""))
+        key = _new_item_key(account_dir, item, per_item_vat)
         if key not in seen and not str(item.get("code") or "").strip():
             seen.add(key)
             if _unit_of(account_dir, item):
@@ -235,16 +244,17 @@ def _units_by_name(account_dir, rows) -> Dict[str, int]:
     return made
 
 
-def _made_before(account_dir, made: Dict[str, int], index: int, name) -> bool:
-    return made.get(stock_lookup.match_key(account_dir, str(name or "")), index) < index
+def _made_before(account_dir, made: Dict[tuple, int], index: int, item: dict, per_item_vat: bool) -> bool:
+    return made.get(_new_item_key(account_dir, item, per_item_vat), index) < index
 
 
 def new_item_units(account_dir, rows) -> Optional[Refusal]:
     """``rows`` = 已知要新建库存品的 ``(行号, 行)``：有定不出单位的 → 整单不写、让人选（代录建档、库存单）。"""
     rows = list(rows)
-    made = _units_by_name(account_dir, rows)
+    per_item_vat = account_rules.per_item_vat(account_dir) if len(rows) > 1 else False  # 只有一行没有同名可比
+    made = _units_by_name(account_dir, rows, per_item_vat)
     lines = [{"line": index, "name": str(item.get("name") or ""), "stkcod": "", "units": []} for index, item in rows
-             if not _unit_of(account_dir, item) and not _made_before(account_dir, made, index, item.get("name"))]
+             if not _unit_of(account_dir, item) and not _made_before(account_dir, made, index, item, per_item_vat)]
     return unit_refusal(account_dir, lines) if lines else None
 
 
@@ -254,9 +264,10 @@ def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[
     if not active(payload):  # 版本 ≤ 20 的行不读新键
         payload = {**payload, "items": items(payload)}
     rows = list(_stock_lines(payload, mode))
-    made = _units_by_name(account_dir, rows)
-    lines = [row for row in (_unit_line(account_dir, index, item, mode, strict) for index, item in rows)
-             if row and (row["stkcod"] or not _made_before(account_dir, made, row["line"], row["name"]))]
+    per_item_vat = account_rules.per_item_vat(account_dir) if len(rows) > 1 else False
+    made = _units_by_name(account_dir, rows, per_item_vat)
+    lines = [row for row, index, item in ((_unit_line(account_dir, index, item, mode, strict), index, item) for index, item in rows)
+             if row and (row["stkcod"] or not _made_before(account_dir, made, index, item, per_item_vat))]
     if lines:
         return unit_refusal(account_dir, lines)
     if not strict:

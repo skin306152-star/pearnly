@@ -341,6 +341,21 @@ def test_two_lines_of_the_same_new_item_need_the_unit_only_once(acct):
     assert res.error_code == "UNIT_CHOICE" and [row["line"] for row in res.choice["lines"]] == [1]
 
 
+def test_the_same_name_with_and_without_vat_is_two_new_items_and_each_needs_a_unit(monkeypatch):
+    """开了「按商品记增值税」的账套，同名的免税行、应税行各建一件：后一行没写单位照样要问（不然建档时才停，没有单位可选）。"""
+    from companion import account_rules, guided, stock_lookup, unit_code
+
+    monkeypatch.setattr(stock_lookup, "match_key", lambda _d, name: name)
+    monkeypatch.setattr(unit_code, "resolve", lambda _d, unit: unit)
+    monkeypatch.setattr(guided, "unit_refusal", lambda _d, lines: [row["line"] for row in lines])
+    for per_item, asked in ((True, [2]), (False, None)):
+        monkeypatch.setattr(account_rules, "per_item_vat", lambda _d, on=per_item: on)
+        assert guided.new_item_units("X", [(1, {"name": "a", "unit": "EA"}), (2, {"name": "a", "vat_exempt": True})]) == asked
+    monkeypatch.setattr(account_rules, "per_item_vat", lambda _d: True)
+    assert guided.new_item_units("X", [(1, {"name": "a", "unit": "EA", "exempt": False}), (2, {"name": "a", "exempt": True})]) == [2]
+    assert guided.new_item_units("X", [(1, {"name": "a", "unit": "EA"}), (2, {"name": "a"})]) is None
+
+
 # ---------------- 新建库存品的科目组、分类 A10 ----------------
 
 
