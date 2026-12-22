@@ -14,6 +14,7 @@ import { useListMode } from "./list-mode";
 import { reportCaught } from "../caught";
 
 const PREFIX = "cc.draft:";
+const CARD_PREFIX = "cc.card:";
 const MAX_AGE = 7 * 86400_000;
 const SAVE_DELAY = 400;
 
@@ -71,16 +72,55 @@ export function loadDraft(thread: string): Draft | null {
   return { text: draft.text, files: draft.files.filter((f) => f && typeof f.id === "string" && f.info?.mountPath), at: draft.at };
 }
 
-/** 退出登录：清掉这台设备上本人的全部草稿。 */
+// ── 卡片上答了还没交的（12-22）：切走对话、刷新后回来接着答 ──────────────────────────────────────────
+// 和输入框草稿同一套：按「人 + 哪张卡」存本机，MAX_AGE 后不拿回，退出登录清掉。交了、卡办完 / 取消 / 失效就删。只存人点过、填过的；
+// 交的时候服务端照旧逐项核，存旧了也写不错。
+
+const cardKey = (card: string) => `${CARD_PREFIX}${who()}:${card}`;
+
+/** 存这张卡此刻的答；version：卡换了一版（服务端收下了、判定变了）旧的答就不算数。 */
+export function saveCard(card: string, version: number, data: unknown): void {
+  if (!card || !who()) return;
+  try {
+    storage()?.setItem(cardKey(card), JSON.stringify({ version, data, at: Date.now() }));
+  } catch (caughtError) {
+    reportCaught(caughtError, "card-drafts");
+  }
+}
+
+/** 拿回这张卡存着的答；没有、过期、换了一版、坏数据都回 null（过期与换版的顺手删掉）。 */
+export function loadCard(card: string, version: number): unknown {
+  if (!card || !who()) return null;
+  try {
+    const raw = storage()?.getItem(cardKey(card));
+    if (!raw) return null;
+    const kept = JSON.parse(raw) as { version?: unknown; data?: unknown; at?: unknown } | null;
+    if (kept && kept.version === version && typeof kept.at === "number" && Date.now() - kept.at <= MAX_AGE) return kept.data ?? null;
+    dropCard(card);
+  } catch {
+    dropCard(card);
+  }
+  return null;
+}
+
+export function dropCard(card: string): void {
+  try {
+    storage()?.removeItem(cardKey(card));
+  } catch (caughtError) {
+    reportCaught(caughtError, "card-drafts");
+  }
+}
+
+/** 退出登录：清掉这台设备上本人的全部草稿（输入框的、卡片上没交的）。 */
 export function clearDrafts(): void {
   const s = storage();
   if (!s) return;
-  const mine = `${PREFIX}${who()}:`;
+  const mine = [`${PREFIX}${who()}:`, `${CARD_PREFIX}${who()}:`];
   try {
     const keys: string[] = [];
     for (let i = 0; i < s.length; i++) {
       const key = s.key(i);
-      if (key?.startsWith(mine)) keys.push(key);
+      if (key && mine.some((prefix) => key.startsWith(prefix))) keys.push(key);
     }
     keys.forEach((key) => s.removeItem(key));
   } catch (caughtError) {

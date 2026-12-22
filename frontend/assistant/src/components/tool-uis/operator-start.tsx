@@ -240,7 +240,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
     return (
       <div data-slot="cc-op-before-ask">
         <AskCard questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
-          failure={notice || action.failure} onSubmit={submit} />
+          failure={notice || action.failure} onSubmit={submit} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} />
       </div>
     );
   }

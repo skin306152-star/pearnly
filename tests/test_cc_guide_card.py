@@ -426,7 +426,9 @@ class PeekTests(unittest.TestCase):
         self.assertIn("busy={!!busy || judging}", card)                    # 重判在途不让交（交了也是按旧卡）
         self.assertIn("onSubmit([...guideAnswersOf(live, result), ...decided]);", card)
         ask = read("components/tool-uis/ask-card.tsx")
-        self.assertIn("setStates(carryStates(seen, states, questions, preselect));", ask)
+        self.assertIn("const carried = carryStates(seen, states, questions, preselect);", ask)
+        # 离开再回来、还没落定时，补出来的题另接回自己存着的答（12-22）；平时只按题的键接
+        self.assertIn("setStates(settling ? back(questions, carried) : carried);", ask)
         self.assertIn("onAnswer?.(all, at);", ask)
         self.assertIn("onAnswer?.(next, at);", ask)
         run = read("components/tool-uis/guide-run-card.tsx")

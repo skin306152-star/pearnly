@@ -288,7 +288,9 @@ export const GuideCardBody: FC<{
    *  不提交、不换卡）；回 null 不变。不给的卡（工具卡）不重判。 */
   peek?: (answers: GuideAnswer[]) => Promise<GuideCardData | null>;
   onSubmit: (answers: GuideAnswer[]) => void;
-}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit }) => {
+  /** 答了还没交的存本机用的号（`AskCard` 的 keep） */
+  keep?: { card: string; version: number };
+}> = ({ card, company, phase, answered, busy, decidedOpen, startAt, framed = true, failure = "", peek, onSubmit, keep }) => {
   // 卡上此刻的题：一开始是服务端出的卡，点了源题按重判换成新的整张（同一张卡、同一个版本，答案按题的键接回，`carryStates`）
   const [live, setLive] = useState(card);
   const [rejudge, setRejudge] = useState(false);   // 人点过源题（卡上的题是按暂答重判过的）
@@ -373,6 +375,7 @@ export const GuideCardBody: FC<{
         onAnswer={peek ? onAnswer : undefined}
         status={false}
         startAt={startAt}
+        keep={keep}
         extra={
           <>
             <Decided items={live.decided} disabled={!!busy} open={decidedOpen} onChange={(key, value) => (changed.current[key] = value)} />
@@ -440,6 +443,7 @@ export const GuideCard: ToolCallMessagePartComponent = (props) => {
       answered={result?.answered ?? sent}
       busy={phase === null || !!part.approval?.sending || (phase === "ask" && !card.questions.length && !card.decided.length)}
       onSubmit={submit}
+      keep={useId ? { card: `tool:${useId}`, version: 0 } : undefined}
     />
   );
 };
