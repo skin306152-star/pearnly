@@ -213,7 +213,14 @@ def known_label(reason) -> str:
             return said
         key = f"express.error.{code}"
         text = _(key)
-        return text if text != key else ""
+        if text != key:
+            return text
+        if not code.startswith("OPERATOR_"):
+            return ""
+        # 代录停下的（``[OPERATOR_X]``）：同代录报告的原因句
+        from pearnly_core.express_operator import feed
+
+        return feed.reason_line(reason, _)
     if _BARE_CODE.match(reason) or _CODE_DETAIL.match(reason):
         return ""
     text = _(reason)  # 存成英文原句的服务端说法：有译文才给

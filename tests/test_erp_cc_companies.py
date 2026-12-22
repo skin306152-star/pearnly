@@ -1236,6 +1236,8 @@ class PendingTests(unittest.TestCase):
             self.assertEqual(pending.reason_label(E.FAILED, "[ACCOUNT_DIR_NOT_ALLOWED] 账套目录不在允许范围"),
                              "译:express.error.ACCOUNT_DIR_NOT_ALLOWED")
         self.assertEqual(pending.known_label("[SOMETHING_ELSE] raw text"), "")
+        # 12-22：代录停下的单写原因句（同代录报告），原来单据页、待处理、LINE、停下的卡都只有「待处理」；录单模型的原话不露
+        self.assertEqual(pending.reason_label(E.HELD, "[OPERATOR_PARTY_MISSING] ai: 模型的话"), "operator.report.reason.party_missing")
         self.assertEqual(pending.reason_label(E.HELD, "plain words"), "plain words")
         # 11-15 线上：右栏待处理露出英文 cancelled（写账件被撤下的原因码）。撤下的几种有词条；认不得的小写码不原样给人看，说状态
         for code in ("cancelled", "replaced", "voided"):

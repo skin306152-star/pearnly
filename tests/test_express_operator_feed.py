@@ -909,6 +909,17 @@ class DetailTests(unittest.TestCase):
         result = next(e for e in events if e["type"] == "agent.tool_result" and "_rnot_done_" in e["id"])
         self.assertEqual(json.loads(result["content"][0]["text"])["detail"], "")
 
+    def test_the_model_is_not_given_the_words_of_the_entry_model(self):
+        said = "[OPERATOR_UNKNOWN_SCREEN] ai: 菜单下没有这张单据 · form_open: screen wrong: x"
+        self.assertEqual(self.feed.model_reason(said), "[OPERATOR_UNKNOWN_SCREEN]")
+        self.assertEqual(self.feed.model_reason("[OPERATOR_ITEM_MISSING] PN00001"), "[OPERATOR_ITEM_MISSING] PN00001")
+        for other in ("choice_needed:party", "[STOCK_INSUFFICIENT] A@01 need 1 have 0", ""):
+            self.assertEqual(self.feed.model_reason(other), other)
+        self.assertEqual(self.feed.model_reason(None), "")
+
+    def test_a_stopped_document_says_it_was_stopped(self):
+        self.assertEqual(self.feed.reason_line("[OPERATOR_STOPPED]", str), "operator.end.stopped")
+
     def test_an_old_computer_s_screenshot_path_is_not_shown_and_product_codes_have_no_detail(self):
         old = "[OPERATOR_UNKNOWN_SCREEN] C:\\Users\\skin3\\AppData\\Local\\CC\\operator\\b1\\need-human.png · form_open: ai: 没打开"
         self.assertEqual(self.feed.reason_detail(old), "")
