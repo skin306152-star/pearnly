@@ -449,6 +449,7 @@ Create a rule,新建规则
 Create board,新建看板
 Create card,创建卡片
 Create from template,从模板创建
+"Create the department in Express, then use Sync Express on the company page",请在 Express 中建部门，再在公司页点「同步 Express」
 Create the warehouse in Express,请在 Express 中建仓库
 "Create the warehouse in Express, then use Sync Express on the company page",请在 Express 中建仓库，再在公司页点「同步 Express」
 Create the warehouse in Express. It is added here at the next sync,请在 Express 中建仓库，下次同步后自动出现
@@ -529,6 +530,9 @@ Deleted {0},已删除 {0}
 Deleted {0} stock counts,已删除 {0} 份盘点
 Delivery type,运输方式
 Department,部门
+Department code,部门编号
+Department name,部门名称
+Departments,部门
 Deposit,定金
 Deposit is not set up for this account set,此账套未设置定金科目
 Description,描述
@@ -894,6 +898,7 @@ Listed collection methods,查看了收款方式
 Listed collections,查看了收款列表
 Listed companies,列出了公司
 Listed companies to add,列出了可添加的公司
+Listed departments,列出了部门
 Listed documents,查看了单据
 Listed open invoices,查看了未收清的发票
 Listed products,列出了物料
@@ -970,6 +975,7 @@ Move list,移动列表
 My cards,我的卡片
 My collections,我的收款
 Name,名称
+Name (English),名称（英文）
 Net,净额
 Net Total,净总计
 Net total - discount + VAT must equal the total,金额不一致：净总计 − 折扣 + 增值税必须等于总计
@@ -988,6 +994,7 @@ New Stock Transfer,新建调拨单
 New Supplier,新建供应商
 New code,重新生成
 New company,新建公司
+New department,新建部门
 New items:,新物料：
 New product,新建物料
 New stock count,新建盘点
@@ -1784,6 +1791,7 @@ This computer cannot enter documents into Express,此电脑不能代录 Express
 This counter sells for this company; stock leaves its warehouse,此收银台以该公司名义开单，并从该公司仓库出库
 This customer has no match in MR.ERP. Choose the customer and submit again,MR.ERP 中没有此客户的对应档案，请选择客户后重新提交
 This customer is not in Express and could not be created. Check the customer name and tax ID,Express 中不存在此客户且无法创建，请核对客户名称和税号
+This department code already exists,部门编号已存在
 This department is not available,此部门不可用
 This device cannot scan,这台设备不能扫码
 This device has no camera to scan with,当前设备没有可用的摄像头
@@ -2112,6 +2120,9 @@ company,公司
 company.action.bulkDisable,停用 {0}
 company.action.bulkEnable,启用 {0}
 company.col.current,当前
+company.col.department,部门名称
+company.col.departmentCode,部门编号
+company.col.departmentNameAlt,名称（英文）
 company.col.name,公司名称
 company.col.phone,电话
 company.col.shortName,简称
@@ -2166,6 +2177,7 @@ company.method.cash,现金
 company.method.promptpay,扫码（PromptPay）
 company.method.transfer,转账
 company.new,新建公司
+company.newDepartment,新建部门
 company.newWarehouse,新建仓库
 company.notice.created,已新建
 company.notice.saved,已保存
@@ -3030,6 +3042,7 @@ mrerp.unknown.check,已在 MR.ERP 核对
 mrerp.unknown.entered,已入账
 mrerp.unknown.not_entered,未入账
 mrerp.unknown.outcome,MR.ERP 里的结果
+nav.departments,部门
 nav.posReceipts,收银记录
 nav.posShifts,班次记录
 nav.stockAdjust,物料调整

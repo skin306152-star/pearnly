@@ -798,6 +798,18 @@ url = "/desk/pearnly-warehouses"
 site = "erp"
 
 [[entry]]
+id = "erp.page.departments"
+product = "ERP"
+where = "pearnly-departments"
+steps = "左下角用户菜单点「pearnly-departments」，页面里每个按钮 / 搜索框 / 列表点一遍"
+expect = "有权限的员工打开出内容（不是无权限页），控制台无报错"
+check = "auto"
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_departments/pearnly_departments.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/departments.js"]
+smoke = "page"
+url = "/desk/pearnly-departments"
+site = "erp"
+
+[[entry]]
 id = "erp.page.team"
 product = "ERP"
 where = "pearnly-team"

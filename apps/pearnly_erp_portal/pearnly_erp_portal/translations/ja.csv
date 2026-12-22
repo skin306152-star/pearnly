@@ -449,6 +449,7 @@ Create a rule,ルールを作成
 Create board,ボードを作成
 Create card,カードを作成
 Create from template,テンプレートから作成
+"Create the department in Express, then use Sync Express on the company page",Express で部門を作成し、会社ページで「Express と同期」を押してください
 Create the warehouse in Express,Express で倉庫を作成してください
 "Create the warehouse in Express, then use Sync Express on the company page",Express で倉庫を作成し、会社ページで「Express と同期」を押してください
 Create the warehouse in Express. It is added here at the next sync,Express で倉庫を作成してください。次回の同期でここに追加されます
@@ -529,6 +530,9 @@ Deleted {0},{0} 件を削除しました
 Deleted {0} stock counts,棚卸を {0} 件削除しました
 Delivery type,配送方法
 Department,部門
+Department code,部門コード
+Department name,部門名
+Departments,部門
 Deposit,手付金
 Deposit is not set up for this account set,この帳簿には手付金科目がありません
 Description,説明
@@ -894,6 +898,7 @@ Listed collection methods,入金方法を確認しました
 Listed collections,入金の一覧を確認しました
 Listed companies,会社一覧を表示
 Listed companies to add,追加できる会社を表示
+Listed departments,部門一覧を表示
 Listed documents,書類を一覧しました
 Listed open invoices,未入金の請求書を確認しました
 Listed products,商品一覧を表示
@@ -970,6 +975,7 @@ Move list,リストを移動
 My cards,自分のカード
 My collections,自分の入金
 Name,名前
+Name (English),名称（英語）
 Net,純額
 Net Total,正味合計
 Net total - discount + VAT must equal the total,金額が合いません：税抜合計 − 割引 + 付加価値税 = 合計 にしてください
@@ -988,6 +994,7 @@ New Stock Transfer,移動伝票を作成
 New Supplier,仕入先を追加
 New code,新しいコード
 New company,会社を追加
+New department,部門を追加
 New items:,新しい品目：
 New product,商品を追加
 New stock count,棚卸を作成
@@ -1784,6 +1791,7 @@ This computer cannot enter documents into Express,このパソコンでは Expre
 This counter sells for this company; stock leaves its warehouse,このレジはこの会社の販売を行い、その倉庫から在庫が出ます
 This customer has no match in MR.ERP. Choose the customer and submit again,この顧客は MR.ERP に対応する顧客がありません。顧客を選んで再送信してください
 This customer is not in Express and could not be created. Check the customer name and tax ID,Express にこの得意先がなく、作成もできませんでした。名称と納税者番号を確認してください
+This department code already exists,この部門コードは既に存在します
 This department is not available,この部門は使えません
 This device cannot scan,この端末ではスキャンできません
 This device has no camera to scan with,この端末にはスキャンに使えるカメラがありません
@@ -2112,6 +2120,9 @@ company,会社
 company.action.bulkDisable,{0}件を無効化
 company.action.bulkEnable,{0}件を有効化
 company.col.current,現在
+company.col.department,部門名
+company.col.departmentCode,部門コード
+company.col.departmentNameAlt,名称（英語）
 company.col.name,会社名
 company.col.phone,電話
 company.col.shortName,略称
@@ -2166,6 +2177,7 @@ company.method.cash,現金
 company.method.promptpay,コード決済（PromptPay）
 company.method.transfer,振込
 company.new,会社を追加
+company.newDepartment,部門を追加
 company.newWarehouse,倉庫を追加
 company.notice.created,作成しました
 company.notice.saved,保存しました
@@ -3030,6 +3042,7 @@ mrerp.unknown.check,MR.ERP で確認済み
 mrerp.unknown.entered,計上されている
 mrerp.unknown.not_entered,計上されていない
 mrerp.unknown.outcome,MR.ERP での結果
+nav.departments,部門
 nav.posReceipts,レジ記録
 nav.posShifts,シフト記録
 nav.stockAdjust,商品調整

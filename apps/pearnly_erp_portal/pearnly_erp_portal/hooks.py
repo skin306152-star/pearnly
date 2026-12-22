@@ -327,6 +327,7 @@ app_include_js = [
     versioned_asset("pearnly_erp_portal", "desk/team.js"),
     versioned_asset("pearnly_erp_portal", "desk/company.js"),
     versioned_asset("pearnly_erp_portal", "desk/warehouses.js"),
+    versioned_asset("pearnly_erp_portal", "desk/departments.js"),
     versioned_asset("pearnly_erp_portal", "desk/work.js"),
 ]
 
@@ -410,7 +411,7 @@ pearnly_navigation = [{'product': 'erp',
   "profile_label": "My Profile",
   # 仓库不写在这里（岳父 11-08）：它在侧栏「物料与库存」组，岗位勾选跟着侧栏归到同一组
   "permission_groups": [("General", ["pearnly-home", "pearnly-tasks"]),
-                        ("User Settings", ["user", "pearnly-team", "pearnly-company"])],
+                        ("User Settings", ["user", "pearnly-team", "pearnly-company", "pearnly-departments"])],
   # 产品自己的**页面过滤器**（共用层只负责调）：收银台是公司级开关，这家公司没开收银，
   # 那三个收银页与收银岗位都不出现。见 `masters/nav.py` 与 ADR-009 的声明约定。
   'page_filter': 'pearnly_erp_portal.masters.nav.filter_pages',
@@ -437,6 +438,8 @@ pearnly_navigation = [{'product': 'erp',
             # 任务管理（看板，2026-10-23 从 Cowork 复制）：侧栏里「销售系统」下方单独一项（见下面 groups）。
             ('erp.nav.work', 'pearnly-tasks', 'square-kanban', 'tasks'),
             ('nav.company', 'pearnly-company', 'building-2', None),
+            # 部门（12-22）：公司下面的主档，照 Express 的部门表；跟「公司」一起在左下角用户菜单里
+            ('nav.departments', 'pearnly-departments', 'network', None),
             ('nav.warehouses', 'pearnly-warehouses', 'warehouse', None),
             ('nav.team', 'pearnly-team', 'users-round', None)],
   'available': ['pearnly-home',
@@ -460,6 +463,7 @@ pearnly_navigation = [{'product': 'erp',
                 'pearnly-tasks',
                 'pearnly-team',
                 'pearnly-company',
+                'pearnly-departments',
                 'pearnly-warehouses'],
   'permissions': {'pearnly-products': {'doctype': 'ERP Product'},
                   'pearnly-inventory': {'doctype': 'ERP Stock Balance'},
@@ -479,6 +483,8 @@ pearnly_navigation = [{'product': 'erp',
                   # 公司（本租户主体资料）：业务岗位都能读（开单要抬头与税号），
                   # 只有产品管理员写得动；判据在服务端（`company.read` / `company.manage`）。
                   'pearnly-company': {'doctype': 'ERP Company'},
+                  # 部门：能读公司资料的都读得到，写由 `company.manage` 在服务端判（`masters.departments`）
+                  'pearnly-departments': {'doctype': 'ERP Department'},
                   # 仓库：库存岗位读得到（出入库要选仓），写由 `stock.manage` 在服务端判。
                   'pearnly-warehouses': {'doctype': 'ERP Warehouse'},
                   # 员工账号与岗位：能管本产品员工的是产品管理员（ERP Admin）。
@@ -531,6 +537,7 @@ pearnly_navigation = [{'product': 'erp',
   # 所以它排在「个人信息」上面，团队管理仍排在下面。
   # 仓库原来也在这里，岳父 11-08 移到侧栏「物料与库存」组（移，不复制）。
   'user_menu': [{'route': 'pearnly-company', 'before_profile': True},
+                {'route': 'pearnly-departments', 'before_profile': True},
                 'pearnly-team'],
   # 页头入口声明（回归方案 A 节，10-26）：每页页头允许出现的入口（语义码）。我们自己的页面由 scripts/check-entries.py 核对代码里
   # 加的每个按钮都在这里；框架原生视图（Form/User、报表）运行时只放行这里列的（core desk/actions.js）；"*" 是各页共用的。
@@ -540,6 +547,7 @@ pearnly_navigation = [{'product': 'erp',
     "pearnly-clients": ["client.new"],
     "pearnly-company": ["company.new", "company.connect.add", "Cancel", "company.save", "company.syncExpress",
                         "company.syncMrerp"],
+    "pearnly-departments": ["company.newDepartment"],
     "pearnly-home": ["home.ledger.export", "home.topup", "home.plans.title", "Delete", "home.billing"],
     "pearnly-inventory": ["stock.action.export", "stock.opening.title", "preview", "Cancel", "submit", "Edit"],
     "pearnly-products": ["product.action.new", "product.action.import", "product.action.submit"],
@@ -598,6 +606,7 @@ has_permission.update({
     "ERP Stock Entry": "pearnly_erp_portal.inventory.access.entry_permission",
     "ERP Company": "pearnly_erp_portal.masters.access.company_permission",
     "ERP Warehouse": "pearnly_erp_portal.masters.access.warehouse_permission",
+    "ERP Department": "pearnly_erp_portal.masters.departments.permission",
 })
 permission_query_conditions["ERP Stock Entry"] = "pearnly_erp_portal.inventory.access.entry_query"
 for _doctype in ("ERP Stock Balance", "ERP Stock Movement", "ERP Stock Opening", "ERP Stock Count",
@@ -619,6 +628,7 @@ for _doctype, _query in (("ERP Customer", "customer_query"), ("ERP Supplier", "s
 permission_query_conditions.update({
     "ERP Company": "pearnly_erp_portal.masters.access.company_list_query",
     "ERP Warehouse": "pearnly_erp_portal.masters.access.warehouse_list_query",
+    "ERP Department": "pearnly_erp_portal.masters.departments.list_query",
     "ERP POS Terminal": "pearnly_erp_portal.cashier.access.terminal_query",
 })
 doc_events = {"DocShare": {"validate": ["pearnly_erp_portal.access.sharing.validate_share",

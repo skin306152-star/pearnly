@@ -37,6 +37,8 @@ CATALOG = {
     "team": (None, "ERP Admin", ("team.manage",), (), ()),
     "company": (None, "ERP Admin", ("company.read", "company.manage"), ("ERP Company", "ERP POS Terminal"), ()),
     "warehouses": ("warehouses", "ERP Stock", ("warehouses.read", "warehouses.manage"), ("ERP Warehouse",), ()),
+    # 部门（12-22）：公司下面的主档，管理员与勾了「部门」的人维护（能力单列，不借 company.manage：勾部门不等于能改公司资料）
+    "departments": (None, "ERP Admin", ("departments.manage",), ("ERP Department",), ()),
     # 任务管理只读得到看板这几张表（且按看板过滤），写一律走 `work` 的专用接口；不带商品、库存等业务权限。
     "tasks": ("tasks", "ERP Tasks", ("tasks.use",), (),
               ("ERP Work Board", "ERP Work Card", "ERP Work Label", "ERP Work Activity", "ERP Work Notification",

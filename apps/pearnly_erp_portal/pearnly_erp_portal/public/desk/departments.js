@@ -1,0 +1,97 @@
+/* 部门：**当前公司**名下的部门主档（`/desk/pearnly-departments`，2026-12-22）。
+ *
+ * 照 Express 的部门表：代码、名称、第二名称、简称。部门属于公司，换公司（左上角那颗）整页跟着换。
+ * 接了账本的公司（Express / MR.ERP）部门从账本读回：这里不给「新建」，账本里有的栏位只读（服务端
+ * `masters.departments` 与 `express.locks` 同一口径）；没接账本的公司自己建、改、停用。没有删除（被单据引用的只停用）。
+ * 按页取、在服务端排序与搜索：部门多的账套有两千多个。
+ */
+(() => {
+	const p = frappe.pearnly;
+
+	p.departments = async (page, t) => {
+		const api = "pearnly_erp_portal.masters.departments.";
+		const can_manage = () => Boolean(frappe.model.can_write("ERP Department"));
+		let list = null, managed = false;
+		const can_create = () => can_manage() && !managed;
+
+		page.set_title(__("nav.departments"));
+		p.breadcrumbs({label: __("nav.departments"), route: p.subroute("pearnly-departments")});
+		const search = page.add_field({fieldname: "q", label: __("Search"), fieldtype: "Data",
+			change: () => void list?.reload()});
+		const selection = p.selection_action({
+			page, list: () => list, sound: "click", empty: restore_new,
+			label: rows => (rows.every(row => !Number(row.is_active))
+				? t("company.action.bulkEnable", rows.length)
+				: t("company.action.bulkDisable", rows.length)),
+			// 账本读回的部门启停只认账本
+			when: () => can_manage() && !managed,
+			reason: () => (can_manage() ? __("Maintained in Express") : t("company.onlyAdmin")),
+			run: async rows => {
+				const enabling = rows.every(row => !Number(row.is_active));
+				for (const row of rows) {
+					await p.call(api + "api_update_department", {name: row.name, is_active: enabling ? 1 : 0}, "POST");
+				}
+			},
+			success: rows => t("company.notice.updated", rows.length),
+		});
+
+		function restore_new() {
+			if (!can_create()) return page.clear_primary_action();
+			page.set_primary_action(t("company.newDepartment"), () => editor(null));
+		}
+
+		const status_options = () => [t("company.status.active"), t("company.status.inactive")].join("\n");
+		const status_value = label => (label === t("company.status.inactive") ? 0 : 1);
+		function editor(row) {
+			const is_new = !row;
+			const locked = Boolean(row?.ledger);
+			const field = (fieldname, label, options = {}) => ({fieldname, label: t(label), fieldtype: "Data",
+				default: row?.[fieldname] || "", read_only: locked ? 1 : 0, ...options});
+			const dialog = p.dialog(is_new ? t("company.newDepartment") : row.department_name, [
+				field("department_code", "company.col.departmentCode", {reqd: 1, length: 20}),
+				field("department_name", "company.col.department", {reqd: 1, length: 140}),
+				field("name_alt", "company.col.departmentNameAlt", {length: 140}),
+				field("short_name", "company.col.shortName", {length: 30}),
+				{fieldname: "is_active", label: t("company.col.status"), fieldtype: "Select", options: status_options(),
+					read_only: locked ? 1 : 0,
+					default: Number(row ? row.is_active : 1) ? t("company.status.active") : t("company.status.inactive")},
+			], is_new ? t("company.newDepartment") : __("Save"), async (values, dialog) => {
+				const body = {department_code: values.department_code, department_name: values.department_name,
+					name_alt: values.name_alt || "", short_name: values.short_name || "",
+					is_active: status_value(values.is_active)};
+				await p.call(api + (is_new ? "api_create_department" : "api_update_department"),
+					is_new ? {company: frappe.boot.pearnly_company, ...body} : {name: row.name, ...body}, "POST");
+				dialog.hide();
+				p.success(t(is_new ? "company.notice.created" : "company.notice.saved"), "click");
+				await list?.reload();
+			});
+			if (locked || !can_manage()) dialog.get_primary_btn().prop("disabled", true);
+			return dialog;
+		}
+
+		list = p.list({page, doctype: "ERP Department", compact_columns: true, selectable: true, on_selection: selection,
+			columns: [
+				{fieldname: "department_code", label: t("company.col.departmentCode"), width: 120, min_width: 90},
+				{fieldname: "department_name", label: t("company.col.department"), width: 240, min_width: 150},
+				{fieldname: "name_alt", label: t("company.col.departmentNameAlt"), width: 200, min_width: 130},
+				{fieldname: "short_name", label: t("company.col.shortName"), width: 140, min_width: 100},
+				{fieldname: "is_active", label: t("company.col.status"), width: 100, min_width: 80,
+					format: value => (Number(value) ? t("company.status.active") : t("company.status.inactive")),
+					cell_class: value => (Number(value) ? "" : "pearnly-payment-due")},
+			],
+			on_open: row => editor(row),
+			sort_fields: ["department_code", "department_name", "name_alt", "short_name", "is_active"],
+			load: async ({start, page_length, sort_by, sort_order}) => {
+				const found = await p.call(api + "api_list_departments", {company: frappe.boot.pearnly_company,
+					include_inactive: 1, start, limit: page_length, search: search.get_value() || "",
+					sort_by: sort_by || "department_code", sort_order: sort_order || "asc"});
+				managed = Boolean(found.managed);
+				restore_new();
+				return {items: found.items, total: found.total};
+			},
+			empty_action: null});
+		restore_new();
+		await list.ready;
+		return () => list?.destroy();
+	};
+})();

@@ -2474,3 +2474,11 @@ Type the date, e.g. 31/12/2569	输入日期，例如 31/12/2569	พิมพ์�
 Choose the item	选择物料	เลือกสินค้า	品目を選択
 Type the item name, code or barcode to find it	输入物料名称、编码或条码查找	พิมพ์ชื่อสินค้า รหัส หรือบาร์โค้ดเพื่อค้นหา	品目名・コード・バーコードを入力して検索
 Type the customer name, code, tax ID, phone or document number to find it	输入客户名称、编号、税号、电话或单号查找	พิมพ์ชื่อลูกค้า รหัส เลขประจำตัวผู้เสียภาษี เบอร์โทร หรือเลขที่เอกสารเพื่อค้นหา	顧客名・コード・納税者番号・電話番号・伝票番号を入力して検索
+Departments	部门	แผนก	部門	nav.departments
+New department	新建部门	เพิ่มแผนก	部門を追加	company.newDepartment
+Department code	部门编号	รหัสแผนก	部門コード	company.col.departmentCode
+Department name	部门名称	ชื่อแผนก	部門名	company.col.department
+Name (English)	名称（英文）	ชื่อ (อังกฤษ)	名称（英語）	company.col.departmentNameAlt
+This department code already exists	部门编号已存在	รหัสแผนกนี้มีอยู่แล้ว	この部門コードは既に存在します
+Create the department in Express, then use Sync Express on the company page	请在 Express 中建部门，再在公司页点「同步 Express」	สร้างแผนกใน Express แล้วกด「ซิงค์ Express」ที่หน้าบริษัท	Express で部門を作成し、会社ページで「Express と同期」を押してください
+Listed departments	列出了部门	แสดงรายการแผนก	部門一覧を表示

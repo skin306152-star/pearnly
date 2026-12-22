@@ -633,6 +633,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key)
     counts["products"] = _products(company, book, data, ledger, book_key)
     warehouses, counts["warehouses"] = _warehouses(company, book, data, ledger)
+    counts["departments"] = _departments(company, book, data, ledger)
     # 同步建了 / 停了仓之后：没挂仓或挂着停用仓的收银台改挂主仓（10-30，接 Express 的公司第一次收银就报没有仓）
     from pearnly_erp_portal.cashier import terminals
 
@@ -1066,6 +1067,41 @@ def _warehouses(company, book, data, ledger=None):
         found[code] = name or frappe.db.get_value(WAREHOUSE, {"company": company, "express_code": code}, "name")
     changed += _retire(WAREHOUSE, [name for code, name in by_code.items() if code not in found])
     return {code: name for code, name in found.items() if name}, changed
+
+
+DEPARTMENT = "ERP Department"
+
+
+def _departments(company, book, data, ledger=None):
+    """这家公司的部门按账本的部门码建 / 认领 / 改名 / 停用（同 :func:`_warehouses`）：回改动条数。
+    读回的结果里没有 ``departments`` 这一键（旧版 CC 桌面版、MR.ERP 整读还没带）→ 一条不动，更不按「账本里没有了」停用。
+    认领：没接账本时自己建的部门，代码与账本的一样就认作同一个（接上账本后不出现两条同码）。"""
+    if not isinstance(data.get("departments"), list):
+        return 0
+    limit = 4 if (ledger or EXPRESS) == EXPRESS else 20  # Express 部门码（ISTAB.TYPCOD）最多 4 位；MR.ERP 照原样
+    fields = ["name", "department_code", "department_name", "name_alt", "short_name", "is_active", "ledger",
+              "express_code", "express_book", "company"]
+    existing = frappe.get_all(DEPARTMENT, filters={"company": company}, fields=fields, limit_page_length=0)
+    current = {row.name: row for row in existing}
+    by_code = {row.express_code: row.name for row in existing if row.express_code}
+    local = {row.department_code: row.name for row in existing if not row.express_code}
+    found, changed = set(), 0
+    for raw in contracts.rows(data.get("departments")):
+        code = str(raw["code"]).strip()[:limit]
+        if not code or code in found:
+            continue
+        found.add(code)
+        name = by_code.get(code) or local.pop(code, None)
+        values = {"department_code": code, "department_name": str(raw.get("name") or code).strip()[:140],
+                  "express_code": code, "express_book": book[:140], "company": company, "is_active": 1,
+                  "ledger": ledger or EXPRESS}
+        # 第二名称、简称：读回的结果带了才写（旧版只报代码与名称，不拿空值盖掉已有的）
+        for key, source, length in (("name_alt", "name2", 140), ("short_name", "short", 30)):
+            if raw.get(source) is not None:
+                values[key] = str(raw.get(source) or "").strip()[:length]
+        changed += _upsert(DEPARTMENT, name, values, current.get(name) if name else None)
+    changed += _retire(DEPARTMENT, [name for code, name in by_code.items() if code not in found], current)
+    return changed
 
 
 # 库存对齐只叠加「接上之后开始、还没写成」的单（主会话 11-01）：各类写进 Express 的单按来源类型找回单据
