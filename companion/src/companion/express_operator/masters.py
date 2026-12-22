@@ -50,6 +50,7 @@ class Prepared:
     error_code: str = ""
     error: str = ""
     outcome: Optional[str] = None
+    choice: Optional[Dict] = None  # 要人选的候选（回执 ``meta.choice``，同直写）
 
 
 @dataclass
@@ -359,6 +360,11 @@ def prepare(payload: Dict, settings) -> Prepared:
                         outcome="needs_review")
     if plan is None:
         return Prepared(False, payload, error_code=_dup_error(side), error="dup", outcome="needs_review")
+    refusal = guided.new_item_units(account_dir, [(line["index"] + 1, line) for line in plan.lines
+                                                  if line["mode"] in STOCK_MODES and not line["code"]])
+    if refusal is not None:  # 新物料定不出单位：不开 Express、不占号，等人选
+        return Prepared(False, payload, error_code=refusal.code, error=refusal.detail, outcome="needs_review",
+                        choice=refusal.choice)
     if not plan.creates:
         return Prepared(True, _with_codes(payload, plan))
     # 同直写的三道闸：账套名在这台电脑选的账套里、写盘目录就是选的那个、目录里的公司就是选的公司

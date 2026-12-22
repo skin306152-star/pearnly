@@ -36,6 +36,7 @@ from . import dbf_detail
 from . import dbf_remarks
 from . import dbf_schema as S
 from . import fiscal_period
+from . import guided
 from . import shared_write as W
 from . import stock_chain
 from . import stock_guard
@@ -165,6 +166,10 @@ def write_transfer(
         or new_item_shortages(account_dir, items, found, lambda item: True, source)  # 要新建的存货调出仓结存是 0
     if short:
         return stock_guard.refusal(account_dir, short)
+    refusal = guided.new_item_units(account_dir, [(index, item) for index, item in enumerate(items, start=1)
+                                                  if found[index - 1] is None])
+    if refusal:
+        return DbfWriteResult(False, error_code=refusal.code, error=refusal.detail, choice=refusal.choice)
     remark = _fit(payload.get("remark") or "", 50)
     clock.lap("checks")
     docnum = ""

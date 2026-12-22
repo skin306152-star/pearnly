@@ -47,6 +47,7 @@ from . import docno
 from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
+from . import guided
 from . import master_create
 from . import product_master
 from . import shared_write as W
@@ -388,6 +389,10 @@ def write_stock_entry(
         account_dir, items, found, lambda item: kind == ISSUE or _dec(item.get("qty")) < 0, str(payload.get("loccod") or ""))
     if short:
         return stock_guard.refusal(account_dir, short)
+    refusal = guided.new_item_units(account_dir, [(index, item) for index, item in enumerate(items, start=1)
+                                                  if found[index - 1] is None])
+    if refusal:
+        return DbfWriteResult(False, error_code=refusal.code, error=refusal.detail, choice=refusal.choice)
     remark = _fit(payload.get("remark") or "", 50)
     clock.lap("checks")
     docnum = ""
@@ -535,7 +540,7 @@ def new_item_shortages(account_dir, items, found, reduces, header_loc="") -> Lis
 
 def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Recorder) -> None:
     """``found`` 里留空（``None``）的行 = Express 里没有、人选了新建的商品：建 0 余额库存品（`product_master.ensure_stock_item`：
-    克隆账套结构、单位取票面或账套众数、记真实建档日，同采购 / 销售），按建出的码认回来填进 ``found``。同一张单同名的两行只建一次
+    克隆账套结构、单位取票面或人选的、记真实建档日，同采购 / 销售），按建出的码认回来填进 ``found``。同一张单同名的两行只建一次
     （建档先按品名找）。``acccod``：人在 ERP 里为这份账套选的存货科目组（载荷 ``stock_acccod``）；没选、账套里用得最多的那组又判不出
     是存货科目时报 ``STOCK_ACC_GROUP_UNFIT``，同采购，ERP 让人选一次。``rec``（照写）：建档记进记录器、不落盘，认回时也看记录器里
     本单待追加的新品（同一张单同名两行只建一次）。"""
@@ -543,10 +548,12 @@ def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Rec
         if found[index] is None:
             try:
                 made = product_master.ensure_stock_item(account_dir, str(item.get("name") or ""), userid=userid,
-                                                        unit=str(item.get("unit") or ""), acccod=acccod,
+                                                        unit=str(item.get("unit_code") or item.get("unit") or ""), acccod=acccod,
                                                         negallow=_negallow(item), rec=rec)
             except stock_template.InventoryAccountUnfit as exc:
                 raise _WriteError(str(exc), stock_template.ERR_STOCK_GROUP) from exc
+            except product_master.StockUnitMissing as exc:
+                raise _WriteError(str(exc), exc.code) from exc
             found[index] = stock_sale.find_stock_item(account_dir, "", made.stkcod)
 
 

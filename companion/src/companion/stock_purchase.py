@@ -212,8 +212,6 @@ def write_stock_in_lines(
                     stkcod,
                     mode=ITEM_MODE_STOCK,
                     created=made.created,
-                    unit_guessed=made.unit_guessed,
-                    unit_code=made.unit_code,
                 )
             )
     finally:

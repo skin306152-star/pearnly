@@ -165,6 +165,13 @@ def test_an_item_marked_new_is_created_before_the_transfer(rl_book):
     assert _stloc(rl_book, code, "02")["LOCBAL"] == 2.0
 
 
+def test_a_new_item_without_a_unit_is_not_transferred(rl_book):
+    before = _live(rl_book)
+    res = _write(rl_book, _transfer([{"code": "", "name": "ถ่านอัดแท่ง", "qty": "2", "unit": "", "loccod": "01", "new_ok": True}],
+                                    payload_version=15))
+    assert not res.ok and res.error_code == "UNIT_CHOICE" and res.choice["unit_table"] and _live(rl_book) == before
+
+
 def test_a_new_item_is_not_transferred_out_of_a_book_that_forbids_negative_stock(rl_book):
     from account_rules_fixture import isinfo
     isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="N")

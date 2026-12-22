@@ -135,8 +135,8 @@ def _has_factor(item: dict) -> bool:
 def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> Optional[dict]:
     """这一行的单位要不要人选：要 → 候选行 ``{line, name, stkcod, units}``。``strict`` = 引导模式。"""
     explicit = str(item.get("unit_code") or "").strip()
-    if not (strict or explicit):
-        return None
+    if not (strict or explicit) and unit_code.resolve(account_dir, str(item.get("unit") or "")):
+        return None  # 非引导：只管「要新建而定不出单位」的，单位认得就不用查物料
     found, sure = _found(account_dir, item, mode)
     if not sure:
         return None
@@ -144,9 +144,11 @@ def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> 
     text = str(item.get("unit") or "").strip()
     code = explicit or (unit_code.resolve(account_dir, text) if text else "")
     if found is None:
-        # 要随单新建的库存品：单位解析不出（现在取账套众数）→ 让人选
+        # 要随单新建的库存品：单位定不出 → 让人选一次（12-22 用户定，所有入口）
         return None if code else {"line": index, "name": name, "stkcod": "", "units": []}
     stkcod = str(found["stkcod"]).strip()
+    if not (strict or explicit):
+        return None
     if not (explicit or text):
         return None  # 票面没有单位：按这件物料的库存单位写（不是「对不上」）
     units = item_units(account_dir, stkcod)
@@ -209,16 +211,28 @@ def invalid_values(account_dir, payload: Dict[str, Any], mode: str, block: str) 
     return None
 
 
+def unit_refusal(account_dir, lines: List[dict]) -> Refusal:
+    """这几行的单位要人选：回执 ``meta.choice`` 带行号、品名和这本账的单位表。"""
+    return Refusal(ERR_UNIT_CHOICE, "the unit of line " + ", ".join(str(row["line"]) for row in lines) + " needs a choice",
+                   _choice(ERR_UNIT_CHOICE, lines, unit_table=unit_code.legal_codes(account_dir)))
+
+
+def new_item_units(account_dir, rows) -> Optional[Refusal]:
+    """``rows`` = 已知要新建库存品的 ``(行号, 行)``：有定不出单位的 → 整单不写、让人选（代录建档、库存单）。"""
+    lines = [{"line": index, "name": str(item.get("name") or ""), "stkcod": "", "units": []} for index, item in rows
+             if not unit_code.resolve(account_dir, str(item.get("unit_code") or item.get("unit") or ""))]
+    return unit_refusal(account_dir, lines) if lines else None
+
+
 def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[Refusal]:
-    """要人定的（单位 → 成本 → 现金科目，一次回一类、这一类的行全部带回）。调用方先核负库存再调这里。"""
-    if not active(payload):
-        return None
+    """要新建而定不出单位的库存品所有版本、所有入口都停；其余只看引导录入的单。要人定的（单位 → 成本 → 现金科目，一次回一类、这一类的行全部带回）。调用方先核负库存再调这里。"""
     strict = guided(payload)
+    if not active(payload):  # 版本 ≤ 20 的行不读新键
+        payload = {**payload, "items": items(payload)}
     lines = [row for row in (_unit_line(account_dir, index, item, mode, strict)
                              for index, item in _stock_lines(payload, mode)) if row]
     if lines:
-        return Refusal(ERR_UNIT_CHOICE, "the unit of line " + ", ".join(str(row["line"]) for row in lines) + " needs a choice",
-                       _choice(ERR_UNIT_CHOICE, lines, unit_table=unit_code.legal_codes(account_dir)))
+        return unit_refusal(account_dir, lines)
     if not strict:
         return None
     if mode == STOCK_OUT:
@@ -238,6 +252,6 @@ def choices_needed(account_dir, payload: Dict[str, Any], mode: str) -> Optional[
 
 __all__ = [
     "CASH_DOCTYPES", "COST_GIVEN", "COST_NONE", "CREDIT_DOCTYPES", "HEADER_KEYS", "LINE_KEYS", "PARTY_KEYS", "Refusal",
-    "active", "choices_needed", "guided", "header", "invalid_values", "item_groups", "item_units", "items",
+    "active", "choices_needed", "guided", "header", "invalid_values", "item_groups", "item_units", "items", "new_item_units",
     "party", "party_types", "shape_problem", "uses",
 ]

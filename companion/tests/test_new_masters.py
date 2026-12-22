@@ -88,7 +88,7 @@ def test_a_stock_entry_item_and_an_account_item_are_reported(acct):
     import datetime as dt
 
     with new_masters.recording() as made:
-        stock = product_master.ensure_stock_item(acct, "สินค้านับสต็อกใหม่")
+        stock = product_master.ensure_stock_item(acct, "สินค้านับสต็อกใหม่", unit="ถัง")
         code, created = product_master.ensure_account_item(acct, "52-08-00-00", created_date=dt.date(2026, 1, 15))
     assert stock.created and created
     assert [row["code"] for row in made.payload()["products"]] == [stock.stkcod, code]
