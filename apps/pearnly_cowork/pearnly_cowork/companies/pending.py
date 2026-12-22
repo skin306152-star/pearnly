@@ -36,8 +36,7 @@ FIELDS = ["name", "invoice_no", "invoice_date", "seller_name", "seller_tax", "bu
 TARGETS = ("express", "mrerp")
 SETTLED = ("pending", "success")
 SETTLE_MINUTES = 15
-PENDING_MAX = 500
-LIMIT_MAX = 200
+LIMIT_MAX = 200  # 接口一页最多几张（一次回包别太大）；要后面的带 ``start`` 再取，张数与计数永远按全部算
 REASONS = ("choice_needed", "result_unknown", "manual", "failed", "cc_proposal", "not_pushed")
 NOT_PUSHED_LABEL = "cowork.company.pending.not_pushed"
 PROPOSAL_LABEL = "cowork.company.pending.cc_proposal"
@@ -469,48 +468,33 @@ def _cutoff():
     return frappe.utils.now_datetime() - timedelta(minutes=SETTLE_MINUTES)
 
 
-# 待处理页的搜索在库里先按这几列筛（对方名称就是买 / 卖方名称之一），再按页面同一口径（`matches`）细判
-SEARCH_FIELDS = ("name", "invoice_no", "filename", "seller_name", "buyer_name", "seller_tax", "buyer_tax")
-
-
-def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
-    """可能要处理的单，新 → 旧。后台汇总（`permitted=False`）不按人；本人的待处理只有进本人待录的（用户 12-04：同事没确认的单不进
-    别人的待录 / 代录 / 直写；看全部的人只是能看）：本人的与各定时任务负责人名下的分两次取、各有上限，负责人自己上传得再多也不会把
-    本人的挤出名单；后一份再按 `folder_intake.ownership.keep` 留下定时任务读进来的（暂不按人分）。"""
+def _candidates(*, permitted=True) -> list:
+    """可能要处理的单，全部，新 → 旧（12-22：原来只取最新 500 张，旧的不进列表、计数、早报）。后台汇总（`permitted=False`）不按人；
+    本人的待处理只有进本人待录的（用户 12-04：同事没确认的单不进别人的待录 / 代录 / 直写；看全部的人只是能看）：本人的，加上各定时任务
+    负责人名下、按 `folder_intake.ownership.keep` 是定时任务读进来的（暂不按人分）。"""
     if not permitted:
-        return _fetch(frappe.get_all, {}, limit, search)
+        return _fetch(frappe.get_all, {})
     from pearnly_cowork.folder_intake import ownership
 
     user = frappe.session.user
-    rows = list(_fetch(frappe.get_list, {"owner": user}, limit, search))
+    rows = list(_fetch(frappe.get_list, {"owner": user}))
     others = [name for name in ownership.owners(user) if name != user]
     if others:
-        found = _fetch(frappe.get_list, {"owner": ["in", others]}, limit, search)
+        found = _fetch(frappe.get_list, {"owner": ["in", others]})
         kept = ownership.keep([row.name for row in found], user)
         rows += [row for row in found if row.name in kept]
         rows.sort(key=lambda row: (str(row.get("modified") or ""), row.name), reverse=True)
     return rows
 
 
-def _fetch(getter, owned, limit, search) -> list:
+def _fetch(getter, owned) -> list:
     """可能要处理的单（库里粗筛，细判在 `classify`）：没推成功、也不在推的；且停下等人、有失败原因或选了推送去向。
-    `getter`：按当前用户的录入列表权限取（`get_list`）或后台不按人（`get_all`）；`owned`：按所有者筛的条件。
-    `search`：只取这几列含这个词的，不是在最近 N 张里找。框架一次查询只有一组 `or_filters`（16.33 的 `get_list` 不认过滤条件里
-    的嵌套 OR 组，验收 10-25 实测 500），所以先按搜索列取命中的单号，再与上面的条件一起取。"""
+    `getter`：按当前用户的录入列表权限取（`get_list`）或后台不按人（`get_all`）；`owned`：按所有者筛的条件。"""
     # 引导卡上拒绝的单（`history.push_state.REJECTED_FIELD`）不算待处理
-    filters = {"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0, **owned}
-    text = str(search or "").strip()[:140]
-    if text:
-        hits = getter(HISTORY, filters=filters,  # bounded: 最多 limit 张
-                      or_filters=[[field, "like", f"%{text}%"] for field in SEARCH_FIELDS],
-                      pluck="name", order_by="modified desc, name desc", limit_page_length=limit)
-        if not hits:
-            return []
-        filters = {**filters, "name": ["in", hits]}
-    return getter(HISTORY, filters=filters,
+    return getter(HISTORY, filters={"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0, **owned},  # bounded: 还没推成、要人处理的
                   or_filters=[["last_push_status", "=", "manual"], ["last_push_reason", "is", "set"],
                               ["intake_target", "in", list(TARGETS)]],
-                  fields=FIELDS, order_by="modified desc, name desc", limit_page_length=limit)
+                  fields=FIELDS, order_by="modified desc, name desc", limit_page_length=0)
 
 
 def _unknown(rows) -> frozenset:
@@ -593,12 +577,16 @@ def matches(item, search) -> bool:
     return needle in " ".join(str(part or "") for part in parts).lower()
 
 
-def pending(company=None, limit=None, search=None, start=None) -> dict:
-    """要人处理的单（当前用户看得到的），新 → 旧：`{"items": [...], "count": n}`；给了 `company` 只看这家；`start` 从第几张起（翻页）。
-
-    `search`（待处理页的搜索框）：库里按单号 / 名称 / 税号 / 文件名先筛出全部命中的（原来页面只在已取回的前 200 张里找，
-    2026-10-25 排查），再与最近的候选一起按页面同一口径细判（原因、金额、日期这类算出来的字段只能细判）。"""
+def listed(company=None, search=None) -> list:
+    """要人处理的单，全部（当前用户看得到的，新 → 旧）；给了 `company` 只看这家；`search` 按页面同一口径筛（:func:`matches`）。"""
     scope.require_read()
+    by_set, by_tax, tax_ids = _attribution()
+    return [item for item in _items(_candidates(), by_set, by_tax, tax_ids)
+            if (not company or item["company"] == company) and matches(item, search)]
+
+
+def pending(company=None, limit=None, search=None, start=None) -> dict:
+    """:func:`listed` 的一页：`{"items": [...], "count": 全部几张}`；`start` 从第几张起（翻页）。"""
     try:
         limit = max(1, min(int(limit or LIMIT_MAX), LIMIT_MAX))
     except (TypeError, ValueError):
@@ -607,21 +595,12 @@ def pending(company=None, limit=None, search=None, start=None) -> dict:
         start = max(0, int(start or 0))
     except (TypeError, ValueError):
         start = 0
-    by_set, by_tax, tax_ids = _attribution()
-    rows = _candidates()
-    if str(search or "").strip():
-        seen = {row.name for row in rows}
-        rows = rows + [row for row in _candidates(search=search) if row.name not in seen]
-        rows.sort(key=lambda row: (str(row.get("modified") or ""), row.name), reverse=True)  # 仍是新 → 旧
-    items = _items(rows, by_set, by_tax, tax_ids)
-    if company:
-        items = [item for item in items if item["company"] == company]
-    items = [item for item in items if matches(item, search)]
+    items = listed(company, search)
     return {"items": items[start:start + limit], "count": len(items)}
 
 
 def pending_counts() -> dict:
-    """侧栏用：按公司计数与总数（`counts`）。同 `pending` 的判据：库里一次粗筛（最多 500 张），按主档分好。
+    """侧栏用：按公司计数与总数（`counts`）。同 `pending` 的判据：库里一次粗筛，按主档分好。
     `months`（Code 版 CC B3）：按「公司 · 月份」的数与本人这家这个月的对话（共用层 `sessions.pending_months`，只读）。"""
     from pearnly_core.assistant import sessions
 
@@ -751,5 +730,5 @@ def _titles(names) -> dict:
 
 __all__ = ["account_set_options", "account_set_stop", "account_sets_for", "book_many", "classify", "company_of", "counts",
            "current_book_choice", "current_book_options", "current_book_rechoice",
-           "digest_text", "is_new", "month_of", "morning", "morning_due", "pending", "pending_counts", "proposal",
+           "digest_text", "is_new", "listed", "month_of", "morning", "morning_due", "pending", "pending_counts", "proposal",
            "proposal_view"]

@@ -107,7 +107,7 @@ def _pending(company=None, limit=None, search=None):
 _module("pearnly_cowork.access")
 _module("pearnly_cowork.access.scope", require=_require)
 _module("pearnly_cowork.companies")
-_module("pearnly_cowork.companies.pending", pending=_pending)
+_module("pearnly_cowork.companies.pending", pending=_pending, listed=lambda company=None, search=None: _pending(company, None, search)["items"])
 _module("pearnly_cowork.assistant.guide_documents", direction_of=lambda doc: {"D1": "purchase", "D2": "sales"}.get(doc))
 _module("pearnly_core.assistant.files", resolve=lambda path: path.split("/")[-2])
 _module("pearnly_cowork.assistant.tools",

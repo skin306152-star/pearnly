@@ -9,7 +9,7 @@
 - 导出复核工作簿：多选 → 确定 → CC 工具同一个函数（`assistant.tools.export_review_workbook`），文件放进对话；
 - 删除：多选 → 允许卡 → CC 工具同一个函数（`assistant.tools.delete_documents`，真删记录与原件，已推送的跳过）。
 
-清单只转调 `companies.pending.pending`（侧栏「待处理」同一个），按本对话公司过滤（主会话 11-16）。单据的方向（交给采购还是销售）问
+清单只转调 `companies.pending.listed`（侧栏「待处理」同一个），按本对话公司过滤（主会话 11-16）。单据的方向（交给采购还是销售）问
 单据源（`assistant.guide_documents.direction_of`，同它复核卡的判法）。
 
 同一组函数还声明「单据」（总表第 14 行单据维护，评估 docs/work/2026-11-24-cc-guided-documents-评估.md，主会话 11-24）：操作同上，
@@ -100,12 +100,11 @@ def _operator(ctx) -> bool:
 
 
 def _items(ctx, search=None) -> list:
-    """待处理清单（`companies.pending.pending`，侧栏同一个；最多 200 项，按本对话公司）。"""
+    """待处理清单（`companies.pending.listed`，侧栏同一个，全部；按本对话公司）。"""
     from pearnly_cowork.companies import pending
 
     company = str(ctx.get("company") or "") or None
-    found = pending.pending(company, LIMIT, search or None)
-    items = found.get("items") or []
+    items = pending.listed(company, search or None)
     month = _month(ctx) if _operator(ctx) else None
     if month and items:
         # 按票面发票日期（同代录交单的清单 `operator_source.sources`），不按待处理行上显示的日期（CC 提议的行显示提议日期）

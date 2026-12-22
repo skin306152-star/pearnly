@@ -1587,40 +1587,25 @@ class PendingTests(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             pending.pending()
 
-    def test_pending_search_looks_through_every_pending_document_not_just_the_recent_ones(self):
-        # 2026-10-25 排查：页面原来只在已取回的前 200 张里搜；现在交服务端，库里按名称 / 单号 / 税号 / 文件名找全部命中
+    def test_every_pending_document_is_listed_counted_and_searched(self):
+        """12-22 限制整改 H6：原来只取最新 500 张，旧的不进列表、侧栏计数、代录去重、早报；搜索与翻页都在全部里做。"""
         reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69")])
         make()
-        frappe.db.tables["Cowork OCR History"] = {row.name: row for row in (
-            history("h1", last_push_status="manual", last_push_reason="choice_needed:party", modified="2026-10-15 08:00"),
-            history("h2", last_push_reason="push.failed", seller_name="Siam Paper", modified="2026-10-15 07:00"),
-            history("old", last_push_reason="push.failed", invoice_no="IV-OLD-9", modified="2026-01-01 07:00"))}
-        recent = pending._candidates
-        asked = []
-
-        def candidates(*, permitted=True, limit=pending.PENDING_MAX, search=""):
-            asked.append(search)
-            if search:  # 库里按文字列筛出的命中（不在最近候选里）
-                return [row for row in recent() if row.name == "old"]
-            return [row for row in recent() if row.name != "old"]  # 最近的候选窗口里没有它
-
-        pending._candidates = candidates
-        try:
+        frappe.db.tables["Cowork OCR History"] = {f"h{n:03d}": history(
+            f"h{n:03d}", last_push_reason="push.failed", modified=datetime(2026, 10, 14) - timedelta(minutes=n),
+            **({"seller_name": "Siam Paper"} if n == 599 else {})) for n in range(600)}
+        asked, plain = [], frappe.get_list
+        with mock.patch.object(frappe, "get_list", side_effect=lambda doctype, **kw: asked.append(kw) or plain(doctype, **kw)):
             fresh_request()
-            found = pending.pending(search="IV-OLD")
-            self.assertEqual(([item["document"] for item in found["items"]], found["count"]), (["old"], 1))
-            fresh_request()
-            self.assertEqual([item["document"] for item in pending.pending(search="siam")["items"]], ["h2"])
-            fresh_request()
-            self.assertEqual([item["document"] for item in pending.pending()["items"]], ["h1", "h2"])
-        finally:
-            pending._candidates = recent
-        self.assertEqual(asked, ["", "IV-OLD", "", "siam", ""])
-        # 真的 _candidates：先按搜索列取命中的单号，再与原条件一起取（不用框架不认的嵌套 OR 组，验收 10-25 实测 500）
-        fresh_request()
-        self.assertEqual([row.name for row in pending._candidates(search="Siam")], ["h2"])
-        self.assertEqual([row.name for row in pending._candidates(search="IV-OLD")], ["old"])
-        self.assertEqual(pending._candidates(search="nothing-zz"), [])
+            self.assertEqual(pending.pending()["count"], 600)
+        self.assertEqual({kw["limit_page_length"] for kw in asked if "or_filters" in kw}, {0})
+        pages = [pending.pending(None, 200, None, start)["items"] for start in (0, 200, 400, 600)]
+        self.assertEqual([len(page) for page in pages], [200, 200, 200, 0])
+        self.assertEqual(len({item["document"] for page in pages for item in page}), 600)
+        self.assertEqual((pending.pending_counts()["total"], len(pending.documents())), (600, 600))
+        self.assertEqual(len(pending._candidates(permitted=False)), 600)  # 早报
+        self.assertEqual([item["document"] for item in pending.pending(search="siam")["items"]], ["h599"])  # 最旧的那张也搜得到
+        self.assertEqual(pending.pending(search="nothing-zz")["items"], [])
         self.assertTrue(pending.matches({"reason_label": "Choose party", "amount": "1070.50"}, "1070"))
         self.assertFalse(pending.matches({"invoice_no": "A"}, "zz"))
 
@@ -1641,16 +1626,12 @@ class PendingTests(unittest.TestCase):
         self.assertEqual(pending.pending_counts()["total"], 2)
         self.assertEqual(pending.documents(), ["mine", "task"])
         self.assertEqual({row.name for row in pending._candidates(permitted=False)}, {"mine", "theirs", "task"})
-        # 任务负责人自己上传得再多也不挤掉本人的：两份分开取、各有上限（12-22 变基复查）
+        # 任务负责人自己上传的不进本人的待处理，也不影响本人的（12-22 变基复查）
         rows = [history(f"boss{index}", last_push_reason="push.failed", owner="boss@example.com", source_file="F-LINE",
                         modified=datetime(2026, 10, 15, index, 0)) for index in range(3)]
-        frappe.db.tables["Cowork OCR History"] = {**{row.name: row for row in rows},   # 替身按放进去的顺序取，新的在前
-                                                  **frappe.db.tables["Cowork OCR History"]}
-        plain = frappe.get_list
-        limited = lambda doctype, limit_page_length=None, **kw: plain(doctype, **kw)[:limit_page_length or None]  # noqa: E731 替身不认条数上限
-        with mock.patch.object(frappe, "get_list", limited):
-            self.assertEqual([row.name for row in pending._candidates(limit=2)], ["mine"])
-            self.assertEqual([row.name for row in pending._candidates(limit=4)], ["mine", "task"])
+        frappe.db.tables["Cowork OCR History"].update({row.name: row for row in rows})
+        fresh_request()
+        self.assertEqual(pending.documents(), ["mine", "task"])
         # 清单在库里按同一判据筛（`ownership.only_mine`）：代录可选单、「单据」卡的处理 / 改票面
         from pearnly_cowork.folder_intake import ownership
 
