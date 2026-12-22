@@ -29,9 +29,9 @@ INTAKE = "I"
 # 票面格 ↔ 收单记录识别结果的键（两个方向各一份；合计、税额是算出来的，不在这里）
 FACE_KEYS = {
     "purchase": {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplier_tax_id",
-                 "party_branch": "supplier_branch_no", "date": "doc_date"},
+                 "party_branch": "supplier_branch_no", "date": "doc_date", "due_date": "printed_due"},
     "sales": {"doc_no": "doc_no", "party_name": "buyer_name", "party_tax": "buyer_tax_id",
-              "party_branch": "buyer_branch_no", "date": "doc_date"},
+              "party_branch": "buyer_branch_no", "date": "doc_date", "due_date": "printed_due"},
 }
 PRINTED = "printed_total"      # 票面合计：只在识别读到的合计与明细对不上时给（`_row`）
 DEPARTMENT = "department"      # 从清单里选的那一格（12-22）：没有部门的公司不出；空 = 不记
@@ -138,10 +138,12 @@ def _document_row(doc_id):
 
 def _document_review(doc_id, kind, doc) -> dict:
     """已经是 ERP 单据的一行复核票面（改要回单据页走网页的修改，这里只看：``editable`` 为空）。"""
+    from pearnly_erp_portal.express import push
+
     party = ("supplier_name", "supplier_tax_id", "supplier_branch_no") if kind.code == "purchase" else \
         ("buyer_name", "buyer_tax_id", "buyer_branch_no")
     fields = {"doc_no": doc.get("doc_no") or doc.get("system_no"), "party_name": doc.get(party[0]), "party_tax": doc.get(party[1]),
-              "party_branch": doc.get(party[2]), "date": doc.get("doc_date"), "subtotal": doc.get("subtotal"),
+              "party_branch": doc.get(party[2]), "date": doc.get("doc_date"), "due_date": push.due_of(kind.doctype, doc), "subtotal": doc.get("subtotal"),
               "vat": doc.get("vat_amount"), "total": doc.get("grand_total"),
               "lines": [{"description": row.get("description"), "qty": row.get("qty"), "unit_price": row.get("unit_price"),
                          "amount": row.get("amount")} for row in doc.get("lines") or ()]}

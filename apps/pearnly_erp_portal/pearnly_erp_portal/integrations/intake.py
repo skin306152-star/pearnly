@@ -565,6 +565,8 @@ def _build_payload(doc, result) -> dict:
                    if result.get(key) not in (None, "")}
         if result.get(recognition.SLIP_VAT) and not result.get(recognition.VAT_CHOICE):
             payload[recognition.SLIP_VAT] = result[recognition.SLIP_VAT]
+        if result.get("printed_due"):
+            payload["due_date"] = result["printed_due"]  # 票面的到期日 / 账期，复核卡改过的以改后的为准
         if payload.get("due_date"):
             # 修正前识别的卡片，到期日可能还是票面原样（「19/05/69」），网页日期框会报格式错误。
             from pearnly_erp_portal.recognition import dates
@@ -601,6 +603,7 @@ def _build_payload(doc, result) -> dict:
     payload = {key: result.get(key) for key in ("doc_kind", "doc_date", "buyer_name", "party_type",
                                                   "address", "has_vat", "vat_rate", "price_includes_vat",
                                                   "header_discount")}
+    payload["due_date"] = result.get("printed_due")  # 票面的到期日 / 账期（复核卡可改）
     payload = {key: value for key, value in payload.items() if value not in (None, "")}
     lines = []
     for row in result.get("lines") or []:

@@ -806,7 +806,7 @@ const COMPANY = {
       auto: (n: number) => ` (${n} auto)`,
     },
     // 提议点开后的只读内容（数字会计员第 3 期，用户 10-19）：账套、日期、单号、对方、三项金额；做法的类别名用下面的 kind
-    proposal: { accountSet: "Account set", date: "Date", docNo: "Document no.", party: "Counterparty", beforeVat: "Before VAT", vat: "VAT", total: "Total" },
+    proposal: { accountSet: "Account set", date: "Date", dueDate: "Due Date", docNo: "Document no.", party: "Counterparty", beforeVat: "Before VAT", vat: "VAT", total: "Total" },
     kind: {
       group: "Document groups", party: "Party", party_sales: "Customer Code", party_purchase: "Supplier Code", item: "Item", account: "Expense account", payment: "Payment", vat: "Tax on receipts",
       department: "Department", location: "Warehouse", unit: "Unit", receipt: "Receiving account", pos: "POS layout", income: "Income reconciliation",
@@ -891,7 +891,7 @@ const COMPANY = {
       dropped: { written_mismatch: "核不上", changed: "被改" } as Record<string, string>,
       auto: (n: number) => `（自动 ${n}）`,
     },
-    proposal: { accountSet: "账套", date: "日期", docNo: "单号", party: "对方", beforeVat: "税前", vat: "税额", total: "合计" },
+    proposal: { accountSet: "账套", date: "日期", dueDate: "到期日", docNo: "单号", party: "对方", beforeVat: "税前", vat: "税额", total: "合计" },
     kind: {
       group: "资料分组", party: "对方档", party_sales: "客户编号", party_purchase: "供应商编号", item: "物料", account: "费用科目", payment: "付款方式", vat: "票面税额",
       department: "部门", location: "仓库", unit: "单位", receipt: "收款科目", pos: "POS 版式", income: "收入对账",
@@ -976,7 +976,7 @@ const COMPANY = {
       dropped: { written_mismatch: "บันทึกไม่ตรง", changed: "ถูกแก้ไขหลังส่ง" } as Record<string, string>,
       auto: (n: number) => ` (อัตโนมัติ ${n})`,
     },
-    proposal: { accountSet: "ชุดบัญชี", date: "วันที่", docNo: "เลขที่เอกสาร", party: "คู่ค้า", beforeVat: "ยอดก่อนภาษี", vat: "ภาษีมูลค่าเพิ่ม", total: "ยอดรวม" },
+    proposal: { accountSet: "ชุดบัญชี", date: "วันที่", dueDate: "วันครบกำหนด", docNo: "เลขที่เอกสาร", party: "คู่ค้า", beforeVat: "ยอดก่อนภาษี", vat: "ภาษีมูลค่าเพิ่ม", total: "ยอดรวม" },
     kind: {
       group: "กลุ่มเอกสาร", party: "คู่ค้า", party_sales: "รหัสลูกค้า", party_purchase: "รหัสผู้จำหน่าย", item: "สินค้าคงเหลือ", account: "บัญชีค่าใช้จ่าย", payment: "วิธีชำระเงิน", vat: "จำนวนภาษีตามเอกสาร",
       department: "แผนก", location: "คลังสินค้า", unit: "หน่วยนับ", receipt: "บัญชีรับเงิน", pos: "รูปแบบ POS", income: "กระทบยอดรายได้",
@@ -1056,7 +1056,7 @@ const COMPANY = {
       dropped: { written_mismatch: "照合不一致", changed: "変更あり" } as Record<string, string>,
       auto: (n: number) => `（自動 ${n}）`,
     },
-    proposal: { accountSet: "会計データ", date: "日付", docNo: "伝票番号", party: "取引先", beforeVat: "税抜", vat: "税額", total: "合計" },
+    proposal: { accountSet: "会計データ", date: "日付", dueDate: "支払期日", docNo: "伝票番号", party: "取引先", beforeVat: "税抜", vat: "税額", total: "合計" },
     kind: {
       group: "資料のグループ", party: "取引先", party_sales: "顧客コード", party_purchase: "仕入先コード", item: "品目", account: "費用勘定", payment: "支払方法", vat: "請求書の税額",
       department: "部門", location: "倉庫", unit: "単位", receipt: "入金勘定", pos: "POS 形式", income: "収益照合",

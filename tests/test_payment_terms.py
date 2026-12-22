@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))
-from pearnly_core.tax_documents.payment_terms import is_cash, method, printed, settled  # noqa: E402
+from pearnly_core.tax_documents.payment_terms import days, due, is_cash, method, printed, settled  # noqa: E402
 
 DAY, LATER = "2026-12-15", "2027-01-14"
 
@@ -61,6 +61,19 @@ class Printed(unittest.TestCase):
     def test_cash_words(self):
         self.assertEqual([is_cash(text) for text in ("สด", "ชำระโดยเงินสด", "Cash", "โอนเงิน", "เช็ค / เงินสด", "")],
                          [True, True, True, False, False, False])
+
+    def test_due_date(self):
+        def at(method=None, notes=None, printed_due=None, day=DAY):
+            return due({"date": day, "due_date": printed_due, "payment_method": method, "notes": notes})
+        self.assertEqual(at("เครดิต 30 วัน"), LATER)
+        self.assertEqual(at(None, "Term of Payment 15 วัน; Salesman"), "2026-12-30")
+        self.assertEqual(at(None, "เครดิต 30 วัน", "2027-01-20"), "2027-01-20")  # 印了到期日就是它
+        self.assertEqual(at(None, None, DAY), DAY)
+        for args in ((None, None, None), (None, "เงื่อนไขการคืนสินค้า ภายใน 7 วัน", None), (None, None, "2026-12-01"), (None, None, "2569-12-20"),
+                     ("เครดิต 0 วัน", None, None), ("เครดิต 30 วัน", None, None, None), ("เครดิต 900 วัน", None, None)):
+            self.assertEqual(at(*args), "", args)
+        self.assertEqual(at(None, "เครดิต 30 วัน", "2569-01-14"), LATER)  # 到期日年份读错：按天数算
+        self.assertEqual([days({"notes": n}) for n in ("Net 45", "30 days net", "E030 วัน", "เครดิตเทอม E030 วัน")], [45, 30, 0, 30])
 
     def test_a_receipt_with_terms_stays_with_the_document_kind(self):
         doc = {"date": DAY, "payment_method": "เครดิต 30 วัน"}
