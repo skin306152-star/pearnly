@@ -38,6 +38,15 @@
    （`stock_defaults.py` 与它的测试），回到与线上一致，同一提交里的税码、叠框、无单位预检留着。
    叠到包 6 之后改成两步：先 `git revert 85ea891e6`（同名免税 / 应税各问单位），再 `git apply ~/pearnly-devtools/1222/退回-单位让人选一次.patch`（已试过）。
 
+## 已知的红（逐条写解除条件，别的红都要查）
+
+| 检查 | 原因 | 解除条件 |
+|---|---|---|
+| Development checks「Verify every Anthropic call … with its cost」（`tests/test_ai_usage.py`，`KeyError: 'claude-opus-5-6'`） | cc-desktop-misc 在 `express_operator/ai.py` 加了 5.6 的价，`ai_usage/prices.py` 还没有 | cc-chat-models 进 main 后变基。只是价目比对，不影响桌面测试包 |
+| `check-product-map.py` 两行缺真机记录 | ERP LINE「保存」「取消」的结果文字改了 | LINE 真机各一张通过并补记录 |
+
+GitHub 上的 Development checks 停在第一条，后面的步骤跑不到，所以每次叠完以本机全闸门为准。
+
 ## 发版矩阵（这一版起，主会话 12-22 定）
 
 代录修复还在叠，等 `companion/src` 冻结、最终头推上远端后才跑；冻结后再改 `companion/src` 就要重跑。
