@@ -287,3 +287,33 @@ def test_cloud_seen_tells_new_links_from_links_written_before_it_existed(tmp_pat
     assert "cloud_seen" not in json.loads(path.read_text(encoding="utf-8"))["links"][0]
     legacy.set_cloud_seen("198.51.100.7")
     assert _store(tmp_path).get("198.51.100.7").cloud_seen is True
+
+
+def test_keys_this_version_does_not_know_survive_every_rewrite_and_cleared_known_keys_do_not_come_back(tmp_path):
+    # 12-19：1.12.41 写的 halted 被不认识它的 1.12.43 改写时丢了。以后的版本加的键，这一版改写文件时原样留着
+    store = _store(tmp_path)
+    store.save_link(host="198.51.100.7", port=3389, user="u")
+    store.set_token("198.51.100.7", "testcowork.pearnly.com", "https://testcowork.pearnly.com", TOKEN)
+    store.set_halted("198.51.100.7", "user")
+    path = tmp_path / "cloud_link.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["later_file"], raw["links"][0]["later_link"], raw["links"][0]["members"][0]["later_member"] = 1, {"a": 2}, "x"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    again = _store(tmp_path)
+    again.set_halted("198.51.100.7", "")
+    again.save_link(host="198.51.100.7", port=3390, user="u")
+    again.set_token("198.51.100.7", "testcowork.pearnly.com", "https://testcowork.pearnly.com", TOKEN)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    link = kept["links"][0]
+    assert kept["later_file"] == 1 and link["later_link"] == {"a": 2} and link["members"][0]["later_member"] == "x"
+    assert link["port"] == 3390 and "halted" not in link
+
+
+def test_every_key_we_write_is_listed_as_known():
+    # 新加的键忘了登记，清掉的值会被当成不认识的键写回去
+    from companion.cloud_link import link_store
+
+    link = link_store.CloudLink(host="h", port=1, user="u", domain="d", device_cipher="c", tunnel_drive="Z", halted="user",
+                                cloud_seen=True, program="a.exe", members=(link_store.Member("s", "https://s", "t"),))
+    raw = link.to_dict()
+    assert set(raw) == link_store._LINK_KEYS and set(raw["members"][0]) == link_store._MEMBER_KEYS

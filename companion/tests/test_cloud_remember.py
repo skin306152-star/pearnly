@@ -163,6 +163,24 @@ def test_autoconnect_skips_without_a_link_or_password_or_after_being_replaced(tm
     assert bridge.cloud_autoconnect() is False and made == []
 
 
+def test_a_link_rewritten_by_an_older_version_waits_for_a_person_and_then_connects_by_itself_again(tmp_path, vault):
+    # 12-19 测试机 2：人断开过（halted=user），不认识这一键的 1.12.43 改写文件时把它丢了；装回新版后开机就把正在用的人挤掉
+    _connect(tmp_path)
+    store = _store(tmp_path)
+    store.set_cloud_seen(HOST)
+    store.set_halted(HOST, "user")
+    path = tmp_path / "cloud_link.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("halted", "cloud_seen", "program"):
+        raw["links"][0].pop(key, None)          # 1.12.49 及以前的 to_dict 只写它认识的键
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    assert bridge.cloud_autoconnect() is False and made == []
+    _store(tmp_path).set_cloud_seen(HOST)       # 人点了连接、云端 CC 报到
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    assert bridge.cloud_autoconnect() is True and len(made) == 1
+
+
 def test_being_replaced_is_remembered_and_cleared_on_connect(tmp_path, vault):
     _connect(tmp_path)
     holder = {"store": _store(tmp_path)}
@@ -479,7 +497,8 @@ def test_a_link_from_an_older_version_that_already_placed_the_package_is_not_tre
         return h
 
     bridge._cloud_host_new = placed
-    assert bridge.cloud_autoconnect() is True
+    assert bridge.cloud_autoconnect() is False and made == []   # 旧版写的文件没有停住记录：启动不替人连（12-22）
+    bridge._after_cloud_connect(settings_link, {"ok": True, "host": HOST}, by_person=True)   # 人点「重新连接」
     host = made[0]
     assert host.started == 1 and host.idle_starts == 0 and host.programs == []   # 平常连接，不是安装连接
     bridge.shutdown()
