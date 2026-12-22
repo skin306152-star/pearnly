@@ -25,7 +25,7 @@ def _worded(row: dict) -> dict:
 
     raw = str(row.get("reason") or "")
     text = products.reason_text(raw) if raw else ""
-    code = feed.model_reason(raw)
+    code = feed.model_reason(raw) if raw.startswith("[OPERATOR_") else raw
     if text and text != raw:
         return {**row, "reason": text, "reason_code": code}
     return {**row, "reason": code} if raw else row
