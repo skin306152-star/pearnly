@@ -399,11 +399,13 @@ class NativeFlow(unittest.TestCase):
         from datetime import date, timedelta
         from pearnly_dms.editor import booking_edit
         self.dms.masters["cars"] = [["car", "CAR", "Car"]]  # this car has no year in DMS: the salesperson types it
+        customer = {**self.dms.read_customer("customer"), "people_id": "1101700203450"}  # the editor checks the check digit
+        self.dms.read_customer = lambda customer_id: dict(customer)
         nonce = self.review()
         payload = store.get_session(self.uid)["payload"]
         payload["qa"]["answers"]["manuyear"] = "2026"
+        payload["qa"]["draft"] = dict(customer)  # only the delivery date changes, so no customer is written
         store.set_session(self.uid, "booking_review", payload)
-        customer = {**self.dms.read_customer("customer")}
         geo = {level: [["1", "", "1"]] for level in ("provinces", "districts", "subdistricts", "zipcodes")}
         masters = {**self.dms.masters, "company_banks": [], "prefixes": [["17", "", "นาย"]], "source_banks": [],
                    "cheque_banks": [], "cashier_banks": [], "card_banks": []}

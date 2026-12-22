@@ -583,6 +583,15 @@ class QueryInteraction(unittest.TestCase):
         self.records.assert_not_called()
         self.request.assert_not_called()
 
+    def test_an_old_card_does_not_page_while_the_same_query_is_read_again(self):
+        self.flow._begin_records(self.identity, "U-lab", reply_token="reply")
+        self.status.return_value = {"state": "running"}
+        before = dict(self.session["payload"])
+        self.flow._paginate(self.identity, "U-lab", "reply", self.session, {"kind": "records", "direction": "next"})
+        self.loading.assert_called_once_with("U-lab", 60)
+        self.records.assert_not_called()
+        self.assertEqual(self.session["payload"], before)
+
     def test_snapshot_cards_show_source_time_not_response_time(self):
         from pearnly_dms.query import query_cards
         from datetime import datetime
