@@ -6,6 +6,8 @@ import re
 from pearnly_core.claude_ocr import client, lines as claude_lines, segments
 from pearnly_core.tax_documents import claude_kinds, payment_terms, printed_parties, rules as tax_rules
 
+from pearnly_erp_portal.recognition import dates
+
 
 # 不是采购 / 销售单据的种类（ERP 提示词口径「is_document：根本不是采购 / 销售单据时为 false」）：报价单、订单、送货单仍算单据。
 NOT_DOCUMENTS = {"statement", "vat_report_or_list", "other_non_invoice", "transfer_slip", "withholding_certificate"}
@@ -54,7 +56,8 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
     paid = payment_terms.settled(doc, raw["document_type"])
     if paid:
         raw["printed_payment"] = paid  # 票面写明的付款方式 / 账期（12-22，与 Cowork 同一份）：在按对方记住的之前
-    due = payment_terms.due(doc)
+    # 账期天数从最后定下的单据日期算起（`_structured` 按票面原文换算日期，模型给的年、日读错会改正）
+    due = payment_terms.due({**doc, "date": dates.printed(doc.get("date_raw")) or doc.get("date")})
     if due:
         raw["printed_due"] = due  # 票面的到期日 / 账期：赊账写账用它，没有就沿用对方档的账期
     marks = {"customer_no": "" if purchase else doc.get("buyer_customer_no"),
@@ -67,7 +70,7 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
     has_vat = bool(vat and vat not in ("0", "0.00")) or doc.get("price_mode") == "inclusive"
     if purchase:
         kind, number = _branch(doc.get("seller_branch"))
-        raw.update(due_date=doc.get("due_date") or payment_terms.due(doc) or None, supplier_name=doc.get("seller_name"), supplier_tax_id=doc.get("seller_tax"),
+        raw.update(due_date=due or doc.get("due_date"), supplier_name=doc.get("seller_name"), supplier_tax_id=doc.get("seller_tax"),
                    supplier_branch_type=kind, supplier_branch_no=number, supplier_address=doc.get("seller_address"),
                    # 票面分店原文里的名称进「分支机构名称」（主会话 12-14 定，不加新格）
                    supplier_branch_name=printed_parties.branch_name(doc.get("seller_branch_text")) or None,

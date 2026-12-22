@@ -26,6 +26,8 @@ HEAD_KEYS = ("amount_override", "auto_create_product", "company", "currency", "d
 # 复核卡的票面格 ↔ 采购单字段（同 `express.guide_documents.FACE_KEYS["purchase"]`）
 FACE = {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplier_tax_id", "party_branch": "supplier_branch_no",
         "date": "doc_date"}
+# 复核卡「到期日」一格在收单记录 ``result`` 里的键（同 `express.guide_documents.FACE_KEYS`）：票面写的 / 人填的到期日，不是表单带出的默认
+DUE = "printed_due"
 PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
 ADDED = "added_here"  # 修改时加的那几行：拼载荷时用完即去（`integrations.intake.build_payload`）
@@ -73,6 +75,7 @@ def face(payload) -> dict:
     """复核卡的起点（收单记录的 ``result``，形状同识别结果）：原单的单头几格与每行说明 / 数量 / 单价，每行带 ``src``。"""
     out = {key: _text(payload.get(key)) for key in FACE.values()}
     out["doc_date"] = out["doc_date"][:10]
+    out[DUE] = due_of(payload)
     out["lines"] = [{**{column: _text(row.get(column)) for column in LINE_COLUMNS}, SRC: index}
                     for index, row in enumerate(payload.get("lines") or ())]
     if payload.get("ocr_review"):
@@ -88,16 +91,28 @@ def face(payload) -> dict:
     return out
 
 
-def _marks(ocr_review, result) -> dict:
-    """新单的票面合计与识别标记：原单的标记照带，票面合计、人确认的合计按复核卡上此刻的。"""
-    from pearnly_erp_portal.recognition import checks
+def due_of(document) -> str:
+    """采购单上票面写的 / 人填的到期日（口径见 `express.push.due_of`）；表单按设置带出的默认不算，回空。"""
+    if document.get("source") != "line":
+        try:
+            found = json.loads(document.get("ocr_review") or "null")
+        except (TypeError, ValueError):
+            found = None
+        if not (isinstance(found, dict) and found.get("due")):
+            return ""
+    return str(document.get("due_date") or "")[:10]
 
-    found = json.loads(ocr_review)
-    found.pop("confirmed", None)
-    if result.get(checks.CONFIRMED_TOTAL):
-        found["confirmed"] = result[checks.CONFIRMED_TOTAL]
-    return {"printed_total": result.get(checks.PRINTED_BY_USER),
-            "ocr_review": json.dumps(found, ensure_ascii=False, separators=(",", ":"))}
+
+def _marked(review, due) -> str:
+    """识别标记里换上人改过的到期日（没有标记的手工单只记这一项，写账核票面合计时不当识别来的单，`express.printed`）。"""
+    try:
+        found = json.loads(review or "null")
+    except (TypeError, ValueError):
+        found = None
+    found = {key: value for key, value in (found if isinstance(found, dict) else {}).items() if key != "due"}
+    if due:
+        found["due"] = due
+    return json.dumps(found, ensure_ascii=False, separators=(",", ":")) if found else ""
 
 
 def payload(name, result, chosen, since="") -> dict:
@@ -109,6 +124,11 @@ def payload(name, result, chosen, since="") -> dict:
     for key in FACE.values():
         if not _same(base.get(key), result.get(key)):
             out[key] = result.get(key)
+    if DUE in result and not _same(due_of(base), result.get(DUE)):
+        from pearnly_erp_portal.recognition import dates
+
+        due = dates.due(result.get(DUE), out.get("doc_date")) or ""
+        out.update(due_date=due or None, ocr_review=_marked(base.get("ocr_review"), due))
     if any(not _same(base.get(key), result.get(key)) for key in PARTY_KEYS):
         for key in ("supplier", "supplier_address", "supplier_branch_name"):
             out.pop(key, None)
