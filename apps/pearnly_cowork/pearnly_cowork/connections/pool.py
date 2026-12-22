@@ -1097,6 +1097,23 @@ def add_new_masters(connection, account_key, new, root=None):
     return {"state": "applied", "added": added}
 
 
+def add_units(connection, account_key, codes) -> bool:
+    """CC 桌面版写单时停在「单位要人选」（``UNIT_CHOICE``，12-22），回执带了这份账套的单位码 ``codes``：这份账套资料还没有单位表
+    （旧版心跳目录不报）就记下，人再点推送时单位题才有选项。读回过单位表的不动（读回为准，还带名称）；没有资料、没有码不记。"""
+    rows = [{"code": code} for code in dict.fromkeys(str(code or "").strip() for code in codes or ()) if code]
+    name = facts_name(connection, identity(account_key))
+    if not rows or not frappe.db.get_value(FACTS, name, "name", for_update=True):
+        return False
+    record = frappe.get_doc(FACTS, name, for_update=True)
+    body = model.parse(record.body, {}) or {}
+    if body.get("reported_units"):
+        return False
+    record.body = model.dumps({**body, "reported_units": rows})
+    record.body_bytes = len(record.body.encode())
+    access.write(record)
+    return True
+
+
 # ── 老客户迁移（补丁 `v0_0_20_express_account_sets`，方案 4.1 第 2–3 步）─────────────────────────
 
 
@@ -1213,7 +1230,7 @@ def seed_legacy(connection, *, device, referenced=None, now, protected=None):
 
 
 __all__ = ["ACCOUNT_SET", "FACTS", "FACTS_BYTES_PER_CONNECTION", "FACTS_IDLE", "FACT_KEYS", "NOTES", "OK", "fact_note", "fact_notes", "set_fact_note", "set_fact_notes", "PENDING_IDENTITY", "REACH", "STALE",
-           "add_new_masters", "add_stock_masters", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
+           "add_new_masters", "add_stock_masters", "add_units", "any_reach", "apply_report", "ensure_registered", "seed_legacy", "canonical", "catalog", "devices", "facts",
            "facts_name", "forget_device", "has_pending", "listing", "local_keys", "local_paths", "mark_stale", "masters",
            "move_device", "note_written", "operating_place", "owned", "pin", "presence", "put_facts", "readable_reach", "writable_reach", "writer_devices",
            "reach_name", "reachers", "reachers_of", "reaches", "reconsider", "registration", "registration_name",

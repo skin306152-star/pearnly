@@ -73,6 +73,7 @@ NEEDS_PERSON_CODES = frozenset({
 })
 # 回执转出题：这些码不是「失败」，是要人在引导卡上答一题（候选在回执 meta.choice），答完带着新键重派
 CHOICE_CODES = frozenset(common.GUIDED_CHOICE_CODES)
+UNIT_CHOICE = "UNIT_CHOICE"   # 随单新建的库存物料定不了单位（12-22）：整张没写，人选一次单位再交
 # 码多为大写；收款单的四个码照契约小写（11-11），一并认
 _ERROR_CODE = re.compile(r"^\[([A-Za-z0-9_]+)\]")
 REASON_MAX = 500

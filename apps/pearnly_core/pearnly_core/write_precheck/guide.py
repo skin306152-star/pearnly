@@ -72,7 +72,7 @@ def _title_key(item: Mapping[str, Any]) -> str:
 
 
 # 有题目上下文时题名用的词条（`choice.ask.<类>`，四语在共用层术语表；ERP 的存货叫物料 ``erp_item``）
-ASK_TITLES = frozenset({"customer", "supplier", "item", "erp_item", "account", "payment", "location", "department", "receipt"})
+ASK_TITLES = frozenset({"customer", "supplier", "item", "erp_item", "account", "payment", "location", "unit", "department", "receipt"})
 
 
 def _question(item: Mapping[str, Any]) -> Dict[str, Any]:

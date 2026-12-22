@@ -23,6 +23,9 @@
   逐行：行上人选的（复核页 ``location``）> 这一行记过的（归类键同存货对照 `item_subject`）> 这份账套旧的默认仓记忆（``subject = "*"``，
   12-05 起不再出这种题）。都没有时按这一行出题（每个入口都问，不预选，用户 12-04 / 12-05；不出题的入口停在「要人选」进待处理，不再悄悄
   写主仓）。单仓直接写主仓。主仓不写仓码（载荷同以前）。
+- `unit`：随单新建的库存物料用哪个单位（12-22 用户「让人选一次」）。票面单位在这份账套的单位表里有就用票面的、不问；没写、或写了但单位表里
+  没有就问，选项是整张单位表，不预选。存货对照还没答的行同时出（``when`` = 存货题答「新建」才成立），一次问完。单位表没报上来不问，
+  交 CC 桌面版写时停下（``UNIT_CHOICE``）。非库存品、已有物料不问。
 - `refund`：收银退货单 SR 的退货科目（借方，税前；ERP B3b）。Express 实录 SR0000001 记在 41-02 一类「รับคืน / ลดหนี้」科目，
   账套里查不到原生的取法（ISRUN / ISINFO 都没有这一栏），所以按公司问一次、记住（整家公司一个，归类键 ``pos_refund``）。
 
@@ -39,7 +42,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import book_questions, reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -56,6 +59,8 @@ KINDS = ("party", "item", "account", "payment", "vat", "department", "receipt", 
 # A7 明细对不上：只管这一张（键带票号）的答案，同样记在记忆里、所有口径照用，但不是给人看的长期选择（不在 KINDS 里）
 DETAIL = "detail"
 LOCATION = "location"
+# 随单新建的库存物料的单位（12-22）：答案按存货题同一个归类键记，不进 KINDS（同 ``detail``：建好就不再问，不是给人看的长期选择）
+UNIT = "unit"
 # 按批选的「不记部门」（Cowork 上传前预选的一项，12-15）：明确不记，不取单据簿默认
 DEPARTMENT_NONE = "__none__"
 # 整份账套的默认仓（同部门）
@@ -700,6 +705,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     if rows_all and catalog:
         names, other_names = _named(products), _named(others)
         codes, other_codes = _codes(products), _codes(others)
+        # 「CC 桌面版照名找得到」按它自己的归一判（只去空白、大小写）：这里归一更宽（去标点、去法人词），宽归一才对上的把那件的码带到行上，
+        # 不带它找不到、会当成新物料再建一件或停在「单位要人选」（12-22）
+        by_name = reuse.derived(products, "book_norms", lambda: {book_questions.norm(row.get("name")) for row in products})
         # 同名几件（库存与非库存一起数）：照名找会取到哪件说不准（12-15 69SINCER「น้ำแข็งยูนิต」按袋、按公斤两件，照名配到按公斤那件），
         # 不照名配、出题让人选（不预选），选了才把码写到行上（评估 docs/work/2026-12-18-gaps-711-评估.md 一）
         name_counts = _counts(catalog)
@@ -739,6 +747,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                         continue  # 调用方没要按行问：照旧交映射器按记账画像定（周期制账套同名存货也不改成库存行）
                     if norm in names:
                         kinds[norm] = "stock"
+                        if book_questions.norm(label) not in by_name:
+                            items[norm] = names[norm]
                     elif norm in other_names:
                         kinds[norm] = "service"
                     else:
@@ -758,6 +768,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                 items[norm] = value
                 used("item", key)
             elif norm in names and value in ("", EXPENSE) and norm not in several:
+                if book_questions.norm(label) not in by_name:
+                    items[norm] = names[norm]
                 continue  # Express 里有同名存货（只此一件）：小助手照名找得到，不用问
             else:
                 # 整批声明的存货行也可以改成记费用（这一行的选择优先于整批）；行上声明的存货行不给「记费用」
@@ -783,6 +795,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                                                          lambda label: item_subject(direction, tax, name, label), chosen, used)
     if negallow:
         applied[new_item_negallow.KIND] = negallow
+    units = _new_item_units(rows_all, posting_kind, kinds, items, config, products, needed,
+                            lambda label: item_subject(direction, tax, name, label), chosen, used)
+    if units:
+        applied["units"] = units
     lines = _stock_lines(fields, posting_kind, kinds)
 
     # ── 仓库：多仓账套的库存行进哪个仓 ──
@@ -935,6 +951,61 @@ def _new_item_negallow(rows_all, posting_kind, kinds, items, catalog, products, 
         value = new_item_negallow.value_for(answer)
         if value:
             out[norm] = value
+    return out
+
+
+def _unit_table(config):
+    """``(单位码, 选项, 判定用的单位表)``；没有单位表时三样都是空的。一批单共用一份，只读不改。"""
+    rows = _rows(config.get("reported_units"))
+
+    def build():
+        table = [{"code": str(row["code"]).strip(), "name": str(row.get("name") or ""), "short": str(row.get("short") or "")}
+                 for row in rows if str(row.get("code") or "").strip()]
+        return ({row["code"] for row in table},
+                [{"code": row["code"], "name": (row["name"] or row["short"]).strip()} for row in table], {"units": table})
+    return reuse.derived(rows, "units", build)
+
+
+def _new_item_units(rows_all, posting_kind, kinds, items, config, products, needed, subject_of, chosen, used) -> Dict[str, str]:
+    """随单新建的库存物料的单位（见文件头 `unit`）：定不了的加进 ``needed``，人选过的回 ``{规范品名: 单位码}``（只放人选的：票面单位认得出的
+    CC 桌面版自己按票面定，不带键、不升载荷版本）。
+
+    新建的判法同 :func:`_new_item_negallow`；存货题这一轮正在问的行还不知道是不是新建，题带 ``when``（存货题答「新建」才成立）。
+    单位表或物料目录没报上来：判不了，不问。"""
+    codes, options, facts = _unit_table(config)
+    if not rows_all or not isinstance(config.get("reported_products"), list) or not codes:  # 读到了、一件物料都没有：都是新的
+        return {}
+    names = _named(products)
+    # 「新建」建的是非库存服务品的那种存货题（``no_negallow``）不需要单位
+    asking = {question["subject"]: question for question in needed if question.get("kind") == "item"}
+    out: Dict[str, str] = {}
+    seen = set()
+    for line, kind in zip(rows_all, line_kinds(rows_all, posting_kind, kinds)):
+        label = str(line.get("name") or "").strip()[:50]
+        norm, key = norm_name(label), subject_of(label)
+        if not norm or norm in seen or str(line.get("code") or "").strip() or _row_kind(line) == "service":
+            continue  # 写明只记账的行建的是服务品，不要单位（与同名的库存行各管各的，12-23）
+        question = asking.get(key)
+        if question is not None:
+            if question.get(new_item_negallow.QUESTION_FLAG):
+                continue
+        else:
+            picked = items.get(norm)
+            if kind != "stock" or (picked and picked != NEW) or (not picked and norm in names):
+                continue
+        seen.add(norm)
+        # 同名几行是同一件新物料：每一行的单位都认得出才不问（CC 桌面版逐行核，有一行认不出就整张停）
+        texts = [str(row.get("unit") or row.get("uom") or "").strip() for row in rows_all
+                 if norm_name(str(row.get("name") or "").strip()[:50]) == norm and _row_kind(row) != "service"]
+        if all(reuse.derived(facts, ("unit", text), lambda text=text: book_questions.resolve_unit(facts, text)) for text in texts):
+            continue
+        value = chosen(UNIT, key)
+        if value in codes and question is None:
+            out[norm] = value
+            used(UNIT, key)
+            continue
+        needed.append({"kind": UNIT, "subject": key, "label": label, "current": "", "options": [dict(row) for row in options],
+                       **({"when": {"kind": "item", "subject": key, "value": NEW}} if question is not None else {})})
     return out
 
 
@@ -1624,6 +1695,13 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
             if value and not str(item.get("code") or "").strip() \
                     and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["negallow"] = value
+    units = applied.get("units") or {}
+    if units:
+        # 随单新建的库存物料人选的单位（12-22）：只给没有存货码的库存行；行键 ``unit_code`` 由 `common.finalize_payload` 盖 21
+        for item in payload.get("items") or []:
+            value = units.get(norm_name(item.get("name")))
+            if value and not str(item.get("code") or "").strip() and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
+                item["unit_code"] = value
     services = applied.get("services") or {}
     for item in payload.get("items") or [] if services else ():
         # 销售服务行人怎么定的物料（载荷 25，`_sales_service_lines`）：只写到不动库存、没有行科目、没有自带码的服务行上
@@ -1685,6 +1763,6 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
 
 
 __all__ = ["conditional", "DEPARTMENT_NONE", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
-           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

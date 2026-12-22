@@ -23,7 +23,7 @@ from frappe.utils import now_datetime
 
 from pearnly_cowork.push.express.automation import OVERRIDE_DAYS, OVERRIDE_KINDS
 from pearnly_core.express_operator.menu_choice import KIND as OPERATOR_FORM
-from pearnly_core.express_rules.push.choices import (DETAIL, KINDS as RULE_KINDS, is_document_subject, several_party_taxes,
+from pearnly_core.express_rules.push.choices import (DETAIL, KINDS as RULE_KINDS, UNIT, is_document_subject, several_party_taxes,
                                                      stale_party_subject)
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
@@ -36,7 +36,7 @@ OPERATOR_DIALOG = "operator_dialog"
 OPERATOR_DIALOGS_MAX = 50
 # 新建存货的「允许负库存」（``negallow``，值 Y / N，12-17）：按存货题同一个归类键记，只有 Y 进载荷（`express_rules.push.new_item_negallow`）
 NEGALLOW = "negallow"
-KINDS = RULE_KINDS + (OPERATOR_FORM, DETAIL, OPERATOR_DIALOG, NEGALLOW)
+KINDS = RULE_KINDS + (OPERATOR_FORM, DETAIL, OPERATOR_DIALOG, NEGALLOW, UNIT)
 MENU_STOP_PREFIX = "[OPERATOR_MENU_CHOICE]"  # CC 回执的原因码写在推送记录原因开头（``worker._ack_operator``）
 MENU_SCAN_MAX = 50
 DOCTYPE = "Cowork Express Choice"

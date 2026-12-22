@@ -548,6 +548,13 @@ class Answers(Base):
                    {"kind": "item", "subject": "purchase|0105555000011|ink", "label": "Ink"},
                    {"kind": "account", "subject": "purchase|0105555000011", "label": "ACME"}]
         self.assertEqual([item["label"] for item in operator.same_line_once(asked, express)], ["Ink", "ACME"])
+        # 新物料的单位跟着那一行的物料题一起先不出（12-22）；按暂答已定成新建的照出
+        paper, ink = express[0]["subject"], express[1]["subject"]
+        units = [{"kind": "unit", "subject": subject, "label": "unit", "when": {"kind": "item", "subject": subject, "value": "__new__"}}
+                 for subject in (paper, ink)]
+        self.assertEqual([item["subject"] for item in operator.same_line_once(asked, [*express, *units]) if item["kind"] == "unit"], [ink])
+        told = operator.same_line_once(asked, [*express, *units], {"item": {paper: "__new__"}})
+        self.assertEqual([item["subject"] for item in told if item["kind"] == "unit"], [paper, ink])
 
     def test_a_remembered_warehouse_of_the_stock_lines_is_used_when_none_was_chosen(self):
         """评估 12-10 第 15 节：入库行都记过同一个仓（同一对方同一品名上次的仓）→ 照用，不再问；有一行没记过 / 各行不同 → 照问。"""

@@ -575,6 +575,24 @@ class HeldMasters(unittest.TestCase):
         self.assertEqual(found["reported_departments"][0]["code"], "BKK")
         self.assertIn("empty=reported_departments,reported_stock_acc_groups,reported_warehouses", fake.LOGS[-1][1])
 
+    def test_an_empty_unit_table_keeps_the_last_one(self):
+        """单位表同仓库、部门：读坏了也给空表。先沿用上次（否则新物料的单位题没有选项、整张停在电脑上），连续读空满一天或人点「重新读取」才照落。"""
+        self.version = "1.12.49"
+        units = [{"code": "01", "name": "ชิ้น", "short": "PC"}]
+        self.read({**FULL, "units": units})
+        self.assertEqual([row["code"] for row in self.facts()["reported_units"]], ["01"])
+        self.read({**FULL, "units": []})
+        self.assertEqual([row["code"] for row in self.facts()["reported_units"]], ["01"])
+        self.assertIn("empty=reported_units", fake.LOGS[-1][1])
+        self.now += timedelta(hours=24)
+        self.read({**FULL, "units": []})
+        self.assertEqual(self.facts()["reported_units"], [])
+        self.read({**FULL, "units": units})
+        self.read(FULL)   # 旧版不带单位表：不动
+        self.assertEqual([row["code"] for row in self.facts()["reported_units"]], ["01"])
+        self.read({**FULL, "units": []}, force=True)
+        self.assertEqual(self.facts()["reported_units"], [])
+
     def test_a_table_that_stays_empty_for_a_day_is_believed(self):
         self.version = "1.12.49"
         self.read(FULL)

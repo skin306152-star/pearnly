@@ -2451,6 +2451,7 @@ cowork.choice.service_vat,ภาษีซื้อของสินค้าบ
 cowork.choice.subject_missing,ไม่ได้ระบุรายการที่ต้องจดจำ
 cowork.choice.supplier,รหัสผู้จำหน่าย
 cowork.choice.task_default,รายการนี้กำหนดโดยการจัดการเริ่มต้นของงานตามกำหนดเวลา กรุณาแก้ไขในงานตามกำหนดเวลา
+cowork.choice.unit,หน่วยนับ
 cowork.choice.vat,จำนวนภาษีตามเอกสาร
 cowork.company.branch_n,สาขา {0}
 cowork.company.choice.fiscal_year,ปีบัญชี {0}

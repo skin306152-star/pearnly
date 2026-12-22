@@ -125,6 +125,25 @@ class Prepare(Base):
         self.assertNotIn("hold", sales, sales)
         self.assertEqual((sales["payload"]["doctype"], sales["payload"]["customer"]["code"]), ("HS", "C01"))
 
+    def test_a_new_stock_item_without_a_unit_is_asked_with_the_item_and_written_with_the_chosen_code(self):
+        """12-22 用户「让人选一次」：票面没写单位的新物料，物料题与单位题一次问完；选了带 ``unit_code``，电脑以单位拦下的也能当场选。"""
+        key, = self.computer([book()])
+        self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}], facts={
+            "accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}})
+        body = doc()
+        body["items"][0].update(name="กระสอบ", code="", unit="")
+        asked = self.prepare(body)
+        self.assertEqual([q["kind"] for q in asked["needed"]], ["item", "unit"])
+        subject = asked["needed"][0]["subject"]
+        self.assertEqual(asked["needed"][1]["when"], {"kind": "item", "subject": subject, "value": C.NEW})
+        choices.remember(COMPANY["name"], "item", subject, C.NEW)
+        self.assertEqual([q["kind"] for q in prepare.units_asked(self.prepare(body))], ["unit"])
+        choices.remember(COMPANY["name"], "unit", subject, "กล")
+        result = self.prepare(body)
+        self.assertNotIn("hold", result, result)
+        self.assertEqual([item.get("unit_code") for item in result["payload"]["items"]], ["กล", None])
+        self.assertEqual(prepare.units_asked(self.prepare(body)), [])
+
     def test_default_accounts_follow_whichever_was_read_later(self):
         """12-18：ISINFO 的 6 个默认科目，读回资料（盯守见 ISINFO 变就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的；
         旧资料没有读回时刻、或扫描名单后来又变过，以账套行为准；缺的键互相补。"""
@@ -4724,6 +4743,27 @@ class StockEntries(Base):
         self.assertNotIn("negallow", payload["items"][0])
         self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
 
+    def test_a_new_item_whose_unit_is_not_in_the_unit_table_is_asked_for_one(self):
+        """12-22 用户「让人选一次」：出入库单随单新建的物料同采购 / 销售；选的单位码放在行上 ``unit``（电脑按码认）。"""
+        key = self.computer([book()])[0]
+        self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}])
+        asked = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))
+        self.assertEqual([(q["kind"], q.get("when", {}).get("value")) for q in asked["needed"]], [("item", None), ("unit", C.NEW)])
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        for doctype, extra in (("OU", {}), ("PI", {}), ("RL", {"to_loccod": "03"})):   # 出库、入库 / 调整、仓间调拨同一处
+            asked = self.prepared(self.body(doctype=doctype, lines=[self.new_item()], **extra))
+            self.assertEqual([q["subject"] for q in prepare.units_asked(asked)], ["stock|PRD-9"], doctype)
+        self.assertEqual((asked["hold"], [row["code"] for row in asked["needed"][0]["options"]]), (E.CHOICE + ":unit", ["ชน", "กล"]))
+        choices.remember(COMPANY["name"], "unit", "stock|PRD-9", "กล")
+        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]["items"][0]["unit"], "กล")
+        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="ชิ้น")]))["payload"]["items"][0]["unit"], "ชิ้น")
+
+    def test_a_name_that_only_matches_without_punctuation_carries_the_item_code(self):
+        key = self.computer([book()])[0]
+        self.masters(key, products=[{"code": "ICE-09", "name": "น้ำแข็ง (หลอด)", "kind": "stock"}], units=[{"code": "ชน"}])
+        payload = self.prepared(self.body(doctype="OU", lines=[self.new_item(name="น้ำแข็ง หลอด")]))["payload"]
+        self.assertEqual(payload["items"][0]["code"], "ICE-09")
+
     def test_a_same_name_item_or_a_code_on_the_line_is_not_asked(self):
         key = self.computer([book()])[0]
         self.masters(key)
@@ -4905,6 +4945,21 @@ class PosDaySummaries(Base):
         self.assertGreaterEqual(payload["payload_version"], 3)  # 带仓库码的明细是 4，CC 认 4 就认 3
         self.assertEqual(payload["pos"]["transfers"], [{"acc": "11-02-01-00", "amount": "100.00", "label": "พร้อมเพย์"}])
         self.assertEqual((payload["pos"]["first"], payload["pos"]["last"], payload["pos"]["count"]), ("R0001", "R0003", 3))
+
+    def test_a_new_item_sold_at_the_till_without_a_usable_unit_is_asked_for_one(self):
+        """12-22：收银日汇总走销售这条规则，新商品定不了单位同样先选一次，选了载荷带 ``unit_code``。"""
+        key = self.computer([book()])[0]
+        self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}], facts={
+            "accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}})
+        body = self.day_doc([["เงินสด", "321.00"]])
+        body["items"][0].update(name="กระสอบ", code="", unit="แพ็คพิเศษ")
+        asked = self.prepare(body)
+        self.assertEqual([q["kind"] for q in asked["needed"]], ["item", "unit"])
+        subject = asked["needed"][0]["subject"]
+        choices.remember(COMPANY["name"], "item", subject, C.NEW)
+        self.assertEqual([q["subject"] for q in prepare.units_asked(self.prepare(body))], [subject])
+        choices.remember(COMPANY["name"], "unit", subject, "ชน")
+        self.assertEqual([item.get("unit_code") for item in self.prepare(body)["payload"]["items"]], ["ชน", None])
 
     def test_a_refund_summary_asks_for_the_returns_account_once_and_becomes_an_sr(self):
         """B3b：退货日汇总交给共用写账规则：主页面带 refund 块（`pos_contract.refund_audit`），先问一次退货科目（按公司记住），
