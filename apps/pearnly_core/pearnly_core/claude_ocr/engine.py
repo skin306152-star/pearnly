@@ -6,7 +6,7 @@ import time
 
 from pearnly_core.claude_ocr import consistency, lines, rules, spec
 
-HAIKU, OPUS = "claude-haiku-5-5", "claude-opus-5-5"
+HAIKU, OPUS = "claude-haiku-5-5", "claude-opus-5-6"
 # 美元 / 百万 token：输入、输出、写缓存、读缓存（只用于估算我们自己的成本，不参与扣费）。
 PRICE = {HAIKU: (0.10, 0.50, 0.125, 0.01), OPUS: (4.0, 20.0, 5.0, 0.20)}
 # 一次调用最多交几页（10-17 评测口径）：更长的文件由 ``segments`` 按段读完再合并，不截掉后面的页。
@@ -14,6 +14,10 @@ PAGES_PER_CALL = 8
 # 一次调用最多输出多少 token（2026-12-14 由 16000 调高）：每页几张小票 × 8 页约 22 张票就超过 16000，被截断后整段当成读不出。
 # 两个模型都能输出 128K；只是上限，按实际输出计费。超过 SDK 非流式的上限（约 21K），所以按流式发请求。
 MAX_OUTPUT = 64000
+# Opus 5.6 起，结构化输出可能以这个停止原因结束（HTTP 200、内容不合 schema，要丢弃，照样计费）。
+# 同一请求只再试 1 次：官方说明是偶发才值得重试，票面缺值造成的重试也没用；一次读法最长约 3 分钟，站点等甲骨文的上限是 240 秒
+# （``client.SEND_TIMEOUT``），再多试就会等到超时、整段重来重复付费。仍不行按读不出处理（发票类保留 Haiku 的读法交复核）。
+SCHEMA_FAILED, SCHEMA_RETRIES = "schema_enforcement_failed", 1
 
 
 def cost(model, usage):
@@ -39,18 +43,25 @@ def _call(client, model, kind, images, hint, text=None, parts=None):
         content.append({"type": "image", "source": {"type": "base64", "media_type": media_type,
                                                     "data": base64.standard_b64encode(data).decode()}})
     content.append({"type": "text", "text": ask + (("\n\n" + hint) if hint else "")})
-    started = time.monotonic()
-    with client.messages.stream(
-            model=model, max_tokens=MAX_OUTPUT, messages=[{"role": "user", "content": content}],
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}}) as stream:
-        response = stream.get_final_message()
-    stage = {"model": model, "seconds": round(time.monotonic() - started, 2), "usd": round(cost(model, response.usage), 6),
+    started, spent, responses = time.monotonic(), 0, []
+    while True:
+        with client.messages.stream(
+                model=model, max_tokens=MAX_OUTPUT, messages=[{"role": "user", "content": content}],
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}}) as stream:
+            response = stream.get_final_message()
+        responses.append(response)
+        spent += cost(model, response.usage)
+        if response.stop_reason != SCHEMA_FAILED or len(responses) > SCHEMA_RETRIES:
+            break
+    stage = {"model": model, "seconds": round(time.monotonic() - started, 2), "usd": round(spent, 6),
              "stop_reason": response.stop_reason,
-             "usage": {k: getattr(response.usage, k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens",
-                                                                    "cache_read_input_tokens")}}
+             "usage": {k: sum(getattr(r.usage, k) or 0 for r in responses)
+                       for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}}
+    if len(responses) > 1:
+        stage["schema_retries"] = len(responses) - 1
     read = None
-    text = next((b.text for b in response.content if b.type == "text"), "")
+    text = next((b.text for b in reversed(response.content) if b.type == "text"), "")  # 前面的文字块可能是没写完的 JSON（5.6 迁移指南）
     if response.stop_reason == "end_turn":
         try:
             read = _blank_to_none(json.loads(text))
