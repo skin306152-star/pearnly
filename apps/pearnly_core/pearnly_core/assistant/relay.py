@@ -3,7 +3,7 @@
 为什么：引擎的「列出事件」接口偶尔单次要 30 多秒（2026-10-10 测试机与本机同样实测），靠轮询取新回复就会整段卡住；
 事件流的连接稳定在 0.4 秒左右。所以用户一侧每次发出（消息 / 批准 / 工具结果）前，先确保本会话有一路转发：
 在本进程起一个后台线程接引擎的事件流，每收到一条就经站点实时通道（Frappe socket.io，用户自己的房间）推给会话主人；
-回合结束（空闲且不是在等工具或批准）、会话终止或到时限就收线。
+回合结束（空闲且不是在等工具或批准）、会话终止，或 `QUIET_SECONDS` 没有任何事件就收线。
 
 - 不占网页请求线程，也不占后台队列进程：线程只在一轮对话期间存在，以等网络为主。
 - 同一会话同一时刻只有一路（Redis 锁，带过期，收到事件时续期）。进程重启丢了这一路也不丢数据：
@@ -34,8 +34,10 @@ from pearnly_core.assistant import context, contracts, engine, stopped, titles, 
 EVENT = contracts.REALTIME_EVENT
 LOCK_TTL = 120
 READY_WAIT = 3
-MAX_SECONDS = 15 * 60
-RECONNECTS = 3
+# 这么久没有任何事件才收线。不按整轮计时：一轮识别、写账上百张能走半小时以上，原来满 15 分钟就收线，之后模型调的工具没人执行，
+# 要用户重新打开页面才接上。还要有这个数：引擎一直回「在跑」却不出事件的会话，线程不能永远占着。
+QUIET_SECONDS = 15 * 60
+RECONNECTS = 3  # 连着这么多次接上了又没有事件就断，不再重接；收到过事件就重新数（长的一轮断几次很平常）
 
 
 def _lock(site: str, remote: str) -> str:
@@ -178,11 +180,13 @@ def _run(site, sites_path, conversation, remote, user, key, token, ready):
         frappe.set_user(user)  # 工具以会话主人的身份执行
         api = engine.adapter()
         name = frappe.db.get_value(context.SESSION, {"session_id": conversation}, "name")  # 记最后活动时间用
-        deadline = time.monotonic() + MAX_SECONDS
+        deadline = time.monotonic() + QUIET_SECONDS
         calls = {}
         previews = stopped.Previews()  # 这一轮的逐字（只在内存），停了又没有正式回复的那段在结束时记一次（批 A ④）
         said = ""  # 这一轮最后一段回复的开头（回复完成弹窗的正文）
-        for _attempt in range(RECONNECTS + 1):
+        misses = 0
+        while misses <= RECONNECTS:
+            misses += 1
             try:
                 for event in api.stream(remote, ready.set):
                     if not _hold(key, token):
@@ -206,8 +210,7 @@ def _run(site, sites_path, conversation, remote, user, key, token, ready):
                         if event.get("type") == "session.status_idle":
                             _reply_done(conversation, user, name, said)  # loop-query: 一轮结束只走一次（随后收线）
                         return
-                    if time.monotonic() > deadline:
-                        return
+                    misses, deadline = 0, time.monotonic() + QUIET_SECONDS  # 工具在上面同步执行，执行完才重新起算
             except Exception as err:
                 # 只记类型：事件内容与密钥都不进日志。断了就按下面的状态决定是否重接；重接前丢掉这次的事务与快照。
                 print(f"assistant relay {remote}: {type(err).__name__}", flush=True)

@@ -38,7 +38,7 @@ def active(name: str, at=None, wait: bool = True) -> bool:
 
 def caught_up(row, events) -> bool:
     """读事件时顺带补记：这几条里最新的用户消息 / CC 回复比记下的最后活动时间晚，就记成那一刻（不多读引擎）。
-    补的是转发线程不在时的 CC 回复：过了时限（`relay.MAX_SECONDS`）、进程重启、页面关着由引擎回调执行工具
+    补的是转发线程不在时的 CC 回复：久没有事件收了线（`relay.QUIET_SECONDS`）、进程重启、页面关着由引擎回调执行工具
     （`webhook.run_pending`）后智能体接着回的话。旧对话在打开时也就此记成真实的最后一条消息时间（不另外回填）。"""
     latest = None
     for event in events or []:
