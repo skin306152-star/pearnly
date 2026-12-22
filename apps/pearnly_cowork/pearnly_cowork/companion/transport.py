@@ -205,8 +205,6 @@ def _deliver(credential, claim, spelling, uid, job, peer, *, connection=None):
         record = {**claim['record'], 'frozen_payload': wire_location.localize(
             claim['record']['frozen_payload'], path=spelling.path, root=spelling.root, row=spelling.registry_row,
             uid=uid)}
-    # 代录的到期日按这台电脑报的版本带（旧版不带、照旧领到）
-    record['frozen_payload'] = operator_target.for_device(record.get('frozen_payload'), (peer or route_contracts.Peer()).payload_version)
     delivery = delivery_store.create(credential=credential, claim=claim, **({'connection': connection} if connection else {}))
     # 自动推不弹「账套被占用」（第 3 期第 5 条）
     automated = isinstance((claim.get('target') or {}).get('automation'), dict)

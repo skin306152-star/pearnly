@@ -908,7 +908,7 @@ def _send(doctype, name, operator, poll=False):
             from pearnly_core.express_operator import contracts as operator_contracts
 
             # 定制菜单的子菜单多个候选（评估 2026-11-05 修法 D）：这家这份账套这种单记住的菜单文字，与按单据付款方式认的现金 / 转账
-            payload = operator_contracts.queued(
+            payload = operator_contracts.for_operator(
                 payload, operator, form_choice=choices.operator_form(company, book["key"], payload.get("doctype")),
                 pay_route=operator_pay_route(doctype, name),
                 # 中途配方外的业务选择框这家公司答过的（CC 桌面版 1.12.23 照点，旧版忽略）

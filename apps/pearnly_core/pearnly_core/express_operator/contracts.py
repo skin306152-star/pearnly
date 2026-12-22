@@ -211,29 +211,6 @@ def for_operator(payload: dict, batch: dict, *, vat_included: bool = False, targ
             "payload_version": max(int(payload.get("payload_version") or 1), floor)}
 
 
-def queued(payload: dict, batch: dict, *, target: str = TARGET_EXPRESS, **options) -> dict:
-    """排队用的代录载荷：同 :func:`for_operator`，但到期日先放在 ``operator`` 里、不算进版本——哪台电脑来领这时还不知道，按 27 排的话
-    还没更新的桌面版领不到这张单。交给电脑那一刻 :func:`for_device` 按它报的版本决定带不带。MR.ERP 没有这一栏，不放。"""
-    due = payload.get("due_date_be") if target == TARGET_EXPRESS else None
-    made = for_operator({key: value for key, value in payload.items() if key != "due_date_be"}, batch, target=target, **options)
-    if due:
-        made["operator"]["due_date_be"] = due
-    return made
-
-
-def for_device(payload: dict, reported) -> dict:
-    """领单交付时：执行电脑报的载荷版本够 27 的，到期日放回表头、版本盖 27；不够或没报过的去掉，照旧用对方档的账期。
-    ``payload`` 不是带着到期日排队的代录单时原样返回。"""
-    operator = payload.get("operator") if isinstance(payload, dict) else None
-    if not isinstance(operator, dict) or "due_date_be" not in operator:
-        return payload
-    made = {**payload, "operator": {key: value for key, value in operator.items() if key != "due_date_be"}}
-    if type(reported) is int and reported >= OPERATOR_DUE_DATE_PAYLOAD_VERSION:
-        made.update(due_date_be=operator["due_date_be"],
-                    payload_version=max(int(payload.get("payload_version") or 1), OPERATOR_DUE_DATE_PAYLOAD_VERSION))
-    return made
-
-
 def is_operator(payload) -> bool:
     """这份写账载荷是不是交给代录的（``entry_mode=operator``）。产品据此判一张单归代录：归代录、还没录成的单直写一律不接
     （主会话 10-27）。``payload`` 可以是 dict 或存库的 JSON 文本，认不出按不是。"""
