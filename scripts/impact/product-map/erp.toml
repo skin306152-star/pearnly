@@ -956,8 +956,8 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-transfer"
-where = "侧栏「pearnly-stock-transfer」（查看窗的调出 / 调入仓显示仓库名，12-12）"
-tests = ["flow:erp.stock-transfer", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
+where = "侧栏「pearnly-stock-transfer」（查看窗的调出 / 调入仓显示仓库名，12-12；已提交 / 已作废的单能打印，12-22）"
+tests = ["flow:erp.stock-transfer", "flow:erp.print.all", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -967,8 +967,8 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-adjust"
-where = "侧栏「pearnly-stock-adjust」"
-tests = ["flow:erp.stock-adjust", "impact:erp.page.stock-adjust"]
+where = "侧栏「pearnly-stock-adjust」（已提交 / 已作废的单能打印，12-22）"
+tests = ["flow:erp.stock-adjust", "flow:erp.print.all", "impact:erp.page.stock-adjust"]
 cc = ["erp_stock_guide"]
 
 [[row]]

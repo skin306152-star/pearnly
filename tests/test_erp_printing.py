@@ -126,6 +126,62 @@ class Layout(unittest.TestCase):
 
 
 
+class StockMoves(unittest.TestCase):
+    """调拨单、物料调整单（12-22）：四种语言、每页 10 行、作废水印；没有样板，同第一批风格。"""
+
+    def test_the_print_language_falls_back_to_thai(self):
+        self.assertEqual([C.print_language(lang) for lang in ("zh", "zh-CN", "en-US", "ja", "th", "fr", "", None)],
+                         ["zh", "zh", "en", "ja", "th", "th", "th", "th"])
+
+    def slip(self, kind, lang="th", count=2, **over):
+        info = [[("from_warehouse", "01 · A"), ("express_no", "RL0001")], [("to_warehouse", "02 · B")]] if kind == "transfer" else [
+            [("warehouse", "01 · A")], [("count", "นับสิ้นปี")]]
+        ctx = {"kind": kind, "lang": lang, "company": COMPANY, "number": "TF-1", "date": "22/12/2026", "remarks": "R-NOTE", "void": False,
+               "currency": "THB", "info": info, "pages": C.pages([{**row, "warehouse": "01 · A"} for row in rows(count)]), "page_count": 1,
+               "signs": ["issued", "approved", "received"] if kind == "transfer" else ["prepared", "checked", "approved"]}
+        ctx.update(over)
+        return render("stock_move", **ctx)
+
+    @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+    def test_every_word_has_the_four_languages(self):
+        words = ENV.get_template("pearnly_erp_portal/printing/templates/_stock_labels.html").module.WORDS
+        for key, word in words.items():
+            self.assertEqual(set(word), set(C.PRINT_LANGUAGES), key)
+            self.assertTrue(all(word.values()), key)
+
+    @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+    def test_both_slips_in_each_language(self):
+        expected = {"transfer": {"th": ("ใบโอนย้ายสินค้า", "คลังต้นทาง", "ผู้จ่ายสินค้า"), "zh": ("调拨单", "调出仓库", "发货人"),
+                                 "ja": ("移動伝票", "移動元倉庫", "出庫者"), "en": ("STOCK TRANSFER", "From Warehouse", "Issued by")},
+                    "adjust": {"th": ("ใบปรับปรุงสินค้า", "ตรวจนับสต็อก", "ผู้จัดทำ"), "zh": ("物料调整单", "单位成本", "制单人"),
+                               "ja": ("商品調整伝票", "単位原価", "作成者"), "en": ("PRODUCT ADJUSTMENT", "Unit Cost (THB)", "Prepared by")}}
+        for kind, languages in expected.items():
+            for lang, texts in languages.items():
+                html = self.slip(kind, lang)
+                for text in (*texts, "TF-1", "22/12/2026", "01 · A", "P2", "R-NOTE"):
+                    self.assertIn(text, html, (kind, lang))
+                self.assertNotIn("VOIDED", html)
+                self.assertIn("VOIDED", self.slip(kind, lang, void=True))
+                if lang != "th":  # 别的语言不混进泰文栏名
+                    self.assertNotIn("วันที่", html, (kind, lang))
+                    self.assertNotIn("เลขที่", html, (kind, lang))
+        self.assertNotIn("ต้นทุน", self.slip("transfer"))  # 调拨不印成本
+
+    @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+    def test_more_than_ten_lines_continue_and_the_note_prints_once(self):
+        html = self.slip("transfer", count=23, page_count=3)
+        self.assertEqual(html.count('class="pp-page'), 3)
+        self.assertIn(">23<", html)
+        self.assertEqual(html.count("R-NOTE"), 1)
+
+    @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
+    def test_unit_numbers_print_under_the_line_and_data_is_escaped(self):
+        lines = [{**rows(1)[0], "name": "<b>x</b>", "sub": C.vehicle_lines([{"serial_no": "VIN1", "secondary_no": "ENG1", "color": "แดง"}])}]
+        html = self.slip("transfer", "zh", pages=C.pages(lines))
+        for text in ("车架号 VIN1", "发动机号 ENG1", "颜色 แดง", "&lt;b&gt;x"):
+            self.assertIn(text, html)
+
+
 class SecondBatchRules(unittest.TestCase):
     """第二批（主会话 10-26 §12 定）：税票口径写死、分店写法、车号行、盲盘、热敏纸长。取数层只给键，泰英文字在 `_labels.html`。"""
 

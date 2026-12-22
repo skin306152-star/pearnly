@@ -319,12 +319,10 @@
 			if ((doc.status === "submitted" || doc.ledger_void_state) && doc.ledger_state) fields.push({
 				fieldtype: "Button", fieldname: "express", label: __("Express"),
 				click: () => p.express("ERP Stock Entry", name, () => list?.reload()) });
-			// 已提交 / 已作废的单能打印：出库 → 领料单、入库 → 收货单（作废单带「已作废」水印）
-			// 调拨还没有打印格式（没有样板，多仓闭环 P2），不出「打印」
-			// 物料调整单本批不出打印（没有样板，主会话 11-06 审定 #6）；历史盘点 AD 单照旧印收货单 / 领料单
-			if (name && doc.status !== "draft" && ["in", "out"].includes(doc.direction)) fields.push({ fieldtype: "Button", fieldname: "print", label: __("Print"),
-				click: () => p.trade.print("ERP Stock Entry", name,
-					doc.direction === "out" ? "Pearnly Goods Issue Slip" : "Pearnly Goods Receipt Note") });
+			// 已提交 / 已作废的单能打印（作废单带「已作废」水印），格式按单上的方向：历史盘点 AD 单方向是 in / out，照旧印收货单 / 领料单
+			if (name && doc.status !== "draft") fields.push({ fieldtype: "Button", fieldname: "print", label: __("Print"),
+				click: () => p.trade.print("ERP Stock Entry", name, { in: "Pearnly Goods Receipt Note", out: "Pearnly Goods Issue Slip",
+					transfer: "Pearnly Stock Transfer", adjust: "Pearnly Stock Adjustment" }[doc.direction]) });
 			// 草稿可以删（真删；盘点生成的调整单删了，盘点可以再生成）
 			if (name && doc.status === "draft" && can_write) fields.push({ fieldtype: "Button", fieldname: "delete_draft",
 				label: __("Delete"), click: () => frappe.confirm(__("Permanently delete {0}?", [doc.doc_no || name]),

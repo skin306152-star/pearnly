@@ -658,8 +658,8 @@ def _stored_files(ctx, file_ids) -> list:
 # 作废（已提交的，网页同一个 `api_void_stock_entry`：追加反向流水、已写进 Express 的照
 # Express 原生作废原单——网页本来就能作废已写账的库存单，CC 同样限制、不多拦，主会话 11-30 ②）；提交草稿 / 删草稿（草稿只来自
 # 「按盘点结果调整物料」，网页同一个 `api_submit_stock_entry` / `api_delete_stock_entry_draft`；改明细仍在网页单据页）；
-# 添加附件 / 移除附件（网页同一个 `api_add_stock_entry_files` / `api_remove_stock_entry_file`；移除只有草稿，同网页）；打印（入库收货单、出库领料单，
-# 网页同一个打印格式，`printing.pdf.format_pdf` 出 PDF 放进对话；调拨、调整网页没有打印格式，不出）。
+# 添加附件 / 移除附件（网页同一个 `api_add_stock_entry_files` / `api_remove_stock_entry_file`；移除只有草稿，同网页）；打印（四种单，
+# 网页同一个打印格式，`printing.pdf.format_pdf` 出 PDF 放进对话）。
 # 作废、删草稿、移除附件走允许卡（声明 ``consent``）。
 
 NEW, VOID, SUBMIT_DRAFT, DELETE_DRAFT, ATTACH, DETACH, PRINT = "new", "void", "submit_draft", "delete_draft", "attach", "detach", "print"
@@ -669,7 +669,9 @@ ACTION_WORDS = {NEW: "New", VOID: "trade.void", SUBMIT_DRAFT: "trade.action.subm
 # 已提交 / 作废的只能加不能删，主会话 10-26）；打印 = 已提交或已作废）
 ACTION_STATUSES = {VOID: ("submitted",), SUBMIT_DRAFT: ("draft",), DELETE_DRAFT: ("draft",), ATTACH: ("draft", "submitted"),
                    DETACH: ("draft",), PRINT: ("submitted", "void")}
-PRINT_FORMATS = {"in": "Pearnly Goods Receipt Note", "out": "Pearnly Goods Issue Slip"}   # 同 `stock-entry.js` 的打印
+# 同 `stock-entry.js` 的打印，按单上的方向（物料调整里的历史盘点 AD 单方向是 in / out，照旧印收货单 / 领料单）
+PRINT_FORMATS = {"in": "Pearnly Goods Receipt Note", "out": "Pearnly Goods Issue Slip",
+                 "transfer": "Pearnly Stock Transfer", "adjust": "Pearnly Stock Adjustment"}
 ENTRY_PAGE = 20
 
 
@@ -678,23 +680,17 @@ def _action(ctx) -> str:
 
 
 def action_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """「库存单」卡能做的：作废、提交草稿、删草稿、添加 / 移除附件、打印（打印只有入库、出库有：这个人两样都没勾就不出打印，
-    「哪种单」那一题里也只列这两种）。"""
-    from pearnly_erp_portal.access import guard
-
-    printable = any(guard.has("stock." + key) for key in PRINT_FORMATS)
-    kinds = [VOID, SUBMIT_DRAFT, DELETE_DRAFT, ATTACH, DETACH] + ([PRINT] if printable else [])
-    rows = [{"code": kind, "name": _(ACTION_WORDS[kind])} for kind in kinds]
+    """「库存单」卡能做的：作废、提交草稿、删草稿、添加 / 移除附件、打印。"""
+    rows = [{"code": kind, "name": _(ACTION_WORDS[kind])} for kind in (VOID, SUBMIT_DRAFT, DELETE_DRAFT, ATTACH, DETACH, PRINT)]
     return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
 
 
 def direction_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """哪种单：这个人勾了功能的那几种（同网页四个库存单页的权限）；打印只列入库、出库（网页只有这两种有打印格式）。"""
+    """哪种单：这个人勾了功能的那几种（同网页四个库存单页的权限）。"""
     from pearnly_erp_portal.access import guard
 
-    print_only = str((ctx.get("answers") or {}).get("action") or "") == PRINT
     rows = [{"code": key, "name": _(f"guide.business.{business}")} for business, key in DIRECTIONS.items()
-            if guard.has("stock." + key) and (not print_only or key in PRINT_FORMATS)]
+            if guard.has("stock." + key)]
     return _only(rows, codes) if codes is not None else {"options": rows, "more": False}
 
 
@@ -902,7 +898,8 @@ def _confirm_action(ctx, values, action) -> dict:
                 return {"status": "entered", "deleted": len(values.get("files") or ()), "label": shown["name"]}
             if action == PRINT:
                 filename = f"{str(shown['name']).replace('/', '-')}.pdf"
-                path = chat_files.add_to_conversation(filename, pdf.format_pdf(DOCTYPE, name, PRINT_FORMATS[_direction(ctx)]), pdf.PDF)
+                print_format = PRINT_FORMATS[frappe.db.get_value(DOCTYPE, name, "direction")]
+                path = chat_files.add_to_conversation(filename, pdf.format_pdf(DOCTYPE, name, print_format), pdf.PDF)
                 return {"status": "entered", "label": shown["name"],
                         "files": [{"file": chat_files.resolve(path), "name": str(path).rsplit("/", 1)[-1] or filename}]}
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:

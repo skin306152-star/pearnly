@@ -1,6 +1,7 @@
 """按单据取打印要的数（Jinja 方法 `pearnly_print_context`，在 Print Format 里 `{% set ctx = pearnly_print_context(doc) %}`）。
 
 - 出库单 → 领料单（ใบเบิกสินค้า / GOODS ISSUE SLIP）；入库单、带入库的采购单 → 收货单（ใบรับสินค้า / GOODS RECEIPT NOTE）。
+- 调拨单 → ใบโอนย้ายสินค้า，物料调整单 → ใบปรับปรุงสินค้า（12-22，没有样板、同一风格；版面文字跟打印语言走，泰 / 英 / 中 / 日）。
 - 抬头按**单据所属公司**取（出入库单按仓库的公司，采购单按单上的公司），不读当前用户的默认公司：名称、地址、电话、邮箱、Logo。
   接了 Express 的公司名称 / 地址 / 电话同步时以 Express 为准（`express.locks.COMPANY_LOCKED`）。没传 Logo 用 App 自带的 PEARNLY。
   Logo 内嵌成 data URI：PDF 生成器（wkhtmltopdf）拿不到私有文件地址。
@@ -27,6 +28,7 @@ SHIFT = "ERP Shift"
 COUNT = "ERP Stock Count"
 COUNT_ITEM = "ERP Stock Count Item"
 ISSUE, RECEIPT = "issue", "receipt"
+TRANSFER, ADJUST = "transfer", "adjust"
 DEFAULT_LOGO = ("public", "images", "print", "pearnly-logo.svg")  # 正式品牌包（2026-09-05 定稿）的横版矢量 lockup
 FONT_DIR = ("public", "fonts", "print")
 FONT_FAMILY = "PearnlyPrint"
@@ -55,8 +57,8 @@ def _admit(doc):
         _refuse()
     if doc.doctype == SHIFT and doc.status != "closed":
         _refuse()
-    if doc.doctype == STOCK and doc.direction not in ("in", "out"):
-        _refuse()  # 调拨还没有打印格式（没有样板，多仓闭环 P2 评估问 4），不当收货单印
+    if doc.doctype == STOCK and doc.direction in (TRANSFER, ADJUST) and doc.status == "draft":
+        _refuse()  # 草稿还没入账，不出单（网页、CC 也不出「打印」）
     return doc
 
 
@@ -184,7 +186,46 @@ def _base(kind, doc, company, number, posting_date, remarks, void) -> dict:
             "void": bool(void), "currency": "THB"}
 
 
+def _stock_move(doc) -> dict:
+    """调拨单 / 物料调整单：栏位同网页查看窗。调整单数量带正负，单位成本只有增加的行有（减少的行按出货时均价出，单上不存），
+    看不到成本的人两栏都空着。"""
+    from pearnly_erp_portal.access import guard
+    from pearnly_erp_portal.inventory import documents, warehouses
+
+    company = frappe.db.get_value("ERP Warehouse", doc.warehouse, "company")
+    products = _products(line.product for line in doc.lines)
+    base_units = documents.stock_units(line.product for line in doc.lines if not line.unit)
+    names = sorted({name for name in [doc.warehouse, doc.to_warehouse, *(line.warehouse for line in doc.lines)] if name})
+    places = {row.name: warehouses.label(row) for row in frappe.get_all(  # bounded: 这张单上的仓
+        "ERP Warehouse", filters={"name": ["in", names or [""]]},
+        fields=["name", "warehouse_name", "warehouse_code", "express_code"], limit_page_length=0)}
+    units, costs = _units(doc), doc.direction == ADJUST and guard.cost_visible()
+    rows = []
+    for line in doc.lines:
+        product = products.get(line.product) or {}
+        cost = contracts.d(line.unit_cost) if costs and contracts.d(line.qty) > 0 else None
+        rows.append({"code": contracts.goods_code(product), "name": product.get("product_name") or "",
+                     "spec": product.get("spec") or "", "warehouse": places.get(line.warehouse or doc.warehouse, ""),
+                     "unit": line.unit or base_units.get(line.product) or "", "qty": contracts.qty(line.qty),
+                     "price": contracts.money(cost), "amount": contracts.money(cost * contracts.d(line.qty)) if cost is not None else "",
+                     "sub": contracts.vehicle_lines(units.get(int(line.idx or 0), []))})
+    ctx = _base(doc.direction, doc, company, doc.doc_no, doc.posting_date, doc.reason, doc.status == "void")
+    express_no = [("express_no", doc.ledger_docnum)] if doc.ledger_docnum else []
+    if doc.direction == TRANSFER:
+        info = [[("from_warehouse", places.get(doc.warehouse, "")), *express_no], [("to_warehouse", places.get(doc.to_warehouse, ""))]]
+    else:
+        used = dict.fromkeys(row["warehouse"] for row in rows if row["warehouse"])
+        count = frappe.db.get_value(COUNT, doc.stock_count, "title") or doc.stock_count if doc.stock_count else ""
+        info = [[("warehouse", " / ".join(used)), *express_no], [("count", count)]]
+    ctx.update(lang=contracts.print_language(frappe.local.lang), pages=contracts.pages(rows), info=info,
+               signs=["issued", "approved", "received"] if doc.direction == TRANSFER else ["prepared", "checked", "approved"])
+    ctx["page_count"] = len(ctx["pages"])
+    return ctx
+
+
 def _stock(doc) -> dict:
+    if doc.direction in (TRANSFER, ADJUST):
+        return _stock_move(doc)
     company = frappe.db.get_value("ERP Warehouse", doc.warehouse, "company")
     products = _products(line.product for line in doc.lines)
     rows = []

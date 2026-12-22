@@ -126,13 +126,13 @@ print(json.dumps({{"voided": done}}))
 
 
 def ensure_documents(lab, manifest) -> dict:
-    """这家公司七类单据（入库、出库、入了库的采购单、销售单、已过账盘点、收银小票、已交班的班次）各保证有一张：已有就不动，
+    """这家公司九类单据（入库、出库、调拨、物料调整、入了库的采购单、销售单、已过账盘点、收银小票、已交班的班次）各保证有一张：已有就不动，
     没有就按正式函数建（请求号按公司固定，可重复跑）。打印、导出这类「拿库里已有单据」的流程先调它，不靠别的流程先建单。"""
     co = company(manifest)
     product = codes(manifest)["by_code"]["product"]
     return lab.python(manifest["site"], f"""
 from pearnly_erp_portal.cashier import sales as pos, shifts, terminals
-from pearnly_erp_portal.inventory import count, documents
+from pearnly_erp_portal.inventory import count, documents, warehouses
 from pearnly_erp_portal.masters import company as companies, customers
 from pearnly_erp_portal.purchasing import entry as purchase, suppliers
 from pearnly_erp_portal.sales import entry as sales
@@ -161,6 +161,13 @@ if not has("ERP Stock Entry", {{"direction": "in", "status": "submitted", "wareh
     entry("in", 10)
 if not has("ERP Stock Entry", {{"direction": "out", "status": "submitted", "warehouse": ["in", stores]}}):
     entry("out", 1)
+if not has("ERP Stock Entry", {{"direction": "transfer", "status": "submitted", "warehouse": ["in", stores]}}):
+    other = next((store for store in stores if store != wh), None) or warehouses.create_warehouse(warehouse_name="คลังโฟลว์ 2", company=co)["name"]
+    documents.create_entry(direction="transfer", posting_date=frappe.utils.nowdate(), warehouse=wh, to_warehouse=other, reason="flow seed",
+                           submit=True, lines=[{{"product": product, "qty": 1}}])
+    made.append("stock transfer")
+if not has("ERP Stock Entry", {{"direction": "adjust", "status": "submitted", "warehouse": ["in", stores]}}):
+    entry("adjust", 2)
 line = {{"product": product, "item_type": "goods", "description": "flow seed", "qty": 1, "unit": "ชิ้น", "unit_price": 100, "vat_rate": 7,
          "warehouse": wh}}
 if not has("Purchase Document", {{"company": co, "status": "submitted", "stock_posted_at": ["is", "set"]}}):

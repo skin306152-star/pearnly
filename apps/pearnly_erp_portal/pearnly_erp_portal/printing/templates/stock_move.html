@@ -1,0 +1,43 @@
+{#- 调拨单 / 物料调整单（A4 横，每页 10 行；没有样板，同第一批风格，12-22）。文字按打印语言取自 `_stock_labels.html`，
+    数据见 `printing.context._stock_move`。 -#}
+{% from "pearnly_erp_portal/printing/templates/_parts.html" import styles, head, items, remarks, sign %}
+{% from "pearnly_erp_portal/printing/templates/_stock_labels.html" import WORDS, FONTS %}
+{% macro w(key) -%}{{ WORDS[key][ctx.lang] }}{%- endmacro %}
+{% macro en(key) -%}{% if ctx.lang != "en" %}{{ WORDS[key].en }}{% endif %}{%- endmacro %}
+{{ styles(ctx.fonts_css) }}
+{% if ctx.lang != "th" %}<style>
+.print-format .pp { font-family: "PearnlyPrint", {% if FONTS[ctx.lang] %}{{ FONTS[ctx.lang] }}, {% endif %}"Loma", "FreeSerif", sans-serif; }
+{% if ctx.lang == "en" %}.print-format .pp-title-th { font-size: 19px; }{% endif %}
+</style>{% endif %}
+{% set money = " (" ~ (ctx.currency or "THB") ~ ")" %}
+{% set columns = [] %}
+{% for key, width, cls in ([("no", "5%", ""), ("code", "14%", ""), ("name", "39%", ""), ("qty", "10%", "pp-r"), ("unit", "9%", "pp-c-txt"),
+                            ("remark", "23%", "")] if ctx.kind == "transfer" else
+                           [("no", "5%", ""), ("code", "13%", ""), ("name", "31%", ""), ("warehouse", "17%", ""), ("qty", "8%", "pp-r"),
+                            ("unit", "7%", "pp-c-txt"), ("price", "9%", "pp-r"), ("amount", "10%", "pp-r")]) %}
+{% set suffix = money if key in ("price", "amount") else "" %}
+{% set _ = columns.append({"key": key, "width": width, "cls": cls, "th": w(key) ~ (suffix if ctx.lang == "en" else ""),
+                           "en": (en(key) ~ suffix) if ctx.lang != "en" else ""}) %}
+{% endfor %}
+{% set labels = {"title_th": w("title_" ~ ctx.kind), "title_en": en("title_" ~ ctx.kind), "date": w("date"), "number": w("number"),
+                 "page": w("page"), "phone": w("phone"), "email": w("email")} %}
+{% set unit_words = {"serial_no": w("serial_no"), "secondary_no": w("secondary_no"), "color": w("color")} %}
+<div class="pp">
+{% for page in ctx.pages %}{% set last = loop.last %}
+<div class="pp-page{{ ' pp-last' if last else '' }}">
+  {% if ctx.void %}<div class="pp-void">{{ w("void") }}{% if ctx.lang != "en" %} / {{ en("void") }}{% endif %}</div>{% endif %}
+  {{ head(ctx, loop.index, labels) }}
+  <table style="margin-top: 8.5px"><tr>
+    {% for box in ctx.info %}{% if not loop.first %}<td class="pp-gap"></td>{% endif %}
+    <td class="pp-box" style="width: 49.5%"><table class="pp-f pp-fdoc">
+      {% for key, value in box %}<tr><td class="pp-k">{{ w(key) }}{% if ctx.lang != "en" %} ({{ en(key) }}){% endif %}</td><td class="pp-c">:</td><td><div class="pp-line">{{ value | e }}</div></td></tr>{% endfor %}
+    </table></td>{% endfor %}
+  </tr></table>
+  {{ items(page, columns, (loop.index - 1) * 10, unit_words) }}
+  <table class="pp-foot"><tr>
+    <td style="width: 40%">{{ remarks(w("remark"), ctx.remarks if last else "", "/ " ~ en("remark") if ctx.lang != "en" else "") }}</td>
+    {% for key in ctx.signs %}<td class="pp-gap"></td><td class="pp-sign-cell" style="width: 19.3%">{{ sign(w(key), en(key), w("date")) }}</td>{% endfor %}
+  </tr></table>
+</div>
+{% endfor %}
+</div>
