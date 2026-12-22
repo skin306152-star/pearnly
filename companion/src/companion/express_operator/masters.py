@@ -319,6 +319,7 @@ def _decide(payload: Dict, account_dir: Path, side: str, plan) -> tuple:
     return payload, None
 
 
+ENTRY_NAME = "entry_name"  # 明细行键：非库存行品名格要填的字
 ENTRY_UNIT = "entry_unit"  # 明细行键：单位框里要填的 {"code", "factor"}（只在本机，开工前算好写进载荷）
 
 
@@ -327,11 +328,16 @@ def _with_units(account_dir, payload: Dict) -> Dict:
     录单照填、读回照比。来源换算率折成库存单位的行，数量换成折好的、单价按行金额反推。主档没有单位的不写（开工前另有一道拦）。"""
     from decimal import ROUND_HALF_UP, Decimal
 
-    from .. import stock_units
+    from .. import stock_lookup, stock_units
 
     rows = []
     for item in payload.get("items") or []:
         code = str(item.get("code") or "").strip() if isinstance(item, dict) else ""
+        name = str(item.get("name") or "").strip() if code else ""
+        if name and str(item.get("item_mode") or "").strip() not in STOCK_MODES:
+            # 非库存行的品名写票面的（同直写 ``account_rules.localize_stcrd``）；账套设了录单时品名可改才敲得进去
+            rows.append({**item, ENTRY_NAME: stock_lookup.storage_des(account_dir, name)})
+            continue
         if not code or str(item.get("item_mode") or "").strip() not in STOCK_MODES or stock_units._master(account_dir, code) is None:
             rows.append(item)
             continue

@@ -51,6 +51,7 @@ class Line:
     unit: str = ""
     unit_code: str = ""  # 单位框里要填的单位码与换算系数（``masters._with_units`` 按直写同一套定好）；空 = 用 Express 带出的
     factor: str = ""
+    name: str = ""  # 非库存行的票面品名：账套允许录单时改品名才填（同直写写进明细的品名）
     want: str = ""  # 这一行该记的金额（载荷的行金额；按含税价录时是摊好的含税额）；空 = 载荷没给，按数量 × 单价
     disc: str = ""  # 「ส่วนลด」格要填的金额（``fit_lines`` 定；空 = 不填）
     exempt: bool = False  # 免税行（载荷 vat_exempt）：Express 原生记 VATCOD '0'、单头与进项税记录记零税额 AMTRAT0
@@ -237,6 +238,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
             price = ((amount or Decimal(0)) / qty).quantize(Decimal("0.0001"), ROUND_HALF_UP) if qty else amount or Decimal(0)
         lines.append(Line(item_code=str(it.get("code") or "").strip(), qty=_plain(qty), unit_price=_plain(price),
                           loc=str(it.get("loccod") or head_loc).strip(), unit=str(it.get("unit") or "").strip(),
+                          name=str(it.get("entry_name") or ""),
                           unit_code=str((it.get("entry_unit") or {}).get("code") or ""),
                           factor=str((it.get("entry_unit") or {}).get("factor") or ""),
                           want=str(money(gross if gross is not None else amount)) if (gross if gross is not None else amount) is not None else "",
