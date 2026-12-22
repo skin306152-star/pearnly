@@ -114,7 +114,7 @@ class SharedLimitTests(unittest.TestCase):
             preview = (ERP / package / "preview.py").read_text(encoding="utf-8")
             self.assertIn('found["kind"] not in ("pdf", "image")', preview, package)
             self.assertIn("len(content) > UPLOAD_MAX_BYTES", preview, package)
-            self.assertIn('checks.render_page("image", content, 1)', preview, package)
+            self.assertIn('checks.render_page("image", content, number)', preview, package)
             self.assertNotRegex(preview, r"20 \* 1024 \* 1024", package)
 
     def test_one_list_of_types_that_can_be_recognised(self):

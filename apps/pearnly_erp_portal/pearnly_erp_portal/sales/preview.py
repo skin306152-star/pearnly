@@ -4,7 +4,7 @@ import base64
 import frappe
 from frappe import _
 from pearnly_core.desk import heic
-from pearnly_core.originals import checks, registered
+from pearnly_core.originals import checks, frames, registered
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
 from pearnly_erp_portal.access import guard
@@ -42,12 +42,13 @@ def page_image(file, page=1):
         content = content.encode("utf-8")
     if len(content) > UPLOAD_MAX_BYTES:  # 同上传上限（共用层一份，12-03 由 20MB 统一）
         frappe.throw(_("Invalid file"))
-    if heic.is_raster(content):  # 存本机的 TIFF / BMP：浏览器显示不了，这里画第一页（同原件层的照片预览）
+    if heic.is_raster(content):  # 存本机的 TIFF / BMP：浏览器显示不了，这里画（同原件层的照片预览；多页 TIFF 按页）
         try:
-            picture = checks.render_page("image", content, 1)
-        except checks.Rejected:
+            number = int(page)
+            picture = checks.render_page("image", content, number)
+        except (checks.Rejected, ValueError, TypeError):
             frappe.throw(_("Invalid file"))
-        return {"page": 1, "pages": 1, "image": f"data:{checks.preview_type(picture)};base64,"
+        return {"page": number, "pages": frames.count(content), "image": f"data:{checks.preview_type(picture)};base64,"
                                                 + base64.b64encode(picture).decode("ascii")}
     if not content.startswith(b"%PDF-"):
         frappe.throw(_("Invalid file"))

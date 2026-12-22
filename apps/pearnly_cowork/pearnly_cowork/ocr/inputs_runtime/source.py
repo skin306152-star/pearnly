@@ -12,6 +12,7 @@ from PIL import Image
 import pymupdf
 
 from pearnly_cowork.ocr.engine.contracts import Frame
+from pearnly_core.originals import frames
 from pearnly_core.originals.rules import IMAGE_EXTENSIONS, file_extension, validate_input_metadata
 from pearnly_cowork.ocr.schema.evidence import Page
 
@@ -102,7 +103,8 @@ class PageSource:
         if suffix not in IMAGE_EXTENSIONS | {".pdf"}:
             raise InputRuntimeError("ocr.runtime_format_not_supported")
         # Byte / extension gate runs before decoding potentially expensive data.
-        validate_input_metadata(filename, len(content), pdf_page_count=expected_page_count)
+        validate_input_metadata(filename, len(content), pdf_page_count=expected_page_count,
+                                image_page_count=expected_page_count)
         self._content, self._is_pdf = content, suffix == ".pdf"
         self._image_max_long_edge, self._max_render_pixels = image_max_long_edge, max_render_pixels
         # 识别前转正（ADR-013）：调用方传 `pearnly_core.ocr.orient`（EXIF + 本地方向模型，免费、同一张图结果不变，
@@ -123,10 +125,12 @@ class PageSource:
             try:
                 with Image.open(io.BytesIO(content)) as image:
                     image.verify()
+                # 多页 TIFF 按帧算页（12-22 H15）；以前登记成 1 页的照登记的读第一页，重跑不报页数变了
+                count = 1 if expected_page_count == 1 else frames.count(content)
             except (OSError, ValueError, Image.DecompressionBombError) as exc:
                 raise InputRuntimeError("ocr.invalid_image") from exc
-            count = 1  # Source contract counts uploaded images, not GIF/TIFF frames.
-        validate_input_metadata(filename, len(content), pdf_page_count=count if self._is_pdf else None)
+        validate_input_metadata(filename, len(content), pdf_page_count=count if self._is_pdf else None,
+                                image_page_count=count)
         if count != expected_page_count:
             raise InputRuntimeError("ocr.source_page_count_changed")
         self.page_count = count
@@ -139,7 +143,8 @@ class PageSource:
         if type(page_number) is not int or not 1 <= page_number <= self.page_count:
             raise InputRuntimeError("ocr.invalid_page_reference")
         if not self._is_pdf:
-            content, mime = self._content, _mime(self._content)
+            content = self._content if self.page_count == 1 else frames.single(self._content, page_number)
+            mime = _mime(content)
             if self._orient:
                 content, mime = self._orient(content, mime)
             vision = downscale_image_bytes(content, self._image_max_long_edge)

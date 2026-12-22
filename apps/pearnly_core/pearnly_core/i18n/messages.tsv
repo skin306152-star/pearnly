@@ -847,6 +847,7 @@ Uploading	上传中	กำลังอัปโหลด	アップロード中	i
 Queued	排队中	รอคิว	待機中	intake.wait.queued
 Page {0}/{1}	第 {0}/{1} 页	หน้า {0}/{1}	{0}/{1} ページ目	intake.wait.page
 This photo could not be read. Save it as JPEG and upload it again.	无法读取此照片，请另存为 JPEG 后重新上传。	ไม่สามารถอ่านรูปภาพนี้ได้ กรุณาบันทึกเป็น JPEG แล้วอัปโหลดใหม่	この写真を読み取れません。JPEG で保存してからアップロードし直してください。
+This PDF has more than {0} pages	PDF 超过 {0} 页	PDF มีมากกว่า {0} หน้า	PDF が {0} ページを超えています
 Preparing the file	正在准备文件	กำลังเตรียมไฟล์	ファイルを準備しています	
 The file is ready	文件已准备好	ไฟล์พร้อมแล้ว	ファイルの準備ができました	
 The export could not be created.	导出文件生成失败。	ไม่สามารถสร้างไฟล์ส่งออกได้	エクスポートファイルを作成できませんでした。	
