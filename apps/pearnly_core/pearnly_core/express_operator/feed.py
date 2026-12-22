@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.assistant import contracts as chat
-from pearnly_core.express_operator import contracts, products, shapes, tasks
+from pearnly_core.express_operator import choice_points, contracts, products, shapes, tasks
 from pearnly_core.transaction import queue
 
 PREFIX = "pop_"
@@ -110,7 +110,7 @@ _NO_DETAIL = frozenset({"menu_choice", "dialog_choice", "interrupted", "left_ope
 _MISSING = frozenset({"party_missing", "item_missing", "warehouse_missing", "department_missing", "negative_stock"})
 _AI = re.compile(r"^ai(?::|\s+(?:not connected|gave no answer|unavailable\b))")
 _BOX = re.compile(r"unknown dialog:\s*(.+)$", re.DOTALL)  # 认不出的框：后面是框上的原文
-_BUTTON_WORDS = re.compile(r"&?(?:ตกลง|ยกเลิก|ค้นหา|ปิด|เพิ่ม <Alt\+&A>)(?=\s|$)")
+_BUTTON_WORDS = re.compile("&?(?:" + "|".join(map(re.escape, choice_points.BUTTON_WORDS)) + r")(?=\s|$)")
 _THAI = re.compile(r"[\u0e00-\u0e7f]")
 _STEP = re.compile(r"(?:^|\s·\s)(form_menu|form_open|new|header|line|before_save|save|after_save)(\d*)(?:\.[^:]*)?:")
 _STEPS = {"form_menu": "menu", "form_open": "menu", "new": "header", "header": "header", "line": "line", "before_save": "save",

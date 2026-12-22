@@ -26,6 +26,8 @@ CLASSES = (NOTICE, CHOICE, BLOCK, SESSION)
 EXPRESS, MRERP = "express", "mrerp"
 # 配方与登记表必须同值的字段（配方里有才比）
 SHARED_FIELDS = ("match", "auto", "button", "button_by_srv_vattyp", "outcome", "reason", "close", "verified")
+# Express 弹窗上的按钮字：停下说明里去掉它们（只有按钮字的框等于没有说明）
+BUTTON_WORDS = ("ตกลง", "ยกเลิก", "ค้นหา", "ปิด", "เพิ่ม <Alt+&A>")
 ACCRUAL, CASH_BASIS = "เกณฑ์สิทธิ", "เกณฑ์เงินสด"
 
 EXPRESS_DIALOGS: List[Dict[str, Any]] = [

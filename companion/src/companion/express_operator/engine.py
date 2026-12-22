@@ -90,7 +90,7 @@ class ChoiceBox(Exception):
 
 DIALOG_CHOICE = "dialog_choice"
 CELLS_MAX = 120  # 逐格记录一张单最多留多少条（留最近的）
-LOCCOD_MAX = 4  # 仓码栏宽（STCRD.LOCCOD C(4)，同 ``stock_location.LOCCOD_MAX``）：比它长的字不会是仓码
+LOCCOD_MAX = 4  # 仓码栏宽（STCRD.LOCCOD C(4)，同直写核仓码的上限）：比它长的字不会是仓码
 DIALOG_TEXT_MAX, DIALOG_BUTTONS_MAX, DIALOG_BUTTON_MAX = 600, 8, 60
 
 
