@@ -92,8 +92,11 @@ def _live(name):
 
 
 def cancellable(job) -> bool:
-    """这件写账还能撤：还没被电脑领走（排队、转人工）或已经了结（撤掉的、失败的）。领走的、写成的不行。"""
+    """这件写账还能撤：还没被电脑领走（排队、转人工）或已经了结（撤掉的、失败的）。领走的、写成的不行；领走后没了回执、钉回原来
+    那台电脑等它核的（排队中、结果不明）也不行：Express 里可能已有，撤了重录就是第二笔。"""
     found = jobs.find_by_name(job)
+    if found is not None and found.get("maybe_written"):
+        return False
     return found is None or found["status"] in ("queued", "manual", "cancelled")
 
 
