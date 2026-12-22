@@ -1299,6 +1299,12 @@ class HandsInByBatches(Base):
             tasks.hand_next(self.task)
         self.assertEqual({row.state for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}, {"queued"})
 
+    def test_the_computer_pinned_by_a_later_round_is_kept_on_the_task(self):
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [{"doc_id": i, "status": "sent", "computer": "PC-2"} for i in ids]
+        tasks.hand_next(self.task)
+        self.assertEqual(frappe.get_doc("Pearnly Express Operator Task", self.task).computer, "PC-2")
+
     def test_two_rounds_at_once_do_not_hand_in_the_same_documents_twice(self):
         api.hand_in("CO-1", self.task, self.ids)
         self.locked = True    # 上一趟还在交

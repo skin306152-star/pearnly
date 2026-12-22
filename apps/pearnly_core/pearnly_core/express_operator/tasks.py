@@ -797,6 +797,7 @@ def _handed_batch(name, batch, results) -> int:
     """这一批的结论写回任务；回还排着几张。交到一半点了停止的：那时这几张还没交成、停止没撤到它们，这里照停止再撤一次；
     电脑已经在录的那张，把停止交给那台电脑。"""
     doc = _own(name, for_update=True)
+    doc.computer = computer_of(results.values()) or doc.computer  # 同 :func:`_resubmit`：产品钉的那台跟着记
     stopped = False
     for row in doc.get("documents") or []:
         if row.doc_id in batch and (_handing(row) or row.reason == STOPPED_REASON):
