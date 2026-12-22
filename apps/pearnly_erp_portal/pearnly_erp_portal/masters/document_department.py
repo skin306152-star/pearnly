@@ -1,4 +1,4 @@
-"""单据上的部门（2026-12-22）：采购、销售、入库 / 出库 / 物料调整单单头一栏，照 Express 一张单一个部门、可以留空。
+"""单据上的部门（2026-12-22）：采购、销售、入库 / 出库 / 调拨 / 物料调整单单头一栏，照 Express 一张单一个部门、可以留空。
 
 所有入口（网页表单、LINE、CC、接口）存单时都经 :func:`settle`：
 
@@ -12,24 +12,25 @@
 
 写进账本带什么见 :func:`wire`：选了的带账本部门码；有建议、人清空的明确不记；没有建议又空着的不带，照旧交给单据簿默认。
 
-调拨单不带部门：CC 桌面版写调拨还不带这一栏，单据上不显示、不存（主会话 12-22 定）。
+调拨单的部门要认得载荷 29 的 CC 桌面版才写得进 Express（`express.stock_entry.TRANSFER_DEPARTMENT_PAYLOAD_VERSION`）；没选部门的照旧。
 """
 import frappe
 from frappe import _
 
 DOCTYPE = "ERP Department"  # 主档的维护在 `masters.departments`
 UNAVAILABLE = "This department is not available"
-PURCHASE, SALES, STOCK_IN, STOCK_OUT, STOCK_ADJUST = "purchase", "sales", "stock_in", "stock_out", "stock_adjust"
+PURCHASE, SALES, STOCK_IN, STOCK_OUT, STOCK_ADJUST, TRANSFER = \
+    "purchase", "sales", "stock_in", "stock_out", "stock_adjust", "transfer"
 # 单据种类 → 它在 Express 里会写成的单别 / 簿
 PREFIXES = {PURCHASE: ("RR", "HP"), SALES: ("IV", "HS"), STOCK_IN: ("PI",), STOCK_OUT: ("OU", "ZZ", "XS", "PD"),
-            STOCK_ADJUST: ("JU", "TK")}
+            STOCK_ADJUST: ("JU", "TK"), TRANSFER: ("RL",)}
 FILTER = {"column": "department", "link": (DOCTYPE, "department_name")}  # 列表原生筛选的白名单写法（`list_filters.conditions`）
 NOT_GIVEN = object()  # 载荷里没有这一栏（与人清空的空串分开）
 
 
 def kind_of(direction) -> str:
-    """出入库单的方向 → 部门用的单据种类；调拨回空串（不带部门）。"""
-    return {"in": STOCK_IN, "out": STOCK_OUT, "adjust": STOCK_ADJUST}.get(str(direction or ""), "")
+    """出入库单的方向 → 部门用的单据种类（同 `warehouses.KINDS`）。"""
+    return {"in": STOCK_IN, "out": STOCK_OUT, "adjust": STOCK_ADJUST, "transfer": TRANSFER}.get(str(direction or ""), "")
 
 
 def used(company) -> bool:

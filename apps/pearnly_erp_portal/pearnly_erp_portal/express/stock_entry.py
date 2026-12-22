@@ -50,6 +50,8 @@ STOCK_BOOK_PAYLOAD_VERSION = 22
 # 新建存货的行带「允许负库存」``negallow``（12-17，`new_item_negallow`）：CC 桌面版认得它起的版本（companion payload_contract 25）；
 # 没勾不带键，载荷与以前一样
 STOCK_NEGALLOW_PAYLOAD_VERSION = 25
+# 调拨带部门码（12-22）：CC 桌面版认得它起的版本（companion payload_contract 29）；旧版会整个丢掉、写成没有部门
+TRANSFER_DEPARTMENT_PAYLOAD_VERSION = 29
 STOCK_BOOK = "stock_book"  # 要人选的那一项：这份账套没有用途对应的那本领用簿，选这份账套里领用类的哪一本（按公司 + 用途记住）
 # 出库用途 → Express 领用类的簿（4-1-1 下的四本，11-18 实录：画面相同、科目随簿）；其他 / 不填是 OU
 PURPOSE_BOOKS = {"internal_use": "OU", "damage": "ZZ", "sample": "XS", "production": "PD"}
@@ -257,9 +259,8 @@ def document(name, ref, base=False) -> dict:
         body["receipt"] = True  # 入库：写 PI 簿
     if doctype == TRANSFER:
         body["to_loccod"] = warehouses.get(doc.to_warehouse, "")
-    else:
-        # 单头选的部门（12-22）：码、「不记部门」（人清空了预填的）或空（`document_department.wire`）；调拨不带
-        body["department"] = document_department.wire(doc)
+    # 单头选的部门（12-22）：码、「不记部门」（人清空了预填的）或空（`document_department.wire`）
+    body["department"] = document_department.wire(doc)
     missing = contracts.unmapped(warehouses)
     if missing:
         body["unmapped_warehouses"] = missing  # Express 里没有对应仓库的仓：`push.send` 停下交人（G15）
@@ -464,16 +465,21 @@ def prepare(body, company_row, ensure_masters) -> dict:
         payload["payload_version"] = max(payload["payload_version"], STOCK_BOOK_PAYLOAD_VERSION)
     if account:
         payload["account"] = account
-    # 部门码只交这份账套里有的（同采购 / 销售 `express_rules.push.choices.resolve`：主档里没有的当没选）；没选的由 CC 桌面版取
-    # 单据簿默认。「不记部门」不盖版本号：认不得它的旧版写库存单本来就不取默认，写出来同样是空
-    department = str(body.get("department") or "").strip()
-    if department == DEPARTMENT_NONE:
-        payload["depcod_none"] = True
-    elif department and department in {row.get("code") for row in facts.reported(data).get("reported_departments") or []}:
-        payload["depcod"] = department[:4]
+    payload.update(_department(body, data))
     # 带换算的入库行记号，交单时旧版 CC 桌面版拿换好的个数与每个的成本（D-49，`cc_desktop/jobs._job`）
     desktop_units.mark_receipt(payload, reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data)))
     return {"payload": _with_group(payload, company_row["name"], book, data), "book": book}
+
+
+def _department(body, data) -> dict:
+    """单头部门 → 载荷键。部门码只交这份账套里有的（同采购 / 销售 `express_rules.push.choices.resolve`：主档里没有的当没选）；没选的不带，
+    由 CC 桌面版取单据簿默认。「不记部门」不盖版本号：认不得它的旧版写库存单本来就不取默认，写出来同样是空。"""
+    department = str(body.get("department") or "").strip()
+    if department == DEPARTMENT_NONE:
+        return {"depcod_none": True}
+    if department and department in {row.get("code") for row in facts.reported(data).get("reported_departments") or []}:
+        return {"depcod": department[:4]}
+    return {}
 
 
 def book_subject(purpose) -> str:
@@ -529,7 +535,10 @@ def _transfer_payload(body, book, data, items) -> dict:
         "loccod": body["loccod"], "to_loccod": body.get("to_loccod") or "", "items": _items(body["lines"]),
         "account_root": book.get("root") or "", "account_dir": path, "account_company": book.get("company") or "",
         "account_set_row": 0, "account_set": wire_account_set(path, path), "respect_period_lock": True,
+        **_department(body, data),
     }
+    if payload.get("depcod"):
+        payload["payload_version"] = max(payload["payload_version"], TRANSFER_DEPARTMENT_PAYLOAD_VERSION)
     return {"payload": payload, "book": book}
 
 
