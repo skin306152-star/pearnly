@@ -82,10 +82,18 @@ def _emptied(doc, account, values, member, now):
     return held, {EMPTY_NOTE + key: marks.get(key, '') for key in {*since, *marks} if marks.get(key, '') != since.get(key, '')}
 
 
-def _hold(values, held):
-    """这次不落的几项去掉（物料表沿用上次时记账指纹一起沿用）。"""
+# 哪几张没报全（大账套，旧版只报前一段）：说的是名单本身，哪张沿用上次，它的标记就跟着沿用——这次空读会把它说成报全了
+INCOMPLETE = 'reported_catalog_incomplete'
+
+
+def _hold(values, held, before):
+    """这次不落的几项去掉（物料表沿用上次时记账指纹一起沿用）；``before``：原来那份，沿用的几张按它说没报全。"""
     drop = set(held) | ({FINGERPRINT} if 'reported_products' in held else set())
-    return {key: value for key, value in values.items() if key not in drop}
+    kept = {key: value for key, value in values.items() if key not in drop}
+    if INCOMPLETE in kept:
+        kept[INCOMPLETE] = sorted({name for name in kept[INCOMPLETE] or () if 'reported_' + name not in held}
+                                  | {name for name in before.get(INCOMPLETE) or () if 'reported_' + name in held})
+    return kept
 
 
 # 目录快照（网页 / LINE 的下拉）里取自这几项的：这次不落时换回账套资料里沿用的那份
@@ -196,7 +204,7 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
             held = []
     if held:
         # 有 → 空、还说不准是不是真清空：这几项不落、不发布，沿用上次，其余照落
-        values = _hold(values, held)
+        values = _hold(values, held, pool.facts(doc.name, account) or {})
         frappe.logger('pearnly_cowork').warning('Cowork masters held: connection=%s account=%s device=%s empty=%s',
                                                 doc.name, account, member.device, ','.join(held))
     if values and account:
