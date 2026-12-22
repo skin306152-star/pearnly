@@ -1282,3 +1282,8 @@ Type the warehouse name or code to find it	输入仓库名称或编号查找	พ
 Type the account set name to find it	输入账套名称查找	พิมพ์ชื่อชุดบัญชีเพื่อค้นหา	会計データ名を入力して検索	guide.line.search.accountSet
 Type the inventory account group name or account code to find it	输入存货科目组名称或科目编号查找	พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา	在庫勘定グループ名または勘定科目コードを入力して検索	guide.line.search.stockGroup
 Type the menu name or code to find it	输入菜单名称或代码查找	พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา	メニュー名またはコードを入力して検索	guide.line.search.mrerpMenu
+The chosen account {0} cannot be posted in Express. Choose another account	所选科目 {0} 在 Express 中不能记账，请另选科目	บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น	選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください	express.account.chosen
+The {0} account {1} cannot be posted in Express. Change it to a postable account in Express	{0}科目 {1} 在 Express 中不能记账，请在 Express 中改为可记账的科目	บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express	{0}勘定 {1} は Express で記帳できません。Express で記帳できる勘定に変更してください	express.account.setting
+undue input VAT	未到期进项税	ภาษีซื้อยังไม่ถึงกำหนด	未到期仮払消費税	express.account.use.deferred_input_vat
+undue output VAT	未到期销项税	ภาษีขายยังไม่ถึงกำหนด	未到期仮受消費税	express.account.use.deferred_output_vat
+receivable	应收	ลูกหนี้	売掛金	express.account.use.receivable

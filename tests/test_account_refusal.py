@@ -1,0 +1,73 @@
+"""「科目不能记账」两句（`express_rules.push.account_refusal`，用户 12-11 / 12-14 定）：自己选的 / 账套设置的分开说、带科目代码；
+原文的写法对着 CC 桌面版源码核，Cowork 网页列表的同一套认法对着服务端核。纯函数。
+
+    python3 tests/test_account_refusal.py
+"""
+import csv
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
+from pearnly_core.express_rules.push import account_refusal as r  # noqa: E402
+
+ROWS = list(csv.DictReader((ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").open(encoding="utf-8"), delimiter="\t",
+                           quoting=csv.QUOTE_NONE))
+WORDS = {row["key"]: row for row in ROWS if row.get("key")}
+SETTINGS = {
+    "deferred input VAT account '1155-02' (ISINFO.ACCNUM28) is not postable": "未到期进项税科目 1155-02 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+    "deferred output VAT account '2135-02' (ISINFO.ACCNUM27) is not postable": "未到期销项税科目 2135-02 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+    "deferred input VAT account '' (ISINFO.ACCNUM28) is not postable": "未到期进项税科目 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+    "customer 'C001' has no receivable account and ISINFO.ACCNUM02 is empty": "应收科目 在 Express 中不能记账，请在 Express 中改为可记账的科目",
+}
+CHOSEN = ["cash account '11-01' is not a postable account", "receiving account '11-01' is not a postable account",
+          "OU account '11-01' is not a postable account"]
+
+
+def said(text, lang="zh"):
+    return r.account_refusal(text, lambda key: WORDS[key][lang])
+
+
+class Words(unittest.TestCase):
+    def test_an_account_from_the_ledger_settings_names_its_use_and_code(self):
+        for raw, wanted in SETTINGS.items():
+            self.assertEqual(said(f"[{r.CODE}] {raw}"), wanted)
+
+    def test_an_account_the_user_chose_asks_for_another(self):
+        for raw in CHOSEN:
+            self.assertEqual(said(f"[{r.CODE}] {raw}"), "所选科目 11-01 在 Express 中不能记账，请另选科目")
+
+    def test_four_languages_carry_the_code(self):
+        for lang in ("en", "zh", "th", "ja"):
+            for raw in (CHOSEN[0], next(iter(SETTINGS))):
+                text = said(f"[{r.CODE}] {raw}", lang)
+                self.assertRegex(text, r"11-01|1155-02")
+                self.assertNotIn("{", text)
+
+    def test_anything_else_is_left_to_the_product(self):
+        for raw in ("", None, f"[{r.CODE}]", f"[{r.CODE}] something new", "[STOCK_INSUFFICIENT] cash account '1' is not a postable account"):
+            self.assertEqual(said(raw), "")
+
+
+class Contracts(unittest.TestCase):
+    def test_the_desktop_still_writes_these_sentences(self):
+        source = "".join((ROOT / "companion/src/companion" / name).read_text(encoding="utf-8")
+                         for name in ("dbf_writer.py", "dbf_sales.py", "dbf_receipt.py", "dbf_stock.py", "guided.py", "pos_journal.py"))
+        for piece in ("deferred input VAT account {deferred_vat!r}", "deferred output VAT account {deferred_vat!r}",
+                      "has no receivable account and", "cash account {cash!r} is not a postable account",
+                      "receiving account {row.get('acc')!r} is not a postable account", "account {account!r} is not a postable account"):
+            self.assertIn(piece, source)
+
+    def test_the_cowork_list_reads_the_same_sentences(self):
+        page = (ROOT / "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js").read_text(encoding="utf-8")
+        for use, pattern in r.SETTINGS:
+            self.assertRegex(page, re.escape(f'["{use}", /{pattern.pattern}/]'))
+        self.assertIn(f"/{r.CHOSEN.pattern}/", page)
+        self.assertIn(f'__("{r.SETTING_KEY}"', page)
+        self.assertIn(f'__("{r.CHOSEN_KEY}"', page)
+
+
+if __name__ == "__main__":
+    unittest.main()

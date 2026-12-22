@@ -920,6 +920,7 @@ The bind code has expired — please regenerate,รหัสผูกหมด�
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.",เปิดกล้องใน LINE ไม่ได้ กรุณาแตะ เปิดในเบราว์เซอร์ หรืออนุญาตให้ LINE ใช้กล้องในการตั้งค่าโทรศัพท์แล้วลองอีกครั้ง
 "The camera could not start. Try again, or enter the code.",ไม่สามารถเปิดกล้องได้ กรุณาลองอีกครั้ง หรือป้อนรหัสด้วยตนเอง
 The camera is being used by another app. Close that app and try again.,กล้องกำลังถูกใช้งานโดยแอปอื่น กรุณาปิดแอปนั้นแล้วลองอีกครั้ง
+The chosen account {0} cannot be posted in Express. Choose another account,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 The control plane is not affected,คอนโทรลเพลนไม่ได้รับผลกระทบ
 The current password is wrong,รหัสผ่านปัจจุบันไม่ถูกต้อง
 The customer records with this tax ID have a different branch from the document. Select one or create one.,สาขาของลูกค้าที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
@@ -956,6 +957,7 @@ The total is calculated automatically.,ระบบคำนวณยอดร�
 The two new passwords do not match,รหัสผ่านใหม่ที่กรอกสองครั้งไม่ตรงกัน
 The two passwords do not match,รหัสผ่านทั้งสองไม่ตรงกัน
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,webhookEventId จากแพลตฟอร์ม LINE มีข้อจำกัดไม่ให้ซ้ำ อีเวนต์ที่ส่งซ้ำจะไม่ถูกประมวลผลซ้ำ
+The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express
 "There is no DMS customer reference, so it cannot be pushed",ไม่มีรหัสอ้างอิงลูกค้า DMS จึงไม่สามารถส่งได้
 This ERP account has no company or year to choose.,บัญชีผู้ใช้นี้ไม่มีบริษัทและปีบัญชีให้เลือกใน ERP ปลายทาง
 This Express write is in progress.,กำลังบันทึกลง Express อยู่
@@ -1291,6 +1293,11 @@ connect.state.notConnected,ยังไม่เชื่อมต่อ
 connect.title,เชื่อมต่อ DMS
 connect.yes,ใช่
 e.g. Ming (sales),เช่น สมชาย (ฝ่ายขาย)
+express.account.chosen,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
+express.account.setting,บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express
+express.account.use.deferred_input_vat,ภาษีซื้อยังไม่ถึงกำหนด
+express.account.use.deferred_output_vat,ภาษีขายยังไม่ถึงกำหนด
+express.account.use.receivable,ลูกหนี้
 express.item.negallow,อนุญาตให้สินค้าติดลบ
 express.item.negallow.no,ไม่ใช่
 express.item.negallow.yes,ใช่
@@ -1757,6 +1764,7 @@ purchase.refresh,รีเฟรช
 purchase.saving,กำลังบันทึก…
 purchase.subtitle,จัดการเอกสารซื้อและรายละเอียดการชำระเงิน
 purchase.title,บันทึกการจัดซื้อ
+receivable,ลูกหนี้
 roster.add,เพิ่มพนักงาน
 roster.addHint,กรอกชื่อที่แสดง บัญชีและรหัสผ่าน DMS ของพนักงานรายนี้ แล้วสร้างรหัสผูกแยกแต่ละรายหลังบันทึก
 roster.advisor.auto,อัตโนมัติ (ตามบัญชี DMS)
@@ -1852,6 +1860,8 @@ shell.wait.checking,กำลังตรวจสอบ {0}/{1} หน้า
 shell.wait.elapsed,ผ่านไป {0} วินาที
 shell.wait.pages,อ่านแล้ว {0}/{1} หน้า · {2}%
 state is invalid or has expired,state ไม่ถูกต้องหรือหมดอายุ
+undue input VAT,ภาษีซื้อยังไม่ถึงกำหนด
+undue output VAT,ภาษีขายยังไม่ถึงกำหนด
 upload.deferred,ยังอัปโหลดไม่ได้ในขณะนี้ กรุณาลองใหม่ภายหลัง
 upload.fileEmpty,ไฟล์ว่างเปล่า
 upload.tooLarge,ไฟล์มีขนาดเกิน {0} MB
