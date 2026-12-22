@@ -283,6 +283,47 @@ class PurchaseToSaleLoopTest(unittest.TestCase):
             self.assertEqual(got[0], got[1], doctype)  # 与没有标免税的无税单逐栏一样
             self.assertEqual(got[0][:4], ["0", 0.0, 0.0, 150.0], doctype)
 
+    def test_exempt_and_taxable_lines_together_are_written_as_before_without_vat_by_item(self):
+        """只有整单免税的换写法：免税、应税混在一张的赊购，开没开「按商品记增值税」都照旧（类型 2、单头与进项税表记免税额、明细标免税）。"""
+        got = []
+        for ref, by_item in (("PO-7501", True), ("PO-7502", False)):
+            payload = _purchase(ref, "150.00", "7.00", "157.00", 10, 10)
+            payload["items"] = [_item(10, 10, "100.00", "stock_item"), {**_item(5, 10, "50.00", "stock_item"), "vat_exempt": True}]
+            payload["vat_fields"] = {"AMT01": "100.00", "AMTRAT0": "50.00"}
+            with mock.patch.object(W.account_rules, "per_item_vat", lambda _d, on=by_item: on):
+                res = self._buy(payload)
+            self.assertTrue(res.ok, res.error)
+            head, vat = self._rows("APTRN", DOCNUM=res.docnum)[0], self._rows("ISVAT", DOCNUM=res.docnum)[0]
+            got.append([head.FLGVAT.strip(), float(head.VATRAT), float(head.AMTRAT0), float(vat.AMT01), float(vat.AMTRAT0),
+                        [(line.VATCOD or "").strip() for line in self._rows("STCRD", DOCNUM=res.docnum)]])
+        self.assertEqual(got[0], got[1])
+        self.assertEqual((got[0][0], got[0][2], got[0][4]), ("2", 50.0, 50.0))
+        self.assertIn("0", got[0][5])
+
+    def test_exempt_purchases_already_in_the_book_are_left_as_they_were(self):
+        """换写法只管新写的单：账套里以前按类型 2 写的整单免税单，再写一张新的也不动它。"""
+        def exempt(ref):
+            payload = _purchase(ref, "150.00", "0.00", "150.00", 15, 10)
+            payload["lines"] = [{"acc": PURCHASE_ACC, "side": "D", "amount": "150.00", "desc": "ซื้อ"},
+                                {"acc": AP_ACC, "side": "C", "amount": "150.00", "desc": "เจ้าหนี้"}]
+            payload["items"] = [{**_item(15, 10, "150.00", "stock_item"), "vat_exempt": True}]
+            payload["vat_fields"] = {"AMT01": "0.00", "AMTRAT0": "150.00"}
+            return payload
+
+        def kept(docnum):
+            head, line = self._rows("APTRN", DOCNUM=docnum)[0], self._rows("STCRD", DOCNUM=docnum)[0]
+            return (head.FLGVAT.strip(), float(head.VATRAT), float(head.AMTRAT0), (line.VATCOD or "").strip(), float(line.NETVAL))
+
+        with mock.patch.object(W.account_rules, "per_item_vat", lambda _d: True):  # 以前的写法
+            old = self._buy(exempt("PO-7601"))
+        self.assertTrue(old.ok, old.error)
+        before = kept(old.docnum)
+        self.assertEqual((before[0], before[2], before[3]), ("2", 150.0, "0"))
+        new = self._buy(exempt("PO-7602"))
+        self.assertTrue(new.ok, new.error)
+        self.assertEqual(kept(old.docnum), before)
+        self.assertEqual(kept(new.docnum)[0], "0")
+
     def test_two_receipts_then_sale_carries_real_cogs(self):
         """进 100@฿10 + 100@฿14 → 200 件 / ฿2400 / 均价 ฿12;卖 50 件 → COGS ฿600、结存 150 件 / ฿1800。
 
