@@ -13,8 +13,8 @@
   算 275 本两个以上,只按进货 / 销货算 175 本)。云端只在「在用的仓」有两个以上时才让人选仓(Express 模板自带 01、02,按代码表判
   等于每家都问)。main / used 是 "1",否则不带。
 
-全程只读。商品 / 客户 / 供应商不限行数,每次上报都带 ``truncated``(没报全的那几张的名字,现在恒为空列表;服务端按它认,见服务端
-`report_rules.catalog_incomplete`,12-22 M1:原来读到 2 万行就停、不说,后面的被当成账套里没有,建议新建)。读坏的分两种(12-14 K):
+全程只读。商品 / 客户 / 供应商不限行数,每次上报都带 ``truncated``(没报全的那几张的名字,报全了是空列表;服务端按它认,见服务端
+`report_rules.catalog_incomplete`,只有大到 :data:`CATALOG_MAX_BYTES` 才会没报全,12-22 M1:原来读到 2 万行就停、不说,后面的被当成账套里没有,建议新建)。读坏的分两种(12-14 K):
 - 主档三张(STMAS 商品 / ARMAS 客户 / APMAS 供应商)读不到 —— 表不在、账套目录够不着、被 Express 锁着 / 独占打开、读到一半出错 ——
   抛 :class:`MasterReadFailed`(带原因码),绝不当成「读出来是空的」交上去:12-14 线上一台电脑在 Express 占着账套时读,三张全吞成
   0 条、回报成功,服务端拿空表盖掉了好的资料,引导卡把 25 张票卡在「读不到科目表」。表在、打得开、确实 0 行的照实报空。
@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,6 +36,10 @@ from . import stock_lookup, stock_template
 from .logger import get_logger
 
 log = get_logger(__name__)
+
+# 商品、客户、供应商三张合计上报这么大为止(UTF-8 的 JSON 字节)。理由:服务端一份账套的主档最多存 32MB、站点 nginx 一次请求最多 41MB,
+# 超过会整个心跳都报不上去(电脑显示离线)。约合三张各 3.7 万行;语料里最大的一本 3MB。真超过时从最大的那张尾部减,名字写进 ``truncated``
+CATALOG_MAX_BYTES = 24 * 1024 * 1024
 
 # 库存卡只扫最近这么多行(表尾):判「哪些仓在用」「这家动不动库存」看近期就够,整表扫(百万行)会拖住每 30 分钟一次的目录上报。
 # 12-22 M3 前扫的是开头(最老)的 10 万行,后来启用的仓判成不在用、不问就写主仓
@@ -530,13 +535,28 @@ def _optional(probe, account_dir) -> List[Dict[str, str]]:
         return []
 
 
+def _within_size(lists: Dict[str, List[Dict[str, str]]]) -> Tuple[Dict[str, List[Dict[str, str]]], List[str]]:
+    """三张主档合计不超过 :data:`CATALOG_MAX_BYTES` → (要报的, 没报全的那几张)。"""
+    sizes = {name: [len(json.dumps(row, ensure_ascii=False).encode("utf-8", "replace")) + 2 for row in rows]
+             for name, rows in lists.items()}
+    totals = {name: sum(each) for name, each in sizes.items()}
+    kept, cut = {name: len(rows) for name, rows in lists.items()}, []
+    while sum(totals.values()) > CATALOG_MAX_BYTES:
+        name = max(totals, key=totals.get)
+        kept[name] -= 1
+        totals[name] -= sizes[name][kept[name]]
+        if name not in cut:
+            cut.append(name)
+    if cut:
+        log.warning("[catalog] 主档太大,这次没报全: %s", {name: f"{kept[name]}/{len(lists[name])}" for name in cut})
+    return {name: rows[:kept[name]] for name, rows in lists.items()}, [name for name in lists if name in cut]
+
+
 def master_catalog_payload(account_dir) -> Dict[str, Any]:
     """Read only fields that can change a new-document master selection."""
     products, customers, _ = _catalog_masters(account_dir)
-    return {"products": products, "customers": customers,
-            "suppliers": _suppliers(account_dir),
-            "departments": _optional(probe_departments, account_dir),
-            "truncated": []}
+    lists, truncated = _within_size({"products": products, "customers": customers, "suppliers": _suppliers(account_dir)})
+    return {**lists, "departments": _optional(probe_departments, account_dir), "truncated": truncated}
 
 
 @S.entry("catalog_report")   # 只读入口（ADR-029）
@@ -575,10 +595,9 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
         )
     except Exception:
         log.exception("probe_isacc_candidates failed: %s", account_dir)
+    lists, truncated = _within_size({"products": products, "customers": customers, "suppliers": _suppliers(account_dir)})
     return {
-        "products": products,
-        "customers": customers,
-        "suppliers": _suppliers(account_dir),
+        **lists,
         "departments": _optional(probe_departments, account_dir),
         **({"warehouses": warehouses} if warehouses is not None else {}),
         # 读坏了不带这个键（云端当没读到、不预填），不报空的冒充「这份账套从不填部门」
@@ -589,5 +608,5 @@ def catalog_payload(account_dir) -> Dict[str, Any]:
             "stcrd_lines_moving_stock": moving,
         },
         "isacc_candidates": candidates,
-        "truncated": [],
+        "truncated": truncated,
     }
