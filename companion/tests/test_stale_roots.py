@@ -219,3 +219,32 @@ def test_a_member_with_one_root_or_nothing_gone_is_left_alone(roots):
     alone = SimpleNamespace(express_root=roots.y71, account_dir="", authorized_roots=[roots.y71])
     assert express_machine.prune_member(keep) == {}
     assert express_machine.prune_member(alone) == {}
+
+
+def test_a_data_only_folder_becoming_the_primary_keeps_the_program_that_exists(tmp_path, monkeypatch, roots):
+    """12-22 测试机：在「连接」里加一个只有数据、没有程序的文件夹，主根换过去时程序路径不跟着换成那里不存在的 ExpressI.exe
+    （否则代录报找不到 Express 程序）；新位置里真有程序才换。"""
+    from pathlib import Path
+
+    data = tmp_path / "DATA"
+    data.mkdir()
+    program = Path(roots.y70) / "ExpressI.exe"
+    program.write_bytes(b"MZ")
+    store, (member,) = _store(tmp_path, roots, ("exp_endpoint-1_secret", roots.y70, [roots.y70]))
+    cfg = store.runtime_config(member)
+    cfg.update(express_exe=str(program))
+    store.save_profile(cfg)
+    monkeypatch.setattr(express_machine, "probe_account_sets", lambda root, include_details=False: [
+        AccountSet(code="A", name="ACME", company="Acme Co.", path=roots.acme, tax_id="", writable=True, row=1)]
+        if root == str(data) else [])
+
+    express_machine.apply_roots(store, [str(data)])
+
+    saved = _load(store.path).runtime_config(member)
+    assert saved.express_root == str(data) and saved.express_exe == str(program)
+
+    (data / "ExpressI.exe").write_bytes(b"MZ")
+    saved.update(express_root=roots.y70)
+    store.save_profile(saved)
+    express_machine.apply_roots(_load(store.path), [str(data)])
+    assert _load(store.path).runtime_config(member).express_exe == str(data / "ExpressI.exe")

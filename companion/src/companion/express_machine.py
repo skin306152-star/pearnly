@@ -388,7 +388,10 @@ def apply_roots(store, roots: List[str], offline: Iterable[str] = ()) -> int:
             }
         updates["authorized_roots"] = authorized_order(roots)
         if not same_root(home, cfg.express_root):  # 主根没变就不动程序路径（与配对时的取法一致）
-            updates["express_exe"] = str(Path(home) / "ExpressI.exe")
+            moved = Path(home) / "ExpressI.exe"
+            # 新位置里真有程序才换；只有数据、没有程序的文件夹（12-22 实测）保留原来的程序路径，否则代录报找不到 Express 程序
+            if moved.is_file() or not Path(str(cfg.express_exe or "")).is_file():
+                updates["express_exe"] = str(moved)
         target = replace(cfg)
         target.update(**updates)
         targets.append((target, record.paused))
