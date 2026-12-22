@@ -22,9 +22,6 @@ from pearnly_cowork.tax import access, documents, input_vat, memory, periods, pp
 
 DOCTYPE = access.TASK
 VAT, WHT = access.VAT, access.WHT
-EDITS_MAX = 200
-ANSWERS_MAX = 50
-DELETE_MAX = 50
 SAVEPOINT = "cowork_tax_draft"
 # 草稿表里留的：各栏、合计、问题计数与来源说明；行级明细不留
 KEPT = {VAT: ("status", "draft", "kind", "period", "company", "connection", "account_set_key", "readback", "boxes",
@@ -224,7 +221,7 @@ def _edits(raw, overrides, known) -> tuple[dict, list]:
     """合并逐行改动：{"row": 记录名, ...改动} 或 {"row", "reset": true}；行不在本次取到的记录里、或改动不合法的不收，
     回 (新 overrides, 拒收的)。"""
     merged, rejected = {key: dict(value) for key, value in overrides.items()}, []
-    for item in (raw or [])[:EDITS_MAX]:
+    for item in raw or []:
         row = str((item or {}).get("row") or "").strip()[:140]
         if not row or row not in known:
             rejected.append({"row": row, "reason": "row_unknown"})
@@ -289,7 +286,7 @@ def answer(answers, draft="") -> dict:
     """记住所得类型（按收款方税号，或按分类）：[{payee_tax_id | category, income_type, income_text?, form?,
     condition?, payee_name?}]。之后重出草稿即套用。"""
     workspace = _workspace()
-    items = list(answers or [])[:ANSWERS_MAX]
+    items = list(answers or [])
     if not items:
         frappe.throw(_("tax.answer_invalid"))
     saved = []
@@ -375,7 +372,7 @@ def month_drafts(tax_id, period) -> dict:
 def labels(drafts) -> dict:
     """{草稿名: {kind, period, company, branch}}：本工作空间里的这几份申报草稿（CC 删除前的「允许」卡片用；只读）。"""
     workspace = _workspace()
-    names = [str(name or "").strip()[:140] for name in list(drafts or [])[:DELETE_MAX]]
+    names = [str(name or "").strip()[:140] for name in drafts or []]
     names = [name for name in dict.fromkeys(names) if name]
     if not names:
         return {}
@@ -389,7 +386,7 @@ def labels(drafts) -> dict:
 def delete(drafts) -> dict:
     """删草稿（连同存着的选项与逐行改动）：[草稿名]；ภ.ง.ด. 草稿同读一样要读识别记录的权限。回删掉的与没找到的。"""
     workspace = _workspace()
-    names = [str(name or "").strip()[:140] for name in list(drafts or [])[:DELETE_MAX]]
+    names = [str(name or "").strip()[:140] for name in drafts or []]
     names = [name for name in dict.fromkeys(names) if name]
     if not names:
         frappe.throw(_("tax.request_invalid"))
