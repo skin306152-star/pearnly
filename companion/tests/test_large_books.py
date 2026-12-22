@@ -52,6 +52,20 @@ def test_every_product_customer_and_supplier_is_reported_and_said_to_be_whole(ac
         assert payload["truncated"] == []
 
 
+def test_a_catalog_too_big_for_one_report_is_cut_and_says_which(acct, monkeypatch):
+    """大到服务端收不下：从最大的那张减、说明是哪张；不能让整个心跳报不上去。"""
+    _add(acct, "STMAS", STKCOD="P", STKDES="สินค้า", STKTYP="0")
+    _add(acct, "ARMAS", CUSCOD="C", CUSNAM="ลูกค้า")
+    _add(acct, "APMAS", SUPCOD="S", SUPNAM="ผู้ขาย")
+    _repeat(acct / "STMAS.DBF", 999, ("STKCOD", "K%05d"))
+    monkeypatch.setattr(CP, "CATALOG_MAX_BYTES", 20000)
+    payload = CP.catalog_payload(acct)
+    assert payload["truncated"] == ["products"] and 200 < len(payload["products"]) < 1000
+    assert len(payload["customers"]) == len(payload["suppliers"]) == 1
+    assert sum(len(json.dumps(payload[k], ensure_ascii=False).encode()) for k in ("products", "customers", "suppliers")) <= 20000
+    assert payload["fingerprint"]["stock_master_count"] == 1000   # 减的是上报的行，件数照实
+
+
 def test_every_account_is_reported_and_a_chart_cut_by_an_older_version_is_read_again(acct):
     _add(acct, "GLACC", ACCNUM="1", ACCNAM="บัญชี", ACCTYP="0", STATUS="A", GROUP="1")
     _repeat(acct / "GLACC.DBF", 3999, ("ACCNUM", "%d"))

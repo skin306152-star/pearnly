@@ -46,6 +46,7 @@ class Prepared:
     ok: bool
     payload: Dict
     created: List[Dict] = field(default_factory=list)  # [{"kind": party / item, "code", "name"}]
+    notes: Dict = field(default_factory=dict)  # 建档时要说明的（同直写回执 ``meta.notes``，例：地址放不下）
     error_code: str = ""
     error: str = ""
     outcome: Optional[str] = None
@@ -385,7 +386,7 @@ def prepare(payload: Dict, settings) -> Prepared:
         code = _failure_code(exc)
         outcome = "waiting_lock" if code == dbf_writer.ERR_WAITING_LOCK else "needs_review"
         return Prepared(False, payload, error_code=code, error=str(exc)[:300], outcome=outcome)
-    return Prepared(True, _with_codes(payload, plan), created=created)
+    return Prepared(True, _with_codes(payload, plan), created=created, notes=dict(rec.notes))
 
 
 def _failure_code(exc: Exception) -> str:
