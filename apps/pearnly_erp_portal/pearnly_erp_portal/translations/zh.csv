@@ -2991,6 +2991,7 @@ guide.step.stock_out.units,按台记录
 guide.step.stock_out.warehouse,仓库
 guide.step.stock_transfer.book,账套
 guide.step.stock_transfer.day,日期
+guide.step.stock_transfer.department,部门
 guide.step.stock_transfer.file,附件
 guide.step.stock_transfer.note,备注
 guide.step.stock_transfer.rows,物料

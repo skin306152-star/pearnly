@@ -2991,6 +2991,7 @@ guide.step.stock_out.units,รายชิ้น
 guide.step.stock_out.warehouse,คลังสินค้า
 guide.step.stock_transfer.book,ชุดบัญชี
 guide.step.stock_transfer.day,วันที่
+guide.step.stock_transfer.department,แผนก
 guide.step.stock_transfer.file,ไฟล์แนบ
 guide.step.stock_transfer.note,หมายเหตุ
 guide.step.stock_transfer.rows,สินค้า

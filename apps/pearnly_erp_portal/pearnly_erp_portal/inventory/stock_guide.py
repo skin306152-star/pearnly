@@ -223,7 +223,7 @@ def to_warehouse_options(ctx, txt="", start=0, page_length=20, codes=None):
     return _only(rows, codes) if codes is not None else _warehouse_page(rows, txt, start, page_length)
 
 
-# ── 部门（出库、入库、物料调整；调拨不带，`masters.document_department`）──────────────────────────────────────────
+# ── 部门（`masters.document_department`）──────────────────────────────────────────
 
 
 NO_DEPARTMENT = "__none__"          # 选项码：不记部门（引擎里空值算没答）
@@ -888,11 +888,10 @@ def review(ctx, draft) -> dict:
     if direction == "transfer":
         target = str(answers.get("to_warehouse") or "")
         out["lines"].append(_line(ctx, "to_warehouse", warehouses.get(target) or target, "to_warehouse"))
-    if direction != "transfer":
-        departments = {row["code"]: row["name"] for row in _departments(ctx)}
-        if departments:
-            chosen = str(answers.get("department") or (department_default(ctx) or {}).get("value") or NO_DEPARTMENT)
-            out["lines"].append(_line(ctx, "department", departments.get(chosen) or chosen, "department"))
+    departments = {row["code"]: row["name"] for row in _departments(ctx)}
+    if departments:
+        chosen = str(answers.get("department") or (department_default(ctx) or {}).get("value") or NO_DEPARTMENT)
+        out["lines"].append(_line(ctx, "department", departments.get(chosen) or chosen, "department"))
     if answers.get("purpose"):
         out["lines"].append(_line(ctx, "purpose", _(f"stock.purpose.{answers['purpose']}"), "purpose"))
     if answers.get("note"):

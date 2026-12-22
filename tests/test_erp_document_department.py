@@ -2,7 +2,7 @@
 """单据上的部门（2026-12-22，`masters.document_department`）离线检查，不连库：Frappe 与账套资料用内存替身。
 
 - 存单：人给的部门要是这家公司启用的（档名或部门编号都认），别家公司 / 停用的拒；单上原来挂着的停用部门照旧留；给空串就是不记；
-  没给这一栏才取建议值；调拨一律不带。
+  没给这一栏才取建议值。
 - 建议值：仓库绑定的 → 这类单据的默认部门（几种写法都一样才给）；没报、定不下来、账本里没有了都不给。
 - 写账：选了的带账本部门码；清空了预填的写「不记部门」；没有建议又空着的不带。
 - 共用写账规则收到的载荷：带码 → ``depcod``；不记 → ``depcod_none``；不带 → 两个键都没有。
@@ -130,10 +130,11 @@ class DocumentDepartment(unittest.TestCase):
         self.assertEqual(self.m.settle("A", "purchase")["department"], "D1")
         self.assertEqual(self.m.settle("A", "purchase", keep="D2")["department"], "D2")
 
-    def test_transfers_never_carry_a_department(self):
+    def test_a_transfer_carries_one_too_with_its_own_book_default(self):
         self.defaults(RL="01")
-        self.assertEqual(self.m.kind_of("transfer"), "")
-        self.assertIsNone(self.m.settle("A", self.m.kind_of("transfer"), "D1")["department"])
+        self.assertEqual(self.m.settle("A", self.m.kind_of("transfer"))["department"], "D1")
+        self.assertEqual(self.m.settle("A", self.m.kind_of("transfer"), "D2")["department"], "D2")
+        self.assertIsNone(self.m.settle("A", self.m.kind_of("别的"), "D1")["department"])
 
     def test_the_offer_comes_from_the_warehouse_then_the_document_type(self):
         self.defaults(RR="01", HP="01", IV="01", HS="02", PI="", OU="01")
