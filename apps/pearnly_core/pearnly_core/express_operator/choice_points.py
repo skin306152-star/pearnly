@@ -13,6 +13,7 @@
 - ``reason``：落成哪个代录原因码（``contracts.REASONS``；``master_missing`` 由引擎按位置拆成 ``party_missing`` / ``item_missing``）。
 - ``ask``（只有 CHOICE）：开始前问哪一题——``write_precheck`` 的题类；``answer``：答案走载荷的哪个键下发、选项码对哪个按钮。
   ``answer`` 为空 = **现在还没接上**（CC 桌面版遇到这个框只会按配方的默认钮点，或转人），登记在 :data:`NOT_WIRED`，只许减少。
+  ``ask`` 也为空 = 连题都没有、固定点一个钮，另登记在 :data:`FIXED_ANSWER`，理由与退出条件写在那里。
 - ``verified``：有没有原生实录（哪天哪台机器在配方的说明里）。MR.ERP 的多数还没有。
 
 这里只登记、不改行为：配方与引擎怎么点照旧。
@@ -48,6 +49,10 @@ EXPRESS_DIALOGS: List[Dict[str, Any]] = [
      "options": [{"code": "1", "button": ACCRUAL}, {"code": "2", "button": CASH_BASIS}], "verified": True},
     # 销售单存档时每个低于成本的行弹一次，只有「ตกลง」（12-22 实机；账套 ISINFO.LOSESAL = Y 才弹，直写不查）
     {"name": "below_cost", "cls": NOTICE, "match": "Message#\\.\\s*4653\\b|ต่ำกว่าทุน", "auto": True, "button": "ตกลง", "verified": True},
+    # 对方有没冲完的定金（Message#. 4652，12-22 云端真机；按钮 ตกลง = 拿定金冲这张单 / ยกเลิก = 不冲）。业务选择，**暂不接题、固定不冲**
+    # （见 :data:`FIXED_ANSWER`）。句式一并认销售一侧客户定金的同类提问（没有实机样本，``verified`` 只指采购这一条）
+    {"name": "deposit_offset", "cls": CHOICE, "match": "Message#\\.\\s*4652\\b|มัดจำ.{0,40}ค้างอยู่.{0,30}ตัดกับเอกสารนี้", "auto": True,
+     "button": "ยกเลิก", "ask": None, "answer": None, "verified": True},
     {"name": "no_history", "cls": NOTICE, "match": "(?<!\\d)(?<!\\d[.,])4108(?![.,]?\\d)", "auto": True, "button": "ตกลง", "verified": True},
     {"name": "never_bought", "cls": NOTICE, "match": "(?<!\\d)(?<!\\d[.,])4079(?![.,]?\\d)", "auto": True, "button": "ตกลง", "verified": True},
     {"name": "zero_price_list", "cls": NOTICE, "match": "(?<!\\d)(?<!\\d[.,])4107(?![.,]?\\d)", "auto": True, "button": "ตกลง", "verified": True},
@@ -83,8 +88,16 @@ DIALOGS: Dict[str, List[Dict[str, Any]]] = {EXPRESS: EXPRESS_DIALOGS, MRERP: MRE
 # 配方回的原因不是代录原因码本身、由引擎再拆的：登记它拆成哪几个
 REASON_ALIASES = {"master_missing": ("party_missing", "item_missing", "warehouse_missing", "department_missing",
                                       "unit_missing", "unknown_screen")}
-# 业务选择框里「开始前问了、但运行时不会按答案点」的（账本, 名字）：存量，只许减少（接上一个删一个）
-NOT_WIRED = frozenset({(EXPRESS, "unit")})
+# 业务选择框里「运行时不会按答案点」的（账本, 名字）：存量，只许减少（接上一个删一个）
+NOT_WIRED = frozenset({(EXPRESS, "unit"), (EXPRESS, "deposit_offset")})
+# 业务选择框里「开始前不问、固定点一个钮」的（账本, 名字）：没有对应的题（``ask`` 为空），每一项都要在这里写清为什么固定、哪天拿掉。
+#
+# - ``deposit_offset``（主会话 12-22 定）：固定「不冲」。直写录采购 / 销售从不冲定金——``companion/src/companion/dbf_writer.py``
+#   ``write_purchase`` 写单头 APTRN、进项税 ISVAT、凭证 GLJNL / GLJNLIT、APBAL 与库存 / 对方余额，赊购单头 ``REMAMT`` = 全额、``PAYAMT`` = 0
+#   （现购 HP 才记已付），不写任何定金冲抵；``dbf_sales.py`` 赊销同样 ``REMAMT`` = 全额、``RCVAMT`` = 0。代录固定不冲 = 两种写法
+#   在账上结果相同（应付 / 应收全额，定金原样留着，冲不冲留到付款 / 收款时由会计在 Express 里做），不是替人做新决定。
+#   退出条件：哪天做「冲不冲定金」这道题，必须直写、代录一起接，届时从这里和 :data:`NOT_WIRED` 里拿掉。
+FIXED_ANSWER = frozenset({(EXPRESS, "deposit_offset")})
 
 
 def of(ledger: str) -> List[Dict[str, Any]]:
@@ -117,5 +130,5 @@ def differences(ledger: str, recipe_dialogs) -> List[str]:
     return sorted(out)
 
 
-__all__ = ["BLOCK", "CHOICE", "CLASSES", "DIALOGS", "EXPRESS", "MRERP", "NOTICE", "NOT_WIRED", "REASON_ALIASES", "SESSION",
+__all__ = ["BLOCK", "CHOICE", "CLASSES", "DIALOGS", "EXPRESS", "MRERP", "FIXED_ANSWER", "NOTICE", "NOT_WIRED", "REASON_ALIASES", "SESSION",
            "SHARED_FIELDS", "choices", "differences", "of", "reasons"]
