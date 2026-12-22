@@ -3,7 +3,7 @@
 会计期、税口径、单位、仓这些「直写在电脑上才定」的在更前一步 ``masters.prepare`` 与直写用同一套函数定好。"""
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from ..logger import get_logger
 from .book import Book
