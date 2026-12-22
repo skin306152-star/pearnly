@@ -753,7 +753,7 @@ def test_a_line_discount_goes_into_the_cell_after_the_price_and_reads_back():
     line = draft.lines[0]
     line.qty, line.unit_price, line.want = "120", "15.8925", "1907.10"
     draft.lines, draft.expected = [line, Line(line.item_code, "2", "100", line.loc)], {}
-    assert fit_lines(draft, 3, 1) == [] and line.disc == "0.06"
+    line.disc, line.unit_price = "0.06", "15.893"  # 免税与应税混着的单，凑整留在行上
     recs, sim, site, _shots = run_docs([draft])
     assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == []
     rows = [(r["UNITPR"], r["DISCAMT"], r["TRNVAL"]) for r in FakeBook(sim)._table("STCRD") if r["DOCNUM"] == recs[0]["docnum"]]
@@ -935,3 +935,48 @@ def test_a_complete_document_whose_void_did_not_take_is_named_and_read_first_nex
     engine.check_totals = stop
     rec = engine.run(draft)
     assert (rec["voided"], rec["placeholders"], rec["recheck"]) == ([], ["RR0000001"], True)
+
+
+def test_the_rounding_leftover_goes_into_the_header_discount_before_the_lines():
+    """单头折扣不会变成这件物料下次的默认折扣（12-22 原生记录 RR2400201）；行合计多几分，单据合计与票面一致。"""
+    for doc in (*samples(),):
+        for background in (False, True):
+            draft = Draft(doc.doc_id, doc.doc_type, doc.date, doc.party_code, [Line("501780", "120", "15.8925", want="1907.10"),
+                          Line("500310", "2", "100")], ref_no=doc.ref_no, vat_included=doc.vat_included)
+            want = draft.totals()
+            assert fit_lines(draft, 3, 1) == [] and draft.head_disc == "0.06"
+            assert draft.totals() == want
+            sim = FakeExpress(RECIPE.data, background=background)
+            rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+            assert rec["outcome"] == "saved" and rec["readback"]["ok"], (doc.doc_type, rec["detail"], rec["readback"])
+            head = (sim.book["APTRN"] + sim.book["ARTRN"])[0]
+            assert head["DISCAMT"] == 0.06 and [r["DISCAMT"] for r in sim.book["STCRD"]] == [0.0, 0.0]
+
+
+def test_a_supplier_without_a_rate_gets_the_invoice_rate_before_the_lines():
+    """D-13：原生记录 RR0000668：税率格在进明细前能填，一进明细就变灰。"""
+    for both in (False, True):
+        draft = samples()[0]
+        draft.tax_rate = "7"
+        if both:
+            draft.lines = [Line("501780", "120", "15.8925", want="1907.10")]
+            fit_lines(draft, 3, 1)
+        sim = FakeExpress(RECIPE.data)
+        sim.party_rates = {draft.party_code: "0.00"}
+        rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+        assert rec["outcome"] == "saved" and rec["readback"]["ok"], (rec["detail"], rec["readback"])
+        assert sim.book["APTRN"][0]["VATRAT"] == 7.0 and sim.book["APTRN"][0]["VATAMT"] > 0
+    draft = samples()[0]
+    sim = FakeExpress(RECIPE.data)
+    sim.party_rates = {draft.party_code: "0.00"}
+    assert Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)["outcome"] != "saved"  # 没填就录不成
+
+
+def test_a_slow_express_does_not_walk_past_the_header_discount():
+    draft = samples()[0]
+    draft.lines = [Line("501780", "120", "15.8925", want="1907.10")]
+    fit_lines(draft, 3, 1)
+    sim = FakeExpress(RECIPE.data)
+    _late_enter(sim, lambda s: s.focus == ("head", "ประเภทราคา"))
+    rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
+    assert sim.held_once and rec["outcome"] == "saved" and rec["readback"]["ok"], rec["detail"]

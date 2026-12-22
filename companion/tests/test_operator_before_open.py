@@ -107,18 +107,30 @@ def _fit(*rows, places=(3, 1)):
     from companion.express_operator.draft import fit_lines
 
     draft = from_payload("D1", _lines(*rows))
-    return fit_lines(draft, *places), [(line.unit_price, line.disc, str(line.amount)) for line in draft.lines]
+    unfit = fit_lines(draft, *places)
+    assert all(not line.disc for line in draft.lines)
+    return unfit, [(line.unit_price, str(line.amount)) for line in draft.lines], draft.head_disc
 
 
 def test_lines_take_the_books_decimals_and_still_make_the_line_amount():
     assert _fit(("3", "33.3333", "100.00"), ("120", "15.8925", "1907.10"), ("2", "100", "200.00")) == \
-        ([], [("33.333", "", "100.00"), ("15.893", "0.06", "1907.10"), ("100", "", "200.00")])
-    assert _fit(("3", "33.3333", "100.00"), places=(2, 3)) == ([], [("33.34", "0.02", "100.00")])  # 两位小数怎么取都差几分：填折扣格
-    assert _fit(("10", "100", "900.00")) == ([], [("90", "", "900.00")])  # 真折扣体现在单价里，不进折扣格
-    assert _fit(("120", "15.89", "1907.10")) == ([], [("15.893", "0.06", "1907.10")])  # 服务端摊折扣后单价只留两位：不误拦
-    assert _fit(("2", "90", "200.00")) == ([], [("100", "", "200.00")])  # 票面单价乘出来不够：按行金额
+        ([], [("33.333", "100.00"), ("15.893", "1907.16"), ("100", "200.00")], "0.06")
+    assert _fit(("3", "33.3333", "100.00"), ("3", "33.3333", "100.00"), places=(2, 3)) == \
+        ([], [("33.34", "100.02")] * 2, "0.04")  # 怎么取都差几分：各行合起来填单头折扣
+    assert _fit(("10", "100", "900.00")) == ([], [("90", "900.00")], "")  # 真折扣体现在单价里，不进折扣格
+    assert _fit(("120", "15.89", "1907.10")) == ([], [("15.893", "1907.16")], "0.06")  # 服务端摊折扣后单价只留两位：不误拦
+    assert _fit(("2", "90", "200.00")) == ([], [("100", "200.00")], "")  # 票面单价乘出来不够：按行金额
     assert _fit(("2.25", "10", "22.50"))[0] == [1]  # 数量只留一位
     assert _fit(("2.25", "10", "22.50"), places=(2, 3))[0] == []
+
+
+def test_a_document_with_exempt_and_taxable_lines_keeps_the_leftover_on_its_line():
+    from companion.express_operator.draft import fit_lines
+
+    pay = _lines(("3", "33.3333", "100.00"), ("2", "100", "200.00"))
+    pay["items"][1]["vat_exempt"] = True
+    draft = from_payload("D1", pay)
+    assert fit_lines(draft, 2, 1) == [] and (draft.head_disc, [line.disc for line in draft.lines]) == ("", ["0.02", ""])
 
 
 def test_a_quantity_the_book_cannot_hold_stops_before_express(monkeypatch):
@@ -129,18 +141,20 @@ def test_a_quantity_the_book_cannot_hold_stops_before_express(monkeypatch):
     assert _look(_lines(("2.25", "10", "22.50"))) is None  # 读不到小数位不拦
 
 
-def test_a_purchase_with_vat_from_a_supplier_whose_rate_is_zero_stops_before_express():
-    """D-13（12-22 真机 RR0000665）：Express 按供应商档上的税率 0 带出，税算不出来、合计对不上。客户档没有这一栏。"""
-    def look(doctype, party, table, column, vat="0.70", **master):
+def test_a_purchase_with_vat_from_a_supplier_whose_rate_is_zero_gets_the_invoice_rate():
+    """D-13（12-22 真机 RR0000665）：Express 按供应商档上的税率 0 带出，税算不出来——进明细前改成票面的（同直写）。客户档没有这一栏。"""
+    def look(doctype, party, table, column, vat="0.70", rate=7.0, **master):
         pay = payload(doctype, party, "501780", "1", "10.00", 1, 1)
-        pay.update(base_amount="10.00", vat_amount=vat, total_amount=str(10 + float(vat)))
+        pay.update(base_amount="10.00", vat_amount=vat, total_amount=str(10 + float(vat)), vat_rate=rate)
         book = _book()
         next(r for r in book.masters[table] if r[column] == party).update(master)
-        found = precheck.before_open(from_payload("D1", pay), pay, "/nowhere", book=book)
-        return found and found["reason"]
+        draft = from_payload("D1", pay)
+        found = precheck.before_open(draft, pay, "/nowhere", book=book)
+        return found["reason"] if found else draft.tax_rate
 
-    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=0.0) == "tax_setting_mismatch"
-    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=7.0) is None
-    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=None) is None
-    assert look("RR", "P001", "APMAS", "SUPCOD", vat="0.00", VATRAT=0.0) is None
-    assert look("IV", "5001", "ARMAS", "CUSCOD", VATRAT=0.0) is None
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=0.0) == "7"
+    assert look("RR", "P001", "APMAS", "SUPCOD", rate=0, VATRAT=0.0) == "tax_setting_mismatch"  # 不知道该填几
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=7.0) == ""
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=None) == ""
+    assert look("RR", "P001", "APMAS", "SUPCOD", vat="0.00", VATRAT=0.0) == ""
+    assert look("IV", "5001", "ARMAS", "CUSCOD", VATRAT=0.0) == ""
