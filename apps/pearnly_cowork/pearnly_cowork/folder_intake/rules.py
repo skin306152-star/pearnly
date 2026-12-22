@@ -1,7 +1,7 @@
 """自动录入规则：网页建、改、启停、立即运行、看运行记录（只经本域写，判据与新建录入同一套）。
 
 规则就是「新建录入」弹窗那一组前置条件（Express 连接、年度账套、进项 / 销项、服务 / 存货、存货科目组），
-外加文件夹、每月几号几点和「这一类以后都这样处理」的默认值。谁存或启用规则，谁就是负责人：自动推送以他的身份
+外加文件夹、每月几号几点和「这一类以后都这样处理」的默认值。建规则的人是负责人，之后别人改、启用都不换（原负责人跑不了了才由动手的人接）：自动推送以他的身份
 做与网页「提交」完全相同的事，每次推送前照现有判据重核他的录入权限与连接使用授权。
 
 2026-10-12 起新建的任务（`include_existing`）到点处理文件夹里本任务还没处理过的所有文件，含建任务前已有的；
@@ -23,7 +23,7 @@ from pearnly_cowork.connections import batch_fields
 from pearnly_cowork.connections import desktop_update
 from pearnly_cowork.connections import preparation
 from pearnly_cowork.connections import service as connections
-from pearnly_cowork.folder_intake import agent, contracts, destinations, follow, inbox, readers
+from pearnly_cowork.folder_intake import agent, contracts, destinations, follow, inbox, ownership, readers
 from pearnly_cowork.folder_intake.access import FILE, RULE, RUN, read, write
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
@@ -55,6 +55,12 @@ def _connection(name):
 
 def _require():
     scope.require("intake")
+
+
+def _own(rule):
+    """取到一条任务后核负责人：只看自己的人碰到别人的任务，按没有权限拒绝。"""
+    scope.require_own(rule.rule_owner)
+    return rule
 
 
 def _managed_connection(name):
@@ -368,7 +374,7 @@ def save(values, *, cc_session=None):
     if root not in roots:
         frappe.throw(_("cowork.folder.root_invalid"))
     device, reader = pair
-    rule = read(RULE, name, for_update=True) if name else frappe.new_doc(RULE)
+    rule = _own(read(RULE, name, for_update=True)) if name else frappe.new_doc(RULE)
     if name and rule.connection != doc.name:
         # 换目标 ERP 等于另一个任务：原任务停用，另建一个。
         frappe.throw(_("cowork.folder.connection_fixed"))
@@ -379,7 +385,7 @@ def save(values, *, cc_session=None):
     previous = _reminding(rule) if name else None
     place = (readers.of(rule), rule.root_id, (rule.folder or "").casefold()) if name else None
     rule.update({"title": title, "workspace": doc.workspace, "client": doc.client or "", "connection": doc.name,
-                 "reader": reader, "reader_device": device, "rule_owner": frappe.session.user,
+                 "reader": reader, "reader_device": device, "rule_owner": ownership.owner_after(rule),
                  "account_set_key": account_set_key,
                  "account_label": label, "company": link["company"], "company_branch": link["branch"],
                  "direction": direction, "posting_kind": posting_kind, "payment": payment, "root_id": root, "folder": folder,
@@ -406,7 +412,7 @@ def save(values, *, cc_session=None):
     if int(rule.remind or 0) and _reminding(rule) != previous:
         rule.remind_since = now_datetime()
     ref = contracts.session_ref(cc_session)
-    if ref:
+    if ref and rule.rule_owner == frappe.session.user:  # 对话只记负责人自己的（同 `set_enabled`）
         rule.cc_session = ref
     if before != _routing(rule) or not name:
         rule.rule_revision = int(rule.rule_revision or 0) + 1
@@ -551,13 +557,13 @@ def set_enabled(name, enabled=None, *, remind=None, remind_times=None, cc_sessio
     """启用 / 停用、开关提醒、改提醒时刻（``None`` = 不变；网页 `api.set_enabled(name, enabled)` 只管启停）。
     给了 `remind_times` 而没给 `remind` 就是要提醒（打开）；这次动了提醒而提醒开着时，当天的提醒要早于运行时间。
 
-    重新启用时「启用时刻」改成现在、负责人换成启用的人。新任务（`include_existing`）不重新拍底：启用时刻只当排程下限
+    重新启用时「启用时刻」改成现在，负责人不变（原负责人跑不了了才换成启用的人，`ownership.owner_after`）。新任务（`include_existing`）不重新拍底：启用时刻只当排程下限
     （启用当下不补跑已错过的时刻），到点照样处理停用期间放进来、还没处理过的文件；老任务照旧重新拍底，这之前放进
     文件夹的文件不处理（用户 2026-10-07 的口径只对老任务保留）。提醒开着时，刚打开、改了提醒时刻或重新启用，
     `remind_since` 记成现在。
-    `cc_session` 只在操作的人就是（或这次重新启用后成了）负责人时记下：提醒挂回负责人自己的对话。"""
+    `cc_session` 只在操作的人就是（或这次接手成了）负责人时记下：提醒挂回负责人自己的对话。"""
     _require()
-    rule = read(RULE, name, for_update=True)
+    rule = _own(read(RULE, name, for_update=True))
     _connection(rule.connection)
     try:
         times = None if remind_times is None else contracts.remind_times(remind_times)
@@ -570,7 +576,7 @@ def set_enabled(name, enabled=None, *, remind=None, remind_times=None, cc_sessio
         if enabled and not rule.enabled:
             _no_overlap(readers.of(rule), rule.root_id, rule.folder or "", rule.name)
             rule.active_since = now_datetime()
-            rule.rule_owner = frappe.session.user
+            rule.rule_owner = ownership.owner_after(rule)
             # 重新启用：提醒也从现在起算（停用期间的时段不补发）
             previous = None
         if enabled != int(rule.enabled or 0):
@@ -591,7 +597,7 @@ def set_enabled(name, enabled=None, *, remind=None, remind_times=None, cc_sessio
         rule.remind_since = now_datetime()
         changed = True
     ref = contracts.session_ref(cc_session)
-    # 对话只记负责人自己的（重新启用的人就是新负责人）：别人在自己的对话里替负责人开关提醒或停用，不把负责人的对话换掉
+    # 对话只记负责人自己的（原负责人跑不了、这次接手的也算）：别人在自己的对话里替负责人开关提醒或停用，不把负责人的对话换掉
     if ref and ref != rule.cc_session and rule.rule_owner == frappe.session.user:
         rule.cc_session = ref
         changed = True
@@ -612,7 +618,7 @@ def delete(names):
     for name in dict.fromkeys(names):
         if not frappe.db.exists(RULE, name):
             continue
-        rule = read(RULE, name, for_update=True)
+        rule = _own(read(RULE, name, for_update=True))
         _connection(rule.connection)
         inline += frappe.get_all(FILE, filters={"rule": rule.name, "route": "inline"}, pluck="name",
                                  ignore_permissions=True)
@@ -629,7 +635,7 @@ def delete(names):
 def run_now(name):
     """立即运行：只记一个请求号，小助手下一次同步时取走并开跑；网页请求里不建原件、不交识别。"""
     _require()
-    rule = read(RULE, name, for_update=True)
+    rule = _own(read(RULE, name, for_update=True))
     doc = _connection(rule.connection)
     if not rule.enabled:
         frappe.throw(_("cowork.folder.rule_disabled"))
@@ -655,7 +661,7 @@ def listing():
             frappe.clear_messages()
             continue
         usable.append({"name": doc.name, "label": connection.get("label") or doc.name})
-        for name in frappe.get_all(RULE, filters={"connection": doc.name}, pluck="name",
+        for name in frappe.get_all(RULE, filters={"connection": doc.name, **ownership.rule_filters()}, pluck="name",
                                    order_by="creation asc", ignore_permissions=True):
             row = project(read(RULE, name))
             # 文件夹在不在、小助手在不在线，看的是读文件夹的那台电脑上的那个成员（`reader` + `reader_device`）。
@@ -808,7 +814,7 @@ def counts(rule, since=None):
 
 def runs(name):
     _require()
-    rule = read(RULE, name)
+    rule = _own(read(RULE, name))
     _connection(rule.connection)
     rows = frappe.get_all(RUN, filters={"rule": rule.name}, order_by="started_at desc", limit=20,
                           fields=["name", "trigger", "started_at", "scanned_at", "found", "new_files", "skipped",
@@ -836,7 +842,7 @@ def pos_file(name):
     if not isinstance(name, str) or not frappe.db.exists(FILE, name):
         frappe.throw(_("cowork.folder.entry_missing"))
     entry = read(FILE, name)
-    rule = read(RULE, entry.rule)
+    rule = _own(read(RULE, entry.rule))
     _connection(rule.connection)
     if not contracts.is_table(entry.filename) or not entry.source_file:
         frappe.throw(_("cowork.folder.entry_missing"))

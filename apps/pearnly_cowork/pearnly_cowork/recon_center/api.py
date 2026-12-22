@@ -76,7 +76,7 @@ def titles(kind, task_ids) -> dict:
     if not workspace or not names:
         return {}
     doctype = vat_check_service.TASK if kind == "vat" else _tasks(kind).task
-    rows = frappe.get_all(doctype, filters={"workspace": workspace, "name": ["in", names]}, fields=["name", "title"],
+    rows = frappe.get_all(doctype, filters={"workspace": workspace, "name": ["in", names], **scope.own_filters(doctype)}, fields=["name", "title"],
                           limit_page_length=len(names))
     return {row.name: row.title or row.name for row in rows}
 
