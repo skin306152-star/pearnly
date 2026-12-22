@@ -100,7 +100,7 @@ def _recognize(doc, frozen, examples, source):
             # 交的时候够、轮到识别时余额用完了：当场落定失败、说余额不足，不让人看着「识别中」等到排队过期（12-22）。
             # 充值后要自己接着做的来源（文件夹任务，用户 10-07 定）照旧推迟着等
             if exc.reason != "insufficient_balance" or any(
-                    frappe.get_attr(path)(doc.name) for path in frappe.get_hooks("cowork_ocr_waits_for_balance") or []):
+                    frappe.get_attr(path)(doc) for path in frappe.get_hooks("cowork_ocr_waits_for_balance") or []):
                 raise
             raise Refused(exc.reason) from None
     if frozen.get("input_engine") == roundtrip.ENGINE:
