@@ -16,6 +16,9 @@ from typing import Any, List, Mapping
 
 MODES = ("chat", "operator")                                   # chat = 直写，operator = 代录
 LEDGERS = ("express_local", "express_cloud", "mrerp")          # 这项业务面向哪几种账本
+# 代录只面向这几种（12-22 用户定不做 MR.ERP 代录）：各产品各业务声明的 ``ledgers`` 在代录模式里再与它取交集（:func:`ledgers_of`），
+# 声明不用逐份另写；与 `express_operator.contracts.operable` 一致（测试守着）
+OPERATOR_LEDGERS = ("express_local", "express_cloud")
 DOCUMENTS, FORM, CHAT = "documents", "form", "chat"
 SOURCES = (DOCUMENTS, FORM, CHAT)
 INPUTS = ("choice", "multi", "amounts", "split", "file", "month", "number", "text", "date", "time", "questions")
@@ -210,6 +213,11 @@ def problems(guide: Any) -> List[str]:
     return [f"{name}: {text}" for text in out]
 
 
+def ledgers_of(guide: Mapping[str, Any], mode: str) -> List[str]:
+    """这项业务在这个模式里面向哪几种账本（代录不含 MR.ERP，:data:`OPERATOR_LEDGERS`）。"""
+    return [ledger for ledger in guide.get("ledgers") or () if mode != "operator" or ledger in OPERATOR_LEDGERS]
+
+
 def paths(guide: Mapping[str, Any]) -> List[str]:
     """声明里出现的全部点路径（闸门按源码核它们指向的函数在不在）。"""
     found = [guide[key] for key in PATH_KEYS if _is_path(guide.get(key))]
@@ -224,6 +232,6 @@ def complete(guide: Mapping[str, Any]) -> bool:
 
 
 __all__ = ["ALWAYS", "ASK", "AUTO", "CHAT", "CONSENTS", "DOCUMENT_HOOKS", "DOCUMENTS", "EXPIRES", "FORM", "GUIDE_KEYS", "ICONS", "INPUTS", "LEDGERS",
-           "MODES", "OPTION_INPUTS", "PATH_KEYS", "QUESTION_INPUTS", "REMEMBER", "REMEMBER_SCOPES", "SEARCH_INPUTS", "SOURCES", "STEP_KEYS",
+           "MODES", "OPERATOR_LEDGERS", "OPTION_INPUTS", "PATH_KEYS", "QUESTION_INPUTS", "REMEMBER", "REMEMBER_SCOPES", "SEARCH_INPUTS", "SOURCES", "STEP_KEYS",
            "STEP_PATHS", "SUB_INPUTS", "TIERS", "WHEN_TESTS",
-           "complete", "paths", "problems"]
+           "complete", "ledgers_of", "paths", "problems"]

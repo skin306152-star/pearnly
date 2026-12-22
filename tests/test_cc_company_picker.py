@@ -126,6 +126,7 @@ assert.equal(useCompanyPicker.getState().current, null);
         self.run_page(r"""
 import { refreshProjects, resetProjects } from "@/lib/managed-agents/projects";
 import { CHOICES_PAGE, listChoices } from "@/lib/companies";
+import { useListMode } from "@/lib/managed-agents/list-mode";
 const g = globalThis as any;
 const ok = (message: any) => ({ ok: true, status: 200, json: async () => ({ message }) });
 const API = "pearnly_cowork.companies.api.";
@@ -160,7 +161,68 @@ await listChoices("", "", 0);
 const plain = new URL(asked.find((u) => u.includes(API + "choices"))!, "https://site.test").searchParams;
 assert.equal(plain.has("adapter"), false);
 assert.equal(plain.has("search"), false);
+assert.equal(plain.has("mode"), false);
+// 12-22 用户定：代录模式打开的带 mode，服务端不给 MR.ERP
+useListMode.setState({ mode: "operator" });
+asked.length = 0;
+await listChoices("", "", 0);
+assert.equal(new URL(asked.find((u) => u.includes(API + "choices"))!, "https://site.test").searchParams.get("mode"), "operator");
 """)
+
+    def test_a_company_that_cannot_be_operated_is_dropped_from_the_draft_in_operator_mode(self):
+        # 12-22 用户定：代录不含 MR.ERP。正选着它切到代录、刷新后恢复、链接带进来的都清掉，从不含 MR.ERP 的名单重选；直写不受影响
+        self.run_page(r"""
+import { noteOperator, refreshProjects, resetProjects, setDraft, useProjects } from "@/lib/managed-agents/projects";
+import { useListMode } from "@/lib/managed-agents/list-mode";
+import { loadOfferedForProject } from "@/lib/business";
+import { parseCounts } from "@/lib/companies";
+const g = globalThis as any;
+const ok = (message: any) => ({ ok: true, status: 200, json: async () => ({ message }) });
+let off = true;
+g.respond = async (method: string) => {
+  if (method === "projects") return ok({ kind: "company", period: true, scope: true, api: "x.", sections: [],
+    projects: [{ id: "MR", title: "MR", ...(off ? { operator: false } : {}) }, { id: "EX", title: "EX" }] });
+  if (method === "businesses") return ok({ chat: ["purchase"], operator: [], no_operator: true });
+  return ok(null);
+};
+const draft = () => useProjects.getState().draft.project;
+const mode = (m: "chat" | "operator") => useListMode.setState({ mode: m });
+resetProjects();
+await refreshProjects();
+// 直写里照选；切到代录那一刻清掉，Express 的留着
+setDraft({ project: "MR", period: "2026-12" });
+assert.equal(draft(), "MR");
+mode("operator");
+assert.equal(draft(), "");
+setDraft({ project: "EX", period: "2026-12" });
+assert.equal(draft(), "EX");
+setDraft({ project: "MR", period: "2026-12" });  // 代录里从别处带进来（链接、占位行）也挂不上
+assert.equal(draft(), "");
+mode("chat");
+setDraft({ project: "MR", period: "2026-12" });
+assert.equal(draft(), "MR");
+// 侧栏里没有的公司（刚在弹窗里选的）：新建页按公司取菜单时服务端说了才知道，知道的那一刻清掉
+setDraft({ project: "NEW", period: "2026-12" });
+mode("operator");
+assert.equal(draft(), "NEW");
+await loadOfferedForProject("NEW");
+assert.equal(draft(), "");
+// 公司后来改接 Express：侧栏列表重取就能选了
+mode("chat");
+off = false;
+await refreshProjects();
+mode("operator");
+setDraft({ project: "MR", period: "2026-12" });
+assert.equal(draft(), "MR");
+noteOperator([{ id: "MR", ok: false }]);
+assert.equal(draft(), "");
+// 待处理占位行带着「不能代录」
+const months = parseCounts({ total: 2, months: [{ company: "MR", month: "2026-12", count: 1, operator: false }, { company: "EX", month: "2026-12", count: 1 }] } as any).months!;
+assert.deepEqual(months.map((row) => row.operator), [false, undefined]);
+""")
+        projects = read("components/assistant-ui/projects.tsx")
+        self.assertIn("{!noNew && <GroupNew onClick={onNew} />}", projects)
+        self.assertIn("!(operator && row.operator === false)", projects)
 
 
 if __name__ == "__main__":

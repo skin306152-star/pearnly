@@ -226,6 +226,20 @@ def tier_of(ref: str, kind: str, evidence: Dict[str, Any], root: Path = ROOT) ->
 
 # ---- 引导声明的指纹（同提交检查用）----
 
+def _declaration():
+    """`assistant.guide.declaration`（纯规则、不依赖框架）。"""
+    global _RULES
+    if _RULES is None:
+        path = ROOT / "apps/pearnly_core/pearnly_core/assistant/guide/declaration.py"
+        spec = importlib.util.spec_from_file_location("cc_coverage_declaration", path)
+        _RULES = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_RULES)
+    return _RULES
+
+
+_RULES = None
+
+
 def signature(guides: Dict[str, List[Dict[str, Any]]]) -> set:
     return {(app, g.get("id"), tuple(sorted(g.get("modes") or ())), tuple(sorted(g.get("ledgers") or ())), g.get("source"),
              "review" in g, "confirm" in g, "result" in g) for app, items in guides.items() for g in items}
@@ -238,6 +252,11 @@ def complete(guide: Dict[str, Any]) -> bool:
 
 
 # ---- 主检查 ----
+
+def ledgers_in(guide: Dict[str, Any], mode: str) -> Tuple[str, ...]:
+    """这份声明在这个模式里面向的账本：代录不含 MR.ERP（12-22 用户定，规则在 `assistant.guide.declaration.ledgers_of`，这里同一份）。"""
+    return tuple(_declaration().ledgers_of(guide, mode))
+
 
 def _declared(guides, app: str, mode: str, guide_id) -> Dict[str, Any] | None:
     return next((g for g in guides.get(app, []) if g.get("id") == guide_id and mode in g.get("modes", ())), None)
@@ -289,7 +308,7 @@ def check(rows: List[Dict[str, Any]], guides: Dict[str, List[Dict[str, Any]]], l
                     errors.append(f"{name}.{group}: {exc}")
                     continue
                 where = f"{name}.{group}" + (f"[{ledger}]" if ledger else "")
-                covers_ledger = declared is not None and (not ledger or ledger in declared.get("ledgers", ()))
+                covers_ledger = declared is not None and (not ledger or ledger in ledgers_in(declared, mode))
                 line = LEDGER_LINE.get(ledger)
                 is_open = line_state.get((line, group), (True, ""))[0] if line and lines is not None else True
                 link = links.get(key) or {}
@@ -301,7 +320,7 @@ def check(rows: List[Dict[str, Any]], guides: Dict[str, List[Dict[str, Any]]], l
                         errors.append(f"{where}: marked done but the guide only has an opening line (source chat)")
                     elif not complete(declared):
                         errors.append(f"{where}: marked done but the guide has no confirm / result (or no review while it writes)")
-                    if ledger and ledger not in declared.get("ledgers", ()):
+                    if ledger and ledger not in ledgers_in(declared, mode):
                         errors.append(f"{where}: marked done but the guide does not cover {ledger}")
                     if evidence is not None and not page:
                         errors.append(f"{where}: marked done but no page flow is registered for {key} (link.page_flows)")
@@ -358,7 +377,7 @@ def check(rows: List[Dict[str, Any]], guides: Dict[str, List[Dict[str, Any]]], l
                     errors.append(f"{app}: guide {guide.get('id')!r} is declared but no row of {DATA_REL} has guide = {guide.get('id')!r}")
                     continue
                 for mode in guide.get("modes", ()):
-                    for ledger in guide.get("ledgers", ()):
+                    for ledger in ledgers_in(guide, mode):
                         if (app, guide["id"], mode, ledger) not in covered and (app, guide["id"], mode, "") not in covered:
                             errors.append(f"{app}: guide {guide['id']!r} for {mode} on {ledger} has no cell marked half / done / wait "
                                           f"(row guide = {guide['id']!r}, group {group_of.get(mode)})")

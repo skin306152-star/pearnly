@@ -802,7 +802,8 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None) -> int:
 
 
 
-# 代录对话 × 账本是 MR.ERP 的公司：ERP 代录写的是 Express，MR.ERP 账套还不能代录（文字 ``guide.reason.operator_mrerp``；接通时随格子删）
+# 代录对话 × 账本是 MR.ERP 的公司：代录不写 MR.ERP（文字 ``guide.reason.operator_mrerp``）。12-22 起代录里选不到这类公司，
+# 只有早先挂着它的代录对话、公司后来改接 MR.ERP 时会走到
 OPERATOR_MRERP = operator_contracts.OPERATOR_MRERP
 
 
@@ -868,7 +869,7 @@ def _check(company, doc_ids) -> dict:
             continue
         if ledger_mrerp:
             if _operator_conversation():  # loop-query: 单据逐张判，一批有上限（同上收单记录）
-                # 已经是 ERP 单据的同一判据（12-22）：代录对话里 MR.ERP 账本没有电脑会录，不按直写判成能写
+                # 已经是 ERP 单据的同一判据（12-22）：代录不写 MR.ERP，不按直写判成能写
                 documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": OPERATOR_MRERP})
                 continue
             documents.append(mrerp_view(doc_id, *found))

@@ -105,7 +105,7 @@ class Target(Framework):
     def test_the_constant_off_keeps_every_company_on_express(self):
         db = MagicMock()
         db.get_value.return_value = "mrerp"
-        self.assertTrue(contracts.MRERP_OPERATOR_ENABLED)  # 11-22 用户定对用户开放
+        self.assertFalse(contracts.MRERP_OPERATOR_ENABLED)  # 12-22 用户定不做 MR.ERP 代录（11-22 开过）
         with patch.object(frappe, "db", db), patch.object(contracts, "MRERP_OPERATOR_ENABLED", False):
             self.assertEqual(operator_source.target("CO-1"), "express")
             self.assertFalse(db.get_value.called)  # 关着连公司都不读

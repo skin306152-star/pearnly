@@ -185,20 +185,12 @@ def target(company) -> str:
 
 
 def unavailable(company, user) -> str:
-    """这家公司的账本此刻代录承接不了的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP 的，要 :func:`target` 接上了 MR.ERP、
-    并且 ``user`` 有电脑报过能录它（心跳 ``operator_targets``）才承接；现在代录只写 Express，两样都没有。"""
-    from pearnly_core.cc_desktop import devices
-    from pearnly_core.cc_desktop.wire import route_contracts
+    """这家公司的账本不能代录的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP 的（``contracts.operable``，12-22 用户定不做）；
+    账本种类同选公司弹窗的标签（`masters.cc_service.ledger_kind`）。"""
     from pearnly_core.express_operator import contracts as operator_contracts
-    from pearnly_erp_portal.mrerp import push as mrerp_push
+    from pearnly_erp_portal.masters import cc_service
 
-    if not mrerp_push.handles(company):
-        return ""
-    wanted = operator_contracts.TARGET_MRERP
-    if target(company) == wanted and any(route_contracts.operates(peer, wanted) and route_contracts.serves(peer.users, user)
-                                         for peer in devices.peers().values()):
-        return ""
-    return operator_contracts.OPERATOR_MRERP
+    return "" if not company or operator_contracts.operable(cc_service.ledger_kind(company)) else operator_contracts.OPERATOR_MRERP
 
 
 def _intake_row(row) -> dict:

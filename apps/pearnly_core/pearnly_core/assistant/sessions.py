@@ -787,6 +787,9 @@ def pending_months(items) -> list:
     没有是空串（页面出占位行，点了才建）。只读；没登录、没配引擎时一律空串。"""
     months = contracts.pending_months(items)
     user, code = frappe.session.user, config.engine_code()
+    # 不能代录的公司（账本是 MR.ERP）带 ``operator: False``：代录模式的侧栏不出它的占位行（12-22）
+    off = projects.no_operator([item["company"] for item in months], user) if months else set()
+    months = [{**item, "operator": False} if item["company"] in off else item for item in months]
     if not months or not user or user == "Guest" or not code:
         return [{**item, "conversation": ""} for item in months]
     rows = frappe.get_all(SESSION, filters={"user": user, "engine_code": code, "archived": 0, "operator_task": UNFILED,

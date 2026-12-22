@@ -1,6 +1,8 @@
 # ADR-026：代录：执行目标与边界（Express 桌面程序 / MR.ERP 网页）
 
 - 状态：已采纳（2026-11-02，主会话 main-2 审定评估 §12.1；第 1 步「代录目标分路」随本 ADR 提交）。
+  **2026-12-22 用户定：MR.ERP 代录不做。** `MRERP_OPERATOR_ENABLED` 关掉（11-22 开过）；代录模式里选公司 / 账套的地方都不出 MR.ERP
+  （`contracts.operable` 一处判，引导声明见 `declaration.OPERATOR_LEDGERS`），服务端拒，直写不变。本文里 MR.ERP 目标的部分不再推进。
 - 关联：[MR.ERP 代录与 ERP 左侧公司评估](../work/2026-11-02-mrerp-operator-and-erp-company-评估.md)（§0、§4、§5、§7、§13、§14、§12.1）、
   [Express 代录评估](../work/2026-10-26-express-operator-product-评估.md)（§14、§15、11-02 各节）、
   [第 1 步施工记录](../work/2026-11-02-cc-operator-target.md)。

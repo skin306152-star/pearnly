@@ -794,6 +794,11 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual(out["adapters"], ["express", "mrerp"])
         self.assertEqual({row["adapter"] for row in service.choices(adapter="mrerp")["rows"]}, {"mrerp"})
         self.assertEqual(service.choices(adapter="bogus")["rows"], out["rows"])  # 不认识的标签当没筛
+        # 12-22 用户定：代录模式打开的不出 MR.ERP（已建的、没建的、标签都没有）；别的 mode 照旧
+        operator = service.choices(mode="operator")
+        self.assertEqual((operator["adapters"], {row["adapter"] for row in operator["rows"]}), (["express"], {"express"}))
+        self.assertEqual(service.choices(adapter="mrerp", mode="operator")["rows"], [])
+        self.assertEqual(service.choices(mode="chat"), out)
         self.assertEqual([row["identity"] for row in service.choices("xyz")["rows"]], [f"tax:{OTHER_TAX}"])
         # 我有对话的在前，其余按名称；一页最多 50，按 start 往后翻
         mr = make("M1", "2569")

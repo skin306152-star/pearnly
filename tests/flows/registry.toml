@@ -3778,19 +3778,49 @@ covers = [
 ]
 
 [[flow]]
-id = "cowork.cc.guide.operator-mrerp"
-title = "Cowork CC 代录 × MR.ERP 账本：没有电脑会录时菜单不出采购 / 销售、直接开被拒并说「MR.ERP 账套暂不支持代录」、不收文件不排队；电脑报上来入口自己就开；直写不受影响"
-module = "scripts/flows/cowork_cc_guide_operator_mrerp.py"
+id = "cc.operator-no-mrerp"
+title = "ERP CC 代录选不到 MR.ERP 的公司：正选着它切到代录会清掉、选公司弹窗没有它也没有 MR.ERP 标签、组头没有「＋」、直接调接口被拒并说原因、早先的代录对话不出业务；直写不受影响"
+module = "scripts/flows/cc_operator_no_mrerp.py"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "frontend/assistant/src/components/company-picker.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/lib/managed-agents/projects.ts",
+  "frontend/assistant/src/lib/business.ts",
+  "frontend/assistant/src/components/operator/mode-switch.tsx",
+  "apps/pearnly_core/pearnly_core/express_operator/contracts.py",
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/guided.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py",
+]
+
+[[flow]]
+id = "cowork.cc.operator-no-mrerp"
+title = "Cowork CC 代录选不到 MR.ERP 的公司：正选着它切到代录会清掉、选公司弹窗没有它也没有 MR.ERP 标签、组头没有「＋」、直接调接口被拒并说原因、早先的代录对话不出业务、上线时排着队的单撤回收尾；直写不受影响"
+module = "scripts/flows/cc_operator_no_mrerp.py"
 product = "cowork"
 start = "/assistant"
 user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
+  "frontend/assistant/src/components/company-picker.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/lib/managed-agents/projects.ts",
+  "frontend/assistant/src/lib/business.ts",
+  "frontend/assistant/src/components/operator/mode-switch.tsx",
+  "apps/pearnly_core/pearnly_core/express_operator/contracts.py",
   "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
   "apps/pearnly_core/pearnly_core/assistant/guided.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
-  "apps/pearnly_cowork/pearnly_cowork/companion/pool.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
+  "apps/pearnly_cowork/pearnly_cowork/patches/v0_0_32_no_mrerp_operator.py",
 ]
 
 [[flow]]

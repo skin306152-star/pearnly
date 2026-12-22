@@ -779,6 +779,20 @@ class AddCompanyTests(unittest.TestCase):
         self.assertNotIn("Old Co", found)
         self.assertEqual(sum(1 for row in out["rows"] if row["title"] == "Siam Trading"), 1)  # 已建的不按账套重复一行
         self.assertEqual(out["adapters"], ["erp", "express"])
+        # 12-22 用户定：代录模式打开的不出 MR.ERP 的公司与标签，侧栏带「不能代录」；直写照旧
+        korat = STATE.db.table("ERP Company")["CO-00002"]
+        before = dict(korat)
+        korat.update(mrerp_enabled=1, mrerp_connection="MC1", mrerp_account_set="6:1")
+        self.assertEqual(cc_companies.choices()["adapters"], ["express", "mrerp"])
+        operator = cc_companies.choices(mode="operator")
+        self.assertEqual((operator["adapters"], [row["title"] for row in operator["rows"]]),
+                         (["express"], ["Chiang Mai Rice", "Siam Trading"]))
+        self.assertEqual(cc_companies.choices(adapter="mrerp", mode="operator")["rows"], [])
+        seen = cc_projects.view(["CO-00001", "CO-00002"], "boss@x")
+        self.assertEqual((seen["CO-00001"].get("operator"), seen["CO-00002"].get("operator")), (None, False))
+        self.assertEqual([cc_service.ledger_kind(name) for name in ("CO-00001", "CO-00002", "", None)], ["express", "mrerp", "", ""])
+        korat.clear()
+        korat.update(before)
         self.assertEqual([row["title"] for row in cc_companies.choices(adapter="erp")["rows"]], ["Korat Branch"])
         self.assertEqual([row["title"] for row in cc_companies.choices("chiang")["rows"]], ["Chiang Mai Rice"])
         projects.stats["CO-00002"] = {"count": 1, "last_active": "2026-11-01 09:00:00"}

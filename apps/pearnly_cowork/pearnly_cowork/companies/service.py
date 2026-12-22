@@ -18,6 +18,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from pearnly_core.assistant import projects
+from pearnly_core.express_operator import contracts as operator_contracts
 from pearnly_cowork.access import scope
 from pearnly_cowork.companies import context, identity, months, notes, rules
 from pearnly_cowork.companies.access import AUTOMATION, COMPANY, NOTE, read, write
@@ -352,11 +353,12 @@ def _matches(needle, *parts) -> bool:
     return not needle or needle in " ".join(str(part or "") for part in parts).casefold()
 
 
-def choices(search=None, adapter=None, start=0, limit=PAGE_MAX) -> dict:
+def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> dict:
     """对话里选公司的弹窗（主会话 11-07 定案）：已建的主档与目录里还没建的账套合成一张表，按身份合并、服务端分页。
     行同 `_catalog`（`company` 是已建的编号，没建是 None，点了用 `create` 顺手建）；已建但目录里已经没有账套的照样列
     （下面有对话）。没建的只给有录入权限的人（建要录入权限，同 `create`）。``adapter``：只要 MR.ERP / Express 一种（弹窗标签）；
-    ``adapters``：不按标签筛时有哪几种（弹窗只出有的标签）。顺序：我有对话的按我最近的活动在前，其余按名称。一页最多 50 行。"""
+    ``adapters``：不按标签筛时有哪几种（弹窗只出有的标签）。顺序：我有对话的按我最近的活动在前，其余按名称。一页最多 50 行。
+    ``mode="operator"``：代录模式打开的，不出不能代录的账本（MR.ERP，`express_operator.contracts.operable`，12-22）。"""
     require_read()
     try:
         start, limit = max(0, int(start or 0)), max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
@@ -378,6 +380,8 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX) -> dict:
                      "account_set_key": newest.get("key") or row.seed_account_set or "", "company": row.name})
     if scope.allowed("intake"):
         rows += [item for item in _catalog() if item["company"] is None]
+    if mode == "operator":
+        rows = [row for row in rows if operator_contracts.operable(row["adapter"])]
     adapters = sorted({row["adapter"] for row in rows if row["adapter"]})
     rows = [row for row in rows if (not wanted or row["adapter"] == wanted)
             and _matches(needle, row["title"], row["legal_name"], row["tax_id"], *row["years"])]

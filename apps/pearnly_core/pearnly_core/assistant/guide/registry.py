@@ -78,17 +78,17 @@ def ledger_of(session_id: str, project: str = "") -> str | None:
     return found if found in declaration.LEDGERS or found in (NO_LEDGER, NO_COMPANY) else None
 
 
-def fits_ledger(guide: Mapping[str, Any], ledger: str | None) -> bool:
-    """这项业务对这种账本出不出现：None（判不出 / 产品没声明）不过滤；没接账本的一项都不出；还没挂公司时只出不挑账本的
+def fits_ledger(guide: Mapping[str, Any], ledger: str | None, mode: str = "chat") -> bool:
+    """这项业务在这个模式里对这种账本出不出现：None（判不出 / 产品没声明）不过滤；没接账本的一项都不出；还没挂公司时只出不挑账本的
     （声明里三种账本都写了的；只对某几种账本的，选好公司再按账本出——没选公司先露出来、点了又被拒，是给人添堵，主会话 11-19）；
-    其余看声明的 ``ledgers``。"""
+    其余看声明的 ``ledgers``（代录不含 MR.ERP，`declaration.ledgers_of`，12-22）。"""
     if ledger is None:
         return True
     ledgers = set(guide.get("ledgers") or ())
     if ledger == NO_COMPANY:
         # 只认本对话公司的（``needs_company``，预扣税、公司资料）：没选公司露出来点了没有出路，同样选好公司再出（12-19 真机）
         return ledgers >= set(declaration.LEDGERS) and fits_company(guide, "")
-    return ledger != NO_LEDGER and ledger in ledgers
+    return ledger != NO_LEDGER and ledger in declaration.ledgers_of(guide, mode)
 
 
 def fits_company(guide: Mapping[str, Any], company: str) -> bool:
@@ -99,10 +99,10 @@ def fits_company(guide: Mapping[str, Any], company: str) -> bool:
 
 
 def operator_refusal(guide: Mapping[str, Any], mode: str, company: str) -> str:
-    """代录对话里按单据办的业务（采购、销售），这家公司的账本此刻没有电脑承接 → 原因码；能承接、不是代录、还没挂公司回空串。
-    声明的 ``ledgers`` 说产品做了哪几种账本，这里说此刻真有没有电脑来录（`express_operator.products.unavailable`，产品按电脑报上来的
-    能力判，12-22）。菜单（`guided.offered_for`）、开始与改投（`run.start` / `run._can_open`）、交文件（`documents.answer`）同一处判。"""
-    if mode != "operator" or not company or guide.get("source") != declaration.DOCUMENTS:
+    """代录对话里这家公司的账本不能代录 → 原因码，哪项业务都不出；能代录、不是代录、还没挂公司回空串。
+    没声明账本判定（:data:`LEDGER_HOOK`）的产品（Cowork）只靠它拦，声明了的也由它说出原因（`express_operator.products.unavailable`，
+    12-22）。菜单（`guided.offered_for`）、开始与改投（`run.start` / `run._can_open`）、交文件（`documents.answer`）同一处判。"""
+    if mode != "operator" or not company:
         return ""
     from pearnly_core.express_operator import products
 
@@ -114,7 +114,7 @@ def menu(mode: str, ledger: str | None = None) -> List[Dict[str, Any]]:
     ``ledger``：这段对话的账本种类（:func:`ledger_of`）——不在声明 ``ledgers`` 里的业务不出现（不置灰、不说明，11-19）。"""
     return [{"id": guide["id"], "label_key": guide["label_key"], "icon": guide["icon"], "order": guide["order"],
              "source": guide["source"]}
-            for guide in declared() if mode in guide["modes"] and fits_ledger(guide, ledger) and _allowed(guide)]
+            for guide in declared() if mode in guide["modes"] and fits_ledger(guide, ledger, mode) and _allowed(guide)]
 
 
 def offered(ledger: str | None = None) -> Dict[str, List[str]]:

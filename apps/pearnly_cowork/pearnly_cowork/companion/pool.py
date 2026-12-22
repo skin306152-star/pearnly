@@ -30,7 +30,7 @@ from pearnly_cowork.connections import pool as account_pool
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_core.cc_desktop.wire import route_contracts
 
-from . import credentials, devices, queue_heads
+from . import credentials, queue_heads
 
 CONNECTION = 'Cowork ERP Connection'
 
@@ -80,18 +80,4 @@ def for_user(connection, account_key=None, *, device=''):
     return state(doc.name, account_key, user=frappe.session.user, device=device or None)
 
 
-def operating(workspace, target, user) -> list:
-    """这个工作空间里 ``user`` 的电脑、会代录到 ``target`` 的（心跳 ``operator_targets`` 报过、没移除、还有有效密钥），最近报到的在前。
-    没报过的（旧版、没开这项）不算：交给它也不会录（`route_contracts.operates`）。开没开机不管：单子可以等它开机。只读。"""
-    rows = frappe.db.sql(f"""SELECT d.name, d.operator_targets, d.signed_in_users, d.signed_in_user
-        FROM `tab{devices.DOCTYPE}` d INNER JOIN `tab{credentials.DOCTYPE}` k ON k.device = d.name
-        WHERE k.workspace=%s AND k.revoked_at IS NULL AND COALESCE(k.active_key,'')<>'' AND d.retired_at IS NULL
-          AND COALESCE(d.operator_targets,'')<>''
-        GROUP BY d.name, d.operator_targets, d.signed_in_users, d.signed_in_user
-        ORDER BY MAX(k.last_seen_at) DESC, d.name""", (workspace,), as_dict=True)
-    return [row.name for row in rows
-            if target in (route_contracts.targets_of(row.operator_targets) or ())
-            and route_contracts.serves(devices.signed_in(row.signed_in_users, row.signed_in_user), user)]
-
-
-__all__ = ['for_user', 'operating', 'state']
+__all__ = ['for_user', 'state']

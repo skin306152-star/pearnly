@@ -75,8 +75,11 @@ def view(refs, user) -> dict:
     if not names:
         return {}
     rows = frappe.get_all(cc_service.COMPANY, filters={"name": ["in", names], "is_active": 1},
-                          fields=["name", "company_name", "tax_id", "branch"], limit_page_length=REFS_MAX)
-    return {row.name: {"title": row.company_name or row.name, "subtitle": cc_service.subtitle(row)} for row in rows}
+                          fields=["name", "company_name", "tax_id", "branch", "express_enabled", "mrerp_connection"],
+                          limit_page_length=REFS_MAX)
+    # operator: False = 不能代录（账本是 MR.ERP）：代录模式里选不到它（12-22）；能代录的不带
+    return {row.name: {"title": row.company_name or row.name, "subtitle": cc_service.subtitle(row),
+                       **({} if cc_service.operable(row) else {"operator": False})} for row in rows}
 
 
 def _this_month() -> str:

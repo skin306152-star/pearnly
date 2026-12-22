@@ -61,6 +61,13 @@ def _require_company(company) -> None:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
 
 
+def _require_operable(company) -> None:
+    """代录不收账本是 MR.ERP 的公司（12-22 用户定不做；代录里本来就选不到，旧页面、直接调接口的由这里拒，说原因）。"""
+    refused = products.unavailable_text(company, _user())
+    if refused:
+        frappe.throw(refused)
+
+
 def _own_name(name, *, for_update: bool = False) -> str:
     """本人在本站产品里的这一条的名字；别人的、别的产品的、不存在的一律「找不到」。"""
     row = frappe.db.get_value(DOCTYPE, {"name": str(name or ""), "owner": _user(), "product": site_product()}, "name",
@@ -203,6 +210,7 @@ def create(company, period, company_title: str = "", scope: str = "", ledger: st
     14.2：代录任务就是一段会话，``op_<任务号>``，远端会话第一次发话时才开），互相指上；``scope`` 是会话的分店、``ledger`` 是新建页
     选的本对话账套（调用方 `sessions._create_operator` 已核过；只记在会话上）。"""
     _require_company(company)
+    _require_operable(company)
     doc = frappe.get_doc({"doctype": DOCTYPE, "product": site_product(), "company": str(company),
                           "company_title": str(company_title or "")[:TITLE_MAX], "period": _period(period),
                           "status": "preparing"})
@@ -230,6 +238,7 @@ def update(name, *, title=None, starred=None, company=None, company_title=None, 
             frappe.throw(_("Invalid request"))
         if company is not None:
             _require_company(company)
+            _require_operable(company)
             doc.company = str(company)
             doc.company_title = str(company_title or "")[:TITLE_MAX]
             doc.set("documents", [])
@@ -348,6 +357,11 @@ def _conclude(doc) -> None:
         _resubmit(doc, waiting)
     _refresh(doc, [row for row in doc.get("documents") or [] if row not in waiting and
                    (row.state in OPEN_STATES or (row.state == "not_done" and row.reason == RESULT_UNKNOWN))])
+    _finish(doc)
+
+
+def _finish(doc) -> None:
+    """每张都有结论了，推出任务状态。"""
     rows = doc.get("documents") or []
     if rows and all(row.state not in OPEN_STATES for row in rows) and doc.status not in FINAL + ("preparing",):
         if any(row.state == "not_done" for row in rows):
@@ -357,6 +371,27 @@ def _conclude(doc) -> None:
         else:
             doc.status = "finished"
         doc.finished_at = doc.finished_at or now_datetime()
+
+
+def close_refused(withdrawn=()) -> int:
+    """上线迁移（12-22 用户定不做 MR.ERP 代录）：已经排着队、账本不能代录的任务给出结论——产品刚撤回的单（``withdrawn``）与还在等电脑、
+    没交出去的单记「未完成」带原因，都有结论了任务就收尾，不再一直「等待电脑」。电脑已领走的、结果不明的单不动，照旧由回执收尾。
+    不按站点产品筛（一个站点只有一个产品；没配产品的站点迁移不能报错停下）。回改了几个任务。"""
+    count, withdrawn = 0, {str(item) for item in withdrawn}
+    for name in frappe.get_all(DOCTYPE, filters={"status": ["in", ["queued", "running"]]},  # bounded: 只在上线迁移跑一次
+                               pluck="name", limit_page_length=0):
+        doc = frappe.get_doc(DOCTYPE, name, for_update=True)  # loop-query: 上线时排着队的那几个任务，逐个加锁改
+        code = products.unavailable(doc.company, doc.owner)  # loop-query: 同上
+        rows = [row for row in doc.get("documents") or [] if code and row.state in OPEN_STATES
+                and (_waiting(row) or row.doc_id in withdrawn)]
+        if not rows:
+            continue
+        for row in rows:
+            row.state, row.reason, row.blocked_by = "not_done", code, ""
+        _finish(doc)
+        _save(doc)  # loop-query: 同上
+        count += 1
+    return count
 
 
 def settle(name) -> dict:

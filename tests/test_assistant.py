@@ -5855,6 +5855,11 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(self.projects.mine(self.OWNER, ["co_abc1"]),
                          {"co_abc1": {"last_active": "2026-10-15 08:00:00", "count": 2}})
         self.assertEqual(self.projects.mine(self.OWNER, []), {})
+        # 12-22：产品说这家不能代录（账本是 MR.ERP）的原样带给页面；没说的不带这个键
+        self.assertEqual(self.projects.no_operator(["co_abc1", ""], self.OWNER), set())
+        with mock.patch.object(self.provider, "view", lambda refs, user: {ref: {"title": "ABC", "operator": False} for ref in refs}):
+            self.assertIs(self.projects.listing()["projects"][0]["operator"], False)
+            self.assertEqual(self.projects.no_operator(["co_abc1", ""], self.OWNER), {"co_abc1"})
         self.hooks = {}
         self.assertEqual(self.projects.listing(), {"kind": None, "period": False, "scope": False, "projects": []})
 

@@ -18,6 +18,7 @@ import { create } from "zustand";
 import { co, lang } from "@/i18n";
 import { LOCALE } from "@/lib/when";
 import { getMethod, postMethod } from "@/lib/frappe";
+import { listMode } from "@/lib/managed-agents/list-mode";
 import { projectsReady, useProjects } from "@/lib/managed-agents/projects";
 import { onConnectionChange, onProjectChange, onSiteEvent } from "@/lib/managed-agents/realtime";
 import { withReport } from "./caught";
@@ -132,12 +133,14 @@ export async function listCompanies(search = "", start = 0, limit = 50): Promise
 }
 
 /** 选择公司弹窗的一页（服务端 choices：已建的与账套目录里还没建的按身份合并；company 为 null = 还没建，选中时用 create 顺手建）。
- *  adapter：只要哪一种（mrerp / express / erp，弹窗标签）；adapters：不按标签筛时有哪几种。 */
+ *  adapter：只要哪一种（mrerp / express / erp，弹窗标签）；adapters：不按标签筛时有哪几种。
+ *  代录模式下带 mode：服务端不给不能代录的账本（MR.ERP，用户 12-22），行与标签都没有。 */
 export type CompanyChoice = Candidate & { mine_last_active?: string | null };
 export const CHOICES_PAGE = 50;
 export async function listChoices(search = "", adapter = "", start = 0): Promise<{ rows: CompanyChoice[]; adapters: string[] }> {
   const out = await getMethod<{ rows?: CompanyChoice[]; adapters?: string[] }>(await call("choices"), {
     search: search || undefined, adapter: adapter || undefined, start, limit: CHOICES_PAGE,
+    mode: listMode() === "operator" ? "operator" : undefined,
   });
   return { rows: out?.rows ?? [], adapters: out?.adapters ?? [] };
 }
@@ -410,7 +413,8 @@ export function dropCachedDetail(company?: string) {
  *  一行占位，点了才建对话。 */
 /** 待处理的一个「公司 · 月份」（company 空 = 归不上公司）；conversation：本人这家这个月那段对话（空 = 侧栏出一行占位）。
  *  parties、files：这几张单的对方名称（张数多的在前）与第一个文件名，占位行的标题素材（旧服务端不给，为空）。 */
-export type PendingMonth = { company: string; month: string; count: number; conversation: string; parties: string[]; files: string[] };
+export type PendingMonth = { company: string; month: string; count: number; conversation: string; parties: string[]; files: string[];
+  /** false = 这家不能代录（账本是 MR.ERP，12-22）：代录模式不出占位行。 */ operator?: boolean };
 type Counts = { loaded: boolean; total: number; companies: Record<string, number>; months: PendingMonth[] | null };
 export const usePendingCounts = create<Counts>(() => ({ loaded: false, total: 0, companies: {}, months: null }));
 
@@ -426,6 +430,7 @@ export function onPendingChange(handler: () => void): () => void {
 type MonthReply = {
   company?: string | null; month?: string | null; count?: number | string; conversation?: string | null;
   parties?: unknown; files?: unknown;
+  operator?: boolean;
 };
 
 const names = (value: unknown): string[] =>
@@ -452,6 +457,7 @@ export function parseCounts(out: CountsReply | null | undefined): { total: numbe
         .map((row) => ({
           company: String(row.company ?? ""), month: String(row.month ?? ""), count: Number(row.count) || 0,
           conversation: String(row.conversation ?? ""), parties: names(row.parties), files: names(row.files),
+          ...(row.operator === false ? { operator: false } : {}),
         }))
         .filter((row) => row.count > 0 && (isPeriod(row.month) || !row.company))
     : null;
