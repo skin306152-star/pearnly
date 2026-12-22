@@ -1432,8 +1432,8 @@ class Engine:
         for key, label in self.form.spec["totals"].items():
             cands = sorted(boxes.get(label, []), key=lambda f: f["rect"][0])
             seen = re.sub(r"[^\d.\-]", "", cands[-1]["text"]) if cands else ""  # 同一行有比率和金额两格时取最右的金额格
-            if not seen:
-                continue
+            if not re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", seen):
+                continue  # 空的，或只有「-」「.」（还没算出来）：当没读到，不当成错，也不抛异常把整批停下
             read += 1
             if Decimal(seen) != want[key]:
                 problems.append(f"{label} {seen} != {want[key]}")
@@ -1589,6 +1589,24 @@ class Engine:
         finally:
             self._settling = settling
         return voided
+
+    def _voids_checked(self, before) -> Dict:
+        """读回这张开录后的行；作废过的单号在账套里真成了作废（DOCSTAT C）才算，没成的从「已作废」里拿掉，照没作废的半截单报给人
+        （原来确认框没弹、没作废成也记成已作废，空单头就没人管了）。Express 写得慢就等一等再读，最多 3 次。"""
+        for left in (2, 1, 0):
+            rows = self.book.rows_since(before)
+            table = B.DOC_TYPES[self.draft.doc_type]["head"] if self.rec["voided"] else ""
+            alive = {str(r.get("DOCNUM") or "").strip() for r in rows.get(table, [])
+                     if not r.get("_del") and str(r.get("DOCSTAT") or "").strip().upper() != "C"}
+            failed = [n for n in self.rec["voided"] if n in alive]
+            if not failed or not left:
+                break
+            self.sleep(1.0)
+        if failed:
+            self._event("void_failed", docnums=failed)
+            self.rec["voided"] = [n for n in self.rec["voided"] if n not in failed]
+            self.rec["reports"] = [r for r in self.rec.get("reports", []) if r.get("reason") != "voided" or r.get("docnum") not in failed]
+        return rows
 
     def _close_dialogs(self) -> None:
         """放弃时关掉弹着的框，最多 6 个，每关一个重看一遍：叠着几个时只有最上面那个能点（查找框压着单位框，12-22 真机：只按一开始的
@@ -1826,7 +1844,7 @@ class Engine:
         if self.rec["outcome"] != "crash":
             try:
                 started = time.monotonic()
-                rows = self.book.rows_since(before)
+                rows = self._voids_checked(before)
                 self._time("book_readback", time.monotonic() - started)
                 result = B.compare(draft, rows, docnum, check_ref="ref" in self.form.values.values())
                 self._layer("dbf")
