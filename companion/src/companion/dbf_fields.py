@@ -37,6 +37,17 @@ def amount_fields(is_cash: bool, has_vat: bool, base, vat, total):
 EXEMPT_VATCOD = "0"  # Express 商品「ประเภท VAT」：ได้รับยกเว้นVAT = '0'，อัตราปกติ = '1'，ไม่ระบุ = 空
 
 
+def exempt_as_untaxed(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """整单免税的进货单换成「无增值税」的写法（价格类型 0、税率 0、明细不标税码、单头不记免税额），金额与分录不动；不是整单免税的原样回。
+
+    给没开「按商品记增值税」的账套用：这种账套明细的免税码在 Express 界面上录不进去，会计录的整单免税进货约 1,680 张里 99% 是价格类型 0
+    （158 本语料里没开的 137 本，12-22 统计）；代录也只能这样录，两条路写成一样。"""
+    if not payload.get("vat_fields") or Decimal(str(payload.get("vat_amount") or 0)) != 0:
+        return payload
+    items = [{**it, "vat_exempt": False} if isinstance(it, dict) and it.get("vat_exempt") else it for it in payload.get("items") or []]
+    return {**{key: value for key, value in payload.items() if key != "vat_fields"}, "vat_rate": 0, "items": items}
+
+
 def exempt_line(row: Dict[str, Any], item, fields) -> Dict[str, Any]:
     """来源标的免税行（``vat_exempt``，ERP 增值税登记户的收银日汇总 / 退货单）：照 Express 原生明细记 VATCOD '0'、NETVAL = TRNVAL
     （免税行不拆税；验收实录第 10 条，S 盘副本 6412NLT 的 HH2200117）。``fields`` 是 STCRD 的栏名（大写），老账套没有 VATCOD 栏不写。"""

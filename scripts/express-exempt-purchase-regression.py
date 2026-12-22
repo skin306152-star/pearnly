@@ -3,7 +3,8 @@
 
 对每本账套：整本复制到工作目录 → 用这份源码的 CC 写入代码写四张进货 → 核原生记法：
 - 整单免税的赊购 RR / 现购 HP（全是免税行、带 ``vat_fields`` AMT01 0 + AMTRAT0 全额）：价格类型 2 / 1、VATAMT 0、单头 AMTRAT0 =
-  税前、明细 VATCOD '0' 且 NETVAL = TRNVAL、SRV_VATTYP '1'、不写进项税记录（原生主流）；
+  税前、明细 VATCOD '0' 且 NETVAL = TRNVAL、SRV_VATTYP '1'、不写进项税记录（原生主流）；没开「按商品记增值税」的账套同无增值税的单：
+  价格类型 0、单头 AMTRAT0 空、明细不标（12-22，这类账套的原生主流）；
 - 混合税率的赊购 RR（应税 100 + 免税 50）：价格类型 2、单头 AMTRAT0 50、进项税记录 AMT01 100 / VAT01 7 / AMTRAT0 50、免税行 VATCOD '0'；
 - 供应商不开税票的现购 HP（没有免税行、没带 vat_fields）：价格类型 0、没有进项税记录（与改前相同）；
 - 没被写的表逐字节不变（写入集合 = 进货备份表 + STLOC，另有索引文件）；给了 ``--runner`` 照正式 CC 重建索引并核 CDX 与 DBF 一致。
@@ -159,6 +160,7 @@ def check(acct: Path) -> dict:
          Decimal("150"), Decimal("7"), {"AMT01": "100.00", "AMTRAT0": "50.00"}, (Decimal("100"), Decimal("7"), Decimal("50"))),
         ("HP", "0", "NV-HP", [item(a["STKCOD"], a["STKDES"], Decimal("150"))], Decimal("150"), Decimal("0"), None, None),
     ]
+    by_item = str((info[0].get("VAT_INITEM") if info else "") or "").strip().upper() == "Y"
     problems, docnums, zero_col = [], [], None
     for doctype, flgvat, ref, items, base, vat, fields, record in cases:
         acc = dict(accounts)
@@ -170,21 +172,26 @@ def check(acct: Path) -> dict:
             problems.append(f"{ref} {res.error_code}: {res.error}")
             continue
         docnums.append(res.docnum)
+        plain = fields is whole and not by_item  # 没开的账套：整单免税写成无增值税
+        flgvat = "0" if plain else flgvat
         head = rows(acct, "APTRN", ("FLGVAT", "VATAMT", "AMTRAT0", "NETAMT", "SRV_VATTYP"), DOCNUM=res.docnum)[0]
         zero_col = head["AMTRAT0"] is not None
         if head["FLGVAT"] != flgvat:
             problems.append(f"{ref} FLGVAT {head['FLGVAT']!r} != {flgvat!r}")
         if money(head["VATAMT"]) != vat:
             problems.append(f"{ref} VATAMT {head['VATAMT']} != {vat}")
-        want_zero = Decimal(fields["AMTRAT0"]) if fields else Decimal(0)
+        want_zero = Decimal(fields["AMTRAT0"]) if fields and not plain else Decimal(0)
         if zero_col and money(head["AMTRAT0"]) != want_zero:
             problems.append(f"{ref} head AMTRAT0 {head['AMTRAT0']} != {want_zero}")
-        if fields and head["SRV_VATTYP"] not in (None, "1"):
+        if fields and not plain and head["SRV_VATTYP"] not in (None, "1"):
             problems.append(f"{ref} SRV_VATTYP {head['SRV_VATTYP']!r} != '1'")
         lines = rows(acct, "STCRD", ("VATCOD", "TRNVAL", "NETVAL", "SEQNUM"), DOCNUM=res.docnum)
         lines.sort(key=lambda r: int(str(r["SEQNUM"] or 0).strip() or 0))
         for it, line in zip(items, lines):
-            if it.get("vat_exempt") and ((line["VATCOD"] not in (None, "0")) or money(line["NETVAL"]) != money(line["TRNVAL"])):
+            if plain:
+                if line["VATCOD"] not in (None, ""):
+                    problems.append(f"{ref} untaxed line VATCOD {line['VATCOD']!r}")
+            elif it.get("vat_exempt") and ((line["VATCOD"] not in (None, "0")) or money(line["NETVAL"]) != money(line["TRNVAL"])):
                 problems.append(f"{ref} exempt line VATCOD {line['VATCOD']!r} NETVAL {line['NETVAL']} TRNVAL {line['TRNVAL']}")
         vats = rows(acct, "ISVAT", ("AMT01", "VAT01", "AMTRAT0"), DOCNUM=res.docnum)
         if record is None:
