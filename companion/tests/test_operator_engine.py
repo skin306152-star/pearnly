@@ -9,7 +9,7 @@ from _fake_express import FakeBook, FakeExpress, FakeSite, samples
 from companion.express_operator import recipe as R
 from companion.express_operator.book import compare
 from companion.express_operator.draft import Draft, Line, fit_lines
-from companion.express_operator.engine import Engine, same
+from companion.express_operator.engine import Engine, NeedHuman, same
 from companion.express_operator.helper import ComputerUseHelper
 
 RECIPE = R.load()
@@ -878,3 +878,60 @@ def test_a_discount_express_carries_over_from_the_last_document_is_replaced_or_c
                 rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
                 assert rec["outcome"] == "saved" and rec["readback"]["ok"], (doc.doc_type, carried, disc, rec.get("detail"))
                 assert [r["DISCAMT"] for r in sim.book["STCRD"]] == [float(disc or 0), 0.0]
+
+
+def _late_enter(sim, on, ms=1500):
+    """第一次在 ``on(sim)`` 为真时按的回车，过 ``ms`` 毫秒才生效。"""
+    real, held, do = sim._enter, [], sim.do
+
+    def enter():
+        if on(sim) and not getattr(sim, "held_once", False):
+            sim.held_once = True
+            held.append(sim.now + ms / 1000)
+        else:
+            real()
+
+    def run(action):
+        out = do(action)
+        if held and sim.now >= held[0]:
+            held.clear()
+            real()
+        return out
+
+    sim._enter, sim.do = enter, run
+
+
+def test_a_slow_express_does_not_take_the_factor_or_the_discount_into_the_wrong_cell():
+    for on in (lambda s: s.focus == ("unit", "code"), lambda s: s.focus == ("unit", "mult"),
+               lambda s: bool(s.focus) and s.focus[0] == "grid" and s.focus[2] == "price"):
+        draft = samples()[2]
+        draft.lines = [Line("501780", "3", "90.01", unit_code="พค", factor="7", disc="0.02")]
+        sim = FakeExpress(RECIPE.data)
+        _late_enter(sim, on)
+        rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None, clock=sim.clock).run(draft)
+        assert sim.held_once and rec["outcome"] == "saved" and rec["readback"]["ok"], rec["detail"]
+
+
+def test_stock_quantities_are_compared_to_three_decimals():
+    """真账套：35.851 × 35.851 存成 1285.294；双精度栏带尾巴。都不算不符。"""
+    draft = samples()[2]
+    draft.lines = [Line("501780", "1.1", "10", unit_code="พค", factor="12")]
+    sim = FakeExpress(RECIPE.data)
+    rec = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None).run(draft)
+    for stored, fine in ((1.1 * 12, True), (13.2004, True), (13.21, False)):
+        sim.book["STCRD"][0]["XTRNQTY"] = stored
+        assert compare(draft, sim.book, rec["docnum"])["ok"] is fine
+
+
+def test_a_complete_document_whose_void_did_not_take_is_named_and_read_first_next_time():
+    draft = samples()[0]
+    sim = FakeExpress(RECIPE.data)
+    sim._void = lambda: None
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+
+    def stop(*_a):
+        raise NeedHuman("unknown_screen", "totals")
+
+    engine.check_totals = stop
+    rec = engine.run(draft)
+    assert (rec["voided"], rec["placeholders"], rec["recheck"]) == ([], ["RR0000001"], True)
