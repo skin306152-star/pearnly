@@ -2689,6 +2689,27 @@ class CurrentBookGroupTests(unittest.TestCase):
         self.assertEqual([call for call in calls if call[0] == "push"], [("push", "a", "C1", "s:\\69exp\\abc2")])
         self.assertNotIn("settled_documents", out)  # 页面只用张数
 
+    def test_a_large_group_is_finished_in_the_background(self):
+        """限制整改 M30（12-22）：原来只接着判 50 张、只从最早 500 张里找，其余照旧停着。现在人在等的这一次判前 50 张，其余交后台判完。"""
+        many = {"auto_class": "C", "auto_reasons": "book_many", "auto_checked_at": datetime(2026, 10, 19)}
+        table = frappe.db.tables["Cowork OCR History"]
+        for index in range(120):
+            table[f"m{index:03}"] = history(f"m{index:03}", workspace="WS1", **many)
+        module, _calls = self._module({}, rules=self.rules, tasks={"a", "b"})
+        queued = []
+        with mock.patch.object(frappe, "enqueue", lambda path, **kw: queued.append((path, kw)), create=True):
+            fresh_request()
+            out = module.choose_account_set("a", "S:\\69EXP\\ABC2")
+            self.assertEqual((out["settled"], out["settling"]), (50, True))
+            [(path, job)] = queued
+            self.assertEqual(path, "pearnly_cowork.assistant.pending_api.continue_group")
+            self.assertEqual(len(job["names"]), 126 - 53)  # 看过 53 张：判了 50 张，另 3 张看过才知道不是同组
+            table[job["names"][0]].last_push_status = "success"  # 排队期间有人推掉的那张不动
+            module.continue_group(job["found"], job["names"])
+        self.assertEqual(len(queued), 1)
+        judged = {item[0] for item in self.assessed}
+        self.assertEqual(judged, {"b", "c", "again", *(f"m{n:03}" for n in range(120))} - {job["names"][0]})
+
     def test_the_cc_tool_gets_the_names_of_the_group_it_carried_on(self):
         """CC 工具列同组每张交 CC 转告（10-19 lab）：`push_to_account_set` 带接着判了的单据名（按单据日期先后），页面不给。"""
         module, _calls = self._module({"b": {"class": "B", "codes": "cc_judged", "proposal": {"class": "B"}},
@@ -3564,6 +3585,16 @@ class MonthLedgerTests(unittest.TestCase):
     def month(self, period="2026-09", limit=None):
         fresh_request()
         return ledger.month(self.company, period, limit)
+
+    def test_every_exception_is_listed(self):
+        # 限制整改 M28（12-22）：原来只给前 200 条，页面写「N more」却看不到其余
+        table = frappe.db.tables["Cowork OCR History"]
+        for index in range(230):
+            table[f"x{index}"] = history(f"x{index}", last_push_status="manual", last_push_reason="choice_needed:party")
+        found = self.month()["exceptions"]
+        self.assertGreater(found["total"], 230)
+        self.assertEqual(len(found["items"]), found["total"])
+        self.assertEqual(len(self.month(limit=5)["exceptions"]["items"]), 5)
 
     def test_each_stage_is_counted_for_this_company_and_month(self):
         found = self.month()
