@@ -27,6 +27,8 @@ KINDS = {"bank": bank_recon_access, "income": income_recon_access, "vat": vat_ch
 MULTIPLE = {"vat": ("left", "right"), "bank": ("left", "right"),
             # 收入对账的税报可多份（一页一张照片；用户 2026-09-30 定），总账一份。
             "income": ("right",)}
+# 一套对账两边合计最多几份。要有上限：一套是一个后台任务从头读到尾、一起出结果，发票一份一次识别、按识别名额分批，读太多会撞上
+# 下面的任务时限（销项核查 5 小时，按 72 张小票的压测定的）、整套作废。超过时照实说几份。
 MAX_FILES = 200
 MAX_BYTES = 25 * 1024 * 1024
 TTL = 24 * 3600
@@ -78,9 +80,10 @@ def start(kind, title, sides, options=None):
     KINDS[kind].require(workspace)
     everything = [item for side in ("left", "right") for item in sides.get(side) or []]
     if (any(not sides.get(side) for side in ("left", "right")) or any(not content for _name, content in everything)
-            or any(len(sides[side]) != 1 for side in ("left", "right") if side not in MULTIPLE.get(kind, ()))
-            or len(everything) > MAX_FILES):
+            or any(len(sides[side]) != 1 for side in ("left", "right") if side not in MULTIPLE.get(kind, ()))):
         frappe.throw(_("reconciliation.files_required"))
+    if len(everything) > MAX_FILES:
+        frappe.throw(_("reconciliation.files_too_many").format(MAX_FILES))
     if any(len(content) > MAX_BYTES for _name, content in everything):
         frappe.throw(_("reconciliation.file_too_large"))
     title = str(title or "").strip() or " / ".join(name for name, _content in everything[:2])
