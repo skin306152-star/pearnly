@@ -45,7 +45,7 @@ def _lines(doctype, name) -> list:
         products = list({row[label] for row in rows if row[label]})
         titles = dict(frappe.get_all("ERP Product", filters={"name": ["in", products]}, fields=["name", "product_name"],
                                      as_list=True, limit_page_length=len(products))) if products else {}
-    return [{"description": titles.get(row[label]) or row[label] or "", "qty": row[qty]} for row in rows]
+    return [{"description": (titles.get(row[label]) if label == "product" else row[label]) or "", "qty": row[qty]} for row in rows]
 
 
 def _review(doc_id, doctype, name) -> dict:
@@ -94,10 +94,14 @@ def result(ctx, doc_ids) -> dict:
             rows.append({"doc_id": doc_id, "status": guide_documents.FAILED, "reason": "not_permitted"})
             continue
         kind, name = found
-        row, waits = guide_documents.outcome_row(doc_id, kind, name)  # loop-query: 逐张判写账状态
-        wait = wait or waits
-        number = frappe.db.get_value(kind.doctype, name, pending.KINDS[kind.doctype].number)  # loop-query: 逐张读单号
-        rows.append({**row, "document": name, "doc_no": str(number or name)})
+        now = frappe.db.get_value(kind.doctype, name, ["ledger_state", pending.KINDS[kind.doctype].number], as_dict=True) or {}  # loop-query: 逐张读单号与状态
+        if now.get("ledger_state"):
+            row, waits = guide_documents.outcome_row(doc_id, kind, name)  # loop-query: 逐张判写账状态
+            wait = wait or waits
+        else:
+            # 答完重新准备后没有要写的（一天全退、盘点轧差为 0，`push._send` 的 nothing_to_write 清空状态）：已跳过，不是失败
+            row = {"doc_id": doc_id, "status": guide_documents.HELD}
+        rows.append({**row, "document": name, "doc_no": str(now.get(pending.KINDS[kind.doctype].number) or name)})
     return {"rows": rows, "wait": wait}
 
 

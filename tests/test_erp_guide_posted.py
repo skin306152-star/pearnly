@@ -13,6 +13,7 @@ import importlib
 import sys
 import types
 import unittest
+from unittest import mock
 from collections import namedtuple
 from pathlib import Path
 
@@ -34,9 +35,9 @@ class Row(dict):
     __getattr__ = dict.get
 
 
-VALUES = {("ERP Stock Entry", "SE-1"): Row(modified="m1", posting_date="2026-12-01", doc_no="IS2569-1"),
-          ("ERP POS Day Summary", "PDS-1"): Row(modified="m2", day="2026-12-02", name="PDS-1", grand_total="1070.00", vat_amount="70.00"),
-          ("ERP Stock Count", "SC-1"): Row(modified="m3", posted_at="2026-12-03 10:00:00", title="นับสต็อก")}
+VALUES = {("ERP Stock Entry", "SE-1"): Row(modified="m1", ledger_state="queued", posting_date="2026-12-01", doc_no="IS2569-1"),
+          ("ERP POS Day Summary", "PDS-1"): Row(modified="m2", ledger_state="queued", day="2026-12-02", name="PDS-1", grand_total="1070.00", vat_amount="70.00"),
+          ("ERP Stock Count", "SC-1"): Row(modified="m3", ledger_state="held", posted_at="2026-12-03 10:00:00", title="นับสต็อก")}
 TABLES = {"ERP Stock Entry Line": [Row(product="P1", qty=3.0), Row(product="P2", qty=1.5)],
           "ERP Stock Count Item": [Row(product_name="น้ำแข็ง", difference=-2.0)]}
 
@@ -128,6 +129,10 @@ class Posted(unittest.TestCase):
         self.assertTrue(found["wait"])
         self.assertEqual([(row["doc_id"], row["status"], row["doc_no"]) for row in found["rows"]],
                          [("T:SE-1", "entered", "IS2569-1"), ("D:PDS-1", "queued", "PDS-1"), ("C:SC-1", "held", "นับสต็อก")])
+        # 答完重新准备后没有要写的（一天全退）：状态清空，列「已跳过」，不说失败、不等
+        with mock.patch.dict(VALUES[("ERP POS Day Summary", "PDS-1")], ledger_state=None):
+            empty = guide.result(CTX, ["D:PDS-1"])
+        self.assertEqual((empty["rows"][0]["status"], empty["wait"], empty["rows"][0].get("reason_text")), ("held", False, None))
         self.assertEqual((found["rows"][0]["docnum"], found["rows"][2]["choose"]), ("OU69-1", True))   # 又要选的转回出题
 
 
