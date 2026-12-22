@@ -104,12 +104,16 @@ def _keep_reads():
 def guide_start(session_id, business, doc_ids=None):
     """``doc_ids``（JSON 数组，可选）：把已有单据交进按单据的引导、从判定卡接着走（对话末尾「需要处理」框里停在未选账套的单，
     12-05；同待处理引导交单 `run.start(doc_ids, at="asking")`）。单据要本人能写、这家公司的（`documents.check_handed`）。"""
+    from pearnly_core.assistant import toolrun
     from pearnly_core.assistant.guide import documents, run
 
     docs = documents.handed_ids(doc_ids)
     if docs is None:
-        return run.start(str(session_id or ""), str(business or ""))
-    return run.start(str(session_id or ""), str(business or ""), doc_ids=docs, at=documents.ASKING)
+        view = run.start(str(session_id or ""), str(business or ""))
+    else:
+        view = run.start(str(session_id or ""), str(business or ""), doc_ids=docs, at=documents.ASKING)
+    toolrun.remember_lang(str(session_id or ""))  # 只点卡片、没发过话的对话也记下页面语言：晚到的通知行按它写（`notices.language`）
+    return view
 
 
 @frappe.whitelist(methods=["GET"])

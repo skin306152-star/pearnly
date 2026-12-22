@@ -8325,11 +8325,25 @@ class PushFollowUpTests(unittest.TestCase):
                             pearnly_assistant={"session_id": "sess-1"}, lang="en"), create=True),
                         mock.patch.object(self.followup.frappe, "session", types.SimpleNamespace(user="a@example.com"),
                                           create=True),
-                        mock.patch.dict(sys.modules, {"frappe.translate": translate}),
+                        mock.patch.dict(sys.modules, {
+                            "frappe.translate": translate,
+                            "pearnly_core.execution": types.SimpleNamespace(language=_load(
+                                "pearnly_core.execution.language", CORE / "execution/language.py"))}),
+                        mock.patch.object(sys.modules["pearnly_core.assistant.toolrun"], "conversation_lang", lambda conversation: self.page.get(conversation, "")),
                         mock.patch.object(notices, "post", lambda *args, **kwargs: self.posted.append((args, kwargs)))]
+        self.page = {}
         for patch in self.patches:
             patch.start()
         self.addCleanup(lambda: [patch.stop() for patch in reversed(self.patches)])
+
+    def test_the_late_result_is_in_the_language_of_the_conversation_page_not_the_account(self):
+        # 12-19 真机：对话页是中文、账号语言是泰文，同屏卡片中文、通知行泰文
+        langs, self.page = [], {"sess-1": "ja"}
+        self.followup.remember("erp", "Pearnly Sales:S-1", "S-1")
+        self.followup.tell("erp", "Pearnly Sales:S-1", False, "Express", reason="push.raw",
+                           explain=lambda raw: langs.append(self.followup.frappe.local.lang) or "readable")
+        self.assertEqual(langs, ["ja"])
+        self.assertEqual(self.followup.frappe.local.lang, "en")
 
     def test_a_late_result_is_told_once_in_the_conversation_it_was_pushed_from(self):
         self.assertTrue(self.followup.remember("cowork", "REC-1", "IV69/00751"))
