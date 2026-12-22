@@ -3,7 +3,7 @@
 - 代录任务点「停止」（`operator.withdraw`）与直写「撤回」（单据的 Express 弹窗、CC 工具 ``erp_withdraw_push``）走同一段
   :func:`pull_back`，只差单据上记的原因：单据停在要人处理（「失败 · 已取消」），直写给【重试】，代录给「继续」。
 - 撤回后不再写：排队中的写账件当场撤掉，领单只领排队中的；电脑正在写的记「要撤」，这一轮没写成就不再派，写成了照实记单号；
-  每分钟那一轮不接这个原因，晚到的后台准备在锁里见到也不排件（`push._send`），人点【重试】才从头准备（:func:`release`）。
+  结果不明、钉在原来那台电脑上的（可能已写进去）不撤；每分钟那一轮不接这个原因，晚到的后台准备在锁里见到也不排件（`push._send`），人点【重试】才从头准备（:func:`release`）。
 - MR.ERP 的单不等电脑、Express 原生作废那一件撤了会留下 ERP 已作废而 Express 还在：都不给撤。
 """
 import frappe
@@ -26,10 +26,12 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
     调用方提交。"""
     current = frappe.db.get_value(doctype, name, "ledger_job")
     for _attempt in range(2):
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key"], as_dict=True, for_update=True) if current else None
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"], as_dict=True, for_update=True) if current else None
         if job and job.status in jobs.OPEN:
             if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
                 return SETTLED
+            if job.status == "queued" and job.reason == jobs.LOST:
+                return SETTLED  # 电脑领走后没了回执、钉回原来那台：可能已写进 Express，撤了再写就是第二张（同 Cowork 结果不明不撤）
             if jobs.request_cancel(current, reason).get("status") != "cancelled":  # loop-query: 最多两件
                 return WRITING
         row = frappe.db.get_value(doctype, name, ["status", "ledger_state", "ledger_job", "ledger_reason",  # loop-query: 同上
@@ -37,6 +39,8 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
         if (row.get("ledger_job") or "") in ("", current or ""):
             break
         current = row.get("ledger_job")
+    if (row.get("ledger_job") or "") not in ("", current or ""):
+        return SETTLED  # 又换了一件：不清它的件号，请人再点一次
     cancelled = bool(job) and job.status == "queued"
     if not cancelled:
         if row.get("ledger_job") or row.get("ledger_state") not in (None, "", *contracts.OPEN_STATES):
@@ -64,7 +68,9 @@ def shown(doctype, row, job) -> dict:
     if job and job["status"] in jobs.OPEN:
         if job.get("cancel_requested"):
             return {"can_withdraw": False, "withdrawing": True}
-        return {"can_withdraw": not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY), "withdrawing": False}
+        maybe_written = job["status"] == "queued" and job.get("reason") == jobs.LOST
+        return {"can_withdraw": not maybe_written and not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY),
+                "withdrawing": False}
     if job:
         return {"can_withdraw": False, "withdrawing": False}
     field = push.TASK_FIELD.get(doctype)

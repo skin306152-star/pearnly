@@ -491,7 +491,10 @@ def withdraw(doctype, name):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     _require_enabled(row)
     frappe.db.commit()  # 只读过：结束读视图，下面撞上领单的锁整笔重来
-    done = conflicts.retried(withdrawing.pull_back, doctype, name, contracts.WITHDRAWN, busy=True)
+    try:
+        done = conflicts.retried(withdrawing.pull_back, doctype, name, contracts.WITHDRAWN, busy=True)
+    except (conflicts.Exhausted, conflicts.RollbackFailed):
+        frappe.throw(_("Please try again later"))
     if done == withdrawing.SETTLED:
         frappe.throw(_("Already has a result. Cannot withdraw."))
     frappe.db.commit()
