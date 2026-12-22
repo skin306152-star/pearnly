@@ -26,7 +26,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import choices as choice_rules, line_basis, pack_lines
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
-from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.masters import company as companies, document_department
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
 from pearnly_erp_portal.products import ticket_units
@@ -481,7 +481,9 @@ def _document(doctype, name) -> dict:
                               total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency,
                               # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
                               ticket=doc.system_no or doc.name,
-                              unnumbered=doctype == PURCHASE and not str(doc.doc_no or "").strip())
+                              unnumbered=doctype == PURCHASE and not str(doc.doc_no or "").strip(),
+                              department=document_department.wire(doc.company, doc.get("department"), DIRECTIONS[doctype],
+                                                                  day=doc.doc_date, warehouse=doc.get("warehouse")))
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in lines if line["stock"] and line["warehouse"]})
     if missing:
         body["unmapped_warehouses"] = missing

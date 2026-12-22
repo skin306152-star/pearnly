@@ -162,6 +162,7 @@ def prepare(name, body, row, book) -> dict:
     if want:
         return {"hold": contracts.CHOICE, "needed": want, "book": book}
     menus, defaults = choices.chosen(row, book)
+    defaults = choices.with_department(defaults, body)
     form = direction in (TRANSFER, ADJUST)
     out = form_payload(direction, body, menus, defaults) if form else payload(name, body, menus, defaults)
     if "hold" in out:

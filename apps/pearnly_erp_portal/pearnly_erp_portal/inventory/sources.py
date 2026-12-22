@@ -62,6 +62,25 @@ def targets(pairs) -> dict:
     return {key: {"doctype": doctype, "name": key[1]} for key, doctype in wanted.items() if key[1] in allowed[doctype]}
 
 
+def departments(opens) -> dict:
+    """流水行的来源单据（:func:`targets` 的结果）→ ``{(doctype, 单名): 部门名称}``：库存不分部门，流水上看得到是哪个部门的单（12-22）。"""
+    wanted = {}
+    for target in opens.values():
+        if target["doctype"] in (ENTRY, "Purchase Document", "ERP Sales Document"):
+            wanted.setdefault(target["doctype"], set()).add(target["name"])
+    rows = []
+    for doctype, names in wanted.items():
+        for chunk in _chunks(names):
+            found = frappe.get_all(doctype, filters={"name": ["in", chunk], "department": ["is", "set"]},  # loop-query: 至多 3 类单据，按名单分块一次取回（范围已由 `targets` 判过）
+                                   fields=["name", "department"], limit_page_length=len(chunk))
+            rows += [{"doctype": doctype, "name": row.name, "department": row.department} for row in found]
+    if not rows:
+        return {}
+    from pearnly_erp_portal.masters import document_department
+
+    return {(row["doctype"], row["name"]): row["department_name"] for row in document_department.attach_names(rows)}
+
+
 # 物料的来由（`products` 的 origin / origin_name）→ 单据：采购、销售自动建的是那张单，盘点新建的是那份盘点（12-12）
 ORIGINS = {"purchase": "Purchase Document", "sales": "ERP Sales Document", "stocktake": "ERP Stock Count"}
 

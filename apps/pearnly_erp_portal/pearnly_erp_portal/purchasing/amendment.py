@@ -18,7 +18,7 @@ import json
 from decimal import Decimal, InvalidOperation
 
 # 原单 → 网页表单交给 `entry.post` 的单头键（`entry.post` / `_post` 读的，附件与明细另算）
-HEAD_KEYS = ("amount_override", "auto_create_product", "company", "currency", "discount_total", "doc_date", "doc_kind", "doc_no",
+HEAD_KEYS = ("amount_override", "auto_create_product", "company", "currency", "department", "discount_total", "doc_date", "doc_kind", "doc_no",
              "due_date", "external_ref", "fx_rate", "has_vat", "image_sha256", "is_paid", "notes", "ocr_review", "override_subtotal",
              "override_discount", "override_vat", "override_grand", "payment_method", "price_mode", "printed_total", "requester",
              "requester_user", "rounding", "source", "supplier", "supplier_address", "supplier_branch_name", "supplier_branch_no",

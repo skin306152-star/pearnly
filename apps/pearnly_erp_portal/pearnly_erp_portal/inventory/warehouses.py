@@ -210,7 +210,13 @@ def api_prefill(kind=None, company=None, context=None):
     """界面建单时取建议仓（采购、销售、出入库、期初、盘点同一个）。"""
     if not any(guard.has(capability) for capability in ("stock.read", "purchase.read", "sales.read", "count.read")):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
-    return prefill(kind, company=company, context=context)
+    from pearnly_erp_portal.masters import document_department
+
+    company = companies.document_company(company)
+    found = prefill(kind, company=company, context=context)
+    # 单头「部门」同一次取回：这家公司有没有部门（没有就不出这一栏）、建议哪个（`masters.document_department`）
+    return {**found, "departments": kind in document_department.PREFIXES and document_department.used(company),
+            "department": document_department.offered(company, kind, warehouse=found["warehouse"]) or ""}
 
 
 def code_of(row) -> str:

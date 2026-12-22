@@ -109,7 +109,8 @@ def list_query(user=None):
 # ── 读 ───────────────────────────────────────────────────────────────────────
 def list_departments(company=None, include_inactive=True, start=0, limit=50, search="",
                      sort_by="department_code", sort_order="asc") -> dict:
-    """这家公司的部门，服务端分页与搜索（部门多的账套有两千多个，不一次取全）。回 ``{items, total, managed}``。"""
+    """这家公司的部门，服务端分页与搜索（部门多的账套有两千多个，不一次取全）。回 ``{items, total, managed, used}``
+    （``used``：有启用的部门，单据页据此出不出「部门」一栏）。"""
     _guard().require("company.read")
     company = _companies().document_company(company)
     filters = [["company", "=", company]]
@@ -125,7 +126,8 @@ def list_departments(company=None, include_inactive=True, start=0, limit=50, sea
                           order_by=f"{order} {direction}, name asc", limit_start=max(int(start or 0), 0),
                           limit_page_length=max(int(limit or 50), 1))
     total = list_filters.count(DOCTYPE, filters, or_filters, ignore_permissions=True)  # 同上面的列表：范围由条件给
-    return {"items": rows, "total": total, "managed": ledger_managed(company)}
+    return {"items": rows, "total": total, "managed": ledger_managed(company),
+            "used": bool(frappe.db.exists(DOCTYPE, {"company": company, "is_active": 1}))}
 
 
 # ── 写 ───────────────────────────────────────────────────────────────────────

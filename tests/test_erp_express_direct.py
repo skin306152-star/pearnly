@@ -190,6 +190,20 @@ class Prepare(Base):
         self.assertEqual([item.get("unit_code") for item in result["payload"]["items"]], ["กล", None])
         self.assertEqual(prepare.units_asked(self.prepare(body)), [])
 
+    def test_the_department_on_the_document_goes_to_express(self):
+        """12-22：单头选的部门写成 ``depcod``；人清空了预填的明确不记；没带、或账套里没有这个码的都不带，照旧由单据簿默认定。"""
+        key, = self.computer([book()])
+        self.masters(key, departments=[{"code": "01", "name": "ขาย"}])
+        got = lambda **extra: self.prepare(doc(**extra))["payload"]  # noqa: E731
+        self.assertEqual(got(department="01")["depcod"], "01")
+        self.assertEqual(got(direction="sales", paid=True, department="01",
+                             party={"code": "C01", "name": "ร้านป้าแดง", "tax_id": "", "branch": ""})["depcod"], "01")
+        cleared = got(department="__none__")
+        self.assertEqual((cleared.get("depcod"), cleared["depcod_none"], cleared["payload_version"]), (None, True, 24))
+        for payload in (got(), got(department="99")):
+            self.assertFalse({"depcod", "depcod_none"} & set(payload))
+            self.assertEqual(payload["payload_version"], 4, "没选部门：载荷与以前一样")
+
     def test_default_accounts_follow_whichever_was_read_later(self):
         """12-18：ISINFO 的 6 个默认科目，读回资料（盯守见 ISINFO 变就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的；
         旧资料没有读回时刻、或扫描名单后来又变过，以账套行为准；缺的键互相补。"""
@@ -4628,6 +4642,17 @@ class StockEntries(Base):
         self.assertEqual(payload["items"], self.body()["lines"])
         self.assertTrue(payload["respect_period_lock"])
         self.assertEqual(result["book"]["key"], key)
+
+    def test_the_department_goes_on_issues_receipts_and_adjustments_but_not_transfers(self):
+        key = self.computer([book()])[0]
+        self.masters(key, departments=[{"code": "01", "name": "ขาย"}])
+        got = lambda **extra: self.stock.prepare(self.body(**extra), COMPANY, lambda company, chosen: None)["payload"]  # noqa: E731
+        for doctype in ("OU", "JU", "TK"):
+            payload = got(doctype=doctype, department="01")
+            self.assertEqual((payload["depcod"], payload["payload_version"]), ("01", 6))
+        self.assertNotIn("depcod", got())
+        self.assertNotIn("depcod", got(department="99"), "这份账套里没有的不带")
+        self.assertNotIn("depcod", got(doctype="RL", loccod="01", to_loccod="02", department="01"))
 
     def test_holds_until_the_masters_are_read_and_asks_once_between_two_books(self):
         key = self.computer([book()])[0]
