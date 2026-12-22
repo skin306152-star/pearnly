@@ -1,0 +1,123 @@
+# 自己写搜索条件、不走字段声明的地方（闸门 `scripts/check-search-fields.py`，12-22 S5）。
+# 新搜索框先用声明（主档 `masters/link_search`、单据 `search_rules.document_filters`、Cowork `access/search_rules`）；
+# 只有确实不是搜这类对象的才登记，写 "路径::函数"（Desk JS 按文件，函数留空），理由写明为什么不走声明。
+
+[[group]]
+reason = "字段声明本身，或由声明生成条件的取数层"
+places = [
+  "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py::document_filters",
+  "apps/pearnly_cowork/pearnly_cowork/stocktake/counting.py::search",
+  "apps/pearnly_cowork/pearnly_cowork/stocktake/upload.py::records",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::_phone_names",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::or_filters",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py::text_condition",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py::document_filters",
+]
+
+[[group]]
+reason = "单据搜索里的补充：按客户税号先查账本编码；还没提交的收单记录、待处理条目是已取回的有界小表，认单号、对方、对方税号等"
+places = [
+  "apps/pearnly_cowork/pearnly_cowork/companies/pending.py::matches",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py::_by_customer_tax",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py::_unsubmitted_rows",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py::matches",
+]
+
+[[group]]
+reason = "引导卡的选项已全部取回（有界小表：动作、方式、公司、账套、单条连接等），按显示的字比；物料、仓、盘点单、主档另走服务端查询"
+places = [
+  "apps/pearnly_core/pearnly_core/assistant/work_guide.py::_page",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/company.py::_page",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/folder_task.py::_page",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/readback.py::book_options",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/stocktake.py::_page",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py::_page",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/guide.py::_page",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_guide.py::_page",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py::note_options",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/guide.py::pending_options",
+]
+
+[[group]]
+reason = "公司与账套名单（一个租户有界）：按名称、简称、税号、年度比"
+places = [
+  "apps/pearnly_cowork/pearnly_cowork/companies/service.py::_matches",
+  "apps/pearnly_cowork/pearnly_cowork/companies/service.py::listing",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::_catalog",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::choices",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::connection_list",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py::listing",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py::account_sets",
+]
+
+[[group]]
+reason = "账本读回的科目 / 存货 / MR.ERP 默认值选项（只有编码与名称两栏）按编码或名称找；对方走账套对方档的那一份键"
+places = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py::_search_hit",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py::_mrerp_compact",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/line_items.py::search",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py::search_rows",
+]
+
+[[group]]
+reason = "只有名称（与编码）的小对象：物料分类、仓位、看板卡片、员工名册、开户目标、记住的选择、任务文件夹"
+places = [
+  "apps/pearnly_control/pearnly_control/onboarding/targets.py::search",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/company_tools.py::_choices_matching",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py::folder_task_options",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/team.js::",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/work.js::",
+  "apps/pearnly_cowork/pearnly_cowork/work/service.py::search",
+  "apps/pearnly_dms/pearnly_dms/operators/roster.py::list_operators",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/locations.py::api_location_options",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/guide.py::_category_page",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/team.js::",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/work.js::",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/work/service.py::search",
+]
+
+[[group]]
+reason = "收款按 LINE 里打的发票号认应收发票（账本发票快照，只有单号可打）"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py::_customers_by_invoice",
+]
+
+[[group]]
+reason = "采购列表接口原有的「供应商」单栏筛选，不是搜索框"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/service.py::_purchase_query",
+]
+
+[[group]]
+reason = "DMS 客户快照与 DMS 报表页的读法（DMS 自己的数据，不在 ERP / Cowork 的声明里）"
+places = [
+  "apps/pearnly_dms/pearnly_dms/query/snapshot_sync.py::collect_sales",
+  "apps/pearnly_dms/pearnly_dms/snapshots/directory.py::search_customers_detailed",
+]
+
+[[group]]
+reason = "不是搜索框：按内部编号、状态词、原因码、文件名前缀找记录"
+places = [
+  "apps/pearnly_core/pearnly_core/assistant/codes.py::canonical",
+  "apps/pearnly_core/pearnly_core/assistant/files.py::_kept",
+  "apps/pearnly_core/pearnly_core/assistant/notices.py::for_references",
+  "apps/pearnly_core/pearnly_core/assistant/waits.py::_by_key",
+  "apps/pearnly_core/pearnly_core/assistant/webhook.py::_local",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/pending_api.py::_continue_group",
+  "apps/pearnly_cowork/pearnly_cowork/folder_intake/pump.py::_due_kind",
+  "apps/pearnly_cowork/pearnly_cowork/ocr/execution/replay.py::recorded",
+  "apps/pearnly_cowork/pearnly_cowork/push/choices.py::_prune_per_document",
+  "apps/pearnly_cowork/pearnly_cowork/push/choices.py::forget_several",
+  "apps/pearnly_cowork/pearnly_cowork/push/choices.py::menu_stops",
+  "apps/pearnly_cowork/pearnly_cowork/push/choices.py::of_sets",
+  "apps/pearnly_cowork/pearnly_cowork/push/unknown.py::list_filters",
+  "apps/pearnly_cowork/pearnly_cowork/recon_center/view_store.py::fingerprint",
+  "apps/pearnly_cowork/pearnly_cowork/reconciliation/preset_store.py::under",
+  "apps/pearnly_dms/pearnly_dms/ocr/ocr_service.py::recent_dms_customer_ids_by_tail",
+  "apps/pearnly_dms/pearnly_dms/query/stock_files.py::purge_expired",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/contracts.py::status_filters",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::_prune_per_document",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::forget_several",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::listing",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py::_word_condition",
+]
