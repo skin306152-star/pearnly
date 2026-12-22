@@ -2,7 +2,7 @@
 
 造数（网页库存单页同一组服务函数，本对话公司）：一张已提交的出库单（仓 01 出 1 件）、两张物料调整草稿（同「按盘点结果调整物料」生成的那种）。
 页面上全靠点（业务菜单「库存单」→ 一页一题 → 复核 → 确定 / 允许 → 结果卡），依次：
-1. 打印 → 出库 → 那张出库单：结果卡带一份 PDF；
+1. 打印 → 出库 → 那张出库单：结果卡带一份 PDF，版面是发起人的界面语言（中文，站点默认是泰文，12-22）；
 2. 添加附件 → 物料调整 → 草稿 1 → 勾对话里传的图：结果成功；
 3. 移除附件 → 物料调整 → 草稿 1 → 勾那份附件 → 允许：结果成功（同网页：移除附件只有草稿）；
 4. 提交草稿 → 物料调整 → 草稿 1：结果成功；
@@ -97,7 +97,11 @@ from pearnly_erp_portal.inventory import api, stock
 from pearnly_erp_portal.masters import company as companies
 frappe.set_user({lib.USER!r})
 frappe.local.pearnly_assistant = {{"session_id": {params['session']!r}}}
-pdfs = [entry for entry, read, origin in files._kept() if entry.endswith(".pdf") and read()[:4] == b"%PDF"]
+import io
+from pypdf import PdfReader
+kept = [read() for entry, read, origin in files._kept() if entry.endswith(".pdf")]
+pdfs = [raw for raw in kept if raw[:4] == b"%PDF"]
+words = "".join("".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages) for raw in pdfs)
 with companies.acting({params['company']!r}):
     outs = {{row["name"]: row["status"] for row in api.api_list_stock_entries(direction="out", limit=50)}}
     adjs = {{row["name"]: row["status"] for row in api.api_list_stock_entries(direction="adjust", limit=50)}}
@@ -108,13 +112,16 @@ with companies.acting({params['company']!r}):
         api.api_void_stock_entry(name={params['draft1']!r})
         frappe.db.commit()
         next_step = frappe.db.get_value("ERP Stock Entry", {params['draft1']!r}, "status")
-print(json.dumps({{"pdfs": len(pdfs), "out": outs.get({params['out']!r}), "draft1": adjs.get({params['draft1']!r}),
+print(json.dumps({{"pdfs": len(pdfs), "zh": "出库单" in words, "en": "GOODS ISSUE" in words, "th": "ใบเบิก" in words,
+                  "langs": [frappe.db.get_value("User", {lib.USER!r}, "language"), frappe.db.get_single_value("System Settings", "language")], "out": outs.get({params['out']!r}), "draft1": adjs.get({params['draft1']!r}),
                   "draft2_gone": not frappe.db.exists("ERP Stock Entry", {params['draft2']!r}), "attached": attached,
                   "qty": qty, "draft1_after_web_void": next_step}}))
 """)
     return [
         lib.done_case([row for row in lib.run_row(lab, manifest, params, "stock_entries") if row.get("status") == "done"][:1]),
         {"case": "闭环：对话里真有那份打印 PDF", "seen": found, "ok": found.get("pdfs") == 1},
+        {"case": "打印的版面跟发起人的界面语言：中文主文字、英文小字、没有泰文（12-22）", "seen": found,
+         "ok": found.get("zh") is True and found.get("en") is True and found.get("th") is False},
         {"case": "闭环：网页库存单页列表里出库单已作废、库存冲回 1 件（加上草稿 1 提交的增加 1 件，共 +2）；草稿 1 附件加过又移除后为 0", "seen": found,
          "ok": found.get("out") == "void" and found.get("qty") == params["qty_after_out"] + 2 and found.get("attached") == 0},
         {"case": "闭环：草稿 1 在网页列表里已提交、能在网页接着作废；草稿 2 已删", "seen": found,

@@ -27,13 +27,13 @@ class Row(dict):
 
 @unittest.skipIf(jinja2 is None, "jinja2 not installed")
 class Header(unittest.TestCase):
-    def render(self, company):
+    def render(self, company, kind="substitute_receipt"):
         env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(APP)))
         doc = Row(name="PUR-1", system_no="PE2569-000001", doc_date="2026-11-08", supplier_name="S", doc_no="", supplier_tax_id="",
                   supplier_branch_no="", supplier_branch_name="", supplier_address="", currency="THB", notes="",
                   lines=[Row(description="x", qty=1, unit_price=1, line_total=1, wht_amount=0)])
         return env.get_template("pearnly_erp_portal/purchasing/voucher.html").render(
-            doc=doc, company=company, kind="substitute_receipt", title="Substitute Receipt", print_style="")
+            doc=doc, company=company, kind=kind, print_style="")
 
     def header(self, html):
         return html.split("</h2>", 1)[1].split("<table", 1)[0]
@@ -55,9 +55,8 @@ class FixedLanguage(Header):
         html = self.render({"company_name": "A"})
         for text in ("ผู้จำหน่าย / Supplier", "เลขประจำตัวผู้เสียภาษี / Tax ID", "ภาษีหัก ณ ที่จ่าย / Withholding Tax", "ผู้รับเงิน / Received By"):
             self.assertIn(text, html)
-        source = OUTPUT.read_text(encoding="utf-8")
-        self.assertIn("หนังสือรับรองการหักภาษี ณ ที่จ่าย / Withholding Tax Certificate", source)
-        self.assertIn('"title": VOUCHER_TITLES[kind]', source)
+        self.assertIn("<h2>ใบรับรองแทนใบเสร็จรับเงิน / Substitute Receipt</h2>", html)
+        self.assertIn("<h2>หนังสือรับรองการหักภาษี ณ ที่จ่าย / Withholding Tax Certificate</h2>", self.render({"company_name": "A"}, "wht_cert"))
 
 
 class AttachIsRetried(unittest.TestCase):

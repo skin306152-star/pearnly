@@ -132,11 +132,6 @@ def _generated(doc, kind):
     return {"file": row.file, "file_url": row.file_url} if row else None
 
 
-# 固定泰文 + 英文：给对方和税局看的，不跟界面语言（用户 12-22）；栏名写在 `voucher.html`
-VOUCHER_TITLES = {"wht_cert": "หนังสือรับรองการหักภาษี ณ ที่จ่าย / Withholding Tax Certificate",
-                  "substitute_receipt": "ใบรับรองแทนใบเสร็จรับเงิน / Substitute Receipt"}
-
-
 def _voucher_pdf(doc, kind):
     from frappe.utils.pdf import get_pdf
     from frappe.www.printview import get_print_style
@@ -146,7 +141,6 @@ def _voucher_pdf(doc, kind):
     company = companies.for_document(doc.get("company"))
     body = frappe.render_template("pearnly_erp_portal/purchasing/voucher.html", {
         "doc": doc, "company": company, "kind": kind,
-        "title": VOUCHER_TITLES[kind],
         "print_style": get_print_style(),
     })
     return get_pdf(body)
