@@ -519,9 +519,10 @@ def result(ctx, doc_ids) -> dict:
             # 代录停下的（还归代录、等人处理或重试）：没写成，说停下的原因；原来写成「单据在代录中 · 已跳过」（12-20 真机）
             from pearnly_core.express_operator import feed as operator_feed
 
-            status = FAILED
-            text = operator_feed.reason_line(frappe.db.get_value(NUMBERED[record.direction][0], document, "ledger_reason"),  # loop-query: 代录停下的几张，最多 DOCS_MAX 张
-                                             _) or text
+            said = operator_feed.reason_line(frappe.db.get_value(NUMBERED[record.direction][0], document, "ledger_reason"),  # loop-query: 代录停下的几张，最多 DOCS_MAX 张
+                                             _)
+            if said:
+                status, text = FAILED, said
         # 写入时（后台准备）停在要人选：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来对话里没有卡、只有网页弹窗事件）
         choose = outcome.get("status") == "needs_choice"
         rows.append({"doc_id": doc_id, "status": status, "document": document, "doctype": NUMBERED[record.direction][0],
