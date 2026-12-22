@@ -107,6 +107,24 @@ def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
     return question
 
 
+def _after_what_they_need(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """带 ``when`` 的题排在它等的那题后面（卡片按组内状态排，带预选的科目题会排到还没定的物料题前面）；其余顺序不动。"""
+    keys = {question["key"] for question in questions}
+    later: Dict[str, List[Dict[str, Any]]] = {}
+    for question in questions:
+        needs = str((question.get("when") or {}).get("key") or "")
+        if needs in keys and needs != question["key"]:
+            later.setdefault(needs, []).append(question)
+    waiting = {id(question) for rows in later.values() for question in rows}
+    out: List[Dict[str, Any]] = []
+    todo = [question for question in questions if id(question) not in waiting][::-1]
+    while todo:
+        question = todo.pop()
+        out.append(question)
+        todo.extend(later.get(question["key"], ())[::-1])
+    return out if len(out) == len(questions) else questions   # 互相等的（产品写错）照原样
+
+
 def build(card: Mapping[str, Any]) -> Dict[str, Any]:
     """卡片 → 引导卡 ``{version, questions, decided, facts, targets, counts}``。
 
@@ -126,6 +144,7 @@ def build(card: Mapping[str, Any]) -> Dict[str, Any]:
                                if item.get("options") else {})})
         else:
             questions.append(_question(item))
+    questions = _after_what_they_need(questions)
     return {"version": VERSION, "questions": questions, "decided": decided,
             "facts": {"unknown": list(card.get("unknown") or ()), "not_writable": list(card.get("not_writable") or ()),
                       "waiting": list(card.get("waiting") or ())},

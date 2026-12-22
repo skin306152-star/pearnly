@@ -54,6 +54,8 @@ export type GuideQuestion = {
   original?: { url: string; label: string };
   /** 源题（产品标 drives）：答了它别的题要按这个答重判，卡上当场补出依赖题（车 2） */
   drives?: boolean;
+  /** 另一题答成这个值才问（费用科目等物料题答「记费用」，12-22）；服务端把它排在那题后面 */
+  when?: { key: string; value: string };
 };
 export type GuideDecided = { key: string; kind: string; title?: string; label?: string; value: string; value_label?: string; source_label?: string; options?: GuideOption[] };
 /** act / act_reasons：写不了、要人去连接账套的（没有账套这类，服务端 guide.documents.card_for 定，同引导运行的卡）：卡上那几行带「连接」 */
@@ -192,7 +194,7 @@ const longFixed = (question: GuideCardData["questions"][number]) =>
   !question.search && !question.free && (question.options ?? []).length > LONG_LIST;
 
 export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[] {
-  return card.questions.map((question) => {
+  const drawn = card.questions.map((question): AskQuestion => {
     const label = question.title_params?.label ?? "";
     const preselect = preselectOf(question);
     const texts = optionTexts(question);
@@ -231,6 +233,13 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(!question.free && ((question.search && company) || long) ? { pickOnly: true } : {}),
       ...(long ? { choices: (question.options ?? []).flatMap((option, i) => isMarkerOption(option.code) ? [] : [{ code: option.code, name: texts[i]! }]) } : {}),
     };
+  });
+  // 带条件的题：它等的那题排在前面、选项里有那个值才挂 show_if，否则照常问（同 ask-shared.withConditions）
+  return drawn.map((q, i) => {
+    const when = card.questions[i]!.when;
+    const at = when ? card.questions.findIndex((other) => other.key === when.key) : -1;
+    const label = when && at >= 0 && at < i ? drawn[at]!.options.find((option) => option.value === when.value)?.label : undefined;
+    return label ? { ...q, showIf: { question: at + 1, labels: [label] } } : q;
   });
 }
 

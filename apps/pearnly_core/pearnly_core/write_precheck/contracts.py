@@ -445,6 +445,10 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         chosen.setdefault("label", "")
         if not chosen["label"]:
             chosen["label"] = next((c["label"] for c in candidates if c["label"]), "")
+        if any(c.get("when") != chosen.get("when") for c in candidates):
+            # 几张票并成一题、各等各的那一题（同一家供应商的整单费用科目，每张等自己那一行的物料；有的不用等）：照常问，不拿其中一张
+            # 的条件管住别的几张——那样会漏问，别的那张被当成可以写（12-22 审查）
+            chosen.pop("when", None)
         if any(c.get("drives") for c in candidates):
             chosen["drives"] = True
         if "options" not in chosen:
