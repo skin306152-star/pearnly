@@ -337,6 +337,7 @@ class Runner:
             self._set()
             return d
         if task and task == d.task:
+            self._found_since(d)
             return d
         d.task = task
         if d.held and self.state.held == d.doc_id and self.still_held():
@@ -359,6 +360,21 @@ class Runner:
         self._reopen_batch()
         self._set()
         return d
+
+    def _found_since(self, d: DocState) -> None:
+        """同一件被派回来核（站点把结果不明的钉回这台，12-22）：上次没弄清存没存的，只读一次账套，已完整就记已写入、回原单号；没有的照上次的
+        结论回，不在这里重录（不是新指令）。读不了当没看到，标记留着，下次再交仍先读。"""
+        if not (d.recheck and d.counts_before and d.status in (K.WAITING, K.SKIPPED)) or d.held:
+            return
+        try:
+            found = self._in_book(d, self.draft_type(**d.draft))
+        except Exception as error:  # noqa: BLE001
+            log.info("operator recheck unread · %s", type(error).__name__)
+            return
+        if found["docnum"]:
+            d.status, d.docnum, d.reason, d.detail, d.partial, d.recheck = K.SAVED, found["docnum"], "", "", {}, False
+            d.reports.append({"reason": "express_restarted"})
+            self._set()
 
     def _reopen_batch(self) -> None:
         """已停的这一批重新打开：清停止 / 暂停、原因与画面文字，下一张先开 Express、核登录与公司。"""

@@ -137,8 +137,8 @@ def test_a_saved_document_handed_back_returns_its_number_without_entering_again(
 
 
 def test_a_document_stopped_halfway_is_checked_in_the_book_before_it_is_entered_again(tmp_path):
-    """停下时正在录的那张（Express 其实已存上、CC 还没读到结论）：不当跳过重录。同一件再派来照上次；新指令先读账套，
-    找到就记已存、回那张的单号，账套里只一张。"""
+    """停下时正在录的那张（Express 其实已存上、CC 还没读到结论）：不当跳过重录。再派来（同一件或新指令）都先读账套，
+    找到就记已存、回那张的单号，账套里只一张（12-22 前同一件照上次回「已停止」，站点会以为没录）。"""
     rig = Rig(tmp_path)
     host = rig.host()
 
@@ -151,8 +151,9 @@ def test_a_document_stopped_halfway_is_checked_in_the_book_before_it_is_entered_
     assert (first["status"], first["reason"]) == ("stopped", "stopped")
     batch = BatchStore(tmp_path / "batches").load("b1")
     assert (batch.docs[0].status, batch.docs[0].recheck) == (K.SKIPPED, True)
-    assert host.handle("w1", job("D1", 1, 1), rig.st)["status"] == "stopped"      # 同一件再派来：照上次
     [written] = rig.heads()
+    again = host.handle("w1", job("D1", 1, 1), rig.st)                              # 同一件再派来：如实回已写入
+    assert (again["status"], again["docnum"]) == ("saved", written)
     back = host.handle("w1b", job("D1", 1, 1), rig.st)
     assert (back["status"], back["docnum"]) == ("saved", written)
     assert rig.heads() == [written]                                                # 没有录第二张
@@ -299,6 +300,26 @@ def test_a_document_cut_off_by_a_restart_is_checked_before_it_is_entered_again(t
     result = host.handle("t2", job("d1", 1, 1), rig.st)
     assert result["status"] == "saved" and result["docnum"] == rig.sim.book["APTRN"][0]["DOCNUM"]
     assert len(rig.sim.book["APTRN"]) == 1
+
+
+def test_the_same_job_sent_back_to_be_checked_reads_the_book_and_never_enters_it(tmp_path):
+    """站点把结果不明的同一件派回来核（停止后点继续）：在账套里 → 回原单号；不在 → 照上次的结论回，不当新指令去录。"""
+    rig = Rig(tmp_path)
+    _killed_after_saving(rig)
+    host = rig.host()
+    host.settle("b1", {"d1": {"state": "not_done", "reason": "cc_desktop.result_unknown"}})
+    result = host.handle("t1", job("d1", 1, 1), rig.st)
+    assert result["status"] == "saved" and result["docnum"] == rig.sim.book["APTRN"][0]["DOCNUM"]
+    assert len(rig.sim.book["APTRN"]) == 1
+
+    rig = Rig(tmp_path / "other")
+    _killed_after_saving(rig)
+    for table in rig.sim.book.values():
+        table.clear()  # 其实没存进去
+    host = rig.host()
+    host.settle("b1", {"d1": {"state": "not_done", "reason": "cc_desktop.result_unknown"}})
+    assert host.handle("t1", job("d1", 1, 1), rig.st)["status"] == "human" and rig.sim.book["APTRN"] == []
+    assert host.handle("t2", job("d1", 1, 1), rig.st)["status"] == "saved" and len(rig.sim.book["APTRN"]) == 1
 
 
 def test_an_unexpected_error_while_entering_is_checked_before_entering_again(tmp_path):
