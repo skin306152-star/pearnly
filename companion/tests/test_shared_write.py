@@ -912,10 +912,22 @@ def test_a_write_that_was_undone_or_is_no_task_leaves_no_note(book, runner, tmp_
 
 def test_the_full_receipt_replaces_the_note_and_is_not_overwritten_by_it(book, runner, tmp_path, monkeypatch, journal):
     folder = _mk(tmp_path / "pearnly-apply-9")
-    (folder / W.TASK_FILE).write_text('{"key": "LOG-1", "docnum": "IV9"}', encoding="utf-8")
+    (folder / W.TASK_FILE).write_text('{"key": "LOG-1", "receipt": {"docnum": "IV9", "meta": {}}}', encoding="utf-8")
     journal.remember("LOG-1", {"docnum": "IV9", "meta": {"party_code": "C1"}})
     W._remember_task(W._task_note(folder), folder.name)
     assert journal.written("LOG-1")["meta"] == {"party_code": "C1"}
+
+
+def test_the_note_carries_what_the_server_reads_back_by():
+    sale = W._receipt_of([W.Append("ARTRN", {"DOCNUM": "IV9", "CUSCOD": "C1 "}),
+                          W.Append("STCRD", {"SEQNUM": "  1", "STKCOD": "A", "MREMBAL": 3.0}),
+                          W.Append("STCRD", {"SEQNUM": "  2", "STKCOD": "S", "MREMBAL": 0.0}),
+                          W.Append("GLJNLIT", {"SEQIT": "5", "TRNTYP": "1", "ACCNUM": "41-01", "AMOUNT": 10.5}),
+                          W.Append("GLJNLIT", {"SEQIT": "6", "TRNTYP": "1", "ACCNUM": "21-01", "AMOUNT": 0.7})], "IV9")
+    assert sale["meta"] == {"docnum": "IV9", "party_code": "C1", "revenue": [{"acc": "41-01", "amount": "10.50"}]}
+    assert [(row["seq"], row["mode"]) for row in sale["line_modes"]] == [(1, "stock_sale"), (2, "non_stock_item")]
+    receipt = W._receipt_of([W.Append("ARTRN", {"DOCNUM": "RE1", "CUSCOD": "C1"})], "RE1")
+    assert receipt["line_modes"] is None and "revenue" not in receipt["meta"]
 
 
 def test_used_codes_are_read_from_disk_once_per_write(book, monkeypatch):

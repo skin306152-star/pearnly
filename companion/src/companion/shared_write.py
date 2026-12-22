@@ -763,7 +763,32 @@ def _note_task(folder: Path, ops: Sequence[Op]) -> None:
     docnum = next((str(op.values.get("DOCNUM") or "").strip() for op in ops
                    if isinstance(op, Append) and op.table.upper() in _HEAD_TABLES), "")
     if key and docnum:
-        (folder / TASK_FILE).write_text(json.dumps({"key": key, "docnum": docnum}), encoding="utf-8")
+        (folder / TASK_FILE).write_text(json.dumps({"key": key, "receipt": _receipt_of(ops, docnum)}, default=str), encoding="utf-8")
+
+
+def _receipt_of(ops: Sequence[Op], docnum: str) -> dict:
+    """从要写的行里取回执里服务端读回核对要用的几样：对方码、哪几行是库存行、销货实际记的收入（没有这些，服务端把库存单当成非库存
+    单比分录，会误报「在 Express 被改过」）。其余（写后核对、收款余额）等下次读回补。"""
+    rows = {}
+    for op in ops:
+        if isinstance(op, Append):
+            rows.setdefault(op.table.upper(), []).append({str(name).upper(): value for name, value in op.values.items()})
+    sale = "ARTRN" in rows
+    head = (rows.get("APTRN") or rows.get("ARTRN") or rows.get("STTRN"))[0]
+    meta = {"docnum": docnum}
+    party = str(head.get("SUPCOD") or head.get("CUSCOD") or "").strip()
+    if party:
+        meta["party_code"] = party
+    if sale:
+        revenue = [{"acc": str(row.get("ACCNUM") or "").strip(), "amount": f"{Decimal(str(row.get('AMOUNT') or 0)):.2f}"}
+                   for row in rows.get("GLJNLIT", ()) if str(row.get("SEQIT") or "").strip() == S.SALES_SEQIT["revenue"]
+                   and str(row.get("TRNTYP")) == S.TRNTYP_CREDIT]
+        if revenue:
+            meta["revenue"] = revenue
+    lines = [{"seq": int(str(row.get("SEQNUM") or 0).strip() or 0), "name": str(row.get("STKDES") or "").strip(),
+              "mode": "non_stock_item" if S.stcrd_no_stock_impact(row) else "stock_sale" if sale else "stock_item",
+              "stkcod": str(row.get("STKCOD") or "").strip()} for row in rows.get("STCRD", ())]
+    return {"docnum": docnum, "line_modes": lines or None, "meta": meta}
 
 
 def _task_note(folder: Path) -> Optional[dict]:
@@ -780,7 +805,7 @@ def _remember_task(note: Optional[dict], name: str) -> None:
 
     try:
         if note and task_journal.written(note["key"]) is None:
-            task_journal.remember(note["key"], {"docnum": note["docnum"], "line_modes": None, "meta": {}})
+            task_journal.remember(note["key"], note["receipt"])
     except Exception:
         log.exception("[shared-write] could not note the written task of %s", name)
 
