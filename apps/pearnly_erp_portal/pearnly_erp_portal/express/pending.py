@@ -211,8 +211,7 @@ def matches(item, search) -> bool:
         return True
     from pearnly_erp_portal.masters import search_rules
 
-    digits = search_rules.tax_digits(needle)
-    if digits and digits in str(item.get("party_tax") or ""):
+    if search_rules.tax_matches(item.get("party_tax"), needle):
         return True
     parts = (item.get("invoice_no"), item.get("counterparty"), item.get("document"), item.get("reason_label"),
              item.get("amount"), item.get("date"))
