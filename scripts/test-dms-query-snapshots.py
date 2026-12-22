@@ -230,7 +230,7 @@ class LocalReads(unittest.TestCase):
             self.assertEqual([r["id"] for r in result["rows"]], ids)
             self.assertEqual(result["has_more"], page == 1)
             self.assertEqual(result["as_of"], 123.0)
-        self.read.assert_called_with("EP-own", rb.query_dataset(self.params), reader="sales")
+        self.read.assert_called_with("EP-own", rb.query_dataset(self.params), reader="sales", max_age=None)
 
     def test_only_conditions_define_cache_identity(self):
         key = rb.query_dataset(self.params)
@@ -261,6 +261,7 @@ class LocalReads(unittest.TestCase):
     def test_capability_is_local_and_scope_loss_blocks_old_top(self):
         self.read.return_value = envelope(self.caps)
         self.assertTrue(rb.query_capabilities("own")["top_sales"])
+        self.assertEqual(self.read.call_args.kwargs["max_age"], 86400)  # a permission, read from DMS once a day
         self.caps["capabilities"]["top_sales"] = False
         top = sync.collect_top(NativeClient(), self.scope, rb.top_parameters())
         self.read.side_effect = [envelope(top), envelope(self.caps, as_of=124)]
@@ -454,12 +455,12 @@ class QueryInteraction(unittest.TestCase):
         self.send.assert_called_once()
         self.assertEqual(self.send.call_args.args[-1], "reply")
         self.send.reset_mock()
-        self.flow._begin_records(self.identity, "U-lab", field="customer", query="match", reply_token="reply")
+        self.flow._begin_records(self.identity, "U-lab", field="customer", query="match", reply_token="reply", fresh=False)
         self.records.assert_called_once()
         self.send.assert_called_once()
         self.assertEqual(self.send.call_args.args[-1], "reply")
         self.send.reset_mock()
-        self.flow._begin_top(self.identity, "U-lab", group="model", metric="quantity", date_from="01/09/2569", date_to="24/09/2569", limit=10, reply_token="reply")
+        self.flow._begin_top(self.identity, "U-lab", group="model", metric="quantity", date_from="01/09/2569", date_to="24/09/2569", limit=10, reply_token="reply", fresh=False)
         self.top.assert_called_once()
         self.send.assert_called_once()
         self.assertEqual(self.send.call_args.args[-1], "reply")
@@ -469,11 +470,11 @@ class QueryInteraction(unittest.TestCase):
             self.session = {"state": "booking_qa", "payload": {}}
             return {"ok": True, "rows": []}
         self.records.side_effect = supersede
-        self.flow._begin_records(self.identity, "U-lab", reply_token="reply")
+        self.flow._begin_records(self.identity, "U-lab", reply_token="reply", fresh=False)
         self.send.assert_not_called()
         self.push.assert_not_called()
         self.top.side_effect = supersede
-        self.flow._begin_top(self.identity, "U-lab", group="model", metric="quantity", date_from="01/09/2569", date_to="24/09/2569", limit=10, reply_token="reply")
+        self.flow._begin_top(self.identity, "U-lab", group="model", metric="quantity", date_from="01/09/2569", date_to="24/09/2569", limit=10, reply_token="reply", fresh=False)
         self.send.assert_not_called()
         self.push.assert_not_called()
 
@@ -508,6 +509,20 @@ class QueryInteraction(unittest.TestCase):
         self.assertEqual(kwargs["params"]["_binding"]["binding_revision"],
                          self.identity["binding_revision"])
 
+    def test_every_new_query_reads_dms_even_when_an_old_result_is_stored(self):
+        """12-22 testdms：「最近 10 条」一直给 10 月的旧结果，刚建的订车单查不到。"""
+        self.flow._pick_dimension(self.identity, "U-lab", "reply", "latest")
+        self.assertEqual(self.request.call_args.args[1],
+                         rb.query_dataset(rb.query_parameters(field="booking_date", status="active")))
+        self.flow._pick_dimension(self.identity, "U-lab", "reply", "latest")
+        self.assertEqual(self.request.call_count, 2)
+        self.session = {"state": "query_top_period", "payload": {"group": "model", "metric": "quantity"}}
+        self.flow._pick_top_period(self.identity, "U-lab", "reply", self.session, {"period": "month"})
+        self.assertEqual(self.request.call_count, 3)
+        self.records.assert_not_called()  # 旧结果不发，读完由 `_push_result` 出
+        self.top.assert_not_called()
+        self.send.assert_not_called()
+
     def test_invalid_custom_date_reports_failure_without_session_or_read(self):
         self.flow._begin_top(self.identity, "U-lab", group="model", metric="quantity",
                             date_from="31/02/2569", date_to="01/03/2569", limit=10, reply_token="reply")
@@ -518,7 +533,7 @@ class QueryInteraction(unittest.TestCase):
 
     def test_explicit_refresh_enqueues_current_condition_actor_and_binding_only(self):
         from pearnly_dms.query import query_cards
-        self.flow._begin_records(self.identity, "U-lab", field="customer", query="match", reply_token="reply")
+        self.flow._begin_records(self.identity, "U-lab", field="customer", query="match", reply_token="reply", fresh=False)
         params = rb.query_parameters(field="customer", query="match")
         key = rb.query_dataset(params)
         self.flow._manual_action(self.identity, "U-lab", "reply", query_cards.ACT_QUERY_REFRESH, {"key": key})
@@ -528,7 +543,7 @@ class QueryInteraction(unittest.TestCase):
 
     def test_stale_button_wrong_binding_or_missing_revision_never_enqueue(self):
         from pearnly_dms.query import query_cards
-        self.flow._begin_records(self.identity, "U-lab", reply_token="reply")
+        self.flow._begin_records(self.identity, "U-lab", reply_token="reply", fresh=False)
         key = rb.query_dataset(rb.query_parameters())
         self.flow._manual_action(self.identity, "U-lab", "reply", query_cards.ACT_QUERY_REFRESH, {"key": "query.old"})
         with patch.object(self.flow, "_reply"):
@@ -558,7 +573,7 @@ class QueryInteraction(unittest.TestCase):
 
     def test_local_pagination_does_not_refresh_or_reuse_different_conditions(self):
         from pearnly_dms.query import query_cards
-        self.flow._begin_records(self.identity, "U-lab", reply_token="reply")
+        self.flow._begin_records(self.identity, "U-lab", reply_token="reply", fresh=False)
         self.flow._paginate(self.identity, "U-lab", "reply", self.session, {"kind": "records", "direction": "next"})
         self.assertEqual(self.records.call_args.kwargs["page"], 2)
         self.records.reset_mock()
