@@ -1405,6 +1405,26 @@ class PendingLedgerKinds(unittest.TestCase):
         frappe.session.user = "keeper@x"
         self.assertEqual([item["document"] for item in cc_companies.pending()["items"]], ["STE-3", "STC-1"])
 
+    def test_the_pending_guide_lists_what_the_side_panel_shows_this_person_and_no_more(self):
+        """12-23：只有库存、收银、盘点开单权的人菜单上也有「待处理」——清单与侧栏同一份范围（公司、方向、只看自己的），另去掉本人
+        不能开单的；没勾「看全部记录」、这类单据按人分时，同事的单不出现。"""
+        from pearnly_erp_portal.express import cc_guide_pending, cc_guides, guide_pending
+
+        db = STATE.db
+        db.table(self.STOCK)["STE-9"] = Row(db.table(self.STOCK)["STE-1"], name="STE-9", doc_no="IS2569-000009", owner="other@x")
+        writes = {"clerk@x": {"stock.write"}, "keeper@x": {"stock.write", "count.write", "cashier.write"}}
+        with mock.patch.dict(CAPS, {user: CAPS[user] | more for user, more in writes.items()}):
+            shown = lambda: [row["code"] for row in guide_pending.item_options({"company": "CO-00001"})["options"]]  # noqa: E731
+            for user, own in (("clerk@x", ["T:STE-1"]), ("keeper@x", ["D:PDS-1", "T:STE-9", "T:STE-1"])):
+                frappe.session.user = user
+                self.assertEqual(shown(), own, user)
+                self.assertEqual({code.partition(":")[2] for code in own},
+                                 {item["document"] for item in cc_companies.pending(company="CO-00001")["items"]}, user)
+                self.assertTrue(cc_guide_pending.pending_allowed(user) and cc_guides.posted_allowed(user))
+        frappe.session.user = "clerk@x"      # 只有查看权：侧栏照看，菜单上没有、清单也是空的
+        self.assertFalse(cc_guide_pending.pending_allowed("clerk@x"))
+        self.assertEqual(guide_pending.item_options({"company": "CO-00001"})["options"], [])
+
     def test_a_stock_entry_moving_in_or_out_of_pending_is_announced_to_its_warehouse_company(self):
         before = pending.ledger_of(self.STOCK, "STE-2")
         self.assertEqual((before["company"], before["ready"], pending.needs_person(before)), ("CO-00001", True, True))
