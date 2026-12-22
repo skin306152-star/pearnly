@@ -23,7 +23,7 @@ OPTIONS_MIN, OPTIONS_MAX = 2, 4
 HEADER_MAX = 12
 TEXT_MAX = 500
 OTHER_MAX = 500
-SEARCH_KINDS = ("accounts", "products", "products_all", "parties")  # products_all：没声明过账类型的行，库存品与非库存品都列
+SEARCH_KINDS = ("accounts", "products", "products_all", "products_service", "parties")  # 三种存货范围见 `express_rules.push.choices.item_range`
 # 卡片自带的「其他」（四语，页面 `ask.other`）：模型再写一个同义选项，卡片上就出两个「其他」（拼车 12-03 窗口 5，空白页 PDF 后
 # 「这个文件要怎么处理？」）。比对时去掉空白、标点与末尾括号里的说明，「其他费用」这类真选项不算。
 OTHER_WORDS = frozenset({"其他", "其它", "other", "others", "อื่น", "อื่นๆ", "その他"})

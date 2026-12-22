@@ -758,12 +758,16 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                                "non_stock": not own, "expense": not own and direction == "purchase"})
     if direction == "sales" and rows_all and catalog:
         # 没声明过账类型、画像按直接科目记的销售行：映射器写成科目码品的直接科目行（`sales_mapper`），选物料用不上，不出题
-        direct = not batch and not any(own_kinds) and \
-            posting_profile.profile_from_config(config).posting_mode == "direct_account"
+        undeclared = "" if batch or any(own_kinds) else posting_profile.profile_from_config(config).posting_mode
+        direct = undeclared == "direct_account"
         services = _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used,
                                         lambda label: item_subject(direction, tax, name, label), direct)
         if services:
             applied["services"] = services
+        if undeclared == "non_stock" and "stock" in kinds.values():
+            # 有一行选了库存品：其余没定下的行照画像本来就写成非库存行，写明它——有一行没写明时整张不按行写，选了的那件会丢（12-23）
+            for line in rows_all:
+                kinds.setdefault(norm_name(str(line.get("name") or "").strip()[:50]), "service")
     if items:
         applied["items"] = items
     if kinds:
@@ -1470,11 +1474,32 @@ def rejected_parties(rows, tax, name) -> List[str]:
     return list(dict.fromkeys(str(row["code"]).strip() for row in found))[:MAX_REJECTED]
 
 
+# 存货题能选哪些物料，两产品各入口（弹窗、引导卡、LINE、代录预检）只认这一处；值就是搜索类型（`write_precheck.api.SEARCH_KINDS`）
+ITEMS_STOCK, ITEMS_ALL, ITEMS_SERVICE = "products", "products_all", "products_service"
+SERVICE_ONLY = "service_only"  # 题上的标记：行上写明只记账（服务）的行，不列库存品（12-23，选了也用不上的不给选）
+
+
+def item_range(question: Mapping[str, Any]) -> str:
+    """一道存货题能选的物料范围：库存行 → 库存品；行上写明只记账的销售行 → 非库存品；没写明的行 → 都能选。"""
+    if question.get(SERVICE_ONLY):
+        return ITEMS_SERVICE
+    return ITEMS_ALL if question.get("non_stock") or question.get("expense") else ITEMS_STOCK
+
+
+def items_in(catalog, wanted: str) -> List[Dict[str, Any]]:
+    """物料目录（``reported_products``）里属于这个范围（:func:`item_range`）的，照原顺序。"""
+    rows = [row for row in catalog or [] if isinstance(row, dict)]
+    if wanted == ITEMS_ALL:
+        return rows
+    return [row for row in rows if (str(row.get("kind") or "stock") == "stock") == (wanted == ITEMS_STOCK)]
+
+
 def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, needed, chosen, used, subject_of,
                          direct=False) -> Dict[str, Dict[str, str]]:
     """销售的服务行（不动库存的行）落哪件物料（12-18 用户定「非库存行对不上改出题」）：账套里只有一件同名的 → 照名（``name``）；
     这一行记过的 / 任务默认的已有物料 → 照码（``code``）、「新建」→ ``new``；「同名那件」也带上那件的码（两边归一不同，见下）；对不上（没有同名、或同名几件）→ 出存货题，不预选、不给
-    「记费用」，CC 桌面版不再按票面品名直接新建服务品。行上自带码或收入科目（ERP 前台）、库存行不管。采购的费用行先问科目、落
+    「记费用」，CC 桌面版不再按票面品名直接新建服务品。行上写明了服务（只记账）的照行上的：只列非库存品，记着的库存品不算数、重问
+    （12-23：原来列着库存品、选了却不带码，电脑另建一件）；没写明的、整批声明的，选了库存品照库存行写。行上自带码或收入科目（ERP 前台）、库存行不管。采购的费用行先问科目、落
     「编码 = 科目码」那件物料，不按品名新建，不在这里。返回 ``{规范品名: {"choice", "code"}}``，`apply_to_payload` 写到服务行上。"""
     stock, others = _split_stock(catalog)
     other_codes, codes = _codes(others), _codes(stock)
@@ -1501,7 +1526,7 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
             services[norm] = {"choice": "code", "code": value}
             kinds[norm] = "service"
             used("item", key)
-        elif value in codes:
+        elif value in codes and own != "service":
             items[norm], kinds[norm] = value, "stock"  # 人把这一行对到了一件库存品：照库存行写
             used("item", key)
         elif counts.get(norm) == 1 and norm in other_names:
@@ -1514,7 +1539,7 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
         else:
             # 这一题答「新建」建的是非库存服务品（``item_choice = new``）：「新建」下面不出「允许负库存」（12-19 真机 B6）
             needed.append({"kind": "item", "subject": key, "label": label, "current": "", "non_stock": True, "expense": False,
-                           new_item_negallow.QUESTION_FLAG: True})
+                           new_item_negallow.QUESTION_FLAG: True, **({SERVICE_ONLY: True} if own == "service" else {})})
             asked.add(key)
     return services
 
@@ -1584,7 +1609,9 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
     for item in payload.get("items") or [] if services else ():
         # 销售服务行人怎么定的物料（载荷 25，`_sales_service_lines`）：只写到不动库存、没有行科目、没有自带码的服务行上
         picked = services.get(norm_name(item.get("name")))
-        if picked and str(item.get("item_mode") or "") == common.ITEM_MODE_NONSTOCK and not item.get("account") and not item.get("code"):
+        # 人选了哪件就写哪件：这时仍是非库存行、又有科目的，科目是照同名物料补的（`catalog_line_accounts`），不挡（12-23）
+        if picked and str(item.get("item_mode") or "") == common.ITEM_MODE_NONSTOCK and not item.get("code") \
+                and (not item.get("account") or picked["choice"] == "code"):
             item["item_choice"] = picked["choice"]
             if picked.get("code"):
                 item["code"] = picked["code"]
@@ -1639,6 +1666,6 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
 
 
 __all__ = ["conditional", "DEPARTMENT_NONE", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
-           "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

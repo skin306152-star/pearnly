@@ -749,13 +749,11 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     kinds = {item["kind"] for item in decision["needed"]}
     options = {}
     if "item" in kinds:
-        options["products"] = [{"code": row["code"], "name": row.get("name") or ""}
-                               for row in config.get("reported_products") or []
-                               if isinstance(row, dict) and str(row.get("kind") or "stock") == "stock"]
-    if any(item.get("kind") == "item" and item.get("non_stock") for item in decision["needed"]):
-        # 没声明过账类型的行（11-06 按行选）：库存品、非库存品都能选（选非库存品 = 这一行记费用并挂这件）
-        options["products_all"] = [{"code": row["code"], "name": row.get("name") or ""}
-                                   for row in config.get("reported_products") or [] if isinstance(row, dict)]
+        # 存货题按每题能选的范围各给一份（`choices.item_range`，两产品同一处）；库存品那份总带着
+        for wanted in {choice_rules.ITEMS_STOCK, *(choice_rules.item_range(item) for item in decision["needed"]
+                                                   if item.get("kind") == "item")}:
+            options[wanted] = [{"code": row["code"], "name": row.get("name") or ""}
+                               for row in choice_rules.items_in(config.get("reported_products"), wanted)]
     if kinds & {"account", "receipt"}:
         options["accounts"] = [{"code": row["code"], "name": row.get("name") or ""}
                                for row in config.get("reported_accounts") or [] if isinstance(row, dict)]
@@ -818,8 +816,7 @@ def with_options(item, listed) -> dict:
     from pearnly_core.write_precheck import contracts as card_rules
 
     goods = item["kind"] == "item"
-    whole = item.get("non_stock") or item.get("expense")
-    rows = listed.get(("products_all" if whole else "products") if goods else "accounts") or []
+    rows = listed.get(choice_rules.item_range(item) if goods else "accounts") or []
     if len(rows) <= card_rules.SMALL_LIST:
         first = [row["code"] for row in item.get("suggested") or () if row.get("code")]
         rows = sorted(rows, key=lambda row: first.index(row["code"]) if row["code"] in first else len(first))

@@ -60,8 +60,7 @@ class LineItemsTest(unittest.TestCase):
             + [row for row in self.needed[history] if row["kind"] == "location"],
             title=lambda history: "Shop · IV" + history,
             save=lambda history, items: self.saved.append((history, items)),
-            search=lambda history, text, limit: [row for row in self.products
-                                                 if text.casefold() in (row["code"] + row["name"]).casefold()][:limit])
+            search=self.find)
         line = types.SimpleNamespace(reply=lambda token, messages: self.replies.append(messages))  # 不该再自己回话
         core = types.ModuleType("pearnly_core")
         core.__path__ = [str(ROOT / "apps/pearnly_core/pearnly_core")]  # 其余子模块（共用写账规则）照真的读
@@ -137,6 +136,19 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(self.labels(self.items.start({}, "H6")), ["each", "allNew", "allExpense", "Cancel"])
         self.needed["H7"] = [dict(self.needed["H5"][0]), {**self.needed["H5"][1], "preselect": ""}]
         self.assertEqual(self.labels(self.items.start({}, "H7")), ["allNew", "allExpense", "each", "Cancel"])
+
+    def find(self, history, text, limit, line=None):
+        self.searched_for = line
+        return [row for row in self.products if text.casefold() in (row["code"] + row["name"]).casefold()][:limit]
+
+    def test_a_search_says_which_line_it_is_for(self):
+        """12-23：行上写明只记账的行只找非库存品：列候选与打字找都把这一行交给推送侧（`push.application.line_items.search`）。"""
+        _status, row = self.tap(self.items.start(self.payload, "H1"), "each")
+        self.tap(row, "pick")
+        self.assertEqual(self.searched_for, self.payload[self.items.ASKING]["rows"][0])
+        self.searched_for = None
+        self.items.search(self.payload, "ice")
+        self.assertEqual(self.searched_for, self.payload[self.items.ASKING]["rows"][0])
 
     def test_one_by_one_with_a_typed_search_and_stale_buttons(self):
         first = self.items.start(self.payload, "H1")

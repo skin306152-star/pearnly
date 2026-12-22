@@ -507,6 +507,74 @@ class SalesServiceLineChosen(unittest.TestCase):
                 self.assertEqual({k: line["items"][0].get(k) for k in want}, want)
                 self.assertEqual(line["payload_version"], 26)
 
+    def test_a_line_marked_record_only_offers_no_stock_item(self):
+        """12-23 夜间真机：行上写明只记账（ERP 的单每行都写明、Cowork 复核页逐行选「服务」）却选了库存品，答案没用上、电脑另建一件。
+        主会话 12-23 定：这种行只列非库存品与新建；以前记着的库存品不算数、重问。没写明的行照旧两种都能选，选了库存品带码出库。"""
+        label = "ค่าติดตั้งแอร์ 2 เครื่อง"
+        stock = PRODUCTS[0]["code"]
+        question = self.question(self.declared(label))
+        offered = [row["code"] for row in C.items_in(self.CATALOG, C.item_range(question))]
+        self.assertEqual((C.item_range(question), offered), (C.ITEMS_SERVICE, ["SRV01"]))
+        again = self.declared(label, {"item": {question["subject"]: stock}})
+        self.assertEqual(self.question(again)["subject"], question["subject"])
+        self.assertFalse(again["applied"].get("items"))
+        for batch in ("service", None):
+            with self.subTest(batch=batch):
+                asked = self.question(self.resolve(label, posting_kind=batch))
+                self.assertEqual(C.item_range(asked), C.ITEMS_ALL)
+                result = self.resolve(label, {"item": {asked["subject"]: stock}}, posting_kind=batch)
+                self.assertEqual((result["applied"]["items"], result["applied"]["kinds"]),
+                                 ({C.norm_name(label): stock}, {C.norm_name(label): "stock"}))
+
+    def declared(self, label, remembered=None):
+        items = [{"name": label, "qty": "1", "price": "300", "subtotal": "300", "posting_kind": "service"}]
+        return C.resolve(sale(items=items), direction="sales", posting_kind=None,
+                         config={**CONFIG, "reported_products": self.CATALOG}, remembered={"party": {}, **(remembered or {})})
+
+    def test_whatever_is_offered_and_chosen_reaches_the_sales_line(self):
+        """选了什么就用什么（主会话 12-23）：行上写没写明 × 整批声明 × 记账画像 × 品名在账套里对得上几件，题上列出的每一件选了都在写账
+        内容的那一行上，一件也不丢——丢了电脑就按品名找第一件或另建一件。同名非库存品挂着收入科目的那种原来就丢（行先补了科目）。"""
+        import itertools
+        from datetime import date
+
+        from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
+
+        catalog = [{"code": "ST1", "name": "ice", "kind": "stock"},
+                   {"code": "SV1", "name": "fee", "kind": "non_stock", "income": "41-09"},
+                   {"code": "TW1", "name": "twin", "kind": "non_stock", "income": "41-09"},
+                   {"code": "TW2", "name": "twin", "kind": "non_stock", "income": "41-09"},
+                   {"code": "MX1", "name": "mix", "kind": "stock"}, {"code": "MX2", "name": "mix", "kind": "non_stock", "income": "41-09"}]
+        base = {"account_set": "DATAT", "revenue_acc": "41-01-00-00", "vat_output_acc": "21-04", "ar_acc": "11-02",
+                "reported_products": catalog}
+        written = 0
+        for own, other, batch, mode, per_line, (name, second) in itertools.product(
+                ("", "service"), ("", "service", "stock"), (None, "service"), ("non_stock", "stock"), (False, True),
+                itertools.permutations(("unknown", "ice", "fee", "twin", "mix"), 2)):
+            lines = [{"name": text, "qty": "1", "price": "50", "subtotal": "50", **({"posting_kind": kind} if kind else {})}
+                     for text, kind in ((name, own), (second, other))]
+            fields = {"buyer_name": "x", "buyer_tax": "0105551234567", "subtotal": "100", "vat": "7", "items": lines}
+            config = {**base, "posting_profile": {"posting_mode": mode}}
+
+            def resolve(answers):
+                return C.resolve(fields, direction="sales", posting_kind=batch, config=config,  # noqa: B023 当场调用
+                                 remembered={"item": answers}, undeclared_lines=per_line)  # noqa: B023
+
+            asked = [item for item in resolve({})["needed"] if item["kind"] == "item"]
+            for picks in itertools.product(*[[row["code"] for row in C.items_in(catalog, C.item_range(item))] for item in asked]):
+                result = resolve({item["subject"]: code for item, code in zip(asked, picks)})
+                case = (own, other, batch, mode, per_line, name, second, picks)
+                self.assertEqual([item for item in result["needed"] if item["kind"] == "item"], [], case)
+                built = build_express_sales_payload(
+                    {"id": "h", "invoice_date": "2026-12-15", "invoice_no": "S1", "total_amount": "107", "fields": fields},
+                    config={**config, "choices": result["applied"]}, today=date(2026, 12, 23), posting_kind=batch)
+                if not built.ok:
+                    continue  # 停下交人（记账画像要复核等）：没写，不算丢
+                codes = {item["name"]: item.get("code") for item in built.payload["items"]}
+                for item, code in zip(asked, picks):
+                    self.assertEqual(codes[item["label"]], code, case)
+                    written += 1
+        self.assertGreater(written, 500)
+
     def test_all_new_marks_every_line(self):
         """LINE「全部新建」逐行记 NEW（`line.items` 的 all_new 对每一行各存一条）：每一条服务行都标 new，不只第一行。"""
         labels = ("ค่าติดตั้งแอร์", "ค่าล้างแอร์")

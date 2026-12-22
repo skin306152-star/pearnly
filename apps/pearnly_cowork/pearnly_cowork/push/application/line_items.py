@@ -15,6 +15,7 @@ import json
 
 import frappe
 
+from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push.new_item_negallow import QUESTION_FLAG as NO_NEGALLOW
 from pearnly_cowork.history import storage
 from pearnly_cowork.push.application import service
@@ -45,7 +46,9 @@ def rows(history) -> list:
               "scope": str((item.get("context") or {}).get("scope") or ""),
               "direction": str(((item.get("context") or {}).get("doc") or {}).get("direction") or ""),
               # 「新建」建的不是库存品（销售服务行）：选了新建不追问「允许负库存」（12-19 真机 B6）
-              **({NO_NEGALLOW: True} if item.get(NO_NEGALLOW) else {})}
+              **({NO_NEGALLOW: True} if item.get(NO_NEGALLOW) else {}),
+              # 写明只记账的行：打字找时也只找非库存品（:func:`search`，12-23）
+              **({choice_rules.SERVICE_ONLY: True} if item.get(choice_rules.SERVICE_ONLY) else {})}
              for item in needed if item.get("kind") == "item" and (item.get("non_stock") or item.get("expense"))]
     location = next((item for item in needed if item.get("kind") == "location"), None)
     if found and location:
@@ -83,8 +86,8 @@ def save(history, items) -> None:
     frappe.db.commit()
 
 
-def search(history, text, limit) -> list:
-    """这份账套的存货（库存品与非库存品）里编码或名称包含 ``text`` 的，最多 ``limit`` 条 ``[{code, name}]``。只看不写。"""
+def search(history, text, limit, line=None) -> list:
+    """这份账套的存货里（只列 ``line`` 这一行能选的）编码或名称包含 ``text`` 的，最多 ``limit`` 条 ``[{code, name}]``。只看不写。"""
     from pearnly_cowork.connections import service as connections
 
     doc = storage.read(history)
@@ -100,7 +103,8 @@ def search(history, text, limit) -> list:
         frappe.db.rollback()
     from pearnly_core.desk import text_search
 
-    rows_ = found["selected"]["config"].get("reported_products") or []
+    rows_ = choice_rules.items_in(found["selected"]["config"].get("reported_products"), choice_rules.ITEMS_SERVICE
+                                  if (line or {}).get(choice_rules.SERVICE_ONLY) else choice_rules.ITEMS_ALL)
     matched = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in rows_
                if isinstance(row, dict) and row.get("code")]
     return text_search.pick(matched, text, lambda row: (row["code"], row["name"]))[:limit]

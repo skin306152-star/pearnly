@@ -51,7 +51,7 @@ WRITE = {push.PURCHASE: "purchase.write", push.SALES: "sales.write", push.POS_DA
 ROUNDS = 6        # 收齐最多判几遍：账套 → 收银登记户 → 免税写法 → 选择项 → 存货科目组，留余量
 SMALL = 20        # 选项不多于这么多条直接给，多了走搜索（AGENTS「列表、选择与搜索」）
 SEARCH_MAX = 50   # 搜索一页最多几条
-PRODUCTS_ALL = "products_all"  # 存货题带 non_stock：库存品与非库存品一起搜（共用层 `write_precheck.api.SEARCH_KINDS` 同名）
+ITEM_SEARCHES = (choice_rules.ITEMS_STOCK, choice_rules.ITEMS_ALL, choice_rules.ITEMS_SERVICE)  # 存货题的搜索类型 = 能选的范围
 SEARCH = {"item": "products", "account": "accounts", "receipt": "accounts", pos_contract.REFUND_KIND: "accounts",
           "party": "parties"}
 NOT_PERMITTED = "not_permitted"
@@ -280,8 +280,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
             "direction": _direction(doctype, body, raw),
             # 同税号几个对方档（12-14 每批必选）：答案记在这张票自己的键上
             **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {}),
-            # 库存品与非库存品都能选的存货题：记答案（:func:`save`）按题上的标记取能选的值，漏带就只认库存品（12-23）
-            **({"non_stock": True} if kind == "item" and raw.get("non_stock") else {}),
+            # 存货题能选哪些物料（`choices.item_range`）：记答案（:func:`save`）按题上的标记取，漏带就只认库存品（12-23）
+            **{mark: True for mark in ("non_stock", choice_rules.SERVICE_ONLY) if kind == "item" and raw.get(mark)},
             **({"context": raw["context"]} if raw.get("context") else {}),  # 哪张票、哪一行、问什么、管多久（提问重做 12-16）
             # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6，同 Cowork）
             **({card.NO_NEGALLOW: True} if raw.get(card.NO_NEGALLOW) else {}),
@@ -292,9 +292,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
     if chosen:
         item["value_label"] = chosen.get("name") or ""
     if kind in SEARCH and len(rows) > SMALL and not raw.get("record_subject"):
-        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；带 ``non_stock`` 的存货题（销售服务行 12-18、
-        # 没声明过账类型的行）库存品与非库存品一起搜（同 Cowork ``products_all``）
-        item["search"] = PRODUCTS_ALL if kind == "item" and raw.get("non_stock") else SEARCH[kind]
+        # 同税号几个对方档的那一题只在这几个候选里选（不走整张对方表搜索，12-14）；存货题按能选的范围搜
+        item["search"] = choice_rules.item_range(raw) if kind == "item" else SEARCH[kind]
         if kind == "item":
             # 「新建」固定列出、已有的走搜索（同 Cowork `precheck_source.choice_items`）：题面写着「或新建」，LINE 打字搜不到它（12-23）
             item["options"] = [_option(row) for row in rows if row["code"] == choice_rules.NEW]
@@ -1073,7 +1072,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         # 代录放文件识别出、还没提交的收单记录（A 批 1b）：物料按 ERP 物料搜，Express 那些按它会写进的账套搜
         from pearnly_erp_portal.express import operator
 
-        if search not in {*SEARCH.values(), PRODUCTS_ALL, "own_products"}:
+        if search not in {*SEARCH.values(), *ITEM_SEARCHES, "own_products"}:
             frappe.throw(_("Invalid request"))
         return operator.intake_search(company, doc_id, search, txt, start, page_length)
     if kind != DOCUMENT:
@@ -1082,7 +1081,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         start, page_length = max(0, int(start or 0)), max(1, min(int(page_length or 20), SEARCH_MAX))
     except (TypeError, ValueError):
         frappe.throw(_("Invalid request"))
-    if search not in {*SEARCH.values(), PRODUCTS_ALL}:
+    if search not in {*SEARCH.values(), *ITEM_SEARCHES}:
         frappe.throw(_("Invalid request"))
     doctype, name = found
     key = _book_of(doctype, name, company)
@@ -1111,7 +1110,7 @@ def search_rows(key, direction, search, txt="", start=0, page_length=20) -> dict
 
 
 def _search_rows(search, direction, data) -> list:
-    """搜索类型 → 这份账套里能选的全部值（同单据页「选一次」的范围）：对方是这一边的整张档案表、存货是库存品、科目是整张科目表
+    """搜索类型 → 这份账套里能选的全部值（同单据页「选一次」的范围）：对方是这一边的整张档案表、存货按能选的范围、科目是整张科目表
     （这一边常用的大类在前）。"""
     reported = facts.reported(data)
     new = [{"code": choice_rules.NEW, "name": ""}]
@@ -1121,11 +1120,10 @@ def _search_rows(search, direction, data) -> list:
         return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
                  "tax_id": str(row.get("tax_id") or ""), "branch": str(row.get("branch") or "")}
                 for row in reported.get(side) or [] if row.get("code")] + new
-    if search in ("products", PRODUCTS_ALL):
-        # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）；``products_all`` 连非库存品一起列
+    if search in ITEM_SEARCHES:
+        # 「新建」在已有档之后（提问重做 12-16，各入口同一位置）
         return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
-                for row in reported.get("reported_products") or []
-                if row.get("code") and (search == PRODUCTS_ALL or str(row.get("kind") or "stock") == "stock")] + new
+                for row in choice_rules.items_in(reported.get("reported_products"), search) if row.get("code")] + new
     accounts = facts.accounts_first(reported.get("reported_accounts") or [], f"{direction}|")
     return [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")} for row in accounts if row.get("code")]
 
