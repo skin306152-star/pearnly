@@ -131,8 +131,8 @@ FREE_KINDS = frozenset({"cost_basis"})
 # 单张的例外 CC 在对话里也能改」）。产品把这一张自己定的列成单独一项，来源 :data:`DOCUMENT`
 DOCUMENT_ANSWER_KINDS = frozenset({"payment"})
 
-MAX_DOCUMENTS = 500                # 一张卡片最多几张单（代录一批 200 张，留余量）
-MAX_ANSWERS = 500
+MAX_DOCUMENTS = 1000               # 一张卡片最多几张单：代录开始前那张是一个月的完整待录清单（同 `express_operator.api.SOURCES_MAX`）
+MAX_ANSWERS = MAX_DOCUMENTS        # 一次交回几条答案：每张单都要定一项时也交得完
 SMALL_LIST = 20                    # 可选值超过这么多条的项不在卡片里给 options，只给预选值与搜索类型（服务端分页）
 SUBJECT_MAX = 1000                 # 同 Cowork 账套记忆的归类键上限（`push/choices.record`）
 LABEL_MAX = 200

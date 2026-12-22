@@ -1188,6 +1188,13 @@ class OperatorStart(Base):
         from pearnly_core.express_operator import guide_start
         self.guide_start = guide_start
 
+    def test_a_month_of_as_many_documents_as_the_list_allows_fits_on_the_one_start_card(self):
+        # 12-23 实验栈：合卡那一道只容 500 张，501–1000 张的月份开始卡一直转圈
+        self.assertEqual((c.MAX_DOCUMENTS, documents.OPERATOR_DOCS_MAX), (1000, 1000))
+        merged = c.merge([{"doc_id": f"I:{n}", "items": []} for n in range(documents.OPERATOR_DOCS_MAX)])
+        self.assertEqual(len(merged["ready"]), documents.OPERATOR_DOCS_MAX)
+        self.assertGreaterEqual(c.MAX_ANSWERS, documents.OPERATOR_DOCS_MAX)
+
     def test_the_head_follows_what_this_person_may_enter_when_there_is_nothing_yet(self):
         # 12-22：采购、销售各看各的权限；还没有单时原来一律按采购开，只勾了销售的人整张开始卡会打不开
         from unittest import mock
