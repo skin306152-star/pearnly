@@ -44,7 +44,9 @@ const DocLines = ({ docs }: { docs: readonly RoundDoc[] }) => (
       <div key={doc.doc_id} className="cc-op-line" data-doc={doc.doc_id}>
         <span className="min-w-0 flex-1 wrap-break-word">
           {docTitle(doc, doc.doc_id)}
-          <span className="block text-ink-3 text-caption" data-slot="cc-op-reason">{reasonLine(doc)}</span>
+          <span className="block text-ink-3 text-caption" data-slot="cc-op-reason">
+            {[reasonLine(doc), doc.stop ? op.stopAt(doc.stop.step, doc.stop.line) : ""].filter(Boolean).join(" · ")}
+          </span>
           {doc.detail ? <span className="cc-op-detail" data-slot="cc-op-detail">{doc.detail}</span> : null}
         </span>
       </div>

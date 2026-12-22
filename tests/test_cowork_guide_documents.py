@@ -345,6 +345,17 @@ class Walk(Base):
         self.assertFalse(G._needs_choice("[PERIOD_LOCKED] closed") or G._needs_choice(None))
         self.assertFalse(found["wait"])
 
+    def test_a_document_the_operator_stopped_on_is_failed_not_skipped(self):
+        import types
+        from unittest import mock
+
+        self.history["H6"] = Row(name="H6", last_push_status="manual", last_push_reason="[OPERATOR_ITEM_MISSING] PN1", last_push_record="")
+        feed = types.SimpleNamespace(reason_line=lambda raw, translate: "words:" + raw)
+        with mock.patch.dict(sys.modules, {"pearnly_core.express_operator": types.SimpleNamespace(feed=feed),
+                                           "pearnly_core.express_operator.feed": feed}):
+            row = G.result(CTX, ["H6"])["rows"][0]
+        self.assertEqual((row["status"], row["reason_text"]), ("failed", "words:[OPERATOR_ITEM_MISSING] PN1"))
+
     def test_a_push_waiting_for_computers_that_are_off_says_so_and_does_not_spin(self):
         # 12-04 真机 6：推出去在等电脑、能写的电脑都关着：说「电脑离线」、这一行不转圈，页面不为它重取；电脑在线的照常转圈
         import types

@@ -1004,6 +1004,7 @@ Needs handling	需要处理	ต้องดำเนินการ	対応が必
 Result unknown	结果不明	ไม่ทราบผล	結果不明	operator.report.reason.result_unknown
 Party not in Express	Express 中没有此对方	ไม่มีคู่ค้านี้ใน Express	Express に取引先がありません	operator.report.reason.party_missing
 Item not in Express	Express 中没有此物料	ไม่มีสินค้านี้ใน Express	Express に品目がありません	operator.report.reason.item_missing
+Warehouse not in Express	Express 中没有此仓库	ไม่มีคลังนี้ใน Express	Express に倉庫がありません	operator.report.reason.warehouse_missing
 Department not in Express	Express 中没有此部门	ไม่มีแผนกนี้ใน Express	Express に部門がありません	operator.report.reason.department_missing
 Party VAT setting differs from the invoice	对方税务设置与票面不符	การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ	取引先の税設定が請求書と異なります	operator.report.reason.tax_setting_mismatch
 Period closed	期间已关账	งวดปิดบัญชีแล้ว	期間は締め済みです	operator.report.reason.period_locked

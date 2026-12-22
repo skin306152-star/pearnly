@@ -95,7 +95,7 @@ def _for_session(session_id):
 _module("pearnly_erp_portal.express.conversation", for_session=_for_session)
 KINDS = {"purchase": "purchase-kind", "sales": "sales-kind"}
 OUTCOMES = {}
-_module("pearnly_erp_portal.express.cc_tools", KINDS=KINDS, _outcome=lambda kind, name: OUTCOMES[name])
+_module("pearnly_erp_portal.express.cc_tools", KINDS=KINDS, WITH_OPERATOR="with_operator", _outcome=lambda kind, name: OUTCOMES[name])
 # 这家公司接了哪种账本（`express.push.enabled` / `mrerp.push.handles`）：默认接着 Express
 LEDGER = {"express": True, "mrerp": False}
 LOOKUPS = []
@@ -508,6 +508,20 @@ class Result(Base):
         row = found["rows"][0]
         self.assertEqual((row["status"], row["reason_text"], row["wait"], found["wait"]),
                          ("queued", "Computer offline", False, False))
+
+    def test_a_ticket_the_operator_stopped_on_is_failed_with_its_reason_not_skipped(self):
+        # 12-20 真机：代录停下，结果卡写「单据在代录中 · 已跳过」；重试写成后同一张卡重取，按写账现状变「成功 + 单号」
+        self.records["LI-1"].update(status="confirmed", purchase="PO-7")
+        self.records["PO-7"] = Record(name="PO-7", ledger_reason="[OPERATOR_WAREHOUSE_MISSING] 77")
+        OUTCOMES["PO-7"] = {"status": "with_operator", "reason": "In an Express proxy entry"}
+        feed = types.SimpleNamespace(reason_line=lambda raw, translate: "words:" + raw)
+        with mock.patch.dict(sys.modules, {"pearnly_core.express_operator": types.SimpleNamespace(feed=feed),
+                                           "pearnly_core.express_operator.feed": feed}):
+            row = G.result(CTX, ["I:LI-1"])["rows"][0]
+        self.assertEqual((row["status"], row["reason_text"]), ("failed", "words:[OPERATOR_WAREHOUSE_MISSING] 77"))
+        OUTCOMES["PO-7"] = {"status": "entered", "docnum": "IV0000586"}
+        row = G.result(CTX, ["I:LI-1"])["rows"][0]
+        self.assertEqual((row["status"], row["docnum"]), ("entered", "IV0000586"))
 
     def test_a_company_without_any_ledger_is_done_once_the_ticket_is_in_erp(self):
         """主会话 11-24 定：没接任何账本的公司，直写对话里 CC 收单判可写（判定 `precheck.check`，test_operator_intake 守），确定后

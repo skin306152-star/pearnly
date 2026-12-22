@@ -391,9 +391,16 @@ def result(ctx, doc_ids) -> dict:
         if lifecycle.result_unknown(row.last_push_status, row.last_push_reason):
             status = UNCONFIRMED
         out = {"doc_id": doc_id, "status": status, **({"doc_no": str(row.invoice_no)} if row.get("invoice_no") else {})}
+        stopped = ""
+        if row.last_push_status == "manual" and str(row.last_push_reason or "").startswith("[OPERATOR_"):
+            from pearnly_core.express_operator import feed as operator_feed
+
+            stopped = operator_feed.reason_line(row.last_push_reason, _)
+        if stopped and status == HELD:
+            out["status"] = status = FAILED  # 代录停下的：没写成，不是「已跳过」（同 ERP，12-22）
         if status == ENTERED and numbers.get(row.last_push_record):
             out["docnum"] = str(numbers[row.last_push_record])
-        reason = tools._reason(row.last_push_reason) if row.last_push_reason and status != ENTERED else ""
+        reason = stopped or (tools._reason(row.last_push_reason) if row.last_push_reason and status != ENTERED else "")
         if status == QUEUED and not reason:
             from pearnly_cowork.push.application import card_save
 

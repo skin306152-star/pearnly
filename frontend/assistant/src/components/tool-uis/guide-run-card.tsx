@@ -33,7 +33,7 @@ import { shownError } from "@/lib/frappe";
 import type { AmountRow } from "@/lib/guide-inputs";
 import {
   answerGuide, answeredOk, cancelGuide, reaskGuide, rerouteGuide, refusedText, restoreGuide, firstPosition, type GuideDecided, type GuideOption, type GuideQuestion, type GuideView, initialValue, isClosed, isEmpty,
-  followsLedgers, isDocResult, isDocReview, isWaiting, LEDGERS_EVENT, nextPoll, readingWait, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitsOnPerson, waitSignal, wakesOn,
+  followsLedgers, isDocResult, isDocReview, isWaiting, LEDGERS_EVENT, messagesTick, nextPoll, readingWait, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitsOnPerson, waitSignal, wakesOn,
 } from "@/lib/guide-run";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
 import { operatorDocsKey } from "@/lib/operator-docs";

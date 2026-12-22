@@ -1138,6 +1138,7 @@ Waiting for answers,รอคำตอบ
 Waiting for start time,รอเวลาเริ่ม
 Waiting for the server,กำลังรอเซิร์ฟเวอร์
 Warehouse,คลังสินค้า
+Warehouse not in Express,ไม่มีคลังนี้ใน Express
 Warehouses,คลังสินค้า
 "Warehouses, stock-in and stock-out documents",คลังสินค้า เอกสารรับเข้าและจ่ายออก
 What Was Pushed,เอกสารที่ส่ง
@@ -1784,6 +1785,7 @@ operator.report.reason.unsupported,ยังไม่รองรับเอก
 operator.report.reason.user_active,มีผู้ใช้คอมพิวเตอร์อยู่
 operator.report.reason.voided,ยกเลิกแล้ว
 operator.report.reason.waiting_start,รอเวลาเริ่ม
+operator.report.reason.warehouse_missing,ไม่มีคลังนี้ใน Express
 operator.report.state.notDone,ไม่สำเร็จ
 operator.report.state.saved,สำเร็จ
 operator.report.state.skipped,ข้ามแล้ว

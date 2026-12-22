@@ -1138,6 +1138,7 @@ Waiting for answers,回答待ち
 Waiting for start time,開始時刻を待っています
 Waiting for the server,サーバーを待っています
 Warehouse,倉庫
+Warehouse not in Express,Express に倉庫がありません
 Warehouses,倉庫
 "Warehouses, stock-in and stock-out documents",倉庫、入庫・出庫伝票
 What Was Pushed,何を送ったか
@@ -1784,6 +1785,7 @@ operator.report.reason.unsupported,この種類の伝票はまだ対応してい
 operator.report.reason.user_active,パソコンは使用中です
 operator.report.reason.voided,取消済み
 operator.report.reason.waiting_start,開始時刻を待っています
+operator.report.reason.warehouse_missing,Express に倉庫がありません
 operator.report.state.notDone,失敗
 operator.report.state.saved,成功
 operator.report.state.skipped,スキップ

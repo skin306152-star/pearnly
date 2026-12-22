@@ -1136,6 +1136,7 @@ Waiting for answers,Waiting for answers
 Waiting for start time,Waiting for start time
 Waiting for the server,Waiting for the server
 Warehouse,Warehouse
+Warehouse not in Express,Warehouse not in Express
 Warehouses,Warehouses
 "Warehouses, stock-in and stock-out documents","Warehouses, stock-in and stock-out documents"
 What Was Pushed,What Was Pushed
@@ -1782,6 +1783,7 @@ operator.report.reason.unsupported,Document type not supported yet
 operator.report.reason.user_active,Computer in use
 operator.report.reason.voided,Voided
 operator.report.reason.waiting_start,Waiting for start time
+operator.report.reason.warehouse_missing,Warehouse not in Express
 operator.report.state.notDone,Failed
 operator.report.state.saved,Succeeded
 operator.report.state.skipped,Skipped

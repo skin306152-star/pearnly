@@ -662,6 +662,13 @@ def outcome_row(doc_id, kind, name) -> tuple:
     # （12-04 真机 6，同复核卡等待的「会自己好 / 要人处理」）
     person = status == QUEUED and bool(outcome.get("person"))
     text = outcome.get("reason") or (outcome.get("note") if person else "")
+    if outcome.get("status") == cc_tools.WITH_OPERATOR:
+        # 代录停下的（还归代录、等人处理或重试）：没写成，说停下的原因；原来写成「单据在代录中 · 已跳过」（12-20 真机）
+        from pearnly_core.express_operator import feed as operator_feed
+
+        said = operator_feed.reason_line(frappe.db.get_value(kind.doctype, name, "ledger_reason"), _)
+        if said:
+            status, text = FAILED, said
     # 写入时（后台准备）停在要人选：结果行标出，引导卡转回出题问这几张（车 2，12-18；原来对话里没有卡、只有网页弹窗事件）
     choose = outcome.get("status") == "needs_choice"
     return {"doc_id": doc_id, "status": status, **({"choose": True} if choose else {}),

@@ -961,6 +961,29 @@ class DroppedTicket(Precheck):
             with self.assertRaises(frappe.ValidationError):  # 记录自己的都定了还报：照常是这张单的问题
                 self.operator.intake_found("CO-1", doc, [{"kind": "payment", "subject": "erp-intake-pay:purchase|1"}])
 
+    def test_express_questions_that_no_line_answer_can_change_come_with_the_first_card(self):
+        # 12-19 真机：先问仓库、付款，提交后又补出一张只有「收入科目」的卡。与行、仓无关的几题在第一张卡上一起问
+        chat = types.SimpleNamespace(DOCTYPE="ERP LINE Intake")
+        trial = types.SimpleNamespace(name="LI-1", direction="sales")
+        seen = {}
+
+        def assume(company, doc, answers):
+            seen["answers"] = answers
+            return {"x": 1}, set(), set()
+
+        found = [{"kind": "account", "subject": "revenue"}, {"kind": "party", "subject": "sales|1"},
+                 {"kind": "item", "subject": "sales|1|a"}, {"kind": "account", "subject": "purchase|1"}]
+        asked = [{"kind": "location", "subject": "erp-intake:LI-1:warehouse", "options": [{"code": "WH-1"}, {"code": "WH-2"}]},
+                 {"kind": "payment", "subject": "erp-intake-pay:sales|1", "value": "unpaid"}]
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.integrations.intake": chat}), \
+                mock.patch("pearnly_erp_portal.integrations.intake", chat, create=True), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: trial, create=True), \
+                mock.patch.object(self.operator, "assume_on", assume), \
+                mock.patch.object(self.operator, "intake_found", lambda company, doc, asked, given=None: {"items": found}):
+            early = self.operator.early_items("CO-1", "LI-1", asked)
+        self.assertEqual([(item["kind"], item["subject"]) for item in early], [("account", "revenue"), ("party", "sales|1")])
+        self.assertEqual([answer["value"] for answer in seen["answers"]], ["WH-1", "unpaid"])
+
     def test_a_payment_preselect_nobody_clicked_is_asked_even_when_express_is_ready(self):
         # 主会话 11-16「卡上没点过的预选不生效」：Express 那边可写，记录自己的付款只有票面推出的预选（rule）——卡上照样出这题；
         # 对这个对方点过一次、记住了（remembered）的不再问，这张可写

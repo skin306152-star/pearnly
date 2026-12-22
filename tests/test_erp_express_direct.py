@@ -150,6 +150,20 @@ class Prepare(Base):
         self.assertEqual((item["unit"], Decimal(item["qty"]), Decimal(item["factor"])), ("กล่อง", 2, 12))
         self.assertNotIn("stock_pack", item)
 
+    def test_a_warehouse_code_the_book_no_longer_has_is_asked_and_the_answer_is_used(self):
+        """12-22：行上带的仓码账套里没有了，原来答了仓库也被旧码盖过（直写 ERR_LOCATION、代录录到仓格才停）。"""
+        key, = self.computer([book()])
+        rows = [{"code": "01", "name": "main", "main": "1", "used": "1"}, {"code": "03", "name": "third", "used": "1"}]
+        self.masters(key)
+        from pearnly_erp_portal.express import facts
+        real = facts.reported
+        with mock.patch.object(facts, "reported", lambda data: {**real(data), "reported_warehouses": rows}):
+            result = self.prepare(doc())
+            self.assertEqual({item["kind"] for item in result.get("needed") or []}, {"location"}, result)
+        kept = prepare._current_codes([{"fields": {"items": [{"posting_kind": "service", "code": "", "loccod": "02"}]}}],
+                                      {"reported_warehouses": [*rows, {"code": "02"}]})
+        self.assertEqual(kept[0]["fields"]["items"][0]["loccod"], "02")  # 仓库表里有的（没在用也算）不动
+
     def test_purchase_and_sales_payloads_from_the_shared_rules(self):
         key, = self.computer([book()])
         self.masters(key)

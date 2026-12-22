@@ -1216,10 +1216,13 @@ const OPERATOR = {
     confirmLeft: (n: number) => (n === 1 ? "1 item left in Before you start" : `${n} items left in Before you start`),
     taskCount: (n: number) => (n === 1 ? "1 task" : `${n} tasks`),
     voidedNo: (no: string) => `Voided ${no}`,
+    /** 停在录单的哪一步（站点 feed.stop_at）。 */
+    stopAt: (step: string, line?: number) => step === "line" ? (line ? `Line ${line}` : "Line items")
+      : ({ menu: "Opening the document menu", header: "Document header", save: "Saving" } as Record<string, string>)[step] ?? "",
     column: { ref: "No.", party: "Party", total: "Amount", status: "Status", number: "Express no.", reason: "Reason", time: "Time" } as Record<string, string>,
     unknownReason: "Needs handling",
     reason: {
-      party_missing: "Party not in Express", item_missing: "Item not in Express", department_missing: "Department not in Express", tax_setting_mismatch: "Party VAT setting differs from the invoice",
+      party_missing: "Party not in Express", item_missing: "Item not in Express", warehouse_missing: "Warehouse not in Express", department_missing: "Department not in Express", tax_setting_mismatch: "Party VAT setting differs from the invoice",
       period_locked: "Period closed", period_outside: "Date outside the account set period", negative_stock: "Not enough stock",
       login_failed: "Express sign-in failed", login_missing: "Express sign-in not set", license: "Express license limit reached",
       company_mismatch: "Company does not match the task", company_pick: "Choose the company in Express",
@@ -1299,10 +1302,13 @@ const OPERATOR = {
     confirmLeft: (n: number) => `开始前确认还有 ${n} 项`,
     taskCount: (n: number) => `${n} 个任务`,
     voidedNo: (no: string) => `已作废 ${no}`,
+    /** 停在录单的哪一步（站点 feed.stop_at）。 */
+    stopAt: (step: string, line?: number) => step === "line" ? (line ? `第 ${line} 行明细` : "填写明细")
+      : ({ menu: "打开单据菜单", header: "填写单头", save: "保存" } as Record<string, string>)[step] ?? "",
     column: { ref: "单号", party: "对方", total: "金额", status: "状态", number: "Express 单号", reason: "原因", time: "用时" } as Record<string, string>,
     unknownReason: "需要处理",
     reason: {
-      party_missing: "Express 中没有此对方", item_missing: "Express 中没有此物料", department_missing: "Express 中没有此部门", tax_setting_mismatch: "对方税务设置与票面不符",
+      party_missing: "Express 中没有此对方", item_missing: "Express 中没有此物料", warehouse_missing: "Express 中没有此仓库", department_missing: "Express 中没有此部门", tax_setting_mismatch: "对方税务设置与票面不符",
       period_locked: "期间已关账", period_outside: "日期不在账套期间内", negative_stock: "库存不够",
       login_failed: "Express 登录失败", login_missing: "Express 登录未设置", license: "Express 授权名额已满",
       company_mismatch: "公司与任务不符", company_pick: "请在 Express 中选择公司",
@@ -1382,10 +1388,13 @@ const OPERATOR = {
     confirmLeft: (n: number) => `ตรวจก่อนเริ่มเหลือ ${n} รายการ`,
     taskCount: (n: number) => `${n} งาน`,
     voidedNo: (no: string) => `ยกเลิก ${no} แล้ว`,
+    /** 停在录单的哪一步（站点 feed.stop_at）。 */
+    stopAt: (step: string, line?: number) => step === "line" ? (line ? `รายการที่ ${line}` : "กรอกรายการสินค้า")
+      : ({ menu: "เปิดเมนูเอกสาร", header: "กรอกหัวเอกสาร", save: "บันทึกเอกสาร" } as Record<string, string>)[step] ?? "",
     column: { ref: "เลขที่", party: "คู่ค้า", total: "ยอดเงิน", status: "สถานะ", number: "เลขที่ใน Express", reason: "สาเหตุ", time: "ใช้เวลา" } as Record<string, string>,
     unknownReason: "ต้องดำเนินการ",
     reason: {
-      party_missing: "ไม่มีคู่ค้านี้ใน Express", item_missing: "ไม่มีสินค้านี้ใน Express", department_missing: "ไม่มีแผนกนี้ใน Express", tax_setting_mismatch: "การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ",
+      party_missing: "ไม่มีคู่ค้านี้ใน Express", item_missing: "ไม่มีสินค้านี้ใน Express", warehouse_missing: "ไม่มีคลังนี้ใน Express", department_missing: "ไม่มีแผนกนี้ใน Express", tax_setting_mismatch: "การตั้งค่าภาษีของคู่ค้าไม่ตรงกับใบกำกับ",
       period_locked: "งวดปิดบัญชีแล้ว", period_outside: "วันที่อยู่นอกงวดของชุดบัญชี", negative_stock: "สต็อกไม่พอ",
       login_failed: "เข้าสู่ระบบ Express ไม่สำเร็จ", login_missing: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ Express", license: "สิทธิ์ใช้งาน Express เต็ม",
       company_mismatch: "บริษัทไม่ตรงกับงาน", company_pick: "เลือกบริษัทใน Express",
@@ -1465,10 +1474,13 @@ const OPERATOR = {
     confirmLeft: (n: number) => `開始前の確認が残り ${n} 項目`,
     taskCount: (n: number) => `${n} 件のタスク`,
     voidedNo: (no: string) => `${no} を取消済み`,
+    /** 停在录单的哪一步（站点 feed.stop_at）。 */
+    stopAt: (step: string, line?: number) => step === "line" ? (line ? `明細 ${line} 行目` : "明細の入力")
+      : ({ menu: "伝票メニューを開く", header: "伝票ヘッダーの入力", save: "保存" } as Record<string, string>)[step] ?? "",
     column: { ref: "伝票番号", party: "取引先", total: "金額", status: "状態", number: "Express 伝票番号", reason: "理由", time: "所要時間" } as Record<string, string>,
     unknownReason: "要対応",
     reason: {
-      party_missing: "Express にこの取引先がありません", item_missing: "Express にこの品目がありません", department_missing: "Express にこの部門がありません", tax_setting_mismatch: "取引先の税設定が請求書と一致しません",
+      party_missing: "Express にこの取引先がありません", item_missing: "Express にこの品目がありません", warehouse_missing: "Express にこの倉庫がありません", department_missing: "Express にこの部門がありません", tax_setting_mismatch: "取引先の税設定が請求書と一致しません",
       period_locked: "期間は締め済みです", period_outside: "日付が会計データの期間外です", negative_stock: "在庫が足りません",
       login_failed: "Express にログインできません", login_missing: "Express ログインが未設定です", license: "Express のライセンス数の上限です",
       company_mismatch: "会社がタスクと一致しません", company_pick: "Express で会社を選択してください",
