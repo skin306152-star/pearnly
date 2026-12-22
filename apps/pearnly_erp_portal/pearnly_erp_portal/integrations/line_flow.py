@@ -380,7 +380,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
         return True
     rows = _searchable(step, payload, user, str(text or "").strip())
     exact, found = match(rows, text)
-    if not exact and len(found) == 1:
+    if not exact and len(found) == 1 and pick.sure(text):
         exact = found[0][0]  # 只对上一项：直接选上，不列只有一项的单子（同收款 `line_collection`，用户 12-22）；下一问第一行写着是哪一项
     if exact:
         _take(payload, step, exact, user)

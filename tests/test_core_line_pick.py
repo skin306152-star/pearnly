@@ -63,6 +63,7 @@ class Results(unittest.TestCase):
             self.assertEqual(lines[-1], MORE, count)  # 列不下的一定有末行那句
             self.assertEqual(len(lines), 14)
         # 调用方只多取了一个、不知道总数：``more`` 照样出末行
+        self.assertEqual([pick.sure(text) for text in ("7", "๑๒", "500", "0042", "acme", "a1")], [False, False, False, True, True, True])
         self.assertEqual(pick.results("找到 12+ 个", ["A"] * 12, True, MORE).splitlines()[-1], MORE)
 
 

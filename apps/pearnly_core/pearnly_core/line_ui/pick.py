@@ -27,6 +27,13 @@ def listable(count: int) -> bool:
     return int(count) <= LIMIT
 
 
+def sure(typed: str) -> bool:
+    """打的字只对上一项时能不能直接选上（不列只有一项的单子，用户 12-22）。少于 4 位的纯数字不能：多半是序号打错，包含匹配会对上不相干的
+    税号、电话。编号整串相同的由调用方先判。"""
+    text = "".join(str(typed or "").split())
+    return not (text.isdigit() and len(text) < 4)
+
+
 def _join(lines: Iterable[str]) -> str:
     return "\n".join(str(line) for line in lines if line)
 
@@ -55,4 +62,4 @@ def results(head: str, labels: Sequence[str], more: bool, too_many: str, note: s
     return _join([note, head, *numbered(shown), too_many if more or len(labels) > LIMIT else ""])
 
 
-__all__ = ["LIMIT", "ask", "listable", "numbered", "results"]
+__all__ = ["LIMIT", "ask", "listable", "numbered", "results", "sure"]
