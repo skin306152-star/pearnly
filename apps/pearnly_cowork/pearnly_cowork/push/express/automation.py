@@ -472,7 +472,7 @@ def _evidence(facts: Facts) -> bool:
 
 
 def prior_entry(payload: Any) -> Optional[Dict[str, str]]:
-    """一条推送记录冻结的载荷 → 重复分流比的几项 ``{direction, party_tax_id, ref_no, total}``（不要 Express 单号：还在途中的
+    """一条推送记录冻结的载荷 → 重复分流比的几项 ``{direction, party_tax_id, ref_no, date, total}``（不要 Express 单号：还在途中的
     记录也算）；不是 Express 进 / 销项载荷回 None。"""
     payload = payload if isinstance(payload, Mapping) else {}
     direction = payload.get("direction")
@@ -481,25 +481,28 @@ def prior_entry(payload: Any) -> Optional[Dict[str, str]]:
     side = "customer" if direction == "sales" else "supplier"
     party = payload.get(side) if isinstance(payload.get(side), Mapping) else {}
     return {"direction": direction, "party_tax_id": _digits(party.get("tax_id")),
-            "ref_no": str(payload.get("ref_no") or "").strip(), "total": str(payload.get("total_amount") or "")}
+            "ref_no": str(payload.get("ref_no") or "").strip(), "date": str(payload.get("docdate_be") or ""),
+            "total": str(payload.get("total_amount") or "")}
 
 
 def _same_push(facts: Facts) -> bool:
     """这份账套已推过（成功或还在途中）同对方税号、同单号、同含税额的单（自动推专用的重复分流，用户 10-16 定；人推照旧不查
-    不拦）。同一轮扫描里先判的那张刚排进队列、还没写，也算（审查处理 10-16）。"""
+    不拦）。同一轮扫描里先判的那张刚排进队列、还没写，也算（审查处理 10-16）。这张票没有票号的（收据、简式税票，12-22）改比
+    同对方税号、同单据日期、同含税额（11-12 覆盖表 D-5），先推的那张有没有票号都算。"""
     payload = _payload(facts)
     side = "customer" if facts.direction == "sales" else "supplier"
     party = payload.get(side) if isinstance(payload.get(side), Mapping) else {}
     tax = _digits(party.get("tax_id") or facts.fields.get(f"{_party_side(facts.direction)}_tax"))
     ref = fit_ref_no(payload.get("ref_no") or facts.fields.get("invoice_number")).upper()
     total = _money(payload.get("total_amount") or facts.fields.get("total_amount"))
-    if len(tax) != 13 or not ref or total is None:
+    day = str(payload.get("docdate_be") or "")
+    if len(tax) != 13 or total is None or not (ref or day):
         return False
     for prior in facts.prior_pushes or ():
         if not isinstance(prior, Mapping) or prior.get("direction") not in (None, "", facts.direction):
             continue
-        if (_digits(prior.get("party_tax_id")) == tax and fit_ref_no(prior.get("ref_no")).upper() == ref
-                and _money(prior.get("total")) == total):
+        same = fit_ref_no(prior.get("ref_no")).upper() == ref if ref else str(prior.get("date") or "") == day
+        if same and _digits(prior.get("party_tax_id")) == tax and _money(prior.get("total")) == total:
             return True
     return False
 

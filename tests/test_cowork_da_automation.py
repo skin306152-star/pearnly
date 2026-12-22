@@ -858,6 +858,19 @@ class Checks(unittest.TestCase):
                              text=TEXT, prior_pushes=[{**prior, "ref_no": fit_ref_no(long_ref)}])
         self.assertIn("duplicate_number", found)
 
+    def test_a_ticket_without_a_number_is_matched_by_party_date_and_total(self):
+        # 12-22：收据、简式税票没有票号照推；同一张传两次，自动推按对方税号 + 单据日期 + 含税额认出来、留给人
+        prior = {"direction": "purchase", "party_tax_id": SELLER, "ref_no": "", "date": "691020", "total": "1070.00"}
+        case = dict(fields=_fields(invoice_number="", document_type="receipt"), payload=_payload(ref_no="", docdate_be="691020"))
+        self.assertIn("duplicate_number", self.reasons(**case, prior_pushes=[prior]))
+        self.assertIn("duplicate_number", self.reasons(**case, prior_pushes=[{**prior, "ref_no": "IV69-001"}]))
+        for other in ({"date": "691021"}, {"total": "1071.00"}, {"party_tax_id": OTHER}, {"date": ""}):
+            self.assertNotIn("duplicate_number", self.reasons(**case, prior_pushes=[{**prior, **other}]))
+        # 有票号的照旧只比票号：同一天同金额、票号不同的是两张
+        self.assertNotIn("duplicate_number", self.reasons(payload=_payload(docdate_be="691020"), prior_pushes=[prior]))
+        self.assertEqual(auto.prior_entry({"direction": "purchase", "supplier": {"tax_id": SELLER}, "docdate_be": "691020",
+                                           "total_amount": "1070.00"}), prior)
+
     def test_reason_codes_fit_the_column(self):
         verdict = auto.Verdict("C", tuple(f"reason_{i:03d}" for i in range(40)), {})
         text = auto.reason_codes(verdict)

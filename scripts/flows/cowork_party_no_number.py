@@ -1,7 +1,8 @@
 """流程用例：Cowork 没有票号的票，同税号有几个客户档时各选各的档（12-22；用户 12-14：同税号几个档每批必选、不预选、不记忆）。
 
 起因：答案按「票号 + 名称」记，没有票号的几张撞成一个键：第一张选了总店，第二张（票面印分店 2）不再出题、直接用总店；LINE 上
-卡片看不出来，点「保存」就写进错的档；改一张，其他没推的一起变。收据、简易税票没有票号照样能写账。
+卡片看不出来；改一张，其他没推的一起变。同一批放开采购的收据、简式税票、付款凭证没有票号也能写账（以前一律停在「缺票号」）：
+Express 的发票号栏留空。完整税票与销售照旧要票号。
 
 造数据同 `cowork_cc_guide_docs_lib`（一条 Express 连接、一家公司、账套 T.8），客户资料换成同一税号两个档（C-HQ 总店、C-BR 分店 2）；
 每个入口两张收据：对方名称相同、没有票号，票面分店原文「สาขาที่ 1」「สาขาที่ 2」。票面是照识别输出格式人工整理的，不调识别。
@@ -9,6 +10,7 @@
 - LINE（出卡前的题，`line.ask.arrive` / ``step``，消息截住不发）：两张各问一次，第一张选 C-HQ、第二张选 C-BR，两张卡上各写着选的档；
 - CC 判定（`assistant.precheck_source`，直写与代录同一份）：第一张答 C-HQ 后，第二张仍出题；
 - 有票号的两张各问各的；同一张票（同一个票号）再传一次照样再问，不沿用上一张选的档。
+- 采购：两张没有票号的收据、同税号两个供应商档，各问各的、准备好写账、票号留空；没有票号的完整税票仍停在缺票号；
 每一对都准备推送：载荷里的客户码各是各选的。实验栈没有电脑来领，不写 Express。
 """
 from __future__ import annotations
@@ -20,10 +22,11 @@ import cc_conversation_ledger as ledger
 import cowork_cc_guide_docs_lib as docs
 from erp_lib import JS
 
-TITLE = "Cowork 没有票号的两张票、同税号两个客户档：录入页、LINE、CC 都逐张问，写账各用各选的档；同一张票再传照样再问"
+TITLE = "Cowork 没有票号的两张票、同税号两个客户档：录入页、LINE、CC 都逐张问，写账各用各选的档；同一张票再传照样再问；采购收据没有票号照写"
 USER = ledger.USER
 TWINS = [{"code": "C-HQ", "name": "Flow twin HQ", "tax_id": docs.OTHER_TAX, "branch": "00000"},
          {"code": "C-BR", "name": "Flow twin BR", "tax_id": docs.OTHER_TAX, "branch": "00002"}]
+SUPPLIERS = [{**row, "code": row["code"].replace("C-", "V-")} for row in TWINS]
 
 
 def prepare(lab, manifest):
@@ -38,16 +41,20 @@ from pearnly_cowork.line import ask, flow
 frappe.set_user({USER!r})
 row = frappe.get_doc("Cowork ERP Connection", conn["name"])
 pool.put_facts(row, "flowt8", {{"reported_accounts": [{{"code": code, "name": code}} for code in ("A", "V", "P", "S", "O", "R", "5300")],
-                               "reported_customers": {TWINS!r}, "reported_suppliers": []}},
+                               "reported_customers": {TWINS!r}, "reported_suppliers": {SUPPLIERS!r}}},
                device="lab", routine=False, now=frappe.utils.now_datetime())
 frappe.db.commit()
 
-def receipt(pair, branch, number=""):
-    fields = {{"direction": "sales", "document_type": "receipt", "invoice_number": number, "date": "2026-06-09",
+def receipt(pair, branch, number="", direction="sales", kind="receipt"):
+    fields = {{"direction": direction, "document_type": kind, "invoice_number": number, "date": "2026-06-09",
               "seller_name": "Flow Ledger Co", "seller_tax": {ledger.MY_TAX!r}, "buyer_name": "Flow twin " + pair + " {tag}",
               "buyer_tax": {docs.OTHER_TAX!r}, "buyer_branch": "0000" + str(branch), "buyer_branch_text": "สาขาที่ " + str(branch),
               "subtotal": "107", "vat": "0", "total_amount": "107", "posting_payment_manual": "credit",
               "items": [{{"name": "Flow service", "qty": "1", "price": "107", "subtotal": "107"}}]}}
+    if direction == "purchase":
+        swap = {{"seller": "buyer", "buyer": "seller"}}
+        fields = {{(swap[key.split("_")[0]] + key[len(key.split("_")[0]):] if key.split("_")[0] in swap else key): value
+                  for key, value in fields.items()}}
     pages = [{{"page_index": 1, "fields": fields}}]
     made = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)
     frappe.db.set_value("Cowork OCR History", made["name"], {{"push_connection": conn["name"], "intake_target": "express",
@@ -69,6 +76,7 @@ def pick(name, code):
     application.apply_party(json.dumps([name]), conn["name"], "FLOWT8", found["party"]["subject"], code)
     frappe.db.commit()
 
+kinds = {{}}
 def payload_code(name):
     # 除了对方，其余题照预选 / 第一项答完，准备推送，看载荷带哪个客户码（没有写得了的电脑，只准备不写）
     for _ in range(4):
@@ -77,7 +85,7 @@ def payload_code(name):
         if not items:
             break
         application.save_choices(name, conn["name"], "FLOWT8", json.dumps([{{"kind": item["kind"], "subject": item["subject"],
-            "value": (item.get("preselect") or {{}}).get("value") or {{"account": "S", "vat": "no", "item": "__expense__"}}.get(item["kind"])
+            "value": (item.get("preselect") or {{}}).get("value") or {{"account": "P" if kinds.get(name) == "purchase" else "S", "vat": "no", "item": "__expense__"}}.get(item["kind"])
                      or ((item.get("options") or [{{}}])[0].get("code") or ""), "label": ""}} for item in items]))
         frappe.db.commit()
     doc = storage.read(name)
@@ -86,8 +94,9 @@ def payload_code(name):
     frappe.db.commit()
     body, target = (json.loads(value or "{{}}") for value in frappe.db.get_value("Cowork Push Record", made["name"],
                                                                                 ["payload_json", "target_json"]))
-    return {{"status": made.get("status"), "reason": made.get("reason") or "", "code": (body.get("customer") or {{}}).get("code") or "",
-            "branch": (body.get("customer") or {{}}).get("branch"), "checked": (target.get("party_face") or {{}}).get("branch")}}
+    return {{"status": made.get("status"), "reason": made.get("reason") or "", "code": (body.get("customer") or body.get("supplier") or {{}}).get("code") or "",
+            "branch": (body.get("customer") or {{}}).get("branch"), "checked": (target.get("party_face") or {{}}).get("branch"),
+            "ref_no": body.get("ref_no")}}
 
 out = {{}}
 web, line, chat, numbered = [[receipt(pair, 1, number), receipt(pair, 2, other)] for pair, number, other in (
@@ -139,7 +148,15 @@ pick(numbered[1], "C-BR")
 again = receipt("NO", 1, "FLOW-NN-{tag}-1")
 out["again"] = party(again)
 out["line_codes"], out["cc_codes"], out["numbered_codes"] = ([payload_code(name) for name in pair] for pair in (line, chat, numbered))
-print(json.dumps({{"company": company["id"], "connection": conn["name"], "web": web, "docs": [*web, *line, *chat, *numbered, again], **out}},
+buys = [receipt("BUY", 1, direction="purchase"), receipt("BUY", 2, direction="purchase")]
+full = receipt("FULL", 1, direction="purchase", kind="tax_invoice")
+kinds.update(dict.fromkeys([*buys, full], "purchase"))
+pick(buys[0], "V-HQ")
+out["buy_second"] = party(buys[1])
+pick(buys[1], "V-BR")
+pick(full, "V-HQ")
+out["buy_codes"], out["full"] = [payload_code(name) for name in buys], payload_code(full)
+print(json.dumps({{"company": company["id"], "connection": conn["name"], "web": web, "docs": [*web, *line, *chat, *numbered, again, *buys, full], **out}},
                  default=str, ensure_ascii=False))
 """)
     return {**out, "cases": []}
@@ -191,6 +208,12 @@ def judge(params, results, camera_code=None):
         {"case": "CC 判定（直写、代录同一份）：第二张仍出题", "seen": params.get("cc_second"), "ok": "party" in (params.get("cc_second") or [])},
         {"case": "CC 那两张：写账各用各选的档", "seen": params.get("cc_codes"), "ok": codes("cc_codes") == ["C-HQ", "C-BR"]},
         {"case": "同一张票再传一次：照样再问，不沿用上一张选的档", "seen": params.get("again"), "ok": params.get("again") == {"asked": True, "value": ""}},
+        {"case": "采购收据没有票号：第二张仍出题", "seen": params.get("buy_second"), "ok": params.get("buy_second") == {"asked": True, "value": ""}},
+        {"case": "采购收据没有票号：准备好写账、各用各选的供应商、票号留空", "seen": params.get("buy_codes"),
+         "ok": [(row.get("status"), row.get("code"), row.get("ref_no")) for row in params.get("buy_codes") or []]
+               == [("prepared", "V-HQ", ""), ("prepared", "V-BR", "")]},
+        {"case": "采购完整税票没有票号：仍停在缺票号", "seen": params.get("full"),
+         "ok": [(params.get("full") or {}).get(key) for key in ("status", "reason")] == ["manual", "low_confidence:invoice_no_missing"]},
         {"case": "有票号的各问各的、各写各的", "seen": [params.get("numbered_second"), params.get("numbered_codes")],
          "ok": params.get("numbered_second") == {"asked": True, "value": ""} and codes("numbered_codes") == ["C-HQ", "C-BR"]},
     ]

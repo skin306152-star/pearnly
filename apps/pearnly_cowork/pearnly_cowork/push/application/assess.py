@@ -199,13 +199,20 @@ def _read_day(value):
 def _prior(connection, account_set, doc, direction):
     """这份账套里单号与这张票相同、已推成功或还在途中（准备好 / 排队 / 在写 / 结果不明）的单（`automation.prior_entry` 的形状），
     自动推专用的重复分流用（第 2 条）。作废的不算；还没有 Express 单号的也算：同一轮扫描里先判的那张刚排进队列，后一张不能
-    再推（审查处理 10-16）。"""
+    再推（审查处理 10-16）。没有票号的票（12-22，只有进项会走到这里）取同一卖方税号、同一单据日期的。"""
     number = str(doc.invoice_no or "").strip()
-    if not number:
+    if number:
+        source, match, values = "", "r.invoice_no=%s", (number,)
+    elif direction == "purchase" and doc.seller_tax and doc.invoice_date:
+        raw = str(doc.seller_tax).strip()
+        source = "INNER JOIN `tabCowork OCR History` h ON h.name = r.history"
+        match, values = "h.workspace=%s AND h.seller_tax IN %s AND h.invoice_date=%s", (
+            doc.workspace, tuple({raw, clean_tax_id(raw)}), doc.invoice_date)
+    else:
         return []
-    rows = frappe.db.sql("""SELECT payload_json FROM `tabCowork Push Record` WHERE connection=%s AND account_key=%s
-        AND status IN %s AND invoice_no=%s AND history != %s ORDER BY creation DESC LIMIT %s""",
-                         (connection, account_set, PRIOR_STATUSES, number, doc.name, PRIOR_MAX), as_dict=True)
+    rows = frappe.db.sql(f"""SELECT r.payload_json FROM `tabCowork Push Record` r {source} WHERE r.connection=%s
+        AND r.account_key=%s AND r.status IN %s AND {match} AND r.history != %s ORDER BY r.creation DESC LIMIT %s""",
+                         (connection, account_set, PRIOR_STATUSES, *values, doc.name, PRIOR_MAX), as_dict=True)
     out = []
     for row in rows:
         item = automation.prior_entry(service._loads(row.payload_json))
