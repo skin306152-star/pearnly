@@ -156,7 +156,7 @@ class StockMoves(unittest.TestCase):
         self.assertEqual([(row["name"], row["no"], row["qty"]) for row in up["rows"]], [("สินค้า 1", 1, "+5"), ("สินค้า 3", 2, "+3")])
         self.assertEqual([(row["name"], row["no"], row["qty"]) for row in down["rows"]], [("สินค้า 4", 3, "-1"), ("สินค้า 2", 4, "-2")])  # 同仓排一起
         self.assertEqual((up["count"], up["qty"], up["amount"]), (2, "+8 ชิ้น", "80.00"))
-        self.assertEqual((down["count"], down["qty"], down["amount"]), (2, "-3 ชิ้น", ""))  # 减少的行单上不存成本
+        self.assertEqual((down["count"], down["qty"], down["amount"]), (2, "-3 ชิ้น", ""))  # 有行没有成本不合计金额
         self.assertEqual([section["key"] for section in C.adjust_sections(self.lines(-1))], ["decrease"])
 
     def test_totals_are_left_out_when_they_would_mislead(self):
@@ -170,7 +170,8 @@ class StockMoves(unittest.TestCase):
                 if not up + down:
                     continue
                 pages = C.adjust_pages(C.adjust_sections(self.lines(*[1] * up, *[-1] * down)))
-                self.assertTrue(all(len(page) == 10 for page in pages))
+                self.assertTrue(all(10 <= len(page) <= 11 for page in pages[-1:]))
+                self.assertTrue(all(None not in page and 9 <= len(page) <= 11 for page in pages[:-1]))  # 中间的页不留空行
                 kept = [[line for line in page if line] for page in pages]
                 self.assertEqual([line["no"] for page in kept for line in page if line["line"] == "item"], list(range(1, up + down + 1)))
                 for page in kept:

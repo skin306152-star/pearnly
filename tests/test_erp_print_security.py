@@ -147,6 +147,52 @@ class CustomersAndSuppliersStayInsideTheCompany(unittest.TestCase):
                 mock.patch.object(context, "_products", lambda names: {}):
             self.assertEqual(context._sale(refund)["original"], "")  # 别的收银台的原单不印号
 
+class IssuedLinesPrintTheirPostedCost(unittest.TestCase):
+    """出库类的成本印库存流水里过账时的数，取不到就留空，不印 0.00（12-22）。"""
+
+    def costs(self, direction, lines, moves, status="submitted", visible=True):
+        import frappe
+
+        from pearnly_erp_portal.access import guard
+        from pearnly_erp_portal.inventory import documents
+        from pearnly_erp_portal.printing import context
+
+        asked = []
+        doc = frappe._dict(name="STE-1", direction=direction, status=status, warehouse="WH1", lines=[
+            frappe._dict({"idx": i, "unit_cost": 0.0, "unit_cost_manual": 0, "warehouse": None, **line}) for i, line in enumerate(lines, start=1)])
+        with mock.patch.object(documents.frappe, "get_all", lambda doctype, filters=None, **kwargs: asked.append(filters) or [
+                frappe._dict({"warehouse": "WH1", "factor": 1.0, "cost_known": 1, **move}) for move in moves]), \
+                mock.patch.object(guard, "cost_visible", lambda *args: visible):
+            return context._costs(doc), asked
+
+    def test_an_issue_prints_the_ledger_cost_in_the_line_unit(self):
+        from decimal import Decimal
+
+        costs, asked = self.costs("out", [{"product": "P1", "qty": 2.0}, {"product": "P2", "qty": 1.0}, {"product": "P3", "qty": 1.0}], [
+            {"product": "P2", "qty": 1.0, "factor": 12.0, "unit_cost": 1.5, "value_delta": 18.0},  # 按箱出，流水单价是每个库存单位的
+            {"product": "P1", "qty": 2.0, "unit_cost": 117.5, "value_delta": 235.0},
+            {"product": "P3", "qty": 1.0, "cost_known": 0, "unit_cost": 0.0, "value_delta": 0.0}])  # 成本未确立
+        self.assertEqual(costs, {1: (Decimal("117.5"), Decimal("-235")), 2: (Decimal("18"), Decimal("-18"))})
+        self.assertTrue(all(isinstance(value, Decimal) for pair in costs.values() for value in pair))
+        self.assertEqual(asked, [{"ref_type": "stock_entry", "ref_id": "STE-1"}])  # 作废冲回的流水是 ref_type=void，不算
+
+    def test_an_adjustment_takes_increases_from_the_line_and_decreases_from_the_ledger(self):
+        from decimal import Decimal
+
+        costs, _asked = self.costs("adjust", [{"product": "P1", "qty": 3.0, "unit_cost": 20.0}, {"product": "P1", "qty": -2.0},
+                                              {"product": "P2", "qty": 1.0}, {"product": "P2", "qty": 1.0, "unit_cost_manual": 1}],
+                                   [{"product": "P1", "qty": 3.0, "unit_cost": 20.0, "value_delta": 60.0},
+                                    {"product": "P1", "qty": -2.0, "unit_cost": 25.0, "value_delta": 50.0}])
+        self.assertEqual(costs, {1: (Decimal("20"), Decimal("60")), 2: (Decimal("25"), Decimal("-50")),
+                                 4: (Decimal("0"), Decimal("0"))})  # 没填成本的行留空；人填的 0 照印
+
+    def test_drafts_and_people_without_cost_access_get_blanks(self):
+        line, move = {"product": "P1", "qty": 1.0}, {"product": "P1", "qty": 1.0, "unit_cost": 5.0, "value_delta": 5.0}
+        self.assertEqual(self.costs("out", [line], [move], status="draft"), ({}, []))
+        self.assertEqual(self.costs("out", [line], [move], visible=False), ({}, []))
+        self.assertEqual(self.costs("in", [line], []), ({}, []))  # 入库没填单价
+
+
 class CompanyLogoIsOwnedByTheCompany(unittest.TestCase):
     def logo(self, rows, user="u@example.com"):
         from pearnly_erp_portal.masters import company
