@@ -157,6 +157,13 @@ def redirect_guests_to_identity() -> None:
         location, mark = assistant_gate(frappe.request.cookies, assistant_entry_url(), frappe.local.site)
         raise _Redirect(location, 302, mark=mark)
 
+    if normalized == "/" and frappe.request.args.get("state"):
+        from pearnly_core.account import line_login
+
+        location = line_login.after_end(frappe.request.args.get("state"))
+        if location:
+            raise _Redirect(location, 302)
+
     # 把访客**本来要去的那个入口**带过去，登录成功后由首页规则决定最终落点
     # （现在是租户自己的产品工作台，见 pearnly_core/workspace.py）。
     # 以前这里写死 "/desk"，等于绕开首页规则，所有人登录后都要先过一屏桌面。

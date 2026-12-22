@@ -1892,13 +1892,13 @@ ends = ["desktop", "mobile"]
 kind = "cc-action"
 anchor = "ccaction:erp:switch-account"
 where = "CC 左下角站点列表，点另一个站点（切换账号）"
-tests = ["unit:tests/test_assistant_entry.py::SiteSwitchTests", "e2e:e2e.erp.switch-site", "e2e:e2e.erp.login"]
+tests = ["unit:tests/test_assistant_entry.py::SiteSwitchTests", "unit:tests/test_assistant_entry.py::TypedAccountTests", "e2e:e2e.erp.switch-site", "e2e:e2e.erp.login"]
 parts = ["login-session"]
 config = ["ext:fatcc.com", "kc:pearnly-business:remember-me", "kc:pearnly-cowork:remember-me"]
 must_verify = true
 probe = { type = "assistant-gate" }
 group = "cc.action.switch-account"
-incidents = ["2026-11-03 切换账号第一次落到 Keycloak 登录页"]
+incidents = ["2026-11-03 切换账号第一次落到 Keycloak 登录页", "2026-12-20 登录串号：输 A 账号登进 B 账号"]
 
 [[row]]
 id = "erp.cc.action.company-picker"

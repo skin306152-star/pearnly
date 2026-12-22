@@ -52,6 +52,9 @@ class Callback(unittest.TestCase):
             p = patch.object(identity, target, value)
             self.mocks[target] = p.start()
             self.addCleanup(p.stop)
+        p = patch.object(line_login, "took_over", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
         p = patch.object(identity.pearnly_state, "store", return_value=self.store)
         p.start()
         self.addCleanup(p.stop)
@@ -155,6 +158,32 @@ class Callback(unittest.TestCase):
         identity.callback(code="c", state="s1")
         self.assertEqual(self.native.local.response["location"], "/desk/x")
         self.mocks["_begin_login"].assert_called_once()
+
+    def test_duplicate_callback_never_keeps_the_previous_person(self):
+        """换账号后回调又来一次、浏览器里还是上一个人的登录：重新走一遍，不当成已经登上（2026-12-22 登录串号同类）。"""
+        self.begin()
+        identity.callback(code="c", state="s1")
+        self.native.session.user = "previous@example.test"
+        identity.callback(code="c", state="s1")
+        self.mocks["_begin_login"].assert_called_once()
+
+    def test_a_kept_password_login_does_not_stand_in_for_line(self):
+        with patch.object(line_login, "took_over", return_value=True), \
+                patch.object(line_login, "end_then_line", return_value="https://auth/logout?then-line") as end:
+            self.begin(idp_hint="line-2010411313")
+            identity.callback(code="c", state="s1")
+            end.assert_called_once_with("id-token", "/desk/x")
+            self.assertEqual(self.native.local.response["location"], "https://auth/logout?then-line")
+            self.mocks["_login_as"].assert_not_called()
+            # 结束过一次还是它：不再来回跳，照常按身份认人（不是本站的人照样拒绝）
+            self.begin(state="s2", idp_hint="line-2010411313")
+            self.store.values[identity._state_key("s2")]["ended"] = True
+            identity.callback(code="c", state="s2")
+            self.mocks["_login_as"].assert_called_once()
+            # 没走 LINE 的登录不受影响
+            self.begin(state="s3")
+            identity.callback(code="c", state="s3")
+            end.assert_called_once()
 
     def test_unknown_or_expired_state_never_logs_in_and_starts_over_once(self):
         """state 查不到（伪造、或在登录页停了超过 10 分钟已过期）：绝不用这次回跳的凭据登录；重新走一遍登录

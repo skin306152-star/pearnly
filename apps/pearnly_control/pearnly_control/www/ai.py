@@ -22,7 +22,9 @@ def get_context(context):
     frappe.local.lang = lang
     args = frappe.form_dict
     if not (args.get("fresh") or args.get("pick") or args.get("none")):
-        url = entry.resume_url(args.get("site") or "")
+        # state：换账号时刚结束了旧登录（登录服务带回来的），接着登刚才填的账号
+        url = (entry.after_sign_out(args.get("state")) if args.get("state")
+               else entry.resume_url(args.get("site") or ""))
         if url:
             frappe.local.flags.redirect_location = url
             raise frappe.Redirect

@@ -98,16 +98,16 @@ def begin_password_change():
     return _begin_login("/desk/user/" + quote(frappe.session.user, safe=""), password_change=True)
 
 
-def begin_login_via(redirect_to, idp_hint):
-    """直接走某个外部登录入口（目前只有 LINE，见 account/line_login.py）。"""
-    return _begin_login(redirect_to, idp_hint=idp_hint)
+def begin_login_via(redirect_to, idp_hint, ended=False):
+    """直接走某个外部登录入口（目前只有 LINE，见 account/line_login.py）。`ended`：刚为此结束过一次旧登录。"""
+    return _begin_login(redirect_to, idp_hint=idp_hint, ended=ended)
 
 
 def end_session_endpoint() -> str:
     return _discovery()["end_session_endpoint"]
 
 
-def _begin_login(redirect_to=None, password_change=False, idp_hint=None, locale=None, picked=None):
+def _begin_login(redirect_to=None, password_change=False, idp_hint=None, locale=None, picked=None, ended=False):
     shown = locale if locale in ui_language.UI_LANGUAGES else None
     picked = bool(shown) and str(picked or "").lower() in ("1", "true")
     state = secrets.token_urlsafe(32)
@@ -117,7 +117,8 @@ def _begin_login(redirect_to=None, password_change=False, idp_hint=None, locale=
     pearnly_state.store().set_value(
         _state_key(state),
         {"nonce": nonce, "verifier": verifier, "redirect_to": redirect_to, "idp_hint": idp_hint,
-         "expected_user": frappe.session.user if password_change else None, "locale": shown, "picked": picked},
+         "expected_user": frappe.session.user if password_change else None, "locale": shown, "picked": picked,
+         "ended": ended},
         expires_in_sec=STATE_TTL,
     )
 
@@ -164,9 +165,17 @@ def _take_state(state: str) -> dict:
     return saved or {}
 
 
+def _finished(state: str, user: str) -> None:
+    """这次登录登进了谁：重复的回调只认这个人（`_resume`）。"""
+    store = pearnly_state.store()
+    key = _state_key(state)
+    store.set_value(key, {**(store.get_value(key) or {}), "consumed": True, "user": user}, expires_in_sec=CONSUMED_TTL)
+
+
 def _resume(saved: dict):
-    """重复的回调：已经登录就直接去目标页；还没有就重新走一遍（身份服务有会话，会立刻回来）。"""
-    if frappe.session.user != "Guest":
+    """重复的回调：这次登录的人已经登上就直接去目标页；否则重新走一遍（身份服务有会话，会立刻回来）。
+    浏览器里还是别人以前的登录时不能当成登上了，不然换账号后看到的是上一个人（2026-12-22）。"""
+    if frappe.session.user != "Guest" and frappe.session.user == saved.get("user"):
         from pearnly_core import workspace as workspace_mod
 
         frappe.local.response["type"] = "redirect"
@@ -276,6 +285,12 @@ def _callback(code, state, error):
     # 其余按 (issuer, subject) 找本站登记的账号。不通过就不建本地会话，并结束身份服务那边的会话。
     from pearnly_core.account import line_login
 
+    if saved.get("idp_hint") and not saved.get("ended") and line_login.took_over(claims):
+        frappe.local.response["type"] = "redirect"
+        frappe.local.response["location"] = line_login.end_then_line(
+            frappe.local.pearnly_verified_tokens["id_token"], saved.get("redirect_to"))
+        return
+
     try:
         if line_login.is_line_login(claims):
             frappe.local.pearnly_login_timing["line"] = True
@@ -296,6 +311,7 @@ def _callback(code, state, error):
         **source,
     }
     _login_as(user)
+    _finished(state, user)
     _mark("session")
     tokens = frappe.local.pearnly_verified_tokens
     if source:

@@ -1,0 +1,101 @@
+# Sign-in mix-up laboratory (docs/work/2026-12-22-login-mixup.md). Never a tenant target.
+# Real Frappe sites behind TLS, a real Keycloak with both account pools, a fake LINE provider. Synthetic data only;
+# the only host port is the TLS proxy on 127.0.0.1:8449. Run only through scripts/entry-login-lab.sh.
+name: pearnly-entry-login-lab
+services:
+  mariadb:
+    image: mariadb:11.8
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --skip-character-set-client-handshake, --innodb-snapshot-isolation=OFF]
+    environment: {MARIADB_ROOT_PASSWORD: lab-root-only}
+    volumes: [db:/var/lib/mysql]
+    healthcheck: {test: [CMD, healthcheck.sh, --connect], interval: 5s, retries: 30}
+  redis-cache:
+    image: redis:6.2-alpine
+  redis-queue:
+    image: redis:6.2-alpine
+  certs:
+    image: pearnly/frappe-sample:16.34.1
+    user: root
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cd /certs && [ -f server.pem ] && exit 0
+        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=entry login lab CA" -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.pem
+        openssl req -newkey rsa:2048 -nodes -subj "/CN=auth.lab" -keyout server.key -out server.csr
+        printf "subjectAltName=DNS:auth.lab,DNS:cc.lab,DNS:billing.lab,DNS:control.lab,DNS:erp.lab,DNS:erp2.lab,DNS:dms.lab,DNS:cowork.lab,DNS:cowork2.lab\nauthorityKeyIdentifier=keyid\nsubjectKeyIdentifier=hash\n" > san
+        openssl x509 -req -days 3650 -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -extfile san -out server.pem
+        chmod 644 /certs/*
+    volumes: [certs:/certs]
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.4
+    command: [start-dev, --hostname=https://auth.lab, --proxy-headers=xforwarded, --truststore-paths=/certs/ca.pem]
+    environment: {KC_BOOTSTRAP_ADMIN_USERNAME: lab-admin, KC_BOOTSTRAP_ADMIN_PASSWORD: lab-admin-only}
+    depends_on: {certs: {condition: service_completed_successfully}}
+    volumes:
+      - certs:/certs:ro
+      - ../keycloak/themes/pearnly:/opt/keycloak/themes/pearnly:ro
+      - ../keycloak/themes/pearnly-ai:/opt/keycloak/themes/pearnly-ai:ro
+  bench:
+    image: pearnly/frappe-sample:16.34.1
+    entrypoint: [sleep, infinity]
+    environment: {PEARNLY_ENTRY_LOGIN_LAB: "1", REQUESTS_CA_BUNDLE: /certs/ca.pem, SSL_CERT_FILE: /certs/ca.pem}
+    depends_on: {mariadb: {condition: service_healthy}, certs: {condition: service_completed_successfully}}
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - certs:/certs:ro
+      - ../../apps/pearnly_core/pearnly_core:/home/frappe/frappe-bench/apps/pearnly_core/pearnly_core:ro
+      - ../../apps/pearnly_control/pearnly_control:/home/frappe/frappe-bench/apps/pearnly_control/pearnly_control:ro
+      - ../../apps/pearnly_erp_portal/pearnly_erp_portal:/home/frappe/frappe-bench/apps/pearnly_erp_portal/pearnly_erp_portal:ro
+      - ../../apps/pearnly_dms/pearnly_dms:/home/frappe/frappe-bench/apps/pearnly_dms/pearnly_dms:ro
+      - ../../apps/pearnly_cowork/pearnly_cowork:/home/frappe/frappe-bench/apps/pearnly_cowork/pearnly_cowork:ro
+      - ../../infrastructure/production:/lab/infrastructure/production:ro
+      - ../../scripts:/lab/scripts:ro
+  proxy:
+    image: nginx:1.27-alpine
+    depends_on: {certs: {condition: service_completed_successfully}}
+    ports: ["127.0.0.1:8449:443"]
+    networks:
+      default:
+        aliases: [auth.lab, cc.lab, billing.lab, control.lab, erp.lab, erp2.lab, dms.lab, cowork.lab, cowork2.lab]
+    volumes:
+      - certs:/certs:ro
+      - ../../apps/pearnly_core/pearnly_core/public:/site/assets/pearnly_core:ro
+    configs: [{source: nginx, target: /etc/nginx/conf.d/default.conf}]
+configs:
+  nginx:
+    content: |
+      resolver 127.0.0.11 valid=5s;
+      proxy_buffer_size 64k;
+      proxy_buffers 8 64k;
+      ssl_certificate /certs/server.pem;
+      ssl_certificate_key /certs/server.key;
+      server {
+        listen 443 ssl;
+        server_name auth.lab;
+        location / {
+          set $$up http://keycloak:8080;
+          proxy_pass $$up;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-Host $$host;
+          proxy_set_header X-Forwarded-Port 443;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_set_header X-Forwarded-For $$remote_addr;
+        }
+      }
+      server {
+        listen 443 ssl default_server;
+        location /assets/ {
+          root /site;
+          try_files $$uri @bench;
+        }
+        location / { try_files /nonexistent @bench; }
+        location @bench {
+          set $$up http://bench:8000;
+          proxy_pass $$up;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_set_header X-Forwarded-For $$remote_addr;
+        }
+      }
+volumes: {db: {}, sites: {}, certs: {}}
