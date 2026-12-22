@@ -2,8 +2,9 @@
 
 LINE 里的 LIFF 验签走不了实验室，这里走同一个页面的「本站点已登录账号自己的绑定」回落路径：操作员账号在 `datasets.py dms`
 里已绑了一个合成 LINE 用户（只在实验室）。外部 DMS 不连：编辑页只读本地完整快照，数据集发布的就是它。保存后的新版预览卡
-由交接页回到聊天：12-18 起不推送（不在 `pearnly_core.line.PUSH_ALLOWED` 里），进本人的 LINE 待取箱（`line_ui.outbox`），
-下一次在 LINE 里有动作时用那次的回复令牌回；推送台账（`trigger=line_mirror`）不增加。
+由交接页回到聊天：电脑上推送一次（`pearnly_core.line.PUSH_ALLOWED` 的 ``dms-edit-saved``，用户 12-22；实验室没有 LINE 通道，
+推送台账 `trigger=line_mirror` 多一条），待取箱不留；手机上不推送，进本人的 LINE 待取箱（`line_ui.outbox`），下一次在 LINE 里
+有动作时用那次的回复令牌回。
 
 prepare 给操作员造一张待确认的订车草稿（新开户：新客户；老数据：DMS 里已有的那位客户）。页面上：先滚到中间、把交车日期
 改成越界的 01/01/2026 点保存 → 被拒，提示在贴底操作条里、看得见，页面滚到交车日期那一栏、光标在里面、那一栏标红（10-30 真机
@@ -17,6 +18,8 @@ import uuid
 from datetime import date, timedelta
 
 TITLE = "LINE 订车单编辑页：保存被拒时提示看得见、改对后保存"
+SENT = ("已发送，请返回聊天", "ส่งแล้ว กรุณากลับไปที่แชท", "Sent. You can go back")
+WAITING = ("请在聊天中发送任意消息", "กรุณาส่งข้อความใดก็ได้", "Send any message")
 BAD_DATE = "01/01/2026"  # 公历当佛历：已经过去的日子（10-30 真机测的就是它）
 
 
@@ -52,7 +55,7 @@ store.set_session(line_user, booking_edit.STATE, {{"nonce": {nonce!r}, "qa": qa,
 # 线上站点问过一次 LINE 就记住这人手机的语言（一小时）；实验室没有 LINE 通道，先替它记上，不让保存时去问 LINE
 frappe.cache.set_value("pearnly:line:user-language:" + line_user, "zh", expires_in_sec=3600)
 mirrored = frappe.db.count("Pearnly Push Log", {{"trigger": "line_mirror", "business_key": line_user}})
-# 12-18 起 LINE 不再主动推送（`pearnly_core.line.PUSH_ALLOWED` 之外进本人的待取箱，`line_ui.outbox`）：先清空这人的待取箱再数
+# 手机上保存的新卡不推送、进本人的待取箱（`line_ui.outbox`）：先清空这人的待取箱再数
 from pearnly_core.line_ui import outbox
 _c = outbox._store(); _c.execute_command("DEL", _c.make_key(outbox._BOX + line_user))
 frappe.db.commit()
@@ -87,6 +90,7 @@ def steps(params, camera_code=None):
         {"name": "回到聊天交接页", "js": wait +
          "await until(()=>location.pathname.startsWith('/liff/dms-booking'),80); await new Promise(r=>setTimeout(r,2000));"
          "return {handoff: location.pathname.startsWith('/liff/dms-booking'), url: location.pathname+location.search,"
+         " phone: /Android|iPhone|iPad|iPod/.test(navigator.userAgent||''),"
          " text: document.body.innerText.trim().slice(0,200)};"},
     ]
 
@@ -94,6 +98,7 @@ def steps(params, camera_code=None):
 def judge(params, results, camera_code=None):
     by = {r.get("step"): (r.get("value") or {}) for r in results}
     refused, saved = by.get("越界日期保存被拒", {}), by.get("回到聊天交接页", {})
+    params["phone"] = saved.get("phone")  # 手机与电脑送回聊天的方式不同，`verify` 按它判
     return [
         {"case": "editor opens with the draft's delivery date", "seen": by.get("打开编辑页"), "ok": (by.get("打开编辑页") or {}).get("opened") is True},
         {"case": "refused save shows its message where it can be seen", "seen": refused,
@@ -103,6 +108,9 @@ def judge(params, results, camera_code=None):
          "ok": refused.get("invalid") == "pn-field-delivery_date_be" and refused.get("field_in_view") is True
          and refused.get("focused_in_field") is True},
         {"case": "corrected save hands back to the chat page", "seen": saved, "ok": saved.get("handoff") is True},
+        # 电脑上卡已推到聊天：说「已发送，请返回聊天。」；手机没发成那句话、又问不到官方号（实验室）：说发任意消息查看
+        {"case": "the page says where the card is", "seen": saved.get("text"),
+         "ok": any(word in saved.get("text", "") for word in (WAITING if saved.get("phone") else SENT))},
     ]
 
 
@@ -115,8 +123,11 @@ from pearnly_core.line_ui import outbox
 _c = outbox._store()
 _full = _c.make_key(outbox._BOX + {params['line_user_id']!r})
 held = [outbox._entry(raw) or {{}} for raw in (_c.execute_command("LRANGE", _full, 0, -1) or ())]
-body = held[-1] if held else {{}}
-# 电脑版 LINE 不推送（用户 12-22）：回聊天随便发一句，那次的回复里就带着新卡，只出一次
+pushes = frappe.get_all("Pearnly Push Log", filters={{"trigger": "line_mirror", "business_key": {params['line_user_id']!r}}},
+                        order_by="creation desc", limit_page_length=1, pluck="response_body")
+mirrored_after = frappe.db.count("Pearnly Push Log", {{"trigger": "line_mirror", "business_key": {params['line_user_id']!r}}})
+body = held[-1] if held else json.loads(pushes[0]) if pushes else {{}}
+# 手机：回聊天随便发一句，那次的回复里就带着新卡，只出一次；电脑已推过，不再出
 from unittest.mock import patch
 from pearnly_core import line
 replies = []
@@ -134,24 +145,24 @@ store.clear_session({params['line_user_id']!r})  # 下一轮从新草稿开始
 frappe.db.commit()
 print(json.dumps({{"state": sess.get("state"), "nonce": (sess.get("payload") or {{}}).get("nonce"),
                   "delivery": (qa.get("answers") or {{}}).get("delivery_date_be"),
-                  "mirrored_after": frappe.db.count("Pearnly Push Log", {{"trigger": "line_mirror", "business_key": {params['line_user_id']!r}}}),
+                  "mirrored_after": mirrored_after,
                   "held_after": len(held), "next_action": replies, "held_left": left,
                   "card": json.dumps(body.get("messages") or [], ensure_ascii=False)}}, ensure_ascii=False))
 """)
-    card = got["card"]
+    card, phone = got["card"], bool(params.get("phone"))
+    first, second = [json.dumps(reply[1], ensure_ascii=False) for reply in got["next_action"][:2]]
     return [
         {"case": "draft saved with the corrected date under a new nonce", "saved": {k: got[k] for k in ("state", "nonce", "delivery")},
          "ok": got["state"] == "booking_review" and got["nonce"] not in ("", None, params["nonce"]) and got["delivery"] == params["good"]},
         {"case": "the refused date was never stored", "saved": got["delivery"], "ok": got["delivery"] != BAD_DATE},
-        # 12-18 起编辑页保存后的预览卡不推送（不在 `line.PUSH_ALLOWED` 里）：进本人的待取箱，下一次在 LINE 里有动作时用那次的令牌回
-        {"case": "exactly one preview card waits in the person's LINE outbox, nothing pushed", "saved":
+        {"case": "a phone's card waits in the outbox and nothing is pushed; a computer's card is pushed exactly once and nothing waits", "saved":
          {"held": [params.get("held_before"), got["held_after"]], "pushed": [params["mirrored_before"], got["mirrored_after"]]},
-         "ok": got["held_after"] == 1 and got["mirrored_after"] == params["mirrored_before"]},
+         "ok": (got["held_after"], got["mirrored_after"] - params["mirrored_before"]) == ((1, 0) if phone else (0, 1))},
         {"case": "the preview card is this draft's, with the corrected date and the new nonce", "saved": card[:300],
          "ok": '"flex"' in card and params["good"] in card and str(got["nonce"]) in card and BAD_DATE not in card},
-        {"case": "the next message in the chat brings that card on its reply token, once", "saved": [[r[0], json.dumps(r[1], ensure_ascii=False)[:120]] for r in got["next_action"]],
-         "ok": [r[0] for r in got["next_action"]] == ["tok-1", "tok-2"] and str(got["nonce"]) in json.dumps(got["next_action"][0][1])
-         and str(got["nonce"]) not in json.dumps(got["next_action"][1][1]) and got["held_left"] == 0},
+        {"case": "the next message in the chat brings a waiting card once and never repeats a pushed one", "saved": [first[:120], second[:120]],
+         "ok": [r[0] for r in got["next_action"]] == ["tok-1", "tok-2"] and (str(got["nonce"]) in first) is phone
+         and str(got["nonce"]) not in second and got["held_left"] == 0},
         # 11-01 真机：编辑保存后的卡地址丢了 หมู่ / ซ. / ต. / อ. / จ. 前缀（与首张卡同一个拼法 `intake.draft.address_line`）
         {"case": "the preview card writes the address with its Thai prefixes", "saved": card[:300],
          "ok": "หมู่ 5" in card and "ซ.Lab 71" in card and "จ." in card},

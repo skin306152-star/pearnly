@@ -729,7 +729,7 @@ class DmsPageReply(unittest.TestCase):
         held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
         with patch.object(self.page_reply, "chat_link", return_value="https://line.me/R/oaMessage/%40shop/?"):
             result = self.page_reply.fallback("U-sales", held["code"], True)
-        self.assertEqual(result, {"delivered": True, "chat_url": "https://line.me/R/oaMessage/%40shop/?"})
+        self.assertEqual(result, {"delivered": True, "chat_url": "https://line.me/R/oaMessage/%40shop/?", "pushed": False})
         self.assertEqual(self.send.call_args.args[2], "", "kept in the outbox in case the sentence is never sent")
         card = [{"type": "text", "text": "card"}]
         with patch.object(outbox, "count", return_value=1), patch.object(outbox, "view", return_value=card):
@@ -747,12 +747,64 @@ class DmsPageReply(unittest.TestCase):
         with patch.object(line, "is_configured", return_value=False):
             self.assertEqual(self.page_reply.chat_link(), "")
 
-    def test_desktop_fallback_has_no_chat_link(self):
-        held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
-        with patch.object(self.page_reply, "chat_link", side_effect=AssertionError("LINE for PC cannot prefill")):
+    def test_desktop_save_pushes_the_card_once_and_never_again(self):
+        """用户 12-22：电脑版 LINE 保存后的新卡推送给本人，每次保存 1 条额度。"""
+        card = [{"type": "text", "text": "card"}]
+        held = self.page_reply.hold("U-sales", card)
+        with patch.object(self.page_reply, "chat_link", side_effect=AssertionError("LINE for PC cannot prefill")), \
+                patch.object(line, "push", return_value=True) as push:
             self.assertEqual(self.page_reply.fallback("U-sales", held["code"], False),
-                             {"delivered": True, "chat_url": ""})
-            self.assertIsNone(self.page_reply.fallback("U-sales", held["code"], False))
+                             {"delivered": True, "chat_url": "", "pushed": True})
+            push.assert_called_once()
+            self.assertEqual(push.call_args.args, ("U-sales", card))
+            self.assertEqual(push.call_args.kwargs["allow"], "dms-edit-saved")
+            self.assertIsNone(self.page_reply.fallback("U-sales", held["code"], False), "the same save is pushed once")
+            self.assertTrue(self.page_reply.route("U-sales", "tok", held["marker"]))
+            self.assertEqual(push.call_count, 1)
+        self.send.assert_not_called()
+
+    def test_a_push_whose_record_could_not_be_cleared_repeats_under_the_same_retry_key(self):
+        held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
+        other = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
+        with patch.object(line, "push", return_value=True) as push:
+            with patch.object(self.state, "delete_value", side_effect=ConnectionError("store down")):
+                self.assertTrue(self.page_reply.fallback("U-sales", held["code"], False)["pushed"])
+            self.assertIsNone(self.page_reply.fallback("U-sales", held["code"], False), "still claimed")
+            self.state.delete(self.state.make_key(self.page_reply._HELD + held["code"] + ":taken"))  # 占用到点
+            self.page_reply.fallback("U-sales", held["code"], False)
+            self.page_reply.fallback("U-sales", other["code"], False)
+        first, again, next_save = [call.kwargs["retry_key"] for call in push.call_args_list]
+        self.assertTrue(first)
+        self.assertEqual(first, again, "LINE drops the repeat, no second message is charged")
+        self.assertNotEqual(first, next_save, "another save is another message")
+
+    def test_a_refused_desktop_push_leaves_the_card_in_the_outbox(self):
+        card = [{"type": "text", "text": "card"}]
+        held = self.page_reply.hold("U-sales", card)
+        with patch.object(line, "push", return_value=False) as push:
+            self.assertEqual(self.page_reply.fallback("U-sales", held["code"], False),
+                             {"delivered": True, "chat_url": "", "pushed": False})
+            self.send.assert_called_once_with("U-sales", card, "")
+            # 待取箱也存不进：暂存还在，页面再试一次
+            held = self.page_reply.hold("U-sales", card)
+            self.send.return_value = False
+            self.assertFalse(self.page_reply.fallback("U-sales", held["code"], False)["delivered"])
+            push.return_value = True
+            self.assertTrue(self.page_reply.fallback("U-sales", held["code"], False)["pushed"])
+
+    def test_phones_and_the_other_pages_are_never_pushed(self):
+        from pearnly_dms.booking.conversation import review_fix
+
+        with patch.object(line, "push", side_effect=AssertionError("not registered")), \
+                patch.object(review_fix, "page_save") as save:
+            for link in ("https://line.me/R/oaMessage/%40shop/?", ""):
+                with patch.object(self.page_reply, "chat_link", return_value=link):
+                    held = self.page_reply.hold("U-sales", [{"type": "text", "text": "card"}])
+                    self.assertFalse(self.page_reply.fallback("U-sales", held["code"], True)["pushed"])
+            held = self.page_reply.hold_review("U-sales", "rec.n1", {})
+            self.assertEqual(self.page_reply.fallback("U-sales", held["code"], False),
+                             {"delivered": True, "chat_url": "", "pushed": False})
+            save.assert_called_once_with("U-sales", "rec.n1", {}, "")
 
     def test_review_page_choices_run_with_the_token_of_the_sentence(self):
         from pearnly_dms.booking.conversation import review_fix

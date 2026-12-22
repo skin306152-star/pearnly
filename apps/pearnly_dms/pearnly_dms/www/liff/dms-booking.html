@@ -290,8 +290,8 @@
             location.href = chat.href;
             return;
           }
-          // 没替他发成那句话（电脑版 LINE）：结果在待取箱里，下次在聊天里发消息就出
-          msg.textContent = text(fell ? "dms.edit.sentDesktop" : "dms.edit.scanSent");
+          // 没替他发成那句话（电脑版 LINE）：编辑后的新卡已推到聊天；没推成的、改单与扫描的结果在待取箱里，下次在聊天里发消息就出
+          msg.textContent = text(fell && !fell.pushed ? "dms.edit.sentDesktop" : "dms.edit.scanSent");
           if (window.liff && window.liff.isInClient && window.liff.isInClient()) window.liff.closeWindow();
         }
 

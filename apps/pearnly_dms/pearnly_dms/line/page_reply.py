@@ -5,9 +5,10 @@ LINE 的免费回覆只能回给"刚发来消息的人"、收到后 1 分钟内�
 结果只能推播（占每月额度）。所以页面做完后替业务员在聊天里发一句纯文字（`marker`，带 6 位短码；
 需要 LIFF 的 `chat_message.write`），webhook 收到这句话就有了回覆令牌，再把结果回给他。
 
-页面发不了消息时（没开权限、不在 LINE 里）走 :func:`fallback`，不推送（12-18）：手机上打开官方号聊天、把这句话预填进
+页面发不了消息时（没开权限、不在 LINE 里）走 :func:`fallback`。手机不推送（12-18）：打开官方号聊天、把这句话预填进
 输入框，业务员点发送，照样有回覆令牌；编辑后的新卡同时先进本人的待取箱，没点发送也不会丢，下次有动作时补上。电脑版 LINE
-不支持预填，只有待取箱。
+不支持预填：编辑后的新卡推送一次（登记的例外 ``dms-edit-saved``，用户 12-22 同意每次保存 1 条额度），推不出去进待取箱；
+改单结果与扫身份证不在这个例外里，仍只有待取箱。
 
 这句话只有文字和短码，不加图标（用户 2026-10-05）。认它时按四种语言的原文比对，
 不靠符号：业务员手机是什么语言，页面就发什么语言。
@@ -18,7 +19,8 @@ from __future__ import annotations
 import logging
 import re
 import secrets
-from typing import Optional, Tuple
+import uuid
+from typing import Any, Callable, Optional, Tuple
 from urllib.parse import quote
 
 from pearnly_dms.line import cards
@@ -100,7 +102,7 @@ def _keep(line_user_id: str, held: dict) -> dict:
 
 def hold(line_user_id: str, messages: list) -> dict:
     """编辑页保存后的新卡先存着（15 分钟），等那句话来了用免费回覆送出。返回页面要发的那句话与短码。"""
-    return _keep(line_user_id, {"messages": list(messages)})
+    return _keep(line_user_id, {"messages": list(messages), "push_key": str(uuid.uuid4())})
 
 
 def hold_review(line_user_id: str, draft: str, choices: dict) -> dict:
@@ -128,9 +130,27 @@ def _send(line_user_id: str, held: dict, reply_token: str) -> Optional[bool]:
     return bool(line.reply_or_push(line_user_id, list(held.get("messages") or []), reply_token))
 
 
+def _push(line_user_id: str, held: dict) -> Any:
+    """电脑版 LINE 保存后的新卡：推送一次（1 条额度），返回 ``"pushed"``；推不出去进待取箱，返回 ``"held"``；都不成返回 False。
+
+    去重键随暂存定下：送成后没来得及删暂存、页面又来一次，LINE 按同一个键只收一次，不再算一条。"""
+    from pearnly_core import line
+
+    messages = list(held.get("messages") or [])
+    key = held.get("push_key") or str(uuid.uuid4())
+    if line.push(line_user_id, messages, retry_key=key, allow="dms-edit-saved"):
+        return "pushed"
+    return "held" if _send(line_user_id, held, "") else False
+
+
 def deliver(line_user_id: str, code: str, reply_token: str = "") -> Optional[bool]:
     """把存着的送回聊天：有令牌就免费回覆，没有（页面回落）就进本人的待取箱。
     不在了（过期、已送过、不是这个人的）返回 None；没送成返回 False，暂存的还在、可以再试。"""
+    return _once(line_user_id, code, lambda held: _send(line_user_id, held, reply_token))
+
+
+def _once(line_user_id: str, code: str, send: Callable[[dict], Any]) -> Any:
+    """占住这一份再 ``send``，送成才删。不在了 / 别人正在送返回 None；``send`` 回 False 放开占用。"""
     held = _held(line_user_id, code)
     if held is None:
         return None
@@ -143,7 +163,7 @@ def deliver(line_user_id: str, code: str, reply_token: str = "") -> Optional[boo
         return None  # 抢到之前，上一个刚送完
     sent = False
     try:
-        sent = _send(line_user_id, held, reply_token)
+        sent = send(held)
     finally:
         # 送成了才删：先删再送的话，送不成时新卡没了、旧卡也已作废，两头落空。
         try:
@@ -158,15 +178,19 @@ def deliver(line_user_id: str, code: str, reply_token: str = "") -> Optional[boo
 
 def fallback(line_user_id: str, code: str, phone: bool) -> Optional[dict]:
     """页面发不了消息时。手机：回 ``chat_url``，页面打开聊天预填那句话；新卡同时进待取箱。改单要等那句话的令牌，
-    打得开聊天就先不动。电脑 / 问不到官方号：没有 ``chat_url``，直接处理，结果进待取箱。不在了返回 None。"""
+    打得开聊天就先不动。电脑：没有 ``chat_url``，新卡推送一次（``pushed``，没推成进待取箱）；改单直接处理，结果进待取箱。
+    手机问不到官方号：同电脑，但不推送。不在了返回 None。"""
     held = _held(line_user_id, code)
     if held is None:
         return None
     chat_url = chat_link() if phone else ""
     if chat_url and held.get("review"):
-        return {"delivered": False, "chat_url": chat_url}
-    sent = deliver(line_user_id, code)
-    return None if sent is None else {"delivered": sent, "chat_url": chat_url}
+        return {"delivered": False, "chat_url": chat_url, "pushed": False}
+    if phone or held.get("review"):
+        sent = deliver(line_user_id, code)
+    else:
+        sent = _once(line_user_id, code, lambda saved: _push(line_user_id, saved))
+    return None if sent is None else {"delivered": bool(sent), "chat_url": chat_url, "pushed": sent == "pushed"}
 
 
 def route(line_user_id: str, reply_token: str, text: str) -> bool:
