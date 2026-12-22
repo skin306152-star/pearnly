@@ -255,6 +255,10 @@ class DeviceMethods(unittest.TestCase):
                       cloud)
         self.assertIn('api.call("cloud_token", { host, token: found.token })', cloud)
         self.assertNotIn('"pair"', cloud)
+        # 12-22 真机：同页移除后重连（新设备密钥）要再登记——只试一次的键带设备密钥，不只按主机
+        self.assertIn("const once = `cloud:${host}:${device.key}`;", cloud)
+        self.assertIn("tried.has(once)", cloud)
+        self.assertNotIn("tried.add(`cloud:${host}`)", cloud)
         self.assertIn("if (alive && state.cloud_link) await registerCloud(api, tried)",
                       page[page.index("export function useAutoConnect"):])
         for name in ('"cloud_pending"', '"cloud_token"', '"cloud_link": True'):
