@@ -51,7 +51,7 @@ def held_by(names, moment=None) -> dict:
              "account_key": ["in", sorted({key[1] for key in books_of.values()})]}
     asked = []
     for status in ({"status": "pending", "reason": CODE}, {"status": "leased"}):
-        asked += frappe.get_all(RECORD, filters={**where, **status}, order_by="updated_at desc", limit_page_length=HELD_SCAN,
+        asked += frappe.get_all(RECORD, filters={**where, **status}, order_by="updated_at desc", limit_page_length=HELD_SCAN,  # loop-query: 固定两轮，排队中与领取中各一次
                                 fields=["name", "connection", "account_key", "status", "reason", "updated_at", "response_json"])
     moment, held = moment or _now(), {}
     for row in asked:
