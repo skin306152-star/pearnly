@@ -4924,7 +4924,7 @@ covers = [
 
 [[flow]]
 id = "cowork.intake.submit-account-after-items"
-title = "Cowork 录入编辑页「提交」：简易税票整单一题的费用科目等全部物料题答完、有一行记费用才出（12-22）"
+title = "Cowork 录入编辑页「提交」：整单一题的费用科目等全部物料题答完才出（12-22）"
 module = "scripts/flows/cowork_intake_submit_account_after_items.py"
 product = "cowork"
 start = "/desk/pearnly-intake"

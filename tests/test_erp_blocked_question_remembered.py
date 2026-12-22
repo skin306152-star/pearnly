@@ -169,6 +169,32 @@ class BlockedCardItem(BlockedQuestion):
         self.assertEqual(item["options"][0]["note"], "most used")
 
 
+class CompanyOfStockDocuments(BlockedQuestion):
+    """出入库、盘点单没有公司栏：读它会整条报错，待处理卡上答完一题就卡住（12-22 实验栈流程查出）。"""
+    test_a_question_answered_after_the_stop_is_not_asked_again_and_the_document_can_be_written_again = None
+    test_not_answered_yet_still_asks_with_no_value_filled_in = None
+    test_an_answer_older_than_the_stop_still_asks = None
+    test_an_answer_that_is_no_longer_a_choice_still_asks = None
+    test_other_stops_and_a_job_without_a_time_are_unchanged = None
+    test_stock_documents_ask_the_book_group_the_same_way = None
+    test_an_operator_sent_job_does_not_offer_write_again_once_answered = None
+
+    def test_the_company_comes_from_the_warehouse_not_from_a_column(self):
+        api, asked = self.api, []
+
+        def get_value(doctype, name, fields, as_dict=False):
+            self.assertNotIn("company", fields)
+            return Row(name=name, ledger_job="JOB-1", ledger_book="BOOK-1")
+
+        with mock.patch.object(api.frappe.db, "get_value", get_value), \
+                mock.patch.object(api.jobs, "find_by_name", lambda job: {"job": job, "status": "manual"}), \
+                mock.patch.object(api.push, "company_of", lambda doctype, name: "CO-7"), \
+                mock.patch.object(api, "_party_blocked", lambda doctype, row, job: asked.append((doctype, row.company)) or []):
+            for doctype in (api.push.STOCK, api.push.COUNT, api.push.PURCHASE):
+                api.blocked_needed(doctype, "X-1")
+        self.assertEqual(asked, [(api.push.STOCK, "CO-7"), (api.push.COUNT, "CO-7"), (api.push.PURCHASE, "CO-7")])
+
+
 class CodedOptions(BlockedQuestion):
     """写账规则只给编码的固定选项（服务品口径、现购 / 赊购…）：名称留空交各入口按类翻，不拿编码填名称（12-14 真机 O4「accrual accrual」）。"""
     test_a_question_answered_after_the_stop_is_not_asked_again_and_the_document_can_be_written_again = None
