@@ -5,8 +5,10 @@
 - 载荷里给了这一栏（含空串）就是人定的，照它存；给的部门必须是这家公司启用的（原单 / 草稿上本来就挂着的停用部门照旧留着）；
 - 没给这一栏（LINE、CC、接口没问的）按 :func:`offered` 取建议值，没有建议就留空——不出必答题。
 
-建议值只来自账本，依次是仓库绑定的部门、这类单据的默认部门（CC 桌面版读主档时报来的 ``facts.department_defaults``：近一年只用过一个部门
-的就是它，否则单据簿默认）；没报的（旧版、没接 Express 的公司）没有建议。表单打开时预填的也是它（`warehouses.api_prefill`），看得见、可以改。
+建议值只来自账本（CC 桌面版读主档时报来的 ``facts``），依次是：仓库绑定的部门（``warehouses[].department``）→ 这类单近一年固定用的那个
+（``department_usage``，口径在共用层 `express_rules.push.department_usage`，与 Cowork 按批预选同一份）→ 单据簿的默认部门
+（``department_books``，这类单的几本簿都一样才给）。没报的（旧版、没接 Express 的公司）没有建议。表单打开时预填的也是它
+（`warehouses.api_prefill`），看得见、可以改。
 
 写进账本带什么见 :func:`wire`：选了的带账本部门码；预填过、人清空的明确不记；从来没有建议又空着的不带，照旧交给单据簿默认。
 
@@ -18,7 +20,7 @@ from frappe import _
 DOCTYPE = "ERP Department"  # 主档的维护在 `masters.departments`
 UNAVAILABLE = "This department is not available"
 PURCHASE, SALES, STOCK_IN, STOCK_OUT, STOCK_ADJUST = "purchase", "sales", "stock_in", "stock_out", "stock_adjust"
-# 单据种类 → 它在 Express 里会写成的单别（`facts.department_defaults` 的键）。一类单有几种写法（现购 / 赊购）时，建议值要几种都一样才给
+# 单据种类 → 它在 Express 里会写成的单别 / 簿
 PREFIXES = {PURCHASE: ("RR", "HP"), SALES: ("IV", "HS"), STOCK_IN: ("PI",), STOCK_OUT: ("OU", "ZZ", "XS", "PD"),
             STOCK_ADJUST: ("JU", "TK")}
 FILTER = {"column": "department", "link": (DOCTYPE, "department_name")}  # 列表原生筛选的白名单写法（`list_filters.conditions`）
@@ -28,6 +30,11 @@ NOT_GIVEN = object()  # 载荷里没有这一栏（与人清空的空串分开�
 def kind_of(direction) -> str:
     """出入库单的方向 → 部门用的单据种类；调拨回空串（不带部门）。"""
     return {"in": STOCK_IN, "out": STOCK_OUT, "adjust": STOCK_ADJUST}.get(str(direction or ""), "")
+
+
+def company_of(entry):
+    """出入库单的公司 = 单头仓库的公司。"""
+    return frappe.db.get_value("ERP Warehouse", entry.warehouse, "company") if entry.get("warehouse") else None
 
 
 def used(company) -> bool:
@@ -57,7 +64,8 @@ def offered(company, kind, day=None, warehouse=None):
     """建议用哪个部门（档名）；没有回 None。只读账本报来的资料。"""
     if kind not in PREFIXES or not used(company):
         return None
-    from pearnly_erp_portal.express import book_match, contracts
+    from pearnly_core.express_rules.push import department_usage
+    from pearnly_erp_portal.express import book_match, contracts, facts
 
     book = book_match.book_for(company, day)
     data = book_match.data_of(book) if book else None
@@ -69,11 +77,15 @@ def offered(company, kind, day=None, warehouse=None):
                       if code and str(row["code"]).strip() == code), None)
         if bound:
             return _by_code(company, bound)
-    found = (data.get("facts") or {}).get("department_defaults")
-    found = found if isinstance(found, dict) else {}
-    # 键不在 = 这种单没用过也没设默认，不影响；空串 = 用过、定不下来，这类单就不给建议
-    codes = {str(found[prefix] or "").strip() for prefix in PREFIXES[kind] if prefix in found}
-    return _by_code(company, next(iter(codes))) if len(codes) == 1 else None
+    found = facts.departments(data)
+    codes = [str(row["code"]).strip() for row in contracts.rows(data.get("departments"))]
+    usage = department_usage.counts(found["usage"], PREFIXES[kind])
+    state, code = department_usage.usual(usage, codes)
+    if state == department_usage.FIXED:
+        return _by_code(company, code)
+    # 没有固定用的（张数太少、基本不填、在几个里换）：同 Express 新建单据，照单据簿默认
+    defaults = {found["books"][prefix] for prefix in PREFIXES[kind] if prefix in found["books"]}  # 账套里没有的簿不影响
+    return _by_code(company, next(iter(defaults))) if len(defaults) == 1 else None
 
 
 def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None):
