@@ -38,6 +38,13 @@ def documents_businesses(session_id: str, mode: str) -> List[str]:
             and all(guide.get(key) for key in d.DOCUMENT_HOOKS)]
 
 
+def _may(row: Mapping[str, Any], business: str) -> bool:
+    """这项业务此刻还在不在本人这段对话的菜单上（不限按单据办的）。"""
+    from pearnly_core.assistant import guided
+
+    return business in guided.offered_for(row["session_id"]).get(_mode(row), [])
+
+
 def _mode(row: Mapping[str, Any]) -> str:
     return "operator" if row.get("operator_task") else "chat"
 
@@ -85,6 +92,10 @@ def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
     try:
         offered = documents_businesses(row.session_id, _mode(row))
         business = str(row.get("business") or "")
+        if business and business not in offered and not _may(row, business):
+            # 早先选下的业务本人已不能办（没有这项权限 / 权限收回）：当作没选，照没点业务的路开卡；不接的话代录会话发出后
+            # 会不经卡片直接交识别（12-22 菜单按权限出之后，之前选过「销售」的老对话）
+            business = ""
         if business in offered:
             name = _run_taking_files(row.session_id, business)
             if name is None:

@@ -166,6 +166,15 @@ class ComposerTests(unittest.TestCase):
         self.assertEqual(self._plan(engine, Row(session_id="s1", business="")), {})
         self.assertEqual(engine.started, [])
 
+    def test_a_business_this_person_may_no_longer_do_counts_as_not_chosen(self):
+        # 12-22：菜单按权限出之前选过「销售」、没有销售权限的人的老对话：不接的话代录会话发出后不经卡片直接交识别
+        self.offered = {"chat": ["purchase"], "operator": ["purchase"]}
+        for task in ("", "T1"):
+            engine = Engine()
+            self.assertEqual(self._plan(engine, Row(session_id="s1", business="sales", operator_task=task)),
+                             {"business": "purchase", "run": "GR-1", "files": ["file_1", "file_2"], "guessed": True})
+            self.assertEqual(engine.started, [("s1", "purchase", "guessed")])
+
     def test_an_operator_conversation_takes_the_files_into_its_guide_card_too(self):
         # 12-03 用户：引导式为主，代录交票也出引导卡（按代录模式能开的业务；交文件仍经 files.commit(via="guide") 记进代录任务）
         engine = Engine()
