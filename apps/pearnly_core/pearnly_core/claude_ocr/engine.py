@@ -15,9 +15,14 @@ PAGES_PER_CALL = 8
 # 两个模型都能输出 128K；只是上限，按实际输出计费。超过 SDK 非流式的上限（约 21K），所以按流式发请求。
 MAX_OUTPUT = 64000
 # Opus 5.6 起，结构化输出可能以这个停止原因结束（HTTP 200、内容不合 schema，要丢弃，照样计费）。
-# 同一请求只再试 1 次：官方说明是偶发才值得重试，票面缺值造成的重试也没用；一次读法最长约 3 分钟，站点等甲骨文的上限是 240 秒
-# （``client.SEND_TIMEOUT``），再多试就会等到超时、整段重来重复付费。仍不行按读不出处理（发票类保留 Haiku 的读法交复核）。
+# 同一请求只再试 1 次：官方说明是偶发才值得重试，票面缺值造成的重试也没用；再多试只是多付费。仍不行按读不出处理（发票类保留 Haiku 的读法交复核）。
 SCHEMA_FAILED, SCHEMA_RETRIES = "schema_enforcement_failed", 1
+
+
+# 甲骨文读一段的总时限（主读 + 升级 + 明细补读，秒；2026-12-22 H14）：到点就停，正在读的那次按没读出处理（``overtime``），已经读完的
+# 留着用。只防卡死，不是正常会碰到的：密文件实测 904 段，中位 25 秒、99% 在 202 秒内、最长 427 秒。站点这边等不及会再来要
+# （``held``），不必比它长。
+LIMIT_SECONDS = 900
 
 
 def cost(model, usage):
@@ -35,7 +40,16 @@ def _blank_to_none(value):
     return None if isinstance(value, str) and not value.strip() else value
 
 
-def _call(client, model, kind, images, hint, text=None, parts=None):
+def _final(stream, deadline):
+    """等这次回答写完；给了 ``deadline``（``time.monotonic`` 的时刻）就边收边看，过点回 ``None``（断开，不再等）。"""
+    if deadline is not None:
+        for _event in stream:
+            if time.monotonic() > deadline:
+                return None
+    return stream.get_final_message()
+
+
+def _call(client, model, kind, images, hint, text=None, parts=None, deadline=None):
     system, schema, ask = parts or spec.SPECS[kind]
     content = [{"type": "text", "text": spec.TEXT_INTRO + text}] if text else []
     for number, (media_type, data) in enumerate(images, 1):
@@ -43,24 +57,29 @@ def _call(client, model, kind, images, hint, text=None, parts=None):
         content.append({"type": "image", "source": {"type": "base64", "media_type": media_type,
                                                     "data": base64.standard_b64encode(data).decode()}})
     content.append({"type": "text", "text": ask + (("\n\n" + hint) if hint else "")})
-    started, spent, responses = time.monotonic(), 0, []
-    while True:
+    started, spent, responses, response = time.monotonic(), 0, [], None
+    while deadline is None or time.monotonic() < deadline:
         with client.messages.stream(
                 model=model, max_tokens=MAX_OUTPUT, messages=[{"role": "user", "content": content}],
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}}) as stream:
-            response = stream.get_final_message()
+            response = _final(stream, deadline)
+        if response is None:
+            break
         responses.append(response)
         spent += cost(model, response.usage)
         if response.stop_reason != SCHEMA_FAILED or len(responses) > SCHEMA_RETRIES:
             break
     stage = {"model": model, "seconds": round(time.monotonic() - started, 2), "usd": round(spent, 6),
-             "stop_reason": response.stop_reason,
+             "stop_reason": response.stop_reason if response is not None else None,
              "usage": {k: sum(getattr(r.usage, k) or 0 for r in responses)
                        for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}}
     if len(responses) > 1:
         stage["schema_retries"] = len(responses) - 1
     read = None
+    if response is None:
+        stage["error"] = "overtime"
+        return None, stage
     text = next((b.text for b in reversed(response.content) if b.type == "text"), "")  # 前面的文字块可能是没写完的 JSON（5.6 迁移指南）
     if response.stop_reason == "end_turn":
         try:
@@ -122,19 +141,20 @@ def _trim(read, stage, pages):
     return cut - 1
 
 
-def run(client, kind, images, own_tax=None, text=None, hint="", strong=False):
+def run(client, kind, images, own_tax=None, text=None, hint="", strong=False, deadline=None):
     """images：[(media_type, bytes), ...]，按页序；``text``：表格文件（Excel / Word）导出的文字，代替图片。
     返回 {"read", "stages", "escalated", "why", "usd", "seconds"}；发票类另有 ``why_after``（Opus 重读后自检还剩的问题，交产品复核）
     与 ``settled``（由票面数字定下的字段，见 ``consistency.settle``）。
     Haiku 读 → 硬性自检 + 票面自洽表 → 不过交 Opus（告诉它哪一行、差多少）→ 按字段合并两次读法（:func:`combine`）
     → 本公司税号更正 → 数字能定的字段由数字定。
     读不出（两次都没结果）时 read 为 None。
-    ``hint``：附在读法后面的提示（一致性定向重读用，见 ``consensus``）；``strong``：首读就用 Opus（定向重读 Haiku 仍不过时），不再升级。"""
+    ``hint``：附在读法后面的提示（一致性定向重读用，见 ``consensus``）；``strong``：首读就用 Opus（定向重读 Haiku 仍不过时），不再升级。
+    ``deadline``：到这个时刻（``time.monotonic``）就不再读（甲骨文服务给，见 ``LIMIT_SECONDS``）。"""
     if kind not in spec.SPECS:
         raise ValueError(f"unknown kind {kind}")
     images = list(images)[:PAGES_PER_CALL]
     stages = []
-    read, stage = _call(client, OPUS if strong else HAIKU, kind, images, hint or "", text)
+    read, stage = _call(client, OPUS if strong else HAIKU, kind, images, hint or "", text, deadline=deadline)
     stages.append(stage)
     # 输出被截断不是读不懂：只用写完的票、只算到被截断那页之前（``pages_read``），由 ``segments`` 从那页接着读；不为截断升级 Opus
     done = _trim(read, stage, len(images)) if kind == "voucher" else len(images)
@@ -147,7 +167,7 @@ def run(client, kind, images, own_tax=None, text=None, hint="", strong=False):
         checks = ("An automated first reading of this document failed these checks: " + "; ".join(why[:12])
                   + ". Re-read those fields on the document with extra care; keep exactly what is printed.")
         second, stage = _call(client, OPUS, kind, images[:done] if kind == "voucher" else images,
-                              checks + ("\n\n" + hint if hint else ""), text)
+                              checks + ("\n\n" + hint if hint else ""), text, deadline=deadline)
         stages.append(stage)
         if second is not None:
             if kind == "voucher":
@@ -164,15 +184,15 @@ def run(client, kind, images, own_tax=None, text=None, hint="", strong=False):
             result["pages_read"] = done
         result.update(finish(read, done, escalated=len(stages) > 1))
         if not text and done:
-            fill_lines(client, result, images[:done])
+            fill_lines(client, result, images[:done], deadline)
     return result
 
 
-def fill_lines(client, result, images):
+def fill_lines(client, result, images, deadline=None):
     """收尾之后的明细补读（``lines``）：明细为空的票交 Haiku 只读明细（读出了却对不上再交 Opus），对得上才写回。补读的调用记进 ``stages``，费用、耗时照计；
     ``escalated`` 不变（补读不算升级）。生产与回放基准同一份。"""
     def call(model, pages, ask):
-        return _call(client, model, "voucher", pages, "", parts=(spec.VOUCHER_SYSTEM, lines.SCHEMA, ask))
+        return _call(client, model, "voucher", pages, "", parts=(spec.VOUCHER_SYSTEM, lines.SCHEMA, ask), deadline=deadline)
 
     added = lines.fill(call, result.get("read"), list(images), (HAIKU, OPUS))
     if added:
