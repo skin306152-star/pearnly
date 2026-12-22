@@ -46,6 +46,10 @@ def sync_roles():
                             ("ERP Purchase", read), ("ERP Sales", read), ("ERP Cashier", read)):
             if frappe.db.exists("Role", role):
                 _grant("ERP Product Category", role, perms)
+    # 部门主档（12-22）：不是买来的功能（菜单目录里没有功能码），`_grant_admin_opened` 不管它；管理员同公司资料一样能维护。
+    # 行按公司过滤、写再按 `masters.departments.can_manage` 判（原生钩子）。勾了「部门」的菜单岗位上面的循环已发
+    if frappe.db.exists("DocType", "ERP Department") and frappe.db.exists("Role", rules.ADMIN_ROLE):
+        _grant("ERP Department", rules.ADMIN_ROLE, write)
     _grant_admin_opened(read, write, dependencies)
     # LINE 开关就是这个角色（团队管理逐人勾选），不带任何单据权限。
     _ensure_role(rules.LINE_ROLE)

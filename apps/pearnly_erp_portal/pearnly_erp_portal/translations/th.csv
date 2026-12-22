@@ -454,6 +454,7 @@ Create a rule,สร้างกฎ
 Create board,สร้างบอร์ด
 Create card,สร้างการ์ด
 Create from template,สร้างจากเทมเพลต
+"Create the department in Express, then use Sync Express on the company page",สร้างแผนกใน Express แล้วกด「ซิงค์ Express」ที่หน้าบริษัท
 Create the warehouse in Express,สร้างคลังใน Express
 "Create the warehouse in Express, then use Sync Express on the company page",สร้างคลังใน Express แล้วกด「ซิงค์ Express」ที่หน้าบริษัท
 Create the warehouse in Express. It is added here at the next sync,สร้างคลังใน Express แล้วคลังจะปรากฏที่นี่หลังซิงก์ครั้งถัดไป
@@ -535,6 +536,9 @@ Deleted {0},ลบแล้ว {0}
 Deleted {0} stock counts,ลบการตรวจนับแล้ว {0} รายการ
 Delivery type,ประเภทขนส่ง
 Department,แผนก
+Department code,รหัสแผนก
+Department name,ชื่อแผนก
+Departments,แผนก
 Deposit,เงินมัดจำ
 Deposit is not set up for this account set,ชุดบัญชีนี้ยังไม่ได้ตั้งบัญชีเงินมัดจำ
 Description,คำอธิบาย
@@ -905,6 +909,7 @@ Listed collection methods,ดูวิธีรับชำระแล้ว
 Listed collections,ดูรายการรับชำระทั้งหมดแล้ว
 Listed companies,แสดงรายชื่อบริษัท
 Listed companies to add,แสดงบริษัทที่เพิ่มได้
+Listed departments,แสดงรายการแผนก
 Listed documents,ดูรายการเอกสารแล้ว
 Listed open invoices,ดูใบแจ้งหนี้ค้างชำระแล้ว
 Listed products,แสดงรายการสินค้า
@@ -981,6 +986,7 @@ Move list,ย้ายรายการ
 My cards,การ์ดของฉัน
 My collections,การรับชำระของฉัน
 Name,ชื่อ
+Name (English),ชื่อ (อังกฤษ)
 Net,ยอดสุทธิ
 Net Total,ยอดรวมสุทธิ
 Net total - discount + VAT must equal the total,ยอดไม่ตรงกัน: ยอดก่อนภาษี − ส่วนลด + ภาษีมูลค่าเพิ่ม ต้องเท่ากับยอดรวม
@@ -999,6 +1005,7 @@ New Stock Transfer,สร้างใบโอนย้ายสินค้า
 New Supplier,เพิ่มผู้จำหน่าย
 New code,สร้างรหัสใหม่
 New company,เพิ่มบริษัท
+New department,เพิ่มแผนก
 New items:,สินค้าใหม่:
 New product,เพิ่มสินค้า
 New stock count,สร้างการตรวจนับ
@@ -1807,6 +1814,7 @@ This computer cannot enter documents into Express,คอมพิวเตอร
 This counter sells for this company; stock leaves its warehouse,จุดขายนี้ออกเอกสารขายในนามบริษัทนี้ และจ่ายสินค้าออกจากคลังสินค้าของบริษัทนี้
 This customer has no match in MR.ERP. Choose the customer and submit again,ไม่มีข้อมูลลูกค้านี้ใน MR.ERP กรุณาเลือกลูกค้าแล้วส่งใหม่
 This customer is not in Express and could not be created. Check the customer name and tax ID,ไม่มีลูกค้ารายนี้ใน Express และไม่สามารถสร้างได้ กรุณาตรวจสอบชื่อลูกค้าและเลขประจำตัวผู้เสียภาษี
+This department code already exists,รหัสแผนกนี้มีอยู่แล้ว
 This department is not available,แผนกนี้ใช้ไม่ได้
 This device cannot scan,อุปกรณ์นี้สแกนไม่ได้
 This device has no camera to scan with,อุปกรณ์นี้ไม่มีกล้องที่ใช้งานได้
@@ -2143,6 +2151,9 @@ company,บริษัท
 company.action.bulkDisable,ปิดใช้งาน {0}
 company.action.bulkEnable,เปิดใช้งาน {0}
 company.col.current,ปัจจุบัน
+company.col.department,ชื่อแผนก
+company.col.departmentCode,รหัสแผนก
+company.col.departmentNameAlt,ชื่อ (อังกฤษ)
 company.col.name,ชื่อบริษัท
 company.col.phone,โทรศัพท์
 company.col.shortName,ชื่อย่อ
@@ -2197,6 +2208,7 @@ company.method.cash,เงินสด
 company.method.promptpay,สแกน (PromptPay)
 company.method.transfer,โอนเงิน
 company.new,เพิ่มบริษัท
+company.newDepartment,เพิ่มแผนก
 company.newWarehouse,เพิ่มคลังสินค้า
 company.notice.created,สร้างแล้ว
 company.notice.saved,บันทึกแล้ว
@@ -3070,6 +3082,7 @@ mrerp.unknown.check,ตรวจใน MR.ERP แล้ว
 mrerp.unknown.entered,ลงบัญชีแล้ว
 mrerp.unknown.not_entered,ยังไม่ลงบัญชี
 mrerp.unknown.outcome,ผลใน MR.ERP
+nav.departments,แผนก
 nav.posReceipts,บันทึกการรับเงิน
 nav.posShifts,ประวัติกะ
 nav.stockAdjust,ปรับปรุงสินค้า

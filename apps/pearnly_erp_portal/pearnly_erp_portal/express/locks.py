@@ -17,6 +17,8 @@ LOCKED = {
     "ERP Product": ("product_name", "code", "internal_code", "barcode", "base_unit", "unit", "unit_price", "price_set", "is_active",
                     "express_code", "express_stock", "express_company", "express_book", "express_claimed_from"),
     "ERP Warehouse": ("warehouse_name", "company", "is_active", "express_code", "express_book"),
+    "ERP Department": ("department_code", "department_name", "name_alt", "short_name", "company", "is_active",
+                       "express_code", "express_book", "ledger"),
 }
 # 接了 Express 的公司（有 express_book）：抬头的名称、地址、电话以 Express 账套为准，同步时覆盖（主会话 10-26，打印抬头取自这里）
 COMPANY_LOCKED = ("company_name", "address", "phone")
