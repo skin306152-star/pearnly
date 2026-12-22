@@ -26,7 +26,7 @@ def pull_back(doctype, name, reason, *, operator=False) -> str:
     调用方提交。"""
     current = frappe.db.get_value(doctype, name, "ledger_job")
     for _attempt in range(2):
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason", "route_device", "fence"],  # loop-query: 最多两件
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason"],  # loop-query: 最多两件
                                   as_dict=True, for_update=True) if current else None
         if job and job.status in jobs.OPEN:
             if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
