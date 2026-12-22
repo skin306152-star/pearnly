@@ -191,15 +191,18 @@ bash scripts/testenv.sh lab-stop cowork    # testcowork 切回线上 → 停栈�
   只在需要不接统一身份的空白站点时用；它现在与导入的账本共用一个账本站，`lab-init` 会往里登记 `T-TESTCOWORK`。
 - 与线上不同 / 边界：OCR 读的是测试机 `/run/secrets/ocr.json`（线上真凭据，识别是**真实付费调用**，只在人工验收时用）；
   账本是导入时的副本，扣费不回写线上。Cowork 独立账号池 `pearnly-cowork` 线上已有（erpcowork 签在那里）；`testcowork` 是拆池前开的，仍签到业务账号池，搬池方案见 [testcowork 改到 Cowork 号池](../work/2026-10-19-testcowork-cowork-realm.md)。搬过之后测试机上导入的那份还是搬之前的副本（签业务池），要和线上一致就 `PEARNLY_TESTENV_REFRESH=1` 重新导入。
-- **测 Claude 路线 / 统一原件层（2026-10-18 原件层实测的做法）**：
-  1. 甲骨文 8443 已对办公室 IP 放行。办公室 IP 变了，要在甲骨文安全列表（用户点）和那台的 iptables 里同时改。
-  2. `lab-start` 会重写 `/opt/pearnly-testenv/env`，所以要在它之后把甲骨文那 6 个变量（本机
-     `~/.config/pearnly-claude-ocr/runtime.env`）追加进这个文件，再跑一次 `live <app>`，让容器带上变量重建。
-  3. 用 `bench --site <测试租户> set-config pearnly_ocr_engine claude` 切到 Claude，再 `clear-cache`。
-     `bench --site … execute pearnly_core.originals.store.where` 回 `oracle` 就对了。
-  4. 测完先 `set-config pearnly_ocr_engine None` 删掉这个键（测试租户原来都没有），从 env 删掉那 6 个变量，再 `lab-stop`。
-  - 这样测时原件真的存在甲骨文（生产同一台），Claude 调用真的付费，所以只用小样本、测完删数据。
-    删单 / 删登记会连甲骨文原件一起删。
+- **不调真识别（用户 2026-12-22）**：不是改识别的测试，一律用假模型或直接造「已识别」的记录，不花识别费。
+  - **从上传开始测**（网页、CC 引导卡、LINE 收单）：在本机实验栈上接假模型，只有「模型看图」是假的，渲染、自检、转正、复核、写账、代录都走真代码：
+    `bash scripts/scenarios/ocr_stub.sh on <栈名> <网页端口> [读法目录]`，测完换成 `off`。读法照 `scripts/scenarios/ocr-readings/` 的样例写；
+    真实客户票的读法只留本机，不进仓库。
+  - **不从上传开始测**：Cowork 照 `scripts/flows/cowork_cc_guide_docs_lib.py` 用 `storage.create_recognized`，ERP 照
+    `scripts/flows/erp_cc_operator_intake.py` 造收单记录。测试机没有接假模型的开关，用这一种。
+  - `pearnly_ocr_replay` 只对谷歌路线起作用，站点引擎是 Claude 时照样真调，不要靠它。
+  - **作废的旧做法**：把本机 `~/.config/pearnly-claude-ocr/runtime.env` 的变量追加进测试栈再 `live`。那里面是**线上**识别服务的地址与密钥，追加了就是
+    在线上识别、花线上的余额，也会把测试原件存进线上那台。开测前核一下，两项都该是空：
+    `docker exec <容器> sh -c 'echo ${PEARNLY_CLAUDE_OCR_URL:-空} ${PEARNLY_ANTHROPIC_API_KEY:+有密钥}'`。
+  - 测试域名**指向线上时**，在上面传票就是线上真识别。
+  - 改识别本身的，按 [识别评测的花费上限](verification.md#识别评测的花费上限12-22) 走，先报预计花费。
 - **Cowork 识别的 Cloud Run 地址（2026-10-02 发现；10-18 再看已指向生产 `cowork-ocr`）**：测试机这份 `testcowork` 的 `pearnly_cowork_ocr_remote.url` 仍是
   `https://cowork-ocr-test-…a.run.app`，这个 Cloud Run 服务已经不存在（404），所以上传在转发 Cloud Run 那一步就失败
   （`RemoteError: remote_http_404`）。要在测试机上真实上传 / 识别，先补一个测试用 Cloud Run 服务，或临时把 url 指向生产
