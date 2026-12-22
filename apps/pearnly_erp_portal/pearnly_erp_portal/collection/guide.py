@@ -275,6 +275,9 @@ def invoice_options(ctx, txt="", start=0, page_length=20, codes=None):
                 else {"note": item["doc_date"]})} for item in found["items"]]
     out = _page(rows, txt, start, page_length, codes, fields=("code", "note"))
     state = found.get("refresh") or ""
+    if fresh and state != snapshot.READING and len(rows) == 1 and not rows[0].get("negative"):
+        # 只有一张未收：先勾上、带出未收余额，仍由人点确定（12-22，同网页弹窗）；还在读的那份可能不全，不替人勾
+        out["prefill"] = [{"code": rows[0]["code"], "amount": rows[0]["amount"]}]
     if state in READ_FACTS:
         # 「正在读取」按账本说（MR.ERP 的不说 Express，`service.reading_text`）
         out["facts"] = [service.reading_text(_company(ctx)) if state == snapshot.READING else _(READ_FACTS[state])]

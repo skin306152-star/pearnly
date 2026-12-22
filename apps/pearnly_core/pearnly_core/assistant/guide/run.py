@@ -207,6 +207,12 @@ def _options(step: Mapping[str, Any], ctx: Dict[str, Any], txt="", start=0, page
         found["facts"] = facts
     if (out or {}).get("wait"):
         found["wait"] = True
+    # 金额多选只有一项可答时选项函数给 ``prefill``（``[{code, amount}]``，收款：客户只有一张未收）：页面先勾上、带出金额、可改，
+    # 仍要人点确定才算答（主会话 12-22）；对不上此刻选项的不收
+    prefill = [{"code": str(row["code"]), "amount": f"{steps.amount(row.get('amount')):.2f}"} for row in (out or {}).get("prefill") or ()
+               if isinstance(row, Mapping) and row.get("code") in {item["code"] for item in rows} and steps.amount(row.get("amount")) is not None]
+    if prefill and step["input"] == "amounts":
+        found["prefill"] = prefill
     # 分摊题要分摊的合计可以由选项函数自己给（``total``，两位小数的字符串）：前一道金额多选里有要扣的行时（收款的抵减单），
     # 引擎照各行相加不对；没给照旧由 :func:`_split_total` 加
     total = (out or {}).get("total")
@@ -358,6 +364,8 @@ def _question(guide: Mapping[str, Any], step: Mapping[str, Any], ctx: Dict[str, 
             out["query"] = query   # 搜索框的初值（打字开卡时说的客户名 / 单号），选项已按它搜过
         if "max_rows" in found:
             out["max_rows"] = found["max_rows"]
+        if "prefill" in found:
+            out["prefill"] = found["prefill"]
         if step.get("zero"):
             out["zero"] = True   # 金额多选的行上可以是 0（盘点数到 0），页面据此收 0
         if step.get("qty"):

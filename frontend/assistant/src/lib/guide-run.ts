@@ -23,6 +23,8 @@ export type GuideQuestion = {
   qty?: boolean;
   /** 多行输入一次最多几行（split / amounts，选项函数此刻给；带 free 的选项不占名额），wire 50ba9dfb9 */
   max_rows?: number;
+  /** 金额多选只有一项可答时服务端给：先勾上、带出金额，可改，仍须点确定（收款客户只有一张未收，12-22） */
+  prefill?: AmountRow[];
   /** 带搜索的单选题：搜索框初值，选项已按它搜过（对话里说的客户名 / 单号预填，用户 11-16）；只是初值，不当答案、不勾选 */
   query?: string;
   /** 分摊的总额。待定：view 还没带；没带时取本卡前面金额多选那一步的合计 */
@@ -328,10 +330,10 @@ export function toSend(question: GuideQuestion, value: unknown): unknown {
   return value;
 }
 
-/** 一题开头的值：只有答过的（服务端带回的 value）；后台推荐（preselected）只在选项上标「推荐」，不预选、点了才算（用户口径 11-16）。 */
+/** 一题开头的值：答过的（服务端带回的 value），或只有一项可答时服务端给的 prefill；后台推荐（preselected）只在选项上标「推荐」，不预选、点了才算（用户口径 11-16）。 */
 export function initialValue(question: GuideQuestion): unknown {
   if (!isEmpty(question.value)) return question.value;
-  return undefined;
+  return question.prefill;
 }
 
 // ── 单据复核的格 ─────────────────────────────────────────────────────────────────────────────────────

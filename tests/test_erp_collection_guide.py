@@ -167,6 +167,30 @@ class Walk(Base):
         self.assertNotIn("facts", question)
         self.assertNotIn("wait", question)
 
+    def test_the_only_open_invoice_comes_ticked_with_what_is_due_and_still_needs_the_answer(self):
+        """主会话 12-22：客户只有一张未收，先勾上、带出未收余额，仍由人点确定；还在读、多于一张、只剩抵减单时不勾。"""
+        one = {"docnum": "IV2", "rectyp": "3", "docdat": "2026-10-05", "customer": "2100883", "salesman": "S2",
+               "department": "", "net": "800.00", "received": "300.00", "remaining": "500.00"}
+        name, found = self.to_invoices()
+        self.assertNotIn("prefill", self.questions(found)["invoices"])  # 还在读（两张）
+        self.read_back(rows=[one])
+        found = run.view(self.runs[name])
+        question = self.questions(found)["invoices"]
+        self.assertEqual(question["prefill"], [{"code": "IV2", "amount": "500.00"}])
+        self.assertNotIn("value", question)  # 不当答案
+        self.assertEqual((found["status"], "invoices" in run._answers(self.runs[name])), ("asking", False))
+        self.assertIn("methods", self.questions(run.answer(name, {"invoices": question["prefill"]})))
+
+    def test_nothing_comes_ticked_with_several_invoices_only_an_offset_or_a_read_under_way(self):
+        rows = {"IV1": {"docnum": "IV1", "available": "10.00", "remaining": "10.00", "doc_date": "2026-10-01"},
+                "IV2": {"docnum": "IV2", "available": "20.00", "remaining": "20.00", "doc_date": "2026-10-02"},
+                "SR1": {"docnum": "SR1", "available": "5.00", "remaining": "5.00", "doc_date": "2026-10-03", "offset": True, "rectyp": "5"}}
+        for state, listed in (("ready", ("IV1", "IV2")), ("ready", ("SR1",)), ("ready", ("IV1", "SR1")), ("reading", ("IV1",))):
+            with self.subTest(state=state, listed=listed), \
+                    mock.patch.object(T.service, "open_invoices", return_value={"items": [rows[key] for key in listed], "refresh": state}):
+                _name, found = self.to_invoices()
+                self.assertNotIn("prefill", self.questions(found)["invoices"])
+
     def test_no_open_invoices_is_said_only_once_the_read_came_back(self):
         name, _found = self.to_invoices()
         self.assertNotIn("No open invoices", self.questions(_found)["invoices"]["facts"])
