@@ -324,10 +324,10 @@ def _issue_names_for(targets: dict, request_doc) -> list[str]:
 
 def _subject_used_elsewhere(subject: str, product=None, *, keep_issues: set) -> bool:
     """这个 subject 还有没有**别的**发号单在用（别的租户共用同一个登录邮箱；只看同一个账号池）。"""
-    rows = frappe.get_all(
-        ISSUE, filters={identity_pools.subject_field(product): subject}, fields=["name"], limit=50
-    )
-    return any(row["name"] not in keep_issues for row in rows)
+    filters = {identity_pools.subject_field(product): subject}
+    if keep_issues:
+        filters["name"] = ["not in", sorted(keep_issues)]
+    return bool(frappe.get_all(ISSUE, filters=filters, fields=["name"], limit=1))
 
 
 # ── 最后一步报完成之后：把控制面的记录整片删掉 ──────────────────────────────
