@@ -5,10 +5,13 @@
 {% macro w(key) -%}{{ WORDS[key][ctx.lang] }}{%- endmacro %}
 {% macro en(key) -%}{% if ctx.lang != "en" %}{{ WORDS[key].en }}{% endif %}{%- endmacro %}
 {{ styles(ctx.fonts_css) }}
-{% if ctx.lang != "th" %}<style>
-.print-format .pp { font-family: "PearnlyPrint", {% if FONTS[ctx.lang] %}{{ FONTS[ctx.lang] }}, {% endif %}"Loma", "FreeSerif", sans-serif; }
-{% if ctx.lang == "en" %}.print-format .pp-title-th { font-size: 19px; }{% endif %}
-</style>{% endif %}
+{#- 标题字色写在字自己身上：原生打印样式的 `* { color: #000 }` 会盖掉从外格继承的白字（PDF 里变黑字） -#}
+{% set title_px = {"th": 26.5 if ctx.kind == "transfer" else 23, "en": 19}.get(ctx.lang) %}
+<style>
+.print-format .pp-title-th, .print-format .pp-title-en { color: #fff; }
+{% if title_px %}.print-format .pp-title-th { font-size: {{ title_px }}px; }
+{% endif %}{% if FONTS[ctx.lang] %}.print-format .pp { font-family: "PearnlyPrint", {{ FONTS[ctx.lang] }}, "Loma", "FreeSerif", sans-serif; }
+{% endif %}</style>
 {% set money = " (" ~ (ctx.currency or "THB") ~ ")" %}
 {% set columns = [] %}
 {% for key, width, cls in ([("no", "5%", ""), ("code", "14%", ""), ("name", "39%", ""), ("qty", "10%", "pp-r"), ("unit", "9%", "pp-c-txt"),
