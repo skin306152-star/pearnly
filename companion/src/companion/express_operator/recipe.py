@@ -15,7 +15,7 @@ from typing import Dict, List, Optional
 
 RECIPES = Path(__file__).resolve().parent / "recipes"
 DEFAULT_VERSION = "1.0.1.94"
-VALUE_KEYS = {"date", "party", "ref", "vat_mode", "department"}
+VALUE_KEYS = {"date", "party", "ref", "vat_mode", "department", "credit"}
 
 
 class RecipeError(ValueError):
@@ -62,8 +62,8 @@ class Form:
 
     def required_labels(self) -> List[str]:
         """探路时这本账套必须找得到的标签：要填的格、走到哪格为止、单号格。"""
-        # 部门格（「department」）不算：只有这一批选了部门 / 「不记部门」才要填，账套表头没有这一格时别的单照样能录（12-18）
-        out = [label for label, key in self.values.items() if key != "department"] + [self.stop_after, self.docnum_label]
+        # 部门格（「department」）不算：只有这一批选了部门 / 「不记部门」才要填，账套表头没有这一格时别的单照样能录（12-18）；账期格同理（12-22）
+        out = [label for label, key in self.values.items() if key not in ("department", "credit")] + [self.stop_after, self.docnum_label]
         return list(dict.fromkeys(out))
 
 

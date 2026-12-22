@@ -2,9 +2,12 @@
 """代录引擎：在假 Express 上回放试点实测的录法（不花钱、不连 Express）。"""
 from __future__ import annotations
 
+import datetime as dt
+
 from _fake_express import FakeBook, FakeExpress, FakeSite, samples
 
 from companion.express_operator import recipe as R
+from companion.express_operator.book import compare
 from companion.express_operator.draft import Draft, Line, fit_lines
 from companion.express_operator.engine import Engine, same
 from companion.express_operator.helper import ComputerUseHelper
@@ -755,3 +758,22 @@ def test_a_line_discount_goes_into_the_cell_after_the_price_and_reads_back():
     assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == []
     rows = [(r["UNITPR"], r["DISCAMT"], r["TRNVAL"]) for r in FakeBook(sim)._table("STCRD") if r["DOCNUM"] == recs[0]["docnum"]]
     assert rows == [(15.893, 0.06, 1907.10), (100.0, 0.0, 200.0)]
+
+
+def test_the_due_date_goes_into_the_credit_days_cell_and_reads_back():
+    for draft in (samples()[0], samples()[2]):
+        draft.due = (draft.day + dt.timedelta(days=30)).isoformat()
+        recs, sim, site, _shots = run_docs([draft])
+        assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == []
+        table = "APTRN" if draft.side == "purchase" else "ARTRN"
+        assert [(h["PAYTRM"], h["DUEDAT"]) for h in sim.book[table]] == [(30, draft.due)]
+        sim.book[table][0]["PAYTRM"] = 0  # 存成了别的账期：读回要报出来
+        found = compare(draft, sim.book, recs[0]["docnum"])
+        assert [d["field"] for d in found["diffs"]] == ["credit_days"]
+
+
+def test_a_form_whose_credit_cell_is_never_reached_does_not_save_with_the_master_terms():
+    draft = samples()[0]
+    draft.due = (draft.day + dt.timedelta(days=30)).isoformat()
+    recs, sim, _site, _shots = run_docs([draft], with_ai=False, inject={"skip_label": "เครดิต"})
+    assert recs[0]["outcome"] == "need_human"

@@ -1147,8 +1147,9 @@ class Engine:
         """表头：每按一次回车读焦点落在哪一格（句柄 → 标签），要填的格先全选再打、打完读回核对，走到 stop_after 为止。"""
         d = self.draft
         values = {label: {"date": d.date_be, "party": d.party_code, "ref": d.ref_no,
-                          "vat_mode": d.vat_mode, "department": d.department}[key] for label, key in self.form.values.items()}
-        hdr = {"stage": "header"}
+                          "vat_mode": d.vat_mode, "department": d.department,
+                          "credit": d.credit_days}[key] for label, key in self.form.values.items()}
+        hdr, filled = {"stage": "header"}, set()
         self._stage = "header"
         for _ in range(30):
             st = self.state()
@@ -1191,7 +1192,11 @@ class Engine:
                     self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want empty", header_text, hdr)
             self.step(f"header.{label}", [{"do": "keys", "text": "{ENTER}"},
                                           {"do": "wait", "ms": self.form.header.get("wait_ms", 350)}], header_text, hdr)
+            if value:
+                filled.add(self.form.values[label])
             if label == self.form.stop_after:
+                if d.due and "credit" not in filled:  # 光标没经过账期格：不能带着对方档的账期存下去
+                    self._recover("header.credit", "the credit days cell was not reached", header_text, hdr)
                 return
         self._recover("header", "30 Enters did not reach the last header field", header_text, hdr)
 

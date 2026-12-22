@@ -10,7 +10,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
-from .payload_contract import GUIDED_KEYS, GUIDED_PAYLOAD_VERSION, OPERATOR_LINE_KEYS
+from .payload_contract import (GUIDED_KEYS, GUIDED_PAYLOAD_VERSION, OPERATOR_DUE_DATE_PAYLOAD_VERSION, OPERATOR_HEADER_KEYS,
+                               OPERATOR_LINE_KEYS)
 
 HEADER_KEYS = GUIDED_KEYS["header"]
 LINE_KEYS = GUIDED_KEYS["line"]
@@ -61,14 +62,30 @@ def uses(payload) -> bool:
 
 def operator_allowed(payload) -> bool:
     """代录单能不能带着它的新键录：只带了代录建新物料用得上的四个行键（:data:`OPERATOR_LINE_KEYS`）→ 能；
-    出现了表头、对方块的新键或别的行键 → 不能（照旧拒收）。没带新键当然能。"""
+    版本 ≥ 27 还可以带到期日（:data:`OPERATOR_HEADER_KEYS`）；出现了别的表头键、对方块的新键或别的行键 → 不能（照旧拒收）。没带新键当然能。"""
     payload = payload if isinstance(payload, dict) else {}
-    if any(key in payload for key in HEADER_KEYS):
+    dated = int(payload.get("payload_version") or 1) >= OPERATOR_DUE_DATE_PAYLOAD_VERSION
+    if any(key in payload for key in HEADER_KEYS if not (dated and key in OPERATOR_HEADER_KEYS)):
         return False
     if any(isinstance(payload.get(block), dict) and any(key in payload[block] for key in PARTY_KEYS) for block in PARTY_BLOCKS):
         return False
     other = set(LINE_KEYS) - set(OPERATOR_LINE_KEYS)
     return not any(isinstance(item, dict) and any(key in item for key in other) for item in payload.get("items") or [])
+
+
+def operator_due_problem(payload) -> Optional[Tuple[str, str]]:
+    """代录单的到期日合不合格（没带是 ``None``）：取值与直写同一条（:func:`shape_problem`），另外天数要进得了 PAYTRM N(3)。"""
+    payload = payload if isinstance(payload, dict) else {}
+    if "due_date_be" not in payload:
+        return None
+    found = shape_problem({**payload, "items": []}, str(payload.get("doctype") or ""), "")
+    if found is None and (_be_day(payload["due_date_be"]) - _be_day(payload["docdate_be"])).days > PAYTERM_MAX:
+        return ERR_PAYLOAD_INVALID, "due_date_be is more than 999 days after the document date"
+    return found
+
+
+def _be_day(text: str) -> date:
+    return date(1957 + int(text[:2]), int(text[2:4]), int(text[4:6]))
 
 
 def items(payload) -> List[Any]:

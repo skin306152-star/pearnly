@@ -463,10 +463,14 @@ def _handle_operator_task(cfg, qc, task, st):
     from . import guided
 
     if guided.uses(task.payload or {}) and not guided.operator_allowed(task.payload or {}):
-        # 载荷 21（引导录入）的新键：代录只收建新物料用的四个行键（单位码、科目组、分类、允许负库存，11-12 晚），
+        # 载荷 21（引导录入）的新键：代录只收建新物料用的四个行键（单位码、科目组、分类、允许负库存，11-12 晚）与到期日（12-22），
         # 带了别的新键不录（服务端本来不派，这里兜底），转人工
         qc.ack_failure(task.id, "guided entry keys are not supported for operator entry", error_code="PAYLOAD_INVALID",
                        outcome="needs_review")
+        return "needs_review"
+    due = guided.operator_due_problem(task.payload)
+    if due:  # 到期日不合格（早于单据日等）：同直写，不开 Express
+        qc.ack_failure(task.id, due[1], error_code=due[0], outcome="needs_review")
         return "needs_review"
     if target_of(task.payload or {}) != TARGET_EXPRESS:
         return _handle_operator_target(cfg, qc, task)

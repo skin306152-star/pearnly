@@ -2369,6 +2369,30 @@ class GuidedPayload(unittest.TestCase):
             self.assertIn("if guided.active(payload):", text, name)
             self.assertIn("items=guided.items(payload)", text, name)
 
+    def test_an_operator_payload_carries_the_due_date_from_version_27_on(self):
+        """代录到期日（12-22 主会话定）：与直写同一个键、同一份值。带了它的代录单两边都是 27（直写照旧 21）；旧桌面版不支持 27，领不到。
+        值 = 佛历 YYMMDD，只有 RR / IV 带，不早于单据日、最多 999 天；没带 = 用对方档账期（不变）。"""
+        from pearnly_core.express_operator import contracts as operator
+
+        self.assertEqual(operator.OPERATOR_DUE_DATE_PAYLOAD_VERSION, 27)
+        self.assertEqual(operator.OPERATOR_DUE_DATE_PAYLOAD_VERSION, self.client.OPERATOR_DUE_DATE_PAYLOAD_VERSION)
+        self.assertIn(27, self.client.SUPPORTED_PAYLOAD_VERSIONS)
+        self.assertEqual(operator.OPERATOR_HEADER_KEYS, self.client.OPERATOR_HEADER_KEYS)
+        self.assertEqual(operator.CREDIT_DOCTYPES, self.keys.CREDIT_DOCTYPES)
+        direct = self.common.finalize_payload(self._sale(due_date_be="690419"))
+        self.assertEqual(direct["payload_version"], 21)
+        batch = {"id": "b1", "index": 1, "total": 1}
+        sent = operator.for_operator(direct, batch)
+        self.assertEqual((sent["payload_version"], sent["due_date_be"]), (27, "690419"))
+        self.assertTrue(self.keys.operator_allowed(sent))
+        self.assertFalse(self.keys.operator_allowed({**sent, "payload_version": 26}))
+        self.assertFalse(self.keys.operator_allowed({**sent, "cash_account": "11-01"}))
+        self.assertIsNone(self.keys.operator_due_problem(sent))
+        self.assertIsNone(self.keys.operator_due_problem(self._sale()))
+        self.assertEqual(self.keys.operator_due_problem({**sent, "due_date_be": "690319"})[0], "INVALID_DUE_DATE")
+        self.assertEqual(self.keys.operator_due_problem({**sent, "due_date_be": "720320"})[0], "PAYLOAD_INVALID")
+        self.assertLess(operator.for_operator(self.common.finalize_payload(self._sale()), batch)["payload_version"], 27)
+
     def test_cost_choice_and_due_date_take_only_what_the_contract_allows(self):
         def problem(doctype="IV", block="customer", line=None, **header):
             payload = self._sale(doctype=doctype, payload_version=21, **header)

@@ -87,6 +87,7 @@ class Draft:
     # 都没带 = 不碰这一格，照 Express 单据簿默认（同直写的旧口径）
     department: str = ""
     department_none: bool = False
+    due: str = ""  # 到期日，公历 ISO（载荷 ``due_date_be``，与直写同一份）；空 = 载荷没带，用 Express 按对方档带出的账期
 
     def __post_init__(self):
         self.doc_type = self.doc_type.upper()
@@ -104,6 +105,11 @@ class Draft:
     @property
     def day(self) -> dt.date:
         return dt.date.fromisoformat(self.date)
+
+    @property
+    def credit_days(self) -> str:
+        """「เครดิต」格要填的天数 = 到期日 − 单据日（同直写与 Express 原生）；没带到期日为空。"""
+        return str((dt.date.fromisoformat(self.due) - self.day).days) if self.due else ""
 
     @property
     def date_be(self) -> str:
@@ -140,6 +146,7 @@ class Draft:
         return (f"单种 {self.doc_type}，日期 {self.date_be}，对方码 {self.party_code}"
                 + (f"，部门 {self.department}" if self.department else "，部门留空" if self.department_none else "")
                 + (f"，对方单号 {self.ref_no}" if self.ref_no else "")
+                + (f"，账期 {self.credit_days} 天" if self.due else "")
                 + f"，价格{'含税' if self.vat_included else '不含税'}\n明细：\n{rows}\n"
                 + f"合计：税前 {t['net']}、税 {t['vat']}、含税 {t['total']}")
 
@@ -249,6 +256,7 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
                  pay_route=_pay_route(options.get("pay_route")),
                  srv_vattyp=_srv_vattyp(payload.get("srv_vattyp")),
                  dialog_answers=dialog_answers(options.get("dialog_answers")),
+                 due=_be_to_iso(payload["due_date_be"]) if payload.get("due_date_be") else "",
                  department=department, department_none=not department and payload.get("depcod_none") is True)
 
 
