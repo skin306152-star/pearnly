@@ -6,7 +6,7 @@
 题的形状同 `choices.resolve` 的 ``needed``：``{kind, subject, label, record_subject?, …}``。``context``：
 
 - ``doc``：``number``（单号）、``party``（对方名）、``party_tax``（对方税号）、``direction``（sales / purchase）、``original``（原件地址，没有为空）；
-- ``line``：这道题问的是哪一行（存货、仓库、按行的费用科目题才有）：``name`` / ``qty`` / ``price``（票面原样，没有为空）、``row``（第几行，
+- ``line``：这道题问的是哪一行（存货、仓库、按行的费用科目题才有）：``name`` / ``qty``（去掉小数末尾的 0）/ ``price``（票面原样，没有为空）、``row``（第几行，
   从 1 起）、``same_name``（同名几行；> 1 时各入口写出第几行）；对不上任何一行为 None；
 - ``ask``：问什么（题名词条的类别：customer / supplier / item / account / payment / location / …），各产品按自己的叫法翻
   （ERP 存货叫物料）；
@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, REVENUE_SUBJECT, is_document_subject,
                                                        norm_name, supplier_subject, without_blank_lines)
+from pearnly_core.tax_documents.amounts import quantity
 
 TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
@@ -86,7 +87,7 @@ def _line(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) ->
     if not hits:
         return None
     row = rows[hits[0]]
-    return {"name": _text(row.get("name")), "qty": _text(row.get("qty")),
+    return {"name": _text(row.get("name")), "qty": quantity(row.get("qty")),
             "price": _text(row.get("price") if row.get("price") not in (None, "") else row.get("unit_price")),
             "row": hits[0] + 1, "same_name": len(hits)}
 

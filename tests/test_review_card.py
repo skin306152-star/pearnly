@@ -41,6 +41,12 @@ class FaceTests(unittest.TestCase):
         self.assertEqual(row["date"], "2026-10-01")
         self.assertEqual(set(row["lines"][0]), set(review.LINE_FIELDS))
 
+    def test_a_quantity_reads_without_trailing_zeros(self):
+        shown = lambda qty: review.face({**ROW, "lines": [{**ROW["lines"][0], "qty": qty}]})["lines"][0]
+        self.assertEqual([shown(qty)["qty"] for qty in ("3.00", 3.0, "1.50", "1,000.00", "0.00", "100", "", "3 ลัง", "abc")],
+                         ["3", "3", "1.5", "1,000", "0", "100", "", "3 ลัง", "abc"])
+        self.assertEqual(shown("3.00")["unit_price"], "67.00")   # 金额照旧
+
     def test_a_clean_ticket_has_no_marks(self):
         self.assertEqual(review.check(review.face(ROW)), {"marks": [], "cells": {}, "blocking": []})
 

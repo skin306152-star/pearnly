@@ -63,7 +63,7 @@ class QuestionContext(unittest.TestCase):
 
     def test_line_account_has_line_whole_ticket_account_does_not(self):
         fields = {"seller_name": "ร้าน ก", "seller_tax": "0105555000011", "invoice_number": "RR-2",
-                  "items": [{"name": "ค่าขนส่ง", "qty": "1", "price": "50.00"}, {"name": "ค่าขนส่ง", "qty": "2", "price": "40.00"}]}
+                  "items": [{"name": "ค่าขนส่ง", "qty": "1.00", "price": "50.00"}, {"name": "ค่าขนส่ง", "qty": "2", "price": "40.00"}]}
         by_line = {"kind": "account", "subject": choices.item_subject("purchase", "0105555000011", "ร้าน ก", "ค่าขนส่ง"),
                    "label": "ค่าขนส่ง"}
         context = qc.question_context(by_line, fields, "purchase")
