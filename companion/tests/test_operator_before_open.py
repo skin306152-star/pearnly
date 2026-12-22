@@ -158,9 +158,9 @@ def test_a_purchase_with_vat_from_a_supplier_whose_rate_is_zero_gets_the_invoice
     assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=None) == ""
     assert look("RR", "P001", "APMAS", "SUPCOD", vat="0.00", VATRAT=0.0) == ""
     assert look("IV", "5001", "ARMAS", "CUSCOD", VATRAT=0.0) == ""
-    # 按商品记增值税的账套单头底部没有「ภาษีมูลค่าเพิ่ม」那一格（12-22 真机 NLTTEST 留证）：照旧开工前停
+    # 按商品记增值税的账套同样填：税率格在「%=」左边（12-22 真机 NLTTEST 截图），引擎认得出（``test_operator_foot_cells``）
     from companion import account_rules
 
     monkeypatch.setattr(account_rules, "per_item_vat", lambda _d: True)
-    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=0.0) == "tax_setting_mismatch"
+    assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=0.0) == "7"
     assert look("RR", "P001", "APMAS", "SUPCOD", VATRAT=7.0) == ""

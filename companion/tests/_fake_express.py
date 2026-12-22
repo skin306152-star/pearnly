@@ -270,7 +270,7 @@ class FakeExpress:
             for j, (label, key) in enumerate((("จำนวนเงิน", "shown"), ("%", "vat"), ("จำนวนเงินรวมทั้งสิ้น", "total"))):
                 out.append({"hwnd": 2000 + j, "cls": "Edit", "rect": [1694, 800 + j * 34, 1852, 832 + j * 34],
                             "text": f"{t[key]:.2f}", "label": label})
-            out += self.footer()
+            out += self.footer() + self.per_item_row()
         return out
 
     def footer(self) -> List[Dict]:
@@ -281,12 +281,20 @@ class FakeExpress:
         if self.form in ("IV", "HS"):
             cells.insert(0, ("สถานที่ส่งของ", self.foot.get("place", "")))
         if self.form in ("RR", "HP"):
-            cells.append(("ภาษีมูลค่าเพิ่ม", rate))
+            cells.append(("" if self.inject.get("per_item_vat") else "ภาษีมูลค่าเพิ่ม", rate))
         return [{"hwnd": 2100 + n, "cls": "Edit", "rect": [1200, 834 + n * 34, 1300, 866 + n * 34], "text": text, "label": label}
                 for n, (label, text) in enumerate(cells)]
 
+    def per_item_row(self) -> List[Dict]:
+        """按商品记增值税的账套，底部多一行「แยกยอดเงิน 0.00 %= [免税额]」，税率那一行是「[7.00] %= [应税额] [税额]」（12-22 真机 NLTTEST）。"""
+        if not self.inject.get("per_item_vat") or self.form not in ("RR", "HP"):
+            return []
+        top, t = self.footer()[-1]["rect"][1], self.totals()
+        return [{"hwnd": 2200 + n, "cls": "Edit", "rect": [x, y, x + 120, y + 32], "text": f"{value:.2f}", "label": label}
+                for n, (x, y, value, label) in enumerate(((1400, top - 34, 0, "0.00 %="), (1400, top, t["net"], "%="), (1694, top, t["vat"], "%=")))]
+
     def foot_key(self) -> str:
-        return {"หักส่วนลด": "disc", "หักเงินมัดจำ": "deposit", "ภาษีมูลค่าเพิ่ม": "rate",
+        return {"หักส่วนลด": "disc", "หักเงินมัดจำ": "deposit", "ภาษีมูลค่าเพิ่ม": "rate", "": "rate",
                 "สถานที่ส่งของ": "place"}[self.footer()[self.focus[1]]["label"]]
 
     def focus_info(self) -> Dict:
