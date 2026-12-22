@@ -23,7 +23,7 @@ import type { GuideAct } from "@/lib/guide-act";
 import { fileUrl } from "@/lib/managed-agents/api";
 import { readingText } from "@/lib/managed-agents/progress";
 import {
-  canEdit, cancelGuide, cellValue, confirmGuide, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
+  canEdit, cancelGuide, cellValue, confirmGuide, type DocChoice, type DocMark, type DocRow, editGuide, followGuide, type GuideDocResult, type GuideDocReview,
   type GuideResult, type GuideReview as FormReviewData, type GuideReviewTable, type GuideTableRow, type GuideUploads, type GuideView, HEAD_FIELDS, isDocResult, isDocReview,
   LINE_FIELDS, refusedText, reopenGuide, retryInsteadOfWrite, subsAnswered, viewGuide,
 } from "@/lib/guide-run";
@@ -290,9 +290,25 @@ const Cell: FC<{ row: DocRow; field: string; label: string; disabled: boolean; o
   );
 };
 
-const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (docId: string, field: string, value: string) => void }> = ({
-  row, open, disabled, onCommit,
+/** 从清单里选的一格（ERP 的部门）：能改是原生下拉，选了就交；不能改显示选中项的名称。 */
+const ChoiceCell: FC<{ row: DocRow; field: string; choice: DocChoice; disabled: boolean; onCommit: (field: string, value: string) => void }> = ({
+  row, field, choice, disabled, onCommit,
 }) => {
+  const value = cellValue(row.face, field);
+  if (!canEdit(row, field)) {
+    return <span data-slot="cc-guide-cell" data-field={field} data-readonly>{choice.options.find((option) => option.code === value)?.name ?? value}</span>;
+  }
+  return (
+    <NativeSelect data-slot="cc-guide-cell" data-field={field} aria-label={choice.label} value={value} disabled={disabled}
+      onChange={(event) => onCommit(field, event.currentTarget.value)}>
+      {choice.options.map((option) => <NativeSelectOption key={option.code} value={option.code}>{option.name}</NativeSelectOption>)}
+    </NativeSelect>
+  );
+};
+
+const DocBlock: FC<{
+  row: DocRow; open: boolean; disabled: boolean; choices?: Record<string, DocChoice>; onCommit: (docId: string, field: string, value: string) => void;
+}> = ({ row, open, disabled, choices, onCommit }) => {
   const [shown, setShown] = useState(open || row.blocking.length > 0);
   const face = row.face;
   const commit = (field: string, value: string) => onCommit(row.doc_id, field, value);
@@ -340,6 +356,12 @@ const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (d
               <ItemActions><Cell row={row} field="printed_total" label={guide.printedTotal} disabled={disabled} onCommit={commit} /></ItemActions>
             </Item>
           )}
+          {Object.entries(choices ?? {}).filter(([field]) => field in face).map(([field, choice]) => (
+            <Item key={field} size="sm" data-field={field}>
+              <ItemContent><ItemDescription>{choice.label}</ItemDescription></ItemContent>
+              <ItemActions><ChoiceCell row={row} field={field} choice={choice} disabled={disabled} onCommit={commit} /></ItemActions>
+            </Item>
+          ))}
           {/* 明细一行一块：说明占整行，下面数量 / 单价 / 金额三格等宽一排，每格上面写自己的列名（验收 D5：列名与格子不同列） */}
           {face.lines.map((_line, index) => (
             <div key={index} data-line={index} className="flex min-w-0 flex-col gap-(--cc-space-6)" data-slot="cc-guide-line">
@@ -387,7 +409,7 @@ const DocReview: FC<Props & { review: GuideDocReview; head?: ReactNode }> = (pro
       {head}
       <div data-slot="cc-guide-review" data-source="documents" className="cc-op-before-body">
         {review.rows.map((row) => (
-          <DocBlock key={row.doc_id} row={row} open={review.rows.length === 1} disabled={busy} onCommit={edit} />
+          <DocBlock key={row.doc_id} row={row} open={review.rows.length === 1} disabled={busy} choices={review.choices} onCommit={edit} />
         ))}
         {/* 等电脑读账套的单不算跳过：一行原因（服务端已翻好）带张数，卡片过一会儿再取，读到了服务端重判、该问的出题（12-03）。
             只有会自己好的组转圈；电脑没开、要更新 CC 桌面版这类只列原因（`wait: false`，旧服务端不带时照旧转圈） */}

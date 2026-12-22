@@ -15,9 +15,7 @@
 import frappe
 from frappe import _
 
-from pearnly_erp_portal.masters import departments
-
-DOCTYPE = departments.DOCTYPE
+DOCTYPE = "ERP Department"  # 主档的维护在 `masters.departments`
 UNAVAILABLE = "This department is not available"
 PURCHASE, SALES, STOCK_IN, STOCK_OUT, STOCK_ADJUST = "purchase", "sales", "stock_in", "stock_out", "stock_adjust"
 # 单据种类 → 它在 Express 里会写成的单别（`facts.department_defaults` 的键）。一类单有几种写法（现购 / 赊购）时，建议值要几种都一样才给
@@ -103,13 +101,23 @@ def ledger_code(department) -> str:
     return str(row.express_code or "") if row and row.is_active else ""
 
 
+def options(company) -> list:
+    """这家公司启用的部门 ``[{"code": 档名, "name": "编号 · 名称"}]``，按编号排（CC 引导卡的下拉；网页走原生 Link 的服务端搜索）。"""
+    rows = frappe.get_all(DOCTYPE, filters={"company": company, "is_active": 1}, order_by="department_code asc, name asc",  # bounded: 一家公司的部门
+                          fields=["name", "department_code", "department_name"], limit_page_length=0) if company else []
+    return [{"code": row.name, "name": _joined(row)} for row in rows]
+
+
+def _joined(row) -> str:
+    return " · ".join(dict.fromkeys(part for part in (row.department_code, row.department_name) if part))
+
+
 def labels(names) -> dict:
     """``{档名: 「编号 · 名称」}``（打印、导出用；同仓库 `warehouses.label` 的写法），一次查回。"""
     names = sorted({name for name in names if name})
     rows = frappe.get_all(DOCTYPE, filters={"name": ["in", names]},  # bounded: 单据上用到的部门
                           fields=["name", "department_code", "department_name"], limit_page_length=0) if names else []
-    return {row.name: " · ".join(dict.fromkeys(part for part in (row.department_code, row.department_name) if part))
-            for row in rows}
+    return {row.name: _joined(row) for row in rows}
 
 
 def label(department) -> str:

@@ -2907,6 +2907,7 @@ guide.step.products.product,สินค้า
 guide.step.products.status,สถานะ
 guide.step.stock_adjust.book,ชุดบัญชี
 guide.step.stock_adjust.day,วันที่
+guide.step.stock_adjust.department,แผนก
 guide.step.stock_adjust.file,ไฟล์แนบ
 guide.step.stock_adjust.minus,ลด
 guide.step.stock_adjust.minus_units,รายชิ้น
@@ -2931,6 +2932,7 @@ guide.step.stock_entries.files,ไฟล์แนบ
 guide.step.stock_entries.item,เอกสาร
 guide.step.stock_in.book,ชุดบัญชี
 guide.step.stock_in.day,วันที่
+guide.step.stock_in.department,แผนก
 guide.step.stock_in.file,ไฟล์แนบ
 guide.step.stock_in.note,หมายเหตุ
 guide.step.stock_in.prices,ราคาต่อหน่วย
@@ -2940,6 +2942,7 @@ guide.step.stock_in.units,รายชิ้น
 guide.step.stock_in.warehouse,คลังสินค้า
 guide.step.stock_out.book,ชุดบัญชี
 guide.step.stock_out.day,วันที่
+guide.step.stock_out.department,แผนก
 guide.step.stock_out.file,ไฟล์แนบ
 guide.step.stock_out.note,หมายเหตุ
 guide.step.stock_out.purpose,วัตถุประสงค์

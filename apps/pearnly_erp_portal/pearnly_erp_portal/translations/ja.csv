@@ -2907,6 +2907,7 @@ guide.step.products.product,商品
 guide.step.products.status,状態
 guide.step.stock_adjust.book,会計データ
 guide.step.stock_adjust.day,日付
+guide.step.stock_adjust.department,部門
 guide.step.stock_adjust.file,添付ファイル
 guide.step.stock_adjust.minus,減少
 guide.step.stock_adjust.minus_units,個体
@@ -2931,6 +2932,7 @@ guide.step.stock_entries.files,添付ファイル
 guide.step.stock_entries.item,書類
 guide.step.stock_in.book,会計データ
 guide.step.stock_in.day,日付
+guide.step.stock_in.department,部門
 guide.step.stock_in.file,添付ファイル
 guide.step.stock_in.note,備考
 guide.step.stock_in.prices,単価
@@ -2940,6 +2942,7 @@ guide.step.stock_in.units,個体
 guide.step.stock_in.warehouse,倉庫
 guide.step.stock_out.book,会計データ
 guide.step.stock_out.day,日付
+guide.step.stock_out.department,部門
 guide.step.stock_out.file,添付ファイル
 guide.step.stock_out.note,備考
 guide.step.stock_out.purpose,用途

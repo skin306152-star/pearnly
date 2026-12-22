@@ -502,9 +502,30 @@ def _fallback_name(direction):
     return _(line_flow.FALLBACK_LABELS[direction], lang=channel_language())
 
 
+DEPARTMENT = "erp_department"   # 识别结果里记着的「部门」（CC 复核卡上选的；档名，空串 = 不记）；没有这一键 = 没人动过
+
+
+def department_of(doc, result):
+    """这张票提交时单头会记的部门（档名或 None）：卡上选过的照选的；没动过的按提交同一个取法（「修改」照原单，其余取建议值，
+    `masters.document_department.settle`）。CC 复核卡、LINE 确认卡显示它。"""
+    from pearnly_erp_portal.masters import document_department
+
+    if DEPARTMENT in result:
+        return result[DEPARTMENT] or None
+    if doc.get("amends"):
+        return frappe.db.get_value("Purchase Document", doc.amends, "department")
+    return document_department.offered(doc.company, doc.direction, result.get("doc_date"),
+                                       (line_items.choices_of(doc) or {}).get("warehouse") or doc.get("warehouse"))
+
+
 def build_payload(doc, result=None) -> dict:
-    """把「选好的主档 + 识别字段」拼成网页端入账函数要的入参（同一个形状）。"""
+    """把「选好的主档 + 识别字段」拼成网页端入账函数要的入参（同一个形状）。部门只在卡上选过时带上，没动过的由提交时定。"""
     result = result if result is not None else json.loads(doc.result or "{}")
+    payload = _build_payload(doc, result)
+    return {**payload, "department": result[DEPARTMENT]} if DEPARTMENT in result else payload
+
+
+def _build_payload(doc, result) -> dict:
     if doc.get("amends"):
         # CC 里「修改」采购单（作废重开）：原单的网页表单等价载荷，只覆盖复核卡上改过的格（`purchasing.amendment`）
         from pearnly_erp_portal.purchasing import amendment

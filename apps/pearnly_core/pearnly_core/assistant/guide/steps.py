@@ -8,7 +8,8 @@
 - 一步**适用**：它的 ``when`` 成立（依赖的那一步已有值且对得上）。不适用的不问、不要求有值。
 - 一步**可以问**：适用，且 ``after`` 与 ``when`` 点名的步骤都已有值（答过的或后台定的）。先后只由依赖定，没依赖的几步同一张卡一起问。
 - 一步**已定**：后台给了值（``rule`` 是 ``auto``，或 ``remember`` 且记住过）而用户没改；进「已定 N 项」，展开可改。
-  ``auto`` 给不出值就降成问。``always`` 永远要用户明答（钱和对象的事不记不预选；只有一项可答时预先勾上、仍须确认，12-22）。
+  ``auto`` 给不出值就降成问；默认值带 ``quiet`` 的是「这一步此刻用不上」（例：公司一个部门都没有），不问也不进「已定」。
+  ``always`` 永远要用户明答（钱和对象的事不记不预选；只有一项可答时预先勾上、仍须确认，12-22）。
 - 改了前面一步的答案，依赖它的后面各步的答案作废（:func:`without_dependents`）：选了别的客户，勾过的发票不能留着。
 - 值的形状按输入方式核（:func:`value_problem`）；值在不在选项里由调用方拿着选项核。
 - **可不答的步骤**（``required: False``）：没答不挡「问完」；``after`` 点名它的步骤照常问（同一张卡上一起出）；``when`` 依赖它的步骤
@@ -156,7 +157,7 @@ def settled(guide: Mapping[str, Any], answers: Mapping[str, Any], decided: Mappi
     out = []
     for step in guide.get("steps") or ():
         item = (decided or {}).get(step["key"]) or {}
-        if step["rule"] != d.ALWAYS and _has(item.get("value")) and not _has((answers or {}).get(step["key"])) \
+        if step["rule"] != d.ALWAYS and not item.get("quiet") and _has(item.get("value")) and not _has((answers or {}).get(step["key"])) \
                 and applies(step, values):
             out.append({**item, "key": step["key"], "input": step["input"]})
     return out
