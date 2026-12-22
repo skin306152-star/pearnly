@@ -15,7 +15,8 @@ import { create } from "zustand";
 import { get } from "@/lib/frappe";
 import { co } from "@/i18n";
 import { clock } from "@/lib/prefs-sync";
-import { type Filing, moveSession } from "./api";
+import { fileFirst, type Filing, moveSession } from "./api";
+export { fileFirst };
 import { listMode, useListMode } from "./list-mode";
 import { withReport } from "../caught";
 
@@ -45,6 +46,7 @@ export const SHOW_MORE_STEP = 10; // 「显示更多」每次加几条
 export const OPEN_FIRST = 5; // 前几家公司默认展开（其余收起，点开再看）
 export const NO_FILING: Filing = { project: "", period: "", scope: "" };
 
+type OnlyCompany = { id: string; title: string } | null;
 type State = {
   loaded: boolean;
   kind: ProjectKind;
@@ -56,6 +58,9 @@ type State = {
   sections: readonly Section[];
   /** 设置 → 连接里出哪几种 ERP 的「连接」一行：{种类: 连接接口前缀}（产品按开关、按用户给；{} = 不出）。 */
   connect: Readonly<Record<string, string>>;
+  /** 本人能用的公司恰好一家时是它（服务端 projects.only），新对话自动选上；代录模式看 onlyOperator（不能代录的不算在内）。 */
+  only: OnlyCompany;
+  onlyOperator: OnlyCompany;
   projects: ProjectRow[];
   filings: Record<string, Filing>;
   draft: Filing;
@@ -103,6 +108,8 @@ export const useProjects = create<State>(() => ({
   api: "",
   sections: [],
   connect: {},
+  only: null,
+  onlyOperator: null,
   projects: [],
   filings: {},
   draft: savedDraft(),
@@ -155,7 +162,11 @@ let readAt = -Infinity;
 /** 最近读完的一次公司列表的请求发出的时刻（还没读过是 -Infinity）。 */
 export const projectsSeen = () => readAt;
 
-type ProjectsReply = { kind?: string | null; period?: boolean; scope?: boolean; projects?: ProjectRow[]; api?: string; sections?: unknown[]; connect?: unknown };
+const onlyOf = (value: unknown): OnlyCompany => {
+  const found = value as OnlyCompany | undefined;
+  return found && typeof found.id === "string" && found.id ? found : null;
+};
+type ProjectsReply = { only?: OnlyCompany; only_operator?: OnlyCompany; kind?: string | null; period?: boolean; scope?: boolean; projects?: ProjectRow[]; api?: string; sections?: unknown[]; connect?: unknown };
 
 /** 声明里的 connect：只留「种类 → 接口前缀」都是非空字符串的。 */
 export function connectOf(value: unknown): Record<string, string> {
@@ -195,6 +206,8 @@ export function refreshProjects(): Promise<ProjectKind> {
         api: kind && typeof out?.api === "string" ? out.api : "",
         sections: kind ? sectionsOf(out?.sections) : [],
         connect: connectOf(out?.connect),
+        only: kind ? onlyOf(out?.only) : null,
+        onlyOperator: kind ? onlyOf(out?.only_operator) : null,
         projects: sortRows([...kept, ...rows]),
       });
       noteOperator(rows.map((row) => ({ id: row.id, ok: row.operator !== false })));
@@ -511,7 +524,7 @@ export function resetProjects() {
   provisional.clear();
   holds.clear();
   store.setState({
-    loaded: false, kind: null, period: false, scope: false, api: "", sections: [], connect: {}, projects: [], filings: {}, draft: NO_FILING, noOperator: {}, shown: {},
+    loaded: false, kind: null, period: false, scope: false, api: "", sections: [], connect: {}, only: null, onlyOperator: null, projects: [], filings: {}, draft: NO_FILING, noOperator: {}, shown: {},
     requestedGroup: null, more: EMPTY_CURSOR, error: "",
   });
 }

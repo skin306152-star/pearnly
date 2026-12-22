@@ -702,28 +702,39 @@ NOT_AVAILABLE = "company_not_available"
 
 def file_chosen(session_id, project) -> dict:
     """CC 把「最近」里的这段对话挂到用户刚在提问卡上选的那家（用户 11-10「CC 严格只写对话里选中的公司」；主会话 11-10 定）。
-    只给 CC 的工具用（`tools.file_conversation`），页面没有这个口子（页面照旧走 `move`，不能换公司）。只开这一个口子：
+    给 CC 的工具用（`tools.file_conversation`）；页面上用户自己选走 :func:`file_first`。换公司照旧不行（`move`）。规则：
     - 只能从「最近」挂、只挂一次：已挂公司的（含代录会话）照旧不能换（10-17），回 ``already_filed``；
     - 只认用户自己在本对话最近一张提问卡上选的、或在「其他」里打的那家（`toolrun.last_answers` + `ask.names_one_of`，
       比编号、名称、税号），CC 自己挑的不算，回 ``not_chosen_by_user``；
     - 产品要认这家、本人能用（`projects.placement`），不然回 ``company_not_available``。
     挂上时不带月份、范围（之后照常 `move` 改）；不改最后活动时间。挂上后推给本人：先 upsert 这家（侧栏还没有这一组时有名字），
     再 move（侧栏把这一行移进去）。回 ``{"status": "filed", "project", "title"}`` 或 ``{"status": "refused", "reason"}``。"""
+    return _file_first(session_id, project, lambda row, target, shown: ask.names_one_of(
+        toolrun.last_answers(row.session_id), (target, shown.get("title"), shown.get("subtitle"))))
+
+
+def file_first(session_id, project, period=None) -> dict:
+    """用户在「选择公司」弹窗里给还没挂公司的对话选了一家（没选公司时传票、说收款、点「公司」，用户 12-22）：规则同
+    :func:`file_chosen`（只能从「最近」挂、只挂一次，挂上后不能换），这里是用户自己点的，不另核提问卡。带上这个月，同新对话。"""
+    return _file_first(session_id, project, None, period)
+
+
+def _file_first(session_id, project, chosen, period=None) -> dict:
     row = owned(session_id)
     user = _user()
     if row.get("project") or row.get("operator_task"):
         return {"status": "refused", "reason": ALREADY_FILED, "project": row.get("project") or ""}
-    target = _guard(projects.placement, str(project or "").strip(), None, None, user)[0]
+    target, period, _scope = _guard(projects.placement, str(project or "").strip(), period, None, user)
     shown = projects.shown(target, user) if target else None
     if not target or not shown:
         return {"status": "refused", "reason": NOT_AVAILABLE}
-    if not ask.names_one_of(toolrun.last_answers(row.session_id), (target, shown.get("title"), shown.get("subtitle"))):
+    if chosen and not chosen(row, target, shown):
         return {"status": "refused", "reason": NOT_CHOSEN}
 
     def write(locked):
         if locked.get("project") or locked.get("operator_task"):
             return False
-        frappe.db.set_value(SESSION, locked.name, {"project": target, "period": "", "project_scope": ""},
+        frappe.db.set_value(SESSION, locked.name, {"project": target, "period": period, "project_scope": ""},
                             update_modified=False)
         return True
 
@@ -731,7 +742,7 @@ def file_chosen(session_id, project) -> dict:
         return {"status": "refused", "reason": ALREADY_FILED}
     sidebar.project(user, "upsert", project={"id": target, "title": shown.get("title") or "",
                                              "subtitle": shown.get("subtitle") or ""})
-    sidebar.project(user, "move", session=row.session_id, project=target, period="", scope="")
+    sidebar.project(user, "move", session=row.session_id, project=target, period=period, scope="")
     return {"status": FILED_UNDER, "project": target, "title": shown.get("title") or ""}
 
 

@@ -3139,7 +3139,7 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertIn('const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));',
                       projects.split("const FilingChips: FC<", 1)[1].split("\n};", 1)[0])
         # 用户 10-17：没挂公司的已有对话不能再归到公司——下巴空着（新对话开之前在下巴 / 手机问候下面选公司照旧）
-        self.assertIn("if (!project) return null;", session)
+        self.assertIn("return choose && (", session)   # 还没挂公司的老对话给「公司 ▾」，选一家挂上（用户 12-22）
         self.assertNotIn("UnfiledChin", projects)
         # 手机已有对话：「…」里的「处理月份」「分店」子菜单（挂在公司下才有；分店只在不止一个分店时），各项与胶囊共用
         mobile = block(projects, "export const MobileFilingItems: FC = () => {")
@@ -9412,7 +9412,7 @@ assert.deepEqual(users(), ["earlier", "hello"]);
         # 11-11：加附件建的会话也一样，标在共用的 ensureSession 里（ensure-session.ts）
         self.assertIn("else await newChat.run(ensureSession, send, async (id) => {", provider)
         self.assertIn("ensureSessionOf(aui.threadListItem(), getSessionController)", provider)
-        self.assertIn("createAttachmentAdapter(ensureSession, (message) => noteRefusedFile(threadNow.current, message), opening)", provider)
+        self.assertIn("createAttachmentAdapter(ensureSession, (message) => noteRefusedFile(threadNow.current, message), opening,", provider)
         controller = read("lib/managed-agents/session-controller.ts")
         self.assertIn("if (!this.state.echoedOptimistic.has(optimisticId)) {", controller)
 

@@ -13,6 +13,8 @@
 - `API` / `SECTIONS`：给页面的声明（共用层 `projects.listing` 原样转交）：公司接口的方法前缀，与 Cowork 有的全部分区
   （页面只出声明了的；`sections()` 按本人收窄：改名、删除只给管理员；ERP 声明自己的一份，见 `pearnly_erp_portal.masters.cc_projects`）。
 """
+from itertools import islice
+
 import frappe
 
 from pearnly_cowork.access import scope
@@ -53,6 +55,22 @@ def allowed(ref, user) -> bool:
     if not scope.allowed("intake", user):
         return False
     return bool(isinstance(ref, str) and ref and len(ref) <= 140 and frappe.db.exists(COMPANY, ref))
+
+
+def only(user, mode="chat") -> str:
+    """本人能用的公司主档恰好一家时回它（共用层新对话自动选上，`assistant.projects.only`）；没有录入功能、零家、多家回空。
+    ``mode="operator"``：不能代录的（账本是 MR.ERP、账套全在云端 Express，12-22）不算在内，同选公司弹窗的名单。"""
+    if not scope.allowed("intake", user):
+        return ""
+    if mode == "operator":
+        from pearnly_cowork.companies import service
+
+        rows = frappe.get_all(COMPANY, fields=service.FIELDS, order_by="creation asc", limit_page_length=0)
+        # 数到第二家能代录的就停；账套目录与云端名单都有请求内缓存，只查一次
+        names = list(islice((row.name for row in rows if not service.operator_refusal(row)), 2))  # loop-query: 同上，请求内缓存
+        return names[0] if len(names) == 1 else ""
+    names = frappe.get_all(COMPANY, pluck="name", order_by="creation asc", limit_page_length=2)
+    return names[0] if len(names) == 1 else ""
 
 
 def view(refs, user) -> dict:
@@ -178,3 +196,18 @@ def context(ref, period, work_scope, user) -> str:
     except Exception:
         frappe.log_error(title="Cowork company context failed")
         return ""
+
+
+def guide_ledger(session_id, project=None) -> str:
+    """业务菜单按账本过滤（共用 `assistant.guide.registry.ledger_of` 调，hooks ``pearnly_guide_ledger``，同 ERP `express.conversation.guide_ledger`）：
+    这段对话挂的公司（新对话页给 ``project`` = 选的公司）主档接的是哪种账本。本地 / 云端 Express 现在分不出，一律按本地；没挂公司回
+    ``"no_company"``，主档不在回 ``"none"``。只对 Express 的业务在 MR.ERP 公司上因此不出（以前出了也只能卡在没有选项的账套题）。"""
+    from pearnly_core.assistant import projects
+
+    company = projects.of_session(session_id)[0] if session_id else str(project or "")
+    if not company:
+        return "no_company"
+    adapter = frappe.db.get_value(COMPANY, company, "adapter")
+    if adapter is None:
+        return "none"
+    return "mrerp" if adapter == "mrerp" else "express_local"

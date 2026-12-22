@@ -166,9 +166,10 @@ export function refusalOf(file: File): string {
 }
 
 /** refused：选中的文件被当场拒收时带上原因（写在输入框上方那一行，send-failure.ts 的 noteRefusedFile）。held：此刻不收（链接 / 通知
- *  正在打开别的对话，lib/opening.ts）——拖放、粘贴绕过「+」按钮时也不建会话、不上传、不出卡片。 */
+ *  正在打开别的对话，lib/opening.ts）——拖放、粘贴绕过「+」按钮时也不建会话、不上传、不出卡片。
+ *  ready：建会话之前先等它（还没选公司时弹「选择公司」，lib/company-first.ts）；回 false = 人关掉了，这一份不加。 */
 export function createAttachmentAdapter(getSessionId: () => Promise<string>, refused?: (message: string) => void,
-                                        held?: () => boolean): AttachmentAdapter {
+                                        held?: () => boolean, ready?: () => Promise<boolean>): AttachmentAdapter {
   /** 传进会话并记下位置、大小、本地预览（选中文件时、发送时重传都走这里）。 */
   const store = async (id: string, file: File, onProgress?: (fraction: number) => void): Promise<UploadedFile> => {
     const session = await getSessionId();
@@ -191,6 +192,7 @@ export function createAttachmentAdapter(getSessionId: () => Promise<string>, ref
         refused?.(refusal);
         return;
       }
+      if (ready && !(await ready())) return;
       const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const type = file.type.startsWith("image/") ? ("image" as const) : ("document" as const);
       const base = { id, type, name: file.name, contentType: file.type, file };

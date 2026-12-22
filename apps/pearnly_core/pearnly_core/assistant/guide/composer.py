@@ -45,6 +45,13 @@ def _may(row: Mapping[str, Any], business: str) -> bool:
     return business in guided.offered_for(row["session_id"]).get(_mode(row), [])
 
 
+def _unfiled(row: Mapping[str, Any]) -> bool:
+    """这段对话还没选公司（产品有公司分组时才算）。"""
+    from pearnly_core.assistant import projects
+
+    return not row.get("project") and projects.provider() is not None
+
+
 def _mode(row: Mapping[str, Any]) -> str:
     return "operator" if row.get("operator_task") else "chat"
 
@@ -83,13 +90,15 @@ def _run_holding(session_id: str, file_ids: List[str]):
 def plan(row: Mapping[str, Any], text: str) -> Dict[str, Any]:
     """发出前（`sessions.send`）：这句带着的本人上传文件怎么接。回 ``{"business", "run", "files"}``（交进这次引导，引导已开好）/
     没选业务时同样交进开出的引导（多带 ``"guessed": True``）/ ``{"busy": 业务, "files"}``（同业务的卡还开着、已过交文件）/
-    ``{}``（不接）。出错不挡发消息，只记日志。"""
+    ``{"no_company": True, "files"}``（还没选公司）/ ``{}``（不接）。出错不挡发消息，只记日志。"""
     from pearnly_core.assistant import files
 
     ids = files.ids_in(row, text)[:FILES_MAX]
     if not ids:
         return {}
     try:
+        if _unfiled(row):
+            return {"no_company": True, "files": ids}   # 页面加票前先弹「选择公司」，这里是选了「最近」的：不开卡、不识别，模型先问录到哪家
         offered = documents_businesses(row.session_id, _mode(row))
         business = str(row.get("business") or "")
         if business and business not in offered and not _may(row, business):
@@ -168,6 +177,9 @@ def open_with_files(session_id: str, business: str, refs) -> Dict[str, Any]:
     from pearnly_core.assistant.guide import documents, run
 
     row = sessions.owned(session_id)
+    if _unfiled(row):
+        # 还没挂公司：先问录到哪家、挂上再开（同写入计划的 no_company，`tools.file_conversation`）；不交识别、不扣费
+        return {"status": "refused", "reason": "no_company"}
     offered = documents_businesses(row.session_id, _mode(row))
     if business not in offered:
         return {"status": "refused", "reason": "business_not_offered", "offered": offered}

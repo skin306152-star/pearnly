@@ -625,6 +625,8 @@ pearnly_assistant_step_names = ["pearnly_cowork.assistant.step_names.STEP_NAMES"
                                 "pearnly_core.express_operator.tools.STEP_NAMES"]
 # CC 按公司主档组织对话（ADR-020）：共用层取这个模块的 KIND / PERIOD / SCOPE / allowed / view / context
 pearnly_assistant_projects = ["pearnly_cowork.companies.provider"]
+# 业务菜单按公司账本出（先选公司再出菜单，同 ERP）
+pearnly_guide_ledger = ["pearnly_cowork.companies.provider.guide_ledger"]
 # 每 5 分钟的提醒入口（`folder_intake.schedule.notices`）顺带叫的：「待处理」早上汇总（ADR-020，补充 乙）。
 # 经 hooks 声明而不是 folder_intake 直接导入 companies（companies 依赖 folder_intake，反过来会成环）。
 cowork_scheduled_notices = ["pearnly_cowork.companies.pending.morning"]

@@ -38,17 +38,28 @@ import { useSection } from "@/lib/managed-agents/projects";
 import { shownError } from "@/lib/frappe";
 import { Marquee } from "@/components/ui/marquee";
 import { reportCaught } from "../lib/caught";
+import { offerCompanyPicker } from "@/lib/company-first";
 
-type PickerState = { open: boolean; then: ((id: string, title: string) => void) | null; current: string | null };
-export const useCompanyPicker = create<PickerState>(() => ({ open: false, then: null, current: null }));
+type PickerState = { open: boolean; then: ((id: string, title: string) => void) | null; current: string | null; closed: (() => void) | null };
+export const useCompanyPicker = create<PickerState>(() => ({ open: false, then: null, current: null, closed: null }));
 
-/** 打开「选择公司」；then：选好（没建的先建好）之后拿公司编号与显示名（""= 最近）；current：当前草稿的公司（给了才有「最近」一行）。 */
+/** 打开「选择公司」；then：选好（没建的先建好）之后拿公司编号与显示名（""= 最近）；current：当前草稿的公司（给了才有「最近」一行）；
+ *  closed：没选就关掉了。 */
 // map: company-picker
-export function openCompanyPicker(then: (id: string, title: string) => void, current: string | null = null) {
-  useCompanyPicker.setState({ open: true, then, current });
+export function openCompanyPicker(then: (id: string, title: string) => void, current: string | null = null,
+  closed: (() => void) | null = null) {
+  useCompanyPicker.getState().closed?.();   // 别处又打开了：上一次的算没选
+  useCompanyPicker.setState({ open: true, then, current, closed });
 }
+offerCompanyPicker((chosen, closed, current) => openCompanyPicker(chosen, current, closed));
 
-const close = () => useCompanyPicker.setState({ open: false, then: null, current: null });
+const close = () => useCompanyPicker.setState({ open: false, then: null, current: null, closed: null });
+/** 没选就关掉（×、点外面、Esc、去连接）。 */
+const dismiss = () => {
+  const { closed } = useCompanyPicker.getState();
+  close();
+  closed?.();
+};
 
 // 标签顺序同定时任务表单的目标卡片；MR.ERP / ERP 不翻译，「本地 Express」「云端 Express」走词条（12-16）
 const CLOUD = "express_cloud";
@@ -103,7 +114,7 @@ export const CompanyPickerDialog: FC = () => {
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && close()}>
+    <Dialog open={open} onOpenChange={(v) => !v && dismiss()}>
       <DialogPortal>
         <DialogOverlay />
         <DialogSurface
@@ -216,7 +227,7 @@ const Choices: FC<{ reload: { current: () => void } }> = ({ reload }) => {
     }
   };
   const connect = () => {
-    close();
+    dismiss();
     openSettings("connections");
   };
 

@@ -167,7 +167,24 @@ def listing() -> dict:
                      **({"operator": False} if view.get("operator") is False else {})})
     rows.sort(key=lambda row: row["last_active"], reverse=True)
     out["projects"] = rows
+    out["only"], out["only_operator"] = only(found, user), only(found, user, "operator")
     return out
+
+
+def only(found, user, mode="chat") -> dict | None:
+    """本人在这个模式选得到的、已建的公司恰好一家时回它 ``{id, title}``（新对话自动选上，先选公司再出菜单）；零家、多家、产品没声明
+    ``only(user, mode) -> 编号`` 回 None。选择弹窗里还没建的账套不算。``mode="operator"``：按代录的名单算，不能代录的（账本是 MR.ERP、
+    账套全在云端 Express，12-22）不算在内——一家本地、一家 MR.ERP 时，代录里就是只有一家。"""
+    pick = getattr(found, "only", None)
+    if not pick:
+        return None
+    try:
+        ref = str(pick(user, mode) or "")
+    except Exception:  # noqa: BLE001 — 判不出就不自动选，不挡侧栏
+        frappe.log_error(title="Assistant only project check failed")
+        return None
+    view = _view([ref], user).get(ref) if ref else None
+    return {"id": ref, "title": str(view.get("title") or "")} if view else None
 
 
 def of_session(session_id) -> tuple[str, str, str]:
