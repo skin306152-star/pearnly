@@ -61,7 +61,7 @@ class Base(unittest.TestCase):
 
         self.enterContext(patch("pearnly_core.line_ui.outbox._store",
                                 return_value=SimpleNamespace(make_key=lambda key: key, execute_command=command)))
-        self.enterContext(patch("pearnly_core.line_ui.outbox._account", return_value="buyer"))
+        self.enterContext(patch("pearnly_core.line_ui.waiting._bound", return_value="buyer"))
         self.enterContext(patch("pearnly_erp_portal.access.guard.has",
                                 side_effect=lambda capability, user=None: capability in self.roles.get(user or frappe.session.user, set())))
         # 菜单卡（12-01，`line_chat_menu.card`）：词条原样、图标与网页入口用测试站点地址

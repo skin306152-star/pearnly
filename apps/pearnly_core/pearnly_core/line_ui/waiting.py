@@ -33,21 +33,29 @@ def _rows(flow, line_user_id) -> list:
     return [row for row in found if isinstance(row, dict) and row.get("name")]
 
 
+def _bound(line_user_id) -> str:
+    """此刻绑定的账号；查不了照抛（不当成「没绑定」：那样会把名单整份当成别人的）。"""
+    from pearnly_core import line_binding
+
+    return str(line_binding.user_of(line_user_id) or "")
+
+
 def listed(flow, line_user_id) -> list:
     """这个人还没出卡的票 ``[{"name", …放进时带的}]``，按先后；放进时的账号不是此刻绑定的那个的不列。"""
     try:
         rows = _rows(flow, line_user_id)
         if not rows:
             return []
-        account = outbox._account(line_user_id)
+        account = _bound(line_user_id)
         return [row for row in rows if not row.get("by") or row["by"] == account]
-    except Exception:  # noqa: BLE001 —— 读不到就这次不接，名单还在
+    except Exception:  # noqa: BLE001 —— 读不到就这次不接；名单不会因此丢（:func:`save` 只去掉调用方见过的）
         logger.warning("[line waiting] could not read", exc_info=True)
         return []
 
 
-def save(flow, line_user_id, rows) -> bool:
-    """名单写成 ``rows``（``[{"name", …}]``）：此刻还没出卡的全部；空的删掉。会话存好之后调。"""
+def save(flow, line_user_id, rows, seen=()) -> bool:
+    """会话存好之后写回：``rows``（``[{"name", …}]``）是此刻还没出卡的全部，``seen`` 是这一步经手过的票名（在会话里的、从名单接回的）。
+    名单里没经手过的照留（那次没读到、没接回来的），不整份盖掉；换绑前别人的去掉。空了就删。"""
     if not line_user_id:
         return False
     try:
@@ -55,6 +63,9 @@ def save(flow, line_user_id, rows) -> bool:
         full = _full(client, flow, line_user_id)
         by = outbox._acting()
         kept = [{**row, "by": row.get("by") or by} for row in rows or () if row.get("name")]
+        handled = {*seen, *(row["name"] for row in kept)}
+        kept += [row for row in _rows(flow, line_user_id)
+                 if row["name"] not in handled and (not row.get("by") or not by or row["by"] == by)]
         if kept:
             client.execute_command("SET", full, json.dumps(kept, ensure_ascii=False, default=str))
         else:
