@@ -81,9 +81,18 @@ class RegisterTests(unittest.TestCase):
 
     def test_every_choice_names_the_question_asked_before_the_start(self):
         found = [(ledger, row) for ledger, row in self.rows() if row["cls"] == cp.CHOICE]
-        self.assertEqual(sorted(row["name"] for _, row in found), ["service_output_vat_basis", "service_vat_basis", "unit"])
+        self.assertEqual(sorted(row["name"] for _, row in found),
+                         ["deposit_offset", "service_output_vat_basis", "service_vat_basis", "unit"])
+        fixed = set()
         for ledger, row in found:
+            if row["ask"] is None:   # 没有题、固定点一个钮：只许是登记了理由的那几项，而且要有固定的钮、不带按答案换钮
+                fixed.add((ledger, row["name"]))
+                self.assertTrue(row.get("auto") and row.get("button") and not row.get("answer"), row["name"])
+                continue
             self.assertIn(row["ask"], precheck.KINDS, row["name"])
+        # 12-22 主会话定：未冲定金提问固定不冲（直写从不冲定金，两种写法账上结果相同）；只此一项，再加要先定
+        self.assertEqual(fixed, set(cp.FIXED_ANSWER))
+        self.assertEqual(set(cp.FIXED_ANSWER), {(cp.EXPRESS, "deposit_offset")})
         self.assertEqual([row["name"] for row in cp.choices(cp.MRERP)], [])
 
     def test_a_wired_choice_clicks_the_button_of_the_answer_and_the_unwired_ones_are_the_registered_two(self):
@@ -99,7 +108,7 @@ class RegisterTests(unittest.TestCase):
             for option in row["options"]:
                 self.assertEqual(by_value.get(option["code"], row["button"]), option["button"], (row["name"], option))
         self.assertEqual(unwired, set(cp.NOT_WIRED))
-        self.assertLessEqual(len(cp.NOT_WIRED), 1)
+        self.assertLessEqual(len(cp.NOT_WIRED), 2)   # 单位框 + 12-22 的未冲定金提问（固定不冲，见 FIXED_ANSWER）；只许减少
 
 
 if __name__ == "__main__":
