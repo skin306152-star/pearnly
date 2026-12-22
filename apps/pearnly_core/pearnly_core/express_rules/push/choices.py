@@ -42,7 +42,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import book_questions, line_basis, reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -571,7 +571,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             receipts: Iterable = (), trace: Optional[Dict[str, List[Optional[str]]]] = None,
             refund: bool = False, book: str = "",
             undeclared_lines: bool = False, guided: bool = False,
-            items_status: str = "", party_account_ruled: bool = False, unattended: bool = False) -> Dict[str, Any]:
+            items_status: str = "", party_account_ruled: bool = False, unattended: bool = False,
+            line_asks: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """这张票在这份账套里的决定 → `{"applied": {...}, "needed": [...]}`。
 
     `config`：推送准备用的账套配置（含小助手上报的 `reported_customers / reported_suppliers / reported_products /
@@ -600,6 +601,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     （同任务默认；12-14 逐行按物料定科目只替代「记住的」，不推翻人设的规则）。不给（默认）没记过的品名逐行问。
     `unattended`：无人在场的写账（Cowork 文件夹 / 定时任务）：新建物料的「允许负库存」一律不写，连账套里人答过的 ``Y`` 也不用
     （用户口径「无人在场不写」，12-18 主会话按字面定）。不给（默认）与以前完全一样。
+    `line_asks`：``{asking, cost, document}``，已有物料的单位对不上与出库没有成本这两题（`line_basis`，12-22）：``config["book_facts"]``
+    （`book_questions.facts_of`）有这份账套的物料单位与结存时才判。不给（默认）与以前完全一样。
     `trace`：给了就就地记下「每一类用了哪几个归类键」`{kind: [subject | None]}`（None = 任务默认定的），
     `company_choices.decided_by` 据此说清按什么定的（第 2 期公司规则）；不给不记，结果不变。
     """
@@ -799,6 +802,13 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
                             lambda label: item_subject(direction, tax, name, label), chosen, used)
     if units:
         applied["units"] = units
+    if line_asks and rows_all:
+        applied.update(line_basis.decide(
+            zip(rows_all, line_kinds(rows_all, posting_kind, kinds)), facts=config.get("book_facts"), direction=direction, picked=items,
+            item_asked=[question["subject"] for question in needed if question.get("kind") == "item"], allowed=negallow,
+            subject_of=lambda label: item_subject(direction, tax, name, label), norm_of=norm_name, chosen=chosen, used=used, needed=needed,
+            asking=bool(line_asks.get("asking")), cost=str(line_asks.get("cost") or ""), document=str(line_asks.get("document") or ""),
+            book=book, new=NEW))
     lines = _stock_lines(fields, posting_kind, kinds)
 
     # ── 仓库：多仓账套的库存行进哪个仓 ──
@@ -1702,6 +1712,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
             value = units.get(norm_name(item.get("name")))
             if value and not str(item.get("code") or "").strip() and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["unit_code"] = value
+    line_basis.apply(payload.get("items"), applied, norm_name, common.STOCK_ITEM_MODES)
     services = applied.get("services") or {}
     for item in payload.get("items") or [] if services else ():
         # 销售服务行人怎么定的物料（载荷 25，`_sales_service_lines`）：只写到不动库存、没有行科目、没有自带码的服务行上

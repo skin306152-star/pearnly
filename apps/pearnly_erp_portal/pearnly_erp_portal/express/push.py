@@ -23,7 +23,7 @@ from pearnly_core.cc_desktop import books, devices, jobs
 from pearnly_core.cc_desktop.wire import ack_rules, link_contracts
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push import choices as choice_rules, line_basis
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies
@@ -158,6 +158,19 @@ def carry_party_answer(intake, doctype, name) -> bool:
     choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), value,  # overwrite-ok: 同一张票的同一个答案，换成单据的键
                      str(fields.get(f"{side}_name") or ""))
     return True
+
+
+def carry_cost_answers(intake, doctype, name) -> int:
+    """同 :func:`carry_party_answer`：CC 开始前答过的出库成本（`line_basis`，只管这一张）从收单的键转记到这张销售单自己的键上。回转了几条。"""
+    company, _direction, fields = _face(doctype, name) if doctype == SALES else (None, "", {})
+    ticket = str(fields.get("ticket_key") or "")
+    if not ticket:
+        return 0
+    before = line_basis.cost_prefix(intake)
+    found = choices.chosen_many(company, line_basis.COST, choices.under(company, line_basis.COST, before))
+    for subject, value in found.items():
+        choices.remember(company, line_basis.COST, line_basis.cost_prefix(ticket) + subject[len(before):], value)  # overwrite-ok: 同一张票的同一个答案，换成单据的键
+    return len(found)
 
 
 def answered_party(doc):

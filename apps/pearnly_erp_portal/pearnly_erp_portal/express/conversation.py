@@ -69,6 +69,12 @@ def task() -> str:
     return _TASK.get()
 
 
+def operating() -> bool:
+    """此刻是代录：代录交单带着任务号，或在代录任务的对话里判定。"""
+    sid = "" if _TASK.get() else session()
+    return bool(_TASK.get() or (sid and frappe.db.get_value(SESSION, {"session_id": sid}, "operator_task")))
+
+
 def handing_in() -> bool:
     """:func:`operator_handing_in` 范围里（代录交单正在提交收单记录）。"""
     return _HANDING_IN.get()

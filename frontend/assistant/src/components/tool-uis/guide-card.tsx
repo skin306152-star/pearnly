@@ -231,7 +231,8 @@ export function askQuestionsOf(card: GuideCardData, company = ""): AskQuestion[]
       ...(question.original?.url ? { original: question.original } : {}),
       ...(question.prompt ? { prompt: question.prompt } : {}),
       ...(question.search && company ? { search: { company, doc_id: question.docs?.[0] ?? "", kind: question.search } } : {}),
-      ...(question.free || (question.search && company) || long ? {} : { noOther: true }),
+      // 已有「选它填一个数」的选项（出库成本填单位成本）时，自己填的就在那一项里，不再另出「其他」（12-22）
+      ...((question.free && !options.some((o) => "entry" in o)) || (question.search && company) || long ? {} : { noOther: true }),
       // 「其他」里只认选中的那一项（服务端搜出来的、或大列表里就地找到的），只打了字不算答了（12-19 真机：打「5」不选，「提交」就亮）
       ...(!question.free && ((question.search && company) || long) ? { pickOnly: true } : {}),
       ...(long ? { choices: (question.options ?? []).flatMap((option, i) => isMarkerOption(option.code) ? [] : [{ code: option.code, name: texts[i]! }]) } : {}),

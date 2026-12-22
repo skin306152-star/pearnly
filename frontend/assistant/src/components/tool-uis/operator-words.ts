@@ -51,7 +51,9 @@ export const NEW_CODE = "__new__";
 export const EXPENSE_CODE = "__expense__";
 /** hint：这家以前记成的那一项（只标「推荐」、不选中，用户 12-17 存货题「保留推荐但不预选」） */
 /** ``branch``：对方档的分店号（服务端 `choices._party_options` 给，五位；总店 00000 不写）。 */
-export type ChoiceOption = { code: string; name: string; hint?: boolean; branch?: string };
+/** ``entry``：选它还要填一个数（填换算、填单位成本），``note``：那个数是每什么单位的（12-22）。 */
+export type ChoiceOption = { code: string; name: string; hint?: boolean; branch?: string; note?: string;
+  entry?: { input: "number"; min_exclusive?: string } };
 
 /** 代码就是选项的几项：现购 / 赊购、抵进项 / 记费用。 */
 const CODED: Record<string, () => string> = {

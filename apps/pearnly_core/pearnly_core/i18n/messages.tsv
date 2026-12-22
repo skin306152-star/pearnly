@@ -1275,6 +1275,8 @@ This credit sale has service lines. Select accrual or cash basis for service VAT
 The lines on the document do not add up to the total. Select record the amount only, or do not record.	票面明细与合计对不上，请选择只记金额或不入账。	รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก	明細が合計と一致しません。金額のみ記帳するか、記帳しないかを選択してください。	choice.why.detail
 This account set has several warehouses. Select the warehouse for this line.	此账套有多个仓库，请选择这一行物料的仓库。	ชุดบัญชีนี้มีหลายคลัง กรุณาเลือกคลังของสินค้ารายการนี้	この会計データには倉庫が複数あります。この明細の倉庫を選択してください。	choice.why.location
 The unit of this new item could not be determined. Select a unit.	无法确定这件新物料的单位，请选择单位。	ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ	この新しい品目の単位を特定できません。単位を選択してください。	choice.why.unit
+The unit on the document is not a unit of this item. Select a unit or enter a conversion.	票面单位不是该物料的单位，请选择单位或填写换算。	หน่วยนับในเอกสารไม่ใช่หน่วยนับของสินค้านี้ กรุณาเลือกหน่วยนับหรือกรอกอัตราแปลง	証憑の単位はこの品目の単位ではありません。単位を選択するか換算を入力してください。	choice.why.unit_existing
+This item has no cost to post. Select how to record the cost.	该物料没有可结转的成本，请选择成本的记法。	สินค้านี้ไม่มีต้นทุนสำหรับลงบัญชี กรุณาเลือกวิธีบันทึกต้นทุน	この品目には計上できる原価がありません。原価の記帳方法を選択してください。	choice.why.cost_basis
 This payment method has no receiving account yet. Select one.	这种收款方式还没有对应的收款科目，请选择。	วิธีรับเงินนี้ยังไม่มีบัญชีรับเงิน กรุณาเลือก	この入金方法には入金勘定がありません。選択してください。	choice.why.receipt
 No sales return account has been set for this account set. Select one.	此账套还没有记过销货退回科目，请选择。	ชุดบัญชีนี้ยังไม่มีบัญชีรับคืนสินค้า กรุณาเลือก	この会計データには売上返品の科目がありません。選択してください。	choice.why.refund
 This document has {0} items to select	这张票有 {0} 项需要选择	เอกสารนี้มี {0} รายการที่ต้องเลือก	この伝票で選択が必要な項目は {0} 件です	choice.manyTitle

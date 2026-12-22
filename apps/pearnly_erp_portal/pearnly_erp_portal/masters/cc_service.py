@@ -253,6 +253,9 @@ def _choice_subject(kind, subject, names) -> str:
         return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
     if kind == "negallow" and "|" in subject:
         return subject.rsplit("|", 1)[1]  # 新建物料的允许负库存（12-17）：归类键同存货题「方向|对方|品名」，写成品名
+    if kind == "unit" and "|" in subject:
+        # 单位：已有物料（``账套|unit|方向|物料码|票面单位``）写成「物料码 · 票面单位」，新物料（归类键同存货题）写成品名（12-22）
+        return " · ".join(subject.rsplit("|", 2)[1:]) if "|unit|" in subject else subject.rsplit("|", 1)[1]
     if kind == "intake_payment" and "|" in subject:
         party = subject.rsplit("|", 1)[1]
         return party[5:] if party.startswith("name:") else party

@@ -143,6 +143,10 @@ def _needed(row):
     return [item for item in needed if isinstance(item, dict) and item.get("kind") and item.get("subject")]
 
 
+# 选它还要填一个数的选项 → 名称词条（共用层术语表，同引导卡）
+ENTRY_NAMES = {"factor": "guide.option.unit.factor", "given": "guide.option.cost_basis.given"}
+
+
 def _options(item, data):
     """一项能选的值：写账规则给了就用给的，没给的（存货、费用科目、部门）从这份账套的主档里取。"""
     if item.get("options"):
@@ -153,8 +157,12 @@ def _options(item, data):
             options = [row for row in options if row.get("branch") == wanted] or options
         # 写账规则只给编码的固定选项（现购 / 赊购、权责发生制…）名称留空：各入口按类翻成人话（网页 `EXPRESS_OPTIONS`、CC
         # `operator-words` / 引导 `guide.option.<类>.<码>`）；拿编码填名称会让 CC 显示成「accrual accrual」（12-15）
-        rows = [{"code": str(row.get("code") or ""), "name": str(row.get("name") or ""),
-                 **({"branch": row["branch"]} if row.get("branch") else {})} for row in options]
+        # 选它还要填一个数的（填换算、填单位成本）带上名称：代录开始卡没有这几个词（12-22）
+        rows = [{"code": str(row.get("code") or ""),
+                 "name": str(row.get("name") or (_(ENTRY_NAMES[row["code"]]) if row.get("entry") else "")),
+                 **({"branch": row["branch"]} if row.get("branch") else {}),
+                 **({"entry": row["entry"]} if row.get("entry") else {}),
+                 **({"note": row["note"]} if row.get("note") else {})} for row in options]
         if item["kind"] == "party" and not item.get("existing_only"):
             rows.append({"code": choice_rules.NEW, "name": ""})
         return rows

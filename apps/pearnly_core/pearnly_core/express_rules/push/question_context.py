@@ -28,7 +28,7 @@ TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
 # 只管这一张的类（同 `write_precheck.contracts.PER_DOCUMENT_KINDS`；纯规则层不反向依赖写账前置，测试守两边一致）
 _PER_DOCUMENT = frozenset({"posting_kind", "detail", "cost_basis", "new_party", "new_item"})
-_LINE_KINDS = ("item", "location", UNIT, "account")  # 按行问的题（费用科目只有按「对方 × 品名」记的那种才是按行）
+_LINE_KINDS = ("item", "location", UNIT, "cost_basis", "account")  # 按行问的题（费用科目只有按「对方 × 品名」记的那种才是按行）
 
 
 def _party(fields: Mapping[str, Any], direction: str) -> tuple:
@@ -94,7 +94,7 @@ def _line(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) ->
 
 # 描述句（用户 12-17 定稿）：题型（对方档按方向分客户 / 供应商）+ 出题原因 → 词条键 ``choice.why.<键>``，四语在共用层术语表
 _WHY_FIXED = {"payment": "payment", "vat": "vat", "service_vat": "service_vat", DETAIL: "detail", LOCATION: "location", UNIT: "unit",
-              "receipt": "receipt", REFUND: "refund"}  # 部门不在这类（用户 12-17：上传前按批一个原生选择框，不加说明）
+              "receipt": "receipt", REFUND: "refund", "cost_basis": "cost_basis"}  # 部门不在这类（用户 12-17：上传前按批一个原生选择框，不加说明）
 
 
 def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direction: str) -> str:
@@ -116,6 +116,8 @@ def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direct
         return "choice.why.account_line" if _line(item, fields or {}, direction) else "choice.why.account_party"
     if kind == "service_vat" and direction == "sales":
         return "choice.why.service_vat_sales"  # 进项那句说的是赊购单（12-18 起销项各入口都问）
+    if kind == UNIT and item.get("existing"):
+        return "choice.why.unit_existing"  # 已有物料、票面单位不是它的单位（12-22）
     found = _WHY_FIXED.get(kind)
     return f"choice.why.{found}" if found else ""
 

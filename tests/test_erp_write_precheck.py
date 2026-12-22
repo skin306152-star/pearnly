@@ -72,6 +72,84 @@ class Waited(Precheck):
         self.assertEqual(self.precheck.waited(card.NOT_WRITABLE, E.NO_BOOK), {})
 
 
+class LineBasis(Precheck):
+    """已有物料的单位对不上、出库没有成本（`line_basis`，12-22）：只在 CC 对话的开始前判定里问，答了写进载荷；别处照旧写、不停。"""
+
+    ITEM = {"code": "ICE-01", "name": "น้ำแข็งแพ็ค", "kind": "stock", "unit": "ชน", "balance": "0", "std_cost": "0", "negallow": "Y"}
+
+    def setUp(self):
+        super().setUp()
+        pruned = mock.patch.object(choices, "_prune_per_document", lambda *args, **more: None)  # 清 90 天前的旧答案：替身没有日期函数
+        pruned.start()
+        self.addCleanup(pruned.stop)
+        self.key = self.computer([base.book()])[0]
+        self.masters(self.key, products=[self.ITEM], units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "ถง", "name": "ถุง"}],
+                     settings={"negallow": "Y", "negauth": "", "chkneglev": "0"})
+        self.sale = base.doc(direction="sales", ticket="LI-1", party={"code": "C1", "name": "Buyer", "tax_id": "", "branch": "00000"},
+                             items=[{"name": "น้ำแข็งแพ็ค", "code": "ICE-01", "unit": "ถุง", "qty": "10", "price": "30", "amount": "300.00",
+                                     "loccod": "", "stock": True}])
+
+    def judged(self, given=None, talking=True, operator=False):
+        with mock.patch.object(prepare.assistant_guided, "active", lambda: talking), \
+                mock.patch.object(prepare.conversation, "operating", lambda: operator):
+            return self.precheck.collect(self.push.SALES, "CO-1", lambda: copy.deepcopy(self.sale), given)
+
+    def written(self, operator=False):
+        with mock.patch.object(prepare.assistant_guided, "active", lambda: False), \
+                mock.patch.object(prepare.conversation, "operating", lambda: operator):
+            return self.write_prepare(self.sale)
+
+    def kinds(self, found):
+        return [item["kind"] for item in found["items"] if item["kind"] in ("unit", "cost_basis")]
+
+    def test_only_a_cc_conversation_is_asked_and_operator_tasks_only_the_unit(self):
+        self.assertEqual(self.kinds(self.judged()), ["unit", "cost_basis"])
+        self.assertEqual(self.kinds(self.judged(operator=True)), ["unit"])
+        self.assertEqual(self.kinds(self.judged(talking=False)), [])
+        self.assertNotIn("unit", str(self.written().get("hold")))      # 真正写的那条：没答也不停
+
+    def test_answers_reach_the_payload_and_the_cost_is_for_this_record_only(self):
+        found = self.judged()
+        asked = {item["kind"]: item for item in found["items"]}
+        for item in found["items"]:
+            if item["kind"] not in ("unit", "cost_basis"):
+                choices.remember("CO-1", item["kind"], item["subject"], item["value"] or item["options"][0]["code"])
+        answers = [{"kind": "unit", "subject": asked["unit"]["subject"], "value": "factor:6"},
+                   {"kind": "cost_basis", "subject": asked["cost_basis"]["subject"], "value": "7.5"}]
+        with self.assertRaises(frappe.ValidationError):               # 要填数的只答编码：整批拒
+            self.precheck.save("CO-1", self.judged(), [{**answers[0], "value": "factor"}])
+        self.assertEqual(self.precheck.save("CO-1", self.judged(self.precheck.given_of(answers)), answers), 2)
+        line = self.written()["payload"]["items"][0]
+        self.assertEqual({key: line.get(key) for key in ("factor", "cost_choice", "cost", "unit_code")},
+                         {"factor": "6", "cost_choice": "given", "cost": "7.5", "unit_code": None})
+        self.assertNotIn("cost_choice", self.written(operator=True)["payload"]["items"][0])  # 代录单带成本键会被整单拒收
+        self.assertEqual(self.kinds(self.judged()), [])
+        with mock.patch.object(self.push, "_face", lambda doctype, name: ("CO-1", "sales", {"ticket_key": "SI-9"})):
+            self.assertEqual(self.push.carry_cost_answers("LI-2", self.push.SALES, "SAL-1"), 0)
+            self.assertEqual(self.push.carry_cost_answers("LI-1", self.push.PURCHASE, "PD-1"), 0)
+            self.assertEqual(self.push.carry_cost_answers("LI-1", self.push.SALES, "SAL-1"), 1)
+        self.sale["ticket"] = "SI-9"                                   # 提交成销售单：同一张票，不再问，照答的写
+        self.assertEqual(self.kinds(self.judged()), [])
+        self.assertEqual(self.written()["payload"]["items"][0].get("cost"), "7.5")
+        self.sale["ticket"] = "LI-2"
+        self.assertEqual(self.kinds(self.judged()), ["cost_basis"])
+
+    def test_questions_bound_to_an_item_nobody_picked_are_not_shown(self):
+        """物料题没答时判定拿第一件试着往下看：那一件的单位、成本不能当题出；答了是哪一件才出。"""
+        self.sale["items"][0].update(name="ของอื่น", code="")
+        found = self.judged()
+        item = next(row for row in found["items"] if row["kind"] == "item")
+        self.assertTrue(all(row["when"]["value"] == choice_rules_new() for row in found["items"] if row.get("when")))
+        picked = self.judged({"item": {item["subject"]: "ICE-01"}})
+        self.assertEqual([row["when"]["value"] for row in picked["items"] if row["kind"] == "unit"], ["ICE-01"])
+
+
+def choice_rules_new():
+    from pearnly_core.express_rules.push import choices as rules
+
+    return rules.NEW
+
+
 class Collect(Precheck):
     def test_two_books_and_the_expense_account_come_in_one_pass_without_remembering(self):
         first, _second = self.two_books()
