@@ -157,6 +157,9 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
             # 原来这里不出题，账套有几个已关联菜单时每张都停在「先选导入菜单」，CC 里没处选）
             frappe.db.rollback()
             legacy = legacy or {"state": "blocked", "message": str(_("push.adapter_not_connected"))[:300]}
+            stopped = _kind_stop(doc, loaded.endpoint.get("adapter"))
+            if stopped:
+                return {**base, "state": card.NOT_WRITABLE, "reason": stopped, "legacy": legacy}
             if loaded.endpoint.get("adapter") == MRERP and not _operator_session():
                 # 代录对话不问：代录是 CC 桌面版在 MR.ERP 网页里录，不走导入菜单
                 from pearnly_cowork.assistant.guided import push_setup
@@ -173,6 +176,10 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
         return {**base, "state": card.NOT_WRITABLE, "reason": message, "legacy": legacy,
                 **({"target": target} if target else {})}
     frappe.db.rollback()  # 只是看
+    stopped = _kind_stop(doc, "express")
+    if stopped:
+        return {**base, "state": card.NOT_WRITABLE, "reason": stopped, "target": target,
+                "legacy": legacy or {"state": "blocked", "message": stopped[:300], "target": target}}
     # 同原来的预检：回滚后重新锁上连接再取要选的项（读主档的请求同一时刻只排一个）
     loaded = connections.read_for_push(doc.push_connection, doc.workspace, doc.client, lock=True)
     row = _row(doc)
@@ -222,7 +229,7 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
             items.append(department)
     items.extend(decided_items(decision, found["fields"], found["direction"]))
     if (view.get("stock_group") or {}).get("reason") == stock_acc_group.REASON_ACC_GROUP_MISSING:
-        # 一个合格的存货科目组都没有：没得选，要在 Express 里配（写不了，列事实；LINE 出卡前说这句、卡上不放保存）
+        # 一个合格的存货科目组都没有：没得选，要在 Express 里配（写不了，列事实；LINE 卡底写这句、卡上不放保存）
         return _with_menu({**out, "state": card.NOT_WRITABLE, "reason": str(_("intake.error.STOCK_ACC_GROUP_UNFIT")),
                            "reason_code": stock_acc_group.REASON_ACC_GROUP_MISSING}, menu)
     group = _stock_group_item(view, doc)
@@ -236,6 +243,20 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
         # 什么都不用定（全部已定）才给：还有预选 / 未定的项时写法要等人答完、重判后再看
         out["planned"] = view["planned"]
     return _with_menu(_with_menu({**out, "state": card.CHECK, "items": items}, menu), dialog)
+
+
+def _kind_stop(doc, adapter) -> str:
+    """借项 / 贷项通知单、外币票：推之前一定停、复核卡上改票面数字也没用，出题前就列「写不了」（12-22；同一判据 `service.face_stop`）。
+    缺金额、缺单号、日期不在此列：复核卡上能当场补，照旧先复核。回那句现有原因，没有回空。"""
+    from pearnly_core.express_rules.push import face_stop
+    from pearnly_cowork.push.application import service
+
+    reason = service.face_stop(doc, adapter)
+    if not face_stop.by_kind(reason):
+        return ""
+    from pearnly_cowork.push import export_facts
+
+    return str(export_facts.reason_text(reason))
 
 
 def _menu_stop(doc) -> dict:
@@ -931,18 +952,24 @@ def line_ticket(history, finished=False) -> dict:
     """LINE 识别完、出卡前问这张票的题（`line.ask`，用户 11-19）：交给共用出题器的「公司」与每题开头那行（对方 · 单据号）。
     归得上公司主档（:func:`_company_of`）回那家；归不上、但推送去向的连接上有能写这张票的账套：回 ``ticket:<单号>``，判定先问「写进
     哪本账套」（:func:`_ticket`），选了按那本建 / 认公司主档再问剩下的（主会话 11-19：不能有 LINE 问不了）；一本可选的都没有回
-    ``refused``（一句事实，不出卡）。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
-    11-19）回 ``hold``（那句现有原因：出卡前说这句、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
+    ``refused``（一句事实，不出卡）。票面推之前一定会停的（借项 / 贷项单、外币、日期不合理、缺总额 / 单号 / 日期、金额不闭合：
+    `service.face_stop`，与推送同一判据，12-22）一开始就回 ``hold``（那句现有原因）：不出题，直接出不带「保存」的卡。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
+    11-19）回 ``hold``（那句现有原因：写在卡底、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
     ``payment``（卡上的付款方式照它写，票面写明的不在此列）。LINE 域只经这一个函数用到助手域（`architecture.md` 的
     line → assistant）。"""
     from pearnly_core.express_rules.contracts.history import primary_page_fields
     from pearnly_cowork.history import storage
+    from pearnly_cowork.push import export_facts
+    from pearnly_cowork.push.application import service
 
     scope.require("intake")
     doc = storage.read(history)
     fields = primary_page_fields(json.loads(doc.pages or "[]")) or {}
     number = str(fields.get("invoice_number") or getattr(doc, "invoice_no", "") or "")
     heading = " · ".join(part for part in (_party(doc, fields), number) if part)
+    stopped = service.face_stop(doc)
+    if stopped:
+        return {"company": "", "heading": heading, "hold": str(export_facts.reason_text(stopped))}
     company = _company_of(doc)
     if finished:
         found = document(history)

@@ -1071,8 +1071,8 @@ class LineItems(Base):
         self.enterContext(patch.object(line_questions, "_doc", side_effect=lambda name: self.docs[name]))
         self.enterContext(patch.object(line_items, "_save_choices",
                                        side_effect=lambda name, value: setattr(self.docs[name], "line_choices", json.dumps(value))))
-        self.enterContext(patch.object(line_questions, "_card", side_effect=lambda doc, save=True:
-                                       {"card": doc.name, **({} if save else {"save": False})}))
+        self.enterContext(patch.object(line_questions, "_card", side_effect=lambda doc, stop="", result=None:
+                                       {"card": doc.name, **({"stop": stop} if stop else {})}))
         self.cancelled = []
         self.enterContext(patch.object(intake, "cancel_card", side_effect=lambda name: self.cancelled.append(name)
                                        or {"cancelled": True}))
@@ -1713,11 +1713,10 @@ class LineItems(Base):
         self.assertEqual(self.replies[-1], [{"card": "LI-1"}])
 
     def test_no_fit_inventory_account_group_says_why_and_the_card_has_no_save(self):
-        """没有合格的组可选（只能会计在 Express 里改科目）：出卡前一句现有原因，卡上不放「保存」。"""
+        """没有合格的组可选（只能会计在 Express 里改科目）：卡底写那句现有原因，不放「保存」。"""
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         self.judge.facts["I:LI-1"] = {"state": "not_writable", "reason": "stock_acc_group_missing"}
-        self.assertEqual(self.begin("LI-1"), [{"type": "text", "text": "express.error.STOCK_ACC_GROUP_UNFIT"},
-                                              {"card": "LI-1", "save": False}])
+        self.assertEqual(self.begin("LI-1"), [{"card": "LI-1", "stop": "express.error.STOCK_ACC_GROUP_UNFIT"}])
 
     def test_a_wait_a_person_must_clear_is_said_before_the_card_and_save_stays(self):
         """12-03 B 下半截：判定在等要人处理的事（没有能写的电脑、电脑没开…）：卡前先说那句原因，卡上「保存」照留；在读的不说。"""
@@ -3744,7 +3743,8 @@ class CardShape(Base):
         doc = _doc()
         result = json.loads(doc.result)
         self.card(doc, result, {})
-        bare = line_cards.preview(doc, result, {}, save=False)
+        bare = line_cards.preview(doc, result, {}, stop="why it cannot be entered")
+        self.assertEqual(bare["contents"]["body"]["contents"][-1]["text"], "why it cannot be entered")
         self.assertEqual([button["action"]["label"] for button in bare["contents"]["footer"]["contents"]], ["Edit", "Cancel"])
 
     @staticmethod

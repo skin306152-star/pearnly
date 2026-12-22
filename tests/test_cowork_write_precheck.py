@@ -102,12 +102,12 @@ def _real(relative):
 def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_book=None, direction="purchase",
          mismatch=None, config=None, accounts=None, planned=None, hinted=None,
          menu_memory=None, record_book=("C9", "K9"), menu=None, stock_needed=None, stock_group=None, company="CO1", catalog=None,
-         posting=None):
+         posting=None, face="", adapter="express"):
     """真加载判定模块；``needed``：写账规则要选的项；``block``：录不录的原因码；``goods``：商品单要选入账方式；``planned``：
     没有要选的项时推送服务给的「会怎么写」；``hinted``：带了用户说的费用类别时科目建议换成的顺序（同 `service._suggest`）；
     ``stock_group``：推送试算判出新建库存品的存货科目组还没定时选择项视图里的 ``stock_group``（`service._choices`）；``company``：这张票归的公司（`pending.company_for`，
     可传函数按单据算）；``catalog``：推送去向连接 C1 的账套目录（行带 ``co`` = 公司身份，``ok`` 为假 = 不能建主档）；
-    ``posting``：推送服务判出的入账类型与来源（`service._choices` 第三项，如这家选过的 ``("service", "company_choice")``）。"""
+    ``posting``：推送服务判出的入账类型与来源（`service._choices` 第三项，如这家选过的 ``("service", "company_choice")``）；``face``：票面推之前一定停在哪的原因码（`service.face_stop`）。"""
     calls = []
     doc = doc or document()
     fields = json.loads(doc.pages)[0]["fields"]
@@ -141,7 +141,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
     service = ns(
         RESULT_UNKNOWN="push.result_unknown", _document_block=lambda d: block, _express_context=lambda *a: dict(found),
         _operator_target=lambda *a: dict(target), _require_matching_account=matching, _choices=choices,
-        _fixed=lambda *a: None,
+        _fixed=lambda *a: None, face_stop=lambda doc, adapter="": face,
         _document_payment=lambda d, fields, direction, items: calls.append(("doc_payment", d.name, items)) or items[-1]["value"],
         _account_row=lambda *a: {"attributes": {"tax_id": "0105555000099"}}, operator_owned=lambda d: False,
         save_choices=lambda *args, **kw: calls.append(("save",) + args + ((kw,) if kw else ())) or {
@@ -163,7 +163,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
                    facts=lambda connection: {"account_sets": list(catalog or [])},
                    create=lambda connection, key: calls.append(("create", connection, key)) or {"name": "CO9"},
                    forget_cache=lambda: calls.append(("forget",)))
-    connections = ns(read_for_push=lambda *a, **k: ns(endpoint={"adapter": "express"}, doc=ns(name="C1")),
+    connections = ns(read_for_push=lambda *a, **k: ns(endpoint={"adapter": adapter}, doc=ns(name="C1")),
                      choose_stock_acc_group=lambda *a: calls.append(("stock_group",) + a))
     memory = dict(menu_memory or {})  # {(连接, 账套, 单种): 菜单文字}
 
@@ -183,7 +183,7 @@ def load(doc=None, *, block=None, needed=(), decided=None, goods=False, stop_boo
         "pearnly_cowork": ns(), "pearnly_cowork.access": ns(scope=ns(require=lambda *a: None)),
         "pearnly_cowork.access.scope": ns(require=lambda *a: None),
         "pearnly_cowork.push": ns(lifecycle=ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
-                                  choices=choice_store),
+                                  choices=choice_store, export_facts=ns(reason_text=lambda code: "T:" + code)),
         "pearnly_cowork.push.choices": choice_store,
         "pearnly_cowork.push.lifecycle": ns(result_unknown=lambda status, reason: reason == "UNKNOWN"),
         "pearnly_cowork.push.application": ns(service=service, goods_posting=ns(
@@ -501,6 +501,28 @@ class StockGroupAndLine(unittest.TestCase):
         self.assertNotIn("stock_group", {i["kind"] for i in found["items"]})
         self.assertEqual(found["planned"], {"payment": "cash"})
         self.assertNotIn("hold", module.line_ticket("h1", finished=True))
+
+    def test_a_document_its_face_will_stop_holds_the_line_card_before_any_question(self):
+        """12-22：推之前一定会停的票面原因（借项 / 贷项单、外币、缺总额……）LINE 一开始就说，不先问一圈。"""
+        for face in ("debit_note", "amounts_not_consistent", "mrerp_credit_note"):
+            module, calls, patcher = load(needed=(PAYMENT,), face=face)
+            for finished in (False, True):
+                self.assertEqual(module.line_ticket("h1", finished=finished),
+                                 {"company": "", "heading": "ร้าน A · INV-1", "hold": "T:" + face})
+            self.assertEqual([call for call in calls if call[0] == "choices"], [])
+            patcher.stop()
+
+    def test_the_guide_card_says_a_debit_note_before_asking_and_leaves_what_the_review_can_fix(self):
+        """CC 引导卡、代录、待处理同一份判定：借项 / 贷项 / 外币列「写不了」、不出题；缺总额这类复核卡上能补，照旧先出题。"""
+        for adapter, face in (("express", "debit_note"), ("express", "currency_not_thb:usd"), ("mrerp", "mrerp_credit_note")):
+            module, _calls, patcher = load(needed=(PAYMENT,), face=face, adapter=adapter)
+            found = module.document("h1", conversation=True)
+            self.assertEqual((found["state"], found["reason"], found["items"]), (card.NOT_WRITABLE, "T:" + face, []))
+            self.assertEqual(found["legacy"]["state"], "blocked")
+            patcher.stop()
+        module, _calls, patcher = load(needed=(PAYMENT,), face="amounts_not_consistent")
+        self.addCleanup(patcher.stop)
+        self.assertEqual(module.document("h1", conversation=True)["state"], card.CHECK)
 
     def test_the_final_line_check_gives_the_payment_the_document_will_be_entered_with(self):
         """12-22：LINE 卡片的付款方式照答过的 / 记住的写。没定的不给（卡上照票面）。"""

@@ -14,6 +14,7 @@ from pearnly_cowork.connections import access as connection_access
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.connections import preparation as preparation_sources
 from pearnly_core.assistant import guided as assistant_guided
+from pearnly_core.express_rules.push import face_stop as face_rules
 from pearnly_core.express_rules.push import stock_acc_group
 from pearnly_core.express_rules.targets import stock_groups
 from pearnly_cowork.contracts import document_policy as policy_rules
@@ -1060,6 +1061,18 @@ def assess(history, connection, account_set_key=None, posting_kind=None, *, fixe
 
     return assessing.run(history, connection, account_set_key, posting_kind, fixed=fixed, trigger=trigger,
                          route_device=route_device, today=today, task_since=task_since)
+
+
+def face_stop(doc, adapter="") -> str:
+    """这张票的票面推之前一定停在哪（`express_rules.push.face_stop`，与推送准备、MR.ERP 分流同一判据）→ 原因码；不停、没有去向回空。
+    LINE 出卡前、写账前置判定用；只读。``adapter`` 不给就按票上的去向连接取。"""
+    adapter = adapter or (connections.adapter_of(doc.push_connection) if doc.push_connection else "")
+    if not adapter or getattr(doc, "last_push_status", None) in ("pending", "success"):
+        return ""
+    history_value = storage.project(doc)
+    history_value.update(id=doc.name, client_id=doc.client or None, workspace_client_id=doc.workspace)
+    return face_rules.of(adapter, flatten_history_for_mrerp(history_value),
+                         today=datetime.now(ZoneInfo("Asia/Bangkok")).date()) or ""
 
 
 def _express_facts(doc, loaded, account_set_key):

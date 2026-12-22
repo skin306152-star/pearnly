@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from pearnly_core.express_rules.contracts import push as direction_mod
 from pearnly_core.express_rules.contracts.push import clean_tax_id
 from pearnly_core.express_rules.push.account_rules import account_set_allowed, chart_codes, wire_account_set
-from pearnly_core.express_rules.push.doc_sanity import check_document
+from pearnly_core.express_rules.push import face_stop
 from pearnly_core.express_rules.push.mapper import build_express_payload
 from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
 from pearnly_core.express_rules.push.history import flatten_history_for_mrerp
@@ -259,9 +259,9 @@ def preflight_express(
         pf.checks.append(Check("direction_enabled", OK))
 
         # 单据防呆(确定性):外币/贷项/未来日期等"不该当普通票直推"的单据 → 转人工。
-        doc_reason = check_document(flat.get("fields") or {}, flat, today=context.today)
         # 写账前的通用护栏（`tax_documents.ledger_guard`）：缺总额、金额不闭合、完整税票只读到总额、缺单号 / 日期 → 转人工
-        doc_reason = doc_reason or ledger.express_reason(flat)
+        # 两条合成一处（`face_stop`），LINE 出卡、CC 出题前用同一个
+        doc_reason = face_stop.express(flat, today=context.today)
         if doc_reason:
             return _block(
                 pf,
