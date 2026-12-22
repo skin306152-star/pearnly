@@ -145,7 +145,9 @@ def recognize_original(stored, filename, page_count, anchor_year, on_pages=None,
     """原件存在甲骨文（ADR-023，``files.service.edge_original``）：只交 ``(对象名, sha256)``，甲骨文读文件、转正、渲染、交 Claude。
     返回同 :func:`recognize`。甲骨文连不上抛 ``Deferred``（原件就在那台上，等它回来再读）。"""
     started = time.monotonic()
-    outcome = client.read_original("voucher", *stored, on_pages=on_pages)
+    # 登记成几页的图片只有多页 TIFF
+    frames = page_count if (mimetypes.guess_type(filename or "")[0] or "").startswith("image/") else 1
+    outcome = client.read_original("voucher", *stored, on_pages=on_pages, frames=frames)
     if not outcome.get("read"):
         raise ContentError(ALL_UNREAD)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))

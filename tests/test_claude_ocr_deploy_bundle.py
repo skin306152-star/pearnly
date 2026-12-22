@@ -74,6 +74,12 @@ class Bundle(unittest.TestCase):
     def test_the_originals_walk_follows_lazy_imports(self):
         self.assertIn("local_file", originals_needed())  # checks.inspect 函数体里导入
 
+    def test_cloud_run_ships_the_modules_the_file_checks_import(self):
+        """谷歌路线的识别镜像也逐个文件挑着带原件层：检查、取页用到的同样一个不能少（12-22）。"""
+        shipped = (ROOT / "infrastructure/cloud-run/cowork-ocr.Dockerfile").read_text()
+        for module in ("rules", "checks", "local_file", "frames"):
+            self.assertIn(f"originals/{module}.py", shipped)
+
     def test_the_consistency_table_dependency_is_found(self):
         self.assertIn("tax_documents", needed())
 
