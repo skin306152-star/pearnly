@@ -148,8 +148,11 @@ class Prices(unittest.TestCase):
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in ("PRICE", "HAIKU", "OPUS") \
                     or isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple):
                 exec(compile(ast.Module([node], []), "engine", "exec"), {}, found)  # noqa: S102 — 只取常量
-        self.assertEqual((found["HAIKU"], found["OPUS"]), (ai.HAIKU, ai.OPUS))
-        self.assertEqual(found["PRICE"], ai.PRICE)
+        # 型号各自换（12-22 识别先换 Opus 5.6，代录另行实测再换）：两边都有的型号同价，Haiku / Opus 两档的价也一致
+        self.assertEqual(found["HAIKU"], ai.HAIKU)
+        self.assertEqual({m: found["PRICE"][m] for m in found["PRICE"] if m in ai.PRICE},
+                         {m: ai.PRICE[m] for m in ai.PRICE if m in found["PRICE"]})
+        self.assertEqual(found["PRICE"][found["OPUS"]], ai.PRICE[ai.OPUS])
 
 
 class OlderCcDesktop(unittest.TestCase):
