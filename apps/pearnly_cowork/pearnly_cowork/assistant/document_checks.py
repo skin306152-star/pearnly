@@ -60,11 +60,19 @@ def recent(name, limit=EDITS_SHOWN) -> list:
     return out
 
 
+def _push_code(reason) -> str:
+    reason = str(reason or "")
+    if not reason.startswith("[OPERATOR_"):
+        return reason
+    from pearnly_core.express_operator import feed
+
+    return feed.model_reason(reason)  # 录单模型写的话不给对话模型
+
+
 def checks(doc, fields) -> dict:
     """这张单的自检（空的项不给）：``recognition`` 识别时留下的复核原因码；``ledger`` 写账前护栏的原因码（不为空就不会写账）；
     ``items`` 明细对账（mismatch / incomplete：表头闭合时照写表头，明细没写进去）；``push`` 推送停下 / 失败的原因码。"""
     from pearnly_core.express_rules.contracts.line_items import review_status
-    from pearnly_core.express_operator import feed
     from pearnly_core.express_rules.push import ledger
 
     recognition = []
@@ -73,5 +81,5 @@ def checks(doc, fields) -> dict:
         if code and code not in recognition:
             recognition.append(str(code))
     out = {"recognition": recognition, "ledger": ledger.reasons({"fields": fields or {}}),
-           "items": review_status(fields or {}), "push": feed.model_reason(doc.get("last_push_reason"))[:300]}
+           "items": review_status(fields or {}), "push": _push_code(doc.get("last_push_reason"))[:300]}
     return {key: value for key, value in out.items() if value}
