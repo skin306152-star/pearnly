@@ -423,7 +423,7 @@ def test_a_given_cost_is_carried_like_a_standard_cost(acct):
     assert (mode["reason"], mode["created"], mode["name"]) == (SS.REASON_COST_GIVEN, True, NEW) and "cost_ignored" not in mode
 
 
-def test_no_cost_carried_is_the_old_way_of_writing(acct, tmp_path):
+def test_no_cost_carried_is_the_old_way_of_writing(acct, tmp_path, frozen_clock):
     """cost_choice = none 等于现在的写法：与不带这个键的版本 20 载荷写出的每一张表逐字节相同。"""
     import shutil
 
