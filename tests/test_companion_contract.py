@@ -2878,5 +2878,70 @@ class LineDecisionSharedTest(unittest.TestCase):
                 self.assertIn("uses_account_item", calls)
 
 
+class CatalogCompleteness(unittest.TestCase):
+    """主档目录报没报全（12-22 限制整改 M1）：旧桌面版读到 2 万行（科目表 3000 行）就停、不说，服务端按恰好这么多行认作没报全；新桌面版
+    读全，读不全的明说（``catalog.truncated``、上报体的 ``accounts_truncated``）。没报全时「没读到」不当成账套里没有。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.cc_desktop.wire import report_rules
+        from pearnly_core.express_rules.push import choices
+        cls.rules, cls.choices = report_rules, choices
+
+    def test_the_desktop_either_stops_where_the_server_expects_or_says_so(self):
+        probe, chart = COMPANION / "catalog_probe.py", COMPANION / "account_probe.py"
+        limit = _int_constant(probe, "_MAX_CATALOG")
+        if limit is not None:
+            self.assertEqual(limit, self.rules.OLD_DESKTOP_CATALOG)
+        else:  # 去掉上限的桌面版每次都带这一键（报全了给空列表）：恰好 2 万行的账套不再被当成没报全
+            self.assertIn(f'"{self.rules.TRUNCATED}"', probe.read_text(encoding="utf-8"))
+        limit = _int_constant(chart, "_MAX_CHART")
+        if limit is not None:
+            self.assertEqual(limit, self.rules.OLD_DESKTOP_ACCOUNTS)
+        else:
+            source = "".join(path.read_text(encoding="utf-8") for path in COMPANION.glob("*.py"))
+            self.assertIn(f'"{self.rules.ACCOUNTS_TRUNCATED}"', source)
+
+    def test_the_server_tells_a_cut_catalog_from_a_whole_one(self):
+        full, part = [{"code": "x"}] * self.rules.OLD_DESKTOP_CATALOG, [{"code": "x"}] * 5
+        found = self.rules.catalog_incomplete
+        self.assertEqual(found({"products": full, "customers": part, "suppliers": full}), ["products", "suppliers"])
+        self.assertEqual(found({"products": full, "customers": part, "truncated": []}), [])          # 新版说报全了
+        self.assertEqual(found({"products": part, "truncated": ["customers", "odd"]}), ["customers"])  # 新版明说没报全
+        self.assertEqual(found({}), [])
+        accounts = [{"code": "x"}] * self.rules.OLD_DESKTOP_ACCOUNTS
+        self.assertTrue(self.rules.accounts_incomplete({"accounts": accounts}))
+        self.assertFalse(self.rules.accounts_incomplete({"accounts": accounts, "accounts_truncated": False}))
+        self.assertTrue(self.rules.accounts_incomplete({"accounts": [], "accounts_truncated": True}))
+        self.assertFalse(self.rules.accounts_incomplete({}))
+
+    def test_what_was_not_read_is_not_taken_for_missing(self):
+        fields = {"seller_name": "บริษัท คาร์ไฟว์ จำกัด", "seller_tax": "0105551000001", "seller_branch": "00000", "payment_status": "unpaid",
+                  "items": [{"name": "ค่าบริการ", "qty": "1", "price": "100", "subtotal": "100"}]}
+        near = {"code": "S1", "name": "บริษัท คาร์ไฟร์ จำกัด", "tax_id": "0105552000005", "branch": "00000"}
+        config = {"reported_suppliers": [near], "reported_products": [], "reported_customers": [],
+                  "reported_accounts": [{"code": "5000-00", "name": "x"}]}
+        cut = {**config, "reported_catalog_incomplete": ["suppliers"], "reported_accounts_incomplete": True}
+
+        def applied(config, remembered=None):
+            return self.choices.resolve(fields, direction="purchase", posting_kind="service", config=config,
+                                        remembered=remembered or {})["applied"]
+
+        # 只看到一个名称相近、税号不同的档：报全了 → 定「新建」；没报全 → 不定，电脑写入时按账套现状认
+        self.assertEqual(applied(config).get("party"), self.choices.NEW)
+        self.assertNotIn("party", applied(cut))
+        # 记过的对方档、科目不在报来的那一段里：报全了 → 已删，不用；没报全 → 照用
+        party = self.choices.party_subject("purchase", fields["seller_tax"], "00000", fields["seller_name"])
+        account = self.choices.supplier_subject("purchase", fields["seller_tax"], fields["seller_name"])
+        remembered = {"party": {party: "S9"}, "account": {account: "5999-00", self.choices.item_subject(
+            "purchase", fields["seller_tax"], fields["seller_name"], "ค่าบริการ"): "5999-00"}}
+        self.assertNotEqual(applied(config, remembered).get("party"), "S9")
+        self.assertEqual(applied(cut, remembered).get("party"), "S9")
+        self.assertNotIn("5999-00", str(applied(config, remembered)))
+        self.assertIn("5999-00", str(applied(cut, remembered)))
+        self.assertEqual(config["reported_suppliers"], [near])   # 不改传进来的资料
+
+
 if __name__ == "__main__":
     unittest.main()

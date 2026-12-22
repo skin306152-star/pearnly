@@ -228,7 +228,8 @@ def _party(item, data):
     branch = data.get("branch")
     value = party(rows, data.get("counts"), branch)
     if value == NEW:
-        return value, card.RULE, NOTE_NOT_IN_BOOK
+        # 对方档没报全（`choices.incomplete`）：没看到这个分店不等于没有，不推荐新建
+        return ("", "", "") if item.get("incomplete") else (value, card.RULE, NOTE_NOT_IN_BOOK)
     if not value:
         return "", "", ""
     exact = [row for row in rows if branch5(row.get("branch")) == branch5(branch)]

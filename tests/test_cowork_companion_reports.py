@@ -164,7 +164,7 @@ class CompanionReportTests(unittest.TestCase):
     def test_raw_limits_do_not_truncate_projection_input(self):
         plan = plan_report({"account_sets": [{"code": str(i)} for i in range(51)],
                             "accounts": [{"code": str(i)} for i in range(3001)]}, {}, NOW)
-        self.assertEqual(plan.response["accounts_received"], 3000)
+        self.assertEqual(plan.response["accounts_received"], 3001)
         self.assertEqual(len(plan.observations[0]["account_sets"]), 51)
 
     def test_every_selectable_account_set_is_kept_for_the_push_checks(self):

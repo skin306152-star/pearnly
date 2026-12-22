@@ -247,6 +247,33 @@ def _several_parties(fields, direction, tax, branch, name, same_tax, remembered,
     needed.append(several_party_question(fields, direction, same_tax))
 
 
+def incomplete(config, key) -> bool:
+    """账套上报的这张主档（``reported_*``）没报全（大账套，旧桌面版只报前一段，`cc_desktop.wire.report_rules.catalog_incomplete`）：
+    里面找不到**不等于账套里没有**——不自动定「新建」、记过的值不因找不到作废，交 CC 桌面版写入时按账套现状认（12-22 M1）。"""
+    config = config or {}
+    if key == "reported_accounts":
+        return config.get("reported_accounts_incomplete") is True
+    return key[len("reported_"):] in (config.get("reported_catalog_incomplete") or ())
+
+
+def _with_remembered(config, remembered, fixed):
+    """没报全的科目表、对方档里补上记过的编码（只有码、没有名称税号）：它们是在这份账套里选过的，不因为没报到就当成已删。
+    物料不补：分不出库存品与否，照问。都报全了原样回。"""
+    extra = {"reported_accounts": [value for kind in ("account", "receipt", pos_contract.REFUND_KIND)
+                                   for value in [*(remembered.get(kind) or {}).values(), (fixed or {}).get(kind)]],
+             "reported_customers": [value for key, value in (remembered.get("party") or {}).items() if str(key).startswith("sales|")],
+             "reported_suppliers": [value for key, value in (remembered.get("party") or {}).items() if str(key).startswith("purchase|")]}
+    out = dict(config)
+    for key, values in extra.items():
+        rows = config.get(key)
+        if not isinstance(rows, list) or not incomplete(config, key):
+            continue
+        known = _codes(_rows(rows)) | {NEW}
+        missing = dict.fromkeys(code for code in (str(value or "").strip() for value in values) if code and code not in known)
+        out[key] = [*rows, *({"code": code} for code in missing)]
+    return out
+
+
 def several_party_rows(config, direction, tax) -> List[Dict[str, Any]]:
     """这份账套里与这个 13 位税号相同的对方档（销项客户 / 进项供应商）；两个以上 = 「同税号几个档」（12-14 用户：每批必选、
     不记忆、不预选、没答不写）。所有决定对方的来源都先过这里（`_decide_party` 第一步），新增来源不经这里不许定对方
@@ -345,7 +372,7 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
             # ``similar``：候选只是名称相近（不是同税号的档），预选不推荐（`write_precheck.preselect._party`）
             needed.append({"kind": "party", "subject": subject, "label": name, "similar": True,
                            "options": _party_options(candidates) + [{"code": NEW}], "current": value or ""})
-        elif similar:
+        elif similar and not incomplete(config, side_key):
             # 名称相近的档税号都与票面（校验位对）不同：是别家（12-14 真机 P8：คาร์ไฟว์ 被配成 คาร์ไฟร์）。不列它们，照「这个税号
             # 账套里没有档」新建；带 confirmed_new，CC 桌面版不再按名称相近拒写
             applied["party"] = NEW
@@ -501,6 +528,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     name, tax, branch = _party(fields, direction)
     applied: Dict[str, Any] = {}
     needed: List[Dict[str, Any]] = []
+    config = _with_remembered(config, remembered, fixed)
 
     def chosen(kind, subject):
         if kind != "party" and str((fixed or {}).get(kind) or "").strip():
@@ -514,6 +542,10 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
 
     # ── 对方档 ──（各来源一律经 `_decide_party` 这一处：同税号几个档时只认这张票自己的答案，见 `several_party_rows`）
     _decide_party(fields, direction, config, remembered, chosen, used, applied, needed)
+    if incomplete(config, "reported_customers" if direction == "sales" else "reported_suppliers"):
+        for item in needed:
+            if item["kind"] == "party":
+                item["incomplete"] = True  # 对方档没报全：候选里没有这个分店也不推荐「新建」（`write_precheck.preselect._party`）
 
     # ── 部门 ──
     # Cowork 12-15 起按批选（用户：网页 / CC / LINE 上传前预选，这一批都按它录，`pearnly_cowork.connections.batch_fields`）：

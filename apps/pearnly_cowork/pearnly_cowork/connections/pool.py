@@ -878,7 +878,7 @@ def put_facts(doc, account_key, values, *, device, routine, now, protected=None)
             retain(doc.name, protected=protected, keep=key, now=now)   # 这一份变大了：合计可能过了体积上限
         return True
     body = model.dumps(values)
-    if len(body.encode()) > 16 * 1024 * 1024:
+    if len(body.encode()) > model.FACTS_MAX_BYTES:
         frappe.throw(_("connection.snapshot_too_large"))
     access.write(frappe.get_doc({"doctype": FACTS, "record_key": name, "workspace": doc.workspace,
                                  "connection": doc.name, "account_key": key, "body": body, "body_bytes": len(body.encode()),

@@ -21,7 +21,14 @@
 | H10 LINE 排队的票（含 Cowork M18） | 只存 30 分钟会话，收款会盖掉 | 没出卡的票另存一份名单（共用 `line_ui/waiting.py`），回话末尾「还有 N 张」+【继续】，点了或点旧按钮从头接着问 | `line_ui/waiting.py` | `test_line_intake`、`test_cowork_line_ask` |
 | H11 公司说明里的文件夹 | 3 台电脑 | 20 台，多的写还有几台 | `companies/context.py` | `test_cowork_companies` |
 
-开工核对时已在主线修掉的：M2（账套即时同步 50 本）、M5（复核卡 200 行）、H16（明细去重）。
+开工核对时已在主线修掉的：M2（账套即时同步 50 本，`e69da0452`）、M5（复核卡 200 行，`5db32a690`）、H16（明细去重，`5dcc7d4c6`）。
 
-没进这一批的：H6 的 Cowork 一半（等权限分支）、H1 / H2（引导卡）、H13 / H14 / H15（识别）、H12 / M3 / M4 与 M1 的桌面一半（`companion/`，
-第三批）。M1 的桌面一半没改之前，电脑仍只报前 2 万条，服务端放开只对回执新建的行有效。
+## M1 的两端约定
+
+旧桌面版（1.12.49 及以前）每类读到 2 万条、科目读到 3000 条就停，不说。服务端按恰好这么多条认作没报全；新桌面版读全，并用
+`catalog.truncated`（没报全的表名列表，报全了给空列表）和 `accounts_truncated`（真 / 假）明说。没报全时，没读到不当成账套里没有：不自动定
+「新建」，记过的对方档和科目照用，交电脑写入时按账套现状认；物料照问人。定义在 `cc_desktop/wire/report_rules.py`，两端由
+`tests/test_companion_contract.py` 的 `CatalogCompleteness` 守住。账套主档存一行的上限四处统一成 32MB（`connections/model.py`）。
+
+没进这一批的：H6 的 Cowork 一半（等权限分支进集成分支）；H1、H2（等长文件卡片分支，它也改了引导后端文件）；H13、H14、H15 归第二批末尾；
+H12、M3、M4 与 M1 的桌面一半归第三批。桌面一半没改之前，电脑仍只报前 2 万条。

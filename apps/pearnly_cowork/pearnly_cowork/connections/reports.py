@@ -14,7 +14,7 @@ from pearnly_core.cc_desktop.wire.report_rules import (  # 上报内容的净化
     CUSTOMER_KEYS as _CUSTOMER_KEYS, DEPARTMENT_KEYS as _DEPARTMENT_KEYS, PRODUCT_CATALOG_KEYS as _PRODUCT_CATALOG_KEYS,
     SUPPLIER_KEYS as _SUPPLIER_KEYS, WAREHOUSE_KEYS as _WAREHOUSE_KEYS,
     account_sets as _account_sets, options as _options, sanitize_accounts as _sanitize_accounts,
-    sanitize_catalog as _sanitize_catalog, sanitize_department_usage as _sanitize_department_usage,
+    accounts_incomplete, catalog_incomplete, sanitize_catalog as _sanitize_catalog, sanitize_department_usage as _sanitize_department_usage,
     sanitize_fingerprint as _sanitize_fingerprint,
     sanitize_stock_acc_groups as _sanitize_stock_acc_groups)
 from pearnly_core.cc_desktop.wire import route_contracts
@@ -283,7 +283,8 @@ MAPPING_KEYS = frozenset(_MAPPING_KEYS)
 CACHE_KEYS = frozenset((
     "reported_account_sets", "account_sets_seen_at", "reported_accounts", "accounts_seen_at",
     "reported_products", "reported_customers", "reported_suppliers", "reported_departments",
-    "reported_warehouses", "reported_department_usage", "catalog_seen_at", "catalog_fingerprint",
+    "reported_warehouses", "reported_department_usage", "reported_catalog_incomplete", "reported_accounts_incomplete",
+    "catalog_seen_at", "catalog_fingerprint",
     "reported_stock_acc_groups", "stock_acc_groups_seen_at", "max_payload_version",
     "companion_version", "agent_device_name", "agent_last_seen_at", "reindex_runner", "operator_targets",
     # 自动更新被 Windows 拦下（`desktop_update`，教程问题第 1 条）：只在变了时进补丁，上报记录不为它每拍重写
@@ -339,7 +340,7 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
         stored = len(values)
     if body.get("accounts") is not None:
         values = _sanitize_accounts(body["accounts"])
-        patch.update(reported_accounts=values, accounts_seen_at=timestamp)
+        patch.update(reported_accounts=values, reported_accounts_incomplete=accounts_incomplete(body), accounts_seen_at=timestamp)
         accounts_stored = len(values)
     mapping = body.get("mapping")
     if mapping is not None:
@@ -355,6 +356,7 @@ def plan_report(body: Mapping, previous: Mapping, observed_at: datetime) -> Repo
     if isinstance(catalog, dict):
         patch.update(reported_products=_sanitize_catalog(catalog.get("products") or [], _PRODUCT_CATALOG_KEYS),
                      reported_customers=_sanitize_catalog(catalog.get("customers") or [], _CUSTOMER_KEYS),
+                     reported_catalog_incomplete=catalog_incomplete(catalog),  # 没报全的几张：对不上不等于账套里没有
                      catalog_seen_at=timestamp)
         # 旧版小助手不报这几份：不写空表冒充「这份账套没有供应商 / 部门 / 仓库」（仓库 CC 桌面版 1.12.18 起报）。
         for key, keys in (("suppliers", _SUPPLIER_KEYS), ("departments", _DEPARTMENT_KEYS),

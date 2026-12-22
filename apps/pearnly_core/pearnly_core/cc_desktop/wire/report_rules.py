@@ -105,6 +105,32 @@ WAREHOUSE_KEYS = ("code", "name", "main", "used")
 
 FINGERPRINT_INT_KEYS = ("stock_master_count", "stcrd_lines", "stcrd_lines_moving_stock")
 
+# ── 目录报没报全（12-22 限制整改 M1，与 CC 桌面版的约定，tests/test_companion_contract.py `CatalogCompleteness`）──
+# 旧桌面版（1.12.49 及以前）读到这么多行就停、不说：恰好这么多行就当没报全，不能把「没读到」当成账套里没有。新桌面版读全，
+# 真有读不全的明说：商品 / 客户 / 供应商写在 ``catalog.truncated``（没报全的那几张表名的列表，全报全了给空列表），科目表是上报体里
+# 与 ``accounts`` 同级的 ``accounts_truncated``（真假）。带了这两键就照它，不再数行数。
+OLD_DESKTOP_CATALOG = 20000
+OLD_DESKTOP_ACCOUNTS = 3000
+CATALOG_LISTS = ("products", "customers", "suppliers")
+TRUNCATED, ACCOUNTS_TRUNCATED = "truncated", "accounts_truncated"
+
+
+def catalog_incomplete(catalog: Mapping[str, Any]) -> List[str]:
+    """这次报来的目录里没报全的几张（:data:`CATALOG_LISTS` 里的名字）。"""
+    said = catalog.get(TRUNCATED)
+    if isinstance(said, list):
+        return [name for name in CATALOG_LISTS if name in said]
+    return [name for name in CATALOG_LISTS
+            if isinstance(catalog.get(name), list) and len(catalog[name]) == OLD_DESKTOP_CATALOG]
+
+
+def accounts_incomplete(body: Mapping[str, Any]) -> bool:
+    """这次报来的科目表有没有报全。"""
+    if isinstance(body.get(ACCOUNTS_TRUNCATED), bool):
+        return body[ACCOUNTS_TRUNCATED]
+    return isinstance(body.get("accounts"), list) and len(body["accounts"]) == OLD_DESKTOP_ACCOUNTS
+
+
 def sanitize_catalog(raw: Any, keys: tuple) -> List[Dict[str, Any]]:
     """净化上报目录:只留已知键、每格限长;code 或 name 至少一个非空才收。
 

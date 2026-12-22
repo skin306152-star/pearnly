@@ -143,7 +143,7 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
     report = _slim(model.parse(doc.get('report_json'), {}))
     report.update({key: value for key, value in plan.patch.items() if key == desktop_update.KEY})
     encoded = model.dumps(report)
-    if len(encoded.encode()) > 16 * 1024 * 1024:
+    if len(encoded.encode()) > model.FACTS_MAX_BYTES:
         frappe.throw(_('connection.snapshot_too_large'))
     # 内容没变就不写连接这一行（两台电脑轮流上报也不来回重写，第 2 批审查 9b）；`report_credential` 不再随上报改
     # （证据 v2 不绑密钥，在线看每台电脑自己的密钥，`companion.pool.state`）。`report_received_at` 是「上报内容最近一次变化」。
