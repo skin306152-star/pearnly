@@ -19,10 +19,13 @@ import time
 from pathlib import Path, PureWindowsPath
 from typing import Callable, Dict, Iterable, Optional, Tuple
 
+from ..logger import get_logger
 from . import credentials
 from .engine import NeedHuman
 from .program import has_registry as _has_registry
 from .recipe import Recipe
+
+log = get_logger(__name__)
 
 
 def _terminate(pid: int) -> bool:
@@ -144,6 +147,7 @@ class Session:
         # 状态栏读不到字时按进程占用核公司的结论（``company_ok``）与查询出错的原因（只给日志 / 停下说明）
         self.holder_verdict = ""
         self.holder_error = ""
+        self._holders_said = ""  # 上一次记进日志的占用结论（变了才再记）
 
     def _launch(self, exe: str) -> int:
         return subprocess.Popen([exe], cwd=self.workdir(exe)).pid  # noqa: S603 — 只启动配置里的 Express 程序
@@ -244,12 +248,29 @@ class Session:
             return book_holders.NONE
         program_dir = os.path.dirname(self.express_exe) if self.express_exe else ""
         dirs = [self.account_dir, *book_holders.other_books(self.account_dir, program_dir)]
+        began = time.monotonic()
         reply = self.desk.act([{"do": "book_holders", "dirs": dirs}], windows=False)
         result = (reply.get("results") or [{}])[0] if isinstance(reply, dict) else {}
         if not result.get("ok", True) or not isinstance(result.get("holders"), dict):
             self.holder_error = str(result.get("error") or "no reply")[:200]
+            self._note_holders(f"error={self.holder_error!r}", dirs, began)
             return book_holders.NONE
-        return book_holders.verdict(self.pid, result["holders"], self.account_dir)
+        verdict = book_holders.verdict(self.pid, result["holders"], self.account_dir)
+        held = " ".join(f"{PureWindowsPath(str(path)).name}={list(pids)}" for path, pids in result["holders"].items() if pids)
+        self._note_holders(f"verdict={verdict} · held=[{held}]", dirs, began)
+        return verdict
+
+    def _note_holders(self, said: str, dirs, began: float) -> None:
+        """按进程占用核公司的每次结论记一行（只在结论变了时记，等待中每 2 秒查一次）：云端真机上这一步只能靠日志定因——
+        Express 进程号、比了几个目录、目标目录有几个表文件、哪些目录被谁开着、查询用了几秒。只记目录名与进程号。"""
+        try:
+            tables = sum(1 for name in os.listdir(self.account_dir) if name.upper().endswith(".DBF"))
+        except OSError:
+            tables = -1
+        line = f"pid={self.pid} · dirs={len(dirs)} · target={PureWindowsPath(str(self.account_dir)).name} · tables={tables} · {said}"
+        if line != self._holders_said:
+            self._holders_said = line
+            log.info(f"operator book holders · {line} · seconds={time.monotonic() - began:.1f}")
 
     def same_place(self, a: str, b: str) -> bool:
         """两个写法是不是同一个账套目录（:func:`same_book`）：字面、网络路径、同一目录的文件号依次认；文件号一个路径只取一次。"""
