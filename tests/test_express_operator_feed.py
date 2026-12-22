@@ -256,6 +256,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
              "pearnly_core.assistant.contracts", "pearnly_core.assistant.guided", "pearnly_core.assistant.sessions",
              "pearnly_core.express_operator.contracts",
              "pearnly_core.express_operator.products", "pearnly_core.express_operator.shapes",
+             "pearnly_core.express_operator.choice_points",
              "pearnly_core.express_operator.tasks", "pearnly_core.express_operator.feed",
              "pearnly_core.transaction", "pearnly_core.transaction.queue", "pearnly_core.execution")
     saved = {k: sys.modules.get(k) for k in names}
@@ -283,6 +284,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     assistant.contracts = _load("pearnly_core.assistant.contracts", CORE / "assistant/contracts.py")
     assistant.guided = _load("pearnly_core.assistant.guided", CORE / "assistant/guided.py")  # 任务重交进任务的对话
     package.contracts = _load("pearnly_core.express_operator.contracts", CORE / "express_operator/contracts.py")
+    package.choice_points = _load("pearnly_core.express_operator.choice_points", CORE / "express_operator/choice_points.py")
     package.shapes = _load("pearnly_core.express_operator.shapes", CORE / "express_operator/shapes.py")
     package.tasks = _load("pearnly_core.express_operator.tasks", tasks_path)
     transaction = types.ModuleType("pearnly_core.transaction")
