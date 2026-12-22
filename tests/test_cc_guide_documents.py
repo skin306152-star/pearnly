@@ -1000,6 +1000,17 @@ class OperatorStart(Base):
         from pearnly_core.express_operator import guide_start
         self.guide_start = guide_start
 
+    def test_the_head_follows_what_this_person_may_enter_when_there_is_nothing_yet(self):
+        # 12-22：采购、销售各看各的权限；还没有单时原来一律按采购开，只勾了销售的人整张开始卡会打不开
+        from unittest import mock
+
+        from pearnly_core.assistant.guide import registry
+        for offered, rows, business in ((["purchase", "sales"], [], "purchase"), (["sales"], [], "sales"), (["purchase"], [], "purchase"),
+                                        (["purchase", "sales"], [{"kind": "sales"}], "sales"),
+                                        (["purchase", "sales"], [{"kind": "sales"}, {"kind": "purchase"}], "purchase")):
+            with mock.patch.object(registry, "offered", lambda offered=offered: {"operator": offered}):
+                self.assertEqual(self.guide_start._business(rows), business, (offered, rows))
+
     def test_one_card_asks_again_or_skip_for_a_written_ticket_before_the_write_questions(self):
         found = self.guide_start.start("TK1")
         kinds = [q["kind"] for q in found["card"]["questions"]]

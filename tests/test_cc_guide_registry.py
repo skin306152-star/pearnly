@@ -375,6 +375,14 @@ class GateTests(unittest.TestCase):
         guide = changed(CHAT, allowed="app.guides.allowed", tool="app_push")
         self.assertEqual(gate.check(_tree(_app("app", [guide], "def allowed(user):\n    return True\n"))), [])
 
+    def test_a_guide_that_does_something_must_name_who_may_see_it(self):
+        # 12-22 真机：采购、销售没写 allowed，没有权限的人也看得到。单据类、表单类都必须写；只有开场一句的可以不写
+        for guide in (DOCS, FORM):
+            missing = f"app: {guide['id']}: allowed is missing"
+            self.assertTrue([e for e in gate.check(_tree(_app("app", [changed(guide, allowed=None)]))) if e.startswith(missing)])
+            self.assertFalse([e for e in gate.check(_tree(_app("app", [changed(guide, allowed="app.guides.allowed")]))) if missing in e])
+        self.assertFalse([e for e in gate.check(_tree(_app("app", [changed(CHAT, allowed=None)]))) if "allowed is missing" in e])
+
     def test_the_same_business_in_two_products_shows_the_same_menu_entry(self):
         files = {**_app("one", [DOCS]), **_app("two", [changed(DOCS, label_key="guide.business.buying")])}
         self.assertIn("purchase: label_key differs between one and two", gate.check(_tree(files)))

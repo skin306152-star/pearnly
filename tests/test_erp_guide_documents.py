@@ -68,7 +68,7 @@ intake = _module("pearnly_erp_portal.integrations.intake", DOCTYPE="ERP LINE Int
                  FAILED="failed", SOURCE_CC="cc", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
 _module("pearnly_erp_portal.access")
 CAPABLE = {"purchase.write", "sales.write"}
-sys.modules["pearnly_erp_portal.access"].guard = _module("pearnly_erp_portal.access.guard", has=lambda capability: capability in CAPABLE)
+sys.modules["pearnly_erp_portal.access"].guard = _module("pearnly_erp_portal.access.guard", has=lambda capability, user=None: capability in CAPABLE)
 operator = _module("pearnly_erp_portal.express.operator", UNDECIDED_LINES_TEXT="Some lines have no product yet",
                    NO_PAYMENT_TEXT="Payment not chosen yet", NO_WAREHOUSE_TEXT="Choose the warehouse")
 _module("pearnly_core.assistant.files", attachment=lambda file_id: (f"{file_id}.pdf", b"%PDF"))
@@ -410,6 +410,32 @@ class Result(Base):
         for express, mrerp in ((True, False), (False, True)):
             LEDGER.update(express=express, mrerp=mrerp)
             self.assertEqual(G.result(CTX, ["I:LI-1"])["rows"][0]["status"], "queued", (express, mrerp))
+
+
+class MenuPermissionTests(unittest.TestCase):
+    """12-22 真机：只有采购权限的人菜单上仍有「销售」，交了文件才说没有权限。两项各看各的开单权。"""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("cc_guides_under_test",
+                                                      ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_guides.py")
+        self.guides = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.guides)
+        kept = set(CAPABLE)
+        self.addCleanup(lambda: (CAPABLE.clear(), CAPABLE.update(kept)))
+
+    def seen(self, user, *capable):
+        CAPABLE.clear()
+        CAPABLE.update(capable)
+        return [guide["id"] for guide in self.guides.GUIDES
+                if getattr(self.guides, guide["allowed"].rpartition(".")[2])(user)]
+
+    def test_each_business_shows_only_to_who_may_enter_it(self):
+        self.assertEqual(self.seen("a@x.th", "purchase.write"), ["purchase"])
+        self.assertEqual(self.seen("a@x.th", "sales.write"), ["sales"])
+        self.assertEqual(self.seen("a@x.th", "purchase.write", "sales.write"), ["purchase", "sales"])
+        self.assertEqual(self.seen("a@x.th", "purchase.read", "sales.read"), [])  # 只能看不能录的
+        self.assertEqual(self.seen("Guest", "purchase.write"), [])
+        self.assertEqual(self.seen("", "purchase.write"), [])
 
 
 if __name__ == "__main__":

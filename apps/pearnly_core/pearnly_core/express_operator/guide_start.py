@@ -51,8 +51,14 @@ def _candidates(company: str, period: str) -> List[Dict[str, Any]]:
 
 
 def _business(rows) -> str:
-    """开这次引导用哪份声明（两份产品函数相同）：有采购票按采购，否则销售。只决定卡头的业务名。"""
-    return "sales" if rows and all(str(row.get("kind") or row.get("group") or "") == "sales" for row in rows) else "purchase"
+    """开这次引导用哪份声明（两份产品函数相同）：有采购票按采购，否则销售。只决定卡头的业务名。
+    还没有单、本人又没有采购权限的（只勾了销售）按销售开：声明各判各的权限，按采购开会整张卡打不开。"""
+    from pearnly_core.assistant.guide import registry
+
+    if rows and all(str(row.get("kind") or row.get("group") or "") == "sales" for row in rows):
+        return "sales"
+    mine = registry.offered().get("operator", [])
+    return "sales" if "purchase" not in mine and "sales" in mine else "purchase"
 
 
 def start(task_name: str) -> Dict[str, Any]:

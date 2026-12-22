@@ -3230,7 +3230,9 @@ html[data-text-size="large"] [data-slot="aui_message-group"] { zoom: 1.12; }
   .cc-steps-card :is([data-slot="cc-card-head"], [data-slot="cc-card-note"]) + :is(.cc-op-before-body, .cc-ask-changes) { margin-top: var(--cc-space-8); }
   [data-slot="cc-guide-line"] { padding: var(--cc-space-6) 0; }
   [data-slot="cc-guide-line"] [data-readonly] { display: flex; align-items: center; justify-content: flex-end; min-height: var(--cc-control); }
-  :is(.cc-ui-questionnaire-card, .cc-steps-card) .cc-guide-body .cc-alert, .cc-ui-questionnaire-card .cc-alert { margin: var(--cc-space-8) var(--cc-space-12); }
+  :is(.cc-ui-questionnaire-card, .cc-steps-card) .cc-guide-body .cc-alert, .cc-ui-questionnaire-card .cc-alert {
+    margin: var(--cc-space-8) var(--cc-space-12); max-width: calc(100% - 2 * var(--cc-space-12));   /* 出错框自己是 100% 宽，加上左右留白会顶出卡片右边（12-22 真机） */
+  }
   .cc-ui-questionnaire-card [data-slot="cc-guide-more"], .cc-ui-questionnaire-card .cc-guide-body + .cc-menu-label { border-top: var(--cc-ring-w) solid var(--cc-line); }
   [data-slot="cc-guide-run"][data-ended] .cc-ask { opacity: var(--cc-disabled-opacity); }
 
