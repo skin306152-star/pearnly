@@ -3874,6 +3874,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.sales-line-basis"
+title = "ERP 版 CC 直写销售引导：已有物料的单位对不上、出库没有成本，题卡填换算与单位成本，载荷照填的写（12-22）"
+module = "scripts/flows/erp_cc_guide_sales_line_basis.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/line_basis.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/prepare.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
+]
+
+[[flow]]
 id = "erp.cc.guide.documents"
 title = "ERP 版 CC「单据」引导（直写）真页面：选导出 → 选销售 → 复核 → 确定 → 结果卡带本月销售列表工作簿；运行 done"
 module = "scripts/flows/erp_cc_guide_documents.py"

@@ -1,0 +1,140 @@
+"""开始前按行问的两件事（12-22 主会话定范围）：已有物料的票面单位对不上、出库没有成本。纯计算，不连库；由 `choices.resolve` 调。
+
+判法全在 `book_questions`（与 CC 桌面版写单时同一判法），这里只管：哪几行要问、答案按什么键记、记过的怎么用。
+
+- **单位**：行对到已有物料，票面单位不是它的任何一个单位、来源也没带换算 → 选它的一个单位，或「填换算」（1 票面单位 = 几库存单位）。
+  不预选。按「账套 × 方向 × 物料 × 票面单位」记住。新物料的单位是另一题（`choices._new_item_units`）。
+- **出库成本**：销货行没有成本基础（新物料；结存 ≤ 0 又没有标准成本）→ 不结转 / 填单位成本。不预选，只管这一张（归类键带单据）。
+  账套或物料不许负库存的不问：那张单本来就写不进。
+- **只在调用方说可以问时才问**（``asking``：CC 对话里开始前判定）；答过的写单时照用，没答的照旧写，不新增停下。
+- 存货题还没答的行：成本题带 ``when``（答「新建」才成立）；答成已有物料的，两题都带「答的就是这一件」，换选别的就不成立。
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+
+from pearnly_core.express_rules.push import book_questions as rules
+
+UNIT, COST = rules.UNIT, rules.COST
+COST_OFF, COST_ASK = "", "ask"  # 出库成本：不碰（代录、收银）/ 问（写单时用答过的）
+
+
+def unit_text(line: Mapping[str, Any]) -> str:
+    """行上的单位文字，与载荷同一截法（`common.extract_line_items`）。"""
+    return str(line.get("unit") or line.get("uom") or "").strip()[:10]
+
+
+def line_key(code, name: str) -> str:
+    """定下的值对回载荷行：行带 Express 码的按码（同名几件各管各的），没带的按规范品名（CC 桌面版照名找）。"""
+    return f"code:{code}" if code else name
+
+
+def unit_key(line: str, unit: str) -> str:
+    """单位再加上票面单位（同一件不同单位的行各管各的）。``line``：:func:`line_key`。"""
+    return f"{line}|{rules.norm(unit)}"
+
+
+def cost_prefix(document) -> str:
+    """出库成本答案的归类键前半：只管这一张（``document``：收单记录名，提交后是单据自己的记号）。"""
+    return f"cost|{document}|"
+
+
+def _unit_options(facts, product) -> List[Dict[str, Any]]:
+    names = {row["code"]: row["name"] or row["short"] for row in facts.get("units") or []}
+    out, seen = [], set()
+    for row in rules.item_units(product):
+        if row["code"] in seen:
+            continue  # 包装单位与库存单位同码：电脑按库存单位写，只列一个
+        seen.add(row["code"])
+        name = names.get(row["code"]) or row["code"]
+        out.append({"code": row["code"], "name": name if row["factor"] in ("0", "1") else f"{name} × {row['factor']}"})
+    return [*out, {"code": rules.FACTOR, "entry": dict(rules.NUMBER_ENTRY)}]
+
+
+def _stock_unit(facts, product) -> str:
+    """这件物料库存单位的名称；新物料的单位还没定，回空。"""
+    code = product["unit"] if product else ""
+    return next((row["name"] or row["short"] or code for row in facts.get("units") or [] if row["code"] == code), code)
+
+
+def _no_negative(facts, product, ticked: bool) -> bool:
+    """确知这一行会因负库存写不进（同 `book_questions.shortages` 的规则）；资料不全回 False（照问，多问无害）。"""
+    flag = product["negallow"] if product else ("Y" if ticked else "")
+    if flag == "Y":
+        return False
+    return flag == "N" or rules._negative_allowed_book(facts["settings"]) is False
+
+
+def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], direction: str, picked: Mapping[str, str],
+           item_asked: Iterable[str], allowed: Mapping[str, str], subject_of: Callable, norm_of: Callable, chosen: Callable,
+           used: Callable, needed: List[Dict[str, Any]], asking: bool, cost: str, document: str, book: str, new: str) -> Dict[str, Any]:
+    """→ 放进 ``applied`` 的 ``{"line_units"?, "costs"?}``，要问的加进 ``needed``。``rows``：``[(行, 过账类型)]``；``picked``：存货
+    对照 ``{规范品名: 存货码 / 新建}``；``item_asked``：这一轮还在问的存货题的归类键；``allowed``：新物料勾了允许负库存的。"""
+    if not facts or not facts.get("has_products"):
+        return {}
+    units: Dict[str, str] = {}
+    costs: Dict[str, str] = {}
+    asked, done = set(item_asked), set()
+    for line, kind in rows:
+        label = str(line.get("name") or "").strip()[:50]
+        norm, key = norm_of(label), subject_of(label)
+        if kind != "stock" or not norm:
+            continue
+        own = str(line.get("code") or "").strip()
+        choice = "" if own else str(picked.get(norm) or "").strip()
+        waiting = not own and key in asked
+        if waiting or choice == new:
+            product, sure = None, True
+        else:
+            product, sure = rules._found(facts, {"code": own or choice, "name": label})
+        if not sure:
+            continue  # 码不在这份资料里：交电脑照旧核
+        when = {"when": {"kind": "item", "subject": key, "value": choice or new}} if choice or waiting else {}
+        text, at = unit_text(line), line_key(own or (choice if choice != new else ""), norm)
+        if product and text and facts.get("units") and not rules._has_factor(line):
+            options = _unit_options(facts, product)
+            code = rules.resolve_unit(facts, text)
+            subject = "|".join(part for part in (book, rules.unit_subject(direction, {"key": product["code"], "name": label, "unit": text})) if part)
+            if code not in {row["code"] for row in options}:
+                value = chosen(UNIT, subject)
+                if value and not rules.answer_problem({"options": options}, value):
+                    units[unit_key(at, text)] = value  # 同一件的每一行都记上，只是不重复出题
+                    used(UNIT, subject)
+                elif asking and (UNIT, subject) not in done:
+                    done.add((UNIT, subject))
+                    needed.append({"kind": UNIT, "subject": subject, "label": label, "current": "", "options": options, "existing": True, **when})
+        if direction != "sales" or cost == COST_OFF:
+            continue
+        if product and (product["balance"] > 0 or (product["std_cost"] or 0) > 0):
+            continue
+        if _no_negative(facts, product, not product and allowed.get(norm) == "Y"):
+            continue
+        subject = f"{cost_prefix(document)}{norm}|{product['code'] if product else new}"
+        per = _stock_unit(facts, product)  # 填的是每个库存单位的成本：写在选项旁，按箱卖的不会填成一箱的
+        options = [{"code": rules.COST_NONE}, {"code": rules.COST_GIVEN, "entry": dict(rules.NUMBER_ENTRY), **({"note": f"/ {per}"} if per else {})}]
+        value = chosen(COST, subject)
+        if value and not waiting and not rules.answer_problem({"options": options}, value):
+            costs[at] = value
+            used(COST, subject)
+        elif asking and cost == COST_ASK and (COST, subject) not in done:
+            done.add((COST, subject))
+            needed.append({"kind": COST, "subject": subject, "label": label, "current": "", "options": options, **when})
+    return {**({"line_units": units} if units else {}), **({"costs": costs} if costs else {})}
+
+
+def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: Callable, stock_modes: Iterable[str]) -> None:
+    """把定下的写进载荷行：单位 → ``unit_code`` 或 ``factor``；成本 → ``cost_choice`` / ``cost``（只给销货出库行）。"""
+    units, costs = applied.get("line_units") or {}, applied.get("costs") or {}
+    for item in items or () if units or costs else ():
+        if str(item.get("item_mode") or "") not in stock_modes:
+            continue
+        at = line_key(str(item.get("code") or "").strip(), norm_of(item.get("name")))
+        code, _sep, number = str(units.get(unit_key(at, str(item.get("unit") or ""))) or "").partition(":")
+        if code and not item.get("factor"):
+            item.update({"factor": number} if code == rules.FACTOR else {"unit_code": code})
+        code, _sep, number = str(costs.get(at) or "").partition(":")
+        if code and item.get("item_mode") == rules.STOCK_OUT:
+            item.update({"cost_choice": code, **({"cost": number} if code == rules.COST_GIVEN else {})})
+
+
+__all__ = ["COST", "COST_ASK", "COST_OFF", "UNIT", "apply", "cost_prefix", "decide", "line_key", "unit_key", "unit_text"]

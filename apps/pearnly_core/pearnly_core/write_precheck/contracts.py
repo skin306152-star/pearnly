@@ -121,7 +121,7 @@ STOCK_ACCOUNT_PREFIX = "stock:"
 PER_DOCUMENT_KINDS = frozenset({"posting_kind", "detail", "cost_basis", "new_party", "new_item"})
 # 其中答案仍要记下的（键里带单号，等于只管这一张）：后台 / 网页再准备时照用（主会话 11-17 定 C，A7 明细对不上）。不进「记住的选择」
 # 清单（Cowork `push.choices.of_sets` 排除；ERP 没有把这份记忆列给人看的清单）
-KEPT_PER_DOCUMENT_KINDS = frozenset({"detail"})
+KEPT_PER_DOCUMENT_KINDS = frozenset({"detail", "cost_basis"})
 # 允许自己填值的类（引导卡每题末尾「其他」只在这些题出，``guide.build`` 标 ``free``）：值不是从主档里选的（例：出库没有成本基础时
 # 填单位成本），答案是填的字本身，不要求在选项里
 FREE_KINDS = frozenset({"cost_basis"})

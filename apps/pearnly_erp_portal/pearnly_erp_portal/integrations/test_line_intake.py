@@ -3553,11 +3553,14 @@ class CardSave(Web):
         self.doc.direction = "sales"
         self.roles["buyer"] |= {"sales.write"}
         with patch("pearnly_erp_portal.express.push.carry_party_answer") as carry, \
+                patch("pearnly_erp_portal.express.push.carry_cost_answers") as costs, \
                 patch("pearnly_erp_portal.sales.entry.post", side_effect=self.post.side_effect):
             intake.submit("LI-1", {"lines": []}, pick_party=True)
             carry.assert_not_called()
+            costs.assert_called_once_with("LI-1", "ERP Sales Document", "PD-1")
             intake.submit("LI-1", {"lines": []})
         carry.assert_called_once_with("LI-1", "ERP Sales Document", "PD-1")
+        self.assertEqual(costs.call_count, 2)
 
     def test_save_does_not_post_when_express_needs_a_person(self):
         self.linked.return_value = True

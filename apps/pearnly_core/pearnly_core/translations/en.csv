@@ -961,6 +961,7 @@ The total is calculated automatically.,The total is calculated automatically.
 The two new passwords do not match,The two new passwords do not match
 The two passwords do not match,The two passwords do not match
 The unit of this new item could not be determined. Select a unit.,The unit of this new item could not be determined. Select a unit.
+The unit on the document is not a unit of this item. Select a unit or enter a conversion.,The unit on the document is not a unit of this item. Select a unit or enter a conversion.
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.
 The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,The {0} account {1} cannot be posted in Express. Change it to a postable account in Express
 "There is no DMS customer reference, so it cannot be pushed","There is no DMS customer reference, so it cannot be pushed"
@@ -996,6 +997,7 @@ This identity is already bound to {0},This identity is already bound to {0}
 This identity is not registered on this site; ask an admin to invite you and retry (this site does not accept self sign-up),This identity is not registered on this site; ask an admin to invite you and retry (this site does not accept self sign-up)
 This invoice has already been recorded: {0},This invoice has already been recorded: {0}
 This is not a product barcode,This is not a product barcode
+This item has no cost to post. Select how to record the cost.,This item has no cost to post. Select how to record the cost.
 This month,This month
 This operator's DMS account,This operator's DMS account
 This operator's DMS password,This operator's DMS password
@@ -1194,6 +1196,7 @@ choice.scope.ticket,This document only
 choice.why.account_line,This expense line has no account yet. Select the account to post it to.
 choice.why.account_party,This supplier's expenses have no account yet. Select the account to post them to.
 choice.why.account_revenue,No revenue account has been set for this account set. Select the account for sales.
+choice.why.cost_basis,This item has no cost to post. Select how to record the cost.
 choice.why.customer_branch,The customer records with this tax ID have a different branch from the document. Select one or create one.
 choice.why.customer_several,This tax ID has several customer records. Select the one for this document.
 choice.why.customer_similar,"A customer with a similar name exists. Confirm it is the same one, or create a new one."
@@ -1215,6 +1218,7 @@ choice.why.supplier_branch,The supplier records with this tax ID have a differen
 choice.why.supplier_several,This tax ID has several supplier records. Select the one for this document.
 choice.why.supplier_similar,"A supplier with a similar name exists. Confirm it is the same one, or create a new one."
 choice.why.unit,The unit of this new item could not be determined. Select a unit.
+choice.why.unit_existing,The unit on the document is not a unit of this item. Select a unit or enter a conversion.
 choice.why.vat,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
 common.backHome,Back to home
 common.cancel,Cancel

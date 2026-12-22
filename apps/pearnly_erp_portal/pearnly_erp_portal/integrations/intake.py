@@ -799,6 +799,7 @@ def submit(name, payload, pick_party=False) -> dict:
                                                 "decided_at": now()})
         if not pick_party:  # 网页编辑页提交：以人在栏里选的为准（`push.remember_picked_party`），不带 LINE 上先前答的
             _carry_party(doc, created["name"])
+        _carry_costs(doc, created["name"])
 
     if doc.direction == "purchase":
         from pearnly_erp_portal.purchasing import entry
@@ -813,6 +814,14 @@ def _carry_party(doc, created) -> None:
     from pearnly_erp_portal.express import push as express_push
 
     express_push.carry_party_answer(doc.name, EXPRESS_DOCTYPES[doc.direction], created)
+
+
+def _carry_costs(doc, created) -> None:
+    """CC 开始前答过的出库成本转记到单据自己的键上（只有销售有）。"""
+    if doc.direction == "sales":
+        from pearnly_erp_portal.express import push as express_push
+
+        express_push.carry_cost_answers(doc.name, EXPRESS_DOCTYPES[doc.direction], created)
 
 
 EXPRESS_DOCTYPES = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}
@@ -1142,6 +1151,7 @@ def submit_chat(name) -> dict:
         link = "purchase" if doc.direction == "purchase" else "sales_document"
         frappe.db.set_value(DOCTYPE, doc.name, {link: created["name"], "status": CONFIRMED, "decided_at": now()})
         _carry_party(doc, created["name"])
+        _carry_costs(doc, created["name"])
 
     if doc.direction == "purchase":
         from pearnly_erp_portal.purchasing import entry

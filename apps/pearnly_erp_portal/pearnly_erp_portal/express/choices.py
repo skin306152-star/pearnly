@@ -46,6 +46,11 @@ def assuming(company, values):
         _ASSUMED.reset(token)
 
 
+def judging() -> bool:
+    """此刻在写账前置判定里（:func:`assuming`）：判定才出「有人在场才问」的题，真正写入不因它们停下（12-22）。"""
+    return _ASSUMED.get() is not None
+
+
 def assumed(company, kind, subject) -> str:
     """判定范围里临时当作选过的值；不在范围里、不是这家公司回空。"""
     found = _ASSUMED.get()
@@ -141,7 +146,7 @@ def replace(company, kind, subject, expected, value) -> bool:
 
 # 只管一张单的答案（A7 明细对不上，键带票号）：存着供再准备时用；记一条新的时顺手删掉这家公司 90 天前的同类，不越积越多
 # （不开定时任务；还没写的旧单到时重问一次）
-PER_DOCUMENT, PER_DOCUMENT_DAYS = ("detail",), 90
+PER_DOCUMENT, PER_DOCUMENT_DAYS = ("detail", "cost_basis"), 90
 # 同税号几个对方档、这张票没有记号时只管这一张的对方档答案（``方向|税号|doc:票号``，12-14）：同上按天清，公司页不列
 PARTY_DOCUMENT_LIKE = "%|doc:%"
 
@@ -210,7 +215,7 @@ def operator_form(company, book_key, doc_type) -> str:
 def listing(company) -> list:
     """这家公司记住的选择，全部（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删；12-22 去掉只列 50 条的上限）：原样的行，新改的在前；显示的写法在
     `masters.cc_service._choice_rows` 里换成人看得懂的。"""
-    return frappe.get_all(CHOICE, filters={"company": company},  # bounded: 一家公司记住的选择
+    return frappe.get_all(CHOICE, filters={"company": company, "kind": ["!=", "cost_basis"]},  # 出库成本只管一张单，不列（12-22）  # bounded: 一家公司记住的选择
                           or_filters=[["subject", "not like", PARTY_DOCUMENT_LIKE], ["subject", "is", "not set"]],
                           fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified"],
                           order_by="modified desc, name desc", limit_page_length=0)

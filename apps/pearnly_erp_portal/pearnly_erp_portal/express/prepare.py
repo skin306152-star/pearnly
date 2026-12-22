@@ -18,7 +18,7 @@ import frappe
 
 from pearnly_core.assistant import guided as assistant_guided
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import question_context, reuse
+from pearnly_core.express_rules.push import book_questions, line_basis, question_context, reuse
 from pearnly_core.express_rules.push import service_vat, stock_acc_group
 from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.preflight import ExpressContext
@@ -40,7 +40,9 @@ def _config(book, data, company_name):
               "account_company": book.get("company") or "", "account_set_row": 0,
               # 写账规则的账套白名单：这一份、能写（领单时再按领取那台电脑核一遍）
               "reported_account_sets": [{"path": book["path"], "writable": True, "root": book.get("root") or ""}],
-              **mapping, **reported}
+              **mapping, **reported,
+              # 物料单位、结存：按行问的两题用（12-22）；一批单一起判定时整份主档只整理一次
+              "book_facts": reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data))}
     # 选过的组已不在这份账套的合格名单里当没选过，写账规则照「没定组」重新定 / 问（`stock_groups.still_fit`，11-22）
     group = stock_groups.still_fit(choices.chosen(company_name, choices.STOCK_GROUP, book["key"]),
                                    config.get("reported_stock_acc_groups"))
@@ -218,6 +220,14 @@ def _decided(applied, trace) -> dict:
     return {"decided": found} if found else {}
 
 
+def _line_asks(doc) -> dict:
+    """已有物料的单位、出库成本两题（`line_basis`，12-22 主会话定）：只在 CC 对话的开始前判定里问，写单时只用答过的；成本只给直写的
+    普通销售单——代录由 Express 自己定、收银的不问。成本的答案只管这一张，与对方档答案同一个记号（``ticket``：提交前是收单记录，提交时转记到单据，`push.carry_cost_answers`）。"""
+    plain = doc["direction"] == "sales" and not doc.get("pos") and not doc.get("refund") and not conversation.operating()
+    return {"asking": assistant_guided.active() and choices.judging(), "document": str(doc.get("ticket") or doc["ref"]),
+            "cost": line_basis.COST_ASK if plain else line_basis.COST_OFF}
+
+
 def prepare(doc, company_row, ensure_masters):
     """``doc``：`push.document` 出的单；``company_row``：ERP 公司（name、tax_id、branch、company_name）；
     ``ensure_masters(company, book)``：这份账套还没读过主档时请电脑读（`masters.ensure`）。"""
@@ -250,6 +260,7 @@ def prepare(doc, company_row, ensure_masters):
                                     refund=bool(doc.get("refund")),  # 收银退货单 SR：退货科目问一次、按公司记住
                                     book=book["key"],  # 服务品进项税口径按这本账套 × 这家供应商问、记（ERP 按公司记，键带账套）
                                     guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
+                                    line_asks=_line_asks(doc),
                                     trace=trace)
     decided = _decided(decision["applied"], trace)
     side = "buyer" if doc["direction"] == "sales" else "seller"

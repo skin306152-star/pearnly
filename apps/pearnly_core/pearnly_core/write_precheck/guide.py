@@ -56,6 +56,8 @@ def _option(kind: str, option: Mapping[str, Any], recommend: bool, source: str =
     for field in ("name", "branch", "note"):
         if option.get(field):
             out[field] = option[field]
+    if isinstance(option.get("entry"), Mapping):
+        out["entry"] = dict(option["entry"])  # 选它还要填一个数（填换算、填单位成本）：页面出一格数字，交「码:数」
     if code == "__new__":
         out["label_key"] = NEW_OPTION_KEY
     elif not option.get("name"):

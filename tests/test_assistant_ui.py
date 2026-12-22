@@ -4950,6 +4950,16 @@ const sent = g.calls.at(-1);
 assert.equal(sent.method, "/api/method/pearnly_core.write_precheck.api.answer");
 assert.deepEqual({ ...sent.body, answers: JSON.parse(sent.body.answers) }, { company: "comp_abc", doc_ids: '["h1"]',
   answers: [{ key: "kp", value: "cash" }, { key: "ka", value: "5390-99" }], resume: 1 });   // 12-18：答完按原写入路径重推
+// 选它还要填一个数的选项（填换算，12-22）：选项带那格数字，交回「码:数」；没填不交（光交码服务端拒整批）
+const unit: any = { key: "ku", kind: "unit", subject: "u", label: "Ice", docs: ["h1"], options: [{ code: "BX", name: "Box" },
+  { code: "factor", name: "Enter conversion", entry: { input: "number", min_exclusive: "0" } }] };
+const asksUnit = itemQuestion(unit, "comp_abc");
+const convert = asksUnit.options.find((o) => o.entry)!;
+const pickUnit = (label: string, entries?: Record<string, string>) => keyAnswers([unit], [asksUnit],
+  { answers: [{ header: "", question: "", labels: [label], values: [label === convert.label ? "factor" : "BX"], ...(entries ? { entries } : {}) }] } as any);
+assert.deepEqual(pickUnit(convert.label, { [convert.label]: "6" }), [{ key: "ku", value: "factor:6" }]);
+assert.deepEqual(pickUnit(convert.label), []);
+assert.deepEqual(pickUnit(asksUnit.options[0]!.label), [{ key: "ku", value: "BX" }]);
 // 推送提议的回包照旧（ProposalRow）
 assert.equal(answered(fixture.answer), true);
 assert.equal(answered({ status: "needs_choice" }), false);

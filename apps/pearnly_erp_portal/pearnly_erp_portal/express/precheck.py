@@ -34,7 +34,7 @@ from pearnly_core.express_rules.contracts import codes as code_rules
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import common as receipt_rules
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import new_item_negallow, service_vat as service_vat_rules
+from pearnly_core.express_rules.push import book_questions, new_item_negallow, service_vat as service_vat_rules
 from pearnly_core.express_rules.targets import account_match
 from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
@@ -156,8 +156,11 @@ def collect(doctype, company, make_body, given=None, name="") -> dict:
     ``failed``）；``items`` 是收齐的项（卡片项的形状，带 ``value`` / ``source`` / 选项或搜索类型）；``data`` 是账套资料。"""
     company_row = push._company(company)
     given = {kind: dict(values) for kind, values in (given or {}).items() if isinstance(values, dict)}
-    assumed = {}  # 只在一项冒出来时才按人答的 / 预选 / 试探的值往下算：先放进去的值会让这一项不再被问，也就核不了
+    ticks = given.get(new_item_negallow.KIND)
+    # 「允许负库存」勾选不单独成题，先放进去：新物料要不要问出库成本看它（12-22）
+    assumed = {new_item_negallow.KIND: ticks} if ticks else {}  # 只在一项冒出来时才按人答的 / 预选 / 试探的值往下算：先放进去的值会让这一项不再被问，也就核不了
     items, data, result = {}, None, {}
+    probed = set()  # 只为往下看临时试了一个值的题：依赖那个值的题不出（人还没选是哪一件物料，12-22）
     for _round in range(ROUNDS):
         with choices.assuming(company, assumed):
             body = make_body()
@@ -178,9 +181,15 @@ def collect(doctype, company, make_body, given=None, name="") -> dict:
             key = (raw.get("kind"), raw.get("subject"))
             if not key[0] or not key[1] or key in items:
                 continue
+            when = raw.get("when") or {}
+            if (when.get("kind"), when.get("subject")) in probed and when.get("value") != choice_rules.NEW:
+                continue
             item = _item(raw, data, company_row, body, doctype, name)
             items[key] = item
-            value = str((given.get(key[0]) or {}).get(key[1]) or item["value"] or _probe(item, raw, data))
+            value = str((given.get(key[0]) or {}).get(key[1]) or item["value"])
+            if not value:
+                value = _probe(item, raw, data)
+                probed.add(key)
             if value:
                 assumed.setdefault(key[0], {})[key[1]] = value
                 progressed = True
@@ -265,6 +274,10 @@ def _option(row, note="") -> dict:
     out = {"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
     if row.get("branch"):
         out["branch"] = row["branch"]
+    if row.get("entry"):
+        out["entry"] = dict(row["entry"])
+    if row.get("note"):
+        out["note"] = str(row["note"])  # 题里自带的说明（单位成本是每什么单位的），不翻译
     if note:
         out["note"] = _(note)
     return out
@@ -956,6 +969,23 @@ def given_of(answers) -> dict:
     return given
 
 
+def _shown(value) -> str:
+    """没有名称的答案记下时的显示字：填换算写「× 6」，其余照值。"""
+    code, sep, number = str(value).partition(":")
+    return f"× {number}" if sep and code == book_questions.FACTOR else str(value)
+
+
+def _entered(item, value, options) -> str:
+    """答案合不合这一项：能选的编码照原样；选它还要填数的回规整后的「码:数」（出库成本直接填了数的当「填单位成本」）；不合回空串。
+    ``options``：这一项能选的全部值 ``{编码: 名称}``。"""
+    entry = [str(row.get("code") or "") for row in item.get("options") or [] if row.get("entry")]
+    if value in options:
+        return "" if value in entry else value  # 要填数的只答编码不收
+    if len(entry) == 1 and ":" not in str(value) and item["kind"] in card.FREE_KINDS:
+        value = f"{entry[0]}:{value}"
+    return card.entry_answer(item.get("options"), value) or ""
+
+
 def save(company, found, answers, seen=None) -> int:
     """按一张单收齐的项记下人答的值（``answers`` = ``[{kind, subject, value, label?, remember?}]``）：只认这一项能选的值（不是就整批
     拒），``remember`` 为假的不记。增值税登记户记在公司上（收银小票按它拆税额），其余记进这家公司的选择。同一项（``seen``）只记一次
@@ -992,10 +1022,11 @@ def save(company, found, answers, seen=None) -> int:
             continue
         options = {row["code"]: row.get("name") or "" for row in full_options(item, data)}
         value = code_rules.choose(answer.get("value"), options)  # 复述时空白变了的编码换回主档原样
-        if value not in options:
+        plain, value = value, _entered(item, value, options)
+        if not value:
             frappe.throw(_("Invalid request"))
         seen.add(own)
-        checked.append((item, value, options[value] or value or item.get("label") or ""))  # 名称空的固定选项照旧记编码
+        checked.append((item, value, options.get(plain) or _shown(value) or item.get("label") or ""))  # 名称空的固定选项照旧记编码
     if missed:
         frappe.throw(_("Not saved: {0}").format(", ".join(dict.fromkeys(missed))))
     for item, value, label in checked:

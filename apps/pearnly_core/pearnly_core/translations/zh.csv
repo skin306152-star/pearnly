@@ -963,6 +963,7 @@ The total is calculated automatically.,合计金额自动计算。
 The two new passwords do not match,两次输入的新密码不一致
 The two passwords do not match,两次输入不一致
 The unit of this new item could not be determined. Select a unit.,无法确定这件新物料的单位，请选择单位。
+The unit on the document is not a unit of this item. Select a unit or enter a conversion.,票面单位不是该物料的单位，请选择单位或填写换算。
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,LINE 平台的 webhookEventId，具有唯一约束，重复投递的事件不会重复处理。
 The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,{0}科目 {1} 在 Express 中不能记账，请在 Express 中改为可记账的科目
 "There is no DMS customer reference, so it cannot be pushed",缺少 DMS 客户引用，无法推送
@@ -998,6 +999,7 @@ This identity is already bound to {0},该身份已绑定到 {0}
 This identity is not registered on this site; ask an admin to invite you and retry (this site does not accept self sign-up),该身份未在本站点登记，请联系管理员邀请后重试（本站不接受自助注册）
 This invoice has already been recorded: {0},该发票已录入：{0}
 This is not a product barcode,这不是商品条码
+This item has no cost to post. Select how to record the cost.,该物料没有可结转的成本，请选择成本的记法。
 This month,本月
 This operator's DMS account,该操作员的 DMS 账号
 This operator's DMS password,该操作员的 DMS 密码
@@ -1196,6 +1198,7 @@ choice.scope.ticket,仅此张
 choice.why.account_line,这一行费用还没有对应的科目，请选择记入的科目。
 choice.why.account_party,这家供应商的费用还没有对应的科目，请选择记入的科目。
 choice.why.account_revenue,此账套还没有记过收入科目，请选择销售记入的科目。
+choice.why.cost_basis,该物料没有可结转的成本，请选择成本的记法。
 choice.why.customer_branch,此税号的客户档案分店号与票面不同，请选择对应档案或新建。
 choice.why.customer_several,此税号在账套里有多个客户档案，请选择这张票对应的档案。
 choice.why.customer_similar,账套里有名称相近的客户档案，请确认是否同一家，或新建。
@@ -1217,6 +1220,7 @@ choice.why.supplier_branch,此税号的供应商档案分店号与票面不同�
 choice.why.supplier_several,此税号在账套里有多个供应商档案，请选择这张票对应的档案。
 choice.why.supplier_similar,账套里有名称相近的供应商档案，请确认是否同一家，或新建。
 choice.why.unit,无法确定这件新物料的单位，请选择单位。
+choice.why.unit_existing,票面单位不是该物料的单位，请选择单位或填写换算。
 choice.why.vat,这张小票印有税额，请选择抵扣进项税或记入费用。
 common.backHome,回到首页
 common.cancel,取消

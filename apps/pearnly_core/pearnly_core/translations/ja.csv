@@ -963,6 +963,7 @@ The total is calculated automatically.,合計金額は自動計算されます�
 The two new passwords do not match,新しいパスワードが2回で一致しません
 The two passwords do not match,パスワードが一致しません
 The unit of this new item could not be determined. Select a unit.,この新しい品目の単位を特定できません。単位を選択してください。
+The unit on the document is not a unit of this item. Select a unit or enter a conversion.,証憑の単位はこの品目の単位ではありません。単位を選択するか換算を入力してください。
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,LINEの webhookEventId。一意制約が冪等性の根拠で、再配信された古いイベントは二度処理されません。
 The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,{0}勘定 {1} は Express で記帳できません。Express で記帳できる勘定に変更してください
 "There is no DMS customer reference, so it cannot be pushed",DMS顧客参照がないため送信できません
@@ -998,6 +999,7 @@ This identity is already bound to {0},このアイデンティティは既に {0
 This identity is not registered on this site; ask an admin to invite you and retry (this site does not accept self sign-up),このアイデンティティはこのサイトに未登録です。管理者に招待を依頼して再試行してください（自己登録は受け付けていません）
 This invoice has already been recorded: {0},この請求書は既に登録済みです: {0}
 This is not a product barcode,これは商品バーコードではありません
+This item has no cost to post. Select how to record the cost.,この品目には計上できる原価がありません。原価の記帳方法を選択してください。
 This month,今月
 This operator's DMS account,このオペレーターのDMSアカウント
 This operator's DMS password,このオペレーターのDMSパスワード
@@ -1196,6 +1198,7 @@ choice.scope.ticket,この伝票のみ
 choice.why.account_line,この経費行には勘定科目がありません。計上する科目を選択してください。
 choice.why.account_party,この仕入先の経費には勘定科目がありません。計上する科目を選択してください。
 choice.why.account_revenue,この会計データには売上科目がありません。売上を計上する科目を選択してください。
+choice.why.cost_basis,この品目には計上できる原価がありません。原価の記帳方法を選択してください。
 choice.why.customer_branch,この税番号の顧客の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
 choice.why.customer_several,この税番号には顧客が複数あります。この伝票の取引先を選択してください。
 choice.why.customer_similar,名前の似た顧客があります。同じ取引先か確認するか、新規作成してください。
@@ -1217,6 +1220,7 @@ choice.why.supplier_branch,この税番号の仕入先の支店番号が伝票�
 choice.why.supplier_several,この税番号には仕入先が複数あります。この伝票の取引先を選択してください。
 choice.why.supplier_similar,名前の似た仕入先があります。同じ取引先か確認するか、新規作成してください。
 choice.why.unit,この新しい品目の単位を特定できません。単位を選択してください。
+choice.why.unit_existing,証憑の単位はこの品目の単位ではありません。単位を選択するか換算を入力してください。
 choice.why.vat,このレシートには税額が記載されています。仕入税額控除するか経費にするかを選択してください。
 common.backHome,ホームに戻る
 common.cancel,キャンセル

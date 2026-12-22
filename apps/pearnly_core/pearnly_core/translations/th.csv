@@ -963,6 +963,7 @@ The total is calculated automatically.,ระบบคำนวณยอดร�
 The two new passwords do not match,รหัสผ่านใหม่ที่กรอกสองครั้งไม่ตรงกัน
 The two passwords do not match,รหัสผ่านทั้งสองไม่ตรงกัน
 The unit of this new item could not be determined. Select a unit.,ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ
+The unit on the document is not a unit of this item. Select a unit or enter a conversion.,หน่วยนับในเอกสารไม่ใช่หน่วยนับของสินค้านี้ กรุณาเลือกหน่วยนับหรือกรอกอัตราแปลง
 The webhookEventId from LINE. The unique constraint is what makes it idempotent: a re-delivered old event is never processed twice.,webhookEventId จากแพลตฟอร์ม LINE มีข้อจำกัดไม่ให้ซ้ำ อีเวนต์ที่ส่งซ้ำจะไม่ถูกประมวลผลซ้ำ
 The {0} account {1} cannot be posted in Express. Change it to a postable account in Express,บัญชี{0} {1} บันทึกใน Express ไม่ได้ กรุณาเปลี่ยนเป็นบัญชีที่บันทึกได้ใน Express
 "There is no DMS customer reference, so it cannot be pushed",ไม่มีรหัสอ้างอิงลูกค้า DMS จึงไม่สามารถส่งได้
@@ -998,6 +999,7 @@ This identity is already bound to {0},ตัวตนนี้ผูกกับ
 This identity is not registered on this site; ask an admin to invite you and retry (this site does not accept self sign-up),ตัวตนนี้ยังไม่ได้ลงทะเบียนในเว็บไซต์นี้ กรุณาติดต่อผู้ดูแลระบบเพื่อขอคำเชิญแล้วลองใหม่ (เว็บไซต์นี้ไม่เปิดให้สมัครใช้งานด้วยตนเอง)
 This invoice has already been recorded: {0},ใบกำกับภาษีนี้บันทึกไว้แล้ว: {0}
 This is not a product barcode,นี่ไม่ใช่บาร์โค้ดสินค้า
+This item has no cost to post. Select how to record the cost.,สินค้านี้ไม่มีต้นทุนสำหรับลงบัญชี กรุณาเลือกวิธีบันทึกต้นทุน
 This month,เดือนนี้
 This operator's DMS account,บัญชี DMS ของพนักงานรายนี้
 This operator's DMS password,รหัสผ่าน DMS ของพนักงานรายนี้
@@ -1196,6 +1198,7 @@ choice.scope.ticket,เฉพาะเอกสารนี้
 choice.why.account_line,รายการค่าใช้จ่ายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
 choice.why.account_party,ค่าใช้จ่ายของผู้จำหน่ายรายนี้ยังไม่มีรหัสบัญชี กรุณาเลือกบัญชีที่จะบันทึก
 choice.why.account_revenue,ชุดบัญชีนี้ยังไม่มีบัญชีรายได้ กรุณาเลือกบัญชีที่จะบันทึกการขาย
+choice.why.cost_basis,สินค้านี้ไม่มีต้นทุนสำหรับลงบัญชี กรุณาเลือกวิธีบันทึกต้นทุน
 choice.why.customer_branch,สาขาของลูกค้าที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
 choice.why.customer_several,เลขผู้เสียภาษีนี้มีข้อมูลลูกค้าหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.customer_similar,มีข้อมูลลูกค้าชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
@@ -1217,6 +1220,7 @@ choice.why.supplier_branch,สาขาของผู้จำหน่าย�
 choice.why.supplier_several,เลขผู้เสียภาษีนี้มีข้อมูลผู้จำหน่ายหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.supplier_similar,มีข้อมูลผู้จำหน่ายชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
 choice.why.unit,ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ
+choice.why.unit_existing,หน่วยนับในเอกสารไม่ใช่หน่วยนับของสินค้านี้ กรุณาเลือกหน่วยนับหรือกรอกอัตราแปลง
 choice.why.vat,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก

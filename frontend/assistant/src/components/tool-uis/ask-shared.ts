@@ -362,6 +362,12 @@ export function shownCodes(item: AskItem): string[] {
   return codes;
 }
 
+/** 选它还要填一个数的选项（填换算、填单位成本）：带上那格数字与服务端给的说明，同引导卡（12-22）。 */
+function entryOf(item: AskItem, code: string): Partial<AskOption> {
+  const found = item.options?.find((o) => o.code === code);
+  return found?.entry ? { entry: found.entry, ...(found.note ? { description: found.note } : {}) } : {};
+}
+
 export function itemQuestion(item: AskItem, company: string): AskQuestion {
   const name = (code: string) => {
     const found = item.options?.find((o) => o.code === code);
@@ -379,6 +385,7 @@ export function itemQuestion(item: AskItem, company: string): AskQuestion {
     value: code,
     description: i === 0 && item.value ? item.why ?? "" : "",
     ...(code === hinted && !item.value ? { hint: true } : {}),
+    ...entryOf(item, code),
   }));
   const kind = kindName(item);
   // 说明就是类名本身的（仓库题的说明是「仓库」）不再写第二遍：11-20 线上题目显示「仓库 · 仓库」
@@ -439,6 +446,12 @@ export function conditionOf(when: AskWhen | undefined, index: number, find: (key
 export function itemValue(item: AskItem, question: AskQuestion, answer: AskAnswer | undefined): string {
   if (!answer || answer.skipped || answer.not_asked) return "";
   if (answer.other) return answer.code ?? answer.other;
+  // 带 entry 的选项交「码:数」（光交码服务端拒）；填的数按选项上的字存（`resultFrom`）
+  const filled = question.options.find((o) => o.entry && answer.labels.includes(o.label));
+  if (filled) {
+    const typed = answer.entries?.[filled.label];
+    return typed ? `${filled.value}:${typed}` : "";
+  }
   // 按点中项自己的键（出题时 value 就是编码）；没带键的旧答案才按字对回（12-18 真机 B）
   if (answer.values?.[0]) return answer.values[0];
   const at = question.options.findIndex((o) => o.label === answer.labels[0]);

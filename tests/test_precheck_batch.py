@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
 
-from pearnly_core.express_rules.push import choices, reuse  # noqa: E402
+from pearnly_core.express_rules.push import book_questions, choices, reuse  # noqa: E402
 
 WORDS = ["บริษัท ไทยน้ำมัน จำกัด", "ไทยน้ำมัน", "Thai Oil Co.,Ltd.", "Thai Oil", "THAI  OIL", "นาย สมชาย ใจดี", "สมชาย ใจดี", "บจก. เอบีซี",
          "ABC Trading", "ABC Tradings", "ABC", "AB", "", "Flow seller 1", "Flow seller 2"]
@@ -106,6 +106,32 @@ class Batch(unittest.TestCase):
             self.assertFalse(together[3]["applied"].get("party"))
             asked = [[item["record_subject"] for item in found["needed"] if item["kind"] == "party"] for found in together]
             self.assertEqual(asked, [[], [], [], [keys[3]]])
+
+    def test_the_unit_and_cost_of_existing_items_are_asked_the_same_in_a_batch_and_alone(self):
+        """已有物料的单位、出库成本两题（`line_basis`）：整份主档整理一次、各张共用，判出来与逐张一样；成本各张各答。"""
+        data = {"products": [{"code": "P1", "name": "Ice", "kind": "stock", "unit": "01", "sale_unit": "02", "sale_factor": "12",
+                              "balance": "0", "std_cost": "0", "negallow": "Y"}],
+                "units": [{"code": "01", "name": "ชิ้น"}, {"code": "02", "name": "กล่อง"}],
+                "settings": {"negallow": "Y", "negauth": "", "chkneglev": "0"}}
+        config = {"reported_products": data["products"], "reported_accounts": [{"code": "41-01"}], "reported_units": data["units"]}
+        before = copy.deepcopy(data)
+        tickets = [("LI-%d" % i, {"buyer_name": "ABC", "buyer_tax": "0105561000021", "payment_status": "unpaid",
+                                  "items": [{"name": "Ice", "code": "P1", "unit": unit, "qty": "1", "subtotal": "10", "posting_kind": "stock"}]})
+                   for i, unit in enumerate(("ถุง", "ชิ้น", "ถุง", "กล่อง"))]
+
+        def judge(name, fields):
+            facts = reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data))
+            return choices.resolve(copy.deepcopy(fields), direction="sales", posting_kind=None, config={**config, "book_facts": facts},
+                                   remembered={"cost_basis": {"cost|LI-2|ice|P1": "none"}}, book="B1", guided=True,
+                                   line_asks={"asking": True, "cost": "ask", "document": name})
+
+        alone = [judge(*row) for row in tickets]
+        with reuse.reading():
+            together = [judge(*row) for row in tickets]
+        self.assertEqual(together, alone)
+        self.assertEqual([[row["kind"] for row in made["needed"] if row["kind"] in ("unit", "cost_basis")] for made in alone],
+                         [["unit", "cost_basis"], ["cost_basis"], ["unit"], ["cost_basis"]])
+        self.assertEqual(data, before)
 
     def test_a_new_item_without_a_usable_unit_is_asked_the_same_in_a_batch_and_alone(self):
         config = masters(random.Random(3))
