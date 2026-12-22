@@ -106,12 +106,17 @@ def _build(**kwargs):
     return {"filename": "stock-card.xlsx", "content": b"x"}
 
 
-_module("pearnly_erp_portal.inventory.card_export", build=_build, content_type=lambda output: "x/" + str(output),
+_module("pearnly_erp_portal.inventory.card_export", build=_build, content_type=lambda output: "x/" + str(output), size=lambda **kwargs: FAKE.size(),
         ARGS=("report", "format", "date_from", "date_to", "product_from", "product_to", "warehouse_from", "warehouse_to"))
 _module("pearnly_core.assistant.files", add_to_conversation=lambda name, content, mime: STATE["added"].append(name) or f"/mnt/session/uploads/F1/{name}",
         resolve=lambda path: path.split("/")[-2])
 
-from pearnly_core.assistant.guide import registry, run  # noqa: E402
+import guide_export_fake as export_fake  # noqa: E402
+from guide_export_fake import BIG, FAKE  # noqa: E402
+
+export_fake.install()
+
+from pearnly_core.assistant.guide import export_files, registry, run  # noqa: E402
 from pearnly_erp_portal.inventory import guide_card  # noqa: E402
 
 SESSION = "S1"
@@ -135,6 +140,7 @@ class Base(unittest.TestCase):
         STATE.update(report=True, acting=[], built=[], added=[])
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.inventory.cc_guide_card.GUIDES"]
         self.docs, self.clock = {}, [0]
+        FAKE.reset(self.docs)
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO-1", "ledger": "BOOK", "period": "2026-02",
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
@@ -218,6 +224,49 @@ class StockCard(Base):
                                            "date_to": "2026-02-28", "product_from": "P3"}])
         self.assertEqual(done["result"]["files"], [{"file": "F1", "name": "stock-card.xlsx"}])
         self.assertIn("CO-1", STATE["acting"])
+
+    def confirmed(self):
+        name = run.start(SESSION, "stock_card")["run"]
+        run.answer(name, {"report": "summary"})
+        found = run.answer(name, {"date_from": "2026-02-01", "date_to": "2026-02-28"})
+        return run.confirm(name, found["version"])
+
+    def test_more_than_a_thousand_rows_go_to_the_background_like_the_page(self):
+        FAKE.rows = BIG
+        done = self.confirmed()
+        self.assertEqual(STATE["built"], [])
+        shown = export_fake.goes_to_the_background(self, run, done, STATE["added"], "pearnly_erp_portal.inventory.card_export.build", "CO-1")
+        self.assertEqual((shown["status"], shown["files"]), ("entered", [{"file": "F1", "name": "stock-card.xlsx"}]))
+        self.assertEqual(STATE["built"], [{"report": "summary", "format": "xlsx", "date_from": "2026-02-01", "date_to": "2026-02-28"}])
+        self.assertEqual(STATE["acting"][-1], "CO-1")   # 后台按对话的公司出，不按本人当前公司
+        FAKE.jobs.clear()                              # 后台那份 1 小时后清掉
+        self.assertEqual(run.view(self.docs[done["run"]])["result"]["files"], shown["files"])
+
+    def test_exactly_a_thousand_rows_are_still_given_at_once(self):
+        FAKE.rows = BIG - 1
+        self.assertEqual(self.confirmed()["result"]["files"], [{"file": "F1", "name": "stock-card.xlsx"}])
+        self.assertEqual(FAKE.jobs, {})
+
+    def test_a_background_export_that_fails_or_is_gone_says_why_and_stays_so(self):
+        FAKE.rows = BIG
+        done = self.confirmed()
+        FAKE.jobs["JOB1"].update(status="failed", error="The export could not be created.")
+        for _twice in range(2):
+            shown = run.view(self.docs[done["run"]])["result"]
+            self.assertEqual((shown["status"], shown["reason_text"], shown.get("wait")), ("failed", "The export could not be created.", None))
+        FAKE.jobs.clear()
+        done = self.confirmed()
+        FAKE.work()
+
+        def gone(job):
+            raise PermissionError("This file has expired. Export it again.")
+
+        before, export_files.exports.read = export_files.exports.read, gone
+        try:
+            shown = run.view(self.docs[done["run"]])["result"]
+        finally:
+            export_files.exports.read = before
+        self.assertEqual((shown["status"], shown["reason_text"], STATE["added"]), ("failed", "This file has expired. Export it again.", []))
 
     def test_the_picked_warehouses_reach_the_export(self):
         for report in ("by_warehouse", "summary_by_warehouse"):

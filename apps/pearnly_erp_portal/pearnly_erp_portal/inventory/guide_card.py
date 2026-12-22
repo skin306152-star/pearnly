@@ -3,7 +3,8 @@
 同收发存页的「导出」弹窗（`public/desk/stock-card.js` export_dialog）问的那几格：样式（合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓）→ 格式（Excel / PDF，
 默认 Excel、进「已定」可改）→ 起止日期（推荐本对话月份的首日、末日）→ 物料「从 / 到」（可空 = 不限）→ 仓「从 / 到」（只在两种分仓时问，
 可空）→ 确定 → 文件放进对话。物料、仓的选项按本人权限服务端分页（物料打字同全部物料搜索框的字段；仓 = 本公司的仓）。
-出文件只调 `card_export.build`（网页导出、CC 工具 ``erp_stock_card_export`` 同一个；权限、成本可见、范围、日期先后都由它核），
+出文件只调 `card_export.build`（网页导出、CC 工具 ``erp_stock_card_export`` 同一个；权限、成本可见、范围、日期先后都由它核），行数多的
+同网页转后台（`masters.company_export`，12-22），
 在本对话公司下执行（`masters.company.acting`）。只读：不写账本、不动库存。
 """
 from __future__ import annotations
@@ -138,15 +139,16 @@ def draft(ctx, values) -> dict:
 
 def confirm(ctx, values, draft, consent) -> dict:
     """出文件（`card_export.build`）放进对话；业务拒绝（范围先后颠倒、没权限）退回日期那一步、带原因。"""
-    from pearnly_core.assistant import files as chat_files
     from pearnly_erp_portal.inventory import card_export
+    from pearnly_erp_portal.masters import company_export
 
     args = {key: values[key] for key in card_export.ARGS if values.get(key) not in (None, "")}
     with _acting(ctx), _conversation(ctx):
         try:
-            built = card_export.build(**args)
-            path = chat_files.add_to_conversation(built["filename"], built["content"], card_export.content_type(args.get("format")))
+            return company_export.deliver(ctx.get("company"), count="pearnly_erp_portal.inventory.card_export.size",
+                                          build="pearnly_erp_portal.inventory.card_export.build", args=args,
+                                          filename=f"stock-card.{args.get('format') or 'xlsx'}",
+                                          content_type=card_export.content_type(args.get("format")))
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
             return {"returned": {"date_from": {"reason": "stock_card_refused", "text": str(error)[:300]}}}
-        return {"status": "entered", "files": [{"file": chat_files.resolve(path), "name": built["filename"]}]}
