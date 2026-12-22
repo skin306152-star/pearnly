@@ -144,5 +144,34 @@ class RecognizeBranch(unittest.TestCase):
         self.assertEqual(frozen_calls, [(PIPELINE, [{"replay": "B-old"}])])
 
 
+class Unreadable(unittest.TestCase):
+    """整份读不出（12-22 H13）：工作单落「读不出」失败，不当成程序错误、不再付费重读；别的引擎错误照旧往外抛。"""
+
+    def run_with(self, error):
+        from contextlib import nullcontext
+        from pearnly_cowork.ocr.execution import workflow
+
+        doc = SimpleNamespace(name="B", phase="queued", result_json="", actor="u@example.com", settings_json="{}", examples_json="null")
+        with mock.patch.object(workflow.store, "read", return_value=doc), mock.patch.object(workflow.store, "actor", return_value=nullcontext()), \
+                mock.patch.object(workflow.store, "save"), mock.patch.object(workflow.store, "reading_started"), \
+                mock.patch.object(workflow, "_require_work"), mock.patch.object(workflow, "_check"), \
+                mock.patch.object(workflow, "_recognize", side_effect=error), mock.patch.object(workflow, "_persist") as persist, \
+                mock.patch.object(workflow.frappe, "db", mock.Mock()), mock.patch.object(workflow.frappe, "logger", mock.Mock()):
+            try:
+                return workflow.run("B")
+            finally:
+                persist.assert_not_called()
+
+    def test_an_unreadable_file_fails_with_the_unreadable_code(self):
+        from pearnly_cowork.ocr.engine.errors import ALL_UNREAD, ContentError, EngineError
+
+        for error in (ContentError(ALL_UNREAD), EngineError(ALL_UNREAD), ContentError("ocr.json_invalid")):
+            self.assertEqual(self.run_with(error), {"failed": "ocr.all_pages_unread"})
+        with self.assertRaises(EngineError):
+            self.run_with(EngineError("ocr.engine_config_invalid"))
+        with self.assertRaises(Deferred):
+            self.run_with(Deferred("claude_no_result"))
+
+
 if __name__ == "__main__":
     unittest.main()
