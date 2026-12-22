@@ -438,7 +438,7 @@ def acknowledge(context, body):
             attempt_token=delivery_store.secret(delivery), success=request['result'] == 'success',
             outcome=request['outcome'], express_docnum=request['express_docnum'], error=request['error'],
             line_modes=request['line_modes'], meta=request['meta'])
-        if not result.get('replayed'):
+        if not result.get('replayed') and not result.get('kept_unknown'):  # 结果不明的还没有结论：同租约过期，不收尾
             _after_ack(row, delivery, request, result)
         return _value(queue_contracts.ack_response, result)
 

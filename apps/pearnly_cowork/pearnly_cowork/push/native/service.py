@@ -31,7 +31,7 @@ from pearnly_core.express_rules.push import common
 from pearnly_core.express_rules.push import new_item_negallow, written_check
 from pearnly_core.cc_desktop.wire.ack_rules import acknowledgement, LEASE_SECONDS, MAX_ATTEMPTS, NEEDS_PERSON_CODES
 from pearnly_core.cc_desktop.wire.ack_rules import error_code as _error_code
-from pearnly_core.cc_desktop.wire import report_rules
+from pearnly_core.cc_desktop.wire import ack_rules, report_rules
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.push.referenced import MASTER_LISTS, unread_mismatch, used_facts
 from pearnly_cowork.push.native.contracts import (
@@ -688,7 +688,15 @@ MAX_REDELIVERIES = MAX_ATTEMPTS
 
 
 def _lost_attempts(row):
-    return frappe.db.count(ATTEMPT, {'push_record': row.name, 'status': 'unknown'})
+    """丢在电脑手里几次；代录录到一半、这一次只是在等账套的（:func:`ack` 记了 ``outcome``）不计。"""
+    return frappe.db.count(ATTEMPT, {'push_record': row.name, 'status': 'unknown', 'outcome': ['is', 'not set']})
+
+
+def _resting(row):
+    """代录录到一半的上一次在等账套（Express 开着 / 别的电脑在写 / 够不到）、还没歇够：同别的等账套，歇一会儿再重发。"""
+    last = frappe.db.get_value(ATTEMPT, row.active_attempt, ['status', 'outcome', 'completed_at'], as_dict=True)
+    return bool(last and last.status == 'unknown' and last.outcome == common.STAGE_WAITING_LOCK
+                and ack_rules.resting(ack_rules.EXPRESS_OPEN, last.completed_at, now_utc()))
 
 
 def redeliverable(row, device):
@@ -701,7 +709,7 @@ def redeliverable(row, device):
         return False  # 写着时要撤（:func:`withdraw_pending`）：不重发，按丢了转人工、结果不明（可能已写进去）
     if row.status == 'leased':
         return True
-    return row.status == 'manual' and bool(row.result_unknown) and row.reason == UNKNOWN_REASON
+    return row.status == 'manual' and bool(row.result_unknown) and row.reason == UNKNOWN_REASON and not _resting(row)
 
 
 def lease(name, *, context, adapter, now=None, redeliver=False, writer=''):
@@ -1100,6 +1108,19 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
         if row.status not in {'leased', 'manual'} or (row.status == 'manual' and not row.result_unknown):
             fail('push.native_stale_attempt')
         timestamp = now_utc(now)
+        if common.operator_maybe_written(success, meta):
+            # 代录录到一半断了（12-22）：同租约过期（:func:`recover_expired`）——结果不明、写者锁不放，只重发给原电脑
+            if attempt.status == 'leased':
+                if ack_rules.rests(transition.reason):  # 只是在等账套：不计次数、歇够了再重发（:func:`_resting`）
+                    attempt.outcome, attempt.completed_at = transition.stage, timestamp
+                _keep_unknown(row, attempt, locks)
+                masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
+                if masters:
+                    _merge_new_masters(row, target, masters)
+                _save_record(row, timestamp)
+            # 回给电脑的照这一轮本来的结论（回执协议里没有结果不明这一种，同 :func:`_wire`）
+            return {**project(row), 'status': transition.status, 'result_unknown': False, 'response_body': response,
+                    'kept_unknown': True, 'replayed': False}
         _release(row, locks)
         attempt.status, attempt.ack_digest = 'finished', ack_digest
         attempt.outcome, attempt.response_json, attempt.completed_at = transition.stage, response_json, timestamp
@@ -1227,6 +1248,16 @@ def extend(name, *, context, adapter, now=None):
         return {**project(row), 'replayed': False}
 
 
+def _keep_unknown(row, attempt, locks, reason=UNKNOWN_REASON):
+    """领走的这件不知道写没写进去：转人工、结果不明，写者锁一直由它持有、不放。"""
+    if int(attempt.fence) != int(row.fence) or any(
+            lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence) for lock in locks):
+        fail('push.native_lock_conflict')
+    attempt.status = 'unknown'
+    persist(attempt)
+    row.status, row.result_unknown, row.reason = 'manual', 1, reason
+
+
 def recover_expired(name, *, context, adapter, now=None, lost=False):
     """Expired leased work is unknown/manual; retain all writer locks, never retry.
 
@@ -1243,12 +1274,7 @@ def recover_expired(name, *, context, adapter, now=None, lost=False):
         if row.status != 'leased' or (not lost and (not row.lease_expires_at or row.lease_expires_at > timestamp)):
             return {**project(row), 'replayed': True}
         attempt = _current(ATTEMPT, row.active_attempt)
-        if int(attempt.fence) != int(row.fence) or any(
-                lock.holder != row.name or int(lock.holder_fence or 0) != int(row.fence) for lock in locks):
-            fail('push.native_lock_conflict')
-        attempt.status = 'unknown'
-        persist(attempt)
-        row.status, row.result_unknown, row.reason = 'manual', 1, UNKNOWN_REASON
+        _keep_unknown(row, attempt, locks)
         _save_record(row, timestamp)
         return {**project(row), 'replayed': False}
 

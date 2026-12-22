@@ -523,6 +523,90 @@ class Queue(Base):
         self.lease(pc2)
         self.assertEqual(self.ack(self.office, job["job"])["status"], "success")
 
+    HALF = {"operator": {"batch": "b1", "maybe_written": True}}
+    NETWORK = {"result": "failed", "express_docnum": None, "outcome": "waiting_lock", "error": "[OPERATOR_NETWORK_DOWN] network_down"}
+
+    def two_computers(self):
+        other = self.register("staff@x", KEY_B)
+        pc2 = self.context(other["device"], "staff@x")
+        self.report(pc2)
+        return pc2
+
+    def test_an_operator_document_cut_off_half_way_goes_back_only_to_its_own_computer(self):
+        """12-22：代录录明细时服务器断了，回执说可能录到一半（``meta.operator.maybe_written``）：同租约过期——钉回原电脑、结果不明，
+        同一个人的另一台电脑领不到（它没有录到一半的记录，会从头录出第二张）；原电脑拿回同一件，核到已写就记原单号。"""
+        pc2 = self.two_computers()
+        job = self.enqueue()
+        self.lease(self.office)
+        said = self.ack(self.office, job["job"], **self.NETWORK, meta=self.HALF)
+        self.assertEqual((said["status"], said["stage"]), ("pending", "waiting_lock"))
+        found = fake.STATE.db.table(documents.JOB)[job["job"]]
+        self.assertEqual((found["status"], found["reason"], found["route_device"], found["attempt"], found["writing_key"]),
+                         ("queued", jobs.LOST, self.office.device, 1, None))
+        self.assertTrue(jobs.find_by_name(job["job"])["maybe_written"])        # 停止 / 撤回不撤它
+        self.ack(self.office, job["job"], **self.NETWORK, meta=self.HALF)      # 回执重发：不多计一次
+        self.assertEqual(found["attempt"], 1)
+        self.assertEqual(self.lease(pc2)["jobs"], [])
+        self.assertEqual([j["log_id"] for j in self.lease(self.office)["jobs"]], [job["job"]])
+        self.assertEqual(self.ack(self.office, job["job"], express_docnum="RR0000007")["status"], "success")
+        self.assertEqual(jobs.find_by_name(job["job"])["docnum"], "RR0000007")
+
+    def test_a_half_document_that_stays_unread_ends_result_unknown_on_its_own_computer(self):
+        """原电脑一直读不到账套（等账套、转人工两种回执都带着「可能录到一半」）：满 3 次转人工、结果不明，仍钉着；人点重试还回那台。"""
+        pc2 = self.two_computers()
+        job = self.enqueue()
+        for outcome, wire in (("waiting_lock", "pending"), ("needs_review", "manual"), ("waiting_lock", "pending")):
+            self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+            said = self.ack(self.office, job["job"], **{**self.NETWORK, "outcome": outcome}, meta=self.HALF)
+            self.assertEqual((said["status"], said["stage"]), (wire, outcome))
+            self.assertEqual(self.lease(pc2)["jobs"], [])
+        found = fake.STATE.db.table(documents.JOB)[job["job"]]
+        self.assertEqual((found["status"], found["reason"], found["route_device"]), ("manual", jobs.LOST, self.office.device))
+        jobs.retry(job["job"])
+        self.assertEqual(self.lease(pc2)["jobs"], [])
+        self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+
+    def test_a_half_document_waiting_for_the_book_rests_uncounted_but_stays_on_its_own_computer(self):
+        """录到一半的再派回原电脑时账套被占着 / 够不到：同别的等账套（歇、不计次数），但仍是结果不明、不放开给别的电脑。"""
+        pc2 = self.two_computers()
+        for code in sorted(ack_rules.REST_CODES):
+            with self.subTest(code=code):
+                job = self.enqueue(name=f"SD-{code}")
+                for _round in range(ack_rules.MAX_ATTEMPTS + 1):
+                    self.assertEqual(len(self.lease(self.office)["jobs"]), 1)
+                    self.ack(self.office, job["job"], **{**self.NETWORK, "error": f"[{code}] later"}, meta=self.HALF)
+                    self.assertEqual(self.lease(self.office)["jobs"], [])           # 歇着
+                    row = fake.STATE.db.table(documents.JOB)[job["job"]]
+                    self.assertEqual((row["status"], row["reason"], row["route_device"], row["attempt"]),
+                                     ("queued", jobs.LOST, self.office.device, 0))
+                    row["lease_expires_at"] = devices.now() - timedelta(seconds=1)
+                    self.assertEqual(self.lease(pc2)["jobs"], [])                   # 歇够了也只有原电脑能领
+                self.assertTrue(jobs.find_by_name(job["job"])["maybe_written"])
+                self.lease(self.office)
+                self.ack(self.office, job["job"])
+
+    def test_a_half_document_being_withdrawn_is_not_sent_again_nor_taken_as_withdrawn(self):
+        job = self.enqueue()
+        self.lease(self.office)
+        jobs.request_cancel(job["job"], "[OPERATOR_STOPPED]")
+        self.ack(self.office, job["job"], **self.NETWORK, meta=self.HALF)
+        found = fake.STATE.db.table(documents.JOB)[job["job"]]
+        self.assertEqual((found["status"], found["reason"]), ("manual", jobs.LOST))
+        self.assertEqual(self.lease(self.office)["jobs"], [])
+
+    def test_a_document_not_started_or_from_an_older_cc_desktop_is_open_to_any_computer_as_before(self):
+        """还没开始录就等网络（登录、开公司）、旧版 CC 桌面版（不带这个键）：照旧放开，次数不变。"""
+        pc2 = self.two_computers()
+        for number, meta in enumerate(({"operator": {"batch": "b1"}}, {"operator": {"maybe_written": "yes"}}, {}, None)):
+            with self.subTest(meta=meta):
+                job = self.enqueue(name=f"SD-N{number}")
+                self.lease(self.office)
+                self.assertEqual(self.ack(self.office, job["job"], **self.NETWORK, meta=meta)["status"], "pending")
+                found = fake.STATE.db.table(documents.JOB)[job["job"]]
+                self.assertEqual((found["status"], found["reason"], found["route_device"], found["attempt"]), ("queued", "", None, 0))
+                self.assertEqual([j["log_id"] for j in self.lease(pc2)["jobs"]], [job["job"]])
+                self.ack(pc2, job["job"])
+
     def test_a_job_pinned_to_a_computer_that_is_off_names_that_computer(self):
         """11-25 两台电脑实测：钉在关着的原电脑上时，同公司另一台在线，页面只写「录入中」。`waiting_computer` 说出在等哪台
         （连接页上的名称），那台在线、没钉、已移除、写成后都回空。"""

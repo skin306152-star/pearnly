@@ -666,6 +666,18 @@ class WriteCheck(unittest.TestCase):
                       handle)
         self.assertIn("meta={**(done.get('meta') or {}), 'written': False, 'duplicate_skipped': True}", handle)
 
+    def test_the_server_reads_an_operator_document_cut_off_half_way_by_name(self):
+        """代录回执 ``meta.operator.maybe_written``（12-22）：真布尔才算，写成的不算；没有这个键（旧版 CC 桌面版、还没开始录）照旧放开。
+        存下的 meta 不留它（只管这一次回执怎么收）。"""
+        from pearnly_core.express_rules.push import common
+
+        half = {"operator": {"batch": "b1", "maybe_written": True}}
+        self.assertTrue(common.operator_maybe_written(False, half))
+        self.assertFalse(common.operator_maybe_written(True, half))
+        for meta in (None, {}, {"operator": None}, {"operator": {}}, {"operator": {"maybe_written": 1}}, {"maybe_written": True}):
+            self.assertFalse(common.operator_maybe_written(False, meta), meta)
+        self.assertNotIn("maybe_written", common.clean_operator_meta(half["operator"]))
+
     def test_the_operator_submenu_receipt_keys_are_the_ones_the_server_keeps(self):
         """代录停在定制菜单的子菜单（11-05 修法 D）：CC 宿主回执 meta 带 doc_type / menu_options，worker 放进 meta.operator；
         服务端回执净化只放行这两项（`common.clean_operator_meta`）。"""
