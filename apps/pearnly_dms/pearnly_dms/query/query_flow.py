@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Menu-5 conditions → cached read, or one automatic read → result card.
+"""Menu-5 conditions → one automatic native read → result card; pages come from that read.
 
 **菜单 5 只有一个功能：按类查记录**（用户 2026-09-25 口径，也与线上基准
 `services/line_dms/query_flow.py` 一致 —— 老产品选完条件就 `cloud_dispatch.spawn`
 去读、读完把结果推过来，页面上没有"读取""查看结果"这类按钮）。
-所以这里：条件一凑齐就**自动**登记这次读取（冷缓存时真去 DMS 拉一次），
+所以这里：条件一凑齐就**自动**登记这次读取（每次都真去 DMS 读，口径见 `sales_readback.CAPABILITIES_MAX_AGE` 上方），
 读完由 `query/snapshot_sync` 把结果卡推给操作员；操作员不需要点任何"读取"。
 卡上只留翻页导航：上一页 / 重新读一次 / 下一页 —— 与老产品同形。
 
@@ -268,7 +268,12 @@ def _pick_top_period(
     )
 
 
-# ── 条件落会话后，直接读本地快照 ─────────────────────────────────────────────
+# ── 条件落会话后，现读一次 DMS；翻页用读回来的那一份 ─────────────────────────
+def _read_now(binding, line_user_id, conditions, reply_token):
+    """选完条件：不看本地有没有旧结果，登记一次现读；读完由 `snapshot_sync._push_result` 出结果。"""
+    _read_failure(binding, line_user_id, conditions, {"error_code": "ERR_DMS_SNAPSHOT_STALE"}, reply_token)
+
+
 def _begin_records(
     binding: dict,
     line_user_id: str,
@@ -279,8 +284,9 @@ def _begin_records(
     limit: int = 10,
     page: int = 1,
     reply_token: str = "",
+    fresh: bool = True,
 ) -> None:
-    """条件进会话再本地读取。记录每页上限 10，看板每页上限 30。"""
+    """条件进会话再读。记录每页上限 10，看板每页上限 30。``fresh=False`` 只给翻页：用这次查询已读回来的那一份。"""
     params = {
         "query_kind": "records",
         "field": field,
@@ -290,6 +296,9 @@ def _begin_records(
         "page": max(int(page), 1),
     }
     store.set_session(line_user_id, "query_results", params)
+    if fresh:
+        _read_now(binding, line_user_id, {"kind": "records", **params}, reply_token)
+        return
     _run_records(binding, line_user_id, params, reply_token)
 
 
@@ -368,6 +377,7 @@ def _begin_top(
     limit: int,
     page: int = 1,
     reply_token: str = "",
+    fresh: bool = True,
 ) -> None:
     try:
         normalized = sales_readback.top_parameters(group, metric, date_from, date_to)
@@ -381,6 +391,9 @@ def _begin_top(
         "page": max(int(page), 1),
     }
     store.set_session(line_user_id, "query_results", params)
+    if fresh:
+        _read_now(binding, line_user_id, {"kind": "top", **params}, reply_token)
+        return
     _run_top(binding, line_user_id, params, reply_token)
 
 
@@ -416,7 +429,7 @@ def _run_top(binding: dict, line_user_id: str, params: dict,
 def _read_failure(binding, line_user_id, conditions, result, reply_token):
     """条件齐了就**自己把这次读取发出去**（老产品的行为：选完条件直接出结果）。
 
-    新平台的读是缓存的，冷的时候要真去 DMS 拉一次。以前这里会回一张挂着
+    以前这里会回一张挂着
     「读取／刷新本次查询」「查看结果／状态」两个按钮的卡，让操作员自己点两步；
     用户 2026-09-25 明确：菜单 5 只有"按类查记录"这一个功能，那两个按钮不要。
     所以现在改成：**服务端直接登记这次读取**（同一个 `manual` 队列），
@@ -519,6 +532,7 @@ def _paginate(
             binding,
             line_user_id,
             reply_token=reply_token,
+            fresh=False,
             **{key: params[key] for key in ("field", "query", "status", "limit", "page")},
         )
     else:
@@ -526,6 +540,7 @@ def _paginate(
             binding,
             line_user_id,
             reply_token=reply_token,
+            fresh=False,
             **{
                 key: params[key]
                 for key in ("group", "metric", "date_from", "date_to", "limit", "page")

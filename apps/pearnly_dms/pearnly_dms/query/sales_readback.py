@@ -65,6 +65,13 @@ TOP_GROUPS = {"model": "1", "type": "2", "subtype": "3"}
 TOP_METRICS = {"quantity": "1", "amount": "2"}
 SALES_DATASET = "sales_query"  # Retired scheduled dataset; no new reads.
 CAPABILITIES_DATASET = "query.capabilities"
+# ── 菜单 5 的新鲜度口径（2026-12-22，testdms 实测「最近 10 条」一直给 10 月的旧结果）─────────────────────────
+# · 销售记录、畅销榜：操作员每选完一次条件就现读一次 DMS（`query_flow._begin_*`），本地那份只给这次的翻页和读完出结果用，
+#   不拿来应付下一次查询。翻页不再读。
+# · 请求量只跟人点的次数走，没有定时预取：销售记录一次 = 打开列表 1 + 总数 2 + 每 200 条 1 个请求；同一个人同一条件还在读时
+#   再点，并进那一次（`snapshots.manual.request`）。白天每分钟同步与凌晨全量不碰 `query.*`，它们的请求上限不变。
+# · 账号能不能看销售看板（决定出不出「畅销榜」）是权限、不是业务数据：一天现读一次；真读看板时另按当次的权限判。
+CAPABILITIES_MAX_AGE = 86400
 SNAPSHOT_VERSION = 2
 
 _ROW_RE = re.compile(r'data-val="([^"]+)"', re.I)
@@ -182,8 +189,8 @@ def query_dataset(params):
         separators=(",", ":")).encode()).hexdigest()[:32]
 
 
-def _read_query(endpoint, params):
-    snapshot = store.read(endpoint, query_dataset(params), reader="sales")
+def _read_query(endpoint, params, *, max_age=None):
+    snapshot = store.read(endpoint, query_dataset(params), reader="sales", max_age=max_age)
     data = snapshot["data"]
     if not data.get("ok"):
         raise DmsClientError("DMS query snapshot is unavailable", data.get("error_code") or "ERR_DMS_SNAPSHOT_PENDING")
@@ -288,7 +295,7 @@ def _dashboard_scope(home):
 def query_capabilities(user_id):
     """Only advertise dashboard scope captured with this employee's login."""
     try:
-        snapshot = _read_query(_query_endpoint(user_id), {"kind": "capabilities"})
+        snapshot = _read_query(_query_endpoint(user_id), {"kind": "capabilities"}, max_age=CAPABILITIES_MAX_AGE)
         return {"ok": True, "top_sales": bool(snapshot["data"]["capabilities"]["top_sales"]),
                 **_metadata(snapshot)}
     except Exception as exc:
