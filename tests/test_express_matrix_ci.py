@@ -6,9 +6,11 @@ import contextlib
 import copy
 import importlib.util
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,6 +113,76 @@ class PublicLogTest(unittest.TestCase):
                 ci.os.environ.pop(name, None)
         self.assertEqual(got["error"], "timed out")
         self.assertFalse(set(ci.SECRET_ENV) & set(seen))
+
+
+    def quiet(self, error, **env):
+        """让 ``run`` 在跑的途中抛 ``error``，回（返回码, 日志全文, 工作目录还在不在）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+
+            def broken(*_a, **_k):
+                (work / "corpus" / "ACME CO").mkdir(parents=True)
+                raise error
+
+            text = io.StringIO()
+            with mock.patch.object(ci, "run_shard", broken), mock.patch.object(ci, "read_key", lambda _f: b"k"), \
+                    mock.patch.dict(ci.os.environ, env), contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+                code = ci.main(["run", "--corpus", "local", "--shard", "0/1", "--work", str(work), "--out", str(Path(tmp) / "o.bin")])
+            return code, text.getvalue(), work.exists()
+
+    def test_a_failure_prints_only_its_type_and_removes_the_unpacked_books(self):
+        for error in (ValueError("ACME CO 0105551234567 IV6812-001"), OSError(2, "gone", "C:/books/ACME CO/ARTRN.DBF"), SystemExit("ACME CO")):
+            code, text, left = self.quiet(error)
+            self.assertEqual((code, text, left), (1, f"shard failed: {type(error).__name__}\n", False))
+
+    def test_progress_lines_carry_no_book_document_or_reason(self):
+        secret = "ACMECO"
+        manifest = {"corpus": "c", "books": [{"set": "books", "book": secret, "bytes": 1, "object": "o.bin", "digest": "d"}]}
+        row = {"state": "fail", "why": f"{secret} IV6812-001", "docnum": "IV6812-001"}
+        for unit in ({"row": row, "error": ""}, {"row": None, "error": f"Traceback {secret}"}):
+            text = io.StringIO()
+            tar = io.BytesIO()
+            with ci.tarfile.open(fileobj=tar, mode="w:gz"):
+                pass
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(text), \
+                    mock.patch.multiple(ci, fetch=lambda *_a: b"", load_manifest=lambda *_a: manifest, unseal=lambda *_a: tar.getvalue(),
+                                        book_digest=lambda _p: "d", tree_hash=lambda: "t",
+                                        run_unit=lambda u, *_a: {"set": u[0], "type": u[1], "book": u[2], "sec": 1.0, **unit}):
+                ci.run_shard("local", b"k", 0, 1, 1, Path(tmp), TYPES)
+            self.assertIn(f"{len(TYPES)}/{len(TYPES)}", text.getvalue())
+            for word in (secret, "IV6812", "Traceback"):
+                self.assertNotIn(word, text.getvalue())
+
+    def test_the_stored_corpus_is_not_unpacked_off_github_and_book_names_are_not_printed_on_it(self):
+        with mock.patch.dict(ci.os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), self.assertRaises(SystemExit):
+            ci.main(["run", "--corpus", "s3://b/p", "--shard", "0/1", "--work", "w", "--out", "o"])
+        with mock.patch.dict(ci.os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit):
+            ci.main(["compare", "a", "b"])
+
+    def test_the_key_is_never_written_into_the_repository(self):
+        with self.assertRaises(SystemExit):
+            ci.main(["keygen", "--key-file", str(ROOT / "matrix.key")])
+        self.assertFalse((ROOT / "matrix.key").exists())
+
+
+class WorkflowTest(unittest.TestCase):
+    TEXT = "\n".join(line for line in (ROOT / ".github/workflows/cc-matrix.yml").read_text(encoding="utf-8").splitlines()
+                     if not line.lstrip().startswith("#"))
+
+    def test_it_only_starts_by_hand_and_not_in_a_fork(self):
+        triggers = re.search(r"^on:\n((?:[ ]+.*\n)+)", self.TEXT, re.M).group(1)
+        self.assertEqual(triggers.strip(), "workflow_dispatch:")
+        self.assertIn("if: github.event.repository.fork == false", self.TEXT)
+
+    def test_only_sealed_shards_are_uploaded_and_kept_one_day(self):
+        self.assertEqual(self.TEXT.count("upload-artifact@"), 1)
+        self.assertEqual(re.findall(r"^\s+path: (.*)$", self.TEXT, re.M), ["shard-${{ matrix.shard }}.bin"])
+        self.assertEqual(re.findall(r"retention-days: (\d+)", self.TEXT), ["1"])
+
+    def test_the_secrets_reach_only_the_run_step(self):
+        steps = re.split(r"^      - ", self.TEXT, flags=re.M)
+        self.assertEqual([("express-matrix-ci.py run" in step) for step in steps if "secrets." in step], [True])
+        self.assertEqual(set(re.findall(r"runs-on: (.*)", self.TEXT)), {"windows-latest"})
 
 
 if __name__ == "__main__":

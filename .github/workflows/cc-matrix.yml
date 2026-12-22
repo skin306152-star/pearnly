@@ -2,12 +2,8 @@ name: CC matrix regression
 
 # CC 发版矩阵的回归格（small / b62 / nlt68，multi_wh 从 b62 取）在 GitHub 的 Windows 机器上分份跑（scripts/express-matrix-ci.py）。
 # 语料是加密的账套副本，放私有存储；日志只有类型与计数，逐本结果加密后作产物、留 1 天。这里绿只说明结果收齐，通不通过由本机
-# merge → express-matrix.py record / check 判。不跟 pull_request（外人的 PR 拿不到密钥，也不该在这里跑）。
-# 改到脚本或本文件时只跑自检（合成数据、不用密钥）；整套回归手动触发，或分支提交说明带 [cc-matrix]（合入前校准用）。
+# merge → express-matrix.py record / check 判。只手动触发，不跟 push / pull_request，复刻仓库不跑（tests/test_express_matrix_ci.py 守住）。
 on:
-  push:
-    branches-ignore: [main]
-    paths: ['.github/workflows/cc-matrix.yml', 'scripts/express-matrix-ci.py']
   workflow_dispatch:
 
 permissions:
@@ -36,7 +32,7 @@ jobs:
 
   regression:
     needs: selftest
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[cc-matrix]')
+    if: github.event.repository.fork == false
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:

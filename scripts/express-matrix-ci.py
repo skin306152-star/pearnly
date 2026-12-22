@@ -4,7 +4,8 @@
 账套副本是客户真实数据、仓库公开，所以：
 - 语料逐本打包、AES-256-GCM 加密后才离开本机（``pack``），放私有存储；对象名是内容摘要，账套名只在加密的清单里；
 - 机器上的日志只打类型与计数（账套名、单号、报错原文都不打），逐本结果加密后才作产物（``run``）；
-- 密钥与存储凭据不传给回归子进程。
+- 密钥与存储凭据不传给回归子进程；机器上出任何异常只打步骤名与异常类型，不打内容与回溯（``run_quietly``）；
+- 存储上的语料只在 GitHub 用完即销毁的机器上解开；打包、合并、比对会打出账套名，不许在 Actions 里跑；密钥文件不许放进仓库。
 
 判定不在机器上做：一份跑完只说明这份的结果收齐。``merge`` 在本机解密、核对「每个类型 × 每本账套恰好一条、源码树与语料一致」，写成与测试机
 同名同格式的 ``summary-*.log`` 与 ``<类型>-<套>.jsonl``，再交给 ``express-matrix.py record / check``。缺一条就不写。
@@ -116,7 +117,7 @@ def fetch(corpus: str, name: str, folder: Path) -> bytes:
         return (Path(corpus) / name).read_bytes()
     target = folder / name
     subprocess.run(["aws", "s3", "cp", f"{corpus.rstrip('/')}/{name}", str(target), "--only-show-errors", "--endpoint-url",
-                    f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"], check=True)
+                    f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"], check=True, capture_output=True)
     data = target.read_bytes()
     target.unlink()
     return data
@@ -203,6 +204,23 @@ def run_shard(corpus: str, key: bytes, index: int, machines: int, lanes: int, wo
     print(f"done in {time.monotonic() - started:.0f} s, lowest free disk {lowest / 1e9:.0f} GB", flush=True)
     return {"tree": tree_hash(), "corpus": manifest["corpus"], "shard": index, "machines": machines, "prepared": round(prepared),
             "seconds": round(time.monotonic() - started), "units": done}
+
+
+def run_quietly(args, types: list) -> int:
+    """``run`` 的外壳：日志公开，任何异常只打异常类型；解开的语料不论成败都删。"""
+    if args.corpus.startswith("s3://") and os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise SystemExit("the stored corpus is only unpacked on GitHub-hosted machines")
+    try:
+        key = read_key(args.key_file)
+        index, machines = map(int, args.shard.split("/"))
+        result = run_shard(args.corpus, key, index, machines, args.lanes, args.work, types)
+        args.out.write_bytes(seal(key, f"shard-{index}", json.dumps(result, ensure_ascii=False).encode()))
+        return 1 if any(u["row"] is None for u in result["units"]) else 0
+    except (Exception, SystemExit) as error:  # noqa: BLE001  报错原文可能带账套名、路径、单据内容
+        print(f"shard failed: {type(error).__name__}", flush=True)
+        return 1
+    finally:
+        shutil.rmtree(args.work, ignore_errors=True)
 
 
 # ── 合并与比对 ───────────────────────────────────────────────────────────────────────────────
@@ -352,8 +370,12 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.cmd == "selftest":
         return selftest()
+    if args.cmd != "run" and os.environ.get("GITHUB_ACTIONS"):
+        raise SystemExit(f"{args.cmd} prints book names and is not run in Actions")
     if args.cmd == "keygen":
-        path = Path(args.key_file).expanduser()
+        path = Path(args.key_file).expanduser().resolve()
+        if path.is_relative_to(ROOT):
+            raise SystemExit("the key is kept outside the repository")
         path.parent.mkdir(parents=True, exist_ok=True)
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:   # 已有密钥不覆盖
             fh.write(base64.b64encode(os.urandom(32)).decode())
@@ -364,17 +386,14 @@ def main(argv=None) -> int:
         print("\n".join(problems))
         print(f"{same} rows identical, {len(problems)} different")
         return 1 if problems or not same else 0
+    if args.cmd == "run":
+        return run_quietly(args, types)
     key = read_key(args.key_file)
     if args.cmd == "pack":
         manifest = pack(args.root, args.out, key)
         print(f"{len(manifest['books'])} books, corpus {manifest['corpus']}, "
               f"{sum(p.stat().st_size for p in args.out.glob('*.bin')) / 1e6:.0f} MB sealed")
         return 0
-    if args.cmd == "run":
-        index, machines = map(int, args.shard.split("/"))
-        result = run_shard(args.corpus, key, index, machines, args.lanes, args.work, types)
-        args.out.write_bytes(seal(key, f"shard-{index}", json.dumps(result, ensure_ascii=False).encode()))
-        return 1 if any(u["row"] is None for u in result["units"]) else 0
     shards = [json.loads(unseal(key, path.stem, path.read_bytes())) for path in args.shards]
     problems = merge(load_manifest(key, args.corpus_manifest.read_bytes()), shards, types, args.out)
     if problems:
