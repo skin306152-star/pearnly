@@ -67,7 +67,9 @@ places = [
   "apps/pearnly_core/pearnly_core/assistant/notices.py::for_references",
   "apps/pearnly_core/pearnly_core/assistant/waits.py::_by_key",
   "apps/pearnly_core/pearnly_core/assistant/webhook.py::_local",
+  "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py::_heads",
   "apps/pearnly_cowork/pearnly_cowork/assistant/pending_api.py::_continue_group",
+  "apps/pearnly_cowork/pearnly_cowork/companion/queue_heads.py::",
   "apps/pearnly_cowork/pearnly_cowork/folder_intake/pump.py::_due_kind",
   "apps/pearnly_cowork/pearnly_cowork/ocr/execution/replay.py::recorded",
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::_prune_per_document",
@@ -85,6 +87,7 @@ places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::forget_several",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py::listing",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py::_word_condition",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py::withdraw_cloud",
 ]
 
 [[group]]
