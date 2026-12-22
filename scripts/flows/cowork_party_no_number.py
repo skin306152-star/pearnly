@@ -84,8 +84,10 @@ def payload_code(name):
     from pearnly_cowork.connections import service as connections
     made = application.prepare(name, conn["name"], uuid4().hex, doc.record_version, connections.detail(conn["name"])["revision"], "FLOWT8")
     frappe.db.commit()
-    body = json.loads(frappe.db.get_value("Cowork Push Record", made["name"], "payload_json") or "{{}}")
-    return {{"status": made.get("status"), "reason": made.get("reason") or "", "code": (body.get("customer") or {{}}).get("code") or ""}}
+    body, target = (json.loads(value or "{{}}") for value in frappe.db.get_value("Cowork Push Record", made["name"],
+                                                                                ["payload_json", "target_json"]))
+    return {{"status": made.get("status"), "reason": made.get("reason") or "", "code": (body.get("customer") or {{}}).get("code") or "",
+            "branch": (body.get("customer") or {{}}).get("branch"), "checked": (target.get("party_face") or {{}}).get("branch")}}
 
 out = {{}}
 web, line, chat, numbered = [[receipt(pair, 1, number), receipt(pair, 2, other)] for pair, number, other in (
@@ -171,7 +173,12 @@ def judge(params, results, camera_code=None):
     shown, picked = by.get("打开第二张") or {}, by.get("页面上选分店") or {}
     codes = lambda key: [row.get("code") for row in params.get(key) or []]
     parties = [number for number, kind in params.get("line_asked") or [] if kind == "party"]
+    written = [row for value in params.values() if isinstance(value, list) for row in value if isinstance(row, dict) and row.get("code") in ("C-HQ", "C-BR")]
+    record = {"C-HQ": "00000", "C-BR": "00002"}
     return [
+        # 写进税表的分店跟所选的档，写完拿载荷和冻结的那份核：票面写的是分店 1、2，选哪个档就按哪个档（12-23 夜班真机）
+        {"case": "载荷里的分店与推后核对用的分店，都是所选那个档的", "seen": written,
+         "ok": bool(written) and all(row["branch"] == row["checked"] == record[row["code"]] for row in written)},
         {"case": "录入页：第二张出题、没有带第一张选的档", "seen": params.get("web_second"),
          "ok": params.get("web_second") == {"asked": True, "value": ""}},
         {"case": "录入页打开第二张：客户编号空着、必填、两个档都在", "seen": shown,

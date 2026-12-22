@@ -309,8 +309,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
     if decision.get("company_rules"):
         # 用上的是哪几条公司规则（编号、对象、值、范围）：CC 照这里说是哪一条，规则之后删了改了也说得对
         frozen["company_rules"] = [dict(item) for item in decision["company_rules"]]
-    # 推后核对拿票面的对方税号 / 分店比实际挂到的对方档（数字会计员第 3 期第 6 条，`ack` 里比）
-    frozen["party_face"] = written_check.face(direction, fields)
+    # 推后核对拿票面的对方税号、所选档（没选就是票面）的分店比实际挂到的对方档（数字会计员第 3 期第 6 条，`ack` 里比）
+    frozen["party_face"] = written_check.face(direction, fields, payload)
     if masters_unread:
         frozen[ledger.MASTERS_UNREAD] = masters_unread
     if deferred:

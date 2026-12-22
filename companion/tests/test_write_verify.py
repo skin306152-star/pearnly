@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import pathlib
+import sys
 from types import SimpleNamespace
 
 import dbf
@@ -291,3 +293,30 @@ def test_indexed_reads_give_the_same_verdict_as_whole_table_reads(datat, monkeyp
     assert write_verify.check(datat, want) == whole
     assert ("APTRN", "DOCNUM") in asked and ("GLJNLIT", "VOUCHER") in asked and ("APMAS", "SUPCOD") in asked
     assert ("ISVAT", "VATREC+DOCNUM") in asked   # 真账套 ISVAT 只有 VATREC+DOCNUM 标签（12-06）
+
+
+@pytest.mark.parametrize("side", ["purchase", "sales"])
+@pytest.mark.parametrize("picked", ["T001", "T003"])
+@pytest.mark.parametrize("printed", ["", "00000", "00002", "00005"])
+def test_a_chosen_record_of_several_under_one_tax_id_checks_out_whatever_branch_the_ticket_prints(datat, side, picked, printed):
+    """12-23 夜班真机：同税号两个档，人选了分店档 → 写成了却报核对不一致。服务端给的载荷里分店跟所选的档（共用写账规则
+    `choices.apply_to_payload`），税表也照那个档写，写进去的和核对的是同一个。"""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "apps/pearnly_core"))
+    from pearnly_core.express_rules.push import choices
+
+    tax, table = "0105551234567", ("APMAS", "SUP") if side == "purchase" else ("ARMAS", "CUS")
+    branches = {"T001": 0, "T003": 2}
+    F.seed(datat, table[0], [{table[1] + "COD": code, table[1] + "NAM": "Twin " + code, "TAXID": tax, "ORGNUM": number}
+                             for code, number in branches.items()])
+    party = "supplier" if side == "purchase" else "customer"
+    face = {"code": "", "name": "Twin", "tax_id": tax, "prename": "", "branch": printed, party + "_new": True}
+    payload = {**(P._payload(supplier=face) if side == "purchase" else SL._sale(customer=face)), "direction": side}
+    choices.apply_to_payload(payload, {"party": picked}, [
+        {"code": code, "name": "Twin " + code, "tax_id": tax, "branch": f"{number:05d}"} for code, number in branches.items()])
+    payload.pop("direction")
+    write = W.write_purchase if side == "purchase" else WS.write_sale
+    res = write(payload, datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False)
+    assert res.ok, res.error
+    assert res.party_code == picked
+    assert P._rows(datat, "ISVAT", DOCNUM=res.docnum)[0].ORGNUM == branches[picked]
+    assert res.verify == {"state": "ok", "fields": [], "party": {"tax_id": tax, "branch": f"{branches[picked]:05d}"}}

@@ -186,7 +186,7 @@ class Receipt(unittest.TestCase):
 
     def test_preparing_freezes_the_face_and_the_automatic_account_row(self):
         source = (APP / "push/application/service.py").read_text(encoding="utf-8")
-        self.assertIn('frozen["party_face"] = written_check.face(direction, fields)', source)
+        self.assertIn('frozen["party_face"] = written_check.face(direction, fields, payload)', source)
         self.assertIn('frozen["automation"]["account_row"] = account_row', source)
 
 

@@ -479,7 +479,7 @@ jobs:
       - name: Verify company automation tiers (tier table, evidence and moves, who triggers an automatic push and its boundaries)
         run: python3 tests/test_cowork_da_tiers.py
       - name: Verify the post-push write check, Express history v2, push-all proposals and what CC says about tiers
-        run: python3 tests/test_cowork_da_verify.py
+        run: python3 tests/test_cowork_da_verify.py && python3 tests/test_party_branch_written.py
       - name: Verify a company chooses once how its goods documents are entered (stock or expense) and pushes follow it
         run: python3 tests/test_cowork_goods_posting.py
       - name: Verify the two-layer replay tool pairs and scores documents (synthetic answers, gold comparison, tier timelines)

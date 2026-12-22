@@ -1,5 +1,5 @@
 """流程用例：ERP LINE 销售收单，票面买方税号在账套里有两个客户档（12-22 三星真机：答过客户，点「保存」又让人选；卡片上是「未付」，
-「编辑」打开却勾着「已付款」）。
+「编辑」打开却勾着「已付款」；12-23 夜班：选了分店档，Express 写成了却报「核对不一致」）。
 
 造数据（只用 new 数据集，公司接了 Express）：账套资料与网页客户档里同一税号各两个档（C-TW1 总店、C-TW2 分店，编造）；四张已识别的
 收单（同 `erp_line_edit_several_supplier` 的造法），都选了「未付」：
@@ -105,7 +105,7 @@ def job_of(doctype, name):
     row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason", "ledger_job", "payment_status"], as_dict=True)
     payload = json.loads(frappe.db.get_value(jobs.JOB, row.ledger_job, "payload") or "{{}}") if row.ledger_job else {{}}
     side = payload.get("customer") or payload.get("supplier") or {{}}
-    return {{**row, "code": side.get("code")}}
+    return {{**row, "code": side.get("code"), "branch": side.get("branch")}}
 
 out, documents = {{}}, []
 a, b, c, d = receive("a", "sales"), receive("b", "sales"), receive("c", "purchase"), receive("d", "sales", intake.SOURCE_CC)
@@ -183,6 +183,9 @@ def judge(params, results, camera_code=None):
         {"case": "预排的单号被别的单占掉了", "seen": params.get("number_taken"), "ok": params.get("number_taken") is True},
         {"case": "A 点「保存」直接入账、不再让人选", "seen": params.get("a_saved"), "ok": bool((params.get("a_saved") or {}).get("name"))},
         {"case": "A 写账任务带选的客户、未付", "seen": a, "ok": a.get("code") == "C-TW2" and a.get("payment_status") == "unpaid"},
+        # 电脑照所选的档写税表的分店、写完拿任务里的分店核：任务带票面的（没写当总部）就报「核对不一致」，用户以为没录（12-23 夜班真机）
+        {"case": "写账任务里的分店是所选那个档的：A 分店档 00002、C（采购）00002、D 总部档 00000", "seen": [a, c, params.get("d_job")],
+         "ok": [a.get("branch"), c.get("branch"), (params.get("d_job") or {}).get("branch")] == ["00002", "00002", "00000"]},
         {"case": "C（采购，对照）保存入账，写账任务带选的供应商", "seen": [params.get("c_saved"), c], "ok": c.get("code") == "S-TW2"},
         {"case": "D（CC 引导卡的提交）写账任务带选的客户、未付", "seen": [params.get("d_saved"), params.get("d_job")],
          "ok": (params.get("d_job") or {}).get("code") == "C-TW1" and (params.get("d_job") or {}).get("payment_status") == "unpaid"},

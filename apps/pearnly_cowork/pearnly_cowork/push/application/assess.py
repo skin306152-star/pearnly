@@ -345,7 +345,8 @@ def _recent_entry(row, tax):
             "payment_source": str(pushed.get("doctype_src") or ""),
             "party": written, "party_changed": bool(planned and written != planned),
             "stock": any(isinstance(mode, dict) and str(mode.get("mode") or "").startswith("stock") for mode in modes),
-            "branch": choice_rules.branch5(supplier.get("branch")),
+            # 按票面写的分店归（选了别的分店的档时载荷里另存 ``face_branch``，12-23）
+            "branch": choice_rules.branch5(supplier.get("face_branch", supplier.get("branch"))),
             "invoice_date": str(row.invoice_date or "")[:10], "period": rules.period_of(str(row.invoice_date or "")[:10]),
             "completed_at": row.completed_at}
 

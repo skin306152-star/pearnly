@@ -1487,6 +1487,17 @@ def _sales_service_lines(rows_all, own_kinds, batch, catalog, items, kinds, need
     return services
 
 
+def _branch_of_record(block: Dict[str, Any], code: str, parties: Any) -> None:
+    """挂现成的对方档：载荷里的分店跟那个档走，不用票面的（12-23 夜班真机：选了分店档，Express 写成了却报「核对不一致」）。CC 桌面版
+    写进税表的分店取自这个档，写完拿载荷里的分店核（`companion` 的 ``write_verify``）；给了编码时分店不参与找档，只用来核。
+    没报分店的档给空（那边不比，对方编码照核）。票面写的另存 ``face_branch``（与档不同时才有；CC 桌面版不读这一键）。"""
+    row = next((row for row in _rows(parties) if str(row.get("code") or "").strip() == code), {})
+    known = str(row.get("branch") or "").strip()
+    branch, printed = branch5(known) if known else "", str(block.get("branch") or "")
+    if printed != branch:
+        block.update(branch=branch, face_branch=printed)
+
+
 def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], parties: Any = None) -> Dict[str, Any]:
     """把选定的对方档 / 存货编码 / 部门码写进载荷（映射器出载荷之后、盖版本号之前）。
 
@@ -1508,6 +1519,7 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
                 block["rejected_codes"] = rejected
         else:
             block.update(code=party, **{f"{side}_new": False})
+            _branch_of_record(block, party, parties)
     from pearnly_core.express_rules.push import common
 
     if applied.get("detail") == DETAIL_AMOUNT_ONLY and payload.get("items_status") in (common.ITEMS_MISMATCH, common.ITEMS_INCOMPLETE):
