@@ -1364,7 +1364,8 @@ def _same_group(out, options, connection) -> dict | None:
                   if item.get("label") and _account_key(item.get("key")) == _account_key(book)), "")
     label = label or _account_names({}, connection).get(_account_key(book)) or book
     shown = (_same_group_document(name) for name in (out.get("settled_documents") or [])[:SAME_GROUP_SHOWN])
-    return {"count": count, "account_set": label, "documents": [item for item in shown if item], "pushed": False}
+    return {"count": count, "account_set": label, "documents": [item for item in shown if item], "pushed": False,
+            **({"more_in_background": True} if out.get("settling") else {})}
 
 
 def _same_group_document(name) -> dict | None:
@@ -1413,7 +1414,8 @@ def _same_group_note(group) -> str:
     count = group["count"]
     return (f"Tell the user: {count} other document{'s' if count != 1 else ''} of the same company and dates now "
             f"use {group['account_set']} too and each waits at its next step (same_group lists "
-            f"{'them' if count != 1 else 'it'}); none of them was pushed.")
+            f"{'them' if count != 1 else 'it'}); none of them was pushed."
+            + (" The rest of the group is being handled in the background the same way." if group.get("more_in_background") else ""))
 
 
 # ---------------- 对话里的票据：上传识别 ----------------
