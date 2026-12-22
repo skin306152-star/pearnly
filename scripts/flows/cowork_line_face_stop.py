@@ -54,7 +54,7 @@ def ticket(number, kind):
               "buyer_name": "Flow Operator Co", "subtotal": "100", "vat": "7", "total_amount": "107", "date": period + "-01",
               "document_type": "tax_invoice", "doc_kind": kind, "invoice_number": number}}
     pages = [{{"page_index": 1, "fields": fields}}]
-    made = storage.create_recognized(ws, pages, uuid4().hex, source="line", confidence="high", ai_raw=pages)
+    made = storage.create_recognized(ws, pages, uuid4().hex, source="cowork_line", confidence="high", ai_raw=pages)
     storage.set_push_targets([made["name"]], conn["name"], "FLOWFS", "express")
     frappe.db.commit()
     return made["name"]

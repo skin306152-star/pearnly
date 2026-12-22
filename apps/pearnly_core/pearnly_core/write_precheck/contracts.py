@@ -456,10 +456,11 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         items.append(chosen)
     groups = []
     for group in GROUPS:
+        # 同一行的仓库排在物料后面（12-22：点了物料当场补出仓，排到前面人会漏看；原来按编号的散列排，谁先谁后不定）
         # 对方档排在本组第一（12-14：它是这张票的对方主档，后面的付款、科目、存货有的按对方记，先定对方）
         members = sorted((item for item in items if item["group"] == group),
                          key=lambda item: (item["kind"] != "party", STATES.index(item["state"]), item["label"].casefold(),
-                                           item["key"]))
+                                           item["kind"] == "location", item["key"]))
         if members:
             groups.append({"group": group, "items": members})
     counts = Counter(item["state"] for item in items)

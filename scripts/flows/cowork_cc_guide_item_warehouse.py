@@ -24,13 +24,14 @@ ITEM = "Flow warehouse cable"
 EXTRA = f"""
 pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowt8", {{
     "reported_warehouses": [{{"code": "01", "name": "Main", "main": "1", "used": "1"}}, {{"code": "30", "name": "Branch", "used": "1"}}],
-    "reported_products": [{{"code": "CB01", "name": "Flow other cable", "kind": "stock"}}]}},
+    "reported_products": [{{"code": "CB01", "name": "Flow other cable", "kind": "stock"}}],
+    "catalog_fingerprint": {{"stcrd_lines": 100, "stcrd_lines_moving_stock": 100, "stock_master_count": 1}}}},  # 永续账套：没声明的行按行问物料
     device="lab", routine=False, now=frappe.utils.now_datetime())
 _plain = guided_doc
 def guided_doc(business, number, undeclared=False):
     name = _plain(business, number)
     pages = json.loads(frappe.db.get_value("Cowork OCR History", name, "pages"))
-    pages[0]["fields"].update(posting_kind="stock", items=[{{"name": {ITEM!r}, "qty": "1", "price": "100", "subtotal": "100"}}])
+    pages[0]["fields"].update(items=[{{"name": {ITEM!r}, "qty": "1", "price": "100", "subtotal": "100"}}])
     frappe.db.set_value("Cowork OCR History", name, "pages", json.dumps(pages))
     frappe.db.commit()
     return name

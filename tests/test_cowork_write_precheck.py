@@ -444,6 +444,13 @@ class Collect(unittest.TestCase):
         self.subject = item["subject"]
         return item
 
+    def test_the_warehouse_comes_right_after_its_own_product(self):
+        docs = [{"doc_id": "h1", "state": card.CHECK, "direction": "purchase", "items": [
+            {"kind": kind, "subject": f"purchase|x|{label}", "label": label, "options": [{"code": "1"}]}
+            for label in ("ก", "b", "a", "z", "k") for kind in ("location", "item")]}]
+        shown = [(item["label"], item["kind"]) for item in card.items_of(card.merge(docs))]
+        self.assertEqual(shown, [(label, kind) for label in ("a", "b", "k", "z", "ก") for kind in ("item", "location")])
+
     def test_one_warehouse_is_used_without_asking(self):
         module, _calls, _assumed = self.judged_by_the_rules({**self.BOOK_CONFIG, "reported_warehouses": self.BOOK_CONFIG["reported_warehouses"][:1]})
         self.asked_first(module)
