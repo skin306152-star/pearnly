@@ -7,8 +7,9 @@ import json
 import mimetypes
 import time
 
-from pearnly_core.claude_ocr import client, lines as claude_lines, segments, spec
-from pearnly_core.tax_documents import claude_kinds, codes as tax_codes, payment_terms, printed_parties
+from pearnly_core.claude_ocr import client, lines as claude_lines
+from pearnly_core.recognition_job import outcome as standard
+from pearnly_core.tax_documents import codes as tax_codes, payment_terms
 from pearnly_cowork.ocr.engine.errors import ALL_UNREAD, ContentError
 from pearnly_cowork.ocr.results import UNREAD_STAGE
 from pearnly_cowork.ocr.schema import PipelineResult
@@ -36,19 +37,15 @@ def _subtotal(doc):
     return _s(doc.get("subtotal"))
 
 
-def invoice(read, doc, copy, own_tax="", own_name=""):
-    """一张单 → Cowork 的发票字段。``own_tax`` 是本工作空间的税号：票上印着本公司做买方就补进买方税号（`claude_kinds.with_own_buyer`）。
-    之后按识别后规整（`printed_parties.settle`，12-14）：本方名称用 ``own_name``（工作空间主档名称）、分店号只认数字、去掉全空明细行。"""
-    kind = read.get("doc_kind")
-    doc = printed_parties.settle(claude_kinds.with_own_buyer(doc, own_tax), own_tax, own_name)
+def invoice(item):
+    """标准结果里的一张票（``recognition_job.outcome.Document``，票面规则已经用过）→ Cowork 的发票字段，这里只改名与格式。"""
+    kind, doc, paid = item.kind, item.doc, item.paid
     currency = _s(doc.get("currency")).strip()
-    document_type = claude_kinds.document_type(kind, doc, own_tax)
-    paid = payment_terms.settled(doc, document_type)  # 票面写明的现 / 赊（12-22，与 ERP 同一份）：写账时在记住的选择之前
     return {
-        "document_type": document_type, "is_not_invoice": read.get("entry") != "enter" and kind not in POLICY_KINDS,
-        "is_copy_or_duplicate": copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
+        "document_type": item.document_type, "is_not_invoice": item.entry != standard.ENTER and kind not in POLICY_KINDS,
+        "is_copy_or_duplicate": item.copy, "document_flag": "withholding_certificate" if kind == "withholding_certificate" else "",
         "doc_kind": _s(kind),
-        "marked_cancelled": doc.get(spec.CANCELLED) is True,
+        "marked_cancelled": item.cancelled,
         "invoice_number": doc.get("invoice_number"), "date": doc.get("date"), "date_raw": _s(doc.get("date_raw")),
         "seller_name": _s(doc.get("seller_name")), "seller_tax": _s(doc.get("seller_tax")), "seller_addr": _s(doc.get("seller_address")),
         "seller_branch": _s(doc.get("seller_branch")), "buyer_name": _s(doc.get("buyer_name")), "buyer_tax": _s(doc.get("buyer_tax")),
@@ -64,26 +61,29 @@ def invoice(read, doc, copy, own_tax="", own_name=""):
         "items": [{"name": _s(line.get("description")), "qty": _s(line.get("qty")), "price": _s(line.get("unit_price")),
                    "subtotal": _s(line.get("amount"))} for line in doc.get("lines") or []],
         "notes": _s(doc.get("notes")), "category": "", "additional_invoices": [], "source_refs": {},
-        "unsettled": {field: _s(value) for field, value in (doc.get(segments.UNSETTLED) or {}).items()},
+        "unsettled": {field: _s(value) for field, value in item.unsettled.items()},
     }
 
 
 def to_pipeline(outcome, page_count, anchor_year, own_tax="", own_name=""):
-    """标准格式 → PipelineResult（每个实体页一条）。``own_tax`` / ``own_name``：本工作空间税号与主档名称（见 :func:`invoice`）。"""
-    read = outcome.get("read") or {}
-    copy = read.get("copy_marking") == "copy"
-    unread = set(outcome.get("pages_unread") or ())
-    models = [s["model"] for s in claude_lines.reading_stages(outcome.get("stages"))]  # 明细补读不算升级
+    """识别的回答 → PipelineResult（每个实体页一条）。``own_tax`` / ``own_name``：本工作空间税号与主档名称（用法见共用层
+    ``recognition_job.outcome.document``）。"""
+    result = standard.of(outcome, own_tax, own_name)
+    unread, models = set(result.pages_unread), list(result.models)
+
+    def blank():  # 没有票的页
+        return invoice(standard.document(result.read, {}))
+
     chain = ["CLAUDE", *[m.upper() for m in models]]
     by_page = {}
-    for doc in read.get("documents") or []:
-        page = doc.get("page") if isinstance(doc.get("page"), int) and 1 <= doc["page"] <= page_count else 1
-        by_page.setdefault(page, []).append(invoice(read, doc, copy, own_tax, own_name))
+    for item in result.documents:
+        page = item.page if isinstance(item.page, int) and 1 <= item.page <= page_count else 1
+        by_page.setdefault(page, []).append(invoice(item))
     pages = []
     for number in range(1, page_count + 1):
         found = by_page.get(number) or []
         if number in unread:
-            body = invoice(read, {}, copy) | {"is_not_invoice": False}
+            body = blank() | {"is_not_invoice": False}
             pages.append({"page_number": number, "invoice": body, "layer_chain": [*chain, UNREAD_STAGE],
                           "needs_manual_review": True, "confidence_band": "needs_review"})
             continue
@@ -92,15 +92,15 @@ def to_pipeline(outcome, page_count, anchor_year, own_tax="", own_name=""):
             first["additional_invoices"] = found[1:]
         else:
             # 没有单据的页：非票据文件的各页，或跨页单据的续页 —— 都按「非发票」留作证据。
-            first = invoice(read, {}, copy) | {"is_not_invoice": True, "document_type": tax_codes.OTHER,
+            first = blank() | {"is_not_invoice": True, "document_type": tax_codes.OTHER,
                                                   "notes": "claude: no document starts on this page"}
         pages.append({"page_number": number, "invoice": first, "layer_chain": chain, "layer2_model": models[0] if models else "",
                       "layer3_model": models[1] if len(models) > 1 else "",
-                      "trigger_reasons": list(outcome.get("why") or [])})
-    body = {"pages": pages, "page_count": page_count, "elapsed_ms": int((outcome.get("seconds") or 0) * 1000),
-            "engine": ENGINE, "estimated_cost_thb": round((outcome.get("usd") or 0) * 35, 4)}
-    result = PipelineResult.model_validate(body, context={"anchor_year": anchor_year})
-    for page in result.pages:
+                      "trigger_reasons": list(result.why)})
+    body = {"pages": pages, "page_count": page_count, "elapsed_ms": int((result.seconds or 0) * 1000),
+            "engine": ENGINE, "estimated_cost_thb": round((result.usd or 0) * 35, 4)}
+    pipeline = PipelineResult.model_validate(body, context={"anchor_year": anchor_year})
+    for page in pipeline.pages:
         # 数字写法规整（同谷歌路线的直读闸 `runner.gate`）：「1,234.50」「฿99」「3%」→ 纯数字，读不懂的原样留给核对（主会话 11-19：
         # Claude 路线原先完全没规整，到 MR.ERP 导入表时明细静默变 0、预扣税率丢掉）
         for invoice_ in [page.invoice, *(getattr(page.invoice, "additional_invoices", None) or [])]:
@@ -108,7 +108,7 @@ def to_pipeline(outcome, page_count, anchor_year, own_tax="", own_name=""):
                 normalize_amounts(invoice_)
                 # 到期日：账期天数从最后定下的单据日期算起（模型给的年份读错时，`ThaiInvoice` 已按票面原文改正）
                 invoice_.due_date = payment_terms.due(invoice_.model_dump(include={"date", "due_date", "payment_method", "notes"}))
-    return result
+    return pipeline
 
 
 def evidence(outcome):
