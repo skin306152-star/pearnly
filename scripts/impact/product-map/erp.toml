@@ -313,6 +313,17 @@ where = "CC 工具 erp_push_results"
 tests = ["unit:tests/test_erp_cc_chat_push.py::erp_push_results"]
 
 [[row]]
+id = "erp.cc.tool.erp_withdraw_push"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-tool"
+anchor = "tool:erp:erp_withdraw_push"
+group = "cc.tool.cowork_withdraw_push"
+where = "CC 工具 erp_withdraw_push：撤回还在等电脑写进 Express 的单，先出允许卡（12-22，同 Cowork cowork_withdraw_push）"
+tests = ["flow:erp.express.withdraw", "unit:tests/test_erp_cc_chat_push.py::test_the_words_are_cowork_s_and_so_is_whether_to_ask_allow"]
+
+[[row]]
 id = "erp.cc.tool.erp_resolve_push_result"
 product = "ERP"
 channel = "cc-chat"

@@ -112,6 +112,7 @@ All record only,全部只记账
 All the items have been already returned.,所有物料都已退货
 Already collected. Current balance:,已被收款，当前余额：
 Already exists,已存在
+Already has a result. Cannot withdraw.,已有结果，无法撤回。
 Already received,该文件已接收
 Already recorded:,已记录：
 Already recorded; skipped,已录入，已跳过
@@ -2032,10 +2033,13 @@ Who can comment,评论权限
 Whole document taxed,按账套设置整张计税
 With differences,有差异
 Withdraw,撤回
+Withdraw these pushes?,确定要撤回以下推送吗？
 Withdraw this collection?,确定要撤回此收款吗？
 Withdrawing a collection,正在撤回收款
+Withdrawing pushes,正在撤回推送
 Withdrawn,已撤回
 Withdrew a collection,撤回了收款
+Withdrew pushes,已撤回推送
 Withholding Tax,预扣税
 Withholding Tax Certificate,预扣税凭证
 Withholding Tax Rate,预扣税率

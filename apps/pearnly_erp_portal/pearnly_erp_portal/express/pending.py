@@ -82,11 +82,12 @@ REASONS = {
     "mrerp.importing": "mrerp.reason.importing",
     # 写账件被撤下（共用通道 `cc_desktop.jobs.cancel` 的原因，11-15 线上右栏露出英文 cancelled）：撤销 / 换了一件 / 来源作废 → 已取消；
     # 断开 Express 时撤的 → 未写入（已断开）
-    "cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled",
+    "cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
     "disconnected": "express.state.detached", "express.disconnected": "express.state.detached",
 }
 # 电脑回报的「[错误码] 原文」里认得的码（同单据页 EXPRESS_CODES）；其余码用 `express.error.<码>`，没有译文的原样
-CODES = {"PERIOD_LOCKED": "express.reason.periodLocked", "STOCK_INSUFFICIENT": "express.reason.stockInsufficient"}
+CODES = {"PERIOD_LOCKED": "express.reason.periodLocked", "STOCK_INSUFFICIENT": "express.reason.stockInsufficient",
+         "OPERATOR_STOPPED": "Cancelled"}  # 代录点了停止（`operator.withdraw`）：同直写撤回
 # MR.ERP 导入结论存的原因：结果不明是「mrerp.result_unknown: <码>」；失败是共用层的「码」「码:细节」「码; 原文」（不带方括号；
 # 大写 ERR_ 码与小写防呆码），
 # 译文在 `mrerp.error.<码>`（同 Cowork `intake.error.<码>` 的四语），没有译文的原样

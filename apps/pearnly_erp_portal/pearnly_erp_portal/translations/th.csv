@@ -112,6 +112,7 @@ All record only,ลงบัญชีอย่างเดียวหมด
 All the items have been already returned.,สินค้าทั้งหมดถูกคืนแล้ว
 Already collected. Current balance:,มีการรับชำระแล้ว ยอดคงเหลือปัจจุบัน:
 Already exists,มีอยู่แล้ว
+Already has a result. Cannot withdraw.,มีผลแล้ว ถอนไม่ได้
 Already received,ได้รับไฟล์นี้แล้ว
 Already recorded:,บันทึกไว้แล้ว:
 Already recorded; skipped,บันทึกไว้แล้ว ข้ามรายการนี้
@@ -2032,10 +2033,13 @@ Who can comment,สิทธิ์แสดงความคิดเห็น
 Whole document taxed,คิดภาษีทั้งใบตามชุดบัญชี
 With differences,มีผลต่าง
 Withdraw,ถอนรายการ
+Withdraw these pushes?,ถอนการส่งเหล่านี้หรือไม่
 Withdraw this collection?,ถอนรายการรับชำระนี้หรือไม่
 Withdrawing a collection,กำลังถอนรายการรับชำระ
+Withdrawing pushes,กำลังถอนการส่ง
 Withdrawn,ยกเลิกแล้ว
 Withdrew a collection,ถอนรายการรับชำระแล้ว
+Withdrew pushes,ถอนการส่งแล้ว
 Withholding Tax,ภาษีหัก ณ ที่จ่าย
 Withholding Tax Certificate,หนังสือรับรองการหักภาษี ณ ที่จ่าย
 Withholding Tax Rate,อัตราภาษีหัก ณ ที่จ่าย

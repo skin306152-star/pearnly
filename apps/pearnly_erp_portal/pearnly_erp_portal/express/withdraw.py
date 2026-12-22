@@ -1,0 +1,162 @@
+"""把还没写进 Express 的单撤下来（用户 12-22「都按建议」：等电脑时能不能撤回，两个产品的直写、代录一套）。
+
+- 代录任务点「停止」（`operator.withdraw`）与直写「撤回」（单据的 Express 弹窗、CC 工具 ``erp_withdraw_push``）走同一段
+  :func:`pull_back`，只差单据上记的原因：单据停在要人处理（「失败 · 已取消」），直写给【重试】，代录给「继续」。
+- 撤回后不再写：排队中的写账件当场撤掉，领单只领排队中的；电脑正在写的记「要撤」，这一轮没写成就不再派，写成了照实记单号；
+  每分钟那一轮不接这个原因，晚到的后台准备在锁里见到也不排件（`push._send`），人点【重试】才从头准备（:func:`release`）。
+- MR.ERP 的单不等电脑、Express 原生作废那一件撤了会留下 ERP 已作废而 Express 还在：都不给撤。
+"""
+import frappe
+from frappe import _
+
+from pearnly_core.assistant import direct_push
+from pearnly_core.cc_desktop import jobs
+
+from pearnly_erp_portal.express import contracts, push
+
+WITHDRAWN, WRITING, SETTLED = "withdrawn", "writing", "settled"
+WITHDRAW_MAX = 20  # 对话里一次几张：逐张锁写账件与单据、逐张回结果（同 Cowork `cowork_withdraw_push`）
+
+
+def pull_back(doctype, name, reason, *, operator=False) -> str:
+    """撤这张单还没写进去的那一件（``operator``：代录交的；否则直写交的，另一边的不动）。回 ``withdrawn`` / ``writing``（电脑正在写，
+    记下要撤）/ ``settled``（已写入、转人工含结果不明、停在别的原因、归另一边）。再撤一次回同一结果。
+
+    先锁写账件、再锁单据（与领单同一个次序，两边抢同一件时后到的等先到的，再按最新状态判）；锁到单据时它刚换上另一件的，按那件再来一次。
+    调用方提交。"""
+    current = frappe.db.get_value(doctype, name, "ledger_job")
+    for _attempt in range(2):
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key"], as_dict=True, for_update=True) if current else None
+        if job and job.status in jobs.OPEN:
+            if str(job.request_key or "").startswith(push.OPERATOR_KEY) is not operator:
+                return SETTLED
+            if jobs.request_cancel(current, reason).get("status") != "cancelled":  # loop-query: 最多两件
+                return WRITING
+        row = frappe.db.get_value(doctype, name, ["status", "ledger_state", "ledger_job", "ledger_reason",  # loop-query: 同上
+                                                  *push.TASK_FIELD.get(doctype, ())], as_dict=True, for_update=True) or {}
+        if (row.get("ledger_job") or "") in ("", current or ""):
+            break
+        current = row.get("ledger_job")
+    cancelled = bool(job) and job.status == "queued"
+    if not cancelled:
+        if row.get("ledger_job") or row.get("ledger_state") not in (None, "", *contracts.OPEN_STATES):
+            return WITHDRAWN if _is_withdrawn(row) and not operator else SETTLED  # 已写入、转人工（含结果不明）；写着时撤成的
+        if not operator and not _is_withdrawn(row) and not _waits(doctype, row, row.get("ledger_task")):
+            return SETTLED
+    push._set(doctype, name, {"ledger_state": contracts.HELD, "ledger_job": None, "ledger_reason": reason, "ledger_needed": None})
+    return WITHDRAWN
+
+
+def _is_withdrawn(row) -> bool:
+    return row.get("ledger_state") in (contracts.HELD, contracts.FAILED) and row.get("ledger_reason") == contracts.WITHDRAWN
+
+
+def _waits(doctype, row, task=None) -> bool:
+    """直写的单还没排出写账件、停在每分钟自己再试的原因上（没有能写的电脑、账套没报上来…）；归代录任务的不算。"""
+    if row.get("ledger_job") or row.get("status") != push.ready(doctype) or push.task_open(task):
+        return False
+    return row.get("ledger_state") == contracts.QUEUED or \
+        (row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") in contracts.POLL_REASONS)
+
+
+def shown(doctype, row, job) -> dict:
+    """单据的 Express 弹窗此刻给什么：``can_withdraw``（能撤）、``withdrawing``（写着时点了撤回、还没了结）。只读；权限由调用方核。"""
+    if job and job["status"] in jobs.OPEN:
+        if job.get("cancel_requested"):
+            return {"can_withdraw": False, "withdrawing": True}
+        return {"can_withdraw": not str(job.get("request_key") or "").startswith(push.OPERATOR_KEY), "withdrawing": False}
+    if job:
+        return {"can_withdraw": False, "withdrawing": False}
+    field = push.TASK_FIELD.get(doctype)
+    task = frappe.db.get_value(doctype, row.name, field[0]) if field else None
+    return {"can_withdraw": _waits(doctype, row, task), "withdrawing": False}
+
+
+def can_retry(row, job) -> bool:
+    """撤回了的单能从头再写一次。"""
+    return _is_withdrawn(row) and (not job or job["status"] == "cancelled")
+
+
+def release(doctype, name) -> bool:
+    """【重试】一张撤回了的单：锁里仍是撤回的才放回排队（连点两次，第二次见已排就不动）。调用方提交后再交（`push.send`）。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reason"], as_dict=True, for_update=True) or {}
+    if not _is_withdrawn(row):
+        return False
+    push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
+    return True
+
+
+# ---------------- CC 工具（同 Cowork `cowork_withdraw_push`：先出允许卡，逐张撤、逐张回结果） ----------------
+
+
+def _asked(tool_input) -> list:
+    return list(dict.fromkeys(str(item) for item in tool_input.get("documents") or [] if item))[:WITHDRAW_MAX]
+
+
+def _found(document, tool_input) -> tuple:
+    """对话里说的这张：``(种类, 名, 行, 不能撤的结论)``；只认写权限内、对话选中公司的单（同推送 `cc_tools._push_one`）。"""
+    from pearnly_erp_portal.express import cc_tools
+
+    kind, name = cc_tools._parse(document)
+    row = cc_tools._row(kind, name, write=True) if kind else None
+    if row is None or row == cc_tools.POS_OFF:
+        return kind, name, None, direct_push.not_found(document)
+    if row == cc_tools.NOT_PERMITTED:
+        return kind, name, None, {"document": document, "status": "not_withdrawn", "reason": cc_tools.NOT_PERMITTED}
+    refused = cc_tools._other_company(row, tool_input)
+    if refused:
+        return kind, name, None, cc_tools._refused(document, row, refused)
+    return kind, name, row, None
+
+
+def withdraw_push(tool_input) -> str:
+    """撤回还在等电脑写进 Express 的单（同单据 Express 弹窗的「撤回」，`api.withdraw`）。"""
+    from pearnly_erp_portal.express import api
+
+    documents = _asked(tool_input)
+    if not documents:
+        frappe.throw(_("Invalid request"))
+    results = []
+    for document in documents:
+        kind, name, row, refused = _found(document, tool_input)
+        if refused:
+            results.append(refused)
+            continue
+        number = _number(kind, name)
+        try:
+            view = api.withdraw(kind.doctype, name)  # loop-query: 一次最多 WITHDRAW_MAX 张，逐张锁
+        except (frappe.ValidationError, frappe.PermissionError) as error:
+            frappe.db.rollback()
+            frappe.clear_messages()
+            results.append({"document": document, "number": number, "status": "not_withdrawn", "reason": str(error)[:300]})
+            continue
+        results.append({"document": document, "number": number, "status": "withdrawing" if view.get("withdrawing") else "withdrawn"})
+    return direct_push.dumps({"results": results})
+
+
+def _number(kind, name) -> str:
+    return str((frappe.db.get_value(kind.doctype, name, kind.number) if kind.number else "") or name)
+
+
+def preview(tool_input) -> list:
+    """允许卡上列的（只读）：哪几张，单号 · 对方。"""
+    out = []
+    for document in _asked(tool_input):
+        kind, name, _row, refused = _found(document, tool_input)
+        if refused:
+            continue
+        party = frappe.db.get_value(kind.doctype, name, kind.party) if kind.party else ""  # loop-query: 一次最多 WITHDRAW_MAX 张
+        out.append({"field": _("Withdraw"), "before": "", "after": " · ".join(p for p in (_number(kind, name), party) if p)})
+    return out
+
+
+def note(tool_input) -> str:
+    """卡片问句下面那一行事实：哪家公司的单。"""
+    for document in _asked(tool_input):
+        _kind, _name, row, refused = _found(document, tool_input)
+        if not refused:
+            return str(frappe.db.get_value("ERP Company", row.company, "company_name") or "")  # loop-query: 找到第一张就回
+    return ""
+
+
+__all__ = ["SETTLED", "WITHDRAWN", "WRITING", "can_retry", "note", "preview", "pull_back", "release", "shown", "withdraw_push"]

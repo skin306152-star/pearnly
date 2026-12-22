@@ -387,12 +387,13 @@ class DeclarationTests(unittest.TestCase):
         names = [tool["name"] for tool in tools.TOOLS]
         self.assertEqual(sorted(names), sorted(tools.STEP_NAMES))
         self.assertEqual(set(names), {"erp_list_documents", "erp_push_documents", "erp_resolve_push_result", "erp_push_results",
+                                      "erp_withdraw_push",
                                       "erp_pending", "erp_document_detail", "erp_document_original",
                                       "erp_set_printed_total", "erp_party_account_save"})
         for tool in tools.TOOLS:
             module, _sep, func = tool["handler"].rpartition(".")
-            self.assertEqual(module, "pearnly_erp_portal.express.cc_tools")
-            self.assertTrue(callable(getattr(tools, func)), func)
+            self.assertIn(module, ("pearnly_erp_portal.express.cc_tools", "pearnly_erp_portal.express.withdraw"))
+            self.assertTrue(callable(getattr(importlib.import_module(module), func)), func)
             for text in (tool["label"], tools.STEP_NAMES[tool["name"]]):
                 self.assertTrue(all(terms.get(text, [""])[:3]), f"{text} needs zh / th / ja")
 
@@ -416,6 +417,13 @@ class DeclarationTests(unittest.TestCase):
                 # A 线 11-15：Cowork 记成「没入账」后会照常再推（可能重复入账），先出「允许」卡片；ERP 记成「没入账」交回写账电脑
                 # 按单号去 Express 查、有就记单号、没有才写一次（同单据上「再写一次」），不会重复，照旧不要卡片
                 self.assertIn('"approval": True', source[start:end], twin)
+            elif twin == "cowork_withdraw_push":
+                self.assertIn('"approval": True', source[start:end], twin)  # 两边都先出「允许」卡片，问句同一句（12-22）
+                self.assertIn(f'"ask": "{tool["ask"]}"', source[start:end], twin)
+                self.assertTrue(tool["approval"])
+                self.assertEqual(erp[tool["ask"]], cowork[tool["ask"]])
+                self.assertEqual(erp[tool["label"]], cowork[tool["label"]])
+                continue
             else:
                 self.assertNotIn('"approval"', source[start:end], twin)  # Cowork 这几个不要「允许」，ERP 照做
             self.assertNotIn("approval", tool)

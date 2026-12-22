@@ -12,6 +12,7 @@ from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.express import contracts
 
 SHOWN = "express_open"  # 行的只读字段 ``ledger_waiting`` / 弹窗的 ``waiting`` 的值
+WITHDRAWING = "withdrawing"  # 同一只读字段：写着时点了撤回、还没了结，列表状态写「撤回中」（12-22，同 Cowork 录入列表）
 FIELD = "ledger_waiting"
 
 
@@ -35,7 +36,10 @@ def mark(doctype, rows, key="name", moment=None):
         doctype, filters={"name": ["in", names], "ledger_state": contracts.QUEUED}, fields=["name", "ledger_job"],
         limit_page_length=len(names)) if row.ledger_job}
     found = jobs.express_wait_many(list(job_of.values()), moment) if job_of else {}
+    pulled = jobs.cancel_requested_many(list(job_of.values())) if job_of else set()
     for row in queued:
-        if job_of.get(row.get(key)) in found:
+        if job_of.get(row.get(key)) in pulled:
+            row[FIELD] = WITHDRAWING
+        elif job_of.get(row.get(key)) in found:
             row[FIELD] = SHOWN
     return rows

@@ -1028,6 +1028,22 @@ TOOLS = [
      "input_schema": {**direct_push.RESOLVE_SCHEMA, "properties": {**direct_push.RESOLVE_SCHEMA["properties"],
                                                                    "company": COMPANY_PROP}},
      "handler": "pearnly_erp_portal.express.cc_tools.resolve_push_result"},
+    {"name": "erp_withdraw_push", "label": "Withdrew pushes",
+     "description": "Withdraw documents that still wait in the queue for the computer (queued in a push result, shown "
+                    "as entering), the same as Withdraw in the document's Express dialog: each stops as cancelled and "
+                    "can be pushed again. The user sees the documents with Allow / Deny first, so do not ask again "
+                    "before calling it. One the computer is already writing comes back withdrawing: it is taken back "
+                    "unless that write succeeds, and then its number is recorded. One with a result cannot be "
+                    "withdrawn (the reason says so). Only this conversation's company's documents. Up to 20 at a time; "
+                    "results lists each one.",
+     "input_schema": {"type": "object", "properties": {
+         "documents": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20},
+         "company": COMPANY_PROP}, "required": ["documents"]},
+     "approval": True,
+     "ask": "Withdraw these pushes?",
+     "note": "pearnly_erp_portal.express.withdraw.note",
+     "preview": "pearnly_erp_portal.express.withdraw.preview",
+     "handler": "pearnly_erp_portal.express.withdraw.withdraw_push"},
     {"name": "erp_pending", "label": "Checked pending items",
      "description": "The pending items (the same list as Pending in the sidebar): ERP documents that need a person "
                     "before they can be written into Express, with the reason. For a recognized purchase or sales "
@@ -1105,5 +1121,6 @@ STEP_NAMES = {
     "erp_party_account_save": "Saving a supplier's expense account",
     "erp_push_documents": "Pushing documents",
     "erp_resolve_push_result": "Confirming a push result",
+    "erp_withdraw_push": "Withdrawing pushes",
     "erp_push_results": "Checking push results",
 }

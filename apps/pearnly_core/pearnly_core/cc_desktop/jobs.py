@@ -172,6 +172,15 @@ def express_wait_many(names, moment=None) -> dict:
     return _waits(rows, moment or _now())
 
 
+def cancel_requested_many(names) -> set:
+    """``names`` 里写着时要撤（:func:`request_cancel`）、还没了结的那几件（列表显示「撤回中」：一次查完）。"""
+    names = sorted({str(name) for name in names or () if name})
+    if not names:
+        return set()
+    return set(frappe.get_all(JOB, filters={"name": ["in", names], "status": ["in", list(OPEN)], "cancel_requested": ["is", "set"]},
+                              pluck="name", limit_page_length=len(names)))
+
+
 def book_express_wait(book_key, moment=None) -> dict:
     """这本账套此刻有没有任何一件在等 Express 关闭 → ``{"waiting": bool, "since": ISO UTC | None}``（取最近一次回报）。"""
     if not book_key:
