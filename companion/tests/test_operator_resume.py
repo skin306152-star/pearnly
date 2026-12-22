@@ -14,6 +14,7 @@ import sys
 from dataclasses import asdict
 from types import SimpleNamespace
 
+import pytest
 from _fake_express import FakeBook, FakeExpress, express_settings
 
 from companion import worker
@@ -267,3 +268,49 @@ def test_a_document_entered_again_from_scratch_is_prechecked_and_fitted_again(tm
     host.handle("w1", payload, rig.st)
     assert host.handle("w2", payload, rig.st)["status"] == "saved"
     assert checked == ["D1", "D1"] and typed == ["3.34", "3.34"]
+
+
+# ── 录到一半 CC 没了：标记要留到下一次再交（12-22，b1-catchup / cc-operator-void 读代码查出）──────────────────
+class _Killed(BaseException):
+    """CC 进程被杀：什么收尾都来不及做，批次文件停在「正在录」。"""
+
+
+def _killed_after_saving(rig):
+    """第一次：Express 已存好这张，CC 在记下结论之前没了。"""
+    def die(_draft, _rec):
+        raise _Killed
+
+    rig.after_run = die
+    host = rig.host()
+    with pytest.raises(_Killed):
+        host.handle("t1", job("d1", 1, 1), rig.st)
+    rig.after_run = None
+    assert len(rig.sim.book["APTRN"]) == 1
+    assert BatchStore(rig.tmp / "batches").load("b1").doc("d1").status == K.ENTERING
+
+
+@pytest.mark.parametrize("told", ["not_done", "cancelled"])
+def test_a_document_cut_off_by_a_restart_is_checked_before_it_is_entered_again(tmp_path, told):
+    """CC 重启后站点回「未完成」（或已撤回），这张从「正在录」改成等人 / 跳过；人点重试时先读账套：已经在里面就回原单号，不录第二张。"""
+    rig = Rig(tmp_path)
+    _killed_after_saving(rig)
+    host = rig.host()
+    host.settle("b1", {"d1": {"state": told, "reason": "cc_desktop.result_unknown"}})
+    result = host.handle("t2", job("d1", 1, 1), rig.st)
+    assert result["status"] == "saved" and result["docnum"] == rig.sim.book["APTRN"][0]["DOCNUM"]
+    assert len(rig.sim.book["APTRN"]) == 1
+
+
+def test_an_unexpected_error_while_entering_is_checked_before_entering_again(tmp_path):
+    """引擎没接住的意外（这时可能已经存好）：再交来先读账套。"""
+    rig = Rig(tmp_path)
+
+    def broken(_draft, _rec):
+        raise RuntimeError("lost the window")
+
+    rig.after_run = broken
+    host = rig.host()
+    host.handle("t1", job("d1", 1, 1), rig.st)
+    rig.after_run = None
+    assert host.handle("t2", job("d1", 1, 1), rig.st)["status"] == "saved"
+    assert len(rig.sim.book["APTRN"]) == 1
