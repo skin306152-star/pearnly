@@ -2801,6 +2801,7 @@ covers = [
   "frontend/assistant/src/lib/managed-agents/attachments.ts",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py",
 ]
 
 [[flow]]
@@ -2818,6 +2819,7 @@ covers = [
   "frontend/assistant/src/lib/managed-agents/attachments.ts",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py",
 ]
 
 [[flow]]
@@ -5594,6 +5596,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py",
   "apps/pearnly_core/pearnly_core/assistant/sessions.py",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
@@ -5612,6 +5615,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py",
   "apps/pearnly_core/pearnly_core/assistant/sessions.py",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
@@ -5630,6 +5634,7 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py",
   "apps/pearnly_core/pearnly_core/assistant/sessions.py",
   "apps/pearnly_core/pearnly_core/assistant/files.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
@@ -6245,6 +6250,7 @@ datasets = ["new"]
 viewports = ["desktop"]
 covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/composer.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/feeding.py",
   "apps/pearnly_core/pearnly_core/assistant/sessions.py",
   "apps/pearnly_core/pearnly_core/assistant/local_messages.py",
   "frontend/assistant/src/lib/managed-agents/session-controller.ts",
