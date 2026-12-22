@@ -87,6 +87,17 @@ import { co, guide, op } from "@/i18n";
   assert.deepEqual(guideAnswersOf(longCard, viaOther), [{ key: "k-loc", value: "L100" }]);
   const listed = resultFrom([lq!], [{ labels: [lq!.options[1]!.label], other: null, picks: [1] }]);
   assert.deepEqual(guideAnswersOf(longCard, listed), [{ key: "k-loc", value: "L1" }]);
+  // 12-22：费用科目等物料题——答「记费用」才出，选「新建」不出、不交
+  const waitCard = { questions: [
+    { key: "k-item", kind: "item", title: "ITEM", options: [{ code: "__new__" }, { code: "__expense__" }] },
+    { key: "k-acc", kind: "account", title: "ACC", options: [{ code: "51", name: "Exp" }], when: { key: "k-item", value: "__expense__" } },
+  ], decided: [] } as any;
+  const waitQ = askQuestionsOf(waitCard);
+  assert.deepEqual(waitQ[1]!.showIf, { question: 1, labels: [waitQ[0]!.options.find((o) => o.value === "__expense__")!.label] });
+  const pickItem = (value: string) => { const at = waitQ[0]!.options.findIndex((o) => o.value === value);
+    return resultFrom(waitQ, [{ labels: [waitQ[0]!.options[at]!.label], other: null, picks: [at] }, { labels: [waitQ[1]!.options[0]!.label], other: null, picks: [0] }]); };
+  assert.deepEqual(guideAnswersOf(waitCard, pickItem("__new__")).map((a) => a.key), ["k-item"]);
+  assert.deepEqual(guideAnswersOf(waitCard, pickItem("__expense__")).map((a) => a.key), ["k-item", "k-acc"]);
   // 新建 / 只记账这类固定动作在大列表里也一直列出，勾选框照旧在「新建」上
   const itemsCard = { questions: [{ key: "k-item", kind: "item", title: "ITEM", options: [...locs.slice(0, 20), { code: "__new__" }, { code: "@record" }] }], decided: [] } as any;
   const [iq] = askQuestionsOf(itemsCard);

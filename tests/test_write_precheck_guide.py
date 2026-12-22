@@ -46,6 +46,17 @@ class Tiers(unittest.TestCase):
         self.assertEqual(q["options"][1]["note_keys"], ["guide.desc.payment.cash"])  # 非推荐项只有「这个选项是什么」
         self.assertFalse(q["free"])  # 付款方式不许自己填
 
+    def test_a_question_that_waits_for_another_comes_after_it_and_carries_the_condition(self):
+        # 费用科目带预选时在卡片里排到未定的物料前面（同组内未定 → 预选的顺序反过来也一样）：出题时物料在前（12-22）
+        item = {"kind": "item", "subject": "purchase|1|z", "label": "Z", "options": [{"code": "__new__"}, {"code": "__expense__"}]}
+        account = {"kind": "account", "subject": "purchase|1|z", "label": "A", "options": [{"code": "51"}],
+                   "when": {"kind": "item", "subject": item["subject"], "value": "__expense__"}}
+        built = g.build(card(doc("d1", account, item, PAY)))
+        kinds = [q["kind"] for q in built["questions"]]
+        self.assertLess(kinds.index("item"), kinds.index("account"))
+        self.assertEqual(sorted(kinds), ["account", "item", "payment"])
+        self.assertEqual(built["questions"][kinds.index("account")]["when"], {"key": c.item_key("item", item["subject"]), "value": "__expense__"})
+
     def test_whether_question_is_never_preselected(self):
         for raw in (POLICY, DETAIL):
             built = g.build(card(doc("d1", {**raw, "value": raw["options"][0]["code"], "source": c.RULE})))

@@ -971,13 +971,22 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
                                        else "") or st.get("mismatch")})
         return {"changed": stale}
     asked = list(dict.fromkeys([*st["asked"], *(q["key"] for q in now["card"].get("questions") or ()
-                                                if base is None or q["key"] in answered or q["key"] in base
-                                                or str(q["key"]).startswith((LEDGER_PREFIX, MISMATCH_PREFIX, "operator-")))]))
+                                                if not _not_reached(q, rows)
+                                                and (base is None or q["key"] in answered or q["key"] in base
+                                                     or str(q["key"]).startswith((LEDGER_PREFIX, MISMATCH_PREFIX, "operator-"))))]))
     _save_state(doc, {**st, "asked": asked, "held": list(dict.fromkeys([*found["held"], *extra["held"]])),
                       "follow": list(dict.fromkeys([*(st.get("follow") or []), *(extra.get("follow") or [])])),
                       "again": list(dict.fromkeys([*(st.get("again") or []), *extra["again"]])),
                       "mismatch": found.get("mismatch") or st.get("mismatch")})
     return {}
+
+
+def _not_reached(question: Mapping[str, Any], rows: List[Mapping[str, Any]]) -> bool:
+    """这一题挂着条件（``when``），它等的那题答成了别的值：卡上没出过，不算问过（12-22：物料题选了已有的非库存物料，重判后仍要定
+    费用科目，下一轮照问；记成问过就再也不出，票被留下）。"""
+    when = question.get("when") or {}
+    values = {str(row.get("value") or "") for row in rows if when and str(row.get("key") or "") == when.get("key")}
+    return bool(values) and when.get("value") not in values
 
 
 def _answer_rows(answers) -> List[Dict[str, str]]:
