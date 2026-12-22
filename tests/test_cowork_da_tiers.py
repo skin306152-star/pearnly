@@ -1962,6 +1962,17 @@ class ChoiceChanges(unittest.TestCase):
         self.assertTrue(module.record("C1", BOOK, "party", self.SUBJECT, "S2"))
         self.assertEqual([row for row in state.inserted if row["doctype"] == module.OVERRIDE_DOCTYPE], [])
 
+    def test_a_product_picked_on_the_card_counts_as_remembered_only_inside_the_look(self):
+        """引导卡上点了还没交的物料（12-22）：只在「只看」那次判定的范围里当作记过的，出来就没有；不写库。"""
+        module, state = _choice_store(found=[{"kind": "item", "subject": "L1", "value": "P9"}])
+        with module.assuming({"item": {"L1": "P1", "L2": "__new__"}}):
+            self.assertEqual(module.remembered("C1", BOOK)["item"], {"L1": "P1", "L2": "__new__"})
+        self.assertEqual(module.remembered("C1", BOOK)["item"], {"L1": "P9"})
+        with self.assertRaises(RuntimeError), module.assuming({"item": {"L1": "P1"}}):
+            raise RuntimeError("judging failed")
+        self.assertEqual(module.remembered("C1", BOOK)["item"], {"L1": "P9"})
+        self.assertEqual(state.inserted, [])
+
     def test_a_company_rule_replacing_a_memory_logs_the_change_and_a_plain_delete_does_not(self):
         found = [{"name": "N1", "account_set": BOOK.lower(), "subject": self.SUBJECT, "value": "5310-01"},
                  {"name": "N2", "account_set": "c:\\pearnlyexpress\\68acme", "subject": self.SUBJECT, "value": "5320-01"}]
