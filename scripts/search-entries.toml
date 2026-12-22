@@ -15,7 +15,7 @@ places = [
 ]
 
 [[group]]
-reason = "单据搜索里的补充：收款按客户税号认，主档编码作子查询；还没提交的收单记录、待处理条目是已取回的有界小表，认单号、对方、对方税号等"
+reason = "单据搜索里的补充：收款按客户税号先查出有收款的客户编码；还没提交的收单记录、待处理条目是已取回的有界小表，认单号、对方、对方税号等"
 places = [
   "apps/pearnly_cowork/pearnly_cowork/companies/pending.py::matches",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py::_by_customer_tax",

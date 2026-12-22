@@ -41,7 +41,7 @@ DOCUMENTS = {
     "ERP Sales Document": ("system_no", "ledger_docnum", "buyer_name", "customer.tax_id", "summary", "note"),
     "ERP Sale": ("receipt_no", "customer.customer_name", "customer.express_code", "customer.tax_id", "customer.contact_phone",
                  "note"),
-    # 收款记的是账本客户编码，客户税号由 `collection.records` 按主档的编码作子查询
+    # 收款记的是账本客户编码，客户税号由 `collection.records` 先按主档查出有收款的客户编码
     "ERP Collection": ("docnum", "customer", "customer_name", "invoice_summary"),
     "ERP Stock Entry": ("doc_no", "ledger_docnum"),
     "ERP Stock Count": ("title", "ledger_docnum"),

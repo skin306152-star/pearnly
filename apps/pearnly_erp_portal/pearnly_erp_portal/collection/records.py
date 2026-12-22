@@ -29,11 +29,14 @@ DEFAULT_ORDER = "doc_date desc, creation desc"
 
 
 def _by_customer_tax(company, digits) -> list:
-    """客户税号含这串数字的收款：收款单只记账本客户编码，按这家客户主档的编码作子查询（在库里比，命中多少家都不截断）。"""
-    customer = frappe.qb.DocType(CUSTOMER)
-    codes = (frappe.qb.from_(customer).select(customer.express_code)
-             .where((customer[access.OWNER] == company) & (customer.express_code != "") & customer.tax_id.like(f"%{digits}%")))
-    return [["customer", "in", codes]]
+    """客户税号含这串数字的收款：收款单只记账本客户编码，先在库里查出这家公司有收款、税号对得上的客户编码（去重、不截断），再作 ``in``。
+    不把子查询直接交给 ``get_list``：框架会对它无限取值，把进程的内存吃光（12-22 实验栈）。"""
+    collection, customer = frappe.qb.DocType(DOCTYPE), frappe.qb.DocType(CUSTOMER)
+    codes = (frappe.qb.from_(collection).inner_join(customer)
+             .on((customer.express_code == collection.customer) & (customer[access.OWNER] == collection.company))
+             .select(collection.customer).distinct()
+             .where((collection.company == company) & (collection.customer != "") & customer.tax_id.like(f"%{digits}%"))).run(pluck=True)
+    return [["customer", "in", list(codes)]] if codes else []
 
 
 def query(params=None):
