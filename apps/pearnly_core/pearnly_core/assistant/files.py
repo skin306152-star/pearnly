@@ -357,6 +357,13 @@ def _read(path: str) -> bytes:
         return handle.read()
 
 
+def _read_file(name: str) -> bytes:
+    """旧留存（File 表）的整份字节：`File.get_content()` 遇到能按 UTF-8 解码的内容会回字符串。"""
+    from pearnly_core.originals import registered
+
+    return registered.content(name)
+
+
 def _kept(file_id=None, row=None) -> list[tuple[str, callable, str]]:
     """[(「<编号>--<文件名>」, 取内容, 来源 user / tool / folder)]，旧 → 新：先是 2026-10-10 晚以前存在 File 表里的旧留存
     （都是用户上传），再是私有目录（按放进来的先后）。不给 `row` 就是当前工具调用所在的对话。"""
@@ -368,7 +375,7 @@ def _kept(file_id=None, row=None) -> list[tuple[str, callable, str]]:
     if file_id:
         filters["file_name"] = ["like", file_id + "--%"]
     for old in frappe.get_all("File", filters=filters, fields=["name", "file_name"], order_by="creation asc"):
-        found.append((old.file_name, lambda name=old.name: frappe.get_doc("File", name).get_content(), USER))
+        found.append((old.file_name, lambda name=old.name: _read_file(name), USER))
     local = []
     for origin in (USER,) + ORIGINS:
         folder = _folder(row.name, origin)

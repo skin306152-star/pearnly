@@ -190,9 +190,10 @@
 						await refresh_files();
 					})}],
 			});
-			await attachment_list.ready;
+			const drawn = attachment_list; // 连着重画时，等的这会儿 `attachment_list` 可能已换成还没画好的下一份
+			await drawn.ready;
 			// The evidence collection is already loaded in full; no page-size chooser.
-			attachment_list.$paging_area.hide();
+			drawn.$paging_area?.hide();
 		};
 		state.upload = () => u.upload_evidence(state, refresh_files);
 		const act = async callback => {

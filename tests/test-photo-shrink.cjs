@@ -1,0 +1,45 @@
+// 上传前缩照片（public/desk/photo.js，Desk 与手机盘点页同一份）：
+// - 不认 `imageOrientation: "from-image"` 的浏览器（Chrome 111 及更早，Windows 7 / 8 停在 109；线上 12-21）改用 <img> 解码，照样缩；
+// - 那时 <img> 也不会转正的更早浏览器、解不开的文件照旧抛错，由调用方上传原图；
+// - 没超过上限的原样返回，`always` 时也转 JPEG。
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync('apps/pearnly_core/pearnly_core/public/desk/photo.js', 'utf8');
+const RULE = { max_long_edge: 2400, quality: 0.92 };
+function browser({ enumeration = true, orients = true, size = [8000, 6000], broken = false } = {}) {
+  const drawn = [], urls = [], window = { CSS: { supports: () => orients } };
+  let closed = 0;
+  class Image { async decode() { [this.naturalWidth, this.naturalHeight] = size; } }
+  vm.runInNewContext(source, { window, TypeError, File, Image,
+    URL: { createObjectURL: () => { urls.push('open'); return 'blob:1'; }, revokeObjectURL: () => urls.push('closed') },
+    createImageBitmap: async (_file, options) => {
+      if (broken) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+      if (!enumeration && options.imageOrientation === 'from-image') throw new TypeError("The provided value 'from-image' is not a valid enum value");
+      return { width: size[0], height: size[1], close: () => { closed += 1; } };
+    },
+    document: { createElement: () => { const canvas = { getContext: () => ({ drawImage: () => drawn.push([canvas.width, canvas.height]) }),
+      toBlob: (done, type) => done(new Blob(['x'], { type })) }; return canvas; } } });
+  return { shrink: (rule = RULE) => window.pearnlyShrinkPhoto(new File(['raw'], 'IMG_1.png', { type: 'image/png' }), rule), drawn, urls, closed: () => closed };
+}
+(async () => {
+  for (const enumeration of [true, false]) {
+    const page = browser({ enumeration });
+    const file = await page.shrink();
+    assert.deepEqual([file.name, file.type], ['IMG_1.jpg', 'image/jpeg']);
+    assert.deepEqual(page.drawn, [[4000, 3000], [2400, 1800]], 'halved first, then to the target');
+    assert.deepEqual([page.urls, page.closed()], enumeration ? [[], 1] : [['open', 'closed'], 0]);
+  }
+  await assert.rejects(browser({ enumeration: false, orients: false }).shrink(), /not a valid enum value/);
+  await assert.rejects(browser({ broken: true }).shrink(), /could not be decoded/);
+  assert.equal((await browser({ size: [1200, 900] }).shrink()).name, 'IMG_1.png', 'small photos are sent as they are');
+  const small = browser({ size: [1200, 900] });
+  assert.equal((await small.shrink({ ...RULE, always: true })).type, 'image/jpeg');
+  assert.deepEqual(small.drawn, [[1200, 900]]);
+  // 两处调用方都走这一份，不再各写一份
+  for (const file of ['apps/pearnly_core/pearnly_core/public/desk/product.js', 'apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html']) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.ok(text.includes('window.pearnlyShrinkPhoto(') && !text.includes('createImageBitmap('), file);
+  }
+  console.log('photo shrink: ok');
+})();

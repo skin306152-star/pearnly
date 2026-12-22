@@ -988,6 +988,16 @@ covers = [
 ]
 
 [[flow]]
+id = "shared.upload.shrink-photo"
+title = "上传前缩照片：新旧浏览器（不认 from-image 的 Chrome 111 及更早）都缩到 2400、按拍摄方向转正（线上 12-21）"
+module = "scripts/flows/upload_shrink_photo.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = ["apps/pearnly_core/pearnly_core/public/desk/photo.js"]
+
+[[flow]]
 id = "shared.upload.take-photo"
 title = "上传框「拍照」（电脑）：相机打不开时给相机权限第 ③ 步提示，不进 Error Log（11-05 相机被拒只提示不上报；产品地图扫码入口逐个成行）"
 module = "scripts/flows/upload_take_photo_desktop.py"
