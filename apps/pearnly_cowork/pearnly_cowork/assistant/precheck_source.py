@@ -932,7 +932,8 @@ def line_ticket(history, finished=False) -> dict:
     归得上公司主档（:func:`_company_of`）回那家；归不上、但推送去向的连接上有能写这张票的账套：回 ``ticket:<单号>``，判定先问「写进
     哪本账套」（:func:`_ticket`），选了按那本建 / 认公司主档再问剩下的（主会话 11-19：不能有 LINE 问不了）；一本可选的都没有回
     ``refused``（一句事实，不出卡）。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
-    11-19）回 ``hold``（那句现有原因：出卡前说这句、卡上不放「保存」）。LINE 域只经这一个函数用到助手域（`architecture.md` 的
+    11-19）回 ``hold``（那句现有原因：出卡前说这句、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
+    ``payment``（卡上的付款方式照它写，票面写明的不在此列）。LINE 域只经这一个函数用到助手域（`architecture.md` 的
     line → assistant）。"""
     from pearnly_core.express_rules.contracts.history import primary_page_fields
     from pearnly_cowork.history import storage
@@ -946,7 +947,10 @@ def line_ticket(history, finished=False) -> dict:
     if finished:
         found = document(history)
         held = found.get("state") == card.NOT_WRITABLE and found.get("reason_code") == stock_acc_group.REASON_ACC_GROUP_MISSING
-        return {"company": company, "heading": heading, **({"hold": str(found.get("reason") or "")} if held else {})}
+        payment = next((str(item["value"]) for item in reversed(found.get("items") or ())
+                        if item.get("kind") == PAYMENT and card.state_of(item) == card.DECIDED), "")
+        return {"company": company, "heading": heading, **({"hold": str(found.get("reason") or "")} if held else {}),
+                **({"payment": payment} if payment else {})}
     if company:
         return {"company": company, "heading": heading}
     options = _ledger_options(doc)

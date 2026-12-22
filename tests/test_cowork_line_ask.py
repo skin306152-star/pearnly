@@ -675,6 +675,14 @@ class LineAskTest(unittest.TestCase):
                 ask.reattach("U1")
             self.assertEqual(batch["messages"], expected)
 
+    def test_the_card_gets_the_payment_this_document_will_be_entered_with(self):
+        with mock.patch("pearnly_cowork.assistant.precheck_source.line_ticket",
+                        side_effect=lambda name, finished=False: {"company": "CO-1", "heading": name,
+                                                                  **({"payment": "credit"} if finished else {})}), \
+                mock.patch.object(cards, "previews", return_value=[]) as previews:
+            self.arrive("H1")
+        self.assertEqual(previews.call_args.args[1]["payment"], "credit")
+
     def test_line_reaches_assistant_only_through_line_ticket(self):
         """架构登记 line → assistant（11-19）只为出卡前的提问：line 域只许导入 `assistant.precheck_source`、只调它的 `line_ticket`。"""
         import ast

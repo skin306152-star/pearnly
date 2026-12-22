@@ -774,18 +774,26 @@ class LineHandlerTest(unittest.TestCase):
 class LineCardTest(unittest.TestCase):
     """卡片照 ERP：进项绿、只列卖方、明细逐行、合计用主题色、只有一个复核按钮。"""
 
-    def card(self, direction="purchase"):
+    def card(self, direction="purchase", payment="", **written):
         from pearnly_cowork.line import cards
 
         fields = {"direction": direction, "invoice_number": "IV6906-00001", "date_raw": "1/6/2569",
                   "date": "2026-06-01", "document_type": "tax_invoice", "seller_name": "S Co", "seller_tax": "0105527028626",
                   "buyer_name": "B Co", "subtotal": "1370.00", "vat": "95.90", "total_amount": "1465.90",
-                  "items": [{"name": "ข้อต่อ", "qty": "2", "price": "60.00", "subtotal": "120.00"}]}
+                  "items": [{"name": "ข้อต่อ", "qty": "2", "price": "60.00", "subtotal": "120.00"}], **written}
         record = mock.Mock(pages=__import__("json").dumps([{"fields": fields}]), total_amount="1465.90")
         record.name = "CWH-1"
         with mock.patch.object(cards, "_", side_effect=lambda text, *a, **k: text), \
                 mock.patch.object(cards.frappe.utils, "get_url", return_value="https://t.example"):
-            return cards.preview(record, {"target": "识别后导出", "direction": direction, "mode": ""})
+            return cards.preview(record, {"target": "识别后导出", "direction": direction, "mode": "", "payment": payment})
+
+    def test_the_payment_method_is_what_was_answered_when_the_document_does_not_say(self):
+        """12-22：付款方式答了「赊账」，卡上还是「-」（答案记在账套里，不在票面上）。人在这张单上改的最先，票面写的最后。"""
+        shown = lambda **kwargs: (texts := self.texts(self.card(**kwargs)))[texts.index("Payment method") + 1]  # noqa: E731
+        self.assertEqual(shown(), "-")
+        self.assertEqual(shown(payment="credit"), "Credit")
+        self.assertEqual(shown(payment="credit", posting_payment_manual="cash"), "Cash")
+        self.assertEqual(shown(payment_method="transfer"), "Transfer")
 
     def texts(self, card):
         found = []
