@@ -728,6 +728,8 @@ jobs:
           node tests/test-desk-errors.cjs
       - name: Photos are shrunk before upload in browsers that do not know the from-image orientation (Chrome 111 and older), one shared copy for the Desk and the phone stocktake page
         run: node tests/test-photo-shrink.cjs
+      - name: The ERP sales form opens unpaid when the LINE card says unpaid (12-22 device run)
+        run: node tests/test-sales-form-paid.cjs
       - name: The DMS LINE hand-off page loads every text it shows, in all four languages (an expired draft showed the key dms.edit.expired)
         run: python3 tests/test_dms_booking_page_texts.py
       - name: Every reason code CC Desktop reports has words in all four languages in Cowork and ERP (a Chinese pending card showed an English reason)
