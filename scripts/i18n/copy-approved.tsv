@@ -373,3 +373,5 @@ pearnly_cowork:intake.error.confirmed_not_entered	zh	已在 ERP 核对：没有�
 pearnly_cowork:intake.error.ERR_MRERP_IMPORT_ERROR	zh	MR.ERP 导入出错，没有入账	2026-12-24	docs/work/2026-12-24-result-unknown-one-way-评估.md 第 10 栏 用户 12-24 17:5x「可以」（经主会话，另两句）
 pearnly_cowork:intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED	zh	此单据在菜单修复前已推送至 MR.ERP，可能在未关联日记账的菜单中没有入账，请在 MR.ERP 核对后再推送。	2026-12-24	docs/work/2026-12-24-result-unknown-one-way-评估.md 第 10 栏 用户 12-24 17:5x「可以」（经主会话，另两句）
 pearnly_erp_portal:mrerp.error.ERR_MRERP_IMPORT_ERROR	zh	MR.ERP 导入出错，没有入账	2026-12-24	docs/work/2026-12-24-result-unknown-one-way-评估.md 第 10 栏 用户 12-24 17:5x「可以」（经主会话，另两句）
+companion:log_doc_failed	zh	{doc}未写入 Express：{reason}	2026-12-22	docs/work/2026-12-22-cc-b3-misc.md
+companion:log_doc_failed_plain	zh	{doc}未写入 Express。	2026-12-22	docs/work/2026-12-22-cc-b3-misc.md
