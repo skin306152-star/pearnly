@@ -24,9 +24,10 @@ def money(value):
 
 
 def fix_own_tax(read, own_tax):
-    """读出的税号与本公司税号只差 1–2 位就改成本公司的（本公司税号已知，读错一两位是看错不是另一家）。返回改了几处。"""
+    """读出的税号与本公司税号只差 1–2 位就改成本公司的（本公司税号已知，读错一两位是看错不是另一家）。返回改了几处。
+    公司资料里的税号自己校验位就不对时不改：错的多半是资料，照它改会把读对的改错，而且每张都过不了自检、都交 Opus（12-22）。"""
     own = digits(own_tax)
-    if len(own) != 13 or own == "0" * 13 or not read:
+    if own == "0" * 13 or not thai_id_ok(own) or not read:
         return 0
     fixed = 0
     for doc in read.get("documents") or []:
