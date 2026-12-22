@@ -576,8 +576,13 @@ def same_name_by_vat(account_dir: Path, payload: Dict) -> Dict:
     for it in rows:
         found = stock_lookup.find_rows(account_dir, str(it.get("name") or ""), (_STOCK_TYPE,))
         fits = [row for row in found if (row["vatcod"] == EXEMPT_VATCOD) == bool(line_exempt(it, True))]
-        if fits and len(fits) < len(found):  # 有存货的优先，同 ``stock_sale.find_stock_item``
-            chosen[id(it)] = next((row for row in fits if row["totbal"] > 0), fits[0])["stkcod"]
+        selling = str(it.get("item_mode") or "").strip() == "stock_sale"  # 卖的有存货的优先（``stock_sale.find_stock_item``），进的取第一件
+
+        def pick(rows):
+            return next((row for row in rows if selling and row["totbal"] > 0), rows[0])
+
+        if fits and pick(found) not in fits:  # 本来就取到税种对得上的那件：不动
+            chosen[id(it)] = pick(fits)["stkcod"]
     if not chosen:
         return payload
     return {**payload, "items": [{**it, "code": chosen[id(it)]} if id(it) in chosen else it for it in payload.get("items") or []]}

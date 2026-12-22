@@ -356,6 +356,17 @@ class PurchaseToSaleLoopTest(unittest.TestCase):
             self.assertEqual(bought("PO-7703", True), "FREE-01")
             self.assertEqual(bought("PO-7704", False), taxed)
             self.assertEqual(bought("PO-7705", True, code=taxed), taxed)  # 人选定的照人选
+            # 本来就取到税种对得上的那件：不动。应税的有两件（第二件有存货），进货照旧取第一件
+            t = dbf.Table(str(self.acct / "STMAS.DBF"), codepage=S.CODEPAGE)
+            t.open(dbf.READ_WRITE)
+            try:
+                for r in t:
+                    if (r.STKCOD or "").strip() == taxed:
+                        first = {**{name: r[name] for name in t.field_names}, "STKCOD": "TAX-02"}
+                t.append(first)
+            finally:
+                t.close()
+            self.assertEqual(bought("PO-7707", False), taxed)
             plain = _purchase("PO-7706", "100.00", "0.00", "100.00", 10, 10)  # 没有税也没标免税：分不出，照旧
             plain["lines"] = [{"acc": PURCHASE_ACC, "side": "D", "amount": "100.00", "desc": "ซื้อ"},
                               {"acc": AP_ACC, "side": "C", "amount": "100.00", "desc": "เจ้าหนี้"}]
