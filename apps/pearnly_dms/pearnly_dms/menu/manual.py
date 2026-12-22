@@ -74,6 +74,24 @@ def messages(catalog, cell: str = "") -> Optional[list]:
         grouped=GROUPED)
 
 
+def open_number(reply_token: str, number: str, cell: str = "") -> bool:
+    """手册列表出来后打了序号：回那一条的名称与 YouTube 链接（按钮能直接打开，打字只能给链接）。序号不在列表里回 False。"""
+    from pearnly_core.line_ui import tutorials
+
+    if not (number.isascii() and number.isdigit()):
+        return False
+    catalog = tutorials.load("dms", builtin=builtin())
+    listed = ((messages(catalog, cell) or messages(catalog, "")) or [{}])[0]
+    lines = str(listed.get("text") or "").split("\n")[1:]
+    buttons = (listed.get("quickReply") or {}).get("items") or []
+    index = int(number) - 1
+    url = buttons[index]["action"].get("uri") if 0 <= index < min(len(buttons), len(lines)) else ""
+    if not url:
+        return False
+    out.reply(reply_token, {"type": "text", "text": lines[index] + "\n" + url})
+    return True
+
+
 def open_manual(reply_token: str, menu: Callable[[], dict], cell: str = "") -> None:
     """回「使用手册」/ 某个分类；目录里没有可看的视频（或点的是已不在目录里的旧按钮分类，如 10 月的「6.0」）→
     点分类的回全部视频、开手册的回主菜单卡（``menu()``，按这个人的权限画）。只用回覆令牌。"""

@@ -131,6 +131,8 @@ def handle_text(
         return True
     if state == "query_results":
         return _still_reading(binding, line_user_id, reply_token, sess)
+    if state in _CHOICE_STATES:
+        return _choice_text(binding, line_user_id, reply_token, sess, text)
     if state not in {"query_sales_input", "query_top_custom"}:
         return False
     if not _can_query(binding):
@@ -173,6 +175,39 @@ def handle_text(
         limit=int(match.group(3)),
         reply_token=reply_token,
     )
+    return True
+
+
+# 「请选择报表」带序号（1 库存停放 / 2 销售记录，`query_cards.query_type_message`）；其余几步的选项没有序号。
+_TYPE_NUMBERS = {"1": "stock", "2": "sales"}
+_CHOICE_STATES = frozenset({"query_menu", "query_sales", "query_top_group", "query_top_metric", "query_top_period"})
+
+
+def _choice_text(binding, line_user_id, reply_token, sess, text) -> bool:
+    """在等点选项的那几步打了字：报表的序号照点了那一项办，其余重出这一步，不掉进建档的「请发送身份证」（12-22 真机）。
+    电话号码照旧交回上层。"""
+    from pearnly_dms.intake.phone_text import extract_phone
+
+    if extract_phone(text):
+        return False
+    if not _can_query(binding):
+        _denied(reply_token)
+        return True
+    state, payload = sess["state"], sess.get("payload") or {}
+    if state == "query_menu":
+        kind = "" if payload.get("report") else _TYPE_NUMBERS.get((text or "").strip(), "")
+        if kind == "stock" or payload.get("report") == "stock":
+            stock_flow.open_report(binding, line_user_id, reply_token)
+        elif kind:
+            _pick_type(binding, line_user_id, reply_token, kind)
+        else:
+            _send(line_user_id, query_cards.query_type_message(), reply_token)
+    elif state == "query_sales":
+        _run_dimensions(binding, line_user_id, reply_token)
+    else:
+        message = {"query_top_group": query_cards.top_group_message, "query_top_metric": query_cards.top_metric_message,
+                   "query_top_period": query_cards.top_period_message}[state]
+        _send(line_user_id, message(), reply_token)
     return True
 
 
