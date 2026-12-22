@@ -1,11 +1,10 @@
 # 没有票号的票：各选各的对方档，采购照写 Express（2026-12-22）
 
-分支 `pearnly/party-no-number-1222`，叠在 `pearnly/prod-errors-1222-9906dd` 上，归下一批。
+分支 `pearnly/party-no-number-1222`，叠在 `pearnly/party-per-ticket-1222`（第一批补齐）上，归下一批。
 
 ## 一、同税号几个对方档：逐张问、各记各的
 
-- 定因：答案的键是「方向｜税号｜票号｜名称」，没有票号的几张撞成一个键，第二张不出题，改一张其余跟着变。
-- 修法：没有票号时用这张票自己的记录号作键（`choices.ticket_fields`）。Cowork 录入页、LINE、CC 直写与代录、只写金额的答案、ERP 无票号采购同一条路。有票号的不变。
+已并进 `pearnly/party-per-ticket-1222`（答案一律按这一张单记，不分有没有票号），见 `docs/work/2026-12-22-party-per-ticket.md`。
 
 ## 二、采购的收据、简式税票、付款凭证没有票号也写账（行为变化）
 
@@ -15,10 +14,17 @@
 - 销售不放开：票面号就是写进 Express 的单号，电脑端没有它就拒收（`companion/src/companion/sales_adapter.py`）。要放开得改 CC 桌面版并发版。
 - 自动推的重复分流：没有票号的改比同对方税号、同单据日期、同含税额，撞上就留给人。人推照旧不查不拦。
 
+## 三、ERP 采购没填供应商发票号，Express 的发票号栏也留空（行为变化）
+
+- 原来：把 ERP 自己的单号写进 Express 的发票号栏，Express 里就有个票上没有的号；Cowork 是留空。用户 12-22 定：ERP 改成跟 Cowork 一样。
+- 现在：没填就留空。含税的采购单提交前本来就要求填供应商发票号（`purchasing.entry`），写账前再核一遍，没有号就停。
+- 只改写给 Express 的票面（`express.contracts.pages`）。MR.ERP 的发票号是导入必填，照旧用我方单号。
+- 已经答过的「选哪个供应商档」照旧认得：答案的键没变。
+
 ## 同类核对
 
 - 判级只有 `express_rules/push/preflight._grade` 一处：Cowork 网页、LINE、CC 直写、CC 代录、定时任务共用，一起变。
-- ERP：采购单自己有系统单号，写进 REFNUM 的是它；不受影响，原有写法，与 D-5「留空」不同。
+- ERP 采购：见第三节，改成同一套。
 - MR.ERP：票号是它导入的必填项，不动。
 - 回读比对：没有推过票号就不比这一栏（`readback.diff`），不会误报。
 

@@ -408,6 +408,7 @@ def form_document(doctype, payload, company) -> dict:
                               has_vat=str(payload.get("has_vat", 1)) not in ("0", "False", "false", ""),
                               total=totals.get("grand_total"), vat=totals.get("vat_amount"), lines=out,
                               currency=currency, ticket=str(payload.get("intake") or ""),
+                              unnumbered=doctype == PURCHASE and not str(payload.get("doc_no") or "").strip(),
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")
                               else None)
@@ -456,7 +457,8 @@ def _document(doctype, name) -> dict:
                               company=company, party=_party(doctype, doc), paid=paid, has_vat=bool(doc.has_vat),
                               total=doc.grand_total, vat=doc.vat_amount, lines=lines, currency=currency,
                               # 只管这一张的答案按这张单记（我方单号，每张不同），不按供应商的发票号（12-22）
-                              ticket=doc.system_no or doc.name)
+                              ticket=doc.system_no or doc.name,
+                              unnumbered=doctype == PURCHASE and not str(doc.doc_no or "").strip())
     missing = contracts.unmapped({line["warehouse"]: line["loccod"] for line in lines if line["stock"] and line["warehouse"]})
     if missing:
         body["unmapped_warehouses"] = missing
