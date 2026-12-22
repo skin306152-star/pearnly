@@ -1,6 +1,9 @@
 """Only completed-content failures belong to this hierarchy; IO errors pass through."""
 
 
+ALL_UNREAD = "ocr.all_pages_unread"  # 模型答了、整份都读不出
+
+
 class EngineError(ValueError):
     def __init__(self, code: str, *, stage: str = "", page_number: int = 0, detail: str = ""):
         self.code = code

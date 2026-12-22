@@ -200,6 +200,90 @@ def pdf(pages):
     return document.tobytes()
 
 
+class Unreadable(unittest.TestCase):
+    """模型答了但读不出（12-22 H13）：工作单里总共读两次，第二次仍读不出就存成结论，不再每次重跑都付费；
+    连不上、限流照旧一直推迟重试，不占这两次。"""
+    ORIGINAL = ("s/originals/CWS-x.jpg", "f" * 64)
+
+    def setUp(self):
+        frappe.conf.clear()
+        CHECKPOINTS.clear()
+
+    def reads(self, *answers):
+        """``client.internal`` 依次回 ``answers``（异常就抛）→ 真正发出去的次数由 ``call_count`` 数。"""
+        return patch.object(client, "internal", side_effect=[
+            a if isinstance(a, Exception) else outcome(a) | {"page_total": 1, "page_range": [1, 1]} for a in answers])
+
+    def test_an_unreadable_document_is_read_twice_then_settled(self):
+        with self.reads(None, None) as sent, patch.object(client.ledger, "record") as charged:
+            with self.assertRaises(Deferred) as first:
+                client.read_original("voucher", *self.ORIGINAL)
+            self.assertEqual(first.exception.args[0], "claude_no_result")
+            self.assertIsNone(client.read_original("voucher", *self.ORIGINAL)["read"])
+            for _again in range(5):
+                self.assertIsNone(client.read_original("voucher", *self.ORIGINAL)["read"])
+        self.assertEqual((sent.call_count, charged.call_count), (2, 2))
+
+    def test_the_second_reading_can_still_succeed(self):
+        with self.reads(None, voucher(doc())) as sent:
+            with self.assertRaises(Deferred):
+                client.read_original("voucher", *self.ORIGINAL)
+            self.assertTrue(client.read_original("voucher", *self.ORIGINAL)["read"]["documents"])
+            self.assertEqual(client.read_original("voucher", *self.ORIGINAL)["where"], "checkpoint")
+        self.assertEqual(sent.call_count, 2)
+
+    def test_an_outage_never_uses_up_the_two_readings(self):
+        down = [Deferred("oracle_unreachable") for _n in range(4)]
+        with self.reads(*down[:2], None, *down[2:], voucher(doc())) as sent, patch.object(client.ledger, "record") as charged:
+            for _n in range(5):
+                with self.assertRaises(Deferred):
+                    client.read_original("voucher", *self.ORIGINAL)
+            self.assertTrue(client.read_original("voucher", *self.ORIGINAL)["read"])
+        self.assertEqual((sent.call_count, charged.call_count), (6, 2))
+
+    def test_uploaded_bytes_and_single_pages_follow_the_same_rule(self):
+        with patch.object(client, "_remote", side_effect=lambda *a, **k: outcome(None)) as sent:
+            with self.assertRaises(Deferred):
+                client.read("voucher", [(jpeg(), "image/jpeg")])
+            self.assertIsNone(client.read("voucher", [(jpeg(), "image/jpeg")])["read"])
+            client.read("voucher", [(jpeg(), "image/jpeg")])
+        self.assertEqual(sent.call_count, 2)
+        with self.reads(None, None) as sent:
+            with self.assertRaises(Deferred):
+                client.read_original("bank", *self.ORIGINAL, page=2)
+            self.assertIsNone(client.read_original("bank", *self.ORIGINAL, page=2)["read"])
+            client.read_original("bank", *self.ORIGINAL, page=2)
+        self.assertEqual(sent.call_count, 2)
+
+    def test_a_check_reread_is_not_read_again(self):
+        """定向重读只为核对：读不出就保留原读法，不为它再读一遍，也不让整份推迟。"""
+        part = client._edge_part("k", {})
+        with patch.object(client, "internal", return_value=outcome(None) | {"page_total": 9, "page_range": [2, 2]}) as sent:
+            self.assertIsNone(part(2, 2, hint="look")["read"])
+            self.assertIsNone(part(2, 2, hint="look")["read"])
+        self.assertEqual(sent.call_count, 1)
+
+    def test_outside_a_work_item_the_answer_is_returned_at_once(self):
+        with self.reads(None) as sent, patch("pearnly_core.execution.work.checkpoint", return_value=None):
+            self.assertIsNone(client.read_original("voucher", *self.ORIGINAL)["read"])
+        self.assertEqual(sent.call_count, 1)
+
+    def test_cowork_says_unreadable_and_erp_returns_nothing(self):
+        from pearnly_cowork.ocr.engine.errors import ALL_UNREAD, ContentError
+        from pearnly_cowork.ocr.execution import claude
+        from pearnly_erp_portal.recognition import claude as erp
+        table = types.SimpleNamespace(pages=[types.SimpleNamespace(page_number=1)], page_count=1)
+        with patch.object(client, "read", return_value=outcome(None)), \
+                patch.object(client, "read_original", return_value=outcome(None)), \
+                patch("pearnly_cowork.ocr.engine.runner.page_text", return_value="x"):
+            for call in (lambda: claude.recognize(jpeg(), "a.jpg", 1, 2026), lambda: claude.recognize_table(table, 2026),
+                         lambda: claude.recognize_original(self.ORIGINAL, "a.jpg", 1, 2026)):
+                with self.assertRaises(ContentError) as caught:
+                    call()
+                self.assertEqual(caught.exception.code, ALL_UNREAD)
+            self.assertEqual(erp.read_all([], structured=dict, review=lambda r: [], label="purchase"), [])
+
+
 class LongFiles(unittest.TestCase):
     """长文件按段读（2026-11-03，``claude_ocr.segments``）：多少页读多少页；不超过一段的请求与检查点和原来逐字节相同。"""
     ENV = {"PEARNLY_CLAUDE_OCR_URL": "https://203.0.113.1:8443", "PEARNLY_CLAUDE_OCR_TOKEN": "t",
