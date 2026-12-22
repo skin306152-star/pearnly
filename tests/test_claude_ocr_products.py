@@ -378,7 +378,15 @@ class Erp(unittest.TestCase):
                 raw = claude.to_raw(read, read["documents"][0], side)
                 self.assertEqual(raw.get("printed_due"), due, extra)
                 self.assertEqual(json.loads(checks.marks(raw)["ocr_review"]).get("due"), due, extra)
-            self.assertEqual(cowork.invoice(read, read["documents"][0], False)["due_date"], due or "", extra)
+            page = cowork.to_pipeline(outcome(read), 1, 2026).pages[0]
+            self.assertEqual(page.invoice.due_date, due or "", extra)
+        # 模型把单据日期的年 / 日读错、两产品按票面原文改正后，账期从改正后的日期算起
+        read = voucher(doc(date="2000-05-01", date_raw="01/05/69", notes="เครดิต 30 วัน"))
+        self.assertEqual(cowork.to_pipeline(outcome(read), 1, 2026).pages[0].invoice.due_date, "2026-05-31")
+        self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase")["printed_due"], "2026-05-31")
+        # 到期日读错（早于单据日期）时按印着的天数算，表单也用算出来的
+        read = voucher(doc(due_date="2025-05-31", notes="เครดิต 30 วัน"))
+        self.assertEqual(claude.to_raw(read, read["documents"][0], "purchase")["due_date"], "2026-05-31")
 
     def test_purchase_and_sales_fields(self):
         from pearnly_erp_portal.recognition import claude

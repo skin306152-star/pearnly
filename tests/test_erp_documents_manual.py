@@ -117,6 +117,8 @@ sys.modules["pearnly_erp_portal.express"].choices = sys.modules["pearnly_erp_por
 _module("pearnly_erp_portal.express.guide_pending", amendable=lambda name: STATE["amendable"])
 # 网页入口的整笔重来（替身原样调；真的先提交结束读视图）
 _module("pearnly_erp_portal.purchasing.api", _fresh=lambda function, *args, **kwargs: STATE["fresh"].append(function) or function(*args, **kwargs))
+_module("pearnly_erp_portal.recognition")
+sys.modules["pearnly_erp_portal.recognition"].dates = _load("pearnly_erp_portal.recognition.dates", ERP / "recognition/dates.py")
 amendment = _load("pearnly_erp_portal.purchasing.amendment", ERP / "purchasing/amendment.py")
 sys.modules["pearnly_erp_portal.purchasing"].amendment = amendment
 intake = _load("pearnly_erp_portal.integrations.intake", ERP / "integrations/intake.py")
@@ -222,6 +224,26 @@ class Amend(Base):
         doc.result = json.dumps(face)
         payload = intake.build_payload(doc)
         self.assertEqual([key for key in fixed if key in payload], [])
+
+    def test_the_due_date_on_the_card_starts_from_the_original_and_a_change_goes_into_the_new_document(self):
+        """复核卡的「到期日」（12-22）：原单票面写了的带出来；表单按设置带出的默认不当成票面写的；改了的写进新单并记进标记。"""
+        ORIGINAL.update(due_date="2026-12-06")
+        self.addCleanup(lambda: [ORIGINAL.pop(key, None) for key in ("due_date", "ocr_review")])
+        self.assertEqual(json.loads(self.made().result)["printed_due"], "")          # 只是默认
+        ORIGINAL.update(ocr_review='{"codes":["x"],"total":1,"due":"2026-12-06"}')
+        doc = self.made()
+        self.assertEqual(json.loads(doc.result)["printed_due"], "2026-12-06")
+        self.assertEqual(intake.build_payload(doc)["ocr_review"], ORIGINAL["ocr_review"])  # 没动：原样
+        for value, due in (("2027-01-05", "2027-01-05"), ("", None)):
+            face = {**json.loads(doc.result), "printed_due": value}
+            payload = intake.build_payload(doc, face)
+            self.assertEqual(payload.get("due_date"), due)
+            self.assertEqual(json.loads(payload["ocr_review"]).get("due"), due)
+            self.assertEqual(json.loads(payload["ocr_review"])["codes"], ["x"])
+            self.assertEqual(amendment.due_of(payload), due or "")
+        ORIGINAL.pop("ocr_review")
+        payload = intake.build_payload(doc, {**json.loads(self.made().result), "printed_due": "2027-01-05"})
+        self.assertEqual((payload["ocr_review"], amendment.due_of(payload)), ('{"due":"2027-01-05"}', "2027-01-05"))
 
     def test_a_number_written_differently_is_a_change_but_a_quantity_is_not(self):
         doc = self.made()
