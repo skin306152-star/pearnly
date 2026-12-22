@@ -27,6 +27,7 @@ from companion import dbf_schema as S  # noqa: E402
 from companion import dbf_writer as W  # noqa: E402
 from companion import product_master  # noqa: E402
 from companion.express_operator import masters  # noqa: E402
+from companion.express_operator.draft import from_payload  # noqa: E402
 
 INVENTORY_ACC = "11-04-02-00"
 COGS_ACC = "51-01-00-00"
@@ -127,6 +128,29 @@ class OperatorMastersTest(unittest.TestCase):
                 t.append({"TABTYP": tabtyp, "TYPCOD": code, "TYPDES": code})
         finally:
             t.close()
+
+    def test_each_stock_line_is_entered_in_the_unit_the_direct_write_uses(self):
+        """12-22：单位、系数、数量由直写同一个 ``stock_units.resolve`` 定好写进载荷，代录照填；非库存行不写。"""
+        self._seed_stock()
+        t = dbf.Table(str(self.acct / "STMAS.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_WRITE)
+        t.append({"STKCOD": "TEA7", "STKDES": "TEA", "STKTYP": "0", "ACCCOD": "ST01", "QUCOD": "ชน", "PQUCOD": "กล", "PFACTOR": 7,
+                  "SQUCOD": "กล", "SFACTOR": 7})
+        t.close()
+
+        def lines(**item):
+            ready = self._prepare(_purchase(items=[{"name": "TEA", "code": "TEA7", "qty": "2", "unit_price": "60", "amount": "120.00",
+                                                    "item_mode": "stock_item", **item}]))
+            self.assertTrue(ready.ok, ready.error)
+            line = from_payload("D", ready.payload).lines[0]
+            return line.unit_code, line.factor, line.qty, str(line.amount)
+
+        self.assertEqual(lines(unit="กล่อง"), ("กล", "7", "2", "120.00"))  # 主档的包装单位
+        self.assertEqual(lines(unit="ชิ้น"), ("ชน", "1", "2", "120.00"))
+        self.assertEqual(lines(unit=""), ("ชน", "1", "2", "120.00"))  # 没写单位：库存单位，不是表单默认的采购单位
+        self.assertEqual(lines(unit="ลัง", factor="12"), ("ชน", "1", "24", "120.00"))  # 来源自己的换算率：折成库存单位
+        ready = self._prepare(_purchase())
+        self.assertNotIn("entry_unit", ready.payload["items"][0])
 
     def test_a_new_stock_item_without_a_unit_waits_for_a_person_before_express_opens(self):
         """12-22 用户定「让人选一次」：代录同直写——单位定不出就不建、不开 Express，候选带回去。"""
