@@ -443,6 +443,7 @@ class TaskTests(unittest.TestCase):
         self.tasks.attach(name, [{"doc_id": f"h{n}", "status": "sent"} for n in (1, 2, 3)], {}, "CCD-1", None)
         self.withdrawn = {"h1": "writing", "h2": "withdrawn", "h3": "settled"}
         self.statuses = {"h3": {"state": "saved", "docnum": "RR3"}}
+        self.tasks.push_control(name, "retry", ["h2"])  # 之前交代的重做作罢：电脑取到的只有停止，不会把刚撤回的又交出去
         self.assertEqual([c["action"] for c in self.tasks.push_control(name, "stop", [])["queued"]], ["stop"])
         states = {d["doc_id"]: d["state"] for d in self.tasks.read(name)["documents"]}
         self.assertEqual(states, {"h1": "queued", "h2": "not_done", "h3": "saved"})
