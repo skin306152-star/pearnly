@@ -414,8 +414,8 @@ def ocr_failed(arguments, code):
                 else _("Recognition could not finish. Please try again shortly."))
         from pearnly_dms.line import page_reply
 
-        token = arguments.get("reply_token") or ""
-        if not token and page_reply.push_result(user, page_reply.task_of(arguments), [{"type": "text", "text": text}]):
+        if not arguments.get("reply_token") and page_reply.push_result(
+                user, page_reply.task_of(arguments), [{"type": "text", "text": text}]):
             return  # 电脑版扫描页开始的：同成功的结果，推送一次
         # 发图那口气的令牌还在就免费回覆（识别失败往往在一分钟内就能确定）
-        push_or_reply_text(user, text, token)
+        push_or_reply_text(user, text, arguments.get("reply_token") or "")
