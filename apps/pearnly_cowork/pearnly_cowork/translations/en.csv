@@ -1652,7 +1652,6 @@ Search cards,Search cards
 Search name or barcode,Search name or barcode
 Searched tasks,Searched tasks
 Searching tasks,Searching tasks
-See all records,See all records
 Seed Account Set,Seed Account Set
 Seed Connection,Seed Connection
 Seen At (UTC),Seen At (UTC)
@@ -3234,7 +3233,6 @@ cowork.tax.total,Total
 cowork.team.action.bulkDisable,Disable {0}
 cowork.team.action.bulkEnable,Enable {0}
 cowork.team.active,Active
-cowork.team.allRecords,See all records
 cowork.team.disable,Disable
 cowork.team.email,Email
 cowork.team.enable,Enable

@@ -415,6 +415,7 @@ Company List	公司列表	รายชื่อบริษัท	会社一覧	n
 Warehouses	仓库	คลังสินค้า	倉庫	nav.companyWarehouses
 Warehouses	仓库	คลังสินค้า	倉庫	nav.warehouses
 Team	团队管理	จัดการทีมงาน	チーム	nav.team
+See all records	看全部记录	ดูรายการทั้งหมด	すべての記録を表示	team.allRecords
 My Profile	个人信息	ข้อมูลส่วนตัว	個人プロフィール
 Integrations	集成	การเชื่อมต่อ	連携	nav.integrations
 Guide	使用教程	คู่มือใช้งาน	使い方	nav.guide
