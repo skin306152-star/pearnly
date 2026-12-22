@@ -18,7 +18,7 @@ class ERPDepartment(Document):
         express_locks.guard(self)
         if self.is_new() and not self.flags.express_sync and departments.ledger_managed(self.company):
             # 接了账本的公司只从账本读回：页面之外的新建路径（原生接口、导入）也拦，不只靠 `masters.departments` 的接口
-            frappe.throw(_(departments.LEDGER_FIRST))
+            frappe.throw(departments.ledger_first(self.company))
         self.department_code = departments.clean_code(self.department_code)
         self.department_name = str(self.department_name or "").strip()
         # 同一家公司里代码不能重：页面之外的保存路径（导入、后台、主档同步）也拦

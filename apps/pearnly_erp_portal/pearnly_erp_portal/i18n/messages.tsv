@@ -2511,3 +2511,4 @@ Name (English)	名称（英文）	ชื่อ (อังกฤษ)	名称（英
 This department code already exists	部门编号已存在	รหัสแผนกนี้มีอยู่แล้ว	この部門コードは既に存在します
 Create the department in Express, then use Sync Express on the company page	请在 Express 中建部门，再在公司页点「同步 Express」	สร้างแผนกใน Express แล้วกด「ซิงค์ Express」ที่หน้าบริษัท	Express で部門を作成し、会社ページで「Express と同期」を押してください
 Listed departments	列出了部门	แสดงรายการแผนก	部門一覧を表示
+Create the department in MR.ERP, then use Sync MR.ERP on the company page	请在 MR.ERP 中建部门，再在公司页点「同步 MR.ERP」	สร้างแผนกใน MR.ERP แล้วกด「ซิงค์ MR.ERP」ที่หน้าบริษัท	MR.ERP で部門を作成し、会社ページで「MR.ERP と同期」を押してください

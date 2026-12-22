@@ -180,6 +180,7 @@ class ServiceTests(unittest.TestCase):
              "ledger": "express", "express_code": "01"},
         ])
         self.caps, self.allowed, self.linked, self.inserted = {"company.read", "departments.manage"}, ["CO-1"], set(), []
+        self.companies = {"CO-1": Row(express_enabled=0, mrerp_enabled=0), "CO-2": Row(express_enabled=1, mrerp_enabled=0)}
         table, test = self.table, self
 
         def throw(message, exc=Refused):
@@ -209,7 +210,8 @@ class ServiceTests(unittest.TestCase):
         frappe.db = types.SimpleNamespace(
             exists=lambda doctype, filters: bool(table.find({"name": filters} if isinstance(filters, str) else filters)),
             count=lambda doctype, filters: len(table.find(filters)),
-            get_value=lambda doctype, name, field: next((row.get(field) for row in table.rows if row["name"] == name), None),
+            get_value=lambda doctype, name, field, as_dict=False: test.companies.get(name) if doctype == "ERP Company" else next(
+                (row.get(field) for row in table.rows if row["name"] == name), None),
             escape=lambda value: "'" + str(value).replace("'", "''") + "'", commit=lambda: None)
 
         def document_company(value=None, user=None):
@@ -254,6 +256,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_a_company_on_books_cannot_build_here(self):
         self.linked.add("CO-1")
+        self.companies["CO-1"]["express_enabled"] = 1
         with self.assertRaises(Refused) as caught:
             self.module.create_department(company="CO-1", department_code="05", department_name="Stores")
         self.assertEqual(str(caught.exception), self.module.LEDGER_FIRST)
@@ -262,6 +265,24 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(Refused):
             self.module.create_department(company="CO-2", department_code="05", department_name="Stores")
         self.assertEqual(self.inserted, [])
+
+    def test_a_company_that_left_its_books_builds_its_own_again(self):
+        self.allowed.append("CO-2")
+        self.companies["CO-2"]["express_enabled"] = 0  # 取消接 Express：读回的旧部门还在
+        self.assertFalse(self.module.list_departments("CO-2")["managed"])
+        self.module.create_department(company="CO-2", department_code="05", department_name="Stores")
+        self.assertEqual(len(self.inserted), 1)
+
+    def test_an_mrerp_company_is_managed_before_the_first_read_and_told_to_use_mrerp(self):
+        self.companies["CO-1"]["mrerp_enabled"] = 1
+        with self.assertRaises(Refused) as caught:
+            self.module.create_department(company="CO-1", department_code="05", department_name="Stores")
+        self.assertEqual(str(caught.exception), self.module.MRERP_FIRST)
+        self.assertEqual(self.inserted, [])
+
+    def test_a_large_page_is_returned_whole(self):
+        self.table.rows += [Row(name=f"D{i}", company="CO-1", department_code=f"X{i:04}", is_active=1) for i in range(700)]
+        self.assertEqual(len(self.module.list_departments("CO-1", True, 0, 2500)["items"]), 702)
 
     def test_another_company_and_a_reader_are_refused(self):
         with self.assertRaises(NotPermitted):
@@ -382,7 +403,7 @@ class ControllerTests(unittest.TestCase):
         locks.guard = lambda doc: None
         departments = types.ModuleType("pearnly_erp_portal.masters.departments")
         departments.clean_code = lambda value: str(value or "").strip()[:20]
-        departments.CODE_TAKEN, departments.LEDGER_FIRST = "taken", "ledger first"
+        departments.CODE_TAKEN, departments.ledger_first = "taken", (lambda company: "ledger first")
         departments.ledger_managed = lambda company: company in test.managed
         express = types.ModuleType("pearnly_erp_portal.express")
         express.locks = locks

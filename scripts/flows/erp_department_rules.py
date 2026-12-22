@@ -14,7 +14,7 @@ IDLE = ("const idle=async()=>{let q=0;for(let k=0;k<80&&q<2;k++){await new Promi
 CAPTURE = ("window.__dlgs=window.__dlgs||[];if(!frappe.ui.Dialog.prototype.__cap){const o=frappe.ui.Dialog.prototype.show;"
            "frappe.ui.Dialog.prototype.show=function(){window.__dlgs.push(this);return o.apply(this,arguments)};frappe.ui.Dialog.prototype.__cap=1;}")
 API = "pearnly_erp_portal.masters.departments."
-CODES = "[...document.querySelectorAll('.result .list-row-container [data-fieldname=\"department_code\"]')].map(e=>e.textContent.trim())"
+CODES = "[...document.querySelectorAll('.result .list-row-container [data-fieldname=\"department_code\"]')].filter(e=>!e.closest('.list-row-head')).map(e=>e.textContent.trim())"
 PRIMARY = "(()=>{const b=frappe.pages['pearnly-departments'].page.btn_primary;return !!(b&&b.is(':visible'));})()"
 
 
@@ -62,6 +62,7 @@ def steps(params, camera_code=None):
          "const n=window.__dlgs.length; frappe.pages['pearnly-departments'].page.btn_primary.trigger('click');"
          "for(let k=0;k<40&&window.__dlgs.length===n;k++) await new Promise(r=>setTimeout(r,250));"
          "const d=window.__dlgs[window.__dlgs.length-1]; if(!d||!d.fields_dict.department_code) return {error:'no department dialog'};"
+         "await new Promise(r=>setTimeout(r,600));"  # 淡入动画没完时原生弹窗不理会关闭（脚本比人快）
          f"await d.set_value('department_code', {code}); await d.set_value('department_name', {name});"
          "d.get_primary_btn().trigger('click'); for(let k=0;k<40&&d.$wrapper.is(':visible');k++) await new Promise(r=>setTimeout(r,250)); await idle();"
          f"return {{closed: !d.$wrapper.is(':visible'), codes: {CODES}}};"},

@@ -455,6 +455,7 @@ Create board,ボードを作成
 Create card,カードを作成
 Create from template,テンプレートから作成
 "Create the department in Express, then use Sync Express on the company page",Express で部門を作成し、会社ページで「Express と同期」を押してください
+"Create the department in MR.ERP, then use Sync MR.ERP on the company page",MR.ERP で部門を作成し、会社ページで「MR.ERP と同期」を押してください
 Create the warehouse in Express,Express で倉庫を作成してください
 "Create the warehouse in Express, then use Sync Express on the company page",Express で倉庫を作成し、会社ページで「Express と同期」を押してください
 Create the warehouse in Express. It is added here at the next sync,Express で倉庫を作成してください。次回の同期でここに追加されます
