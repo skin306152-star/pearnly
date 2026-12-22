@@ -68,17 +68,6 @@ def _allow_any_foreground() -> None:
         pass
 
 
-def _deliver(sock: QLocalSocket, wait_ms: int) -> bool:
-    """把「显示窗口」交过去。Windows 的本地管道没有缓冲：对面读走了这边的写才算完成，所以要给够时间（托盘界面线程可能正忙）。
-
-    对面读完就断开（:func:`listen`），这边有时先看到断开、``waitForBytesWritten`` 回 False —— 那也是交到了，不是失败。"""
-    if sock.write(SHOW + b"\n") < 0:
-        return False
-    if sock.waitForBytesWritten(max(1, wait_ms)):
-        return True
-    return sock.state() == QLocalSocket.LocalSocketState.UnconnectedState
-
-
 def ask_running_to_show(wait_ms: int = HANDOVER_MS, gone: Callable[[], bool] = lambda: False) -> Optional[bool]:
     """告诉正在跑的那个显示 Tomo：交到了回 True（本进程随即退出），``wait_ms`` 内一直交不过去回 False；等的时候发现那个已经退出了
     （``gone``：单实例锁拿到了）回 None，本进程照常启动。
@@ -94,13 +83,13 @@ def ask_running_to_show(wait_ms: int = HANDOVER_MS, gone: Callable[[], bool] = l
         sock = QLocalSocket()
         sock.connectToServer(_name())
         if sock.waitForConnected(min(1500, left)):
-            left = int((deadline - time.monotonic()) * 1000)
-            done = _deliver(sock, left)
-            sock.disconnectFromServer()
-            if done:
+            # Windows 的本地管道没有缓冲：对面读走了这边的写才算完成，所以给足剩下的时间（托盘界面线程可能正忙）。没写完管道就断了：
+            # 对面刚读完就断开、或正在退出，分不清 —— 再连一次（多交一次「显示窗口」无妨），退出了的由 gone 认出
+            sock.write(SHOW + b"\n")
+            if sock.waitForBytesWritten(max(1, int((deadline - time.monotonic()) * 1000))):
+                sock.disconnectFromServer()
                 return True
-        else:
-            sock.abort()
+        sock.abort()
         if gone():
             return None
         time.sleep(RETRY_SECONDS)
