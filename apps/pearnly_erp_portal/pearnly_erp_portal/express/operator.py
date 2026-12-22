@@ -1343,6 +1343,11 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
             _remember(company, doctype, name, given)
             frappe.db.commit()
         try:
+            recheck = push.recheck_operator(doctype, name)  # loop-query: 一次交单的几张，每张一次
+            if recheck is not None:
+                frappe.db.commit()
+                results.append({"doc_id": doc_id, "status": "queued" if not recheck else "failed", "reason": recheck})
+                return results[-1]
             push.release_operator(doctype, name)
             push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
             result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company}) or {}
@@ -1375,7 +1380,7 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 def withdraw(company, doc_ids) -> dict:
     """代录任务点了停止（共用层 `express_operator.tasks._withdraw`）：这几张还没被电脑领走的写账件撤掉，单据停在「已停止」（同 CC 桌面版
     停止后没录的单），每分钟那一轮不再交它（代录、直写都不交）。电脑正在录的记下要撤：这一轮没写成就不再派，写成了照实记。
-    结果不明、已有结论的不动。先锁写账件、再动单据（与领单同一个次序）。"""
+    电脑领走后没了回执、还排着等它核的转成结果不明，不再派；已有结论的不动。先锁写账件、再动单据（与领单同一个次序）。"""
     from pearnly_core.express_operator.tasks import STOPPED_REASON
 
     out = {}
@@ -1392,10 +1397,15 @@ def withdraw(company, doc_ids) -> dict:
             continue
         doctype, name = target
         current = frappe.db.get_value(doctype, name, "ledger_job")  # loop-query: 同上
-        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key"], as_dict=True, for_update=True) if current else None
+        job = frappe.db.get_value(jobs.JOB, current, ["status", "request_key", "reason", "route_device", "fence"],
+                                  as_dict=True, for_update=True) if current else None
         if job and job.status in ("queued", "leased"):
             if not str(job.request_key or "").startswith(push.OPERATOR_KEY):
                 out[doc_id] = "settled"
+                continue
+            if jobs.maybe_written(job):
+                jobs.park_lost(current, STOPPED_REASON)  # loop-query: 同上
+                out[doc_id] = "settled"  # 电脑领走后没了回执：可能已录进 Express，不撤、也不再录，停在结果不明（同 Cowork），人点继续才回原电脑核
                 continue
             if jobs.request_cancel(current, STOPPED_REASON).get("status") != "cancelled":  # loop-query: 同上
                 out[doc_id] = "writing"
