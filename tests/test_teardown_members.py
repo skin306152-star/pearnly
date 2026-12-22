@@ -46,5 +46,18 @@ class MemberTeardown(unittest.TestCase):
             query.assert_not_called()
 
 
+
+class SharedLogin(unittest.TestCase):
+    def test_any_other_issue_keeps_the_login_however_many_there_are(self):
+        # 限制整改（12-22）：原来只取前 50 张发号单，自己的占满就误判「没人用」、把别家还在用的登录删掉
+        from pearnly_control import teardown
+
+        with patch.object(teardown.frappe, "get_all", return_value=[{"name": "OTHER"}]) as query:
+            self.assertTrue(teardown._subject_used_elsewhere("mail", keep_issues={"B", "A"}))
+        self.assertEqual(query.call_args.kwargs["filters"]["name"], ["not in", ["A", "B"]])
+        with patch.object(teardown.frappe, "get_all", return_value=[]):
+            self.assertFalse(teardown._subject_used_elsewhere("mail", keep_issues=set()))
+
+
 if __name__ == "__main__":
     unittest.main()
