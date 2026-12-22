@@ -23,7 +23,7 @@ from contextlib import nullcontext
 import frappe
 from frappe import _
 from pearnly_core import billing_client, ocr
-from pearnly_core.execution import pages as core_pages, pool as core_pool
+from pearnly_core.execution import pages as core_pages, pool as core_pool, reasons
 from pearnly_core.execution import work as core_work
 from pearnly_core.execution.errors import Deferred, QueueFull
 from pearnly_core.execution import state as pearnly_state
@@ -119,6 +119,8 @@ def wait(name):
         frappe.db.commit()  # 结束读快照，读到 Work 的最新状态
         row = frappe.db.get_value(WORK, name, ["status", "last_code"], as_dict=True)
         if row and row.status in TERMINAL:
+            if row.last_code == reasons.UNAVAILABLE:
+                frappe.throw(reasons.text(reasons.UNAVAILABLE))  # 识别服务停了（12-22）：不说成文件读不了
             return row
         if row and row.status == "deferred" and row.last_code == "insufficient_balance":
             frappe.throw(_("reconciliation.balance_insufficient"))

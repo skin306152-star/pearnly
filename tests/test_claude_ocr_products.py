@@ -40,9 +40,9 @@ def stub_frappe():
     errors.QueueFull = type("QueueFull", (Exception,), {})
 
     class Refused(Exception):
-        def __init__(self, code):
+        def __init__(self, code, detail=""):
             super().__init__(code)
-            self.code = code
+            self.code, self.detail = code, detail
     errors.Refused = Refused
     sys.modules["pearnly_core.execution.errors"] = errors
     work = types.ModuleType("pearnly_core.execution.work")
@@ -174,6 +174,7 @@ class Client(unittest.TestCase):
         for name, detail, code in (
                 ("BadRequestError", "Error code: 400 - Your credit balance is too low to access the Anthropic API.", "recognition_unavailable"),
                 ("AuthenticationError", "invalid x-api-key", "recognition_unavailable"),
+                ("BadRequestError", "You have reached your specified API usage limits.", "recognition_unavailable"),
                 ("BadRequestError", "image exceeds the limit", "workflow_error")):
             answer = types.SimpleNamespace(status_code=502, json=lambda: {"error": name, "detail": detail})  # noqa: B023
             with patch.dict("os.environ", env), patch("requests.Session.post", return_value=answer), \

@@ -11,9 +11,10 @@ class Refused(Exception):
     """A definite failure that retrying cannot fix (the provider refused our account or this request, the tenant is out
     of balance): the job ends as failed with ``code`` right away instead of being deferred until it expires."""
 
-    def __init__(self, code):
+    def __init__(self, code, detail=""):
         super().__init__(code)
         self.code = code
+        self.detail = detail  # what the provider said, for the operator's error log only
 
 
 class Uncertain(Exception):

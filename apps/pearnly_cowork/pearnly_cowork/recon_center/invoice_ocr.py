@@ -18,7 +18,7 @@ from datetime import date
 import frappe
 from frappe import _
 from pearnly_core import billing_client, ocr
-from pearnly_core.execution import pages as core_pages, work as core_work
+from pearnly_core.execution import pages as core_pages, reasons, work as core_work
 from pearnly_core.execution.errors import Deferred
 from pearnly_core.tax_documents.amounts import repaired_tax_id
 
@@ -175,6 +175,9 @@ def wait(works, on_stage=None):
         frappe.db.commit()  # 结束读快照，读到 Work 的最新状态
         rows = {row.name: row for row in frappe.get_all(WORK, filters={"name": ["in", names]},
                                                          fields=["name", "status", "last_code"])}
+        if any(row.last_code == reasons.UNAVAILABLE and row.status in TERMINAL for row in rows.values()):
+            # 识别服务停了（模型账户没额度等，12-22）：没读到的发票不当成「发票无」，整份说明原因
+            frappe.throw(reasons.text(reasons.UNAVAILABLE))
         open_names = [name for name in names if not rows.get(name) or rows[name].status not in TERMINAL]
         if not open_names:
             return set()

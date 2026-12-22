@@ -34,6 +34,17 @@ class BalanceAtTheStartOfRecognition(unittest.TestCase):
                 patch.object(workflow.frappe, "get_attr", lambda path: events.waits_for_balance, create=True):
             workflow._recognize(doc, {"billing_tier": "x"}, None, None)
 
+    def test_a_stopped_recognition_service_waits_only_for_a_folder_task(self):
+        from pearnly_cowork.folder_intake import events
+        from pearnly_cowork.ocr.execution import workflow
+
+        for key, kind in (("CC-1", Refused), ("folder:F1", Deferred)):
+            with patch.object(workflow, "_recognize_once", side_effect=Refused("recognition_unavailable")), \
+                    patch.object(workflow.frappe, "get_hooks", lambda name: ["x.waits"], create=True), \
+                    patch.object(workflow.frappe, "get_attr", lambda path: events.waits_for_balance, create=True), \
+                    self.assertRaises(kind):
+                workflow._recognize({"request_key": key}, None, None, None)
+
     def test_a_person_is_told_at_once_and_a_folder_task_waits(self):
         with self.assertRaises(Refused) as caught:
             self.start("CC-1", "insufficient_balance")

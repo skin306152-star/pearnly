@@ -14,7 +14,7 @@ import logging
 import time
 from typing import Any, Dict, Optional, Tuple
 from frappe import _
-from pearnly_core.execution.errors import Deferred, Uncertain
+from pearnly_core.execution.errors import Deferred, Refused, Uncertain
 from . import timing
 
 logger = logging.getLogger(__name__)
@@ -280,6 +280,13 @@ def recognize_id_card(
             ocr = _idcard.extract(image_bytes)
     except (Deferred, Uncertain):
         raise
+    except Refused as exc:
+        # 重试也好不了的（模型账户被拒等，12-22）：同「调不动模型」，记录里写给人看的一句，不写码
+        from pearnly_core.execution import reasons
+
+        said = reasons.text(exc.code)
+        _record_ocr("failed", filename, error=said, user=user)
+        raise DmsOcrError("ocr.unavailable", 503, {"code": "ocr.unavailable", "msg": said}) from None
     except _ocr.OcrUnavailable as exc:
         # ⚠️ **调不动模型 ≠ 读不出**：限流/配额是基础设施问题，绝不能报成"证件识别不了"
         # （否则运维看不到，用户以为系统认不出他的卡）。这条是搬 OCR 时专门分开的。

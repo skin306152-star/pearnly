@@ -14,7 +14,7 @@ from frappe import _
 from pearnly_core import ocr
 from pearnly_core.execution import pages as core_pages
 from pearnly_core.execution import pool as core_pool
-from pearnly_core.execution import work as core_work
+from pearnly_core.execution import reasons, work as core_work
 from pearnly_core.execution.errors import Deferred, Refused
 from pearnly_core.transaction import conflicts
 from pearnly_cowork.files.service import (read_bytes, edge_original, freeze_doc_manifest, preview_record, preview_spec,
@@ -90,7 +90,22 @@ def _call_page(args, kwargs):
     return page if isinstance(page, int) and not isinstance(page, bool) else None
 
 
+def _waits(doc) -> bool:
+    """这份识别要等充值 / 服务恢复后自己接着做（没有人在等着看，文件夹任务），不当场失败。"""
+    return any(frappe.get_attr(path)(doc) for path in frappe.get_hooks("cowork_ocr_waits_for_balance") or [])
+
+
 def _recognize(doc, frozen, examples, source):
+    """:func:`_recognize_once`；文件夹任务碰上识别服务停了（模型账户没额度等）照旧推迟着等，不逐份失败。"""
+    try:
+        return _recognize_once(doc, frozen, examples, source)
+    except Refused as exc:
+        if exc.code != reasons.UNAVAILABLE or not _waits(doc):
+            raise
+        raise Deferred(exc.code, 60) from None
+
+
+def _recognize_once(doc, frozen, examples, source):
     """``source``：调用方（``run``）刚做完的完整复核（含冻结配置与样例）回的原件；之后每次付费调用前照旧再复核。"""
     kind, units = service.billing_basis(doc)
     with core_work.step("balance"):
@@ -99,8 +114,7 @@ def _recognize(doc, frozen, examples, source):
         except Deferred as exc:
             # 交的时候够、轮到识别时余额用完了：当场落定失败、说余额不足，不让人看着「识别中」等到排队过期（12-22）。
             # 充值后要自己接着做的来源（文件夹任务，用户 10-07 定）照旧推迟着等
-            if exc.reason != "insufficient_balance" or any(
-                    frappe.get_attr(path)(doc) for path in frappe.get_hooks("cowork_ocr_waits_for_balance") or []):
+            if exc.reason != "insufficient_balance" or _waits(doc):
                 raise
             raise Refused(exc.reason) from None
     if frozen.get("input_engine") == roundtrip.ENGINE:

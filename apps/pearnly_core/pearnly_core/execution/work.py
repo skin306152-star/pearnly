@@ -361,6 +361,7 @@ def run(name):
         timing["outcome"] = "failed:" + str(exc.code)
         frappe.db.rollback()
         _finish(name, "failed", exc.code)
+        _log_refusal(exc)
     except Uncertain:
         timing["outcome"] = "uncertain"
         frappe.db.rollback()
@@ -373,6 +374,20 @@ def run(name):
         raise
     finally:
         _log_timing(name, doc.kind, timing)
+
+
+def _log_refusal(exc):
+    """我们的模型账户被拒（没额度、密钥失效）：每十分钟记一条错误日志，运维看得到。回滚之后才记、当场提交。"""
+    from .reasons import UNAVAILABLE
+
+    if exc.code != UNAVAILABLE:
+        return
+    try:
+        if frappe.cache.set("pearnly:ocr:refused-logged", 1, nx=True, ex=600):
+            frappe.log_error(title="Recognition account refused", message=exc.detail)
+            frappe.db.commit()
+    except Exception:
+        frappe.logger("pearnly.capacity").exception("Recognition refusal log failed")
 
 
 def _log_timing(name, kind, timing):
