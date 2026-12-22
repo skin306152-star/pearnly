@@ -2494,6 +2494,17 @@ tests = ["unit:tests/test_erp_write_precheck.py::ComputerState", "unit:tests/tes
 note = "12-15 派活（device-routing-fix）没测到——上线前必须补（要测试机 2）：公司兜底（本人名下没有在线电脑 → 同公司电脑代写）、读超时换台、读回空科目表换台、带电脑名的新文案（cowork.masters.failed_on / update_needed_on）；用户 12-15「现在合进主线，4 项列为上线前必须补」，详见 docs/work/2026-12-14-device-routing-fix.md「两台真电脑补验」"
 
 [[row]]
+id = "erp.cc.operator.withdraw"
+product = "ERP"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:erp:withdraw"
+group = "cc.operator.withdraw"
+where = "代录 withdraw（点停止时把还没被电脑领走的单当场撤回，电脑上线后不再录；电脑正在录的记下要撤，12-22）"
+tests = ["flow:cc.operator.stop-offline", "unit:tests/test_erp_express_direct.py::OperatorStop", "unit:tests/test_express_operator_tasks.py::test_stopping_while_waiting_for_the_computer_takes_the_documents_back_at_once"]
+
+[[row]]
 id = "erp.line.menu.manual"
 product = "ERP"
 channel = "line"
