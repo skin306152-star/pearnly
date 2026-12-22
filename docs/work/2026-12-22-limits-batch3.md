@@ -1,6 +1,6 @@
 # 写死的限制整改 · 第三组（2026-12-22 夜）
 
-接 `2026-12-22-limits-batch2.md`。分支 `pearnly/limits-batch3-1222`，起点 `890d074df`（第二批的头）。
+接 `2026-12-22-limits-batch2.md`。分支 `pearnly/limits-batch3-1222`，起点 `8e15f87bf`（第二批变基后的头）。
 
 ## 逐条
 
