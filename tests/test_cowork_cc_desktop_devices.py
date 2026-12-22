@@ -240,7 +240,7 @@ class FakeDB:
                         signed_in_users=d.get("signed_in_users"), companion_version=d.get("companion_version"),
                         max_payload_version=d.get("max_payload_version"),
                         index_pending_uids=d.get("index_pending_uids"),
-                        operator_targets=d.get("operator_targets")) for k, d in found]
+                        operator_targets=d.get("operator_targets"), link_kind=d.get("link_kind")) for k, d in found]
         if "SELECT d.companion_version" in q:
             devices_ = STORE.get(DEVICE, {})
             return [(devices_[r["device"]].get("companion_version"),) for r in _rows(CREDENTIAL)
@@ -1452,6 +1452,8 @@ class HeartbeatLink(Base):
         self.assertEqual((row["link_kind"], row["link_via"], row["link_host"]), ("cloud", "ACC-01", "z1.tsplus.example"))
         self.assertEqual(devices.links([made["device"], "", made["device"]]),
                          {made["device"]: {"kind": "cloud", "via": "ACC-01", "host": "z1.tsplus.example"}})
+        LOCKS.clear()
+        self.assertIs(credentials.pool_peers(self.express)[made["device"]]["cloud"], True)  # 定时任务的票钉不钉读文件夹的那台按它
         LOCKS.clear()
         self.assertFalse(devices.record_link(made["device"], dict(self.CLOUD)))  # 没变：不碰电脑行
         self.assertEqual(LOCKS, [])

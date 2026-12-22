@@ -6,12 +6,14 @@
 - MR.ERP：`application.submit` 里已经顺带排上服务端执行，确认这一步什么都不用做；推送不经小助手，总是「在线」。
 
 读文件夹的永远是这条连接的 Windows 小助手（配对码身份）：MR.ERP 连接也能发配对码，那个小助手成员只读文件夹
-（2026-10-09，`companion/credentials.FOLDER_ONLY_ADAPTERS`）。
+（2026-10-09，`companion/credentials.FOLDER_ONLY_ADAPTERS`）。云端 Express 同样分开（12-22）：读仍是办公室那台，写由云端那台
+（:func:`route_device`）。
 """
 import frappe
 
 from pearnly_cowork.companion import pool
 from pearnly_cowork.push.application import service as application
+from pearnly_cowork.push.native import service as ledger
 
 
 # 替这张单干活的电脑能不能写（`writer_state`）：能写（关着也算）/ 有电脑但够不到（直接按现有原因记下）/ 一台都没有（过一会儿再推）
@@ -48,6 +50,11 @@ class ExpressTarget:
         if found.get("writers_known"):
             return READY
         return UNREACHABLE if device or found.get("computers") else MISSING
+
+    @staticmethod
+    def route_device(connection, account_set, reader):
+        """这张票由哪台电脑写：读文件夹的那台；云端 Express 的账不钉，由云端那台领（`push.native.service.route_device`）。"""
+        return ledger.route_device(connection, account_set, reader)
 
     @staticmethod
     def ready(prepared):
@@ -130,6 +137,13 @@ def writer_state(adapter, connection, *, device=""):
         return READY
     finally:
         frappe.db.commit()  # 只读；不带着读到的锁去准备推送
+
+
+def route_device(adapter, connection, account_set, reader):
+    """定时任务的票写进 ``account_set`` 由哪台电脑写（空 = 不钉）：Express 是读文件夹的那台 ``reader``，云端 Express 的账不钉、按目标
+    账套正常派单；MR.ERP 服务端直连，不看电脑。"""
+    target = ADAPTERS[adapter]
+    return target.route_device(connection, account_set, reader) if hasattr(target, "route_device") else ""
 
 
 def intake_state(adapter, connection):

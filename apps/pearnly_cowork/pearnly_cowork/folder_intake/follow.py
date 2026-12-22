@@ -4,7 +4,8 @@
 上取该推往的账套（有分店按分店筛）：先找本年期间覆盖那天的；没有，就用期间里含那天的旧账套（次年段，到 ``next_end``，
 `companies.identity.for_day`）。用户 2026-10-16 定：新年度账套还没建时，下一年的单记进旧账套的下一年期间（照会计实际做法），
 新年度账套一建好就推往新账套（原先「没有覆盖这一天的账套就停下」，有意变化）。
-- 正好一份、读这个文件夹的那台电脑够得到（写账分派同一判据 `push.native.service.has_writer`，ADR-021 第 51 条）→ 推往它；
+- 正好一份、读这个文件夹的那台电脑够得到（写账分派同一判据 `push.native.service.has_writer`，ADR-021 第 51 条；云端 Express 的
+  账看云端那台，12-22）→ 推往它；
 - 多于一份同期（如 Express 测试数据 T8 / T9、SINCERE 68SINCER / 69SINCER 都是 2025 年，本年或次年段同期）：这家公司对这一组
   选过现用的那份就推往它（`companies.current_book`，用户 2026-10-17「按公司问一次」；原先一律停下，有意变化），没选过停下等人
   选（待处理 / 复核页当场选一份即记住，组合变了再问；回答之后没被选中的那份有了更新的录入也再问，用户 2026-10-18），
@@ -80,7 +81,9 @@ def choose(rule, history, device=None):
         # MR.ERP 由服务器直接写，不看电脑（电脑只读文件夹）
         return {"key": book["key"], "label": book.get("label") or book["key"]}
     # 够不够得到按读这张票所在文件夹的那台电脑判（只有它写，ADR-021 第 51 条；旧任务没记电脑时按负责人自己的电脑）
+    # 云端 Express 的账由云端那台写，读文件夹的那台够不到也照推（`push.native.service.route_device`，12-22）
     reader = device if device is not None else (getattr(rule, "reader_device", None) or "")
+    reader = ledger.route_device(rule.connection, book["key"], reader)
     if book.get("writable") is False or not ledger.has_writer(
             rule.connection, book["key"], actor=frappe.session.user, route_device=reader or ""):
         return {"stop": UNREACHABLE, "key": book["key"], "label": book.get("label") or book["key"]}

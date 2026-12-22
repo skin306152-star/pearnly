@@ -124,8 +124,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
             unattended=False):
     """``operator``：代录 Express 的批次信息（``{"id", "index", "total", "start_at"}``，共用层 ``express_operator``）：载荷加代录
     标记（载荷 16），交给那台电脑的 CC 桌面版在 Express 界面里录，不直写。
-    ``route_device``：定时任务读文件夹的那台电脑，冻结在 Express 推送记录上、只有它写（ADR-021 第 51 条）；
-    网页、手机、LINE、CC 发起的不给，由录入人自己的电脑写。
+    ``route_device``：定时任务读文件夹的那台电脑，冻结在 Express 推送记录上、只有它写（ADR-021 第 51 条；云端 Express 的账不冻结，
+    由云端那台写）；网页、手机、LINE、CC 发起的不给，由录入人自己的电脑写。
 
     ``automation``（数字会计员第 3 期第 5 条）：无人值守的自动推（定时任务、网页上传 / LINE 的扫描）给 ``{class, tier,
     trigger, reasons}``，冻结进目标并加领单重核用的指纹（`push.automation.service.current_hash`）；人发起的不给。人推一张有
@@ -207,6 +207,9 @@ def prepare(history, connection, request_key, expected_history_version, expected
             state={"snapshot": loaded.evidence.snapshot or {}})
     except TargetSelectionError as error:
         frappe.throw(_(error.code), frappe.PermissionError if error.status_code == 403 else frappe.ValidationError)
+    if route_device and not operator:
+        # 定时任务的票推往云端 Express 的账：读文件夹的那台够不到，不钉它（待处理里重推的也经这里，12-22）
+        route_device = ledger.route_device(loaded.doc.name, target.account_set, route_device)
     selected = endpoint_with_account_choice(deepcopy(loaded.endpoint), choice)
     fixed = _fixed(doc.name, loaded.doc.name, target.account_set, fixed)
     own_tax, own_company_name = _own_tax(doc, loaded.doc.name, target.account_set, lock=True)

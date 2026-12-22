@@ -80,11 +80,15 @@ class Pool:
     """写账池替身：哪些账套有电脑够得到（`push.native.service.has_writer`）、各份账套读到的科目 / 部门。"""
 
     def __init__(self):
-        self.writers, self.masters, self.asked = set(), {}, []
+        self.writers, self.masters, self.asked, self.cloud = set(), {}, [], set()
 
     def has_writer(self, connection, key, *, actor, route_device=""):
         self.asked.append((connection, key, actor, route_device))
         return (connection, key) in self.writers
+
+    def route_device(self, connection, key, reader):
+        """同 `push.native.service.route_device`（真函数在 `test_cowork_express_dispatch` 里守着）：云端 Express 的账不钉。"""
+        return "" if key in self.cloud else reader
 
     def reported_masters(self, doc, key):
         return self.masters.get(key)
@@ -127,15 +131,19 @@ def load_follow(pool):
         "pearnly_cowork.connections": types.SimpleNamespace(service=connections, access=env.connection_access,
                                                             preparation=preparation),
         "pearnly_cowork.connections.preparation": preparation,
-        "pearnly_cowork.push.native": types.SimpleNamespace(service=types.SimpleNamespace(has_writer=pool.has_writer)),
-        "pearnly_cowork.push.native.service": types.SimpleNamespace(has_writer=pool.has_writer)})
+        "pearnly_cowork.push.native": types.SimpleNamespace(service=types.SimpleNamespace(has_writer=pool.has_writer,
+                                                                                          route_device=pool.route_device)),
+        "pearnly_cowork.push.native.service": types.SimpleNamespace(has_writer=pool.has_writer,
+                                                                    route_device=pool.route_device)})
 
 
 def load_push(follow, fake):
     confirm = types.SimpleNamespace(confirm=lambda *args: None)
     destinations = types.SimpleNamespace(of=lambda adapter: confirm, ready=lambda adapter, result: True,
                                          READY="ready", UNREACHABLE="unreachable", MISSING="missing",
-                                         writer_state=lambda adapter, connection, device="": fake.writer_state)
+                                         writer_state=lambda adapter, connection, device="": fake.writer_state,
+                                         route_device=lambda adapter, connection, account, reader: (
+                                             "" if adapter != "express" else follow.ledger.route_device(connection, account, reader)))
     application = types.SimpleNamespace(choices_view=fake.choices_view, submit=fake.submit,
                                         submission_failed=lambda *a: None, cancel_prepared=lambda *a: None,
                                         assess=fake.assess)
@@ -431,6 +439,15 @@ class CrossYearPushTests(Base):
         result = self.send(self.rule(), self.ticket("H6", None))
         self.assertEqual(result["reason"], folder_contracts.ACCOUNT_SET_NONE)
         self.assertEqual(self.fake.submitted, [])
+
+    def test_a_cloud_ledger_is_asked_and_pushed_without_the_folder_reader(self):
+        # 12-22：读文件夹的那台够不到云端 Express 的账，照推、不钉它；本地的账照旧钉
+        self.pool.cloud = {_key(Y26)}
+        result = self.send(self.rule(reader_device="PC-READ"), self.ticket("H7", date(2026, 3, 3)))
+        self.assertEqual((result["status"], self.pool.asked[-1][3], self.fake.routes[-1]), ("sent", "", ""))
+        self.pool.cloud = set()
+        result = self.send(self.rule(reader_device="PC-READ"), self.ticket("H8", date(2026, 3, 3)))
+        self.assertEqual((result["status"], self.pool.asked[-1][3], self.fake.routes[-1]), ("sent", "PC-READ", "PC-READ"))
 
     def test_an_unreachable_account_set_stops_with_its_name(self):
         self.pool.writers.discard(("C1", _key(Y26)))

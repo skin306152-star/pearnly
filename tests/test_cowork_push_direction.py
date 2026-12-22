@@ -143,6 +143,19 @@ class PrepareDirection(unittest.TestCase):
         service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK)
         return seen
 
+    def test_the_folder_reader_is_frozen_only_when_the_ledger_is_not_the_cloud_computers(self):
+        # 12-22：定时任务、待处理重推给的是读文件夹的那台；云端 Express 的账准备时放开（判定在 `push.native.service.route_device`）
+        for freed, expected in ((True, ""), (False, "PC-READ")):
+            service, _seen, _ = wired(courier())
+            frozen, asked = [], []
+            service.ledger.reserve = lambda **k: frozen.append(k["route_device"]) or {"name": "R1", "status": "prepared"}
+            service.ledger.route_device = lambda *a: asked.append(a) or ("" if freed else a[2])
+            service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK, route_device="PC-READ")
+            self.assertEqual(frozen, [expected])
+            self.assertEqual(asked, [("C1", BOOK, "PC-READ")])
+            service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK)   # 人推的不给电脑：不问
+            self.assertEqual((frozen[-1], len(asked)), ("", 1))
+
     def test_buyerless_document_from_another_seller_goes_in_as_a_purchase(self):
         seen = self.prepare(courier())
         self.assertEqual(seen["direction"], "purchase")

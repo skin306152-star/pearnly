@@ -342,6 +342,8 @@ class OfflineCompanionRetry(unittest.TestCase):
                                              READY="ready", UNREACHABLE="unreachable", MISSING="missing",
                                              writer_state=lambda adapter, connection, device="": (
                                                  calls.setdefault("asked", []).append(device) or state()),
+                                             route_device=lambda adapter, connection, account, reader: (
+                                                 "" if account in calls.get("cloud", ()) else reader),
                                              ready=lambda adapter, prepared: bool(prepared.get("has_reported_credential")))
         modules = {"frappe": frappe, "pearnly_cowork": types.ModuleType("pearnly_cowork"),
                    # 任务没记公司（T1 之前的任务）：不跟随，照旧推往固定账套
@@ -389,6 +391,15 @@ class OfflineCompanionRetry(unittest.TestCase):
         entry.reader_device = rule.reader_device = None
         push.push_one(entry, rule, "H", 2, final=False)
         self.assertEqual((calls["asked"][-1], calls["route_device"][-1]), ("", ""))
+
+    def test_a_ticket_for_a_cloud_ledger_is_not_frozen_to_the_computer_that_read_it(self):
+        """12-22：读文件夹的那台够不到云端 Express 的账——不钉它，能不能排、判定、推送都按目标账套正常派单（同 MR.ERP 任务「读文件夹
+        的电脑和推送目标分开」）。"""
+        push, rule, entry, calls = self._push(queueable=lambda: True)
+        calls["cloud"] = {"A"}
+        self.assertEqual(push.push_one(entry, rule, "H", 0, final=False)["status"], "sent")
+        self.assertEqual((calls["asked"], calls["route_device"]), ([""], [""]))
+        self.assertEqual(calls["assessed"][0]["route_device"], "")
 
     def test_offline_companion_waits_without_preparing(self):
         push, rule, entry, calls = self._push(online=lambda: False)

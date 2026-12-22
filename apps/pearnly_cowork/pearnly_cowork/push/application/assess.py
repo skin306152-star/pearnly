@@ -87,6 +87,7 @@ def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_de
     preparation, selected, account_row = found["preparation"], found["selected"], found["account_row"]
     config, invoice_date = selected["config"], found["invoice_date"]
     connection, account_set = loaded.doc.name, target.account_set
+    route_device = service.ledger.route_device(connection, account_set, route_device)  # 云端 Express 的账由云端那台写（12-22）
     catalog = _catalog(loaded)
     day = invoice_date.isoformat() if invoice_date else ""
     dated = {**fields, "date": day or fields.get("date")}

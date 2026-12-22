@@ -14,7 +14,8 @@
   再核一次。MR.ERP 没有档位、不分类（`_mrerp_window`）：头一个月照旧「没有要选的就推」，满一个月只提议（用户 12-15）；
 - 确认发送失败就用现有的撤回入口把自己那条「已准备」撤掉，不把它留成卡住别人的记录；
 - Express 由读这个文件夹的那台电脑写（ADR-021 第 51 条，用户 10-16「谁的活谁的电脑做」）：推送记录上冻结它
-  （``route_device``），它能写就确认、排队，此刻关着也排，开机后写（D4，`destinations.writer_state`）；
+  （``route_device``），它能写就确认、排队，此刻关着也排，开机后写（D4，`destinations.writer_state`）；云端 Express 的账它够不到，
+  不冻结、按目标账套正常派单，由云端那台写（`destinations.route_device`，12-22）；
   那台够不到能写的账套（只读成员、账套只在别人电脑上、已移除）不是暂时的：照常准备、确认，由确认按现有原因
   （``push.no_writer``）直接记下，不再按「没连上」重试 6 小时（10-16 审查）。只有负责人一台电脑都没有（旧任务没记读者电脑时）
   才算「小助手没连上」：不准备、回 ``retry`` 让调用方过一会儿再推；准备那一刻刚好没有了的，撤掉这次准备再重来，重试用新的
@@ -104,7 +105,8 @@ def reader_of(history, connection):
     """这张票出自哪条定时任务、推往 ``connection`` 时由哪台电脑写：读它所在文件夹的那台（文件行记的优先，没有按任务上的，
     同 :func:`_reader`）。待处理页当场补选（要人选 / 待选账套）重推定时任务的票时据此冻结 ``route_device``：这张票仍算定时任务
     的活，由读文件夹的电脑写，不改归点按钮的人自己的电脑（ADR-021 第 51 条，10-16 审查）。不是定时任务的票、任务已删、推往
-    别的连接、都没记电脑（补丁前的旧任务）回空串（按录入人自己的电脑写）。调用方已核过这张票的读取范围。只读。"""
+    别的连接、都没记电脑（补丁前的旧任务）回空串（按录入人自己的电脑写）。推往云端 Express 的账时由准备推送那一步放开
+    （`push.application.service.prepare`）。调用方已核过这张票的读取范围。只读。"""
     source = frappe.db.get_value(HISTORY, history, "source_file") if history and connection else None
     if not source:
         return ""
@@ -165,6 +167,8 @@ def push_one(entry, rule, history, attempt=0, final=True):
     where = {"account_set": picked["key"], "account_label": picked["label"]} if picked.get("key") else {}
     if picked.get("stop"):
         adapter = frappe.db.get_value(CONNECTION, rule.connection, "adapter")
+        if picked.get("key"):
+            device = destinations.route_device(adapter, rule.connection, picked["key"], device)
         if (picked["stop"] == follow.UNREACHABLE and not final
                 and destinations.writer_state(adapter, rule.connection, device=device) == destinations.MISSING):
             return {"status": "retry", "reason": OFFLINE}  # 负责人一台电脑都没有：同「电脑没连上」，过一会儿再推
@@ -217,7 +221,7 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
         frappe.db.commit()
         return {"status": "held", "reason": reason}
     adapter = frappe.db.get_value(CONNECTION, rule.connection, "adapter")
-    device = _reader(entry, rule)
+    device = destinations.route_device(adapter, rule.connection, going["account_set"], _reader(entry, rule))
     if not final and destinations.writer_state(adapter, rule.connection, device=device) == destinations.MISSING:
         return {"status": "retry", "reason": OFFLINE}
     automation = None
@@ -235,7 +239,7 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
     # 无人值守：`push_one` 开头判「没人动过」之后人可能刚在网页推了这张，推送服务锁住票后按现值再核一次（11-28 ④ A2 #1）
     result = application.submit(history, rule.connection, key, row.record_version, revision,
                                 account_set, None, None, posting_kind, fixed=fixed,
-                                route_device=device if adapter == "express" else "", automation=automation,
+                                route_device=device, automation=automation,
                                 unattended=True)
     frappe.db.commit()
     if result.get("status") == "human":

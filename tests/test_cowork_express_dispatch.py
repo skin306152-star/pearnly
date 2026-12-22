@@ -1098,6 +1098,7 @@ class Ledger(unittest.TestCase):
                 # 只在替这张单干活的电脑里找（`owned`，真函数）
                 presence=lambda connection: self.presence,
                 owned=account_pool_owned,
+                reachers=lambda connection, key: list(self.reach.get(key, [])),
                 writers=writers,
                 stand_ins=stand_ins_of(writers, self.lost)),
             "pearnly_cowork.connections.preparation": stub(revalidate=revalidate,
@@ -1185,6 +1186,24 @@ class Ledger(unittest.TestCase):
         self.assertFalse(self.ledger.has_writer("CONN", "k1", actor=ME))
         self.reach, self.registered = {"k1": [A]}, {}
         self.assertFalse(self.ledger.has_writer("CONN", "k1", actor=ME))
+
+    def test_a_scheduled_ticket_is_pinned_to_the_folder_reader_unless_the_ledger_is_the_cloud_computers(self):
+        # 12-22：读文件夹的那台（B）与写账的电脑分开——云端 Express 的账（A 是云端那台）不钉，负责人的单由云端那台领
+        self.presence = {A: {"users": {ME}, "cloud": True, "online": False}, B: {"users": {OTHER}}}
+        self.reach = {"k1": [A]}
+        self.assertEqual(self.ledger.route_device("CONN", "k1", B), "")
+        self.assertTrue(self.ledger.has_writer("CONN", "k1", actor=ME, route_device=self.ledger.route_device("CONN", "k1", B)))
+        self.reach = {"k1": [A, B]}   # 读文件夹的那台自己也够得到：照旧由它写
+        self.assertEqual(self.ledger.route_device("CONN", "k1", B), B)
+        self.reach = {"k1": [A]}
+        # 本地 Express 的账照旧钉读文件夹的那台：够得到、够不到（照旧停在「够不到」）、一台都够不到
+        self.presence[A]["cloud"] = False
+        self.assertEqual(self.ledger.route_device("CONN", "k1", B), B)
+        self.reach = {"k1": [A, B]}
+        self.assertEqual(self.ledger.route_device("CONN", "k1", B), B)
+        self.reach = {}
+        self.assertEqual(self.ledger.route_device("CONN", "k1", B), B)
+        self.assertEqual(self.ledger.route_device("CONN", "k1", None), "")   # 没记电脑的旧任务：照旧按负责人自己的电脑
 
     def test_still_confirmable_needs_v2_evidence_and_a_writer_of_its_own(self):
         row = Record(target_json=json.dumps(self.target(version=1)), actor=ME, entered_by=ME)

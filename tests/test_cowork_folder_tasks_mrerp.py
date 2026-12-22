@@ -29,12 +29,16 @@ class Destinations(unittest.TestCase):
         frappe = stub(db=stub(commit=lambda: None), clear_messages=lambda: None)
         modules = {"frappe": frappe, "pearnly_cowork": types.ModuleType("pearnly_cowork"),
                    "pearnly_cowork.companion": stub(pool=stub()),
-                   "pearnly_cowork.push.application": stub(service=stub())}
+                   "pearnly_cowork.push.application": stub(service=stub()),
+                   "pearnly_cowork.push.native": stub(service=stub(route_device=lambda connection, key, reader: "cloud:" + reader))}
         destinations = _load("folder_destinations_mrerp", APP / "folder_intake/destinations.py", modules)
         self.assertTrue(destinations.supported("mrerp") and destinations.supported("express"))
         self.assertTrue(destinations.online("mrerp", "C") and destinations.ready("mrerp", {}))
         self.assertIsNone(destinations.of("mrerp").confirm("C", {"name": "P"}, "k"))
         self.assertEqual(destinations.of("mrerp").intake_target, "mrerp")
+        # 由哪台电脑写：MR.ERP 不看电脑；Express 按写账那一份判定（云端 Express 的账不钉读文件夹的那台，12-22）
+        self.assertEqual(destinations.route_device("mrerp", "C", "Y1", "PC1"), "")
+        self.assertEqual(destinations.route_device("express", "C", "k", "PC1"), "cloud:PC1")
 
 
 class SaveMrerpTask(unittest.TestCase):
