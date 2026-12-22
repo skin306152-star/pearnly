@@ -346,7 +346,8 @@ Customer ID: {customer_code}
 Name: {name}","保存成功 · {action}
 客户编号：{customer_code}
 姓名：{name}"
-Saved. The result will be sent to LINE.,已保存，结果会发到 LINE。
+Saved. Go back to the chat to see the result.,已保存，请返回聊天查看结果。
+Saved. Send any message in the chat to see the result.,已保存，请在聊天中发送任意消息查看结果。
 Scan ID card,扫描身份证
 Search data,查询资料
 Select all,全选
@@ -1005,12 +1006,12 @@ dms.edit.remove,删除
 dms.edit.reviewConfirmed,确认时的值
 dms.edit.reviewExpired,此卡片已失效，请使用 LINE 中最新的卡片。
 dms.edit.reviewInDms,DMS 中的值
-dms.edit.reviewSaved,已保存，结果会发到 LINE。
+dms.edit.reviewSaved,已保存，请返回聊天查看结果。
 dms.edit.reviewTitle,修改订车单
 dms.edit.road,道路
 dms.edit.room,房间
 dms.edit.save,保存
-dms.edit.saved,草稿已保存，新版预览已发送到 LINE。
+dms.edit.saved,草稿已保存，请返回聊天查看新版预览。
 dms.edit.scanBack,返回聊天
 dms.edit.scanExpired,此步骤已过期，请返回聊天重新开始。
 dms.edit.scanFailed,照片发送失败，请重试。
@@ -1025,6 +1026,7 @@ dms.edit.scanTipHold,请保持不动…
 dms.edit.scanTipLight,光线过暗或过亮，请调整拍摄位置
 dms.edit.scanTipPlace,请将身份证置于框内
 dms.edit.scanTooLarge,照片过大，请重试。
+dms.edit.sentDesktop,已保存，请在聊天中发送任意消息查看结果。
 dms.edit.slip,订金转账凭证
 dms.edit.slipConflict,已附转账凭证，但没有转账付款。请添加转账方式或删除凭证。
 dms.edit.slipRequired,转账付款需要附上转账凭证。当前草稿没有凭证，请先移除此付款方式，或返回 LINE 重新录入并上传凭证。

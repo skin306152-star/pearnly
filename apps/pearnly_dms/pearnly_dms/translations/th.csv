@@ -346,7 +346,8 @@ Customer ID: {customer_code}
 Name: {name}","บันทึกสำเร็จ · {action}
 รหัสลูกค้า: {customer_code}
 ชื่อ: {name}"
-Saved. The result will be sent to LINE.,บันทึกแล้ว ระบบจะส่งผลไปที่ LINE
+Saved. Go back to the chat to see the result.,บันทึกแล้ว กรุณากลับไปที่แชทเพื่อดูผล
+Saved. Send any message in the chat to see the result.,บันทึกแล้ว กรุณาส่งข้อความใดก็ได้ในแชทเพื่อดูผล
 Scan ID card,สแกนบัตรประชาชน
 Search data,ค้นหาข้อมูล
 Select all,เลือกทั้งหมด
@@ -1005,12 +1006,12 @@ dms.edit.remove,ลบ
 dms.edit.reviewConfirmed,ตามที่ยืนยัน
 dms.edit.reviewExpired,การ์ดนี้หมดอายุแล้ว กรุณาใช้การ์ดล่าสุดใน LINE
 dms.edit.reviewInDms,ตามข้อมูลใน DMS
-dms.edit.reviewSaved,บันทึกแล้ว ระบบจะส่งผลไปที่ LINE
+dms.edit.reviewSaved,บันทึกแล้ว กรุณากลับไปที่แชทเพื่อดูผล
 dms.edit.reviewTitle,แก้ไขใบจอง
 dms.edit.road,ถนน
 dms.edit.room,ห้อง
 dms.edit.save,บันทึก
-dms.edit.saved,บันทึกฉบับร่างแล้ว ส่งสรุปใหม่ไปที่ LINE เรียบร้อย
+dms.edit.saved,บันทึกฉบับร่างแล้ว กรุณากลับไปที่แชทเพื่อดูสรุปใหม่
 dms.edit.scanBack,กลับไปที่แชท
 dms.edit.scanExpired,ขั้นตอนนี้หมดอายุแล้ว กรุณากลับไปที่แชทแล้วเริ่มใหม่
 dms.edit.scanFailed,ส่งรูปไม่สำเร็จ กรุณาลองอีกครั้ง
@@ -1025,6 +1026,7 @@ dms.edit.scanTipHold,กรุณาถือให้นิ่ง…
 dms.edit.scanTipLight,มืดหรือสว่างเกินไป กรุณาปรับตำแหน่งการถ่ายภาพ
 dms.edit.scanTipPlace,กรุณาวางบัตรให้อยู่ในกรอบ
 dms.edit.scanTooLarge,รูปมีขนาดใหญ่เกินไป กรุณาลองอีกครั้ง
+dms.edit.sentDesktop,บันทึกแล้ว กรุณาส่งข้อความใดก็ได้ในแชทเพื่อดูผล
 dms.edit.slip,ใบโอนเงินจอง
 dms.edit.slipConflict,มีสลิปโอนเงินแนบอยู่ แต่ไม่มีช่องทางเงินโอน กรุณาเพิ่มช่องทางเงินโอนหรือนำสลิปออก
 dms.edit.slipRequired,การโอนเงินต้องมีสลิป ร่างนี้ยังไม่มีสลิป กรุณานำช่องทางเงินโอนออก หรือเริ่มทำใบจองใหม่ใน LINE และแนบสลิป

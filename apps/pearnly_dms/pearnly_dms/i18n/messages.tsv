@@ -180,7 +180,7 @@ The change was sent, but its result could not be confirmed. Please check it in D
 Correct the booking	修改订车单	แก้ไขใบจอง	予約を修正	dms.edit.reviewTitle
 As confirmed	确认时的值	ตามที่ยืนยัน	確認時の値	dms.edit.reviewConfirmed
 As in DMS	DMS 中的值	ตามข้อมูลใน DMS	DMS の値	dms.edit.reviewInDms
-Saved. The result will be sent to LINE.	已保存，结果会发到 LINE。	บันทึกแล้ว ระบบจะส่งผลไปที่ LINE	保存しました。結果は LINE に送信されます。	dms.edit.reviewSaved
+Saved. Go back to the chat to see the result.	已保存，请返回聊天查看结果。	บันทึกแล้ว กรุณากลับไปที่แชทเพื่อดูผล	保存しました。チャットに戻って結果をご確認ください。	dms.edit.reviewSaved
 This card has expired. Use the latest card in LINE.	此卡片已失效，请使用 LINE 中最新的卡片。	การ์ดนี้หมดอายุแล้ว กรุณาใช้การ์ดล่าสุดใน LINE	このカードは期限切れです。LINE の最新のカードを使ってください。	dms.edit.reviewExpired
 Booking created\nBooking no.: {booking_no}\nModel: {car}\nDelivery date: {delivery_date_be}	订车单已建立\n订车单号：{booking_no}\n车型：{car}\n交车日期：{delivery_date_be}	เปิดใบจองสำเร็จ\nเลขที่ใบจอง: {booking_no}\nรุ่นรถ: {car}\nวันที่ส่งมอบ: {delivery_date_be}	予約を作成しました\n予約番号：{booking_no}\n車種：{car}\n納車日：{delivery_date_be}	dms.card.TXT_RECEIPT_BOOKING
 Saved · {action}\nCustomer ID: {customer_code}\nName: {name}	保存成功 · {action}\n客户编号：{customer_code}\n姓名：{name}	บันทึกสำเร็จ · {action}\nรหัสลูกค้า: {customer_code}\nชื่อ: {name}	保存しました · {action}\n顧客番号：{customer_code}\n氏名：{name}	dms.card.TXT_RECEIPT_SAVE
@@ -402,6 +402,7 @@ Try again	重试	ลองอีกครั้ง	もう一度	dms.edit.scanRet
 Back to chat	返回聊天	กลับไปที่แชท	チャットに戻る	dms.edit.scanBack
 Sending…	正在发送…	กำลังส่ง…	送信中…	dms.edit.scanSending
 Sent. You can go back to the chat.	已发送，请返回聊天。	ส่งแล้ว กรุณากลับไปที่แชท	送信しました。チャットに戻れます。	dms.edit.scanSent
+Saved. Send any message in the chat to see the result.	已保存，请在聊天中发送任意消息查看结果。	บันทึกแล้ว กรุณาส่งข้อความใดก็ได้ในแชทเพื่อดูผล	保存しました。チャットで何かメッセージを送ると結果が表示されます。	dms.edit.sentDesktop
 Cannot open the camera. Please send the ID card photo in the chat instead.	无法打开相机，请返回聊天直接发送身份证照片。	ไม่สามารถเปิดกล้องได้ กรุณากลับไปที่แชทแล้วส่งรูปบัตรประชาชนแทน	カメラを開けません。チャットで身分証の写真を送ってください。	dms.edit.scanNoCamera
 This step has expired. Go back to the chat and start again.	此步骤已过期，请返回聊天重新开始。	ขั้นตอนนี้หมดอายุแล้ว กรุณากลับไปที่แชทแล้วเริ่มใหม่	この手順は期限切れです。チャットに戻ってやり直してください。	dms.edit.scanExpired
 The photo is too large. Please try again.	照片过大，请重试。	รูปมีขนาดใหญ่เกินไป กรุณาลองอีกครั้ง	写真が大きすぎます。もう一度お試しください。	dms.edit.scanTooLarge
