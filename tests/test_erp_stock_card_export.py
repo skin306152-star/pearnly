@@ -17,6 +17,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 import importlib.util
+import re
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -335,6 +336,97 @@ class Export(unittest.TestCase):
         self.assertEqual(layout["lines"][2], ("รหัสคลังสินค้า  WH02  ถึง  WH02", ""))
         stores = [row["cells"][0]["value"] for row in layout["body"] if row["kind"] == "store"]
         self.assertEqual(stores, ["WH02  คลังสาขา"])
+
+    # ── 汇总 · 分仓（用户 12-22，MR.ERP 没有）──
+    def test_summary_by_warehouse_lists_each_store_like_the_summary(self):
+        layout = self.layout("summary_by_warehouse")
+        self.assertEqual(layout["columns"], self.export.SUMMARY_COLUMNS)
+        self.assertEqual([left for left, _right in layout["lines"]], [
+            "บริษัท ทดสอบ จำกัด", "รายงานรับ-จ่ายสินค้า - สรุป:แยกคลัง", "รหัสคลังสินค้า  WH01  ถึง  WH02",
+            "รหัสสินค้า  A001  ถึง  B001", "วันที่  01/10/2569  ถึง  31/10/2569"])
+        body = layout["body"]
+        self.assertEqual([row["kind"] for row in body], ["store", "line", "line", "store-total", "gap",
+                                                         "store", "line", "line", "store-total", "gap", "grand"])
+        self.assertEqual(self.values(body[0]), ["WH01  คลังใหญ่"])
+        self.assertEqual(self.values(body[1]), ["A001", "ปากกา", D(6), D("5.00"), D("30.00"), D(6), D("6.00"), D("36.00"),
+                                                D(7), D("5.50"), D("38.50"), D(5), D("5.50"), D("27.50")])
+        self.assertEqual(self.values(body[3]), ["รวมคลัง  2  สินค้า", D(6), None, D("30.00"), D(9), None, D("36.00"),
+                                                D(7), None, D("38.50"), D(8), None, D("27.50")])
+        self.assertEqual(self.values(body[5]), ["WH02  คลังสาขา"])
+        self.assertEqual(self.values(body[10])[0], "รวมทุกคลัง")
+        for row in body:   # 每行的格子加起来正好占满 14 栏
+            self.assertEqual(sum(cell["span"] for cell in row["cells"]), self.export.SUMMARY_COLUMNS)
+
+    def by_store(self, body):
+        """`{(仓, 物料代码): 八个数}`：结转、收、发、结存的数量与金额；明细版的结存 = 最后一笔（没有就是结转）。"""
+        out, store, code = {}, None, None
+        for row in body:
+            values = self.values(row)
+            if row["kind"] == "store":
+                store = values[0]
+            elif row["kind"] == "product":
+                code = values[0].split("  ")[0]
+            elif row["kind"] == "carried":
+                out[store, code] = [values[2], values[4], D(0), D(0), D(0), D(0), values[2], values[4]]
+            elif row["kind"] == "subtotal":
+                out[store, code][2:6] = [values[1], values[3], values[4], values[6]]
+            elif row["kind"] == "line" and len(values) == self.export.SUMMARY_COLUMNS:
+                out[store, values[0]] = [values[i] for i in (2, 4, 5, 7, 8, 10, 11, 13)]
+            elif row["kind"] == "line":
+                out[store, code][6:8] = [values[8], values[10]]
+        return out
+
+    def test_summary_by_warehouse_matches_the_detail_by_warehouse_and_adds_up_to_the_summary(self):
+        self.add("2026-10-22", "10:00:00", "P4", "W2", -2, None, "transfer_out", "TR-2")
+        self.add("2026-10-22", "10:00:00", "P4", "W1", 2, None, "transfer_in", "TR-2")
+        new = self.by_store(self.layout("summary_by_warehouse")["body"])
+        self.assertEqual(new, self.by_store(self.layout("by_warehouse")["body"]))
+        self.assertEqual(len(new), 5)
+        added = {}
+        for (_store, code), numbers in new.items():
+            added[code] = [a + b for a, b in zip(added.get(code, [D(0)] * 8), numbers)]
+        self.assertEqual(added, {code: numbers for (_none, code), numbers in self.by_store(self.layout("summary")["body"]).items()
+                                 if _none is None and not code.startswith("รวม")})
+        grand = self.values(self.layout("summary_by_warehouse")["body"][-1])[1:]
+        self.assertEqual(grand, self.values(self.layout("summary")["body"][-1])[1:])
+
+    def test_summary_by_warehouse_keeps_the_picked_stores_and_the_pool_cost(self):
+        layout = self.layout("summary_by_warehouse", warehouse_from="W2", warehouse_to="W2", product_from="P1", product_to="P1")
+        self.assertEqual(layout["lines"][2], ("รหัสคลังสินค้า  WH02  ถึง  WH02", ""))
+        self.assertEqual([row["kind"] for row in layout["body"]], ["store", "line", "store-total", "gap", "grand"])
+        self.assertEqual(self.values(layout["body"][1])[11:], [D(6), D("6.25"), D("37.50")])   # 同分仓明细那一仓
+        with self.assertRaises(ValueError) as error:
+            self.layout("summary_by_warehouse", warehouse_from="W2", warehouse_to="W1")
+        self.assertIn("รหัสคลังสินค้า", str(error.exception))
+        self.assertEqual(self.params("summary", warehouse_from="W2")["warehouse_from"], "")   # 汇总照旧不按仓选
+        self.assertEqual(self.layout("summary_by_warehouse", product_from="P3", product_to="P3")["body"], [])   # 没东西可列
+
+    def test_summary_by_warehouse_hides_costs_and_counts_a_row_per_product_and_store(self):
+        self.assertEqual(self.export.size(report="summary_by_warehouse", format="pdf", date_from="2026-10-01",
+                                          date_to="2026-10-31"), 5)
+        self.cost_visible = False
+        for row in self.layout("summary_by_warehouse")["body"]:
+            values = self.values(row)
+            if row["kind"] == "line":
+                self.assertIsNotNone(values[2])
+                self.assertEqual([values[i] for i in (3, 4, 6, 7, 9, 10, 12, 13)], [None] * 8)
+
+    def test_the_page_the_card_and_the_tool_offer_the_same_reports_in_the_same_order(self):
+        order = list(self.export.REPORTS)
+        self.assertEqual(order, ["all", "by_warehouse", "summary", "summary_by_warehouse"])
+        page = (DOMAIN.parent / "public/desk/stock-card.js").read_text(encoding="utf-8")
+        select = page[page.index('fieldname: "report"'):page.index('fieldname: "format"')]
+        self.assertEqual(re.findall(r'value: "(\w+)"', select), order)
+        self.assertIn("['by_warehouse','summary_by_warehouse'].includes(doc.report)", page)
+        card = (DOMAIN / "guide_card.py").read_text(encoding="utf-8")
+        listed = card[card.index("REPORTS = ("):card.index("FORMATS = (")]
+        self.assertEqual(re.findall(r'\("(\w+)", "trade\.export', listed), order)
+        tool = (DOMAIN / "cc_tools.py").read_text(encoding="utf-8")
+        self.assertIn('"enum": ["all", "by_warehouse", "summary", "summary_by_warehouse"]', tool)
+        texts = glossary()
+        for key in ("all", "byWarehouse", "summary", "summaryByWarehouse"):   # 四语都带报表名（用户 12-22）
+            for lang in LANGUAGES:
+                self.assertTrue(texts["trade.export." + key][lang].startswith(texts["trade.export.title.all"][lang] + " "), (key, lang))
 
     # ── 权限、参数、语言 ──
     def test_hidden_costs_blank_every_amount(self):

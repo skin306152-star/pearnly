@@ -861,7 +861,7 @@ def api_stock_summary_page(**kwargs):
 
 @frappe.whitelist(methods=["POST"])
 def api_stock_card_export(**kwargs):
-    """收发存报表导出（照 MR.ERP 三种：合并全部仓 / 汇总 / 分仓；Excel / PDF）。业务在 `card_export`，CC 工具调同一组函数。
+    """收发存报表导出（合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓；Excel / PDF）。业务在 `card_export`，CC 工具调同一组函数。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
     from pearnly_core.exports import service as exports
     from pearnly_erp_portal.inventory import card_export

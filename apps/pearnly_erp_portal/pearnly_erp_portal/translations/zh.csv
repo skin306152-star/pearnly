@@ -1546,6 +1546,11 @@ Stock Posted At,库存过账时间
 Stock Posting,库存过账
 Stock Receipt-Issue Report,收发存报表
 Stock Receipt-Issue Report - Summary,收发存报表 - 汇总
+Stock Receipt-Issue Report - Summary: By Warehouse,收发存报表 - 汇总：分仓
+Stock Receipt-Issue Report All Warehouses,收发存报表 合并全部仓
+Stock Receipt-Issue Report By Warehouse,收发存报表 分仓
+Stock Receipt-Issue Report Summary,收发存报表 汇总
+Stock Receipt-Issue Report Summary By Warehouse,收发存报表 汇总 分仓
 Stock Receipt-Issue Report: By Warehouse,收发存报表：分仓
 Stock Token,库存令牌
 Stock Transfer,调拨
@@ -2015,6 +2020,7 @@ Warehouse Code  {0}  to  {1},仓库代码  {0}  至  {1}
 Warehouse Code must be in ascending order,“仓库代码”必须从小到大
 Warehouse Rows  {0}  Products  {1},仓库明细  {0}  笔  {1}  个物料
 Warehouse Total,仓库合计
+Warehouse Total  {0}  products,仓库合计  {0}  个物料
 Warehouse code,仓库编号
 Warehouse name,仓库名称
 Warehouse not found,未找到仓库
@@ -3522,13 +3528,13 @@ trade.enterAmount,输入{0}金额
 trade.expectedAmount,预期金额
 trade.expectedCash,应有现金
 trade.export.action,导出
-trade.export.all,合并全部仓
+trade.export.all,收发存报表 合并全部仓
 trade.export.allDetail,全部仓库明细  {0}  笔  {1}  个物料  {2}  个仓库
 trade.export.allTotal,全部仓库合计
 trade.export.amount,金额
 trade.export.balance,结存
 trade.export.balanceValue,结存金额
-trade.export.byWarehouse,分仓
+trade.export.byWarehouse,收发存报表 分仓
 trade.export.carried,上期结转
 trade.export.code,物料代码
 trade.export.date,日期
@@ -3553,16 +3559,19 @@ trade.export.receiptValue,收入金额
 trade.export.receipts,收入
 trade.export.report,报表
 trade.export.rows,合计  {0}  笔
-trade.export.summary,汇总
+trade.export.summary,收发存报表 汇总
+trade.export.summaryByWarehouse,收发存报表 汇总 分仓
 trade.export.taxId,纳税人识别号  {0}
 trade.export.title.all,收发存报表
 trade.export.title.byWarehouse,收发存报表：分仓
 trade.export.title.summary,收发存报表 - 汇总
+trade.export.title.summaryByWarehouse,收发存报表 - 汇总：分仓
 trade.export.unit,单位：{0}
 trade.export.unitPrice,单价
 trade.export.voucher,单据
 trade.export.warehouseDetail,仓库明细  {0}  笔  {1}  个物料
 trade.export.warehouseFrom,起始仓库
+trade.export.warehouseProducts,仓库合计  {0}  个物料
 trade.export.warehouseRange,仓库代码  {0}  至  {1}
 trade.export.warehouseTo,截止仓库
 trade.export.warehouseTotal,仓库合计

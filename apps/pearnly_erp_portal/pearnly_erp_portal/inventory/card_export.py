@@ -1,4 +1,5 @@
-"""收发存报表导出（Excel / PDF）：照 MR.ERP「รายงานรับ-จ่ายสินค้า(สต็อคการ์ด)」三种——合并全部仓逐笔、汇总一物料一行、按仓分开逐笔。
+"""收发存报表导出（Excel / PDF）：照 MR.ERP「รายงานรับ-จ่ายสินค้า(สต็อคการ์ด)」三种——合并全部仓逐笔、按仓分开逐笔、汇总一物料一行；
+另加「汇总 · 分仓」（用户 12-22，MR.ERP 没有）：每仓一段，段内同汇总，数与分仓明细同一次计算。
 
 评估与审定：docs/work/2026-11-08-stock-card-export-评估.md（§A 源码对照、§C 与 MR.ERP 的已知差异）。
 
@@ -26,7 +27,9 @@ from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.inventory import card_rows, report, warehouses
 from pearnly_erp_portal.masters import company as companies
 
-REPORTS = ("all", "summary", "by_warehouse")
+# 下拉与 CC 引导卡同一顺序（用户 12-22：分仓排第二、新增的排最后）
+REPORTS = ("all", "by_warehouse", "summary", "summary_by_warehouse")
+STORE_REPORTS = ("by_warehouse", "summary_by_warehouse")   # 按仓分段、能选仓库范围的
 FORMATS = ("xlsx", "pdf")
 ARGS = ("report", "format", "date_from", "date_to", "product_from", "product_to", "warehouse_from", "warehouse_to")
 BATCH = 200
@@ -46,7 +49,7 @@ def _t(key, *args) -> str:
     return _(key).format(*args)
 CONTENT_TYPES = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pdf": "application/pdf"}
 TITLES = {"all": "trade.export.title.all", "summary": "trade.export.title.summary",
-          "by_warehouse": "trade.export.title.byWarehouse"}
+          "by_warehouse": "trade.export.title.byWarehouse", "summary_by_warehouse": "trade.export.title.summaryByWarehouse"}
 DETAIL_COLUMNS = 11
 SUMMARY_COLUMNS = 14
 
@@ -70,8 +73,8 @@ def _params(report=None, format=None, date_from=None, date_to=None, product_from
     clean = lambda value: str(value or "").strip()  # noqa: E731
     return {"report": kind, "format": output, "date_from": str(start), "date_to": str(end),
             "product_from": clean(product_from), "product_to": clean(product_to),
-            "warehouse_from": clean(warehouse_from) if kind == "by_warehouse" else "",
-            "warehouse_to": clean(warehouse_to) if kind == "by_warehouse" else ""}
+            "warehouse_from": clean(warehouse_from) if kind in STORE_REPORTS else "",
+            "warehouse_to": clean(warehouse_to) if kind in STORE_REPORTS else ""}
 
 
 def _product_code(row) -> str:
@@ -142,7 +145,7 @@ def _selection(params) -> dict:
         frappe.throw(_(WAREHOUSE_ORDER))
     chosen = [key for key in keys
               if key[0] in products and card_rows.in_range(_product_code(products[key[0]]), product_from, product_to)
-              and (params["report"] != "by_warehouse"
+              and (params["report"] not in STORE_REPORTS
                    or (key[1] in stores and card_rows.in_range(_warehouse_code(stores[key[1]]), store_from, store_to)))]
     product_ids = sorted({key[0] for key in chosen},
                          key=lambda name: (card_rows.code_key(_product_code(products[name])), name))
@@ -151,7 +154,7 @@ def _selection(params) -> dict:
     # 表头的「从 ~ 到」：没选的那头写主档的第一个 / 最后一个代码（MR.ERP 筛选页默认就是主档首末，主会话 11-09）
     first_product, last_product = _product_master_range() if not (product_from and product_to) else ("", "")
     store_range = ("", "")
-    if params["report"] == "by_warehouse" and not (store_from and store_to):
+    if params["report"] in STORE_REPORTS and not (store_from and store_to):
         store_range = _warehouse_master_range()
     return {"positions": chosen, "products": product_ids, "warehouses": store_ids, "product_rows": products,
             "warehouse_rows": stores,
@@ -165,6 +168,8 @@ def size(**kwargs) -> int:
     selection = _selection(params)
     if params["report"] == "summary" or not selection["products"]:
         return len(selection["products"])
+    if params["report"] == "summary_by_warehouse":
+        return len({key[:2] for key in selection["positions"]})   # 一个「物料 × 仓」一行
     filters = [["posting_date", ">=", params["date_from"]], ["posting_date", "<=", params["date_to"]],
                ["warehouse", "in", selection["warehouses"]]]
     if params["product_from"] or params["product_to"]:
@@ -178,7 +183,7 @@ def _blocks(params, selection, costs):
     """按物料代码顺序逐批产出 `(物料, 仓库或 None, Block)`：合并 / 汇总一个物料一块，分仓一个「仓 × 物料」一块。
     数字与收发存页面同一份算法（`report.blocks`）；池取这个物料在当前公司所有仓、仓位的流水，不受仓范围限制。"""
     wanted = set(selection["positions"])
-    by_warehouse = params["report"] == "by_warehouse"
+    by_warehouse = params["report"] in STORE_REPORTS
     for start in range(0, len(selection["products"]), BATCH):
         batch = selection["products"][start:start + BATCH]
         pool = report.pool_rows(batch, params["date_to"])
@@ -280,6 +285,27 @@ def _flows(label, total, closing):
             _qty(total.out_qty), _blank(), _num(total.out_amount), *tail]
 
 
+def _store_title(row) -> str:
+    return f"{_warehouse_code(row)}  {row.get('warehouse_name') or ''}"
+
+
+def _summary_row(meta, item):
+    """汇总的一行：代码、名称、四块（结转 / 收 / 发 / 结存）× 数量、单价、金额。"""
+    return {"kind": "line", "cells": [_cell(_product_code(meta)), _cell(meta.get("product_name") or ""),
+                                      *_three(item.opening_qty, item.opening_price, item.opening_amount),
+                                      *_three(item.in_qty, item.in_price, item.in_amount),
+                                      *_three(item.out_qty, item.out_price, item.out_amount),
+                                      *_three(item.closing_qty, item.closing_price, item.closing_amount)]}
+
+
+def _summary_total(label, total):
+    """汇总的合计行：四块各合计数量与金额，单价空。"""
+    return [_cell(label, 2)] + [
+        cell for qty, amount in ((total.opening_qty, total.opening_amount), (total.in_qty, total.in_amount),
+                                 (total.out_qty, total.out_amount), (total.closing_qty, total.closing_amount))
+        for cell in (_qty(qty), _blank(), _num(amount))]
+
+
 def _layout(params, selection, costs) -> dict:
     """整份报表：表头几行（左 / 右）、列数、表格行。"""
     kind = params["report"]
@@ -288,7 +314,7 @@ def _layout(params, selection, costs) -> dict:
     dates = _t("trade.export.dateRange", _date_text(params["date_from"]), _date_text(params["date_to"]))
     products = _t("trade.export.productRange", *selection["product_range"])
     lines = [(company.company_name or "", ""), (_(TITLES[kind]), _t("trade.export.taxId", company.tax_id or ""))]
-    if kind == "by_warehouse":
+    if kind in STORE_REPORTS:
         lines += [(_t("trade.export.warehouseRange", *selection["warehouse_range"]), ""), (products, ""), (dates, "")]
     else:
         lines += [(dates, ""), (products, "")]
@@ -300,17 +326,32 @@ def _layout(params, selection, costs) -> dict:
             if not item.shown_in_summary():
                 continue
             grand.take(item)
-            row = meta[product]
-            body.append({"kind": "line", "cells": [_cell(_product_code(row)), _cell(row.get("product_name") or ""),
-                                                   *_three(item.opening_qty, item.opening_price, item.opening_amount),
-                                                   *_three(item.in_qty, item.in_price, item.in_amount),
-                                                   *_three(item.out_qty, item.out_price, item.out_amount),
-                                                   *_three(item.closing_qty, item.closing_price, item.closing_amount)]})
+            body.append(_summary_row(meta[product], item))
         if grand.any():
-            body.append({"kind": "grand", "cells": [_cell(_t("trade.export.grand", _count(grand.blocks)), 2)] + [
-                cell for qty, amount in ((grand.opening_qty, grand.opening_amount), (grand.in_qty, grand.in_amount),
-                                         (grand.out_qty, grand.out_amount), (grand.closing_qty, grand.closing_amount))
-                for cell in (_qty(qty), _blank(), _num(amount))]})
+            body.append({"kind": "grand", "cells": _summary_total(_t("trade.export.grand", _count(grand.blocks)), grand)})
+        return {"lines": lines, "columns": SUMMARY_COLUMNS, "head": _summary_head(), "body": body}
+    if kind == "summary_by_warehouse":
+        # 每仓一段，段内同汇总；算出一块就留成一行，不留逐笔（内存不随流水涨）
+        parts: dict = {}
+        for product, store, item in _blocks(params, selection, costs):
+            if not item.shown_in_summary():
+                continue
+            rows, subtotal = parts.setdefault(store, ([], card_rows.totals(costs)))
+            subtotal.take(item)
+            rows.append(_summary_row(meta[product], item))
+        grand = card_rows.totals(costs)
+        for store in selection["warehouses"]:
+            if store not in parts:
+                continue
+            rows, subtotal = parts[store]
+            body.append({"kind": "store", "cells": [_cell(_store_title(selection["warehouse_rows"].get(store) or {}), SUMMARY_COLUMNS)]})
+            body += rows
+            body.append({"kind": "store-total", "cells": _summary_total(
+                _t("trade.export.warehouseProducts", _count(subtotal.blocks)), subtotal)})
+            body.append({"kind": "gap", "cells": [_blank(SUMMARY_COLUMNS)]})
+            grand.merge(subtotal)
+        if parts:
+            body.append({"kind": "grand", "cells": _summary_total(_("trade.export.allTotal"), grand)})
         return {"lines": lines, "columns": SUMMARY_COLUMNS, "head": _summary_head(), "body": body}
     if kind == "all":
         grand = card_rows.totals(costs)
@@ -337,9 +378,7 @@ def _layout(params, selection, costs) -> dict:
         items = blocks.get(store) or []
         if not items:
             continue
-        row = store_rows.get(store) or {}
-        body.append({"kind": "store", "cells": [_cell(f"{_warehouse_code(row)}  {row.get('warehouse_name') or ''}",
-                                                      DETAIL_COLUMNS)]})
+        body.append({"kind": "store", "cells": [_cell(_store_title(store_rows.get(store) or {}), DETAIL_COLUMNS)]})
         subtotal = card_rows.totals(costs)
         for product, item in items:
             subtotal.take(item)

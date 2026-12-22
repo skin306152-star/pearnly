@@ -1546,6 +1546,11 @@ Stock Posted At,วันเวลาที่ลงบัญชีสต็อ�
 Stock Posting,การบันทึกสต็อก
 Stock Receipt-Issue Report,รายงานรับ-จ่ายสินค้า
 Stock Receipt-Issue Report - Summary,รายงานรับ-จ่ายสินค้า - สรุป
+Stock Receipt-Issue Report - Summary: By Warehouse,รายงานรับ-จ่ายสินค้า - สรุป:แยกคลัง
+Stock Receipt-Issue Report All Warehouses,รายงานรับ-จ่ายสินค้า รวมทุกคลัง
+Stock Receipt-Issue Report By Warehouse,รายงานรับ-จ่ายสินค้า แยกคลัง
+Stock Receipt-Issue Report Summary,รายงานรับ-จ่ายสินค้า สรุป
+Stock Receipt-Issue Report Summary By Warehouse,รายงานรับ-จ่ายสินค้า สรุป แยกคลัง
 Stock Receipt-Issue Report: By Warehouse,รายงานรับ-จ่ายสินค้า:แยกคลัง
 Stock Token,โทเคนสต็อก
 Stock Transfer,โอนย้ายระหว่างคลัง
@@ -2015,6 +2020,7 @@ Warehouse Code  {0}  to  {1},รหัสคลังสินค้า  {0}  �
 Warehouse Code must be in ascending order,รหัสคลังสินค้า ต้องเรียงลำดับจากน้อยไปมาก
 Warehouse Rows  {0}  Products  {1},รายละเอียดรวมคลัง  {0}  รายการ  {1}  สินค้า
 Warehouse Total,รวมคลัง
+Warehouse Total  {0}  products,รวมคลัง  {0}  สินค้า
 Warehouse code,รหัสคลัง
 Warehouse name,ชื่อคลังสินค้า
 Warehouse not found,ไม่พบคลังสินค้า
@@ -3522,13 +3528,13 @@ trade.enterAmount,กรอกจำนวนเงิน {0}
 trade.expectedAmount,ยอดที่ควรมี
 trade.expectedCash,เงินสดที่ควรมี
 trade.export.action,ส่งออก
-trade.export.all,รวมทุกคลัง
+trade.export.all,รายงานรับ-จ่ายสินค้า รวมทุกคลัง
 trade.export.allDetail,รายละเอียดรวมทุกคลัง  {0}  รายการ  {1}  สินค้า  {2}  คลัง
 trade.export.allTotal,รวมทุกคลัง
 trade.export.amount,จำนวนเงิน
 trade.export.balance,คงเหลือ
 trade.export.balanceValue,มูลค่าคงเหลือ
-trade.export.byWarehouse,แยกคลัง
+trade.export.byWarehouse,รายงานรับ-จ่ายสินค้า แยกคลัง
 trade.export.carried,ยอดยกมา
 trade.export.code,รหัสสินค้า
 trade.export.date,วันที่
@@ -3553,16 +3559,19 @@ trade.export.receiptValue,มูลค่ารับ
 trade.export.receipts,รายการรับ
 trade.export.report,รายงาน
 trade.export.rows,รวม  {0}  รายการ
-trade.export.summary,สรุป
+trade.export.summary,รายงานรับ-จ่ายสินค้า สรุป
+trade.export.summaryByWarehouse,รายงานรับ-จ่ายสินค้า สรุป แยกคลัง
 trade.export.taxId,เลขประจำตัวผู้เสียภาษี  {0}
 trade.export.title.all,รายงานรับ-จ่ายสินค้า
 trade.export.title.byWarehouse,รายงานรับ-จ่ายสินค้า:แยกคลัง
 trade.export.title.summary,รายงานรับ-จ่ายสินค้า - สรุป
+trade.export.title.summaryByWarehouse,รายงานรับ-จ่ายสินค้า - สรุป:แยกคลัง
 trade.export.unit,หน่วย : {0}
 trade.export.unitPrice,ราคาต่อหน่วย
 trade.export.voucher,ใบสำคัญ
 trade.export.warehouseDetail,รายละเอียดรวมคลัง  {0}  รายการ  {1}  สินค้า
 trade.export.warehouseFrom,รหัสคลังสินค้า
+trade.export.warehouseProducts,รวมคลัง  {0}  สินค้า
 trade.export.warehouseRange,รหัสคลังสินค้า  {0}  ถึง  {1}
 trade.export.warehouseTo,ถึงรหัสคลังสินค้า
 trade.export.warehouseTotal,รวมคลัง

@@ -1,4 +1,4 @@
-"""流程用例：ERP 版 CC「收发存报表」引导（直写）真页面：报表、格式照推荐或第一项，日期填对话月份头尾，物料 / 仓库范围跳过 → 确定 →
+"""流程用例：ERP 版 CC「收发存报表」引导（直写）真页面：报表选「汇总 · 分仓」（12-22，四项里最后一项；会多问仓库从 / 到两题），格式照推荐，日期填对话月份头尾，物料 / 仓库范围跳过 → 确定 →
 结果卡「成功」带一份文件；这份文件真放进了这段对话（服务端同名）。"""
 from __future__ import annotations
 
@@ -18,14 +18,19 @@ extra = {"date_from": f"{day.year:04d}-{day.month:02d}-01",
 
 
 def steps(params, camera_code=None):
-    return [*lib.steps_head(params, "stock_card"), lib.answer({"date_from": params["date_from"], "date_to": params["date_to"]}),
+    return [*lib.steps_head(params, "stock_card"), lib.answer({"report": "summary_by_warehouse", "date_from": params["date_from"], "date_to": params["date_to"]}),
             lib.confirm(shot="1-result")]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     opened, done = by.get("点菜单") or {}, by.get("确定") or {}
+    pages = (by.get("作答") or {}).get("pages") or []
+    asked = [page.get("key") for page in pages]
     return [
+        {"case": "选「汇总 · 分仓」，多问仓库从 / 到", "seen": pages,
+         "ok": any(page.get("key") == "report" and page.get("did") == "pick:summary_by_warehouse" for page in pages)
+         and "warehouse_from" in asked and "warehouse_to" in asked},
         {"case": "业务菜单有「收发存报表」，点了出引导卡、先问报表", "seen": opened,
          "ok": bool(opened.get("clicked")) and opened.get("business") == "stock_card" and (opened.get("keys") or [""])[0] == "report"},
         {"case": "确定 → 结果卡「成功」、一份文件", "seen": done,

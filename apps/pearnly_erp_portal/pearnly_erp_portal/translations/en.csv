@@ -1546,6 +1546,11 @@ Stock Posted At,Stock Posted At
 Stock Posting,Stock Posting
 Stock Receipt-Issue Report,Stock Receipt-Issue Report
 Stock Receipt-Issue Report - Summary,Stock Receipt-Issue Report - Summary
+Stock Receipt-Issue Report - Summary: By Warehouse,Stock Receipt-Issue Report - Summary: By Warehouse
+Stock Receipt-Issue Report All Warehouses,Stock Receipt-Issue Report All Warehouses
+Stock Receipt-Issue Report By Warehouse,Stock Receipt-Issue Report By Warehouse
+Stock Receipt-Issue Report Summary,Stock Receipt-Issue Report Summary
+Stock Receipt-Issue Report Summary By Warehouse,Stock Receipt-Issue Report Summary By Warehouse
 Stock Receipt-Issue Report: By Warehouse,Stock Receipt-Issue Report: By Warehouse
 Stock Token,Stock Token
 Stock Transfer,Stock Transfer
@@ -2015,6 +2020,7 @@ Warehouse Code  {0}  to  {1},Warehouse Code  {0}  to  {1}
 Warehouse Code must be in ascending order,Warehouse Code must be in ascending order
 Warehouse Rows  {0}  Products  {1},Warehouse Rows  {0}  Products  {1}
 Warehouse Total,Warehouse Total
+Warehouse Total  {0}  products,Warehouse Total  {0}  products
 Warehouse code,Warehouse code
 Warehouse name,Warehouse name
 Warehouse not found,Warehouse not found
@@ -3522,13 +3528,13 @@ trade.enterAmount,Enter {0} amount
 trade.expectedAmount,Expected Amount
 trade.expectedCash,Expected Cash
 trade.export.action,Export
-trade.export.all,All Warehouses
+trade.export.all,Stock Receipt-Issue Report All Warehouses
 trade.export.allDetail,All Warehouses Rows  {0}  Products  {1}  Warehouses  {2}
 trade.export.allTotal,All Warehouses Total
 trade.export.amount,Amount
 trade.export.balance,Balance
 trade.export.balanceValue,Balance Value
-trade.export.byWarehouse,By Warehouse
+trade.export.byWarehouse,Stock Receipt-Issue Report By Warehouse
 trade.export.carried,Brought Forward
 trade.export.code,Product Code
 trade.export.date,Date
@@ -3553,16 +3559,19 @@ trade.export.receiptValue,Receipt Value
 trade.export.receipts,Receipts
 trade.export.report,Report
 trade.export.rows,Total  {0}  rows
-trade.export.summary,Summary
+trade.export.summary,Stock Receipt-Issue Report Summary
+trade.export.summaryByWarehouse,Stock Receipt-Issue Report Summary By Warehouse
 trade.export.taxId,Tax ID  {0}
 trade.export.title.all,Stock Receipt-Issue Report
 trade.export.title.byWarehouse,Stock Receipt-Issue Report: By Warehouse
 trade.export.title.summary,Stock Receipt-Issue Report - Summary
+trade.export.title.summaryByWarehouse,Stock Receipt-Issue Report - Summary: By Warehouse
 trade.export.unit,Unit : {0}
 trade.export.unitPrice,Unit Price
 trade.export.voucher,Voucher
 trade.export.warehouseDetail,Warehouse Rows  {0}  Products  {1}
 trade.export.warehouseFrom,From Warehouse Code
+trade.export.warehouseProducts,Warehouse Total  {0}  products
 trade.export.warehouseRange,Warehouse Code  {0}  to  {1}
 trade.export.warehouseTo,To Warehouse Code
 trade.export.warehouseTotal,Warehouse Total

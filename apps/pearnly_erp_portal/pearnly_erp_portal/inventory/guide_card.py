@@ -1,7 +1,7 @@
 """ERP 收发存报表的引导式（CC 对话里点「收发存报表」，总表 ERP-D-SC）：声明 `inventory.cc_guide_card.GUIDES` 点名的产品函数。
 
-同收发存页的「导出」弹窗（`public/desk/stock-card.js` export_dialog）问的那几格：样式（合并全部仓 / 汇总 / 分仓）→ 格式（Excel / PDF，
-默认 Excel、进「已定」可改）→ 起止日期（推荐本对话月份的首日、末日）→ 物料「从 / 到」（可空 = 不限）→ 仓「从 / 到」（只在分仓时问，
+同收发存页的「导出」弹窗（`public/desk/stock-card.js` export_dialog）问的那几格：样式（合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓）→ 格式（Excel / PDF，
+默认 Excel、进「已定」可改）→ 起止日期（推荐本对话月份的首日、末日）→ 物料「从 / 到」（可空 = 不限）→ 仓「从 / 到」（只在两种分仓时问，
 可空）→ 确定 → 文件放进对话。物料、仓的选项按本人权限服务端分页（物料打字同全部物料搜索框的字段；仓 = 本公司的仓）。
 出文件只调 `card_export.build`（网页导出、CC 工具 ``erp_stock_card_export`` 同一个；权限、成本可见、范围、日期先后都由它核），
 在本对话公司下执行（`masters.company.acting`）。只读：不写账本、不动库存。
@@ -14,7 +14,9 @@ import contextlib
 import frappe
 from frappe import _
 
-REPORTS = (("all", "trade.export.all"), ("summary", "trade.export.summary"), ("by_warehouse", "trade.export.byWarehouse"))
+# 顺序、名称同导出弹窗（`card_export.REPORTS`）
+REPORTS = (("all", "trade.export.all"), ("by_warehouse", "trade.export.byWarehouse"), ("summary", "trade.export.summary"),
+           ("summary_by_warehouse", "trade.export.summaryByWarehouse"))
 FORMATS = (("xlsx", "Excel"), ("pdf", "PDF"))
 PRODUCT = "ERP Product"
 RANGE_FIELDS = ("product_from", "product_to", "warehouse_from", "warehouse_to")

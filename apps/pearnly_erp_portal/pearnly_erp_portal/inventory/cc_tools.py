@@ -175,7 +175,7 @@ FILE_NOTE = ("Added to this conversation: the user opens it in the chat. It was 
 
 
 def stock_card_export(tool_input) -> str:
-    """收发存报表（照 MR.ERP 三种：合并全部仓 / 汇总 / 分仓；Excel / PDF），调网页导出同一个 ``card_export.build``（权限、成本可见、
+    """收发存报表（合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓；Excel / PDF），调网页导出同一个 ``card_export.build``（权限、成本可见、
     范围都由它核），文件放进对话。工具跑在对话的后台任务里（30 分钟时限，不受网页请求 120 秒限制），大的也当场生成，同 Cowork
     的导出工具；不排网页的后台导出（那条做完只在网页上提示下载，对话里拿不到）。"""
     from pearnly_core.assistant import files as chat_files
@@ -318,12 +318,13 @@ TOOLS = [
      "handler": "pearnly_erp_portal.inventory.cc_tools.stocktake_adjust"},
     {"name": "erp_stock_card_export", "label": "Exported the stock receipt-issue report",
      "description": "The stock receipt-issue report as a file in this conversation, like Export on the stock page (the "
-                    "MR.ERP layouts): report all = every warehouse together, summary = one line per product, "
-                    "by_warehouse = each warehouse separately; format xlsx or pdf. Dates are YYYY-MM-DD. Product and "
+                    "MR.ERP layouts): report all = every warehouse together, by_warehouse = each "
+                    "warehouse separately, summary = one line per product, summary_by_warehouse = one line per product in "
+                    "each warehouse; format xlsx or pdf. Dates are YYYY-MM-DD. Product and "
                     "warehouse ranges are codes, both ends included; leave them out for everything (warehouse range only "
-                    "for by_warehouse). Ask the user which report, format and dates when they did not say.",
+                    "for by_warehouse and summary_by_warehouse). Ask the user which report, format and dates when they did not say.",
      "input_schema": {"type": "object", "properties": {
-         "report": {"type": "string", "enum": ["all", "summary", "by_warehouse"]},
+         "report": {"type": "string", "enum": ["all", "by_warehouse", "summary", "summary_by_warehouse"]},
          "format": {"type": "string", "enum": ["xlsx", "pdf"]},
          "date_from": {"type": "string"}, "date_to": {"type": "string"},
          "product_from": {"type": "string"}, "product_to": {"type": "string"},
