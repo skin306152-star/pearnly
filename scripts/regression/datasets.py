@@ -11,7 +11,8 @@
 
 Cowork 同样两套（第二个参数 `cowork`）：
 - new：站点 `cowork-new.regression.localhost`，开户后什么都没建（只有开户时建的站点归属）。
-- old：站点 `cowork-old.regression.localhost`，上传导入的两份盘点（带实盘的那份已结束）、银行与收入对账任务各一份、预设各一条。
+- old：站点 `cowork-old.regression.localhost`，上传导入的两份盘点（带实盘的那份已结束）、银行与收入对账任务各两份（对账岗位 recon 建的一份、同事即管理员建的
+  一份：默认只看自己的，用户 12-15）、预设各一条。
 
 DMS 同样两套（第二个参数 `dms`），外部 DMS 一律不连：DMS 里读到的主档 / 地址 / 客户由实验室直接发布成本地完整快照
 （与线上夜间同步发布的是同一种数据），LINE 走站点的本地镜像（`pearnly_line_mirror`，站点没配 LINE 凭据时才生效，
@@ -56,6 +57,9 @@ COWORK_BANK = {"title": "ธนาคารเก่า มิ.ย. 2569", "file
                              "_needs_review": False},
                "gl": {"pages": [{"document": {"entries": [{"voucher_no": "GL-1", "account_code": "1000", "description": "payment",
                                                             "credit": "400.00", "transaction_date": "2026-06-01"}]}}]}}
+# 每种对账两份，除建的人与标题外相同：recon 岗位自己的，同事（管理员）的——recon 看不到同事那份，勾了「看全部记录」的看得到
+COWORK_RECON_USER = "recon@cowork.regression"
+COWORK_COLLEAGUE = " (เพื่อนร่วมงาน)"
 # Cowork 老站点的对账预设：(对账类型, 范围, 规则, 答案)
 COWORK_PRESETS = [("bank", "bank|KBANK|4821|1112-01", "grouped", "yes"), ("income", "income|0105556012345|4201", "excluded", "no")]
 DMS_SITES = {"new": "dms-new.regression.localhost", "old": "dms-old.regression.localhost"}
@@ -288,14 +292,19 @@ def cowork_state(site, dataset):
     from pearnly_cowork.access import scope
 
     workspace = scope.existing_workspace()
+    kinds = {"bank": "Cowork Bank Reconciliation", "income": "Cowork Income Reconciliation", "vat": "Cowork VAT Check"}
+    mine = {"workspace": workspace, "owner": COWORK_RECON_USER}
     counts = frappe.get_all("Cowork Stocktake Task", filters={"workspace": workspace}, fields=["name", "title", "status"],
                             order_by="creation asc", limit_page_length=50)
     return {"dataset": dataset, "product": "cowork", "site": site, "workspace": workspace,
             "workspaces": frappe.db.count("Cowork Workspace"),
-            "recon_task_names": {kind: frappe.get_all(doctype, filters={"workspace": workspace}, pluck="name", limit_page_length=5)
-                                 for kind, doctype in (("bank", "Cowork Bank Reconciliation"), ("income", "Cowork Income Reconciliation"))},
-            "recon_tasks": {kind: frappe.db.count(doctype, {"workspace": workspace}) for kind, doctype in
-                            (("bank", "Cowork Bank Reconciliation"), ("income", "Cowork Income Reconciliation"), ("vat", "Cowork VAT Check"))},
+            # 对账按人看：`recon_tasks` / `recon_task_names` 是 recon 岗位自己建的，`recon_colleague` 是别人建的，`recon_all` 是库里全部
+            "recon_task_names": {kind: frappe.get_all(kinds[kind], filters=mine, pluck="name", limit_page_length=5)
+                                 for kind in ("bank", "income")},
+            "recon_tasks": {kind: frappe.db.count(doctype, mine) for kind, doctype in kinds.items()},
+            "recon_all": {kind: frappe.db.count(doctype, {"workspace": workspace}) for kind, doctype in kinds.items()},
+            "recon_colleague": {kind: frappe.get_all(kinds[kind], filters={"workspace": workspace, "owner": ["!=", COWORK_RECON_USER]},
+                                                     fields=["name", "title"], limit_page_length=5) for kind in ("bank", "income")},
             "presets": {kind: frappe.db.count("Cowork Recon Preset", {"workspace": workspace, "recon_kind": kind})
                         for kind in ("bank", "income")},
             "stock_counts": counts,
@@ -338,17 +347,22 @@ def build_cowork_old():
         commit(stocktake.close(first))
     from pearnly_cowork.reconciliation import bank_recon_service, income_recon_service
 
-    income_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "regression-cowork-income-0"))
-    if not frappe.db.exists("Cowork Income Reconciliation", {"workspace": workspace}):
-        commit(income_recon_service.create_from_parsed(
-            workspace, COWORK_INCOME["title"], income_id, {"kind": "excel", "sheets": [COWORK_INCOME["gl"]]},
-            header=COWORK_INCOME["header"], vat_source={"kind": "excel", "cells": COWORK_INCOME["vat"]},
-            gl_filename=COWORK_INCOME["gl_filename"], vat_filename=COWORK_INCOME["vat_filename"]))
-    bank_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "regression-cowork-bank-0"))
-    if not frappe.db.exists("Cowork Bank Reconciliation", {"workspace": workspace}):
-        commit(bank_recon_service.create_from_parsed(
-            workspace, COWORK_BANK["title"], bank_id, COWORK_BANK["statement"], COWORK_BANK["gl"], header=COWORK_BANK["header"],
-            filename=COWORK_BANK["filename"]))
+    admin = ADMIN.format("cowork.regression")
+    # 序号 0 / 1：同事（管理员）的、recon 自己的。0 沿用原来那份的请求号（以前就是管理员建的），旧实验栈重跑只补 recon 那份
+    for index, (user, suffix) in enumerate(((admin, COWORK_COLLEAGUE), (COWORK_RECON_USER, ""))):
+        frappe.set_user(user)
+        income_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"regression-cowork-income-{index}"))
+        if not frappe.db.exists("Cowork Income Reconciliation", {"workspace": workspace, "owner": user}):
+            commit(income_recon_service.create_from_parsed(
+                workspace, COWORK_INCOME["title"] + suffix, income_id, {"kind": "excel", "sheets": [COWORK_INCOME["gl"]]},
+                header=COWORK_INCOME["header"], vat_source={"kind": "excel", "cells": COWORK_INCOME["vat"]},
+                gl_filename=COWORK_INCOME["gl_filename"], vat_filename=COWORK_INCOME["vat_filename"]))
+        bank_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"regression-cowork-bank-{index}"))
+        if not frappe.db.exists("Cowork Bank Reconciliation", {"workspace": workspace, "owner": user}):
+            commit(bank_recon_service.create_from_parsed(
+                workspace, COWORK_BANK["title"] + suffix, bank_id, COWORK_BANK["statement"], COWORK_BANK["gl"],
+                header=COWORK_BANK["header"], filename=COWORK_BANK["filename"]))
+    frappe.set_user(admin)
     for kind, found, rule, value in COWORK_PRESETS:
         commit(preset_store.remember(workspace, kind, found, rule, value))
     return cowork_state(COWORK_SITES["old"], "old")

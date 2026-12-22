@@ -46,6 +46,9 @@ ROLES = {
                          "Cowork VAT Check", "Cowork Tax Filing", "Cowork Stocktake", "Cowork Work", "Cowork Profile", "Cowork LINE"],
                "intake": ["Cowork Intake", "Cowork Profile"], "recon": ["Cowork Bank Reconciliation", "Cowork Income Reconciliation",
                                                                      "Cowork VAT Check", "Cowork Profile"],
+               # 同 recon，另勾「看全部记录」（用户 12-15：默认只看自己的，勾了看全部）
+               "reconall": ["Cowork Bank Reconciliation", "Cowork Income Reconciliation", "Cowork VAT Check",
+                            "Cowork All Records", "Cowork Profile"],
                "stocktake": ["Cowork Stocktake", "Cowork Profile"], "work": ["Cowork Work", "Cowork Profile"], "none": []},
     "dms": {"admin": ["DMS Admin", "DMS ID Card Intake", "DMS Customer Match", "DMS Operator"],
             "operator": ["DMS Operator", "DMS ID Card Intake", "DMS Customer Match"], "none": []},
