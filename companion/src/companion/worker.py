@@ -279,6 +279,18 @@ def _ack_express_busy(qc, task, detail: str, meta=None) -> str:
     return "needs_review"
 
 
+def _ack_already_written(qc: QueueClient, task, done: dict) -> None:
+    """这一件写过了：照上次的回执回报，不写第二张。"""
+    log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")
+    qc.ack_success(
+        task.id,
+        extracted_invoice_no=done.get("docnum"),
+        line_modes=done.get("line_modes"),
+        meta={**(done.get("meta") or {}), "written": False, "duplicate_skipped": True},
+    )
+    return None
+
+
 def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     """DBF 直写一张票:先验 payload_version,再按 direction 路由进项/销项,成功回 DOCNUM,
     失败如实 ack。版本不支持 → 诚实失败,绝不落 DBF 一行(见 payload_contract)。
@@ -316,14 +328,7 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
     # 这会儿账套找不到、文件号对不上都不能让它回到排队交给别的电脑再写一遍。
     done = task_journal.written(task_journal.key_of(task))
     if done is not None:
-        log.info(f"✓ dbf task {task.id} already written → {done.get('docnum')}")
-        qc.ack_success(
-            task.id,
-            extracted_invoice_no=done.get("docnum"),
-            line_modes=done.get("line_modes"),
-            meta={**(done.get("meta") or {}), "written": False, "duplicate_skipped": True},
-        )
-        return None
+        return _ack_already_written(qc, task, done)
     # 代录到 Express 以外的目标（载荷 18 起 operator.target，ADR-026）：不找 Express 账套，直接交给代录（按目标分路）
     from .payload_contract import ENTRY_OPERATOR
 
@@ -456,7 +461,14 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         # 服务端不等定时读回就并进目录（12-05）
         with held(st.account_dir), new_masters.recording() as created_masters, \
                 shared_write.for_task(task_journal.key_of(task)):
-            res, glbal_unmarked = _quick_retry(write_once, task.id)
+            # 持着账套锁再查一次：同一个 Windows 账号的两个会话各跑一份 CC（云端主机每次登录都会起一份，单实例锁只管本会话）会领到
+            # 同一件，后拿到锁的那份要看得到前一份刚写的，否则写第二张（12-22）。写成的那一刻由 ``shared_write.for_task`` 记下；
+            # 它不记的（作废：没有新单头）在放锁前补一条。完整回执放锁后再换上
+            done = task_journal.written(task_journal.key_of(task))
+            if done is None:
+                res, glbal_unmarked = _quick_retry(write_once, task.id)
+                if res.ok and task_journal.written(task_journal.key_of(task)) is None:
+                    task_journal.remember(task_journal.key_of(task), {"docnum": res.docnum, "line_modes": res.line_modes})
     except Busy:
         log.info(f"… dbf task {task.id} another computer is writing this account set, retry later")
         qc.ack_failure(
@@ -473,6 +485,8 @@ def _handle_dbf_task(cfg: CompanionConfig, qc: QueueClient, task) -> None:
         # 重算、重建索引独占着表时连读都读不了，还没动笔就出错：是账套被占着，不是这张单有问题
         log.info(f"… dbf task {task.id} could not read the account set while it is held: {type(exc).__name__}: {exc}")
         return _ack_book_held(qc, task, held_now, payload, lang)
+    if done is not None:
+        return _ack_already_written(qc, task, done)
     if not res.ok and res.error_code not in HELD_KEEPS:
         # 没写成时先看它要用的表是不是正被独占：读不了表得出的「没写成」「科目不能记账」都不算数，等放开再写。写成的单不多探一次
         held_now = held_tables(res.error) or _exclusively_held(st.account_dir, _tables_of(payload, direction))

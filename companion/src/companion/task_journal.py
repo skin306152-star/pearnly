@@ -8,6 +8,9 @@
 写成的那一刻（撤销日志作废时）先由 ``shared_write.for_task`` 记下任务与单号，写后核对做完再由写账线换成完整回执：中间被杀 / 断电，
 重派时照单号回报、不写第二张。
 
+同一个 Windows 账号的两个会话各跑一份 CC 时共用这一份文件：改它之前先锁住旁边的 ``.lock``（:func:`_alone`），
+否则两份各写各的账套时会互相盖掉对方刚记的一条。
+
 文件在 ``%APPDATA%\\Pearnly\\written_tasks.json``，只留最近 ``KEEP`` 个任务，读写失败就当没记过（照常写）。
 """
 
@@ -15,8 +18,10 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -28,6 +33,38 @@ log = get_logger(__name__)
 FILE = APPDATA_DIR / "written_tasks.json"
 KEEP = 1000
 _LOCK = threading.Lock()
+
+
+LOCK_SECONDS = 5.0   # 另一份 CC 正在改这个文件时最多等这么久；等不到照改（记不全好过不记）
+
+
+@contextmanager
+def _alone(path: Path):
+    """改登记文件期间不让别的进程改（锁不到、建不了锁文件都不挡）。"""
+    from .account_write_lock import _lock, _unlock
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(path.with_suffix(".lock"), "a", encoding="ascii")   # 空文件，只拿来锁
+    except OSError:
+        yield
+        return
+    with lock:
+        fd, locked, deadline = lock.fileno(), False, time.monotonic() + LOCK_SECONDS
+        while not locked:
+            try:
+                _lock(fd)
+                locked = True
+            except OSError:
+                if time.monotonic() >= deadline:
+                    log.warning("written task journal is busy in another CC, saving anyway")
+                    break
+                time.sleep(random.uniform(0.02, 0.1))
+        try:
+            yield
+        finally:
+            if locked:
+                _unlock(fd)
 
 
 def _load(path: Path) -> dict:
@@ -59,7 +96,7 @@ def remember(task_id: str, receipt: dict, path: Optional[Path] = None) -> None:
     if not task_id:
         return
     path = path or FILE
-    with _LOCK:
+    with _LOCK, _alone(path):
         data = _load(path)
         data[str(task_id)] = {**receipt, "at": time.time()}
         if len(data) > KEEP:
