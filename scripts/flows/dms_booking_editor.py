@@ -2,7 +2,7 @@
 
 LINE 里的 LIFF 验签走不了实验室，这里走同一个页面的「本站点已登录账号自己的绑定」回落路径：操作员账号在 `datasets.py dms`
 里已绑了一个合成 LINE 用户（只在实验室）。外部 DMS 不连：编辑页只读本地完整快照，数据集发布的就是它。保存后的新版预览卡
-由交接页回到聊天：电脑上推送一次（`pearnly_core.line.PUSH_ALLOWED` 的 ``dms-edit-saved``，用户 12-22；实验室没有 LINE 通道，
+由交接页回到聊天：电脑上推送一次（`pearnly_core.line.PUSH_ALLOWED` 的 ``dms-page-done``，用户 12-22；实验室没有 LINE 通道，
 推送台账 `trigger=line_mirror` 多一条），待取箱不留；手机上不推送，进本人的 LINE 待取箱（`line_ui.outbox`），下一次在 LINE 里
 有动作时用那次的回复令牌回。
 

@@ -366,7 +366,10 @@ def run_guarded(target, arguments):
     frappe.local.dms_lock_wait_hook = (lambda: start_loading(user, 60)) if user else None
     from pearnly_core.execution.errors import Deferred
     from pearnly_dms import i18n
+    from pearnly_dms.line import page_reply
 
+    # 电脑版 LINE 的页面开始的（改单、扫身份证）：没有令牌，做完推送一次（`page_reply.start_on_desktop` 登记过的才推）
+    task = "" if arguments.get("reply_token") else page_reply.task_of(arguments)
     try:
         # 后台任务同样按这个人手机上的语言说话（问过的语言有一小时缓存，不会每次都问 LINE）。
         key = action_key(arguments.get("reply_token") or "")
@@ -382,8 +385,10 @@ def run_guarded(target, arguments):
                 raise
             except Exception:
                 _deliver(key, user, target)
+                page_reply.push_collected(user, task)
                 raise
             _deliver(key, user, target)
+            page_reply.push_collected(user, task)
             return result
     finally:
         frappe.local.dms_lock_wait_hook = None
@@ -407,5 +412,10 @@ def ocr_failed(arguments, code):
         text = (_("The recognition result needs checking. Please do not resend this image yet.")
                 if code == "provider_outcome_unknown"
                 else _("Recognition could not finish. Please try again shortly."))
+        from pearnly_dms.line import page_reply
+
+        token = arguments.get("reply_token") or ""
+        if not token and page_reply.push_result(user, page_reply.task_of(arguments), [{"type": "text", "text": text}]):
+            return  # 电脑版扫描页开始的：同成功的结果，推送一次
         # 发图那口气的令牌还在就免费回覆（识别失败往往在一分钟内就能确定）
-        push_or_reply_text(user, text, arguments.get("reply_token") or "")
+        push_or_reply_text(user, text, token)

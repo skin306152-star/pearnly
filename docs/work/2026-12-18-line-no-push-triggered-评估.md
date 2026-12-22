@@ -153,7 +153,7 @@
 | `dms-booking-retry` | `pearnly_dms/booking/claim_recovery.py`：确认超时还回【重试】卡 | 晚出的失败 / 结果不明 |
 | `dms-attachment-failed` | `pearnly_dms/booking/delivery.py`：附件补发多次仍失败 | 晚出的失败 / 结果不明 |
 | `dms-booking-receipt` | `pearnly_dms/booking/delivery.py`：订车回执 | 正式回执 |
-| `dms-edit-saved`（12-22 加） | `pearnly_dms/line/page_reply.py`：订车 / 客户编辑页在电脑版 LINE 上保存后的新卡，每次保存 1 条 | 用户 12-22 单独同意 |
+| `dms-page-done`（12-22 加） | `pearnly_dms/line/page_reply.py`：电脑版 LINE 上做完 DMS 页面（订车 / 客户编辑、差异卡改单、扫身份证）的结果，每次 1 条 | 用户 12-22 单独定 |
 
 守卫 `tests/test_line_no_push.py`：全仓只有共用层调推送接口；带 `allow=` 的调用点按「登记名 → 文件」与上表一一比对；不带 `allow` 的运行时不推、进待取箱。
 
