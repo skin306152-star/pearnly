@@ -46,6 +46,8 @@ EXPRESS_DIALOGS: List[Dict[str, Any]] = [
     {"name": "service_output_vat_basis", "cls": CHOICE, "match": "ภาษีขายของสินค้าบริการ", "auto": True, "button": ACCRUAL,
      "button_by_srv_vattyp": {"2": CASH_BASIS}, "ask": "service_vat", "answer": "srv_vattyp",
      "options": [{"code": "1", "button": ACCRUAL}, {"code": "2", "button": CASH_BASIS}], "verified": True},
+    # 销售单存档时每个低于成本的行弹一次，只有「ตกลง」（12-22 实机；账套 ISINFO.LOSESAL = Y 才弹，直写不查）
+    {"name": "below_cost", "cls": NOTICE, "match": "Message#\\.\\s*4653\\b|ต่ำกว่าทุน", "auto": True, "button": "ตกลง", "verified": True},
     {"name": "no_history", "cls": NOTICE, "match": "(?<!\\d)(?<!\\d[.,])4108(?![.,]?\\d)", "auto": True, "button": "ตกลง", "verified": True},
     {"name": "never_bought", "cls": NOTICE, "match": "(?<!\\d)(?<!\\d[.,])4079(?![.,]?\\d)", "auto": True, "button": "ตกลง", "verified": True},
     {"name": "zero_price_list", "cls": NOTICE, "match": "(?<!\\d)(?<!\\d[.,])4107(?![.,]?\\d)", "auto": True, "button": "ตกลง", "verified": True},
