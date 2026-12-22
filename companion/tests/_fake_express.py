@@ -168,6 +168,7 @@ class FakeExpress:
         self.refs = set()
         self.cursor = [0, 0]
         self.unit_code, self.unit_mult, self.unit_defaults = "", "1.000", {}  # 物料 → 表单默认带出的（单位，系数）
+        self.visible_rows, self.top_row = 6, 0
         self.trap_saves = 0
         self.esc_pressed = 0
         self.log: List[str] = []
@@ -277,12 +278,19 @@ class FakeExpress:
                     "text": self.head.get(self.focus[1], ""), "rect": [200, 100 + i * 30, 360, 128 + i * 30]}
         _, row, col = self.focus
         cell = self.grid[row].get(col, "") if row < len(self.grid) else ""
+        top = 470 + (row - self._scrolled(row)) * 30
         if col == "no":  # 账套设了「允许插入明细行」（ISINFO.INSERTIT = Y）：最左多一栏可编辑的行号，窄
-            return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [50, 470 + row * 30, 95, 498 + row * 30]}
+            return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [50, top, 95, top + 28]}
         if col == "name":  # 品名可改的账套：品码与仓之间多停一格（12-20 测试机 1 NLTTEST，窗口小时这一栏很窄）
-            return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [242, 470 + row * 30, 248, 498 + row * 30]}
+            return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [242, top, 248, top + 28]}
         x = 100 + GRID_COLS.index(col) * 150
-        return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [x, 470 + row * 30, x + 140, 498 + row * 30]}
+        return {"hwnd": 5000, "cls": "Edit", "text": cell, "rect": [x, top, x + 140, top + 28]}
+
+    def _scrolled(self, row: int) -> int:
+        """明细表只显示 ``visible_rows`` 行（12-22 真机 6 行）：焦点走到显示范围下面时滚屏，刚录完的那行到最上、新行在第二格。"""
+        if row < self.top_row or row >= self.top_row + self.visible_rows:
+            self.top_row = max(row - 1, 0)
+        return self.top_row
 
     # ── 输入 ───────────────────────────────────────────────────────────────
     def _type(self, text: str) -> None:
