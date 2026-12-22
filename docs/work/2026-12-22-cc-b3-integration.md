@@ -25,11 +25,16 @@
 1. 第一批（cc-chat-models 的价目）先进 main，本分支再变基；在那之前闸门的 `tests/test_ai_usage.py` 价格比对会红一条。
 2. 服务端先部署，再发 CC。两个电脑 DocType（`Pearnly CC Device`、`Cowork CC Desktop Device`）各加一栏 `update_hold`，要迁移。
 3. 没更新的 CC（1.12.49、1.12.27）配新服务端照常：约定由 `tests/test_companion_contract.py`、`scripts/check-cc-version-skew.py` 守。
-4. **载荷 27（代录单带到期日）要定处置**：服务端部署后、电脑更新到 1.12.51 之前，带到期日的代录单会被 1.12.49 拒收、转人工「CC 桌面版版本过旧」；
-   直写不受影响。`scripts/check-cc-version-skew.py` 在登记处置之前是红的。可选：部署后马上发 CC；或服务端对没报 27 的电脑不带这个键
-   （那几张用对方档的账期）。由主会话定，定了登记进 `scripts/release-live-cc.json`。
+4. **载荷 27（代录单带到期日）**，主会话 12-22 定：带到期日的代录单一律带键、盖 27，不按电脑版本降级；不带到期日的不盖 27，旧电脑照常领。
+   影响面只有「带票面到期日的代录单 × 还没更新的电脑」：转人工「CC 桌面版版本过旧」，更新后用原按钮再交；直写不受影响。
+   人在复核里确认过的到期日，不悄悄录成另一个。部署顺序：服务端 → 识别 → **马上发 CC**。处置已登记在 `scripts/release-live-cc.json`，
+   CC 正式版发出后删掉这一条。
+5. **正式版版本号**：1.12.50–1.12.52 都被测试包用过，冻结时改成没用过的号（1.12.53 或更高），`version.py`、README 与本文一起改。
+6. **「新物料没单位」**：让人选的那一版 23:00 定赶不赶得上。赶不上就只摘代录 1ddc0bf09（本分支 433b367a3）里默认单位那两个文件的改动
+   （`stock_defaults.py` 与它的测试），回到与线上一致，同一提交里的税码、叠框、无单位预检留着。已试过能单独反向应用：
+   `git show 433b367a3 -- companion/src/companion/stock_defaults.py companion/tests/test_stock_defaults.py | git apply -R`
 
-## 发版矩阵（从 1.12.51 起，主会话 12-22 定）
+## 发版矩阵（这一版起，主会话 12-22 定）
 
 代录修复还在叠，等 `companion/src` 冻结、最终头推上远端后才跑；冻结后再改 `companion/src` 就要重跑。
 
