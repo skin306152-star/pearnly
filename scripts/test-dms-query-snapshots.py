@@ -230,7 +230,7 @@ class LocalReads(unittest.TestCase):
             self.assertEqual([r["id"] for r in result["rows"]], ids)
             self.assertEqual(result["has_more"], page == 1)
             self.assertEqual(result["as_of"], 123.0)
-        self.read.assert_called_with("EP-own", rb.query_dataset(self.params), reader="sales", max_age=None)
+        self.read.assert_called_with("EP-own", rb.query_dataset(self.params), reader="sales", max_age=3600)  # an old stored result is never paged
 
     def test_only_conditions_define_cache_identity(self):
         key = rb.query_dataset(self.params)

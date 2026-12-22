@@ -67,11 +67,13 @@ SALES_DATASET = "sales_query"  # Retired scheduled dataset; no new reads.
 CAPABILITIES_DATASET = "query.capabilities"
 # ── 菜单 5 的新鲜度口径（2026-12-22，testdms 实测「最近 10 条」一直给 10 月的旧结果）─────────────────────────
 # · 销售记录、畅销榜：操作员每选完一次条件就现读一次 DMS（`query_flow._begin_*`），本地那份只给这次的翻页和读完出结果用，
-#   不拿来应付下一次查询。翻页不再读。
+#   不拿来应付下一次查询。翻页不再读，但那份超过 :data:`RESULT_MAX_AGE` 就不算数、自动重读：上线前存下的旧结果
+#   （正式站最旧 80 天）靠这条自然失效，不用清数据。
 # · 请求量只跟人点的次数走，没有定时预取：销售记录一次 = 打开列表 1 + 总数 2 + 每 200 条 1 个请求；同一个人同一条件还在读时
 #   再点，并进那一次（`snapshots.manual.request`）。白天每分钟同步与凌晨全量不碰 `query.*`，它们的请求上限不变。
 # · 账号能不能看销售看板（决定出不出「畅销榜」）是权限、不是业务数据：一天现读一次；真读看板时另按当次的权限判。
 CAPABILITIES_MAX_AGE = 86400
+RESULT_MAX_AGE = 3600
 SNAPSHOT_VERSION = 2
 
 _ROW_RE = re.compile(r'data-val="([^"]+)"', re.I)
@@ -218,7 +220,7 @@ def fetch_sales_records(
     """Paginate one complete, explicitly requested native result without IO."""
     try:
         params = query_parameters("records", field=field, query=query, status=status)
-        snapshot = _read_query(_query_endpoint(user_id), params)
+        snapshot = _read_query(_query_endpoint(user_id), params, max_age=RESULT_MAX_AGE)
         data = snapshot["data"]
         field, status, needle = params["field"], params["status"], params["query"]
         size = min(max(int(limit or 10), 1), 30)
@@ -346,7 +348,7 @@ def fetch_top_sales(
     try:
         endpoint = _query_endpoint(user_id)
         params = top_parameters(group, metric, date_from, date_to)
-        snapshot = _read_query(endpoint, {"kind": "top", **params})
+        snapshot = _read_query(endpoint, {"kind": "top", **params}, max_age=RESULT_MAX_AGE)
         data = snapshot["data"]
         if not data.get("ok"):
             raise DmsClientError("DMS ranking snapshot unavailable", data.get("error_code") or "ERR_DMS_SNAPSHOT_PENDING")
