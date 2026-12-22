@@ -657,6 +657,20 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.stop-offline"
+title = "代录等电脑时点停止（12-22 真机 RR0000657）：当场停下、给「继续」，排着的写账件撤掉，电脑上线与每分钟那一轮都不再交"
+module = "scripts/flows/cc_operator_stop_offline.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+]
+
+[[flow]]
 id = "cc.operator.upload-on-send"
 title = "ERP CC 代录会话选中就上传、发送后才识别（11-14）：没发出时任务里没有上传、不识别不扣费；移除的不识别、留存删掉；上传失败留失败卡；发出后才交识别"
 module = "scripts/flows/cc_operator_upload_on_send.py"
