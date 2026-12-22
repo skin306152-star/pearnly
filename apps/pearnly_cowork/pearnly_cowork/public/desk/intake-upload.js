@@ -144,6 +144,15 @@
 			.filter(Boolean).map(([, item, loc, need, have]) =>
 				__("intake.error.stockShort", [item.trim(), loc === "all" ? __("All") : loc, need, have]));
 	};
+	/** 同一份原件识别出来的全部票（按原件内的顺序）：服务端一页最多 100 张，翻页取到底（一份 176 张的，原来第 101 张起切不到别的票）。 */
+	p.intake_sibling_names = async source_file => {
+		const size = 100, names = [];
+		for (;;) {
+			const rows = (await p.call(HISTORY + "workbench", {source_file, limit: size, start: names.length}))?.items || [];
+			names.push(...rows.map(row => row.name));
+			if (rows.length < size) return [...new Set(names)];
+		}
+	};
 	/** 「录入中」的票此刻在等 Express 关闭（服务端读的时候算的只读字段 `push_waiting`，`push/express_wait.py`）→ 现成那句；
 	 * 不在等的回空串。列表的悬浮说明与详情的提示行同用（2026-11-12：有人开着这本账套时网页只显示「录入中」）。 */
 	p.intake_push_waiting = record => (record?.last_push_status === "pending" && record?.push_waiting === "express_open"
@@ -1438,9 +1447,7 @@
 			// 从列表点「复核」进来：这份原件识别出了几张票，就把同一份的都摆进「发票」下拉。
 			const record = await detail(name);
 			const siblings = record.source_file && Number(record.source_total) > 1
-				? ((await p.call(HISTORY + "workbench", {source_file: record.source_file, limit: 100}))?.items || [])
-					.map(row => row.name)
-				: [];
+				? await p.intake_sibling_names(record.source_file) : [];
 			await set_batch(siblings.includes(name) ? siblings : [name]);
 			await open_record(name);
 		}

@@ -353,6 +353,22 @@ class EveryEndpoint(Harness):
                 self.assertTrue(callable(resolve(count)))
                 self.assertTrue(callable(resolve(build)))
 
+    def test_the_billing_export_reads_every_page(self):
+        # 12-22 限制整改 H9：原来每张表只取最新 5000 行，文件里也不说
+        billing = importlib.import_module("pearnly_core.billing_www")
+        rows = [{"name": f"T{n}"} for n in range(12_000)]
+        seen = []
+
+        def page(offset):
+            seen.append(offset)
+            shift = 1 if offset else 0   # 翻页途中进来一条新的：后面的往后推一位，同一条不重复、一条不少
+            return rows[max(0, offset - shift):offset - shift + billing.EXPORT_PAGE]
+
+        found = billing._every_row(page)
+        self.assertEqual([row["name"] for row in found], [row["name"] for row in rows])
+        self.assertEqual(seen, [0, 5000, 10000])
+        self.assertEqual(billing._every_row(lambda offset: None), [])
+
     def test_success_small_and_large(self):
         for endpoint, kwargs, count, build, args, logger in ENDPOINTS:
             with self.subTest(endpoint=endpoint):

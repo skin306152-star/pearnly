@@ -22,7 +22,6 @@ ACTIONS = ((NOTE_ADD, "guide.option.company.note_add"), (NOTE_EDIT, "guide.optio
            (NOTE_DELETE, "guide.option.company.note_delete"), (RULE_PROMOTE, "guide.option.company.rule_promote"),
            (RULE_DELETE, "guide.option.company.rule_delete"))
 NO_COMPANY = "guide.fact.company.none"
-RULES_MAX = 200
 DRAFT_SEP = "@"
 
 
@@ -102,14 +101,14 @@ def _rules(ctx) -> list:
     return [{"code": saved_choices.encode("rule", row["id"]),
              "name": " → ".join(part for part in (row.get("subject_label") or row.get("subject"), row.get("value_label") or row.get("value"))
                                 if part)}
-            for row in rules.listing(_company(ctx), RULES_MAX)]
+            for row in rules.listing(_company(ctx))]
 
 
 TARGETS = {NOTE_EDIT: _notes, NOTE_DELETE: _notes, RULE_PROMOTE: _promotable, RULE_DELETE: _rules}
 
 
 def target_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """要改 / 删的那条笔记、要设为全公司的记住的选择、要删的规则（都是有界的一份：笔记每家最多 50 条，规则最多 200 条）。"""
+    """要改 / 删的那条笔记、要设为全公司的记住的选择、要删的规则（都是有界的一份：笔记每家最多 50 条，规则每家最多 `rules.RULES_MAX` 条）。"""
     if not _company(ctx):
         return {"options": [], "more": False, "facts": [_(NO_COMPANY)]}
     rows = TARGETS.get(_answer(ctx, "action"), lambda ctx: [])(ctx)

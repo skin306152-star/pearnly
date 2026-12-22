@@ -47,8 +47,6 @@ RETRY_AFTER_FAILURE = timedelta(hours=1)
 RAW_MAX_BYTES = 50 * 1024 * 1024
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 FORGOTTEN_MAX = 5000
-# 公司主档页每家最多列这么多家供应商
-COMPANY_ROWS_MAX = 200
 # 主档页删的是哪一样（记在 forgotten 里的前缀）；只有供应商键的旧记录两样都不用
 ACCOUNT_MARK, POSTING_MARK = "account|", "posting|"
 
@@ -228,9 +226,8 @@ def company_choices(company_tax, sets) -> list:
                     "account_label": "", "posting": kind, "count": sum(item["docs"] for item in items),
                     "last_date": max(item["last"] for item in items)})
     out.sort(key=lambda row: (-row["count"], row["supplier_name"]))
-    # 科目行在前；两样各最多列 `COMPANY_ROWS_MAX` 家
-    return ([row for row in out if not row["posting"]][:COMPANY_ROWS_MAX]
-            + [row for row in out if row["posting"]][:COMPANY_ROWS_MAX])
+    # 科目行在前
+    return [row for row in out if not row["posting"]] + [row for row in out if row["posting"]]
 
 
 def company_forget(company_tax, supplier, account, sets, part="") -> int:

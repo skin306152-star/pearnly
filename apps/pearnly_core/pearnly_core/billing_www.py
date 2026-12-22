@@ -177,6 +177,22 @@ def export_records_size(date_from: str = "", date_to: str = "") -> int:
     return len(usage) + len(topup) + len(_ocr_rows(start, end, cap))
 
 
+EXPORT_PAGE = 5000  # 一次取几行（控制面接口 `billing_api.service_records` 一页的上限）；导出翻页取到底
+
+
+def _every_row(page) -> list[dict]:
+    """``page(offset)`` 一页页取到底（12-22：原来每张表只取最新 5000 行、文件里也不说）。按新 → 旧翻页，取的途中进来新记录会把后面的
+    往后推，同一条按编号只留一次。"""
+    found, offset = {}, 0
+    while True:
+        rows = page(offset) or []
+        for row in rows:
+            found.setdefault(row["name"], row)
+        if len(rows) < EXPORT_PAGE:
+            return list(found.values())
+        offset += len(rows)
+
+
 def export_records_file(date_from: str = "", date_to: str = "") -> dict:
     """导出全量明细 → 一个 xlsx，三个 sheet（扣费 / 充值 / 识别）。
 
@@ -186,10 +202,11 @@ def export_records_file(date_from: str = "", date_to: str = "") -> dict:
     is_admin = bool(set(ADMIN_ROLES) & set(frappe.get_roles(user)))
     start, end = (date_from or ""), (date_to or "")
 
-    usage = _client().records("usage", start=start, end=end, limit=5000).get("rows") or []
-    topup = (_client().records("topup", start=start, end=end, limit=5000).get("rows") or []
+    client = _client()
+    usage = _every_row(lambda offset: client.records("usage", start=start, end=end, limit=EXPORT_PAGE, offset=offset).get("rows"))
+    topup = (_every_row(lambda offset: client.records("topup", start=start, end=end, limit=EXPORT_PAGE, offset=offset).get("rows"))
              if is_admin else [])
-    ocr = _ocr_rows(start, end, 5000)
+    ocr = _every_row(lambda offset: _ocr_rows(start, end, EXPORT_PAGE, offset))
 
     import io
 

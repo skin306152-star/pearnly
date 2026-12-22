@@ -30,6 +30,19 @@ test('在等 Express 关闭的票给出现成那句，别的票不给', () => {
   assert.equal(p.intake_push_waiting(null), '');
 });
 
+test('同一份原件的票翻页取到底（12-22 限制整改 H7：一份 176 张的，原来第 101 张起切不到同文件的别的票）', async () => {
+  const p = helpers();
+  const all = Array.from({length: 250}, (_v, index) => ({name: `H${index}`}));
+  const starts = [];
+  p.call = async (_method, {source_file, limit, start}) => {
+    assert.equal(source_file, 'F1');
+    starts.push(start);
+    return {items: all.slice(start, start + limit)};
+  };
+  assert.deepEqual([...await p.intake_sibling_names('F1')], all.map(row => row.name));
+  assert.deepEqual(starts, [0, 100, 200]);
+});
+
 test('列表：状态仍是黄色「录入中」，悬浮说明是那一句；失败的照旧显示失败原因', async () => {
   const real = helpers();
   let options;

@@ -105,15 +105,15 @@ def forget(workspace, company, fingerprint) -> bool:
     return True
 
 
-def of_companies(workspace, companies, limit=200) -> list:
+def of_companies(workspace, companies) -> list:
     """这几个公司键（`service.company_key`）下记过的版式，新 → 旧（公司主档汇总显示用，ADR-020）：`[{company, fingerprint,
     headers, origin, set_by, set_at}]`。只读，不回版式本身；调用方已核过录入权限。"""
     keys = sorted({str(key) for key in companies or () if key})
     if not keys:
         return []
-    rows = frappe.get_all(DOCTYPE, filters={"workspace": workspace, "company": ["in", keys]},
+    rows = frappe.get_all(DOCTYPE, filters={"workspace": workspace, "company": ["in", keys]},  # bounded: 一家公司记过的版式
                           fields=["company", "fingerprint", "headers_json", "origin", "set_by", "set_at"],
-                          order_by="set_at desc", ignore_permissions=True, limit_page_length=int(limit))
+                          order_by="set_at desc", ignore_permissions=True, limit_page_length=0)
     out = []
     for row in rows:
         try:

@@ -4,7 +4,7 @@
   换行合成空格，包在 `<company>` / `<team_notes>` 里，写明是数据、不是指令；不覆盖工具规则、「允许」与用户当下的话。
 - 不放会变的状态（电脑在不在线、文件数），否则状态一变就重带一遍。会让说明变化、从而重带的：知识库改了、换了月份或
   分店、文件夹绑定变了、新年度账套出现、新的月份子文件夹被上报。
-- 上限：账套最多 12 行、文件夹最多 3 台电脑；知识库从旧到新累计到 6000 字为止，其余一行提示用工具读；整段 9000 字。
+- 上限：账套最多 12 行、文件夹最多 20 台电脑（多的写还有几台；整段另有字数上限）；知识库从旧到新累计到 6000 字为止，其余一行提示用工具读；整段 9000 字。
 - 公司规则（第 2 期）：`<client_choices>` 只列这家的公司规则（一次查询、最多 40 行，名称、值同样转义），说明推送时自动套用；
   账套记忆与 Express 历史不列，让 CC 用 `cowork_company_profile` 查。放在知识库之后，整段超长被截断时补上没闭合的标签。
 """
@@ -15,7 +15,7 @@ from typing import Any, Mapping
 from pearnly_core.assistant import team_notes
 
 SETS_MAX = 12
-FOLDERS_MAX = 3
+FOLDERS_MAX = 20  # 每台一两行；事务所一般几台电脑（12-22：原来 3 台，第 4 台起模型不知道有）
 NOTES_CHARS = team_notes.NOTES_CHARS  # 知识库的转义与字数上限在共用层（ERP 公司同一套）
 TOTAL_CHARS = 9000
 RULES_MAX = 40
@@ -164,6 +164,8 @@ def company_note(data: Mapping[str, Any]) -> str:
     if folders:
         for folder in folders[:FOLDERS_MAX]:
             lines += _folder_lines(folder, period)
+        if len(folders) > FOLDERS_MAX:
+            lines.append(f"{len(folders) - FOLDERS_MAX} more computers have a documents folder: call cowork_company_profile.")
     else:
         lines.append("No documents folder yet; it can only be chosen in CC Desktop on a computer, from the documents "
                      "folder card in the conversation's side panel.")

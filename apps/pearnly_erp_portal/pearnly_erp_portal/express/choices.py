@@ -207,16 +207,13 @@ def operator_form(company, book_key, doc_type) -> str:
     return frappe.db.get_value(CHOICE, _name(company, OPERATOR_FORM, operator_subject(book_key, doc_type)), "value") or ""
 
 
-SHOWN = 50  # 公司页「记住的选择」一次最多列几条（新改的在前）
-
-
 def listing(company) -> list:
-    """这家公司记住的选择（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删）：原样的行，新改的在前；显示的写法在
+    """这家公司记住的选择，全部（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删；12-22 去掉只列 50 条的上限）：原样的行，新改的在前；显示的写法在
     `masters.cc_service._choice_rows` 里换成人看得懂的。"""
-    return frappe.get_all(CHOICE, filters={"company": company},
+    return frappe.get_all(CHOICE, filters={"company": company},  # bounded: 一家公司记住的选择
                           or_filters=[["subject", "not like", PARTY_DOCUMENT_LIKE], ["subject", "is", "not set"]],
                           fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified"],
-                          order_by="modified desc, name desc", limit_page_length=SHOWN)
+                          order_by="modified desc, name desc", limit_page_length=0)
 
 
 def forget(company, name) -> bool:
