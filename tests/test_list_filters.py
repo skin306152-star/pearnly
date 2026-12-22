@@ -95,6 +95,7 @@ class SalesRecords(unittest.TestCase):
         inventory.warehouses = types.SimpleNamespace()
         masters = types.ModuleType("pearnly_erp_portal.masters")
         masters.company = types.SimpleNamespace(active_company=lambda: "CO-1")
+        masters.document_department = types.SimpleNamespace(FILTER="department")
         sales = types.ModuleType("pearnly_erp_portal.sales")
         sales.access = types.SimpleNamespace()
         sales.contracts = types.SimpleNamespace(SOURCE_POS="pos", RECEIPT="receipt", SUBMITTED="submitted")
