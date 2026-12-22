@@ -19,6 +19,8 @@ def _invoice_fields(invoice) -> dict:
 	fields.pop("additional_invoices", None)
 	if not fields.get("payment_received"):
 		fields.pop("payment_received", None)
+	if not fields.get("payment_status"):
+		fields.pop("payment_status", None)  # 只在票面写明现 / 赊时带（见 ThaiInvoice.payment_status）
 	if not fields.get("marked_cancelled"):
 		fields.pop("marked_cancelled", None)  # 只在认出作废时带（内部标记，见 ThaiInvoice.marked_cancelled）
 	tax_ids = []
