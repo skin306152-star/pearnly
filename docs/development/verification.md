@@ -260,7 +260,7 @@ Express 组 6901915（8 张作废税票，账上已清 0）字段不计入读错
      （`--rm`、`--memory 2g`、`--volumes-from` 网页容器只读、同网络），逐站 `check`：`SUMMARY.changes` 逐套写改了哪些文字字段（旧 → 新）、
      图 `same` / `changed`。缓存隔开：容器里的 `common_site_config.json` 换成副本，所有 `redis://` 指向连不上的地址，新代码的 hooks / 译文
      写不进旧版本正在读的线上缓存。只发 LINE GET、不写库；没跑成 → `failed plan`，线上没动。`deploy.sh --dry-run` 经一次 SSH 跑同一份
-     （默认最近一次放上生产的镜像，`--digest` 指定已放上去的新镜像），按站点打印「无变化 / 将发布 N 套及每套改了什么 / 跳过」。
+     （默认生产正在跑的镜像，从生产机读、不查 GitHub 运行记录；`--digest` 指定已放上去的新镜像），按站点打印「无变化 / 将发布 N 套及每套改了什么 / 跳过」。
    - **部署时同步**：`deploy-run.sh` 三个产品激活后、基础层前的 `surfaces` 步骤逐站 `sync`：有漂移才发布，发布前打 `PLAN` 与 `BEFORE` 行
      （`BEFORE` 原样交回 `restore` 可回退，旧菜单从不删）；发布后给每个有效绑定的人当场重挂并回读——发布前挂着个人菜单的人一个不少、
      都挂到这一版（LINE 说 ID 无效的跳过并计数），再 `drift()` 回读；任何一项不对 → `failed surfaces`，日志给出回退命令。

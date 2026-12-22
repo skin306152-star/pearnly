@@ -23,6 +23,7 @@ BASE = 'a' * 40   # 首父链上更早、有全套的提交（沿用用）
 DIGEST = 'sha256:' + 'e' * 64
 FLOWS_OK = 'success all flows; 1 flows; datasets new,old; 4/4 runs passed; 812s'
 IMAGE = 'ghcr.io/skin306152-star/pearnly/frappe@' + DIGEST
+OLD = 'b' * 40  # 生产此刻在跑的提交
 TAG = 'release-20261031-1405'  # 已有的发布标记（--tag 用）
 
 
@@ -416,7 +417,7 @@ class Driver(unittest.TestCase):
     def run_driver(self, *args, build='success', stage='success', remote_status='ok', candidate='success',
                    busy_server=False, attach_failures=0, flows=FLOWS_OK, base_flows='', changed='', on_main=True,
                    with_map=False, config_rc=0, liff_rc=0, dump=True, manual='', external=False, external_rc=0,
-                   external_facts=True, stage_log=False, plan_rc=0, started='STARTED 4242'):
+                   external_facts=True, live=(f'{IMAGE} {OLD}',) * 3, plan_rc=0, started='STARTED 4242'):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo, bin_dir = root / 'repo', root / 'bin'
@@ -470,13 +471,10 @@ case "$1 $2" in
     case "$*" in
       *"length"*) echo 0 ;;
       *build-production*) echo "101 {SHA}" ;;
-      *stage-production*"--json headSha --jq"*) echo {'b' * 40} ;;  # 部署脚本查上次放上生产的提交（存量提醒用）
       *stage-production*) echo "202 {SHA}" ;;
     esac ;;
   "run view")
     case "$*" in
-      *"--log"*) {f'echo "DIGEST: {DIGEST}"; echo "digest: {DIGEST}"' if stage_log else ':'} ;;
-      *"headSha"*) echo {SHA} ;;
       *"Verify the candidate"*) echo {candidate} ;;
       *"101 "*) echo "completed|{build}|" ;;
       *"202 "*) echo "completed|{stage}|" ;;
@@ -486,7 +484,7 @@ esac
 ''')
             stub(bin_dir / 'fake-ssh', f'''printf 'ssh %s\\n' "$(printf '%s' "$*" | tr '\\n' ' ')" >> "{trace}"
 case "$*" in
-  *"--map-b64"*) cat > "{root}/config-script"; echo "  tenants read: erp 2"; {('case "$*" in *external-config-collect*) echo \'__EXT {"version": 1, "sites": {}}\' ;; esac;' if external_facts else '')} {('echo "__MANUAL ' + manual + '";') if manual else ''} {('echo ' + repr(json.dumps({"erp": [{"site": "mrerp.pearnly.com", "keys": {"pearnly_line_liff_id": "1-a"}}, {"site": "gize.pearnly.com", "keys": {"pearnly_line_liff_id": None}}], "dms": {"error": "x"}})) + ' >&2;') if dump else ''} {'echo "  BLOCK erp mrerp.pearnly.com pearnly_x"; exit 1' if config_rc else 'echo "  tenant config check passed"'} ;;
+  *"--map-b64"*) cat > "{root}/config-script"; echo "  tenants read: erp 2"; {('case "$*" in *external-config-collect*) echo \'__EXT {"version": 1, "sites": {}}\' ;; esac;' if external_facts else '')} {('echo "__MANUAL ' + manual + '";') if manual else ''} {''.join(f'echo "__LIVE {row}"; ' for row in live)}{('echo ' + repr(json.dumps({"erp": [{"site": "mrerp.pearnly.com", "keys": {"pearnly_line_liff_id": "1-a"}}, {"site": "gize.pearnly.com", "keys": {"pearnly_line_liff_id": None}}], "dms": {"error": "x"}})) + ' >&2;') if dump else ''} {'echo "  BLOCK erp mrerp.pearnly.com pearnly_x"; exit 1' if config_rc else 'echo "  tenant config check passed"'} ;;
   *"bash -s"*) cat > "{root}/plan-script"; echo 'SUMMARY {{"product": "cowork", "ok": ["ccx.pearnly.com rich_menu"], "drift": ["erpcowork.pearnly.com rich_menu"], "skipped": {{"ccdemo.pearnly.com rich_menu": "no LINE channel credentials"}}, "failed": {{}}, "changes": {{"erpcowork.pearnly.com rich_menu": {{"zh:intake": {{"image": "same", "text": ["cell 1 label: a -> b"]}}}}}}}}'; {'echo "PLAN-FAILED dms: preview exited 2"; exit 1' if plan_rc else ':'} ;;
   *"nohup bash"*) cat > /dev/null; {'echo "BUSY abc"' if busy_server else f'echo "{started}"'} ;;
   *"tail -n"*)
@@ -544,7 +542,7 @@ esac
                 self.assertIn(message, result.stderr)
                 self.assertIn('生产没动', result.stderr)
                 self.assertIn('scripts/flows/run.py --all --post-status', result.stderr)
-        result, calls = self.run_driver()
+        result, calls = self.run_driver(with_map=True)
         self.assertIn('流程用例：all flows', result.stdout)
         self.assertIn('本批改到的存量模块', result.stdout)  # 存量提醒显示、不挡部署
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -621,8 +619,8 @@ esac
         self.assertEqual(self.kinds(calls), ['ssh config', 'dispatch build-production.yml', 'dispatch stage-production.yml',
                                              'ssh start', 'ssh attach'])
         self.assertIn('租户配置对比通过', result.stdout)
-        result, calls = self.run_driver('--dry-run', with_map=True)   # 假 gh 给不出放镜像日志，演练停在取 digest，配置对比已跑过
-        self.assertEqual(self.kinds(calls), ['ssh config'])
+        result, calls = self.run_driver('--dry-run', with_map=True)
+        self.assertEqual(self.kinds(calls)[0], 'ssh config')
         self.assertIn('│   tenant config check passed', result.stdout)
         for args in ((), ('--dry-run',)):
             with self.subTest(args=args):
@@ -697,7 +695,7 @@ esac
     def test_dry_run_previews_line_surfaces_with_the_given_image(self):
         other = 'sha256:' + 'd' * 64
         # 演练之后还要核生产 SSH 密钥与目标（测试里没有，停在那一步）；这里只看预览那一段
-        result, calls = self.run_driver('--dry-run', '--digest', other, stage_log=True)
+        result, calls = self.run_driver('--dry-run', '--digest', other, with_map=True)
         self.assertIn('站外 LINE 表面预览完', result.stdout, result.stdout + result.stderr)
         plan = [c for c in calls if c.startswith('ssh') and 'bash -s' in c]
         self.assertEqual(len(plan), 1)
@@ -707,11 +705,35 @@ esac
         self.assertIn('无变化 ccx.pearnly.com rich_menu', result.stdout)
         self.assertIn('跳过 ccdemo.pearnly.com rich_menu：no LINE channel credentials', result.stdout)
         self.assertFalse([c for c in calls if 'nohup bash' in c])
-        result, calls = self.run_driver('--dry-run', stage_log=True)
+        result, calls = self.run_driver('--dry-run', with_map=True)
         self.assertIn(f"pearnly/frappe@{DIGEST}", [c for c in calls if 'bash -s' in c][0])
-        result, calls = self.run_driver('--dry-run', stage_log=True, plan_rc=1)
+        result, calls = self.run_driver('--dry-run', with_map=True, plan_rc=1)
         self.assertEqual(result.returncode, 1)
         self.assertIn('站外 LINE 表面预览没跑成', result.stderr)
+
+    def test_the_running_image_comes_from_production_not_from_old_github_runs(self):
+        # GitHub 的放镜像 / 构建运行记录会被清掉（10-31 至 12-19 整段没了）：演练一次都不查它们
+        result, calls = self.run_driver('--dry-run', with_map=True)
+        self.assertIn(f'生产正在跑：提交 {OLD[:8]}，{DIGEST}', result.stdout)
+        self.assertNotIn('__LIVE', result.stdout)
+        self.assertFalse([c for c in calls if c.startswith(('gh run list', 'gh run view'))])
+        self.assertIn('pearnly-production-dms-web-1', next(c for c in calls if '--map-b64' in c))
+        for live in ((), (f'{IMAGE} {OLD}', f'{IMAGE} {SHA}')):   # 读不到、或三个产品不是同一份：不猜，说清怎么接着做
+            with self.subTest(live=live):
+                result, calls = self.run_driver('--dry-run', with_map=True, live=live)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('没读到生产正在跑的镜像', result.stderr)
+                self.assertIn('--digest', result.stderr)
+                self.assertFalse([c for c in calls if 'bash -s' in c])
+                result, calls = self.run_driver(with_map=True, live=live)   # 正式部署用自己构建的镜像，不受影响
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn('本批改到的存量模块', result.stdout)
+
+    def test_the_batch_list_after_a_deploy_starts_from_what_ran_before_it(self):
+        # 部署完再查「最近一次放镜像」得到的就是这次自己，清单从没打出来过；起点改为部署前生产在跑的提交
+        result, calls = self.run_driver(with_map=True, changed='apps/x.py')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f'本批（{OLD[:8]}..{SHA[:8]}）真机单与上线必验', result.stdout)
 
     def test_dry_run_makes_no_tag(self):
         result, calls = self.run_driver('--dry-run')
