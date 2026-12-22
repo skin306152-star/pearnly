@@ -287,6 +287,9 @@ def compare(draft: Draft, rows: Dict[str, List[Dict]], docnum: str = "", *, chec
     if draft.due:
         check("credit_days", draft.credit_days, _qty(head.get("PAYTRM")))
         check("due", dt.date.fromisoformat(draft.due), _day(head.get("DUEDAT")))
+    check("head_disc", money(draft.head_disc or 0), _num(head.get("DISCAMT")))
+    if draft.tax_rate:
+        check("tax_rate", _near(draft.tax_rate), _near(head.get("VATRAT")))
     want = draft.totals()
     check("net", want["net"], _num(head.get("NETVAL")))
     check("vat", want["vat"], _num(head.get("VATAMT")))

@@ -59,6 +59,7 @@
       "grid_offset": [112, 30],
       "unit_dialog": "หน่วยนับ",
       "totals": {"net": "จำนวนเงิน", "vat": "%", "total": "จำนวนเงินรวมทั้งสิ้น"},
+      "footer": {"หักส่วนลด": "head_disc", "ภาษีมูลค่าเพิ่ม": "tax_rate"},
       "docnum_label": "เลขที่ใบรับสินค้า"
     },
     "HP": {
@@ -75,6 +76,7 @@
       "grid_offset": [112, 30],
       "unit_dialog": "หน่วยนับ",
       "totals": {"net": "จำนวนเงิน", "vat": "%", "total": "จำนวนเงินรวมทั้งสิ้น"},
+      "footer": {"หักส่วนลด": "head_disc", "ภาษีมูลค่าเพิ่ม": "tax_rate"},
       "docnum_label": "เลขที่ใบซื้อสด"
     },
     "IV": {
@@ -91,6 +93,7 @@
       "grid_offset": [112, 30],
       "unit_dialog": "หน่วยนับ",
       "totals": {"net": "จำนวนเงิน", "vat": "%", "total": "จำนวนเงินรวมทั้งสิ้น"},
+      "footer": {"หักส่วนลด": "head_disc"},
       "docnum_label": "เลขที่เอกสาร"
     },
     "HS": {
@@ -107,6 +110,7 @@
       "grid_offset": [112, 30],
       "unit_dialog": "หน่วยนับ",
       "totals": {"net": "จำนวนเงิน", "vat": "%", "total": "จำนวนเงินรวมทั้งสิ้น"},
+      "footer": {"หักส่วนลด": "head_disc"},
       "docnum_label": "บิลเงินสด#"
     }
   },
