@@ -17,6 +17,7 @@ import json
 import sys
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +102,8 @@ frappe.db = types.SimpleNamespace(rollback=lambda: None)
 frappe.log_error = lambda **kwargs: ERRORS.append(kwargs)
 frappe._ = lambda text, *a, **k: text
 frappe.get_traceback = lambda *a, **k: "tb"
+HOOKS = {}
+frappe.get_hooks = lambda name=None: HOOKS.get(name, [])
 sys.modules["frappe"] = frappe
 
 
@@ -198,6 +201,35 @@ class LineReceiptTest(unittest.TestCase):
         self.assertFalse(line_receipt.pending("erp:col:RC-1"))
         self.timers.fire()
         self.assertEqual(LINE.sent, [("tok-1", RESULT)])
+
+    def test_every_background_result_ends_with_the_question_still_waiting(self):
+        """12-22 三星真机：点另一张卡的「保存」，结果回来成了最后一条，在等答的题的按钮没了。三条后台出口（settle、deliver、欠条推送）
+        都在末尾重带；进待取箱的不带；末尾本身在等人点的、满 5 条的不带；只打开网页的【编辑】不算题。"""
+        question = {"type": "text", "text": "Q", "quickReply": {"items": [{"action": {"type": "postback", "data": "x"}}]}}
+        edit = {"type": "text", "text": "失败", "quickReply": {"items": [{"action": {"type": "uri", "uri": "https://t"}}]}}
+        HOOKS["pearnly_line_open_question"] = ["product.with_question"]
+        self.addCleanup(HOOKS.clear)
+        RESUMERS["product.with_question"] = lambda to, messages: [*messages, question] if to == "U1" else messages
+        for index, (sent, expected) in enumerate(((RESULT, [*RESULT, question]), ([edit], [edit, question]),
+                                                  ([question], [question]), (RESULT * 5, RESULT * 5))):
+            line_receipt.start(f"k{index}", "U1", f"tok-{index}", FALLBACK)
+            line_receipt.settle(f"k{index}", sent)
+            self.assertEqual(LINE.sent[-1], (f"tok-{index}", expected))
+        line_receipt.start("d1", "U1", "tok-d1", FALLBACK)
+        line_receipt.deliver("d1", "U1", RESULT)
+        self.assertEqual(LINE.sent[-1], ("tok-d1", [*RESULT, question]))
+        with unittest.mock.patch("pearnly_core.line_ui.outbox.hold", return_value=True) as hold:
+            line_receipt.deliver("d2", "U1", RESULT)  # 兜底回过了：进待取箱
+        self.assertEqual(hold.call_args.args, ("U1", RESULT))
+        RESUMERS["product.owed"] = lambda **kwargs: [edit]
+        line_receipt.start("o1", "U1", "tok-o1", FALLBACK, owed="product.owed", args={"name": "RC"})
+        self.timers.fire()
+        line_receipt.resume_owed("o1")
+        self.assertEqual(LINE.pushed[-1][1], [edit, question])
+        RESUMERS["product.with_question"] = lambda *a: 1 / 0  # 重带出错不挡结果
+        line_receipt.start("e1", "U1", "tok-e1", FALLBACK)
+        self.assertTrue(line_receipt.settle("e1", RESULT))
+        self.assertEqual(LINE.sent[-1], ("tok-e1", RESULT))
 
     def test_the_timer_first_means_the_result_is_not_sent(self):
         line_receipt.start("erp:col:RC-1", "U1", "tok-1", FALLBACK)

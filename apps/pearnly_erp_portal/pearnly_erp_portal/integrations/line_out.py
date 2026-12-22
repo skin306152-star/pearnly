@@ -60,6 +60,12 @@ def _with_question(line_user_id, messages) -> list:
     return messages + [question]
 
 
+def with_question(line_user_id, messages) -> list:
+    """（hooks ``pearnly_line_open_question``，`pearnly_core.line_ui.question`）不经本模块发出的后台结果（保存后的写账结论等，
+    `line_ui.receipt` 直接回）末尾同样重带。"""
+    return _with_question(line_user_id, messages)
+
+
 REPLY_MAX = 5  # LINE 一次最多 5 条
 COLLECTING = "pearnly_erp_line_collecting"  # frappe.local 上：:func:`collecting` 期间 reply 只攒不发
 
@@ -108,4 +114,4 @@ def deliver(key, to, messages, reply_token="") -> bool:
     return line_receipt.deliver(key, to, _with_question(to, messages), reply_token)
 
 
-__all__ = ["ITEMS", "PRECHECK", "REPLY_MAX", "STATE", "USER", "deliver", "push", "receiving", "reply", "reply_or_push"]
+__all__ = ["ITEMS", "PRECHECK", "REPLY_MAX", "STATE", "USER", "deliver", "push", "receiving", "reply", "reply_or_push", "with_question"]

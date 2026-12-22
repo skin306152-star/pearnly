@@ -31,7 +31,7 @@ import frappe
 from frappe import _
 
 from pearnly_core import line, line_session
-from pearnly_core.line_ui import more as line_more
+from pearnly_core.line_ui import more as line_more, question
 from pearnly_core.write_precheck import line_ask
 
 from pearnly_cowork.line import flow, items
@@ -172,7 +172,7 @@ def reattach(line_user_id) -> None:
     if pending is None or not pending.get("messages"):
         return
     last = pending["messages"][-1]
-    if isinstance(last, dict) and last.get("quickReply"):
+    if question.asks(last) or pending.pop("own_buttons", None):  # 【编辑】这种只打开网页的不算题；使用手册的按钮要留在最后
         return
     try:
         prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt")
@@ -181,6 +181,13 @@ def reattach(line_user_id) -> None:
         return
     if isinstance(prompt, dict) and prompt.get("quickReply"):
         pending["messages"].append(prompt)
+
+
+def with_question(line_user_id, messages) -> list:
+    """（hooks ``pearnly_line_open_question``，`pearnly_core.line_ui.question`）不经 webhook 的后台结果（保存后的推送结论、识别结果）
+    末尾重带当前这道题，同 :func:`reattach`（12-22 三星真机：结果回来后题的按钮没了）。"""
+    prompt = ((flow.choices(line_user_id).get(TICKETS) or {}).get("current") or {}).get("prompt")
+    return [*messages, prompt] if isinstance(prompt, dict) and prompt.get("quickReply") else list(messages)
 
 
 def _hold(ticket) -> str:
@@ -491,4 +498,4 @@ def text(line_user_id, message, reply_token) -> bool:
 
 
 __all__ = ["ITEMS", "PARTY", "PRECHECK", "READ_FALLBACK", "STEP", "TICKETS", "arrive", "is_step", "read_done", "reattach", "send", "step",
-           "text", "touch"]
+           "text", "touch", "with_question"]
