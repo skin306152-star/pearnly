@@ -179,6 +179,13 @@ class Documents(unittest.TestCase):
         self.assertEqual([row for row in rules.document_filters("Purchase Document", "12-3") if row[2] == "%123%"], [])
         self.assertEqual(rules.tax_digits("IV-10556"), "")
 
+    def test_a_loaded_tax_id_is_compared_by_digits_on_both_sides(self):
+        for value in ("0105561000" + "012", "0-1055-61000-" + "01-2", "0 1055 61000 " + "01 2"):
+            for text in ("55610", "0-1055-61", "1055 6100"):
+                self.assertTrue(rules.tax_matches(value, text), (value, text))
+        for value, text in ((None, "55610"), ("0105561000" + "012", "99999"), ("0105561000" + "012", "0105"), ("0105561000" + "012", "IV-55610")):
+            self.assertFalse(rules.tax_matches(value, text), (value, text))
+
     def test_words_wildcards_and_nothing_typed(self):
         self.assertEqual(rules.document_filters("ERP Sale", " 50%  a_b ")[0][2], "%50\\%%a\\_b%")
         for nothing in ("", "   ", None):

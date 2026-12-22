@@ -22,7 +22,6 @@ FIELDS = ("name", "doc_date", "creation", "collector", "source", "customer", "cu
 # 原生筛选里「等于 / 介于」以外的条件可用的字段（页面 collections.js 的 filter_fields）
 CONDITION_FIELDS = ("status", "source", "collector")
 CUSTOMER = "ERP Customer"
-CUSTOMER_MAX = 50  # 按税号先查出的客户名单上限
 SORT_FIELDS = {"doc_date": "doc_date", "collector": "collector", "customer_name": "customer_name", "cash": "cash",
                "transfer": "transfer", "discount": "discount", "total": "total", "status": "status",
                "docnum": "docnum", "creation": "creation"}
@@ -30,11 +29,11 @@ DEFAULT_ORDER = "doc_date desc, creation desc"
 
 
 def _by_customer_tax(company, digits) -> list:
-    """客户税号含这串数字的收款：收款单只记账本客户编码，先按这家的客户主档查出编码（有上限），再作 ``in``。"""
-    codes = frappe.get_all(CUSTOMER, filters=[[access.OWNER, "=", company], ["express_code", "is", "set"],
-                                              ["tax_id", "like", f"%{digits}%"]],
-                           pluck="express_code", order_by="express_code asc", limit_page_length=CUSTOMER_MAX)
-    return [["customer", "in", codes]] if codes else []
+    """客户税号含这串数字的收款：收款单只记账本客户编码，按这家客户主档的编码作子查询（在库里比，命中多少家都不截断）。"""
+    customer = frappe.qb.DocType(CUSTOMER)
+    codes = (frappe.qb.from_(customer).select(customer.express_code)
+             .where((customer[access.OWNER] == company) & (customer.express_code != "") & customer.tax_id.like(f"%{digits}%")))
+    return [["customer", "in", codes]]
 
 
 def query(params=None):

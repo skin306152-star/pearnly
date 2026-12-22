@@ -17,6 +17,7 @@ class Scan(unittest.TestCase):
         self.assertEqual(self.found('def a(q):\n    return [[f, "like", f"%{q}%"] for f in ("x", "y")]\n'), {"a"})
         self.assertEqual(self.found('def a(q):\n    return {"x": ["like", "%" + q + "%"]}\n'), {"a"})
         self.assertEqual(self.found('def a(q):\n    return sql("select 1 where x LIKE %(q)s", {"q": q})\n'), {"a"})
+        self.assertEqual(self.found('def a(q):\n    return frappe.qb.from_(t).where(t.name.like(f"%{q}%"))\n'), {"a"})
         self.assertEqual(self.found('def a(rows, txt):\n    text = txt.casefold()\n'
                                     '    return [r for r in rows if text in r["name"].casefold()]\n'), {"a"})
         self.assertEqual(self.found('def a(ask):\n    needle = ask.get("search").lower()\n'

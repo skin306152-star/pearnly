@@ -1965,6 +1965,18 @@ class WebPage(Base):
         self.assertEqual(records.total({"status": C.QUEUED}), 1)
         self.assertEqual(records.total({"q": "IV1"}), 5)
         self.assertEqual(records.total({"q": "nothing"}), 0)
+
+    def test_a_part_of_a_tax_id_shared_by_many_customers_is_not_cut_off(self):
+        # 12-22：原来先取前 50 个客户编码，「01055」这样很多公司共用的一段会漏掉后面的，也不说
+        with mock.patch.object(frappe, "qb", mock.MagicMock()) as qb:
+            found = records.query({"q": "0-1055"})[1]
+        asked = qb.from_.return_value.select.return_value
+        self.assertEqual([row[:2] for row in found if row[1] == "in"], [["customer", "in"]])
+        self.assertIs(next(row[2] for row in found if row[1] == "in"), asked.where.return_value)  # 子查询本身，没有取回、没有上限
+        self.assertFalse(asked.where.return_value.mock_calls)
+        qb.DocType.return_value.tax_id.like.assert_called_once_with("%01055%")
+
+    def test_the_list_is_sorted_by_what_the_page_asks(self):
         names = [row["docnum"] for row in records.rows({}, sort_by="total", sort_order="desc")]
         self.assertEqual(len(names), 5)
 
