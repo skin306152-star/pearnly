@@ -54,6 +54,9 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
     paid = payment_terms.settled(doc, raw["document_type"])
     if paid:
         raw["printed_payment"] = paid  # 票面写明的付款方式 / 账期（12-22，与 Cowork 同一份）：在按对方记住的之前
+    due = payment_terms.due(doc)
+    if due:
+        raw["printed_due"] = due  # 票面的到期日 / 账期：赊账写账用它，没有就沿用对方档的账期
     marks = {"customer_no": "" if purchase else doc.get("buyer_customer_no"),
              "branch_text": doc.get("seller_branch_text" if purchase else "buyer_branch_text")}
     marks = {key: str(value).strip()[:80] for key, value in marks.items() if str(value or "").strip()}
@@ -64,7 +67,7 @@ def to_raw(read, doc, label, own_tax=None, own_name=None):
     has_vat = bool(vat and vat not in ("0", "0.00")) or doc.get("price_mode") == "inclusive"
     if purchase:
         kind, number = _branch(doc.get("seller_branch"))
-        raw.update(due_date=doc.get("due_date"), supplier_name=doc.get("seller_name"), supplier_tax_id=doc.get("seller_tax"),
+        raw.update(due_date=doc.get("due_date") or payment_terms.due(doc) or None, supplier_name=doc.get("seller_name"), supplier_tax_id=doc.get("seller_tax"),
                    supplier_branch_type=kind, supplier_branch_no=number, supplier_address=doc.get("seller_address"),
                    # 票面分店原文里的名称进「分支机构名称」（主会话 12-14 定，不加新格）
                    supplier_branch_name=printed_parties.branch_name(doc.get("seller_branch_text")) or None,

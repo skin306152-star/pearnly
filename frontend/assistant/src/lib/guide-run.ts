@@ -65,7 +65,7 @@ export type GuideResult = {
 // ── 按单据（documents 源，共享笔记「引导式-documents源-约定」；服务端 assistant/guide/documents.py · view）──────────────
 /** 票面（write_precheck/review.py · face）：金额是字符串，原样保留人填的值。 */
 export type DocFace = {
-  doc_no: string; party_name: string; party_tax: string; party_branch: string; date: string; subtotal: string; vat: string; total: string;
+  doc_no: string; party_name: string; party_tax: string; party_branch: string; date: string; due_date?: string; subtotal: string; vat: string; total: string;
   lines: { description: string; qty: string; unit_price: string; amount: string }[];
 };
 /** 标记码（review.MARKS）：number 单号、duplicate 重复、tax_id 税号、amount 金额、date 日期。 */
@@ -381,7 +381,7 @@ export function initialValue(question: GuideQuestion): unknown {
 }
 
 // ── 单据复核的格 ─────────────────────────────────────────────────────────────────────────────────────
-export const HEAD_FIELDS = ["doc_no", "party_name", "party_tax", "party_branch", "date", "subtotal", "vat", "total"] as const;
+export const HEAD_FIELDS = ["doc_no", "party_name", "party_tax", "party_branch", "date", "due_date", "subtotal", "vat", "total"] as const;
 export const LINE_FIELDS = ["description", "qty", "unit_price", "amount"] as const;
 const ALL_EDITABLE = new Set<string>([...HEAD_FIELDS, ...LINE_FIELDS.map((f) => `lines.*.${f}`)]);
 
