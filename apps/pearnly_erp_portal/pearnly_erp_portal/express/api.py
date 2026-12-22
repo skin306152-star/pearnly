@@ -235,17 +235,36 @@ def blocked_needed(doctype, name) -> list:
     return _party_blocked(doctype, row, job)
 
 
+def _state_only(row) -> dict:
+    """只看状态、单号与原因，不给选、再写一次、标处理。"""
+    from pearnly_erp_portal.express import pending
+
+    return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
+            "reason_label": pending.known_label(row.ledger_reason),
+            "void": row.get("ledger_void_state") or "", "needed": [], "can_answer": False, "can_retry": False,
+            "can_mark_handled": False, "vat_whole": bool(row.get("vat_whole_document")), "waiting": ""}
+
+
+def _own_receipt_day(name) -> dict:
+    """只看自己小票的收银员在自己小票上点「Express」：那张日汇总只给状态（同小票列表「Express」一栏），不能处理；里面没有本人的
+    小票、公司不在本人可见公司里的按没有权限拒绝。"""
+    guard.require(CAPABILITIES[push.POS_DAY][0])
+    row = frappe.db.get_value(push.POS_DAY, name, ["name", "company", "ledger_state", "ledger_docnum", "ledger_reason", "ledger_target",
+                                                   "vat_whole_document"], as_dict=True) if isinstance(name, str) and name else None
+    doctype = pos_day.SALE
+    if not row or row.company not in companies.allowed_companies() or not frappe.db.exists(
+            doctype, {"express_summary": name, **guard.scope_filters(doctype)}):
+        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+    return {**_state_only(row), "ledger": doc_ledger(row)}
+
+
 def _view(doctype, row):
     from pearnly_erp_portal.express import pending
 
     if doc_ledger(row) == LEDGER_MRERP:
         return _mrerp_view(doctype, row)
     if not push.enabled(row.company):
-        # 断开了：只看状态、Express 单号与原因（已断开的照实写），不再给选、再写一次
-        return {"state": row.ledger_state or "", "docnum": row.ledger_docnum or "", "reason": row.ledger_reason or "",
-                "reason_label": pending.known_label(row.ledger_reason),
-                "void": row.get("ledger_void_state") or "", "needed": [], "can_answer": False, "can_retry": False,
-                "can_mark_handled": False, "vat_whole": bool(row.get("vat_whole_document")), "waiting": ""}
+        return _state_only(row)  # 断开了：已断开的照实写
     data = facts.load(row.ledger_book) if row.ledger_book else None
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     blocked = _party_blocked(doctype, row, job)
@@ -350,6 +369,8 @@ def _paged(needed, scope, wanted) -> list:
 def document_express(doctype, name, paged=0):
     """单据上的 Express 写账状态（单据页 `p.express`）。POST：转人工要人选对方档 / 存货科目组时，要先按单据此刻的内容准备一遍
     （`push.document`，日汇总会重算小票税额、存回合计），Frappe 不提交 GET 请求，这些写在 GET 里白做、被回滚。"""
+    if doctype == push.POS_DAY and guard.own_only(doctype):
+        return _own_receipt_day(name)
     found = _view(doctype, _document(doctype, name))
     return {**found, "needed": _paged(found["needed"], f"{doctype}|{name}", paged)}
 
