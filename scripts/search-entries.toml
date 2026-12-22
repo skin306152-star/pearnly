@@ -110,6 +110,7 @@ places = [
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::forget_several",
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::menu_stops",
   "apps/pearnly_cowork/pearnly_cowork/push/choices.py::of_sets",
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py::withdraw_operator_target",
   "apps/pearnly_cowork/pearnly_cowork/push/unknown.py::list_filters",
   "apps/pearnly_cowork/pearnly_cowork/recon_center/view_store.py::fingerprint",
   "apps/pearnly_cowork/pearnly_cowork/reconciliation/preset_store.py::under",
