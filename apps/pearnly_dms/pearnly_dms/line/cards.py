@@ -95,7 +95,7 @@ def field_labels() -> Dict[str, str]:
     return {f: _t(f"diff.{f}") for f in _DIFF_FIELD_NAMES}
 
 # LINE 上给人认领的相似 / 同名客户最多列几位：快捷回复最多 13 个按钮，留一个给「新客户」/「编辑」。与 ERP、Cowork 的 LINE
-#「选一个」同一个数（本文件不依赖别的 App，tests/test_dms_candidates_listed.py 核对）；还有更多时卡上末行说明只列了前几位。
+#「选一个」同一个数（本文件不依赖别的 App，tests/test_dms_candidates_listed.py 核对）；还有更多时末行写「另有 N 项」。
 CANDIDATES_MAX = 12
 
 
@@ -383,7 +383,9 @@ def _candidate_rows(candidates: List[Dict[str, str]], nonce: str):
         actions.append({"type": "postback", "label": label,
                         "data": _data(ACT_PICK, nonce=nonce, cid=cid), "displayText": line[:300]})
     if len(candidates) > CANDIDATES_MAX:
-        lines.append(_t("TXT_CANDIDATES_FIRST", count=CANDIDATES_MAX))
+        from pearnly_core.line_ui import labels
+
+        lines.append(labels.more(len(candidates) - CANDIDATES_MAX))
     return lines, actions
 
 

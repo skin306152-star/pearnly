@@ -112,8 +112,7 @@ def first_question(history, rows) -> dict:
     # 文案第一行是描述句（用户 12-17）
     # 行数没有上限、一条消息的字数有：装不下的写「另有 N 项」（选「逐项选择」时照样一行一行问到）
     text = fit_lines([_why(expense), _title(history), ask, _("cowork.line.items.new")],
-                     [f"{index}. {_row_text(row)}" for index, row in enumerate(items, 1)],
-                     lambda left: _("line.list.more").format(left))
+                     [f"{index}. {_row_text(row)}" for index, row in enumerate(items, 1)])
     # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
     from pearnly_core.write_precheck import preselect
 
