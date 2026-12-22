@@ -98,7 +98,7 @@ PRECHECK = "precheck"  # 批次文件 ``issues`` 里这一条的种类；回执 
 
 def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional[Dict]:
     """动 Express 之前的最后一查（只读这本账套，12-22）：一点进明细 Express 就占号，录到一半才发现对不上只能作废，真账套里多一张
-    作废税票号。所以必然录不进去的在这里就停下，一张也不开：对方码、品码、仓码不在账套里，销售的库存不够（与直写同一个核法
+    作废税票号。所以必然录不进去的在这里就停下，一张也不开：对方码、品码、仓码不在账套里，物料没有单位、税码与票面对不上，销售的库存不够（与直写同一个核法
     ``stock_guard``）。只查这几样；读不了的那一样不判（照录，Express 自己会拦）。
 
     没问题回 None；有问题回 ``{"kind", "reason", "detail", "missing": [{"kind", "code", "line"?, "name"?}]}``（只报第一类，说明只写码）。"""
@@ -137,7 +137,40 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
         return [{"kind": "warehouse", "code": line.loc, "line": n, "name": named(n)}
                 for n, line in enumerate(draft.lines, start=1) if have and line.loc and line.loc not in have]
 
-    for reason, look in (("party_missing", party), ("item_missing", item), ("warehouse_missing", warehouse)):
+    def masters() -> Dict[str, Dict]:
+        if not there("STMAS"):
+            return {}
+        codes = {line.item_code for line in draft.lines if line.item_code}
+        return {str(r.get("STKCOD") or "").strip(): r for r in _rows_with(book, "STMAS", "STKCOD", codes)}
+
+    def rows_where(bad: Callable[[Dict, object], bool]) -> List[Dict]:
+        found = masters()
+        return [{"kind": "item", "code": line.item_code, "line": n, "name": named(n)}
+                for n, line in enumerate(draft.lines, start=1) if line.item_code in found and bad(found[line.item_code], line)]
+
+    def unit() -> List[Dict]:
+        """库存品一个单位都没有：录完数量 Express 弹单位查找框逼着选，录不下去。"""
+        return rows_where(lambda row, _line: "QUCOD" in row and str(row.get("STKTYP") or "").strip() == "0" and not any(
+            str(row.get(key) or "").strip() for key in ("QUCOD", "SQUCOD", "PQUCOD", "CQUCOD")))
+
+    def tax() -> List[Dict]:
+        """按商品记增值税的账套：明细的税由物料主档的税码带出（'0' 免税），与这一行对不上合计就对不上。整单不收税的不看。"""
+        if draft.vat_mode == "0" or not per_item_vat():
+            return []
+
+        def wrong(row: Dict, line) -> bool:
+            code = str(row.get("VATCOD") or "").strip()
+            return code != "0" if line.exempt and code else code == "0" and not line.exempt  # 税码空的不判
+
+        return rows_where(wrong)
+
+    def per_item_vat() -> bool:
+        from .. import account_rules
+
+        return account_rules.per_item_vat(account_dir)
+
+    for reason, look in (("party_missing", party), ("item_missing", item), ("warehouse_missing", warehouse),
+                         ("unit_missing", unit), ("item_tax_mismatch", tax)):
         try:
             missing = look()
         except Exception as error:  # noqa: BLE001 — 读不了不拦

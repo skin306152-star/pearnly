@@ -444,6 +444,13 @@ class FakeExpress:
 
     def _press(self, d: Dict, button: str) -> None:
         self.dialogs.remove(d)
+        if d["name"] == "unit" and button == "ตกลง" and self.inject.get("no_unit"):
+            self.dialogs.append(d)  # 物料没有单位：单位框不收，上面再压一个单位查找框（12-22 真机 NLTTEST PN00001）
+            self.dialog("picker", "", "ค้นหา", buttons=("ตกลง", "ยกเลิก", "ค้นหา"))
+            return
+        if d["name"] == "unit" and button == "ยกเลิก":
+            self._set_focus(("grid", d.get("row", 0), "qty"))
+            return
         if d["name"] == "unit":
             if button == "ตกลง" and d.get("after"):
                 d["after"]()

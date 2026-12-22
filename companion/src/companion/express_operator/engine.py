@@ -799,6 +799,8 @@ class Engine:
         reason = rule.get("reason", "unknown_screen")
         if reason == "master_missing":
             if self._stage == "line":
+                if self._line_cell == "qty" and any(self.form.spec["unit_dialog"] in self._text(w) for w in self._dialogs()):
+                    return "unit_missing"  # 单位框还开着、上面又弹查找框：这件物料没有单位，Express 逼着选（12-22 真机 NLTTEST PN00001）
                 return {"item": "item_missing", "loc": "warehouse_missing"}.get(self._line_cell, "unknown_screen")
             if self._stage == "save":
                 return "unknown_screen"  # 明细都录完了（合计、保存）还弹查找框：不是哪个码缺了
@@ -822,7 +824,7 @@ class Engine:
             at = f"line{self._lines_done + 1}.{self._line_cell}" if self._stage == "line" else self._stage
             return Blocked(reason, f"stopped · {at}: lookup box")
         line = self.draft.lines[self._lines_done] if self.draft and self._stage == "line" else None
-        code = {"item_missing": line.item_code, "warehouse_missing": line.loc}.get(reason, "") if line else \
+        code = {"item_missing": line.item_code, "unit_missing": line.item_code, "warehouse_missing": line.loc}.get(reason, "") if line else \
             (self.draft.department if reason == "department_missing" else self.draft.party_code) if self.draft else ""
         return Blocked(reason, code)
 
@@ -1484,13 +1486,7 @@ class Engine:
                 self._wait_blocked()  # 锁重试框不点「取消」：等另一台存完、框自己消失再收（超时就留给人，见下面的 except）
             except (Blocked, ExpressHung) as locked:
                 raise Unexpected(f"record still locked: {locked.detail}") from locked
-            for w in self._dialogs():
-                rule = self._match(w)
-                if rule is None or rule.get("outcome") == "crash":
-                    raise Unexpected("unknown dialog left open")  # 认不出的框不乱点，留给人
-                button = rule.get("close", "ตกลง")  # 选择框按「ตกลง」会选中第一项：配方写明用「ยกเลิก」关
-                if button in " ".join(w.get("texts", [])).replace("&", ""):
-                    self.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
+            self._close_dialogs()
             if self.in_edit():
                 self.command("cancel")
                 self.act([{"do": "wait", "ms": 900}])
@@ -1530,6 +1526,31 @@ class Engine:
         finally:
             self._settling = settling
         return voided
+
+    def _close_dialogs(self) -> None:
+        """放弃时关掉弹着的框，最多 6 个，每关一个重看一遍：叠着几个时只有最上面那个能点（查找框压着单位框，12-22 真机：只按一开始的
+        清单各关一次，下面那个留着，第一次收尾没收成、误报「有没保存的单」）。"""
+        for _ in range(6):
+            self.act([{"do": "wait", "ms": 0}])
+            pending = []
+            for w in self._dialogs():
+                rule = self._match(w)
+                if rule is None or rule.get("outcome") == "crash":
+                    raise Unexpected("unknown dialog left open")  # 认不出的框不乱点，留给人
+                button = rule.get("close", "ตกลง")  # 选择框按「ตกลง」会选中第一项：配方写明用「ยกเลิก」关
+                if button in " ".join(w.get("texts", [])).replace("&", ""):
+                    pending.append(button)
+            closed = False
+            for button in dict.fromkeys(pending):
+                try:
+                    self.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
+                    closed = True
+                    break
+                except Unexpected as error:  # 这个钮在压着的那个框上，点不了：先关上面的
+                    if not str(error).startswith("refused"):
+                        raise
+            if not closed:
+                return
 
     def _still_blocked(self) -> bool:
         """等满停下之后，Express 还挡着吗（无响应，或锁框还在）。读不了当还挡着。"""
