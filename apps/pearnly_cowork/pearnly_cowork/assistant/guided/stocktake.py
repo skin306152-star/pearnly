@@ -307,6 +307,22 @@ def _label(ctx, count) -> str:
     return str((upload.summaries([str(count)]).get(str(count)) or {}).get("title") or "")
 
 
+def _workbook(count) -> dict:
+    """结束、导出：差异工作簿放进对话（同 CC 工具 cowork_stocktake_export 的文件名）；行数多的同网页转后台（用户 12-22）。"""
+    from pearnly_core.assistant import contracts as chat_contracts
+    from pearnly_core.assistant.guide import export_files
+    from pearnly_cowork.assistant import tools
+
+    try:
+        made = export_files.deliver(count="pearnly_cowork.stocktake.service.export_size", build="pearnly_cowork.stocktake.service.export",
+                                    args={"task_id": count}, filename=chat_contracts.upload_name(tools.stocktake_filename(count), 1),
+                                    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        frappe.clear_messages()
+        return {"status": "failed", "reason_text": str(error)[:300]}
+    return made
+
+
 def confirm(ctx, values, draft, consent) -> dict:
     from pearnly_cowork.stocktake import desk_api, upload
 
@@ -332,11 +348,7 @@ def confirm(ctx, values, draft, consent) -> dict:
                 return {"status": "entered", "deleted": found.get("ids") or []}
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             return _refused("counts" if action == DELETE else "count", error)
-        # 结束、导出：差异工作簿放进对话（同 CC 工具 cowork_stocktake_export 的文件名）
-        found = _tool("stocktake_export", {"count": count})
-        if found.get("status") != "exported":
-            return {"status": "failed", "label": _label(ctx, count), "reason_text": str(found.get("reason") or "")}
-        return {"status": "entered", "label": _label(ctx, count), "files": _files(found)}
+        return {**_workbook(count), "label": _label(ctx, count)}
 
 
 # ── 声明 ─────────────────────────────────────────────────────────────────────
@@ -365,6 +377,6 @@ GUIDES = [
           "default": "pearnly_cowork.assistant.guided.stocktake.mode_default"},
      ],
      "draft": "pearnly_cowork.assistant.guided.stocktake.draft", "review": "pearnly_cowork.assistant.guided.stocktake.review",
-     "confirm": "pearnly_cowork.assistant.guided.stocktake.confirm", "result": "pearnly_core.assistant.guide.form_result.result",
+     "confirm": "pearnly_cowork.assistant.guided.stocktake.confirm", "result": "pearnly_core.assistant.guide.export_files.result",
      "tool": "cowork_stocktake_count"},
 ]

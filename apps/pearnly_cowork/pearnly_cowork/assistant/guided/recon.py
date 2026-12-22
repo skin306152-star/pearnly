@@ -248,22 +248,41 @@ def _question(index, item) -> dict:
             **({"note": item["count"]} if item.get("count") else {})}
 
 
-def _export(ctx, kind, task) -> list:
-    """结果工作簿放进对话（同一段对话同一套只放一次），回结果卡的文件行。"""
-    from pearnly_core.assistant import files as chat_files
+SERVICES = {kind: f"pearnly_cowork.reconciliation.{kind}_recon_service." for kind in ("bank", "income")}
+SERVICES["vat"] = "pearnly_cowork.reconciliation.vat_check_service."
 
-    from pearnly_cowork.reconciliation import bank_recon_service, income_recon_service, vat_check_service
+
+def _export(ctx, kind, task) -> dict:
+    """结果工作簿放进对话（同一段对话同一套只放一次），行数多的同网页转后台（用户 12-22，`guide.export_files`）。回 ``files`` /
+    ``wait``（还在做）/ ``reason_text``（没做成）。放到哪一步记在缓存里（原来就记放好的位置，两种写法都认）。"""
+    from pearnly_core.assistant import contracts as chat_contracts
+    from pearnly_core.assistant import files as chat_files
+    from pearnly_core.assistant.guide import export_files, run
 
     key = f"pearnly_assistant:recon-guide:{frappe.local.site}:{ctx.get('session') or ''}:{task}"
-    path = frappe.cache.get_value(key)
-    if not path:
-        service = {"bank": bank_recon_service, "income": income_recon_service, "vat": vat_check_service}[kind]
-        built = service.export(task, frappe.local.lang or "th")
-        filename, content = (built["filename"], built["content"]) if isinstance(built, dict) else (built[0], built[1])
-        path = chat_files.add_to_conversation(str(filename or f"recon-{kind}-{task}.xlsx"), content,
-                                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        frappe.cache.set_value(key, path, expires_in_sec=EXPORT_TTL)
-    return [{"file": chat_files.resolve(path), "name": path.rsplit("/", 1)[-1]}]
+    kept = frappe.cache.get_value(key)
+    if not kept or (isinstance(kept, dict) and kept.get(export_files.JOB)):
+        # 两台设备同时来取：锁住这次引导这一行再看一次缓存，后到的看到先到的（不走本请求里的缓存副本）
+        frappe.db.get_value(run.DOCTYPE, ctx.get("run"), "name", for_update=True)
+        kept = frappe.cache.get_value(key, use_local_cache=False)
+        job = kept.get(export_files.JOB) if isinstance(kept, dict) else None
+        if job:
+            kept = export_files.collect(ctx.get("session"), job)
+            if kept.get("wait"):
+                return kept
+        elif not kept:
+            kept = export_files.deliver(count=SERVICES[kind] + "export_size", build=SERVICES[kind] + "export",
+                                        args={"task_id": task, "lang": frappe.local.lang or "th"}, filename=f"recon-{kind}-{task}.xlsx",
+                                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        frappe.cache.set_value(key, kept, expires_in_sec=EXPORT_TTL)
+        frappe.db.commit()  # 取卡是 GET：排进后台的任务当场落库，才排得出去
+        if kept.get("wait"):
+            return {"status": "queued", "wait": True}
+    if isinstance(kept, str):
+        return {"files": [{"file": chat_files.resolve(kept), "name": kept.rsplit("/", 1)[-1]}]}
+    if not kept.get("files"):
+        return {"files": [], "reason_text": kept.get("reason_text") or ""}
+    return {"files": [{**item, "name": chat_contracts.upload_name(item["name"], 1)} for item in kept["files"]]}
 
 
 def _sheet(kind, task) -> dict:
@@ -298,8 +317,12 @@ def result(ctx, draft):
         if state.get("state") != DONE or not state.get("task"):
             return {"status": "failed", "reason_text": str(state.get("error") or "")}
         head = _sheet(kind, state["task"])
+        book = _export(ctx, kind, head.get("name") or state["task"])
+        if book.get("wait"):
+            return book
         out = {"status": "ready", "kind": kind, "task": head.get("name") or state["task"], "title": head.get("title") or "",
-               "notes": list(head.get("notes") or ()), "files": _export(ctx, kind, head.get("name") or state["task"])}
+               "notes": list(head.get("notes") or ()), "files": book["files"],
+               **({"reason_text": book["reason_text"]} if book.get("reason_text") else {})}
         questions = [_question(index, item) for index, item in enumerate(head.get("questions") or (), 1)]
         if questions:
             out["questions"] = questions

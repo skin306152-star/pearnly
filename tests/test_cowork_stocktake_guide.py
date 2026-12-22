@@ -66,7 +66,7 @@ def _module(name, **attrs):
     return module
 
 
-_module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event")
+_module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event", upload_name=lambda name, size: name)
 _module("pearnly_core.assistant.write_plan", _iso=lambda moment: moment.isoformat() + "Z")
 
 
@@ -77,7 +77,8 @@ def _attachment(file_id):
     return STATE["attachments"][file_id], b"x"
 
 
-_module("pearnly_core.assistant.files", attachment=_attachment, resolve=lambda path: path.split("/")[-2])
+_module("pearnly_core.assistant.files", attachment=_attachment, resolve=lambda path: path.split("/")[-2],
+        add_to_conversation=lambda name, content, mime: STATE["added"].append(name) or f"/mnt/session/uploads/F7/{name}")
 
 # 盘点单：T1 进行中、T2 已结束；T1 的物料行 I1–I3
 TASKS = [{"id": "T1", "name": "Shelf A", "status": "active"}, {"id": "T2", "name": "Shelf B", "status": "closed"}]
@@ -155,13 +156,21 @@ def _tool_create(tool_input):
     return json.dumps(STATE["create_result"])
 
 
-def _tool_export(tool_input):
-    STATE["exported"].append(tool_input["count"])
-    return json.dumps({"status": "exported", "file": "/mnt/session/uploads/F7/Shelf A-20261116.xlsx"})
+def _export(task_id):
+    STATE["exported"].append(task_id)
+    return b"PK"
+
+
+_module("pearnly_cowork.stocktake.service", export=_export, export_size=lambda task_id: FAKE.size())
 
 
 _module("pearnly_cowork.assistant.tools", stocktake_template=_tool_template, stocktake_create=_tool_create,
-        stocktake_export=_tool_export)
+        stocktake_filename=lambda count: "Shelf A-20261116.xlsx")
+
+import guide_export_fake as export_fake  # noqa: E402
+from guide_export_fake import BIG, FAKE  # noqa: E402
+
+export_fake.install()
 
 from pearnly_core.assistant.guide import registry, run  # noqa: E402
 from pearnly_cowork.assistant.guided import stocktake as guide  # noqa: E402
@@ -185,11 +194,12 @@ class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
         STATE.update(tasks=[dict(row) for row in TASKS], stocktake=True, record_calls=0, deleted=[], recounts=[], closed=[],
-                     entries=[], seen_requests=set(), created=[], exported=[], rollbacks=[], sessions_seen=[],
+                     entries=[], seen_requests=set(), created=[], exported=[], added=[], rollbacks=[], sessions_seen=[],
                      attachments={"F1": "count.xlsx", "F2": "photo.jpg"},
                      create_result={"id": "T3", "replayed": False, "imported": 3, "counted": 0, "problems": []})
         HOOKS["pearnly_guides"] = ["pearnly_cowork.assistant.guided.stocktake.GUIDES"]
         self.docs, self.clock = {}, [0]
+        FAKE.reset(self.docs)
         self.now = {"session_id": SESSION, "mode": "chat", "company": "CO1", "ledger": "CONN|2026", "period": "2026-11",
                     "stopped_at": None}
         run._insert, run._locked, run._save, run._open_runs, run._conversation, run._announce = (
@@ -354,6 +364,17 @@ class Close(Base):
         done = run.confirm(name, found["version"])
         self.assertEqual((STATE["closed"], STATE["exported"]), (["T1"], ["T1"]))
         self.assertEqual(done["result"]["files"], [{"file": "F7", "name": "Shelf A-20261116.xlsx"}])
+
+    def test_more_than_a_thousand_rows_go_to_the_background_like_the_page(self):
+        for action, count, closed in (("close", "T1", ["T1"]), ("export", "T2", [])):
+            FAKE.jobs.clear()
+            for key in ("closed", "exported", "added"):
+                STATE[key].clear()
+            FAKE.rows = BIG
+            name, found = self.walk({"action": action}, {"count": count})
+            done = run.confirm(name, found["version"])
+            shown = export_fake.goes_to_the_background(self, run, done, STATE["added"], "pearnly_cowork.stocktake.service.export")
+            self.assertEqual((STATE["closed"], STATE["exported"], shown["status"]), (closed, [count], "entered"))
 
     def test_a_closed_count_is_not_offered_for_closing(self):
         self.assertEqual(guide.count_options({"answers": {"action": "close"}}, codes=["T2"])["options"], [])
