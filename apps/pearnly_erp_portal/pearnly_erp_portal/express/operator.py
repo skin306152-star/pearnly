@@ -1402,7 +1402,7 @@ def withdraw(company, doc_ids) -> dict:
             if not str(job.request_key or "").startswith(push.OPERATOR_KEY):
                 out[doc_id] = "settled"
                 continue
-            if jobs.request_cancel(current).get("status") != "cancelled":  # loop-query: 同上
+            if jobs.request_cancel(current, STOPPED_REASON).get("status") != "cancelled":  # loop-query: 同上
                 out[doc_id] = "writing"
                 continue
         row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job"], as_dict=True, for_update=True) or {}  # loop-query: 同上

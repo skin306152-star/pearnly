@@ -3152,6 +3152,7 @@ class OperatorStop(PushModule):
 
         def cancel(name, reason="cancelled"):
             asked.append(name)
+            self.assertEqual(reason, "[OPERATOR_STOPPED]")  # 电脑没写成就撤掉时，单据上也记「已停止」、可以继续
             if rows[name]["status"] == "queued":
                 rows[name]["status"] = "cancelled"
             return dict(rows[name])
@@ -3212,6 +3213,12 @@ class OperatorExclusion(PushModule):
                 mock.patch.object(self.push.jobs, "cancel", lambda name, reason: cancelled.append((name, reason))):
             self.assertTrue(self.push.release_operator(self.push.PURCHASE, "PI-1"))
         self.assertEqual(cancelled, [("J1", "replaced")])
+        self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_job"]), ("queued", None))
+        # 停止时电脑正拿着、没写成就撤掉的那件（12-22）：不用再撤，单据回到排队，「继续」才交得出去
+        docs["PI-1"].update(ledger_state="failed", ledger_job="J1")
+        with mock.patch.object(self.push.jobs, "find_by_name", lambda name: {**held, "status": "cancelled"}), \
+                mock.patch.object(self.push.jobs, "cancel", side_effect=AssertionError("must not cancel")):
+            self.assertTrue(self.push.release_operator(self.push.PURCHASE, "PI-1"))
         self.assertEqual((docs["PI-1"]["ledger_state"], docs["PI-1"]["ledger_job"]), ("queued", None))
         for other in ({**held, "request_key": "erp:purchase:PI-1@x"}, {**held, "status": "leased"}):
             docs["PI-1"].update(ledger_state="failed", ledger_job="J1")
