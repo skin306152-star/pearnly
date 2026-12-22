@@ -198,6 +198,7 @@ erpnext.PointOfSale.ItemDetails = class {
 				parent: this.$form_container.find(`.${fieldname}-control`),
 				render_input: true,
 			});
+			frappe.pearnly.tidy_number(this[`${fieldname}_control`]); // 数量不带多余的 .000（同各编辑页）
 			this[`${fieldname}_control`].set_value(item[fieldname]);
 		});
 

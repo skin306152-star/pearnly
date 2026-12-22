@@ -568,7 +568,8 @@
 		};
 		const show_items = items => {
 			const list = Array.isArray(items) ? items : [];
-			shown_items = list.map(row => ({name: row?.name ?? "", qty: row?.qty ?? "", price: row?.price ?? "",
+			// 数量显示同复核卡（3.00 → 3）；没改过的格子不写回，记录里仍是识别原文（`collect_into`）
+			shown_items = list.map(row => ({name: row?.name ?? "", qty: p.quantity_text(row?.qty), price: row?.price ?? "",
 				// 旧版：金额没有 `subtotal` 时显示 `amount`，改过就写回 `subtotal`。
 				subtotal: row?.subtotal ?? row?.amount ?? "", posting_kind: row?.posting_kind || "", location: row?.location || ""}));
 			items_form.fields_dict.lines.$wrapper.empty();

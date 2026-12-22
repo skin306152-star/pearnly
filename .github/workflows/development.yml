@@ -619,6 +619,8 @@ jobs:
         run: node --test tests/test-desk-list-freeze.cjs
       - name: Verify tables with Select Columns are redrawn when the window width crosses between phone and desktop
         run: node tests/test-table-pick-resize.cjs
+      - name: Check quantities read without trailing zeros and full-width controls start their own section
+        run: node tests/test-field-rows.cjs
       - name: Verify the Desk text cache
         run: node --test tests/test-desk-texts.cjs
       - name: Verify the narrow-screen breadcrumb menu lists each destination once

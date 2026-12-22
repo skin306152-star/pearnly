@@ -11,16 +11,22 @@ const vm = require('node:vm');
 const source = fs.readFileSync(
   'apps/pearnly_core/pearnly_core/public/desk/product.js', 'utf8');
 
+// 框架的小数控件：按精度补零（`format_number(value, …, precision)`）
+class ControlFloat {
+  constructor(df, more = {}) { Object.assign(this, { df, ...more }); }
+  format_for_input(value) { return value == null ? '' : Number(value).toFixed(this.df.precision || 3); }
+}
+
 function load() {
   const context = {
     frappe: {
       provide() {}, pearnly: {}, boot: {}, re_route: {}, model: {},
       // 共享层会替换 `frappe.ui.Sidebar`（`class ProductSidebar extends NativeSidebar`），
       // 假环境里要给出一个，否则整支脚本在加载时就抛错（2026-09-23 之前就是这么红的）。
-      ui: { Sidebar: class {} }, breadcrumbs: { set_custom_breadcrumbs() {} },
+      ui: { Sidebar: class {}, form: { ControlFloat } }, breadcrumbs: { set_custom_breadcrumbs() {} },
       datetime: { str_to_user: value => value },
     },
-    window: {}, document: { body: { classList: { add() {} } } },
+    window: {}, locals: {}, document: { body: { classList: { add() {} } } },
     $: () => ({ on() {} }), __: key => key,
   };
   vm.runInNewContext(source, context);
@@ -37,6 +43,17 @@ const kinds = (fields) => [...fields].map(field =>
 
 (async () => {
   const p = load();
+
+  // 0) 数量不带多余的 0（用户 12-22：卡片显示 3，编辑格也显示 3）：文本格、表格内的格子；金额与不在表格里的控件不动。
+  assert.deepEqual(['3.00', '1.50', '1,200.00', '10.00', '-2.0', '100', '', null, undefined, 3, '3 กล่อง', '0.00'].map(p.quantity_text),
+    ['3', '1.5', '1,200', '10', '-2', '100', '', '', '', '3', '3 กล่อง', '0']);
+  const float = { fieldtype: 'Float', precision: 6 };
+  assert.equal(new ControlFloat(float, { grid: {} }).format_for_input(2.5), '2.5');
+  assert.equal(new ControlFloat(float, { layout: { grid: {} } }).format_for_input(3), '3');
+  assert.equal(new ControlFloat({ fieldtype: 'Currency', precision: 2 }, { grid: {} }).format_for_input(3), '3.00');
+  assert.equal(new ControlFloat(float).format_for_input(3), '3.000000');
+  assert.equal(p.tidy_number(new ControlFloat(float)).format_for_input(0.125), '0.125');
+  console.log('PASS quantities read without trailing zeros in text cells and grid cells, amounts keep two decimals');
 
   // 1) 四个字段 + 整行控件：字段两栏（每栏两个），整行控件另起一节。
   assert.deepEqual(

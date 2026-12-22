@@ -27,6 +27,22 @@ frappe.provide("frappe.pearnly");
 	// 这里只改**显示**这一层（包一层 format_for_input 去尾零），值不动 —— 输入解析
 	// （`parse` → `flt(value, precision)`）走的是另一条路，所以"2.5"照样能输入、不会被四舍五入。
 	// 金额（Currency）不在这里改：钱固定两位。
+	// 文本格里的数量（识别原文「3.00」、导入文件里的数）：同一口径去掉小数末尾的 0，不是这种写法的原样，千分位照旧
+	// （同服务端 `tax_documents.amounts.quantity`，用户 12-22）。只用于显示：没改过的格子由各页照原值存。
+	p.quantity_text = (value) => {
+		const text = String(value ?? "").trim();
+		return /^-?[\d,]+\.\d+$/.test(text) ? text.replace(/\.?0+$/, "") : text;
+	};
+	// 表格里的格子（原生 Grid 行内编辑、展开的行）是框架点到才建的控件，`p.tidy_number` 挂不到：在小数控件上按「在表格里」同样去尾零。
+	const float_control = frappe.ui?.form?.ControlFloat?.prototype;
+	if (float_control?.format_for_input && !float_control.pearnly_grid_tidy) {
+		float_control.pearnly_grid_tidy = true;
+		const native_format = float_control.format_for_input;
+		float_control.format_for_input = function (value) {
+			const text = native_format.call(this, value);
+			return (this.grid || this.layout?.grid) && ["Float", "Percent"].includes(this.df?.fieldtype) ? p.quantity_text(text) : text;
+		};
+	}
 	p.tidy_number = (field) => {
 		const type = field?.df?.fieldtype;
 		if (!field || !["Float", "Percent"].includes(type) || field.pearnly_tidy) return field;
