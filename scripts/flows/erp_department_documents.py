@@ -3,6 +3,7 @@
 - 新建采购单 / 销售单：表单上看得到「部门」一格，下拉只有本公司启用的部门。
 - 出库：列表「新建」弹窗里选部门、提交 → 库里那张单记着它；调拨弹窗没有这一格。
 - 采购列表：有「部门」一列显示名称，按部门筛只剩带它的单；没带部门的那张不在里面。
+- 列表筛选里选部门：只列本公司的，「新建」与箭头开我们自己的部门弹窗，不进框架原生表单。
 - 只读详情显示部门名称，不显示内部编号；出库单打印「แผนก」一格印「编号 · 名称」。
 - 服务端：别家公司 / 停用的部门存不进去。
 """
@@ -94,6 +95,21 @@ const like=await frappe.call({{method:'pearnly_erp_portal.purchasing.api.api_pur
 const cells=[...document.querySelectorAll('.result [data-fieldname="department_name"]')].map(e=>e.innerText.trim());
 return {{column: cells.length>0, shown: cells.includes({label}), filtered: got.message.items.map(r=>r.name), like: like.message.items.map(r=>r.name),
   names: got.message.items.map(r=>r.department_name)}};"""},
+        # 原生筛选行里的「部门」：同一个控件类、同一份字段定义，只是没有各页给的 `only_select` / `get_query`
+        {"name": "筛选里的部门", "js": JS + CAPTURE + f"""
+frappe.set_route('pearnly-purchase'); await until(()=>frappe.get_route().length===1&&document.querySelector('.result .list-row-container'), 25000); await idle();
+const df=frappe.meta.get_docfield('Purchase Document','department'); if(!df) return {{error:'no meta'}};
+const box=$('<div>').appendTo(document.querySelector('.page-container:not([style*="none"]) .page-body')||document.body);
+const c=frappe.ui.form.make_control({{df:{{...df, hidden:0, read_only:0, depends_on:''}}, parent:box, render_input:true}}); c.refresh();
+const input=c.$input[0], lists=[]; input.focus();
+for(const text of [{js_value(params['tag'])}, {js_value('F' + params['tag'])}]){{ setInput(input,text);
+  await until(()=>c.$input.cache['ERP Department']&&c.$input.cache['ERP Department'][text], 10000); await idle(); lists.push((c.awesomplete._list||[]).map(o=>[o.value,o.label||'']));}}
+const shown=n=>window.cur_dialog&&cur_dialog.$wrapper.is(':visible')&&cur_dialog.fields_dict.department_code?cur_dialog:null;
+frappe.pearnly.open_link_create('ERP Department', c.$input, c); const made=await until(shown, 15000); const creating=!!made&&!made.fields_dict.department_code.get_value();
+if(made){{await sleep(600); made.hide(); await until(()=>!made.$wrapper.is(':visible'),5000); await sleep(300);}}
+frappe.pearnly.open_link_record('ERP Department', {good}, c.$input, c); const opened=await until(shown, 15000);
+const code=opened?opened.fields_dict.department_code.get_value():''; if(opened){{await sleep(600); opened.hide();}}
+box.remove(); return {{options: lists[0], foreign: lists[1], creating, code, route: frappe.get_route()[0]}};"""},
         {"name": "采购详情", "js": JS + FIELD + f"""
 frappe.set_route('pearnly-purchase', {js_value(params['withit'])}); const box=await until(()=>form(), 25000); await idle();
 return {{text: box?box.innerText.replace(/\\s+/g,' ').trim():''}};"""},
@@ -124,6 +140,8 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): (r.get("value") or {}) for r in results}
     lists = by.get("采购列表", {})
     detail = by.get("采购详情", {}).get("text") or ""
+    pick = by.get("筛选里的部门", {})
+    actions = [value for value, _label in pick.get("options") or [] if str(value).endswith("__link_option") and "filter" not in value]
     form = lambda seen: seen.get("shown") is True and any(params["label"] in option for option in seen.get("options") or []) \
         and not any("ปิด " + params["tag"] in option or "อื่น " + params["tag"] in option for option in seen.get("options") or [])  # noqa: E731
     return [
@@ -134,6 +152,10 @@ def judge(params, results, camera_code=None):
         {"case": "the purchase list shows the department and filters by it", "seen": lists,
          "ok": lists.get("column") is True and lists.get("shown") is True and lists.get("filtered") == [params["withit"]]
          and lists.get("like") == [params["withit"]] and lists.get("names") == [params["label"]]},
+        {"case": "the list filter keeps to this company and opens our own department dialog, never the framework's form", "seen": pick,
+         "ok": actions == ["pearnly_create__link_option"] and any(value == params["good"] for value, _label in pick["options"])
+         and not any("แผนกอื่น" in label for _value, label in pick.get("foreign") or []) and pick.get("creating") is True
+         and pick.get("code") == params["code"] and pick.get("route") == "pearnly-purchase"},
         {"case": "the submitted purchase shows the name, not the internal number", "seen": detail,
          "ok": params["label"] in detail and params["good"] not in detail},
         {"case": "a stock out entry takes a department in its dialog", "seen": by.get("出库"),

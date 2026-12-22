@@ -1368,6 +1368,7 @@ datasets = ["new", "old"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/document_department.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/departments.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-fields.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/sales-fields.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-entry.js",

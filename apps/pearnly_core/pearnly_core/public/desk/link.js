@@ -11,7 +11,7 @@
  *   · 产品登记 `p.link_editors` 后，新建和箭头原地打开同一份主档弹窗；保存仅刷新主档候选。
  *     未登记弹窗的产品入口仍采用原有页面路由。
  *
- * 另外一条数据规矩也放在这里（一处规则、全站生效）：**仓库 / 收银台按当前公司联动**
+ * 另外一条数据规矩也放在这里（一处规则、全站生效）：**仓库 / 收银台 / 部门按当前公司联动**
  * （`p.link_query_default`）。仓库属于公司（一租户多公司），别家的仓选出来只会得到空列表。
  *
  * 下拉浮层的几何、白底、深色文字仍归官方组件，我们只换强调色（见 `product.css`）。
@@ -115,14 +115,14 @@
 		return true;
 	};
 
-	// ── 数据联动：公司的仓库 / 收银台 ────────────────────────────────────────
+	// ── 数据联动：公司的仓库 / 收银台 / 部门 ────────────────────────────────────────
 	// 只在这一条关系上兜底（没写 `get_query` 的字段也吃得到）；调用方自己写了就以它为
 	// 准 —— 各页要加别的条件（如 `is_active`）仍照写。筛选弹层里的 Link 控件是同一个
 	// 控件类，所以"筛选里的仓库"也自动跟着当前公司，不用另写一份。
 	p.link_query_default = doctype => {
 		const company = frappe.boot.pearnly_company || "";
 		if (!company) return null;
-		return ["ERP Warehouse", "ERP POS Terminal"].includes(doctype)
+		return ["ERP Warehouse", "ERP POS Terminal", "ERP Department"].includes(doctype)
 			? {filters: {company}} : null;
 	};
 

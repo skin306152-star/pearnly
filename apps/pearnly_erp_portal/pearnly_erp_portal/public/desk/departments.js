@@ -8,11 +8,52 @@
 (() => {
 	const p = frappe.pearnly;
 
-	p.departments = async (page, t) => {
+	p.departments = async (page, t, inline = null) => {
 		const api = "pearnly_erp_portal.masters.departments.";
 		const can_manage = () => Boolean(frappe.model.can_write("ERP Department"));
 		let list = null, managed = false;
 		const can_create = () => can_manage() && !managed;
+
+		const status_options = () => [t("company.status.active"), t("company.status.inactive")].join("\n");
+		const status_value = label => (label === t("company.status.inactive") ? 0 : 1);
+		function editor(row) {
+			const is_new = !row;
+			// 账本读回的、或自己没有维护权：各栏只读、保存键不可点（服务端同一口径）
+			const locked = Boolean(row?.ledger) || !can_manage();
+			const field = (fieldname, label, options = {}) => ({fieldname, label: t(label), fieldtype: "Data",
+				default: row?.[fieldname] || "", read_only: locked ? 1 : 0, ...options});
+			const dialog = p.dialog(is_new ? t("company.newDepartment") : row.department_name, [
+				field("department_code", "company.col.departmentCode", {reqd: 1, length: 20}),
+				field("department_name", "company.col.department", {reqd: 1, length: 140,
+					default: row?.department_name || inline?.initial || ""}),
+				field("name_alt", "company.col.departmentNameAlt", {length: 140}),
+				field("short_name", "company.col.shortName", {length: 30}),
+				{fieldname: "is_active", label: t("company.col.status"), fieldtype: "Select", options: status_options(),
+					read_only: locked ? 1 : 0,
+					default: Number(row ? row.is_active : 1) ? t("company.status.active") : t("company.status.inactive")},
+			], is_new ? t("company.newDepartment") : __("Save"), async (values, dialog) => {
+				const body = {department_code: values.department_code, department_name: values.department_name,
+					name_alt: values.name_alt || "", short_name: values.short_name || "",
+					is_active: status_value(values.is_active)};
+				const saved = await p.call(api + (is_new ? "api_create_department" : "api_update_department"),
+					is_new ? {company: frappe.boot.pearnly_company, ...body} : {name: row.name, ...body}, "POST");
+				dialog.hide();
+				p.success(t(is_new ? "company.notice.created" : "company.notice.saved"), "click");
+				await inline?.on_saved?.({...row, ...body, ...saved});
+				await list?.reload();
+			});
+			if (locked) dialog.get_primary_btn().prop("disabled", true);
+			return dialog;
+		}
+
+		if (inline) {
+			// 单据、筛选里部门选择框的「新建」与箭头：原地开同一份弹窗（照仓库，`warehouses.js`）；接了账本的公司直接说服务端那同一句
+			if (!inline.name) {
+				const {create_in} = await p.call(api + "api_list_departments", {company: frappe.boot.pearnly_company, limit: 1});
+				if (create_in) return frappe.msgprint(create_in);
+			}
+			return editor(inline.name ? await p.call("frappe.client.get", {doctype: "ERP Department", name: inline.name}) : null);
+		}
 
 		page.set_title(__("nav.departments"));
 		p.breadcrumbs({label: __("nav.departments"), route: p.subroute("pearnly-departments")});
@@ -38,36 +79,6 @@
 		function restore_new() {
 			if (!can_create()) return page.clear_primary_action();
 			page.set_primary_action(t("company.newDepartment"), () => editor(null));
-		}
-
-		const status_options = () => [t("company.status.active"), t("company.status.inactive")].join("\n");
-		const status_value = label => (label === t("company.status.inactive") ? 0 : 1);
-		function editor(row) {
-			const is_new = !row;
-			// 账本读回的、或自己没有维护权：各栏只读、保存键不可点（服务端同一口径）
-			const locked = Boolean(row?.ledger) || !can_manage();
-			const field = (fieldname, label, options = {}) => ({fieldname, label: t(label), fieldtype: "Data",
-				default: row?.[fieldname] || "", read_only: locked ? 1 : 0, ...options});
-			const dialog = p.dialog(is_new ? t("company.newDepartment") : row.department_name, [
-				field("department_code", "company.col.departmentCode", {reqd: 1, length: 20}),
-				field("department_name", "company.col.department", {reqd: 1, length: 140}),
-				field("name_alt", "company.col.departmentNameAlt", {length: 140}),
-				field("short_name", "company.col.shortName", {length: 30}),
-				{fieldname: "is_active", label: t("company.col.status"), fieldtype: "Select", options: status_options(),
-					read_only: locked ? 1 : 0,
-					default: Number(row ? row.is_active : 1) ? t("company.status.active") : t("company.status.inactive")},
-			], is_new ? t("company.newDepartment") : __("Save"), async (values, dialog) => {
-				const body = {department_code: values.department_code, department_name: values.department_name,
-					name_alt: values.name_alt || "", short_name: values.short_name || "",
-					is_active: status_value(values.is_active)};
-				await p.call(api + (is_new ? "api_create_department" : "api_update_department"),
-					is_new ? {company: frappe.boot.pearnly_company, ...body} : {name: row.name, ...body}, "POST");
-				dialog.hide();
-				p.success(t(is_new ? "company.notice.created" : "company.notice.saved"), "click");
-				await list?.reload();
-			});
-			if (locked) dialog.get_primary_btn().prop("disabled", true);
-			return dialog;
 		}
 
 		list = p.list({page, doctype: "ERP Department", compact_columns: true, selectable: true, on_selection: selection,
@@ -98,4 +109,6 @@
 		await list.ready;
 		return () => list?.destroy();
 	};
+	p.link_editors["ERP Department"] = async context => p.departments(null, await p.texts("company."), context);
+	p.link_editors["ERP Department"].label = __("Department");
 })();

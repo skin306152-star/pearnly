@@ -136,13 +136,16 @@ function fakeLinkButton() {
   opted_out.pearnly_link_options('ERP Supplier');
   assert.deepEqual(values_of(opted_out), ['WH-00003']);
 
-  // 8) 仓库 / 收银台按当前公司联动；调用方自己写的过滤不覆盖；别的 doctype 不管
+  // 8) 仓库 / 收银台 / 部门按当前公司联动；调用方自己写的过滤不覆盖；别的 doctype 不管
   const auto = new b.ControlLink({options: 'ERP Warehouse', fieldname: 'warehouse'});
   auto.make_input();
   assert.deepEqual(plain(auto.df.get_query), {filters: {company: 'CO-00552'}});
   const terminal = new b.ControlLink({options: 'ERP POS Terminal'});
   terminal.make_input();
   assert.deepEqual(plain(terminal.df.get_query), {filters: {company: 'CO-00552'}});
+  const department = new b.ControlLink({options: 'ERP Department'});
+  department.make_input();
+  assert.deepEqual(plain(department.df.get_query), {filters: {company: 'CO-00552'}});
   const own_query = {filters: {is_active: 1}};
   const explicit = new b.ControlLink({options: 'ERP Warehouse', get_query: own_query});
   explicit.make_input();

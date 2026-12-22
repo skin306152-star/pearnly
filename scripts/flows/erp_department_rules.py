@@ -54,6 +54,9 @@ def steps(params, camera_code=None):
              "const d=window.__dlgs[window.__dlgs.length-1]; if(!d||!d.fields_dict.department_code) return {error:'no department dialog'};"
              "const out={read_only:['department_code','department_name','name_alt','short_name','is_active'].every(f=>!!d.fields_dict[f].df.read_only),"
              " save_disabled: !!d.get_primary_btn().prop('disabled')}; d.hide(); return out;"},
+            {"name": "选择框新建", "js": IDLE + "const n=window.__dlgs.length; const d=await frappe.pearnly.link_editors['ERP Department']({}); await idle();"
+             "const out={message:(d&&d.$wrapper?d.$wrapper.text():'').trim().length>0, form: window.__dlgs.slice(n).some(x=>x.fields_dict.department_code)};"
+             "await new Promise(r=>setTimeout(r,600)); d&&d.hide&&d.hide(); return out;"},
             {"name": "接口新建", "js": IDLE + create + "return made;"},
         ]
     return [
@@ -83,6 +86,8 @@ def judge(params, results, camera_code=None):
              "ok": page.get("primary") is False and set(params["synced"]) <= set(page.get("codes") or [])},
             {"case": "synced department is read-only", "seen": opened,
              "ok": opened.get("read_only") is True and opened.get("save_disabled") is True},
+            {"case": "New from a picker says where to create it, no form", "seen": by.get("选择框新建"),
+             "ok": by.get("选择框新建") == {"message": True, "form": False}},
             {"case": "server refuses a new department", "seen": again, "ok": again.get("ok") is False},
         ]
     made, found = by.get("新建部门", {}), by.get("搜索", {})
