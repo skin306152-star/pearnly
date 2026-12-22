@@ -1,4 +1,4 @@
-{#- 调拨单 / 物料调整单（A4 横，每页 10 行；没有样板，同第一批风格，12-22）。文字按打印语言取自 `_stock_labels.html`，
+{#- 调拨单 / 物料调整单（A4 横，每页 10 行；没有样板，同第一批风格，12-22）。单据是签字留档用的，不做报表式的汇总卡片。文字按打印语言取自 `_stock_labels.html`，
     数据见 `printing.context._stock_move`。 -#}
 {% from "pearnly_erp_portal/printing/templates/_parts.html" import styles, head, items, remarks, sign %}
 {% from "pearnly_erp_portal/printing/templates/_labels.html" import vehicle %}
@@ -10,13 +10,9 @@
 <style>
 {% if title_px %}.print-format .pp-title-th { font-size: {{ title_px }}px; }
 {% endif %}{% if FONTS[ctx.lang] %}.print-format .pp { font-family: "PearnlyPrint", {{ FONTS[ctx.lang] }}, "Loma", "FreeSerif", sans-serif; }
-{% endif %}.print-format td.pm-cell { border: 1px solid #cfe1d4; border-radius: 6px; padding: 6px 12px 7px !important; vertical-align: middle !important; }
-.print-format td.pm-strong { border: 1.5px solid #1d6a3b; background: #f1f8f3; }
-.print-format td.pm-less { border: 1.5px solid #b3423a; background: #fdf3f2; }
+{% endif %}.print-format td.pm-place { border: 1.5px solid #1d6a3b; border-radius: 6px; background: #f1f8f3; padding: 6px 12px 7px !important; vertical-align: middle !important; }
 .print-format .pm-label { font-size: 10.5px; color: #3c5a47; }
 .print-format .pm-big { font-size: 19px; font-weight: bold; line-height: 1.25; color: #1f4f33; }
-.print-format td.pm-less .pm-big, .print-format td.pm-less .pm-label { color: #8f2d26; }
-.print-format .pm-note { font-size: 11px; }
 .print-format td.pm-arrow { width: 62px; vertical-align: middle !important; }
 .print-format .pm-arrow table { width: 46px; margin: 0 8px; }
 .print-format .pm-arrow td { vertical-align: middle !important; }
@@ -44,23 +40,23 @@
 {% endfor %}
 {% set unit_words = {"serial_no": w("serial_no"), "secondary_no": w("secondary_no"), "color": w("color")} %}
 {% macro both(key) -%}{{ w(key) }}{% if ctx.lang != "en" %} / {{ en(key) }}{% endif %}{%- endmacro %}
-{% macro express() -%}{% if ctx.express_no %}<div class="pm-note">{{ w("express_no") }}: {{ ctx.express_no | e }}</div>{% endif %}{%- endmacro %}
+{% macro info(key, value) -%}
+<tr><td class="pp-k">{{ w(key) }}{% if ctx.lang != "en" %} ({{ en(key) }}){% endif %}</td><td class="pp-c">:</td><td><div class="pp-line">{{ value | e }}</div></td></tr>
+{%- endmacro %}
 {% macro moved() -%}
 <table style="margin-top: 8.5px"><tr>
-  <td class="pm-cell pm-strong"><div class="pm-label">{{ both("from_warehouse") }}</div><div class="pm-big">{{ ctx.from_warehouse | e }}</div></td>
+  <td class="pm-place"><div class="pm-label">{{ both("from_warehouse") }}</div><div class="pm-big">{{ ctx.from_warehouse | e }}</div></td>
   <td class="pm-arrow"><table><tr><td><div class="pm-shaft"></div></td><td style="width: 18px"><div class="pm-tip"></div></td></tr></table></td>
-  <td class="pm-cell pm-strong" style="width: 38%"><div class="pm-label">{{ both("to_warehouse") }}</div><div class="pm-big">{{ ctx.to_warehouse | e }}</div></td>
-  <td class="pp-gap"></td>
-  <td class="pm-cell" style="width: 17%"><div class="pm-label">{{ both("total") }}</div><div class="pm-big">{{ ctx.item_total }} {{ w("rows") }}</div>{% if ctx.qty_total %}<div class="pm-note">{{ ctx.qty_total | e }}</div>{% endif %}{{ express() }}</td>
+  <td class="pm-place" style="width: 47%"><div class="pm-label">{{ both("to_warehouse") }}</div><div class="pm-big">{{ ctx.to_warehouse | e }}</div></td>
 </tr></table>
+{% if ctx.express_no %}<table style="margin-top: 8.5px"><tr><td class="pp-box"><table class="pp-f pp-fdoc">{{ info("express_no", ctx.express_no) }}</table></td></tr></table>{% endif %}
 {%- endmacro %}
 {% macro adjusted() -%}
 {% if ctx.count %}<div class="pm-strip">{{ both("count") }}:&nbsp; <b>{{ ctx.count | e }}</b></div>{% endif %}
-<table style="margin-top: 8.5px"><tr>
-  <td class="pm-cell"><div class="pm-label">{{ both("warehouse") }}</div><div class="pm-big" style="font-size: 15px">{{ ctx.warehouses | join(" / ") | e }}</div>{{ express() }}</td>
-  {% for section in ctx.sections %}<td class="pp-gap"></td>
-  <td class="pm-cell {{ 'pm-strong' if section.key == 'increase' else 'pm-less' }}" style="width: 25%"><div class="pm-label">{{ both(section.key) }}</div><div class="pm-big">{{ section.count }} {{ w("rows") }}</div></td>{% endfor %}
-</tr></table>
+<table style="margin-top: 8.5px"><tr><td class="pp-box"><table class="pp-f pp-fdoc">
+  {{ info("warehouse", ctx.warehouses | join(" / ")) }}
+  {% if ctx.express_no %}{{ info("express_no", ctx.express_no) }}{% endif %}
+</table></td></tr></table>
 {%- endmacro %}
 {% macro adjust_items(page) -%}
 <div class="pp-items"><table>

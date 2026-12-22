@@ -106,13 +106,13 @@ def signed(value) -> str:
     return ("+" if d(value) > 0 else "") + qty(value)
 
 
-def same_unit_total(rows: list, sign: bool = True) -> str:
+def same_unit_total(rows: list) -> str:
     """单位全一样时的合计数量「数量 单位」；单位不一样加起来没有意义，留空。"""
     units = {row.get("unit") or "" for row in rows}
     if len(units) != 1 or not rows:
         return ""
     total = sum(d(row["value"]) for row in rows)
-    return f"{signed(total) if sign else qty(total)} {units.pop()}".strip()
+    return f"{signed(total)} {units.pop()}".strip()
 
 
 def adjust_pages(sections: list, size: int = ROWS_PER_PAGE) -> list:

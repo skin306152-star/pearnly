@@ -206,8 +206,9 @@ def _costs(doc) -> dict:
 
 
 def _stock_move(doc) -> dict:
-    """调拨单 / 物料调整单：先印这张单做了什么（从哪个仓到哪个仓；增加、减少各几条），再列明细（用户 12-22「按照主要的事件展示」）。
-    调整单按增加 / 减少分两段，数量带正负，各行可以不同仓（同界面）；成本见 `_costs`。"""
+    """调拨单 / 物料调整单：调拨先印从哪个仓到哪个仓，调整按增加 / 减少分段（用户 12-22「按照主要的事件展示」）；
+    单据是签字留档用的，不做报表式的汇总卡片（用户 12-22）。
+    调整单数量带正负，各行可以不同仓（同界面）；成本见 `_costs`。"""
     from pearnly_erp_portal.inventory import documents, warehouses
 
     company = frappe.db.get_value("ERP Warehouse", doc.warehouse, "company")
@@ -231,10 +232,9 @@ def _stock_move(doc) -> dict:
     ctx.update(lang=contracts.print_language(frappe.local.lang), express_no=doc.ledger_docnum or "")
     if doc.direction == TRANSFER:
         ctx.update(pages=contracts.pages(rows), from_warehouse=places.get(doc.warehouse, ""), to_warehouse=places.get(doc.to_warehouse, ""),
-                   item_total=len(rows), qty_total=contracts.same_unit_total(rows, sign=False), signs=["issued", "approved", "received"])
+                   signs=["issued", "approved", "received"])
     else:
-        sections = contracts.adjust_sections(rows)
-        ctx.update(pages=contracts.adjust_pages(sections), sections=sections,
+        ctx.update(pages=contracts.adjust_pages(contracts.adjust_sections(rows)),
                    warehouses=list(dict.fromkeys(row["warehouse"] for row in rows if row["warehouse"])),
                    count=frappe.db.get_value(COUNT, doc.stock_count, "title") or doc.stock_count if doc.stock_count else "",
                    signs=["prepared", "checked", "approved"])

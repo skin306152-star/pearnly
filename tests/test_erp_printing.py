@@ -143,11 +143,10 @@ class StockMoves(unittest.TestCase):
                "currency": "THB", "express_no": "", "page_count": 1}
         if kind == "transfer":
             lines = lines or rows(2)
-            ctx.update(pages=C.pages(lines), from_warehouse="01 · A", to_warehouse="02 · B", item_total=len(lines), qty_total="3 ชิ้น",
+            ctx.update(pages=C.pages(lines), from_warehouse="01 · A", to_warehouse="02 · B",
                        signs=["issued", "approved", "received"])
         else:
-            sections = C.adjust_sections(lines or self.lines(5, -2))
-            ctx.update(pages=C.adjust_pages(sections), sections=sections, warehouses=["01 · A"], count="", signs=["prepared", "checked", "approved"])
+            ctx.update(pages=C.adjust_pages(C.adjust_sections(lines or self.lines(5, -2))), warehouses=["01 · A"], count="", signs=["prepared", "checked", "approved"])
         ctx.update(over)
         return render("stock_move", **ctx)
 
@@ -189,7 +188,7 @@ class StockMoves(unittest.TestCase):
 
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
     def test_both_slips_in_each_language(self):
-        expected = {"transfer": {"th": ("ใบโอนย้ายสินค้า", "คลังต้นทาง", "2 รายการ", "ผู้จ่ายสินค้า"), "zh": ("调拨单", "调出仓库", "2 条明细", "发货人"),
+        expected = {"transfer": {"th": ("ใบโอนย้ายสินค้า", "คลังต้นทาง", "ผู้จ่ายสินค้า"), "zh": ("调拨单", "调出仓库", "发货人"),
                                  "ja": ("移動伝票", "移動元倉庫", "出庫者"), "en": ("STOCK TRANSFER", "From Warehouse", "Issued by")},
                     "adjust": {"th": ("ใบปรับปรุงสินค้า", "เพิ่ม / Increase", "ลด / Decrease", "ผู้จัดทำ"),
                                "zh": ("物料调整单", "增加 / Increase", "减少 / Decrease", "单位成本", "制单人"),
@@ -204,6 +203,9 @@ class StockMoves(unittest.TestCase):
                 if lang != "th":  # 别的语言不混进泰文栏名
                     self.assertNotIn("วันที่", html, (kind, lang))
                     self.assertNotIn("เลขที่", html, (kind, lang))
+                self.assertIn("EX-9", self.slip(kind, lang, express_no="EX-9"))
+        self.assertNotIn("条明细", self.slip("transfer", "zh"))  # 不做汇总卡片（用户 12-22）；调整单只有两段各自的小计
+        self.assertEqual(self.slip("adjust", "zh").count("条明细"), 2)
         self.assertNotIn("ต้นทุน", self.slip("transfer"))  # 调拨不印成本
 
     @unittest.skipUnless(jinja2, "jinja2 not installed (runs in the candidate checks on the production image)")
