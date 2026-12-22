@@ -336,11 +336,13 @@ def pending_items(tool_input) -> str:
     row = _company(tool_input) if tool_input.get("company") or _filed()[0] else None
     if tool_input.get("company") and not row:
         return _no_company(tool_input)
-    found = pending.pending(row.name if row else None, PENDING_MAX, tool_input.get("search"))
+    offset = max(0, int(tool_input.get("offset") or 0))
+    found = pending.pending(row.name if row else None, PENDING_MAX, tool_input.get("search"), offset)
     items = [{key: item.get(key) for key in ("document", "company", "code", "reason_label", "invoice_no", "counterparty",
                                              "amount", "date", "filename") if item.get(key) not in (None, "")}
              for item in found["items"]]
-    return _json({"company": row.name if row else None, "count": found["count"], "items": items})
+    return _json({"company": row.name if row else None, "count": found["count"], "offset": offset,
+                  "next_offset": offset + PENDING_MAX if offset + PENDING_MAX < found["count"] else None, "items": items})
 
 
 def note_save(tool_input) -> str:
@@ -676,8 +678,10 @@ TOOLS = [
                     "they can be entered into Express or MR.ERP, newest first, with the reason (code and reason_label) "
                     "and the invoice number, counterparty, amount and date. Look a document up with "
                     "cowork_document_detail (its checks and push reason) and cowork_document_original to find the "
-                    "cause. Without company it covers the company this conversation is filed under, or all companies.",
-     "input_schema": {"type": "object", "properties": {"company": COMPANY_PROP, "search": {"type": "string"}}},
+                    "cause. Up to 50 per call: count is how many there are; pass next_offset as offset for the next page. "
+                    "Without company it covers the company this conversation is filed under, or all companies.",
+     "input_schema": {"type": "object", "properties": {"company": COMPANY_PROP, "search": {"type": "string"},
+                                                       "offset": {"type": "integer", "minimum": 0}}},
      "handler": "pearnly_cowork.assistant.company_tools.pending_items"},
     {"name": "cowork_companies", "label": "Listed companies",
      "description": "List the firm's client companies (the company masters shared by the whole firm): id, title, "

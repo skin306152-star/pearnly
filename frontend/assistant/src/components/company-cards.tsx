@@ -16,6 +16,8 @@
 // 文案走 i18n.ts 的 co；样式只用 globals.css 的 .cc-* 与变量。
 
 import { ArrowRightIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, LoaderIcon, PlusIcon, XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   createContext,
   type FC,
@@ -799,9 +801,7 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
   return (
     <PanelCard id="choices" title={co.remembered} summary={co.card.choices(list.length)} slot="cc-company-choices">
       {list.length > CHOICES_STEP && (
-        <label className="cc-search">
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("search")} placeholder={t("search")} />
-        </label>
+        <Input type="search" value={search} onChange={(e) => setSearch(e.currentTarget.value)} aria-label={t("search")} placeholder={t("search")} />
       )}
       {groups.map(([section, rows]) => (
         <div key={section} className="flex flex-col">
@@ -820,10 +820,10 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
             />
           ))}
           {rows.length > (limits[section] ?? CHOICES_STEP) && (
-            <button type="button" className="cc-show-more" data-slot="cc-choices-more"
+            <Button type="button" variant="ghost" size="sm" className="self-start" data-slot="cc-choices-more"
               onClick={() => setLimits((l) => ({ ...l, [section]: (l[section] ?? CHOICES_STEP) + CHOICES_STEP }))}>
               {co.showMore}
-            </button>
+            </Button>
           )}
         </div>
       ))}
