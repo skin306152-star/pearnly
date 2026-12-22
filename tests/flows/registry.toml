@@ -4595,6 +4595,35 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.company.masters.emptied"
+title = "ERP 主档「有 → 空」：一次读空不停用同步来的档、照样选得到；连续读空满一天才停用，读回来再启用（12-22）"
+module = "scripts/flows/erp_masters_emptied.py"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py",
+  "apps/pearnly_core/pearnly_core/ledger_sync/emptied_masters.py",
+]
+
+[[flow]]
+id = "cowork.connections.masters-emptied"
+title = "Cowork 主档「有 → 空」：旧版误报沿用上次且照样能推；新版报空、连续读空满一天、点「重新读取」三种真清空照落（12-22）"
+module = "scripts/flows/cowork_masters_emptied.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/connections/collector.py",
+  "apps/pearnly_core/pearnly_core/ledger_sync/emptied_masters.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.direction-peek"
 title = "Cowork 版 CC 引导：判不出方向的票先问方向（源题），点了方向同一张卡当场补出依赖题、改选重算，不提交不换卡；作答后到复核（车 2 开始前一次判全，12-18）"
 module = "scripts/flows/cowork_cc_guide_direction_peek.py"
