@@ -1426,6 +1426,7 @@ BROKEN = ("failed", "uncertain", "cancelled")
 # 原先永远拿回那份失败的）。出了结果、还在跑的、被取消的照旧拿回原来那份。失败的不扣费，新的那次照常扣。
 RETRY_STATES = ("failed", "uncertain")
 RECOGNIZE_ATTEMPTS = 5  # 同一个附件最多识别几次（第 2 次起请求号带「:次数」）
+RECOGNIZE_KEYS = 50  # 连同不算次数的（服务停了、余额不足）最多用几个请求号：每次都从第一个号查起，不无限加长
 ITEMS_SHOWN = 30
 # 对话里能交给识别的：票据照片与 PDF（HEIC 照片在对话上传时已转成 JPEG），以及表格（改好发回的复核工作簿走同一条
 # 识别路，同网页上传）。文本、Word 等不在这里识别：说不清是什么单据，识别服务只会回「文件是空的」这种误导的话。
@@ -1475,13 +1476,18 @@ def _admit(file_id, choices) -> dict:
         # 代录对话、这家公司的账本不能代录（12-22）：上传那一步已拒收，这里也不另交识别、不扣费，说同一句原因
         return {"file": file_id, "filename": filename, "status": "not_started", "reason": refused}
     try:
-        for attempt in range(1, RECOGNIZE_ATTEMPTS + 1):
+        counted = 0
+        for attempt in range(1, RECOGNIZE_KEYS + 1):
             key = base if attempt == 1 else f"{base}:{attempt}"
             source = originals.create(scope.default_workspace(), filename, content, key)
             frappe.db.commit()
             batch, earlier = _submit(source, key, choices)
             frappe.db.commit()
             if batch.get("state") not in RETRY_STATES:
+                break
+            # 识别服务停了、余额不足（12-22 起当场失败）不是这个附件的事，不算次数：恢复后同一个附件还能识别
+            counted += batch.get("last_code") not in ("recognition_unavailable", "insufficient_balance")
+            if counted >= RECOGNIZE_ATTEMPTS:
                 break
     except (Deferred, QueueFull) as exc:
         frappe.db.rollback()

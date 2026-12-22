@@ -63,9 +63,16 @@ class RunTiming(unittest.TestCase):
     def test_a_definite_refusal_ends_the_job_at_once(self):
         """没额度、余额不足这类重试也好不了的：当场落定失败（产品照常收到失败通知），不推迟到排队过期（12-22）。"""
         def handler():
-            raise Refused("recognition_unavailable")
+            raise Refused("recognition_unavailable", "credit balance is too low")
 
-        finish, line = self.run_work(handler)
+        # 错误日志在回滚之后才记、当场提交（回滚前记的会被冲掉）；十分钟内只记一条
+        order = []
+        cache = MagicMock()
+        cache.set.side_effect = [True]
+        with patch.object(work.frappe, "cache", cache, create=True), \
+                patch.object(work.frappe, "log_error", lambda **k: order.append(k["message"]), create=True):
+            finish, line = self.run_work(handler)
+        self.assertEqual(order, ["credit balance is too low"])
         finish.assert_called_once_with("W1", "failed", "recognition_unavailable")
         self.assertEqual(line["outcome"], "failed:recognition_unavailable")
 

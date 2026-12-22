@@ -78,7 +78,9 @@ def _refusal(name, detail):
     ``name``：SDK 的错误类名（甲骨文 502 正文的 ``error``）。12-22 线上账户余额用完：每份都重试到排队过期，人干等 30 分钟。"""
     from pearnly_core.execution import reasons
 
-    if name in ("AuthenticationError", "PermissionDeniedError", "NotFoundError") or "credit balance" in str(detail or "").lower():
+    said = str(detail or "").lower()
+    if (name in ("AuthenticationError", "PermissionDeniedError", "NotFoundError")
+            or "credit balance" in said or "usage limits" in said):  # 余额用完 / 到了账户自设的用量上限
         return reasons.UNAVAILABLE
     if name in ("BadRequestError", "UnprocessableEntityError", "RequestTooLargeError"):
         return reasons.FAILED
@@ -86,17 +88,13 @@ def _refusal(name, detail):
 
 
 def _raise_for(name, detail, reason, delay=5):
-    from pearnly_core.execution import reasons
     from pearnly_core.execution.errors import Deferred, Refused
 
     code = _refusal(name, detail)
     if not code:
         raise Deferred(reason, delay)
     frappe.logger("pearnly.ocr").error("Anthropic refused (%s): %s", name, str(detail or "")[:300])
-    if code == reasons.UNAVAILABLE and frappe.cache.set("pearnly:ocr:refused-logged", 1, nx=True, ex=600):
-        # 我们的账户出了问题（没额度、密钥失效）：每十分钟记一条错误日志，运维看得到
-        frappe.log_error(title="Recognition account refused", message=f"{name}: {str(detail or '')[:300]}")
-    raise Refused(code)
+    raise Refused(code, f"{name}: {str(detail or '')[:300]}")
 
 
 def _raise_for_response(response, reason, delay=5):
