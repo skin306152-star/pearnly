@@ -14,7 +14,12 @@
 - ``IMsRdpDrive`` ``{D28B5458-F694-47A8-8E61-40356A767E46}``（基类 IUnknown）：3 ``get_Name``、4 ``put_RedirectionState``、
   5 ``get_RedirectionState``。
 
-只设这几项，别的非脚本属性（``SendKeys``、各种警告框开关、密码相关）一律不碰：控件自己弹的框照常弹给人看。
+另设一项 ``IMsRdpClientNonScriptable5`` ``{4F6996D5-D7B1-412C-B0FF-063718566907}`` 的 ``AllowPromptingForCredentials``
+（63 put、64 get）为假：密码被拒时控件不再弹系统的「Windows 安全」要密码框（12-22 真机：框被连接窗口挡在后面，控件不发断开
+也不发登录失败，页面一直「正在连接」），把失败交回事件。微软 Learn 只写「为假时不能向用户要凭据」，没写随后发哪个事件——
+所以这一项尽力而为（旧控件没有这个接口、设不进去都照常连），兜底是 ``session.CONNECT_SECONDS`` 的连接总超时。
+
+别的非脚本属性（``SendKeys``、各种警告框开关）一律不碰：控件自己弹的别的框照常弹给人看。
 
 做法：先把动态盘关掉、重扫一遍本机盘，再逐个盘只让隧道盘的 ``RedirectionState`` 为真，其余全部为假；每一项设完都读回核对
 （CredSSP 读回为真、每个盘读回等于设的值）。找不到隧道盘、任何一步 HRESULT 失败、读回不符都抛 :class:`NonScriptableError`，
@@ -30,12 +35,16 @@ import sys
 from typing import Any, Callable, List, Optional
 
 IID_NONSCRIPTABLE3 = "{B3378D90-0728-45C7-8ED7-B6159FB92219}"
+IID_NONSCRIPTABLE5 = "{4F6996D5-D7B1-412C-B0FF-063718566907}"
 
 # IMsRdpClientNonScriptable3
 V_PUT_ENABLE_CREDSSP = 23
 V_GET_ENABLE_CREDSSP = 24
 V_PUT_REDIRECT_DYNAMIC_DRIVES = 25
 V_GET_DRIVE_COLLECTION = 30
+# IMsRdpClientNonScriptable5（基类 4 → 3；下标按 MIDL 生成的 MsTscAx.h 各级接口的声明顺序数，同一数法得 23 / 24 / 25 / 30）
+V_PUT_ALLOW_PROMPTING = 63
+V_GET_ALLOW_PROMPTING = 64
 # IMsRdpDriveCollection
 V_RESCAN_DRIVES = 3
 V_GET_DRIVE_BY_INDEX = 4
@@ -160,6 +169,7 @@ def apply(control: int, *, drive: str, enable_credssp: bool = True, calls: Optio
         _ok(hr, "EnableCredSspSupport read")
         if credssp != bool(enable_credssp):
             raise NonScriptableError("EnableCredSspSupport read back")
+        _no_credential_prompt(control, calls, owned)
         _ok(calls.put_bool(ns3, V_PUT_REDIRECT_DYNAMIC_DRIVES, False), "RedirectDynamicDrives")
         hr, drives = calls.get_ptr(ns3, V_GET_DRIVE_COLLECTION)
         if drives:
@@ -200,6 +210,20 @@ def apply(control: int, *, drive: str, enable_credssp: bool = True, calls: Optio
     finally:
         for ptr in reversed(owned):
             calls.release(ptr)
+
+
+def _no_credential_prompt(control: int, calls: Any, owned: List[int]) -> bool:
+    """``AllowPromptingForCredentials`` 设为假并读回；做成回 True。旧控件没有第 5 版接口、设不进去、读回不符都回 False、照常连
+    （不因为这一项不连：密码对的时候它不起作用）。"""
+    try:
+        ns5 = calls.query(control, IID_NONSCRIPTABLE5)
+    except NonScriptableError:
+        return False
+    owned.append(ns5)
+    if calls.put_bool(ns5, V_PUT_ALLOW_PROMPTING, False) != 0:
+        return False
+    hr, allowed = calls.get_bool(ns5, V_GET_ALLOW_PROMPTING)
+    return hr == 0 and not allowed
 
 
 def control_unknown(control: Any) -> int:
