@@ -14,9 +14,12 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Callable, Dict, Iterable, List, Optional
 
+from ..logger import get_logger
 from .book import Book
 from .draft import DOC_TYPES, Draft
 from .recipe import Recipe
+
+log = get_logger(__name__)
 
 MASTERS = {"purchase": ("APMAS", "SUPCOD"), "sales": ("ARMAS", "CUSCOD")}
 
@@ -88,6 +91,77 @@ def check(drafts: Iterable[Draft], book: Book, recipe: Recipe, *,
         if issues:
             out[d.doc_id] = issues
     return out
+
+
+PRECHECK = "precheck"  # 批次文件 ``issues`` 里这一条的种类；回执 ``meta.operator.missing`` 从它取
+
+
+def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional[Dict]:
+    """动 Express 之前的最后一查（只读这本账套，12-22）：一点进明细 Express 就占号，录到一半才发现对不上只能作废，真账套里多一张
+    作废税票号。所以必然录不进去的在这里就停下，一张也不开：对方码、品码、仓码不在账套里，销售的库存不够（与直写同一个核法
+    ``stock_guard``）。只查这几样；读不了的那一样不判（照录，Express 自己会拦）。
+
+    没问题回 None；有问题回 ``{"kind", "reason", "detail", "missing": [{"kind", "code", "line"?, "name"?}]}``（只报第一类，说明只写码）。"""
+    from .book import DbfBook
+
+    book = book if book is not None else DbfBook(account_dir)
+    spec = DOC_TYPES.get(draft.doc_type)
+    if spec is None:
+        return None
+    items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
+
+    def named(index: int) -> str:
+        return str(items[index - 1].get("name") or "").strip()[:140] if index <= len(items) else ""
+
+    def there(table: str) -> bool:  # 表都不在（账套不全）就判不了，不当成码不在
+        return not hasattr(book, "_path") or book._path(table) is not None
+
+    def party() -> List[Dict]:
+        table, column = MASTERS[spec["side"]]
+        if not there(table):
+            return []
+        found = _rows_with(book, table, column, [draft.party_code])
+        block = payload.get("supplier" if spec["side"] == "purchase" else "customer") or {}
+        return [] if found else [{"kind": "party", "code": draft.party_code, "name": str(block.get("name") or "").strip()[:140]}]
+
+    def item() -> List[Dict]:
+        if not there("STMAS"):
+            return []
+        codes = {line.item_code for line in draft.lines if line.item_code}
+        have = {str(r.get("STKCOD") or "").strip() for r in _rows_with(book, "STMAS", "STKCOD", codes)}
+        return [{"kind": "item", "code": line.item_code, "line": n, "name": named(n)}
+                for n, line in enumerate(draft.lines, start=1) if line.item_code not in have]
+
+    def warehouse() -> List[Dict]:
+        have = book.warehouses() if any(line.loc for line in draft.lines) else {}
+        return [{"kind": "warehouse", "code": line.loc, "line": n, "name": named(n)}
+                for n, line in enumerate(draft.lines, start=1) if have and line.loc and line.loc not in have]
+
+    for reason, look in (("party_missing", party), ("item_missing", item), ("warehouse_missing", warehouse)):
+        try:
+            missing = look()
+        except Exception as error:  # noqa: BLE001 — 读不了不拦
+            log.info("operator precheck %s unread · %s", reason, type(error).__name__)
+            continue
+        if missing:
+            codes = dict.fromkeys(row["code"] or row.get("name") or "" for row in missing)
+            return {"kind": PRECHECK, "reason": reason, "detail": ", ".join(code for code in codes if code)[:200],
+                    "missing": missing[:20]}
+    if spec["side"] == "sales":
+        try:
+            from .. import stock_guard
+
+            locations = [line.loc or None for line in draft.lines]
+            short = stock_guard.shortages(account_dir, items, locations if any(locations) else None)
+        except Exception as error:  # noqa: BLE001
+            log.info("operator precheck stock unread · %s", type(error).__name__)
+            short = []
+        if short:
+            return {"kind": PRECHECK, "reason": "negative_stock", "missing": [],
+                    "detail": ", ".join(" · ".join(part for part in (
+                        row.get("stkcod") or row.get("name"), "" if row["loccod"] == stock_guard.ALL_LOCATIONS else row["loccod"],
+                        f"{row['need']} > {row['have']}") if part) for row in short)[:200]}
+    return None
 
 
 def account_period(account_dir) -> Callable[[object], Optional[str]]:

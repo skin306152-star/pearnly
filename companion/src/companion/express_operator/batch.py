@@ -383,6 +383,13 @@ class Runner:
         d.recheck = True
         self._set(current="")
 
+    def refuse(self, doc_id: str, issue: Dict) -> None:
+        """开工前查出这张必然录不进去（``precheck.before_open``）：记等人、带原因与缺的码，不开 Express、不占号。再交来照样先查。"""
+        d = self.state.doc(doc_id)
+        d.status, d.reason, d.detail = K.WAITING, issue["reason"], str(issue.get("detail") or "")[:K.DETAIL_MAX]
+        d.issues.append(dict(issue))
+        self._set()
+
     def halt(self, doc_id: str, reason: str, detail: str = "", *, hold: bool = False, evidence: str = "") -> None:
         """宿主收尾整批停：批次记停止 + 原因 + 画面文字并落盘（不留 running）；正在录的这张按 ``park``；``hold``：还没开始的
         这张也记等人（同原因，意外发生在开 Express / 探路时）。"""
