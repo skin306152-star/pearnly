@@ -354,6 +354,76 @@ class LockTests(unittest.TestCase):
         self.namespace["guard"](self.doc(before, department_name="Sales team", is_active=0))
 
 
+class ControllerTests(unittest.TestCase):
+    """控制器：页面之外的保存路径（原生接口、导入）同样拦——接账本的公司不能新建、同公司代码不重、不能换归属。"""
+
+    def setUp(self):
+        self.managed, self.rows = set(), [Row({"name": "DEP-1", "company": "CO-1", "department_code": "01"})]
+        test = self
+
+        def throw(message, exc=Refused):
+            raise exc(message)
+
+        frappe = types.ModuleType("frappe")
+        frappe._, frappe.throw, frappe.PermissionError = (lambda text: text), throw, NotPermitted
+        frappe.db = types.SimpleNamespace(
+            exists=lambda doctype, f: any(r["company"] == f["company"] and r["department_code"] == f["department_code"]
+                                          and r["name"] != f["name"][1] for r in test.rows),
+            get_value=lambda doctype, name, field: next((r[field] for r in test.rows if r["name"] == name), None))
+        document = types.ModuleType("frappe.model.document")
+        document.Document = type("Document", (), {})
+        model = types.ModuleType("frappe.model")
+        locks = types.ModuleType("pearnly_erp_portal.express.locks")
+        locks.guard = lambda doc: None
+        departments = types.ModuleType("pearnly_erp_portal.masters.departments")
+        departments.clean_code = lambda value: str(value or "").strip()[:20]
+        departments.CODE_TAKEN, departments.LEDGER_FIRST = "taken", "ledger first"
+        departments.ledger_managed = lambda company: company in test.managed
+        express = types.ModuleType("pearnly_erp_portal.express")
+        express.locks = locks
+        masters = types.ModuleType("pearnly_erp_portal.masters")
+        masters.departments = departments
+        patched = mock.patch.dict(sys.modules, {
+            "frappe": frappe, "frappe.model": model, "frappe.model.document": document,
+            "pearnly_erp_portal": types.ModuleType("pearnly_erp_portal"), "pearnly_erp_portal.express": express,
+            "pearnly_erp_portal.express.locks": locks, "pearnly_erp_portal.masters": masters,
+            "pearnly_erp_portal.masters.departments": departments})
+        patched.start()
+        self.addCleanup(patched.stop)
+        namespace = {}
+        path = ERP / "pearnly_erp_portal/doctype/erp_department/erp_department.py"
+        exec(compile(path.read_text(), str(path), "exec"), namespace)
+        self.cls = namespace["ERPDepartment"]
+
+    def doc(self, new=True, sync=False, **values):
+        doc = self.cls()
+        doc.name, doc.company, doc.department_code, doc.department_name = None, "CO-1", "", ""
+        doc.__dict__.update(values)
+        doc.flags = types.SimpleNamespace(express_sync=sync)
+        doc.is_new = lambda: new
+        return doc
+
+    def test_a_company_on_books_takes_new_departments_only_from_the_sync(self):
+        self.managed.add("CO-1")
+        with self.assertRaises(Refused) as caught:
+            self.doc(name="DEP-2", department_code="05", department_name="x").validate()
+        self.assertEqual(str(caught.exception), "ledger first")
+        self.doc(name="DEP-2", department_code="05", department_name="x", sync=True).validate()
+        self.doc(new=False, name="DEP-1", department_code="01", department_name="renamed").validate()
+
+    def test_a_code_is_trimmed_and_unique_inside_its_company(self):
+        doc = self.doc(name="DEP-2", department_code=" 05 ", department_name=" Stores ")
+        doc.validate()
+        self.assertEqual((doc.department_code, doc.department_name), ("05", "Stores"))
+        with self.assertRaises(Refused):
+            self.doc(name="DEP-2", department_code="01", department_name="x").validate()
+        self.doc(name="DEP-2", company="CO-2", department_code="01", department_name="x").validate()
+
+    def test_a_department_cannot_move_to_another_company(self):
+        with self.assertRaises(NotPermitted):
+            self.doc(new=False, name="DEP-1", company="CO-2", department_code="01", department_name="x").validate()
+
+
 class MenuTests(unittest.TestCase):
     def test_ticking_departments_gives_nothing_but_department_upkeep(self):
         namespace = {}

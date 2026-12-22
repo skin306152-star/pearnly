@@ -484,7 +484,7 @@ pearnly_navigation = [{'product': 'erp',
                   # 公司（本租户主体资料）：业务岗位都能读（开单要抬头与税号），
                   # 只有产品管理员写得动；判据在服务端（`company.read` / `company.manage`）。
                   'pearnly-company': {'doctype': 'ERP Company'},
-                  # 部门：能读公司资料的都读得到，写由 `company.manage` 在服务端判（`masters.departments`）
+                  # 部门：页面给管理员与勾了「部门」的人（下面按菜单目录统一覆盖）；读写判据在服务端（`masters.departments`）
                   'pearnly-departments': {'doctype': 'ERP Department'},
                   # 仓库：库存岗位读得到（出入库要选仓），写由 `stock.manage` 在服务端判。
                   'pearnly-warehouses': {'doctype': 'ERP Warehouse'},
