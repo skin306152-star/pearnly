@@ -200,6 +200,35 @@
           msg.textContent = text(key);
         }
 
+        // `liff.init` 可能永远不返回：安卓的普通浏览器（含 LINE 内置浏览器）登录回来时，SDK 弹「登录成功」框，只等人点了开新标签页；
+        // LINE 内置浏览器开不了新标签页（12-23 三星真机：一直「正在加载资料」）。这时登录已完成，拿得到身份就往下走；
+        // 半分钟还没有结论就请他从 LINE 重新打开，不一直转圈。
+        function initLiff() {
+          return new Promise(function (resolve, reject) {
+            var back = new URLSearchParams(location.search).has("liffClientId");
+            var waited = 0;
+            var known = 0;
+            var timer = setInterval(function () {
+              waited += 500;
+              try {
+                if (back && window.liff.isLoggedIn() && window.liff.getIDToken()) known += 500;
+              } catch (e) {
+                /* 还没初始化到能问的地步 */
+              }
+              if (known >= 1500) finish(resolve);
+              else if (waited >= 30000) finish(reject, { code: "dms_booking.line_auth_required" });
+            }, 500);
+            function finish(settle, value) {
+              clearInterval(timer);
+              settle(value);
+            }
+            window.liff.init({ liffId: CONFIG.liffId }).then(
+              function () { finish(resolve); },
+              function (error) { finish(reject, error); }
+            );
+          });
+        }
+
         function handOff(ticket, draft, editor, accountAction, language) {
           try {
             sessionStorage.setItem(accountAction ? "pearnly_dms_account_ticket" : TICKET_KEY, ticket);
@@ -215,6 +244,8 @@
             encodeURIComponent(editor);
           if (accountAction) target = APP_URL + "#/dms/account?action=" + encodeURIComponent(accountAction);
           if (editor === "scan") target = APP_URL + "#/dms/scan";
+          // 登录回来的参数不留在来源地址里：账号页再初始化 LIFF 时，SDK 看到它会再弹一次「登录成功」框
+          if (new URLSearchParams(location.search).has("liffClientId")) history.replaceState(null, "", location.pathname);
           location.replace(target);
         }
 
@@ -312,7 +343,7 @@
           if (CONFIG.liffId && window.liff) {
             // LINE 内：验一次身份（`liff.init` 只在这个 endpoint 路径下可用 —— 所以身份
             // 这一步留在这一页做，拿到票据之后才跳进 SPA）。
-            await window.liff.init({ liffId: CONFIG.liffId });
+            await initLiff();
             if (!window.liff.isLoggedIn()) {
               window.liff.login({ redirectUri: location.href });
               return;
