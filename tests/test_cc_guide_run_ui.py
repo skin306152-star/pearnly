@@ -97,6 +97,12 @@ assert.equal(initialValue(q("choice", { value: "A", preselected: "B" })), "A");
 assert.equal(initialValue(q("choice", { preselected: "B" })), undefined);
 assert.equal(initialValue(q("choice", { tier: "whether", preselected: "B" })), undefined);
 
+// 金额多选只有一项可答：服务端给的 prefill 先填上、能直接交；答过的照答过的（12-22）
+const one = q("amounts", { options: [{ code: "IV1", amount: "160.50", max: "160.50" }], prefill: [{ code: "IV1", amount: "160.50" }] });
+assert.deepEqual(initialValue(one), [{ code: "IV1", amount: "160.50" }]);
+assert.equal(answeredOk(one, initialValue(one)), true);
+assert.deepEqual(initialValue({ ...one, value: [{ code: "IV1", amount: "10.00" }] }), [{ code: "IV1", amount: "10.00" }]);
+
 // 等待退避有上限
 assert.deepEqual([0, 1, 2, 3].map(waitDelay), [3000, 5000, 8000, 13000]);
 assert.equal(waitDelay(20), 30000);

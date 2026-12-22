@@ -162,7 +162,9 @@ const Asking: FC<{ view: GuideView; sessionId: string | null; busy: boolean; fai
   const card = view.card!;
   const questions = card.questions;
   const [pos, setPos] = useState(() => firstPosition(questions, card.returned));
-  const [values, setValues] = useState<Values>(() => Object.fromEntries(questions.map((q) => [q.key, initialValue(q)])));
+  // 只记人动过的（取消勾选、跳过也算动过）；没动过的照题此刻的开头值——选项读好后才来的 prefill 也带得上，又多出一张时跟着撤
+  const [touched, setValues] = useState<Values>({});
+  const values: Values = { ...Object.fromEntries(questions.map((q) => [q.key, initialValue(q)])), ...touched };
   const place = Math.min(pos, Math.max(questions.length - 1, 0));
   const q = questions[place];
   const all: Values = { ...(card.answers ?? {}), ...values };
