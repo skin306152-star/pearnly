@@ -378,6 +378,12 @@ class FakeExpress:
             if f"block_item:{cell.get('item')}" in self.inject:
                 self.dialog("neg", "Message#. 4224", "ยอดคงเหลือของสินค้าติดลบ")
             cell.setdefault("loc", "01")
+            if self.inject.get("late_item"):  # 慢的 Express：品码回车后焦点过几次等待才离开品码格
+                self.item_delay = int(self.inject.pop("late_item"))
+                self.after_item = (row, "name" if "name_column" in self.inject else "loc")
+                cell.setdefault("name", self.inject.get("name_column", ""))
+                self._prewrite()
+                return
             if "name_column" in self.inject:  # 值 = 主档品名：品码回车带出品名并停在这一格
                 cell["name"] = self.inject["name_column"]
             self._set_focus(("grid", row, "name" if "name_column" in self.inject else "loc"))
@@ -647,6 +653,10 @@ class FakeExpress:
                     self.dialogs = [d for d in self.dialogs if d["name"] != "lock"]
                     after, self.after_lock = getattr(self, "after_lock", None), None
                     (after or self._save)()
+            if getattr(self, "item_delay", 0):
+                self.item_delay -= 1
+                if not self.item_delay:
+                    self._set_focus(("grid", *self.after_item))
             if getattr(self, "unit_delay", 0):
                 self.unit_delay -= 1
                 if not self.unit_delay:

@@ -685,27 +685,32 @@ class WindowsDesk:
         main = self.main_window()
         if not main:
             raise Refused("no Express window")
+        return [ch for ch in self._children(HWND(main["hwnd"]))
+                if self._cls(ch) == "ToolbarWindow32" and user32.IsWindowVisible(ch)]
 
-        def visible(parent) -> List:
-            return [ch for ch in self._children(parent)
-                    if self._cls(ch) == "ToolbarWindow32" and user32.IsWindowVisible(ch)]
+    def _pick_bar(self, bars: List, own: set, cmd: int):
+        """带这个命令的那条工具栏：每个单据窗口各带一条，先取当前激活的那个窗口自己的（用户开着的半张单留在后面时，不把它的
+        「保存」当成这张的），它没有再看全部；几条都有取按钮最多的。"""
+        have = [b for b in bars if ctypes.c_ssize_t(self._send_message(b, TB_COMMANDTOINDEX, int(cmd))).value >= 0]
+        have = [b for b in have if self._hid(b) in own] or have
+        return max(have, key=lambda b: self._send_message(b, TB_BUTTONCOUNT)) if have else None
 
-        # 每个单据窗口各带一条工具栏：先看当前激活的那个窗口自己的（用户开着的半张单留在后面时，不把它的「保存」当成这张的）
-        return visible(self.active_form()) or visible(HWND(main["hwnd"]))
+    @staticmethod
+    def _hid(hwnd) -> int:
+        return int(getattr(hwnd, "value", hwnd) or 0)
+
+    def _own(self) -> set:
+        return {self._hid(ch) for ch in self._children(self.active_form())}
 
     def _bar_for(self, cmd: int):
-        """带这个命令的那条工具栏（开着几张单据窗口时有几条，取按钮最多的那条）。"""
-        bars = [b for b in self._toolbars() if ctypes.c_ssize_t(self._send_message(b, TB_COMMANDTOINDEX, cmd)).value >= 0]
-        if not bars:
-            return None
-        return max(bars, key=lambda b: self._send_message(b, TB_BUTTONCOUNT))
+        """带这个命令的那条工具栏（见 :meth:`_pick_bar`）。"""
+        return self._pick_bar(self._toolbars(), self._own(), cmd)
 
     def toolbar(self, cmds: Sequence[int]) -> Dict:
-        bars = self._toolbars()  # 一次调用只枚举一次（原来每个命令各找一遍主窗口和工具栏）
+        bars, own = self._toolbars(), self._own()  # 一次调用只枚举一次（原来每个命令各找一遍主窗口和工具栏）
         out = []
         for cmd in cmds:
-            have = [b for b in bars if ctypes.c_ssize_t(self._send_message(b, TB_COMMANDTOINDEX, int(cmd))).value >= 0]
-            bar = max(have, key=lambda b: self._send_message(b, TB_BUTTONCOUNT)) if have else None
+            bar = self._pick_bar(bars, own, cmd)
             out.append({"cmd": int(cmd), "enabled": bool(bar and self._send_message(bar, TB_ISBUTTONENABLED, int(cmd)))})
         return {"buttons": out}
 

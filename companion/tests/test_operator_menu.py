@@ -585,6 +585,11 @@ def test_a_half_done_document_of_the_same_type_in_front_is_never_typed_over(tmp_
         rec = engine.run(iv(form_choice=CP_IV))
         assert rec["reason"] == "left_open" and rec["held"] is True
         assert sim.editing and sim.head["รหัสลูกค้า"] == "USER" and not sim.dialogs and not rec["voided"]
+        sim.form, sim.editing, engine.form_open = None, False, None
+        engine.menu_hint = (CP_IV, "")
+        with pytest.raises(NeedHuman, match="left_open"):  # 探路也一样：不新建、不取消
+            probe_form(engine, "IV")
+        assert sim.editing and sim.head["รหัสลูกค้า"] == "USER" and not sim.dialogs
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)
