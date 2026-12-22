@@ -60,6 +60,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.CC_MATRIX_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.CC_MATRIX_R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED  # 同 companion-release.yml：R2 不认新版 AWS CLI 的整包校验头
+          AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
         run: python scripts/express-matrix-ci.py run --corpus "$CC_MATRIX_CORPUS" --shard ${{ matrix.shard }}/12 --lanes 3 --work "$RUNNER_TEMP/m" --out shard-${{ matrix.shard }}.bin
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         if: always()

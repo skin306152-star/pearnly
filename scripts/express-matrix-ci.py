@@ -39,6 +39,8 @@ PLUGINS = ROOT / "scripts" / "express_regression_types"
 REGRESSION = ROOT / "scripts" / "express-shared-write-regression.py"
 KEY_ENV = "CC_MATRIX_KEY"
 SECRET_ENV = (KEY_ENV, "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+STORE_ENV = ("R2_ACCOUNT_ID", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+STORE_ERRORS = ("InvalidAccessKeyId", "SignatureDoesNotMatch", "AccessDenied", "NoSuchBucket", "NoSuchKey", "(400)", "(401)", "(403)", "(404)")
 MANIFEST = "manifest.bin"
 # 套名 → 语料根下的（目录, 账套名匹配）；与测试机的 intreg 脚本一致。类型对这些套全做
 SETS = {"books": ("books", "*"), "books_real": ("int/books_real", "*"), "books62": ("books62", "T*"), "nl68": ("nl68", "ro")}
@@ -112,12 +114,22 @@ def pack(root: Path, out: Path, key: bytes) -> dict:
     return manifest
 
 
+class Reportable(Exception):
+    """只由本文件的固定词组成的报错，可以原样打到公开日志。"""
+
+
 def fetch(corpus: str, name: str, folder: Path) -> bytes:
     if not corpus.startswith("s3://"):
         return (Path(corpus) / name).read_bytes()
+    empty = [n for n in STORE_ENV if not os.environ.get(n)]
+    if empty:   # 12-22 第一次跑：密钥名在、值是空的
+        raise Reportable(f"empty settings: {', '.join(empty)}")
     target = folder / name
-    subprocess.run(["aws", "s3", "cp", f"{corpus.rstrip('/')}/{name}", str(target), "--only-show-errors", "--endpoint-url",
-                    f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"], check=True, capture_output=True)
+    done = subprocess.run(["aws", "s3", "cp", f"{corpus.rstrip('/')}/{name}", str(target), "--only-show-errors", "--endpoint-url",
+                           f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"], capture_output=True, text=True, errors="replace")
+    if done.returncode:
+        found = [code for code in STORE_ERRORS if code in done.stderr]
+        raise Reportable(f"download failed: {' '.join(found) or 'unknown'}")
     data = target.read_bytes()
     target.unlink()
     return data
@@ -216,6 +228,9 @@ def run_quietly(args, types: list) -> int:
         result = run_shard(args.corpus, key, index, machines, args.lanes, args.work, types)
         args.out.write_bytes(seal(key, f"shard-{index}", json.dumps(result, ensure_ascii=False).encode()))
         return 1 if any(u["row"] is None for u in result["units"]) else 0
+    except Reportable as error:
+        print(f"shard failed: {error}", flush=True)
+        return 1
     except (Exception, SystemExit) as error:  # noqa: BLE001  报错原文可能带账套名、路径、单据内容
         print(f"shard failed: {type(error).__name__}", flush=True)
         return 1

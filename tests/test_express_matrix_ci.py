@@ -135,6 +135,18 @@ class PublicLogTest(unittest.TestCase):
             code, text, left = self.quiet(error)
             self.assertEqual((code, text, left), (1, f"shard failed: {type(error).__name__}\n", False))
 
+    def test_a_failed_download_names_the_setting_or_the_error_code_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(ci.os.environ, {"R2_ACCOUNT_ID": "acc", "AWS_ACCESS_KEY_ID": "", "AWS_SECRET_ACCESS_KEY": ""}), \
+                    self.assertRaises(ci.Reportable) as empty:
+                ci.fetch("s3://bucket/p", "x.bin", Path(tmp))
+            refused = mock.Mock(returncode=1, stderr="fatal error: An error occurred (403) when calling HeadObject: acc bucket/p/x.bin")
+            with mock.patch.dict(ci.os.environ, {n: "acc" for n in ci.STORE_ENV}), mock.patch.object(ci.subprocess, "run", lambda *_a, **_k: refused), \
+                    self.assertRaises(ci.Reportable) as denied:
+                ci.fetch("s3://bucket/p", "x.bin", Path(tmp))
+        self.assertEqual(str(empty.exception), "empty settings: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY")
+        self.assertEqual(str(denied.exception), "download failed: (403)")
+
     def test_progress_lines_carry_no_book_document_or_reason(self):
         secret = "ACMECO"
         manifest = {"corpus": "c", "books": [{"set": "books", "book": secret, "bytes": 1, "object": "o.bin", "digest": "d"}]}
