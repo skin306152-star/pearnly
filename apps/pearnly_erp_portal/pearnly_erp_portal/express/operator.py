@@ -17,7 +17,7 @@ from frappe import _
 
 from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
-from pearnly_core.express_operator import isolate
+from pearnly_core.express_operator import isolate, limits
 from pearnly_erp_portal.express import contracts, push
 from pearnly_erp_portal.masters import company as companies
 
@@ -40,7 +40,7 @@ def _month(period: str):
     return f"{year:04d}-{month:02d}-01", f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
 
 
-# 一家公司一个月还没交进写账队列的单整月一次取齐再分页：按台号码、写账件状态在取出后才筛，按页取会让张数与「显示更多」对不上。
+# 一家公司一个月还没交进写账队列的单整月一次取齐再分页：写账件状态在取出后才筛，按页取会让张数与「显示更多」对不上。
 # 这里不设张数上限（12-22；原来单据每类截到 500、收单记录截到 200 再截到 50，后面的不进待录清单、也不说）：总量由共用层
 # `express_operator.api.SOURCES_MAX` 管，超过照实拒
 
@@ -60,16 +60,26 @@ def _ready_rows(company, dates) -> list:
                                fields=["name", "doc_date", "grand_total", "system_no", party, "ledger_reason",
                                        "ledger_job"],
                                order_by="doc_date asc, name asc", limit_start=0, limit_page_length=0)
-        # 带按台号码的单不交代录（代录还不会在 Express 里点 Note 录行说明，主会话 11-02）：照直写，号码写进附加说明
-        units = set(frappe.db.sql_list("""SELECT DISTINCT parent FROM `tabERP Line Serial`
-            WHERE parenttype = %s AND parent IN %s""", (doctype, tuple(row.name for row in found)))) if found else set()
-        found = [row for row in found if row.name not in units]
+        # 带按台号码的单代录录不了（代录还不会在 Express 里点 Note 录行说明，主会话 11-02）：照样列出，开始前说明原因（:func:`_limit`），
+        # 不悄悄漏掉（12-22 代录对照直写 G-07）；单子留在原处走直写
         rows += [{"doc_id": f"{prefix}:{row.name}", "kind": "sales" if prefix == "S" else "purchase",
                   "group": "sales" if prefix == "S" else "purchase",
                   "date": str(row.doc_date or ""), "party": row.get(party) or "", "ref": row.system_no or row.name,
                   "total": str(row.grand_total or ""), "stopped": row.ledger_reason or ""} for row in found
                  if not row.ledger_job or _operator_held(row.ledger_job)]
     return rows
+
+
+def with_units(doctype, names) -> set:
+    """这几张采购 / 销售单里哪几张登记了按台号码（车架号、序列号）。只读。"""
+    names = tuple(name for name in names if name)
+    return set(frappe.db.sql_list("""SELECT DISTINCT parent FROM `tabERP Line Serial`
+        WHERE parenttype = %s AND parent IN %s""", (doctype, names))) if names else set()
+
+
+def _limit(doctype, name) -> str:
+    """这张单代录录不了的原因码（`express_operator.limits`）；能录回空串。"""
+    return limits.SERIAL_UNITS if with_units(doctype, [name]) else ""
 
 
 def elsewhere(company, period) -> list:
@@ -325,6 +335,9 @@ def precheck(company, doc_ids) -> dict:
         current = frappe.db.get_value(doctype, name, "ledger_job")
         if current and not _operator_held(current):
             documents.append({"doc_id": doc_id, "state": "blocked", "reason": "already_queued"})
+            continue
+        if _limit(doctype, name):  # loop-query: 代录预检逐张判（同下面的 menu_item），一批有上限
+            documents.append(limits.blocked(doc_id, limits.SERIAL_UNITS))
             continue
         found = write_precheck.collect_document(doctype, name)
         row = with_menu(legacy_row(doc_id, found), write_precheck.menu_item(company, doctype, name))
@@ -1322,6 +1335,10 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
             results.append({"doc_id": doc_id, "status": "not_permitted", "reason": ""})
             return results[-1]
         doctype, name = target
+        if _limit(doctype, name):
+            # 预检之后才登记的按台号码，或没经预检直接交来的：不排写账件，单子照旧在单据页走直写
+            results.append(limits.refused(doc_id, limits.SERIAL_UNITS))
+            return results[-1]
         if given:
             _remember(company, doctype, name, given)
             frappe.db.commit()

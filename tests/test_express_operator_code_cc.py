@@ -896,6 +896,7 @@ class PrecheckTargetTests(Base):
                          stubs)
         logged = []
         with mock.patch.dict(sys.modules, stubs), mock.patch.object(frappe.db, "get_value", lambda *a, **k: None), \
+                mock.patch.object(frappe.db, "sql_list", lambda *a, **k: [], create=True), \
                 mock.patch.object(frappe, "log_error", lambda title=None, message=None, **kw: logged.append(title), create=True):
             out = operator.precheck("CO-1", ["P:PUR-1", "P:PUR-2", "P:PUR-3", "X:bad"])
         by = {row["doc_id"]: row for row in out["documents"]}
@@ -923,7 +924,7 @@ class PrecheckTargetTests(Base):
         checking = (ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py").read_text(encoding="utf-8")
         parts = {node.name: ast.get_source_segment(checking, node) for node in ast.parse(checking).body
                  if isinstance(node, ast.FunctionDef)}
-        self.assertIn('return document(history, posting_kind)["legacy"]', parts["operator_check"])
+        self.assertIn('return document(history, posting_kind, operator=True)["legacy"]', parts["operator_check"])
         check = parts["document"] + parts["_legacy"]
         self.assertIn('found = service._express_context(doc, loaded, doc.push_account_set or None)\n'
                       '        target = service._operator_target(', check)

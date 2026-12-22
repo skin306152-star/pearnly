@@ -19,7 +19,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.execution.errors import Deferred
-from pearnly_core.express_operator import isolate, listed, products, shapes, tasks, uploads
+from pearnly_core.express_operator import isolate, limits, listed, products, shapes, tasks, uploads
 from pearnly_core.originals import local_file, upload_limits
 from pearnly_core.originals.rules import UPLOAD_MAX_BYTES
 
@@ -240,6 +240,11 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
             skipped.append({"doc_id": doc_id, "reason": isolate.READ_FAILED})
         for doc in found:
             if not isinstance(doc, dict):
+                continue
+            if doc.get("state") == "blocked" and doc.get("reason") in limits.CODES:
+                # 代录录不了、直写能写的（按台号码、收银日汇总）：这次不写，带着原因列进跳过，单子留在原处
+                held.add(str(doc.get("doc_id")))
+                skipped.append({"doc_id": str(doc.get("doc_id")), "reason": doc["reason"]})
                 continue
             unknown = doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN
             written = doc.get("state") == "written" and str(doc.get("doc_id")) not in again

@@ -53,6 +53,10 @@ class LeftOutWaitingTests(unittest.TestCase):
             "lo_isolate", ROOT / "apps/pearnly_core/pearnly_core/express_operator/isolate.py")
         package.isolate = importlib.util.module_from_spec(spec_isolate)
         spec_isolate.loader.exec_module(package.isolate)
+        spec_limits = importlib.util.spec_from_file_location(
+            "lo_limits", ROOT / "apps/pearnly_core/pearnly_core/express_operator/limits.py")
+        package.limits = importlib.util.module_from_spec(spec_limits)
+        spec_limits.loader.exec_module(package.limits)
         package.shapes = types.SimpleNamespace(GROUPS=("purchase", "sales", "skip"))
         package.uploads = types.SimpleNamespace()
         originals = types.ModuleType("pearnly_core.originals")
@@ -141,6 +145,21 @@ class LeftOutWaitingTests(unittest.TestCase):
         doc_ids, _groups, skipped = self.api.waiting("CO-1", "2026-10", [])
         self.assertEqual(doc_ids, ["I:LI-2"])
         self.assertIn({"doc_id": "I:LI-1", "reason": "read_failed"}, skipped)
+
+    def test_what_the_operator_cannot_enter_is_skipped_with_its_reason_and_the_rest_are_written(self):
+        """12-22 代录对照直写 G-07 / G-13：按台号码、收银日汇总不悄悄消失、也不录成别的单：这次不写，带原因列进跳过。"""
+        for code in self.api.limits.CODES:
+            self.api.products.precheck = lambda company, ids, code=code: {"documents": [
+                {"doc_id": i, "state": "blocked", "reason": code} if i == "I:LI-1" else {"doc_id": i, "state": "ready"} for i in ids]}
+            doc_ids, _groups, skipped = self.api.waiting("CO-1", "2026-10", ["I:LI-1"])  # 说了「再录一次」也一样
+            self.assertEqual(doc_ids, ["I:LI-2"])
+            self.assertEqual([item["reason"] for item in skipped if item["doc_id"] == "I:LI-1"], [code])
+        words = (ROOT / "apps/pearnly_core/pearnly_core/i18n/messages.tsv").read_text(encoding="utf-8")
+        page = (ROOT / "frontend/assistant/src/i18n.ts").read_text(encoding="utf-8")
+        for code in self.api.limits.CODES:
+            for prefix in ("guide.reason.", "operator.report.reason."):
+                self.assertIn(f"\t{prefix}{code}\n", words)
+            self.assertEqual(page.count(f"      {code}: "), 4, code)  # 四语
 
     def test_only_this_task_counts_and_without_a_task_nothing_is_left_out(self):
         self.assertEqual(self.api.waiting("CO-1", "2026-10", [])[0], ["I:LI-1", "I:LI-2"])            # 没有任务（直写）不读

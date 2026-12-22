@@ -9,7 +9,7 @@
 - 直写回执里转人工的码（``cc_desktop/wire/ack_rules.py`` 的 ``NEEDS_PERSON_CODES``、``express_rules/push/common.py`` 的两组引导码）；
 - ERP 单据停下的原因（``express/contracts.py`` 的 ``express.*`` 与 ``choice_needed``）；
 - 收款的拒绝码与回执码（``collection/contracts.py``）；
-- 写入计划跳过的原因（``assistant/write_plan.py`` 的 ``SKIP_*``）；
+- 写入计划跳过的原因（``assistant/write_plan.py`` 的 ``SKIP_*``）与代录录不了的原因（``express_operator/limits.py``）；
 - MR.ERP 的用户数据错与要人选的码（``mrerp/push/user_data.py``、ERP ``mrerp/contracts.py``）。
 
 规则：收到的每个码要么在归类表里，要么在基线 ``scripts/stop-exits-baseline.json``（存量还没归类的，**只许减少**）。
@@ -85,6 +85,7 @@ SOURCES = (
     (f"{E}/collection/contracts.py", constants(r"^collection\.[a-z_]+$")),
     (f"{E}/collection/contracts.py", keys_of("UNCOLLECTABLE")),
     (f"{K}/assistant/write_plan.py", named(r"^SKIP_[A-Z_]+$")),
+    (f"{K}/express_operator/limits.py", named(r"^(SERIAL_UNITS|POS_DAY)$")),  # 代录录不了、直写能写的
     (f"{K}/mrerp/push/user_data.py", keys_of("USER_DATA_ERROR_CODES")),
     (f"{E}/mrerp/contracts.py", keys_of("CHOICE_CODES")),
 )

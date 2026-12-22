@@ -456,6 +456,23 @@ class Access(Precheck):
         table["PI-2"] = {"name": "PI-2", "company": "CO-2", "owner": "staff@x"}
         table["PI-3"] = {"name": "PI-3", "company": "CO-1", "owner": "other@x"}
 
+    def test_in_an_operator_conversation_documents_with_unit_numbers_say_why_and_direct_ones_do_not(self):
+        """12-22 代录对照直写 G-07：代录对话里带按台号码的单给「写不了」加原因码；直写对话、网页照旧判、能写。"""
+        from pearnly_core.express_operator import limits
+
+        self.rows()
+        with mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: capability == "purchase.write"), \
+                mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
+                mock.patch.object(self.precheck.companies, "allowed_companies", lambda user=None: ["CO-1"]), \
+                mock.patch.object(self.precheck, "_state", lambda result: ("ready", "")), \
+                mock.patch.object(self.precheck, "collect_document", lambda *a, **k: {"result": {}, "items": [], "data": None}), \
+                mock.patch.object(frappe.db, "sql_list", lambda query, values: ["PI-1"]):
+            for operator, expected in ((True, ("not_writable", limits.SERIAL_UNITS)), (False, ("ready", ""))):
+                with mock.patch.object(self.precheck, "_operator_conversation", lambda record=None, operator=operator: operator):
+                    doc = self.precheck.check("CO-1", ["P:PI-1"])["documents"][0]
+                self.assertEqual((doc["state"], doc["reason"]), expected)
+                self.assertEqual(doc["ref"], "PE-1")
+
     def test_only_the_users_own_writable_documents_are_judged(self):
         self.rows()
         seen = []

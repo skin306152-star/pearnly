@@ -696,6 +696,8 @@ Provide at least one line item,กรุณากรอกรายการอ�
 Proxy Entry Ledgers,ระบบบัญชีที่บันทึกแทนได้
 Proxy Entry Task,งานบันทึกแทน
 Proxy entry is not yet available for MR.ERP account sets,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
+Proxy entry is not yet available for POS daily totals,ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน
+Proxy entry is not yet available for documents tracked by unit,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน
 Public Key,คีย์สาธารณะ
 Purchase,ซื้อ
 Purchase (bills received),ซื้อ (ใบกำกับภาษีที่ได้รับ)
@@ -1422,6 +1424,8 @@ guide.reason.not_this_company_book,ชุดบัญชีของบริษ
 guide.reason.not_this_conversation_book,ไม่ใช่ชุดบัญชีของบทสนทนานี้
 guide.reason.not_writable,เขียนไม่ได้
 guide.reason.operator_mrerp,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
+guide.reason.operator_pos_day,ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน
+guide.reason.operator_serial_units,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน
 guide.reason.read_failed,ข้อมูลไม่ถูกต้อง
 guide.reason.undecided_items,ต้องเลือก
 guide.reason.unknown_document,ไม่พบ
@@ -1706,6 +1710,8 @@ operator.report.reason.menu_choice,เลือกเมนูเอกสาร
 operator.report.reason.negative_stock,สต็อกไม่พอ
 operator.report.reason.network_down,เชื่อมต่อเซิร์ฟเวอร์ไม่ได้
 operator.report.reason.network_wait,กำลังรอเซิร์ฟเวอร์
+operator.report.reason.operator_pos_day,ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน
+operator.report.reason.operator_serial_units,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน
 operator.report.reason.partial_saved,มีเอกสารบันทึกไม่ครบใน Express
 operator.report.reason.party_missing,ไม่มีคู่ค้านี้ใน Express
 operator.report.reason.period_locked,งวดปิดบัญชีแล้ว

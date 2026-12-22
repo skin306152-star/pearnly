@@ -515,8 +515,9 @@ def _head(doctype, name) -> dict:
             "ledger_reason": row.get("ledger_reason") or ""}
 
 
-def document_view(doc_id, doctype, name, found=None, stored=None) -> dict:
-    """卡片的一张单（`write_precheck.contracts.merge` 的输入）。已写进去的、已在别的写账件里的不再判；上次结果不明的要人核对。"""
+def document_view(doc_id, doctype, name, found=None, stored=None, limit="") -> dict:
+    """卡片的一张单（`write_precheck.contracts.merge` 的输入）。已写进去的、已在别的写账件里的不再判；上次结果不明的要人核对。
+    ``limit``：代录对话里这张代录录不了的原因码（:func:`_operator_limits`）——如实说，不出题。"""
     head = _head(doctype, name)
     view = {"doc_id": doc_id, "ref": head["ref"], "direction": "sales" if push.DIRECTIONS[doctype] == "sales" else "purchase"}
     if head["party"]:
@@ -531,6 +532,8 @@ def document_view(doc_id, doctype, name, found=None, stored=None) -> dict:
         return {**view, "state": card.UNKNOWN, "reason": jobs.LOST}
     if job and job.get("status") not in ("manual", "cancelled"):
         return {**view, "state": card.NOT_WRITABLE, "reason": ALREADY_QUEUED}
+    if limit:
+        return {**view, "state": card.NOT_WRITABLE, "reason": limit}
     found = found if found is not None else collect_document(doctype, name, given_of(assumed(doc_id)) or None)
     state, reason = _state(found["result"])
     book = found["result"].get("book") or {}
@@ -815,6 +818,25 @@ def _operator_conversation(record=None) -> bool:
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
 
 
+def _operator_limits(company, doc_ids) -> dict:
+    """代录对话里，这几张里代录录不了、直写能写的 ``{编号: 原因码}``（按台号码，`express_operator.limits`）；直写对话、网页、LINE 回空。"""
+    if not _operator_conversation():
+        return {}
+    from pearnly_core.express_operator import limits
+    from pearnly_erp_portal.express import operator
+
+    names = {}
+    for doc_id in doc_ids:
+        prefix, _sep, name = str(doc_id).partition(":")
+        if prefix in operator.KINDS and name:
+            names.setdefault(prefix, {})[name] = doc_id
+    out = {}
+    for prefix, found in names.items():
+        for name in operator.with_units(operator.KINDS[prefix][0], list(found)):  # loop-query: 采购、销售各一次
+            out[found[name]] = limits.SERIAL_UNITS
+    return out
+
+
 def check(company, doc_ids, hint=None, assume=None) -> dict:
     """共用层 ``write_precheck.api.check`` 调的钩子：这家公司这批单的判定。本人不能写的单不回、也不报存在与否；这家公司断开了
     Express 的，每张都写不了。``hint``：用户在 CC 对话里说的费用类别（同 Cowork，只影响进项费用科目的建议，:func:`_hint`）。
@@ -838,6 +860,7 @@ def _check(company, doc_ids) -> dict:
     documents = collections.check(company, [doc_id for doc_id in doc_ids if collections.mine(doc_id)])["documents"]
     # 「已定」项核对库里记着的值（:func:`decided_items`）：一批一次取回，不逐张查
     stored = choices.remembered(company) if linked and not ledger_mrerp else None
+    held = _operator_limits(company, doc_ids) if linked and not ledger_mrerp else {}
     for doc_id in doc_ids:
         kind, found = target_of(company, doc_id)
         if kind in (COLLECTION, MISSING):
@@ -877,7 +900,7 @@ def _check(company, doc_ids) -> dict:
         if not linked:
             documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED})
             continue
-        documents.append(document_view(doc_id, *found, stored=stored))
+        documents.append(document_view(doc_id, *found, stored=stored, **({"limit": held[doc_id]} if doc_id in held else {})))
     return {"company_title": title, "documents": [_said(doc) for doc in documents]}
 
 

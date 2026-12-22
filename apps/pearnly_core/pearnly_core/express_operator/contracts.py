@@ -106,8 +106,9 @@ def target_of(payload) -> str:
 # 是 ``express_rules.push.common.GUIDED_KEYS`` 的子集（测试守着）；本文件保持纯契约不导入写账规则，所以在这里列一份
 GUIDED_PAYLOAD_VERSION = 21
 OPERATOR_GUIDED_LINE_KEYS = ("unit_code", "acccod", "stkgrp", "negallow")
-_DIRECT_ONLY_HEADER = ("guided", "due_date_be", "cash_account")
-_DIRECT_ONLY_LINE = ("cost_choice", "cost")
+# ``pos``（收银日汇总）、行 ``remarks``（按台号码）代录录不了（`express_operator.limits`）：产品开始前已说明并留下，到这里还带着的不派
+_DIRECT_ONLY_HEADER = ("guided", "due_date_be", "cash_account", "pos")
+_DIRECT_ONLY_LINE = ("cost_choice", "cost", "remarks")
 _DIRECT_ONLY_PARTY = ("type", "payterm")
 
 

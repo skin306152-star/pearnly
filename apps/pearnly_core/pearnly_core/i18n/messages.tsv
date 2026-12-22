@@ -1021,6 +1021,8 @@ CC restarted	CC 桌面版已重启	CC รีสตาร์ตแล้ว	CC �
 Document partly saved in Express	Express 里有一张未存完的单	มีเอกสารบันทึกไม่ครบใน Express	Express に保存が完了していない伝票があります	operator.report.reason.partial_saved
 Unsaved document open in Express	Express 里有一张未保存的单开着	มีเอกสารที่ยังไม่บันทึกเปิดค้างใน Express	Express に未保存の伝票が開いたままです	operator.report.reason.left_open
 Data error	数据有误	ข้อมูลไม่ถูกต้อง	データに誤りがあります	operator.report.reason.read_failed
+Proxy entry is not yet available for documents tracked by unit	按台管理的单据暂不支持代录	เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน	個体管理の伝票は代行入力に未対応	operator.report.reason.operator_serial_units
+Proxy entry is not yet available for POS daily totals	收银日汇总暂不支持代录	ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน	POS 日次集計は代行入力に未対応	operator.report.reason.operator_pos_day
 Data in use by another user	数据正被他人使用	ข้อมูลมีผู้อื่นใช้งานอยู่	データは他のユーザーが使用中です	operator.report.reason.record_locked
 Express is waiting for a choice	Express 有提示框待选择	Express รอการเลือก	Express が選択を待っています	operator.report.reason.dialog_choice
 Express was used during entry	Express 被人操作过	มีการใช้งาน Express ระหว่างบันทึก	入力中に Express が操作されました	operator.report.reason.interrupted
@@ -1113,6 +1115,8 @@ Data error	数据有误	ข้อมูลไม่ถูกต้อง	デー�
 Needs a choice	待选择	ต้องเลือก	選択待ち	guide.reason.undecided_items
 Not supported	不支持	ไม่รองรับ	対応していません	guide.reason.unsupported
 Proxy entry is not yet available for MR.ERP account sets	MR.ERP 账套暂不支持代录	ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน	MR.ERP の帳簿は代行入力に未対応	guide.reason.operator_mrerp
+Proxy entry is not yet available for documents tracked by unit	按台管理的单据暂不支持代录	เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน	個体管理の伝票は代行入力に未対応	guide.reason.operator_serial_units
+Proxy entry is not yet available for POS daily totals	收银日汇总暂不支持代录	ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน	POS 日次集計は代行入力に未対応	guide.reason.operator_pos_day
 Account set of another company	其他公司的账套	ชุดบัญชีของบริษัทอื่น	別会社の帳簿	guide.reason.not_this_company_book
 Not this conversation's account set	非本对话账套	ไม่ใช่ชุดบัญชีของบทสนทนานี้	この会話の帳簿ではありません	guide.reason.not_this_conversation_book
 Queued	已排队	อยู่ในคิวแล้ว	登録待ち	guide.reason.already_queued

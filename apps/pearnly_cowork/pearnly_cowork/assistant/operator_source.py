@@ -206,6 +206,20 @@ def precheck(company, doc_ids) -> dict:
     return {"documents": out}
 
 
+def limit_of(pages) -> str:
+    """这张单代录录不了、直写能写的原因码（`express_operator.limits`）；能录回空串。``pages``：识别记录的各页（JSON 文本或已解开的）。
+    收银日汇总（POS 导入按天建的票）：直写另记各付款方式的转账凭证与票号起止，代录当普通现销录会少这两样（12-22 G-13）。"""
+    from pearnly_core.express_operator import limits
+    from pearnly_core.express_rules.contracts import pos
+
+    if isinstance(pages, str):
+        try:
+            pages = json.loads(pages or "[]")
+        except ValueError:
+            return ""
+    return limits.POS_DAY if any(pos.present(page) for page in pages or ()) else ""
+
+
 def written_twin(name) -> dict:
     """这张识别单是不是已经写进 Express 的那张票（11-08 生产：同一份 PDF 的 24 张在代录里等着，岳父又逐张截图直写了其中 4 张）：
     同一工作区、同一条连接与账套里，另一张票号相同、对方税号相同、金额相同、已推送成功的识别单 → ``{doc_id, docnum}``（它在
@@ -247,8 +261,10 @@ TWIN_SCAN = 20
 # 资料区分组（设计稿右栏「资料」）：只用识别已有的字段，不另判
 GROUPS = ("purchase", "sales", "expense", "payment", "skip")
 ENTRY_GROUPS = ("purchase", "expense", "sales")  # 入账的三组：拖动与按公司记住只在这三组之间（收付款、不入账随第 1 期）
-_SKIP_TYPES = ("order_evidence", "other")
 _EXPENSE_TYPES = ("receipt", "simplified_tax_invoice")  # 同共用写账规则的「费用类票据」（express_rules.push.choices）
+# 电商订单截图、票种「其他」（含选了录入的预扣税凭证）：不抵进项，直写按费用推；代录同一份载荷，照录（12-22 代录对照直写 G-14）。
+# 这两种票种不套这家公司按对方记住的分组：那是给这家的发票记的，直写也不看，套了会让同一张单按走库存交
+_AS_READ_TYPES = ("order_evidence", "other")
 # 每组写到单据上的方向与入账类型（同复核页的方向 / 过账类型两个字段）
 _FIELDS = {"purchase": {"direction": "purchase", "posting_kind": "stock"},
            "expense": {"direction": "purchase", "posting_kind": "service"},
@@ -256,10 +272,11 @@ _FIELDS = {"purchase": {"direction": "purchase", "posting_kind": "stock"},
 
 
 def group_of(row, posting="") -> str:
-    """一张识别单在资料区归哪组：不是发票 / 订单凭据 / 其他 → 不入账；付款凭据 → 收付款；销项 → 销售；进项按入账类型
-    （``posting``：交单时用的那个，走库存 → 采购、记费用 → 费用），没定的收据、简易税票 → 费用，其余 → 采购。"""
+    """一张识别单在资料区归哪组：不是发票（含租户选了不录入的）→ 不入账；付款凭据 → 收付款；销项 → 销售；进项按入账类型
+    （``posting``：交单时用的那个，走库存 → 采购、记费用 → 费用），没定的收据、简易税票、订单凭据、其他 → 费用，其余 → 采购。
+    能不能写只看直写那一处判定（`push.application.service._document_block` 等），这里不另拦票种。"""
     kind = str(row.get("document_type") or "")
-    if row.get("is_not_invoice") or kind in _SKIP_TYPES:
+    if row.get("is_not_invoice"):
         return "skip"
     if kind == "payment_evidence":
         return "payment"
@@ -267,7 +284,7 @@ def group_of(row, posting="") -> str:
         return "sales"
     if posting in ("stock", "service"):
         return "purchase" if posting == "stock" else "expense"
-    return "expense" if kind in _EXPENSE_TYPES else "purchase"
+    return "expense" if kind in _EXPENSE_TYPES + _AS_READ_TYPES else "purchase"
 
 
 def _digits(value) -> str:
@@ -302,7 +319,7 @@ def _group(row, fields, column, memory) -> tuple:
 
     direction = normalize_direction(fields.get("direction")) or row.get("direction") or ""
     own = group_of({**row, "direction": direction}, _posting(fields, column))
-    if own not in ENTRY_GROUPS:
+    if own not in ENTRY_GROUPS or str(row.get("document_type") or "") in _AS_READ_TYPES:
         return own, own
     subject, _name = party_key({**row, **fields}, direction)
     return memory.get(subject, own) if subject else own, own
@@ -546,13 +563,16 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     again = set((batch or {}).get("again") or ())
     if target(company) == "mrerp":
         _release_kick(doc_ids)
-    from pearnly_core.express_operator import isolate
+    from pearnly_core.express_operator import isolate, limits
 
     def one(index, name):
         twin = written_twin(name) if name not in again else {}
         if twin:
             # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
             return {"doc_id": name, "status": "written", "reason": twin["docnum"]}
+        limit = limit_of(frappe.db.get_value(HISTORY, name, "pages"))
+        if limit:
+            return limits.refused(name, limit)  # 没经预检直接交来的也不录：不建推送记录，单子照旧可走直写
         given = (answers or {}).get(name)
         if given:
             checking.remember(company, {name: given})

@@ -231,6 +231,10 @@ class _AfterCommit:
 class _DBApi:
     after_commit = _AfterCommit()
 
+    def sql_list(self, query, values=()):
+        """手写 SQL 的一列：没有替身数据回空（按台号码那句，要的用例自己换）。"""
+        return []
+
     def get_value(self, doctype, name, fields="name", as_dict=False, for_update=False):
         if isinstance(name, dict):
             rows = get_all(doctype, filters=name, fields=["name"])

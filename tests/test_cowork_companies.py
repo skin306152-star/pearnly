@@ -1967,12 +1967,38 @@ class OperatorSourceTests(unittest.TestCase):
                  ({"direction": "purchase", "document_type": "simplified_tax_invoice"}, "", "expense"),
                  ({"direction": "sales", "document_type": "tax_invoice"}, "", "sales"),
                  ({"direction": "purchase", "document_type": "payment_evidence"}, "", "payment"),
-                 ({"direction": "purchase", "document_type": "order_evidence"}, "", "skip"),
-                 ({"direction": "purchase", "document_type": "other"}, "", "skip"),
+                 ({"direction": "purchase", "document_type": "order_evidence"}, "", "expense"),  # 直写按费用推，代录照录（12-22 G-14）
+                 ({"direction": "purchase", "document_type": "other"}, "", "expense"),
+                 ({"direction": "purchase", "document_type": "other", "is_not_invoice": True}, "", "skip"),  # 选了不录入的
                  ({"direction": "", "document_type": ""}, "", "purchase"),
                  ({"direction": "purchase", "document_type": "tax_invoice"}, "service", "expense"),
                  ({"direction": "purchase", "document_type": "receipt"}, "stock", "purchase")]
         self.assertEqual([module.group_of(row, posting) for row, posting, _ in cases], [group for *_, group in cases])
+
+    def test_order_screenshots_go_as_read_and_do_not_take_the_group_remembered_for_the_supplier(self):
+        """12-22 G-14：电商订单截图、票种「其他」照直写同一份交（不看按对方记住的分组）；人拖过的照拖的写。"""
+        module, _calls = self.load()
+        fields = {"seller_tax": "0105555000011", "seller_name": "Shop", "buyer_name": "B"}
+        memory = {"party|0105555000011|0": "purchase"}
+        for kind in ("order_evidence", "other"):
+            row = {"direction": "purchase", "document_type": kind}
+            self.assertEqual(module._group(row, fields, "", memory), ("expense", "expense"))
+            self.assertEqual(module._group(row, {**fields, "posting_kind": "stock"}, "", {}), ("purchase", "purchase"))
+        self.assertEqual(module._group({"direction": "purchase", "document_type": "receipt"}, fields, "", memory), ("purchase", "expense"))
+
+    def test_a_pos_daily_total_is_never_handed_in_as_a_cash_sale(self):
+        """12-22 G-13：收银日汇总代录录不了（少转账凭证与票号起止）：直接交来也不建推送记录，回原因；别的照交。"""
+        from pearnly_core.express_operator import limits
+
+        module, calls = self.load()
+        day = [{"fields": {}, "_extraction_audit": {"pos": {"version": 1}}}]
+        self.assertEqual(module.limit_of(day), limits.POS_DAY)
+        self.assertEqual([module.limit_of(value) for value in (None, "", "bad", [], [{"fields": {}}])], [""] * 5)
+        with mock.patch.object(frappe.db, "get_value", lambda doctype, name, field, **kw: json.dumps(day)
+                               if (name, field) == ("h1", "pages") else None):
+            out = module.submit("CO1", ["h1", "h2"], {"id": "b1", "total": 2, "start_at": 0}, "CCD-1")
+        self.assertEqual(out[0], {"doc_id": "h1", "status": "failed", "reason": limits.POS_DAY})
+        self.assertEqual([call[1] for call in calls if call[0] == "push"], ["h2"])
 
     def test_the_party_key_is_the_other_side_by_tax_id_and_branch_or_by_name(self):
         module, _calls = self.load()

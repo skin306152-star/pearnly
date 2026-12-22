@@ -3397,7 +3397,7 @@ class OperatorPrecheck(PushModule):
                     ledger_reason="choice_needed:account", ledger_job=None),
                 Row(name="PI-2", doc_date="2026-10-21", grand_total=900000, system_no="PE-2", supplier_name="ISUZU",
                     ledger_reason="choice_needed:account", ledger_job=None)]
-        # 带按台号码的单不交代录（主会话 11-02）：照直写
+        # 带按台号码的单照样列出（12-22：原来悄悄漏掉），开始前说明录不了的原因
         with mock.patch.object(frappe.db, "sql_list", lambda query, values: ["PI-2"] if "ERP Line Serial" in query else [],
                                create=True), \
                 mock.patch.object(self.operator, "_company_ok", lambda user, company: company == "CO-9"), \
@@ -3411,14 +3411,14 @@ class OperatorPrecheck(PushModule):
             out = self.operator.sources("CO-9", "2026-10", 0, 50)
             self.assertEqual(self.operator.sources("CO-1", "2026-10", 0, 50),
                              {"documents": [], "next_offset": None, "total": 0})
-        self.assertEqual([d["doc_id"] for d in out["documents"]], ["P:PI-1"])
-        self.assertEqual(out["total"], 1)  # 资料一行写「资料 N 张」用（同 Cowork）
+        self.assertEqual([d["doc_id"] for d in out["documents"]], ["P:PI-1", "P:PI-2"])
+        self.assertEqual(out["total"], 2)  # 资料一行写「资料 N 张」用（同 Cowork）
         self.assertNotIn("moves", out["documents"][0])  # ERP 不声明改分组：资料区的单不能拖（共用层补成空）
         self.assertEqual((seen[0]["company"], seen[0]["owner"]), ("CO-9", "a@x"))  # 员工只看本人录入的
 
     def test_other_months_are_counted_with_the_same_rule_as_the_list(self):
         """A 线 11-15：代录这个月没有可录的单时，CC 要说清别的月份各有几张（11-13 测试机1：6 月的单放在 10 月的代录对话里只回「0 张」）。
-        与资料区同一套判据（公司可见、开单权、员工只看本人的、带按台号码的不算），只换日期：这个月之前、之后各查一次。"""
+        与资料区同一套判据（公司可见、开单权、员工只看本人的），只换日期：这个月之前、之后各查一次。"""
         from unittest import mock
         seen = []
         older = [Row(name="PI-6", doc_date="2026-06-03", grand_total=100, system_no="PE-6", supplier_name="S",
@@ -3442,10 +3442,34 @@ class OperatorPrecheck(PushModule):
                 mock.patch.object(frappe, "get_all", get_all, create=True), \
                 mock.patch.object(frappe, "session", types.SimpleNamespace(user="a@x"), create=True):
             self.assertEqual(self.operator.elsewhere("CO-9", "2026-10"),
-                             [{"month": "2026-11", "count": 1}, {"month": "2026-06", "count": 2}])  # PI-8 带按台号码：不算
+                             [{"month": "2026-11", "count": 1}, {"month": "2026-06", "count": 2},
+                              {"month": "2026-05", "count": 1}])  # PI-8 带按台号码：照样数，换到那个月会说明原因
             self.assertEqual(self.operator.elsewhere("CO-1", "2026-10"), [])  # 不是本人可见的公司
         self.assertEqual([f["doc_date"] for f in seen], [["<", "2026-10-01"], [">", "2026-10-31"]])
         self.assertTrue(all(f["company"] == "CO-9" and f["owner"] == "a@x" for f in seen))
+
+    def test_a_document_with_unit_numbers_says_why_and_is_never_handed_in(self):
+        """12-22 代录对照直写 G-07：带车架号 / 序列号的单代录录不了：预检说原因、不出题；直接交来也不排写账件，单子不动，别的照交。"""
+        from unittest import mock
+        from pearnly_core.express_operator import limits
+
+        sent = []
+        with mock.patch.object(frappe.db, "sql_list", lambda query, values: ["PI-2"] if "PI-2" in values[1] else [], create=True):
+            found = self.run_precheck({"PI-1": {"payload": {"payload_version": 4}, "book": {"key": "BK"}},
+                                       "PI-2": {"payload": {"payload_version": 17}, "book": {"key": "BK"}}})
+            self.assertEqual((found["P:PI-1"]["state"], found["P:PI-2"]["state"]), ("ready", "blocked"))
+            self.assertEqual((found["P:PI-2"]["reason"], "needed" in found["P:PI-2"]), (limits.SERIAL_UNITS, False))
+            with mock.patch.object(self.operator.guard, "has", lambda capability, user=None: True), \
+                    mock.patch.object(self.operator.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}), \
+                    mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
+                    mock.patch.object(self.push, "release_operator", lambda doctype, name: sent.append(("release", name))), \
+                    mock.patch.object(self.push, "send", lambda doctype, name, operator=None, **kw: sent.append(("send", name))
+                                      or {"status": "sent"}), \
+                    mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+                out = self.operator.submit("CO-1", ["P:PI-2", "P:PI-1"], {"id": "b1", "total": 2}, "")
+        self.assertEqual(out[0], {"doc_id": "P:PI-2", "status": "failed", "reason": limits.SERIAL_UNITS})
+        self.assertEqual(out[1]["status"], "sent")
+        self.assertEqual(sent, [("release", "PI-1"), ("send", "PI-1")])
 
     def test_a_document_already_queued_elsewhere_is_not_offered(self):
         found = self.run_precheck({"PI-1": {"payload": {}, "book": {}}}, job="J9")

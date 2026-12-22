@@ -95,23 +95,23 @@ class OperatorPayload(unittest.TestCase):
     # 改动前（a5ea574f 的 for_operator）对同一份输入出的载荷，排序键与不排序键各一份：Express 目标必须逐字节相同
     GOLDEN_INPUT = {"direction": "purchase", "doctype": "RR", "payload_version": 17, "docdate_be": "691020", "ref_no": "INV-7",
                     "supplier": {"code": "P001", "name": "บริษัท ทดสอบ"},
-                    "items": [{"code": "501780", "qty": "2", "unit_price": "10.00", "remarks": ["VIN-1"]}],
+                    "items": [{"code": "501780", "qty": "2", "unit_price": "10.00"}],
                     "account_uid": "vsn:1234/5"}
     GOLDEN = [
         ({"id": "b1", "index": 1, "total": 2, "start_at": 0, "doc": "CWH-1", "company": "C-1"}, True, True,
          '{"account_uid": "vsn:1234/5", "direction": "purchase", "docdate_be": "691020", "doctype": "RR", "entry_mode": "operator", '
-         '"items": [{"code": "501780", "qty": "2", "remarks": ["VIN-1"], "unit_price": "10.00"}], "operator": {"batch": '
+         '"items": [{"code": "501780", "qty": "2", "unit_price": "10.00"}], "operator": {"batch": '
          '{"company": "C-1", "doc": "CWH-1", "id": "b1", "index": 1, "start_at": 0.0, "total": 2}, "vat_included": true}, '
          '"payload_version": 17, "ref_no": "INV-7", "supplier": {"code": "P001", "name": "บริษัท ทดสอบ"}}'),
         ({"id": "task9", "index": 2, "total": 2, "start_at": 1762000000.5}, False, True,
          '{"account_uid": "vsn:1234/5", "direction": "purchase", "docdate_be": "691020", "doctype": "RR", "entry_mode": "operator", '
-         '"items": [{"code": "501780", "qty": "2", "remarks": ["VIN-1"], "unit_price": "10.00"}], "operator": {"batch": '
+         '"items": [{"code": "501780", "qty": "2", "unit_price": "10.00"}], "operator": {"batch": '
          '{"id": "task9", "index": 2, "start_at": 1762000000.5, "total": 2}, "vat_included": false}, "payload_version": 17, '
          '"ref_no": "INV-7", "supplier": {"code": "P001", "name": "บริษัท ทดสอบ"}}'),
         ({"id": "b1", "index": 1, "total": 2, "start_at": 0, "doc": "CWH-1", "company": "C-1"}, True, False,
          '{"direction": "purchase", "doctype": "RR", "payload_version": 17, "docdate_be": "691020", "ref_no": "INV-7", '
-         '"supplier": {"code": "P001", "name": "บริษัท ทดสอบ"}, "items": [{"code": "501780", "qty": "2", "unit_price": "10.00", '
-         '"remarks": ["VIN-1"]}], "account_uid": "vsn:1234/5", "entry_mode": "operator", "operator": {"batch": {"id": "b1", '
+         '"supplier": {"code": "P001", "name": "บริษัท ทดสอบ"}, "items": [{"code": "501780", "qty": "2", "unit_price": "10.00"}], '
+         '"account_uid": "vsn:1234/5", "entry_mode": "operator", "operator": {"batch": {"id": "b1", '
          '"index": 1, "total": 2, "start_at": 0.0, "doc": "CWH-1", "company": "C-1"}, "vat_included": true}}'),
     ]
 
@@ -126,6 +126,14 @@ class OperatorPayload(unittest.TestCase):
         small = SERVER.for_operator({"payload_version": 4, "items": []}, {"id": "x", "index": 1, "total": 1})
         self.assertEqual(json.dumps(small, sort_keys=True), '{"entry_mode": "operator", "items": [], "operator": {"batch": '
                          '{"id": "x", "index": 1, "start_at": 0.0, "total": 1}, "vat_included": false}, "payload_version": 16}')
+
+    def test_what_the_operator_cannot_type_is_never_sent_as_an_operator_payload(self):
+        """12-22 代录对照直写：按台号码（行 ``remarks``）、收银日汇总（``pos``）代录录不了，产品开始前已说明并留下；漏到拼载荷的不派，
+        不会少了号码 / 少了转账凭证地录进去。"""
+        batch = {"id": "b1", "index": 1, "total": 1}
+        for payload in ({"items": [{"code": "A", "remarks": ["VIN-1"]}]}, {"items": [], "pos": {"count": 3}}):
+            with self.assertRaises(ValueError):
+                SERVER.for_operator({"doctype": "HS", "payload_version": 4, **payload}, batch)
 
     def test_an_mrerp_payload_carries_its_target_and_version_18(self):
         """MR.ERP 目标：``operator.target = mrerp``、版本至少 18；这一版 CC 认得（宿主按目标分路），只认到 17 的旧版诚实拒收。"""

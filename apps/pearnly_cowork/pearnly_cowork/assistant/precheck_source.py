@@ -93,13 +93,14 @@ def _aimed(doc):
     return None, moved, True
 
 
-def document(history, posting_kind=None, hint=None, conversation=False, group=None) -> dict:
+def document(history, posting_kind=None, hint=None, conversation=False, group=None, operator=False) -> dict:
     """一张单的判定：``{"doc_id", "state", "reason"?, "message"?, "record"?, "target"?, "direction"?, "ref", "party",
     "items", "planned"?, "legacy"}``。``hint``：用户在对话里说的费用类别（CC 传，只影响科目建议，`service._suggest`）；``planned``：
     什么都不用定时此刻推出去会怎么写（`push.express.pushed.planned`，与入账后的 written 同一个函数），CC 推前照它说现 / 赊、科目
     （2026-10-20 教程录制：推前说赊购，写进去是现购）。``state`` / ``items`` 是共用卡片（``contracts.merge``）的输入；``legacy`` 是代录开始前预检原来的回包
     （:func:`operator_check`，形状与改造前逐字相同）。``group``：CC 引导卡上方向题的暂答（采购 / 费用 / 销售，:func:`check` 的
-    ``assume``）：只在内存里按这一组改单据各页的方向与入账类型（同拖组 `operator_source._write_group` 写的那几栏）再判，不写库。"""
+    ``assume``）：只在内存里按这一组改单据各页的方向与入账类型（同拖组 `operator_source._write_group` 写的那几栏）再判，不写库。
+    ``operator``：代录开录前预检；代录对话里的判定同样算（:func:`_operator_session`）——代录录不了的单如实说原因，不出题。"""
     # 下面几处回滚「只是看」：调用方此前有没提交的写就拒绝，不随之冲掉（11-19 回滚审计，`transaction.snapshot`）
     snapshot.require_clean("precheck_source.document")
     from pearnly_core.express_rules.contracts.history import primary_page_fields
@@ -136,6 +137,15 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                   "message": _("intake.error.ERP_CONFIRMED_PUSH_RESULT_UNKNOWN")}
         return {**base, "state": card.UNKNOWN, "reason": service.RESULT_UNKNOWN, "record": legacy["record"],
                 "legacy": legacy}
+    if operator or (conversation and _operator_session()):
+        from pearnly_core.express_operator import limits
+        from pearnly_cowork.assistant import operator_source
+
+        limit = operator_source.limit_of(doc.pages)
+        if limit:
+            held = limits.blocked(doc.name, limit)
+            held.pop("doc_id")
+            return {**base, "state": card.NOT_WRITABLE, "reason": limit, "legacy": held}
     items, target, found, loaded, legacy = [], None, None, None, None
     menu = _menu_item(doc)
     dialog = _dialog_item(doc)
@@ -364,7 +374,7 @@ def operator_check(history, posting_kind=None) -> dict:
     商品、对方可选「在 Express 新建」（``NEW``，按直写现有建档、带查重）。``posting_kind``：交单时明传的入账类型（代录资料区的分组）。
     原在推送服务里（`push.application.service.operator_check`），11-05 随写账前置判定挪到这里：同一次判定（:func:`document`）里
     原来那份回包，形状不变。"""
-    return document(history, posting_kind)["legacy"]
+    return document(history, posting_kind, operator=True)["legacy"]
 
 
 def _ordered(item, rows, direction) -> list:

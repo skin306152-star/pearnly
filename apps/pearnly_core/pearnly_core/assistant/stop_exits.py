@@ -131,6 +131,9 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "moved_to_not_entered": ask("fixed", SERVER, "p2"),
     "left_out": ask("fixed", SERVER, "p2"),
     "read_failed": ask("review", SERVER, "p2"),                         # 这张单数据读坏（express_operator.isolate）：回复核改这张，别的照写                            # 代录开始前说这次不录：对话里说「还是录」拿回（express_operator_control 重做）
+    # 代录录不了、直写能写的（express_operator.limits）：单子留在原处，这次跳过，可改走直写
+    "operator_serial_units": ask("fixed", SERVER, "p2"),
+    "operator_pos_day": ask("fixed", SERVER, "p2"),
     "already_entered": ask("fixed", SERVER, "p2"),                      # 再办一次 / 跳过，不预选
     "no_longer_waiting": ask("fixed", SERVER, "p2"),                    # 代录列出过、已不在待录清单里（没录成 / 已取消 / 读不到）：照现状说，跳过
     "last_write_result_unknown": ask("fixed", SERVER, live=True),       # 没有入账 / 已入账

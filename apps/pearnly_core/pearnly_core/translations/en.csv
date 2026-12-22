@@ -694,6 +694,8 @@ Provide at least one line item,Provide at least one line item
 Proxy Entry Ledgers,Proxy Entry Ledgers
 Proxy Entry Task,Proxy Entry Task
 Proxy entry is not yet available for MR.ERP account sets,Proxy entry is not yet available for MR.ERP account sets
+Proxy entry is not yet available for POS daily totals,Proxy entry is not yet available for POS daily totals
+Proxy entry is not yet available for documents tracked by unit,Proxy entry is not yet available for documents tracked by unit
 Public Key,Public Key
 Purchase,Purchase
 Purchase (bills received),Purchase (bills received)
@@ -1420,6 +1422,8 @@ guide.reason.not_this_company_book,Account set of another company
 guide.reason.not_this_conversation_book,Not this conversation's account set
 guide.reason.not_writable,Cannot be written
 guide.reason.operator_mrerp,Proxy entry is not yet available for MR.ERP account sets
+guide.reason.operator_pos_day,Proxy entry is not yet available for POS daily totals
+guide.reason.operator_serial_units,Proxy entry is not yet available for documents tracked by unit
 guide.reason.read_failed,Data error
 guide.reason.undecided_items,Needs a choice
 guide.reason.unknown_document,Not found
@@ -1704,6 +1708,8 @@ operator.report.reason.menu_choice,Choose document menu
 operator.report.reason.negative_stock,Not enough stock
 operator.report.reason.network_down,Server unreachable
 operator.report.reason.network_wait,Waiting for the server
+operator.report.reason.operator_pos_day,Proxy entry is not yet available for POS daily totals
+operator.report.reason.operator_serial_units,Proxy entry is not yet available for documents tracked by unit
 operator.report.reason.partial_saved,Document partly saved in Express
 operator.report.reason.party_missing,Party not in Express
 operator.report.reason.period_locked,Period closed
