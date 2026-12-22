@@ -152,16 +152,17 @@ class OwnRowsAreWritten(unittest.TestCase):
             from pearnly_erp_portal.access import setup
 
             def get_all(doctype, filters, pluck):
-                return [row["name"] for row in table[filters["parent"]] if row["role"] not in filters["role"][1] and not row["if_owner"]]
+                return [row["name"] for doctype in filters["parent"][1] for row in table[doctype] if row["role"] not in filters["role"][1] and not row["if_owner"]]
 
             def set_value(doctype, name, field, value):
                 next(row for rows in table.values() for row in rows if row["name"] == name)[field] = value
 
             db = types.SimpleNamespace(exists=lambda *a: True, set_value=set_value)
-            with mock.patch.object(frappe, "db", db), mock.patch.object(frappe, "get_all", get_all, create=True):
-                setup.own_rows({"read": 1, "write": 1, "create": 1})
+            with mock.patch.object(frappe, "db", db), mock.patch.object(frappe, "get_all", get_all, create=True), \
+                    mock.patch.object(frappe, "clear_cache", lambda: None, create=True):
+                setup.own_rows()
                 once = repr(table)
-                setup.own_rows({"read": 1, "write": 1, "create": 1})
+                setup.own_rows()
         self.assertEqual(repr(table), once)
         self.assertNotIn("ERP Collection", rules.PERSONAL)  # 收款看全部（用户 11-14）
         for rows in table.values():
@@ -169,7 +170,10 @@ class OwnRowsAreWritten(unittest.TestCase):
             self.assertEqual({role: row["if_owner"] for role, row in found.items()},
                              {"ERP Purchase": 1, "ERP Menu purchase": 1, rules.ADMIN_ROLE: 0, rules.SYSTEM_ADMIN_ROLE: 0,
                               rules.ALL_RECORDS_ROLE: 0})
-            self.assertEqual((found[rules.ALL_RECORDS_ROLE]["write"], found[rules.ALL_RECORDS_ROLE]["create"]), (1, 0))
+            self.assertEqual((found[rules.ALL_RECORDS_ROLE]["write"], found[rules.ALL_RECORDS_ROLE].get("create", 0)), (1, 0))
+        hooks = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py").read_text(encoding="utf-8")
+        ready = next(line for line in hooks.splitlines() if line.startswith("pearnly_tenant_ready"))
+        self.assertIn("access.setup.own_rows", ready)  # 开户 / 后开通功能：控制面后建的岗位行当场勾上
 
 
 class IntakeFollowsTheDocument(Base):

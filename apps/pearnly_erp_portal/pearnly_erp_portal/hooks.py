@@ -345,7 +345,7 @@ app_include_css = [
 pearnly_line_handlers = ["pearnly_erp_portal.integrations.handlers.handle"]
 pearnly_line_open_question = ["pearnly_erp_portal.integrations.line_out.with_question"]  # 后台结果末尾重带等答的题（12-22）
 # 开通时（`pearnly_core.provisioning.ensure_product_workspace`）建好默认公司：没有公司，取当前公司会报错。
-pearnly_tenant_ready = ["pearnly_erp_portal.masters.company.ensure_default"]
+pearnly_tenant_ready = ["pearnly_erp_portal.masters.company.ensure_default", "pearnly_erp_portal.access.setup.own_rows"]
 # LINE 收单的识别走共用 OCR 队列（容量、计费与不重复扣费都在共用层）。
 pearnly_ocr_handlers = {"erp.line_intake": "pearnly_erp_portal.integrations.intake.run",
                         # CC 对话收单（盘点 2026-11-08 P0-2）：同 LINE 收单一条链路，不回 LINE
