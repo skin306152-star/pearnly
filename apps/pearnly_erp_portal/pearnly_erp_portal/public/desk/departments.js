@@ -8,7 +8,7 @@
 (() => {
 	const p = frappe.pearnly;
 
-	p.departments = async (page, t, inline = null) => {
+	p.departments = async (page, t, wrapper, inline = null) => {
 		const api = "pearnly_erp_portal.masters.departments.";
 		const can_manage = () => Boolean(frappe.model.can_write("ERP Department"));
 		let list = null, managed = false;
@@ -109,6 +109,6 @@
 		await list.ready;
 		return () => list?.destroy();
 	};
-	p.link_editors["ERP Department"] = async context => p.departments(null, await p.texts("company."), context);
+	p.link_editors["ERP Department"] = async context => p.departments(null, await p.texts("company."), null, context);
 	p.link_editors["ERP Department"].label = __("Department");
 })();
