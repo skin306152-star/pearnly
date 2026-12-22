@@ -24,7 +24,6 @@ from pearnly_core.assistant import direct_push, projects, waits
 from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.connections import api as connections_api
-from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.mrerp import needs as mrerp_needs
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.folder_intake import destinations, rules
@@ -36,6 +35,7 @@ from pearnly_cowork.push.application import api as application_api
 from pearnly_cowork.push.application import conflicts
 from pearnly_cowork.push.application import service as application
 from pearnly_cowork.tax import wht as tax_contracts
+from pearnly_core.express_rules.push import doc_sanity
 
 HISTORY = "Cowork OCR History"
 CONNECTION = "Cowork ERP Connection"
