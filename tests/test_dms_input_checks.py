@@ -250,6 +250,24 @@ class EditorDeliveryDateTests(Isolated):
         self.refused("32/01/2569")
 
 
+# ── cheque line refused: the reply names the number of fields asked for (12-22) ─────────────────
+class PaymentDetailReplyTests(Isolated):
+    def test_the_refusal_counts_three_fields_only_when_the_bank_name_is_typed_too(self):
+        self.stub("pearnly_dms.i18n", t=lambda key, lang=None, **kw: key, line_lang=lambda: "th",
+                  all_languages=lambda key: {"th": key})
+        sent = []
+        self.stub("pearnly_dms.line.out", send=lambda user, message, token="": sent.append(message["text"]) or True)
+        self.stub("pearnly_core.line_session")
+        self.stub("frappe.utils.password", get_decrypted_password=Mock())
+        transfer = importlib.import_module("pearnly_dms.booking.conversation.booking_qa_transfer")
+        for channel, manual, key in (("cheque", True, "TXT_BAD_PAYMENT_DETAIL_3"), ("cashier_cheque", True, "TXT_BAD_PAYMENT_DETAIL_3"),
+                                     ("cheque", False, "TXT_BAD_PAYMENT_DETAIL"), ("card", True, "TXT_BAD_PAYMENT_DETAIL")):
+            with self.subTest(channel=channel, manual=manual), patch.object(transfer, "manual_bank", return_value=manual):
+                transfer._on_reference_text("t", "U1", {"pending_channel": {"channel": channel}}, "x", "tok",
+                                            persist=None, send_step=None)
+                self.assertTrue(sent[-1].endswith(key), sent[-1])
+
+
 # ── 12B: menu 4 password save ───────────────────────────────────────────────────
 class AccountPasswordTests(Isolated):
     def setUp(self):

@@ -194,6 +194,7 @@ ID card scanned,已扫描身份证
 ID no.,证件号码
 ID number,身份证号
 "Invalid amount. Type a number, e.g. 5000 or 5,000.50","金额不正确，请输入数字，例如 5000 或 5,000.50"
+Invalid format. Please fill in all 3 fields {hint},格式不正确，三栏均须填写 {hint}
 Invalid format. Please fill in both fields {hint},格式不正确，两栏均须填写 {hint}
 Keep existing data,使用原资料
 Kept the data in DMS.,已沿用 DMS 中的资料。
@@ -697,6 +698,7 @@ dms.card.qa.TXT_ASK_TERM,销售条件 — 请在下方选择
 dms.card.qa.TXT_ATTACH_FAIL,部分附件上传失败，请在 DMS 中补充上传。
 dms.card.qa.TXT_BAD_AMOUNT,"金额不正确，请输入数字，例如 5000 或 5,000.50"
 dms.card.qa.TXT_BAD_PAYMENT_DETAIL,格式不正确，两栏均须填写 {hint}
+dms.card.qa.TXT_BAD_PAYMENT_DETAIL_3,格式不正确，三栏均须填写 {hint}
 dms.card.qa.TXT_CAR_NONE,未找到匹配的车型，请重新输入。
 dms.card.qa.TXT_CAR_PICK,选择车型（共 {n} 项）
 dms.card.qa.TXT_CONFIRM_ABOVE,请在上方汇总中点击「确认」或「放弃」
