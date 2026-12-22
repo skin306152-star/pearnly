@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -324,6 +326,40 @@ def test_uninstall_schedules_a_helper_that_only_removes_our_folder(tmp_path):
     assert f"-eq '{cloud_self.MARKER_TEXT.strip()}'" in script          # 删前小进程再核一次标记
     assert f"Add-Content -LiteralPath '{base.parent / cloud_self.TRACE}'" in script   # 删后回读写在被删目录外
     assert "$before = Test-Path" in script and "$after = Test-Path" in script
+
+
+def test_after_removing_the_helper_signs_out_only_an_empty_session(tmp_path):
+    # 12-22 云端残留会话：移除后没有 CC 再接回这个会话，留着会挡下一次首装；开着任何程序（Express / Office 不看窗口）就不注销
+    script = cloud_self.uninstall_script(7, tmp_path / "CC-Cloud")
+    parts = script.split("; ")
+    assert parts[-1] == "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') }"
+    assert script.count("logoff.exe") == 1
+    leave = next(part for part in parts if part.startswith("$leave = "))
+    assert leave == "$leave = $ok -and (-not $after) -and ($me -gt 0) -and ($all.Count -gt 0) -and ($open.Count -eq 0)"
+    opened = next(part for part in parts if part.startswith("$open = "))
+    for name in ("ExpressI", "Express", "EXCEL", "WINWORD"):
+        assert f"'{name}'" in opened
+    assert "($_.MainWindowHandle -ne 0)" in opened and "$_.SessionId -eq $me" in script
+    # 删目录的回读在前、注销在最后：没删干净（$after）不注销
+    assert script.index("$after = Test-Path") < script.index("$leave = ") < script.index("logoff.exe")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs the real PowerShell")
+def test_the_empty_session_check_runs_on_windows_and_sees_an_open_window():
+    # 只跑判断那几句，不注销：脚本写错（语法、过滤条件恒真 / 恒假）在 Windows 检查里就露出来
+    def leave(extra=""):
+        script = "; ".join(["$ok = $true", "$after = $false", *cloud_self._SESSION_SCRIPT[:2], *([extra] if extra else []),
+                            *cloud_self._SESSION_SCRIPT[2:], "'leave=' + $leave + ' open=' + $open.Count"])
+        done = subprocess.run(cloud_self.helper_command(script), capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0 and not done.stderr.strip(), done.stderr
+        return done.stdout.strip()
+
+    fake = "([pscustomobject]@{{ProcessName='{0}';MainWindowHandle={1};MainWindowTitle='{2}'}})"
+    shell = [fake.format("explorer", 5, ""), fake.format("TextInputHost", 6, "x"), fake.format("rdpclip", 0, "")]
+    only = "$me = 2; $all = @(" + ",".join(shell)
+    assert leave(only + ")") == "leave=True open=0"
+    for busy in (("ExpressI-Cloud", 0, ""), ("EXCEL", 0, ""), ("notepad", 9, "a"), ("explorer", 5, "Documents")):
+        assert leave(only + "," + fake.format(*busy) + ")") == "leave=False open=1", busy
 
 
 def test_quotes_in_paths_are_escaped_for_powershell(tmp_path):

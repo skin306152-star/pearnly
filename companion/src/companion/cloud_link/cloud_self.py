@@ -223,8 +223,23 @@ def upgrade_script(pid: int, base: Path, exe: Path) -> str:
     return "; ".join(lines)
 
 
+# 移除后要不要注销本会话（12-22，云端残留会话）：移除之后没有 CC 会再接回这个会话，留着就挡住下一次首次安装（服务商会把新登录接回它，
+# 安装启动程序不跑）。只在会话里什么都没开着时注销：有 Express / Excel / Word 进程（不看有没有窗口），或任何程序开着窗口（资源管理器
+# 只算开着的文件夹，输入法宿主不算），或读不到进程列表，都不注销——绝不能注销用户的工作会话（11-30 主会话）
+_SESSION_SCRIPT = (
+    "$me = (Get-Process -Id $PID).SessionId",
+    "$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $me })",
+    "$open = @($all | Where-Object { (@('ExpressI','Express','EXCEL','WINWORD') -contains $_.ProcessName) -or"
+    " ($_.ProcessName -like 'ExpressI*') -or"
+    " (($_.ProcessName -eq 'explorer') -and $_.MainWindowTitle) -or"
+    " (($_.MainWindowHandle -ne 0) -and (@('explorer','TextInputHost') -notcontains $_.ProcessName)) })",
+    "$leave = $ok -and (-not $after) -and ($me -gt 0) -and ($all.Count -gt 0) -and ($open.Count -eq 0)",
+)
+
+
 def uninstall_script(pid: int, base: Path) -> str:
-    """小进程：等 ``pid`` 退出 → 删指向我们目录的 CC.lnk → 标记文件还对才删 ``base`` → 回读一次，结果写一行到目录外的 trace。"""
+    """小进程：等 ``pid`` 退出 → 删指向我们目录的 CC.lnk → 标记文件还对才删 ``base`` → 回读一次，结果写一行到目录外的 trace →
+    删干净了、本会话里什么都没开着就注销本会话（:data:`_SESSION_SCRIPT`）。"""
     trace = Path(base).parent / TRACE
     lines = [
         "Set-Location -LiteralPath " + _ps(Path(base).parent),   # 小进程自己不待在要删的目录里
@@ -239,6 +254,10 @@ def uninstall_script(pid: int, base: Path) -> str:
         "$lnk = Test-Path -LiteralPath $p",
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' marker=' + $ok + ' before=' + $before"
         " + ' after=' + $after + ' link=' + $lnk)",
+        *_SESSION_SCRIPT,
+        "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff=' + $leave + ' open='"
+        " + (@($open | ForEach-Object { $_.ProcessName }) -join ','))",
+        "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') }",
     ]
     return "; ".join(lines)
 
