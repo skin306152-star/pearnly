@@ -1004,3 +1004,13 @@ def test_a_sale_below_cost_is_saved_through_a_notice_for_every_line():
     recs, sim, site, _shots = run_docs([draft], inject={"below_cost": 12})
     assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and site.calls == [], recs[0]["detail"]
     assert sim.inject["below_cost"] == 0
+
+
+def test_the_outstanding_deposit_question_is_declined_and_the_document_is_saved():
+    """12-22 云端真机：供应商有没冲完的定金时 Express 在第 1 行问要不要拿来冲这张单（Message#. 4652）。配方固定按 ยกเลิก（不冲，
+    冲不冲是人的决定，与直写一致），照常录完存好；不交 AI、不白等认不出的框。"""
+    d = samples()[0]
+    recs, sim, site, _ = run_docs([d], with_ai=False, inject={f"deposit:{d.party_code}": True})
+    assert recs[0]["outcome"] == "saved" and recs[0]["readback"]["ok"] and not sim.dialogs
+    assert ("4652", "ยกเลิก") in sim.pressed and ("4652", "ตกลง") not in sim.pressed
+    assert site.calls == [] and not any(e["kind"] == "lock_wait" for e in recs[0]["events"])
