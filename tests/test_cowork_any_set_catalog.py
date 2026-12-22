@@ -505,6 +505,17 @@ class HeldMasters(unittest.TestCase):
     def refreshes(self):
         return list(DB.docs.get("Cowork ERP Refresh", {}).values())
 
+    def test_a_kept_table_stays_marked_as_cut(self):
+        """旧版只报了客户的前一段（没报全）；下一次空读沿用那份客户，也要照旧说没报全，不能变成「账套里没有这位客户」。"""
+        self.read({**FULL, "truncated": ["customers", "suppliers"]})
+        self.assertEqual(self.facts()["reported_catalog_incomplete"], ["customers", "suppliers"])
+        self.read({**BROKEN, "truncated": []})
+        found = self.facts()
+        self.assertEqual(found["reported_customers"][0]["code"], "C1")      # 沿用上次 → 标记一起沿用
+        self.assertEqual(found["reported_catalog_incomplete"], ["customers"])  # 供应商这次照落、报全了
+        self.read({**FULL, "truncated": []})
+        self.assertEqual(self.facts()["reported_catalog_incomplete"], [])
+
     def test_the_several_party_question_still_comes_after_a_table_went_empty(self):
         from pearnly_core.express_rules.push import choices as rules
 
