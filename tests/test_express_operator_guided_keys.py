@@ -1,5 +1,5 @@
 """代录 × 引导录入载荷 21（CC 引导式录入第 1 期，接口约定第 8 节「代录 × 新物料」，接缝负责人 CC 桌面版窗口）：
-代录单只可以带四个行键（单位码、存货科目组、分类、允许负库存），带了就版本至少 21 照派；带其余载荷 21 新键（引导开关、到期日、
+代录单只可以带到期日（盖 27）与四个行键（单位码、存货科目组、分类、允许负库存），带了就版本至少 21 照派；带其余载荷 21 新键（引导开关、到期日、
 收款科目、出库成本、对方类型 / 账期）的代录单服务端不发——拼代录载荷时直接报错（CC 桌面版也会回 PAYLOAD_INVALID 兜底）。
 
     python3 tests/test_express_operator_guided_keys.py
@@ -33,10 +33,15 @@ class FourLineKeys(unittest.TestCase):
     def test_without_new_keys_nothing_changes(self):
         self.assertEqual(contracts.for_operator({"payload_version": 9}, BATCH)["payload_version"], 16)
 
-    def test_the_due_date_is_left_out_until_the_operator_fills_it(self):
-        """票面的到期日直写已写（12-22）；代录还不会填，不带这个键、照旧用对方档的账期，也不因此整张不派。"""
-        made = contracts.for_operator({"payload_version": 21, "doctype": "RR", "due_date_be": "700114"}, BATCH)
-        self.assertNotIn("due_date_be", made)
+    def test_a_due_date_goes_out_at_27_on_credit_documents_only(self):
+        for doctype in ("RR", "IV"):
+            made = contracts.for_operator({"doctype": doctype, "due_date_be": "691231", "payload_version": 21}, BATCH)
+            self.assertEqual((made["payload_version"], made["due_date_be"]), (27, "691231"))
+        for doctype in ("HP", "HS", None):
+            with self.assertRaises(ValueError):
+                contracts.for_operator({"doctype": doctype, "due_date_be": "691231"}, BATCH)
+        with self.assertRaises(ValueError):
+            contracts.for_operator({"doctype": "RR", "due_date_be": "691231"}, BATCH, target="mrerp")
 
     def test_other_new_keys_are_refused(self):
         for payload in ({"guided": True}, {"cash_account": "11-01"},
