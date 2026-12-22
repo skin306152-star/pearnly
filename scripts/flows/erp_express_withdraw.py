@@ -66,7 +66,7 @@ def steps(params, camera_code=None):
             "const until=async(f)=>{for(let k=0;k<80&&!f();k++) await new Promise(r=>setTimeout(r,250)); return !!f();};"
             "const open=async()=>{if(!await action('Express')) return false; const ok=await until(visible); await idle(); return ok;};")
     return [
-        {"name": "撤回", "js": IDLE + ACTION + read + "await idle();"
+        {"name": "撤回", "shot": True, "file": "1-withdrawn", "js": IDLE + ACTION + read + "await idle();"
          f"frappe.set_route('pearnly-sales', {name!r}); await idle(); await until(()=>document.querySelector('.page-head .page-title'));"
          "await new Promise(r=>setTimeout(r,1200)); await idle(); if(!await open()) return {opened:false};"
          "const before=read(); cur_dialog.get_secondary_btn().trigger('click'); await until(()=>!visible()); await idle();"
@@ -97,7 +97,7 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     names = [row["doc"] for row in params["docs"]]
     got = lab.python(manifest["site"], f"""
-import threading, types
+import threading, time, types
 from pearnly_core.cc_desktop import devices, jobs
 from pearnly_erp_portal.express import api, contracts, push, withdraw
 from pearnly_erp_portal.masters import company as companies
@@ -134,11 +134,20 @@ def run(fn, results, label):
         results[label] = "error: " + repr(error)[:300]
     finally:
         frappe.destroy()
+real_cancel, holding = jobs.request_cancel, threading.Event()
+def slow_cancel(*args, **kwargs):
+    out = real_cancel(*args, **kwargs)
+    holding.set()       # 撤回已锁住写账件、还没提交：电脑这时来领
+    time.sleep(1)
+    return out
+def claim_while_held():
+    holding.wait(20)
+    return claim()
 def claim():
     taken = [row for row in jobs._claim(types.SimpleNamespace(device=own), {{}}, devices.now())]
     return len(taken)
 rounds = []
-for name in names[2:2 + {ROUNDS}]:
+for turn, name in enumerate(names[2:2 + {ROUNDS}]):
     # 这一轮只让这一张在队里：别的单排着的件先挪开，领单只可能领到它
     frappe.db.rollback()
     current = frappe.db.get_value(push.SALES, name, "ledger_job")
@@ -152,7 +161,11 @@ for name in names[2:2 + {ROUNDS}]:
         act()
         view = api.withdraw(push.SALES, name)
         return "withdrawing" if view.get("withdrawing") else view["reason"]
-    threads = [threading.Thread(target=run, args=(pull, results, "pull")), threading.Thread(target=run, args=(claim, results, "claim"))]
+    # 单数遍两边同时起跑；双数遍让撤回先锁住写账件、停 1 秒再提交，电脑在这中间来领（两种先后都压到）
+    holding.clear()
+    jobs.request_cancel = slow_cancel if turn % 2 else real_cancel
+    threads = [threading.Thread(target=run, args=(pull, results, "pull")),
+               threading.Thread(target=run, args=(claim_while_held if turn % 2 else claim, results, "claim"))]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -189,7 +202,8 @@ print(json.dumps({{"page": page, "withdrawn": withdrawn, "rounds": rounds, "tool
          "ok": pulled.get("first") == pulled.get("again") == "express.withdrawn" and (pulled.get("late") or {}).get("status") == "held"
          and pulled["doc"] == {"ledger_state": "held", "ledger_reason": "express.withdrawn", "ledger_job": None}
          and {j["status"] for j in pulled.get("jobs") or []} == {"cancelled"}},
-        {"case": "撤回与领单同时到只成一边", "saved": rounds, "ok": len(rounds) == ROUNDS and all(one_side(row) for row in rounds)},
+        {"case": "撤回与领单同时到只成一边", "saved": rounds, "ok": len(rounds) == ROUNDS and all(one_side(row) for row in rounds)
+         and all((row.get("results") or {}).get("pull") == "express.withdrawn" for row in rounds[1::2])},
         {"case": "对话里的撤回工具", "saved": {"tool": got.get("tool"), "doc": got.get("tool_doc")},
          "ok": [r.get("status") for r in (got.get("tool") or {}).get("results") or []] == ["withdrawn"]
          and (got.get("tool_doc") or {}).get("ledger_reason") == "express.withdrawn"},
