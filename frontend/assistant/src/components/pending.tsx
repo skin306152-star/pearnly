@@ -456,7 +456,8 @@ export const PendingAsk: FC<{
       alive = false;
     };
   }, [open, company, ids]);
-  const questions = useMemo(() => itemQuestions(found ?? [], company), [found, company]);
+  // 带上每项自己的键：答了没交的按它存、按它接回（同引导卡，12-22）；单子多了少了重判，还在的题答案不丢
+  const questions = useMemo(() => itemQuestions(found ?? [], company).map((q, i) => ({ ...q, id: found![i]!.key })), [found, company]);
   const remember = (answers: ReadonlyArray<{ key: string; value: string }>, result: AskResult | null) =>
     void action.run(async () => {
       await askActions.remember(company, docs, answers);
@@ -500,6 +501,7 @@ export const PendingAsk: FC<{
       framed={framed}
       slot="cc-pending-askq"
       onSubmit={(result) => remember(keyAnswers(found ?? [], questions, result), result)}
+      keep={{ card: `pending:${company}:${[...docs].sort().join(",")}`, version: 0 }}
     />
   );
   if (!head) return <div className="flex flex-col gap-(--cc-space-8)" data-slot="cc-pending-ask">{content}</div>;
