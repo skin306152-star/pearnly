@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """账套库存品里用得最多的单位(QUCOD)与类别(STKGRP)。
 
-**单位只给非库存品(服务品)补形状用**(`product_master._shape_defaults`:服务品单位留空,Express 进货单按码查不到它)。
+**单位只给非库存品(服务品)补形状用**(`product_master._shape_defaults`)。为什么服务品留着(12-22 主会话定):单位留空,Express 进货单
+按码查不到它(10-27 真机);它不影响库存数量;费用类票面常常没有单位,逐件问人太多。别处不许取(tests/test_stock_defaults.py 守着)。
 新建库存品的单位 12-22 起不再取众数(用户定「让人选一次」):票面 / 人选的定不出就停,见 `product_master.StockUnitMissing`。
 
 **为什么不跟克隆模板**:模板是「挂众数存货科目的那一行」,它的单位纯属那一行商品是什么货。
