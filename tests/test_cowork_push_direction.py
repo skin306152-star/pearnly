@@ -382,8 +382,8 @@ class FrozenTarget(unittest.TestCase):
         self.assertEqual(frozen["preparation_evidence"], {"version": 2, "basis_hash": "H-1"})
         self.assertEqual((frozen["lock_scheme"], frozen["company_key"]), ("v2", f"tax:{BOOK_TAX}"))
         self.assertEqual((frozen["account_set"], frozen["request_intent"]["confirm_duplicate"]), (BOOK, True))
-        self.assertEqual(hashed, [{"doctype": "RR", "duplicate_confirmed": True}])  # 先写「仍然推送」再算
-        self.assertEqual(reserved["frozen_payload"], {"doctype": "RR", "duplicate_confirmed": True})
+        self.assertEqual(hashed, [{"doctype": "RR", "duplicate_confirmed": True, "respect_period_lock": True}])  # 先写「仍然推送」再算
+        self.assertEqual(reserved["frozen_payload"], {"doctype": "RR", "duplicate_confirmed": True, "respect_period_lock": True})
         self.assertEqual(reserved["disposition"], "prepared")
 
     def test_without_decided_by_the_frozen_target_is_unchanged(self):
@@ -392,7 +392,7 @@ class FrozenTarget(unittest.TestCase):
         self.assertNotIn("decided_by", frozen)
         self.assertNotIn("company_rules", frozen)
         self.assertEqual((frozen["preparation_evidence"]["basis_hash"], frozen["lock_scheme"]), ("H-1", "v2"))
-        self.assertEqual(hashed, [{"doctype": "RR"}])
+        self.assertEqual(hashed, [{"doctype": "RR", "respect_period_lock": True}])  # 已关账的月份不写（12-22，同 ERP）
 
     def test_company_rules_used_sit_in_the_same_single_frozen_target(self):
         # 并入外壳（10-17）冲突第 1 处：外壳分支在载荷之前另建的那份 frozen 又多了 company_rules（用上的是哪几条公司规则，
@@ -404,8 +404,8 @@ class FrozenTarget(unittest.TestCase):
         self.assertEqual(frozen["company_rules"], rules)
         self.assertEqual(frozen["decided_by"], {"account": "company_rule"})
         self.assertEqual((frozen["preparation_evidence"]["basis_hash"], frozen["lock_scheme"]), ("H-1", "v2"))
-        self.assertEqual(hashed, [{"doctype": "RR"}])
-        self.assertEqual(reserved["frozen_payload"], {"doctype": "RR"})
+        self.assertEqual(hashed, [{"doctype": "RR", "respect_period_lock": True}])  # 已关账的月份不写（12-22，同 ERP）
+        self.assertEqual(reserved["frozen_payload"], {"doctype": "RR", "respect_period_lock": True})
 
 
     def test_a_chart_never_read_freezes_the_mark_and_hashes_without_the_masters(self):
