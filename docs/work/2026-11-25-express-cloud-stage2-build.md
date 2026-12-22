@@ -367,3 +367,13 @@ code-review（medium，段 ③ b / c）：发现 6 / 真 6 / 修 5（第 6 条�
 - ① 注销后自动接着连：挂着「需先注销云端登录」时，CC 自己的连接窗口被远端注销（只认 `exDiscReasonLogoffByUser`）→ 桥替人再连一次（同人点「重新连接」：未报到的连接走安装连接）。每台主机只替一次，再不成就停在需先注销等人点；人点连接 / 移除时重置；排着时宿主换了（人断开 / 移除）不替。`tomo_bridge._connect_after_logoff`，测试 `test_after_the_blocking_session_is_signed_out_the_bridge_connects_again_only_once`。
 - ② 被挤时话说对：人按提示用服务商登录程序进去注销会先挤下 CC 的连接——挂着需先注销时被挤，`cloud_status` 仍带 `install_logoff`，行上状态写「需先注销云端登录」（现成词条）而不是「账号已在别处登录」；「重新连接」照旧先弹挤掉确认。测试 `test_replaced_while_waiting_for_the_sign_out_still_says_sign_out_first`、`tests/test_cc_cloud_express.py` 两条。
 - 不新增、不改文案。
+
+## 12-22：第四批（单独上线）——变基与遗留缺陷
+
+分支 `pearnly/cloud-stage2-1222-451067`，变基到 main f0ca030b1（冲突 3 处：`cc_desktop/contracts.py` 两边都加函数、ERP 词条表两边都加行、代录原因数 38 → 39，都两边保留）。只在本机的 `express-cloud-stage2-fix` 三个提交不再拣：缺陷 A 已由「removing a cloud Express link forgets …」、缺陷 C 已由「a rescan sent before …」实现（后者改为未报到时显示查找账套转圈，不是置灰）。
+
+- **代录卡在账套题**：12-16 的缺陷 B，定因与修复见 12-17 一节（`conversation.recorded_for`），差夜间真机。
+- **「断开连接 = 删除」**：12-19 在测试机 2 看到的不是 Cowork 与 ERP 两个视图不同，是那台装着 main 的 1.12.43——正式版桥的 `cloud_disconnect` 一直是删连接（`settings_link.disconnect` → `store.remove`），本分支 11-28 起已改成只断开。两产品用的是同一个组件、同一个桥动作。补一处：新页面遇到旧桌面版（回包没有 `forget`）时这一项如实写「移除」（现成词条）。
+- **旧键被不认识它的版本丢掉**：两头修。① `CloudLink` / `Member` / 文件最外层把不认识的键留在 `extra`，改写时原样写回（以后的版本加键、装回这一版不再丢）；清掉的已知键不会回来（`_LINK_KEYS` 与 `to_dict` 有测试对齐）。② 1.12.49 及以前的正式版仍会丢：这样的文件没有 `cloud_seen`（读成 None），启动时不替人连，等人点一次连接、云端 CC 报到后恢复自动连。
+- **云端残留会话**：「移除」后云端小进程删干净我们的目录，再看本会话开着什么——没有 Express / Excel / Word 进程、也没有任何程序窗口（资源管理器只算开着的文件夹）才注销本会话，否则留着；结论与开着的程序名写 `cc-cloud-uninstall.txt`。没连着时移除没有通道，会话照旧留着（同云端安装的已知限制）。首次连接撞上别人留下的会话仍不注销（12-18 口径不变）。
+- **账套跟着单走（A5）**：`Session._list_home` 一处定公司列表用哪个文件夹的登记表：程序文件夹登记了这本就用它；没登记而数据根登记了，Express 从数据根起、行号也取数据根那份；都没有才请人选。起始位置与行号同源，进去后照旧核公司，对不上停、不写。原评估写的「只拿数据根的行号去点」会点错行（列表是程序文件夹那份），改成连起始位置一起换。待真机：程序文件夹自己也有登记表时 Express 是否认起始位置。载荷不变。

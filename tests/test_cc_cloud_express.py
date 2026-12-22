@@ -66,7 +66,7 @@ class CloudExpressRow(unittest.TestCase):
         text = read(ROW)
         menu = text.split("<DropdownMenuContent", 1)[1].split("</DropdownMenuContent>", 1)[0]
         order = ["{st.relogin}", "{st.installCommand}", "`${link.name || link.host} · ${link.user}`",
-                 "`CC ${cloud.version}`", "{st.disconnect}", "{st.remove}"]
+                 "`CC ${cloud.version}`", "{status.forget ? st.disconnect : st.remove}", "{st.remove}"]
         self.assertEqual([menu.index(item) for item in order], sorted(menu.index(item) for item in order))
         self.assertIn('<DropdownMenuItem variant="destructive" onSelect={disconnect}>', menu)
         # 11-28 用户：一个弹窗一次输完——「实操登录」两格并进连接弹窗，菜单里没有单独的「实操登录」
@@ -103,6 +103,8 @@ class CloudExpressRow(unittest.TestCase):
         # 11-28 用户：断开只断开；「移除」才删连接与密码，桥 cloud_status 回 forget 才出
         self.assertIn('api.call("cloud_forget")', text)
         self.assertIn('{status.forget && (', text)
+        # 旧桌面版的断开连同连接与密码一起删（12-19 测试机 2）：菜单如实写「移除」，不写「断开连接」
+        self.assertIn('{status.forget ? st.disconnect : st.remove}', text)
         self.assertIn("const inline = !!useDesktopFeatures().connectDialog;", text)
         self.assertIn("if (result.cancelled) return;", text)
         self.assertNotIn("setTimeout", text)
