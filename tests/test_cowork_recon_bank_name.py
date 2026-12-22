@@ -186,7 +186,10 @@ class Service(unittest.TestCase):
 
 	def patched(self, doc):
 		frappe = self.service.frappe
-		return [mock.patch.object(self.service.bank_recon_access, "require", lambda workspace: None),
+		access = self.service.bank_recon_access
+		return [mock.patch.object(access, "require", lambda workspace: None),
+			mock.patch.object(access, "require_task", lambda doc: None),
+			mock.patch.object(access, "own_filters", lambda: {}),
 			mock.patch.object(frappe, "get_doc", lambda *args, **kwargs: doc),
 			mock.patch.object(frappe, "get_all", lambda doctype, **kwargs: (
 				[types.SimpleNamespace(name=doc.name, parse_info_json=doc.parse_info_json)]
