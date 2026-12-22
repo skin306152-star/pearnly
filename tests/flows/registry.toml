@@ -48,6 +48,20 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.recon.tasks-all"
+title = "Cowork 对账中心：勾了「看全部记录」的人列表有同事建的、结果与导出拿得到（用户 12-15 默认只看自己的）"
+module = "scripts/flows/cowork_recon_tasks_all.py"
+product = "cowork"
+start = "/desk/pearnly-recon-bank"
+user = "reconall"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/recon_center/api.py",
+  "apps/pearnly_cowork/pearnly_cowork/reconciliation/recon_access.py",
+]
+
+[[flow]]
 id = "cowork.recon.presets"
 title = "Cowork 对账预设：弹窗照库里列出、读接口不写库（10-29 GET 里建归属被回滚）"
 module = "scripts/flows/cowork_recon_presets.py"

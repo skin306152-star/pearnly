@@ -1171,7 +1171,7 @@ kind = "nav-page"
 anchor = "nav:cowork:pearnly-recon-bank"
 where = "侧栏「pearnly-recon-bank」"
 cc = ["cowork_recon_list"]
-tests = ["flow:cowork.recon.tasks", "flow:cowork.recon.presets", "flow:cowork.recon.exports", "impact:cowork.page.recon-bank", "flow:cowork.recon.run"]
+tests = ["flow:cowork.recon.tasks", "flow:cowork.recon.tasks-all", "flow:cowork.recon.presets", "flow:cowork.recon.exports", "impact:cowork.page.recon-bank", "flow:cowork.recon.run"]
 
 [[row]]
 id = "cowork.desk.pearnly-recon-income"
