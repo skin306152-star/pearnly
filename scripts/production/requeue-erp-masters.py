@@ -28,11 +28,12 @@ def move(get_queue) -> int:
 
 def main():
     sys.path.insert(0, "/home/frappe/frappe-bench/apps/frappe")
-    import frappe
+    import bench_site
+
+    bench_site.start("", connect=False)
     from frappe.utils.background_jobs import generate_qname, get_redis_conn
     from rq import Queue
 
-    frappe.init(site="", sites_path="/home/frappe/frappe-bench/sites")
     # 直接按 RQ 原生队列名取（`generate_qname` 同 Frappe 排队时用的名字）：旧镜像的 bench 配置里可能已经没有 erp_masters，
     # Frappe 的 `get_queue` 不校验名字，但这里不依赖它
     connection = get_redis_conn()

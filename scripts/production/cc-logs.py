@@ -12,7 +12,6 @@ import json
 import sys
 from pathlib import Path
 
-SITES = "/home/frappe/frappe-bench/sites"
 USAGE = "usage: cc-logs.py <site> list | start <device> [hours] | status <request> | fetch <request> <out.zip>"
 
 
@@ -49,13 +48,15 @@ def main():
     if len(sys.argv) < 3:
         raise SystemExit(USAGE)
     sys.path.insert(0, "/home/frappe/frappe-bench/apps/frappe")
-    import frappe
+    import bench_site
 
-    frappe.init(site=sys.argv[1], sites_path=SITES)
-    frappe.connect()
+    argv = sys.argv[2:]
+    if argv[0] == "fetch" and len(argv) == 3:
+        argv[2] = str(Path(argv[2]).absolute())  # 起步会换目录：写到哪按执行时所在的目录算
+    frappe = bench_site.start(sys.argv[1])
     frappe.set_user("Administrator")
     try:
-        result = run(backend(frappe.get_installed_apps()), sys.argv[2:])
+        result = run(backend(frappe.get_installed_apps()), argv)
         frappe.db.commit()
     finally:
         frappe.destroy()

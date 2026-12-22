@@ -358,6 +358,8 @@ jobs:
         run: python3 scripts/production/test-cc-logs.py
       - name: Verify the cleanup of never-used auto-built companies only deletes with the confirmed plan
         run: python3 scripts/production/test-purge-unused-ledger-companies.py
+      - name: Verify the scripts run on one site start from any directory
+        run: python3 scripts/production/test-bench-site.py
       - name: Verify the way back to everyone seeing all records only lists by default and adds that one role with the confirmed plan
         run: python3 scripts/production/test-grant-all-records.py
       - name: Verify the daily offsite backup and restore drill contracts
