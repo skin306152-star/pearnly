@@ -16,7 +16,9 @@ docs/work/2026-11-19-line-ask-all-before-card-评估.md 第 1、3、4、7 节）
 答案只记给在问的那一张，不串单。
 
 - 任何一题上的「取消」：这张照卡片「取消」的口径作废（`intake.cancel_card`），回「已取消」，接着问排着的下一张。
-- 会话（`line_flow` 的 LINE 会话，30 分钟）过期：不出卡；之后点旧按钮回「此选项已失效」。
+- 会话（`line_flow` 的 LINE 会话，30 分钟）过期、或中途换成收款：没出卡的票留在共用名单里（`pearnly_core.line_ui.waiting`，12-22；
+  原来跟着会话没了，识别费白扣）。之后他在 LINE 里有动作，回话末尾带「还有 N 张」+【继续】（`line_out` → :func:`reminder`），点了、
+  或点了旧按钮，就从没出卡的那一张重新开始问、出卡；一张都没有才回「此选项已失效」。
 - 出题出错不挡卡：记日志，这张照出卡；卡片「保存」再按同一份判定兜底，题没答完不提交（`intake.save_card`）。
 - 主档还在读（12-03 E11-B：判定是「等电脑读主档」时原来整张跳过出题、直接出卡，留到保存时只给「编辑」）：先说「对方 · 单号 / 正在读取
   Express 账套」、不出卡，挂在那本账套主档请求的读完上（`line_receipt.watch`）；读完（或读失败）接着问剩下的题再出卡。每张只等一次，
@@ -43,9 +45,10 @@ READING = "intake_reading"  # 等主档读完再问的票：``{收单记录名: 
 READ_FALLBACK = 90          # 等了这么久还没被叫醒：这个人下次有动作时放出来照出卡（秒）
 READ_KEPT = 30              # 会话里最多记几张等过的票（放出来的旧记号先删）
 CARRY = "intake_carry"      # 上一页装不下、留到下一页最前面的那一张的消息（`line_ui.more.fill`）
+CARRY_OF = "intake_carry_of"  # 那一张是哪张票（没给本人看过，还算没出卡）
 HEAD = "intake_head"        # 开头那段（账套组 + 对方档）已答的题：``{收单记录名: [题的键]}``，整份判定时跳过
 # 会话里这几项是识别后的提问：答题中又点菜单重选「ซื้อ / ขาย」、取消重选时不丢（`line_flow.start` / `cancel`）
-KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD, CARRY)
+KEPT = (line_items.ASKING, line_ask.KEY, WAITING, READING, HEAD, CARRY, CARRY_OF)
 # 出题器按钮的 postback 开头（= ``line_ask.ACTION``；字面量：产品地图按它认入口 line:erp:postback:precheck）
 PREFIX = "a=precheck&"
 STALE = "This option is no longer current"
@@ -340,12 +343,58 @@ def _more_data(count) -> str:
     return urlencode({"a": line_items.ACTION, "v": line_items.MORE, "n": count})
 
 
+# ── 没出卡的名单（会话过期、换成别的流程也不丢，共用 `line_ui.waiting`） ──────────────────────────
+
+
+def _held(payload) -> list:
+    """会话里此刻还没出卡的票，按先后：在问的、上一页装不下的、排着的、等主档读完的。"""
+    current = (payload.get(line_ask.KEY) or {}).get("current") or {}
+    names = [(payload.get(line_items.ASKING) or {}).get("intake"), current.get("ref"),
+             payload.get(CARRY_OF) if payload.get(CARRY) else None, *(payload.get(WAITING) or ()),
+             *(name for name, row in (payload.get(READING) or {}).items() if row.get("open"))]
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def _elsewhere(line_user_id) -> bool:
+    """会话此刻归别的流程（收款）：不动它。"""
+    from pearnly_core import line_session
+
+    state = (line_session.get_session(line_user_id) or {}).get("state")
+    return bool(state) and state != line_flow.STATE
+
+
+def _adopt(line_user_id, payload, done=()) -> bool:
+    """名单里有、会话里没有的（上一次会话过期 / 被收款换掉时留下的）接到排队最后；已处理掉的不接。``done``：这一步刚问完 / 取消的，
+    已从会话拿下、名单还没写回。回接了没有。"""
+    from pearnly_core.line_ui import waiting
+
+    held = {*_held(payload), *done}
+    names = [row["name"] for row in waiting.listed(line_flow.STATE, line_user_id) if row["name"] not in held]
+    names = [name for name in names if _ready(name) is not None]  # loop-query: 本人发了没出卡的几张，平常没有
+    if names:
+        payload[WAITING] = list(payload.get(WAITING) or ()) + names
+    return bool(names)
+
+
+def reminder(line_user_id):
+    """有没出卡的票、此刻又没在问也没在办别的流程：「还有 N 张」+【继续】；没有回 None。`line_out` 接在回话最后。只读。"""
+    from pearnly_core.line_ui import more as line_more, waiting
+
+    rows = waiting.listed(line_flow.STATE, line_user_id)
+    if not rows or _elsewhere(line_user_id) or _busy(line_flow.choices(line_user_id)):
+        return None
+    left = frappe.db.count(intake.DOCTYPE, {"name": ["in", [row["name"] for row in rows]], "status": intake.READY})
+    return line_more.message(left, _more_data(left)) if left else None
+
+
 def more(line_user_id, reply_token):
-    """点了「还有 N 张」的【继续】：放下一页（同 :func:`_drive`）；没有排着的了（会话过期、已放完）回「此选项已失效」。"""
+    """点了「还有 N 张」的【继续】：放下一页（同 :func:`_drive`）；会话过期了的从名单接回来；没有排着的了（已放完）回「此选项已失效」。"""
     from pearnly_core import line_session
 
     with line_session.serialized(line_user_id):
         payload = line_flow.choices(line_user_id)
+        if not _elsewhere(line_user_id):
+            _adopt(line_user_id, payload)
         reading = _still_reading(payload) if payload and not _busy(payload) and not (
             payload.get(WAITING) or payload.get(CARRY)) else None
         if reading is not None:
@@ -364,6 +413,7 @@ def _start_next(payload) -> list:
     doc = _ready(payload[WAITING].pop(0))
     if doc is None:
         return []
+    payload[CARRY_OF] = doc.name  # 这一页装不下它时（:data:`CARRY`）知道是哪张
     line_items.adopt(doc, payload)  # 这一批刚在 LINE 里选过的仓沿用
     return _head(payload, doc) or _items(payload, doc)
 
@@ -381,6 +431,8 @@ def _drive(payload, messages=()) -> list:
                                      lambda: len(payload.get(WAITING) or ()), _more_data, payload.pop(CARRY, None))
     if carry is not None:
         payload[CARRY] = carry
+    else:
+        payload.pop(CARRY_OF, None)
     if not payload.get(WAITING):
         payload.pop(WAITING, None)
     return messages
@@ -402,6 +454,9 @@ def _keep(line_user_id, payload, seen, messages=()) -> list:
         if not _busy(payload):
             messages = _drive(payload, messages)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
     line_flow.keep(line_user_id, payload)  # overwrite-ok: 调用方都在本人串行块内；刚重读并上了别人新排的票，其余键以本次为准
+    from pearnly_core.line_ui import waiting
+
+    waiting.save(line_flow.STATE, line_user_id, [{"name": name} for name in _held(payload)])
     return messages
 
 
@@ -424,6 +479,7 @@ def begin(line_user_id, names):
             # 照旧答案定下、不再问）
             payload.pop(line_items.BATCH_ITEMS, None)
         payload[WAITING] = waiting + [name for name in names if name not in waiting]
+        _adopt(line_user_id, payload)
         seen = set(payload[WAITING])
         messages = _drive(payload)
         if not messages and _busy(payload):
@@ -438,6 +494,7 @@ def begin(line_user_id, names):
 def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
     """`line_items` 问完一张（``doc``）：接着问写前判定，问完出卡；在物料 / 仓库那几步点了「取消」（``cancelled``）：这张作废。
     然后接排着的下一张。"""
+    _adopt(line_user_id, payload, [row.name for row in (doc, cancelled) if row is not None])
     seen = set(payload.get(WAITING) or [])
     if doc is not None:
         messages = _precheck(payload, doc)
@@ -450,16 +507,18 @@ def after_items(line_user_id, payload, reply_token, doc=None, cancelled=None):
 
 
 def _after(line_user_id, payload, outcome, reply_token):
+    _adopt(line_user_id, payload, [row.get("ref") for key in ("finished", "cancelled") for row in outcome.get(key) or ()])
     seen = set(payload.get(WAITING) or [])
     # overwrite-ok: 回给 LINE 的消息，不写回收单
     send(line_user_id, _keep(line_user_id, payload, seen, _drive(payload, _settle(payload, outcome))), reply_token)
 
 
 def answer(line_user_id, user, data, reply_token):
-    """出题器的按钮点回来（``a=precheck``）：只认在问的这一张、这一题（出题器判）；会话过期了回「此选项已失效」，不出卡。"""
+    """出题器的按钮点回来（``a=precheck``）：只认在问的这一张、这一题（出题器判）；会话过期了从没出卡的那一张重新开始问
+    （:func:`more`），一张都没有回「此选项已失效」。"""
     payload = line_flow.choices(line_user_id)
     if not payload:
-        return send(line_user_id, [_text(_(STALE))], reply_token)
+        return more(line_user_id, reply_token)
     _after(line_user_id, payload, line_ask.postback(payload, data, user=user), reply_token)
 
 

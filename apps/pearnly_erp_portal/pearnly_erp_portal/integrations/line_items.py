@@ -662,6 +662,11 @@ def answer(line_user_id, user, data, reply_token):
 
         return line_questions.more(line_user_id, reply_token)
     payload, doc = _current(line_user_id, user, params)
+    if not payload:
+        # 会话过期了：没出卡的从头接着问（`line_questions.more`），一张都没有回「此选项已失效」
+        from pearnly_erp_portal.integrations import line_questions
+
+        return line_questions.more(line_user_id, reply_token)
     if not doc:
         return _reply(reply_token, _text(_(STALE)))
     asking = payload[ASKING]

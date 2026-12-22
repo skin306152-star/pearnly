@@ -12,7 +12,7 @@ from unittest.mock import Mock, call, patch
 import frappe
 
 from pearnly_core.write_precheck import contracts as precheck_card
-from pearnly_erp_portal.integrations import handlers, intake, line_flow, line_questions
+from pearnly_erp_portal.integrations import line_out, handlers, intake, line_flow, line_questions
 
 
 def _same(text, *args, **kwargs):
@@ -51,6 +51,17 @@ class Base(unittest.TestCase):
         self.enterContext(patch("pearnly_core.line_session.clear_session", side_effect=lambda uid, **kw: self.sessions.pop(uid, None)))
         # 同一个人的串行块（Redis 锁，④ 第二期识别完出题进块）：离线单线程，直接放行
         self.enterContext(patch("pearnly_core.line_session.serialized", side_effect=lambda uid, **kw: contextlib.nullcontext()))
+        # 没出卡的名单（`line_ui.waiting`，12-22）：不淘汰的 Redis 用内存替身
+        self.kept = {}
+
+        def command(name, key, *args):
+            if name == "SET":
+                self.kept[key] = args[0]
+            return self.kept.get(key) if name == "GET" else self.kept.pop(key, None) if name == "DEL" else None
+
+        self.enterContext(patch("pearnly_core.line_ui.outbox._store",
+                                return_value=SimpleNamespace(make_key=lambda key: key, execute_command=command)))
+        self.enterContext(patch("pearnly_core.line_ui.outbox._account", return_value="buyer"))
         self.enterContext(patch("pearnly_erp_portal.access.guard.has",
                                 side_effect=lambda capability, user=None: capability in self.roles.get(user or frappe.session.user, set())))
         # 菜单卡（12-01，`line_chat_menu.card`）：词条原样、图标与网页入口用测试站点地址
@@ -1141,6 +1152,62 @@ class LineItems(Base):
     def lines(self, name):
         return json.loads(self.docs[name].line_choices)["lines"]
 
+    def waiting(self):
+        return [row["name"] for row in json.loads(self.kept.get("pearnly:line:waiting:erp_intake:U1") or "[]")]
+
+    def ready_count(self, _doctype, filters):
+        return sum(self.docs[name].status == "ready" for name in filters["name"][1])
+
+    def test_documents_without_a_card_outlive_the_session(self):
+        self.express_book = False
+        # 12-22 限制整改 H10：排队只存在 30 分钟的会话里，会话过期后没出卡的票永远不出卡、网页和 CC 也列不出，只能重发再扣一次费
+        for name in ("LI-1", "LI-2", "LI-3"):
+            # 各张品名不同：同一批答过的物料会沿用，品名一样就不再问
+            self.add(name, [self.row()], warehouse="WH-1").result = json.dumps(
+                {"doc_no": name, "supplier_name": "Acme", "lines": [{"description": "Goods of " + name}]})
+        question = self.begin("LI-1", "LI-2", "LI-3")[-1]
+        self.assertEqual(self.waiting(), ["LI-1", "LI-2", "LI-3"])
+        self.press(question, 0)   # 第 1 张答完出卡，停在第 2 张
+        self.assertIn({"card": "LI-1"}, self.replies[-1])
+        self.assertEqual(self.waiting(), ["LI-2", "LI-3"])
+        old = self.replies[-1][-1]
+        self.sessions.clear()     # 过了 30 分钟
+        frappe.db.count.side_effect = self.ready_count
+        line_out.reply_or_push("U1", [{"type": "text", "text": "Saved"}])
+        self.assertEqual([message["text"] for message in self.replies[-1]], ["Saved", "{0} more documents".format(2)])
+        self.press(self.replies[-1][-1], 0)   # 【继续】：从没出卡的那张重新问
+        self.assertIn("LI-2", self.replies[-1][-1]["text"])
+        self.assertEqual(self.waiting(), ["LI-2", "LI-3"])
+        self.sessions.clear()
+        self.press(old, 0)        # 点了过期的旧按钮：同样接着问，不只回一句失效
+        self.assertIn("LI-2", self.replies[-1][-1]["text"])
+        self.press(self.replies[-1][-1], 0)
+        self.press(self.replies[-1][-1], 0)
+        self.assertIn({"card": "LI-3"}, self.replies[-1])
+        self.assertEqual(self.waiting(), [])
+        line_out.reply_or_push("U1", [{"type": "text", "text": "Saved"}])
+        self.assertEqual(len(self.replies[-1]), 1)   # 都出过卡了：不再带
+
+    def test_a_collection_started_in_the_middle_does_not_lose_the_documents(self):
+        self.express_book = False
+        for name in ("LI-1", "LI-2"):
+            # 各张品名不同：同一批答过的物料会沿用，品名一样就不再问
+            self.add(name, [self.row()], warehouse="WH-1").result = json.dumps(
+                {"doc_no": name, "supplier_name": "Acme", "lines": [{"description": "Goods of " + name}]})
+        old = self.begin("LI-1", "LI-2")[-1]
+        frappe.db.count.side_effect = self.ready_count
+        self.sessions["U1"] = {"state": "erp_collection", "payload": {"step": "customer"}}   # 点了「收款」：会话换成收款的
+        self.press(old, 0)        # 收款办到一半点了旧按钮：不动收款的会话
+        self.assertEqual(self.sessions["U1"]["state"], "erp_collection")
+        line_out.reply_or_push("U1", [{"type": "text", "text": "Next"}])
+        self.assertEqual(len(self.replies[-1]), 1)
+        self.sessions.clear()     # 收款办完
+        self.docs["LI-1"].status = "cancelled"   # 期间这张已在别处处理掉
+        line_out.reply_or_push("U1", [{"type": "text", "text": "Done"}])
+        self.press(self.replies[-1][-1], 0)
+        self.assertIn("LI-2", self.replies[-1][-1]["text"])
+        self.assertEqual(self.waiting(), ["LI-2"])
+
     def test_a_document_with_every_line_decided_and_a_warehouse_asks_nothing(self):
         self.add("LI-1", [self.row(True, product="P1"), self.row(True, "service")], warehouse="WH-1")
         self.assertEqual(self.begin("LI-1"), [{"card": "LI-1"}])  # 没有题：直接出卡
@@ -1780,11 +1847,17 @@ class LineItems(Base):
                                                                      "value": "claim"}]))
         self.assertEqual(self.replies[-1], [{"card": "LI-2"}])
 
-    def test_an_expired_session_shows_no_card(self):
+    def test_an_expired_session_asks_again_and_a_settled_document_is_left_alone(self):
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         self.judge.docs["I:LI-1"] = [{**VAT, "subject": "s"}]
         question, = self.begin("LI-1")
         self.sessions.pop("U1")                           # 30 分钟过了
+        self.press(question, 0)
+        self.assertEqual(self.replies[-1][-1]["text"], question["text"])   # 旧答案不认，这一题重新问（12-22）
+        self.assertEqual(self.judge.records, [])
+        self.docs["LI-1"].status = "cancelled"            # 已在别处处理掉
+        frappe.db.count.side_effect = self.ready_count
+        self.sessions.pop("U1")
         self.press(question, 0)
         self.assertEqual(self.replies[-1], [{"type": "text", "text": "This option is no longer current"}])
         self.assertNotIn("U1", self.sessions)             # 不重建会话（别的流程的会话不被盖掉）

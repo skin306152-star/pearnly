@@ -240,8 +240,8 @@ not_entries = { "apps/pearnly_core/pearnly_core/line_ui/outbox.py" = "待取箱�
 [[part]]
 id = "line-outbox"
 name = "LINE 待取箱（12-18 用户「按不产生额度做，尽量做成触发式」：回复令牌用不了时不推送，存进本人的箱子，下次在 LINE 里有动作时补在回话前面、点【查看结果】按页放出；推送只许 line.PUSH_ALLOWED 逐条登记的发送点）"
-paths = ["apps/pearnly_core/pearnly_core/line_ui/outbox.py"]
-markers = ["pearnly_core.line_ui import outbox", "line_ui.outbox", "import outbox"]
+paths = ["apps/pearnly_core/pearnly_core/line_ui/outbox.py", "apps/pearnly_core/pearnly_core/line_ui/waiting.py"]
+markers = ["pearnly_core.line_ui import outbox", "line_ui.outbox", "import outbox", "line_ui import waiting", "line_ui import more as line_more, waiting"]
 search = ["apps/**/*.py"]
 entries = ["erp.line.chat", "cowork.line.chat", "dms.line.chat", "erp.line.collection", "erp.line.card-result", "cowork.line.card-result", "erp.line.precheck-questions", "cowork.line.precheck-questions", "erp.line.webhook-sim", "cowork.line.webhook-sim", "dms.line.webhook-sim"]
 not_entries = { "apps/pearnly_core/pearnly_core/line.py" = "发送出口本身：令牌用不了、不在推送例外里时转进待取箱，【查看结果】在产品处理器之前接；入口即 line-outbox 的 entries", "apps/pearnly_core/pearnly_core/line_ui/receipt.py" = "等结果回执：结果回不了（兜底已回过）时进待取箱、慢动作登记「在做」；入口见 line-receipt 的 entries" }
