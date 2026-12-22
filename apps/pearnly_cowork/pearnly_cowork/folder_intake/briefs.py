@@ -89,13 +89,14 @@ def _send(group, members, moment):
         return
     files = _files(kept, full=True)
     rules = sorted(tasks.values(), key=lambda rule: (rule.title or "", rule.name))
-    with notify.in_lang(owner):
+    talk = notify.conversation(owner, rules)
+    with notify.in_lang(owner, talk):
         title = _("cowork.folder.brief.title")
         text = _text(group, rules, kept, files, moment)
     key = contracts.brief_key(owner, [row.name for row in kept])
     # 共用层说这个键已发过（created 为 False）也照样记成 sent：发过了就不再发
     notify.send(owner, notify.KIND_BRIEF, title, text, key, rules=[rule.name for rule in rules],
-                conversation=notify.conversation(owner, rules), ttl=notify.BRIEF_TTL)
+                conversation=talk, ttl=notify.BRIEF_TTL)
     _mark([row.name for row in kept], "sent", moment, key)
 
 

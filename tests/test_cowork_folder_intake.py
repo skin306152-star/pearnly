@@ -1391,15 +1391,20 @@ class LiveAndNotify(unittest.TestCase):
         frappe = types.SimpleNamespace(local=local, get_hooks=lambda name: list(hooks.get(name) or []),
                                        get_attr=lambda path: hooks[path], log_error=lambda title=None: errors.append(title))
         self.notify_errors = errors
+        with mock.patch.dict(sys.modules, {"frappe": frappe}):
+            settled = _load("folder_notify_language", ROOT / "apps/pearnly_core/pearnly_core/execution/language.py")
+        accounts = {"th@example.com": "th"}
+        if not hasattr(notices, "language"):
+            notices.language = lambda user, conversation="": {"sesn_zh": "zh"}.get(conversation) or accounts.get(user, "zh")
         modules = {"frappe": frappe,
-                   "frappe.translate": types.SimpleNamespace(get_user_lang=lambda user: {"th@example.com": "th"}.get(user, "zh")),
                    "frappe.utils": types.SimpleNamespace(get_datetime=lambda value: value,
                                                          get_system_timezone=lambda: "Asia/Bangkok"),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
                    "pearnly_cowork.folder_intake": types.SimpleNamespace(contracts=contracts),
                    "pearnly_cowork.folder_intake.access": types.SimpleNamespace(RULE="Cowork Folder Intake Rule"),
                    "pearnly_core": types.ModuleType("pearnly_core"),
-                   "pearnly_core.assistant": types.SimpleNamespace(notices=notices)}
+                   "pearnly_core.assistant": types.SimpleNamespace(notices=notices),
+                   "pearnly_core.execution": types.SimpleNamespace(language=settled)}
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1472,7 +1477,9 @@ class LiveAndNotify(unittest.TestCase):
         notify = self._notify(types.SimpleNamespace(owned_conversation=owned_conversation), local)
         with notify.in_lang("th@example.com"):
             self.assertEqual((local.lang, job.lang_resolved), ("th", True))
-        self.assertEqual(local.lang, "en")
+        self.assertEqual((local.lang, job.lang_resolved), ("en", False))
+        with notify.in_lang("th@example.com", "sesn_zh"):  # 挂在对话上的跟那段对话页面的语言，不跟账号语言
+            self.assertEqual(local.lang, "zh")
         with self.assertRaises(RuntimeError):
             with notify.in_lang("zh@example.com"):
                 raise RuntimeError("boom")

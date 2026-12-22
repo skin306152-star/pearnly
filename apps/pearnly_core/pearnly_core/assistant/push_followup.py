@@ -8,8 +8,6 @@
 
 缓存丢了只是少补这一句，不影响推送和账本。何时记、何时补、写进哪个账本由各产品定，这里只管记下与送达。
 """
-from contextlib import contextmanager
-
 import frappe
 from frappe import _
 
@@ -67,30 +65,19 @@ def origin_session(product, record, users) -> str:
     return str(found["session"])
 
 
-@contextmanager
-def _in_lang(user):
-    """按收件人的网页语言写文字（回执请求是 CC 桌面版发的，不是本人的语言）。"""
-    from frappe.translate import get_user_lang
-
-    previous = getattr(frappe.local, "lang", None)
-    frappe.local.lang = get_user_lang(user)
-    try:
-        yield
-    finally:
-        frappe.local.lang = previous
-
-
 def tell(product, record, entered: bool, ledger: str, docnum="", reason="", explain=None) -> bool:
     """这张的结论到了：记过的就在那段对话里补一句（同一张只补一次），回是否发了。没记过（不是在对话里推的、
-    工具里已经等到结论、缓存过期）不发。``explain``：产品把存的原因写成一句话的函数，按收件人的语言调用。"""
+    工具里已经等到结论、缓存过期）不发。``explain``：产品把存的原因写成一句话的函数，按那段对话的语言调用
+    （回执请求是 CC 桌面版发的，不是本人的语言；`notices.language`）。"""
     key, cache = _key(product, record), _cache()
     found = cache.get_value(key) if cache is not None else None
     if not isinstance(found, dict) or not found.get("user") or not found.get("session"):
         return False
     cache.delete_value(key)
     from pearnly_core.assistant import notices
+    from pearnly_core.execution import language
 
-    with _in_lang(found["user"]):
+    with language.use(notices.language(found["user"], found["session"])):
         label = found.get("label") or _("Document")
         if reason and explain:
             reason = explain(reason) or reason

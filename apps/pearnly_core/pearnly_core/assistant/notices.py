@@ -61,6 +61,16 @@ def owned_conversation(user, candidates) -> str:
     return ""
 
 
+def language(user, conversation="") -> str:
+    """写给这个人的提醒用什么语言：挂在一段对话上的跟那段对话页面的界面语言（`toolrun.conversation_lang`，与同屏的卡片一致）；
+    没挂对话、没记着的用账号语言。界面语言按设备记，账号语言可能是另一种（12-19 真机：中文对话里的通知行是泰文）。"""
+    from frappe.translate import get_user_lang
+
+    from pearnly_core.assistant import toolrun
+
+    return (toolrun.conversation_lang(conversation) if conversation else "") or get_user_lang(user)
+
+
 def _result(name, session_id, created) -> dict:
     return {"name": name or "", "id": contracts.NOTICE_PREFIX + name if name else "", "session_id": session_id or "",
             "created": created}
