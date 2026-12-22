@@ -33,3 +33,16 @@ M20（文件夹任务每台 50 个）等云端两个窗口；库存单写 MR.ERP
 ## 真机
 
 与第二批同一趟：收款要转账凭证时连发两张照片，第一张附上，第二张收到上面那句说明，日期或确认卡再出一遍。
+
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | cowork.line.postback.cowork_save | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | cowork.line.postback.precheck | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | dms.line.menu.manual | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | dms.line.stock-report | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | erp.line.menu.manual | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | erp.line.postback.erp_cancel | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | erp.line.postback.erp_item | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | erp.line.postback.erp_save | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | erp.line.postback.precheck | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-23 | 3687f06dc | 未上真机 | 没测到：要真 LINE 官方号与三星，同第二批一趟，等拼车窗口安排
