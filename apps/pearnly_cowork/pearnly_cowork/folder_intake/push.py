@@ -85,19 +85,10 @@ def source_rules(history):
 
 
 def task_histories(names):
-    """钩子 ``cowork_push_task_histories``：这几张票里出自定时任务的（原件登记在任务的文件行里）。网页上传 / LINE 的自动推扫描
-    据此不碰它们（定时任务的票由 :func:`push_one` 自己判）。只读。"""
-    names = [name for name in dict.fromkeys(names or ()) if name]
-    if not names:
-        return set()
-    rows = frappe.get_all(HISTORY, filters={"name": ["in", names]}, fields=["name", "source_file"],
-                          ignore_permissions=True, limit_page_length=0)
-    sources = sorted({row.source_file for row in rows if row.source_file})
-    if not sources:
-        return set()
-    known = set(frappe.get_all(FILE, filters={"source_file": ["in", sources]}, pluck="source_file",
-                               ignore_permissions=True, limit_page_length=0))
-    return {row.name for row in rows if row.source_file in known}
+    """钩子 ``cowork_push_task_histories``：这几张票里出自定时任务的。判据在 `ownership.task_histories`（待处理 / 代录共用）。"""
+    from pearnly_cowork.folder_intake import ownership
+
+    return ownership.task_histories(names)
 
 
 def reader_of(history, connection):

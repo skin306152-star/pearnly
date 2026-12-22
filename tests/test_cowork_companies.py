@@ -1631,6 +1631,13 @@ class PendingTests(unittest.TestCase):
         self.assertEqual(pending.pending_counts()["total"], 2)
         self.assertEqual(pending.documents(), ["mine", "task"])
         self.assertEqual({row.name for row in pending._candidates(permitted=False)}, {"mine", "theirs", "task"})
+        # 任务负责人自己上传得再多也不挤掉本人的：两份分开取、各有上限（12-22 变基复查）
+        rows = [history(f"boss{index}", last_push_reason="push.failed", owner="boss@example.com", source_file="F-LINE",
+                        modified=datetime(2026, 10, 15, index, 0)) for index in range(3)]
+        frappe.db.tables["Cowork OCR History"] = {**{row.name: row for row in rows},   # 替身按放进去的顺序取，新的在前
+                                                  **frappe.db.tables["Cowork OCR History"]}
+        self.assertEqual([row.name for row in pending._candidates(limit=2)], ["mine"])
+        self.assertEqual([row.name for row in pending._candidates(limit=4)], ["mine", "task"])
 
     def test_an_automatic_push_stopped_on_two_account_sets_for_the_date_is_switched_on_the_spot(self):
         """数字会计员第 3 期（用户 10-17）：自动推前判出多份同期账套（C 类，``book_many``）同「待选账套」：当场列这一组候选

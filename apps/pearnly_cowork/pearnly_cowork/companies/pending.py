@@ -474,19 +474,31 @@ SEARCH_FIELDS = ("name", "invoice_no", "filename", "seller_name", "buyer_name", 
 
 
 def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
+    """可能要处理的单，新 → 旧。后台汇总（`permitted=False`）不按人；本人的待处理只有进本人待录的（用户 12-04：同事没确认的单不进
+    别人的待录 / 代录 / 直写；看全部的人只是能看）：本人的与各定时任务负责人名下的分两次取、各有上限，负责人自己上传得再多也不会把
+    本人的挤出名单；后一份再按 `folder_intake.ownership.keep` 留下定时任务读进来的（暂不按人分）。"""
+    if not permitted:
+        return _fetch(frappe.get_all, {}, limit, search)
+    from pearnly_cowork.folder_intake import ownership
+
+    user = frappe.session.user
+    rows = list(_fetch(frappe.get_list, {"owner": user}, limit, search))
+    others = [name for name in ownership.owners(user) if name != user]
+    if others:
+        found = _fetch(frappe.get_list, {"owner": ["in", others]}, limit, search)
+        kept = ownership.keep([row.name for row in found], user)
+        rows += [row for row in found if row.name in kept]
+        rows.sort(key=lambda row: (str(row.get("modified") or ""), row.name), reverse=True)
+    return rows
+
+
+def _fetch(getter, owned, limit, search) -> list:
     """可能要处理的单（库里粗筛，细判在 `classify`）：没推成功、也不在推的；且停下等人、有失败原因或选了推送去向。
-    `permitted`：按当前用户的录入列表权限取（`get_list`）；后台汇总不按人（`get_all`）。
+    `getter`：按当前用户的录入列表权限取（`get_list`）或后台不按人（`get_all`）；`owned`：按所有者筛的条件。
     `search`：只取这几列含这个词的，不是在最近 N 张里找。框架一次查询只有一组 `or_filters`（16.33 的 `get_list` 不认过滤条件里
     的嵌套 OR 组，验收 10-25 实测 500），所以先按搜索列取命中的单号，再与上面的条件一起取。"""
-    getter = frappe.get_list if permitted else frappe.get_all
     # 引导卡上拒绝的单（`history.push_state.REJECTED_FIELD`）不算待处理
-    filters = {"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0}
-    if permitted:
-        # 本人的待处理只有进本人待录的（用户 12-04：同事没确认的单不进别人的待录 / 代录 / 直写；看全部的人只是能看）：
-        # 库里先按「本人 + 定时任务负责人」粗筛，取回后按 `folder_intake.ownership.keep` 细判（定时任务的单暂不按人分）
-        from pearnly_cowork.folder_intake import ownership
-
-        filters["owner"] = ["in", ownership.owners()]
+    filters = {"last_push_status": ["not in", list(SETTLED)], "guide_rejected": 0, **owned}
     text = str(search or "").strip()[:140]
     if text:
         hits = getter(HISTORY, filters=filters,  # bounded: 最多 limit 张
@@ -495,16 +507,10 @@ def _candidates(*, permitted=True, limit=PENDING_MAX, search="") -> list:
         if not hits:
             return []
         filters = {**filters, "name": ["in", hits]}
-    rows = getter(HISTORY, filters=filters,
+    return getter(HISTORY, filters=filters,
                   or_filters=[["last_push_status", "=", "manual"], ["last_push_reason", "is", "set"],
                               ["intake_target", "in", list(TARGETS)]],
                   fields=FIELDS, order_by="modified desc, name desc", limit_page_length=limit)
-    if not permitted:
-        return rows
-    from pearnly_cowork.folder_intake import ownership
-
-    kept = ownership.keep([row.name for row in rows])
-    return [row for row in rows if row.name in kept]
 
 
 def _unknown(rows) -> frozenset:
