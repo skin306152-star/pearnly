@@ -50,6 +50,26 @@ def _field(rec, column: str):
         return None
 
 
+def keys_for_picture(code: str, picture: str) -> str:
+    """按账套的编码格式（Express 的 ``STPICT``，如 ``99-!!!!-!!!!!!``）算往格子里敲哪些字：格式里的分隔符（不是字母、数字、空格，
+    也不是占位符 ``!`` ``#``）是固定字符，光标走到那一位时 Express 自己补上并跳过，再敲一次就占了后面的位置（12-22 云端真机：
+    要 ``15-GENI-PS2``，敲出来是 ``15--GEN-I-PS2``）。编码在固定位上正是那个字符就不敲它；编码里的空格照敲（``14-SUH -PS2``）。
+
+    编码比格式长、或固定位上不是那个字符（编码不合这本账套的格式）：原样全敲，由敲完的读回核对兜底。没有格式也原样。"""
+    code, picture = str(code or ""), str(picture or "").rstrip()
+    fixed = [not (ch.isalnum() or ch in " !#") for ch in picture]
+    if not any(fixed) or len(code) > len(picture):
+        return code
+    out = []
+    for index, ch in enumerate(code):
+        if fixed[index]:
+            if ch != picture[index]:
+                return code
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
 class DbfBook:
     """真账套。``account_dir`` 是这本账套的文件夹（批次开录前已核对是这家公司的这本）。"""
 
@@ -67,6 +87,17 @@ class DbfBook:
             if entry.name.upper() == f"{name}.DBF":
                 return entry
         return None
+
+    def picture(self, name: str = "STPICT") -> str:
+        """账套设置里的编码格式（ISINFO 的 ``STPICT`` 物料编码等；右边补的空格去掉）。读不到、没有这一栏回空串。只读、一本账套读一次。"""
+        cache = self.__dict__.setdefault("_pictures", {})
+        if name not in cache:
+            try:
+                rows = self._tail("ISINFO", 0) or []
+                cache[name] = str((rows[0] if rows else {}).get(name.upper()) or "").rstrip()
+            except Exception:  # noqa: BLE001 - 读不到按没有格式敲（读回核对兜底）
+                cache[name] = ""
+        return cache[name]
 
     def counts(self, tables: Iterable[str] = STATE_TABLES) -> Dict[str, int]:
         """各表行数（只读表头 8 个字节）；含凭证表，判「存完没有」时只读这之后的凭证。"""

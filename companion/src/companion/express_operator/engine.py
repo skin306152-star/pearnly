@@ -1392,9 +1392,19 @@ class Engine:
         except Unexpected as error:
             self._recover(where, str(error), text, {"stage": "line"})
 
-    def _type_cell(self, where: str, value: str, line_text: str) -> None:
+    def _item_keys(self, code: str) -> str:
+        """品码格里实际敲的字：账套设了物料编码格式（ISINFO.STPICT）时不敲格式里的分隔符（``book.keys_for_picture``）。采购、销售各种
+        单的明细都走这里；读回仍按完整编码核。账套读不到格式（假账套、旧替身）照原样敲。"""
+        picture = getattr(self.book, "picture", None)
+        keys = B.keys_for_picture(code, picture("STPICT")) if callable(picture) else code
+        if keys != code:
+            self._event("item_picture", keys=len(keys), code=len(code))
+        return keys
+
+    def _type_cell(self, where: str, value: str, line_text: str, keys: Optional[str] = None) -> None:
+        """``keys``：实际敲进去的字与要核对的值不同时给（带格式的品码）；不给就敲 ``value``。"""
         self._line_cell = where.rsplit(".", 1)[-1]
-        self.step(where, [{"do": "keys", "text": "{HOME}+{END}"}, {"do": "type", "text": value},
+        self.step(where, [{"do": "keys", "text": "{HOME}+{END}"}, {"do": "type", "text": value if keys is None else keys},
                           {"do": "wait", "ms": 200}], line_text, {"stage": "line"})
         st = self.state()
         self._auto_dialogs()
@@ -1513,7 +1523,7 @@ class Engine:
             enter = lambda ms: self.step(where, [{"do": "keys", "text": "{ENTER}"}, {"do": "wait", "ms": ms}],  # noqa: E731
                                          text, {"stage": "line"})
             qty_cell: Dict = {}
-            ops = [lambda: self._type_cell(f"{where}.item", line.item_code, text), lambda: enter(1000),
+            ops = [lambda: self._type_cell(f"{where}.item", line.item_code, text, self._item_keys(line.item_code)), lambda: enter(1000),
                    lambda: self._past_name_or_recover(where, text, line, start[0]),
                    lambda: line.loc and self._type_cell(f"{where}.loc", line.loc, text), lambda: enter(400),
                    lambda: self._type_cell(f"{where}.qty", line.qty, text),
