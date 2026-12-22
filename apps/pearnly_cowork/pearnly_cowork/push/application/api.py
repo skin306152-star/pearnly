@@ -69,10 +69,30 @@ def _flag(value):
     return str(value or "").strip().lower() in {"1", "true", "yes"}
 
 
+def require_intake() -> None:
+    """取弹窗长选项前核的权限（`write_precheck.choice_pages`）：同提交，要有录入功能。"""
+    from pearnly_cowork.access import scope
+
+    scope.require("intake")
+
+
 @frappe.whitelist()
-def choices(history, connection, account_set_key=None, posting_kind=None):
-    """提交前要人选一次的项（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）与可选值。"""
-    return _local_transaction(service.choices_view, history, connection, account_set_key, posting_kind)
+def choices(history, connection, account_set_key=None, posting_kind=None, options=None):
+    """提交前要人选一次的项（对方档 / 存货 / 费用科目 / 付款 / 抵进项 / 部门）与可选值。
+
+    ``options``：``"page"`` = 提交弹窗，每题自己带选项，长的只带令牌、打字时按页取（`write_precheck.choice_pages`）；``"none"`` = 页面只看
+    有没有要选的，不带物料表与科目表；不给照旧整张。"""
+    view = _local_transaction(service.choices_view, history, connection, account_set_key, posting_kind)
+    if options not in ("page", "none"):
+        return view
+    listed = view.get("options") or {}
+    view = {**view, "options": {}}
+    if options == "page":
+        from pearnly_core.write_precheck import choice_pages
+
+        view["needed"] = choice_pages.paged([service.with_options(item, listed) for item in view.get("needed") or ()],
+                                            f"{history}|{connection}|{account_set_key or ''}", f"{__name__}.require_intake")
+    return view
 
 
 @frappe.whitelist(methods=["POST"])

@@ -92,6 +92,8 @@ jobs:
         run: python3 tests/test_line_tutorials.py
       - name: ERP write precheck gathers every pre-write choice in one pass, recommends with a reason, remembers through the document page checks and leaves the write path unchanged
         run: python3 tests/test_erp_write_precheck.py
+      - name: Long choices in the web dialogs of both products are searched on the server page by page, keep New in sight, keep one copy per person and renew by themselves
+        run: python3 tests/test_choice_pages.py
       - name: ERP and Cowork preselect every write precheck question through the one shared dispatch and get the same value, source and reason for the same input (one-sided kinds whitelisted)
         run: python3 tests/test_preselect_parity.py
       - name: Every CC Desktop refusal that one answer fixes is asked on every entry with a person (not only guided), and each other needs-person code is named

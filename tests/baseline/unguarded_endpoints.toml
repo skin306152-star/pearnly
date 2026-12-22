@@ -15,6 +15,11 @@ kind = "own"
 reason = "引导卡上点了源题按暂答取此刻的卡（车 2，12-18）：只取当前登录人自己的这次运行（guide.run._read_own 按 user 过滤），判定在只看开关里整笔回滚、不写；产品判定照旧逐张核写账权限"
 
 [[endpoint]]
+method = "pearnly_core.write_precheck.choice_pages.options"
+kind = "own"
+reason = "网页选择弹窗的长选项按页取（12-22）：缓存键带当前登录人，只取得到服务端刚为本人这张单算好的那份；取之前再跑产品给的权限判断（ERP express.api.require_member、Cowork push.application.api.require_intake）"
+
+[[endpoint]]
 method = "pearnly_core.assistant.api.push_unsubscribe"
 kind = "own"
 reason = "只删当前登录人的这条推送订阅（push.unsubscribe 按 user 过滤）"

@@ -1,12 +1,71 @@
 /* Product selects use Frappe's searchable popup, not the browser's built-in select menu. */
 (() => {
 	if (!frappe.boot.pearnly_product) return;
-	// A read-only native Autocomplete never builds its input, so it has no option list (awesomplete);
-	// the framework's validate still reads that list and a set_value on it throws, stopping the page
-	// (2026-10-26: the location field of a submitted document). Read-only has no options to check against:
-	// keep the value. Fields that can be read-only still use a read-only Data field.
+	// Labels may come from master data, so render them as text. An option's
+	// description stays the official second line (small), also as text.
+	const text_item = function(item) {
+		const li = document.createElement("li");
+		li.setAttribute("aria-selected", "false");
+		const a = document.createElement("a");
+		a.textContent = item.label || item.value;
+		const description = this.get_item?.(item.value)?.description;
+		if (description) {
+			const small = document.createElement("span");
+			small.className = "small text-muted";
+			small.textContent = description;
+			a.append(document.createElement("br"), small);
+		}
+		li.appendChild(a);
+		return li;
+	};
+	/* `df.search_rows(txt)` (a promise of [{value, label}]): a long list stays on the server and every input asks for one
+	 * page, through the native get_query hook. Native alone falls short in three ways: a slow earlier answer overwrites a
+	 * later one, the browser filters the server's page again, and a chosen value is lost once its row leaves the page. */
 	class ProductAutocomplete extends frappe.ui.form.ControlAutocomplete {
+		make_input() {
+			super.make_input();
+			if (!this.df.search_rows) return;
+			this.$input.attr("autocomplete", "off");
+			// A field with a value: native asks only when the input is empty, so opening it again shows nothing
+			this.$input.on("focus", () => { if (this.$input.val()) this.execute_query_if_exists(this.$input.val()); });
+		}
+		get_awesomplete_settings() {
+			const settings = super.get_awesomplete_settings();
+			if (this.df.search_rows) {
+				settings.filter = () => true;
+				settings.item = text_item;
+			}
+			return settings;
+		}
+		execute_query_if_exists(term) {
+			if (!this.df.search_rows) return super.execute_query_if_exists(term);
+			const asked = this.search_asked = (this.search_asked || 0) + 1;
+			// The chosen option's own label is not a search: show the list from the top
+			const txt = this.seen_rows?.some(row => row.label === term) ? "" : term;
+			this.df.search_rows(txt).then(rows => {
+				if (asked === this.search_asked && this.$input.is(":focus")) this.set_data(rows);
+			}, error => globalThis.pearnlyCaught?.(error, "select"));
+		}
+		set_data(data) {
+			super.set_data(data);
+			if (!this.df.search_rows) return;
+			const seen = new Map((this.seen_rows || []).map(row => [row.value, row]));
+			for (const row of this._data) seen.set(row.value, row);
+			this.seen_rows = [...seen.values()];
+		}
+		format_for_input(value) {
+			return this.df.search_rows && this.seen_rows?.find(row => row.value === value)?.label || super.format_for_input(value);
+		}
+		get_input_value() {
+			const label = this.df.search_rows && this.$input?.val();
+			return label && this.seen_rows?.find(row => row.label === label)?.value || super.get_input_value();
+		}
+		// A read-only native Autocomplete never builds its input, so it has no option list (awesomplete);
+		// the framework's validate still reads that list and a set_value on it throws, stopping the page
+		// (2026-10-26: the location field of a submitted document). Read-only has no options to check against:
+		// keep the value. Fields that can be read-only still use a read-only Data field.
 		validate(value) {
+			if (this.df.search_rows) return this.seen_rows?.some(row => row.value === value) ? value : "";
 			return this.awesomplete ? super.validate(value) : value;
 		}
 	}
@@ -38,23 +97,7 @@
 			settings.filter = function(item, input) {
 				return filter.call(this, item, input === control.format_for_input(control.value) ? "" : input);
 			};
-			// Labels may come from DMS master data, so render them as text. An option's
-			// description stays the official second line (small), also as text.
-			settings.item = function(item) {
-				const li = document.createElement("li");
-				li.setAttribute("aria-selected", "false");
-				const a = document.createElement("a");
-				a.textContent = item.label || item.value;
-				const description = this.get_item?.(item.value)?.description;
-				if (description) {
-					const small = document.createElement("span");
-					small.className = "small text-muted";
-					small.textContent = description;
-					a.append(document.createElement("br"), small);
-				}
-				li.appendChild(a);
-				return li;
-			};
+			settings.item = text_item;
 			return settings;
 		}
 		make_input() {
