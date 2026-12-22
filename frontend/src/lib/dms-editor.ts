@@ -303,6 +303,6 @@ export function loadReview(ticket: string, draft: string): Promise<{ booking_no:
   return call(`${API}browser_review`, { ticket, draft });
 }
 
-export function saveReview(ticket: string, draft: string, choices: Record<string, ReviewChoice>): Promise<{ queued: boolean }> {
+export function saveReview(ticket: string, draft: string, choices: Record<string, ReviewChoice>): Promise<{ code: string; marker: string }> {
   return call(`${API}browser_review_save`, { ticket, draft, choices: JSON.stringify(choices) }, { method: "POST" });
 }

@@ -4,7 +4,10 @@
 LINE 的免费回覆只能回给"刚发来消息的人"、收到后 1 分钟内用一次；页面直接调本站点接口时聊天里没有消息，
 结果只能推播（占每月额度）。所以页面做完后替业务员在聊天里发一句纯文字（`marker`，带 6 位短码；
 需要 LIFF 的 `chat_message.write`），webhook 收到这句话就有了回覆令牌，再把结果回给他。
-页面发不了消息时（没开权限、不在 LINE 里）调回落接口，结果照旧推播。
+
+页面发不了消息时（没开权限、不在 LINE 里）走 :func:`fallback`，不推送（12-18）：手机上打开官方号聊天、把这句话预填进
+输入框，业务员点发送，照样有回覆令牌；编辑后的新卡同时先进本人的待取箱，没点发送也不会丢，下次有动作时补上。电脑版 LINE
+不支持预填，只有待取箱。
 
 这句话只有文字和短码，不加图标（用户 2026-10-05）。认它时按四种语言的原文比对，
 不靠符号：业务员手机是什么语言，页面就发什么语言。
@@ -12,17 +15,22 @@ LINE 的免费回覆只能回给"刚发来消息的人"、收到后 1 分钟内�
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
 from typing import Optional, Tuple
+from urllib.parse import quote
 
 from pearnly_dms.line import cards
+
+logger = logging.getLogger(__name__)
 
 CODE_LENGTH = 6
 # 页面类型 → 那句话的文案键（`dms.card.<键>`）。
 KINDS = {"scan": "TXT_SCAN_SENT", "edit": "TXT_EDIT_SENT"}
 _HELD = "pearnly:dms:page-reply:"
 _HELD_SECONDS = 15 * 60
+_CLAIM_SECONDS = 60  # 正在送的占用：送成就删掉暂存，送不成放开；进程没了到点自己放开，页面能再试
 _SHAPE = re.compile(r"^(.+?)\s+#([0-9a-f]{%d})$" % CODE_LENGTH, re.S)
 
 
@@ -51,36 +59,114 @@ def parse(text: str) -> Optional[Tuple[str, str]]:
     return None
 
 
-def hold(line_user_id: str, messages: list) -> dict:
-    """编辑页保存后的新卡先存着（15 分钟），等那句话来了用免费回覆送出。返回页面要发的那句话与短码。"""
+def chat_link() -> str:
+    """打开本站点官方号聊天并预填一句话的链接（`https://line.me/R/oaMessage/{Basic ID}/?` + 百分号编码后的文字，由页面拼上）。
+
+    LINE 只填进输入框、由用户点发送；只有手机版 LINE 支持。没配渠道、问不到 LINE 时回空串，照没有链接处理。"""
+    import frappe
+    from pearnly_core import line
+
+    if line.mirroring() or not line.is_configured():
+        return ""
+    try:
+        basic_id = str(line.public_account()["basic_id"])
+    except Exception:  # noqa: BLE001
+        frappe.clear_last_message()  # `public_account` 用 frappe.throw 报错：这里不算这次请求的错
+        logger.warning("[dms page] chat link unavailable", exc_info=True)
+        return ""
+    return "https://line.me/R/oaMessage/" + quote(basic_id, safe="") + "/?"
+
+
+def _reply_outbox(line_user_id: str, reply_token: str) -> bool:
+    """本人待取箱里有东西就用这次的令牌按先后回（同【查看结果】）；箱子空回 False。"""
+    import frappe
+    from pearnly_core import line
+    from pearnly_core.line_ui import outbox
+
+    if not outbox.count(line_user_id):
+        return False
+    current = getattr(frappe.local, "pearnly_line_batch", None)
+    if current and current.get("to") == line_user_id:
+        current["outbox_shown"] = True  # 这一页就是箱子里按先后放出的：不再往前补（顺序不乱）
+    line.reply(reply_token, outbox.view(line_user_id))
+    return True
+
+
+def _keep(line_user_id: str, held: dict) -> dict:
     code = secrets.token_hex(CODE_LENGTH // 2)
-    _state().set_value(_HELD + code, {"line_user_id": line_user_id, "messages": list(messages)},
-                       expires_in_sec=_HELD_SECONDS)
+    _state().set_value(_HELD + code, {"line_user_id": line_user_id, **held}, expires_in_sec=_HELD_SECONDS)
     return {"code": code, "marker": marker("edit", code)}
 
 
-def _take(line_user_id: str, code: str) -> Optional[list]:
-    """取出并删掉存着的消息（同一张卡只送一次）；不是这个人的、过期的返回 None。"""
-    client = _state()
-    held = client.get_value(_HELD + str(code or ""))
-    if not isinstance(held, dict) or held.get("line_user_id") != line_user_id:
-        return None
-    # 那句话与页面的回落调用可能都会到：只有先抢到的那一个送。
-    if not client.set(client.make_key(_HELD + code + ":taken"), "1", ex=_HELD_SECONDS, nx=True):
-        return None
-    client.delete_value(_HELD + code)
-    return list(held.get("messages") or [])
+def hold(line_user_id: str, messages: list) -> dict:
+    """编辑页保存后的新卡先存着（15 分钟），等那句话来了用免费回覆送出。返回页面要发的那句话与短码。"""
+    return _keep(line_user_id, {"messages": list(messages)})
+
+
+def hold_review(line_user_id: str, draft: str, choices: dict) -> dict:
+    """开单差异卡的修改页保存：选定的值先存着，那句话来了再用它的令牌排队改单（结果才回得到聊天）。"""
+    return _keep(line_user_id, {"review": {"draft": draft, "choices": choices}})
+
+
+def _held(line_user_id: str, code: str) -> Optional[dict]:
+    """存着的那份；不是这个人的、过期的、已送过的返回 None。"""
+    held = _state().get_value(_HELD + str(code or ""))
+    return held if isinstance(held, dict) and held.get("line_user_id") == line_user_id else None
+
+
+def _send(line_user_id: str, held: dict, reply_token: str) -> Optional[bool]:
+    if held.get("review"):
+        from pearnly_dms.booking.conversation import review_fix
+
+        try:
+            review_fix.page_save(line_user_id, held["review"]["draft"], held["review"]["choices"], reply_token)
+        except PermissionError:
+            return None
+        return True
+    from pearnly_core import line
+
+    return bool(line.reply_or_push(line_user_id, list(held.get("messages") or []), reply_token))
 
 
 def deliver(line_user_id: str, code: str, reply_token: str = "") -> Optional[bool]:
-    """把存着的卡送回聊天：有令牌就免费回覆，没有（页面回落）就推播。
-    卡不在了（过期、已送过、不是这个人的）返回 None；发送没成功返回 False。"""
-    from pearnly_core import line
-
-    messages = _take(line_user_id, code)
-    if not messages:
+    """把存着的送回聊天：有令牌就免费回覆，没有（页面回落）就进本人的待取箱。
+    不在了（过期、已送过、不是这个人的）返回 None；没送成返回 False，暂存的还在、可以再试。"""
+    held = _held(line_user_id, code)
+    if held is None:
         return None
-    return bool(line.reply_or_push(line_user_id, messages, reply_token))
+    client = _state()
+    claim = client.make_key(_HELD + code + ":taken")
+    # 那句话与页面的回落调用可能都会到：只有先抢到的那一个送。
+    if not client.set(claim, "1", ex=_CLAIM_SECONDS, nx=True):
+        return None
+    if _held(line_user_id, code) is None:
+        return None  # 抢到之前，上一个刚送完
+    sent = False
+    try:
+        sent = _send(line_user_id, held, reply_token)
+    finally:
+        # 送成了才删：先删再送的话，送不成时新卡没了、旧卡也已作废，两头落空。
+        try:
+            if sent is False:
+                client.delete(claim)
+            else:
+                client.delete_value(_HELD + code)
+        except Exception:  # noqa: BLE001 —— 存储这时出错：占用到点自己放开，已送的最多重复一次
+            logger.warning("[dms page] could not settle the held result", exc_info=True)
+    return sent
+
+
+def fallback(line_user_id: str, code: str, phone: bool) -> Optional[dict]:
+    """页面发不了消息时。手机：回 ``chat_url``，页面打开聊天预填那句话；新卡同时进待取箱。改单要等那句话的令牌，
+    打得开聊天就先不动。电脑 / 问不到官方号：没有 ``chat_url``，直接处理，结果进待取箱。不在了返回 None。"""
+    held = _held(line_user_id, code)
+    if held is None:
+        return None
+    chat_url = chat_link() if phone else ""
+    if chat_url and held.get("review"):
+        return {"delivered": False, "chat_url": chat_url}
+    sent = deliver(line_user_id, code)
+    return None if sent is None else {"delivered": sent, "chat_url": chat_url}
 
 
 def route(line_user_id: str, reply_token: str, text: str) -> bool:
@@ -94,10 +180,12 @@ def route(line_user_id: str, reply_token: str, text: str) -> bool:
 
         return scan.handle_code(line_user_id, reply_token, code)
     if deliver(line_user_id, code, reply_token) is None:
+        if _reply_outbox(line_user_id, reply_token):
+            return True  # 回落时先进了待取箱：这句话就是来取它的
         from pearnly_core import line
 
         line.reply(reply_token, [{"type": "text", "text": str(cards.TXT_EXPIRED)}])
     return True
 
 
-__all__ = ["KINDS", "deliver", "hold", "marker", "parse", "route"]
+__all__ = ["KINDS", "chat_link", "deliver", "fallback", "hold", "hold_review", "marker", "parse", "route"]

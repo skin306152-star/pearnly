@@ -27,3 +27,16 @@ tests = ["unit:tests/test_dms_menu_manual.py::test_the_manual_lists_every_video_
 group = "line.menu.manual"
 device_only = "要真 LINE 官方号与 LINE App 打开 YouTube；实验栈没有 LINE 频道"
 device = "部署后在 testdms（DMS 测试官方号，三星 LINE；dms.json 12-02 已传 R2）：富菜单「คู่มือ」/ 菜单卡第 6 行 / 菜单态打「6」→ 直接回一条文字「1 首次设置 / 2 建立客户资料 / 3 新建订车单」（按手机语言）+ 3 个快捷按钮 → 逐个点开核对是 DMS ตอนที่ 1 / 2 / 3；泰文标签没有半个字；订车逐问中途点手册，回来接着答；10 月旧聊天里的 6.1 / 6.2 按钮点了出对应那一条、6.0 回全部视频"
+
+[[row]]
+id = "dms.line.page.booking"
+product = "DMS"
+channel = "line"
+ends = ["mobile"]
+kind = "liff-page"
+anchor = "liff:dms:/liff/dms-booking"
+where = "LINE 卡片「แก้ไข」与扫身份证经 LIFF 打开的页面 /liff/dms-booking，换好票据后按 editor 进四种页：订车单编辑（不带）、客户资料编辑（customer）、开单差异卡修改（review）、扫身份证（scan）。做完回本页（page_sent）替业务员在聊天里发「资料已修改 #短码」/「已扫描身份证 #短码」，新卡 / 改单结果 / 识别用这句话的回复令牌，不推送。发不了消息时：手机打开官方号聊天并预填这句话（业务员点发送），编辑后的新卡同时进本人待取箱；电脑版 LINE 不支持预填，结果只进待取箱，下次在聊天里有动作时出"
+parts = ["line", "line-session"]
+tests = ["flow:dms.booking.editor", "flow:dms.liff.scan-loading", "unit:scripts/test-dms-line-runtime.py::test_saved_card_goes_back_once_with_the_free_reply_token", "unit:scripts/test-dms-line-runtime.py::test_phone_fallback_opens_the_chat_and_the_sentence_brings_the_card", "unit:scripts/test-dms-line-runtime.py::test_a_card_that_could_not_be_kept_is_still_there_for_the_next_try", "unit:scripts/test-dms-line-runtime.py::test_review_page_choices_run_with_the_token_of_the_sentence", "unit:scripts/test-dms-line-runtime.py::test_phone_fallback_waits_for_the_sentence_and_other_devices_start_at_once", "unit:tests/test_dms_input_checks.py::test_the_year_typed_in_line_survives_a_save_that_keeps_the_car"]
+incidents = ["2026-12-20 编辑页保存后手填的生产年份丢失（主档没有年份的车型）", "2026-12-18 起不推送后，页面发不了消息时提示「已发送」但聊天里没有新卡"]
+note = "替业务员发消息、打开聊天预填要真 LINE，流程里走的是没有 LINE 的回落；真机：三星 · DMS 测试官方号 · testdms 专用测试操作员"

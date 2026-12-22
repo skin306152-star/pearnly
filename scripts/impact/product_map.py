@@ -260,8 +260,11 @@ def discover_line(repo: Repo) -> list[Found]:
                             if isinstance(value, ast.Constant) and value.value in MESSAGE_TYPES:
                                 add(f"line:{code}:message:{value.value}", "line-message", product, path,
                                     f"LINE 里发{value.value}")
-        if product not in APPS.values():
-            continue  # DMS 的 LIFF 网页随 DMS 第二期一起登记
+        if product not in APPS.values():  # DMS 其余页面随第二期登记；LINE 里打开的先登记（12-22）
+            for path in repo.glob("apps/pearnly_dms/pearnly_dms/www/liff/*.html"):
+                route = "/" + path.split("/www/", 1)[1][:-len(".html")]
+                add(f"liff:{code}:{route}", "liff-page", product, path, f"LINE 里的网页 {route}")
+            continue
         for path in repo.glob(f"apps/{_app_of(product)}/{_app_of(product)}/www/**/*.html"):
             route = "/" + path.split("/www/", 1)[1][:-len(".html")]
             add(f"liff:{code}:{route}", "liff-page", product, path, f"LINE 里的网页 {route}")

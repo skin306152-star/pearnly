@@ -47,6 +47,7 @@ from pearnly_dms.contracts.id_validate import is_valid_thai_id, normalize_thai_i
 from pearnly_dms.contracts.client_base import parse_be_date
 from pearnly_dms.contracts.customer_merge import edited
 from pearnly_dms.intake.service import geo_options as _geo_options
+from pearnly_dms.masters.master_rows import car_manuyear
 from pearnly_dms.masters.master_contract import MasterSyncError, build_paint_snapshot, build_snapshot
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.booking.conversation.qa_util import car_display, car_label, find_row, row_name
@@ -424,7 +425,13 @@ def save(line_user_id: str, nonce: str, submitted: dict, deliver=None) -> str:
         raise DmsBookingEditError("dms_booking.invalid_master")
     customer.update(labels)
     car = _pick(masters, "car", car_id)
-    car["display"] = car_display(find_row(masters.get("cars"), car["id"]), snapshot.get("car_names"))
+    car_row = find_row(masters.get("cars"), car["id"])
+    car["display"] = car_display(car_row, snapshot.get("car_names"))
+    # 主档没有年份的车型，年份是员工在 LINE 里填的，页面上没有这一栏：车型没换就留着，换了就作废（同逐问换车型）。
+    before = qa.get("answers") or {}
+    typed_year = before.get("manuyear") if str((before.get("car") or {}).get("id") or "") == car["id"] else ""
+    if car_manuyear(car_row):
+        typed_year = ""
     paint_rows = _snapshot_paints(snapshot, car["id"])
     # 换车型后颜色必须属于**新**车型：拿老选项提交会被这里挡下。
     paint_row = find_row(paint_rows, str(raw_answers.get("paint_id") or ""))
@@ -458,6 +465,7 @@ def save(line_user_id: str, nonce: str, submitted: dict, deliver=None) -> str:
         "term": _pick(masters, "term", raw_answers.get("term_id")),
         "regis": _pick(masters, "regis", raw_answers.get("regis_id")),
         "regis_name": _required(raw_answers.get("regis_name"), "dms_booking.invalid_regis_name"),
+        **({"manuyear": typed_year} if typed_year else {}),
     }
     qa["master_snapshot"] = build_snapshot(masters)
     qa["paint_snapshots"] = {car["id"]: build_paint_snapshot(car["id"], paint_rows)}

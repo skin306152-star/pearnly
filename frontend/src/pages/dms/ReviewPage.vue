@@ -16,6 +16,7 @@ import {
   forgetTicket,
   loadConfig,
   loadReview,
+  returnToChat,
   saveReview,
   type ReviewChoice,
   type ReviewItem,
@@ -59,9 +60,10 @@ async function save(): Promise<void> {
   busy.value = true;
   errorText.value = "";
   try {
-    await saveReview(ticket, draft, choices);
+    // 改单由交接页替业务员在聊天里发的那句话触发，结果用它的令牌回聊天（`line/page_reply.py`）。
+    const held = await saveReview(ticket, draft, choices);
     stage.value = "saved";
-    setTimeout(() => void closePage(), 900);
+    returnToChat("edit", held);
   } catch (err) { reportCaught(err, "ReviewPage");
     errorText.value = explain(err);
   } finally {
