@@ -137,7 +137,7 @@ class Doc(dict):
 class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
-        STATE.update(report=True, acting=[], built=[], added=[])
+        STATE.update(report=True, acting=[], built=[], added=[], rollbacks=[])
         HOOKS["pearnly_guides"] = ["pearnly_erp_portal.inventory.cc_guide_card.GUIDES"]
         self.docs, self.clock = {}, [0]
         FAKE.reset(self.docs)
@@ -267,6 +267,24 @@ class StockCard(Base):
         finally:
             export_files.exports.read = before
         self.assertEqual((shown["status"], shown["reason_text"], STATE["added"]), ("failed", "This file has expired. Export it again.", []))
+
+    def test_the_file_is_tried_again_when_the_conversation_cannot_take_it_yet(self):
+        from pearnly_core.assistant import files
+
+        FAKE.rows = BIG
+        doc = self.docs[self.confirmed()["run"]]
+        FAKE.work()
+
+        def down(*_args):
+            raise OSError("engine down")
+
+        before, files.add_to_conversation = files.add_to_conversation, down
+        try:
+            self.assertEqual(run.view(doc)["result"], {"status": "queued", "wait": True})
+        finally:
+            files.add_to_conversation = before
+        self.assertEqual(run.view(doc)["result"]["files"], [{"file": "F1", "name": "stock-card.xlsx"}])
+        self.assertEqual(STATE["added"], ["stock-card.xlsx"])
 
     def test_the_picked_warehouses_reach_the_export(self):
         for report in ("by_warehouse", "summary_by_warehouse"):

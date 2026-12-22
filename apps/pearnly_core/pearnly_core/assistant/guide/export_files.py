@@ -62,6 +62,11 @@ def settled(ctx: Mapping[str, Any], done: Mapping[str, Any]) -> Dict[str, Any]:
     except REFUSED as error:  # 过期没取、权限被收回
         frappe.clear_messages()
         out = {**kept, "status": form_result.FAILED, "reason_text": str(error)[:300]}
+    except Exception:  # noqa: BLE001 — 对话引擎一时收不下文件：卡片接着等、下次再放；一直不行到过期时写「文件已过期」
+        frappe.db.rollback()
+        frappe.log_error(title="Guide export could not be added to the conversation")
+        frappe.db.commit()  # 取卡是 GET：日志当场落库（前面已回滚，没有别的改动）
+        return {**kept, "status": "queued", "wait": True}
     finally:
         frappe.local.pearnly_assistant = before
     frappe.db.set_value(DOCTYPE, ctx["run"], "result", json.dumps(out, ensure_ascii=False, default=str), update_modified=False)
