@@ -11,6 +11,7 @@
 """
 
 import secrets
+import time
 
 import frappe
 from frappe import _
@@ -24,8 +25,11 @@ from pearnly_erp_portal.masters import company as companies
 
 BINDING = "Pearnly LINE Binding"
 PREFIX = "pearnly:erp:stocktake-ticket:"
-# 30 分钟：够在货架间走一圈；与 DMS 那张票据同量级。
+# 停下 30 分钟没动才失效：一次盘点常要几小时，原来从打开算起，数到一半保存报「请从 LINE 打开」、那一笔没记上（12-22）。
+# 每次请求续期（`as_ticket_user`），每次都重新核绑定与账号，解绑、停用立刻失效。
 TTL_SECONDS = 30 * 60
+# 从打开算起最长一个工作日：地址或票据外流时不能靠一直请求永远有效。过了从 LINE 重新打开。
+LIFE_SECONDS = 12 * 3600
 NOT_BOUND = "This LINE account is not bound to an ERP user"
 AUTH_REQUIRED = "Open this page from LINE, or sign in to the site first"
 
@@ -53,9 +57,14 @@ def session_binding() -> tuple:
 
 def issue(line_user_id: str, user: str) -> str:
     ticket = secrets.token_urlsafe(24)
-    pearnly_state.store().set_value(_key(ticket), {"line_user_id": line_user_id, "user": user},
-                           expires_in_sec=TTL_SECONDS)
+    _keep(ticket, {"line_user_id": line_user_id, "user": user, "until": int(time.time()) + LIFE_SECONDS})
     return ticket
+
+
+def _keep(ticket: str, payload: dict) -> None:
+    left = min(TTL_SECONDS, int(payload.get("until") or 0) - int(time.time()))
+    if left > 0:
+        pearnly_state.store().set_value(_key(ticket), payload, expires_in_sec=left)
 
 
 def resolve(ticket: str) -> dict:
@@ -86,6 +95,7 @@ def as_ticket_user(ticket=None) -> str:
     # 绑定还在不在：解绑之后票据立刻失效（票据本身不缓存权限）。
     if binding_user(payload.get("line_user_id") or "") != user:
         frappe.throw(_(NOT_BOUND), frappe.PermissionError)
+    _keep(ticket, payload)
     if frappe.session.user != user:
         # 同一个浏览器里网页登录着、又打开了手机盘点页时，这些接口带着网页的登录会话进来：只这一次请求当票据上的人，
         # 换一个新的会话对象、不写回网页的登录会话。`frappe.set_user` 是就地改会话，请求结束框架会把改过的会话写回缓存，
