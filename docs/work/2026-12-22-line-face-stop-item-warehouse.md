@@ -15,6 +15,9 @@
   读到的都是判出来的那个；编辑页多了「借项通知单」这一项。
 - 人改单据类型是一次明确的动作，另记 `document_type_manual`，压过识别与票面措辞，保存一次即解除。只改别的字段不算，真借项单仍然停。
   存的票种码不变（借项单仍存完整税票，管进项抵扣与税务草稿）。
+- CC 复核卡（用户 12-22 定「误判成借项单，都能改」）：判成借项 / 贷项的票照样列进复核卡，多一格「单据类型」（`write_precheck/review.with_type`），
+  标着、这一张不写；人改了类型，同一张卡接着问该问的题。普通票的卡不变；外币不是类型的事，照旧列「写不了」。
+- ERP 不改（主会话 12-22 定）：识别即拒、不建单、不收识别费。误认时要重传，目前没有实测案例。
 - 人改掉类型后，编辑页上「借项 / 贷项通知单需…人工处理」那句不再显示；列表里的上次推送状态到再提交时更新。
 - 新词条一条：Debit Note / 借项通知单 / ใบเพิ่มหนี้ / 追加請求伝票，用词照仓内现有「借项通知单需在 Express 中人工处理」那几句。
 
@@ -38,4 +41,4 @@
 
 - 单测：test_cowork_express_doc_sanity（FaceStopTests）、test_cowork_write_precheck、test_cowork_line_ask、test_cowork_line_intake、
   test_cowork_da_tiers、test_assistant（PushFollowUpTests）、test_cowork_folder_reminders、ERP integrations.test_line_intake。
-- 流程：`cowork.line.face-stop`、`cowork.cc.guide.item-warehouse`。
+- 流程：`cowork.line.face-stop`、`cowork.cc.guide.debit-type`、`cowork.cc.guide.item-warehouse`。
