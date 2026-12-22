@@ -2,7 +2,8 @@
 
 入库单（收货单）、出库单（领料单）、调拨单、物料调整单、入了库的采购单（收货单）、销售单、盘点单、收银小票、交班汇总。九类单据先由 `erp_lib.ensure_documents`
 保证各有一张（不靠别的流程先建单），每类都要打出来。调拨、物料调整再从各自页面打开单据弹窗、
-真点一次「打印」（12-22 起有），看打开的地址是这张单、对的格式。库里：打出的那张就是这类单据最新的一张、确实存在。
+真点一次「打印」（12-22 起有），看打开的地址是这张单、对的格式。每类打印页再按这一格的屏宽真开一次（12-23 夜班真机：手机上调拨单、
+物料调整单的预览右侧超出屏幕）：整页都在屏宽以内，不用左右滑。库里：打出的那张就是这类单据最新的一张、确实存在。
 """
 from __future__ import annotations
 
@@ -43,6 +44,33 @@ for (const [doctype, filters, format, title] of targets) {{
   out.push({{doctype, format, name: doc.name, status: res.status, title: hit, template_error: !hit && /Jinja|Traceback/.test(html)}});
 }}
 return out;"""},
+            {"name": "预览宽度", "js": JS + f"""
+const targets={js_value(params['targets'])}; const out=[];
+for (const [doctype, filters, format] of targets) {{
+  const doc=((await call('frappe.client.get_list', {{doctype, filters, fields: ['name'], order_by: 'creation desc', limit_page_length: 1}}, 'GET'))||[])[0];
+  if (!doc) continue;
+  const frame=document.createElement('iframe');
+  frame.style.cssText=`position:fixed;left:0;top:0;border:0;z-index:99999;width:${{innerWidth}}px;height:${{innerHeight}}px`;
+  frame.src='/printview?doctype='+encodeURIComponent(doctype)+'&name='+encodeURIComponent(doc.name)+'&format='+encodeURIComponent(format)+'&no_letterhead=1';
+  const loaded=new Promise(r=>frame.addEventListener('load', r)); document.body.append(frame); await loaded;
+  await frame.contentDocument.fonts.ready; await new Promise(r=>setTimeout(r,300));
+  const page=frame.contentDocument, sheet=page.querySelector('.print-format');
+  const right=Math.max(...[sheet, ...sheet.querySelectorAll('*')].map(el=>el.getBoundingClientRect().right));
+  out.push({{format, name: doc.name, screen: page.documentElement.clientWidth, right: Math.round(right), scroll: page.documentElement.scrollWidth}});
+  frame.remove();
+}}
+return out;"""},
+            # 留一张手机上看得到的样子（人工核对版式）：调拨单的预览盖满这一格
+            {"name": "预览截图", "shot": True, "file": "preview", "js": JS + """
+const name=((await call('frappe.client.get_list', {doctype: 'ERP Stock Entry', filters: {direction: 'transfer', status: 'submitted'}, fields: ['name'],
+  order_by: 'creation desc', limit_page_length: 1}, 'GET'))||[])[0]?.name;
+const frame=document.createElement('iframe'); frame.id='flow-preview';
+frame.style.cssText=`position:fixed;left:0;top:0;border:0;z-index:99999;width:${innerWidth}px;height:${innerHeight}px`;
+frame.src='/printview?doctype=ERP%20Stock%20Entry&name='+encodeURIComponent(name)+'&format=Pearnly%20Stock%20Transfer&no_letterhead=1';
+const loaded=new Promise(r=>frame.addEventListener('load', r)); document.body.append(frame); await loaded;
+await frame.contentDocument.fonts.ready; await new Promise(r=>setTimeout(r,500));
+return {name};"""},
+            {"name": "收起预览", "js": "document.getElementById('flow-preview')?.remove(); return 1;"},
             {"name": "点「打印」", "js": JS + """
 const out=[], real=window.open;
 for (const [page, direction, format] of [['pearnly-stock-transfer','transfer','Pearnly Stock Transfer'],['pearnly-stock-adjust','adjust','Pearnly Stock Adjustment']]) {
@@ -73,6 +101,10 @@ def judge(params, results, camera_code=None):
     checks += [{"case": f"{page} 弹窗点「打印」打开这张单的打印页", "seen": row, "ok": bool(row and row.get("ok"))}
                for page in ("pearnly-stock-transfer", "pearnly-stock-adjust")
                for row in [next((r for r in clicked if r.get("page") == page), None)]]
+    wide = next((r.get("value") for r in results if r.get("step") == "预览宽度"), None) or []
+    checks += [{"case": f"{r['format']} 的预览整页在屏宽以内", "seen": r, "ok": r["right"] <= r["screen"] + 1 and r["scroll"] <= r["screen"] + 1}
+               for r in wide]
+    checks.append({"case": "九类的预览都量到", "seen": len(wide), "ok": len(wide) == len(params["targets"])})
     checks.append({"case": "九类都打出", "seen": len(params["printed"]), "ok": len(params["printed"]) == len(params["targets"])})
     return checks
 

@@ -99,6 +99,16 @@ class Layout(unittest.TestCase):
         ctx.update(over)
         return render("goods_issue", **ctx)
 
+    def test_a_narrow_screen_fits_the_whole_sheet_and_the_paper_rules_stay(self):
+        """手机预览整页缩到屏宽（12-23）：缩放只写在 `@media screen` 里；纸向与边距（PDF 生成器读的那几条）照旧。"""
+        for html, width in ((self.issue(), "11.69"), (render("stock_count", company=COMPANY, number="C-1", date="", pages=[], page_count=0), "8.27")):
+            screen = html.split("@media screen {", 1)[1].split("</style>", 1)[0]
+            self.assertIn("zoom: var(--pp-fit, 1)", screen)
+            self.assertEqual(html.count("zoom:"), 1)
+            self.assertIn(f"width: {width}in;", screen)
+            self.assertIn(f"(({width} + 14 / 25.4) * 96)", html)
+            self.assertIn("margin-left: 7mm; margin-right: 7mm;", html.split("@media screen", 1)[0])
+
     def test_the_issue_slip_carries_the_template_labels_and_the_data(self):
         html = self.issue()
         for text in ("ใบเบิกสินค้า", "GOODS ISSUE SLIP", "IS-1", "25/10/2026", "1 / 1", "ฝ่ายที่เบิก", "ใบสั่งผลิต (MO)",
