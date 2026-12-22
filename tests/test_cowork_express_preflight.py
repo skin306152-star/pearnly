@@ -135,6 +135,39 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(result.blocked)
         self.assertIn('invoice_no_missing', result.reason)
 
+    def _without_number(self, kind, direction):
+        self.fields.update(document_type=kind, invoice_number='')
+        self.history.update(invoice_no='', direction=direction)
+        if direction == 'sales':
+            self.fields.update(seller_tax='0994000333444', buyer_tax='0107561000013')
+        else:
+            self.fields.update(seller_tax='0107561000013', buyer_tax='0994000333444')
+        return self.pf()
+
+    def test_a_purchase_receipt_without_a_number_is_written_with_the_number_left_empty(self):
+        # 12-22 主会话定（用户 11-04：Express 不拦的我们不拦）：收据、简式税票、付款凭证没印票号不算缺，Express 的发票号栏留空
+        for kind in ('receipt', 'simplified_tax_invoice', 'payment_evidence'):
+            with self.subTest(kind=kind):
+                result = self._without_number(kind, 'purchase')
+                self.assertTrue(result.ready, result.reason)
+                self.assertEqual(result.payload['ref_no'], '')
+                self.assertEqual(prepare_express(self.endpoint, self.history, context=self.context).disposition, 'ready')
+
+    def test_a_full_tax_invoice_and_a_ticket_of_unknown_kind_still_need_a_number(self):
+        for kind in ('tax_invoice', '', None):
+            with self.subTest(kind=kind):
+                self.assertEqual(self._without_number(kind, 'purchase').reason, 'low_confidence:invoice_no_missing')
+
+    def test_sales_always_need_a_number(self):
+        # 销项的票面号就是写进 Express 的单号，电脑端没有它就拒收（companion `sales_adapter`）：不放开，免得从转人工变成写入失败
+        for kind in ('receipt', 'simplified_tax_invoice', 'tax_invoice', 'payment_evidence'):
+            with self.subTest(kind=kind):
+                self.assertEqual(self._without_number(kind, 'sales').reason, 'low_confidence:invoice_no_missing')
+
+    def test_a_missing_supplier_is_still_caught_on_a_receipt(self):
+        self.fields['seller_name'] = ''
+        self.assertFalse(self._without_number('receipt', 'purchase').ready)
+
     def test_item_review_is_after_preflight(self):
         for items, reason in [([{'name': 'A', 'subtotal': '10'}], 'items_mismatch'),
                               ([{'subtotal': '100'}], 'items_incomplete')]:

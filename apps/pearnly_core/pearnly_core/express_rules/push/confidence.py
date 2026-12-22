@@ -55,11 +55,13 @@ def grade(
     is_duplicate: bool = False,
     require_category: bool = True,
     require_confidence: bool = True,
+    require_invoice_no: bool = True,
 ) -> Verdict:
     """判一笔录入该走 post / confirm / inbox。
 
     direction:judge_direction 给的 route(purchase/expense=可入账)。非可入账 → 不自动过账,落草稿。
     confidence_band:OCR band(文路无图,传 'high' 视为 L1 确定解析)。
+    require_invoice_no:调用方已判定这类票没印票号不算缺时传 False(`preflight._needs_number`)。
     require_category:文路要求命中分类才 post(关键词可靠);图路发票难自动归类,传 False 不拦。
     """
     reasons: list[str] = []
@@ -82,7 +84,7 @@ def grade(
     # 卖家:仅正式票据(图路)要求;casual 文字记账无卖家属正常,不拦。
     if document_type in _FORMAL_DOCS and not (vendor_name or "").strip():
         reasons.append("vendor_missing")
-    if document_type in _NEEDS_INVOICE_NO and not (invoice_number or "").strip():
+    if require_invoice_no and document_type in _NEEDS_INVOICE_NO and not (invoice_number or "").strip():
         reasons.append("invoice_no_missing")
     if require_category and not has_category:
         reasons.append("category_unmatched")

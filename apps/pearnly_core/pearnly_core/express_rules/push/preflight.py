@@ -16,6 +16,10 @@ from pearnly_core.express_rules.push.mapper import build_express_payload
 from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
 from pearnly_core.express_rules.push.history import flatten_history_for_mrerp
 from pearnly_core.express_rules.push import confidence, ledger, reuse
+from pearnly_core.tax_documents.codes import PAYMENT_EVIDENCE, RECEIPT, SIMPLIFIED_TAX_INVOICE
+
+# 票面本来就常没有票号的票种（:func:`_needs_number`）
+_NUMBER_OPTIONAL = (RECEIPT, SIMPLIFIED_TAX_INVOICE, PAYMENT_EVIDENCE)
 
 @dataclass(frozen=True)
 class ExpressContext:
@@ -137,7 +141,20 @@ def _allowed_directions(config: Dict[str, Any]) -> tuple:
     return out or ("purchase", "sales")
 
 
-def _grade(history: Dict[str, Any], payload: Dict[str, Any], has_category: bool, direction: str):
+def _needs_number(flat: Dict[str, Any], direction: str) -> bool:
+    """这张票没有票号算不算缺（12-22 主会话定，同 `tax_documents.ledger_guard` 的口径与 11-12 覆盖表 D-5）。
+
+    进项：收据、简式税票、付款凭证本来就常没有票号，照写、Express 的发票号栏（REFNUM）留空——原生赊购单 17%、现购单 50% 没有
+    （S 盘副本 1033 套），线上 CC 桌面版收空的。其余（完整税票、票种没读出来等）照旧要。以前这里取不到票种，一律按完整税票要。
+    销项：一律要——票面号就是写进 Express 的单号、也是电脑端防重复写的凭据（`sales_adapter` 没有就拒收）。"""
+    if direction != "purchase":
+        return True
+    fields = flat.get("fields") if isinstance(flat.get("fields"), dict) else {}
+    kind = str(flat.get("document_type") or fields.get("document_type") or "").strip()
+    return kind not in _NUMBER_OPTIONAL
+
+
+def _grade(history: Dict[str, Any], payload: Dict[str, Any], has_category: bool, direction: str, needs_number: bool = True):
     """置信判级(复用 confidence.grade · 按实际方向传)。失败返 None 放行。"""
     try:
 
@@ -158,6 +175,7 @@ def _grade(history: Dict[str, Any], payload: Dict[str, Any], has_category: bool,
             # 识别质量不拦推送（用户 2026-09-27）：票先识别、再由用户复核改好才推，按复核后的票推。
             # 金额 / 卖方 / 票号缺失与疑似重复仍拦 —— 那是推不了或会重复记账，不是识别好不好。
             require_confidence=False,
+            require_invoice_no=needs_number,
         )
     except Exception:
         pass  # Diagnostic logging belongs to the calling service.
@@ -326,7 +344,7 @@ def preflight_express(
                 )
         pf.checks.append(Check("chart", OK))
 
-        verdict = _grade(history, payload, bool(category), direction)
+        verdict = _grade(history, payload, bool(category), direction, _needs_number(flat, direction))
         pf.verdict = verdict
         if verdict is not None and verdict.action != "post":
             reason = "low_confidence:" + ",".join(verdict.reasons)
