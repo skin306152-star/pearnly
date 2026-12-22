@@ -140,7 +140,7 @@ def intake(company, request_key, task=""):
     if content is None:
         frappe.throw(upload_limits.too_large())
     try:
-        result = products.intake(company, incoming.filename, content, str(request_key or ""))
+        result = products.intake(company, incoming.filename, content, str(request_key or ""), task=str(task or ""))
     except Deferred:
         # 原件存放处 / 识别服务一时连不上（甲骨文、Cloud Run）：回一句可重试的话，页面把文件放回输入框，不回 500
         frappe.throw(_(UPLOAD_DEFERRED))

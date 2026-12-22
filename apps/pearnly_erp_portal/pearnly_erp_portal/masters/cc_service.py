@@ -473,21 +473,49 @@ def _adapter(row) -> str:
     return "erp"
 
 
-def operable(row) -> bool:
-    """这家公司能不能代录（账本是 MR.ERP 的不能，12-22）。"""
-    return operator_contracts.operable(_adapter(row))
+def _cloud(rows) -> set:
+    """``rows``（公司行或弹窗行）里接 Express、账套全是云端报来的那几家的（税号, 分店）（`cc_desktop.books.cloud_only`）；
+    云端代录开着时不用查。"""
+    from pearnly_core.cc_desktop import books
+
+    if operator_contracts.operable(operator_contracts.LEDGER_CLOUD):
+        return set()
+    return books.cloud_only({(row.get("tax_id"), row.get("branch")) for row in rows
+                             if (row.get("adapter") or _adapter(row)) == "express"})
 
 
-def ledger_kind(company) -> str:
-    """这家公司接的账本（同 :func:`_adapter`）；没有这家回空串。"""
-    row = frappe.db.get_value(COMPANY, company, ["express_enabled", "mrerp_connection"], as_dict=True) if company else None
-    return _adapter(row) if row else ""
+def _refusal(row, cloud) -> str:
+    """一行公司（或弹窗行）不能代录的原因码；``cloud`` 是 :func:`_cloud` 的结果。"""
+    kind = row.get("adapter") or _adapter(row)
+    if kind == "express" and (str(row.get("tax_id") or ""), str(row.get("branch") or "")) in cloud:
+        kind = operator_contracts.LEDGER_CLOUD
+    return operator_contracts.refusal(kind)
+
+
+def not_operable(rows) -> set:
+    """``rows`` 里不能代录的公司编号（账本是 MR.ERP、账套全在云端 Express，12-22）。"""
+    cloud = _cloud(rows)
+    return {row.name for row in rows if _refusal(row, cloud)}
+
+
+def operator_refusal(company) -> str:
+    """这家公司不能代录的原因码；能代录、没有这家回空串。"""
+    row = frappe.db.get_value(COMPANY, company, ["express_enabled", "mrerp_connection", "tax_id", "branch"], as_dict=True) \
+        if company else None
+    return _refusal(row, _cloud([row])) if row else ""
+
+
+def operable_books(books) -> list:
+    """账套里能代录的（每本的来源 ``source`` 是云端 Express 的不能，12-22）。"""
+    from pearnly_core.cc_desktop.wire import link_contracts
+
+    return [book for book in books if operator_contracts.operable(link_contracts.adapter_of(book.get("source")))]
 
 
 def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> dict:
     """对话里选公司的弹窗（形状同 Cowork `companies.service.choices`）：本人可见的公司与目录里还没建的账套合成一张表，服务端
     分页。没建的只给能建公司的人（`can_build`）；``adapters`` 是不按标签筛时有哪几种。顺序：我有对话的按最近活动在前，其余按名称。
-    ``mode="operator"``：代录模式打开的，不出不能代录的账本（MR.ERP，`express_operator.contracts.operable`，12-22）。"""
+    ``mode="operator"``：代录模式打开的，不出不能代录的（账本是 MR.ERP、账套全在云端 Express，`express_operator.contracts.refusal`，12-22）。"""
     user = require_read()
     try:
         start, limit = max(0, int(start or 0)), max(1, min(int(limit or PAGE_MAX), PAGE_MAX))
@@ -507,7 +535,8 @@ def choices(search=None, adapter=None, start=0, limit=PAGE_MAX, mode=None) -> di
     if can_build(user):
         rows += [item for item in _catalog() if item["state"] == NEW and item["company"] is None]
     if mode == "operator":
-        rows = [row for row in rows if operator_contracts.operable(row["adapter"])]
+        cloud = _cloud(rows)
+        rows = [row for row in rows if not _refusal(row, cloud)]
     adapters = sorted({row["adapter"] for row in rows})
     rows = [row for row in rows if not wanted or row["adapter"] == wanted]
     mine = projects.mine(user, [row["company"] for row in rows if row["company"]]) if rows else {}

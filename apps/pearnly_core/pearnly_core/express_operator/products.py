@@ -27,7 +27,8 @@
                                  # ``batch["target"]`` 是这家公司的执行目标（见 ``target``），产品出载荷时交给 ``for_operator(target=…)``
         "target": "<点路径>",    # 可选：(company) -> "express" / "mrerp"：这家公司代录录到哪种账本（ADR-026）；没声明 = Express。
                                  # 产品要先有那个目标的准备与派单才声明（MR.ERP：Cowork 第 3 步、ERP 第 6 步）
-        "unavailable": "<点路径>",  # 可选：(company, user) -> 原因码：这家公司的账本不能代录（MR.ERP，``contracts.operable``，12-22）；
+        "unavailable": "<点路径>",  # 可选：(company, user) -> 原因码：这家公司的账本不能代录（MR.ERP、账套全在云端 Express，
+                                 # ``contracts.refusal``，12-22）；
                                  # 能代录回空串。建代录任务、换公司、业务入口、收文件识别、交单都经它（:func:`unavailable`）
         "resolve": "<点路径>",   # 可选：(company, doc_id, entered, docnum) -> {"ok"}：上次推送结果不明的单，人在 Express 里核对后
                                  # 标「已入账（单号）/ 没有入账」（同产品复核页的核对那条路）；没声明的产品回 unsupported
@@ -121,9 +122,21 @@ def unavailable(company, user) -> str:
         return ""
 
 
-def _refused(company) -> str:
-    """当前用户对这家公司的 :func:`unavailable`；产品没声明这一项的不问。"""
-    return unavailable(company, frappe.session.user) if _path("unavailable") else ""
+def _refused(company, task="") -> str:
+    """当前用户对这家公司的 :func:`unavailable`，或代录任务 ``task`` 的对话选定的账套不能代录（早先选的云端 Express）；产品没声明
+    这一项的不问。"""
+    if not _path("unavailable"):
+        return ""
+    return unavailable(company, frappe.session.user) or task_refusal(task)
+
+
+def task_refusal(task) -> str:
+    """代录任务的对话选定的账套不能代录 → 原因码（`assistant.ledger.operator_refusal`，12-22）；没有任务、没选过回空串。"""
+    if not task:
+        return ""
+    from pearnly_core.assistant import ledger
+
+    return ledger.operator_refusal_of(task=task)
 
 
 def unavailable_text(company, user) -> str:
@@ -143,11 +156,11 @@ def can_intake() -> bool:
     return bool(_path("intake"))
 
 
-def intake(company, filename: str, content: bytes, request_key: str) -> dict:
+def intake(company, filename: str, content: bytes, request_key: str, task: str = "") -> dict:
     path = _path("intake")
     if not path:
         return {"accepted": False, "code": "unsupported"}
-    refused = _refused(company)
+    refused = _refused(company, task)
     if refused:
         return {"accepted": False, "code": refused}  # 录不进去的不交识别、不扣费
     return frappe.get_attr(path)(company, filename, content, request_key)
@@ -187,7 +200,7 @@ def submit(company, doc_ids, batch: dict, computer: str, answers=None) -> list:
     path = _path("submit")
     if not path:
         return []
-    refused = _refused(company)
+    refused = _refused(company, batch.get("task"))
     if refused:
         # 不能代录的不交：交了没有电脑会领，只会一直「等待电脑」、到期作废（12-22）。逐张带原因，票留在待录清单里
         return [{"doc_id": doc_id, "status": "failed", "reason": refused} for doc_id in doc_ids]
@@ -206,7 +219,7 @@ def withdraw(company, doc_ids) -> dict:
 
 def reason_text(reason) -> str:
     """产品给这条原因的一句话（``reason_text``）；没声明、给不出、出错回空串（调用方照原样）。"""
-    if str(reason or "") == contracts.OPERATOR_MRERP:
+    if str(reason or "") in contracts.OPERATOR_REFUSALS:
         return _reason(str(reason))  # 共用层自己的原因：各产品同一句
     path = _path("reason_text")
     if not path or not reason:

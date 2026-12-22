@@ -1472,20 +1472,22 @@ def withdraw_several(connection, account_key, config) -> int:
     return count
 
 
-def withdraw_operator_target(target) -> list:
+def withdraw_operator_target(target, places=None) -> list:
     """上线迁移（12-22 用户定不做 MR.ERP 代录）：代录到 ``target``、还没有电脑领走的推送记录一律撤回（同人撤回 :func:`withdraw_pending`：
     转 ``cancelled``、票回到「没推」，之后可以直写推送）。没有电脑会来领，留着只会一直「等待电脑」。领走了的（``leased``）与结果不明的
-    不动，照旧由回执收尾。回撤回的那几张票。"""
+    不动，照旧由回执收尾。``places``：只撤写到这几处账套 ``{(连接, 规范账套键)}`` 的（云端 Express，12-22）。回撤回的那几张票。"""
     from pearnly_core.express_operator import contracts as operator_contracts
 
     withdrawn = []
-    for found in frappe.db.sql(f"""SELECT name, payload_json FROM `tab{RECORD}` WHERE status IN ('prepared', 'pending')
-            AND COALESCE(result_unknown, 0)=0 AND payload_json LIKE %s""", ('%"operator"%',), as_dict=True):
+    for found in frappe.db.sql(f"""SELECT name, payload_json, connection, account_key FROM `tab{RECORD}`
+            WHERE status IN ('prepared', 'pending') AND COALESCE(result_unknown, 0)=0 AND payload_json LIKE %s""", ('%"operator"%',), as_dict=True):
         try:
             payload = json.loads(found.payload_json or "{}")
         except ValueError:
             continue
         if not operator_contracts.is_operator(payload) or operator_contracts.target_of(payload) != target:
+            continue
+        if places is not None and (found.connection, normalize_express_account_key(found.account_key)) not in places:
             continue
         row = _current(RECORD, found.name)  # loop-query: 只有上线时排着的那几条，逐条加锁改
         if row.status not in ('prepared', 'pending') or row.result_unknown:

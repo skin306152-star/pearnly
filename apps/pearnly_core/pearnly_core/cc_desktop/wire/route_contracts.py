@@ -71,6 +71,8 @@ class Peer(NamedTuple):
     page: str = ""
     # 还连着（令牌有效）；在 CC 桌面版里断开了的不算他名下的电脑（:func:`registered`）
     connected: bool = True
+    # 云端 Express 主机上的 CC（心跳 ``link``，`link_contracts`）：代录不做云端时不给它钉、不派没钉的代录单（12-22）
+    cloud: bool = False
 
 
 class Job(NamedTuple):

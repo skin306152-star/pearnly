@@ -221,13 +221,19 @@ def pin(actor, book_key, *, chosen="", version=1) -> str | None:
     own = route_contracts.registered(actor, peers)
     last = frappe.get_all(JOB, filters={"last_device": ["in", own], "actor": actor}, pluck="last_device", order_by="modified desc",
                           limit_page_length=1) if len(own) > 1 else []
-    return route_contracts.pin(actor, (books.reachers([book_key]) or {}).get(book_key) or (), peers,
+    reachers = (books.reachers([book_key]) or {}).get(book_key) or ()
+    if not CLOUD_OPERATES:
+        reachers = [name for name in reachers if name in peers and not peers[name].cloud]  # 代录不做云端（12-22）
+    return route_contracts.pin(actor, reachers, peers,
                                origin=devices.origin(actor, peers), chosen=chosen, last=(last or [""])[0], version=version)
 
 
 def has_computer(user) -> bool:
     """``user`` 名下登记过电脑没有（在上面登录过 CC、没移除）。"""
     return bool(route_contracts.registered(user, devices.peers()))
+
+
+CLOUD_OPERATES = operator_contracts.operable(operator_contracts.LEDGER_CLOUD)  # 代录做不做云端 Express（全平台一处定，12-22 不做）
 
 
 def _kept(doc):
@@ -478,8 +484,10 @@ def _heads(keys, device, peer, moment=None, since=None):
     if since is not None:
         # 这台上有人能替别人写（用户 11-17 定稿）：再看切换时刻之后排的别人的单（旧件闸，`writer_rule`）；定时任务（钉在别的电脑上的）照旧不看。
         # 切换前排的别人的件不进排头，不挡这本账套后面的新件
-        mine = f"({mine} OR (IFNULL(route_device, '') = '' AND creation >= %s))"
+        mine = f"({mine} OR (IFNULL(route_device, '') = '' AND creation >= %s{' AND payload NOT LIKE %s' if peer.cloud and not CLOUD_OPERATES else ''}))"
         args.append(since)
+        if peer.cloud and not CLOUD_OPERATES:
+            args.append(operator_contracts.OPERATOR_LIKE)  # 云端那台不替人做代录（12-22 代录不含云端）；钉在它上面的旧件照旧由它收尾
     rows = frappe.db.sql(f"""SELECT name, actor, book_key, payload_version, route_device, reason, lease_expires_at, source_doctype,
         source_name, creation, modified, last_device FROM `tab{JOB}`
         WHERE status = 'queued' AND book_key IN ({marks}) AND {mine} ORDER BY creation, name LIMIT {HEAD_SCAN}""",

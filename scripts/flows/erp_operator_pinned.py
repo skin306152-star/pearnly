@@ -9,6 +9,8 @@
 4. 从浏览器发起、他两台都关着：钉在他上次录单的 two、排队等它，同事 A 那台在线也领不到；two 上线领走、走正式回执录成，单据收尾。
 5. 被钉的 two 在 CC 里断开：排着的那张停下（状态词「未完成」，不是「录入中」）、不给同事；重交钉到他自己的 one，录成收尾。
 
+6. 上线迁移（12-22 代录不含云端）：排着队时报这本账的电脑都成了云端的 → 没领走的撤掉、单据停在「已停止」、每分钟那一轮不会改成直写交出去。
+
 没有页面步骤、不调模型。cleanup：撤写账件、作废单据、删对话、移除三台电脑与账套行、删主档种子。
 """
 from __future__ import annotations
@@ -165,6 +167,38 @@ online(at["one"], True)
 claims.append(["one", take(at["one"])])
 saved(at["one"], job)
 out["left"] = {{**left, "stopped": stopped, "again": again, "job": job, "claims": claims, "end": shown(left["docs"][0])}}
+# 6. 上线迁移：报这本账的电脑都是云端的（原样记下、跑完换回）
+from pearnly_erp_portal.patches import v1_38_no_cloud_operator as patch
+online(at["one"], False)
+queued = start(7)
+# 数据集自带的那行账套没有对应的电脑行（按本地算）：先挂到临时登记的一台上，跑完换回
+stray = [row for row in frappe.get_all("Pearnly CC Book", filters={{"book_key": key}}, fields=["name", "device"])
+         if not frappe.db.exists("Pearnly CC Device", row.device)]
+frappe.set_user({A!r})
+spare = devices.register(device_key="flow-pin-spare-" + TAG, device_name="flow pinned spare")["device"]
+frappe.set_user("Administrator")
+for row in stray:
+    frappe.db.set_value("Pearnly CC Book", row.name, "device", spare, update_modified=False)
+reporters = frappe.get_all("Pearnly CC Book", filters={{"book_key": key}}, pluck="device")
+kinds = {{device: frappe.db.get_value("Pearnly CC Device", device, "link_kind") for device in reporters}}
+try:
+    for device in reporters:
+        frappe.db.set_value("Pearnly CC Device", device, "link_kind", "cloud", update_modified=False)
+    frappe.db.commit()
+    patch.execute()
+    patch.execute()
+    frappe.db.commit()
+    after = shown(queued["docs"][0])
+    polled = push._send(push.SALES, queued["docs"][0], None, poll=True)
+    frappe.db.commit()
+    out["cloud"] = {{**queued, "job": frappe.db.get_value("Pearnly CC Job", queued["jobs"][0], ["status", "reason"]), "after": after, "polled": polled,
+                    "again": shown(queued["docs"][0]), "pin": jobs.pin({B!r}, key)}}
+finally:
+    for device, kind in kinds.items():
+        frappe.db.set_value("Pearnly CC Device", device, "link_kind", kind, update_modified=False)
+    for row in stray:
+        frappe.db.set_value("Pearnly CC Book", row.name, "device", row.device, update_modified=False)
+    frappe.db.commit()
 frappe.cache.delete_value(attention.LAST + {B!r})
 print(json.dumps({{**out, "sessions": SESSIONS}}, default=str))
 """)}
@@ -202,6 +236,10 @@ def verify(lab, manifest, params, camera_code=None):
          and params["left"]["stopped"]["ledger_state"] == "failed" and params["left"]["again"][0].get("computer") == at["one"]
          and params["left"]["claims"] == [["office", []], ["office", []], ["one", [params["left"]["job"]]]]
          and params["left"]["end"]["ledger_state"] == "written"},
+        {"case": "上线迁移：云端账套还排着的代录单撤掉、单据停在已停止，巡检不改成直写；云端电脑不再钉", "saved": params["cloud"],
+         "ok": params["cloud"]["job"] == ["cancelled", "[OPERATOR_STOPPED]"] and params["cloud"]["pin"] is None
+         and (params["cloud"]["after"]["ledger_state"], params["cloud"]["after"]["ledger_reason"], params["cloud"]["after"]["ledger_job"])
+         == ("held", "[OPERATOR_STOPPED]", None) and params["cloud"]["polled"]["status"] == "skipped" and params["cloud"]["again"] == params["cloud"]["after"]},
     ]
 
 
@@ -231,6 +269,6 @@ for sid in {list(params.get('sessions') or [])!r}:
 frappe.db.commit()
 print("{{}}")
 """)
-    docs = [name for key in ("both", "off", "browser", "dark", "left") for name in (params.get(key) or {}).get("docs") or []]
+    docs = [name for key in ("both", "off", "browser", "dark", "left", "cloud") for name in (params.get(key) or {}).get("docs") or []]
     if docs:
         void_documents(lab, manifest["site"], docs, doctype="ERP Sales Document")

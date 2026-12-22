@@ -693,6 +693,7 @@ Products & Stock,Products & Stock
 Provide at least one line item,Provide at least one line item
 Proxy Entry Ledgers,Proxy Entry Ledgers
 Proxy Entry Task,Proxy Entry Task
+Proxy entry is not yet available for Cloud Express account sets,Proxy entry is not yet available for Cloud Express account sets
 Proxy entry is not yet available for MR.ERP account sets,Proxy entry is not yet available for MR.ERP account sets
 Proxy entry is not yet available for POS daily totals,Proxy entry is not yet available for POS daily totals
 Proxy entry is not yet available for documents tracked by unit,Proxy entry is not yet available for documents tracked by unit
@@ -1429,6 +1430,7 @@ guide.reason.not_permitted,Not permitted
 guide.reason.not_this_company_book,Account set of another company
 guide.reason.not_this_conversation_book,Not this conversation's account set
 guide.reason.not_writable,Cannot be written
+guide.reason.operator_cloud,Proxy entry is not yet available for Cloud Express account sets
 guide.reason.operator_mrerp,Proxy entry is not yet available for MR.ERP account sets
 guide.reason.operator_pos_day,Proxy entry is not yet available for POS daily totals
 guide.reason.operator_serial_units,Proxy entry is not yet available for documents tracked by unit

@@ -80,11 +80,12 @@ export function getLedgers(sessionId: string): Promise<LedgerView> {
   return get("ledgers", { session_id: sessionId });
 }
 
-/** 新建页（还没有会话）的账套行（GET，只读）：这家这个月（该分店）的默认与可选；这家没有本对话账套时 options 为空。 */
+/** 新建页（还没有会话）的账套行（GET，只读）：这家这个月（该分店）的默认与可选；这家没有本对话账套时 options 为空。
+ *  mode：代录模式的不出不能代录的账套（云端 Express，12-22）。 */
 export type LedgerOffer = { default: string; options: LedgerOption[] };
 
-export function getLedgerOptions(filing: Filing): Promise<LedgerOffer> {
-  return get("ledger_options", { project: filing.project, period: filing.period || undefined, scope: filing.scope || undefined });
+export function getLedgerOptions(filing: Filing, mode?: "operator"): Promise<LedgerOffer> {
+  return get("ledger_options", { project: filing.project, period: filing.period || undefined, scope: filing.scope || undefined, mode });
 }
 
 export function getSession(id: string): Promise<SessionSummary> {

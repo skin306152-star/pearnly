@@ -986,9 +986,12 @@ class CloudLink(Base):
         self.beat(link=self.CLOUD)
         self.assertEqual([book["source"] for book in books.for_company(TAX, "00012")], ["cloud"])
         self.assertEqual(books.find(books.for_company(TAX, "00012")[0]["key"])["source"], "cloud")
+        dashed = TAX[:1] + "-" + TAX[1:]
+        self.assertEqual(books.cloud_only([(TAX, "00012"), (dashed, "00012"), ("", "00012")]), {(TAX, "00012"), (dashed, "00012")})
         local = self.context(self.register("other@x", KEY_B)["device"], "other@x")
         books.replace(local.device, [book_row()], devices.now())
         self.assertEqual([book["source"] for book in books.for_company(TAX, "00012")], ["local"])
+        self.assertEqual(books.cloud_only([(TAX, "00012")]), set())  # 有一台本地电脑也报：不是全在云端
 
     def test_a_superseded_old_book_is_not_listed_but_still_found(self):
         """「同名两本」（12-18）：旧电脑一周没心跳、同税号 + 分店 + 期初另有在线电脑报的一本时，列给产品挑的名单藏起旧本；
@@ -1019,7 +1022,7 @@ class CloudLink(Base):
         self.beat()
         before = devices.peers()[self.office.device]
         self.beat(link=self.CLOUD)
-        self.assertEqual(devices.peers()[self.office.device], before)
+        self.assertEqual(devices.peers()[self.office.device], before._replace(cloud=True))  # 只多一个记号，直写照样分派
 
 
 class Requests(Base):
@@ -1432,6 +1435,26 @@ class DeviceRouting(Base):
         devices.leave(self.mine)
         self.assertFalse(jobs.has_computer("staff@x"))
         self.assertEqual(self.operate("SD-4")[1], "")
+
+    def test_a_cloud_computer_takes_no_operator_document_but_still_writes_directly(self):
+        """12-22 用户定：代录不含云端 Express。同一本账本地、云端都报：按本地算，只钉本地那台；云端那台直写照旧。"""
+        self.newest()
+        self.stand_in()
+        frappe.db.set_value(documents.DEVICE, self.mine.device, "link_kind", "cloud")
+        self.offline(self.here)
+        self.at("page-browser")
+        _job, pinned = self.operate()
+        self.assertEqual(pinned, self.here.device)                      # 他云端那台开着也不用，等本地那台
+        frappe.db.set_value(documents.DEVICE, self.here.device, "link_kind", "cloud")
+        self.assertIsNone(jobs.pin("staff@x", contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))))
+        # 只用手机的成员没有电脑可钉：云端那台不替他代录，也不被这件挡住后面的直写
+        frappe.db.set_value(documents.DEVICE, self.colleague.device, "link_kind", "cloud")
+        waiting, pinned = self.operate("SD-2", actor="boss@x")
+        self.assertEqual(pinned, "")
+        direct = self.enqueue(name="SD-3", key=self.changes[-1]["book_key"], actor="boss@x")["job"]
+        for job in (waiting, direct):
+            self.fresh(job, seconds_ago=60)
+        self.assertEqual(self.lease(self.colleague), [direct])
 
     def test_a_direct_job_is_still_not_pinned(self):
         job = self.enqueue()["job"]

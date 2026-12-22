@@ -119,7 +119,7 @@ def start(name, request_key, content) -> str:
         try:
             if not products.allowed(frappe.session.user, doc.company):  # 发出前这家公司不能代录了：同产品拒收
                 frappe.throw(_("Not Permitted"), frappe.PermissionError)
-            result = products.intake(doc.company, row.filename, content, key)
+            result = products.intake(doc.company, row.filename, content, key, task=doc.name)
             code = "" if result.get("accepted") else str(result.get("code") or result.get("reason") or "unsupported")
         except Deferred:
             frappe.db.rollback()

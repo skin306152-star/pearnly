@@ -14,6 +14,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { type Filing, getLedgerOptions, getLedgers, type LedgerOption, type LedgerView, moveSession } from "./managed-agents/api";
+import { listMode, useListMode } from "./managed-agents/list-mode";
 import type { ProjectChange } from "./managed-agents/projects";
 import { onProjectChange } from "./managed-agents/realtime";
 import { withReport } from "./caught";
@@ -122,14 +123,15 @@ export function ledgerLabel(entry: Pick<LedgerView, "current" | "options"> | nul
 }
 
 // ---------------------------------------------------------------- 新建页（还没有会话）
-/** 新建页读到的：key 是「公司|月份|分店」；current 是此刻选中的（先是服务端的默认，用户改了就是改的那本）。 */
+/** 新建页读到的：key 是「公司|月份|分店|模式」（代录不出云端 Express 的账套，切模式要重取，12-22）；current 是此刻选中的（先是服务端的默认，用户改了就是改的那本）。 */
 type Draft = LedgerView & { key: string };
 export const useDraftLedger = create<{ draft: Draft | null }>(() => ({ draft: null }));
 let draftRun = "";
+const draftKeyOf = (filing: Filing) => `${keyOf(filing)}|${listMode()}`;
 
-/** 读这家这个月（该分店）的可选与默认（同一个「公司|月份|分店」只读一次；换了公司 / 月份 / 分店重读，默认重新预选）。 */
+/** 读这家这个月（该分店）的可选与默认（同一个 key 只读一次；换了公司 / 月份 / 分店重读，默认重新预选）。 */
 export function loadDraftLedger(filing: Filing): Promise<void> {
-  const key = keyOf(filing);
+  const key = draftKeyOf(filing);
   if (!filing.project) {
     draftRun = "";
     useDraftLedger.setState({ draft: null });
@@ -137,7 +139,7 @@ export function loadDraftLedger(filing: Filing): Promise<void> {
   }
   if (draftRun === key || useDraftLedger.getState().draft?.key === key) return Promise.resolve();
   draftRun = key;
-  return getLedgerOptions(filing)
+  return getLedgerOptions(filing, listMode() === "operator" ? "operator" : undefined)
     .then((out) => {
       if (draftRun !== key) return;
       const options = out?.options ?? [];
@@ -154,21 +156,22 @@ export function loadDraftLedger(filing: Filing): Promise<void> {
 /** 新建页选了一本（只记在本页，建会话时才交给服务端）。 */
 export function chooseDraftLedger(filing: Filing, ledger: string) {
   const draft = useDraftLedger.getState().draft;
-  if (!draft || draft.key !== keyOf(filing) || !draft.options.some((item) => item.id === ledger)) return;
+  if (!draft || draft.key !== draftKeyOf(filing) || !draft.options.some((item) => item.id === ledger)) return;
   useDraftLedger.setState({ draft: { ...draft, current: ledger } });
 }
 
 /** 建会话时交给服务端的那本：读的就是这个「公司|月份|分店」才给（换了还没重读完的不交旧的，服务端照函数算）。 */
 export function draftLedgerOf(filing: Partial<Filing> | undefined): string {
   const draft = useDraftLedger.getState().draft;
-  return filing?.project && draft && draft.key === keyOf({ project: filing.project, period: filing.period ?? "", scope: filing.scope ?? "" })
+  return filing?.project && draft && draft.key === draftKeyOf({ project: filing.project, period: filing.period ?? "", scope: filing.scope ?? "" })
     ? draft.current
     : "";
 }
 
 /** 新建页账套行要的：这个「公司|月份|分店」读到的（没读到 / 不是这个的回 null）；没读过就读。 */
 export function useDraftLedgerOf(filing: Filing): Draft | null {
-  const key = keyOf(filing);
+  useListMode((s) => s.mode); // 切模式重取
+  const key = draftKeyOf(filing);
   const draft = useDraftLedger((s) => (s.draft && s.draft.key === key ? s.draft : null));
   useEffect(() => {
     void loadDraftLedger(filing).catch(withReport(undefined, "ledger"));

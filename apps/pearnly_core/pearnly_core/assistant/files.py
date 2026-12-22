@@ -322,9 +322,10 @@ def operator_refused() -> str:
     row = sessions.owned(context.get("session_id"), allow_archived=True)
     if not row.get("operator_task"):
         return ""
+    from pearnly_core.assistant import ledger
     from pearnly_core.express_operator import products
 
-    return products.unavailable_text(row.get("project"), frappe.session.user)
+    return products.unavailable_text(row.get("project"), frappe.session.user) or products.reason_text(ledger.operator_refusal(row))
 
 
 KEPT = "assistant-attachments"

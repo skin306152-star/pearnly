@@ -315,7 +315,8 @@ def stand_ins(doc, account_key, actor, *, peers=None, readable=False):
 def _peers(connection) -> dict:
     """:func:`presence` → ``{设备: route_contracts.Peer}``（定钉哪台要用的几项）。"""
     return {name: route_contracts.Peer(users=frozenset((peer or {}).get("users") or ()), online=bool((peer or {}).get("online")),
-                                       payload_version=(peer or {}).get("payload_version"), page=(peer or {}).get("page") or "")
+                                       payload_version=(peer or {}).get("payload_version"), page=(peer or {}).get("page") or "",
+                                       cloud=bool((peer or {}).get("cloud")))
             for name, peer in presence(connection).items()}
 
 
@@ -330,6 +331,15 @@ def _origin(actor, peers) -> str:
     from pearnly_core.assistant import attention
 
     return route_contracts.origin(actor, attention.last_device(actor), peers)
+
+
+def _operating(writers, peers) -> list:
+    """能写的电脑里代录用得上的：代录不做云端 Express 时去掉云端那几台（12-22）。"""
+    from pearnly_core.express_operator import contracts as operator_contracts
+
+    if operator_contracts.operable(operator_contracts.LEDGER_CLOUD):
+        return list(writers)
+    return [name for name in writers if name in peers and not peers[name].cloud]
 
 
 def _registered_elsewhere(doc, actor) -> bool:
@@ -347,7 +357,7 @@ def pin(doc, account_key, actor, *, chosen="", version=1):
     own = route_contracts.registered(actor, peers)
     if not own and _registered_elsewhere(doc, actor):
         return None
-    return route_contracts.pin(actor, writers(doc, account_key), peers, chosen=chosen, version=version,
+    return route_contracts.pin(actor, _operating(writers(doc, account_key), peers), peers, chosen=chosen, version=version,
                                last=_last_used(actor, own), origin=_origin(actor, peers))
 
 
@@ -357,7 +367,7 @@ def operating_place(places, actor, *, chosen="", version=1):
     peers, reach = {}, {}
     for connection, key in places:
         here = _peers(connection)  # loop-query: 同一本账套的几处
-        for name in writers(frappe.get_doc("Cowork ERP Connection", connection), key):  # loop-query: 同上
+        for name in _operating(writers(frappe.get_doc("Cowork ERP Connection", connection), key), here):  # loop-query: 同上
             if name in here and (name not in reach or here[name].online and not peers[name].online):
                 reach[name] = (connection, key)
         for name, peer in here.items():

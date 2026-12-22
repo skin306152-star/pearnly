@@ -77,9 +77,10 @@ def view(refs, user) -> dict:
     rows = frappe.get_all(cc_service.COMPANY, filters={"name": ["in", names], "is_active": 1},
                           fields=["name", "company_name", "tax_id", "branch", "express_enabled", "mrerp_connection"],
                           limit_page_length=REFS_MAX)
-    # operator: False = 不能代录（账本是 MR.ERP）：代录模式里选不到它（12-22）；能代录的不带
+    # operator: False = 不能代录（账本是 MR.ERP、账套全在云端 Express）：代录模式里选不到它（12-22）；能代录的不带
+    off = cc_service.not_operable(rows)
     return {row.name: {"title": row.company_name or row.name, "subtitle": cc_service.subtitle(row),
-                       **({} if cc_service.operable(row) else {"operator": False})} for row in rows}
+                       **({"operator": False} if row.name in off else {})} for row in rows}
 
 
 def _this_month() -> str:
@@ -92,8 +93,9 @@ def _span(item):
     return item.get("period_start"), item.get("period_end"), item.get("next_end")
 
 
-def ledgers(ref, period, work_scope, user) -> dict | None:
-    """这家这个月可选的账套与默认（见文件头）；不接 Express 的公司回 None。只读。"""
+def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
+    """这家这个月可选的账套与默认（见文件头）；不接 Express 的公司回 None。只读。``mode="operator"``：代录里的，不含云端 Express
+    （`cc_service.operable_books`，12-22）。"""
     import calendar
 
     from pearnly_core.cc_desktop import books
@@ -107,6 +109,8 @@ def ledgers(ref, period, work_scope, user) -> dict | None:
         return None  # 账本是 MR.ERP（`mrerp.push.handles` 要求没勾 Express）或纯 ERP 公司
     tax = contracts.tax13(row.get("tax_id"))
     every = books.for_company(tax, row.get("branch")) if tax else []
+    if mode == "operator":
+        every = cc_service.operable_books(every)
     month = str(period or "")[:7] or _this_month()
     year, number = int(month[:4]), int(month[5:7])
     first, last = f"{month}-01", f"{month}-{calendar.monthrange(year, number)[1]:02d}"

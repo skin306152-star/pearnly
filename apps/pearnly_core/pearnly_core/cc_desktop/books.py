@@ -172,6 +172,25 @@ def for_company(tax_id, branch=None, *, devices=None, now=None) -> list:
     return books
 
 
+def cloud_only(pairs) -> set:
+    """``pairs``（(税号, 分店)）里账套全是云端 Express 报来的那几家（每本的 ``source``，12-22 代录不含云端）；没有云端电脑时不逐家查。
+    税号只按数字比（同 :func:`for_company`），回的是调用方给的写法。"""
+    pairs = {(str(tax or ""), str(branch or "")) for tax, branch in pairs if tax}
+    digits = {tax: "".join(ch for ch in tax if ch.isdigit()) for tax, _branch in pairs}
+    names = frappe.get_all(documents.DEVICE, filters={"link_kind": link_contracts.CLOUD}, pluck="name",  # bounded: 云端电脑没几台
+                           limit_page_length=0) if pairs else []
+    taxes = set(frappe.get_all(BOOK,  # bounded: 只看云端那几台电脑报的、这几个税号的账套
+                               filters={"device": ["in", names], "tax_id": ["in", sorted(set(digits.values()))]},
+                               pluck="tax_id", limit_page_length=0)) if names else set()
+    out = set()
+    for tax, branch in pairs:
+        if digits[tax] in taxes:
+            found = for_company(tax, branch)  # loop-query: 只有云端电脑报过的那几家
+            if found and all(book["source"] == link_contracts.SOURCE_CLOUD for book in found):
+                out.add((tax, branch))
+    return out
+
+
 def for_day(books, day) -> list:
     """按单据日期挑账套（与 Cowork 推送的期间硬闸、定时任务跟随公司当年账套同一条规则 `account_match.for_day`）：本年期间
     覆盖这一天的；没有就用期间含这一天的旧账套（次年段）。两份同期都回（调用方按「问一次、记住」处理）。"""

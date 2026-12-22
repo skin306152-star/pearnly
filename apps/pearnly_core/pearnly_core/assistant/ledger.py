@@ -56,14 +56,23 @@ def _ledger_id(value) -> str:
     return text if text and len(text) <= ID_MAX and text.isprintable() else ""
 
 
-def options_of(project, period, scope, user, found=None) -> dict | None:
+OPERATOR = "operator"
+
+
+def mode_of(row) -> str:
+    """这段对话（会话行）是不是代录：代录里可选的账套少几种（:func:`options_of` 的 ``mode``）。"""
+    return OPERATOR if row.get("operator_task") else ""
+
+
+def options_of(project, period, scope, user, found=None, mode="") -> dict | None:
     """``{"options": [{"id", "label", "covers"}], "default": id 或 ""}``；产品没声明、没挂公司、provider 出错回 None。
-    默认不在可选里的当作没有默认；编号重复的只留第一条。"""
+    默认不在可选里的当作没有默认；编号重复的只留第一条。``mode="operator"``：代录里的，产品只给能代录的账套（不含云端 Express，
+    `express_operator.contracts.operable`，12-22），默认也只从里面取。"""
     found = found if found is not None else _provider()
     if not project or not declared(found):
         return None
     try:
-        raw = found.ledgers(project, period or "", scope or "", user)
+        raw = found.ledgers(project, period or "", scope or "", user, *([mode] if mode == OPERATOR else []))
     except Exception:
         frappe.log_error(title="Assistant ledger options failed")
         return None
@@ -124,7 +133,7 @@ def resolved(row) -> dict | None:
     或按 ``missing`` 停在「对话中选定的账套未连接」；A 回来就又是 A。用户主动改月份 / 分店另按 :func:`kept`。"""
     project = row.get("project") or ""
     found = options_of(project, row.get("period") or "", row.get("project_scope") or "",
-                       row.get("user") or frappe.session.user)
+                       row.get("user") or frappe.session.user, mode=mode_of(row))
     if found is None:
         return None
     stored = str(row.get(FIELD) or "")
@@ -149,10 +158,38 @@ def current(row, store=True) -> dict | None:
     return found
 
 
-def initial(project, period, scope, user, wanted=None) -> str:
+def operator_refusal(row) -> str:
+    """代录对话存着的那本账套不能代录（早先选的云端 Express，12-22）→ 原因码；能代录、不是代录、没存过回空串。"""
+    stored = str(row.get(FIELD) or "")
+    if mode_of(row) != OPERATOR or not stored or not row.get("project"):
+        return ""
+    return refused_choice(row.get("project"), row.get("period") or "", row.get("project_scope") or "",
+                          row.get("user") or frappe.session.user, stored)
+
+
+def refused_choice(project, period, scope, user, wanted) -> str:
+    """``wanted`` 是这家的账套、只是不能代录 → 原因码；代录里可选、或根本不是这家可选的回空串。"""
+    from pearnly_core.express_operator import contracts as operator_contracts
+
+    def ids(mode):
+        return {item["id"] for item in (options_of(project, period, scope, user, mode=mode) or {}).get("options") or ()}
+
+    wanted = canonical(project, wanted)
+    return operator_contracts.OPERATOR_CLOUD if wanted and wanted not in ids(OPERATOR) and wanted in ids("") else ""
+
+
+def operator_refusal_of(session_id="", task="") -> str:
+    """:func:`operator_refusal`，按对话号或代录任务号取会话行；取不到回空串。"""
+    wanted = {"operator_task": str(task)} if task else {"session_id": str(session_id)} if session_id else None
+    row = frappe.db.get_value(SESSION, wanted, ["name", "session_id", "user", "project", "period", "project_scope", FIELD,
+                                                "operator_task"], as_dict=True) if wanted else None
+    return operator_refusal(row) if row else ""
+
+
+def initial(project, period, scope, user, wanted=None, mode="") -> str:
     """新对话 / 新代录会话开在这家这个月时先存哪本：新建页选了（``wanted``，测试机1 11-12：第一句之前就能选）要在这家这个月
     可选的里，不在按请求错误拒绝（同 :func:`kept`）；没选能定就是默认，否则空。"""
-    found = options_of(project, period, scope, user)
+    found = options_of(project, period, scope, user, mode=mode)
     if wanted is not None and str(wanted).strip():
         ledger = _ledger_id(wanted)
         if not found or ledger not in {item["id"] for item in found["options"]}:
@@ -161,17 +198,17 @@ def initial(project, period, scope, user, wanted=None) -> str:
     return found["default"] if found else ""
 
 
-def offered(project, period, scope, user) -> dict:
+def offered(project, period, scope, user, mode="") -> dict:
     """新建页要的（还没有会话，`sessions.ledger_options`，只读）：``{"default", "options"}``；这家没有本对话账套（产品没声明、
     provider 出错、这家不用）时都空。调用方先核过本人能用这家（`projects.placement`）。"""
-    found = options_of(project, period, scope, user)
+    found = options_of(project, period, scope, user, mode=mode)
     return {"default": found["default"], "options": found["options"]} if found else {"default": "", "options": []}
 
 
 def kept(row, project, period, scope, wanted=None) -> str | None:
     """改月份 / 分店时存什么（`sessions.move`）：产品没声明回 None（不写这一列）。``wanted`` 给了要在新的可选里，不在按请求错误
     拒绝；没给，存的那本仍在新的可选里就保留（用户选过的不被冲掉），否则按新默认。"""
-    found = options_of(project, period, scope, row.get("user") or frappe.session.user)
+    found = options_of(project, period, scope, row.get("user") or frappe.session.user, mode=mode_of(row))
     if found is None:
         # 产品没声明、对话在「最近」、provider 出错：这一列不动（出错不冲掉用户选过的）
         if wanted:

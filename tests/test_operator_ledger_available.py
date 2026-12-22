@@ -1,9 +1,8 @@
-"""代录不含 MR.ERP（用户 12-22：「MR.ERP 的代录不做……这里不显示 mr.erp」），两个产品一套做法：
+"""代录不含 MR.ERP、云端 Express（用户 12-22：「东西先保留，但是入口关闭，选代录，反应就不显示云端和mr.erp」），两个产品一套做法：
 
-- 一处开关：``contracts.MRERP_OPERATOR_ENABLED`` 关着，``contracts.operable`` 说哪种账本能代录；引导声明的
-  ``declaration.OPERATOR_LEDGERS`` 与它一致；
-- 两个产品的 ``unavailable`` 钩子只看公司的账本：MR.ERP 的一律不能代录，不问电脑；
-- 上线迁移：排着队的 MR.ERP 代录推送记录撤回、所在的任务收尾并写原因。
+- 一处名单：``contracts.OPERATOR_LEDGERS`` 说代录做哪几种账本，``contracts.refusal`` / ``operable`` 与引导声明都读它；重开只改这一处；
+- 两个产品的 ``unavailable`` 钩子与选公司弹窗同一处判：账本是 MR.ERP、账套全在云端 Express 的公司不能代录；
+- 上线迁移：排着队、没领走的 MR.ERP / 云端代录单撤回，所在的任务收尾并写原因。
 
 选公司的名单、建任务、交单、侧栏各在自己的测试里（test_cowork_companies、test_erp_cc_companies、test_express_operator_tasks、
 test_express_operator_shared、test_cc_company_picker）。
@@ -31,7 +30,6 @@ def _load(name, path):
 
 
 CONTRACTS = _load("ola_contracts", CORE / "express_operator/contracts.py")
-DECLARATION = _load("ola_declaration", CORE / "assistant/guide/declaration.py")
 
 
 def _package(name, **attrs):
@@ -41,17 +39,33 @@ def _package(name, **attrs):
     return module
 
 
+with mock.patch.dict(sys.modules, {"pearnly_core": _package("pearnly_core"),
+                                   "pearnly_core.express_operator": _package("pearnly_core.express_operator", contracts=CONTRACTS),
+                                   "pearnly_core.express_operator.contracts": CONTRACTS}):
+    DECLARATION = _load("ola_declaration", CORE / "assistant/guide/declaration.py")
+
+
 class Switch(unittest.TestCase):
     def test_one_switch_says_which_ledgers_can_be_entered_on_the_computer(self):
         self.assertFalse(CONTRACTS.MRERP_OPERATOR_ENABLED)
         self.assertFalse(CONTRACTS.operable("mrerp"))
         self.assertTrue(all(CONTRACTS.operable(adapter) for adapter in ("express", "erp", "", None)))
-        self.assertEqual("mrerp" in DECLARATION.OPERATOR_LEDGERS, CONTRACTS.operable("mrerp"))
-        self.assertEqual({ledger for ledger in DECLARATION.LEDGERS if ledger != "mrerp"}, set(DECLARATION.OPERATOR_LEDGERS))
+        self.assertEqual((CONTRACTS.refusal("express_cloud"), CONTRACTS.refusal("mrerp")), ("operator_cloud", "operator_mrerp"))
+        self.assertIs(DECLARATION.OPERATOR_LEDGERS, CONTRACTS.OPERATOR_LEDGERS)  # 只有一份名单
+        self.assertLessEqual(set(CONTRACTS.OPERATOR_LEDGERS), set(DECLARATION.LEDGERS))
+        for ledger in ("mrerp", "express_cloud"):
+            self.assertEqual(ledger in CONTRACTS.OPERATOR_LEDGERS, CONTRACTS.operable(ledger))
+        # 重开只改那一处：名单加回去，开关与判定都跟着开
+        source = (CORE / "express_operator/contracts.py").read_text(encoding="utf-8")
+        line = 'OPERATOR_LEDGERS = ("express_local",)'
+        self.assertEqual(source.count(line), 1)
+        opened = {"__name__": "opened"}
+        exec(source.replace(line, 'OPERATOR_LEDGERS = ("express_local", "express_cloud", "mrerp")'), opened)
+        self.assertTrue(opened["MRERP_OPERATOR_ENABLED"] and opened["operable"]("express_cloud") and opened["operable"]("mrerp"))
 
     def test_a_guide_faces_mrerp_only_in_direct_mode(self):
-        guide = {"ledgers": ["express_local", "mrerp"]}
-        self.assertEqual(DECLARATION.ledgers_of(guide, "chat"), ["express_local", "mrerp"])
+        guide = {"ledgers": ["express_local", "express_cloud", "mrerp"]}
+        self.assertEqual(DECLARATION.ledgers_of(guide, "chat"), ["express_local", "express_cloud", "mrerp"])
         self.assertEqual(DECLARATION.ledgers_of(guide, "operator"), ["express_local"])
 
 
@@ -70,19 +84,21 @@ class Hooks(unittest.TestCase):
         return frappe
 
     def test_cowork_reads_only_the_ledger_of_the_company(self):
+        companies = {"CO-M": "operator_mrerp", "CO-E": "", "CO-C": "operator_cloud"}
+        service = ns(exists=lambda name: name in companies, get=lambda name: name, operator_refusal=companies.get)
         frappe = self.modules(**{"pearnly_cowork": _package("pearnly_cowork"),
+                                 "pearnly_cowork.companies": _package("pearnly_cowork.companies", service=service),
                                  "pearnly_cowork.access": _package("pearnly_cowork.access", scope=ns())})
-        companies = {"CO-M": "mrerp", "CO-E": "express"}
-        frappe.db = ns(get_value=lambda doctype, name, field: companies.get(name))  # 没有 sql：不查电脑
+        frappe.db = ns()
         source = _load("ola_cowork_source", ROOT / "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py")
-        self.assertEqual(source.unavailable("CO-M", "a@x.th"), "operator_mrerp")
+        self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-M", "CO-C")], ["operator_mrerp", "operator_cloud"])
         self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-E", "CO-none", "", None)], [""] * 4)
         self.assertEqual(source.target("CO-M"), "express")  # 开关关着：没有产品会出 MR.ERP 代录载荷
 
     def test_erp_reads_the_same_ledger_kind_as_the_company_picker(self):
-        kinds = {"CO-M": "mrerp", "CO-E": "express", "CO-P": "erp"}
+        kinds = {"CO-M": "operator_mrerp", "CO-C": "operator_cloud"}
         service = types.ModuleType("pearnly_erp_portal.masters.cc_service")
-        service.ledger_kind = lambda company: kinds.get(company, "")
+        service.operator_refusal = lambda company: kinds.get(company, "")
         isolate = types.ModuleType("pearnly_core.express_operator.isolate")
         limits = _load("ola_limits", CORE / "express_operator/limits.py")
         self.modules(**{"pearnly_core.express_operator.isolate": isolate, "pearnly_core.express_operator.limits": limits,
@@ -97,7 +113,7 @@ class Hooks(unittest.TestCase):
         sys.modules["pearnly_core.express_operator"].isolate = isolate
         sys.modules["pearnly_core.express_operator"].limits = limits
         source = _load("ola_erp_operator", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py")
-        self.assertEqual(source.unavailable("CO-M", "a@x.th"), "operator_mrerp")
+        self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-M", "CO-C")], ["operator_mrerp", "operator_cloud"])
         self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-E", "CO-P", "", None)], [""] * 4)
 
     def test_both_products_answer_and_the_reason_reads_in_four_languages(self):
@@ -106,8 +122,9 @@ class Hooks(unittest.TestCase):
             hooks = (ROOT / f"apps/{app}/{app}/hooks.py").read_text(encoding="utf-8")
             self.assertIn(f'"unavailable": "{path}"', hooks)
         rows = [line.split("\t") for line in (CORE / "i18n/messages.tsv").read_text(encoding="utf-8").splitlines()]
-        [row] = [row for row in rows if row[4:5] == ["guide.reason." + CONTRACTS.OPERATOR_MRERP]]
-        self.assertTrue(all(cell.strip() for cell in row[:4]))
+        for code in CONTRACTS.OPERATOR_REFUSALS:
+            [row] = [row for row in rows if row[4:5] == ["guide.reason." + code]]
+            self.assertTrue(all(cell.strip() for cell in row[:4]))
 
 
 class Migration(unittest.TestCase):
@@ -125,7 +142,7 @@ class Migration(unittest.TestCase):
         rows = {"P1": ("pending", mrerp), "P2": ("prepared", mrerp), "P3": ("pending", express), "P4": ("pending", direct),
                 "P5": ("pending", "not json"), "P6": ("leased", mrerp)}  # P6：读名单之后被电脑领走
         ledger.frappe = mock.MagicMock()
-        ledger.frappe.db.sql.return_value = [ns(name=name, payload_json=payload) for name, (_status, payload) in rows.items()]
+        ledger.frappe.db.sql.return_value = [ns(name=name, payload_json=payload, connection="C1", account_key="D:/" + name) for name, (_status, payload) in rows.items()]
         ledger._current = lambda doctype, name: host._row(name=name, status=rows[name][0], history="H-" + name)
         package = _package("pearnly_core.express_operator", contracts=CONTRACTS)
         with mock.patch.dict(sys.modules, {"pearnly_core": _package("pearnly_core", express_operator=package),
@@ -134,6 +151,35 @@ class Migration(unittest.TestCase):
             self.assertEqual(ledger.withdraw_operator_target("mrerp"), ["H-P1", "H-P2"])
         self.assertEqual(host.saved, [("cancelled", "push.withdrawn")] * 2)
         self.assertEqual(host.cleared, ["P1", "P2"])  # 票回到「没推」，可以直写推送
+
+    def test_only_waiting_operator_records_of_a_cloud_account_set_are_withdrawn(self):
+        sys.path.insert(0, str(ROOT / "tests"))
+        import test_cowork_delete_everything as native
+
+        host = native.PushWithdraw("test_only_a_queued_push_is_withdrawn_and_the_document_goes_back_to_not_pushed")
+        ledger = host._ledger()
+        express, direct = json.dumps({"entry_mode": "operator", "operator": {}}), json.dumps({"note": "operator"})
+        rows = {"P1": (express, "C1", "Cloud"), "P2": (express, "C1", "local"), "P3": (direct, "C1", "cloud"), "P4": (express, "C2", "cloud")}
+        ledger.frappe = mock.MagicMock()
+        ledger.frappe.db.sql.return_value = [ns(name=name, payload_json=p, connection=c, account_key=k) for name, (p, c, k) in rows.items()]
+        ledger.normalize_express_account_key = lambda key: str(key).lower()
+        ledger._current = lambda doctype, name: host._row(name=name, status="pending", history="H-" + name)
+        package = _package("pearnly_core.express_operator", contracts=CONTRACTS)
+        with mock.patch.dict(sys.modules, {"pearnly_core": _package("pearnly_core", express_operator=package),
+                                           "pearnly_core.express_operator": package,
+                                           "pearnly_core.express_operator.contracts": CONTRACTS}):
+            self.assertEqual(ledger.withdraw_operator_target("express", {("C1", "cloud")}), ["H-P1"])
+
+    def test_the_erp_side_stops_the_document_and_never_turns_it_into_a_direct_write(self):
+        code = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py").read_text(encoding="utf-8")
+        body = code[code.index("def withdraw_cloud("):code.index("def waiting_targets(")]
+        self.assertIn('"ledger_state": contracts.HELD', body)
+        self.assertIn('"ledger_reason": STOPPED_REASON', body)
+        self.assertIn("found.reason == jobs.LOST", body)
+        for app, patch in (("pearnly_erp_portal", "v1_38_no_cloud_operator"), ("pearnly_cowork", "v0_0_33_no_cloud_operator")):
+            folder = ROOT / f"apps/{app}/{app}"
+            self.assertIn(f"{app}.patches.{patch}", (folder / "patches.txt").read_text(encoding="utf-8").split())
+            self.assertIn("if contracts.operable(contracts.LEDGER_CLOUD):\n        return", (folder / f"patches/{patch}.py").read_text(encoding="utf-8"))
 
     def test_the_patch_is_registered_and_does_both_halves(self):
         app = ROOT / "apps/pearnly_cowork/pearnly_cowork"

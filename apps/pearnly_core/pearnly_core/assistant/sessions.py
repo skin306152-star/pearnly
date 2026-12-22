@@ -484,14 +484,15 @@ def ledger_initial(project, period, scope, user, wanted=None) -> str:
     return ledger.initial(project, period, scope, user, wanted)
 
 
-def ledger_options(project, period=None, scope=None) -> dict:
+def ledger_options(project, period=None, scope=None, mode=None) -> dict:
     """新建页（还没有会话，直写、代录同一个）右栏账套行要的：这家这个月（该分店）的默认与可选（`ledger.offered`，只读不存）。
+    ``mode="operator"``：代录模式的新建页，不出不能代录的账套（12-22）。
     本人不能用的公司按建对话的落点判据（`projects.placement`）拒绝。"""
     user = _user()
     target, period, scope = _guard(projects.placement, project, period, scope, user)
     if not target:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
-    return ledger.offered(target, period, scope, user)
+    return ledger.offered(target, period, scope, user, mode=ledger.OPERATOR if requested_mode(mode) == "operator" else "")
 
 
 def _create_operator(project, period, scope, wanted=None) -> dict:
@@ -507,7 +508,10 @@ def _create_operator(project, period, scope, wanted=None) -> dict:
     if wanted is not None and str(wanted).strip():
         # 新建页选的本对话账套：先核再建任务（不在可选里不建）；没选的由 `open_operator` 照函数算
         _target, checked_period, checked_scope = _guard(projects.placement, ref, period, scope, user)
-        chosen = _guard(ledger.initial, ref, checked_period or period, checked_scope, user, wanted)
+        refused = ledger.refused_choice(ref, checked_period or period, checked_scope, user, wanted)
+        if refused:
+            frappe.throw(products.reason_text(refused))  # 没刷新的旧页面选着云端账套
+        chosen = _guard(ledger.initial, ref, checked_period or period, checked_scope, user, wanted, ledger.OPERATOR)
     title = (projects._view([ref], user).get(ref) or {}).get("title") or ""
     made = tasks.create(ref, period, title, scope=scope or "", ledger=chosen)
     row = frappe.db.get_value(SESSION, {"session_id": made.get("session_id") or "", "user": user}, FIELDS, as_dict=True)
@@ -535,7 +539,8 @@ def open_operator(task, scope="", ledger_id="") -> str:
                     "engine_code": code, "title": title, "title_source": titles.PLACEHOLDER,
                     "starred": 1 if task.get("starred") else 0,
                     "project": task.company, "period": task.period, "project_scope": scope,
-                    "project_ledger": ledger_id or ledger.initial(task.company, task.period, scope, task.owner),
+                    "project_ledger": ledger_id or ledger.initial(task.company, task.period, scope, task.owner,
+                                                                  mode=ledger.OPERATOR),
                     "operator_task": task.name, "remote_ids": "[]"}).insert(ignore_permissions=True)
     sidebar.changed(task.owner, "created", sid)
     return sid

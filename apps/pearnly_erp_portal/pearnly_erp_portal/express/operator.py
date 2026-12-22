@@ -198,12 +198,11 @@ def target(company) -> str:
 
 
 def unavailable(company, user) -> str:
-    """这家公司的账本不能代录的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP 的（``contracts.operable``，12-22 用户定不做）；
-    账本种类同选公司弹窗的标签（`masters.cc_service.ledger_kind`）。"""
-    from pearnly_core.express_operator import contracts as operator_contracts
+    """这家公司的账本不能代录的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP、账套全在云端 Express 的
+    （``contracts.refusal``，12-22 用户定不做）；与选公司弹窗同一处判（`masters.cc_service.operator_refusal`）。"""
     from pearnly_erp_portal.masters import cc_service
 
-    return "" if not company or operator_contracts.operable(cc_service.ledger_kind(company)) else operator_contracts.OPERATOR_MRERP
+    return cc_service.operator_refusal(company)
 
 
 def _intake_row(row) -> dict:
@@ -1403,6 +1402,31 @@ def withdraw(company, doc_ids) -> dict:
             continue
         # loop-query: 同上
         out[doc_id] = withdrawing.pull_back(*target, STOPPED_REASON, operator=True)
+    return out
+
+
+def withdraw_cloud() -> list:
+    """上线迁移（12-22 代录不含云端）：写到云端 Express 账套、还没有电脑领走的代录件撤掉，单据停在「已停止」（同 :func:`withdraw`，每分钟
+    那一轮不交它，人点了才直写）。领走了的、结果不明的不动。回撤回的那几张的代录编号（``P:`` / ``S:`` / ``I:``）。"""
+    from pearnly_core.cc_desktop import books
+    from pearnly_core.cc_desktop.wire import link_contracts
+    from pearnly_core.express_operator.tasks import STOPPED_REASON
+
+    prefixes, out = {doctype: prefix for prefix, (doctype, _capability) in KINDS.items()}, []
+    for found in frappe.get_all(jobs.JOB,  # bounded: 只在上线迁移跑一次，那一刻排着的代录件
+                                filters={"status": "queued", "request_key": ["like", push.OPERATOR_KEY + "%"]},
+                                fields=["name", "book_key", "reason", "source_doctype", "source_name"], limit_page_length=0):
+        if found.reason == jobs.LOST or found.source_doctype not in prefixes:
+            continue
+        book = books.find(found.book_key)  # loop-query: 只有上线时排着的那几件
+        if not book or book["source"] != link_contracts.SOURCE_CLOUD:
+            continue
+        if frappe.db.get_value(jobs.JOB, found.name, "status", for_update=True) != "queued":  # loop-query: 同上，先锁写账件再动单据
+            continue
+        jobs.cancel(found.name, STOPPED_REASON)
+        push._set(found.source_doctype, found.source_name, {"ledger_state": contracts.HELD, "ledger_job": None,
+                                                            "ledger_reason": STOPPED_REASON, "ledger_needed": None})
+        out += [f"{prefixes[found.source_doctype]}:{found.source_name}", *intake_ids(found.source_doctype, found.source_name)]
     return out
 
 

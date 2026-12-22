@@ -695,6 +695,7 @@ Products & Stock,สินค้าและสต็อก
 Provide at least one line item,กรุณากรอกรายการอย่างน้อยหนึ่งบรรทัด
 Proxy Entry Ledgers,ระบบบัญชีที่บันทึกแทนได้
 Proxy Entry Task,งานบันทึกแทน
+Proxy entry is not yet available for Cloud Express account sets,ชุดบัญชี Express บนคลาวด์ ยังไม่รองรับการบันทึกแทน
 Proxy entry is not yet available for MR.ERP account sets,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
 Proxy entry is not yet available for POS daily totals,ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน
 Proxy entry is not yet available for documents tracked by unit,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน
@@ -1431,6 +1432,7 @@ guide.reason.not_permitted,ไม่ได้รับอนุญาต
 guide.reason.not_this_company_book,ชุดบัญชีของบริษัทอื่น
 guide.reason.not_this_conversation_book,ไม่ใช่ชุดบัญชีของบทสนทนานี้
 guide.reason.not_writable,เขียนไม่ได้
+guide.reason.operator_cloud,ชุดบัญชี Express บนคลาวด์ ยังไม่รองรับการบันทึกแทน
 guide.reason.operator_mrerp,ชุดบัญชี MR.ERP ยังไม่รองรับการบันทึกแทน
 guide.reason.operator_pos_day,ยอดรวมรายวัน POS ยังไม่รองรับการบันทึกแทน
 guide.reason.operator_serial_units,เอกสารที่ติดตามรายชิ้นยังไม่รองรับการบันทึกแทน

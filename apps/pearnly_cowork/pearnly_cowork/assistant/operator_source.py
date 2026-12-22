@@ -77,11 +77,11 @@ def target(company) -> str:
 
 
 def unavailable(company, user) -> str:
-    """这家公司的账本不能代录的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP 的（``contracts.operable``，12-22 用户定不做）。"""
-    from pearnly_core.express_operator import contracts
+    """这家公司的账本不能代录的原因码（共用层 ``products.unavailable``）：账本是 MR.ERP、账套全在云端 Express 的
+    （``contracts.refusal``，12-22 用户定不做）；与选公司弹窗同一处判（`companies.service.operator_refusal`）。"""
+    from pearnly_cowork.companies import service
 
-    adapter = frappe.db.get_value("Cowork Company", company, "adapter") if company else None
-    return "" if contracts.operable(adapter) else contracts.OPERATOR_MRERP
+    return service.operator_refusal(service.get(company)) if company and service.exists(company) else ""
 
 
 def _month(period: str):

@@ -291,7 +291,10 @@ def _claim(credential, device, request, now):
     # 旧件闸（主会话 11-17）：配了切换时刻（站点配置，存量站点迁移时写上）只替那之后排的件；没配全部能替
     since = route_contracts.db_time(writer_rule.current()) if stand_in else ''
     heads = queue_heads.heads(credential.connection, credential.workspace, credential.client, reach,
-                              device=device, users=users, since=since)
+                              device=device, users=users, since=since,
+                              # 代录不做云端 Express（12-22）：云端那台不替人做代录；钉在它上面的旧件照旧由它收尾
+                              not_like=operator_target.OPERATOR_LIKE if since and devices.links([device])
+                              and not operator_target.operable(operator_target.LEDGER_CLOUD) else '')
     if not heads:
         return []
     keys = [head.account_key for head in heads]

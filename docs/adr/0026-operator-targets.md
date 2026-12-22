@@ -3,6 +3,11 @@
 - 状态：已采纳（2026-11-02，主会话 main-2 审定评估 §12.1；第 1 步「代录目标分路」随本 ADR 提交）。
   **2026-12-22 用户定：MR.ERP 代录不做。** `MRERP_OPERATOR_ENABLED` 关掉（11-22 开过）；代录模式里选公司 / 账套的地方都不出 MR.ERP
   （`contracts.operable` 一处判，引导声明见 `declaration.OPERATOR_LEDGERS`），服务端拒，直写不变。本文里 MR.ERP 目标的部分不再推进。
+  **同日用户再定：云端 Express 也不做代录**（「东西先保留，但是入口关闭，选代录，反应就不显示云端和mr.erp」）。只关入口，引擎、派单、桌面端
+  模块都留着。做哪几种账本只有一份名单 `express_operator/contracts.py` 的 `OPERATOR_LEDGERS`（现在只有本地 Express），开关、引导声明、名单、
+  服务端判定都读它。云端按账套判：报这本账的电脑全是云端主机的才算云端（`link_contracts.source_of`）；公司账套全在云端的不出，另有本地的只列
+  本地的；同一本两边都报的按本地算，单子只钉本地那台、云端那台不领。**重开**：把 `express_cloud` / `mrerp` 加回名单，翻回 CC 覆盖总表与两条
+  「选不到」的流程；MR.ERP 另要补「交单时自动选电脑」（做过、没上线，见提交 `5b6aaa8ec`），不然单子没有电脑来领。
 - 关联：[MR.ERP 代录与 ERP 左侧公司评估](../work/2026-11-02-mrerp-operator-and-erp-company-评估.md)（§0、§4、§5、§7、§13、§14、§12.1）、
   [Express 代录评估](../work/2026-10-26-express-operator-product-评估.md)（§14、§15、11-02 各节）、
   [第 1 步施工记录](../work/2026-11-02-cc-operator-target.md)。

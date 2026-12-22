@@ -463,6 +463,7 @@ tax_access = types.SimpleNamespace(allowed=lambda user=None: True)
 tax_service = types.SimpleNamespace(drafts_of=lambda tax, branch=None: [
     {"name": "CTD-1", "kind": "vat_return", "period": "2026-09", "branch": "00000", "updated_at": ""}],
     month_drafts=lambda tax, period: {"drafts": [], "deadlines": {}})
+CLOUD = set()  # 只由云端 Express 主机报来的（连接, 账套键）
 STUBS = {
     "pearnly_cowork.access.scope": scope,
     "pearnly_cowork.connections.service": connections,
@@ -471,6 +472,7 @@ STUBS = {
     "pearnly_core.assistant.sessions": sessions_stub,
     "pearnly_cowork.folder_intake.company_folders": folders,
     "pearnly_cowork.folder_intake.agent": agent,
+    "pearnly_cowork.folder_intake.destinations": types.SimpleNamespace(cloud_places=lambda: set(CLOUD)),
     "pearnly_cowork.folder_intake.readers": readers,
     "pearnly_cowork.folder_intake.access": types.SimpleNamespace(RULE="Cowork Folder Intake Rule"),
     "pearnly_cowork.push.choices": express_choices,
@@ -813,6 +815,28 @@ class CompanyTests(unittest.TestCase):
         self.assertEqual((operator["adapters"], {row["adapter"] for row in operator["rows"]}), (["express"], {"express"}))
         self.assertEqual(service.choices(adapter="mrerp", mode="operator")["rows"], [])
         self.assertEqual(service.choices(mode="chat"), out)
+        # 同一天定：账套全在云端 Express 的公司（已建的、没建的）同样不出，直写照旧；还有本地账套的照出、只列本地的
+        everything = {(item["connection"], item["key"]) for sets in service._index()[0].values() for item in sets if item["adapter"] == "express"}
+        self.addCleanup(CLOUD.clear)
+        CLOUD.update(everything)
+        fresh_request()
+        self.assertEqual(service.choices(mode="operator")["rows"], [])
+        self.assertEqual(service.choices(), out)
+        self.assertIs(provider.view([abc["id"]], "a@example.com")[abc["id"]].get("operator"), False)
+        self.assertEqual(service.operator_refusal(service.get(abc["id"])), "operator_cloud")
+        local = service.listed_books(service.get(abc["id"]), None)[0]
+        CLOUD.discard((local["connection"], local["key"]))
+        fresh_request()
+        self.assertEqual([row["company"] for row in service.choices(mode="operator")["rows"]], [abc["id"]])
+        self.assertEqual(service.operator_refusal(service.get(abc["id"])), "")
+        with mock.patch.object(service._sets_of, "__defaults__", (0,)):  # 列表页只留最新几本：判定不看那一份
+            self.assertEqual(service.operator_refusal(service.get(abc["id"])), "")
+            self.assertIn(abc["id"], [row["company"] for row in service.choices(mode="operator")["rows"]])
+        self.assertEqual([item["id"] for item in provider.ledgers(abc["id"], "2026-10", "", "a@example.com", "operator")["options"]],
+                         [local["identity"]])
+        self.assertGreater(len(provider.ledgers(abc["id"], "2026-10", "", "a@example.com")["options"]), 1)
+        CLOUD.clear()
+        fresh_request()
         self.assertEqual([row["identity"] for row in service.choices("xyz")["rows"]], [f"tax:{OTHER_TAX}"])
         # 我有对话的在前，其余按名称；一页最多 50，按 start 往后翻
         mr = make("M1", "2569")

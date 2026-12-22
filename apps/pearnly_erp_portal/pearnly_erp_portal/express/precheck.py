@@ -821,6 +821,17 @@ def _operator_conversation(record=None) -> bool:
     return bool(session) and bool(frappe.db.get_value("Pearnly Assistant Session", {"session_id": session}, "operator_task"))
 
 
+def _operator_refused(company) -> str:
+    """代录对话里，这家公司的账套全在云端 Express、或这段对话选定的那本是云端的：每张都写不了的原因码（12-22 代录不含云端，早先的
+    对话才会走到）；直写对话、网页、LINE 回空串。"""
+    if not _operator_conversation():
+        return ""
+    from pearnly_core.assistant import ledger
+    from pearnly_erp_portal.masters import cc_service
+
+    return cc_service.operator_refusal(company) or ledger.operator_refusal_of(conversation.session())
+
+
 def _operator_limits(company, doc_ids) -> dict:
     """代录对话里，这几张里代录录不了、直写能写的 ``{编号: 原因码}``（按台号码，`express_operator.limits`）；直写对话、网页、LINE 回空。"""
     if not _operator_conversation():
@@ -864,6 +875,7 @@ def _check(company, doc_ids) -> dict:
     # 「已定」项核对库里记着的值（:func:`decided_items`）：一批一次取回，不逐张查
     stored = choices.remembered(company) if linked and not ledger_mrerp else None
     held = _operator_limits(company, doc_ids) if linked and not ledger_mrerp else {}
+    refused = _operator_refused(company) if linked and not ledger_mrerp else ""
     for doc_id in doc_ids:
         kind, found = target_of(company, doc_id)
         if kind in (COLLECTION, MISSING):
@@ -871,6 +883,9 @@ def _check(company, doc_ids) -> dict:
         if kind == UNKNOWN:
             _unknown(company, doc_id)
             documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": UNKNOWN_DOCUMENT})
+            continue
+        if refused:
+            documents.append({"doc_id": doc_id, "state": card.NOT_WRITABLE, "reason": refused})
             continue
         if kind == INTAKE:
             # 还没提交的收单记录：与代录预检同一份判定（CC 代录开录时才提交成单据，`operator.submit`；LINE 卡片「保存」时提交）

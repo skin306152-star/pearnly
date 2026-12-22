@@ -40,8 +40,8 @@ def create(project=None, period=None, scope=None, ledger=None):
 
 # 新建页（还没有会话）账套行：这家这个月（该分店）的 {default, options}（只读）
 @frappe.whitelist(methods=["GET"])
-def ledger_options(project, period=None, scope=None):
-    return sessions.ledger_options(project, period=period or None, scope=scope or None)
+def ledger_options(project, period=None, scope=None, mode=None):
+    return sessions.ledger_options(project, period=period or None, scope=scope or None, mode=mode or None)
 
 
 # 改对话的处理月份、分店、本对话账套（ledger，右栏下拉）；project 是它现在的公司（不能换公司，见 `sessions.move`）
@@ -76,7 +76,7 @@ def businesses(session_id=None, project=None):
         labels[guide["id"]] = "" if found == guide["label_key"] else found
     # session_id（页面带上本对话）：按这段对话的账本种类过滤（`registry.ledger_of`，产品判）：不在声明 ledgers 里的业务不出现；
     # 新建页没有对话号，带首页选的公司（project）同样按它的账本过滤（12-02）
-    # no_operator：新建页选的这家公司不能代录（账本是 MR.ERP，12-22）：页面切到代录时不带着它（`products.unavailable`）
+    # no_operator：新建页选的这家公司不能代录（账本是 MR.ERP、账套全在云端 Express，12-22）：页面切到代录时不带着它（`products.unavailable`）
     refused = {}
     if project and not session_id:
         from pearnly_core.assistant import projects

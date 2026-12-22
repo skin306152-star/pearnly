@@ -32,15 +32,19 @@ class _LedgerProvider(base._Provider):
         super().__init__()
         self.books = {}
         self.broken = False
+        self.cloud = set()
         self.calls = []
 
-    def ledgers(self, ref, period, scope, user):
+    def ledgers(self, ref, period, scope, user, mode=""):
         self.calls.append((ref, period, scope, user))
         if self.broken:
             raise RuntimeError("catalog")
         if ref in getattr(self, "unused", ()):
             return None  # 这家不用本对话账套（ERP 不接 Express 的公司）
         options, default = self.books.get((ref, period), ([], ""))
+        if mode == "operator":  # 代录：产品只给能代录的（不含云端 Express，12-22）
+            options = [item for item in options if item[0] not in self.cloud]
+            default = default if default not in self.cloud else ""
         return {"options": [{"id": key, "label": label, "covers": covers} for key, label, covers in options],
                 "default": default}
 
@@ -205,7 +209,7 @@ class LedgerTests(unittest.TestCase):
         sys.modules["fake_company_provider"] = base._Provider()
         self.assertEqual(self.sessions.ledger_options("co_abc1", "2026-09", ""), {"default": "", "options": []})
         api_source = (base.CORE / "assistant/api.py").read_text(encoding="utf-8")
-        self.assertIn('@frappe.whitelist(methods=["GET"])\ndef ledger_options(project, period=None, scope=None):', api_source)
+        self.assertIn('@frappe.whitelist(methods=["GET"])\ndef ledger_options(project, period=None, scope=None, mode=None):', api_source)
 
     def test_a_new_conversation_keeps_the_ledger_picked_on_the_new_page(self):
         # 同期两本、没记住（按函数是未定）：新建页选了 T.9 → 存 T.9，第一句之前账套就定了
@@ -237,7 +241,9 @@ class LedgerTests(unittest.TestCase):
         products.enabled = lambda: True
         products.allowed = lambda user, company: company == "co_abc1"
         package = types.ModuleType("pearnly_core.express_operator")
+        products.reason_text = lambda code: code
         package.tasks, package.products = tasks, products
+        package.contracts = types.SimpleNamespace(OPERATOR_CLOUD="operator_cloud")
         patcher = mock.patch.dict(sys.modules, {"pearnly_core.express_operator": package,
                                                 "pearnly_core.express_operator.tasks": tasks,
                                                 "pearnly_core.express_operator.products": products})
@@ -262,6 +268,25 @@ class LedgerTests(unittest.TestCase):
         # 没给：任务会话照函数算（open_operator 里），这里不带
         self.sessions.create(project="co_abc1", period="2026-09", mode="operator")
         self.assertEqual(made[-1], ("co_abc1", "2026-09", "", ""))
+
+    def test_a_cloud_ledger_is_never_offered_in_operator_mode_and_an_old_choice_is_refused(self):
+        """12-22 用户定：代录不含云端 Express，直写照旧。早先选着云端账套的代录对话：不能代录，改选本地的就能录。"""
+        made = self._operator()
+        self.provider.cloud = {T9}
+        self.assertEqual([item["id"] for item in self.sessions.ledger_options("co_abc1", "2026-10", "")["options"]], [T8, T9, T7])
+        offered = self.sessions.ledger_options("co_abc1", "2026-10", "", mode="operator")
+        self.assertEqual([item["id"] for item in offered["options"]], [T8, T7])
+        with self.assertRaisesRegex(frappe.ValidationError, "operator_cloud"):  # 没刷新的旧页面选着云端那本
+            self.sessions.create(project="co_abc1", period="2026-10", mode="operator", ledger=T9)
+        self.assertEqual(made, [])
+        row = next(row for row in self.db.rows if row.get("operator_task") == "task0001")  # 存着 T.9
+        self.assertEqual(self.ledger.operator_refusal_of(task="task0001"), "operator_cloud")
+        found = self.ledger.of_task("task0001")
+        self.assertEqual((found["status"], found["missing"], [item["id"] for item in found["options"]]), ("needed", T9, [T8, T7]))
+        row["project_ledger"] = T8
+        self.assertEqual(self.ledger.operator_refusal_of(session_id="op_task0001"), "")
+        row.update(project_ledger=T9, operator_task="")  # 直写对话照写云端
+        self.assertEqual((self.ledger.operator_refusal_of(session_id="op_task0001"), self.ledger.of_session("op_task0001")["id"]), ("", T9))
 
     def test_the_operator_session_stores_the_ledger_it_was_given(self):
         inserted = []

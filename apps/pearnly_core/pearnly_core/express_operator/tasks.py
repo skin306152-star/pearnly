@@ -62,7 +62,7 @@ def _require_company(company) -> None:
 
 
 def _require_operable(company) -> None:
-    """代录不收账本是 MR.ERP 的公司（12-22 用户定不做；代录里本来就选不到，旧页面、直接调接口的由这里拒，说原因）。"""
+    """代录不收账本是 MR.ERP、账套全在云端 Express 的公司（12-22 用户定不做；代录里本来就选不到，旧页面、直接调接口的由这里拒，说原因）。"""
     refused = products.unavailable_text(company, _user())
     if refused:
         frappe.throw(refused)
@@ -373,21 +373,26 @@ def _finish(doc) -> None:
         doc.finished_at = doc.finished_at or now_datetime()
 
 
-def close_refused(withdrawn=()) -> int:
-    """上线迁移（12-22 用户定不做 MR.ERP 代录）：已经排着队、账本不能代录的任务给出结论——产品刚撤回的单（``withdrawn``）与还在等电脑、
+def close_refused(withdrawn=(), reason="") -> int:
+    """上线迁移（12-22 用户定代录不含 MR.ERP、云端 Express）：已经排着队、账本不能代录的任务给出结论——产品刚撤回的单（``withdrawn``）与还在等电脑、
     没交出去的单记「未完成」带原因，都有结论了任务就收尾，不再一直「等待电脑」。电脑已领走的、结果不明的单不动，照旧由回执收尾。
-    不按站点产品筛（一个站点只有一个产品；没配产品的站点迁移不能报错停下）。回改了几个任务。"""
-    count, withdrawn = 0, {str(item) for item in withdrawn}
+    不按站点产品筛（一个站点只有一个产品；没配产品的站点迁移不能报错停下）。``reason``：刚撤回的那几张的原因码——主人已停用、失权时
+    按他的名单算不出原因，撤回了的单照样要有结论。回改了几个任务。"""
+    count, withdrawn, before = 0, {str(item) for item in withdrawn}, frappe.session.user
     for name in frappe.get_all(DOCTYPE, filters={"status": ["in", ["queued", "running"]]},  # bounded: 只在上线迁移跑一次
                                pluck="name", limit_page_length=0):
         doc = frappe.get_doc(DOCTYPE, name, for_update=True)  # loop-query: 上线时排着队的那几个任务，逐个加锁改
-        code = products.unavailable(doc.company, doc.owner)  # loop-query: 同上
-        rows = [row for row in doc.get("documents") or [] if code and row.state in OPEN_STATES
-                and (_waiting(row) or row.doc_id in withdrawn)]
+        frappe.set_user(doc.owner)  # 账套名单按任务主人能用的算
+        try:
+            code = products.unavailable(doc.company, doc.owner) or products.task_refusal(doc.name)  # loop-query: 同上
+        finally:
+            frappe.set_user(before)
+        rows = [row for row in doc.get("documents") or [] if row.state in OPEN_STATES
+                and (code and _waiting(row) or (code or reason) and row.doc_id in withdrawn)]
         if not rows:
             continue
         for row in rows:
-            row.state, row.reason, row.blocked_by = "not_done", code, ""
+            row.state, row.reason, row.blocked_by = "not_done", code or reason, ""
         _finish(doc)
         _save(doc)  # loop-query: 同上
         count += 1
