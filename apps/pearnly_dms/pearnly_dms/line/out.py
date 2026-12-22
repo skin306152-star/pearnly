@@ -111,17 +111,14 @@ _media_lock = threading.Lock()
 _media_session = None
 
 
-def _line_media_session(replacing=None):
-    """当前进程共用的下载会话。`replacing`：刚出过连接错误的那一个，若仍是当前的就换新的；
-    旧的不主动关（别的线程可能正用它下载），没人用后随回收关闭。"""
+def _line_media_session():
+    """当前进程共用的下载会话。断掉的连接由连接池自己丢弃，再取走新连接（共用层 `line.download_message_content`）。"""
     global _media_session
     from http.cookiejar import DefaultCookiePolicy
     import requests
     from requests.adapters import HTTPAdapter
 
     with _media_lock:
-        if replacing is not None and _media_session is replacing:
-            _media_session = None
         if _media_session is None:
             session = requests.Session()
             session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
@@ -131,21 +128,8 @@ def _line_media_session(replacing=None):
 
 
 def download_image(message_id: str, max_bytes: int) -> bytes:
-    """下载用户发来的图片，复用到 LINE 下载服务器的连接。
-
-    复用的空闲连接可能刚被 LINE 关掉：这种连接错误换新连接重下一次（只读 GET，没有副作用）；
-    连不上（超时）不重下，照原样上抛。"""
-    import requests
-
-    session = _line_media_session()
-    try:
-        return line.download_message_content(message_id, max_bytes=max_bytes, session=session)
-    except requests.ConnectTimeout:
-        raise
-    except requests.ConnectionError:
-        logger.info("[dms out] reused LINE media connection dropped; downloading again")
-        return line.download_message_content(message_id, max_bytes=max_bytes,
-                                             session=_line_media_session(replacing=session))
+    """下载用户发来的图片，复用到 LINE 下载服务器的连接；断了由共用层换新连接再取。"""
+    return line.download_message_content(message_id, max_bytes=max_bytes, session=_line_media_session())
 
 
 def download_content(message_id: str) -> Optional[bytes]:

@@ -44,6 +44,9 @@ EVENT = "Pearnly LINE Event"
 # 用户收到两条。2026-10 宿主机 DNS 偶尔超时，回复撞上就改推送、推送同一瞬间也失败，消息就丢了。
 # 建连超时、读超时、对方断开都不在内：那些情况请求可能已经到了 LINE。
 CONNECT_RETRY_DELAYS = (0.5, 1.5)
+# 取原件只读、没有副作用：断线、超时、LINE 那边 5xx 都再取（见 `download_message_content`）。取一份最长约两分钟（两次读超时），
+# 过了这个时刻不再开始新的一次：识别任务自己的硬时限是 600 秒，要留够读票的时间。
+DOWNLOAD_RETRY_UNTIL = 75
 
 
 def _conf(key: str, default: str = "") -> str:
@@ -979,13 +982,41 @@ class MediaTooLarge(ValueError):
 def download_message_content(message_id: str, *, max_bytes=20 * 1024 * 1024, session=None) -> bytes:
     """Stream media with a hard byte bound before buffering or decoding it.
 
-    `session`：调用方自己持有的 `requests.Session`，用来复用到 LINE 下载服务器的连接（DMS 用）；不传照旧每次新建连接。"""
+    `session`：调用方自己持有的 `requests.Session`，用来复用到 LINE 下载服务器的连接（DMS 用）；不传照旧每次新建连接。
+
+    偶发的断线、超时、5xx 隔一会儿再取（次数同 `CONNECT_RETRY_DELAYS`，时限见 `DOWNLOAD_RETRY_UNTIL`），不为一次抖动叫人重发
+    （10 月 DNS 抖动，一次发 20 张常断一张）；再取一律用新连接，复用的空闲连接可能刚被 LINE 关掉。过期、无权（4xx）和超过大小
+    不再取。三个产品（收单、收款凭证、身份证）共用这一处。"""
     if not message_id:
         return b""
+    started = time.monotonic()
+    for delay in (*CONNECT_RETRY_DELAYS, None):
+        last = delay is None
+        try:
+            content = _download_once(message_id, max_bytes, session)
+            why = "HTTP 5xx"
+        except requests.RequestException as exc:
+            if last or time.monotonic() - started > DOWNLOAD_RETRY_UNTIL:
+                raise
+            content, why = None, type(exc).__name__
+        if content is not None:
+            return content
+        if last or time.monotonic() - started > DOWNLOAD_RETRY_UNTIL:
+            break
+        logger.warning("[line] 取原件中断（%s），%.1f 秒后再取", why, delay)
+        session = None
+        time.sleep(delay)
+    return b""  # 一直 5xx：同 4xx，取不到回空，由调用方照实说
+
+
+def _download_once(message_id, max_bytes, session) -> "bytes | None":
+    """取一次。4xx 回空；5xx 回 ``None``（过一会儿再取）；断线、超时照原样抛。"""
     with (session or requests).get(
         f"https://api-data.line.me/v2/bot/message/{message_id}/content",
         headers=_headers(), timeout=DOWNLOAD_TIMEOUT, stream=True,
     ) as resp:
+        if resp.status_code >= 500:
+            return None
         if resp.status_code != 200:
             frappe.logger("pearnly.line").warning("LINE media unavailable: HTTP %s", resp.status_code)
             return b""
