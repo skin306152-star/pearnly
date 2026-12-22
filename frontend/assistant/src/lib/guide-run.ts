@@ -305,7 +305,7 @@ export const MISS_TRIES = WAIT_TRIES;
 export type GuidePoll = { kind: "none" } | { kind: "poll"; delay: number } | { kind: "paused" } | { kind: "gave_up" };
 export function nextPoll(view: GuideView | null, tries: number, misses = 0, hidden = false): GuidePoll {
   // 打开对话时第一次取卡就没取到（还没有卡）：同样隔一会儿再取，连着失败 MISS_TRIES 次为止
-  if (!view) return misses > 0 && misses < MISS_TRIES ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
+  if (!view) return misses >= MISS_TRIES ? { kind: "gave_up" } : misses > 0 ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
   const person = waitsOnPerson(view);
   if (!isWaiting(view) && !person) return { kind: "none" };
   if (tries >= waitTries(view) || misses >= MISS_TRIES) return { kind: "gave_up" };

@@ -20,6 +20,7 @@ import {
   Questionnaire, QuestionnaireActions, QuestionnaireDescription, QuestionnaireItem, QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { ask, guide, steps, t } from "@/i18n";
 import { businessName, noteRunView } from "@/lib/business";
 import { reportCaught } from "@/lib/caught";
@@ -414,6 +415,13 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   const misses = useRef(0);
   const [missed, setMissed] = useState(0);
   const seen = useRef<GuideView | null>(null);
+  // 第一次取卡超过一秒还没回来（一百多张票的卡服务端逐张预检，要十几秒）：卡的位置转圈，不留空白像没了（12-22 实测）
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (view) return;
+    const timer = window.setTimeout(() => setSlow(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, [view]);
   const load = useCallback(() => {
     void viewGuide(run.run).then((next) => { acts.current?.accept(next); },
       (err) => { misses.current += 1; setMissed((n) => n + 1); reportCaught(err, "guide-view"); });
@@ -511,7 +519,16 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
   const drafts: DraftRegister = useCallback((key, flush) => acts.current?.draft(key, flush), []);
   const frame = useRef<HTMLDivElement>(null);
   useRevealStep(frame, view, acted);
-  if (!view) return null;
+  const retry = [{ slot: "cc-guide-retry", label: t("retry"), primary: true,
+    onClick: () => { tries.current = 0; misses.current = 0; setGaveUp(false); load(); } }];
+  if (!view) {
+    if (!slow || !OPEN_STEP.has(run.status)) return null;
+    return (
+      <div data-slot="cc-guide-run-loading" role="status">
+        {gaveUp ? <CardFoot busy={busy} buttons={retry} /> : <Spinner />}
+      </div>
+    );
+  }
   return (
     <div ref={frame} data-slot="cc-guide-run-step" className="empty:hidden" data-cc-wait={isWaiting(view) && !gaveUp ? "polling" : undefined}>
       <GuideDrafts.Provider value={drafts}>
@@ -519,8 +536,7 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
         {/* 取满次数还在等（题的选项在读、识别中、结果在写……）：不留一个不转也不能点的卡，给「重试」马上再取、次数从头算
             （复核卡自己的主按钮已是「重试」的不重复给；12-14 主会话：与「重试」同一机制） */}
         {gaveUp && isWaiting(view) && !retryInsteadOfWrite(view) ? (
-          <CardFoot busy={busy} buttons={[{ slot: "cc-guide-retry", label: t("retry"), primary: true,
-            onClick: () => { tries.current = 0; misses.current = 0; setGaveUp(false); load(); } }]} />
+          <CardFoot busy={busy} buttons={retry} />
         ) : null}
       </GuideDrafts.Provider>
     </div>

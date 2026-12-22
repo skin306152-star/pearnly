@@ -218,6 +218,10 @@ assert.deepEqual(nextPoll(readingView(63), 3, 0, true), { kind: "paused" });
 // 取卡连着失败（网络断了）：失败也接着排，连着 MISS_TRIES 次才停下给「重试」
 assert.equal(nextPoll(readingView(63), 3, MISS_TRIES - 1).kind, "poll");
 assert.equal(nextPoll(readingView(63), 3, MISS_TRIES).kind, "gave_up");
+// 打开对话第一次取卡就没取到（还没有卡）：隔一会儿再取，连着 MISS_TRIES 次才停下给「重试」
+assert.equal(nextPoll(null, 0).kind, "none");
+assert.equal(nextPoll(null, 1, 1).kind, "poll");
+assert.equal(nextPoll(null, 12, MISS_TRIES).kind, "gave_up");
 // 读完：服务端出题卡（不再 wait），不再取
 const asked = { ...readingView(70), stage: "asking", uploads: { wait: false, files: [{ batch: "OCR-1", state: "done", documents: 176 }] },
   card: { version: 2, source: "documents", ready: false, decided: [], questions: [q("choice")] } } as any;
@@ -658,7 +662,7 @@ class GuideRunSourceTests(unittest.TestCase):
         card = read("components/tool-uis/guide-run-card.tsx")
         self.assertIn("gaveUp && isWaiting(view) && !retryInsteadOfWrite(view)", card)
         self.assertIn('slot: "cc-guide-retry", label: t("retry")', card)
-        self.assertIn("tries.current = 0; misses.current = 0; setGaveUp(false); load();", card)
+        self.assertIn("tries.current = 0; misses.current = 0; setGaveUp(false); load(); } }];", card)
         # 回到窗口时还在等的卡再取一次、次数从头算
         self.assertIn('document.addEventListener("visibilitychange", back)', card)
 
@@ -673,6 +677,9 @@ class GuideRunSourceTests(unittest.TestCase):
         self.assertLess(effect.index("tries.current = 0;"), effect.index("const plan = nextPoll("))
         self.assertIn('onSiteEvent("pearnly_ocr_work", (data) => {', card)
         self.assertIn("if (timer || !wakesOn(viewRef.current, data)) return;", card)
+        # 第一次取卡慢（一百多张票的卡要十几秒，12-22 实测）：卡的位置转圈，取不到给「重试」，不留空白
+        self.assertIn("if (!slow || !OPEN_STEP.has(run.status)) return null;", card)
+        self.assertIn('{gaveUp ? <CardFoot busy={busy} buttons={retry} /> : <Spinner />}', card)
         # 取卡失败也接着排（失败时卡片不变）
         self.assertIn('(err) => { misses.current += 1; setMissed((n) => n + 1); reportCaught(err, "guide-view"); }', card)
         self.assertNotIn("waitTries(view)", card)
