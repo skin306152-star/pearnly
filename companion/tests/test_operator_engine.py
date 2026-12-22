@@ -676,3 +676,28 @@ def test_a_key_run_cut_off_by_a_hang_sends_only_the_keys_that_did_not_go():
     reply = engine.act([{"do": "keys", "text": "{ENTER 6}"}, {"do": "wait", "ms": 300}])
     assert sent[0] == ["{ENTER 6}", "wait"] and sent[-1] == ["{ENTER 4}", "wait"]
     assert len(reply["results"]) == 2 and all(r["ok"] for r in reply["results"])
+
+
+def test_the_book_is_confirmed_after_the_form_opens_and_before_anything_is_typed():
+    """12-22 云端真机：这版 Express 停在主窗时不开表文件，核账套推迟到单据窗口打开之后。核上了照常录；核不上：刚开的单据窗口
+    关掉、一个字没写、这一张按原因停。同一种单第二张（窗口还开着）也照样先问一次。"""
+    from companion.express_operator.engine import NeedHuman
+
+    good = samples()[1]
+    sim = FakeExpress(RECIPE.data)
+    asked = []
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None,
+                    confirm_book=lambda: asked.append(len(sim.book["APTRN"])))
+    assert engine.run(good)["outcome"] == "saved" and asked == [0]   # 问的时候账套里还没有这张
+    again = Draft("X-HP9", good.doc_type, good.date, good.party_code, good.lines, ref_no="Z77")
+    assert engine.run(again)["outcome"] == "saved" and len(asked) == 2
+
+    sim2 = FakeExpress(RECIPE.data)
+
+    def refuse():
+        raise NeedHuman("company_mismatch", "book files held in another account set")
+
+    engine2 = Engine(sim2, RECIPE, FakeBook(sim2), sleep=lambda _s: None, confirm_book=refuse)
+    rec = engine2.run(good)
+    assert rec["outcome"] == "need_human" and rec["reason"] == "company_mismatch"
+    assert sim2.book["APTRN"] == [] and engine2.form_open is None

@@ -47,6 +47,11 @@ def _busy(account_dir) -> bool:
 
 
 OPEN_SECONDS = 90  # 开到这家公司的总时限（启动、登录、选公司、工作日期框）
+# 状态栏读不到字、停在主窗、占用一直查不到（没开着任何账套目录）满这么多秒：不再干等，把核公司推迟到单据窗口打开之后
+# （``Session.confirm_company``）。12-22 真机：云端这版 Express 停在主窗时一个表文件都不开（本机那版进公司约 10 秒后开着 23 个），
+# 主窗上按占用核永远是 none。启动时主框架先于登录窗出来约 1 秒，不会被当成这种情况。
+DEFER_SECONDS = 12
+CONFIRM_SECONDS = 20  # 单据窗口打开后等占用出现的时限（云端查一次约 6 秒）
 # 读不到字的状态栏控件类名前缀（云端 Express 主窗，12-01 真机）：遇到它核公司改用进程占用（``Session.company_ok``）
 UNREADABLE_STATUS = "BCGPStatusBar"
 # 状态栏：「公司名 (账套路径) by 用户」（10-26 实机，69EXP 服务器版）
@@ -145,6 +150,8 @@ class Session:
         self.alive = alive or _alive
         # 状态栏读不到字时按进程占用核公司的结论（``company_ok``）与查询出错的原因（只给日志 / 停下说明）
         self.holder_verdict = ""
+        # 核公司推迟到单据窗口打开之后（见 DEFER_SECONDS）：为真时一个字都不许写，引擎开了单据窗口先调 ``confirm_company``
+        self.company_deferred = False
         self.holder_error = ""
         self._holders_said = ""  # 上一次记进日志的占用结论（变了才再记）
 
@@ -336,6 +343,8 @@ class Session:
         """把 Express 开到这家公司的这本账套：没开就启动；停在登录窗就自动登录（本人授权过才行）；停在公司列表就选这家
         （配方核过才行，没核过请人选）；工作日期框按「ตกลง」；最后核对公司。开着别的公司 → company_mismatch（不碰）。"""
         self._bind_existing()
+        self.company_deferred = False
+        idle, idle_since = 0, 0.0  # 停在主窗、占用查不到（没出错）连续等了几秒（按假等待数 / 按真钟，哪个先到算哪个：云端查一次约 6 秒）
         pressed = ""
         filled = ""  # 改过的工作日期（只改一次；改过仍弹「不在期间」就停）
         refused_seen = False
@@ -350,6 +359,21 @@ class Session:
                 if self.holder_verdict == "other":
                     # 状态栏读不到字、改用进程占用核：CC 起的这个 Express 开着别的账套目录 = 开错了公司，立刻停、不写
                     raise self._wrong_company(f"book files held in another account set | {self.picked}")
+                if self.holder_verdict == "none" and not self.holder_error:
+                    idle_since = idle_since or time.monotonic()
+                    idle += 1
+                    if idle >= DEFER_SECONDS or time.monotonic() - idle_since >= DEFER_SECONDS:
+                        # 这版 Express 停在主窗时不开表文件：先不下结论，开了单据窗口、动任何格子之前再核（confirm_company）
+                        log.info("operator company check deferred to the document window · no book files held on the main window")
+                        self.company_deferred = True
+                        self.attached = True
+                        return
+                    # 占用还没出现不等于开错公司：接着等（12-22 真机：单据窗口标题一有字 ``_starting`` 就为假，占用晚一拍出现时
+                    # 被判成开错公司关掉，误杀 3 次）。开着别的账套由上面的 other 判，不在这里判
+                    self.sleep(1)
+                    waited += 1
+                    continue
+                idle, idle_since = 0, 0.0
                 if self._starting() or self._main_hung():
                     # 刚启动：主框架先出来、还没有状态栏字，登录窗约 1 秒后才弹（10-27 实机）——不是开着别的公司，接着等。
                     # Express 无响应（12-04 706：锁重试中不处理消息）时状态栏读不了，同样不下「开着别的公司」的结论：接着等，
@@ -404,6 +428,27 @@ class Session:
         detail = " | ".join(part for part in (f"{stage}: {self.seen_text()}", said,
                                               f"press: {pressed}" if pressed else "", held) if part)
         raise NeedHuman("unknown_screen", detail[:600])
+
+    def confirm_company(self) -> None:
+        """核公司推迟过（``company_deferred``）时，单据窗口打开之后、点新增 / 动任何格子之前调：这时 Express 开着这本账套的表文件
+        才算对。开着别的账套目录 → company_mismatch；等满时限还是查不到 / 查询出错 → unknown_screen。都不写。没推迟过什么都不做。"""
+        if not self.company_deferred:
+            return
+        waited = 0
+        while True:
+            self.holder_verdict = self.holder_error = ""
+            self.holder_verdict = self._held_by_me()
+            if self.holder_verdict == "ok":
+                self.company_deferred = False
+                return
+            if self.holder_verdict == "other":
+                raise self._wrong_company(f"book files held in another account set (document window open) | {self.picked}")
+            if waited >= CONFIRM_SECONDS:
+                break
+            self.sleep(2)
+            waited += 2
+        held = f"book holders: {self.holder_verdict}{' ' + self.holder_error if self.holder_error else ''}"
+        raise NeedHuman("unknown_screen", f"document window open | {held}"[:600])
 
     def _wrong_company(self, detail: str) -> NeedHuman:
         """进的不是这家公司：整批停。"""
