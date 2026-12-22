@@ -4906,3 +4906,49 @@ covers = [
   "scripts/flows/desk_page_menu.py",
   "scripts/smoke/head-menu.mjs",
 ]
+
+[[flow]]
+id = "cowork.intake.submit-expense-after-item"
+title = "Cowork 录入编辑页「提交」：采购票物料题答「记费用」才出费用科目题，选「新建」不出、不必填（12-22）"
+module = "scripts/flows/cowork_intake_submit_expense_after_item.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.item-then-account"
+title = "Cowork 版 CC 采购引导卡：物料题答「记费用」才出费用科目题，选「新建」不出；题下数量写 3 不写 3.00；作答后到复核（12-22）"
+module = "scripts/flows/cowork_cc_guide_item_then_account.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
+  "apps/pearnly_core/pearnly_core/write_precheck/guide.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
+]
+
+[[flow]]
+id = "erp.cc.pending-in-place"
+title = "ERP 版 CC 待处理「要人选」的销售单原处出题：在上个月的对话里点右侧栏那一行，进本月的对话并开出销售引导卡，不打开单据页（12-22）"
+module = "scripts/flows/erp_cc_pending_in_place.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py",
+  "frontend/assistant/src/components/pending.tsx",
+  "frontend/assistant/src/lib/nav.ts",
+]
