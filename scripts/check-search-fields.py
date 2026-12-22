@@ -4,7 +4,7 @@
 起因：同一类对象的搜索框各写各的字段，有的认税号、有的不认（12-10 盘点：物料 7 份、单据 8 份）。S1–S4 收进声明后，靠这里防止再分叉：
 
 1. 声明的字段在 DocType 里真有（ERP `masters/search_rules.py`、Cowork `access/search_rules.py`；带点的按 Link 指向的表核）；
-2. 自己写的搜索条件——Python 里 ``[列, "like", 变量]``、SQL 里 ``like %(…)s``、把打的字拿去 ``in …casefold()``，
+2. 自己写的搜索条件——Python 里 ``[列, "like", 变量]``、查询构造器的 ``列.like(变量)``、SQL 里 ``like %(…)s``、把打的字拿去 ``in …casefold()``，
    Desk JS 里 ``…toLowerCase().includes(…)``——必须登记在 `scripts/search-entries.toml` 并写明为什么不走声明；没登记就不过；
 3. 登记了但代码里已经没有的，也不过（删掉那一行）。
 
@@ -55,6 +55,8 @@ def _hit(node, folded) -> bool:
                 prefix = isinstance(following, ast.JoinedStr) and not (
                     isinstance(following.values[0], ast.Constant) and str(following.values[0].value).startswith("%"))
                 return not isinstance(following, ast.Constant) and not prefix
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("like", "not_like") and node.args:
+        return not isinstance(node.args[0], ast.Constant)  # 查询构造器的 ``列.like(变量)``
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return bool(SQL_LIKE.search(node.value))
     if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.In):

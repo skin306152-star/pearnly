@@ -41,7 +41,7 @@ DOCUMENTS = {
     "ERP Sales Document": ("system_no", "ledger_docnum", "buyer_name", "customer.tax_id", "summary", "note"),
     "ERP Sale": ("receipt_no", "customer.customer_name", "customer.express_code", "customer.tax_id", "customer.contact_phone",
                  "note"),
-    # 收款记的是账本客户编码，客户税号由 `collection.records` 先按主档查出编码
+    # 收款记的是账本客户编码，客户税号由 `collection.records` 按主档的编码作子查询
     "ERP Collection": ("docnum", "customer", "customer_name", "invoice_summary"),
     "ERP Stock Entry": ("doc_no", "ledger_docnum"),
     "ERP Stock Count": ("title", "ledger_docnum"),
@@ -70,6 +70,12 @@ def tax_digits(text) -> str:
     """打的字像税号的一段（去掉横线、空格后全是数字，至少 5 位）时回数字串，否则空串。"""
     digits = phone_digits(text)
     return digits if len(digits) >= 5 else ""
+
+
+def tax_matches(value, text) -> bool:
+    """已取回的一个税号是否含打的那一段：两边都只比数字（票面税号本身可能带横线、空格）。打的字不像税号回否。"""
+    digits = tax_digits(text)
+    return bool(digits) and digits in "".join(ch for ch in str(value or "") if ch.isdigit())
 
 
 def columns(doctype) -> tuple:

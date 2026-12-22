@@ -646,6 +646,17 @@ class ListTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_an_unsubmitted_record_is_found_by_the_tax_id_with_or_without_dashes(self):
+        # 12-22：打的带横线、票面读出来的带横线，都按数字比；号码、对方照旧
+        stub = sys.modules["pearnly_erp_portal.integrations.intake"]
+        stub.chat_records = lambda names: [{"record": name, "status": "ready", "direction": "purchase", "company": "CO-1", "doc_no": "IV-7",
+                                            "party": "Sample", "party_tax_id": tax, "totals": {}}
+                                           for name, tax in (("LI-1", "0105561000" + "012"), ("LI-2", "0-1055-61000-" + "01-2"))]
+        found = lambda text: [row["doc_id"][-4:] for row in tools._unsubmitted_rows(["LI-1", "LI-2"], text)]  # noqa: E731
+        for text in ("0105561000" + "012", "0-1055-61000-" + "01-2", "0 1055 61000", "iv-7", "sample", ""):
+            self.assertEqual(found(text), ["LI-1", "LI-2"], text)
+        self.assertEqual(found("0-9999-61000"), [])
+
     def test_this_conversation_lists_the_documents_recognized_from_its_files_whatever_their_date(self):
         # 11-10 线上压测 S1（同 Cowork）：本对话附件识别出的单不按工作月份筛、还没推过的也列；别的对话、别人传的不列
         doc(PURCHASE, "PUR-1", state=None, day="2026-06-03")

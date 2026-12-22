@@ -40,6 +40,10 @@ def put(doctype, **values):
     return doc.name
 customer = put("ERP Customer", customer_name="FlowDoc" + tag + " Rice Buyer", express_code="FD" + tag, tax_id=data["tax"],
                contact_phone="081-" + tag[:3] + "-" + tag[3:7], express_company=company, is_active=1)
+# 另外 60 家同一段税号的客户（编码排在前面）：收款按税号的一段搜，命中再多家也不许漏掉这一家
+for n in range(60):
+    put("ERP Customer", customer_name="Crowd " + str(n) + " " + tag, express_code="CR" + tag[:4] + str(n).zfill(2), tax_id=data["tax"][:10] + str(100 + n),
+        express_company=company, is_active=1)
 ids = {{"customer": customer}}
 def purchase(owner, **more):
     return put("Purchase Document", company=owner, doc_kind="goods", supplier_name="FlowDoc" + tag + " Steel Supply", supplier_tax_id=data["tax"],

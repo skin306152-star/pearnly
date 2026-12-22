@@ -544,7 +544,8 @@ def _unsubmitted_rows(names, search="") -> list:
     for row in intake.chat_records(names) if names else []:
         if row["status"] != intake.READY or row["record"] not in names:
             continue
-        if wanted and not any(wanted in str(row.get(key) or "").casefold() for key in ("doc_no", "party", "party_tax_id")):
+        if wanted and not (any(wanted in str(row.get(key) or "").casefold() for key in ("doc_no", "party"))
+                           or search_rules.tax_matches(row.get("party_tax_id"), wanted)):
             continue
         out.append({"doc_id": f"{INTAKE_DOC}:{row['record']}", "kind": row.get("direction") or "purchase",
                     "company": row.get("company") or "", "invoice_no": row.get("doc_no") or "",
