@@ -3121,16 +3121,16 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertIn('aria-haspopup="dialog"', draft)
         self.assertIn('<PeriodChip look="cc-chin-btn" side={side} value={draft.period} onChange={(period) => setDraft({ ...draft, period })} />',
                       draft)
-        # 手机新对话：同一行放在问候下面（WelcomeFiling），菜单向下开；只在手机、Cowork、新对话
+        # 手机新对话：同一行放在问候下面（WelcomeFiling），菜单向下开；只在手机、有公司分组的产品。先加了票、还没说过话的（对话已建好）照样写着公司
         welcome = block(projects, "export const WelcomeFiling: FC = () => {")
-        self.assertIn("if (!kind || !fresh || !isMobile) return null;", welcome)
-        self.assertIn('<div className="cc-welcome-filing" data-slot="cc-welcome-filing">\n      <DraftChin side="bottom" />', welcome)
+        self.assertIn("if (!kind || !isMobile) return null;", welcome)
+        self.assertIn('<div className="cc-welcome-filing" data-slot="cc-welcome-filing">\n      {fresh ? <DraftChin side="bottom" /> : <SessionChin side="bottom" />}', welcome)
         self.assertIn("<WelcomeFiling />", block(page, "function Welcome()"))
         # 已有对话：公司名打开右侧会话栏并展开公司卡（与顶栏「公司名 ›」同一个 openCompanyCard），月份、分店改了就 move；
         # 月份、分店只在下巴：标题栏不再有 ConversationFiling
-        session = block(projects, "const SessionChin: FC = () => {")
-        self.assertIn('<button type="button" className="cc-chin-btn" data-slot="cc-chin-company" disabled={!remoteId} onClick={openCompanyCard}>', session)
-        self.assertIn('<FilingChips look="cc-chin-btn" side="top" />', session)
+        session = projects.split("const SessionChin: FC<", 1)[1].split("\n};", 1)[0]
+        self.assertIn('<button type="button" className="cc-chin-btn" data-slot="cc-chin-company" aria-haspopup={choose ? "dialog" : undefined} disabled={!remoteId} onClick={choose ?? openCompanyCard}>', session)
+        self.assertIn('<FilingChips look="cc-chin-btn" side={side} />', session)
         self.assertIn('import { openCompanyCard } from "@/lib/company-panel";', projects)
         self.assertIn('export const openCompanyCard = () => showCard("company");', read("lib/company-panel.ts"))
         self.assertNotIn("cc:open-company-card", projects)
@@ -3139,7 +3139,7 @@ class CompanyMasterSourceTests(unittest.TestCase):
         self.assertIn('const change = (next: Partial<Pick<Filing, "period">>) => void fileSession(remoteId, next).catch(withReport(report, "projects"));',
                       projects.split("const FilingChips: FC<", 1)[1].split("\n};", 1)[0])
         # 用户 10-17：没挂公司的已有对话不能再归到公司——下巴空着（新对话开之前在下巴 / 手机问候下面选公司照旧）
-        self.assertIn("return choose && (", session)   # 还没挂公司的老对话给「公司 ▾」，选一家挂上（用户 12-22）
+        self.assertIn("if (!project && !choose) return null;", session)   # 还没挂公司的老对话给「公司 ▾」，选一家挂上（用户 12-22）
         self.assertNotIn("UnfiledChin", projects)
         # 手机已有对话：「…」里的「处理月份」「分店」子菜单（挂在公司下才有；分店只在不止一个分店时），各项与胶囊共用
         mobile = block(projects, "export const MobileFilingItems: FC = () => {")
