@@ -3246,6 +3246,28 @@ class BookIdentityTests(unittest.TestCase):
         for other in (identity.book_id("C9", self.UNC), identity.book_id("C1", self.MAPPED), "", "|"):
             self.assertEqual(provider.canonical_ledger(company, other), other)
 
+    def test_the_book_in_use_remembered_on_either_connection_is_the_default_unless_they_differ(self):
+        # 现用账套按连接上的账套键记：两条连接写法不同就是两条记录，各管各的、不互相覆盖；对话的默认只在说得一致时用
+        one, two = self._rows()
+        others = [json.loads(json.dumps(row).replace("TEST", "TEST2").replace(self.UID, "a1b2c3d4:000000000001f2e4")) for row in (one, two)]
+        reset(C1=[one, others[0]], C2=[two, others[1]])
+        company = make(key=self.UNC)["id"]
+        ids = [identity.book("express", "C1", row)["identity"] for row in (one, others[0])]
+        current_book = importlib.import_module("pearnly_cowork.companies.current_book")
+        keys = {connection: [identity.book("express", connection, row)["key"] for row in rows]
+                for connection, rows in (("C1", (one, others[0])), ("C2", (two, others[1])))}
+        frappe.db.tables["Cowork Workspace"] = {"WS1": Row(name="WS1", document_policy=None)}
+        for stored, wanted in (({}, ""), ({"C1": 0}, ids[0]), ({"C2": 1}, ids[1]), ({"C1": 1, "C2": 1}, ids[1]), ({"C1": 0, "C2": 1}, "")):
+            policy = {}
+            for connection, pick in stored.items():
+                rows = [row for row in connections.catalogs[connection]]
+                policy[current_book.key_of(f"tax:{TAX}", "2026-10-01", [identity.book("express", connection, row) for row in rows])] = keys[connection][pick]
+            self.assertEqual(len(policy), len(stored))
+            frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = json.dumps(policy)
+            fresh_request()
+            found = provider.ledgers(company, "2026-10", "", "a@example.com")
+            self.assertEqual((len(found["options"]), found["default"]), (2, wanted), stored)
+
     def test_a_computer_that_reports_the_file_id_later_keeps_what_was_chosen(self):
         # 线上一半的登记没有文件号（12-23）：照旧各算一本；电脑后来才报，编号从按路径换成按文件号，存着的仍是同一本
         company = self._company(uid=False)
