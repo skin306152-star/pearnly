@@ -23,7 +23,7 @@ from frappe import _
 
 from pearnly_core import line
 from pearnly_core.line_ui import pick
-from pearnly_core.line_ui.labels import typed_number
+from pearnly_core.line_ui.labels import fit_lines, typed_number
 
 from pearnly_erp_portal.integrations import line_flow, line_out
 from pearnly_erp_portal.products import line_memory, line_rules
@@ -385,8 +385,10 @@ def _question(doc, asking) -> dict | None:
     if step == "rows":
         rows = _undecided(value)
         # 文案第一行是描述句（用户 12-17，同网页弹窗标题、CC 卡左上角）
-        text = "\n".join(part for part in [_("choice.why.erp_intake"), _title(doc, result), _ask(doc), _("erp.line.items.new")]
-                         + [f"{index + 1}. {_label(result, index)}" for index in rows] if part)
+        # 行数没有上限、一条消息的字数有：装不下的写「另有 N 项」（选「逐项选择」时照样一行一行问到）
+        text = fit_lines([_("choice.why.erp_intake"), _title(doc, result), _ask(doc), _("erp.line.items.new")],
+                         [f"{index + 1}. {_label(result, index)}" for index in rows],
+                         lambda left: _("line.list.more").format(left))
         # 推荐排第一个按钮（同 `write_precheck.line_ask`：只是推荐，点了才算）：每行推荐一样标那个「全部…」，不一样推荐「逐项选择」
         from pearnly_core.write_precheck import preselect
 

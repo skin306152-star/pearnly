@@ -7,6 +7,8 @@ import os
 import unicodedata
 
 QUICK_LABEL_MAX = 20
+# LINE 一条文字消息最多 5000 个字（Messaging API 硬约束，按 UTF-16 单元数：一个 emoji 算两个），超过整条发不出去
+MESSAGE_MAX = 5000
 _BREAKS = " ·-_/\\"
 
 
@@ -70,6 +72,22 @@ def distinguish(names, details, keys=None) -> list:
     return out
 
 
+def fit_lines(head, rows, more, limit=MESSAGE_MAX) -> str:
+    """一条消息：``head`` 几行 + ``rows`` 逐行，装得下几行列几行，装不下的不悄悄丢，末行 ``more(还有几行)``（调用方按本轮语言给句子）。
+    全部装得下就没有末行。空行去掉。"""
+    size = lambda text: len(text.encode("utf-16-le")) // 2 + 1  # noqa: E731 — 加换行
+    head, rows = [str(line) for line in head if line], [str(row) for row in rows if row]
+    room = limit - sum(size(line) for line in head)
+    if sum(size(row) for row in rows) > room:
+        room -= size(more(len(rows)))
+        shown = 0
+        while size(rows[shown]) <= room:
+            room -= size(rows[shown])
+            shown += 1
+        rows = [*rows[:shown], more(len(rows) - shown)]
+    return "\n".join([*head, *rows])
+
+
 def typed_number(text, count):
     """打的是列表里的序号（1..count；全角、泰文数字、末尾带「.」也认）→ 从 0 起的下标；不是序号回 ``None``。
     列着带序号的选项时，打数字就是选第几项、不当关键字搜（12-03 真机：ERP 选公司打「5」回了另一份「找到 9 个」）。
@@ -81,4 +99,4 @@ def typed_number(text, count):
     return index if 0 <= index < count else None
 
 
-__all__ = ["QUICK_LABEL_MAX", "choice_labels", "distinguish", "typed_number"]
+__all__ = ["MESSAGE_MAX", "QUICK_LABEL_MAX", "choice_labels", "distinguish", "fit_lines", "typed_number"]
