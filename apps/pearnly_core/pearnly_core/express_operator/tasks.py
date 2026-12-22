@@ -473,9 +473,9 @@ def push_control(name, action: str, doc_ids) -> dict:
         if doc.status not in ("queued", "running"):
             frappe.throw(_("Invalid request"))
         wanted = [""]
+        doc.controls = ""  # 之前交代的跳过 / 重做作罢：留着的重做会在电脑上线后把刚撤回的单又交出去
         if not _withdraw(doc):
-            # 没有哪张还在电脑手里：当场就停了，不用等执行的那台电脑来取；之前交代的跳过 / 重做也作罢（留着的重做会在电脑上线后又交单）
-            doc.controls = ""
+            # 没有哪张还在电脑手里：当场就停了，不用等执行的那台电脑来取
             _save(doc)
             return {"queued": [], "computer": doc.computer or ""}
     else:
