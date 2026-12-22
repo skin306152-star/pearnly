@@ -89,6 +89,7 @@
 			outer.sections[0].columns.forEach(column => column.wrapper.addClass("px-0"));
 			const line = {wrapper, section: outer.sections[0], ready: false};
 			line.form = p.layout(outer.fields_dict.item.$wrapper, u.line_fields(state, line, changes));
+			line.units = () => p.trade.bind_units(line.form, {active: () => Number(line.form.get_value("stock_in"))});
 			line.choice = p.bind_entry_choice(line.form, {kind: "product", context: "purchase", reference: "product", title: "description", editable,
 				company: () => doc.company || frappe.boot.pearnly_company,
 				on_select: async item => {
@@ -97,6 +98,7 @@
 					vat_rate: item.vat_applicable ? defaults.settings.default_vat_rate : 0,
 					// Express 的非库存品（运费、服务费类主档）默认只记账（同服务端预选 `line_rules`）
 					...(item.express_code && !item.express_stock ? {stock_in: 0} : {})});
+					await line.units();
 					// 仓与库位跟单头，选商品不改（商品的建议库位只在属于这个仓的清单时由服务端补，多仓闭环 P1）
 				}, on_clear: () => line.form.set_values({code: "", barcode: ""})});
 			line.form.sections.forEach(section => section.wrapper.addClass("px-0"));
@@ -110,7 +112,7 @@
 				stock_in: item_type === "goods" ? 1 : 0});
 			line.form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));
 			await line.choice.show();
-			line.ready = true; line.section.collapse(false); changes();
+			line.ready = true; if (editable) void line.units(); line.section.collapse(false); changes();
 			return line;
 		};
 		state.remove_line = line => {

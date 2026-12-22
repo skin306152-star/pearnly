@@ -1396,6 +1396,27 @@ class CompanyMasters(Base):
         self.assertEqual(self.selection.own_unit(ice, "ถุง"), "กิโลกรัม")  # 票面读的单位商品没有：用商品的
         self.assertEqual(self.selection.own_unit(ice, "กระสอบ"), "กระสอบ")
         self.assertEqual(self.selection.own_unit(ice, ""), "กิโลกรัม")
+        # 12-22：明细单位格的选项同一份——基本单位在前、不重复、空的不列
+        self.assertEqual(self.selection.units_of(ice), ["กิโลกรัม", "กระสอบ"])
+        self.assertEqual(self.selection.units_of(types.SimpleNamespace(base_unit="", unit="", units=None)), [])
+
+    def test_the_unit_options_follow_the_document_permissions_and_the_company(self):
+        import types
+        from unittest import mock
+        S = self.selection
+        doc = types.SimpleNamespace(base_unit="pc", unit="pc", units=[types.SimpleNamespace(unit_name="box")])
+        def ask(owner, can=True, found=True):
+            row = [{"name": "P1", "express_company": owner}] if found else []
+            with mock.patch.object(S.guard, "has", lambda capability, **k: can, create=True), \
+                    mock.patch.object(S.frappe, "get_all", lambda *a, **k: row), \
+                    mock.patch.object(S.frappe, "get_doc", lambda *a, **k: doc), \
+                    mock.patch.object(S.companies, "allowed_companies", lambda *a: ["CO-1"], create=True):
+                return S.api_units("P1")
+        self.assertEqual(ask(""), ["pc", "box"])
+        self.assertEqual(ask("CO-1"), ["pc", "box"])
+        for bad in ({"owner": "CO-2"}, {"owner": "", "can": False}, {"owner": "", "found": False}):
+            with self.assertRaises(Exception):
+                ask(**bad)
 
     def test_buyer_tax_and_branch_from_the_reading(self):
         from pearnly_erp_portal.sales import contracts as sales
