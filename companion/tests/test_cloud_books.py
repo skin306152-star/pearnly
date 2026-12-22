@@ -102,8 +102,12 @@ def test_rescan_with_members_writes_the_roots_into_them(tmp_path, monkeypatch):
     monkeypatch.setattr(express_machine, "apply_roots", lambda s, roots: applied.append(roots) or 1)
     assert cloud_books.rescan(link, load=lambda: store, find=lambda s: [ROOT], clock=lambda: 1700000000) == "found"
     assert applied == [[ROOT]] and link.scanned_at == 1700000000
+    assert link.generation == 1                                        # 直写循环重读成员，新文件夹不用重启就生效
     assert cloud_books.rescan(link, load=lambda: store, find=lambda s: []) == "not_found"
     assert applied == [[ROOT]]
+    monkeypatch.setattr(express_machine, "apply_roots", lambda s, roots: 0)
+    cloud_books.rescan(link, load=lambda: store, find=lambda s: [ROOT])
+    assert link.generation == 1                                        # 没改动不重起
 
 
 # ── 状态文件 ─────────────────────────────────────────────────────────────────

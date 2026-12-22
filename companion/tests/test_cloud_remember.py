@@ -207,6 +207,17 @@ def test_replaced_while_waiting_for_the_sign_out_still_says_sign_out_first(tmp_p
     assert status["state"] == "replaced" and status.get("install_logoff") is True
 
 
+def test_the_finding_step_does_not_outlive_the_connection(tmp_path, vault):
+    # 云端 CC 还没报到就断开 / 被挤：行上不能一直转「查找账套」（那时也不出「重新连接」）
+    _connect(tmp_path)
+    bridge, made = _auto_bridge(tmp_path, {"store": _store(tmp_path)})
+    bridge.cloud_autoconnect()
+    bridge._cloud_step = "finding"
+    assert json.loads(bridge.call("cloud_status", "{}"))["step"] == "finding"
+    _wait(bridge, bridge.call("cloud_disconnect", "{}"))
+    assert "step" not in json.loads(bridge.call("cloud_status", "{}"))
+
+
 # ── 桥：代录登录 ─────────────────────────────────────────────────────────────
 
 def test_operator_login_from_the_dialog_is_stored_only_on_the_bridge(tmp_path, vault):
