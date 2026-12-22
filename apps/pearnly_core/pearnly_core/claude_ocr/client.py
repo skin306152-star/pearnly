@@ -5,6 +5,7 @@
 PEARNLY_ANTHROPIC_API_KEY。站点配置：pearnly_ocr_engine（google | claude，控制面租户设置写入）。
 """
 import base64
+import hashlib
 import os
 
 import frappe
@@ -13,7 +14,10 @@ from pearnly_core.ai_usage import contracts as usage_contracts, ledger
 from pearnly_core.claude_ocr import engine as claude_engine, pages as page_prep, segments
 
 ENGINES = ("google", "claude")
+# 站点一次等甲骨文多久。等不及不等于没在读：那边接着读完、照样付费，所以不在本机重读，推迟后凭同一个编号去取（``held``，H14）。
 SEND_TIMEOUT = (5, 240)
+# 没有工作单可推迟的入口（页面即时识别）：在这次调用里再等这么多回。
+WAIT_AGAIN = 2
 _direct = None
 
 
@@ -132,7 +136,46 @@ def internal(path, body, timeout=(5, 60)):
     return response.json()
 
 
-def _remote(kind, pages, own_tax, text=None, hint="", strong=False):
+def _never_sent(error):
+    """这次请求根本没到甲骨文（连不上、证书指纹不对）：那边没在读，本机读不会重复付费。"""
+    import requests
+    from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+
+    if isinstance(error, (requests.exceptions.ConnectTimeout, requests.exceptions.SSLError)):
+        return True
+    reason = getattr(error.args[0], "reason", None) if error.args else None
+    return isinstance(reason, (ConnectTimeoutError, NewConnectionError))
+
+
+def _holds(session, base):
+    """那边会不会留着同一编号的读法（12-22 前的旧版不会）。问不到按不会。"""
+    import requests
+
+    try:
+        return session.get(base + "/healthz", timeout=(5, 10)).json().get("held") is True
+    except (requests.RequestException, ValueError, AttributeError):
+        return False
+
+
+def _request_id(key, attempt=1):
+    """这次读的编号：站点 + 工作单 + 检查点 + 第几次读（:func:`_checkpointed`）。推迟后重来算出来是同一个；不在工作单里就只管
+    这一次调用。"""
+    import uuid
+
+    owner = (f"{getattr(frappe.local, 'site', '')}\0{_in_work()}" if _in_work()
+             else uuid.uuid4().hex)
+    return hashlib.sha256(f"{owner}\0{key}\0{attempt}".encode()).hexdigest()
+
+
+def _in_work():
+    """正在跑的识别工作单（``execution.work``）；不在工作单里、没有站点上下文回空。"""
+    try:
+        return getattr(frappe.flags, "pearnly_ocr_work", None) or ""
+    except (AttributeError, RuntimeError):
+        return ""
+
+
+def _remote(kind, pages, own_tax, text=None, hint="", strong=False, request=""):
     import requests
 
     found = _session()
@@ -143,11 +186,27 @@ def _remote(kind, pages, own_tax, text=None, hint="", strong=False):
             "images": [{"media_type": m, "data": base64.standard_b64encode(d).decode()} for m, d in pages]}
     if hint or strong:  # 一致性定向重读（``segments.reconcile``）：旧版甲骨文不认这两项时照常读（重读多半替换不了，最后记不确定）
         body.update(hint=hint, strong=strong)
-    try:
-        response = session.post(base + "/v1/read", json=body, timeout=SEND_TIMEOUT)
-    except requests.RequestException as error:
-        frappe.logger("pearnly.ocr").warning("claude-ocr unreachable (%s); reading on this server", type(error).__name__)
-        return None
+    if request:
+        body["request"] = request  # 旧版甲骨文不认，照常读
+    waited = broken = 0
+    while True:
+        try:
+            response = session.post(base + "/v1/read", json=body, timeout=SEND_TIMEOUT)
+            break
+        except requests.RequestException as error:
+            if request and isinstance(error, requests.exceptions.ReadTimeout) and _holds(session, base):
+                # 那边还在读：不在本机另读一遍（再付一次费）。工作单推迟，稍后凭同一个编号取；没有工作单的就在这里接着等
+                waited += 1
+                if _in_work() or waited > WAIT_AGAIN:
+                    from pearnly_core.execution.errors import Deferred
+                    frappe.logger("pearnly.ocr").warning("claude-ocr still reading; asking for the same reading later")
+                    raise Deferred("claude_reading", 5) from error
+                continue
+            if request and not broken and not _never_sent(error) and not isinstance(error, requests.exceptions.Timeout):
+                broken = 1  # 发到一半断了：凭同一个编号再要一次，还不行才在本机读
+                continue
+            frappe.logger("pearnly.ocr").warning("claude-ocr unreachable (%s); reading on this server", type(error).__name__)
+            return None
     if response.status_code == 502:
         _raise_for_response(response, "claude_unavailable")
     if response.status_code != 200:
@@ -189,7 +248,7 @@ UNREAD_RETRY_SECONDS = 5
 
 
 def _checkpointed(key, call, again=True):
-    """同一个检查点的结果直接用（不重复付费、不再记账）；没有就调 ``call()``（记账一次），读出来了存下。
+    """同一个检查点的结果直接用（不重复付费、不再记账）；没有就调 ``call(编号)``（记账一次），读出来了存下。
 
     模型答了但读不出（``read`` 为 None；连不上、限流早已抛 ``Deferred``，不到这里）：工作单里再读一次，仍读不出就存成结论，
     由产品按读不出处理（2026-12-22 H13：原来不存，每次重跑都再付一次费，Cowork 每 30 秒重读一次直到排队时限）。
@@ -200,7 +259,7 @@ def _checkpointed(key, call, again=True):
     done = work.checkpoint(key) or {}
     if done.get("state") == "done" and done.get("body"):
         return dict(done["body"], where="checkpoint")
-    result = _charge(key, call())
+    result = _charge(key, call(_request_id(key, 2 if done.get("state") == UNREAD else 1)))
     if result.get("read") is None and again and done.get("state") != UNREAD:
         if work.checkpoint(key, UNREAD, result) is not None:
             raise Deferred("claude_no_result", UNREAD_RETRY_SECONDS)
@@ -216,8 +275,6 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
     在识别工作单里时每段按内容存断点：同一份重跑直接用上次读到的，不重复付费（与谷歌路线的检查点同一张表）。
     ``on_pages(已读完几页, 共几页, checking=(已重读几页, 共几页))``：分段读时每段读完、逐页重读时报一次真实进度
     （``segments.read_all``；``checking`` 只在重读时带）。"""
-    import hashlib
-
     total = page_prep.total(files) if files else 0
     if not total and not text:
         return {"read": None, "stages": [], "escalated": False, "why": ["no_pages"], "usd": 0, "seconds": 0, "where": "none"}
@@ -226,10 +283,27 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
         pages = prepare(files, first, last) if total else []
         digest = hashlib.sha256(b"".join(data for _media, data in pages) + (text or "").encode()
                                 + (own_tax or "").encode() + (f"\n{hint}\n{strong}" if hint or strong else "").encode()).hexdigest()
-        return _checkpointed(f"claude:{kind}:{digest}", lambda: _remote(kind, pages, own_tax, text, hint, strong)
+        return _checkpointed(f"claude:{kind}:{digest}", lambda request: _remote(kind, pages, own_tax, text, hint, strong, request=request)
                              or _local(kind, pages, own_tax, text, hint, strong), again=not (hint or strong))
 
     return segments.read_all(max(total, 1), part, on_pages)
+
+
+def _edge_read(body):
+    """原件在甲骨文的一次读。那边一直没回：工作单推迟、稍后凭同一个编号取；没有工作单的接着等几回（:data:`WAIT_AGAIN`）。"""
+    from pearnly_core.execution.errors import Deferred
+
+    for left in range(WAIT_AGAIN, -1, -1):
+        try:
+            return dict(internal("/v1/read", body, timeout=SEND_TIMEOUT), where="oracle")
+        except Deferred as error:
+            import requests
+
+            if not left or _in_work() or not isinstance(error.__cause__, requests.exceptions.ReadTimeout):
+                raise
+            found = _session()
+            if found is None or not _holds(*found):
+                raise
 
 
 def _edge_part(key, body, always_ranged=False):
@@ -240,21 +314,18 @@ def _edge_part(key, body, always_ranged=False):
     from pearnly_core.execution.errors import Deferred
 
     def part(first, last, hint="", strong=False):
-        import hashlib
-
         extra = {"hint": hint, "strong": strong} if hint or strong else {}  # 一致性定向重读（``segments.reconcile``）
         # 只读第一段里的几页（单独再读第 1 页）也要带页范围：不带的话对上的是第一段整段的检查点，拿回来的是前 8 页的票
         ranged = always_ranged or first > 1 or bool(extra) or last < claude_engine.PAGES_PER_CALL
         here = key + (f":p{first}-{last}" if ranged else "") + (
             f":h{hashlib.sha256(f'{hint}{strong}'.encode()).hexdigest()[:16]}" if extra else "")
 
-        def call():
-            return dict(internal("/v1/read", body | ({"page_range": [first, last]} if ranged else {}) | extra,
-                                 timeout=SEND_TIMEOUT), where="oracle")
+        def call(request):
+            return _edge_read(body | {"request": request} | ({"page_range": [first, last]} if ranged else {}) | extra)
 
         result = _checkpointed(here, call, again=not extra)
         if "page_total" not in result and result.get("where") == "checkpoint":
-            result = _charge(here, call())  # 部署前存的检查点不知道一共几页：这一段重读（又付一次费，照记）
+            result = _charge(here, call(_request_id(here, 3)))  # 部署前存的检查点不知道一共几页：这一段重读（又付一次费，照记）
             if result.get("read") is not None:
                 work.checkpoint(here, "done", result)
         if "page_total" not in result or (ranged and result.get("page_range") != [first, last]):
@@ -283,8 +354,7 @@ def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=N
     key = f"claude:{kind}:original:{sha256}:{own_tax or ''}"
     original = {"object": object_name, "sha256": sha256}
     if page is not None:
-        return _checkpointed(key + f":p{int(page)}", lambda: dict(
-            internal("/v1/read", {"kind": kind, "own_tax": own_tax, "original": original | {"page": int(page)}},
-                     timeout=SEND_TIMEOUT), where="oracle"))
+        return _checkpointed(key + f":p{int(page)}", lambda request: _edge_read(
+            {"kind": kind, "own_tax": own_tax, "original": original | {"page": int(page)}, "request": request}))
     return segments.read_all(frames if frames > 1 else None,
                              _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}, frames > 1), on_pages)
