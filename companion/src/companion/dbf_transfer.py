@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from dataclasses import replace
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -268,7 +268,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
                                         item.get("factor"))
             unit_cost = price_digits.rounded(_cost(account_dir, match), digits) if loc_cost else Decimal(0)
-            value = (abs(units.base_qty) * unit_cost).quantize(Decimal("0.01")) if loc_cost else Decimal(0)
+            value = (abs(units.base_qty) * unit_cost).quantize(Decimal("0.01"), ROUND_HALF_UP) if loc_cost else Decimal(0)
             out_key, in_key = (stkcod, source), (stkcod, target)
             # 两个仓都记着链才按仓走（老账套有的存货链在主档上，``stock_chain.Chain.kept``）
             by_wh = by_place and chains[out_key].kept and chains[in_key].kept
