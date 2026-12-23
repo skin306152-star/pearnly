@@ -1222,6 +1222,7 @@ class Engine:
             if label == self.form.stop_after:
                 if d.due and "credit" not in filled:  # 光标没经过账期格：不能带着对方档的账期存下去
                     self._recover("header.credit", "the credit days cell was not reached", header_text, hdr)
+                self._check_docnum(header_text, hdr)
                 self._fill_footer(header_text)
                 return
         self._recover("header", "30 Enters did not reach the last header field", header_text, hdr)
@@ -1237,11 +1238,18 @@ class Engine:
 
     def _fill_docnum(self, label: str, header_text: str, hdr: Dict) -> None:
         """单号格填票面号（只有销售、``Draft.docnum`` 有值时）。这一格新建时只有单据簿的前缀，会计在前缀后面接着打号；先照这样打，
-        读回不对再整格重打。开的是别的单据簿（前缀不同）就不打，由 Express 往下编。"""
+        读回不对再整格重打。开的是别的单据簿（前缀不同）就不打，由 Express 往下编。
+
+        前缀是锁着的：``{HOME}`` 光标就在前缀后面，不能再右移（12-23 真机 D-28：右移两格后打成「IV  6912999」，离开这一格时
+        Express 把空格补成 0，录成 IV006912999，税表上的票号也跟着错）。读回按原样比、不忽略中间的空格。"""
         d = self.draft
         _layer, seen = self.seen(self.state())
         if self._number_used(d.docnum):  # 同一批里重录（Express 崩过、作废过）不再经过开工前那一查
             self._event("docnum_left_to_express", used=d.docnum)
+            d.docnum = ""
+            return
+        if re.search(r"\s", d.docnum):  # 中间带空格的号这一格留不住（离开时补成 0）：同放不进 12 位的，由 Express 往下编
+            self._event("docnum_left_to_express", printed=d.docnum)
             d.docnum = ""
             return
         if seen.strip() and seen.strip() != d.docnum[:2]:
@@ -1249,7 +1257,7 @@ class Engine:
             d.docnum = ""
             return
         layer = "none"
-        for keys, text in (("{HOME}{RIGHT 2}{DEL 10}", d.docnum[2:]), ("{HOME}+{END}", d.docnum)):
+        for keys, text in (("{HOME}{DEL 12}", d.docnum[2:]), ("{HOME}+{END}", d.docnum)):
             self.step(f"header.{label}", [{"do": "keys", "text": keys}, {"do": "type", "text": text}, {"do": "wait", "ms": 200}],
                       header_text, hdr)
             layer, seen = self.seen(self.state())
@@ -1257,11 +1265,24 @@ class Engine:
                 self._layer("unreadable")
                 self._unread += 1
                 return
-            if same(d.docnum, seen):
+            if seen.strip().upper() == d.docnum.upper():
                 self._layer(layer)
                 self._event("docnum_typed", docnum=d.docnum)
                 return
-        self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{d.docnum}'", header_text, hdr)
+        self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{d.docnum}'", header_text, hdr,
+                      reverify=self._docnum_right)
+
+    def _docnum_right(self) -> bool:
+        """单号格此刻就是要的票面号（按原样比）。"""
+        return self.docnum_text().upper() == self.draft.docnum.upper()
+
+    def _check_docnum(self, header_text: str, hdr: Dict) -> None:
+        """表头走完、进明细占号之前再看一眼单号格：离开那一格时 Express 会自己改（补 0），不是票面号就不往下走。读不到照旧，录完读回还会比。"""
+        shown = self.docnum_text() if self.draft.docnum else ""
+        if shown and shown.upper() != self.draft.docnum.upper():
+            label = self.form.docnum_label
+            self._recover(f"header.{label}", f"'{label}' became '{shown[:40]}', want '{self.draft.docnum}'", header_text, hdr,
+                          reverify=self._docnum_right)
 
     def _fill_footer(self, header_text: str) -> None:
         """单头底部要填的格（凑整的单头折扣、供应商档上是 0 的税率）：表头走完再回车依次是 单头折扣 → 定金单 → 税率 → 税额，
