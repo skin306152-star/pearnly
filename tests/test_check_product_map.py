@@ -200,7 +200,9 @@ class Rules(unittest.TestCase):
         # 固定格式的一行六栏：算记录（表格行、列表项、全角竖线都认）
         for good in ("真机记录 | erp.d | 2026-11-04 | 4ffe8aea6 | 三星 SM-A146P LINE | 通过 | 点卡片 → 打开编辑页\n",
                      "| 真机记录 | `erp.d` | 2026-11-04 | 4ffe8aea6 | 三星 | 通过 |\n",
-                     "- 真机记录｜erp.d｜2026-11-04｜4ffe8aea6｜三星｜通过\n"):
+                     "- 真机记录｜erp.d｜2026-11-04｜4ffe8aea6｜三星｜通过\n",
+                     "2. 真机记录 | erp.d | 2026-11-04 | 4ffe8aea6 | 三星 | 通过\n",
+                     "> - 真机记录 | erp.d | 2026-11-04 | 4ffe8aea6 | 三星 | 通过\n"):
             self.assertNotIn("erp.d", judged(good)[0], good)
         # 反例（11-14：一句待办因为同文件别处有日期和十六进制串被当成了记录）：都不算
         for bad in ("已真机\n",
@@ -271,11 +273,11 @@ class Rules(unittest.TestCase):
             commits = gate.TestedCommits({"erp.d": {"cards.py": names}}, fork, root)
             return "\n".join(gate.enforce_hits(product_map, {"erp.d": ["改到入口文件"]}, FLOWS, IMPACT, ["docs/work/device.md"], root, commits))
 
-        # 旧版的「通过」不能让本批改动转绿；旧版的「不通过」也不当成本批的不通过，都按没测处理并说原因
-        for verdict in ("通过", "不通过：按钮消失"):
-            found_errors = judged(f"2026-12-22 | {live} | 三星 | {verdict}")
-            self.assertIn("命中要附真机记录：erp.d", found_errors)
-            self.assertIn(f"被测提交 {live} 还没有 {batch[:9]} 对 cards.py 的改动", found_errors)
+        # 旧版的「通过」不能让本批改动转绿，按没测处理并说原因；旧版的「不通过」照样算不通过，要有更新的「通过」才消（主会话 12-23 改）
+        found_errors = judged(f"2026-12-22 | {live} | 三星 | 通过")
+        self.assertIn("命中要附真机记录：erp.d", found_errors)
+        self.assertIn(f"被测提交 {live} 还没有 {batch[:9]} 对 cards.py 的改动", found_errors)
+        self.assertIn("真机不通过：erp.d", judged(f"2026-12-22 | {live} | 三星 | 不通过：按钮消失"))
         # 测的提交已包含这次改动：算数；搬进集成分支后提交号变了、改法没变的也算
         for tested in (batch, batch[:9], source):
             self.assertEqual(judged(f"2026-12-22 | {tested} | 三星 | 通过"), "", tested)
@@ -294,6 +296,11 @@ class Rules(unittest.TestCase):
                 self.assertIn(expected, got) if expected else self.assertEqual(got, "")
         self.assertEqual(judged(f"2026-12-22 | {later} | 三星 | 不通过：断网", f"2026-12-22 | {later} | 三星 | 通过"), "")  # 同一台设备重测
         self.assertEqual(judged(f"2026-12-22 | {batch} | 三星 | 通过", f"2026-12-23 | {later} | 三星 | 没测到：手机不在线"), "")
+        # 同一天的「不通过」、被测提交在仓库里找不到：分不出先后，按不通过算；隔天有通过就消。同一条上后来补测通过的不算
+        lost = "0123456789"
+        self.assertIn("真机不通过：erp.d", judged(f"2026-12-22 | {lost} | 三星 | 不通过：白屏", f"2026-12-22 | {later} | 三星 | 通过"))
+        self.assertEqual(judged(f"2026-12-21 | {lost} | 三星 | 不通过：白屏", f"2026-12-22 | {later} | 三星 | 通过"), "")
+        self.assertNotIn("真机不通过", judged(f"2026-12-22 | {lost} | 三星 | 不通过：白屏", f"2026-12-22 | {lost} | 三星 | 通过"))
         # 测完又改到同一处：要重测。按函数算的入口，只改别的函数不用重测；没提交的改动也算没测到
         commit("another function", cards=body.format(2, 9))
         self.assertIn("还没有", judged(f"2026-12-22 | {later} | 三星 | 通过"))
@@ -302,6 +309,47 @@ class Rules(unittest.TestCase):
         self.assertIn("还没有", judged(f"2026-12-22 | {later} | 三星 | 通过", names={"save"}))
         (root / "cards.py").write_text(body.format(4, 9), encoding="utf-8")
         self.assertIn("cards.py 还有没提交的改动", judged(f"2026-12-22 | {head} | 三星 | 通过"))
+
+    def test_a_failed_device_record_counts_for_every_changed_entry_until_a_newer_pass(self):
+        # 12-23 真实例子：erp.cc.action.guide-run 有自动测试，真机记了「不通过」（2 打记成 2 个），检查没报
+        import tempfile
+        rows = [row("nav:erp:a", must_verify=True, tests=["flow:f.both"], ends=["desktop"]), row("nav:erp:c", tests=[]),
+                row("nav:erp:z", tests=["flow:f.both"])]
+        product_map = pm.Map({r.id: r for r in rows}, {}, {}, [], [])
+        root = Path(tempfile.mkdtemp())
+        (root / "docs/work").mkdir(parents=True)
+        hits = {"erp.a": ["改到入口文件"], "erp.c": ["改到入口文件"]}
+
+        def judged(*lines, changes=()):
+            (root / "docs/work/old.md").write_text("前言\n" + "\n".join(lines) + "\n", encoding="utf-8")
+            entries, unread = gate.all_records(root)
+            return ("\n".join(e for e in gate.enforce_hits(product_map, hits, FLOWS, IMPACT, list(changes), root) if "真机" in e),
+                    gate.record_reminders(product_map, hits, entries, None), unread)
+
+        bad = "真机记录 | erp.a | 2026-12-23 | c22f183a7 | 测试机 1 | 不通过：数量记错"
+        # 有自动测试的入口、记录文件不是这次改的：照样红；不是上线必验、没有共用件的行也一样
+        self.assertIn("真机不通过：erp.a", judged(bad)[0])
+        self.assertIn("数量记错", judged(bad)[0])
+        self.assertIn("真机不通过：erp.c", judged(bad.replace("erp.a", "erp.c"))[0])
+        # 不通过在后：红；之后有更晚的通过：不红；没测到盖不掉不通过。写的先后不影响
+        good, untested = bad.replace("不通过：数量记错", "通过"), bad.replace("不通过：数量记错", "没测到：手机不在")
+        for order in (1, -1):
+            self.assertIn("真机不通过：erp.a", judged(*[good.replace("12-23", "12-20"), bad][::order])[0])
+            self.assertEqual(judged(*[bad, good.replace("12-23", "12-24")][::order])[0], "")
+            self.assertIn("真机不通过：erp.a", judged(*[bad, untested.replace("12-23", "12-24")][::order])[0])
+        # 没改到的行、名字不在地图里的：只提醒，指到文件和行
+        for name, said in (("erp.z", "这次没改到的入口"), ("erp.gone", "不在地图里")):
+            errors, reminded, _ = judged(bad.replace("erp.a", name))
+            self.assertEqual(errors, "")
+            self.assertIn(said, reminded)
+            self.assertIn(f"{name}", reminded)
+            self.assertIn("docs/work/old.md:2", reminded)
+        self.assertEqual(judged(good)[1], "")
+        # 认不出格式的一律报，指到文件和行（里面可能就有一条不通过）
+        for broken in (bad.replace("c22f183a7", "c22f183a7（含 abc1234）"), bad.replace("不通过：数量记错", "部分通过：一半"), "| 真机记录 | erp.a | 场景 | 没测到 |"):
+            self.assertIn("docs/work/old.md:2（erp.a）", "\n".join(judged(broken)[2]), broken)
+        self.assertEqual(judged(bad)[2], [])
+        self.assertEqual(gate.all_records(ROOT)[1], [], "仓库里现有的记录都认得出")
 
     def test_the_files_behind_a_hit_are_known_for_every_reason(self):
         rows = [row("nav:erp:a", parts=["line"]), row("nav:erp:b", config=["site:pearnly_liff"]), row("nav:erp:c")]

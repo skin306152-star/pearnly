@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """产品地图闸门（评估与审定 docs/work/2026-11-04-product-map.md；地图 scripts/impact/product-map/）。
 
-四条规则（离线、只读）：
+规则（离线、只读）：
 1. 未登记：代码里发现的入口（锚点）不在任何地图行、也不在 not_entries.toml → 失败；site_config 键没在 config.toml 分类 → 失败；
    白名单接口找不到调用方（前端、Python、CC 桌面版、站外配置、部署脚本都没调它）又没在 not_entries.toml 登记 → 失败。
 2. 已过期：地图行的锚点在代码里找不到、引用的流程 / 入口 / 共用件 / 单测 / e2e 场景不存在 → 失败；not_entries 里的锚点已不在代码里也失败；
@@ -17,6 +17,8 @@
 6. 命中要补测试（主会话 11-04）：这次改动命中的「上线必验」行、带共用件（parts）的行或出过事（incidents）的行，某端是红 / 黄 → 失败，
    同一提交补绿测试；只能真机的行要同一提交在 docs/work/ 附固定格式的真机记录（一行六栏：标记、行 id、日期、被测提交 SHA、设备、结果）；
    被测提交要已包含触发要求的那次改动才算数，同一行以最新一条为准（12-22，`TestedCommits`）。存量不追溯，只管命中的。
+7. 真机不通过（主会话 12-23）：命中的行，全部真机记录里最新一条是「不通过」→ 失败，有没有自动测试、记录是不是这次写的都一样，有更新的「通过」才消；
+   没命中的行只提醒，发版预检拦（release-preflight.py）。开头写了「真机记录 |」而格式认不出 → 失败，指到文件和行。
 
     python3 scripts/check-product-map.py                      # 闸门 + 影响清单（相对 origin/main 的分叉点，含未提交）
     python3 scripts/check-product-map.py --markdown --out F   # 清单按 Markdown 写进 F（CI 摘要）
@@ -226,6 +228,7 @@ def check_cc(product_map, baseline: list) -> list[str]:
 RECORD_SHA = re.compile(r"[0-9a-f]{7,40}")
 RECORD_DATE = re.compile(r"20\d\d-\d\d-\d\d")
 RECORD_MARK = "真机记录"
+RECORD_LEAD = re.compile(r"^\s*(?:(?:[-*+>]+|\d+[.、)）])\s*)*")   # 列表、编号、引用的开头符号：写成哪种都认
 RECORD_RESULTS = ("通过", "不通过", "没测到")
 RECORD_FORMAT = "真机记录 | <行 id> | <日期 YYYY-MM-DD> | <被测提交 SHA> | <设备> | <通过 / 不通过：原因 / 没测到：原因> | <步骤与看到的结果，可省>"
 
@@ -245,7 +248,7 @@ def device_records(text: str) -> dict[str, list[dict]]:
 def record_lines(text: str):
     """逐行读「真机记录 | …」：给出（行 id, 条目, ""），不成条目的给（行 id, None, 为什么）——闸门报红时照说，不悄悄丢掉（12-22）。"""
     for line in text.splitlines():
-        cells = [cell.strip().strip("`*").strip() for cell in re.split(r"[|｜]", line.strip().lstrip("-*").strip())]
+        cells = [cell.strip().strip("`*").strip() for cell in re.split(r"[|｜]", RECORD_LEAD.sub("", line).strip())]
         while cells and not cells[0]:
             cells.pop(0)
         if len(cells) < 2 or cells[0] != RECORD_MARK or not cells[1]:
@@ -274,6 +277,51 @@ def record_lines(text: str):
         yield row_id, {"date": date, "sha": sha, "device": device, "result": verdict, "reason": reason}, ""
 
 
+def all_records(root=ROOT) -> tuple[dict[str, list[dict]], list[str]]:
+    """`docs/work/` 下全部真机记录：({行 id: [条目，带 file 与 line]}, [认不出格式的，写明文件、行号与原因])。
+    开头写了「真机记录 |」而认不出的一律报错，不当作不存在（12-23：19 条写坏的里有一条「不通过」）。"""
+    texts = ((path.relative_to(root).as_posix(), path.read_text(encoding="utf-8", errors="ignore"))
+             for path in sorted((root / "docs/work").glob("**/*.md")))
+    return records_in((name, number, line) for name, text in texts for number, line in enumerate(text.splitlines(), 1))
+
+
+def records_in(lines) -> tuple[dict[str, list[dict]], list[str]]:
+    """逐行的 (文件, 行号, 文字) → 同 `all_records`；发版预检按提交取行时也用它。"""
+    entries: dict[str, list[dict]] = {}
+    unread = []
+    for name, number, line in lines:
+        for row_id, item, problem in record_lines(line):
+            if item:
+                entries.setdefault(row_id, []).append({**item, "file": name, "line": number})
+            else:
+                unread.append(f"真机记录认不出：{name}:{number}（{row_id}）：{problem} —— 一行一条：{RECORD_FORMAT}；"
+                              "表头、待办、格式示例不要用「真机记录 |」开头")
+    return entries, unread
+
+
+def failing(entries: dict[str, list[dict]], commits: "TestedCommits | None") -> dict[str, dict]:
+    """最新一条是「不通过」的行：{行 id: 那一条}。"""
+    last = {row_id: latest_record(items, commits) for row_id, items in entries.items()}
+    return {row_id: item for row_id, item in sorted(last.items()) if item and item["result"] == "不通过"}
+
+
+def record_reminders(product_map: pm.Map, hits: dict, entries: dict[str, list[dict]], commits: "TestedCommits | None", markdown=False) -> str:
+    """只提醒、不拦的两种：没改到的行最新一条是「不通过」（发版预检会拦）；记录写的入口名不在地图里，哪一关都管不到。"""
+    failed = failing(entries, commits)
+    tick = "`" if markdown else ""
+    lines = []
+    others = [row_id for row_id in failed if row_id in product_map.rows and row_id not in hits]
+    if others:
+        lines += ["", "真机记录最新一条是「不通过」、这次没改到的入口（合入不拦，发版预检会拦）："]
+        lines += [f"- {tick}{row_id}{tick}：{failed[row_id]['file']}:{failed[row_id]['line']}，{failed[row_id]['date']}：{failed[row_id]['reason']}" for row_id in others]
+    unknown = sorted(set(entries) - set(product_map.rows))
+    if unknown:
+        lines += ["", f"真机记录里有 {len(unknown)} 个入口名不在地图里，检查管不到（写成地图里的行 id 才管得到）：{'；'.join(unknown)}"]
+        lines += [f"- 其中最新一条是「不通过」：{row_id}（{failed[row_id]['file']}:{failed[row_id]['line']}，{failed[row_id]['date']}：{failed[row_id]['reason']}）"
+                  for row_id in unknown if row_id in failed]
+    return "\n".join(lines)
+
+
 class TestedCommits:
     """真机记录的「被测提交」算不算数（12-22：线上旧版的记录随文档分支进了集成分支，「通过」把本批刚改的入口顶绿，「不通过」又一直压着）。
 
@@ -297,6 +345,9 @@ class TestedCommits:
         """提交时间：同一天的几条记录按被测提交的先后排。"""
         return int((self._once("show", "-s", "--format=%ct", sha + "^{commit}") or "0").strip() or 0)
 
+    def known(self, sha: str) -> bool:
+        return self._once("rev-parse", "--verify", "--quiet", sha + "^{commit}") is not None
+
     def _touches(self, commit: str, path: str, names) -> bool:
         if names is None:
             return True
@@ -308,7 +359,7 @@ class TestedCommits:
 
     def missing(self, row_id: str, sha: str) -> str:
         """空 = 算数；否则为什么不算。"""
-        if self._once("rev-parse", "--verify", "--quiet", sha + "^{commit}") is None:
+        if not self.known(sha):
             return f"被测提交 {sha} 在仓库里找不到"
         files = self.triggers.get(row_id) or {}
         if not files:
@@ -330,22 +381,33 @@ class TestedCommits:
 
 
 def latest_record(items: list, commits: "TestedCommits | None") -> dict | None:
-    """同一行的几条算数的记录以最新一条为准：先比日期，同一天比被测提交的先后；「没测到」不是测试结果，不盖掉别的。
-    日期与提交都相同（同一版在几台设备上测）：同一份记录里同一台设备后写的顶掉先写的，几台之间有一条不通过就算不通过。"""
+    """同一行的几条记录以最新一条为准：先比日期，同一天比被测提交的先后；「没测到」不是测试结果，不盖掉别的。
+    同一份记录里同一台设备测同一个提交，后写的顶掉先写的；日期与提交都相同、测了几台设备，有一条不通过就算不通过。
+    同一天的「不通过」而被测提交在仓库里找不到：分不出先后，按不通过算（主会话 12-23）。"""
     tested = [item for item in items if item["result"] != "没测到"] or items
     if not tested:
         return None
-    age = lambda item: (item["date"], commits.time(item["sha"]) if commits else 0)
-    newest = max(map(age, tested))
-    by_device = {(item.get("file"), item["device"]): item for item in tested if age(item) == newest}
-    return next((item for item in by_device.values() if item["result"] == "不通过"), list(by_device.values())[-1])
+    day = max(item["date"] for item in tested)
+    age = lambda item: commits.time(item["sha"]) if commits else 0
+    by_device = {}
+    for item in (item for item in tested if item["date"] == day):   # 只有最后那一天的才要问提交的先后
+        lost = commits and not commits.known(item["sha"])
+        by_device[(item.get("file"), item["device"], item["sha"] if lost else age(item), bool(lost))] = item
+    for (*_, lost), item in by_device.items():
+        if lost and item["result"] == "不通过":
+            return item
+    newest = max(map(age, by_device.values()))
+    latest = [item for item in by_device.values() if age(item) == newest]
+    return next((item for item in latest if item["result"] == "不通过"), latest[-1])
 
 
 def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, root=ROOT, commits: TestedCommits | None = None) -> list[str]:
     """规则 6（主会话 11-04）：这次改动命中的「上线必验」行、带共用件（parts）的行或出过事（incidents）的行，某端是红 / 黄就失败——同一提交补上该端的绿测试。
     只能真机的行（device_only）要同一提交附真机记录：docs/work/ 下改到的 .md 里有这一行的固定格式条目（`device_records`）。
     被测提交已包含触发要求的改动的条目才算数（`commits`），其中最新一条是「通过」才放行；「不通过」「没测到」都失败（主会话 11-14：只能真机的入口没测不进 main，这类改动进集成分支、
-    由拼车窗口安排真机，做完带着记录一起进）。存量不追溯，只管命中的。"""
+    由拼车窗口安排真机，做完带着记录一起进）。
+    「不通过」另按全部记录看（主会话 12-23）：命中的行不管有没有自动测试、记录是不是这次写的，最新一条是「不通过」就失败，有更新的「通过」才消——
+    不看被测提交含不含这次改动，不然修复一提交，旧的「不通过」就被当成不算数，不重测也变绿。没命中的行只提醒（`record_reminders`），发版预检拦。"""
     records = [path for path in changes if path.startswith("docs/work/") and path.endswith(".md") and (root / path).is_file()]
     entries: dict[str, list[dict]] = {}
     unread: dict[str, list[str]] = {}
@@ -356,8 +418,12 @@ def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, 
             else:
                 unread.setdefault(row_id, []).append(f"{path}：{problem}")
     errors = []
+    failed = failing({row_id: items for row_id, items in all_records(root)[0].items() if row_id in hits}, commits)
     for row_id in sorted(hits):
         row = product_map.rows[row_id]
+        if last := failed.get(row_id):
+            errors.append(f"真机不通过：{row_id}（{last['file']}，{last['date']} {last['device']}：{last['reason']}）"
+                          f"—— 修好后在真机上重测并补一条新的记录")
         if not (row.must_verify or row.parts or row.incidents):
             continue
         levels = pm.status(row, flows, impact)
@@ -366,7 +432,7 @@ def enforce_hits(product_map: pm.Map, hits: dict, flows, impact, changes: list, 
         if gaps:
             errors.append(f"命中要补测试：{row_id}（{why}；{row.where}）这次被改到（{'；'.join(hits[row_id])}），"
                           f"{'、'.join(gaps)} —— 同一提交给这一端补绿测试（流程 / 单测 / 业务冒烟）；确实只能真机的写 device_only 与 device")
-        elif row.device_only:
+        elif row.device_only and row_id not in failed:
             mine, ignored = [], list(unread.get(row_id, []))
             for item in entries.get(row_id, []):
                 problem = commits.missing(row_id, item["sha"]) if commits else ""
@@ -659,8 +725,11 @@ def main(argv=None) -> int:
     errors += pm.validate_e2e(pm.e2e_scenarios())
     errors += check_siblings(sibling_gaps(product_map, flows, impact), sibling_baseline())
     errors += check_cc(product_map, cc_baseline())
-    errors += enforce_hits(product_map, hits, flows, impact, changes, commits=TestedCommits(triggers, merge_base(args.base)))
+    commits = TestedCommits(triggers, merge_base(args.base))
+    entries, unread = all_records()
+    errors += unread + enforce_hits(product_map, hits, flows, impact, changes, commits=commits)
     report = render(product_map, hits, flows, impact, args.markdown)
+    report += ("\n" + reminders if (reminders := record_reminders(product_map, hits, entries, commits, args.markdown)) else "")
     print(report)
     if args.out:
         mode = "a" if args.out == os.environ.get("GITHUB_STEP_SUMMARY") else "w"
