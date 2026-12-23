@@ -8,6 +8,7 @@ import copy
 from datetime import date, timedelta
 from pathlib import Path
 import runpy
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -46,7 +47,9 @@ class CustomerWriteFlow(unittest.TestCase):
                 raise RuntimeError("duplicate ledger key")
             return doc.save(record)
         self.enterContext(patch.object(doc, "insert", insert))
-        frappe.cache().lock.side_effect = lambda *a, **kw: MagicMock()
+        # 占位登记的锁在不淘汰的那个 Redis 里（`pearnly_state`，10-02）：离线单线程，锁总能拿到
+        self.enterContext(patch.object(self.store.pearnly_state, "store",
+            return_value=MagicMock(make_key=lambda key: key, lock=MagicMock(side_effect=lambda *a, **kw: MagicMock()))))
         from pearnly_dms.adapter import snapshot_writeback
         self.enterContext(patch.object(snapshot_writeback, "capture_scope", return_value=None))
         self.enterContext(patch.object(snapshot_writeback, "customer", return_value=False))
@@ -193,6 +196,7 @@ class CustomerWriteFlow(unittest.TestCase):
         masters = {key: [[rid, rid.upper(), rid.title()]] for key, rid in (
             ("cars", "car"), ("advisors", "advisor"), ("place_books", "place"),
             ("term_sales", "term"), ("regis_behalfs", "regis"))}
+        masters["cars"] = [["car", "CAR", "Car", *([""] * 10), "2026"]]  # 主档带生产年份（没有的要先问，12-10）
         masters.update(prefixes=[["17", "นาย"]], company_banks=[], source_banks=[],
                        cheque_banks=[], cashier_banks=[], card_banks=[], branches=[], employees=[])
         geo = {level: [[rid, "label"]] for level, rid in
@@ -203,6 +207,9 @@ class CustomerWriteFlow(unittest.TestCase):
                     "prefixes": masters["prefixes"], "geo": geo,
                     "paints": {"car": [["paint", "PAINT", "Paint"]]},
                     "resolved_customer": edit_snapshot._merge_customer_defaults(customer, saved)}
+        # 提交前复核对照本地快照（09-27，ADR-014）：与编辑页看到的是同一份主档
+        self.directory = SimpleNamespace(masters=lambda: copy.deepcopy(masters),
+                                         paints=lambda car: copy.deepcopy(snapshot(None)["paints"][car]))
         self.enterContext(patch.object(booking_edit, "read_edit_snapshot", side_effect=snapshot))
         self.enterContext(patch.object(booking_edit, "resolve_dms_endpoint", return_value={"name": "offline-endpoint"}))
         delivery = to_be_date(date.today() + timedelta(days=7))  # 编辑页只收今天到两年后
@@ -254,6 +261,8 @@ class CustomerWriteFlow(unittest.TestCase):
         dms.read_customer = self.client.read_customer
         dms.save_customer = self.client.save_customer
         self.enterContext(patch.object(operations, "run_logged_in", dms.session))
+        from pearnly_dms.snapshots import directory
+        self.enterContext(patch.object(directory, "Directory", side_effect=lambda endpoint: self.directory))
         # Only the external fixture's authenticated client is substituted.
         # Real preflight, three-way customer client, marker and payload run.
         from contextlib import nullcontext
