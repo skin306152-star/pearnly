@@ -400,7 +400,7 @@ name = "全部搜索框认的字段（物料 / 仓库 / 客户 / 供应商一处
 paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/masters/search_rules.py", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/link_search.py", "apps/pearnly_cowork/pearnly_cowork/access/search_rules.py"]
 markers = ["link_search", "search_rules", "warehouses.matching"]
 search = ["apps/**/*.py", "apps/**/*.html", "apps/**/*.js"]
-entries = ["erp.search.fields", "erp.search.parties", "erp.search.documents", "erp.masters.scope", "erp.entry.choices", "erp.collection.server", "erp.line.item-questions", "erp.line.webhook-sim", "erp.stock-count.code", "erp.line.stocktake", "erp.cashier.search"]
+entries = ["erp.search.fields", "erp.search.parties", "erp.search.documents", "erp.masters.scope", "erp.entry.choices", "erp.collection.server", "erp.line.item-questions", "erp.line.webhook-sim", "erp.stock-count.code", "erp.line.stocktake", "erp.cashier.search", "erp.page.departments"]
 not_entries = { "apps/pearnly_erp_portal/pearnly_erp_portal/products/codes.py" = "只在注释里提到（打字找物料的字段在 search_rules，这里只管按码完全相同）" }
 
 [[part]]
@@ -822,7 +822,7 @@ where = "pearnly-departments"
 steps = "左下角用户菜单点「pearnly-departments」，页面里每个按钮 / 搜索框 / 列表点一遍"
 expect = "有权限的员工打开出内容（不是无权限页），控制台无报错"
 check = "auto"
-files = ["apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_departments/pearnly_departments.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/departments.js"]
+files = ["apps/pearnly_erp_portal/pearnly_erp_portal/pearnly_erp_portal/page/pearnly_departments/pearnly_departments.js", "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/departments.js", "apps/pearnly_erp_portal/pearnly_erp_portal/masters/departments.py"]
 smoke = "page"
 url = "/desk/pearnly-departments"
 site = "erp"
