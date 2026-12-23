@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/pearnly_core"))
-from pearnly_core.tax_documents.payment_terms import days, due, is_cash, method, printed, settled  # noqa: E402
+from pearnly_core.tax_documents.payment_terms import contradicts, days, due, is_cash, method, printed, settled, ticked, unclear  # noqa: E402
 
 DAY, LATER = "2026-12-15", "2027-01-14"
 
@@ -61,6 +61,31 @@ class Printed(unittest.TestCase):
     def test_cash_words(self):
         self.assertEqual([is_cash(text) for text in ("สด", "ชำระโดยเงินสด", "Cash", "โอนเงิน", "เช็ค / เงินสด", "")],
                          [True, True, True, False, False, False])
+
+    def test_only_the_ticked_box_counts(self):
+        # 12-23：读法把整排选项抄下来；原来按第一个出现的词认，没勾的也算
+        for text, code in (("[ ] cash [x] transfer", "transfer"), ("☐ เงินสด ☑ โอนเงิน", "transfer"), ("( ) เงินสด (/) เงินโอน", "transfer"),
+                           ("☑ เงินสด ☐ เครดิต", "cash"), ("☐ เงินสด ☑ เครดิต 30 วัน", "credit"), ("เงินสด ☑ โอน ☐", "cash"),
+                           ("ชำระโดย: □ เงินสด ■ เช็ค", "cheque"), ("□ เงินสด □ เช็ค □ โอน", ""), ("เงินสด [ ] โอน [ ]", ""),
+                           ("☑ เงินสด ☑ เครดิต", "")):
+            self.assertEqual(read(text), code, text)
+        self.assertEqual([ticked("cheque (CA-SCB 1234)"), is_cash("☐ เงินสด ☑ โอน"), is_cash("☑ เงินสด ☐ โอน")],
+                         ["cheque (CA-SCB 1234)", False, True])
+
+    def test_not_paid_and_not_this_way(self):
+        for text in ("unpaid", "UNPAID", "not paid", "ยังไม่ได้ชำระเงินสด", "ค้างชำระ"):
+            self.assertEqual(read(text), "credit", text)
+        for text in ("ไม่ใช่เงินสด", "not cash", "เงินสด / เครดิต", "cash on delivery", "discount cash 2%", "cheque (โปรดจ่ายเช็คในนามบริษัท)",
+                     "กรุณาโอนเงินเข้าบัญชี"):  # 「不是现金」不推成赊；请对方开支票 / 转账、货到付款还没付
+            self.assertEqual((read(text), unclear({"payment_method": text}, "tax_invoice")), ("", True), text)
+        self.assertEqual([read(text) for text in ("ไม่ใช่เงินสด โอนเงิน", "Paid", "ชำระเงินแล้ว", "Master", "petty cash")],
+                         ["transfer", "other", "other", "other", "cash"])
+        self.assertFalse(unclear({"payment_method": " "}))
+
+    def test_a_receipt_that_says_unpaid_contradicts_itself(self):
+        self.assertEqual([contradicts({"payment_method": text}, kind) for text, kind in
+                          (("unpaid", "receipt"), ("unpaid", "tax_invoice"), ("☐ unpaid ☑ paid", "receipt"), ("เครดิต 30 วัน", "receipt"))],
+                         [True, False, False, False])
 
     def test_due_date(self):
         def at(method=None, notes=None, printed_due=None, day=DAY):

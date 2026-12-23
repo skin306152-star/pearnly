@@ -42,8 +42,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, line_basis, pack_lines, reuse, new_item_negallow, posting_profile, service_vat
-from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
+from pearnly_core.express_rules.push import reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push.payment import payment_verdict, payment_written, sale_payment_unclear
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
 NEW = "__new__"
@@ -692,7 +692,8 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["payment"] = value
             used("payment", party_key)
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
-        elif guided:
+        elif guided or sale_payment_unclear(fields):
+            # 票面写了付款、却定不出已收还是赊的，所有入口都问（12-23），不按票种写成赊销；一个字没写的照旧
             needed.append(_payment_question(party_key, name, fields, guided))
         # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
         _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book)

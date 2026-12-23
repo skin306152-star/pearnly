@@ -663,15 +663,15 @@ DOCUMENT_SUBJECT = "document:"  # 这张单自己定的那一项的归类键前�
 
 
 def document_payment_item(doc, fields, direction):
-    """这张进项单自己的现 / 赊（单据上人定的 ``posting_payment_manual``，同复核页改付款方式；付款判定的第一级，压过账套记忆）：
+    """这张单自己的现 / 赊（单据上人定的 ``posting_payment_manual``，同复核页改付款方式；付款判定的第一级，压过账套记忆）：
     单独一项、已定（来源「这张单上人定的」）、能再改；没有回 None。已推出去的不列（同 planned）。"""
     from pearnly_core.express_rules.push import choices as choice_rules
 
     value = str(fields.get("posting_payment_manual") or "").strip()
-    if direction != "purchase" or value not in choice_rules.PAYMENT_VALUES \
+    if direction not in ("purchase", "sales") or value not in choice_rules.PAYMENT_VALUES \
             or getattr(doc, "last_push_status", None) in ("pending", "success"):
         return None
-    return {"kind": PAYMENT, "subject": DOCUMENT_SUBJECT + doc.name, "label": str(fields.get("seller_name") or ""),
+    return {"kind": PAYMENT, "subject": DOCUMENT_SUBJECT + doc.name, "label": str(fields.get("buyer_name" if direction == "sales" else "seller_name") or ""),
             "value": value, "source": card.DOCUMENT, "direction": direction,
             "options": [{"code": code} for code in choice_rules.PAYMENT_VALUES]}
 
@@ -684,9 +684,10 @@ def _set_document_payment(doc, value) -> int:
 
     fields = primary_page_fields(json.loads(doc.pages or "[]"))
     direction = str(fields.get("direction") or "")
-    if direction != "purchase" or value not in choice_rules.PAYMENT_VALUES:
+    if direction not in ("purchase", "sales") or value not in choice_rules.PAYMENT_VALUES:
         frappe.throw(_("cowork.choice.invalid"))
-    subject = choice_rules.supplier_subject(direction, fields.get("seller_tax"), fields.get("seller_name"))
+    side = "buyer" if direction == "sales" else "seller"
+    subject = choice_rules.supplier_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_name"))
     return int(bool(service._document_payment(doc, fields, direction,
                                               [{"kind": PAYMENT, "subject": subject, "value": value}])))
 

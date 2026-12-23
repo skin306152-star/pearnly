@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-# 付款字段里代表"已付/现金"的信号(归一小写匹配)。
-_PAID_TOKENS = ("paid", "cash", "qr", "promptpay", "prompt_pay", "transfer", "เงินสด", "จ่ายแล้ว")
+from pearnly_core.tax_documents import payment_terms
 
 SRC_MANUAL = "manual"  # F5 · 复核屏人工裁决(posting_payment_manual)· 最高优先级
 SRC_EXPLICIT = "explicit"  # 票面付款字段(payment_status/method)直接给出
@@ -22,11 +21,42 @@ SRC_NONE = ""  # 全无信号 · 留给各 mapper 的固定默认
 
 
 
+def _face(fields: Dict[str, Any]) -> Optional[bool]:
+    """票面自己写明的(付款状态优先,其次付款方式栏):True 已付 / False 赊 / None 没写明。方式栏的字怎么认只有
+    ``tax_documents.payment_terms`` 一份(12-23;原来这里按「包含」认,「unpaid」「不是现金」、没勾的框都当成已付)。"""
+    fields = fields or {}
+    status = str(fields.get("payment_status") or "").strip().lower()
+    if status == "paid":
+        return True
+    if status in ("unpaid", "credit"):
+        return False
+    if not str(fields.get("payment_method") or "").strip():
+        return None  # 只有备注的不在这里认:识别时已认进付款状态,旧票照旧
+    code = payment_terms.settled(fields, fields.get("document_type"))
+    return None if not code else code != payment_terms.CREDIT
+
+
 def payment_written(fields: Dict[str, Any]) -> bool:
     """票面自己写明了现购 / 赊购（付款状态或付款方式，即下面漏斗的第②级）：任务默认值与记过的选择都不盖它。"""
-    status = str((fields or {}).get("payment_status") or "").strip().lower()
-    method = str((fields or {}).get("payment_method") or "").strip().lower()
-    return status in ("paid", "unpaid", "credit") or bool(method and any(tok in method for tok in _PAID_TOKENS))
+    return _face(fields) is not None
+
+
+def payment_contradicts(fields: Dict[str, Any]) -> bool:
+    """收据上印着「未付」:票面与票种相反,哪一边都不能替人定。付款状态已定的(识别给的、人改的)不算。"""
+    return _face(fields) is None and payment_terms.contradicts(fields or {}, (fields or {}).get("document_type"))
+
+
+def sale_payment_unclear(fields: Dict[str, Any]) -> bool:
+    """销售票写了付款、却定不出已收还是赊,要人定(12-23)。收据本身就说明已收,只在它印着「未付」时才问;
+    一个字没写的不在此列(照旧按票种)。采购没写明的本来就都问。"""
+    from pearnly_core.express_rules.push.field_rules import doc_type_payment_hint
+
+    fields = fields or {}
+    if _face(fields) is not None:
+        return False
+    if doc_type_payment_hint(fields.get("document_type")) is True:
+        return payment_contradicts(fields)
+    return payment_terms.unclear(fields, fields.get("document_type"))
 
 
 def payment_verdict(
@@ -56,14 +86,11 @@ def payment_verdict(
     if manual == "credit":
         return False, SRC_MANUAL
 
-    status = str(fields.get("payment_status") or "").strip().lower()
-    if status == "paid":
-        return True, SRC_EXPLICIT
-    if status in ("unpaid", "credit"):
-        return False, SRC_EXPLICIT
-    method = str(fields.get("payment_method") or "").strip().lower()
-    if method and any(tok in method for tok in _PAID_TOKENS):
-        return True, SRC_EXPLICIT
+    face = _face(fields)
+    if face is not None:
+        return face, SRC_EXPLICIT
+    if payment_contradicts(fields):
+        return None, SRC_NONE
 
     # 票种语义(收据=已付 / 税票=赊)。旧线上汇总表批量建单的「合成票种跳过本层」分支随该功能一起删掉
     # (新平台只处理采购票与销售票,用户 2026-09-28)。
