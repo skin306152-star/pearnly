@@ -15,8 +15,12 @@
 全部记费用」一次答完整张、「记费用」在大存货表里也有按钮，判定那边逐行一题一问。答完记进账套记忆，判定重算时这些行就是已定、不再问。
 
 一张一张问、答完怎么接（写账前置判定、出卡）、取消（= 卡片「取消」）都在 `line.ask`；这里只出题、认按钮，状态存在交进来的 LINE 会话载荷
-``payload[ASKING]`` 里（与上传前的选择同一个会话、同样 30 分钟），由 `line.ask` 存回。按钮只认当前在问的这一项。
+``payload[ASKING]`` 里（与上传前的选择同一个会话、同样 30 分钟），由 `line.ask` 存回。
+
+按钮认「哪张票的哪一次提问」（:func:`_stamped`）：每次出题、每列一组可选项都换一个号，按钮带着票名与号。D-42（12-23）：原来只带行号与
+第几个，点了上一张票的按钮会把答案记到（或取消）正在问的这张，换了搜索词后点上一组的序号会选成别的存货。
 """
+import secrets
 from urllib.parse import parse_qs, urlencode
 
 import frappe
@@ -49,6 +53,21 @@ def _button(label, **params):
 
 def _message(text, items):
     return {"type": "text", "text": text, "quickReply": {"items": items[:MAX_RESULTS] + [_button(_("Cancel"), v="cancel")]}}
+
+
+def _stamped(asking, messages, again=False) -> list:
+    """给这次提问的按钮（含「取消」）带上票名 ``n`` 与这一次的号 ``q``，号记在 ``asking`` 里；``again``：同一次提问重出，号不变。"""
+    if not again or not asking.get("q"):
+        asking["q"] = secrets.token_hex(4)
+    for message in messages:
+        for item in (message.get("quickReply") or {}).get("items") or ():
+            item["action"]["data"] += "&" + urlencode({"n": asking["history"], "q": asking["q"]})
+    return messages
+
+
+def _mine(asking, params) -> bool:
+    """按钮是不是这张票、这一次提问的；没带号的（这版之前发出去的）不是。"""
+    return bool(asking.get("q")) and params.get("n") == asking["history"] and params.get("q") == asking["q"]
 
 
 # ── 识别完：算这张票要问的行（推送侧经钩子 ``cowork_line_items``，LINE 不导入推送 / 单据域）────────────────
@@ -237,7 +256,20 @@ def start(payload, history) -> dict | None:
     if not rows:
         return None
     payload[ASKING] = {"history": history, "rows": rows, "i": None, "answers": []}
-    return first_question(history, rows)
+    return _stamped(payload[ASKING], [first_question(history, rows)])[0]
+
+
+def renew(payload) -> list:
+    """按钮点回来不认时：这次提问还没有号（这版上线时正答到一半，存着的题按钮都没带号）就把当前这一项重新出一次；有号的由 `line.ask`
+    原样重带在问的那道题，回空。"""
+    asking = payload.get(ASKING)
+    if not asking or not asking.get("rows") or asking.get("q"):
+        return []
+    for key in ("search", "offered", "offered_labels"):  # 正列着找到的存货：回到这一项开头
+        asking.pop(key, None)
+    question = (_neg_question(asking) if asking.get("neg") else first_question(asking["history"], asking["rows"])
+                if asking.get("i") is None else _row_question(asking))
+    return _stamped(asking, [question])
 
 
 def finish(payload) -> list:
@@ -267,14 +299,25 @@ def _save(asking, answers):
 
 
 def answer(payload, data) -> tuple:
-    """快捷回复点回来的一步 → ``(状态, 要回的消息)``。只认当前在问的这一张、这一项；旧按钮回「这个选项已经不是当前的」。"""
+    """快捷回复点回来的一步 → ``(状态, 要回的消息)``。只认当前在问的这一张、这一次提问（:func:`_mine`，「取消」也一样）；旧按钮回「这个选项已经
+    不是当前的」，什么都不记。"""
+    params = {key: values[0] for key, values in parse_qs(data or "").items()}
+    asking = payload.get(ASKING)
+    if not asking or not asking.get("rows") or not _mine(asking, params):
+        return _stale()
+    return _taken(payload, asking, params)
+
+
+def _taken(payload, asking, params) -> tuple:
+    """认下的一个回答（点的按钮、打的序号）：记下，接着问的那道题换新号。"""
+    status, messages = _answer(payload, asking, params)
+    return status, _stamped(asking, messages) if status == PENDING else messages
+
+
+def _answer(payload, asking, params) -> tuple:
     from pearnly_core.express_rules.push.choices import EXPENSE, NEW
 
-    params = {key: values[0] for key, values in parse_qs(data or "").items()}
     value = params.get("v") or ""
-    asking = payload.get(ASKING)
-    if not asking or not asking.get("rows"):
-        return _stale()
     if value == "cancel":
         return CANCELLED, []
     if asking.get("neg") or value in (NEG_YES, NEG_NO):
@@ -346,19 +389,24 @@ def _answered(asking, value, shown):
     return DONE, []
 
 
-def typed_choice(payload, text) -> str | None:
-    """这一步列着序号（找到的存货、要选的仓）时打的数字＝点第几个按钮：回那个按钮的回传数据（交 :func:`answer`）；不是序号回 None。"""
+def typed(payload, text) -> tuple | None:
+    """这一步列着序号（找到的存货、要选的仓）时打的数字＝点此刻这一组的第几个按钮，回法同 :func:`answer`；不是序号回 None。"""
+    params = _typed_choice(payload, text)
+    return _taken(payload, payload[ASKING], params) if params else None
+
+
+def _typed_choice(payload, text) -> dict | None:
     asking = payload.get(ASKING) or {}
     current = asking.get("i")
     if current is None or not asking.get("rows"):
         return None
     if asking.get("search") and asking.get("offered"):
         index = typed_number(text, len(asking["offered"]))
-        return None if index is None else urlencode({"a": ACTION, "v": "o", "i": current, "k": index})
+        return None if index is None else {"v": "o", "i": str(current), "k": str(index)}
     row = asking["rows"][current]
     if row.get("kind") == "location" and not asking.get("search"):  # 仓多于 12 个时没列序号：打的数字是编号，交 :func:`search`
         index = typed_number(text, len(row.get("options") or []))
-        return None if index is None else urlencode({"a": ACTION, "v": "loc", "i": current, "k": index})
+        return None if index is None else {"v": "loc", "i": str(current), "k": str(index)}
     return None
 
 
@@ -368,6 +416,10 @@ def search(payload, text) -> list | None:
     asking = payload.get(ASKING) or {}
     if not asking.get("search") or asking.get("i") is None or not str(text or "").strip():
         return None
+    return _stamped(asking, _found(asking, text))
+
+
+def _found(asking, text) -> list:
     wanted = str(text).strip()
     row = asking["rows"][asking["i"]]
     if row.get("kind") == "location":
@@ -376,6 +428,7 @@ def search(payload, text) -> list | None:
     options = [found for found in (find(asking["history"], wanted[:60], MAX_RESULTS + 1, row) if find else [])
                if found.get("code")]
     if not options:
+        asking.pop("offered", None)  # 上一组已不在眼前：接着打的数字不再当它的序号
         return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _row_question(asking)]
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     more, options = len(options) > MAX_RESULTS, options[:MAX_RESULTS]
@@ -395,6 +448,7 @@ def _search_location(asking, row, wanted) -> list:
     found = [option for option in row.get("options") or ()
              if folded in str(option.get("code") or "").casefold() or folded in str(option.get("name") or "").casefold()]
     if not found:
+        asking.pop("offered", None)
         return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _location_question(asking)]
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     asking["offered"] = [option["code"] for option in found]
@@ -405,4 +459,4 @@ def _search_location(asking, row, wanted) -> list:
 
 
 __all__ = ["ACTION", "ASKING", "CANCELLED", "DONE", "PENDING", "STALE", "active", "answer", "finish", "first_question", "is_step",
-           "rows_of", "search", "start", "typed_choice"]
+           "renew", "rows_of", "search", "start", "typed"]
