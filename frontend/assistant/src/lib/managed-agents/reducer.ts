@@ -487,6 +487,45 @@ function withoutStopping(progress: Projection["progress"]): Projection["progress
   return next;
 }
 
+/** 这个代录任务的收尾那句撤掉（原地改这份草稿）。 */
+function dropEnd(messages: ThreadMessage[], task: string): void {
+  for (let i = 0; i < messages.length; i++) {
+    const content = messages[i]!.content;
+    if (content.some((part) => (part as { operatorTask?: string }).operatorTask === task)) {
+      messages[i] = withContent(messages[i]!, content.filter((part) => (part as { operatorTask?: string }).operatorTask !== task));
+    }
+  }
+}
+
+/** 代录任务又在录了（点了继续 / 重试，服务端 ``pop_<任务>_st_run_…``）：上一轮的收尾那句与报告撤掉，同重放（在录时服务端不投影它们）。
+ *  不撤的话，正在重录时对话里还写着「失败 1 张」（12-23）。 */
+function withoutOldEnd(messages: readonly ThreadMessage[], id: string): readonly ThreadMessage[] {
+  const task = /^pop_(.+)_st_run_/.exec(id)?.[1];
+  const ended = (message: ThreadMessage) => message.content.some((part) => (part as { operatorTask?: string }).operatorTask === task);
+  if (!task || !messages.some(ended)) return messages;
+  const next = messages.map((message) => {
+    if (!ended(message) || !message.metadata?.custom?.report) return message;
+    const { report: _report, ...custom } = message.metadata.custom;
+    return { ...message, metadata: { ...message.metadata, custom } };
+  });
+  dropEnd(next, task);
+  return next;
+}
+
+/** 代录的一张单又排上了（进度比它的结论新）：旧结论撤掉，同重放。不撤的话步骤组标题还数着「1 个失败」（12-23）。 */
+function withoutOldResult(messages: readonly ThreadMessage[], event: ProgressEvent): readonly ThreadMessage[] {
+  const found = event.tool_use_id ? findToolPart(messages, event.tool_use_id) : null;
+  const part = found ? messages[found.mi]!.content[found.pi] : undefined;
+  if (!found || part?.type !== "tool-call" || part.toolName !== "operator_document" || part.result === undefined) return messages;
+  if ((serverTime(event.processed_at) ?? 0) <= (serverTime(part.resultAt) ?? Infinity)) return messages;
+  const next = draft(messages);
+  updatePart(next, found.mi, found.pi, (p) => {
+    const { result: _result, isError: _isError, resultAt: _resultAt, ...rest } = p as ToolPart;
+    return rest;
+  });
+  return next;
+}
+
 /** 点了停止、服务端还没回话：代录的整段进度当场换成「正在停止」（12-23 D-27）；没有整段进度的（普通对话）不动。 */
 export function markStopping(state: Projection): Projection {
   const known = state.progress.get("");
@@ -556,7 +595,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
         (stage(event.label) === stage(known.label) && event.done >= known.done);
       const newer = !known || at > was || (at === was && ahead);
       if (!newer) return state;
-      return { ...state, progress: new Map(state.progress).set(key, event) };
+      return { ...state, messages: withoutOldResult(state.messages, event), progress: new Map(state.progress).set(key, event) };
     }
 
     // ---------------------------------------------------------------- turns
@@ -620,7 +659,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       // only after every parked id is answered.
       return {
         ...state,
-        messages: stripUnresolvedApprovals(state.messages),
+        messages: withoutOldEnd(stripUnresolvedApprovals(state.messages), event.id),
         isRunning: true,
         waitingIds: [],
         parkedIds: [],
@@ -808,14 +847,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
         // 同一个代录任务只留最新那句收尾（12-18 真机：先「失败 1 张」，点继续写成后又出「已录入 RR…」，两句并排、互相矛盾）：
         // 服务端每次只投影当前那一句，页面这次打开里早先收到的那句按任务撤掉（重放时本来就只有最新一句）
         const task = end.task || "";
-        if (task) {
-          for (let i = 0; i < messages.length; i++) {
-            const content = messages[i]!.content;
-            if (content.some((part) => (part as { operatorTask?: string }).operatorTask === task)) {
-              messages[i] = withContent(messages[i]!, content.filter((part) => (part as { operatorTask?: string }).operatorTask !== task));
-            }
-          }
-        }
+        if (task) dropEnd(messages, task);
         const mi = currentAssistantIndex(messages, event.processed_at);
         const msg = messages[mi]!;
         const report = end.report?.url ? { report: { filename: end.report.filename ?? "", url: end.report.url } } : {};

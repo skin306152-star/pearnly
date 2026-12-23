@@ -37,7 +37,14 @@ feed({ type: "agent.tool_use", id: "pop_t_d1", name: "operator_document", proces
 const stopped = { count: state.messages.length, key: key() };
 assert.equal(enteredDocs(state.messages).size, 0);
 // 点了继续、又排上：指纹变（结果卡从「失败」换成在写）
-feed({ type: "pearnly.progress", id: "pop_t_d1_q4", processed_at: at(4), tool_use_id: "pop_t_d1", done: 0, total: 0, label: "queued" });
+const texts = () => state.messages.flatMap((m: any) => m.content.filter((p: any) => p.type === "text").map((p: any) => p.text));
+assert.ok(texts().includes("未完成 1 张"));
+feed({ type: "session.status_running", id: "pop_t_st_run_4", processed_at: at(4) },
+  { type: "pearnly.progress", id: "pop_t_d1_q4", processed_at: at(4), tool_use_id: "pop_t_d1", done: 0, total: 0, label: "queued" });
+// 正在重录：上一轮的「未完成 1 张」与这张的失败结论都撤掉（同重放），不和「录入中」并排
+assert.ok(!texts().includes("未完成 1 张"));
+const step = () => state.messages.flatMap((m: any) => m.content).find((p: any) => p.toolCallId === "pop_t_d1") as any;
+assert.ok(step().result === undefined && !step().isError);
 const queued = key();
 assert.notEqual(queued, stopped.key);
 // 录成：收尾那句换掉旧的、并在同一条消息里——条数不变（原来就靠它），指纹变
