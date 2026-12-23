@@ -19,6 +19,7 @@ import types
 import unittest
 from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
@@ -32,6 +33,10 @@ COMMITS = []
 frappe.db = types.SimpleNamespace(commit=lambda: COMMITS.append("commit"), rollback=lambda: COMMITS.append("rollback"),
                                   get_value=None)
 frappe.clear_messages = lambda: None
+frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
+frappe.QueryTimeoutError = type("QueryTimeoutError", (Exception,), {})
+LOGGED = []
+frappe.log_error = lambda title="", **kw: LOGGED.append(title)
 
 
 def _throw(message, exc=ValueError):
@@ -431,6 +436,45 @@ class Confirm(Base):
         self.assertEqual((docs["I:LI-BAD"]["status"], docs["I:LI-BAD"]["reason_text"]), ("failed", "Supplier is required"))
         self.assertEqual(docs["I:LI-1"]["status"], "queued")
         self.assertIn("rollback", COMMITS)
+
+
+    def _failing(self, *errors):
+        """LI-2 前几次提交抛这几个错，之后照常；LI-1 照常。"""
+        self.records["LI-2"] = Record({**self.records["LI-1"], "name": "LI-2"})
+        left, submit = list(errors), self.submit
+
+        def failing(name):
+            if name == "LI-2" and left:
+                raise left.pop(0)
+            return submit(name)
+
+        intake.submit_chat = failing
+        LOGGED.clear()
+
+    def test_a_database_conflict_on_one_ticket_is_tried_again(self):
+        self._failing(frappe.QueryDeadlockError(1213, "Deadlock found"))
+        with mock.patch("time.sleep"):
+            docs = G.confirm(CTX, ["I:LI-1", "I:LI-2"], "guide:RUN1:5")["docs"]
+        self.assertEqual([row["status"] for row in docs], ["queued", "queued"])
+        self.assertEqual([name for name, _session in SUBMITTED], ["LI-1", "LI-2"])
+
+    def test_a_ticket_that_keeps_failing_does_not_hide_the_one_already_entered(self):
+        """12-23 实验栈：第 2 张撞死锁，整张卡写「处理出错」，看不出第 1 张已经入账。"""
+        for errors, said in (([frappe.QueryDeadlockError(1213, "Deadlock found")] * 9, "Please try again later"),
+                             ([RuntimeError("list index out of range")], "")):
+            SUBMITTED.clear()
+            self._failing(*errors)
+            with mock.patch("time.sleep"), mock.patch.object(frappe, "throw", lambda message: _throw(message, frappe.ValidationError)):
+                first, second = G.confirm(CTX, ["I:LI-1", "I:LI-2"], "guide:RUN1:5")["docs"]
+            self.assertEqual((first["status"], second["status"], second["doc_id"]), ("queued", "failed", "I:LI-2"))
+            self.assertEqual(second["reason_text"], said)       # 程序自己的报错原文不上卡
+            self.assertEqual(LOGGED, [] if said else ["ERP guide submit failed"])
+
+    def test_waiting_for_a_lock_with_nothing_entered_yet_goes_back_to_the_confirm_step(self):
+        self._failing(*[frappe.QueryTimeoutError(1205, "Lock wait timeout")] * 9)
+        with mock.patch("time.sleep"), mock.patch.object(frappe, "throw", lambda message: _throw(message, frappe.ValidationError)):
+            self.assertRaises(frappe.ValidationError, G.confirm, CTX, ["I:LI-2"], "guide:RUN1:5")
+            self.assertEqual(SUBMITTED, [])
 
 
 class Result(Base):

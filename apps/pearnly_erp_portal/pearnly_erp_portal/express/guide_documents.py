@@ -505,7 +505,9 @@ def restore(ctx, doc_ids) -> dict:
 
 def confirm(ctx, doc_ids, consent) -> dict:
     """直写：逐张用网页同一个入账函数提交（提交即排直写，带上这段对话：写进本对话账套、过写入计划的门）。代录不经这里。
-    一张提交不了（还有没定的行、付款没定、规则不过）这一张留下、原因原样，其余照常。``consent`` 由引擎存档。"""
+    一张提交不了（还有没定的行、付款没定、规则不过、出错）这一张留下、原因原样，其余照常。``consent`` 由引擎存档。"""
+    from pearnly_core.assistant.guide import reasons
+    from pearnly_core.transaction import conflicts
     from pearnly_erp_portal.express import conversation
     from pearnly_erp_portal.integrations import intake as chat_intake
 
@@ -526,14 +528,20 @@ def confirm(ctx, doc_ids, consent) -> dict:
                 docs.append({"doc_id": doc_id, "status": HELD, "reason": problem,
                              "reason_text": _held_text(row)})  # loop-query: 留下的那张查一次这家的仓数，最多 DOCS_MAX 张
                 continue
+            frappe.db.commit()  # 核的时候记住的付款写回了记录：先落下，下面这一张整笔重来时不带走
             try:
-                # 逐张用网页同一个入账函数提交、一张一事务（同代录开录 `operator._submit_intake`）
-                created = chat_intake.submit_chat(row.name)  # loop-query: 一张一事务提交，最多 DOCS_MAX 张
-            except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+                # 逐张用网页同一个入账函数提交、一张一事务（同代录开录 `operator._submit_intake`）；撞数据库冲突整笔重来，同网页提交
+                # （`purchasing.api._fresh`）：固定请求号，重来只有一张
+                created = conflicts.attempt(chat_intake.submit_chat, row.name, busy=True)  # loop-query: 一张一事务提交，最多 DOCS_MAX 张
+            except Exception as error:  # noqa: BLE001 — 只说这一张：前面几张已经入账，不能整张卡写成失败（12-23）
                 frappe.db.rollback()
                 frappe.clear_messages()
+                if conflicts.is_busy(error) and not any(item["status"] == QUEUED for item in docs):
+                    raise  # 一张都没入账：留在确定那一步，用原按钮再交（`guide.run._busy_back`）
+                if not isinstance(error, (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError)):
+                    frappe.log_error(title="ERP guide submit failed", reference_doctype=chat_intake.DOCTYPE, reference_name=row.name)
                 # 网页同一个入账函数拒了（单位未定义、主档停用……）：这一张没办成、原因原样（结果卡状态「失败」，同代录块）
-                docs.append({"doc_id": doc_id, "status": FAILED, "reason_text": str(error)[:300]})
+                docs.append({"doc_id": doc_id, "status": FAILED, "reason_text": reasons.failure(error)[1][:300]})
                 continue
             frappe.db.commit()  # 一张一提交：后面一张出错回滚不带走前面已入账的
             if created.get("duplicate"):
