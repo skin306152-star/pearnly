@@ -7,7 +7,9 @@
 - 只记库存品（STKTYP 0），单价 0 的行（赠品）不算；
 - 价 = 明细那一行的 UNITPR（票面单位的价，现购现销含税），单位、倍数、折扣同那一行——折扣空着就清空，否则下次手工录会带出上一张的折扣；
 - 主档上的日期比单据日晚（倒填的单）时，价和日期都不动；同一天的后录盖先录；
-- 退货、库存单、调拨不动；作废不回退。
+- 退货、库存单、调拨不动；作废不回退；
+- **有意不同**（:data:`FOREIGN_UNITS`，主会话 12-23 先这样，用户定）：按主档没有的单位记的行（2 打 × 120）不更新。原生会按打记，但下次手工
+  开新行时单位格是「个」、单价却带出每打的 120，采购那边不提示，没留意就存，进价高 12 倍。
 """
 
 from __future__ import annotations
@@ -19,9 +21,11 @@ import dbf
 
 from . import dbf_schema as S
 from . import shared_write as W
+from . import stock_units
 from .logger import get_logger
 
 log = get_logger(__name__)
+FOREIGN_UNITS = False  # 主档没有的单位要不要也记进最近价：False 不记；改成 True 就和原生一样
 STKTYP_STOCK = "0"  # 库存品；服务品（1–5 型）原生不记最近价
 
 PRICE, UNIT, FACTOR, DISCOUNT, DAY = range(5)
@@ -54,6 +58,13 @@ def _changes(read, names, day, value) -> Dict[str, object]:
     return {name: (*value, day)[part] for name, part in names.items()}
 
 
+def _kept(account_dir, code: str, value) -> bool:
+    """这一行的价记不记：主档没有的单位（倍数不是 1）看 :data:`FOREIGN_UNITS`。"""
+    if FOREIGN_UNITS or value[FACTOR] in (0, 1):
+        return True
+    return stock_units.is_own(stock_units._master(account_dir, code), str(value[UNIT]).strip())
+
+
 def record(account_dir, day, rec: W.Recorder) -> None:
     """``rec`` 里本单的明细都记好以后调用一次。老账套没有这几栏、服务品、直接记科目的行都不写。
 
@@ -62,6 +73,9 @@ def record(account_dir, day, rec: W.Recorder) -> None:
 
     wanted: Dict[Tuple[str, str], Tuple[float, str, float, str]] = {}
     for key, rows in _priced(rec).items():
+        rows = [value for value in rows if _kept(account_dir, key[0], value)]
+        if not rows:
+            continue
         if len(set(rows)) > 1:
             # 同一张单里同一件品几行价不同：原生记哪一行，手头的样本互相矛盾，等 12-24 真机实录；定下来之前不动主档
             log.info("最近价：%s 在本单有 %d 种价，不记", key[0], len(set(rows)))

@@ -402,7 +402,7 @@ def write_stock_lines(
             if item and (book.total_balance(item["stkcod"]) > 0 or book.has_cost((item["stkcod"], loc or main))):
                 # ① 复用(有正库存):真扣库存 + 照原生取价结转 COGS(``stock_costing``)
                 # 包装单位按 Express 主档系数换成库存单位动结存、算成本(stock_units;验收 10-25)
-                units = stock_units.resolve(account_dir, item["stkcod"], unit, qty, it.get("factor"))
+                units = stock_units.resolve(account_dir, item["stkcod"], unit, qty, it.get("factor"), printed=True)
                 base = float(units.base_qty)
                 out = book.take(item["stkcod"], (item["stkcod"], loc or main), units.base_qty, posopr=S.STCRD_POSOPR, seq=seq)
                 cogs = float(out.value)
@@ -452,7 +452,7 @@ def write_stock_lines(
                     else:
                         cost = float(Decimal(str(it.get("cost") or "0")))
                         reason = REASON_COST_GIVEN if cost > 0 else reason
-                units = stock_units.resolve(account_dir, basis.stkcod, unit, qty, it.get("factor"))
+                units = stock_units.resolve(account_dir, basis.stkcod, unit, qty, it.get("factor"), printed=True)
                 base = float(units.base_qty)
                 book.extend([(basis.stkcod, loc or main)])
                 out = book.take(basis.stkcod, (basis.stkcod, loc or main), units.base_qty, posopr=S.STCRD_POSOPR, seq=seq,

@@ -7,7 +7,11 @@ Express 原生记法（S 盘真账 6902ASC / 6907GIZ 只读核对）：商品主
 结存（STMAS / STLOC）一律按 ``XTRNQTY`` 动。
 
 认法：行上的单位按这套账的单位表解析成码（`unit_code.resolve`），是这件商品三个包装单位之一且系数不是 1 → 照原生记法写；
-不是这件商品的单位、但来源（ERP）给了自己的换算率 → 换成库存单位写（``TQUCOD`` = 库存单位、``TFACTOR`` = 1、数量 × 换算率）；
+不是这件商品的单位、但来源给了自己的换算率 →
+  - 进货、销货、退货、收银日汇总、代录（``printed=True``）：也照原生记票面数量、票面单位、倍数、每包价（D-45，12-23；真机手工录「2 หล × 12」
+    的赊购、赊销、现购、现销、退货都这样存，主档的单位不变，原样改存一字不动）。单位表里没有这个单位、或票面数量的小数位账套录不进时，
+    照下一条；
+  - 库存单、盘点、调拨：换成库存单位写（``TQUCOD`` = 库存单位、``TFACTOR`` = 1、数量 × 换算率），原生怎么记还没有样本；
 都不是 → 按 1 写、单位码写这件商品的库存单位码并记日志（单位码只认商品自己的，固定映射表只在没有主档时兜底）。
 """
 
@@ -90,11 +94,24 @@ def _master(account_dir, stkcod: str) -> Optional[dict]:
     return None
 
 
-def resolve(account_dir, stkcod: str, unit: str, qty, given_factor=None) -> Units:
+def is_own(master: Optional[dict], code: str) -> bool:
+    """这个单位码是不是这件商品主档上的（库存单位或三个包装单位）。"""
+    return bool(master) and code in {str(master.get(field) or "").strip() for field in ("QUCOD", *(unit for unit, _factor in _PACKS))}
+
+
+def _typable(account_dir, qty: Decimal) -> bool:
+    """票面数量录不录得进这本账套的数量格；设置读不到当录得进（直写另有一道核，读不到就不写，``price_digits``）。"""
+    try:
+        return price_digits.quantity_fits(qty, price_digits.places(account_dir, price_digits.QTY_FIELD))
+    except price_digits.Unknown:
+        return True
+
+
+def resolve(account_dir, stkcod: str, unit: str, qty, given_factor=None, *, printed: bool = False) -> Units:
     """这一行（存货 ``stkcod``、单位 ``unit``、数量 ``qty``）照 Express 怎么写。``given_factor``：来源自己的换算率（ERP 商品单位表）。
 
     单位码一律用这件商品自己在 STMAS 上的单位（库存单位 QUCOD 或三个包装单位）；行上的单位不是它的单位时写库存单位码、记日志
-    （主会话 10-25：固定映射表只在没有主档时兜底）。"""
+    （主会话 10-25：固定映射表只在没有主档时兜底）。``printed``：主档没有的单位照票面记，见模块说明；只有库存数量用得到时不必给。"""
     qty = _dec(qty)
     unit = str(unit or "").strip()
     master = _master(account_dir, stkcod)
@@ -124,6 +141,8 @@ def resolve(account_dir, stkcod: str, unit: str, qty, given_factor=None) -> Unit
                     log.warning("存货 %s 单位 %r：ERP 换算率 %s 与 Express 系数 %s 不一致，按 Express 写", stkcod, unit, given, factor)
                 return Units(code, factor, qty, qty * factor)
     if given > 0 and given != 1:
+        if printed and code and _typable(account_dir, qty):
+            return Units(code, given, qty, qty * given)
         return Units(stock_unit or code or unit, Decimal(1), qty * given, qty * given)
     if unit and stock_unit:
         log.info("单位 %r 不是存货 %s 在 Express 的单位，按库存单位 %s 写（数量照原样）", unit, stkcod, stock_unit)
@@ -149,7 +168,7 @@ def _master_lot(account_dir, stkcod: str) -> str:
 
 
 def sale_price(units: Units, qty, unit_price, amount, digits: int) -> float:
-    """销货行按 ``units.qty`` 那个单位的单价：数量没换过的照票面单价；换成库存单位的（票面单位不是这件商品的包装）= 行金额 ÷ 换过的
+    """销货行按 ``units.qty`` 那个单位的单价：数量没换过的照票面单价；换成库存单位的（主档与单位表都没有的单位）= 行金额 ÷ 换过的
     数量，和进货同一写法（``price_digits.per_unit``）——以前照抄票面价，2 打 × 120 写成 24 个 × 120、行金额 240（D-45，12-23）。"""
     if units.qty == _dec(qty):
         return float(unit_price)
@@ -166,4 +185,4 @@ def stamp(row: dict, units: Units, base_cost=None) -> dict:
     return row
 
 
-__all__ = ["Units", "resolve", "sale_price", "stamp"]
+__all__ = ["Units", "is_own", "resolve", "sale_price", "stamp"]
