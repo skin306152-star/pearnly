@@ -257,6 +257,9 @@ DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 # 就按票面品名新建服务品，盖 26 让它诚实拒收（25 是允许负库存，库存单用）；不带的不升
 SERVICE_CHOICE_PAYLOAD_VERSION = 26
 SERVICE_CHOICES = ("code", "name", "new")
+# 报到这个版本的 CC 桌面版自己写得对「主档没有的包装 + 换算」的行（换成库存单位后单价跟着换，D-45）；没报到的交单时由服务端先换成个数。
+# 只看电脑报的最高版本，写账件不盖这个号：不挡旧版领单
+PACK_LINES_VERSION = 28
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
     "line": ("unit_code", "acccod", "stkgrp", "cost_choice", "cost", "negallow"),
