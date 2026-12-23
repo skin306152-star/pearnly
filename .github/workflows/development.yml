@@ -375,6 +375,8 @@ jobs:
         run: python3 scripts/production/test-bench-site.py
       - name: Verify the way back to everyone seeing all records only lists by default and adds that one role with the confirmed plan
         run: python3 scripts/production/test-grant-all-records.py
+      - name: Collections precheck before going live only reads
+        run: python3 tests/test_collection_own_precheck.py
       - name: Verify the daily offsite backup and restore drill contracts
         run: python3 scripts/production/test-offsite-backup.py
       - name: Verify the Windows helper and the server agree on endpoints, pairing code and downloads
@@ -431,6 +433,8 @@ jobs:
         run: python3 tests/test_erp_cc_companies.py
       - name: ERP records are seen by feature and company, not by who entered them (native If Owner narrows a role to its own; admins see everything; cashier shift close stays with the drawer owner)
         run: python3 tests/test_erp_record_scope.py
+      - name: ERP file lists follow each document's own list
+        run: python3 tests/test_erp_file_scope.py
       - name: ERP purchase list and single document endpoints answer with their columns (LIST_FIELDS and the five error constants deleted on 10-09 are back)
         run: python3 tests/test_erp_purchase_api.py
       - name: Cowork staff and managers see only their own records (documents, originals, reconciliations, scheduled tasks) until "See all records" is ticked; a task keeps its owner

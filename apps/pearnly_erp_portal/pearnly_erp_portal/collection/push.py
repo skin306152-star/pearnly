@@ -90,7 +90,7 @@ def _live(name):
         return
     for user in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"},  # bounded: 本租户的员工账号（十几到几十个）
                                pluck="name"):
-        if user != "Guest" and service.can_read(row, user=user):
+        if user != "Guest" and service.can_read(row, user=user):  # loop-query: 先判有没有收款功能，只有收款的几个人才查公司
             frappe.publish_realtime(LIVE_EVENT, {"name": name}, user=user, after_commit=True)
 
 
