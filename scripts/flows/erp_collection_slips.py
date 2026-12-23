@@ -1,8 +1,11 @@
-"""流程用例：「销售 → 收款」按日期筛选与下载收款凭证（用户 12-23）。
+"""流程用例：「销售 → 收款」按日期筛选与下载收款凭证，下载与列表同一范围：收款员只有自己的（用户 12-23）。
 
 页面（收款员；电脑与手机宽度各一遍）：列表上方选收款日期 / 录入日期、填开始与结束两格——同一天只出那一天、录入日期按整天算、
 清空后恢复；页头【下载收款凭证】→ 弹窗打开时四格日期都是当天、收款员「全部」，改了收款日期，没动过的录入日期自动清空；按收款日期、
-录入日期、收款员各下一次、组合一次，全是现金的只有汇总表，一条都没有就在弹窗里说、不出包。每个包都解开，图名与内容、汇总表的行数逐一核对。
+录入日期、收款员各下一次、组合一次，收款员「全部」一次，一条都没有就在弹窗里说、不出包。每个包都解开，图名与内容、汇总表的行数逐一核对。
+同几天里另有同事录的两笔（带凭证）：页面上的列表、收款员下拉、每个包都没有它们。
+之后按各人自己的登录会话真发请求：收款员与只勾了「团队管理」、没勾「看全部记录」的管理员只下得到自己的，点名要同事的一条都没有；主账号与勾了
+「看全部记录」的下得到全部，收款员下拉也是全部；每个人下到的与自己列表上看到的是同几条。
 
 数据只给本次（客户码 ``CF<tag>``，日期放在别的流程不用的 2026 年 2 月），`cleanup` 连凭证与导出任务一起删。
 """
@@ -23,15 +26,23 @@ from desk_list import workbook_text  # noqa: E402
 from erp_lib import JS  # noqa: E402
 
 TITLE = "收款列表按日期筛选 → 下载收款凭证（三个条件任意组合、只要一天、没有符合的）"
-OTHER = "sales@erp.regression"
+# 同事、主账号、勾了「看全部记录」的、只勾了「团队管理」的管理员（用户 12-23：没勾「看全部记录」也只有自己的）
+COLLEAGUE, OWNER, SEES_ALL, MANAGER = ("collector2@erp.regression", "admin@erp.regression", "collector3@erp.regression",
+                                       "collector4@erp.regression")
 # 键 → (收款日期, 录入时刻, 收款员, Express 单号, 现金, 几张转账凭证, 状态)；单号里的 T 换成本次标记
 ROWS = {
     "slip": ("2026-02-10", "2026-02-10 00:00:00", COLLECTOR, "RET1", 0, 1, "written"),
     "cash": ("2026-02-10", "2026-02-10 23:59:59.999999", COLLECTOR, "RET2", 50, 0, "written"),
     "two": ("2026-02-11", "2026-02-11 00:00:00", COLLECTOR, "RET3", 0, 2, "written"),
-    "mixed": ("2026-02-12", "2026-02-12 09:00:00", OTHER, "RET4", 20, 1, "written"),
-    "unwritten": ("2026-02-13", "2026-02-10 12:00:00", OTHER, "", 0, 1, "failed"),
+    "mixed": ("2026-02-12", "2026-02-12 09:00:00", COLLECTOR, "RET4", 20, 1, "written"),
+    "unwritten": ("2026-02-13", "2026-02-10 12:00:00", COLLECTOR, "", 0, 1, "failed"),
+    # 同事的：收款日期与录入日期都落在上面几次下载的条件里
+    "theirs": ("2026-02-10", "2026-02-10 08:00:00", COLLEAGUE, "RET5", 0, 1, "written"),
+    "theirs two": ("2026-02-11", "2026-02-11 08:00:00", COLLEAGUE, "RET6", 0, 2, "written"),
+    "managers": ("2026-02-12", "2026-02-12 08:00:00", MANAGER, "RET7", 0, 1, "written"),
 }
+OWN = [key for key, row in ROWS.items() if row[2] == COLLECTOR]
+ALL_DAYS = {"date_from": "2026-02-10", "date_to": "2026-02-13"}
 
 
 def prepare(lab, manifest):
@@ -39,6 +50,17 @@ def prepare(lab, manifest):
     params = {**seed(lab, manifest, tag), "tag": tag}
     made = lab.python(manifest["site"], f"""
 import base64
+from pearnly_erp_portal.access import menu, rules
+from pearnly_erp_portal.team import service as team
+for user, roles in (({COLLEAGUE!r}, [rules.COLLECTOR_ROLE, rules.LINE_ROLE]), ({SEES_ALL!r}, [rules.COLLECTOR_ROLE, rules.ALL_RECORDS_ROLE]),
+                    ({MANAGER!r}, [rules.COLLECTOR_ROLE, menu.role("team")])):
+    frappe.set_user("Administrator")
+    if not frappe.db.exists("User", user):
+        frappe.get_doc({{"doctype": "User", "email": user, "first_name": user.split("@")[0], "send_welcome_email": 0, "enabled": 1,
+                        "language": "zh", "time_zone": "Asia/Bangkok", "user_type": "System User",
+                        "roles": [{{"role": "Desk User"}}, *({{"role": role}} for role in roles)]}}).insert(ignore_permissions=True)
+    frappe.set_user({OWNER!r})
+    team.set_member_roles(user, roles=roles, companies=[{params["company"]!r}])
 frappe.set_user("Administrator")
 rows, out = json.loads({json.dumps(json.dumps(ROWS))}), {{}}
 for index, (key, (day, entered, who, docnum, cash, slips, status)) in enumerate(rows.items()):
@@ -74,7 +96,7 @@ for name in {list(params["names"].values())!r}:
         frappe.db.delete(child, {{"parent": name}})
     frappe.db.delete("ERP Collection", {{"name": name}})
 # 本次打的包：当作已过期，走产品自己的清理
-frappe.db.set_value("Pearnly Export", {{"user": {COLLECTOR!r}, "build_method": "pearnly_erp_portal.collection.vouchers.step"}},
+frappe.db.set_value("Pearnly Export", {{"build_method": "pearnly_erp_portal.collection.vouchers.step"}},
                     "expires_at", "2020-01-01 00:00:00", update_modified=False)
 service.sweep()
 frappe.db.commit()
@@ -123,7 +145,8 @@ await sleep(300); const sent=values(d); const out=await pack(d); if(d.display) d
 PACKS = {
     "按收款日期一天": ({"date_from": "2026-02-10", "date_to": "2026-02-10"}, ["slip", "cash"]),
     "按录入日期一天": ({"entry_from": "2026-02-10", "entry_to": "2026-02-10"}, ["slip", "cash", "unwritten"]),
-    "按收款员": ({"collector": OTHER}, ["mixed", "unwritten"]),
+    "收款员全部": (ALL_DAYS, OWN),
+    "按收款员": ({"collector": COLLECTOR, **ALL_DAYS}, OWN),
     "三样组合": ({"date_from": "2026-02-10", "date_to": "2026-02-12", "entry_from": "2026-02-10", "entry_to": "2026-02-11",
               "collector": COLLECTOR}, ["slip", "cash", "two"]),
 }
@@ -145,10 +168,11 @@ out.wide=document.documentElement.scrollWidth<=window.innerWidth+1; return out;"
         {"name": "弹窗默认与自动清空", "js": HELP + """
 const d=await open(); if(!d) return {error:'no dialog'};
 const today=frappe.datetime.get_today(), first=values(d);
+const people=c=>[...c.$input[0].options].map(o=>o.value).filter(v=>v&&v!=='all'), staff=[people(d.fields_dict.collector),people(P().collector)];
 await day(d.fields_dict.date_from,'2026-02-10'); await sleep(400); const moved=values(d);
 await day(d.fields_dict.entry_from,'2026-02-09'); await sleep(400); const both=values(d);
 const wide=document.documentElement.scrollWidth<=window.innerWidth+1; d.hide(); await sleep(400);
-return {today,first,moved,both,wide};""", "shot": True},
+return {today,first,moved,both,wide,staff};""", "shot": True},
         *({"name": name, "js": _download(changes)} for name, (changes, _keys) in PACKS.items()),
         {"name": "没有符合的", "js": _download({"date_from": "2020-01-01", "date_to": "2020-01-01"})},
     ]
@@ -182,6 +206,7 @@ def judge(params, results, camera_code=None):
         {"case": "changing one kind of date empties the untouched other kind, and filling it again keeps both",
          "seen": {k: dialog.get(k) for k in ("moved", "both")},
          "ok": dialog.get("moved") == ["2026-02-10", today, "", "", "all"] and dialog.get("both") == ["2026-02-10", today, "2026-02-09", "", "all"]},
+        {"case": "both collector boxes offer only the collector", "seen": dialog.get("staff"), "ok": dialog.get("staff") == [[COLLECTOR]] * 2},
         {"case": "the page and the dialog fit the screen width", "seen": [listed.get("wide"), dialog.get("wide")],
          "ok": listed.get("wide") is True and dialog.get("wide") is True},
     ]
@@ -210,6 +235,84 @@ def judge(params, results, camera_code=None):
     return checks
 
 
+# 在容器里按各人的登录会话真发请求（同浏览器走的那一层）：下拉、列表、下载，包等后台做完再取回来解开
+REQUESTS = """
+import io, time, zipfile
+import requests
+from openpyxl import load_workbook
+def send(sid, method, post=None, **params):
+    head = {"Host": SITE, "Cookie": "sid=" + sid, "Accept": "application/json"}
+    return requests.request("POST" if post is not None else "GET", "http://127.0.0.1:8000/api/method/" + method, data=post, params=params, headers=head, timeout=120)
+def ask(sid, params):
+    got = send(sid, API + "api_collection_slips_download", {"params": json.dumps(params)})
+    if got.status_code != 200:
+        return got.status_code
+    job, until = got.json()["message"]["export_job"], time.time() + 180
+    while time.time() < until:
+        state = send(sid, "pearnly_core.exports.api.status", job=job).json()["message"]
+        if state["status"] in ("done", "failed"):
+            break
+        time.sleep(1)
+    if state["status"] != "done":
+        return state
+    got = send(sid, "pearnly_core.exports.api.download", job=job)
+    if got.status_code != 200:
+        return got.status_code
+    pack = zipfile.ZipFile(io.BytesIO(got.content))
+    names = pack.namelist()
+    cells = {str(cell) for line in load_workbook(io.BytesIO(pack.read(names[0]))).active.iter_rows(values_only=True) for cell in line}
+    return {"rows": sorted(key for key, name in NAMES.items() if name in cells), "pictures": sorted(name.split("/", 1)[1] for name in names[1:]),
+            "pack": job}
+out = {}
+for who, sid in SIDS.items():
+    people = send(sid, API + "api_collection_collectors")
+    listed = send(sid, API + "api_collections", params=json.dumps(DAYS), limit=500)
+    out[who] = {"people": sorted(row["value"] for row in people.json()["message"]) if people.status_code == 200 else people.status_code,
+                "listed": sorted(NAMES_BACK[row["name"]] for row in listed.json()["message"]["items"] if row["name"] in NAMES_BACK)
+                          if listed.status_code == 200 else listed.status_code,
+                "all": ask(sid, DAYS), "colleague": ask(sid, {**DAYS, "collector": COLLEAGUE})}
+pack = out["sees all"]["all"].get("pack") if isinstance(out["sees all"]["all"], dict) else ""
+out["others"] = {who: send(sid, "pearnly_core.exports.api.download", job=pack).status_code for who, sid in SIDS.items()}
+print(json.dumps(out))
+"""
+
+
+def _people(lab, manifest, params) -> list:
+    """每种人下到的 = 自己列表上看到的：收款员、没勾「看全部记录」的管理员只有自己的；主账号、勾了的是全部。"""
+    site, users = manifest["site"], {"collector": COLLECTOR, "colleague": COLLEAGUE, "manager": MANAGER, "sees all": SEES_ALL, "owner": OWNER,
+                                     "purchase": "purchase@erp.regression"}
+    sids = {who: lab.session(site, user) for who, user in users.items()}
+    known = {"SITE": site, "API": "pearnly_erp_portal.collection.api.", "SIDS": sids, "NAMES": params["names"], "DAYS": ALL_DAYS, "COLLEAGUE": COLLEAGUE,
+             "NAMES_BACK": {name: key for key, name in params["names"].items()}}
+    try:
+        seen = lab.python(site, "\n".join(f"{key} = {value!r}" for key, value in known.items()) + REQUESTS)
+    finally:
+        for who, user in users.items():
+            lab.drop(site, user, sids[who])
+    checks = []
+    for who, user in users.items():
+        got = {key: {k: v for k, v in value.items() if k != "pack"} if isinstance(value, dict) else value for key, value in seen[who].items()}
+        if who == "purchase":
+            checks.append({"case": "someone without collections gets none of it", "seen": got, "ok": set(map(str, got.values())) == {"403"}})
+            continue
+        whole = who in ("sees all", "owner")
+        keys = sorted(key for key, row in ROWS.items() if whole or row[2] == user)
+        pack = lambda some: {"rows": sorted(some), "pictures": sorted(_expected(params, some))}  # noqa: E731
+        theirs = [key for key, row in ROWS.items() if row[2] == COLLEAGUE]
+        people = set(got["people"]) if isinstance(got["people"], list) else set()
+        checks += [
+            {"case": f"{who}: the archive has {'every collector' if whole else 'only their own'}, the same as their list",
+             "seen": {k: got[k] for k in ("listed", "all")}, "ok": got["listed"] == keys and got["all"] == pack(keys)},
+            {"case": f"{who}: asking for the colleague by name {'gives the colleague' if whole or user == COLLEAGUE else 'gives nothing'}",
+             "seen": got["colleague"], "ok": got["colleague"] == (pack(theirs) if whole or user == COLLEAGUE else 417)},
+            {"case": f"{who}: the collector box offers {'everyone' if whole else 'only themselves'}", "seen": got["people"],
+             "ok": {COLLECTOR, COLLEAGUE, MANAGER} <= people if whole else people == {user}},
+        ]
+    others = seen["others"]
+    return checks + [{"case": "an archive with everyone's slips is only for the person who asked for it", "seen": others,
+                      "ok": others.pop("sees all") == 200 and set(others.values()) == {403}}]
+
+
 def verify(lab, manifest, params, camera_code=None):
     out = lab.python(manifest["site"], f"""
 from pearnly_erp_portal.collection import api, records
@@ -235,7 +338,7 @@ for key, call in (("download", lambda: api.api_collection_slips_download({{}})),
 frappe.db.rollback()
 print(json.dumps({{"jobs": [[row.user, row.status] for row in new], "refused": refused}}))
 """)
-    return [
+    return _people(lab, manifest, params) + [
         {"case": "one finished job per archive, the collector's own, none for the empty choice", "seen": out["jobs"],
          "ok": out["jobs"] == [[COLLECTOR, "done"]] * len(PACKS)},
         {"case": "someone without collections cannot list collectors, count or download, and nobody else gets a finished archive by its number", "seen": out["refused"],

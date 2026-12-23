@@ -2106,6 +2106,18 @@ class WebPage(Base):
         self.as_user("all@x")
         self.assertEqual((records.total({}), service.listed("CO-1")["total"]), (5, 5))
 
+    def test_the_slips_download_takes_the_same_rows_as_the_list(self):
+        from pearnly_erp_portal.collection import vouchers
+
+        for user, mine, people in (("a@x", 2, ["a@x"]), ("b@x", 3, ["b@x"]), ("all@x", 5, ["a@x", "b@x"])):
+            self.as_user(user)
+            rows, payments = vouchers.selected({})
+            self.assertEqual((vouchers.total({}), len(rows), len(payments)), (mine,) * 3)
+            self.assertEqual(sorted({row["collector"] for row in rows}), people)
+            self.assertEqual(sorted(row["value"] for row in vouchers.collectors()), people)
+        self.as_user("a@x")
+        self.assertEqual(vouchers.total({"collector": "b@x"}), 0)
+
     def test_words_in_any_order_are_not_judged_on_a_colleagues_collection(self):
         # 「不论先后」只在按先后一条都没有时才放宽：先看的那一步也只看自己的，否则同事有一条对得上，自己的反而搜不出来
         self.as_user("a@x")
