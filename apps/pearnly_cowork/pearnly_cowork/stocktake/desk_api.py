@@ -73,7 +73,7 @@ def _uploaded(file_url):
     if not row:
         service.fail("stocktake.file_invalid")
     doc = frappe.get_doc("File", row)
-    return doc, doc.get_content()
+    return doc, doc.get_content(encodings=())
 
 
 @frappe.whitelist(methods=["POST"])
@@ -82,7 +82,7 @@ def api_create_stock_count(title, file_url=None, notes=None, warehouse=None):
     if not file_url:
         service.fail("stocktake.file_invalid")
     doc, content = _uploaded(file_url)
-    created = _transaction(upload.create, title, str(uuid4()), content if isinstance(content, bytes) else content.encode())
+    created = _transaction(upload.create, title, str(uuid4()), content)
     if notes:
         frappe.db.set_value(TASK, created["id"], "notes", str(notes)[:2000], update_modified=False)
     frappe.delete_doc("File", doc.name, ignore_permissions=True, force=True)

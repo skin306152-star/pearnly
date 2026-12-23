@@ -62,7 +62,7 @@ class CoworkFileGuard:
             if self.flags.get("cowork_original_read") is not READ_CAPABILITY and not _write_capability(self):
                 frappe.throw(_("Use the Cowork original-file service to access this file."), frappe.PermissionError)
             encodings = []  # Native text detection must not change original bytes.
-        return super().get_content(encodings=encodings)
+        return super().get_content(encodings=encodings)  # text-read-ok: 官方方法的覆盖，读法由调用方写明，受保护的原件上面已定成不转码
 
     def before_insert(self):
         mutation(self)
