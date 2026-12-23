@@ -1255,6 +1255,18 @@ class ChoiceTests(unittest.TestCase):
             connection_access.allowed = {"C1", "C2"}
         self.assertEqual(len(express_choices.rows), 5)
 
+    def test_choices_without_a_name_never_show_the_internal_key(self):
+        # D-76：没记名称的，对象曾显示 revenue、*、name:…，值曾显示 __new__
+        cases = {("account", "revenue"): "", ("service_vat", "sales|*|"): "guide.option.direction.sales",
+                 ("service_vat", f"purchase|{TAX}"): TAX, ("payment", "purchase|name:acme"): "acme", ("department", "*"): "",
+                 ("party", f"purchase|{TAX}|00000|acme"): TAX, ("location", "*"): "", ("item", f"purchase|{TAX}|papera4"): "papera4",
+                 ("operator_dialog", "0123456789abcdef"): ""}
+        for (kind, subject), shown in cases.items():
+            self.assertEqual(choices.subject_name(kind, subject, ""), shown, (kind, subject))
+        self.assertEqual([choices.value_label("party", "__new__"), choices.value_label("account", "5320")], ["guide.option.new", ""])
+        found, = choices.merge_express([{"kind": "account", "subject": "revenue", "label": "", "value": "4100"}], "C1", {})
+        self.assertEqual((found["account_group"], found["subject_label"]), ("sales", ""))
+
     def test_pos_layouts_by_company_key_and_income_presets_by_tax_id(self):
         layouts = types.SimpleNamespace(
             seen=[], of_companies=lambda workspace, keys, limit=200: layouts.seen.append(sorted(keys)) or [
@@ -1282,8 +1294,8 @@ class ChoiceTests(unittest.TestCase):
                 income = next(row for row in rows if row["source"] == "income")
                 self.assertEqual((pos["set_by"], pos["set_by_name"], income["set_by_name"]), ("a", "Somchai Jaidee", ""))
                 self.assertEqual(layouts.seen[0], ["C1|abc"])
-                self.assertEqual((pos["subject_label"], income["subject_label"], income["value"]),
-                                 ("Date · Total", "4100", "yes"))
+                self.assertEqual((pos["subject_label"], income["subject_label"], income["value"], income["value_label"]),
+                                 ("Date · Total", "4100", "yes", "cowork.recon.rule.excluded.yes"))
                 choices.forget(self.company, self.sets, pos["key"])
                 choices.forget(self.company, self.sets, income["key"])
                 self.assertEqual(layouts.seen[-2:], [("forget", "C1|abc", "f1"), ("preset", f"income|{TAX}|4100",

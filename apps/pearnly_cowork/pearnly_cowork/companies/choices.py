@@ -53,6 +53,7 @@ from pearnly_cowork.push.express import company_choices
 from pearnly_core.express_rules.push import service_vat
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push.choices import KINDS, PAYMENT_VALUES, VAT_VALUES
+from pearnly_core.write_precheck import remembered
 
 EDITABLE = {"payment": PAYMENT_VALUES, "vat": VAT_VALUES, service_vat.KIND: tuple(service_vat.OPTIONS)}
 VALUE_LABELS = {("payment", "cash"): "Cash", ("payment", "credit"): "Credit", ("vat", "claim"): "Claim VAT",
@@ -63,6 +64,8 @@ VALUE_LABELS = {("payment", "cash"): "Cash", ("payment", "credit"): "Credit", ("
                 ("negallow", "Y"): "express.item.negallow.yes", ("negallow", "N"): "express.item.negallow.no"}
 # 商品单入账方式（按公司选的、Express 历史定下的）显示的值
 POLICY_LABELS = {"stock": "cowork.company.choice.stock", "service": "cowork.company.choice.service"}
+# 收入对账预设（`reconciliation.presets.RULES["income"]`）的答案，说法同对账页的预设清单
+INCOME_LABELS = {("excluded", "yes"): "cowork.recon.rule.excluded.yes", ("excluded", "no"): "cowork.recon.rule.excluded.no"}
 HISTORY_HOOK = "cowork_company_history_choices"
 HISTORY_FORGET_HOOK = "cowork_company_history_forget"
 HISTORY_FIELDS = ("supplier_tax", "supplier_name", "account", "account_label", "posting", "count", "last_date")
@@ -95,13 +98,14 @@ def group_of(kind, subject) -> str:
 
 
 def subject_name(kind, subject, label) -> str:
+    """对象的写法：记下时的名称优先；没有名称的由共用写法拆归类键（`write_precheck.remembered`，不出内部键）。整份账套一个答案的回空串，
+    类别名就说清了。各分店合并成一行，不写分店；对方按税号记的写税号，名称由 `_name_parties` 补。"""
     if label:
         return str(label)
-    if kind == "location" and subject == "*":
-        return ""  # 整份账套的默认仓：没有对象，类别名就说清了
-    parts = str(subject or "").split("|")
-    name = parts[-1] if kind in ("item", "location") else (parts[1] if len(parts) > 1 else parts[0])
-    return name[5:] if name.startswith("name:") else name
+    found = {name: part for name, part in remembered.subject_of(kind, subject).items() if name != "branch"}
+    if found.get("tax"):
+        found.pop("party", None)
+    return remembered.subject_text(found, _)
 
 
 def _year_of(sets) -> dict:
@@ -122,6 +126,7 @@ def merge_express(rows, connection, years) -> list:
             "_tax": tax_in(row["subject"]),
             **({"direction": str(row["subject"]).split("|")[0]} if row["kind"] == "party" else {}),
             "subject_label": subject_name(row["kind"], row["subject"], row.get("label")),
+            **({"account_group": account_group} if (account_group := remembered.account_group(row["kind"], row["subject"])) else {}),
             "value": row.get("value") or "", "editable": row["kind"] in EDITABLE,
             "year_label": years.get((connection, str(row.get("account_set") or "").casefold()), ""),
             "set_by": row.get("chosen_by") or "", "set_at": str(row.get("chosen_at") or ""), "merged": 1,
@@ -147,8 +152,7 @@ def _express(sets) -> list:
             menu_options(found, rows, express_choices.menu_stops(connection, keys))
         out += found
     for row in out:
-        label = VALUE_LABELS.get((row["kind"], row["value"]))
-        row["value_label"] = _(label) if label else row["value"]
+        row["value_label"] = value_label(row["kind"], row["value"]) or row["value"]
     return out
 
 
@@ -240,7 +244,8 @@ def _income(company) -> list:
     for found_scope, rules in preset_store.under(scope.default_workspace(), "income", prefix).items():
         for rule, value in rules.items():
             out.append({"key": encode("income", found_scope, rule), "source": "income", "kind": rule,
-                        "subject_label": presets.scope_label(found_scope), "value": value, "value_label": value,
+                        "subject_label": presets.scope_label(found_scope), "value": value,
+                        "value_label": _(INCOME_LABELS[(rule, value)]) if (rule, value) in INCOME_LABELS else "",
                         "editable": False, "year_label": "", "set_by": "", "set_at": "", "merged": 1})
     return out
 
@@ -292,7 +297,7 @@ def history_rows(company, sets) -> list:
 
 
 def value_label(kind, value) -> str:
-    label = VALUE_LABELS.get((kind, value))
+    label = VALUE_LABELS.get((kind, value)) or remembered.value_term(kind, value)
     return _(label) if label else ""
 
 

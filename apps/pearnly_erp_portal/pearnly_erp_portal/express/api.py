@@ -13,7 +13,7 @@ from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import reuse
 from pearnly_core.express_rules.push import choices as choice_rules, new_item_negallow
-from pearnly_core.write_precheck import choice_pages
+from pearnly_core.write_precheck import choice_pages, remembered
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
@@ -87,18 +87,9 @@ def doc_ledger(row) -> str:
     return LEDGER_EXPRESS
 
 
-# MR.ERP 要人选的项 → 说明文字（导入菜单按单据类型、默认值按主档字段；同 Cowork `intake.mrerpMenu.*` / `intake.mrerpDefault.*`）
-MRERP_SUBJECTS = {
-    "purchase": "mrerp.menu.purchase", "purchase_expense": "mrerp.menu.purchase_expense",
-    "sales_credit": "mrerp.menu.sales_credit", "sales_cash": "mrerp.menu.sales_cash",
-    "branch": "mrerp.default.branch", "dept": "mrerp.default.dept", "job": "mrerp.default.job",
-    "store": "mrerp.default.store", "employee": "mrerp.default.employee", "area": "mrerp.default.area",
-    "delivery": "mrerp.default.delivery", "customer_type": "mrerp.default.customer_type",
-    "ar_account": "mrerp.default.ar_account", "supplier_type": "mrerp.default.supplier_type",
-    "ap_account": "mrerp.default.ap_account", "bank_account": "mrerp.default.bank_account",
-    "product_group": "mrerp.default.product_group", "unit": "mrerp.default.unit",
-    "expense_account": "mrerp.default.expense_account",
-}
+def mrerp_label(item) -> str:
+    """MR.ERP 要人选的一项（导入菜单按单据类型、默认值按主档字段）的名字，单据弹窗、题目、CC「记住的选择」同一份（`remembered.mrerp_terms`）。"""
+    return " · ".join(_(term) for term in remembered.mrerp_terms(item["kind"], item["subject"])) or _("mrerp.menu.title")
 
 
 def _mrerp_view(doctype, row):
@@ -107,7 +98,7 @@ def _mrerp_view(doctype, row):
     reason = str(row.ledger_reason or "")
     # 导入菜单 / 默认值写 MR.ERP 的项目名；同期两本选哪本（`mrerp.catalog.pick`）同 Express 那项，标签是公司名
     # 新物料的单位那一题自带品名与上下文（`mrerp.push.new_units_of`）
-    needed = [dict(item, label=_(MRERP_SUBJECTS.get(item["subject"], item["subject"])))
+    needed = [dict(item, label=mrerp_label(item))
               if item["kind"] in (mrerp_choices.MENU, mrerp_choices.DEFAULT) else item
               for item in _needed(row)] if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
     writer = guard.has(CAPABILITIES[doctype][1])

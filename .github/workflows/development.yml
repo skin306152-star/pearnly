@@ -432,7 +432,7 @@ jobs:
       - name: MR.ERP result unknown check (document dialog, collections page, CC)
         run: python3 tests/test_erp_mrerp_unknown_check.py
       - name: ERP CC by company (provider, visible companies only, team notes shared with Cowork, pending documents, CC tools)
-        run: python3 tests/test_erp_cc_companies.py
+        run: python3 tests/test_erp_cc_companies.py && python3 tests/test_remembered_names.py
       - name: ERP records are seen by feature and company, not by who entered them (native If Owner narrows a role to its own; admins see everything; cashier shift close stays with the drawer owner)
         run: python3 tests/test_erp_record_scope.py
       - name: ERP file lists follow each document's own list

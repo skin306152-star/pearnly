@@ -233,70 +233,55 @@ def detail(company, period=None) -> dict:
 CHOICE_KINDS = {"account_set": "current_book", "intake_payment": "payment", "stock_group": "stock_group"}
 
 
-def _choice_subject(kind, subject, names) -> str:
-    """对象换成人看得懂的写法（页面不出内部键）：账套记「会计年度」、存货科目组与代录子菜单记「账套名（· 单据种类）」、
-    收单付款方式记对方税号或名称；认不出的照原样。"""
-    from pearnly_erp_portal.express import choices
-
-    subject = str(subject or "")
-    if kind == choices.ACCOUNT_SET and subject.startswith("year:"):
-        return subject[5:9]
-    if kind == choices.STOCK_GROUP:
-        return names.get(subject, subject)
-    if kind == choices.OPERATOR_FORM and "|" in subject:
-        book, doc_type = subject.rsplit("|", 1)
-        return " · ".join(part for part in (names.get(book, book), doc_type) if part)
-    if kind == "party" and subject.count("|") >= 3:
-        # 对方档（``方向|税号|分店|名称``）：写成「票面名称 · 分店」，不露内部键（12-14 用户同意）；名称取记下时的票面名称
-        _direction, _tax, branch, name = subject.split("|", 3)
-        name = names.get(("party_label", subject)) or (name[5:] if name.startswith("name:") else name)
-        return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
-    if kind == "negallow" and "|" in subject:
-        return subject.rsplit("|", 1)[1]  # 新建物料的允许负库存（12-17）：归类键同存货题「方向|对方|品名」，写成品名
-    if kind == "unit" and subject.startswith("own|unit|"):
-        # 收单里已有物料的票面单位（`products.ticket_units`）：写成「物料名 · 票面单位」，不露内部编号
-        product, unit = subject[len("own|unit|"):].split("|")[:2]
-        return " · ".join(part for part in (names.get(("product", product)) or "", unit) if part)
-    if kind == "unit" and "|" in subject:
-        # 单位：已有物料（``账套|unit|方向|物料码|票面单位``）写成「物料码 · 票面单位」，新物料（归类键同存货题）写成品名（12-22）
-        return " · ".join(subject.rsplit("|", 2)[1:]) if "|unit|" in subject else subject.rsplit("|", 1)[1]
-    if kind == "intake_payment" and "|" in subject:
-        party = subject.rsplit("|", 1)[1]
-        return party[5:] if party.startswith("name:") else party
-    return subject
+def _choice_names(found, sets) -> dict:
+    """清单上要查名称的几样（:func:`remembered.subject_text` 的参数）：对方按税号、物料按编号各一次取回，账套名用公司页已取的。"""
+    taxes = {side: sorted({row["tax"] for row in found if row.get("tax") and row.get("direction", "purchase") == side})
+             for side in ("purchase", "sales")}
+    parties = {}
+    for side, doctype, field in (("sales", "ERP Customer", "customer_name"), ("purchase", "ERP Supplier", "supplier_name")):
+        if taxes[side]:
+            same = frappe.get_all(doctype, filters={"tax_id": ["in", taxes[side]]}, fields=["tax_id", field],  # bounded: 记住的那些税号  # loop-query: 客户、供应商各一次
+                                  order_by="modified asc", limit_page_length=0)
+            parties.update({row.tax_id: row[field] for row in same})
+    products = sorted({row["product"] for row in found if row.get("product")})
+    return {"parties": parties,
+            "products": {row.name: row.product_name for row in frappe.get_all(
+                "ERP Product", filters={"name": ["in", products]}, fields=["name", "product_name"],
+                limit_page_length=len(products))} if products else {},
+            "books": {item["key"]: item.get("label") or item["key"] for item in sets or () if item.get("key")}}
 
 
 def _choice_rows(row, sets) -> list:
-    """公司页「记住的选择」卡的行（形状同 Cowork：``source`` express、只能删）。"""
+    """公司页「记住的选择」卡的行（形状同 Cowork：``source`` express、只能删）。对象与固定选项的写法两个产品共用
+    （`write_precheck.remembered`，沿用出题时的选项词条），不出内部键。"""
+    from pearnly_core.account.names import display_names
+    from pearnly_core.write_precheck import remembered as wording
     from pearnly_erp_portal.express import choices
 
-    from pearnly_core.account.names import display_names
-
-    names = {item["key"]: item.get("label") or item["key"] for item in sets or () if item.get("key")}
-    remembered = choices.listing(row.name)
-    asked = {item.subject.split("|")[2] for item in remembered if str(item.subject or "").startswith("own|unit|")}
-    if asked:  # 已有物料的票面单位那几条：物料名一次取回
-        names.update({("product", found.name): found.product_name for found in frappe.get_all(
-            "ERP Product", filters={"name": ["in", sorted(asked)]}, fields=["name", "product_name"], limit_page_length=len(asked))})
+    saved = choices.listing(row.name)
+    found = [wording.subject_of(item.kind, item.subject) for item in saved]
+    names = _choice_names(found, sets)
     # 谁定的：一批人一次取回显示名（同共用的人名规则），不在循环里逐行查
-    people = display_names(item.chosen_by for item in remembered)
+    people = display_names(item.chosen_by for item in saved)
     out = []
-    for item in remembered:
-        kind = CHOICE_KINDS.get(item.kind, item.kind)
-        by = item.chosen_by or ""
-        value = item.value or ""
-        label = item.label or ""
-        if item.kind == choices.ACCOUNT_SET:
-            label = names.get(value, label or value)
-        if item.kind == "negallow":
-            label = _("express.item.negallow.yes") if value == "Y" else _("express.item.negallow.no")
-        if item.kind == "party" and item.label:
-            names[("party_label", item.subject)] = item.label  # 对方档的票面名称（记下时的 label）
-        out.append({"key": item.name, "source": "express", "kind": kind,
-                    **({"direction": str(item.subject or "").split("|")[0]} if item.kind == "party" else {}),
-                    "subject_label": _choice_subject(item.kind, item.subject, names), "value": value,
-                    "value_label": label or value, "editable": False, "set_by": by, "set_by_name": people.get(by, ""),
-                    "set_at": when(item.modified)})
+    for item, parts in zip(saved, found, strict=True):
+        by, value, label = item.chosen_by or "", item.value or "", item.label or ""
+        if item.kind == "party" and label:
+            parts = {**parts, "party": label}  # 对方档记下时的 label 是票面名称
+        subject = wording.subject_text(parts, _, **names)
+        if item.kind == choices.OPERATOR_DIALOG:
+            subject, label = label, value  # 代录中途的选择框：记下的 label 是框上的字，值是点的按钮
+        elif item.kind == choices.ACCOUNT_SET:
+            label = names["books"].get(value, label)
+        elif item.kind == "account" and label and label == names["parties"].get(parts.get("tax")):
+            label = ""  # 写成后按行记下的科目，label 是对方名称，不当科目名
+        term = wording.value_term(item.kind, value)
+        group = wording.account_group(item.kind, item.subject)
+        out.append({"key": item.name, "source": "express", "kind": CHOICE_KINDS.get(item.kind, item.kind),
+                    **({"direction": parts.get("direction") or ""} if item.kind == "party" else {}),
+                    **({"account_group": group} if group else {}),
+                    "subject_label": subject, "value": value, "value_label": _(term) if term else label or value,
+                    "editable": False, "set_by": by, "set_by_name": people.get(by, ""), "set_at": when(item.modified)})
     return out
 
 

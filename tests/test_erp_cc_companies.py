@@ -56,6 +56,8 @@ def _match(row, filters):
         value = row.get(key)
         if isinstance(wanted, (list, tuple)):
             op, operand = wanted[0], wanted[1]
+            if op == "not in" and value in operand:
+                return False
             if op == "in" and value not in operand:
                 return False
             if op == "like" and operand.strip("%").lower() not in str(value or "").lower():
@@ -578,7 +580,7 @@ class CompanyApiTests(unittest.TestCase):
                           "value": "X", "label": "", "chosen_by": "boss@x", "modified": "2026-11-14 09:00:00"}
         found = cc_companies.detail("CO-00001", "2026-10")["choices"]
         self.assertEqual([(row["key"], row["kind"], row["subject_label"], row["value_label"]) for row in found], [
-            ("EXC-4", "payment", "0105500000009", "Credit"),
+            ("EXC-4", "payment", "0105500000009", "guide.option.payment.credit"),   # 词条按看的人的语言翻，不用记下时的那句
             ("EXC-3", "operator_form", "Siam 69 · HP", "1. Cash purchase"),
             ("EXC-2", "stock_group", "Siam 69", "Stock group 1"),
             ("EXC-1", "current_book", "2026", "Siam 69"),
@@ -595,6 +597,34 @@ class CompanyApiTests(unittest.TestCase):
             with self.assertRaises(PermissionError_):
                 cc_companies.choice_forget("CO-00001", "EXC-1")     # 没权限的不删
         self.assertEqual(deleted, ["EXC-2"])
+
+    def test_saved_choices_never_show_internal_names(self):
+        # D-76（12-24 真机）：标题与内容出过 exempt_mode / company / split、purchase|0105…、__new__
+        BOOKS[(TAX_A, "00000")] = [book("K69", "Siam 69", "2026-01-01", "2026-12-31")]
+        STATE.db.table("ERP Supplier")["SUP-1"] = {"name": "SUP-1", "supplier_name": "ACME Co.", "tax_id": "0105500000009",
+                                                   "modified": "2026-11-01 09:00:00"}
+        table = STATE.db.table("ERP Express Choice")
+        rows = [
+            ("exempt_mode", "company", "split", "按商品免税拆开写（建议）", ("", "guide.option.exempt_mode.split")),
+            ("account", "purchase|0105500000009", "5320", "Repairs", ("ACME Co.", "Repairs")),
+            ("account", "purchase|0105500000009|papera4", "5320", "ACME Co.", ("ACME Co. · papera4", "5320")),
+            ("account", "revenue", "4100", "Sales income", ("", "Sales income")),
+            ("item", "purchase|0105500000009|papera4", "__new__", "Paper A4", ("papera4", "guide.option.new")),
+            ("vat", "purchase|0105500000009", "claim", "", ("ACME Co.", "guide.option.vat.claim")),
+            ("operator_dialog", "0123456789abcdef", "ใช่", "บันทึกซ้ำหรือไม่", ("บันทึกซ้ำหรือไม่", "ใช่")),
+            ("mrerp_menu", "purchase_expense", "68", "ซื้อ-ค่าใช้จ่าย", ("mrerp.menu.purchase_expense", "ซื้อ-ค่าใช้จ่าย")),
+            ("mrerp_default", "ap_account", "2120-01", "เจ้าหนี้", ("mrerp.default.ap_account", "เจ้าหนี้")),
+        ]
+        for index, (kind, subject, value, label, _shown) in enumerate(rows):
+            table[f"EXN-{index}"] = {"name": f"EXN-{index}", "company": "CO-00001", "kind": kind, "subject": subject, "value": value,
+                                     "label": label, "chosen_by": "boss@x", "modified": f"2026-11-{28 - index} 09:00:00"}
+        # 只管一张单的不列（同 Cowork）
+        table["EXN-D"] = {"name": "EXN-D", "company": "CO-00001", "kind": "detail", "subject": "detail|purchase||acme|IV1",
+                          "value": "amount_only", "label": "", "chosen_by": "boss@x", "modified": "2026-11-29 09:00:00"}
+        found = [row for row in cc_companies.detail("CO-00001", "2026-10")["choices"] if row["key"].startswith("EXN-")]
+        self.assertEqual([(row["kind"], row["subject_label"], row["value_label"]) for row in found],
+                         [(kind, *shown) for kind, _subject, _value, _label, shown in rows])
+        self.assertEqual([row.get("account_group") for row in found if row["kind"] == "account"], [None, None, "sales"])
 
     def test_settings_connections_lists_the_computers_read_only(self):
         # 欠账 B50：ERP 浏览器里也有只读「连接」，电脑一台一行（形状同 Cowork），不在网页上移除；看不了公司的人不给

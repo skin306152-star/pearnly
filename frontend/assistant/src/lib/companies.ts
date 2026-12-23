@@ -68,6 +68,7 @@ export type Note = { id: string; text: string; origin?: "person" | "cc"; updated
 export type Choice = {
   key: string; source: string; kind: string; subject_label: string; value: string; value_label?: string; editable?: boolean;
   /** 对方档那一类：销项客户 / 进项供应商（类别名按它分「客户编号 / 供应商编号」，12-14 用户同意） */ direction?: string;
+  /** 科目那一类再分：收入科目 sales、出入库单科目 stock，不给是费用科目（标题同出题的卡片）。 */ account_group?: string;
   year_label?: string; set_by?: string; set_by_name?: string; set_at?: string; count?: number; last_date?: string;
   supplier_name?: string; account_label?: string; branch?: string; promotable?: boolean;
   // MR.ERP 账套记住的导入菜单 / 默认值（source mrerp，2026-10-19）：改的时候可选值按这里点开时现取（loadMrErpOptions）
