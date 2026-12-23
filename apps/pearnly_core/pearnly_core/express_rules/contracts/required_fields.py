@@ -87,8 +87,8 @@ REQUIRED_FIELDS = {
         {"field": "TRNSTAT", "auto": ["constant"]},
         {"field": "DOCSTAT", "auto": ["constant"]},
         {"field": "BILNUM", "auto": ["constant"]},
-        {"field": "CMPLAPP", "auto": ["constant"]},
-        {"field": "CMPLDAT", "auto": ["computed"]},  # 完成日 = 单据日
+        {"field": "CMPLAPP", "auto": ["computed"]},  # 完成标记：还欠着 N，金额为 0 的 Y（照原生，12-23）
+        {"field": "CMPLDAT", "auto": ["computed"]},  # 还欠着不记，收付清时才记日期
         {"field": "CREBY", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
         {"field": "USERID", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
         {"field": "SUPCOD", "auto": ["source_code", "remembered", "master"], "ask": "party", "review": {"column": "party", "editable": True}},  # ERP 记的编号 → 记住的 → 同税号唯一档；新建见 APMAS
@@ -121,6 +121,7 @@ REQUIRED_FIELDS = {
         {"field": "AMT01", "auto": ["computed"]},
         {"field": "AMTRAT0", "auto": ["computed"]},  # 免税额
         {"field": "REMAMT", "auto": ["computed"]},  # 赊的未付 / 未收 = 合计，现的 = 0
+        {"field": "RCVAMT", "auto": ["computed"]},  # 现购一张付清：= 净额，照原生（12-23）；赊购不写
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
@@ -185,8 +186,8 @@ REQUIRED_FIELDS = {
         {"field": "TRNSTAT", "auto": ["constant"]},
         {"field": "DOCSTAT", "auto": ["constant"]},
         {"field": "BILNUM", "auto": ["constant"]},
-        {"field": "CMPLAPP", "auto": ["constant"]},
-        {"field": "CMPLDAT", "auto": ["computed"]},  # 完成日 = 单据日
+        {"field": "CMPLAPP", "auto": ["computed"]},  # 完成标记：还欠着 N，金额为 0 的 Y（照原生，12-23）
+        {"field": "CMPLDAT", "auto": ["computed"]},  # 还欠着不记，收付清时才记日期
         {"field": "CREBY", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
         {"field": "USERID", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
         {"field": "CUSCOD", "auto": ["source_code", "remembered", "master"], "ask": "party", "review": {"column": "party", "editable": True}},  # 没有买方的票记现金客户
