@@ -173,7 +173,7 @@ out, K = {{}}, {MRERP_SET!r}
 def one(kind, extra): return ticket(kind, extra, mr_conn, K, "mrerp")
 empty = {EMPTY!r}
 for answer in ("claim", "expense"):
-    n = one("purchase", empty); q = kinds(asked(n, mr_conn, K)); stop = push(n, mr_conn, K)
+    n = one("purchase", {{**empty, "posting_payment_manual": "credit"}}); q = kinds(asked(n, mr_conn, K)); stop = push(n, mr_conn, K)
     say(n, "vat", answer, mr_conn, K); out["buy_" + answer] = [q, stop, push(n, mr_conn, K)]
 one("sales", {{}})
 sold = {{**empty, "posting_payment_manual": "credit"}}
@@ -185,6 +185,10 @@ n = one("sales", sold); asked(n, mr_conn, K)
 found = precheck_source.search("", n, "parties", "ร้านใหม่ ทดลอง", 0, 20)["options"]; frappe.db.rollback()
 if found: say(n, "party", found[-1]["code"], mr_conn, K)
 out["typed"] = [found, push(n, mr_conn, K)]
+out["pay"] = []
+for kind in ("purchase", "sales"):
+    n = one(kind, {{}}); q, stop = [row for row in kinds(asked(n, mr_conn, K)) if row[0] == "payment"], push(n, mr_conn, K); say(n, "payment", "credit", mr_conn, K)
+    out["pay"].append([q, stop, push(n, mr_conn, K), [row for row in kinds(asked(one(kind, {{}}), mr_conn, K)) if row[0] == "payment"]])
 out["named"] = push(one("sales", {{"buyer_tax": "", "payment_method": "เครดิต 30 วัน"}}), mr_conn, K)
 out["walk_in"] = push(one("sales", {{**empty, "document_type": "receipt"}}), mr_conn, K)
 print(json.dumps(out, default=str))
@@ -295,6 +299,8 @@ def judge(params, results, camera_code=None):
          "ok": (seen.get("MR.ERP 点进去就弹题") or {}).get("kept") == "ร้านใหม่ ทดลอง"},
         {"case": "MR.ERP 客户没出现过：搜索给出打的名称，选了按它建客户、仍是赊销", "seen": m["typed"],
          "ok": [row["name"] for row in m["typed"][0]] == ["ร้านใหม่ ทดลอง"] and m["typed"][1].get("menu") == ["sales_credit"]},
+        {"case": "MR.ERP 没写付款又没选过：采购、销售都停下问、不预选；答过按对方记住", "seen": m["pay"],
+         "ok": all(q == [["payment", ""]] and "payment" in str(stop.get("stop")) and done.get("menu") and later == [] for q, stop, done, later in m["pay"])},
         {"case": "MR.ERP 有名字没税号、写明赊 30 天：赊销，不变成现销", "seen": m["named"], "ok": m["named"].get("menu") == ["sales_credit"]},
         {"case": "MR.ERP 收据散客：照旧现销", "seen": m["walk_in"], "ok": m["walk_in"].get("menu") == ["sales_cash"]},
     ]

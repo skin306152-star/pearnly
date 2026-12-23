@@ -53,7 +53,7 @@ from pearnly_core.mrerp.push import routing  # noqa: E402
 from pearnly_cowork.push.mrerp import questions as Q  # noqa: E402
 
 DOC = types.SimpleNamespace(workspace="W1", name="H1")
-BUY = {"document_type": "tax_invoice", "vat": "7", "seller_name": "Shop", "seller_tax": "0105561000071"}
+BUY = {"document_type": "tax_invoice", "vat": "7", "seller_name": "Shop", "seller_tax": "0105561000071", "payment_status": "credit"}
 SELL = {"document_type": "tax_invoice", "vat": "7", "seller_tax": "0994000777001"}
 
 
@@ -91,6 +91,17 @@ class Questions(unittest.TestCase):
         fields = rules.ticket_fields(other, "H1", ("0105546015062",))
         asked = Q.view(DOC, fields, "purchase", "C1", "6:1")["needed"]
         self.assertEqual([(item["kind"], item["context"]["why"]) for item in asked], [("vat", "choice.why.vat_other_buyer")])
+
+    def test_a_purchase_without_a_payment_is_asked_and_remembered_per_supplier(self):
+        plain = {**BUY, "payment_status": "", "buyer_tax": "0994000777001"}
+        asked = self.run_(plain, "purchase")[0]["needed"]
+        self.assertEqual([(item["kind"], "preselect" in item) for item in asked], [("payment", False)])
+        _done, fields = self.run_(plain, "purchase", {"payment": "cash"})
+        self.assertEqual(fields["posting_payment_manual"], "cash")
+        self.assertEqual(self.run_(plain, "purchase", ticket="H2")[0], {"needed": [], "applied": {"payment": "cash"}})
+        for more in ({"posting_payment_manual": "credit"}, {"payment_method": "เงินสด"}):
+            STORE.clear()
+            self.assertEqual(self.run_({**plain, **more}, "purchase")[0]["needed"], [])
 
     def test_a_slip_is_asked_once_per_supplier_and_follows_the_task(self):
         slip = {**BUY, "document_type": "simplified_tax_invoice"}

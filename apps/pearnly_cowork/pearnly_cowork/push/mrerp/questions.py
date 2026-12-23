@@ -4,7 +4,7 @@
 - ``vat``：采购税额抵不抵（小票 / 简易税票按供应商记；完整税票没读到买方、票种认不出的只管这一张）；
 - ``party``：销售票没读到客户（只管这一张）。MR.ERP 没有把客户表报给 Cowork：可选的是推往这份账套的票上出现过的客户，加现金客户；
   不在里面的打客户名称（``typed``），按名称建客户；
-- ``payment``：销售票写了付款却定不出已收还是赊（同 `choices.resolve`）。
+- ``payment``：上传前没选过现金 / 赊账、票面也没写明的（同 `choices.resolve`；销售收据按现销不问），按对方记住。
 
 题由 `push.application.service.choices_view` 交给各入口（网页、LINE、CC、文件夹任务、待处理），答案记在这份账套的选择里，
 推送准备（`service.mrerp_basis`）按答案改票面字段后照旧分流。只读库；调用方已核过这条连接的推送权限。
@@ -72,6 +72,9 @@ def view(doc, fields, direction, connection, account_set, *, fixed=None, origina
             undecided = rules.claim_undecided(fields)
             settle("vat", subject, {"label": str(fields.get("seller_name") or ""), "options": [{"code": code} for code in rules.VAT_VALUES],
                                     **({"undecided": undecided} if undecided else {})}, "" if undecided else fixed.get("vat"))
+        if str(fields.get("posting_payment_manual") or "").strip() not in rules.PAYMENT_VALUES and not payment_written(fields):
+            settle("payment", rules.supplier_subject("purchase", fields.get("seller_tax"), fields.get("seller_name")),
+                   {"label": str(fields.get("seller_name") or ""), "options": [{"code": code} for code in rules.PAYMENT_VALUES]}, fixed.get("payment"))
     elif direction == "sales":
         missing = rules.customer_missing(fields)
         if missing:
