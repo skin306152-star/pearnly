@@ -54,7 +54,8 @@ ASKING, IDLE, QUEUED, STALE = "asking", "idle", "queued", "stale"
 SEARCH_PROMPT = "guide.line.search"  # 没有按类的那句时：名称或编码（候选内匹配认编码、名称）
 # 第二行「输入…查找」按这一题实际能搜的字段：服务端搜索按产品的搜索类型（对方认编码、名称、税号、分店号：ERP
 # ``express.precheck.search_rows``、Cowork ``assistant.precheck_source.search``；存货、科目认编码或名称）
-SEARCH_PROMPTS = {"parties": "guide.line.search.party", "own_customers": "guide.line.search.party", "products": "guide.line.search.item",
+SEARCH_PROMPTS = {"parties": "guide.line.search.party", "own_customers": "guide.line.search.party",
+                  "customers_only": "guide.line.search.party", "products": "guide.line.search.item",
                   "products_all": "guide.line.search.item", "accounts": "guide.line.search.account"}
 # 候选内匹配（:data:`CANDIDATES`，认编码与名称）按题目类
 POOL_PROMPTS = {"item": "guide.line.search.item", "account": "guide.line.search.account", "refund": "guide.line.search.account",

@@ -18,8 +18,9 @@ from pearnly_core.write_precheck import contracts, products
 BATCH_MAX = 200  # 一次判几张（代录一批的上限）：每张都跑一遍产品的写账准备
 MODES = ("operator", "direct", "pending")
 # products_all：没声明过账类型的行，库存品与非库存品都列；own_products：产品自己的物料档（ERP 代录放文件识别出、还没提交的收单记录里
-# 定不了的行，选已有 ERP 物料 / 新建 / 只记账，A 批 1b）；own_customers：产品自己的客户档（ERP 没读到客户的销售收单，12-23）
-SEARCH_KINDS = ("accounts", "products", "products_all", "parties", "own_products", "own_customers")
+# 定不了的行，选已有 ERP 物料 / 新建 / 只记账，A 批 1b）；own_customers：产品自己的客户档（ERP 没读到客户的销售收单，12-23）；
+# customers_only：账套的客户，没有「新建」、带现金客户（没读到客户的销售单，12-23）
+SEARCH_KINDS = ("accounts", "products", "products_all", "parties", "own_products", "own_customers", "customers_only")
 PAGE_MAX = 50
 
 

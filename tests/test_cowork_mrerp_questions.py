@@ -105,7 +105,25 @@ class Questions(unittest.TestCase):
         _done, fields = self.run_(SELL, "sales", {"party": "เงินสด"})
         self.assertEqual((fields.get("buyer_tax"), self.menu(fields, "sales")), (None, "sales_credit"))
         with self.assertRaises(Refused):
-            self.run_(SELL, "sales", {"party": "0105500000000"}, ticket="H9")
+            self.run_(SELL, "sales", {"party": "-"}, ticket="H9")
+
+    def test_a_customer_not_seen_before_can_be_typed_and_becomes_its_own_customer(self):
+        for typed in ("ร้าน ใหม่", "name:ร้าน ใหม่"):
+            STORE.clear()
+            _done, fields = self.run_(SELL, "sales", {"party": typed})
+            self.assertEqual((fields["buyer_tax"], fields["buyer_name"], self.menu(fields, "sales")), ("", "ร้าน ใหม่", "sales_credit"))
+            self.assertTrue(Q.named_customer(fields).startswith("N"))
+        paid = self.run_({**SELL, "payment_method": "เงินสด"}, "sales", {"party": "ร้าน ใหม่"}, ticket="H3")[1]
+        self.assertTrue(Q.named_customer(paid))  # 现销也记在人选的客户名下
+        self.assertEqual(self.menu(paid, "sales"), "sales_cash")
+
+    def test_the_same_question_can_be_answered_again_from_another_place(self):
+        slip = {**BUY, "document_type": "simplified_tax_invoice"}
+        asked, _fields = self.run_(slip, "purchase")
+        for value in ("claim", "expense"):
+            Q.save(DOC, rules.ticket_fields(slip, "H1"), "purchase", "C1", "6:1",
+                   [{"kind": "vat", "subject": asked["needed"][0]["subject"], "value": value}])
+        self.assertEqual(self.run_(slip, "purchase")[0]["applied"], {"vat": "expense"})
 
     def test_a_named_customer_without_a_tax_id_is_not_turned_into_a_cash_sale(self):
         named = {**SELL, "buyer_name": "Somchai Jaidee"}
