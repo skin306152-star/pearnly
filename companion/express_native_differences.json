@@ -150,7 +150,7 @@
    "consequence": "税表上多了税号",
    "evidence": "推断：读代码",
    "decided": "主会话 12-15"},
-  {"id": "second-item-name", "status": "待补", "reproduced": false,
+  {"id": "second-item-name", "status": "待真机", "reproduced": false,
    "cells": ["RR STMAS.STKDES2"],
    "why_not_reproduced": "比对只看单据，不看新建的主档",
    "native": "三分之二的商品空着", "direct": "新建商品时抄品名",
