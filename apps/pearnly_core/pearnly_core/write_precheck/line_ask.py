@@ -176,6 +176,11 @@ def _coded(option: Mapping[str, Any]) -> bool:
     return bool(name and code and not code.startswith("__") and code != name)
 
 
+def option_words(option: Mapping[str, Any]) -> str:
+    """打字搜到的一条：「编码 名称」；编码与名称相同的（现金客户「เงินสด」、按名称认的客户）只写一次。"""
+    return f"{option['code']} {option['name']}" if _coded(option) else str(option.get("name") or option.get("code") or "")
+
+
 def _snapshot(question: Mapping[str, Any], item: Mapping[str, Any], backend) -> Dict[str, Any]:
     """一题存进会话的样子（按本轮语言翻好）：``{key, kind, title, label, docs, search, options: [{code, label}]}``。
     推荐项照 guide 排第一；搜索题的预选值不在选项里时补成第一个（名称取判定给的 ``value_label``）。"""
@@ -342,7 +347,7 @@ def _entry_prompt(batch: Dict[str, Any], option: Mapping[str, Any], backend) -> 
 def _results(batch: Dict[str, Any], rows: List[Dict[str, str]], more: bool, backend) -> Dict[str, Any]:
     """打字搜到的结果：编号「编码 名称」+ 快捷回复；还有更多时加一句缩小范围。"""
     batch["seq"] = int(batch.get("seq") or 0) + 1
-    choices = [{"code": row["code"], "label": " ".join(part for part in (row["code"], row.get("name")) if part)} for row in rows]
+    choices = [{"code": row["code"], "label": option_words(row)} for row in rows]
     batch["shown"] = [choice["code"] for choice in choices]
     batch["shown_labels"] = [choice["label"] for choice in choices]
     batch["typing"] = False
