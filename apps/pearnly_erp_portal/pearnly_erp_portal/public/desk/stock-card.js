@@ -244,11 +244,8 @@
 			// 与 ERPNext 自己的报表工具栏同一个做法）；商品与仓库那两条改走**官方原生筛选**
 			// （那颗 Filter 按钮 + 弹层里的条件行），不再堆在工具栏上（用户 2026-09-23：
 			// "把我们自己设计的勾选筛选取消掉，做成官方原生的显示出来"）。
-			const fields = {};
-			for (const [name, type, label, value] of [
-				["date_from", "Date", "trade.from", frappe.datetime.month_start()],
-				["date_to", "Date", "trade.to", frappe.datetime.get_today()],
-			]) fields[name] = page.add_field({ fieldname: name, fieldtype: type, label: t(label), default: value, change: () => list?.reload() });
+			const fields = p.trade.head_days(page, name => ({ change: () => list?.reload(),
+				default: name === "date_from" ? frappe.datetime.month_start() : frappe.datetime.get_today() }));
 			const query = () => {
 				const picked = p.filter_values(list);
 				return {date_from: fields.date_from.get_value() || undefined,
@@ -308,10 +305,8 @@
 				{ fieldtype: "Select", fieldname: "format", label: t("trade.export.format"), reqd: 1, default: "xlsx",
 					options: [{ value: "xlsx", label: "Excel" }, { value: "pdf", label: "PDF" }] },
 				{ fieldtype: "Column Break" },
-				{ fieldtype: "Date", fieldname: "date_from", label: t("trade.from"), reqd: 1,
-					default: date_from || frappe.datetime.month_start() },
-				{ fieldtype: "Date", fieldname: "date_to", label: t("trade.to"), reqd: 1,
-					default: date_to || frappe.datetime.get_today() },
+				...p.trade.day_pair(undefined, name => ({ reqd: 1, default: name === "date_from"
+					? date_from || frappe.datetime.month_start() : date_to || frappe.datetime.get_today() })),
 				// 「从 / 到」一节两栏：手机上一栏排下来是 从、到（物料一节、仓库一节），不交错
 				{ fieldtype: "Section Break" },
 				{ fieldtype: "Link", fieldname: "product_from", options: "ERP Product", label: t("trade.export.productFrom") },
@@ -372,10 +367,7 @@
 			// 两排 4+2，第二排末尾补空栏，两排的竖线才对得齐；明细表另起一节占满整宽
 			// （用户 2026-09-22 口径："后面不要留那么多"，字段别占半边、把表挤走）。
 			form = p.layout(page.main, p.field_grid([
-				{ fieldtype: "Date", fieldname: "date_from", label: t("trade.from"),
-					default: dates.date_from, change: () => void refresh_card() },
-				{ fieldtype: "Date", fieldname: "date_to", label: t("trade.to"),
-					default: dates.date_to, change: () => void refresh_card() },
+				...p.trade.day_pair(undefined, name => ({ default: dates[name], change: () => void refresh_card() })),
 				{ fieldtype: "Data", fieldname: "product", label: t("trade.product"),
 					read_only: 1, default: [card.product_name || product, card.spec].filter(Boolean).join(" · ") },
 				{ fieldtype: "Data", fieldname: "warehouse", label: t("trade.warehouse"),

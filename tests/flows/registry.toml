@@ -2962,6 +2962,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.collection.slips"
+title = "ERP「销售 → 收款」：列表按收款日期 / 录入日期筛选（只要一天、只填一边、清空恢复）→ 下载收款凭证（默认当天、改一种自动清空另一种；按收款日期、录入日期、收款员与组合各下一次并解开包核对；没有符合的不出包）（用户 12-23）"
+module = "scripts/flows/erp_collection_slips.py"
+start = "/desk/pearnly-collections"
+user = "collector"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/vouchers.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py",
+  "apps/pearnly_core/pearnly_core/exports/stepped.py",
+  "apps/pearnly_core/pearnly_core/exports/service.py",
+]
+
+[[flow]]
 id = "erp.collection.date"
 title = "收款日期：今天不在这家任何一本账套的期间里 → LINE 选公司后问收款日期（佛历、期间最后一天的快捷回复）→ 确认卡写出日期、放行后载荷仍是选的日期；网页新建弹窗清空日期、原生日期框限定到期间、填期间内日期后列出发票（用户 11-15）"
 module = "scripts/flows/erp_collection_date.py"

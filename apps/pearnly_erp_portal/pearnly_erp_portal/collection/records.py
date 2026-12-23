@@ -53,6 +53,11 @@ def query(params=None):
         filters.append(["doc_date", ">=", str(frappe.utils.getdate(params["date_from"]))])
     if params.get("date_to"):
         filters.append(["doc_date", "<=", str(frappe.utils.getdate(params["date_to"]))])
+    # 录入日期 = 这笔在本系统建的那天（同采购 / 销售 ``date_basis=upload``）；止日算到当天最后一刻
+    if params.get("entry_from"):
+        filters.append(["creation", ">=", str(frappe.utils.getdate(params["entry_from"]))])
+    if params.get("entry_to"):
+        filters.append(["creation", "<=", str(frappe.utils.getdate(params["entry_to"])) + " 23:59:59.999999"])
     filters.extend(list_filters.conditions(params.get("conditions"), {
         **{field: field for field in CONDITION_FIELDS}, "doc_date": "doc_date"}))
     or_filters = search_rules.document_filters(DOCTYPE, params.get("q"))

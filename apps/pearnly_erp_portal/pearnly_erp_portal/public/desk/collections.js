@@ -38,14 +38,43 @@
 		const settle = promise => promise.catch(window.pearnlyReported(null, "collections"));
 		const waiting = row => (row?.status === "queued" && row?.express_wait ? __("express.error.ACCOUNT_BUSY_LOCKED") : "");
 		let list, creating = false;
+		const staff = await p.call(api + "api_collection_collectors");
 		page.set_title(__("erp.nav.collections"));
 		p.breadcrumbs({label: __("erp.nav.collections"), route: p.subroute(root)});
 		const search = page.add_field({fieldname: "q", label: __("Search"), fieldtype: "Data",
 			change: () => void list?.reload()});
+		// 日期一直看得见（同收发存报表，`p.trade.day_pair`）：先选按收款日期还是录入日期，再选起止；收款员只列本公司有收款记录的人。
+		// 都可以不填：只填开始 = 从那天起，只填结束 = 到那天止，两格同一天 = 只要那一天
+		const reload = () => void list?.reload();
+		const date_basis = page.add_field({fieldname: "date_basis", fieldtype: "Select", label: t("erp.collection.dateBasis"), default: "date",
+			options: [{value: "date", label: __("Collection Date")}, {value: "entry", label: __("Entry Date")}], change: reload});
+		const days = p.trade.head_days(page, () => ({change: reload}));
+		const collector = page.add_field({fieldname: "collector", fieldtype: "Select", label: __("Collector"),
+			options: [{value: "", label: __("Collector")}, ...staff], change: reload});
+		const fields = {date_basis, ...days, collector};
+		// 手机上框架把页头各格倒过来、一格一行：排回原来的顺序，两格一行；悬浮标签点过后会挡住上面一格，去掉
+		const phone_head = () => {
+			if (!frappe.is_mobile()) return;
+			page.page_form.removeClass("flex-column").css("justify-content", "");
+			page.page_form.children(".filter-section").addClass("w-100");
+			page.page_form.append(search.$wrapper.addClass("col-12"), ...[date_basis, collector, days.date_from, days.date_to]
+				.map(control => control.$wrapper.addClass("col-6").tooltip("dispose")));
+			// 右边那格的日历按原生的「靠右」弹出，靠左会伸出屏幕、最右几天点不到
+			const end = days.date_to, place = end.update_datepicker_position.bind(end);
+			end.update_datepicker_position = () => {
+				place();
+				end.datepicker.update("position", end.datepicker.opts.position.replace("left", "right"));
+			};
+		};
+		// 页头这几格交给服务端的参数（`date_from` / `entry_from` …，与下载弹窗的字段同名）
+		const in_head = () => {
+			const basis = fields.date_basis.get_value() === "entry" ? "entry" : "date";
+			return {[`${basis}_from`]: fields.date_from.get_value() || undefined, [`${basis}_to`]: fields.date_to.get_value() || undefined,
+				collector: fields.collector.get_value() || undefined};
+		};
 		const parameters = () => {
 			const picked = p.filter_values(list);
-			const [from, to] = picked.doc_date || [];
-			return {q: search.get_value() || undefined, date_from: from || undefined, date_to: to || undefined,
+			return {q: search.get_value() || undefined, ...in_head(),
 				status: picked.status || undefined, source: picked.source || undefined,
 				conditions: p.filter_conditions(list)};
 		};
@@ -261,10 +290,50 @@
 			});
 		}
 
+		// 下载收款凭证（用户 12-23）：几个条件任意组合，清空就是不限，填了的同时满足；每次打开日期都是当天、收款员「全部」，不带页头的筛选。
+		// 一条都没有就在弹窗里说，不出空包；打包在后台做，做完自动下载（`p.export_file`）
+		function download_slips() {
+			// 改了一种日期，另一种还是打开时的当天（没动过）就清空：两种要同时满足，留着当天会一条都选不到（用户 12-23）
+			const today = frappe.datetime.get_today(), touched = new Set();
+			let clearing = false;
+			const picked = basis => {
+				// 框架填默认值也会叫到这里：两格都还是当天就不算人改过
+				if (clearing || !dialog || ["from", "to"].every(end => dialog.get_value(`${basis}_${end}`) === today)) return;
+				touched.add(basis);
+				const other = basis === "date" ? "entry" : "date";
+				if (touched.has(other)) return;
+				touched.add(other);
+				clearing = true;
+				Promise.all(["from", "to"].map(end => dialog.set_value(`${other}_${end}`, ""))).finally(() => {clearing = false;});
+			};
+			const pair = basis => {
+				const [from, to] = p.trade.day_pair([`${basis}_from`, `${basis}_to`], () => ({default: today, change: () => picked(basis)}));
+				return [from, {fieldtype: "Column Break"}, to];
+			};
+			let dialog = null;
+			dialog = p.dialog(t("erp.collection.slips.download"), [
+				{fieldtype: "Section Break", label: __("Collection Date")}, ...pair("date"),
+				{fieldtype: "Section Break", label: __("Entry Date")}, ...pair("entry"),
+				{fieldtype: "Section Break"},
+				{fieldtype: "Select", fieldname: "collector", label: __("Collector"), default: "all",
+					options: [{value: "all", label: __("All")}, ...staff]},
+			], t("erp.collection.slips.action"), async values => {
+				const params = {...values, collector: values.collector === "all" ? undefined : values.collector};
+				dialog.clear_alert();
+				if (!(await p.call(api + "api_collections", {params, limit: 1})).total) {
+					dialog.set_alert(p.escape(__("Nothing to show")), "warning");
+					return;
+				}
+				dialog.hide();
+				void p.export_file(`${api}api_collection_slips_download`, {params});
+			});
+			dialog.no_focus = true;  // 一打开不聚焦：聚焦到收款员会把下拉展开
+		}
+		page.add_inner_button(t("erp.collection.slips.download"), () => download_slips());
+
 		list = p.list({page, doctype: "ERP Collection", compact_columns: true,
-			// 本页支持的筛选条件（官方的字段下拉里只列这三个）
+			// 本页支持的筛选条件（官方的字段下拉里只列这两个；日期与收款员在页头）
 			filter_fields: [
-				{fieldname: "doc_date", label: __("Collection Date"), fieldtype: "Date"},
 				// 下拉与条件标签用格子同一套词（`labels`，list.js）；筛选值仍是原码
 				{fieldname: "status", label: __("Status"), fieldtype: "Select", labels: status_label},
 				{fieldname: "source", label: __("Source"), fieldtype: "Select", labels: source_label},
@@ -313,6 +382,7 @@
 		page.add_menu_item(__("Export"), () => void p.export_file(`${api}api_collections_export`,
 			{params: parameters()}));
 		await list.ready;
+		phone_head();
 		// 写账回执改了状态（待写入 → 已写入 / 失败）：服务端推一个只带单号的事件（`collection.push._live`），在这一页就刷新列表
 		// （原生 socket.io；连不上时照常手动刷新。11-15 真机：「待写入」写完不自己变）
 		const live = frappe.utils.debounce(() => {
