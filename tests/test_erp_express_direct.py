@@ -101,7 +101,7 @@ class Prepare(Base):
         body["items"][0].update(unit="ลัง", qty="1", factor="12")
         payload = self.prepare(body)["payload"]
         self.assertEqual([(item.get("unit"), item.get("qty"), item.get("factor")) for item in payload["items"]],
-                         [("ลัง", "1.00", "12.00"), ("ถุง", "5.00", None)])
+                         [("ลัง", "1.00", "12"), ("ถุง", "5.00", None)])
         self.assertEqual(payload["payload_version"], 7)
 
     def test_a_new_item_with_a_pack_set_in_the_erp_is_handed_over_in_its_base_unit(self):

@@ -412,4 +412,7 @@ def build_express_payload(
     with_new_party_terms(payload, fields)  # 选定对方之后：只有新建的才带
     new_items_in_base_units(payload, choices, config.get("reported_products"))
     payload = desktop_units.mark(attach_prior_docnum(payload, prior_docnum), config.get("book_facts"))
+    too_fine = desktop_units.unfit(payload)
+    if too_fine:
+        return fail(too_fine, line_item_names(fields))  # 换算率小数太多，Express 存不下：不悄悄舍掉（D-48）
     return ExpressMapResult(True, finalize_payload(payload), "ok")
