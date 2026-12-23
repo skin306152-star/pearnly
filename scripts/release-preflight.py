@@ -5,7 +5,7 @@
 服务器 deploy-run.sh）与发 CC 正式版（companion-release.yml）路径上每一步、每个函数；``scripts/check-release-gates.py``
 解析这几份文件本身对账，谁加了发版关卡没登记就红。本脚本按清单对给定提交逐项判：
 
-  已满足 / 未满足 / 可沿用（之前的结果对本提交仍成立）/ 只能发版时才知道 / 查不到（离线或 GitHub 读不到）/ 已豁免（没测，
+  已满足 / 未满足 / 可沿用（之前的结果对本提交仍成立）/ 只能发版时才知道 / 查不到（离线或 GitHub 读不到）/ 已豁免（没测或没过，
   有人定了先发、待补：只有识别真读评测一关有，登记在 ``scripts/release-ocr-evals.json``，识别代码一改就失效）
 
     python3 scripts/release-preflight.py [--ref <提交>] [--products server,companion] [--as-of <UTC 时间>] [--offline]
@@ -517,13 +517,18 @@ class Preflight:
             return MISS, f"{OCR_EVALS} 写得不对：" + ("这些路径不存在 " + "、".join(gone) if gone else "paths / evals 是空的")
         mine = self.ocr_fingerprint(self.sha, paths)
         held = {row.get("eval"): row for row in records if row.get("fingerprint") == mine}
+        full = lambda who: isinstance(who, dict) and all(str(who.get(field) or "").strip() for field in WAIVER_FIELDS)
         passed, waived, open_ = [], [], []
         for key, title in evals.items():
             row = held.get(key) or {}
             if row.get("status") == "passed" and row.get("evidence"):
                 passed.append(f"{title}：{row['evidence']}")
-            elif row.get("status") == "waived" and all(str(row.get(field) or "").strip() for field in WAIVER_FIELDS):
+            elif row.get("status") == "waived" and full(row):
                 waived.append(f"{title} —— **已豁免（{row['by']} {row['date']}）**，{row['todo']}；原话「{row['quote']}」；范围：{row['scope']}")
+            elif row.get("status") == "failed" and row.get("evidence") and full(row.get("accepted")):
+                yes = row["accepted"]
+                waived.append(f"{title} —— **跑过、没过；{yes['by']} {yes['date']} 知情、先过**，{yes['todo']}；结果：{row['evidence']}；"
+                              f"原话「{yes['quote']}」；范围：{yes['scope']}")
             elif row.get("status") == "failed":
                 open_.append(f"{title}（**跑过、没过**：{row.get('evidence') or '没写结果'}）")
             else:
@@ -667,7 +672,7 @@ def render(pf: Preflight, rows) -> str:
             fix = "" if status in (SAT, INHERIT) else gate.get("remedy", "")
             took = "" if status in (SAT, INHERIT) else gate.get("duration", "")
             need = "" if status in (SAT, INHERIT) else gate.get("needs", "")
-            shown = f"**{status}（待测待补）**" if status == WAIVED else status
+            shown = f"**{status}（待补）**" if status == WAIVED else status
             lines.append(f"| {gate['title']} | {shown} | {note} | {fix} | {took} | {need} |".replace("\n", " "))
         lines.append("")
     count = Counter(r[2] for r in rows)
@@ -677,7 +682,7 @@ def render(pf: Preflight, rows) -> str:
     verdict = "可发" if not count[MISS] and not count[UNKNOWN] else ("不可发：有未满足" if count[MISS] else "待定：有查不到")
     for _id, gate, status, note in rows:
         if status == WAIVED:
-            lines.append(f"已豁免、没有测过（写进部署记录）：{note}")
+            lines.append(f"已豁免、没测过或没过（写进部署记录）：{note}")
     lines.append(f"结论：{verdict}（「只能发版时才知道」的项不拦，发版时由工作流 / deploy.sh 判）")
     return "\n".join(lines)
 
