@@ -275,12 +275,15 @@ def described(rows) -> dict:
             for row in rows if row.get("doc_id")}
 
 
-def start(company, doc_ids, computer="", start_at=0, answers=None, task="", groups=None, again=None):
+def start(company, doc_ids, computer="", start_at=0, answers=None, task="", groups=None, again=None, admitted=None):
     """建一批（不是页面接口：用户 11-10 定代录由用户在对话里一句话下令开始，页面不能直接开始；代录任务只经写入计划
     `hand_in`，测试锁住不是 whitelist）。``answers``：预检里人定的（``{doc_id: [{kind, subject, value, label}]}``），产品先记下再交代录。
     ``task``：服务端的任务号（``tasks``，批次号就用它，CC 本机进度按它对上），交单结论写进任务、状态转等电脑空闲；``groups``：各张的
     资料分组（汇报用）。``again``：用户说了「再录一次」的单（同一张票已写进 Express 的默认跳过，用户 11-09 定；产品交单时按
-    ``batch["again"]`` 放行，别的照样跳过）。有 ``task`` 时交哪些单由服务端按完整待录清单定，只交 ``doc_ids`` 里也有的。"""
+    ``batch["again"]`` 放行，别的照样跳过）。有 ``task`` 时交哪些单由服务端按完整待录清单定，只交 ``doc_ids`` 里也有的。
+    ``admitted``：:func:`hand_in` 撞冲突整笔重来时跨次留着的字典——产品交单逐张自己提交，重来时那几张已在写账队列、不在待录清单里了，
+    认上一次放行的，不当成「不在任务里」。"""
+    admitted = {} if admitted is None else admitted
     _require(company)
     doc_ids = _ids(doc_ids)
     answers = frappe.parse_json(answers) if isinstance(answers, str) else (answers or {})
@@ -303,6 +306,9 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
             # 按单分流——没录成的在任务里带着答案重交（同任务内作答 / 重试），在排 / 在录 / 已入账 / 结果不明 / 不在任务里的跳过并给原因
             # 不在任务里、此刻仍在待录清单里的（开始前说过不录、后来同意现在录的，12-03）：作为新行交进同一任务
             known = {row.doc_id for row in locked.get("documents") or []}
+            before = admitted.get("queued")
+            if before is None:
+                admitted["queued"] = [row.doc_id for row in locked.get("documents") or [] if row.state in tasks.OPEN_STATES]
             outside = [doc_id for doc_id in doc_ids if doc_id not in known]
             fresh, fresh_groups = [], {}
             if outside:
@@ -310,17 +316,27 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
                 # 任务判过。不走 waiting：它要记快照并提交（会放掉上面锁住的任务行），还会预检整份待录清单——清单里别的单读坏了
                 # 会让这一张也开始不了（12-04 真机：另一张数量是 abc 的销售单，补录的那张「工具执行失败」）
                 rows = {str(row["doc_id"]): row for row in source_rows(company, found["period"]) if row.get("group") != "skip"}
-                fresh = [doc_id for doc_id in outside if doc_id in rows]
-                fresh_groups = {doc_id: str(rows[doc_id].get("group") or rows[doc_id].get("kind") or "") for doc_id in fresh
-                                if rows[doc_id].get("group") or rows[doc_id].get("kind")}
+                passed = admitted.setdefault("groups", {})
+                passed.update({doc_id: str(rows[doc_id].get("group") or rows[doc_id].get("kind") or "")
+                               for doc_id in outside if doc_id in rows})
+                fresh = [doc_id for doc_id in outside if doc_id in passed]
+                fresh_groups = {doc_id: passed[doc_id] for doc_id in fresh if passed[doc_id]}
             results, skipped = tasks.rehand(locked, doc_ids, answers, again, fresh=fresh, groups=fresh_groups)
+            if before is not None:
+                # 重来的这一遍：第一遍已排进队列的，任务里可能已被后台收尾改成排队，被当成「早就在排」跳过——是这一次交的，算已交
+                mine = [item for item in skipped if item["reason"] == tasks.ALREADY_QUEUED and item["doc_id"] not in before]
+                results = [*results, *({"doc_id": item["doc_id"], "status": "queued"} for item in mine)]
+                skipped = [item for item in skipped if item not in mine]
             return {"batch": locked.name, "results": results, "skipped": skipped,
                     **({} if results else {"status": NOTHING_HANDED_IN})}
         # 交哪些单由服务端按这家公司这个月的完整待录清单定（第 4 项，主会话 11-10：页面只交已加载的那几页，第 51 张起漏掉）；
         # 写入计划给的单是这份清单里用户同意写的那几张（`hand_in`），清单外的不交
         wanted = list(dict.fromkeys(doc_ids))
-        doc_ids, server_groups, listed = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
+        if "first" not in admitted:
+            admitted["first"] = waiting(company, found["period"], [str(doc_id) for doc_id in again], task=task)
+        doc_ids, server_groups, listed = admitted["first"]
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(wanted)]
+        admitted.setdefault("groups", {}).update({doc_id: server_groups.get(doc_id) or "" for doc_id in doc_ids})
         # 要交而没交的按清单给的原因（结果不明 / 已入账）说，其余是「不在待录清单里」；交了几张时也带上（12-14 拼车补验 P4：
         # 原来只有一张都没交时才回，结果卡上这几张只写「已跳过」）
         said = {str(item.get("doc_id")): item for item in listed}
@@ -335,7 +351,16 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
              "again": [str(doc_id) for doc_id in again if str(doc_id) in doc_ids],
              # 任务号：产品按任务会话的本对话账套写（A 线 11-12）
              "task": str(task or "")}
-    results = products.submit(company, doc_ids, batch, str(computer or ""), answers)
+    resumed = bool(admitted.get("submitting"))
+    admitted["submitting"] = True
+    results = admitted.get("results")
+    if results is None:
+        results = products.submit(company, doc_ids, batch, str(computer or ""), answers)
+        if resumed:
+            # 上一次交到一半撞上冲突：已有一件的就是那一次交进去的，照「已交」记，不记成没录成
+            results = [{**item, "status": "queued"} if item.get("status") in tasks.ALREADY else item for item in results]
+        frappe.db.commit()  # 交单到此落定：下面记任务撞冲突重来时只重记任务，不再交一次
+        admitted["results"] = results
     # 产品入队时钉的那台（:func:`products.submit` 的回执带 ``computer``）：记在任务上，之后重交、作答仍交回它（12-22）
     computer = tasks.computer_of(results) or str(computer or "")
     if task:
@@ -351,8 +376,10 @@ NOT_WAITING = "not_waiting"  # 不在这家这个月的待录清单里（期间�
 def hand_in(company, task, doc_ids, again=None, answers=None) -> dict:
     """写入计划开始（`assistant.write_plan.start`）：把用户同意写的单交给这个代录任务（同 `start` 的任务路径）。``answers``：
     计划复述过、用户同意的预选值（``{doc_id: [{kind, subject, value, label, remember}]}``，`write_plan.agreed_answers`），
-    产品当作人定的记下再交（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。"""
-    return start(company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}))
+    产品当作人定的记下再交（11-30：只预选、没点过的行物料 / 付款，ERP 收单记录开录时判「未定」整张不交）。
+    产品交单途中会提交、放掉任务行锁，后台收尾（`tasks.settle`）恰好也在存同一条任务就撞冲突：同重试 / 继续 / 作答一样整笔重来
+    （:func:`_fresh`，12-23）；已交进写账队列的不会再交出第二件（产品回 already_queued），这几张照样算已交。"""
+    return _fresh(start, company, list(doc_ids), task=task, again=list(again or ()), answers=dict(answers or {}), admitted={})
 
 
 # ── 实操任务（服务端记录，``tasks``）：只给本人看、改 ─────────────────────────────────────────────
