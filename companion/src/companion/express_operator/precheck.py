@@ -33,8 +33,8 @@ def places(account_dir) -> tuple:
     return tuple(int(value) for value in found) if all(value.isdigit() for value in found) else None
 
 
-# 单号格留不住原样的票面号：离开那一格时 Express 把空位补成 0，前缀后面是纯数字、不满 7 位的补到 7 位（12-23 真机 IV997 → IV0000997；
-# 真账套副本里财务录的销售单，纯数字的没有短于 7 位的，带字母的短号（IVTEST）照原样留着）
+# 单号格留不住原样的票面号：离开那一格时 Express 把空位补成 0。实测只有一例：IV997 → IV0000997（12-23 真机）；「纯数字不满 7 位」这条线是照
+# 账套副本推的（有流水号的销售簿都是 7 位，不是 CC 录的单里纯数字的没有更短的）。带字母、带斜杠的短号照原样打，没有真机证据，被改了会在占号前停下
 _NOT_KEPT = re.compile(r".*\s.*|..[0-9]{0,6}", re.S)
 
 PRECHECK = "precheck"  # 批次文件 ``issues`` 里这一条的种类；回执 ``meta.operator.missing`` 从它取
