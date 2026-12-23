@@ -85,11 +85,11 @@ class Question(unittest.TestCase):
         self.assertEqual(written(self.ROW, BOX_ONLY, answer="BOX")[0], "24")
         self.assertEqual(len(self.ask(remembered={key: "GONE"})[1]), 1)
 
-    def test_the_answer_belongs_to_the_item_the_printed_unit_the_direction_and_the_stock_unit(self):
+    def test_the_answer_belongs_to_the_item_the_printed_unit_and_the_stock_unit_not_the_direction(self):
         key = self.ask()[1][0]["subject"]
         self.assertNotEqual(self.ask(self.ROW | {"unit": "โหล"})[1][0]["subject"], key)
         self.assertNotEqual(self.ask(there=units("PAK", "PAK"))[1][0]["subject"], key)
-        self.assertNotEqual(self.ask(direction="sales")[1][0]["subject"], key)
+        self.assertEqual(self.ask(direction="sales")[1][0]["subject"], key)
 
     def test_what_can_be_worked_out_is_not_asked(self):
         for item in (pieces(), boxes(), {"qty": "2", "amount": "240.00"}, self.ROW | {"unit": "กล่อง"}):

@@ -11,7 +11,7 @@ MR.ERP 单据导入表的明细没有单位栏（源码 `impaptran` / `impartran
 5. 都没有：停下请人选一次，不猜。票面没写单位的不问（同 Express 那道单位题），照那个单位记。
 
 题就是 Express 的「已有物料、票面单位不是它的单位」那一题（`express_rules.push.book_questions`，类别 ``unit``）：选它的一个单位，或填换算；
-归类键同 `book_questions.unit_subject`，前面另带标准单位（Express 那里放的是账套）——换算是对它说的，MR.ERP 改了标准单位就重新问。填换算有两个方向（「1 ชิ้น = ? กล่อง」
+归类键的写法同 `book_questions.unit_subject`，不分方向，前面另带标准单位（Express 那里放的是账套）——换算是对它说的，MR.ERP 改了标准单位就重新问。填换算有两个方向（「1 ชิ้น = ? กล่อง」
 「1 กล่อง = ? ชิ้น」）：MR.ERP 按箱记、票面按个写时，只能填「1 箱 = 12 个」，反过来写成小数除不尽。
 
 出入库（`impstktranrec` / `impstktraniss` 与网页的调拨、调整）记的就是标准单位（:func:`in_stock_unit`）。随单新建的物料四个单位是同一个（:func:`uniform`）。
@@ -108,9 +108,10 @@ def printed(item: Mapping[str, Any]) -> Tuple[str, Any]:
     return unit or (str(table[0][0]) if table else ""), face.get("qty") if face else (item.get("qty") or item.get("quantity"))
 
 
-def subject(direction: str, code: str, unit: str, units: Mapping[str, Any]) -> str:
+def subject(code: str, unit: str, units: Mapping[str, Any]) -> str:
+    """归类键不分采购、销售：答的是「1 票面单位 = 几个标准单位」，两边是同一个答案；也免得方向要到导入时才定的票对不上键。"""
     std = (units.get("names") or {}).get(units["std"]) or units["std"]
-    return f"mrerp:{rules.norm(std)}|{rules.unit_subject(direction, {'key': code, 'name': code, 'unit': unit})}"
+    return f"mrerp:{rules.norm(std)}|{rules.UNIT}|*|{code}|{rules.norm(unit)}"
 
 
 def options(unit: str, units: Mapping[str, Any], direction: str) -> List[Dict[str, Any]]:
@@ -162,11 +163,11 @@ def ratio(item: Mapping[str, Any], units: Mapping[str, Any], direction: str, ans
 
 def fits(qty: Any, value: Fraction) -> bool:
     """换算后的数量两位小数放不放得下：四舍五入到两位再换回来，还是票面那个数量（到分位）。"""
-    number = _fraction(qty)
+    number = Fraction(rules._dec(qty))
     if value == 1 or not number:
         return True
     there = Fraction(_rounded(number * value))
-    return there > 0 and abs(there / value - number) < Fraction(1, 200)
+    return there != 0 and abs(there / value - number) < Fraction(1, 200)
 
 
 def _rounded(value: Fraction) -> Decimal:
@@ -181,7 +182,7 @@ def apply(item: Dict[str, Any], value: Fraction, amount: Any) -> None:
             item["qty"] = qty
             _price(item, rules._dec(qty), amount)
         return
-    item["qty"] = rules._num(_rounded(_fraction(qty) * value))
+    item["qty"] = rules._num(_rounded(Fraction(rules._dec(qty)) * value))
     item.pop("quantity", None)
     _price(item, rules._dec(item["qty"]), amount)
 
@@ -234,7 +235,7 @@ def accepted(asked: Mapping[str, Any], value: Any) -> Optional[Tuple[str, str]]:
 
 def question(item: Mapping[str, Any], code: str, label: str, units: Mapping[str, Any], direction: str) -> Dict[str, Any]:
     unit, _qty = printed(item)
-    return {"kind": rules.UNIT, "subject": subject(direction, code, unit, units), "label": str(label)[:50], "current": "",
+    return {"kind": rules.UNIT, "subject": subject(code, unit, units), "label": str(label)[:50], "current": "",
             "options": options(unit, units, direction), "existing": True}
 
 
@@ -247,7 +248,7 @@ def judge(rows: Iterable[Tuple[Mapping[str, Any], str, str, Mapping[str, Any]]],
     for item, code, label, units in rows:
         if not units or ratio(item, units, direction) is not None:
             continue
-        key = subject(direction, code, printed(item)[0], units)
+        key = subject(code, printed(item)[0], units)
         told = str((remembered or {}).get(key) or "")
         if ratio(item, units, direction, told) is not None:
             answers[key] = told

@@ -174,7 +174,7 @@ def _line_units_of(row, book, body) -> tuple:
     stored = {**_synced_units(row.name, body, observed.get("unit") or ()), **(observed.get(item_units.ITEM_UNITS) or {})}
     items = contracts.history(body, company_name="")["fields"]["items"]
     rows = item_units.rows_of(items, lambda name: _resolve_product_code(name, lookup), stored)
-    subjects = [item_units.subject(direction, code, item_units.printed(item)[0], units) for item, code, _label, units in rows]
+    subjects = [item_units.subject(code, item_units.printed(item)[0], units) for item, code, _label, units in rows]
     remembered = express_choices.chosen_many(row.name, UNIT, subjects) if subjects else {}
     answers, needed = item_units.judge(rows, direction, remembered)
     return answers, question_context.with_context(needed, express_contracts.pages(body)[0]["fields"], direction)

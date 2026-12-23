@@ -101,6 +101,31 @@ class Stops(unittest.TestCase):
         one = {**PIECES, "qty": "1"}
         self.assertEqual(imported("purchase", one, site(std="BOX", buy="BOX", sell="BOX"), MAPPED)[1], item_units.QTY_UNFIT)
 
+    def test_a_quantity_written_with_commas_or_words_or_left_out_is_converted_as_the_import_reads_it(self):
+        spec = dict(buy="BOX", buy_factor="12.00", sell="BOX", sell_factor="12.00")
+        for qty, price, expected in (("1,200", "", 100.0), ("", "41.6667", 2.0), ("24 ชิ้น", "41.6667", 2.0)):
+            line = {**LINE, "qty": qty, "unit_price": price, "unit": "ชิ้น"}
+            for doc in DOCS:
+                with self.subTest(doc=doc, qty=qty):
+                    got = imported(doc, line, site(**spec), MAPPED)
+                    self.assertEqual((got[0][1], got[0][3]), (expected, 1000.0), got)
+
+                    self.assertEqual(imported(doc, {**line, "qty": "ยี่สิบ", "unit_price": ""}, site(**spec), MAPPED)[1], "ERR_QTY_UNREADABLE")
+
+    def test_an_answer_given_before_the_direction_is_known_fits_either(self):
+        seen = imported("purchase", self.LINE, site(), MAPPED)[2]
+        rows = item_units.rows_of([self.LINE], lambda name: CODE, seen[item_units.ITEM_UNITS])
+        answers, _needed = item_units.judge(rows, "sales", {item_units.judge(rows, "sales", {})[1][0]["subject"]: "factor:12"})
+        self.assertEqual(imported("purchase", self.LINE, site(), {**MAPPED, item_units.ANSWERS: answers})[0][1], 24.0)
+
+    def test_a_code_mrerp_does_not_list_is_left_to_mrerp(self):
+        fake = site()
+        fake.lists["aptran"]["txtcode[]"][0][1] = "OTHER"
+        self.assertEqual(imported("purchase", PIECES, fake, MAPPED)[:2], ((CODE, 24.0, 41.6667, 1000.0), ""))
+        fake = site()
+        fake.lists.pop("aptran")
+        self.assertEqual(imported("purchase", PIECES, fake, MAPPED)[1], masters.UNREADABLE)
+
     def test_only_the_item_whose_unit_differs_is_read_again(self):
         fake = site()
         imported("purchase", PIECES, fake, MAPPED)

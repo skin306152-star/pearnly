@@ -19,6 +19,7 @@ from pearnly_core.mrerp.master_reader import MasterReader
 from pearnly_core.mrerp import item_units, masters as rules, new_units
 from pearnly_core.mrerp.push.xlsx.fmt import fmt_number, line_amount
 from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
+from pearnly_core.mrerp.push.xlsx.purchase import QTY_UNREADABLE
 
 # 字段 → 从哪些接口读（先用这次会话里已经读过的，都没读过就读第一个）。
 _MODULES = {
@@ -52,6 +53,22 @@ def tag_default_changed(reasons: List[Any]) -> List[str]:
     if any(p in r for r in out for p in MASTER_MISMATCH) and rules.CHANGED not in out:
         return [rules.CHANGED] + out
     return out
+
+
+def _readable(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """要换算的行：数量先读成数，同导入表各生成器的取法（千分位；没印的按金额 ÷ 单价，再没有按 1）。来源记着票面数量的不用。
+    印了却读不懂、也推不出的回 None：不拿 1 去换算。"""
+    if item.get(item_units.PRINTED):
+        return dict(item)
+    qty, price, amount = fmt_number(item.get("qty") or item.get("quantity")), fmt_number(item.get("unit_price") or item.get("price")), line_amount(item)
+    if not qty:
+        if amount is not None and price:
+            qty = round(amount / price, 4)
+        elif str(item.get("qty") or item.get("quantity") or "").strip():
+            return None
+        else:
+            qty = 1
+    return {**item, "qty": str(qty)}
 
 
 def _line_total(item: Dict[str, Any]) -> Any:
@@ -218,7 +235,8 @@ class AccountDefaults:
         direction, lookup = "sales" if sales else "purchase", _build_product_lookup(mappings)
         generic = str((mappings or {}).get("_mrerp_generic_product") or "").strip()
         answers = (mappings or {}).get(item_units.ANSWERS) or {}
-        listed = {str(row[1]).strip(): row for row in (self.reader.listbox("artran" if sales else "aptran") or {}).get("txtcode[]") or []
+        listing = self.reader.listbox("artran" if sales else "aptran")
+        listed = {str(row[1]).strip(): row for row in (listing or {}).get("txtcode[]") or []
                   if isinstance(row, list) and len(row) >= 5 and row[1]}
         done, reasons = [], []
         for item in new_units.items_of(history):
@@ -226,11 +244,18 @@ class AccountDefaults:
             code = str(_resolve_product_code(name, lookup) or "") if name else ""
             if not code or code == generic or not item_units.printed(item)[0]:
                 continue
-            units = item_units.uniform(fresh[code], str(item.get("unit") or "")) if code in fresh else self._item_units(code, listed.get(code), item, direction)
+            if code in fresh:
+                units = item_units.uniform(fresh[code], str(item.get("unit") or ""))
+            elif listing is not None and code not in listed:
+                continue  # MR.ERP 没有这个代码：照交，由它自己回「没有这个物料」
+            else:
+                units = self._item_units(code, listed.get(code), item, direction)
             if units is None:
                 return rules.UNREADABLE
-            key = item_units.subject(direction, code, item_units.printed(item)[0], units)
-            row = dict(item)
+            key = item_units.subject(code, item_units.printed(item)[0], units)
+            row = _readable(item) if item_units.ratio(item, units, direction, str(answers.get(key) or "")) != 1 else dict(item)
+            if row is None:
+                return QTY_UNREADABLE
             reasons.append(item_units.fit(row, units, direction, answer=str(answers.get(key) or ""), amount=_line_total(item)))
             done.append((item, row))
         if item_units.ASK in reasons:
