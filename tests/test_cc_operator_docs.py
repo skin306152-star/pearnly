@@ -143,12 +143,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { applyEvent, initialProjection } from "@/lib/managed-agents/reducer";
 import { enteredDocs } from "@/lib/operator-docs";
+import { laterRound } from "@/components/tool-uis/operator-shared";
 
 const look = (s: any) => {
   const entered = enteredDocs(s.messages);
   const ask = (docs: any[]) => docs.filter((id) => !entered.has(id)).join(",");
   const open = s.messages.flatMap((m: any) => m.content).filter((p: any) => p.type === "tool-call"
-    && ["operator_choose", "operator_resume"].includes(p.toolName) && p.result === undefined && p.run === "awaiting_approval");
+    && ["operator_choose", "operator_resume"].includes(p.toolName) && p.result === undefined && p.run === "awaiting_approval")
+    // 卡片组件的让位也算在内（operator-choose / operator-resume 的 superseded）：让位的那张不画
+    .filter((p: any) => !laterRound(s.messages, p.toolCallId, String(p.args.task ?? ""), [...(p.args.docs ?? []).map((d: any) => d.doc_id)
+      .filter((id: string) => !entered.has(id)), ...(p.args.stopped?.doc_ids ?? []), ...(p.args.doc_ids ?? [])]));
   return JSON.stringify({ running: s.isRunning, cards: open.map((p: any) => [p.toolName, ask((p.args.docs ?? []).map((d: any) => d.doc_id)),
     ask(p.args.stopped?.doc_ids ?? p.args.doc_ids ?? [])]) });
 };

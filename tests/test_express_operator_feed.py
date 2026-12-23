@@ -753,17 +753,30 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(after[card["id"] + "_r"]["type"], "user.custom_tool_result")
 
     def waiting(self, page, task):
-        """一直开着的页面（事件按编号去重、先到的为准）上此刻等人的卡：``[(工具名, input)]``。后面还有同几张单的卡就让位（页面
-        `operator-choose.tsx` 的 ``laterRound``：重交后又停下的，前一张的编号服务端已算不回来）。"""
-        for event in self.project(task):
+        """一直开着的页面（事件按编号去重、先到的为准）上此刻等人的卡：``[(工具名, input)]``。哪几张还开着以状态事件的名单为准（页面
+        `reducer.ts` 的 ``withListedCards``：名单里没有的收掉，收掉过又列回来的重新打开）；后面还有一张开着的、含同几张单的卡就让位
+        （`operator-shared.ts` 的 ``laterRound``）。"""
+        events = self.project(task)
+        for event in events:
             page.setdefault(event["id"], event)
-        done = {e["custom_tool_use_id"] for e in page.values() if e["type"] == "user.custom_tool_result"}
+        status = [e for e in events if e["type"] in ("session.status_idle", "session.status_running")][-1]
+        live = status.get("operator_cards") or status.get("stop_reason", {}).get("event_ids") or []
         cards = sorted((e for e in page.values() if e.get("name") in ("operator_choose", "operator_resume")
-                        and e["type"] == "agent.custom_tool_use"), key=lambda e: e["processed_at"])
+                        and e["type"] == "agent.custom_tool_use" and e["id"] in live), key=lambda e: e["processed_at"])
         ids = lambda e: {d["doc_id"] for d in e["input"].get("docs", [])} | set(  # noqa: E731
             e["input"].get("doc_ids") or e["input"].get("stopped", {}).get("doc_ids") or [])
-        return [(e["name"], e["input"]) for n, e in enumerate(cards)
-                if e["id"] not in done and not any(ids(e) & ids(later) for later in cards[n + 1:])]
+        return [(e["name"], e["input"]) for n, e in enumerate(cards) if not any(ids(e) & ids(later) for later in cards[n + 1:])]
+
+    def test_a_late_receipt_leaves_the_card_of_the_other_document(self):
+        """D-78：第一张等人处理，第二张结果不明、并成一张新卡，再由迟到的回执补成已入账：第一张那张卡还在（开着的页面、刚打开的页面）。"""
+        first, second = _doc(1, "not_done", REASONS["human"]), _doc(2, "not_done", REASONS["unknown"])
+        second["done_at"] = first["done_at"] + datetime.timedelta(minutes=2)
+        page = {}
+        for docs, status, want in (([first, dict(second, state="queued", reason="", done_at=None)], "running", ["H-1"]),
+                                   ([first, second], "attention", ["H-1", "H-2"]),
+                                   ([first, dict(second, state="saved", reason="", docnum="RR1")], "attention", ["H-1"])):
+            for seen in (page, {}):
+                self.assertEqual([[d["doc_id"] for d in given["docs"]] for _name, given in self.waiting(seen, _task(status, docs))], [want])
 
     def test_documents_waiting_for_a_person_and_stopped_ones_share_one_card(self):
         """12-23：点停止后一张结果不明、两张已停止，原来同时出【重试】【继续】两张待答卡。并成一张；点哪个按钮，另一段留着；一直开着的
