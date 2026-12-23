@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -68,6 +69,7 @@ class Person:
         self.page = self.context.new_page()
         self.seen = []       # every address the main frame showed
         self._watch(self.page)
+        self.context.on("request", lambda r: starts.append(time.monotonic()) if "assistant_entry.api.start" in r.url else None)
 
     def _watch(self, page):
         page.set_default_timeout(20000)
@@ -98,6 +100,37 @@ class Person:
         page.click("#go")
         page.wait_for_url(lambda url: not url.startswith((ENTRY + "/?fresh", ENTRY + "/?site")) and url != ENTRY + "/")
         settle(page)
+
+    def choose(self, product, expected=("ERP", "Cowork")):
+        """入口问是哪个产品：核对列了哪些、没露公司，再点一个。"""
+        picks = self.page.locator("#which .pick")
+        picks.first.wait_for()
+        expect((picks.all_inner_texts(), self.page.locator("#entry").is_visible()), (list(expected), False), "先点产品")
+        picks.filter(has_text=product).click()
+        self.page.wait_for_url(lambda url: not url.startswith(ENTRY))
+        settle(self.page)
+
+    def ask(self, user, password=PASSWORD, fresh=True):
+        """填好账号点登录，停在「先点产品」那一屏。"""
+        if fresh:
+            self.open(ENTRY + "/?fresh=1")
+        self.page.fill("#login", user)
+        self.page.fill("#password", password)
+        self.page.click("#go")
+        self.page.locator("#which .pick").first.wait_for()
+
+    def switch(self):
+        """左下角菜单 → 切换账号，返回列出的几行 [(产品, 站点或账号名)]。"""
+        self.page.locator('[data-slot="cc-user-menu"]').first.click()
+        self.page.locator('[data-slot="cc-switch-account"]').click()
+        rows = self.page.locator("#switch .pick")
+        rows.first.wait_for()
+        return [(r.locator("b").inner_text(), r.locator("small").inner_text()) for r in rows.all()]
+
+    def go_to(self, text):
+        self.page.locator("#switch .pick", has_text=text).first.click()
+        self.page.wait_for_url(lambda url: not url.startswith(ENTRY))
+        settle(self.page)
 
     def from_company(self, site, user, password):
         """从自己公司的对话页地址进来（书签、主屏幕图标、LINE、桌面版上次那家）：入口带着 ?site=，在入口登录页填账号。"""
@@ -178,6 +211,7 @@ def forget_states():
 
 
 SCENARIOS = []
+starts = []      # when each sign-in was started at the CC entry (pace)
 
 
 def scenario(name):
@@ -224,7 +258,7 @@ def _(new):
     p.cc("erpone")
     expect(p.corner(), "erpone", "左下角")
     p.sign_out("?to=assistant")
-    expect(p.page.url, ENTRY + "/?fresh=1", "退出后回到入口")
+    expect(p.page.url, ENTRY + "/?fresh=1&site=erp.lab", "退出后回到入口，带着刚退出的那家")
     p.cc("cowone")
     expect((p.at(), p.who("cowork.lab"), p.corner()), ("https://cowork.lab/assistant", "cowone", "cowone"))
 
@@ -566,6 +600,104 @@ def _(new):
     expect((p.at(), p.who("cowork2.lab")), ("https://cowork2.lab/assistant", "twin.cow"))
 
 
+@scenario("H1 同一个人两边都有、密码一样：第一次点一下，之后用「切换账号」来回切，第二次起不输密码")
+def _(new):
+    p = new()
+    p.ask("duo")
+    p.choose("ERP")
+    expect((p.at(), p.who("erp2.lab"), p.who("cowork.lab")), ("https://erp2.lab/assistant", "duo.erp", "Guest"), "点 ERP")
+    expect(p.switch(), [("ERP", "erp2.lab"), ("Cowork", "duo")], "另一个产品还没登过：只写账号名")
+    p.go_to("Cowork")
+    on_password_page(p.page)
+    expect(p.page.input_value("#username"), "duo", "账号已带过去")
+    p.page.fill("#password", PASSWORD)
+    p.page.press("#password", "Enter")
+    settle(p.page)
+    expect((p.at(), p.who("cowork.lab"), p.who("erp2.lab")), ("https://cowork.lab/assistant", "duo.cow", "duo.erp"), "切到 Cowork")
+    expect(p.switch(), [("Cowork", "cowork.lab"), ("ERP", "erp2.lab")], "两边都登过")
+    p.go_to("ERP")
+    expect((p.at(), p.corner()), ("https://erp2.lab/assistant", "duo"), "切回来不输密码")
+
+
+@scenario("H2 退出再登：回到刚退出的那家，不再问；新开入口按上次登进的")
+def _(new):
+    p = new()
+    for product, site, who in (("ERP", "erp2.lab", "duo.erp"), ("Cowork", "cowork.lab", "duo.cow")):
+        if product == "ERP":
+            p.ask("duo")
+            p.choose(product)
+        else:
+            p.switch()
+            p.go_to(product)
+            p.page.fill("#password", PASSWORD)
+            p.page.press("#password", "Enter")
+            settle(p.page)
+    p.open("https://erp2.lab/assistant")
+    p.sign_out("?to=assistant")
+    expect(p.page.url, ENTRY + "/?fresh=1&site=erp2.lab", "退出后带着刚退出的那家")
+    p.cc("duo", fresh=False)
+    expect((p.at(), p.who("erp2.lab")), ("https://erp2.lab/assistant", "duo.erp"), "退出 ERP 再登还是 ERP")
+    p.sign_out("?to=assistant")
+    p.cc("duo")
+    expect(p.at(), "https://erp2.lab/assistant", "没带公司：按上次用这个名字登进的")
+
+
+@scenario("H3 两个不同的人同名：点错产品登不进，回来再问一次；点对了进自己那家")
+def _(new):
+    p = new()
+    p.ask("twin", "cow-pw")  # scan: fake
+    p.choose("ERP")
+    on_password_page(p.page)
+    expect([p.who(s) for s, _password, _who in TWINS], ["Guest", "Guest"], "点错产品")
+    p.ask("twin", "cow-pw")  # scan: fake
+    p.choose("Cowork")
+    expect((p.at(), p.who("cowork2.lab"), p.who("erp.lab")), ("https://cowork2.lab/assistant", "twin.cow", "Guest"), "点对了")
+    p.sign_out("?to=assistant")
+    p.cc("twin", "erp-pw")  # scan: fake
+    on_password_page(p.page)                         # 同一台设备换成另一个 twin：第一次仍按上次的
+    p.ask("twin", "erp-pw")  # scan: fake
+    p.choose("ERP")                                  # 没登成就再问，不锁死
+    expect((p.at(), p.who("erp.lab")), ("https://erp.lab/assistant", "twin.erp"), "另一个 twin 进自己那家")
+
+
+@scenario("H4 有两家公司：登过的、同一个账号能进的都列出来；加一家新的；换人登的也在")
+def _(new):
+    p = new()
+    p.cc("erptwo")
+    p.page.locator('a.pick[href*="erp2.lab"]').click()
+    settle(p.page)
+    expect(p.switch(), [("ERP", "erp2.lab"), ("DMS", "dms.lab")], "一人管两家：另一家直接列出")
+    p.go_to("dms.lab")
+    expect((p.at(), p.corner()), ("https://dms.lab/assistant", "erptwo"), "同一个账号直接进，不输密码")
+    p.switch()
+    p.page.locator("#switch .link-btn").click()
+    p.cc("cowone", fresh=False)
+    expect(p.at(), "https://cowork.lab/assistant", "加一家新的")
+    expect(p.switch(), [("Cowork", "cowork.lab"), ("DMS", "dms.lab"), ("ERP", "erp2.lab")], "登过的都在，最近的在前")
+
+
+@scenario("H5 选产品那一屏：返回改名字、忘记密码；没登录过的设备打开切换页是登录页")
+def _(new):
+    p = new()
+    p.ask("duo")
+    p.page.click("#which-back")
+    expect((p.page.input_value("#login"), p.page.input_value("#password")), ("duo", PASSWORD), "返回后填的还在")
+    p.page.fill("#login", "erpone")
+    p.page.click("#go")
+    p.page.wait_for_url(lambda url: not url.startswith(ENTRY))
+    settle(p.page)
+    expect(p.at(), "https://erp.lab/assistant", "改成只在一边的名字：不问")
+    p = new()
+    p.open(ENTRY + "/?fresh=1")
+    p.page.fill("#login", "duo")
+    p.page.click("#forgot")
+    p.page.locator("#which .pick", has_text="Cowork").click()
+    p.page.wait_for_url(re.compile("^https://auth.lab/realms/pearnly-cowork/login-actions/reset-credentials"))
+    p = new()
+    p.open(ENTRY + "/?switch=1")
+    expect((p.page.locator("#switch").count(), p.page.locator("#entry").is_visible()), (0, True), "没有登录过的地方")
+
+
 @scenario("F1 控制面后台：本地账号登录，错密码不进，换人是新的人")
 def _(new):
     p = new()
@@ -598,11 +730,19 @@ def _(new):
     expect(p.who("erp.lab"), "erpone")
 
 
+def pace():
+    """The entry takes 30 sign-in starts a minute from one address (assistant_entry/api.py) and every scenario comes from
+    one: wait until the next one (at most 7 starts) fits, or it is refused with 429 and looks like a broken sign-in."""
+    while len([t for t in starts if time.monotonic() - t < 61]) > 20:
+        time.sleep(1)
+
+
 def run(engine, playwright, proxy, only):
     browser = getattr(playwright, engine).launch(proxy={"server": proxy})
     for name, fn in SCENARIOS:
         if only and name.split()[0] != only:
             continue
+        pace()
         people = []
 
         def new(ua=None, state=None):

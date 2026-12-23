@@ -20,6 +20,7 @@
 import { AuiProvider, Tools, useAui, useAuiState } from "@assistant-ui/react";
 import {
   ArrowLeftIcon,
+  ArrowLeftRightIcon,
   ArrowRightIcon,
   Building2Icon,
   CheckIcon,
@@ -268,6 +269,12 @@ async function signOut() {
   location.href = body?.message?.redirect_url || "/";
 }
 
+/** 用户菜单「切换账号」：CC 入口上列这台设备登录过的几家和同名的另一个产品（assistant_entry.entry.places），登录还在的点了直接进。 */
+// map: switch-account-list
+function switchAccount() {
+  location.assign(`${window.pearnly_entry}/?switch=1`);
+}
+
 function MenuLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <DropdownMenu.Item asChild className="cc-menu-item">
@@ -334,6 +341,12 @@ function UserMenu({ children }: { children: ReactNode }) {
           </SubMenu>
           <DropdownMenu.Separator className="cc-menu-sep" />
           <InstallMenuItem />
+          {window.pearnly_entry && (
+            <DropdownMenu.Item onSelect={switchAccount} className="cc-menu-item" data-slot="cc-switch-account">
+              <ArrowLeftRightIcon />
+              {t("switchAccount")}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Item onSelect={() => void signOut()} className="cc-menu-item">
             <LogOutIcon />
             {t("logout")}

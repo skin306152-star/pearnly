@@ -2091,6 +2091,19 @@ tests = ["flow:cc.sidebar-modes"]
 group = "cc.action.sidebar-modes"
 
 [[row]]
+id = "erp.cc.action.switch-account-list"
+product = "ERP"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-action"
+anchor = "ccaction:erp:switch-account-list"
+where = "CC 用户菜单「切换账号」→ 入口上点登录过的一家 / 同名的另一个产品"
+parts = ["login-session"]
+config = ["ext:fatcc.com"]
+tests = ["unit:tests/test_assistant_entry.py::PlacesTests", "unit:tests/test_assistant_entry.py::TypedAccountTests"]
+group = "cc.action.switch-account-list"
+
+[[row]]
 id = "erp.cc.action.logout"
 product = "ERP"
 channel = "cc-chat"

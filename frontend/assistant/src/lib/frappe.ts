@@ -9,6 +9,8 @@ const BASE = "/api/method/pearnly_core.assistant.api.";
 declare global {
   interface Window {
     csrf_token?: string;
+    /** CC 入口的地址（用户菜单「切换账号」）*/
+    pearnly_entry?: string;
     /** 一份附件最多多大（字节）：页面由服务端写进来（`www/assistant.py`，共用层 `originals.rules.UPLOAD_MAX_BYTES`）。 */
     pearnly_upload_max_bytes?: number;
     /** 附件收哪些类型（小写扩展名，带点）：同样由服务端写进来（`assistant.contracts.UPLOAD_EXTENSIONS`）。 */

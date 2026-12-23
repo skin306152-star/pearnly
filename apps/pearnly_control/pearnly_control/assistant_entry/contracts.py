@@ -12,6 +12,7 @@ LANGS = ("th", "zh", "en", "ja")
 DEFAULT_LANG = "th"
 KEYCLOAK_LOCALE = {"th": "th", "zh": "zh-CN", "en": "en", "ja": "ja"}
 CLIENT_ID = "pearnly-ai"
+PRODUCTS = ("erp", "dms", "cowork")  # 选产品时的先后
 TOKEN_CONTEXT = b"pearnly-assistant-entry-v1"
 
 

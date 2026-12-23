@@ -30,12 +30,13 @@ def resolve(action: str, payload=None):
     payload = frappe.parse_json(payload) or {}
     try:
         if action == "issuers":
-            return {"issuers": registry.issuers_for(payload.get("login"), payload.get("site") or "")}
+            return {"pools": registry.pools_for(payload.get("login"), payload.get("site") or "")}
         if action == "sites":
             subject = str(payload.get("subject") or "").strip()
             if not subject:
                 raise contracts.ContractError("missing subject")
-            return {"sites": registry.sites_for(payload.get("issuer"), subject, str(payload.get("username") or ""))}
+            return {"sites": registry.sites_for(payload.get("issuer"), subject, str(payload.get("username") or "")),
+                    "others": registry.other_products(payload.get("issuer"), payload.get("login"))}
         if action == "route":
             # 引擎回调转发（`assistant_entry.webhook`）：这段远端会话属于哪个站点
             return {"site": routes.site_for(payload.get("session"))}

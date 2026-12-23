@@ -26,18 +26,27 @@ def record(tenant, product, site, issuer, owner_username="", owner_email="", own
     frappe.get_doc({"doctype": SITE, "site": site, **values}).insert(ignore_permissions=True)
 
 
-def issuers_for(login: str, site: str = "") -> list[str]:
-    """这个账号（用户名或邮箱）所在的账号池。不存在返回空列表。
+def pools_for(login: str, site: str = "") -> list[dict]:
+    """这个账号（用户名或邮箱）所在的账号池，每个池带上它在那里的产品：[{issuer, products}]。不存在返回空列表。
     不同产品的池里可以有同名的两个人（2026-12-24），员工登记要取全部，不能只取第一个；知道是从哪家站点来的（`site`），
-    那家的池排第一，否则另一个人密码对也登不进。账号不在那家的池里时照旧按它在的池。"""
+    那家的池排第一。只给产品，不给公司与站点（登录前谁都能问）。"""
     login = contracts.login(login)
-    field = "owner_email" if "@" in login else "owner_username"
-    found = frappe.get_all(SITE, filters={field: login}, pluck="issuer")
+    by_email = "@" in login
+    rows = frappe.get_all(SITE, filters={"owner_email" if by_email else "owner_username": login}, fields=["issuer", "product"])
     # 没有身份号的是没建成的登记，登不进：不算
     for member in frappe.get_all(MEMBER, fields=["tenant", "product"],  # bounded: 同一个账号名每个账号池最多一行
-                                 filters={"email" if "@" in login else "username": login, "subject": ("is", "set")}):
-        found += frappe.get_all(SITE, filters={"tenant": member.tenant, "product": member.product}, pluck="issuer")  # loop-query: 最多两行（每个账号池一行）
-    return contracts.ordered_issuers(found, frappe.db.get_value(SITE, site, "issuer") if site else "")
+                                 filters={"email" if by_email else "username": login, "subject": ("is", "set")}):
+        rows += frappe.get_all(SITE, fields=["issuer", "product"],  # loop-query: 最多两行（每个账号池一行）
+                               filters={"tenant": member.tenant, "product": member.product})
+    rows.sort(key=lambda r: contracts.PRODUCTS.index(r.product))
+    here = frappe.db.get_value(SITE, site, "issuer") if site else ""
+    return [{"issuer": issuer, "products": list(dict.fromkeys(r.product for r in rows if r.issuer == issuer)),
+             "here": issuer == here} for issuer in contracts.ordered_issuers((r.issuer for r in rows), here)]
+
+
+def other_products(issuer: str, login: str) -> list[list[str]]:
+    """这个账号名在 `issuer` 以外的账号池里也有号时，各池的产品（登进去以后「切换账号」列出来，点了照样要输密码）。"""
+    return [pool["products"] for pool in pools_for(login) if pool["issuer"] != contracts.issuer(issuer)] if login else []
 
 
 def sites_for(issuer: str, subject: str, username: str = "") -> list[dict]:

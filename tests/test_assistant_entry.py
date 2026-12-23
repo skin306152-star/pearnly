@@ -118,7 +118,7 @@ class GoTests(unittest.TestCase):
         self.entry = _load("entry_go", CONTROL / "assistant_entry/entry.py")
 
     def go(self):
-        self.entry.go("acme-cowork.pearnly.com")
+        self.entry.go({"site": "acme-cowork.pearnly.com", "product": "cowork"}, {"typed": "somchai"}, [])
         location = urlsplit(self.native.local.response["location"])
         self.assertEqual(location.path, "/api/method/pearnly_core.identity.begin_login")
         return {k: v[0] for k, v in parse_qs(location.query).items()}
@@ -176,7 +176,7 @@ class SiteSwitchTests(unittest.TestCase):
             self.cookies[self.entry.SITE_COOKIE] = last
         self.entry._take = lambda key: dict(saved)
         self.entry._verify = lambda code, state: ({"sub": "u1", "preferred_username": "somchai"}, "id-token")
-        self.entry._billing = lambda action, **kw: {"sites": [{"site": name} for name in sites]}
+        self.entry._billing = lambda action, **kw: {"sites": [{"site": name, "product": "erp"} for name in sites]}
         self.entry._remember = lambda *a: None
         self.entry._store = lambda: types.SimpleNamespace(set_value=lambda *a, **kw: None)
         self.native.conf["pearnly_assistant_entry"] = 1
@@ -234,35 +234,81 @@ class TypedAccountTests(unittest.TestCase):
         self.entry._authorize = lambda issuer, **kw: self.calls.append((issuer, kw)) or "https://auth/next"
         self.entry._discovery = lambda issuer: {"end_session_endpoint": issuer + "/logout"}
         self.entry._verify = lambda code, saved: ({"sub": "someone-else"}, "old-id-token")
-        self.issuers, self.asked = [COWORK], []
-        self.entry._billing = lambda action, **kw: (self.asked.append(kw) or {"issuers": self.issuers} if action == "issuers"
+        self.pools, self.asked = [{"issuer": COWORK, "products": ["cowork"], "here": False}], []
+        self.native.local.cookie_manager.set_cookie = lambda name, value, **kw: self.cookies.__setitem__(name, quote(value))
+        self.native.local.cookie_manager.delete_cookie = lambda name: self.cookies.pop(name, None)
+        self.entry._billing = lambda action, **kw: (self.asked.append(kw) or {"pools": self.pools} if action == "issuers"
                                                     else self.fail("旧身份不能拿去查站点"))
         self.entry._remember = lambda *a: self.fail("旧身份不能记成上次的账号池")
 
-    def back(self, ended=False, **answer):
+    BOTH = ({"issuer": ISSUER, "products": ["erp", "dms"], "here": False}, {"issuer": COWORK, "products": ["cowork"], "here": False})
+
+    def been(self, *rows):
+        """这台设备登录过的地方。"""
+        self.cookies[self.entry.PLACES_COOKIE] = quote(json.dumps(rows))
+
+    def pool_of(self, *args):
+        """start 去了哪个池；问产品时回产品清单。"""
+        reply = self.entry.start(*args)
+        return reply.get("choices") or self.calls.pop()[0]
+
+    def back(self, ended=False, login="somying", typed="", **answer):
         self.kept["pearnly_ai_state:s"] = {"issuer": COWORK, "verifier": "v", "nonce": "n", "silent": True, "site": "",
-                                           "login": "somying", "ended": ended}
+                                           "login": login, "ended": ended, "typed": typed}
         self.entry.callback(state="s", **answer)
         return self.native.local.response["location"]
 
     def test_the_typed_account_is_checked_silently_first(self):
-        self.assertEqual(self.entry.start("SomYing"), "https://auth/next")
+        self.assertEqual(self.entry.start("SomYing"), {"url": "https://auth/next"})
         self.assertEqual(self.calls, [(COWORK, {"silent": True, "login": "somying", "came": ""})])
 
+    def test_a_name_in_both_pools_asks_once_then_remembers(self):
+        # 用户 12-24 定：两边都有的名字，新设备第一次点一下 ERP / Cowork，登进去就记住
+        self.pools = list(self.BOTH)
+        self.cookies[self.entry.ISSUER_COOKIE] = quote(COWORK)   # 上次用过的池可能是别人登的，不拿来猜
+        self.assertEqual(self.pool_of("somying"), [["erp", "dms"], ["cowork"]])
+        self.assertNotIn(self.entry.TRIED_COOKIE, self.cookies)
+        self.assertEqual(self.pool_of("somying", "", "cowork"), COWORK)
+        self.assertEqual(self.pool_of("somying", "", "dms"), ISSUER)
+        self.assertEqual(self.pool_of("somying", "", "other"), [["erp", "dms"], ["cowork"]])   # 编出来的产品不算选过
+        self.cookies.pop(self.entry.TRIED_COOKIE)
+        self.been(["acme-erp.pearnly.com", "erp", "somying"], ["b.pearnly.com", "cowork", "someone"])
+        self.assertEqual(self.pool_of("SomYing"), ISSUER)
+        self.cookies.pop(self.entry.TRIED_COOKIE)
+        self.assertEqual(self.pool_of("other"), [["erp", "dms"], ["cowork"]])   # 别的账号登过不算
+
+    def test_a_failed_sign_in_asks_again_even_from_a_company_page(self):
+        # 点错产品，或同一台设备上换成另一个同名的人：密码不对回来再填，不能一直送去同一边
+        self.pools = [{**self.BOTH[0], "here": True}, self.BOTH[1]]
+        self.been(["acme-erp.pearnly.com", "erp", "somying"])
+        self.assertEqual(self.pool_of("somying", "acme-erp.pearnly.com"), ISSUER)
+        self.assertEqual(self.pool_of("somying", "acme-erp.pearnly.com"), [["erp", "dms"], ["cowork"]])
+        self.assertEqual(self.pool_of("somying"), [["erp", "dms"], ["cowork"]])
+        self.pools = [self.BOTH[1]]
+        self.assertEqual(self.pool_of("somying"), COWORK)   # 只在一个池的从不问
+
     def test_a_name_in_both_pools_follows_the_company_the_visitor_came_from(self):
-        # 不同产品可以同名（2026-12-24）：从哪家站点来的，计费服务把那家的池排第一，上次用过的池不能盖过它
-        self.issuers = [ISSUER, COWORK]
-        self.cookies[self.entry.ISSUER_COOKIE] = quote(COWORK)
-        self.entry.start("somying", "Acme-ERP.pearnly.com")
-        self.assertEqual((self.calls.pop()[0], self.asked.pop()), (ISSUER, {"login": "somying", "site": "acme-erp.pearnly.com"}))
-        for site in ("", "evil.com/x?y"):   # 不知道从哪家来的：照旧先用上次那个池
-            self.entry.start("somying", site)
-            self.assertEqual((self.calls.pop()[0], self.asked.pop()["site"]), (COWORK, ""))
+        self.pools = [{**self.BOTH[0], "here": True}, self.BOTH[1]]
+        self.been(["b.pearnly.com", "cowork", "somying"])
+        self.assertEqual(self.pool_of("somying", "Acme-ERP.pearnly.com"), ISSUER)
+        self.assertEqual(self.asked.pop(), {"login": "somying", "site": "acme-erp.pearnly.com"})
+        self.cookies.pop(self.entry.TRIED_COOKIE)
+        self.pools = list(self.BOTH)   # 那家不在这个账号的池里（或没登记）：按上次登进的
+        for site in ("", "evil.com/x?y", "nowhere.pearnly.com"):
+            self.assertEqual(self.pool_of("somying", site), COWORK)
+            self.cookies.pop(self.entry.TRIED_COOKIE)
+
+    def test_only_a_sign_in_that_was_cut_short_is_not_a_failure(self):
+        self.cookies[self.entry.TRIED_COOKIE] = "somying"
+        self.back(error="temporarily_unavailable", login="", typed="")   # 打开入口时的静默确认没过：不碰
+        self.assertIn(self.entry.TRIED_COOKIE, self.cookies)
+        self.back(error="temporarily_unavailable", login="", typed="somying")
+        self.assertNotIn(self.entry.TRIED_COOKIE, self.cookies)
 
     def test_the_company_is_kept_until_the_sign_in_is_done(self):
         # 密码页停太久、旧登录没结束成而回到登录页时，还得知道从哪家来的：不然同名的人再填就去了另一个产品的池
         site, state = "acme-erp.pearnly.com", {"issuer": ISSUER, "verifier": "v", "nonce": "n", "silent": True, "site": ""}
-        self.issuers = [ISSUER, COWORK]
+        self.pools = [{**self.BOTH[0], "here": True}, self.BOTH[1]]
         self.entry.start("somying", site)
         self.assertEqual(self.calls.pop()[1]["came"], site)
 
@@ -281,7 +327,7 @@ class TypedAccountTests(unittest.TestCase):
 
     def test_nobody_signed_in_goes_on_to_the_password_page(self):
         self.assertEqual(self.back(error="login_required"), "https://auth/next")
-        self.assertEqual(self.calls, [(COWORK, {"login_hint": "somying", "came": ""})])
+        self.assertEqual(self.calls, [(COWORK, {"login_hint": "somying", "came": "", "typed": "somying"})])
 
     def test_somebody_signed_in_is_signed_out_before_the_typed_account_signs_in(self):
         location = urlsplit(self.back(code="c"))
@@ -327,6 +373,82 @@ class TypedAccountTests(unittest.TestCase):
         api = (CONTROL / "assistant_entry/api.py").read_text(encoding="utf-8")
         limits = dict((name, int(limit)) for limit, name in re.findall(r"@rate_limit\(limit=(\d+), seconds=60\)\ndef (\w+)", api))
         self.assertGreaterEqual(limits["callback"], 3 * limits["start"])
+
+
+class PlacesTests(unittest.TestCase):
+    """「切换账号」：这台设备登录过的地方（入口站点的 Cookie，不是登录凭据），用户 12-24 定。"""
+
+    def setUp(self):
+        GoTests.setUp(self)
+        self.native.conf.update({"pearnly_assistant_entry": 1, "pearnly_assistant_entry_url": "https://fatcc.com"})
+        manager = self.native.local.cookie_manager
+        manager.set_cookie = lambda name, value, **kw: self.cookies.__setitem__(name, quote(value))
+        manager.delete_cookie = lambda name: self.cookies.pop(name, None)
+        self.entry._billing = lambda *a, **kw: self.fail("列出切换名单不能去问计费服务：Cookie 能自己改，那样谁都能不限次数地查账号")
+
+    def enter(self, site, product="erp", also=(), **login):
+        rows = [{"site": s, "product": p} for s, p in ((site, product), *also)]
+        self.entry.go(rows[0], login, rows)
+        return [(p["site"], p["product"], p["login"]) for p in self.entry.places()]
+
+    def test_the_latest_place_comes_first_and_a_site_is_listed_once(self):
+        self.enter("a.pearnly.com", typed="somchai")
+        self.enter("b.pearnly.com", "cowork", typed="somchai")
+        self.assertEqual(self.enter("a.pearnly.com", typed="boss"),
+                         [("a.pearnly.com", "erp", "boss"), ("b.pearnly.com", "cowork", "somchai")])
+
+    def test_every_company_of_one_identity_is_listed(self):
+        self.assertEqual(self.enter("b.pearnly.com", also=(("a.pearnly.com", "erp"), ("d.pearnly.com", "dms")), typed="boss"),
+                         [("b.pearnly.com", "erp", "boss"), ("a.pearnly.com", "erp", "boss"), ("d.pearnly.com", "dms", "boss")])
+
+    def test_a_silent_entry_keeps_the_name_that_was_typed(self):
+        # 用邮箱登的，之后静默进来（身份里只有用户名）：仍记邮箱，下次填邮箱才认得
+        self.enter("a.pearnly.com", typed="s@acme.co")
+        self.assertEqual(self.enter("a.pearnly.com", username="somchai"), [("a.pearnly.com", "erp", "s@acme.co")])
+        self.assertEqual(self.enter("n.pearnly.com", username="somchai")[0], ("n.pearnly.com", "erp", "somchai"))
+
+    def test_entering_ends_the_try(self):
+        self.cookies[self.entry.TRIED_COOKIE] = "somchai"
+        self.enter("a.pearnly.com", typed="somchai")
+        self.assertNotIn(self.entry.TRIED_COOKIE, self.cookies)
+
+    def test_the_list_is_bounded_and_a_broken_cookie_is_ignored(self):
+        for n in range(12):
+            self.enter(f"c{n}.pearnly.com", typed="somchai")
+        self.assertEqual([p["site"] for p in self.entry.places()], [f"c{n}.pearnly.com" for n in range(11, 3, -1)])
+        for value in ("not json", "{}", '[["a.pearnly.com","erp"]]', '[["evil.com/x","erp","a"]]', "5", '[["a.pearnly.com","hr","a"]]'):
+            self.cookies[self.entry.PLACES_COOKIE] = quote(value)
+            self.assertEqual(self.entry.places(), [], value)
+
+    def test_the_other_product_of_the_same_name_is_offered_until_it_was_entered(self):
+        self.enter("x.pearnly.com", typed="boss")
+        self.assertEqual(self.enter("a.pearnly.com", typed="both", others=[["cowork"]]),
+                         [("a.pearnly.com", "erp", "both"), ("x.pearnly.com", "erp", "boss"), ("", "cowork", "both")])
+        # 别的账号登录不影响这一行；这个账号名后来只剩一边了就去掉
+        self.assertIn(("", "cowork", "both"), self.enter("x.pearnly.com", typed="boss"))
+        self.assertEqual(self.enter("b.pearnly.com", "cowork", typed="both", others=[["erp", "dms"]]),
+                         [("b.pearnly.com", "cowork", "both"), ("x.pearnly.com", "erp", "boss"), ("a.pearnly.com", "erp", "both")])
+        self.enter("n.pearnly.com", typed="gone", others=[["cowork"]])
+        self.assertNotIn(("", "cowork", "gone"), self.enter("n.pearnly.com", typed="gone"))
+
+    def test_a_place_never_entered_does_not_answer_which_product(self):
+        self.enter("a.pearnly.com", typed="both", others=[["cowork"]])
+        pools = [{"issuer": ISSUER, "products": ["erp"]}, {"issuer": COWORK, "products": ["cowork"]}]
+        self.assertEqual(self.entry._choose_pool(pools, "both", "", "")["issuer"], ISSUER)
+        self.cookies[self.entry.PLACES_COOKIE] = quote('[["","cowork","both"]]')
+        self.assertIsNone(self.entry._choose_pool(pools, "both", "", ""))
+
+    def test_a_failed_request_shows_the_sign_in_box_with_the_reason(self):
+        page = (CONTROL / "www/ai.html").read_text(encoding="utf-8")
+        self.assertIn("function fail(text){if(sw)sw.hidden=true;form.hidden=false;err.textContent=text", page)
+
+    def test_every_cc_page_opens_the_same_switch(self):
+        # 网页版、手机主屏幕图标、电脑版窗口都是同一页 /assistant、同一个用户菜单
+        app = (ROOT / "frontend/assistant/src/assistant.tsx").read_text(encoding="utf-8")
+        self.assertIn("`${window.pearnly_entry}/?switch=1`", app)
+        self.assertIn("window.pearnly_entry", (ROOT / "apps/pearnly_core/pearnly_core/www/assistant.html").read_text(encoding="utf-8"))
+        page = (CONTROL / "www/ai.py").read_text(encoding="utf-8")
+        self.assertIn('args.get("switch")', page)
 
 
 class _Frappe(types.ModuleType):
@@ -384,17 +506,21 @@ class RegistryTests(unittest.TestCase):
         self.registry = _load("entry_registry", CONTROL / "assistant_entry/registry.py")
 
     def test_before_password_only_the_account_pool_is_revealed(self):
-        self.assertEqual(self.registry.issuers_for("Somchai"), [ISSUER, COWORK])
-        self.assertEqual(self.registry.issuers_for("c@other.co"), [ISSUER])
-        self.assertEqual(self.registry.issuers_for("nobody"), [])
-        self.assertEqual(self.registry.issuers_for("clerk"), [ISSUER])  # 另一个池里没建成的登记不算
-        # 两家不同产品的同名员工：两个池都给，从哪家来的哪家排第一；那家的池里没有这个账号时照旧
+        pools = lambda *args: [(p["issuer"], p["products"]) for p in self.registry.pools_for(*args)]  # noqa: E731
+        self.assertEqual(pools("Somchai"), [(ISSUER, ["erp"]), (COWORK, ["cowork"])])
+        self.assertEqual(pools("c@other.co"), [(ISSUER, ["erp"])])
+        self.assertEqual(pools("nobody"), [])
+        self.assertEqual(pools("clerk"), [(ISSUER, ["erp"])])  # 另一个池里没建成的登记不算，不多问一次
+        # 两家不同产品的同名员工：两个池都给，只给产品不给公司；从哪家来的哪家排第一；那家的池里没有这个账号时照旧
         for login in ("twin", "twin@x.co"):
-            self.assertEqual(set(self.registry.issuers_for(login)), {ISSUER, COWORK})
-            self.assertEqual(self.registry.issuers_for(login, "acme-cowork.pearnly.com")[0], COWORK)
-            self.assertEqual(self.registry.issuers_for(login, "other-erp.pearnly.com")[0], ISSUER)
-        self.assertEqual(self.registry.issuers_for("c@other.co", "acme-cowork.pearnly.com"), [ISSUER])
-        self.assertEqual(self.registry.issuers_for("boss", "nowhere.pearnly.com"), [ISSUER])
+            self.assertEqual(pools(login), [(ISSUER, ["erp"]), (COWORK, ["cowork"])])
+            self.assertEqual([p[0] for p in pools(login, "acme-cowork.pearnly.com")], [COWORK, ISSUER])
+        self.assertEqual([p["here"] for p in self.registry.pools_for("twin", "acme-cowork.pearnly.com")], [True, False])
+        for site in ("acme-cowork.pearnly.com", "nowhere.pearnly.com", ""):
+            self.assertEqual([p["here"] for p in self.registry.pools_for("boss", site)], [False])
+        self.assertEqual(set(self.registry.pools_for("twin")[0]), {"issuer", "products", "here"})
+        self.assertEqual(self.registry.other_products(ISSUER, "twin"), [["cowork"]])
+        self.assertEqual([self.registry.other_products(ISSUER, name) for name in ("boss", "nobody", "")], [[], [], []])
 
     def test_after_password_sites_follow_the_verified_identity_and_pool(self):
         self.assertEqual(self.registry.sites_for(ISSUER, "sub-b"),
