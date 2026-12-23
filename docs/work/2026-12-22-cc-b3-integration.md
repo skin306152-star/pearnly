@@ -137,7 +137,10 @@ STLOC / STMAS 的货值与批次栏、STTRN.TRNVAL、GLJNLIT.AMOUNT / TRNTYP。4
 | `check-product-map.py` 两行缺真机记录 | ERP LINE「保存」「取消」的结果文字改了 | LINE 真机各一张通过并补记录 |
 
 264a57500（包 12）在 GitHub 上：候选离线检查 51244248887、Companion checks 51244248759 通过；Development checks 51244248847 只停在产品地图那步；Flows 51244248856 首轮 261/266，
-第 8 片的 5 格（ERP 的 CC 引导「输入框发票据」）红，流程自带的补跑 266/266。服务端与包 11 相同、包 11 同样 5 格是绿的，判为偶发，根因没查到。
+第 8 片的 5 格（ERP 的 CC 引导「输入框发票据」）红，流程自带的补跑 266/266。**原因是实验栈，不是产品**：那台机器上后台任务进程起动时就退出了。
+它比 `lab_init.py` 写队列地址早起，框架只重试 5 秒就退出，没人再拉起；输入框交的票由后台交进卡里，所以 5 格都停在交文件那一步。
+证据：这一片每一格收尾等后台任务都等满 60 秒，其余片 0 到 16 秒；包 11 的第 7 片也是这样，只是那片的格子不靠后台任务，没红；同一镜像里复现了「配置没写好 → 约 6 秒退出」。
+那台机器的容器日志没留下来，没直接看到它退出那一行。31201c9b3 改成等配置写好再起，一次性容器里新旧对照过；还没在 GitHub 上跑过。
 cbc2c8505（包 12）：本机全闸门只红上面这一条；桌面端全套 3526 过 63 跳过、公开扫描拦截 0。
 e09c0e15c（包 11）在 GitHub 上：Flows 51235596938、候选离线检查 51235597079、Companion checks 51235596964 通过；Development checks 51235596966 只停在产品地图那步；65 格矩阵见下，**红 2 格**。
 125cb493e（包 11）：本机全闸门只红上面这一条；桌面端全套 3471 过 63 跳过、公开扫描拦截 0。
@@ -158,12 +161,40 @@ e09c0e15c（包 11）在 GitHub 上：Flows 51235596938、候选离线检查 512
 
 变基前 GitHub 上的 Development checks 停在价目那条，后面的步骤跑不到，那时以本机全闸门为准。
 
-## 变基到网页批二（12-23 对 df83b7b14 试过，正式变基等它进 main）
+## 变基到网页批二（12-23 对 df83b7b14 与 0518d41d7 各试过一遍，正式变基等它进 main）
 
-- 整体合并有 18 个文件冲突；逐笔变基 138 笔停 8 次，都能用同一套解法解开，结果与整体合并的树一致。
-- 两处要留意：代录停下的原因句并进网页批二抽出来的 `guide_documents.outcome_row`，采购、销售、单据引导一起生效；三份测试的期望要跟着改。
-- 选单位的服务端半（9b3bb4a32）与断网换电脑的站点半（25fa789f1）都在 df83b7b14 里。
-- **两条 LINE 真机记录要在变基后的头上测**：本批 6a2c66b36 改了 `line_cards.py`，在网页批二头上测的记录不含这笔，检查不认（以 df83b7b14 为起点实跑过）。
+逐笔变基停 8 次，都能用同一套解法解开；结果与整体合并的树比过一致。0518d41d7 上类型检查与 16 组相关单测通过，全闸门与 Flows 没跑。
+
+| 文件 | 解法 |
+|---|---|
+| `express_operator/tasks.py` `_refresh` | 先按网页批二：没给单号就不留旧号、有了新结论就清掉「结果不明」，再写状态；然后叠第三批：不是「没录成」的，原因按这一次的 `waiting` 走，不等了就清掉。`_may_land` 要在改状态之前判，次序不能换 |
+| `cc_desktop/jobs.py` | 两边各加一个函数（`cancel_requested_many`、`held_by_many`），都留 |
+| `express_operator/feed.py` | 停下的单：`**_said(item)`（单号另成一项）加第三批的 `stop` |
+| `express/guide_documents.py` | 用网页批二抽出的 `outcome_row`；第三批「代录停下的说原因」搬进这个函数，采购、销售、单据引导一起生效 |
+| `express/api.py` | 导入合并，`choice_pages`、`address_cut` 都留 |
+| `intake-upload.js` | 都留：先第三批的地址黄条，再网页批二的「改了单据类型就不显示旧原因」 |
+| `guide-run-card.tsx`、`guide-run.ts`、`test_cc_guide_run_card.py`、`test_cc_operator.py` | 结果卡什么时候重取：两边修的是同一件事，用网页批二的 `operatorDocsKey`，第三批的 `messagesTick` 连同测试去掉，不留两套 |
+| `operator-choose.tsx` | `reasonLine(doc)` 加第三批的停在哪一步 |
+| `operator-shared.ts` | `RoundDoc` 的 `docnum`、`stop` 都留 |
+| `messages.tsv`、四份译文、`copy-approved.tsv` | 按键合并，都留 |
+| `shared-parts.toml` | 按键三方合并 |
+| `test_companion_contract.py`、`test_cowork_reason_language.py` | 两边的测试都留 |
+| 三份测试的期望 | `test_erp_guide_documents.py`、`test_erp_guide_posted.py` 的假对象补齐；`test_express_operator_feed.py`「未存完」的说明不上卡 |
+
+变基后点名重跑（两边都改了 `tasks.py`、`jobs.py`、`feed.py` 的逻辑）：
+
+- 网页批二的流程：`cc.operator.stopping`、`stop-mixed`、`one-card`、`left-number`、`month`；`cowork.operator.stopping`、`one-card`、`month`；
+  `erp.cc.guide.operator-continue`、`operator-late`；`cowork.cc.guide.operator-continue`、`operator-late`、`operator-sales`；
+  `erp.operator-pinned`、`cowork.operator-pinned`、`erp.express.withdraw`、`cowork.one-book-two-computers`。
+- 第三批没有自己新增的流程。「在等哪张」「停在哪一步」「结果不明只交回原电脑」靠单测守：`test_express_operator_tasks`、`test_express_operator_feed`、
+  `test_cc_desktop_channel`、`test_erp_express_direct`、`test_cowork_express_wait`、`test_companion_contract`；另跑原有的 `cc.operator.stop-lost`、`stop-offline`。
+
+选单位的服务端半（9b3bb4a32）与断网换电脑的站点半（25fa789f1）都在网页批二里。
+
+**两条 LINE 真机记录要在合并头上测**：本批 6a2c66b36 改了 `line_cards.py`，网页批二头上测的记录不含这笔，检查不认。
+在试变基头上测的、正式变基换了提交号以后**仍然认**（12-23 实测：记录写 72ce12515，变基到另一个底之后检查通过）。检查按「被测提交里有没有同一改法」认，前提两条：
+这个文件变基时改法没变；被测提交在仓库里找得到（GitHub 上也要有，所以那个头要推一条分支并留到进 main）。检查只看改法、不看其余代码，
+所以还要人工核：被测头与最终头之间，LINE 这条路上的代码没有别的变化。
 
 ## 发版矩阵（这一版起，主会话 12-22 定）
 
