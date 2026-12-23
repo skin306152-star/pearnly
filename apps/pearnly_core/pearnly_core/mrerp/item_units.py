@@ -11,7 +11,7 @@ MR.ERP 单据导入表的明细没有单位栏（源码 `impaptran` / `impartran
 5. 都没有：停下请人选一次，不猜。票面没写单位的不问（同 Express 那道单位题），照那个单位记。
 
 题就是 Express 的「已有物料、票面单位不是它的单位」那一题（`express_rules.push.book_questions`，类别 ``unit``）：选它的一个单位，或填换算；
-归类键同 `book_questions.unit_subject`，另带标准单位——换算是对它说的，MR.ERP 改了标准单位就重新问。填换算有两个方向（「1 ชิ้น = ? กล่อง」
+归类键同 `book_questions.unit_subject`，前面另带标准单位（Express 那里放的是账套）——换算是对它说的，MR.ERP 改了标准单位就重新问。填换算有两个方向（「1 ชิ้น = ? กล่อง」
 「1 กล่อง = ? ชิ้น」）：MR.ERP 按箱记、票面按个写时，只能填「1 箱 = 12 个」，反过来写成小数除不尽。
 
 出入库（`impstktranrec` / `impstktraniss` 与网页的调拨、调整）记的就是标准单位（:func:`in_stock_unit`）。随单新建的物料四个单位是同一个（:func:`uniform`）。
@@ -98,7 +98,7 @@ def printed(item: Mapping[str, Any]) -> Tuple[str, Any]:
 
 def subject(direction: str, code: str, unit: str, units: Mapping[str, Any]) -> str:
     std = (units.get("names") or {}).get(units["std"]) or units["std"]
-    return f"{rules.unit_subject(direction, {'key': code, 'name': code, 'unit': unit})}|{rules.norm(std)}"
+    return f"mrerp:{rules.norm(std)}|{rules.unit_subject(direction, {'key': code, 'name': code, 'unit': unit})}"
 
 
 def options(unit: str, units: Mapping[str, Any], direction: str) -> List[Dict[str, Any]]:

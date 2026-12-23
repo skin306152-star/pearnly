@@ -1744,6 +1744,7 @@ The payment method is invalid,วิธีชำระเงินไม่ถ�
 The printed total is missing,ไม่มียอดรวมตามเอกสาร
 The product code cannot be changed,ไม่สามารถแก้ไขรหัสสินค้าได้
 The product identifiers refer to different products,รหัสในแถวนี้อ้างถึงสินค้าคนละรายการ
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,จำนวนที่แปลงเป็นหน่วยนับใน MR.ERP เกินทศนิยม 2 ตำแหน่ง ไม่สามารถบันทึกได้
 The quantity is not a valid number,จำนวนไม่ถูกต้อง
 The quantity on line {0} is invalid,จำนวนในบรรทัดที่ {0} ไม่ถูกต้อง
 The recognition queue is busy. Please send the document again shortly.,ระบบอ่านเอกสารมีคิวหนาแน่น กรุณาส่งเอกสารใหม่อีกครั้งในภายหลัง
@@ -3034,6 +3035,7 @@ mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,ผู้จำหน่าย เ�
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,สร้างผู้จำหน่ายเงินสดใน MR.ERP ไม่สำเร็จ
 mrerp.error.ERR_MRERP_IMPORT_ERROR,การนำเข้า MR.ERP ผิดพลาด ไม่ได้บันทึกบัญชี
 mrerp.error.ERR_MRERP_ITEM_UNMAPPED,ไม่มีสินค้านี้ใน MR.ERP
+mrerp.error.ERR_MRERP_LINE_QTY_UNIT,จำนวนที่แปลงเป็นหน่วยนับใน MR.ERP เกินทศนิยม 2 ตำแหน่ง ไม่สามารถบันทึกได้
 mrerp.error.ERR_MRERP_MASTER_UNREADABLE,ไม่สามารถอ่านข้อมูลหลักจาก MR.ERP ได้
 mrerp.error.ERR_MRERP_MENU_NOT_LINKED,MR.ERP ยังไม่มีเมนูนำเข้าที่เชื่อมโยงสมุดรายวันของปีนี้สำหรับเอกสารประเภทนี้ กรุณาเชื่อมโยงใน MR.ERP ก่อน
 mrerp.error.ERR_MRERP_MENU_UNREADABLE,ไม่สามารถอ่านเมนูจากหน้านำเข้าของ MR.ERP ได้ (ตั้งค่ายังไม่ครบหรือบัญชีผู้ใช้ไม่มีสิทธิ์)

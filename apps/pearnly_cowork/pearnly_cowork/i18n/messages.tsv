@@ -2133,6 +2133,7 @@ Expense account	费用科目	บัญชีค่าใช้จ่าย	費�
 MR.ERP default values are needed for this account set. Choose them before pushing.	需要选择 MR.ERP 默认值，请选择后再推送。	กรุณาเลือกค่าเริ่มต้นของ MR.ERP สำหรับชุดบัญชีนี้ก่อนส่ง	MR.ERP の既定値を選択してから送信してください。	intake.error.ERR_MRERP_DEFAULT_CHOICE_REQUIRED
 A chosen MR.ERP value no longer exists in MR.ERP. Choose again.	所选的值在 MR.ERP 中已不存在，请重新选择。	ค่าที่เลือกไม่มีใน MR.ERP แล้ว กรุณาเลือกใหม่	選択した値は MR.ERP に存在しません。選び直してください。	intake.error.ERR_MRERP_DEFAULT_CHANGED
 Could not read the MR.ERP master data.	无法读取 MR.ERP 主档。	ไม่สามารถอ่านข้อมูลหลักจาก MR.ERP ได้	MR.ERP のマスターデータを読み取れません。	intake.error.ERR_MRERP_MASTER_UNREADABLE
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.	数量换算为 MR.ERP 的单位后超出两位小数，无法录入。	จำนวนที่แปลงเป็นหน่วยนับใน MR.ERP เกินทศนิยม 2 ตำแหน่ง ไม่สามารถบันทึกได้	MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。	intake.error.ERR_MRERP_LINE_QTY_UNIT
 This value cannot be chosen for this account set.	此账套不能选择该值。	ไม่สามารถเลือกค่านี้สำหรับชุดบัญชีนี้ได้	この会計データではこの値を選択できません。	connection.mrerp_default_invalid
 MR.ERP Master Defaults per Account Set	各账套的 MR.ERP 默认值	ค่าเริ่มต้น MR.ERP ของแต่ละชุดบัญชี	会計データ別 MR.ERP 既定値
 MR.ERP Master Options Seen	已读取的 MR.ERP 主档	ข้อมูลหลัก MR.ERP ที่พบ	取得済みの MR.ERP マスター

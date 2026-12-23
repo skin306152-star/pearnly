@@ -159,6 +159,33 @@ class Payload(Framework):
                 self.assertEqual(list(found["frozen_target"]), list(self.frozen))  # 键的先后不变
                 self.assertEqual(found["route_device"], "")
 
+    def test_a_known_item_in_another_unit_waits_for_a_conversion_and_the_answer_goes_with_the_import(self):
+        """D-80：导入时读到那件物料的单位换不过去就停下、记下；再判时问一次，填的换算按账套记住、随载荷带走（同 ERP）。"""
+        from pearnly_core.mrerp import item_units, new_units
+
+        fields = {"direction": "purchase", "posting_item_type_manual": "goods", "seller_tax": "0105550000001", "seller_name": "Shop",
+                  "buyer_tax": OWN, "items": [{"name": "Known", "unit": "โหล"}]}
+        self.payload["histories"] = [{"id": "CWH-1", "fields": fields}]
+        read = {"std": "PCS", "buy": "PCS", "buy_factor": "1", "sell": "PCS", "sell_factor": "1", "names": {"PCS": "ชิ้น"}, "name": "Known"}
+        self.observed = {"unit": [{"code": "PCS", "name": "ชิ้น"}], "items": new_units.item_marks({"inpdupdata": [[1, "X-1", "Known"]]}),
+                         item_units.ITEM_UNITS: {"X-1": read}}
+        doc = types.SimpleNamespace(name="CWH-1", last_push_reason="")
+        self.prepare()
+        (asked,) = self.reserved[0]["frozen_payload"]["choice_needed"]
+        self.assertEqual((asked["label"], asked["existing"], asked["context"]["why"]), ("Known", True, "choice.why.unit_existing"))
+        saved = []
+        with patch.object(service.choice_store, "record", lambda *a: saved.append(a) or True):
+            with self.assertRaises(frappe.ValidationError):
+                service._save_mrerp_units(doc, self.loaded, "12:1", [{**asked, "value": "factor"}])
+            service._save_mrerp_units(doc, self.loaded, "12:1", [{**asked, "value": "factor:12"}])
+            self.assertEqual(saved, [("CWEC-MR", "12:1", "unit", asked["subject"], "factor:12", "1 โหล = 12 ชิ้น")])
+            self.remembered = {asked["subject"]: "factor:12"}
+            self.assertEqual(service._save_mrerp_units(doc, self.loaded, "12:1", [{**asked, "value": "factor:12"}]), {"saved": 0})  # 同一批前一张刚答过
+        self.reserved.clear()
+        self.prepare()
+        self.assertEqual((self.reserved[0]["disposition"], self.reserved[0]["frozen_payload"]["mappings"][item_units.ANSWERS]),
+                         ("prepared", {asked["subject"]: "factor:12"}))
+
     def test_a_new_item_without_a_known_unit_waits_for_a_choice_and_the_choice_goes_with_the_import(self):
         """12-23：推往 MR.ERP 的票，新物料的单位认不出就停在「要人选」（同 Express 的原因写法），选过按账套记住、随载荷带走；
         MR.ERP 已有的物料、费用采购不问。"""

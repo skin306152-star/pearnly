@@ -1991,6 +1991,7 @@ The product units are invalid.,The product units are invalid.
 The push data exceeds the size limit.,The push data exceeds the size limit.
 The push record has changed. Reload and try again.,The push record has changed. Reload and try again.
 The push target has changed. Prepare the invoice again.,The push target has changed. Prepare the invoice again.
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.
 The quantity is not a valid number,The quantity is not a valid number
 The readback is not finished.,The readback is not finished.
 The readback request is invalid.,The readback request is invalid.
@@ -3726,6 +3727,7 @@ intake.error.ERR_MRERP_DEFAULT_CHANGED,A chosen MR.ERP value no longer exists in
 intake.error.ERR_MRERP_DEFAULT_CHOICE_REQUIRED,MR.ERP default values are needed for this account set. Choose them before pushing.
 intake.error.ERR_MRERP_IMPORT_ERROR,The MR.ERP import failed. Nothing was posted
 intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,Pushed to MR.ERP before the menu fix; it may be in a menu without a journal and not posted. Check in MR.ERP before pushing again.
+intake.error.ERR_MRERP_LINE_QTY_UNIT,The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.
 intake.error.ERR_MRERP_MASTER_UNREADABLE,Could not read the MR.ERP master data.
 intake.error.ERR_MRERP_MENU_CHANGED,The MR.ERP menu settings changed: the chosen menu is gone or no longer linked to a journal. Choose again.
 intake.error.ERR_MRERP_MENU_CHOICE_REQUIRED,MR.ERP has several import menus linked to a journal for this kind of document. Choose one before pushing.

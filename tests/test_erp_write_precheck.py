@@ -1330,6 +1330,36 @@ class MrErp(Precheck):
                          [{"doc_id": "P:PI-1", "status": "sent", "reason": ""}])
         self.assertEqual(self.sent, ["PI-1"])
 
+    def test_an_item_mrerp_keeps_in_another_unit_is_asked_once_and_the_conversion_goes_with_the_import(self):
+        """D-80：MR.ERP 已有的物料、票面单位换不过去的问一次，两个方向都能填；ERP 单位表换得过去的不问。单位取推送时读过的，没读过的按
+        同步来的物料；答案按公司记，随载荷带走。"""
+        from pearnly_core.mrerp import item_units
+
+        self.switch(True)
+        table = [{"code": "PCS", "name": "ชิ้น"}, {"code": "BOX", "name": "กล่อง"}]
+        read = {"std": "BOX", "buy": "BOX", "buy_factor": "1", "sell": "BOX", "sell_factor": "1", "names": {"BOX": "กล่อง"}, "name": "Mug"}
+        line = {"code": "", "qty": "24", "price": "10", "amount": "240", "loccod": "", "stock": True, "name": "Mug", "unit": "ชิ้น"}
+        units = lambda: [item for item in self.precheck.check("CO-1", ["P:PI-1"])["documents"][0]["items"] if item["kind"] == "unit"]  # noqa: E731
+        fake.STATE.db.table("ERP Product")["PRD-M"] = {"name": "PRD-M", "product_name": "Mug", "express_code": "A1", "express_company": "CO-1",
+                                                       "ledger": "mrerp", "is_active": 1, "base_unit": "กล่อง", "unit": "กล่อง"}
+        for observed in ({"unit": table, item_units.ITEM_UNITS: {"A1": read}}, {"unit": table}):
+            with self.subTest(read=item_units.ITEM_UNITS in observed):
+                self.observed, self.body["items"] = observed, [dict(line)]
+                asked, = units()
+                self.assertEqual((asked["label"], asked["value"], [o["name"] for o in asked["options"]], asked["context"]["why"]),
+                                 ("Mug", "", ["กล่อง", "1 กล่อง = ? ชิ้น", "1 ชิ้น = ? กล่อง"], "choice.why.unit_existing"))
+        for bad in ("per", "per:0", "per:x", "BOX:2", "XX"):
+            with self.subTest(bad=bad), self.assertRaises(Exception):
+                self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": bad}]})
+        self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "per:12"}]}), {"saved": 1})
+        self.assertEqual(self.remembered[-1], ("CO-1", "unit", asked["subject"], "per:12"))
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["subject"]: "per:12"}):
+            self.assertEqual(units(), [])
+            row, book = self.precheck.mrerp_choices.company_row("CO-1"), self.picked["book"]
+            self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "purchase_invoice")["answers"], {asked["subject"]: "per:12"})
+        self.body["items"] = [{**line, "unit_table": [["ชิ้น", "1"], ["กล่อง", "12"]]}]
+        self.assertEqual(units(), [])
+
     def test_the_unit_of_a_new_item_is_asked_with_the_rest_and_items_mrerp_already_has_are_not(self):
         """12-23：随单新建到 MR.ERP 的物料，票面单位不在单位表里就问一次、不预选，记在公司的选择里；票面单位认得出的、MR.ERP 已有的
         （同名、以前自动建过、对着代码的）不问；费用采购不问。"""
