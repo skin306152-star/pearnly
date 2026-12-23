@@ -1144,6 +1144,7 @@ Yes,是
 You're offline,无法连接网络
 Your access domain,您的访问域名
 Your account was updated elsewhere. Sign in again to load the current username.,账户已在其它地方更新，请重新登录以读取当前用户名。
+Your permissions have changed. Export the file again.,权限已变更，请重新导出。
 Your recognition balance is not enough. Please top up and upload again.,识别余额不足，请充值后重新上传。
 account.cancel,取消
 account.changePassword,更改密码

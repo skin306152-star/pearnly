@@ -70,6 +70,7 @@ class Harness(unittest.TestCase):
         self.queued, self.pushed, self.committed_at_enqueue = [], [], []
         self.folder = tempfile.mkdtemp()
         self.conf = {}
+        self.roles, self.permitted = {"Desk User", "Reader", "All Records"}, []  # 本人的角色、User Permission（(DocType, 值)）
 
         def get_doc(body):
             db = self.db
@@ -81,6 +82,8 @@ class Harness(unittest.TestCase):
             return Doc(body)
 
         def get_all(doctype, filters=None, fields=None, **kwargs):
+            if doctype == "User Permission":
+                return [Row(allow=allow, for_value=value) for allow, value in self.permitted]
             limit = filters["expires_at"][1]
             return [Row(name=name, file_key=row.get("file_key")) for name, row in self.db.rows.items()
                     if row["expires_at"] < limit]
@@ -91,7 +94,7 @@ class Harness(unittest.TestCase):
             "publish_realtime": lambda event, message, user=None, **kwargs: self.pushed.append((event, message, user)),
             "set_user": lambda user: setattr(self.session, "user", user),
             "get_site_path": lambda *parts: os.path.join(self.folder, *parts[1:]),
-            "log_error": lambda **kwargs: None, "conf": self.conf,
+            "log_error": lambda **kwargs: None, "conf": self.conf, "get_roles": lambda user=None: sorted(self.roles),
         }
         for name, value in patches.items():
             p = patch.object(service.frappe, name, value, create=True)
@@ -256,6 +259,40 @@ class CoreExports(Harness):
     def test_download_checks_the_permission_again(self):
         job = self.queued_job()
         self.db.rows[job]["count_method"] = "t.denied"  # 生成后权限被收回
+        with self.assertRaises(frappe.PermissionError):
+            service.download(job)
+
+    def test_someone_who_sees_less_than_when_they_asked_exports_again(self):
+        """D-66：取消「看全部记录」、移出某家公司、从不限改成限定，之前打好的那份都不再给；多给了权限的照拿。"""
+        less = {"all records taken away": lambda: self.roles.discard("All Records"),
+                "taken out of a company": lambda: self.permitted.remove(("Company", "B")),
+                "moved to another company": lambda: self.permitted.__setitem__(slice(None), [("Company", "C")])}
+        same_or_more = {"nothing changed": lambda: None, "one more role": lambda: self.roles.add("Stock"),
+                        "one more company": lambda: self.permitted.append(("Company", "C")),
+                        "no longer limited to companies": self.permitted.clear}
+        for name, change in {**less, **same_or_more}.items():
+            with self.subTest(name):
+                self.roles.clear(), self.roles.update({"Desk User", "Reader", "All Records"})
+                self.permitted[:] = [("Company", "A"), ("Company", "B")]
+                job = self.queued_job()
+                change()
+                for call in (service.status, service.download, service.read):
+                    if name in less:
+                        with self.assertRaises(frappe.PermissionError) as refused:
+                            call(job)
+                        self.assertIn("Export the file again", str(refused.exception))
+                    else:
+                        call(job)
+
+    def test_someone_limited_to_a_company_afterwards_exports_again(self):
+        job = self.queued_job()
+        self.permitted.append(("Company", "A"))  # 原来不限公司
+        with self.assertRaises(frappe.PermissionError):
+            service.download(job)
+
+    def test_a_file_from_before_this_was_recorded_is_exported_again(self):
+        job = self.queued_job()
+        self.db.rows[job].pop("scope")
         with self.assertRaises(frappe.PermissionError):
             service.download(job)
 

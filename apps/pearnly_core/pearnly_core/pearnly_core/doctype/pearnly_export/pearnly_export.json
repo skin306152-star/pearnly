@@ -10,13 +10,14 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-10-02 00:00:00.000000",
- "modified": "2026-10-02 00:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "field_order": [
   "user",
   "status",
   "count_method",
   "build_method",
   "arguments",
+  "scope",
   "lang",
   "filename",
   "content_type",
@@ -62,6 +63,13 @@
    "label": "Arguments",
    "fieldtype": "Long Text",
    "read_only": 1
+  },
+  {
+   "fieldname": "scope",
+   "label": "What The User Could See",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "lang",

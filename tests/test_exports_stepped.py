@@ -103,6 +103,15 @@ class Stepped(shared.Harness):
         self.drain(job)
         self.assertNotEqual(self.order(day="1", who="x"), job)  # 做完了的不顶替：数据可能变了
 
+    def test_someone_who_sees_less_gets_a_new_archive_not_the_one_under_way(self):
+        job = self.order(day="1")
+        self.roles.discard("All Records")
+        again = self.order(day="1")
+        self.assertNotEqual(again, job)  # 不接着用按原来范围打的那包
+        self.drain(job), self.drain(again)
+        with self.assertRaises(frappe.PermissionError):
+            service.download(job)
+
     def silence(self, job):
         """几分钟没有新的一段。"""
         self.db.rows[job]["expires_at"] -= timedelta(seconds=stepped.SILENT_SECONDS + 1)

@@ -1144,6 +1144,7 @@ Yes,はい
 You're offline,オフラインです
 Your access domain,アクセスドメイン
 Your account was updated elsewhere. Sign in again to load the current username.,別の場所でアカウントが更新されました。再ログインして現在のユーザー名を取得してください。
+Your permissions have changed. Export the file again.,権限が変更されました。もう一度エクスポートしてください。
 Your recognition balance is not enough. Please top up and upload again.,読み取りの残高が不足しています。チャージしてからもう一度アップロードしてください。
 account.cancel,キャンセル
 account.changePassword,パスワード変更

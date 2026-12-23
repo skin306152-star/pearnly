@@ -4,7 +4,8 @@
 网页进程 120 秒被掐断（2026-10-02 压测窗口转用户）。现在每个导出交两样东西：
 
 - ``count``：数这次要导多少行，同时做和生成文件**同一套**的权限检查（没权限就在这里抛错）。只需要知道够不够阈值，
-  可以数到阈值 + 1 就停。下载时再调一次，权限被收回的人拿不到已经生成好的文件。
+  可以数到阈值 + 1 就停。下载时再调一次，权限被收回的人拿不到已经生成好的文件；能看的范围比发起时窄了（取消「看全部记录」、
+  移出某家公司）也不给，重新导出（:mod:`pearnly_core.exports.scope`）。
 - ``build``：生成文件，回 ``bytes`` 或 ``{"filename", "content"}``。后台跑时照样以发起人的身份、发起时的语言跑。
 
 行数不超过 ``pearnly_export_sync_rows``（站点配置，默认 1000）就在这次请求里生成并直接回文件，与原来一样；超过就建一条
@@ -25,7 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
-from pearnly_core.exports import disposition
+from pearnly_core.exports import disposition, scope
 
 DOCTYPE = "Pearnly Export"
 EVENT = "pearnly_export"
@@ -83,6 +84,7 @@ def enqueue(*, count, build, args, filename, content_type=None):
                     "count_method": count, "build_method": build,
                     "arguments": json.dumps(args, ensure_ascii=False, default=str),
                     "lang": frappe.local.lang or "", "filename": filename, "content_type": content_type or "",
+                    "scope": scope.snapshot(),
                     "expires_at": add_to_date(now_datetime(), seconds=TIMEOUT_SECONDS) + LIFETIME,
                     }).insert(ignore_permissions=True)
     # 导出接口一律 POST（10-29）：这条任务随请求一起提交，提交后再排队（后台任务读得到它）。不在这里手动提交——
@@ -159,14 +161,16 @@ def run(job):
 
 
 def own(job):
-    """本人的那条任务；别人的、没有的、过期的一律同一句拒绝（不透露有没有这条）。"""
+    """本人的那条任务；别人的、没有的一律同一句拒绝（不透露有没有这条），过期的、能看的范围变窄了的各说一句。"""
     row = frappe.db.get_value(DOCTYPE, job, ["name", "user", "status", "count_method", "arguments", "filename",
-                                             "content_type", "file_key", "error", "expires_at"], as_dict=True) \
+                                             "content_type", "file_key", "error", "expires_at", "scope"], as_dict=True) \
         if isinstance(job, str) and job else None
     if not row or row.user != frappe.session.user or frappe.session.user == "Guest":
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     if row.expires_at and get_datetime(row.expires_at) < now_datetime():
         frappe.throw(_("This file has expired. Export it again."), frappe.PermissionError)
+    if scope.narrowed(row.scope):
+        frappe.throw(_("Your permissions have changed. Export the file again."), frappe.PermissionError)
     return row
 
 
