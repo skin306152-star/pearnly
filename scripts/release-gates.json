@@ -509,6 +509,21 @@
       "duration": "GitHub Windows 约 5 分钟（随 Companion checks）",
       "needs": "GitHub 托管 Windows 机器"
     },
+    "release-blockers": {
+      "product": ["server", "companion"],
+      "title": "没有登记着「没收掉不许发版」的已知限制",
+      "judge": "release_blockers",
+      "standalone": "发版工作流里本来没有这一关：带着已知限制合入 main、要等另一件收掉才能发版的，原来只能靠人记（主会话 12-24）",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/development.yml",
+          "step": "Every release gate (build-production, stage-production, companion-release, deploy.sh, deploy-run.sh) is registered in scripts/release-gates.json, and what the release runs also runs before merge"
+        }
+      ],
+      "remedy": "等收掉它的那一件合入；那一件在自己的提交里把 scripts/release-blockers.json 的条目整条删掉",
+      "duration": "看收掉它的那一件",
+      "needs": "登记里写的那一件"
+    },
     "device-records": {
       "product": ["server", "companion"],
       "title": "真机记录没有未了结的「不通过」（地图里任何入口，不管这次改没改到）",

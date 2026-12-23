@@ -218,6 +218,40 @@ class JudgeTest(unittest.TestCase):
         gate = pf.load_manifest()["gates"]["device-records"]
         self.assertEqual(pf.products_of(gate), ["server", "companion"], "发服务端、发 CC 都要过")
 
+    def test_a_registered_limit_blocks_the_release_until_its_entry_is_removed(self):
+        """读被判提交里的登记：有条目红并逐条列出、空表绿、写错或整份删掉红；工作树里改了不算。"""
+        import json
+
+        mine = self.preflight(FakeGitHub())
+        one = {"name": "a-b", "summary": "数量会差", "registered": "2026-12-24", "cleared_by": "另一件"}
+        real, asked = pf.show, []
+
+        def judged(rows, raw=None):
+            pf.show = lambda ref, path: asked.append((ref, path)) or (raw if raw is not None else json.dumps({"blockers": rows}))
+            return mine.j_release_blockers({})
+        try:
+            status, note = judged([one, {**one, "name": "c"}])
+            self.assertEqual(status, pf.MISS)
+            self.assertIn("还有 2 条", note)
+            self.assertIn("a-b：数量会差（2026-12-24 登记，由 另一件 收掉）", note)
+            self.assertIn("c：数量会差", note)
+            self.assertEqual(set(asked), {(mine.sha, "scripts/release-blockers.json")})
+            self.assertEqual(judged([])[0], pf.SAT)
+            for rows, word in (([{**one, "summary": " "}], "缺 summary"), ([{**one, "registered": "24/12"}], "登记日期"),
+                               ([{**one, "registered": "20261224"}], "登记日期"), ([{**one, "name": "A b"}], "短名只用"),
+                               ([one, one], "短名重复"), ([{**one, "closed": True}], "多出 closed"), (["x"], "不是对象"), ({}, "缺 blockers")):
+                status, note = judged(rows)
+                self.assertEqual(status, pf.MISS, rows)
+                self.assertIn(word, note)
+            self.assertIn("不是合法 JSON", judged(None, "{")[1])
+            status, note = judged(None, "")
+            self.assertEqual(status, pf.MISS, "整份删掉不能当成没有限制")
+        finally:
+            pf.show = real
+        rows, bad = pf.release_blockers((ROOT / "scripts/release-blockers.json").read_text(encoding="utf-8"))
+        self.assertEqual(bad, [], "仓库里的登记格式要对；有没有条目不在这里管，合入不拦")
+        self.assertEqual(pf.products_of(pf.load_manifest()["gates"]["release-blockers"]), ["server", "companion"])
+
     def test_candidate_lane_from_branch_check(self):
         head = pf.git("rev-parse", "HEAD").strip()
         run = {"name": "candidate (parallel)", "conclusion": "success", "completed_at": "2026-12-20T00:00:00Z"}
