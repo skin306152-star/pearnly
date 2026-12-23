@@ -48,7 +48,8 @@
 - 闸门：`scripts/check-redis-prefix.py`（+ `tests/test_check_redis_prefix.py`）接进 Development checks：已 make_key 的键（含同函数里由它赋值的变量、经同模块函数参数转交的）交给上面这类方法就拦；`pearnly/guide-wait-reasons`（e3226038c）的 `_join` 会被拦，它变基到本分支后要改；确需的行尾写 `# redis-prefix: <原因>`。
 
 ## 12-04 真机 #8 补测（窗口5 接手 3，d6b407cba）
-真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | d6b407cba | 三星 LINE ERP-TEST（testerp 单独挂 d6b407cba）+ 测试机1 CC 1.12.27 | 部分通过：立即撤回这条通过，55 秒「撤回中」这条没测到 | 收款录入 → Pearnly → 客户 2222222222222 → IV0000076 → 现金 117.70 → 确认卡 COL261204-C9F4 → 脚本占 69EXP\TEST 写表 → 点保存 → 兜底「录入中」带【查看结果】【撤回】→ 占表期间点撤回 → 4 秒内同一条回复「COL261204-C9F4 · 已取消」→ 放开占用后 Express 没多收款单、ERP Collection status=withdrawn
+真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | d6b407cba | 三星 LINE ERP-TEST（testerp 单独挂 d6b407cba）+ 测试机1 CC 1.12.27 | 没测到：55 秒「撤回中」这条（原写「部分通过」，通过的一半在下一行） | 步骤见下一行
+真机记录 | erp.line.postback.erp_cancel | 2026-12-04 | d6b407cba | 三星 LINE ERP-TEST（testerp 单独挂 d6b407cba）+ 测试机1 CC 1.12.27 | 通过 | 只算「立即撤回」这条。收款录入 → Pearnly → 客户 2222222222222 → IV0000076 → 现金 117.70 → 确认卡 COL261204-C9F4 → 脚本占 69EXP\TEST 写表 → 点保存 → 兜底「录入中」带【查看结果】【撤回】→ 占表期间点撤回 → 4 秒内同一条回复「COL261204-C9F4 · 已取消」→ 放开占用后 Express 没多收款单、ERP Collection status=withdrawn
 
 - 没测到的那条（CC 正在写到一半时撤回，等过 55 秒先回「撤回中」，这一轮落定后推送一次结论）：账套被占时 CC 不接手，凑不出「写到一半」。
   主会话 12-04 定：记没测到，由单测覆盖——`tests/test_erp_collection_line.py` 的
