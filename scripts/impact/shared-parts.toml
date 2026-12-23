@@ -1883,7 +1883,7 @@ where = "首页账本导出 / 大数据量后台导出 / CC 附件"
 steps = "首页 → 账本 → 导出明细（三产品各一次）；大量导出等提示后自动下载；CC 对话附件下载"
 expect = "文件名正确、能打开；1 小时后过期"
 check = "manual"
-files = ["apps/pearnly_core/pearnly_core/billing_www.py", "apps/pearnly_core/pearnly_core/public/desk/home.js", "apps/pearnly_core/pearnly_core/hooks.py", "apps/pearnly_core/pearnly_core/public/desk/product.js", "apps/pearnly_core/pearnly_core/pearnly_core/doctype/pearnly_export/pearnly_export.py", "apps/pearnly_core/pearnly_core/assistant/files.py"]
+files = ["apps/pearnly_core/pearnly_core/www/pearnly-download.html", "apps/pearnly_core/pearnly_core/www/pearnly_download.py", "apps/pearnly_core/pearnly_core/billing_www.py", "apps/pearnly_core/pearnly_core/public/desk/home.js", "apps/pearnly_core/pearnly_core/hooks.py", "apps/pearnly_core/pearnly_core/public/desk/product.js", "apps/pearnly_core/pearnly_core/pearnly_core/doctype/pearnly_export/pearnly_export.py", "apps/pearnly_core/pearnly_core/assistant/files.py"]
 
 [[entry]]
 id = "cowork.exports"
