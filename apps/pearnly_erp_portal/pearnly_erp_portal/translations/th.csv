@@ -288,9 +288,11 @@ Check the opening stock row,กรุณาตรวจสอบรายกา�
 Checkbox,ช่องทำเครื่องหมาย
 Checked a collection,ดูผลการรับชำระแล้ว
 Checked in MR.ERP,ตรวจใน MR.ERP แล้ว
+Checked in {0}: {1} is voided,ตรวจสอบใน {0} แล้ว: {1} ถูกยกเลิกแล้ว
 Checked pending items,ตรวจสอบรายการรอดำเนินการแล้ว
 Checked push choices,ตรวจสอบสิ่งที่ต้องเลือกก่อนส่งแล้ว
 Checked push results,ตรวจสอบผลการส่งแล้ว
+"Checked, continue",ตรวจสอบแล้ว ดำเนินการต่อ
 "Checked, not entered",ตรวจแล้ว ยังไม่ลงบัญชี
 Checking a collection,กำลังดูผลการรับชำระ
 Checking pending items,กำลังตรวจสอบรายการรอดำเนินการ
@@ -401,6 +403,9 @@ Confirm opening stock,ยืนยันบันทึกสต็อกยก�
 Confirm the document before recording a payment,กรุณายืนยันเอกสารก่อนบันทึกการชำระเงิน
 Confirmed a collection result,ยืนยันผลการรับชำระแล้ว
 Confirmed a push result,ยืนยันผลการส่งแล้ว
+Confirmed checked in {0},ยืนยันว่าตรวจสอบใน {0} แล้ว
+Confirmed void in {0}: {1},ยืนยันว่ายกเลิกใน {0} แล้ว: {1}
+Confirmed void in {0}: {1} (not checked),ยืนยันว่ายกเลิกใน {0} แล้ว: {1} (ยังตรวจสอบไม่ได้)
 Confirming a collection result,กำลังยืนยันผลการรับชำระ
 Confirming a push result,กำลังยืนยันผลการส่ง
 Contact Details,ข้อมูลติดต่อ
@@ -2043,6 +2048,7 @@ Void {0} document(s) and reverse their stock movements?,ต้องการย
 Void {0} selected,ยกเลิก {0} รายการที่เลือก
 Voided,ยกเลิกแล้ว
 Voided {0},ยกเลิก {0} รายการแล้ว
+"Voided, continue",ยกเลิกแล้ว ดำเนินการต่อ
 "Voided, not in the total",ยกเลิกแล้ว ไม่รวมในยอด
 Voucher,ใบสำคัญ
 WHT amount,จำนวนภาษีหัก ณ ที่จ่าย
@@ -2094,6 +2100,8 @@ Written to Express by an earlier entry: {0},รายการก่อนหน
 Written to Express: {0},บันทึกลง Express แล้ว: {0}
 Written to MR.ERP after it was voided,บันทึกเข้า MR.ERP หลังยกเลิก
 Written to MR.ERP: {0}. Void it in MR.ERP under {1},บันทึกเข้า MR.ERP แล้ว: {0} กรุณายกเลิกใน MR.ERP เมนู「{1}」
+Written to {0} ({1}). Void it in {0} first,บันทึกเข้า {0} แล้ว ({1}) กรุณายกเลิกเอกสารนี้ใน {0} ก่อน
+Written to {0}. Void it in {0} first,บันทึกเข้า {0} แล้ว กรุณายกเลิกเอกสารนี้ใน {0} ก่อน
 "Year, year-month or ALL, per the reset policy",ปี ปี-เดือน หรือ ALL ตามนโยบายการเริ่มเลขใหม่
 Yearly,ทุกปี
 Yellow,เหลือง
@@ -2759,6 +2767,14 @@ express.state.refundPending,รอบันทึกการคืน
 express.state.written,บันทึกแล้ว
 express.summary.extra,ใบเพิ่มเติม
 express.void,ยกเลิกใน Express
+express.written.checked,ตรวจสอบแล้ว ดำเนินการต่อ
+express.written.confirmedChecked,ยืนยันว่าตรวจสอบใน {0} แล้ว
+express.written.confirmedVoid,ยืนยันว่ายกเลิกใน {0} แล้ว: {1} (ยังตรวจสอบไม่ได้)
+express.written.foundVoided,ตรวจสอบใน {0} แล้ว: {1} ถูกยกเลิกแล้ว
+express.written.stillThere,{1} ยังไม่ได้ยกเลิกใน {0}
+express.written.voidFirst,บันทึกเข้า {0} แล้ว ({1}) กรุณายกเลิกเอกสารนี้ใน {0} ก่อน
+express.written.voidFirstNoNumber,บันทึกเข้า {0} แล้ว กรุณายกเลิกเอกสารนี้ใน {0} ก่อน
+express.written.voided,ยกเลิกแล้ว ดำเนินการต่อ
 goods,สินค้า
 guide.business.cashier,แคชเชียร์
 guide.business.company,ข้อมูลบริษัท
@@ -3775,6 +3791,7 @@ void,ยกเลิกแล้ว
 {0} selected · total {1},เลือก {0} ใบ · รวม {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · คลัง {1}: ต้องการ {2} มี {3}
 {0} · counted {1} / {2} · differences {3},{0} · นับแล้ว {1} / {2} · ผลต่าง {3}
+{1} has not been voided in {0},{1} ยังไม่ได้ยกเลิกใน {0}
 {1} is due at {2},"การ์ด ""{1}"" จะครบกำหนดเมื่อ {2}"
 {1} is due soon ({2}),"การ์ด ""{1}"" ใกล้ครบกำหนด ({2})"
 {1} is overdue ({2}),"การ์ด ""{1}"" เลยกำหนดแล้ว ({2})"

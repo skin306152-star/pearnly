@@ -81,8 +81,9 @@ def cancel(ctx, chain, conf, book, kind):
             base = chain.tuple_of("companion/src/companion/dbf_schema.py", "BACKUP_TABLES")
             allow = [name for name in base if name not in ("ARTRN", "ARBAL", "ARMAS")] + ["STLOC", "ARTRNRM", "GLBAL"]
         first, _summary = chain.copy_and_diff(ctx, book, conf, allow, part="-written")
-    with ctx.step("作废", "ERP 里作废，写账栏照旧记着已写入的单号，不再排新的写账件"):
+    with ctx.step("作废", "不确认账本里那张已作废就被拒；确认后 ERP 里作废，写账栏照旧记着已写入的单号，不再排新的写账件"):
         done = chain.site(ctx, "erp_doc_cancel.py", {"user": conf["user"], "kind": kind, "doc": out["doc"]}, timeout=300)
+        ctx.check("不带确认被拒，原因里有账本单号", True, docnum in str(done.get("refused") or ""))
         ctx.check("ERP 里这张单已作废", "void", done["cancelled"]["status"])
         ctx.check("写账栏照旧：已写入、单号没变", ["written", docnum], [done["after"]["ledger_state"], done["after"]["ledger_docnum"]])
         ctx.check("没有多排写账件", len(done["jobs_before"]), len(done["jobs_after"]))

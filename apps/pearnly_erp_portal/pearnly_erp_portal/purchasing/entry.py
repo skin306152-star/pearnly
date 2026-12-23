@@ -8,7 +8,7 @@ from frappe.utils import getdate, now, nowdate
 from pearnly_core.execution import state as pearnly_state
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import push as express_push
+from pearnly_erp_portal.express import push as express_push, written
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import document_department
@@ -176,10 +176,10 @@ def _calculate(payload):
 
 
 def post(payload, *, request_id, name=None, amended_from=None, finalize=None, allow_duplicate=False, fresh=False,
-         pick_party=False):
+         pick_party=False, ledger_voided=None):
     """`allow_duplicate` is server-only (LINE intake, user 2026-09-25: duplicates are
     recorded, not blocked); the web API cannot pass it. ``pick_party``：网页表单提交，同税号几个供应商档时必须在供应商栏选一个
-    （`masters.selection.require_pick`）。"""
+    （`masters.selection.require_pick`）。``ledger_voided``：「修改」已写进账本的原单时的确认码（`express.written`）。"""
     guard.require("purchase.write")
     if not isinstance(payload, dict) or not request_id or len(str(request_id)) > 140:
         frappe.throw(_("Invalid value"))
@@ -206,7 +206,7 @@ def post(payload, *, request_id, name=None, amended_from=None, finalize=None, al
                 if existing.request_hash != fingerprint:
                     frappe.throw(_("Request ID already exists"))
                 return {"name": existing.name, "status": existing.status, "duplicate": True}
-            result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate, pick_party)
+            result = _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate, pick_party, ledger_voided)
             if finalize:
                 finalize(result)
             if pick_party:
@@ -228,7 +228,8 @@ def _not_split(names):
     split = intake.split_documents("purchase", names)
     return [name for name in names if name not in split]
 
-def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=False, pick_party=False):
+def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=False, pick_party=False,
+          ledger_voided=None):
     kind = contracts.landing_kind(payload.get("doc_kind")) or "purchase_invoice"
     if kind not in KINDS:
         frappe.throw(_("Invalid value"))
@@ -238,6 +239,8 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     original = access.get_document(amended_from, write=True, lock=True) if amended_from else None
     if original and original.status != "submitted":
         frappe.throw(_("Document has already been cancelled"))
+    if original:
+        written.require(original, ledger_voided, amending=True)  # 账本里那张还在（或可能在）就先不改，免得两张都在（D-86）
     # Resolve once before any row uses a warehouse. Existing records and their
     # corrections retain their company even when the user's active company changed.
     company = companies.document_company(doc.get("company") if name else
@@ -401,8 +404,10 @@ def _cancel(doc, reason=None):
     express_push.void("Purchase Document", doc.name)
 
 
-def cancel(name, reason=None):
+def cancel(name, reason=None, ledger_voided=None):
     doc = access.get_document(name, write=True, lock=True)
+    if doc.status != "void":
+        written.require(doc, ledger_voided)
     _cancel(doc, reason)
     return {"name": doc.name, "status": doc.status}
 

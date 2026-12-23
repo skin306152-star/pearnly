@@ -104,7 +104,7 @@ def void_documents(lab, site, names, doctype="Purchase Document", reason="flow c
     return lab.python(site, f"""
 import importlib
 from pearnly_core.cc_desktop import jobs
-entry = importlib.import_module({module!r})
+entry, written = importlib.import_module({module!r}), importlib.import_module("pearnly_erp_portal.express.written")
 frappe.set_user("Administrator")
 todo, seen, done = list({names!r}), set(), []
 while todo:
@@ -118,7 +118,7 @@ while todo:
                               "status": ["in", ["queued", "manual"]]}}, pluck="name", limit_page_length=20):
         jobs.cancel(job, "flow cleanup")
     if frappe.db.get_value({doctype!r}, name, "status") == "submitted":
-        entry.cancel(name, {reason!r})
+        entry.cancel(name, {reason!r}, written.confirm({doctype!r}, name))  # 已写进账本的要带确认（12-24）
         done.append(name)
 frappe.db.commit()
 print(json.dumps({{"voided": done}}))

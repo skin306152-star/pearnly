@@ -224,9 +224,13 @@
 				// 写进 Express 缺人要定的（同期账套、费用科目、同税号几个档…）提交前就问；关掉就不提交
 				if (!(await p.express_preflight("Purchase Document", {...values, company: doc.company || undefined}, amended_from || doc.name,
 					state.attachments[0]?.file_url))) return;
+				// 填的这会儿原单可能刚写进账本：提交前再问一次（点「修订」时确认过、没变的不再问）
+				const ledger_voided = amended_from ? await p.ledger_confirm("Purchase Document", amended_from,
+					{confirmed: u.ledger_voided?.[amended_from], amending: true}) : "";
+				if (ledger_voided === null) return;
 				const result = intake ? await p.call("pearnly_erp_portal.integrations.api.api_submit_line_intake", {name: intake, payload: values}, "POST")
 					: await u.call("api_post_purchase", {payload: values, request_id: state.request_id,
-					name: amended_from ? undefined : doc.name, amended_from}, true);
+					name: amended_from ? undefined : doc.name, amended_from, ledger_voided: ledger_voided || undefined}, true);
 				p.success(__("Submitted")); await go(result.name);
 			}));
 			state.recognise = () => act(async () => {
@@ -286,14 +290,23 @@
 				page.add_inner_button(doc.ledger_target === "mrerp" ? __("MR.ERP") : __("Express"), () => p.express("Purchase Document", doc.name, reload, state.attachments[0]?.file_url));
 			// 付清之后不再给付款入口（用户 2026-09-23：「已付不可更改」）。
 			if (doc.payment_status !== "paid") page.set_primary_action(__("Payment"), () => u.payment(doc, reload));
-			page.add_menu_item(__("Amend"), () => go("amend", doc.name));
+			page.add_menu_item(__("Amend"), async () => {
+				const confirmed = await p.ledger_confirm("Purchase Document", doc.name, {amending: true});
+				if (confirmed === null || !still_current()) return;
+				u.ledger_voided = {[doc.name]: confirmed};  // 修订页提交时带上；直接打开修订页的提交时再问
+				await go("amend", doc.name);
+			});
 			// 作废动作、确认框标题、完成提示与状态同一个词（用户 11-28「统一已作废」，沿用 POS 的 trade.void / trade.state.void）；
 			// 确认框里关掉对话框的那颗按钮是框架自己的，不动
-			page.add_menu_item(__("trade.void"), () => p.dialog(__("trade.void"), [u.field("reason", "trade.voidReason", "Small Text", {reqd: 1})],
-				__("Confirm"), async (values, dialog) => {
-					await u.call("api_cancel_purchase", {name: doc.name, ...values}, true);
-					dialog.hide(); p.success(__("trade.state.void"), "cancel"); await reload();
-				}));
+			page.add_menu_item(__("trade.void"), async () => {
+				const ledger_voided = await p.ledger_confirm("Purchase Document", doc.name);
+				if (ledger_voided === null || !still_current()) return;
+				p.dialog(__("trade.void"), [u.field("reason", "trade.voidReason", "Small Text", {reqd: 1})],
+					__("Confirm"), async (values, dialog) => {
+						await u.call("api_cancel_purchase", {name: doc.name, ...values, ledger_voided}, true);
+						dialog.hide(); p.success(__("trade.state.void"), "cancel"); await reload();
+					});
+			});
 			for (const kind of ["substitute_receipt", ...(Number(doc.wht_amount) > 0 ? ["wht_cert"] : [])]) {
 				page.add_menu_item(u.label(kind), () => act(async () => { // entry: substitute_receipt, wht_cert
 					const file = await u.call("api_purchase_voucher", {name: doc.name, kind}, true);

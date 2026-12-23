@@ -7,6 +7,8 @@
   「…」菜单「补开收据」「预扣税凭证」各点一次 → 库里这张单各多一份生成的 PDF 附件（文件在）；
   「修改」→ 进修改页直接提交 → 原单作废（付款冲回）、新单记着改自原单且已提交。
 - 另一张已提交、入了库的单：「…」菜单「作废」开弹窗填原因确认 → 库里作废、原因是填的那句、这张单入的那 1 件冲回（账面回到建单前）。
+- 已写进账本的单（12-24，D-86，`erp_written_lib`）：点「修改」先出确认框，写着账本单号；取消就什么也不变；点「已作废，继续」才进修改页，提交后
+  原单作废、只多一张新单、原单时间线记了一条。结果不明的点「作废」同样先问，取消后单子还在。不带确认直连作废、修改、保存都被拒。
 
 新开户那家公司接了 Express：这条只看采购本身，跑的时候关掉「接 Express」（修改页提交不走写账预检），`cleanup` 还原。
 """
@@ -18,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desk_list import ACTION  # noqa: E402
+import erp_written_lib as written  # noqa: E402
 from erp_lib import JS, codes, company, js_value, stock_of, void_documents, warehouses  # noqa: E402
 
 TITLE = "ERP 采购单页头动作：新建、删草稿、付款、补开收据、预扣税凭证、修改、作废"
@@ -59,15 +62,20 @@ paying = entry.post(dict(head, doc_no="FLOW-PAY-{tag}", is_paid=0, update_stock=
 voiding = entry.post(dict(head, doc_no="FLOW-VOID-{tag}", is_paid=1, payment_method="cash", update_stock=1,
                           lines=[{{"product": {product!r}, "item_type": "goods", "description": "flow goods {tag}", "qty": 1, "unit": "ชิ้น",
                                   "unit_price": 100, "vat_rate": 7, "warehouse": {wh!r}, "location": ""}}]), request_id="flow-void-{tag}")
+held = {{key: entry.post(dict(head, doc_no="FLOW-HELD-{tag}-" + key, is_paid=0, update_stock=0,
+                              lines=[{{"item_type": "service", "description": "flow held {tag}", "qty": 1, "unit": "งาน", "unit_price": 100, "vat_rate": 7}}]),
+                        request_id="flow-held-{tag}-" + key)["name"] for key in ("written", "unknown", "entering")}}
 draft = service.create_purchase(supplier_name="flow draft {tag}", doc_date=frappe.utils.nowdate(), company={co!r},
                                 lines=[{{"item_type": "service", "description": "flow draft {tag}", "qty": 1, "unit_price": 10}}])
 frappe.db.commit()
 rows = {{key: frappe.db.get_value("Purchase Document", name, ["name", "system_no", "wht_amount", "net_payable", "status"], as_dict=True)
         for key, name in (("paying", paying["name"]), ("voiding", voiding["name"]), ("draft", draft["name"]))}}
-print(json.dumps({{"rows": rows}}, default=str))
+numbers = {{key: frappe.db.get_value("Purchase Document", name, "system_no") for key, name in held.items()}}
+print(json.dumps({{"rows": rows, "held": held, "numbers": numbers}}, default=str))
 """)
     rows = out["rows"]
-    return {"company": co, "warehouse": wh, "product": product, "before": before, "tag": tag,
+    job = written.mark(lab, manifest["site"], "Purchase Document", out["held"])["job"]
+    return {"held": out["held"], "held_nos": out["numbers"], "held_job": job, "company": co, "warehouse": wh, "product": product, "before": before, "tag": tag,
             "paying": rows["paying"]["name"], "paying_no": rows["paying"]["system_no"], "wht": float(rows["paying"]["wht_amount"] or 0),
             "voiding": rows["voiding"]["name"], "voiding_no": rows["voiding"]["system_no"],
             "draft": rows["draft"]["name"], "draft_supplier": f"flow draft {tag}",
@@ -76,7 +84,8 @@ print(json.dumps({{"rows": rows}}, default=str))
 
 def cleanup(lab, manifest, params):
     """这一遍开的采购单（含页面上「修改」出来的那张）：作废（成功、失败、超时都跑，`run.run_flow`），不积成这个月等着录的单。"""
-    void_documents(lab, manifest["site"], [params["paying"], params["voiding"]])
+    written.clean(lab, manifest["site"], "Purchase Document", params["held"], params["held_job"])
+    void_documents(lab, manifest["site"], [params["paying"], params["voiding"], *params["held"].values()])
 
 
 def steps(params, camera_code=None):
@@ -134,6 +143,36 @@ if(!await open({v['voiding']}, {v['voiding_no']})) return {{error:'stocked purch
 const via=await action(__('trade.void')); if(!via) return {{error:'no Void item'}};
 const done=await dialog({{reason: {v['reason']}}}); if(!done) return {{error:'no cancel dialog'}};
 return {{via, ...done}};"""},
+        {"name": "已写进的修改", "shot": True, "file": "written-amend", "js": JS + ACTION + OPEN + written.WARN + f"""
+if(!await open({js_value(params['held']['written'])}, {js_value(params['held_nos']['written'])})) return {{error:'written purchase did not open '+window.__opened}};
+await action(__('Amend')); const asked=await warn(); if(!asked) return {{error:'no confirm for a written purchase'}};
+await press(words.cancel); const stayed=frappe.get_route()[1]!=='amend'&&!all('.modal.show')[0];
+await action(__('Amend')); await warn(); await press(words.voided);
+const opened=await until(()=>frappe.get_route()[1]==='amend', 15000); if(!opened) return {{error:'amend page did not open', asked}};
+const btn=await until(()=>all('.page-head .primary-action, .page-head .btn-primary')[0], 20000); await idle(); await sleep(800);
+if(!btn) return {{error:'no submit button on the amend page'}}; btn.click(); await sleep(1500);
+const again=!!all('.modal.show .frappe-confirm-message')[0];
+const moved=await until(()=>frappe.get_route()[1]&&frappe.get_route()[1]!=='amend', 30000); await idle();
+return {{asked, words, stayed, again, moved: !!moved, msg: msg()}};"""},
+        {"name": "结果不明的作废", "js": JS + ACTION + OPEN + written.WARN + f"""
+if(!await open({js_value(params['held']['unknown'])}, {js_value(params['held_nos']['unknown'])})) return {{error:'unknown purchase did not open '+window.__opened}};
+await action(__('trade.void')); const asked=await warn(); if(!asked) return {{error:'no confirm for an unknown result'}};
+await press(words.cancel); return {{asked, words, left: !!all('.modal.show')[0]}};"""},
+    ]
+
+
+def confirms(first, unknown):
+    """两个确认框：说什么、按钮是什么、取消后留在原处；确认过的提交时不再问第二次。"""
+    words, asked, second = first.get("words") or {}, first.get("asked") or {}, unknown.get("asked") or {}
+    return [
+        {"case": "a written purchase asks to void the ledger document first, naming it", "seen": first,
+         "ok": bool(words) and asked.get("body") == words["first"] and set(asked.get("buttons") or []) == {words["voided"], words["cancel"]}
+         and first.get("stayed") is True},
+        {"case": "after confirming, the amendment is submitted without asking again", "seen": first,
+         "ok": first.get("moved") is True and first.get("again") is False and not first.get("msg")},
+        {"case": "an unknown result asks to check first, and cancelling leaves the page as it was", "seen": unknown,
+         "ok": bool(words) and second.get("body") == words["unknown"]
+         and set(second.get("buttons") or []) == {words["checked"], words["cancel"]} and unknown.get("left") is False},
     ]
 
 
@@ -149,6 +188,7 @@ def judge(params, results, camera_code=None):
         {"case": "each voucher menu item attaches its PDF to the purchase", "seen": {k: by.get(k) for k in ("补开收据", "预扣税凭证")},
          "ok": all((by.get(k) or {}).get("made") is True and (by.get(k) or {}).get("posts") == 1 for k in ("补开收据", "预扣税凭证"))},
         {"case": "amend submits and leaves the amend page", "seen": amend, "ok": amend.get("moved") is True},
+        *confirms(by.get("已写进的修改") or {}, by.get("结果不明的作废") or {}),
     ]
 
 
@@ -163,6 +203,15 @@ print(json.dumps({{"draft": bool(frappe.db.exists("Purchase Document", {params['
                   "pays": pays, "files": files, "amended": amended, "voiding": voiding}}, default=str))
 """)
     after = stock_of(lab, manifest["site"], params["product"], params["warehouse"])
+    held = written.probe(lab, manifest["site"], "Purchase Document", USER, params["held"],
+                         "frappe.get_attr('pearnly_erp_portal.purchasing.api.api_cancel_purchase')(name=name, reason='x')",
+                         "frappe.get_attr('pearnly_erp_portal.purchasing.api.api_post_purchase')(payload={}, request_id=frappe.generate_hash(length=20),"
+                         " amended_from=name)")
+    replaced = lab.python(manifest["site"], f"""
+name = {params['held']['written']!r}
+print(json.dumps({{"status": frappe.db.get_value("Purchase Document", name, "status"),
+                  "new": frappe.get_all("Purchase Document", filters={{"corrected_from": name}}, pluck="status")}}))
+""")
     pays = got["pays"]
     amended = got["amended"]
     return [
@@ -176,5 +225,8 @@ print(json.dumps({{"draft": bool(frappe.db.exists("Purchase Document", {params['
          and any(p["amount"] == -50 and p["reversal"] for p in pays)},
         {"case": "cancel voided the stocked purchase with the typed reason", "saved": got["voiding"],
          "ok": got["voiding"].get("status") == "void" and got["voiding"].get("void_reason") == params["reason"]},
+        {"case": "the confirmed amendment voided the written purchase, made one new one and noted the ledger number", "saved": {**replaced, "notes": held["notes"]},
+         "ok": replaced == {"status": "void", "new": ["submitted"]} and any(written.NUMBER in note for note in held["notes"])},
+        {"case": "without a confirmation every direct way is refused and nothing changed", "saved": held, "ok": written.refused(held, amend=True)},
         {"case": "cancel took back the received unit", "saved": {"before": params["before"], "after": after}, "ok": after == params["before"]},
     ]

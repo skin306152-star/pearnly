@@ -288,9 +288,11 @@ Check the opening stock row,この期首明細を確認してください
 Checkbox,チェックボックス
 Checked a collection,入金の結果を確認しました
 Checked in MR.ERP,MR.ERP で確認済み
+Checked in {0}: {1} is voided,{0} で照合：{1} は取消済み
 Checked pending items,処理待ちの項目を確認しました
 Checked push choices,送信前の選択項目を確認しました
 Checked push results,送信結果を確認しました
+"Checked, continue",確認済み、続行
 "Checked, not entered",確認済み・未計上
 Checking a collection,入金の結果を確認しています
 Checking pending items,処理待ちの項目を確認しています
@@ -401,6 +403,9 @@ Confirm opening stock,期首在庫を確定
 Confirm the document before recording a payment,支払を記録する前に伝票を提出してください
 Confirmed a collection result,入金結果を確定しました
 Confirmed a push result,送信結果を確定しました
+Confirmed checked in {0},{0} での確認を記録
+Confirmed void in {0}: {1},{0} での取消を確認：{1}
+Confirmed void in {0}: {1} (not checked),{0} での取消を確認：{1}（照合できず）
 Confirming a collection result,入金結果を確定しています
 Confirming a push result,送信結果を確定しています
 Contact Details,連絡先
@@ -2043,6 +2048,7 @@ Void {0} document(s) and reverse their stock movements?,選択した{0}件の伝
 Void {0} selected,選択した{0}件を取り消す
 Voided,取消済み
 Voided {0},{0}件を取り消しました
+"Voided, continue",取消済み、続行
 "Voided, not in the total",取消済み（合計に含まない）
 Voucher,伝票
 WHT amount,源泉税額
@@ -2094,6 +2100,8 @@ Written to Express by an earlier entry: {0},以前の書き込みが Express に
 Written to Express: {0},Express に書き込みました：{0}
 Written to MR.ERP after it was voided,取消後に MR.ERP に書き込まれました
 Written to MR.ERP: {0}. Void it in MR.ERP under {1},MR.ERP に書き込み済み：{0}。MR.ERP の「{1}」で取り消してください
+Written to {0} ({1}). Void it in {0} first,{0} に登録済みです（{1}）。先に {0} で取り消してください
+Written to {0}. Void it in {0} first,{0} に登録済みです。先に {0} で取り消してください
 "Year, year-month or ALL, per the reset policy",年・年月・ALL のいずれか（リセット方針に従う）
 Yearly,毎年
 Yellow,黄
@@ -2759,6 +2767,14 @@ express.state.refundPending,返品書き込み待ち
 express.state.written,書き込み済み
 express.summary.extra,追加分
 express.void,Express で取消
+express.written.checked,確認済み、続行
+express.written.confirmedChecked,{0} での確認を記録
+express.written.confirmedVoid,{0} での取消を確認：{1}（照合できず）
+express.written.foundVoided,{0} で照合：{1} は取消済み
+express.written.stillThere,{0} の {1} はまだ取り消されていません
+express.written.voidFirst,{0} に登録済みです（{1}）。先に {0} で取り消してください
+express.written.voidFirstNoNumber,{0} に登録済みです。先に {0} で取り消してください
+express.written.voided,取消済み、続行
 goods,物品
 guide.business.cashier,レジ
 guide.business.company,会社情報
@@ -3775,6 +3791,7 @@ void,取消済み
 {0} selected · total {1},{0} 件選択 · 合計 {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · 倉庫 {1}：必要 {2}、在庫 {3}
 {0} · counted {1} / {2} · differences {3},{0} · 棚卸済み {1} / {2} · 差異 {3}
+{1} has not been voided in {0},{0} の {1} はまだ取り消されていません
 {1} is due at {2},「{1}」の期限は {2} です
 {1} is due soon ({2}),「{1}」の期日が近づいています（{2}）
 {1} is overdue ({2}),「{1}」は期限切れです（{2}）

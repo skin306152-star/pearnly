@@ -62,7 +62,7 @@ jobs:
       - name: An account Express cannot post names the account and its use, from the wording both live CC Desktop versions report
         run: python3 tests/test_account_refusal.py
       - name: ERP front desk to Express ledger, CC Desktop direct (payload from the shared rules, holds, pinned codes)
-        run: python3 tests/test_erp_express_direct.py
+        run: python3 tests/test_erp_express_direct.py && python3 tests/test_erp_written_void.py
       - name: A document the computer stopped for a pick-once answer (party, stock group, service VAT) is not asked again once answered after the stop
         run: python3 tests/test_erp_blocked_question_remembered.py
       - name: Ledger changes sync at once (shared change shape, heartbeat ledger_changes and watch_books, ERP reads the changed company now, check-at-use)

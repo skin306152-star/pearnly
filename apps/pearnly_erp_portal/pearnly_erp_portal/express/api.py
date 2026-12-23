@@ -367,6 +367,35 @@ def _paged(needed, scope, wanted) -> list:
 
 
 @frappe.whitelist(methods=["POST"])
+def ledger_hold(doctype, name, confirmed=None):
+    """采购 / 销售单作废、修订前问一次：账本里可能还有这张就回要确认的那句（`express.written.ask`），没有、或刚确认过
+    （``confirmed``）样子没变的回空。只读；放不放行由作废 / 修订那个接口在锁里再核。"""
+    written = _voidable(doctype, name)
+    return written.ask(doctype, name, confirmed)
+
+
+@frappe.whitelist(methods=["POST"])
+def ledger_voided(doctype, name):
+    """人确认账本里那张已经作废：去 Express 只读核一次（最多等十几秒），还在的拒，其余回确认码（`express.written.check`）。"""
+    return {"confirm": _voidable(doctype, name).check(doctype, name)}
+
+
+def _voidable(doctype, name):
+    """采购 / 销售、本人能作废的才往下；回 `express.written`。"""
+    if doctype not in (push.PURCHASE, push.SALES) or not isinstance(name, str):
+        frappe.throw(_("Not Permitted"), frappe.PermissionError)
+    # 权限同作废 / 修订那两个接口（没记公司的旧单也能作废，不走上面按公司核的 `_document`）
+    if doctype == push.PURCHASE:
+        from pearnly_erp_portal.purchasing import access
+    else:
+        from pearnly_erp_portal.sales import access
+    access.get_document(name, write=True)
+    from pearnly_erp_portal.express import written
+
+    return written
+
+
+@frappe.whitelist(methods=["POST"])
 def document_express(doctype, name, paged=0, picked=None):
     """单据上的 Express 写账状态（单据页 `p.express`）。POST：转人工要人选对方档 / 存货科目组时，要先按单据此刻的内容准备一遍
     （`push.document`，日汇总会重算小票税额、存回合计），Frappe 不提交 GET 请求，这些写在 GET 里白做、被回滚。``picked``：弹窗里已选、还没保存的物料

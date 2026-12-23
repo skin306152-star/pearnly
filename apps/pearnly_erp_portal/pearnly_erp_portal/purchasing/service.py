@@ -316,7 +316,7 @@ def _lock(name):
     frappe.db.sql("select name from `tabPurchase Document` where name=%s for update", (name,))
 
 
-def set_status(name, target, reason=None, receive_stock=None):
+def set_status(name, target, reason=None, receive_stock=None, ledger_voided=None):
     """流转：草稿→提交、草稿/提交→作废。非法流转一律拒绝。"""
     # 先加锁、再做任何普通读（11-28 B ③）：读视图从拿到锁之后才建，作废保存时不会用旧副本盖回别人刚写的账本栏
     frappe.db.sql("select name from `tabPurchase Document` where name=%s for update", (name,))
@@ -325,7 +325,7 @@ def set_status(name, target, reason=None, receive_stock=None):
     if (doc.calculation_version or 0) >= 2 and target == contracts.VOID:
         from pearnly_erp_portal.purchasing import entry
 
-        result = entry.cancel(name, reason)
+        result = entry.cancel(name, reason, ledger_voided)
         frappe.db.commit()
         return result
     if not contracts.can_transition(doc.status, target):
@@ -333,6 +333,10 @@ def set_status(name, target, reason=None, receive_stock=None):
     if target == contracts.VOID and doc.paid_amount and _q2(doc.paid_amount) > 0:
         # 已收付款的单据不能直接作废：先把付款冲掉，否则账上会留下无主的钱。
         frappe.throw(_("Void the payments before voiding the document"))
+    if target == contracts.VOID:
+        from pearnly_erp_portal.express import written
+
+        written.require(doc, ledger_voided)
     doc.status = target
     if target == contracts.VOID:
         doc.void_reason = reason

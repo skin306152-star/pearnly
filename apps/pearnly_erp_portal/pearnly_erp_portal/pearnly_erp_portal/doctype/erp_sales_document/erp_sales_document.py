@@ -23,6 +23,7 @@ class ERPSalesDocument(Document):
 
     def validate(self):
         ledger_guard.keep_current(self)  # 账本栏只由写账链路写：旧副本保存不盖回（11-28 B ③）
+        ledger_guard.void_checked(self)  # 已写进账本的不经确认不能作废（12-24）
         if self.is_new() or self.status in contracts.EDITABLE_STATUSES:
             self._apply_totals()
 

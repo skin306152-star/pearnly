@@ -41,12 +41,22 @@ try:
     jobs = lambda: frappe.get_all("Pearnly CC Job", filters={"source_doctype": doctype, "source_name": params["doc"]},  # noqa: E731
                                   fields=["name", "status"], order_by="creation asc", limit_page_length=50)
     jobs_before = jobs()
-    cancelled = entry.cancel(params["doc"], reason="ACC cancel")
+    from pearnly_erp_portal.express import written
+
+    refused = ""
+    try:  # 已写进账本的：不带「账本里那张已作废」的确认要被拒（12-24）
+        entry.cancel(params["doc"], reason="ACC cancel")
+    except frappe.ValidationError as error:
+        refused = str(error)
+    frappe.db.rollback()
+    if not refused:
+        raise SystemExit("cancelling a written document without the confirmation was accepted")
+    cancelled = entry.cancel(params["doc"], reason="ACC cancel", ledger_voided=written.confirm(doctype, params["doc"]))
     frappe.db.commit()
     time.sleep(int(params.get("settle", 45)))
     frappe.db.rollback()
     after = frappe.db.get_value(doctype, params["doc"], fields, as_dict=True)
-    result.update(ok=True, cancelled=cancelled, before=before, after=after, jobs_before=jobs_before, jobs_after=jobs())
+    result.update(ok=True, refused=refused, cancelled=cancelled, before=before, after=after, jobs_before=jobs_before, jobs_after=jobs())
 except SystemExit as stop:
     result["why"] = str(stop)
 except Exception:
