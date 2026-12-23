@@ -357,16 +357,16 @@ def stock_export_file(**kwargs):
 def api_stock_export(**kwargs):
     """导出在库一览：与列表同一套筛选，导的是**全部**命中行，不只是当前那一页。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_core.exports import service as exports
+    from pearnly_erp_portal.masters import company_export
 
     kwargs = _clean(kwargs)
     # 与列表同一套筛选：看法（按位置 / 按商品）、数量条件、只看一件商品也带上（多仓闭环 P4 补）
     args = {key: kwargs.get(key) for key in ("warehouse", "q", "include_zero", "only_low", "qty_op", "qty_value",
                                              "conditions", "view", "product")
             if kwargs.get(key) not in (None, "")}
-    return exports.deliver(count="pearnly_erp_portal.inventory.api.stock_export_size",
-                           build="pearnly_erp_portal.inventory.api.stock_export_file", args=args,
-                           filename="stock.csv", content_type="text/csv; charset=utf-8")
+    return company_export.web(count="pearnly_erp_portal.inventory.api.stock_export_size",
+                              build="pearnly_erp_portal.inventory.api.stock_export_file", args=args,
+                              filename="stock.csv", content_type="text/csv; charset=utf-8")
 
 
 @frappe.whitelist()
@@ -837,14 +837,14 @@ def stock_count_export_file(name=None, only=None, warehouse=None, mode=None):
 def api_stock_count_export(**kwargs):
     """导出盘点：汇总 + 明细两张表（明细里每条记录都带谁、何时、几张照片）。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_core.exports import service as exports
+    from pearnly_erp_portal.masters import company_export
 
     args = {key: value for key, value in _clean(kwargs).items() if key in ("name", "only", "warehouse", "mode")}
     name = args.get("name")
-    return exports.deliver(count="pearnly_erp_portal.inventory.api.stock_count_export_size",
-                           build="pearnly_erp_portal.inventory.api.stock_count_export_file", args=args,
-                           filename=f"{name}.xlsx",
-                           content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return company_export.web(count="pearnly_erp_portal.inventory.api.stock_count_export_size",
+                              build="pearnly_erp_portal.inventory.api.stock_count_export_file", args=args,
+                              filename=f"{name}.xlsx",
+                              content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 
@@ -863,15 +863,15 @@ def api_stock_summary_page(**kwargs):
 def api_stock_card_export(**kwargs):
     """收发存报表导出（合并全部仓 / 分仓 / 汇总 / 汇总 · 分仓；Excel / PDF）。业务在 `card_export`，CC 工具调同一组函数。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_core.exports import service as exports
     from pearnly_erp_portal.inventory import card_export
+    from pearnly_erp_portal.masters import company_export
 
     kwargs = _clean(kwargs)
     args = {key: kwargs.get(key) for key in card_export.ARGS if kwargs.get(key) not in (None, "")}
-    return exports.deliver(count="pearnly_erp_portal.inventory.card_export.size",
-                           build="pearnly_erp_portal.inventory.card_export.build", args=args,
-                           filename=f"stock-card.{args.get('format') or 'xlsx'}",
-                           content_type=card_export.content_type(args.get("format")))
+    return company_export.web(count="pearnly_erp_portal.inventory.card_export.size",
+                              build="pearnly_erp_portal.inventory.card_export.build", args=args,
+                              filename=f"stock-card.{args.get('format') or 'xlsx'}",
+                              content_type=card_export.content_type(args.get("format")))
 
 
 @frappe.whitelist(methods=["POST"])

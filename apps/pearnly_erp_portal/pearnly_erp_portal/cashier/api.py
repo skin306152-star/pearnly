@@ -105,13 +105,13 @@ def api_count_shifts(**kwargs):
 def api_shifts_export(names=None):
     """导出班次（交班记录页勾选的那几个；不给 names 就是整张列表）。
     小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_core.exports import service as exports
+    from pearnly_erp_portal.masters import company_export
 
-    return exports.deliver(count="pearnly_erp_portal.cashier.output.export_size",
-                           build="pearnly_erp_portal.cashier.output.workbook",
-                           args={"names": frappe.parse_json(names) if names else None},
-                           filename="shifts.xlsx",
-                           content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return company_export.web(count="pearnly_erp_portal.cashier.output.export_size",
+                              build="pearnly_erp_portal.cashier.output.workbook",
+                              args={"names": frappe.parse_json(names) if names else None},
+                              filename="shifts.xlsx",
+                              content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 # ── 销售 ────────────────────────────────────────────────────────────────────
