@@ -515,8 +515,17 @@
 				only_select: true, get_query: () => ({ filters: { is_active: 1 } }), columns: 2 },
 			{ fieldtype: "Data", fieldname: "attribute", label: t("product.field.attribute"), length: 140,
 				columns: 2 },
+			{ fieldtype: "Data", fieldname: "internal_code", label: t("product.field.internalCode"), length: 20,
+				columns: 2 },
 			{ fieldtype: "Float", fieldname: "min_stock", label: t("product.field.minStock"),
 				columns: 2 },
+			// 按台管理：同弹窗，只在按台类型的公司出现
+			...(p.unit_tracking() ? [
+				{ fieldtype: "Check", fieldname: "track_serial", label: __("serial.track"), columns: 1 },
+				{ fieldtype: "Select", fieldname: "serial_kind", label: __("serial.kind"), depends_on: "eval:doc.track_serial", columns: 2,
+					options: [{ value: "vehicle", label: __("serial.kind.vehicle") }, { value: "device", label: __("serial.kind.device") }],
+					default: p.unit_kind() },
+			] : []),
 			{ fieldtype: "Check", fieldname: "vat_applicable", label: t("product.field.vat"),
 				default: 1, columns: 1 },
 			{ fieldtype: "Attach Image", fieldname: "image_url", label: t("product.field.image"),
@@ -589,6 +598,7 @@
 				base_unit: row.base_unit,
 				category: row.category,
 				attribute: row.attribute,
+				internal_code: row.internal_code,
 				unit_price: Number(row.unit_price) > 0 ? row.unit_price : null,
 				default_cost: Number(row.default_cost) > 0 ? row.default_cost : null,
 				min_stock: row.min_stock,
@@ -609,13 +619,20 @@
 				let done = 0;
 				const failed = [];
 				for (const row of rows) {
+					let saved;
 					try {
-						await p.call(api + "api_create_product", row_payload(row), "POST");
+						saved = await p.call(api + "api_create_product", row_payload(row), "POST");
 						done += 1;
 					} catch (error) { globalThis.pearnlyCaught?.(error, "products");
 						// 服务端已经用 msgprint 说了原因；这里只把这一行留在表里让人改。
 						if (!error?._server_messages && !error?.responseJSON) console.error(error);
 						failed.push(row);
+						continue;
+					}
+					// 物料已经建好：开按台没成也不把这一行留在表里，免得再提交重复建（原因服务端已提示，可在物料里再开）
+					if (p.unit_tracking() && Number(row.track_serial)) {
+						try { await toggle_serial(saved.name, 0, 1, row.serial_kind || p.unit_kind()); }
+						catch (error) { globalThis.pearnlyCaught?.(error, "products"); }
 					}
 				}
 				// 建成功的从表里去掉，免得再点一次提交重复建。
