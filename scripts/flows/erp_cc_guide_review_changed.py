@@ -34,12 +34,19 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 made = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "purchase")
+sent = {{}}
+if made and not frappe.db.get_value("Purchase Document", made, "ledger_job"):
+    # 提交后的准备在后台进程里跑，实验栈不一定跑到：这里调同一个函数准备、排写账件
+    from pearnly_erp_portal.express import push
+    frappe.set_user({lib.USER!r})
+    sent = push.send("Purchase Document", made)
+    frappe.db.commit()
 doc = frappe.get_doc("Purchase Document", made) if made else frappe._dict()
 jobs = frappe.get_all("Pearnly CC Job", filters={{"source_name": made or "-"}}, fields=["payload", "status"], limit_page_length=5)
 print(json.dumps({{"state": doc.get("ledger_state"), "reason": doc.get("ledger_reason"), "subtotal": f"{{doc.get('subtotal') or 0:.2f}}",
                   "vat": f"{{doc.get('vat_amount') or 0:.2f}}", "total": f"{{doc.get('grand_total') or 0:.2f}}",
                   "lines": [[line.qty, line.unit_price] for line in doc.get("lines") or []],
-                  "jobs": [json.loads(job.payload) for job in jobs]}}, default=str))
+                  "sent": sent, "jobs": [json.loads(job.payload) for job in jobs]}}, default=str))
 """)
     jobs = got.get("jobs") or []
     return [*lib.verify(lab, manifest, params, camera_code),
