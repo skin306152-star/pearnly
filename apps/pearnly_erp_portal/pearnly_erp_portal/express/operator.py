@@ -1130,7 +1130,8 @@ def payment_proposal(direction, result) -> tuple:
     票种（收据 = 已付、只有税票 = 赊）不交：ERP 采购单的口径是已付（与 Cowork 有意不同，任务记录同类核对栏）。"""
     from pearnly_core.write_precheck import preselect
 
-    fields = {"due_date": result.get("due_date"), "date": result.get("doc_date")}
+    # 复核卡改过的到期日以改后的为准，清空了就没有（同 `integrations.intake.build_payload`）
+    fields = {"due_date": result.get("printed_due", result.get("due_date")), "date": result.get("doc_date")}
     value, source, note = preselect.propose({"kind": "payment", "subject": direction}, fields=fields, direction=direction,
                                             payment_default="cash" if direction == "purchase" else "")
     return (value, source, note) if value == UNPAID or value in _methods(direction) else ("", "", "")

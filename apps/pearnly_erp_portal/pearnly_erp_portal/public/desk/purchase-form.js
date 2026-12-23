@@ -254,8 +254,8 @@
 					if (!still_current() || state.disposed) return;
 					const allowed = Object.keys(form.fields_dict).filter(key => !form.fields_dict[key].df.read_only
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break"].includes(form.fields_dict[key].df.fieldtype));
+					await p.trade.forget_printed(form, state, result);
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key))));
-					await p.trade.reread_due(form, state, result);
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
