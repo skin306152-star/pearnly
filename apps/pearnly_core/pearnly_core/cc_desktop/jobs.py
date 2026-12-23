@@ -273,16 +273,18 @@ def held_by_many(names, moment=None) -> dict:
     if not books_of:
         return {}
     asked = []
-    for status in ({"status": "queued", "reason": ack_rules.EXPRESS_OPEN}, {"status": "leased"}):
+    for status in ({"status": "queued", "reason": ["in", [ack_rules.EXPRESS_OPEN, LOST]]}, {"status": "leased"}):
         asked += frappe.get_all(JOB, filters={"book_key": ["in", sorted(set(books_of.values()))], **status},  # loop-query: 固定两轮，排队中与领取中各一次
                                 fields=[*_WAIT_FIELDS, "meta_json"], order_by="lease_expires_at desc", limit_page_length=HEAD_SCAN)
-    waiting, held = _waits(asked, moment or _now()), {}
+    moment, held = moment or _now(), {}
     for row in asked:
         try:
-            holder = operator_held_by(json.loads(row.get("meta_json") or "{}"))
+            meta = json.loads(row.get("meta_json") or "{}")
         except ValueError:
-            holder = ""
-        if row["name"] in waiting or (holder and row["status"] == "leased"):
+            meta = {}
+        holder = operator_held_by(meta)
+        # 录到一半又在等账套的排头，原因栏是「结果不明」：在等什么看回执里另记的那一栏
+        if _waits([{**row, "reason": ack_rules.waiting_reason(row["reason"], meta)}], moment) or (holder and row["status"] == "leased"):
             held[row["book_key"]] = held.get(row["book_key"]) or holder
     return {name: held[key] for name, key in books_of.items() if key in held}
 
@@ -923,6 +925,8 @@ def acknowledge(context, body) -> dict:
         # 代录录到一半的（``half``）在等账套：照样歇、不计次数，但仍是结果不明、钉在原电脑
         values.update(status="queued", attempt=transition.attempt, reason=LOST if half else transition.reason or "",
                       route_device=context.device if half else _kept(doc))
+        if half:
+            values["meta_json"] = _meta_json({**_stored_meta(request), ack_rules.WAITING_FOR: transition.reason})
         if ack_rules.rests(transition.reason):
             # 这本账套此刻写不了（Express 开着 / 别的电脑在写 / 暂时够不到，`ack_rules.REST_CODES`）：歇一会儿再派（排队中的记录借
             # 租约到期栏记「这之前不派」，同一个时钟；`_heads` 据此跳过整本）。不歇的话 CC 桌面版处理过一件就立刻再领，约 1.5 秒一次
