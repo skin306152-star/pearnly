@@ -91,7 +91,7 @@ print("{{}}")
 """)
 
 
-LIB = IDLE + """
+PICKS = """
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const picks=d=>Object.values(d.fields_dict).filter(f=>/^pick_\\d+$/.test(f.df.fieldname||'')).map(f=>({name:f.df.fieldname, label:f.df.label,
   value:f.get_value?.()||'', shown:!!(f.$wrapper&&f.$wrapper.is(':visible')), reqd:!!f.df.reqd,
@@ -99,6 +99,7 @@ const picks=d=>Object.values(d.fields_dict).filter(f=>/^pick_\\d+$/.test(f.df.fi
 const seen=d=>({title:d.title||'', open:!!d.display, picks:picks(d)});
 const item=d=>picks(d).find(f=>f.options.includes('__new__')); const group=d=>picks(d).find(f=>f.options.includes('P002'));
 """
+LIB = IDLE + PICKS
 
 
 def steps(params, camera_code=None):

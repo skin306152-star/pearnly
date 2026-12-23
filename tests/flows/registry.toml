@@ -5958,6 +5958,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.edit-choice"
+title = "ERP LINE 收单「编辑」打开后提交：弹出和网页一样的选择框（物料、补出存货科目组），关掉不提交"
+module = "scripts/flows/erp_line_edit_choice.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
+]
+
+[[flow]]
 id = "cowork.cc.guide.item-then-account"
 title = "Cowork 版 CC 采购引导卡：物料题答「记费用」才出费用科目题，选「新建」不出；题下数量写 3 不写 3.00；作答后到复核（12-22）"
 module = "scripts/flows/cowork_cc_guide_item_then_account.py"
