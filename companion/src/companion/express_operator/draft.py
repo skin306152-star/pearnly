@@ -266,12 +266,12 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
     if DOC_TYPES.get(doc_type, {}).get("side") == "purchase":
         # 供应商票号进 REFNUM C(15)：照直写的缩法（去分隔符、再不够留后 15 字节），两种入账方式存进去的一样；
         # 不缩的话 Express 栏位只收前 15 字节，填完核对就对不上（10-27 实机 PDM-INV-0926-018-OP）
-        from ..purchase_adapter import fit_ref_no
+        from ..ref_numbers import fit_ref_no
 
         ref_no = fit_ref_no(ref_no)
     else:
         # 销售票号进参考号栏 YOUREF C(30)，超长照采购同一种缩法（主会话 12-23）；税表上的号是 Express 的单号，不受影响
-        from ..purchase_adapter import SALES_REF_BYTES, fit_ref_no
+        from ..ref_numbers import SALES_REF_BYTES, fit_ref_no
 
         ref_no = fit_ref_no(ref_no, SALES_REF_BYTES)
     return Draft(doc_id=str(doc_id), doc_type=doc_type, date=_be_to_iso(payload.get("docdate_be")),

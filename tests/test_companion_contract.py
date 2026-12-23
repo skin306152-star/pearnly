@@ -591,7 +591,7 @@ class ExpressReadback(unittest.TestCase):
     def test_the_server_compares_with_what_the_helper_wrote(self):
         """差异表按 CC 桌面版写进 Express 的样子比（2026-10-13）：进项票号的缩法两边同一个结果；分录换科目要的账套设置
         （现金 / 存货 / 购货科目、盘存制）与对方档科目，读账交回、服务端认得，也正是写入时换科目用的那几个。"""
-        helper = helper_function(COMPANION / "purchase_adapter.py", "fit_ref_no", {"REF_NO_BYTES"})
+        helper = helper_function(COMPANION / "ref_numbers.py", "fit_ref_no", {"REF_NO_BYTES"})
         spec = importlib.util.spec_from_file_location(
             "pushed_for_contract", ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "push" / "express"
             / "pushed.py")
@@ -601,7 +601,7 @@ class ExpressReadback(unittest.TestCase):
                       "x" * 40, "A B-C/D.E" * 3):
             self.assertEqual(pushed.fit_ref_no(value), helper(value), value)
             self.assertEqual(pushed.fit_ref_no(value, pushed.SALES_REF_BYTES), helper(value, 30), value)
-        limits = number_constants(COMPANION / "purchase_adapter.py", ("SALES_REF_BYTES",))
+        limits = number_constants(COMPANION / "ref_numbers.py", ("SALES_REF_BYTES",))
         self.assertEqual(limits["SALES_REF_BYTES"], pushed.SALES_REF_BYTES)
 
         collect = ast.parse(method_source_of(COMPANION / "express_read.py", "collect"))
