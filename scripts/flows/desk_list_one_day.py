@@ -23,7 +23,8 @@ const root=route=>[...document.querySelectorAll('.page-container')].find(e=>e.ge
 const button=route=>[...(root(route)?.querySelectorAll('.filter-selector .filter-button:not(.filter-toggle)')||[])].find(e=>e.offsetParent);
 const names=route=>[...root(route).querySelectorAll('.result .list-row-container')].filter(e=>e.offsetParent)
   .map(e=>e.querySelector('.list-row-checkbox')?.dataset.name).filter(Boolean);
-const said=()=>[...document.querySelectorAll('.modal.show .modal-body, .desk-alert')].map(e=>e.innerText.trim()).filter(Boolean).join(' | ');
+// 只看报错弹窗：右下角的提示条会碰上框架自己的「已联网」（12-23 手机那格）
+const said=()=>[...document.querySelectorAll('.modal.show .modal-body')].map(e=>e.innerText.trim()).filter(Boolean).join(' | ');
 const close=()=>{document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));};
 // 弹层里最后一行就是官方当前这个筛选器（`frappe.ui.FilterGroup`）；字段、条件、值都经它自己的控件
 const pick=async(route,doctype,field,condition,value)=>{button(route).click(); await until(()=>document.querySelector('.filter-popover .filter-edit-area, .filter-popover .filter-box'));
