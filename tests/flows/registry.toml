@@ -3033,6 +3033,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.intake.submit-known-unit"
+title = "Cowork：已有物料、票面单位对不上，网页 / LINE / CC 问一次并记住，定时任务照写不停，换算带进写账件（12-23）"
+module = "scripts/flows/cowork_intake_submit_known_unit.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/desktop_units.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/line_basis.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+]
+
+[[flow]]
 id = "cowork.pending.unit-stopped"
 title = "Cowork：电脑以「单位要人选」停下的票进待处理，选一次单位再推就写成（12-22）"
 module = "scripts/flows/cowork_new_item_unit_stopped.py"
