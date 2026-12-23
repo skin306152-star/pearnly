@@ -116,7 +116,7 @@ def _watch(lab, site, params, seen):
         elif stage == "waiting" and not late and got["state"] == "queued" and got["job"] not in ("", first):
             stage = "stopped"  # 停下与点继续挨得近，两次看之间已换成新的一件
         if stage == "stopped" and got["job"] and (time.monotonic() - held_at > 25 if late else got["state"] == "queued"):
-            time.sleep(3)
+            time.sleep(3 if late else 15)  # 继续后先让它录一会儿：看重录期间页面怎么说
             seen["after"] = enter(run, seen)
             return
 
@@ -156,11 +156,13 @@ def steps(params, camera_code=None):
             ("" if late and not erp_late else "await until(()=>q('[data-stop]'),160); ") + "const stop=q('[data-stop]'); "
             + ("" if late and not erp_late else "stop?.click(); ") +
             "await openSteps('cc-op-row'); await until(()=>['failed','unknown'].includes(step()?.dataset.tone),160); "
+            # 等电脑时结果卡每 30 秒自己取一次：等它也定成没录成、不再自己取了才往下走（真机上人点得慢，就是这一步之后卡不再变）
+            "await until(()=>row()&&!['queued','entered'].includes(row().dataset.status),200); await sleep(1500); "
             "return {stop: !!stop, ...now()};"}]
     if not late:
         out.append({"name": "点继续", "js": JS + HELP + read +
                     "const b=await until(()=>q('[data-slot=\"cc-op-resume\"]:is(button),button[data-slot=\"cc-op-resume\"]'),120); "
-                    "q('button[data-slot=\"cc-op-resume\"]')?.click(); const quiet=await until(()=>!bad().length,80); return {clicked: !!b, quiet, ...now()};"})
+                    "q('button[data-slot=\"cc-op-resume\"]')?.click(); const quiet=await until(()=>!bad().length,40); return {clicked: !!b, quiet, ...now()};"})
     out.append({"name": "录成后", "shot": True, "file": "4-entered", "js": JS + HELP + read +
                 "await until(()=>step()?.dataset.tone==='done',480); await until(()=>row()?.dataset.status==='entered'&&!bad().length&&!now().asking,120); "
                 f"return {{...now(), numbers: thread().split({json.dumps(DOCNUM)}).length-1}};"})
@@ -172,7 +174,8 @@ def judge(params, results, camera_code=None):
     stopped, done = by.get("点停止") or {}, by.get("录成后") or {}
     cases = LIBS[params["product"]].judge(params, results, camera_code)
     cases.append({"case": "停止后这张先说没录成（录成后那一格才不是空过）", "seen": stopped,
-                  "ok": (bool(stopped.get("stop")) or params["product"] == COWORK) and stopped.get("step") in ("failed", "unknown") and bool(stopped.get("bad"))})
+                  "ok": (bool(stopped.get("stop")) or params["product"] == COWORK) and stopped.get("step") in ("failed", "unknown") and bool(stopped.get("bad"))
+                  and stopped.get("row") not in ("", "queued", "entered")})
     if params["scene"] == CONTINUE:
         cases.append({"case": "有「继续」，点得到", "seen": by.get("点继续"), "ok": bool((by.get("点继续") or {}).get("clicked"))})
         cases.append({"case": "点继续后正在重录：步骤标题、收尾那句、结果卡都不再说上一轮的失败", "seen": by.get("点继续"),
