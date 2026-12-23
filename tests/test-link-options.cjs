@@ -54,7 +54,7 @@ function boot({ links = LINKS, can_create = true, company = 'CO-00552' } = {}) {
   const translate = (text, args) => String(text)
     .replace(/\{(\d+)\}/g, (whole, index) => (args && args[index] !== undefined ? args[index] : whole));
   vm.runInNewContext(source, { frappe, window: {}, __: translate, console, $ });
-  return { ControlLink: frappe.ui.form.ControlLink, p: frappe.pearnly, routes, made };
+  return { ControlLink: frappe.ui.form.ControlLink, p: frappe.pearnly, routes, made, frappe };
 }
 
 function link_with(booted, df, values) {
@@ -130,6 +130,32 @@ function fakeLinkButton() {
   const no_perm = link_with(boot({can_create: false}), {options: 'ERP Supplier'}, native_two());
   no_perm.pearnly_link_options('ERP Supplier');
   assert.deepEqual(values_of(no_perm), ['WH-00003']);
+
+  // 6a) 产品声明此刻不给建的主档（接了账本的公司：部门 / 仓库只从账本读回）：选择框里不出「新建」，
+  //     官方那两项也去掉；兜底入口不进官方快速录入、也不开弹窗；声明放开后照常出
+  const ledger = boot({links: {...LINKS, 'ERP Department': 'pearnly-departments'}});
+  const opened_editors = [];
+  let managed = true;
+  ledger.p.link_editors['ERP Department'] = async context => { opened_editors.push(context);
+    return {$wrapper: {one() {}}}; };
+  ledger.p.link_editors['ERP Department'].creatable = () => !managed;
+  assert.equal(ledger.p.link_can_create('ERP Department'), false);
+  assert.equal(ledger.p.link_can_create('ERP Warehouse'), true, '没声明的主档只看建档权限');
+  const dept = link_with(ledger, {options: 'ERP Department'}, native_two());
+  dept.pearnly_link_options('ERP Department');
+  assert.deepEqual(values_of(dept), ['WH-00003']);
+  assert.equal(dept.new_doc(), false);
+  assert.ok(!dept.native_new_doc, '不进官方快速录入');
+  let told = 0;
+  ledger.frappe.msgprint = () => { told += 1; };
+  await ledger.p.open_inline_link('ERP Department', null, dept);
+  assert.deepEqual([opened_editors.length, told], [0, 1], '直接调也不开新建弹窗');
+  await ledger.p.open_inline_link('ERP Department', 'DEP-00001', dept);
+  assert.equal(opened_editors.length, 1, '看已有的那条照常开');
+  managed = false;
+  const freed = link_with(ledger, {options: 'ERP Department'}, native_two());
+  freed.pearnly_link_options('ERP Department');
+  assert.deepEqual(values_of(freed), ['WH-00003', 'pearnly_create__link_option']);
 
   // 7) 明确不要入口的格子（收银台的客户搜索框）：连官方那两项都去掉
   const opted_out = link_with(b, {options: 'ERP Supplier', pearnly_no_create: 1}, native_two());

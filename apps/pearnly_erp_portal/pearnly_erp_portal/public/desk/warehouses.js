@@ -202,4 +202,6 @@
 	p.link_editors["ERP Warehouse"] = async context =>
 		p.warehouses(null, await p.texts("company."), null, context);
 	p.link_editors["ERP Warehouse"].label = __("Warehouse");
+	// 接了 Express 的公司仓库只从 Express 同步来：仓库选择框里不出「新建仓库」（同部门，12-24）
+	p.link_editors["ERP Warehouse"].creatable = () => !p.express_company();
 })();

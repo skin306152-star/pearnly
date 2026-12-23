@@ -63,6 +63,7 @@ function fixture(config) {
     // 哪几类主档带扫码按钮：与 `scan.js` 同一份声明（只有物料）
     scan_doctypes: ['ERP Product'],
     link_editors: {},
+    link_can_create: () => true,  // 共用层的判据（建档权限 + 产品声明的 `creatable`），细节在 test-link-options
     watch_master_control(_control, _doctype, callback) { refresh = callback; },
     open_link_create(...args) { opens.push(args); },
     scan(session) { scans.push(session); },

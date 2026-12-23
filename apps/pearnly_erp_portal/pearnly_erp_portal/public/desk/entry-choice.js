@@ -54,7 +54,7 @@
 		const set_rows = rows => {
 			choices = rows;
 			control.set_data([...rows.map(row => ({label: label(row), value: label(row)})),
-				...(editable && frappe.model.can_create(doctype) ? [{value: create_value,
+				...(editable && p.link_can_create(doctype) ? [{value: create_value,
 					label: __("Create a new {0}", [p.link_editors[doctype]?.label || __(doctype)])}] : [])]);
 		};
 		if (editable) {

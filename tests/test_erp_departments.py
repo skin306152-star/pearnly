@@ -426,6 +426,8 @@ class ControllerTests(unittest.TestCase):
         departments = types.ModuleType("pearnly_erp_portal.masters.departments")
         departments.clean_code = lambda value: str(value or "").strip()[:20]
         departments.CODE_TAKEN, departments.ledger_first = "taken", (lambda company: "ledger first")
+        departments.NAME_FIELDS = ("department_code", "department_name", "name_alt", "short_name")
+        locks.MESSAGE = "in the books"
         departments.ledger_managed = lambda company: company in test.managed
         express = types.ModuleType("pearnly_erp_portal.express")
         express.locks = locks
@@ -443,12 +445,14 @@ class ControllerTests(unittest.TestCase):
         exec(compile(path.read_text(), str(path), "exec"), namespace)
         self.cls = namespace["ERPDepartment"]
 
-    def doc(self, new=True, sync=False, **values):
+    def doc(self, new=True, sync=False, before=None, **values):
         doc = self.cls()
         doc.name, doc.company, doc.department_code, doc.department_name = None, "CO-1", "", ""
         doc.__dict__.update(values)
         doc.flags = types.SimpleNamespace(express_sync=sync)
         doc.is_new = lambda: new
+        doc.get = lambda field: doc.__dict__.get(field)
+        doc.get_doc_before_save = lambda: Row(before) if before is not None else None
         return doc
 
     def test_a_company_on_books_takes_new_departments_only_from_the_sync(self):
@@ -457,7 +461,33 @@ class ControllerTests(unittest.TestCase):
             self.doc(name="DEP-2", department_code="05", department_name="x").validate()
         self.assertEqual(str(caught.exception), "ledger first")
         self.doc(name="DEP-2", department_code="05", department_name="x", sync=True).validate()
-        self.doc(new=False, name="DEP-1", department_code="01", department_name="renamed").validate()
+
+    def test_a_company_on_books_cannot_rename_here_even_what_it_built_before(self):
+        was = {"department_code": "01", "department_name": "Stores", "name_alt": "", "short_name": None, "is_active": 1}
+        self.managed.add("CO-1")
+        for change in ({"department_name": "renamed"}, {"department_code": "09"}, {"name_alt": "Store"},
+                       {"short_name": "ST"}):
+            with self.assertRaises(Refused) as caught:
+                self.doc(new=False, name="DEP-1", before=was, **{"department_code": "01", "department_name": "Stores",
+                                                                 "name_alt": "", "short_name": "", **change}).validate()
+            self.assertEqual(str(caught.exception), "ledger first")
+        # 停用不算改名；账本同步自己写不受限
+        self.doc(new=False, name="DEP-1", before=was, department_code="01", department_name="Stores", name_alt="",
+                 short_name="", is_active=0).validate()
+        self.doc(new=False, sync=True, name="DEP-1", before=was, department_code="01", department_name="renamed").validate()
+        # 没接账本的公司照旧能改
+        self.managed.clear()
+        self.doc(new=False, name="DEP-1", before=was, department_code="01", department_name="renamed").validate()
+
+    def test_a_company_on_books_cannot_delete_a_department(self):
+        self.doc(new=False, name="DEP-1", express_code="01").on_trash()  # 没接账本：这里不拦（角色本来就没有删除权）
+        self.managed.add("CO-1")
+        with self.assertRaises(Refused) as caught:
+            self.doc(new=False, name="DEP-1", express_code="01").on_trash()
+        self.assertEqual(str(caught.exception), "in the books")
+        with self.assertRaises(Refused) as caught:
+            self.doc(new=False, name="DEP-1", express_code="").on_trash()
+        self.assertEqual(str(caught.exception), "ledger first")
 
     def test_a_code_is_trimmed_and_unique_inside_its_company(self):
         doc = self.doc(name="DEP-2", department_code=" 05 ", department_name=" Stores ")

@@ -20,8 +20,10 @@
 			const is_new = !row;
 			// 账本读回的、或自己没有维护权：各栏只读、保存键不可点（服务端同一口径）
 			const locked = Boolean(row?.ledger) || !can_manage();
+			// 接了账本的公司里没接账本时自己建的那几条：代码与名称也不能改（服务端同一口径），只剩停用
+			const named = locked || (!is_new && p.department.managed());
 			const field = (fieldname, label, options = {}) => ({fieldname, label: t(label), fieldtype: "Data",
-				default: row?.[fieldname] || "", read_only: locked ? 1 : 0, ...options});
+				default: row?.[fieldname] || "", read_only: named ? 1 : 0, ...options});
 			const dialog = p.dialog(is_new ? t("company.newDepartment") : row.department_name, [
 				field("department_code", "company.col.departmentCode", {reqd: 1, length: 20}),
 				field("department_name", "company.col.department", {reqd: 1, length: 140,
@@ -47,7 +49,8 @@
 		}
 
 		if (inline) {
-			// 单据、筛选里部门选择框的「新建」与箭头：原地开同一份弹窗（照仓库，`warehouses.js`）；接了账本的公司直接说服务端那同一句
+			// 单据、筛选里部门选择框的「新建」与箭头：原地开同一份弹窗（照仓库，`warehouses.js`）。接了账本的公司选择框里不出
+			// 「新建」（下面的 `creatable`）；启动数据还是旧的（刚接上账本没重新登录）时点得到，就说服务端那同一句
 			if (!inline.name) {
 				const {create_in} = await p.call(api + "api_list_departments", {company: frappe.boot.pearnly_company, limit: 1});
 				if (create_in) return frappe.msgprint(create_in);
@@ -101,6 +104,7 @@
 				// 单据页按这个标记出不出「部门」一栏（`p.department.used`）：刚建第一个部门不用重新登录
 				const current = (frappe.boot.pearnly_companies || []).find(row => row.is_current);
 				if (current) current.departments = Boolean(found.used);
+				if (current) current.departments_managed = managed;
 				restore_new();
 				return {items: found.items, total: found.total};
 			},
@@ -111,4 +115,6 @@
 	};
 	p.link_editors["ERP Department"] = async context => p.departments(null, await p.texts("company."), null, context);
 	p.link_editors["ERP Department"].label = __("Department");
+	// 接了账本的公司部门只从账本读回：所有部门选择框（采购、销售、出入库、筛选）都不出「新建部门」
+	p.link_editors["ERP Department"].creatable = () => !p.department.managed();
 })();

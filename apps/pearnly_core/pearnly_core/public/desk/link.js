@@ -26,6 +26,10 @@
 
 	// Product-owned editors; the shared layer owns only opening and cache invalidation.
 	p.link_editors = {};
+	// 这类主档此刻给不给「新建」：除了建档权限，产品还可以在自己登记的弹窗上声明 `creatable()`
+	// （接了账本的公司，部门 / 仓库只从账本读回：选择框里就不出「新建」，不是点了再告诉人不行，12-24）。
+	p.link_can_create = doctype => Boolean(frappe.model.can_create(doctype))
+		&& p.link_editors[doctype]?.creatable?.() !== false;
 	p.master_controls = new Set();
 	p.watch_master_control = (control, doctype, refresh) => {
 		control.pearnly_master_type = doctype;
@@ -44,7 +48,7 @@
 	};
 	p.open_inline_link = async (doctype, name, control) => {
 		if (control?.pearnly_editor_open) return;
-		if (!name && !frappe.model.can_create(doctype)) {
+		if (!name && !p.link_can_create(doctype)) {
 			frappe.msgprint(__("Not permitted")); return;
 		}
 		if (control) control.pearnly_editor_open = true;
@@ -195,6 +199,8 @@
 
 		// 官方那两项的兜底：万一入口还在（字段没设 `only_select`），动作也必须落在我们自己的页面上。
 		new_doc() {
+			// 产品声明了此刻不给建的主档：这条兜底入口也不进官方快速录入
+			if (p.link_editors[this.get_options()] && !p.link_can_create(this.get_options())) return false;
 			if (p.open_link_create(this.get_options(), this.$input, this)) return false;
 			return super.new_doc();
 		}
@@ -263,7 +269,7 @@
 			// 少数格子明确不要这个入口（收银台的客户搜索框：跳走会把正在开的单丢掉）——
 			// 那种格子上连官方那两项也一并去掉，用户不会被带到别处。
 			const offers_create = !(this.df && this.df.pearnly_no_create);
-			if (offers_create && frappe.model.can_create(doctype)) {
+			if (offers_create && p.link_can_create(doctype)) {
 				kept.push({
 					html: "<span class='link-option pearnly-link-option'>" +
 						"<i class='fa fa-plus' style='margin-right: 5px;'></i> " +
