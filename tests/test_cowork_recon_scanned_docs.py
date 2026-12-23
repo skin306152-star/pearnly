@@ -2144,11 +2144,6 @@ class RerunReadsWithoutCharging(unittest.TestCase):
 		self.assertEqual(presets.RERUN, {("bank", presets.GL_ACCOUNT)})
 
 
-
-if __name__ == "__main__":
-	unittest.main()
-
-
 class NotABankExport(unittest.TestCase):
 	"""2026-09-30 压测 B08-06：左口里一份「สอบถามรายการ BBL」待查询清单（序号 / 日期 / 收款 / 备注，没有余额列）。"""
 
@@ -2195,3 +2190,7 @@ class NotABankExport(unittest.TestCase):
 		stored = bank_recon_contracts.parse_info({"stmt_files": [{"file": "a.jpg", "rows": 3, "ok": True,
 			"recognized": True}, {"file": "b.xlsx", "rows": 0, "ok": False, "error_code": "not_a_statement"}]})
 		self.assertEqual([item.get("recognized") for item in stored["stmt_files"]], [True, None])
+
+
+if __name__ == "__main__":
+	unittest.main()

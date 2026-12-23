@@ -170,9 +170,6 @@ class HelperCodesHaveText(unittest.TestCase):
         self.assertGreater(len(codes), 20)
         self.assertEqual(sorted(code for code in codes if code not in keys and code.lower() not in keys), [])
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class MrerpCodesHaveText(unittest.TestCase):
     """MR.ERP 写账会落到推送记录 / 待处理 / CC 回包的原因码，四语都有 `intake.error.<码>`（11-09 前 23 个原样露码）。
@@ -201,3 +198,6 @@ class MrerpCodesHaveText(unittest.TestCase):
             with self.subTest(code=code):
                 self.assertIn(f'"{code}"', source)
 
+
+if __name__ == "__main__":
+    unittest.main()

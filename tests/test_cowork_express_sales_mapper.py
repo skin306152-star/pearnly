@@ -291,8 +291,7 @@ class ExpressSalesStockMasterPreflightTests(unittest.TestCase):
     def test_dirty_count_value_passes_through(self):
         r = build_express_sales_payload(_history_with_items(), config=self._cfg(stock_master_count='ไม่ทราบ'), posting_kind='stock', today=date(2026, 9, 21))
         self.assertTrue(r.ok, r.reason)
-if __name__ == '__main__':
-    unittest.main(verbosity=2)
+
 
 class CustomerBranchTests(unittest.TestCase):
 
@@ -307,3 +306,7 @@ class CustomerBranchTests(unittest.TestCase):
     def test_cash_buyer_branch_empty(self):
         r = build_express_sales_payload(_sales_history(fields={'buyer_name': 'เงินสด', 'buyer_branch': '18'}), config=_CONFIG, today=date(2026, 9, 21))
         self.assertEqual(r.payload['customer']['branch'], '')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

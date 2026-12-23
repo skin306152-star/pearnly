@@ -141,10 +141,6 @@ class WarmupTest(unittest.TestCase):
         self.assertEqual(cache, {("bootinfo", "a@x"): {"user": "built"}})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BootMessagesTest(unittest.TestCase):
     """整份翻译表不进按用户缓存的启动信息（2026-10-02 m7），也不内联进每次的页面：只给指纹、整表单独取并缓存（2026-11-13）。"""
 
@@ -197,9 +193,9 @@ class BootMessagesTest(unittest.TestCase):
         self.assertEqual(hit.headers["Cache-Control"], "public, max-age=31536000, immutable")
         self.assertEqual(hit.mimetype, "application/javascript")
         self.assertIn("frappe._messages = Object.assign(frappe._messages || {},", hit.get_data(as_text=True))
-        self.assertIn("บันทึก", hit.get_data(as_text=True))
+        self.assertIn(frappe.as_json("บันทึก"), hit.get_data(as_text=True))  # 泰文写成 \u 转义还是原文由框架定，浏览器读到的一样
         self.assertEqual(stale.headers["Cache-Control"], "no-cache")
-        self.assertIn("บันทึก", stale.get_data(as_text=True))
+        self.assertIn(frappe.as_json("บันทึก"), stale.get_data(as_text=True))
         self.assertEqual(unknown.status_code, 404)
 
     def test_loader_is_the_first_core_script(self):
@@ -214,3 +210,7 @@ class BootMessagesTest(unittest.TestCase):
         source = (ROOT / "apps/pearnly_core/pearnly_core/hooks.py").read_text()
         self.assertIn('"pearnly_core.desk.boot_messages.boot_session"', source)
         self.assertIn('"pearnly_core.desk.boot_messages.extend_bootinfo"', source)
+
+
+if __name__ == "__main__":
+    unittest.main()
