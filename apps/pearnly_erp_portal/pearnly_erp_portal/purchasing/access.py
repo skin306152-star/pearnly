@@ -32,6 +32,9 @@ def document_permission(doc, ptype="read", user=None, **kwargs):
 
 def query_conditions(user=None):
     user = user or frappe.session.user
+    # 「看全部记录」那一行原生读权限只放宽看谁的，不替代功能：列表不走 `document_permission`，没有功能在这里挡（12-24）
+    if not guard.has("purchase.read", user):
+        return "1=0"
     conditions = ["`tabPurchase Document`.`company` = " + frappe.db.escape(companies.active_company(user))]
     if guard.own_only("Purchase Document", user):
         conditions.append("`tabPurchase Document`.`owner` = " + frappe.db.escape(user))

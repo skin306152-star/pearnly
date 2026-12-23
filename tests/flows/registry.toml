@@ -1685,6 +1685,23 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.all-records.scope"
+title = "ERP 看全部记录：没有采购 / 销售功能的人从原生列表、资源接口、报表、导出、搜索框也看不到采购单、销售单（12-24）"
+module = "scripts/flows/erp_all_records_scope.py"
+start = "/desk/pearnly-pos-receipts"
+user = "seeall"
+datasets = ["old"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/access.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/access.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/access.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/access.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/setup.py",
+]
+
+[[flow]]
 id = "erp.stock-card"
 title = "ERP 库存卡：打开一件商品在一个仓的卡，连着两次渲染只出一份卡、期末结存与账面一致（多仓 P2 渲染竞态）"
 module = "scripts/flows/erp_stock_card.py"
