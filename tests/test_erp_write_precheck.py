@@ -390,6 +390,17 @@ class Collect(Precheck):
             with self.assertRaises(frappe.ValidationError):
                 self.precheck.search("CO-1", "P:PI-1", "departments", "", 0, 10)
 
+    def test_a_customer_picked_by_search_in_a_large_list_can_be_saved(self):
+        """12-23 流程查出：客户多时「散客记到哪个客户」只带搜索、不带选项，记答时核不到选项，整批被拒。"""
+        rows = [{"code": f"B-{index:03d}", "name": f"Big {index}"} for index in range(30)]
+        data = {"reported": True}
+        with mock.patch.object(self.precheck.facts, "reported", lambda found: {"reported_customers": rows}):
+            raw = {"kind": "party", "subject": "sales|walkin|K", "missing": True, "existing_only": True, "options": C.customer_options(rows)}
+            item = self.precheck._item(raw, data, {}, {"direction": "sales"}, self.push.SALES)
+            self.assertEqual((item["search"], "options" in item), ("customers_only", False))
+            codes = [row["code"] for row in self.precheck.full_options(item, data)]
+        self.assertEqual((len(codes), codes[-1], C.NEW in codes), (31, "เงินสด", False))
+
     def test_a_service_item_question_searches_service_items_too(self):
         """销售服务行的存货题（12-18「非库存行对不上改出题」，题上带 ``non_stock``）：搜索类型是 ``products_all``，库存品与非库存品
         一起列，选得到已有的服务物料；不带的照旧只搜库存品。"""

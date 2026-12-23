@@ -143,7 +143,7 @@ if question:
 # 客户很多、又没有现金客户档：题走搜索，搜得到现金客户、没有「新建」；经真的作答接口记下，照它写
 forget(); book(*[{{"code": "B-%03d" % i, "name": "Big %d" % i, "tax_id": "", "branch": ""}} for i in range(30)])
 w = receive("sales", document_type="receipt", **NONE); say(w, payment="cash"); wide = submit("sales", w); doc_id = precheck.doc_id_of(DT["sales"], wide["name"])
-party = next((i for i in card.items_of(precheck.check(company, [doc_id])) if i["kind"] == "party"), {{}})
+party = next((i for i in card.items_of(card.merge(precheck.check(company, [doc_id])["documents"])) if i["kind"] == "party"), {{}})
 rows = precheck.search(company, doc_id, party.get("search") or "parties", "เงินสด", 0, 20)["options"]
 allrows = precheck.search(company, doc_id, party.get("search") or "parties", "", 0, 50)["options"]
 precheck.remember(company, {{doc_id: [{{"kind": "party", "subject": party.get("subject"), "value": "เงินสด", "label": ""}}]}}); frappe.db.commit()
