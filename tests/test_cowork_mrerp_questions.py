@@ -86,6 +86,12 @@ class Questions(unittest.TestCase):
             self.assertEqual((done["needed"], self.menu(fields, "purchase")), ([], menu))
             self.assertEqual(len(self.run_(BUY, "purchase", ticket="H2")[0]["needed"]), 1)  # 只管这一张
 
+    def test_a_tax_invoice_made_out_to_another_company_is_asked(self):
+        other = {**BUY, "buyer_tax": "0105561000071", "buyer_name": "Other Co"}
+        fields = rules.ticket_fields(other, "H1", ("0105546015062",))
+        asked = Q.view(DOC, fields, "purchase", "C1", "6:1")["needed"]
+        self.assertEqual([(item["kind"], item["context"]["why"]) for item in asked], [("vat", "choice.why.vat_other_buyer")])
+
     def test_a_slip_is_asked_once_per_supplier_and_follows_the_task(self):
         slip = {**BUY, "document_type": "simplified_tax_invoice"}
         self.assertEqual(self.run_(slip, "purchase")[0]["needed"][0]["preselect"]["value"], "expense")

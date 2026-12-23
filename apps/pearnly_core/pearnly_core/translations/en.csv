@@ -931,6 +931,7 @@ The balance grows once the platform confirms the transfer.,The balance grows onc
 The barcode reader could not load. Refresh the page and try again.,The barcode reader could not load. Refresh the page and try again.
 The billing service returned HTTP {0},The billing service returned HTTP {0}
 The bind code has expired — please regenerate,The bind code has expired — please regenerate
+The buyer is not this company. Select whether to claim input VAT or record it as an expense.,The buyer is not this company. Select whether to claim input VAT or record it as an expense.
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.","The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again."
 "The camera could not start. Try again, or enter the code.","The camera could not start. Try again, or enter the code."
 The camera is being used by another app. Close that app and try again.,The camera is being used by another app. Close that app and try again.
@@ -1239,6 +1240,7 @@ choice.why.unit,The unit of this new item could not be determined. Select a unit
 choice.why.unit_existing,The unit on the document is not a unit of this item. Select a unit or enter a conversion.
 choice.why.vat,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
 choice.why.vat_buyer,Buyer not read. Select whether to claim input VAT or record it as an expense.
+choice.why.vat_other_buyer,The buyer is not this company. Select whether to claim input VAT or record it as an expense.
 common.backHome,Back to home
 common.cancel,Cancel
 common.col.date,Date

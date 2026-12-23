@@ -866,7 +866,7 @@ def _express_keys(company, name, answers) -> set:
 
 # ---------------- 收单记录在开始前卡片里要人定的（A 批 1b）----------------
 #
-# 开始前一张卡片问完（主会话 11-08 定案）：付款（已付哪种方式 / 未付；预选网页默认「已付、现金」）、识别时定不了的行（选已有物料 /
+# 开始前一张卡片问完（主会话 11-08 定案）：付款（已付哪种方式 / 未付；票上没写又没记过的不预选，12-23）、识别时定不了的行（选已有物料 /
 # 新建 / 只记账；搜 ERP 物料）、有入库 / 出库行又没定仓时的仓库。归类键带记录名（``erp-intake:<记录>[:<行>]``），只管这一张，
 # 不和 Express 那些项合并。答案在交单时写回收单记录（:func:`apply_intake_answers`），再用网页同一个入账函数提交。
 
@@ -1149,7 +1149,7 @@ def printed_payment(direction, result) -> str:
 
 
 def payment_default(company, direction, result) -> str:
-    """这张票的付款预选（没有把握回空）：按对方记住的；票面写明的；采购按票面（晚于单据日期的到期日 = 未付，否则已付现金）；销售没记住回空。"""
+    """这张票的付款预选（没有把握回空）：按对方记住的；票面写明的；票面到期日晚于单据日期 = 未付；都没有回空（用户 12-23）。"""
     from pearnly_erp_portal.express import choices
 
     remembered = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result))
@@ -1160,21 +1160,19 @@ def payment_default(company, direction, result) -> str:
 
 def payment_proposal(direction, result) -> tuple:
     """没记住时的付款预选 → ``(值, 来源, 依据词条)``：共用分派 `preselect.propose` 的付款（Cowork 同一个函数）。ERP 交票面到期日与
-    单据日期（晚于单据日期 = 未付），采购的兜底按 ERP 采购单 = 已付 + 到货的口径给「现金」（用户 10-28）；销售没有兜底、要人定。
-    票种（收据 = 已付、只有税票 = 赊）不交：ERP 采购单的口径是已付（与 Cowork 有意不同，任务记录同类核对栏）。"""
+    单据日期（晚于单据日期 = 未付）；没有就不推荐，采购、销售一样，要人定（用户 12-23，盖过 12-04 的采购兜底「现金」）。"""
     from pearnly_core.write_precheck import preselect
 
     # 复核卡改过的到期日以改后的为准，清空了就没有（同 `integrations.intake.build_payload`）
     fields = {"due_date": result.get("printed_due", result.get("due_date")), "date": result.get("doc_date")}
-    value, source, note = preselect.propose({"kind": "payment", "subject": direction}, fields=fields, direction=direction,
-                                            payment_default="cash" if direction == "purchase" else "")
+    value, source, note = preselect.propose({"kind": "payment", "subject": direction}, fields=fields, direction=direction)
     return (value, source, note) if value == UNPAID or value in _methods(direction) else ("", "", "")
 
 
 def settle_payment(company, name, record=None) -> bool:
     """提交前付款定没定（代录开录、引导直写确定同一个判法）：卡上点过的；没点过、但对这个对方点过一次记住了的、或票面写明的，写回记录
     也算定了。
-    只按票面判出的预选（采购按到期日、否则「已付、现金」）没点过不算，这一张留下要人定（卡上没点过的预选不生效，主会话 11-16）。"""
+    只按票面到期日推荐的没点过不算，这一张留下要人定（卡上没点过的预选不生效，主会话 11-16）。"""
     import json
 
     from pearnly_erp_portal.integrations import intake as chat_intake

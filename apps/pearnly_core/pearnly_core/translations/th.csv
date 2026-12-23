@@ -933,6 +933,7 @@ The balance grows once the platform confirms the transfer.,ยอดคงเห
 The barcode reader could not load. Refresh the page and try again.,โหลดตัวอ่านบาร์โค้ดไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองอีกครั้ง
 The billing service returned HTTP {0},ระบบเรียกเก็บเงินตอบกลับ HTTP {0}
 The bind code has expired — please regenerate,รหัสผูกหมดอายุแล้ว กรุณาสร้างใหม่
+The buyer is not this company. Select whether to claim input VAT or record it as an expense.,ผู้ซื้อในเอกสารไม่ใช่บริษัทนี้ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.",เปิดกล้องใน LINE ไม่ได้ กรุณาแตะ เปิดในเบราว์เซอร์ หรืออนุญาตให้ LINE ใช้กล้องในการตั้งค่าโทรศัพท์แล้วลองอีกครั้ง
 "The camera could not start. Try again, or enter the code.",ไม่สามารถเปิดกล้องได้ กรุณาลองอีกครั้ง หรือป้อนรหัสด้วยตนเอง
 The camera is being used by another app. Close that app and try again.,กล้องกำลังถูกใช้งานโดยแอปอื่น กรุณาปิดแอปนั้นแล้วลองอีกครั้ง
@@ -1241,6 +1242,7 @@ choice.why.unit,ไม่สามารถระบุหน่วยนับ�
 choice.why.unit_existing,หน่วยนับในเอกสารไม่ใช่หน่วยนับของสินค้านี้ กรุณาเลือกหน่วยนับหรือกรอกอัตราแปลง
 choice.why.vat,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 choice.why.vat_buyer,ไม่พบข้อมูลผู้ซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
+choice.why.vat_other_buyer,ผู้ซื้อในเอกสารไม่ใช่บริษัทนี้ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก
 common.col.date,วันที่

@@ -79,13 +79,13 @@ def judge(params, results, camera_code=None):
     done_items = {i.get("kind"): i for i in done.get("items") or []}
     pay, account = first_items.get("payment") or {}, first_items.get("account") or {}
     return [
-        {"case": "卡片要出：现 / 赊是预选（付款组、按票种预选赊购），费用科目是记住的已定（服务组），写进这份账套 1 张", "seen": first,
-         "ok": first.get("needs") is True and pay.get("group") == "payment" and pay.get("state") == "proposed"
-         and pay.get("value") == "credit" and account.get("state") == "decided" and account.get("value") == "5300"
+        {"case": "卡片要出：现 / 赊要选、没有预选（付款组，用户 12-23），费用科目是记住的已定（服务组），写进这份账套 1 张", "seen": first,
+         "ok": first.get("needs") is True and pay.get("group") == "payment" and pay.get("state") == "open"
+         and not pay.get("value") and account.get("state") == "decided" and account.get("value") == "5300"
          and [t[1] for t in first.get("targets") or []] == [1] and pay.get("docs") == [params["doc"]]},
-        {"case": "不在可选范围里的值整批不记，回原因码，这一项仍是预选", "seen": wrong,
+        {"case": "不在可选范围里的值整批不记，回原因码，这一项仍要选", "seen": wrong,
          "ok": [e.get("code") for e in wrong.get("errors") or []] == ["precheck.value_not_offered"]
-         and (wrong.get("still") or {}).get("state") == "proposed"},
+         and (wrong.get("still") or {}).get("state") == "open"},
         {"case": "大列表按这张单的账套服务端分页：存货第一页最前面是「在 Express 新建」（合成账套没有存货主档）", "seen": found,
          "ok": found.get("codes") == ["__new__"] and found.get("more") is False},
         {"case": "改成现购后记下、重判变已定；这张照写，不再出卡片", "seen": done,
