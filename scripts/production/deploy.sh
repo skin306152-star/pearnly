@@ -259,6 +259,12 @@ config_gate() {
       [[ -f "$tmp/scripts/production/external-config-collect.py" ]]; then
     collect="python3 -c 'import base64,sys,zlib; exec(compile(zlib.decompress(base64.b64decode(sys.argv[1])), \"external-config-collect\", \"exec\"))' $(python3 -c 'import base64,sys,zlib; print(base64.b64encode(zlib.compress(open(sys.argv[1],"rb").read(), 9)).decode())' "$tmp/scripts/production/external-config-collect.py") || echo __EXT_FAILED"
   fi
+  # 旧代码清掉了原因的结果不明写账件（12-24）：同一次 SSH 里只读数一遍，只报告不拦；更早的标记没有这个脚本就跳过
+  local lost=
+  if git -C "$REPO" archive "$sha" scripts/production/count-lost-retries.py 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+      [[ -f "$tmp/scripts/production/count-lost-retries.py" ]]; then
+    lost="echo $(base64 < "$tmp/scripts/production/count-lost-retries.py" | tr -d '\n') | base64 -d | python3 - 2>/dev/null || echo __LOST 全部 出错"
+  fi
   # 读到的站点配置（已去敏）经 stderr 回到本机，接着用来核 LIFF 落地地址；生产机上不落文件
   # 同一次 SSH 顺带列出上次回读通过之后被重启 / 重建过的生产容器（手工动过生产的痕迹，只报告；workflow.md「手工动过生产」），
   # 以及三个产品正在跑的镜像与它的提交（read_live）
@@ -271,15 +277,20 @@ done; fi
 docker inspect -f '__LIVE {{.Config.Image}} {{index .Config.Labels \"org.opencontainers.image.revision\"}}' \
   pearnly-production-erp-web-1 pearnly-production-cowork-web-1 pearnly-production-dms-web-1 2>/dev/null
 $collect
+$lost
 exit \$rc" < "$tmp/scripts/production/check-tenant-config.py" 2> "$tmp/sites.json") || rc=$?
   printf '%s\n' "$out" | sed -n 's/^__EXT //p' > "$tmp/external.json"
-  printf '%s\n' "$out" | grep -v '^__MANUAL\|^__EXT\|^__LIVE' | sed 's/^/  │ /'
+  printf '%s\n' "$out" | grep -v '^__MANUAL\|^__EXT\|^__LIVE\|^__LOST' | sed 's/^/  │ /'
   manual=$(printf '%s\n' "$out" | sed -n 's/^__MANUAL //p')
   if [[ "$manual" == unknown ]]; then
     say "  ⚠ 生产机上还没有回读通过的时间记录（这一版之后的第一次部署会记下）"
   elif [[ -n "$manual" ]]; then
     printf '  ⚠ 上次回读通过之后被重启 / 重建过的生产容器（手工动过生产就应当场跑过回读）：\n'
     printf '%s\n' "$manual" | sed 's/^/      /'
+  fi
+  if [[ -n "$lost" ]]; then
+    say "可能已写进账套、原因被旧代码清掉的写账件（重试过的、派不出去的；迁移会补成结果不明，这次部署后应全是 0）："
+    printf '%s\n' "$out" | sed -n 's/^__LOST /      /p'
   fi
   read_live "$(printf '%s\n' "$out" | sed -n 's/^__LIVE //p')"
   case $rc in

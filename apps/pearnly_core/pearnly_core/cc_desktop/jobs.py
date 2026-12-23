@@ -509,6 +509,14 @@ def _heads(keys, device, peer, moment=None, since=None):
     return heads
 
 
+def _refuse(doc, reason):
+    """领单时发现派不出去（没有够新的电脑、提交人此刻不能交单）：转人工。可能已写进去的（:func:`maybe_written`）原因仍记结果不明、
+    仍钉在原来那台：换成别的原因，人再点重试就撤旧件另交一件，写出第二张（12-24）。"""
+    doc.update({"status": "manual", "reason": LOST if maybe_written(doc.as_dict()) else reason, "stage": "needs_review"})
+    documents.persist(doc)
+    products.job_changed(view(doc.as_dict()))
+
+
 def _claim(context, request, moment):
     reach = books.writable(context.device)
     if not reach:
@@ -547,16 +555,12 @@ def _claim(context, request, moment):
             continue
         if not decision.take:
             # 归这张单、够得到它的电脑没有一台支持这个载荷版本：等不来，转人工（与 Cowork 同一个原因码）
-            doc.update({"status": "manual", "reason": OUTDATED, "stage": "needs_review"})
-            documents.persist(doc)
-            products.job_changed(view(doc.as_dict()))
+            _refuse(doc, OUTDATED)
             continue
         # 提交人此刻还能交单（签发有效）；替写的由替写人签（产品已核他有权限），提交人只要账号没停用（收银日汇总由系统建、
         # 收款员不在电脑上登录 CC，用户 11-17 定稿：任何成员的单都能写）
         if not (devices.issuer_valid(doc.actor) if decision.route != route_contracts.STAND_IN else _enabled(doc.actor)):  # loop-query: 同上，只对要领的这一件
-            doc.update({"status": "manual", "reason": "cc_desktop.actor_not_allowed", "stage": "needs_review"})
-            documents.persist(doc)
-            products.job_changed(view(doc.as_dict()))
+            _refuse(doc, "cc_desktop.actor_not_allowed")
             continue
         if (doc.cancel_requested and doc.reason != LOST) or not products.still_wanted(view(doc.as_dict())):
             # 领单前兜底（11-13）：来源单据排队后作废、撤写账件那一步没接上的路径，也不交给电脑写；写着时要撤的（:func:`request_cancel`）同

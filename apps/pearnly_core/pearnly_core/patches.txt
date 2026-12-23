@@ -16,3 +16,5 @@ pearnly_core.patches.v0_0_9_operator_task_sessions
 pearnly_core.patches.v0_0_10_operator_order_into_sessions
 pearnly_core.patches.v0_0_11_drop_placeholder_pages
 pearnly_core.patches.v0_0_12_operator_task_message_at
+# 结果不明的写账件补回原因（12-24）：旧代码重试时清空了，新代码只按原因认；要排在 ERP v1_38 撤云端代录件之前
+pearnly_core.patches.v0_0_13_lost_jobs_keep_reason
