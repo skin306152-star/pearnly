@@ -44,7 +44,7 @@ class EntryPermissions(unittest.TestCase):
             if existing:
                 team.set_member_roles(user, roles=[menu.role(key)], companies=[cls.a["name"]])
             else:
-                team.add_member(username=cls.prefix + key.replace("-", ""), email=user, password="lab-only",
+                team.add_member(username=cls.prefix + key.replace("-", ""), email=user, password="lab-only",  # scan: fake
                                 roles=[menu.role(key)], companies=[cls.a["name"]], first_name=key)
             cls.users[key] = user
         frappe.db.commit()
@@ -93,7 +93,9 @@ class EntryPermissions(unittest.TestCase):
         self.as_role("sales")
         found = selection.api_choices("customer", "sales", self.prefix)
         self.assertEqual(found[0].name, self.customer)
-        self.denied(customers.create_customer, customer_name="no")
+        # 录销售的人能在单据里就地建客户，改 / 停用不行（12-10 走查 O2）
+        made = customers.create_customer(customer_name=self.prefix + " walk-in")["name"]
+        self.denied(customers.update_customer, made, customer_name="no")
         result = sales.post({"doc_kind": "receipt", "doc_date": "2026-09-24", "buyer_name": self.prefix + " customer",
                              "has_vat": 0, "vat_rate": 7, "is_paid": 1,
                              "lines": [{"description": self.prefix + " item", "qty": 1, "unit_price": 20}]},
@@ -118,7 +120,9 @@ class EntryPermissions(unittest.TestCase):
             if key != "warehouses":
                 self.assertNotIn("pearnly-warehouses", pages)
             for other in self.users:
-                if other != key:
+                if (key, other) == ("stock-count", "stock-adjust"):
+                    self.assertIn("pearnly-stock-adjust", pages)  # 盘点生成的调整单盘点员也能打开、提交（11-06）
+                elif other != key:
                     self.assertNotIn("pearnly-" + other, pages)
 
     def test_home_profile_team_are_independent(self):
@@ -157,7 +161,10 @@ class EntryPermissions(unittest.TestCase):
         team.set_member_roles(user, roles=[menu.role("profile")], companies=[self.a["name"]])
         frappe.set_user(user)
         self.assertTrue(frappe.has_permission("User", "read", doc=user))
+        # 管理员只管得了授权全在自己范围内的人（用户 12-15）：只有「团队管理」的人动不了他，由主账号改
         frappe.set_user(self.users["team"])
+        self.denied(team.set_member_roles, user, roles=[menu.role("purchase")], companies=[self.a["name"]])
+        frappe.set_user("Administrator")
         team.set_member_roles(user, roles=[menu.role("purchase")], companies=[self.a["name"]])
         frappe.set_user(user)
         self.assertFalse(frappe.has_permission("User", "read", doc=user))
@@ -208,6 +215,19 @@ class EntryPermissions(unittest.TestCase):
         result = count.post_count(task["name"])
         self.assertEqual(result["status"], "Posted")
         self.assertEqual(stock.current_balance(untouched, self.a["warehouse"]).qty, Decimal(3))
+        # 盘点员只看得到盘点生成的调整单：别的出入库单和人手建的调整单，看不到也动不了（D-77）
+        frappe.set_user("Administrator")
+        line = [{"product": self.product, "qty": 1}]
+        others = [documents.create_entry(direction=direction, posting_date="2026-09-24", warehouse=self.a["warehouse"], lines=line)["name"]
+                  for direction in ("in", "adjust")]
+        self.as_role("stock-count")
+        for name in others:
+            self.denied(documents.get_entry, name)
+            self.denied(documents.submit_entry, name)
+            self.denied(documents.update_entry, name, reason="no")
+            self.denied(documents.delete_draft, name)
+        self.assertEqual([row.name for row in frappe.get_list("ERP Stock Entry")], [result["adjustment"]])
+        self.denied(documents.create_entry, direction="adjust", posting_date="2026-09-24", warehouse=self.a["warehouse"], lines=line)
 
     def test_atomic_team_edit_and_company_switch(self):
         user = self.users["purchase"]

@@ -1674,7 +1674,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-count:stock.count.close"
 where = "pearnly-stock-count 页头「stock.count.close」"
 cc = ["erp_stocktake_close"]
-tests = ["flow:erp.stocktake.adjust"]
+tests = ["flow:erp.stocktake.adjust", "flow:erp.stocktake.adjust.counter"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-count.action.stock.count.new"
@@ -1795,7 +1795,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-count:stock.count.adjust"
 where = "pearnly-stock-count 页头「stock.count.adjust」"
 cc = ["erp_stocktake_adjust"]
-tests = ["flow:erp.stocktake.adjust"]
+tests = ["flow:erp.stocktake.adjust", "flow:erp.stocktake.adjust.counter"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-count.action.nav.stockAdjust"
@@ -1806,7 +1806,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-stock-count:nav.stockAdjust"
 where = "pearnly-stock-count 页头「nav.stockAdjust」"
 cc_na = "跳到物料调整页的链接，没有业务动作（调整单由 erp_stocktake_adjust 生成）"
-tests = ["flow:erp.stocktake.adjust"]
+tests = ["flow:erp.stocktake.adjust", "flow:erp.stocktake.adjust.counter"]
 
 [[row]]
 id = "erp.desk.pearnly-suppliers.action.supplier.new"

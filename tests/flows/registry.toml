@@ -6254,3 +6254,18 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/folder_intake/logs_api.py",
   "apps/pearnly_cowork/pearnly_cowork/folder_intake/rules.py",
 ]
+
+[[flow]]
+id = "erp.stocktake.adjust.counter"
+title = "ERP 盘点 → 物料调整：只勾「盘点」的员工自己打开并提交盘点生成的调整单，看不到别的出入库单（D-77）"
+module = "scripts/flows/erp_stocktake_adjust_counter.py"
+start = "/desk/pearnly-stock-count/{task}"
+user = "counter"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/access.py",
+]

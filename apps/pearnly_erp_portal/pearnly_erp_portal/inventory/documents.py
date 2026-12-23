@@ -358,7 +358,7 @@ def _shown_reasons(rows):
 def get_entry(name):
     guard.require("stock.read")
     doc = _get(name)
-    guard.require("stock." + access.entry_kind(doc.direction, doc.get("ref_type")))
+    require_kind(doc.direction, doc.get("ref_type"), doc.get("stock_count"))  # 与提交、改单同一道（盘点员开自己盘点的调整单，D-77）
     company = warehouses.company_of(doc.warehouse)
     data = _shown_reasons([{field: doc.get(field) for field in LIST_FIELDS}])[0]
     data["kind"] = access.entry_kind(doc.direction, doc.get("ref_type"))
