@@ -33,7 +33,7 @@ class WebPayment(unittest.TestCase):
             payment.require(payload)
         for payload in ({"source": "ocr"}, {"source": "ocr", "is_paid": None}, {"source": "line", "is_paid": ""}, {"source": "web", payment.ASK: "x"},
                         {"source": "ocr", payment.ASK: "x", "is_paid": 1}, {payment.ASK: "x", "is_paid": 1, "payment_method": ""}):
-            with self.assertRaises(frappe.ValidationError, msg=payload):
+            with self.assertRaises(frappe.ValidationError, msg=payload), mock.patch.object(frappe, "throw", side_effect=frappe.ValidationError):
                 payment.require(payload)
 
     def test_the_answer_is_kept_for_the_same_party(self):
