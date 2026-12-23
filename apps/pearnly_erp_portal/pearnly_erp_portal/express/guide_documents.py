@@ -487,6 +487,11 @@ def confirm(ctx, doc_ids, consent) -> dict:
                 docs.append({"doc_id": doc_id, "status": FAILED, "reason_text": str(error)[:300]})
                 continue
             frappe.db.commit()  # 一张一提交：后面一张出错回滚不带走前面已入账的
+            if created.get("duplicate"):
+                # 早已提交成 ERP 单（写入时停在要人选、答完再确定，D-70）：不再建单，照对话推送把那一张重新交去写
+                prefix = next(key for key, direction in DOCUMENT_PREFIXES.items() if direction == row.direction)
+                docs.append({**push_document(ctx, doc_id, f"{prefix}:{created['name']}"), "document": created["name"]})  # loop-query: 同上，逐张
+                continue
             docs.append({"doc_id": doc_id, "status": QUEUED, "document": created.get("name")})
     return {"status": "done", "docs": docs}
 

@@ -53,7 +53,7 @@ _module("pearnly_cowork.push.lifecycle", result_unknown=lambda status, reason: s
 sys.modules["pearnly_cowork.push"].lifecycle = sys.modules["pearnly_cowork.push.lifecycle"]
 operator_source = _module("pearnly_cowork.assistant.operator_source")
 OWN_TAX = "0105561000038"   # 本公司税号（判方向替身：票上声明的优先，再看卖方 / 买方是不是本公司，同 `tools.judged_direction`）
-tools = _module("pearnly_cowork.assistant.tools", CHOICE_PREFIX="choice_needed:", _primary=lambda pages: 0, _reason=lambda code: f"why:{code}",
+tools = _module("pearnly_cowork.assistant.tools", CHOICE_PREFIX="choice_needed:", MRERP_SETUP_CODES=("ERR_MRERP_MENU_CHOICE_REQUIRED",), _primary=lambda pages: 0, _reason=lambda code: f"why:{code}",
                 direction_anchors=lambda: None,
                 judged_direction=lambda page, *_a: page.get("direction") or (
                     "sales" if page.get("seller_tax") == OWN_TAX else "purchase" if page.get("buyer_tax") == OWN_TAX else ""))
@@ -283,6 +283,10 @@ class Walk(Base):
         self.assertNotIn("choose", rows["H1"])
         self.assertEqual(rows["H3"]["status"], "failed")
         self.assertNotIn("choose", rows["H3"])
+        # MR.ERP 推送时才读到的导入菜单、停在单位要选的同样转回出题（12-24 D-70）
+        self.assertTrue(G._needs_choice("ERR_MRERP_MENU_CHOICE_REQUIRED: 2 menus"))
+        self.assertTrue(G._needs_choice("[UNIT_CHOICE] the unit of a new item needs a choice"))
+        self.assertFalse(G._needs_choice("[PERIOD_LOCKED] closed") or G._needs_choice(None))
         self.assertFalse(found["wait"])
 
     def test_a_push_waiting_for_computers_that_are_off_says_so_and_does_not_spin(self):
