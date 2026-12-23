@@ -3,18 +3,51 @@
 // SDK 替身照 LIFF SDK 2.32.1 的真实做法：登录与否只看访问令牌；`getIDToken` 原样给出存着的那张；`init` 已登录时不换新的，
 // 登录回来只有在没登录时才兑换新令牌。每次 `open` 是一次页面载入，浏览器存储跨载入保留。
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const vm = require("node:vm");
 
 const APPS = path.join(__dirname, "../apps");
+
+// 从 LINE 登录回来先落到哪、最后停在哪：落地地址取开户与部署核对的那份规定（`line_liff.endpoint`，ERP / Cowork 是站点根，DMS 是交接页），
+// LINE 把目标页写进 `liff.state`、登录参数加在落地地址上；落在站点根的再经站点自己的跳转（`login_redirect.liff_landing` 原文）。
+// 不靠假设「登录直接回到那一页」（D-79 就是这么漏掉的）。
+const LANDING = `
+import importlib.util, sys, types
+from urllib.parse import parse_qsl, urlencode, urlsplit
+root, product, target = sys.argv[1:4]
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, root + "/" + file); module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
+for name, attrs in {"frappe": {}, "werkzeug": {}, "werkzeug.exceptions": {"HTTPException": Exception}, "werkzeug.utils": {"redirect": None}}.items():
+    sys.modules[name] = types.ModuleType(name); sys.modules[name].__dict__.update(attrs)
+class Quiet(types.ModuleType):
+    __path__ = []
+    def __getattr__(self, name): return lambda *args, **kwargs: None
+sys.modules["pearnly_core"] = Quiet("pearnly_core")
+endpoint = load("line_liff", "pearnly_control/pearnly_control/onboarding/line_liff.py").endpoint("shop.example", product)
+gate = load("login_redirect", "pearnly_core/pearnly_core/login_redirect.py")
+state = target[len(endpoint.rstrip("/")):]
+query = {"liff.state": state, "code": "c", "state": "s", "liffClientId": "1", "liffRedirectUri": target}
+landed = urlsplit(endpoint).path
+if landed in ("/", "/desk", "/app"):
+    print("https://shop.example" + gate.liff_landing(query))
+else:
+    print(endpoint + "?" + urlencode(query))
+`;
+const landings = new Map();
+function landing(product, target) {
+  const key = `${product} ${target}`;
+  if (!landings.has(key)) landings.set(key, execFileSync("python3", ["-c", LANDING, APPS, product, target], { encoding: "utf8" }).trim());
+  return landings.get(key);
+}
 const SIGN_IN = fs.readFileSync(path.join(APPS, "pearnly_core/pearnly_core/public/line/sign-in.js"), "utf8");
 const inline = (file) => [...fs.readFileSync(path.join(APPS, file), "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 const PAGES = {
-  dms: { script: inline("pearnly_dms/pearnly_dms/www/liff/dms-booking.html"), url: "https://shop.example/liff/dms-booking?draft=abc", auth: "browser_auth" },
-  account: { script: inline("pearnly_dms/pearnly_dms/www/liff/dms-booking.html"), url: "https://shop.example/liff/dms-booking?action=portal", auth: "authenticate" },
-  erp: { script: inline("pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html"), url: "https://shop.example/stocktake", auth: "api_line_stocktake_auth" },
+  dms: { script: inline("pearnly_dms/pearnly_dms/www/liff/dms-booking.html"), url: "https://shop.example/liff/dms-booking?draft=abc", auth: "browser_auth", product: "dms" },
+  account: { script: inline("pearnly_dms/pearnly_dms/www/liff/dms-booking.html"), url: "https://shop.example/liff/dms-booking?action=portal", auth: "authenticate", product: "dms" },
+  erp: { script: inline("pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html"), url: "https://shop.example/stocktake", auth: "api_line_stocktake_auth", product: "erp" },
 };
 
 const storage = (map) => ({
@@ -60,6 +93,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
     context.liff = {
       init: async () => {
         if (returning && cancel) { returning = false; throw new Error("access_denied"); }
+        if (returning && !/[?&]code=c(&|$)/.test(href)) returning = false;   // 没带登录参数到这一页：SDK 换不到令牌
         if (lost) returning = false;   // 登录参数丢在半路（D-79）：回来了，SDK 仍算没登录
         if ((returning || inClient) && !local.has("access")) local.set("access", "a").set("id", `fresh${++issued}`);
         returning = false;
@@ -82,7 +116,8 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
     for (let step = 0; step < 6; step++) {
       const logins = seen.logins.length;
       if (!(await open(href)) || seen.went) return seen;
-      if (seen.logins.length > logins) { returning = true; href = seen.logins.at(-1) + (cancel ? (seen.logins.at(-1).includes("?") ? "&" : "?") + "error=access_denied&liffOAuth2Error=true" : ""); }
+      if (seen.logins.length > logins) { returning = true; href = cancel ? seen.logins.at(-1) + (seen.logins.at(-1).includes("?") ? "&" : "?") + "error=access_denied&liffOAuth2Error=true"
+        : landing(PAGES[page].product, seen.logins.at(-1)); seen.landed = href; }
     }
     throw new Error("the page keeps reloading");
   }
@@ -148,12 +183,37 @@ test("inside LINE an old identity left in the address is dropped before the page
   assert.deepEqual(addresses.slice(0, 1), [PAGES.dms.url]);
 });
 
-test("back from LINE but still not signed in: at most two sign-ins, then it says so (D-79)", async () => {
+test("back from LINE every page is the one asked for, with the sign-in answer, whatever the product's landing address", async () => {
+  for (const page of ["dms", "account", "erp"])
+    for (const token of ["", "old"]) {
+      const seen = await browser(page, { token, accepts: fresh }).run();
+      const at = new URL(seen.landed), asked = new URL(PAGES[page].url);
+      assert.equal(at.pathname, asked.pathname, page);
+      for (const [name, value] of asked.searchParams) assert.ok(at.searchParams.get(name) === value || at.searchParams.get("liff.state").includes(`${name}=${value}`), page);
+      assert.equal(at.searchParams.get("liffClientId"), "1", page);
+      assert.equal(seen.logins.length, 1, page);
+      assert.equal(seen.asked.at(-1), "fresh1", page);
+    }
+});
+
+test("only the shared file ever sends anyone to LINE's sign-in", () => {
+  const found = [];
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) { if (!["node_modules", "pearnly-app", "assistant", "vendor"].includes(entry.name) || dir.endsWith("frontend")) walk(file); }
+    else if (/\.(js|ts|tsx|vue|html)$/.test(entry.name) && /liff\??\.login\(\{|liff\.login\(\)/.test(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, ""))) found.push(path.relative(APPS, file));
+  });
+  walk(APPS);
+  walk(path.join(APPS, "../frontend/src"));
+  assert.deepEqual(found, ["pearnly_core/pearnly_core/public/line/sign-in.js"], "use line/sign-in.js: it stops instead of going round in circles");
+});
+
+test("back from LINE but still not signed in: one sign-in, then it says so (D-79)", async () => {
   for (const page of ["dms", "account", "erp"])
     for (const token of ["", "old"]) {
       const { run, seen } = browser(page, { token, accepts: fresh, lost: true });
       await run();
-      assert.ok(seen.logins.length <= 2, `${page}: ${seen.logins.length} sign-ins`);
+      assert.equal(seen.logins.length, 1, page);
       if (page === "erp") assert.match(seen.shown, /error/);
       else assert.equal(seen.shown, "dms.edit.lineSignIn");
       const before = seen.logins.length;
