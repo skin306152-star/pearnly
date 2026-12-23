@@ -132,7 +132,8 @@ snapshot() {
   run "${SNAPSHOT[@]}" up -d --wait db redis bench
   for script in dms-snapshot-lab-init.py test-dms-snapshot-store-native.py test-dms-snapshot-reads-native.py \
                 test-dms-manual-native.py test-dms-snapshot-queue-native.py \
-                test-dms-customer-attempt-native.py test-dms-ocr-timing-native.py test-dms-operator-advisors-native.py; do
+                test-dms-customer-attempt-native.py test-dms-ocr-timing-native.py test-dms-operator-advisors-native.py \
+                test-worker-tracking-native.py; do
     run "${SNAPSHOT[@]}" exec -T bench env/bin/python "/workspace/scripts/$script"
   done
   run "${SNAPSHOT[@]}" exec -T bench env/bin/python /workspace/scripts/regression/site_tests.py dms-snapshot

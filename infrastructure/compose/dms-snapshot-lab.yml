@@ -34,6 +34,8 @@ services:
       - ../../apps/pearnly_cowork/pearnly_cowork:/home/frappe/frappe-bench/apps/pearnly_cowork/pearnly_cowork:ro
       - ../../scripts:/workspace/scripts:ro
       - ../../tests:/workspace/tests:ro
+      # test-worker-tracking-native.py 照生产的后台服务命令起进程
+      - ../production/compose.yml:/workspace/production-compose.yml:ro
   # Opt-in only: the normal lab remains daemon-free. Queue smoke tests use a
   # burst worker and synthetic native jobs, never enable the scheduler.
   dms-sync-worker:
