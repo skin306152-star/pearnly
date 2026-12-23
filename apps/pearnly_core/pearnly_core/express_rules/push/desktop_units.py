@@ -9,6 +9,7 @@
 - 交单时 :func:`for_desktop` 照记号换出一份新的，存着的写账件不动：同一张换一台电脑领，按那台的新旧重新定。记号不交给电脑。
 - 不换：Express 主档有这个包装的（旧版本来就写对）、单位就是库存单位的、随单新建的物料（按票面单位建档）、收银退货（按行金额算单价）、
   直写的采购（同上）。行金额不动，单价 = 行金额 ÷ 新数量。
+- ERP 入库单（D-49）：旧版把数量换成 24、单位成本却照抄每打的，存货价值多记 12 倍。:func:`mark_receipt` 记号，交单时成本也除以换算率。
 """
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ BASE_UNIT = "base_unit"
 # 写不进的原因：与桌面版同一个码、同「[码] 原文」的写法（ERP 只认带方括号的，同 `mrerp.new_units.STOP`），两个产品都有这一句
 FINE_QTY = "[INVALID_QUANTITY] a quantity has more decimals than Express can hold"  # 票面数量自己就放不下；换算后放不下的是 `book_questions.UNFIT`
 _CENT = Decimal("0.01")
+RECEIPT = "JU"  # 库存单里带单位成本、旧版写错的那一种；出库、调拨不带成本，盘点已是库存单位
+_COST = Decimal("0.0000000001")  # 10 位：1 打 100 → 8.3333333333，旧版写回 100.00；只留两位会写成 99.96（1.12.49 实测）
 
 
 def _lines(payload: Mapping[str, Any]):
@@ -38,10 +41,21 @@ def _converted_by_factor(facts, product, line) -> bool:
 
 def mark(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     """在要给旧桌面版换的行上记 ``base_unit``（就地改并返回）。``facts``：`book_questions.facts_of`；没有这份资料不记。"""
+    return _mark(payload, facts, lambda line: line.get("item_mode") in STOCK_ITEM_MODES)
+
+
+def mark_receipt(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """同 :func:`mark`，给 ERP 入库单（库存单的行没有 ``item_mode``）；出库、调拨、盘点、随单新建的行不记。"""
+    if payload.get("direction") != "stock" or payload.get("doctype") != RECEIPT:
+        return payload
+    return _mark(payload, facts, lambda line: not line.get("new_ok"))
+
+
+def _mark(payload, facts, wanted):
     if not facts or not facts.get("has_products"):
         return payload
     for line in _lines(payload):
-        if line.get("item_mode") not in STOCK_ITEM_MODES or not rules._has_factor(line):
+        if not wanted(line) or not rules._has_factor(line):
             continue
         product, sure = rules._found(facts, line)
         if product is None:
@@ -86,20 +100,21 @@ def for_desktop(payload: Mapping[str, Any], reported: Optional[int]) -> Dict[str
         return payload
     old = int(reported or 0) < PACK_LINES_VERSION
     operator = payload.get("entry_mode") == "operator"
-    convert = old and not payload.get("refund") and (operator or payload.get("direction") == "sales")
+    receipt = payload.get("direction") == "stock"
+    convert = old and not payload.get("refund") and (operator or receipt or payload.get("direction") == "sales")
     items = []
     for line in payload.get("items") or []:
         if isinstance(line, dict) and BASE_UNIT in line:
             unit = line[BASE_UNIT]
             line = {key: value for key, value in line.items() if key != BASE_UNIT}
             if convert and rules._has_factor(line):
-                line = _in_base_units(line, unit)
+                line = (_receipt_in_base_units if receipt else _in_base_units)(line, unit)
         items.append(line)
     return {**payload, "items": items}
 
 
 def _in_base_units(line: Dict[str, Any], unit: str) -> Dict[str, Any]:
-    qty = rules._dec(line.get("qty")) * rules._dec(line["factor"])
+    qty = rules.times(line.get("qty"), line["factor"])
     if not qty:
         return line
     price = (rules._dec(line.get("amount")) / qty).quantize(_CENT, ROUND_HALF_UP)
@@ -107,4 +122,13 @@ def _in_base_units(line: Dict[str, Any], unit: str) -> Dict[str, Any]:
     return {**kept, "qty": rules._num(qty), "unit": unit, "unit_price": f"{price:.2f}"}
 
 
-__all__ = ["BASE_UNIT", "FINE_QTY", "for_desktop", "mark", "settle", "unfit"]
+def _receipt_in_base_units(line: Dict[str, Any], unit: str) -> Dict[str, Any]:
+    factor = rules._dec(line["factor"])
+    out = {key: value for key, value in line.items() if key != "factor"}
+    out.update(qty=rules._num(rules.times(line.get("qty"), factor)), unit=unit)
+    if "unit_cost" in out:
+        out["unit_cost"] = rules._num((rules._dec(out["unit_cost"]) / factor).quantize(_COST, ROUND_HALF_UP))
+    return out
+
+
+__all__ = ["BASE_UNIT", "FINE_QTY", "for_desktop", "mark", "mark_receipt", "settle", "unfit"]

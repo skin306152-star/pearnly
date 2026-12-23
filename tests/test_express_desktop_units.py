@@ -85,6 +85,40 @@ class ForDesktop(unittest.TestCase):
         self.assertEqual(desktop_units.mark(payload, None)["items"], [line()])
 
 
+class Receipts(unittest.TestCase):
+    """ERP 入库单（D-49）：旧版按个数加、成本照每打的抄，存货价值多记。"""
+
+    @staticmethod
+    def entry(doctype="JU", **more):
+        row = {"code": "P1", "name": "Tea", "qty": "2", "unit": "โหล", "loccod": "01", "factor": "12", "unit_cost": "120", **more}
+        return desktop_units.mark_receipt({"direction": "stock", "doctype": doctype, "payload_version": 7, "items": [row]}, FACTS)
+
+    def test_an_older_desktop_gets_pieces_at_the_cost_of_one_piece(self):
+        stored = self.entry()
+        before = json.dumps(stored, ensure_ascii=False)
+        for reported in (None, 26, 27):
+            self.assertEqual(desktop_units.for_desktop(stored, reported)["items"],
+                             [{"code": "P1", "name": "Tea", "qty": "24", "unit": "ชน", "loccod": "01", "unit_cost": "10"}])
+        self.assertEqual(desktop_units.for_desktop(stored, PACK_LINES_VERSION)["items"],
+                         [{"code": "P1", "name": "Tea", "qty": "2", "unit": "โหล", "loccod": "01", "factor": "12", "unit_cost": "120"}])
+        self.assertEqual(json.dumps(stored, ensure_ascii=False), before)
+
+    def test_a_cost_that_does_not_divide_keeps_ten_decimals(self):
+        sent = desktop_units.for_desktop(self.entry(qty="1", unit_cost="100"), 26)["items"][0]
+        self.assertEqual((sent["qty"], sent["unit_cost"]), ("12", "8.3333333333"))
+
+    def test_an_item_found_by_name_and_a_line_without_a_cost_are_converted_too(self):
+        self.assertEqual(desktop_units.for_desktop(self.entry(code=""), 26)["items"][0]["qty"], "24")
+        stored = self.entry()
+        del stored["items"][0]["unit_cost"]
+        self.assertNotIn("unit_cost", desktop_units.for_desktop(stored, 26)["items"][0])
+
+    def test_what_an_older_desktop_already_writes_right_stays(self):
+        for stored in (self.entry("OU"), self.entry("RL"), self.entry("TK"), self.entry(unit="แพ็ค", factor="7"),
+                       self.entry(code="", name="Brand new", new_ok=True), self.entry(factor="1")):
+            self.assertNotIn(desktop_units.BASE_UNIT, stored["items"][0])
+            self.assertIs(desktop_units.for_desktop(stored, 26), stored)
+
 
 class EverySourceOfAConversion(unittest.TestCase):
     """换算有三种来源，都要盖住：ERP 自己的包装单位、收单里人填的（行上带来 ``factor``）、写账规则自己问的（ERP 与账套单位不同时，

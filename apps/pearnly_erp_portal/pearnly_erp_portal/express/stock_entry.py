@@ -29,7 +29,7 @@ from collections import Counter
 import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
-from pearnly_core.express_rules.push import book_questions, new_item_negallow, pack_lines
+from pearnly_core.express_rules.push import book_questions, desktop_units, new_item_negallow, pack_lines, reuse
 from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, norm_name
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
@@ -471,6 +471,8 @@ def prepare(body, company_row, ensure_masters) -> dict:
         payload["depcod_none"] = True
     elif department and department in {row.get("code") for row in facts.reported(data).get("reported_departments") or []}:
         payload["depcod"] = department[:4]
+    # 带换算的入库行记号，交单时旧版 CC 桌面版拿换好的个数与每个的成本（D-49，`cc_desktop/jobs._job`）
+    desktop_units.mark_receipt(payload, reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data)))
     return {"payload": _with_group(payload, company_row["name"], book, data), "book": book}
 
 
