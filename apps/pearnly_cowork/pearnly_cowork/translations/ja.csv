@@ -1991,6 +1991,7 @@ The product units are invalid.,商品の単位が正しくありません。
 The push data exceeds the size limit.,送信データがサイズ制限を超えています。
 The push record has changed. Reload and try again.,送信記録が更新されました。再読み込みしてお試しください。
 The push target has changed. Prepare the invoice again.,送信先が変更されました。伝票を再度準備してください。
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
 The quantity is not a valid number,数量が正しい数値ではありません
 The readback is not finished.,読み戻しはまだ終わっていません。
 The readback request is invalid.,読み戻しのリクエストが無効です。
@@ -3726,6 +3727,7 @@ intake.error.ERR_MRERP_DEFAULT_CHANGED,選択した値は MR.ERP に存在しま
 intake.error.ERR_MRERP_DEFAULT_CHOICE_REQUIRED,MR.ERP の既定値を選択してから送信してください。
 intake.error.ERR_MRERP_IMPORT_ERROR,MR.ERP の取込でエラーが発生しました。計上されていません
 intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,メニュー修正前に MR.ERP へ送信した伝票で、仕訳帳に連携されていないメニューにあり記帳されていない可能性があります。再送信の前に MR.ERP で確認してください。
+intake.error.ERR_MRERP_LINE_QTY_UNIT,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
 intake.error.ERR_MRERP_MASTER_UNREADABLE,MR.ERP のマスターデータを読み取れません。
 intake.error.ERR_MRERP_MENU_CHANGED,MR.ERP のメニュー設定が変わりました（選択したメニューがないか、仕訳帳に連携されていません）。選び直してください。
 intake.error.ERR_MRERP_MENU_CHOICE_REQUIRED,MR.ERP にはこの種類の伝票で仕訳帳に連携済みの取込メニューが複数あります。送信前に一つ選択してください。

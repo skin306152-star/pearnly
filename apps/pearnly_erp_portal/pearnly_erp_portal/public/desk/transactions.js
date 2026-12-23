@@ -213,7 +213,7 @@
 	const was_asked = (needed, values) => item => p.choice_dialog.asked(needed, item, at => values[`pick_${at}`]);
 	const needed_field = (item, index, direction, renew) => {
 		const kind = EXPRESS_KINDS[item.kind];
-		const label = option => EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
+		const label = option => option.entry ? option.name : EXPRESS_OPTIONS[option.code] ? __(EXPRESS_OPTIONS[option.code])
 			: item.kind === "account_set" ? option.name || option.code  // 账套的编码是内部键，只显示名称与位置（名称空时才露编码）
 			: [option.code, option.name, option.branch].filter(Boolean).join(" · ");
 		// 选项多（科目表、整张对方档表、物料）到服务端按页搜，少的用普通下拉
@@ -227,10 +227,11 @@
 					: {label: __(kind?.[direction] || kind || item.kind), description: item.label || ""}),
 			default: item.current || "",
 			...(p.choice_dialog.long(item, label, renew) || {fieldtype: "Select", options: [{value: "", label: ""},
-				...item.options.map(option => ({value: option.code, label: label(option)}))]})}, ...(offers_new(item) ? [negallow_field(index)] : [])];
+				...item.options.map(option => ({value: option.code, label: label(option)}))]})}, ...p.choice_dialog.entry(item, pick_name(index)),
+			...(offers_new(item) ? [negallow_field(index)] : [])];
 	};
 	const answers_of = (needed, values) => [...needed.map((item, index) =>
-		({kind: item.kind, subject: item.subject, value: values[`pick_${index}`]})).filter((_answer, index) => was_asked(needed, values)(needed[index])),
+		({kind: item.kind, subject: item.subject, value: p.choice_dialog.entered(item, values, pick_name(index))})).filter((_answer, index) => was_asked(needed, values)(needed[index])),
 		// 选了「新建」的物料：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 		...needed.flatMap((item, index) => offers_new(item) && values[`pick_${index}`] === NEW_CHOICE
 			? [{kind: "negallow", subject: item.subject, value: values[`neg_${index}`] ? "Y" : "N"}] : [])];

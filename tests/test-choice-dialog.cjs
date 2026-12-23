@@ -204,3 +204,17 @@ test('the unit of a new item follows its item question and stands only when New 
   dialog.pick('c0', '__new__'); await tick();
   same(dialog.shown(), ['c0', 'c1']);
 });
+
+test('an option that also takes a number brings one number field and hands both back together', () => {
+  const dialog = load();
+  const entry = {input: 'number', min_exclusive: '0'};
+  const unit = {kind: 'unit', subject: 'u', options: [{code: 'BOX', name: 'กล่อง'}, {code: 'per', name: '1 กล่อง = ? ชิ้น', entry},
+    {code: 'factor', name: '1 ชิ้น = ? กล่อง', entry}]};
+  const [number] = dialog.entry(unit, 'c0');
+  same([number.fieldtype, number.fieldname, number.depends_on, number.mandatory_depends_on],
+    ['Float', 'c0_number', 'eval:["per","factor"].includes(doc.c0)', 'eval:["per","factor"].includes(doc.c0)']);
+  same(dialog.entry(item, 'c0'), []);
+  assert.equal(dialog.entered(unit, {c0: 'per', c0_number: 12}, 'c0'), 'per:12');
+  assert.equal(dialog.entered(unit, {c0: 'BOX', c0_number: 12}, 'c0'), 'BOX');  // 改选了不用填的：填过的数不带
+  assert.equal(dialog.entered(item, {c0: 'A1'}, 'c0'), 'A1');
+});

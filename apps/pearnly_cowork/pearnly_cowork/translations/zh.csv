@@ -1991,6 +1991,7 @@ The product units are invalid.,物料单位无效。
 The push data exceeds the size limit.,推送数据超过大小限制。
 The push record has changed. Reload and try again.,推送记录已更新，请重新加载后重试。
 The push target has changed. Prepare the invoice again.,推送目标已变更，请重新准备票据。
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,数量换算为 MR.ERP 的单位后超出两位小数，无法录入。
 The quantity is not a valid number,数量不是有效数字
 The readback is not finished.,回读尚未完成。
 The readback request is invalid.,回读请求无效。
@@ -3726,6 +3727,7 @@ intake.error.ERR_MRERP_DEFAULT_CHANGED,所选的值在 MR.ERP 中已不存在，
 intake.error.ERR_MRERP_DEFAULT_CHOICE_REQUIRED,需要选择 MR.ERP 默认值，请选择后再推送。
 intake.error.ERR_MRERP_IMPORT_ERROR,MR.ERP 导入出错，未入账
 intake.error.ERR_MRERP_LEGACY_MENU_UNVERIFIED,此单据在菜单修复前已推送至 MR.ERP，可能在未关联日记账的菜单中未入账，请在 MR.ERP 核对后再推送。
+intake.error.ERR_MRERP_LINE_QTY_UNIT,数量换算为 MR.ERP 的单位后超出两位小数，无法录入。
 intake.error.ERR_MRERP_MASTER_UNREADABLE,无法读取 MR.ERP 主档。
 intake.error.ERR_MRERP_MENU_CHANGED,MR.ERP 菜单设置已变更（所选菜单不存在或未关联日记账），请重新选择。
 intake.error.ERR_MRERP_MENU_CHOICE_REQUIRED,MR.ERP 中此类单据有多个已关联日记账的导入菜单，请选择一个后再推送。

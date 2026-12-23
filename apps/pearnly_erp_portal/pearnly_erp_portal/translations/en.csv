@@ -1744,6 +1744,7 @@ The payment method is invalid,The payment method is invalid
 The printed total is missing,The printed total is missing
 The product code cannot be changed,The product code cannot be changed
 The product identifiers refer to different products,The product identifiers refer to different products
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.
 The quantity is not a valid number,The quantity is not a valid number
 The quantity on line {0} is invalid,The quantity on line {0} is invalid
 The recognition queue is busy. Please send the document again shortly.,The recognition queue is busy. Please send the document again shortly.
@@ -3034,6 +3035,7 @@ mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,The เงินสด supplier in 
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,Could not create the cash supplier in MR.ERP.
 mrerp.error.ERR_MRERP_IMPORT_ERROR,The MR.ERP import failed. Nothing was posted
 mrerp.error.ERR_MRERP_ITEM_UNMAPPED,This item is not in MR.ERP
+mrerp.error.ERR_MRERP_LINE_QTY_UNIT,The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.
 mrerp.error.ERR_MRERP_MASTER_UNREADABLE,Could not read the MR.ERP master data.
 mrerp.error.ERR_MRERP_MENU_NOT_LINKED,MR.ERP has no import menu linked to a journal this year for this kind of document. Link one in MR.ERP first.
 mrerp.error.ERR_MRERP_MENU_UNREADABLE,The MR.ERP import page shows no menu (setup incomplete or no permission).

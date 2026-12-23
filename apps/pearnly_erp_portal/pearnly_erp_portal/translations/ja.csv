@@ -1744,6 +1744,7 @@ The payment method is invalid,支払方法が無効です
 The printed total is missing,伝票の合計がありません
 The product code cannot be changed,商品コードは変更できません
 The product identifiers refer to different products,この行の商品ID・コード・バーコードは別の商品を指しています
+The quantity converted to the MR.ERP unit exceeds two decimal places and cannot be entered.,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
 The quantity is not a valid number,数量が正しい数値ではありません
 The quantity on line {0} is invalid,{0} 行目の数量が無効です
 The recognition queue is busy. Please send the document again shortly.,読み取りが混み合っています。しばらくしてからもう一度送ってください
@@ -3034,6 +3035,7 @@ mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CASH,MR.ERP の仕入先「เงิน�
 mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED,MR.ERP に現金仕入先を作成できませんでした。
 mrerp.error.ERR_MRERP_IMPORT_ERROR,MR.ERP の取込でエラーが発生しました。計上されていません
 mrerp.error.ERR_MRERP_ITEM_UNMAPPED,この品目は MR.ERP にありません
+mrerp.error.ERR_MRERP_LINE_QTY_UNIT,MR.ERP の単位に換算した数量が小数点以下 2 桁を超えるため、登録できません。
 mrerp.error.ERR_MRERP_MASTER_UNREADABLE,MR.ERP のマスターデータを読み取れません。
 mrerp.error.ERR_MRERP_MENU_NOT_LINKED,MR.ERP にこの種類の伝票で今年度の仕訳帳に連携済みの取込メニューがありません。先に MR.ERP で連携してください。
 mrerp.error.ERR_MRERP_MENU_UNREADABLE,MR.ERP の取込画面からメニューを読み取れません（設定未完了または権限なし）。

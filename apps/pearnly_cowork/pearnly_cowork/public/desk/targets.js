@@ -407,7 +407,7 @@
 		// ``preselect``，12-04：对方档、默认仓、收入科目等也有默认值）；费用科目的预选就是第一条建议（下面另有兜底）
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
 		// 选项多的不分是哪种题：都到服务端按页搜（门槛与搜法同引导卡、LINE）；「新建」「记费用」由服务端排在末尾（`service.with_options`）
-		const text = row => (row.code === NEW_CHOICE ? __("cowork.choice.new") : row.code === EXPENSE_CHOICE ? __("cowork.choice.expenseLine")
+		const text = row => (row.entry ? row.name : row.code === NEW_CHOICE ? __("cowork.choice.new") : row.code === EXPENSE_CHOICE ? __("cowork.choice.expenseLine")
 			: [row.code, row.name, row.branch && row.branch !== "00000" ? row.branch : ""].filter(Boolean).join(" · "));
 		const suggested = (item.suggested || []).filter(row => row?.code);
 		if (!base.default && suggested.length) base.default = suggested[0].code;  // 没有预选时预选第一条建议；仍要点「保存」才算选定
@@ -499,7 +499,7 @@
 			const renew = () => later(live?.picked() || []);  // 令牌过期时按此刻的暂答重取：补出来的题也找得回
 			const field = (item, index) => [
 				{...choice_field(item, index, renew), ...p.choice_dialog.depends(needed, item, name)},
-				...(offers_negallow(item) ? [negallow_field(index)] : [])];
+				...p.choice_dialog.entry(item, name(index)), ...(offers_negallow(item) ? [negallow_field(index)] : [])];
 			const fields = p.choice_dialog.fields(needed, field);
 			const fallback = __("choice.manyTitle", [needed.length]);
 			let saved = false;
@@ -509,7 +509,7 @@
 					if (await live.settled()) return;  // 刚选的物料又带出（或收起）了题：弹窗留着接着答
 					const skipped = needed.filter(item => !p.choice_dialog.asked(needed, item, at => values[name(at)]));
 					const items = needed.map((item, index) => ({kind: item.kind, subject: item.record_subject || item.subject,
-						value: values[`c${index}`], label: item.label || ""})).filter((_answer, index) => !skipped.includes(needed[index]));
+						value: p.choice_dialog.entered(item, values, name(index)), label: item.label || ""})).filter((_answer, index) => !skipped.includes(needed[index]));
 					// 选了「新建」的存货：勾没勾都记一条（Y / N），N 只表示问过、不写进 Express
 					needed.forEach((item, index) => {
 						if (offers_negallow(item) && values[`c${index}`] === NEW_CHOICE) {

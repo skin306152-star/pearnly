@@ -102,6 +102,17 @@
 			};
 			return {fieldtype: "Autocomplete", options: [...first, ...actions].map(as_option), get_query: () => ({}), search_rows};
 		},
+		/** 选它还要填一个数的选项（``entry``：填换算「1 กล่อง = ? ชิ้น」）：紧跟一格原生数字，选了这种才出、才必填；没有这种选项回空。
+		 * ``name``：这一题的字段名。收答案用 `entered`：选了这种的交「编码:数」，其余原样。 */
+		entry: (item, name) => {
+			const codes = (item.options || []).filter(option => option.entry).map(option => option.code);
+			if (!codes.length) return [];
+			const when = `eval:${JSON.stringify(codes)}.includes(doc.${name})`;
+			return [{fieldtype: "Float", fieldname: `${name}_number`, label: __("guide.option.unit.factor"), precision: 4,
+				depends_on: when, mandatory_depends_on: when}];
+		},
+		entered: (item, values, name) => ((item.options || []).some(option => option.entry && option.code === values[name])
+			? `${values[name]}:${values[`${name}_number`] ?? ""}` : values[name]),
 		/** 弹窗标题：只有一种描述句时就是它，几种时「这张票有 N 项需要选择」，都没有用 ``fallback``。 */
 		title: (needed, fallback) => {
 			const now = (needed || []).filter(item => !item.off && !waits_for(needed, item).length);  // 要等别的题的先不算进项数

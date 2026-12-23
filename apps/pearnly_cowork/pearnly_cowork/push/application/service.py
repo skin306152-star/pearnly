@@ -706,24 +706,28 @@ def mrerp_choices_view(doc, loaded, account_set_key) -> dict:
 
 
 def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
-    """→ (``{自建物料代码: 单位代码}``, 要人选的, 单位表里的代码)。费用采购只用一件通用费用物料，不逐件定；配了通用销售商品的不新建。
+    """→ (``{自建物料代码: 单位代码}``, 要人选的, 已有物料那道单位题答过的)。费用采购只用一件通用费用物料，不逐件定；配了通用销售商品的不新建。
     方向判不出的照旧推（要不要停由导入那一步判），只有已经停在单位上的才出题。"""
     from pearnly_core.cc_desktop.wire import ack_rules
-    from pearnly_core.mrerp import new_units
+    from pearnly_core.mrerp import item_units, new_units
     from pearnly_core.mrerp.push import routing
+    from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
 
     observed, mappings, flat = connections.mrerp_observed(loaded, account_set), payload["mappings"], payload["histories"][0]
-    codes = {row["code"] for row in (observed or {}).get("unit") or ()}
     kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings,
                                    today=datetime.now(ZoneInfo("Asia/Bangkok")).date())
     stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
     if kind == "purchase_expense" or (kind is None and not stopped) or str(mappings.get("_mrerp_generic_product") or "").strip():
-        return {}, [], codes
+        return {}, [], {}
     direction = "purchase" if kind == "purchase" else "sales"
     fields = {**choice_rules.ticket_fields(flat.get("fields"), doc.name), "items": new_units.items_of(flat)}
-    units, needed = new_units.judge(fields, direction, observed=observed, mapped=mappings.get("products") or (),
-                                    remembered=choice_store.remembered(loaded.doc.name, account_set).get(choice_rules.UNIT) or {})
-    return units, question_context.with_context(needed, fields, direction, original_url(doc)), codes
+    remembered = choice_store.remembered(loaded.doc.name, account_set).get(choice_rules.UNIT) or {}
+    units, needed = new_units.judge(fields, direction, observed=observed, mapped=mappings.get("products") or (), remembered=remembered)
+    # 已有物料、票面单位在 MR.ERP 换不过去的（D-80，与 ERP 同一份）：单位是推送时读过的那几件，没读过的由导入那一步停下、记下，回来再问
+    lookup = _build_product_lookup(mappings)
+    rows = item_units.rows_of(fields["items"], lambda name: _resolve_product_code(name, lookup), (observed or {}).get(item_units.ITEM_UNITS))
+    answers, more = item_units.judge(rows, direction, remembered)
+    return units, question_context.with_context([*needed, *more], fields, direction, original_url(doc)), answers
 
 
 def choices_picked(history, connection, account_set_key, posting_kind, picked):
@@ -1110,19 +1114,33 @@ def save_choices(history, connection, account_set_key, items):
 
 
 def _save_mrerp_units(doc, loaded, account_set_key, items) -> dict:
-    """推往 MR.ERP 的票只有新物料的单位这一类（:func:`mrerp_choices_view`）：值须在这份账套读回的单位表里，按账套记住。"""
+    """推往 MR.ERP 的票只有物料的单位这一类（:func:`mrerp_choices_view`）：答的须是这道题能答的（`item_units.accepted`），按账套记住。"""
+    from pearnly_core.mrerp import item_units
+
     target, _frozen, payload = mrerp_basis(doc, loaded, account_set_key)
-    codes = _mrerp_units(doc, loaded, target.account_set, payload)[2]
-    saved = 0
+    asked = {item["subject"]: item for item in _mrerp_units(doc, loaded, target.account_set, payload)[1]}
+    remembered = choice_store.remembered(loaded.doc.name, target.account_set).get(choice_rules.UNIT) or {}
+    table = (connections.mrerp_observed(loaded, target.account_set) or {}).get("unit") or []
+    checked = []
     for item in items:
         if not isinstance(item, dict) or item.get("kind") != choice_rules.UNIT:
             frappe.throw(_("connection.config_invalid"))
-        value, subject = code_rules.choose(str(item.get("value") or "").strip(), list(codes)), str(item.get("subject") or "").strip()
-        if value not in codes:
-            frappe.throw(_("cowork.choice.invalid"))
+        subject = str(item.get("subject") or "").strip()
         if not subject:
             frappe.throw(_("cowork.choice.subject_missing"))
-        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, item.get("label")))  # loop-query: 一次最多 200 项，逐项加锁记，同 save_choices
+        question = asked.get(subject)
+        if question is None and str(remembered.get(subject) or "") == str(item.get("value") or "").strip():
+            continue  # 这一题此刻不再问、记着的就是这个值（同一批前一张票刚答过）
+        value = code_rules.choose(str(item.get("value") or "").strip(), [option["code"] for option in (question or {"options": table})["options"]])
+        # 不再问、答的是别的单位（改以前选过的）：须是单位表里的，同以前
+        told = item_units.accepted(question or {"options": table}, value)
+        if told is None:
+            frappe.throw(_("cowork.choice.invalid"))
+        # 显示的字：已有物料那道题写答案（「1 กล่อง = 12 ชิ้น」），新物料照旧是品名
+        checked.append((subject, told[0], told[1] if (question or {}).get("existing") else item.get("label")))
+    saved = 0
+    for subject, value, label in checked:
+        saved += int(choice_store.record(loaded.doc.name, target.account_set, choice_rules.UNIT, subject, value, label))  # loop-query: 一次最多 200 项，逐项加锁记，同 save_choices
     return {"saved": saved}
 
 
@@ -1304,7 +1322,7 @@ def _prepare_mrerp(doc, loaded, request_key, intent, account_set_key, catalog_re
         payload = operator_contracts.for_operator({**payload, "mrerp": staged}, batch,
                                                   target=operator_contracts.TARGET_MRERP)
     else:
-        units, needed, _codes = _mrerp_units(doc, loaded, target.account_set, payload)
+        units, needed, answers = _mrerp_units(doc, loaded, target.account_set, payload)
         if needed:
             # 新物料的单位还没人选：不导入，停在这里等人选一次（同 Express 的 ``choice_needed``，`prepare`）
             return ledger.reserve(context=_context(doc, loaded, target.account_set), request_key=request_key,
@@ -1314,6 +1332,10 @@ def _prepare_mrerp(doc, loaded, request_key, intent, account_set_key, catalog_re
             from pearnly_core.mrerp import new_units
 
             payload["mappings"][new_units.MAPPING] = units
+        if answers:
+            from pearnly_core.mrerp import item_units
+
+            payload["mappings"][item_units.ANSWERS] = answers
     return ledger.reserve(context=_context(doc, loaded, target.account_set), request_key=request_key,
         frozen_target=frozen, frozen_payload=payload, disposition="prepared",
         route_device=route_device if operator else "")
