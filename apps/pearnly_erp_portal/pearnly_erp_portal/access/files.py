@@ -7,10 +7,15 @@
 import frappe
 
 from pearnly_erp_portal.access import guard
+from pearnly_erp_portal.masters import company as companies
 
 # 产品往上挂附件的单据。新的一种在这里加；要登记了自己的列表条件（没登记等于不收窄，`tests/test_erp_file_scope.py` 逐个核）
 ATTACHED = ("Purchase Document", "ERP Sales Document", "ERP Collection", "ERP LINE Intake", "ERP Stock Entry",
-            "ERP Stock Count Entry", "ERP Product")
+            "ERP Stock Count Entry", "ERP Product",
+            # 产品自己不往上挂，但「看全部记录」与只看自己的也管它们（12-24 核漏）：直接写库或以后加了附件也不漏
+            "ERP Sale", "ERP Shift")
+# 列表条件里没有公司、靠原生 User Permission 按公司收窄的（框架列单据时另加，不在登记的条件里）：这里补上，否则列得出别家公司的（12-24）
+BY_COMPANY = ("ERP LINE Intake",)
 # 列表条件带副作用的另给一份只取条件的：物料列表会顺手请账本核一次主档，列文件不该触发
 QUIET = {"ERP Product": ["pearnly_erp_portal.masters.access.product_scope"]}
 
@@ -20,6 +25,9 @@ def _scope(doctype, user) -> str:
     paths = QUIET.get(doctype) or (frappe.get_hooks("permission_query_conditions", {}) or {}).get(doctype, [])
     try:
         found = [frappe.call(frappe.get_attr(path), user, doctype=doctype) for path in paths]
+        if doctype in BY_COMPANY:
+            allowed = ", ".join(frappe.db.escape(name) for name in ("", *companies.allowed_companies(user)))
+            found.append(f"ifnull(`tab{doctype}`.`company`, '') in ({allowed})")  # 没填公司的同原生：不按公司挡
     except frappe.PermissionError:
         frappe.clear_last_message()
         return "1=0"  # 一家能用的公司都没有：这类附件一个都不列，别的文件（任务卡片等）照常
