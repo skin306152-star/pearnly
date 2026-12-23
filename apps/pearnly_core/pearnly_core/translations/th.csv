@@ -1144,6 +1144,7 @@ Yes,ใช่
 You're offline,ไม่มีการเชื่อมต่ออินเทอร์เน็ต
 Your access domain,โดเมนสำหรับเข้าใช้งาน
 Your account was updated elsewhere. Sign in again to load the current username.,บัญชีถูกเปลี่ยนจากที่อื่น กรุณาเข้าสู่ระบบอีกครั้งเพื่อโหลดชื่อผู้ใช้ปัจจุบัน
+Your permissions have changed. Export the file again.,สิทธิ์การใช้งานมีการเปลี่ยนแปลง กรุณาส่งออกใหม่
 Your recognition balance is not enough. Please top up and upload again.,ยอดคงเหลือสำหรับอ่านเอกสารไม่เพียงพอ กรุณาเติมเงินแล้วอัปโหลดใหม่
 account.cancel,ยกเลิก
 account.changePassword,เปลี่ยนรหัสผ่าน

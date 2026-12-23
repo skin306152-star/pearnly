@@ -27,7 +27,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
-from pearnly_core.exports import service
+from pearnly_core.exports import scope, service
 
 # LINE 回复与它排同一个后台进程：等不了太久。10 秒一段，1000 张模拟实测见 docs/work/2026-12-23-collections-download.md
 STEP_SECONDS = 10
@@ -41,15 +41,16 @@ WORKING = ("queued", "running")
 def enqueue(*, count, step, args=None, filename="export.zip", content_type="application/zip") -> str:
     """排一条分段导出，回任务名。``count`` 同 `service.deliver`：下载那一刻再调一次，权限被收回的人拿不到。"""
     arguments = json.dumps(dict(args or {}), ensure_ascii=False, sort_keys=True, default=str)
+    seen = scope.snapshot()  # 能看的范围变了就不是同一条：不接着用按原来范围打的那包
     same = frappe.db.get_value(service.DOCTYPE, {"user": frappe.session.user, "build_method": step, "arguments": arguments,
-                                                 "lang": frappe.local.lang or "", "status": ["in", WORKING],
+                                                 "lang": frappe.local.lang or "", "status": ["in", WORKING], "scope": seen,
                                                  "expires_at": [">", now_datetime()]}, ["name", "expires_at"], as_dict=True)
     if same and revive(same.name, frappe.session.user, same.expires_at):
         return same.name
     name = secrets.token_hex(16)
     frappe.get_doc({"doctype": service.DOCTYPE, "name": name, "user": frappe.session.user, "status": "queued", "count_method": count,
                     "build_method": step, "arguments": arguments, "lang": frappe.local.lang or "", "filename": filename,
-                    "content_type": content_type, "file_key": name, "expires_at": _expires()}).insert(ignore_permissions=True)
+                    "content_type": content_type, "file_key": name, "scope": seen, "expires_at": _expires()}).insert(ignore_permissions=True)
     _again(name, 0)
     return name
 
