@@ -13,20 +13,23 @@ import datetime as dt
 
 import pytest
 
-from account_rules_fixture import isinfo
+from account_rules_fixture import cost_method, isinfo
 from test_dbf_stock import _chain, _receipt
 from test_stock_location import _buy, _item, _purchase, _rows, _sale, _sell, _stloc, acct  # noqa: F401
 
-HEAD = "202603050RR0000010     1"
+HEAD = "202601010RR0000009     1"  # 当前批
+NEXT = "202601050RR0000010     1"  # 排在它后面的那一批
 
 
 @pytest.fixture
 def by_place(acct):
-    """先进先出 + 分仓计价：ICE01 的 01 仓链 = RR0000010 的 10 个（单价 45）+ RR0000009 剩 2 个（单价 40）。"""
+    """先进先出 + 分仓计价：ICE01 在 01 仓有 12 个 = 当前批 RR0000009 剩 2 个（单价 40）+ RR0000010 的 10 个（单价 45）。
+    链三栏只记当前批的剩余（12-23，Express 自己写的 13 万行先进先出出库逐行重放）。"""
     isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(acct, "F")
     _receipt(acct, "RR0000009", dt.date(2026, 1, 1), 10, 400)
     _receipt(acct, "RR0000010", dt.date(2026, 1, 5), 10, 450)
-    _chain(acct, "ICE01", "01", MLOTNUM=HEAD, MREMBAL=12.0, MREMVAL=530.0, LOCVAL=530.0, LOCBAL=12.0)
+    _chain(acct, "ICE01", "01", MLOTNUM=HEAD, MREMBAL=2.0, MREMVAL=80.0, LOCVAL=530.0, LOCBAL=12.0)
     return acct
 
 
@@ -35,13 +38,13 @@ def test_a_purchase_in_a_book_costed_by_warehouse_becomes_a_lot_on_that_warehous
     assert res.ok, res.error
     line = _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]
     # 原生增加行：成为新的一批，明细记这个仓的链写前结存与当前批的指针
-    assert (line["POSOPR"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == ("0", HEAD, 12.0, 530.0)
+    assert (line["POSOPR"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == ("0", HEAD, 2.0, 80.0)
     assert (line["LOTBAL"], line["LOTVAL"], line["LUNITPR"]) == (4.0, 200.0, 50.0)
-    lot = f"202601150{res.docnum:<12}  1"
+    # 先进先出：进货不动当前批，只加这个仓的货值；新的一批排在后面
     place = _stloc(by_place, "ICE01", "01")
-    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (lot, 16.0, 730.0, 730.0)
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (HEAD, 2.0, 80.0, 730.0)
     master = _rows(by_place, "STMAS", STKCOD="ICE01")[0]
-    assert (master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (lot, 16.0, 730.0)
+    assert (master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (HEAD, 2.0, 80.0)
 
 
 def test_a_sale_in_a_book_costed_by_warehouse_takes_that_warehouse_earliest_lot_and_moves_its_chain(by_place):
@@ -49,9 +52,9 @@ def test_a_sale_in_a_book_costed_by_warehouse_takes_that_warehouse_earliest_lot_
     assert res.ok, res.error
     line = _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]
     # 出 3 = RR0000009 剩的 2 × 40 + 1 × 45（以前按总结存均价 10，主档 50 / 5）
-    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (125.0, HEAD, 12.0, 530.0)
+    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (125.0, HEAD, 2.0, 80.0)
     place = _stloc(by_place, "ICE01", "01")
-    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (HEAD, 9.0, 405.0, 405.0)
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (NEXT, 9.0, 405.0, 405.0)
 
 
 def test_selling_more_than_the_warehouse_holds_costs_only_what_is_there_like_native(by_place):
@@ -61,7 +64,7 @@ def test_selling_more_than_the_warehouse_holds_costs_only_what_is_there_like_nat
     line = _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]
     assert line["XTRNVAL"] == 530.0
     place = _stloc(by_place, "ICE01", "01")
-    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == ("-" + HEAD[1:], 0.0, 0.0, 0.0)
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == ("-" + NEXT[1:], 0.0, 0.0, 0.0)
 
 
 def test_a_sale_in_an_average_cost_book_takes_the_master_lot_chain_not_the_total_average(acct):
@@ -147,3 +150,121 @@ def test_a_purchase_stamps_the_master_movement_date_like_native(acct):
     res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))
     assert res.ok, res.error
     assert _rows(acct, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == dt.date(2026, 1, 15)
+
+
+# —— 每件存货按自己的计价方法走链（12-23，D-18；依据：同一家公司两份真实账套副本里 Express 自己写的约 34 万行出库逐行重放，金额到分一致）——
+
+def _set_stock(acct, **fields):
+    _master_chain(acct, **fields)
+
+
+def test_a_sale_takes_the_lot_express_points_at_not_the_newest_ones(by_place):
+    """D-18（69EXP\\NLTTEST 的 38103140）：当前批 RX1800036 剩 24 个 / 16,196.10，之后又进了几批 15.893 的；卖 2 个 Express 是 1,349.68，
+    直写以前当成整仓结存、从最新一批往回数，记成 31.79。"""
+    head = "201808020RX1800036    20"
+    _receipt(by_place, "RX1800036", dt.date(2018, 8, 2), 24, 16196.10, seq=" 20")
+    _receipt(by_place, "RR2400001", dt.date(2026, 1, 10), 550, 8741.15)
+    _chain(by_place, "ICE01", "01", MLOTNUM=head, MREMBAL=24.0, MREMVAL=16196.10, LOCBAL=574.0, LOCVAL=24937.25)
+    res = _sell(by_place, _sale([_item("ICE01", 2, 300.0, "stock_sale")]))
+    assert res.ok, res.error
+    line = _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["XTRNVAL"], line["MREMBAL"], line["MREMVAL"], line["MLOTNUM"].strip()) == (1349.68, 24.0, 16196.10, head)
+    place = _stloc(by_place, "ICE01", "01")
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], round(place["MREMVAL"], 2)) == (head, 22.0, 14846.42)
+
+
+def test_the_costing_method_is_the_one_of_the_item_group_not_of_the_book(by_place):
+    """账套 COSMTD = F、存货挂在平均成本的科目组上（ISACC.METHOD = A）：按整条链的均价，进货并进链（原生 613093044105 等 1 万多次进货）。"""
+    cost_method(by_place, "A")
+    _chain(by_place, "ICE01", "01", MLOTNUM=NEXT, MREMBAL=12.0, MREMVAL=530.0)
+    bought = _buy(by_place, _purchase([_item("ICE01", 4, 200.0, "stock_item")]))
+    assert bought.ok, bought.error
+    lot = f"202601150{bought.docnum:<12}  1"
+    place = _stloc(by_place, "ICE01", "01")
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"]) == (lot, 16.0, 730.0)
+    sold = _sell(by_place, _sale([_item("ICE01", 3, 300.0, "stock_sale")]))
+    assert sold.ok, sold.error
+    assert _rows(by_place, "STCRD", DOCNUM=sold.docnum)[0]["XTRNVAL"] == 136.88  # 45.625 × 3
+
+
+def test_what_the_lots_do_not_cover_is_costed_at_the_standard_cost(by_place):
+    """出超的部分按主档标准成本 STNPR（原生 613093044105 140.653、613903T87145 1,295）；没有标准成本就是 0。"""
+    _set_stock(by_place, STNPR=30.0)
+    res = _sell(by_place, _sale([_item("ICE01", 15, 1500.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 620.0  # 80 + 450 + 3 × 30
+
+
+def test_a_warehouse_lot_still_costs_the_sale_when_the_total_balance_is_not_positive(by_place):
+    """总结存 ≤ 0、这个仓的链上还有货（NLT 副本 26 件）：成本由链定，不当成没有成本。"""
+    _set_stock(by_place, TOTBAL=-3.0, TOTVAL=0.0)
+    res = _sell(by_place, _sale([_item("ICE01", 1, 100.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 40.0
+
+
+@pytest.mark.parametrize("method, qty, bal, val, price, lots, standard, cost, after", [
+    # 原生 613793T44115：4 个剩 1,728.55，出 8：1,728.55 + 4 × 432.138
+    ("F", 8, 4, 1728.55, 432.138, [("202401050RR2400001     9", 91, 39324.60, 432.138)], 0, 3457.10, (87, 37596.05)),
+    # 刚好出完：带走剩下的货值，指针不换（原生 643463U39105 出 18 / 2,081.96）
+    ("F", 18, 18, 2081.96, 115.669, [("202407160RR2400160     7", 270, 31230.56, 115.669)], 0, 2081.96, (0, 0)),
+    # 批单价乘数量，不是剩余货值 / 剩余数量（原生 15 个 464.99）
+    ("F", 15, 1138, 35277.15, 30.999, [], 0, 464.99, (1123, 34812.16)),
+    # 剩下的货值为负 / 为 0：只带走剩下的货值，不按单价算（12-23 测试账套 IV2300009、IV2300011）
+    ("F", 2, 22, -28408.30, 1291.286, [], 0, -28408.30, (20, 0)),
+    ("F", 1, 20, 0, 1291.286, [], 0, 0, (19, 0)),
+    # 平均：单价先取 3 位小数（原生 HS002403932 100 个 3,099.90）
+    ("A", 100, 1309, 40578.26, 0, [], 0, 3099.90, (1209, 37478.36)),
+    # 平均出超：链上货值 + 超出的按标准成本（原生 HSP42400302），链记负数
+    ("A", 738, 684, 94308.20, 0, [], 140.653, 101903.46, (-54, -7595.26)),
+    # 平均、链已为负还剩货值：一起带走（原生 HS002400925）
+    ("A", 2, -7, 137514.41, 0, [], 0, 137514.41, (-9, 0)),
+])
+def test_the_cost_of_native_rows(method, qty, bal, val, price, lots, standard, cost, after):
+    from decimal import Decimal as D
+    from companion import stock_chain
+
+    def d(value):
+        return D(str(value))
+
+    chain = stock_chain.Chain("202311210RR2300246     8", d(bal), d(val), price=d(price))
+    value, left, _lots = stock_chain.take(chain, d(qty), method=method, standard=d(standard),
+                                          lots=[stock_chain.Lot(head, d(n), d(v), d(p)) for head, n, v, p in lots])
+    assert (value, left.bal, left.val) == (d(cost), d(after[0]), d(after[1]))
+
+
+@pytest.mark.parametrize("left, value, costs", [(0.0, 0.0, 100.0), (1.0, 45.0, 95.0)])
+def test_a_receipt_entered_late_with_an_earlier_date_still_costs_the_goods(by_place, left, value, costs):
+    """当前批（1 月 5 日）出完或快出完，之后补录一张 1 月 3 日的进货：新的一批排在当前批前面，Express 指着的批不会回头，
+    以前会当成没有成本；结存里有这些货，照这一批的单价出（12-23，107 本回放 T8GIZE 查出）。"""
+    _receipt(by_place, "RR0000011", dt.date(2026, 1, 3), 4, 200)
+    _chain(by_place, "ICE01", "01", MLOTNUM=NEXT, MREMBAL=left, MREMVAL=value, LOCBAL=left + 4, LOCVAL=value + 200)
+    res = _sell(by_place, _sale([_item("ICE01", 2, 300.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == costs
+
+
+def test_lots_already_used_up_are_not_counted_again(by_place):
+    """结存与链对得上时，排在当前批前面的批都是出完的，不再算进来。"""
+    _receipt(by_place, "RR0000011", dt.date(2026, 1, 3), 4, 200)
+    _chain(by_place, "ICE01", "01", MLOTNUM=NEXT, MREMBAL=1.0, MREMVAL=45.0, LOCBAL=1.0, LOCVAL=45.0)
+    res = _sell(by_place, _sale([_item("ICE01", 3, 300.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 45.0
+
+
+def test_an_infinite_price_left_in_the_stock_card_does_not_stop_the_sale(by_place):
+    """真实账套的库存卡里有 Express 自己留下的无穷大单价（一本 2 千多行，多在数量 0 的退货行）：1.12.49 遇到时整张写不成。"""
+    import dbf
+    from companion import dbf_schema
+
+    table = dbf.Table(str(by_place / "STCRD.DBF"), codepage=dbf_schema.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        with table[-1] as row:
+            row["XUNITPR"] = row["LUNITPR"] = float("inf")
+    finally:
+        table.close()
+    res = _sell(by_place, _sale([_item("ICE01", 3, 300.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert _rows(by_place, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 125.0
