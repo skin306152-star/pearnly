@@ -330,6 +330,7 @@ Document type not supported yet,この種類の伝票はまだ対応していま
 Documents,伝票数
 Done At,完了日時
 Done · {0} ok · {1} failed,完了 · 成功 {0} · 失敗 {1}
+Download,ダウンロード
 Download CC Desktop,CC デスクトップをダウンロード
 Draft,下書き
 Due Date,支払期日

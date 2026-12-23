@@ -69,8 +69,10 @@ def unpack(result, filename):
 def deliver(*, count, build, args=None, filename="export.xlsx", content_type=None):
     """导出入口调用：数行（含权限检查）→ 小的当场回文件（返回 None），大的排任务（返回 ``{"export_job": 名}``）。"""
     args = dict(args or {})
+    from pearnly_core.exports import link
+
     size = int(frappe.get_attr(count)(**args) or 0)
-    if size <= sync_rows():
+    if size <= sync_rows() and not link.from_line():  # LINE 里的网页存不下当场给的文件：一律排任务，做好了给地址
         name, content = unpack(frappe.get_attr(build)(**args), filename)
         respond(name, content, content_type)
         return None
