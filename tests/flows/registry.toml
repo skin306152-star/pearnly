@@ -5275,7 +5275,7 @@ covers = [
 
 [[flow]]
 id = "erp.mrerp.new-item-unit"
-title = "ERP 采购单推 MR.ERP：单位表里没有票面单位的新物料，在单据弹窗选一次单位，再交时带上（12-23）"
+title = "ERP 采购单推 MR.ERP：单位表里没有票面单位的新物料选一次单位，MR.ERP 已有而单位换不过去的填一次换算，再交时带上（12-24）"
 module = "scripts/flows/erp_mrerp_new_item_unit.py"
 product = "erp"
 start = "/desk/pearnly-purchase"
@@ -5284,13 +5284,15 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/mrerp/new_units.py",
+  "apps/pearnly_core/pearnly_core/mrerp/item_units.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
 ]
 
 [[flow]]
 id = "cowork.intake.submit-mrerp-unit"
-title = "Cowork 提交推往 MR.ERP 的票：没写单位的新物料选一次单位，写了的用票面的、MR.ERP 已有的不问（12-23）"
+title = "Cowork 提交推往 MR.ERP 的票：没写单位的新物料选一次单位，MR.ERP 已有而单位换不过去的填一次换算，其余不问（12-24）"
 module = "scripts/flows/cowork_intake_submit_mrerp_unit.py"
 product = "cowork"
 start = "/desk/pearnly-intake"
@@ -5299,6 +5301,8 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/mrerp/new_units.py",
+  "apps/pearnly_core/pearnly_core/mrerp/item_units.py",
+  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
   "apps/pearnly_cowork/pearnly_cowork/push/application/service.py",
   "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
 ]
