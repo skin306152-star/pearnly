@@ -56,6 +56,7 @@ import {
   isRecommended,
   questionsOf,
   resultFrom,
+  samePage,
   shownLabel,
   shownQuestions,
   isPicked, keptAnswers, packAnswers, questionKey, toggle,
@@ -190,6 +191,8 @@ export const AskCard: FC<{
     setSeen(questions);
     const carried = carryStates(seen, states, questions, preselect);
     setStates(settling ? back(questions, carried) : carried);
+    const page = samePage(seen, states, pos, questions, carried);   // 前面少了题也仍停在原来那一题
+    if (page !== null && page !== pos) setPos(page);
   }
   const shown = shownQuestions(questions, states);
   const left = settling ? shown.findIndex((i) => questionKey(questions[i]!, i) === kept?.at) : -1;
