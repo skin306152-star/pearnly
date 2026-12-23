@@ -447,9 +447,10 @@ def _same_chain(one: stock_chain.Chain, other: stock_chain.Chain) -> bool:
     return abs(one.bal - other.bal) <= Decimal("0.0001") and abs(one.val - other.val) <= Decimal("0.01")
 
 
-def _replay(account_dir: Path, key, start: stock_chain.Chain, rows: List[dict], docnum: str, method: str) -> stock_chain.Chain:
+def _replay(account_dir: Path, key, start: stock_chain.Chain, rows: List[dict], docnum: str, method: str,
+            cards: stock_chain.Cards) -> stock_chain.Chain:
     """从本单第一行记的写前链起，照现行写法（``stock_chain.take`` / ``put``）把本单各行再走一遍。减少行的货值用行上记的。"""
-    chain, lots = stock_chain.fifo_cards(account_dir, {key: start})[key] if method == stock_chain.FIFO else (start, [])
+    chain, lots = stock_chain.fifo_cards(account_dir, {key: start}, cards=cards)[key] if method == stock_chain.FIFO else (start, [])
     lots = [lot for lot in lots if not _own_lot(lot.head, docnum)]
     for row in rows:
         if row["qty"] > 0:
@@ -475,6 +476,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
     master_from: Dict[str, Any] = {}
     remaining = _chain_rows(account_dir, list(before), voided)
     methods = stock_chain.methods(account_dir, {key[0] for key in before})
+    cards = stock_chain.Cards(account_dir)  # 重放各条链共用的库存卡：同一件存货只读一次
     # 主档链只回没记着仓链的那些行（记着仓链的行写入时是把主档设成仓链、不按差额动主档）；先回主档、再让仓链抄主档，
     # 同一件存货既有记链的仓又有没记链的仓（老账套部分存货）时，主档最后跟仓链走，与写入时一致
     for key, now in sorted(before.items(), key=lambda item: item[0][1] is not None):
@@ -500,7 +502,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 replay = replace(replay, bal=replay.bal + row["qty"], val=replay.val + row["value"])
         fits = _same_chain(replay, now)
         if not fits and not _own_lot(head, docnum):  # 行上记的是本单自己的批时（空仓调入的第一批）说不出写前的链，走下面按差额回
-            fits = _same_chain(_replay(account_dir, key, start, rows, docnum, methods[key[0]]), now)
+            fits = _same_chain(_replay(account_dir, key, start, rows, docnum, methods[key[0]], cards), now)
         # 行上记的批号不是写前指针的两种：调入行记的是本单自己的新批；11-28 前的 CC 盘盈行记的是挂靠的进货批（= RDOCNUM）。写入时链头
         # 没换成本单的批就不动；换了就按库存卡写入顺序找本单之前的链头（_previous_lot）。原生盘盈行记的是写前指针、挂靠批只在 RDOCNUM
         # （11-28 70EXP\\test 原生 TK0000002 与其作废：主档回到行上记的批号），与其他行一样原样回写
