@@ -534,7 +534,7 @@ def move_stmas(account_dir: Path, stkcod: str, qty, value, *, fields: Optional[D
       两者不等的品（S 盘 95 本 18%）一写就把总结存改错（TEST 500603：45 → 4）。
     - ``UNITPR``：总结存为正时 = TOTVAL / TOTBAL（小数位照账套设置，``price_digits``；Express 维护的移动均价，S 盘 94% 的有货品如此）；不为正时不动（同原生）。
     - ``MREMBAL / MREMVAL``（先进先出批次链）维持既有做法：同样增减；``lots`` 给了就直接设成这两个值（分仓计价抄仓链）。批次链与成本方案另定。
-    - ``fields``：同时要写的其他栏（盘点的 LASUPD / MLOTNUM）。
+    - ``fields``：同时要写的其他栏（盘点的 LASUPD / MLOTNUM）。最后变动日 ``LASUPD`` 只往后推（:func:`_mark_moved`）。
     只改还算数的行（软删的同码旧档不碰）；老表没有的栏不写。找不到这件品返回 False。
 
     ``rec``（记录式写入，``shared_write.Recorder``；没给取记录期间的当前记录器）：不落盘。盘上的行：总结存 ``TOTBAL / TOTVAL`` 记成按增量加
@@ -570,6 +570,34 @@ def _as_stored(info, value):
     return value
 
 
+MOVED = "LASUPD"  # 商品主档的最后变动日
+
+
+def _mark_moved(rec, number: int, row, day) -> None:
+    """主档最后变动日推到 ``day``，已经更晚的不动：原生补录较早日期的单不往回拨（12-23：手工录的 RR2400228、HP0000333 前后快照，语料里
+    销货、领用、进货另 4 件；以前直写一律写单据日，会拨回）。记成取较晚，Express 同时录了更晚的单就留它的，不整单撤回（同对方最近日期）。"""
+    if day and (row[MOVED] is None or row[MOVED] < day):
+        rec.latest("STMAS", number, {MOVED: day})
+
+
+def mark_moved(account_dir: Path, stkcod: str, day, *, rec=None) -> None:
+    """只推最后变动日、结存不变的单用（分仓计价的调拨）。老表没有这一栏、找不到这件品都不写；随单新建的品改那条待追加行。"""
+    rec = _recorder(rec)
+    t = S.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    t.open(dbf.READ_ONLY)
+    try:
+        if MOVED not in {name.upper() for name in t.field_names}:
+            return
+        for r in _by_code(account_dir, t, stkcod):
+            if not dbf.is_deleted(r) and _gv(r, "STKCOD") == stkcod:
+                return _mark_moved(rec, dbf.recno(r) + 1, r, day)
+    finally:
+        t.close()
+    for handle, row in _pending_rows(rec, "STMAS"):
+        if str(row.get("STKCOD") or "").strip() == stkcod and (not row.get(MOVED) or row[MOVED] < day):
+            return rec.update(handle, {MOVED: day})
+
+
 def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, fields, lots, rec) -> bool:
     digits = price_digits.places(account_dir)
     t = S.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
@@ -590,6 +618,7 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
 
             out = {key: _as_stored(info[key], val) for key, val in _stmas_moved(read, qty, value, fields, lots, digits).items()
                    if key in info}
+            _mark_moved(rec, number, r, out.pop(MOVED, None))
             # 总结存 TOTBAL / TOTVAL 是纯累加栏：按增量加（带读到的旧值与算好的新值，无并发时 runner 照写新值、字节同以前；Express 同时
             # 存同一件品时两边都算进去，12-04 真机撞过 2 次）。增量为 0 的照样记（runner 照旧把算好的值写一遍，字节同以前）。
             # 单价（派生）与批次链（次序相关）照旧比对后改
@@ -607,6 +636,8 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
         if str(row.get("STKCOD") or "").strip() != stkcod:
             continue
         out = _stmas_moved(lambda field: row.get(field), qty, value, fields, lots, digits)
+        if row.get(MOVED) and out.get(MOVED) and row[MOVED] > out[MOVED]:
+            out.pop(MOVED)
         rec.update(handle, {key: _as_stored(info[key], val) for key, val in out.items() if key in info})
         return True
     return False

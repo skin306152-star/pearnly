@@ -99,6 +99,14 @@ def test_an_issue_writes_the_header_the_detail_the_balances_and_the_journal_like
     assert _rows(book, "ISRUN", PREFIX="OU")[0]["DOCNUM"].strip() == "0000002"
 
 
+@pytest.mark.parametrize("doctype, qty", [("OU", 1), ("JU", 1), ("TK", 1), ("TK", -1)])
+def test_a_stock_entry_dated_before_the_last_movement_leaves_the_master_date(book, doctype, qty):
+    late = dt.date(2026, 12, 31)
+    _set_row(book, "STMAS", "STKCOD", "ICE01", LASUPD=late)
+    assert _write(book, _entry(doctype, [_line("ICE01", qty)])).ok
+    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == late
+
+
 def test_an_increase_uses_the_given_cost_and_journals_inventory_against_the_offset_account(book):
     res = _write(book, _entry("JU", [_line("ICE01", 4, unit_cost="12")]))
     assert res.ok, res.error

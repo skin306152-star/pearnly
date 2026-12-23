@@ -213,6 +213,21 @@ def test_a_transfer_in_a_book_costed_by_warehouse_carries_the_value_and_makes_a_
     assert into["MLOTNUM"].rstrip() == f"202610303{res.docnum:<12}  1"
 
 
+@pytest.mark.parametrize("held, after", [(None, "2026-10-30"), ("2026-10-01", "2026-10-30"), ("2026-12-31", "2026-12-31")])
+def test_a_costed_transfer_moves_the_master_movement_date_forward_only(rl_book, held, after):
+    """分仓计价的原生调拨把主档最后变动日推到单据日（语料界面录 6 件）；已经更晚的不动。总结存不变。"""
+    from account_rules_fixture import isinfo
+    from test_stock_balance_native import _set
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", LOC_COST="Y")
+    _set(rl_book, "STMAS", "STKCOD", "ICE01", LASUPD=dt.date.fromisoformat(held) if held else None)
+    before = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]
+    res = _write(rl_book, _transfer([_line("ICE01", 2)]))
+    assert res.ok, res.error
+    master = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]
+    assert master["LASUPD"] == dt.date.fromisoformat(after)
+    assert (master["TOTBAL"], master["TOTVAL"]) == (before["TOTBAL"], before["TOTVAL"])
+
+
 def test_a_costed_transfer_rounds_half_a_cent_up_when_the_chain_is_on_the_item_master(rl_book, monkeypatch):
     """单价先舍到 3 位再乘，货值正好落在半分上时四舍五入（不是五成双）：12.345 × 1 记 12.35。"""
     from account_rules_fixture import isinfo
