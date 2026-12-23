@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -641,7 +642,15 @@ class ChangedFlows(unittest.TestCase):
         return {flow["id"] for flow in run.scope_flows(self.flows, "base 0123456789ab")}
 
     def test_every_flow_is_picked_when_only_its_own_script_changed(self):
-        missed = [flow["id"] for flow in self.flows if flow["id"] not in self.picked(flow["module"])]
+        # 每条流程的脚本只解析一次：原来「每条流程 × 全部流程」各解析一遍，流程一多按平方变慢（345 条时 GitHub 上约 8 分钟，12-23）
+        real, parsed = run.own_scripts, {}
+
+        def once(flow):
+            if flow["module"] not in parsed:
+                parsed[flow["module"]] = real(flow)
+            return parsed[flow["module"]]
+        with mock.patch.object(run, "own_scripts", once):
+            missed = [flow["id"] for flow in self.flows if flow["id"] not in self.picked(flow["module"])]
         self.assertEqual(missed, [])
 
     def test_a_helper_change_picks_the_flows_that_use_it_directly_or_through_another_script(self):
@@ -688,7 +697,6 @@ class DriveTimeout(unittest.TestCase):
 
     def drive(self, out):
         import subprocess as sp
-        from unittest import mock
 
         class Proc:
             pid = 0
@@ -739,7 +747,6 @@ class SettleBeforeVerify(unittest.TestCase):
         self.assertEqual(len(asked), 1, "步骤本来就跑过 30 秒的，以前也没有多等")
 
     def test_a_failed_question_waits_the_old_time_and_changes_nothing_else(self):
-        from unittest import mock
 
         def broken(site, body):
             raise RuntimeError("lab python failed")

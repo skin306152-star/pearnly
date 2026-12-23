@@ -20,8 +20,10 @@ jobs:
     # 仓库变量 DEV_RUNS_ON=pearnly-arm 时在自己的 free-arm-2（三个 runner，不计 GitHub 分钟数）上跑；
     # 那台出问题时删掉这个变量就回到 GitHub 的机器，不用改代码
     runs-on: ${{ vars.DEV_RUNS_ON || 'ubuntu-24.04' }}
-    # GitHub 托管机器首跑要装依赖、冷缓存，15 分钟会被取消（11-30 推送钩子分支遇到，重跑才绿）；自己的 runner 照样很快跑完
-    timeout-minutes: 25
+    # 上限只为掐掉卡死的运行，不是目标用时。12-23 集成头 a434d7252 跑到第 336 步 25.1 分钟时被原来的 25 分钟掐掉；
+    # 去掉那条平方级的慢测试后，同一个头完整跑完 15.6 分钟（run 51296693291）。托管机器快慢不一（同样的步骤差到约 1.5 倍），
+    # 步骤也还在加，先留 45；集成头再有几次完整跑完的实测后收紧
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -270,7 +272,7 @@ jobs:
         run: python3 scripts/check-series-lock.py && python3 tests/test_check_series_lock.py && python3 tests/test_transaction_segments.py && python3 tests/test_conflicts_busy.py && python3 tests/test_series_lock_boundaries.py && python3 tests/test_series_lock_entries.py
       - name: Block unlocked reads written back to the same table (MariaDB snapshot isolation is off) and keep it off in every MariaDB
         run: python3 scripts/check-unlocked-overwrite.py --extended && python3 tests/test_check_unlocked_overwrite.py && python3 tests/test_mariadb_snapshot_isolation.py && python3 tests/test_transaction_conflicts_stale_save.py
-      - name: GET endpoints commit what they write (Frappe rolls a GET back; baseline only shrinks)
+      - name: GET endpoints commit what they write or do not write at all (Frappe rolls a GET back, the mobile stocktake lookup lost its rows this way; baseline only shrinks)
         run: python3 scripts/check-get-writes.py && python3 tests/test_check_get_writes.py
       - name: Database conflicts are caught only through the shared conflicts layer (attempt / retried / is_conflict), so the save-time check after snapshot isolation is off is retried, not swallowed
         run: python3 scripts/check-conflict-catch.py && python3 tests/test_check_conflict_catch.py && python3 tests/test_conflict_catch_sites.py && python3 tests/test_conflict_silent_loss.py
@@ -288,8 +290,6 @@ jobs:
         run: python3 scripts/check-field-help.py && node --test tests/test-desk-field-help.cjs
       - name: Shared link boxes send new and advanced search to our pages, and carry the scan button the product or the field asks for
         run: node tests/test-link-options.cjs
-      - name: Endpoints reachable by GET do not write (Frappe does not commit GET requests; the mobile stocktake lookup lost its rows this way)
-        run: python3 scripts/check-get-writes.py && python3 tests/test_check_get_writes.py
       - name: List queries use only arguments the locked Frappe takes (get_all / get_list with for_update raised TypeError and broke deleting documents, 11-16)
         run: python3 tests/test_frappe_list_kwargs.py
       - name: Pages call whitelisted endpoints with the HTTP method the endpoint declares (the Express connect dialog posted to a GET-only endpoint and popped no-permission every 3 seconds)
@@ -707,11 +707,6 @@ jobs:
         run: python3 scripts/check-i18n.py --strict
       - name: Verify the interface copy gate catches known explanatory copy and passes official copy
         run: python3 tests/test_check_copy.py
-      - name: Keep new and changed interface copy short and official (changed copy needs the user's go-ahead)
-        env:
-          # PR：合并提交的第一个父提交就是 GitHub 实际合并到的 base（payload 里的 base.sha 可能已过时）；推 main：event.before
-          COPY_GATE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
-        run: python3 scripts/check-copy.py --report --out "${GITHUB_STEP_SUMMARY:-/dev/null}"
       - name: Verify the shared-part impact gate lists every entry and rejects unregistered callers
         run: python3 tests/test_check_impact.py
       - name: List the entries to retest for changed shared parts (fails when a caller is not registered)
@@ -724,12 +719,6 @@ jobs:
         run: python3 tests/test_pre_push_public_scan.py
       - name: Product map discovers every entry kind and checks each row's values, references and test strength
         run: python3 tests/test_product_map.py
-      - name: Product map gate (every entry registered, still in the code and tested on each end; untested baseline only shrinks) and the entries this change touches
-        env:
-          PRODUCT_MAP_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
-        run: python3 tests/test_check_product_map.py && python3 scripts/check-product-map.py --markdown --out "${GITHUB_STEP_SUMMARY:-/dev/null}"
-      - name: Acceptance registry (scenarios owed per entry attribute, references, evidence freshness; owed baseline only shrinks), resource locks, ledger baseline tool and the real-environment runner
-        run: python3 tests/test_acceptance_locks.py && python3 tests/test_acceptance_ledger.py && python3 tests/test_check_acceptance.py && python3 tests/test_acceptance_run.py && python3 tests/test_acceptance_cc_lines.py && python3 tests/test_acceptance_cc_driver.py && python3 tests/test_acceptance_targets.py && python3 tests/test_acceptance_cc_switch.py && python3 tests/test_acceptance_samples.py && python3 tests/test_acceptance_erp_chain.py && python3 tests/test_acceptance_first_run.py && python3 tests/test_acceptance_dms_booking.py && python3 tests/test_acceptance_operator_listed.py && python3 scripts/check-acceptance.py
       - name: Post-login end-to-end runner keeps passwords out of output, never retries a rejected login and reports a test tenant on the test PC as not tested
         run: python3 tests/test_e2e_runner.py
       - name: Production stress runner books spend, skips cells over budget or that would write Express tonight, and reads tool calls and model usage from session events
@@ -770,3 +759,19 @@ jobs:
         run: python3 tests/test_express_matrix_ci.py
       - name: Check whitespace
         run: git diff --check
+      # 下面几步红了要等用户点头（文案）或真机记录（产品地图、验收证据）才能消，不是改代码就能绿：放在最后，前面的步骤都已跑完；
+      # 彼此之间、前面有步骤红时也照跑（!cancelled()），一次看全欠什么。红照样判整项不通过，不用 continue-on-error
+      - name: Keep new and changed interface copy short and official (changed copy needs the user's go-ahead)
+        if: ${{ !cancelled() }}
+        env:
+          # PR：合并提交的第一个父提交就是 GitHub 实际合并到的 base（payload 里的 base.sha 可能已过时）；推 main：event.before
+          COPY_GATE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+        run: python3 scripts/check-copy.py --report --out "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      - name: Acceptance registry (scenarios owed per entry attribute, references, evidence freshness; owed baseline only shrinks), resource locks, ledger baseline tool and the real-environment runner
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_acceptance_locks.py && python3 tests/test_acceptance_ledger.py && python3 tests/test_check_acceptance.py && python3 tests/test_acceptance_run.py && python3 tests/test_acceptance_cc_lines.py && python3 tests/test_acceptance_cc_driver.py && python3 tests/test_acceptance_targets.py && python3 tests/test_acceptance_cc_switch.py && python3 tests/test_acceptance_samples.py && python3 tests/test_acceptance_erp_chain.py && python3 tests/test_acceptance_first_run.py && python3 tests/test_acceptance_dms_booking.py && python3 tests/test_acceptance_operator_listed.py && python3 scripts/check-acceptance.py
+      - name: Product map gate (every entry registered, still in the code and tested on each end; untested baseline only shrinks) and the entries this change touches
+        if: ${{ !cancelled() }}
+        env:
+          PRODUCT_MAP_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+        run: python3 tests/test_check_product_map.py && python3 scripts/check-product-map.py --markdown --out "${GITHUB_STEP_SUMMARY:-/dev/null}"
