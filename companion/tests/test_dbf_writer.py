@@ -3,13 +3,11 @@
 主体对**合成 VFP 表**(据 dbf_schema 建)跑 → 不依赖客户数据,CI 可跑:写一张 RR →
 读回比字段 / 借贷平衡 / ISRUN+1 / 当日序号 / 白名单拒 / 备份回滚 / 幂等 / reindex 可见。
 
-末尾一个 gold 比对(对真 DATAT 只读副本)验证我们的字段语义假设与 Express 实写一致;
-无副本(env PEARNLY_DATAT_COPY 未设且默认路径不存在)则 skip。
+另有一条拿语料里 Express 自己录的单核字段语义假设;没有语料报「没跑（缺语料）」(_corpus)。
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -23,6 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from companion import dbf_schema as S  # noqa: E402
 from companion import dbf_writer as W  # noqa: E402
 
+from _corpus import native_documents, requires_corpus  # noqa: E402
 from _synth_account import seed_fiscal_year  # noqa: E402
 
 
@@ -256,7 +255,7 @@ def test_cash_purchase_hp(datat):
     assert float(ap.PAYAMT) == 416021.14 and float(ap.REMAMT) == 0.0  # 现购已付
     assert float(ap.RCVAMT) == 416021.14  # 同 Express 原生（12-23 D-26）
     assert (ap.CMPLAPP or "").strip() == "Y" and ap.CMPLDAT == ap.DOCDAT  # 现购当场付清
-    assert float(ap.CSHPAY) == 416021.14
+    assert float(ap.CSHPAY) == 416021.14  # 只对付现金的成立；转账付的原生记 CHQPAY（登记表的 transfer-payment，没改）
     # APBAL 按单别分桶:现购落 HP 月桶(BANKREC 真账反证),错挂 RR 桶=赊购月报虚高。
     ab = _rows(datat, "APBAL", SUPCOD="S001")[0]
     assert float(ab.HP12) == 416021.14
@@ -476,36 +475,19 @@ def test_reindex_row_visible(datat):
     assert len(_rows(datat, "APTRN", DOCNUM=res.docnum)) == 1
 
 
-# ── gold 比对(真 DATAT 副本·无则 skip)────────────────────
-def _gold_dir():
-    p = os.environ.get("PEARNLY_DATAT_COPY") or "D:/datat_dev_copy"
-    d = Path(p)
-    return d if (d / "APTRN.DBF").exists() else None
-
-
-@pytest.mark.skipif(
-    _gold_dir() is None, reason="no DATAT copy (set PEARNLY_DATAT_COPY)"
-)
-def test_gold_field_assumptions_hold():
-    """验证我们的字段语义假设与 Express 实写(RR580101-001/PTT)一致。"""
-    d = _gold_dir()
-    DOC = "RR580101-001"
-    ap = next(r for r in _rows(d, "APTRN", DOCNUM=DOC))
-    base, vat, net = (
-        Decimal(str(ap.AMOUNT)),
-        Decimal(str(ap.VATAMT)),
-        Decimal(str(ap.NETAMT)),
-    )
-    assert (ap.RECTYP or "").strip() == "3"
-    assert Decimal(str(ap.TOTAL)) == base  # TOTAL = 税前
-    assert abs(base + vat - net) <= Decimal("0.02")  # NETAMT = 含税
-    iv = next(r for r in _rows(d, "ISVAT", DOCNUM=DOC))
-    assert (iv.VATREC or "").strip() == "P"
-    gi = {(r.SEQIT or "").strip(): r for r in _rows(d, "GLJNLIT", VOUCHER=DOC)}
-    assert set(gi) == {"0", "3", "6"}
-    assert (gi["0"].TRNTYP or "").strip() == "0"  # 采购借
-    assert (gi["3"].TRNTYP or "").strip() == "0"  # 进项税借
-    assert (gi["6"].TRNTYP or "").strip() == "1"  # 应付贷
+# ── 与 Express 自己录的单比（语料里的账套副本；没有语料报「没跑」，见 _corpus）────────────────────
+@requires_corpus
+def test_native_taxed_credit_purchases_carry_the_amounts_and_entries_we_assume():
+    """直写赊购照的字段假设，拿语料里 Express 录的含税赊购（价不含税）逐张核。"""
+    found = native_documents("APTRN", lambda r: r["RECTYP"] == "3" and r["FLGVAT"] == "2" and r["VATAMT"] and not r["AMTRAT0"])
+    assert len(found) >= 20
+    for name, head, taxes, lines in found:
+        assert abs(head["TOTAL"] - head["NETVAL"]) < 0.02, name  # TOTAL = 税前
+        assert abs(head["NETVAL"] + head["VATAMT"] - head["NETAMT"]) < 0.02, name  # NETAMT = 含税
+        assert {r["VATREC"] for r in taxes} <= {"P"}, name
+        sides = {(r["SEQIT"], r["TRNTYP"]) for r in lines}
+        if sides:  # 还没过账的没有分录
+            assert {("3", "0"), ("6", "1")} <= sides, (name, sides)  # 进项税借、应付贷
 
 
 # ── 分店号跟着供应商档进凭证与税记录(用户 2026-09-27 · 旧项目分店票记到总店名下)──────

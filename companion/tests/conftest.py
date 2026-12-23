@@ -220,3 +220,12 @@ def _no_background_express_repair(monkeypatch):
     from companion import express_repair
 
     monkeypatch.setattr(express_repair, "schedule", lambda *a, **k: None)
+
+
+def pytest_terminal_summary(terminalreporter):
+    """缺语料没跑的比对单列出来：混在 skipped 里没人看见（12-23，原生比对一直默认跳过）。"""
+    from _corpus import NOT_RUN
+
+    missed = [r for r in terminalreporter.stats.get("skipped", []) if NOT_RUN in str(r.longrepr)]
+    if missed:
+        terminalreporter.write_line(f"{NOT_RUN}：{len(missed)} 条与 Express 原生比对的测试没有跑，不算通过；要在有语料的机器上跑。", yellow=True)
