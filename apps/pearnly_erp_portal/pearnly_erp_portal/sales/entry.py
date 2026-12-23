@@ -13,7 +13,7 @@ from frappe.utils import flt, getdate, now, nowdate
 from pearnly_core.execution import state as pearnly_state
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import push as express_push
+from pearnly_erp_portal.express import push as express_push, written
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.masters import document_department
@@ -450,10 +450,11 @@ def _post_stock(doc):
 # ── 作废 / 收款 / 删草稿 ────────────────────────────────────────────────────
 
 
-def cancel(name, reason=None):
+def cancel(name, reason=None, ledger_voided=None):
     doc = access.get_document(name, write=True, lock=True)
     if doc.status != contracts.SUBMITTED:
         frappe.throw(_("Only a submitted document can be cancelled"))
+    written.require(doc, ledger_voided)  # 账本里那张还在就先不作废（12-24，`express.written`）
     if doc.stock_posted_at:
         stock.reverse_movements(ref_type=DOCTYPE, ref_id=doc.name,
                                 client_uuid="sales-doc-void:" + doc.name, reason=reason,

@@ -21,6 +21,7 @@ class PurchaseDocument(Document):
 
     def validate(self):
         ledger_guard.keep_current(self)  # 账本栏只由写账链路写：旧副本保存不盖回（11-28 B ③）
+        ledger_guard.void_checked(self)  # 已写进账本的不经确认不能作废（12-24）
         previous = self.get_doc_before_save()
         if ((self.calculation_version or 0) >= 2 or (previous and (previous.calculation_version or 0) >= 2)) and not self.flags.get("purchase_action"):
             if self.is_new() or (previous and previous.status != "draft") or self.status != "draft":

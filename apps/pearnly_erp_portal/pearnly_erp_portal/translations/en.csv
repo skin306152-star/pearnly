@@ -288,9 +288,11 @@ Check the opening stock row,Check the opening stock row
 Checkbox,Checkbox
 Checked a collection,Checked a collection
 Checked in MR.ERP,Checked in MR.ERP
+Checked in {0}: {1} is voided,Checked in {0}: {1} is voided
 Checked pending items,Checked pending items
 Checked push choices,Checked push choices
 Checked push results,Checked push results
+"Checked, continue","Checked, continue"
 "Checked, not entered","Checked, not entered"
 Checking a collection,Checking a collection
 Checking pending items,Checking pending items
@@ -401,6 +403,9 @@ Confirm opening stock,Confirm opening stock
 Confirm the document before recording a payment,Confirm the document before recording a payment
 Confirmed a collection result,Confirmed a collection result
 Confirmed a push result,Confirmed a push result
+Confirmed checked in {0},Confirmed checked in {0}
+Confirmed void in {0}: {1},Confirmed void in {0}: {1}
+Confirmed void in {0}: {1} (not checked),Confirmed void in {0}: {1} (not checked)
 Confirming a collection result,Confirming a collection result
 Confirming a push result,Confirming a push result
 Contact Details,Contact Details
@@ -2043,6 +2048,7 @@ Void {0} document(s) and reverse their stock movements?,Void {0} document(s) and
 Void {0} selected,Void {0} selected
 Voided,Voided
 Voided {0},Voided {0}
+"Voided, continue","Voided, continue"
 "Voided, not in the total","Voided, not in the total"
 Voucher,Voucher
 WHT amount,WHT amount
@@ -2094,6 +2100,8 @@ Written to Express by an earlier entry: {0},Written to Express by an earlier ent
 Written to Express: {0},Written to Express: {0}
 Written to MR.ERP after it was voided,Written to MR.ERP after it was voided
 Written to MR.ERP: {0}. Void it in MR.ERP under {1},Written to MR.ERP: {0}. Void it in MR.ERP under {1}
+Written to {0} ({1}). Void it in {0} first,Written to {0} ({1}). Void it in {0} first
+Written to {0}. Void it in {0} first,Written to {0}. Void it in {0} first
 "Year, year-month or ALL, per the reset policy","Year, year-month or ALL, per the reset policy"
 Yearly,Yearly
 Yellow,Yellow
@@ -2759,6 +2767,14 @@ express.state.refundPending,Refund to write
 express.state.written,Written
 express.summary.extra,Late receipts
 express.void,Cancel in Express
+express.written.checked,"Checked, continue"
+express.written.confirmedChecked,Confirmed checked in {0}
+express.written.confirmedVoid,Confirmed void in {0}: {1} (not checked)
+express.written.foundVoided,Checked in {0}: {1} is voided
+express.written.stillThere,{1} has not been voided in {0}
+express.written.voidFirst,Written to {0} ({1}). Void it in {0} first
+express.written.voidFirstNoNumber,Written to {0}. Void it in {0} first
+express.written.voided,"Voided, continue"
 goods,Goods
 guide.business.cashier,Cashier
 guide.business.company,Company Details
@@ -3775,6 +3791,7 @@ void,Voided
 {0} selected · total {1},{0} selected · total {1}
 "{0} · Warehouse {1}: need {2}, have {3}","{0} · Warehouse {1}: need {2}, have {3}"
 {0} · counted {1} / {2} · differences {3},{0} · counted {1} / {2} · differences {3}
+{1} has not been voided in {0},{1} has not been voided in {0}
 {1} is due at {2},{1} is due at {2}
 {1} is due soon ({2}),{1} is due soon ({2})
 {1} is overdue ({2}),{1} is overdue ({2})

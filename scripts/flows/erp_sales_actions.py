@@ -7,6 +7,8 @@
 - 另一张已提交、出了库的销售单：「…」菜单「作废」开弹窗填原因确认 → 库里作废、原因是填的那句、出的那 1 件回到账面。
 - 「Express」：新开户（公司接了 Express）打开一张排进账本的销售单点「Express」→ 出弹窗、取状态走 POST、库里写账状态不变；
   老数据（没接 Express）没有这颗按钮、不请求这个接口（同 `erp_document_express.py` 的采购版）。
+- 已写进账本的单（12-24，D-86，`erp_written_lib`）：点「作废」先出确认框，写着账本单号；取消就什么也不变；点「已作废，继续」才问原因、作废，
+  时间线记了一条。结果不明的同样先问。不带确认直连作废、保存都被拒。
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desk_list import ACTION  # noqa: E402
+import erp_written_lib as written  # noqa: E402
 from erp_lib import JS, codes, company, js_value, stock_of, void_documents, warehouses  # noqa: E402
 
 TITLE = "ERP 销售单页头动作：新建、删草稿、收款、作废、Express 弹窗"
@@ -72,12 +75,22 @@ for _ in range(60):
     if frappe.db.get_value("ERP Sales Document", viewing["name"], "ledger_state") != "queued":
         break
     time.sleep(1)
+held = {{key: entry.post(dict(head, is_paid=1, payment_method="cash", lines=[service]), request_id="flow-held-{tag}-" + key)["name"]
+        for key in ("written", "unknown", "entering")}}
+frappe.db.commit()
+for _ in range(60):  # 同上：排进去的推送先走完，再把账本栏摆成要看的样子
+    frappe.db.rollback()
+    if "queued" not in frappe.get_all("ERP Sales Document", filters={{"name": ["in", list(held.values())]}}, pluck="ledger_state"):
+        break
+    time.sleep(1)
+numbers = {{key: frappe.db.get_value("ERP Sales Document", name, "system_no") for key, name in held.items()}}
 rows = {{key: frappe.db.get_value("ERP Sales Document", name, ["name", "system_no", "ledger_state", "ledger_job"], as_dict=True)
         for key, name in (("collecting", collecting["name"]), ("viewing", viewing["name"]), ("voiding", voiding["name"]))}}
-print(json.dumps({{"rows": rows, "draft": draft.name}}, default=str))
+print(json.dumps({{"rows": rows, "draft": draft.name, "held": held, "numbers": numbers}}, default=str))
 """)
     rows = out["rows"]
-    return {"company": co, "warehouse": wh, "product": product, "tag": tag,
+    job = written.mark(lab, manifest["site"], "ERP Sales Document", out["held"])["job"]
+    return {"held": out["held"], "held_nos": out["numbers"], "held_job": job, "company": co, "warehouse": wh, "product": product, "tag": tag,
             "before": stock_of(lab, manifest["site"], product, wh) + 1,  # 作废后应回到「卖出前」= 现在 + 1
             "linked": bool(manifest.get("express_linked")),
             "collecting": rows["collecting"]["name"], "collecting_no": rows["collecting"]["system_no"],
@@ -89,7 +102,8 @@ print(json.dumps({{"rows": rows, "draft": draft.name}}, default=str))
 
 def cleanup(lab, manifest, params):
     """这一遍开的销售单：作废（成功、失败、超时都跑，`run.run_flow`），不积成这个月等着录的单。"""
-    void_documents(lab, manifest["site"], [params["collecting"], params["viewing"], params["voiding"]], "ERP Sales Document")
+    written.clean(lab, manifest["site"], "ERP Sales Document", params["held"], params["held_job"])
+    void_documents(lab, manifest["site"], [params["collecting"], params["viewing"], params["voiding"], *params["held"].values()], "ERP Sales Document")
 
 
 def steps(params, camera_code=None):
@@ -135,6 +149,17 @@ if(!await open({v['voiding']}, {v['voiding_no']})) return {{error:'stocked sale 
 const via=await action(__('trade.void')); if(!via) return {{error:'no Void item'}};
 const done=await dialog({{reason: {v['reason']}}}); if(!done) return {{error:'no cancel dialog'}};
 return {{via, ...done}};"""},
+        {"name": "已写进的作废", "shot": True, "file": "written-void", "js": JS + ACTION + OPEN + DIALOG + written.WARN + f"""
+if(!await open({js_value(params['held']['written'])}, {js_value(params['held_nos']['written'])})) return {{error:'written sale did not open '+window.__opened}};
+await action(__('trade.void')); const asked=await warn(); if(!asked) return {{error:'no confirm for a written sale'}};
+await press(words.cancel); const stayed=!all('.modal.show')[0];
+await action(__('trade.void')); await warn(); await press(words.voided);
+const done=await dialog({{reason: {v['reason']}}}); if(!done) return {{error:'no reason dialog after confirming', asked}};
+return {{asked, words, stayed, ...done}};"""},
+        {"name": "结果不明的作废", "js": JS + ACTION + OPEN + written.WARN + f"""
+if(!await open({js_value(params['held']['unknown'])}, {js_value(params['held_nos']['unknown'])})) return {{error:'unknown sale did not open '+window.__opened}};
+await action(__('trade.void')); const asked=await warn(); if(!asked) return {{error:'no confirm for an unknown result'}};
+await press(words.cancel); return {{asked, words, left: !!all('.modal.show')[0]}};"""},
     ]
 
 
@@ -150,6 +175,16 @@ def judge(params, results, camera_code=None):
          "ok": (by.get("收款") or {}).get("method_shown") == []},
         {"case": "collection and cancel dialogs closed without a message", "seen": {k: by.get(k) for k in ("收款", "作废")},
          "ok": all((by.get(k) or {}).get("open") is False and not (by.get(k) or {}).get("msg") for k in ("收款", "作废"))},
+    ]
+    first, unknown = by.get("已写进的作废") or {}, by.get("结果不明的作废") or {}
+    words, asked, second = first.get("words") or {}, first.get("asked") or {}, unknown.get("asked") or {}
+    checks += [
+        {"case": "a written sale asks to void the ledger document first, naming it", "seen": first,
+         "ok": bool(words) and asked.get("body") == words["first"] and set(asked.get("buttons") or []) == {words["voided"], words["cancel"]}
+         and first.get("stayed") is True and first.get("open") is False and not first.get("msg")},
+        {"case": "an unknown result asks to check first, and cancelling leaves the page as it was", "seen": unknown,
+         "ok": bool(words) and second.get("body") == words["unknown"]
+         and set(second.get("buttons") or []) == {words["checked"], words["cancel"]} and unknown.get("left") is False},
     ]
     if params["linked"]:
         checks += [{"case": "the Express dialog opens and asks by POST", "seen": express,
@@ -170,6 +205,11 @@ print(json.dumps({{"draft": bool(frappe.db.exists("ERP Sales Document", {params[
 """)
     after = stock_of(lab, manifest["site"], params["product"], params["warehouse"])
     col, view = got["collecting"], got["viewing"]
+    held = written.probe(lab, manifest["site"], "ERP Sales Document", USER, params["held"],
+                         "frappe.get_attr('pearnly_erp_portal.sales.api.api_cancel_sale')(name=name, reason='x')")
+    voided = lab.python(manifest["site"], f"""
+print(json.dumps({{"status": frappe.db.get_value("ERP Sales Document", {params['held']['written']!r}, "status")}}))
+""")
     return [
         {"case": "the deleted draft is gone", "saved": got["draft"], "ok": got["draft"] is False},
         {"case": "the collection dialog recorded 50 by transfer", "saved": col,
@@ -178,5 +218,8 @@ print(json.dumps({{"draft": bool(frappe.db.exists("ERP Sales Document", {params[
          "ok": (view.get("ledger_state") or "") == params["state"] and (view.get("ledger_job") or "") == params["job"]},
         {"case": "cancel voided the sale with the typed reason", "saved": got["voiding"],
          "ok": got["voiding"].get("status") == "void" and got["voiding"].get("void_reason") == params["reason"]},
+        {"case": "the confirmed void went through and noted the ledger number", "saved": {**voided, "notes": held["notes"]},
+         "ok": voided["status"] == "void" and any(written.NUMBER in note for note in held["notes"])},
+        {"case": "without a confirmation every direct way is refused and nothing changed", "saved": held, "ok": written.refused(held)},
         {"case": "cancel put the sold unit back", "saved": {"before": params["before"], "after": after}, "ok": after == params["before"]},
     ]

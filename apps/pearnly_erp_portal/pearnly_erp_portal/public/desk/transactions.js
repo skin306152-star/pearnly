@@ -311,6 +311,31 @@
 		if (row?.ledger_waiting === "express_open") return __("express.error.ACCOUNT_BUSY_LOCKED");
 		return QUEUED_PERSON_WAITS.includes(reason) ? __(EXPRESS_REASONS[reason]) : p.waiting_computer(reason);
 	};
+	// 采购 / 销售单作废、修订前（用户 12-24）：已写进账本或结果不明的，先确认账本里那张已经作废。回确认码（交给作废 / 修订接口，服务端在锁里
+	// 再核）；不用确认回空串；取消、或正在写要等一会儿的回 null（不往下做）。``confirmed``：刚确认过的，样子没变就不再问（服务端核）。确认后服务端去 Express 核一次，那张还在的报出来、不往下做
+	p.ledger_confirm = async (doctype, name, {confirmed, amending} = {}) => {
+		const api = "pearnly_erp_portal.express.api.";
+		const held = await p.call(api + "ledger_hold", {doctype, name, confirmed: confirmed || undefined}, "POST");
+		if (!held?.kind) return confirmed || "";
+		if (held.kind === "writing") {
+			if (!amending) return "";
+			frappe.msgprint(p.escape(held.message));
+			return null;
+		}
+		const said = await new Promise(resolve => {
+			let yes = false;
+			const dialog = frappe.warn(held.ledger, p.escape(held.message), () => {yes = true;},
+				__(held.kind === "written" ? "express.written.voided" : "express.written.checked"));
+			dialog.onhide = () => resolve(yes);
+		});
+		if (!said) return null;
+		frappe.dom.freeze();
+		try {
+			return (await p.call(api + "ledger_voided", {doctype, name}, "POST"))?.confirm || "";
+		} catch (error) { globalThis.pearnlyCaught?.(error, "transactions");
+			return null;  // 还在账本里（或没核成）：原因已弹出
+		} finally { frappe.dom.unfreeze(); }
+	};
 	p.express = async (doctype, name, reload, original) => {
 		const api = "pearnly_erp_portal.express.api.";
 		const read = (picked = []) => p.call(api + "document_express",

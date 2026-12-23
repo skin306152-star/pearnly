@@ -351,14 +351,11 @@ def _void(ctx, direction, code, reason) -> dict:
 
 
 def _being_written(direction, name) -> bool:
-    """这张单的写账件已被电脑领走、正在写：作废撤不回它（`express.push.void` 只撤排队中 / 转人工的），写成后就成了「ERP 作废、
-    账本还在」。这种不在 CC 里作废（主会话 11-30 ①）。没有写账件、件还在排队或转人工的照常作废。"""
-    from pearnly_core.cc_desktop import jobs
+    """这张单已在账本里、可能在、或正在写：作废撤不回它，写成后就成了「ERP 作废、账本还在」。这种不在 CC 里作废 / 修改（主会话
+    11-30 ①）；判据同网页（`express.written.hold`，12-24：排着但结果不明的也算，原来漏了，修改会写出第二张）。"""
+    from pearnly_erp_portal.express import written
 
-    doctype = "ERP Sales Document" if direction == SALES else "Purchase Document"
-    job_name = frappe.db.get_value(doctype, name, "ledger_job")
-    job = jobs.find_by_name(job_name) if job_name else None
-    return bool(job) and job.get("status") not in ("queued", "manual", "cancelled")
+    return written.hold("ERP Sales Document" if direction == SALES else "Purchase Document", name) is not None
 
 
 def _fill(ctx, direction, code) -> dict:

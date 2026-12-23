@@ -143,7 +143,7 @@ class World:
 
     def erp_doc_cancel(self, params):
         jobs = [{"name": "J-1", "status": "success"}]
-        return {"ok": True, "cancelled": {"name": params["doc"], "status": "void"}, "before": {"ledger_state": "written"},
+        return {"ok": True, "refused": f"HP691115-001 {self.invoice}", "cancelled": {"name": params["doc"], "status": "void"}, "before": {"ledger_state": "written"},
                 "after": {"ledger_state": "written", "ledger_docnum": "HP691115-001" if params["kind"] == "purchase" else self.invoice},
                 "jobs_before": jobs, "jobs_after": jobs + ([{"name": "J-2", "status": "queued"}] if self.break_at == "cancel-job" else [])}
 

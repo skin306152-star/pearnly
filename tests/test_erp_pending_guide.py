@@ -402,9 +402,18 @@ class VoidAndPrint(Base):
         _module("frappe.utils.pdf", get_pdf=lambda html, options=None: b"%PDF")
         frappe.get_doc = lambda doctype, name: types.SimpleNamespace(get_content=lambda: b"%PDF-voucher")
         STATE["jobs"] = {}
-        frappe.db.get_value = lambda doctype, name, field: next(
-            (row.get(field) for rows in DOCS.values() for row in rows if row["name"] == name), None)
-        _module("pearnly_core.cc_desktop.jobs", find_by_name=lambda name: STATE["jobs"].get(name))
+
+        class Row(dict):
+            __getattr__ = dict.get
+
+        def get_value(doctype, name, field, as_dict=False, for_update=False):
+            row = next((row for rows in DOCS.values() for row in rows if row["name"] == name), {})
+            return Row({key: row.get(key) for key in field}) if as_dict else row.get(field)
+
+        frappe.db.get_value = get_value
+        frappe.db.sql = lambda query, values, as_dict=False: [  # 这张单的写账件（`express.written`）
+            Row(name=job, reason="", **STATE["jobs"][job]) for job in (get_value(values[0], values[1], "ledger_job"),) if job in STATE["jobs"]]
+        _module("pearnly_core.cc_desktop.jobs", JOB="Pearnly CC Job", unknown=lambda job: job.get("unknown", False))
 
     def opened(self, action, direction):
         name = run.start(SESSION, "documents")["run"]
@@ -445,7 +454,7 @@ class VoidAndPrint(Base):
 
     def test_a_document_the_computer_is_writing_is_not_voided(self):
         DOCS["purchase"][-3]["ledger_job"] = "JOB-8"            # PD-8 录入中
-        STATE["jobs"]["JOB-8"] = {"status": "claimed"}
+        STATE["jobs"]["JOB-8"] = {"status": "leased"}
         name, found = self.opened("void", "purchase")
         run.answer(name, {"item": "P:PD-8"})
         found = run.answer(name, {"reason": "dup"})
@@ -508,7 +517,7 @@ class NewAndAmend(VoidAndPrint):
             {"name": "LI-AM", "status": "ready"}
         single = frappe.db.get_value
 
-        def get_value(doctype, name, field, as_dict=False):
+        def get_value(doctype, name, field, as_dict=False, for_update=False):
             if isinstance(field, list):
                 row = next((row for rows in DOCS.values() for row in rows if row["name"] == name), None)
                 return Doc({key: row.get(key) for key in field}) if row else None
@@ -544,10 +553,18 @@ class NewAndAmend(VoidAndPrint):
         name, found = self.opened("amend", "purchase")
         found = run.answer(name, {"item": "P:PD-8"})
         DOCS["purchase"][-3].update(ledger_job="JOB-8")
-        STATE["jobs"]["JOB-8"] = {"status": "claimed"}                        # 电脑已领走在写
+        STATE["jobs"]["JOB-8"] = {"status": "leased"}                        # 电脑已领走在写
         run.confirm(name, found["version"])
         self.assertEqual((STATE["amend"], STATE["started"]), ([], []))
         self.assertFalse(guide.amendable("PD-8"))
+
+    def test_a_document_that_may_already_be_written_is_not_amended_while_it_shows_as_entering(self):
+        """电脑领走后没回执、又排着的：单据显示「录入中」，但账本里可能已有这张。原来放行，新单照写成第二张（12-24 实验栈两张）。"""
+        DOCS["purchase"][-3].update(ledger_job="JOB-8")
+        STATE["jobs"]["JOB-8"] = {"status": "queued", "unknown": True}
+        self.assertFalse(guide.amendable("PD-8"))
+        STATE["jobs"]["JOB-8"] = {"status": "queued"}
+        self.assertTrue(guide.amendable("PD-8"))
 
 
 if __name__ == "__main__":

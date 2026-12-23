@@ -288,9 +288,11 @@ Check the opening stock row,请检查此期初明细
 Checkbox,勾选
 Checked a collection,查看了收款结果
 Checked in MR.ERP,已在 MR.ERP 核对
+Checked in {0}: {1} is voided,已在 {0} 核对：{1} 已作废
 Checked pending items,查看了待处理
 Checked push choices,查看了推送前要选的项
 Checked push results,查看了推送结果
+"Checked, continue",已核对，继续
 "Checked, not entered",已核对，未入账
 Checking a collection,正在查看收款结果
 Checking pending items,正在查看待处理
@@ -401,6 +403,9 @@ Confirm opening stock,确认入账
 Confirm the document before recording a payment,记录付款前请先提交单据
 Confirmed a collection result,确认了收款结果
 Confirmed a push result,确认了推送结果
+Confirmed checked in {0},已确认在 {0} 核对
+Confirmed void in {0}: {1},已确认在 {0} 作废：{1}
+Confirmed void in {0}: {1} (not checked),已确认在 {0} 作废：{1}（未能核对）
 Confirming a collection result,正在确认收款结果
 Confirming a push result,正在确认推送结果
 Contact Details,联系方式
@@ -2043,6 +2048,7 @@ Void {0} document(s) and reverse their stock movements?,确定要作废选中的
 Void {0} selected,作废选中的 {0} 张
 Voided,已作废
 Voided {0},已作废 {0} 张
+"Voided, continue",已作废，继续
 "Voided, not in the total",已撤销，不计入合计
 Voucher,单据
 WHT amount,预扣税额
@@ -2094,6 +2100,8 @@ Written to Express by an earlier entry: {0},之前的写入已写进 Express：{
 Written to Express: {0},已写入 Express：{0}
 Written to MR.ERP after it was voided,作废后已写进 MR.ERP
 Written to MR.ERP: {0}. Void it in MR.ERP under {1},已写进 MR.ERP：{0}，请在 MR.ERP「{1}」里作废
+Written to {0} ({1}). Void it in {0} first,已写进 {0}（{1}）。请先在 {0} 作废此单据
+Written to {0}. Void it in {0} first,已写进 {0}。请先在 {0} 作废此单据
 "Year, year-month or ALL, per the reset policy",年、年月或 ALL，按重置策略
 Yearly,每年
 Yellow,黄
@@ -2759,6 +2767,14 @@ express.state.refundPending,待写退货
 express.state.written,已写入
 express.summary.extra,补单
 express.void,Express 作废
+express.written.checked,已核对，继续
+express.written.confirmedChecked,已确认在 {0} 核对
+express.written.confirmedVoid,已确认在 {0} 作废：{1}（未能核对）
+express.written.foundVoided,已在 {0} 核对：{1} 已作废
+express.written.stillThere,{0} 中的 {1} 尚未作废
+express.written.voidFirst,已写进 {0}（{1}）。请先在 {0} 作废此单据
+express.written.voidFirstNoNumber,已写进 {0}。请先在 {0} 作废此单据
+express.written.voided,已作废，继续
 goods,货物
 guide.business.cashier,收银
 guide.business.company,公司资料
@@ -3775,6 +3791,7 @@ void,已作废
 {0} selected · total {1},已选 {0} 张 · 合计 {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · 仓 {1}：需要 {2}，现有 {3}
 {0} · counted {1} / {2} · differences {3},{0} · 已盘点 {1} / {2} · 差异 {3}
+{1} has not been voided in {0},{0} 中的 {1} 尚未作废
 {1} is due at {2},卡片「{1}」将在 {2} 到期
 {1} is due soon ({2}),卡片「{1}」即将到期（{2}）
 {1} is overdue ({2}),卡片「{1}」已过期（{2}）
