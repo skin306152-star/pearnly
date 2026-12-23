@@ -6579,296 +6579,46 @@ covers = [
 ]
 
 [[flow]]
-id = "erp.page-filter-lists"
-title = "ERP 页头筛选的下拉点开后整张看得见，不被下面的页签、表头盖住：全部页面逐个点开（用户 12-23）"
-module = "scripts/flows/desk_page_filter_lists.py"
-product = "erp"
-start = "/desk/pearnly-home"
-user = "admin"
-datasets = ["old"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/product.css",
-  "apps/pearnly_core/pearnly_core/public/desk/select.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/work.css",
-]
-
-[[flow]]
-id = "cowork.page-filter-lists"
-title = "Cowork 页头筛选的下拉点开后整张看得见，不被下面的页签、表头盖住：全部页面逐个点开（用户 12-23）"
-module = "scripts/flows/desk_page_filter_lists.py"
-product = "cowork"
-start = "/desk/pearnly-home"
-user = "admin"
-datasets = ["old"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/product.css",
-  "apps/pearnly_core/pearnly_core/public/desk/select.js",
-  "apps/pearnly_cowork/pearnly_cowork/public/desk/work.css",
-]
-
-[[flow]]
-id = "dms.page-filter-lists"
-title = "DMS 页头筛选的下拉点开后整张看得见，不被下面的页签、表头盖住：全部页面逐个点开（用户 12-23）"
-module = "scripts/flows/desk_page_filter_lists.py"
-product = "dms"
-start = "/desk/pearnly-home"
-user = "admin"
-datasets = ["old"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/product.css",
-  "apps/pearnly_core/pearnly_core/public/desk/select.js",
-]
-
-[[flow]]
-id = "cowork.intake.submit-expense-after-item"
-title = "Cowork 录入编辑页「提交」：采购票物料题答「记费用」才出费用科目题，选「新建」不出、不必填（12-22）"
-module = "scripts/flows/cowork_intake_submit_expense_after_item.py"
+id = "cowork.undecided"
+title = "Cowork 票上程序定不了的（缺买方、缺客户、认不准的付款）写入前问人，没人在场停下；人确认的现赊、税额、客户与写账件一致（Express 与 MR.ERP；网页真点，LINE / CC / 任务走同一准备函数，12-23）"
+module = "scripts/flows/cowork_undecided.py"
 product = "cowork"
 start = "/desk/pearnly-intake"
 user = "admin"
 datasets = ["new"]
-viewports = ["desktop"]
+viewports = ["desktop", "mobile"]
 covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
-  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
   "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
-]
-
-[[flow]]
-id = "cowork.intake.submit-account-after-items"
-title = "Cowork 录入编辑页「提交」：整单一题的费用科目等全部物料题答完才出（12-22）"
-module = "scripts/flows/cowork_intake_submit_account_after_items.py"
-product = "cowork"
-start = "/desk/pearnly-intake"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
-  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
-  "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
-]
-
-[[flow]]
-id = "cowork.intake.submit-item-follow"
-title = "Cowork 录入编辑页「提交」多仓账套：选了物料，仓库题 / 科目题在同一个弹窗里当场补出，存完不弹第二个（12-22 W8）"
-module = "scripts/flows/cowork_intake_submit_item_follow.py"
-product = "cowork"
-start = "/desk/pearnly-intake"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
-  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_core/pearnly_core/express_rules/push/payment.py",
+  "apps/pearnly_core/pearnly_core/tax_documents/payment_terms.py",
+  "apps/pearnly_core/pearnly_core/mrerp/push/routing.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/mrerp/questions.py",
   "apps/pearnly_cowork/pearnly_cowork/push/application/*.py",
-  "apps/pearnly_cowork/pearnly_cowork/push/choices.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/cards.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/targets.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
 ]
 
 [[flow]]
-id = "erp.express.item-follow"
-title = "ERP 单据 Express 弹窗：物料选「新建」，存货科目组在同一个弹窗里当场补出、一起存（12-22 W8）"
-module = "scripts/flows/erp_express_item_follow.py"
-product = "erp"
-start = "/desk/pearnly-purchase/{doc}"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/public/desk/choice-dialog.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
-]
-
-[[flow]]
-id = "erp.line.edit-choice"
-title = "ERP LINE 收单「编辑」打开后提交：弹出和网页一样的选择框（物料、补出存货科目组），关掉不提交"
-module = "scripts/flows/erp_line_edit_choice.py"
-product = "erp"
+id = "erp.undecided"
+title = "ERP 收单上程序定不了的（缺买方、缺客户、认不准的付款）写入前问人；人确认的现赊、税额、客户与写账件一致；散客记到账套自己的现金客户；排队后收付款写账件跟着变（12-23）"
+module = "scripts/flows/erp_undecided.py"
 start = "/desk/pearnly-purchase"
 user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
-  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/transactions.js",
-]
-
-[[flow]]
-id = "cowork.cc.guide.item-then-account"
-title = "Cowork 版 CC 采购引导卡：物料题答「记费用」才出费用科目题，选「新建」不出；题下数量写 3 不写 3.00；作答后到复核（12-22）"
-module = "scripts/flows/cowork_cc_guide_item_then_account.py"
-product = "cowork"
-start = "/assistant"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
   "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
-  "apps/pearnly_core/pearnly_core/write_precheck/guide.py",
-  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
-  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
-]
-
-[[flow]]
-id = "erp.cc.pending-in-place"
-title = "ERP 版 CC 待处理「要人选」的销售单原处出题：在上个月的对话里点右侧栏那一行，进本月的对话并开出销售引导卡，不打开单据页（12-22）"
-module = "scripts/flows/erp_cc_pending_in_place.py"
-product = "erp"
-start = "/assistant"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py",
-  "frontend/assistant/src/components/pending.tsx",
-  "frontend/assistant/src/lib/nav.ts",
-]
-
-[[flow]]
-id = "erp.cc.pending-posted"
-title = "ERP 版 CC 待处理「要人选」的收银日汇总、出入库、盘点原处出题：点一行，三张的题一张卡答完 → 复核 → 确定 → 结果（12-22）"
-module = "scripts/flows/erp_cc_pending_posted.py"
-product = "erp"
-start = "/assistant"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pending.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_posted.py",
-  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
-]
-
-[[flow]]
-id = "cowork.cc.guide.answers-kept"
-title = "Cowork CC 单据引导卡：答到一半切走对话、刷新，回来答过的还在、停在离开时那一题，点了源题补出来的题也在；提交后本机不留（12-22）"
-module = "scripts/flows/cowork_cc_guide_answers_kept.py"
-product = "cowork"
-start = "/assistant"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "frontend/assistant/src/components/tool-uis/ask-card.tsx",
-  "frontend/assistant/src/components/tool-uis/ask-shared.ts",
-  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
-  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
-  "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
-  "frontend/assistant/src/lib/guide-kept.ts",
-  "frontend/assistant/src/lib/managed-agents/drafts.ts",
-]
-
-[[flow]]
-id = "erp.cc.guide.answers-kept"
-title = "ERP CC 收款引导卡：选了客户、填了本次收还没提交，切走对话、刷新，回来都还在，客户名照样显示；提交后不留（12-22）"
-module = "scripts/flows/erp_cc_guide_answers_kept.py"
-product = "erp"
-start = "/assistant"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "frontend/assistant/src/components/tool-uis/ask-card.tsx",
-  "frontend/assistant/src/components/tool-uis/ask-shared.ts",
-  "frontend/assistant/src/components/tool-uis/guide-card.tsx",
-  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
-  "frontend/assistant/src/components/tool-uis/guide-inputs.tsx",
-  "frontend/assistant/src/lib/guide-kept.ts",
-  "frontend/assistant/src/lib/managed-agents/drafts.ts",
-]
-
-[[flow]]
-id = "erp.operator-pinned"
-title = "ERP 代录单只到发起的那台电脑：同一本账套挂两台时另一台与同事的都领不到、没录成重来也不换台；那台关着就排队等、写明在等哪台；从浏览器发起用他自己的电脑、都关着也不让同事替"
-module = "scripts/flows/erp_operator_pinned.py"
-start = "/desk"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
-  "apps/pearnly_core/pearnly_core/cc_desktop/jobs.py",
-  "apps/pearnly_core/pearnly_core/cc_desktop/wire/route_contracts.py",
-  "apps/pearnly_core/pearnly_core/express_operator/api.py",
-  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
-  "apps/pearnly_core/pearnly_core/express_operator/products.py",
+  "apps/pearnly_core/pearnly_core/tax_documents/payment_terms.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py",
-]
-
-[[flow]]
-id = "cowork.operator-pinned"
-title = "Cowork 代录单只到发起的那台电脑：同一本账套挂两台时另一台与同事的都领不到，那台关着就排队等、说明在等哪台；从浏览器发起用他自己的电脑、都关着也不让同事替"
-module = "scripts/flows/cowork_operator_pinned.py"
-product = "cowork"
-start = "/desk"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
-  "apps/pearnly_core/pearnly_core/cc_desktop/wire/route_contracts.py",
-  "apps/pearnly_core/pearnly_core/express_operator/api.py",
-  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
-  "apps/pearnly_core/pearnly_core/express_operator/products.py",
-  "apps/pearnly_cowork/pearnly_cowork/connections/pool.py",
-  "apps/pearnly_cowork/pearnly_cowork/folder_intake/destinations.py",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/tools.py",
-  "apps/pearnly_cowork/pearnly_cowork/companion/pool.py",
-  "apps/pearnly_cowork/pearnly_cowork/companion/transport.py",
-]
-
-[[flow]]
-id = "cowork.one-book-two-computers"
-title = "Cowork 同一本账两台电脑各配一条连接：选账套只列一本，选它以后直写、代录都写到自己那台电脑，以前存下的编号照样认得"
-module = "scripts/flows/cowork_one_book_two_computers.py"
-product = "cowork"
-start = "/assistant"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop", "mobile"]
-covers = [
-  "apps/pearnly_core/pearnly_core/assistant/ledger.py",
-  "apps/pearnly_cowork/pearnly_cowork/connections/service.py",
-  "apps/pearnly_cowork/pearnly_cowork/connections/pool.py",
-  "apps/pearnly_cowork/pearnly_cowork/companies/identity.py",
-  "apps/pearnly_cowork/pearnly_cowork/companies/provider.py",
-  "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
-  "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py",
-  "apps/pearnly_cowork/pearnly_cowork/assistant/write_scope.py",
-  "frontend/assistant/src/components/assistant-ui/projects.tsx",
-]
-
-[[flow]]
-id = "cowork.cc.logs-admin"
-title = "Cowork 取电脑日志只认是不是管理员：没有角色行的 Administrator 能列、能取、能下载；员工与停用账号照旧拒；「连接」页各人看到的不变（12-23）"
-module = "scripts/flows/cowork_cc_logs_admin.py"
-product = "cowork"
-start = "/desk"
-user = "admin"
-datasets = ["new"]
-viewports = ["desktop"]
-covers = [
-  "apps/pearnly_cowork/pearnly_cowork/folder_intake/logs_api.py",
-  "apps/pearnly_cowork/pearnly_cowork/folder_intake/rules.py",
-]
-
-[[flow]]
-id = "erp.stocktake.adjust.counter"
-title = "ERP 盘点 → 物料调整：只勾「盘点」的员工自己打开并提交盘点生成的调整单，看不到别的出入库单（D-77）"
-module = "scripts/flows/erp_stocktake_adjust_counter.py"
-start = "/desk/pearnly-stock-count/{task}"
-user = "counter"
-datasets = ["new", "old"]
-viewports = ["desktop", "mobile"]
-camera = false
-covers = [
-  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
-  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/access.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/recognition.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/entry.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/entry.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
 ]

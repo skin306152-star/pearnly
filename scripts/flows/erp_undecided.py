@@ -1,0 +1,232 @@
+"""流程用例：ERP 收单上程序定不了的事，写入前交给人；人确认的现 / 赊、税额、客户就是写账件里的（12-23）。
+
+造数据（只用 new 数据集，公司接了 Express；账套资料里一家客户、一家供应商、一个现金客户，编造）：
+1. 页面：CC 放进来的采购完整税票没读到买方，点「编辑」打开 → 弹「未读到买方…」、没有预选；选「抵扣」→ 勾上 Tax Invoice、去掉「不可抵扣的
+   进项税」那一行；提交 → 写账件税额 7。
+2. 服务端（CC 引导、LINE 出卡前、代录开始前同一份判定）：缺买方答「记费用」→ 税 0，同一家下一张照样问；缺客户的税票没选提交不了，选「散客」
+   → 记到账套的现金客户，选客户 → 记到它；收据没有客户 → 不问、记到账套的现金客户、不新建；账套里有两个现金客户 → 问一次就记住。
+3. 六种付款写法（经识别转换）× 采购 / 销售：认得准的照票面，认不准的留着问，写账件单据类型与单据一致。
+4. 排队后点已付 / 撤销：写账件跟着变；电脑领走了的不变。
+cleanup 还原账套资料、作废单、删答案。不连 Express、不调模型。
+"""
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from erp_lib import JS, void_documents  # noqa: E402
+from written_check_lib import same  # noqa: E402
+
+TITLE = "ERP 收单上程序定不了的（缺买方、缺客户、认不准的付款）写入前问人；人确认的现赊、税额、客户与写账件一致，收付款变了写账件跟着变"
+USER = "admin@erp.regression"
+TAX = "0105561000098"  # 编造
+PAY = {"unpaid": "credit", "ไม่ใช่เงินสด": None, "[ ] cash [x] transfer": "cash", "□ เงินสด □ เช็ค □ โอน": None,
+       "☑ เงินสด ☐ เครดิต": "cash", "card": "cash"}
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def prepare(lab, manifest):
+    tag, company = uuid.uuid4().hex[:6], manifest["company"]
+    return lab.python(manifest["site"], f"""
+import base64, hashlib, os, uuid
+from pearnly_core.cc_desktop import jobs
+from pearnly_core.express_rules.push import choices as rules
+from pearnly_core.write_precheck import contracts as card
+from pearnly_erp_portal.express import choices, facts, operator, precheck, push, target
+from pearnly_erp_portal.integrations import intake
+from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.purchasing import entry as buy, recognition
+from pearnly_erp_portal.recognition import claude
+from pearnly_erp_portal.sales import entry as sell
+frappe.set_user({USER!r})
+company = {company!r}
+companies.set_active_company(company)
+key = target.pick(push._company(company), frappe.utils.nowdate())["book"]["key"]
+path = facts._path(key); backup = path + ".flow-{tag}"
+if os.path.exists(path): os.replace(path, backup)
+CASH = {{"code": "CASH-1", "name": "เงินสด", "tax_id": "", "branch": ""}}
+def book(*extra):
+    facts.save(key, {{"version": 2, "customers": [{{"code": "C-UD", "name": "Flow undecided", "tax_id": {TAX!r}, "branch": "00000"}}, *extra],
+        "suppliers": [{{"code": "S-UD", "name": "Flow undecided", "tax_id": {TAX!r}, "branch": "00000"}}], "departments": [], "products": [],
+        "facts": {{"accounts": [{{"code": c, "name": c, "type": c[0]}} for c in ("11-01-01-00", "11-02-01-00", "11-04-01-00", "41-01-00-00",
+                       "11-03-01-00", "21-04-01-00", "51-03-00-00", "21-01-01-00", "11-06-01-00")],
+                  "mapping": {{"revenue_acc": "41-01-00-00", "ar_acc": "11-03-01-00", "vat_output_acc": "21-04-01-00", "fallback_acc": "51-03-00-00",
+                              "ap_acc": "21-01-01-00", "vat_input_acc": "11-06-01-00"}},
+                  "catalog": {{"isacc_candidates": [], "fingerprint": {{"stock_master_count": 0}}}}}}}})
+book(CASH)
+customer = frappe.get_doc({{"doctype": "ERP Customer", "customer_name": "Flow undecided", "tax_id": {TAX!r}, "branch_type": "hq", "is_active": 1,
+    "party_type": "company", "express_company": company, "express_code": "C-UD"}}).insert(ignore_permissions=True).name
+supplier = frappe.get_doc({{"doctype": "ERP Supplier", "supplier_name": "Flow undecided", "tax_id": {TAX!r}, "branch_type": "head_office",
+    "is_active": 1, "express_company": company, "express_code": "S-UD"}}).insert(ignore_permissions=True).name
+def forget():
+    for r in frappe.get_all(choices.CHOICE, filters={{"company": company}}, fields=["name", "subject"]):
+        if {TAX!r} in (r.subject or "") or "walkin" in (r.subject or ""): frappe.delete_doc(choices.CHOICE, r.name, ignore_permissions=True, force=True)
+    choices.remember(company, "account", rules.item_subject("purchase", {TAX!r}, "Flow undecided", "Flow service"), "51-03-00-00", "Flow service")
+    choices.remember(company, "account", rules.item_subject("purchase", {TAX!r}, "Flow undecided", recognition._vat_line_name()), "51-03-00-00", "VAT")
+    frappe.db.commit()
+forget()
+DT = {{"purchase": "Purchase Document", "sales": "ERP Sales Document"}}
+documents, intakes = [], []
+def receive(direction, source="cc", **kw):
+    t = uuid.uuid4().hex[:8]
+    file = frappe.get_doc({{"doctype": "File", "file_name": "ud-%s.png" % t, "is_private": 1, "content": base64.b64decode({PIXEL!r})}}).insert(ignore_permissions=True)
+    them = ({{"buyer_name": "Flow undecided", "buyer_tax_id": {TAX!r}, "party_type": "company", "doc_kind": "receipt", "vat_rate": 7}} if direction == "sales"
+            else {{"supplier_name": "Flow undecided", "supplier_tax_id": {TAX!r}, "doc_kind": "purchase_invoice", "doc_no": "UD-" + t,
+                  "buyer_name": "Us", "buyer_tax_id": frappe.db.get_value("ERP Company", company, "tax_id")}})
+    result = {{"doc_date": frappe.utils.nowdate(), "document_type": "tax_invoice", "has_vat": True, "read_has_vat": True, "price_mode": "exclusive",
+              "price_includes_vat": 0, "printed": {{"subtotal": "100", "vat": "7", "total": "107"}}, **them,
+              "lines": [{{"item_type": "service", "description": "Flow service", "qty": 1, "unit_price": 100, "vat_rate": 7}}], **kw}}
+    if direction == "purchase": recognition._finish(result)
+    chosen = {{"lines": [{{"item_type": "service", "product": None, "new": False, "decided": True}} for _row in result["lines"]]}}
+    n = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direction": direction, "sent_by": {USER!r}, "language": "en", "media_type": "image",
+        "company": company, "party": "@doc", "source": source, "session_id": "flow-{tag}", "is_paid": 1, "payment_method": "cash", "source_file": file.file_url,
+        "source_file_name": file.name, "file_hash": hashlib.sha256(t.encode()).hexdigest(), "received_at": frappe.utils.now(),
+        "line_choices": json.dumps(chosen), "result": json.dumps(result, ensure_ascii=False, default=str)}}).insert(ignore_permissions=True).name
+    intakes.append(n); frappe.db.commit(); return n
+def items(n): return card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, n)))
+def asked(n): return [[i["kind"], i.get("value") or "", i.get("source") or ""] for i in items(n)]
+def say(n, **values):
+    rows = [{{"kind": i["kind"], "subject": i["subject"], "value": values[i["kind"]], "label": i.get("label") or ""}} for i in items(n) if i["kind"] in values]
+    precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + n: rows}}); frappe.db.commit()
+def job(direction, name):
+    try: push.send(DT[direction], name); frappe.db.commit()
+    except Exception as e: frappe.db.rollback(); frappe.clear_messages(); return {{"stop": str(e)[:200]}}
+    return now(direction, name)
+def now(direction, name):
+    row = frappe.db.get_value(DT[direction], name, ["ledger_state", "ledger_reason", "ledger_job", "payment_status", "vat_amount"], as_dict=True)
+    p = json.loads(frappe.db.get_value(jobs.JOB, row.ledger_job, "payload") or "{{}}") if row.ledger_job else {{}}
+    side = p.get("customer") or p.get("supplier") or {{}}
+    return {{"stop": "" if p else str(row.ledger_reason or row.ledger_state), "doctype": p.get("doctype"), "vat": p.get("vat_amount"), "total": p.get("total_amount"), "party": side.get("code"),
+            "new": bool(side.get("customer_new")), "unit": row.payment_status, "unit_vat": str(row.vat_amount)}}
+def submit(direction, n):
+    try:
+        if not operator.settle_payment(company, n): frappe.db.commit(); return {{"stop": "payment"}}
+        frappe.db.commit(); made = intake.submit_chat(n); frappe.db.commit()
+    except Exception as e: frappe.db.rollback(); frappe.clear_messages(); return {{"stop": str(e)[:200]}}
+    documents.append([DT[direction], made["name"]]); return {{**job(direction, made["name"]), "name": made["name"]}}
+out, NONE = {{}}, {{"buyer_name": "", "buyer_tax_id": ""}}
+# 缺买方
+a, b = receive("purchase", **NONE), receive("purchase", **NONE)
+out["buy_asked"] = asked(a); say(a, vat="expense", payment="credit"); out["buy_expense"] = submit("purchase", a); out["buy_next"] = asked(b)
+say(b, vat="claim"); out["buy_claim"] = submit("purchase", b)
+c = receive("purchase"); out["buy_read"] = [asked(c), submit("purchase", c)]
+out["open"] = receive("purchase", **NONE)
+# 缺客户
+d = receive("sales", **NONE); out["sell_asked"] = asked(d); say(d, payment="credit"); out["sell_unanswered"] = submit("sales", d)
+say(d, party="@any"); out["sell_walk_in"] = submit("sales", d)
+e = receive("sales", **NONE); say(e, party=customer, payment="credit"); out["sell_customer"] = submit("sales", e)
+f = receive("sales", document_type="receipt", **NONE); out["receipt_asked"] = asked(f); say(f, payment="cash"); out["receipt"] = submit("sales", f)
+book(CASH, {{**CASH, "code": "CASH-2", "name": "ขายสด"}})
+g = receive("sales", document_type="receipt", **NONE); say(g, payment="cash"); first = submit("sales", g)
+question = json.loads(frappe.db.get_value(DT["sales"], first.get("name"), "ledger_needed") or "[]") if first.get("name") else []
+out["two_walk_in"] = [first, [[q["kind"], len(q.get("options") or [])] for q in question]]
+if question:
+    choices.remember(company, "party", question[0]["subject"], "CASH-2", ""); frappe.db.commit()
+    out["two_walk_in"] += [job("sales", first["name"])]
+    h = receive("sales", document_type="receipt", **NONE); say(h, payment="cash"); out["two_walk_in"].append(submit("sales", h))
+book(CASH)
+# 付款写法：经识别转换
+out["pay"] = {{}}
+for direction in ("purchase", "sales"):
+    for text in {list(PAY)!r}:
+        forget()
+        raw = claude.to_raw({{"doc_kind": "tax_invoice"}}, {{"payment_method": text, "date": frappe.utils.nowdate(), "seller_tax": {TAX!r}, "buyer_tax": "0994000777001", "lines": []}}, direction)
+        n = receive(direction, **({{"printed_payment": raw["printed_payment"]}} if raw.get("printed_payment") else {{}}))
+        q = [i for i in asked(n) if i[0] == "payment"]
+        if q and q[0][2] not in ("face", "remembered"): say(n, payment="cash")
+        out["pay"][direction + "|" + text] = [q, submit(direction, n)]
+# 排队后收付款
+out["paid_later"] = {{}}
+for direction, m in (("purchase", buy), ("sales", sell)):
+    forget(); n = receive(direction); say(n, payment="credit"); first = submit(direction, n); name = first["name"]
+    m.payment(name, paid=1, method="cash"); frappe.db.commit(); after = job(direction, name)
+    m.payment(name, paid=0); frappe.db.commit(); back = job(direction, name)
+    frappe.db.set_value(jobs.JOB, frappe.db.get_value(DT[direction], name, "ledger_job"), "status", "leased"); frappe.db.commit()
+    m.payment(name, paid=1, method="cash"); frappe.db.commit(); taken = now(direction, name)
+    frappe.db.set_value(jobs.JOB, frappe.db.get_value(DT[direction], name, "ledger_job"), "status", "queued"); m.payment(name, paid=0); frappe.db.commit()
+    out["paid_later"][direction] = [first, after, back, taken]
+forget()
+print(json.dumps({{"intakes": intakes, "documents": documents, "masters": [["ERP Customer", customer], ["ERP Supplier", supplier]], "company": company,
+                  "path": path, "backup": backup, **out}}, default=str))
+""")
+
+
+def cleanup(lab, manifest, params):
+    made = params.get("documents") or []
+    extra = lab.python(manifest["site"], f"""
+rows = frappe.get_all("ERP LINE Intake", filters={{"name": {params.get("open")!r}}}, pluck="purchase") if {params.get("open")!r} else []
+print(json.dumps({{"rows": [row for row in rows if row]}}))
+""")["rows"]
+    for doctype in ("ERP Sales Document", "Purchase Document"):
+        void_documents(lab, manifest["site"], [name for kind, name in made if kind == doctype] + (extra if doctype == "Purchase Document" else []), doctype)
+    lab.python(manifest["site"], f"""
+import os
+from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.integrations import intake
+frappe.set_user({USER!r})
+path, backup = {params.get("path")!r}, {params.get("backup")!r}
+if backup and os.path.exists(backup): os.replace(backup, path)
+for name in {params.get("intakes") or []!r}:
+    if frappe.db.exists(intake.DOCTYPE, name) and frappe.db.get_value(intake.DOCTYPE, name, "status") == intake.READY:
+        frappe.delete_doc(intake.DOCTYPE, name, ignore_permissions=True, force=True)
+for row in frappe.get_all(choices.CHOICE, filters={{"company": {params.get("company")!r}}}, fields=["name", "subject"]):
+    if {TAX!r} in (row.subject or "") or "walkin" in (row.subject or ""): frappe.delete_doc(choices.CHOICE, row.name, ignore_permissions=True, force=True)
+for doctype, name in {params.get("masters") or []!r}:
+    if frappe.db.exists(doctype, name): frappe.db.set_value(doctype, name, "is_active", 0, update_modified=False)
+frappe.db.commit()
+print("{{}}")
+""")
+
+
+def steps(params, camera_code=None):
+    return [{"name": "编辑打开", "shot": True, "file": "1-buyer", "js": JS + f"""
+frappe.set_route('pearnly-purchase', 'line', {json.dumps(params['open'])});
+const d=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.choice&&cur_dialog, 30000);
+if(!d) return {{error:'no question'}};
+await sleep(400);
+const seen={{title:d.title, before:d.get_value('choice')||'', options:(d.fields_dict.choice.df.options||[]).map(o=>o.value),
+  fits:d.$wrapper.find('.modal-dialog')[0].getBoundingClientRect().right<=innerWidth+1}};
+await d.set_value('choice','claim'); d.get_primary_btn().click(); await until(()=>!d.display, 20000); await idle(); await sleep(1500);
+const text=document.querySelector('.page-container:not([style*="display: none"])')?.innerText||'';
+return {{...seen, extra_line:text.includes('ภาษีซื้อที่ขอคืนไม่ได้')||[...document.querySelectorAll('input')].some(i=>i.value==='ภาษีซื้อที่ขอคืนไม่ได้'),
+  ticked:[...document.querySelectorAll('[data-fieldname="has_vat"] input[type=checkbox]')].some(i=>i.checked)}};"""}]
+
+
+def judge(params, results, camera_code=None):
+    seen = next((r.get("value") or {} for r in results if r.get("step") == "编辑打开"), {})
+    p = params
+    vat_asked = lambda rows: [row for row in rows if row[0] == "vat"]  # noqa: E731
+    cases = [
+        {"case": "编辑打开缺买方的收单：弹题、没有预选；选抵扣 → 勾上 Tax Invoice、没有「不可抵扣」那一行", "seen": seen,
+         "ok": seen.get("before") == "" and {"claim", "expense"} <= set(seen.get("options") or []) and seen.get("fits") is True
+         and seen.get("ticked") is True and seen.get("extra_line") is False},
+        {"case": "缺买方：问、不预选；记费用 → 税 0；同一家下一张照样问；抵 → 税 7", "seen": [p["buy_asked"], p["buy_expense"], p["buy_next"], p["buy_claim"]],
+         "ok": vat_asked(p["buy_asked"]) == [["vat", "", ""]] and same(p["buy_expense"], payment="credit", vat=0)
+         and vat_asked(p["buy_next"]) == [["vat", "", ""]] and same(p["buy_claim"], payment="credit", vat=7)},
+        {"case": "读到买方的不问抵不抵", "seen": p["buy_read"], "ok": vat_asked(p["buy_read"][0]) == []},
+        {"case": "缺客户的税票：问、不预选；没选提交不了；选散客 → 账套的现金客户", "seen": [p["sell_asked"], p["sell_unanswered"], p["sell_walk_in"]],
+         "ok": ["party", "", ""] in p["sell_asked"] and bool(p["sell_unanswered"].get("stop"))
+         and same(p["sell_walk_in"], payment="credit", vat=7, party="CASH-1") and p["sell_walk_in"].get("new") is False},
+        {"case": "缺客户选了客户 → 写账件客户是它", "seen": p["sell_customer"], "ok": same(p["sell_customer"], payment="credit", party="C-UD")},
+        {"case": "收据没有客户：不问客户，付款不沿用上一张没读到客户的税票答的；记到账套的现金客户、不新建", "seen": [p["receipt_asked"], p["receipt"]],
+         "ok": ["payment", "", ""] in p["receipt_asked"] and not [row for row in p["receipt_asked"] if row[0] == "party"] and same(p["receipt"], payment="cash", party="CASH-1") and p["receipt"].get("new") is False},
+        {"case": "账套里有两个现金客户：问一次、之后照用", "seen": p["two_walk_in"],
+         "ok": len(p["two_walk_in"]) == 4 and p["two_walk_in"][1] == [["party", 3]] and all(row.get("party") == "CASH-2" for row in p["two_walk_in"][2:])},
+    ]
+    for key, (question, got) in p["pay"].items():
+        want = PAY[key.split("|", 1)[1]]
+        face = bool(question) and question[0][2] == "face"
+        cases.append({"case": f"付款写法 {key}：{'问人' if want is None else '照票面 ' + want}，写账件与单据一致", "seen": [question, got],
+                      "ok": face == (want is not None) and same(got, payment=want or "cash")
+                      and got.get("unit") == ("paid" if (want or "cash") == "cash" else "unpaid")})
+    for direction, (first, after, back, taken) in p["paid_later"].items():
+        cases.append({"case": f"{direction}：排队后点已付 → 写账件变现；撤销 → 变赊；电脑领走了的不变", "seen": [first, after, back, taken],
+                      "ok": same(first, payment="credit") and same(after, payment="cash") and same(back, payment="credit") and same(taken, payment="credit")})
+    return cases
+
+
+def verify(lab, manifest, params, camera_code=None):
+    return []
