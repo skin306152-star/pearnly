@@ -838,7 +838,7 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
     Express 推送都在 :func:`lease` 经这里）。两种（可同时有）：
 
     - 对方资料没读到（冻结目标 ``party_unread``，`push.application.service.defer_unread`，12-15 主会话定 A）：客户 / 供应商读回了，
-      都只有一个档（或没有）→ 照常交（载荷没挂对方码，写入端按税号找）；有一个是同税号几个档 → 转人工，原因同准备时要人选对方
+      都只有一个档（或没有）→ 照常交（载荷没挂对方码，写入端按税号找）；有一个是同税号几个档，或散客在账套里没有唯一的散客档（12-23）→ 转人工，原因同准备时要人选对方
       （``choice_needed:party``），人再推时出「客户编号 / 供应商编号」题。
     - 准备时有主档表没读到（``unread``：冻结目标 :data:`MASTERS_UNREAD` 或部署前的旧记录，:func:`_dispatch_target` 判，12-15 a）：
       此刻读到了的每一类，本单点名用的码（科目、对方、存货、部门、仓、存货科目组）都在 → 照常交（读回是
@@ -861,7 +861,9 @@ def masters_gate(row, target, context, now=None, *, unread=(), payload=None, wat
     if parties_read or not pending:
         several = any(len(choice_rules.several_party_rows(config, item.get('direction'), item.get('tax'))) >= 2
                       for item in pending or () if isinstance(item, dict))
-        if several:
+        # 散客（12-23）：账套里只有一个散客档就照写；没有或有几个，转人工选一次，不让电脑端悄悄新建
+        walk_in = any(isinstance(item, dict) and item.get('tax') == choice_rules.WALK_IN for item in pending or ())
+        if several or walk_in and not choice_rules.walk_in_settled(config):
             return _party_manual(row, CHOICE_PARTY, now)
         # 空科目表同「没读到」（Express 账套总有科目；原 ``chart_read`` 同一口径）：不核科目，其余读到的类别照核
         checked = config if config.get('reported_accounts') else {k: v for k, v in config.items() if k != 'reported_accounts'}
