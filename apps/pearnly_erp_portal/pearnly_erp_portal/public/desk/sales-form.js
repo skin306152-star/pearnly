@@ -56,8 +56,7 @@
 			return {...Object.fromEntries(["source", "source_file", "image_sha256", "ocr_review"]
 				.filter(key => doc[key] !== undefined).map(key => [key, doc[key]])),
 				...(state.ocr_review ? {ocr_review: state.ocr_review} : {}),
-				source: state.source || doc.source || "web", ...state.ocr_buyer, ...values,
-				department: p.department.value(values), lines};
+				source: state.source || doc.source || "web", ...state.ocr_buyer, ...p.trade.payment_values(state, values), lines};
 		};
 		const label_lines = () => state.lines.forEach((line, i) => {
 			// Preserve the framework's collapse indicator/listeners while changing text.
@@ -132,6 +131,7 @@
 			department: place.department, from: place.warehouse, warehouse: () => state.lines.find(line =>
 				Number(line.form.get_value("stock_out")) && line.form.get_value("warehouse"))?.form.get_value("warehouse")});
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）
+		await p.trade.ask_payment(form, state, doc.payment_ask); // 待提交记录打开、付款还没人定过的（用户 12-23）
 		await state.set_lines(doc.lines?.length ? doc.lines : [{}]);
 		form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));
 		let attachment_list;
@@ -222,6 +222,7 @@
 					await p.trade.forget_printed(form, state, result);
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key))));
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
+					await p.trade.ask_payment(form, state, doc.name ? "" : result.payment_ask); // 草稿照单上原来选的
 					// 客户按读出的买方税号由服务端预选（认不出就空着给人选）；税号 / 分店随提交带上，提交时再按它认或记进新客户
 					await form.set_value("customer", result.customer || "");
 					await state.party_choice.show();

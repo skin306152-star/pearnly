@@ -106,6 +106,7 @@
 			col(),
 			f("doc_kind", "Type", "Select", {options: u.options(["purchase_invoice", "expense", ...(doc.doc_kind === "goods" || doc.doc_kind === "service" ? [doc.doc_kind] : [])]), reqd: 1}),
 			f("is_paid", "Is Paid", "Check", {hidden: !editable}),
+			p.trade.payment_field(u, "Payment Status"),
 			f("payment_status", "Payment Status", "Select", {hidden: editable, read_only: 1, options: u.options(["unpaid", "partial", "paid"])}),
 			f("payment_method", "Mode of Payment", "Select", {options: u.options(["cash", "transfer", "promptpay", "bank", "cheque", "other"]), depends_on: "eval:doc.is_paid"}),
 			f("due_date", "Due Date", "Date", {depends_on: "eval:!doc.is_paid"}),
