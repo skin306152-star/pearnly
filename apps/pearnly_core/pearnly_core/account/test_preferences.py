@@ -192,7 +192,8 @@ class TestPreferences(unittest.TestCase):
         self.native.local.cookie_manager.set_cookie.assert_not_called()
 
     def test_page_requests_use_the_page_language(self):
-        for header, want in (("th", "th"), ("en", "en"), ("ja", "en"), ("zh-CN", "en"), (None, "en")):
+        # 日语 11-08 起是界面语言（9810fed69）；不认识的语言照旧不动
+        for header, want in (("th", "th"), ("en", "en"), ("ja", "ja"), ("ko", "en"), ("zh-CN", "en"), (None, "en")):
             self.native.local.lang = "en"
             self.native.request.headers = {"X-Pearnly-Lang": header} if header else {}
             preferences.use_page_language()
