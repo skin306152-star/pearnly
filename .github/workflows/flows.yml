@@ -243,5 +243,7 @@ jobs:
           path: |
             merged.json
             final.json
+            results/evidence/
+            evidence-rerun/
           if-no-files-found: ignore
           retention-days: 1

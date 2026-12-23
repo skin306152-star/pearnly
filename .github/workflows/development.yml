@@ -744,6 +744,10 @@ jobs:
         env:
           SMOKE_CHROME: /usr/bin/google-chrome
         run: python3 scripts/smoke/selftest.py && python3 tests/test_smoke_flow_fields.py
+      - name: A failed flow keeps the error's own words, source line, page, step, time and a picture of the moment (an error is injected in a real browser)
+        env:
+          SMOKE_CHROME: /usr/bin/google-chrome
+        run: python3 tests/test_flows_evidence.py
       - name: The scanner reports only real errors; a refused camera, a camera missing or busy and LINE or app browsers only show their hint
         run: node tests/test-scan-report.cjs
       - name: Smoke runs leave no headless Chrome or temporary profile behind, even when the driver times out or is interrupted

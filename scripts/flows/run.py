@@ -28,6 +28,7 @@ import fnmatch
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -499,15 +500,27 @@ print("{{}}")
         return self.python(site, 'print(json.dumps({"n": frappe.db.count("Error Log", {"method": ["like", "Browser error%"]})}))')["n"]
 
     def server_errors(self, site, since=None):
-        """站点此刻的时间（``since`` 不给时）或 ``since`` 之后服务端记下的 Error Log 标题（前端回传的不算，那一路另有断言）。
+        """站点此刻的时间（``since`` 不给时）或 ``since`` 之后服务端记下的 Error Log（前端回传的不算，那一路另有断言）：``标题：首段 … 末段``。
         只记录不判：同一站点的格依次跑，这段时间里记下的就是这一格的（11-23 Flows cc.operator 手机格：开始前卡片不出，CI 只留
         bench 日志最后 300 行，服务端那一侧没有证据）。"""
         if since is None:
             return self.python(site, 'print(json.dumps({"at": str(frappe.utils.now_datetime())}))')["at"]
+        return [f"{row['title']}: {row['text']}" for row in self.error_log(site, since)]
+
+    def error_log(self, site, since, browser=False):
+        """``since``（站点时间）之后新增的 Error Log 原文：[{at, title, text}]，``browser`` 为真只取前端回传的（消息、来源文件与行、页面都在
+        正文里）。12-24 批二 GitHub 上一格红在「client errors：seen 1」，产物里只有个数，定不了因。正文太长只留头尾（堆栈的末行才是报错本身）。"""
         return self.python(site, f"""
-rows = frappe.get_all("Error Log", filters={{"creation": [">=", {since!r}], "method": ["not like", "Browser error%"]}},
-                      pluck="method", order_by="creation asc", limit_page_length=50)
-print(json.dumps({{"titles": rows}}))""")["titles"]
+rows = frappe.get_all("Error Log", filters={{"creation": [">=", {since!r}], "method": [{'like' if browser else 'not like'!r}, "Browser error%"]}},
+                      fields=["creation", "method", "error"], order_by="creation asc", limit_page_length=20)
+cut = lambda text, size: text if len(text) <= size else text[:size // 2] + " … " + text[-size // 2:]
+print(json.dumps({{"rows": [{{"at": str(row.creation), "title": row.method or "", "text": cut((row.error or "").strip(), {3000 if browser else 1200})}} for row in rows]}}))""")["rows"]
+
+    def page_errors(self):
+        """这一格到现在驱动抓到的页面报错（`ui_steps.mjs` 每步的 ``errors``）：中途出错、没走到收尾断言的格也留得下。"""
+        if not hasattr(self._cell, "page_errors"):
+            self._cell.page_errors = []
+        return self._cell.page_errors
 
 
 # 流程结束要和开始一样的那部分（11-16：收款流程在账套原来没有资料时留下一份只有收款类型的资料，同一实验室后面的
@@ -765,10 +778,47 @@ class StepsTimeout(RuntimeError):
 DRIVE_GRACE = 31  # 秒：`Lab.settle` 的上限（起 Chrome 约 1 秒 + 以前驱动干等到的 30 秒）
 
 
-def drive(site, sid, start, steps, mobile, video, ready=None, preload=None, shots=""):
+EVIDENCE = None  # 红格的截图放哪（main 按 --out 定：同一目录下的 evidence/，补跑的在 evidence-rerun/）；没给 --out 就不截
+
+
+def evidence_dir(flow, dataset, viewport):
+    return EVIDENCE / f"{flow['id']}-{dataset}-{viewport}" if EVIDENCE else None
+
+
+def gather_evidence(lab, site, since, result, folder, steps=()):
+    """格跑完：不通过的把报错原文、截图留进 ``result["evidence"]``，通过的把截图删掉。取不到只记原因，不改这一格的结论。"""
+    page = [*lab.page_errors(), *(error for step in steps for error in step.get("errors") or [])]
+    lab.page_errors().clear()
+    if result["ok"]:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+        return
+    evidence = {"page": page[:20]}
+    try:
+        evidence.update(browser_log=lab.error_log(site, since, browser=True), server_log=lab.error_log(site, since)) if since else None
+    except Exception as error:  # noqa: BLE001 - 证据取不到不挡别的格
+        evidence["error"] = str(error)[:300]
+    if folder and folder.is_dir():
+        evidence["shots"] = [f"{folder.parent.name}/{folder.name}/{path.name}" for path in sorted(folder.glob("*.png"))]
+    if any(evidence.values()):
+        result["evidence"] = {key: value for key, value in evidence.items() if value}
+
+
+def evidence_lines(result):
+    """红格的报错原文，一条一行：日志与 GitHub 摘要都用它。"""
+    evidence = result.get("evidence") or {}
+    one = lambda text, size=400: " ".join(str(text or "").split())[:size]
+    lines = [f"{e.get('at', '')} 页面 {e.get('page', '')} 步骤「{e.get('step', '')}」{e.get('kind', '')}: {one(e.get('message'))}"
+             + (f"（{e['source']}:{e.get('line')}）" if e.get("source") else "") for e in evidence.get("page", [])]
+    lines += [f"{e['at']} {label} {one(e['title'], 160)}: {one(e['text'], 600)}" for key, label in (("browser_log", "前端回传"), ("server_log", "服务端"))
+              for e in evidence.get(key, [])]
+    return lines + [f"截图 {path}" for path in evidence.get("shots", [])] + ([f"证据没取到：{evidence['error']}"] if evidence.get("error") else [])
+
+
+def drive(site, sid, start, steps, mobile, video, ready=None, preload=None, shots="", error_shots=""):
     job = {"base": f"http://{site}:{lab_port()}", "cookie_domain": site, "sid": sid, "start": start, "mobile": mobile,
            "video": video or "", "steps": steps, **({"ready": ready} if ready else {}), **({"preload": preload} if preload else {}),
-           **({"shots": shots} if shots else {})}
+           **({"shots": shots} if shots else {}), **({"error_shots": str(error_shots)} if error_shots else {})}
     env = dict(os.environ, SMOKE_CHROME_RULES=f"MAP {site} 127.0.0.1")
     # 步骤放文件里传（`@文件`）：Linux 单个命令行参数最长 128 KB，步骤多的流程直接传会 Argument list too long（11-16）
     with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="flow-job-", delete=False, encoding="utf-8") as handle:
@@ -856,7 +906,9 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
             steps, video = module.steps(run_params, code), barcode_video(code) if code else None
             driving = time.monotonic()
             results = drive(site, sid, start, steps, viewport == "mobile", video, getattr(module, "READY", None),
-                            getattr(module, "PRELOAD", None), shots)
+                            getattr(module, "PRELOAD", None), shots, evidence_dir(flow, dataset, viewport) or "")
+            lab.page_errors().extend(error for r in results for error in r.get("errors") or [])
+            results = [r for r in results if set(r) != {"late", "errors"}]  # 最后一步之后才冒出来的报错：只留证，不当成一步
             settled += lab.settle(site, driving)
         finally:
             lab.drop(site, user, sid)
@@ -1000,6 +1052,12 @@ def previous_failures(path, flows, post):
         raise SystemExit("上次结果的格与登记表对不上（登记表改过、或上次不是完整跑完），要重跑这个范围")
     by_id = {f["id"]: f for f in flows}
     return previous, [(by_id[r["flow"]], r["dataset"], r["viewport"]) for r in previous["results"] if not r["ok"]]
+
+
+def first_runs(previous):
+    """首轮为什么红：{格: 不过的断言、出错原文、证据}，跟着补跑结果留下（`first_run`）——补跑绿了也查得到，又红的两次都在。"""
+    return {key(r): {name: r[name] for name in ("error", "evidence") if r.get(name)} | {"checks": [c for c in r.get("checks", []) if not c["ok"]]}
+            for r in previous["results"] if not r["ok"]}
 
 
 def report_leftovers(results):
@@ -1181,6 +1239,8 @@ def main(argv=None) -> int:
     note = unposted_note(scope, args.post_status) if cells and not args.shard else ""
     if note:
         print(note, flush=True)   # 开跑前说一次：几小时的全套别白跑
+    global EVIDENCE
+    EVIDENCE = Path(args.out).resolve().parent / ("evidence-rerun" if previous else "evidence") if args.out else None
     lab, results, started = Lab(persistent=True), [], time.monotonic()
     if cells:
         lab.ping_site = cell_site(cells[0])  # 本次一定建了的站点（分份时没有基础站点）
@@ -1210,11 +1270,18 @@ def main(argv=None) -> int:
             footprint_error = "" if site else "no site"
         except Exception as error:  # noqa: BLE001 - 取不到只是这一格不比对，不挡流程
             start_print, footprint_error = None, str(error)[:200]
+        lab.page_errors().clear()
+        folder, since, steps = evidence_dir(flow, dataset, viewport), None, ()
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)  # 同一个 --out 目录上次留下的图不算这一次的
         try:
+            since = lab.server_errors(site) if site else None
             result = run_flow(lab, flow, dataset, viewport)
         except Exception as error:  # noqa: BLE001 - 一格出错记不通过，其余照跑
             result = {"flow": flow["id"], "dataset": dataset, "viewport": viewport, "ok": False, "error": str(error)[:600],
                       "checks": [], **({"steps": getattr(error, "steps")} if getattr(error, "steps", None) else {})}
+            steps = getattr(error, "steps", None) or ()
+        gather_evidence(lab, site, since, result, folder, steps)  # 在收尾删数据之前
         # 收尾：这一格新建的行和文件删掉（流程自己的 cleanup / verify 之后）；删不掉的留在 left_data 里
         if start_print is not None and start_print.get("_now"):
             try:
@@ -1238,7 +1305,8 @@ def main(argv=None) -> int:
             bad = [c for c in result["checks"] if c["case"].startswith("server errors") and c["seen"]] + bad
         with printing:
             print(f"{'通过' if result['ok'] else '不通过'} {flow['id']} [{dataset} / {viewport}] {result.get('seconds', '')}s "
-                  f"{result.get('error', '')} {json.dumps(bad, ensure_ascii=False)[:600] if bad else ''}", flush=True)
+                  f"{result.get('error', '')} {json.dumps(bad, ensure_ascii=False)[:600] if bad else ''}"
+                  + "".join(f"\n    {line}" for line in evidence_lines(result)), flush=True)
         return result
 
     # 按站点并行：同一站点的格依次跑（编号序列、同一岗位账号、按站点数的 Error Log 都不互相干扰），不同站点之间同时跑
@@ -1268,7 +1336,8 @@ def main(argv=None) -> int:
     reran = []
     if previous:
         # 补跑的格替换上次的结果、标上 rerun；其余沿用上次。秒数是两次之和
-        fresh = {key(r): dict(r, rerun=True) for r in results}
+        before = first_runs(previous)
+        fresh = {key(r): dict(r, rerun=True, first_run=before.get(key(r), {})) for r in results}
         # 上次本身是合并结果时，之前补跑过的格也照样列出
         reran = list(dict.fromkeys(previous.get("reran", []) + [f"{flow} {dataset}/{viewport}" for flow, dataset, viewport in fresh]))
         results = [fresh.get(key(r), r) for r in previous["results"]]
