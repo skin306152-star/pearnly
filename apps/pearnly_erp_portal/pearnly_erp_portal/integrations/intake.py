@@ -572,10 +572,12 @@ def _build_payload(doc, result) -> dict:
             from pearnly_erp_portal.recognition import dates
 
             payload["due_date"] = dates.due(payload["due_date"], payload.get("doc_date"))
-        if payload.get("due_date"):
-            payload["due_given"] = 1  # 票面有的到期日：赊账写账按它（`purchasing.amendment.due_of`）
-        else:
+        if not payload.get("due_date"):
             payload.pop("due_date", None)
+        elif result.get("printed_due"):
+            # 票面有的到期日：赊账写账按它（`purchasing.amendment.due_of`）。抄到了但判为不合理的（`tax_documents.payment_terms.due`：
+            # 早于单据日期、远过一年）没有 printed_due，只显示、不算票面给的
+            payload["due_given"] = 1
         if chosen:
             lines = _chosen_lines(result, chosen, line_items.received(doc))
             stock = _place(chosen, lines)

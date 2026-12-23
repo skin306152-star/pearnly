@@ -65,7 +65,7 @@ for kind in ("O", "P"):   # 旧单：单上有到期日、没有「票面写的 
         "lines": [{{"item_type": "service", "description": "old", "qty": 1, "unit_price": 10, "vat_rate": 7}}]}},
         request_id="flow-due-" + kind + "-{tag}")["name"]
 frappe.db.commit()
-# 复核卡上的「到期日」（`printed_due`）：填了照填的、清空了就没有（识别抄下的那份 `due_date` 不再带出来）
+# 复核卡上的「到期日」（`printed_due`）：填了照填的、清空了就没有（识别抄下的那份 `due_date` 不再带出来）；没有这一项 = 抄到了但判为不合理，只显示
 built = [intake.build_payload(doc, {{**result, "due_date": "2027-01-14", **extra}}) for extra in
          ({{"printed_due": "2027-01-20"}}, {{"printed_due": ""}}, {{}})]
 built = [[str(row.get("due_date") or ""), row.get("due_given")] for row in built]
@@ -127,7 +127,7 @@ def judge(params, results, camera_code=None):
             and not {"new", "line", "amend"} & set(by[step]["route"].split("/"))}
            for step in ("手工填到期日", "手工不动到期日", "手工改回默认", "旧单修改不动到期日", "旧单修改改到期日", "LINE 编辑提交")]
     out.append({"case": "复核卡上改过的到期日照改的、清空的不带", "seen": params["built"],
-                "ok": params["built"] == [["2027-01-20", 1], ["", None], ["2027-01-14", 1]]})
+                "ok": params["built"] == [["2027-01-20", 1], ["", None], ["2027-01-14", None]]})
     return out + [{"case": "表单上看得见填的到期日", "seen": (by.get("手工填到期日") or {}).get("shown"),
                    "ok": (by.get("手工填到期日") or {}).get("shown") == params["typed"]}]
 

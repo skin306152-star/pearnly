@@ -15,5 +15,11 @@ const read = name => fs.readFileSync(desk + name, 'utf8');
 	// 判不出的（任务记录写明）：填的恰好等于默认那天 → 当默认；旧单没有标记、「修改」时没动 → 当默认，动了就算
 	assert.equal(sent({ due_date: '2026-12-30' }, '2026-12-30', '2026-12-30'), false, 'an old document amended without touching it');
 	assert.equal(sent({ due_date: '2026-12-30' }, '2027-01-14', '2026-12-30'), true);
+	// 识别之后按什么比：票面的到期日过了核对的比打开时的值（算给了的）；抄到但判为不合理的比它自己（没改过就不算）；没读到的回到打开时的值
+	const [, shown] = read('purchase-form.js').match(/state\.due_shown = (result\.due_date && .+);\n/);
+	const after = (result, value) => new Function('result', 'form', 'due_opened', `return ${shown};`)(result, { get_value: () => value }, '2026-12-23');
+	assert.equal(after({ due_date: '2027-01-14', printed_due: '2027-01-14' }, '2027-01-14'), '2026-12-23');
+	assert.equal(after({ due_date: '2028-01-14' }, '2028-01-14'), '2028-01-14');
+	assert.equal(after({}, '2026-12-23'), '2026-12-23');
 	console.log('form due date: ok');
 }
