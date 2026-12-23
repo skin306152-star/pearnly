@@ -475,7 +475,7 @@ def ensure_item(
         {
             "STKCOD": stkcod,
             "STKDES": stock_lookup.storage_des(account_dir, nm),
-            "STKDES2": stock_lookup.storage_des(account_dir, nm),
+            "STKDES2": "",  # 外文名留空：Express 不会自己填，以前抄泰文品名（12-23 主会话定）
             "ACCCOD": acccod,
             "USERID": userid,
             "CREBY": userid,
@@ -648,7 +648,7 @@ def ensure_account_item(
     row.update({
         "STKCOD": code,
         "STKDES": stock_lookup.storage_des(account_dir, desc),
-        "STKDES2": stock_lookup.storage_des(account_dir, desc),
+        "STKDES2": "",  # 外文名留空（同库存品）
         "ACCCOD": acccod,
         "USERID": userid,
         "CREBY": userid,
@@ -997,7 +997,7 @@ def ensure_stock_item(
         {
             "STKCOD": stkcod,
             "STKDES": stock_lookup.storage_des(account_dir, nm),
-            "STKDES2": stock_lookup.storage_des(account_dir, nm),
+            "STKDES2": "",  # 外文名留空：Express 不会自己填，以前抄泰文品名（12-23 主会话定）
             "STKTYP": _STOCK_TYPE,
             # 全新品:结存/货值全 0,日后进货再滚(移动均价)。
             "TOTBAL": 0.0,
