@@ -340,7 +340,8 @@ def _refresh(doc, rows) -> None:
         state = r.get("state")
         if state in ("saved", "not_done", "cancelled", "queued"):
             row.state = state
-            row.docnum = str(r.get("docnum") or row.docnum or "")
+            # 没录成的单号是账本里留下的那张未存完的（产品按最近一次回执给）：没给就是没留下，不留上一次的号
+            row.docnum = str(r.get("docnum") or (row.docnum if state != "not_done" else "") or "")
             row.reason = str(r.get("reason") or "")[:REASON_MAX] if state == "not_done" else row.reason
             # 排着的被同一份账套里哪张结果不明的单挡着（产品给 {ref, party}）：页面写成「单号 · 对方 · 结果不明」
             blocker = r.get("blocked_by") if state == "queued" and isinstance(r.get("blocked_by"), dict) else {}
@@ -607,6 +608,7 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
     doc.computer = computer_of(results.values()) or doc.computer  # 原来那台已够不到这本账时产品会改钉，跟着记
     for row in rows:
         result = results.get(row.doc_id) or {}
+        row.docnum = ""  # 上一次留下的未存完单号不跟着这次的结果说，这次的由回执给
         if str(result.get("status") or "") in ("sent", "queued"):
             row.state, row.reason = "queued", ""
         elif str(result.get("status") or "") == WAITING_FOR_CC:

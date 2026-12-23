@@ -124,6 +124,18 @@ def _user_part(text: str) -> str:
     return (body[:tail.start()] if tail else body).strip()
 
 
+def left_behind(row) -> str:
+    """没录成的这张在账本里留下的那张未存完的单的单号（产品 ``status`` 按回执 ``meta.operator.partial`` 给）；没留下回空。
+    不写是哪张，人不知道去账本里处理哪一张（12-23 真机 D-19）。"""
+    return str(_get(row, "docnum") or "") if _get(row, "state") == "not_done" else ""
+
+
+def _said(item) -> dict:
+    """停下的这张给人看的说明与留下的单号：单号自成一项 ``docnum``；说明只是同一个单号时不重复。"""
+    number, detail = left_behind(item["row"]), reason_detail(item["raw"])
+    return {"detail": "" if number and detail == number else detail, **({"docnum": number} if number else {})}
+
+
 def _resumable(raw) -> bool:
     return tasks._batch_stopped(raw)
 
@@ -223,7 +235,7 @@ def _stopped(base: dict, stopped: list) -> dict:
     stopper = next((item for item in sorted(stopped, key=lambda i: i["done"])
                     if reason_code(item["raw"]) in contracts.BATCH_STOPPERS), stopped[0])
     views = [_doc_view(item) for item in stopped]
-    return {**base, **_doc_view(stopper), "reason": reason_code(stopper["raw"]), "detail": reason_detail(stopper["raw"]),
+    return {**base, **_doc_view(stopper), "reason": reason_code(stopper["raw"]), **_said(stopper),
             "doc_ids": [view["doc_id"] for view in views]}
 
 
@@ -389,7 +401,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         if _resumable(item["raw"]):
             stopped.append(item)
             continue
-        asked.append(dict(item, view={**view, "reason": code, "detail": detail, "level": contracts.level(code),
+        asked.append(dict(item, view={**view, "reason": code, **_said(item), "level": contracts.level(code),
                                       "reason_text": products.reason_text(item["raw"]) if item["raw"] else "",
                                       "result_unknown": unknown}))
 
@@ -505,8 +517,12 @@ def end_text(docs, status, translate) -> str:
     if unknown:
         parts.append(translate("operator.end.result_unknown").format(len(unknown)))
     if failed:
-        reasons = [_reason_text(reason_code(_get(row, "reason")) or "unknown", translate) for row in failed]
-        parts.append(translate("operator.end.not_done").format(len(failed), ", ".join(dict.fromkeys(reasons))))
+        reasons: dict = {}  # 同一个原因说一次，后面列账本里留下的单号
+        for row in failed:
+            numbers = reasons.setdefault(_reason_text(reason_code(_get(row, "reason")) or "unknown", translate), [])
+            numbers += [left_behind(row)] if left_behind(row) else []
+        said = [" ".join(part for part in (reason, ", ".join(numbers)) if part) for reason, numbers in reasons.items()]
+        parts.append(translate("operator.end.not_done").format(len(failed), ", ".join(said)))
     return " · ".join(parts)
 
 
@@ -629,7 +645,10 @@ def events(row, moment=None, said=None) -> list[dict]:
         return []
     tz = _tz()
     floor = chat.local_time(chat.instant(said), tz) if said and chat.instant(said) else None
-    found = project(doc, upload_states(doc), tz, floor)
+    from pearnly_core.execution import language
+
+    with language.use(_language(doc)):  # 整段重放同实时推送（:func:`publish`）：卡上的原因、步骤行、收尾那句一种语言
+        found = project(doc, upload_states(doc), tz, floor)
     return found if moment is None else since(found, moment, f"{PREFIX}{doc.name}_u")
 
 

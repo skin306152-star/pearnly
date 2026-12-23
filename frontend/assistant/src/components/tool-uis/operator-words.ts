@@ -27,6 +27,11 @@ export function reasonText(code: string | undefined, message?: string): string {
   return op.unknownReason;
 }
 
+/** 停下的原因，后面带账本里留下的那张未存完的单的单号（12-23：不写是哪张，人不知道去处理哪一张）。 */
+export function reasonLine(doc: { reason?: string | undefined; reason_text?: string | undefined; docnum?: string | undefined }): string {
+  return [doc.reason_text || reasonText(doc.reason), doc.docnum].filter(Boolean).join(" · ");
+}
+
 /** 一张单的标题：单号 · 对方（没有的不写）；都没有写 fallback，fallback 像内部编号（CWH-…、P:…、64 位哈希）就写「单据」，
  *  内部编号不给用户看（11-08 生产：任务卡列了 24 行 CWH-哈希）。 */
 export function docTitle(doc: { ref?: string | undefined; party?: string | undefined }, fallback = ""): string {

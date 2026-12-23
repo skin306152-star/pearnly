@@ -19,7 +19,7 @@ import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswer
 import { CardLine } from "./card-frame";
 import { type CardButton, OperatorCard, useCardAction } from "./operator-card";
 import { resumeButtons, resumeQuestion, useCanAuthorize } from "./operator-resume";
-import { cardPhase, type ChooseInput, docTitle, laterRound, operatorActions, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs, roundKey } from "./operator-shared";
+import { cardPhase, type ChooseInput, docTitle, laterRound, operatorActions, reasonLine, reasonText, resultOf, RESULT_UNKNOWN, type RoundDoc, roundDocs, roundKey } from "./operator-shared";
 
 const isUnknown = (doc: RoundDoc) => !!doc.result_unknown || doc.reason === RESULT_UNKNOWN;
 
@@ -43,7 +43,7 @@ const DocLines = ({ docs }: { docs: readonly RoundDoc[] }) => (
       <div key={doc.doc_id} className="cc-op-line" data-doc={doc.doc_id}>
         <span className="min-w-0 flex-1 wrap-break-word">
           {docTitle(doc, doc.doc_id)}
-          <span className="block text-ink-3 text-caption" data-slot="cc-op-reason">{doc.reason_text || reasonText(doc.reason)}</span>
+          <span className="block text-ink-3 text-caption" data-slot="cc-op-reason">{reasonLine(doc)}</span>
           {doc.detail ? <span className="cc-op-detail" data-slot="cc-op-detail">{doc.detail}</span> : null}
         </span>
       </div>
