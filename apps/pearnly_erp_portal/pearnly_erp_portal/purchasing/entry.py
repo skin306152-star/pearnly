@@ -300,7 +300,8 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     department = document_department.settle(
         company, document_department.PURCHASE,
         payload.get("department", (original.get("department") or "") if original else document_department.NOT_GIVEN),
-        keep=(original or doc).get("department"), day=day, warehouse=place["warehouse"])
+        keep=(original or doc).get("department"), day=day, warehouse=place["warehouse"],
+        was_cleared=None if (original or doc).is_new() else (original or doc).get("department_cleared"))
     if original:
         _cancel(original, _("Amended"))
     doc.update({key: payload.get(key) for key in HEAD_FIELDS})

@@ -91,10 +91,11 @@ def advice(company, kind, day=None, warehouse=None) -> tuple:
     return (_by_code(company, next(iter(defaults))) if len(defaults) == 1 else None), False
 
 
-def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None) -> dict:
+def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=None, was_cleared=None) -> dict:
     """存单时单头写的两栏 ``{"department", "department_cleared"}``。``value``：载荷里的值，没有这一栏给 :data:`NOT_GIVEN`；``keep``：单上
     原来的。``department_cleared``：存单这一刻有建议、人却交了空的，或这份账套平时基本不填——明确不记，写账时不再取账本默认（:func:`wire`）。只在存单时定：
-    账套资料可能单据存下之后才读到，那时才有的建议不算人清空过。"""
+    账套资料可能单据存下之后才读到，那时才有的建议不算人清空过。``was_cleared``：再存一张已有的单（草稿再存、「修改」原单）时给它原来的
+    ``department_cleared``：部门原来空着、这次交的还是空的，照原来的算，不按这一刻有没有建议重算（12-23）。"""
     if kind not in PREFIXES:
         return {"department": None, "department_cleared": 0}
     department = keep if value is NOT_GIVEN else choose(company, value, keep)
@@ -103,6 +104,8 @@ def settle(company, kind, value=NOT_GIVEN, *, keep=None, day=None, warehouse=Non
     found, none = advice(company, kind, day, warehouse)
     if value is NOT_GIVEN and found:
         return {"department": found, "department_cleared": 0}
+    if value is not NOT_GIVEN and not keep and was_cleared is not None:
+        return {"department": None, "department_cleared": int(bool(was_cleared))}
     return {"department": None, "department_cleared": int(bool(found) or none)}
 
 
