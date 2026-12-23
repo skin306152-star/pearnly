@@ -172,7 +172,7 @@ def test_purchase_items_not_ok_get_one_account_line_instead(datat):
 
 
 def _write_isinfo(d, company):
-    t = dbf.Table(str(d / "ISINFO.DBF"), "THINAM C(40); TAXID C(15); DSIMLPRI C(1)",
+    t = dbf.Table(str(d / "ISINFO.DBF"), "THINAM C(40); TAXID C(15); DSIMLPRI C(1); DSIMLQTY C(1)",
                   codepage=S.CODEPAGE, dbf_type=S.DBF_TYPE)
     t.open(dbf.READ_WRITE)
     t.append({"THINAM": company})

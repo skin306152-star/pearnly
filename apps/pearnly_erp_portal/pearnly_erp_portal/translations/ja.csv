@@ -1310,6 +1310,7 @@ Quantity counted this time,今回の実地数量
 Quantity differences,数量差異
 "Quantity differences, largest first. Grey is the book quantity, the coloured bar is what was counted — hover a bar to see the item, the place and the exact amounts.",数量差異（大きい順）。グレーは帳簿数量、色付きは実地数量。棒にマウスを載せると商品・場所・数量が見えます。
 "Quantity differences, largest first. Grey is the book quantity, the coloured bar is what was counted: short comes up shorter than grey, over runs past it.",数量差異（大きい順）。グレーは帳簿数量、色付きは実地数量：不足なら短く、超過ならグレーを超えます。
+Quantity has more decimal places than the account set allows,数量の小数桁数が会計データの設定を超えています
 Quantity must be greater than 0,数量は 0 より大きくしてください
 Quantity must be greater than zero,数量は 0 より大きい必要があります
 Query,照会
@@ -2670,6 +2671,7 @@ express.error.OPERATOR_UNAVAILABLE,このパソコンでは Express の代行入
 express.error.PARTY_TYPE_NOT_FOUND,Express にこの種別がありません
 express.error.PAYLOAD_INVALID,CC デスクトップがこの伝票を読み取れません。項目を確認して再送信してください
 express.error.POS_INVALID,POS 日計のデータ形式が正しくありません。POS エクスポートを取り込み直してください
+express.error.QTY_DECIMALS,数量の小数桁数が会計データの設定を超えています
 express.error.READBACK_VERIFY_FAILED,書き込み後の確認が合わず元に戻しました。自動で再試行します
 express.error.REFUND_CUSTOMER_NOT_COPIED,前年度の会計データから現金顧客を複製できません
 express.error.REFUND_EXCEEDS_ORIGINAL,返品数量が販売数量を超えています

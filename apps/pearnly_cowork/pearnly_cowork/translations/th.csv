@@ -1410,6 +1410,7 @@ Pushing to this ERP is not supported.,ไม่รองรับการส่
 Quantity,จำนวน
 Quantity counted this time,จำนวนที่นับครั้งนี้
 Quantity differences,ผลต่างจำนวน
+Quantity has more decimal places than the account set allows,จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด
 Questions,คำถาม
 Queued,รอคิว
 "Queued, {0} ahead",กำลังรอคิว · ก่อนหน้ายังมี {0} ไฟล์
@@ -3781,6 +3782,7 @@ intake.error.PAYLOAD_INVALID,CC เดสก์ท็อปไม่สามา
 intake.error.PERIOD_LOCKED,งวดบัญชีนี้ปิดแล้วใน Express
 intake.error.POS_INVALID,ข้อมูลยอดรวมรายวัน POS อยู่ในรูปแบบที่ไม่ถูกต้อง กรุณานำเข้าไฟล์ส่งออก POS ใหม่
 intake.error.PRIOR_DOC_STILL_IN_ERP,"เอกสารฉบับก่อนหน้ายังอยู่ใน Express กรุณาลบใน Express ก่อน หรือเลือก ""ยืนยันการส่ง"""
+intake.error.QTY_DECIMALS,จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด
 intake.error.READBACK_VERIFY_FAILED,ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ
 intake.error.REFUND_CUSTOMER_NOT_COPIED,คัดลอกลูกค้าเงินสดจากชุดบัญชีปีเดิมไม่ได้
 intake.error.REFUND_EXCEEDS_ORIGINAL,จำนวนที่รับคืนมากกว่าจำนวนที่ขาย

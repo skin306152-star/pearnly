@@ -1494,6 +1494,7 @@ This invoice has no lines. Add them and submit again.	此发票没有明细，�
 The document date is invalid. Correct it and submit again.	单据日期无效，请修改后重新提交	วันที่เอกสารไม่ถูกต้อง กรุณาแก้ไขแล้วส่งใหม่	書類の日付が無効です。修正して再送信してください	intake.error.INVALID_DOC_DATE
 The document date is invalid. Correct it and submit again.	单据日期无效，请修改后重新提交	วันที่เอกสารไม่ถูกต้อง กรุณาแก้ไขแล้วส่งใหม่	書類の日付が無効です。修正して再送信してください	intake.error.INVALID_INVOICE_DATE
 A line quantity is invalid. Correct it and submit again.	明细数量无效，请修改后重新提交	จำนวนในรายการไม่ถูกต้อง กรุณาแก้ไขแล้วส่งใหม่	明細の数量が無効です。修正して再送信してください	intake.error.INVALID_QUANTITY
+Quantity has more decimal places than the account set allows	数量小数位超过账套设置	จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด	数量の小数桁数が会計データの設定を超えています	intake.error.QTY_DECIMALS
 The lines cannot be written to Express. Check them and submit again.	明细无法写入 Express，请核对后重新提交	รายการบันทึกลง Express ไม่ได้ กรุณาตรวจสอบแล้วส่งใหม่	明細を Express に書き込めません。確認して再送信してください	intake.error.ITEMS_INVALID
 The customer is missing. Choose the customer and submit again.	缺少客户，请选择客户后重新提交	ไม่มีข้อมูลลูกค้า กรุณาเลือกลูกค้าแล้วส่งใหม่	顧客がありません。顧客を選択して再送信してください	intake.error.MAPPING_MISSING_CUSTOMER
 The customer is missing. Choose the customer and submit again.	缺少客户，请选择客户后重新提交	ไม่มีข้อมูลลูกค้า กรุณาเลือกลูกค้าแล้วส่งใหม่	顧客がありません。顧客を選択して再送信してください	intake.error.MISSING_CUSTOMER

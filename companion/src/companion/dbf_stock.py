@@ -397,6 +397,7 @@ def write_stock_entry(
                 main = account_rules.main_location(account_dir)
                 _stamp_take_dates(account_dir, {(match["stkcod"], stock_location.location_at(locations, index) or main)
                                                 for index, match in enumerate(found)}, docdat, rec)
+            price_digits.check_quantities(account_dir, rec)
             created = _created(rec)
             clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写

@@ -1410,6 +1410,7 @@ Pushing to this ERP is not supported.,Pushing to this ERP is not supported.
 Quantity,Quantity
 Quantity counted this time,Quantity counted this time
 Quantity differences,Quantity differences
+Quantity has more decimal places than the account set allows,Quantity has more decimal places than the account set allows
 Questions,Questions
 Queued,Queued
 "Queued, {0} ahead","Queued, {0} ahead"
@@ -3781,6 +3782,7 @@ intake.error.PAYLOAD_INVALID,CC Desktop could not read this invoice. Check the f
 intake.error.PERIOD_LOCKED,The accounting period is closed in Express
 intake.error.POS_INVALID,The POS daily total is not in the expected form. Import the POS export again
 intake.error.PRIOR_DOC_STILL_IN_ERP,"The earlier version of this invoice is still in Express. Delete it in Express, or choose Send anyway"
+intake.error.QTY_DECIMALS,Quantity has more decimal places than the account set allows
 intake.error.READBACK_VERIFY_FAILED,"Express did not read back what was written, so it was undone. It is retried automatically"
 intake.error.REFUND_CUSTOMER_NOT_COPIED,The cash customer could not be copied from the original year
 intake.error.REFUND_EXCEEDS_ORIGINAL,The returned quantity is more than the quantity sold
