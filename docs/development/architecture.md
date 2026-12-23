@@ -329,6 +329,8 @@ Cowork 3.8 视觉复核 `OCR_LAYER3_ENABLED` 仍默认关。识别前都用 `ocr
 
 Core 的 `execution` 域负责持久工作单、容量准入、供应商并发/速率、输入与模型检查点、原生 RQ 投递及有界修复。产品通过 `pearnly_ocr_handlers` 和失败通知 hook 登记自己的幂等工作流；Core 不导入 DMS/ERP/Cowork 的业务模块。DMS、Cowork（`cowork.invoice` 等）与 ERP 的 LINE 收单（`erp.line_intake`）都已接入并在生产运行；ERP 网页上传识别 2026-10-02 起是 `ocr` 队列里的普通后台任务（`recognition.background`，进度与结果存不淘汰的状态存储，页面推送优先、轮询兜底：在线 20 秒、断开 5 秒），不走共享工作单。
 
+**对 Frappe 的覆盖：后台任务的缓存跟踪用广播方式**（2026-12-24，`pearnly_core.execution.worker.broadcast_tracking`）。Frappe 的 `client_cache` 让 Redis 逐键登记「哪个连接读过」，连接断了不清；每个任务 fork 一个新进程，登记只增不减，会占满 redis-cache、把站点缓存淘汰掉（登录和首页变慢）。这里只给原生那条 `CLIENT TRACKING` 命令加 `BCAST`，缓存与失效逻辑仍是原生的，不改 Frappe 源码，只在本模块起的 fork 型 worker 进程里生效；网页、不 fork 的识别进程保持原生。它依赖内部名字 `redis_wrapper._ClientTrackingMixin._enable_client_tracking`：升级 Frappe 时 `execution/test_worker.py` 会核对原生命令是否还是那一条，变了就红；上游若自己解决了，删掉这层即可。验证与量法见 [任务记录](../work/2026-12-24-login-speed.md)。
+
 Cowork `ocr.execution`单向依赖engine/table_engine/inputs_runtime/table_inputs/providers、files/history/feedback与Core；history保存单向调用feedback，feedback通过本Site原生记录检查来源，不反向导入history流程。Batch固定actor/公司/原件/日期/策略/纠错快照，Core Work只存Batch引用。新controller与Work mixin阻断原生更新/分享绕开付费检查点，不给共享Work增加客户read权限。`ocr.engine`、schema、validation及纠错model保持纯计算。细节见[执行合同](../work/cowork-backend/invoice-execution.md)。 表格字节解析归table_inputs，纯L2编排复用engine；files持有不可变逻辑区段清单，history的逻辑索引不授予PDF预览。Batch分别固定结果单元数与字符计费单位，旧PDF/image任务字段向后兼容；完整性与通用模型边界见[表格执行](../work/cowork-backend/table-engine.md)。
 
 

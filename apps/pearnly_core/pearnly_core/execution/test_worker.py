@@ -2,7 +2,7 @@
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from pearnly_core.execution import worker
 
@@ -30,6 +30,7 @@ class Worker(unittest.TestCase):
         with patch.object(worker, "preload", return_value=0) as preload, \
                 patch.object(worker, "modules", return_value=[]) as modules, \
                 patch.object(worker.os, "chdir"), \
+                patch.object(worker, "broadcast_tracking") as self.broadcast, \
                 patch("frappe.utils.background_jobs.start_worker") as single, \
                 patch("frappe.utils.background_jobs.start_worker_pool") as pool:
             worker.main(argv)
@@ -47,6 +48,28 @@ class Worker(unittest.TestCase):
         jobs.start_worker_pool.assert_called_once_with(queue="long", num_workers=2, quiet=False, burst=True)
         jobs.start_worker.assert_not_called()
         modules.assert_called_once_with([])
+
+    def test_only_forking_workers_use_broadcast_tracking(self):
+        pool = ["--queue", "long", "--num-workers", "2"]
+        for argv, nofork, used in ((["--queue", "short"], "", 1), (pool, "", 1), (pool, "1", 0)):
+            with patch.dict(worker.os.environ, {"FRAPPE_BACKGROUND_WORKERS_NOFORK": nofork}):
+                self.start(argv)
+            self.assertEqual(self.broadcast.call_count, used, (argv, nofork))
+
+    def test_broadcast_only_adds_one_word_to_the_native_tracking_command(self):
+        # 升级 Frappe 后原生命令或内部名字变了，这里先红：核对后再决定还要不要这层覆盖
+        from frappe.utils import redis_wrapper
+
+        mixin = redis_wrapper._ClientTrackingMixin
+        native, holder = mixin._enable_client_tracking, types.SimpleNamespace(_invalidator_id=7)
+        plain, broadcast = MagicMock(), MagicMock()
+        with patch.object(mixin, "_enable_client_tracking", native):
+            worker.broadcast_tracking()
+            mixin._enable_client_tracking(holder, broadcast)
+        native(holder, plain)
+        plain.send_command.assert_called_once_with("CLIENT", "TRACKING", "ON", "redirect", 7, "NOLOOP")
+        broadcast.send_command.assert_called_once_with("CLIENT", "TRACKING", "ON", "redirect", 7, "NOLOOP", "BCAST")
+        broadcast.read_response.assert_called_once_with()
 
     def test_the_threaded_ocr_queue_uses_the_relaying_worker_class(self):
         from frappe.utils import background_jobs
