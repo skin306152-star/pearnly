@@ -188,6 +188,18 @@ class ThreeKindsOnTheNativeHooks(Base):
                 elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in found and isinstance(node.value, ast.Dict):
                     found[node.targets[0].id].update({key.value: value.value for key, value in zip(node.value.keys, node.value.values)})
         read(ast.parse(source).body)
+        # 收款的单张权限在 `collection.service.can_read`，那个模块要真框架才装得上：只取它那一个函数与两个常量的原文来跑
+        # （真的 guard、替身公司），不另写一份判定
+        tree = ast.parse((ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py").read_text(encoding="utf-8"))
+        named = lambda node: {getattr(each, "id", "") for target in node.targets
+                              for each in (target.elts if isinstance(target, ast.Tuple) else [target])}
+        wanted = [node for node in tree.body if (isinstance(node, ast.FunctionDef) and node.name == "can_read")
+                  or (isinstance(node, ast.Assign) and named(node) & {"DOCTYPE", "VIEW"})]
+        self.assertEqual(len(wanted), 3, "collection.service 里的 can_read、DOCTYPE、VIEW 换了写法")
+        service = types.ModuleType("pearnly_erp_portal.collection.service")
+        service.__dict__.update(frappe=frappe, guard=guard, companies=companies)
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), "collection/service.py", "exec"), service.__dict__)
+        self.enterContext(mock.patch.dict(sys.modules, {"pearnly_erp_portal.collection.service": service}))
         for doctype in rules.PERSONAL:
             with self.subTest(doctype):
                 module, name = found["permission_query_conditions"][doctype].rsplit(".", 1)
