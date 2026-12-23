@@ -16,10 +16,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, Mapping, Optional
 
 from pearnly_core.express_rules.push import book_questions as rules
-from pearnly_core.express_rules.push.common import PACK_LINES_VERSION, STOCK_ITEM_MODES
+from pearnly_core.express_rules.push.common import FINE_QTY_PAYLOAD_VERSION, PACK_LINES_VERSION, STOCK_ITEM_MODES
 
 BASE_UNIT = "base_unit"
 # 写不进的原因：与桌面版同一个码、同「[码] 原文」的写法（ERP 只认带方括号的，同 `mrerp.new_units.STOP`），两个产品都有这一句
+FINE_QTY = "[INVALID_QUANTITY] a quantity has more decimals than Express can hold"  # 票面数量自己就放不下；换算后放不下的是 `book_questions.UNFIT`
 _CENT = Decimal("0.01")
 
 
@@ -52,17 +53,31 @@ def mark(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]]) -> Dict[st
     return payload
 
 
-def unfit(payload: Mapping[str, Any]) -> str:
-    """有一行的换算率、或换好的个数，小数位多到 Express 存不下（`book_questions.STORED_DECIMALS`）：这张不写，由人改单位或数量。
-    回停下原因（`book_questions.unfit_reason`：哪一行、哪个数、换成多少），都放得下回空串。
-    只看 :func:`mark` 记过的行：Express 主档自己有的包装按它的系数写，用不到行上的换算率。"""
+def _stock_lines(payload: Mapping[str, Any]):
+    """``(行号, 行, 票面数量, 换好的个数)``：只有库存行；没被 :func:`mark` 记过的行没有个数（None）。"""
     for row, line in enumerate(payload.get("items") or [], start=1):
-        if not isinstance(line, dict) or BASE_UNIT not in line:
-            continue
-        factor, qty = rules._dec(line.get("factor")), rules.times(line.get("qty"), line.get("factor"))
-        if not (rules.storable(factor) and rules.storable(qty)):
-            return rules.unfit_reason(rules.UNFIT, row, line.get("qty"), line.get("unit"), qty, line[BASE_UNIT], line.get("name"))
+        if isinstance(line, dict) and line.get("item_mode") in STOCK_ITEM_MODES:
+            yield row, line, rules._dec(line.get("qty")), rules.times(line.get("qty"), line.get("factor")) if BASE_UNIT in line else None
+
+
+def unfit(payload: Mapping[str, Any]) -> str:
+    """有一行的数量、换算率、或换好的个数，小数位多到 Express 存不下（`book_questions.STORED_DECIMALS`）：这张不写，由人改单位或数量。
+    回停下原因（换算后放不下的说哪一行、哪个数、换成多少，`book_questions.unfit_reason`），都放得下回空串。
+    换算率只看 :func:`mark` 记过的行：Express 主档自己有的包装按它的系数写，用不到行上的换算率。"""
+    for row, line, qty, pieces in _stock_lines(payload):
+        if not rules.storable(qty):
+            return FINE_QTY
+        if pieces is not None and not (rules.storable(rules._dec(line.get("factor"))) and rules.storable(pieces)):
+            return rules.unfit_reason(rules.UNFIT, row, qty, line.get("unit"), pieces, line[BASE_UNIT], line.get("name"))
     return ""
+
+
+def settle(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """库存行的数小数超过两位：盖 `common.FINE_QTY_PAYLOAD_VERSION`（就地改并返回），只交给会按账套位数设置核的桌面版（D-50）。"""
+    numbers = [value for _row, _line, qty, pieces in _stock_lines(payload) for value in (qty, pieces) if value is not None]
+    if any(value != value.quantize(_CENT) for value in numbers):
+        payload["payload_version"] = max(FINE_QTY_PAYLOAD_VERSION, int(payload.get("payload_version") or 1))
+    return payload
 
 
 def for_desktop(payload: Mapping[str, Any], reported: Optional[int]) -> Dict[str, Any]:
@@ -92,4 +107,4 @@ def _in_base_units(line: Dict[str, Any], unit: str) -> Dict[str, Any]:
     return {**kept, "qty": rules._num(qty), "unit": unit, "unit_price": f"{price:.2f}"}
 
 
-__all__ = ["BASE_UNIT", "for_desktop", "mark", "unfit"]
+__all__ = ["BASE_UNIT", "FINE_QTY", "for_desktop", "mark", "settle", "unfit"]
