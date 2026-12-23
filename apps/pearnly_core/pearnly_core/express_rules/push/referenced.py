@@ -25,7 +25,11 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 _ACCOUNT_FIELDS = frozenset(("acc", "items_account", "stock_acccod"))
-# 主档行里由账本单据数出来的栏（见文件头），按 :func:`used_masters` 的类别
+# 主档行里由账本单据数出来的栏（见文件头），按 :func:`used_masters` 的类别。逐栏为什么变了也不停：
+# - ``used_by``（科目组「N 个商品在用」）：只给人选组时看，不进载荷；载荷里的组还在、仍合格（``fit``）就照写，组没了 / 不合格 / 改名照旧停
+# - ``used``（仓库在本账用过没有）：只定准备时要不要出「选仓库」那道题；载荷里的仓码已是人选好的，仓没了 / 改名照旧停
+# - ``srv``（对方在本账的服务品税口径历史）：只定准备时要不要问口径。问过的答案冻结在载荷里；没问的进项由写入端写那一刻按账本历史自己定
+# - ``ivt``（供应商小票税额抵不抵的历史）：只定准备时要不要问「抵不抵」，答案已算进冻结的分录与税额；对方改名、换税号、换分店照旧停
 COUNTED = {"stock_acc_groups": ("used_by",), "warehouses": ("used",), "supplier": ("srv", "ivt"), "customer": ("srv",)}
 
 

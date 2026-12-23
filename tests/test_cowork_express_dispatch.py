@@ -16,6 +16,7 @@ from pathlib import Path
 import ast
 import importlib.util
 import json
+import re
 import pathlib
 import sys
 import types
@@ -314,27 +315,50 @@ class Referenced(unittest.TestCase):
         renamed = {**self.MASTERS, "reported_suppliers": [{"code": "S1", "name": "Kaew Renamed", "tax_id": "0105599210021"}]}
         self.assertNotEqual(used_masters(coded, renamed), used_masters(coded, self.MASTERS))
 
-    def test_what_an_earlier_document_of_the_batch_counts_up_does_not_change_the_basis(self):
-        """12-23 D-29：前一张单新建了一件库存品，科目组「N 个商品在用」加 1，后面要新建库存品的单领单时判「推送目标已变更」。由账本单据
-        数出来的几栏（在用件数、仓库用没用过、对方税口径历史）不算变；行没了、改了名照旧算变。旧算法（``counted``）照旧认得出。"""
-        masters = {**self.MASTERS, "reported_stock_acc_groups": [{"acccod": "LJ", "name": "Stock", "fit": True, "used_by": 5}],
-                   "reported_warehouses": [{"code": "01", "name": "Main", "main": "1"}],
-                   "reported_customers": [{"code": "C1", "name": "Buyer", "srv": "0"}],
-                   "reported_suppliers": [{"code": "S1", "name": "Kaew", "srv": "0", "ivt": "0"}]}
-        after = {**masters, "reported_stock_acc_groups": [{"acccod": "LJ", "name": "Stock", "fit": True, "used_by": 6}],
-                 "reported_warehouses": [{"code": "01", "name": "Main", "main": "1", "used": "1"}],
-                 "reported_customers": [{"code": "C1", "name": "Buyer", "srv": "1"}],
-                 "reported_suppliers": [{"code": "S1", "name": "Kaew", "srv": "12", "ivt": "1"}]}
-        item = {"items": [{"name": "New", "loccod": "01"}], "stock_acccod": "LJ"}
-        for party in ({"customer": {"code": "C1"}}, {"supplier": {"code": "S1"}}):
-            payload = {**item, **party}
-            used = used_masters(payload, masters)
-            self.assertEqual(used_masters(payload, after), used)
-            self.assertNotEqual(used_masters(payload, after, counted=True), used_masters(payload, masters, counted=True))
-            for key, row in (("reported_stock_acc_groups", {"acccod": "LJ", "name": "Stock", "fit": False, "used_by": 5}),
-                             ("reported_warehouses", {"code": "01", "name": "Renamed", "main": "1"})):
-                self.assertNotEqual(used_masters(payload, {**masters, key: [row]}), used, key)
-                self.assertNotEqual(used_masters(payload, {**masters, key: []}), used, key)
+    COUNTS = {**MASTERS, "reported_stock_acc_groups": [{"acccod": "LJ", "stock_acc_name": "Stock", "fit": True, "used_by": 5}],
+              "reported_warehouses": [{"code": "01", "name": "Main", "main": "1"}],
+              "reported_customers": [{"code": "C1", "name": "Buyer", "tax_id": "0105500000001", "branch": "00000", "srv": "0"}],
+              "reported_suppliers": [{"code": "S1", "name": "Kaew", "tax_id": "0105599210021", "branch": "00000", "srv": "0", "ivt": "0"}]}
+    SALE = {"items": [{"name": "New", "loccod": "01"}], "stock_acccod": "LJ", "customer": {"code": "C1"}}
+    BUY = {"items": [{"name": "New", "loccod": "01"}], "stock_acccod": "LJ", "supplier": {"code": "S1"}}
+
+    def _after(self, key, **changes):
+        """这一类主档的那一行改成 ``changes`` 之后的整份主档。"""
+        return {**self.COUNTS, key: [{**self.COUNTS[key][0], **changes}]}
+
+    def test_a_figure_counted_from_the_ledgers_own_documents_does_not_change_the_basis(self):
+        """12-23 D-29：前一张单新建了一件库存品，科目组「N 个商品在用」加 1，后面要新建库存品的单领单时判「推送目标已变更」。逐栏：在用件数、
+        仓库用没用过、对方的服务品税口径历史、供应商小票抵扣历史，变了都不停（理由见 `referenced.COUNTED`）；旧算法（``counted``）认得出。"""
+        for payload, key, change in ((self.SALE, "reported_stock_acc_groups", {"used_by": 6}), (self.BUY, "reported_stock_acc_groups", {"used_by": 6}),
+                                     (self.SALE, "reported_warehouses", {"used": "1"}), (self.BUY, "reported_warehouses", {"used": "1"}),
+                                     (self.SALE, "reported_customers", {"srv": "1"}), (self.BUY, "reported_suppliers", {"srv": "12"}),
+                                     (self.BUY, "reported_suppliers", {"ivt": "1"})):
+            after = self._after(key, **change)
+            self.assertEqual(used_masters(payload, after), used_masters(payload, self.COUNTS), change)
+            self.assertNotEqual(used_masters(payload, after, counted=True), used_masters(payload, self.COUNTS, counted=True), change)
+
+    def test_a_group_warehouse_or_party_that_really_changed_still_changes_the_basis(self):
+        """真该停的照旧停：科目组不合格了 / 改名 / 没了，仓库改名 / 没了，对方改名 / 换税号 / 换分店 / 没了。（账套上报里没有单独的「税口径
+        设置」一栏，``srv`` / ``ivt`` 都是历史；人选的口径冻结在载荷里。）"""
+        for payload, key, change in ((self.SALE, "reported_stock_acc_groups", {"fit": False}),
+                                     (self.BUY, "reported_stock_acc_groups", {"stock_acc_name": "Other"}),
+                                     (self.SALE, "reported_warehouses", {"name": "Renamed"}),
+                                     (self.SALE, "reported_customers", {"name": "Renamed"}),
+                                     (self.SALE, "reported_customers", {"tax_id": "0105500000002"}),
+                                     (self.BUY, "reported_suppliers", {"branch": "00001"})):
+            self.assertNotEqual(used_masters(payload, self._after(key, **change)), used_masters(payload, self.COUNTS), change)
+        for payload, key in ((self.SALE, "reported_stock_acc_groups"), (self.BUY, "reported_warehouses"),
+                             (self.SALE, "reported_customers"), (self.BUY, "reported_suppliers")):
+            self.assertNotEqual(used_masters(payload, {**self.COUNTS, key: []}), used_masters(payload, self.COUNTS), key)
+
+    def test_only_cowork_compares_the_masters_when_a_computer_claims(self):
+        """同类核对（12-23）：领单时比「本单用到的主档」的只有 Cowork 的推送账本一处；ERP 写账件的领取（`cc_desktop.jobs`，采购、销售、
+        收款、出入库、盘点、收银日汇总都走它）没有这道核对。"""
+        users = {str(path.relative_to(ROOT)) for path in (ROOT / "apps").rglob("*.py")
+                 if "test" not in path.name and re.search(r"\bused_(?:facts|masters)\b", path.read_text(encoding="utf-8"))}
+        self.assertEqual(users, {"apps/pearnly_core/pearnly_core/express_rules/push/referenced.py",
+                                 "apps/pearnly_cowork/pearnly_cowork/connections/preparation.py",   # 只在说明里提到
+                                 "apps/pearnly_cowork/pearnly_cowork/push/native/service.py"})
 
     def test_an_older_writer_still_watches_a_new_party_and_item(self):
         # 主会话 12-14：不能假设线上没有 CC 桌面版 1.12.27 以前的电脑（它们写新建对方前不先找）。旧版来领（watch_new）照旧按税号
