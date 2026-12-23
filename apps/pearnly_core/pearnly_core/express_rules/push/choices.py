@@ -347,6 +347,37 @@ def customer_missing(fields) -> bool:
     return str(fields.get("document_type") or "") == "tax_invoice" or payment_terms.on_credit(fields)
 
 
+# 账套里当散客用的客户档的名称（前几个同 CC 桌面版 `master_create._CASH_NAMES`；「ลูกค้าทั่วไป」是 ERP 以前替散客建的）
+_WALK_IN_NAMES = frozenset({"เงินสด", "ขายสด", "ขายเงินสด", "ลูกค้าเงินสด", "ลูกค้าทั่วไป", "cash", "cashsale", "cashsales", "walk-in customer"})
+
+
+def _customer_options(rows) -> List[Dict[str, Any]]:
+    """整份客户表作选项；账套里没有现金客户这一档时补上它（选了由 CC 桌面版认账套自己的现金客户）。"""
+    options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
+               for row in sorted(rows, key=lambda row: str(row.get("code") or ""))]
+    if not any(tax_rules.printed_cash_buyer(row.get("name")) or row["code"] == WALK_IN_CODE for row in rows):
+        options.append({"code": WALK_IN_CODE, "name": WALK_IN_CODE, "branch": "00000"})
+    return options
+
+
+def _walk_in_customer(config, remembered, applied, needed, book) -> None:
+    """散客记到这本账套的哪个客户档（ERP，主会话 12-23）：当散客用的档只有一个就是它；一个都没有或有几个，问一次、按这本账套记住。
+    不再替散客新建占位客户（原来写「Unknown buyer」「ลูกค้าทั่วไป」）。"""
+    subject = f"sales|walkin|{book}"[:1000]
+    raw = config.get("reported_customers")
+    rows = _rows(raw)
+    known = [row["code"] for row in rows
+             if row["code"] == WALK_IN_CODE or str(row.get("name") or "").strip().casefold() in _WALK_IN_NAMES]
+    value = str(((remembered.get("party") or {}).get(subject)) or "").strip()
+    if len(known) == 1:
+        value = known[0]
+    if value and (value == WALK_IN_CODE or value in _codes(rows)):
+        applied["party"], applied["customer_picked"] = value, subject
+        return
+    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else _customer_options(rows),
+                   "current": "", "missing": True, **({"unread": True} if raw is None else {})})
+
+
 def _missing_customer(fields, config, remembered, applied, needed) -> None:
     """没读到客户的销售票（:func:`customer_missing`）：选客户，答案只管这一张。选项是整份客户表，账套的现金客户也在里面（真是散客由人点，
     程序不替他落）；没有名字，不给「新建」。客户表还没读到的等读到再问（``unread``，同 :func:`_decide_party`）。"""
@@ -358,15 +389,11 @@ def _missing_customer(fields, config, remembered, applied, needed) -> None:
         applied["party"] = value
         applied["customer_picked"] = subject
         return
-    options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
-               for row in sorted(rows, key=lambda row: str(row.get("code") or ""))]
-    if not any(tax_rules.printed_cash_buyer(row.get("name")) or row["code"] == WALK_IN_CODE for row in rows):
-        options.append({"code": WALK_IN_CODE, "name": WALK_IN_CODE, "branch": "00000"})
-    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else options, "current": "",
+    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else _customer_options(rows), "current": "",
                    "missing": True, **({"unread": True} if raw is None else {})})
 
 
-def _decide_party(fields, direction, config, remembered, chosen, used, applied, needed) -> None:
+def _decide_party(fields, direction, config, remembered, chosen, used, applied, needed, book="") -> None:
     """对方档怎么定（`resolve` 的一段）：唯一一处给 ``applied["party"]`` 赋值的地方（连同 `_several_parties`）。先过
     `several_party_rows`：同税号几个档时任何记住的对应、公司规则（已垫进 ``remembered``）、写法回退、分店号对上、名称相近
     都不用，只认这张票自己的答案；之后才是单档的各条老路。"""
@@ -376,7 +403,10 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
     same_tax = several_party_rows(config, direction, tax)
     subject = party_subject(direction, tax, branch, name)
     pinned = str(fields.get("party_code") or "").strip()
-    if direction == "sales" and not pinned and not fields.get("pos_day") and customer_missing(fields):
+    if direction == "sales" and not pinned and fields.get("walk_in"):
+        _walk_in_customer(config, remembered, applied, needed, book)
+        return
+    if direction == "sales" and not pinned and customer_missing(fields):
         _missing_customer(fields, config, remembered, applied, needed)
         return
     if len(same_tax) >= 2:
@@ -692,7 +722,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             trace.setdefault(kind, []).append(None if by_task else subject)
 
     # ── 对方档 ──（各来源一律经 `_decide_party` 这一处：同税号几个档时只认这张票自己的答案，见 `several_party_rows`）
-    _decide_party(fields, direction, config, remembered, chosen, used, applied, needed)
+    _decide_party(fields, direction, config, remembered, chosen, used, applied, needed, book)
     if incomplete(config, "reported_customers" if direction == "sales" else "reported_suppliers"):
         for item in needed:
             if item["kind"] == "party":

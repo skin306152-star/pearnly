@@ -221,6 +221,28 @@ def requeue_several(doctype, name) -> bool:
     return True
 
 
+def payment_changed(doctype, name) -> bool:
+    """单据收付清 / 撤销了收付款（同一事务，`purchasing.entry.payment` / `sales.entry.payment`）：已排的写账件还是按原来的现 / 赊准备的，
+    就撤掉它、按单据现状重新准备（12-23：排队后点了收款，写进 Express 的还是赊销）。电脑领走的（正在写、结果不明）、写进去的、归代录的
+    不动；部分收付照旧整张记赊。回重排了没有。"""
+    row = frappe.db.get_value(doctype, name, ["ledger_state", "ledger_job", "payment_status"], as_dict=True, for_update=True)
+    if not row or not row.ledger_job or row.ledger_state not in contracts.OPEN_STATES or operator_owned(doctype, name):
+        return False
+    job = frappe.db.get_value(jobs.JOB, row.ledger_job, ["status", "reason", "payload"], as_dict=True, for_update=True)
+    if not job or job.status not in ("queued", "manual") or job.reason == jobs.LOST:
+        return False
+    written = PAYMENT_OF.get(str(json.loads(job.payload or "{}").get("doctype") or ""))
+    if not written or (written == "cash") == (row.payment_status == "paid"):
+        return False
+    jobs.cancel(row.ledger_job, "replaced")
+    _set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None, "ledger_reason": "", "ledger_needed": None})
+    frappe.enqueue("pearnly_erp_portal.express.push.send", queue="short", enqueue_after_commit=True, doctype=doctype, name=name)
+    return True
+
+
+PAYMENT_OF = {"HP": "cash", "RR": "credit", "HS": "cash", "IV": "credit"}  # 写账件的单据类型 → 现 / 赊
+
+
 def company_of(doctype, name):
     """单据属于哪家公司：采购 / 销售单记在单上；出入库单按单头仓库的公司。"""
     if doctype in (STOCK, COUNT):
@@ -312,6 +334,11 @@ def marks_of(review) -> dict:
             if isinstance(marks, dict) and str(marks.get(key) or "").strip()}
 
 
+def _walk_in_names() -> set:
+    """没有客户档的销售单上写的占位名（各语言）：「散客」与以前没读到客户时写的「未知买方」。"""
+    return {_(text, lang=lang) for text in ("Walk-in customer", "Unknown buyer") for lang in ("en", "zh", "th", "ja")}
+
+
 def due_of(doctype, doc) -> str:
     """赊账单写账用的到期日，没有回空（沿用对方档的账期）。销售单上的到期日只有票面读出或人填的，有就用；采购表单的到期日有按设置
     带出的默认，票面写了或人填过才用（`purchasing.amendment.due_of`），LINE / CC 收单、网页手填同一个判法。"""
@@ -326,10 +353,12 @@ def party_of(doctype, row, name, tax_id="", branch=""):
     """交给写账规则的对方（码、名称、税号、分店）：挂的档 ``row`` + 单头的名称（采购还有单头的税号、分店，销售单不存）。
     推送（:func:`_party`，存下的单）与提交前的判定（:func:`form_document`，提交时会挂上的档）都从这里取，「要人选一次」的答案
     按同一个对方记、同一个对方找（12-02 散客：判定按名称记、推送按客户档税号找，答了照样停下）。"""
-    row = row or {}
     if doctype == SALES:
+        walk_in = not row and str(name or "").strip() in {"", "-", *_walk_in_names()}
+        row = row or {}
         return {"code": row.get("express_code") or "", "name": name or row.get("customer_name"),
-                "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or ""}
+                "tax_id": row.get("tax_id") or "", "branch": row.get("branch_no") or "", **({"walk_in": True} if walk_in else {})}
+    row = row or {}
     return {"code": row.get("express_code") or "", "name": name or row.get("supplier_name"),
             "tax_id": tax_id or row.get("tax_id") or "", "branch": branch or row.get("branch_no") or ""}
 
