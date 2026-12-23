@@ -138,6 +138,29 @@ class QuestionContext(unittest.TestCase):
         self.assertEqual(qc.why_key({"kind": "mrerp_menu"}, {}, "purchase"), "")
         self.assertEqual(qc.why_key({"kind": "department"}, {}, "purchase"), "")  # 部门不加描述句（用户 12-17）
 
+    def test_a_stock_line_never_gets_the_expense_account_question(self):
+        """「这一行费用还没有对应的科目」只说费用行：库存行（声明的、选了已有物料或新建的）不出科目题，物料还没定的行答了
+        「记费用」才出（12-19 真机：新建的库存品也被问、写着「费用」；12-22 修）。"""
+        tax, party, name = "0105555000011", "ร้าน ก", "ท่อ PVC"
+        config = {**CONFIG, "reported_accounts": [{"code": "5210-01", "name": "ค่าขนส่ง"}]}
+        subject = choices.item_subject("purchase", tax, party, name)
+
+        def asked(kind=None, line=None, answer=None, extra=()):
+            fields = {"document_type": "tax_invoice", "seller_name": party, "seller_tax": tax, "payment_status": "unpaid", "vat": "7",
+                      "items": [{"name": name, "qty": 1, "price": 50, **({"posting_kind": line} if line else {})}, *extra]}
+            found = choices.resolve(fields, direction="purchase", posting_kind=kind, config=config, undeclared_lines=not (kind or line),
+                                    remembered={"item": {subject: answer}} if answer else {})["needed"]
+            return [(q["label"], q.get("when"), qc.why_key(q, fields, "purchase")) for q in found if q["kind"] == "account"]
+
+        for case in ({"kind": "stock"}, {"line": "stock"}, {"answer": choices.NEW}, {"answer": "น้ำแข็งหลอดใหญ่"}):
+            with self.subTest(case=case):
+                self.assertEqual(asked(**case), [])
+        expense = {"name": "ค่าขนส่ง", "qty": 1, "price": 50, "posting_kind": "service"}
+        self.assertEqual({label for label, _when, _why in asked(line="stock", extra=(expense,))} & {name}, set())
+        for _label, when, _why in asked():
+            self.assertEqual(when, {"kind": "item", "subject": subject, "value": choices.EXPENSE})
+        self.assertTrue(asked(answer=choices.EXPENSE))
+
     def test_erp_naming_switches_the_sentence_and_every_key_is_in_the_glossary(self):
         context = {"ask": "item", "why": "choice.why.item_expense"}
         self.assertEqual(qc.with_why(context, "erp_item")["why"], "choice.why.erp_item_expense")
