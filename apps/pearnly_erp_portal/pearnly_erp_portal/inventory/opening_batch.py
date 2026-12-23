@@ -451,6 +451,6 @@ def read_file(file_url):
     every = (*opening_workbook.FIELD_LABELS, *(pair for pairs in opening_workbook.UNIT_LABELS.values() for pair in pairs))
     labels = {text: field for field, key in every for text in browser_text.all_languages(key).values() if text}
     try:
-        return {"rows": opening_workbook.parse_workbook(doc.get_content(), opening_workbook.header_aliases(labels))}
+        return {"rows": opening_workbook.parse_workbook(doc.get_content(encodings=()), opening_workbook.header_aliases(labels))}
     except ValueError as error:
         frappe.throw(_(FILE_ERRORS.get(str(error), FILE_ERRORS["file_invalid"])))

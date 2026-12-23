@@ -727,7 +727,7 @@ def _stock_rows(file_url) -> tuple:
     if not name:
         frappe.throw(_("Choose a file to import"))
     try:
-        return workbook.parse_workbook(frappe.get_doc("File", name).get_content(),
+        return workbook.parse_workbook(frappe.get_doc("File", name).get_content(encodings=()),
                                        workbook.header_aliases(_stock_label_texts()))
     except ValueError as error:
         frappe.throw(_(STOCK_FILE_ERRORS.get(str(error), "That file could not be read; "
