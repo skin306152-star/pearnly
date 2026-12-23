@@ -51,7 +51,7 @@ def read(name):
     found = registered.entry(doc)
     if found:
         return found["filename"], store.read(found["ref"])
-    content = doc.get_content()
+    content = doc.get_content(encodings=())  # 原字节，不按文字转码（同 `registered._raw`）
     content = content if isinstance(content, bytes) else content.encode()
     if content.startswith(COPY_PREFIX):
         name, _separator, original = content[len(COPY_PREFIX):].partition(b"\x00")

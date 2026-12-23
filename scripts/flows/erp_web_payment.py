@@ -15,7 +15,8 @@ from erp_lib import JS, void_documents
 
 TITLE = "ERP 网页识别的票没写付款：空着，选了才能提交"
 USER = "admin@erp.regression"
-PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"  # 能解开的 1×1 白图：坏图会让页面的原件预览多报一条前端错误
+# 这张小图的字节恰好能按文字编码解开：复制原件时若当文字转码，第 2 张的原件就打不开（12-24）
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 DOCTYPES = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}
 CAPTURE = ("window.__fgs=[];if(!frappe.ui.FieldGroup.prototype.__cap){const o=frappe.ui.FieldGroup.prototype.make;"
            "frappe.ui.FieldGroup.prototype.make=function(){window.__fgs.push(this);return o.apply(this,arguments)};"
@@ -101,7 +102,10 @@ def steps(params, camera_code=None):
                     "return {asked, blocked, chosen, half, route:frappe.get_route().join('/'), msg:msg()};"})
         extra = (params["extra"].get(kind) or [""])[0]
         out.append({"name": f"{word}第 2 张", "shot": True, "file": f"{kind}-second", "js": JS + CAPTURE +
-                    f"frappe.set_route('{page}','line',{json.dumps(extra)});" + FORM + "return look();"})
+                    f"frappe.set_route('{page}','line',{json.dumps(extra)});" + FORM +
+                    # 原件预览真的解得开（复制出来的那份与上传的一样）
+                    "const pic=await until(()=>[...document.querySelectorAll('.pearnly-document-canvas img')].find(i=>i.complete&&i.naturalWidth>0),8000);"
+                    "return {...look(), picture:pic?pic.naturalWidth:0};"})
     return out
 
 
@@ -121,6 +125,7 @@ def judge(params, results, camera_code=None):
              and (not method or ((read.get("half") or {}).get("route") is True and not (read.get("chosen") or {}).get("method")))},
             {"case": f"{word}：同一文件第 2 张从编辑页打开，同样空着", "seen": second,
              "ok": second.get("choice") == "" and second.get("checkbox", 0) is None},
+            {"case": f"{word}：第 2 张的原件图打得开", "seen": second.get("picture"), "ok": second.get("picture") == 1},
         ]
     return out
 

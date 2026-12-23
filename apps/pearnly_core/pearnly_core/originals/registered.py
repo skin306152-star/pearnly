@@ -56,10 +56,7 @@ def create(original_id, filename, stored, **fields):
 def copy(file, **fields):
     """再建一条内容相同的 File（复制附件、一张图里几张票各挂各的）：登记就复制登记（同一份原件，不再存一次），本机文件复制字节。"""
     doc = _doc(file)
-    content = doc.get_content()
-    if not entry(doc):
-        content = content if isinstance(content, bytes) else content.encode("utf-8")
-    return frappe.get_doc({"doctype": "File", "file_name": doc.file_name, "is_private": 1, "content": content,
+    return frappe.get_doc({"doctype": "File", "file_name": doc.file_name, "is_private": 1, "content": _raw(doc),
                            **fields}).insert(ignore_permissions=True)
 
 
@@ -68,7 +65,9 @@ def _doc(file):
 
 
 def _raw(doc):
-    content = doc.get_content()
+    """盘上的原字节。``encodings=()``：官方默认会把恰好能按 UTF-8 / 1250 / 1252 解开的内容（很小的图、没压缩的 PDF）当文字转码，
+    再存回去就不是原来那份了（12-24：网页一个文件拆出第 2 张时，复制出的小图打不开）。"""
+    content = doc.get_content(encodings=())
     return content if isinstance(content, bytes) else content.encode("utf-8")
 
 

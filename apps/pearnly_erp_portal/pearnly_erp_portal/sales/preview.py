@@ -37,7 +37,7 @@ def page_image(file, page=1):
             return {"page": int(page), "pages": found["pages"], "image": registered.page_image(attached, int(page))}
         except (ValueError, TypeError):
             frappe.throw(_("Invalid value"))
-    content = attached.get_content()
+    content = attached.get_content(encodings=())  # 原字节，不按文字转码（同 `registered._raw`）
     if isinstance(content, str):
         content = content.encode("utf-8")
     if len(content) > UPLOAD_MAX_BYTES:  # 同上传上限（共用层一份，12-03 由 20MB 统一）

@@ -62,7 +62,7 @@ class Files:
             doc.insert = insert
             return doc
         values = self.rows[args[1]]
-        return mock.Mock(file_name=values["file_name"], get_content=lambda: values["content"])
+        return mock.Mock(file_name=values["file_name"], get_content=lambda encodings=None: values["content"])
 
     def patch(self, case):
         db = mock.MagicMock()
