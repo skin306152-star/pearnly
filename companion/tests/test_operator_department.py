@@ -16,7 +16,7 @@ from companion.express_operator import book as B
 from companion.express_operator import recipe as R
 from companion.express_operator.draft import Draft, Line, from_payload
 from companion.express_operator.engine import Engine
-from companion.express_operator.helper import ComputerUseHelper
+from companion.express_operator.helper import ComputerUseHelper, NoHelper
 
 RECIPE = R.load()
 DOCS = {"RR": ("P001", "INV-D1"), "HP": ("P002", "RC-D1"), "IV": ("5001", ""), "HS": ("CASH", "")}
@@ -130,3 +130,53 @@ def test_in_background_mode_a_chosen_department_replaces_the_book_default(doc_ty
     rec, sim = run_background(draft(doc_type, department="02"), inject={"dept_default": "01"})
     assert rec["outcome"] == "saved" and rec["readback"]["ok"]
     assert depcods(sim, rec["docnum"]) == {"02"}
+
+
+# ── 「不记部门」清空成功读回来就是空，不算读不到（D-37：每张都去看一次图，AI 接不上时整张停下）──
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize("default", ["01", ""])
+@pytest.mark.parametrize("doc_type", ["RR", "HP", "IV", "HS"])
+def test_no_department_is_entered_without_looking_at_the_screen(doc_type, default, background):
+    rec, sim = (run_background if background else run)(draft(doc_type, department_none=True), inject={"dept_default": default})
+    assert rec["outcome"] == "saved" and rec["readback"]["ok"]
+    assert (rec["shots_ai"], rec["checkpoints"]) == (0, 0) and "unreadable" not in rec["layers"]
+    assert depcods(sim, rec["docnum"]) == {""}
+
+
+@pytest.mark.parametrize("doc_type", ["RR", "IV"])
+def test_no_department_does_not_need_the_ai(doc_type):
+    d = draft(doc_type, department_none=True)
+    sim = FakeExpress(RECIPE.data, inject={"dept_default": "01"})
+    rec = Engine(sim, RECIPE, FakeBook(sim), helper=NoHelper(), evidence=lambda *_a: None, sleep=lambda _s: None).run(d)
+    assert rec["outcome"] == "saved" and depcods(sim, rec["docnum"]) == {""}
+
+
+def test_a_screen_that_gives_no_text_is_still_looked_at(monkeypatch):
+    monkeypatch.setattr(Engine, "seen", staticmethod(lambda _st: ("none", "")))
+    rec, _sim = run(draft("RR", department_none=True), inject={"dept_default": "01"})
+    assert rec["checkpoints"] == 1
+
+
+@pytest.mark.parametrize("doc_type", ["RR", "IV"])
+def test_a_department_left_in_a_field_that_reads_blank_is_caught_in_the_ledger(monkeypatch, doc_type):
+    """清空没生效、这一格又偏偏读成空：保存前看不出，存后读账套比部门拦下，交人。"""
+    step, state = Engine.step, Engine.state
+
+    def no_clear(self, where, actions, *args, **kwargs):
+        if where == "header.แผนก" and any("{DEL}" in str(action.get("text")) for action in actions):
+            self._blind = True
+            return None
+        return step(self, where, actions, *args, **kwargs)
+
+    def blank(self):
+        found = state(self)
+        if not getattr(self, "_blind", False):
+            return found
+        self._blind = False
+        return {**found, "focus": {**(found.get("focus") or {}), "text": ""}}
+
+    monkeypatch.setattr(Engine, "step", no_clear)
+    monkeypatch.setattr(Engine, "state", blank)
+    rec, _sim = run(draft(doc_type, department_none=True), inject={"dept_default": "01"})
+    assert (rec["outcome"], rec["reason"]) == ("need_human", "readback_mismatch")
+    assert {"department", "line1.department"} <= {diff["field"] for diff in rec["readback"]["diffs"]}
