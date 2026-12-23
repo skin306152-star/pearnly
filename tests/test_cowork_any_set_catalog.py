@@ -440,6 +440,13 @@ class PartyLists(unittest.TestCase):
             items = needed()
             self.assertEqual((defer(items, masters), len(items)), ([], 3))     # 出不了结果的照旧等、照实说
         self.assertEqual(defer([{"kind": "payment"}], {"state": "offline"}), [])
+        # 12-23：散客记到哪个客户档，读回了就判得出，照旧排队；没读到客户的票一定要人选，不延后
+        from pearnly_core.express_rules.push import choices as rules
+        space["choice_rules"] = rules
+        walk_in = [{"kind": "party", "unread": True, "missing": True, "subject": "sales|walkin|"}]
+        self.assertEqual((defer(walk_in, {"state": "offline"}), walk_in), ([{"direction": "sales", "tax": "walkin"}], []))
+        missing = [{"kind": "party", "unread": True, "missing": True, "subject": "sales||doc:h1|"}]
+        self.assertEqual((defer(missing, {"state": "offline"}), len(missing)), ([], 1))
 
 
 TWINS = [{"code": "S1", "name": "Kaew HQ", "tax_id": "0105599210021", "branch": "00000"},
