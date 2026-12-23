@@ -43,7 +43,7 @@ def enqueue(*, count, step, args=None, filename="export.zip", content_type="appl
     same = frappe.db.get_value(service.DOCTYPE, {"user": frappe.session.user, "build_method": step, "arguments": arguments,
                                                  "lang": frappe.local.lang or "", "status": ["in", WORKING],
                                                  "expires_at": [">", now_datetime()]}, ["name", "expires_at"], as_dict=True)
-    if same and revive(same.name, same.expires_at):
+    if same and revive(same.name, frappe.session.user, same.expires_at):
         return same.name
     name = secrets.token_hex(16)
     frappe.get_doc({"doctype": service.DOCTYPE, "name": name, "user": frappe.session.user, "status": "queued", "count_method": count,
@@ -99,7 +99,7 @@ def _save(descriptor, progress):
     os.fsync(descriptor)
 
 
-def revive(job, expires_at) -> bool:
+def revive(job, user, expires_at) -> bool:
     """这条还算数吗。几分钟没动静、又没有进程拿着它的锁：重新排它该做的那一段（还排在队里的旧任务到时发现段号不对就不做）。
     断的次数到顶：记没做成，回 ``False``。"""
     if get_datetime(expires_at) > add_to_date(_expires(), seconds=-SILENT_SECONDS):
@@ -109,7 +109,6 @@ def revive(job, expires_at) -> bool:
             return True  # 正做着，只是这一段慢
         progress = _load(lock)
         if progress["revived"] >= MAX_REVIVALS:
-            user = frappe.db.get_value(service.DOCTYPE, job, "user")
             _failed(job, user, frappe.ValidationError(_("The export could not be created.")))
             return False
         # 没人动过手的只是还在排队（后台被别的长任务占着），不算断
@@ -122,11 +121,12 @@ def revive(job, expires_at) -> bool:
 
 def revive_silent():
     """定时：没人在做的接着做。"""
-    for row in frappe.get_all(service.DOCTYPE, filters={"status": ["in", WORKING], "expires_at": ["between", [
-            now_datetime(), add_to_date(_expires(), seconds=-SILENT_SECONDS)]]}, fields=["name", "file_key", "expires_at"],
-            limit_page_length=0):
+    silent = ["between", [now_datetime(), add_to_date(_expires(), seconds=-SILENT_SECONDS)]]
+    for row in frappe.get_all(service.DOCTYPE,  # bounded: 只有还没做完、几分钟没动静的，一个人同样条件至多一条
+                              filters={"status": ["in", WORKING], "expires_at": silent}, fields=["name", "user", "file_key", "expires_at"],
+                              limit_page_length=0):
         if row.file_key == row.name:
-            revive(row.name, row.expires_at)
+            revive(row.name, row.user, row.expires_at)
             frappe.db.commit()
 
 
@@ -165,6 +165,7 @@ def run(job, turn=0):
                 size = os.path.getsize(part)
                 os.replace(part, final)
         except Exception as error:
+            frappe.db.rollback()
             _failed(job, row.user, error)
             return
         if done:
@@ -182,7 +183,6 @@ def run(job, turn=0):
 
 
 def _failed(job, user, error):
-    frappe.db.rollback()
     frappe.local.message_log = []
     if not isinstance(error, (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError)):
         frappe.log_error(title="Export failed", reference_doctype=service.DOCTYPE, reference_name=job)

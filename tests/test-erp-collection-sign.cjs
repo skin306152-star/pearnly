@@ -27,8 +27,10 @@ function boot(card, methods = {transfers: [{prefix: 'TR', name: 'Bank', code: '1
       calls.push({method, args});
       if (method === API + 'api_collection') return {name: card.name, status: 'draft'};
       if (method === API + 'api_collection_card') return {card, methods, periods: [], staff: {}, available: {}};
+      if (method === API + 'api_collection_collectors') return [];
       return {};
     },
+    trade: {head_days: () => ({date_from: {get_value: () => ''}, date_to: {get_value: () => ''}})},
     money: value => String(value),
     breadcrumbs() {}, subroute: root => root,
     list: () => ({ready: Promise.resolve(), reload() {}, columns: []}),
@@ -39,14 +41,14 @@ function boot(card, methods = {transfers: [{prefix: 'TR', name: 'Bank', code: '1
     pearnly: p, boot: {}, ui: {Dialog},
     realtime: {on() {}, off() {}},
     utils: {debounce: fn => fn, play_sound() {}, escape_html: text => text},
-    show_alert() {}, get_route: () => [], datetime: {get_today: () => "2026-11-11", str_to_obj: (value) => value},
+    is_mobile: () => false, show_alert() {}, get_route: () => [], datetime: {get_today: () => "2026-11-11", str_to_obj: (value) => value},
   };
   const window = {location: {pathname: '/desk/pearnly-collections', search: '', hash: ''}, history: {},
     pearnlyReported: () => error => { throw error; }};
   const context = {frappe, window, __: (text, args) => (args ? `${text} ${args.join(' ')}` : text), console, crypto: globalThis.crypto};
   vm.runInNewContext(read('collection-new.js'), context);
   vm.runInNewContext(read('collections.js'), context);
-  const page = {set_title() {}, add_field: () => ({get_value: () => ''}), add_menu_item() {}, set_primary_action() {}};
+  const page = {set_title() {}, add_field: () => ({get_value: () => ''}), add_menu_item() {}, add_inner_button() {}, set_primary_action() {}};
   return {p, calls, dialogs, page};
 }
 

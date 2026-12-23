@@ -147,7 +147,7 @@ class Stepped(shared.Harness):
         job, _lost = self.begun()
         self.silence(job)
         with patch.object(stepped.frappe, "get_all", lambda doctype, filters=None, **kwargs: [
-                shared.Row(name=name, **{k: row.get(k) for k in ("file_key", "expires_at")}) for name, row in self.db.rows.items()
+                shared.Row(name=name, **{k: row.get(k) for k in ("user", "file_key", "expires_at")}) for name, row in self.db.rows.items()
                 if "status" in filters]):
             stepped.revive_silent()
         self.assertEqual(len(self.queued), 1)

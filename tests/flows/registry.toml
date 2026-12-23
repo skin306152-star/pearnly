@@ -2974,6 +2974,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/vouchers.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py",
+  "apps/pearnly_core/pearnly_core/exports/api.py",
   "apps/pearnly_core/pearnly_core/exports/stepped.py",
   "apps/pearnly_core/pearnly_core/exports/service.py",
 ]

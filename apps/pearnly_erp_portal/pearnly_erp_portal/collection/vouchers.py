@@ -45,10 +45,13 @@ def _state(row) -> str:
 def selected(params=None):
     """选中的收款（按收款日期、单号排）与各自的收款方式。"""
     filters, or_filters = records.query(params)
-    rows = frappe.get_list(records.DOCTYPE, filters=filters, or_filters=or_filters, fields=list(records.FIELDS),
+    # 下载就是要选中的全部（用户 12-23 不设上限）；在后台分段做，一万条实测内存约 270 MB
+    rows = frappe.get_list(records.DOCTYPE,  # bounded: 见上一行
+                           filters=filters, or_filters=or_filters, fields=list(records.FIELDS),
                            order_by="doc_date asc, docnum asc, creation asc", limit_page_length=0)
     payments = {row.name: [] for row in rows}
-    for item in frappe.get_all("ERP Collection Payment", filters={"parent": ["in", list(payments) or [""]]},
+    for item in frappe.get_all("ERP Collection Payment",  # bounded: 只取上面这些收款的，每条几种方式
+                               filters={"parent": ["in", list(payments) or [""]]},
                                fields=["parent", "prefix", "type_name", "role", "amount", "voucher"], order_by="parent, idx",
                                limit_page_length=0):
         payments[item.parent].append(item)
@@ -64,8 +67,9 @@ def total(params=None, company=None) -> int:
 def collectors() -> list:
     """收款员下拉：当前公司里真有收款记录的人。"""
     filters, _or = records.query()
-    users = sorted({row.collector for row in frappe.get_list(records.DOCTYPE, filters=filters, fields=["collector"], distinct=True,
-                                                             order_by="collector", limit_page_length=0) if row.collector})
+    found = frappe.get_list(records.DOCTYPE, filters=filters, fields=["collector"], distinct=True, order_by="collector",  # bounded: 去重后的收款员
+                            limit_page_length=0)
+    users = sorted({row.collector for row in found if row.collector})
     names = display_names(users)
     return sorted(({"value": user, "label": names.get(user) or user} for user in users), key=lambda row: row["label"])
 
@@ -251,7 +255,7 @@ def step(args, state, path, more):
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         while state["at"] < len(state["files"]) and more():
             chunk = _batch(state["files"], state["at"])
-            for (_file, name, _number, _size), content in zip(chunk, _read(chunk)):
+            for (_file, name, _number, _size), content in zip(chunk, _read(chunk)):  # loop-query: 每批一条查询，一批至多 BATCH_FILES 张
                 pack.writestr(f"{state['folder']}/{name}", content)
                 state["bytes"] = max(0, state["bytes"] - len(content))
             state["at"] += len(chunk)
@@ -335,7 +339,7 @@ def _read(chunk) -> list:
     with ThreadPoolExecutor(READERS) as pool:
         # 每个线程带上当前站点的上下文（取图通道写日志要它）
         jobs = [pool.submit(contextvars.copy_context().run, fetch, ref) if ref else None for ref in refs]
-        out = [job.result() if job else registered.content(item[0]) for job, item in zip(jobs, chunk)]
+        out = [job.result() if job else registered.content(item[0]) for job, item in zip(jobs, chunk)]  # loop-query: 只有存在本机的，一批至多 BATCH_FILES 张
     for content, item in zip(out, chunk):
         if content is None:
             _unreadable(item[2])
