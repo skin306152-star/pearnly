@@ -349,7 +349,9 @@ def edit(ctx, doc_id, field, value) -> dict:
         lines = result.setdefault("lines", [])
         if op == "add":
             # 「不可抵扣的增值税」那一行始终在最后（`purchasing.recognition._finish`），新行加在它前面，每行的选择才不错位
-            at = len(lines) - int(bool(lines) and bool(lines[-1].get(checks.NON_CLAIMABLE_VAT)))
+            from pearnly_erp_portal.products import line_rules
+
+            at = len(lines) - int(bool(lines) and bool(lines[-1].get(line_rules.NON_CLAIMABLE_VAT)))
             lines.insert(at, {"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细同样默认数量 1、单价 0
         elif op == card.REMOVE and at < len(lines):
             del lines[at]

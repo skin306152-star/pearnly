@@ -131,7 +131,6 @@ def unsure_fields(kind, result) -> list:
 # 人改过的票面合计（识别读到的留在 ``printed`` 里不动）
 CONFIRMED_TOTAL = "confirmed_total"
 PRINTED_BY_USER = "printed_by_user"
-NON_CLAIMABLE_VAT = "non_claimable_vat"   # 「不可抵扣的增值税」那一行的标记（`purchasing.recognition._non_claimable_vat`）
 READ_LINES = "read_lines"       # 第一次改数之前、识别读到的明细（`purchasing.recognition._finish_edited`）
 
 
