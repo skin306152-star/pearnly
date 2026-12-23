@@ -19,16 +19,31 @@ from account_rules_fixture import cost_method, glacc, isinfo, seed
 from companion import dbf_stock
 from companion import payload_contract
 from companion import stock_guard
-from test_stock_location import INVENTORY_ACC, _live, _no_runner, _rows, _state, _stloc, acct  # noqa: F401
+from test_stock_location import COGS_ACC, INVENTORY_ACC, _append, _live, _no_runner, _rows, _state, _stloc, acct  # noqa: F401
 
 ISSUE_ACC, OFFSET_ACC = "53-01-00-00", "51-05-00-00"
 TODAY = dt.date(2026, 10, 25)
+
+
+def _set_row(acct, table, field, value, **fields):
+    import dbf
+    from companion import dbf_schema
+
+    t = dbf.Table(str(acct / f"{table}.DBF"), codepage=dbf_schema.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for rec in t:
+            if str(rec[field]).strip() == value:
+                dbf.write(rec, **fields)
+    finally:
+        t.close()
 
 
 @pytest.fixture
 def book(acct):
     isinfo(acct, MAINLOC="01", ISPERPETUA="Y")
     glacc(acct, (ISSUE_ACC, "วัสดุสิ้นเปลืองใช้ไป"), (OFFSET_ACC, "ปรับปรุงสินค้า"))
+    _set_row(acct, "GLACC", "ACCNUM", COGS_ACC, ACCTYP="0")
     seed(acct, "ISRUN", [{"DOCTYP": "OU", "PREFIX": "OU", "DOCNUM": "0000001", "JNLTYP": "00", "ACCNUM01": ISSUE_ACC},
                          {"DOCTYP": "JU", "PREFIX": "JU", "DOCNUM": "0000001", "JNLTYP": "00", "ACCNUM02": OFFSET_ACC},
                          {"DOCTYP": "JU", "PREFIX": "TK", "DOCNUM": "0000001", "JNLTYP": "00", "ACCNUM02": OFFSET_ACC}])
@@ -116,8 +131,51 @@ def test_a_count_with_both_signs_nets_the_journal_per_inventory_account(book):
     assert (head["POSOPR"], head["TRNVAL"], head["REFNUM"].strip(), head["ACCNUMCR"].strip()) == (":", 0.0, "", "")
     heads, lines = _journal(book, res.docnum)
     assert heads[0]["DESCRP"].strip() == f"ตรวจนับสินค้า {res.docnum}"  # 原生摘要，不用备注
-    assert lines == [("0", OFFSET_ACC, Decimal("10.00"), "1"), ("1", INVENTORY_ACC, Decimal("10.00"), "1")]
+    assert lines == [("0", COGS_ACC, Decimal("10.00"), "1"), ("1", INVENTORY_ACC, Decimal("10.00"), "1")]  # 科目组的销货成本，不是 TK 簿的
     assert _stloc(book, "ICE02", "01")["LOCBAL"] == 2.0
+
+
+def _second_group(acct, *, stkcod, postable=True, inventory="11-05-01-05"):
+    """另一个科目组 ST03（存货 11-05-01-05、销货成本 53-04-03-00），把 ``stkcod`` 挂过去、给一批 10 个 100 的货。"""
+    _append(acct / "ISACC.DBF", [{"ACCTYP": "S", "ACCCOD": "ST03", "METHOD": "A", "ACCNUM01": inventory, "ACCNUM02": "53-04-03-00"}])
+    if postable:
+        glacc(acct, ("53-04-03-00", "ต้นทุนอื่น"))
+    _set_row(acct, "STMAS", "STKCOD", stkcod, ACCCOD="ST03", TOTBAL=10.0, TOTVAL=100.0, UNITPR=10.0, MREMBAL=10.0, MREMVAL=100.0)
+
+
+def test_a_count_books_each_item_against_the_cost_account_of_its_own_group(book):
+    """12-23 原生 TK0000005：两件存货分属两个科目组，各自的销货成本对各自的存货，分录按明细先后排，不合成一笔。"""
+    _second_group(book, stkcod="ICE02")
+    res = _write(book, _entry("TK", [_line("ICE01", -2), _line("ICE02", -3)]))
+    assert res.ok, res.error
+    lines = [(row["TRNTYP"].strip(), row["ACCNUM"].strip(), row["AMOUNT"]) for row in _rows(book, "GLJNLIT", VOUCHER=res.docnum)]
+    assert lines == [("1", INVENTORY_ACC, 20.0), ("0", COGS_ACC, 20.0), ("1", "11-05-01-05", 30.0), ("0", "53-04-03-00", 30.0)]
+
+
+def test_a_count_still_moves_the_cost_between_two_groups_that_share_the_inventory_account(book):
+    """两组共用存货科目、一盈一亏金额相抵：存货净额 0 不列，两个销货成本科目之间照记。"""
+    _second_group(book, stkcod="ICE02", inventory=INVENTORY_ACC)
+    res = _write(book, _entry("TK", [_line("ICE01", -2), _line("ICE02", 2, unit_cost="10")]))
+    assert res.ok, res.error
+    assert _journal(book, res.docnum)[1] == [("0", COGS_ACC, Decimal("20.00"), "1"), ("1", "53-04-03-00", Decimal("20.00"), "1")]
+
+
+def test_a_count_does_not_need_an_account_on_its_book_but_keeps_the_one_a_person_chose(book):
+    _set_row(book, "ISRUN", "PREFIX", "TK", ACCNUM02="")
+    res = _write(book, _entry("TK", [_line("ICE01", -1)]))
+    assert res.ok, res.error
+    assert _journal(book, res.docnum)[1][0][:2] == ("0", COGS_ACC)
+    chosen = _write(book, _entry("TK", [_line("ICE01", -1)], account=OFFSET_ACC))
+    assert chosen.ok, chosen.error
+    assert _journal(book, chosen.docnum)[1][0][:2] == ("0", OFFSET_ACC)
+
+
+def test_a_count_stops_before_writing_when_the_group_cost_account_is_not_postable(book):
+    _second_group(book, stkcod="ICE02", postable=False)
+    before = _state(book)
+    res = _write(book, _entry("TK", [_line("ICE01", -1), _line("ICE02", -1)]))
+    assert (res.ok, res.error_code) == (False, dbf_stock.ERR_ACCOUNT)
+    assert _state(book) == before
 
 
 def test_the_header_and_journal_line_numbers_are_right_aligned_like_native_express(book):
@@ -177,7 +235,7 @@ def test_a_count_gain_in_a_fifo_book_takes_the_cost_of_the_latest_receipt_and_li
     assert (line["RDOCNUM"], line["MLOTNUM"].strip()) == ("RR0000010     1", "202603010RR0000009     1")
     assert (line["LOTBAL"], line["LOTVAL"], line["LUNITPR"], line["PHYBAL"]) == (15.0, 675.0, 45.0, 20.0)
     _heads, lines = _journal(book, res.docnum)
-    assert lines == [("0", INVENTORY_ACC, Decimal("675.00"), "1"), ("1", OFFSET_ACC, Decimal("675.00"), "1")]
+    assert lines == [("0", INVENTORY_ACC, Decimal("675.00"), "1"), ("1", COGS_ACC, Decimal("675.00"), "1")]
 
 
 def test_a_count_gain_uses_the_price_a_person_edited(book):
@@ -191,7 +249,7 @@ def test_a_count_gain_uses_the_price_a_person_edited(book):
     assert (line["UNITPR"], line["XUNITPR"], line["XTRNVAL"], line["NETVAL"]) == (99.0, 99.0, 1485.0, 1485.0)
     assert (line["RDOCNUM"], line["LOTVAL"], line["LUNITPR"]) == ("RR0000010     1", 1485.0, 99.0)
     _heads, lines = _journal(book, res.docnum)
-    assert lines == [("0", INVENTORY_ACC, Decimal("1485.00"), "1"), ("1", OFFSET_ACC, Decimal("1485.00"), "1")]
+    assert lines == [("0", INVENTORY_ACC, Decimal("1485.00"), "1"), ("1", COGS_ACC, Decimal("1485.00"), "1")]
 
 
 def test_a_count_gain_without_a_lot_uses_the_price_a_person_edited(book):
@@ -202,7 +260,7 @@ def test_a_count_gain_without_a_lot_uses_the_price_a_person_edited(book):
     line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
     assert (line["UNITPR"], line["XTRNVAL"], line["MLOTNUM"].strip()) == (12.0, 36.0, "")
     _heads, lines = _journal(book, res.docnum)
-    assert lines == [("0", INVENTORY_ACC, Decimal("36.00"), "1"), ("1", OFFSET_ACC, Decimal("36.00"), "1")]
+    assert lines == [("0", INVENTORY_ACC, Decimal("36.00"), "1"), ("1", COGS_ACC, Decimal("36.00"), "1")]
 
 
 def test_a_count_gain_linked_to_an_old_cc_receipt_spells_its_line_number_as_stored(book):
