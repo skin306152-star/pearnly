@@ -59,7 +59,7 @@ KIND_HEAL = "heal"  # STLOC 缺行的存货补主仓那一行（``_heal``）：�
 KIND_RETURN = "return"  # 收银退货单 SR 货回仓（dbf_refund）：增，只记 LMOVDAT（实录 SR0000001 与原单同一天，LSELDAT 动没动看不出，不碰）
 _DATE_FIELD = {KIND_PURCHASE: "LPURDAT", KIND_SALE: "LSELDAT"}
 _TOLERANCE = Decimal("0.000001")
-SIGNED_POSOPR = (":", "8")   # 盘点 TK、不走原生簿的调整 JU：明细数量 XTRNQTY 自带正负（盘亏 / 减少为负）
+SIGNED_POSOPR = (":", ";", "8")   # 盘点 TK（盘盈 : / 盘亏 ;）、不走原生簿的调整 JU：明细数量 XTRNQTY 自带正负（盘亏 / 减少为负）
 
 
 class LocationError(Exception):

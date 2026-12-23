@@ -101,14 +101,14 @@ def test_an_increase_uses_the_given_cost_and_journals_inventory_against_the_offs
 
 
 def test_a_count_with_both_signs_nets_the_journal_per_inventory_account(book):
-    """盘点调整 TK 照 Express 原生（实录第 9 条 TK0000001）：POSOPR ':'、FLAG 5、MREMBAL / MREMVAL 写前结存、PHYBAL 写后这个仓的结存、
+    """盘点调整 TK 照 Express 原生（实录第 9 条 TK0000001）：单头与盘盈行 POSOPR ':'、盘亏行 ';'、FLAG 5、MREMBAL / MREMVAL 写前结存、PHYBAL 写后这个仓的结存、
     没有对方科目与品名；单头货值 0、没有参考号与对方科目；凭证摘要「ตรวจนับสินค้า + 单号」。"""
     res = _write(book, _entry("TK", [_line("ICE01", -1), _line("ICE02", 2)], remark="นับสต็อก"))
     assert res.ok, res.error
     assert res.docnum == "TK0000001"
     rows = {row["STKCOD"].strip(): row for row in _rows(book, "STCRD", DOCNUM=res.docnum)}
     ice01, ice02 = rows["ICE01"], rows["ICE02"]
-    assert (ice01["POSOPR"], ice01["FLAG"].strip(), ice01["TRNQTY"], ice01["XTRNVAL"]) == (":", "5", -1.0, -10.0)
+    assert (ice01["POSOPR"], ice01["FLAG"].strip(), ice01["TRNQTY"], ice01["XTRNVAL"]) == (";", "5", -1.0, -10.0)  # 盘亏行 ;（12-23 原生 TK2400001）
     assert (ice01["MREMBAL"], ice01["MREMVAL"], ice01["PHYBAL"]) == (5.0, 50.0, 4.0)  # 写前结存 5 / 50，这个仓写后 4
     assert (ice01["ACCNUMCR"].strip(), ice01["STKDES"].strip(), ice01["MLOTNUM"].strip()) == ("", "", "")
     assert ice02["TRNQTY"] == 2.0 and ice02["XTRNVAL"] == 0.0 and ice02["PHYBAL"] == 2.0  # 没货、没批次、没均价：数量照记、货值 0
@@ -240,6 +240,7 @@ def test_without_stloc_the_count_physical_balance_is_the_product_balance(book):
 def test_a_count_gain_without_a_lot_in_a_fifo_book_is_costed_at_zero(book):
     """实录第 9 条：挂不上批次的盘盈 Express 记 0 成本（6412NLT TK2000001），以后靠「计算成本」重排；零金额不过账。"""
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F")
+    cost_method(book, "F")
     res = _write(book, _entry("TK", [_line("ICE01", 3)]))
     assert res.ok, res.error
     line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]

@@ -250,18 +250,19 @@ def latest_receipt(acct, code, day=None):
 
 
 def count_gain(acct, docnum, lot, given=None):
-    """盘盈 TK 照 Express 原生（实录第 9 条）：POSOPR ':'、FLAG 5、单头货值 0；单价取最近一次进货那一批的成本并挂上（RDOCNUM / MLOTNUM），
-    挂不上的先进先出账套记 0。不符回原因。"""
-    line = [r for r in rows(acct, "STCRD", ("DOCNUM", "POSOPR", "FLAG", "XUNITPR", "RDOCNUM", "MLOTNUM", "PHYBAL"))
+    """盘盈 TK 照 Express 原生（实录第 9 条）：POSOPR ':'、FLAG 5、单头货值 0；单价取最近一次进货那一批的成本并挂上（RDOCNUM），
+    挂不上的先进先出的存货记 0。不符回原因。"""
+    line = [r for r in rows(acct, "STCRD", ("DOCNUM", "STKCOD", "POSOPR", "FLAG", "XUNITPR", "RDOCNUM", "MLOTNUM", "PHYBAL"))
             if text(r["DOCNUM"]) == docnum][0]
     head = [r for r in rows(acct, "STTRN", ("DOCNUM", "POSOPR", "TRNVAL")) if text(r["DOCNUM"]) == docnum][0]
     if text(line["POSOPR"]) != ":" or text(head["POSOPR"]) != ":" or Decimal(repr(float(head["TRNVAL"] or 0))) != 0:
         return f"TK {docnum}: POSOPR {line['POSOPR']!r} / {head['POSOPR']!r}, header TRNVAL {head['TRNVAL']}"
     if line["FLAG"] is not None and text(line["FLAG"]) != "5":
         return f"TK {docnum}: FLAG {line['FLAG']!r}"
-    fifo = text((account_rules._first(acct, "ISINFO") or {}).get("COSMTD")).upper() == "F"
+    code = text(line["STKCOD"])
+    fifo = stock_chain.methods(acct, {code})[code] == stock_chain.FIFO  # 逐件看存货科目组的计价方法（12-23）
     cost = Decimal(repr(float(line["XUNITPR"] or 0))).quantize(Decimal("0.01"))
-    want = lot[0].quantize(Decimal("0.01")) if lot else Decimal("0.00") if fifo else None  # 平均成本账套挂不上批次：商品均价（待核）
+    want = lot[0].quantize(Decimal("0.01")) if lot else Decimal("0.00") if fifo else None  # 平均成本的挂不上批次：商品均价（待核）
     if given is not None:
         want = Decimal(given).quantize(Decimal("0.01"))  # 载荷带了人填 / 改过的单价就用它（主会话 11-10 定第 5 点）
     if want is not None and cost != want:
