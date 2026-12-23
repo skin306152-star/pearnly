@@ -70,7 +70,8 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     seen = lab.python(manifest["site"], f"""
 from pearnly_core.cc_desktop import jobs
-from pearnly_core.express_operator import tasks
+from pearnly_core.express_operator import api, tasks
+from pearnly_core.transaction import conflicts
 from pearnly_erp_portal.express import push
 frappe.set_user({USER!r})
 name, task = {params["lost_doc"]!r}, {params["task"]!r}
@@ -81,13 +82,16 @@ def look():
              "doc": dict(frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_job", "ledger_docnum"], as_dict=True)),
              "row": [(r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, task).documents if r.doc_id == "P:" + name]}}
 stopped = look()
-doc = frappe.get_doc(tasks.DOCTYPE, task, for_update=True)
-handed, skipped = tasks.rehand(doc, ["P:" + name])
-again = {{"handed": [r["status"] for r in handed], "skipped": skipped, **look()}}
+# 同页面接口一条路：撞上后台收尾整笔重来（`conflicts.attempt`；12-23 复现，直接调时偶发「记录已被改过」）。重来时第一遍已排上的，
+# 服务端如实回 already_queued，不算没交
+def hand_again():
+    return tasks.rehand(frappe.get_doc(tasks.DOCTYPE, task, for_update=True), ["P:" + name])
+handed, skipped = conflicts.attempt(hand_again)
+again = {{"handed": [r["status"] for r in handed] or ["queued" for r in skipped if r["reason"] == "already_queued"], "skipped": skipped, **look()}}
 # 继续后又点停止：那台还没核过，照样不撤、不再派
 tasks.push_control(task, tasks.STOP, [])
 stopped_again = look()
-tasks.answer(task, "P:" + name, [])
+api.task_answer(task, "P:" + name, [])
 retried = look()
 tasks.push_control(task, tasks.STOP, [])
 # 停着的时候，原来那台电脑的迟到回执到了：已录进，回单号
@@ -107,7 +111,7 @@ late = {{"row": row_now()}}
 if late["row"][0] != "saved":
     late["retry"] = None
 else:
-    again_view = tasks.answer(task, "P:" + name, [])
+    again_view = api.task_answer(task, "P:" + name, [])
     late["retry"] = next([d["state"], d["docnum"]] for d in again_view["documents"] if d["doc_id"] == "P:" + name)
 late["said"] = [e["content"][0]["text"] for e in feed.project(frappe.get_doc(tasks.DOCTYPE, task)) if e["type"] == "agent.message"]
 frappe.db.commit()
