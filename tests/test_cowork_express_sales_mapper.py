@@ -53,6 +53,17 @@ class ExpressSalesMapperTests(unittest.TestCase):
         self.assertEqual(r.payload['customer']['tax_id'], '0105551234567')
         self.assertEqual(r.payload['customer']['prename'], 'บริษัท')
 
+    def test_a_general_word_for_the_buyer_is_the_cash_customer(self):
+        # 代码审查 12-23：「ลูกค้า」「Walk-in」算散客，客户表没读到时先排队、不带客户编码；照原样写会新建叫「ลูกค้า」的客户
+        for name in ('ลูกค้า', 'ลูกค้า 001', 'Walk-in', 'Guest', 'สด', '', 'เงินสด'):
+            r = build_express_sales_payload(_sales_history(fields={'buyer_name': name, 'buyer_tax': '', 'document_type': 'receipt'}),
+                                            config=_CONFIG, today=date(2026, 9, 21))
+            self.assertEqual((r.payload['customer']['code'], r.payload['customer']['name'], r.payload['customer']['customer_new']),
+                             ('เงินสด', 'เงินสด', False), name)
+        for more in ({'buyer_name': 'Somchai', 'buyer_tax': ''}, {'buyer_name': 'ลูกค้า'}):
+            r = build_express_sales_payload(_sales_history(fields={**more, 'document_type': 'receipt'}), config=_CONFIG, today=date(2026, 9, 21))
+            self.assertEqual(r.payload['customer']['code'], '', more)
+
     def test_shop_prefix_goes_to_prename(self):
         # 11-15：「ร้าน」不在服务端前缀表里 → prename 空，CC 桌面版照拆前缀写 CUSNAM「ทดสอบ 1115」、PRENAM 空，丢字
         r = build_express_sales_payload(_sales_history(fields={'buyer_name': 'ร้านทดสอบ 1115', 'buyer_tax': ''}),
