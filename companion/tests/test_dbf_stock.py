@@ -629,7 +629,7 @@ def test_a_native_number_already_in_the_book_is_skipped_and_the_running_number_f
     assert res.ok, res.error
     assert res.docnum == "OU0000002"
     assert _rows(book, "ISRUN", PREFIX="OU")[0]["DOCNUM"].strip() == "0000003"
-    assert _rows(book, "STTRN", DOCNUM=res.docnum)[0]["REFNUM"].strip() == "IS2569-000001"  # ERP 单号仍写在参考号，用来认单
+    assert _rows(book, "STTRN", DOCNUM=res.docnum)[0]["REFNUM"].strip() == "IS2569-000001"  # ERP 单号仍写在参考号，用来认单；原生空着（登记表的 stock-reference）
 
 
 def test_a_failed_write_does_not_use_up_a_native_number(book):
