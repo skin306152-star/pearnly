@@ -621,16 +621,19 @@ def _code_exists(account_dir: Path, table: str, codefield: str, code: str, rec=N
 
 
 PARTY_CODE = {"APMAS": "SUPCOD", "ARMAS": "CUSCOD"}
+PARTY_LAST_DATE = {"APMAS": "LASRCV", "ARMAS": "LASIVC"}  # 对方档上的最近进货 / 销售日
 
 
 @_records
-def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal, *, received=None, rec=None) -> bool:
+def move_party_balance(account_dir: Path, table: str, code: str, amount: Optional[Decimal], *, dated=None, rec=None) -> bool:
     """对方档余额（``APMAS / ARMAS.BALANCE``）加 ``amount``（减就传负数），照 Express 原生（11-07 取证）：
 
     - 赊购 RR 加供应商余额、赊销 IV 加客户余额（TEST 实录 RR0000014 / 15 / 16、IV0000027 / 31 / 39）；现购 HP、现销 HS 不动（实录 HP0000006、
       HS0000040）；退货 SR 减客户余额（实录 SR0000001 / 2，退现金也减）。S 盘 95 本：``ARMAS.BALANCE = 期初 + IV − RE − SR``（99.9%）、
       ``APMAS.BALANCE = 期初 + RR − PS − GR``（85%），都不含 HP / HS。
-    - ``received``：赊购的单据日，``APMAS.LASRCV``（最后进货日）往后记（S 盘 75% 的供应商 LASRCV = 最晚一张赊购的日期）。
+    - ``dated``：单据日。供应商记最近进货日 ``APMAS.LASRCV``、客户记最近销售日 ``ARMAS.LASIVC``，只往后记；赊购、现购、赊销、现销都记，退货、
+      作废不动（12-23 按界面录的单重核：现购 62 位、现销 186 位供应商 / 客户全跟；11-07 写的「现购、现销不动对方档」只对余额成立）。现购、现销不动
+      余额，``amount`` 给 None。
     以前 CC 只加月桶不加余额，原生作废 CC 写的单时余额被多减一次（TEST RR691107-001）。老表没有这一栏不写；只改未删的行。
     找不到这个码返回 False（调用方在写前备份里，已建好档，正常不会发生）。
 
@@ -638,7 +641,9 @@ def move_party_balance(account_dir: Path, table: str, code: str, amount: Decimal
     （旧值 = 现在读到的，别人刚改过就整单停下重来）；这个对方档是本单刚建、还没落盘的，直接并进那条待追加的值。
     """
     rec = _active(rec)
-    return _party_balance_ops(Path(account_dir), table, code, Decimal(str(amount)), received, rec)
+    if not str(code or "").strip():
+        return False
+    return _party_balance_ops(Path(account_dir), table, code, None if amount is None else Decimal(str(amount)), dated, rec)
 
 
 def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal) -> list:
@@ -658,18 +663,17 @@ def party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal)
         t.close()
 
 
-def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal, received, rec) -> bool:
-    field = PARTY_CODE[table]
+def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Optional[Decimal], dated, rec) -> bool:
+    field, last = PARTY_CODE[table], PARTY_LAST_DATE[table]
     for handle, row in _pending_handles(rec, table):
         if str(row.get(field) or "").strip() != code:
             continue
         names = _field_names(account_dir, table)
         changes = {}
-        if "BALANCE" in names:
+        if amount is not None and "BALANCE" in names:
             changes["BALANCE"] = float(Decimal(str(row.get("BALANCE") or 0)) + amount)
-        if received is not None and "LASRCV" in names and (
-                row.get("LASRCV") is None or row.get("LASRCV") < received):
-            changes["LASRCV"] = received
+        if dated is not None and last in names and (not row.get(last) or row.get(last) < dated):
+            changes[last] = dated
         if changes:
             rec.update(handle, changes)
         return True
@@ -678,11 +682,11 @@ def _party_balance_ops(account_dir: Path, table: str, code: str, amount: Decimal
         names = {name.upper() for name in t.field_names}
         for r in _live_by_code(account_dir, t, table, field, code):
             number = dbf.recno(r) + 1
-            if "BALANCE" in names:
+            if amount is not None and "BALANCE" in names:
                 rec.add(table, number, {"BALANCE": amount})
-            if received is not None and "LASRCV" in names and (r["LASRCV"] is None or r["LASRCV"] < received):
+            if dated is not None and last in names and (r[last] is None or r[last] < dated):
                 # 取较晚（同 STLOC 日期栏）：Express 同时存了这个供应商一张更晚的赊购单就留它的日期，不整单撤回（code review 1204 第 11 条）
-                rec.latest(table, number, {"LASRCV": received})
+                rec.latest(table, number, {last: dated})
             return True
         return False
     finally:

@@ -37,14 +37,16 @@ TABLE_SPECS = {
         "ORGNUM N(5,0); USERID C(8); DEPCOD C(4); DUEDAT D; BILNUM C(15); "
         "NXTSEQ C(3); SRV_VATTYP C(1); CMPLAPP C(1); CMPLDAT D; PVATPRORAT C(1); "
         # AMTRAT0:免税金额(真表有;S 盘副本 HP67012204 等,混合税率的采购单头同进项税记录也记)
-        "AMTRAT0 B"
+        "AMTRAT0 B; CHGDAT D"
     ),
     "ISVAT": (
         "VATREC C(1); RECTYP C(1); VATPRD D; VATDAT D; DOCDAT D; DOCNUM C(12); "
         # AMTRAT0:免税金额(真表有,实录第 10 条:混合免税的现销 / 退货单免税部分记这一栏)
         "REFNUM C(15); DESCRP C(60); AMT01 B; VAT01 B; AMTRAT0 B; DOCSTAT C(1); "
         # DEPCOD:部门(真表有,69SINCER 销项 4747 行带 SUTI、进项 151 行带 MIN;12-15 起写入同单头)
-        "TAXID C(15); ORGNUM N(5,0); PRENAM C(15); DEPCOD C(4)"
+        "TAXID C(15); ORGNUM N(5,0); PRENAM C(15); DEPCOD C(4); "
+        # 是不是人在税表页自己加的 / 改过的（真表有；12-23 起照原生写 N）
+        "SELF_ADDED C(1); HAD_MODIFY C(1)"
     ),
     # 稽核栏照真表（11-16 NLTTEST / 69EXP\TEST 取样）：单头 CREDAT D、USERID C(8)、CHGDAT D；明细 CHGDAT D、CHGTIM C(4)
     "GLJNL": (
@@ -136,7 +138,7 @@ TABLE_SPECS = {
         "TABPR C(1); TAXID C(15); ORGNUM N(5,0); USERID C(8); CREBY C(8); "
         "CREDAT D; CHGDAT D; STATUS C(1); "
         # 客户余额:Express 录退货单 SR 退现金时也冲减它(实录 SR0000001 160.5 → 60.5)
-        "BALANCE B"
+        "BALANCE B; LASIVC D"
     ),
     # 商品主档(ensure_item 克隆建档碰的列 + V2-b 卖库存扣减的余额列 + 负库存出货结转要的
     # 标准成本 STNPR;真表 70 列,合成只建用到的)。
@@ -151,7 +153,9 @@ TABLE_SPECS = {
         # UNITPR：Express 维护的移动均价 = TOTVAL / TOTBAL（S 盘 94%，11-07）
         "UNITPR B; CREBY C(8); CREDAT D; CHGDAT D; STATUS C(1); "
         # LASUPD 最后变动日、MLOTNUM 当前那一批（库存单照原生改，11-18 实录 D4 / D8）
-        "LASUPD D; MLOTNUM C(24)"
+        "LASUPD D; MLOTNUM C(24); "
+        # 最近进价 / 售价、单位、倍数、折扣、日期（12-23 起照原生记，``last_price``）
+        "LPURQU C(2); LPURFAC B; LPURPR B; LPDISC C(10); LPURDAT D; LSELLQU C(2); LSELLFAC B; LSELLPR B; LSDISC C(10); LSELDAT D"
     ),
     # 科目映射(ACCCOD→点号账码)。ensure_item 按目标科目反查/新建 ACCCOD 用。列宽照真表 C(50)。
     "ISACC": (

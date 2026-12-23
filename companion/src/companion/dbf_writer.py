@@ -34,6 +34,7 @@ from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
 from . import guided
+from . import last_price
 from . import master_create
 from . import purchase_lines
 from . import service_vat
@@ -49,7 +50,9 @@ from .dbf_fields import (
     amount_fields,
     inclusive_items,
     audit_fields,
+    entered_today,
     exempt_as_untaxed,
+    untouched_tax_row,
 )  # noqa: F401  抽出·再导出供 dbf_sales 复用
 from .dbf_schema import account_dir_allowed  # noqa: F401  re-export · 逻辑在 dbf_schema
 from .logger import get_logger
@@ -597,6 +600,7 @@ def _write_all(
                 "PVATPRORAT": "-",
                 "DOCSTAT": "N",
                 "USERID": userid,
+                **entered_today(ap),
                 **audit_fields(docdat, depcod, has_vat, orgnum, duedat, srv=srv, settled=paid or not netamt),
                 # 口径 2:付款时 Express 才记税期(原生单头 VATDAT 空,70EXP\test 代录 RR0000031;同销货 dbf_sales)
                 **({"VATDAT": None} if deferred_vat else {}),
@@ -644,6 +648,7 @@ def _write_all(
                     "TAXID": vat_tax,
                     "PRENAM": vat_prename[:15],
                     **_vat_branch(iv, orgnum),
+                    **untouched_tax_row(iv),
                     # 部门同单头（原生三张表都记：69SINCER 进项 ISVAT 151 行带 MIN；以前这一栏没写，12-15）；账套没有这一栏不写
                     **_vat_department(iv, depcod),
                     # 来源按规则算好的金额栏(混合税率:AMT01 只记应税部分、免税部分记 AMTRAT0,同原生 HP67012204);账套没有的栏不写
@@ -685,9 +690,9 @@ def _write_all(
     rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12）
 
     notes = _update_apbal(account_dir, prefix, entry.supplier_code, docdat, total, rec=rec)
-    if prefix == "RR":
-        # 赊购加供应商余额、记最后进货日（原生；现购 HP 不动，``master_create.move_party_balance``）
-        master_create.move_party_balance(account_dir, "APMAS", entry.supplier_code, total, received=docdat, rec=rec)
+    # 赊购加供应商余额，现购不动余额；最近进货日两种都记（原生，``master_create.move_party_balance``）
+    master_create.move_party_balance(account_dir, "APMAS", entry.supplier_code, total if prefix == "RR" else None, dated=docdat, rec=rec)
+    last_price.record(account_dir, docdat, rec)
     return docnum, line_modes, purchase_lines.has_stock_lines(line_modes), notes, [row[:3] for row in gl_rows]
 
 

@@ -8,6 +8,7 @@ dbf_writer 再导出本模块符号,dbf_sales 仍从 dbf_writer 取(import 路�
 """
 from __future__ import annotations
 
+import datetime as _dt
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List
 
@@ -106,12 +107,23 @@ def priced_line(row: Dict[str, Any], item, fields) -> Dict[str, Any]:
     return exempt_line(row, item, fields)
 
 
+def entered_today(table) -> Dict[str, Any]:
+    """单头的修改日 CHGDAT = 录入当天（原生界面录的约 3 万张进销单都有，12-23）；老账套没有这一栏不写。"""
+    return {"CHGDAT": _dt.date.today()} if "CHGDAT" in {name.upper() for name in table.field_names} else {}
+
+
+def untouched_tax_row(table) -> Dict[str, Any]:
+    """税记录的两个标记：不是人在税表页自己加的、没被人改过（原生一单一张税票都是 N / N，12-23）；老账套没有这两栏不写。"""
+    names = {name.upper() for name in table.field_names}
+    return {name: value for name, value in {"SELF_ADDED": "N", "HAD_MODIFY": "N"}.items() if name in names}
+
+
 def audit_fields(docdat, depcod: str, has_vat: bool, orgnum: int = 0, duedat=None, srv=None, *, settled: bool) -> Dict[str, Any]:
     """Express GUI 录入时自动填、外部直写**必须补**的"审核/单据"字段。
 
-    ``settled``:这张单存下来时还欠不欠钱(CMPLAPP / CMPLDAT「完成」标记)。照原生(12-23,本机真账副本逐张核过):付清的、金额为 0 的
-    记 Y + 日期(现购现销 16.4 万张、收付清的赊账单 4.4 万张全是 Y);还欠着的赊购赊销 1,666 张里 1,663 张是 N、不记日期(另 3 张是测试
-    账套里的),部分收付的也是 N,收清时才由收付款单改成 Y + 那张收付款单的日期。以前一律写 Y(当年比对的真单都是付清的),没付清的单就不出现在 Express 的应收未收、应付未付报表里(12-23 69EXP\\NLTTEST
+    ``settled``:这张单存下来时还欠不欠钱(CMPLAPP / CMPLDAT「完成」标记)。照原生(12-23,本机账套副本里只算界面录的单,剔除外部导入的):付清的、金额为 0 的
+    记 Y + 日期(现购现销 1.3 万张、收付清的赊账单 1.4 万张全是 Y);还欠着的赊购赊销 1,320 张全是 N、不记日期,部分收付的也是 N,
+    收清时才由收付款单改成 Y + 那张收付款单的日期。以前一律写 Y(当年比对的真单都是付清的),没付清的单就不出现在 Express 的应收未收、应付未付报表里(12-23 69EXP\\NLTTEST
     界面实录);记 N 的在未清报表和日期明细里都看得到。DEPCOD 账套相关 → 由连接 config 给,
     不用部门的公司留空。ORGNUM = 对方档的分店号(0 = 总店;真账表头与对方档一致 99%+,
     以前恒写 0 会让分店票在税表上显示成总店)。SRV_VATTYP 服务品进项税口径:进货单由调用方按账套历史定好给 ``srv``

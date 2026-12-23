@@ -75,6 +75,9 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
+        {"field": "CHGDAT", "auto": ["machine"]},  # 单头修改日 = 录入当天（照原生，12-23）
+        {"field": "SELF_ADDED", "auto": ["constant"]},  # 税记录标记：不是人在税表页加的（12-23）
+        {"field": "HAD_MODIFY", "auto": ["constant"]},  # 税记录标记：没被人改过（12-23）
         {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
         {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
@@ -125,6 +128,9 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
+        {"field": "CHGDAT", "auto": ["machine"]},  # 单头修改日 = 录入当天（照原生，12-23）
+        {"field": "SELF_ADDED", "auto": ["constant"]},  # 税记录标记：不是人在税表页加的（12-23）
+        {"field": "HAD_MODIFY", "auto": ["constant"]},  # 税记录标记：没被人改过（12-23）
         {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
         {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
@@ -174,6 +180,9 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
+        {"field": "CHGDAT", "auto": ["machine"]},  # 单头修改日 = 录入当天（照原生，12-23）
+        {"field": "SELF_ADDED", "auto": ["constant"]},  # 税记录标记：不是人在税表页加的（12-23）
+        {"field": "HAD_MODIFY", "auto": ["constant"]},  # 税记录标记：没被人改过（12-23）
         {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
         {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
@@ -226,6 +235,9 @@ REQUIRED_FIELDS = {
         {"field": "PAYTRM", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 到期日（载荷 21 ``due_date_be``）；没给时对方档账期；复核卡第 2 期露出
         {"field": "DUEDAT", "auto": ["master", "answer"], "review": {"column": "due_date", "editable": True}, "gap": "G-R2"},  # 赊的 = 单据日 + 账期 / 载荷 ``due_date_be``；现的 = 单据日
         {"field": "ORGNUM", "auto": ["face", "master"]},  # 对方分店号
+        {"field": "CHGDAT", "auto": ["machine"]},  # 单头修改日 = 录入当天（照原生，12-23）
+        {"field": "SELF_ADDED", "auto": ["constant"]},  # 税记录标记：不是人在税表页加的（12-23）
+        {"field": "HAD_MODIFY", "auto": ["constant"]},  # 税记录标记：没被人改过（12-23）
         {"field": "TAXID", "auto": ["master", "face"], "review": {"column": "tax_id", "editable": True}},  # 对方档主档的，主档没有用票面的（12-15）
         {"field": "PRENAM", "auto": ["master", "face"]},  # 对方档主档的（12-15 对方信息以主档为准；现金客户照票面）
         {"field": "ACCNUM", "auto": ["master", "remembered", "history"], "ask": "account", "review": {"column": "account", "editable": True}},  # 分录科目：费用 / 收入科目走科目题；应付 / 应收取对方档；现金科目见 cash_account
@@ -275,6 +287,17 @@ REQUIRED_FIELDS = {
         {"field": "TOTBAL", "auto": ["computed"]},
         {"field": "TOTVAL", "auto": ["computed"]},
         {"field": "LASUPD", "auto": ["computed"]},  # 主档最后变动日 = 单据日（原生进货 / 销货，11-22 实录）
+        # 主档最近进价 / 售价、单位、倍数、折扣、日期：照本单明细那一行（原生，12-23；``last_price``）
+        {"field": "LPURPR", "auto": ["computed"]},
+        {"field": "LPURQU", "auto": ["computed"]},
+        {"field": "LPURFAC", "auto": ["computed"]},
+        {"field": "LPDISC", "auto": ["computed"]},
+        {"field": "LPURDAT", "auto": ["computed"]},
+        {"field": "LSELLPR", "auto": ["computed"]},
+        {"field": "LSELLQU", "auto": ["computed"]},
+        {"field": "LSELLFAC", "auto": ["computed"]},
+        {"field": "LSDISC", "auto": ["computed"]},
+        {"field": "LSELDAT", "auto": ["computed"]},
         {"field": "OPNBAL", "auto": ["computed"]},
         {"field": "OPNVAL", "auto": ["computed"]},
         {"field": "LOCBAL", "auto": ["computed"]},  # 各仓结存 STLOC
@@ -337,7 +360,7 @@ REQUIRED_FIELDS = {
         {"field": "TABPR", "auto": ["constant"]},
         {"field": "STATUS", "auto": ["constant"]},
         {"field": "BALANCE", "auto": ["computed"]},
-        {"field": "LASRCV", "auto": ["computed"]},
+        {"field": "LASIVC", "auto": ["computed"]},
         {"field": "CREBY", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
         {"field": "CREDAT", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
         {"field": "CHGDAT", "auto": ["machine"]},  # 写入人 / 时间戳 / 机器标记
@@ -397,6 +420,7 @@ WRITERS = {
     "companion/src/companion/dbf_schema.py": ["express:LINE"],
     "companion/src/companion/stock_purchase.py": ["express:LINE"],
     "companion/src/companion/stock_sale.py": ["express:LINE"],
+    "companion/src/companion/last_price.py": ["express:LINE"],
     "companion/src/companion/stock_location.py": ["express:LINE"],
     "companion/src/companion/master_create.py": ["express:APMAS", "express:ARMAS"],
     "companion/src/companion/product_master.py": ["express:STMAS", "express:STMAS_SERVICE"],
