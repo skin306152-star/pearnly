@@ -242,6 +242,7 @@ def _move_stock(doc, *, direction: str) -> dict | None:
         ref_id=doc.name, doc_no=doc.receipt_no, client_uuid=f"sale:{doc.name}:{direction}",
         # 收银已经过了 cashier.write 这道闸；卖货的出货不是在"管理库存"。
         internal=True,
+        source=doc.get("return_against"),  # 退货照原小票那次的换算
     )
 
 

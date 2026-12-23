@@ -8,6 +8,7 @@ LINE 保存（`intake.save_card`）、CC 引导卡的提交（`intake.submit_cha
 - 换算取 2.5、0.5（单价除得尽）与 7、0.3333（除不尽）：数量 × 系数、行金额与单据合计一分不差，库存流水按换算后的数量动，进货成本仍等于行金额；
 - 单位是谁给的凭来源：没人选过单位的新物料，票面后来真印了「ชิ้น」→ 照写、物料记下来，不再要人选；同一件物料的两张单，一张选了单位，
   另一张的明细行不动、写账件跟着用选的；旧单（行上已抄了默认单位、物料的单位没人写过）→ 停下要人选。
+- 物料选了 กล่อง 以后：新单（网页手填、网页识别、采购「修改」）写 24 ชิ้น 被拒、库存不动，LINE / CC 收单先问单位；收银退以前那张小票照原单那次的数量（12-24 预审）。
 1. 打开那张没答的销售「编辑」：单位格仍是票面的 โหล，没有被换掉。
 cleanup 还原账套资料、作废单、删答案、停用造的物料。
 """
@@ -33,9 +34,9 @@ def prepare(lab, manifest):
 import base64, hashlib, os, threading, time, uuid
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.write_precheck import contracts as card
+from pearnly_erp_portal.cashier import sales as pos, shifts, terminals
 from pearnly_erp_portal.express import choices, facts, precheck, push, target
 from pearnly_erp_portal.integrations import intake
-from pearnly_erp_portal.inventory import stock
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.purchasing import entry as buying
 from pearnly_erp_portal.sales import entry as selling
@@ -158,6 +159,59 @@ def unanswered(direction, label, product=None):
     products.append(line.product)
     return {{"name": saved, "product": line.product, "line": [line.unit or ""]}}
 
+def former(direction, product, original=None, named=False):
+    # 单位已经选成 กล่อง 的物料，单据行写着以前那个默认单位 ชิ้น × 24：[拒绝的话, 库存动了几个]。``named``：网页识别——行上没选物料，提交时按品名认
+    name, before = receive(direction, intake.SOURCE_CC, "Flow former " + uuid.uuid4().hex[:6], "", product), moved(product)
+    answer(name, "", only="item")
+    payload = intake.build_payload(frappe.get_doc(intake.DOCTYPE, name))
+    for line in payload["lines"]:
+        line.pop("unit_read", None)
+        line.update(unit="ชิ้น", qty=24, product=None if named else product)
+        if named:
+            line["description"] = frappe.db.get_value("ERP Product", product, "product_name")
+    if original:
+        was = frappe.get_all("ERP Stock Movement", filters={{"ref_id": original}}, fields=["name", "qty_base"], limit=1)[0]
+        frappe.db.set_value("ERP Stock Movement", was.name, "unit", "ชิ้น", update_modified=False)  # 以前提交的单流水上写着默认单位
+    args = {{"amended_from": original}} if original else {{}}
+    try:
+        saved = (selling if direction == "sales" else buying).post(payload, request_id="flow-former-" + uuid.uuid4().hex[:10], allow_duplicate=True, **args)["name"]
+        frappe.db.commit()
+        documents.append([DT[direction], saved])
+        return ["", abs(moved(product) - before)]
+    except frappe.ValidationError as error:
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return [str(error)[:200], abs(moved(product) - before)]
+
+def refunded():
+    # 收银：物料还没人选单位时卖了 3 ชิ้น，后来选了 กล่อง；退这张小票退回 3 个，新卖一张 ชิ้น 被拒
+    product = frappe.get_doc({{"doctype": "ERP Product", "product_name": "Flow till {tag}", "code": "FT{tag}", "base_unit": "ชิ้น", "is_active": 1}}).insert(ignore_permissions=True).name
+    products.append(product)
+    till = terminals.create_terminal(terminal_name="Flow till {tag}", warehouse={warehouse!r}, company=company)["name"]
+    shift = shifts.open_shift(terminal=till, opening_float=0)["name"]
+    sell = lambda: pos.create_sale(lines=[{{"product": product, "qty": 3, "unit": "ชิ้น", "unit_price": 10}}], payments=[{{"method": "cash", "amount": 30}}],
+                                   shift=shift, terminal=till, client_uuid=uuid.uuid4().hex)["name"]
+    sale = sell()
+    frappe.db.set_value("ERP Product", product, {{"unit": "กล่อง", "base_unit": "กล่อง"}})
+    frappe.db.commit()
+    before, seen = moved(product), []
+    back = pos.refund(sale, payments=[{{"method": "cash", "amount": 30}}], client_uuid=uuid.uuid4().hex)["name"]
+    frappe.db.commit()
+    seen = [before, moved(product)]
+    try:
+        sell()
+        seen.append("sold")
+    except frappe.ValidationError as error:
+        frappe.clear_messages()
+        seen.append(str(error)[:200])
+    frappe.db.rollback()
+    for name in (back, sale):
+        pos.void_sale(name, reason="flow cleanup")
+    shifts.close_shift(shift, counted={{"cash": 0}})
+    frappe.db.set_value("ERP POS Terminal", till, "is_active", 0)
+    frappe.db.commit()
+    return seen
+
 def forget():
     frappe.db.delete(choices.CHOICE, {{"company": company, "kind": "unit", "subject": ["like", "own|unit|" + known + "|%"]}})
     frappe.db.commit()
@@ -222,21 +276,24 @@ for direction in ("purchase", "sales"):
         frappe.db.set_value(lines, copied, "unit", "ชิ้น", update_modified=False)
         frappe.db.set_value("ERP Stock Movement", {{"ref_id": second["name"]}}, "unit", "ชิ้น", update_modified=False)
         row["old_after"] = ready(direction, second["name"])[1]
-        # 选了单位以后，用原来那个默认单位开的单照样能动库存（收银退货、旧出入库单同一处换算）；没过过账的别的单位照旧拒
-        item = frappe.get_doc("ERP Product", first["product"])
-        row["old_factor"] = [str(value) for value in stock.resolve_factor(item, "ชิ้น", company)]
-        try:
-            stock.resolve_factor(item, "โหล", company)
-            row["old_factor"].append("โหล ok")
-        except frappe.ValidationError:
-            frappe.clear_messages()
+        # 选了单位以后又开新单写 24 ชิ้น（网页提交）：这件物料没有 ชิ้น 了，不许当成 24 กล่อง 入账（12-24 预审）
+        row["new_piece"] = former(direction, first["product"])
+        row["named_piece"] = former(direction, first["product"], named=True)
+        # LINE / CC 收单同一张票：先问按哪个单位，没答不入账
+        printed = receive(direction, source, label, "ชิ้น", first["product"])
+        answer(printed, "", only="item")
+        due = [item["kind"] for item in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, printed)))]  # 卡上此刻要人答的
+        row["asked_piece"] = [due, hand_in(direction, printed)]
+        if direction == "purchase":  # 采购「修改」以前那张（行上是 ชิ้น）：说不清是不是同一个单位，也交给人改
+            row["amended"] = former(direction, first["product"], first["name"])
         label = "Flow printed " + uuid.uuid4().hex[:6]
         made = unanswered(direction, label)["product"]
         row["printed"] = [hand_in(direction, receive(direction, source, label, "ชิ้น", made)), frappe.db.get_value("ERP Product", made, "unit")]
         out[direction + "/" + source] = row
         if direction == "sales" and source == intake.SOURCE_LINE:
             opened = name
-print(json.dumps({{"company": company, "path": path, "backup": backup, "known": known, "intakes": intakes, "documents": documents,
+till = refunded()
+print(json.dumps({{"till": till, "company": company, "path": path, "backup": backup, "known": known, "intakes": intakes, "documents": documents,
                   "products": products, "open": opened, "rows": out}}, default=str, ensure_ascii=False))
 """)
 
@@ -306,8 +363,15 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 写回单位还没提交时，别人交另一张单不等、不报错", "seen": row["waited"],
              "ok": bool(row["waited"].get("name")) and not row["waited"].get("error")},
             {"case": f"{where} 另一张是抄了默认单位的旧单：写账件也用选的", "seen": row["old_after"], "ok": row["old_after"] in ("กล่อง", "กล")},
-            {"case": f"{where} 选了单位以后，旧单上的 ชิ้น 仍按 1 个动库存，别的单位照旧拒", "seen": row["old_factor"],
-             "ok": len(row["old_factor"]) == 2 and row["old_factor"][0] == "กล่อง" and float(row["old_factor"][1]) == 1},
+            {"case": f"{where} 选了 กล่อง 以后新单写 24 ชิ้น：说没有这个单位，不当成 24 กล่อง 动库存", "seen": row["new_piece"],
+             "ok": "ชิ้น" in row["new_piece"][0] and row["new_piece"][1] == 0},
+            {"case": f"{where} 网页识别的行（按品名认出这件物料）写 24 ชิ้น：同样被拒", "seen": row["named_piece"],
+             "ok": "ชิ้น" in row["named_piece"][0] and row["named_piece"][1] == 0},
+            {"case": f"{where} 收单票面印着 ชิ้น：先问单位，没答不入账", "seen": row["asked_piece"],
+             "ok": "unit" in row["asked_piece"][0] and (row["asked_piece"][1].get("needed") == ["unit"] or "ชิ้น" in str(row["asked_piece"][1].get("refused") or ""))},
+            *([{"case": f"{where} 采购「修改」以前那张、仍写 ชิ้น：被拒，原单与库存都不动", "seen": row["amended"],
+                "ok": "ชิ้น" in row["amended"][0] and row["amended"][1] == 0}]
+              if "amended" in row else []),
             {"case": f"{where} 票面真印了 ชิ้น：照写，物料记下来", "seen": row["printed"],
              "ok": row["printed"][0].get("line", [""])[0] == "ชิ้น" and row["printed"][0].get("sent", [""])[0] == "ชิ้น" and row["printed"][1] == "ชิ้น"},
         ]
@@ -317,6 +381,9 @@ def judge(params, results, camera_code=None):
             out += [{"case": f"{where} 换算 {factor}：数量 × 系数、单价跟着换，行金额、税与合计一分不差，库存按换算后动", "seen": got,
                      "ok": float((got.get("sent") or [0, 0, 0, 0])[3] or 0) == qty and got.get("price") == [price, "20.00"]
                      and [got.get("vat"), got.get("total")] == [1.4, 21.4] and got.get("books") == [[2.0, float(factor), qty, *cost]]}]
+    till = params.get("till") or ["", "", ""]
+    out.append({"case": "收银：选单位以前卖的 3 ชิ้น 退回来正好 3 个，新卖一张 ชิ้น 被拒", "seen": till,
+                "ok": till[0] == -3.0 and till[1] == 0.0 and "ชิ้น" in str(till[2])})
     shown = next((r.get("value") or {} for r in results if r.get("step") == "编辑打开"), {})
     out.append({"case": "没答的那张「编辑」打开：单位格仍是票面的 โหล", "seen": shown,
                 "ok": shown.get("unit") == "โหล" and shown.get("shown") == "โหล" and shown.get("qty") == 2})

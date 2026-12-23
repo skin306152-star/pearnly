@@ -70,23 +70,26 @@ def mark_written(rows) -> None:
             row[READ] = 1
 
 
-def former_base(product, unit) -> bool:
-    """系统默认的那个单位，这件物料以前按 1 个过过账（人选单位之前的单）：选的单位说的就是同一个数量，旧单退货、写账照 1 算。"""
+def former_base(product, unit, document=None) -> bool:
+    """系统默认的那个单位，这件物料以前按 1 个过过账（人选单位之前的单）：选的单位说的就是同一个数量，旧单写账照 1 算。
+    ``document``：只看这张单自己过的账——别的单以前按 1 过过，不说明这张单上写着的这个单位也是 1（新单写 24 ชิ้น 曾被记成 24 กล่อง，12-24）。"""
     return bool(product and unit and unit == default_unit()
                 and not frappe.db.exists("ERP Product Unit", {"parenttype": PRODUCT, "parent": product, "unit_name": unit})
-                and frappe.db.exists("ERP Stock Movement", {"product": product, "unit": unit, "factor": 1}))
+                and frappe.db.exists("ERP Stock Movement", {"product": product, "unit": unit, "factor": 1,
+                                                               **({"ref_id": document} if document else {})}))
 
 
-def sent_unit(product, unit, name=None) -> str:
+def sent_unit(product, unit, name=None, document=None) -> str:
     """写账件里这一行的单位：没人写过的给空（要人选），没写而物料的单位有人写过的用物料的。``name``：物料——以前提交的单行上抄着
-    默认单位，后来别的单替这件物料选了单位：这一行也用选的（:func:`former_base`）。"""
+    默认单位，后来别的单替这件物料选了单位：这一行也用选的（:func:`former_base`）。
+    ``document``：这张单的名字；不给是几张已过账的小票合起来的行（收银日汇总）。"""
     product, unit = product or {}, str(unit or "").strip()
     if unstated(product, unit):
         # 定过包装换算（1 กล่อง = 12）就是认了这个基本单位：没写单位的行按它交，不再问（同一张单另一行已按它换好，12-23 D-61）
         packed = name and frappe.db.exists("ERP Product Unit", {"parenttype": PRODUCT, "parent": name})
         return str(product.get("base_unit") or "").strip() if packed else ""
     base, sale = (str(product.get(key) or "").strip() for key in ("base_unit", "unit"))
-    if unit and unit not in (base, sale) and former_base(name, unit):
+    if unit and unit not in (base, sale) and former_base(name, unit, document):
         return base or sale
     return unit or base or sale
 

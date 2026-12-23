@@ -72,12 +72,12 @@ def tracked(products, company) -> set:
                               limit_page_length=len(names)))
 
 
-def _base_qty(line, company):
+def _base_qty(line, company, source=None):
     """这一行的基本单位数量，必须是整数（一台一台算）。"""
     from pearnly_erp_portal.inventory import stock
 
     product = frappe.get_doc(PRODUCT, line["product"])
-    _base, factor = stock.resolve_factor(product, line.get("unit"), company)
+    _base, factor = stock.resolve_factor(product, line.get("unit"), company, source)
     qty = frappe.utils.flt(line["qty"]) * frappe.utils.flt(factor)
     if qty <= 0 or abs(qty - round(qty)) > 1e-9:
         frappe.throw(_(WHOLE_UNITS))
@@ -121,7 +121,7 @@ def register(*, product, company, warehouse, entry, ref_type, ref_id, posting_da
     return unit
 
 
-def apply(*, lines, movement_type, ref_type, ref_id, company, posting_date=None):
+def apply(*, lines, movement_type, ref_type, ref_id, company, posting_date=None, source=None):
     """``stock.apply_lines`` 在落流水之前调（同一个事务）：开了按台的商品逐行核台数、登记 / 收回 / 出台。``lines`` 已经过
     ``positions.prepare``（有仓）；每行的 ``serials`` 是 ``[{serial} | {serial_no, secondary_no, color}]``。"""
     if ref_type == COUNT_REF:
@@ -131,7 +131,7 @@ def apply(*, lines, movement_type, ref_type, ref_id, company, posting_date=None)
         return
     if movement_type == ADJUST:
         # 物料调整（岳父 11-06，主会话审定 #3）：增加的行同入库（登记新台 / 收回已售的台），减少的行同出库（选在库的台，改成已出库）
-        common = {"ref_type": ref_type, "ref_id": ref_id, "company": company, "posting_date": posting_date}
+        common = {"ref_type": ref_type, "ref_id": ref_id, "company": company, "posting_date": posting_date, "source": source}
         apply(lines=[line for line in lines if frappe.utils.flt(line.get("qty")) > 0], movement_type="stock_in", **common)
         apply(lines=[{**line, "qty": -frappe.utils.flt(line.get("qty"))} for line in lines if frappe.utils.flt(line.get("qty")) < 0],
               movement_type="stock_out", **common)
@@ -143,7 +143,7 @@ def apply(*, lines, movement_type, ref_type, ref_id, company, posting_date=None)
         if line.get("product") not in products:
             continue
         entries = [entry for entry in (line.get("serials") or []) if isinstance(entry, dict)]
-        if len(entries) != _base_qty(line, company):
+        if len(entries) != _base_qty(line, company, source):
             frappe.throw(_(QTY_MISMATCH))
         for entry in entries:
             if movement_type in IN_TYPES and not entry.get("serial"):
