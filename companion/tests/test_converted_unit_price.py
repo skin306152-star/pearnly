@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from account_rules_fixture import isinfo, seed
-from test_dbf_stock import book  # noqa: F401
+from test_dbf_stock import _entry as _stock_entry, _line as _stock_line, _write as _write_stock, book  # noqa: F401
 from test_stock_balance_native import _set
 from test_stock_location import _buy, _item, _purchase, _rows, _sale, _sell, acct  # noqa: F401
 
@@ -66,3 +66,13 @@ def test_a_line_that_is_not_converted_keeps_the_printed_price(book):
     """数量没换过的销货行照票面单价，不反推（有折扣的行，票面价 × 数量本来就不等于行金额）。"""
     row = _write(book, "IV", {**_line("IV", 2, 230.0), "unit_price": "120.00"})
     assert (row["TRNQTY"], row["UNITPR"], row["TRNVAL"]) == (2.0, 120.0, 230.0)
+
+
+@pytest.mark.parametrize("doctype", ["JU", "TK"])
+@pytest.mark.parametrize("extra", [{"unit": "โหล", "factor": "12"}, {"unit": ""}])
+def test_the_cost_given_on_a_converted_receipt_is_the_cost_of_the_printed_unit(book, doctype, extra):
+    """入库单的成本是票面单位的：2 打、每打 120、1 打 = 12 → 24 个、每个 10、货值 240（以前记 2,880）。没换算的照旧。"""
+    res = _write_stock(book, _stock_entry(doctype, [_stock_line("ICE01", 2, unit_cost="120", **extra)]))
+    assert res.ok, res.error
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (row["XTRNQTY"], row["XUNITPR"], row["XTRNVAL"]) == ((24.0, 10.0, 240.0) if extra["unit"] else (2.0, 120.0, 240.0))
