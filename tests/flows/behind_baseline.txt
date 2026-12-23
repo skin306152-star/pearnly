@@ -74,8 +74,6 @@ apps/pearnly_cowork/pearnly_cowork/push/native/contracts.py
 apps/pearnly_cowork/pearnly_cowork/push/native/documents.py
 apps/pearnly_cowork/pearnly_cowork/roundtrip/access.py
 apps/pearnly_cowork/pearnly_cowork/roundtrip/contracts.py
-apps/pearnly_cowork/pearnly_cowork/roundtrip/export_mapping.py
-apps/pearnly_cowork/pearnly_cowork/roundtrip/export_writer.py
 apps/pearnly_cowork/pearnly_cowork/roundtrip/intake.py
 apps/pearnly_cowork/pearnly_cowork/tabular/summary.py
 apps/pearnly_dms/pearnly_dms/account/__init__.py
