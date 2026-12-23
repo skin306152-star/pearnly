@@ -60,7 +60,7 @@ class EntryFlowAcceptance(unittest.TestCase):
         for key in ("stock-count", "purchase", "inventory", "stock-card", "cashier", "company", "warehouses"):
             username = cls.prefix + key.replace("-", "")
             cls.users[key] = username + "@example.test"
-            team.add_member(username=username, email=cls.users[key], password="lab-only",
+            team.add_member(username=username, email=cls.users[key], password="lab-only", first_name="Lab",  # scan: fake
                             roles=[menu.role(key)], companies=[cls.company["name"]])
         frappe.db.commit()
 
@@ -140,16 +140,20 @@ class EntryFlowAcceptance(unittest.TestCase):
         self.assertTrue(by_product[self.products["counted_zero"]]["counted"])
         self.assertEqual(len(counts.list_entries(count=task["name"], limit=0)), 2)
         review = stock_api.api_stock_count_review(task["name"])
-        posted = stock_api.api_stock_count_close(name=task["name"], review_token=review["review_token"])
-        self.assertEqual(posted["status"], "Posted")
-        self.assertEqual(len(posted["adjustments"]), 2)
+        # 结束只锁定结果；差异生成一张物料调整单草稿，盘点员自己提交才入账（岳父 11-06，063eb0863）
+        closed = stock_api.api_stock_count_close(name=task["name"], review_token=review["review_token"])
+        self.assertEqual((closed["status"], closed["differences"]), ("Closed", 2))
+        draft = stock_api.api_stock_count_adjust(name=task["name"])["name"]
+        self.assertEqual(tuple(self.quantity(key) for key in ("zero", "blank", "counted_zero")),
+                         (Decimal(0), Decimal(7), Decimal(5)))
+        self.assertEqual(len(stock_api.api_get_stock_entry(name=draft)["lines"]), 2)
+        self.assertEqual(stock_api.api_submit_stock_entry(name=draft)["status"], "submitted")
         self.assertEqual(tuple(self.quantity(key) for key in ("zero", "blank", "counted_zero")),
                          (Decimal(3), Decimal(7), Decimal(0)))
-        entries = [row["entry"] for row in posted["adjustments"]]
-        for name in entries:
-            doc = frappe.get_doc("ERP Stock Entry", name)
-            self.assertEqual((doc.ref_type, doc.ref_id), ("count", task["name"]))
-            self.assertTrue(doc.doc_no)
+        entries = [draft]
+        doc = frappe.get_doc("ERP Stock Entry", draft)
+        self.assertEqual((doc.direction, doc.stock_count), ("adjust", task["name"]))
+        self.assertTrue(doc.doc_no)
         movements = frappe.db.count("ERP Stock Movement", {"ref_id": ["in", entries]})
         self.assertEqual(movements, 2)
         replay = stock_api.api_stock_count_close(name=task["name"], review_token=review["review_token"])

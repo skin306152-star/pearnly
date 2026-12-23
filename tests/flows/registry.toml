@@ -1796,6 +1796,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.stocktake.adjust.counter"
+title = "ERP 盘点 → 物料调整：只勾「盘点」的员工自己打开并提交盘点生成的调整单，看不到别的出入库单（D-77）"
+module = "scripts/flows/erp_stocktake_adjust_counter.py"
+start = "/desk/pearnly-stock-count/{task}"
+user = "counter"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/access.py",
+]
+
+[[flow]]
 id = "erp.stock-card"
 title = "ERP 库存卡：打开一件商品在一个仓的卡，连着两次渲染只出一份卡、期末结存与账面一致（多仓 P2 渲染竞态）"
 module = "scripts/flows/erp_stock_card.py"

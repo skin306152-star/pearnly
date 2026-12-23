@@ -24,7 +24,7 @@ BUTTON = ("const button=key=>{const label=__(key);return [...document.querySelec
           ".find(e=>e.textContent.trim()===label)};")
 
 
-def prepare(lab, manifest):
+def prepare(lab, manifest, user="stock@erp.regression", keys=("stock-adjust", "stock-count")):
     company = manifest.get("company") or manifest["companies"][0]
     products = manifest.get("products")
     product = products["by_code"]["product"] if isinstance(products, dict) else products[0]["name"]
@@ -37,8 +37,8 @@ from pearnly_erp_portal.inventory import count, documents, warehouses
 from pearnly_erp_portal.masters import company as companies
 frappe.set_user("admin@erp.regression")
 companies.set_active_company({company!r})
-user = "stock@erp.regression"
-for key in ("stock-adjust", "stock-count"):
+user = {user!r}
+for key in {tuple(keys)!r}:
     if not frappe.db.exists("Has Role", {{"parent": user, "role": menu.role(key)}}):
         person = frappe.get_doc("User", user); person.flags.ignore_permissions = True  # 测试准备：管理员账号不能改别人的角色
         person.add_roles(menu.role(key))
@@ -62,7 +62,7 @@ def steps(params, camera_code=None):
          "const c=window.__dlgs[window.__dlgs.length-1]; c.get_primary_btn().trigger('click');"
          "for(let k=0;k<60&&!button('stock.count.adjust');k++) await new Promise(r=>setTimeout(r,250)); await idle();"
          "return {adjust_button: Boolean(button('stock.count.adjust')), close_gone: !button('stock.count.close')};"},
-        {"name": "按盘点结果调整物料", "js": IDLE + CAPTURE + LINES + BUTTON +
+        {"name": "按盘点结果调整物料", "shot": True, "js": IDLE + CAPTURE + LINES + BUTTON +
          "const b=button('stock.count.adjust'); if(!b) return {error:'no adjust button'}; const n=window.__dlgs.length; b.click();"
          "for(let k=0;k<60&&(window.__dlgs.length===n||frappe.get_route()[0]!=='pearnly-stock-adjust');k++) await new Promise(r=>setTimeout(r,250));"
          "await idle(); const d=window.__dlgs[window.__dlgs.length-1]; if(!d) return {error:'no draft dialog'};"
@@ -74,7 +74,7 @@ def steps(params, camera_code=None):
          "const head=Object.keys(d.fields_dict).filter(k=>['warehouse','location'].includes(k));"
          "return {route: frappe.get_route()[0], editable: Boolean(d.get_primary_btn().is(':visible')), qty, unit, head,"
          " warehouses: entryLines(d).map(l=>l.get_value('warehouse'))};"},
-        {"name": "提交调整单", "js": IDLE +
+        {"name": "提交调整单", "shot": True, "js": IDLE +
          "const d=window.__dlgs.filter(x=>x.$wrapper.is(':visible')).pop(); if(!d) return {error:'dialog gone'};"
          "d.get_primary_btn().trigger('click');"
          "for(let k=0;k<80&&d.$wrapper.is(':visible');k++) await new Promise(r=>setTimeout(r,250)); await idle();"

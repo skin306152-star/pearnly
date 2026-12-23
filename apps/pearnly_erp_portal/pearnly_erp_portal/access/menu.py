@@ -17,7 +17,10 @@ CATALOG = {
     "stock-adjust": ("warehouses", "ERP Stock", ("stock.adjust",), ("ERP Stock Entry",), SERIALS),
     "stock-card": ("stockcard", "ERP Stock", ("report.read", "report.write"), ("ERP Stock Opening",), ("ERP Stock Movement", *SERIALS)),
     "stock-count": ("stocktake", "ERP Stock", ("count.read", "count.write"),
-                    ("ERP Stock Count", "ERP Stock Count Item", "ERP Stock Count Entry", "ERP Product Category"), SERIALS),
+                    ("ERP Stock Count", "ERP Stock Count Item", "ERP Stock Count Entry", "ERP Product Category"),
+                    # 出入库单只读：盘点生成的调整单盘点员也能打开、提交（主会话 11-06 审定 #2；写只走服务层）；看得到哪几张由
+                    # `inventory.access` 按单的种类过滤，别的出入库单看不到（D-77）
+                    ("ERP Stock Entry", *SERIALS)),
     "purchase": ("purchase", "ERP Purchase", ("purchase.read", "purchase.write", "suppliers.create", "products.create",
                                                 "tax.lookup"),
                  ("Purchase Document", "ERP Purchase Attachment", "ERP Purchase Payment", "ERP LINE Intake"),
