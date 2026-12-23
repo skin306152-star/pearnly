@@ -104,7 +104,8 @@ CORE_TOOLS = [
                     "head office or branch, address, VAT registration date. Use it whenever the user asks who a tax ID "
                     "belongs to or wants a counterparty's official name or address. branch is the branch number "
                     "(0 = head office). error not_vat_registered means the ID exists but is not VAT-registered; "
-                    "rd_unreachable means the Revenue Department did not answer, so say so and suggest trying later.",
+                    "rd_unreachable means the Revenue Department did not answer and parse_error that its reply made no sense: "
+                    "neither says anything about the registration, so say so and suggest trying later.",
      "input_schema": {"type": "object", "properties": {
          "tax_id": {"type": "string"}, "branch": {"type": "integer", "minimum": 0}}, "required": ["tax_id"]},
      "handler": "pearnly_core.assistant.tools.tax_id_lookup"},

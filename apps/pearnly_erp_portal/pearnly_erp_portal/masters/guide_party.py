@@ -127,7 +127,8 @@ def _current(ctx, name) -> dict | None:
 
 def _lookup(tax_id) -> dict:
     """税务局登记（网页「查询」同一个 `masters.rd.lookup`；失败不抛，回原因码）。一次请求里同一税号只查一次：一张卡的几个推荐、
-    复核、确定都要它，连不上税务局时不缓存（`revenue_department.service`），不记住就每次多等一个超时。"""
+    复核、确定都要它，连不上税务局时不缓存（`revenue_department.service`），不记住就每次多等一个超时；没问到的另记一分钟，
+    卡上接着的几步不再各等一次。"""
     from pearnly_erp_portal.masters import rd
 
     memo = getattr(frappe.local, "pearnly_party_lookup", None)
@@ -135,7 +136,7 @@ def _lookup(tax_id) -> dict:
         memo = {}
         frappe.local.pearnly_party_lookup = memo
     if tax_id not in memo:
-        memo[tax_id] = rd.lookup(tax_id, 0)
+        memo[tax_id] = rd.lookup(tax_id, 0, failed_for=60)
     return memo[tax_id]
 
 

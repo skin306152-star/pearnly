@@ -155,7 +155,8 @@ _module("pearnly_erp_portal.masters.customers",
         update_customer=lambda name, **fields: _writer("customers", "customers.manage", "update")(name, **fields))
 
 
-def _lookup(tax_id, branch=0):
+def _lookup(tax_id, branch=0, *, failed_for=0):
+    assert failed_for  # 卡上几步都要查：没问到的要记住一会儿（12-23）
     STATE["lookups"].append(tax_id)
     return STATE["rd"].get(tax_id) or {"ok": False, "error": "not_found"}
 
