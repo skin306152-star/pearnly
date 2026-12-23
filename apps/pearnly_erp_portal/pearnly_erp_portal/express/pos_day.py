@@ -19,7 +19,7 @@ import time
 import frappe
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, pack_lines
+from pearnly_core.express_rules.push import choices as choice_rules
 
 from pearnly_erp_portal.cashier import vat as receipt_vat
 from pearnly_erp_portal.express import book_match, choices, contracts, stock_entry
@@ -366,7 +366,9 @@ def document(name, ref) -> dict:
                               # `day_ref`（放不下就缩写，完整起止在 `pos` 里）；10-25 实验栈：「首-尾」27 字被 CC 拦下
                               number=pos_contract.day_ref(summary.first_receipt, summary.last_receipt,
                                                           frappe.utils.getdate(summary.day)),
-                              company=company, party={"code": "", "name": CASH_PARTY}, paid=True, has_vat=vat > 0,
+                              company=company, party={"code": "", "name": CASH_PARTY,
+                                                      # 记到账套自己的散客档（D-54）；退货单的客户照原单，不在此列
+                                                      **({} if refund else {"walk_in": choice_rules.POS_DAY})}, paid=True, has_vat=vat > 0,
                               total=total, vat=vat, lines=lines)
     if exempt:
         # 退货日汇总全是退货小票：免税净额照正数算（`exempt_total` 对退货记负数），与原 HS 同一套规则，两边应税基数对得上。
