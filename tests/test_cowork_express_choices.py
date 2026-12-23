@@ -1,5 +1,6 @@
 """账套选择（`push/express/choices.py`）：压测里系统猜不准的几类，要人选一次、记住后同类自动套用。"""
 import unittest
+from pathlib import Path
 
 from pearnly_core.express_rules.push import choices as C
 
@@ -845,6 +846,11 @@ class Undecided(unittest.TestCase):
         day = {"document_type": "simplified_tax_invoice", "posting_payment_manual": "cash", "walk_in": C.POS_DAY}
         row = lambda code, name: {"code": code, "name": name}
         for rows, party, asked in (([row("K-1", "ขายสด")], "K-1", 0), ([row("G-1", "ลูกค้าทั่วไป")], "G-1", 0), ([row("เงินสด", "เงินสด")], "เงินสด", 0),
+                                   ([row("เงินสด", "เงินสด"), row("ล002", "ลูกค้าทั่วไป")], "เงินสด", 0),  # 69EXP\\TEST 的样子
+                                   ([row("CASH", "เงินสด"), row("ล-0035", "ลูกค้าทั่วไป")], "CASH", 0),  # NLTTEST 的样子
+                                   ([row("K-1", "Cash Sale"), row("G-2", "เงินสดหน้าร้าน")], "K-1", 0),
+                                   ([row("เงินสด", "เงินสด"), row("CASH", "ขายสด")], None, 1),
+                                   ([row("G-1", "ลูกค้าทั่วไป"), row("G-2", "เงินสดหน้าร้าน")], None, 1), ([row("G-3", "สวัสดิ์ขนส่ง")], None, 0),
                                    ([], None, 0), ([row("K-1", "ขายสด"), row("K-2", "ลูกค้าเงินสด")], None, 1), ([row("G-2", "เงินสดหน้าร้าน")], None, 1)):
             config = {**CONFIG, "reported_customers": [row("C-1", "Somchai"), *rows]}
             got = self.ask(day, "sales", config=config)
@@ -854,6 +860,17 @@ class Undecided(unittest.TestCase):
                 again = self.ask(day, "sales", config=config, remembered={"party": {questions[0]["subject"]: rows[0]["code"]}})
                 self.assertEqual((again["needed"], again["applied"]["party"]), ([], rows[0]["code"]))
         self.assertTrue(self.ask(day, "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等
+
+    def test_the_cash_customer_names_are_the_ones_the_computer_recognises(self):
+        import ast
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "companion/src/companion/master_create.py").read_text(encoding="utf-8"))
+        names = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and node.targets[0].id == "_CASH_NAMES")
+        self.assertEqual(set(C.CASH_CUSTOMER_NAMES), set(names))
+
+    def test_an_answer_stays_when_another_walk_in_customer_appears_later(self):
+        config = {**CONFIG, "reported_customers": [{"code": "เงินสด", "name": "เงินสด"}, {"code": "K-1", "name": "VIP"}]}
+        done = self.ask({**self.sold(document_type="receipt"), "walk_in": True}, "sales", config=config, remembered={"party": {"sales|walkin|": "K-1"}})
+        self.assertEqual((done["needed"], done["applied"]["party"]), ([], "K-1"))
 
     def test_a_walk_in_sale_is_not_asked_unless_it_is_on_credit(self):
         for fields, asked in (({"document_type": "receipt"}, []), ({"document_type": "simplified_tax_invoice"}, []),
