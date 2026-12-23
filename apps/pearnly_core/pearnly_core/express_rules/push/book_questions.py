@@ -146,6 +146,15 @@ def facts_of(data: Any) -> Dict[str, Any]:
             "has_products": isinstance(data.get("products"), list)}
 
 
+def facts_of_catalog(reported: Any) -> Optional[Dict[str, Any]]:
+    """心跳目录（``reported_products`` / ``reported_units``，Cowork 用它，没有整读）→ :func:`facts_of` 的资料，只够判单位：没有结存、账套设置。
+    只收带库存单位的库存品（12-23 起的 CC 桌面版才报）：没带的那几件判不了，不能当成「没有一个单位」去问；一件都没带回 None = 不判。"""
+    reported = reported if isinstance(reported, Mapping) else {}
+    products = [row for row in reported.get("reported_products") or [] if isinstance(row, Mapping) and _text(row.get("unit"))]
+    units = reported.get("reported_units")
+    return facts_of({"products": products, "units": units}) if products and isinstance(units, list) and units else None
+
+
 # ---------------- 找物料、单位 ----------------
 
 
@@ -590,5 +599,5 @@ def remember_of(answers: Mapping[str, Mapping[str, str]]) -> Dict[str, Dict[str,
 
 __all__ = ["ALLOW", "CASH", "CASH_DOCTYPES", "COST", "COST_GIVEN", "COST_NONE", "DIRECT", "FACTOR", "FACTOR_PREFIX", "GIVEN_PREFIX",
            "HOLD", "KINDS", "MRERP_UNFIT", "NEGATIVE", "NEW_ITEM_SUBJECT", "NUMBER_ENTRY", "OPERATOR", "OPERATOR_KINDS", "PER", "STORED_DECIMALS", "UNFIT", "UNIT", "UNIT_FALLBACK", "answer_name", "answer_problem", "apply", "as_decimal",
-           "cash_question", "conversion_options", "cost_questions", "facts_of", "held", "item_units", "norm", "questions", "remember_of",
+           "cash_question", "conversion_options", "cost_questions", "facts_of", "facts_of_catalog", "held", "item_units", "norm", "questions", "remember_of",
            "resolve_unit", "same_unit", "shortages", "storable", "times", "told_factor", "unfit_line", "unfit_reason", "unit_questions", "unit_subject"]

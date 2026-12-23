@@ -40,7 +40,7 @@ from typing import Any, Dict, List, Optional
 
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import line_basis
+from pearnly_core.express_rules.push import desktop_units, line_basis
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
 from pearnly_core.express_rules.push.choices import (
     LocationUndecided, apply_to_payload, catalog_line_accounts, line_account_overrides, new_items_in_base_units, with_line_kinds)
@@ -405,6 +405,5 @@ def build_express_payload(
     except line_basis.QuantityUnfit as unfit:
         return fail(str(unfit))  # 按填的换算换成库存单位后 Express 存不下：不悄悄舍掉小数（D-97）
     new_items_in_base_units(payload, choices, config.get("reported_products"))
-    return ExpressMapResult(
-        True, finalize_payload(attach_prior_docnum(payload, prior_docnum)), "ok"
-    )
+    payload = desktop_units.mark(attach_prior_docnum(payload, prior_docnum), config.get("book_facts"))
+    return ExpressMapResult(True, finalize_payload(payload), "ok")
