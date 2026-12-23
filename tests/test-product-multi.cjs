@@ -29,11 +29,12 @@ const DIALOG_FIELDS = ['product_name', 'code', 'internal_code', 'code_value', 'u
   'attribute', 'unit_price', 'default_cost', 'min_stock',
   'vat_applicable', 'image_url'];
 
-function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on = async () => null, can_edit = true } = {}) {
+function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on = async () => null, can_edit = true,
+  opens = false, linked = false, warehouse = '' } = {}) {
   const calls = [], messages = [], routes = [], successes = [], scans = [], sounds = [];
   const rows = [];
   const customButtons = element();
-  let save, tableField, grid;
+  let save, tableField, grid, opening;
 
   const p = {
     // 仓库/收银台的 Link 过滤来自 `transactions.js`（这几次测试只加载某几个页面脚本），
@@ -45,9 +46,10 @@ function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on 
     can_edit_master: () => can_edit,
     unit_tracking: () => Boolean(unit_kind),
     unit_kind: () => unit_kind,
-    express_company: () => false,
-    place: { prefill: async () => '' },
-    escape: value => String(value ?? ''),
+    express_company: () => linked,
+    place: { prefill: async () => warehouse },
+    escape: value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+    number: value => String(value),
     money: value => String(value),
     success: message => successes.push(message),
     // 二级页面进来先要一次**编码预览**（服务端不占号），再谈建。
@@ -76,19 +78,33 @@ function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on 
     // 这个测试只关心二级页面，所以进来就直接把它当成"当前是 /new"。
     routed_page: ({ render }) => async () => { await render(['new'], () => true); },
     layout: (_parent, fields) => {
-      tableField = fields.find(field => field.fieldtype === 'Table');
+      const tables = fields.filter(field => field.fieldtype === 'Table');
+      tableField = tables[0];
+      const field = tables[1];
+      opening = field && {
+        df: field, refresh() {}, get_data: () => opening.df.data,
+        update_docfield_property(name, key, value) { field.fields.find(row => row.fieldname === name)[key] = value; },
+        // 同原生：新行带各列默认值，再叫 `on_add_row`
+        add_new_row() {
+          opening.df.data.push({ idx: opening.df.data.length + 1, ...Object.fromEntries(field.fields.map(row => [row.fieldname, row.default])) });
+          opening.df.on_add_row?.(opening.df.data.length);
+        },
+      };
       rows.splice(0, rows.length, ...(tableField.data || []));
       // 与真实 Grid 一致：`get_data()` 读的就是 `df.data`，所以页面把 `df.data` 换成
       // "没建成功的那几行"之后，再读出来就是那几行。
       grid = {
         df: { data: rows },
-        wrapper: { find: selector => (selector === '.grid-custom-buttons' ? customButtons : element()), on() {} },
-        refresh() {},
+        // 原生 Grid 每次刷新都在 wrapper 上触发 change（加、删、拖动最后都走 refresh）
+        changed: [],
+        wrapper: { find: selector => (selector === '.grid-custom-buttons' ? customButtons : element()),
+          on(event, handler) { if (event === 'change') grid.changed.push(handler); } },
+        refresh() { grid.changed.forEach(handler => handler()); },
         add_new_row() { grid.df.data.push({ idx: grid.df.data.length + 1, __islocal: true, vat_applicable: 1 }); },
         get_data() { return grid.df.data; },
       };
-      return { fields_dict: { products: { grid } },
-        get_value: name => (name === 'products' ? grid.get_data() : undefined),
+      return { fields_dict: { products: { grid }, ...(opening ? { opening: { grid: opening } } : {}) },
+        get_value: name => (name === 'products' ? grid.get_data() : name === 'opening' ? opening?.get_data() : undefined),
         get_values: () => ({}), set_value: async () => {} };
     },
   };
@@ -101,7 +117,7 @@ function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on 
   };
   const frappe = {
     pearnly: p,
-    boot: {},
+    boot: opens ? { pearnly_pages: ['pearnly-stock-in'] } : {},
     model: { can_create: () => true, can_write: () => true },
     msgprint: message => messages.push(message),
     set_route: (...route) => routes.push(route),
@@ -115,6 +131,8 @@ function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on 
   });
   return { calls, messages, routes, successes, scans, sounds, customButtons,
     get rows() { return grid.df.data; },
+    get grid() { return grid; },
+    get opening() { return opening; },
     get tableField() { return tableField; },
     async ready() { await p.products(page, key => key); },
     // 页面那颗主按钮是 `() => void save_all()`（原生 Page 的动作本来就不接 promise），
@@ -214,6 +232,47 @@ const row = (product_name, extra = {}) => ({ product_name, vat_applicable: 1,
   await creator.ready();
   assert.ok(!creator.tableField.fields.some(field => field.fieldname.includes('serial')), '只能新建、不能改物料的人不出按台（同弹窗）');
   console.log('PASS unit-tracked items created here are tracked, as in the dialog');
+
+  // 5c) 期初（D-69）：一件物料几个仓都进同一次建档；「物料」跟着那一行走，不认行号。
+  const stock = boot({ opens: true, warehouse: 'WH-1', create: async (method, args) => {
+    if (args.product_name === '坏行') throw new Error('server said no');
+    return { name: 'P-9' };
+  } });
+  await stock.ready();
+  assert.deepEqual([...stock.opening.df.fields.map(field => field.fieldname)], ['item', 'warehouse', 'qty', 'unit_cost']);
+  assert.ok(!stock.tableField.fields.some(field => field.fieldname.startsWith('opening')), '期初只在一处填');
+  Object.assign(stock.rows[0], row('甲<b>'));
+  stock.grid.add_new_row(); Object.assign(stock.rows[1], row('坏行')); stock.grid.refresh();
+  const choices = () => plain(stock.opening.df.fields[0].options).map(option => option.label);
+  assert.deepEqual(choices(), ['', '1 · 甲&lt;b&gt;', '2 · 坏行'], '品名转义后才进选项');
+  const add = values => { stock.opening.add_new_row(); return Object.assign(stock.opening.df.data.at(-1), values); };
+  const [first, second, third] = [add({ qty: 5, unit_cost: 20 }), add({ qty: 2, unit_cost: 9 }), add({ warehouse: 'WH-2', qty: 3, unit_cost: 20 })];
+  assert.equal(first.warehouse, 'WH-1', '仓用建议仓');
+  assert.deepEqual([first.item, second.item], stock.rows.map(entry => entry.__item), '新行先指到还没有期初的那件');
+  assert.equal(third.item, second.item, '都有了就跟上一行');
+  third.item = first.item;
+  // 拖动：行号变了，期初仍指着原来那件
+  stock.grid.df.data.reverse(); stock.grid.refresh();
+  assert.deepEqual(choices(), ['', '1 · 坏行', '2 · 甲&lt;b&gt;']);
+  assert.equal(stock.opening.df.fields[0].formatter(first.item), '2 · 甲&lt;b&gt;');
+  await stock.save();
+  assert.deepEqual(creates(stock).map(call => plain(call.args.opening)),
+    [[{ warehouse: 'WH-1', qty: 2, unit_cost: 9 }], [{ warehouse: 'WH-1', qty: 5, unit_cost: 20 }, { warehouse: 'WH-2', qty: 3, unit_cost: 20 }]]);
+  assert.deepEqual([stock.rows.length, stock.opening.df.data.length, stock.opening.df.data[0].item], [1, 1, stock.rows[0].__item],
+    '没建成的物料连同它的期初行留下，建成的去掉');
+  // 物料行删了：期初行留着、「物料」变空，提交时停下来问，不丢也不建
+  const before_delete = creates(stock).length;
+  stock.grid.df.data = [{ ...row('丙') }]; stock.grid.refresh();
+  assert.equal(stock.opening.df.data[0].item, '');
+  await stock.save();
+  assert.equal(creates(stock).length, before_delete);
+  assert.equal(stock.messages.at(-1).message, 'Please select an Item');
+  for (const options of [{ opens: true, linked: true }, { opens: true, can_edit: false }, { opens: false }]) {
+    const none = boot(options);
+    await none.ready();
+    assert.equal(none.opening, undefined, '接了 Express、不能改物料、不能录期初：不出这一节');
+  }
+  console.log('PASS opening stock keeps every warehouse and follows its item when rows move');
 
   // 6) 扫码 = 新加一行并把码写进那一行（码型跟着解码器给的结果）。
   assert.equal(typeof env.customButtons.appended[0].handlers.click, 'function');

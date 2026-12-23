@@ -1235,6 +1235,18 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.products.full-page-opening"
+title = "ERP 物料整页的「期初库存」表：弹窗里几个仓转整页一行不丢、整页直接填几件各几个仓、删物料行时期初停下来问；接 Express 的公司没有（D-69）"
+module = "scripts/flows/erp_product_full_page_opening.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+]
+
+[[flow]]
 id = "erp.products.detail.scan"
 title = "ERP 物料详情弹窗：本地物料条码格扫码填码、保存（手机宽度假摄像头点扫码图标；产品地图 11-04 扫码入口逐个成行）"
 module = "scripts/flows/erp_products_detail_scan.py"

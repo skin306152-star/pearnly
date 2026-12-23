@@ -477,10 +477,8 @@
 			if (scanned) dialog.$wrapper.one("shown.bs.modal", () => setTimeout(() => dialog.fields_dict.product_name?.$input?.trigger("focus"), 0));
 			// 左下角那颗"全屏编辑"（官方插槽）：要批量建、或者字段在弹窗里挤，就进二级页面。
 			if (!inline) p.edit_all(dialog, t("product.action.fullPage"), url(SECOND), values => {
-				// 期初网格的第一行带到整页那一行的期初格（整页一行一个仓）
-				const [first] = opening_rows(values.opening);
-				carry = { ...values, __scanned: state.scanned, ...(first ? { opening_warehouse: first.warehouse,
-					opening_qty: first.qty, opening_cost: first.unit_cost } : {}) };
+				// 期初填了几个仓就带几行（D-69：以前只带第一个仓，其余不提示就没了）
+				carry = { ...values, __scanned: state.scanned };
 			});
 			return dialog;
 		}
@@ -497,13 +495,13 @@
 		// "列超限"模式（横向滚动），右侧的列会被切在可视区外 —— 用户看到的就是"后面的字段
 		// 都看不到了"。所以只留最常用的四列，其余（单位/库存单位/参考成本/
 		// 分类/低库存/批次/有效期/VAT/图片）都在行展开里。
-		let opening_warehouse = "";
 		// 按台管理：同弹窗，只在按台类型的公司、给能改物料的人（开按台要物料修改权）
 		const can_track = () => p.unit_tracking() && p.can_edit_master("ERP Product");
+		let sync_items = null;  // 期初表的「物料」选项跟着上面的行变（`link_openings`）；没有期初表时是空的
 		const grid_fields = () => [
 			{ fieldtype: "Data", fieldname: "product_name", label: t("product.field.name"),
-				reqd: 1, in_list_view: 1, columns: 3 },
-			{ fieldtype: "Data", fieldname: "code_value", label: t("product.field.codeValue"),
+				reqd: 1, in_list_view: 1, columns: 3, onchange: () => sync_items?.() },
+			{ fieldtype: "Data", fieldname: "code_value", label: t("product.field.codeValue"), onchange: () => sync_items?.(),
 				length: 500, in_list_view: 1, columns: 3, description: t("product.field.codeAuto") },
 			{ fieldtype: "Currency", fieldname: "unit_price", options: "THB",
 				label: t("product.field.price"), in_list_view: 1, columns: 2 },
@@ -531,24 +529,68 @@
 				default: 1, columns: 1 },
 			{ fieldtype: "Attach Image", fieldname: "image_url", label: t("product.field.image"),
 				columns: 2 },
-			// 期初库存（多仓闭环 P1 G1）：一行一个仓，在行展开里；要放进几个仓用弹窗的期初网格或库存页的期初表
-			...(can_open() ? [
-				{ fieldtype: "Link", fieldname: "opening_warehouse", options: "ERP Warehouse", label: __("stock.col.warehouse"),
-					get_query: p.warehouse_query(), only_select: true, columns: 2, default: opening_warehouse },
-				{ fieldtype: "Float", fieldname: "opening_qty", label: __("stock.opening.qty"), columns: 2, formatter: value => p.number(value) },
-				{ fieldtype: "Currency", fieldname: "opening_cost", options: "THB", label: __("stock.opening.cost"), columns: 2 },
-			] : []),
 		];
+
+		// 整页的「期初库存」表（D-69）：与弹窗那张同一份字段（`opening_grid`），前面多一列「物料」指上面哪一行。
+		// 指的是行自己的记号（`__item`），不是行号：物料行拖动、插行后期初行照样跟着它，显示的行号随之更新；
+		// 物料行删了，它的期初行留着、「物料」变空，提交时要人重选或删掉，不悄悄丢。
+		let item_seq = 0;
+		const item_label = {};
+		const opening_table = (warehouse, rows) => {
+			const table = opening_grid(warehouse)[1];
+			return { ...table, in_place_edit: true, data: rows, fields: [
+				{ fieldtype: "Select", fieldname: "item", label: __("Item"), options: [], reqd: 1, in_list_view: 1, columns: 3,
+					formatter: value => item_label[value] || "" },
+				...table.fields,
+			] };
+		};
+		// 两张表接上：上面一变（加、删、拖、改名称），下面「物料」的选项跟着变
+		function link_openings(items, openings) {
+			let shown = "";
+			const sync = () => {
+				const seen = new Set();
+				const options = (items.df.data || []).map((row, index) => {
+					if (!row.__item || seen.has(row.__item)) row.__item = `item-${++item_seq}`;
+					seen.add(row.__item);
+					// 选项与格子都按 HTML 画，品名先转义
+					return { value: row.__item, label: p.escape([index + 1, row.product_name || row.code_value].filter(Boolean).join(" · ")) };
+				});
+				const now = JSON.stringify(options);
+				if (now === shown) return;
+				shown = now;
+				Object.keys(item_label).forEach(key => delete item_label[key]);
+				options.forEach(option => { item_label[option.value] = option.label; });
+				(openings.df.data || []).forEach(row => { if (row.item && !seen.has(row.item)) row.item = ""; });
+				const choices = [{ value: "", label: "" }, ...options];
+				openings.df.fields.find(field => field.fieldname === "item").options = choices;  // 表还没画出行时，原生只改行上的那份
+				openings.update_docfield_property("item", "options", choices);
+			};
+			// 新加的期初行先指到还没有期初的那件，没有就跟上一行；可以改
+			openings.df.on_add_row = () => {
+				const rows = openings.df.data, used = new Set(rows.slice(0, -1).map(row => row.item));
+				const free = (items.df.data || []).find(row => row.product_name && !used.has(row.__item)) || (rows.length > 1 ? null : items.df.data?.[0]);
+				rows[rows.length - 1].item = free?.__item || rows[rows.length - 2]?.item || "";
+			};
+			// 加、删、拖动最后都走原生 refresh，它会触发 change；格子里打字改名称要等值写进行里，走字段自己的 onchange
+			items.wrapper.on("change", sync);
+			sync_items = sync;
+			sync();
+		}
 
 		// `current()`：这次渲染还是最新的一次（`p.routed_page`）；过时的那次不再建表单，免得盖掉已经打开的那份
 		async function open_new(current) {
 			p.breadcrumbs({ label: __("nav.products"), route: url(),
 				trail: [{ label: t("product.action.new"), route: "" }] });
-			const rows = carry ? [carry] : [{}];
+			const { opening: carried, ...first } = carry || {};
+			const rows = [{ ...first, __item: `item-${++item_seq}` }];
+			const openings = (carried || []).map(({ warehouse, qty, unit_cost }) => ({ item: rows[0].__item, warehouse, qty, unit_cost }));
 			carry = null;
+			sync_items = null;
 			// 编码由服务端在入库那一刻发；这里只是把"本次从哪个号开始"写进提示给人看。
 			const start_code = (await p.call(api + "api_next_product_code")).code;
-			if (can_open()) opening_warehouse = await p.place.prefill("opening");
+			// 出现条件同弹窗：能录期初、能改物料、这家公司没接 Express
+			const opens = can_open() && p.can_edit_master("ERP Product");
+			const warehouse = opens ? await p.place.prefill("opening") : "";
 			if (!current()) return;
 			form = p.layout(page.main, [
 				{ fieldtype: "Section Break" },
@@ -557,8 +599,12 @@
 				{ fieldtype: "HTML", fieldname: "hint",
 					options: `<p class="text-muted">${p.escape(t("product.new.hint"))}${
 						start_code ? " " + p.escape(t("product.new.hintCode", start_code)) : ""}</p>` },
+				...(opens ? [{ fieldtype: "Section Break" }, opening_table(warehouse, openings)] : []),
 			]);
 			const grid = form.fields_dict.products.grid;
+			const opening = form.fields_dict.opening?.grid;
+			if (opening) link_openings(grid, opening);
+			const openings_of = row => (opening ? opening_rows((form.get_value("opening") || []).filter(line => line.item === row.__item)) : []);
 
 			// 扫码入口：Grid 的单元格是框架按行即时建的（一行一控，`make_control` 在框架
 			// 内部），塞不进"每格一颗图标"而不改框架代码；这里用 Grid 自己的
@@ -606,8 +652,7 @@
 				vat_applicable: row.vat_applicable,
 				image_url: row.image_url,
 				...code_payload(row.code_value, row.__scanned),
-				...(Number(row.opening_qty) > 0 ? { opening: opening_rows([{ warehouse: row.opening_warehouse,
-					qty: row.opening_qty, unit_cost: row.opening_cost }]) } : {}),
+				...(openings_of(row).length ? { opening: openings_of(row) } : {}),
 			});
 
 			async function submit_all() {
@@ -616,6 +661,11 @@
 				if (!rows.length) {
 					return frappe.msgprint({ title: t("product.action.new"), indicator: "orange",
 						message: t("product.notice.nothingToSave") });
+				}
+				// 填了数量却没指到要建的物料的期初行：停下来让人选，不丢
+				const known = new Set(rows.map(row => row.__item));
+				if (opening && (form.get_value("opening") || []).some(line => Number(line.qty) > 0 && !known.has(line.item))) {
+					return frappe.msgprint({ title: t("product.field.opening"), indicator: "orange", message: __("Please select an Item") });
 				}
 				let done = 0;
 				const failed = [];
@@ -637,6 +687,12 @@
 					}
 				}
 				// 建成功的从表里去掉，免得再点一次提交重复建。
+				if (opening) {
+					// 建成的物料，期初已一起入账：它的期初行跟着去掉；没建成的留在原处
+					const kept = new Set(failed.map(row => row.__item));
+					opening.df.data = (opening.df.data || []).filter(line => !known.has(line.item) || kept.has(line.item));
+					opening.refresh();
+				}
 				grid.df.data = failed;
 				grid.refresh();
 				if (!failed.length) {
