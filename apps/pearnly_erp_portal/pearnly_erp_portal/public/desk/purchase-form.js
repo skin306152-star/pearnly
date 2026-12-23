@@ -72,6 +72,8 @@
 				...(state.ocr_review ? {ocr_review: state.ocr_review} : {}),
 				// 小票 / 简易税票还没定「抵不抵」：交给服务端按 Tax Invoice 勾选重排「不可抵扣的增值税」行并按供应商记住（用户 12-03）
 				...(state.slip_vat ? {slip_vat: state.slip_vat} : {}),
+				// 到期日有默认值：收单带来票面的才写进账本（`purchasing.amendment.due_of`）
+				...(doc.due_given ? {due_given: 1} : {}),
 				// 入不入库、认不到的物料新建与否按行定（11-06 按行选物料与库存），不再交整张的开关
 				source: state.source || doc.source || "web", ...values, lines};
 		};
@@ -135,6 +137,7 @@
 			payment_method: "cash", discount_total: 0, rounding: 0, amount_override: 0, source: "web",
 			...Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "lines")), stock_posted_at: p.datetime_text(doc.stock_posted_at),
 			outstanding: Number(doc.net_payable || 0) - Number(doc.paid_amount || 0)});
+		state.due_shown = form.get_value("due_date") || "";
 		await state.party_choice.show();
 		// 改成「费用」时，还没选物料的入库行一并改成只记账
 		form.fields_dict.doc_kind.df.onchange = () => {
@@ -237,6 +240,7 @@
 					const allowed = Object.keys(form.fields_dict).filter(key => !form.fields_dict[key].df.read_only
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break"].includes(form.fields_dict[key].df.fieldtype));
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key))));
+					await p.trade.reread_due(form, state, result);
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
