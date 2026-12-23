@@ -42,7 +42,8 @@ class LeftOutWaitingTests(unittest.TestCase):
             precheck=lambda company, ids: {"documents": [{"doc_id": i, "state": "ready"} for i in ids]})
         tasks = types.SimpleNamespace(DOCTYPE="Pearnly Express Operator Task", RESULT_UNKNOWN="push.result_unknown",
                                       _user=lambda: frappe.session.user,
-                                      left_out=lambda doc: [str(i) for i in json.loads(doc.get("left_out") or "[]")])
+                                      left_out=lambda doc: [str(i) for i in json.loads(doc.get("left_out") or "[]")],
+                                      entered_choices=lambda name: {})
         listed = types.SimpleNamespace(remember=lambda task, company, rows: {}, gone=lambda *a, **k: [],
                                        ENTERED="already_entered", LEFT="no_longer_waiting")
         package = types.ModuleType("pearnly_core.express_operator")
