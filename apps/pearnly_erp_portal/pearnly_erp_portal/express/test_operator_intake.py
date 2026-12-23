@@ -427,7 +427,12 @@ class Precheck(Base):
         # 已提交成 ERP 单（写入时停在要选、卡片转回出题，12-24 D-70）：按那张单判，不回「写不了」
         done = SimpleNamespace(**{**vars(row), "status": "confirmed", "sales_document": "SI-1"})
         with patch.object(precheck, "mrerp_view", side_effect=lambda doc_id, doctype, name: {"doc_id": doc_id, "state": "check", "of": (doctype, name)}):
+            lookup, frappe.db.get_value.side_effect = frappe.db.get_value.side_effect, lambda *args, **kw: "submitted"
             again = operator.intake_mrerp_view("CO-1", "I:LI-7", done)
+            frappe.db.get_value.side_effect = lambda *args, **kw: "void"
+            voided = operator.intake_mrerp_view("CO-1", "I:LI-7", done)
+            frappe.db.get_value.side_effect = lookup
+        self.assertEqual(voided["state"], "not_writable")   # 单子已作废：不当成能写
         self.assertEqual((again["doc_id"], again["state"], again["of"]), ("I:LI-7", "check", (precheck.push.SALES, "SI-1")))
         self.assertEqual([item["kind"] for item in waiting["items"]], ["item", "mrerp_menu"])
         self.assertEqual([item["kind"] for item in answered["items"]], ["item", "mrerp_menu", "unit"])
