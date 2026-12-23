@@ -8,7 +8,7 @@
 |---|---|---|
 | cc-desktop-misc | 5bd6cf362 | [小项](2026-12-22-cc-b3-misc.md) |
 | cc-limits-companion | `pearnly/nice-murdock-45d325` 的头 | [限制整改四条](2026-12-22-cc-limits-companion.md) |
-| cc-operator-void，17:30 起 cc-operator-2，23 时起 cc-operator-3 | 9ae514195 | 代录录单错位、半张单、原因句、一次出题；等电脑时停止（同一改动第一批另有一份，变基时消掉） |
+| cc-operator-void，17:30 起 cc-operator-2，23 时起 cc-operator-3 | 0359d3fcc | 代录录单错位、半张单、原因句、一次出题；等电脑时停止（同一改动第一批另有一份，变基时消掉） |
 
 ## 集成分支含哪些提交、对应哪个测试包
 
@@ -42,7 +42,7 @@
    影响面只有「带票面到期日的代录单 × 还没更新的电脑」：转人工「CC 桌面版版本过旧」，更新后用原按钮再交；直写不受影响。
    人在复核里确认过的到期日，不悄悄录成另一个。部署顺序：服务端 → 识别 → **马上发 CC**。处置已登记在 `scripts/release-live-cc.json`，
    CC 正式版发出后删掉这一条。
-5. **正式版版本号：冻结那一刻取当时用过的最大号 + 1**，不写死（12-23：1.12.50–1.12.59 都被测试包用过，所以至少 1.12.60；之后的测试包也避开这几个号）。
+5. **正式版版本号：冻结那一刻取当时用过的最大号 + 1**，不写死（12-23：1.12.50–1.12.60 都被测试包用过，所以至少 1.12.61；之后的测试包也避开这几个号）。
    先看三处的最大号：标签 `git ls-remote --tags origin 'companion-v*'`；测试包产物名
    `gh api 'repos/{owner}/{repo}/actions/artifacts?per_page=100' -q '.artifacts[].name' | grep -oE '^companion-.*-[0-9]+\.[0-9]+\.[0-9]+'`（产物只留 1 天）；
    各远端分支的 `companion/src/companion/version.py`。定了改 `version.py`、README 与本文。
