@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -210,8 +211,36 @@ class Workflow(unittest.TestCase):
         self.assertIn("!github.event.repository.private", self.TEXT)
 
     def test_leaves_machines_for_other_checks(self):
-        self.assertIn("max-parallel: 12", self.TEXT, "一次运行最多占 12 台，账号上限 20")
+        self.assertIn("SHARD_SLOTS: '16'", self.TEXT, "全仓的分片合计最多占 16 台，账号上限 20")
+        shard = self.TEXT.split("\n  shard:\n", 1)[1].split("\n  finish:\n", 1)[0]
+        self.assertIn("    concurrency:\n      group: flows-machine-${{ matrix.slot }}\n      queue: max\n", shard,
+                      "名额全仓共用；不写 queue: max 排队的份会被取消")
         self.assertIn("'flows-whole-suite'", self.TEXT, "全套全仓一次一套")
+
+    def pushes(self):
+        """推送自动触发的分支写法（`on.push.branches`）。"""
+        push = self.TEXT.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+        self.assertNotIn("branches-ignore", push)
+        return [line.strip()[2:].split("  #")[0].strip("'") for line in push.splitlines() if line.strip().startswith("- ")]
+
+    def test_only_integration_branches_run_on_push(self):
+        # 12-22：二十多条任务分支各推一次，Flows 排到 300 多份，别的检查都起不来
+        patterns = self.pushes()
+
+        def runs(branch):
+            return any(re.fullmatch(re.escape(p).replace(r"\*\*", ".*"), branch) for p in patterns)
+        for branch in ("pearnly/integ-web2-1222", "pearnly/cc-b3-integration", "pearnly/ocr-frame1-1222", "pearnly/ocr-b2b-1222",
+                       "pearnly/cloud-stage2-1222-451067", "pearnly/integ-next"):
+            self.assertTrue(runs(branch), branch)
+        for branch in ("main", "pearnly/ci-triggers-1223-44e715", "pearnly/web2-a-1222", "pearnly/ocr-b2-1222-92e1d9",
+                       "pearnly/cloud-stage2-1222-probe", "integ-web2"):
+            self.assertFalse(runs(branch), branch)
+        self.assertIn("\n  workflow_dispatch:\n", self.TEXT, "任何分支都能手动跑")
+
+    def test_every_branch_push_still_runs_the_other_checks(self):
+        for name in ("development", "candidate-offline", "companion"):
+            text = (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            self.assertIn("    branches-ignore: [main]", text.split("\n  push:\n", 1)[1].split("\npermissions:", 1)[0], name)
 
     def test_same_shard_settings_everywhere(self):
         self.assertIn(f"PEARNLY_FLOWS_PER_SHARD: '{run.PER_SHARD}'", self.TEXT)
