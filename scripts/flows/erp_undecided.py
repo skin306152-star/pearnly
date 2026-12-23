@@ -123,6 +123,8 @@ out["other"] = [asked(o1), (say(o1, vat="claim", payment="credit"), submit("purc
 # 票上没写付款（用户 12-23 都不预选）：不答不写；答过一次这家不再问
 forget(); u1, u2 = receive("purchase"), receive("purchase")
 out["unwritten"] = [asked(u1), submit("purchase", u1)]; say(u1, payment="credit"); out["unwritten"] += [submit("purchase", u1), asked(u2), submit("purchase", u2)]
+forget(); s1, s2 = receive("sales"), receive("sales"); out["unwritten_sales"] = [asked(s1), submit("sales", s1)]; say(s1, payment="cash")
+out["unwritten_sales"] += [submit("sales", s1), asked(s2), submit("sales", s2)]
 forget()
 out["open"] = receive("purchase", **NONE)
 # 缺客户
@@ -238,13 +240,16 @@ def judge(params, results, camera_code=None):
         {"case": "票上没写付款：问、不预选、不答不写；答过一次，同一家下一张不再问、照记住的写", "seen": p["unwritten"],
          "ok": ["payment", "", ""] in p["unwritten"][0] and bool(p["unwritten"][1].get("stop")) and same(p["unwritten"][2], payment="credit")
          and ["payment", "credit", "remembered"] in p["unwritten"][3] and same(p["unwritten"][4], payment="credit")},
+        {"case": "销售税票没写付款：问、不预选、不答不写；答现金 → HS；同一家下一张不再问", "seen": p["unwritten_sales"],
+         "ok": ["payment", "", ""] in p["unwritten_sales"][0] and bool(p["unwritten_sales"][1].get("stop")) and same(p["unwritten_sales"][2], payment="cash")
+         and ["payment", "cash", "remembered"] in p["unwritten_sales"][3] and same(p["unwritten_sales"][4], payment="cash")},
         {"case": "读到买方的不问抵不抵", "seen": p["buy_read"], "ok": vat_asked(p["buy_read"][0]) == []},
         {"case": "缺客户的税票：问、不预选；没选提交不了；选散客 → 账套的现金客户", "seen": [p["sell_asked"], p["sell_unanswered"], p["sell_walk_in"]],
          "ok": ["party", "", ""] in p["sell_asked"] and bool(p["sell_unanswered"].get("stop"))
          and same(p["sell_walk_in"], payment="credit", vat=7, party="CASH-1") and p["sell_walk_in"].get("new") is False},
         {"case": "缺客户选了客户 → 写账件客户是它", "seen": p["sell_customer"], "ok": same(p["sell_customer"], payment="credit", party="C-UD")},
         {"case": "收据没有客户：不问客户，付款不沿用上一张没读到客户的税票答的；记到账套的现金客户、不新建", "seen": [p["receipt_asked"], p["receipt"]],
-         "ok": ["payment", "", ""] in p["receipt_asked"] and not [row for row in p["receipt_asked"] if row[0] == "party"] and same(p["receipt"], payment="cash", party="CASH-1") and p["receipt"].get("new") is False},
+         "ok": ["payment", "cash", "rule"] in p["receipt_asked"] and not [row for row in p["receipt_asked"] if row[0] == "party"] and same(p["receipt"], payment="cash", party="CASH-1") and p["receipt"].get("new") is False},
         {"case": "账套里有两个现金客户：问一次、之后照用", "seen": p["two_walk_in"],
          "ok": len(p["two_walk_in"]) == 4 and p["two_walk_in"][1] == [["party", 3]] and all(row.get("party") == "CASH-2" for row in p["two_walk_in"][2:])},
         {"case": "客户很多、没有现金客户档：搜得到现金客户、没有「新建」，答了照它写", "seen": p["wide"],

@@ -251,9 +251,16 @@ class RefusedPartyQuestion(unittest.TestCase):
 
 
 class A12SalesPayment(unittest.TestCase):
-    def test_no_signal_is_asked_when_guided(self):
-        self.assertNotIn("payment", kinds(resolve(sales(), "sales")))   # 以前：默认赊销 IV
-        self.assertIn("payment", kinds(resolve(sales(), "sales", guided=True)))
+    def test_a_tax_invoice_without_a_payment_is_asked_at_every_entry_and_a_receipt_is_not(self):
+        """用户 12-23「和采购一样问」：盖过 11-17「网页、定时任务按票种写成赊销」。收据是钱已收的凭据，照旧现销、不问。"""
+        for guided in (False, True):
+            self.assertIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", guided=guided)))
+            self.assertIn("payment", kinds(resolve(sales(), "sales", guided=guided)))
+        for kind in ("receipt", "simplified_tax_invoice"):
+            self.assertNotIn("payment", kinds(resolve(sales(document_type=kind), "sales")))
+        key = choices.supplier_subject("sales", "0105550000002", "Synthetic Customer")
+        self.assertNotIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", remembered={"payment": {key: "credit"}})))
+        self.assertNotIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", fixed={"payment": "cash"})))
 
     def test_written_is_not_asked(self):
         self.assertNotIn("payment", kinds(resolve(sales(payment_status="paid"), "sales", guided=True)))
@@ -288,7 +295,7 @@ class RememberedEveryBasis(unittest.TestCase):
     def test_a_remembered_cash_or_credit_sale_is_used_outside_the_conversation(self):
         result = resolve(sales(), "sales", remembered={"payment": {self.CUSTOMER: "cash"}})
         self.assertEqual(result["applied"].get("payment"), "cash")
-        self.assertNotIn("payment", kinds(resolve(sales(), "sales")))  # 没记过：网页口径照旧不问
+        self.assertNotIn("payment", kinds(result))
 
     def test_a_remembered_sales_service_vat_is_used_outside_the_conversation(self):
         fields = sales(vat="7.00", items=[{"name": "Service", "amount": "100"}])
@@ -513,7 +520,7 @@ class A12SalesMapperHonoursAnswer(unittest.TestCase):
                          ["remembered", "task_default", "company_rule"])
 
     def test_a_sale_whose_payment_cannot_be_read_is_asked_at_every_entry(self):
-        for method, kind, asked in (("ไม่ใช่เงินสด", "tax_invoice", True), ("□ เงินสด □ โอน", "tax_invoice", True), ("", "tax_invoice", False),
+        for method, kind, asked in (("ไม่ใช่เงินสด", "tax_invoice", True), ("□ เงินสด □ โอน", "tax_invoice", True), ("", "tax_invoice", True), ("", "receipt", False),
                                     ("ชำระผ่านธนาคาร", "receipt", False), ("unpaid", "receipt", True), ("unpaid", "tax_invoice", False)):
             result = resolve(sales(document_type=kind, payment_method=method, payment_status=""), "sales")
             self.assertEqual("payment" in kinds(result), asked, (method, kind))

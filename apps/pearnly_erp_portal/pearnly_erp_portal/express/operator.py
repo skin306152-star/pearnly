@@ -866,7 +866,7 @@ def _express_keys(company, name, answers) -> set:
 
 # ---------------- 收单记录在开始前卡片里要人定的（A 批 1b）----------------
 #
-# 开始前一张卡片问完（主会话 11-08 定案）：付款（已付哪种方式 / 未付；票上没写又没记过的不预选，12-23）、识别时定不了的行（选已有物料 /
+# 开始前一张卡片问完（主会话 11-08 定案）：付款（已付哪种方式 / 未付；税票没写又没记过的不预选，12-23）、识别时定不了的行（选已有物料 /
 # 新建 / 只记账；搜 ERP 物料）、有入库 / 出库行又没定仓时的仓库。归类键带记录名（``erp-intake:<记录>[:<行>]``），只管这一张，
 # 不和 Express 那些项合并。答案在交单时写回收单记录（:func:`apply_intake_answers`），再用网页同一个入账函数提交。
 
@@ -1159,12 +1159,13 @@ def payment_default(company, direction, result) -> str:
 
 
 def payment_proposal(direction, result) -> tuple:
-    """没记住时的付款预选 → ``(值, 来源, 依据词条)``：共用分派 `preselect.propose` 的付款（Cowork 同一个函数）。ERP 交票面到期日与
-    单据日期（晚于单据日期 = 未付）；没有就不推荐，采购、销售一样，要人定（用户 12-23，盖过 12-04 的采购兜底「现金」）。"""
+    """没记住时的付款预选 → ``(值, 来源, 依据词条)``：共用分派 `preselect.propose` 的付款（Cowork 同一个函数）。ERP 交票种（收据 = 已付）、票面到期日与
+    单据日期（晚于单据日期 = 未付）；都没有就不推荐，采购、销售一样，要人定（用户 12-23，盖过 12-04 的采购兜底「现金」）。"""
     from pearnly_core.write_precheck import preselect
 
     # 复核卡改过的到期日以改后的为准，清空了就没有（同 `integrations.intake.build_payload`）
-    fields = {"due_date": result.get("printed_due", result.get("due_date")), "date": result.get("doc_date")}
+    fields = {"due_date": result.get("printed_due", result.get("due_date")), "date": result.get("doc_date"),
+              "document_type": result.get("document_type")}
     value, source, note = preselect.propose({"kind": "payment", "subject": direction}, fields=fields, direction=direction)
     return (value, source, note) if value == UNPAID or value in _methods(direction) else ("", "", "")
 
