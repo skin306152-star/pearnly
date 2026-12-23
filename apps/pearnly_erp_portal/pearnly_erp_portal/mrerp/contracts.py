@@ -17,6 +17,7 @@ import hashlib
 import json
 
 from pearnly_core.cc_desktop.wire import ack_rules
+from pearnly_core.express_rules.push import pack_lines
 
 LEDGER_MRERP = "mrerp"
 # 单据上的账本原因码（``ledger_reason``）：MR.ERP 这一条自己的
@@ -66,7 +67,7 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
     party = {"name": body["party"]["name"], "tax": body["party"]["tax_id"], "branch": body["party"]["branch"]}
     seller, buyer = (party, own) if direction == "purchase" else (own, party)
     items = [{"name": item["name"], **_base_qty(item), "amount": item["amount"],
-              **({"unit": item["unit"]} if item.get("unit") else {})}  # 新建物料用票面单位（`mrerp.new_units`）
+              **({"unit": pack_lines.unit_text(item)} if item.get("unit") else {})}  # 新建物料用票面单位；数量换成了基本单位的用基本单位
              for item in body["items"]]
     fields = {"invoice_number": body["number"], "date": body["date"], "subtotal": body["subtotal"], "vat": body["vat"],
               "total_amount": body["total"], "direction": direction, "items": items,

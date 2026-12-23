@@ -42,7 +42,7 @@ from pearnly_core.tax_documents.printed_parties import fields_without_blank_line
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
 from pearnly_core.express_rules.push.choices import (
-    LocationUndecided, apply_to_payload, catalog_line_accounts, line_account_overrides, with_line_kinds)
+    LocationUndecided, apply_to_payload, catalog_line_accounts, line_account_overrides, new_items_in_base_units, with_line_kinds)
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
@@ -401,6 +401,7 @@ def build_express_payload(
         apply_to_payload(payload, choices, config.get("reported_suppliers"))
     except LocationUndecided:
         return fail("location_not_chosen")  # 多仓有库存行没定仓：不出载荷、不按主仓写（12-05 交单前兜底）
+    new_items_in_base_units(payload, choices, config.get("reported_products"))
     return ExpressMapResult(
         True, finalize_payload(attach_prior_docnum(payload, prior_docnum)), "ok"
     )

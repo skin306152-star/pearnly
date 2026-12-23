@@ -8,7 +8,8 @@
   "factor_to_base",
   "barcode",
   "price",
-  "is_default_sell"
+  "is_default_sell",
+  "source"
  ],
  "fields": [
   {
@@ -47,12 +48,20 @@
    "fieldtype": "Check",
    "in_list_view": 1,
    "label": "Default Selling Unit"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Source",
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-09-21 00:00:00.000000",
+ "modified": "2026-12-23 22:30:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Product Unit",
  "owner": "Administrator",
