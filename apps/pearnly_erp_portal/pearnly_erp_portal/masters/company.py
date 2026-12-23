@@ -198,6 +198,20 @@ def active_company(user=None) -> str:
         if page in allowed:
             return page
         frappe.throw(_("Not permitted"), frappe.PermissionError)  # 请求头是客户端给的：不是本人可用的就拒，不回落
+    return _chosen(user, allowed)
+
+
+def selected_company(user=None) -> str:
+    """本人选着的那家：不看 CC 对话、也不看请求头带的页面级公司（没登录就能调的导出下载口用，那里的请求头不可信）。"""
+    user = user or frappe.session.user
+    allowed = allowed_companies(user)
+    if not allowed:
+        frappe.throw(_("No company is available for this account"), frappe.PermissionError)
+    return _chosen(user, allowed)
+
+
+def _chosen(user, allowed) -> str:
+    """用户默认值里那家，不在可用的里面就取第一家。"""
     from frappe.defaults import get_user_default
     from pearnly_core.account import user_defaults
 

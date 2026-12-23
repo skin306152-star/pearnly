@@ -933,6 +933,7 @@ The bind code has expired — please regenerate,連携コードの期限が切�
 "The camera could not start. Try again, or enter the code.",カメラを起動できません。もう一度お試しいただくか、コードを入力してください。
 The camera is being used by another app. Close that app and try again.,カメラが他のアプリで使用中です。そのアプリを閉じてから、もう一度お試しください。
 The chosen account {0} cannot be posted in Express. Choose another account,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
+The company has changed. Export the file again.,会社が変更されました。もう一度エクスポートしてください。
 The control plane is not affected,コントロールプレーンは影響を受けません
 The current password is wrong,現在のパスワードが正しくありません
 The customer records with this tax ID have a different branch from the document. Select one or create one.,この税番号の顧客の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
