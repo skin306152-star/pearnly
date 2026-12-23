@@ -867,6 +867,13 @@ class Undecided(unittest.TestCase):
         names = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and node.targets[0].id == "_CASH_NAMES")
         self.assertEqual(set(C.CASH_CUSTOMER_NAMES), set(names))
 
+    def test_a_sale_that_names_the_general_customer_stays_on_that_record(self):
+        """ERP 的「散客」单上写「ลูกค้าทั่วไป」：账套里正好有这个档就是它，另有「เงินสด」也不改写过去（原来写对的不许变）。"""
+        rows = [{"code": "เงินสด", "name": "เงินสด"}, {"code": "ล002", "name": "ลูกค้าทั่วไป"}]
+        for name, customers, party in (("ลูกค้าทั่วไป", rows, "ล002"), ("ลูกค้าทั่วไป", rows[:1], "เงินสด"), ("Walk-in customer", rows, "เงินสด"), ("", rows, "เงินสด")):
+            got = self.ask({**self.sold(document_type="receipt", buyer_name=name), "walk_in": True}, "sales", config={**CONFIG, "reported_customers": customers})
+            self.assertEqual((got["needed"], got["applied"]["party"]), ([], party), name)
+
     def test_an_answer_stays_when_another_walk_in_customer_appears_later(self):
         config = {**CONFIG, "reported_customers": [{"code": "เงินสด", "name": "เงินสด"}, {"code": "K-1", "name": "VIP"}]}
         done = self.ask({**self.sold(document_type="receipt"), "walk_in": True}, "sales", config=config, remembered={"party": {"sales|walkin|": "K-1"}})
