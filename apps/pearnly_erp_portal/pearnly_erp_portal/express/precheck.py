@@ -751,9 +751,9 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
     from pearnly_erp_portal.express import api
 
     menu_view, master_view = mrerp_choices.views(row, (picked or {}).get("book"))
-    # 题目用单据弹窗同一套项目名（`api.MRERP_SUBJECTS`，原来直接放了单据类型 / 字段键，卡上显示 purchase）；选项「代码 · 名称」
+    # 题目用单据弹窗同一套项目名（`api.mrerp_label`，原来直接放了单据类型 / 字段键，卡上显示 purchase）；选项「代码 · 名称」
     # （同 Cowork `guided.push_setup`、记住的选择的显示）
-    return [{"kind": raw["kind"], "subject": raw["subject"], "label": _(api.MRERP_SUBJECTS.get(raw["subject"], raw["subject"])),
+    return [{"kind": raw["kind"], "subject": raw["subject"], "label": api.mrerp_label(raw),
              "value": "", "source": "",
              "options": [_option({**option, "name": _coded(option)}) for option in raw.get("options") or ()]}
             for raw in mrerp_contracts.needed(menu_view, master_view, direction)] + \

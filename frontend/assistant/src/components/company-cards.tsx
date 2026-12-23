@@ -69,7 +69,8 @@ import { altMove, type MoveSpot, useSortableItem } from "@/components/ui/drag";
 import { Marquee } from "@/components/ui/marquee";
 import { Skeleton } from "@/components/ui/skeleton";
 import { reportCaught, withReport } from "../lib/caught";
-import { codeText } from "./tool-uis/operator-words";
+import { kindName } from "./tool-uis/ask-shared";
+import { codeText, isMarkerCode } from "./tool-uis/operator-words";
 
 const NOTE_MAX = 500; // 同服务端：每条 ≤500 字
 
@@ -97,17 +98,27 @@ export function folderSummary(folders: ReadonlyArray<Pick<CompanyFolder, "state"
 
 /** 记住的选择分小节：Express、公司规则与按公司记的口径（入账方式、现用账套）按类别，其余按来源（vat 预设叫「增值税核对」，
  *  免得与简易税票那一类混；Express 历史定下的入账方式单列「入账方式历史」）。 */
-export function choiceSection(choice: Pick<Choice, "source" | "kind" | "direction">): string {
+export function choiceSection(choice: Pick<Choice, "source" | "kind" | "direction" | "account_group">): string {
   // 对方档按方向分两类：客户编号 / 供应商编号（同 Express 的栏名，12-14 用户同意）
   if (choice.source === "express" && choice.kind === "party" && choice.direction) return `party_${choice.direction === "sales" ? "sales" : "purchase"}`;
+  if (choice.kind === "account" && choice.account_group) return `account_${choice.account_group}`;
   if (choice.source === "express" || choice.source === "rule" || choice.source === "policy" || choice.source === "mrerp") return choice.kind;
   if (choice.source === "vat") return "vatCheck";
   if (choice.source === "history" && choice.kind === "posting") return "posting_history";
   return choice.source;
 }
 
-const SECTION_ORDER = ["party_sales", "party_purchase", "party", "account", "payment", "vat", "posting", "group", "item", "unit", "negallow", "department", "location", "receipt", "current_book", "pos", "income",
-  "vatCheck", "history", "posting_history", "mrerp_menu", "mrerp_default", "operator_form", "stock_group"];
+/** 小节标题：清单自己的叫法（co.kind）优先，其余沿用出题那张卡的标题（kindName）；都没有写「其他」，不出内部名（D-76）。 */
+export function choiceTitle(section: string): string {
+  if (section.startsWith("account_")) return kindName({ kind: "account", group: section.slice("account_".length) });
+  return co.kind[section] ?? kindName({ kind: section });
+}
+
+const SECTION_ORDER = ["party_sales", "party_purchase", "party", "account", "account_sales", "account_stock", "payment", "cash_account", "vat", "service_vat", "exempt_mode", "refund", "posting", "group", "item", "unit", "negallow", "department", "location", "receipt", "current_book", "pos", "income",
+  "vatCheck", "history", "posting_history", "mrerp_menu", "mrerp_default", "operator_form", "operator_dialog", "stock_group", "stock_book"];
+
+/** 没排过位置的放最后。 */
+const sectionAt = (section: string) => (SECTION_ORDER.includes(section) ? SECTION_ORDER.indexOf(section) : SECTION_ORDER.length);
 
 // ---------------------------------------------------------------- 卡片外框
 /** 会话栏给卡片的控制：折叠（记在本机）、调顺序（Alt+↑/↓；拖动由会话栏的共用拖动负责）、登记看得见的卡片
@@ -667,13 +678,14 @@ export const toggleChoice = (open: string, key: string) => (open === key ? "" : 
 
 /** 值是主档代码的几类：科目（含 Express 历史）、收款科目、对方档、存货、部门。收起时写「代码 名称」，与 CC 说的一致
  *  （用户 11-14：代码 + 名称，放不下时名称截断、代码完整；取代 10-17 第 10 轮「收起只写代码」）。 */
-const CODE_KINDS = new Set(["account", "receipt", "party", "item", "department", "location", "mrerp_default"]);
+const CODE_KINDS = new Set(["account", "receipt", "party", "item", "department", "location", "mrerp_default", "refund", "cash_account"]);
 
 /** 行尾的值拆成两段：code 是代码类的代码（放不下也写全），name 是其余部分（放不下就截断）。能改的写选项名（现购 / 赊购），
  *  代码类写「代码 名称」（不知道名称只写代码），POS 版式不写（值是内部的 auto / person，没有给人看的说法），其余写显示名。 */
 export function choiceValueParts(choice: Pick<Choice, "kind" | "value" | "value_label" | "account_label">): { code: string; name: string } {
   const option = EDITABLE[choice.kind]?.find((o) => o.value === choice.value);
   if (option) return { code: "", name: option.label() };
+  if (isMarkerCode(choice.value)) return { code: "", name: choice.value_label && !isMarkerCode(choice.value_label) ? choice.value_label : codeText(choice.value, choice.kind) };
   if (CODE_KINDS.has(choice.kind)) {
     const full = accountFull(choice);
     return { code: choice.value, name: full.startsWith(choice.value) ? full.slice(choice.value.length).trim() : "" };
@@ -698,7 +710,7 @@ export function accountFull(choice: Pick<Choice, "value" | "value_label" | "acco
 /** 点开后「对方 →（箭头图标）代码 名称」那一行的右半：只有代码类、且知道名称时才有（Express 账套行只有代码，再写一遍就和收起时
  *  重复了）；没有回 ""。 */
 export function choiceFullLine(choice: Pick<Choice, "kind" | "value" | "value_label" | "account_label">): string {
-  if (!CODE_KINDS.has(choice.kind)) return "";
+  if (!CODE_KINDS.has(choice.kind) || isMarkerCode(choice.value)) return "";
   const full = accountFull(choice);
   return full === choice.value ? "" : full;
 }
@@ -743,7 +755,7 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
   const groups = useMemo(() => {
     const map = new Map<string, Choice[]>();
     for (const c of choicesMatching(list, search)) map.set(choiceSection(c), [...(map.get(choiceSection(c)) ?? []), c]);
-    return [...map.entries()].sort((a, b) => SECTION_ORDER.indexOf(a[0]) - SECTION_ORDER.indexOf(b[0]));
+    return [...map.entries()].sort((a, b) => sectionAt(a[0]) - sectionAt(b[0]));
   }, [list, search]);
   useEffect(() => {
     if (!focusKey) return;
@@ -805,7 +817,7 @@ export const ChoicesSection: FC<{ company: string; choices: Choice[] | null; per
       )}
       {groups.map(([section, rows]) => (
         <div key={section} className="flex flex-col">
-          <div className="cc-subheading">{co.kind[section] ?? section}</div>
+          <div className="cc-subheading">{choiceTitle(section)}</div>
           {rows.slice(0, limits[section] ?? CHOICES_STEP).map((c) => (
             <ChoiceRow
               key={c.key}
@@ -880,13 +892,15 @@ export const ChoiceRow: FC<ChoiceRowProps> = ({ choice, open = false, busy = fal
       ? [ruleScope(choice), choice.set_by_name ?? "", formatWhen(choice.set_at)]
       : [choice.year_label ?? "", choice.set_by_name ?? "", formatWhen(choice.set_at)];
   const value = choiceValueParts(choice);
-  const full = choiceFullLine(choice);
+  const only = [value.code, value.name].filter(Boolean).join(" ");
+  const full = subject ? choiceFullLine(choice) : "";
   const alert = error ? <p role="alert" className="cc-choice-error text-danger" data-slot="cc-choice-error">{error}</p> : null;
   return (
     <div className="cc-choice" data-slot="cc-choice" data-source={choice.source} data-choice-key={choice.key} data-open={open ? "" : undefined}>
       <button type="button" className="cc-choice-row" data-slot="cc-choice-row" aria-expanded={open} onClick={onToggle}>
-        {open ? <span className="cc-choice-name">{subject}</span> : <Marquee className="min-w-0 flex-1 truncate">{subject}</Marquee>}
-        {(value.code || value.name) && (
+        {/* 整家公司一个答案的没有对象：值写在左边，不留一格空的 */}
+        {open ? <span className="cc-choice-name">{subject || only}</span> : <Marquee className="min-w-0 flex-1 truncate">{subject || only}</Marquee>}
+        {subject && (value.code || value.name) && (
           <span className="cc-choice-value" data-slot="cc-choice-value">
             {value.code && <span className="cc-choice-code">{value.code}</span>}
             {value.name && <Marquee className="cc-choice-codename">{value.name}</Marquee>}

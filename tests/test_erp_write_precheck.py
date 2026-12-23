@@ -1308,7 +1308,7 @@ class MrErp(Precheck):
         # 11-24：题目是单据弹窗同一套项目名（原来直接放了键 purchase，卡上就显示 purchase），选项「代码 · 名称」
         from pearnly_erp_portal.express import api
         self.assertEqual([item["label"] for item in found["items"]],
-                         [api.MRERP_SUBJECTS["purchase"], api.MRERP_SUBJECTS["supplier_type"]])
+                         ["mrerp.menu.purchase", "mrerp.default.supplier_type"])
         self.assertEqual([o["name"] for o in found["items"][0]["options"]], ["68 · ซื้อ", "454 · ซื้อ2"])
         merged = card.merge(out["documents"])
         self.assertTrue(card.needs_card(merged))

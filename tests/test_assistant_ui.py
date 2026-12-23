@@ -5122,6 +5122,17 @@ assert.deepEqual(text(opened), ["Department", "D001", "บัญชี", "BOOK-A
 assert.ok(opened.includes("cc-spinner"));
 assert.ok(!opened.includes("cc-choice-forget") && !opened.includes("cc-choice-promote"));
 assert.equal(setChoiceShown([menu], "m1", "454", "ซื้อ2")[0].value_label, "ซื้อ2");
+// D-76（12-24 真机）：标题出过 exempt_mode，内容出过 __new__。标题清单自己没有的沿用出题那张卡的，都没有写「其他」；整家公司一个答案的没有对象，值写在左边
+import { choiceTitle } from "@/components/company-cards";
+const wide = { key: "w1", source: "express", kind: "exempt_mode", subject_label: "", value: "split", value_label: "Split exempt items", editable: false };
+const fresh = { key: "w2", source: "express", kind: "item", subject_label: "Paper A4", value: "__new__", value_label: "New", editable: false };
+const income = { key: "w3", source: "express", kind: "account", account_group: "sales", subject_label: "", value: "4100", value_label: "Sales income" };
+assert.deepEqual([wide, fresh, income].map((c) => choiceTitle(choiceSection(c))), ["Exempt items", "Item", "Income account"]);
+assert.deepEqual([choiceTitle("account_stock"), choiceTitle("refund"), choiceTitle("no_such_kind")], ["Stock account", "Sales returns account", "Other"]);
+assert.deepEqual(text(policyRow(wide, false)), ["Split exempt items"]);
+assert.deepEqual(text(policyRow(fresh, false)), ["Paper A4", "New"]);
+assert.deepEqual(text(policyRow({ ...fresh, value_label: "" }, false)), ["Paper A4", "New item"]);
+assert.deepEqual(text(policyRow(income, false)), ["4100 Sales income"]);
 // 服务端给带时区的 UTC：按这台设备的时区显示；不带时区的不猜时区（原先补 Z，晚 7 小时）、照钟点写到时分，不带秒和小数（11-28）
 assert.equal(formatWhen("2026-10-15T02:00:00Z"),
   new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(Date.UTC(2026, 9, 15, 2))));

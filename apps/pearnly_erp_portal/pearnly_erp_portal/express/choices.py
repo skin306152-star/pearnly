@@ -215,7 +215,7 @@ def operator_form(company, book_key, doc_type) -> str:
 def listing(company) -> list:
     """这家公司记住的选择，全部（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删；12-22 去掉只列 50 条的上限）：原样的行，新改的在前；显示的写法在
     `masters.cc_service._choice_rows` 里换成人看得懂的。"""
-    return frappe.get_all(CHOICE, filters={"company": company, "kind": ["!=", "cost_basis"]},  # 出库成本只管一张单，不列（12-22）  # bounded: 一家公司记住的选择
+    return frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", list(PER_DOCUMENT)]},  # 只管一张单的不列（同 Cowork `of_sets`）  # bounded: 一家公司记住的选择
                           or_filters=[["subject", "not like", PARTY_DOCUMENT_LIKE], ["subject", "is", "not set"]],
                           fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified"],
                           order_by="modified desc, name desc", limit_page_length=0)

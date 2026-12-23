@@ -1062,6 +1062,36 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.remembered-names"
+title = "ERP 版 CC 右侧栏「记住的选择」：标题与内容都是出题时的说法，不出内部名（中文 / 泰文 / 日文，D-76）"
+module = "scripts/flows/cc_remembered_names.py"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/write_precheck/remembered.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/choices.py",
+  "frontend/assistant/src/components/company-cards.tsx",
+]
+
+[[flow]]
+id = "cowork.cc.remembered-names"
+title = "Cowork 版 CC 右侧栏「记住的选择」：标题与内容都是出题时的说法，不出内部名（中文 / 泰文 / 日文，D-76）"
+module = "scripts/flows/cowork_cc_remembered_names.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/write_precheck/remembered.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/choices.py",
+  "frontend/assistant/src/components/company-cards.tsx",
+]
+
+[[flow]]
 id = "cc.settings"
 title = "CC 设置：主题刷新后保留、语言切换落库与整页换语言、还原（电脑齿轮 / 手机抽屉头像菜单）"
 module = "scripts/flows/cc_settings.py"
