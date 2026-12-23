@@ -37,20 +37,13 @@ made = frappe.db.get_value("ERP LINE Intake", {doc!r}, "purchase")
 job = frappe.db.get_value("Purchase Document", made, "ledger_job") if made else None
 """
 COWORK_LOOK = TASK + """
-from datetime import datetime, timedelta, timezone
-from pearnly_cowork.push.native import service as native
-from pearnly_cowork.push.native.contracts import ReservationContext
-frappe.conf.pearnly_cowork_erp_push_enabled = True  # 只在这个造数据进程里开，站点配置不动
+import sys
+sys.path.insert(0, "/workspace/scripts/regression")
+import cowork_receipt
 job = frappe.db.get_value("Cowork OCR History", {doc!r}, "last_push_record")
 record = frappe.get_doc("Cowork Push Record", job) if job else None
 if record and record.status not in ("pending", "leased") and not record.result_unknown:
     job = None  # 停止撤掉的那条：等继续后的新一条
-def scope():
-    frappe.set_user(record.actor)
-    return {{"context": ReservationContext(record.actor, record.workspace, record.client or "", record.history, int(record.history_version),
-                                          record.connection, record.account_key, branch=record.branch,
-                                          binding_generation=int(record.binding_generation), connection_revision=int(record.connection_revision)),
-            "adapter": native.trusted_adapter_context(record.connection, "flow-writer", int(record.binding_generation))}}
 """
 SEE = """
 print(json.dumps({"state": row.state if row else "", "reason": (row.reason or "") if row else "", "job": job or ""}))
@@ -83,30 +76,19 @@ print(json.dumps({{"state": frappe.db.get_value("Purchase Document", made, "ledg
 """)
 
 
-CLAIM = """
-claim = native.lease(job, now=datetime.now(timezone.utc) - timedelta(hours={hours}), **scope())
-if not claim.get("leased"):
-    raise RuntimeError("not leased: " + json.dumps(claim, default=str)[:300])
-frappe.db.commit()
-"""
-
-
 def _cowork_lose(run, seen):
     """电脑领走一小时没回报：过期转结果不明，锁留着；领单时的凭据记下，迟到的回执还用它。"""
-    seen["claim"] = run(CLAIM.format(hours=1) + """
-native.recover_expired(job, now=datetime.now(timezone.utc), **scope())
-frappe.db.commit()
-print(json.dumps({"fence": claim["fence"], "token": claim["attempt_token"]}))
+    seen["claim"] = run("""
+claim = cowork_receipt.lease(job, hours_ago=1)
+cowork_receipt.lost(job)
+print(json.dumps(claim))
 """)
 
 
 def _cowork_enter(run, seen):
-    late = seen.get("claim")
-    return run(("claim = " + repr({"fence": late["fence"], "attempt_token": late["token"]}) if late else CLAIM.format(hours=0)) + f"""
-native.ack(job, fence=claim["fence"], attempt_token=claim["attempt_token"], success=True, express_docnum={DOCNUM!r}, **scope())
-frappe.db.commit()
-print(json.dumps({{"state": frappe.db.get_value("Cowork Push Record", job, "status"),
-                  "docnum": frappe.db.get_value("Cowork Push Record", job, "external_docnum")}}))
+    claim = repr(seen["claim"]) if seen.get("claim") else "cowork_receipt.lease(job)"
+    return run(f"""
+print(json.dumps(cowork_receipt.written(job, {claim}, {DOCNUM!r})))
 """)
 
 
