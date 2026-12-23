@@ -15,7 +15,6 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional
 
-from pearnly_core.mrerp import masters
 from pearnly_core.write_precheck import contracts
 
 # 整家公司（或整份账套）一个答案：没有对象可写
@@ -44,7 +43,9 @@ _MENU = {"purchase": ("mrerp.menu.purchase",), "purchase_expense": ("mrerp.menu.
          "sales_credit": ("mrerp.menu.sales_credit",), "sales_cash": ("mrerp.menu.sales_cash",),
          "receipt": ("guide.business.collection",), "stock_in": ("nav.stockIn",),
          "stock_transfer": ("guide.business.stock_transfer",), "stock_adjust": ("guide.business.stock_adjust",)}
-_MRERP_FIELDS = frozenset(field for fields in masters.FIELDS_FOR_DIRECTION.values() for field in fields)  # 出过题的字段都有词条
+# 会出题的 MR.ERP 主档字段（`mrerp.masters.FIELDS_FOR_DIRECTION`，本包不导入产品规则，两边相等由 tests/test_remembered_names.py 守住）
+_MRERP_FIELDS = frozenset({"branch", "dept", "job", "store", "employee", "area", "delivery", "customer_type", "supplier_type", "ar_account",
+                           "ap_account", "bank_account", "product_group", "unit", "expense_account"})
 _PURPOSES = ("return", "internal_use", "damage", "sample", "production", "other")
 
 

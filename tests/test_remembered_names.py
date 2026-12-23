@@ -87,6 +87,7 @@ class RememberedNames(unittest.TestCase):
         asked = contracts.KINDS | set(rules.KINDS) | cowork_kinds() | {rules.UNIT, new_item_negallow.KIND}
         self.assertEqual(asked - remembered.KINDS - remembered.UNLISTED, set(), "give it a wording in write_precheck/remembered.py")
         self.assertEqual(remembered.KINDS & remembered.UNLISTED, set())
+        self.assertEqual(remembered._MRERP_FIELDS, {field for fields in masters.FIELDS_FOR_DIRECTION.values() for field in fields})
 
     def test_every_kind_has_a_title_in_four_languages(self):
         # 页面把这几类并进别的小节（`cc_service.CHOICE_KINDS`、`choiceSection`）
