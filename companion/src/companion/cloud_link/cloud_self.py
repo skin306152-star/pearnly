@@ -225,7 +225,9 @@ def upgrade_script(pid: int, base: Path, exe: Path) -> str:
 
 # 移除后要不要注销本会话（12-22，云端残留会话）：移除之后没有 CC 会再接回这个会话，留着就挡住下一次首次安装（服务商会把新登录接回它，
 # 安装启动程序不跑）。只在会话里什么都没开着时注销：有 Express / Excel / Word 进程（不看有没有窗口），或任何程序开着窗口（资源管理器
-# 只算开着的文件夹，输入法宿主不算），或读不到进程列表，都不注销——绝不能注销用户的工作会话（11-30 主会话）
+# 只算开着的文件夹，输入法宿主不算），或读不到进程列表，都不注销——绝不能注销用户的工作会话（11-30 主会话）。
+# 注销要写明会话号：移除时桥先断开，这时会话已是断开状态，不带会话号的 logoff.exe 返回 0 却什么都不做，旧会话留着，
+# 下次重连接回它、云端 CC 起不来（12-23 真机实测；带会话号在断开状态下有效）
 _SESSION_SCRIPT = (
     "$me = (Get-Process -Id $PID).SessionId",
     "$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $me })",
@@ -257,7 +259,9 @@ def uninstall_script(pid: int, base: Path) -> str:
         *_SESSION_SCRIPT,
         "Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff=' + $leave + ' open='"
         " + (@($open | ForEach-Object { $_.ProcessName }) -join ','))",
-        "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') }",
+        "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') $me }",
+        # 注销成了这一句多半来不及写；退出码不是 0 就是没注销掉（出现 0 不能当没注销，要看会话还在不在）
+        "if ($leave) { Add-Content -LiteralPath " + _ps(trace) + " -Value ((Get-Date).ToString('s') + ' logoff exit=' + $LASTEXITCODE) }",
     ]
     return "; ".join(lines)
 

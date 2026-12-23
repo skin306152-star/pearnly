@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -332,7 +333,10 @@ def test_after_removing_the_helper_signs_out_only_an_empty_session(tmp_path):
     # 12-22 云端残留会话：移除后没有 CC 再接回这个会话，留着会挡下一次首装；开着任何程序（Express / Office 不看窗口）就不注销
     script = cloud_self.uninstall_script(7, tmp_path / "CC-Cloud")
     parts = script.split("; ")
-    assert parts[-1] == "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') }"
+    # 12-23 真机：移除时桥先断开，断开状态的会话里不带会话号的 logoff.exe 返回 0 却不生效，要写明会话号
+    assert parts[-2] == "if ($leave) { & (Join-Path $env:SystemRoot 'System32\\logoff.exe') $me }"
+    assert "$me = (Get-Process -Id $PID).SessionId" in parts
+    assert parts[-1].startswith("if ($leave) { Add-Content ") and "' logoff exit=' + $LASTEXITCODE" in parts[-1]
     assert script.count("logoff.exe") == 1
     leave = next(part for part in parts if part.startswith("$leave = "))
     assert leave == "$leave = $ok -and (-not $after) -and ($me -gt 0) -and ($all.Count -gt 0) -and ($open.Count -eq 0)"
@@ -342,6 +346,16 @@ def test_after_removing_the_helper_signs_out_only_an_empty_session(tmp_path):
     assert "($_.MainWindowHandle -ne 0)" in opened and "$_.SessionId -eq $me" in script
     # 删目录的回读在前、注销在最后：没删干净（$after）不注销
     assert script.index("$after = Test-Path") < script.index("$leave = ") < script.index("logoff.exe")
+
+
+def test_every_logoff_names_its_session():
+    # 12-23 真机：同一写法在移除和安装两处；以后新加的注销也要带会话号（断开状态下不带会话号不生效）
+    root = Path(cloud_self.__file__).resolve().parents[3]
+    calls = [line for path in [*(root / "src").rglob("*.py"), *(root / "packaging").rglob("*.ps1")]
+             for line in path.read_text(encoding="utf-8-sig").splitlines()
+             if "logoff.exe')" in line]
+    assert len(calls) == 2
+    assert all(re.search(r"logoff\.exe'\) (\$me\b|\(Get-Process -Id \$PID\)\.SessionId)", line) for line in calls), calls
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="runs the real PowerShell")
