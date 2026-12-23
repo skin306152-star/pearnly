@@ -187,6 +187,18 @@ class DocumentDepartment(unittest.TestCase):
         self.assertEqual(self.m.settle("A", "purchase", "D1")["department_cleared"], 0)
         self.assertEqual(self.m.settle("A", "purchase")["department_cleared"], 0)
 
+    def test_a_document_saved_again_with_its_blank_department_untouched_keeps_what_it_meant(self):
+        """12-23 审查：「修改」或再存一张部门空着的单，「明确不记」照原单，不按这一刻有没有建议重算；人这次才清空的照旧按这一刻判。"""
+        self.defaults(RR="01", HP="01")  # 原单存的时候还没有建议（空着、不算清空），之后账套才报了默认
+        again = self.m.settle("A", "purchase", "", was_cleared=0)
+        self.assertEqual((again["department"], again["department_cleared"]), (None, 0))
+        DATA.clear()                      # 原单是人清空的，之后建议没了：仍是明确不记
+        self.assertEqual(self.m.settle("A", "purchase", None, was_cleared=1)["department_cleared"], 1)
+        self.defaults(RR="01", HP="01")
+        self.assertEqual(self.m.settle("A", "purchase", "", keep="D1", was_cleared=0)["department_cleared"], 1, "这次才清空")
+        self.assertEqual(self.m.settle("A", "purchase", "D2", was_cleared=1)["department_cleared"], 0)
+        self.assertEqual(self.m.settle("A", "purchase", was_cleared=0)["department"], "D1", "没给这一栏的照旧取建议")
+
     def test_labels(self):
         self.assertEqual(self.m.label("D1"), "01 · ขาย")
         self.assertEqual(self.m.label(None), "")

@@ -309,7 +309,8 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
     # 部门（12-22）：单头一个、可以留空；载荷没给这一栏的入口取建议值
     doc.update(document_department.settle(
         company, document_department.SALES, payload.get("department", document_department.NOT_GIVEN),
-        keep=doc.get("department"), day=day, warehouse=place["warehouse"]))
+        keep=doc.get("department"), day=day, warehouse=place["warehouse"],
+        was_cleared=None if doc.is_new() else doc.get("department_cleared")))
     # 明细必须是子表文档：直接塞 dict 列表，控制器里的 `line.description` 会拿到 dict。
     doc.set("lines", [])
     for row in rows:

@@ -407,7 +407,7 @@ def update_entry(name, **changes):
     if "department" in changes:
         doc.update(document_department.settle(company, document_department.kind_of(doc.direction), changes["department"],
                                               keep=doc.get("department"), day=changes.get("posting_date") or doc.posting_date,
-                                              warehouse=doc.warehouse))
+                                              warehouse=doc.warehouse, was_cleared=doc.get("department_cleared")))
     before = doc.warehouse
     transfer = doc.direction == TRANSFER
     for field in ("posting_date", "warehouse", "supplier", "reason"):
