@@ -371,6 +371,11 @@ def main():
         frappe.clear_cache()
 
     if action == "new_site":
+        # 首页在这一步就从设置向导改掉，不等收尾：后面各步都会排后台任务，任务拿着旧值会把它写回缓存（函数说明里有次序的道理）。
+        # 此时站点还没装 pearnly_core，直接导入镜像里的模块即可。
+        from pearnly_core.provisioning import leave_setup_wizard
+
+        leave_setup_wizard()
         # 站点加密密钥**在接流量之前**固定下来，而且只写一次。
         #
         # 为什么必须在这一步做：Frappe 的 `get_encryption_key()` 是按"本进程看到的
