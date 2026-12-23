@@ -475,6 +475,27 @@ class Options(Base):
         run.confirm(name, found["version"])
         self.assertEqual((STATE["created"][0]["warehouse"], STATE["created"][0]["lines"][0]["warehouse"]), ("WH1", "WH1"))
 
+    def test_the_department_follows_the_warehouse_only_once_one_is_chosen(self):
+        """部门的建议可跟仓走（Express 仓绑了部门）：多仓没选仓时不拿哪个仓去定；选了照那个仓定，改仓跟着改；单仓一开卡就照它定。"""
+        from pearnly_erp_portal.masters import document_department
+
+        STATE["departments"] = {"D1": "01 · ขาย", "D2": "02 · คลัง"}
+        bound = lambda company, kind, day=None, warehouse=None: {"WH1": "D1", "WH2": "D2"}.get(warehouse)  # noqa: E731
+        decided = lambda found: {item["key"]: item["value"] for item in found["card"]["decided"]}  # noqa: E731
+        with mock.patch.object(document_department, "offered", bound):
+            for business in ("stock_out", "stock_in", "stock_adjust"):
+                with self.subTest(business=business):
+                    STATE["last_warehouse"] = "WH2"
+                    first = run.start(SESSION, business)
+                    self.assertNotIn(decided(first).get("department"), ("D1", "D2"))
+                    self.assertNotIn("department", self.questions(first))
+                    self.assertEqual(decided(run.answer(first["run"], {"warehouse": "WH2"})).get("department"), "D2")
+                    self.assertEqual(decided(run.answer(first["run"], {"warehouse": "WH1"})).get("department"), "D1")
+            for row in TABLES["ERP Warehouse"]:
+                if row["name"] == "WH2":
+                    row["is_active"] = 0
+            self.assertEqual(decided(run.start(SESSION, "stock_out")).get("department"), "D1")
+
     def test_a_product_without_stock_can_be_issued(self):
         name = run.start(SESSION, "stock_out")["run"]
         self.assertNotIn("refused", run.answer(name, {"warehouse": "WH2", "rows": [{"code": "s:WH2|P2", "amount": "1"}]}))
