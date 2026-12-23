@@ -336,6 +336,10 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase_expense",
      "mrerp_menu": "ซื้อ-ค่าใช้จ่าย",
      "verify": {
@@ -848,6 +852,21 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P17ABFDEA7C5",
+        "created": true,
+        "name": "กระดาษ A4"
+       },
+       {
+        "code": "P818870D88C0",
+        "created": true,
+        "name": "หมึกพิมพ์"
+       }
+      ],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase",
      "mrerp_menu": "ซื้อ",
      "verify": {
@@ -1367,6 +1386,21 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P17ABFDEA7C5",
+        "created": true,
+        "name": "กระดาษ A4"
+       },
+       {
+        "code": "P818870D88C0",
+        "created": true,
+        "name": "หมึกพิมพ์"
+       }
+      ],
+      "party": "0105562055501"
+     },
      "doc_type": "sales_cash",
      "mrerp_menu": "ใบขายเงินสด",
      "verify": {
@@ -1866,6 +1900,21 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P17ABFDEA7C5",
+        "created": true,
+        "name": "กระดาษ A4"
+       },
+       {
+        "code": "P818870D88C0",
+        "created": true,
+        "name": "หมึกพิมพ์"
+       }
+      ],
+      "party": "0105562055501"
+     },
      "doc_type": "sales_credit",
      "mrerp_menu": "ขายเชื่อ",
      "verify": {

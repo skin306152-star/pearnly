@@ -856,6 +856,10 @@
     },
     "meta": {
      "already_pushed": true,
+     "codes": {
+      "items": [],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase_expense",
      "mrerp_menu": "ซื้อ",
      "verify": {
@@ -1378,6 +1382,10 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase_expense",
      "mrerp_menu": "ซื้อ",
      "verify": {
@@ -2396,6 +2404,10 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase_expense",
      "mrerp_menu": "ซื้อ-ค่าใช้จ่าย",
      "verify": {
@@ -2913,6 +2925,16 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P17ABFDEA7C5",
+        "created": true,
+        "name": "กระดาษ A4"
+       }
+      ],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase",
      "mrerp_menu": "ซื้อ",
      "verify": {
@@ -3424,6 +3446,10 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [],
+      "party": "0105561012345"
+     },
      "doc_type": "purchase_expense",
      "mrerp_menu": "ซื้อ",
      "verify": {
@@ -4425,6 +4451,16 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P-A4",
+        "created": false,
+        "name": "กระดาษ A4"
+       }
+      ],
+      "party": "0105562055501"
+     },
      "doc_type": "sales_cash",
      "mrerp_menu": "ใบขายเงินสด",
      "verify": {
@@ -4812,6 +4848,16 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P-A4",
+        "created": false,
+        "name": "กระดาษ A4"
+       }
+      ],
+      "party": "0105562055501"
+     },
      "doc_type": "sales_cash",
      "mrerp_menu": "ใบขายเงินสด",
      "verify": {
@@ -5212,6 +5258,16 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P17ABFDEA7C5",
+        "created": true,
+        "name": "กระดาษ A4"
+       }
+      ],
+      "party": "0105562055501"
+     },
      "doc_type": "sales_credit",
      "mrerp_menu": "ขายเชื่อ",
      "verify": {
@@ -5698,6 +5754,16 @@
      ]
     },
     "meta": {
+     "codes": {
+      "items": [
+       {
+        "code": "P-A4",
+        "created": false,
+        "name": "กระดาษ A4"
+       }
+      ],
+      "party": "0105562055501"
+     },
      "doc_type": "sales_credit",
      "mrerp_menu": "ขายเชื่อ",
      "verify": {
