@@ -1916,6 +1916,19 @@ tests = ["flow:cowork.cc.sidebar-modes"]
 group = "cc.action.sidebar-modes"
 
 [[row]]
+id = "cowork.cc.action.switch-account-list"
+product = "Cowork"
+channel = "cc-chat"
+ends = ["desktop", "mobile"]
+kind = "cc-action"
+anchor = "ccaction:cowork:switch-account-list"
+where = "CC 用户菜单「切换账号」→ 入口上点登录过的一家 / 同名的另一个产品"
+parts = ["login-session"]
+config = ["ext:fatcc.com"]
+tests = ["unit:tests/test_assistant_entry.py::PlacesTests", "unit:tests/test_assistant_entry.py::TypedAccountTests"]
+group = "cc.action.switch-account-list"
+
+[[row]]
 id = "cowork.cc.action.logout"
 product = "Cowork"
 channel = "cc-chat"

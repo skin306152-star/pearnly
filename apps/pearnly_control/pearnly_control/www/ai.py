@@ -21,7 +21,7 @@ def get_context(context):
     lang = entry.lang()
     frappe.local.lang = lang
     args = frappe.form_dict
-    if not (args.get("fresh") or args.get("pick") or args.get("none")):
+    if not (args.get("fresh") or args.get("pick") or args.get("none") or args.get("switch")):
         # state：换账号时刚结束了旧登录（登录服务带回来的），接着登刚才填的账号
         url = (entry.after_sign_out(args.get("state")) if args.get("state")
                else entry.resume_url(args.get("site") or ""))
@@ -35,8 +35,9 @@ def get_context(context):
     sites = entry.picks(args.get("pick")) if mode == "pick" else []
     if mode == "pick" and not sites:
         mode = "login"
+    switch = entry.places() if args.get("switch") else []
     context.update({
-        "lang": lang, "langs": LANG_LABELS, "products": PRODUCTS, "mode": mode, "sites": sites,
+        "lang": lang, "langs": LANG_LABELS, "products": PRODUCTS, "mode": mode, "sites": sites, "switch": switch,
         "pick": args.get("pick") or "",
         "legal_html": escape_html(_("By logging in, you agree to Pearnly's {0} and {1}.")).format(terms, privacy),
         "csrf_token": frappe.sessions.get_csrf_token(),

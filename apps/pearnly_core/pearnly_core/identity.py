@@ -380,7 +380,7 @@ def sign_out(to=None):
     endpoint = _discovery()["end_session_endpoint"]
     back = str(_conf("host_name")).rstrip("/") + "/"
     if to == "assistant":
-        back = assistant_entry_url() + "/?fresh=1"
+        back = assistant_entry_url() + "/?fresh=1&site=" + quote(frappe.local.site)  # 再登时按这一家的账号池
     params = {
         "client_id": _conf("pearnly_oidc_client_id"),
         "post_logout_redirect_uri": back,

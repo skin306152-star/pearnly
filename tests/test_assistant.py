@@ -3389,10 +3389,10 @@ class PageTests(unittest.TestCase):
         # 一份附件最多多大（11-10）：服务端给的数，过 int 只能渲染成数字
         self.assertEqual(re.findall(r"\{\{\s*(\w+)\s*\|\s*int\s*\}\}", html), ["upload_max_bytes"])
         # 附件收哪些类型（11-12）：服务端给的清单，过 tojson 只能渲染成 JSON
-        # 附件类型清单：过 tojson 只能渲染成 JSON
-        self.assertEqual(re.findall(r"\{\{\s*(\w+)\s*\|\s*tojson\s*\}\}", html), ["upload_extensions"])
+        # 附件类型清单、CC 入口的地址（用户菜单「切换账号」，12-24）：过 tojson 只能渲染成 JSON
+        self.assertEqual(re.findall(r"\{\{\s*(\w+)\s*\|\s*tojson\s*\}\}", html), ["entry_url", "upload_extensions"])
         # 还有一处是报错回传脚本的带指纹地址（hooks.jinja 的 versioned_asset，2026-10-25）
-        self.assertEqual(html.count("{{"), 5)
+        self.assertEqual(html.count("{{"), 6)
         self.assertIn("{{ versioned_asset('pearnly_core', 'desk/errors.js') }}", html)
         self.assertNotIn("{%", html)
         # 注释用 Jinja 的 {# #}，渲染时去掉；HTML 注释会原样发给浏览器（查看源代码就能看到）
@@ -3557,7 +3557,7 @@ class BrandAndLoginTests(unittest.TestCase):
         self.assertIn("assistant_gate(frappe.request.cookies, assistant_entry_url(), frappe.local.site)", source)
         self.assertNotIn("begin_login", page)
         identity = (CORE / "identity.py").read_text(encoding="utf-8")
-        self.assertIn('back = assistant_entry_url() + "/?fresh=1"', identity)
+        self.assertIn('back = assistant_entry_url() + "/?fresh=1&site=" + quote(frappe.local.site)', identity)
         client = (ROOT / "frontend/assistant/src/lib/frappe.ts").read_text(encoding="utf-8")
         self.assertNotIn("begin_login", client)
 

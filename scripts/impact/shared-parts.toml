@@ -2045,8 +2045,8 @@ files = ["apps/pearnly_core/pearnly_core/login_redirect.py", "apps/pearnly_core/
 id = "control.issue-and-entry"
 product = "控制面"
 where = "开户链接 / 号池 / 智能体入口"
-steps = "控制面开户、repool、fatcc.com 入口登录；从某家公司的对话页送来（?site=）填两个账号池都有的账号（12-24）"
-expect = "登进输入的那个人；同名的两个人从自己公司进来各进各的站，密码不通用；没带公司按上次用过的池"
+steps = "控制面开户、repool、fatcc.com 入口登录；从某家公司的对话页送来（?site=）、或直接打开入口，填两个账号池都有的账号；用户菜单「切换账号」（12-24）"
+expect = "登进输入的那个人；同名的两个人各进各的站，密码不通用；新设备第一次问 ERP / Cowork，登进去就记住，没登成再问；切换账号列出这台设备登过的几家与同名的另一个产品，登录还在就不输密码"
 check = "manual"
 files = ["apps/pearnly_control/pearnly_control/provisioning.py", "apps/pearnly_control/pearnly_control/www/pearnly-issue.py", "apps/pearnly_control/pearnly_control/account/repool.py", "apps/pearnly_control/pearnly_control/assistant_entry/entry.py", "apps/pearnly_control/pearnly_control/assistant_entry/contracts.py", "apps/pearnly_control/pearnly_control/account/member_service.py"]
 

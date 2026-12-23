@@ -2,8 +2,8 @@
 
 Runs inside the lab bench after `setup` and `serve` (scripts/entry-login-lab.sh members). Drives the same transport the
 team pages use (pearnly_core.account.member_client on the tenant site → billing's member service → Keycloak), binds each
-created employee on its own site like the team pages do. The people it leaves (`twin` in both pools) are the ones the
-G scenarios of entry-login-lab-verify.py sign in.
+created employee on its own site like the team pages do. The people it leaves are the ones the G and H scenarios of
+entry-login-lab-verify.py sign in: `twin` (two people, two passwords) and `duo` (one person with the same password in both).
 """
 import json
 import os
@@ -117,6 +117,8 @@ def check():
     expect("erpone" in message, True, f"撞别家管理员：说出是哪个用户名（{message}）")
     expect(len(on("billing.lab", registry)), before, "被拒的都没留下登记")
     expect(add("erp2.lab", "retryone", "retry@lab.test")[1], "", "同一个邮箱换个用户名马上能建")
+    expect([employ("erp2.lab", "duo", "duo.erp@lab.test")[1], employ("cowork.lab", "duo", "duo.cow@lab.test")[1]], ["", ""],
+           "同一个人两个产品各一个号、密码一样")
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@
     </style>
     <script>
       window.csrf_token = "{{ csrf_token }}";
+      window.pearnly_entry = {{ entry_url | tojson }};
       window.pearnly_upload_max_bytes = {{ upload_max_bytes | int }};
       window.pearnly_upload_extensions = {{ upload_extensions | tojson }};
       (function () {

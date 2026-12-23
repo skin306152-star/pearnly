@@ -276,7 +276,19 @@ PAGE_HTML = """<!doctype html>
       <a class="btn" href="/?fresh=1">{{ _("Back") }}</a>
     </div>
     {% else %}
-    <form class="card" id="entry" novalidate>""" + BRAND_MARK + """
+    {% if switch %}
+    <div class="card step" id="switch">""" + BRAND_MARK + """
+      <h2>{{ _("Choose a workspace") }}</h2>
+      <div class="picks">{% for r in switch %}<a class="pick" {% if r.site %}href="https://{{ r.site }}/assistant"{% else %}href="#" data-login="{{ r.login | e }}" data-product="{{ r.product | e }}"{% endif %}><b>{{ products[r.product] }}</b><small>{{ (r.site or r.login) | e }}</small></a>{% endfor %}</div>
+      <p style="margin:12px 0 0;text-align:center"><a class="link-btn" href="/?fresh=1">{{ _("Log in") }}</a></p>
+    </div>
+    {% endif %}
+    <div class="card step" id="which" hidden>""" + BRAND_MARK + """
+      <h2>{{ _("Choose a workspace") }}</h2>
+      <div class="picks" id="which-picks"></div>
+      <p style="margin:12px 0 0;text-align:center"><a class="link-btn" href="#" id="which-back">{{ _("Back") }}</a></p>
+    </div>
+    <form class="card" id="entry" novalidate{% if switch %} hidden{% endif %}>""" + BRAND_MARK + """
       <input class="input" id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="{{ _("Username or email") }}" autofocus>
       <div class="field" style="margin-top:10px">
         <input id="password" name="password" type="password" autocomplete="current-password" placeholder="{{ _("Password") }}">
@@ -312,15 +324,28 @@ PAGE_HTML = """<!doctype html>
   var site=new URLSearchParams(location.search).get('site')||'';
   var input=document.getElementById('login'),pw=document.getElementById('password'),err=document.getElementById('err'),go=document.getElementById('go');
   var remember=document.getElementById('remember');remember.checked=true;try{remember.checked=localStorage.getItem('pn-remember')!=='0'}catch(e){}
-  function fail(text){err.textContent=text;err.hidden=false;go.disabled=false}
+  var sw=document.getElementById('switch');
+  function fail(text){if(sw)sw.hidden=true;form.hidden=false;err.textContent=text;err.hidden=false;go.disabled=false}
   input.addEventListener('input',function(){err.hidden=true});pw.addEventListener('input',function(){err.hidden=true});
-  function start(tail){var v=input.value.trim();
+  // 两个产品都有这个账号、这台设备又没登过：点一下是哪个产品的，再接着登；密码一直留在这一页里
+  var names={{ products | tojson }},which=document.getElementById('which'),picks=document.getElementById('which-picks');
+  function choose(choices,tail){picks.textContent='';choices.forEach(function(products){
+      var a=document.createElement('a'),b=document.createElement('b');a.className='pick';a.href='#';
+      b.textContent=products.map(function(p){return names[p]||p}).join(' / ');a.appendChild(b);
+      a.addEventListener('click',function(e){e.preventDefault();which.hidden=true;form.hidden=false;start(tail,products[0])});picks.appendChild(a)});
+    form.hidden=true;which.hidden=false;picks.firstChild.focus()}
+  document.getElementById('which-back').addEventListener('click',function(e){e.preventDefault();which.hidden=true;form.hidden=false;input.focus()});
+  // 「切换账号」里还没登过的那个产品：账号带过去，到登录页输密码
+  document.querySelectorAll('#switch [data-login]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+    input.value=a.getAttribute('data-login');start(function(){return ''},a.getAttribute('data-product'))})});
+  function start(tail,product){var v=input.value.trim();
     if(!v){input.focus();return fail({{ _("Enter your username or email.") | tojson }})}
     go.disabled=true;if(window.pearnlyCheer)window.pearnlyCheer();
     fetch('/api/method/pearnly_control.assistant_entry.api.start',{method:'POST',credentials:'same-origin',
-      headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':{{ csrf_token | tojson }}},body:JSON.stringify({login:v,site:site})})
+      headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':{{ csrf_token | tojson }}},body:JSON.stringify({login:v,site:site,product:product||''})})
     .then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b}})})
     .then(function(x){if(x.ok&&x.b.message&&x.b.message.url){location.href=x.b.message.url+tail();return}
+      if(x.ok&&x.b.message&&x.b.message.choices){go.disabled=false;return choose(x.b.message.choices,tail)}
       fail({{ _("The sign-in service is not available. Try again later.") | tojson }})})
     .catch(function(){fail({{ _("The sign-in service is not available. Try again later.") | tojson }})})}
   form.addEventListener('submit',function(e){e.preventDefault();

@@ -26,6 +26,7 @@ def get_context(context):
         raise frappe.PermissionError
     context.no_cache = 1
     context.csrf_token = frappe.sessions.get_csrf_token()
+    context.entry_url = assistant_entry_url()  # 用户菜单「切换账号」
     # 一份附件最多多大：页面先比、超了当场说（与 Frappe 请求体上限同一个数，`originals.upload_limits`）
     context.upload_max_bytes = UPLOAD_MAX_BYTES
     # 收哪些类型：页面选中文件时先比，不收的当场拒收、不留失败卡（同服务端校验一个来源，`contracts.upload_name`）
