@@ -175,7 +175,7 @@ def write_stock_in_lines(
             units = stock_units.resolve(account_dir, stkcod, unit, qty, it.get("factor"))
             loc = stock_location.location_at(locations, seq - 1)
             book.extend([(stkcod, loc or main)])
-            base_cost = price_digits.rounded(amount / units.base_qty, book.digits)
+            base_cost = price_digits.per_unit(amount, units.base_qty, book.digits)
             out = book.add(stkcod, (stkcod, loc or main), units.base_qty, amount, posopr=S.STCRD_POSOPR_PURCHASE, seq=seq,
                            unit_cost=base_cost)
             row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_in_row(
@@ -186,7 +186,7 @@ def write_stock_in_lines(
                     party_code,
                     name,
                     float(units.qty),
-                    float(price_digits.rounded(amount / units.qty, book.digits)),
+                    float(price_digits.per_unit(amount, units.qty, book.digits)),
                     val=float(amount),
                     rem_bal=out.fields["MREMBAL"],
                     rem_val=out.fields["MREMVAL"],
