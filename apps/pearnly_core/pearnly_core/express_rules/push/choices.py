@@ -351,6 +351,13 @@ def customer_missing(fields) -> bool:
     return str(fields.get("document_type") or "") == "tax_invoice" or payment_terms.on_credit(fields)
 
 
+def walk_in_sale(fields) -> bool:
+    """散客的销售票：没有客户名称、税号（「ลูกค้า」这类泛称也算没有），或买方栏写明「เงินสด」，又不用人选客户（:func:`customer_missing`）。"""
+    if len(digits(fields.get("buyer_tax"))) >= 10 or customer_missing(fields):
+        return False
+    return not tax_rules.has_buyer_identity(None, fields.get("buyer_name")) or tax_rules.printed_cash_buyer(fields.get("buyer_name"))
+
+
 # 账套里当散客用的客户档的名称（前几个同 CC 桌面版 `master_create._CASH_NAMES`；「ลูกค้าทั่วไป」是 ERP 以前替散客建的）
 _WALK_IN_NAMES = frozenset({"เงินสด", "ขายสด", "ขายเงินสด", "ลูกค้าเงินสด", "ลูกค้าทั่วไป", "cash", "cashsale", "cashsales", "walk-in customer"})
 
@@ -365,8 +372,8 @@ def customer_options(rows) -> List[Dict[str, Any]]:
 
 
 def _walk_in_customer(config, remembered, applied, needed, book) -> None:
-    """散客记到这本账套的哪个客户档（ERP，主会话 12-23）：当散客用的档只有一个就是它；一个都没有或有几个，问一次、按这本账套记住。
-    不再替散客新建占位客户（原来写「Unknown buyer」「ลูกค้าทั่วไป」）。"""
+    """散客记到这本账套的哪个客户档（两个产品一样，主会话 12-23；``fields["walk_in"]`` 由产品标，收银日汇总不标）：当散客用的档只有一个就是它；一个都没有或有几个，问一次、按这本账套记住。
+    不再替散客新建占位客户（原来 ERP 写「Unknown buyer」「ลูกค้าทั่วไป」，Cowork 写「เงินสด」、账套里没有就由 CC 桌面版悄悄新建）。"""
     subject = f"sales|walkin|{book}"[:1000]
     raw = config.get("reported_customers")
     rows = _rows(raw)
@@ -1875,7 +1882,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "walk_in_sale", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

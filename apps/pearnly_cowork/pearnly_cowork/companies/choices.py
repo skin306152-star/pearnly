@@ -102,16 +102,13 @@ def subject_name(kind, subject, label) -> str:
     类别名就说清了。各分店合并成一行，不写分店；对方按税号记的写税号，名称由 `_name_parties` 补。"""
     if label:
         return str(label)
-    found = {name: part for name, part in remembered.subject_of(kind, subject).items() if name != "branch"}
-    if found.get("tax"):
-        found.pop("party", None)
-    return remembered.subject_text(found, _)
-
-
-def _account_group(kind, subject) -> dict:
-    """收入科目与费用科目是同一类，页面按它分开写标题。"""
-    group = remembered.account_group(kind, subject)
-    return {"account_group": group} if group else {}
+    if kind == "location" and subject == "*":
+        return ""  # 整份账套的默认仓：没有对象，类别名就说清了
+    parts = str(subject or "").split("|")
+    if kind == "party" and parts[1:2] == ["walkin"]:
+        return choice_rules.WALK_IN_CODE  # 散客记到哪个客户档（按账套，12-23）
+    name = parts[-1] if kind in ("item", "location") else (parts[1] if len(parts) > 1 else parts[0])
+    return name[5:] if name.startswith("name:") else name
 
 
 def _year_of(sets) -> dict:
