@@ -335,7 +335,7 @@ prewrite-visible 在 `6cb6d4d3f` 上写过一份评估，它的 A、B、C 我全
 | Cowork LINE、待处理 | 停下问 | 停下问（新） | 同上 |
 | Cowork CC | 问 | 问 | 同上 |
 | Cowork 定时任务 | 停进待处理 | 停进待处理（新） | 同上 |
-| 推 MR.ERP | **不问**：按票种进菜单 | 停下问（新） | `test_cowork_mrerp_questions` |
+| 推 MR.ERP | 上传前选过的照它；没选过停下问（新） | 同左（新） | `cowork.undecided`、`test_cowork_mrerp_questions` |
 | ERP 的 CC 收单 | 问 | 问 | 流程 `erp.undecided` |
 | ERP 的 LINE 收单 | 上传前已选已付 / 未付 | 同左 | 没动 |
 | ERP 网页表单 | 表单上默认勾「已付」 | 同左 | 没动（主会话 12-23：要改另问用户） |
