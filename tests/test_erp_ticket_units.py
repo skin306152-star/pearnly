@@ -132,6 +132,27 @@ class MrerpUnit(unittest.TestCase):
         line = contracts.history(body, company_name="CO")["fields"]["items"][0]
         self.assertEqual((line["unit"], line["qty"], line["unit_price"]), ("อัน", "24", "150.0000"))
 
+    def test_the_unit_settled_for_the_new_item_is_the_base_unit_too(self):
+        """推送前逐件定单位的是 `new_units.judge`，它放进载荷的单位盖过票面。"""
+        from pearnly_core.mrerp import masters, new_units
+
+        fields = {"seller_name": "S", "items": [{"name": "A", "unit": "กล่อง", "qty": "2", "stock_pack": {"unit": "อัน", "factor": "12"}}]}
+        observed = {"unit": [{"code": "BOX", "name": "กล่อง"}, {"code": "EA", "name": "อัน"}], masters.ITEMS: ""}
+        units, needed = new_units.judge(fields, "purchase", observed=observed, remembered={})
+        self.assertEqual((units, needed), ({new_units.product_code("A"): "EA"}, []))
+
+
+class PackedWithoutAUnit(unittest.TestCase):
+    def test_a_line_without_a_unit_uses_the_base_unit_once_a_pack_is_set(self):
+        """1 กล่อง = 12 ชิ้น 定过了就是认了 ชิ้น：没写单位的行按它交，不再问（问了选 กล่อง 会套到已换好的另一行上）。"""
+        product = {"unit": None, "base_unit": "ชิ้น"}
+        with mock.patch.object(ticket_units, "default_unit", return_value="ชิ้น"), \
+                mock.patch.object(ticket_units.frappe, "db", mock.MagicMock(), create=True) as db:
+            db.exists.return_value = "U-1"
+            self.assertEqual(ticket_units.sent_unit(product, "", "P-1"), "ชิ้น")
+            db.exists.return_value = None
+            self.assertEqual(ticket_units.sent_unit(product, "", "P-1"), "")
+
 
 class Settle(unittest.TestCase):
     item = types.SimpleNamespace(name="P-1", base_unit="ชิ้น", unit="ชิ้น", units=[types.SimpleNamespace(unit_name="กล่อง")])
