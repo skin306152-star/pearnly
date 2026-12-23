@@ -4751,6 +4751,36 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.stopped-mrerp"
+title = "ERP 版 CC 直写采购（MR.ERP）：写入时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70）"
+module = "scripts/flows/erp_cc_guide_stopped_mrerp.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.stopped-express"
+title = "ERP 版 CC 直写采购（本地 Express）：写入时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70）"
+module = "scripts/flows/erp_cc_guide_stopped_express.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.mrerp-sales"
 title = "ERP 版 CC 直写销售引导在接 MR.ERP 的公司上：题卡问导入菜单（代码 · 名称）→ 复核卡 → 确定 → 结果卡；收单记录提交成 ERP 单（来源 cc）、去向 MR.ERP，菜单记在公司这份账套名下（编造的 MR.ERP 连接，不带凭据）"
 module = "scripts/flows/erp_cc_guide_mrerp_sales.py"
