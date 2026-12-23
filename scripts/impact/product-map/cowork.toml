@@ -68,6 +68,17 @@ where = "代录 precheck"
 tests = ["flow:cowork.operator.unknown", "flow:cowork.cc.sidebar-modes", "unit:tests/test_cc_ask.py::test_questions_answers_and_requests", "unit:tests/test_cc_ask.py::test_card_renders_like_the_code_question_card"]
 
 [[row]]
+id = "cowork.cc.operator.written"
+product = "Cowork"
+channel = "cc-operator"
+ends = ["desktop"]
+kind = "cc-operator-hook"
+anchor = "operator:cowork:written"
+group = "cc.operator.written"
+where = "代录 written（对话里交票：同一张票是不是已写进账本，出「不入账 / 再写一次」）"
+tests = ["flow:cowork.cc.guide.operator-same-ticket", "flow:cowork.cc.guide.operator-same-ticket-again"]
+
+[[row]]
 id = "cowork.cc.operator.regroup"
 product = "Cowork"
 channel = "cc-operator"
