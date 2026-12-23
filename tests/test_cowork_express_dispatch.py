@@ -1451,6 +1451,10 @@ class Ledger(unittest.TestCase):
                                ([own, named], {"manual": "choice_needed:party"})):
             with self.subTest(rows=rows):
                 self.assertEqual(self._gate(read(*rows), unread=ALL, pending=pending, payload=payload)[0], expected)
+        day = [{**pending[0], "day": True}]  # 收银日汇总（D-54）：没有散客档的照新建
+        self.assertEqual(self._gate(read(), pending=day, payload=payload)[0], None)
+        for rows in ([other], [{"code": "G-2", "name": "เงินสดหน้าร้าน"}], [own, named]):
+            self.assertEqual(self._gate(read(*rows), pending=day, payload=payload)[0], {"manual": "choice_needed:party"}, rows)
         self.assertEqual(self._gate({}, pending=pending, state={"state": "offline"})[0]["reason"], "waiting_masters")
         self.assertEqual(self._gate({}, pending=pending, state={"state": "failed"})[0], {"manual": "cowork.masters.failed"})
 

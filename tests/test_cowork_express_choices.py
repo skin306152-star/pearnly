@@ -840,6 +840,21 @@ class Undecided(unittest.TestCase):
             picked = sell(rows, {"party": {item["subject"]: codes[-1]}})
             self.assertEqual((picked["needed"], picked["applied"]["party"]), ([], codes[-1]))
 
+    def test_a_point_of_sale_day_never_creates_a_second_walk_in_customer(self):
+        """D-54（12-23）：日汇总一律写「เงินสด」，账套里有别的散客档时电脑端会再建一个。唯一的用它、有几个或说不准的问一次；一个都没有照新建、不停。"""
+        day = {"document_type": "simplified_tax_invoice", "posting_payment_manual": "cash", "walk_in": C.POS_DAY}
+        row = lambda code, name: {"code": code, "name": name}
+        for rows, party, asked in (([row("K-1", "ขายสด")], "K-1", 0), ([row("G-1", "ลูกค้าทั่วไป")], "G-1", 0), ([row("เงินสด", "เงินสด")], "เงินสด", 0),
+                                   ([], None, 0), ([row("K-1", "ขายสด"), row("K-2", "ลูกค้าเงินสด")], None, 1), ([row("G-2", "เงินสดหน้าร้าน")], None, 1)):
+            config = {**CONFIG, "reported_customers": [row("C-1", "Somchai"), *rows]}
+            got = self.ask(day, "sales", config=config)
+            questions = [item for item in got["needed"] if item["kind"] == "party"]
+            self.assertEqual((got["applied"].get("party"), len(questions)), (party, asked), rows)
+            if asked:
+                again = self.ask(day, "sales", config=config, remembered={"party": {questions[0]["subject"]: rows[0]["code"]}})
+                self.assertEqual((again["needed"], again["applied"]["party"]), ([], rows[0]["code"]))
+        self.assertTrue(self.ask(day, "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等
+
     def test_a_walk_in_sale_is_not_asked_unless_it_is_on_credit(self):
         for fields, asked in (({"document_type": "receipt"}, []), ({"document_type": "simplified_tax_invoice"}, []),
                               ({"buyer_name": "เงินสด"}, ["payment"]), ({"buyer_name": "Somchai"}, ["payment"]),

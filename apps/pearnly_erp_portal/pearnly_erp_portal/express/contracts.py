@@ -457,7 +457,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       # 提交前的表单里人在客户 / 供应商栏选的档（`push.form_document`）：同税号几个档时它就是这张票的答案
                       **({"picked": True} if party.get("picked") is True else {}),
                       # 散客（没有客户档，单上是「散客」「未知买方」这类占位名）：记到这本账套自己的散客档（`choices._walk_in_customer`）
-                      **({"walk_in": True} if party.get("walk_in") is True else {})},
+                      **({"walk_in": party["walk_in"]} if party.get("walk_in") else {})},
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
             # 票面的到期日 / 账期（赊账单才带）：写账按它写到期日；不带沿用对方档的账期
             **({"due_date": str(due)[:10]} if due and not paid else {}),
@@ -614,7 +614,7 @@ def pages(doc: dict) -> list:
         f"{us}_tax": own["tax_id"], f"{us}_branch": own["branch"],
         "party_code": party["code"],
         **({"party_picked": True} if party.get("picked") is True else {}),
-        **({"walk_in": True} if party.get("walk_in") is True else {}),
+        **({"walk_in": party["walk_in"]} if party.get("walk_in") else {}),
         f"{them}_branch_text": party.get("branch_text") or "",
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
