@@ -220,6 +220,42 @@ class DialogFitTests(unittest.TestCase):
         self.assertIn(meta, (ROOT / "apps/pearnly_core/pearnly_core/www/assistant.html").read_text(encoding="utf-8"))
 
     @NEEDS_NODE
+    def test_turning_the_phone_with_the_keyboard_open(self):
+        # 12-23：宽度变了就从头量，键盘开着转屏时把剩下那一截当成整屏，快捷项与公司那一行不收、输入框被顶出去
+        run_ts(r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { trackViewport } from "@/lib/viewport";
+
+const g = globalThis as any;
+g.getComputedStyle = () => ({ getPropertyValue: () => "300px" });
+g.dispatchEvent = () => true;
+/** 依次给出 [宽, 整屏高, 可见高]，回每一步标没标键盘 / 很矮。 */
+function walk(touch: boolean, sizes: [number, number, number][]) {
+  let fit = () => undefined as void;
+  const attrs = new Set<string>();
+  g.matchMedia = () => ({ matches: touch, addEventListener: () => undefined, removeEventListener: () => undefined });
+  g.visualViewport = { height: 0, offsetTop: 0, scale: 1, addEventListener: (_: string, f: () => void) => (fit = f), removeEventListener: () => undefined };
+  const at = ([w, inner, shown]: [number, number, number]) => { g.innerWidth = w; g.innerHeight = inner; g.visualViewport.height = shown; };
+  at(sizes[0]!);
+  const stop = trackViewport({ style: { setProperty: () => undefined }, removeAttribute: () => undefined,
+    toggleAttribute: (k: string, on: boolean) => (on ? attrs.add(k) : attrs.delete(k)) } as any);
+  const out = sizes.map((size) => { at(size); fit(); return [attrs.has("data-cc-keyboard"), attrs.has("data-cc-keyboard-short")]; });
+  stop();
+  return out;
+}
+const no = [false, false], up = [true, false], low = [true, true];
+// 安卓：键盘弹出时整屏跟着变矮。横屏见过 360 之后，键盘开着转过去、转回来都认得
+assert.deepEqual(walk(true, [[390, 844, 844], [800, 360, 360], [390, 844, 844], [390, 330, 330], [800, 100, 100], [390, 330, 330], [390, 844, 844]]),
+  [no, no, no, up, low, up, no]);
+// iOS（含主屏幕打开的网页）：整屏高不变、只缩可见区，头一次带着键盘转屏也认得
+assert.deepEqual(walk(true, [[390, 844, 844], [390, 844, 475], [844, 390, 150], [844, 390, 390]]), [no, up, low, no]);
+// 电脑窗口：换了宽度就从头量，回到用过的宽度时矮一些不算键盘
+assert.deepEqual(walk(false, [[1400, 900, 900], [1000, 700, 700], [1400, 600, 600]]), [no, no, no]);
+g.done();
+""")
+
+    @NEEDS_NODE
     def test_viewport_variables_follow_the_keyboard(self):
         run_ts(r"""
 import "cc-test-setup";
