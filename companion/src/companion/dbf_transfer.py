@@ -36,6 +36,7 @@ from . import cdx_reindex
 from . import dbf_detail
 from . import dbf_remarks
 from . import dbf_schema as S
+from . import price_digits
 from . import fiscal_period
 from . import guided
 from . import shared_write as W
@@ -250,6 +251,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     methods = stock_chain.methods(account_dir, codes, rec.pending("STMAS")) if by_place else {}
     fifo = {key: chain for key, chain in chains.items() if chain.kept and chain.head and methods[key[0]] == stock_chain.FIFO}
     place_lots: dict = {}
+    digits = price_digits.places(account_dir)
     cards = stock_chain.Cards(account_dir)  # 这张单共用的库存卡：同一件存货只读一次
     for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo, cards=cards).items():
         chains[key], place_lots[key] = chain, lots
@@ -265,7 +267,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             stkcod = match["stkcod"]
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
                                         item.get("factor"))
-            unit_cost = _cost(account_dir, match) if loc_cost else Decimal(0)
+            unit_cost = price_digits.rounded(_cost(account_dir, match), digits) if loc_cost else Decimal(0)
             value = (abs(units.base_qty) * unit_cost).quantize(Decimal("0.01")) if loc_cost else Decimal(0)
             out_key, in_key = (stkcod, source), (stkcod, target)
             # 两个仓都记着链才按仓走（老账套有的存货链在主档上，``stock_chain.Chain.kept``）
@@ -282,12 +284,12 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                 qty_out = abs(units.base_qty)
                 now, now_lots = chains[out_key], place_lots.get(out_key, [])
                 out_before, before_lots = early_state.get(out_key, (now, now_lots))
-                value, out_after, out_lots = stock_chain.take(out_before, qty_out, method=method, lots=before_lots,
+                value, out_after, out_lots = stock_chain.take(out_before, qty_out, method=method, digits=digits, lots=before_lots,
                                                               standard=standards[stkcod])
                 unit_cost = value / qty_out if qty_out else Decimal(0)
                 if out_key in early_state:
                     early_state[out_key] = (out_after, out_lots)
-                    _own, out_after, out_lots = stock_chain.take(now, qty_out, method=method, lots=now_lots, standard=standards[stkcod])
+                    _own, out_after, out_lots = stock_chain.take(now, qty_out, method=method, digits=digits, lots=now_lots, standard=standards[stkcod])
                     if method == stock_chain.AVERAGE:
                         out_after = replace(out_after, val=now.val - value)
             total += value * 2 if loc_cost else value  # 原生单头货值 = 两行（调出 + 调入）之和（11-20 实录 RL2300610：2 × 712.8 = 1,425.6）
@@ -306,14 +308,14 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                                 "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(out_before), out_before.bal)})
                 stock_units.stamp(row, units)
                 if loc_cost:
-                    priced = {"UNITPR": float(unit_cost.quantize(Decimal("0.01"))), "TRNVAL": float(value),
-                              "XUNITPR": float(unit_cost.quantize(Decimal("0.0001"))), "XTRNVAL": float(value),
+                    priced = {"UNITPR": float(price_digits.rounded(unit_cost, digits)), "TRNVAL": float(value),
+                              "XUNITPR": float(price_digits.rounded(unit_cost, digits)), "XTRNVAL": float(value),
                               "NETVAL": float(value) if sign > 0 else 0.0}
                     if sign > 0:  # 调入那一行成为新的一批（批号：日期 + 3 + 单号行号）
                         priced.update({"MLOTNUM": lot,
                                        "MREMBAL": float(units.base_qty), "MREMVAL": float(value),
                                        "LOTBAL": float(units.base_qty), "LOTVAL": float(value),
-                                       "LUNITPR": float(stock_chain.lot_price(value, abs(units.base_qty)))})
+                                       "LUNITPR": float(stock_chain.lot_price(value, abs(units.base_qty), digits))})
                     in_before = chains[in_key]
                     if by_wh and sign > 0 and (in_before.head or method == stock_chain.AVERAGE):
                         # 调入仓已经有链：照原生记它写前的链与指针；先进先出的空链记本单这一批自己（原生 RL2300610），平均的空链记 B/F
@@ -327,7 +329,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                         chains[key], place_lots[key] = out_after, out_lots
                     else:
                         chains[key], place_lots[key] = stock_chain.put(
-                            chains[key], abs(units.base_qty), value, lot, method=method, lots=place_lots.get(key, []))
+                            chains[key], abs(units.base_qty), value, lot, method=method, digits=digits, lots=place_lots.get(key, []))
                     place_values[key] = place_values.get(key, Decimal(0)) + sign * value
                 rec.append("STCRD", _filtered(table, row))
                 # 分仓计价：两个仓的期桶金额随货值增减、调入仓记最后变动日（11-20 实录）；不分仓计价照旧不动金额、日期栏

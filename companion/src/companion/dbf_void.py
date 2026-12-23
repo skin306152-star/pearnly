@@ -490,10 +490,10 @@ def _replay(account_dir: Path, key, start: stock_chain.Chain, rows: List[dict], 
     for row in rows:
         if row["qty"] > 0:
             head = stock_chain.lot_id(row["DOCDAT"], row["POSOPR"], docnum, row["SEQNUM"]) if row["DOCDAT"] else ""
-            chain, lots = stock_chain.put(chain, row["qty"], row["value"], head, method=method, lots=lots)
+            chain, lots = stock_chain.put(chain, row["qty"], row["value"], head, method=method, digits=cards.digits, lots=lots)
         else:
             before = chain
-            _value, chain, lots = stock_chain.take(chain, -row["qty"], method=method, lots=lots)
+            _value, chain, lots = stock_chain.take(chain, -row["qty"], method=method, digits=cards.digits, lots=lots)
             if method == stock_chain.AVERAGE:
                 chain = replace(chain, val=before.val + row["value"])
     return chain

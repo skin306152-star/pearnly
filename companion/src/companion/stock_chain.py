@@ -34,6 +34,7 @@ import dbf
 from . import account_rules
 from . import cdx_lookup
 from . import dbf_schema as S
+from . import price_digits
 from . import stock_location
 
 # 链上还没有批时原生明细与链记的批号（11-24 NLTTEST 原生 JU 实录：空链的仓写入行记 B/F、作废后仓链回到 B/F）
@@ -56,12 +57,12 @@ class Lot(NamedTuple):
     head: str  # 批号
     qty: Decimal
     value: Decimal
-    price: Decimal = Decimal(0)  # 进货时每库存单位的单价（LUNITPR，3 位小数）；0 = 没记，按货值 / 数量
+    price: Decimal = Decimal(0)  # 进货时每库存单位的单价（LUNITPR，照账套设置的小数位）；0 = 没记，按货值 / 数量
 
 
-def lot_price(value: Decimal, qty: Decimal) -> Decimal:
-    """一批的单价：货值 / 数量，3 位小数（原生 LUNITPR，12-23 客户账套副本 1.9 万批）。"""
-    return (value / qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP) if qty else Decimal(0)
+def lot_price(value: Decimal, qty: Decimal, digits: int) -> Decimal:
+    """一批的单价：货值 / 数量，舍到账套设置的 ``digits`` 位（``price_digits``；原生 LUNITPR）。"""
+    return price_digits.rounded(value / qty, digits) if qty else Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -222,6 +223,11 @@ class Cards:
         self._parts: Dict[tuple, List[DayRow]] = {}  # (日期, 存货)：没有日期索引，按存货读的
         self._receipts: Dict[str, List[Receipt]] = {}
 
+    @property
+    def digits(self) -> int:
+        """这本账套单价留几位小数（``price_digits``）。"""
+        return price_digits.places(self.account_dir)
+
     def _table(self):
         table = S.Table(str(_stcrd(self.account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
         table.open(dbf.READ_ONLY)
@@ -269,7 +275,7 @@ class Cards:
                 names = {name.upper() for name in table.field_names}
                 for rec in stock_location.rows_where(self.account_dir, table, "STCRD", "STKCOD", missing):
                     code = (rec.STKCOD or "").strip()
-                    receipt = _receipt(rec, names) if code in found else None
+                    receipt = _receipt(rec, names, self.digits) if code in found else None
                     if receipt is not None:
                         found[code].append(receipt)
             finally:
@@ -278,7 +284,7 @@ class Cards:
         return {code: self._receipts[code] for code in codes}
 
 
-def _receipt(rec, names: set) -> Optional[Receipt]:
+def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
     if (rec.POSOPR or "").strip() not in RECEIPT_POSOPR or not rec.DOCDAT:
         return None
     # 老版本 CC 的退货、进货行没记 LOT*：按这一行的库存数量与货值
@@ -289,7 +295,7 @@ def _receipt(rec, names: set) -> Optional[Receipt]:
         return None
     price = _dec(rec["LUNITPR"]) if "LUNITPR" in names else Decimal(0)
     if not price or not price.is_finite():  # 真账里有 Express 自己留下的无穷大（数量 0 的退货等），1.12.49 遇到整张写不成
-        price = lot_price(value, qty)
+        price = lot_price(value, qty, digits)
     return Receipt(dbf.recno(rec), (rec.LOCCOD or "").strip(), rec.DOCDAT,
                    lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM), qty, value, price)
 
@@ -343,7 +349,7 @@ def _q2(value: Decimal) -> Decimal:
     return value.quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
-def take(chain: Chain, qty: Decimal, *, method: str, lots: Iterable[Lot] = (),
+def take(chain: Chain, qty: Decimal, *, method: str, digits: int, lots: Iterable[Lot] = (),
          standard: Decimal = Decimal(0)) -> Tuple[Decimal, Chain, List[Lot]]:
     """从链上减少 ``qty`` → (货值, 写后的链, 还剩的后续批)。算法见模块说明；``lots``：当前批之后的批（只先进先出用）。
     不分仓的先进先出账套没有原生明细样本，按同一套走。"""
@@ -357,7 +363,7 @@ def take(chain: Chain, qty: Decimal, *, method: str, lots: Iterable[Lot] = (),
             if bal > 0 and need < bal:
                 # 剩下的货值不够这么多（为 0、为负都算）时只带走剩下的货值（12-23 测试账套 Express 存的 IV2300009 / 11–17：
                 # 22 个剩 -28,408.30，出 2 个记 -28,408.30，之后这一批都是 0）
-                part = min(_q2(need * price), val) if price else _q2(need * val / bal)
+                part = min(_q2(need * (price or lot_price(val, bal, digits))), val)
                 cost, bal, val, need = cost + part, bal - need, val - part, Decimal(0)
                 break
             if bal > 0:
@@ -371,7 +377,7 @@ def take(chain: Chain, qty: Decimal, *, method: str, lots: Iterable[Lot] = (),
                         marked=need > 0 or (chain.marked and bal <= 0))
         return cost, after, lots
     if bal > 0 and qty <= bal:
-        cost = val if qty == bal else _q2(qty * lot_price(val, bal))  # 单价先取 3 位小数（原生），出完时带走全部货值
+        cost = val if qty == bal else _q2(qty * lot_price(val, bal, digits))  # 单价先舍到账套设置的位数再乘（原生），出完时带走全部货值
     else:  # 出超：链上的货值全带走，超出的部分按标准成本；链已经 ≤ 0 而还剩货值的，这一行一起带走
         cost = _q2(max(val, Decimal(0)) + (qty - max(bal, Decimal(0))) * standard)
     return cost, replace(chain, bal=bal - qty, val=val - cost, marked=bal - qty < 0), lots
@@ -382,15 +388,15 @@ def goes_behind(chain: Chain) -> bool:
     return (chain.head not in ("", EMPTY_HEAD) and not chain.marked) or chain.bal > 0
 
 
-def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: str, lots: Iterable[Lot] = ()) -> Tuple[Chain, List[Lot]]:
+def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: str, digits: int, lots: Iterable[Lot] = ()) -> Tuple[Chain, List[Lot]]:
     """链上增加新的一批 → (写后的链, 后续批)。平均：并进整条链、批号换成新的一批；先进先出：当前批不动，新的一批排到后面；
     链还是空的、或出超过（没有批可出了）时新的一批成为当前批（原生）。"""
     lots = list(lots)
     if method == FIFO:
         if goes_behind(chain) or lots:
-            return chain, [*lots, Lot(new_head, qty, value, lot_price(value, qty))] if lots and lots[-1].head < new_head else \
-                sorted([*lots, Lot(new_head, qty, value, lot_price(value, qty))])
-        return replace(chain, head=new_head, bal=qty, val=value, price=lot_price(value, qty), marked=False), lots
+            return chain, [*lots, Lot(new_head, qty, value, lot_price(value, qty, digits))] if lots and lots[-1].head < new_head else \
+                sorted([*lots, Lot(new_head, qty, value, lot_price(value, qty, digits))])
+        return replace(chain, head=new_head, bal=qty, val=value, price=lot_price(value, qty, digits), marked=False), lots
     return replace(chain, head=new_head, bal=chain.bal + qty, val=chain.val + value, marked=False), lots
 
 
@@ -487,6 +493,7 @@ def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal],
     if not after:
         return {}
     expected: Dict[Key, dict] = {}
+    digits = price_digits.places(account_dir)
     table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_ONLY)
     if table is None:
         return expected
@@ -500,7 +507,7 @@ def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal],
                       "LOCVAL": float(locval)}
             locbal = _dec(stock_location._value(current, "LOCBAL"))
             if locbal > 0:  # 原生：写后这个仓结存为正时 UNITPR = 货值 / 结存，≤ 0 不动（11-20 实录 P0 / P2 / P5）
-                values["UNITPR"] = float((locval / locbal).quantize(Decimal("0.0001")))
+                values["UNITPR"] = float(price_digits.rounded(locval / locbal, digits))
             return {name: value for name, value in values.items() if name in fields}
 
         seen = set()

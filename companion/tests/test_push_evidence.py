@@ -28,7 +28,7 @@ from companion import dbf_sales as WS  # noqa: E402
 from companion.worker import _push_meta  # noqa: E402
 from companion.write_result import DbfWriteResult  # noqa: E402
 
-from _synth_account import seed_fiscal_year  # noqa: E402
+from _synth_account import seed_fiscal_year, seed_settings  # noqa: E402
 
 
 @pytest.fixture
@@ -43,6 +43,7 @@ def datat(tmp_path):
         t.open(dbf.READ_WRITE)
         t.close()
     seed_fiscal_year(d, 2026)
+    seed_settings(d)
     return d
 
 

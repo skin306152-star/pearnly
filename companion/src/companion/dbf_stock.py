@@ -46,6 +46,7 @@ from . import dbf_remarks
 from . import dbf_writer
 from . import docno
 from . import dbf_schema as S
+from . import price_digits
 from . import fiscal_period
 from . import glbal_mark
 from . import guided
@@ -592,12 +593,13 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                 if count and not cost:
                     cost = lot[0] if lot else Decimal(0) if book.methods[stkcod] == stock_chain.FIFO else \
                         _cost(account_dir, book.now(stkcod))
+                    cost = price_digits.rounded(cost, book.digits)  # Express 自己取的价先舍再乘数量；人给的价照人给的算货值
                 out = book.add(stkcod, place, abs(qty), _q2(abs(qty) * cost), posopr=line_posopr, seq=seq, unit_cost=cost)
             unit_cost, value = out.unit_cost, out.value
             signed_value = -value if signed < 0 else value
             row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_entry_row(
                 docnum, seq, docdat, stkcod, str(item.get("name") or ""), float(trn),
-                float(_q2(unit_cost) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
+                float(price_digits.rounded(unit_cost, book.digits) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
                 rem_bal=out.fields["MREMBAL"], rem_val=out.fields["MREMVAL"], posopr=line_posopr,
                 unit=unit, depcod=depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
                 unit, stock_location.location_at(locations, seq - 1))
@@ -607,8 +609,8 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             stock_units.stamp(row, units if kind != ISSUE else stock_units.Units(units.unit, units.factor, units.qty,
                                                                                   abs(units.base_qty)))
             if units.factor != 1:
-                row["UNITPR"] = float(_q2(unit_cost * units.factor))  # 交易单位（每包）的单价，同 Express 原生
-            row["XUNITPR"] = float(unit_cost.quantize(Decimal("0.0001"), ROUND_HALF_UP))  # 原生库存单位单价 4 位小数
+                row["UNITPR"] = float(price_digits.rounded(unit_cost * units.factor, book.digits))  # 交易单位（每包）的单价，同 Express 原生
+            row["XUNITPR"] = float(price_digits.rounded(unit_cost, book.digits))
             if count:  # 原生盘点：FLAG 5、没有对方科目与品名；PHYBAL 写后这个仓的结存（没有 STLOC 就是主档写后的结存，复核 10-26）
                 held[place] = held.get(place, Decimal(0)) + signed
                 row.update({"FLAG": S.STCRD_FLAG_COUNT, "ACCNUMCR": "", "STKDES": "",

@@ -530,7 +530,7 @@ def test_an_issue_takes_the_lot_chain_cost_and_nothing_beyond_it_like_native(boo
     res = _write(book, _entry("OU", [_line("ICE01", 7)], remark="ทดสอบ"))
     assert res.ok, res.error
     line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
-    assert (line["XTRNVAL"], line["XUNITPR"]) == (50.0, 7.1429)
+    assert (line["XTRNVAL"], line["XUNITPR"]) == (50.0, 7.143)
     master = _rows(book, "STMAS", STKCOD="ICE01")[0]
     assert (master["TOTBAL"], master["TOTVAL"], master["MREMBAL"], master["MREMVAL"]) == (-2.0, 0.0, -2.0, 0.0)
 

@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""单价小数位照账套设置 ISINFO.DSIMLPRI，成本先舍再乘（12-23，``docs/work/2026-12-23-cc-direct-price-digits.md``）。"""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal as D
+from pathlib import Path
+
+import dbf
+import pytest
+
+from account_rules_fixture import cost_method, isinfo, seed
+from companion import dbf_schema as S
+from companion import price_digits, stock_chain
+from test_dbf_stock import _entry, _line, _write, book  # noqa: F401
+from test_stock_balance_native import _set
+from test_stock_location import _buy, _item, _purchase, _rows, _sale, _sell, _state, _stloc, acct  # noqa: F401
+
+SRC = Path(price_digits.__file__).parent
+
+
+def _settings(acct, digits, **fields):
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="Y", **({} if digits is None else {"DSIMLPRI": digits}), **fields)
+
+
+def _places(value) -> int:
+    text = f"{abs(value):.8f}".rstrip("0")
+    return len(text.split(".")[1])
+
+
+@pytest.mark.parametrize("raw, digits", [("2", 2), ("3", 3), ("4", 4), ("2.0", 2), ("0", 0)])
+def test_the_setting_is_read_as_a_number(book, raw, digits):
+    _settings(book, raw)
+    assert price_digits.places(book) == digits
+
+
+@pytest.mark.parametrize("raw", ["", "x", "9", "2.5", "-1"])
+def test_an_unreadable_setting_writes_nothing(book, raw):
+    _settings(book, raw)
+    with pytest.raises(price_digits.Unknown):
+        price_digits.places(book)
+    before = _state(book)
+    res = _sell(book, _sale([_item("ICE01", 1, 30.0, "stock_sale")]))
+    assert not res.ok and "DSIMLPRI" in res.error
+    assert _state(book) == before
+
+
+@pytest.mark.parametrize("digits, cost", [
+    (2, "35330.00"),   # 原生：测试账套（设 2 位）HS0000014 出 40 个，链上 10,435 个 9,216,704.13
+    (3, "35329.96"), (4, "35329.96")])
+def test_an_average_cost_is_rounded_before_it_is_multiplied(digits, cost):
+    chain = stock_chain.Chain("202601010RR0000001     1", D("10435"), D("9216704.13"))
+    value, _after, _lots = stock_chain.take(chain, D(40), method=stock_chain.AVERAGE, digits=digits)
+    assert value == D(cost)
+
+
+@pytest.mark.parametrize("digits, first, second", [(2, "666.00", "166.50"), (3, "666.60", "166.65"), (4, "666.66", "166.67")])
+def test_a_first_in_first_out_lot_keeps_its_own_rounded_price(digits, first, second):
+    """1,000.00 的 300 个：先出 200 个、再出 50 个，两次都按这一批舍过的单价。设 2、4 位的没有原生样本（12-24 真机录）。"""
+    empty = stock_chain.Chain("", D(0), D(0))
+    chain, lots = stock_chain.put(empty, D(300), D("1000.00"), "202601010RR0000001     1", method=stock_chain.FIFO, digits=digits)
+    value, chain, lots = stock_chain.take(chain, D(200), method=stock_chain.FIFO, digits=digits, lots=lots)
+    again, _chain, _lots = stock_chain.take(chain, D(50), method=stock_chain.FIFO, digits=digits, lots=lots)
+    assert (value, again) == (D(first), D(second))
+
+
+@pytest.mark.parametrize("method", ["A", "F"])
+@pytest.mark.parametrize("digits", ["2", "3", "4"])
+@pytest.mark.parametrize("by_place", [True, False])
+def test_every_price_column_keeps_the_decimals_of_the_setting(book, digits, method, by_place):
+    _settings(book, digits, **({"LOC_COST": "Y"} if by_place else {}))
+    cost_method(book, method)
+    _set(book, "STMAS", "STKCOD", "ICE01", TOTBAL=0.0, TOTVAL=0.0, MREMBAL=0.0, MREMVAL=0.0)
+    _set(book, "STLOC", "STKCOD", "ICE01", LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
+    seed(book, "ARMAS", [{"CUSCOD": "C001", "CUSNAM": "ร้านป้าแดง"}])
+    bought = _buy(book, _purchase([_item("ICE01", 300, 1000.0, "stock_item")]))
+    assert bought.ok, bought.error
+    cash = _buy(book, _purchase([_item("ICE01", 7, 100.0, "stock_item")], doctype="HP"))
+    assert cash.ok, cash.error
+    sold = _sell(book, _sale([_item("ICE01", 200, 1000.0 / 3 * 2, "stock_sale")]))
+    assert sold.ok, sold.error
+    lost = _write(book, _entry("TK", [_line("ICE01", -3)]))
+    assert lost.ok, lost.error
+    found = _write(book, _entry("TK", [_line("ICE01", 2)]))
+    assert found.ok, found.error
+    most = int(digits)
+    for row in _rows(book, "STCRD"):
+        for name in ("UNITPR", "XUNITPR", "LUNITPR"):
+            assert _places(row[name] or 0) <= most, (row["DOCNUM"], name, row[name])
+    item, place = _rows(book, "STMAS", STKCOD="ICE01")[0], _stloc(book, "ICE01", "01")
+    assert 0 < _places(item["UNITPR"]) <= most and _places(item["LPURPR"]) <= most and _places(item["LSELLPR"]) <= most
+    if by_place:
+        assert 0 < _places(place["UNITPR"]) <= most
+    line = _rows(book, "STCRD", DOCNUM=sold.docnum)[0]
+    lot = _rows(book, "STCRD", DOCNUM=bought.docnum)[0]
+    assert lot["LUNITPR"] == lot["XUNITPR"] == float(price_digits.rounded(D(1000) / D(300), most))
+    if method == "F":
+        assert line["XTRNVAL"] == float((D(str(lot["LUNITPR"])) * 200).quantize(D("0.01")))
+
+
+def test_no_other_module_rounds_a_price_to_a_fixed_number_of_decimals():
+    """单价位数只有 ``price_digits`` 一处；别处再写死 3 / 4 位小数的舍入就红。"""
+    fixed = re.compile(r"quantize\(\s*Decimal\(\s*[\"']0?\.0{2,3}1[\"']")
+    assert [path.name for path in sorted(SRC.glob("*.py")) if fixed.search(path.read_text(encoding="utf-8"))] == []

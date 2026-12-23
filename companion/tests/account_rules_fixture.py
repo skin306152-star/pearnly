@@ -20,6 +20,7 @@ def seed(acct: Path, table: str, rows) -> None:
 
 
 def isinfo(acct: Path, **fields) -> None:
+    fields = {"DSIMLPRI": "3", **fields}  # 单价小数位：真账套必有（2 / 3 / 4），夹具不说就按 3
     spec = "; ".join(f"{name} C(15)" for name in ("THINAM", *fields))
     path = acct / "ISINFO.DBF"
     if path.exists():
