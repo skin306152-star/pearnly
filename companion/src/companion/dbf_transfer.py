@@ -250,11 +250,12 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     methods = stock_chain.methods(account_dir, codes, rec.pending("STMAS")) if by_place else {}
     fifo = {key: chain for key, chain in chains.items() if chain.kept and chain.head and methods[key[0]] == stock_chain.FIFO}
     place_lots: dict = {}
-    for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo).items():
+    cards = stock_chain.Cards(account_dir)  # 这张单共用的库存卡：同一件存货只读一次
+    for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo, cards=cards).items():
         chains[key], place_lots[key] = chain, lots
     standards = {code: standard_cost(account_dir, code) for code in codes} if by_place else {}
     # 原生存单即重算当天（``stock_chain`` 11-20 实录）：调出行（4）排到调出仓当天已有行之前时记开日状态、按开日的批取价
-    firsts = stock_chain.day_firsts(account_dir, {(code, source) for code in codes}, docdat) if by_place else {}
+    firsts = stock_chain.day_firsts(account_dir, {(code, source) for code in codes}, docdat, cards=cards) if by_place else {}
     early_state: dict = {}
     place_values: dict = {}
     total = Decimal(0)
@@ -276,7 +277,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                 if out_key not in early_state and stock_chain.ahead(
                         firsts.get(out_key), stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)):
                     start = stock_chain.opening(firsts[out_key])
-                    early_state[out_key] = stock_chain.fifo_cards(account_dir, {out_key: start}, before=docdat)[out_key] \
+                    early_state[out_key] = stock_chain.fifo_cards(account_dir, {out_key: start}, docdat, cards=cards)[out_key] \
                         if method == stock_chain.FIFO else (start, [])
                 qty_out = abs(units.base_qty)
                 now, now_lots = chains[out_key], place_lots.get(out_key, [])
