@@ -620,6 +620,8 @@ def _write_all(
                 "REMAMT": 0.0 if paid else netamt,
                 "PAYAMT": netamt if paid else 0.0,
                 "CSHPAY": netamt if paid else 0.0,
+                # 现购一张付清：RCVAMT 同净额（照原生，285 张现金、1 张转账都是；以前没写、停在 0，12-23 D-26）；赊购原生是 0，照旧不写
+                **({"RCVAMT": netamt} if paid and "RCVAMT" in ap.field_names else {}),
                 "PVATPRORAT": "-",
                 "DOCSTAT": "N",
                 "USERID": userid,
