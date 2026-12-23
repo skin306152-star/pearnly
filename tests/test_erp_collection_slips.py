@@ -239,7 +239,8 @@ class Slips(unittest.TestCase):
 
 class EntryDate(unittest.TestCase):
     def filters(self, **params):
-        with patch.object(records.guard, "require", lambda code: None), patch.object(records.companies, "active_company", lambda: "CO"):
+        with patch.object(records.guard, "scope_filters", lambda doctype: {}), patch.object(records.guard, "require", lambda code: None), \
+                patch.object(records.companies, "active_company", lambda: "CO"):
             return records.query(params)[0]
 
     def test_one_day_is_the_whole_day(self):
