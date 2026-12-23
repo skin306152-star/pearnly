@@ -300,6 +300,14 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.ocr(rows)[0], pf.SAT)
         self.assertEqual(self.ocr([{**row, "evidence": ""} for row in rows])[0], pf.MISS)  # 只写「过了」不算
 
+    def test_ocr_a_failed_result_is_red_and_says_so(self):
+        rows = [{**self.WAIVED, "eval": "load", "fingerprint": "new"},
+                {"eval": "slip-buyer", "fingerprint": "new", "status": "failed", "evidence": "3 遍里 1 遍漏读"}]
+        status, note = self.ocr(rows)
+        self.assertEqual(status, pf.MISS)
+        self.assertIn("跑过、没过**：3 遍里 1 遍漏读", note)
+        self.assertEqual(self.ocr(rows, now="new", released="new")[0], pf.MISS)  # 代码没再动也不能当可沿用
+
     def test_ocr_waiver_shows_who_and_when_and_dies_with_the_code(self):
         rows = lambda mark: [{**self.WAIVED, "eval": key, "fingerprint": mark} for key in ("slip-buyer", "load")]
         status, note = self.ocr(rows("new"))

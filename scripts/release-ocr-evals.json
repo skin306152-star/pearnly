@@ -1,5 +1,5 @@
 {
-  "说明": "识别改动要花钱真读的两项评测（docs/development/verification.md「识别改动上线闸门」的闸 ①b、闸 ②）的结果与豁免。scripts/release-preflight.py 的关卡 ocr-paid-evals 读它。每条绑定 paths 这些代码的指纹（预检会打印当前指纹），指纹对不上即失效。status 只有 passed（写 evidence）与 waived（by、date、quote、scope、todo 五栏都要写全）；豁免的在补测之前一直显示「已豁免」，补测后把那一条改成 passed。",
+  "说明": "识别改动要花钱真读的两项评测（docs/development/verification.md「识别改动上线闸门」的闸 ①b、闸 ②）的结果与豁免。scripts/release-preflight.py 的关卡 ocr-paid-evals 读它。每条绑定 paths 这些代码的指纹（预检会打印当前指纹），指纹对不上即失效。status 有 passed、failed（都写 evidence；failed 一律拦）与 waived（by、date、quote、scope、todo 五栏都要写全）；豁免的在补测之前一直显示「已豁免」，补测后把那一条改成 passed。",
   "paths": [
     "apps/pearnly_core/pearnly_core/claude_ocr",
     "apps/pearnly_core/pearnly_core/ocr_models",
@@ -15,7 +15,7 @@
   "records": [
     {
       "eval": "load",
-      "fingerprint": "a471177528c93a9b",
+      "fingerprint": "739a7b6910ca4b4c",
       "status": "waived",
       "by": "用户",
       "date": "2026-12-23",
@@ -25,13 +25,9 @@
     },
     {
       "eval": "slip-buyer",
-      "fingerprint": "a471177528c93a9b",
-      "status": "waived",
-      "by": "主会话",
-      "date": "2026-12-23",
-      "quote": "不跑。和并发压测同一个口径（按用户那句推的，用户未单独确认）",
-      "scope": "只限第二批识别的闸 ①b",
-      "todo": "待测待补：用户通知后与并发压测一起跑"
+      "fingerprint": "739a7b6910ca4b4c",
+      "status": "failed",
+      "evidence": "2026-12-23 用户点名密钥真读 3 遍，18 份 32 张：第 1 遍 1 份（三联油票）有 2 张漏读买方、因此票种判成简易税票；第 2、3 遍全对。漏在 Haiku 首读，同一读法交上一版线上代码处理结果相同。记录 docs/work/2026-12-22-ocr-b2.md 第 5 节"
     }
   ]
 }
