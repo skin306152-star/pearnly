@@ -771,6 +771,8 @@ jobs:
         run: node tests/test-photo-shrink.cjs
       - name: The ERP sales form opens unpaid when the LINE card says unpaid (12-22 device run)
         run: node tests/test-sales-form-paid.cjs && node tests/test-form-due-date.cjs
+      - name: Recognising another file on the purchase or sales form does not keep the payment and due date printed on the previous one
+        run: node tests/test-form-printed-values.cjs
       - name: The DMS LINE hand-off page loads every text it shows, in all four languages (an expired draft showed the key dms.edit.expired)
         run: python3 tests/test_dms_booking_page_texts.py && node --test tests/test-dms-liff-sign-in.cjs tests/test-line-sign-in-expired.cjs
       - name: Every reason code CC Desktop reports has words in all four languages in Cowork and ERP (a Chinese pending card showed an English reason)
