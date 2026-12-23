@@ -170,6 +170,8 @@ def _match(row, filters):
                 return False
             if op == "<" and not (value is not None and value < operand):
                 return False
+            if op == ">" and not (value is not None and value > operand):
+                return False
             if op == "is" and operand == "set" and value in (None, ""):
                 return False
             if op == "is" and operand == "not set" and value not in (None, ""):
@@ -252,6 +254,9 @@ class _DBApi:
     def set_value(self, doctype, name, field, value=None, update_modified=True):
         values = field if isinstance(field, dict) else {field: value}
         STATE.db.table(doctype)[name].update(values)
+
+    def table_exists(self, doctype):
+        return True
 
     def exists(self, doctype, name=None):
         return name in STATE.db.table(doctype) if isinstance(name, str) else bool(STATE.db.table(doctype))

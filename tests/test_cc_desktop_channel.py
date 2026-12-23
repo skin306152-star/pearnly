@@ -11,6 +11,7 @@ import ast
 import base64
 from datetime import datetime, timedelta
 import hashlib
+import importlib
 import pathlib
 import sys
 import tempfile
@@ -718,6 +719,53 @@ class Queue(Base):
         row = fake.STATE.db.table(documents.JOB)[job]
         row["route_device"] = self.office.device  # 代录归发起人那台：没写进去也钉着
         self.assertEqual((row["status"], jobs.find_by_name(job)["maybe_written"]), ("queued", False))
+
+    def test_jobs_retried_under_the_old_code_get_their_unknown_result_back_when_it_is_deployed(self):
+        """旧代码（线上 743ab595f）重试时清掉了结果不明这个原因，只剩钉着那台电脑：升级时补回，停止 / 撤回才不撤（撤了再交就是
+        第二张）。只补领走过又没回执的：只钉着没领走过的、回了「没写进去」的、没钉的都不动。再跑一遍不变。"""
+        patch = importlib.import_module("pearnly_core.patches.v0_0_13_lost_jobs_keep_reason")
+        table = fake.STATE.db.table(documents.JOB)
+
+        def old(number, **values):
+            job = self.enqueue(name=f"SD-O{number}")["job"]
+            table[job].update({"route_device": self.office.device, "fence": 1, "reason": "", **values})
+            return job
+        retried = old(1)
+        refused = old(2, status="manual", reason="cc_desktop.actor_not_allowed")
+        outdated = old(3, status="manual", reason=jobs.OUTDATED)
+        others = [old(4, fence=0), old(5, route_device=None), old(6, reason="ACCOUNT_BUSY_LOCKED"),
+                  old(7, status="manual", reason="[FIELD_TOO_LONG]"), old(8, status="leased", lease_device=self.office.device),
+                  old(9, status="cancelled")]
+        before = {job: dict(table[job]) for job in others}
+        self.assertFalse(jobs.find_by_name(retried)["maybe_written"])  # 不补：撤回会当成没写过撤掉
+        self.changes.clear()
+        patch.execute()
+        self.assertEqual({table[job]["reason"] for job in (retried, refused, outdated)}, {jobs.LOST})
+        self.assertEqual({job: dict(table[job]) for job in others}, before)
+        self.assertEqual({(view["job"], view["reason"]) for view in self.changes}, {(refused, jobs.LOST), (outdated, jobs.LOST)})
+        self.changes.clear()
+        patch.execute()
+        self.assertEqual(self.changes, [])
+        for job in (retried, refused):
+            self.assertNotEqual(jobs.request_cancel(job, "x")["status"], "cancelled")
+            self.assertEqual(table[job]["route_device"], self.office.device)
+        text = (ROOT / "apps/pearnly_core/pearnly_core/patches.txt").read_text(encoding="utf-8")
+        self.assertIn("pearnly_core.patches.v0_0_13_lost_jobs_keep_reason", text.split("[post_model_sync]", 1)[1])
+
+    def test_a_job_that_may_be_written_stays_unknown_when_nobody_may_send_it_now(self):
+        """结果不明、等原来那台核的件，领单时提交人已不能交单：转人工但仍是结果不明、仍钉着，再重试还是这一件；没领走过的照记原因。"""
+        lost, fresh = self.enqueue(name="SD-R1")["job"], None
+        table = fake.STATE.db.table(documents.JOB)
+        table[lost].update({"route_device": self.office.device, "fence": 1, "reason": jobs.LOST})
+        self.allowed.discard("staff@x")
+        with mock.patch.object(devices, "revalidate", lambda context: context):
+            self.lease(self.office)
+            self.assertEqual((table[lost]["status"], table[lost]["reason"], table[lost]["route_device"]),
+                             ("manual", jobs.LOST, self.office.device))
+            self.assertNotEqual(jobs.request_cancel(lost, "x")["status"], "cancelled")
+            fresh = self.enqueue(name="SD-R2")["job"]
+            self.lease(self.office)
+        self.assertEqual((table[fresh]["status"], table[fresh]["reason"]), ("manual", "cc_desktop.actor_not_allowed"))
 
     def test_a_parked_job_is_not_sent_again_by_a_late_receipt_that_nothing_was_written(self):
         """可能已写的件人点了停止（`park_lost`），那台电脑只是断了网、恢复后才报「没写进去」（等账套 / 普通失败）：撤掉，不排回去。"""
