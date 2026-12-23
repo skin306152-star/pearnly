@@ -15,6 +15,7 @@ import pytest
 
 from account_rules_fixture import cost_method, isinfo
 from test_dbf_stock import _chain, _receipt
+from test_stock_balance_native import _set
 from test_stock_location import _buy, _item, _purchase, _rows, _sale, _sell, _stloc, acct  # noqa: F401
 
 HEAD = "202601010RR0000009     1"  # 当前批
@@ -150,6 +151,20 @@ def test_a_purchase_stamps_the_master_movement_date_like_native(acct):
     res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")]))
     assert res.ok, res.error
     assert _rows(acct, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == dt.date(2026, 1, 15)
+
+
+@pytest.mark.parametrize("kind", ["RR", "HP", "IV", "HS"])
+def test_a_document_dated_before_the_last_movement_leaves_the_master_date_like_native(acct, kind):
+    """原生补录较早日期的单不把主档最后变动日往回拨（12-23：手工录的 RR2400228、HP0000333）。"""
+    late = dt.date(2026, 12, 31)
+    _set(acct, "STMAS", "STKCOD", "ICE01", LASUPD=late)
+    if kind in ("RR", "HP"):
+        res = _buy(acct, _purchase([_item("ICE01", 2, 20.0, "stock_item")], doctype=kind))
+    else:
+        res = _sell(acct, _sale([_item("ICE01", 1, 20.0, "stock_sale")], doctype=kind))
+    assert res.ok, res.error
+    assert _rows(acct, "STCRD", DOCNUM=res.docnum)[0]["DOCDAT"] < late
+    assert _rows(acct, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == late
 
 
 # —— 每件存货按自己的计价方法走链（12-23，D-18；依据：同一家公司两份真实账套副本里 Express 自己写的约 34 万行出库逐行重放，金额到分一致）——

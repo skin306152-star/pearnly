@@ -802,6 +802,18 @@ def test_service_lines_of_a_refund_are_written_and_hung_on_the_original_like_nat
     assert _rows(book, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == _rows(book, "ARTRN", DOCNUM=res.docnum)[0]["DOCDAT"]
 
 
+def test_a_refund_dated_before_the_last_movement_leaves_the_master_date(book):
+    from test_stock_balance_native import _set
+    original = _sold_with_services(book)
+    late = dt.date(2027, 12, 31)
+    _set(book, "STMAS", "STKCOD", "ICE01", LASUPD=late)
+    payload = _mixed()
+    payload["refund"].update(against=original, against_total="174.90")
+    payload["items"][0].update(amount="93.46", unit_price="93.46")
+    assert _write(book, payload).ok
+    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == late
+
+
 def test_a_refund_of_only_non_stock_lines_leaves_the_stock_alone(book):
     payload = _refund(total="53.50", base="50.00", vat="3.50")
     payload["items"] = [{"name": "ค่าบริการ", "qty": "1", "unit_price": "50.00", "amount": "50.00", "unit": "",

@@ -11,7 +11,7 @@
   REIMBURSE ``\\x00``；MREMBAL / MREMVAL 记这件品的主档结存（调拨不改全仓结存）；
 - 各仓结存 STLOC：调出仓 LOCBAL 与当期数量减、调入仓加；调入仓没有这件品的行就新建（只有品码、仓、数量、STATUS A）；
   **不动日期栏、不动金额栏**（原生如此）；
-- 商品主档 STMAS 不动；不写凭证；ISRUN 的 RL 号 +1（单据簿 DOCTYP / PREFIX 都是 RL，没有科目、日记账空）。
+- 商品主档 STMAS 不动（分仓计价的账套推最后变动日 LASUPD）；不写凭证；ISRUN 的 RL 号 +1（单据簿 DOCTYP / PREFIX 都是 RL，没有科目、日记账空）。
 - 单号同 CC 写的其他库存单：``RL`` + 佛历年月日 + ``-`` + 当日序号。
 - 批次链（MLOTNUM）不写：原生 RL 的 MLOTNUM 指 Express 自己的先进先出批次，录别的单时 Express 还会重排旧行（4.6b），
   同 CC 写的其他库存单交给 Express「计算成本」排。
@@ -340,6 +340,8 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             if by_wh:
                 stock_sale.move_stmas(account_dir, stkcod, 0, 0, fields={"MLOTNUM": stock_chain.stored_head(chains[in_key])},
                                       lots=(chains[in_key].bal, chains[in_key].val), rec=rec)
+            if loc_cost:  # 分仓计价的原生调拨把主档最后变动日推到单据日（12-23，语料界面录 6 件全是）；不分仓计价的主档一栏不动（10-26 实录）
+                stock_sale.mark_moved(account_dir, stkcod, docdat, rec=rec)
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
         table.close()
