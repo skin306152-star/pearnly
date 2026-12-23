@@ -228,6 +228,10 @@
         "role": "helper",
         "note": "只打印本批真机单，不拦"
       },
+      "host_note": {
+        "role": "helper",
+        "note": "只打印生产机状态（缓存、交换区、备份、慢接口），不拦"
+      },
       "e2e_gate": {
         "gate": [
           "e2e-after-deploy"
