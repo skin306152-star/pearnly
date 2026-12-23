@@ -296,6 +296,12 @@ REASONS = {
         'The POS daily total is not in the expected form. Import the POS export again',
         'POS 日計のデータ形式が正しくありません。POS エクスポートを取り込み直してください',
     ),
+    "QTY_DECIMALS": (
+        '数量小数位超过账套设置',
+        'จำนวนมีทศนิยมเกินที่ชุดบัญชีกำหนด',
+        'Quantity has more decimal places than the account set allows',
+        '数量の小数桁数が会計データの設定を超えています',
+    ),
     "READBACK_VERIFY_FAILED": (
         '写入后校验不一致，已撤回，将自动重试',
         'ข้อมูลที่ตรวจสอบหลังบันทึกไม่ตรงกัน ระบบยกเลิกรายการแล้วและจะลองใหม่อัตโนมัติ',

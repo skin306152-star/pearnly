@@ -1310,6 +1310,7 @@ Quantity counted this time,本次实盘数量
 Quantity differences,数量差异
 "Quantity differences, largest first. Grey is the book quantity, the coloured bar is what was counted — hover a bar to see the item, the place and the exact amounts.",数量差异，差得最多的排在最前。灰柱是账面数量、彩柱是实盘数量；鼠标放到柱子上能看到商品、仓位和具体数量。
 "Quantity differences, largest first. Grey is the book quantity, the coloured bar is what was counted: short comes up shorter than grey, over runs past it.",数量差异，差得最多的排在最前。灰条是账面数量，彩条是实盘数量：少了比灰条短，多了会压过灰条。
+Quantity has more decimal places than the account set allows,数量小数位超过账套设置
 Quantity must be greater than 0,数量须大于 0
 Quantity must be greater than zero,数量必须大于 0
 Query,查询
@@ -2673,6 +2674,7 @@ express.error.OPERATOR_UNAVAILABLE,此电脑不能代录 Express
 express.error.PARTY_TYPE_NOT_FOUND,Express 中没有此类型
 express.error.PAYLOAD_INVALID,CC 桌面版无法读取此发票，请核对字段后重新提交
 express.error.POS_INVALID,POS 日汇总的数据格式不对，请重新导入 POS 导出
+express.error.QTY_DECIMALS,数量小数位超过账套设置
 express.error.READBACK_VERIFY_FAILED,写入后校验不一致，已撤回，将自动重试
 express.error.REFUND_CUSTOMER_NOT_COPIED,原年度账套的现金客户档没能复制过来
 express.error.REFUND_EXCEEDS_ORIGINAL,退货数量超过原单销售数量

@@ -1411,6 +1411,7 @@ Pushing to this ERP is not supported.,この ERP への送信には対応して�
 Quantity,数量
 Quantity counted this time,今回の実地数量
 Quantity differences,数量差異
+Quantity has more decimal places than the account set allows,数量の小数桁数が会計データの設定を超えています
 Questions,質問
 Queued,待機中
 "Queued, {0} ahead",順番待ち · 前に {0} 件
@@ -3783,6 +3784,7 @@ intake.error.PAYLOAD_INVALID,CC デスクトップがこの伝票を読み取れ
 intake.error.PERIOD_LOCKED,会計期間は Express で締め済みです
 intake.error.POS_INVALID,POS 日計のデータ形式が正しくありません。POS エクスポートを取り込み直してください
 intake.error.PRIOR_DOC_STILL_IN_ERP,この伝票の前の版が Express に残っています。Express で削除するか「このまま送信」を選んでください
+intake.error.QTY_DECIMALS,数量の小数桁数が会計データの設定を超えています
 intake.error.READBACK_VERIFY_FAILED,書き込み後の確認が合わず元に戻しました。自動で再試行します
 intake.error.REFUND_CUSTOMER_NOT_COPIED,前年度の会計データから現金顧客を複製できません
 intake.error.REFUND_EXCEEDS_ORIGINAL,返品数量が販売数量を超えています
