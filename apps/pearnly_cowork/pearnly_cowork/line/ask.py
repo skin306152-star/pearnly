@@ -526,7 +526,7 @@ def step(line_user_id, data, reply_token):
                 messages.append(_reading(state, said) if said and not ticket
                                 else {"type": "text", "text": _("This option is no longer current")})
         elif ticket and ticket.get("stage") == ITEMS:
-            _items_answer(payload, state, ticket, data, messages)
+            _items_answer(payload, state, ticket, items.answer(payload, data), messages)
         else:
             messages.append({"type": "text", "text": _("This option is no longer current")})
         if not state.get("current"):
@@ -539,10 +539,13 @@ def step(line_user_id, data, reply_token):
     send(line_user_id, messages, reply_token)
 
 
-def _items_answer(payload, state, ticket, data, messages):
-    """按行追问的一个回答（点按钮，或列着序号时打的数字 `items.typed_choice`）：问完了接着出卡前判定，点了取消就取消这张。"""
-    status, replies = items.answer(payload, data)
+def _items_answer(payload, state, ticket, answered, messages):
+    """按行追问的一个回答 ``(状态, 消息)``（点按钮 `items.answer`，或列着序号时打的数字 `items.typed`）：问完了接着出卡前判定，点了取消就取消
+    这张；不认的旧按钮后面重带当前这道题（:func:`_prompted`）。"""
+    status, replies = answered
     messages.extend(replies)
+    if status == items.STALE:
+        messages.extend(items.renew(payload))
     if status == items.DONE:
         ticket.setdefault("answers", []).extend(items.finish(payload))
         _precheck(payload, ticket, messages)
@@ -563,9 +566,9 @@ def text(line_user_id, message, reply_token) -> bool:
         ticket = state.get("current") or {}
         messages = []
         if ticket.get("stage") == ITEMS:
-            data = items.typed_choice(payload, message)
-            if data:
-                _items_answer(payload, state, ticket, data, messages)  # 列着序号时打数字＝点那个按钮
+            answered = items.typed(payload, message)
+            if answered:
+                _items_answer(payload, state, ticket, answered, messages)  # 列着序号时打数字＝点那个按钮
                 if not state.get("current"):
                     _run(payload, messages)
             else:

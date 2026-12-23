@@ -783,6 +783,114 @@ class LineAskTest(unittest.TestCase):
                         ask.step("U1", self.last()["quickReply"]["items"][1]["action"]["data"], "tok")
                     self.assertEqual([message["card"] for message in self.sent[-1] if message.get("type") == "flex"], ["H1"])
 
+    # ── 旧按钮（D-42，12-23）──
+
+    def press(self, message, index):
+        """点这条消息上的第 ``index`` 个按钮（-1 是【取消】）。"""
+        ask.step("U1", message["quickReply"]["items"][index]["action"]["data"], "tok")
+        return self.last()
+
+    def two_tickets(self, second=("Cup",)):
+        """H1 问物料 Box、H2 问物料 Cup，一次发两张；回 H1 的第一题。"""
+        self.store.clear()
+        self.kept.clear()
+        self.saved.clear()
+        self.dropped.clear()
+        self.sent.clear()
+        item = lambda name: {"kind": "item", "subject": "purchase|t|" + name, "label": name}
+        place = lambda *codes: {"kind": "location", "subject": "loc", "label": "Warehouse", "options": [{"code": c, "name": c} for c in codes]}
+        self.rows = {"H1": [item("Box"), place("01", "02")], "H2": [*map(item, second), place("08", "09")]}
+        self.arrive("H1", "H2")
+        return self.last()
+
+    def stays_put(self, old):
+        """正问着 H2，点 ``old`` 那条上的每个按钮：不记答案、不取消，回已失效，再出一次 H2 这道题。"""
+        question, saved = self.last(), list(self.saved)
+        for index in range(len(old["quickReply"]["items"])):
+            self.press(old, index)
+            self.assertEqual(self.sent[-1], [{"type": "text", "text": "This option is no longer current"}, question], index)
+            self.assertEqual((self.saved, self.dropped, self.payload()["tickets"]["current"]["name"]), (saved, [], "H2"))
+
+    def test_buttons_of_the_ticket_before_never_answer_or_cancel_the_one_being_asked(self):
+        """上一张票每一步上的按钮（整张、逐项、允许负库存、选已有的序号、仓、【取消】），问到下一张的同一步时点：下一张不动，照常能答。"""
+        find = lambda history, *a: [{"code": f"{history}-{n}", "name": f"{history} item {n}"} for n in (1, 2)]
+        side = items._side
+        self.enterContext(mock.patch.object(items, "_side", side_effect=lambda name: find if name == "search" else side(name)))
+        # 每条路：在 H1 上依次点第几个按钮，点到哪一条的按钮拿来当旧按钮
+        paths = {"whole": [1, 0], "row": [2, 1, 0], "listed": [2, 2, 1, 0], "negallow": [0, 1, 0]}
+        for name, path in paths.items():
+            for step in range(len(path)):
+                with self.subTest(path=name, step=step):
+                    message = self.two_tickets()
+                    old = None
+                    for at, index in enumerate(path):
+                        old = message if at == step else old
+                        message = self.press(message, index)
+                    for index in path[:step]:   # H2 走到同一步
+                        message = self.press(message, index)
+                    self.stays_put(old)
+                    for index in path[step:]:   # 眼前这道题照常能答完
+                        message = self.press(message, index)
+                    self.assertEqual([card["card"] for card in self.cards_sent()], ["H1", "H2"])
+                    self.assertEqual({history for history, _answers in self.saved}, {"H1", "H2"})
+
+    def test_a_card_button_of_another_ticket_only_touches_that_ticket(self):
+        """卡片上的按钮一直能点：正问着 H2，点 H1 卡上的【保存】【取消】【查看结果】，只动 H1，H2 的题原样在等、照常能答。"""
+        self.press(self.press(self.two_tickets(), 1), 0)
+        question, held = self.last(), self.payload()
+        self.assertEqual(held["tickets"]["current"]["name"], "H2")
+        touched = []
+        with mock.patch.object(handlers.binding, "enabled", return_value=True), \
+                mock.patch.object(handlers, "_usable", return_value=True), \
+                mock.patch.object(handlers, "_as", side_effect=lambda user, work: work()), \
+                mock.patch.object(save, "reply", side_effect=lambda name, token, cancel=False: touched.append((name, cancel))), \
+                mock.patch.object(save, "show", side_effect=lambda name, token: touched.append((name, "show"))):
+            for action in ("cowork_save", "cowork_cancel", "cowork_result"):
+                self.assertTrue(handlers._postback("U1", "a@x", f"a={action}&n=H1", "tok"))
+                self.assertEqual(self.payload(), held, action)
+        self.assertEqual(touched, [("H1", False), ("H1", True), ("H1", "show")])
+        self.press(question, 1)
+        self.assertEqual(self.saved[-1][0], "H2")
+
+    def test_a_number_from_an_earlier_search_does_not_choose_another_item(self):
+        """同一张票里换了搜索词：点上一组的序号不记成新一组的第几个；打的序号认眼前这一组。"""
+        found = {"": [], "box": ["B-1", "B-2"], "cup": ["C-1", "C-2"]}
+        find = lambda history, text, *a: [{"code": code, "name": code} for code in found[text]]
+        side = items._side
+        self.enterContext(mock.patch.object(items, "_side", side_effect=lambda name: find if name == "search" else side(name)))
+        self.press(self.press(self.two_tickets(), 2), 2)   # 逐项 → 选已有：请打字
+        self.type("box")
+        old = self.last()
+        self.type("cup")
+        question = self.last()
+        self.press(old, 0)
+        self.assertEqual(self.sent[-1], [{"type": "text", "text": "This option is no longer current"}, question])
+        self.assertEqual(self.saved, [])
+        self.type("2")
+        self.assertEqual(self.saved[-1][1][0]["value"], "C-2")
+
+    def test_a_question_open_since_before_the_buttons_had_numbers_is_asked_again(self):
+        """这版上线那一刻正答到一半：会话里的题、按钮都没有号。点了（含【取消】）回已失效、随即重出这一项，新按钮能点，不卡到会话过期。"""
+        for deep in (False, True):
+            for index in (0, -1):
+                message = self.two_tickets()
+                if deep:
+                    message = self.press(message, 2)
+                payload = self.payload()
+                payload["items"].pop("q")
+                stripped = json.loads(json.dumps(message))
+                for item in stripped["quickReply"]["items"]:
+                    item["action"]["data"] = item["action"]["data"].split("&n=")[0]
+                payload["tickets"]["current"]["prompt"] = stripped
+                self.store["U1"]["payload"] = payload
+                self.press(stripped, index)
+                self.assertEqual((self.sent[-1][0]["text"], self.saved, self.dropped), ("This option is no longer current", [], []))
+                self.assertEqual(self.last()["text"], message["text"])
+                self.press(self.last(), 1)
+                self.assertEqual(self.saved[-1][0], "H1")
+
+    # ── 边界 ──
+
     def test_line_reaches_assistant_only_through_line_ticket(self):
         """架构登记 line → assistant（11-19）只为出卡前的提问：line 域只许导入 `assistant.precheck_source`、只调它的 `line_ticket`。"""
         import ast

@@ -183,10 +183,13 @@ class LineItemsTest(unittest.TestCase):
         _status, row = self.tap(first, "each")
         self.tap(row, "pick")
         self.items.search(self.payload, "ice")
+        _status, stale = self.tap(row, "newOne")  # 列过一组之后，之前那条上的按钮已失效（12-23 D-42）
+        self.assertEqual(stale["text"], "This option is no longer current")
+        row = self.items.search(self.payload, "zzz")[-1]  # 没找到：这一行的题重新出，按钮是新的
         _status, neg = self.tap(row, "newOne")
         _status, nxt = self.tap(neg, NO)
         self.assertEqual(nxt["text"].splitlines()[-1], "2/2 · Bag")
-        self.assertIsNone(self.items.typed_choice(self.payload, "1"))
+        self.assertIsNone(self.items.typed(self.payload, "1"))
         self.assertIsNone(self.items.search(self.payload, "ice"))
 
     def test_cancel_stops_this_document_and_records_nothing(self):
@@ -286,8 +289,9 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(listed["text"].splitlines()[:2], ["Choose the item", "1. P01 Item 01"])
         self.assertNotIn("Type the item name or code to find it", listed["text"])
         self.assertEqual(self.labels(listed), [str(n) for n in range(1, 13)] + ["Cancel"])
-        self.assertEqual(self.items.typed_choice(self.payload, "12"),
-                         "a=cowork_item&v=o&i=0&k=11")  # 列着序号时打数字＝点那个
+        typing = json.loads(json.dumps(self.payload))
+        self.assertEqual(self.items.typed(typing, "12"), (self.items.DONE, []))  # 列着序号时打数字＝点那个
+        self.assertEqual(self.saved.pop()[1][0]["value"], "P12")
         _status, done = self.tap(listed, "12")
         self.assertEqual(self.saved[-1][1][0]["value"], "P12")
         self.items.finish(self.payload)
@@ -310,7 +314,7 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(ask["text"].splitlines(), ["choice.why.location", "Shop · IVH8", "choice.ask.location",
                                                     "Type the warehouse name or code to find it"])
         self.assertEqual(self.labels(ask), ["Cancel"])
-        self.assertIsNone(self.items.typed_choice(self.payload, "13"))  # 没列序号：打的数字是编号，交给找
+        self.assertIsNone(self.items.typed(self.payload, "13"))  # 没列序号：打的数字是编号，交给找
         found = self.items.search(self.payload, "13")[-1]
         self.assertEqual(found["text"].splitlines()[1:], ["1. 13 Store 13"])
         self.payload = json.loads(json.dumps(self.payload))
