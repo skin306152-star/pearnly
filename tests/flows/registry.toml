@@ -4767,7 +4767,7 @@ covers = [
 
 [[flow]]
 id = "erp.cc.guide.stopped-express"
-title = "ERP 版 CC 直写销售（本地 Express）：写入时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70）"
+title = "ERP 版 CC 直写采购（本地 Express）：写入时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70）"
 module = "scripts/flows/erp_cc_guide_stopped_express.py"
 product = "erp"
 start = "/assistant"
