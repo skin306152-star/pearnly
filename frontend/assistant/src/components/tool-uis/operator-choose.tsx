@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { guide, op, steps } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught } from "@/lib/caught";
+import { enteredDocs } from "@/lib/operator-docs";
 import { AskCard } from "./ask-card";
 import { type AskItem, type AskQuestion, type AskResult, answeredLine, docAnswers, docItemQuestion, itemsOfNeeded, withConditions } from "./ask-shared";
 import { CardLine } from "./card-frame";
@@ -76,7 +77,9 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const phase = cardPhase(part);
   const asking = phase === "ask";
   const action = useCardAction(props.toolCallId);
-  const docs = useMemo(() => roundDocs(input), [input]);
+  // 卡还开着时其中一张迟到的回执补上了单号：不再问它（编号没变，服务端换不了这张卡的内容）
+  const entered = useAuiState((s) => (asking ? [...enteredDocs(s.thread.messages).keys()].join(",") : ""));
+  const docs = useMemo(() => roundDocs(input).filter((doc) => !entered.split(",").includes(doc.doc_id)), [input, entered]);
   const docKey = [...docs.map((doc) => doc.doc_id), ...(input.stopped?.doc_ids ?? [])].join(",");
   const superseded = useAuiState((s) => asking && laterRound(s.thread.messages, props.toolCallId, String(input.task ?? ""), docKey.split(",")));
   const unknown = useMemo(() => docs.filter(isUnknown), [docs]);
@@ -112,7 +115,7 @@ export const OperatorChooseCard: ToolCallMessagePartComponent = (props) => {
   const title = stopped ? [op.section.handle, op.docCount(docs.length)].join(" · ") : docs.length > 1 ? op.docCount(docs.length) : single;
   const resuming: CardButton[] = stopped ? resumeButtons({ task: String(input.task ?? ""), reason: stopped.reason }, canAuthorize, action, false) : [];
 
-  if (resultOf<{ merged: boolean }>(props.result)?.merged || superseded) return null;  // 同一轮后到的单并进了新卡 / 重交后又停下出了新一轮：这张不画
+  if (resultOf<{ merged: boolean }>(props.result)?.merged || superseded || !docs.length) return null;  // 同一轮后到的单并进了新卡 / 重交后又停下出了新一轮：这张不画
   if (!asking) {
     // 答过 / 失效 / 已取消：一行（答过写所选，刷新后没有本页的所选时写「继续」= 已交回接着录），展开看这几张单
     const answer = phase === "answered" ? (sent ? answeredLine(sent) : "") || op.resume

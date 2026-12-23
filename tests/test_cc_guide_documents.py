@@ -75,6 +75,9 @@ _module("pearnly_core.express_operator", __path__=[str(ROOT / "apps/pearnly_core
 UNAVAILABLE = {}   # {公司: 原因码}：代录此刻承接不了的账本（`express_operator.products.unavailable`）
 _module("pearnly_core.express_operator.products", unavailable=lambda company, user: UNAVAILABLE.get(company, ""))
 sys.modules["pearnly_core.express_operator"].products = sys.modules["pearnly_core.express_operator.products"]
+SEEN = {}   # {单据: 任务单据行此刻的结论}（`express_operator.feed.outcomes`，它自己的用例在 test_express_operator_feed）
+_module("pearnly_core.express_operator.feed", outcomes=lambda session_id, ids: {d: dict(SEEN[d]) for d in ids if d in SEEN})
+sys.modules["pearnly_core.express_operator"].feed = sys.modules["pearnly_core.express_operator.feed"]
 _module("pearnly_core.express_operator.api",
         hand_in=lambda company, task, doc_ids, again=None: HANDED.append((company, task, list(doc_ids))) or {"handed": len(doc_ids)})
 
@@ -764,6 +767,27 @@ class Walk(Base):
         run.confirm(name, found["version"], found["review"]["seen"])
         self.assertEqual(HANDED, [("CO1", "TK1", ["I:1", "I:2"])])
         self.assertEqual(self.confirmed, [])  # 代录不调直写的确定
+
+    def test_the_operator_result_says_what_the_task_row_says(self):
+        """D-35（12-23 真机）：上面写待处理 / 结果不明，下面的结果卡写「单据在代录中 · 已跳过」。代录的单有结论就照任务的单据行说；
+        产品已说写进账本的不改；没有结论的照产品说；直写不看任务。"""
+        owned = {"doc_id": "I:1", "status": "held", "reason_text": "With the computer", "wait": False}
+        stored = {"status": "started", "docs": ["I:1", "I:2"], "write": ["I:1", "I:2"], "held": []}
+        done = {"doc_id": "I:2", "status": "entered", "docnum": "RR9"}
+        self.addCleanup(SEEN.clear)
+        doc = Doc(session_id="S1")
+        for mode, seen, want in (
+                ("operator", {"status": "failed", "reason_text": "No item"}, {"doc_id": "I:1", "status": "failed", "reason_text": "No item"}),
+                ("operator", {"status": "unconfirmed", "reason_text": "Check first"}, {"doc_id": "I:1", "status": "unconfirmed", "reason_text": "Check first"}),
+                ("operator", {"status": "entered", "docnum": "RR1"}, {"doc_id": "I:1", "status": "entered", "docnum": "RR1"}),
+                ("operator", None, owned), ("operator again", {"status": "failed", "reason_text": "old"}, {"doc_id": "I:1", "status": "queued"}), ("direct", {"status": "failed", "reason_text": "No item"}, owned)):
+            with self.subTest(mode=mode, seen=seen):
+                SEEN.clear()
+                SEEN.update({"I:2": {"status": "failed", "reason_text": "late"}, **({"I:1": seen} if seen else {})})
+                now = want if mode == "operator again" else owned  # 单据页又交回去了：任务的行还是上一次的，照产品说的
+                with mock.patch.object(documents, "_call", lambda path, ctx, ids: {"rows": [dict(now), dict(done)], "wait": False}):  # noqa: B023
+                    found = documents.result.__wrapped__(PURCHASE, doc, {}, {**stored, "mode": mode.split()[0]})
+                self.assertEqual(found["rows"], [want, done])
 
     def test_a_ticket_changed_elsewhere_after_review_is_not_written(self):
         name, found = self.to_review()

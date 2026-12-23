@@ -89,6 +89,9 @@ export type OperatorEnd = {
   report?: { filename?: string; url?: string };
 };
 
+/** 代录任务在录（服务端 ``pop_<任务>_st_run_…``）：带上此刻还等着人点的卡片编号（别的单停下等人、这张还在录）；引擎的那种没有。 */
+export type OperatorRunning = { operator_cards?: string[] };
+
 /** 对话页收到的全部事件：引擎事件 + 本站事件（类型以 pearnly. 开头）。 */
 /** 被停掉的半段回复（批 A ④，服务端 assistant/stopped.py）：点了停止、引擎没出正式回复时推送线程记下的那段，刷新、换设备后
  *  照样画成一条「已停止」的回复。本站事件，编号带 pstop_ 前缀；event_id 是原来那条回复的编号。 */
