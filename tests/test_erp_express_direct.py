@@ -5451,6 +5451,17 @@ class PosDaySummaries(Base):
             self.assertEqual(companies._rd_vat("0105545112901", network=True), "")
         self.assertEqual(companies._rd_vat(""), "")
 
+    def test_an_upgrade_drops_the_old_not_found_answers_only(self):
+        """旧版误存的「查不到」升级时清掉，查到了的留着：不然人点「查询」核对，读到的还是旧的错结果。"""
+        from pearnly_erp_portal.patches import v1_39_drop_failed_tax_lookups as patch
+
+        for there, want in ((True, [("ERP Tax Lookup Cache", {"is_success": 0})]), (False, [])):
+            deleted = []
+            with mock.patch.object(frappe.db, "table_exists", lambda table: there, create=True), \
+                    mock.patch.object(frappe.db, "delete", lambda table, filters: deleted.append((table, filters)), create=True):
+                patch.execute()
+            self.assertEqual(deleted, want)
+
     def test_the_tax_office_is_asked_at_night_and_never_while_someone_waits(self):
         """12-23：准备日汇总时当场问税务局，连不上时点一次提交要等 40 秒。单据准备只看记着的，每晚合成前才去问。"""
         companies, asked = self.pos_day.companies, []
