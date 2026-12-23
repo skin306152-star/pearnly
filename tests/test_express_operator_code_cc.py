@@ -1094,6 +1094,13 @@ class StartTakesTheWholeListTests(Base):
         self.assertEqual((whole["kind"], whole["docs"], [q["docs"] for q in each]),
                          ("operator_again_all", ["D060", "D061"], [["D060"], ["D061"]]))
 
+    def test_the_task_is_read_the_way_a_real_document_allows(self):
+        # 实验栈 12-23：真的任务记录不能用下标取字段（替身是字典，能取）——卡片整张出不来
+        from pearnly_core.express_operator import guide_start
+        real = frappe.get_doc(tasks.DOCTYPE, self.task)
+        only_get = type("Document", (), {"get": lambda _self, key, default=None: real.get(key, default)})()
+        self.assertEqual(guide_start.listed_entered(only_get)[0]["docs"], ["D060", "D061"])
+
     def test_until_answered_an_entered_ticket_is_neither_written_nor_skipped(self):
         planned, why = self.reasons()
         self.assertEqual(why, {"D060": "held", "D061": "held"})

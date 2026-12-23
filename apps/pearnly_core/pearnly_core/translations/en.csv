@@ -351,6 +351,7 @@ Ended the guided entry,Ended the guided entry
 Ending the guided entry,Ending the guided entry
 Endpoint,Endpoint
 Enter again,Enter again
+Enter all again,Enter all again
 Enter conversion,Enter conversion
 "Enter the display name, DMS account and password. Issue bind codes after saving.","Enter the display name, DMS account and password. Issue bind codes after saving."
 Enter the first name,Enter the first name
@@ -606,6 +607,7 @@ Nothing to show,Nothing to show
 "Number, date or amount is invalid","Number, date or amount is invalid"
 OK,OK
 Once disabled its DMS pushes stop and the LINE binding is released,Once disabled its DMS pushes stop and the LINE binding is released
+One by one,One by one
 One default connection per account and system type.,One default connection per account and system type.
 One row per salesperson/administrator: each has their own DMS credentials and gets their own LINE bind code,One row per salesperson/administrator: each has their own DMS credentials and gets their own LINE bind code
 Only a company admin can top up or change the subscription,Only a company admin can top up or change the subscription
@@ -845,6 +847,7 @@ Site finalization failed,Site finalization failed
 Site is missing setting: {0},Site is missing setting: {0}
 Size And Permission Check,Size And Permission Check
 Skip,Skip
+Skip all,Skip all
 Skipped,Skipped
 Source,Source
 Source Attachment,Source Attachment
@@ -1350,6 +1353,7 @@ guide.line.search.mrerpMenu,Type the menu name or code to find it
 guide.line.search.party,"Type the name, code or tax ID to find it"
 guide.line.search.stockGroup,Type the inventory account group name or account code to find it
 guide.line.search.unit,Type the unit name or code to find it
+guide.more_documents,{0} more documents
 guide.option.business.follow,Post as on the document
 guide.option.business.skip,Skip
 guide.option.cost_basis.given,Enter unit cost
@@ -1368,6 +1372,9 @@ guide.option.item.__expense__,Expense
 guide.option.new,New
 guide.option.operator_again.again,Enter again
 guide.option.operator_again.skip,Skip
+guide.option.operator_again_all.again,Enter all again
+guide.option.operator_again_all.each,One by one
+guide.option.operator_again_all.skip,Skip all
 guide.option.operator_month.stay,This month
 guide.option.operator_other.follow,Include in this entry by invoice date
 guide.option.operator_other.skip,Not this time
@@ -1400,6 +1407,7 @@ guide.q.mrerp_menu,MR.ERP import menu
 guide.q.new_item,New product
 guide.q.new_party,New counterparty
 guide.q.operator_again,Posted
+guide.q.operator_again_all,Posted
 guide.q.operator_dialog,Express prompt
 guide.q.operator_form,Document menu
 guide.q.operator_month,Month
