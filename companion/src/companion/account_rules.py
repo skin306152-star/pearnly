@@ -295,6 +295,16 @@ def party_salesman(account_dir, code: str) -> str:
 
     销售单的销售员照 Express 自己的做法取客户档上的（覆盖表 G-A15，11-12：原生赊销单 90%、现销单 93.5% 带销售员、客户档 59% 带，
     S 盘副本 1033 套只读统计；以前直写完全不写）。不问、不显示、不加载荷键。"""
+    return _customer_value(account_dir, code, "SLMCOD")
+
+
+def party_area(account_dir, code: str) -> str:
+    """客户档上的地区（``ARMAS.AREACOD``）；没有这一栏、没填、查不到客户都是空。界面录的现销、赊销、退货单头都带地区，客户档上有的
+    几乎没有空着的（约 2.2 万张里 5 张，12-23）；现金客户也一样。"""
+    return _customer_value(account_dir, code, "AREACOD")
+
+
+def _customer_value(account_dir, code: str, field: str) -> str:
     code = str(code or "").strip()
     if not code:
         return ""
@@ -305,13 +315,13 @@ def party_salesman(account_dir, code: str) -> str:
     if t is None:
         return ""
     try:
-        if "SLMCOD" not in {name.upper() for name in t.field_names}:
+        if field not in {name.upper() for name in t.field_names}:
             return ""
         for r in _party_rows(account_dir, t, "ARMAS", code):
             if str(_gv(r, _PARTY["ARMAS"])) == code:
-                return str(_gv(r, "SLMCOD"))
+                return str(_gv(r, field))
         pending = _pending_party(t, "ARMAS", code)  # 本单随单新建的客户（记录期间）
-        return str(_gv(pending, "SLMCOD")) if pending is not None else ""
+        return str(_gv(pending, field)) if pending is not None else ""
     finally:
         t.close()
 

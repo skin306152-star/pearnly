@@ -209,9 +209,11 @@ def rdocnum(against: str, seq) -> str:
 # ── 写前只读：原单 ─────────────────────────────────────────────────────────────────────────────────────
 
 
-def original(account_dir, against: str, against_total: Decimal) -> str:
-    """ARTRN 里这张原单（现销 HS、没作废）→ 它的客户码；找不到 / 含税合计对不上抛 :class:`Refused`。"""
-    with _lookup(account_dir, "ARTRN", [("DOCNUM", [against])]) as (found, _table):
+def original(account_dir, against: str, against_total: Decimal, held: Optional[Dict[str, str]] = None) -> str:
+    """ARTRN 里这张原单（现销 HS、没作废）→ 它的客户码；找不到 / 含税合计对不上抛 :class:`Refused`。给了 ``held`` 就把退货单头要照带的
+    地区、销售员放进去（同一次读，不另读一遍）。"""
+    with _lookup(account_dir, "ARTRN", [("DOCNUM", [against])]) as (found, table):
+        names = _fields(table)
         rows = [r for r in found if _text(r, "DOCNUM") == against and _text(r, "RECTYP") == ORIGINAL_RECTYP
                 and _text(r, "DOCSTAT") != "C"]
     if not rows:
@@ -219,7 +221,16 @@ def original(account_dir, against: str, against_total: Decimal) -> str:
     found = _dec(rows[0]["NETAMT"])
     if abs(found - against_total) > _TOLERANCE:
         raise Refused(ERR_ORIGINAL_CHANGED, f"cash sale {against} totals {found} in Express, ERP has {against_total}")
+    if held is not None:
+        held.update({name: _text(rows[0], name) for name in ("AREACOD", "SLMCOD") if name in names})
     return _text(rows[0], "CUSCOD")
+
+
+def carried(account_dir, held: Dict[str, str], cuscod: str) -> Dict[str, str]:
+    """退货单头照原单带的地区与销售员（界面录的退货单 98% 与原单相同，12-23）。``held``：核原单时顺带读到的（:func:`original` 的 ``held``）；
+    原单不在这本账套（跨年）或那两栏空着的照客户档。"""
+    return {"AREACOD": held.get("AREACOD") or account_rules.party_area(account_dir, cuscod),
+            "SLMCOD": held.get("SLMCOD") or account_rules.party_salesman(account_dir, cuscod)}
 
 
 def existing(account_dir, entry, docdat) -> Optional[Tuple[str, str]]:
@@ -528,6 +539,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
                               error=f"accounting period of {docdat} is locked in Express")
     try:
         copied = None
+        held: Dict[str, str] = {}
         if entry.refund_cross_year:
             # 原单在上一年度的账套：照原生挂原单号与原单合计（ERP 记的），对方用载荷给的（现金客户），明细挂「AVGPR」
             cuscod = entry.customer_code
@@ -535,7 +547,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
                 copied = customer_from(entry.refund_against_book, cuscod, account_dir, today=docdat, userid=userid)
             lines = plan_cross_year(account_dir, entry, list(entry.items), locations)
         else:
-            cuscod = original(account_dir, entry.refund_against, Decimal(entry.refund_against_total))
+            cuscod = original(account_dir, entry.refund_against, Decimal(entry.refund_against_total), held)
             lines = plan(account_dir, entry, list(entry.items), locations)
     except Refused as exc:
         return DbfWriteResult(False, error_code=exc.code, error=str(exc))
@@ -556,7 +568,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
                 rec.append("ARMAS", _encodable(account_dir, "ARMAS", copied), native=False)
             vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
             docnum, gl_rows, cash_acc, line_modes, posted = _write_all(rec, account_dir, entry, cuscod, lines, docdate_be, docdat,
-                                                               vatprd, userid=userid, depcod=depcod, moves=moves, costing=costing)
+                                                               vatprd, userid=userid, depcod=depcod, moves=moves, costing=costing, held=held)
             arbal, notes = arbal_ops(account_dir, cuscod, docdat, PREFIX, Decimal(entry.total_amount))
             rec.extend(arbal)
             master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount),
@@ -662,7 +674,7 @@ def _readonly(account_dir, name: str):
 
 
 def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: str, docdat, vatprd, *, userid: str,
-               depcod: str, moves, costing=None) -> Tuple[str, List[Tuple[str, str, str, Decimal]], str, List[Dict], List[Dict]]:
+               depcod: str, moves, costing=None, held=None) -> Tuple[str, List[Tuple[str, str, str, Decimal]], str, List[Dict], List[Dict]]:
     """单头、明细、主档结存、销项税、凭证、计数器记进 ``rec``（不落盘）→ (单号, 写下的分录 [(SEQIT, 科目, 借贷, 金额)], 现金科目,
     逐行回执, GLJNLIT 分录行（调用方连同退款转账凭证的一起交 ``glbal_mark.ops``）)。各表的追加顺序、值与以前直写的一样（新旧逐字节可比）。"""
     base, vat, total = Decimal(entry.base_amount), Decimal(entry.vat_amount), Decimal(entry.total_amount)
@@ -679,6 +691,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
     vat_prename, vat_name, vat_tax = ((face.prename, face.name, face.tax_id) if face is not None
                                       else (entry.customer_prename, name, entry.customer_tax_id))
     flgvat, amount, aftdisc, total_, netval, netamt = amount_fields(True, has_vat, base, vat, total)
+    held = carried(account_dir, held or {}, cuscod)
 
     head = _readonly(account_dir, "ARTRN")
     try:
@@ -693,6 +706,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         "NETVAL": netval, "VATAMT": _f(vat), "NETAMT": netamt, "RCVAMT": netamt, "REMAMT": 0.0, "CSHRCV": 0.0,
         "IVCAMT": _f(entry.refund_against_total), "DOCSTAT": "N", "USERID": userid,
         "CNTYP": CNTYP_CASH, "SONUM": entry.refund_against, "CHGDAT": _dt.date.today(),
+        **{name: value for name, value in held.items() if value},
         # 免税部分（载荷 `vat_fields` 的 AMTRAT0）：单头同销项税记录也记一份（Express 原生，实录第 10 条）
         **({"AMTRAT0": _f(Decimal(entry.vat_fields["AMTRAT0"]))} if "AMTRAT0" in entry.vat_fields else {}),
         **audit_fields(docdat, depcod, has_vat, orgnum, settled=True), **({"NXTSEQ": str(len(lines))} if lines else {}),  # 全是非库存行：同 HS 表头模式
@@ -724,6 +738,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
             "STKDES": str(item.get("name") or "")[:50],
             **{name: value for name, value in out.fields.items() if name != "XUNITPR"},
             "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG,
+            **({"SLMCOD": held["SLMCOD"]} if held["SLMCOD"] else {}),  # 明细行的销售员同单头（原生 1,897 张全是）
             **({"VATCOD": EXEMPT_VATCOD} if item.get("vat_exempt") else {}),  # 免税行（含税额就是税前额，`_gross`）
         }, units.unit, line.loccod)
         stock_units.stamp(row, units)
@@ -752,6 +767,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
             "VATREC": S.ISVAT_VATREC_OUTPUT, "RECTYP": RECTYP, "VATPRD": vatprd, "VATDAT": docdat, "DOCDAT": docdat, "DOCNUM": docnum,
             "REFNUM": docnum, "DESCRP": _fit(vat_name, 60), "AMT01": _f(base), "VAT01": _f(vat), "DOCSTAT": "N",
             "TAXID": vat_tax, "PRENAM": vat_prename[:15], "ORGNUM": int(orgnum or 0), "SELF_ADDED": "N", "HAD_MODIFY": "N",
+            "DEPCOD": depcod,  # 部门同单头（12-15 补进货、销货时漏了退货）
             **given}.items() if key.upper() in columns}, native=False)
 
     cash_acc = _cash_account(account_dir, entry)

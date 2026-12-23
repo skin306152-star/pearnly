@@ -643,6 +643,7 @@ def _write_all(
             payterm = (duedat - docdat).days
     name = entry.customer_name
     salesman = account_rules.party_salesman(account_dir, entry.customer_code)
+    area = account_rules.party_area(account_dir, entry.customer_code)
     # 凭证表头与销项税记录的分店号 = 这家客户档的分店号(税表分店一栏;真账一致 99%+)。
     orgnum = master_create.party_orgnum(account_dir, "ARMAS", "CUSCOD", entry.customer_code)
     # 税表的称谓 / 名称 / 税号、单头地区、凭证摘要里的客户名：一律取这一档主档当下的值，不用票面识别出的（12-15 用户定，
@@ -699,9 +700,8 @@ def _write_all(
                 **({"PAYTRM": payterm} if "PAYTRM" in ar.field_names else {}),
                 # 销售员照 Express 取客户档上的（G-A15，11-12）；客户档没有就不写这一栏（同以前）
                 **({"SLMCOD": salesman} if salesman and "SLMCOD" in {f.upper() for f in ar.field_names} else {}),
-                # 地区照客户档（原生 69SINCER 97% 与主档一致；以前不写）
-                **({"AREACOD": face.area} if face is not None and face.area and "AREACOD" in {f.upper() for f in ar.field_names}
-                   else {}),
+                # 地区照客户档（原生 69SINCER 97% 与主档一致；以前不写）；现金客户与收银日汇总同样照客户档（以前漏了，12-23）
+                **({"AREACOD": area} if area and "AREACOD" in {f.upper() for f in ar.field_names} else {}),
                 **nxtseq_override,
             }
         , native=True)
