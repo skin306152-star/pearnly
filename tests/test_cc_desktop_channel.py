@@ -235,6 +235,21 @@ class Queue(Base):
         self.assertEqual(self.lease(newer)["jobs"][0]["payload"]["items"], [line])
         self.assertEqual(frappe.db.get_value(documents.JOB, job["job"], "payload"), stored)
 
+    def test_a_pack_receipt_leaves_as_pieces_for_an_older_desktop_only(self):
+        # D-49（12-23）：ERP 入库单走同一道交单闸，成本换成每个的；存着的不动
+        row = {"code": "P1", "name": "Tea", "qty": "2", "unit": "โหล", "loccod": "01", "factor": "12", "unit_cost": "120"}
+        payload = {"direction": "stock", "doctype": "JU", "account_set": "X", "payload_version": 7, "items": [{**row, "base_unit": "ชน"}]}
+        for name, version, sent in (("SE-1", 26, {"code": "P1", "name": "Tea", "qty": "24", "unit": "ชน", "loccod": "01", "unit_cost": "10"}),
+                                    ("SE-2", 28, row)):
+            self.report(self.office, version="1.12.49", payload_version=version)
+            job = jobs.enqueue(source_doctype="ERP Stock Entry", source_name=name, request_key="erp:" + name, actor="staff@x",
+                               book_key=contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5")), payload=payload,
+                               payload_version=7, label=name)
+            stored = frappe.db.get_value(documents.JOB, job["job"], "payload")
+            self.assertEqual(self.lease(self.office)["jobs"][0]["payload"]["items"], [sent])
+            self.assertEqual(frappe.db.get_value(documents.JOB, job["job"], "payload"), stored)
+            self.ack(self.office, job["job"])
+
     def test_a_job_the_product_no_longer_wants_is_cancelled_instead_of_leased(self):
         """领单前兜底（11-13 作废单）：产品声明了 ``still_wanted`` 且说这件不要了（来源单据已作废）——不交给电脑，撤掉、原因 voided，
         产品收到状态；没声明的站点照旧领。"""

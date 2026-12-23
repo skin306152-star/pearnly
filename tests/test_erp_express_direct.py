@@ -5202,6 +5202,13 @@ class StockEntries(Base):
                 self.stock.document("SE-2", "SE-2@x")  # 商品单位表里没有的单位：同 ERP 流水，报错不猜
         self.assertEqual(body["lines"], [{"code": "ICE-01", "name": "น้ำแข็ง", "qty": "3", "unit": "ลัง", "loccod": "01",
                                           "product": "P1", "factor": "12", "unit_cost": "120"}])
+        # 接着走完：这张真单据拼出的载荷带着记号，旧版领到的是个数与每个的成本（D-49）
+        from pearnly_core.express_rules.push import desktop_units
+
+        self.masters(self.computer([book()])[0], products=[{"code": "ICE-01", "name": "น้ำแข็ง", "kind": "stock", "unit": "01"}])
+        payload = self.stock.prepare(body, COMPANY, lambda company, chosen: None)["payload"]
+        sent = desktop_units.for_desktop(payload, 27)["items"][0]
+        self.assertEqual((payload["doctype"], sent["qty"], sent["unit"], sent["unit_cost"]), ("JU", "36", "01", "10"))
         self.assertEqual(base["lines"], [{"code": "ICE-01", "name": "น้ำแข็ง", "qty": "36", "unit": "ถุง", "loccod": "01",
                                           "product": "P1", "unit_cost": "10"}])
 
