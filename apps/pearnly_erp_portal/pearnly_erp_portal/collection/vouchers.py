@@ -36,10 +36,10 @@ def note(row, payments) -> str:
 
 
 def _state(row) -> str:
-    """状态词同收款列表与 LINE 回执（`contracts.STATUS_WORDS`），不用导出那套旧词。"""
+    """状态词同收款列表与 LINE 回执（`contracts.status_word`），不用导出那套旧词。"""
     if row.status == contracts.DRAFT:
         return _("erp.collection.status.draft")
-    return _(contracts.RESULT_UNKNOWN if contracts.result_unknown(row.status, row.reason) else contracts.STATUS_WORDS[row.status])
+    return _(contracts.status_word(row.status, row.reason, withdrawing=row.get("withdraw_requested")))
 
 
 def selected(params=None):
