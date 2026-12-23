@@ -1,0 +1,126 @@
+"""推往 MR.ERP 的票要人定的（`push.mrerp.questions`，12-23）：没读到买方的税票、没读到客户的税票停下问；答案写进要推的票面后分到对的菜单。"""
+import sys
+import types
+import unittest
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for app in ("pearnly_core", "pearnly_cowork"):
+    sys.path.insert(0, str(ROOT / "apps" / app))
+
+
+class Refused(Exception):
+    pass
+
+
+def refuse(message, *_a, **_k):
+    raise Refused(message)
+
+
+STORE = {}
+SEEN = [{"code": "0105546015062", "name": "บริษัท คู่ค้า จำกัด"}, {"code": "0105546015062", "name": "ชื่อเก่า"},
+        {"code": "0994000777001", "name": "Us"}]
+frappe = types.ModuleType("frappe")
+frappe.throw, frappe._ = refuse, lambda text, *a, **k: text
+frappe.db = types.SimpleNamespace(sql=lambda *a, **k: [types.SimpleNamespace(**row) for row in SEEN])
+sys.modules["frappe"] = frappe
+store = types.ModuleType("pearnly_cowork.push.choices")
+
+
+def _remembered(connection, account_set):
+    out = {}
+    for (kind, subject), (value, _label) in STORE.items():
+        out.setdefault(kind, {})[subject] = value
+    return out
+
+
+store.remembered = _remembered
+store.record = lambda connection, account_set, kind, subject, value, label="": STORE.update({(kind, subject): (value, label)}) or True
+store.label = lambda connection, account_set, kind, subject: STORE.get((kind, subject), ("", ""))[1]
+sys.modules["pearnly_cowork.push.choices"] = store
+import pearnly_cowork.push  # noqa: E402
+
+pearnly_cowork.push.choices = store
+own = types.ModuleType("pearnly_cowork.access.own_company")
+own.tax = lambda *a, **k: "0994000777001"
+import pearnly_cowork.access  # noqa: E402
+
+pearnly_cowork.access.own_company = sys.modules["pearnly_cowork.access.own_company"] = own
+
+from pearnly_core.express_rules.push import choices as rules  # noqa: E402
+from pearnly_core.mrerp.push import routing  # noqa: E402
+from pearnly_cowork.push.mrerp import questions as Q  # noqa: E402
+
+DOC = types.SimpleNamespace(workspace="W1", name="H1")
+BUY = {"document_type": "tax_invoice", "vat": "7", "seller_name": "Shop", "seller_tax": "0105561000071"}
+SELL = {"document_type": "tax_invoice", "vat": "7", "seller_tax": "0994000777001"}
+
+
+class Questions(unittest.TestCase):
+    def setUp(self):
+        STORE.clear()
+
+    def run_(self, fields, direction, answers=None, ticket="H1", **kwargs):
+        fields = rules.ticket_fields(fields, ticket)
+        found = Q.view(DOC, fields, direction, "C1", "6:1", **kwargs)
+        if answers is not None:
+            Q.save(DOC, fields, direction, "C1", "6:1", [{"kind": item["kind"], "subject": item["subject"], "value": answers[item["kind"]]}
+                                                          for item in found["needed"]])
+            found = Q.view(DOC, fields, direction, "C1", "6:1", **kwargs)
+        return found, Q.apply(fields, found["applied"], "C1", "6:1", subject_of=fields)
+
+    def menu(self, fields, direction):
+        flat = {"id": "H1", "direction": direction, "invoice_number": "X", "fields": fields, "client_id": Q.named_customer(fields) or None}
+        groups, failed = routing.group_by_doc_type([flat], {"_own_tax_id": "0994000777001"}, "sales_credit", today=date(2026, 12, 23))
+        self.assertEqual(failed, [])
+        return list(groups)[0]
+
+    def test_a_tax_invoice_without_a_buyer_goes_where_the_person_said(self):
+        for answer, menu in (("claim", "purchase"), ("expense", "purchase_expense")):
+            STORE.clear()
+            asked, _fields = self.run_(BUY, "purchase", fixed={"vat": "claim"})  # 任务的小票预设不套用到完整税票
+            self.assertEqual([(item["kind"], item["context"]["why"], "preselect" in item) for item in asked["needed"]],
+                             [("vat", "choice.why.vat_buyer", False)])
+            done, fields = self.run_(BUY, "purchase", {"vat": answer})
+            self.assertEqual((done["needed"], self.menu(fields, "purchase")), ([], menu))
+            self.assertEqual(len(self.run_(BUY, "purchase", ticket="H2")[0]["needed"]), 1)  # 只管这一张
+
+    def test_a_slip_is_asked_once_per_supplier_and_follows_the_task(self):
+        slip = {**BUY, "document_type": "simplified_tax_invoice"}
+        self.assertEqual(self.run_(slip, "purchase")[0]["needed"][0]["preselect"]["value"], "expense")
+        self.assertEqual(self.run_(slip, "purchase", fixed={"vat": "claim"})[0]["applied"], {"vat": "claim"})
+        self.run_(slip, "purchase", {"vat": "claim"})
+        self.assertEqual(self.run_(slip, "purchase", ticket="H2")[0], {"needed": [], "applied": {"vat": "claim"}})
+        self.assertEqual(self.run_({**BUY, "buyer_tax": "0994000777001"}, "purchase")[0]["needed"], [])
+
+    def test_a_sale_without_a_customer_stops_and_keeps_its_payment(self):
+        asked, _fields = self.run_(SELL, "sales")
+        self.assertEqual([item["kind"] for item in asked["needed"]], ["party"])
+        self.assertEqual([row["name"] for row in asked["needed"][0]["options"]], ["บริษัท คู่ค้า จำกัด", "เงินสด"])  # 本公司不在内
+        _done, fields = self.run_(SELL, "sales", {"party": "0105546015062"})
+        self.assertEqual((fields["buyer_tax"], fields["buyer_name"], self.menu(fields, "sales")),
+                         ("0105546015062", "บริษัท คู่ค้า จำกัด", "sales_credit"))
+        STORE.clear()
+        _done, fields = self.run_(SELL, "sales", {"party": "เงินสด"})
+        self.assertEqual((fields.get("buyer_tax"), self.menu(fields, "sales")), (None, "sales_credit"))
+        with self.assertRaises(Refused):
+            self.run_(SELL, "sales", {"party": "0105500000000"}, ticket="H9")
+
+    def test_a_named_customer_without_a_tax_id_is_not_turned_into_a_cash_sale(self):
+        named = {**SELL, "buyer_name": "Somchai Jaidee"}
+        found, fields = self.run_({**named, "payment_method": "เครดิต 30 วัน"}, "sales")
+        self.assertEqual((found["needed"], self.menu(fields, "sales")), ([], "sales_credit"))
+        self.assertEqual(self.menu(self.run_(named, "sales")[1], "sales"), "sales_credit")
+        self.assertEqual(self.menu(self.run_({**named, "payment_method": "เงินสด"}, "sales")[1], "sales"), "sales_cash")
+        self.assertEqual(Q.named_customer(named), Q.named_customer({**named, "buyer_name": "somchai  jaidee"}))
+        self.assertEqual([Q.named_customer({**SELL, "buyer_name": name}) for name in ("", "เงินสด")], ["", ""])
+
+    def test_a_walk_in_receipt_is_still_a_cash_sale(self):
+        for kind in ("receipt", "simplified_tax_invoice"):
+            found, fields = self.run_({**SELL, "document_type": kind}, "sales")
+            self.assertEqual((found["needed"], self.menu(fields, "sales")), ([], "sales_cash"))
+
+
+if __name__ == "__main__":
+    unittest.main()

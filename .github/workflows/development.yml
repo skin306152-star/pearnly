@@ -493,6 +493,8 @@ jobs:
         run: python3 tests/test_cc_new_masters.py
       - name: Verify the Express choices (party, item, account, payment, VAT, department, warehouse) are asked once and remembered
         run: PYTHONPATH=apps/pearnly_core python3 tests/test_cowork_express_choices.py
+      - name: Verify a document for MR.ERP stops for what only a person can decide (claim VAT without a buyer, sale without a customer) and goes to the menu the answer means
+        run: python3 tests/test_cowork_mrerp_questions.py
       - name: Verify several Express parties with one tax ID are never guessed (asked once per printed customer code or branch, remembered, a document without one asked alone)
         run: PYTHONPATH=apps/pearnly_core python3 tests/test_party_marks.py
       - name: Verify every source of the party goes through the one several-records gate (no memory, rule, spelling or branch picks among several records)

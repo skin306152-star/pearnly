@@ -745,7 +745,7 @@ class Undecided(unittest.TestCase):
                          config=config, remembered=remembered or {}, account_resolved=True, **kwargs)
 
     def bill(self, **fields):
-        return purchase(buyer_name="", buyer_tax="", posting_payment_manual="credit", **fields)
+        return purchase(**{"buyer_name": "", "buyer_tax": "", "posting_payment_manual": "credit", **fields})
 
     def test_a_tax_invoice_whose_buyer_was_not_read_is_asked_for_that_document_only(self):
         supplier = C.supplier_subject("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.")

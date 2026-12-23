@@ -29,7 +29,7 @@ from pearnly_core.tax_documents.amounts import valid_tax_id
 from pearnly_core.express_rules.contracts.push import clean_tax_id, resolve_account_direction
 from pearnly_core.express_rules.push import face_stop
 from pearnly_core.express_rules.push.field_rules import item_verdict
-from pearnly_core.express_rules.push.payment import payment_verdict_for
+from pearnly_core.express_rules.push.payment import SRC_EXPLICIT, payment_verdict, payment_verdict_for
 from pearnly_core.mrerp.push.models import FailedRow, ImportResult
 from pearnly_core.mrerp.push.modules import get_module
 from pearnly_core.mrerp.push.xlsx import generator as _gen
@@ -141,6 +141,9 @@ def _walkin_to_cash(history: Dict[str, Any], default_doc: str, mappings: Dict[st
     if str(fields.get("posting_payment_manual") or "").strip().lower() == "credit":
         # 人明确选了赊账（Cowork 入口选的、ERP 未收款的单）：不改成现销。11-14 TEST2019 真写：ERP 一张未收款、客户没税号的销售
         # 被改成现销、挂「เงินสด」客户、整额进了银行科目
+        return False
+    if fields.get("customer_picked") or payment_verdict(fields, direction="sales") == (False, SRC_EXPLICIT):
+        # 没读到客户、人选了现金客户的，与票面写明赊的：按票面与人选的付款，不因为没有税号改成现销（12-23）
         return False
     return not clean_tax_id(fields.get("buyer_tax") or fields.get("buyer_tax_id"))
 

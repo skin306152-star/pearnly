@@ -503,7 +503,8 @@ class MrerpSetup(unittest.TestCase):
         self.addCleanup(patcher.stop)
         connections = sys.modules["pearnly_cowork.connections.service"]
         connections.read_for_push = lambda *a, **k: ns(endpoint={"adapter": "mrerp"}, doc=ns(name="C1"))
-        sys.modules["pearnly_cowork.push.application.service"].mrerp_choices_view = lambda *a: {"needed": [], "options": {}}
+        self.asked = []
+        sys.modules["pearnly_cowork.push.application"].service.choices_view = lambda *a, **k: {"needed": self.asked, "options": {}}
         self.remembered = []
         setup = ns(items=lambda connection, account_set, direction: {"known": True, "items": [dict(self.MENU)]},
                    remember=lambda connection, account_set, direction, rows: self.remembered.append(
@@ -523,6 +524,11 @@ class MrerpSetup(unittest.TestCase):
         found = self.module.document("h1")
         self.assertEqual(found["state"], "check")
         self.assertEqual([(item["kind"], item["subject"]) for item in found["items"]], [("mrerp_menu", "purchase")])
+        # 12-23：抵不抵、没读到客户也在这里问（推 MR.ERP 的原来一道都不问）
+        self.asked = [{"kind": "vat", "subject": "purchase|T|doc:H1|", "label": "S", "options": [{"code": "claim"}, {"code": "expense"}],
+                       "current": "", "undecided": "tax_invoice_without_buyer"}]
+        vat = self.module.document("h1")["items"][-1]
+        self.assertEqual((vat["kind"], vat["value"], [row["code"] for row in vat["options"]]), ("vat", "", ["claim", "expense"]))
 
     def test_the_unit_of_a_new_item_is_on_the_same_card(self):
         unit = {"kind": "unit", "subject": "purchase|x|mug", "label": "Mug", "current": "", "options": [{"code": "BOX", "name": "กล่อง"}]}
