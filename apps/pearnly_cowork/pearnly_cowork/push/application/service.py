@@ -523,6 +523,19 @@ def _company_rules(connection, account_set, account_row):
     return None, True
 
 
+def _reported_tax(connection, account_set) -> str:
+    """这份 Express 账套自己上报的税号（同准备时的 :func:`_account_tax`，取连接最近一次的目录）。别的 ERP 准备时不看它，读不到目录的回空串。"""
+    try:
+        facts = connections.account_set_facts(connection)
+    except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError):
+        frappe.clear_messages()
+        return ""
+    if facts.get("adapter") != "express":
+        return ""
+    key = normalize_express_account_key(account_set)
+    return _account_tax(next((row for row in facts.get("account_sets") or () if normalize_express_account_key(row.get("source_id")) == key), None))
+
+
 def expensed_vat_reader():
     """→ ``(票, 主页字段, 方向) → 这张票面的税额写进账本时是不是并进成本``（卡片显示要写的税额用，12-23）。答案 = 这份账套记过的 +
     这家公司的规则，同推送判定；一批单内同一份账套只取一次。推往哪还没定的回 False。"""
@@ -541,7 +554,7 @@ def expensed_vat_reader():
         own = (doc.get("workspace"), *key)
         if own not in owns:
             found = own_company.resolve(doc.get("workspace"), connection=connection, account_set=account_set)
-            owns[own] = _own_tax_ids(found[0], found[2])
+            owns[own] = _own_tax_ids(found[0], found[2], _reported_tax(connection, account_set))
         return choice_rules.expensed_vat(choice_rules.ticket_fields(fields, doc.get("name"), owns[own]), kept[key])
 
     return expensed

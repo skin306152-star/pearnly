@@ -861,6 +861,45 @@ class Undecided(unittest.TestCase):
                 self.assertEqual((again["needed"], again["applied"]["party"]), ([], rows[0]["code"]))
         self.assertTrue(self.ask(day, "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等
 
+    def test_the_cash_customer_is_offered_only_when_the_account_set_has_none(self):
+        """代码审查 12-23：账套里有两个现金客户、又另列一个「เงินสด」，选了它电脑端认不出唯一的一个，会新建第三个。"""
+        for names, missing in (((), True), (("ลูกค้าทั่วไป",), True), (("ลูกค้าเงินสด", "ขายเงินสด"), False), (("Cash Sale",), False)):
+            rows = [{"code": f"K-{index}", "name": name} for index, name in enumerate(names)]
+            self.assertEqual(C.cash_customer_missing(rows), missing, names)
+            self.assertEqual(C.WALK_IN_CODE in [row["code"] for row in C.customer_options(rows)], missing, names)
+        self.assertFalse(C.cash_customer_missing([{"code": C.WALK_IN_CODE, "name": "x"}]))
+
+    def test_the_card_compares_the_buyer_with_the_tax_id_the_account_set_reports(self):
+        """代码审查 12-23：公司主档没填税号、只有账套报了税号时，准备推送问抵扣、写税额 0，卡片却照票面显示税额。"""
+        import ast
+        import types
+        path = Path(__file__).resolve().parents[1] / "apps/pearnly_cowork/pearnly_cowork/push/application/service.py"
+        wanted = {"_account_tax", "_own_tax_ids", "_reported_tax", "expensed_vat_reader"}
+        body = [node for node in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+        self.assertEqual({node.name for node in body}, wanted)
+        ns, own, other = types.SimpleNamespace, "0105562132302", "0105599210021"
+        doc = {"name": "T1", "workspace": "W", "push_connection": "C", "push_account_set": "K"}
+        fields = {"document_type": "tax_invoice", "vat": "7.00", "subtotal": "100", "total_amount": "107", "seller_name": "S",
+                  "buyer_name": "บริษัท อื่น จำกัด", "buyer_tax": other}
+        class Refused(Exception):
+            pass
+        answered = {"vat": {C.vat_subject(C.ticket_fields(fields, "T1", (own,))): "expense"}}
+        def facts(adapter, tax):
+            def read(connection):
+                if tax is None:
+                    raise Refused
+                return {"adapter": adapter, "account_sets": [{"source_id": "K", "attributes": {"tax_id": tax}}]}
+            return read
+        for adapter, company_tax, reported, expensed in (("express", "", own, True), ("express", own, "", True), ("express", "", "", False),
+                                                         ("express", "", other, False), ("mrerp", "", own, False), ("express", "", None, False)):
+            space = {"choice_rules": C, "clean_tax_id": lambda value: str(value or ""), "normalize_express_account_key": str,
+                     "connections": ns(account_set_facts=facts(adapter, reported)), "own_company": ns(resolve=lambda *a, **k: (company_tax, "N", "CO1")),
+                     "frappe": ns(ValidationError=Refused, PermissionError=Refused, DoesNotExistError=Refused, clear_messages=lambda: None),
+                     "choice_store": ns(remembered=lambda *a: answered), "_company_rules": lambda *a: (None, True),
+                     "decide_rules": ns(company_choices=ns(overlay=lambda kept, rules, branch: (kept, {})))}
+            exec(compile(ast.Module(body=body, type_ignores=[]), str(path), "exec"), space)  # noqa: S102
+            self.assertEqual(space["expensed_vat_reader"]()(doc, fields, "purchase"), expensed, (adapter, company_tax, reported))
+
     def test_the_cash_customer_names_are_the_ones_the_computer_recognises(self):
         import ast
         tree = ast.parse((Path(__file__).resolve().parents[1] / "companion/src/companion/master_create.py").read_text(encoding="utf-8"))

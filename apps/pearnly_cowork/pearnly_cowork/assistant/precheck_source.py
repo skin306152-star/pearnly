@@ -661,8 +661,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     missing = kind == "parties" and found["direction"] == "sales" and (
         choice_rules.customer_missing(found["fields"]) or bool(found["fields"].get("walk_in")))
     cash = {"code": choice_rules.WALK_IN_CODE, "name": choice_rules.WALK_IN_CODE}
-    if missing and _search_hit(cash, needle, kind) and not any(row["code"] == cash["code"] for row in matched):
-        matched.append(cash)  # 没读到客户、散客：现金客户由人点（12-23）
+    if missing and _search_hit(cash, needle, kind) and choice_rules.cash_customer_missing([row for row in rows if isinstance(row, dict)]):
+        matched.append(cash)  # 没读到客户、散客：现金客户由人点；账套里已有的不另补（同题上的选项 `choices.customer_options`，12-23）
     if kind in ("products", "products_all", "parties") and not needle and not missing:
         matched.append({"code": NEW, "name": ""})
     if kind == "products_all" and not needle and found["direction"] != "sales":
