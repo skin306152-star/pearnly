@@ -494,6 +494,15 @@ class TaskTests(unittest.TestCase):
             out = self.tasks.answer(name, "h1", [])
             self.assertEqual((out["status"], out["documents"][0]["state"]), ("queued", "queued"))
 
+    def test_a_retry_that_was_already_taken_returns_the_task(self):
+        # 保存时撞上后台收尾、整笔重来：第一遍已经排上了，第二遍看到的是排队——不报「请求无效」、不另交；连点两次同样
+        name = self._lost_task()
+        self.tasks.answer(name, "h1", [])
+        self.assertEqual(len(self.submitted), 1)
+        self.statuses = {"h1": {"state": "queued"}}
+        out = self.tasks.answer(name, "h1", [])
+        self.assertEqual((out["status"], out["documents"][0]["state"], len(self.submitted)), ("queued", "queued", 1))
+
     def test_a_task_left_at_already_queued_heals_when_it_is_read_again(self):
         # 改之前点过重试的任务：记着 already_queued
         name = self.tasks.create("CO-1", "2026-10")["name"]

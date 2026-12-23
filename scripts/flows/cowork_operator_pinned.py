@@ -150,7 +150,8 @@ frappe.db.commit()
 stopped = ended(left)
 claims = [["office", take(office)], ["colleague", take(colleague)]]
 frappe.set_user({B!r})
-tasks.answer(left["task_name"], left["docs"][0], [])
+from pearnly_core.transaction import conflicts
+conflicts.attempt(tasks.answer, left["task_name"], left["docs"][0], [])  # 同页面接口：撞上后台收尾整笔重来
 frappe.db.commit()
 frappe.set_user({A!r})
 claims += [["office", take(office)], ["colleague", take(colleague)]]

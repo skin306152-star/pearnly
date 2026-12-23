@@ -683,11 +683,11 @@ def answer(name, doc_id, answers) -> dict:
     if expired(doc):
         return _expired_view(doc)  # 已失效：卡片点了也不交单
     row = next((r for r in doc.get("documents") or [] if r.doc_id == str(doc_id or "")), None)
-    lost = row is not None and _may_land(row)
-    if row is not None and (row.state in OPEN_STATES or lost):
+    if row is not None and (row.state in OPEN_STATES or _may_land(row)):
         _refresh(doc, [row])
-    if row is not None and (row.state == "saved" or (lost and row.state in OPEN_STATES)):
-        # 卡片开着时已经写成（迟到的回执补上了单号）、或别处已交回去核了：不再交，回此刻的任务，页面照它显示
+    if row is not None and doc.status != "preparing" and row.state in ("saved", *OPEN_STATES):
+        # 卡片开着时已经写成（迟到的回执补上了单号）、已在排（别处交回去了；连点两次；保存时撞上后台收尾、整笔重来，第一遍已排上，
+        # 12-23 复现：回「请求无效」，其实交上了）：不再交，回此刻的任务，页面照它显示
         _wrap_up(doc)
         _save(doc)
         return view(doc)
