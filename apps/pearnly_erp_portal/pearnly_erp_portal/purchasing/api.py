@@ -130,11 +130,11 @@ def api_remove_purchase_attachment(name, file):
 @frappe.whitelist(methods=["POST"])
 def api_purchase_export(params=None):
     """小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_core.exports import service as exports
+    from pearnly_erp_portal.masters import company_export
 
-    return exports.deliver(count="pearnly_erp_portal.purchasing.output.export_size",
-                           build="pearnly_erp_portal.purchasing.output.workbook", args={"params": _payload(params)},
-                           filename="purchase.xlsx", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return company_export.web(count="pearnly_erp_portal.purchasing.output.export_size",
+                              build="pearnly_erp_portal.purchasing.output.workbook", args={"params": _payload(params)},
+                              filename="purchase.xlsx", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @frappe.whitelist(methods=["POST"])

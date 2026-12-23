@@ -486,7 +486,7 @@ covers = [
 
 [[flow]]
 id = "erp.exports.narrowed"
-title = "ERP 走后台的导出（采购 / 销售 / 收款 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）"
+title = "ERP 走后台的导出（采购 / 销售 / 收款 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）；后台没轮到就切公司，做的仍是点的时候那家（D-67）"
 module = "scripts/flows/erp_exports_narrowed.py"
 product = "erp"
 start = "/desk/pearnly-home"
@@ -498,6 +498,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/exports/stepped.py",
   "apps/pearnly_core/pearnly_core/exports/scope.py",
   "apps/pearnly_core/pearnly_core/exports/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_export.py",
   "scripts/flows/exports_narrowed_lib.py",
 ]
 

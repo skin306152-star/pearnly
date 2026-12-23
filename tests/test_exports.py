@@ -326,6 +326,9 @@ ENDPOINTS = [
     ("pearnly_erp_portal.purchasing.api.api_purchase_export", {"params": '{"q": "B"}'},
      "pearnly_erp_portal.purchasing.output.export_size", "pearnly_erp_portal.purchasing.output.workbook",
      {"params": {"q": "B"}}, None),
+    ("pearnly_erp_portal.collection.api.api_collections_export", {"params": '{"q": "C"}'},
+     "pearnly_erp_portal.collection.output.export_size", "pearnly_erp_portal.collection.output.workbook",
+     {"params": {"q": "C"}}, None),
     ("pearnly_erp_portal.inventory.api.api_stock_export", {"warehouse": "W1", "q": "x", "cmd": "ignored"},
      "pearnly_erp_portal.inventory.api.stock_export_size", "pearnly_erp_portal.inventory.api.stock_export_file",
      {"warehouse": "W1", "q": "x"}, None),
@@ -363,6 +366,10 @@ ENDPOINTS = [
 ]
 
 
+# ERP 按公司取数的网页导出：任务里写着点导出时的公司（`masters.company_export`，D-67）；任务管理的看板不分公司
+BY_COMPANY = tuple(row[0] for row in ENDPOINTS if row[0].startswith("pearnly_erp_portal."))
+
+
 def resolve(path):
     module, _, attribute = path.rpartition(".")
     return getattr(importlib.import_module(module), attribute)
@@ -370,6 +377,42 @@ def resolve(path):
 
 class EveryEndpoint(Harness):
     """每个入口三条路径：成功（小的当场给、大的排队后跑完能下载）、失败（生成出错推给本人）、无权限（不出文件不建任务）。"""
+
+    def setUp(self):
+        super().setUp()
+        from pearnly_erp_portal.masters import company as companies, company_export
+
+        self.functions.update({company_export.HERE + "count": company_export.count, company_export.HERE + "build": company_export.build})
+        self.company, self.allowed = "CO-A", ["CO-A", "CO-B"]
+        # 当前公司照 `acting` 走：后台任务里按任务写着的那家
+        for name, value in (("allowed_companies", lambda user=None: list(self.allowed)),
+                            ("active_company", lambda user=None: (getattr(frappe.local, companies._ACTING, None) or (0, self.company))[1])):
+            p = patch.object(companies, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.current = companies.active_company
+
+    def test_an_export_keeps_the_company_it_was_asked_in(self):
+        """D-67：点完导出就切到另一家，后台做的还是点的时候那家；中途被移出那家的，做不成也取不到。"""
+        self.assertEqual(len(BY_COMPANY), 7)
+        for endpoint, kwargs, count, build, _args, logger in ENDPOINTS:
+            if endpoint not in BY_COMPANY:
+                continue
+            with self.subTest(endpoint=endpoint):
+                self.company, self.allowed, built = "CO-A", ["CO-A", "CO-B"], []
+                self.functions[count] = lambda **kw: service.DEFAULT_SYNC_ROWS + 1
+                self.functions[build] = lambda **kw: built.append(self.current()) or b"FILE"
+                job = self.run_endpoint(endpoint, kwargs, logger)["export_job"]
+                late = self.run_endpoint(endpoint, kwargs, logger)["export_job"]
+                self.company = "CO-B"
+                service.run(job)
+                self.assertEqual(built, ["CO-A"])
+                service.download(job)
+                self.allowed = ["CO-B"]
+                service.run(late)
+                self.assertEqual((built, service.status(late)["status"]), (["CO-A"], "failed"))
+                with self.assertRaises(frappe.PermissionError):
+                    service.download(job)
 
     def run_endpoint(self, endpoint, kwargs, logger):
         stops = []
@@ -420,7 +463,8 @@ class EveryEndpoint(Harness):
                 frappe.local.response = frappe._dict()
                 job = self.run_endpoint(endpoint, kwargs, logger)["export_job"]
                 self.assertNotIn("filecontent", frappe.local.response)
-                self.assertEqual(json.loads(self.db.rows[job]["arguments"]), json.loads(json.dumps(args)))
+                kept = {"company": "CO-A", "count": count, "build": build, "args": args} if endpoint in BY_COMPANY else args
+                self.assertEqual(json.loads(self.db.rows[job]["arguments"]), json.loads(json.dumps(kept)))
                 service.run(job)
                 self.assertEqual(service.status(job)["status"], "done")
                 frappe.local.response = frappe._dict()

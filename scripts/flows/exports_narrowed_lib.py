@@ -15,10 +15,14 @@ def login(user=None):
 def send(method, **params):
     return requests.get("http://127.0.0.1:8000/api/method/pearnly_core.exports.api." + method, params=params, timeout=120,
                         headers={"Host": SITE, "Cookie": "sid=" + SID, "Accept": "application/json"})
-def ask(method, **args):
+def ask(method, held=False, **args):
     # 发起：本人身份、正式接口；没有就是这次没排后台，直接报出来
     frappe.set_user(PERSON)
+    # held：只登记、不排队，由调用方之后再做（后台还没轮到它的那一段）
     frappe.local.conf.pearnly_export_sync_rows = 0
+    real = frappe.enqueue
+    if held:
+        frappe.enqueue = lambda *a, **k: None
     try:
         job = frappe.get_attr(method)(**args)["export_job"]
         frappe.db.commit()
@@ -26,7 +30,10 @@ def ask(method, **args):
         frappe.db.rollback()
         return "refused: " + str(error)[:120]
     finally:
+        frappe.enqueue = real
         frappe.set_user("Administrator")
+    if held:
+        return job
     until = time.time() + 120
     while time.time() < until and frappe.db.get_value("Pearnly Export", job, "status") in ("queued", "running"):
         frappe.db.commit()

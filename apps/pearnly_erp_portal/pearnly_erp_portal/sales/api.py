@@ -122,11 +122,11 @@ def api_remove_sale_attachment(name, file):
 @frappe.whitelist(methods=["POST"])
 def api_sales_export(params=None):
     """小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
-    from pearnly_core.exports import service as exports
+    from pearnly_erp_portal.masters import company_export
 
-    return exports.deliver(count="pearnly_erp_portal.sales.output.export_size",
-                           build="pearnly_erp_portal.sales.output.workbook", args={"params": _payload(params)},
-                           filename="sales.xlsx", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return company_export.web(count="pearnly_erp_portal.sales.output.export_size",
+                              build="pearnly_erp_portal.sales.output.workbook", args={"params": _payload(params)},
+                              filename="sales.xlsx", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @frappe.whitelist(methods=["POST"])
