@@ -574,12 +574,23 @@ export function unmarkStopping(state: Projection, before: ProgressEvent): Projec
   return { ...state, progress: new Map(state.progress).set("", { ...before, done: known.done, total: known.total }) };
 }
 
+/** 见过的编号又来了一次的进度：编号按任务这一刻定，在等哪台电脑、那台在不在线随时会变，服务端每次取都现算（D-43：电脑离线
+ *  几分钟，开着的页面一直写「等电脑空闲」，刷新才对）。还是同一刻的那一条、话不一样了就换；本页标的「正在停止」不换回去，
+ *  已经往前走了的（时刻不同、张数更多）不动。 */
+function refreshed(state: Projection, event: ProgressEvent): Projection {
+  const key = event.tool_use_id ?? "";
+  const known = state.progress.get(key);
+  if (!known || known.label === STOPPING || known.processed_at !== event.processed_at || event.done < known.done) return state;
+  if (known.label === event.label && (known.detail ?? "") === (event.detail ?? "") && known.done === event.done && known.total === event.total) return state;
+  return { ...state, progress: new Map(state.progress).set(key, event) };
+}
+
 export function applyEvent(state: Projection, event: FeedEvent): Projection {
   // Replay and tail overlap by design (the stream opens before history is
   // fetched, so no gap can appear); dedupe on the persisted event id.
   // Previews carry no id and are handled by their event_id instead.
   if (isPersisted(event)) {
-    if (state.seen.has(event.id)) return state;
+    if (state.seen.has(event.id)) return event.type === "pearnly.progress" ? refreshed(state, event) : state;
     state = { ...state, seen: new Set(state.seen).add(event.id) };
   }
   // 运行状态按服务端时间定：推送先到了新的「结束」，补拉晚到的旧「在跑」只记已见，不再把对话标回在回复

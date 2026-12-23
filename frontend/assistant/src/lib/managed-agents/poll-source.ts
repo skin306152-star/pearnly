@@ -273,7 +273,8 @@ export class PollingSource {
       this.onmessage?.({ data: JSON.stringify({ kind: "event", event } satisfies RelayEnvelope) });
       return;
     }
-    if (!id || this.seen.has(id)) return;
+    // 进度的编号不变、话会变（在等哪台电脑，服务端每次现算）：照交，换不换由 reducer 判（D-43）
+    if (!id || (this.seen.has(id) && kind !== "pearnly.progress")) return;
     this.seen.add(id);
     // 锚点只用引擎事件：本站编号服务端在事件记录里找不到，每轮都会退回整段重放
     if (anchor && !isLocalEvent(event)) this.lastId = id;

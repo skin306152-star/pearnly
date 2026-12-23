@@ -150,7 +150,7 @@ g.done();
 FEED = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { applyRunStatus, isBusy, project } from "@/lib/managed-agents/reducer";
+import { applyRunStatus, isBusy, markStopping, project } from "@/lib/managed-agents/reducer";
 import { isLocalEvent, isOperatorTool } from "@/lib/managed-agents/events";
 import { liveProgress, operatorEndText, progressText, stepProgress } from "@/lib/managed-agents/progress";
 import { cardPhase } from "@/components/tool-uis/operator-shared";
@@ -228,6 +228,23 @@ assert.equal(progressText(liveProgress(state)!), `${op.nth(2, 2)} · ${op.reason
 state = project([{ type: "pearnly.progress", id: `pop_${T}_p_old`, processed_at: at(7), tool_use_id: "", done: 0, total: 2, label: "waiting_computer" }], state);
 assert.equal(liveProgress(state)!.label, "screen_locked");
 assert.equal(progressText({ done: 0, total: 2, label: "waiting_computer" }), `${op.nth(0, 2)} · ${op.queued}`);
+// 同一个编号再来一次、话变了（那台电脑离线 / 回到在线，D-43）：开着的页面跟着换；「正在停止」不被它换回去；更早的不倒退
+{
+  const say = (detail: string, extra = {}) => ({ type: "pearnly.progress", id: `pop_${T}_pg_waiting_computer_0_5`, processed_at: at(5), tool_use_id: "",
+    done: 0, total: 1, label: "waiting_computer", detail, ...extra });
+  const run2 = { type: "session.status_running", id: `pop_${T}_st_9`, processed_at: at(4) };
+  let s2 = project([run2, say("")] as any);
+  assert.equal(progressText(liveProgress(s2)!), `${op.nth(0, 1)} · ${op.queued}`);
+  s2 = project([say("PC-A")] as any, s2);
+  assert.equal(progressText(liveProgress(s2)!), `${op.nth(0, 1)} · ${co.folderWaiting} · PC-A`);
+  assert.equal(project([say("PC-A")] as any, s2), s2); // 没变的不重画
+  s2 = project([say("")] as any, s2);
+  assert.equal(progressText(liveProgress(s2)!), `${op.nth(0, 1)} · ${op.queued}`);
+  const marked = markStopping(s2);
+  assert.equal(project([say("PC-A")] as any, marked), marked);
+  s2 = project([{ type: "pearnly.progress", id: `pop_${T}_pg_entering_0_6`, processed_at: at(6), tool_use_id: "", done: 0, total: 1, label: "entering" }] as any, s2);
+  assert.equal(liveProgress(project([say("PC-A")] as any, s2))!.label, "entering");
+}
 // 在等哪台（服务端给的本人电脑名称，A 线 11-12）：「等待电脑 · 名称」，沿用现成词条
 assert.equal(progressText({ done: 0, total: 2, label: "waiting_computer", detail: "PC-A" }), `${op.nth(0, 2)} · ${co.folderWaiting} · PC-A`);
 assert.equal(progressText({ done: 3, total: 12, label: "reading_pages" }), run.readingPages(3, 12));
