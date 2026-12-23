@@ -8,7 +8,7 @@
 1. 打开本月的直写对话：末尾「需要处理」框里三张都是「开引导」的行；业务菜单里没有第二个「待处理」；
 2. 点其中一行：没有打开新窗口，出来的卡三张单的题都在；逐题答完到复核，三张都列着、不能改；
 3. 确定：结果卡列这三张。
-verify：答案记在这家公司名下（单据簿、科目、登记状态）；引导运行办完、同意是页面上那一下；出库单与盘点重新排上写账，不再停在要人选。
+verify：全程没有问过税务局（公司没记登记状态时原来当场去查，连不上就卡几十秒）；答案记在这家公司名下（单据簿、科目、登记状态）；引导运行办完、同意是页面上那一下；出库单与盘点重新排上写账，不再停在要人选。
 """
 from __future__ import annotations
 
@@ -28,6 +28,12 @@ ACCOUNT = "51-03-00-00"
 def prepare(lab, manifest):
     params = intake_flow.prepare(lab, manifest, direction="sales", mode="chat")
     lab.set_fields(manifest["site"], "ERP Company", params["company"], {"vat_registered": ""})
+    lab.python(manifest["site"], f"""
+tax = frappe.db.get_value("ERP Company", {params['company']!r}, "tax_id")
+frappe.db.delete("ERP Tax Lookup Cache", {{"tax_id": tax}})  # 税务局查过的结果清掉：这一遍要是问了税务局，会再留下一行
+frappe.db.commit()
+print("{{}}")
+""")
     product = next(iter(codes(manifest).values()))["product"]
     try:
         made = lab.python(manifest["site"], f"""
@@ -128,7 +134,8 @@ state = {{name: frappe.db.get_value(doctype, name, ["ledger_state", "ledger_reas
 kept = frappe.get_all("ERP Express Choice", filters={{"company": {params['company']!r}, "kind": ["in", ["stock_book", "account"]]}},
                       fields=["kind", "subject", "value"], limit_page_length=50)
 print(json.dumps({{"runs": runs, "state": state, "kept": kept,
-                   "vat": frappe.db.get_value("ERP Company", {params['company']!r}, "vat_registered")}}, default=str))
+                   "vat": frappe.db.get_value("ERP Company", {params['company']!r}, "vat_registered"),
+                   "asked_tax_office": frappe.db.count("ERP Tax Lookup Cache", {{"tax_id": frappe.db.get_value("ERP Company", {params['company']!r}, "tax_id")}})}}, default=str))
 """)
     runs, kept = got.get("runs") or [], {(row["kind"], row["subject"]): row["value"] for row in got.get("kept") or []}
     waiting = [name for name in (params["out"], params["count"])
@@ -140,6 +147,7 @@ print(json.dumps({{"runs": runs, "state": state, "kept": kept,
         {"case": "答案记在这家公司名下：样品用途的单据簿、盘点科目、增值税登记状态", "seen": got,
          "ok": bool(kept.get(("stock_book", "stock_book:sample"))) and any(kind == "account" and "TK" in subject for kind, subject in kept)
          and got.get("vat") in ("yes", "no")},
+        {"case": "从开卡到提交没有问过税务局（连不上时会卡几十秒，12-23）", "seen": got["asked_tax_office"], "ok": got["asked_tax_office"] == 0},
         {"case": "出库单、盘点不再停在要人选", "seen": got["state"], "ok": not waiting},
     ]
 

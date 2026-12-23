@@ -188,7 +188,12 @@ def nightly():
     """每晚：接了 Express 的公司，昨天及更早还没汇总的完成小票按天合成日汇总（没接 Express 的站点什么都不做）。"""
     today = frappe.utils.nowdate()
     for company in linked_companies():
-        for day in pending_days(company.name, today):
+        days = pending_days(company.name, today)
+        if days or refund_groups(company.name, today):
+            # 还没记是不是增值税登记户的，趁后台没人等着问一次税务局；单据准备（:func:`document`）不去问，还不知道就在单据上问人
+            companies.vat_registered(company.name, lookup=True)
+            frappe.db.commit()
+        for day in days:
             summarize(company.name, day)
             frappe.db.commit()
         # 现销日汇总合完再合退货单：同一天卖、同一天退、原小票还没汇总的退货已经并进 HS，剩下的才是要写 SR 的
@@ -201,7 +206,8 @@ def document(name, ref) -> dict:
     """这张日汇总交给写账规则的样子（同采购 / 销售的 `contracts.document`，另带 ``pos``）。
 
     税额（主会话 10-25）：标价含税，增值税登记户的小票逐行拆出税额（`cashier.vat`），日汇总合计各行税额、明细按各行税前额交
-    （尾差由 `contracts.document` 落到税前）；还不知道这家公司是不是登记户（公司上没记、税务局也没查到）时停下，在单据上问一次。"""
+    （尾差由 `contracts.document` 落到税前）；还不知道这家公司是不是登记户时停下，在单据上问一次（这里不去问税务局：有人等着，
+    只由每晚合成时问，:func:`nightly`）。"""
     summary = frappe.db.get_value(DOCTYPE, name, ["company", "day", "first_receipt", "last_receipt", "sales_count",
                                                   "doc_kind", "against", "ledger_book", "ledger_book_from"], as_dict=True)
     from pearnly_erp_portal.express import conversation
@@ -224,7 +230,7 @@ def document(name, ref) -> dict:
         original_book = conversation.recorded(against)
         cross_year = _cross_year(summary.company, against.day, summary.day, recorded, original_book)
         against_book = _book_path(summary.company, against.day, original_book) if cross_year else ""
-    if not _registered(summary.company, lookup=True):
+    if not _registered(summary.company):
         return {"ref": ref, "hold": f"{contracts.CHOICE}:{VAT_REGISTERED}",
                 "needed": [{"kind": VAT_REGISTERED, "subject": "company", "label": "",
                             "options": [{"code": companies.VAT_YES, "name": ""}, {"code": companies.VAT_NO, "name": ""}]}]}
@@ -351,10 +357,10 @@ def document(name, ref) -> dict:
     return body
 
 
-def _registered(company, lookup=False) -> str:
+def _registered(company) -> str:
     """公司是不是增值税登记户（`masters.company.vat_registered`）。写账前置判定里还不知道时，按判定临时当作选过的值往下算
     （`choices.assuming`，不写库；记在公司上要等人在卡片上答了，`express.precheck.remember`）。"""
-    return choices.assumed(company, VAT_REGISTERED, "company") or companies.vat_registered(company, lookup=lookup)
+    return choices.assumed(company, VAT_REGISTERED, "company") or companies.vat_registered(company)
 
 
 def _original_book(company, day, original="") -> dict:
