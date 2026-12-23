@@ -10,7 +10,7 @@
 
 	// 刚因为被拒重新登录过的记号：五分钟内又被拒就不再登，交给页面说清楚，不来回跳。放 localStorage：
 	// 安卓登录回来可能是新标签页。换到票就清掉。
-	// 只在 `init` 成功后读写：SDK 自己也靠 localStorage，用不了时 `init` 先失败。
+	// 不另接存储报错：浏览器存储用不了时 SDK 自己先失败（令牌存在 localStorage，小窗里存在 sessionStorage），走不到这里。
 	const MARK = "pearnly_line_sign_in_again";
 	const MARK_MS = 5 * 60 * 1000;
 	const RETURNED = ["liffClientId", "liffRedirectUri", "liffOAuth2Error", "code", "state", "error", "error_description"];
