@@ -417,3 +417,17 @@ def test_voiding_an_earlier_increase_in_a_fifo_place_with_a_later_receipt(book, 
     assert _void(book, res.docnum, "JU", [{"code": "ICE01", "qty": "5"}]).ok
     after = _stloc(book, "ICE01", "01")
     assert (after["MLOTNUM"].strip(), after["MREMBAL"], after["MREMVAL"]) == ((head, 10.0, 600.0) if pooled else (head, 2.0, 80.0))
+
+
+@pytest.mark.parametrize("doctype, unit_cost", [("JU", "0"), ("TK", None)])
+def test_voiding_an_increase_dated_before_later_rows_puts_the_negative_mark_back(book, doctype, unit_cost):
+    """写前主档链为负、批号带标记，单据日之后又有别的行（按差额回的那条路）：作废回到行上记的批号时标记也回（12-23，TEST70 000004：
+    1.12.49 回 -/F，按仓结存重写作废后一度回成 B/F）。"""
+    import datetime as dt
+    from test_dbf_stock import _receipt
+    before = _marked_master(book, -2)
+    _receipt(book, "RR0000009", dt.date(2026, 12, 1), 1, 0)
+    res = _write(book, _entry(doctype, [_line("ICE01", 1, **({"unit_cost": unit_cost} if unit_cost else {}))]))
+    assert res.ok, res.error
+    assert _void(book, res.docnum, doctype, [{"code": "ICE01", "qty": "1"}]).ok
+    assert _master(book) == before

@@ -562,7 +562,9 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
             if _own_lot(now.head, docnum):  # 批号指着本单的批：回行上记的写前批号；行上记的不是写前指针就找之前最近的一批
                 back = head if head and not linked else \
                     (_previous_lot(remaining[key], min(row["RECNO"] for row in rows), key[1] is not None) or stock_chain.EMPTY_HEAD)
-            new = replace(now, bal=now.bal - qty, val=now.val - value, head=back, marked=False if back != now.head else now.marked)
+            # 回到行上记的写前批号时，「负」标记也照行上的回（链仍不为正时）
+            new = replace(now, bal=now.bal - qty, val=now.val - value, head=back,
+                          marked=now.marked if back == now.head else marked and back == head and now.bal - qty <= 0)
             if methods[key[0]] == stock_chain.FIFO and new.bal != now.bal:
                 if qty > 0 and back == now.head and now.bal <= _lot_size(remaining[key], now.head):
                     new = now  # 先进先出：增加的行没动当前批，作废也不动（结存比这一批还大 = 12-23 前的 CC 把别的批并了进来，照旧减）
