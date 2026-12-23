@@ -769,6 +769,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.left-number"
+title = "代录在 Express 留了一张未存完的单：卡片与收尾那句写明单号，原因跟对话页面的语言（12-23）"
+module = "scripts/flows/cc_operator_left_number.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "frontend/assistant/src/components/tool-uis/operator-words.ts",
+]
+
+[[flow]]
 id = "cc.operator.month"
 title = "代录交过单的对话不能再改处理月份，没交单的照旧能改（12-23 夜班真机：回「请求无效」）"
 module = "scripts/flows/cc_operator_month.py"

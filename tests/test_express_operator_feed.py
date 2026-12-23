@@ -471,6 +471,42 @@ class ProjectionTests(unittest.TestCase):
         self.state["page"] = {}
         self.assertTrue(said(self.project(_Row(done))).startswith("th:"))  # 没记着页面语言：账号语言
 
+    def test_the_number_left_in_the_ledger_is_on_the_card_and_in_the_closing_line(self):
+        """12-23 真机 D-19：Express 里留了一张未存完的单，卡上与收尾那句都不说是哪张，人不知道去处理哪一张。单号自成一项
+        （两产品 ``status`` 按回执给，写在 ``docnum``），说明只是同一个单号时不重复；没留下的不带；已停止的那一段同样带。"""
+        partial = "[OPERATOR_PARTIAL_SAVED] RR2400220"
+        cards = lambda docs, status="attention": [e["input"] for e in self.project(_task(status, docs))
+                                                  if e.get("name") in (self.feed.CHOOSE, self.feed.RESUME)]
+        card = cards([_doc(1, "not_done", partial, docnum="RR2400220"), _doc(2, "not_done", REASONS["human"])])[-1]
+        self.assertEqual([(d["reason"], d.get("docnum"), d["detail"]) for d in card["docs"]][0], ("partial_saved", "RR2400220", ""))
+        self.assertNotIn("docnum", card["docs"][1])
+        said = "[OPERATOR_PARTIAL_SAVED] Message#. 4653"
+        self.assertEqual(cards([_doc(1, "not_done", said, docnum="IV1")])[-1]["detail"], "Message#. 4653")  # 别的说明照留
+        halted = cards([_doc(1, "not_done", REASONS["batch"], docnum="RR9")])[-1]
+        self.assertEqual(halted.get("docnum"), "RR9")
+        words = {"operator.end.not_done": "未完成 {0} 张：{1}", "operator.report.reason.partial_saved": "未存完的单",
+                 "operator.report.reason.party_missing": "没有此对方"}
+        docs = [{"row": _Row(_doc(n, "not_done", reason, docnum=number)), "state": "not_done"} for n, reason, number in (
+            (1, partial, "RR1"), (2, REASONS["human"], ""), (3, partial, "RR2"))]
+        self.assertEqual(self.feed.end_text(docs, "attention", lambda text: words.get(text, text)),
+                         "未完成 3 张：未存完的单 RR1, RR2, 没有此对方")
+
+    def test_the_reason_on_a_card_is_in_the_page_language_live_and_on_replay(self):
+        """同一处真机：重试一次后卡上的原因变成账号语言（泰文）。实时推送与整段重放都跟那段对话页面的语言。"""
+        self.state.update(account="th", page={"S-1": "zh"}, now=T0 + datetime.timedelta(minutes=6))
+        local = self.feed.frappe.local
+        local.lang = "th"
+        self.feed._ = lambda text, lang=None: text
+        self.feed.products.reason_text = lambda raw: f"{local.lang}:{raw}"
+        task = _Row({**_task("attention", [_doc(1, "not_done", REASONS["human"])]), "session_id": "S-1",
+                     "get_doc_before_save": lambda: _Row(_task("queued", [_doc(1, "queued")]))})
+        texts = lambda events: {e["input"]["docs"][0]["reason_text"][:3] for e in events if e.get("name") == self.feed.CHOOSE}
+        self.feed.publish(task)
+        self.assertEqual(texts([message["event"] for _event, message, *_rest in self.state["pushed"]]), {"zh:"})
+        self.feed.task_of, self.feed.upload_states = lambda row: task, lambda doc: {}
+        self.assertEqual(texts(self.feed.events({"session_id": "S-1"})), {"zh:"})
+        self.assertEqual(local.lang, "th")
+
     def test_the_end_says_the_ledger_numbers_and_what_was_not_done(self):
         # 主会话 11-19 方案 A：写成后模型那一轮早已结束，收尾那句由服务端按任务记录定（单号、没写成的张数与原因），不调模型
         words = {"intake.notice.created": "已录入：{0}", "operator.end.not_done": "未完成 {0} 张：{1}", "operator.end.stopped": "已停止",

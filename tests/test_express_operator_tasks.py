@@ -449,6 +449,19 @@ class TaskTests(unittest.TestCase):
         done = self.tasks.settle(name)
         self.assertEqual((done["status"], done["documents"][0]["state"], done["documents"][0]["docnum"]), ("finished", "saved", "RR0000677"))
 
+    def test_the_number_left_in_the_ledger_goes_with_its_own_receipt_only(self):
+        """12-23 真机 D-19：Express 里留了一张未存完的单，任务记下那张的单号；再交一次停在别的原因上、没留下单，旧单号不跟着说。"""
+        name = self._lost_task()
+        self.statuses = {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR2400220", "docnum": "RR2400220"}}
+        self.assertEqual(self.tasks.settle(name)["documents"][0]["docnum"], "RR2400220")
+        self.package.products.submit = lambda company, ids, *_a, **_k: [{"doc_id": i, "status": "held", "reason": "choice_needed:item"} for i in ids]
+        row = self.tasks.answer(name, "h1", [])["documents"][0]
+        self.assertEqual((row["state"], row["reason"], row["docnum"]), ("not_done", "choice_needed:item", ""))
+        self.statuses = {"h1": {"state": "not_done", "reason": "[OPERATOR_PARTIAL_SAVED] RR2400220", "docnum": "RR2400220"}}
+        self.package.products.submit = lambda company, ids, *_a, **_k: [{"doc_id": i, "status": self.tasks.WAITING_FOR_CC} for i in ids]
+        row = self.tasks.answer(name, "h1", [])["documents"][0]
+        self.assertEqual((row["state"], row["docnum"]), ("queued", ""))  # 又排上了：这次还没有结果
+
     def test_an_unknown_one_sent_back_from_its_own_page_waits_again(self):
         name = self._lost_task()
         self.statuses = {"h1": {"state": "queued"}}
