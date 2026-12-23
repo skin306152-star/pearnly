@@ -427,7 +427,10 @@ class ControllerTests(unittest.TestCase):
         departments.clean_code = lambda value: str(value or "").strip()[:20]
         departments.CODE_TAKEN, departments.ledger_first = "taken", (lambda company: "ledger first")
         departments.NAME_FIELDS = ("department_code", "department_name", "name_alt", "short_name")
-        locks.MESSAGE = "in the books"
+        real = {"frappe": frappe, "_": frappe._}  # 「由谁维护」那句用真的 `express.locks.message`
+        source = (ERP / "express/locks.py").read_text(encoding="utf-8").replace("import frappe\nfrom frappe import _\n", "")
+        exec(compile(source, "locks.py", "exec"), real)
+        locks.message = real["message"]
         departments.ledger_managed = lambda company: company in test.managed
         express = types.ModuleType("pearnly_erp_portal.express")
         express.locks = locks
@@ -483,8 +486,11 @@ class ControllerTests(unittest.TestCase):
         self.doc(new=False, name="DEP-1", express_code="01").on_trash()  # 没接账本：这里不拦（角色本来就没有删除权）
         self.managed.add("CO-1")
         with self.assertRaises(Refused) as caught:
-            self.doc(new=False, name="DEP-1", express_code="01").on_trash()
-        self.assertEqual(str(caught.exception), "in the books")
+            self.doc(new=False, name="DEP-1", express_code="01", ledger="express").on_trash()
+        self.assertEqual(str(caught.exception), "Maintained in Express")
+        with self.assertRaises(Refused) as caught:  # 从 MR.ERP 读回的说 MR.ERP（12-24 D-81）
+            self.doc(new=False, name="DEP-1", express_code="01", ledger="mrerp").on_trash()
+        self.assertEqual(str(caught.exception), "Maintained in MR.ERP")
         with self.assertRaises(Refused) as caught:
             self.doc(new=False, name="DEP-1", express_code="").on_trash()
         self.assertEqual(str(caught.exception), "ledger first")

@@ -41,4 +41,4 @@ class ERPDepartment(Document):
     def on_trash(self):
         # 部门没有删除（被单据引用的只停用），角色也不发删除权；接了账本的公司再拦一道：后台、原生接口都删不掉账本的部门
         if not self.flags.express_sync and departments.ledger_managed(self.company):
-            frappe.throw(_(express_locks.MESSAGE) if self.express_code else departments.ledger_first(self.company))
+            frappe.throw(express_locks.message(self) if self.express_code else departments.ledger_first(self.company))
