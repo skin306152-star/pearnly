@@ -7,7 +7,9 @@ from pearnly_core import billing_www
 class TestHistory(IntegrationTestCase):
     def setUp(self):
         super().setUp()
-        self.assertEqual(frappe.local.site, "dms-line-lab.localhost")
+        # 只在隔离实验栈里跑：数据库是栈内的 db、站点是本机域名
+        self.assertEqual(frappe.conf.db_host, "db")
+        self.assertTrue(frappe.local.site.endswith(".localhost"))
         frappe.set_user("Administrator")
         self.addCleanup(frappe.set_user, "Administrator")
         self.addCleanup(frappe.db.rollback)

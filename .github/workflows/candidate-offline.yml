@@ -58,3 +58,34 @@ jobs:
           CANDIDATE_APPS: '1'
           LANE: ${{ inputs.lane || 'parallel' }}
         run: bash scripts/ci-candidate-checks.sh "$LANE"
+
+  # 要真实站点的服务端测试（ERP 公司与权限边界、出入库与期初、任务管理；Cowork；计费）。12-24 起试跑：红了要看，但不拦发布——
+  # 生产构建与发版预检都不认它（名字故意不叫 candidate (…)）。集成头上连跑 3 次全绿、用时可接受后再登记（主会话 12-24）
+  sites:
+    name: site tests (on trial, not a release gate)
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private || contains(github.event.head_commit.message, '[flows-on-github')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read  # 拉私有的生产镜像
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull the production image (private package, workflow token only)
+        id: image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          image=$(grep -oE 'ghcr\.io/[a-z0-9./_-]+@sha256:[0-9a-f]{64}' infrastructure/compose/regression-lab.yml | head -1)
+          [ -n "$image" ] || { echo "no production image digest in regression-lab.yml"; exit 1; }
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
+          docker pull --quiet "$image" || { docker logout ghcr.io; exit 1; }
+          docker logout ghcr.io > /dev/null
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Server tests on real ERP, Cowork and billing sites with this commit's apps mounted into the production image
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          CANDIDATE_APPS: '1'
+        run: time bash scripts/ci-candidate-checks.sh sites

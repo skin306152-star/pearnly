@@ -704,6 +704,10 @@ jobs:
         run: node --test tests/test-choice-dialog.cjs
       - name: Verify Desk retry actions
         run: node scripts/production/test-issue-actions.cjs
+      - name: Sign-in lands on the first permitted page or the requested one, never outside the site, and the provisioning watcher signs in again after its session is dropped
+        run: |
+          python3 scripts/production/test-login-routing.py
+          bash scripts/production/test-runner-relogin.sh
       - name: Verify welcome email contracts
         run: python3 tests/test_welcome_email.py
       - name: Verify purchase amount contracts

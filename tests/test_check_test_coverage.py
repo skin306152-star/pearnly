@@ -88,6 +88,26 @@ class Coverage(unittest.TestCase):
         flow.write_text(WORKFLOW + "          node --test tests/test-a.cjs\n")
         self.assertEqual(self.check()[0], [])
 
+    def test_tests_under_apps_and_scripts_must_be_run_too(self):
+        """12-24：apps/ 与 scripts/ 下 25 个没人跑。同名文件各算各的；认路径、点分模块名、候选检查里的文件名。"""
+        named = {"apps/core/core/pay/test_history.py": "core.pay.test_history", "scripts/production/test-gate.sh": "bash scripts/production/test-gate.sh",
+                 "scripts/test-lab.py": 'for script in lab-init.py test-lab.py; do run "/workspace/scripts/$script"; done'}
+        lost = ["apps/other/other/pay/test_history.py", "apps/core/core/pay/test_history_more.py", "scripts/production/test-lab.py", "scripts/test-old.cjs"]
+        for path in [*named, *lost]:
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("")
+        (self.root / ".github/workflows/development.yml").write_text(WORKFLOW + "          bash scripts/production/test-gate.sh\n")
+        candidate = self.root / "scripts/ci-candidate-checks.sh"
+        candidate.write_text(candidate.read_text() + named["scripts/test-lab.py"] + "\noffline_py -m unittest core.pay.test_history.Rules\n# test-old.cjs scripts/test-old.cjs\n")
+        self.touch("other.cjs", "")
+        self.tables()
+        problems, state = self.check()
+        self.assertEqual({path for path in state["ran"] if "/" in path}, set(named))
+        self.assertEqual(sorted(line.split("：")[0] for line in problems), sorted(lost))
+        self.tables(exempt="".join(f"{path}\t要真实站点\n" for path in lost))
+        self.assertEqual(self.check()[0], [])
+
     def test_exemption_needs_a_reason_and_must_stay_true(self):
         self.touch("test_tool.py")
         self.tables(exempt="test_tool.py\t\n")

@@ -1,6 +1,6 @@
 """Native Site tests for history removal. Synthetic DB rows only, no remote calls.
 
-Run only on the isolated dms-line-lab-control.localhost billing Site; fixture
+Run only on a billing (control plane) Site of an isolated lab; fixture
 transactions roll back. No real balances, OCR requests or third-party writes.
 """
 import frappe
@@ -14,7 +14,9 @@ from pearnly_control.payments.pricing import public_rates
 class TestHistory(IntegrationTestCase):
     def setUp(self):
         super().setUp()
-        self.assertEqual(frappe.local.site, "dms-line-lab-control.localhost")
+        # 只在隔离实验栈里跑：数据库是栈内的 db、站点是本机域名
+        self.assertEqual(frappe.conf.db_host, "db")
+        self.assertTrue(frappe.local.site.endswith(".localhost"))
         frappe.set_user("Administrator")
         self.addCleanup(frappe.set_user, "Administrator")
         self.addCleanup(frappe.db.rollback)
