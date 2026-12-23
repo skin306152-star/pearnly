@@ -133,3 +133,19 @@ F7 要求服务端先部署（服务端收 5.6 与 5.5 两个型号）；服务�
 | G3 半张单 | 见 G 表，录完后再看一眼 | 代录录完 Express 还开着，用户的半张单还在 |
 
 L1、L2 各写一行真机记录进集成记录，被测提交写变基后的提交号。
+
+## 包 13 上做过的 A–F，包 14 上哪些要重验
+
+按已知要进包 14 的件推断；出包 14 时以 `git diff <包 13>..<包 14> -- companion/src` 实际动到的文件为准，动到「依据」里写的就重做。
+
+| 段 | 包 14 | 依据 |
+|---|---|---|
+| A、B、C、D | 沿用 | 只看连接、改连、登记；动到 pairing、worker、device_link、master_refresh、projection_refresh 或网页那一半才重做 |
+| E 按哪个仓写 | 重做一张 | 直写采购，补原生栏会动写账文件 |
+| F1、F2 | 沿用 | 动到 main、instance_channel、gui_tray 才重做 |
+| F3 写成后被杀 | 重做 | 走直写写入路径 |
+| F4 一张单建几件新物料 | 重做 | 会改物料主档的进价等栏 |
+| F5、F8、F9 | 沿用 | 动到 auto_update、account_probe、catalog_probe、master_refresh 才重做 |
+| F6 够不着后补齐 | 看改动 | 动到 express_repair、或写的表变多就重做 |
+| F7 | 不做 | 要调模型 |
+| F10 长地址 | 看改动 | 动到 master_create 才重做 |
