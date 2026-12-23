@@ -82,7 +82,7 @@ def configure() -> None:
             changed.append(f"workers.{queue}.timeout")
     data["workers"] = workers
     # 请求体上限同线上（`pearnly_core.originals.upload_limits`，激活时写；没配时 Frappe 只收 25MB）。
-    # lab-start 先只用镜像起栈收尾、再挂实时源码再收尾一次：镜像比源码旧时这里还没有这个模块，跳过，挂上源码那次再写
+    # 只用镜像起栈（没挂实时源码）而镜像又比源码旧时，这里还没有这个模块，跳过，挂上源码那次再写
     # （与线上还没换到这一版镜像时一样）；11-11 测试机 lab-start 就是在这里整个失败、域名没切。
     try:
         from pearnly_core.originals import upload_limits
