@@ -94,17 +94,9 @@ def sent_unit(product, unit, name=None, document=None) -> str:
     return unit or base or sale
 
 
-def _same(one, other) -> bool:
-    """同一个单位的两种写法（空白、大小写、「pcs / ชิ้น」这类固定对照）。"""
-    if unit_rules.norm(one) == unit_rules.norm(other):
-        return True
-    known = [unit_rules.UNIT_FALLBACK.get(str(value or "").strip().lower(), "") for value in (one, other)]
-    return bool(known[0]) and known[0] == known[1]
-
-
 def spelled(units, unit) -> str:
     """票面单位是这几个单位里某一个的另一种写法 → 那一个；不是回空。"""
-    return next((name for name in units if _same(name, unit)), "")
+    return next((name for name in units if unit_rules.same_unit(name, unit)), "")
 
 
 def subject(product, unit, base) -> str:
@@ -166,7 +158,7 @@ def kept_packs(row, item, raw, table) -> list:
         return unit_rules.resolve_unit({"units": table}, name)
 
     base = str(raw.get("unit") or "").strip()
-    same = _same(row.get("base_unit"), item["base_unit"]) or bool(base and code_of(row.get("base_unit")) == base)
+    same = unit_rules.same_unit(row.get("base_unit"), item["base_unit"]) or bool(base and code_of(row.get("base_unit")) == base)
     names = [item["base_unit"], item["unit"], *(unit["unit_name"] for unit in item["units"])]
     codes = {str(raw.get(key) or "").strip() for key in ("unit", "sale_unit", "purchase_unit")} - {""}
     return [{**unit, SOURCE: OWN} for unit in mine

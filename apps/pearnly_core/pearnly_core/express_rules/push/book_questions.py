@@ -169,6 +169,14 @@ def resolve_unit(facts, text) -> str:
     return fallback if fallback and any(fallback == row["code"] for row in rows) else ""
 
 
+def same_unit(one, other) -> bool:
+    """同一个单位的两种写法（空白、大小写、「pcs / ชิ้น」这类固定对照）。"""
+    if norm(one) == norm(other):
+        return True
+    known = [UNIT_FALLBACK.get(_text(value).lower(), "") for value in (one, other)]
+    return bool(known[0]) and known[0] == known[1]
+
+
 def item_units(product) -> List[Dict[str, str]]:
     """这件物料的各单位与系数 ``[{code, factor, role}]``（同 CC ``guided.item_units``）。"""
     out = [{"code": product["unit"], "factor": "1", "role": "stock"}] if product["unit"] else []
@@ -516,4 +524,4 @@ def remember_of(answers: Mapping[str, Mapping[str, str]]) -> Dict[str, Dict[str,
 __all__ = ["ALLOW", "CASH", "CASH_DOCTYPES", "COST", "COST_GIVEN", "COST_NONE", "DIRECT", "FACTOR", "FACTOR_PREFIX", "GIVEN_PREFIX",
            "HOLD", "KINDS", "NEGATIVE", "NEW_ITEM_SUBJECT", "NUMBER_ENTRY", "OPERATOR", "OPERATOR_KINDS", "UNIT", "UNIT_FALLBACK", "answer_problem", "apply",
            "cash_question", "cost_questions", "facts_of", "held", "item_units", "norm", "questions", "remember_of",
-           "resolve_unit", "shortages", "unit_questions", "unit_subject"]
+           "resolve_unit", "same_unit", "shortages", "unit_questions", "unit_subject"]
