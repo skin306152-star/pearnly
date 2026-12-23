@@ -144,6 +144,7 @@ assert.deepEqual(guideCardOf(null), { questions: [], decided: [] });
 }
 assert.equal(optionText({ code: "X", name: "Name" }), "Name");
 assert.equal(optionText({ code: "X" }), "X");
+assert.equal(optionText({ code: "เงินสด", name: "เงินสด" }, "party"), "เงินสด");
 // 只有编码的选项与已定项不露内部码（12-03 窗口 9：物料调整卡「新建」显示成 __new__、销售卡「只记账」显示成 @record）
 assert.equal(optionText({ code: "__new__" }), op.option.new);
 assert.equal(optionText({ code: "__new__" }, "item"), op.option.newItem);

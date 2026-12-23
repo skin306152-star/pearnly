@@ -84,7 +84,7 @@ function connectOf(found: Partial<Pick<GuideCardData, "act" | "act_reasons">> | 
 /** 选项上显示的字：服务端翻好的 label，主档选项是名称（对方档照 Express 里看到的「代码 · 名称」，同税号几个档名称常一样），
  * 都没有用编码。 */
 export const optionText = (option: GuideOption, kind = "") =>
-  option.label || (option.name && kind === "party" && option.code && option.code !== "__new__" ? `${option.code} · ${option.name}` : option.name)
+  option.label || (option.name && kind === "party" && option.code && option.code !== "__new__" && option.code !== option.name ? `${option.code} · ${option.name}` : option.name)
   || codeText(option.code, kind);
 /** 已定项显示的值：服务端的说法，没有就取选项上的字，再没有按编码翻（`codeText`，不露 `__new__` / `@record`）。 */
 export const decidedText = (item: GuideDecided) => {

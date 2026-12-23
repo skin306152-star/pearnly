@@ -4,6 +4,7 @@ import types
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 for app in ("pearnly_core", "pearnly_cowork"):
@@ -125,7 +126,7 @@ class Questions(unittest.TestCase):
             self.run_(SELL, "sales", {"party": "-", "payment": "credit"}, ticket="H9")
 
     def test_a_customer_not_seen_before_can_be_typed_and_becomes_its_own_customer(self):
-        for typed in ("ร้าน ใหม่", "name:ร้าน ใหม่"):
+        for typed in ("ร้าน ใหม่", " ร้าน  ใหม่ "):
             STORE.clear()
             _done, fields = self.run_(SELL, "sales", {"party": typed, "payment": "credit"})
             self.assertEqual((fields["buyer_tax"], fields["buyer_name"], self.menu(fields, "sales")), ("", "ร้าน ใหม่", "sales_credit"))
@@ -133,6 +134,18 @@ class Questions(unittest.TestCase):
         paid = self.run_({**SELL, "payment_method": "เงินสด"}, "sales", {"party": "ร้าน ใหม่"}, ticket="H3")[1]
         self.assertTrue(Q.named_customer(paid))  # 现销也记在人选的客户名下
         self.assertEqual(self.menu(paid, "sales"), "sales_cash")
+
+    def test_a_customer_known_by_name_is_shown_by_name_only(self):
+        """选项编码就是名称：网页、LINE、CC 按「编码 · 名称」显示时不露内部前缀，也不写两遍（ocr-b2-3 12-23）。"""
+        rows = [types.SimpleNamespace(code="", name="ร้าน  ก\nSHOP A"), types.SimpleNamespace(code="0105546015062", name="บริษัท คู่ค้า จำกัด")]
+        with patch.object(frappe.db, "sql", lambda *a, **k: rows):
+            options = Q.customers("WS", "C1", "6:1")
+            self.assertEqual({(row["code"], row["name"]) for row in options},
+                             {("ร้าน  ก", "ร้าน  ก"), ("0105546015062", "บริษัท คู่ค้า จำกัด"), ("เงินสด", "เงินสด")})
+            _done, fields = self.run_(SELL, "sales", {"party": "ร้าน  ก", "payment": "credit"})
+        self.assertEqual((fields["buyer_tax"], fields["buyer_name"]), ("", "ร้าน  ก"))
+        from pearnly_core.write_precheck import line_ask
+        self.assertEqual([line_ask.option_words(row) for row in options if row["code"] == row["name"]], [row["name"] for row in options if row["code"] == row["name"]])
 
     def test_the_same_question_can_be_answered_again_from_another_place(self):
         slip = {**BUY, "document_type": "simplified_tax_invoice"}

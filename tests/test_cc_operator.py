@@ -667,6 +667,7 @@ assert.equal(optionLabel("item", { code: "@record", name: "只记账" }), "只�
 assert.equal(optionLabel("party", { code: "ม009", name: "มิสเตอร์ โดนัท พระราม 9", branch: "00009" }), "ม009 · มิสเตอร์ โดนัท พระราม 9 · 00009");
 assert.equal(optionLabel("party", { code: "C1", name: "ABC", branch: "00000" }), "C1 · ABC");
 assert.equal(optionLabel("", { code: "@record", name: "只记账" }), "只记账");
+for (const kind of ["", "party"]) assert.equal(optionLabel(kind, { code: "ร้าน ก", name: "ร้าน ก" }), "ร้าน ก");  // 编码就是名称：只写一次
 assert.equal(optionLabel("item", { code: "__new__", name: "Add and issue" }), op.option.newItem);
 assert.equal(optionLabel("item", { code: "P-1", name: "Rice" }), "P-1 Rice");
 assert.equal(optionLabel("item", { code: "@record", name: "" }), op.option.recordOnly);  // 没给名称也翻成人话
