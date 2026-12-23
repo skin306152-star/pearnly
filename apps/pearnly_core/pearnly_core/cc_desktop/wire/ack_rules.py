@@ -131,6 +131,16 @@ def rests(reason) -> bool:
     return reason in REST_CODES
 
 
+# 代录录到一半、又在等账套的那件：原因栏要记「结果不明」（只许原电脑再领），真正在等什么另记在存下的回执 meta 的这一栏
+WAITING_FOR = "waiting_for"
+
+
+def waiting_reason(reason, meta) -> str:
+    """给人看在等什么时用的原因：回执 meta 记着 :data:`WAITING_FOR` 就用它，没有就是原因栏。"""
+    noted = meta.get(WAITING_FOR) if isinstance(meta, dict) else None
+    return noted if noted in REST_CODES else str(reason or "")
+
+
 def resting(reason, since, moment) -> bool:
     """等账套（:data:`REST_CODES`）的记录这会儿该不该先不派：上次回报（``since``）到现在不满 :data:`EXPRESS_OPEN_REST_SECONDS`。"""
     if not rests(reason) or since is None or moment is None:

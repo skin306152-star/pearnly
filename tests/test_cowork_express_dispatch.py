@@ -1725,6 +1725,9 @@ class Ledger(unittest.TestCase):
                 _result, row, attempt, lock = self._half(half, error=error)
                 self.assertEqual((row.status, row.result_unknown, attempt.status, lock.holder), ("manual", 1, "unknown", "CWP-1"))
                 self.assertEqual(attempt.get("outcome"), "waiting_lock" if waits else None)
+                self.assertEqual(json.loads(attempt.get("response_json") or "{}").get("meta", {}).get("waiting_for"),
+                                 error[1:error.index("]")] if waits else None)   # 后面排着的据此说明在等什么
+                self.assertIsNone(row.get("response_json"))
                 self.values.update({("AT", key): attempt.get(key) for key in ("status", "outcome", "completed_at")})
                 counted = []
                 self.ledger.frappe.db.count = lambda doctype, filters: counted.append(filters) or 0

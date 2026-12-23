@@ -1183,6 +1183,9 @@ def ack(name, *, context, adapter, fence, attempt_token, success, outcome=None,
             if attempt.status == 'leased':
                 if ack_rules.rests(transition.reason):  # 只是在等账套：不计次数、歇够了再重发（:func:`_resting`）
                     attempt.outcome, attempt.completed_at = transition.stage, timestamp
+                    # 在等什么、等哪张：同一本后面排着的据此说明（`express_wait.held_by`）；这条记录自己仍按结果不明显示
+                    attempt.response_json = call(encode, {**response, 'meta': {
+                        **(response.get('meta') or {}), ack_rules.WAITING_FOR: transition.reason}})
                 _keep_unknown(row, attempt, locks)
                 masters = (response.get('meta') or {}).get(report_rules.NEW_MASTERS_META)
                 if masters:
