@@ -143,6 +143,13 @@ class ManifestTest(unittest.TestCase):
         self.assertTrue(any("production-config" in p and "release_only" in p for p in found), found)
 
 
+    def test_a_waiver_names_the_record_and_the_users_words(self):
+        m = copy.deepcopy(self.m)
+        m["gates"]["device-records"]["waivers"] = [{"row": "erp.a", "date": "2026-12-23", "sha": "c22f183a7", "device": "三星", "agreed_on": "2026-12-24"}]
+        found = self.check(manifest=m)
+        self.assertTrue(any("device-records" in p and "quote" in p for p in found), found)
+
+
 class FakeGitHub(pf.GitHub):
     def __init__(self, statuses=None, checks=None):
         super().__init__()
@@ -171,6 +178,45 @@ class JudgeTest(unittest.TestCase):
         changed_only = self.preflight(FakeGitHub({head: [{"state": "success", "description": "changed flows; 12 flows"}]}))
         status, note = changed_only.j_flows_all({})
         self.assertIn(status, (pf.MISS, pf.INHERIT))
+
+    def test_a_failed_device_record_blocks_the_release_until_a_newer_pass_or_the_user_agrees(self):
+        """任何入口最新一条是「不通过」都拦，不管这次改没改到；放行只对写明的那一条有效；认不出的记录、一条都读不到都不当成没事。"""
+        bad = "真机记录 | erp.a | 2026-12-23 | c22f183a7 | 测试机 1 | 不通过：数量记错"
+        waiver = {"row": "erp.a", "date": "2026-12-23", "sha": "c22f183a7", "device": "测试机 1", "quote": "先上，下一批修", "agreed_on": "2026-12-24"}
+        mine = self.preflight(FakeGitHub())
+        real_git, real_rows = pf.git, pf.map_rows
+
+        def judged(*lines, waivers=()):
+            pf.git = lambda *args, **kw: "".join(f"{mine.sha}:docs/work/a.md:{n}:{line}\n" for n, line in enumerate(lines, 1)) \
+                if args[0] == "grep" else real_git(*args, **kw)
+            pf.map_rows = lambda ref: {"erp.a", "erp.b"}
+            return mine.j_device_records({"waivers": list(waivers)})
+        try:
+            status, note = judged(bad)
+            self.assertEqual(status, pf.MISS)
+            self.assertIn("erp.a（docs/work/a.md:1，2026-12-23 测试机 1：数量记错）", note)
+            newer = bad.replace("12-23", "12-24")
+            self.assertEqual(judged(bad, newer.replace("不通过：数量记错", "通过"))[0], pf.SAT)
+            self.assertEqual(judged(bad, newer.replace("不通过：数量记错", "没测到：手机不在"))[0], pf.MISS)
+            status, note = judged(bad, waivers=[waiver])
+            self.assertEqual(status, pf.SAT)
+            self.assertIn("先上，下一批修", note)
+            self.assertEqual(judged(bad, newer, waivers=[waiver])[0], pf.MISS, "同意的是那一条，新的不通过要重新问")
+            status, note = judged(bad.replace("测试机 1 | 不通过：数量记错", "三星 | 不通过：白屏"), bad, waivers=[waiver])
+            self.assertEqual(status, pf.MISS, "同一天同一版另一台设备的不通过没有同意过")
+            self.assertIn("白屏", note)
+            self.assertEqual(judged(bad.replace("12-23", "12-20"), bad, waivers=[waiver])[0], pf.MISS, "更早那条也没了结")
+            good = bad.replace("不通过：数量记错", "通过")
+            self.assertEqual(judged(good, bad.replace("erp.a", "erp.gone"))[0], pf.SAT, "名字不在地图里的管不到")
+            status, note = judged(good, "真机记录 | erp.b | 2026-12-23 | 见小表 | 三星 | 不通过：白屏")
+            self.assertEqual(status, pf.MISS)
+            self.assertIn("docs/work/a.md:2（erp.b）", note)
+            self.assertEqual(judged()[0], pf.UNKNOWN)
+        finally:
+            pf.git, pf.map_rows = real_git, real_rows
+        self.assertGreater(len(pf.map_rows("HEAD")), 100)
+        gate = pf.load_manifest()["gates"]["device-records"]
+        self.assertEqual(pf.products_of(gate), ["server", "companion"], "发服务端、发 CC 都要过")
 
     def test_candidate_lane_from_branch_check(self):
         head = pf.git("rev-parse", "HEAD").strip()

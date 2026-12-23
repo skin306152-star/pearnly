@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -484,6 +485,30 @@ class Preflight:
             return SAT, f"{head}；差距已登记处置：" + "；".join(f"{g['version']} {g['accepted']}" for g in result["gaps"])
         return SAT, f"{head}；本提交服务端会盖的版本它都认"
 
+    def j_device_records(self, gate):
+        """要发的提交上，地图里任何入口最新一条真机记录是「不通过」就不过，不管这次改没改到（主会话 12-23）；用户同意带着上的写在 gate["waivers"]。"""
+        check = load_script("check-product-map")
+        found = git("grep", "-n", "-I", "真机记录", self.sha, "--", "docs/work/*.md", check=False).splitlines()
+        lines = (line.split(":", 3)[1:] for line in found)
+        entries, unread = check.records_in((name, int(number), text) for name, number, text in lines)
+        rows = map_rows(self.sha)
+        if not entries or not rows:   # 一条都没读到不当成没有不通过
+            return UNKNOWN, "读不到这个提交的真机记录或产品地图"
+        commits = check.TestedCommits({}, None)
+        entries = {row: items for row, items in entries.items() if row in rows}
+        waived = [w for w in gate.get("waivers") or [] if any(waives(w, row, item) for row, items in entries.items() for item in items)]
+        # 同意过的那几条拿掉再判：同一天别的设备上、或更早还没了结的「不通过」照样拦
+        left = {row: [item for item in items if not any(waives(w, row, item) for w in waived)] for row, items in entries.items()}
+        failed = check.failing(left, commits)
+        open_rows = [f"{row}（{item['file']}:{item['line']}，{item['date']} {item['device']}：{item['reason']}）" for row, item in failed.items()]
+        if open_rows or unread:
+            parts = [f"{len(open_rows)} 个入口最新一条真机记录是「不通过」：" + "；".join(open_rows)] if open_rows else []
+            return MISS, "；".join(parts + ([f"{len(unread)} 条真机记录认不出：" + "；".join(u.split(" —— ")[0].removeprefix("真机记录认不出：") for u in unread)] if unread else []))
+        note = "地图里没有入口的最新一条真机记录是「不通过」"
+        if waived:
+            note = "用户同意带着上：" + "；".join(f"{w['row']}（{w['agreed_on']}「{w['quote']}」）" for w in waived)
+        return SAT, note
+
     def judge(self, gate_id: str):
         gate = self.m["gates"][gate_id]
         # 候选车道自己读生产构建（按车道分开判）；其余先看发版工作流在这个提交上的实际结论
@@ -494,6 +519,33 @@ class Preflight:
         if got and mine[0] != SAT and gate["judge"] not in ("express_matrix",):
             return got
         return mine
+
+
+def load_script(name: str):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / "scripts" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def map_rows(ref: str) -> set:
+    """这个提交的产品地图里全部行 id。"""
+    names = git("ls-tree", "--name-only", ref, "scripts/impact/product-map/").split()
+    return {row["id"] for name in names if name.endswith(".toml")
+            for row in tomllib.loads(show(ref, name) or "").get("row", []) if isinstance(row, dict) and row.get("id")}
+
+
+WAIVER_KEYS = ("row", "date", "sha", "device", "quote", "agreed_on")
+
+
+def waives(waiver: dict, row: str, item: dict) -> bool:
+    """放行只对写明的那一条「不通过」有效（行、日期、被测提交、设备都对上）：别的设备、之后又记的要重新问用户。"""
+    return item["result"] == "不通过" and row == waiver.get("row") and all(waiver.get(key) == item[key] for key in ("date", "sha", "device"))
+
+
+def products_of(gate: dict) -> list:
+    """关卡管哪个产品的发版：一个，或都管（列表）。"""
+    return gate["product"] if isinstance(gate["product"], list) else [gate["product"]]
 
 
 def matrix_status(ref: str, results_ref=None):
@@ -537,7 +589,7 @@ def render(pf: Preflight, rows) -> str:
     lines = [head, ""]
     product_name = {"server": "服务端", "companion": "CC 桌面版"}
     for product in ("server", "companion"):
-        mine = [r for r in rows if r[1]["product"] == product]
+        mine = [r for r in rows if product in products_of(r[1])]
         if not mine:
             continue
         lines.append(f"## {product_name[product]}")
@@ -599,7 +651,7 @@ def main(argv=None) -> int:
     wanted = {x.strip() for x in a.products.split(",") if x.strip()}
     rows = []
     for gate_id, gate in pf.m["gates"].items():
-        if gate["product"] not in wanted:
+        if not wanted & set(products_of(gate)):
             continue
         status, note = pf.judge(gate_id)
         rows.append((gate_id, gate, status, note))
