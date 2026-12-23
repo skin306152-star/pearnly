@@ -265,6 +265,12 @@ config_gate() {
       [[ -f "$tmp/scripts/production/count-lost-retries.py" ]]; then
     lost="echo $(base64 < "$tmp/scripts/production/count-lost-retries.py" | tr -d '\n') | base64 -d | python3 - 2>/dev/null || echo __LOST 全部 出错"
   fi
+  # redis-cache 的几个数（12-24 登录慢）：同一次 SSH 里只读，只报告不拦；更早的标记没有这个脚本就跳过
+  local cache=
+  if git -C "$REPO" archive "$sha" scripts/production/check-redis-cache.py 2>/dev/null | tar -x -C "$tmp" 2>/dev/null &&
+      [[ -f "$tmp/scripts/production/check-redis-cache.py" ]]; then
+    cache="python3 -c 'import base64,sys; exec(compile(base64.b64decode(sys.argv.pop(1)), \"check-redis-cache\", \"exec\"))' $(base64 < "$tmp/scripts/production/check-redis-cache.py" | tr -d '\n') 2>/dev/null || echo __REDIS_FAILED"
+  fi
   # 读到的站点配置（已去敏）经 stderr 回到本机，接着用来核 LIFF 落地地址；生产机上不落文件
   # 同一次 SSH 顺带列出上次回读通过之后被重启 / 重建过的生产容器（手工动过生产的痕迹，只报告；workflow.md「手工动过生产」），
   # 以及三个产品正在跑的镜像与它的提交（read_live）
@@ -278,9 +284,11 @@ docker inspect -f '__LIVE {{.Config.Image}} {{index .Config.Labels \"org.opencon
   pearnly-production-erp-web-1 pearnly-production-cowork-web-1 pearnly-production-dms-web-1 2>/dev/null
 $collect
 $lost
+$cache
 exit \$rc" < "$tmp/scripts/production/check-tenant-config.py" 2> "$tmp/sites.json") || rc=$?
   printf '%s\n' "$out" | sed -n 's/^__EXT //p' > "$tmp/external.json"
-  printf '%s\n' "$out" | grep -v '^__MANUAL\|^__EXT\|^__LIVE\|^__LOST' | sed 's/^/  │ /'
+  printf '%s\n' "$out" | grep '^__REDIS ' > "$tmp/redis.txt" || true
+  printf '%s\n' "$out" | grep -v '^__MANUAL\|^__EXT\|^__LIVE\|^__LOST\|^__REDIS' | sed 's/^/  │ /'
   manual=$(printf '%s\n' "$out" | sed -n 's/^__MANUAL //p')
   if [[ "$manual" == unknown ]]; then
     say "  ⚠ 生产机上还没有回读通过的时间记录（这一版之后的第一次部署会记下）"
@@ -301,7 +309,15 @@ exit \$rc" < "$tmp/scripts/production/check-tenant-config.py" 2> "$tmp/sites.jso
   esac
   liff_gate "$tmp"
   external_gate "$tmp"
+  cache_note "$tmp"
   rm -rf "$tmp"
+}
+
+# redis-cache 读数：只打印，不拦（读不到也不拦）。上次的读数留在本机，用来算这段时间挤掉多少
+cache_note() {
+  local tmp=$1 last=${PEARNLY_REDIS_CACHE_LAST:-$HOME/.config/pearnly-production/redis-cache-last.txt}
+  [[ -f "$tmp/scripts/production/check-redis-cache.py" ]] || { say "redis-cache 读数：提交 $short 还没有检查脚本，跳过"; return 0; }
+  python3 "$tmp/scripts/production/check-redis-cache.py" --report "$tmp/redis.txt" --previous "$last" --save "$last" 2>&1 | sed 's/^/  │ /' || true
 }
 
 # 站外设置对比（11-05，docs/work/2026-11-05-product-map-next.md §3）：Keycloak、LINE、fatcc.com 登记、解析、证书。
