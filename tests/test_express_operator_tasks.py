@@ -433,12 +433,14 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.tasks.settle(name)["status"], "attention")
         return name
 
+    already = "already_queued"
+
     def _refusing(self, now):
         """交的那一刻产品才说这张已有一件、没有另交（ERP `push.send` 的 ``already_queued``），现状变成 ``now``。"""
         def submit(company, ids, batch, computer, answers):
             self.submitted.append(list(ids))
             self.statuses = {i: now for i in ids}
-            return [{"doc_id": i, "status": "already_queued"} for i in ids]
+            return [{"doc_id": i, "status": self.already} for i in ids]
 
         self.package.products.submit = submit
 
@@ -493,6 +495,18 @@ class TaskTests(unittest.TestCase):
                 self.statuses = {"h1": {"state": "queued"}}
             out = self.tasks.answer(name, "h1", [])
             self.assertEqual((out["status"], out["documents"][0]["state"]), ("queued", "queued"))
+
+    def test_continue_taken_twice_follows_the_push_in_both_products(self):
+        # 12-23 Cowork 流程：点继续、保存时撞上后台收尾整笔重来，第二遍产品说已有一件（Cowork already_pending / already_success）：
+        # 照现状写排队 / 已入账，不停在失败
+        for code, now, state in (("already_queued", {"state": "queued"}, "queued"), ("already_pending", {"state": "queued"}, "queued"),
+                                 ("already_success", {"state": "saved", "docnum": "RR1"}, "saved")):
+            name = self.tasks.create("CO-1", "2026-10")["name"]
+            self.tasks.attach(name, [{"doc_id": "h1", "status": "failed", "reason": self.tasks.STOPPED_REASON}], {}, "CCD-1", None)
+            self.statuses, self.already = {"h1": {"state": "not_done", "reason": self.tasks.STOPPED_REASON}}, code
+            self._refusing(now)
+            out = self.tasks.resume(name)
+            self.assertEqual((out["documents"][0]["state"], out["status"]), (state, "queued" if state == "queued" else "finished"), code)
 
     def test_a_retry_that_was_already_taken_returns_the_task(self):
         # 保存时撞上后台收尾、整笔重来：第一遍已经排上了，第二遍看到的是排队——不报「请求无效」、不另交；连点两次同样

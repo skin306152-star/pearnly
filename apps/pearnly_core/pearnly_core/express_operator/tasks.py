@@ -30,7 +30,10 @@ RESULT_UNKNOWN = "push.result_unknown"
 # 同一件事 ERP 单据上记的是写账通道的码（`cc_desktop.jobs.LOST`）：两产品都要认（12-23 真机：只认上面那个，电脑迟到的回执补上单号后
 # 任务不再去问，对话一直显示失败）。ERP 的这种单点【重试】是交回原来那台电脑核对，所以「不重交」只看上面那个
 UNKNOWN_REASONS = (RESULT_UNKNOWN, "cc_desktop.result_unknown")
-ALREADY_QUEUED = "already_queued"  # 产品交单回执：这张已有一件在排、在写或写成了，没有另交；现状以产品 ``status`` 为准
+ALREADY_QUEUED = "already_queued"
+# 产品交单回执：这张已有一件在排、在写或写成了，没有另交；现状以产品 ``status`` 为准。ERP 一种码，Cowork（`assistant.tools._push_one`）分两种。
+# 不认的话：点继续时保存撞上后台收尾、整笔重来，第二遍拿到它，推送明明排上了，对话却一直停在失败（12-23 Cowork 流程查出）
+ALREADY = (ALREADY_QUEUED, "already_pending", "already_success")
 # 产品交单回执：电脑还没读到这份账套的资料（科目表 / 主档）、或电脑不在线，现在交不了。照「电脑关了就排队」：记成排队、原因是这个，
 # 任务等着；之后每次收尾先再交一次（线上 11-10 testcowork 代录：当场记「未完成」收尾，之后没人再交）
 WAITING_FOR_CC = "waiting_for_cc"
@@ -355,7 +358,7 @@ def _refresh(doc, rows) -> None:
 def _may_land(row) -> bool:
     """记着没录成、账本里却可能有（或随后会有）的单：结果不明、已有一件写账。收尾时再问产品。别的未完成原因不问：用户说了
     「再录一次」却没交成的单，产品那边还是上一次的「已入账」，问了会被当成录好了。"""
-    return row.state == "not_done" and row.reason in (*UNKNOWN_REASONS, ALREADY_QUEUED)
+    return row.state == "not_done" and row.reason in (*UNKNOWN_REASONS, *ALREADY)
 
 
 def _waiting(row) -> bool:
@@ -620,7 +623,7 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
             row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
     doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     # 没有另交、因为已有一件：在排的照实写排队，已写成的写已入账与单号，不记成没录成
-    _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason == ALREADY_QUEUED])
+    _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason in ALREADY])
     if any(row.state == "queued" for row in rows) and doc.status in ("attention", "finished", "stopped"):
         doc.status, doc.finished_at = "queued", None
 
