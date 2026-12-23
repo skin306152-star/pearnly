@@ -169,7 +169,13 @@ box-shadow:0 1px 2px rgba(20,20,19,.2),inset 0 1px 0 rgba(255,255,255,.08);trans
 .form-stack{display:grid;gap:12px}.form-row label{display:block;margin:0 0 6px;font-size:13px;color:var(--muted)}
 .card-logo{display:flex;align-items:center;justify-content:center;gap:12px;margin:2px 0 20px}.card-logo svg{display:block}
 .card-name{font-family:"Helvetica Neue",Arial,sans-serif;font-weight:800;font-size:40px;line-height:1;letter-spacing:.02em;color:#F28C28}
-.field{position:relative}.field-icon{display:none}.pn-auto #kc-login,.pn-auto .remember,.pn-auto .who button{pointer-events:none;opacity:.55}
+.field{position:relative}.field-icon{display:none}
+/* 入口页带着密码跳来、马上自动提交的那一下（.pn-auto）：看起来还是入口页点完登录的样子，不闪、不变色（用户 12-24）。
+   不淡入，账号照入口页的白底输入框，密码框不亮边框、不出光标，按钮与入口页点过之后同样灰。停下来（要人改账号密码）时脚本会去掉 .pn-auto，恢复正常样子。 */
+.pn-auto .step{animation:none}.pn-auto .who{background:#fff;border:1px solid var(--line-strong);padding:0 14px}.pn-auto .who button{display:none}
+.pn-auto #kc-login,.pn-auto .remember{pointer-events:none}.pn-auto #kc-login{opacity:.6}
+.pn-auto .field input:focus{border-color:var(--line-strong);box-shadow:none;caret-color:transparent}
+.pn-auto .remember .link-btn{display:inline-block}
 .toggle-password{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--faint);padding:4px;cursor:pointer;width:30px;height:30px}
 .toggle-password svg{width:18px;height:18px}
 .form-split{display:flex;align-items:center;justify-content:space-between;font-size:13px}
