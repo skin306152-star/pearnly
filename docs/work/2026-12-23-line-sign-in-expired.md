@@ -5,6 +5,7 @@
 ## 原因
 
 - 实测（真 LIFF SDK 2.32.1 + 无头 Chrome，站点与 LINE 接口用替身，放一份两小时前的登录）：旧页面拿过期令牌换票，服务端 401，停在「此入口尚未为这个 LINE OA 开通」；ERP 手机盘点停在「请从 LINE 打开」加「尚未绑定员工账号」。
+- 真机（device-line-2，2026-12-24 00:21，修复前的代码）：Mac 的 Chrome 登录约 80 分钟后重开编辑页，报的正是「此入口尚未为这个 LINE OA 开通」。电脑浏览器上自然过期，不是改坏令牌。
 - 读 SDK 源码：`isLoggedIn()` 只看有没有访问令牌（LINE 文档：12 小时）；`getIDToken()` 原样给出存着的那张（1 小时）；`init()` 已登录时不换新的；登录回来时旧登录还在，也不兑换新令牌，所以必须先 `logout()`。
 - 服务端：DMS 的「令牌验不过」「没带令牌」「票据过期」「没配 LIFF」「连不上 LINE」同一个码 `line_auth_required`，页面只有一句话可说。（我的账号页票据过期仍是这个码，它按状态码显示「链接已失效」，说得对，没动。）ERP 的「令牌验不过」和「没绑定」同一个出口（403）。
 - LINE 文档没有写令牌过期该怎么做；用的是文档里的 `logout()` / `login()`，小窗里不能调 `login()`，按文档由 `init()` 自己登录。
@@ -34,7 +35,7 @@
 
 - `tests/test-line-sign-in-expired.cjs`、`tests/test-dms-liff-sign-in.cjs` 27 条；`scripts/test-dms-line-runtime.py`、`tests/test_line_stocktake_ticket.py`（生产镜像）。
 - 真 SDK 替身：DMS / ERP × 浏览器 / 小窗，过期后都重新登录并进页面；票据过期刷新三页都能回来；一直被拒时停下。
-- 没测到：真 LINE 上真过期，见下。
+- 没测到：修好之后在真 LINE 上过真过期，排在批三正式头的真机场，见下。
 
 ## 真机验法（真过期，不是改坏令牌）
 
