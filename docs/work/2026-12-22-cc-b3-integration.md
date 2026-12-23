@@ -8,6 +8,7 @@
 |---|---|---|
 | cc-desktop-misc | 5bd6cf362 | [小项](2026-12-22-cc-b3-misc.md) |
 | cc-limits-companion | `pearnly/nice-murdock-45d325` 的头 | [限制整改四条](2026-12-22-cc-limits-companion.md) |
+| engine-shortno | 0a8024d8a | 短号、带空格、16 到 30 位的销售票面号由 Express 编号，票面号进参考号栏（最长 30 位）；包 13 起 |
 | cc-operator-void，17:30 起 cc-operator-2，23 时起 cc-operator-3 | bb521494a | 代录录单错位、半张单、原因句、一次出题；等电脑时停止（同一改动第一批另有一份，变基时消掉） |
 
 ## 集成分支含哪些提交、对应哪个测试包
