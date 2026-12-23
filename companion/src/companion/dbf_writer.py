@@ -542,6 +542,8 @@ def _write_all(
         cash = entry.cash_account or account_rules.default_account(account_dir, "ACCNUM00")
         if credits and cash and account_rules.postable_account(account_dir, cash):
             credits[0]["acc"] = cash
+        # 单据上的付款天数照供应商档记，到期日仍是单据日（原生 HP0000091：档上 30 天存出 30，12-23）
+        payterm = account_rules.party_terms(account_dir, "APMAS", entry.supplier_code)[1]
     else:
         if credits:
             credits[0]["acc"] = account_rules.control_account(

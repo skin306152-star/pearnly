@@ -370,7 +370,7 @@ REQUIRED_FIELDS = {
     "express:STMAS": [
         {"field": "STKCOD", "auto": ["sequence"]},  # PN + 5 位序号
         {"field": "STKDES", "auto": ["face"], "ask": "new_item", "review": {"column": "item", "editable": True}, "gap": "G-A10"},
-        {"field": "STKDES2", "auto": ["face"]},
+        {"field": "STKDES2", "auto": ["constant"]},  # 外文名留空：Express 不会自己填（12-23）
         {"field": "STKTYP", "auto": ["answer"], "ask": "goods_posting"},  # 库存品 0 / 服务品 3，由「走库存 / 记费用」定
         {"field": "VATCOD", "auto": ["master", "computed"]},  # 抄模板；免税行写 0
         {"field": "STATUS", "auto": ["constant"]},
@@ -395,7 +395,7 @@ REQUIRED_FIELDS = {
     "express:STMAS_SERVICE": [
         {"field": "STKCOD", "auto": ["sequence"]},  # PN + 5 位序号
         {"field": "STKDES", "auto": ["face"], "ask": "new_item", "review": {"column": "item", "editable": True}, "gap": "G-A10"},
-        {"field": "STKDES2", "auto": ["face"]},
+        {"field": "STKDES2", "auto": ["constant"]},  # 外文名留空：Express 不会自己填（12-23）
         {"field": "STKTYP", "auto": ["answer"], "ask": "goods_posting"},  # 库存品 0 / 服务品 3，由「走库存 / 记费用」定
         {"field": "VATCOD", "auto": ["master", "computed"]},  # 抄模板；免税行写 0
         {"field": "STATUS", "auto": ["constant"]},
