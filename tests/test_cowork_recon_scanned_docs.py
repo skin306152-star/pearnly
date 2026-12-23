@@ -1375,7 +1375,7 @@ class SameBytesAsAnOriginal(unittest.TestCase):
 			if isinstance(value, dict):
 				inserted.update(value)
 				return mock.Mock(insert=mock.Mock(return_value=mock.Mock(name="F1")))
-			return mock.Mock(file_name=inserted["file_name"], get_content=lambda: inserted["content"])
+			return mock.Mock(file_name=inserted["file_name"], get_content=lambda encodings=None: inserted["content"])
 
 		with mock.patch.object(storage.access, "protected_sources", return_value=["S1"]), \
 				mock.patch.object(storage.frappe, "get_doc", side_effect=get_doc):

@@ -769,7 +769,7 @@ class Documents(Base):
                 return SimpleNamespace(insert=lambda **kw: inserted.append(value) or SimpleNamespace(
                     **value, get=value.get, name=f"NEW-{len(inserted)}"))
             if value == "File":
-                return SimpleNamespace(get_content=lambda: b"img", file_name="a.jpg")
+                return SimpleNamespace(get_content=lambda encodings=None: b"img", file_name="a.jpg")
             return doc
 
         self.enterContext(patch.object(frappe, "get_doc", side_effect=get_doc, create=True))
@@ -3053,7 +3053,7 @@ class Checks(unittest.TestCase):
         with patch.object(recognition.guard, "require"), \
                 patch("pearnly_core.ocr.is_configured", return_value=True), \
                 patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg",
-                             get_content=lambda: b"x")), \
+                             get_content=lambda encodings=None: b"x")), \
                 patch.object(recognition.billing, "pages", return_value=1), \
                 patch.object(recognition.billing, "gate"), patch.object(recognition.billing, "charge") as charge, \
                 patch.object(policy, "read_all", return_value=[(result, [], "m")]), \
@@ -3079,7 +3079,7 @@ class Checks(unittest.TestCase):
             with patch.object(recognition.guard, "require"), \
                     patch("pearnly_core.ocr.is_configured", return_value=True), \
                     patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg",
-                                 get_content=lambda: b"x")), \
+                                 get_content=lambda encodings=None: b"x")), \
                     patch.object(recognition.billing, "pages", return_value=1), \
                     patch.object(recognition.billing, "gate"), patch.object(recognition.billing, "charge") as charge, \
                     patch.object(policy, "read_all", return_value=[(result, [], "m")]), \
@@ -3110,7 +3110,7 @@ class Checks(unittest.TestCase):
             with self.subTest(kind=kind), patch.object(recognition.guard, "require"), \
                     patch("pearnly_core.ocr.is_configured", return_value=True), \
                     patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg",
-                                 get_content=lambda: b"x")), \
+                                 get_content=lambda encodings=None: b"x")), \
                     patch.object(recognition.files, "content_hash", return_value="h"), \
                     patch.object(recognition.billing, "pages", return_value=1), \
                     patch.object(recognition.billing, "gate"), patch.object(recognition.billing, "charge") as charge, \
@@ -3133,7 +3133,7 @@ class Checks(unittest.TestCase):
                                                              "sales"))
         with patch.object(recognition.guard, "require"), \
                 patch("pearnly_core.ocr.is_configured", return_value=True), \
-                patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg", get_content=lambda: b"x")), \
+                patch.object(recognition.files, "upload", return_value=frappe._dict(file_name="a.jpg", get_content=lambda encodings=None: b"x")), \
                 patch.object(recognition.files, "content_hash", return_value="h"), \
                 patch.object(recognition.files, "combined_hash", return_value="h"), \
                 patch.object(recognition.billing, "pages", return_value=1), \
