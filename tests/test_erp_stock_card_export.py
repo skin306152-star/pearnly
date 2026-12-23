@@ -593,6 +593,9 @@ class Export(unittest.TestCase):
         core = DOMAIN.parents[2] / "pearnly_core/pearnly_core/exports"
         load("pearnly_core.exports.disposition", core / "disposition.py")
         load("pearnly_core.exports.scope", core / "scope.py").snapshot = lambda user=None: "{}"  # 发起时能看多少另有单测（test_exports.py）
+        link = ModuleType("pearnly_core.exports.link")  # 从 LINE 来的另有单测；这里是平常的网页
+        link.from_line = lambda: False
+        sys.modules["pearnly_core.exports.link"] = link
         service = load("pearnly_core.exports.service", core / "service.py")
         # Excel 读回要 openpyxl（生产镜像里有）；本机没有时把版面文字原样写成 JSON 代替表格
         try:
