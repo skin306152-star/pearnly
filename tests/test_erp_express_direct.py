@@ -4998,6 +4998,21 @@ class StockEntries(Base):
         self.assertEqual(payload["payload_version"], 7)
         self.assertEqual(self.stock.prepare(self.body(), COMPANY, lambda company, chosen: None)["payload"]["payload_version"], 6)
 
+    def test_a_pack_receipt_reaches_an_older_desktop_in_pieces(self):
+        """D-49：旧版把入库的数量换成个数、成本却照每箱的记，存货价值多记；交单时按电脑的新旧给。出库不换。"""
+        from pearnly_core.express_rules.push import desktop_units
+
+        self.masters(self.computer([book()])[0], products=[{"code": "ICE-01", "name": "น้ำแข็งแพ็ค", "kind": "stock", "unit": "01"}])
+        body = self.body(doctype="JU", receipt=True)
+        body["lines"][0].update(unit="ลัง", factor="12", unit_cost="120")
+        payload = self.stock.prepare(body, COMPANY, lambda company, chosen: None)["payload"]
+        old, new = (desktop_units.for_desktop(payload, version)["items"][0] for version in (27, 28))
+        self.assertEqual((old["qty"], old["unit"], old["unit_cost"], old.get("factor")), ("24", "01", "10", None))
+        self.assertEqual(new, body["lines"][0])
+        issue = self.body()
+        issue["lines"][0].update(unit="ลัง", factor="12")
+        self.assertNotIn(desktop_units.BASE_UNIT, self.stock.prepare(issue, COMPANY, lambda company, chosen: None)["payload"]["items"][0])
+
     def test_a_count_nets_its_entries_into_one_count_document(self):
         """验收 10-25：盘点按库位逐笔开单（−100、+60、+40）原来各写一张 TK；现在整份盘点按「存货 × Express 仓」轧差写一张，净 0 不写。"""
         import types
