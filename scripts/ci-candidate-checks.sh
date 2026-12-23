@@ -7,7 +7,12 @@
 # instead of the sum. The image is still published only when every lane passes (the publish step comes
 # after this one), and the workflow's `always()` steps remove both laboratories.
 #
-# Usage: IMAGE=<candidate tag> scripts/ci-candidate-checks.sh parallel|offline|flow|snapshot
+# A fourth lane, sites (server tests that need a real ERP / Cowork / billing Site, 12-24), is on trial: branch
+# pushes run it on a machine of its own (candidate-offline.yml), `parallel` and the production build do not, so it
+# cannot hold back a release yet. Once three GitHub runs in a row on the integration head are green, add it to
+# `parallel` and register it in scripts/release-gates.json and scripts/release-preflight.py.
+#
+# Usage: IMAGE=<candidate tag> scripts/ci-candidate-checks.sh parallel|offline|flow|snapshot|sites
 #        CANDIDATE_APPS=1 scripts/ci-candidate-checks.sh parallel   本机 / 分支：不给 IMAGE 时用回归实验室登记的线上镜像（要先 docker pull），
 #                                                                   挂本工作树源码跑三条车道，与生产构建同一套（12-20 起分支推送也跑三条）
 set -euo pipefail
@@ -19,6 +24,7 @@ fi
 PY=/home/frappe/frappe-bench/env/bin/python
 FLOW=(docker compose -p pearnly-dms-flow-lab -f infrastructure/compose/dms-flow-lab.yml)
 SNAPSHOT=(docker compose -p pearnly-dms-snapshot-lab -f infrastructure/compose/dms-snapshot-lab.yml)
+SITES=(docker compose -p pearnly-site-tests-lab -f infrastructure/compose/regression-lab.yml)
 export PEARNLY_FLOW_LAB_IMAGE="$IMAGE" PEARNLY_SNAPSHOT_LAB_IMAGE="$IMAGE"
 
 # Every command is timed, so a slow lane shows where its time went.
@@ -83,8 +89,10 @@ offline() {
     pearnly_core.execution.test_pool pearnly_core.execution.test_recycle pearnly_core.execution.test_provider_wait \
     pearnly_core.execution.test_vertex_overflow pearnly_core.execution.test_admission pearnly_core.execution.test_pages \
     pearnly_core.execution.test_call_progress pearnly_core.execution.test_wake pearnly_core.execution.test_run_timing pearnly_core.execution.test_reasons pearnly_core.execution.test_notify_result pearnly_core.execution.test_replay pearnly_core.execution.test_worker \
-    pearnly_core.account.test_native_account_password
-  for script in scripts/test-dms-line-runtime.py scripts/test-dms-session-reuse.py scripts/test-dms-first-read.py scripts/test-dms-id-card-reads.py scripts/test-session-lock.py scripts/test-dms-line-language.py scripts/test-dms-intake-queue.py scripts/test-dms-query-output.py \
+    pearnly_core.account.test_native_account_password pearnly_core.account.test_preferences \
+    pearnly_core.execution.test_permit_lease pearnly_core.execution.test_region_budget pearnly_core.execution.test_resume_unknown \
+    pearnly_dms.operators.test_line_account
+  for script in scripts/test-dms-line-runtime.py scripts/test-dms-session-reuse.py scripts/test-dms-first-read.py scripts/test-dms-id-card-reads.py scripts/test-session-lock.py scripts/test-dms-line-language.py scripts/test-dms-intake-queue.py scripts/test-dms-query-output.py scripts/test-dms-customer-write-flow.py \
                 tests/test_teardown_members.py scripts/test-dms-query-snapshots.py scripts/test-dms-snapshot-consumers.py \
                 tests/test_cowork_no_company_scope.py tests/test_cowork_line_intake.py tests/test_cowork_line_ask.py \
                 tests/test_cowork_remote_ocr.py tests/test_cowork_remote_forward.py tests/test_cowork_direct_upload.py \
@@ -123,9 +131,21 @@ flow() {
 snapshot() {
   run "${SNAPSHOT[@]}" up -d --wait db redis bench
   for script in dms-snapshot-lab-init.py test-dms-snapshot-store-native.py test-dms-snapshot-reads-native.py \
-                test-dms-manual-native.py test-dms-snapshot-queue-native.py; do
+                test-dms-manual-native.py test-dms-snapshot-queue-native.py \
+                test-dms-customer-attempt-native.py test-dms-ocr-timing-native.py test-dms-operator-advisors-native.py; do
     run "${SNAPSHOT[@]}" exec -T bench env/bin/python "/workspace/scripts/$script"
   done
+  run "${SNAPSHOT[@]}" exec -T bench env/bin/python /workspace/scripts/regression/site_tests.py dms-snapshot
+}
+
+# 要真实站点的服务端测试（12-24 清点出没人跑的）：回归实验栈建 ERP、Cowork 与计费控制面三个站点，清单在 site_tests.py。
+# 端口避开回归实验栈的默认口，本机可以和别的栈一起起
+sites() {
+  export PEARNLY_REGRESSION_LAB_IMAGE="$IMAGE" REGRESSION_LAB_PORT="${REGRESSION_LAB_PORT:-18761}" \
+    REGRESSION_LAB_PORT_COWORK="${REGRESSION_LAB_PORT_COWORK:-18762}" REGRESSION_LAB_PORT_DMS="${REGRESSION_LAB_PORT_DMS:-18763}"
+  run "${SITES[@]}" up -d --wait
+  run "${SITES[@]}" exec -T bench env/bin/python /workspace/scripts/regression/lab_init.py erp.regression.localhost cowork.regression.localhost
+  run "${SITES[@]}" exec -T bench env/bin/python /workspace/scripts/regression/site_tests.py regression
 }
 
 parallel() {
@@ -149,6 +169,6 @@ parallel() {
 }
 
 case "${1:-}" in
-  parallel|offline|flow|snapshot) "$1" ;;
-  *) echo "usage: IMAGE=<image> $0 parallel|offline|flow|snapshot" >&2; exit 2 ;;
+  parallel|offline|flow|snapshot|sites) "$1" ;;
+  *) echo "usage: IMAGE=<image> $0 parallel|offline|flow|snapshot|sites" >&2; exit 2 ;;
 esac

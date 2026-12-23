@@ -42,14 +42,14 @@ class NativeBoundaries(unittest.TestCase):
         for key in ("purchase", "inventory", "stock-card", "stock-count", "stock-in", "warehouses", "company",
                     "cashier", "pos-shifts", "team", "products"):
             name = cls.prefix + key + "@example.test"
-            team.add_member(username=cls.prefix + key.replace("-", ""), email=name, password="lab-only",
+            team.add_member(username=cls.prefix + key.replace("-", ""), email=name, password="lab-only", first_name="Lab",  # scan: fake
                             roles=[menu.role(key)], companies=[cls.a["name"]])
             cls.users[key] = name
         cls.outside = cls.prefix + "outside@example.test"
-        team.add_member(username=cls.prefix + "outside", email=cls.outside, password="lab-only",
+        team.add_member(username=cls.prefix + "outside", email=cls.outside, password="lab-only", first_name="Lab",  # scan: fake
                         roles=[menu.role("purchase")], companies=[cls.b["name"]])
         cls.mixed = cls.prefix + "mixed@example.test"
-        team.add_member(username=cls.prefix + "mixed", email=cls.mixed, password="lab-only",
+        team.add_member(username=cls.prefix + "mixed", email=cls.mixed, password="lab-only", first_name="Lab",  # scan: fake
                         roles=[menu.role("purchase"), menu.role("inventory"), menu.role("stock-card")],
                         companies=[cls.a["name"]])
         cls.owner = cls.prefix + "owner@example.test"
@@ -76,6 +76,9 @@ class NativeBoundaries(unittest.TestCase):
                 "sale_type": "sale", "status": "completed", "sold_at": "2026-09-24 09:01:00",
                 "lines": [{"product": cls.product, "description": cls.prefix, "qty": 1, "unit_price": 29,
                            "line_total": 29, "warehouse": target["warehouse"]}]}).insert()
+            # 真实收银时录单人就是收银员；员工默认只看自己录的（用户 12-15，原生 If Owner）
+            for doctype, name in (("ERP Shift", shift.name), ("ERP Sale", sale.name)):
+                frappe.db.set_value(doctype, name, "owner", cls.users["cashier"], update_modified=False)
             cls.receipts[key] = sale.name
         frappe.db.commit()
 

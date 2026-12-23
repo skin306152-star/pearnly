@@ -34,11 +34,11 @@ class EntryCompanyIntegrity(unittest.TestCase):
                                               default_cost=10, unit_price=20)["name"]
         cls.supplier = suppliers.create_supplier(supplier_name=cls.prefix + " supplier")["name"]
         cls.user = cls.prefix + "@example.test"
-        team.add_member(username=cls.prefix, email=cls.user, password="lab-only",
+        team.add_member(username=cls.prefix, email=cls.user, password="lab-only", first_name="Lab",  # scan: fake
                         roles=[menu.role(key) for key in ("purchase", "sales", "stock-in", "stock-out")],
                         companies=[cls.a["name"], cls.b["name"]])
         cls.restricted = cls.prefix + "restricted@example.test"
-        team.add_member(username=cls.prefix + "restricted", email=cls.restricted, password="lab-only",
+        team.add_member(username=cls.prefix + "restricted", email=cls.restricted, password="lab-only", first_name="Lab",  # scan: fake
                         roles=[menu.role("purchase"), menu.role("sales")], companies=[cls.a["name"]])
         frappe.db.commit()
 

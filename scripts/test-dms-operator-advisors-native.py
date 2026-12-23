@@ -33,7 +33,7 @@ class NativeOperatorAdvisors(lab["SnapshotLabCase"]):
 
     def authenticated(self, endpoint, callback, **kwargs):
         self.assertEqual(endpoint, self.template)
-        self.assertEqual(kwargs, {"authoritative_read": True})
+        self.assertEqual(kwargs, {"authoritative_read": True, "catch_up": True})  # 每次真实使用 DMS 后顺带补快照（09-25，d6a2f7288）
         def post(url, *, data):
             self.assertEqual(url, "https://snapshot.invalid/dms/drfcbc/component/bshsd.php")
             self.assertEqual(data, {"elemname": "txtusers", "sdt": "", "bshsdamt": "200", "bshsdcurrpage": "1"})
@@ -74,9 +74,12 @@ class NativeOperatorAdvisors(lab["SnapshotLabCase"]):
         from frappe.utils.password import encrypt
         before = frappe.db.get_value("DMS Operator", self.operator, ["advisor_id", "advisor_name"])
         def rotate():
-            # Genuine encrypted native Auth row, changed/committed through a
-            # separate connection while the caller still holds its old RR view.
+            # The read account itself changes, with its genuine encrypted native Auth
+            # row, through a separate connection while the caller still holds its old
+            # RR view. A new password on the same account is not a new source (user 09-27).
             with store._cache_connection() as database:
+                database.sql("UPDATE `tabPearnly ERP Endpoint` SET admin_username=%s WHERE name=%s",
+                             (self.uid + "-rotated", self.template))
                 database.sql("UPDATE __Auth SET password=%s WHERE doctype=%s AND name=%s AND fieldname=%s AND encrypted=1",
                     (encrypt(self.password + "-rotated"), "Pearnly ERP Endpoint", self.template, "admin_password"))
         self.after_read = rotate
@@ -86,6 +89,17 @@ class NativeOperatorAdvisors(lab["SnapshotLabCase"]):
         frappe.db.rollback()
         self.assertEqual(frappe.db.get_value("DMS Operator", self.operator, ["advisor_id", "advisor_name"]), before)
         self.assertEqual(len(self.requests), 1)
+
+    def test_a_new_password_on_the_same_account_keeps_the_live_result(self):
+        from frappe.utils.password import encrypt
+        def rotate():
+            with store._cache_connection() as database:
+                database.sql("UPDATE __Auth SET password=%s WHERE doctype=%s AND name=%s AND fieldname=%s AND encrypted=1",
+                    (encrypt(self.password + "-rotated"), "Pearnly ERP Endpoint", self.template, "admin_password"))
+        self.after_read = rotate
+        with patch.object(advisors, "run_logged_in", self.authenticated):
+            result = roster.update_operator(self.operator, advisor_id="335")
+        self.assertEqual(result["advisor_name"], "Synthetic current advisor")
 
 
 if __name__ == "__main__":
