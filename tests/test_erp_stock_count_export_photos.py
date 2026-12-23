@@ -31,7 +31,7 @@ def jpeg(width, height):
 
 def file_doc(name, content):
     """照 Frappe 的 ``File.get_content``：能按 UTF-8 解码的内容回 ``str``。"""
-    def get_content():
+    def get_content(encodings=None):
         try:
             return content.decode("utf-8")
         except UnicodeDecodeError:
