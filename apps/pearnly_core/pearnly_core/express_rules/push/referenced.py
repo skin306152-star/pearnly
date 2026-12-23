@@ -12,7 +12,9 @@
 - 存货：明细行有代码按代码；没有代码（按名字找、找不到才新建，`product_master.ensure_stock_item`）的不取，同上；
 - 部门：``depcod``；存货科目组：``stock_acccod``。
 
-每一类取主档里匹配的整行（按代码排好），一行都没匹配上也记一个空表：后来出现了同样算变。
+每一类取主档里匹配的整行（按代码排好），一行都没匹配上也记一个空表：后来出现了同样算变。行里由账本里的单据数出来的几栏
+（:data:`COUNTED`：存货科目组「N 个商品在用」、仓库用没用过、对方的税口径历史）不取：它们只在准备时拿来推荐，载荷已按人定的冻结；
+同一批前一张单写成就会变（12-23 D-29：第 1 张新建了一件库存品，后面要新建库存品的单都判「推送目标已变更」）。
 
 服务端事实也只取本单用到的（:func:`used_facts`，第 3 批审查）：科目映射只取映射到本单载荷里那几个科目的行（本站的映射表
 不分工作空间，排队几小时里改一条无关映射不该把整队单转人工）；客户映射本就只取这条连接的客户那一行、供应商画像本就只取
@@ -23,6 +25,8 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 _ACCOUNT_FIELDS = frozenset(("acc", "items_account", "stock_acccod"))
+# 主档行里由账本单据数出来的栏（见文件头），按 :func:`used_masters` 的类别
+COUNTED = {"stock_acc_groups": ("used_by",), "warehouses": ("used",), "supplier": ("srv", "ivt"), "customer": ("srv",)}
 
 
 def _text(value) -> str:
@@ -69,9 +73,11 @@ def _party(block: Mapping[str, Any], rows: list, watch_new: bool = False) -> lis
     return []
 
 
-def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any], *, watch_new: bool = False) -> dict:
+def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any], *, watch_new: bool = False,
+                 counted: bool = False) -> dict:
     """``payload`` 用到的 ``masters``（账套资料，`connections.pool.facts`）里的行：``{类别: [行…]}``，键固定。``watch_new`` 见
-    :func:`_party`（存货同样按名字盯）。准备时要新建的对方 / 存货本来就匹配不到行，两种算法给的指纹相同。"""
+    :func:`_party`（存货同样按名字盯）。准备时要新建的对方 / 存货本来就匹配不到行，两种算法给的指纹相同。``counted``：连 :data:`COUNTED` 几栏一起取，只给
+    12-23 以前准备的单对旧指纹用。"""
     payload = payload if isinstance(payload, Mapping) else {}
     accounts: set = set()
     _account_codes(payload, accounts)
@@ -97,6 +103,10 @@ def used_masters(payload: Mapping[str, Any], masters: Mapping[str, Any], *, watc
     stock = _text(payload.get("stock_acccod"))
     result["stock_acc_groups"] = _pick(_rows(masters, "reported_stock_acc_groups"),
                                        lambda row: bool(stock) and _text(row.get("acccod")) == stock)
+    if not counted:
+        for category, columns in COUNTED.items():
+            if category in result:
+                result[category] = [{key: value for key, value in row.items() if key not in columns} for row in result[category]]
     return result
 
 
@@ -137,16 +147,16 @@ def _unread(masters_unread) -> set:
 
 
 def used_facts(payload: Mapping[str, Any], facts: Mapping[str, Any], *, watch_new: bool = False,
-               masters_unread=()) -> dict:
+               masters_unread=(), counted: bool = False) -> dict:
     """电脑来领时要核的那一份（准备证据 v2 的 ``basis_hash`` 按它算）：本单用到的映射、本单卖方的供应商画像、本单用到的
     主档行。``facts`` 是准备时收集的服务端事实（`connections.preparation.collect`）。键固定。
 
     ``masters_unread``：准备时这份账套还没读到的主档表（:func:`unread_lists`，12-15 a；True = 全部）：这几类不进指纹（记 None）——
     电脑上线读回主档是系统自己造成的变化，不该让排着的单「目标已变」；读回后本单用到的码在不在由领单把关逐类核
-    （:func:`unread_mismatch`，`native.service.masters_gate`）。空 = 全部照旧核（与以前同一个指纹）。"""
+    （:func:`unread_mismatch`，`native.service.masters_gate`）。空 = 全部照旧核。``counted`` 见 :func:`used_masters`。"""
     facts = facts if isinstance(facts, Mapping) else {}
     profiles = facts.get("supplier_profiles")
-    masters = used_masters(payload, facts.get("reported_config") or {}, watch_new=watch_new)
+    masters = used_masters(payload, facts.get("reported_config") or {}, watch_new=watch_new, counted=counted)
     unread = _unread(masters_unread)
     for category, key in CATEGORY_LISTS.items():
         if key in unread and category in masters:
@@ -206,5 +216,5 @@ def unread_mismatch(payload: Mapping[str, Any], masters: Mapping[str, Any], mast
     return wrong
 
 
-__all__ = ["CATEGORY_LISTS", "MASTER_LISTS", "account_codes", "unread_lists", "unread_mismatch", "used_facts", "used_mappings",
+__all__ = ["CATEGORY_LISTS", "COUNTED", "MASTER_LISTS", "account_codes", "unread_lists", "unread_mismatch", "used_facts", "used_mappings",
            "used_masters"]
