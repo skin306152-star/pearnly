@@ -144,7 +144,7 @@
 			// 部门：已存的单（草稿、修改原单）照单上的，新单预填建议值
 			department: doc.department ?? (doc.name || !editable ? "" : place.department),
 			outstanding: Number(doc.net_payable || 0) - Number(doc.paid_amount || 0)});
-		state.due_shown = form.get_value("due_date") || "";
+		const due_opened = state.due_shown = form.get_value("due_date") || "";
 		await state.party_choice.show();
 		// 改成「费用」时，还没选物料的入库行一并改成只记账
 		form.fields_dict.doc_kind.df.onchange = () => {
@@ -256,6 +256,8 @@
 						&& !["HTML", "Button", "Section Break", "Column Break", "Tab Break"].includes(form.fields_dict[key].df.fieldtype));
 					await p.trade.forget_printed(form, state, result);
 					await form.set_values(Object.fromEntries(Object.entries(result).filter(([key]) => allowed.includes(key))));
+					// 抄到了但服务端判为不合理的到期日（没有 printed_due）：照样显示，人没改过就不算给了的
+					state.due_shown = result.due_date && !result.printed_due ? form.get_value("due_date") || "" : due_opened;
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
