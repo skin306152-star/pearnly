@@ -36,6 +36,7 @@ import {
   followsLedgers, isDocResult, isDocReview, isWaiting, LEDGERS_EVENT, nextPoll, readingWait, retryInsteadOfWrite, peekGuide, searchGuide, splitTotal, toSend, viewGuide, waitsOnPerson, waitSignal, wakesOn,
 } from "@/lib/guide-run";
 import { onSiteEvent } from "@/lib/managed-agents/realtime";
+import { operatorDocsKey } from "@/lib/operator-docs";
 import { createGuideActs, type GuideAct, type GuideActs } from "@/lib/guide-act";
 import type { GuideRun } from "@/lib/managed-agents/reducer";
 import {
@@ -404,10 +405,18 @@ const OCR_WAKE_MS = 1500;
 const LEDGERS_WAKE_MS = 2000;
 
 const NO_TICK = () => () => {};
-/** 这段对话收到过几条消息（变了就是来了新的）；没有会话回 0。 */
-function useConversationTick(sessionId: string | null): number {
+/** 这段对话有没有新动静（来了新消息、代录的某张单状态变了）；没有会话回空串。 */
+function useConversationTick(sessionId: string | null): string {
   const controller = sessionId ? getSessionController(sessionId) : null;
-  return useSyncExternalStore(controller?.subscribe ?? NO_TICK, () => controller?.getSnapshot().messages.length ?? 0);
+  const last = useRef<{ messages: unknown; progress: unknown; key: string } | null>(null);
+  return useSyncExternalStore(controller?.subscribe ?? NO_TICK, () => {
+    if (!controller) return "";
+    const { messages, progress } = controller.getSnapshot();
+    if (last.current?.messages !== messages || last.current.progress !== progress) {
+      last.current = { messages, progress, key: `${messages.length}\n${operatorDocsKey(messages, progress)}` };
+    }
+    return last.current.key;
+  });
 }
 
 /** 对话里的一次引导：按事件的版本取 view；在等读取时退避再取；作答 / 确定 / 取消后用服务端回的那份。 */
@@ -548,13 +557,14 @@ export const GuideRunCard: FC<{ run: GuideRun; sessionId: string | null; latest?
     act((now) => reaskGuide(now.run, now.version), { quiet: true });
   }, [view, busy, act]);
   // 对话里来了新消息（代录收尾、推送晚到的结论），这张结果卡还有没写成的行：重取一次（12-18 真机：代录点「继续」写成 RR…，
-  // 结果卡仍是「失败」——结论定了就不再取，后来的重试它不知道）。同一张单只显示它最新的结果
+  // 结果卡仍是「失败」——结论定了就不再取，后来的重试它不知道）。同一张单只显示它最新的结果。12-23 真机仍出：收尾那句并在原来那条
+  // 消息里，条数没变；现在代录单据的状态一变也重取（lib/operator-docs.ts）
   const tick = useConversationTick(sessionId);
   const seenTick = useRef(tick);
   useEffect(() => {
-    if (tick === seenTick.current) return;
+    if (tick === seenTick.current || !view) return;  // 卡还没取到时的变化留着：取到的那份可能是变化之前算的
     seenTick.current = tick;
-    if (!view || view.status !== "done" || !isDocResult(view.result)) return;
+    if (view.status !== "done" || !isDocResult(view.result)) return;
     if (view.result.rows.some((row) => row.status !== "entered")) load();
   }, [tick, view, load]);
   // 复核卡上改了没提交的格子登记到这里，「确定 / 写入」前先提交（guide-drafts.ts）

@@ -5,12 +5,13 @@
 // 这次要写的单（writing）也逐张列出（单号 · 对方、日期 · 金额）：12-14 J，计划带上公司里挂着的 6 张旧单、CC 只说「共 7 张」，
 // 用户看不出要写哪几张。总张数按 count（服务端只回前若干张时也报实数）。
 
-import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
+import { type ToolCallMessagePartComponent, useAuiState } from "@assistant-ui/react";
 import { type FC, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { co, guide, op, t } from "@/i18n";
 import { formatAmount } from "@/lib/companies";
+import { enteredDocs } from "@/lib/operator-docs";
 import { docTitle, goneLabel, reasonText, resultOf } from "./operator-shared";
 import { StepRow } from "./steps";
 
@@ -20,7 +21,7 @@ export const SKIPPED_ROWS = 5;
 
 export type SkippedDoc = {
   doc_id: string; reason?: string; reason_text?: string; ref?: string; party?: string; date?: string; total?: number | string;
-  state?: string; docnum?: string;
+  state?: string; docnum?: string; result_unknown?: boolean;
 };
 
 /** 写入计划跳过原因：代录列出过、已不在待录清单里（服务端 write_plan.SKIP_LEFT，带 state / docnum）。 */
@@ -80,8 +81,17 @@ export function skippedLine(doc: SkippedDoc): { title: string; detail: string; r
   };
 }
 
+/** 建计划时没录成、之后录成了的单：按代录单据步骤此刻的样子说（已录入带单号），不停在当时的「失败」。 */
+export function latestGone(docs: SkippedDoc[], entered: ReadonlyMap<string, string>): SkippedDoc[] {
+  return docs.map((doc) => (doc.reason === GONE && entered.has(doc.doc_id)
+    ? { ...doc, state: "saved", docnum: entered.get(doc.doc_id) ?? "", reason_text: "", result_unknown: false } : doc));
+}
+
 export const WritePlanStep: ToolCallMessagePartComponent = (props) => {
-  const { docs, count } = skippedOf(props.result);
+  const { docs: planned, count } = skippedOf(props.result);
+  const gone = planned.some((doc) => doc.reason === GONE);
+  const entered = useAuiState((s) => (gone ? JSON.stringify([...enteredDocs(s.thread.messages)]) : ""));
+  const docs = entered ? latestGone(planned, new Map(JSON.parse(entered) as [string, string][])) : planned;
   const writing = writingOf(props.result);
   const proposed = proposedOf(props.result);
   if (!count && !proposed.length && !writing.count) return <StepRow {...props} />;
