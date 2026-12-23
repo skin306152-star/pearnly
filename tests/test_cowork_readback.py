@@ -465,7 +465,7 @@ class PushedRecords(unittest.TestCase):
         self.assertFalse(pushed_rules.in_window(item, None, None))
 
     def test_a_long_supplier_invoice_number_is_compared_as_written(self):
-        # REFNUM 只有 15 字节：CC 桌面版先去分隔符、还放不下留后 15 字节（`purchase_adapter.fit_ref_no`）
+        # REFNUM 只有 15 字节：CC 桌面版先去分隔符、还放不下留后 15 字节（`ref_numbers.fit_ref_no`）
         self.assertEqual(pushed_rules.fit_ref_no("G0012-69-0045871"), "G0012690045871")
         self.assertEqual(pushed_rules.fit_ref_no(" INV-9 "), "INV-9")
         self.assertEqual(pushed_rules.fit_ref_no("AB/CD.EF GH-IJKLMNOPQ"), "CDEFGHIJKLMNOPQ")
