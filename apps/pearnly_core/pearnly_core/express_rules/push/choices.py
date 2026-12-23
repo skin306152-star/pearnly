@@ -403,7 +403,7 @@ def customer_options(rows) -> List[Dict[str, Any]]:
     return options
 
 
-def _walk_in_customer(config, remembered, applied, needed, book, day=False) -> None:
+def _walk_in_customer(config, remembered, applied, needed, book, name="", day=False) -> None:
     """散客记到这本账套的哪个客户档（两个产品一样，主会话 12-23；``fields["walk_in"]`` 由产品标）：怎么认见 :func:`walk_in_records`；定不下来的问一次、按这本账套记住。
     不再替散客新建占位客户（原来 ERP 写「Unknown buyer」「ลูกค้าทั่วไป」，Cowork 写「เงินสด」、账套里没有就由 CC 桌面版悄悄新建）。
     ``day`` = 收银日汇总（D-54）：定下来的编码由服务端给，电脑端照用、不再自己猜；没有散客档的照旧新建「เงินสด」，不为它停一次。"""
@@ -411,6 +411,10 @@ def _walk_in_customer(config, remembered, applied, needed, book, day=False) -> N
     raw = config.get("reported_customers")
     rows = _rows(raw)
     known, settled = walk_in_records(config)
+    general = {_plain(word) for word in _GENERAL_NAMES}
+    own = [row["code"] for row in rows if _plain(name) in general and _plain(row.get("name")) == _plain(name)]
+    if len(own) == 1:
+        known, settled = own, True  # 单上写的就是「ลูกค้าทั่วไป」（ERP 的「散客」）、账套里正好有这个档：原来电脑端按名称就写到它
     value = str(((remembered.get("party") or {}).get(subject)) or "").strip()
     if settled and not value:
         value = known[0]  # 答过的照答的，不因为账套里后来多了、少了一个散客档而变
@@ -449,7 +453,7 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
     subject = party_subject(direction, tax, branch, name)
     pinned = str(fields.get("party_code") or "").strip()
     if direction == "sales" and not pinned and fields.get("walk_in"):
-        _walk_in_customer(config, remembered, applied, needed, book, day=fields["walk_in"] == POS_DAY)
+        _walk_in_customer(config, remembered, applied, needed, book, name, day=fields["walk_in"] == POS_DAY)
         return
     if direction == "sales" and not pinned and customer_missing(fields):
         _missing_customer(fields, config, remembered, applied, needed)
