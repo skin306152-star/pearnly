@@ -147,6 +147,46 @@ class SharedLookupTests(unittest.TestCase):
         self.assertEqual(self.service.lookup("0105546015062", cache=cache, post=lambda u, b: None)["error"],
                          "rd_unreachable")
 
+    # 税局「查不到」的原话在 vmsgerr 里（真实响应里查到时这一格是空的）；原话取自官网税号工具的测试，没有另拿到真的「查不到」响应
+    NOT_FOUND = ('<ServiceResult><vNID /><vmsgerr><anyType>ไม่พบข้อมูลที่ต้องการค้นหา &lt;br&gt; Data not found </anyType></vmsgerr>'
+                 '</ServiceResult>')
+
+    def _posts(self, vat):
+        return lambda url, body: vat if url == rd.VAT_ENDPOINT else fixture("rd_tin_0105546015062.xml")
+
+    def test_only_the_offices_own_words_mean_not_registered(self):
+        """12-23：出错信息、维护网页、空回应原来都当成「没登记」并缓存 7 天，公司被悄悄记成「不是增值税登记户」。"""
+        cache, store = self._cache()
+        found = self.service.lookup(TAX_ID, cache=cache, post=self._posts(self.NOT_FOUND))
+        self.assertEqual(found["error"], "not_vat_registered")
+        self.assertEqual(store[(TAX_ID, 0, "vat")]["error"], "not_found")
+        for name, reply in (("error text", "<r><vNID /><vmsgerr><anyType>System is busy</anyType></vmsgerr></r>"),
+                            ("another error field", "<r><vMessageErr>Data not found</vMessageErr></r>"),
+                            ("maintenance page", "<html><p>Service Unavailable"), ("empty reply", "<r></r>"),
+                            ("found shape without a tax id", "<r><vNID /><vmsgerr /></r>")):
+            cache, store = self._cache()
+            with self.subTest(name):
+                self.assertEqual(self.service.lookup(TAX_ID, cache=cache, post=self._posts(reply)),
+                                 {"ok": False, "error": "parse_error"})
+                self.assertEqual(store, {})  # 认不出的不进缓存：下次还能问到真的
+
+    def test_an_unanswered_question_is_remembered_only_when_asked_to(self):
+        class Failures(dict):
+            get = lambda self, tin, branch: dict.get(self, (tin, branch), "")  # noqa: E731
+            set = lambda self, tin, branch, error: self.__setitem__((tin, branch), error)  # noqa: E731
+        for reply, error in ((None, "rd_unreachable"), ("<r></r>", "parse_error")):
+            asked, failures = [], Failures()
+            cache, _store = self._cache()
+            post = lambda url, body, reply=reply: asked.append(url) or reply
+            for _ in range(3):
+                self.assertEqual(self.service.lookup(TAX_ID, cache=cache, post=post, failures=failures)["error"], error)
+            self.assertEqual(len(asked), 1)
+            self.service.lookup(TAX_ID, cache=cache, post=post)  # 人点的「查询」不看这份记忆，真去问
+            self.assertEqual(len(asked), 2)
+        failures = Failures()
+        self.service.lookup(TAX_ID, cache=self._cache()[0], post=self._posts(self.NOT_FOUND), failures=failures)
+        self.assertEqual(failures, {})  # 问到了「没登记」不算没问到
+
 
 if __name__ == "__main__":
     unittest.main()

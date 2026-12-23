@@ -100,6 +100,8 @@ def lookup_vat(raw_tax_id, branch: int = 0) -> dict:
     return core.lookup_vat(raw_tax_id, branch, cache=_DocTypeCache(), post=_post)
 
 
-def lookup(raw_tax_id, branch: int = 0) -> dict:
-    """给界面用的一个入口：查得到就回字段，查不到给出**能说人话的原因**（见共用层 `lookup`）。"""
-    return core.lookup(raw_tax_id, branch, cache=_DocTypeCache(), post=_post)
+def lookup(raw_tax_id, branch: int = 0, *, failed_for: int = 0) -> dict:
+    """给界面用的一个入口：查得到就回字段，查不到给出**能说人话的原因**（见共用层 `lookup`）。``failed_for``：没问到结果的
+    记住几秒、这段时间不再问（后台、一张卡几步都要查的用）；0 = 人点的「查询」，每次都真去问。"""
+    return core.lookup(raw_tax_id, branch, cache=_DocTypeCache(), post=_post,
+                       failures=core.Failures(failed_for) if failed_for else None)
