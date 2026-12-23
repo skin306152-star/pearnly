@@ -79,7 +79,9 @@ class BackgroundRecognition(unittest.TestCase):
             progress(2, 2)
             return {"doc_no": "INV-1"}
         state, _ = self.run_job(recognise)
-        self.assertEqual(state, {"state": "done", "done": 2, "total": 2, "result": {"doc_no": "INV-1"}})
+        # 票上没写付款的带「要选」标记（用户 12-23）；没读到供应商的只管这一张
+        self.assertEqual(state, {"state": "done", "done": 2, "total": 2,
+                                 "result": {"doc_no": "INV-1", "payment_ask": "erp-intake-pay:purchase|name:@unread"}})
         # 推送优先：每页一条、读完一条，只推给发起人（页面据此读结果，轮询只作兜底）
         pushes = [(c.args[0], c.args[1], c.kwargs["user"]) for c in frappe.publish_realtime.call_args_list]
         self.assertEqual(pushes, [("pearnly_erp_recognise", {"token": "token-abcdefgh", "done": 1, "total": 2}, "clerk@example.invalid"),

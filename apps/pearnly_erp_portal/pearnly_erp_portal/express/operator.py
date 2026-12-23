@@ -1110,7 +1110,7 @@ def line_choice(company, direction, result, rows) -> dict:
 # 税票没写又没记过的不预选、要人定（用户 12-23，盖过 11-09 的采购兜底「已付、现金」）
 INTAKE_PAY = "erp-intake-pay:"
 PAYMENT_KIND = "intake_payment"
-UNREAD_CUSTOMER = "@unread"  # 付款题归类键里「没读到客户」的那一家：只管这一张，不记
+UNREAD_CUSTOMER = "@unread"  # 付款题归类键里「没读到对方」的那一家：只管这一张，不记
 NO_PAYMENT_TEXT = "Payment not chosen yet"
 NO_WAREHOUSE_TEXT = "Choose the warehouse"
 
@@ -1136,8 +1136,10 @@ def payment_subject(direction, result) -> str:
     # 人把写明的改掉也只记给这一对方写着同样付款的票
     printed = printed_payment(direction, result)
     suffix = f"|face:{printed}" if printed else ""
-    if direction == "sales" and not tax and not name and result.get("document_type") == "tax_invoice":
-        name = UNREAD_CUSTOMER  # 没读到客户的完整税票（12-23）：不和散客共用「没有名字」那一个记忆，也不记（:func:`apply_intake_answers`）
+    if not tax and not name and (direction == "purchase" or result.get("document_type") == "tax_invoice"):
+        # 没读到客户的完整税票（12-23）、没读到供应商的采购票（12-24）：只管这一张、不记（:func:`apply_intake_answers`），
+        # 不然下一张同样没读到的会按这张的答案带出付款
+        name = UNREAD_CUSTOMER
     return f"{INTAKE_PAY}{direction}|{tax or 'name:' + name}"[:140 - len(suffix)] + suffix
 
 
