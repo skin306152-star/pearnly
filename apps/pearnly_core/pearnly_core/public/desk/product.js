@@ -447,9 +447,17 @@ frappe.provide("frappe.pearnly");
 			fields: [{ fieldtype: "HTML", fieldname: "file", options: `<p>${p.escape(found.filename)}</p>` }],
 			primary_action_label: __("Download"),
 			primary_action: () => window.open(new URL(found.url, location.origin).href, "_blank") });
-		const renew = setInterval(() => p.call(EXPORT_API + "link", { job }).then((next) => { found = next; })
-			.catch(() => clearInterval(renew)), 240000);
-		dialog.onhide = () => clearInterval(renew);
+		// 手机在后台会停掉定时：切回来先换一次。服务端明确不给了（过期、权限变了）才停，网络断一下下次接着换
+		let timer = 0;
+		const stop = () => { clearInterval(timer); document.removeEventListener("visibilitychange", renew); };
+		const renew = () => {
+			if (document.hidden) return;
+			p.call(EXPORT_API + "link", { job }).then((next) => { found = next; })
+				.catch((error) => { if (error?.exc_type || error?.status === 403) stop(); });
+		};
+		timer = setInterval(renew, 240000);
+		document.addEventListener("visibilitychange", renew);
+		dialog.onhide = stop;
 		dialog.show();
 	};
 	const wait_export = (job) => new Promise((resolve) => {
