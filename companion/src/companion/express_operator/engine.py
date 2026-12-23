@@ -1260,8 +1260,6 @@ class Engine:
             self._event("docnum_left_to_express", used=d.docnum)
             d.docnum = ""
             return
-        if re.search(r"\s", d.docnum):  # 中间带空格的号这一格留不住（离开时补成 0）：不换成别的号录，停下交人
-            self._number_stop(f"{label}: {d.docnum}")
         if seen.strip() and seen.strip() != d.docnum[:2]:
             self._event("docnum_left_to_express", seen=seen.strip()[:20])
             d.docnum = ""
