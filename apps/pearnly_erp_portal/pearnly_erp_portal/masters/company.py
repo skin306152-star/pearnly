@@ -683,6 +683,10 @@ def vat_registered(company, *, lookup=False) -> str:
         return row.vat_registered
     state = _rd_vat(row.tax_id, network=lookup)
     if state:
+        # 问税务局要等几秒：这会儿有人在公司页选了、或改了税号，以人的为准
+        now = frappe.db.get_value(DOCTYPE, company, ["vat_registered", "tax_id"], as_dict=True, for_update=True)
+        if not now or now.vat_registered in VAT_STATES or now.tax_id != row.tax_id:
+            return now.vat_registered or "" if now else ""
         frappe.db.set_value(DOCTYPE, company, "vat_registered", state, update_modified=False)
         _vat_changed(company)
     return state

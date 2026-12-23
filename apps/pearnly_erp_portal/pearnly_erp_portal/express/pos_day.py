@@ -195,10 +195,11 @@ def nightly():
     today = frappe.utils.nowdate()
     asking_until = time.monotonic() + ASK_SECONDS
     for company in linked_companies():
-        days = pending_days(company.name, today)
-        if time.monotonic() < asking_until and (days or refund_groups(company.name, today)):
+        days = pending_days(company.name, today)  # loop-query: 每晚一次，每家接了 Express 的公司一次
+        if time.monotonic() < asking_until and (days or refund_groups(company.name, today)):  # loop-query: 同上
             # 还没记是不是增值税登记户的，趁后台没人等着问一次税务局；单据准备（:func:`document`）不去问，还不知道就在单据上问人
-            companies.vat_registered(company.name, lookup=True)
+            # overwrite-ok: 传过去的只是公司名；写之前在 vat_registered 里加锁再读过，有人先选了就不写
+            companies.vat_registered(company.name, lookup=True)  # loop-query: 同上，问税务局另有一分钟上限
             frappe.db.commit()
         for day in days:
             summarize(company.name, day)

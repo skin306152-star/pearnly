@@ -101,8 +101,9 @@ def raw_fields(xml_text: str) -> dict:
     return fields
 
 
-# VAT 查询「查不到登记」时，税局在 ``vmsgerr`` 里写的原话（查到时这一格是空的，见 tests/fixtures 的真实响应）
-NOT_FOUND_WORDS = ("ไม่พบข้อมูล", "data not found")
+# VAT 查询「查不到登记」时，税局在 ``vmsgerr`` 里泰文、英文各说一遍，认英文那句（真实响应见 tests/fixtures/rd_vat_not_found.xml；
+# 查到时这一格是空的）
+NOT_FOUND_WORDS = "data not found"
 
 
 def says_not_found(xml_text: str) -> bool:
@@ -113,7 +114,7 @@ def says_not_found(xml_text: str) -> bool:
     except ET.ParseError:
         return False
     said = " ".join("".join(element.itertext()) for element in root.iter() if strip_ns(element.tag).lower() == "vmsgerr").lower()
-    return any(word in said for word in NOT_FOUND_WORDS)
+    return NOT_FOUND_WORDS in said
 
 
 def pick(fields: dict, *names) -> str:
