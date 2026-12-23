@@ -29,7 +29,7 @@ const DIALOG_FIELDS = ['product_name', 'code', 'internal_code', 'code_value', 'u
   'attribute', 'unit_price', 'default_cost', 'min_stock',
   'vat_applicable', 'image_url'];
 
-function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
+function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on = async () => null } = {}) {
   const calls = [], messages = [], routes = [], successes = [], scans = [], sounds = [];
   const rows = [];
   const customButtons = element();
@@ -43,8 +43,8 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
     link_editors: {},
     // 普通公司（不按台管理）、没接 Express、有物料修改权的人。
     can_edit_master: () => true,
-    unit_tracking: () => false,
-    unit_kind: () => '',
+    unit_tracking: () => Boolean(unit_kind),
+    unit_kind: () => unit_kind,
     express_company: () => false,
     place: { prefill: async () => '' },
     escape: value => String(value ?? ''),
@@ -57,6 +57,8 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
       // 扫码查重要显式给"没查到"：桩的默认回值是"建成功了"（`{name: 'P-1'}`），拿它当查重
       // 结果会把每一个新码都当成别人的（这一条同时决定扫码后放哪一声）。
       if (String(method).endsWith('api_find_product')) return null;
+      if (String(method).endsWith('serials.api_opening_stock')) return [];
+      if (String(method).endsWith('serials.api_turn_on')) return turn_on(args);
       return create(method, args);
     },
     scan: options => { scans.push(options); return Promise.resolve(); },
@@ -119,13 +121,8 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
     // 所以这里点完之后让微任务跑干净，再断言 —— 不然断言会跑在保存完成之前。
     async save() {
       save();
-      let seen = -1;
-      for (let i = 0; i < 500; i += 1) {
-        await Promise.resolve();
-        const now = calls.length + messages.length + routes.length + successes.length;
-        if (now === seen && i > 10) return;
-        seen = now;
-      }
+      // 替身全是当场回来的 promise：一次 setImmediate 就把排着的微任务都跑完
+      await new Promise(resolve => setImmediate(resolve));
     } };
 }
 
@@ -149,7 +146,7 @@ const row = (product_name, extra = {}) => ({ product_name, vat_applicable: 1,
 
   // 2) 空行不发请求；条码/二维码按形状落列；建成功后回到列表。
   env.rows.splice(0, env.rows.length,
-    row('多行甲', { code_value: '8850000009913', unit: '瓶', unit_price: 12.5 }),
+    row('多行甲', { code_value: '8850000009913', unit: '瓶', unit_price: 12.5, internal_code: 'SKU-9' }),
     row('多行乙', { code_value: '二维码-多行-乙', unit_price: 3 }),
     { vat_applicable: 1 });
   await env.save();
@@ -157,6 +154,7 @@ const row = (product_name, extra = {}) => ({ product_name, vat_applicable: 1,
   assert.equal(payloads.length, 2, '空行不该发请求');
   assert.equal(payloads[0].barcode, '8850000009913');
   assert.equal(payloads[0].qr_payload, '');
+  assert.equal(payloads[0].internal_code, 'SKU-9', '内部编码随行提交（D-68：弹窗转整页曾经丢掉）');
   assert.equal(payloads[0].unit_price, 12.5);
   assert.equal(payloads[1].qr_payload, '二维码-多行-乙');
   assert.equal(payloads[1].barcode, '');
@@ -198,6 +196,21 @@ const row = (product_name, extra = {}) => ({ product_name, vat_applicable: 1,
   assert.equal(partial.messages.at(-1).message, 'product.notice.partial');
   assert.equal(partial.routes.length, 0, '有失败就别跳走');
   console.log('PASS a failed row stays editable and nothing navigates away');
+
+  // 5b) 按台类型的公司：整页也有「按台管理 / 类型」，建好后真的打开；没打开成也不留行，免得重复建。
+  for (const turn_on of [async () => null, async () => { throw new Error('refused'); }]) {
+    const units = boot({ unit_kind: 'vehicle', turn_on });
+    await units.ready();
+    assert.deepEqual([...units.tableField.fields.map(field => field.fieldname)].filter(name => name.includes('serial')),
+      ['track_serial', 'serial_kind']);
+    units.rows.splice(0, units.rows.length, row('按台', { track_serial: 1, serial_kind: 'device' }), row('不按台'));
+    await units.save();
+    const turned = units.calls.filter(call => call.method.endsWith('serials.api_turn_on'));
+    assert.deepEqual(turned.map(call => plain(call.args)), [{ product: 'P-1', kind: 'device' }]);
+    assert.equal(creates(units).length, 2);
+    assert.deepEqual(units.routes.at(-1), ['pearnly-products']);
+  }
+  console.log('PASS unit-tracked items created here are tracked, as in the dialog');
 
   // 6) 扫码 = 新加一行并把码写进那一行（码型跟着解码器给的结果）。
   assert.equal(typeof env.customButtons.appended[0].handlers.click, 'function');

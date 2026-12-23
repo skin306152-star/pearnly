@@ -1203,6 +1203,18 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.products.full-page"
+title = "ERP 新建物料弹窗点「在完整页面编辑」：已填的字段（含内部编码、按台管理）都带到整页并落库（D-68）"
+module = "scripts/flows/erp_product_full_page.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["old"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+]
+
+[[flow]]
 id = "erp.products.detail.scan"
 title = "ERP 物料详情弹窗：本地物料条码格扫码填码、保存（手机宽度假摄像头点扫码图标；产品地图 11-04 扫码入口逐个成行）"
 module = "scripts/flows/erp_products_detail_scan.py"
