@@ -152,6 +152,12 @@ for label, doctype in (("purchase", push.PURCHASE), ("sales", push.SALES)):
     name = post(doctype, product, "กล่อง")
     sent, row["other_asked"] = payload(doctype, name)
     row["other"], row["other_after"] = lines_of(sent), written(doctype, name, product, sent)
+    product = items.create_product(product_name=f"Flow pack blank {{label}} {{tag}}", unit_price=100, default_cost=10)["name"]
+    items.add_unit(product, unit_name="กล่อง", factor_to_base=12)
+    products.append(product)
+    name = post(doctype, product, "กล่อง", "")
+    sent, row["blank_asked"] = payload(doctype, name, "กล")
+    row["blank"] = lines_of(sent)
     out[label] = row
 
 product = item()
@@ -211,6 +217,8 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 基本单位账套里没有：问的是基本单位，数量照样换好，同步后换算还在", "seen": [row.get("other_asked"), row.get("other"), other],
              "ok": "unit" in (row.get("other_asked") or []) and [[line[1], line[2], line[3]] for line in row.get("other") or []] == [["ชน", None, "24"]]
              and other.get("express") == ["ชน", "24"] and other.get("packs") == kept and other.get("erp_qty") == 24},
+            {"case": f"{where} 没写过基本单位、只定了包装的物料，一行按箱、一行没写单位：不问，都按基本单位交", "seen": [row.get("blank_asked"), row.get("blank")],
+             "ok": "unit" not in (row.get("blank_asked") or []) and [[line[0], line[1], line[3]] for line in row.get("blank") or []] == [["ชิ้น", None, "24"], ["ชิ้น", None, "2.00"]]},
         ]
     entry = rows.get("entry") or {}
     after = entry.get("after") or {}

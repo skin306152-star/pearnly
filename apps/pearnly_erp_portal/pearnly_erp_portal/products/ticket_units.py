@@ -82,7 +82,9 @@ def sent_unit(product, unit, name=None) -> str:
     默认单位，后来别的单替这件物料选了单位：这一行也用选的（:func:`former_base`）。"""
     product, unit = product or {}, str(unit or "").strip()
     if unstated(product, unit):
-        return ""
+        # 定过包装换算（1 กล่อง = 12）就是认了这个基本单位：没写单位的行按它交，不再问（同一张单另一行已按它换好，12-23 D-61）
+        packed = name and frappe.db.exists("ERP Product Unit", {"parenttype": PRODUCT, "parent": name})
+        return str(product.get("base_unit") or "").strip() if packed else ""
     base, sale = (str(product.get(key) or "").strip() for key in ("base_unit", "unit"))
     if unit and unit not in (base, sale) and former_base(name, unit):
         return base or sale
@@ -153,6 +155,10 @@ def kept_packs(row, item, raw, table) -> list:
     ``row``：ERP 现有的那一行（带 ``units``）；``item``：`express.contracts.product` 出的样子；``raw``：账本那一行；``table``：账本单位表。
     ERP 定的 = 记着 :data:`OWN` 的，或还没同步过的物料自己的单位表（随单新建后挂上码、第一次落库）且基本单位与账本是同一个。
     账本有同名（同码）的单位时照账本。"""
+    mine = [unit for unit in row.get("units") or [] if unit.get(SOURCE) == OWN or not row.get("ledger")]
+    if not mine:
+        return []
+
     def code_of(name) -> str:
         return unit_rules.resolve_unit({"units": table}, name)
 
@@ -160,9 +166,8 @@ def kept_packs(row, item, raw, table) -> list:
     same = _same(row.get("base_unit"), item["base_unit"]) or bool(base and code_of(row.get("base_unit")) == base)
     names = [item["base_unit"], item["unit"], *(unit["unit_name"] for unit in item["units"])]
     codes = {str(raw.get(key) or "").strip() for key in ("unit", "sale_unit", "purchase_unit")} - {""}
-    return [{**unit, SOURCE: OWN} for unit in row.get("units") or []
-            if (unit.get(SOURCE) == OWN or (same and not row.get("ledger")))
-            and not spelled(names, unit["unit_name"]) and code_of(unit["unit_name"]) not in codes]
+    return [{**unit, SOURCE: OWN} for unit in mine
+            if (unit.get(SOURCE) == OWN or same) and not spelled(names, unit["unit_name"]) and code_of(unit["unit_name"]) not in codes]
 
 
 def in_base_units(payload, told) -> dict:

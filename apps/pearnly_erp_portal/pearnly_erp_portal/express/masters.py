@@ -768,7 +768,7 @@ def _set_units(doc, units):
     before = {row.unit_name: row for row in doc.get("units") or []}
     kept = ("barcode", "price", "is_default_sell")
     doc.set("units", [{"unit_name": row["unit_name"], "factor_to_base": float(row["factor"]),
-                       **({ticket_units.SOURCE: row[ticket_units.SOURCE], **{key: before[row["unit_name"]].get(key) for key in kept}}
+                       **({ticket_units.SOURCE: row[ticket_units.SOURCE], **{key: (before.get(row["unit_name"]) or {}).get(key) for key in kept}}
                           if row.get(ticket_units.SOURCE) else {})} for row in units])
 
 
