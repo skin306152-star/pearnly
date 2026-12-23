@@ -82,3 +82,5 @@ pearnly_erp_portal.patches.v1_36_default_keys
 pearnly_erp_portal.patches.v1_37_drop_several_party_choices
 # 代录不含云端 Express（12-22）：上线时还排着队、没领走的云端账套代录单撤回，单据停下等人（不自动改成直写），任务收尾写明原因
 pearnly_erp_portal.patches.v1_38_no_cloud_operator
+# 税号查询缓存（12-23）：旧版把税务局认不出的回应也当「查不到」存 7 天，清掉这些旧结果，上线后点「查询」会重新去问
+pearnly_erp_portal.patches.v1_39_drop_failed_tax_lookups
