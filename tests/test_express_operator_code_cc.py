@@ -63,6 +63,8 @@ def fake_frappe(state):
     frappe._dict = Row
     frappe.PermissionError, frappe.DoesNotExistError, frappe.ValidationError = (
         PermissionError_, DoesNotExistError_, ValidationError_)
+    frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
+    frappe.TimestampMismatchError = type("TimestampMismatchError", (ValidationError_,), {})
     frappe.session = types.SimpleNamespace(user="a@example.com")
     frappe.conf = {"pearnly_product": "cowork"}
     frappe._ = lambda text: text
@@ -1312,7 +1314,7 @@ class HandInAgainTests(Base):
     没录成的带着答案在任务里重交，在排 / 已入账 / 不在任务里的跳过并给原因；一张都没交时回结构化状态。"""
 
     def setUp(self):
-        super().setUp()
+        Base.setUp(self)
         self.submitted, self.answers = [], []
         self.rows = [{"doc_id": f"D{n}", "group": "purchase"} for n in range(1, 4)]
         self.state = {}
@@ -1392,6 +1394,150 @@ class HandInAgainTests(Base):
         source = (ROOT / "apps/pearnly_core/pearnly_core/assistant/write_plan.py").read_text(encoding="utf-8")
         self.assertIn("operator_api.NOTHING_HANDED_IN", source)
         self.assertEqual(api.NOTHING_HANDED_IN, "nothing_handed_in")  # 写入计划测试里的假模块用同一个词
+
+
+class CollidingHandInTests(Base):
+    """12-23：代录对话里点「写入」交单途中，产品逐张自己提交、放掉了任务行锁，后台收尾恰好也存了同一条任务，保存前比对对不上
+    （``TimestampMismatchError``）：整笔重来（同重试 / 继续 / 作答）。每张始终只有一件写账、结果算已交、任务行是排队。
+
+    这里的任务按真事务的样子：每次读出的是副本，存的时候与库里的修改时间比（Frappe ``check_if_latest``，按文件与函数名认），
+    ``collide`` 次交单各在产品交完那一刻让后台先存一次。"""
+
+    ALREADY = "already_queued"
+
+    def setUp(self):
+        HandInAgainTests.setUp(self)
+        self.jobs, self.collide, self.midway, self.settled = {}, 0, False, False
+        self.calls = 0
+        code = compile("def check_if_latest(error):\n    raise error\n", "/x/frappe/model/document.py", "exec")
+        space = {}
+        exec(code, space)
+        live, copy = frappe.get_doc, __import__("copy")
+
+        def get_doc(arg, name=None, for_update=False):
+            found = live(arg, name, for_update=for_update)
+            if isinstance(arg, dict):
+                return found
+            mine = copy.deepcopy(found)
+            seen = found.get("version_no") or 0
+
+            def save():
+                if (found.get("version_no") or 0) != seen:
+                    space["check_if_latest"](frappe.TimestampMismatchError("has been modified after you have opened it"))
+                fresh = copy.deepcopy(dict(mine))
+                fresh["version_no"] = seen + 1
+                found.clear()
+                found.update(fresh)
+                mine["version_no"] = seen + 1
+            object.__setattr__(mine, "save", save)
+            return mine
+
+        frappe.get_doc = get_doc
+        self.addCleanup(setattr, frappe, "get_doc", live)
+        sleeper = mock.patch("pearnly_core.transaction.conflicts.time.sleep", lambda seconds: None)
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+        def submit(company, doc_ids, batch, computer, answers):
+            self.calls += 1
+            out = []
+            for index, doc_id in enumerate(doc_ids):
+                if self.jobs.get(doc_id):
+                    out.append({"doc_id": doc_id, "status": self.ALREADY})
+                    continue
+                self.jobs[doc_id] = self.jobs.get(doc_id, 0) + 1   # 交进写账队列并提交
+                self.rows = [row for row in self.rows if row["doc_id"] != doc_id]   # 交过的不在待录清单里了
+                out.append({"doc_id": doc_id, "status": "sent", "computer": "PC-1"})
+                if self.midway and self.collide and index == 0:
+                    self.collide -= 1
+                    raise frappe.QueryDeadlockError("1020")
+            if self.collide:
+                self.collide -= 1
+                found = live(tasks.DOCTYPE, self.task)
+                if self.settled:   # 收尾时问到产品：已排上了（原来记着结果不明、已有一件的行）
+                    for row in found["documents"]:
+                        if row["doc_id"] in self.jobs:
+                            row["state"], row["reason"] = "queued", ""
+                found["version_no"] = (found.get("version_no") or 0) + 1   # 后台收尾先存了
+            return out
+
+        STATE["attrs"]["p.submit"] = submit
+
+    def row(self, doc_id):
+        doc = next(row for row in STATE["tasks"] if row["name"] == self.task)
+        return next((row for row in doc["documents"] if row["doc_id"] == doc_id), None)
+
+    def handed(self, *doc_ids):
+        out = api.hand_in("CO-1", self.task, list(doc_ids))
+        self.assertEqual({doc_id: self.jobs.get(doc_id) for doc_id in doc_ids}, {doc_id: 1 for doc_id in doc_ids})
+        self.assertEqual({row["doc_id"]: row["status"] for row in out["results"]}, {doc_id: "queued" for doc_id in doc_ids})
+        self.assertFalse(out.get("skipped"))
+        for doc_id in doc_ids:
+            self.assertEqual((self.row(doc_id)["state"], self.row(doc_id)["reason"]), ("queued", ""), doc_id)
+
+    def test_a_document_not_entered_is_handed_in_once_when_the_task_was_saved_meanwhile(self):
+        for collisions, already in ((0, "already_queued"), (1, "already_queued"), (3, "already_queued"), (1, "already_pending")):
+            with self.subTest(collisions=collisions, already=already):   # ERP 一种码，Cowork 另两种（`tasks.ALREADY`）
+                self.doCleanups()
+                self.setUp()
+                self.ALREADY = already
+                self.collide = collisions
+                self.handed("D2")
+
+    def test_a_document_newly_added_to_a_started_task_is_not_left_out_on_the_retry(self):
+        self.rows.append({"doc_id": "D9", "group": "purchase"})
+        self.collide = 1
+        self.handed("D2", "D9")
+        self.assertEqual(self.row("D9")["doc_group"], "purchase")
+
+    def test_a_document_the_wrap_up_already_marked_queued_counts_as_handed_in_not_skipped(self):
+        """第二遍时后台收尾已把第一遍排上的行改成排队：不当成「早就在排」跳过，对话里不说「一张都没交」。"""
+        self.rows.append({"doc_id": "D9", "group": "purchase"})
+        self.collide, self.settled = 1, True
+        self.handed("D2", "D9")
+
+    def test_one_that_was_already_waiting_before_is_still_reported_as_waiting(self):
+        self.collide, self.settled = 1, True
+        out = api.hand_in("CO-1", self.task, ["D1", "D2"])
+        self.assertEqual(out["skipped"], [{"doc_id": "D1", "reason": "already_queued"}])
+        self.assertEqual([row["doc_id"] for row in out["results"]], ["D2"])
+
+    def test_too_many_collisions_ask_to_try_again_later(self):
+        self.collide = 9
+        with self.assertRaises(ValidationError_) as caught:
+            api.hand_in("CO-1", self.task, ["D2"])
+        self.assertEqual(str(caught.exception), "Please try again later")
+        self.assertEqual(self.jobs, {"D2": 1})
+
+    def test_the_first_hand_in_that_stops_half_way_counts_what_was_already_queued(self):
+        self.task = tasks.create("CO-1", "2026-10")["name"]
+        self.jobs.clear()
+        self.rows = [{"doc_id": f"D{n}", "group": "purchase"} for n in range(1, 4)]
+        self.collide, self.midway = 1, True
+        out = api.hand_in("CO-1", self.task, ["D1", "D2", "D3"])
+        self.assertEqual(self.jobs, {"D1": 1, "D2": 1, "D3": 1})
+        self.assertEqual([row["status"] for row in out["results"]], ["queued", "sent", "sent"])
+        self.assertFalse(out.get("skipped"))
+        self.assertEqual([self.row(f"D{n}")["state"] for n in range(1, 4)], ["queued"] * 3)
+
+    def test_the_first_hand_in_records_the_task_again_without_submitting_twice(self):
+        self.task = tasks.create("CO-1", "2026-10")["name"]
+        self.jobs.clear()
+        self.calls = 0
+        self.rows = [{"doc_id": f"D{n}", "group": "purchase"} for n in range(1, 4)]
+        attach, once = tasks.attach, []
+
+        def colliding(*args, **kwargs):
+            if not once:
+                once.append(1)
+                raise frappe.QueryDeadlockError("1020")
+            return attach(*args, **kwargs)
+
+        with mock.patch.object(tasks, "attach", colliding):
+            out = api.hand_in("CO-1", self.task, ["D1", "D2", "D3"])
+        self.assertEqual((self.calls, [row["status"] for row in out["results"]]), (1, ["sent"] * 3))
+        doc = next(row for row in STATE["tasks"] if row["name"] == self.task)
+        self.assertEqual((doc["computer"], [row["state"] for row in doc["documents"]]), ("PC-1", ["queued"] * 3))
 
 
 if __name__ == "__main__":
