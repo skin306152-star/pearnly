@@ -160,6 +160,22 @@ def purchase_treatment(document_type, *, vat=None, buyer_tax_id=None, buyer_name
                              paid_hint=paid_hint(kind), review=tuple(review))
 
 
+def claim_undecided(document_type, *, vat=None, buyer_tax_id=None, buyer_name=None) -> str:
+    """印了 VAT、程序却定不了抵不抵的采购票 → 原因码（12-23 用户：程序无法 100% 决定的事，写入前交给人）：完整税票没读到买方、
+    票种认不出。定得了的（写明买方的完整税票、小票 / 简式税票有自己那道题）与没印 VAT 的回空串。"""
+    kind = str(document_type or "").strip().lower()
+    if _amount(vat) <= 0:
+        return ""
+    if kind == TAX_INVOICE and not has_buyer_identity(buyer_tax_id, buyer_name):
+        return REVIEW_TAX_INVOICE_WITHOUT_BUYER
+    return REVIEW_UNKNOWN_TYPE if kind == OTHER else ""
+
+
+def printed_cash_buyer(name) -> bool:
+    """买方栏写明是现金客（「เงินสด」「ขายสด」「cash」）。"""
+    return str(name or "").strip().lower() in ("เงินสด", "ขายสด", "cash")
+
+
 # ── 简式税票含税价拆税（ม.86/6）─────────────────────────────────────────────────────────────────────
 # 简式税票只能由增值税登记人开具，票面价依法是含税价（ประมวลรัษฎากร ม.86/6），税率 7%。识别有时把这类票的税额读成 0
 # （2026-10-13 testcowork：手写 ABB「รวมเงิน (รวมภาษีมูลค่าเพิ่มแล้ว) 727.00」读成税前 727.00、税额 0，销项少记 47.56；

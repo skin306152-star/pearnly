@@ -559,7 +559,7 @@ def _build_payload(doc, result) -> dict:
 
         # 小票 / 简易税票的税额抵不抵（用户 12-03，提交前问）：出卡前 / 复核前答过（按供应商记住）就按答案重算，提交的单一开始就对；
         # 还没答的带着「要问」（``slip_vat``），提交前的写账判定据此出题
-        answer = (chosen or {}).get(express_choices.SLIP_CHOICE) or express_choices.slip_answer(doc.company, result)
+        answer = (chosen or {}).get(express_choices.SLIP_CHOICE) or express_choices.slip_answer(doc.company, result, doc.name)
         result = recognition.with_vat_choice(result, answer)
         payload = {key: result[key] for key in recognition.HEADER_FIELDS
                    if result.get(key) not in (None, "")}
@@ -773,6 +773,12 @@ def open_for_edit(name) -> dict:
 
     # 网页编辑页：读不懂的数空着、原生必填拦着，不显示成 0（主会话 11-19；`recognition.background.web_numbers`）
     form = background.web_numbers(doc.direction, build_payload(doc))
+    if form.get("slip_vat"):  # 「抵不抵」还没答的：编辑页打开就弹那道题（同网页识别后，12-23）
+        from pearnly_erp_portal.express import choices as express_choices
+        from pearnly_erp_portal.purchasing import recognition
+
+        face = _tidy_numbers(doc.direction, json.loads(doc.result or "{}"))
+        form["slip_vat"] = recognition.web_question(face, express_choices.slip_suggestion(doc.company, face)).get("slip_vat")
     file = frappe.db.get_value("File", _file_name(doc), ["name", "file_name", "file_url"], as_dict=True)
     from pearnly_core.originals import registered
 

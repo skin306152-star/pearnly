@@ -682,14 +682,20 @@ def _slip_item(company, doc, result) -> list:
 
     chosen = json.loads(doc.line_choices or "null") or {}
     if doc.direction != "purchase" or not result.get(recognition.SLIP_VAT) or result.get(recognition.VAT_CHOICE) \
-            or chosen.get(choices.SLIP_CHOICE) or choices.slip_answer(company, result):
+            or chosen.get(choices.SLIP_CHOICE) or choices.slip_answer(company, result, doc.name):
         return []
     suggested = choices.slip_suggestion(company, result) if push.linked(company) else ""
-    return [{"kind": choices.SLIP_VAT, "subject": choices.slip_subject(result), "direction": "purchase",
+    # 完整税票没读到买方、票种认不出的（``undecided``，12-23）：只管这一张，没有这家的历史就不预选
+    from pearnly_core.express_rules.push import question_context
+
+    undecided = result[recognition.SLIP_VAT].get("undecided")
+    value = suggested or ("" if undecided else recognition.VAT_EXPENSE)
+    return [{"kind": choices.SLIP_VAT, "subject": choices.slip_subject(result, doc.name), "direction": "purchase",
              "label": result.get("supplier_name") or result.get("doc_no") or doc.name,
-             "value": suggested or recognition.VAT_EXPENSE, "source": card.HISTORY if suggested else card.RULE,
+             **({"value": value, "source": card.HISTORY if suggested else card.RULE} if value else {}),
              "options": [{"code": recognition.VAT_CLAIM}, {"code": recognition.VAT_EXPENSE}],
-             "context": {"why": "choice.why.vat"}}]  # 描述句：与共用写账规则的 ``vat`` 题同一句（12-19）
+             "context": {"why": question_context.why_key({"kind": "vat", "undecided": undecided}, None, "purchase"),
+                         **({"scope": question_context.TICKET} if undecided else {})}}]  # 描述句：与共用写账规则的 ``vat`` 题同一句（12-19）
 
 
 def _intake_picked(company, row) -> dict:

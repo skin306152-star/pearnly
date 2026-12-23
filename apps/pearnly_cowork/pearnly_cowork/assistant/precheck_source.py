@@ -442,7 +442,7 @@ def _with_new(item, rows) -> list:
     from pearnly_core.express_rules.push.choices import EXPENSE, NEW
 
     rows = list(rows)
-    if item.get("kind") not in ("item", "party"):
+    if item.get("kind") not in ("item", "party") or item.get("missing"):  # 没读到客户的没有名字，建不了档
         return rows
     # 「新建」「记费用」排在已有档之后（提问重做 12-16：各入口同一位置，同网页弹窗与 Frappe 原生链接框末尾的新建；
     # 候选主体是已有档，新建是兜底，放第一容易一点就建出重复档）
@@ -652,7 +652,12 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
 
     matched = card_rules.search_order(matched, needle)  # 编码开头的在前（同 ERP，共用一处）
     # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
-    if kind in (*ITEM_SEARCHES, "parties") and not needle:
+    from pearnly_core.express_rules.push import choices as choice_rules
+
+    missing = kind == "parties" and found["direction"] == "sales" and choice_rules.customer_missing(found["fields"])
+    if missing and not needle and not any(row["code"] == choice_rules.WALK_IN_CODE for row in matched):
+        matched.append({"code": choice_rules.WALK_IN_CODE, "name": choice_rules.WALK_IN_CODE})  # 没读到客户：现金客户由人点（12-23）
+    if kind in ("products", "products_all", "parties") and not needle and not missing:
         matched.append({"code": NEW, "name": ""})
     if kind == "products_all" and not needle and found["direction"] != "sales":
         matched.append({"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
@@ -714,6 +719,8 @@ def decided_items(decision, fields, direction) -> list:
                 # 定了，改它写不进任何一行（行上照记过的写），不列；来源按这一题自己的，不按「科目」整类合起来的（行与整单来源不同是 mixed）
                 own = choice_rules.REVENUE_SUBJECT if direction == "sales" else subject
                 source = "" if every or own not in sources else DECIDED_BY.get(str(sources[own]))
+        if kind == "vat" and applied.get("vat_subject"):
+            own, source = applied["vat_subject"], card.DOCUMENT  # 这张票自己答的（没读到买方、票种认不出）：改也只改这一张
         if not value or not source or not subject:
             continue
         item = {"kind": kind, "subject": own, "label": str(name or ""), "value": value, "source": source,
@@ -1018,10 +1025,9 @@ def line_ticket(history, finished=False) -> dict:
     """LINE 识别完、出卡前问这张票的题（`line.ask`，用户 11-19）：交给共用出题器的「公司」与每题开头那行（对方 · 单据号）。
     归得上公司主档（:func:`_company_of`）回那家；归不上、但推送去向的连接上有能写这张票的账套：回 ``ticket:<单号>``，判定先问「写进
     哪本账套」（:func:`_ticket`），选了按那本建 / 认公司主档再问剩下的（主会话 11-19：不能有 LINE 问不了）；一本可选的都没有回
-    ``refused``（一句事实，不出卡）。票面推之前一定会停的（借项 / 贷项单、外币、日期不合理、缺总额 / 单号 / 日期、金额不闭合：
-    `service.face_stop`，与推送同一判据，12-22）一开始就回 ``hold``（那句现有原因）：不出题，直接出不带「保存」的卡。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
-    11-19）回 ``hold``（那句现有原因：写在卡底、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
-    ``payment``（卡上的付款方式照它写，票面写明的不在此列）。LINE 域只经这一个函数用到助手域（`architecture.md` 的
+    ``refused``（一句事实，不出卡）。``finished``：题都问完、要出卡时再判一次，写不进又没得选（账套里一个合格的存货科目组都没有，
+    11-19）回 ``hold``（那句现有原因：出卡前说这句、卡上不放「保存」）；这张的现 / 赊已定（答过的、这家记住的、这张单上人定的）回
+    ``payment``（卡上的付款方式照它写，票面写明的不在此列）；票面税额并进成本的回 ``vat_expensed``。LINE 域只经这一个函数用到助手域（`architecture.md` 的
     line → assistant）。"""
     from pearnly_core.express_rules.contracts.history import primary_page_fields
     from pearnly_cowork.history import storage
@@ -1042,7 +1048,11 @@ def line_ticket(history, finished=False) -> dict:
         held = found.get("state") == card.NOT_WRITABLE and found.get("reason_code") == stock_acc_group.REASON_ACC_GROUP_MISSING
         payment = next((str(item["value"]) for item in reversed(found.get("items") or ())
                         if item.get("kind") == PAYMENT and card.state_of(item) == card.DECIDED), "")
-        return {"company": company, "heading": heading, **({"hold": str(found.get("reason") or "")} if held else {}),
+        from pearnly_cowork.push.application import service
+
+        # 票面税额并进成本的：卡上写要记的税额（12-23，原来照票面写 7.00、写进去 0）
+        expensed = service.expensed_vat_reader()(doc, fields, found.get("direction") or str(fields.get("direction") or ""))
+        return {"company": company, "heading": heading, **({"vat_expensed": True} if expensed else {}), **({"hold": str(found.get("reason") or "")} if held else {}),
                 **({"payment": payment} if payment else {})}
     if company:
         return {"company": company, "heading": heading}

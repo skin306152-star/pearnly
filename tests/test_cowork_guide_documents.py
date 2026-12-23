@@ -46,8 +46,11 @@ def _module(name, **attrs):
 
 
 CALLS = {"intake": [], "push": [], "record": [], "update": []}
-for package in ("pearnly_cowork", "pearnly_cowork.assistant", "pearnly_cowork.history", "pearnly_cowork.push"):
+for package in ("pearnly_cowork", "pearnly_cowork.assistant", "pearnly_cowork.history", "pearnly_cowork.push", "pearnly_cowork.push.application"):
     _module(package)
+EXPENSED = []  # 税额并进成本的票（`push.application.service.expensed_vat_reader` 的替身）
+sys.modules["pearnly_cowork.push.application"].service = _module(
+    "pearnly_cowork.push.application.service", expensed_vat_reader=lambda: lambda doc, fields, direction: str(doc.get("name")) in EXPENSED)
 # 推送结果不明的判法（同 `push.lifecycle.result_unknown`：manual + 结果不明原因）
 _module("pearnly_cowork.push.lifecycle", result_unknown=lambda status, reason: status == "manual" and "UNKNOWN" in str(reason))
 sys.modules["pearnly_cowork.push"].lifecycle = sys.modules["pearnly_cowork.push.lifecycle"]
@@ -189,6 +192,14 @@ class Walk(Base):
                          ("ISUZU", "107.00", "50"))
         self.docs["H1"]["pages"][0]["fields"]["direction"] = "sales"
         self.assertEqual(G.review(CTX, ["H1"])["rows"][0]["face"]["party_name"], "Us")
+
+    def test_vat_that_goes_into_the_cost_is_shown_as_what_will_be_written(self):
+        # 12-23：卡上税额 7.00、写进去 0；ERP 一直显示要写的数
+        EXPENSED.append("H1")
+        self.addCleanup(EXPENSED.clear)
+        [row] = G.review(CTX, ["H1"])["rows"]
+        self.assertEqual((row["face"]["vat"], row["face"]["subtotal"]), ("0.00", row["face"]["total"]))
+        self.assertFalse({"vat", "subtotal"} & set(row["editable"]))
 
     def test_a_sales_ticket_without_a_declared_direction_shows_the_buyer_as_the_other_party(self):
         # 12-03 测试机 C2：交识别时方向空，销售票复核卡「对方」显示成本公司（卖方）

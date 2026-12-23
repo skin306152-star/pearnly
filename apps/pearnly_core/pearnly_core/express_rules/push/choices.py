@@ -12,7 +12,7 @@
   `item_subject`）：这一行记过的 > 这家对方记过的（`supplier_subject`，人答「费用科目」题记的那一项）> 问；行上记的值在 CC 桌面版写成后按实际
   写的科目记下（`written_line_accounts`，直写、代录同一份），同一家对方开几类费用各记各的。
 - `payment`：进项现购还是赊购（按供应商）。复核页改过付款方式就记下。
-- `vat`：小票 / 简易税票上的税额抵不抵进项（按供应商）。
+- `vat`：小票 / 简易税票上的税额抵不抵进项（按供应商）；完整税票没读到买方、票种认不出的也问，答案只管这一张（12-23）。
 - `department`：部门码。Cowork 12-15 起按批选（经 ``fixed``，见 `resolve` 部门一段）；``*`` 归类键的账套记忆是 10-08 旧口径的存量兜底。
 - `receipt`：POS 导出按天录的销售里，非现金的付款方式（转账、QR、刷卡、外卖平台）收进哪个银行 / 清算科目（按付款方式，
   2026-10-13）。每天按付款方式另记一张日记账凭证「借 这个科目 / 贷 现金」（`contracts/pos.py`）。
@@ -44,6 +44,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written, sale_payment_unclear
+from pearnly_core.tax_documents import payment_terms, rules as tax_rules
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
 NEW = "__new__"
@@ -334,6 +335,37 @@ def stale_party_subject(subject, several: Mapping[str, set]) -> bool:
     return parts[0] in ("sales", "purchase") and digits(parts[1]) in (several or {}).get(parts[0], set())
 
 
+WALK_IN_CODE = "เงินสด"  # 散客记的现金客户编码（同 `sales_mapper.CASH_CUSTOMER_NAME`；CC 桌面版按它认账套自己的现金客户）
+
+
+def customer_missing(fields) -> bool:
+    """销售票没读到客户（名字、税号都没有）、又不能当散客（12-23 用户：程序无法 100% 决定的事，写入前交给人）：完整税票依法必须写明
+    客户；收据、简易税票照旧按散客，除非票面有赊账迹象（散客没有欠款）。买方栏写明「เงินสด」的照票面。POS 日汇总不在此列（一律现销）。"""
+    if len(digits(fields.get("buyer_tax"))) >= 10 or tax_rules.has_buyer_identity(None, fields.get("buyer_name")) \
+            or tax_rules.printed_cash_buyer(fields.get("buyer_name")):
+        return False
+    return str(fields.get("document_type") or "") == "tax_invoice" or payment_terms.on_credit(fields)
+
+
+def _missing_customer(fields, config, remembered, applied, needed) -> None:
+    """没读到客户的销售票（:func:`customer_missing`）：选客户，答案只管这一张。选项是整份客户表，账套的现金客户也在里面（真是散客由人点，
+    程序不替他落）；没有名字，不给「新建」。客户表还没读到的等读到再问（``unread``，同 :func:`_decide_party`）。"""
+    subject = party_document_subject(fields, "sales")
+    raw = config.get("reported_customers")
+    rows = _rows(raw)
+    value = str(((remembered.get("party") or {}).get(subject)) or "").strip()
+    if value and (value == WALK_IN_CODE or value in _codes(rows)):
+        applied["party"] = value
+        applied["customer_picked"] = subject
+        return
+    options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
+               for row in sorted(rows, key=lambda row: str(row.get("code") or ""))]
+    if not any(tax_rules.printed_cash_buyer(row.get("name")) or row["code"] == WALK_IN_CODE for row in rows):
+        options.append({"code": WALK_IN_CODE, "name": WALK_IN_CODE, "branch": "00000"})
+    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else options, "current": "",
+                   "missing": True, **({"unread": True} if raw is None else {})})
+
+
 def _decide_party(fields, direction, config, remembered, chosen, used, applied, needed) -> None:
     """对方档怎么定（`resolve` 的一段）：唯一一处给 ``applied["party"]`` 赋值的地方（连同 `_several_parties`）。先过
     `several_party_rows`：同税号几个档时任何记住的对应、公司规则（已垫进 ``remembered``）、写法回退、分店号对上、名称相近
@@ -344,6 +376,9 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
     same_tax = several_party_rows(config, direction, tax)
     subject = party_subject(direction, tax, branch, name)
     pinned = str(fields.get("party_code") or "").strip()
+    if direction == "sales" and not pinned and not fields.get("pos_day") and customer_missing(fields):
+        _missing_customer(fields, config, remembered, applied, needed)
+        return
     if len(same_tax) >= 2:
         # 同税号几个档（连锁按送货分店建档，12-14 生产错配）：只认人确认过的、记在这张票上的对应
         _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed)
@@ -561,6 +596,39 @@ def slip_vat_question(document_type, vat, seller_tax) -> bool:
             and len(digits(seller_tax)) == 13)
 
 
+def claim_undecided(fields) -> str:
+    """这张采购票印了税额、程序定不了抵不抵（`tax_documents.rules.claim_undecided`）→ 原因码；人已在这张票上选过「货品 / 费用」的、
+    增项通知单（另停）回空串。``vat_undecided``：产品已判好原因、票面买方栏已换成本公司的（ERP 单据，`express.contracts.pages`）。"""
+    if str(fields.get("vat_undecided") or "").strip():
+        return str(fields["vat_undecided"])
+    if str(fields.get("posting_item_type_manual") or "").strip().lower() in ("goods", "expense") \
+            or tax_rules.is_debit_note(fields.get("doc_kind")):
+        return ""
+    return tax_rules.claim_undecided(fields.get("document_type"), vat=fields.get("vat"),
+                                     buyer_tax_id=fields.get("buyer_tax"), buyer_name=fields.get("buyer_name"))
+
+
+def vat_subject(fields) -> str:
+    """这张采购票「抵不抵」的答案记在哪个键：定不了抵不抵的只管这一张，小票 / 简易税票按供应商；不用问的回空串。"""
+    if claim_undecided(fields):
+        return party_document_subject(fields, "purchase")
+    return supplier_subject("purchase", fields.get("seller_tax"), fields.get("seller_name")) if _expense_receipt(fields) else ""
+
+
+def expensed_vat(fields, answers: Mapping[str, str]) -> bool:
+    """票面印了税额、写进账本却并进成本（不抵）——卡片据此显示要写的税额 0，不显示票面税额（12-23）。``answers``：``{归类键: claim /
+    expense}``；还等人答的回 False（照票面显示）。判法同写账（`field_rules.lane_verdict`）。"""
+    from pearnly_core.express_rules.push.field_rules import lane_verdict
+
+    if (_money(fields.get("vat")) or Decimal(0)) <= 0:
+        return False
+    subject = vat_subject(fields)
+    answer = str((answers or {}).get(subject) or "").strip() if subject else ""
+    if subject and answer not in VAT_VALUES:
+        return False
+    return lane_verdict(dict(fields), today=_LANE_TODAY, vat_choice=answer or None)[0]
+
+
 def _expense_receipt(fields) -> bool:
     return slip_vat_question(fields.get("document_type"), fields.get("vat"), fields.get("seller_tax"))
 
@@ -666,15 +734,21 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         elif guided or not str(fields.get("payment_status") or "").strip():
             # A1：引导模式下付款状态是别的值（判不出）也问，不落默认 RR
             needed.append(_payment_question(party_key, name, fields, guided))
-        # ── 小票 / 简易税票的税额抵不抵进项 ──
-        if _expense_receipt(fields):
-            value = chosen("vat", party_key)
+        # ── 小票 / 简易税票的税额抵不抵进项（按供应商记）；定不了抵不抵的完整税票等只管这一张：不看这家记过的、不看任务默认 ──
+        undecided = claim_undecided(fields)
+        if undecided or _expense_receipt(fields):
+            own = party_document_subject(fields, direction) if undecided else party_key
+            value = str((remembered.get("vat") or {}).get(own) or "").strip() if undecided else chosen("vat", own)
             if value in VAT_VALUES:
                 applied["vat"] = value
-                used("vat", party_key)
+                if undecided:
+                    applied["vat_subject"] = own  # 人为这张票选的：卡上「已定」列这个键，不说成「按记住的」
+                else:
+                    used("vat", party_key)
             else:
-                question = {"kind": "vat", "subject": party_key, "label": name,
-                            "options": [{"code": code} for code in VAT_VALUES], "current": ""}
+                question = {"kind": "vat", "subject": own, "label": name,
+                            "options": [{"code": code} for code in VAT_VALUES], "current": "",
+                            **({"undecided": undecided} if undecided else {})}
                 history = _input_vat_history(config, fields, applied, tax, branch)
                 if history:
                     question["history"] = history  # 这家在 Express 里的抵扣口径串（推荐用，`input_vat`）
@@ -685,6 +759,9 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
         # A12：销项没有付款信号（人定的 / 票面写明的）时，这家记过的现销 / 赊销**所有口径都用**（主会话 11-17 定 C）；没记过：
         # 引导模式问，不静默默认赊销；别的口径照旧（交 mapper 按票面）
         explicit = str(fields.get("posting_payment_manual") or "").strip()
+        missing = customer_missing(fields)
+        if missing:
+            party_key = party_document_subject(fields, direction)  # 没读到客户的票不共用「没有名字」那一个记忆，只管这一张
         value = chosen("payment", party_key)
         if explicit in PAYMENT_VALUES or payment_written(fields):
             pass
@@ -692,7 +769,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["payment"] = value
             used("payment", party_key)
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
-        elif guided or sale_payment_unclear(fields):
+        elif guided or sale_payment_unclear(fields) or (missing and str(fields.get("document_type") or "") != "tax_invoice"):
             # 票面写了付款、却定不出已收还是赊的，所有入口都问（12-23），不按票种写成赊销；一个字没写的照旧
             needed.append(_payment_question(party_key, name, fields, guided))
         # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
@@ -1691,6 +1768,16 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
                 block["rejected_codes"] = rejected
         else:
             block.update(code=party, **{f"{side}_new": False})
+            if applied.get("customer_picked"):
+                # 票面没有客户、人从客户表里选的：名称、税号也跟那个档走（写账规则先按散客填的）
+                row = next((row for row in _rows(parties) if str(row.get("code") or "").strip() == party), {})
+                named = str(row.get("name") or "")
+                if not named:
+                    named = party
+                for line in payload.get("lines") or []:
+                    if line.get("desc") == block.get("name"):
+                        line["desc"] = named
+                block.update(name=named, tax_id=digits(row.get("tax_id")))
             _branch_of_record(block, party, parties)
     from pearnly_core.express_rules.push import common
 
@@ -1788,7 +1875,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["conditional", "DEPARTMENT_NONE", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
-           "EXPENSE", "ITEMS_ALL", "ITEMS_SERVICE", "ITEMS_STOCK", "KINDS", "SERVICE_ONLY", "item_range", "items_in", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "UNIT", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
+__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+           "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

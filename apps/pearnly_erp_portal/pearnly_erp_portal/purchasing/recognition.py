@@ -87,6 +87,7 @@ NON_CLAIMABLE_VAT = "non_claimable_vat"
 # 小票 / 简易税票的税额抵不抵进项（共用题 `express_rules.push.choices.slip_vat_question`，用户 12-03 挪到提交前问）：
 # ``slip_vat`` = 这张要问（``{document_type, vat}``，提交前的写账判定据此出题）；``vat_choice`` = 已定的答案（``claim`` / ``expense``），
 # 抵就按税票记（不补「不可抵扣的增值税」行），ERP 单、库存成本、Express 一开始就按答案记。
+# 完整税票没读到买方、票种认不出的也问（``undecided`` = 原因码，12-23）：答案只管这一张，不按供应商记、不预选（有 Express 历史除外）。
 SLIP_VAT = "slip_vat"
 VAT_CHOICE = "vat_choice"
 VAT_CLAIM, VAT_EXPENSE = "claim", "expense"
@@ -327,11 +328,13 @@ def _finish(result):
     from pearnly_core.express_rules.push import choices as choice_rules
 
     printed_vat = (result.get("printed") or {}).get("vat")
-    # 没读出单号的不问：按税票记要有单号（`entry._post`「Supplier Invoice No is required」），照不抵记
-    asks = not treatment.claims_input_vat and bool(str(result.get("doc_no") or "").strip()) and \
+    undecided = tax_rules.claim_undecided(result.get("document_type"), vat=printed_vat, buyer_tax_id=result.get("buyer_tax_id"),
+                                          buyer_name=result.get("buyer_name"))
+    # 小票没读出单号的不问：按税票记要有单号（`entry._post`「Supplier Invoice No is required」），照不抵记；完整税票照问，选了抵再补单号
+    asks = bool(undecided) or not treatment.claims_input_vat and bool(str(result.get("doc_no") or "").strip()) and \
         choice_rules.slip_vat_question(result.get("document_type"), printed_vat, result.get("supplier_tax_id"))
     if asks:
-        result[SLIP_VAT] = {"document_type": result.get("document_type"), "vat": printed_vat}
+        result[SLIP_VAT] = {"document_type": result.get("document_type"), "vat": printed_vat, **({"undecided": undecided} if undecided else {})}
     else:
         result.pop(SLIP_VAT, None)
     claimed = asks and result.get(VAT_CHOICE) == VAT_CLAIM
@@ -355,7 +358,7 @@ def _vat_line_name():
 def fit_slip(payload, company):
     """提交时按 Tax Invoice 勾没勾重排「不可抵扣的增值税」行（还没答「抵不抵」的小票 / 简易税票，入参带 ``slip_vat``）：勾了 =
     抵，去掉那一行；没勾 = 记费用，不含税价的票补回那一行（合计才等于实付）。网页上人提交的勾选按供应商记住（同 LINE / CC 答的那道题，
-    用户 12-03）；LINE / CC 交来的不记（那边在提交前的题里答、已记过）。回去掉 ``slip_vat`` 的入参。"""
+    用户 12-03；只管这一张的 ``undecided`` 不记）；LINE / CC 交来的不记（那边在提交前的题里答、已记过）。回去掉 ``slip_vat`` 的入参。"""
     slip = payload.pop(SLIP_VAT, None)
     vat = checks.money((slip or {}).get("vat")) if isinstance(slip, dict) else None
     if not vat or vat <= 0 or not isinstance(payload.get("lines"), list):
@@ -375,7 +378,7 @@ def fit_slip(payload, company):
     if not claim and exclusive:
         lines.append({"item_type": "service", "description": name, "qty": 1, "unit_price": float(vat), "vat_rate": 0})
     payload["lines"] = lines
-    if company and payload.get("source") not in ("line", "cc"):
+    if company and payload.get("source") not in ("line", "cc") and not slip.get("undecided"):
         from pearnly_erp_portal.express import choices as express_choices
 
         express_choices.remember(company, express_choices.SLIP_VAT, express_choices.slip_subject(payload),
@@ -390,9 +393,26 @@ def _answered(result, company, suggest):
     from pearnly_erp_portal.express import choices as express_choices
 
     answer = express_choices.slip_answer(company, result)
-    if not answer and suggest:
-        answer = express_choices.slip_suggestion(company, result)
-    return with_vat_choice(result, answer) if answer else result
+    if answer:
+        return with_vat_choice(result, answer)
+    return web_question(result, express_choices.slip_suggestion(company, result)) if suggest else result
+
+
+def web_question(result, suggested=""):
+    """网页识别后弹一次的「抵不抵」（12-23；原来只是「税务发票」不勾，看漏了就当费用记）：题带在 ``slip_vat`` 上——``ask``、描述句 ``why``、
+    预选 ``value``（按 Express 历史，没有时小票照旧记费用、``undecided`` 的不预选），以及记费用时要不要补「不可抵扣的增值税」那一行。
+    结果先按预选算（没有预选照不抵）。"""
+    from pearnly_core.express_rules.push import question_context
+
+    slip = result.get(SLIP_VAT)
+    if not slip or result.get(VAT_CHOICE):
+        return result
+    expensed = with_vat_choice(result, VAT_EXPENSE)
+    out = with_vat_choice(result, suggested) if suggested else result
+    value = suggested or ("" if slip.get("undecided") else VAT_EXPENSE)
+    return {**out, SLIP_VAT: {**slip, "ask": 1, "value": value, "line": _vat_line_name(),
+                              "adds_line": int(any(row.get(NON_CLAIMABLE_VAT) for row in expensed.get("lines") or [])),
+                              "why": question_context.why_key({"kind": "vat", **slip}, None, "purchase")}}
 
 
 def with_vat_choice(result, choice):

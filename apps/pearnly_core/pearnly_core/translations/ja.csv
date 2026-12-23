@@ -106,6 +106,7 @@ Business Key,業務キー
 Business number,業務番号
 Buyer,買い手
 Buyer Tax ID,買い手税番号
+Buyer not read. Select whether to claim input VAT or record it as an expense.,買い手を読み取れませんでした。仕入税額控除するか経費にするかを選択してください。
 By rule,ルールで判断
 Bytes,バイト数
 CC Desktop,CC デスクトップ
@@ -257,6 +258,7 @@ Customer Name,顧客名
 Customer master data,顧客マスタ
 Customer matching is required before confirming,確定の前に顧客照合が必要です
 Customer matching must be done before confirming,確定する前に顧客照合を完了してください
+Customer not read. Select a customer.,顧客を読み取れませんでした。顧客を選択してください。
 Customers,顧客
 "Customers, suppliers, accounts and other reference data",顧客、仕入先、勘定科目などの基礎データ
 DMS Admin,DMS 管理者
@@ -1215,6 +1217,7 @@ choice.why.account_party,この仕入先の経費には勘定科目がありま�
 choice.why.account_revenue,この会計データには売上科目がありません。売上を計上する科目を選択してください。
 choice.why.cost_basis,この品目には計上できる原価がありません。原価の記帳方法を選択してください。
 choice.why.customer_branch,この税番号の顧客の支店番号が伝票と異なります。取引先を選択するか新規作成してください。
+choice.why.customer_missing,顧客を読み取れませんでした。顧客を選択してください。
 choice.why.customer_several,この税番号には顧客が複数あります。この伝票の取引先を選択してください。
 choice.why.customer_similar,名前の似た顧客があります。同じ取引先か確認するか、新規作成してください。
 choice.why.detail,明細が合計と一致しません。金額のみ記帳するか、記帳しないかを選択してください。
@@ -1237,6 +1240,7 @@ choice.why.supplier_similar,名前の似た仕入先があります。同じ取�
 choice.why.unit,この新しい品目の単位を特定できません。単位を選択してください。
 choice.why.unit_existing,証憑の単位はこの品目の単位ではありません。単位を選択するか換算を入力してください。
 choice.why.vat,このレシートには税額が記載されています。仕入税額控除するか経費にするかを選択してください。
+choice.why.vat_buyer,買い手を読み取れませんでした。仕入税額控除するか経費にするかを選択してください。
 common.backHome,ホームに戻る
 common.cancel,キャンセル
 common.col.date,日付
