@@ -568,15 +568,16 @@ def ticket(page, number, total, buyer=None, seller=SHOP):
 
 
 class MissedBuyer(unittest.TestCase):
-    """一页三联的真油票三遍里一遍漏了第 2、3 张的买方（2026-12-23，闸 ①b）：同卖方的票有的读到本公司、有的买方全空 → 那一页单独再读一次，
-    读到同一个买方才补，别的都不动。"""
+    """一页三联的真油票单独读 20 遍，5 遍漏买方、4 遍整页全漏（2026-12-23）：靠买方的票印了税额而买方全空 → 那一页单独再读一次，
+    读到了才补，别的都不动。"""
 
-    def read(self, first, *again, total=1, own=OWN):
+    def read(self, first, *again, total=1, own=OWN, kind="fuel_receipt"):
         calls = []
 
         def part(a, b, **kw):
             calls.append((a, b, kw))
-            return outcome(*first) if len(calls) == 1 else outcome(*again)
+            got = outcome(*first) if len(calls) == 1 else outcome(*again)
+            return got | {"read": got["read"] | {"doc_kind": kind}}
         return segments.read_all(total, part, own_tax=own), calls
 
     LEFT_OUT = (ticket(1, "A1", "10.00", OWN), ticket(1, "A2", "20.00"), ticket(1, "A3", "30.00"))
@@ -604,18 +605,74 @@ class MissedBuyer(unittest.TestCase):
         other = tuple(dict(d, buyer_tax="0105555555555") for d in self.WHOLE)
         self.assertEqual([d["buyer_tax"] for d in self.read(self.LEFT_OUT, *other)[0]["read"]["documents"]], [OWN, None, None])
 
+    def test_a_page_with_no_buyer_at_all_is_read_again(self):
+        """20 遍里 4 遍是整页一张都没读到：没有参照也要再读，单张的票同样。"""
+        none = tuple(ticket(1, f"A{n}", f"{n}0.00") for n in (1, 2, 3))
+        for first, again in ((none, self.WHOLE), (none[:1], self.WHOLE[:1])):
+            got, calls = self.read(first, *again)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual([d["buyer_tax"] for d in got["read"]["documents"]], [OWN] * len(first))
+
+    def test_only_documents_that_depend_on_the_buyer(self):
+        one = (ticket(1, "A1", "10.00"),)
+        for kind in ("tax_invoice", "receipt_tax_invoice", "fuel_receipt", "utility", "bill_invoice", "customs_import", "debit_note"):
+            self.assertEqual(len(self.read(one, *one, kind=kind)[1]), 2, kind)
+        for kind in ("receipt", "transfer_slip", "ecommerce_order", "credit_note", None):
+            self.assertEqual(len(self.read(one, *one, kind=kind)[1]), 1, kind)
+
+    def test_a_sales_tax_invoice_without_its_customer_is_read_again(self):
+        sold = (ticket(1, "S1", "10.00", seller=OWN),)
+        named = (dict(sold[0], buyer_name="คุณ สมชาย"),)
+        got, calls = self.read(sold, *named, kind="tax_invoice")
+        self.assertEqual((len(calls), got["read"]["documents"][0]["buyer_name"]), (2, "คุณ สมชาย"))
+        ours = self.read(sold, dict(sold[0], buyer_tax=OWN, buyer_name="บริษัท"), kind="tax_invoice")[0]
+        self.assertEqual((ours["read"]["documents"][0]["buyer_tax"], ours["read"]["documents"][0]["buyer_name"]), (None, None))  # 把卖方读成了买方
+        for kind in ("receipt_tax_invoice", "fuel_receipt", "receipt"):  # 门店开给散客，不印客户很常见
+            self.assertEqual(len(self.read(sold, *named, kind=kind)[1]), 1, kind)
+
     def test_nothing_else_triggers_it(self):
-        none = [ticket(1, "A1", "10.00"), ticket(1, "A2", "20.00")]
-        ours = [ticket(1, "S1", "10.00", OWN, seller=OWN), ticket(1, "S2", "20.00", seller=OWN)]
-        apart = [ticket(1, "A1", "10.00", OWN), ticket(1, "Z1", "20.00", seller="0105560000007")]
-        named = [ticket(1, "A1", "10.00", OWN), dict(ticket(1, "A2", "20.00"), buyer_name="คุณ สมชาย")]
-        few = [ticket(1, "A1", "10.00", OWN)] + [ticket(1, f"A{n}", f"{n}0.00") for n in range(2, 6)]
+        named = [dict(ticket(1, "A2", "20.00"), buyer_name="คุณ สมชาย")]
+        noted = [dict(ticket(1, "A2", "20.00"), notes=f"TAX ID {OWN}")]  # 本公司税号写在别的栏：产品规则会认，不用再读
+        plain = [dict(ticket(1, "A2", "20.00"), vat=vat) for vat in (None, "0.00")]
+        unsold = [dict(ticket(1, "A2", "20.00"), seller_tax=None)]
         beyond = [dict(d, page=7) for d in self.LEFT_OUT]
-        for case, first in (("整份都没读到买方", none), ("本公司开出的票", ours), ("两家卖方各一张", apart), ("印了名称没印税号", named),
-                            ("大叠小票只有零星几张开了抬头", few), ("页号超出这份文件", beyond), ("都读到了", self.WHOLE)):
+        for case, first in (("印了名称没印税号", named), ("税号在备注里", noted), ("没印税额", plain), ("卖方税号没读到", unsold),
+                            ("页号超出这份文件", beyond), ("都读到了", self.WHOLE)):
             self.assertEqual(len(self.read(first)[1]), 1, case)
         for own in (None, "", "0" * 13, "123"):
             self.assertEqual(len(self.read(self.LEFT_OUT, own=own)[1]), 1, own)
+
+    def pile(self, printed, pages=8, sellers=(SHOP,)):
+        """``pages`` 页小票，每页每家一张，首读都没买方；``printed`` 那几页再读能读到。→ 各页再读了没有。"""
+        slips = {p: [ticket(p, f"T{p}{i}", f"{p}{i}.00", seller=seller) for i, seller in enumerate(sellers)] for p in range(1, pages + 1)}
+        again, said = [], []
+
+        def part(a, b, **kw):
+            if kw.get("fresh"):
+                again.append(a)
+                got = outcome(*[dict(d, page=1, **({"buyer_tax": OWN} if a in printed else {})) for d in slips[a]])
+            else:
+                got = outcome(*[dict(d, page=p - a + 1) for p in range(a, b + 1) for d in slips[p]])
+            return got | {"read": got["read"] | {"doc_kind": "receipt_tax_invoice"}}
+        got = segments.read_all(pages, part, lambda done, total, **kw: said.append(kw.get("checking")), own_tax=OWN)
+        return again, [d["page"] for d in got["read"]["documents"] if d["buyer_tax"]], said[-1]
+
+    def test_a_seller_that_prints_no_buyer_is_given_up_after_three_pages(self):
+        self.assertEqual(self.pile(()), ([1, 2, 3], [], (8, 8)))                      # 进度仍走到头
+        self.assertEqual(self.pile((2,)), ([1, 2, 3, 4, 5], [2], (8, 8)))              # 读到过就重新数
+        self.assertEqual(self.pile(range(1, 9))[1], list(range(1, 9)))
+
+    def test_giving_up_on_one_seller_does_not_give_up_on_another(self):
+        slips = [ticket(p, f"T{p}", f"{p}.00", seller=SHOP if p < 5 else "0105560000007") for p in range(1, 6)]
+        again = []
+
+        def part(a, b, **kw):
+            if kw.get("fresh"):
+                again.append(a)
+                return outcome(dict(slips[a - 1], page=1))
+            return outcome(*slips)
+        segments.read_all(5, part, own_tax=OWN)
+        self.assertEqual(again, [1, 2, 3, 5])
 
     def test_tickets_that_cannot_be_paired_are_not_filled(self):
         """第二次读少了一张、票号又都不同：合计两边都只有一张的才对得上，同额的不猜。"""
