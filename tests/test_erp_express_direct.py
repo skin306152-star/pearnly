@@ -147,7 +147,7 @@ class Prepare(Base):
         body = doc()
         body["items"][0].update(name=name, code="", unit="กล่อง", qty="2", factor="12", stock_pack={"unit": "อัน", "factor": "12"})
         item = self.prepare(body)["payload"]["items"][0]
-        self.assertEqual((item["unit"], item["qty"], item["factor"]), ("กล่อง", "2.00", "12.00"))
+        self.assertEqual((item["unit"], Decimal(item["qty"]), Decimal(item["factor"])), ("กล่อง", 2, 12))
         self.assertNotIn("stock_pack", item)
 
     def test_purchase_and_sales_payloads_from_the_shared_rules(self):
