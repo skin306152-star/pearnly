@@ -15,7 +15,8 @@ import { co, lang, op } from "@/i18n";
 import type { CardPart } from "@/lib/approval-card";
 import { reportCaught } from "@/lib/caught";
 import { AskCard } from "./ask-card";
-import { type AskResult, docAnswers, itemQuestions, itemsOfNeeded } from "./ask-shared";
+import { type AskResult, docAnswers, itemQuestions, itemsOfNeeded, joinQuestions } from "./ask-shared";
+import { askQuestionsOf, guideAnswersOf, guideCardOf, type GuideQuestion } from "./guide-card";
 import { OperatorCard, useCardAction } from "./operator-card";
 import { uploadStateOf } from "./operator-steps";
 import {
@@ -86,7 +87,9 @@ const DocLine: FC<{ title: string; detail?: string; slot: string; children?: Rea
 
 type Prep = { docs: DocRef[]; next: number | null; prechecks: PrecheckDoc[]; targets: WriteTarget[]; login: { set: boolean; user: string } | null;
   /** 这次列出过、已不在待录清单里的单（服务端按任务快照补，按现状；不预检、开始时跳过）。 */
-  gone: DocRef[] };
+  gone: DocRef[];
+  /** 「已入账」题（整份清单里已写进账本、还没答的，服务端出，与对话里交票同一道，用户 12-23 两个入口一致）。 */
+  entered: GuideQuestion[] };
 
 /** 第一页重取后合上已取过的「显示更多」那几页：第一页在前（新上传的落在这里），别的页里已有的照留，同一张只留一次。 */
 export function mergeDocs(first: readonly DocRef[], before: readonly DocRef[]): DocRef[] {
@@ -115,8 +118,9 @@ function usePrep(input: StartInput, on: boolean, uploads: string) {
     const docs = refresh ? mergeDocs(page.documents, before?.docs ?? []) : [...(before?.docs ?? []), ...page.documents];
     const next = refresh && before ? before.next : page.next;
     const gone = offset ? (before?.gone ?? []) : page.gone;
-    const [checked, login] = await Promise.all([operatorActions.precheck(input.company, docs.map((d) => d.doc_id), input.task), loginHere()]);
-    const fresh = { docs, next, prechecks: checked.documents, targets: checked.targets, login, gone };
+    const [checked, login, entered] = await Promise.all([operatorActions.precheck(input.company, docs.map((d) => d.doc_id), input.task), loginHere(),
+      operatorActions.enteredQuestions(input.task)]);
+    const fresh = { docs, next, prechecks: checked.documents, targets: checked.targets, login, gone, entered: guideCardOf({ card: { questions: entered } }).questions };
     setPrep(fresh);
     return fresh;
   }, [input.company, input.period, input.task]);
@@ -154,19 +158,29 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   // 几张单的同一题（同一类、同一对象）只问一次（`itemsOfNeeded`），答案随「开始」交给站点记住，后面的单不再问
   const docs = prep?.docs;
   const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? ""), [prechecks, docs]);
-  const questions = useMemo(() => itemQuestions(items, input.company), [items, input.company]);
-  const [sent, setSent] = useState<AskResult | null>(null);
-  // 同一张票已写进 Express 的（默认跳过）：人点了「再录一次」的放进 again
+  const own = useMemo(() => itemQuestions(items, input.company), [items, input.company]);
+  // 「已入账」题排最前（同引导卡）：1 张一题，几张先出总题、选「逐张选择」才出每张那题
+  const entered = useMemo(() => ({ questions: prep?.entered ?? [], decided: [] }), [prep?.entered]);
+  const before = useMemo(() => askQuestionsOf(entered, input.company), [entered, input.company]);
+  const questions = useMemo(() => joinQuestions(before, own), [before, own]);
+  const asked = JSON.stringify([entered.questions.map((q) => q.key), items.map((item) => [item.key, item.docs])]);
+  const [answered, setAnswered] = useState<{ asked: string; result: AskResult } | null>(null);
+  // 答过又判出新题（选了「再写一次」的那几张还要定付款、科目……）：新题照常问，不停在「已答」
+  const sent = answered?.asked === asked ? answered.result : null;
+  // 同一张票已写进 Express、人答了「不入账」的（答「再写一次」的服务端不再标 written）
   const written = prechecks.filter((p) => p.state === "written");
   // 列出过、已不在待录清单里的（服务端快照补的）按现状列出：已入账带单号、没录成 / 已取消 / 读不到照状态词，不凭空消失（主会话 11-24）
   const gone = prep?.gone ?? [];
   const shown = rowsShown<PrecheckDoc | DocRef>([unknown, stopped, written, gone], allRows);
   const [shownUnknown, shownStopped, shownWritten, shownGone] = shown.groups as [PrecheckDoc[], PrecheckDoc[], PrecheckDoc[], DocRef[]];
-  // 卡里答的题只记下（同写账前置判定的记法），不开始写；写不写、写哪几张由写入计划定（再录一次也在对话里说）
-  const remember = (answers: Parameters<typeof operatorActions.remember>[1], done?: () => void) =>
+  // 卡里答的题只记下（同写账前置判定的记法），不开始写；写不写、写哪几张由写入计划定（「已入账」题的答案它照着用）
+  const remember = (given: AskResult) =>
     void action.run(async () => {
-      await operatorActions.remember(input.company, answers, input.task);  // 与预检同一段对话（同一口径）
-      done?.();
+      const chosen = guideAnswersOf(entered, { answers: given.answers.slice(0, before.length) });
+      if (chosen.length) await operatorActions.answerEntered(input.task, chosen);  // 题在答的时候变了的没记下：下面重取，照新题再问
+      const answers = docAnswers(items, own, { answers: given.answers.slice(before.length) });
+      if (Object.keys(answers).length) await operatorActions.remember(input.company, answers, input.task);  // 与预检同一段对话（同一口径）
+      setAnswered({ asked, result: given });
       await refresh();
     }, false);
   const resolve = (docId: string, entered: boolean) =>
@@ -236,11 +250,10 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   // 引导卡结束后照旧（重取预检，答过记住的不再出），同「需要处理」尾框
   if (asking && guideOpen) return null;
   if (asking && questions.length && !result) {
-    const submit = (answered: AskResult) => remember(docAnswers(items, questions, answered), () => setSent(answered));
     return (
       <div data-slot="cc-op-before-ask">
         <AskCard questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
-          failure={notice || action.failure} onSubmit={submit} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} />
+          failure={notice || action.failure} onSubmit={remember} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} />
       </div>
     );
   }

@@ -691,7 +691,8 @@ class OperatorTests(unittest.TestCase):
         # 12-04 真机：题目带单号（按资料里的单号补）
         self.assertIn("const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? \"\"), [prechecks, docs]);", start)
         self.assertIn("if (asking && questions.length && !result) {", start)
-        self.assertIn("remember(docAnswers(items, questions, answered), () => setSent(answered))", start)
+        self.assertIn("guideAnswersOf(entered, { answers: given.answers.slice(0, before.length) })", start)
+        self.assertIn("docAnswers(items, own, { answers: given.answers.slice(before.length) })", start)
         self.assertNotIn("cc-op-start", start)
         self.assertNotIn("operatorActions.start", start)
         # 12-19 真机：代录对话交票开了单据引导卡时，旧开始卡先不出题、不占「等人答」（两张卡问同一批题，答完一张另一张又全问）；

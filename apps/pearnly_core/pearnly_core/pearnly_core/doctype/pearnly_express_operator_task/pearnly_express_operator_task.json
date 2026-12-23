@@ -22,6 +22,7 @@
   "session_id",
   "controls",
   "left_out",
+  "entered_choices",
   "listed",
   "documents",
   "uploads"
@@ -121,6 +122,13 @@
    "fieldname": "left_out",
    "fieldtype": "Long Text",
    "label": "Left Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entered_choices",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Already Entered Choices",
    "read_only": 1
   },
   {

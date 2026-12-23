@@ -220,7 +220,7 @@ def create(company, period, company_title: str = "", scope: str = "", ledger: st
     _require_operable(company)
     doc = frappe.get_doc({"doctype": DOCTYPE, "product": site_product(), "company": str(company),
                           "company_title": str(company_title or "")[:TITLE_MAX], "period": _period(period),
-                          "status": "preparing"})
+                          "status": "preparing", "entered_choices": "{}"})
     doc.flags.ignore_permissions = True
     doc.insert()
     from pearnly_core.assistant import sessions
@@ -567,6 +567,28 @@ def leave_out(name, action: str, doc_ids) -> dict:
     doc.left_out = frappe.as_json(kept[-LEFT_OUT_MAX:]) if kept else ""
     _save(doc)
     return {"left_out": kept[-LEFT_OUT_MAX:]}
+
+
+def entered_choices(name) -> dict | None:
+    """开始前卡上「已入账」那题的答案：``{单: skip / again}``，没答过是空字典。没有这一栏的旧任务（12-24 之前建的）回 None：
+    那时不问、直接跳过，照旧。"""
+    raw = frappe.db.get_value(DOCTYPE, {"name": str(name or ""), "owner": _user(), "product": site_product()}, "entered_choices")
+    if raw in (None, ""):
+        return None
+    found = frappe.parse_json(raw)
+    return {str(doc_id): str(value) for doc_id, value in found.items()} if isinstance(found, dict) else {}
+
+
+def choose_entered(name, chosen: dict) -> dict:
+    """记下「已入账」那题答的几张（``{单: skip / again}``，调用方按此刻的题核过）；只给准备中的任务用。回此刻全部。"""
+    doc = _own(name, for_update=True)
+    _require_company(doc.company)
+    if doc.status != "preparing":
+        frappe.throw(_("Invalid request"))
+    kept = {**(frappe.parse_json(doc.get("entered_choices") or "{}") or {}), **chosen}
+    doc.entered_choices = frappe.as_json(kept)
+    _save(doc)
+    return kept
 
 
 def put_back(name, doc_ids) -> list:

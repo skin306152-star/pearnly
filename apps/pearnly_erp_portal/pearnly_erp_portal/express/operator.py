@@ -313,7 +313,7 @@ def log_unknown(company, doc_id) -> None:
     frappe.log_error(title=contracts.UNKNOWN_DOCUMENT_LOG, message=f"company={company} doc_id={str(doc_id)[:200]}")
 
 
-def precheck(company, doc_ids) -> dict:
+def precheck(company, doc_ids, again=()) -> dict:
     """代录开录前逐张判一遍（写账前置判定 `express.precheck.collect_document`：与直写同一条准备，不写单据、不排写账件）：要人选的项
     （新商品、费用科目、对方档、账套、存货科目组、收银三项……连同可选值，商品与对方可选「新建」）一次收齐列出；准备不了的写明原因。
     回包形状不变（U1 / U2 调用方不用改），每张另带 ``precheck``（开始前确认卡片这一张的判定，共用层合成 ``card``）。"""
@@ -322,7 +322,7 @@ def precheck(company, doc_ids) -> dict:
     documents = []
     for doc_id in doc_ids:
         if str(doc_id).startswith(INTAKE + ":"):
-            documents.append(_intake_precheck(company, doc_id))
+            documents.append(_intake_precheck(company, doc_id, twins=doc_id not in again))
             continue
         if str(doc_id).partition(":")[0] not in KINDS:
             # 代录只收采购、销售与收单记录：别的种类是契约缺口（同写账判定 `precheck.UNKNOWN_DOCUMENT`），记日志，不当成没有权限

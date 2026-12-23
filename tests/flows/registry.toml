@@ -4392,6 +4392,60 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.operator.entered-one"
+title = "ERP 版 CC 代录待录清单里有录过的票：开始前卡先问「已入账」——一张录过的，选再写一次（用户 12-23 两个入口一致、合并和逐张可选）"
+module = "scripts/flows/erp_cc_operator_entered_one.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/operator-start.tsx",
+]
+
+[[flow]]
+id = "erp.cc.operator.entered-all"
+title = "ERP 版 CC 代录待录清单里有录过的票：开始前卡先问「已入账」——三张录过的，选全部再写一次（用户 12-23 两个入口一致、合并和逐张可选）"
+module = "scripts/flows/erp_cc_operator_entered_all.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/operator-start.tsx",
+]
+
+[[flow]]
+id = "erp.cc.operator.entered-each"
+title = "ERP 版 CC 代录待录清单里有录过的票：开始前卡先问「已入账」——三张录过的，逐张各答各的（用户 12-23 两个入口一致、合并和逐张可选）"
+module = "scripts/flows/erp_cc_operator_entered_each.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/operator-start.tsx",
+]
+
+[[flow]]
 id = "cowork.cc.guide.operator-same-ticket"
 title = "Cowork 版 CC 代录对话交录过的票：出「已入账」一题，选不入账 → 只留下那张并写清票号与单号（D-24，用户 12-23 两个入口一致）"
 module = "scripts/flows/cowork_cc_guide_operator_same_ticket.py"
@@ -4461,6 +4515,60 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "cowork.cc.operator.entered-one"
+title = "Cowork 版 CC 代录待录清单里有录过的票：开始前卡先问「已入账」——一张录过的，选不入账（用户 12-23 两个入口一致、合并和逐张可选）"
+module = "scripts/flows/cowork_cc_operator_entered_one.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/operator-start.tsx",
+]
+
+[[flow]]
+id = "cowork.cc.operator.entered-all"
+title = "Cowork 版 CC 代录待录清单里有录过的票：开始前卡先问「已入账」——三张录过的，选全部不入账（用户 12-23 两个入口一致、合并和逐张可选）"
+module = "scripts/flows/cowork_cc_operator_entered_all.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/operator-start.tsx",
+]
+
+[[flow]]
+id = "cowork.cc.operator.entered-each"
+title = "Cowork 版 CC 代录待录清单里有录过的票：开始前卡先问「已入账」——三张录过的，逐张各答各的（用户 12-23 两个入口一致、合并和逐张可选）"
+module = "scripts/flows/cowork_cc_operator_entered_each.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/tool-uis/operator-start.tsx",
 ]
 
 [[flow]]

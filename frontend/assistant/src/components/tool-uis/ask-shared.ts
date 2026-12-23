@@ -471,6 +471,14 @@ export function conditionOf(when: AskWhen | undefined, index: number, find: (key
   return { waits: { questions: at.map((n) => n + 1), ...(labels ? { labels } : {}) } };
 }
 
+/** 两组题接成一张卡：后一组里按题号挂的条件跟着往后挪。 */
+export function joinQuestions(first: readonly AskQuestion[], then: readonly AskQuestion[]): AskQuestion[] {
+  const n = first.length;
+  return [...first, ...then.map((q) => ({ ...q,
+    ...(q.showIf ? { showIf: { ...q.showIf, question: q.showIf.question + n } } : {}),
+    ...(q.waits ? { waits: { ...q.waits, questions: q.waits.questions.map((at) => at + n) } } : {}) }))];
+}
+
 /** 一题的答 → 这一项选的值（编码）：选项按出题时的顺序对回编码；「其他」用选的编码或打的字；跳过回空。 */
 export function itemValue(item: AskItem, question: AskQuestion, answer: AskAnswer | undefined): string {
   if (!answer || answer.skipped || answer.not_asked) return "";

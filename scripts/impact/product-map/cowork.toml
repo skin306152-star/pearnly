@@ -75,8 +75,8 @@ ends = ["desktop"]
 kind = "cc-operator-hook"
 anchor = "operator:cowork:written"
 group = "cc.operator.written"
-where = "代录 written（对话里交票：同一张票是不是已写进账本，出「不入账 / 再写一次」）"
-tests = ["flow:cowork.cc.guide.operator-same-ticket", "flow:cowork.cc.guide.operator-same-ticket-again", "flow:cowork.cc.guide.operator-same-ticket-all", "flow:cowork.cc.guide.operator-same-ticket-each"]
+where = "代录 written（对话里交票、待录清单的开始前卡：同一张票是不是已写进账本，出「不入账 / 再写一次」，几张时可一次答全部或逐张选）"
+tests = ["flow:cowork.cc.guide.operator-same-ticket", "flow:cowork.cc.guide.operator-same-ticket-again", "flow:cowork.cc.guide.operator-same-ticket-all", "flow:cowork.cc.guide.operator-same-ticket-each", "flow:cowork.cc.operator.entered-one", "flow:cowork.cc.operator.entered-all", "flow:cowork.cc.operator.entered-each"]
 
 [[row]]
 id = "cowork.cc.operator.regroup"

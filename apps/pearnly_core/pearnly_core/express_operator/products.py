@@ -104,11 +104,12 @@ def elsewhere(company, period) -> list:
     return sorted(out, key=lambda item: item["month"], reverse=True)[:ELSEWHERE_SHOWN]
 
 
-def precheck(company, doc_ids) -> dict:
+def precheck(company, doc_ids, again=()) -> dict:
+    """``again``：已写进账本、人答了「再写一次」的几张：不再标 ``written``，照没录过的判还缺什么。"""
     path = _path("precheck")
     if not path:
         return {"documents": [{"doc_id": doc_id, "state": "ready"} for doc_id in doc_ids]}
-    return frappe.get_attr(path)(company, list(doc_ids))
+    return frappe.get_attr(path)(company, list(doc_ids), **({"again": list(again)} if again else {}))
 
 
 def written(company, doc_ids) -> list:

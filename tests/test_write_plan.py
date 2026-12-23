@@ -156,6 +156,8 @@ class WritePlanTests(unittest.TestCase):
             return {"batch": task, **self.hand_in_result}
 
         operator_api.hand_in = hand_in
+        self.chosen_again = []  # 开始前卡上答了「再写一次」的（`api.again_of`）
+        operator_api.again_of = lambda task: list(self.chosen_again)
         operator_api.NOTHING_HANDED_IN = "nothing_handed_in"  # 同 `express_operator.api`
         tasks = types.ModuleType("pearnly_core.express_operator.tasks")
         self.task_documents = []  # 任务开始后这个任务里已有的单（`tasks.read` 的 documents）
@@ -567,6 +569,14 @@ class WritePlanTests(unittest.TestCase):
 
     def test_again_lets_an_entered_document_in_only_when_the_user_said_so(self):
         out = self.plan(again=["D010"])
+        self.assertIn("D010", out["documents"])
+        self.turn[0] += 1
+        self.start(out["plan"])
+        self.assertEqual(self.handed[0][3], ["D010"])
+
+    def test_enter_again_chosen_on_the_start_card_needs_no_word_in_the_conversation(self):
+        self.chosen_again = ["D010"]
+        out = self.plan()
         self.assertIn("D010", out["documents"])
         self.turn[0] += 1
         self.start(out["plan"])

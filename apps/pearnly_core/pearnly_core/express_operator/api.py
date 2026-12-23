@@ -95,14 +95,54 @@ def precheck(company, doc_ids, task=""):
     ``task``（开始卡带上）：在这个代录任务的对话里预检——产品按本对话账套准备（同对话里的工具），本对话账套已定就不再出「账套」
     那一题（测试机1 11-13：原来按单据日期判，还问账套、选项露内部编号）。只认本人这个任务、同一家公司。"""
     _require(company)
+    again = again_of(task)
     with _in_task_conversation(company, task):
-        found = products.precheck(company, _ids(doc_ids))
+        found = products.precheck(company, _ids(doc_ids), again)
     documents = []
     for doc in found.get("documents") or []:
         target = shapes.target_view(doc.get("target")) if isinstance(doc, dict) else None
         documents.append({**doc, "target": target} if isinstance(doc, dict) and "target" in doc else doc)
     targets = shapes.precheck_targets(documents)
     return {**found, "documents": documents, "targets": targets, "target": targets[0] if len(targets) == 1 else None}
+
+
+def again_of(task) -> list:
+    """这个代录任务里，已写进账本、人在开始前卡上答了「再写一次」的单。"""
+    return [doc_id for doc_id, value in ((tasks.entered_choices(task) if task else None) or {}).items() if value == "again"]
+
+
+@frappe.whitelist()
+def entered_questions(task):
+    """开始前卡（待录清单）的「已入账」题：同对话里交票那一道（`guide_start.listed_entered`，用户 12-23 两个入口一致）。只读。
+    按整份清单问，不看页面加载了几页。任务不在准备中回空。"""
+    from pearnly_core.express_operator import guide_start
+
+    doc = tasks._own(task)
+    _require(doc.company)
+    return {"questions": guide_start.listed_entered(doc) if doc.status == "preparing" else []}
+
+
+@frappe.whitelist(methods=["POST"])
+def answer_entered(task, answers):
+    """记下「已入账」那题的答案（``[{key, value}]``）。按此刻重算的题核：题变了（出题后又多一张录过的）一条不记，回 ``changed``，
+    页面换新题。回 ``{answered}`` 记下几张。"""
+    from pearnly_core.assistant.guide import documents
+    from pearnly_core.express_operator import guide_start
+
+    answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
+    doc = tasks._own(task)
+    _require(doc.company)
+    questions = guide_start.listed_entered(doc)
+    try:
+        rows = guide_start.one_by_one(documents.check_answers({"questions": questions}, answers), questions)
+    except documents.AnswerError as error:
+        if str(error) in documents.STALE_ANSWERS:
+            return {"answered": 0, "changed": True}
+        frappe.throw(_("Invalid request"))
+    chosen = {row["key"][len(guide_start.AGAIN_PREFIX):]: row["value"] for row in rows}
+    if chosen:
+        tasks.choose_entered(task, chosen)
+    return {"answered": len(chosen)}
 
 
 @frappe.whitelist()
@@ -207,6 +247,7 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
     """这家公司这个月此刻该交的全部单（按产品的资料顺序）、各自的分组、去掉的单 ``[{doc_id, reason}]``：资料分页取全，去掉人移到
     「不入账」（skip）的、用户在这段代录对话里说这次不录的（``task`` 的 ``left_out``）、结果不明还没标的、同一张票已写进 Express 的
     （``again`` 里用户说了「再录一次」的照交）。不看页面加载了几页（第 4 项）。写入计划（`assistant.write_plan`）按它定代录这次写哪几张。
+    开始前卡上问过「已入账」的（`tasks.entered_choices`）：答不入账的照「已入账」跳过；还没答的不写、也不当跳过，原因 ``held``（待选择）。
     ``details``：给一个字典时填进每张单的单号、对方、日期、金额（`described`），写入计划给它自己判定跳过的单补全用。"""
     rows = source_rows(company, period)
     candidates = [str(row["doc_id"]) for row in rows if row.get("group") != "skip"]
@@ -230,6 +271,7 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
         # `tools._preparing` 记完就结束，由请求 / 工具收尾提交）。调用方（写入计划 make / 交单 start）进来时没有别的半截写：
         # 交单前写入计划已提交；make 之前至多有对话账套的记存（`ledger.current`，幂等），一起落库无妨。
         frappe.db.commit()
+    choices = tasks.entered_choices(task) if task else None
     held = set()
     for start_at in range(0, len(candidates), BATCH_MAX):
         # 一张单数据读坏只跳过它自己（`isolate`，12-04 真机：一张数量是 abc 的旧单让整批预检失败），原因 read_failed
@@ -251,7 +293,8 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
             if unknown or written:
                 held.add(str(doc.get("doc_id")))
                 skipped.append({"doc_id": str(doc.get("doc_id")),
-                                "reason": "last_write_result_unknown" if unknown else "already_entered",
+                                "reason": "last_write_result_unknown" if unknown
+                                else "held" if choices is not None and str(doc.get("doc_id")) not in choices else "already_entered",
                                 # 已写进账本的是哪张：带那张的单号，结果卡、写入计划照它说（D-24）
                                 **({"docnum": str(doc["docnum"])} if written and doc.get("docnum") else {})})
     doc_ids = [doc_id for doc_id in candidates if doc_id not in held]
