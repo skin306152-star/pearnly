@@ -221,6 +221,10 @@ class LineParity(base.PushModule):
         self.addCleanup(methods.stop)
         self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02", "due_date": "2026-11-01"})[0],
                          "credit")
+        # 复核卡上清空了到期日：识别抄下的那份不再当依据；人填的算
+        for printed, want in (("", "cash"), ("2026-11-01", self.operator.UNPAID)):
+            self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02", "due_date": "2026-11-01" if not printed else None,
+                                                                         "printed_due": printed})[0], want)
         self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02"}), ("cash", card.RULE,
                                                                                                     preselect.NOTE_RULE))
         self.assertEqual(self.operator.payment_proposal("sales", {"doc_date": "2026-10-02"}), ("", "", ""))
