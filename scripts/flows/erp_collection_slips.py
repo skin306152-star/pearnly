@@ -75,7 +75,7 @@ for index, (key, (day, entered, who, docnum, cash, slips, status)) in enumerate(
                     "docnum": docnum.replace("T", {tag.upper()!r}), "cash": cash, "transfer": 100 * slips, "total": total,
                     "voucher_count": slips, "invoice_summary": "IVFLOW", "payments": payments,
                     "invoices": [{{"docnum": "IVFLOW", "remaining": total, "amount": total}}]}}).insert(ignore_permissions=True, set_name=name)
-    frappe.db.set_value("ERP Collection", name, "creation", entered, update_modified=False)
+    frappe.db.set_value("ERP Collection", name, {{"creation": entered, "owner": who}}, update_modified=False)  # 录入人就是收款员，同正式建法
     for file in files:
         frappe.db.set_value("File", file, {{"attached_to_doctype": "ERP Collection", "attached_to_name": name}}, update_modified=False)
     out[key] = name
@@ -168,7 +168,7 @@ out.wide=document.documentElement.scrollWidth<=window.innerWidth+1; return out;"
         {"name": "弹窗默认与自动清空", "js": HELP + """
 const d=await open(); if(!d) return {error:'no dialog'};
 const today=frappe.datetime.get_today(), first=values(d);
-const people=c=>[...c.$input[0].options].map(o=>o.value).filter(v=>v&&v!=='all'), staff=[people(d.fields_dict.collector),people(P().collector)];
+const people=c=>(c.df.options||[]).map(o=>o.value??o).filter(v=>v&&v!=='all'), staff=[people(d.fields_dict.collector),people(P().collector)];
 await day(d.fields_dict.date_from,'2026-02-10'); await sleep(400); const moved=values(d);
 await day(d.fields_dict.entry_from,'2026-02-09'); await sleep(400); const both=values(d);
 const wide=document.documentElement.scrollWidth<=window.innerWidth+1; d.hide(); await sleep(400);
