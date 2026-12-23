@@ -498,6 +498,8 @@
 		// 都看不到了"。所以只留最常用的四列，其余（单位/库存单位/参考成本/
 		// 分类/低库存/批次/有效期/VAT/图片）都在行展开里。
 		let opening_warehouse = "";
+		// 按台管理：同弹窗，只在按台类型的公司、给能改物料的人（开按台要物料修改权）
+		const can_track = () => p.unit_tracking() && p.can_edit_master("ERP Product");
 		const grid_fields = () => [
 			{ fieldtype: "Data", fieldname: "product_name", label: t("product.field.name"),
 				reqd: 1, in_list_view: 1, columns: 3 },
@@ -519,8 +521,7 @@
 				columns: 2 },
 			{ fieldtype: "Float", fieldname: "min_stock", label: t("product.field.minStock"),
 				columns: 2 },
-			// 按台管理：同弹窗，只在按台类型的公司出现
-			...(p.unit_tracking() ? [
+			...(can_track() ? [
 				{ fieldtype: "Check", fieldname: "track_serial", label: __("serial.track"), columns: 1 },
 				{ fieldtype: "Select", fieldname: "serial_kind", label: __("serial.kind"), depends_on: "eval:doc.track_serial", columns: 2,
 					options: [{ value: "vehicle", label: __("serial.kind.vehicle") }, { value: "device", label: __("serial.kind.device") }],
@@ -630,7 +631,7 @@
 						continue;
 					}
 					// 物料已经建好：开按台没成也不把这一行留在表里，免得再提交重复建（原因服务端已提示，可在物料里再开）
-					if (p.unit_tracking() && Number(row.track_serial)) {
+					if (can_track() && Number(row.track_serial)) {
 						try { await toggle_serial(saved.name, 0, 1, row.serial_kind || p.unit_kind()); }
 						catch (error) { globalThis.pearnlyCaught?.(error, "products"); }
 					}
