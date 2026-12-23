@@ -80,7 +80,7 @@ def _push_one(document, tool_input):
     return STATE.get("push") or {"status": "sent"}
 
 
-express.cc_tools = _module("pearnly_erp_portal.express.cc_tools", BY_DOCTYPE=KINDS, _push_one=_push_one,
+express.cc_tools = _module("pearnly_erp_portal.express.cc_tools", BY_DOCTYPE=KINDS, WITH_OPERATOR="with_operator", _push_one=_push_one,
                            _outcome=lambda kind, name: STATE["outcome"][name])
 DOCTYPES = {"T": "ERP Stock Entry", "D": "ERP POS Day Summary", "C": "ERP Stock Count", "P": "Purchase Document"}
 express.precheck = _module("pearnly_erp_portal.express.precheck", resolve_target=lambda company, doc_id: (
