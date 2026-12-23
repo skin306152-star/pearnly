@@ -32,6 +32,7 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import dbf_schema as S
 from . import stock_location
 
@@ -185,54 +186,144 @@ def lot_id(docdat, posopr: str, docnum: str, seqnum) -> str:
     return f"{docdat:%Y%m%d}{str(posopr).strip()}{str(docnum).strip():<12}{str(seqnum).strip():>3}"
 
 
-def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None) -> Dict[tuple, Tuple[Chain, List[Lot]]]:
+class Receipt(NamedTuple):
+    """库存卡上进货类的一行（``fifo_cards`` 要用的几栏）。"""
+
+    number: int  # 行号
+    loccod: str
+    day: object
+    head: str  # 这一行自己那一批的批号
+    qty: Decimal
+    value: Decimal
+    price: Decimal
+
+
+class DayRow(NamedTuple):
+    """库存卡上某一天的一行（``day_firsts`` / ``moved_that_day`` 要用的几栏）。"""
+
+    code: str
+    loccod: str
+    order: Tuple[str, str, int]  # 原生当天重算的排序键（``order_of``）
+    head: str
+    bal: Decimal
+    val: Decimal
+
+
+class Cards:
+    """一张单要看的库存卡：同一天、同一件存货只读一次，取价各处共用（12-23，热门存货的行散在全表，读一遍就接近整张 STCRD）。
+
+    - 某一天的行按 Express 的日期索引只读那一天（一天几百行），不为看当天而读这件存货的全部历史；
+    - 一件存货的进货类各行要从它的全部行里挑，只有真要取批时才读（``stock_costing.Book`` 只在减少、或链上没有批可接时要）。
+    只读写前的账本：本单的行还在记录器里，不会变。用不了索引时照旧整表读，结论相同。"""
+
+    def __init__(self, account_dir):
+        self.account_dir = account_dir
+        self._days: Dict[object, Dict[str, List[DayRow]]] = {}  # 整天都读到了的
+        self._parts: Dict[tuple, List[DayRow]] = {}  # (日期, 存货)：没有日期索引，按存货读的
+        self._receipts: Dict[str, List[Receipt]] = {}
+
+    def _table(self):
+        table = S.Table(str(_stcrd(self.account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        table.open(dbf.READ_ONLY)
+        return table
+
+    def on(self, docdat, codes: Iterable[str]) -> Dict[str, List[DayRow]]:
+        """这几件存货在 ``docdat`` 这一天的明细（未删除，按行号）。"""
+        codes = set(codes)
+        if docdat not in self._days:
+            missing = {code for code in codes if (docdat, code) not in self._parts}
+            if missing:
+                self._read_day(docdat, missing)
+        if docdat in self._days:
+            return {code: self._days[docdat].get(code, []) for code in codes}
+        return {code: self._parts[docdat, code] for code in codes}
+
+    def _read_day(self, docdat, codes: set) -> None:
+        numbers = cdx_lookup.find_key(self.account_dir, "STCRD", [("DTOS(DOCDAT)", f"{docdat:%Y%m%d}")])
+        found: Dict[str, List[DayRow]] = {}
+        table = self._table()
+        try:
+            records = cdx_lookup.records(table, numbers) if numbers is not None else \
+                stock_location.rows_where(self.account_dir, table, "STCRD", "STKCOD", codes)
+            for rec in records:
+                if rec.DOCDAT != docdat:
+                    continue
+                row = DayRow((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip(), order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM),
+                             (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL))
+                found.setdefault(row.code, []).append(row)
+        finally:
+            table.close()
+        if numbers is not None:
+            self._days[docdat] = found
+        else:
+            self._parts.update({(docdat, code): found.get(code, []) for code in codes})
+
+    def receipts(self, codes: Iterable[str]) -> Dict[str, List[Receipt]]:
+        """这几件存货进货类的各行（未删除，按行号）；还没读过的一次读齐。"""
+        codes = set(codes)
+        missing = codes - set(self._receipts)
+        if missing:
+            found: Dict[str, List[Receipt]] = {code: [] for code in missing}
+            table = self._table()
+            try:
+                names = {name.upper() for name in table.field_names}
+                for rec in stock_location.rows_where(self.account_dir, table, "STCRD", "STKCOD", missing):
+                    code = (rec.STKCOD or "").strip()
+                    receipt = _receipt(rec, names) if code in found else None
+                    if receipt is not None:
+                        found[code].append(receipt)
+            finally:
+                table.close()
+            self._receipts.update(found)
+        return {code: self._receipts[code] for code in codes}
+
+
+def _receipt(rec, names: set) -> Optional[Receipt]:
+    if (rec.POSOPR or "").strip() not in RECEIPT_POSOPR or not rec.DOCDAT:
+        return None
+    # 老版本 CC 的退货、进货行没记 LOT*：按这一行的库存数量与货值
+    qty, value = (_dec(rec["LOTBAL"]), _dec(rec["LOTVAL"])) if {"LOTBAL", "LOTVAL"} <= names else (Decimal(0), Decimal(0))
+    if not qty.is_finite() or qty <= 0:
+        qty, value = _dec(rec.XTRNQTY), _dec(rec.XTRNVAL)
+    if not (qty.is_finite() and value.is_finite()) or qty <= 0:
+        return None
+    price = _dec(rec["LUNITPR"]) if "LUNITPR" in names else Decimal(0)
+    if not price or not price.is_finite():  # 真账里有 Express 自己留下的无穷大（数量 0 的退货等），1.12.49 遇到整张写不成
+        price = lot_price(value, qty)
+    return Receipt(dbf.recno(rec), (rec.LOCCOD or "").strip(), rec.DOCDAT,
+                   lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM), qty, value, price)
+
+
+def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None, *, cards: Optional[Cards] = None) -> Dict[tuple, Tuple[Chain, List[Lot]]]:
     """先进先出：各条链（补上当前批进货时的单价）与当前批之后还有哪些批（由早到晚；批号大于当前批的才算，
-    12-23 逐行重放）。键 (存货, 仓) 只看这个仓的批，(存货, None) 是主档链、不分仓。``before``：只看这一天之前的批（当天开日的批，见 ``day_firsts``）。"""
-    lots: Dict[tuple, List[Lot]] = {key: [] for key in chains}
-    passed: Dict[tuple, List[Tuple[int, Lot]]] = {key: [] for key in chains}  # 批号排在当前批前面的
-    at: Dict[tuple, int] = {}  # 当前批那一行的行号
-    prices: Dict[tuple, Decimal] = {}
+    12-23 逐行重放）。键 (存货, 仓) 只看这个仓的批，(存货, None) 是主档链、不分仓。``before``：只看这一天之前的批（当天开日的批，见 ``day_firsts``）。
+    ``cards``：同一张单共用的库存卡（:class:`Cards`）。"""
     if not chains:
         return {}
     main = account_rules.main_location(account_dir)
-    table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY)
-    try:
-        names = {name.upper() for name in table.field_names}
-        for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in chains}):
-            if (rec.POSOPR or "").strip() not in RECEIPT_POSOPR or not rec.DOCDAT:
-                continue
-            # 老版本 CC 的退货、进货行没记 LOT*：按这一行的库存数量与货值
-            qty, value = (_dec(rec["LOTBAL"]), _dec(rec["LOTVAL"])) if {"LOTBAL", "LOTVAL"} <= names else (Decimal(0), Decimal(0))
-            if not qty.is_finite() or qty <= 0:
-                qty, value = _dec(rec.XTRNQTY), _dec(rec.XTRNVAL)
-            if not (qty.is_finite() and value.is_finite()) or qty <= 0:
-                continue
-            price = _dec(rec["LUNITPR"]) if "LUNITPR" in names else Decimal(0)
-            if not price or not price.is_finite():  # 真账里有 Express 自己留下的无穷大（数量 0 的退货等），1.12.49 遇到整张写不成
-                price = lot_price(value, qty)
-            code = (rec.STKCOD or "").strip()
-            head = lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM)
-            for key in ((code, (rec.LOCCOD or "").strip() or main), (code, None)):
-                if key not in chains:
-                    continue
-                if head == chains[key].head:
-                    prices[key], at[key] = price, dbf.recno(rec)
-                elif (chains[key].head in ("", EMPTY_HEAD) or head > chains[key].head) and (before is None or rec.DOCDAT < before):
-                    lots[key].append(Lot(head, qty, value, price))
-                elif head < chains[key].head:
-                    passed[key].append((dbf.recno(rec), Lot(head, qty, value, price)))
-    finally:
-        table.close()
+    receipts = (cards or Cards(account_dir)).receipts({key[0] for key in chains})
     out = {}
     for key, chain in chains.items():
-        found = sorted(lots[key])
+        found: List[Lot] = []
+        passed: List[Tuple[int, Lot]] = []  # 批号排在当前批前面的
+        at, price = -1, Decimal(0)  # 当前批那一行的行号、进货时的单价
+        for row in receipts[key[0]]:
+            if key[1] is not None and (row.loccod or main) != key[1]:
+                continue
+            lot = Lot(row.head, row.qty, row.value, row.price)
+            if row.head == chain.head:
+                price, at = row.price, row.number
+            elif (chain.head in ("", EMPTY_HEAD) or row.head > chain.head) and (before is None or row.day < before):
+                found.append(lot)
+            elif row.head < chain.head:
+                passed.append((row.number, lot))
+        found.sort()
         if chain.held is not None:
             # 当前批定下之后才补录的、单据日更早的进货（行写在当前批那一行之后）：Express 的当前批不会回头去出它，而结存里有它。
             # 链上能出的比结存少时，少的这些从这几批补在最后，不当成没有成本
-            late = sorted(lot for number, lot in passed[key] if number > at.get(key, -1))
+            late = sorted(lot for number, lot in passed if number > at)
             found += held_lots(late, chain.held - max(chain.bal, Decimal(0)) - sum((lot.qty for lot in found), Decimal(0)))
-        out[key] = (replace(chain, price=prices.get(key, Decimal(0))), found)
+        out[key] = (replace(chain, price=price), found)
     return out
 
 
@@ -286,13 +377,17 @@ def take(chain: Chain, qty: Decimal, *, method: str, lots: Iterable[Lot] = (),
     return cost, replace(chain, bal=bal - qty, val=val - cost, marked=bal - qty < 0), lots
 
 
+def goes_behind(chain: Chain) -> bool:
+    """先进先出：不用看后面还有没有批，就知道新的一批排在当前批后面、链不动。"""
+    return (chain.head not in ("", EMPTY_HEAD) and not chain.marked) or chain.bal > 0
+
+
 def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: str, lots: Iterable[Lot] = ()) -> Tuple[Chain, List[Lot]]:
     """链上增加新的一批 → (写后的链, 后续批)。平均：并进整条链、批号换成新的一批；先进先出：当前批不动，新的一批排到后面；
     链还是空的、或出超过（没有批可出了）时新的一批成为当前批（原生）。"""
     lots = list(lots)
     if method == FIFO:
-        started = chain.head not in ("", EMPTY_HEAD)
-        if (started and not chain.marked) or chain.bal > 0 or lots:
+        if goes_behind(chain) or lots:
             return chain, [*lots, Lot(new_head, qty, value, lot_price(value, qty))] if lots and lots[-1].head < new_head else \
                 sorted([*lots, Lot(new_head, qty, value, lot_price(value, qty))])
         return replace(chain, head=new_head, bal=qty, val=value, price=lot_price(value, qty), marked=False), lots
@@ -322,41 +417,26 @@ def order_of(posopr: str, docnum: str, seqnum) -> Tuple[str, str, int]:
     return (str(posopr or "").strip(), str(docnum or "").strip(), seq)
 
 
-def day_firsts(account_dir, keys: Iterable[Key], docdat) -> Dict[Key, DayFirst]:
+def day_firsts(account_dir, keys: Iterable[Key], docdat, *, cards: Optional[Cards] = None) -> Dict[Key, DayFirst]:
     """各 (存货, 仓) 这一天已有明细里排在最前的那一行（没有就不在结果里）。"""
     keys = set(keys)
     out: Dict[Key, DayFirst] = {}
     if not keys or docdat is None:
         return out
     main = account_rules.main_location(account_dir)
-    table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY)
-    try:
-        for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in keys}):
-            if rec.DOCDAT != docdat:
-                continue
-            key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip() or main)
-            if key not in keys:
-                continue
-            order = order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM)
-            if key not in out or order < out[key].order:
-                out[key] = DayFirst(order, (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL))
-    finally:
-        table.close()
+    for code, rows in (cards or Cards(account_dir)).on(docdat, {key[0] for key in keys}).items():
+        for row in rows:
+            key = (code, row.loccod or main)
+            if key in keys and (key not in out or row.order < out[key].order):
+                out[key] = DayFirst(row.order, row.head, row.bal, row.val)
     return out
 
 
-def moved_that_day(account_dir, code: str, docdat, docnum: str = "") -> bool:
+def moved_that_day(account_dir, code: str, docdat, docnum: str = "", *, cards: Optional[Cards] = None) -> bool:
     """这件存货这一天已有别的单的明细（任何仓、未删除；``docnum`` 本单自己的行不算）。"""
     if docdat is None:
         return False
-    table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
-    table.open(dbf.READ_ONLY)
-    try:
-        return any(rec.DOCDAT == docdat and (rec.STKCOD or "").strip() == code and (rec.DOCNUM or "").strip() != docnum
-                   for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {code}))
-    finally:
-        table.close()
+    return any(row.order[1] != docnum for row in (cards or Cards(account_dir)).on(docdat, {code})[code])
 
 
 def opening(first: DayFirst) -> Chain:
@@ -494,4 +574,4 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     return problems
 
 
-__all__ = ["AVERAGE", "Chain", "DayFirst", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_firsts", "fifo_cards", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "opening", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "verify", "write"]
+__all__ = ["AVERAGE", "Cards", "Chain", "DayFirst", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_firsts", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "opening", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "verify", "write"]

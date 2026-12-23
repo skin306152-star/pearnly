@@ -159,6 +159,10 @@ class Book:
         self.lots: Dict[Slot, List[stock_chain.Lot]] = {}
         self.firsts: Dict[Tuple[str, str], stock_chain.DayFirst] = {}
         self.early: Dict[Tuple[str, str], Tuple[stock_chain.Chain, List[stock_chain.Lot]]] = {}
+        # 先进先出的批要读这件存货的全部库存卡，增加的行多半用不着：只记下写前的链，真要取批时才读（``_load``）。
+        # 键带「是不是开日状态」；值 = (写前的链, 只看哪天之前的批, 读之前本单已经排到后面的批)
+        self.cards = stock_chain.Cards(account_dir)
+        self.unread: Dict[Tuple[Slot, bool], Tuple[stock_chain.Chain, Any, List[Tuple[Decimal, Decimal, str]]]] = {}
         self.place_values: Dict[Tuple[str, str], Decimal] = {}
         self.totals: Dict[str, Tuple[Decimal, Decimal]] = {}
         self.extend(places, masters)
@@ -184,14 +188,40 @@ class Book:
                 for code in codes})
         if self.by_place:
             self.chains.update(stock_chain.read(self.account_dir, places))
-            self.firsts.update(stock_chain.day_firsts(self.account_dir, places, self.docdat))
+            self.firsts.update(stock_chain.day_firsts(self.account_dir, places, self.docdat, cards=self.cards))
         fresh = {place if self.kept(place) else (place[0], None) for place in places} - set(self.lots)
-        fifo = {slot: self.chains[slot] for slot in fresh if self.methods[slot[0]] == stock_chain.FIFO}
-        for slot, (chain, lots) in stock_chain.fifo_cards(self.account_dir, fifo).items():
-            if not fifo[slot].head:  # 链上没记批号：仓链这时没有结存、从空链起；主档是老数据，总结存里链上没有的部分按最近几批
-                held = _dec(self.masters[slot[0]]["totbal"]) - fifo[slot].bal if slot[1] is None else Decimal(0)
-                lots = stock_chain.held_lots(lots, held)
+        for slot in fresh:
+            self.lots[slot] = []
+            if self.methods[slot[0]] == stock_chain.FIFO:
+                self.unread[slot, False] = (self.chains[slot], None, [])
+
+    def _load(self, slot: Slot, early: bool = False) -> None:
+        """要从这条链取批了：读库存卡，补上当前批的单价与后续批（这张单同一条链只读一次）。"""
+        if (slot, early) not in self.unread:
+            return
+        start, before, added = self.unread.pop((slot, early))
+        # 这张单还没读的一次读齐；已经有增加行排在后面的链多半用不到各批，不带上
+        self.cards.receipts({slot[0]} | {key[0] for (key, _early), (_start, _before, behind) in self.unread.items() if not behind})
+        chain, lots = stock_chain.fifo_cards(self.account_dir, {slot: start}, before, cards=self.cards)[slot]
+        if not early and not start.head:  # 链上没记批号：仓链这时没有结存、从空链起；主档是老数据，总结存里链上没有的部分按最近几批
+            held = _dec(self.masters[slot[0]]["totbal"]) - start.bal if slot[1] is None else Decimal(0)
+            lots = stock_chain.held_lots(lots, held)
+        for qty, value, head in added:
+            chain, lots = stock_chain.put(chain, qty, value, head, method=stock_chain.FIFO, lots=lots)
+        if early:
+            self.early[slot] = chain, lots
+        else:
             self.chains[slot], self.lots[slot] = chain, lots
+
+    def _put(self, slot: Slot, early: bool, qty: Decimal, value: Decimal, head: str) -> Tuple[stock_chain.Chain, List[stock_chain.Lot]]:
+        """这条链增加新的一批 → (写后的链, 后续批)。新的一批明摆着排在当前批后面时不必读库存卡，先记着。"""
+        chain = self.early[slot][0] if early else self.chains[slot]
+        if (slot, early) in self.unread and stock_chain.goes_behind(chain):
+            self.unread[slot, early][2].append((qty, value, head))
+            return chain, []
+        self._load(slot, early)
+        chain, lots = self.early[slot] if early else (self.chains[slot], self.lots.get(slot, []))
+        return stock_chain.put(chain, qty, value, head, method=self.methods[slot[0]], lots=lots)
 
     # —— 读状态 ——
     def kept(self, place) -> bool:
@@ -215,24 +245,27 @@ class Book:
         chain = self.chains[self._slot(place)]
         return chain.bal > 0 or (self.methods[place[0]] == stock_chain.AVERAGE and chain.val > 0)
 
-    def _state(self, place, posopr: str, seq: int):
-        """这一行写前的 (链, 后续批, 是不是开日状态)：排到当天已有各行之前的，从开日的链起。"""
+    def _state(self, place, posopr: str, seq: int) -> Tuple[Slot, bool]:
+        """这一行走哪条链、是不是开日状态：排到当天已有各行之前的，从开日的链起。"""
         slot = self._slot(place)
         if self.kept(place):
             if place not in self.early and stock_chain.ahead(self.firsts.get(place),
                                                              stock_chain.order_of(posopr, self.docnum, seq)):
-                start = stock_chain.opening(self.firsts[place])
-                fifo = self.methods[place[0]] == stock_chain.FIFO
-                self.early[place] = stock_chain.fifo_cards(self.account_dir, {place: start}, before=self.docdat)[place] \
-                    if fifo else (start, [])
-            if place in self.early:
-                return (*self.early[place], True)
-        return self.chains[slot], self.lots.get(slot, []), False
+                self.early[place] = stock_chain.opening(self.firsts[place]), []
+                if self.methods[place[0]] == stock_chain.FIFO:
+                    self.unread[place, True] = (self.early[place][0], self.docdat, [])
+            return slot, place in self.early
+        return slot, False
+
+    def _chain(self, slot: Slot, early: bool) -> Tuple[stock_chain.Chain, List[stock_chain.Lot]]:
+        """要取批时用：这条链此刻的 (链, 后续批)。"""
+        self._load(slot, early)
+        return self.early[slot] if early else (self.chains[slot], self.lots.get(slot, []))
 
     def _moved_today(self, stkcod: str) -> bool:
         """这件存货在写这张单之前、单据当天已有明细（只在主档链调增遇到负结存或「负」标记时才查，查一次记住）。"""
         if stkcod not in self.today:
-            self.today[stkcod] = stock_chain.moved_that_day(self.account_dir, stkcod, self.docdat, self.docnum)
+            self.today[stkcod] = stock_chain.moved_that_day(self.account_dir, stkcod, self.docdat, self.docnum, cards=self.cards)
         return self.today[stkcod]
 
     # —— 取价 ——
@@ -241,7 +274,7 @@ class Book:
 
     def price_out(self, stkcod: str, place, qty: Decimal, *, posopr: str, seq: int) -> Tuple[Decimal, Decimal]:
         """只算一行减少 ``qty``（库存单位，正数）的 (单价, 货值)，不动状态（预估用；写行用 ``take``）。"""
-        chain, lots, _early = self._state(place, posopr, seq)
+        chain, lots = self._chain(*self._state(place, posopr, seq))
         value = self._take(stkcod, chain, lots, qty)[0]
         return (value / qty if qty else Decimal(0)), value
 
@@ -249,7 +282,8 @@ class Book:
     def take(self, stkcod: str, place, qty: Decimal, *, posopr: str, seq: int, cost: Optional[Decimal] = None) -> Line:
         """减少 ``qty``（库存单位，正数）。``cost`` 给了就按它（每库存单位）计，不取链的价（销货链上没有结存时的标准成本 / 人填成本）。
         明细批次栏照原生记写前链与当前批的指针：按仓走的是这个仓的链（11-19 实录 OU2400001），否则是主档的链（11-22 实录 IV0000051）。"""
-        before, lots, early = self._state(place, posopr, seq)
+        slot, early = self._state(place, posopr, seq)
+        before, lots = self._chain(slot, early)
         value, after, left = self._take(stkcod, before, lots, qty)
         if cost is not None:
             given = _q2(qty * cost) if cost > 0 else Decimal(0)
@@ -259,7 +293,7 @@ class Book:
         unit_cost = value / qty if qty and cost is None else (cost if value else Decimal(0))
         if early:
             self.early[place] = (after, left)
-            now, later = self.chains[place], self.lots.get(place, [])
+            now, later = self._chain(place, False)
             _own, after, left = self._take(stkcod, now, later, qty)  # 当天整段重算后的当前批只看一共出了多少
             if self.methods[stkcod] == stock_chain.AVERAGE:
                 after = replace(after, val=now.val - value)
@@ -268,15 +302,16 @@ class Book:
     def add(self, stkcod: str, place, qty: Decimal, value: Decimal, *, posopr: str, seq: int,
             unit_cost: Optional[Decimal] = None) -> Line:
         """增加 ``qty``（库存单位，正数）、货值 ``value``：成为新的一批。``unit_cost``：每库存单位的单价（没给 = 货值 / 数量）。"""
-        before, lots, early = self._state(place, posopr, seq)
+        slot, early = self._state(place, posopr, seq)
+        before = self.early[slot][0] if early else self.chains[slot]
         value = _q2(value)
         if unit_cost is None:
             unit_cost = value / qty if qty else Decimal(0)
-        head, method = lot_number(self.docdat, posopr, self.docnum, seq), self.methods[stkcod]
-        after, left = stock_chain.put(before, qty, value, head, method=method, lots=lots)
+        head = lot_number(self.docdat, posopr, self.docnum, seq)
+        after, left = self._put(slot, early, qty, value, head)
         if early:
             self.early[place] = (after, left)
-            after, left = stock_chain.put(self.chains[place], qty, value, head, method=method, lots=self.lots.get(place, []))
+            after, left = self._put(place, False, qty, value, head)
         return self._apply(stkcod, place, qty, value, unit_cost, value, before, after, left, early, posopr, seq)
 
     def _apply(self, stkcod, place, signed, signed_value, unit_cost, value, before, after, left, early, posopr, seq) -> Line:

@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""一张单读库存卡（STCRD）的次数（12-23，1.12.61 矩阵退货两格超预算）：热门存货的行散在全表，按存货读一遍就接近整张表。
+
+- 看「当天已有哪些行」只按日期读那一天；
+- 增加的行（进货、退货、调增）接在当前批后面时用不到各批，不读这件存货的历史；
+- 真要取批时一件存货一张单只读一次；
+- 只是读得少：成本、批次栏、写后的链与一开始就把各批读齐完全一样。"""
+
+from __future__ import annotations
+
+import datetime as dt
+import random
+from decimal import Decimal
+
+import dbf
+import pytest
+
+from companion import cdx_lookup, dbf_schema as S, stock_chain, stock_costing, stock_location
+from test_dbf_stock import _chain, _receipt
+from test_stock_location import _buy, _item, _purchase, _sale, _sell, acct  # noqa: F401
+from test_stock_trade_chain import by_place  # noqa: F401
+
+DAY = dt.date(2026, 3, 20)  # 测试单的单据日
+PLACE = ("ICE01", "01")
+
+
+@pytest.fixture
+def item_reads(monkeypatch):
+    """按存货读 STCRD 的每一次（读了哪几件）。"""
+    seen = []
+    real = stock_location.rows_where
+
+    def rows_where(account_dir, table, name, field, values, **kw):
+        if name == "STCRD" and field == "STKCOD":
+            seen.append(set(values))
+        return real(account_dir, table, name, field, values, **kw)
+
+    monkeypatch.setattr(stock_location, "rows_where", rows_where)
+    return seen
+
+
+@pytest.fixture
+def day_index(monkeypatch):
+    """Express 的日期索引（DTOS(DOCDAT)）：记下问了哪些键，照表回行号。"""
+    asked = []
+
+    def find_key(account_dir, table, parts):
+        if table != "STCRD":
+            return None
+        asked.append(parts)
+        (name, day), = parts
+        assert name == "DTOS(DOCDAT)"
+        t = dbf.Table(str(account_dir / "STCRD.DBF"), codepage=S.CODEPAGE)
+        t.open(dbf.READ_ONLY)
+        try:
+            return [dbf.recno(r) + 1 for r in t if not dbf.is_deleted(r) and r.DOCDAT and f"{r.DOCDAT:%Y%m%d}" == day]
+        finally:
+            t.close()
+
+    monkeypatch.setattr(cdx_lookup, "find_key", find_key)
+    return asked
+
+
+def test_a_purchase_behind_the_current_lot_reads_only_that_day(by_place, item_reads, day_index):
+    res = _buy(by_place, _purchase([_item("ICE01", 4, 200.0, "stock_item"), _item("ICE01", 1, 60.0, "stock_item")]))
+    assert res.ok, res.error
+    assert item_reads == []
+    assert day_index == [[("DTOS(DOCDAT)", "20260115")]]
+
+
+def test_a_sale_reads_the_card_of_an_item_once(by_place, item_reads, day_index):
+    res = _sell(by_place, _sale([_item("ICE01", 1, 100.0, "stock_sale"), _item("ICE01", 2, 200.0, "stock_sale")]))
+    assert res.ok, res.error
+    assert item_reads == [{"ICE01"}]
+    assert len(day_index) == 1
+
+
+def test_an_oversold_item_does_not_pull_in_the_cards_of_items_only_added(by_place, item_reads, monkeypatch):
+    monkeypatch.setattr("companion.stock_sale.move_stmas", lambda *a, **k: None)
+    _receipt(by_place, "RR0000013", dt.date(2026, 1, 6), 2, 40, code="ICE02")
+    book = stock_costing.Book(by_place, "XX0000001", DAY, [PLACE])
+    book.add("ICE01", PLACE, Decimal(1), Decimal(47), posopr="2", seq=1)
+    item_reads.clear()  # 没有日期索引时，看当天的行也按存货读
+    other = ("ICE02", "01")
+    book.extend([other])
+    book._load(other)
+    assert all("ICE01" not in codes for codes in item_reads)
+    book.take("ICE01", PLACE, Decimal(1), posopr="6", seq=2)
+    assert item_reads[-1] == {"ICE01"}
+
+
+def test_the_day_is_read_the_same_with_and_without_the_date_index(by_place, monkeypatch, request):
+    _receipt(by_place, "RR0000011", DAY, 3, 150)
+    _receipt(by_place, "HP0000001", DAY, 2, 90, loc="")
+    _receipt(by_place, "RR0000012", DAY, 1, 50, code="ICE02")
+    whole = stock_chain.day_firsts(by_place, {PLACE, ("ICE02", "01")}, DAY)
+    assert whole[PLACE].order == ("0", "HP0000001", 1)  # 没写仓的行算主仓
+    request.getfixturevalue("day_index")
+    assert stock_chain.day_firsts(by_place, {PLACE, ("ICE02", "01")}, DAY) == whole
+    assert stock_chain.moved_that_day(by_place, "ICE02", DAY)
+    assert not stock_chain.moved_that_day(by_place, "ICE02", DAY, "RR0000012")
+
+
+class _Eager(stock_costing.Book):
+    """一开始就把各批读齐的写法（12-23 之前），当标准答案。"""
+
+    def extend(self, places, masters=None):
+        super().extend(places, masters)
+        for slot, early in list(self.unread):
+            self._load(slot, early)
+
+    def _state(self, place, posopr, seq):
+        out = super()._state(place, posopr, seq)
+        for slot, early in list(self.unread):
+            self._load(slot, early)
+        return out
+
+
+class _Rec:
+    """只收下主档增减，不落盘。"""
+
+    def __init__(self):
+        self.moves = []
+
+    def pending(self, _table):
+        return ()
+
+
+def _run(book_class, account_dir, steps, monkeypatch):
+    rec = _Rec()
+    monkeypatch.setattr("companion.stock_sale.move_stmas",
+                        lambda _dir, code, qty, value, lots=None, rec=None, fields=None: rec.moves.append((code, qty, value, lots, fields)))
+    book = book_class(account_dir, "XX0000001", DAY, [PLACE], rec=rec)
+    lines = []
+    for seq, (kind, qty) in enumerate(steps, start=1):
+        if kind == "add":
+            lines.append(book.add("ICE01", PLACE, Decimal(qty), Decimal(qty) * 47, posopr="2", seq=seq))
+        else:
+            lines.append((book.price_out("ICE01", PLACE, Decimal(qty), posopr="6", seq=seq),
+                          book.take("ICE01", PLACE, Decimal(qty), posopr="6", seq=seq)))
+    chains, values = book.chain_writes()
+    return lines, [(key, stock_chain.stored_head(c), c.bal, c.val) for key, c in chains.items()], values, rec.moves
+
+
+STARTS = {
+    "current lot with some left": {},
+    "current lot used up": {"MREMBAL": 0.0, "MREMVAL": 0.0},
+    "sold past the lots": {"MLOTNUM": "-02601010RR0000009     1", "MREMBAL": 0.0, "MREMVAL": 0.0, "LOCBAL": -3.0},
+    "no lot recorded": {"MLOTNUM": "", "MREMBAL": 0.0, "MREMVAL": 0.0, "LOCBAL": 0.0},
+    "opening balance": {"MLOTNUM": "B/F", "MREMBAL": 1.0, "MREMVAL": 30.0, "LOCBAL": 21.0},
+    "more held than the lots cover": {"LOCBAL": 15.0},
+}
+
+
+@pytest.mark.parametrize("same_day", (False, True))
+@pytest.mark.parametrize("start", sorted(STARTS))
+def test_reading_lots_only_when_needed_gives_the_same_cost(by_place, monkeypatch, start, same_day):
+    if STARTS[start]:
+        _chain(by_place, "ICE01", "01", **STARTS[start])
+    if start == "more held than the lots cover":
+        _receipt(by_place, "RR0000012", dt.date(2025, 12, 1), 5, 300)  # 单据日比当前批早、后来才补录的进货
+    if same_day:  # 当天已有排在后面的行：本单走开日的链
+        _receipt(by_place, "ZZ0000009", DAY, 6, 330)
+        table = dbf.Table(str(by_place / "STCRD.DBF"), codepage=S.CODEPAGE)
+        table.open(dbf.READ_WRITE)
+        try:
+            with table[-1] as row:
+                row["POSOPR"], row["MLOTNUM"], row["MREMBAL"], row["MREMVAL"] = "8", "202601010RR0000009     1", 2.0, 80.0
+        finally:
+            table.close()
+    rng = random.Random(f"{start}{same_day}")
+    for _ in range(25):
+        steps = [(rng.choice(("add", "take")), rng.randint(1, 9)) for _ in range(rng.randint(1, 6))]
+        assert _run(stock_costing.Book, by_place, steps, monkeypatch) == _run(_Eager, by_place, steps, monkeypatch), steps
