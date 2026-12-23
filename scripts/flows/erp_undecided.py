@@ -218,6 +218,11 @@ await d.set_value('choice','claim'); d.get_primary_btn().click(); await until(()
 const text=document.querySelector('.page-container:not([style*="display: none"])')?.innerText||'';
 return {extra_line:text.includes('ภาษีซื้อที่ขอคืนไม่ได้')||[...document.querySelectorAll('input')].some(i=>i.value==='ภาษีซื้อที่ขอคืนไม่ได้'),
   ticked:[...document.querySelectorAll('[data-fieldname="has_vat"] input[type=checkbox]')].some(i=>i.checked)};"""}, {"name": "提交", "js": JS + """
+// 这条收单的付款没人定过：付款一栏空着，选已付、现金才能提交（用户 12-23；空着被拦见流程 erp.web.payment）
+const choose=async(key,value)=>{const el=await until(()=>all(`[data-fieldname="${key}"] select`).pop(),10000); if(!el) return null;
+  const was=el.value; $(el).val(value).trigger('change'); await sleep(900); return was;};
+const blank=[await choose('payment_choice','paid'), await choose('payment_method','cash')];
+if(blank.some(v=>v!=='')) return {error:'payment was not left blank', blank};
 const b=all('.page-head .primary-action, .page-head .btn-primary').find(e=>e.innerText.trim()===__('Submit')); if(!b) return {error:'no Submit'};
 b.click(); const left=await until(()=>frappe.get_route()[1]!=='line', 40000); await idle(); await sleep(600);
 return {went: frappe.get_route().join('/'), dialog: window.cur_dialog&&cur_dialog.display?cur_dialog.$wrapper.text().trim().slice(0,200):''};"""}]

@@ -1000,9 +1000,9 @@
 		if (ask) await form.set_values({payment_choice: "", is_paid: 0, payment_method: ""});
 		draw();
 	};
-	// 提交的付款：还没选的不带 ``is_paid``（服务端据此拒收，不当成未付）
+	// 提交的付款：按下拉选的算（勾选框藏着时值是 0，Frappe 取表单值会丢掉它）；还没选的不带 ``is_paid``（服务端据此拒收，不当成未付）
 	p.trade.payment_values = (state, {payment_choice, is_paid, ...values}) => !state.payment_ask || values.doc_kind === "quotation"
-		? {is_paid, ...values} : {...values, payment_ask: state.payment_ask, ...(payment_choice ? {is_paid} : {})};
+		? {is_paid, ...values} : {...values, payment_ask: state.payment_ask, ...(payment_choice ? {is_paid: payment_choice === "paid" ? 1 : 0} : {})};
 	// 识别重读后仍定不下来的栏：服务端按共用规则（`tax_documents.unsure`）对好表单的格（`recognition.checks.unsure_fields`），
 	// 这里用官方的出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别回填全部做完后再调（字段刷新会重算样式）。
 	p.trade.mark_unsettled = (form, values) => {
