@@ -568,6 +568,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, Side
     from openpyxl.utils import get_column_letter
+    from pearnly_core.exports import print_setup
 
     warehouses = {w["name"]: w["warehouse_name"] for w in frappe.get_list(
         "ERP Warehouse", fields=["name", "warehouse_name"], limit_page_length=0)}
@@ -641,6 +642,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
             for cell in cells:
                 cell.alignment = Alignment(vertical="center")
                 cell.border = border
+    print_setup.fit(book)
     buffer = io.BytesIO()
     book.save(buffer)
     book.close()

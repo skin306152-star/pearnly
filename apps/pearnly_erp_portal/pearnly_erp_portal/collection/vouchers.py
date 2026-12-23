@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.account.names import display_name, display_names
+from pearnly_core.exports import print_setup
 
 from pearnly_erp_portal.collection import contracts, output, records
 from pearnly_erp_portal.masters import company as companies
@@ -225,10 +226,7 @@ def workbook(params, rows, payments, names) -> bytes:
             styles[key, kind == MISSING] = cell._style
     sheet.auto_filter.ref = f"A{header}:{get_column_letter(len(head))}{header + len(rows)}"
     sheet.freeze_panes = f"B{header + 1}"
-    sheet.page_setup.orientation, sheet.page_setup.paperSize = "landscape", 9
-    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
-    sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.print_title_rows = f"{header}:{header}"
+    print_setup.fit(book)
     out = BytesIO()
     book.save(out)
     return out.getvalue()

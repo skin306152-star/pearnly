@@ -89,6 +89,9 @@ def _notice(source_name, doc, code):
         sheet.append(list(row))
     sheet.column_dimensions["A"].width = 16
     sheet.column_dimensions["B"].width = 60
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book)
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()

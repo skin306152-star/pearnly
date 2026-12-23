@@ -9,6 +9,7 @@
 from frappe import _
 from frappe.utils.xlsxutils import make_xlsx
 from pearnly_core import browser_text
+from pearnly_core.exports import print_setup
 
 from pearnly_erp_portal.cashier import shifts
 
@@ -57,4 +58,4 @@ def workbook(names=None) -> dict:
     for row in rows(names):
         data.append([cell(row, field) for field, _label in COLUMNS])
     title = _("Shift Records")
-    return {"filename": f"{title}.xlsx", "content": make_xlsx(data, title).getvalue()}
+    return {"filename": f"{title}.xlsx", "content": print_setup.fitted(make_xlsx(data, title).getvalue())}

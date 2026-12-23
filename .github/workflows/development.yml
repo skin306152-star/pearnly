@@ -130,7 +130,7 @@ jobs:
       - name: Offline unit tests found unrun on 11-09 that need no third-party packages
         run: python3 scripts/run-offline-tests.py --plain
       - name: Stock card export follows the MR.ERP receipt-issue reports (all warehouses, summary, by warehouse)
-        run: python3 tests/test_erp_stock_card_export.py
+        run: python3 tests/test_erp_stock_card_export.py && python3 tests/test_excel_print_setup.py
       - name: Stock ledger rows open their source document (server targets with permissions, read-only viewers)
         run: python3 tests/test_erp_stock_sources.py && node tests/test-stock-open-source.cjs && python3 tests/test_erp_raw_values_english.py && node --test tests/test-desk-list-open.cjs
       - name: CC Desktop shared machine channel (register, routing, writer lock, receipts, on-demand requests)

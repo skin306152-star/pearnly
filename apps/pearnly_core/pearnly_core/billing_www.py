@@ -274,6 +274,9 @@ def export_records_file(date_from: str = "", date_to: str = "") -> dict:
          for r in ocr],
     )
 
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(wb, header=1)
     buf = io.BytesIO()
     wb.save(buf)
     return {"filename": "pearnly-billing.xlsx", "content": buf.getvalue()}

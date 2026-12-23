@@ -91,6 +91,9 @@ class _Sheet:
 
 
 def _save(book) -> bytes:
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book)
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()

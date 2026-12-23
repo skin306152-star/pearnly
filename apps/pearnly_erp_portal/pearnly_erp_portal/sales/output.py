@@ -106,6 +106,9 @@ def workbook(params=None):
         for column in sheet.columns:
             sheet.column_dimensions[column[0].column_letter].width = min(50, max(14,
                 max(len(str(cell.value or "")) for cell in column) + 2))
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book)
     output = BytesIO()
     book.save(output)
     return output.getvalue()

@@ -71,6 +71,9 @@ def workbook(params=None):
                 sheet.append([_cell(row, key) for key, _label in columns])
     for sheet, _columns, _child in sheets:
         sheet.auto_filter.ref = sheet.dimensions
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book)
     output = BytesIO()
     book.save(output)
     return output.getvalue()

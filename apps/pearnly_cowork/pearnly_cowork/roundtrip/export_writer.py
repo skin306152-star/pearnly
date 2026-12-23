@@ -225,6 +225,9 @@ def write_workbook(prepared: PreparedWorkbook, lang="th") -> bytes:
         if group:
             workbook.active = index
             break
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(workbook)
     buffer = io.BytesIO()
     workbook.save(buffer)
     workbook.close()

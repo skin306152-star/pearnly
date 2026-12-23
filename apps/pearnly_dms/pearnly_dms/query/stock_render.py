@@ -94,6 +94,9 @@ def workbook(summary: Dict, scope: str, as_of: Dict[str, str]) -> bytes:
     sheet.cell(footer, 3).alignment = center
     for column, width in zip("ABCD", (34, 18, 10, 44)):
         sheet.column_dimensions[column].width = width
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()

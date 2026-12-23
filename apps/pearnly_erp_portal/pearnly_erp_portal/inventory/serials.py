@@ -577,6 +577,7 @@ def api_opening_template(product=None):
     import io
 
     import openpyxl
+    from pearnly_core.exports import print_setup
 
     _require_manage()
     doc = frappe.get_doc(PRODUCT, product)
@@ -599,6 +600,7 @@ def api_opening_template(product=None):
             sheet.append(["", "", "", name])
     for column in "ABCD":
         sheet.column_dimensions[column].width = 22
+    print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
     frappe.local.response.filename = f"units-{doc.code or product}.xlsx"
@@ -657,6 +659,7 @@ def api_export_units(product=None, status=None, warehouse=None, q=None):
     import io
 
     import openpyxl
+    from pearnly_core.exports import print_setup
 
     _require_read()
     filters, or_filters = _list_filters(product, status, warehouse, q)
@@ -677,6 +680,7 @@ def api_export_units(product=None, status=None, warehouse=None, q=None):
         if len(rows) < 500:
             break
         start += 500
+    print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
     frappe.local.response.filename = "units.xlsx"

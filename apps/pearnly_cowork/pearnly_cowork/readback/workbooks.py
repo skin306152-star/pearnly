@@ -19,6 +19,8 @@ from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 
+from pearnly_core.exports import print_setup
+
 from pearnly_cowork.readback import contracts, layout
 
 BOLD = Font(bold=True)
@@ -32,7 +34,8 @@ def _append(sheet, values) -> None:
             cell.data_type = "s"
 
 
-def _save(workbook) -> bytes:
+def _save(workbook, header) -> bytes:
+    print_setup.fit(workbook, header)
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
@@ -79,7 +82,7 @@ def general_ledger(company: str, period: str, accounts: List[Dict[str, Any]], pr
                 cell.number_format = layout.MONEY_FORMAT
     for column, width in zip("ABCDEFGHI", (12, 8, 16, 52, 16, 16, 8, 18, 14)):
         sheet.column_dimensions[column].width = width
-    return _save(workbook)
+    return _save(workbook, 5)
 
 
 def vat_report(side: str, company: Dict[str, str], period: str, rows: List[Dict[str, Any]]) -> bytes:
@@ -115,7 +118,7 @@ def vat_report(side: str, company: Dict[str, str], period: str, rows: List[Dict[
         sheet.cell(sheet.max_row, column).number_format = layout.MONEY_FORMAT
     for column, width in zip("ABCDEFGHIJ", (7, 12, 18, 16, 40, 16, 8, 16, 16, 16)):
         sheet.column_dimensions[column].width = width
-    return _save(workbook)
+    return _save(workbook, 5)
 
 
 def changes(found: Dict[str, Any], labels: Dict[str, Any]) -> bytes:
@@ -140,4 +143,4 @@ def changes(found: Dict[str, Any], labels: Dict[str, Any]) -> bytes:
             cell.font = BOLD
         for column in "ABCDEFGH":
             sheet.column_dimensions[column].width = 18
-    return _save(workbook)
+    return _save(workbook, 1)

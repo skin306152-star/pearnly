@@ -148,6 +148,9 @@ def build_bytes(headers, rows, unit_kind=None):
         sheet.column_dimensions[get_column_letter(number)].width = 32 if field == "product_name" else 22
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book)
     output = BytesIO()
     book.save(output)
     book.close()

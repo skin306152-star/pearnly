@@ -51,6 +51,9 @@ def template():
         if field in ("product_code", "barcode"):
             for row in range(2, 1002):
                 sheet.cell(row=row, column=column).number_format = "@"
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book, header=1)
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()

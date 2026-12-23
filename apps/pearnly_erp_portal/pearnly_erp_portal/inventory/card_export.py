@@ -419,6 +419,7 @@ def _xlsx(layout) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
+    from pearnly_core.exports import print_setup
 
     book = Workbook()
     sheet = book.active
@@ -476,14 +477,14 @@ def _xlsx(layout) -> bytes:
         sheet.column_dimensions[get_column_letter(index)].width = widths[index]
     for index in range(1, current + 1):
         sheet.row_dimensions[index].height = 23
-    # 页面设置照 MR.ERP 模板：A4 竖、边距 0.5"、页眉右上「页码/总页数」
-    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
-    sheet.page_setup.orientation = "portrait"
+    # 边距 0.5"、页眉右上「页码/总页数」照 MR.ERP 模板。它没设横竖与缩放（默认纵向、原大小），右边几栏会切到别的页，
+    # 这里一页宽、放不下就横向（同它的 PDF），每页重复表头（D-75，12-24）
     sheet.page_margins.left = sheet.page_margins.right = sheet.page_margins.top = sheet.page_margins.bottom = 0.5
     sheet.page_margins.header = sheet.page_margins.footer = 0.3
     sheet.oddHeader.right.text = "&P/&N"
     sheet.oddHeader.right.size = 10
     sheet.oddHeader.right.font = "Tahoma"
+    print_setup.fit(book, header=(1, len(layout["lines"]) + len(layout["head"])))
     output = BytesIO()
     book.save(output)
     return output.getvalue()

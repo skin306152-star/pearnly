@@ -257,6 +257,9 @@ def build_bytes(headers: list, rows: list | None = None, unit_kind=None) -> byte
     if rows:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
     book.close()
