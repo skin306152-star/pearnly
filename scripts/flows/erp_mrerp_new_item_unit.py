@@ -81,7 +81,7 @@ def steps(params, camera_code=None):
         "for(let k=0;k<80&&!(window.cur_dialog&&cur_dialog.$wrapper.is(':visible'));k++) await new Promise(r=>setTimeout(r,250)); await idle();"
         "const d=cur_dialog; const picks=Object.values(d.fields_dict).filter(f=>/^pick_/.test(f.df.fieldname||'')).map(f=>({name:f.df.fieldname,"
         "label:f.df.label, value:f.get_value()||'', shown:f.$wrapper.is(':visible'), options:(f.df.options||[]).map(o=>typeof o==='string'?o:o.value)}));"
-        "if(picks.length!==5) return {button:true, title:d.title, picks};"
+        "if(picks.length!==4) return {button:true, title:d.title, picks};"
         "for(const pick of picks.filter(x=>x.options.length)) await d.set_value(pick.name, pick.options.includes('per')?'per':'BOX');"
         "await new Promise(r=>setTimeout(r,500)); const number=picks.find(x=>/_number$/.test(x.name));"
         "const asked=number&&d.fields_dict[number.name].$wrapper.is(':visible'); if(number) await d.set_value(number.name,12); await new Promise(r=>setTimeout(r,300));"
