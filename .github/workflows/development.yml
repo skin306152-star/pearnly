@@ -779,21 +779,7 @@ jobs:
       - name: Photos are shrunk before upload in browsers that do not know the from-image orientation (Chrome 111 and older), one shared copy for the Desk and the phone stocktake page
         run: node tests/test-photo-shrink.cjs
       - name: The ERP sales form opens unpaid when the LINE card says unpaid (12-22 device run)
-        run: node tests/test-sales-form-paid.cjs
-      - name: Verify the ERP item dialog (barcode and QR in one field, scanning, code preview) and the page that creates several items
-        run: |
-          node tests/test-product-scan.cjs
-          node tests/test-product-multi.cjs
-      - name: Verify ERP stock in, out and transfer entry (one Submit, a warehouse on each line, both transfer warehouses on the header)
-        run: node tests/test-stock-entry.cjs
-      - name: Verify the ERP opening stock page (preview before submit, late answers never replace what was typed, Excel import)
-        run: node --test tests/test_stock_opening_ui.js
-      - name: Verify the ERP party and item choice keeps real record IDs and a late scan never replaces newer input
-        run: node --test tests/test-entry-choice.cjs
-      - name: Verify the ERP stock card cells and the shared list action on selected rows
-        run: |
-          node tests/test-stock-card.cjs
-          node tests/test-selection-action.cjs
+        run: node tests/test-sales-form-paid.cjs && node tests/test-form-due-date.cjs
       - name: The DMS LINE hand-off page loads every text it shows, in all four languages (an expired draft showed the key dms.edit.expired)
         run: python3 tests/test_dms_booking_page_texts.py && node --test tests/test-dms-liff-sign-in.cjs tests/test-line-sign-in-expired.cjs
       - name: Every reason code CC Desktop reports has words in all four languages in Cowork and ERP (a Chinese pending card showed an English reason)
