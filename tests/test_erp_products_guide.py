@@ -7,7 +7,7 @@
 - 新建：转调网页 `create_product`，交的字段同网页弹窗（条码 / 二维码一格按码型落一列、另一列清空；VAT 是 1 / 0；分类给了才交）；
   没名称时复核卡挡住（网页同一句）；
 - 编辑：选项是网页列表同一个查询（本对话公司下、服务端搜索翻页、含已停用）；子题下是现值；只交答了的格；状态改了才调
-  `set_active`；改成停用画成允许卡；
+  资料与状态一次存（`update_product` 带 ``is_active``，12-24）；改成停用画成允许卡；
 - 锁定字段：Express 同步来的物料，Express 里有的那几格不出题、状态只给现在那一个；绕过来交锁定格时服务端拒，原因原样退回；
 - 分类：新建 / 改名 / 停用转调分类小弹窗同一组；重名的拒、原因退回名称那一步；
 - 隔离：别家公司的 Express 档列不出、核码不过、确定退回；本人不能用的对话公司拒；没权限时网页函数拒；
@@ -450,11 +450,11 @@ class EditProduct(Base):
         self.assertEqual(STATE["writes"], [("update", "P-1", {"unit_price": "130", "barcode": "885001"})])   # 没动过的码写回原列
         self.assertEqual(done["result"]["docnum"], "Brake pad")
 
-    def test_turning_a_product_off_draws_the_allow_card_and_uses_set_active(self):
+    def test_turning_a_product_off_draws_the_allow_card_and_is_saved_with_the_other_changes(self):
         name, found = self.walk({"action": "edit"}, {"product": "P-1"}, {"status": "inactive"})
         self.assertEqual(found["consent"], "allow")
         run.confirm(name, found["version"])
-        self.assertEqual(STATE["writes"], [("active", "P-1", 0)])
+        self.assertEqual(STATE["writes"], [("update", "P-1", {"is_active": 0})])
 
     def test_editing_a_disabled_product_and_keeping_it_disabled_is_not_an_allow_card(self):
         name, found = self.walk({"action": "edit"}, {"product": "P-2"})
@@ -464,13 +464,13 @@ class EditProduct(Base):
         found = run.answer(name, {"changes": {"attribute": "Steel"}, "status": "still_inactive"})
         self.assertEqual(found["consent"], "confirm")
         run.confirm(name, found["version"])
-        self.assertEqual(STATE["writes"], [("update", "P-2", {"attribute": "Steel"})])   # 不调 set_active
+        self.assertEqual(STATE["writes"], [("update", "P-2", {"attribute": "Steel"})])   # 状态没变，不带 is_active
 
     def test_turning_one_back_on_is_a_plain_confirm(self):
         name, found = self.walk({"action": "edit"}, {"product": "P-2"}, {"status": "active"})
         self.assertEqual(found["consent"], "confirm")
         run.confirm(name, found["version"])
-        self.assertEqual(STATE["writes"], [("active", "P-2", 1)])
+        self.assertEqual(STATE["writes"], [("update", "P-2", {"is_active": 1})])
 
 
 class LockedFields(Base):

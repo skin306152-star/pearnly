@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.assistant.guide import export_files
+from pearnly_core.assistant.guide import writes
 
 LIMIT = 200
 DOCUMENTS = "documents"   # 单据维护那份声明的业务 id（同一组函数，清单来源不同）
@@ -312,8 +313,9 @@ def _delete(ctx, direction, codes) -> dict:
         if not drafts:
             return {"status": "entered", "deleted": 0, "skipped": locked + missing, "skip_reason_text": why}
         try:
-            done = entry.delete_drafts(drafts)
+            done = writes.write(entry.delete_drafts, drafts)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"items": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
@@ -339,8 +341,9 @@ def _void(ctx, direction, code, reason) -> dict:
         if not row or _being_written(direction, row["name"]):
             return {"returned": {"item": {"reason": "not offered"}}}
         try:
-            entry.cancel(row["name"], " ".join(reason.split()))
+            writes.write(entry.cancel, row["name"], " ".join(reason.split()))
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"item": {"reason": "pending_refused", "text": _(str(error))[:300]}}}

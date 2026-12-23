@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 
 from pearnly_cowork.assistant.guided import recon
+from pearnly_core.assistant.guide import writes
 
 FIELDS = {"date": "Date", "receipt": "Receipt No.", "amount": "Amount", "vat": "VAT", "payment": "Payment Method",
           "kind": "Receipt Type", "status": "Status", "item": "Item Name", "sku": "Product code", "qty": "Quantity"}
@@ -245,9 +246,10 @@ def confirm(ctx, values, draft, consent) -> dict:
         if not found.get("source"):
             return {"returned": {"export": {"reason": "pos.file_unreadable", "text": str(found.get("reason") or "")}}}
         try:
-            made = service.admit(found["source"], found["key"], workspace=scope.default_workspace(), connection=place[0],
+            made = writes.write(service.admit, found["source"], found["key"], workspace=scope.default_workspace(), connection=place[0],
                                  account_set_key=place[1], posting_kind=values.get("posting_kind") or None)
         except (frappe.ValidationError, frappe.PermissionError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"export": {"reason": "pos.file_unreadable", "text": str(error)[:300]}}}

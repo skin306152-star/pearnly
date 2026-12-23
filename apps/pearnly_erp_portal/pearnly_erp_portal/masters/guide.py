@@ -16,6 +16,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 NOTE_ADD, NOTE_EDIT, NOTE_DELETE = "note_add", "note_edit", "note_delete"
 ACTIONS = ((NOTE_ADD, "guide.option.company.note_add"), (NOTE_EDIT, "guide.option.company.note_edit"),
@@ -163,12 +164,13 @@ def confirm(ctx, values, draft, consent) -> dict:
         if action == NOTE_DELETE:
             # 结果卡给人看的名字（`guide.form_result` 的 label）：删的那条的正文（删之前取），截到 80 字；写删了几条
             shown = next((row["name"] for row in note_options(ctx, codes=[values["note"]])["options"]), "")
-            found = service.note_delete(company, values["note"])
+            found = writes.write(service.note_delete, company, values["note"])
             return {"status": "entered", "note": found["id"], "label": _short(shown), "deleted": 1}
-        saved = service.note_save(company, values["text"], values.get("note") if action == NOTE_EDIT else None,
+        saved = writes.write(service.note_save, company, values["text"], values.get("note") if action == NOTE_EDIT else None,
                                   origin="cc", session=_session(ctx))
         return {"status": "entered", "note": saved.get("id") or "", "label": _short(values["text"])}
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         step = "text" if action == NOTE_ADD else "note"
@@ -256,9 +258,10 @@ def add_confirm(ctx, values, draft, consent) -> dict:
     if len(rows) != len(set(wanted)):
         return {"returned": {"companies": {"reason": "not offered"}}}
     try:
-        made = _service().create_many([{"connection": rows[code]["connection"], "account_set_key": rows[code]["account_set_key"]}
+        made = writes.write(_service().create_many, [{"connection": rows[code]["connection"], "account_set_key": rows[code]["account_set_key"]}
                                        for code in wanted])
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         return {"returned": {"companies": {"reason": "company_refused", "text": str(error)[:300]}}}

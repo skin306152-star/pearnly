@@ -16,6 +16,7 @@ import contextlib
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 KINDS = ("bank", "income", "vat")
 UPLOAD, READBACK = "upload", "readback"
@@ -234,8 +235,9 @@ def confirm(ctx, values, draft, consent) -> dict:
     with _conversation(ctx):
         try:
             sides = {side: _side(values, role) for side, role in SIDES[kind].items()}  # loop-query: 两侧
-            started = jobs.start(kind, "", sides, {"lang": frappe.local.lang or "th"})
+            started = writes.write(jobs.start, kind, "", sides, {"lang": frappe.local.lang or "th"})
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"source": {"reason": "recon_refused", "text": str(error)[:300]}}}

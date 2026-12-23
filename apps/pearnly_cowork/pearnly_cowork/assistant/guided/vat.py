@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 
 from pearnly_cowork.assistant.guided import recon
+from pearnly_core.assistant.guide import writes
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ZERO_VAT_AS = (("zero_rated", "cowork.tax.pp30.box.2"), ("exempt", "cowork.tax.pp30.box.3"))
@@ -103,7 +104,7 @@ def confirm(ctx, values, draft, consent) -> dict:
                if values.get(key) not in (None, "")}
     with recon._conversation(ctx):
         try:
-            summary = service.vat_draft(place[0], place[1], values["period"], options)
+            summary = writes.write(service.vat_draft, place[0], place[1], values["period"], options)
             if summary.get("status") == "readback_needed":
                 return {"returned": {"readback": {"reason": "readback_needed"}}}
             if summary.get("status") != "drafted":
@@ -111,6 +112,7 @@ def confirm(ctx, values, draft, consent) -> dict:
             filename, content = service.workbook(summary, frappe.local.lang or "th")
             path = chat_files.add_to_conversation(filename, content, XLSX, origin="tool")
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"exempt_sales": {"reason": "tax.option_invalid", "text": str(error)[:300]}}}

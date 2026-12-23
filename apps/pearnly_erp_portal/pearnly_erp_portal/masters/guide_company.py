@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 PROFILE, SYNC_EXPRESS, SYNC_MRERP = "profile", "sync_express", "sync_mrerp"
 NEW = "new"   # 「添加公司」清单里「新建公司」那一项的码（连接目录的标识都带来源前缀，不会撞）
@@ -196,7 +197,7 @@ def confirm_company(ctx, values) -> dict:
             if action == PROFILE:
                 from pearnly_erp_portal.masters import company as companies
 
-                companies.update_company(company, **_changes(values))
+                writes.write(companies.update_company, company, **_changes(values))
                 row = _row(ctx)
                 return {"status": "entered", "label": (row.company_name if row else "") or company}
             if action == SYNC_EXPRESS:
@@ -208,6 +209,7 @@ def confirm_company(ctx, values) -> dict:
 
                 mrerp_api.sync_company(company)
     except REFUSED as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         return {"returned": {"action": {"reason": "company_refused", "text": str(error)[:300]}}}
@@ -242,10 +244,11 @@ def new_confirm(ctx, values) -> dict:
     fields = _changes(values)
     fields.setdefault("pos_enabled", 1)
     try:
-        made = companies.create_company(warehouses=[_("company.warehouseDefaultName")],
+        made = writes.write(companies.create_company, warehouses=[_("company.warehouseDefaultName")],
                                         terminals=[{"terminal_name": _("company.terminalDefaultName"), "warehouse": ""}],
                                         **fields)
     except REFUSED as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         return {"returned": {"company_name": {"reason": "company_refused", "text": str(error)[:300]}}}

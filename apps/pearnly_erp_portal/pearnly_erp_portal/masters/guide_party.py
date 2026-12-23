@@ -24,6 +24,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 NEW, EDIT = "new", "edit"
 ACTIVE, INACTIVE = "active", "inactive"
@@ -357,14 +358,15 @@ def confirm(ctx, values, draft, consent) -> dict:
             if business == SUPPLIER:
                 from pearnly_erp_portal.purchasing import suppliers
 
-                done = (suppliers.create_supplier(**payload) if action == NEW
-                        else suppliers.update_supplier(values["party"], **payload))
+                done = (writes.write(suppliers.create_supplier, **payload) if action == NEW
+                        else writes.write(suppliers.update_supplier, values["party"], **payload))
             else:
                 from pearnly_erp_portal.masters import customers
 
-                done = (customers.create_customer(**payload) if action == NEW
-                        else customers.update_customer(values["party"], **payload))
+                done = (writes.write(customers.create_customer, **payload) if action == NEW
+                        else writes.write(customers.update_customer, values["party"], **payload))
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         return {"returned": {_refused_step(action, fields, error): {"reason": "party_refused", "text": str(error)[:300]}}}
