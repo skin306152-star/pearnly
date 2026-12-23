@@ -79,6 +79,10 @@ def judge(params, results, camera_code=None):
     return out
 
 
+def verify(lab, manifest, params, camera_code=None):
+    return []  # 不点到确定、不落库：只看页面
+
+
 def cleanup(lab, manifest, params):
     lib.cleanup(lab, manifest, params, extra="""
 from pearnly_erp_portal.inventory import warehouses
