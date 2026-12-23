@@ -1,0 +1,230 @@
+"""流程用例：ERP 里定好包装换算、Express 还没有的物料，按包装买 / 卖 / 入库时随单新建（12-23 D-61）。
+
+造数据（只用 new 数据集，公司接了 Express）：账套资料带单位表（ชิ้น / กล่อง / อัน）；新物料的基本单位「อัน」、单位表 1 กล่อง = 12：
+- 采购、销售各一张 2 กล่อง；一张同一物料两行（กล่อง 在前、อัน 在后）；一张入库单 2 กล่อง（每箱成本 120）；一张盘点前没有的收银不在这里；
+- 基本单位账套里没有（「ก้อน」）的物料：问的是基本单位，答「ชิ้น」；
+- 照写账件替 Express 建出物料与结存（电脑新建只认写账件的单位，四个单位列同码、系数 1），挂码、主档同步落一次；
+- 同一张采购单给 MR.ERP 的样子。
+核：写账件按基本单位交（数量 24、单价跟着换、行金额不变、不带换算率），ERP 物料的基本单位与包装换算同步后还在、结存与 Express 一致；再来一张按箱的照 12 换。
+1. 打开那张采购单：明细仍写 2 กล่อง。
+"""
+from __future__ import annotations
+
+import json
+import uuid
+
+from erp_lib import JS, void_documents
+
+TITLE = "ERP 定好包装换算的新物料随单新建：写进 Express 的是基本单位与换好的数量，主档同步后包装换算还在"
+USER = "admin@erp.regression"
+TAX = "0105561000097"  # 编造
+
+
+def prepare(lab, manifest):
+    tag = uuid.uuid4().hex[:6]
+    company = manifest["company"]
+    warehouse = next(w["name"] for w in manifest["warehouses"] if w.get("company") in (None, company))
+    return lab.python(manifest["site"], f"""
+import os, uuid
+from decimal import Decimal
+from pearnly_core.cc_desktop import jobs
+from pearnly_erp_portal.express import choices, facts, masters, push, target
+from pearnly_erp_portal.inventory import documents as stock_documents
+from pearnly_erp_portal.masters import company as companies
+from pearnly_erp_portal.mrerp import contracts as mrerp
+from pearnly_erp_portal.products import service as items
+from pearnly_erp_portal.purchasing import entry as buying, suppliers
+from pearnly_erp_portal.sales import entry as selling
+frappe.set_user({USER!r})
+company, warehouse, tag = {company!r}, {warehouse!r}, {tag!r}
+companies.set_active_company(company)
+key = target.pick(push._company(company), frappe.utils.nowdate())["book"]["key"]
+path = facts._path(key)
+backup = path + ".flow-" + tag
+if os.path.exists(path):
+    os.replace(path, backup)
+UNITS = [{{"code": "ชน", "name": "ชิ้น"}}, {{"code": "กล", "name": "กล่อง"}}, {{"code": "อน", "name": "อัน"}}]
+data = {{"version": 2, "customers": [{{"code": "C-NP", "name": "Flow pack party", "tax_id": {TAX!r}, "branch": "00000"}}],
+    "suppliers": [{{"code": "S-NP", "name": "Flow pack party", "tax_id": {TAX!r}, "branch": "00000"}}], "departments": [], "units": UNITS,
+    "products": [{{"code": "NP-" + tag, "name": "Flow other " + tag, "kind": "stock", "unit": "ชน", "balance": "5", "std_cost": "1"}}],
+    "facts": {{"accounts": [{{"code": c, "name": c, "type": c[0]}} for c in (
+                   "11-01-01-00", "11-02-01-00", "11-04-01-00", "41-01-00-00", "11-03-01-00", "21-04-01-00",
+                   "51-03-00-00", "21-01-01-00", "11-06-01-00")],
+              "stock_books": {{"PI": "11-04-01-00", "JU": "11-04-01-00"}},
+              "mapping": {{"revenue_acc": "41-01-00-00", "ar_acc": "11-03-01-00", "vat_output_acc": "21-04-01-00",
+                          "fallback_acc": "51-03-00-00", "ap_acc": "21-01-01-00", "vat_input_acc": "11-06-01-00"}},
+              "catalog": {{"isacc_candidates": [{{"code": "DM", "desc": "DM", "inv_acc": "11-04-01-00", "fit": True, "used_by": 1}}],
+                         "fingerprint": {{"stock_master_count": 1}}}}}}}}
+facts.save(key, data)
+CREATED = 'created' in push.link_products.__code__.co_varnames  # 旧代码上跑对照时没有这个参数
+documents, products, out, seq = [], [], {{}}, [0]
+
+def item(base="อัน"):
+    seq[0] += 1
+    name = items.create_product(product_name=f"Flow pack {{seq[0]}} {{tag}}", unit=base, unit_price=100, default_cost=10)["name"]
+    items.add_unit(name, unit_name="กล่อง", factor_to_base=12, barcode=f"NP{{seq[0]}}{{tag}}")
+    products.append(name)
+    return name
+
+def post(doctype, name, *units):
+    # 一张单，每行 2 个单位、每单位 1800
+    label = frappe.db.get_value("ERP Product", name, "product_name")
+    lines = [{{"product": name, "item_type": "goods", "description": label, "qty": 2, "unit": unit, "unit_price": 1800, "vat_rate": 7,
+              "warehouse": warehouse, "location": ""}} for unit in units]
+    body = {{"company": company, "doc_date": frappe.utils.nowdate(), "has_vat": 1, "price_mode": "exclusive", "is_paid": 0, "warehouse": warehouse,
+            "update_stock": 1, "lines": lines, "currency": "THB", "fx_rate": 1}}
+    if doctype == push.PURCHASE:
+        made = buying.post({{**body, "supplier_name": "Flow pack party", "supplier_tax_id": {TAX!r}, "doc_kind": "purchase_invoice",
+                            "doc_no": "NP-" + uuid.uuid4().hex[:6]}}, request_id="flow-pack-" + uuid.uuid4().hex[:10])
+    else:
+        made = selling.post({{**body, "buyer_name": "Flow pack party", "buyer_tax_id": {TAX!r}, "party_type": "company", "doc_kind": "receipt",
+                             "vat_rate": 7}}, request_id="flow-pack-" + uuid.uuid4().hex[:10], allow_duplicate=True)
+    frappe.db.commit()
+    documents.append([doctype, made["name"]])
+    return made["name"]
+
+def payload(doctype, name, unit="ชน"):
+    # 答完要人选的（物料：新建；单位：给的那个），交出写账件；回 (写账件, 问过的种类)
+    asked = []
+    for _ in range(5):
+        got = push.prepare_only(doctype, name)
+        if "payload" in got:
+            push.send(doctype, name)
+            frappe.db.commit()
+            job = frappe.db.get_value(doctype, name, "ledger_job")
+            return json.loads(frappe.db.get_value(jobs.JOB, job, "payload")) if job else got["payload"], asked
+        if not got.get("needed"):
+            return {{"stopped": got.get("hold") or got.get("failed")}}, asked
+        for need in got["needed"]:
+            asked.append(need["kind"])
+            value = {{"item": "__new__", "unit": unit}}.get(need["kind"]) or ((need.get("options") or [{{}}])[0].get("code") or "11-04-01-00")
+            choices.remember(company, need["kind"], need["subject"], value)
+        frappe.db.commit()
+    return {{"stopped": "asked again"}}, asked
+
+def lines_of(sent):
+    return [[row.get(field) for field in ("unit", "unit_code", "factor", "qty", "unit_price", "unit_cost", "amount")] for row in sent.get("items") or []]
+
+def written(doctype, name, product, sent):
+    # 电脑照写账件建出来的物料与结存 → 挂码 → 主档同步落一次
+    rows = sent.get("items") or []
+    if not rows:
+        return {{}}
+    code = "PN" + uuid.uuid4().hex[:6].upper()
+    known = {{row["name"]: row["code"] for row in UNITS}}
+    of = lambda row: row.get("unit_code") or known.get(row.get("unit")) or row.get("unit")
+    stock_unit = of(rows[0])
+    qty = sum(Decimal(row["qty"]) * (1 if of(row) == stock_unit else Decimal(row.get("factor") or 1)) for row in rows)
+    push.link_products(doctype, name, company, [{{"seq": n, "name": row["name"], "code": code}} for n, row in enumerate(rows, start=1)], *([{{code}}] if CREATED else []))
+    data["products"].append({{"code": code, "name": rows[0]["name"], "kind": "stock", "unit": stock_unit, "sale_unit": stock_unit, "sale_factor": "1",
+                             "purchase_unit": stock_unit, "purchase_factor": "1", "balance": str(qty), "std_cost": "0"}})
+    facts.save(key, data)
+    retire, masters._retire = masters._retire, lambda *args, **kwargs: 0  # 这家公司别的物料不在这份资料里，不停用
+    try:
+        masters._products(company, "Flow", data)
+        again = masters._products(company, "Flow", data)
+    finally:
+        masters._retire = retire
+    frappe.db.commit()
+    doc = frappe.get_doc("ERP Product", product)
+    moved = frappe.db.sql("select sum(qty_base) from `tabERP Stock Movement` where product=%s", product)[0][0]
+    return {{"express": [stock_unit, str(qty)], "item": [doc.express_code == code, doc.base_unit, doc.unit], "erp_qty": abs(float(moved or 0)),
+            "packs": [[row.unit_name, float(row.factor_to_base), bool(row.barcode)] for row in doc.units], "again": again}}
+
+for label, doctype in (("purchase", push.PURCHASE), ("sales", push.SALES)):
+    row, product = {{}}, item()
+    name = post(doctype, product, "กล่อง")
+    if doctype == push.PURCHASE:
+        out["open"] = name
+        flat = mrerp.history(push.document(doctype, name), company_name="Flow")["fields"]["items"][0]
+        out["mrerp"] = [flat.get("unit"), flat.get("qty"), flat.get("unit_price"), flat.get("amount")]
+    sent, row["asked"] = payload(doctype, name)
+    row["sent"], row["stopped"] = lines_of(sent), sent.get("stopped")
+    row["after"] = written(doctype, name, product, sent)
+    name = post(doctype, product, "กล่อง")
+    again, row["again_asked"] = payload(doctype, name)
+    row["again"] = lines_of(again)
+    product = item()
+    name = post(doctype, product, "กล่อง", "อัน")
+    sent, _asked = payload(doctype, name)
+    row["two"], row["two_after"] = lines_of(sent), written(doctype, name, product, sent)
+    product = item("ก้อน")
+    name = post(doctype, product, "กล่อง")
+    sent, row["other_asked"] = payload(doctype, name)
+    row["other"], row["other_after"] = lines_of(sent), written(doctype, name, product, sent)
+    out[label] = row
+
+product = item()
+entry = stock_documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=warehouse, submit=True,
+    lines=[{{"product": product, "qty": 2, "unit": "กล่อง", "unit_cost": 120}}])["name"]
+documents.append([push.STOCK, entry])
+sent, asked = payload(push.STOCK, entry)
+out["entry"] = {{"asked": asked, "sent": lines_of(sent), "stopped": sent.get("stopped"), "after": written(push.STOCK, entry, product, sent)}}
+print(json.dumps({{"company": company, "path": path, "backup": backup, "documents": documents, "products": products, "rows": out}},
+                 default=str, ensure_ascii=False))
+""")
+
+
+def cleanup(lab, manifest, params):
+    for doctype in ("ERP Sales Document", "Purchase Document", "ERP Stock Entry"):
+        void_documents(lab, manifest["site"], [name for kind, name in params.get("documents") or [] if kind == doctype], doctype)
+    lab.python(manifest["site"], f"""
+import os
+from pearnly_erp_portal.express import choices
+path, backup = {params.get("path")!r}, {params.get("backup")!r}
+if backup and os.path.exists(backup):
+    os.replace(backup, path)
+for row in frappe.get_all(choices.CHOICE, filters={{"company": {params.get("company")!r}}}, fields=["name", "subject"], limit_page_length=0):
+    if {TAX!r} in (row.subject or "") or any(name in (row.subject or "") for name in {params.get("products") or []!r}):
+        frappe.delete_doc(choices.CHOICE, row.name, ignore_permissions=True, force=True)
+for name in {params.get("products") or []!r}:
+    frappe.db.set_value("ERP Product", name, "is_active", 0, update_modified=False)
+frappe.db.commit()
+print("{{}}")
+""")
+
+
+def steps(params, camera_code=None):
+    return [{"name": "打开采购单", "shot": True, "file": "1-purchase", "js": JS + f"""
+frappe.set_route('pearnly-purchase', {json.dumps(params['rows']['open'])});
+const text=await until(()=>{{const t=document.querySelector('.page-container:not([style*="display: none"]) .layout-main')?.innerText||'';return t.includes('กล่อง')&&t;}}, 30000);
+await idle(); return {{pack: Boolean(text)}};"""}]
+
+
+def judge(params, results, camera_code=None):
+    rows, out = params.get("rows") or {}, []
+    kept = [["กล่อง", 12.0, True]]
+    for where in ("purchase", "sales"):
+        row = rows.get(where) or {}
+        after, two, other = row.get("after") or {}, row.get("two_after") or {}, row.get("other_after") or {}
+        out += [
+            {"case": f"{where} 2 กล่อง 交给电脑的是 24 อัน、单价跟着换、行金额不变、不带换算率", "seen": [row.get("sent"), row.get("stopped"), row.get("asked")],
+             "ok": row.get("sent") == [["อัน", None, None, "24", "150.0000", None, "3600.00"]]},
+            {"case": f"{where} 写完同步：基本单位、包装换算（连条码）都在，结存与 Express 同为 24，再同步一次不改", "seen": after,
+             "ok": after.get("express") == ["อน", "24"] and after.get("item") == [True, "อัน", "อัน"] and after.get("packs") == kept
+             and after.get("erp_qty") == 24 and after.get("again") == 0},
+            {"case": f"{where} 写完后再来一张按箱的：不再问，仍按 12 换", "seen": [row.get("again_asked"), row.get("again")],
+             "ok": row.get("again_asked") == [] and row.get("again") == [["อัน", None, None, "24", "150.0000", None, "3600.00"]]},
+            {"case": f"{where} 同一新物料两行，箱在前、个在后：都按个交，结存 26", "seen": [row.get("two"), two],
+             "ok": [[line[0], line[3]] for line in row.get("two") or []] == [["อัน", "24"], ["อัน", "2.00"]] and two.get("express") == ["อน", "26"]
+             and two.get("erp_qty") == 26 and two.get("packs") == kept},
+            {"case": f"{where} 基本单位账套里没有：问的是基本单位，数量照样换好，同步后换算还在", "seen": [row.get("other_asked"), row.get("other"), other],
+             "ok": "unit" in (row.get("other_asked") or []) and [[line[1], line[2], line[3]] for line in row.get("other") or []] == [["ชน", None, "24"]]
+             and other.get("express") == ["ชน", "24"] and other.get("packs") == kept and other.get("erp_qty") == 24},
+        ]
+    entry = rows.get("entry") or {}
+    after = entry.get("after") or {}
+    out += [
+        {"case": "入库单 2 กล่อง（每箱 120）：交 24 อัน、每个 10，同步后换算还在、结存一致", "seen": entry,
+         "ok": [[line[0], line[2], float(line[3] or 0), float(line[5] or 0)] for line in entry.get("sent") or []] == [["อัน", None, 24.0, 10.0]]
+         and after.get("express", [""])[0] == "อน" and after.get("packs") == kept and after.get("erp_qty") == 24},
+        {"case": "给 MR.ERP 的同一张：数量换成 24 时单位也是อัน，不是 24 กล่อง", "seen": rows.get("mrerp"),
+         "ok": rows.get("mrerp") == ["อัน", "24", "150.0000", "3600.00"]},
+        {"case": "采购单打开：明细仍写票面的 กล่อง", "seen": next((r.get("value") for r in results if r.get("step") == "打开采购单"), None),
+         "ok": (next((r.get("value") or {} for r in results if r.get("step") == "打开采购单"), {})).get("pack") is True},
+    ]
+    return out
+
+
+def verify(lab, manifest, params, camera_code=None):
+    return []  # 入账、写账件与同步都在 prepare 里做、judge 里核；页面只打开

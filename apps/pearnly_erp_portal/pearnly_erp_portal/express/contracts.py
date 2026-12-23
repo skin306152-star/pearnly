@@ -18,6 +18,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import json
 import re
 
+from pearnly_core.express_rules.push import pack_lines
+
 VERSION = 1
 CENT = Decimal("0.01")
 
@@ -432,6 +434,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       "loccod": str(line.get("loccod") or "").strip()[:4] if line.get("stock") else "",
                       # 包装单位：ERP 商品单位表的换算率（CC 桌面版认不出 Express 主档的包装单位时按它换成库存单位）
                       **({"factor": str(line["factor"])} if line.get("stock") and d(line.get("factor")) not in (0, 1) else {}),
+                      **({pack_lines.KEY: dict(line[pack_lines.KEY])} if line.get("stock") and pack_lines.of(line) else {}),
                       # 免税行（收银日汇总 / 退货单在增值税登记户的单里标）：CC 桌面版不摊税给它、明细记 VATCOD '0'
                       **({"vat_exempt": True} if line.get("vat_exempt") else {}),
                       # 按台号码（:func:`unit_remarks` 拼好）：CC 桌面版写进 Express 这一行的附加说明（载荷 17）
@@ -605,6 +608,7 @@ def pages(doc: dict) -> list:
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
                    **({"factor": item["factor"]} if item.get("factor") else {}),
+                   **({pack_lines.KEY: item[pack_lines.KEY]} if pack_lines.of(item) else {}),
                    **({"vat_exempt": True} if item.get("vat_exempt") else {}),
                    **({"remarks": list(item["remarks"])} if item.get("remarks") else {}),
                    "posting_kind": "stock" if item["stock"] else "service"}

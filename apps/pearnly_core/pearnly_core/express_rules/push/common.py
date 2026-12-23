@@ -30,6 +30,7 @@ from pearnly_core.express_rules.push.payment import (  # noqa: F401,E402
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.line_items import TOLERANCE as _ITEMS_TOL, matched_target
 from pearnly_core.tax_documents.printed_parties import blank_line, without_blank_lines
+from pearnly_core.express_rules.push import pack_lines
 from pearnly_core.express_rules.push.primitives import _d, parse_invoice_date
 from pearnly_core.express_rules.push.written_check import clean as clean_verify
 
@@ -399,6 +400,8 @@ def extract_line_items(
             if factor is not None and factor > 0 and factor != 1:
                 # 来源（ERP）自己的包装单位换算率：CC 桌面版认不出 Express 主档的包装单位时按它换成库存单位（验收 10-25）
                 row["factor"] = _s(factor)
+            if pack_lines.of(it):
+                row[pack_lines.KEY] = dict(it[pack_lines.KEY])  # 随单新建时换成基本单位用（`choices.new_items_in_base_units` 用完去掉）
         if it.get("vat_exempt"):
             # 来源标的免税行（ERP 收银日汇总 / 退货单、混合税率采购单的 0 税率行）：CC 桌面版摊各行含税额时不摊税给它
             row["vat_exempt"] = True

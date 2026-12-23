@@ -42,7 +42,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
-from pearnly_core.express_rules.push import book_questions, line_basis, reuse, new_item_negallow, posting_profile, service_vat
+from pearnly_core.express_rules.push import book_questions, line_basis, pack_lines, reuse, new_item_negallow, posting_profile, service_vat
 from pearnly_core.express_rules.push.payment import payment_verdict, payment_written
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -1005,7 +1005,8 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
                 continue
         seen.add(norm)
         # 同名几行是同一件新物料：每一行的单位都认得出才不问（CC 桌面版逐行核，有一行认不出就整张停）
-        texts = [str(row.get("unit") or row.get("uom") or "").strip() for row in rows_all
+        # 来源定好包装换算的行说的是基本单位（`pack_lines`，12-23 D-61）
+        texts = [pack_lines.unit_text(row) for row in rows_all
                  if norm_name(str(row.get("name") or "").strip()[:50]) == norm and _row_kind(row) != "service"]
         if all(reuse.derived(facts, ("unit", text), lambda text=text: book_questions.resolve_unit(facts, text)) for text in texts):
             continue
@@ -1017,6 +1018,19 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
         needed.append({"kind": UNIT, "subject": key, "label": label, "current": "", "options": [dict(row) for row in options],
                        **({"when": {"kind": "item", "subject": key, "value": NEW}} if question is not None else {})})
     return out
+
+
+def new_items_in_base_units(payload, applied, products) -> Dict[str, Any]:
+    """来源定好包装换算的行（`pack_lines`）：随单新建的换成基本单位再交。新建的判法同 :func:`_new_item_units`：没有存货码、选了「新建」，
+    或没对照而名字对不上这份账套的库存品。物料目录没报上来判不了：不换，照旧带换算率。"""
+    names = _named(_split_stock(_rows(products))[0]) if isinstance(products, list) else None
+    picked = applied.get("items") or {}
+
+    def is_new(item) -> bool:
+        norm = norm_name(item.get("name"))
+        return names is not None and not str(item.get("code") or "").strip() and (picked.get(norm) == NEW or norm not in names)
+
+    return pack_lines.settle(payload, is_new)
 
 
 def warehouses_in_use(rows) -> List[Dict[str, Any]]:

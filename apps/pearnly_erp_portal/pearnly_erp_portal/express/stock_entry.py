@@ -29,7 +29,7 @@ from collections import Counter
 import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
-from pearnly_core.express_rules.push import book_questions, new_item_negallow
+from pearnly_core.express_rules.push import book_questions, new_item_negallow, pack_lines
 from pearnly_core.express_rules.push.choices import NEW, UNIT, norm_name
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
@@ -206,6 +206,7 @@ def document(name, ref, base=False) -> dict:
                 "qty": _plain(qty), "unit": unit, "loccod": warehouses.get(warehouse, ""), "product": line.product}
         if factor != 1 and not base:
             item["factor"] = _plain(factor)
+            item.update({} if item["code"] else pack_lines.pack(stock_unit, factor))  # 随单新建时按基本单位交（:func:`_item_choices`）
         if qty > 0 and cost > 0:
             item["unit_cost"] = _plain(cost.quantize(contracts.d("0.0001")))
         if not base:
@@ -294,7 +295,7 @@ def _item_choices(body, data, company):
 
     def unit_of(line, subject, new) -> None:
         """随单新建的物料：单位在这份账套的单位表里没有就让人选一次（同采购 / 销售，12-22）；选过的单位码放进行上 ``unit``（电脑按码认）。"""
-        if not table or book_questions.resolve_unit({"units": table}, line.get("unit")):
+        if not table or book_questions.resolve_unit({"units": table}, pack_lines.unit_text(line)):
             return
         value = units.get(subject) or ""
         if new and value in {str(row.get("code") or "") for row in table}:
@@ -317,6 +318,11 @@ def _item_choices(body, data, company):
         value = choices.chosen(company, ITEM, subject)
         if value == NEW:
             line["new_ok"] = True
+            found = pack_lines.of(line)
+            if found:  # 定好包装换算的：换成基本单位，电脑按它建档、入数（12-23 D-61）
+                converted = pack_lines.in_base(line, found["unit"], found["factor"])
+                line.clear()
+                line.update(converted)
             value = new_item_negallow.value_for(negallow.get(subject))
             if value:
                 line["negallow"] = value
@@ -337,8 +343,8 @@ def _item_choices(body, data, company):
 
 
 def _items(lines) -> list:
-    """载荷的明细：去掉只在服务端用的 ERP 商品。"""
-    return [{key: value for key, value in line.items() if key != "product"} for line in lines]
+    """载荷的明细：去掉只在服务端用的 ERP 商品与包装换算。"""
+    return [{key: value for key, value in line.items() if key not in ("product", pack_lines.KEY)} for line in lines]
 
 
 def _version(base, lines) -> int:

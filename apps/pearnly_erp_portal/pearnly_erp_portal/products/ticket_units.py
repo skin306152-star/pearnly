@@ -9,17 +9,18 @@
   · 写账当作没写，用人选的单位，没选过就停下问；人选的写回物料与那一行。
   这以前提交的单，行上已抄了默认单位、分不清：物料的「单位」仍空着的一律当没写，多问一次，不猜（:func:`unstated`）。
 """
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 import frappe
 
-from pearnly_core.express_rules.push import book_questions as unit_rules
+from pearnly_core.express_rules.push import book_questions as unit_rules, pack_lines
 
 PRODUCT = "ERP Product"
 KIND = unit_rules.UNIT
 PREFIX = "own|unit|"
 VALUE_MAX = 60
 FACTOR_PLACES = 4
+SOURCE, OWN = "source", "erp"  # 单位表那一行是谁定的：ERP 里定的，账本没有，同步时留着；空 = 从账本来的（:func:`kept_packs`）
 READ = "unit_read"  # 收单行上的记号：单位是票面读来的（不是物料带出来的默认值），提交时用完即去，不存
 
 
@@ -147,6 +148,23 @@ def posted_factor(document, product, unit):
     return abs(base / qty) if qty and base else None
 
 
+def kept_packs(row, item, raw, table) -> list:
+    """主档同步按账本重写单位表时，ERP 里定的、账本没有的包装留下（12-23 D-61；只在账本那边有意义的照账本增删）。
+    ``row``：ERP 现有的那一行（带 ``units``）；``item``：`express.contracts.product` 出的样子；``raw``：账本那一行；``table``：账本单位表。
+    ERP 定的 = 记着 :data:`OWN` 的，或还没同步过的物料自己的单位表（随单新建后挂上码、第一次落库）且基本单位与账本是同一个。
+    账本有同名（同码）的单位时照账本。"""
+    def code_of(name) -> str:
+        return unit_rules.resolve_unit({"units": table}, name)
+
+    base = str(raw.get("unit") or "").strip()
+    same = _same(row.get("base_unit"), item["base_unit"]) or bool(base and code_of(row.get("base_unit")) == base)
+    names = [item["base_unit"], item["unit"], *(unit["unit_name"] for unit in item["units"])]
+    codes = {str(raw.get(key) or "").strip() for key in ("unit", "sale_unit", "purchase_unit")} - {""}
+    return [{**unit, SOURCE: OWN} for unit in row.get("units") or []
+            if (unit.get(SOURCE) == OWN or (same and not row.get("ledger")))
+            and not spelled(names, unit["unit_name"]) and code_of(unit["unit_name"]) not in codes]
+
+
 def in_base_units(payload, told) -> dict:
     """人填了换算的行（``told``：``{行序号: (基本单位, 换算率)}``）交给电脑前换成基本单位的数量，单价按行金额反推，不带换算率：Express 里没有这个单位，
     电脑本来就按库存单位写；代录照数量输入、不看换算率，赊销直写换了数量却不换单价（缺陷 D-45）。金额不变。"""
@@ -155,10 +173,8 @@ def in_base_units(payload, told) -> dict:
     items = [dict(item) for item in payload.get("items") or []]
     for index, (base, factor) in told.items():
         item = items[index] if index < len(items) else {}
-        qty, amount = (unit_rules._dec(item.get(key)) for key in ("qty", "amount"))
-        if factor > 0 and factor != 1 and qty and item.get("amount") not in (None, ""):
-            item.pop("factor", None)
-            item.update(qty=unit_rules._num(qty * factor), unit=base, unit_price=format((amount / (qty * factor)).quantize(Decimal("0.0001"), ROUND_HALF_UP), "f"))
+        if factor > 0 and factor != 1 and unit_rules._dec(item.get("qty")) and item.get("amount") not in (None, ""):
+            items[index] = pack_lines.in_base(item, base, factor)
     return {**payload, "items": items}
 
 
@@ -178,4 +194,4 @@ def settle(company, product_doc, unit) -> tuple:
     return unit, True
 
 
-__all__ = ["KIND", "PREFIX", "READ", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unstated"]
