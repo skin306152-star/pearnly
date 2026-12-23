@@ -33,6 +33,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from js_source import mask  # noqa: E402  共用切段
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "frontend" / "assistant" / "src"
 BASELINE = ROOT / "scripts" / "frontend-kit-baseline.json"
@@ -54,20 +57,16 @@ K2 = re.compile(r"""\bfrom\s+["'](radix-ui|@radix-ui/[\w-]+|@shadcn/react(?:/[\w
 K3 = re.compile(r"""(?<![\w\[-])role\s*=\s*\{?\s*["'`](switch|checkbox|radio|tab|tablist|dialog|alertdialog|menu|menuitem|progressbar|tooltip)["'`]""")
 K4 = re.compile(r"(?<![\w.-])(" + "|".join(re.escape(c) for c in sorted(GENERIC_CLASSES, key=len, reverse=True)) + r")(?![\w-])")
 FILE_INPUT = re.compile(r"""\btype\s*=\s*\{?\s*["']file["']""")
-COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 
 
-def strip_comments(text: str) -> str:
-    """注释换成等长空白（保留换行，行号不变）。字符串里的 // （网址）不当注释：只认行首或空白、括号后的 //。"""
-    def blank(m: re.Match) -> str:
-        return re.sub(r"[^\n]", " ", m.group(0))
-    out = re.sub(r"/\*.*?\*/", blank, text, flags=re.S)
-    return re.sub(r"(?m)(^|[\s;{}(),])//[^\n]*", lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), out)
+def strip_comments(text: str, name: str = "x.tsx") -> str:
+    """注释换成等长空白（保留换行，行号不变）；字符串里的 `//`（网址）、`/*`（`"image/*"`）不当注释，共用切段。"""
+    return mask(text, name, keep=("string", "template", "regex", "text"))
 
 
-def scan_text(text: str) -> list[tuple[int, str, str]]:
+def scan_text(text: str, name: str = "x.tsx") -> list[tuple[int, str, str]]:
     """返回 [(行号, 规则, 原文)]。"""
-    code = strip_comments(text)
+    code = strip_comments(text, name)
     hits: list[tuple[int, str, str]] = []
     line_of = lambda pos: code.count("\n", 0, pos) + 1
     for m in K1.finditer(code):
@@ -90,7 +89,7 @@ def scan(src: Path) -> dict[str, list[tuple[int, str, str]]]:
         rel = path.relative_to(src).as_posix()
         if rel.startswith(LIBRARY):
             continue
-        hits = scan_text(path.read_text(encoding="utf-8"))
+        hits = scan_text(path.read_text(encoding="utf-8"), path.name)
         if hits:
             out[rel] = hits
     return out
