@@ -18,11 +18,12 @@ CAPTURE = ("window.__dlgs=window.__dlgs||[];if(!frappe.ui.Dialog.prototype.__cap
 API = "pearnly_erp_portal.masters.departments."
 CODES = "[...document.querySelectorAll('.result .list-row-container [data-fieldname=\"department_code\"]')].filter(e=>!e.closest('.list-row-head')).map(e=>e.textContent.trim())"
 # 真的原生选择框：建一格、打字、等下拉出来，读它的候选（`_list`；动作项的值以 `__link_option` 结尾）
+# 原生那行「已按 … 筛选」的说明（`filter_description__link_option`）不是动作，不算
 PICKER = ("const pick=async(doctype,text)=>{const box=$('<div>').appendTo(document.body);"
           "const c=frappe.ui.form.make_control({df:{fieldtype:'Link',options:doctype,fieldname:'flow_pick',label:'x'},parent:box,render_input:true});"
           "c.$input.trigger('focus'); c.$input.val(text).trigger('input'); await new Promise(r=>setTimeout(r,1500)); await idle();"
           "const list=(c.awesomplete&&c.awesomplete._list)||[]; const out={rows:list.length,"
-          " actions:list.map(i=>String(i&&i.value||'')).filter(v=>v.endsWith('__link_option'))}; box.remove(); return out;};")
+          " actions:list.map(i=>String(i&&i.value||'')).filter(v=>v.endsWith('__link_option')&&v!=='filter_description__link_option')}; box.remove(); return out;};")
 NATIVE = ("const native=(method,args)=>new Promise(done=>frappe.call({method, type:'POST', args,"
           " callback:r=>done(true), error:r=>done(false)}));")
 PRIMARY = "(()=>{const b=frappe.pages['pearnly-departments'].page.btn_primary;return !!(b&&b.is(':visible'));})()"
