@@ -165,6 +165,15 @@ def one_by_one(rows: List[Mapping[str, str]], questions: List[Mapping[str, Any]]
             *({"key": AGAIN_PREFIX + doc_id, "value": picked["value"]} for doc_id in whole[picked["key"]])]
 
 
+def note_entered(task: Mapping[str, Any] | None, rows: List[Mapping[str, str]]) -> None:
+    """对话交票的引导卡上答了「已入账」的几张，也记到还没开始的代录任务上：引导卡办完，同一段对话的开始前卡不再问同几张。"""
+    from pearnly_core.express_operator import tasks
+
+    chosen = {row["key"][len(AGAIN_PREFIX):]: row["value"] for row in rows if row["key"].startswith(AGAIN_PREFIX)}
+    if task and chosen and tasks.read(task["task"]).get("status") == "preparing":
+        tasks.choose_entered(task["task"], chosen)
+
+
 def _again_question(doc: Mapping[str, Any]) -> Dict[str, Any]:
     """同一张票已写进账本：「已入账」——不入账 / 再写一次，每张一题、不预选。题下说清是哪张：票号 · 账本里那张的单号（D-24）。"""
     doc_id, ref, docnum = (str(doc.get(key) or "") for key in ("doc_id", "ref", "docnum"))
@@ -270,4 +279,4 @@ def card_head(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
 
 
 __all__ = ["AGAIN", "AGAIN_ALL_PREFIX", "AGAIN_PREFIX", "ALL", "EACH", "ENTERED", "MONTH_KEY", "NOT_ENTERED", "RESOLVE_PREFIX", "SKIP", "STAY", "apply", "card_head",
-           "entered_before", "listed_entered", "one_by_one", "own", "questions", "start"]
+           "entered_before", "listed_entered", "note_entered", "one_by_one", "own", "questions", "start"]

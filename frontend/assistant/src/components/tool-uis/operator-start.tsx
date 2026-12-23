@@ -158,13 +158,14 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   // 几张单的同一题（同一类、同一对象）只问一次（`itemsOfNeeded`），答案随「开始」交给站点记住，后面的单不再问
   const docs = prep?.docs;
   const items = useMemo(() => itemsOfNeeded(prechecks, (id) => docs?.find((d) => d.doc_id === id)?.ref ?? ""), [prechecks, docs]);
-  const own = useMemo(() => itemQuestions(items, input.company), [items, input.company]);
+  // 每题带自己的键：换题时按键接回答案，不按位置（刚答的「再写一次」会落到下一道付款题的第二项上）
+  const own = useMemo(() => itemQuestions(items, input.company).map((q, i) => ({ ...q, id: items[i]!.key })), [items, input.company]);
   // 「已入账」题排最前（同引导卡）：1 张一题，几张先出总题、选「逐张选择」才出每张那题
   const entered = useMemo(() => ({ questions: prep?.entered ?? [], decided: [] }), [prep?.entered]);
   const before = useMemo(() => askQuestionsOf(entered, input.company), [entered, input.company]);
   const questions = useMemo(() => joinQuestions(before, own), [before, own]);
   const asked = JSON.stringify([entered.questions.map((q) => q.key), items.map((item) => [item.key, item.docs])]);
-  const [answered, setAnswered] = useState<{ asked: string; result: AskResult } | null>(null);
+  const [answered, setAnswered] = useState<{ asked: string; result: AskResult; round: number } | null>(null);
   // 答过又判出新题（选了「再写一次」的那几张还要定付款、科目……）：新题照常问，不停在「已答」
   const sent = answered?.asked === asked ? answered.result : null;
   // 同一张票已写进 Express、人答了「不入账」的（答「再写一次」的服务端不再标 written）
@@ -180,7 +181,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
       if (chosen.length) await operatorActions.answerEntered(input.task, chosen);  // 题在答的时候变了的没记下：下面重取，照新题再问
       const answers = docAnswers(items, own, { answers: given.answers.slice(before.length) });
       if (Object.keys(answers).length) await operatorActions.remember(input.company, answers, input.task);  // 与预检同一段对话（同一口径）
-      setAnswered({ asked, result: given });
+      setAnswered({ asked, result: given, round: (answered?.round ?? 0) + 1 });
       await refresh();
     }, false);
   const resolve = (docId: string, entered: boolean) =>
@@ -252,7 +253,7 @@ export const OperatorStartCard: ToolCallMessagePartComponent = (props) => {
   if (asking && questions.length && !result) {
     return (
       <div data-slot="cc-op-before-ask">
-        <AskCard questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
+        <AskCard key={answered?.round ?? 0} questions={questions} preselect={false} phase={sent ? "answered" : "ask"} result={sent} busy={action.busy || !prep}
           failure={notice || action.failure} onSubmit={remember} keep={{ card: `tool:${props.toolCallId}`, version: 0 }} />
       </div>
     );
