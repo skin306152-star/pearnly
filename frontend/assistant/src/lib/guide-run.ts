@@ -318,7 +318,8 @@ export function nextPoll(view: GuideView | null, tries: number, misses = 0, hidd
   // 打开对话时第一次取卡就没取到（还没有卡）：同样隔一会儿再取，连着失败 MISS_TRIES 次为止
   if (!view) return misses >= MISS_TRIES ? { kind: "gave_up" } : misses > 0 ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
   const person = waitsOnPerson(view);
-  if (!isWaiting(view) && !person) return { kind: "none" };
+  // 不在等的卡没有定时器；跟着对话重取那一次没取到（网络断了一下）也接着再取，不停在旧结论上（12-23）
+  if (!isWaiting(view) && !person) return misses > 0 && misses < MISS_TRIES ? { kind: "poll", delay: waitDelay(misses - 1) } : { kind: "none" };
   if (tries >= waitTries(view) || misses >= MISS_TRIES) return { kind: "gave_up" };
   if (hidden && readingWait(view)) return { kind: "paused" };
   return { kind: "poll", delay: person ? 30000 : waitDelay(tries) };

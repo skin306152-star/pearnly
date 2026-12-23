@@ -3723,6 +3723,42 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.operator-continue"
+title = "Cowork 版 CC 代录引导：停止后点继续录成了，不刷新页面，单据步骤、结果卡、收尾那句都是已录入带单号，对话里没有一处还说失败（12-23 真机）"
+module = "scripts/flows/cowork_cc_guide_operator_continue.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "frontend/assistant/src/lib/operator-docs.ts",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+]
+
+[[flow]]
+id = "cowork.cc.guide.operator-late"
+title = "Cowork 版 CC 代录引导：电脑失联成结果不明后，迟到的回执补上了单号，不刷新页面，单据步骤、结果卡、收尾那句都是已录入带单号，对话里没有一处还说失败（12-23 真机）"
+module = "scripts/flows/cowork_cc_guide_operator_late.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "frontend/assistant/src/lib/operator-docs.ts",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+]
+
+[[flow]]
 id = "cowork.cc.guide.operator-sales"
 title = "Cowork 版 CC 代录销售引导真页面：题卡逐题点 → 复核卡 → 确定 → 结果卡交进代录；运行 done、同意来自页面、一份写入计划、票进代录任务一次（实验栈没有识别，单据由 run.start(doc_ids) 交进来）"
 module = "scripts/flows/cowork_cc_guide_operator_sales.py"
@@ -3797,6 +3833,42 @@ covers = [
   # 交单 / 写入计划按完整待录清单定、列出快照（`api.waiting` / `listed.remember`，11-25 回归：改它们时 GitHub 没选上这条）
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/listed.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.operator-continue"
+title = "ERP 版 CC 代录引导：停止后点继续录成了，不刷新页面，单据步骤、结果卡、收尾那句都是已录入带单号，对话里没有一处还说失败（12-23 真机）"
+module = "scripts/flows/erp_cc_guide_operator_continue.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "frontend/assistant/src/lib/operator-docs.ts",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+]
+
+[[flow]]
+id = "erp.cc.guide.operator-late"
+title = "ERP 版 CC 代录引导：电脑失联成结果不明后，迟到的回执补上了单号，不刷新页面，单据步骤、结果卡、收尾那句都是已录入带单号，对话里没有一处还说失败（12-23 真机）"
+module = "scripts/flows/erp_cc_guide_operator_late.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "frontend/assistant/src/lib/operator-docs.ts",
+  "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
 ]
 
 [[flow]]
