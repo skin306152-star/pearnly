@@ -335,7 +335,7 @@
           "step": "Build the two frontends (built files are not in git; the flows test this commit's build)"
         }
       ],
-      "remedy": "npm ci --prefix frontend && npm run build --prefix frontend；assistant 同样（本机约 2 分钟），或推分支让 Flows 跑",
+      "remedy": "npm ci --prefix frontend && npm run build --prefix frontend；assistant 同样（本机约 2 分钟），或在这个提交上手动触发 Flows",
       "duration": "本机约 2 分钟",
       "needs": "本机 Node 22"
     },
@@ -401,8 +401,8 @@
         }
       ],
       "remedy": "头冻结后：gh workflow run flows.yml --ref <分支> -f scope=all（回写到这个提交，合入快进后同一提交照认）",
-      "duration": "GitHub 约 70 分钟（20 份、最多 12 台并行）；本机 3 小时以上",
-      "needs": "GitHub 托管机器 12–20 台（全仓同一时刻只跑一套）"
+      "duration": "GitHub 约 70 分钟（20 份、全仓最多 16 台并行）；本机 3 小时以上",
+      "needs": "GitHub 托管机器最多 16 台（全仓同一时刻只跑一套）"
     },
     "production-config": {
       "product": "server",
@@ -520,7 +520,7 @@
   "other_workflows": {
     ".github/workflows/development.yml": "合入前：Development checks（推送钩子要它通过才许快进 main）",
     ".github/workflows/candidate-offline.yml": "合入前：分支候选检查（线上镜像挂本提交源码，三条车道）",
-    ".github/workflows/flows.yml": "合入前：流程用例（分支跑受影响的；scope=all 回写全套，部署闸认它）",
+    ".github/workflows/flows.yml": "合入前：流程用例（集成分支推送跑受影响的，其他分支手动触发；scope=all 回写全套，部署闸认它）",
     ".github/workflows/companion.yml": "合入前：Companion checks（改到 companion/ 时）",
     ".github/workflows/companion-build.yml": "手动：给未合入的 CC 分支打测试安装包，不发布",
     ".github/workflows/cc-matrix.yml": "手动：CC 发版矩阵的回归 65 格分份跑，只收结果；通不通过由本机 merge 后 express-matrix.py check 判"
