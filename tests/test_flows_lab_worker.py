@@ -9,6 +9,7 @@ import tempfile
 import textwrap
 import threading
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -244,6 +245,58 @@ class FallBack(unittest.TestCase):
         [t.join() for t in threads]
         self.assertEqual(len(made), 2)
         lab.close_workers()
+
+    def test_workers_of_finished_threads_are_closed_so_the_count_does_not_grow_with_cells(self):
+        # 12-24：格里另开的线程（代录停下、续录那几条）用一次就没了，它的常驻进程原来留到整趟结束，19 个占满 bench 的 3G
+        live = set()
+
+        class Fine:
+            def __init__(self, *a):
+                live.add(self)
+
+            def call(self, request, timeout):
+                return {"returncode": 0, "stdout": '{"n": 2}\n', "stderr": ""}
+
+            def close(self):
+                live.discard(self)
+        lab, _ = self.lab(Fine)
+        counts = []
+        for _ in range(12):
+            lab.cell_started()
+            lab.client_errors("s")
+            extra = threading.Thread(target=lambda: lab.client_errors("s"))
+            extra.start()
+            extra.join()
+            counts.append(len(live))
+        self.assertEqual(max(counts), 2)  # 这一路自己的 + 这一格另开的那个
+        mine = lab._workers.worker
+        lab.cell_started()
+        self.assertEqual(live, {mine})  # 还在用的不关
+        lab.close_workers()
+        self.assertEqual(live, set())
+
+    def test_a_real_worker_process_exits_when_its_thread_is_gone(self):
+        env = Worker("setUp")
+        env.setUp()
+        self.addCleanup(env.tearDown)
+        real = run.LabWorker
+        lab, _ = self.lab(lambda: real([sys.executable, str(WORKER)]))
+        seen = []
+        thread = threading.Thread(target=lambda: seen.append((lab._worker().call({"code": "print('{}')"}, 30), lab._worker().proc)))
+        thread.start()
+        thread.join()
+        reply, proc = seen[0]
+        self.assertEqual((reply["returncode"], proc.poll()), (0, None))
+        lab.cell_started()
+        self.assertEqual(proc.poll(), 0)
+
+    def test_workers_left_waits_for_them_to_exit(self):
+        lab, seen = run.Lab(), [2, 1, 0]
+        lab.health = lambda: {"workers": seen.pop(0)}
+        with unittest.mock.patch.object(run.time, "sleep"):
+            self.assertEqual(lab.workers_left(), 0)
+        lab.health = lambda: {"workers": 1}
+        self.assertEqual(lab.workers_left(seconds=0), 1)
 
 
 if __name__ == "__main__":

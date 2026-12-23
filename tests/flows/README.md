@@ -123,6 +123,20 @@ python3 scripts/flows/run.py --rerun-failed ~/pearnly-devtools/flows-main.json -
 - 范围沿用上次的，部署闸照样只认全套：合并全套的说明仍以 `all flows` 开头，末尾写明补跑了哪几格。补跑还不通过就回写失败。
 - 合并结果可以再补跑一次，之前补跑过的格照样列出。
 
+## 环境坏了：结果无效，不是产品不通过
+
+`run.py` 开跑前看三个网页进程（8000 / 8001 / 8002）都在，缺一个就不跑。每格结束再看一次 bench 容器，出现下面任何一样就停下这一趟：
+- 有进程因内存不够被系统杀掉（`/sys/fs/cgroup/memory.events` 的 `oom_kill` 比开跑时多）；
+- 网页进程没了，或容器连不上。
+
+停下后：
+- 这一格没过的、别的几路正在跑没过的、还没跑的，都标「环境坏了，结果无效」（结果里 `invalid`），不当产品问题查。这期间过了的格照旧算过。
+- 汇总写 `<格数> invalid (lab broke)`，原因记在 `lab_broke`。整趟仍算没过，部署闸不放行。
+- 修好环境（重启 bench 容器，内存不够就先查谁占的）后，用上面的 `--rerun-failed` 补跑。
+
+常驻 Python（`lab_worker.py`）每个约 165 MB，一路一个；格里另开的线程用完，它那个在下一格开始时关掉。跑完再数一次容器里的，
+没退干净就打印个数（`lab_workers_left`）。
+
 ## 本机睡眠、实验室没起来
 
 没有状态就没有部署：`deploy.sh` 拦下并打印上面的补跑命令，没有绕过开关。补跑就是按「部署前」一节在本机起实验室跑一遍
@@ -132,6 +146,7 @@ python3 scripts/flows/run.py --rerun-failed ~/pearnly-devtools/flows-main.json -
 
 `<范围>; <流程数> flows; datasets <数据集>; <通过>/<格数> runs passed; <秒>s[; reran <格数>: <流程> <数据集>/<宽度>, …]`。
 - 范围是 `all flows` 或 `base <12 位分叉点>`。
+- 环境坏过时通过数后面加 `<格数> invalid (lab broke)`。
 - 补跑合并时末尾加 `reran`，秒数是两次之和。
 - GitHub 只收 140 字，超出截断加「…」；完整清单在 `--out` 的 `reran` 里。
 
