@@ -4,6 +4,7 @@
 MR.ERP 物料导入表（`impstkmas`）每件一行，四个单位栏按单位代码逐行核，不在单位表里就拒那一行；单据导入表的明细没有单位栏，数量照物料
 自己的单位算——单位建错，后面每张单都跟着错。所以：
 
+- 来源（ERP）定好包装换算的：数量交之前已换成基本单位，单位也用基本单位（`pack_lines`，12-23 D-61）；
 - 票面单位在这份账套的单位表里：用票面的；整张单位表只有一个单位：用它；
 - 没写、或表里没有、或同一件的几行写了不同单位：请人选一次，不预选，按物料记住（归类键同存货题 `choices.item_subject`）；
 - MR.ERP 里已经有的物料不问（建不了第二次，答了没用）：同名的（MR.ERP 不许同名），或以前按品名自动建过的。物料清单与单位表是同一次
@@ -16,7 +17,7 @@ import hashlib
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from pearnly_core.express_rules.push import book_questions
+from pearnly_core.express_rules.push import book_questions, pack_lines
 from pearnly_core.express_rules.push.choices import UNIT, item_subject
 from pearnly_core.mrerp import masters
 from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
@@ -145,7 +146,7 @@ def judge(fields: Mapping[str, Any], direction: str, *, observed: Optional[Mappi
     for code, items in rows.items():
         label = line_name(items[0])
         subject = item_subject(direction, tax, party, label)
-        unit = printed_unit(table, [item.get("unit") or item.get("uom") for item in items]) or str(remembered.get(subject) or "")
+        unit = printed_unit(table, [pack_lines.unit_text(item) for item in items]) or str(remembered.get(subject) or "")
         if unit in codes or (unit and not table):
             units[code] = unit
         elif asking:
