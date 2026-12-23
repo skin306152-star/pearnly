@@ -733,7 +733,8 @@ def _mixed():
     return payload
 
 
-def test_non_stock_lines_of_a_refund_only_post_their_amount(book):
+def test_non_stock_lines_that_are_not_on_the_original_only_post_their_amount(book):
+    """原单（日汇总）没有这两行明细：照旧只记金额与总账，不拦退货。"""
     master_before = _rows(book, "STMAS", STKCOD="ICE01")[0]
     res = _write(book, _mixed())
     assert res.ok, res.error
@@ -751,6 +752,43 @@ def test_non_stock_lines_of_a_refund_only_post_their_amount(book):
     assert _rows(book, "ISVAT", DOCNUM=res.docnum)[0]["AMT01"] == 163.46
     assert [(mode["seq"], mode["mode"]) for mode in res.line_modes] == [
         (1, "stock_sale"), (2, "non_stock_item"), (3, "direct_account")]
+
+
+def _sold_with_services(book, *, service_first=False):
+    """原单：ICE01 一行 + 服务费、安装费各一行（现销日汇总）。"""
+    sale = _sale(qty=1, total="174.90", base="163.46", vat="11.44")
+    extra = _mixed()["items"][1:]
+    sale["items"] = [*extra, *sale["items"]] if service_first else [*sale["items"], *extra]
+    sale["items"] = [{**item, "amount": "93.46", "unit_price": "93.46"} if item.get("item_mode") == "stock_sale" else item for item in sale["items"]]
+    sold = _write(book, sale)
+    assert sold.ok, sold.error
+    return sold.docnum
+
+
+@pytest.mark.parametrize("service_first", [False, True])
+def test_service_lines_of_a_refund_are_written_and_hung_on_the_original_like_native(book, service_first):
+    """原生 SR0000006：服务行 POSOPR 2、挂原单行号、含税价、成本 0，两个标记空；单头行数数全部行。行号照载荷顺序。"""
+    original = _sold_with_services(book, service_first=service_first)
+    payload = _mixed()
+    payload["refund"].update(against=original, against_total="174.90")
+    payload["items"][0].update(amount="93.46", unit_price="93.46")
+    res = _write(book, payload)
+    assert res.ok, res.error
+    assert _rows(book, "ARTRN", DOCNUM=res.docnum)[0]["NXTSEQ"].strip() == "3"
+    rows = _rows(book, "STCRD", DOCNUM=res.docnum)
+    sold = {row["SEQNUM"].strip(): row for row in _rows(book, "STCRD", DOCNUM=original)}
+    assert [row["SEQNUM"].strip() for row in rows] == ["1", "2", "3"]
+    for row in rows:
+        seq = row["RDOCNUM"][12:].strip()
+        assert row["RDOCNUM"][:12].strip() == original[:12] and sold[seq]["STKCOD"] == row["STKCOD"] and row["POSOPR"].strip() == "2"
+    stock, *services = rows
+    assert (stock["RETSTK"].strip(), stock["FLAG"].strip()) == ("Y", "2")
+    assert [(r["RETSTK"].strip(), r["FLAG"].strip(), r["XTRNVAL"], r["XUNITPR"], r["TRNQTY"], r["XTRNQTY"]) for r in services] == [
+        ("", "", 0.0, 0.0, 1.0, 1.0)] * 2
+    assert [(r["TRNVAL"], r["UNITPR"], r["NETVAL"], r["XSALVAL"]) for r in services] == [
+        (row["TRNVAL"], row["TRNVAL"], net, net) for row, net in zip(services, (50.0, 20.0))]
+    assert round(sum(r["TRNVAL"] for r in rows), 2) == 174.9 and round(sum(r["NETVAL"] for r in rows), 2) == 163.46
+    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["LASUPD"] == _rows(book, "ARTRN", DOCNUM=res.docnum)[0]["DOCDAT"]
 
 
 def test_a_refund_of_only_non_stock_lines_leaves_the_stock_alone(book):
