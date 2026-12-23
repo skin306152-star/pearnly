@@ -3,6 +3,8 @@
 - 没接账本的公司（老数据）：页头有「新建部门」，新建一个 → 列表里出现、库里记下；同一个代码再建被拒；搜索按代码找得到。
 - 接了 Express 的公司（新开户）：部门从账本读回（这里按正式落库函数 `express.masters._departments` 落两个），页头没有「新建部门」，
   打开一行各栏只读、保存键不可点；接口直接新建同样被拒（服务端拦，不靠页面隐藏）。
+  12-24（真机 D 项）：单据里的部门、仓库选择框打字后下拉里没有「新建」（没接账本的公司有）；原生接口新建、改名、删除都被拒，
+  没接账本时自己建的那条也改不了名、只能停用。
 """
 from __future__ import annotations
 
@@ -15,6 +17,14 @@ CAPTURE = ("window.__dlgs=window.__dlgs||[];if(!frappe.ui.Dialog.prototype.__cap
            "frappe.ui.Dialog.prototype.show=function(){window.__dlgs.push(this);return o.apply(this,arguments)};frappe.ui.Dialog.prototype.__cap=1;}")
 API = "pearnly_erp_portal.masters.departments."
 CODES = "[...document.querySelectorAll('.result .list-row-container [data-fieldname=\"department_code\"]')].filter(e=>!e.closest('.list-row-head')).map(e=>e.textContent.trim())"
+# 真的原生选择框：建一格、打字、等下拉出来，读它的候选（`_list`；动作项的值以 `__link_option` 结尾）
+PICKER = ("const pick=async(doctype,text)=>{const box=$('<div>').appendTo(document.body);"
+          "const c=frappe.ui.form.make_control({df:{fieldtype:'Link',options:doctype,fieldname:'flow_pick',label:'x'},parent:box,render_input:true});"
+          "c.$input.trigger('focus'); c.$input.val(text).trigger('input'); await new Promise(r=>setTimeout(r,1500)); await idle();"
+          "const list=(c.awesomplete&&c.awesomplete._list)||[]; const out={rows:list.length,"
+          " actions:list.map(i=>String(i&&i.value||'')).filter(v=>v.endsWith('__link_option'))}; box.remove(); return out;};")
+NATIVE = ("const native=(method,args)=>new Promise(done=>frappe.call({method, type:'POST', args,"
+          " callback:r=>done(true), error:r=>done(false)}));")
 PRIMARY = "(()=>{const b=frappe.pages['pearnly-departments'].page.btn_primary;return !!(b&&b.is(':visible'));})()"
 
 
@@ -33,6 +43,13 @@ if linked:
                                                                {{"code": "F2", "name": "ฝ่ายบัญชี", "short": "บัญชี"}}]}})
     frappe.db.commit()
     synced = ["F1", "F2"]
+    # 没接账本时自己建、账本里没有的那一条（同步自己写才建得出来）
+    if not frappe.db.exists("ERP Department", {{"company": {company!r}, "department_code": "OWN1"}}):
+        own = frappe.get_doc({{"doctype": "ERP Department", "company": {company!r}, "department_code": "OWN1",
+                              "department_name": "Built before the books"}})
+        own.flags.express_sync = True
+        own.insert(ignore_permissions=True)
+        frappe.db.commit()
 print(json.dumps({{"linked": linked, "synced": synced}}))
 """)
     return {**out, "company": company, "code": "D" + tag, "name": "แผนกทดสอบ " + tag, "cases": []}
@@ -58,6 +75,18 @@ def steps(params, camera_code=None):
              "const out={message:(d&&d.$wrapper?d.$wrapper.text():'').trim().length>0, form: window.__dlgs.slice(n).some(x=>x.fields_dict.department_code)};"
              "await new Promise(r=>setTimeout(r,600)); d&&d.hide&&d.hide(); return out;"},
             {"name": "接口新建", "js": IDLE + create + "return made;"},
+            {"name": "选择框下拉", "js": IDLE + PICKER + "return {can: frappe.pearnly.link_can_create('ERP Department'),"
+             " department: await pick('ERP Department','F'), warehouse: await pick('ERP Warehouse','')};"},
+            {"name": "原生接口", "js": IDLE + NATIVE +
+             "const find=async code=>(await frappe.db.get_value('ERP Department',{company:frappe.boot.pearnly_company,department_code:code},'name')).message.name;"
+             f"const synced=await find({first}), own=await find('OWN1');"
+             "return {insert: await native('frappe.client.insert',{doc:{doctype:'ERP Department',company:frappe.boot.pearnly_company,department_code:'ZZ9',department_name:'x'}}),"
+             " rename_synced: await native('frappe.client.set_value',{doctype:'ERP Department',name:synced,fieldname:'department_name',value:'renamed'}),"
+             " rename_own: await native('frappe.client.set_value',{doctype:'ERP Department',name:own,fieldname:'department_name',value:'renamed'}),"
+             " recode_own: await native('frappe.client.set_value',{doctype:'ERP Department',name:own,fieldname:'department_code',value:'OWN2'}),"
+             " delete_synced: await native('frappe.client.delete',{doctype:'ERP Department',name:synced}),"
+             " delete_own: await native('frappe.client.delete',{doctype:'ERP Department',name:own}),"
+             " retire_own: await native('frappe.client.set_value',{doctype:'ERP Department',name:own,fieldname:'is_active',value:0})};"},
         ]
     return [
         {"name": "页面", "js": IDLE + CAPTURE + f"await idle(); return {{primary: {PRIMARY}, codes: {CODES}}};"},
@@ -73,6 +102,8 @@ def steps(params, camera_code=None):
          f"const q=frappe.pages['pearnly-departments'].page.fields_dict.q; await q.set_value({code}); await new Promise(r=>setTimeout(r,600)); await idle();"
          f"const found={CODES}; await q.set_value(''); await idle(); return {{codes: found}};"},
         {"name": "接口新建", "js": IDLE + create + "return made;"},
+        {"name": "选择框下拉", "js": IDLE + PICKER + "return {can: frappe.pearnly.link_can_create('ERP Department'),"
+         f" department: await pick('ERP Department',{code})}};"},
     ]
 
 
@@ -89,6 +120,13 @@ def judge(params, results, camera_code=None):
             {"case": "New from a picker says where to create it, no form", "seen": by.get("选择框新建"),
              "ok": by.get("选择框新建") == {"message": True, "form": False}},
             {"case": "server refuses a new department", "seen": again, "ok": again.get("ok") is False},
+            {"case": "pickers list rows but offer no New (department, warehouse)", "seen": by.get("选择框下拉"),
+             "ok": by.get("选择框下拉", {}).get("can") is False
+             and all((by.get("选择框下拉", {}).get(kind) or {}).get("rows", 0) > 0
+                     and (by.get("选择框下拉", {}).get(kind) or {}).get("actions") == [] for kind in ("department", "warehouse"))},
+            {"case": "native insert, rename and delete refused; retiring an own row allowed", "seen": by.get("原生接口"),
+             "ok": by.get("原生接口") == {"insert": False, "rename_synced": False, "rename_own": False, "recode_own": False,
+                                       "delete_synced": False, "delete_own": False, "retire_own": True}},
         ]
     made, found = by.get("新建部门", {}), by.get("搜索", {})
     return [
@@ -96,6 +134,9 @@ def judge(params, results, camera_code=None):
         {"case": "created and listed", "seen": made, "ok": made.get("closed") is True and params["code"] in (made.get("codes") or [])},
         {"case": "found by code", "seen": found, "ok": found.get("codes") == [params["code"]]},
         {"case": "same code refused", "seen": again, "ok": again.get("ok") is False},
+        {"case": "picker offers New", "seen": by.get("选择框下拉"),
+         "ok": by.get("选择框下拉", {}).get("can") is True
+         and (by.get("选择框下拉", {}).get("department") or {}).get("actions") == ["pearnly_create__link_option"]},
     ]
 
 
@@ -104,13 +145,17 @@ def verify(lab, manifest, params, camera_code=None):
 rows = frappe.get_all("ERP Department", filters={{"company": {params['company']!r}, "department_code": {params['code']!r}}},
                       fields=["department_name", "is_active", "ledger"])
 synced = frappe.get_all("ERP Department", filters={{"company": {params['company']!r}, "express_code": ["in", {params['synced']!r} or [""]]}},
-                        fields=["department_code", "ledger", "short_name", "is_active"], order_by="department_code asc")
-print(json.dumps({{"rows": rows, "synced": synced}}))
+                        fields=["department_code", "department_name", "ledger", "short_name", "is_active"], order_by="department_code asc")
+own = frappe.get_all("ERP Department", filters={{"company": {params['company']!r}, "department_code": ["in", ["OWN1", "OWN2", "ZZ9"]]}},
+                     fields=["department_code", "department_name", "is_active"])
+print(json.dumps({{"rows": rows, "synced": synced, "own": own}}))
 """)
     if params["linked"]:
         return [{"case": "nothing created, synced rows kept", "saved": got,
                  "ok": got["rows"] == [] and [r["department_code"] for r in got["synced"]] == params["synced"]
-                 and all(r["ledger"] == "express" and r["is_active"] == 1 and r["short_name"] for r in got["synced"])}]
+                 and all(r["ledger"] == "express" and r["is_active"] == 1 and r["short_name"] for r in got["synced"])
+                 and "renamed" not in [r["department_name"] for r in got["synced"]]
+                 and got["own"] == [{"department_code": "OWN1", "department_name": "Built before the books", "is_active": 0}]}]
     return [{"case": "exactly one row saved", "saved": got,
              "ok": len(got["rows"]) == 1 and got["rows"][0]["department_name"] == params["name"]
              and got["rows"][0]["is_active"] == 1 and not got["rows"][0]["ledger"]}]

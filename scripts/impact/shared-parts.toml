@@ -2712,8 +2712,8 @@ files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-opening.j
 id = "erp.warehouses.express-new-hidden"
 product = "ERP"
 where = "仓库页：当前公司接了 Express"
-steps = "切到接了 Express 的公司 → 仓库页；别处仓库选择框点「新建」跳过来"
-expect = "没有「新建」按钮、空列表也不出新建；跳过来的说「请在 Express 中建仓库，再在公司页点「同步 Express」」；没接 Express 的公司照旧能新建"
+steps = "切到接了 Express 的公司 → 仓库页；单据（采购、销售、出入库、调拨）与筛选里的仓库选择框打字看下拉"
+expect = "没有「新建」按钮、空列表也不出新建；仓库选择框的下拉里没有「新建仓库」（12-24 起，同部门）；没接 Express 的公司照旧能新建"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/warehouses.js", "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/warehouses.py"]
 
