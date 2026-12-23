@@ -215,9 +215,6 @@ def _next_docnum(table, prefix: str, docdate_be: str, *, account_dir=None) -> st
     return dbf_writer._next_docnum(table, prefix, docdate_be, account_dir=account_dir, name="STTRN")
 
 
-# 取价与批次栏共用 ``stock_costing``（库存单、调拨、销货、进货一套，K 系列 11-22）；这几个旧名留给本模块与调拨内部用
-
-
 def _lots(account_dir, keys, docdat=None) -> Dict[Tuple[str, str], Tuple[Decimal, str, str, Any]]:
     """盘盈挂的那一批（实录第 9 条）：各 (商品, 仓) 最近一次进货的那一行（STCRD POSOPR 0、数量为正，按日期取最后的）
     → (每个库存单位的成本, 原单号, 原单行号（存的原样 3 位）, 日期)。仓库码空的旧行算主仓。``docdat`` 给了只认不晚于盘点那天的进货
@@ -278,6 +275,7 @@ def _stamp_take_dates(account_dir, places, docdat, rec: W.Recorder) -> None:
         table.close()
 
 
+# 取价与批次栏共用 ``stock_costing``（库存单、调拨、销货、进货一套，K 系列 11-22）；这个旧名留给本模块与调拨内部用
 _cost = stock_costing.average_cost  # 移动均价（总结存为正时）→ 标准成本 → 0
 
 
