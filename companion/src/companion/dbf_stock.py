@@ -217,9 +217,6 @@ def _next_docnum(table, prefix: str, docdate_be: str, *, account_dir=None) -> st
 
 # 取价与批次栏共用 ``stock_costing``（库存单、调拨、销货、进货一套，K 系列 11-22）；这几个旧名留给本模块与调拨内部用
 _fifo = stock_costing.is_fifo
-_fifo_cost = stock_costing.fifo_cost
-_fifo_take = stock_costing.fifo_take
-_lot_heads = stock_costing.lot_heads
 
 
 def _stored_heads(account_dir, codes, rec: Optional[W.Recorder] = None) -> Dict[str, str]:
@@ -671,7 +668,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                 if lot:
                     link = f"{lot[1]:<12}{lot[2]}"
                     row.update({"RDOCNUM": link, "MLOTNUM": f"{lot[3]:%Y%m%d}{S.STCRD_POSOPR_PURCHASE}{link}",
-                                "LOTBAL": float(qty), "LOTVAL": float(value), "LUNITPR": float(_q2(unit_cost))})
+                                "LOTBAL": float(qty), "LOTVAL": float(value), "LUNITPR": float(stock_chain.lot_price(value, qty))})
                 if signed > 0 and stkcod in heads:
                     row["MLOTNUM"] = heads[stkcod] or stock_chain.row_head("", bal)
                 rec.append("STCRD", _filtered(table, row))

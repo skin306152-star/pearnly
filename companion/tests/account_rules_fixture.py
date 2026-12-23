@@ -32,5 +32,18 @@ def isinfo(acct: Path, **fields) -> None:
         t.close()
 
 
+def cost_method(acct: Path, method: str, code: str = "ST01") -> None:
+    """存货科目组的计价方法（ISACC.METHOD：F 先进先出 / A 平均）。Express 逐件按它走，不看 ISINFO.COSMTD。"""
+    t = dbf.Table(str(acct / "ISACC.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    try:
+        for rec in S.live_rows(t):
+            if (rec.ACCCOD or "").strip() == code:
+                with rec as row:
+                    row["METHOD"] = method
+    finally:
+        t.close()
+
+
 def glacc(acct: Path, *accounts) -> None:
     seed(acct, "GLACC", [{"ACCNUM": num, "ACCNAM": nam, "ACCTYP": "0"} for num, nam in accounts])

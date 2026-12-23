@@ -7,9 +7,9 @@
   VATAMT、RCVAMT = 含税（退了的钱）、IVCAMT = 原单含税合计、CMPLAPP Y、DOCSTAT N、NXTSEQ = 行数；
 - 明细 STCRD：POSOPR 2、FLAG 2、RETSTK Y、PEOPLE = 客户、RDOCNUM = 原单号左对齐、原单行号右对齐到第 15 位（实录「HS0000039     1」，S 盘副本「IV5801890    12」）、
   TRNQTY / UNITPR / TRNVAL 按交易单位记**含税**（同 Express 原生价含税的单，CC 写的 HS / HP 也是）、NETVAL / XSALVAL = 税前、
-  XTRNQTY = 库存单位数量、XUNITPR / XTRNVAL = 原单那一行的成本（对应原生「按原批次」）、MREMBAL / MREMVAL = 写后结存（同 CC 现有库存
-  写法；先进先出批次链 MLOTNUM / LOTBAL 不写，由 Express「计算成本」重排）；
-- 主档 STMAS 结存加回、各仓 STLOC 退货回仓（只记 LMOVDAT）；
+  XTRNQTY = 库存单位数量、XUNITPR / XTRNVAL = 原单那一行的成本（对应原生「按原批次」）、MREMBAL / MREMVAL / MLOTNUM = 写前的链与当前批的
+  指针、LOTBAL / LOTVAL / LUNITPR = 退回这一批（原生同一张 SR0000001，与进货行同一套 ``stock_costing``，12-23）；
+- 主档 STMAS 结存加回、各仓 STLOC 退货回仓（只记 LMOVDAT），分仓计价账套更新这个仓的批次链与 LOCVAL；
 - 凭证 JNLTYP 03（单据簿 SR 那一行的，没有用 03）：借 退货科目（SEQIT 1，税前）、借 销项税（SEQIT 2）/ 贷 现金（SEQIT 3，含税，账套现金科目
   ACCNUM00），成本回冲 借 存货（SEQIT 8）/ 贷 销货成本（SEQIT 9）；摘要「ลดหนี้/รับคืน + 客户名」；
 - 销项税 ISVAT：VATREC S、RECTYP 5、AMT01 / VAT01 正数、REFNUM = SR 自己的单号（混有免税商品时金额栏照载荷 ``vat_fields``，同 HS）；
@@ -53,6 +53,7 @@ from . import fiscal_period
 from . import glbal_mark
 from . import master_create
 from . import pos_journal
+from . import stock_costing
 from . import stock_location
 from . import stock_sale
 from . import stock_units
@@ -79,7 +80,9 @@ from .dbf_writer import (
     amount_fields,
     check_remarks,
     audit_fields,
+    record_chains,
     record_locations,
+    verify_chains,
     verify_locations,
 )
 from .logger import get_logger
@@ -141,7 +144,6 @@ class _Line:
     rdocnum: str
     accounts: Tuple[str, str]  # (存货科目, 销货成本科目)；成本为 0 时空
     number: int = 0      # 载荷里第几行（逐行回执按它排）
-    mlotnum: str = ""    # 跨年退货挂本账套现有的一批（原生 AVGPR 行），否则空
 
 
 def _q2(value) -> Decimal:
@@ -481,9 +483,8 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
                 accounts = stock_sale.stock_accounts(account_dir, master.get("acccod") or "")
             except stock_sale.StockItemNotFound as exc:
                 raise Refused(ERR_STOCK_ITEM, f"line {index + 1}: {exc}") from exc
-        lot = str((stock_units._master_lot(account_dir, code) or "")).rstrip()
         lines.append(_Line(len(lines) + 1, item, code, loccod, units, unit_cost, cost, grosses[index],
-                           _dec(item.get("amount")), AVERAGE_LINK, accounts, index + 1, lot))
+                           _dec(item.get("amount")), AVERAGE_LINK, accounts, index + 1))
     return lines
 
 
@@ -548,6 +549,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
         with W.recording(rec):
             journal_since = pos_journal.sizes(account_dir) if journal else {}
             moves = [] if locations is not None else None
+            costing: Dict[str, Any] = {}
             created = copied is not None
             if created:
                 # 新年度账套还没有这个客户档：照 Express 年度结转，从原年度账套复制过来再写（主会话 10-26；余额从 0 起，退货单再冲减——
@@ -555,12 +557,13 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
                 rec.append("ARMAS", _encodable(account_dir, "ARMAS", copied), native=False)
             vatprd = S.be_yymmdd_to_greg(payload.get("vat_period_be") or docdate_be)
             docnum, gl_rows, cash_acc, line_modes, posted = _write_all(rec, account_dir, entry, cuscod, lines, docdate_be, docdat,
-                                                               vatprd, userid=userid, depcod=depcod, moves=moves)
+                                                               vatprd, userid=userid, depcod=depcod, moves=moves, costing=costing)
             arbal, notes = arbal_ops(account_dir, cuscod, docdat, PREFIX, Decimal(entry.total_amount))
             rec.extend(arbal)
             master_create.move_party_balance(account_dir, "ARMAS", cuscod, -Decimal(entry.total_amount),
                                              rec=rec)  # 退现金也减客户余额（实录 SR0000001）
             stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
+            chain_expected = record_chains(account_dir, costing, rec=rec)
             remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines),
                                         rec=rec)  # 退货单的行号只数库存行
             vouchers = []
@@ -591,6 +594,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
                 raise _WriteError(f"refund {docnum}: {problem}", ERR_VERIFY)
         _verify(account_dir, docnum, entry, len(lines), gl_rows, _appended(applied))
         verify_locations(account_dir, stloc_expected)
+        verify_chains(account_dir, chain_expected)
         check_remarks(account_dir, docnum, remarks)
         if vouchers:
             pos_journal.verify(account_dir, vouchers, cash_acc, journal_since, reverse=True)
@@ -659,7 +663,7 @@ def _readonly(account_dir, name: str):
 
 
 def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate_be: str, docdat, vatprd, *, userid: str,
-               depcod: str, moves) -> Tuple[str, List[Tuple[str, str, str, Decimal]], str, List[Dict], List[Dict]]:
+               depcod: str, moves, costing=None) -> Tuple[str, List[Tuple[str, str, str, Decimal]], str, List[Dict], List[Dict]]:
     """单头、明细、主档结存、销项税、凭证、计数器记进 ``rec``（不落盘）→ (单号, 写下的分录 [(SEQIT, 科目, 借贷, 金额)], 现金科目,
     逐行回执, GLJNLIT 分录行（调用方连同退款转账凭证的一起交 ``glbal_mark.ops``）)。各表的追加顺序、值与以前直写的一样（新旧逐字节可比）。"""
     base, vat, total = Decimal(entry.base_amount), Decimal(entry.vat_amount), Decimal(entry.total_amount)
@@ -697,7 +701,11 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
 
     line_modes: List[Dict] = []
     cogs: Dict[Tuple[str, str], Decimal] = {}
-    balances: Dict[str, Tuple[Decimal, Decimal]] = {}
+    # 退回的货照原生成为新的一批：明细记写前链与当前批的指针，与进货、调增同一套（``stock_costing``；原生 SR0000001 / SR002400076）
+    stock = stock_costing.Book(account_dir, docnum, docdat, rec=rec)
+    if costing is not None:
+        costing["book"] = stock
+    main = account_rules.main_location(account_dir)
     detail = _readonly(account_dir, "STCRD")
     try:
         detail_fields = _fields(detail)
@@ -705,25 +713,24 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         detail.close()
     for line in lines:
         item, units = line.item, line.units
-        master = stock_sale.find_stock_item(account_dir, str(item.get("name") or ""), line.stkcod)
-        bal, val = balances.get(line.stkcod, (_dec(master["mrembal"]), _dec(master["mremval"])))
-        new_bal, new_val = bal + units.base_qty, _q2(val + line.cost)
-        balances[line.stkcod] = (new_bal, new_val)
+        place = (line.stkcod, line.loccod or main)
+        stock.extend([place])
+        out = stock.add(line.stkcod, place, units.base_qty, line.cost, posopr=POSOPR, seq=line.seq, unit_cost=line.unit_cost)
         unitpr = _q2(line.gross / units.qty) if units.qty else line.gross
         row = account_rules.localize_stcrd(account_dir, {
             "STKCOD": line.stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(line.seq), "DOCDAT": docdat, "REFNUM": "",
             "DEPCOD": depcod, "POSOPR": POSOPR, "PEOPLE": cuscod, "TRNQTY": float(units.qty),
             "UNITPR": float(unitpr), "DISCAMT": 0.0, "TRNVAL": float(line.gross), "NETVAL": float(line.net),
             "XUNITPR": float(_q2(line.unit_cost)), "XTRNVAL": float(line.cost), "XSALVAL": float(line.net),
-            "STKDES": str(item.get("name") or "")[:50], "MREMBAL": float(new_bal), "MREMVAL": float(new_val),
-            "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG, **({"MLOTNUM": line.mlotnum} if line.mlotnum else {}),
+            "STKDES": str(item.get("name") or "")[:50],
+            **{name: value for name, value in out.fields.items() if name != "XUNITPR"},
+            "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG,
             **({"VATCOD": EXEMPT_VATCOD} if item.get("vat_exempt") else {}),  # 免税行（含税额就是税前额，`_gross`）
         }, units.unit, line.loccod)
         stock_units.stamp(row, units)
         rec.append("STCRD", {key: value for key, value in row.items() if key.upper() in detail_fields})
         if moves is not None:
             moves.append(stock_location.move(row, stock_location.KIND_RETURN))
-        stock_sale.move_stmas(account_dir, line.stkcod, units.base_qty, line.cost, rec=rec)
         if line.cost:
             cogs[line.accounts] = cogs.get(line.accounts, Decimal(0)) + line.cost
         line_modes.append(dbf_detail.line_mode(line.number, str(item.get("name") or ""), line.stkcod,

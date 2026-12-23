@@ -12,14 +12,22 @@
 - 只读统计（11-19，服务器 15 本先进先出 + 分仓计价账套）：有数据的 7 本 STLOC 都记着链；其中 1 本大部分存货 STLOC 有结存却没批号、链在主档上。
   所以逐个 (存货, 仓) 判：这个仓记着链（``Chain.kept``）才按仓走，否则照旧用主档的链。
 
+- 链上三栏怎么走由这件存货的计价方法定（12-23，同一家公司两份真实账套副本里 Express 自己写的约 34 万行出库逐行重放）：方法记在存货科目组
+  ``ISACC.METHOD``（``STMAS.ACCCOD`` 指它），不是账套的 ISINFO.COSMTD——很多账套 COSMTD 是 F、存货却全挂在平均成本的科目组上。
+  - 平均（A）：三栏是**整条链**：进货并进来（结存、货值相加，批号换成新的一批），出库按货值 / 结存取价；出超后结存为负。
+  - 先进先出（F）：三栏是**当前这一批还剩多少**：进货不动它；出库先出这一批，按它进货时的单价（LUNITPR），出完时带走剩下的货值，
+    再接着出批号排在它后面的那一批；全部出完后停在 0 / 0。
+  - 两种方法出超（或链上没有）的部分都按主档标准成本 ``STNPR``，没有标准成本就是 0。
+  以前把先进先出的「当前批剩余」当成整仓结存，从最新一批往回数，取到了错的批（D-18：31.79，Express 1,349.68）。
+
 本模块只读写 STLOC 的这几栏与取价要用的库存卡，不动任何已有的单据行。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from decimal import Decimal
-from typing import Dict, Iterable, List, Optional, Tuple
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 import dbf
 
@@ -35,6 +43,25 @@ RECEIPT_POSOPR = ("0", "1", ":", "3", "2")
 
 Key = Tuple[str, str]  # (存货码, 仓库码)
 
+FIFO = "F"      # 先进先出：链三栏 = 当前这一批还剩多少
+AVERAGE = "A"   # 平均：链三栏 = 整条链
+
+_CENT = Decimal("0.01")
+
+
+class Lot(NamedTuple):
+    """库存卡上的一批（进货类的一行）。"""
+
+    head: str  # 批号
+    qty: Decimal
+    value: Decimal
+    price: Decimal = Decimal(0)  # 进货时每库存单位的单价（LUNITPR，3 位小数）；0 = 没记，按货值 / 数量
+
+
+def lot_price(value: Decimal, qty: Decimal) -> Decimal:
+    """一批的单价：货值 / 数量，3 位小数（原生 LUNITPR，12-23 客户账套副本 1.9 万批）。"""
+    return (value / qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP) if qty else Decimal(0)
+
 
 @dataclass(frozen=True)
 class Chain:
@@ -42,6 +69,8 @@ class Chain:
     bal: Decimal       # 链上结存
     val: Decimal       # 链上货值
     marked: bool = False  # 原表上的批号首字符是「-」（链已为负）
+    price: Decimal = Decimal(0)  # 先进先出：当前批进货时的单价（``fifo_cards`` 读进来）；0 = 库存卡上没有这一批，按链上货值 / 结存
+    held: Optional[Decimal] = None  # 写前的结存（这个仓的 LOCBAL / 主档的 TOTBAL）；None = 不知道（开日状态）
     kept: bool = True     # 这个仓记着链：有批号，或这个仓还没有结存（新链从这里起）。有结存却没批号的（老账套部分存货，链在主档上）为 False
 
 
@@ -92,7 +121,7 @@ def read(account_dir, keys: Iterable[Key]) -> Dict[Key, Chain]:
             head, marked = unmark(str(stock_location._value(rec, "MLOTNUM") or ""))
             kept = bool(head) or _dec(stock_location._value(rec, "LOCBAL")) == 0
             out[key] = Chain(head, _dec(stock_location._value(rec, "MREMBAL")), _dec(stock_location._value(rec, "MREMVAL")),
-                             marked, kept)
+                             marked, held=_dec(stock_location._value(rec, "LOCBAL")), kept=kept)
     finally:
         table.close()
     # STLOC 一行都没有、主档却有结存的存货（10-22 前 CC 留下的）：链在主档上，照主档走；写单时补行（stock_location._heal）。
@@ -117,37 +146,157 @@ def _master_held(account_dir, codes: set) -> set:
         table.close()
 
 
-def fifo_lots(account_dir, chains: Dict[Key, Chain], before=None) -> Dict[Key, List[Tuple[Decimal, Decimal]]]:
-    """各 (存货, 仓) 还有剩余的批 → ``[(剩余数量, 单价)]``（由早到晚）：只看这个仓的进货类批，从最新的往回数到链上结存为止，
-    最早仍有剩余的那一批只剩差额（原生出库取这一批的价）。``before``：只看这一天之前的批（当天开日的批，见 ``day_firsts``）。"""
-    out: Dict[Key, List[Tuple[Decimal, Decimal]]] = {key: [] for key in chains}
+def methods(account_dir, codes: Iterable[str], pending: Iterable[dict] = ()) -> Dict[str, str]:
+    """各存货的计价方法（``FIFO`` / ``AVERAGE``）：存货科目组 ``ISACC.METHOD``；主档没挂科目组、科目组没记方法的按账套 ISINFO.COSMTD。
+    ``pending``：本单随单新建、还没落盘的主档行。"""
+    codes = set(codes)
+    if not codes:
+        return {}
+    info = account_rules._first(account_dir, "ISINFO") or {}
+    default = _method(info.get("COSMTD")) or AVERAGE
+    groups: Dict[str, str] = {}
+    table = stock_location._open(account_dir, "ISACC", dbf.READ_ONLY)
+    if table is not None:
+        try:
+            if "METHOD" in {name.upper() for name in table.field_names}:
+                for rec in S.live_rows(table):
+                    if str(rec["ACCTYP"] or "").strip().upper() == "S":
+                        groups.setdefault(str(rec["ACCCOD"] or "").strip(), _method(rec["METHOD"]))
+        finally:
+            table.close()
+    of = {str(row.get("STKCOD") or "").strip(): str(row.get("ACCCOD") or "").strip() for row in pending}
+    master = stock_location._open(account_dir, "STMAS", dbf.READ_ONLY)
+    if master is not None:
+        try:
+            for rec in stock_location.rows_where(account_dir, master, "STMAS", "STKCOD", codes):
+                of.setdefault(stock_location._text(rec, "STKCOD"), stock_location._text(rec, "ACCCOD"))
+        finally:
+            master.close()
+    return {code: groups.get(of.get(code, ""), "") or default for code in codes}
+
+
+def _method(raw) -> str:
+    raw = str(raw or "").strip().upper()
+    return raw if raw in (FIFO, AVERAGE) else ""
+
+
+def lot_id(docdat, posopr: str, docnum: str, seqnum) -> str:
+    """一批的批号：日期 + 动作类别 + 单号（12 位）+ 行号（3 位右对齐）（原生）。"""
+    return f"{docdat:%Y%m%d}{str(posopr).strip()}{str(docnum).strip():<12}{str(seqnum).strip():>3}"
+
+
+def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None) -> Dict[tuple, Tuple[Chain, List[Lot]]]:
+    """先进先出：各条链（补上当前批进货时的单价）与当前批之后还有哪些批（由早到晚；批号大于当前批的才算，
+    12-23 逐行重放）。键 (存货, 仓) 只看这个仓的批，(存货, None) 是主档链、不分仓。``before``：只看这一天之前的批（当天开日的批，见 ``day_firsts``）。"""
+    lots: Dict[tuple, List[Lot]] = {key: [] for key in chains}
+    passed: Dict[tuple, List[Tuple[int, Lot]]] = {key: [] for key in chains}  # 批号排在当前批前面的
+    at: Dict[tuple, int] = {}  # 当前批那一行的行号
+    prices: Dict[tuple, Decimal] = {}
     if not chains:
-        return out
+        return {}
     main = account_rules.main_location(account_dir)
-    rows: Dict[Key, list] = {}
     table = S.Table(str(_stcrd(account_dir)), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
+        names = {name.upper() for name in table.field_names}
         for rec in stock_location.rows_where(account_dir, table, "STCRD", "STKCOD", {key[0] for key in chains}):
-            key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip() or main)
-            if key not in chains or (rec.POSOPR or "").strip() not in RECEIPT_POSOPR:
+            if (rec.POSOPR or "").strip() not in RECEIPT_POSOPR or not rec.DOCDAT:
                 continue
-            qty = _dec(rec.XTRNQTY)
-            if qty > 0 and rec.DOCDAT and (before is None or rec.DOCDAT < before):
-                price = _dec(rec.XUNITPR) or _dec(rec.XTRNVAL) / qty  # 库存单位单价（原生 4 位小数）；老行没有就按货值 / 数量
-                rows.setdefault(key, []).append((rec.DOCDAT, (rec.DOCNUM or "").strip(), (rec.SEQNUM or "").strip(), qty, price))
+            # 老版本 CC 的退货、进货行没记 LOT*：按这一行的库存数量与货值
+            qty, value = (_dec(rec["LOTBAL"]), _dec(rec["LOTVAL"])) if {"LOTBAL", "LOTVAL"} <= names else (Decimal(0), Decimal(0))
+            if not qty.is_finite() or qty <= 0:
+                qty, value = _dec(rec.XTRNQTY), _dec(rec.XTRNVAL)
+            if not (qty.is_finite() and value.is_finite()) or qty <= 0:
+                continue
+            price = _dec(rec["LUNITPR"]) if "LUNITPR" in names else Decimal(0)
+            if not price or not price.is_finite():  # 真账里有 Express 自己留下的无穷大（数量 0 的退货等），1.12.49 遇到整张写不成
+                price = lot_price(value, qty)
+            code = (rec.STKCOD or "").strip()
+            head = lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM)
+            for key in ((code, (rec.LOCCOD or "").strip() or main), (code, None)):
+                if key not in chains:
+                    continue
+                if head == chains[key].head:
+                    prices[key], at[key] = price, dbf.recno(rec)
+                elif (chains[key].head in ("", EMPTY_HEAD) or head > chains[key].head) and (before is None or rec.DOCDAT < before):
+                    lots[key].append(Lot(head, qty, value, price))
+                elif head < chains[key].head:
+                    passed[key].append((dbf.recno(rec), Lot(head, qty, value, price)))
     finally:
         table.close()
+    out = {}
     for key, chain in chains.items():
-        left, need = [], chain.bal
-        for _day, _doc, _seq, qty, price in sorted(rows.get(key, []), key=lambda row: (row[0], row[1], row[2]), reverse=True):
-            if need <= 0:
-                break
-            take = min(qty, need)
-            left.append((take, price))
-            need -= take
-        out[key] = list(reversed(left))
+        found = sorted(lots[key])
+        if chain.held is not None:
+            # 当前批定下之后才补录的、单据日更早的进货（行写在当前批那一行之后）：Express 的当前批不会回头去出它，而结存里有它。
+            # 链上能出的比结存少时，少的这些从这几批补在最后，不当成没有成本
+            late = sorted(lot for number, lot in passed[key] if number > at.get(key, -1))
+            found += held_lots(late, chain.held - max(chain.bal, Decimal(0)) - sum((lot.qty for lot in found), Decimal(0)))
+        out[key] = (replace(chain, price=prices.get(key, Decimal(0))), found)
     return out
+
+
+def held_lots(lots: List[Lot], held: Decimal) -> List[Lot]:
+    """没记着当前批的老数据（主档 / 仓里有结存、链上没有批号）：从最新一批往回数到结存 ``held`` 为止，最早那一批只剩差额。"""
+    out: List[Lot] = []
+    for lot in reversed(lots):
+        if held <= 0:
+            break
+        take = min(lot.qty, held)
+        out.append(lot if take == lot.qty else lot._replace(qty=take, value=_q2(lot.value * take / lot.qty)))
+        held -= take
+    return out[::-1]
+
+
+def _q2(value: Decimal) -> Decimal:
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def take(chain: Chain, qty: Decimal, *, method: str, lots: Iterable[Lot] = (),
+         standard: Decimal = Decimal(0)) -> Tuple[Decimal, Chain, List[Lot]]:
+    """从链上减少 ``qty`` → (货值, 写后的链, 还剩的后续批)。算法见模块说明；``lots``：当前批之后的批（只先进先出用）。
+    不分仓的先进先出账套没有原生明细样本，按同一套走。"""
+    lots = list(lots)
+    if not chain.head and qty > max(chain.bal, Decimal(0)) and not lots:  # 从来没有过批的存货出超：平均记「-/F」、先进先出记「-」（原生）
+        chain = replace(chain, head=EMPTY_HEAD if method == AVERAGE else unmark("-")[0])
+    head, bal, val, price = chain.head, chain.bal, _q2(chain.val), chain.price  # Express 的货值栏带浮点尾巴，先取到分
+    cost, need = Decimal(0), qty
+    if method == FIFO:
+        while need > 0:
+            if bal > 0 and need < bal:
+                # 剩下的货值不够这么多（为 0、为负都算）时只带走剩下的货值（12-23 测试账套 Express 存的 IV2300009 / 11–17：
+                # 22 个剩 -28,408.30，出 2 个记 -28,408.30，之后这一批都是 0）
+                part = min(_q2(need * price), val) if price else _q2(need * val / bal)
+                cost, bal, val, need = cost + part, bal - need, val - part, Decimal(0)
+                break
+            if bal > 0:
+                cost, need = cost + val, need - bal
+            bal = val = Decimal(0)
+            if need <= 0 or not lots:
+                break
+            head, bal, val, price = lots.pop(0)
+        cost = _q2(cost + need * standard)
+        after = replace(chain, head=head, bal=bal, val=val, price=price,
+                        marked=need > 0 or (chain.marked and bal <= 0))
+        return cost, after, lots
+    if bal > 0 and qty <= bal:
+        cost = val if qty == bal else _q2(qty * lot_price(val, bal))  # 单价先取 3 位小数（原生），出完时带走全部货值
+    else:  # 出超：链上的货值全带走，超出的部分按标准成本；链已经 ≤ 0 而还剩货值的，这一行一起带走
+        cost = _q2(max(val, Decimal(0)) + (qty - max(bal, Decimal(0))) * standard)
+    return cost, replace(chain, bal=bal - qty, val=val - cost, marked=bal - qty < 0), lots
+
+
+def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: str, lots: Iterable[Lot] = ()) -> Tuple[Chain, List[Lot]]:
+    """链上增加新的一批 → (写后的链, 后续批)。平均：并进整条链、批号换成新的一批；先进先出：当前批不动，新的一批排到后面；
+    链还是空的、或出超过（没有批可出了）时新的一批成为当前批（原生）。"""
+    lots = list(lots)
+    if method == FIFO:
+        started = chain.head not in ("", EMPTY_HEAD)
+        if (started and not chain.marked) or chain.bal > 0 or lots:
+            return chain, [*lots, Lot(new_head, qty, value, lot_price(value, qty))] if lots and lots[-1].head < new_head else \
+                sorted([*lots, Lot(new_head, qty, value, lot_price(value, qty))])
+        return replace(chain, head=new_head, bal=qty, val=value, price=lot_price(value, qty), marked=False), lots
+    return replace(chain, head=new_head, bal=chain.bal + qty, val=chain.val + value, marked=False), lots
 
 
 # 原生存单即重算当天（11-20 69EXP 先进先出 + 分仓计价逐张实录 P0–P5）：每存一张单，Express 把这件存货在这个仓当天的全部明细
@@ -229,7 +378,8 @@ def _stcrd(account_dir):
 
 
 def moved(chain: Chain, qty: Decimal, value: Decimal, new_head: str = "") -> Chain:
-    """链上增减 ``qty`` / ``value``（带正负）；增加成新一批时 ``new_head`` 是它的批号。
+    """12-23 以前的 CC 写法（只给作废认旧单用，见 ``dbf_void._rechain``；写单走 ``take`` / ``put``）：
+    链上增减 ``qty`` / ``value``（带正负）；增加成新一批时 ``new_head`` 是它的批号。
     减少超过链上结存时链停在 0（原生：允许负库存的账套出超后这个仓的链是 0 / 0，不记负数，11-19 实录 OU2400001），
     批号标成负（首字符「-」，11-20 逐张实录 P1）；之后增加成新一批时批号指新批、不再标负（实录 P3）。"""
     bal, val = chain.bal + qty, chain.val + value
@@ -243,8 +393,8 @@ def moved(chain: Chain, qty: Decimal, value: Decimal, new_head: str = "") -> Cha
 
 
 def stored_head(chain: Chain) -> str:
-    """写回表里的批号：链为负（出超过）时首字符改「-」（原生）。"""
-    return mark(chain.head) if chain.marked or chain.bal < 0 else chain.head
+    """写回表里的批号：出超过（没有后来的进货）时首字符改「-」（原生）；进货之后仍为负的不带「-」（12-23 逐行重放）。"""
+    return mark(chain.head) if chain.marked else chain.head
 
 
 def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], *, rec) -> Dict[Key, dict]:
@@ -344,4 +494,4 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     return problems
 
 
-__all__ = ["Chain", "DayFirst", "EMPTY_HEAD", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_firsts", "fifo_lots", "moved_that_day", "opening", "order_of", "mark", "moved", "read", "stored_head", "unmark", "verify", "write"]
+__all__ = ["AVERAGE", "Chain", "DayFirst", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_firsts", "fifo_cards", "held_lots", "lot_id", "lot_price", "methods", "moved_that_day", "opening", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "verify", "write"]

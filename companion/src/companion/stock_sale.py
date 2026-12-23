@@ -4,7 +4,7 @@
 「选库存」的销售行走这里(item_mode='stock_sale'),按"账里这库存品有没有货"分支:
 
 **① 有货(总结存为正)**:把货从客户真实库存里扣出去,照原生取价结转成本(``stock_costing``):
-- 平均成本按主档批次链 MREMVAL / MREMBAL,先进先出按最早仍有剩余的批,分仓计价按这个仓的链;链上不够的部分按 0(原生 1-戊①);
+- 按这件存货科目组的计价方法(ISACC.METHOD):平均按整条链、先进先出从当前批起,分仓计价按这个仓的链;链上不够的部分按标准成本,没有就是 0;
 - STCRD 库存出行:XUNITPR / XTRNVAL = 成本,MREMBAL / MREMVAL / MLOTNUM = 写前链与当前批的指针(11-22 实录 IV0000051);
 - STMAS 扣减(:func:`move_stmas`):总结存与批次链各自 −数量 / −COGS,UNITPR 随总结存重算,LASUPD 改单据日;
 - 额外分录:借 COGS 科目(ISACC.ACCNUM02)/ 贷 存货科目(ISACC.ACCNUM01)· 金额=COGS。
@@ -354,7 +354,7 @@ def write_stock_lines(
     ``seqs``:这几行在整张单里的行号(混行单分段写,`dbf_detail.runs`;``locations`` 照整张单的下标取);不给 = 从 1 起。
 
     items = item_mode=='stock_sale' 的行(已在备份-回滚事务内)。逐行三分支(据单次读取的结存):
-    - 有正库存(总结存>0)→ 库存出行 + 扣 STMAS + COGS 分录(照原生取价,``stock_costing``);
+    - 有正库存(总结存>0,或这一行走的批次链上还有结存)→ 库存出行 + 扣 STMAS + COGS 分录(照原生取价,``stock_costing``);
     - 有档没货(bal≤0)→ 卖成更负;STNPR>0 按标准成本结转,否则不结转(reason=no_cost_basis);
     - 账里没这品(None)→ 建 STKTYP=0 档再卖成负,无成本基础(reason=new_item_no_cost_basis)。
     COGS 分录按 (COGS科目, 存货科目) 聚合:借 COGS 总额 / 贷 存货 总额(有成本的行才产生)。
@@ -364,8 +364,8 @@ def write_stock_lines(
     ``costing``:同一张单几段共用的取价状态(``{"book": stock_costing.Book}``,混行单分段写时接着用);调用方在 STLOC 结存记好后
     把 ``book.chain_writes()`` 交 ``stock_chain.write``(分仓计价账套)。
 
-    取价与批次栏照库存单同一套(``stock_costing``,K 系列 11-22):平均成本按主档批次链、先进先出按最早仍有剩余的批、分仓计价按这个仓的链;
-    分仓计价出超的部分按 0(原生)。
+    取价与批次栏照库存单同一套(``stock_costing``,K 系列 11-22):按这件存货科目组的计价方法走链(平均按整条链、先进先出从当前批起)、
+    分仓计价按这个仓的链;链上不够的部分按标准成本,没有就是 0(原生,12-23)。
 
     ``rec``(记录式写入,``shared_write.Recorder``;没给取记录期间的当前记录器):明细行、主档增减、随单新建的存货都记进它,不落盘。
     """
@@ -398,7 +398,7 @@ def write_stock_lines(
             loc = stock_location.location_at(locations, seq - 1)
             if item:
                 book.extend([(item["stkcod"], loc or main)])
-            if item and book.total_balance(item["stkcod"]) > 0:
+            if item and (book.total_balance(item["stkcod"]) > 0 or book.has_cost((item["stkcod"], loc or main))):
                 # ① 复用(有正库存):真扣库存 + 照原生取价结转 COGS(``stock_costing``)
                 # 包装单位按 Express 主档系数换成库存单位动结存、算成本(stock_units;验收 10-25)
                 units = stock_units.resolve(account_dir, item["stkcod"], unit, qty, it.get("factor"))
