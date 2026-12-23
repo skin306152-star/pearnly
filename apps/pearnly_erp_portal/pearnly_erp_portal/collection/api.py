@@ -46,11 +46,15 @@ def api_collection_slips_download(params=None):
     """下载收款凭证：一律排后台打包（要逐张从原件层取回），做完推送给本人下载（`pearnly_core.exports`）。"""
     from pearnly_core.exports import stepped
 
-    params = _payload(params)
-    if not records.total(params):  # 没权限在这里就拒；一条都没有不出空包
+    from pearnly_erp_portal.collection import vouchers
+    from pearnly_erp_portal.masters import company as companies
+
+    # 公司写进任务：后台做的时候、同样条件再点一次时，人可能已经切到别家
+    args = {"params": _payload(params), "company": companies.active_company()}
+    if not vouchers.total(**args):  # 没权限在这里就拒；一条都没有不出空包
         frappe.throw(_("Nothing to show"))
-    return {"export_job": stepped.enqueue(count="pearnly_erp_portal.collection.records.total",
-                                          step="pearnly_erp_portal.collection.vouchers.step", args={"params": params})}
+    return {"export_job": stepped.enqueue(count="pearnly_erp_portal.collection.vouchers.total",
+                                          step="pearnly_erp_portal.collection.vouchers.step", args=args)}
 
 
 @frappe.whitelist()

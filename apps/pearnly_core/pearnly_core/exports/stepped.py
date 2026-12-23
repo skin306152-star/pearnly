@@ -6,7 +6,7 @@
   返回，看过磁盘再接着叫；做完时可带 ``filename``。
 - 每段最多约 :data:`STEP_SECONDS` 秒，没做完就提交、把自己排到队尾：ERP 普通后台只有一个进程，写账、LINE 回复不用等整包打完。
 - 取文件之前、每段开头都看磁盘：``state["bytes"]`` 是预计还要写多少；放不下（还要留 :data:`KEEP_FREE` 给数据库与日志）就报没做成，不写满磁盘。
-- 同一个人同样的条件还在做，回同一条任务，不重复打包。
+- 同一个人同样的条件还在做，回同一条任务，不重复打包；几分钟没动静的不算在做。
 """
 import json
 import os
@@ -23,6 +23,8 @@ from pearnly_core.exports import service
 # LINE 回复与它排同一个后台进程：等不了太久。10 秒一段，1000 张模拟实测见 docs/work/2026-12-23-collections-download.md
 STEP_SECONDS = 10
 KEEP_FREE = 5 * 1024 ** 3
+# 每段开头都把过期时刻往后推；这么久没推过，就当做它的进程没了（部署、被系统杀掉），同样的条件重新打一份
+SILENT_SECONDS = 5 * 60
 WORKING = ("queued", "running")
 
 
@@ -31,7 +33,7 @@ def enqueue(*, count, step, args=None, filename="export.zip", content_type="appl
     arguments = json.dumps(dict(args or {}), ensure_ascii=False, sort_keys=True, default=str)
     same = frappe.db.get_value(service.DOCTYPE, {"user": frappe.session.user, "build_method": step, "arguments": arguments,
                                                  "lang": frappe.local.lang or "", "status": ["in", WORKING],
-                                                 "expires_at": [">", now_datetime()]}, "name")
+                                                 "expires_at": [">", add_to_date(_expires(), seconds=-SILENT_SECONDS)]}, "name")
     if same:
         return same
     name = secrets.token_hex(16)
