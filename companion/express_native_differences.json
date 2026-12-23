@@ -128,7 +128,7 @@
    "reason": "照原生记，下次手工开新行时单位格是库存单位、单价却带出每打的价，采购那边不提示，没留意就存，进价高 12 倍",
    "consequence": "手工录下一张时带出的是更早一次的价，或空着",
    "evidence": "实测：12-23 手工录的六张与之后开新行的画面",
-   "decided": "主会话 12-23：先这样写，由用户定；改成一样只动 last_price.FOREIGN_UNITS 一行"},
+   "decided": "用户 12-23 定，原话「可以，不更新」（主会话转）；主档本来就有的包装照原生更新"},
   {"id": "two-prices-of-one-item", "status": "待真机", "reproduced": false,
    "cells": ["RR STMAS.LPURPR<会改>", "IV STMAS.LSELLPR<会改>"],
    "why_not_reproduced": "插件的单同一件商品只有一行",
