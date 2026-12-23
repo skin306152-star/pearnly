@@ -72,8 +72,11 @@
 	function again() {
 		mark(true);
 		window.liff.logout();
-		if (window.liff.isInClient()) location.reload();
-		else window.liff.login({ redirectUri: here() });
+		if (window.liff.isInClient()) {
+			// 地址 # 后面若还留着旧令牌（`init` 没成功过），SDK 会再用它，先去掉
+			history.replaceState(null, "", here());
+			location.reload();
+		} else window.liff.login({ redirectUri: here() });
 	}
 
 	// 拿 LINE 身份换票。`send(id_token)` 是页面自己的换票请求，被拒时抛出的错误要带 `status`。
@@ -106,7 +109,8 @@
 			return result;
 		} catch (error) {
 			if (!error || error.status !== 401) throw error;
-			if (ready && !tried()) {
+			// 没登录的人直接去登录：登上了就不是没登录，取消了 `init` 会失败，都不会来回跳
+			if (ready && (!signedIn || !tried())) {
 				again();
 				return null;
 			}
