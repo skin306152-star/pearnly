@@ -410,9 +410,9 @@ class OwnSubject(unittest.TestCase):
         items = [{"kind": "payment", "value": "cash"}]
         self.assertEqual(service.save_choices("H1", "C1", BOOK, json.dumps(items)), {"saved": 1})
         self.assertEqual([r[2:5] for r in calls["records"]], [("payment", "purchase|0105599220213", "cash")])
-        service, calls = self._wired({"buyer_tax": "", "buyer_name": "Shop A"}, direction="sale")
+        service, calls = self._wired({"buyer_tax": "", "buyer_name": "Shop A"}, direction="sales")
         service.save_choices("H1", "C1", BOOK, json.dumps([{"kind": "vat", "value": "claim"}]))  # 值校验另说
-        self.assertEqual(calls["records"][0][3], "sale|name:" + service.choice_rules.norm_name("Shop A"))
+        self.assertEqual(calls["records"][0][3], "sales|name:" + service.choice_rules.norm_name("Shop A"))
 
     def test_subject_given_is_kept(self):
         service, calls = self._wired({"seller_tax": "0105599220213", "seller_name": "KD"})
@@ -479,7 +479,7 @@ class DocumentPayment(unittest.TestCase):
         self.assertEqual([record[2:5] for record in calls["records"]], [("payment", "purchase|" + self.SUPPLIER, "cash")])
 
     def test_other_cases_leave_the_document_alone(self):
-        for setup in ({"status": "success"}, {"direction": "sales"}):  # 已入账的、销项的不动
+        for setup in ({"status": "success"}, {"direction": ""}):  # 已入账的、方向没定的不动
             with self.subTest(setup=setup):
                 service, _calls, updates = self._service(**setup)
                 self.assertEqual((self._on_document(service, "cash"), updates), (None, []))
@@ -503,6 +503,26 @@ class DocumentPayment(unittest.TestCase):
                 applied = decision["applied"]
                 paid = applied.get("remember_payment") or applied.get("payment")
                 self.assertEqual(paid, expected)
+
+
+class PaymentMemory(unittest.TestCase):
+    """12-23：供应商记住的是赊，编辑页把一张改成现金并推出去，下一张没动过的也写成现购。单张改动不动已记住的。"""
+
+    def remember(self, kept="", sources=None, once=False):
+        service, _frappe_module, calls = _service()
+        aside = []
+        service.choice_store.remembered = lambda *_a: {"payment": {"purchase|T": kept} if kept else {}}
+        service.choice_store.set_aside = lambda *args: aside.append(args[2:])
+        service._remember_payment("C1", BOOK, "purchase|T", "cash", "KD", sources or {}, once=once)
+        return [record[2:5] for record in calls["records"]], aside
+
+    def test_only_the_first_choice_is_remembered(self):
+        self.assertEqual(self.remember(), ([("payment", "purchase|T", "cash")], []))
+        self.assertEqual(self.remember("credit"), ([], [("payment", "purchase|T", "cash")]))
+
+    def test_a_company_rule_and_an_answer_for_one_document_are_not_replaced(self):
+        self.assertEqual(self.remember(sources={"purchase|T": "company_rule"}), ([], []))
+        self.assertEqual(self.remember(once=True), ([], []))
 
 
 class KnownNumbers(unittest.TestCase):

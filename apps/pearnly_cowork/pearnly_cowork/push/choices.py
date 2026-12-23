@@ -213,6 +213,17 @@ def _log_override(connection, account_set, kind, subject, before, after, source)
                   (connection, account_set, now - dt.timedelta(days=OVERRIDE_KEEP_DAYS)))
 
 
+def set_aside(connection, account_set, kind, subject, value) -> None:
+    """人在一张单上定了与记住的不同的值：记住的不动（12-23），只记一条改值（R1）。同一个对象同样的改法一天只记一条（同一张重新准备几次）。"""
+    account_set = normalize_express_account_key(account_set)
+    before = str(frappe.db.get_value(DOCTYPE, _key(connection, account_set, kind, subject), "value") or "").strip()
+    if frappe.db.exists(OVERRIDE_DOCTYPE, {"connection": connection, "account_set": account_set, "kind": kind, "subject": subject,
+                                           "old_value": before[:60], "new_value": str(value or "").strip()[:60],
+                                           "changed_at": [">=", now_datetime() - dt.timedelta(days=1)]}):
+        return
+    _log_override(connection, account_set, kind, subject, before, value, "choice")
+
+
 def overrides(connection, account_set, values, since=None) -> list:
     """R1：这份账套里近 `automation.OVERRIDE_DAYS` 天（或 ``since`` 之后）有人把账套记忆的这些值改掉的记录 ``[{kind, old, new,
     at}]``（新 → 旧，最多 `OVERRIDE_SCAN_MAX` 行）。``values``：``{类: 记忆的值}``（科目码、现 / 赊 cash / credit，只认

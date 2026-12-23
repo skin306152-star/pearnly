@@ -560,15 +560,29 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         applied["account_from"] = _account_from(decision, connection, account_set, fields, direction, since, sources)
     remember = applied.pop("remember_payment", None)
     if remember:
-        # 票上人改的付款方式按对方记下；与记过的不同时 `record` 另记改值（R1）。复核页「要选的项」、自动推判定都整笔回滚，不落
+        # 票上人改的付款方式：这家还没定过才按对方记下（「记住会计第一次的选择」，用户 2026-09-28）。已记住的、公司规则定的不因单张改动
+        # 而变（12-23：一张改成现金，下一张没动过的也写成现购），只另记一条改值给自动推判定看（R1）。CC「只改这一张」从不记。
+        # 复核页「要选的项」、自动推判定都整笔回滚，不落
         name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
                      else (fields.get("buyer_name"), fields.get("buyer_tax")))
-        choice_store.record(connection, account_set, "payment",
-                            choice_rules.supplier_subject(direction, tax, name), remember, name)
+        _remember_payment(connection, account_set, choice_rules.supplier_subject(direction, tax, name), remember, name,
+                          (sources.get("payment") or {}), once=bool(fields.get(PAYMENT_ONCE)))
     for subject, picked in (applied.pop("remember_locations", None) or {}).items():
         # 复核页这一行人选的仓：按这一行（同存货对照的键）记下，同一家同一样东西下回照它；整笔回滚的「只看」不落
         choice_store.record(connection, account_set, choice_rules.LOCATION, subject, picked["value"], picked["label"])
     return decision
+
+
+PAYMENT_ONCE = "posting_payment_once"  # 票面字段上的记号：付款方式是 CC「只改这一张」定的，不按对方记
+
+
+def _remember_payment(connection, account_set, subject, value, name, sources, *, once) -> None:
+    """票上人定的付款方式要不要按对方记住（见 :func:`_decisions`）。"""
+    kept = (choice_store.remembered(connection, account_set).get("payment") or {}).get(subject)
+    if kept:
+        choice_store.set_aside(connection, account_set, "payment", subject, value)
+    elif not once and sources.get(subject) != "company_rule":
+        choice_store.record(connection, account_set, "payment", subject, value, name)
 
 
 def _forget_several(connection, account_set, fields, direction, config, company) -> None:
@@ -1158,7 +1172,7 @@ OWN_SUBJECT_KINDS = ("payment", "vat")
 
 def _own_subject(kind, fields, direction) -> str:
     """没带归类键的现 / 赊、抵不抵：按这张单的对方算（同票上人改的付款方式按对方记下的取法）；补不了回空。"""
-    if kind not in OWN_SUBJECT_KINDS or direction not in ("purchase", "sale"):
+    if kind not in OWN_SUBJECT_KINDS or direction not in ("purchase", "sales"):
         return ""
     name, tax = ((fields.get("seller_name"), fields.get("seller_tax")) if direction == "purchase"
                  else (fields.get("buyer_name"), fields.get("buyer_tax")))
@@ -1168,13 +1182,14 @@ def _own_subject(kind, fields, direction) -> str:
 
 
 def _document_payment(doc, fields, direction, items):
-    """CC 卡片为这张票答的现 / 赊（`assistant.precheck_source._set_document_payment`）：items 里为这张进项票的供应商（归类键同
+    """CC 卡片为这张票答的现 / 赊（`assistant.precheck_source._set_document_payment`）：items 里为这张票的对方（归类键同
     `choices.resolve`）选的现 / 赊写成这张票的付款方式（`posting_payment_manual`，同复核页改付款方式，付款判定的第一级），回写下的值；
-    已推出去的、不是进项、没选这家现 / 赊的、已是这个值的不动，回 None。账套记忆按供应商只有一个值：2026-10-20 教程录制，同一家
+    已推出去的、方向没定的、没选这家现 / 赊的、已是这个值的不动，回 None；同时标上只管这一张（:data:`PAYMENT_ONCE`）。账套记忆按供应商只有一个值：2026-10-20 教程录制，同一家
     供应商的两张票一张现金、一张赊账，后记的盖掉先记的，两张都按同一个值写进 Express，所以按票写在票上。"""
-    if direction != "purchase" or doc.last_push_status in ("pending", "success"):
+    if direction not in ("purchase", "sales") or doc.last_push_status in ("pending", "success"):
         return None
-    subject = choice_rules.supplier_subject(direction, fields.get("seller_tax"), fields.get("seller_name"))
+    side = "buyer" if direction == "sales" else "seller"
+    subject = choice_rules.supplier_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_name"))
     values = [str(item.get("value") or "").strip() for item in items
               if item.get("kind") == "payment" and str(item.get("subject") or "") == subject]
     if not values or values[-1] not in choice_rules.PAYMENT_VALUES:
@@ -1185,7 +1200,7 @@ def _document_payment(doc, fields, direction, items):
     index = next((i for i, item in enumerate(pages) if item is page), None)
     if index is None or str((page.get("fields") or {}).get("posting_payment_manual") or "") == value:
         return value if index is not None else None
-    pages[index] = {**page, "fields": {**(page.get("fields") or {}), "posting_payment_manual": value}}
+    pages[index] = {**page, "fields": {**(page.get("fields") or {}), "posting_payment_manual": value, PAYMENT_ONCE: True}}
     storage.update_pages(doc.name, pages, str(doc.record_version))
     return value
 
