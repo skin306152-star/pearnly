@@ -30,7 +30,7 @@ def prepare(lab, manifest):
     lab.set_fields(manifest["site"], "ERP Company", params["company"], {"vat_registered": ""})
     lab.python(manifest["site"], f"""
 tax = frappe.db.get_value("ERP Company", {params['company']!r}, "tax_id")
-frappe.db.delete("ERP Tax Lookup Cache", {{"tax_id": tax}})  # 税务局查过的结果清掉：这一遍要是问了税务局，会再留下一行
+frappe.db.delete("ERP Tax Lookup Cache", {{"tax_id": tax}})  # 税务局查过的结果清掉：这一遍要是问了、税务局有回应，会再留下一行（连不上的不留行，那种由单测守）
 frappe.db.commit()
 print("{{}}")
 """)

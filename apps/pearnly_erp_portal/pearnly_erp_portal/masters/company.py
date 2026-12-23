@@ -652,7 +652,7 @@ def update_company(name, **fields) -> dict:
     return {"name": doc.name}
 
 
-RD_FAILED_FOR = 600  # 后台没问到税务局结果的，十分钟内不再问（日汇总停下时每分钟会重试）
+RD_FAILED_FOR = 600  # 后台没问到税务局结果的，十分钟内同一个税号不再问（一家公司几个分店同税号，一晚只等一次）
 
 
 def _rd_vat(tax_id, *, network=False) -> str:
