@@ -949,6 +949,19 @@ class MasterSync(Base):
         self.assertEqual(self.read_back(key, back, hours=1)["customers"][0]["code"], "C02")
         self.assertNotIn("customers", facts.load(key)["read_meta"]["empty_since"])
 
+    def test_departments_read_back_empty_keep_the_last_list_unless_the_code_table_was_read(self):
+        # 部门（`masters._departments` 按读回的清单停用账本里没有了的）：代码表这次没读出来（部门、仓库、单位同出一张表，都空）
+        # 先沿用上次那份，落库时一条不停用；仓库读到了 = 代码表读到了，部门的空就是真的没有了
+        key = "af714e1f" + "9" * 32
+        departments, warehouses = [{"code": "00", "name": "HQ"}, {"code": "SALE", "name": "Sales"}], [{"code": "01", "name": "Main"}]
+        full = {"version": 2, "customers": CUSTOMERS, "suppliers": SUPPLIERS, "products": PRODUCTS, "warehouses": warehouses,
+                "departments": departments, "facts": self.ACCOUNTS_READ}
+        self.read_back(key, full)
+        unread = self.read_back(key, {**full, "departments": [], "warehouses": []}, hours=1)
+        self.assertEqual((unread["departments"], unread["warehouses"]), (departments, warehouses))
+        self.assertIn("departments", facts.load(key)["read_meta"]["empty_since"])
+        self.assertEqual(self.read_back(key, {**full, "departments": []}, hours=2)["departments"], [])
+
     def test_a_table_that_stays_empty_for_a_day_is_cleared_for_real(self):
         # 账套里真把这几类删光了：连续读空满一天照落（ERP 每天至少整读一次），不会一直停在旧的
         key = "af714e1f" + "4" * 32
