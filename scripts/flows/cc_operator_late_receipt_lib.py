@@ -72,8 +72,8 @@ def prepare(lab, manifest, product):
 
 
 VIEW = (left.VIEW + "const asks=()=>qa('div[data-slot=\"cc-askq\"]').filter(seen).length; "
-        "const listed=()=>new Set(qa('[data-slot=\"cc-op-choose\"] [data-doc]').filter(seen).map(e=>e.dataset.doc)).size; "
-        "const all=()=>({...now(), asks: asks(), listed: listed()}); ")
+        "const onCard=()=>new Set(qa('[data-slot=\"cc-op-choose\"] [data-doc]').filter(seen).map(e=>e.dataset.doc)).size; "
+        "const all=()=>({...now(), asks: asks(), listed: onCard()}); ")
 
 
 def steps(params, camera_code=None):
@@ -84,7 +84,7 @@ def steps(params, camera_code=None):
         {"name": "第一张等人处理", "shot": True, "file": "1-one", "js": JS + VIEW +
          "window.__late=true; await until(()=>count('cc-op-retry')===1,160); await sleep(1500); const got=all(); " + tell(ALONE) + "return got;"},
         {"name": "第二张结果不明", "shot": True, "file": "2-both", "js": JS + VIEW +
-         "await until(()=>asks()===1||listed()===2,240); await sleep(1500); const got=all(); " + tell(BOTH) + "return got;"},
+         "await until(()=>asks()===1||onCard()===2,240); await sleep(1500); const got=all(); " + tell(BOTH) + "return got;"},
         {"name": "第二张补成已入账", "shot": True, "file": "3-late", "js": JS + VIEW +
          f"const hit=await until(()=>{entered},240); await until(()=>count('cc-op-retry')&&!now().stop,60); await sleep(1500); "
          "return {hit, same: !!window.__late, ...all()};"},
