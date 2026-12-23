@@ -69,7 +69,7 @@ from typing import Optional
 # 旧版诚实拒收；不带的照旧按名找 / 建。
 # 27：代录单（``entry_mode = operator``）带到期日 ``due_date_be``（12-22；与直写同一个键、同一份值）：在「เครดิต」格填「到期日 − 单据日」的天数。
 # 旧版代录不收这个键、整单拒收，所以盖 27，派单只交给报过支持 27 的电脑；直写带它照旧盖 21。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27})
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -83,6 +83,10 @@ DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 STOCK_NEGALLOW_PAYLOAD_VERSION = 25
 SERVICE_CHOICE_PAYLOAD_VERSION = 26  # 25 是允许负库存（库存单），两个号并存
 OPERATOR_DUE_DATE_PAYLOAD_VERSION = 27
+# 28 不是载荷的新格式，没有写账件盖这个号：报到它 = 这一版自己写得对「主档没有的包装 + 换算率」的行（换成库存单位后单价跟着换，
+# ``stock_units.sale_price``，缺陷 D-45）。服务端据此原样交票面的单位与换算；没报到的电脑，交单时先换成个数。
+# 必须与那处修法在同一个包里。
+PACK_LINES_PAYLOAD_VERSION = 28
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
