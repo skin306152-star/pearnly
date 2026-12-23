@@ -19,14 +19,16 @@
 这份文件多数页的页单独再读一次（:func:`recount`），多读出来的票补进来；定向重读（:func:`reconcile`）多读出来的同样补，
 不再因为「张数不同」整页丢掉。
 
-漏读买方（2026-12-23，一页三联的油票三遍里一遍漏了两张）：同一卖方的票有的读到买方是本公司、有的买方全空，空着的那一页也在
-:func:`recount` 里单独再读一次，读到同一个买方才补上（:func:`fill_buyers`）；仍没有就是没印，不改、不标。整份一张都没读到买方的看不出来。
+漏读买方（2026-12-23，一页三联的油票单独读 20 遍，5 遍漏买方、4 遍是整页全漏；同级再读一次 5 遍都补回）：靠买方定抵扣 / 定客户的票，
+印了税额而买方全空的，那一页也在 :func:`recount` 里单独再读一次，读到了才补（:func:`fill_buyers`）；仍没有的照实留空，由产品问人。
 """
 import collections
 import copy
 import re
 
 from pearnly_core.claude_ocr import consensus, engine, spec
+from pearnly_core.tax_documents import claude_kinds, codes
+from pearnly_core.tax_documents.amounts import money
 
 # 24 段：一页一票时每段净推进 7 页，读得完 `originals.rules.MAX_PDF_PAGES`（128 页，12-03 由 16 段放宽）
 MAX_SEGMENTS = 24
@@ -295,7 +297,11 @@ def missed(old, new, others):
     return out
 
 
-BUYER_SHARE = 1 / 3  # 实测的样子是一页三张只读到一张（1/3）；多数都读到的归一致性定向重读（``consensus``，够 5 张）
+# 采购：买方定抵不抵进项的种类（按完整税票记的，加上靠买方分完整 / 简易的油票）；普通收据、转账、订单、减项单不靠买方
+BUYER_KINDS = frozenset(kind for kind, code in claude_kinds.TYPES.items() if code == codes.TAX_INVOICE) | {"fuel_receipt"}
+# 销售：只有完整税票必须写明客户；收据兼税票开给散客、不印客户很常见（12-23 语料：一家店 57 张），再读是白读
+CUSTOMER_KINDS = frozenset({"tax_invoice"})
+BUYER_MISSES = 3  # 同一卖方连着几页再读都没读到买方，就当这家的票本来没印，后面的页不再读（一大叠小票逐页再读要几分钟）
 _BUYER = ("buyer_tax", "buyer_name", "buyer_branch", "buyer_branch_text", "buyer_address", "buyer_customer_no")
 
 
@@ -304,21 +310,24 @@ def _buyerless(doc):
     return not any(str(doc.get(field) or "").strip() for field in ("buyer_tax", "buyer_name"))
 
 
-def buyer_pages(documents, own_tax):
-    """漏读买方的嫌疑页（升序）：同一卖方的票有的读到买方是本公司、这张买方全空。没给本公司税号、卖方就是本公司的不算。
-    读到的不到这个卖方的 :data:`BUYER_SHARE` 也不算：大叠小票里只有几张开了抬头，其余本来就没印，逐页再读要几分钟、读不出东西。"""
-    own = consensus._digits(own_tax)
-    if len(own) != 13 or own == "0" * 13:
-        return []
-    seller = lambda doc: consensus._digits(doc.get("seller_tax"))
-    every = collections.Counter(seller(doc) for doc in documents or [])
-    named = collections.Counter(seller(doc) for doc in documents or [] if consensus._digits(doc.get("buyer_tax")) == own)
-    known = {key for key, n in named.items() if key not in ("", own) and n >= every[key] * BUYER_SHARE}
-    return sorted({doc["page"] for doc in documents or [] if type(doc.get("page")) is int and seller(doc) in known and _buyerless(doc)})
+def buyer_pages(read, own_tax):
+    """漏读买方的嫌疑页：``{页: 这页缺买方的卖方税号}``，按页升序。要同时成立：种类靠买方（采购 :data:`BUYER_KINDS`、本公司开出的
+    :data:`CUSTOMER_KINDS`）、印了税额、卖方税号齐全、买方税号与名称都空、本公司税号也没出现在这张票别的栏里。
+    没给本公司税号的不查（分不清采购还是销售）。"""
+    own, kind, out = consensus._digits(own_tax), (read or {}).get("doc_kind"), {}
+    if len(own) != 13 or own == "0" * 13 or kind not in BUYER_KINDS:
+        return out
+    for doc in read.get("documents") or []:
+        seller = consensus._digits(doc.get("seller_tax"))
+        if (type(doc.get("page")) is int and len(seller) == 13 and (seller != own or kind in CUSTOMER_KINDS) and _buyerless(doc)
+                and (money(doc.get("vat")) or 0) > 0 and not claude_kinds.own_buyer(doc, own)):
+            out.setdefault(doc["page"], set()).add(seller)
+    return dict(sorted(out.items()))
 
 
 def fill_buyers(old, new, own_tax):
-    """单独再读一次的 ``new`` 里同一张票读到了买方是本公司的，把买方几栏补给 ``old``；别的栏、已经有买方的票都不动。→ 新的一份 ``old``。
+    """单独再读一次的 ``new`` 里同一张票读到了买方的，把买方几栏补给 ``old``；别的栏、已经有买方的票都不动。→ 新的一份 ``old``。
+    采购的买方必须就是本公司税号；本公司开出的票，买方是别家（有名称，或有 13 位税号）才算。
     同一张 = 两次的合计按次序逐张相同，或票号 / 合计在两边都只有一张；对不准的不补。"""
     own, total = consensus._digits(own_tax), lambda doc: consensus._digits(doc.get("total"))
     in_order = len(old) == len(new) and all(total(a) and total(a) == total(b) for a, b in zip(old, new))
@@ -333,10 +342,17 @@ def fill_buyers(old, new, own_tax):
                     return hits[0]
         return {}
 
+    def usable(found, seller):
+        buyer = consensus._digits(found.get("buyer_tax"))
+        if seller != own:
+            return buyer == own
+        return buyer != own and (len(buyer) == 13 or bool(not buyer and str(found.get("buyer_name") or "").strip()))
+
     out = []
     for at, doc in enumerate(old):
         found = same(at, doc) if _buyerless(doc) else {}
-        if consensus._digits(found.get("buyer_tax")) == own and consensus._digits(found.get("seller_tax")) in ("", consensus._digits(doc.get("seller_tax"))):
+        seller = consensus._digits(doc.get("seller_tax"))
+        if found and usable(found, seller) and consensus._digits(found.get("seller_tax")) in ("", seller):
             doc = dict(doc, **{field: found[field] for field in _BUYER if found.get(field) and not doc.get(field)})
         out.append(doc)
     return out
@@ -388,9 +404,9 @@ def _own(result):
 def recount(result, read_part, checking=None, own_tax=None):
     """单独再读一次的页（同级、不带提示），原来读出的不动、只补缺的，一页只再读一次：
     - 页内少票：张数少于多数页的，多出来的票补进来（:func:`missed`）。同样张数 = 两次独立读法一致，就是这么多；
-    - 漏读买方：同卖方的票有的读到本公司、有的买方全空（:func:`buyer_pages`），读到了才补（:func:`fill_buyers`）。这一页可能就是首读的
-      那一次（单页文件），要另读一次、不拿回同一个检查点（``fresh``）。
-    普通文件（多数页一张、买方都读到或都没印）不触发，原样返回。"""
+    - 漏读买方（:func:`buyer_pages`）：读到了才补（:func:`fill_buyers`）；同一卖方连着 :data:`BUYER_MISSES` 页都没读到就不再为它读。这一页
+      可能就是首读的那一次（单页文件），要另读一次、不拿回同一个检查点（``fresh``）。
+    普通文件（多数页一张、买方都读到）不触发，原样返回。"""
     read = result.get("read")
     if not read or read.get("entry") != "enter":
         return result
@@ -399,19 +415,27 @@ def recount(result, read_part, checking=None, own_tax=None):
     short = dict(short_pages(read.get("documents")))
     checking = checking or _Checking(None, 0)
     # 只有一段的文件，票上的页号是模型写的原样：超出这份文件的不拿去读
-    buyers = {page for page in buyer_pages(read.get("documents"), own_tax) if page >= 1 and page <= (checking.total or page)}
-    pages = sorted((short.keys() | buyers) - set(suspects))
+    buyers = {page: sellers for page, sellers in buyer_pages(read, own_tax).items() if 1 <= page <= (checking.total or page)}
+    pages = sorted((short.keys() | buyers.keys()) - set(suspects))
     if not pages:
         return result
     checking.plan(len(pages) + len(suspects))
-    result = _own(result)
+    result, missing = _own(result), collections.Counter()
     for page in pages:
+        if page not in short and all(missing[seller] >= BUYER_MISSES for seller in buyers[page]):
+            checking.step()
+            continue
         found = _spend(result, read_part(page, page, fresh=True) if page in buyers else read_part(page, page), page)
         docs = result["read"]["documents"]
         if page in buyers:
             where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+            got = set()
             for i, doc in zip(where, fill_buyers([docs[i] for i in where], found, own_tax)):
+                if _buyerless(docs[i]) and not _buyerless(doc):
+                    got.add(consensus._digits(doc.get("seller_tax")))
                 docs[i] = doc
+            for seller in buyers[page]:
+                missing[seller] = 0 if seller in got else missing[seller] + 1
         extras = missed([doc for doc in docs if doc.get("page") == page], found, _numbers(docs, page)) if len(found) > short.get(page, len(found)) else []
         if extras:
             _insert(result, page, extras)
