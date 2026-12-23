@@ -7,5 +7,5 @@
 - 不动的：打印页与原件查看（不是存文件）、CC 对话里的文件、DMS 库存报表（自有签名地址）、控制面。
 - 没有迁移、没有文案。
 
-真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-24 | 37e464bc1 | 未上真机 | 没测到：这笔只改盘点页取导入模板的方式，读码与开相机没动；等拼车窗口安排
-真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-24 | 37e464bc1 | 未上真机 | 没测到：同上（Cowork 盘点页）；等拼车窗口安排
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-24 | eb35bbd00 | 未上真机 | 没测到：这笔只改盘点页取导入模板的方式，读码与开相机没动；等拼车窗口安排
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-24 | eb35bbd00 | 未上真机 | 没测到：同上（Cowork 盘点页）；等拼车窗口安排
