@@ -12,7 +12,7 @@ const PAGE = path.join(__dirname, "../apps/pearnly_dms/pearnly_dms/www/liff/dms-
 const SCRIPT = fs.readFileSync(PAGE, "utf8").match(/<script>\s*(\(function \(\) \{[\s\S]*?\}\)\(\);)\s*<\/script>/)[1];
 const BACK = "?draft=abc&liffClientId=1&liffRedirectUri=x&code=c&state=s";
 
-async function open(search, liff, seconds) {
+async function open(search, liff, seconds, referrer = "") {
   mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const calls = [];
   const elements = { msg: {}, spin: {}, chat: {} };
@@ -27,7 +27,7 @@ async function open(search, liff, seconds) {
   };
   const context = {
     URL, URLSearchParams, setTimeout, setInterval, clearInterval, location, navigator: { language: "zh", userAgent: "Android" },
-    document: { getElementById: (id) => elements[id] },
+    document: { referrer, getElementById: (id) => elements[id] },
     localStorage: { getItem: () => null },
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v) },
     history: { replaceState(_state, _title, url) { location.search = ""; location.pathname = url; } },
@@ -60,6 +60,14 @@ test("signed in but init never settles: the editor opens with that identity, onc
   assert.equal(seen.went[0][2], "", "the sign-in parameters are gone before leaving, so the next page's init sees none");
 });
 
+// 真机（12-23 三星，访问日志）：登录回来先到 BACK 那样的地址，SDK 约 1 秒后自己再跳到只剩 draft 的地址，登录参数只留在来源地址里。
+test("the second hop after sign-in: only the page before carries the sign-in parameters, and the editor still opens", async () => {
+  const seen = await open("?draft=abc", { init: never, isLoggedIn: () => true, getIDToken: () => "tok" }, 5, "https://shop.example/liff/dms-booking" + BACK);
+  assert.deepEqual(seen.asked, [["browser_auth", "tok"]]);
+  assert.equal(seen.went.length, 1);
+  assert.match(seen.went[0][1], /#\/dms\/editor\?draft=abc&editor=booking$/);
+});
+
 test("the account pages go the same way", async () => {
   const seen = await open(BACK.replace("draft=abc", "action=portal"), { init: never, isLoggedIn: () => true, getIDToken: () => "tok" }, 5);
   assert.deepEqual(seen.asked, [["authenticate", "tok"]]);
@@ -75,7 +83,7 @@ test("no identity and init never settles: it says so instead of spinning", async
 
 test("opened from a card inside LINE: a remembered identity is not used before init is done", async () => {
   let done;
-  const seen = await open("?draft=abc", { init: () => new Promise((r) => { done = r; }), isLoggedIn: () => true, getIDToken: () => "old" }, 10);
+  const seen = await open("?draft=abc", { init: () => new Promise((r) => { done = r; }), isLoggedIn: () => true, getIDToken: () => "old" }, 10, "https://liff.line.me/1-a?draft=abc");
   assert.ok(done);
   assert.deepEqual(seen.asked, []);
 });
