@@ -27,7 +27,6 @@ import {
   CHANNEL_FIELDS,
   MAX_PAYMENTS,
   ensureTicket,
-  entered,
   forgetTicket,
   loadConfig,
   loadDraft,
@@ -600,7 +599,6 @@ onMounted(async () => {
       ticket.value = await ensureTicket(nonce.value, mode.value);
       draft = await loadDraft(ticket.value, nonce.value);
     }
-    entered();
     adopt(draft);
     await hydrateGeo();
     stage.value = "ready";

@@ -22,7 +22,7 @@ const storage = (map) => ({
 });
 
 // 一个浏览器：`accepts(token)` 是服务端认不认这张身份令牌；`refuse` 是不认时的回应。
-function browser(page, { token = "", accepts, refuse = { status: 401, message: "dms_booking.line_sign_in_required" }, inClient = false, siteUser = false, cancel = false, checked = false }) {
+function browser(page, { token = "", accepts, refuse = { status: 401, message: "dms_booking.line_sign_in_required" }, inClient = false, siteUser = false, liffId = "1-a", cancel = false, checked = false }) {
   const local = new Map(), session = new Map();
   if (token) local.set("access", "a").set("id", token);
   const seen = { asked: [], logins: [], reloads: 0, shown: "", went: "" };
@@ -46,7 +46,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
       fetch: async (url, options = {}) => {
         const method = String(url).split("?")[0].split(".").pop();
         const ok = (message) => ({ ok: true, status: 200, json: async () => ({ message }) });
-        if (method.endsWith("config")) return ok({ liff_id: "1-a", csrf_token: "x" });
+        if (method.endsWith("config")) return ok({ liff_id: liffId, csrf_token: "x" });
         if (method.endsWith("tasks")) return ok([]);
         if (method !== PAGES[page].auth) return ok({});
         const id = JSON.parse(options.body).id_token;
@@ -169,6 +169,8 @@ test("the parameters of the previous sign-in are not taken into the next one", a
 test("stocktake: not signed in to LINE — a site sign-in is enough; without one it goes to LINE", async () => {
   const site = await browser("erp", { accepts: fresh, siteUser: true }).run();
   assert.deepEqual([site.asked, site.logins], [[""], []]);
+  const without = await browser("erp", { accepts: fresh, siteUser: true, liffId: "" }).run();
+  assert.deepEqual([without.asked, without.logins], [[""], []], "a site without LINE pages");
   const none = await browser("erp", { accepts: fresh }).run();
   assert.deepEqual([none.asked, none.logins.length], [["", "fresh1"], 1]);
 });

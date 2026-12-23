@@ -27,7 +27,7 @@ def _state_store():
 def _identity(ticket):
     who = browser_ticket.resolve(ticket)
     if not who or who["mode"] != "account":
-        browser_api._sign_in_required()
+        browser_api._fail("dms_booking.line_auth_required", 401)
     return who
 
 

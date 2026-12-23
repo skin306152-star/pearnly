@@ -10,26 +10,14 @@
 
 	// 刚因为被拒重新登录过的记号：五分钟内又被拒就不再登，交给页面说清楚，不来回跳。放 localStorage：
 	// 安卓登录回来可能是新标签页。换到票就清掉。
+	// 只在 `init` 成功后读写：SDK 自己也靠 localStorage，用不了时 `init` 先失败。
 	const MARK = "pearnly_line_sign_in_again";
 	const MARK_MS = 5 * 60 * 1000;
 	const RETURNED = ["liffClientId", "liffRedirectUri", "liffOAuth2Error", "code", "state", "error", "error_description"];
 
 	function tried() {
-		try {
-			const age = Date.now() - Number(localStorage.getItem(MARK) || 0);
-			return age >= 0 && age < MARK_MS;
-		} catch (e) {
-			return true; // 记不住就不重登，免得停不下来
-		}
-	}
-
-	function mark(on) {
-		try {
-			if (on) localStorage.setItem(MARK, String(Date.now()));
-			else localStorage.removeItem(MARK);
-		} catch (e) {
-			/* 存不了：`tried` 按登过算 */
-		}
+		const age = Date.now() - Number(localStorage.getItem(MARK) || 0);
+		return age >= 0 && age < MARK_MS;
 	}
 
 	// 登录后回到这一页：去掉上一次登录留在地址里的参数（用过的 code 再带回去没有用）。
@@ -70,7 +58,7 @@
 
 	// LINE 小窗里不能调 `login()`：登录由 `init()` 自己做（LINE 文档），清掉旧令牌重开这一页即可。
 	function again() {
-		mark(true);
+		localStorage.setItem(MARK, String(Date.now()));
 		window.liff.logout();
 		if (window.liff.isInClient()) {
 			// 地址 # 后面若还留着旧令牌（`init` 没成功过），SDK 会再用它，先去掉
@@ -105,7 +93,7 @@
 		}
 		try {
 			const result = await send((signedIn && window.liff.getIDToken()) || "");
-			mark(false);
+			if (ready) localStorage.removeItem(MARK);
 			return result;
 		} catch (error) {
 			if (!error || error.status !== 401) throw error;
