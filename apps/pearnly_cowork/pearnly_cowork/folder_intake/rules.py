@@ -243,7 +243,7 @@ def computers():
 
 def site_computers():
     """我们自己取日志用（`logs_api`，调用方先核过是管理员）：本站每条启用的 Express / MR.ERP 连接上的电脑，形状与挑哪几台同
-    :func:`computers`，不逐条核这个人的岗位与连接使用授权——同 ERP（`pearnly_core.cc_desktop.logs.computers`：核过管理员就列全部）。
+    :func:`computers`，不逐条核这个人的岗位与连接使用授权——同 ERP 取日志（核过管理员就列全部）。
     Administrator 的权限是框架给的、库里没有角色行，按连接逐条核人会被拒（12-23 生产三个 Cowork 站点取不了日志）。"""
     docs = [frappe.get_doc(CONNECTION, name) for name in frappe.get_all(  # loop-query: 一个站点的连接，管理员取日志时才走
         CONNECTION, filters={"enabled": 1, "adapter": ["in", ["express", "mrerp"]], "binding_generation": 0, "client": ["is", "not set"]},
