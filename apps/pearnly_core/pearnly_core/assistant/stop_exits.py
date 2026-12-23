@@ -135,6 +135,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "operator_serial_units": ask("fixed", SERVER, "p2"),
     "operator_pos_day": ask("fixed", SERVER, "p2"),
     "already_entered": ask("fixed", SERVER, "p2"),                      # 再办一次 / 跳过，不预选
+    "held": ask("fixed", SERVER, live=True),                            # 已写进账本、开始前卡上还没答：不入账 / 再写一次，不预选
     "no_longer_waiting": ask("fixed", SERVER, "p2"),                    # 代录列出过、已不在待录清单里（没录成 / 已取消 / 读不到）：照现状说，跳过
     "last_write_result_unknown": ask("fixed", SERVER, live=True),       # 没有入账 / 已入账
     "undecided_items": ask("precheck:any", SERVER, live=True),

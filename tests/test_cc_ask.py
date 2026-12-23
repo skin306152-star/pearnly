@@ -385,7 +385,7 @@ class SourceRules(unittest.TestCase):
         # 没定的项开始前在这张卡里用提问卡一次问完（11-08 生产事故）；11-11 一句话下令：答了只记下，卡上没有开始（开始走写入计划）
         self.assertIn("await operatorActions.remember(input.company, answers, input.task);", start)  # 与预检同一段对话（11-17）
         self.assertNotIn("operatorActions.start", start)
-        self.assertIn("<AskCard questions={questions}", start)
+        self.assertIn("<AskCard key={answered?.round ?? 0} questions={questions}", start)  # 交过一次换新卡，不带上一题的选中
         choose = read("components/tool-uis/operator-choose.tsx")
         self.assertIn("<AskCard questions={questions}", choose)
         self.assertNotIn("<select", choose)
