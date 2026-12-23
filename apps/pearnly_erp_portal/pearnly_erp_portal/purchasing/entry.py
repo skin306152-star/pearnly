@@ -12,7 +12,7 @@ from pearnly_erp_portal.express import push as express_push
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.numbering import service as numbering
-from pearnly_erp_portal.products import line_memory
+from pearnly_erp_portal.products import line_memory, ticket_units
 from pearnly_erp_portal.products import purchase as purchase_items
 from pearnly_erp_portal.purchasing import access, amounts, category_memory, contracts, files, settings
 from pearnly_erp_portal.masters import access as master_access
@@ -24,7 +24,7 @@ HEAD_FIELDS = ("doc_no", "due_date", "currency", "fx_rate", "supplier_tax_id", "
                "requester_user", "notes", "source", "external_ref", "image_sha256", "printed_total", "ocr_review")
 LINE_FIELDS = ("item_type", "product", "product_ref", "description", "code", "barcode", "qty", "unit",
                "unit_price", "discount", "vat_rate", "wht_rate", "category", "subcategory",
-               "warehouse", "new_item")
+               "warehouse", "new_item", "unit_read")
 
 
 def flag(value, default=False):
@@ -282,12 +282,13 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     place = positions.header(payload.get("warehouse"), company=company)
     # 每一行对哪件物料、入不入库（11-06 按行选物料与库存）：没定类型的行按记忆 / 认出的物料预选补上，定了的不动
     open_rows = [row for row in totals["lines"] if not row.get("item_type")]
+    ticket_units.mark_written(open_rows)
     line_memory.fill(open_rows, company=company, direction="purchase",
                      party_tax=payload.get("supplier_tax_id"), party_name=supplier_name, expense=kind in ("expense", "service"),
                      ledger=_ledger(company, day) if open_rows else None)
     rows, created = [], []
     for row in totals["lines"]:
-        row = purchase_items.resolve(dict(row), create=flag(payload.get("auto_create_product"), True),
+        row = purchase_items.resolve(dict(row), create=flag(payload.get("auto_create_product"), True),  # overwrite-ok: 物料的单位在 `line_unit` 里锁住重读才写
                                      currency_rate=rate, company=company, created=created)
         if flag(payload.get("update_stock"), True) and row["item_type"] == "goods" and not row.get("product"):
             frappe.throw(_("Please select an Item"))

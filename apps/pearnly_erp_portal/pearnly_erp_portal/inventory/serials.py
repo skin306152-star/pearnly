@@ -72,12 +72,12 @@ def tracked(products, company) -> set:
                               limit_page_length=len(names)))
 
 
-def _base_qty(line):
+def _base_qty(line, company):
     """这一行的基本单位数量，必须是整数（一台一台算）。"""
     from pearnly_erp_portal.inventory import stock
 
     product = frappe.get_doc(PRODUCT, line["product"])
-    _base, factor = stock.resolve_factor(product, line.get("unit"))
+    _base, factor = stock.resolve_factor(product, line.get("unit"), company)
     qty = frappe.utils.flt(line["qty"]) * frappe.utils.flt(factor)
     if qty <= 0 or abs(qty - round(qty)) > 1e-9:
         frappe.throw(_(WHOLE_UNITS))
@@ -143,7 +143,7 @@ def apply(*, lines, movement_type, ref_type, ref_id, company, posting_date=None)
         if line.get("product") not in products:
             continue
         entries = [entry for entry in (line.get("serials") or []) if isinstance(entry, dict)]
-        if len(entries) != _base_qty(line):
+        if len(entries) != _base_qty(line, company):
             frappe.throw(_(QTY_MISMATCH))
         for entry in entries:
             if movement_type in IN_TYPES and not entry.get("serial"):
@@ -187,7 +187,7 @@ def transfer(*, lines, warehouse, to_warehouse, ref_type, ref_id, company, posti
         if line.get("product") not in products:
             continue
         entries = [entry for entry in (line.get("serials") or []) if isinstance(entry, dict)]
-        if len(entries) != _base_qty(line):
+        if len(entries) != _base_qty(line, company):
             frappe.throw(_(QTY_MISMATCH))
         for entry in entries:
             unit = _unit(entry.get("serial"))

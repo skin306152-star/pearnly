@@ -100,7 +100,7 @@ class Serials(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         for target, value in (("tracked", lambda products, company=None: {p for p in products if p in self.tracked}),
-                              ("_base_qty", lambda line: int(line["qty"]))):
+                              ("_base_qty", lambda line, company: int(line["qty"]))):
             patcher = mock.patch.object(S, target, value)
             patcher.start()
             self.addCleanup(patcher.stop)

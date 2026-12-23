@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.products import contracts, service
+from pearnly_erp_portal.products import contracts, service, ticket_units
 from pearnly_erp_portal.masters import access as master_access
 
 
@@ -14,6 +14,7 @@ def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
     （单据保存后回填来由，`purchasing.entry`）。"""
     guard.require("purchase.write")
     fresh = bool(line.pop("new_item", None))
+    read = bool(line.pop(ticket_units.READ, None))
     if line.get("item_type", "goods") == "service":
         return line
     name = line.get("product")
@@ -59,9 +60,9 @@ def resolve(line, *, create=True, currency_rate=1, company=None, created=None):
         if not item.is_active:
             frappe.throw(_("Item is disabled"))
         line.update(product=name, code=item.code, barcode=item.barcode,
-                    unit=line.get("unit") or item.base_unit or item.unit)
+                    unit=ticket_units.line_unit(item, line.get("unit"), company, written=auto or read))  # overwrite-ok: 里面锁住物料重读，仍没人写过单位才写
         if auto:
             from pearnly_erp_portal.masters.selection import own_unit
 
-            line["unit"] = own_unit(item, line["unit"])
+            line["unit"] = own_unit(item, line["unit"]) if line["unit"] else line["unit"]
     return line

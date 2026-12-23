@@ -253,6 +253,10 @@ def _choice_subject(kind, subject, names) -> str:
         return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
     if kind == "negallow" and "|" in subject:
         return subject.rsplit("|", 1)[1]  # 新建物料的允许负库存（12-17）：归类键同存货题「方向|对方|品名」，写成品名
+    if kind == "unit" and subject.startswith("own|unit|"):
+        # 收单里已有物料的票面单位（`products.ticket_units`）：写成「物料名 · 票面单位」，不露内部编号
+        product, unit = subject[len("own|unit|"):].split("|")[:2]
+        return " · ".join(part for part in (names.get(("product", product)) or "", unit) if part)
     if kind == "unit" and "|" in subject:
         # 单位：已有物料（``账套|unit|方向|物料码|票面单位``）写成「物料码 · 票面单位」，新物料（归类键同存货题）写成品名（12-22）
         return " · ".join(subject.rsplit("|", 2)[1:]) if "|unit|" in subject else subject.rsplit("|", 1)[1]
@@ -270,6 +274,10 @@ def _choice_rows(row, sets) -> list:
 
     names = {item["key"]: item.get("label") or item["key"] for item in sets or () if item.get("key")}
     remembered = choices.listing(row.name)
+    asked = {item.subject.split("|")[2] for item in remembered if str(item.subject or "").startswith("own|unit|")}
+    if asked:  # 已有物料的票面单位那几条：物料名一次取回
+        names.update({("product", found.name): found.product_name for found in frappe.get_all(
+            "ERP Product", filters={"name": ["in", sorted(asked)]}, fields=["name", "product_name"], limit_page_length=len(asked))})
     # 谁定的：一批人一次取回显示名（同共用的人名规则），不在循环里逐行查
     people = display_names(item.chosen_by for item in remembered)
     out = []

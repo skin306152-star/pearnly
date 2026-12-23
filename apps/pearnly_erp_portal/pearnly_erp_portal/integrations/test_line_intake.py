@@ -937,11 +937,10 @@ class Payload(Base):
         payload = intake.build_payload(doc)
         self.assertEqual((payload["payment_date"], payload["price_includes_vat"]), ("2026-05-27", True))
 
-    def test_a_ticket_unit_the_item_does_not_have_becomes_the_item_base_unit_with_the_same_quantity(self):
-        """12-14 问题 D（主会话审定）：物料建档后单位被 Express 读回改成 แพค，同物料第二张起票面仍写 รีม，ERP 入库按人手填的单位严格换算、
-        整张拒。收单交单（LINE 保存、CC 引导直写、代录、开始前卡片）与 LINE「编辑」打开网页的预填都经 `build_payload`：行上有物料、单位来自票面、
-        不在物料单位表里 → 换成物料的基本单位、数量照原样（`own_unit`，同 ERP 按品名自动认物料、CC 写 Express）。在单位表里的照旧。"""
-        product = SimpleNamespace(base_unit="แพค", unit="แพค", units=[SimpleNamespace(unit_name="กล่อง")])
+    def test_a_ticket_unit_the_item_does_not_have_stays_until_someone_says_how_to_record_it(self):
+        """12-23 D-39：票面单位不在物料单位表里，不替人换（12-14 曾换成基本单位、数量照原样：2 打写成 2 个）。没答过照票面留着；答了按哪个
+        单位记就写那个单位；填了换算的仍写票面单位（库存与写账件按换算算）。在单位表里的、新物料的照旧。"""
+        product = SimpleNamespace(name="P-1", base_unit="แพค", unit="แพค", units=[SimpleNamespace(unit_name="กล่อง")])
         self.enterContext(patch.object(frappe.db, "exists", create=True, side_effect=lambda doctype, name=None: name == "P-1"))
         self.enterContext(patch.object(frappe, "get_doc", create=True, side_effect=lambda doctype, name: product))
         chosen = json.dumps({"lines": [{"item_type": "goods", "product": "P-1", "decided": True},
@@ -952,12 +951,13 @@ class Payload(Base):
                 {"description": "Paper A4 box", "qty": 1, "unit": "กล่อง", "unit_price": 50},
                 {"description": "New thing", "qty": 2, "unit": "ชิ้น", "unit_price": 5}]
         for direction, face in (("purchase", {"supplier_name": "Acme"}), ("sales", {"buyer_name": "Big C"})):
-            doc = _doc(direction=direction, party="@doc", line_choices=chosen,
-                       result=json.dumps({**face, "doc_no": "INV-1", "doc_date": "2026-12-14", "lines": rows}))
-            lines = intake.build_payload(doc)["lines"]
-            with self.subTest(direction=direction):
-                self.assertEqual([(line.get("unit"), line.get("qty")) for line in lines],
-                                 [("แพค", 3), ("กล่อง", 1), ("ชิ้น", 2)])  # 换成基本单位、数量照原样；单位表里有的、新物料的照旧
+            for told, wanted in (("", "รีม"), ("แพค", "แพค"), ("factor:5", "รีม"), ("factor:0", "รีม"), ("โหล", "รีม")):
+                doc = _doc(direction=direction, party="@doc", line_choices=chosen,
+                           result=json.dumps({**face, "doc_no": "INV-1", "doc_date": "2026-12-14", "lines": rows}))
+                with self.subTest(direction=direction, told=told), \
+                        patch("pearnly_erp_portal.products.ticket_units.answer_of", return_value=told):
+                    lines = intake.build_payload(doc)["lines"]
+                    self.assertEqual([(line.get("unit"), line.get("qty")) for line in lines], [(wanted, 3), ("กล่อง", 1), ("ชิ้น", 2)])
 
     def test_every_way_a_ticket_is_handed_in_builds_its_lines_through_the_one_payload(self):
         """问题 D 的换法只在 `build_payload` 一处：LINE 复核卡保存（`save_card`）、LINE「编辑」打开网页（`open_for_edit`）、CC 引导直写 / 代录交单

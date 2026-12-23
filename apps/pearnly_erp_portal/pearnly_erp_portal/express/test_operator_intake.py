@@ -402,7 +402,7 @@ class Precheck(Base):
                "items": [{"kind": "payment", "subject": "p", "source": "remembered", "value": "cash"}]}
         menu = {"kind": "mrerp_menu", "subject": "sales", "label": "sales", "value": "", "source": "",
                 "options": [{"code": "IV", "name": ""}, {"code": "CS", "name": ""}]}
-        self.rows["LI-7"] = SimpleNamespace(**vars(row), result=json.dumps({"doc_date": "2026-11-18"}))
+        self.rows["LI-7"] = SimpleNamespace(**vars(row), line_choices=None, result=json.dumps({"doc_date": "2026-11-18"}))
         frappe.db.get_value.side_effect = lambda doctype, name, fields=None, **kw: (
             json.dumps({"doc_date": "2026-11-18"}) if (doctype, fields) == (intake.DOCTYPE, "result") else None)
         picks, bodies = [], []

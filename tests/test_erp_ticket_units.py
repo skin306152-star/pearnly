@@ -1,0 +1,157 @@
+"""票面单位与 ERP 物料单位（`products.ticket_units`，12-23 D-38 / D-39）：系统默认的单位不当成写过的；对不上的不换、要问。"""
+import ast
+import pathlib
+import sys
+import types
+import unittest
+from decimal import Decimal
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+for app in ("pearnly_core", "pearnly_erp_portal"):
+    sys.path.insert(0, str(ROOT / "apps" / app))
+
+try:
+    import frappe  # noqa: F401
+except ImportError:
+    sys.modules["frappe"] = types.ModuleType("frappe")
+
+from pearnly_erp_portal.products import ticket_units  # noqa: E402
+
+
+class Unstated(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(ticket_units, "default_unit", return_value="ชิ้น"))
+
+    def test_the_default_unit_nobody_wrote_counts_as_no_unit(self):
+        made = {"express_code": None, "unit": None, "base_unit": "ชิ้น"}
+        self.assertTrue(ticket_units.unstated(made, "ชิ้น"))
+        self.assertTrue(ticket_units.unstated(made, ""))
+
+    def test_a_unit_someone_wrote_is_kept_even_when_it_is_the_default_one(self):
+        self.assertFalse(ticket_units.unstated({"unit": "ชิ้น", "base_unit": "ชิ้น"}, "ชิ้น"))
+        self.assertFalse(ticket_units.unstated({"unit": None, "base_unit": "กล่อง"}, "กล่อง"))
+        self.assertFalse(ticket_units.unstated({"unit": None, "base_unit": "ชิ้น"}, "โหล"))  # 行上写了别的
+        self.assertFalse(ticket_units.unstated({"unit": None, "base_unit": "ชิ้น", "express_code": "P1"}, "ชิ้น"))  # Express 的物料
+
+
+class LineUnit(unittest.TestCase):
+    """提交时行上写什么单位：凭是谁写的，不凭它等不等于默认值。"""
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(ticket_units, "default_unit", return_value="ชิ้น"))
+
+    def unit(self, unit, *, stated=None, written=False, ledger=True):
+        item = types.SimpleNamespace(name="P-1", unit=stated, base_unit="ชิ้น", express_code=None, units=[])
+        selection = types.ModuleType("pearnly_erp_portal.masters.selection")
+        selection.own_unit = lambda item, unit: unit or item.base_unit
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.masters.selection": selection}), \
+                mock.patch.object(ticket_units, "_ledger", return_value=ledger), \
+                mock.patch.object(ticket_units.frappe, "db", mock.MagicMock(), create=True) as db:
+            db.get_value.return_value = {"unit": stated, "base_unit": "ชิ้น"}
+            return ticket_units.line_unit(item, unit, "CO-1", written=written), [call.args for call in db.set_value.call_args_list]
+
+    def test_a_unit_nobody_wrote_is_left_blank_on_the_line(self):
+        self.assertEqual(self.unit(""), ("", []))
+        self.assertEqual(self.unit("", ledger=False), ("ชิ้น", []))  # 没接账本的公司没有人来问：照旧显示
+        self.assertEqual(self.unit("", stated="ชิ้น"), ("ชิ้น", []))  # 有人写过的照用
+
+    def test_the_default_unit_printed_on_the_ticket_is_recorded_as_written(self):
+        self.assertEqual(self.unit("ชิ้น", written=True), ("ชิ้น", [("ERP Product", "P-1", "unit", "ชิ้น")]))
+        self.assertEqual(self.unit("ชิ้น"), ("ชิ้น", []))  # 网页选物料带出来的默认值：不算有人写过
+
+    def test_an_older_line_carrying_the_copied_default_is_asked_once(self):
+        """以前提交的单分不清是票面写的还是系统补的：物料的单位没人写过就当没写，请人选；选过之后不再问。"""
+        self.assertEqual(ticket_units.sent_unit({"unit": None, "base_unit": "ชิ้น"}, "ชิ้น"), "")
+        self.assertEqual(ticket_units.sent_unit({"unit": "กล่อง", "base_unit": "กล่อง"}, ""), "กล่อง")
+
+
+    def test_a_unit_picked_meanwhile_is_not_overwritten(self):
+        item = types.SimpleNamespace(name="P-1", unit=None, base_unit="ชิ้น", express_code=None, units=[])
+        selection = types.ModuleType("pearnly_erp_portal.masters.selection")
+        selection.own_unit = lambda item, unit: unit
+        db = mock.MagicMock()
+        db.get_value.return_value = {"unit": "กล่อง", "base_unit": "กล่อง"}
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.masters.selection": selection}), \
+                mock.patch.object(ticket_units.frappe, "db", db, create=True):
+            ticket_units.line_unit(item, "ชิ้น", "CO-1", written=True)
+        self.assertTrue(db.get_value.call_args.kwargs["for_update"])
+        db.set_value.assert_not_called()
+
+    def test_rows_with_a_unit_and_no_item_yet_are_marked_before_the_item_is_filled_in(self):
+        rows = [{"unit": "ชิ้น"}, {"unit": ""}, {"unit": "ชิ้น", "product": "P-1"}]
+        ticket_units.mark_written(rows)
+        self.assertEqual([bool(row.get(ticket_units.READ)) for row in rows], [True, False, False])
+
+
+class Adopted(unittest.TestCase):
+    def test_the_picked_unit_changes_the_lines_of_this_document_only_by_name(self):
+        """按行名改这一张单的行：明细表的物料列没有索引，按物料更新会扫整张表、一路加锁，别人同时交单要等。"""
+        source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text(encoding="utf-8")
+        body = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "adopt_units")
+        writes = [node for node in ast.walk(body) if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in ("set_value", "sql", "update")
+                  and getattr(node.func, "attr", "") != "get_value"]
+        self.assertEqual(sorted(ast.unparse(node.args[1]) for node in writes), ["row.product", "same.name"])
+
+
+class Settle(unittest.TestCase):
+    item = types.SimpleNamespace(name="P-1", base_unit="ชิ้น", unit="ชิ้น", units=[types.SimpleNamespace(unit_name="กล่อง")])
+
+    def settle(self, unit, told=""):
+        selection = types.ModuleType("pearnly_erp_portal.masters.selection")
+        selection.units_of = lambda item: ["ชิ้น", "กล่อง"]
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.masters.selection": selection}), \
+                mock.patch.object(ticket_units, "answer_of", return_value=told):
+            return ticket_units.settle("CO-1", self.item, unit)
+
+    def test_units_of_the_item_and_other_spellings_are_not_asked(self):
+        self.assertEqual(self.settle("กล่อง"), ("กล่อง", False))
+        self.assertEqual(self.settle("PCS"), ("ชิ้น", False))
+        self.assertEqual(self.settle(""), ("", False))
+
+    def test_another_unit_is_asked_until_answered_and_never_swapped(self):
+        self.assertEqual(self.settle("โหล"), ("โหล", True))
+        self.assertEqual(self.settle("โหล", "factor:12"), ("โหล", False))
+        self.assertEqual(self.settle("โหล", "กล่อง"), ("กล่อง", False))
+        self.assertEqual(self.settle("โหล", "ถุง"), ("โหล", True))  # 答过的单位物料已经没有了：再问
+
+    def test_the_conversion_is_only_what_a_person_filled_in(self):
+        for told, wanted in (("factor:12", Decimal(12)), ("factor:0.5", Decimal("0.5")), ("factor:0", None), ("factor:x", None), ("กล่อง", None), ("", None)):
+            with self.subTest(told=told), mock.patch.object(ticket_units, "answer_of", return_value=told):
+                self.assertEqual(ticket_units.factor_of("CO-1", "P-1", "โหล", "ชิ้น"), wanted)
+        self.assertEqual([ticket_units.problem(["ชิ้น"], value) for value in ("ชิ้น", "factor:12")], ["", ""])
+        self.assertTrue(all(ticket_units.problem(["ชิ้น"], value) for value in ("", "โหล", "factor", "factor:0", "factor:-1", "factor:abc")))
+        self.assertEqual([bool(ticket_units.problem(["ชิ้น"], "factor:" + number)) for number in ("0.3333", "12.50000", "0.33333", "1.00001")],
+                         [False, False, True, True])  # Express 换算率那一栏只存 4 位小数
+
+    def test_a_conversion_counts_only_for_the_base_unit_it_was_filled_in_for(self):
+        self.assertNotEqual(ticket_units.subject("P-1", "โหล", "ชิ้น"), ticket_units.subject("P-1", "โหล", "กล่อง"))
+
+
+class HandedOver(unittest.TestCase):
+    def test_the_computer_gets_the_quantity_and_the_price_in_the_base_unit(self):
+        """填了换算的行换成基本单位的数量，单价跟着换、金额不变，不带换算率（代录不看它，赊销直写只换数量，D-45）；别的行不动。"""
+        rows = [{"qty": "2.00", "unit": "โหล", "factor": "12.00", "unit_price": "60.0000", "amount": "120.00"},
+                {"qty": "1.00", "unit": "ลัง", "factor": "24.00", "unit_price": "10.0000", "amount": "10.00"}]
+        out = ticket_units.in_base_units({"items": rows}, {0: ("ชิ้น", Decimal(12))})["items"]
+        self.assertEqual(out, [{"qty": "24", "unit": "ชิ้น", "unit_price": "5.0000", "amount": "120.00"}, rows[1]])
+        self.assertEqual(rows[0]["qty"], "2.00")
+
+    def test_the_amount_never_changes_whatever_the_conversion_is(self):
+        for factor, qty, price in (("2.5", "5", "4.0000"), ("7", "14", "1.4286"), ("12", "24", "0.8333"), ("0.5", "1", "20.0000"), ("0.3333", "0.6666", "30.0030")):
+            with self.subTest(factor=factor):
+                row = {"qty": "2.00", "unit": "โหล", "factor": format(Decimal(factor), ".2f"), "unit_price": "10.0000", "amount": "20.00"}
+                out = ticket_units.in_base_units({"items": [row], "total": "21.40"}, {0: ("ชิ้น", Decimal(factor))})
+                self.assertEqual((out["items"][0]["qty"], out["items"][0]["unit_price"], out["items"][0]["amount"], out["total"]),
+                                 (qty, price, "20.00", "21.40"))
+
+    def test_mr_erp_gets_the_quantity_in_the_base_unit_and_the_same_amount(self):
+        from pearnly_erp_portal.mrerp import contracts
+
+        self.assertEqual(contracts._base_qty({"qty": "2.00", "price": "50.0000", "amount": "100.00", "factor": "12"}),
+                         {"qty": "24", "unit_price": "4.1667"})
+        self.assertEqual(contracts._base_qty({"qty": "2.00", "price": "50.0000", "amount": "100.00"}), {"qty": "2.00", "unit_price": "50.0000"})
+
+
+if __name__ == "__main__":
+    unittest.main()

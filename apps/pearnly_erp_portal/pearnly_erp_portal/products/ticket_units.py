@@ -1,0 +1,181 @@
+"""票面单位与 ERP 物料单位对不上时怎么办（D-38 / D-39，12-23）。程序不换算、不猜：人答过就照答的，没答过就问 / 拒。
+
+- 已有物料、票面单位不是它的单位：收单自己出一题（`express.operator.intake_items`），选项是这件物料的各单位加「填换算」
+  （1 票面单位 = 几个基本单位，由人填），按「物料 × 票面单位」记在公司的选择里（类别 ``unit``）。选了单位 = 按那个单位记、数量照票面；
+  填了换算 = 单据行仍写票面单位，ERP 出入库与写账件都按它算（:func:`factor_of`）。
+- 随单自动建的物料：票面没写单位时，数据库给 ``base_unit`` 补了默认值，那不是谁写的。单位是谁给的凭来源记，不凭数值认（主会话 12-23）：
+  · 单据行的「单位」空着 = 票面没写（:func:`line_unit` 不把默认单位抄上去）；物料的「单位」空着 = 没人写过；
+  · 票面后来真写了那个默认单位的，当场记到物料的「单位」上，从此就是有人写过的；
+  · 写账当作没写，用人选的单位，没选过就停下问；人选的写回物料与那一行。
+  这以前提交的单，行上已抄了默认单位、分不清：物料的「单位」仍空着的一律当没写，多问一次，不猜（:func:`unstated`）。
+"""
+from decimal import ROUND_HALF_UP, Decimal
+
+import frappe
+
+from pearnly_core.express_rules.push import book_questions as unit_rules
+
+PRODUCT = "ERP Product"
+KIND = unit_rules.UNIT
+PREFIX = "own|unit|"
+VALUE_MAX = 60
+FACTOR_PLACES = 4
+READ = "unit_read"  # 收单行上的记号：单位是票面读来的（不是物料带出来的默认值），提交时用完即去，不存
+
+
+def default_unit() -> str:
+    """数据库给「基本单位」补的默认值。"""
+    field = frappe.get_meta(PRODUCT).get_field("base_unit")
+    return str(getattr(field, "default", None) or "").strip()
+
+
+def unstated(product, unit="") -> bool:
+    """这件物料的单位没人写过：没有 Express 码、「单位」空着、基本单位还是系统默认的那个，行上的单位（``unit``）也只是抄了它。"""
+    product = product or {}
+    base, unit = str(product.get("base_unit") or "").strip(), str(unit or "").strip()
+    return not product.get("express_code") and not str(product.get("unit") or "").strip() \
+        and unit in ("", base) and (not base or base == default_unit())
+
+
+def _ledger(company) -> bool:
+    """这家公司接着账本（写账前会问单位）。没接的没有人来问，行上照旧显示物料的单位。"""
+    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "mrerp_enabled"], as_dict=True) if company else None
+    return bool(row and (row.express_enabled or row.mrerp_enabled))
+
+
+def line_unit(product_doc, unit, company, *, written=False):
+    """提交时明细行写什么单位。写了的照写；没写的用物料的单位，物料的单位也没人写过、公司又接着账本时留空，等人选。
+    ``written``：这个单位确实是票面 / 人写的（收单带 :data:`READ`，或行上没选物料）——写的正是没人写过的那个默认单位时记到物料上，
+    从此算有人写过。网页选物料时单位框是带出来的默认值，不算写过。"""
+    from pearnly_erp_portal.masters.selection import own_unit
+
+    known = {"express_code": getattr(product_doc, "express_code", None), "unit": product_doc.unit, "base_unit": product_doc.base_unit}
+    if str(unit or "").strip():
+        unit = own_unit(product_doc, unit) if written else unit  # 「pcs」也是写了「ชิ้น」
+        if written and unstated(known, unit) and unstated(frappe.db.get_value(
+                PRODUCT, product_doc.name, ["express_code", "unit", "base_unit"], as_dict=True, for_update=True), unit):
+            # 锁住重读仍没人写过才记：同时有人在别的单上选了单位（`express.push.adopt_units`）的不盖
+            frappe.db.set_value(PRODUCT, product_doc.name, "unit", str(unit).strip(), update_modified=False)
+        return unit
+    if unstated(known) and _ledger(company):
+        return ""
+    return own_unit(product_doc, unit)
+
+
+def mark_written(rows) -> None:
+    """还没对到物料、写着单位的行：单位是票面 / 人写的。按记忆补上物料（`products.line_memory.fill`）之前记，补了就分不清是不是带出来的。"""
+    for row in rows or []:
+        if row.get("unit") and not row.get("product"):
+            row[READ] = 1
+
+
+def former_base(product, unit) -> bool:
+    """系统默认的那个单位，这件物料以前按 1 个过过账（人选单位之前的单）：选的单位说的就是同一个数量，旧单退货、写账照 1 算。"""
+    return bool(product and unit and unit == default_unit()
+                and not frappe.db.exists("ERP Product Unit", {"parenttype": PRODUCT, "parent": product, "unit_name": unit})
+                and frappe.db.exists("ERP Stock Movement", {"product": product, "unit": unit, "factor": 1}))
+
+
+def sent_unit(product, unit, name=None) -> str:
+    """写账件里这一行的单位：没人写过的给空（要人选），没写而物料的单位有人写过的用物料的。``name``：物料——以前提交的单行上抄着
+    默认单位，后来别的单替这件物料选了单位：这一行也用选的（:func:`former_base`）。"""
+    product, unit = product or {}, str(unit or "").strip()
+    if unstated(product, unit):
+        return ""
+    base, sale = (str(product.get(key) or "").strip() for key in ("base_unit", "unit"))
+    if unit and unit not in (base, sale) and former_base(name, unit):
+        return base or sale
+    return unit or base or sale
+
+
+def _same(one, other) -> bool:
+    """同一个单位的两种写法（空白、大小写、「pcs / ชิ้น」这类固定对照）。"""
+    if unit_rules.norm(one) == unit_rules.norm(other):
+        return True
+    known = [unit_rules.UNIT_FALLBACK.get(str(value or "").strip().lower(), "") for value in (one, other)]
+    return bool(known[0]) and known[0] == known[1]
+
+
+def spelled(units, unit) -> str:
+    """票面单位是这几个单位里某一个的另一种写法 → 那一个；不是回空。"""
+    return next((name for name in units if _same(name, unit)), "")
+
+
+def subject(product, unit, base) -> str:
+    """归类键带上物料的基本单位：填的换算是「几个基本单位」，基本单位改了旧答案就不算，重新问。"""
+    return f"{PREFIX}{product}|{unit_rules.norm(unit)}|{unit_rules.norm(base)}"
+
+
+def base_of(product) -> str:
+    """物料的基本单位（没有回售卖单位，同 `inventory.stock.resolve_factor`）。``product``：文档或取出的那一行。"""
+    return str(getattr(product, "base_unit", None) or getattr(product, "unit", None) or "").strip()
+
+
+def options(units) -> list:
+    """这件物料的各单位 + 「填换算」（形状同写账规则的单位题 `line_basis`）。"""
+    return [*({"code": name, "name": name} for name in units), {"code": unit_rules.FACTOR, "entry": dict(unit_rules.NUMBER_ENTRY)}]
+
+
+def problem(units, value) -> str:
+    """答案能不能收。换算率超过 4 位小数的不收：Express 换算率那一栏只存 4 位（D-48），收了就和账本对不上。"""
+    found = unit_rules.answer_problem({"options": options(units)}, value) or ("too_long" if len(str(value)) > VALUE_MAX else "")
+    code, _sep, number = str(value or "").strip().partition(":")
+    if not found and code == unit_rules.FACTOR and -Decimal(number.strip()).normalize().as_tuple().exponent > FACTOR_PLACES:
+        return "entry_out_of_range"
+    return found
+
+
+def answer_of(company, product, unit, base) -> str:
+    """这家公司对这件物料、这个票面单位答过的（单位名，或 ``factor:<几个基本单位>``）；没答过回空。"""
+    from pearnly_erp_portal.express import choices
+
+    return choices.chosen(company, KIND, subject(product, unit, base)) if company and product and str(unit or "").strip() else ""
+
+
+def factor_of(company, product, unit, base):
+    """人填的换算（1 票面单位 = 几个基本单位）；没填过回 None。"""
+    code, _sep, number = answer_of(company, product, unit, base).partition(":")
+    value = unit_rules._dec(number) if code == unit_rules.FACTOR else Decimal(0)
+    return value if value > 0 else None
+
+
+def posted_factor(document, product, unit):
+    """这张单过账时库存流水按几个基本单位动的（流水上留着基本单位数量）：写账晚于过账，这期间答案被删被改也按过账那次写。没有回 None。"""
+    rows = frappe.get_all("ERP Stock Movement", filters={"ref_id": document, "product": product, "unit": unit},
+                          fields=["qty", "qty_base"], order_by="creation asc", limit_page_length=1) if document else []
+    qty, base = (unit_rules._dec(rows[0].qty), unit_rules._dec(rows[0].qty_base)) if rows else (Decimal(0), Decimal(0))
+    return abs(base / qty) if qty and base else None
+
+
+def in_base_units(payload, told) -> dict:
+    """人填了换算的行（``told``：``{行序号: (基本单位, 换算率)}``）交给电脑前换成基本单位的数量，单价按行金额反推，不带换算率：Express 里没有这个单位，
+    电脑本来就按库存单位写；代录照数量输入、不看换算率，赊销直写换了数量却不换单价（缺陷 D-45）。金额不变。"""
+    if not told:
+        return payload
+    items = [dict(item) for item in payload.get("items") or []]
+    for index, (base, factor) in told.items():
+        item = items[index] if index < len(items) else {}
+        qty, amount = (unit_rules._dec(item.get(key)) for key in ("qty", "amount"))
+        if factor > 0 and factor != 1 and qty and item.get("amount") not in (None, ""):
+            item.pop("factor", None)
+            item.update(qty=unit_rules._num(qty * factor), unit=base, unit_price=format((amount / (qty * factor)).quantize(Decimal("0.0001"), ROUND_HALF_UP), "f"))
+    return {**payload, "items": items}
+
+
+def settle(company, product_doc, unit) -> tuple:
+    """收单行的票面单位 → ``(行上写的单位, 要不要问)``。物料的单位、同一个单位的另一种写法、答过的都不问；没答过照票面留着、要问。"""
+    from pearnly_erp_portal.masters.selection import units_of
+
+    unit, units = str(unit or "").strip(), units_of(product_doc)
+    if not unit or not units or unit in units:
+        return unit, False
+    known = spelled(units, unit)
+    if known:
+        return known, False
+    answer = answer_of(company, product_doc.name, unit, base_of(product_doc))
+    if answer and not problem(units, answer):
+        return (unit if answer.partition(":")[0] == unit_rules.FACTOR else answer), False
+    return unit, True
+
+
+__all__ = ["KIND", "PREFIX", "READ", "answer_of", "base_of", "default_unit", "factor_of", "former_base", "in_base_units", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "unstated"]

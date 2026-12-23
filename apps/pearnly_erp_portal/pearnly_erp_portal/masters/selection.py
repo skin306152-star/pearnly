@@ -126,9 +126,14 @@ def units_of(product_doc) -> list:
 
 
 def own_unit(product_doc, unit):
-    """按品名自动认出的商品，明细的单位（票面读的）不是这个商品的单位时换成商品的基本单位 —— 与人在页面上选商品时
-    一样（`sales-form.js` / `purchase-form.js` 的 on_select）。人选了商品、填了单位的照旧按商品单位表核（不随手换算）。"""
-    return unit if unit and unit in units_of(product_doc) else (product_doc.base_unit or product_doc.unit or unit)
+    """按品名自动认出的商品，明细没写单位的用商品的基本单位；同一个单位的另一种写法换成商品的写法。票面写了别的单位的照票面留着，
+    由 `inventory.stock.resolve_factor` 按商品单位表核：不换成商品的单位（12-23 D-39：2 打曾被写成 2 个）。"""
+    from pearnly_erp_portal.products import ticket_units
+
+    units = units_of(product_doc)
+    if unit and unit not in units:
+        return ticket_units.spelled(units, unit) or unit
+    return unit or product_doc.base_unit or product_doc.unit or unit
 
 
 def match_product(description, company=None):
