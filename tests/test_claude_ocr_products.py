@@ -415,6 +415,31 @@ class LongFiles(unittest.TestCase):
                 self.assertEqual([d["buyer_tax"] for d in got["read"]["documents"]], [own] * 3)
         self.assertEqual(len(local), 2)
 
+    def test_cowork_reads_a_missed_buyer_again_without_changing_its_request(self):
+        """Cowork 的本公司税号原来只在读完后用（12-23 审查：没传下去，补读买方在 Cowork 不触发）。两条路都要触发，请求与检查点键照旧不带税号。"""
+        from pearnly_cowork.ocr.execution import claude
+
+        own = "0105546099991"
+        blank = doc(page=1, invoice_number="N1", total="107.00", vat="7.00", subtotal="100.00", seller_tax="0105546015062", buyer_tax=None, buyer_name=None)
+        answers = [outcome(voucher(blank)), outcome(voucher(dict(blank, buyer_tax=own, buyer_name="บริษัท ผู้ซื้อ จำกัด")))]
+        sent = []
+
+        def post(path, body, timeout):
+            sent.append(body)
+            return answers[len(sent) - 1] | {"page_total": 1} | ({"page_range": body["page_range"]} if "page_range" in body else {})
+        with patch.object(client, "internal", side_effect=post):
+            text, _evidence = claude.recognize_original(("s/originals/CWS-x.jpg", "f" * 64), "a.jpg", 1, 2026, own_tax=own)
+        self.assertEqual([body["own_tax"] for body in sent], [None, None])
+        self.assertIn(own, text)
+        self.assertIn(f"claude:voucher:original:{'f' * 64}:", CHECKPOINTS)
+        CHECKPOINTS.clear()
+        local = []
+        with patch.object(client, "prepare", return_value=[("image/jpeg", b"x")]), patch.object(client.page_prep, "total", return_value=1), \
+                patch.object(client, "_remote", side_effect=lambda kind, pages, tax, *a, **k: local.append(tax) or answers[len(local) - 1]):
+            text, _evidence = claude.recognize(b"x", "a.jpg", 1, 2026, own_tax=own)
+        self.assertEqual(local, [None, None])
+        self.assertIn(own, text)
+
     def test_erp_attachments_are_counted_as_one_page_sequence(self):
         sent, post = self.answers(11)
         with patch.object(client, "internal", side_effect=post):

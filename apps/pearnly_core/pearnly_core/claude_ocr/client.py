@@ -268,13 +268,15 @@ def _checkpointed(key, call, again=True):
     return result
 
 
-def read(kind, files, own_tax=None, text=None, on_pages=None):
+def read(kind, files, own_tax=None, text=None, on_pages=None, buyer_tax=None):
     """读一份单据（一个文件的所有页；对账文档一次一页）。``text``：表格文件导出的文字，代替 ``files``。
     返回 claude_ocr.engine.run 的结果加 ``where``；read 为 None 表示读不出。超过一次调用页数的文件按段读完再合并
     （``segments``，每段一次调用、一个检查点）；不超过的与原来一次调用完全相同。
     在识别工作单里时每段按内容存断点：同一份重跑直接用上次读到的，不重复付费（与谷歌路线的检查点同一张表）。
     ``on_pages(已读完几页, 共几页, checking=(已重读几页, 共几页))``：分段读时每段读完、逐页重读时报一次真实进度
-    （``segments.read_all``；``checking`` 只在重读时带）。"""
+    （``segments.read_all``；``checking`` 只在重读时带）。
+    ``buyer_tax``：本公司税号，只用来查漏读的买方（``segments.buyer_pages``），不进请求、不进检查点键、不更正票上的税号；Cowork 读完后
+    自己用本公司税号（``standard.of``），给 ``own_tax`` 会改变它现有的读法。给了 ``own_tax`` 的不用再给。"""
     total = page_prep.total(files) if files else 0
     if not total and not text:
         return {"read": None, "stages": [], "escalated": False, "why": ["no_pages"], "usd": 0, "seconds": 0, "where": "none"}
@@ -286,7 +288,7 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
         return _checkpointed(f"claude:{kind}:{digest}", lambda request: _remote(kind, pages, own_tax, text, hint, strong, request=request)
                              or _local(kind, pages, own_tax, text, hint, strong), again=not (hint or strong or fresh))
 
-    return segments.read_all(max(total, 1), part, on_pages, own_tax)
+    return segments.read_all(max(total, 1), part, on_pages, own_tax or buyer_tax)
 
 
 def _edge_read(body):
@@ -344,17 +346,18 @@ def read_originals(kind, originals, own_tax=None, on_pages=None):
     return segments.read_all(None, _edge_part(key, body), on_pages, own_tax)
 
 
-def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=None, frames=1):
+def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=None, frames=1, buyer_tax=None):
     """读一份存在甲骨文上的原件（原件层 ``pearnly_core.originals``）：只交对象名与 sha256，甲骨文自己读文件、
     转正、渲染、交 Claude —— 原件字节不经过生产。只走甲骨文：连不上抛 ``Deferred``，工作单稍后重试（原件本来就在那台上）。
     ``page``：对账文档一次读一页（同 :func:`read` 逐页交）；不给时整份读，超过一次调用的页数按段读（同 :func:`read`）。
     检查点同 :func:`read`，同一份重跑不重复付费。
     ``frames``：登记的是几页的 TIFF（12-22 H15）。这时一共几页已知，每段都带页范围：甲骨文还是只读第一帧的旧版时，页范围超出
-    它认的页数、当场拒绝（不付费），抛 ``Deferred`` 等它升级，不会只读第一页就当成读完。"""
+    它认的页数、当场拒绝（不付费），抛 ``Deferred`` 等它升级，不会只读第一页就当成读完。
+    ``buyer_tax``：同 :func:`read`。"""
     key = f"claude:{kind}:original:{sha256}:{own_tax or ''}"
     original = {"object": object_name, "sha256": sha256}
     if page is not None:
         return _checkpointed(key + f":p{int(page)}", lambda request: _edge_read(
             {"kind": kind, "own_tax": own_tax, "original": original | {"page": int(page)}, "request": request}))
     return segments.read_all(frames if frames > 1 else None,
-                             _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}, frames > 1), on_pages, own_tax)
+                             _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}, frames > 1), on_pages, own_tax or buyer_tax)
