@@ -562,6 +562,7 @@ def test_a_half_done_form_the_user_left_open_maximized_is_kept_too(tmp_path):
         rec = engine.run(iv(form_choice=CP_IV))
         assert rec["outcome"] == "saved", (rec["reason"], rec["detail"])
         assert [w["name"] for w in sim.under] == [USER_HALF] and not getattr(sim, "discarded", [])
+        assert engine.user_form_kept is True
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)

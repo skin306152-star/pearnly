@@ -294,6 +294,18 @@ class OperatorMastersTest(unittest.TestCase):
         codes = {r["STKCOD"].strip(): r["VATCOD"].strip() for r in _rows(self.acct, "STMAS")}
         self.assertNotEqual(codes[ready.payload["items"][0]["code"]], "0")
 
+    def test_a_whole_exempt_purchase_is_not_asked_for_a_service_vat_basis_like_the_direct_write(self):
+        # 账套历史定不了口径、载荷也没给：有税的单要问；整单免税的直写换成无增值税写法、不问，代录同样
+        exempt = {"vat_rate": 0, "vat_amount": "0.00", "total_amount": "100.00",
+                  "vat_fields": {"AMTRAT0": "100.00", "AMT01": "0.00"},
+                  "items": [{"name": "ค่าบริการ", "qty": "1", "unit_price": "100", "amount": "100.00", "unit": "ครั้ง",
+                             "item_mode": "non_stock_item", "vat_exempt": True}]}
+        payload = _purchase(**exempt)
+        payload.pop("srv_vattyp")
+        ready = self._prepare(payload)
+        self.assertTrue(ready.ok, (ready.error_code, ready.error))
+        self.assertNotIn("vat_fields", ready.payload)
+
     def test_an_exempt_stock_line_gets_an_exempt_stock_item(self):
         # 10-29 实机（rec-laptop 覆盖样本）：整单免税的进货单原商品是库存品（生鲜），免税只给了服务品，建出应税库存品，Express 算出税
         self._per_item_vat()

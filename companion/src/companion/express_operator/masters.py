@@ -419,6 +419,10 @@ def prepare(payload: Dict, settings) -> Prepared:
             return Prepared(False, payload, error_code=ERR_EXEMPT_MIXED_CLOSED,
                             error="exempt and taxable lines in a book without per-item VAT", outcome="needs_review")
         payload = {**payload, "items": [{**it, "vat_exempt": False} for it in items]}
+        if side == "purchase":  # 连 ``vat_fields`` 一起去掉（同直写换成的写法）：留着就被当成有税单，多问一次服务品进项税口径
+            from ..dbf_fields import exempt_as_untaxed
+
+            payload = exempt_as_untaxed(payload)
     from .. import product_master
 
     try:
