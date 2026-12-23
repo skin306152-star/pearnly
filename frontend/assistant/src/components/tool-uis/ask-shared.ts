@@ -158,6 +158,35 @@ export function carryStates(before: readonly AskQuestion[], states: readonly Ask
   });
 }
 
+/** 卡上的题换成重判回来的整张：已经在卡上的不换位置，新出的接在最后（同网页弹窗 `choice-dialog.js` 的 follow），带 ``when`` 的仍排在它等的题后面。
+ *  原来照服务端的顺序整张换，新题会排到答过的题前面，人已经翻过去了，容易漏（12-24）。 */
+export function keepOrder<T extends { key: string; when?: AskWhen }>(shown: readonly T[], next: readonly T[]): T[] {
+  const rank = new Map(shown.map((q, i) => [q.key, i]));
+  const place = (q: T, i: number) => rank.get(q.key) ?? shown.length + i;
+  const todo = next.map((q, i) => ({ q, at: place(q, i) })).sort((a, b) => a.at - b.at).map(({ q }) => q);
+  const here = new Set(next.map((q) => q.key));
+  const done = new Set<string>();
+  const out: T[] = [];
+  while (todo.length) {
+    const free = todo.findIndex((q) => !q.when || whenKeys(q.when).every((key) => key === q.key || !here.has(key) || done.has(key)));
+    const [q] = todo.splice(Math.max(free, 0), 1);   // 互相等的（产品写错）照原样
+    done.add(q!.key);
+    out.push(q!);
+  }
+  return out;
+}
+
+/** 题换了以后停在哪一页：原来看着的那一题在新卡里的页码；它没了（或没轮到）回 null，照旧停在这一页。 */
+export function samePage(before: readonly AskQuestion[], states: readonly AskState[], pos: number, after: readonly AskQuestion[],
+  carried: readonly AskState[]): number | null {
+  const shown = shownQuestions(before, states);
+  const at = shown[Math.min(pos, shown.length - 1)];
+  const id = at === undefined ? undefined : before[at]!.id;
+  if (!id) return null;
+  const now = shownQuestions(after, carried).findIndex((i) => after[i]!.id === id);
+  return now >= 0 ? now : null;
+}
+
 // ── 答了还没交的存本机（12-22，`drafts.saveCard`）─────────────────────────────────────────────────
 /** 存下的一题：选项按自己的键（value，没有按字）记，不按序号、也不按题的顺序——回来时选项可能换了序、多了几项。 */
 export type KeptAnswer = { picks?: string[]; other?: string; otherCode?: string; skipped?: true; entries?: Record<string, string>; checks?: Record<string, boolean> };

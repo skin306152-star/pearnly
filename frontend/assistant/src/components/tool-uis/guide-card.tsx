@@ -24,7 +24,7 @@ import { getSessionController } from "@/lib/managed-agents/session-controller";
 import { useToolLabels } from "@/lib/tool-labels";
 import { AskCard, askPhase } from "./ask-card";
 import { CardFrame, CardLine } from "./card-frame";
-import { conditionOf, distinctLabels, isMarkerOption, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState, type AskWhen } from "./ask-shared";
+import { conditionOf, distinctLabels, isMarkerOption, keepOrder, LONG_LIST, LONG_SHOWN, resultFrom, type AskQuestion, type AskResult, type AskState, type AskWhen } from "./ask-shared";
 import { useSessionId } from "./operator-card";
 
 export { GUIDE_TOOL } from "./guide-shared";
@@ -272,6 +272,10 @@ export function guideAnswersOf(card: GuideCardData, result: AskResult): GuideAns
   return out;
 }
 
+/** 卡上换成新的整张题：题的次序照 `keepOrder`，其余照新的。 */
+export const nextCard = (shown: GuideCardData, next: GuideCardData): GuideCardData =>
+  ({ ...next, questions: keepOrder(shown.questions, next.questions) });
+
 /** 卡片本体（页面与展示页共用）：就是提问卡 AskCard，加上「已定 n 项」附加区。phase answered 只剩一行；cancelled 写「已取消」。 */
 export const GuideCardBody: FC<{
   card: GuideCardData;
@@ -307,7 +311,7 @@ export const GuideCardBody: FC<{
   if (base !== cardKey) {
     setBase(cardKey);
     if (peek && rejudge) setStale(stale + 1);
-    else setLive(card);
+    else setLive(nextCard(live, card));
   }
   const questions = useMemo(() => askQuestionsOf(live, company), [live, company]);
   const fresh = useRef(card);
@@ -317,8 +321,8 @@ export const GuideCardBody: FC<{
     const seq = ++peeking.current.seq;
     setJudging(true);
     void peek(JSON.parse(peeking.current.sent || "[]") as GuideAnswer[]).then(
-      (next) => { if (seq === peeking.current.seq) { setJudging(false); setLive(next ?? fresh.current); } },
-      (err) => { if (seq === peeking.current.seq) { setJudging(false); setLive(fresh.current); } reportCaught(err, "guide-peek"); },
+      (next) => { if (seq === peeking.current.seq) { setJudging(false); setLive((now) => nextCard(now, next ?? fresh.current)); } },
+      (err) => { if (seq === peeking.current.seq) { setJudging(false); setLive((now) => nextCard(now, fresh.current)); } reportCaught(err, "guide-peek"); },
     );
     // 只在卡换了时重判一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -349,7 +353,7 @@ export const GuideCardBody: FC<{
       (next) => {
         if (seq !== peeking.current.seq) return;
         setJudging(false);
-        if (next) setLive(next);
+        if (next) setLive((now) => nextCard(now, next));
       },
       (err) => {
         if (seq !== peeking.current.seq) return;

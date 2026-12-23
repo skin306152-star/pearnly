@@ -366,8 +366,8 @@ class GuideCardTests(unittest.TestCase):
 PEEK = r"""
 import "cc-test-setup";
 import assert from "node:assert/strict";
-import { askQuestionsOf, guideAnswersOf } from "@/components/tool-uis/guide-card";
-import { carryStates, initialStates, isPicked, resultFrom, toggle } from "@/components/tool-uis/ask-shared";
+import { askQuestionsOf, guideAnswersOf, nextCard } from "@/components/tool-uis/guide-card";
+import { carryStates, initialStates, isPicked, keepOrder, resultFrom, samePage, toggle } from "@/components/tool-uis/ask-shared";
 // 车 2（12-18）：源题（drives）点了，按卡上的暂答只读重判，回整张新题卡；页面换上，答案按题的键接回
 const dir = { key: "k-dir", kind: "direction", tier: "how", title: "DIR", drives: true,
   options: [{ code: "purchase", label: "BUY" }, { code: "expense", label: "EXP" }, { code: "sales", label: "SELL" }] };
@@ -409,6 +409,25 @@ const carriedItem = carryStates(qi1, ticked, qi2, false);
 assert.deepEqual(carriedItem[0].picks, [0]);
 assert.deepEqual(carriedItem[0].checks, { 0: true });
 assert.deepEqual(guideAnswersOf(moved, resultFrom(qi2, carriedItem)), [{ key: "k-item", value: "__new__", negallow: "Y" }]);
+// 重判后的题序（12-24）：服务端把新题排在答过的题前面，卡上仍是原来的题在前、新题接在最后，停在原来看着的那一题
+const loc = { key: "k-loc", kind: "location", tier: "how", title: "LOC", options: [{ code: "01", label: "L1" }, { code: "30", label: "L30" }] };
+const askedFirst = { questions: [item, pay], decided: [] };
+const judged = nextCard(askedFirst, { questions: [loc, item, pay], decided: [] });
+assert.deepEqual(judged.questions.map((q: any) => q.key), ["k-item", "k-pay", "k-loc"]);
+const qa1 = askQuestionsOf(askedFirst), qa2 = askQuestionsOf(judged);
+const st1 = [toggle(qa1[0], initialStates(qa1, false)[0], "Prod 1", 0), initialStates(qa1, false)[1]];
+assert.equal(samePage(qa1, st1, 1, qa2, carryStates(qa1, st1, qa2, false)), 1);
+// 前面的题收回去了：页码跟着原来那一题走；原来那一题没了：照旧停在这一页
+const fewer = askQuestionsOf(nextCard(judged, { questions: [pay, loc], decided: [] }));
+assert.deepEqual(fewer.map((q: any) => q.id), ["k-pay", "k-loc"]);
+assert.equal(samePage(qa2, carryStates(qa1, st1, qa2, false), 1, fewer, initialStates(fewer, false)), 0);
+assert.equal(samePage(qa2, carryStates(qa1, st1, qa2, false), 0, fewer, initialStates(fewer, false)), null);
+// 等别的题的（费用科目等物料题）仍排在它等的题后面，等的是新题也一样；互相等的照原样、不丢题
+const waits = { ...acct, when: { keys: ["k-item", "k-item2"], value: "__expense__" } };
+const two = nextCard({ questions: [item, waits, pay], decided: [] } as any, { questions: [{ ...item, key: "k-item2" }, item, waits, pay], decided: [] } as any);
+assert.deepEqual(two.questions.map((q: any) => q.key), ["k-item", "k-pay", "k-item2", "k-acct"]);
+const loop = [{ key: "a", when: { key: "b", value: "x" } }, { key: "b", when: { key: "a", value: "x" } }];
+assert.deepEqual(keepOrder([], loop).map((q: any) => q.key), ["a", "b"]);
 // 没有键的题（模型出的 ask_user）照旧：题数一样接着用，不一样重来
 const plain = [{ question: "Q", options: [{ label: "A" }] }];
 const kept = [{ labels: ["A"], other: null }];
@@ -459,7 +478,7 @@ class LedgersChangedTests(unittest.TestCase):
         self.assertIn("const off = onSiteEvent(LEDGERS_EVENT, () => {", run)
         card = read("components/tool-uis/guide-card.tsx")
         self.assertIn("if (peek && rejudge) setStale(stale + 1);", card)
-        self.assertIn("setLive(next ?? fresh.current);", card)
+        self.assertIn("setLive((now) => nextCard(now, next ?? fresh.current));", card)
 
 
 class EmptyResultTests(unittest.TestCase):

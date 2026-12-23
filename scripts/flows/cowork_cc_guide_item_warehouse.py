@@ -4,7 +4,7 @@
 造数据同 `cowork_cc_guide_docs_lib`（本对话账套 T.8），另给这份账套报两个在用的仓（01 主仓、30 分店）与一件库存品；票上一行明细，品名在
 账套里没有（要选物料）。之后全在页面上点：
 1. 打开对话：题卡有物料题，没有仓库题；
-2. 物料点账套里那件：同一张卡多出仓库题，只列 01 / 30、不预选、不推荐；这次运行的版本没变（没提交）；
+2. 物料点账套里那件：同一张卡多出仓库题，接在最后、停在下一道没答的题（12-24；原来插在答过的题前面、又退回答过的那题），只列 01 / 30、不预选、不推荐；这次运行的版本没变（没提交）；
 3. 物料改点「记费用」：仓库题没了；
 4. 改回那件，仓库选 30，其余照推荐或第一项，提交 → 直接到复核卡（没有第二轮题）。
 库里：物料与仓库按这一行记住；暂答时什么都没记（第 3 步之后先看一眼）；没有推送记录。不连 Express、不调模型。
@@ -64,8 +64,9 @@ def steps(params, camera_code=None):
          "await until(()=>card()&&card().querySelector('[data-slot=\"cc-askq-option\"]'),160); await sleep(800); "
          "return {every: await every(), version: await version()};"},
         {"name": "点已有物料", "shot": True, "file": "2-warehouse", "js": head +
-         "const clicked=await pick('CB01'); const every_=await every(); const w=await warehouse(); "
-         "return {clicked, every: every_, warehouse: w, version: await version()};"},
+         "const clicked=await pick('CB01'); const here={title: title(), codes: codes(), nth: nth()?.innerText||''}; "
+         "const every_=await every(); const w=await warehouse(); "
+         "return {clicked, here, every: every_, warehouse: w, version: await version()};"},
         {"name": "改记费用", "js": head +
          "const clicked=await pick('__expense__'); return {clicked, every: await every(), version: await version()};"},
         {"name": "改回来并提交", "shot": True, "file": "3-review", "js": head +
@@ -88,12 +89,20 @@ def judge(params, results, camera_code=None):
     def shown(step, code):
         return any(code in (page.get("codes") or []) for page in step.get("every") or [])
 
+    def titles(step):
+        return [page.get("title") for page in step.get("every") or []]
+
     return [
         {"case": "没点物料：卡上有物料题，没有仓库题", "seen": {"started": params.get("started"), **first},
          "ok": shown(first, "CB01") and shown(first, "__expense__") and not shown(first, "30")},
         {"case": "点账套里那件：同一张卡补出仓库题，只列 01 / 30、不推荐不预选，物料题还在，没提交（版本没变）", "seen": stock,
          "ok": bool(stock.get("clicked")) and shown(stock, "CB01") and stock.get("warehouse") == {"codes": ["01", "30"], "badges": 0, "checked": 0}
          and stock.get("version") == first.get("version")},
+        {"case": "补出的仓库题接在最后：原来的题不换位置，点完物料停在下一道没答的题，不退回答过的物料题（12-24）",
+         "seen": {"before": titles(first), "after": titles(stock), "here": stock.get("here")},
+         "ok": len(titles(first)) > 1 and titles(stock)[:len(titles(first))] == titles(first)
+         and "30" in ((stock.get("every") or [{}])[-1].get("codes") or [])
+         and (stock.get("here") or {}).get("title") == titles(first)[1]},
         {"case": "改点「记费用」：仓库题收回", "seen": expense,
          "ok": bool(expense.get("clicked")) and not shown(expense, "30") and expense.get("version") == first.get("version")},
         {"case": "改回那件、仓库选 30、提交：直接到复核卡，每题只问一次，没有第二轮", "seen": done,
