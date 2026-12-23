@@ -15,8 +15,9 @@
 - 销项税 ISVAT：VATREC S、RECTYP 5、AMT01 / VAT01 正数、REFNUM = SR 自己的单号（混有免税商品时金额栏照载荷 ``vat_fields``，同 HS）；
 - 单号是自己编的日期号，ISRUN SR 的下一个号不动（照原生，12-23 D-25）；ARBAL 的 SR 月桶加、ARMAS.BALANCE 减（实录现象：退现金也冲减客户余额，照做不修正）；
 - 退款里非现金的部分：同 HS 另记普通日记账凭证，方向相反「借 现金 / 贷 收款科目」（``pos_journal`` ``reverse``）；
-- 非库存行（服务、费用：``non_stock_item`` / ``direct_account``）只记金额与总账（载荷的借方分录已按行科目拆好），不写 STCRD / STLOC /
-  STMAS / 成本凭证；明细行号、NXTSEQ 只数库存行。
+- 非库存行（服务、费用：``non_stock_item`` / ``direct_account``）照原生也写一行明细（12-23：SR0000006 与语料 61 行）：POSOPR 2、RDOCNUM 挂原单
+  那一行、含税价与行金额、成本 0，FLAG / RETSTK 空；不动 STLOC / STMAS / 成本凭证（分录载荷已按行科目拆好）。原单里对不到的（没有明细的
+  旧日汇总）照旧只记金额与总账。明细行号、NXTSEQ 数写了明细的行，按载荷顺序。
 
 换电脑重写、回执丢失后重发、重领任务都不能写出两张：写前按这张退货汇总的唯一引用找 ARTRN 里已写的 SR（RECTYP 5、没作废、SONUM = 原单号、
 YOUREF = 载荷参考号（ERP 日汇总票号区间）、DOCDAT = 本次日期、NETAMT = 本次含税合计），有就回那张的单号（``skipped``：回执
@@ -56,6 +57,7 @@ from . import pos_journal
 from . import price_digits
 from . import stock_costing
 from . import stock_location
+from . import stock_lookup
 from . import stock_sale
 from . import stock_units
 from . import shared_write as W
@@ -128,11 +130,13 @@ class _Origin:
     qty: Decimal     # 原单这一行的库存单位数量（XTRNQTY）
     value: Decimal   # 原单这一行的成本（XTRNVAL）
     unit_cost: Decimal
+    name: str = ""    # 原单这一行的品名、单位码（服务行认行、照抄单位用）
+    unit: str = ""
 
 
 @dataclass(frozen=True)
 class _Line:
-    seq: int             # STCRD 行号（只数库存行）
+    seq: int             # STCRD 行号（只数要写明细的行，按载荷顺序）
     item: Dict[str, Any]
     stkcod: str
     loccod: str
@@ -144,6 +148,7 @@ class _Line:
     rdocnum: str
     accounts: Tuple[str, str]  # (存货科目, 销货成本科目)；成本为 0 时空
     number: int = 0      # 载荷里第几行（逐行回执按它排）
+    service: bool = False  # 不动库存的行（服务、费用）：只挂原单那一行、记金额
 
 
 def _q2(value) -> Decimal:
@@ -345,7 +350,7 @@ def _origins(account_dir, against: str) -> List[_Origin]:
                 continue
             qty, value = _dec(r["XTRNQTY"]), _dec(r["XTRNVAL"])
             out.append(_Origin(_text(r, "SEQNUM"), _text(r, "STKCOD"), _text(r, "LOCCOD"), qty, value,
-                               value / qty if qty else _dec(r["XUNITPR"])))
+                               value / qty if qty else _dec(r["XUNITPR"]), _text(r, "STKDES"), _text(r, "TQUCOD")))
     return sorted(out, key=lambda row: (int(row.seq) if row.seq.isdigit() else 0, row.seq))
 
 
@@ -383,8 +388,25 @@ def _digits(account_dir) -> int:
         raise Refused(ERR_WRITE, str(exc)) from exc
 
 
+def _service_origin(account_dir, item, origins: List[_Origin], used: Dict[str, Decimal]) -> Optional[_Origin]:
+    """服务行对到原单的哪一行：只在原单不动库存的行里找，依次按商品码、品名、科目码（直接记科目的行商品码就是科目码），先挑还够退的。
+    对不上回 None：这一行照旧只记金额与总账（原单是没有明细的旧日汇总时就是这样），不拦退货。"""
+    name = stock_lookup.match_key(account_dir, str(item.get("name") or ""))
+    keys = ((lambda row: row.stkcod, str(item.get("code") or "").strip()),
+            (lambda row: stock_lookup.match_key(account_dir, row.name), name),
+            (lambda row: row.stkcod, str(item.get("account") or "").strip()))
+    services = [row for row in origins
+                if str((stock_units._master(account_dir, row.stkcod) or {}).get("STKTYP") or "").strip() != "0"]
+    qty = _dec(item.get("qty")) or Decimal(1)
+    for read, wanted in keys:
+        found = [row for row in services if wanted and read(row) == wanted]
+        if found:
+            return next((row for row in found if row.qty - used.get(row.seq, Decimal(0)) >= qty), found[0])
+    return None
+
+
 def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Line]:
-    """每一行退货挂原单哪一行、成本多少（只读）。认不出 / 不够退抛 :class:`Refused`。"""
+    """每一行退货挂原单哪一行、成本多少（只读）。库存行认不出 / 不够退抛 :class:`Refused`。"""
     against = entry.refund_against
     origins = _origins(account_dir, against)
     used = _returned(account_dir, against, origins)
@@ -394,7 +416,17 @@ def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Li
     lines: List[_Line] = []
     for index, item in enumerate(items):
         if str(item.get("item_mode") or "") != STOCK_MODE:
-            continue  # 非库存行：只记金额与总账（分录在载荷里），不挂原单、不回仓
+            # 不动库存的行：照原生也写一行明细、挂原单那一行（SR0000006 与语料 61 行）；分录在载荷里，不回仓、没有成本
+            pick = _service_origin(account_dir, item, origins, used)
+            if pick is None:
+                log.info("refund of %s: line %d is not on the original, only its amount is recorded", against, index + 1)
+                continue
+            qty = _dec(item.get("qty")) or Decimal(1)
+            used[pick.seq] = used.get(pick.seq, Decimal(0)) + qty
+            lines.append(_Line(len(lines) + 1, item, pick.stkcod, pick.loccod, stock_units.Units(pick.unit, Decimal(1), qty, qty),
+                               Decimal(0), Decimal(0), grosses[index], _dec(item.get("amount")), rdocnum(against, pick.seq), ("", ""),
+                               index + 1, service=True))
+            continue
         code = str(item.get("code") or "").strip()
         loccod = stock_location.location_at(locations, index) or str(item.get("loccod") or "").strip() or main
         try:
@@ -588,7 +620,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
             stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
             chain_expected = record_chains(account_dir, costing, rec=rec)
             remarks = dbf_remarks.write(account_dir, docnum, ((line.seq, line.item) for line in lines),
-                                        rec=rec)  # 退货单的行号只数库存行
+                                        rec=rec)  # 退货单的行号只数写了明细的行
             vouchers = []
             if journal:
                 voucher_dep = account_rules.department(depcod, account_rules.book(account_dir, journal).get("DEPCOD", ""))
@@ -722,13 +754,13 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         **{name: value for name, value in held.items() if value},
         # 免税部分（载荷 `vat_fields` 的 AMTRAT0）：单头同销项税记录也记一份（Express 原生，实录第 10 条）
         **({"AMTRAT0": _f(Decimal(entry.vat_fields["AMTRAT0"]))} if "AMTRAT0" in entry.vat_fields else {}),
-        **audit_fields(docdat, depcod, has_vat, orgnum, settled=True), **({"NXTSEQ": str(len(lines))} if lines else {}),  # 全是非库存行：同 HS 表头模式
+        **audit_fields(docdat, depcod, has_vat, orgnum, settled=True), **({"NXTSEQ": str(len(lines))} if lines else {}),  # 一行明细都没有：同 HS 表头模式
     }.items() if key.upper() in fields})
 
     line_modes: List[Dict] = []
     cogs: Dict[Tuple[str, str], Decimal] = {}
     # 退回的货照原生成为新的一批：明细记写前链与当前批的指针，与进货、调增同一套（``stock_costing``；原生 SR0000001 / SR002400076）
-    stock = stock_costing.Book(account_dir, docnum, docdat, rec=rec)
+    stock = stock_costing.Book(account_dir, docnum, docdat, master_fields={"LASUPD": docdat}, rec=rec)  # 主档最后变动日推到退货日（原生 SR0000006）
     if costing is not None:
         costing["book"] = stock
     main = account_rules.main_location(account_dir)
@@ -739,6 +771,19 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         detail.close()
     for line in lines:
         item, units = line.item, line.units
+        if line.service:
+            row = account_rules.localize_stcrd(account_dir, {
+                "STKCOD": line.stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(line.seq), "DOCDAT": docdat, "REFNUM": "",
+                "DEPCOD": depcod, "POSOPR": POSOPR, "PEOPLE": cuscod, "TRNQTY": float(units.qty),
+                "UNITPR": float(price_digits.per_unit(line.gross, units.qty, stock.digits)), "DISCAMT": 0.0,
+                "TRNVAL": float(line.gross), "NETVAL": float(line.net), "XUNITPR": 0.0, "XTRNVAL": 0.0, "XSALVAL": float(line.net),
+                "STKDES": str(item.get("name") or "")[:50], "RDOCNUM": line.rdocnum, "RETSTK": "", "FLAG": "",  # 不回仓：两个标记原生都空
+                **({"SLMCOD": held["SLMCOD"]} if held["SLMCOD"] else {}),
+                **({"VATCOD": EXEMPT_VATCOD} if item.get("vat_exempt") else {}),
+            }, units.unit, line.loccod or main)
+            stock_units.stamp(row, units)
+            rec.append("STCRD", {key: value for key, value in row.items() if key.upper() in detail_fields})
+            continue
         place = (line.stkcod, line.loccod or main)
         stock.extend([place])
         out = stock.add(line.stkcod, place, units.base_qty, line.cost, posopr=POSOPR, seq=line.seq, unit_cost=line.unit_cost)
@@ -820,7 +865,7 @@ def _cash_account(account_dir, entry) -> str:
 
 
 def _verify(account_dir, docnum: str, entry, line_count: int, gl_rows, appended: Dict[str, List[int]]) -> None:
-    """读回：单头一行（RECTYP 5、含税合计、库存行数；全是非库存行时同 HS 表头模式记 1）、明细行数（POSOPR 2）、凭证与要写的一致且借贷平衡、有税时销项税在。
+    """读回：单头一行（RECTYP 5、含税合计、明细行数；一行明细都没有时同 HS 表头模式记 1）、明细行数（POSOPR 2）、凭证与要写的一致且借贷平衡、有税时销项税在。
     不符抛写盘错误（撤回）。只读这次追加的那几行（``APPLY`` 回报的行号），不扫整表；单号另按 Express 的 DOCNUM 索引查一次，同号不止
     这一张（别人同时用了这个号）也撤回。"""
     total = Decimal(entry.total_amount)
