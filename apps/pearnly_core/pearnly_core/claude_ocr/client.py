@@ -279,14 +279,14 @@ def read(kind, files, own_tax=None, text=None, on_pages=None):
     if not total and not text:
         return {"read": None, "stages": [], "escalated": False, "why": ["no_pages"], "usd": 0, "seconds": 0, "where": "none"}
 
-    def part(first, last, hint="", strong=False):
+    def part(first, last, hint="", strong=False, fresh=False):
         pages = prepare(files, first, last) if total else []
         digest = hashlib.sha256(b"".join(data for _media, data in pages) + (text or "").encode()
-                                + (own_tax or "").encode() + (f"\n{hint}\n{strong}" if hint or strong else "").encode()).hexdigest()
+                                + (own_tax or "").encode() + (f"\n{hint}\n{strong}" if hint or strong else "\nagain" if fresh else "").encode()).hexdigest()
         return _checkpointed(f"claude:{kind}:{digest}", lambda request: _remote(kind, pages, own_tax, text, hint, strong, request=request)
-                             or _local(kind, pages, own_tax, text, hint, strong), again=not (hint or strong))
+                             or _local(kind, pages, own_tax, text, hint, strong), again=not (hint or strong or fresh))
 
-    return segments.read_all(max(total, 1), part, on_pages)
+    return segments.read_all(max(total, 1), part, on_pages, own_tax)
 
 
 def _edge_read(body):
@@ -313,17 +313,17 @@ def _edge_part(key, body, always_ranged=False):
     from pearnly_core.execution import work
     from pearnly_core.execution.errors import Deferred
 
-    def part(first, last, hint="", strong=False):
+    def part(first, last, hint="", strong=False, fresh=False):
         extra = {"hint": hint, "strong": strong} if hint or strong else {}  # 一致性定向重读（``segments.reconcile``）
         # 只读第一段里的几页（单独再读第 1 页）也要带页范围：不带的话对上的是第一段整段的检查点，拿回来的是前 8 页的票
         ranged = always_ranged or first > 1 or bool(extra) or last < claude_engine.PAGES_PER_CALL
         here = key + (f":p{first}-{last}" if ranged else "") + (
-            f":h{hashlib.sha256(f'{hint}{strong}'.encode()).hexdigest()[:16]}" if extra else "")
+            f":h{hashlib.sha256(f'{hint}{strong}'.encode()).hexdigest()[:16]}" if extra else ":again" if fresh else "")  # 另读一次，不取前一次的
 
         def call(request):
             return _edge_read(body | {"request": request} | ({"page_range": [first, last]} if ranged else {}) | extra)
 
-        result = _checkpointed(here, call, again=not extra)
+        result = _checkpointed(here, call, again=not (extra or fresh))
         if "page_total" not in result and result.get("where") == "checkpoint":
             result = _charge(here, call(_request_id(here, 3)))  # 部署前存的检查点不知道一共几页：这一段重读（又付一次费，照记）
             if result.get("read") is not None:
@@ -341,7 +341,7 @@ def read_originals(kind, originals, own_tax=None, on_pages=None):
     key = f"claude:{kind}:originals:{','.join(sha for _name, sha in originals)}:{own_tax or ''}"
     body = {"kind": kind, "own_tax": own_tax, "orient": True,
             "originals": [{"object": name, "sha256": sha} for name, sha in originals]}
-    return segments.read_all(None, _edge_part(key, body), on_pages)
+    return segments.read_all(None, _edge_part(key, body), on_pages, own_tax)
 
 
 def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=None, frames=1):
@@ -357,4 +357,4 @@ def read_original(kind, object_name, sha256, own_tax=None, page=None, on_pages=N
         return _checkpointed(key + f":p{int(page)}", lambda request: _edge_read(
             {"kind": kind, "own_tax": own_tax, "original": original | {"page": int(page)}, "request": request}))
     return segments.read_all(frames if frames > 1 else None,
-                             _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}, frames > 1), on_pages)
+                             _edge_part(key, {"kind": kind, "own_tax": own_tax, "original": original}, frames > 1), on_pages, own_tax)

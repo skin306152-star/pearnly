@@ -387,6 +387,34 @@ class LongFiles(unittest.TestCase):
                          [f"N{n}-{k}" for n in range(1, 5) for k in (1, 2, 3)])
         self.assertIn(f"claude:voucher:original:{'f' * 64}::p1-1", CHECKPOINTS)
 
+    def test_a_missed_buyer_is_read_again_not_taken_from_the_same_checkpoint(self):
+        """单页文件漏读买方（12-23）：再读一次要真的去读，两条路都不能拿回首读的检查点；重跑时两次都直接用存下的，不再付费。"""
+        own = "0105546099991"
+
+        def answer(n):
+            return outcome(voucher(*[doc(page=1, invoice_number=f"N{k}", total=f"{k}.00", seller_tax="0105546015062",
+                                         buyer_tax=own if k == 1 or n else None, buyer_name="ก" if k == 1 or n else None) for k in (1, 2, 3)]))
+        sent = []
+
+        def post(path, body, timeout):
+            sent.append(body)
+            return answer(len(sent) - 1) | {"page_total": 1} | ({"page_range": body["page_range"]} if "page_range" in body else {})
+        with patch.object(client, "internal", side_effect=post):
+            for _run in range(2):
+                got = client.read_original("voucher", "s/originals/CWS-x.pdf", "f" * 64, own)
+                self.assertEqual([d["buyer_tax"] for d in got["read"]["documents"]], [own] * 3)
+        self.assertEqual([body.get("page_range") for body in sent], [None, [1, 1]])
+        self.assertFalse(any("hint" in body or "strong" in body for body in sent))
+        self.assertNotEqual(sent[0]["request"], sent[1]["request"])  # 甲骨文按编号留着结果：编号相同就会拿回第一次的
+        CHECKPOINTS.clear()
+        local = []
+        with patch.object(client, "prepare", return_value=[("image/jpeg", b"x")]), patch.object(client.page_prep, "total", return_value=1), \
+                patch.object(client, "_remote", side_effect=lambda *a, **k: local.append(1) or answer(len(local) - 1)):
+            for _run in range(2):
+                got = client.read("voucher", [("x", "image/jpeg")], own)
+                self.assertEqual([d["buyer_tax"] for d in got["read"]["documents"]], [own] * 3)
+        self.assertEqual(len(local), 2)
+
     def test_erp_attachments_are_counted_as_one_page_sequence(self):
         sent, post = self.answers(11)
         with patch.object(client, "internal", side_effect=post):

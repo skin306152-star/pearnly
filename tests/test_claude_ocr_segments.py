@@ -559,6 +559,92 @@ class Recount(unittest.TestCase):
         self.assertEqual(got["read"]["uncertain"], [])
 
 
+OWN, SHOP = "0105546099991", "0105546015062"
+
+
+def ticket(page, number, total, buyer=None, seller=SHOP):
+    return doc(page, number, total=total) | {"seller_tax": seller} | (
+        {"buyer_tax": buyer, "buyer_name": "บริษัท ผู้ซื้อ จำกัด", "buyer_branch": "00000"} if buyer else {"buyer_tax": None, "buyer_name": None})
+
+
+class MissedBuyer(unittest.TestCase):
+    """一页三联的真油票三遍里一遍漏了第 2、3 张的买方（2026-12-23，闸 ①b）：同卖方的票有的读到本公司、有的买方全空 → 那一页单独再读一次，
+    读到同一个买方才补，别的都不动。"""
+
+    def read(self, first, *again, total=1, own=OWN):
+        calls = []
+
+        def part(a, b, **kw):
+            calls.append((a, b, kw))
+            return outcome(*first) if len(calls) == 1 else outcome(*again)
+        return segments.read_all(total, part, own_tax=own), calls
+
+    LEFT_OUT = (ticket(1, "A1", "10.00", OWN), ticket(1, "A2", "20.00"), ticket(1, "A3", "30.00"))
+    WHOLE = (ticket(1, "A1", "10.00", OWN), ticket(1, "B2", "20.00", OWN), ticket(1, "A3", "30.00", OWN))
+
+    def test_the_page_is_read_once_more_and_only_the_buyer_is_filled(self):
+        got, calls = self.read(self.LEFT_OUT, *self.WHOLE)
+        self.assertEqual(calls, [(1, 1, {}), (1, 1, {"fresh": True})])  # 单页文件：不取回同一个检查点；没有提示、不升级
+        docs = got["read"]["documents"]
+        self.assertEqual([d["buyer_tax"] for d in docs], [OWN] * 3)
+        self.assertEqual([d["buyer_name"] for d in docs][1:], ["บริษัท ผู้ซื้อ จำกัด"] * 2)
+        self.assertEqual([d["invoice_number"] for d in docs], ["A1", "A2", "A3"])  # 第二次读成 B2 的不取：原来读出的不动
+        self.assertEqual((got["usd"], len(got["stages"])), (0.02, 2))              # 多读的这次照记账
+        self.assertEqual(self.LEFT_OUT[1]["buyer_tax"], None)                      # 传进来的（检查点）没被改
+
+    def test_two_readings_that_agree_leave_it_alone(self):
+        """一页混着税票和没抬头的小票：再读一次还是没有 = 票上没印，不改、不标定不下来。"""
+        got, calls = self.read(self.LEFT_OUT, *self.LEFT_OUT)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([d["buyer_tax"] for d in got["read"]["documents"]], [OWN, None, None])
+        self.assertFalse(any(segments.UNSETTLED in d for d in got["read"]["documents"]))
+        self.assertEqual(got["read"]["uncertain"], [])
+
+    def test_only_our_own_tax_id_is_taken(self):
+        other = tuple(dict(d, buyer_tax="0105555555555") for d in self.WHOLE)
+        self.assertEqual([d["buyer_tax"] for d in self.read(self.LEFT_OUT, *other)[0]["read"]["documents"]], [OWN, None, None])
+
+    def test_nothing_else_triggers_it(self):
+        none = [ticket(1, "A1", "10.00"), ticket(1, "A2", "20.00")]
+        ours = [ticket(1, "S1", "10.00", OWN, seller=OWN), ticket(1, "S2", "20.00", seller=OWN)]
+        apart = [ticket(1, "A1", "10.00", OWN), ticket(1, "Z1", "20.00", seller="0105560000007")]
+        named = [ticket(1, "A1", "10.00", OWN), dict(ticket(1, "A2", "20.00"), buyer_name="คุณ สมชาย")]
+        few = [ticket(1, "A1", "10.00", OWN)] + [ticket(1, f"A{n}", f"{n}0.00") for n in range(2, 6)]
+        beyond = [dict(d, page=7) for d in self.LEFT_OUT]
+        for case, first in (("整份都没读到买方", none), ("本公司开出的票", ours), ("两家卖方各一张", apart), ("印了名称没印税号", named),
+                            ("大叠小票只有零星几张开了抬头", few), ("页号超出这份文件", beyond), ("都读到了", self.WHOLE)):
+            self.assertEqual(len(self.read(first)[1]), 1, case)
+        for own in (None, "", "0" * 13, "123"):
+            self.assertEqual(len(self.read(self.LEFT_OUT, own=own)[1]), 1, own)
+
+    def test_tickets_that_cannot_be_paired_are_not_filled(self):
+        """第二次读少了一张、票号又都不同：合计两边都只有一张的才对得上，同额的不猜。"""
+        first = (ticket(1, "A0", "5.00", OWN), ticket(1, "A1", "10.00", OWN), ticket(1, "", "20.00"), ticket(1, "", "20.00"), ticket(1, "", "30.00"))
+        got, _ = self.read(first, ticket(1, "X", "20.00", OWN), ticket(1, "Y", "30.00", OWN))
+        self.assertEqual([d["buyer_tax"] for d in got["read"]["documents"]], [OWN, OWN, None, None, OWN])
+
+    def test_an_unreadable_second_reading_changes_nothing(self):
+        def part(a, b, fresh=False):
+            return outcome(*self.LEFT_OUT) if not fresh else outcome() | {"read": None}
+        self.assertEqual([d["buyer_tax"] for d in segments.read_all(1, part, own_tax=OWN)["read"]["documents"]], [OWN, None, None])
+
+    def test_a_page_short_of_tickets_and_of_buyers_is_read_once(self):
+        """同一页既少票又漏买方：一次再读两样都补；定向重读要管的页（同卖方够 5 张、多数有买方）仍归它，不重复读。"""
+        whole = {p: [ticket(p, f"T{p}{n}", f"{p}{n}.00", OWN) for n in range(1, 4)] for p in (1, 2)}
+        calls = []
+
+        def part(first, last, **kw):
+            calls.append((first, last, kw))
+            if first != last:
+                return outcome(ticket(1, "T11", "11.00", OWN), dict(whole[1][1], buyer_tax=None, buyer_name=None),
+                               *[ticket(2, f"T2{n}", f"2{n}.00") for n in range(1, 4)])
+            return outcome(*[dict(d, page=1) for d in whole[first]])
+        got = segments.read_all(2, part, own_tax=OWN)
+        docs = got["read"]["documents"]
+        self.assertEqual([d["invoice_number"] for d in docs if d["page"] == 1], ["T11", "T12", "T13"])
+        self.assertEqual([c[:2] for c in calls].count((1, 1)), 1)
+
+
 class Consensus(unittest.TestCase):
     """一致性定向重读（2026-12-14）：同卖方多数票的共性（买方税号、票号版式）偏离的票所在页单独重读，对得上才替换，
     否则记不确定；普通文件不触发。"""
