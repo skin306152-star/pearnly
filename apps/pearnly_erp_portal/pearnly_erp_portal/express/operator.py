@@ -709,7 +709,7 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     done = _submitted(row)
-    if done:
+    if done and frappe.db.get_value(*done, "status") == "submitted":  # 已作废的照旧回写不了（:func:`intake_own_view`）
         # 已提交成 ERP 单：按那张单此刻的状态判（同 Express 的 :func:`_intake_precheck`）——写入时才停在要选导入菜单 / 单位的，
         # 引导卡转回来就出这几题（12-24 D-70：原来一律回写不了，卡上只剩「无法写入」）
         return write_precheck.mrerp_view(doc_id, *done)

@@ -621,8 +621,10 @@ def reask_held(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> bool:
 
 
 def _fresh_docs(ctx: Dict[str, Any], doc_ids: List[str], seen) -> set:
-    """这几张此刻判定要问的题里，有没问过的（键不在 ``seen``）→ 那几张。"""
-    _found, built = card_for(ctx["company"], doc_ids, ctx["session"], ctx["business"], mismatch_answered=True)
+    """这几张此刻判定要问的题里，有没问过的（键不在 ``seen``）→ 那几张。在这次引导的对话里判（同出题那一刻，:func:`in_conversation`）：
+    网页口径判不出只有对话里才问的题。"""
+    with guided.within(str(ctx.get("session") or "")):
+        _found, built = card_for(ctx["company"], doc_ids, ctx["session"], ctx["business"], mismatch_answered=True)
     return {str(doc_id) for question in built["questions"] if question["key"] not in seen for doc_id in question.get("docs") or ()}
 
 
