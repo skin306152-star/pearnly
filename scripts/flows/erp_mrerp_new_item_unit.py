@@ -112,8 +112,47 @@ print(json.dumps({{"units": [r.value for r in rows], "now": frappe.db.get_value(
     "want": {{new_units.product_code("MR new A " + tag): "BOX", new_units.product_code("MR new B " + tag): "BOX",
              new_units.product_code("MR new C " + tag): "BOX"}}}}, default=str))
 """)
+    # 写成那一刻（不连网：导入换成「成功」，代码按共用层同一个函数取）→ 挂码、写回单位 → 主档同步落一次：不许多出同名的（12-24 D-71）
+    linked = lab.python(manifest["site"], f"""
+import sys, types
+from pearnly_core.mrerp import new_units
+from pearnly_core.mrerp.push import used_codes
+from pearnly_erp_portal.express import masters, push
+from pearnly_erp_portal.mrerp import connection as connections, contracts as mr_contracts, masters as mr_masters, push as mr_push
+frappe.set_user({USER!r})
+name, tag, co = {params['doc']!r}, {params['tag']!r}, {params['company']!r}
+
+def imported(payload, target, secrets, url, today):
+    flat, maps = payload["histories"][0], json.loads(json.dumps(payload["mappings"]))
+    maps["products"] = [{{"item_name": item["name"], "erp_code": new_units.product_code(item["name"])}} for item in flat["fields"]["items"]]
+    return {{"status": "success", "docnum": "PN-FLOW", "reason": "", "meta": {{"codes": used_codes.of(flat, maps)}}, "menus": None, "masters": None}}
+
+fake = types.ModuleType("pearnly_core.mrerp.push.execute")
+fake.execute = imported
+sys.modules["pearnly_core.mrerp.push.execute"] = fake
+connections.lease = lambda connection: {{"username": "u", "password": "p", "system_url": "https://flow.invalid"}}
+mr_masters.after_write = lambda company: None
+frappe.db.set_value(push.PURCHASE, name, {{"ledger_state": "queued", "ledger_reason": ""}}, update_modified=False)
+frappe.db.commit()
+push.mrerp_run(push.PURCHASE, name)
+labels = ["MR new " + part + " " + tag for part in "ABC"]
+masters._retire = lambda *args, **kwargs: 0
+data = {{"units": [{{"code": "BOX", "name": "กล่อง"}}, {{"code": "PCS", "name": "ชิ้น"}}],
+        "products": [{{"code": new_units.product_code(label), "name": label, "kind": "stock", "unit": "BOX"}} for label in labels]}}
+masters._products(co, "Flow", data, "mrerp")
+frappe.db.commit()
+rows = frappe.get_all("ERP Product", filters={{"product_name": ["in", labels]}}, fields=["name", "product_name", "base_unit", "express_code", "express_company"], limit_page_length=20)
+lines = frappe.get_all(push.LINES[push.PURCHASE], filters={{"parent": name}}, fields=["product", "unit"], order_by="idx asc", limit_page_length=5)
+print(json.dumps({{"companies": frappe.db.count("ERP Company", {{"is_active": 1}}), "doc": frappe.db.get_value(push.PURCHASE, name, ["ledger_state", "ledger_docnum", "supplier"], as_dict=True),
+    "rows": rows, "lines": lines, "supplier": frappe.db.get_value("ERP Supplier", frappe.db.get_value(push.PURCHASE, name, "supplier"), "express_code")}}, default=str))
+""")
     held = params.get("held") or {}
     return [
+        {"case": "写进 MR.ERP 后代码挂回原来那三件，同步不多出同名的；没写过单位的那件，物料与单据行都是人选的单位", "saved": linked,
+         "ok": linked["companies"] >= 2 and (linked["doc"] or {}).get("ledger_state") == "written" and len(linked["rows"]) == 3
+         and all(row["express_code"] and row["express_company"] == params["company"] and row["base_unit"] == "กล่อง" for row in linked["rows"])
+         and {line["product"] for line in linked["lines"]} == {row["name"] for row in linked["rows"]} and linked["lines"][2]["unit"] == "กล่อง"},
+        {"case": "供应商也挂上 MR.ERP 里用的代码", "saved": linked.get("supplier"), "ok": bool(linked.get("supplier"))},
         {"case": "准备时停在要人选（没有连网）", "seen": held,
          "ok": (held.get("ledger_state"), held.get("ledger_reason")) == ("held", "choice_needed:mrerp")},
         {"case": "选过的单位记在公司的选择里；再准备时三件各带各的单位（没写单位的那件是人选的，不是默认的）、不再要人选", "saved": got,
