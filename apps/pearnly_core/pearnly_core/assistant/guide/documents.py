@@ -141,6 +141,11 @@ def _translate(built: Dict[str, Any]) -> Dict[str, Any]:
     return built
 
 
+def translated(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """卡片之外出的题（代录自己的题）按本轮语言翻好。"""
+    return _translate({"questions": questions, "decided": []})["questions"]
+
+
 def reason_text(code: str) -> str:
     """留下 / 不收的原因码 → 按本轮语言的一句（共用原因表 `guide.reasons.text`）；没有现成说法回空（页面只显示状态，不按码造字）。"""
     from pearnly_core.assistant.guide import reasons
@@ -503,7 +508,7 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
 
         own = guide_start.questions(ctx, doc_ids, st["operator"], st.get("again") or [], st.get("follow") or [])
         # 代录自己的题在卡片翻译（`card_for`）之后才加进来：同样按本轮语言翻（原来标题显示成单号、选项显示成码）
-        own = _translate({"questions": own, "decided": []})["questions"]
+        own = translated(own)
         built["questions"][:0] = own
         built["counts"]["questions"] = len(built["questions"])
         held = list(dict.fromkeys([*held, *(d for q in own for d in q["docs"])]))
@@ -515,7 +520,7 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
         # 已写进账本的同一张票：开始前那张卡同一道题（不入账 / 再写一次，用户 12-23 两个入口一致）
         own = [*guide_start.other_month(ctx, doc_ids, task, st.get("follow") or []),
                *guide_start.entered_before(ctx, doc_ids, st.get("again") or [])] if task else []
-        own = _translate({"questions": own, "decided": []})["questions"]
+        own = translated(own)
         built["questions"][:0] = own
         built["counts"]["questions"] = len(built["questions"])
         held = list(dict.fromkeys([*held, *(d for q in own for d in q["docs"])]))

@@ -1079,6 +1079,70 @@ class StartTakesTheWholeListTests(Base):
         doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
         self.assertEqual(len(doc.documents), len(wanted))
 
+    def entered(self, task=None):
+        """开始前卡的「已入账」题（整份清单）。"""
+        return api.entered_questions(task or self.task)["questions"]
+
+    def reasons(self, task=None):
+        again = api.again_of(task or self.task)
+        planned, _groups, skipped = api.waiting("CO-1", "2026-10", again, task=task or self.task)
+        return planned, {item["doc_id"]: item["reason"] for item in skipped if item["doc_id"] in ("D060", "D061")}
+
+    def test_the_start_card_asks_about_every_entered_ticket_of_the_month_even_on_later_pages(self):
+        # 用户 12-23「两个入口保持一致」：D060、D061 在第二页，页面还没加载也问；两张起先出总题
+        whole, *each = self.entered()
+        self.assertEqual((whole["kind"], whole["docs"], [q["docs"] for q in each]),
+                         ("operator_again_all", ["D060", "D061"], [["D060"], ["D061"]]))
+
+    def test_until_answered_an_entered_ticket_is_neither_written_nor_skipped(self):
+        planned, why = self.reasons()
+        self.assertEqual(why, {"D060": "held", "D061": "held"})
+        self.assertNotIn("D060", planned)
+
+    def test_the_answers_on_the_start_card_decide_what_the_plan_writes(self):
+        whole, first, second = self.entered()
+        done = api.answer_entered(self.task, json.dumps([{"key": whole["key"], "value": "each"}, {"key": first["key"], "value": "again"},
+                                                         {"key": second["key"], "value": "skip"}]))
+        self.assertEqual(done, {"answered": 2})
+        self.assertEqual(self.entered(), [])  # 答过不再问
+        planned, why = self.reasons()
+        self.assertIn("D060", planned)
+        self.assertEqual(why, {"D061": "already_entered"})
+
+    def test_one_answer_for_all_covers_every_listed_ticket(self):
+        whole = self.entered()[0]
+        api.answer_entered(self.task, json.dumps([{"key": whole["key"], "value": "again"}]))
+        self.assertEqual(api.again_of(self.task), ["D060", "D061"])
+
+    def test_an_answer_to_a_question_that_changed_is_not_recorded(self):
+        whole = self.entered()[0]
+        tasks.leave_out(self.task, "skip", ["D061"])  # 题变成只剩一张
+        self.assertEqual([q["kind"] for q in self.entered()], ["operator_again"])
+        self.assertEqual(api.answer_entered(self.task, json.dumps([{"key": whole["key"], "value": "again"}])), {"answered": 0, "changed": True})
+        self.assertEqual(api.again_of(self.task), [])
+
+    def test_a_task_from_before_the_column_keeps_skipping_without_a_question_answered(self):
+        # 升级前建的任务没有这一栏（NULL）：没答也照原来的自动跳过，不卡在「待选择」；答了照答的
+        frappe.get_doc(tasks.DOCTYPE, self.task).entered_choices = None
+        planned, why = self.reasons()
+        self.assertEqual(why, {"D060": "already_entered", "D061": "already_entered"})
+        self.assertIn("D001", planned)
+        whole = self.entered()[0]
+        api.answer_entered(self.task, json.dumps([{"key": whole["key"], "value": "again"}]))
+        self.assertEqual(self.reasons()[1], {})
+
+    def test_the_product_is_told_which_tickets_to_judge_as_not_entered(self):
+        seen = []
+        STATE["attrs"]["p.precheck"] = lambda company, ids, again=(): seen.append(list(again)) or {"documents": []}
+        api.precheck("CO-1", ["D060"], task=self.task)
+        whole = self.entered_all_again()
+        api.precheck("CO-1", ["D060"], task=self.task)
+        self.assertEqual((seen[0], seen[-1]), ([], whole))
+
+    def entered_all_again(self):
+        tasks.choose_entered(self.task, {"D060": "again", "D061": "again"})
+        return ["D060", "D061"]
+
     def test_a_task_hands_in_only_documents_still_waiting_on_the_whole_list(self):
         # 计划里有、开始前已不在待录清单里的（期间被移到不入账等）不交
         out = api.hand_in("CO-1", self.task, ["D001", "D007", "D200"])

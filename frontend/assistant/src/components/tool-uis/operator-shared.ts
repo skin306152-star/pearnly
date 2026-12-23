@@ -307,6 +307,11 @@ export const operatorActions = {
     const targets = reply?.targets?.length ? reply.targets : reply?.target ? [reply.target] : [];
     return { documents: (reply?.documents ?? []).map((d) => ({ ...d, doc_id: String(d.doc_id) })), targets, card: reply?.card };
   },
+  /** 开始前卡的「已入账」题（整份待录清单，服务端出好、翻好，形状同引导卡的题；12-24）与它的答案。changed：出题后又变了，重取再问。 */
+  enteredQuestions: async (task: string) =>
+    (await site.get<{ questions?: unknown[] }>(API + "entered_questions", { task }))?.questions ?? [],
+  answerEntered: (task: string, answers: ReadonlyArray<{ key: string; value: string }>) =>
+    site.post<{ answered: number; changed?: boolean }>(API + "answer_entered", { task, answers: JSON.stringify(answers) }),
   /** 开始卡里答的题只记下（{单据: [{kind, subject, value, label}]}，同写账前置判定的记法），不开始写：开始只由用户在对话里一句话下令
    *  （写入计划，用户 11-10；页面没有开始接口）。 */
   remember: (company: string, answers: Answers, task = "") =>

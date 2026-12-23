@@ -184,6 +184,19 @@ def entered_before(ctx: Mapping[str, Any], doc_ids: List[str], again: List[str])
     return _again_questions(_each(wanted, lambda ids: products.written(company, ids), "operator.written"))
 
 
+def listed_entered(task: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """待录清单的开始前卡（`api.entered_questions`）：这个任务这个月整份清单里已写进账本、还没答的，出对话交票那同一道题。
+    用户在对话里说了这次不录的不问。题已按本轮语言翻好。"""
+    from pearnly_core.assistant.guide import documents
+    from pearnly_core.express_operator import tasks
+
+    company = str(task.get("company") or "")
+    left = {*tasks.left_out(frappe._dict(left_out=task.get("left_out"))), *(tasks.entered_choices(task["name"]) or {})}
+    wanted = [str(row["doc_id"]) for row in _candidates(company, str(task.get("period") or "")) if str(row["doc_id"]) not in left]
+    found = entered_before({"company": company}, wanted, []) if wanted else []
+    return documents.translated(found)
+
+
 def other_month(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str, Any], follow=()) -> List[Dict[str, Any]]:
     """这次的单里票面不是任务月份的（资料行带 ``other_month``）：每张一题「票面 X 月 · 本对话 Y 月」，照录 / 本次不录，不预选、不记住。
     ``follow``：这次已答了照录的（运行状态里记着），不再问。"""
@@ -257,4 +270,4 @@ def card_head(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
 
 
 __all__ = ["AGAIN", "AGAIN_ALL_PREFIX", "AGAIN_PREFIX", "ALL", "EACH", "ENTERED", "MONTH_KEY", "NOT_ENTERED", "RESOLVE_PREFIX", "SKIP", "STAY", "apply", "card_head",
-           "entered_before", "one_by_one", "own", "questions", "start"]
+           "entered_before", "listed_entered", "one_by_one", "own", "questions", "start"]

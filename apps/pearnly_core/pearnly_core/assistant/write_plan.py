@@ -38,6 +38,7 @@ SKIPPED_SHOWN = 50  # 回给 CC 的跳过清单最多列几张（其余只给张
 SKIP_GROUP = "moved_to_not_entered"       # 人在卡片上移到了「不入账」
 SKIP_LEFT_OUT = "left_out"                # 代录开始前用户在对话里说这次不录（`express_operator.tasks.leave_out`，票本身不动）
 SKIP_ENTERED = "already_entered"          # 同一张票已写进账本（代录预检 written；代录列出后被直写写掉的也是这个，带 docnum）
+SKIP_HELD = "held"                        # 同一张票已写进账本、开始前卡上那题（不入账 / 再写一次）人还没答，带 docnum
 SKIP_LEFT = "no_longer_waiting"           # 代录列出过、已不在待录清单里（没录成 / 已取消 / 在别处排着 / 读不到，带 state）
 SKIP_UNKNOWN = "last_write_result_unknown"  # 上次写入结果不明：先让人核对已入账 / 没入账
 SKIP_UNDECIDED = "undecided_items"        # 还有没定的项（ask_user 问完、pearnly_precheck_answer 存下后再建计划）
@@ -63,6 +64,9 @@ PLAN_NOTE = ("Before writing, say back to the user in one sentence the company, 
              "wait for the user's reply. Only after the user answers in a new message call pearnly_write_start with this "
              "plan. If the user changes something (e.g. drop one), make a new plan and say it back again. Never start on "
              "your own, never say anything was written before pearnly_write_start reports it.")
+HELD_NOTE = ("skipped documents with reason held were already entered (docnum is the Express number) and the user has not chosen "
+             "yet: the card in this conversation asks not to enter or to enter again. Name them, say they wait for that choice, and "
+             "never decide for the user.")
 OTHER_WAITING_NOTE = ("other_waiting_count more documents of this company are waiting this month (other_waiting lists "
                       "the first ones) but are not in this plan: they belong neither to this task nor to the files sent in "
                       "this conversation. Say so in one sentence with the count. Never add them on your own; only if the "
@@ -282,7 +286,8 @@ def make(tool_input) -> dict:
     if mode == "operator":
         from pearnly_core.express_operator import api as operator_api
 
-        again = [str(doc_id) for doc_id in tool_input.get("again") or () if doc_id]
+        # 开始前卡上答了「再写一次」的 + 用户在对话里说的
+        again = list(dict.fromkeys([*operator_api.again_of(task), *(str(doc_id) for doc_id in tool_input.get("again") or () if doc_id)]))
         doc_ids, _groups, held = operator_api.waiting(company, period, again, task=task, details=details)
         only = {str(doc_id) for doc_id in tool_input.get("documents") or () if doc_id}
         own, reading = (set(), False) if only else _own_documents(task)
@@ -326,6 +331,8 @@ def make(tool_input) -> dict:
         elif other_waiting:
             out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"],
                        note=NOTHING_NOTE + " " + OTHER_WAITING_NOTE)
+        if any(item.get("reason") == SKIP_HELD for item in skipped):
+            out["note"] += " " + HELD_NOTE
         if mode == "operator" and not other_waiting:
             from pearnly_core.express_operator import products
 
@@ -349,6 +356,8 @@ def make(tool_input) -> dict:
            "writing": [{"doc_id": doc_id, **known.get(doc_id, {})} for doc_id in write[:SKIPPED_SHOWN]],
            "skipped_count": len(skipped), "skipped": _shown(skipped, known)}
     notes = [PLAN_NOTE]
+    if any(item.get("reason") == SKIP_HELD for item in skipped):
+        notes.append(HELD_NOTE)
     if other_waiting:
         out.update(other_waiting_count=other_waiting["count"], other_waiting=other_waiting["documents"])
         notes.append(OTHER_WAITING_NOTE)

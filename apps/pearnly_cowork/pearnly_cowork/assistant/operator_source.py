@@ -190,7 +190,7 @@ def _other_month(company, first, last, seen) -> list:
     return [dict(row) for row in rows if row.get("invoice_date") and not (first <= str(row.get("invoice_date")) <= last)]
 
 
-def precheck(company, doc_ids) -> dict:
+def precheck(company, doc_ids, again=()) -> dict:
     """开录前逐张预检（`assistant.precheck_source.operator_check`：写账前置判定同一次判断里原来的回包，不建推送记录）。按公司
     记住的分组先落到单据上（方向、入账类型，同拖动那条路），再按这张单交单时用的入账类型预检。开始前要人定的项由 CC 调
     ``write_precheck.api.check`` 取、用 ``ask_user`` 问（主会话 11-05），这里的形状不变。"""
@@ -200,7 +200,7 @@ def precheck(company, doc_ids) -> dict:
     memory = rules.groups(company)
     out = []
     for name in doc_ids:
-        twin = written_twin(name)
+        twin = written_twin(name) if name not in again else {}  # 人答了「再写一次」的照没录过的判
         if twin:
             # 同一张票已由直写（或别的识别单）写进 Express：默认不再交，开始前卡片标出已写入的单号，人可以勾回再录（用户 11-09 定）
             out.append({"doc_id": name, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc_id"]})
