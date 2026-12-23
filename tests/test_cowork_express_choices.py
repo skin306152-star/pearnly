@@ -19,7 +19,8 @@ CONFIG = {"reported_customers": CUSTOMERS, "reported_suppliers": SUPPLIERS, "rep
 
 def sale(**fields):
     return {"buyer_name": "บมจ.บิ๊กซี ซูเปอร์เซ็นเตอร์ (สาขา-ซอยประชุม)", "buyer_tax": BIGC, "buyer_branch": "00000",
-            "items": [{"name": "น้ำแข็งหลอด", "qty": "40", "price": "6.7", "subtotal": "268"}], **fields}
+            "items": [{"name": "น้ำแข็งหลอด", "qty": "40", "price": "6.7", "subtotal": "268"}],
+            "payment_status": "unpaid", **fields}  # 付款写明：这里看的是别的题
 
 
 def purchase(**fields):
@@ -802,25 +803,26 @@ class Undecided(unittest.TestCase):
 
     def test_a_tax_invoice_whose_customer_was_not_read_stops_for_a_person(self):
         asked = self.ask(self.sold(), "sales")
-        [item] = asked["needed"]
+        item, payment = asked["needed"]  # 付款没写的税票同时问现销 / 赊销（用户 12-23），没读到客户的只管这一张
+        self.assertEqual((payment["kind"], payment["current"], C.is_document_subject(payment["subject"])), ("payment", "", True))
         self.assertEqual((item["kind"], item["missing"], C.is_document_subject(item["subject"])), ("party", True, True))
         codes = [row["code"] for row in item["options"]]
         self.assertEqual((codes[-1], C.NEW in codes), ("เงินสด", False))  # 现金客户由人点；没有名字不给新建
         from pearnly_core.write_precheck import preselect
         self.assertEqual(preselect.propose({**item, "options": item["options"][:1]})[0], "")
-        done = self.ask(self.sold(), "sales", remembered={"party": {item["subject"]: "พ003"}})
+        done = self.ask(self.sold(), "sales", remembered={"party": {item["subject"]: "พ003"}, "payment": {payment["subject"]: "credit"}})
         self.assertEqual((done["needed"], done["applied"]["party"]), ([], "พ003"))
         payload = {"direction": "sales", "customer": {"code": "เงินสด", "name": "เงินสด", "tax_id": ""}, "items": [],
                    "lines": [{"desc": "เงินสด"}, {"desc": "ภาษีขาย"}]}
         C.apply_to_payload(payload, done["applied"], CUSTOMERS)
         self.assertEqual((payload["customer"]["code"], payload["customer"]["name"], payload["customer"]["tax_id"], payload["lines"][0]["desc"]),
                          ("พ003", "พาวเวอร์วัน", "0105562132302", "พาวเวอร์วัน"))
-        self.assertEqual(kinds(self.ask(self.sold(), "sales", ticket="T2", remembered={"party": {item["subject"]: "พ003"}})), ["party"])
+        self.assertEqual(kinds(self.ask(self.sold(), "sales", ticket="T2", remembered={"party": {item["subject"]: "พ003"}})), ["party", "payment"])
         self.assertTrue(self.ask(self.sold(), "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等，不当散客写
 
     def test_a_walk_in_sale_is_not_asked_unless_it_is_on_credit(self):
         for fields, asked in (({"document_type": "receipt"}, []), ({"document_type": "simplified_tax_invoice"}, []),
-                              ({"buyer_name": "เงินสด"}, []), ({"buyer_name": "Somchai"}, []),
+                              ({"buyer_name": "เงินสด"}, ["payment"]), ({"buyer_name": "Somchai"}, ["payment"]),
                               ({"document_type": "receipt", "payment_method": "เครดิต 30 วัน"}, ["party", "payment"]),
                               ({"document_type": "receipt", "date": "2026-06-01", "due_date": "2026-07-01"}, ["party", "payment"])):
             self.assertEqual(kinds(self.ask(self.sold(**fields), "sales")), asked, fields)

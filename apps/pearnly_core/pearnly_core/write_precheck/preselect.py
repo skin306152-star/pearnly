@@ -9,7 +9,7 @@
 | :func:`party` | 对方档 | 同税号的档里这本账套用得最多的；没有次数时分店一致的唯一档；只有一个同税号档就它；一个都没有就「新建」 |
 | :func:`most_used` | 存货科目组等 | 次数最多的（只在给定范围里），平手取编码小的 |
 | :func:`vat` / :func:`vat_from_history` | 小票 / 简易税票的税额抵不抵 | 这家在 Express 里有税额的单一贯一种就照它（12-03，`input_vat`），否则「不抵」（简易税票一般不能抵进项，CC 在对话里提醒会计核对，Q7）；完整税票没读到买方、票种认不出的没有历史就不预选（12-23） |
-| :func:`payment` | 现购 / 赊购 | 票面写明的、人定过的；票上没写就不预选，不按票种猜、也没有产品口径的兜底（用户 12-23「都不预选」）；票面到期日晚于单据日期的推荐赊 |
+| :func:`payment` | 现购 / 赊购 | 票面写明的、人定过的；票面自己给了依据的才推荐：收据在场就是已付、到期日晚于单据日期的推荐赊；什么都没给的税票不预选，也没有产品口径的兜底（用户 12-23「都不预选」） |
 | :func:`refund_account` | 收银退货科目 | 科目表里名称含「รับคืน / ลดหนี้」的唯一科目 |
 | :func:`vat_registered` | 是否增值税登记户 | 公司税号 13 位、有过带税的销售 → 是 |
 | :func:`receipt_account` | 非现金收款科目 | 按付款方式认类（转账 / QR、刷卡、外卖平台），科目表里对得上的唯一科目 |
@@ -35,6 +35,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import service_vat as service_vat_rules
 from pearnly_core.express_rules.push.choices import NEW, PAYMENT_VALUES, REVENUE_SUBJECT, VAT_VALUES, branch5, digits
 from pearnly_core.express_rules.push.payment import SRC_DOC_TYPE, payment_verdict
+from pearnly_core.tax_documents.payment_terms import on_credit
 from pearnly_core.tax_documents.rules import paid_hint
 from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
@@ -131,10 +132,10 @@ def vat_from_history(history: Any = "") -> tuple:
 
 def payment(fields: Mapping[str, Any], direction: str = "purchase") -> str:
     """现购 / 赊购：共用付款判定漏斗（`express_rules.push.payment.payment_verdict`）里人工裁决、票面写明的、供应商档案与银行流水；
-    按票种推的（收据 = 已付、税票 = 赊）不拿来推荐（用户 12-23）。定不了回空串。"""
+    票种只认收据、简易税票（在场就是已付；又印着账期、更晚的到期日的两头矛盾，不推荐），税票不按票种猜赊（用户 12-23）。定不了回空串。"""
     paid, source = payment_verdict(dict(fields or {}), direction=direction)
     if source == SRC_DOC_TYPE:
-        return ""
+        return CASH if paid and not on_credit(fields or {}) else ""
     if paid is True:
         return CASH
     return CREDIT if paid is False else ""
@@ -322,7 +323,7 @@ def common(values: Iterable[Any]) -> str:
 
 
 def _payment(item, data):
-    """现 / 赊（付款方式）：票面写明的、人定过的（:func:`payment`）；没有时票面到期日晚于单据日期 → 赊（收据、简易税票在场就是已收，
+    """现 / 赊（付款方式）：票面写明的、人定过的、收据（:func:`payment`）；没有时票面到期日晚于单据日期 → 赊（收据、简易税票在场就是已收，
     不看到期日）；再没有就不预选，两个产品一样（用户 12-23，盖过 12-04 ERP 采购兜底「现金」与按票种推荐）。"""
     fields = data.get("fields") or {}
     value = payment(fields, data.get("direction") or "purchase")

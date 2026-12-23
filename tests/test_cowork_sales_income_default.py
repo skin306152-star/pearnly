@@ -33,7 +33,7 @@ CUSTOMER = "0105551234567"
 
 def _sales_fields(**over):
     return da._fields(direction="sales", seller_name="ACME", seller_tax=da.OWN, buyer_name="บริษัท ลูกค้า จำกัด",
-                      buyer_tax=CUSTOMER, **over)
+                      buyer_tax=CUSTOMER, **{"payment_status": "credit", **over})  # 付款写明：这组看收入科目
 
 
 def _push(fixed, *, config=CONFIG, account_resolved=False):

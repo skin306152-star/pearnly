@@ -47,16 +47,14 @@ def payment_contradicts(fields: Dict[str, Any]) -> bool:
 
 
 def sale_payment_unclear(fields: Dict[str, Any]) -> bool:
-    """销售票写了付款、却定不出已收还是赊,要人定(12-23)。收据本身就说明已收,只在它印着「未付」时才问;
-    一个字没写的不在此列(照旧按票种)。采购没写明的本来就都问。"""
+    """销售票要不要人定现销还是赊销(用户 12-23「和采购一样问」,盖过 11-17「网页和定时任务按票种写」):票面没写明就问,各入口一样。
+    收据、简易税票本身就是钱已收的凭据,按现销不问;只在它印着「未付」时才问。"""
     from pearnly_core.express_rules.push.field_rules import doc_type_payment_hint
 
     fields = fields or {}
     if _face(fields) is not None:
         return False
-    if doc_type_payment_hint(fields.get("document_type")) is True:
-        return payment_contradicts(fields)
-    return payment_terms.unclear(fields, fields.get("document_type"))
+    return doc_type_payment_hint(fields.get("document_type")) is not True or payment_contradicts(fields)
 
 
 def payment_verdict(

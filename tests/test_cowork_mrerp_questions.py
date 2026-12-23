@@ -102,21 +102,21 @@ class Questions(unittest.TestCase):
 
     def test_a_sale_without_a_customer_stops_and_keeps_its_payment(self):
         asked, _fields = self.run_(SELL, "sales")
-        self.assertEqual([item["kind"] for item in asked["needed"]], ["party"])
+        self.assertEqual([item["kind"] for item in asked["needed"]], ["party", "payment"])  # 付款没写的税票也问（用户 12-23）
         self.assertEqual([row["name"] for row in asked["needed"][0]["options"]], ["บริษัท คู่ค้า จำกัด", "เงินสด"])  # 本公司不在内
-        _done, fields = self.run_(SELL, "sales", {"party": "0105546015062"})
+        _done, fields = self.run_(SELL, "sales", {"party": "0105546015062", "payment": "credit"})
         self.assertEqual((fields["buyer_tax"], fields["buyer_name"], self.menu(fields, "sales")),
                          ("0105546015062", "บริษัท คู่ค้า จำกัด", "sales_credit"))
         STORE.clear()
-        _done, fields = self.run_(SELL, "sales", {"party": "เงินสด"})
+        _done, fields = self.run_(SELL, "sales", {"party": "เงินสด", "payment": "credit"})
         self.assertEqual((fields.get("buyer_tax"), self.menu(fields, "sales")), (None, "sales_credit"))
         with self.assertRaises(Refused):
-            self.run_(SELL, "sales", {"party": "-"}, ticket="H9")
+            self.run_(SELL, "sales", {"party": "-", "payment": "credit"}, ticket="H9")
 
     def test_a_customer_not_seen_before_can_be_typed_and_becomes_its_own_customer(self):
         for typed in ("ร้าน ใหม่", "name:ร้าน ใหม่"):
             STORE.clear()
-            _done, fields = self.run_(SELL, "sales", {"party": typed})
+            _done, fields = self.run_(SELL, "sales", {"party": typed, "payment": "credit"})
             self.assertEqual((fields["buyer_tax"], fields["buyer_name"], self.menu(fields, "sales")), ("", "ร้าน ใหม่", "sales_credit"))
             self.assertTrue(Q.named_customer(fields).startswith("N"))
         paid = self.run_({**SELL, "payment_method": "เงินสด"}, "sales", {"party": "ร้าน ใหม่"}, ticket="H3")[1]
@@ -135,7 +135,12 @@ class Questions(unittest.TestCase):
         named = {**SELL, "buyer_name": "Somchai Jaidee"}
         found, fields = self.run_({**named, "payment_method": "เครดิต 30 วัน"}, "sales")
         self.assertEqual((found["needed"], self.menu(fields, "sales")), ([], "sales_credit"))
-        self.assertEqual(self.menu(self.run_(named, "sales")[1], "sales"), "sales_credit")
+        asked = self.run_(named, "sales", ticket="H5")[0]["needed"]
+        self.assertEqual([(item["kind"], "preselect" in item) for item in asked], [("payment", False)])
+        for answer, menu in (("cash", "sales_cash"), ("credit", "sales_credit")):
+            STORE.clear()
+            self.assertEqual(self.menu(self.run_(named, "sales", {"payment": answer})[1], "sales"), menu)
+        self.assertEqual(self.run_(named, "sales", ticket="H6")[0]["needed"], [])  # 按这家客户记住
         self.assertEqual(self.menu(self.run_({**named, "payment_method": "เงินสด"}, "sales")[1], "sales"), "sales_cash")
         self.assertEqual(Q.named_customer(named), Q.named_customer({**named, "buyer_name": "somchai  jaidee"}))
         self.assertEqual([Q.named_customer({**SELL, "buyer_name": name}) for name in ("", "เงินสด")], ["", ""])

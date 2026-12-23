@@ -23,7 +23,7 @@ MAX_BYTES = 28 * 1024
 
 
 def _payment(fields, direction, target) -> str:
-    """票面写明的付款方式（认法只有 `tax_documents.payment_terms` 一份）；没写明的销售票写进账本的现 / 赊按票种定，照实写出来。写进去的
+    """票面写明的付款方式（认法只有 `tax_documents.payment_terms` 一份）；没写明的：销售收据按现销写，照实写出来；税票出卡前已问过。写进去的
     与卡上的同一个判定（12-23：卡上照抄票面「Card」，写进去却是赊销）。采购没写明的出卡前已问过；还没定的回空。"""
     from pearnly_core.express_rules.push import payment
 
@@ -34,7 +34,7 @@ def _payment(fields, direction, target) -> str:
             else code if code in PAYMENTS else "cash"
     if direction != "sales" or target not in ("express", "mrerp"):
         return ""
-    return "cash" if paid else "credit"
+    return "cash" if paid else ""
 
 
 def _money(value) -> str:

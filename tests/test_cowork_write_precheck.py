@@ -307,11 +307,11 @@ class Collect(unittest.TestCase):
         expected = {"document_policy": ("skip", card.RULE), "goods_posting": ("stock", card.RULE),
                     # 同税号几个对方档不预选（12-14 每批必选）
                     "party": ("", ""), "item": ("", ""), "account": ("5100", card.SUGGESTED),
-                    "payment": ("", ""), "vat": ("expense", card.RULE)}  # 付款不预选（用户 12-23）
+                    "payment": ("cash", card.RULE), "vat": ("expense", card.RULE)}  # 这张是收据：推荐已付
         self.assertEqual({kind: (items[kind]["value"], items[kind]["source"]) for kind in expected}, expected)
         merged = card.merge([found])
         # 对方档没有预选（同税号几个档每批必选，12-14）、存货题不预选（12-16 必须点一次）：留在「要选」，其余照预选
-        self.assertTrue(all(item["state"] == (card.OPEN if item["kind"] in ("party", "item", "payment") else card.PROPOSED)
+        self.assertTrue(all(item["state"] == (card.OPEN if item["kind"] in ("party", "item") else card.PROPOSED)
                             for item in card.items_of(merged)))
         self.assertEqual([group["group"] for group in merged["groups"]], ["book", "purchase", "stock", "service", "payment"])
 

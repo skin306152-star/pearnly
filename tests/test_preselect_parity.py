@@ -235,9 +235,12 @@ class LineParity(base.PushModule):
         for kind in ("tax_invoice", "receipt", "simplified_tax_invoice"):
             for direction in ("purchase", "sales"):
                 self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={"document_type": kind, "date": "2026-10-02"},
-                                                      direction=direction), ("", "", ""), (kind, direction))
+                                                      direction=direction)[0], "" if kind == "tax_invoice" else "cash", (kind, direction))
         self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={"document_type": "receipt", "date": "2026-10-02",
                                                                                            "due_date": "2026-11-01"}, direction="purchase"), ("", "", ""))
+        for kind, want in (("receipt", "cash"), ("tax_invoice", "")):
+            for direction in ("purchase", "sales"):
+                self.assertEqual(self.operator.payment_proposal(direction, {"doc_date": "2026-10-02", "document_type": kind})[0], want)
 
 
 class BatchRecommendation(unittest.TestCase):

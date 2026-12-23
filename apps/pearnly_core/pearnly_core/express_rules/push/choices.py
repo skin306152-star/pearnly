@@ -758,7 +758,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
 
     else:
         # A12：销项没有付款信号（人定的 / 票面写明的）时，这家记过的现销 / 赊销**所有口径都用**（主会话 11-17 定 C）；没记过：
-        # 引导模式问，不静默默认赊销；别的口径照旧（交 mapper 按票面）
+        # 税票等各入口都问，和采购一样（用户 12-23；原来只有引导模式问，网页、定时任务按票种写成赊销）；收据按现销
         explicit = str(fields.get("posting_payment_manual") or "").strip()
         missing = customer_missing(fields)
         if missing:
@@ -771,7 +771,6 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             used("payment", party_key)
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
         elif guided or sale_payment_unclear(fields) or (missing and str(fields.get("document_type") or "") != "tax_invoice"):
-            # 票面写了付款、却定不出已收还是赊的，所有入口都问（12-23），不按票种写成赊销；一个字没写的照旧
             needed.append(_payment_question(party_key, name))
         # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
         _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book)
