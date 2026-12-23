@@ -103,6 +103,9 @@ def lot_heads(account_dir, codes, marked=None) -> Dict[str, str]:
     return out
 
 
+_FIRST_LOT_ITSELF = frozenset({S.STCRD_POSOPR_PURCHASE, "2"})  # 进货、退货：先进先出的第一批明细记自己
+
+
 def lot_number(docdat, posopr: str, docnum: str, seq: int) -> str:
     """一批的批号：日期 + 动作类别 + 单号（12 位）+ 行号（原生）。"""
     return stock_chain.lot_id(docdat, posopr, docnum, seq)
@@ -330,12 +333,20 @@ class Book:
             # 标记（11-18 实录 JU0000001：原生记的是开日状态）；进货、退货没有这种实录，照旧同后者
             if str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
                 bal, raw = max(bal, Decimal(0)), before.head
+        kept_bal, kept_val, kept_head = bal, before.val, stock_chain.row_head(raw, before.bal)
+        own = lot_number(self.docdat, posopr, self.docnum, seq)
+        chain = self.early[place][0] if early else after
+        if increase and str(posopr) in _FIRST_LOT_ITSELF and self.methods[stkcod] == stock_chain.FIFO and chain.head == own \
+                and before.head in ("", stock_chain.EMPTY_HEAD) and before.bal == 0 and not before.marked:
+            # 先进先出、还没有批时的第一批：原生明细记它自己这一批的数量与货值（语料进货 2,668 行、退货 313 行，12-23 真机 RR0000113 /
+            # RR0000068）。调增、盘盈照旧记写前 0、B/F（11-24 NLTTEST 原生 JU 实录）；平均成本也是 0、B/F
+            kept_bal, kept_val, kept_head = signed, value, own
         fields: Dict[str, Any] = {
             # 批次链结存记写前（减少行照记，11-22 实录 IV0000051），指针指当前那一批，带「负」标记时照带（11-25 70EXP\\test 原生 OU0000002 /
             # IV0000051；分仓链同样，12-23 客户账套副本 1 千多行）；链上还没有批时原生记 B/F（11-24 NLTTEST 原生 JU 实录）
-            "MREMBAL": float(bal),
-            "MREMVAL": float(before.val),
-            "MLOTNUM": stock_chain.row_head(raw, before.bal),
+            "MREMBAL": float(kept_bal),
+            "MREMVAL": float(kept_val),
+            "MLOTNUM": kept_head,
             "XUNITPR": float(price_digits.rounded(unit_cost, self.digits)) if unit_cost else 0.0,
         }
         if increase:
