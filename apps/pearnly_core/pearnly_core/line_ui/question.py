@@ -4,10 +4,13 @@ LINE 的快捷回复只挂在最后一条消息上：有题在等答时，后台
 （12-22 三星真机：点另一张卡的「保存」，结果回来后要随便打一句字题才重新出）。webhook 里的回复由各产品自己的出口重带；
 不经 webhook 的一律由 `line_ui.receipt` 在发出前调 :func:`attach`。题怎么重出由产品声明（hooks ``pearnly_line_open_question``：
 ``fn(line_user_id, messages) -> messages``），没声明的产品不变。
+
+正在答一张票的题时又识别好了别的票：:func:`queued`（ERP 12-03 定的做法，12-24 起 ERP、Cowork 同一份，D-74）。
 """
 import logging
 
 import frappe
+from frappe import _
 
 logger = logging.getLogger(__name__)
 
@@ -34,4 +37,13 @@ def attach(line_user_id, messages) -> list:
     return messages
 
 
-__all__ = ["HOOK", "ROOM", "asks", "attach"]
+def queued(line_user_id, question) -> list:
+    """正在问 ``question`` 时又好了一张、排在后面：只回一句「排队中」，这道题的按钮挂在这句上——整道题每张都再发一遍的话，
+    一次发几张票同一道题就连出几遍。这道题还在待取箱里（上一张识别太久、兜底已回过）本人没看见的，这次出整道题。"""
+    from pearnly_core.line_ui import outbox
+
+    return outbox.withdraw(line_user_id, question) or [
+        {"type": "text", "text": _("Queued"), "quickReply": question["quickReply"]}]
+
+
+__all__ = ["HOOK", "ROOM", "asks", "attach", "queued"]

@@ -483,11 +483,14 @@ def begin(line_user_id, names):
         seen = set(payload[WAITING])
         messages = _drive(payload)
         if not messages and _busy(payload):
-            # 正在答别的票：这张排在后面，回一句「排队中」（现有词条），在问的那道题的按钮挂在这一句上（快捷回复只挂在最后一条上）；
-            # 不再整段重发题目——一次发 5 张时同一道题连出 5 遍（12-03 拼车 E9）。按钮照样认这一题
-            again = _again(payload)
-            buttons = (again[-1] if again else {}).get("quickReply")
-            messages = [{**_text(_("Queued")), "quickReply": buttons}] if buttons else [_text(_("Queued")), *again]
+            # 正在答别的票：这张排在后面，回一句「排队中」，在问的那道题的按钮挂在这一句上（快捷回复只挂在最后一条上）；
+            # 不再整段重发题目——一次发 5 张时同一道题连出 5 遍（12-03 拼车 E9）。共用 `question.queued`（同 Cowork，12-24）：
+            # 题按同一个序号重出，已发的、还在待取箱里的那组按钮都照样认
+            from pearnly_core.line_ui import question
+
+            asked = open_question(line_user_id)
+            messages = (question.queued(line_user_id, asked) if (asked or {}).get("quickReply")
+                        else [_text(_("Queued")), *([asked] if asked else [])])
         return _keep(line_user_id, payload, seen, messages, known)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
 
 

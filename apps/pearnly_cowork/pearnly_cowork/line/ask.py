@@ -23,8 +23,9 @@ LINE 一次回复最多 5 条：排着的卡装到这一页放不下就停，最
 科目表还在读（12-03 E11-B：判定是「等电脑读科目表」时原来整张跳过出题、直接出卡）：问完时出题器交回 ``waiting``，先说那句原因（产品
 已翻好的「正在读取…」）、不出卡，挂在这条连接读完上（`line_receipt.watch`，主题同 `line.save`）；读完接着问剩下的题再出卡。每张只等
 一次；没被叫醒的，这个人下次在 LINE 里有动作时放出来照出卡（:data:`READ_FALLBACK`）。
-LINE 的快捷回复只挂在最后一条消息上：有题在等答时，这次要发的最后一条不是带按钮的题（新票排队、旧按钮无效、打了与答题无关的字），
+LINE 的快捷回复只挂在最后一条消息上：有题在等答时，这次要发的最后一条不是带按钮的题（旧按钮无效、打了与答题无关的字），
 就在后面重带当前这道题（记在票上的 ``prompt``，原样重发、按钮照样有效；ERP 11-19 真机：排队那句把题的按钮顶掉了）。
+新票排队时不重发整道题：回一句「排队中」、按钮挂在这句上（12-24 D-74：一次发 4 张，第一道题连出 4 遍）。
 """
 import time
 
@@ -480,10 +481,11 @@ def arrive(line_user_id, records, pending) -> list:
                               for name in records)
         _adopted, known = _adopt(line_user_id, payload)
         seen = _names(state)
-        # 正在问别的：新票排在后面，这次只重带当前这道题（按钮还在最后一条上）
+        open_prompt = (state.get("current") or {}).get("prompt")
         messages = [] if state.get("current") else _run(payload, [])
         _merged(line_user_id, payload, seen, messages)
-        messages = _prompted(state, messages)
+        # 正在问别的：新票排在后面，只回「排队中」、当前这道题的按钮挂在这句上（共用 `question.queued`，同 ERP；D-74）
+        messages = question.queued(line_user_id, open_prompt) if open_prompt else _prompted(state, messages)
         _keep(line_user_id, payload, known)
     return messages
 

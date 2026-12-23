@@ -155,6 +155,42 @@ def _ends_with_buttons(messages) -> bool:
     return isinstance(last, dict) and bool(last.get("quickReply"))
 
 
+def _asked(messages) -> list:
+    """收尾那一条上的 postback 按钮（按钮数据带着题号：两条的按钮一样，就是同一道题）；不是以按钮收尾的回空。"""
+    last = messages[-1] if messages else None
+    items = ((last if isinstance(last, dict) else {}).get("quickReply") or {}).get("items") or ()
+    return [action["data"] for action in ((item or {}).get("action") or {} for item in items)
+            if action.get("type") == "postback" and action.get("data")]
+
+
+def _same_queued(messages, reply) -> bool:
+    """存着的只是一句「排队中」（`line_ui.question.queued`），而这次回话末尾就是它挂着按钮的那道题：不用再出。只认这一句——别的消息带着
+    一样的按钮（如通用的菜单按钮）也不能当已告诉。"""
+    return len(messages) == 1 and messages[0].get("text") == _("Queued") and bool(_asked(messages)) \
+        and _asked(messages) == _asked(reply)
+
+
+def withdraw(line_user_id, question) -> list:
+    """箱子里还存着的这一道题（按钮与 ``question`` 一样的那条，本人还没看见）：取出来、回那条的全部消息；没有回空列表。
+    调用方接着把它发出去或再放回来，所以同一道题在箱子里最多一份。"""
+    wanted = _asked([question])
+    if not line_user_id or not wanted:
+        return []
+    try:
+        client = _store()
+        full = client.make_key(_BOX + line_user_id)
+        now, acting = time.time(), _acting()
+        for raw in client.execute_command("LRANGE", full, 0, -1) or ():
+            entry = _entry(raw)
+            if not _live(entry, now) or (entry.get("by") and entry["by"] != acting) or _asked(entry.get("messages")) != wanted:
+                continue
+            if client.execute_command("LREM", full, 1, raw):  # 取不到：本人恰好点了【查看结果】，已经看见了
+                return list(entry["messages"])
+    except Exception:  # noqa: BLE001 —— 看不了箱子就当没有：照常回这次的话，箱子里的留着
+        logger.warning("[line outbox] could not withdraw", exc_info=True)
+    return []
+
+
 def take(line_user_id, room, skip=(), *, entries=None) -> list:
     """本人这次反应要回话时，补在回话前面的：按先后取放得下 ``room`` 条的几整条；以按钮收尾的一条停住（留给【查看结果】）。
     ``skip``：这次回话本身；箱子里一模一样的那条（如点【查看结果】时产品回的同一句结论）当已告诉，取走不补。
@@ -168,7 +204,7 @@ def take(line_user_id, room, skip=(), *, entries=None) -> list:
             if entry is None:
                 return out
             messages = list(entry.get("messages") or ())
-            if skip and all(message in skip for message in messages):
+            if skip and (all(message in skip for message in messages) or _same_queued(messages, skip)):
                 continue
             if len(out) + len(messages) > room or _ends_with_buttons(messages):
                 _push_back(line_user_id, entry)
@@ -272,4 +308,4 @@ def view(line_user_id) -> list:
 
 
 __all__ = ["ACTION", "EXPECT_SECONDS", "KEEP_SECONDS", "button", "count", "done", "expect", "expecting", "hold",
-           "is_view", "restore", "take", "view", "waiting_messages"]
+           "is_view", "restore", "take", "view", "waiting_messages", "withdraw"]

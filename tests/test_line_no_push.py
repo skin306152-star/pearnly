@@ -50,6 +50,12 @@ class Store:
         if name == "LPOP":
             rows = self.lists.get(key) or []
             return rows.pop(0) if rows else None
+        if name == "LREM":
+            rows = self.lists.get(key) or []
+            if args[1] not in rows:
+                return 0
+            rows.remove(args[1])
+            return 1
         if name == "LLEN":
             return len(self.lists.get(key) or [])
         if name == "LRANGE":
@@ -233,6 +239,27 @@ class Sender(Base):
             line.reply("tok", [text("Succeeded · IV01")])
         self.assertEqual(self.replies, [("tok", [text("Succeeded · IV01")])])
         self.assertEqual(self.box(), [])
+
+    def test_the_question_of_the_reply_is_not_left_behind_in_the_box(self):
+        """箱子里存着的是同一道题（按钮一样）、文字不同的那句「排队中」：回话末尾已是这道题，不留着过后再出来。"""
+        question = text("question", buttons=True)
+        outbox.hold("U1", [{**question, "text": "Queued"}])
+        self.assertEqual(outbox.take("U1", 4, skip=[question]), [])
+        self.assertEqual(self.box(), [])
+        outbox.hold("U1", [text("Succeeded · IV01", buttons=True)])     # 结果带着一样的通用按钮：没告诉过，留着
+        self.assertEqual(outbox.take("U1", 4, skip=[question]), [])
+        self.assertEqual(self.box(), [[text("Succeeded · IV01", buttons=True)]])
+
+    def test_a_question_nobody_saw_is_withdrawn_once(self):
+        question, other = text("question", buttons=True), {**text("other"), "quickReply": {"items": [
+            {"action": {"type": "postback", "data": "a=other"}}]}}
+        outbox.hold("U1", [text("result")])
+        outbox.hold("U1", [text("card"), question])
+        self.assertEqual(outbox.withdraw("U1", other), [])            # 别的题：不动
+        self.assertEqual(outbox.withdraw("U1", text("result")), [])   # 不是题：不动
+        self.assertEqual(outbox.withdraw("U1", {**question, "text": "Queued"}), [text("card"), question])  # 认按钮，整条取出
+        self.assertEqual(outbox.withdraw("U1", question), [])
+        self.assertEqual(self.box(), [[text("result")]])
 
     def test_a_reaction_that_says_nothing_leaves_the_outbox_alone(self):
         outbox.hold("U1", [text("result")])

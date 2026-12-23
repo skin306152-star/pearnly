@@ -5150,6 +5150,38 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.batch-question"
+title = "ERP LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）"
+module = "scripts/flows/line_batch_question.py"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/line_ui/outbox.py",
+  "apps/pearnly_core/pearnly_core/line_ui/question.py",
+  "apps/pearnly_core/pearnly_core/line_ui/receipt.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
+]
+
+[[flow]]
+id = "cowork.line.batch-question"
+title = "Cowork LINE 一次发 2 张 / 4 张要问的票：同一道题只出一次，其余回「排队中」、按钮挂在这句上；答完接着出下一道，每张都出卡（D-74，12-24）"
+module = "scripts/flows/line_batch_question.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_core/pearnly_core/line_ui/outbox.py",
+  "apps/pearnly_core/pearnly_core/line_ui/question.py",
+  "apps/pearnly_core/pearnly_core/line_ui/receipt.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/intake.py",
+]
+
+[[flow]]
 id = "cowork.line.lane"
 title = "Cowork LINE 同一个人连发 10 张（仅识别）、重投同一事件、两个人同时连发：每张都收下、各受理一次、都出卡、没有「Could not store」、不推送（LINE 按用户一条道，11-28）；一份原件识别出 7 张：按页回、点「还有 N 张」的【继续】出完，每次 ≤5 条、推送 0（12-18）"
 module = "scripts/flows/line_lane_burst.py"
