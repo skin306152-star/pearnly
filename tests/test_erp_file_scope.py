@@ -16,7 +16,9 @@ PEOPLE = {"Purchase Document": "owner", "ERP Sales Document": "owner", "ERP Coll
 QUERIES = {"Purchase Document": "pearnly_erp_portal.purchasing.access.query_conditions",
            "ERP Sales Document": "pearnly_erp_portal.sales.access.query_conditions",
            "ERP Collection": "pearnly_erp_portal.collection.access.record_query",
-           "ERP LINE Intake": "pearnly_erp_portal.integrations.access.record_query"}
+           "ERP LINE Intake": "pearnly_erp_portal.integrations.access.record_query",
+           "ERP Sale": "pearnly_erp_portal.cashier.access.record_query",
+           "ERP Shift": "pearnly_erp_portal.cashier.access.record_query"}
 
 
 def attribute(path):
@@ -27,7 +29,7 @@ def attribute(path):
 
 
 def call(function, user, doctype=None):
-    return function(user)
+    return function(user, doctype) if function.__name__ == "record_query" and "cashier" in function.__module__ else function(user)
 
 
 class FilesFollowTheDocument(T.Base):
@@ -65,6 +67,20 @@ class FilesFollowTheDocument(T.Base):
         self.assertIn("sent_by = 'b@x'", self.part("ERP LINE Intake", "b@x"))
         self.assertNotIn("sent_by", self.part("ERP LINE Intake", "boss@x"))
 
+    def test_recognised_documents_of_another_company_are_not_listed(self):
+        """收单记录的列表条件里没有公司（框架按授权公司另加）：文件列表自己补上，看全部的人与主账号也只到授权的公司（12-24）。"""
+        for user in ("b@x", "all@x", "boss@x"):
+            T.COMPANIES[user] = ["CO-1"]
+            self.assertIn("ifnull(`tabERP LINE Intake`.`company`, '') in ('', 'CO-1')", self.part("ERP LINE Intake", user))
+        T.COMPANIES["boss@x"] = ["CO-1", "CO-2"]
+        self.assertIn("in ('', 'CO-1', 'CO-2')", self.part("ERP LINE Intake", "boss@x"))
+
+    def test_receipts_and_shifts_follow_their_own_list(self):
+        """「看全部记录」管的每张表都在名单里；没有收银功能的人一个都不列（12-24）。"""
+        self.assertLessEqual(set(rules.PERSONAL), set(files.ATTACHED))
+        for doctype in ("ERP Sale", "ERP Shift"):
+            self.assertIn(f"from `tab{doctype}` where (1=0)", self.part(doctype, "all@x"))
+
     def test_someone_without_any_company_still_lists_other_files(self):
         """授权的公司都停用了：单据的列表条件取当前公司会抛没有权限；这几类一个都不列，任务卡片等别的附件照常，不能整条报错。"""
         def refused(user=None):
@@ -90,7 +106,7 @@ class EveryAttachedDocumentIsCovered(unittest.TestCase):
     def test_each_one_has_its_own_list_condition(self):
         """没登记列表条件的单据等于不收窄。登记有三种写法：逐个赋值、几张一起循环、`update({...})`；这里只认登记过条件的那几段。"""
         direct = set(re.findall(r'permission_query_conditions\["([^"]+)"\]', HOOKS))
-        for names, body in re.findall(r"for _doctype(?:, _query)? in \((.*?)\):\n((?:    .*\n)+)", HOOKS, re.S):
+        for names, body in re.findall(r"for _doctype(?:, _query)? in \((.*?)\):\n((?:    [^\n]*\n)+)", HOOKS, re.S):
             if "permission_query_conditions[_doctype]" in body:
                 direct |= set(re.findall(r'"([A-Z][^"]+)"', names))
         for block in re.findall(r"permission_query_conditions(?:\.update\(| = )\{(.*?)\}", HOOKS, re.S):
