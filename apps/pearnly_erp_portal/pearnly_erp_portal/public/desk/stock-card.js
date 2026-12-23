@@ -244,11 +244,8 @@
 			// 与 ERPNext 自己的报表工具栏同一个做法）；商品与仓库那两条改走**官方原生筛选**
 			// （那颗 Filter 按钮 + 弹层里的条件行），不再堆在工具栏上（用户 2026-09-23：
 			// "把我们自己设计的勾选筛选取消掉，做成官方原生的显示出来"）。
-			const fields = {};
-			for (const [name, type, label, value] of [
-				["date_from", "Date", "trade.from", frappe.datetime.month_start()],
-				["date_to", "Date", "trade.to", frappe.datetime.get_today()],
-			]) fields[name] = page.add_field({ fieldname: name, fieldtype: type, label: t(label), default: value, change: () => list?.reload() });
+			const fields = p.trade.head_days(page, name => ({ change: () => list?.reload(),
+				default: name === "date_from" ? frappe.datetime.month_start() : frappe.datetime.get_today() }));
 			const query = () => {
 				const picked = p.filter_values(list);
 				return {date_from: fields.date_from.get_value() || undefined,

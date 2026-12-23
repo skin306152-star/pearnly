@@ -1288,3 +1288,4 @@ Type the warehouse name or code to find it	输入仓库名称或编号查找	พ
 Type the account set name to find it	输入账套名称查找	พิมพ์ชื่อชุดบัญชีเพื่อค้นหา	会計データ名を入力して検索	guide.line.search.accountSet
 Type the inventory account group name or account code to find it	输入存货科目组名称或科目编号查找	พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา	在庫勘定グループ名または勘定科目コードを入力して検索	guide.line.search.stockGroup
 Type the menu name or code to find it	输入菜单名称或代码查找	พิมพ์ชื่อหรือรหัสเมนูเพื่อค้นหา	メニュー名またはコードを入力して検索	guide.line.search.mrerpMenu
+Not enough storage space. The export could not be created.	存储空间不足，导出文件生成失败。	พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้	保存容量が不足しているため、エクスポートファイルを作成できませんでした。

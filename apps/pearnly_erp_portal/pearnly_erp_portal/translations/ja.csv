@@ -261,6 +261,7 @@ Cash account not set,現金勘定が未設定です
 Cash basis,現金主義
 Cash is not set up for this account set,この帳簿には現金科目がありません
 Cash sales,現金売上
+"Cash, no slip",現金入金、証憑なし
 Cashier,レジ
 Cashier (POS),レジ（POS）
 Cashier Records,レジ記録
@@ -363,8 +364,10 @@ Collect later,次回に回収
 Collected {0},入金しました {0}
 Collection,入金
 Collection Date,入金日
+Collection List,入金集計
 Collection Method,入金方法
 Collection Remarks,入金備考
+Collection Slips,入金証憑
 Collection Status,入金状況
 Collections,入金
 Collector,集金担当
@@ -495,6 +498,7 @@ Damaged / written off,破損・廃棄
 Date,日付
 Date  {0}  to  {1},日付  {0}  ～  {1}
 Date (BE),日付（仏暦）
+Date Type,日付の種類
 Date created (newest first),作成日（新しい順）
 Date created (oldest first),作成日（古い順）
 Date must be in ascending order,「日付」は昇順で指定してください
@@ -580,8 +584,12 @@ Document total,合計
 Document type,書類種類
 Documents,書類数
 Done list (cards moved here are complete),完了リスト（移動すると完了）
+Download,ダウンロード
+Download Collection Slips,入金証憑をダウンロード
+Download Time,ダウンロード日時
 Download opening template,期首在庫テンプレートをダウンロード
 Download template,テンプレートをダウンロード
+Downloaded By,ダウンロード者
 Draft,下書き
 Draft not found,下書きが見つかりません
 Dropdown,ドロップダウン
@@ -662,6 +670,7 @@ Enter {0} amount.,{0} の金額を入力してください
 Entries,記録
 Entries from a stock count cannot be voided alone,この入出庫は棚卸から作られたため、単独で取り消せません
 Entries — {0},記録 — {0}
+Entry Date,登録日
 Entry Method,入力方法
 Entry does not balance,仕訳の貸借が合いません
 Excel file,Excel ファイル
@@ -1002,6 +1011,7 @@ No Express account set covers this date,この日付を含む Express 会計デ�
 No MR.ERP import result was returned. Check in MR.ERP,MR.ERP の取込結果を取得できません。MR.ERP で確認してください
 No Open Shift,未開店
 No account set chosen,会計データが選ばれていません
+"No amount received, no slip",入金額なし、証憑なし
 No attachments,添付ファイルなし
 No cards are assigned to you,割り当てられたカードはありません
 No cash account is set in Express,Express に現金勘定が設定されていません
@@ -1517,6 +1527,10 @@ Show only,表示のみ
 Show zero stock,在庫 0 も表示
 Skipped {0} row(s),{0}行をスキップしました
 Skipped {0} row(s); the first ones are listed above,{0}行をスキップしました（先頭のみ表示）
+Slip Count,証憑数
+Slip attached,証憑あり
+"Slip attached, cash part has none",証憑あり（現金分は証憑なし）
+Slips,証憑
 Sold,販売済み
 Sold At,販売日時
 Sold by,担当者
@@ -1726,6 +1740,7 @@ The returned quantity is more than the quantity sold,返品数量が販売数量
 The row has no product code or barcode,この行に商品コードもバーコードもありません
 The sheet needs a product name column,商品名の列が必要です
 The sheet needs a unit number column and a warehouse column,番号列と倉庫列が必要です
+The slip of {0} could not be read. Please try again shortly.,{0} の証憑を読み取れませんでした。しばらくしてからもう一度お試しください。
 The start date is after the due date,開始日が期日より後です
 The stock count changed. Review the differences again.,棚卸内容が変更されました。差異を再確認してください。
 "The stock lines could not be posted. Check the items, quantities and prices",在庫明細を記帳できません。品名・数量・単価を確認してください
@@ -1889,6 +1904,10 @@ Tracking by unit can only be turned off when every unit is sold or void,すべ�
 Transaction type,取引区分
 Transfer,振込
 Transfer Slip,振込明細
+Transfer Slips,振込明細
+Transfer without a slip,振込の証憑なし
+"Transfer, {0} slips",振込、証憑 {0} 点
+"Transfer, {0} slips; cash part has none",振込、証憑 {0} 点（現金分は証憑なし）
 Tried Computers,試したパソコン
 Type,種別
 Type a word from the company name to find it,会社名の一部を入力して検索
@@ -2215,6 +2234,11 @@ count,棚卸
 discount applied,割引を適用しました
 draft,下書き
 due,期日
+erp.collection.dateBasis,日付の種類
+erp.collection.slips.action,ダウンロード
+erp.collection.slips.download,入金証憑をダウンロード
+erp.collection.slips.files,{0} 点
+erp.collection.slips.records,{0} 件
 erp.collection.source.cc,CC
 erp.collection.source.line,LINE
 erp.collection.source.web,ウェブ
@@ -3695,6 +3719,7 @@ void,取消済み
 {0} added you to {1},{0} があなたを「{1}」に追加しました
 {0} commented on {1},{0} が「{1}」にコメントしました
 {0} completed {1},{0} が「{1}」を完了しました
+{0} files,{0} 点
 {0} is outside the periods of the connected account sets: {1},{0} は接続済みの会計データの期間外です：{1}
 {0} mentioned you on {1},{0} が「{1}」であなたをメンションしました
 {0} more documents,残り {0} 件
@@ -3702,6 +3727,7 @@ void,取消済み
 {0} moved {1} to {2},{0} が「{1}」を{2}に移動しました
 {0} of {1} units,{0} / {1} 台
 {0} receipts,レシート {0} 件
+{0} records,{0} 件
 {0} rows were not imported,{0} 行は取り込めませんでした
 {0} selected · total {1},{0} 件選択 · 合計 {1}
 "{0} · Warehouse {1}: need {2}, have {3}",{0} · 倉庫 {1}：必要 {2}、在庫 {3}

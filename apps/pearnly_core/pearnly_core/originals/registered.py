@@ -81,6 +81,24 @@ def entry(file):
     return json.loads(content[len(PREFIX):]) if content.startswith(PREFIX) else None
 
 
+def entries(names) -> dict:
+    """一批 File 的登记内容 ``{File 名: dict 或 None（不是登记文件）}``，外加挂在哪张单上（``attached_to``）与本机文件的大小、名字：
+    一条查询取全，登记直接读盘，不逐份建文档（打包几千张凭证用）。**不判权限**：调用方先判过这些文件所挂的单据。"""
+    out = {}
+    for row in frappe.get_all("File",  # bounded: 按调用方给的名单取
+                              filters={"name": ["in", list(names) or [""]]}, limit_page_length=0,
+                              fields=["name", "file_name", "file_url", "file_size", "attached_to_doctype", "attached_to_name"]):
+        found = None
+        if NAME.fullmatch(row.file_name or "") and URL.fullmatch(row.file_url or ""):
+            with open(frappe.utils.get_files_path(row.file_url.rsplit("/", 1)[1], is_private=1), "rb") as handle:
+                raw = handle.read()
+            found = json.loads(raw[len(PREFIX):]) if raw.startswith(PREFIX) else None
+        out[row.name] = {"attached_to": (row.attached_to_doctype, row.attached_to_name),
+                         "filename": found["filename"] if found else row.file_name or "",
+                         "byte_size": int(found["byte_size"] if found else row.file_size or 0), "ref": found["ref"] if found else ""}
+    return out
+
+
 def filename(file):
     """给人看、按扩展名认类型用的原文件名。"""
     doc = _doc(file)
@@ -206,5 +224,5 @@ def purge(refs):
     store.delete(refs)
 
 
-__all__ = ["content", "copy", "create", "entry", "filename", "page_image", "pages", "purge", "put",
+__all__ = ["content", "copy", "create", "entries", "entry", "filename", "page_image", "pages", "purge", "put",
            "RegisteredFile", "redirect_download", "sha256", "stored"]
