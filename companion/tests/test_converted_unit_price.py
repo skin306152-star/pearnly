@@ -146,3 +146,12 @@ def test_the_operator_types_the_printed_unit_and_its_conversion(book):
         return line["qty"], line["unit_price"], line[masters.ENTRY_UNIT], "factor" in line
     assert typed("โหล") == ("2", "120", {"code": "หล", "factor": "12"}, False)
     assert typed("กรุ๊ปx") == ("24", "10.0000", {"code": "ถง", "factor": "1"}, False)
+
+
+def test_a_pack_the_item_already_has_still_updates_the_last_price(book):
+    """用户 12-23 定的「不更新」只管主档没有的单位；主档有的包装照原生记价、单位、倍数。"""
+    _set(book, "STMAS", "STKCOD", "ICE01", PQUCOD="หล", PFACTOR=12.0)
+    row = _write(book, "RR", _line("RR", 2, 240.0))
+    assert (row["TRNQTY"], row["TFACTOR"], row["UNITPR"]) == (2.0, 12.0, 120.0)
+    item = _rows(book, "STMAS", STKCOD="ICE01")[0]
+    assert (item["LPURPR"], item["LPURQU"].strip(), item["LPURFAC"]) == (120.0, "หล", 12.0)
