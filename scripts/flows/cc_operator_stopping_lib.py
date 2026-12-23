@@ -133,12 +133,12 @@ def steps(params, camera_code=None):
     return [
         {"name": "点停止", "shot": True, "file": "1-stopping", "js": JS + LOOK +
          "await until(()=>q('[data-stop]')&&!q('[data-stop]').disabled&&q('[data-slot=\"cc-run-indicator\"]'),160); const before=now(); "
-         "const at=Date.now(); q('[data-stop]')?.click(); const seen=await until(told,20); return {before, seen, ms: Date.now()-at, ...now()};"},
+         "const at=Date.now(); q('[data-stop]')?.click(); const hit=await until(told,20); return {before, seen: hit, ms: Date.now()-at, ...now()};"},
         {"name": "刷新", "wait_ms": 6000, "js": "setTimeout(()=>location.reload(),0); return true;"},
-        {"name": "刷新后", "shot": True, "file": "2-reloaded", "js": JS + LOOK + "const seen=await until(told,60); return {seen, ...now()};"},
+        {"name": "刷新后", "shot": True, "file": "2-reloaded", "js": JS + LOOK + "const hit=await until(told,60); return {seen: hit, ...now()};"},
         {"name": "录完手上这张", "shot": True, "file": "3-stopped", "js": JS + LOOK +
-         "const seen=await until(()=>now().resume,320); await sleep(1000); "
-         "return {seen, ...now(), text: (q('[data-slot=\"aui_thread-viewport\"]')?.innerText||'').slice(-1200)};"},
+         "const hit=await until(()=>now().resume,320); await sleep(1000); "
+         "return {seen: hit, ...now(), text: (q('[data-slot=\"aui_thread-viewport\"]')?.innerText||'').slice(-1200)};"},
         {"name": "点继续", "js": JS + LOOK + "q('button[data-slot=\"cc-op-resume\"]')?.click(); const gone=await until(()=>!now().resume,120); "
          "await sleep(1500); return {gone, ...now(), text: (q('[data-slot=\"aui_thread-viewport\"]')?.innerText||'').slice(-600)};"},
     ]

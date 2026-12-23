@@ -384,6 +384,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                 requeued.append(item)
                 out.answer(f"{p}c{item['key']}_{_ms(item['done'])}", {"answered": True}, item["queued"], bump=2)  # 每张一张那版的旧编号
             continue
+        if item["state"] != "not_done" and result_unknown(row):
+            item["raw"] = ""  # 早先核对成已入账的行还留着旧原因：结果不明只说没定下来的单
         code = reason_code(item["raw"])
         unknown = item["raw"] == tasks.RESULT_UNKNOWN
         detail = reason_detail(item["raw"])
@@ -391,7 +393,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                  "voided_docnum": str(_get(row, "voided_docnum") or ""), "reason": code, "detail": detail,
                  "level": contracts.level(code) if code else "",
                  # 这一行只管显示：ERP 的写账通道码也是结果不明，不标「失败」。待答卡仍按 ``unknown``：ERP 的那种能【重试】
-                 "result_unknown": result_unknown(row), **view}
+                 "result_unknown": item["state"] == "not_done" and result_unknown(row), **view}
         out.result(f"{use}_r{item['state']}_{_ms(item['done'])}", use, value, item["done"],
                    is_error=item["state"] == "not_done", bump=0)
         if item["state"] != "not_done":
@@ -654,6 +656,21 @@ def events(row, moment=None, said=None) -> list[dict]:
     return found if moment is None else since(found, moment, f"{PREFIX}{doc.name}_u")
 
 
+def _closed(earlier, now, tz) -> list:
+    """上一版还开着等人的卡，这一版已经没有、也没说收掉（停下的时刻随结论变，按编号对不上，12-23：电脑迟到的回执补上单号后，
+    「没有入账 / 已入账」那张还开着）：各补一条收掉，页面不再画它，同重放。"""
+    def cards(events, kind, key):
+        return {event[key] for event in events if event["type"] == kind}
+
+    answered = cards(now, "user.custom_tool_result", "custom_tool_use_id")
+    left = cards(earlier, "agent.custom_tool_use", "id") - cards(earlier, "user.custom_tool_result", "custom_tool_use_id") \
+        - cards(now, "agent.custom_tool_use", "id") - answered
+    out = _Out(tz)
+    for card in sorted(left):
+        out.answer(card, {"merged": True}, frappe.utils.now_datetime(), bump=1)
+    return out.items
+
+
 def publish(doc) -> None:
     """任务保存后（``tasks._announce``）：这次新出现的事件推给会话主人（同提醒，``{session_id, event}``，提交后）。上传的识别
     状态不在这里推。推不出去只记日志。"""
@@ -669,7 +686,7 @@ def publish(doc) -> None:
             earlier = project(before, None, tz) if before is not None else []
         if before is not None:
             seen = {event["id"] for event in earlier}
-            fresh = [event for event in now if event["id"] not in seen]
+            fresh = [event for event in now if event["id"] not in seen] + _closed(earlier, now, tz)
         else:
             floor = frappe.utils.now_datetime() - PUSH_WINDOW
             fresh = now if doc.get("status") == "preparing" and not doc.get("documents") else [

@@ -425,6 +425,20 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual([label for _id, label in sent], ["queued"])
         self.assertNotEqual(waiting[0][0], sent[0][0])
 
+    def test_an_unknown_one_that_turns_out_written_leaves_nothing_open_on_the_page(self):
+        # 12-23 实验栈：迟到的回执补上单号后，步骤行照旧写结果不明（行上留着旧原因），「没有入账 / 已入账」那张还开着等人
+        for why in ("push.result_unknown", "cc_desktop.result_unknown"):
+            before = _task("attention", [{**_doc(1, "not_done", why), "done_at": T0 + datetime.timedelta(minutes=8)}])
+            after = {**_task("finished", [{**_doc(1, "saved", why, docnum="RR1"), "done_at": T0 + datetime.timedelta(minutes=15)}])}
+            card = next(e["id"] for e in self.project(before) if e["type"] == "agent.custom_tool_use" and "docs" in e["input"])
+            row = next(json.loads(e["content"][0]["text"]) for e in self.project(after) if e["type"] == "agent.tool_result"
+                       and "docnum" in e["content"][0]["text"])
+            self.assertEqual((row["state"], row["docnum"], row["reason"], row["result_unknown"]), ("saved", "RR1", "", False))
+            self.state["pushed"].clear()
+            self.feed.publish(_Row({**after, "session_id": "S-1", "get_doc_before_save": lambda before=before: before}))
+            closed = [p["event"] for _e, p, *_k in self.state["pushed"] if p["event"].get("custom_tool_use_id") == card]
+            self.assertEqual([json.loads(e["content"][0]["text"]) for e in closed], [{"merged": True}])
+
     def test_a_stop_while_one_is_in_hand_says_stopping_until_it_is_done(self):
         # 12-23 D-27：点了停止、手上这张还没录完，整段进度当场换成「正在停止」（执行电脑的 CC 窗口没开时任务还记着排队，也一样）
         self.state["waiting_on"] = {("CO-1", "a@example.com", "CCD-1"): "PC-ME"}

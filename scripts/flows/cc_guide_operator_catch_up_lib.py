@@ -158,11 +158,12 @@ def prepare(lab, manifest, product, scene):
 
 def steps(params, camera_code=None):
     # 整段对话的可见文字：步骤组展开、结果卡、收尾那句、待答卡都在里面；答过的卡收成一行
-    read = ("const thread=()=>q('[data-slot=\"aui_thread-viewport\"]')?.innerText||''; "
+    read = ("const thread=()=>{const menu=q('[data-slot=\"cc-business-menu\"]')?.innerText||''; "  # 业务菜单上有个「待处理」按钮，不算
+            "const all=q('[data-slot=\"aui_thread-viewport\"]')?.innerText||''; return menu?all.split(menu).join(''):all;}; "
             "const row=()=>card()?.querySelector('[data-doc]'); const step=()=>q('[data-slot=\"cc-op-row\"]'); "
             f"const bad=()=>{json.dumps(list(BAD), ensure_ascii=False)}.filter(w=>thread().includes(w)); "
             "const now=()=>({row: row()?.dataset.status||'', rowText: row()?.innerText.trim()||'', step: step()?.dataset.tone||'', "
-            "bad: bad(), reloaded: !window.__catchUp}); ")
+            "bad: bad(), asking: qa('button[data-slot=\"cc-op-retry\"],[data-slot=\"cc-askq-option\"],button[data-slot=\"cc-op-resume\"]').length, reloaded: !window.__catchUp}); ")
     base, late = LIBS[params["product"]], params["scene"] == LATE
     erp_late = late and params["product"] == ERP
     # `until` 不等 async 函数：自己一圈圈问，等到电脑那一半把写账件弄成「领走后没了回执」
@@ -179,7 +180,7 @@ def steps(params, camera_code=None):
                     "const b=await until(()=>q('[data-slot=\"cc-op-resume\"]:is(button),button[data-slot=\"cc-op-resume\"]'),120); "
                     "q('button[data-slot=\"cc-op-resume\"]')?.click(); const quiet=await until(()=>!bad().length,80); return {clicked: !!b, quiet, ...now()};"})
     out.append({"name": "录成后", "shot": True, "file": "4-entered", "js": JS + HELP + read +
-                "await until(()=>step()?.dataset.tone==='done',480); await until(()=>row()?.dataset.status==='entered'&&!bad().length,120); "
+                "await until(()=>step()?.dataset.tone==='done',480); await until(()=>row()?.dataset.status==='entered'&&!bad().length&&!now().asking,120); "
                 f"return {{...now(), numbers: thread().split({json.dumps(DOCNUM)}).length-1}};"})
     return out
 
@@ -196,7 +197,7 @@ def judge(params, results, camera_code=None):
                       "ok": bool((by.get("点继续") or {}).get("quiet"))})
     cases.append({"case": "录成后不刷新页面：单据步骤、结果卡都是已录入带单号，整段对话没有一处还说没录成", "seen": done,
                   "ok": done.get("step") == "done" and done.get("row") == "entered" and DOCNUM in (done.get("rowText") or "")
-                  and done.get("bad") == [] and not done.get("reloaded") and (done.get("numbers") or 0) >= 2})
+                  and done.get("bad") == [] and done.get("asking") == 0 and not done.get("reloaded") and (done.get("numbers") or 0) >= 2})
     return cases
 
 

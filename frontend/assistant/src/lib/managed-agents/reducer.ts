@@ -512,6 +512,18 @@ function withoutOldEnd(messages: readonly ThreadMessage[], id: string): readonly
   return next;
 }
 
+/** 代录任务停下来了（服务端 ``pop_<任务>_st_…``）：此刻还等人的卡只有它列的那几张。别的还开着的已经过时（那张单迟到的回执补上了
+ *  单号、别处答过了，而收卡那条没推到），收掉不画，同重放（12-23）。 */
+function withoutPassedCards(messages: readonly ThreadMessage[], id: string, live: readonly string[]): readonly ThreadMessage[] {
+  const task = /^(pop_.+_)st_/.exec(id)?.[1];
+  const passed = (part: ContentPart) => part.type === "tool-call" && part.result === undefined && !live.includes(part.toolCallId)
+    && !!task && part.toolCallId.startsWith(task) && (part.toolName === "operator_choose" || part.toolName === "operator_resume");
+  if (!task || !messages.some((message) => message.content.some(passed))) return messages;
+  return messages.map((message) => (message.content.some(passed)
+    ? withContent(message, message.content.map((part) => (passed(part) ? { ...(part as ToolPart), result: { text: '{"merged":true}', isError: false } } : part)))
+    : message));
+}
+
 /** 代录的一张单又排上了（进度比它的结论新）：旧结论撤掉，同重放。不撤的话步骤组标题还数着「1 个失败」（12-23）。 */
 function withoutOldResult(messages: readonly ThreadMessage[], event: ProgressEvent): readonly ThreadMessage[] {
   const found = event.tool_use_id ? findToolPart(messages, event.tool_use_id) : null;
@@ -686,7 +698,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
         // still on screen was abandoned (interrupted while parked).
         return {
           ...state,
-          messages: stripUnresolvedApprovals(state.messages),
+          messages: withoutPassedCards(stripUnresolvedApprovals(state.messages), event.id, []),
           isRunning: false,
           pendingApprovals: [],
           parkedIds: [],
@@ -701,7 +713,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       // tool the user must Allow/Deny, or a custom tool we must answer.
       // 停着等的调用里已经有了答复的（结果先到、已点过允许 / 拒绝）和还没收到的，都说明这一轮没完：算在跑（同 applyRunStatus）。
       state = { ...state, progress: withoutStopping(state.progress) };
-      const messages = draft(state.messages);
+      const messages = draft(withoutPassedCards(state.messages, event.id, stop.event_ids));
       const pendingApprovals: string[] = [];
       const pendingCustomTools: string[] = [];
       const parkedIds = [...stop.event_ids];

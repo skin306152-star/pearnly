@@ -448,6 +448,7 @@ class TaskTests(unittest.TestCase):
         self.statuses = {"h1": {"state": "saved", "docnum": "RR0000677"}}
         done = self.tasks.settle(name)
         self.assertEqual((done["status"], done["documents"][0]["state"], done["documents"][0]["docnum"]), ("finished", "saved", "RR0000677"))
+        self.assertEqual(done["documents"][0]["reason"], "")      # 「结果不明」不成立了，不留在行上
 
     def test_the_number_left_in_the_ledger_goes_with_its_own_receipt_only(self):
         """12-23 真机 D-19：Express 里留了一张未存完的单，任务记下那张的单号；再交一次停在别的原因上、没留下单，旧单号不跟着说。"""
