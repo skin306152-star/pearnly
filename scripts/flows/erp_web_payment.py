@@ -84,7 +84,9 @@ def steps(params, camera_code=None):
     for kind, word, choice, method in (("purchase", "采购", "paid", "transfer"), ("sales", "销售", "unpaid", "")):
         page = f"pearnly-{kind}"
         opened = JS + CAPTURE + f"frappe.set_route('{page}'); await idle(); await sleep(600); window.__fgs=[]; frappe.set_route('{page}','new');" + FORM
-        out.append({"name": f"{word}手工新建", "js": opened + "return look();"})
+        out.append({"name": f"{word}手工新建", "js": opened +
+                    "const entry=window.__fgs.filter(f=>f.fields_dict&&f.fields_dict.entry_manual).pop();"
+                    "if(entry){await entry.set_value('entry_manual',1); await idle(); await sleep(600);} return look();"})
         out.append({"name": f"{word}识别", "shot": True, "file": f"{kind}-asked", "js": opened +
                     f"frappe.pearnly.trade.recognise=async()=>structuredClone({json.dumps(params['read'][kind], ensure_ascii=False)});"
                     "form.fields_dict.recognise.df.click(); await until(()=>form.get_value('payment_choice')!==undefined&&seen('payment_choice'),20000);"
