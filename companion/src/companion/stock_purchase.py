@@ -172,7 +172,7 @@ def write_stock_in_lines(
             _cur_bal, _cur_val, item_acccod = _stmas_state(account_dir, stkcod, rec)
             inv_acc, _cogs_acc = stock_sale.stock_accounts(account_dir, item_acccod)
             # 包装单位按 Express 主档系数换成库存单位入库（stock_units；验收 10-25）
-            units = stock_units.resolve(account_dir, stkcod, unit, qty, it.get("factor"))
+            units = stock_units.resolve(account_dir, stkcod, unit, qty, it.get("factor"), printed=True)
             loc = stock_location.location_at(locations, seq - 1)
             book.extend([(stkcod, loc or main)])
             base_cost = price_digits.per_unit(amount, units.base_qty, book.digits)

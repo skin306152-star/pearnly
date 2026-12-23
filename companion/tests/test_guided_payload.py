@@ -268,11 +268,11 @@ def test_a_line_is_written_in_the_unit_code_it_carries(acct):
     row = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
     assert (row["TQUCOD"].strip(), row["TFACTOR"], row["TRNQTY"], row["XTRNQTY"]) == ("กล", 12.0, 2.0, 24.0)
     assert _rows(acct, "STMAS", STKCOD="ICE01")[0]["TOTBAL"] == 29.0
-    # 不是这件物料的单位，但给了换算率（1 ขวด = 0.5 库存单位）：换成库存单位写
+    # 不是这件物料的单位，但给了换算率（1 ขวด = 0.5 库存单位）：单位表里有，照原生记票面单位与倍数（D-45，12-23）
     res = _sell(acct, _sale([_item("ICE01", 4, 120.0, "stock_sale", unit="ขวด", unit_code="ขด", factor="0.5")], **GUIDED))
     assert res.ok, res.error
     row = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
-    assert (row["TQUCOD"].strip(), row["TFACTOR"], row["XTRNQTY"]) == ("ถง", 1.0, 2.0)
+    assert (row["TQUCOD"].strip(), row["TFACTOR"], row["TRNQTY"], row["XTRNQTY"]) == ("ขด", 0.5, 4.0, 2.0)
 
 
 def test_a_unit_code_that_is_not_in_the_unit_table_is_refused(acct):
