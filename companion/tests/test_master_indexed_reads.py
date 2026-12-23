@@ -88,7 +88,7 @@ def _reads(folder: Path, sup: str, cus: str):
                 [(op.table, op.recno, op.deltas) for op in master_create.party_balance_ops(folder, table, probe, Decimal("5"))],
             ))
     rec = W.Recorder(folder)
-    master_create.move_party_balance(folder, "APMAS", sup, Decimal("7"), received=DAY + dt.timedelta(days=1), rec=rec)
+    master_create.move_party_balance(folder, "APMAS", sup, Decimal("7"), dated=DAY + dt.timedelta(days=1), rec=rec)
     out.append([(type(op).__name__, op.recno) for op in rec.ops])
     return out
 

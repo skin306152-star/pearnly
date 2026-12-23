@@ -30,6 +30,7 @@ from . import dbf_schema as S
 from . import fiscal_period
 from . import glbal_mark
 from . import guided
+from . import last_price
 from . import master_create
 from . import pos_journal
 from . import service_vat
@@ -73,6 +74,8 @@ from .dbf_writer import (
     remarks_problem,
     inclusive_items,
     audit_fields,
+    entered_today,
+    untouched_tax_row,
 )
 from .logger import get_logger
 from .sales_adapter import (
@@ -690,6 +693,7 @@ def _write_all(
                 "IVCAMT": netamt if cash else 0.0,
                 "DOCSTAT": "N",
                 "USERID": userid,
+                **entered_today(ar),
                 **audit_fields(docdat, depcod, has_vat, orgnum, duedat, srv=srv, settled=cash or not netamt),
                 **({"VATDAT": None} if deferred_vat else {}),  # 口径 2:收款时 Express 才记税期(原生单头 VATDAT 空)
                 **({"PAYTRM": payterm} if "PAYTRM" in ar.field_names else {}),
@@ -765,6 +769,7 @@ def _write_all(
                     "TAXID": vat_tax,
                     "PRENAM": vat_prename[:15],
                     **({"ORGNUM": orgnum} if "ORGNUM" in columns else {}),
+                    **untouched_tax_row(iv),
                     # 部门同单头（原生三张表都记：69SINCER 销项 ISVAT 4747 行带 SUTI；以前这一栏没写，12-15）
                     **({"DEPCOD": depcod} if depcod and "DEPCOD" in columns else {}),
                     **given,
@@ -812,9 +817,9 @@ def _write_all(
     if following is not None:  # 自己的号（日汇总的日期号、票面号）一律不动 Express 的下一个号，正好等于它也不动（12-23 D-25 实录）
         _set_running(account_dir, prefix, book_prefix, following, rec)
     notes = _update_arbal(account_dir, entry.customer_code, docdat, prefix, total, rec)
-    if prefix == "IV":
-        # 赊销加客户余额（原生；现销 HS 不动，``master_create.move_party_balance``）
-        master_create.move_party_balance(account_dir, "ARMAS", entry.customer_code, total, rec=rec)
+    # 赊销加客户余额，现销不动余额；最近销售日两种都记（原生，``master_create.move_party_balance``）
+    master_create.move_party_balance(account_dir, "ARMAS", entry.customer_code, total if prefix == "IV" else None, dated=docdat, rec=rec)
+    last_price.record(account_dir, docdat, rec)
     return docnum, line_modes, stock_sale.has_stock_lines(line_modes), notes, gl_rows
 
 

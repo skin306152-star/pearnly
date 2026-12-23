@@ -285,7 +285,8 @@ def _pairs(account_dir: Path, structures: Dict[str, Dict[str, _Field]], table: s
 # 派生栏：由同一行别的栏算出来的数（STMAS.UNITPR = TOTVAL / TOTBAL；STCRD.LUNITPR 同理）。撤回时这一栏在我们写完后又被别人改过，
 # 不能像数量、金额、余额那样「减回差额」——留对方写的值（对方是按含我们在内的合计算的，撤回后合计已准，平均单价由 Express 下一笔
 # 或重算再算；runner 里照 Express 的舍入重算容易算错），并记进 notes（``undo_kept``）。清单里栏名后加 ``~`` 标出（runner 认）。
-DERIVED_FIELDS = frozenset({"UNITPR", "LUNITPR"})
+# 商品最近进价 / 售价与它们的单位倍数同样不能减差额（减出来是一个谁都没录过的价）：留对方刚录的（12-23，``last_price``）。
+DERIVED_FIELDS = frozenset({"UNITPR", "LUNITPR", "LPURPR", "LPURFAC", "LSELLPR", "LSELLFAC"})
 
 
 def plan_text(account_dir: Path, ops: Sequence[Op]) -> str:

@@ -5,7 +5,7 @@
   CC 以前把 TOTBAL 写成「MREMBAL ± 本单」：TEST 500603 写前 TOTBAL 45、MREMBAL 3，写一张进货 +1 后 TOTBAL 成了 4。
   这里夹具照它把一件品做成 TOTBAL 45 / MREMBAL 3：每种动库存的单写后 TOTBAL 必须是 45 ± 本单，判有没有货、均价、负库存核对都看总结存。
 - ``UNITPR`` 随总结存重算（= TOTVAL / TOTBAL，原生）。
-- 赊购 RR 加 ``APMAS.BALANCE``、记 ``LASRCV``；赊销 IV 加 ``ARMAS.BALANCE``；现购 HP、现销 HS 不动（TEST 实录）。
+- 赊购 RR 加 ``APMAS.BALANCE``；赊销 IV 加 ``ARMAS.BALANCE``；现购 HP、现销 HS 不动余额（TEST 实录）。最近进货 / 销售日四种都记。
 """
 
 from __future__ import annotations
@@ -66,12 +66,12 @@ def test_a_purchase_adds_to_the_total_and_to_the_supplier_balance(apart):
     assert supplier["LASRCV"] == dt.date(2026, 1, 15)
 
 
-def test_a_cash_purchase_leaves_the_supplier_balance_alone(apart):
+def test_a_cash_purchase_leaves_the_supplier_balance_alone_but_records_the_receipt_date(apart):
     res = _buy(apart, _purchase([_item("ICE01", 5, 100.0, "stock_item")], doctype="HP"))
     assert res.ok, res.error
     assert _master(apart)["TOTBAL"] == 50.0
     supplier = _rows(apart, "APMAS", SUPCOD="S001")[0]
-    assert (supplier["BALANCE"], supplier["LASRCV"]) == (100.0, dt.date(2026, 1, 1))
+    assert (supplier["BALANCE"], supplier["LASRCV"]) == (100.0, dt.date(2026, 1, 15))  # 现购也记最近进货日（12-23 重核）
 
 
 def test_an_older_credit_purchase_does_not_move_the_last_receipt_date_back(apart):
