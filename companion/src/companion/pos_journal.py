@@ -7,8 +7,8 @@ Express 原生记法(2026-10-13 定):现销 HS 照常借现金(账套现金科�
 单据簿:账套 ISRUN 里总账日记账 DOCTYP 'GL'、DOCCOD '00'(ทั่วไป,สมุดรายวันทั่วไป)那一行的单别(PREFIX,真账套是 JV)。
 真账套里这一行的 JNLTYP 是空的,反倒是几十行别的单据(BD/BT/BV/BW/CA/JU/OU/RL…)的 JNLTYP 是 '00'(它们过账进普通
 日记账),所以不能按 JNLTYP '00' 找单据簿(2026-10-13 测试机 6 个真账套都是这样)。没有这一行、或有几行而单别不同 →
-停下报 JOURNAL_BOOK_NOT_FOUND(不猜)。凭证本身(GLJNL.JNLTYP)仍记 '00' 普通日记账;计数器只动 GL/00 这一行
-(真账套里它是空的,Express 自己也不往里记数,空着就不动)。凭证号 = 单别 + 佛历年月日 + '-' + 当日序号(与销售单同一写法)。
+停下报 JOURNAL_BOOK_NOT_FOUND(不猜)。凭证本身(GLJNL.JNLTYP)仍记 '00' 普通日记账。凭证号 = 单别 + 佛历年月日 + '-' + 当日序号(与销售单同一写法),
+是自己编的号,不动这一行的下一个号(照原生,12-23 D-25;真账套里它本来就是空的)。
 收款科目必须在科目表里且可记账(ACCTYP '0'),否则报 ACCOUNT_NOT_POSTABLE。
 
 收银退货单 SR(载荷 10,dbf_refund)退给客户的非现金部分方向相反(``reverse=True``):「借 现金 / 贷 收款科目」,其余写法一样。
@@ -81,26 +81,6 @@ def journal_prefix(account_dir) -> Optional[str]:
     return found.pop() if len(found) == 1 else None
 
 
-def _bump_general_book(account_dir, prefix: str, rec) -> None:
-    """普通日记账单据簿(GL / 00 / 单别)的计数器 +1。只认这一行:通用的 ``_bump_isrun`` 按单别 + JNLTYP 找,
-    这一行 JNLTYP 是空的,会找不到。计数器空着(真账套就是这样,Express 自己不往里记数)或不是数字就不动。
-    记成比对后改(旧值 = 读到的号;一张单几次 +1 由记录器合并),Express 同时取过号 → 冲突、整单撤回稍后再写。"""
-    t = _open(Path(account_dir), "ISRUN", dbf.READ_ONLY)
-    try:
-        for r in S.live_rows(t):
-            if _is_general_book(r) and (r.PREFIX or "").strip() == prefix:
-                number = dbf.recno(r) + 1
-                cur = str(rec.current("ISRUN", number, "DOCNUM", r["DOCNUM"]) or "").strip()
-                try:
-                    nxt = int(cur) + 1
-                except ValueError:
-                    return
-                rec.swap("ISRUN", number, {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(len(cur)))})
-                return
-    finally:
-        t.close()
-
-
 def check(account_dir, transfers: Iterable[Dict]) -> Tuple[Optional[str], Optional[str], str]:
     """写前核对 → ``(单别, 错误码, 说明)``;没问题时错误码为 None。没有转账凭证时不查单据簿。"""
     transfers = list(transfers or [])
@@ -149,10 +129,10 @@ def sizes(account_dir) -> Dict[str, int]:
 def write(account_dir, prefix: str, *, docnum: str, docdat, docdate_be: str, cash_acc: str,
           transfers: Iterable[Dict], userid: str, depcod: str = "", departmental=frozenset(),
           reverse: bool = False, rec=None, lines_out: Optional[List] = None) -> List[Dict]:
-    """逐种付款方式记一张凭证「借 收款科目 / 贷 现金」(与销售单同一套开表、分录行与计数器写法);``reverse`` 退货单反过来记
+    """逐种付款方式记一张凭证「借 收款科目 / 贷 现金」(与销售单同一套开表、分录行写法);``reverse`` 退货单反过来记
     「借 现金 / 贷 收款科目」。返回 ``[{voucher, acc, amount}]``。
 
-    ``rec``(记录式写入,``shared_write.Recorder``;没给取记录期间的当前记录器):凭证头、分录、计数器都记进它,不落盘。科目余额标待重算
+    ``rec``(记录式写入,``shared_write.Recorder``;没给取记录期间的当前记录器):凭证头、分录都记进它,不落盘。科目余额标待重算
     (GLBAL)要整张单的分录一次算(同一记录器里分两次算会互相看不见):给了 ``lines_out`` 就把分录行交给调用方汇总,没给才在这里
     ``rec.extend(glbal_mark.ops(...))``。"""
     from . import shared_write as W
@@ -191,8 +171,6 @@ def write(account_dir, prefix: str, *, docnum: str, docdat, docdate_be: str, cas
         lines_out.extend(lines)
     else:
         rec.extend(glbal_mark.ops(account_dir, lines))
-    for _item in written:
-        _bump_general_book(account_dir, prefix, rec)
     return [{"voucher": item["voucher"], "acc": item["acc"], "amount": item["amount"]} for item in written]
 
 

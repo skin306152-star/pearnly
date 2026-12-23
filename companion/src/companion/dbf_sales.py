@@ -56,7 +56,6 @@ from .dbf_writer import (
     ERR_WRITE,
     DbfWriteResult,
     StepClock,
-    _bump_isrun,
     _department_accounts,
     _f,
     _gl_line,
@@ -226,7 +225,7 @@ def printed_book(books: List[Dict[str, str]], ref_no: str) -> Optional[Dict[str,
 
 def _sales_docnum(artrn, books: List[Dict[str, str]], doctype: str, docdate_be: str,
                   ref_no: str, account_dir=None) -> Tuple[str, str, Optional[str]]:
-    """销项凭证号 → (单号, 用的那本簿的前缀, 写完后这本簿 ISRUN.DOCNUM 该记的号；None = 照旧加一)。
+    """销项凭证号 → (单号, 用的那本簿的前缀, 写完后这本簿 ISRUN.DOCNUM 该记的号；None = 不动：用的是自己的号，照原生，12-23 D-25)。
 
     照财务在 Express 里的做法（K2，用户 11-23「按建议改」；32 本真账统计 + 70EXP 原生实录）：
       · Express 销货的单号格前缀锁死是单据簿的前缀，财务把纸面发票号打在后面（69SINCER 3,218 张前两位全是 IV）；
@@ -810,9 +809,7 @@ def _write_all(
     else:
         rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12）
 
-    if following is None:
-        _bump_isrun(account_dir, book_prefix, jnltyp, rec=rec)
-    else:
+    if following is not None:  # 自己的号（日汇总的日期号、票面号）一律不动 Express 的下一个号，正好等于它也不动（12-23 D-25 实录）
         _set_running(account_dir, prefix, book_prefix, following, rec)
     notes = _update_arbal(account_dir, entry.customer_code, docdat, prefix, total, rec)
     if prefix == "IV":

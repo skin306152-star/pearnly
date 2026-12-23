@@ -13,7 +13,7 @@
 - 凭证 JNLTYP 03（单据簿 SR 那一行的，没有用 03）：借 退货科目（SEQIT 1，税前）、借 销项税（SEQIT 2）/ 贷 现金（SEQIT 3，含税，账套现金科目
   ACCNUM00），成本回冲 借 存货（SEQIT 8）/ 贷 销货成本（SEQIT 9）；摘要「ลดหนี้/รับคืน + 客户名」；
 - 销项税 ISVAT：VATREC S、RECTYP 5、AMT01 / VAT01 正数、REFNUM = SR 自己的单号（混有免税商品时金额栏照载荷 ``vat_fields``，同 HS）；
-- ISRUN SR 计数 +1；ARBAL 的 SR 月桶加、ARMAS.BALANCE 减（实录现象：退现金也冲减客户余额，照做不修正）；
+- 单号是自己编的日期号，ISRUN SR 的下一个号不动（照原生，12-23 D-25）；ARBAL 的 SR 月桶加、ARMAS.BALANCE 减（实录现象：退现金也冲减客户余额，照做不修正）；
 - 退款里非现金的部分：同 HS 另记普通日记账凭证，方向相反「借 现金 / 贷 收款科目」（``pos_journal`` ``reverse``）；
 - 非库存行（服务、费用：``non_stock_item`` / ``direct_account``）只记金额与总账（载荷的借方分录已按行科目拆好），不写 STCRD / STLOC /
   STMAS / 成本凭证；明细行号、NXTSEQ 只数库存行。
@@ -69,7 +69,6 @@ from .dbf_writer import (
     DbfWriteResult,
     StepClock,
     _WriteError,
-    _bump_isrun,
     _department_accounts,
     _error_code,
     _f,
@@ -781,7 +780,6 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
             rec.append("GLJNLIT", S.journal_stamp(entries, _filtered(entries, line)))
     finally:
         entries.close()
-    _bump_isrun(account_dir, PREFIX, jnltyp, rec=rec)
     return docnum, gl_rows, cash_acc, line_modes, written
 
 
