@@ -5,10 +5,11 @@
 服务器 deploy-run.sh）与发 CC 正式版（companion-release.yml）路径上每一步、每个函数；``scripts/check-release-gates.py``
 解析这几份文件本身对账，谁加了发版关卡没登记就红。本脚本按清单对给定提交逐项判：
 
-  已满足 / 未满足 / 可沿用（之前的结果对本提交仍成立）/ 只能发版时才知道 / 查不到（离线或 GitHub 读不到）
+  已满足 / 未满足 / 可沿用（之前的结果对本提交仍成立）/ 只能发版时才知道 / 查不到（离线或 GitHub 读不到）/ 已豁免（没测，
+  有人定了先发、待补：只有识别真读评测一关有，登记在 ``scripts/release-ocr-evals.json``，识别代码一改就失效）
 
     python3 scripts/release-preflight.py [--ref <提交>] [--products server,companion] [--as-of <UTC 时间>] [--offline]
-        退出码 0 = 可发（只剩「只能发版时才知道」）；1 = 有未满足；3 = 没有未满足但有查不到
+        退出码 0 = 可发（只剩「只能发版时才知道」与「已豁免」）；1 = 有未满足；3 = 没有未满足但有查不到
     python3 scripts/release-preflight.py --debt
         分支检查用：只报 CC 发版矩阵欠账（不连网）。RELEASE_MATRIX_POLICY=debt（默认，只报告）
         或 block:<N>（companion/src 自上次全格通过以来改了超过 N 个提交即失败）
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import fnmatch
+import hashlib
 import importlib.util
 import json
 import os
@@ -36,8 +38,10 @@ MANIFEST = ROOT / "scripts" / "release-gates.json"
 BLOCKERS = "scripts/release-blockers.json"
 BLOCKER_KEYS = ("name", "summary", "registered", "cleared_by")
 
-SAT, MISS, INHERIT, RELEASE, UNKNOWN = "已满足", "未满足", "可沿用", "只能发版时才知道", "查不到"
-ORDER = {MISS: 0, UNKNOWN: 1, INHERIT: 2, RELEASE: 3, SAT: 4}
+SAT, MISS, INHERIT, RELEASE, UNKNOWN, WAIVED = "已满足", "未满足", "可沿用", "只能发版时才知道", "查不到", "已豁免"
+ORDER = {MISS: 0, UNKNOWN: 1, INHERIT: 2, RELEASE: 3, SAT: 4, WAIVED: 5}
+OCR_EVALS = "scripts/release-ocr-evals.json"
+WAIVER_FIELDS = ("by", "date", "quote", "scope", "todo")  # 豁免要写全：谁定的、哪天、原话、范围、怎么补
 # 镜像定义：这些改了，生产镜像才会变（分支与候选检查都用线上镜像挂源码，测不到这一层）
 IMAGE_INPUT_PREFIXES = ("infrastructure/images/",)
 IMAGE_INPUT_NAMES = ("Dockerfile*", "*.Dockerfile", "requirements*.txt", "package-lock.json", "pyproject.toml", "*.lock")
@@ -497,29 +501,39 @@ class Preflight:
             return SAT, f"{head}；差距已登记处置：" + "；".join(f"{g['version']} {g['accepted']}" for g in result["gaps"])
         return SAT, f"{head}；本提交服务端会盖的版本它都认"
 
-    def j_device_records(self, gate):
-        """要发的提交上，地图里任何入口最新一条真机记录是「不通过」就不过，不管这次改没改到（主会话 12-23）；用户同意带着上的写在 gate["waivers"]。"""
-        check = load_script("check-product-map")
-        found = git("grep", "-n", "-I", "真机记录", self.sha, "--", "docs/work/*.md", check=False).splitlines()
-        lines = (line.split(":", 3)[1:] for line in found)
-        entries, unread = check.records_in((name, int(number), text) for name, number, text in lines)
-        rows = map_rows(self.sha)
-        if not entries or not rows:   # 一条都没读到不当成没有不通过
-            return UNKNOWN, "读不到这个提交的真机记录或产品地图"
-        commits = check.TestedCommits({}, None)
-        entries = {row: items for row, items in entries.items() if row in rows}
-        waived = [w for w in gate.get("waivers") or [] if any(waives(w, row, item) for row, items in entries.items() for item in items)]
-        # 同意过的那几条拿掉再判：同一天别的设备上、或更早还没了结的「不通过」照样拦
-        left = {row: [item for item in items if not any(waives(w, row, item) for w in waived)] for row, items in entries.items()}
-        failed = check.failing(left, commits)
-        open_rows = [f"{row}（{item['file']}:{item['line']}，{item['date']} {item['device']}：{item['reason']}）" for row, item in failed.items()]
-        if open_rows or unread:
-            parts = [f"{len(open_rows)} 个入口最新一条真机记录是「不通过」：" + "；".join(open_rows)] if open_rows else []
-            return MISS, "；".join(parts + ([f"{len(unread)} 条真机记录认不出：" + "；".join(u.split(" —— ")[0].removeprefix("真机记录认不出：") for u in unread)] if unread else []))
-        note = "地图里没有入口的最新一条真机记录是「不通过」"
+    def ocr_fingerprint(self, sha, paths) -> str:
+        return hashlib.sha256("\n".join(f"{path} {tree_of(sha, path)}" for path in sorted(paths)).encode()).hexdigest()[:16]
+
+    def j_ocr_paid_evals(self, gate):
+        """识别改动要花钱的两项评测：指纹对得上的登记说了算（过 / 豁免）；没登记的，识别代码与上一个发布标记相同才可沿用。
+        豁免先于「可沿用」判：上线之后识别代码没再动，没补测的仍显示出来，不会悄悄不见。"""
+        try:
+            reg = json.loads(show(self.sha, OCR_EVALS))
+            paths, evals, records = list(reg["paths"]), dict(reg["evals"]), list(reg["records"])
+        except (ValueError, KeyError, TypeError):
+            return MISS, f"读不到 {OCR_EVALS}"
+        gone = [path for path in paths if not tree_of(self.sha, path)]
+        if not paths or not evals or gone:
+            return MISS, f"{OCR_EVALS} 写得不对：" + ("这些路径不存在 " + "、".join(gone) if gone else "paths / evals 是空的")
+        mine = self.ocr_fingerprint(self.sha, paths)
+        held = {row.get("eval"): row for row in records if row.get("fingerprint") == mine}
+        passed, waived, open_ = [], [], []
+        for key, title in evals.items():
+            row = held.get(key) or {}
+            if row.get("status") == "passed" and row.get("evidence"):
+                passed.append(f"{title}：{row['evidence']}")
+            elif row.get("status") == "waived" and all(str(row.get(field) or "").strip() for field in WAIVER_FIELDS):
+                waived.append(f"{title} —— **已豁免（{row['by']} {row['date']}）**，{row['todo']}；原话「{row['quote']}」；范围：{row['scope']}")
+            else:
+                open_.append(title + ("（登记没写全，不算）" if row else ""))
+        if open_:
+            before = self.previous_release()
+            if not held and before and self.ocr_fingerprint(before, paths) == mine:
+                return INHERIT, f"识别代码与上一个发布标记 {before[:9]} 相同（指纹 {mine}）"
+            return MISS, f"识别代码改了（指纹 {mine}），没有结果也没有豁免：" + "、".join(open_)
         if waived:
-            note = "用户同意带着上：" + "；".join(f"{w['row']}（{w['agreed_on']}「{w['quote']}」）" for w in waived)
-        return SAT, note
+            return WAIVED, "；".join(waived + passed)
+        return SAT, f"指纹 {mine}；" + "；".join(passed)
 
     def judge(self, gate_id: str):
         gate = self.m["gates"][gate_id]
@@ -651,13 +665,17 @@ def render(pf: Preflight, rows) -> str:
             fix = "" if status in (SAT, INHERIT) else gate.get("remedy", "")
             took = "" if status in (SAT, INHERIT) else gate.get("duration", "")
             need = "" if status in (SAT, INHERIT) else gate.get("needs", "")
-            lines.append(f"| {gate['title']} | {status} | {note} | {fix} | {took} | {need} |".replace("\n", " "))
+            shown = f"**{status}（待测待补）**" if status == WAIVED else status
+            lines.append(f"| {gate['title']} | {shown} | {note} | {fix} | {took} | {need} |".replace("\n", " "))
         lines.append("")
     count = Counter(r[2] for r in rows)
-    lines.append("合计：" + "，".join(f"{k} {count[k]}" for k in (SAT, INHERIT, MISS, UNKNOWN, RELEASE) if count[k]))
+    lines.append("合计：" + "，".join(f"{k} {count[k]}" for k in (SAT, INHERIT, WAIVED, MISS, UNKNOWN, RELEASE) if count[k]))
     if pf.gh.failed:
         lines.append("GitHub 读不到的：" + "、".join(pf.gh.failed[:5]))
     verdict = "可发" if not count[MISS] and not count[UNKNOWN] else ("不可发：有未满足" if count[MISS] else "待定：有查不到")
+    for _id, gate, status, note in rows:
+        if status == WAIVED:
+            lines.append(f"已豁免、没有测过（写进部署记录）：{note}")
     lines.append(f"结论：{verdict}（「只能发版时才知道」的项不拦，发版时由工作流 / deploy.sh 判）")
     return "\n".join(lines)
 
