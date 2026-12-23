@@ -109,6 +109,17 @@ def ensure_local_user(email: str, full_name: str, subject: str,
     return {"user": email, "created": created, "bound": bound, "role": role}
 
 
+def leave_setup_wizard() -> None:
+    """desk 首页从 setup-wizard 改成 desktop。**刚建完站、任何后台任务都还没入队时**就做（`site-step.py` 的 new_site）。
+
+    次序就是修法（2026-12-24）：装 App、建用户都会排后台任务；任务开事务后按数据库的可重复读一直看到开头那份旧值，首页要是等到
+    收尾才改，清完缓存后任务一读默认值就把 setup-wizard 写回去，缓存里从此是旧的。先改好、先提交，之后的任务看到的都是新值。
+    收尾照旧再设一次（老站点补跑也走收尾），值没变时框架什么都不做。"""
+    frappe.db.set_default("desktop:home_page", "desktop")
+    frappe.db.commit()
+    frappe.clear_cache()
+
+
 def finalize_site() -> dict:
     """建站收尾：把 desk 首页从 setup-wizard 摘出来、标记设置已完成。
 
@@ -173,7 +184,8 @@ def finalize_site() -> dict:
     frappe.clear_cache()
     clear_desktop_icons_cache()
 
-    home_page = frappe.db.get_default("desktop:home_page")
+    # 核对读数据库，不读缓存：缓存里是什么只说明谁最后写过它
+    home_page = frappe.db.get_value("DefaultValue", {"parent": "__default", "defkey": "desktop:home_page"}, "defvalue")
     done = frappe.is_setup_complete()
     if home_page != "desktop" or not done:
         frappe.logger("pearnly.provisioning").error(

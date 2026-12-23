@@ -11,6 +11,9 @@ site, product, spec = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 frappe.init(site=site, sites_path="/home/frappe/frappe-bench/sites")
 frappe.connect()
 try:
+    from pearnly_core import provisioning
+
+    provisioning.finalize_site()   # 先收尾、后建用户，次序同正式开户（finalize_site 在 bind_user 之前）
     for job, roles in spec.items():
         email = f"{job}@{product}.regression"
         wanted = ["Desk User", *roles]
@@ -33,9 +36,7 @@ try:
         print("USER", email, ",".join(wanted), flush=True)
     frappe.db.commit()
     from pearnly_control import features as catalog
-    from pearnly_core import provisioning
 
-    provisioning.finalize_site()
     codes = [item["code"] for item in json.load(open(frappe.get_app_path(
         {"erp": "pearnly_erp_portal", "cowork": "pearnly_cowork", "dms": "pearnly_dms"}[product], "features.json")))["features"]]
     print("ROLES", provisioning.ensure_feature_roles(json.dumps(catalog.roles_payload(product, codes)), admin_user=f"admin@{product}.regression"),

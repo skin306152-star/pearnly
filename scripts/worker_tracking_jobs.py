@@ -1,4 +1,4 @@
-"""给 test-worker-tracking-native.py 用的两个后台任务（worker 进程经 PYTHONPATH 按函数对象导入）。只读写本检查自己的键。"""
+"""给 test-worker-tracking-native.py、test-finalize-site-native.py 用的后台任务（worker 进程经 PYTHONPATH 按函数对象导入）。"""
 import time
 
 import frappe
@@ -24,3 +24,16 @@ def watch(key, ready, seconds=5):
             break
         time.sleep(0.01)
     return [first, frappe.client_cache.get_value(key)]
+
+
+def refill_defaults_from_an_old_snapshot(ready, go, seconds=4):
+    """先在自己的事务里读一次库（快照定在这时），等收尾清完缓存（``go``）再读默认值——缓存空着，就会把旧快照里的值写回去。
+    等不到 ``go``（收尾在等本任务结束）过几秒照样读，然后结束。"""
+    frappe.db.rollback()
+    seen = frappe.db.sql("select defvalue from tabDefaultValue where parent='__default' and defkey='desktop:home_page'")[0][0]
+    frappe.cache.set_value(ready, 1)
+    deadline = time.monotonic() + seconds
+    while not frappe.cache.exists(go) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    frappe.defaults.get_defaults_for("__default")
+    return seen

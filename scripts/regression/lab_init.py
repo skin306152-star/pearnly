@@ -91,6 +91,9 @@ def main(only):
         if not site_file.exists():
             bench("new-site", site, "--db-host", "db", "--db-root-password", PASSWORD, "--admin-password", PASSWORD,
                   "--mariadb-user-host-login-scope", "%")
+            # 同正式开户的 new_site：装 App 之前就把首页从设置向导改掉（pearnly_core.provisioning.leave_setup_wizard）
+            subprocess.run(["../env/bin/python", "-c", "import sys, frappe; frappe.init(site=sys.argv[1]); frappe.connect(); "
+                            "from pearnly_core.provisioning import leave_setup_wizard; leave_setup_wizard()", site], check=True, cwd="sites")
         site_config = json.loads(site_file.read_text())
         # 站点加密密钥建站时固定、只写一次（同 infrastructure/production/site-step.py 的 new_site）：配置里没有它时 Frappe
         # 由各进程各自现生成一把写回配置，后写的覆盖先写的，先加密的密码随后解不开。11-19 全套：cowork.mrerp-login 是新站点上
