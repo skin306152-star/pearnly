@@ -5472,6 +5472,18 @@ class PosDaySummaries(Base):
                     mock.patch.object(frappe.db, "commit", lambda: None, create=True):
                 self.pos_day.nightly()
             self.assertEqual(done, want)
+        # 税务局连不上、一家一家等满：到时候就不再问，后面的公司照样当晚合成
+        clock, done = iter([0, 0, 59, 60, 60]), []
+        with mock.patch.object(self.pos_day, "time", types.SimpleNamespace(monotonic=lambda: next(clock))), \
+                mock.patch.object(self.pos_day, "linked_companies", lambda: [types.SimpleNamespace(name=f"CO-{n}") for n in range(1, 5)]), \
+                mock.patch.object(self.pos_day, "pending_days", lambda company, today: ["2026-10-24"]), \
+                mock.patch.object(self.pos_day, "refund_groups", lambda company, today: []), \
+                mock.patch.object(companies, "vat_registered", lambda company, lookup=False: done.append("ask " + company)), \
+                mock.patch.object(self.pos_day, "summarize", lambda company, day: done.append(company)), \
+                mock.patch.object(frappe.utils, "nowdate", lambda: "2026-10-26", create=True), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+            self.pos_day.nightly()
+        self.assertEqual(done, ["ask CO-1", "CO-1", "ask CO-2", "CO-2", "CO-3", "CO-4"])
 
     def test_a_non_vat_company_keeps_every_receipt_line_at_zero(self):
         from pearnly_erp_portal.cashier import vat

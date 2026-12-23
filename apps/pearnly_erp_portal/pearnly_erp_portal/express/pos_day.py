@@ -14,6 +14,8 @@
   收款科目按付款方式问一次、按公司记住，共用写账规则 ``receipt``）。现销客户照名称「เงินสด」交给写账规则认，认不准就问一次。
 - 公司按小票的仓库（仓库属于公司）。
 """
+import time
+
 import frappe
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
@@ -185,12 +187,16 @@ def linked_companies():
                           limit_page_length=0)
 
 
+ASK_SECONDS = 60  # 一晚问税务局最多花这么久：连不上时一家要等 10 秒，别拖得后面的公司当晚合不成
+
+
 def nightly():
     """每晚：接了 Express 的公司，昨天及更早还没汇总的完成小票按天合成日汇总（没接 Express 的站点什么都不做）。"""
     today = frappe.utils.nowdate()
+    asking_until = time.monotonic() + ASK_SECONDS
     for company in linked_companies():
         days = pending_days(company.name, today)
-        if days or refund_groups(company.name, today):
+        if time.monotonic() < asking_until and (days or refund_groups(company.name, today)):
             # 还没记是不是增值税登记户的，趁后台没人等着问一次税务局；单据准备（:func:`document`）不去问，还不知道就在单据上问人
             companies.vat_registered(company.name, lookup=True)
             frappe.db.commit()
