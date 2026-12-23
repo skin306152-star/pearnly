@@ -972,8 +972,6 @@
 	};
 	// 识别来的票没写付款、这家也没记过的（服务端 `recognition.payment.web_fields` 给 ``payment_ask``，用户 12-23「网页空着选了才能提交」）：
 	// 「已付款」勾选换成一格空着的必填下拉，选了已付再选付款方式，都不预选；报价单不收钱、不出这一格。手工新建不经这里，照旧默认已付。
-	p.trade.payment_field = (u, label) => u.field("payment_choice", label, "Select", {hidden: 1,
-		options: [{value: "", label: ""}, ...u.options(["paid", "unpaid"])]});
 	p.trade.ask_payment = async (form, state, ask) => {
 		if (!state.payment_ask && !ask) return;
 		const kind = form.fields_dict.doc_kind;
