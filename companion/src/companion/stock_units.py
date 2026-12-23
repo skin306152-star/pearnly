@@ -21,6 +21,7 @@ from typing import Optional
 import dbf
 
 from . import dbf_schema as S
+from . import price_digits
 from . import unit_code
 from .logger import get_logger
 
@@ -147,6 +148,14 @@ def _master_lot(account_dir, stkcod: str) -> str:
     return ""
 
 
+def sale_price(units: Units, qty, unit_price, amount, digits: int) -> float:
+    """销货行按 ``units.qty`` 那个单位的单价：数量没换过的照票面单价；换成库存单位的（票面单位不是这件商品的包装）= 行金额 ÷ 换过的
+    数量，和进货同一写法（``price_digits.per_unit``）——以前照抄票面价，2 打 × 120 写成 24 个 × 120、行金额 240（D-45，12-23）。"""
+    if units.qty == _dec(qty):
+        return float(unit_price)
+    return float(price_digits.per_unit(_dec(amount), units.qty, digits))
+
+
 def stamp(row: dict, units: Units, base_cost=None) -> dict:
     """把 :func:`resolve` 的结果写进一条刚建好的 STCRD 行：TFACTOR、XTRNQTY（库存单位），给了 ``base_cost`` 再写 XUNITPR（每个库存单位的成本）。
     TRNQTY / UNITPR / TRNVAL 由行的建法按交易单位写（调用方传 ``units.qty`` 与每包的价）。"""
@@ -157,4 +166,4 @@ def stamp(row: dict, units: Units, base_cost=None) -> dict:
     return row
 
 
-__all__ = ["Units", "resolve", "stamp"]
+__all__ = ["Units", "resolve", "sale_price", "stamp"]

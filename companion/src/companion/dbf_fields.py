@@ -103,9 +103,8 @@ def priced_line(row: Dict[str, Any], item, fields, digits: int) -> Dict[str, Any
     NETVAL 不动；单价与成本价舍到账套设置的 ``digits`` 位（``price_digits``，原生）；再按 :func:`exempt_line` 标免税行。"""
     gross = item.get(GROSS_KEY)
     if gross is not None:
-        qty = Decimal(str(row.get("TRNQTY") or 0))
         row["TRNVAL"] = float(gross)
-        row["UNITPR"] = float(gross / qty) if qty else float(gross)
+        row["UNITPR"] = float(price_digits.per_unit(gross, Decimal(str(row.get("TRNQTY") or 0)), digits))
     for name in ("UNITPR", "XUNITPR"):
         if row.get(name):
             row[name] = float(price_digits.rounded(Decimal(repr(float(row[name]))), digits))
