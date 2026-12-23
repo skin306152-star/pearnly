@@ -134,7 +134,7 @@ def recognize(content, filename, page_count, anchor_year, on_pages=None, own_tax
         from pearnly_core import ocr
         media_type = ocr.detect_image_mime(content)
     started = time.monotonic()
-    outcome = client.read("voucher", [(content, media_type)], on_pages=on_pages)
+    outcome = client.read("voucher", [(content, media_type)], on_pages=on_pages, buyer_tax=own_tax)
     if not outcome.get("read"):
         raise ContentError(ALL_UNREAD)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))
@@ -147,7 +147,7 @@ def recognize_original(stored, filename, page_count, anchor_year, on_pages=None,
     started = time.monotonic()
     # 登记成几页的图片只有多页 TIFF
     frames = page_count if (mimetypes.guess_type(filename or "")[0] or "").startswith("image/") else 1
-    outcome = client.read_original("voucher", *stored, on_pages=on_pages, frames=frames)
+    outcome = client.read_original("voucher", *stored, on_pages=on_pages, frames=frames, buyer_tax=own_tax)
     if not outcome.get("read"):
         raise ContentError(ALL_UNREAD)
     outcome.setdefault("seconds", round(time.monotonic() - started, 2))
