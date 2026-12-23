@@ -398,6 +398,9 @@ def build_express_sales_payload(
     paid, verdict_src = payment_verdict_for(
         history, fields, mappings, direction="sales", total=total
     )
+    if picked_payment:
+        # 同进项：这家记过的 / 任务默认定的不记成本票人工裁决(manual)，CC 才不会说成「你选的」（12-23）
+        verdict_src = str(picked["payment_from"])
     doctype = "HS" if paid else "IV"
     # 会计在这份账套里选定的客户档 / 存货码 / 部门码 / POS 收款科目(`choices.resolve`,服务端放进 config)。
     choices = config.get("choices") if isinstance(config.get("choices"), dict) else {}

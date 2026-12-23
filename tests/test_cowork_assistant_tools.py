@@ -187,6 +187,7 @@ def _install():
                        ("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py"),
                        ("pearnly_core.tax_documents.ledger_guard", CORE / "tax_documents/ledger_guard.py"),
                        ("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py"),
+                       ("pearnly_core.tax_documents.payment_terms", CORE / "tax_documents/payment_terms.py"),
                        ("pearnly_core.tax_documents.printed_parties", CORE / "tax_documents/printed_parties.py"),
                        ("pearnly_cowork.contracts.document_policy", COWORK / "contracts/document_policy.py"),
                        ("pearnly_cowork.access.search_rules", COWORK / "access/search_rules.py"),
@@ -5535,6 +5536,7 @@ class MrErpTests(unittest.TestCase):
         loaded = {}
         for name, path in (("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py"),
                            ("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py"),
+                           ("pearnly_core.tax_documents.payment_terms", CORE / "tax_documents/payment_terms.py"),
                            ("pearnly_core.express_rules.contracts.push", Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/express_rules/contracts/push.py"),
                            ("pearnly_core.express_rules.push.field_clean", Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/express_rules/push/field_clean.py"),
                            ("pearnly_core.express_rules.push.field_corrections", Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/express_rules/push/field_corrections.py"),

@@ -42,6 +42,18 @@ class PaymentVerdictSourceTests(unittest.TestCase):
     def test_explicit_status_labeled(self):
         self.assertEqual(payment_verdict({'document_type': 'receipt', 'payment_status': 'paid'}), (True, SRC_EXPLICIT))
 
+    def test_the_method_words_are_read_the_same_way_as_at_recognition(self):
+        """12-23：原来只看「包含」，前四种都写成现购 / 现销；人选的值、旧记录的码照旧认。"""
+        for method, paid in (('unpaid', False), ('ไม่ใช่เงินสด', None), ('[ ] cash [x] transfer', True), ('□ เงินสด □ เช็ค □ โอน', None),
+                             ('paid', True), ('qr', True), ('promptpay', True), ('prompt_pay', True), ('transfer', True), ('cash', True),
+                             ('จ่ายแล้ว', True), ('card', True), ('เครดิต 30 วัน', False), ('ชำระผ่านธนาคาร', None)):
+            self.assertEqual(payment_verdict({'payment_method': method}), (paid, SRC_NONE if paid is None else SRC_EXPLICIT), method)
+        self.assertEqual(payment_verdict({'payment_method': 'BANK TRANSFER', 'date': '2026-12-01', 'due_date': '2026-12-31'}), (None, SRC_NONE))
+
+    def test_a_receipt_marked_unpaid_is_left_to_a_person(self):
+        self.assertEqual(payment_verdict({'document_type': 'receipt', 'payment_method': 'unpaid'}), (None, SRC_NONE))
+        self.assertEqual(payment_verdict({'document_type': 'receipt', 'payment_method': 'เครดิต 30 วัน'}), (True, SRC_DOC_TYPE))
+
     def test_explicit_method_labeled(self):
         self.assertEqual(payment_verdict({'payment_method': 'cash เงินสด'}), (True, SRC_EXPLICIT))
 
