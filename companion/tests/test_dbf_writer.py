@@ -211,7 +211,7 @@ def test_write_creates_all_rows(datat):
     assert float(ap.VATAMT) == 27216.34
     assert float(ap.NETAMT) == 416021.14  # 含税
     assert float(ap.REMAMT) == 416021.14  # RR 未付
-    assert float(ap.PAYAMT) == 0.0
+    assert float(ap.PAYAMT) == 0.0 and float(ap.RCVAMT or 0) == 0.0
     assert ap.DOCDAT.year == 2015 and ap.DOCDAT.month == 12 and ap.DOCDAT.day == 31
     # 赊购价不含税 + Express GUI 自填、外部直写必补的可见性字段
     assert (ap.FLGVAT or "").strip() == "2"
@@ -254,6 +254,7 @@ def test_cash_purchase_hp(datat):
     assert (ap.FLGVAT or "").strip() == "1"  # 现单价含税 → AMOUNT=含税
     assert float(ap.AMOUNT) == 416021.14 and float(ap.NETVAL) == 388804.80
     assert float(ap.PAYAMT) == 416021.14 and float(ap.REMAMT) == 0.0  # 现购已付
+    assert float(ap.RCVAMT) == 416021.14  # 同 Express 原生（12-23 D-26）
     assert float(ap.CSHPAY) == 416021.14
     # APBAL 按单别分桶:现购落 HP 月桶(BANKREC 真账反证),错挂 RR 桶=赊购月报虚高。
     ab = _rows(datat, "APBAL", SUPCOD="S001")[0]
