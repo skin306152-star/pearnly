@@ -277,6 +277,7 @@ class RunTests(Base):
         seen = []
         choices = types.ModuleType("pearnly_erp_portal.mrerp.choices")
         choices.observe = lambda connection, key, pages, fields: seen.append((connection, key, pages, fields))
+        choices.observed = lambda row, book=None: None
         unit = [{"code": "BOX", "name": "box"}]
         export = types.ModuleType("pearnly_core.mrerp.master_export")
         for facts, wanted in (({"observed": {"unit": unit, "items": "ab"}, "settings": {"stock_negative": "2"}},

@@ -67,6 +67,18 @@ def of_product(row: Mapping[str, Any]) -> Dict[str, Any]:
     return {**out, **{key: rules._num(value) for key, value in factors.items()}, "names": {code: str(names.get(code) or code) for code in dict.fromkeys(out.values())}}
 
 
+def refreshed(stored: Any, products: Iterable[Mapping[str, Any]], table: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
+    """整读主档后，把观测里记着的那几件换成这次读到的单位（在 MR.ERP 改过的不再按旧单位出题）；这次没读到的不动。"""
+    names = {str(row.get("code") or ""): str(row.get("name") or "") for row in table or ()}
+    out = {}
+    for row in products or () if isinstance(stored, Mapping) and stored else ():
+        if row.get("code") in stored:
+            found = of_product({**row, "names": names})
+            if found:
+                out[row["code"]] = {**found, "name": str(row.get("name") or "")}
+    return out
+
+
 def uniform(code: str, name: str = "") -> Dict[str, Any]:
     """四个单位都是同一个（随单新建的物料；``name``：这个单位说的是来源的哪个单位）。"""
     return {"std": code, "buy": code, "buy_factor": "1", "sell": code, "sell_factor": "1", "names": {code: name or code}}
@@ -245,4 +257,4 @@ def judge(rows: Iterable[Tuple[Mapping[str, Any], str, str, Mapping[str, Any]]],
 
 
 __all__ = ["ANSWERS", "ASK", "ITEM_UNITS", "PER", "PRINTED", "QTY_UNFIT", "STORED_MAX", "TABLE", "accepted", "apply", "fit", "fits", "in_stock_unit", "judge", "of_product", "of_record",
-           "options", "printed", "question", "ratio", "rows_of", "subject", "uniform"]
+           "options", "printed", "question", "ratio", "refreshed", "rows_of", "subject", "uniform"]

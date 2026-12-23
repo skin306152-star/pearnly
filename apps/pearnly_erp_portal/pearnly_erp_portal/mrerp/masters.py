@@ -215,8 +215,13 @@ def run(company, manual=False, warm=False):
             # MR.ERP 出库网页拦不拦，`mrerp.stock.check_negative`）：记进连接上这本的主档记录
             observed = {**(facts.get("observed") or {}), **({"stock_negative": negative} if negative else {})}
             if observed:
+                from pearnly_core.mrerp import item_units
                 from pearnly_erp_portal.mrerp import choices
 
+                # 推送时记下过单位的那几件（D-80）换成这次读到的：在 MR.ERP 改过单位的不再按旧的出题
+                kept = item_units.refreshed((choices.observed(None, book) or {}).get(item_units.ITEM_UNITS), facts.get("products"), facts.get("units"))
+                if kept:
+                    observed[item_units.ITEM_UNITS] = kept
                 choices.observe(book["connection"], book["key"], None, observed)
             result = {"state": ledger_masters.READY, "counts": counts}
             if stats.get("digest"):
