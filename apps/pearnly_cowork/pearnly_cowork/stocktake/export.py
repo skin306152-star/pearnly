@@ -167,6 +167,9 @@ def workbook(snapshot: Mapping, texts: Mapping | None = None) -> bytes:
             for cell in cells:
                 cell.alignment = Alignment(vertical="top", wrap_text=True)
                 cell.border = border
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(wb)
     out = BytesIO()
     wb.save(out)
     return out.getvalue()

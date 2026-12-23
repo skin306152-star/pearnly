@@ -187,6 +187,9 @@ def template_bytes(headers) -> bytes:
     for index, header in enumerate(headers, start=1):
         sheet.column_dimensions[openpyxl.utils.get_column_letter(index)].width = max(
             14, len(str(header)) + 4)
+    from pearnly_core.exports import print_setup
+
+    print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
     book.close()

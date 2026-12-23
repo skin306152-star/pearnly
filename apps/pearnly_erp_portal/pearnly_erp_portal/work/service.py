@@ -1185,6 +1185,7 @@ def export_size(names=None, board=None):
 def export(names=None, board=None):
     """表格视图「导出 Excel」：按页面上当前看得到的卡片（`names`，没给就是整板）出一张工作簿。"""
     from frappe.utils.xlsxutils import make_xlsx
+    from pearnly_core.exports import print_setup
 
     data = board_data(board)
     wanted = set(contracts.distinct(names, 5000)) if names else None
@@ -1208,7 +1209,7 @@ def export(names=None, board=None):
             f"{card['checklist_done']}/{card['checklist_total']}" if card["checklist_total"] else "",
             *[_field_cell(field, card["values"].get(field.name)) for field in custom],
         ])
-    return make_xlsx(rows, (data["board"]["title"] or _("erp.nav.work"))[:31]).getvalue()
+    return print_setup.fitted(make_xlsx(rows, (data["board"]["title"] or _("erp.nav.work"))[:31]).getvalue())
 
 
 def _field_cell(field, value):

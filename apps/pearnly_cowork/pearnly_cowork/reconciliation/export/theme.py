@@ -161,8 +161,11 @@ def _style_sheet(sheet, roles, status_column=1, done=None):
 
 
 def apply(book, kind):
-    """把一本对账工作簿统一成同一套外观。kind：bank / income / vat。"""
+    """把一本对账工作簿统一成同一套外观与打印设置。kind：bank / income / vat。"""
+    from pearnly_core.exports import print_setup
+
     roles, done = ROLES[kind], {}  # 样式下标是整本工作簿共用的，复用表跟着工作簿走
     for index, sheet in enumerate(book.worksheets):
         _style_sheet(sheet, roles, STATUS_COLUMN.get(kind, {}).get(index, 1), done)
+    print_setup.fit(book)
     return book

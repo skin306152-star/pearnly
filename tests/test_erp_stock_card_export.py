@@ -800,7 +800,10 @@ class Export(unittest.TestCase):
                          ["A001", "ปากกา", 6, 5, 30, 14, 6.04, 84.5, 9, 5.5, 49.5, 11, 5.91, 65])
         self.assertEqual(sheet["G7"].number_format, "#,##0.00")
         self.assertIn("A5:A6", {str(merged) for merged in sheet.merged_cells.ranges})
-        self.assertEqual(sheet.page_setup.orientation, "portrait")
+        # 打印不切栏（D-75）：横向、一页宽，表头几行每页重复（同 PDF）
+        self.assertEqual((sheet.page_setup.orientation, sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight), ("landscape", 1, 0))
+        self.assertTrue(sheet.sheet_properties.pageSetUpPr.fitToPage)
+        self.assertEqual(sheet.print_title_rows, "$1:$6")
         self.assertEqual(sheet.oddHeader.right.text, "&P/&N")
 
 
