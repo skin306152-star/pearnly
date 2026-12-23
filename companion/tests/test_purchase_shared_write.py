@@ -58,16 +58,9 @@ def _live(folder: Path, name: str):
         table.close()
 
 
-def test_the_book_counter_is_a_compare_and_swap(acct):
+def test_express_taking_a_number_meanwhile_does_not_hold_up_a_purchase(acct, monkeypatch):
+    """进货用日期号、不碰 Express 的下一个号（12-23 D-25）：写的那一刻 Express 存了一张，照写，它的计数留着。"""
     _isrun(_without_stloc(acct))
-    res = _write(acct, _purchase([_service("ค่าขนส่ง", 100.0)]))
-    assert res.ok, res.error
-    assert [row["DOCNUM"].strip() for row in _live(acct, "ISRUN")] == ["0000042"]
-
-
-def test_express_taking_a_number_meanwhile_leaves_nothing_and_waits(acct, monkeypatch):
-    _isrun(_without_stloc(acct))
-    before = {name: _live(acct, name) for name in ("APTRN", "GLJNL", "GLJNLIT", "ISVAT", "STCRD", "APBAL")}
     real = SW.apply
 
     def express_saved_first(account_dir, ops):
@@ -82,8 +75,8 @@ def test_express_taking_a_number_meanwhile_leaves_nothing_and_waits(acct, monkey
 
     monkeypatch.setattr(SW, "apply", express_saved_first)
     res = _write(acct, _purchase([_service("ค่าขนส่ง", 100.0)]))
-    assert not res.ok and res.error_code == W.ERR_WAITING_LOCK
-    assert {name: _live(acct, name) for name in before} == before
+    assert res.ok, res.error
+    assert [row["DOCNUM"].strip() for row in _live(acct, "ISRUN")] == ["0000042"]
 
 
 def test_an_exclusive_open_writes_nothing(acct, monkeypatch):
