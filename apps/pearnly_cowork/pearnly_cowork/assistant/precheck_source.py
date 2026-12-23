@@ -180,9 +180,10 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                 from pearnly_cowork.assistant.guided import push_setup
 
                 items.extend(push_setup.items(doc.push_connection, doc.push_account_set, fields.get("direction") or None)["items"])
-                # 随单新建的物料用哪个单位（12-23），与推送同一判据
-                view = service.mrerp_choices_view(doc, loaded, doc.push_account_set)
-                items.extend(choice_items(view, fields, fields.get("direction") or ""))
+                # 抵不抵、没读到客户、定不出的付款（12-23）：同 Express 那几道题，推送也照它停
+                asked = service.choices_view(doc.name, doc.push_connection, doc.push_account_set)
+                frappe.db.rollback()
+                items.extend(choice_items(asked, fields, str(fields.get("direction") or "")))
             return {**base, "state": card.CHECK, "items": items, "legacy": legacy}
         found = service._express_context(doc, loaded, doc.push_account_set or None)
         target = service._operator_target(doc, loaded, found)
@@ -631,6 +632,8 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
         frappe.throw(_("cowork.company.pending.no_target"))
     # 读推送目标要先锁连接（同推送准备）；只是看，取完回滚放锁
     loaded = connections.read_for_push(doc.push_connection, doc.workspace, doc.client, lock=True)
+    if loaded.endpoint.get("adapter") == MRERP:
+        return _mrerp_search(doc, kind, txt, start, page_length)
     found = service._express_context(doc, loaded, doc.push_account_set or None)
     frappe.db.rollback()
     config = found["selected"]["config"]
@@ -662,6 +665,27 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     if kind == "products_all" and not needle and found["direction"] != "sales":
         matched.append({"code": EXPENSE, "name": ""})  # 这一行记费用（11-06 按行选）
     return {"options": matched[start:start + page_length], "more": len(matched) > start + page_length}
+
+
+def _mrerp_search(doc, kind, txt, start, page_length) -> dict:
+    """推往 MR.ERP 的票搜客户：题上给的那几个（`push.mrerp.questions.customers`）里按编码、名称筛。"""
+    from pearnly_cowork.push.application import service
+
+    asked = service.choices_view(doc.name, doc.push_connection, doc.push_account_set)["needed"] if kind == "parties" else []
+    frappe.db.rollback()
+    needle = str(txt or "").strip().casefold()
+    rows = [row for item in asked if item["kind"] == "party" for row in item["options"] if _search_hit(row, needle, kind)]
+    return {"options": rows[start:start + page_length], "more": len(rows) > start + page_length}
+
+
+def _search_hit(row, needle, kind) -> bool:
+    """大列表打字过滤：对方按 :data:`PARTY_SEARCH_KEYS`、几个词都要有（不论先后）；科目、存货照旧按编码或名称包含整串。"""
+    if not needle:
+        return True
+    if kind != "parties":
+        return needle in str(row.get("code")).casefold() or needle in str(row.get("name") or "").casefold()
+    values = [str(row.get(key) or "").casefold() for key in PARTY_SEARCH_KEYS]
+    return all(any(word in value for value in values) for word in needle.split())
 
 
 DOCUMENT_SUBJECT = "document:"  # 这张单自己定的那一项的归类键前缀（只管这一张，不和同一家别的单合并）

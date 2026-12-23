@@ -1226,7 +1226,7 @@
 					if (target.connection?.adapter === "mrerp" && target.args.account_set_key
 						&& !(await mrerp_menu_ready(target, fields.direction, asked))) continue;
 					let closed = false;
-					// 要人选的项：Express 各类，MR.ERP 只有新物料的单位（12-23）
+					// 推 MR.ERP 的也有要人定的（抵不抵、没读到客户，12-23），同一个弹窗
 					if (["express", "mrerp"].includes(target.connection?.adapter) && target.args.account_set_key
 						&& !(await express_choices_ready(target, record, intent.posting_kind, party_batch, () => { closed = true; }))) {
 						if (!closed) continue;  // 不是人关的（账套主档还在读，已提示过）：这张这次先不推，不记失败

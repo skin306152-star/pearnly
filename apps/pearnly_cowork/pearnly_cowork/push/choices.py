@@ -213,6 +213,12 @@ def _log_override(connection, account_set, kind, subject, before, after, source)
                   (connection, account_set, now - dt.timedelta(days=OVERRIDE_KEEP_DAYS)))
 
 
+def label(connection, account_set, kind, subject) -> str:
+    """记一个选择时存的名称（没有回空串）。"""
+    name = _key(connection, normalize_express_account_key(account_set), kind, subject)
+    return str(frappe.db.get_value(DOCTYPE, name, "label") or "")
+
+
 def set_aside(connection, account_set, kind, subject, value) -> None:
     """人在一张单上定了与记住的不同的值：记住的不动（12-23），只记一条改值（R1）。同一个对象同样的改法一天只记一条（同一张重新准备几次）。"""
     account_set = normalize_express_account_key(account_set)
