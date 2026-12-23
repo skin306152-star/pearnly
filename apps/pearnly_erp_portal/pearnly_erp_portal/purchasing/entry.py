@@ -441,6 +441,7 @@ def payment(name, *, amount=None, method="cash", date=None, note=None, paid=None
         doc.payments[-1].request_id, doc.payments[-1].request_hash = request_id, fingerprint
     doc.flags.purchase_action = True
     doc.save()
+    express_push.payment_changed("Purchase Document", doc.name)  # 已排的写账件跟着现 / 赊走（12-23）
     return {"name": doc.name, "payment_status": doc.payment_status}
 
 

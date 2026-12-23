@@ -1121,7 +1121,7 @@ def search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
         # 代录放文件识别出、还没提交的收单记录（A 批 1b）：物料按 ERP 物料搜，Express 那些按它会写进的账套搜
         from pearnly_erp_portal.express import operator
 
-        if search not in {*SEARCH.values(), *ITEM_SEARCHES, "own_products"}:
+        if search not in {*SEARCH.values(), PRODUCTS_ALL, "own_products", operator.OWN_CUSTOMERS}:
             frappe.throw(_("Invalid request"))
         return operator.intake_search(company, doc_id, search, txt, start, page_length)
     if kind != DOCUMENT:

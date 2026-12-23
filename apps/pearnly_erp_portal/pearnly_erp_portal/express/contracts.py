@@ -455,7 +455,9 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       **{key: str(party[key]).strip()[:80] for key in ("customer_no", "branch_text")
                          if str(party.get(key) or "").strip()},
                       # 提交前的表单里人在客户 / 供应商栏选的档（`push.form_document`）：同税号几个档时它就是这张票的答案
-                      **({"picked": True} if party.get("picked") is True else {})},
+                      **({"picked": True} if party.get("picked") is True else {}),
+                      # 散客（没有客户档，单上是「散客」「未知买方」这类占位名）：记到这本账套自己的散客档（`choices._walk_in_customer`）
+                      **({"walk_in": True} if party.get("walk_in") is True else {})},
             "paid": bool(paid), "has_vat": bool(has_vat) and vat > 0,
             # 票面的到期日 / 账期（赊账单才带）：写账按它写到期日；不带沿用对方档的账期
             **({"due_date": str(due)[:10]} if due and not paid else {}),
@@ -463,7 +465,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
             "subtotal": money(base), "vat": money(vat), "total": money(total), "items": items,
             **({"department": str(department).strip()[:20]} if str(department or "").strip() else {}),
             # 还没答「抵不抵」的小票 / 简易税票（提交前的写账判定，用户 12-03）：票种与票面税额交给 :func:`pages` 出那道题
-            **({"slip": {"document_type": str(slip.get("document_type") or ""), "vat": money(d(slip.get("vat")))}}
+            **({"slip": {"document_type": str(slip.get("document_type") or ""), "vat": money(d(slip.get("vat"))),
+                         **({"undecided": str(slip["undecided"])} if slip.get("undecided") else {})}}
                if isinstance(slip, dict) and not has_vat and d(slip.get("vat")) > 0 else {})}
 
 
@@ -611,6 +614,7 @@ def pages(doc: dict) -> list:
         f"{us}_tax": own["tax_id"], f"{us}_branch": own["branch"],
         "party_code": party["code"],
         **({"party_picked": True} if party.get("picked") is True else {}),
+        **({"walk_in": True} if party.get("walk_in") is True else {}),
         f"{them}_branch_text": party.get("branch_text") or "",
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
