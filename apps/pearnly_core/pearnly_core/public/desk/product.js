@@ -453,7 +453,7 @@ frappe.provide("frappe.pearnly");
 		const renew = () => {
 			if (document.hidden) return;
 			p.call(EXPORT_API + "link", { job }).then((next) => { found = next; })
-				.catch((error) => { if (error?.exc_type || error?.status === 403) stop(); });
+				.catch((error) => { globalThis.pearnlyCaught?.(error, "product"); if (error?.exc_type || error?.status === 403) stop(); });
 		};
 		timer = setInterval(renew, 240000);
 		document.addEventListener("visibilitychange", renew);
@@ -492,7 +492,7 @@ frappe.provide("frappe.pearnly");
 			try {
 				const state = await p.call(EXPORT_API + "status", { job });
 				if (state?.status === "done" || state?.status === "failed") return finish(state);
-			} catch (error) {
+			} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 				// 查不到（过期 / 没权限）：框架已弹过原因，这里收尾。
 				if (error?.exc_type || error?.status === 403) return finish({ status: "failed", shown: true });
 			}
