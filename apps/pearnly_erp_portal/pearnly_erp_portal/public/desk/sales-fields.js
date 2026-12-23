@@ -91,7 +91,8 @@
 			...(editable ? [] : [department]), col(),
 			...(editable ? [department] : []),
 			f("is_paid", "Is Paid", "Check", {hidden: !editable || doc.doc_kind === "quotation"}),
-			p.trade.payment_field(u, "Collection Status"),
+			// 识别来的票没写付款时替换「已付款」勾选的必选格（`p.trade.ask_payment`，用户 12-23）
+			f("payment_choice", "Collection Status", "Select", {hidden: 1, options: [{value: "", label: ""}, ...u.options(["paid", "unpaid"])]}),
 			f("paid_amount", "Received Amount", "Currency", {hidden: editable, read_only: 1}),
 			f("payment_method", "Collection Method", "Select", {options: u.options(["cash", "transfer", "promptpay", "other"]),
 				depends_on: "eval:doc.is_paid && doc.doc_kind === 'receipt'"}),
