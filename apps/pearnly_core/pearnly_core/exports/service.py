@@ -175,21 +175,22 @@ def status(job):
     return {"job": row.name, "status": row.status, "error": (row.error or "") if row.status == "failed" else ""}
 
 
-def read(job) -> tuple:
-    """本人做好的那份：``(文件名, 内容, 类型)``；下载与引导卡放进对话同用。没做好、过期、权限被收回的拒。"""
+def _ready(job):
+    """本人做好的那条任务；没做好、过期、权限被收回的拒。"""
     row = own(job)
     if row.status != "done" or not row.file_key:
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     # 下载时再查一次权限：生成后被收回权限的人拿不到。
     frappe.get_attr(row.count_method)(**json.loads(row.arguments or "{}"))
-    if row.file_key == row.name:  # 分段做的（`exports.stepped`）：可能很大，从磁盘分段发
-        from pearnly_core.exports import stepped
+    return row
 
-        response = stepped.respond(row)
-        if response is None:
-            frappe.throw(_("This file has expired. Export it again."), frappe.PermissionError)
-        frappe.local.pearnly_export_response = True
-        return response
+
+def read(job) -> tuple:
+    """本人做好的那份：``(文件名, 内容, 类型)``；下载与引导卡放进对话同用。没做好、过期、权限被收回的拒。"""
+    return _content(_ready(job))
+
+
+def _content(row) -> tuple:
     try:
         with open(path_of(row.file_key), "rb") as handle:
             content = handle.read()
@@ -199,7 +200,16 @@ def read(job) -> tuple:
 
 
 def download(job):
-    respond(*read(job))
+    row = _ready(job)
+    if row.file_key == row.name:  # 分段做的（`exports.stepped`）：可能很大，从磁盘分段发
+        from pearnly_core.exports import stepped
+
+        response = stepped.respond(row)
+        if response is None:
+            frappe.throw(_("This file has expired. Export it again."), frappe.PermissionError)
+        frappe.local.pearnly_export_response = True
+        return response
+    respond(*_content(row))
     frappe.local.pearnly_export_response = True
 
 
