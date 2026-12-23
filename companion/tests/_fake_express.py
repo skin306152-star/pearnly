@@ -416,6 +416,8 @@ class FakeExpress:
             if label == self.docnum_label() and self.head.get(label, "")[2:].strip() and "NEW" not in self.head[label]:
                 number = self.head[label].rstrip()
                 self.head[label] = number[:2] + number[2:].replace(" ", "0")  # 离开单号格：中间空着的位补 0（12-23 真机 D-28）
+                if self.head[label][2:].isdigit():  # 纯数字的补到 7 位（12-23 真机：IV997 → IV0000997）
+                    self.head[label] = number[:2] + self.head[label][2:].zfill(7)
                 self.head[label] += self.inject.get("docnum_tail", "")
             if label == PARTY[self.form]:
                 code = self.head.get(label, "").strip()

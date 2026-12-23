@@ -3,6 +3,7 @@
 会计期、税口径、单位、仓这些「直写在电脑上才定」的在更前一步 ``masters.prepare`` 与直写用同一套函数定好。"""
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Callable, Dict, List, Optional
 
@@ -31,6 +32,10 @@ def places(account_dir) -> tuple:
     found = [str(info.get(key) or "").strip() for key in ("DSIMLPRI", "DSIMLQTY")]
     return tuple(int(value) for value in found) if all(value.isdigit() for value in found) else None
 
+
+# 单号格留不住原样的票面号：离开那一格时 Express 把空位补成 0，前缀后面是纯数字、不满 7 位的补到 7 位（12-23 真机 IV997 → IV0000997；
+# 真账套副本里财务录的销售单，纯数字的没有短于 7 位的，带字母的短号（IVTEST）照原样留着）
+_NOT_KEPT = re.compile(r".*\s.*|..[0-9]{0,6}", re.S)
 
 PRECHECK = "precheck"  # 批次文件 ``issues`` 里这一条的种类；回执 ``meta.operator.missing`` 从它取
 
@@ -120,11 +125,11 @@ def before_open(draft: Draft, payload: Dict, account_dir, book=None) -> Optional
     def own_number() -> str:
         """销售：票面号以这种单的单据簿前缀开头、放得进单号格 → 单号就用票面号（同直写 ``dbf_sales.printed_book``）。Express 把单号
         当票号写进销项税表（原生 20 万张单税表票号都等于单号），由它往下编的话税表上就不是票面那个号。只认前缀与单别同名的那本
-        （代录开的就是它）；这个号账套里已经用过的打不进去，照旧由 Express 编。"""
+        （代录开的就是它）；单号格留不住原样的（``_NOT_KEPT``：短号、带空格）、账套里已经用过的打不进去，照旧由 Express 编，票面号进参考号栏。"""
         from .. import dbf_sales
 
         matched = dbf_sales.printed_book(dbf_sales._sales_books(account_dir, draft.doc_type), draft.ref_no)
-        if matched is None or matched["prefix"] != draft.doc_type or not there("ARTRN"):
+        if matched is None or matched["prefix"] != draft.doc_type or _NOT_KEPT.fullmatch(draft.ref_no) or not there("ARTRN"):
             return ""
         return "" if _rows_with(book, "ARTRN", "DOCNUM", [draft.ref_no]) else draft.ref_no
 
