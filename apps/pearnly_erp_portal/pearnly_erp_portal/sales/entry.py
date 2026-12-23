@@ -262,6 +262,10 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
     company = companies.document_company(doc.get("company") if name else payload.get("company"))
     day = str(getdate(payload.get("doc_date") or nowdate()))
     raw_lines = list(payload.get("lines") or []) if isinstance(payload.get("lines"), list) else []
+    from pearnly_erp_portal.recognition import payment as printed_payment
+
+    if kind == contracts.RECEIPT:
+        printed_payment.require(payload)  # 识别来的票没选付款的不收（用户 12-23）；报价单不收钱
     payload["lines"] = _lines(payload)
     totals = contracts.compute_totals(
         payload["lines"],
@@ -329,6 +333,8 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
         "summary": ", ".join(row["description"] for row in rows), **collection})
     doc.flags.sales_action = True
     doc.save()
+    if kind == contracts.RECEIPT:
+        printed_payment.remember(company, "sales", payload, buyer_name)
     line_memory.learn(company, "sales", party_tax, buyer_name, doc.lines, doc.name)
     for product in created:  # 随单新建的物料记下是哪张单建的（物料页「来由」）
         frappe.db.set_value("ERP Product", product, {"origin_doctype": DOCTYPE, "origin_name": doc.name},

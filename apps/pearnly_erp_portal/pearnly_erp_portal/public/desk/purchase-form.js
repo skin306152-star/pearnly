@@ -98,8 +98,7 @@
 				// 到期日有默认值：收单带来票面的、或人改过的（与打开时显示的不同）才写进账本（`purchasing.amendment.due_of`）
 				...(doc.due_given || (values.due_date || "") !== state.due_shown ? {due_given: 1} : {}),
 				// 入不入库、认不到的物料新建与否按行定（11-06 按行选物料与库存），不再交整张的开关
-				source: state.source || doc.source || "web", ...values,
-				department: p.department.value(values), lines};
+				source: state.source || doc.source || "web", ...p.trade.payment_values(state, values), lines};
 		};
 		const label_lines = () => state.lines.forEach((line, i) => {
 			// Preserve the framework's collapse indicator/listeners while changing text.
@@ -183,6 +182,7 @@
 			department: place.department, from: place.warehouse, warehouse: () => state.lines.find(line =>
 				Number(line.form.get_value("stock_in")) && line.form.get_value("warehouse"))?.form.get_value("warehouse")});
 		p.trade.require_blank(form, doc); // LINE 卡「编辑」打开：读不懂的数空着、必须填（主会话 11-19）
+		await p.trade.ask_payment(form, state, doc.payment_ask); // 待提交记录打开、付款还没人定过的（用户 12-23）
 		await state.set_lines(doc.lines?.length ? doc.lines : [{}]);
 		form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));
 		let attachment_list;
@@ -280,6 +280,7 @@
 					// 抄到了但服务端判为不合理的到期日（没有 printed_due）：照样显示，人没改过就不算给了的
 					state.due_shown = result.due_date && !result.printed_due ? form.get_value("due_date") || "" : due_opened;
 					p.trade.require_blank(form, result); // 读不懂的数空着、必须填（主会话 11-19）
+					await p.trade.ask_payment(form, state, doc.name || amended_from ? "" : result.payment_ask); // 草稿、「修改」照单上原来选的
 					await form.set_value("supplier", "");
 					await state.party_choice.show();
 					const several = Boolean(result.party_several);

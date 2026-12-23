@@ -970,6 +970,39 @@
 		state.printed = Object.fromEntries(p.trade.PRINTED_FIELDS.filter(key => text(result[key]) !== "")
 			.map(key => [key, {read: result[key], before: form.get_value(key)}]));
 	};
+	// 识别来的票没写付款、这家也没记过的（服务端 `recognition.payment.web_fields` 给 ``payment_ask``，用户 12-23「网页空着选了才能提交」）：
+	// 「已付款」勾选换成一格空着的必填下拉，选了已付再选付款方式，都不预选；报价单不收钱、不出这一格。手工新建不经这里，照旧默认已付。
+	p.trade.payment_field = (u, label) => u.field("payment_choice", label, "Select", {hidden: 1,
+		options: [{value: "", label: ""}, ...u.options(["paid", "unpaid"])]});
+	p.trade.ask_payment = async (form, state, ask) => {
+		if (!state.payment_ask && !ask) return;
+		const kind = form.fields_dict.doc_kind;
+		state.payment_methods ||= form.fields_dict.payment_method.df.options;
+		state.payment_ask = ask || "";
+		const draw = () => {
+			const asking = Boolean(state.payment_ask), open = asking && form.get_value("doc_kind") !== "quotation";
+			form.set_df_property("is_paid", "hidden", asking ? 1 : 0);
+			form.set_df_property("payment_choice", "hidden", open ? 0 : 1);
+			form.set_df_property("payment_choice", "reqd", open ? 1 : 0);
+			form.set_df_property("payment_method", "reqd", open && form.get_value("payment_choice") === "paid" ? 1 : 0);
+		};
+		form.set_df_property("payment_method", "options", ask ? [{value: "", label: ""}, ...state.payment_methods] : state.payment_methods);
+		if (!state.payment_bound) {
+			state.payment_bound = true;
+			form.fields_dict.payment_choice.df.onchange = async () => {
+				if (!state.payment_ask) return;
+				await form.set_values({is_paid: form.get_value("payment_choice") === "paid" ? 1 : 0, payment_method: ""});
+				draw();
+			};
+			const changed = kind.df.onchange;
+			kind.df.onchange = () => { changed?.(); draw(); };
+		}
+		if (ask) await form.set_values({payment_choice: "", is_paid: 0, payment_method: ""});
+		draw();
+	};
+	// 提交的付款：还没选的不带 ``is_paid``（服务端据此拒收，不当成未付）
+	p.trade.payment_values = (state, {payment_choice, is_paid, ...values}) => !state.payment_ask || values.doc_kind === "quotation"
+		? {is_paid, ...values} : {...values, payment_ask: state.payment_ask, ...(payment_choice ? {is_paid} : {})};
 	// 识别重读后仍定不下来的栏：服务端按共用规则（`tax_documents.unsure`）对好表单的格（`recognition.checks.unsure_fields`），
 	// 这里用官方的出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别回填全部做完后再调（字段刷新会重算样式）。
 	p.trade.mark_unsettled = (form, values) => {

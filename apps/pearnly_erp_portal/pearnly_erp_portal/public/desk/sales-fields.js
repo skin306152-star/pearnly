@@ -91,6 +91,7 @@
 			...(editable ? [] : [department]), col(),
 			...(editable ? [department] : []),
 			f("is_paid", "Is Paid", "Check", {hidden: !editable || doc.doc_kind === "quotation"}),
+			p.trade.payment_field(u, "Collection Status"),
 			f("paid_amount", "Received Amount", "Currency", {hidden: editable, read_only: 1}),
 			f("payment_method", "Collection Method", "Select", {options: u.options(["cash", "transfer", "promptpay", "other"]),
 				depends_on: "eval:doc.is_paid && doc.doc_kind === 'receipt'"}),

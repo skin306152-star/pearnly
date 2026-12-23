@@ -293,7 +293,7 @@ def keep_web(*, direction, company, attachments, extras) -> list:
             "source": SOURCE_WEB, "language": language, "media_type": media_type,
             "source_file": source.file_url, "source_file_name": source.name, "file_hash": file_hash,
             "received_at": now(), "company": company,
-            # 票面写明的照票面，没写明的同网页新建的默认「已付、现金」
+            # 票面写明的照票面；没写明的先存着「已付、现金」，不算数：编辑页空着、CC 里要人定（:func:`open_for_edit`、`operator.settle_payment`）
             "party": line_flow.FROM_DOCUMENT, "is_paid": 1, "payment_method": "cash", **line_flow.printed_payment(direction, extra),
             "result": json.dumps(result, ensure_ascii=False, default=str)}).insert(ignore_permissions=True)
         line_items.prepare(record, result)  # loop-query: 每行预选并存上（同 LINE / CC 逐张），张数有界
@@ -786,6 +786,11 @@ def open_for_edit(name) -> dict:
 
         face = _tidy_numbers(doc.direction, json.loads(doc.result or "{}"))
         form["slip_vat"] = recognition.web_question(face, express_choices.slip_suggestion(doc.company, face)).get("slip_vat")
+    if doc.get("source") in (SOURCE_WEB, SOURCE_CC) and not doc.get("amends") and not (json.loads(doc.line_choices or "null") or {}).get("payment_decided"):
+        # 付款还没人定过的（网页一个文件拆出来的另几张、CC 里没答完的）：有依据的带出，没有的空着、选了才能提交（用户 12-23）。LINE 上传前已选
+        from pearnly_erp_portal.recognition import payment
+
+        form.update(payment.web_fields(doc.company, doc.direction, json.loads(doc.result or "{}")))
     file = frappe.db.get_value("File", _file_name(doc), ["name", "file_name", "file_url"], as_dict=True)
     from pearnly_core.originals import registered
 

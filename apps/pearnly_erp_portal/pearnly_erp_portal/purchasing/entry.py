@@ -249,7 +249,9 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     day = str(getdate(payload.get("doc_date") or nowdate()))
     from pearnly_erp_portal.purchasing import amendment, recognition
+    from pearnly_erp_portal.recognition import payment as printed_payment
 
+    printed_payment.require(payload)  # 识别来的票没选付款的不收（用户 12-23）
     # 小票 / 简易税票抵不抵（用户 12-03 提交前定）：按 Tax Invoice 勾选重排「不可抵扣的增值税」行，网页的勾选按供应商记住
     payload = recognition.fit_slip(payload, company)
     payload = amendment.with_due_mark(payload)  # 到期日是票面写的 / 人填的才记标记
@@ -340,6 +342,7 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
         doc.append("payments", {"payment_date": day, "amount": doc.paid_amount, "method": doc.payment_method})
     doc.flags.purchase_action = True
     doc.save()
+    printed_payment.remember(company, "purchase", payload, supplier_name)
     category_memory.learn(supplier, doc.lines)
     line_memory.learn(company, "purchase", doc.supplier_tax_id, supplier_name, doc.lines, doc.name)
     for product in created:  # 随单新建的物料记下是哪张单建的（物料页「来由」）

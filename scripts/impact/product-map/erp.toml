@@ -957,7 +957,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-purchase"
 where = "侧栏「pearnly-purchase」"
 cc = ["erp_list_documents"]
-tests = ["flow:erp.undecided", "flow:erp.document.express", "flow:erp.purchase.create", "flow:erp.purchase.due-date", "flow:erp.express.service_vat", "impact:erp.page.purchase", "impact:erp.detail.purchase.draft", "impact:erp.detail.purchase.submitted", "impact:erp.detail.purchase.void", "impact:erp.purchase.detail.not-permitted"]
+tests = ["flow:erp.web.payment", "flow:erp.undecided", "flow:erp.document.express", "flow:erp.purchase.create", "flow:erp.purchase.due-date", "flow:erp.express.service_vat", "impact:erp.page.purchase", "impact:erp.detail.purchase.draft", "impact:erp.detail.purchase.submitted", "impact:erp.detail.purchase.void", "impact:erp.purchase.detail.not-permitted"]
 
 [[row]]
 id = "erp.desk.pearnly-sales"
@@ -968,7 +968,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-sales"
 where = "侧栏「pearnly-sales」"
 cc = ["erp_list_documents"]
-tests = ["flow:erp.list.one-day", "flow:erp.sales.scan", "impact:erp.page.sales", "impact:erp.detail.sales.draft", "impact:erp.detail.sales.submitted", "impact:erp.detail.sales.void", "impact:erp.sales.detail.not-permitted"]
+tests = ["flow:erp.web.payment", "flow:erp.sales.scan", "impact:erp.page.sales", "impact:erp.detail.sales.draft", "impact:erp.detail.sales.submitted", "impact:erp.detail.sales.void", "impact:erp.sales.detail.not-permitted"]
 
 [[row]]
 id = "erp.desk.pearnly-stock-card"
