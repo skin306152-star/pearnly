@@ -492,7 +492,8 @@ _ROUTING_STUBS = {
     "pearnly_core.express_rules.push.field_rules": types.SimpleNamespace(
         item_verdict=lambda fields, today: (fields.get("posting_item_type_manual") == "expense", "stub")),
     "pearnly_core.express_rules.push.payment": types.SimpleNamespace(
-        payment_verdict_for=lambda flat, fields, mappings, direction: (False, None)),
+        payment_verdict_for=lambda flat, fields, mappings, direction: (False, None),
+        payment_verdict=lambda fields, direction: (False, None), SRC_EXPLICIT="explicit"),
     "pearnly_core.mrerp.push.models": types.SimpleNamespace(FailedRow=object, ImportResult=object),
     "pearnly_core.mrerp.push.modules": types.SimpleNamespace(get_module=lambda doc_type: None),
     "pearnly_core.mrerp.push.xlsx": types.SimpleNamespace(generator=types.SimpleNamespace()),
