@@ -167,7 +167,7 @@ def cleanup(lab, manifest, params):
     lab.python(manifest["site"], _mine(CLEANUP) + MRERP_CLEANUP + "\nmr_cleanup()\nprint(json.dumps(cleanup()))")
 
 
-def _submit(record, pick):
+def _submit(record):
     return JS + ACTION + f"""
 frappe.pearnly.intake_choice=null;
 frappe.set_route('pearnly-intake', 'new', {js_value(record)});
@@ -178,15 +178,23 @@ if(!d) return {{error:'no question', text: document.querySelector('.modal.show')
 await sleep(400);
 const field=d.fields_dict.c0, seen={{title: d.title, before: d.get_value('c0')||'', options: (field.df.options||[]).map(o=>o.value===undefined?o:o.value),
   fits: d.$wrapper.find('.modal-dialog')[0].getBoundingClientRect().right<=innerWidth+1}};
-await d.set_value('c0', {js_value(pick)}); await sleep(300);
-d.get_primary_btn().click();
-await until(()=>!d.display, 20000); await until(()=>!document.querySelector('.freeze-message-container'), 30000); await idle(); await sleep(800);
 return seen;"""
 
 
+def _answer(pick):
+    return JS + f"""
+const d=window.cur_dialog; if(!d||!d.display) return {{error:'no question'}};
+await d.set_value('c0', {js_value(pick)}); await sleep(300);
+d.get_primary_btn().click();
+await until(()=>!d.display, 20000); await until(()=>!document.querySelector('.freeze-message-container'), 30000); await idle(); await sleep(800);
+return {{}};"""
+
+
 def steps(params, camera_code=None):
-    return [{"name": "缺买方", "shot": True, "file": "1-buyer", "js": _submit(params["web_buy"], "claim")},
-            {"name": "缺客户", "shot": True, "file": "2-customer", "js": _submit(params["web_sell"], "C-1")}]
+    return [{"name": "缺买方", "shot": True, "file": "1-buyer", "js": _submit(params["web_buy"])},
+            {"name": "答抵扣", "js": _answer("claim")},
+            {"name": "缺客户", "shot": True, "file": "2-customer", "js": _submit(params["web_sell"])},
+            {"name": "答客户", "js": _answer("C-1")}]
 
 
 def judge(params, results, camera_code=None):
