@@ -629,6 +629,7 @@ def pages(doc: dict) -> list:
         # （选抵按它记，选记费用写账规则按合计记），明细是含税合计，两种答案写账规则都对得上
         vat = d(slip.get("vat"))
         fields.update(document_type=slip.get("document_type") or "receipt", vat=money(vat),
+                      **({"vat_undecided": slip["undecided"]} if slip.get("undecided") else {}),
                       subtotal=money(d(doc["total"]) - vat))
     page = {"page_index": 1, "fields": fields}
     pos = doc.get("pos")

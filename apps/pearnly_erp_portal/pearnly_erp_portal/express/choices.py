@@ -115,7 +115,7 @@ def remember(company, kind, subject, value, label=""):
     doc.insert(ignore_permissions=True, set_name=name)
     if kind in PER_DOCUMENT:
         _prune_per_document(company, kind)
-    elif kind == "party" and choice_rules.is_document_subject(subject):
+    elif kind in ("party", SLIP_VAT) and choice_rules.is_document_subject(subject):
         _prune_per_document(company, kind, PARTY_DOCUMENT_LIKE)
 
 
@@ -155,18 +155,23 @@ SLIP_VAT = "vat"  # 小票 / 简易税票抵不抵进项（共用写账规则 `c
 SLIP_CHOICE = "slip_vat_choice"  # 收单记录上记的这一张的答案（``line_choices`` 里，`integrations.intake.build_payload` 读）
 
 
-def slip_subject(result) -> str:
-    """一张采购识别结果的「抵不抵」记忆键（同共用写账规则 `supplier_subject`：卖方税号 13 位才问）。"""
+def slip_subject(result, ticket="") -> str:
+    """一张采购识别结果的「抵不抵」记忆键：小票按供应商（同共用写账规则 `supplier_subject`）；完整税票没读到买方、票种认不出的
+    （``slip_vat.undecided``，12-23）只管这一张，键带收单记录名 ``ticket``（同写账判定的 `party_document_subject`），没有记录名回空串。"""
     from pearnly_core.express_rules.push import choices as choice_rules
 
+    if (result.get("slip_vat") or {}).get("undecided"):
+        return choice_rules.party_document_subject(
+            {"seller_name": result.get("supplier_name"), "seller_tax": result.get("supplier_tax_id"), "ticket_key": ticket},
+            "purchase") if ticket else ""
     return choice_rules.supplier_subject("purchase", result.get("supplier_tax_id"), result.get("supplier_name"))
 
 
-def slip_answer(company, result) -> str:
-    """这家公司对这家供应商的小票税额选过「抵 / 记费用」：回 ``claim`` / ``expense``；没选过、不用问回空串。"""
-    if not company or not (result or {}).get("slip_vat"):
-        return ""
-    return chosen(company, SLIP_VAT, slip_subject(result))
+def slip_answer(company, result, ticket="") -> str:
+    """这家公司对这家供应商的小票税额（或这一张票，见 :func:`slip_subject`）选过「抵 / 记费用」：回 ``claim`` / ``expense``；
+    没选过、不用问回空串。"""
+    subject = slip_subject(result, ticket) if company and (result or {}).get("slip_vat") else ""
+    return chosen(company, SLIP_VAT, subject) if subject else ""
 
 
 def slip_suggestion(company, result) -> str:

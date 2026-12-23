@@ -193,7 +193,7 @@ class WithoutExpress(unittest.TestCase):
         own_view = source.split("def intake_own_view", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("_slip_item(company, doc, result)", own_view)
         item = source.split("def _slip_item", 1)[1].split("\ndef ", 1)[0]
-        for needle in ("choices.slip_answer(company, result)", "choices.slip_subject(result)",
+        for needle in ("choices.slip_answer(company, result, doc.name)", "choices.slip_subject(result, doc.name)",
                        '"value": suggested or recognition.VAT_EXPENSE', "card.RULE"):
             self.assertIn(needle, item)
         # 接了 Express 的同样由收单自己出（12-03 E11-B：判定在等电脑 / 读主档时整张不出题），推荐按 Express 历史；交判定不再带 slip_vat

@@ -11,7 +11,7 @@
 import re
 from typing import Mapping
 
-from pearnly_core.tax_documents import amounts, codes as tax_codes
+from pearnly_core.tax_documents import amounts, codes as tax_codes, payment_terms
 
 # 不在表里的按「其他」。
 TYPES = {"tax_invoice": tax_codes.TAX_INVOICE, "receipt_tax_invoice": tax_codes.TAX_INVOICE, "debit_note": tax_codes.TAX_INVOICE,
@@ -75,8 +75,12 @@ def document_type(kind, doc, own_tax=None):
         return tax_codes.TAX_INVOICE if doc.get("seller_tax") and doc.get("buyer_tax") else tax_codes.SIMPLIFIED_TAX_INVOICE
     if kind in ("tax_invoice", "receipt_tax_invoice", "bill_invoice", "utility") and not doc.get("seller_tax"):
         return tax_codes.RECEIPT
-    if kind == "receipt_tax_invoice" and not doc.get("buyer_tax") and (doc.get("price_mode") == "inclusive" or _own(own_tax)):
-        # 收据兼税票没印买方：含税价的是简易税票；本公司税号已知而票上哪里都没有它（也没有别家买方）同样是简易税票
-        # （用户 12-03「没出现才按简易税票」；12-03 评测：ABB 被归成收据兼税票、没给含税标记，按完整税票记了）
+    if kind == "receipt_tax_invoice" and not doc.get("buyer_tax"):
+        # 收据兼税票没印买方：票上哪里都没有本公司税号（也没有别家买方）就是简易税票（用户 12-03「没出现才按简易税票」；12-03 评测：ABB
+        # 被归成收据兼税票、没给含税标记，按完整税票记了）。公司主档没填税号的同样处理（主会话 12-23；原来不含税价的当完整税票）。
+        # 例外：不是本公司买进的、票面又有赊账迹象——门店散客没有欠款，多半是漏读了客户，留作完整税票，写账前选客户
+        own = _own(own_tax)
+        if (not own or _digits(doc.get("seller_tax")) == own) and payment_terms.on_credit(doc):
+            return tax_codes.TAX_INVOICE
         return tax_codes.SIMPLIFIED_TAX_INVOICE
     return TYPES.get(kind, tax_codes.OTHER)

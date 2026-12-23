@@ -523,7 +523,13 @@ class OwnBuyer(unittest.TestCase):
         self.assertEqual(self.kind("receipt", notes=self.OWN), codes.RECEIPT)
         # 收据兼税票没印买方、本公司税号已知却哪里都没有 → 简易税票（12-03 评测 ABB 被当完整税票）；不知道本公司税号时照旧
         self.assertEqual(self.kind("receipt_tax_invoice"), codes.SIMPLIFIED_TAX_INVOICE)
-        self.assertEqual(self.kind("receipt_tax_invoice", own=""), codes.TAX_INVOICE)
+        self.assertEqual(self.kind("receipt_tax_invoice", own=""), codes.SIMPLIFIED_TAX_INVOICE)  # 公司没填税号同样处理（12-23）
+        # 本公司开的（或不知道是谁开的）、票面有赊账迹象：散客没有欠款，留作完整税票去选客户；本公司买进的照旧
+        for marks in ({"payment_method": "เครดิต 30 วัน"}, {"date": "2026-06-01", "due_date": "2026-07-01"}):
+            sold = {"seller_tax": self.OWN, **marks}
+            self.assertEqual(claude_kinds.document_type("receipt_tax_invoice", sold, self.OWN), codes.TAX_INVOICE)
+            self.assertEqual(self.kind("receipt_tax_invoice", own="", **marks), codes.TAX_INVOICE)
+            self.assertEqual(self.kind("receipt_tax_invoice", **marks), codes.SIMPLIFIED_TAX_INVOICE)
         self.assertEqual(self.kind("receipt_tax_invoice", buyer_tax="0105566000777"), codes.TAX_INVOICE)
 
     def test_with_own_buyer_fills_the_buyer_tax_and_leaves_the_input_alone(self):

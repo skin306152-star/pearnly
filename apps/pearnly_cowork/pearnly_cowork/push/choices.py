@@ -177,7 +177,7 @@ def record(connection, account_set, kind, subject, value, label="", only_if=None
     _log_override(connection, account_set, kind, subject, before, value, "choice")
     if kind in PER_DOCUMENT:
         _prune_per_document(connection, kind)
-    elif kind == "party" and is_document_subject(subject):
+    elif kind in DOCUMENT_ANSWERED and is_document_subject(subject):
         _prune_per_document(connection, kind, PARTY_DOCUMENT_LIKE)
     return True
 
@@ -250,6 +250,8 @@ PER_DOCUMENT = (DETAIL,)
 # 同税号几个对方档、这张票没有记号时只管这一张的对方档答案（归类键 ``方向|税号|doc:票号``，`choices.is_document_subject`，12-14）：
 # 同上，不列、按天清
 PARTY_DOCUMENT_LIKE = "%|doc:%"
+# 答案能只管一张票的类：对方档；定不了抵不抵的采购票（没读到买方、票种认不出）；没读到客户的销售票的付款（12-23）
+DOCUMENT_ANSWERED = ("party", "vat", "payment")
 
 
 def of_sets(connection, account_sets) -> list:
@@ -261,8 +263,9 @@ def of_sets(connection, account_sets) -> list:
         return []
     return frappe.db.sql(f"""SELECT {", ".join(CHOICE_FIELDS)} FROM `tab{DOCTYPE}`
         WHERE connection=%s AND account_set IN %s AND COALESCE(value, '')!='' AND kind NOT IN %s
-        AND NOT (kind='party' AND subject LIKE %s)
-        ORDER BY chosen_at DESC""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), PARTY_DOCUMENT_LIKE), as_dict=True)
+        AND NOT (kind IN %s AND subject LIKE %s)
+        ORDER BY chosen_at DESC""", (connection, tuple(sets), tuple(sorted(PER_DOCUMENT)), DOCUMENT_ANSWERED, PARTY_DOCUMENT_LIKE),
+                         as_dict=True)
 
 
 def menu_stops(connection, account_sets, limit=MENU_SCAN_MAX) -> dict:

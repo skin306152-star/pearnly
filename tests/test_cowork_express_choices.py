@@ -24,7 +24,8 @@ def sale(**fields):
 
 def purchase(**fields):
     return {"seller_name": "BANGCHAK GREENNET CO.,LTD.", "seller_tax": SUPPLIER, "seller_branch": "00000",
-            "document_type": "tax_invoice", "vat": "20.48", "total_amount": "313.00", **fields}
+            "buyer_name": "บริษัท ของเรา จำกัด", "buyer_tax": "0105500000123", "document_type": "tax_invoice", "vat": "20.48",
+            "total_amount": "313.00", **fields}
 
 
 def kinds(result):
@@ -734,6 +735,75 @@ class SeveralPartiesIgnoreOldRules(unittest.TestCase):
         decision = self._decide(self._sale("Sample Mart Super Center"), {}, self._rules(), config=config)
         self.assertEqual((decision["applied"]["party"], decision["decided_by"]["party"]), ("C-1", "company_rule"))
         self.assertNotIn("party", kinds(decision))
+
+
+class Undecided(unittest.TestCase):
+    """12-23 用户：程序无法 100% 决定的事，写入前交给人。答案只管这一张，不看这家 / 这个任务记过的。"""
+
+    def ask(self, fields, direction="purchase", config=CONFIG, remembered=None, **kwargs):
+        return C.resolve(C.ticket_fields(fields, kwargs.pop("ticket", "T1")), direction=direction, posting_kind="service",
+                         config=config, remembered=remembered or {}, account_resolved=True, **kwargs)
+
+    def bill(self, **fields):
+        return purchase(buyer_name="", buyer_tax="", posting_payment_manual="credit", **fields)
+
+    def test_a_tax_invoice_whose_buyer_was_not_read_is_asked_for_that_document_only(self):
+        supplier = C.supplier_subject("purchase", SUPPLIER, "BANGCHAK GREENNET CO.,LTD.")
+        asked = self.ask(self.bill(), remembered={"vat": {supplier: "claim"}}, fixed={"vat": "claim"})
+        [item] = asked["needed"]
+        self.assertEqual((item["kind"], C.is_document_subject(item["subject"]), item["undecided"]),
+                         ("vat", True, "tax_invoice_without_buyer"))
+        from pearnly_core.express_rules.push import question_context
+        from pearnly_core.write_precheck import preselect
+        context = question_context.question_context(item, self.bill(), "purchase")
+        self.assertEqual((context["why"], context["scope"]), ("choice.why.vat_buyer", "ticket"))
+        self.assertEqual(preselect.propose(item)[0], "")
+        self.assertEqual(preselect.propose({**item, "history": "Y"})[0], "claim")  # 这家在 Express 一贯这么记
+        for answer in C.VAT_VALUES:
+            done = self.ask(self.bill(), remembered={"vat": {item["subject"]: answer}})
+            self.assertEqual((done["needed"], done["applied"]["vat"], done["applied"]["vat_subject"]), ([], answer, item["subject"]))
+        self.assertEqual(kinds(self.ask(self.bill(), ticket="T2", remembered={"vat": {item["subject"]: "claim"}})), ["vat"])
+
+    def test_what_is_and_is_not_asked(self):
+        for fields, asked in (({"document_type": "other", "buyer_name": "Us Co", "buyer_tax": "0105500000123"}, True),
+                              ({"vat": ""}, False), ({"posting_item_type_manual": "goods"}, False), ({"doc_kind": "debit_note"}, False),
+                              ({"buyer_name": "ลูกค้า"}, True), ({"buyer_name": "Us Co"}, False), ({"document_type": ""}, False)):
+            self.assertEqual("vat" in kinds(self.ask(self.bill(**fields))), asked, fields)
+
+    def test_the_card_shows_the_tax_that_will_be_written(self):
+        bill, slip = C.ticket_fields(self.bill(), "T1"), purchase(document_type="receipt")
+        self.assertFalse(C.expensed_vat(bill, {}))  # 还等人答：照票面
+        self.assertEqual([C.expensed_vat(fields, {C.vat_subject(fields): answer}) for fields in (bill, slip) for answer in C.VAT_VALUES],
+                         [False, True, False, True])
+        self.assertEqual([C.expensed_vat(purchase(**more), {}) for more in ({}, {"posting_item_type_manual": "expense"})], [False, True])
+
+    def sold(self, **fields):
+        return {"document_type": "tax_invoice", "vat": "7", "subtotal": "100", "total_amount": "107", "invoice_number": "S1", **fields}
+
+    def test_a_tax_invoice_whose_customer_was_not_read_stops_for_a_person(self):
+        asked = self.ask(self.sold(), "sales")
+        [item] = asked["needed"]
+        self.assertEqual((item["kind"], item["missing"], C.is_document_subject(item["subject"])), ("party", True, True))
+        codes = [row["code"] for row in item["options"]]
+        self.assertEqual((codes[-1], C.NEW in codes), ("เงินสด", False))  # 现金客户由人点；没有名字不给新建
+        from pearnly_core.write_precheck import preselect
+        self.assertEqual(preselect.propose({**item, "options": item["options"][:1]})[0], "")
+        done = self.ask(self.sold(), "sales", remembered={"party": {item["subject"]: "พ003"}})
+        self.assertEqual((done["needed"], done["applied"]["party"]), ([], "พ003"))
+        payload = {"direction": "sales", "customer": {"code": "เงินสด", "name": "เงินสด", "tax_id": ""}, "items": [],
+                   "lines": [{"desc": "เงินสด"}, {"desc": "ภาษีขาย"}]}
+        C.apply_to_payload(payload, done["applied"], CUSTOMERS)
+        self.assertEqual((payload["customer"]["code"], payload["customer"]["name"], payload["customer"]["tax_id"], payload["lines"][0]["desc"]),
+                         ("พ003", "พาวเวอร์วัน", "0105562132302", "พาวเวอร์วัน"))
+        self.assertEqual(kinds(self.ask(self.sold(), "sales", ticket="T2", remembered={"party": {item["subject"]: "พ003"}})), ["party"])
+        self.assertTrue(self.ask(self.sold(), "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等，不当散客写
+
+    def test_a_walk_in_sale_is_not_asked_unless_it_is_on_credit(self):
+        for fields, asked in (({"document_type": "receipt"}, []), ({"document_type": "simplified_tax_invoice"}, []),
+                              ({"buyer_name": "เงินสด"}, []), ({"buyer_name": "Somchai"}, []),
+                              ({"document_type": "receipt", "payment_method": "เครดิต 30 วัน"}, ["party", "payment"]),
+                              ({"document_type": "receipt", "date": "2026-06-01", "due_date": "2026-07-01"}, ["party", "payment"])):
+            self.assertEqual(kinds(self.ask(self.sold(**fields), "sales")), asked, fields)
 
 
 if __name__ == "__main__":

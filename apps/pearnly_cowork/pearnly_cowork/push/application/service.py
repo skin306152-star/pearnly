@@ -522,6 +522,26 @@ def _company_rules(connection, account_set, account_row):
     return None, True
 
 
+def expensed_vat_reader():
+    """→ ``(票, 主页字段, 方向) → 这张票面的税额写进账本时是不是并进成本``（卡片显示要写的税额用，12-23）。答案 = 这份账套记过的 +
+    这家公司的规则，同推送判定；一批单内同一份账套只取一次。推往哪还没定的回 False。"""
+    kept = {}
+
+    def expensed(doc, fields, direction) -> bool:
+        connection, account_set = doc.get("push_connection"), doc.get("push_account_set")
+        if direction != "purchase" or not connection or not account_set:
+            return False
+        key = (connection, account_set)
+        if key not in kept:
+            company, _read = _company_rules(connection, account_set, None)
+            merged, _sources = decide_rules.company_choices.overlay(choice_store.remembered(connection, account_set),
+                                                                    (company or {}).get("rules") or (), (company or {}).get("branch") or "")
+            kept[key] = merged.get("vat") or {}
+        return choice_rules.expensed_vat(choice_rules.ticket_fields(fields, doc.get("name")), kept[key])
+
+    return expensed
+
+
 def _decisions(connection, account_set, flat, fields, direction, posting_kind, config, preparation, fixed=None,
                siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused="", unattended=False):
     """这张票在这份账套里的选择（规则见 `push/express/choices.py`）：记过的套用，缺的列出来要人选。
@@ -1050,10 +1070,11 @@ def defer_unread(needed, masters) -> list:
     （`native.service.masters_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
     masters = masters or {}
     state = masters.get("party_state") or masters.get("state") or "ready"
-    unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread")]
+    # 没读到客户的（``missing``，12-23）一定要人选，电脑读回了也判不出是谁：不延后，照旧等客户表读到再问
+    unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread") and not item.get("missing")]
     if not unread or state not in QUEUE_STATES:
         return []
-    needed[:] = [item for item in needed if not (item.get("kind") == "party" and item.get("unread"))]
+    needed[:] = [item for item in needed if not any(item is row for row in unread)]
     out = []
     for item in unread:
         direction, tax = (str(item.get("subject") or "").split("|") + ["", ""])[:2]
@@ -1108,9 +1129,9 @@ def save_choices(history, connection, account_set_key, items):
         choice_rules.LOCATION: {r.get("code") for r in choice_rules.warehouses_in_use(config.get("reported_warehouses"))},
         "payment": set(choice_rules.PAYMENT_VALUES), "vat": set(choice_rules.VAT_VALUES),
         service_vat.KIND: set(service_vat.OPTIONS), "detail": set(choice_rules.DETAIL_VALUES),
-        new_item_negallow.KIND: set(new_item_negallow.ANSWERS),
-        choice_rules.UNIT: {r.get("code") for r in config.get("reported_units") or [] if isinstance(r, dict)}}
-    parties = {r.get("code") for key in ("reported_customers", "reported_suppliers")
+        new_item_negallow.KIND: set(new_item_negallow.ANSWERS)}
+    # 没读到客户的销售票选「现金客户」：账套里还没有这一档时也能选（CC 桌面版认账套自己的现金客户），12-23
+    parties = {choice_rules.WALK_IN_CODE} | {r.get("code") for key in ("reported_customers", "reported_suppliers")
                for r in config.get(key) or [] if isinstance(r, dict)}
     saved = 0
     for item in items:
