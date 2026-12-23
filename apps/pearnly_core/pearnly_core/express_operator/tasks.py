@@ -618,6 +618,8 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
             row.state, row.reason = "queued", ""
         elif str(result.get("status") or "") == WAITING_FOR_CC:
             row.state, row.reason = "queued", WAITING_FOR_CC
+        elif str(result.get("status") or "") == WRITTEN:
+            row.state, row.reason = "skipped", str(result.get("reason") or "")[:REASON_MAX]  # 同首次交单（:func:`attach`）：原因是那张的单号
         else:
             row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
             row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
@@ -633,6 +635,13 @@ REHAND_SKIP = {"queued": ALREADY_QUEUED, "pending": ALREADY_QUEUED, "saved": "al
                "skipped": "skipped", "cancelled": "cancelled"}
 NOT_IN_TASK = "not_in_task"
 RESULT_UNKNOWN_SKIP = "last_write_result_unknown"  # 同 `api.waiting` 的跳过原因
+
+
+def _rehand_skip(row, state="") -> dict:
+    """不再交的那一行：``{doc_id, reason, docnum?}``（已写进账本的带单号，跳过的那种单号记在原因里，:func:`attach`）。"""
+    docnum = row.docnum if row.state == "saved" else row.reason if row.state == "skipped" and state == "saved" else ""
+    return {"doc_id": row.doc_id, "reason": REHAND_SKIP.get(state or row.state) or str(row.state or ""),
+            **({"docnum": str(docnum)} if docnum else {})}
 
 
 def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple:
@@ -663,13 +672,15 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None) -> tuple
             # 「已跳过」的是同一张票已写进 Express 的（交单回执 written）：用户说了「再录一次」才重交
             handed.append(row)
         else:
-            skipped.append({"doc_id": doc_id, "reason": REHAND_SKIP.get(row.state) or str(row.state or "")})
+            skipped.append(_rehand_skip(row))
     if handed:
         _resubmit(doc, handed, {row.doc_id: list(answers.get(row.doc_id) or []) for row in handed}, again)
         _name_rows(doc, [row for row in handed if row.doc_id in fresh])  # 新交进来的行：单号与对方（同首次交单）
         # 交的时候才知道已写成的：同上面的「已入账」一样转述，不说成没录成
-        skipped += [{"doc_id": row.doc_id, "reason": REHAND_SKIP["saved"]} for row in handed if row.state == "saved"]
-        handed = [row for row in handed if row.state != "saved"]
+        # 同一张票已写进账本、产品跳过的（回执 written）也是
+        done = [row for row in handed if row.state in ("saved", "skipped")]
+        skipped += [_rehand_skip(row, "saved") for row in done]
+        handed = [row for row in handed if row not in done]
     _wrap_up(doc)
     _save(doc)
     results = [{"doc_id": row.doc_id, "status": "queued" if row.state == "queued" else "not_done",

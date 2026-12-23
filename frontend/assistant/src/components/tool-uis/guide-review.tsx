@@ -253,7 +253,7 @@ const HEAD_LABEL: Record<(typeof HEAD_FIELDS)[number], () => string> = {
 const LINE_LABEL: Record<(typeof LINE_FIELDS)[number], () => string> = {
   description: () => guide.description, qty: () => guide.qty, unit_price: () => guide.unitPrice, amount: () => guide.amount,
 };
-const NUMERIC = new Set(["subtotal", "vat", "total", "qty", "unit_price", "amount"]);
+const NUMERIC = new Set(["subtotal", "vat", "total", "printed_total", "qty", "unit_price", "amount"]);
 
 /** 一格：能改的是输入框（失焦或回车时值变了才交），不能改的是只读字；有标记的标红，写不进账本的同样标红。 */
 const Cell: FC<{ row: DocRow; field: string; label: string; disabled: boolean; onCommit: (field: string, value: string) => void; fill?: boolean }> = ({
@@ -333,6 +333,13 @@ const DocBlock: FC<{ row: DocRow; open: boolean; disabled: boolean; onCommit: (d
               <ItemActions><Cell row={row} field={field} label={HEAD_LABEL[field]()} disabled={disabled} onCommit={commit} /></ItemActions>
             </Item>
           ))}
+          {/* 识别读到的票面合计与明细对不上的：多一格可改（ERP，同网页单据页「票面合计」那一栏），对上了这一张才写 */}
+          {face.printed_total === undefined ? null : (
+            <Item size="sm" data-field="printed_total">
+              <ItemContent><ItemDescription>{guide.printedTotal}</ItemDescription></ItemContent>
+              <ItemActions><Cell row={row} field="printed_total" label={guide.printedTotal} disabled={disabled} onCommit={commit} /></ItemActions>
+            </Item>
+          )}
           {/* 明细一行一块：说明占整行，下面数量 / 单价 / 金额三格等宽一排，每格上面写自己的列名（验收 D5：列名与格子不同列） */}
           {face.lines.map((_line, index) => (
             <div key={index} data-line={index} className="flex min-w-0 flex-col gap-(--cc-space-6)" data-slot="cc-guide-line">

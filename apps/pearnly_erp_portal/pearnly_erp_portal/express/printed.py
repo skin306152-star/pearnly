@@ -15,7 +15,7 @@ def hold(doctype, name):
     fields = ["ocr_review", "printed_total", "grand_total"] + (["net_payable"] if doctype == PURCHASE else [])
     row = frappe.db.get_value(doctype, name, fields, as_dict=True) or {}
     return contracts.printed_hold(bool(row.get("ocr_review")), row.get("printed_total"), row.get("grand_total"),
-                                  row.get("net_payable"))
+                                  row.get("net_payable"), contracts.confirmed_total(row.get("ocr_review")))
 
 
 # 停在这两种原因上的单，票面合计补对后当场重新准备、写账（不用作废重开）

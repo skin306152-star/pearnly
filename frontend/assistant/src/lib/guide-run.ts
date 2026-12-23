@@ -70,6 +70,7 @@ export type GuideResult = {
 /** 票面（write_precheck/review.py · face）：金额是字符串，原样保留人填的值。 */
 export type DocFace = {
   doc_no: string; party_name: string; party_tax: string; party_branch: string; date: string; subtotal: string; vat: string; total: string;
+  /** 票面合计：只在识别读到的合计与明细对不上时服务端才给（ERP） */ printed_total?: string;
   lines: { description: string; qty: string; unit_price: string; amount: string }[];
 };
 /** 标记码（review.MARKS）：number 单号、duplicate 重复、tax_id 税号、amount 金额、date 日期。 */

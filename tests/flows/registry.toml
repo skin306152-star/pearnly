@@ -3976,6 +3976,56 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.review-changed"
+title = "ERP 版 CC 直写采购引导：复核卡改数量与单价 → 写入，ERP 单与写账件载荷都是改后的数，不停在票面合计上（D-23，12-23）"
+module = "scripts/flows/erp_cc_guide_review_changed.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/printed.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/checks.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
+id = "erp.cc.guide.review-printed"
+title = "ERP 版 CC 直写采购引导：票面合计读错 → 复核卡标出、先不能写入 → 改对票面合计 → 写入（D-23，12-23）"
+module = "scripts/flows/erp_cc_guide_review_printed.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/printed.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/contracts.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/checks.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+]
+
+[[flow]]
+id = "erp.cc.guide.operator-same-ticket"
+title = "ERP 版 CC 代录：同一张票再交自动跳过，结果行写出票号与账本里那张的单号（D-24，12-23）"
+module = "scripts/flows/erp_cc_guide_operator_same_ticket.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.after-push-choice"
 title = "ERP 版 CC 直写采购确定后写入停在要人选：同一张引导卡原地转回出题、只剩停下的那一张、不另开卡（车 2，12-18；后台准备停下由脚本代替）"
 module = "scripts/flows/erp_cc_guide_after_push_choice.py"
