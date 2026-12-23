@@ -360,6 +360,18 @@ def walk_in_sale(fields) -> bool:
 
 # 账套里当散客用的客户档的名称（前几个同 CC 桌面版 `master_create._CASH_NAMES`；「ลูกค้าทั่วไป」是 ERP 以前替散客建的）
 _WALK_IN_NAMES = frozenset({"เงินสด", "ขายสด", "ขายเงินสด", "ลูกค้าเงินสด", "ลูกค้าทั่วไป", "cash", "cashsale", "cashsales", "walk-in customer"})
+WALK_IN = "walkin"  # 「散客记到哪个客户档」归类键的第 2 段（``sales|walkin|账套``）
+
+
+def _walk_in_rows(config) -> List[Dict[str, Any]]:
+    return [row for row in _rows((config or {}).get("reported_customers"))
+            if row["code"] == WALK_IN_CODE or str(row.get("name") or "").strip().casefold() in _WALK_IN_NAMES]
+
+
+def walk_in_settled(config) -> bool:
+    """排队时客户表还没读到、写着「เงินสด」的散客单，电脑来领时照写对不对：账套里唯一的散客档就是这个编码。编码不同的转人工，再推时
+    直接用那一档、不用选。"""
+    return [row["code"] for row in _walk_in_rows(config)] == [WALK_IN_CODE]
 
 
 def customer_options(rows) -> List[Dict[str, Any]]:
@@ -374,11 +386,10 @@ def customer_options(rows) -> List[Dict[str, Any]]:
 def _walk_in_customer(config, remembered, applied, needed, book) -> None:
     """散客记到这本账套的哪个客户档（两个产品一样，主会话 12-23；``fields["walk_in"]`` 由产品标，收银日汇总不标）：当散客用的档只有一个就是它；一个都没有或有几个，问一次、按这本账套记住。
     不再替散客新建占位客户（原来 ERP 写「Unknown buyer」「ลูกค้าทั่วไป」，Cowork 写「เงินสด」、账套里没有就由 CC 桌面版悄悄新建）。"""
-    subject = f"sales|walkin|{book}"[:1000]
+    subject = f"sales|{WALK_IN}|{book}"[:1000]
     raw = config.get("reported_customers")
     rows = _rows(raw)
-    known = [row["code"] for row in rows
-             if row["code"] == WALK_IN_CODE or str(row.get("name") or "").strip().casefold() in _WALK_IN_NAMES]
+    known = [row["code"] for row in _walk_in_rows(config)]
     value = str(((remembered.get("party") or {}).get(subject)) or "").strip()
     if len(known) == 1:
         value = known[0]
@@ -1882,7 +1893,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "walk_in_sale", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]
