@@ -33,6 +33,7 @@ from . import guided
 from . import last_price
 from . import master_create
 from . import pos_journal
+from . import price_digits
 from . import service_vat
 from . import shared_write as W
 from . import write_verify
@@ -453,7 +454,8 @@ def _sale_error_code(e: Exception) -> str:
         else stock_template.ERR_STOCK_GROUP
         if isinstance(e, stock_template.InventoryAccountUnfit)
         else e.code  # 直接记科目要的商品码已是库存品:交人(1.12.11);人选的服务物料已不在(载荷 26)
-        if isinstance(e, (product_master.AccountItemIsStock, product_master.ServiceItemMissing, product_master.StockUnitMissing))
+        if isinstance(e, (product_master.AccountItemIsStock, product_master.ServiceItemMissing, product_master.StockUnitMissing,
+                          price_digits.QuantityTooFine))
         else (
             e.args[1]
             if (isinstance(e, _WriteError) and len(e.args) > 1)
@@ -504,6 +506,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
                 )
                 notes = {**(notes or {}), "pos_vouchers": [item["voucher"] for item in vouchers]}
             rec.extend(glbal_mark.ops(account_dir, gl_lines))  # 科目余额对应格标待重算（照 Express 原生，11-12）
+            price_digits.check_quantities(account_dir, rec)
         parties = master_create.created_parties(rec)
         nonstock, stock = product_master.created_codes(rec)
         accounts = product_master.created_accounts(rec)

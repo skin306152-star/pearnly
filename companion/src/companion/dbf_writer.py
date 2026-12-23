@@ -36,6 +36,7 @@ from . import glbal_mark
 from . import guided
 from . import last_price
 from . import master_create
+from . import price_digits
 from . import purchase_lines
 from . import service_vat
 from . import shared_write as W
@@ -375,6 +376,7 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
             stloc_expected, notes = record_locations(account_dir, moves, notes, rec=rec)
             chain_expected = record_chains(account_dir, costing, rec=rec)
             remarks = dbf_remarks.write(account_dir, docnum, enumerate(entry.items, start=1), rec=rec)
+            price_digits.check_quantities(account_dir, rec)
         parties = master_create.created_parties(rec)
         nonstock, stock = product_master.created_codes(rec)
         accounts = product_master.created_accounts(rec)
@@ -463,7 +465,7 @@ def _error_code(e: Exception) -> str:
         # 入库路新建库存品挂的存货科目组不合格:单独给码,产品端让人选一次组(见 stock_template.ERR_STOCK_GROUP)
         return (stock_template.ERR_STOCK_GROUP if isinstance(e.__cause__, stock_template.InventoryAccountUnfit)
                 else ERR_STOCK_IN)
-    if isinstance(e, product_master.AccountItemIsStock):
+    if isinstance(e, (product_master.AccountItemIsStock, price_digits.QuantityTooFine)):
         return e.code  # 直接记科目要的商品码已是库存品:交人(1.12.11)
     if isinstance(e, _WriteError) and len(e.args) > 1:
         return e.args[1]

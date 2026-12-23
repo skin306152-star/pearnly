@@ -601,6 +601,7 @@ def write_refund(payload: Dict[str, Any], account_dir, entry, *, userid: str = S
             # 科目余额对应格标待重算（照 Express 原生，11-12）：退货凭证与退款转账凭证的分录一次交给 glbal_mark（同一记录器里分两次标
             # 会互相看不见，W2 12-04）
             rec.extend(glbal_mark.ops(account_dir, posted))
+            price_digits.check_quantities(account_dir, rec)
     except Exception as exc:  # 记的时候出错（还没交 runner）：一个字节没写
         clock.log(docnum, "not_written")
         log.exception("refund plan failed, nothing written")

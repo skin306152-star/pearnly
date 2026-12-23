@@ -26,11 +26,12 @@ def _rows_with(book: Book, table: str, column: str, values) -> List[Dict]:
 
 def places(account_dir) -> tuple:
     """这本账套单价、数量各留几位小数（ISINFO 的 DSIMLPRI / DSIMLQTY）；读不到回 None（不换、不判）。"""
-    from .. import account_rules
+    from .. import price_digits
 
-    info = account_rules._first(account_dir, "ISINFO") or {}
-    found = [str(info.get(key) or "").strip() for key in ("DSIMLPRI", "DSIMLQTY")]
-    return tuple(int(value) for value in found) if all(value.isdigit() for value in found) else None
+    try:
+        return price_digits.places(account_dir), price_digits.places(account_dir, price_digits.QTY_FIELD)
+    except price_digits.Unknown:
+        return None
 
 
 # 单号格留不住原样的票面号：离开那一格时 Express 把空位补成 0。实测只有一例：IV997 → IV0000997（12-23 真机）；「纯数字不满 7 位」这条线是照

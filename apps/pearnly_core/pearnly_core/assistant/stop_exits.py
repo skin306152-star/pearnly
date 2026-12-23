@@ -99,6 +99,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "DUPLICATE_CONTENT_DIFFERS": ask("fixed", SERVER, live=True),
     "PRIOR_DOC_STILL_IN_ERP": ask("fixed", SERVER, live=True),
     "FIELD_TOO_LONG": ask("review", SERVER, "p2"),
+    "QTY_DECIMALS": ask("review", SERVER, "p2"),                       # 数量小数位多于账套设置（同代录的 qty_decimals）：改这一行的数量
     "STOCK_INSUFFICIENT": ask("fixed", DESKTOP, "p2"),
     # ── ERP 单据停下的原因（pearnly_erp_portal.express.contracts）──────────────────────────────────────────────
     "choice_needed": ask("precheck:any", SERVER, live=True),

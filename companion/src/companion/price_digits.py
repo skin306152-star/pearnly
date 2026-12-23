@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""单价留几位小数：照这本账套的设置 ``ISINFO.DSIMLPRI``（12-23，``docs/work/2026-12-23-cc-direct-price-digits.md``）。
+"""单价、数量各留几位小数：照这本账套的设置 ``ISINFO.DSIMLPRI`` / ``DSIMLQTY``（12-23，``docs/work/2026-12-23-cc-direct-price-digits.md``）。
 
 Express 所有单价栏都照它舍入（四舍五入）：明细单价、成本价、批单价、物料均价、分仓均价——108 本副本里没有一格超过设置的位数，设置有 2、3、4
 三种。成本也受影响：Express 先把单价舍到这几位，再乘数量。以前直写各处写死 2、3 或 4 位，只碰巧对了设 3 位的账套。
 
 凡是写单价、拿单价乘数量的地方都从这里取位数，别处不许再写死。金额栏（货值、税额）不归它管，一律两位。
+数量不舍：票面数量的小数位多于账套设置时这张不写（:class:`QuantityTooFine`，与代录同一个判定），舍了结存就错。
+
 读不到设置就不写这张单（:class:`Unknown`，记录阶段抛出、账套一个字节没动）：位数定不了，成本就定不了，不猜。108 本副本都有这一栏。
 """
 
@@ -16,25 +18,33 @@ from pathlib import Path
 from . import dbf_schema as S
 
 FIELD = "DSIMLPRI"
+QTY_FIELD = "DSIMLQTY"
+ERR_QTY_DECIMALS = "QTY_DECIMALS"
 MOST = 4  # 真表单价栏是 B(8,4)，设置最多 4 位
 
 
 class Unknown(ValueError):
-    """这本账套的单价小数位读不到。"""
+    """这本账套的小数位设置读不到。"""
 
 
-def places(account_dir) -> int:
-    """这本账套单价留几位小数；读不到抛 :class:`Unknown`。入口一次调用内只读一次（``S.reuse_file_value``）。"""
+class QuantityTooFine(ValueError):
+    """有明细行的数量小数位多于账套设置：整张不写，由人改数量。"""
+
+    code = ERR_QTY_DECIMALS
+
+
+def places(account_dir, field: str = FIELD) -> int:
+    """这本账套单价（``field`` = :data:`QTY_FIELD` 时数量）留几位小数；读不到抛 :class:`Unknown`。入口一次调用内只读一次（``S.reuse_file_value``）。"""
     from . import account_rules
 
     path = Path(account_dir) / "ISINFO.DBF"
-    raw = S.reuse_file_value(path, "price-digits", lambda: str((account_rules._first(account_dir, "ISINFO") or {}).get(FIELD, "")).strip())
+    raw = S.reuse_file_value(path, f"digits-{field}", lambda: str((account_rules._first(account_dir, "ISINFO") or {}).get(field, "")).strip())
     try:
         value = Decimal(raw)
     except ArithmeticError:
-        raise Unknown(f"ISINFO.{FIELD} is {raw!r}: the account set's price decimals cannot be read") from None
+        raise Unknown(f"ISINFO.{field} is {raw!r}: the account set's decimals cannot be read") from None
     if value != value.to_integral_value() or not 0 <= value <= MOST:
-        raise Unknown(f"ISINFO.{FIELD} is {raw!r}: not a number of decimals from 0 to {MOST}")
+        raise Unknown(f"ISINFO.{field} is {raw!r}: not a number of decimals from 0 to {MOST}")
     return int(value)
 
 
@@ -50,4 +60,23 @@ def per_unit(amount: Decimal, qty: Decimal, digits: int) -> Decimal:
     return rounded(amount / qty if qty else amount, digits)
 
 
-__all__ = ["FIELD", "Unknown", "per_unit", "places", "rounded"]
+def quantity_fits(qty: Decimal, digits: int) -> bool:
+    """这个数量录不录得进设了 ``digits`` 位的账套（代录开工前与直写写盘前同一个判定）。"""
+    return qty == rounded(qty, digits)
+
+
+def check_quantities(account_dir, rec) -> None:
+    """记录器里本单的明细（所有单种同一处）：票面数量 ``TRNQTY`` 的小数位多于账套设置的，抛 :class:`QuantityTooFine`。在交 runner 之前
+    调，一个字节没写。只看录进数量格的那个数，库存单位数量是 Express 自己乘出来的。"""
+    rows = list(rec.pending("STCRD"))
+    if not rows:
+        return
+    digits = places(account_dir, QTY_FIELD)
+    quantities = [(str(row.get("STKCOD") or "").strip(), Decimal(repr(round(float(row.get("TRNQTY") or 0), 8)))) for row in rows]
+    unfit = [f"{code} · {format(qty.normalize(), 'f')}" for code, qty in quantities if not quantity_fits(qty, digits)]
+    if unfit:
+        raise QuantityTooFine(f"more than {digits} decimals in a quantity: {', '.join(dict.fromkeys(unfit))[:200]}")
+
+
+__all__ = ["ERR_QTY_DECIMALS", "FIELD", "QTY_FIELD", "QuantityTooFine", "Unknown", "check_quantities", "per_unit", "places",
+           "quantity_fits", "rounded"]
