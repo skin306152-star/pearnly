@@ -106,6 +106,7 @@ Business Key,คีย์ธุรกิจ
 Business number,หมายเลขรายการ
 Buyer,ผู้ซื้อ
 Buyer Tax ID,เลขประจำตัวผู้เสียภาษีของผู้ซื้อ
+Buyer not read. Select whether to claim input VAT or record it as an expense.,ไม่พบข้อมูลผู้ซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 By rule,ตามกฎ
 Bytes,จำนวนไบต์
 CC Desktop,CC เดสก์ท็อป
@@ -257,6 +258,7 @@ Customer Name,ชื่อลูกค้า
 Customer master data,ข้อมูลหลักของลูกค้า
 Customer matching is required before confirming,ต้องจับคู่ลูกค้าก่อนยืนยัน
 Customer matching must be done before confirming,ต้องจับคู่ลูกค้าให้เสร็จก่อนจึงจะยืนยันได้
+Customer not read. Select a customer.,ไม่พบข้อมูลลูกค้า กรุณาเลือกลูกค้า
 Customers,ทะเบียนลูกค้า
 "Customers, suppliers, accounts and other reference data",ข้อมูลพื้นฐาน เช่น ลูกค้า ผู้จำหน่าย และรหัสบัญชี
 DMS Admin,ผู้ดูแลระบบ DMS
@@ -1215,6 +1217,7 @@ choice.why.account_party,ค่าใช้จ่ายของผู้จำ�
 choice.why.account_revenue,ชุดบัญชีนี้ยังไม่มีบัญชีรายได้ กรุณาเลือกบัญชีที่จะบันทึกการขาย
 choice.why.cost_basis,สินค้านี้ไม่มีต้นทุนสำหรับลงบัญชี กรุณาเลือกวิธีบันทึกต้นทุน
 choice.why.customer_branch,สาขาของลูกค้าที่มีเลขผู้เสียภาษีนี้ไม่ตรงกับเอกสาร กรุณาเลือกรายการหรือสร้างใหม่
+choice.why.customer_missing,ไม่พบข้อมูลลูกค้า กรุณาเลือกลูกค้า
 choice.why.customer_several,เลขผู้เสียภาษีนี้มีข้อมูลลูกค้าหลายรายการ กรุณาเลือกรายการของเอกสารนี้
 choice.why.customer_similar,มีข้อมูลลูกค้าชื่อใกล้เคียงกัน กรุณายืนยันว่าเป็นรายเดียวกันหรือสร้างใหม่
 choice.why.detail,รายการในเอกสารไม่ตรงกับยอดรวม กรุณาเลือกบันทึกเฉพาะยอดเงินหรือไม่บันทึก
@@ -1237,6 +1240,7 @@ choice.why.supplier_similar,มีข้อมูลผู้จำหน่า�
 choice.why.unit,ไม่สามารถระบุหน่วยนับของสินค้าใหม่นี้ได้ กรุณาเลือกหน่วยนับ
 choice.why.unit_existing,หน่วยนับในเอกสารไม่ใช่หน่วยนับของสินค้านี้ กรุณาเลือกหน่วยนับหรือกรอกอัตราแปลง
 choice.why.vat,ใบเสร็จนี้มีภาษีซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
+choice.why.vat_buyer,ไม่พบข้อมูลผู้ซื้อ กรุณาเลือกขอคืนภาษีซื้อหรือบันทึกเป็นค่าใช้จ่าย
 common.backHome,กลับหน้าหลัก
 common.cancel,ยกเลิก
 common.col.date,วันที่

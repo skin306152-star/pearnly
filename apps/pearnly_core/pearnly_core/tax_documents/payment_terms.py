@@ -32,9 +32,10 @@ _LABELLED_CASH = re.compile(
     r"(?:ชำระ(?:เงิน)?(?:โดย|ด้วย)|เงื่อนไข(?:การ)?ชำระ(?:เงิน)?|terms?\s+of\s+payment|payment\s+(?:terms?|method)|paid\s+by)"
     r"\s*[:：]?\s*(?:เงินสด|cash)(?![\w/ ]*(?:/|หรือ|or\b))", re.I)
 # 付款方式的字 → 平台的付款方式码（次序即先后；同时写了几种的按第一种）
+_CARD = re.compile(r"บัตร(?:เครดิต|เดบิต)|(?:credit|debit)\s*cards?|\bcards?\b|\bvisa\b|\bmaster(?:\s*card)?\b|\bjcb\b", re.I)
 _METHODS = (("cheque", re.compile(r"เช็ค|เช็ก|\bche(?:que|ck)\b", re.I)),
             ("promptpay", re.compile(r"พร้อมเพย์|prompt\s*_?pay|\bqr\b|คิวอาร์", re.I)),
-            ("other", re.compile(r"บัตร(?:เครดิต|เดบิต)|(?:credit|debit)\s*cards?|\bcards?\b|\bvisa\b|\bmaster(?:\s*card)?\b|\bjcb\b", re.I)),
+            ("other", _CARD),
             ("cash", re.compile(r"เงินสด|^\s*สด\s*$|\bcash\b", re.I)),
             ("transfer", re.compile(r"โอน|\btransfer(?:red)?\b", re.I)),
             ("other", re.compile(r"^\s*paid\b|จ่ายแล้ว|(?:ชำระ|รับ)(?:เงิน)?แล้ว", re.I)))  # 只写「已付」，没写怎么付的
@@ -155,6 +156,18 @@ def due(doc: Mapping) -> str:
 def is_cash(text) -> bool:
     """付款方式那几个字写的是现金（「สด」「ชำระโดยเงินสด」都算；同时写了支票、转账等先按 :data:`_METHODS` 的次序）。"""
     return _code(written(text)) == "cash"
+
+
+def on_credit(doc: Mapping) -> bool:
+    """票面有赊账迹象：付款方式栏定出是赊、写了账期天数、到期日晚于单据日。只用来判「这是不是散客」，不定现 / 赊。"""
+    due_on, day = _date(doc.get("due_date")), _date(doc.get("date"))
+    return printed(doc) == CREDIT or days(doc) > 0 or bool(due_on and day and due_on > day)
+
+
+def is_card(text) -> bool:
+    """付款方式那几个字写的是刷卡。"""
+    text = written(text)
+    return _code(text) == "other" and bool(_CARD.search(text))
 
 
 def method(code, allowed) -> str:
