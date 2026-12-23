@@ -38,6 +38,10 @@ export PEARNLY_DEPLOYMENT=testenv
 # 挂在镜像里的 App 目录上面。`live` 同步并挂上，`live-off` 摘掉回到纯镜像。见 docs/development/test-environment.md。
 live_dir=$root/live/$app
 live_override=$root/live-$app.yml
+live_stamp=$root/live/$app.migrate      # 库已迁移到哪份 DocType / 补丁 / hooks
+live_manifest=$root/live/$app.sha256    # 挂着的源码的逐文件清单（核对通过才写）
+live_source=$root/live/$app.source      # 是谁的：提交号与工作树
+live_log=$root/live/$app.log            # 每次迁移用的哪份代码
 # 本栈自己的端口与规模（up 时按「此刻还有没有别的测试栈」写，之后每次 dc 都带上，重建容器不会变回去）
 stack_override=$root/stack-$app.yml
 stack_env=$root/stack-$app.env
@@ -202,12 +206,69 @@ for conf in sorted(root.glob("*.pearnly.com/site_config.json")):
 PY
 }
 
-live_sync() {
-  # $1 = Mac 侧打好的源码包，$2 = DocType / 补丁 / hooks 的指纹（变了才迁移）。
-  local tarball=${1:?tarball} migrate_hash=${2:-} staging image
+# 镜像里有、仓库不跟踪的构建产物：不在源码清单里，核对时放过这几处
+LIVE_BUILT='^\./pearnly_core/pearnly_core/public/(pearnly-app|assistant)/|^\./pearnly_control/pearnly_control/public/icons/'
+
+check_tree() {
+  # $1 = 目录，$2 = 逐文件清单：清单里的每个文件内容一致，且没有清单外的文件（别人留下的补丁也算）
+  local dir=$1 manifest=$2 extra
+  (cd "$dir" && sha256sum --quiet --strict -c "$manifest") >&2 || return 1
+  extra=$(cd "$dir" && find . \( -type f -o -type l \) | grep -vE "$LIVE_BUILT" | sed 's|^\./||' | LC_ALL=C sort \
+    | LC_ALL=C comm -23 - <(sed -E 's/^\\?[0-9a-f]{64} [ *]//' "$manifest" | LC_ALL=C sort) | head -5)
+  [[ -z "$extra" ]] || { echo "清单外的文件：$extra" >&2; return 1; }
+}
+
+mounted_label() { cat "$live_source" 2>/dev/null || echo '没有登记（旧工具放的，或上次没放完）'; }
+
+own_source() {
+  # 挂着的就是本次的源码吗：清单指纹等于 Mac 侧这次算的，且目录逐文件与清单一致
+  [[ -n "${TESTENV_SOURCE:-}" && -s "$live_manifest" ]] || return 1
+  [[ "$(sha256sum < "$live_manifest" | cut -c1-64)" == "$TESTENV_SOURCE" ]] || return 1
+  check_tree "$live_dir" "$live_manifest"
+}
+
+require_source() {
+  # 会迁移的动作先过这里（12-23）：上一个窗口的源码留在 live/<产品>/，`up` 会带着它的挂载把它的补丁跑进库。
+  local action=$1 used
+  if [[ ! -f "$live_override" ]]; then
+    used="镜像里的代码（没挂实时源码）$(grep -E '^PEARNLY_IMAGE=' "$env_file" | grep -oE 'sha256:.{12}' || true)"
+  elif own_source; then
+    used="$(mounted_label)，$(wc -l < "$live_manifest" | tr -d ' ') 个文件逐个核过"
+  else
+    {
+      echo "停下：$app 挂着的实时源码不是本次的，不带着它迁移（$action 没有执行）。"
+      echo "  测试机上现在是：$(mounted_label)"
+      echo "  用 PEARNLY_TESTENV_SRC=<被测工作树> 跑 lab-start（会先换上本次源码），或先 live 再重跑本命令；"
+      echo "  要用镜像本身就先 live-off。"
+    } >&2
+    exit 4
+  fi
+  mkdir -p "$root/live"
+  echo "$(date '+%m-%d %H:%M:%S') $action：$used" >> "$live_log"
+  echo "· 迁移用的代码：$used"
+}
+
+show_source() {
+  # 只读：挂着哪份、是不是本次的、最近几次迁移用的哪份
+  if [[ ! -f "$live_override" ]]; then echo "· $app 没挂实时源码，用镜像里的代码"
+  elif own_source; then echo "· $app 挂着的是本次源码：$(mounted_label)"
+  else echo "· $app 挂着的**不是**本次源码，是：$(mounted_label)"; fi
+  [[ -s "$live_log" ]] && tail -8 "$live_log" | sed 's/^/  /' || echo '  还没有迁移登记'
+}
+
+place_source() {
+  # $1 = Mac 侧打好的源码包（含逐文件清单）。换上、逐文件核对、写好挂载定义；不碰容器和数据库。
+  local tarball=${1:?tarball} staging image
   staging=$(mktemp -d)
-  tar xzf "$tarball" -C "$staging"
+  tar --warning=no-unknown-keyword -xzf "$tarball" -C "$staging"  # 苹果扩展属性的提示一个文件一行，会盖住核对结果
   rm -f "$tarball"
+  [[ "$(sha256sum < "$staging/.pearnly-source.sha256" | cut -c1-64)" == "${TESTENV_SOURCE:-}" ]] || {
+    echo '送到的源码包不是本次打的那份，停下（没有换源码）' >&2; rm -rf "$staging"; exit 4; }
+  mkdir -p "$live_dir"
+  # 登记先作废、核对通过再写：中途断了留下的目录不会被当成本次源码
+  rm -f "$live_manifest" "$live_source"
+  mv "$staging/.pearnly-source.sha256" "$live_manifest.new"
+  mv "$staging/.pearnly-source.txt" "$live_source.new"
   # 镜像里有、仓库不跟踪的构建产物（前端 SPA、构建时生成的图标）：从镜像补进来，挂载后不能把它们盖没。
   # 源码包里已带的（PEARNLY_TESTENV_LOCAL_SPA=1 时本地构建的 SPA）优先：--skip-old-files 不覆盖已有文件。
   image=$(grep -E '^PEARNLY_IMAGE=' "$env_file" | cut -d= -f2-)
@@ -216,15 +277,23 @@ live_sync() {
     pearnly_core/pearnly_core/public/pearnly-app pearnly_core/pearnly_core/public/assistant \
     pearnly_control/pearnly_control/public/icons 2>/dev/null)' \
     | tar -xf - -C "$staging" --skip-old-files
-  mkdir -p "$live_dir"
   # 原地同步（不换目录）：运行中的容器挂的是这个目录本身，换掉它容器就看不到新代码。
   rsync -a --delete "$staging/" "$live_dir/"
   rm -rf "$staging"
   chmod -R a+rX "$live_dir"
-  copies_scheduler
-  local fresh=0
-  [[ -f "$live_override" ]] || fresh=1
+  check_tree "$live_dir" "$live_manifest.new" || { echo '同步后的源码与清单不一致，停下' >&2; exit 4; }
   write_live_override
+  mv "$live_manifest.new" "$live_manifest"
+  mv "$live_source.new" "$live_source"
+  echo "· 已换上本次源码：$(mounted_label)，$(wc -l < "$live_manifest" | tr -d ' ') 个文件逐个核过"
+}
+
+live_sync() {
+  # $1 = 源码包，$2 = DocType / 补丁 / hooks 的指纹（变了才迁移）。
+  local migrate_hash=${2:-} fresh=0
+  [[ -f "$live_override" ]] || fresh=1
+  place_source "${1:?tarball}"
+  copies_scheduler
   if (( fresh )) || ! docker inspect "${project}-${app}-web-1" --format '{{range .Mounts}}{{.Source}} {{end}}' 2>/dev/null | grep -q "$live_dir"; then
     echo "· 首次挂上实时源码：重建本产品容器"
     dc up -d --no-deps $(app_services)
@@ -241,7 +310,7 @@ live_sync() {
   # 前端（nginx）启动时就解析好了应用容器的地址；应用容器一起重启时可能换了内部 IP，
   # 前端还连旧地址，页面一直 502（2026-09-27 实测）。应用都起来后再单独重启一次前端。
   dc restart "$app-frontend" >/dev/null
-  local stamp="$root/live/$app.migrate"
+  local stamp=$live_stamp
   if [[ -n "$migrate_hash" && "$(cat "$stamp" 2>/dev/null)" == "$migrate_hash" ]]; then
     echo "· 表结构 / 补丁 / hooks 没变：只清缓存"
     local site
@@ -253,29 +322,39 @@ live_sync() {
     done
   else
     echo "· 表结构 / 补丁 / hooks 有变化：迁移 + 清缓存"
+    require_source live
     finish_start
     local billing
     for billing in $(billing_sites); do
-      dc exec -T -w /home/frappe/frappe-bench billing-web bench --site "$billing" migrate >/dev/null \
-        && dc exec -T -w /home/frappe/frappe-bench billing-web bench --site "$billing" clear-cache >/dev/null \
-        && echo "· $billing migrate：ok"
+      if dc exec -T -w /home/frappe/frappe-bench billing-web bench --site "$billing" migrate >/dev/null \
+        && dc exec -T -w /home/frappe/frappe-bench billing-web bench --site "$billing" clear-cache >/dev/null; then
+        echo "· $billing migrate：ok"
+      else
+        echo "· $billing migrate：失败（没有登记成已迁移，下次 live 会重跑）"
+        migrate_hash=
+      fi
     done
-    [[ -n "$migrate_hash" ]] && echo "$migrate_hash" > "$stamp"
+    if [[ -n "$migrate_hash" ]]; then echo "$migrate_hash" > "$stamp"; else rm -f "$stamp"; fi
   fi
   wait_healthy
 }
 
 case "${1:-}" in
   live) shift; live_sync "$@" ;;
+  # 起栈前：只换上本次源码并核对（testenv.sh lab-start 先跑它再 up）
+  place) shift; place_source "$1" ;;
+  source) show_source ;;
   live-off)
     # 摘掉实时源码，回到纯镜像（验证“镜像本身”时用）。
-    rm -f "$live_override" "$root/live/$app.migrate"
+    rm -f "$live_override" "$live_stamp" "$live_manifest" "$live_source"
     dc up -d --no-deps $(app_services)
+    require_source live-off
     finish_start
     wait_healthy
     ;;
   ai-entry)
     # 智能体入口站点（ADR-019）：建在本栈账本容器里，只接受 testai.* 站点名。
+    require_source ai-entry
     dc run --rm --no-deps -T -e TESTENV_SITE="${2:-testai.pearnly.com}" \
       -e TESTENV_DB_ROOT_PASSWORD="$(grep -E '^DB_ROOT_PASSWORD=' "$env_file" | cut -d= -f2-)" \
       -e TESTENV_ADMIN_PASSWORD="${TESTENV_ADMIN_PASSWORD:-testenv-admin}" \
@@ -300,6 +379,9 @@ case "${1:-}" in
     dc ps
     ;;
   up)
+    require_source up
+    # 卷可能被还原过，旧登记不能证明库已迁移：删掉，挂实时源码那步会连账本一起再迁移一次
+    rm -f "$live_stamp"
     stop_other_stacks
     write_stack_files
     ensure_volumes
@@ -317,6 +399,7 @@ case "${1:-}" in
   lab-init)
     # Cowork 线上没有租户可导入：给空白站点建本栈自己的账本、开通功能、建管理员（见 cowork-lab.py）。
     [[ "$app" == cowork ]] || { echo "lab-init is only for cowork" >&2; exit 2; }
+    require_source lab-init
     site="cowork.${site_suffix}"
     db_pw=$(grep -E '^DB_ROOT_PASSWORD=' "$env_file" | cut -d= -f2-)
     admin_pw=$(grep -E '^COWORK_LAB_ADMIN_PASSWORD=' "$env_file" | cut -d= -f2-)
@@ -336,7 +419,7 @@ case "${1:-}" in
     finish_start
     ;;
   # 导入/换镜像之后单独再跑一次收尾（升级站点库 + 清缓存）。见 finish-start.py。
-  finish) finish_start ;;
+  finish) require_source finish; finish_start ;;
   check)
     # 本栈的站点在自己的容器里读（每个 app 一套卷，不能跨栈看）。
     echo "== $app"
@@ -384,11 +467,13 @@ case "${1:-}" in
     echo "reset done: $project volumes removed"
     ;;
   sites)
+    require_source sites
     init_sites "$app"
     ;;
   import)
     group=${2:?group}
     site=${3:?site}
+    require_source "import $site"
     # 账本站点（billing.internal）住在每套栈自己的 billing-web 里，不属于任何产品。
     if [[ "$group" == "billing" ]]; then
       service=billing-web
@@ -413,6 +498,7 @@ case "${1:-}" in
   migrate)
     group=${2:?group}
     site=${3:?site}
+    require_source "migrate $site"
     if [[ "$group" == "billing" ]]; then
       dc run --rm --no-deps -T billing-web bench --site "$site" migrate
     else
@@ -425,5 +511,5 @@ case "${1:-}" in
     dc exec "$@" bash
     ;;
   *)
-    echo "usage: TESTENV_APP=<dms|erp|cowork> run.sh {live|live-off|volumes|pull|config|up|ps|logs|down|reset|sites|sh|lab-init}"; exit 2 ;;
+    echo "usage: TESTENV_APP=<dms|erp|cowork> run.sh {live|live-off|place|source|volumes|pull|config|up|ps|logs|down|reset|sites|sh|lab-init}"; exit 2 ;;
 esac

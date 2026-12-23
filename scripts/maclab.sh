@@ -200,6 +200,8 @@ up() {
   preflight
   local started=$SECONDS
   ensure_volumes
+  # 上次挂过实时源码：先换成本次的再起。收尾会迁移，不能拿上一次（可能是别的分支）留下的源码去跑（同 testenv，12-23）
+  [[ ! -f "$live_override" ]] || live_place
   dc up -d --wait mariadb redis-cache redis-queue billing-web
   dc up -d
   if docker exec "$bench" test -f "/home/frappe/frappe-bench/sites/$site/site_config.json"; then
@@ -215,15 +217,14 @@ up() {
   dc ps
 }
 
-live_sync() {
-  # 同 testenv live：被测工作树（含未提交改动）的产品代码 + 镜像里有、仓库不跟踪的构建产物，原地同步到 ${live_dir}，挂进本产品
-  # 全部容器（只读）。表结构 / 补丁 / hooks 变了才迁移，否则只清缓存。
-  check_context
-  local list hash stamp=$state_dir/live/$app.migrate staging image fresh=0
+live_place() {
+  # 被测工作树（含未提交改动）的产品代码 + 镜像里有、仓库不跟踪的构建产物，原地同步到 ${live_dir}，写好挂载定义；不碰容器和数据库。
+  # live_hash = 表结构 / 补丁 / hooks 的指纹
+  local list staging image
   list=$(cd "$src/apps" && git -c core.quotepath=off ls-files -co --exclude-standard -- "${LIVE_APPS[@]}" \
     | while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
   [[ -n "$list" ]] || die "$src/apps 下没有产品代码"
-  hash=$(cd "$src/apps" && printf '%s\n' "$list" | grep -E '/doctype/.*\.json$|/patches\.txt$|/patches/.*\.py$|/hooks\.py$|/fixtures/' \
+  live_hash=$(cd "$src/apps" && printf '%s\n' "$list" | grep -E '/doctype/.*\.json$|/patches\.txt$|/patches/.*\.py$|/hooks\.py$|/fixtures/' \
     | LC_ALL=C sort | while IFS= read -r file; do printf '%s\n' "$file"; cat "$file"; done | shasum -a 256 | cut -c1-16)
   staging=$(mktemp -d "${TMPDIR:-/tmp}/maclab-live.XXXXXX")
   (cd "$src/apps" && printf '%s\n' "$list" | COPYFILE_DISABLE=1 tar -cf - -T -) | tar -xf - -C "$staging"
@@ -241,7 +242,6 @@ live_sync() {
   rsync -a --delete "$staging/" "$live_dir/"
   rm -rf "$staging"
   chmod -R a+rX "$live_dir"
-  [[ -f "$live_override" ]] || fresh=1
   {
     echo "# 由 scripts/maclab.sh live 生成：把 $live_dir 下的产品代码挂到镜像的 App 目录上（只读）。"
     echo "services:"
@@ -254,13 +254,21 @@ live_sync() {
   } > "$live_override.tmp"
   mv "$live_override.tmp" "$live_override"
   echo "· 源码：$(git -C "$src" rev-parse --short HEAD)$(git -C "$src" diff --quiet HEAD -- apps || echo ' + 未提交改动')（${src}）"
+}
+
+live_sync() {
+  # 同 testenv live：换上本次源码，挂进本产品全部容器（只读）并重启。表结构 / 补丁 / hooks 变了才迁移，否则只清缓存。
+  check_context
+  local live_hash='' stamp=$state_dir/live/$app.migrate fresh=0
+  [[ -f "$live_override" ]] || fresh=1
+  live_place
   dc up -d --no-deps $(app_services) >/dev/null
   (( fresh )) || dc restart $(app_services | grep -v -E "^$app-frontend$") >/dev/null
   dc restart "$app-frontend" >/dev/null
-  if [[ "$(cat "$stamp" 2>/dev/null)" == "$hash" ]]; then
+  if [[ "$(cat "$stamp" 2>/dev/null)" == "$live_hash" ]]; then
     echo "· 表结构 / 补丁 / hooks 没变：只清缓存"; finish 1
   else
-    echo "· 表结构 / 补丁 / hooks 有变化：迁移 + 清缓存"; finish 0 && echo "$hash" > "$stamp"
+    echo "· 表结构 / 补丁 / hooks 有变化：迁移 + 清缓存"; finish 0 && echo "$live_hash" > "$stamp"
   fi
   wait_running
 }

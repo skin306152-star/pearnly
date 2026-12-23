@@ -32,7 +32,22 @@ bash_remote() { wsl_bash "$remote_deploy/infrastructure/testenv/run.sh" "$@"; }
 bash_remote_app() {
   local target_app=$1; shift
   ssh -o BatchMode=yes "$host" \
-    "wsl -d $distro -u root -- env TESTENV_APP=$target_app TESTENV_SCHEDULER=${PEARNLY_TESTENV_SCHEDULER:-} bash $remote_deploy/infrastructure/testenv/run.sh $*"
+    "wsl -d $distro -u root -- env TESTENV_APP=$target_app TESTENV_SCHEDULER=${PEARNLY_TESTENV_SCHEDULER:-} TESTENV_SOURCE=${source_hash:-} bash $remote_deploy/infrastructure/testenv/run.sh $*"
+}
+
+# 被测源码的指纹（12-23）：测试机上 live/<产品>/ 会留着上一个窗口的源码，起栈 / 迁移前要能认出「挂着的是不是本次的」。
+# 清单 = 被测工作树里 5 个自有 App 的每个文件（git 认得的，含未提交改动）的 sha256；run.sh 按它逐文件核。
+LIVE_APPS=(pearnly_core pearnly_cowork pearnly_dms pearnly_erp_portal pearnly_control)
+source_list() {
+  (cd "$src/apps" && git -c core.quotepath=off ls-files -co --exclude-standard -- "${LIVE_APPS[@]}" \
+    | while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
+}
+source_manifest() { (cd "$src/apps" && source_list | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256); }
+source_label() { echo "$(git -C "$src" rev-parse --short=9 HEAD)$(git -C "$src" diff --quiet HEAD -- apps || echo ' + 未提交改动')（$src）"; }
+# 会迁移的远端动作都经它：把本次源码的指纹带过去，测试机上挂着的不是这一份就停下
+bash_remote_migrating() {
+  source_hash=$(source_manifest | shasum -a 256 | cut -c1-64)
+  bash_remote_app "$@"
 }
 
 resolve_app() {
@@ -211,7 +226,10 @@ lab_start() {
   if has_image; then echo "· 已在测试机：$(image_from_env)"; else bash "$0" pull | tail -2; fi
 
   keepalive start
-  echo "== 2/4 起本栈（别的产品的测试栈照跑；自动升级站点库、清缓存、写运行配置）"
+  # 先把本次源码送过去、逐文件核过，再起栈：起栈会迁移，以前这一步挂的是上一个窗口留下的源码（12-23 实测别人的补丁先跑了一遍）。
+  echo "== 2/4 先换上本次源码并核对，再起本栈（别的产品的测试栈照跑；自动升级站点库、清缓存、写运行配置）"
+  sync "$first"; second_stack_guard "$first"; write_env
+  place "$first" place
   bash "$0" up "$first" | tail -8
 
   if [[ "${PEARNLY_TESTENV_REFRESH:-0}" == 1 ]] || ! tenant_present "$first" "$site"; then
@@ -222,8 +240,10 @@ lab_start() {
   fi
 
   # 测试环境跑被测工作树的实时代码（用户 2026-09-27）：之后改代码只要 `testenv.sh live`，不必再构建镜像。
-  echo "== 实时源码：挂上 $src 的代码"
+  echo "== 实时源码：再同步一次 $src 并重启（起栈期间改过的也带上）"
   live "$first" | tail -6
+  echo "== 核对：测试机上挂着的代码与最近几次迁移用的代码"
+  bash_remote_migrating "$first" source
 
   echo "== 4/4 域名切到测试环境；线上那份测试租户的定时任务暂停（lab-stop 恢复）"
   bash "$root/scripts/testenv-cloudflare.sh" switch-lab $apps
@@ -237,10 +257,18 @@ live() {
   # 实时源码：把被测工作树（$src）当前的产品代码（含未提交的改动）同步到测试机，挂进本产品容器并重启。
   # 表结构 / 补丁 / hooks 没变时只清缓存（十几秒）；变了才迁移。镜像不换，仍是 PEARNLY_TESTENV_IMAGE 那份。
   local target_app; target_app=$(resolve_app "${1:-}")
-  local apps=(pearnly_core pearnly_cowork pearnly_dms pearnly_erp_portal pearnly_control)
-  local tarball=/tmp/pearnly-testenv-live-$target_app.tgz list migrate_hash
-  list=$(cd "$src/apps" && git -c core.quotepath=off ls-files -co --exclude-standard -- "${apps[@]}" \
-    | while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
+  sync "$target_app"
+  # 测试机上 `wsl --shutdown` 过（例如改网络模式）会带走保活进程，WSL 空闲关掉后隧道报 530（2026-10-07）：
+  # 每次同步顺带补起，已在跑就什么都不做。
+  keepalive start
+  place "$target_app" live
+}
+
+place() {
+  # 打包本次源码连同逐文件清单，送到测试机。$2 = place：只换上并核对（起栈前用）；live：换上、核对、重启容器、按需迁移
+  local target_app=$1 action=$2
+  local tarball=/tmp/pearnly-testenv-live-$target_app.tgz list migrate_hash note
+  list=$(source_list)
   [[ -n "$list" ]] || { echo "no product code under $src/apps" >&2; exit 2; }
   # 前端 SPA 是构建产物（.gitignore），默认用镜像里那份。调前端时设 PEARNLY_TESTENV_LOCAL_SPA=1：
   # 带上工作树里本地构建好的那份（先在 frontend/ 里 vite build），省掉每轮换镜像。
@@ -253,18 +281,22 @@ live() {
     local assistant=pearnly_core/pearnly_core/public/assistant
     [[ -f "$src/apps/$assistant/index.html" ]] && list+=$'\n'$(cd "$src/apps" && find "$assistant" -type f | LC_ALL=C sort)
   fi
-  (cd "$src/apps" && printf '%s\n' "$list" | COPYFILE_DISABLE=1 tar -czf "$tarball" -T -)
+  note=$(mktemp -d "${TMPDIR:-/tmp}/pearnly-source.XXXXXX")
+  source_manifest > "$note/.pearnly-source.sha256"
+  source_label > "$note/.pearnly-source.txt"
+  source_hash=$(shasum -a 256 < "$note/.pearnly-source.sha256" | cut -c1-64)
+  # 分两次装再压：macOS 的 bsdtar 不认「-C 目录 文件 … -T -」写在一条里
+  COPYFILE_DISABLE=1 tar -cf "$note/all.tar" -C "$note" .pearnly-source.sha256 .pearnly-source.txt
+  (cd "$src/apps" && printf '%s\n' "$list" | COPYFILE_DISABLE=1 tar -rf "$note/all.tar" -T -)
+  gzip -c "$note/all.tar" > "$tarball"
+  rm -rf "$note"
   migrate_hash=$(cd "$src/apps" && printf '%s\n' "$list" \
     | grep -E '/doctype/.*\.json$|/patches\.txt$|/patches/.*\.py$|/hooks\.py$|/fixtures/' \
     | LC_ALL=C sort | while IFS= read -r file; do printf '%s\n' "$file"; cat "$file"; done | shasum -a 256 | cut -c1-16)
-  sync "$target_app"
   scp -q -o BatchMode=yes "$tarball" "$host:C:/Users/codexops/AppData/Local/Temp/pearnly-testenv-live-$target_app.tgz"
   rm -f "$tarball"
-  echo "源码：$(git -C "$src" rev-parse --short HEAD)$(git -C "$src" diff --quiet HEAD -- apps || echo ' + 未提交改动')（$src）"
-  # 测试机上 `wsl --shutdown` 过（例如改网络模式）会带走保活进程，WSL 空闲关掉后隧道报 530（2026-10-07）：
-  # 每次同步顺带补起，已在跑就什么都不做。
-  keepalive start
-  bash_remote_app "$target_app" live "$win_temp/pearnly-testenv-live-$target_app.tgz" "$migrate_hash"
+  echo "源码：$(source_label)"
+  bash_remote_app "$target_app" "$action" "$win_temp/pearnly-testenv-live-$target_app.tgz" "$migrate_hash"
 }
 
 lab_refresh() {
@@ -378,25 +410,26 @@ case "${1:-}" in
     wsl install -m 600 "$win_temp/pearnly-tunnel.token" /opt/pearnly-testenv/cloudflare-tunnel.token
     wsl_bash "$remote_deploy/infrastructure/testenv/tunnel-named.sh"
     ;;
-  up) app=$(resolve_app "${2:-}"); sync "$app"; second_stack_guard "$app"; write_env; bash_remote_app "$app" up ;;
-  finish) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" finish ;;
+  up) app=$(resolve_app "${2:-}"); sync "$app"; second_stack_guard "$app"; write_env; bash_remote_migrating "$app" up ;;
+  finish) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_migrating "$app" finish ;;
+  source) bash_remote_migrating "$(resolve_app "${2:-}")" source ;;  # 只读，不同步任何东西（别的窗口的栈也能看）
   # logs / sh 后面还有自己的参数，app 只能从环境变量选：
   #   PEARNLY_TESTENV_APP=erp bash scripts/testenv.sh logs dms-web
   logs) shift; sync; bash_remote_app "$(resolve_app)" logs "$@" ;;
-  sites) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_app "$app" sites ;;
-  lab-init) app=$(resolve_app "${2:-cowork}"); sync "$app"; bash_remote_app "$app" lab-init ;;
+  sites) app=$(resolve_app "${2:-}"); sync "$app"; bash_remote_migrating "$app" sites ;;
+  lab-init) app=$(resolve_app "${2:-cowork}"); sync "$app"; bash_remote_migrating "$app" lab-init ;;
   import)
     group=${2:?group}; site=${3:?site}
     # 账本不是产品：它住在当前那套栈的 billing-web 里（app 用 PEARNLY_TESTENV_APP 选）。
     target=$group; [[ "$group" == billing ]] && target=$(resolve_app)
-    sync "$target"; publish_import "$group" "$site"; bash_remote_app "$target" import "$group" "$site"
+    sync "$target"; publish_import "$group" "$site"; bash_remote_migrating "$target" import "$group" "$site"
     ;;
   migrate)
     group=${2:?group}; site=${3:?site}
     target=$group; [[ "$group" == billing ]] && target=$(resolve_app)
-    sync "$target"; bash_remote_app "$target" migrate "$group" "$site"
+    sync "$target"; bash_remote_migrating "$target" migrate "$group" "$site"
     ;;
-  ai-entry) sync; bash_remote_app "$(resolve_app)" ai-entry "${2:-testai.pearnly.com}" ;;
+  ai-entry) sync; bash_remote_migrating "$(resolve_app)" ai-entry "${2:-testai.pearnly.com}" ;;
   sh) shift; bash_remote_app "$(resolve_app)" sh "$@" ;;
   urls) urls ;;
   lab-start) shift; lab_start "$@" ;;
@@ -409,13 +442,14 @@ case "${1:-}" in
   lab-stop) shift; lab_stop "$@" ;;
   *)
     cat <<'EOF'
-usage: testenv.sh {setup|sync|env|pull|config|up|finish|ps|logs|urls|down|reset|sites|sh|lab-start [产品]|lab-stop [产品]}
+usage: testenv.sh {setup|sync|env|pull|config|up|finish|source|ps|logs|urls|down|reset|sites|sh|lab-start [产品]|lab-stop [产品]}
 
   setup            在那台 Windows 的 WSL 里装好与正式机同源的宿主运行环境
   env              同步栈定义并写运行环境文件（需要 PEARNLY_TESTENV_IMAGE）
   up [产品]        拉起该产品的独立栈（默认 dms）：先停掉别的测试栈，再起基础层与本产品；
                    起完自动升级站点库、清 Frappe 缓存、补 OCR 容量与队列配置
   finish [产品]    只跑上面那三个收尾动作（导入数据后、换镜像后单独用）
+  source [产品]    测试机上挂着哪份源码、是不是本次的（PEARNLY_TESTENV_SRC）、最近几次迁移用的哪份（只读）
   sites [产品]     建/迁移本栈的空白测试站点
   lab-init [cowork] Cowork 空白站点：建本栈账本、开通功能、建实验室管理员（线上没有 Cowork 租户可导入）
   urls             打印 Mac 侧端口转发与可直接打开的地址

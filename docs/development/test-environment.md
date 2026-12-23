@@ -23,7 +23,7 @@
    ```bash
    export PEARNLY_TESTENV_SRC=<被测分支工作树的绝对路径>
    export PEARNLY_TESTENV_IMAGE=ghcr.io/skin306152-star/pearnly/frappe@sha256:…   # 线上 digest
-   bash scripts/testenv.sh lab-start cowork     # 起栈 →（首次才导入租户）→ 挂实时源码 → 切域名
+   bash scripts/testenv.sh lab-start cowork     # 换上本次源码并核对 → 起栈 →（首次才导入租户）→ 切域名
    ```
 2. 之后每改一处：本地快循环（语法、单测、`scripts/check-architecture.py`）→
    `PEARNLY_TESTENV_SRC=<工作树> bash scripts/testenv.sh live cowork`（约 13 秒；表结构 / 补丁 / hooks 变了自动迁移，约 35 秒）
@@ -38,6 +38,12 @@
 实时源码怎么做到的：`live` 把工作树里 5 个自有 App（`git ls-files`，含未提交改动）打包送到测试机
 `/opt/pearnly-testenv/live/<app>/`，原地同步后以只读挂载盖在镜像的 App 目录上（`/opt/pearnly-testenv/live-<app>.yml`，
 挂到本产品全部应用容器），再重启这些容器、清缓存。镜像里仓库不跟踪的构建产物（前端 SPA）从镜像补回，不会被挂载盖没。
+
+**迁移只用本次的代码**（2026-12-23 起）：`lab-stop` 不清 `live/<app>/` 与挂载定义，以前 `lab-start` 第一遍迁移挂的是上一个窗口留下的
+源码（12-23 实测别人的 4 个补丁先跑进了两套副本）。现在 `lab-start` 先换上 `PEARNLY_TESTENV_SRC` 的源码并逐文件核对，再起栈迁移；
+`up` / `finish` / `sites` / `import` / `migrate` / `lab-init` / `ai-entry` 迁移前也核一次，挂着的不是本次源码就停下报错（退出码 4）。
+所以单独跑这几个命令时要带与 `live` 相同的 `PEARNLY_TESTENV_SRC`，本机改过文件要先 `live`。随时可查：
+`PEARNLY_TESTENV_SRC=<工作树> bash scripts/testenv.sh source <app>`（只读：挂着谁的、是不是本次的、最近几次迁移用的哪份）。
 
 ## 一个产品一套栈
 
@@ -213,6 +219,7 @@ bash scripts/testenv.sh lab-stop cowork    # testcowork 切回线上 → 停栈�
 | `bash scripts/testenv.sh setup` | 设备侧一次性准备（WSL 内装 docker / nginx / cloudflared） |
 | `bash scripts/testenv.sh up [dms\|erp\|cowork]` | 拉起该产品的独立栈（先停别的栈），并自动升级库 / 清缓存 / 写运行配置 |
 | `bash scripts/testenv.sh finish [产品]` | 只跑那三个收尾动作（导入数据后、换镜像后单独用） |
+| `bash scripts/testenv.sh source [产品]` | 只读：测试机上挂着哪份源码、是不是 `PEARNLY_TESTENV_SRC` 这份、最近几次迁移用的哪份 |
 | `bash scripts/testenv.sh sites [产品]` | 只建/迁移本栈的空白站点 |
 | `bash scripts/testenv.sh lab-init cowork` | Cowork 空白站点配成可用（本栈账本、功能、管理员），见上节 |
 | `bash scripts/testenv.sh import <组> <站点>` | 导入某个测试租户（数据来源于线上导出） |

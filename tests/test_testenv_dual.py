@@ -100,7 +100,7 @@ class Source(unittest.TestCase):
         self.assertIn("FreePhysicalMemory", guard)
         self.assertIn("PEARNLY_TESTENV_MIN_FREE_MB:-2048", guard)
         self.assertIn('[[ -n "$others" ]] || return 0', guard, "a lone stack never waits on memory")
-        self.assertIn('sync "$app"; second_stack_guard "$app"; write_env; bash_remote_app "$app" up', text)
+        self.assertIn('sync "$app"; second_stack_guard "$app"; write_env; bash_remote_migrating "$app" up', text)
 
     def test_write_env_keeps_keys_it_does_not_manage(self):
         """12-03：起 ERP 栈重写了测试机的 env，把手工追加的 Claude 识别变量冲掉，两套栈识别都成了「繁忙」。"""
