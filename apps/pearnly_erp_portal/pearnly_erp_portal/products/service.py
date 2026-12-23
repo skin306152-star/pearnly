@@ -663,4 +663,4 @@ def api_import_products(**kwargs):
     name = frappe.db.get_value("File", {"file_url": file_url}, "name")
     if not name:
         frappe.throw(_(IMPORT_NO_FILE))
-    return import_products(frappe.get_doc("File", name).get_content())
+    return import_products(frappe.get_doc("File", name).get_content(encodings=()))

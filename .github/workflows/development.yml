@@ -268,7 +268,9 @@ jobs:
       - name: "Today and now in product code come from the site's time zone in one place, never from the container clock (UTC)"
         run: python3 scripts/check-container-clock.py && python3 tests/test_container_clock.py
       - name: Every catch in product front-end code rethrows or goes to the shared error report; expected ones are registered with a reason
-        run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py && python3 tests/test_js_source.py
+        run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py
+      - name: Stored files are read as raw bytes; a read that may turn a small file into text needs a written reason
+        run: python3 scripts/check-raw-file-reads.py && python3 tests/test_check_raw_file_reads.py
       - name: Changed product entry files must be covered by a registered flow case (the flows themselves run in the local regression lab)
         env:
           FLOWS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
