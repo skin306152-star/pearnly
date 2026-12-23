@@ -314,6 +314,28 @@ class Referenced(unittest.TestCase):
         renamed = {**self.MASTERS, "reported_suppliers": [{"code": "S1", "name": "Kaew Renamed", "tax_id": "0105599210021"}]}
         self.assertNotEqual(used_masters(coded, renamed), used_masters(coded, self.MASTERS))
 
+    def test_what_an_earlier_document_of_the_batch_counts_up_does_not_change_the_basis(self):
+        """12-23 D-29：前一张单新建了一件库存品，科目组「N 个商品在用」加 1，后面要新建库存品的单领单时判「推送目标已变更」。由账本单据
+        数出来的几栏（在用件数、仓库用没用过、对方税口径历史）不算变；行没了、改了名照旧算变。旧算法（``counted``）照旧认得出。"""
+        masters = {**self.MASTERS, "reported_stock_acc_groups": [{"acccod": "LJ", "name": "Stock", "fit": True, "used_by": 5}],
+                   "reported_warehouses": [{"code": "01", "name": "Main", "main": "1"}],
+                   "reported_customers": [{"code": "C1", "name": "Buyer", "srv": "0"}],
+                   "reported_suppliers": [{"code": "S1", "name": "Kaew", "srv": "0", "ivt": "0"}]}
+        after = {**masters, "reported_stock_acc_groups": [{"acccod": "LJ", "name": "Stock", "fit": True, "used_by": 6}],
+                 "reported_warehouses": [{"code": "01", "name": "Main", "main": "1", "used": "1"}],
+                 "reported_customers": [{"code": "C1", "name": "Buyer", "srv": "1"}],
+                 "reported_suppliers": [{"code": "S1", "name": "Kaew", "srv": "12", "ivt": "1"}]}
+        item = {"items": [{"name": "New", "loccod": "01"}], "stock_acccod": "LJ"}
+        for party in ({"customer": {"code": "C1"}}, {"supplier": {"code": "S1"}}):
+            payload = {**item, **party}
+            used = used_masters(payload, masters)
+            self.assertEqual(used_masters(payload, after), used)
+            self.assertNotEqual(used_masters(payload, after, counted=True), used_masters(payload, masters, counted=True))
+            for key, row in (("reported_stock_acc_groups", {"acccod": "LJ", "name": "Stock", "fit": False, "used_by": 5}),
+                             ("reported_warehouses", {"code": "01", "name": "Renamed", "main": "1"})):
+                self.assertNotEqual(used_masters(payload, {**masters, key: [row]}), used, key)
+                self.assertNotEqual(used_masters(payload, {**masters, key: []}), used, key)
+
     def test_an_older_writer_still_watches_a_new_party_and_item(self):
         # 主会话 12-14：不能假设线上没有 CC 桌面版 1.12.27 以前的电脑（它们写新建对方前不先找）。旧版来领（watch_new）照旧按税号
         # （没有按名字）盯着、存货按名字盯着：同批第 1 张建出对方后，旧版领第 2 张照旧转人工，不建重复档。准备时两种算法指纹相同
@@ -1274,6 +1296,25 @@ class Ledger(unittest.TestCase):
             self.facts["mappings"]["accounts"][0]["erp_code"] = "1200"
             with self.assertRaises(self.ledger.DispatchRejected):
                 self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload)
+
+    def test_a_push_queued_before_the_counts_left_the_basis_still_leases(self):
+        """部署时正排着的单（12-23 以前准备，指纹里带「N 个商品在用」）：没变过的照常领；变过的照那时的结果转人工，新准备的不受影响。"""
+        self.masters["reported_stock_acc_groups"] = [{"acccod": "LJ", "name": "Stock", "fit": True, "used_by": 5}]
+        payload = {"lines": [{"acc": "1100"}], "stock_acccod": "LJ", "items": [{"name": "New"}]}
+        old, new = self.target(), self.target()
+        old["preparation_evidence"]["basis_hash"] = json.dumps(self.ledger.used_facts(payload, self.facts, counted=True), sort_keys=True)
+        new["preparation_evidence"]["basis_hash"] = self.ledger.basis_hash(self.facts, payload)
+        self.assertNotEqual(old["preparation_evidence"]["basis_hash"], new["preparation_evidence"]["basis_hash"])
+        lease = lambda target: self.ledger._dispatch_target(self.context, self.loaded, target, mode="lease", payload=payload)
+        with mock.patch.object(self.ledger, "_validate_target", return_value=None), self._strict():
+            self.assertEqual((lease(old), lease(new)), ([], []))
+            self.masters["reported_stock_acc_groups"][0]["used_by"] = 6
+            self.assertEqual(lease(new), [])
+            with self.assertRaises(self.ledger.DispatchRejected):
+                lease(old)
+            self.masters["reported_stock_acc_groups"].clear()   # 科目组真没了：照旧停
+            with self.assertRaises(self.ledger.DispatchRejected):
+                lease(new)
 
     def test_a_push_prepared_with_the_chart_still_rejects_a_changed_row(self):
         payload = {"lines": [{"acc": "1100"}]}

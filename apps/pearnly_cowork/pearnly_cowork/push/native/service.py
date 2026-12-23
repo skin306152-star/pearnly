@@ -569,9 +569,12 @@ def _dispatch_target(context, loaded, target, *, mode, payload=None, adapter=Non
         try:
             preparation_sources.revalidate(loaded, current, target['preparation_evidence'], mode=mode, used=rows)
         except frappe.ValidationError:
-            if not (mode == 'lease' and not unread and _legacy_unread(loaded, current, target, payload)):
+            if payload is not None and _legacy_counted(loaded, current, target, payload, mode=mode, watch_new=watch, unread=unread):
+                pass  # 12-23 以前准备的单：按那时的算法与准备时相同
+            elif mode == 'lease' and not unread and _legacy_unread(loaded, current, target, payload):
+                unread = list(MASTER_LISTS)
+            else:
                 raise DispatchRejected('push.native_target_changed') from None
-            unread = list(MASTER_LISTS)
         own_tax = frappe.db.get_value('Cowork Workspace', context.workspace, 'tax_id', for_update=True) or ''
         if target.get('own_tax_basis') == 'company' and target.get('own_company'):
             # 准备时按这份账套所属公司定的本方税号（12-14，`push.application.service._own_tax`）：按冻结的公司编号直接读主档再核
@@ -596,6 +599,18 @@ def _unread_of(target):
     """冻结目标里准备时没读到的主档表（:data:`MASTERS_UNREAD`），只认登记的表名。"""
     found = target.get(MASTERS_UNREAD) if isinstance(target, dict) else None
     return [key for key in MASTER_LISTS if key in found] if isinstance(found, list) else []
+
+
+def _legacy_counted(loaded, current, target, payload, *, mode, watch_new, unread):
+    """12-23 以前准备的单（部署时正排着的）：指纹里还带着主档行上由单据数出来的几栏（`referenced.COUNTED`），按那时的算法重算与准备时
+    相同就是没变。这几栏真变过的旧单照那时的结果转人工，人再推即可。"""
+    try:
+        preparation_sources.revalidate(loaded, current, target['preparation_evidence'], mode=mode,
+                                       used=lambda facts: used_facts(payload, facts, watch_new=watch_new, masters_unread=unread,
+                                                                     counted=True))
+    except frappe.ValidationError:
+        return False
+    return True
 
 
 def _legacy_unread(loaded, current, target, payload):
