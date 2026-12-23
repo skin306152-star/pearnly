@@ -5,10 +5,10 @@
 对话的「允许」带上答案，站点核对后按引导口径记下（没点过的预选不生效），以 user.custom_tool_result 交回；假后端回
 「[lab-agent] pearnly_guide <结果原文>」。不调付费模型。
 
-造的单同 `cowork_operator_lib.py`：一张合成的完整税票（采购，票面没写付款状态）。引导模式下付款方式这一题由服务端出：完整税票按漏斗
-预选「赊账」并标「推荐」（怎么录类，点了才算）。断言：
+造的单同 `cowork_operator_lib.py`：一张合成的完整税票（采购，票面没写付款状态）。引导模式下付款方式这一题由服务端出：票面没写付款，
+不预选也不推荐（用户 12-23）。断言：
   - 卡来自服务端（执行记录的输入里是服务端出的卡，题目文字是本轮语言），对话里没有 ask_user；
-  - 推荐徽章、默认选中推荐项；提交后模型收到 ``answered``，答案按这家供应商记进账套记忆（同一件事下次不再问）；
+  - 没有推荐徽章、没有默认选中；提交后模型收到 ``answered``，答案按这家供应商记进账套记忆（同一件事下次不再问）；
   - 再调一次 pearnly_guide：付款这一题进「已定」，不再出题（同一件事只问一次）；
 电脑与手机宽度各一遍；手机上引导卡不浮成允许卡。
 """
@@ -135,10 +135,10 @@ def judge(params, results, camera_code=None):
          "ok": one(inside.get("prompt"), "purchase", "请上传采购票据。") and (inside.get("saved") or {}).get("business") == "purchase"
          and bool((inside.get("saved") or {}).get("at")) and one(after.get("kept"), "purchase", "请上传采购票据。")
          and (after.get("gone") or {}).get("count") == 0 and (after.get("saved") or {}).get("business") == ""},
-        {"case": "模型调 pearnly_guide 后对话里出引导卡：题目是服务端出的中文（付款方式），选项「赊账」排第一带「推荐」但不预选（写账前的题点了才算，用户 11-16），「现金」不选；没有 ask_user 提问卡、不浮成允许卡",
+        {"case": "模型调 pearnly_guide 后对话里出引导卡：题目是服务端出的中文（付款方式），「现金」「赊账」都没有「推荐」、都不预选（票面没写付款，用户 12-23「都不预选」）；没有 ask_user 提问卡、不浮成允许卡",
          "seen": first,
-         "ok": bool(first.get("seen")) and bool(pay) and any("赊账" in c["text"] and c["badge"] and not c["checked"] for c in choices) and "赊账" in (choices[0]["text"] if choices else "")
-         and any("现金" in c["text"] and not c["checked"] and not c["badge"] for c in choices) and not first.get("other")
+         "ok": bool(first.get("seen")) and bool(pay) and all(any(word in c["text"] for c in choices) for word in ("赊账", "现金"))
+         and not any(c["checked"] or c["badge"] for c in choices) and not first.get("other")
          and not first.get("sheet")},
         {"case": "提交后卡片收成「已答 n 项」，模型收到 answered、这张单能写", "seen": sent,
          "ok": bool(sent.get("done")) and (sent.get("result") or {}).get("status") == "answered"

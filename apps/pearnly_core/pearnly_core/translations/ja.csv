@@ -933,6 +933,7 @@ The balance grows once the platform confirms the transfer.,プラットフォー
 The barcode reader could not load. Refresh the page and try again.,バーコードリーダーを読み込めませんでした。ページを再読み込みしてから、もう一度お試しください。
 The billing service returned HTTP {0},課金基盤が HTTP {0} を返しました
 The bind code has expired — please regenerate,連携コードの期限が切れました。再生成してください
+The buyer is not this company. Select whether to claim input VAT or record it as an expense.,買い手がこの会社ではありません。仕入税額控除するか経費にするかを選択してください。
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.",LINE 内ではカメラを開けません。「ブラウザで開く」をタップするか、スマートフォンの設定で LINE のカメラを許可してから再試行してください。
 "The camera could not start. Try again, or enter the code.",カメラを起動できません。もう一度お試しいただくか、コードを入力してください。
 The camera is being used by another app. Close that app and try again.,カメラが他のアプリで使用中です。そのアプリを閉じてから、もう一度お試しください。
@@ -1241,6 +1242,7 @@ choice.why.unit,この新しい品目の単位を特定できません。単位�
 choice.why.unit_existing,証憑の単位はこの品目の単位ではありません。単位を選択するか換算を入力してください。
 choice.why.vat,このレシートには税額が記載されています。仕入税額控除するか経費にするかを選択してください。
 choice.why.vat_buyer,買い手を読み取れませんでした。仕入税額控除するか経費にするかを選択してください。
+choice.why.vat_other_buyer,買い手がこの会社ではありません。仕入税額控除するか経費にするかを選択してください。
 common.backHome,ホームに戻る
 common.cancel,キャンセル
 common.col.date,日付
