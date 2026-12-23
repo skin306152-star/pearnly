@@ -5,3 +5,5 @@
 - 改法：`masters/company_export.py` 加 `web`，采购、销售、收款、库存、盘点、收发存、班次 7 个网页导出都经它，公司定在点导出那一刻；中途被移出那家公司的，做不成也取不到。
 - 没动的：任务管理导出（看板不分公司）；Cowork 各导出按任务取，不按当前公司；首页账本按租户。
 - 守住：流程 `erp.exports.narrowed` 的 D-67 一格（采购、销售、收款），单测 `test_an_export_keeps_the_company_it_was_asked_in`（7 个接口逐个）。
+
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-23 | a3f022457 | 未上真机 | 没测到：这笔只把盘点导出的公司写进任务，读码与开相机没动；等拼车窗口安排
