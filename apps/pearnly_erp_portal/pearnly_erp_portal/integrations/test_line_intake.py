@@ -139,7 +139,7 @@ class Flow(Base):
             self.tap({"data": "a=mode:purchase"})
             self.tap(self.buttons()[0])                        # Upload and recognise
             self.assertEqual(self.buttons()[0]["label"], "1. From the document")
-            self.assertEqual(self.buttons()[-1]["data"], "a=erp&s=cancel")
+            self.assertTrue(self.buttons()[-1]["data"].startswith("a=erp&s=cancel&t="))
             self.assertEqual(self.buttons()[1]["label"], "2. General supplier")
             self.tap(self.buttons()[2])                        # Acme
             self.tap(self.buttons()[0])                        # Paid
@@ -164,7 +164,8 @@ class Flow(Base):
             asked = self.replies[-1]
             self.send_image()
         receive.assert_not_called()
-        self.assertEqual(self.replies[-1], asked)  # 同一题（选公司）、同一组按钮
+        plain = lambda messages: [[message["text"], [item["action"]["label"] for item in message["quickReply"]["items"]]] for message in messages]
+        self.assertEqual(plain(self.replies[-1]), plain(asked))  # 同一题（选公司）、同一组按钮
         self.assertEqual([b["data"] for b in self.buttons()][:2], ["a=erp&s=company&v=CO-1", "a=erp&s=company&v=CO-2"])
         self.assertNotIn("Choose a type first", self.last_text())
 
@@ -269,7 +270,7 @@ class Flow(Base):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.send_image()
             self.tap({"data": "a=mode:purchase"})
-            self.tap({"data": "a=erp&s=cancel"})
+            self.tap(self.buttons()[-1])                       # 【取消】
             self.tap({"data": "a=mode:purchase"})
             self.tap(self.buttons()[0])                        # Upload and recognise（没有留着的文件：照旧问）
             self.tap(self.buttons()[0])
@@ -375,7 +376,7 @@ class Flow(Base):
         self.assertEqual(manual, {"type": "uri", "label": "Enter manually",
                                   "uri": "https://testerp.pearnly.com/api/method/pearnly_core.account.line_login.enter"
                                          "?to=%2Fdesk%2Fpearnly-purchase%2Fnew%3Fentry%3Dmanual"})  # 新建页默认手动录入
-        self.assertEqual(cancel["data"], "a=erp&s=cancel")
+        self.assertTrue(cancel["data"].startswith("a=erp&s=cancel&t="))
         with patch("pearnly_core.line_binding.user_of", return_value="seller"):
             self.roles["seller"] = {"sales.write", "integration.read"}
             self.tap({"data": "a=mode:sales"})
@@ -394,9 +395,31 @@ class Flow(Base):
     def test_cancel_clears_the_choices(self):
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             self.tap({"data": "a=mode:purchase"})
-            self.tap({"data": "a=erp&s=cancel"})
+            self.tap(self.buttons()[-1])
         self.assertNotIn("U1", self.sessions)
         self.assertEqual(self.last_text(), "Cancelled")
+
+    def test_buttons_of_an_earlier_question_do_not_change_or_drop_the_current_choice(self):
+        """D-42（12-23）：上一轮、前几步那几条上的按钮（含【取消】，含这版之前没带号的）：已选的不变，先发的、还没识别的文件不丢，当前这一步
+        再问一次；眼前那条上的照常。"""
+        self.companies = ["CO-1", "CO-2"]
+        self.received()
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            self.tap({"data": "a=mode:purchase"})
+            old = [button for button in self.buttons() if button["type"] == "postback"]
+            self.send_image()                                  # 先发的文件留着：不再问「上传识别 / 手动录入」，直接问公司
+            self.tap({"data": "a=mode:purchase"})
+            old += self.buttons()
+            self.tap(self.buttons()[1])                        # Beta
+            state = {key: value for key, value in self.sessions["U1"]["payload"].items() if key != "turn"}
+            self.assertIn("held_files", state)
+            for button in [*old, {"data": "a=erp&s=cancel"}]:
+                self.tap(button)
+                self.assertEqual(self.replies[-1][0]["text"].splitlines()[0] if "cancel" not in button["data"]
+                                 else self.replies[-2][0]["text"], "This option is no longer current")
+                self.assertEqual({key: value for key, value in self.sessions["U1"]["payload"].items() if key != "turn"}, state)
+            self.tap(self.buttons()[-1])                       # 重新问的那条上的【取消】照常
+        self.assertNotIn("U1", self.sessions)
 
     def test_collection_events_go_to_the_collection_flow_before_other_typed_words(self):
         """收款（11-11）：按钮 ``a=col``、停在收款里打的字（含「1」这种金额，不当成选采购）、等凭证时发的图都交给 `line_collection`。"""
@@ -1122,8 +1145,22 @@ class LineItems(Base):
         return {"item_type": item_type, "product": product, "decided": decided, "new": False}
 
     def tap(self, data):
+        """点眼前那条上的按钮：物料 / 仓库题的按钮带这一次提问的号（D-42），用例里不重复写；点旧按钮的用 :meth:`tap_old`。"""
+        if data.startswith("a=erp_item&") and "&q=" not in data:
+            data += "&q=" + str((((self.sessions.get("U1") or {}).get("payload") or {}).get("items") or {}).get("q") or "")
         with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
             handlers.handle({"type": "postback", "source": {"userId": "U1"}, "replyToken": "r", "postback": {"data": data}})
+
+    def tap_old(self, data):
+        """点以前那条上的按钮：什么都不记、不取消，回已失效，后面重带当前这道题。回重带的题。"""
+        state = lambda: copy.deepcopy((self.sessions["U1"]["payload"], [doc.line_choices for doc in self.docs.values()], self.cancelled,
+                                       self.judge.records))
+        before = state()
+        with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+            handlers.handle({"type": "postback", "source": {"userId": "U1"}, "replyToken": "r", "postback": {"data": data}})
+        self.assertEqual(state(), before, data)
+        self.assertEqual(self.replies[-1][0]["text"], "This option is no longer current")
+        return self.replies[-1][-1]
 
     def begin(self, *names):
         """识别任务里（以发单人身份）交进来的几张：回这次要发的消息。"""
@@ -1466,6 +1503,99 @@ class LineItems(Base):
         self.tap("a=erp_item&v=all_none&n=LI-1")
         self.assertEqual(self.last_text(), "This option is no longer current")
         self.assertFalse(self.lines("LI-1")[0]["decided"])
+
+    # ── 旧按钮（D-42，12-23）──
+
+    def two_documents(self):
+        """LI-1 出过的每条题走完、正问到 LI-2 的同一步；回 LI-1 那几条上全部的按钮数据。"""
+        self.express_book = False
+        self.product_list = [("P-1", "A-1 Box small"), ("P-2", "A-2 Box big")]
+        for name in ("LI-1", "LI-2"):
+            self.add(name, [self.row()]).result = json.dumps(
+                {"doc_no": name, "supplier_name": "Acme", "lines": [{"description": "Goods of " + name}]})
+        asked = [self.begin("LI-1", "LI-2")[-1]]
+        self.press(asked[-1], 2)                       # 逐项
+        asked.append(self.replies[-1][-1])
+        self.press(asked[-1], 2)                       # 选已有
+        asked.append(self.replies[-1][-1])
+        self.press(asked[-1], 1)                       # 第 2 件 → 问仓
+        asked.append(self.replies[-1][-1])
+        self.press(asked[-1], 1)                       # 第 2 个仓 → 出卡，轮到 LI-2
+        self.assertEqual(self.sessions["U1"]["payload"]["items"]["intake"], "LI-2")
+        return [item["action"]["data"] for message in asked for item in message["quickReply"]["items"]]
+
+    def test_buttons_of_the_document_before_never_answer_or_cancel_the_one_being_asked(self):
+        self.enterContext(patch.object(frappe.db, "get_value", return_value={}))
+        old = self.two_documents()
+        for step in range(3):                          # LI-2 的整张、逐项、选已有
+            question = self.replies[-1][-1]
+            for data in old:
+                self.assertEqual(self.tap_old(data), question)
+            self.press(question, [2, 2, 1][step])
+        self.assertEqual((self.lines("LI-2")[0]["product"], self.lines("LI-1")[0]["product"], self.cancelled), ("P-2", "P-2", []))
+
+    def test_a_card_button_of_another_document_only_touches_that_document(self):
+        """卡片上的按钮一直能点：正问着 LI-2，点 LI-1 卡上的【保存】【取消】【查看结果】，只动 LI-1，LI-2 的题原样在等。"""
+        self.two_documents()
+        held, lines = copy.deepcopy(self.sessions["U1"]["payload"]), self.docs["LI-2"].line_choices
+        question = self.replies[-1][-1]
+        touched = []
+        with patch.object(intake, "save_card", side_effect=lambda name: touched.append(("save", name)) or {"cancelled": True}), \
+                patch.object(handlers, "_show_result", side_effect=lambda name, token: touched.append(("result", name))):
+            for action in ("erp_save", "erp_cancel", "erp_result"):
+                self.tap(f"a={action}&n=LI-1")
+                self.assertEqual((self.sessions["U1"]["payload"], self.docs["LI-2"].line_choices), (held, lines), action)
+        self.assertEqual((touched, self.cancelled), ([("save", "LI-1"), ("result", "LI-1")], ["LI-1"]))
+        self.press(question, 0)                        # LI-2 的题照旧能答
+        self.assertTrue(self.lines("LI-2")[0]["decided"])
+
+    def test_a_number_from_an_earlier_search_does_not_choose_another_product_or_warehouse(self):
+        """同一张票里换了搜索词：点上一组的序号不记成新一组的第几个；重带的题是眼前这一组，打的序号也认它。"""
+        self.enterContext(patch.object(frappe.db, "get_value", return_value={}))
+        self.express_book = False
+        found = {"box": [("P-1", "A-1", False), ("P-2", "A-2", False)], "cup": [("P-8", "Z-8", False), ("P-9", "Z-9", False)]}
+        self.enterContext(patch.object(self.items, "_products", side_effect=lambda doc, text: found.get(text, [])))
+        self.add("LI-1", [self.row()])
+        self.press(self.begin("LI-1")[-1], 2)
+        self.press(self.replies[-1][-1], 2)
+        self.say("box")
+        old = [item["action"]["data"] for item in self.replies[-1][-1]["quickReply"]["items"]]
+        self.say("cup")
+        question = self.replies[-1][-1]
+        for data in old:
+            self.assertEqual(self.tap_old(data), question)
+        self.say("nothing")                            # 没找到：上一组不再认
+        self.tap_old(question["quickReply"]["items"][0]["action"]["data"])
+        self.say("cup")
+        self.say("2")
+        self.assertEqual(self.lines("LI-1")[0]["product"], "P-9")
+        shops = {"north": [("WH-1", "N1"), ("WH-2", "N2")], "south": [("WH-8", "S1"), ("WH-9", "S2")]}
+        with patch.object(line_flow, "find", side_effect=lambda step, payload, user, text: (None, shops[text])):
+            self.say("north")
+            old = [item["action"]["data"] for item in self.replies[-1][-1]["quickReply"]["items"]]
+            self.say("south")
+            question = self.replies[-1][-1]
+            for data in old:
+                self.assertEqual(self.tap_old(data), question)
+        self.press(question, 1)
+        self.assertEqual(json.loads(self.docs["LI-1"].line_choices)["warehouse"], "WH-9")
+
+    def test_a_question_open_since_before_the_buttons_had_numbers_is_asked_again(self):
+        """这版上线时正答到一半：会话里的题没有号。点了（含【取消】）回已失效、随即重带能点的题；打的字照常认。"""
+        self.express_book = False
+        for index in (0, -1):
+            self.cancelled.clear()
+            self.sessions["U1"]["payload"].pop("items", None)
+            self.add("LI-1", [self.row()], warehouse="WH-1")
+            question = self.begin("LI-1")[-1]
+            self.sessions["U1"]["payload"]["items"].pop("q")
+            data = question["quickReply"]["items"][index]["action"]["data"].split("&q=")[0]
+            with patch("pearnly_core.line_binding.user_of", return_value="buyer"):
+                handlers.handle({"type": "postback", "source": {"userId": "U1"}, "replyToken": "r", "postback": {"data": data}})
+            self.assertEqual((self.replies[-1][0]["text"], self.cancelled, self.lines("LI-1")[0]["decided"]),
+                             ("This option is no longer current", [], False))
+            self.press(self.replies[-1][-1], 1)
+            self.assertTrue(self.lines("LI-1")[0]["decided"])
 
     def other_taps(self, data):
         """另一个绑定了自己账号的 LINE 用户（乙，U2）点这个按钮；回乙收到的消息。"""

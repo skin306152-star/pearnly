@@ -116,7 +116,7 @@ class ErpChoiceTiers(unittest.TestCase):
 
     def setUp(self):
         self.asked = []
-        self.enterContext(patch.object(line_flow, "_ask", side_effect=lambda token, text, items: self.asked.append((text, items))))
+        self.enterContext(patch.object(line_flow, "_ask", side_effect=lambda token, text, items, payload: self.asked.append((text, items))))
         self.enterContext(patch.object(line_flow, "_save"))
         self.enterContext(patch.object(line_flow, "_", side_effect=lambda text: text))
 

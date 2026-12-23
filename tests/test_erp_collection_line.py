@@ -205,8 +205,17 @@ class Base(T.Base):
 
     # ── 假事件 ──
     def tap(self, data, uid="U1", event="evt-1", picked=""):
+        """点眼前那条消息上的按钮：选发票卡的按钮带这一次选客户的号（D-42），用例里不重复写；点旧按钮的用 :meth:`tap_old`。"""
+        if data.startswith(("a=col&s=inv&", "a=col&s=invoices")) and "&k=" not in data and self.step(uid):
+            data += "&k=" + str(self.payload(uid).get("sheet") or "")
         flow.answer(uid, BOUND.get(uid), data, "r-" + event, event, picked=picked)
         self._auto_pick(uid, event)
+
+    def tap_old(self, data):
+        """点以前那条消息上的按钮（数据原样）：当前这一笔不动，照当前这一步再问一次。"""
+        before = {key: value for key, value in self.payload().items() if key != "turn"}
+        flow.answer("U1", "a@x", data, "r-old", "evt-old")
+        self.assertEqual({key: value for key, value in self.payload().items() if key != "turn"}, before, data)
 
     def type(self, text, uid="U1", event="evt-2"):
         out = flow.text(uid, BOUND.get(uid), text, "r-" + event, event)
@@ -860,6 +869,71 @@ class Amounts(Base):
         self.assertEqual(self.step(), "card")
         rows = {row["docnum"]: str(row["amount"]) for row in T.S.table("ERP Collection Invoice").values()}
         self.assertEqual(rows, {"IV1": "900.00", "IV2": "300.00"})
+
+    def test_amount_buttons_of_the_invoice_before_do_not_fill_the_next_one(self):
+        """D-42（12-23）：逐张填金额，按钮只有一个数，第 1 张的旧按钮原来会填到第 2 张。"""
+        self.to_invoices()
+        self.pick("Cash")
+        self.type("1200")
+        self.tap("a=col&s=more&v=later")
+        self.tap("a=col&s=split&v=%40each")
+        old = [item["data"] for item in self.buttons() if "s=each" in item["data"]]
+        self.tap(old[0])                               # IV1 = 1000
+        for data in (*old, "a=col&s=each&v=200"):       # 含没带号的（这版之前发出去的）
+            self.tap_old(data)
+            self.assertIn("Enter the amount for IV2", self.last_text())
+        self.tap(next(item["data"] for item in self.buttons() if item["label"] == "200.00"))
+        self.assertEqual(self.step(), "card")
+        rows = {row["docnum"]: str(row["amount"]) for row in T.S.table("ERP Collection Invoice").values()}
+        self.assertEqual(rows, {"IV1": "1000.00", "IV2": "200.00"})
+
+    def test_buttons_of_the_collection_before_do_not_move_the_new_one(self):
+        """上一笔的金额按钮、选发票卡上的【下一步】与发票行：新的一笔不动，照当前这一步再问；眼前那条上的照常。"""
+        self.tap("a=col&s=start")
+        self.type(C1)
+        sheet = [item["data"] for item in self.flex_buttons()]
+        self.tap("a=col&s=inv&v=IV2")
+        self.tap("a=col&s=invoices&v=done")
+        self.pick("Cash")
+        amount = self.buttons()[0]["data"]
+        self.tap("a=col&s=start")
+        self.type(C1)
+        self.tap("a=col&s=inv&v=IV1")
+        for data in (*sheet, "a=col&s=inv&v=IV1", "a=col&s=invoices&v=done", "a=col&s=invoices"):
+            self.tap_old(data)
+            self.assertEqual((self.step(), self.payload()["picked"]), ("invoices", ["IV1"]))
+        card = {item["label"]: item["data"] for item in self.flex_buttons()}
+        self.tap("a=col&s=inv&v=IV2")
+        self.tap(card["Next step"])                    # 同一张卡上勾完接着点【下一步】：勾选换了步号，照样认
+        self.assertEqual((self.step(), self.payload()["picked"]), ("method", ["IV1", "IV2"]))
+        self.pick("Cash")
+        self.tap_old(amount)
+        self.assertIn("Enter the amount for", self.last_text())
+        self.tap(self.buttons()[0]["data"])
+        self.assertEqual(self.step(), "card")
+
+    def test_buttons_of_every_earlier_step_leave_the_current_step_alone(self):
+        """走到问收款方式时，前面每一步那几条上的按钮（选客户、发票卡、【取消】）都不动这一笔。"""
+        self.tap("a=col&s=start")
+        old = [item["data"] for item in self.buttons()]
+        self.type(C1)
+        old += [item["data"] for item in self.flex_buttons()]
+        self.tap("a=col&s=inv&v=IV1")
+        self.tap("a=col&s=invoices&v=done")
+        self.assertEqual(self.step(), "method")
+        for data in old:
+            self.tap_old(data)
+            self.assertEqual(self.step(), "method")
+
+    def test_an_invoice_card_open_since_before_the_numbers_is_shown_again(self):
+        """这版上线时正停在选发票卡上：卡上的按钮没带号，点了重出一张能点的卡，不卡住。"""
+        self.tap("a=col&s=start")
+        self.type(C1)
+        SESSIONS["U1"]["payload"].pop("sheet")
+        flow.answer("U1", "a@x", "a=col&s=inv&v=IV1", "r-old", "evt-old")
+        self.assertEqual(self.payload()["picked"], [])
+        flow.answer("U1", "a@x", self.flex_buttons()[0]["data"], "r-new", "evt-new")
+        self.assertEqual(self.payload()["picked"], ["IV1"])
 
     def test_a_single_invoice_partly_collected_goes_straight_to_the_card(self):
         self.to_invoices(("IV1",))

@@ -163,6 +163,8 @@ for index, item in enumerate({json.dumps(events, ensure_ascii=False)}):
     event = {{"type": "postback" if kind in ("postback", "pick") else "message", "webhookEventId": "flowevt%d%d" % (int(time.time()), index),
               "replyToken": "flow-token-%d" % index, "source": {{"type": "user", "userId": uid}}, "timestamp": int(time.time() * 1000)}}
     if kind == "postback":
+        if value.startswith(("a=col&s=inv&", "a=col&s=invoices&")):  # 点眼前这张选发票卡上的：按钮带着这一次选客户的号（12-23 D-42）
+            value += "&k=" + str(line_collection.payload_of(uid).get("sheet") or "")
         event["postback"] = {{"data": value}}
     elif kind == "pick":
         # 收款日期那一步的日历（datetimepicker）：选的日期在 postback.params.date（12-16）
