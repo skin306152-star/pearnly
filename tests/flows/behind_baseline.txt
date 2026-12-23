@@ -18,7 +18,6 @@ apps/pearnly_core/pearnly_core/account/line_login_contract.py
 apps/pearnly_core/pearnly_core/account/member_client.py
 apps/pearnly_core/pearnly_core/assistant/definition.py
 apps/pearnly_core/pearnly_core/claude_ocr/__init__.py
-apps/pearnly_core/pearnly_core/claude_ocr/client.py
 apps/pearnly_core/pearnly_core/execution/budget.py
 apps/pearnly_core/pearnly_core/execution/provider.py
 apps/pearnly_core/pearnly_core/execution/work.py
