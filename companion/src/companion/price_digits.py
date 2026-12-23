@@ -43,4 +43,11 @@ def rounded(price: Decimal, digits: int) -> Decimal:
     return Decimal(price).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
 
 
-__all__ = ["FIELD", "Unknown", "places", "rounded"]
+def per_unit(amount: Decimal, qty: Decimal, digits: int) -> Decimal:
+    """行金额 ÷ 数量 = 每一个的价，舍到 ``digits`` 位；没有数量的回行金额。明细单价凡是反推的都走这里：进货、价含税的单、退货、
+    数量换成库存单位的销货行（D-45，12-23：以前销货照抄票面每打的价，数量却已换成个数）。"""
+    amount, qty = Decimal(amount), Decimal(qty)
+    return rounded(amount / qty if qty else amount, digits)
+
+
+__all__ = ["FIELD", "Unknown", "per_unit", "places", "rounded"]
