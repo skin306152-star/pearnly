@@ -150,8 +150,10 @@ class OperatorMastersTest(unittest.TestCase):
             self.assertTrue(self._prepare(_purchase()).ok)  # 不带标记的（Cowork）照旧
         sale = {**_purchase(doctype="IV", ref_no="SALE-NUMBER-2026-001"), "customer": {"code": "", "name": "ลูกค้า"}}
         ready = self._prepare(sale)
-        self.assertEqual(ready.ok, False)
-        self.assertIn("exceeds 15 bytes", ready.error)
+        self.assertTrue(ready.ok, ready.error)  # 参考号栏放得下 30 位：照录，单号由 Express 编（D-30）
+        self.assertEqual(from_payload("D", ready.payload).ref_no, "SALE-NUMBER-2026-001")
+        ready = self._prepare({**sale, "ref_no": "S" * 31})
+        self.assertEqual((ready.ok, ready.error_code, ready.outcome), (False, "FIELD_TOO_LONG", "needs_review"))
 
     def test_a_stock_line_without_a_warehouse_takes_the_main_one_when_the_book_has_several(self):
         """对照直写 G-09：没指定仓 → 主仓，不用 Express 表单带出的；只有一个仓的账套照旧不敲。"""
