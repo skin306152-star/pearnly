@@ -108,6 +108,11 @@ def _records(ctx, doc_ids) -> dict:
 DOCUMENT_PREFIXES = {"P": "purchase", "S": "sales"}   # 已经是 ERP 单据的（待处理、代录待录清单里的 P: / S:）
 
 
+def _prefix_of(direction) -> str:
+    """方向 → ERP 单据编号的前缀（``P`` / ``S``）。"""
+    return next(prefix for prefix, value in DOCUMENT_PREFIXES.items() if value == direction)
+
+
 def direction_of(doc_id) -> str | None:
     """这张单是采购还是销售（别的引导交单给 documents 源时定业务用，公开）：``P:`` / ``S:`` 按前缀，``I:`` 按收单记录；
     读不到回 None。"""
@@ -319,7 +324,8 @@ def _row(doc_id, doc, departments=None) -> dict:
 
 
 def review(ctx, doc_ids) -> dict:
-    """复核卡：每张一行票面与标记（标记不拦，``blocking`` 那几格写不进账本、这一张这次不写）。不是本人的 / 已提交的 / 识别没成的不列。"""
+    """复核卡：每张一行票面与标记（标记不拦，``blocking`` 那几格写不进账本、这一张这次不写）。不是本人的 / 识别没成的不列；
+    已提交成 ERP 单的（写入时停在要人选、答完回到复核，12-24 D-70）按那张单的票面列，不能在卡上改。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
 
     from pearnly_erp_portal.masters import document_department
@@ -334,6 +340,12 @@ def review(ctx, doc_ids) -> dict:
                 rows.append(_document_review(doc_id, *got))
             continue
         row = found.get(doc_id)
+        document = (row.purchase if row.direction == "purchase" else row.sales_document) if row and row.status == chat_intake.CONFIRMED else None
+        if document:
+            got = _document_row(f"{_prefix_of(row.direction)}:{document}")  # loop-query: 同上，按单据逐张读
+            if got:
+                rows.append(_document_review(doc_id, *got))
+            continue
         if row is None or row.status != chat_intake.READY:
             continue
         rows.append(_row(doc_id, row, used))  # loop-query: 合计按网页同一个算法逐张算（intake.totals），一次引导最多 DOCS_MAX 张
@@ -526,8 +538,7 @@ def confirm(ctx, doc_ids, consent) -> dict:
             frappe.db.commit()  # 一张一提交：后面一张出错回滚不带走前面已入账的
             if created.get("duplicate"):
                 # 早已提交成 ERP 单（写入时停在要人选、答完再确定，D-70）：不再建单，照对话推送把那一张重新交去写
-                prefix = next(key for key, direction in DOCUMENT_PREFIXES.items() if direction == row.direction)
-                docs.append({**push_document(ctx, doc_id, f"{prefix}:{created['name']}"), "document": created["name"]})  # loop-query: 同上，逐张
+                docs.append({**push_document(ctx, doc_id, f"{_prefix_of(row.direction)}:{created['name']}"), "document": created["name"]})  # loop-query: 同上，逐张
                 continue
             docs.append({"doc_id": doc_id, "status": QUEUED, "document": created.get("name")})
     return {"status": "done", "docs": docs}

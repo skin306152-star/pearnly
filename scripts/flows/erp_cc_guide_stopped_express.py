@@ -1,15 +1,15 @@
-"""流程用例：ERP 版 CC 直写采购进本地 Express，写账准备时才停在要人选 → 同一张卡回来出题，答完接着写（D-70 同类）。做法见 `erp_cc_guide_stopped_lib`。"""
+"""流程用例：ERP 版 CC 直写销售进本地 Express，写账准备时才停在要人选 → 同一张卡回来出题，答完接着写（D-70 同类）。做法见 `erp_cc_guide_stopped_lib`。"""
 from __future__ import annotations
 
 import erp_cc_guide_direct_lib as base
 import erp_cc_guide_stopped_lib as lib
 
-TITLE = "ERP 版 CC 直写采购（本地 Express）：写账准备时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70 同类）"
-DOCTYPE = base.DOCTYPES["purchase"]
+TITLE = "ERP 版 CC 直写销售（本地 Express）：写账准备时才停在要人选 → 同一张卡回来出题 → 答完再写，不多出一张单（12-24 D-70 同类）"
+DOCTYPE = base.DOCTYPES["sales"]
 
 
 def prepare(lab, manifest):
-    params = base.prepare(lab, manifest, "purchase")
+    params = base.prepare(lab, manifest, "sales")
     try:
         out = lab.python(manifest["site"], lib.DRIVE + f"""
 frappe.set_user({base.USER!r})

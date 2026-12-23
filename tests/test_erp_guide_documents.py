@@ -380,6 +380,15 @@ class Confirm(Base):
                 [row] = G.confirm(CTX, ["I:LI-1"], "guide:RUN1:9")["docs"]
             self.assertEqual((pushed, row["doc_id"], row["status"], row["document"]), (["P:PO-7"], "I:LI-1", wanted, "PO-7"))
 
+    def test_a_ticket_already_in_erp_is_still_listed_for_review_and_cannot_be_edited_there(self):
+        """D-70：答完停下的题回到复核，这一张要列着（原来不列，写入键一直灰）；票面照 ERP 单据，卡上不改。"""
+        self.records["LI-1"].update(status="confirmed", purchase="PO-7")
+        asked = []
+        with mock.patch.object(G, "_document_row", lambda doc_id: asked.append(doc_id) or ("kind", "doc")), \
+                mock.patch.object(G, "_document_review", lambda doc_id, kind, doc: {"doc_id": doc_id, "editable": []}):
+            found = G.review(CTX, ["I:LI-1"])
+        self.assertEqual((asked, found["rows"]), (["P:PO-7"], [{"doc_id": "I:LI-1", "editable": []}]))
+
     def test_a_payment_nobody_clicked_holds_that_ticket_with_the_existing_words(self):
         self.settled = False
         self.records["LI-1"].line_choices = json.dumps({"lines": [{"decided": True}]})
