@@ -47,6 +47,14 @@ class WebPayment(unittest.TestCase):
             payment.remember("CO", "purchase", {payment.ASK: other, "is_paid": 1, "payment_method": "cash"})
         self.assertEqual(self.memory, {ask: operator.UNPAID})
 
+    def test_a_ticket_whose_party_was_not_read_keeps_its_answer_to_itself(self):
+        nameless = {**TICKET, "supplier_name": "", "buyer_name": ""}
+        for direction in ("purchase", "sales"):
+            ask = payment.web_fields("CO", direction, nameless)[payment.ASK]
+            payment.remember("CO", direction, {payment.ASK: ask, "is_paid": 1, "payment_method": "transfer"})
+            self.assertEqual(payment.web_fields("CO", direction, nameless), {payment.ASK: ask})
+        self.assertEqual(self.memory, {})
+
 
 if __name__ == "__main__":
     unittest.main()
