@@ -25,9 +25,9 @@ CONFIG = {
     "reported_suppliers": [],
 }
 IV039 = {"direction": "sales", "invoice_number": "IV69/11-039", "buyer_name": "Major Bowl Esplanade",
-         "buyer_tax": "0107777777777", "items": [{"name": "น้ำแข็งก้อน", "qty": 16, "unit_price": 11, "amount": 176}]}
+         "buyer_tax": "0107777777777", "items": [{"name": "น้ำแข็งก้อน", "qty": 16, "unit_price": 11, "amount": 176}], "payment_status": "unpaid"}
 DONUT = {"direction": "sales", "invoice_number": "IV69/11-041", "buyer_name": "มิสเตอร์ โดนัท พระราม 9", "buyer_tax": DONUT_TAX,
-         "items": [{"name": "น้ำแข็งก้อน", "qty": 5, "unit_price": 11, "amount": 55}]}
+         "items": [{"name": "น้ำแข็งก้อน", "qty": 5, "unit_price": 11, "amount": 55}], "payment_status": "unpaid"}
 
 
 def needed(fields, direction="sales", **kwargs):

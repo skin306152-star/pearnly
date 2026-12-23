@@ -112,7 +112,7 @@ _module("pearnly_erp_portal.purchasing.recognition", HEADER_FIELDS=("doc_no", "d
         tidy_numbers=lambda result: result, marks=lambda result: {"printed_total": None, "ocr_review": "{}"},
         with_vat_choice=lambda result, answer: result, SLIP_VAT="slip_vat", VAT_CHOICE="vat_choice")
 # 小票税额抵不抵（12-03 main）：手工新建没答过、不按供应商记住
-_module("pearnly_erp_portal.express.choices", SLIP_CHOICE="slip_vat", slip_answer=lambda company, result: "")
+_module("pearnly_erp_portal.express.choices", SLIP_CHOICE="slip_vat", slip_answer=lambda company, result, ticket="": "")
 sys.modules["pearnly_erp_portal.express"].choices = sys.modules["pearnly_erp_portal.express.choices"]
 _module("pearnly_erp_portal.express.guide_pending", amendable=lambda name: STATE["amendable"])
 # 网页入口的整笔重来（替身原样调；真的先提交结束读视图）

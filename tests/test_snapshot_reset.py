@@ -38,6 +38,7 @@ REGISTERED = {
     ("pearnly_core/pearnly_core/transaction/snapshot.py", "fresh"): (1, "共用件本身：先落下调用方的写再回滚"),
     ("pearnly_cowork/pearnly_cowork/assistant/into_document.py", "run"): (1, "紧跟在本函数自己的提交之后"),
     ("pearnly_cowork/pearnly_cowork/assistant/precheck_source.py", "search"): (1, "只读接口开头"),
+    ("pearnly_cowork/pearnly_cowork/assistant/precheck_source.py", "_mrerp_search"): (1, "同 search：只看，取完放连接行的锁"),
     ("pearnly_cowork/pearnly_cowork/assistant/tools.py", "_refresh_account"): (1, "紧跟在本函数自己的提交之后"),
     ("pearnly_cowork/pearnly_cowork/assistant/tools.py", "_settle"): (1, "轮询前已提交"),
     ("pearnly_cowork/pearnly_cowork/assistant/tools.py", "mrerp_setup"): (1, "紧跟在本函数自己的提交之后"),

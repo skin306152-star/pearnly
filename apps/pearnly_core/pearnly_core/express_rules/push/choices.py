@@ -452,15 +452,15 @@ def _decide_party(fields, direction, config, remembered, chosen, used, applied, 
     same_tax = several_party_rows(config, direction, tax)
     subject = party_subject(direction, tax, branch, name)
     pinned = str(fields.get("party_code") or "").strip()
+    if len(same_tax) >= 2:
+        # 同税号几个档（连锁按送货分店建档，12-14 生产错配）：只认人确认过的、记在这张票上的对应
+        _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed)
+        return
     if direction == "sales" and not pinned and fields.get("walk_in"):
         _walk_in_customer(config, remembered, applied, needed, book, name, day=fields["walk_in"] == POS_DAY)
         return
     if direction == "sales" and not pinned and customer_missing(fields):
         _missing_customer(fields, config, remembered, applied, needed)
-        return
-    if len(same_tax) >= 2:
-        # 同税号几个档（连锁按送货分店建档，12-14 生产错配）：只认人确认过的、记在这张票上的对应
-        _several_parties(fields, direction, tax, branch, name, same_tax, remembered, chosen, used, applied, needed)
         return
     value = chosen("party", subject)
     if value and value != NEW and not same_entity_possible([row for row in rows if row.get("code") == value], tax):
