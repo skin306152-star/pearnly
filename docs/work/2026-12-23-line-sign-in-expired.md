@@ -1,6 +1,6 @@
 # LINE 登录 1 小时后再打开，页面进不去（D-65，2026-12-23）
 
-起点 `fc2dc44c6`，分支 `pearnly/liff-token-1224-4531c9`，代码头 `9c51bcca4`。
+起点 `fc2dc44c6`，分支 `pearnly/liff-token-1224-4531c9`，代码头 `b48f5bb1a`。
 
 ## 原因
 
@@ -52,12 +52,12 @@
 
 共用 `line.py` 只动了身份令牌校验，发送与按钮没动，下面几行因此被带到：
 
-真机记录 | cowork.line.postback.cowork_cancel | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | cowork.line.postback.cowork_save | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | cowork.line.postback.precheck | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | dms.line.menu.manual | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | dms.line.stock-report | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | erp.line.menu.manual | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | erp.line.postback.erp_cancel | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | erp.line.postback.erp_save | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
-真机记录 | erp.line.postback.precheck | 2026-12-23 | 9c51bcca4 | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | cowork.line.postback.cowork_cancel | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | cowork.line.postback.cowork_save | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | cowork.line.postback.precheck | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | dms.line.menu.manual | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | dms.line.stock-report | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | erp.line.menu.manual | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | erp.line.postback.erp_cancel | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | erp.line.postback.erp_save | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
+真机记录 | erp.line.postback.precheck | 2026-12-23 | b48f5bb1a | 未上真机 | 没测到：等网页批三集成后的真机 | 点一次，结果与原来一致
