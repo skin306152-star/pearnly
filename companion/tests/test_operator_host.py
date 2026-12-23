@@ -459,7 +459,8 @@ def test_the_assemblers_match_the_targets_the_heartbeat_reports():
     assert payload_contract.STOCK_BOOK_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS
     assert payload_contract.RECEIPT_OFFSETS_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS
     assert payload_contract.STOCK_NEGALLOW_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS  # 12-17 库存单新建存货带「允许负库存」25
-    assert payload_contract.OPERATOR_DUE_DATE_PAYLOAD_VERSION == max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS)  # 12-22 起最高是代录到期日
+    assert payload_contract.OPERATOR_DUE_DATE_PAYLOAD_VERSION in payload_contract.SUPPORTED_PAYLOAD_VERSIONS  # 12-22 代录到期日
+    assert payload_contract.PACK_LINES_PAYLOAD_VERSION == max(payload_contract.SUPPORTED_PAYLOAD_VERSIONS)  # 12-23 起最高是带换算的行（D-45）
     assert K.target_of({}) == K.target_of({"operator": {"batch": {}}}) == "express"
     assert K.target_of(mrerp_payload()) == "mrerp"
 
