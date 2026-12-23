@@ -53,6 +53,14 @@ entries = ["erp.products.new-dialog.scan", "erp.products.new-page.scan", "erp.pr
 not_entries = { "apps/pearnly_core/pearnly_core/hooks.py" = "加载声明（app_include_js），入口见本共用件全部扫码入口" }
 
 [[part]]
+id = "line-sign-in"
+name = "用 LINE 身份换票、令牌过期时重新登录一次（LIFF 独立页）"
+paths = ["apps/pearnly_core/pearnly_core/public/line/sign-in.js"]
+markers = ["PearnlyLineSignIn", "getIDToken("]
+search = ["apps/**/*.html", "apps/**/*.js", "frontend/src/**/*.ts", "frontend/src/**/*.vue"]
+entries = ["dms.liff.id-scan", "shared.keyboard.dms-editor", "erp.line.stocktake"]
+
+[[part]]
 id = "erp-scan-dialog"
 name = "ERP 扫码弹窗 p.scan 与选择框扫码按钮"
 paths = ["apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/scan.js"]

@@ -20,7 +20,7 @@
    LINE 绑定 → 用他自己那条绑定。这一条是给"本机浏览器直接打开验收"和"没有 LIFF 的
    站点走网页回落链接"用的；它没有放宽任何权限 —— 拿到的仍然只是**他自己**那份草稿。
 
-两种都不成立 → 不发票据（`dms_booking.line_auth_required`）。
+两种都不成立 → 不发票据（配了 LIFF：`dms_booking.line_sign_in_required`；没配：`dms_booking.line_auth_required`）。
 """
 
 from __future__ import annotations

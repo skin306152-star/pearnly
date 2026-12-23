@@ -66,6 +66,11 @@ def _fail(code: str, status: int = 400):
     frappe.throw(code, _STATUS_EXC.get(status, frappe.ValidationError))
 
 
+def _sign_in_required(status: int = 401):
+    """没有可用的 LINE 身份。站点配了 LIFF：是登录过期 / 没登录，页面重新登录一次；没配：入口真的没开通。"""
+    _fail("dms_booking.line_sign_in_required" if line_api.liff_id() else "dms_booking.line_auth_required", status)
+
+
 def _guard(call):
     """把 `DmsBookingEditError` 翻成 `_fail`；别的异常照原样抛出（那是真 bug）。"""
     try:
@@ -77,26 +82,29 @@ def _guard(call):
 def _editor(mode: str):
     """按模式选实现（与老产品 `_editor(mode)` 同款）。"""
     if mode not in ("customer", "booking"):
-        _fail("dms_booking.line_auth_required", 403)
+        _sign_in_required(403)
     return dms_customer_edit if mode == "customer" else dms_booking_edit
 
 
 def _line_user_from_request(id_token: str = "") -> str:
     """请求是谁发的 → LINE 用户 id。
 
-    1. 给了 `id_token`：走 LINE 验签（**正式路径**）。验不过就 401，绝不"猜一个"。
+    1. 给了 `id_token`：走 LINE 验签（**正式路径**）。验不过就 401，LINE 核不了就 503，绝不"猜一个"。
     2. 没给：用**本站点已登录会话**去找这个账号名下的生效绑定（回落路径，本机验收与
        没有 LIFF 的站点用）。
     """
     token = str(id_token or "").strip()
     if token:
-        claims = line_api.verify_id_token(token)
+        try:
+            claims = line_api.verify_id_token(token)
+        except line_api.LineUnreachable:
+            _fail("dms_booking.line_unreachable", 503)
         if not claims or not claims.get("sub"):
-            _fail("dms_booking.line_auth_required", 401)
+            _sign_in_required()
         return str(claims["sub"])
     user = frappe.session.user
     if not user or user == "Guest":
-        _fail("dms_booking.line_auth_required", 401)
+        _sign_in_required()
     row = frappe.db.get_value(
         BINDING, {"user": user, "status": "active"}, ["line_user_id"], as_dict=True
     )
@@ -109,7 +117,7 @@ def _ticket_line_user(ticket: str) -> Dict[str, str]:
     """票据 → `{line_user_id, mode}`；无效票据一律 401（和"没验身份"同码，不泄漏票据是否存在）。"""
     resolved = tickets.resolve(ticket)
     if not resolved:
-        _fail("dms_booking.line_auth_required", 401)
+        _sign_in_required()
     return resolved
 
 
@@ -262,7 +270,7 @@ def browser_page_deliver(ticket: str, code: str = "", phone: Any = None) -> dict
 def _review_user(ticket: str) -> str:
     who = _ticket_line_user(ticket)
     if who["mode"] != "review":
-        _fail("dms_booking.line_auth_required", 403)
+        _sign_in_required(403)
     return who["line_user_id"]
 
 
@@ -303,7 +311,7 @@ def browser_review_save(ticket: str, draft: str, choices: Any = None, chat: Any 
 def _scan_user(ticket: str) -> str:
     who = _ticket_line_user(ticket)
     if who["mode"] != "scan":
-        _fail("dms_booking.line_auth_required", 403)
+        _sign_in_required(403)
     return who["line_user_id"]
 
 

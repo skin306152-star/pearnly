@@ -198,6 +198,8 @@ Invalid format. Please fill in all 3 fields {hint},Invalid format. Please fill i
 Invalid format. Please fill in both fields {hint},Invalid format. Please fill in both fields {hint}
 Keep existing data,Keep existing data
 Kept the data in DMS.,Kept the data in DMS.
+LINE could not be reached; please try again,LINE could not be reached; please try again
+LINE sign-in could not be confirmed. Reopen this page from LINE.,LINE sign-in could not be confirmed. Reopen this page from LINE.
 Last Check,Last Check
 Last Checked At,Last Checked At
 Last Error,Last Error
@@ -427,6 +429,7 @@ The saved credentials cannot be read back; check the site encryption key,The sav
 There is a transfer payment. Please send the transfer slip before viewing the summary.,There is a transfer payment. Please send the transfer slip before viewing the summary.
 There is more. Tap View result to see the rest.,There is more. Tap View result to see the rest.
 These conditions have not been read. Click Read this query.,These conditions have not been read. Click Read this query.
+This LINE account is not bound to a DMS user,This LINE account is not bound to a DMS user
 This account cannot search data in LINE yet. Ask the owner to enable it on the Operators page.,This account cannot search data in LINE yet. Ask the owner to enable it on the Operators page.
 This account is already in use by the connection or another system account,This account is already in use by the connection or another system account
 This account is already the connection's own account,This account is already the connection's own account
@@ -983,6 +986,8 @@ dms.edit.invalidAmount,Enter a valid payment amount greater than zero.
 dms.edit.invalidField,Check the value for {0}.
 dms.edit.invalidPayment,Select a valid payment method.
 dms.edit.liffUnavailable,This editor is not enabled for this LINE OA. Reopen the DMS menu from LINE.
+dms.edit.lineSignIn,LINE sign-in could not be confirmed. Reopen this page from LINE.
+dms.edit.lineUnreachable,LINE could not be reached; please try again
 dms.edit.loading,Loading details…
 dms.edit.masterChanged,An option changed since this draft was created. Use the latest preview in LINE and try again.
 dms.edit.masterUnavailable,The latest DMS options are unavailable. Try again shortly.
@@ -990,6 +995,7 @@ dms.edit.moo,Moo
 dms.edit.name,Full name
 dms.edit.noOptions,No options available
 dms.edit.notAttached,Not attached
+dms.edit.notBound,This LINE account is not bound to a DMS user
 dms.edit.other,Other
 dms.edit.paint,Colour
 dms.edit.payment,Payment methods

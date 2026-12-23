@@ -198,6 +198,8 @@ Invalid format. Please fill in all 3 fields {hint},รูปแบบไม่�
 Invalid format. Please fill in both fields {hint},รูปแบบไม่ถูกต้อง กรุณาพิมพ์ข้อมูลทั้ง 2 ช่อง {hint}
 Keep existing data,ใช้ข้อมูลเดิม
 Kept the data in DMS.,ใช้ข้อมูลใน DMS แล้ว
+LINE could not be reached; please try again,ไม่สามารถเชื่อมต่อ LINE ได้ กรุณาลองใหม่ภายหลัง
+LINE sign-in could not be confirmed. Reopen this page from LINE.,ไม่สามารถยืนยันการเข้าสู่ระบบ LINE ได้ กรุณาเปิดใหม่จาก LINE
 Last Check,ตรวจสอบล่าสุด
 Last Checked At,เวลาตรวจสอบล่าสุด
 Last Error,ข้อผิดพลาดล่าสุด
@@ -427,6 +429,7 @@ The saved credentials cannot be read back; check the site encryption key,ไม�
 There is a transfer payment. Please send the transfer slip before viewing the summary.,รายการนี้มีการชำระด้วยเงินโอน กรุณาส่งสลิปโอนเงินก่อนดูสรุป
 There is more. Tap View result to see the rest.,ยังมีผลลัพธ์เพิ่มเติม กรุณากด «ดูผล» เพื่อดูต่อ
 These conditions have not been read. Click Read this query.,ยังไม่ได้อ่านข้อมูลตามเงื่อนไขนี้ กรุณากดอ่านข้อมูลครั้งนี้
+This LINE account is not bound to a DMS user,บัญชี LINE นี้ยังไม่ได้ผูกกับผู้ใช้ DMS
 This account cannot search data in LINE yet. Ask the owner to enable it on the Operators page.,บัญชีนี้ยังไม่ได้รับสิทธิ์ค้นหาข้อมูลใน LINE กรุณาติดต่อผู้ดูแลระบบเพื่อเปิดสิทธิ์ในหน้าพนักงาน
 This account is already in use by the connection or another system account,บัญชีนี้ถูกใช้โดยการเชื่อมต่อหรือบัญชีระบบอื่นแล้ว
 This account is already the connection's own account,บัญชีนี้เป็นบัญชีของการเชื่อมต่ออยู่แล้ว
@@ -983,6 +986,8 @@ dms.edit.invalidAmount,กรุณาระบุจำนวนเงินท
 dms.edit.invalidField,กรุณาตรวจสอบข้อมูลในช่อง {0}
 dms.edit.invalidPayment,กรุณาเลือกช่องทางชำระเงินที่ถูกต้อง
 dms.edit.liffUnavailable,หน้าสำหรับ OA นี้ยังไม่เปิดใช้งาน กรุณาเปิดเมนู DMS ใหม่จาก LINE
+dms.edit.lineSignIn,ไม่สามารถยืนยันการเข้าสู่ระบบ LINE ได้ กรุณาเปิดใหม่จาก LINE
+dms.edit.lineUnreachable,ไม่สามารถเชื่อมต่อ LINE ได้ กรุณาลองใหม่ภายหลัง
 dms.edit.loading,กำลังโหลดข้อมูล…
 dms.edit.masterChanged,ตัวเลือกเปลี่ยนไปแล้ว กรุณาใช้สรุปล่าสุดใน LINE แล้วลองอีกครั้ง
 dms.edit.masterUnavailable,ยังโหลดตัวเลือกล่าสุดจาก DMS ไม่ได้ กรุณาลองใหม่อีกครั้ง
@@ -990,6 +995,7 @@ dms.edit.moo,หมู่ที่
 dms.edit.name,ชื่อ นามสกุล
 dms.edit.noOptions,ไม่มีตัวเลือก
 dms.edit.notAttached,ยังไม่ได้แนบไฟล์
+dms.edit.notBound,บัญชี LINE นี้ยังไม่ได้ผูกกับผู้ใช้ DMS
 dms.edit.other,อื่นๆ
 dms.edit.paint,สีรถ
 dms.edit.payment,ช่องทางชำระเงิน

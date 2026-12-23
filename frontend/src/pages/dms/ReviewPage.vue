@@ -13,6 +13,7 @@ import LineLayout from "../../components/LineLayout.vue";
 import { ApiError } from "../../lib/api";
 import {
   ensureTicket,
+  entered,
   forgetTicket,
   loadConfig,
   loadReview,
@@ -20,6 +21,7 @@ import {
   saveReview,
   type ReviewChoice,
   type ReviewItem,
+  reenter,
 } from "../../lib/dms-editor";
 import { adoptAccountLocale, createTexts, type Locale } from "../../lib/i18n";
 import { loadLiffSdk } from "../../lib/liff";
@@ -39,6 +41,8 @@ let ticket = "";
 function explain(err: unknown): string {
   if (err instanceof ApiError && (err.status === 409 || err.message === "dms_booking.expired"))
     return t("dms.edit.reviewExpired");
+  if (err instanceof ApiError && err.message === "dms_booking.line_sign_in_required") return t("dms.edit.lineSignIn");
+  if (err instanceof ApiError && err.message === "dms_booking.not_bound") return t("dms.edit.notBound");
   if (err instanceof ApiError && err.status === 401) return t("dms.edit.liffUnavailable");
   return t("dms.edit.failed");
 }
@@ -103,6 +107,7 @@ onMounted(async () => {
       ticket = await ensureTicket(draft, "review");
       data = await loadReview(ticket, draft);
     }
+    entered();
     bookingNo.value = data.booking_no;
     items.value = data.items;
     for (const item of data.items) {
@@ -112,7 +117,9 @@ onMounted(async () => {
       };
     }
     stage.value = "ready";
-  } catch (err) { reportCaught(err, "ReviewPage");
+  } catch (err) {
+    if (reenter(err, "review", draft)) return;
+    reportCaught(err, "ReviewPage");
     errorText.value = explain(err);
     stage.value = "failed";
   }

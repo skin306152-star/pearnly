@@ -120,8 +120,15 @@ def liff_id() -> str:
     return _conf("liff_id")
 
 
+class LineUnreachable(Exception):
+    """LINE 这会儿核不了身份（连不上、限流、对方出错）：令牌好坏不知道，重新登录也没用，稍后再试。"""
+
+
 def verify_id_token(id_token: str) -> "dict | None":
-    """LINE 内 LIFF 页拿到的 `id_token` → 验签后的 claims；**验不过一律 None**。
+    """LINE 内 LIFF 页拿到的 `id_token` → 验签后的 claims；**验不过一律 None**（过期、签名不对、不是本频道的）。
+
+    LINE 核不了时抛 `LineUnreachable`，不当成"验不过"：验不过的页面会重新登录一次
+    （`public/line/sign-in.js`），LINE 出问题时让人反复登录没有用。
 
     照搬老产品 `services/line_platform/liff.verify_id_token`（线上基准 501589f0），
     但**去掉了多 OA 那层**：老产品一个 LIFF 服务好几个官方号，所以要按 `liff_env` 查
@@ -140,14 +147,20 @@ def verify_id_token(id_token: str) -> "dict | None":
             data={"id_token": id_token, "client_id": channel},
             timeout=TIMEOUT,
         )
-    except requests.RequestException:
-        logger.warning("[line] id_token 验签请求失败", exc_info=True)
-        return None
-    if response.status_code != 200:
-        return None
+    except requests.RequestException as exc:
+        # 不带原异常：它带着请求内容（身份令牌），会进错误日志
+        logger.warning("[line] id_token 验签请求失败：%s", type(exc).__name__)
+        raise LineUnreachable(type(exc).__name__) from None
+    if response.status_code == 429 or response.status_code >= 500:
+        raise LineUnreachable(f"HTTP {response.status_code}")
     try:
         claims = response.json()
     except ValueError:
+        claims = None
+    if response.status_code != 200:
+        # 只记 LINE 的原因（如 "IdToken expired."），不记令牌
+        reason = claims.get("error_description") if isinstance(claims, dict) else ""
+        logger.info("[line] id_token 未通过验签：HTTP %s %s", response.status_code, str(reason or "")[:80])
         return None
     if not isinstance(claims, dict) or str(claims.get("aud") or "") != channel:
         return None

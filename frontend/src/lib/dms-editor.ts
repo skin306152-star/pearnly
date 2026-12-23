@@ -8,7 +8,7 @@
 //
 // 所以页面永远只有一条路：**先有票据，再谈草稿**。
 
-import { call, setCsrfToken } from "./api";
+import { ApiError, call, setCsrfToken } from "./api";
 
 export type EditorMode = "booking" | "customer" | "review";
 
@@ -204,6 +204,35 @@ export async function ensureScanTicket(): Promise<string> {
   if (stored) return stored;
   const auth = await call<{ ticket: string }>(`${API}browser_auth`, { editor: "scan" }, { method: "POST" });
   return rememberTicket(auth.ticket);
+}
+
+const REENTER_KEY = "pearnly_dms_reenter";
+const REENTER_MS = 5 * 60 * 1000;
+
+/**
+ * 票据过期、页面自己又换不到新的（没有本站登录）：回交接页用 LINE 身份再换一张，换好会自己回到这里。
+ * 返回 true 表示正在跳走。五分钟内回来过一次仍不行就不再跳，由页面说清楚。
+ */
+export function reenter(err: unknown, editor: EditorMode | "scan", draft = ""): boolean {
+  if (!(err instanceof ApiError) || err.message !== "dms_booking.line_sign_in_required") return false;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(REENTER_KEY) || 0) < REENTER_MS) return false;
+    sessionStorage.setItem(REENTER_KEY, String(Date.now()));
+  } catch {
+    return false; // 记不住就不跳，免得来回跳
+  }
+  forgetTicket();
+  window.location.replace("/liff/dms-booking?" + new URLSearchParams({ ...(draft ? { draft } : {}), editor }));
+  return true;
+}
+
+/** 换到的票据用得上了：下次过期时可以再回交接页。 */
+export function entered(): void {
+  try {
+    sessionStorage.removeItem(REENTER_KEY);
+  } catch {
+    /* 存不了也就没有要清的 */
+  }
 }
 
 /** 上传扫描到的身份证（data URL）。返回要替业务员发回聊天的那句话与短码。 */

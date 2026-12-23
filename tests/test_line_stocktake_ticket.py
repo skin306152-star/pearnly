@@ -61,6 +61,30 @@ class Ticket(unittest.TestCase):
         with self.assertRaises(page.frappe.PermissionError):
             self.used_after(60)
 
+    def auth(self, verify):
+        with mock.patch.object(page.line, "verify_id_token", side_effect=verify):
+            return page.api_line_stocktake_auth(id_token="token")
+
+    def test_an_expired_line_sign_in_is_not_an_unbound_account(self):
+        """D-65：令牌过期以前也回「未绑定」，页面因此不知道该重新登录。"""
+        with self.assertRaises(page.frappe.AuthenticationError):
+            self.auth(lambda _token: None)
+        self.bound = ""
+        with self.assertRaises(page.frappe.PermissionError):
+            self.auth(lambda _token: {"sub": "U1"})
+
+    def test_line_being_down_is_neither(self):
+        def down(_token):
+            raise page.line.LineUnreachable("HTTP 500")
+
+        with self.assertRaises(page.Unreachable) as raised:
+            self.auth(down)
+        self.assertEqual(raised.exception.http_status_code, 503)
+
+    def test_a_valid_sign_in_gets_a_ticket(self):
+        got = self.auth(lambda _token: {"sub": "U1"})
+        self.assertEqual(page.resolve(got["ticket"])["user"], "staff@example.com")
+
 
 if __name__ == "__main__":
     unittest.main()

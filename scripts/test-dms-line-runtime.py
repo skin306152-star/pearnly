@@ -315,6 +315,50 @@ class LineIdentity(unittest.TestCase):
             self.post.return_value.json.return_value = claims
             self.assertIsNone(line.verify_id_token("token"))
 
+    def test_a_refused_token_and_line_being_down_are_different(self):
+        self.post.return_value.status_code = 400
+        self.post.return_value.json.return_value = {"error": "invalid_request", "error_description": "IdToken expired."}
+        with self.assertLogs(line.logger, "INFO") as logs:
+            self.assertIsNone(line.verify_id_token("secret-token"))
+        self.assertIn("IdToken expired.", logs.output[0])
+        self.assertNotIn("secret-token", logs.output[0])
+        for status in (429, 500, 503):
+            self.post.return_value.status_code = status
+            self.assertRaises(line.LineUnreachable, line.verify_id_token, "token")
+        self.post.side_effect = requests.Timeout("body: id_token=secret-token")
+        with self.assertLogs(line.logger, "WARNING") as logs, self.assertRaises(line.LineUnreachable) as raised:
+            line.verify_id_token("secret-token")
+        self.assertNotIn("secret-token", "".join(logs.output) + str(raised.exception))
+
+    def test_dms_pages_tell_signed_out_not_enabled_and_line_down_apart(self):
+        from pearnly_dms.account import api as account
+        from pearnly_dms.editor import browser_api
+
+        class Refused(Exception):
+            pass
+
+        def refuse(code, status=400):
+            raise Refused(code, status)
+
+        def answer(call, *args):
+            with self.assertRaises(Refused) as raised:
+                call(*args)
+            return raised.exception.args
+
+        self.enterContext(patch.object(browser_api, "_fail", side_effect=refuse))
+        self.enterContext(patch.object(browser_api.tickets, "resolve", return_value=None))
+        self.enterContext(patch.object(frappe, "session", Mock(user="Guest"), create=True))
+        expired = ("dms_booking.line_sign_in_required", 401)
+        self.post.return_value.status_code = 400
+        for call, args in ((browser_api.browser_auth, ("old",)), (browser_api.browser_auth, ("",)),
+                           (account.authenticate, ("old",)), (browser_api.browser_draft, ("gone", "n")),
+                           (account.credentials, ("gone",))):
+            self.assertEqual(answer(call, *args), expired, call.__name__)
+        self.post.return_value.status_code = 503
+        self.assertEqual(answer(browser_api.browser_auth, "ok"), ("dms_booking.line_unreachable", 503))
+        self.config["pearnly_line_liff_id"] = ""
+        self.assertEqual(answer(browser_api.browser_auth, ""), ("dms_booking.line_auth_required", 401))
+
     def test_loading_accepts_202_and_network_error_does_not_stop_work(self):
         self.post.return_value.status_code = 202
         self.assertTrue(line.start_loading("U-lab", 63))
@@ -665,7 +709,7 @@ class DmsIdScan(unittest.TestCase):
         with patch.object(browser_api.tickets, "resolve", return_value={"line_user_id": "U-sales", "mode": "customer"}), \
              patch.object(browser_api, "_fail", side_effect=refuse), self.assertRaises(Refused) as raised:
             browser_api.browser_scan("t", image)
-        self.assertEqual(raised.exception.args, ("dms_booking.line_auth_required", 403))
+        self.assertEqual(raised.exception.args, ("dms_booking.line_sign_in_required", 403))
 
 
 class _FakeRedis(_FakeState):

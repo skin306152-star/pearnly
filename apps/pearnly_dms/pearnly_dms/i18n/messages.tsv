@@ -464,3 +464,6 @@ Please select the postal code.	请选择邮编。	กรุณาเลือก
 Please type the customer's house number.	请输入客户的门牌号。	กรุณาพิมพ์บ้านเลขที่ของลูกค้า	お客様の番地を入力してください。	dms.card.TXT_ASK_HOUSE_NO
 Please type the customer's date of birth.	请输入客户的出生日期。	กรุณาพิมพ์วันเกิดของลูกค้า	お客様の生年月日を入力してください。	dms.card.TXT_ASK_BIRTHDAY
 Please type the date of birth again.	请重新输入出生日期。	กรุณาพิมพ์วันเกิดอีกครั้ง	生年月日をもう一度入力してください。	dms.card.TXT_BIRTHDAY_AGAIN
+LINE sign-in could not be confirmed. Reopen this page from LINE.	无法确认 LINE 登录，请从 LINE 重新打开。	ไม่สามารถยืนยันการเข้าสู่ระบบ LINE ได้ กรุณาเปิดใหม่จาก LINE	LINE のログインを確認できませんでした。LINE から開き直してください。	dms.edit.lineSignIn
+LINE could not be reached; please try again	无法连接 LINE，请稍后重试	ไม่สามารถเชื่อมต่อ LINE ได้ กรุณาลองใหม่ภายหลัง	LINE に接続できませんでした。しばらくしてからお試しください	dms.edit.lineUnreachable
+This LINE account is not bound to a DMS user	该 LINE 账号未绑定 DMS 用户	บัญชี LINE นี้ยังไม่ได้ผูกกับผู้ใช้ DMS	この LINE アカウントは DMS ユーザーに紐付いていません	dms.edit.notBound

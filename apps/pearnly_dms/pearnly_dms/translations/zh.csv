@@ -198,6 +198,8 @@ Invalid format. Please fill in all 3 fields {hint},格式不正确，三栏均�
 Invalid format. Please fill in both fields {hint},格式不正确，两栏均须填写 {hint}
 Keep existing data,使用原资料
 Kept the data in DMS.,已沿用 DMS 中的资料。
+LINE could not be reached; please try again,无法连接 LINE，请稍后重试
+LINE sign-in could not be confirmed. Reopen this page from LINE.,无法确认 LINE 登录，请从 LINE 重新打开。
 Last Check,最近检查
 Last Checked At,最近检查时间
 Last Error,上次错误
@@ -427,6 +429,7 @@ The saved credentials cannot be read back; check the site encryption key,无法�
 There is a transfer payment. Please send the transfer slip before viewing the summary.,本单包含转账付款，请先发送转账凭证，再查看汇总。
 There is more. Tap View result to see the rest.,还有更多结果，请点击「查看结果」继续查看。
 These conditions have not been read. Click Read this query.,尚未读取此条件，请点击读取本次查询。
+This LINE account is not bound to a DMS user,该 LINE 账号未绑定 DMS 用户
 This account cannot search data in LINE yet. Ask the owner to enable it on the Operators page.,此账号尚无在 LINE 查询资料的权限，请联系管理员在操作员页面开通。
 This account is already in use by the connection or another system account,这个账号已被连接或其他系统账号使用
 This account is already the connection's own account,这个账号已经是连接自己的账号
@@ -983,6 +986,8 @@ dms.edit.invalidAmount,请填写有效的正数付款金额。
 dms.edit.invalidField,请检查“{0}”的填写内容。
 dms.edit.invalidPayment,请选择有效的付款方式。
 dms.edit.liffUnavailable,此入口尚未为这个 LINE OA 开通，请从 LINE 重新打开 DMS 菜单。
+dms.edit.lineSignIn,无法确认 LINE 登录，请从 LINE 重新打开。
+dms.edit.lineUnreachable,无法连接 LINE，请稍后重试
 dms.edit.loading,正在加载资料…
 dms.edit.masterChanged,可选项目已更新，请使用 LINE 中的最新预览卡后重试。
 dms.edit.masterUnavailable,暂时无法读取 DMS 最新选项，请稍后重试。
@@ -990,6 +995,7 @@ dms.edit.moo,村组
 dms.edit.name,客户姓名
 dms.edit.noOptions,暂无可选项
 dms.edit.notAttached,未附文件
+dms.edit.notBound,该 LINE 账号未绑定 DMS 用户
 dms.edit.other,其他
 dms.edit.paint,车色
 dms.edit.payment,订金支付方式

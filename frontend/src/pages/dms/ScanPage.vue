@@ -10,7 +10,7 @@ import { Button, ErrorMessage, Spinner } from "frappe-ui";
 
 import LineLayout from "../../components/LineLayout.vue";
 import { ApiError } from "../../lib/api";
-import { ensureScanTicket, forgetTicket, loadConfig, returnToChat, uploadScan } from "../../lib/dms-editor";
+import { ensureScanTicket, forgetTicket, loadConfig, reenter, returnToChat, uploadScan } from "../../lib/dms-editor";
 import { createTexts, type Locale } from "../../lib/i18n";
 import {
   CARD_RATIO,
@@ -49,7 +49,8 @@ const ERROR_KEYS: Record<string, string> = {
   "dms_booking.expired": "dms.edit.scanExpired",
   "dms_scan.too_large": "dms.edit.scanTooLarge",
   "dms_booking.line_auth_required": "dms.edit.liffUnavailable",
-  "dms_booking.not_bound": "dms.edit.liffUnavailable",
+  "dms_booking.line_sign_in_required": "dms.edit.lineSignIn",
+  "dms_booking.not_bound": "dms.edit.notBound",
 };
 /** 取景框缩成 360 × 227 来判断（每帧几毫秒）。 */
 const SAMPLE_HEIGHT = Math.round(SAMPLE_WIDTH / CARD_RATIO);
@@ -191,7 +192,9 @@ onMounted(async () => {
     const config = await loadConfig();
     if (config.liff_id) void loadLiffSdk();
     ticket = await ensureScanTicket();
-  } catch (err) { reportCaught(err, "ScanPage");
+  } catch (err) {
+    if (reenter(err, "scan")) return;
+    reportCaught(err, "ScanPage");
     fail(err);
     return;
   }
