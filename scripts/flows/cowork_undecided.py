@@ -192,7 +192,7 @@ if found: say(n, "party", found[-1]["code"], mr_conn, K)
 out["typed"] = [found, push(n, mr_conn, K)]
 out["pay"] = []
 for kind in ("purchase", "sales"):
-    n = one(kind, {{}}); q, stop = [row for row in kinds(asked(n, mr_conn, K)) if row[0] == "payment"], push(n, mr_conn, K); say(n, "payment", "credit", mr_conn, K)
+    n = one(kind, {{}}); q, stop = [row for row in kinds(asked(n, mr_conn, K)) if row[0] == "payment"], push(n, mr_conn, K); say(n, "payment", "credit", mr_conn, K); say(n, "vat", "claim", mr_conn, K)
     out["pay"].append([q, stop, push(n, mr_conn, K), [row for row in kinds(asked(one(kind, {{}}), mr_conn, K)) if row[0] == "payment"]])
 out["named"] = push(one("sales", {{"buyer_tax": "", "payment_method": "เครดิต 30 วัน"}}), mr_conn, K)
 out["walk_in"] = push(one("sales", {{**empty, "document_type": "receipt"}}), mr_conn, K)
