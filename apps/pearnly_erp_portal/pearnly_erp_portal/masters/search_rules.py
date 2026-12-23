@@ -13,9 +13,10 @@ from pearnly_core.desk import text_search
 
 PRODUCT = "ERP Product"
 WAREHOUSE = "ERP Warehouse"
+DEPARTMENT = "ERP Department"
 # 选择框（`link_search.search`）服务的主档；仓库走原生 Link（DocType ``search_fields``），不在此列
 TITLES = {PRODUCT: "product_name", "ERP Customer": "customer_name", "ERP Supplier": "supplier_name"}
-TITLE_OF = {**TITLES, WAREHOUSE: "warehouse_name"}
+TITLE_OF = {**TITLES, WAREHOUSE: "warehouse_name", DEPARTMENT: "department_name"}
 # 模糊（包含）认的列；另外记录号 ``name`` 也模糊认（:func:`fields`）
 COLUMNS = {
     # 物料：名称、系统编码 P-…、Express 编码、内部编码、条码、二维码内容、特性
@@ -28,6 +29,8 @@ COLUMNS = {
     "ERP Supplier": ("supplier_name", "express_code", "tax_id", "phone", "branch_no", "branch_name"),
     # 仓库：名称、手填编号、Express 仓库码（polymer 12-10 仓库名改成「1A01-ลาดพร้าว71」式编号，按编号也要找得到）
     WAREHOUSE: ("warehouse_name", "warehouse_code", "express_code"),
+    # 部门：名称、部门码、名称（英文）、简称
+    DEPARTMENT: ("department_name", "department_code", "name_alt", "short_name"),
 }
 # 物料另外认的两样（不在物料表本身）：分类名（分类主档名称，模糊）、售卖单位上的条码（只认完全相同：箱码 / 瓶码扫进来是整串）
 PRODUCT_CATEGORY = ("ERP Product Category", "category_name")

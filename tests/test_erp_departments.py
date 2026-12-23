@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import pathlib
 import sys
@@ -235,6 +236,25 @@ class ServiceTests(unittest.TestCase):
         packages["pearnly_erp_portal.masters"].company = company
         packages["pearnly_erp_portal.access"].guard = guard
         packages["pearnly_erp_portal.express"].push = push
+        # 搜索认哪几列由声明给（`search_rules`，真模块）；`link_search.masters` 这里只做「一个词」的那一段
+        spec = importlib.util.spec_from_file_location("search_rules_for_departments", ERP / "masters/search_rules.py")
+        rules = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
+        try:
+            spec.loader.exec_module(rules)
+        finally:
+            sys.path.remove(str(ROOT / "apps/pearnly_core"))
+            for name in [name for name in sys.modules if name == "pearnly_core" or name.startswith("pearnly_core.")]:
+                del sys.modules[name]
+        link_search = types.ModuleType("pearnly_erp_portal.masters.link_search")
+
+        def masters(doctype, filters, text, *, read=None):
+            test.searches.append((doctype, read))
+            text = " ".join(str(text or "").split())
+            return filters, [[column, "like", rules.pattern(text)] for column in rules.fields(doctype)] if text else None
+
+        link_search.masters, test.searches = masters, []
+        packages["pearnly_erp_portal.masters"].link_search = packages[link_search.__name__] = link_search
         filters_module = types.ModuleType("pearnly_core.desk.list_filters")
         filters_module.count = lambda doctype, filters, or_filters=None, ignore_permissions=False: len(
             table.find(filters, or_filters))
@@ -308,6 +328,8 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in self.module.list_departments("CO-1", True, 1, 1)["items"]], ["DEP-2"])
         searched = self.module.list_departments("CO-1", True, 0, 50, "accou")
         self.assertEqual(([row["name"] for row in searched["items"]], searched["total"]), (["DEP-2"], 1))
+        # 认哪几列走声明里那一份（`link_search.masters`），取数用不看本人权限的那个（范围由公司条件给）
+        self.assertEqual(self.searches[-1], ("ERP Department", self.frappe.get_all))
         self.assertEqual(self.module.list_departments("CO-1", False)["total"], 1)
         with self.assertRaises(NotPermitted):
             self.module.list_departments("CO-2")

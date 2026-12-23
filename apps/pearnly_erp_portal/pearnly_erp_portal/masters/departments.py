@@ -117,9 +117,9 @@ def list_departments(company=None, include_inactive=True, start=0, limit=50, sea
     filters = [["company", "=", company]]
     if not include_inactive:
         filters.append(["is_active", "=", 1])
-    text = str(search or "").strip()
-    or_filters = [[field, "like", f"%{text}%"] for field in ("department_code", "department_name", "name_alt",
-                                                             "short_name")] if text else None
+    from pearnly_erp_portal.masters import link_search
+
+    filters, or_filters = link_search.masters(DOCTYPE, filters, search, read=frappe.get_all)  # 认哪几列在 `search_rules`
     order = sort_by if sort_by in ("department_code", "department_name", "name_alt", "short_name", "is_active") \
         else "department_code"
     direction = "desc" if str(sort_order).lower() == "desc" else "asc"
