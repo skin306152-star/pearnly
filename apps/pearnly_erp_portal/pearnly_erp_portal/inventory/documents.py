@@ -362,6 +362,7 @@ def get_entry(name):
     company = warehouses.company_of(doc.warehouse)
     data = _shown_reasons([{field: doc.get(field) for field in LIST_FIELDS}])[0]
     data["kind"] = access.entry_kind(doc.direction, doc.get("ref_type"))
+    data["ledger_target"] = doc.get("ledger_target") or ""  # 写进的是哪种账本：按钮名跟着它
     if doc.get("stock_count"):
         data["stock_count_title"] = frappe.db.get_value("ERP Stock Count", doc.stock_count, "title") or doc.stock_count
     if doc.get("to_warehouse"):

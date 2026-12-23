@@ -40,9 +40,10 @@ def tier_of(item: Mapping[str, Any]) -> str:
     return DECIDED if item.get("state") == c.DECIDED else HOW
 
 
-def _option(kind: str, option: Mapping[str, Any], recommend: bool, source: str = "") -> Dict[str, Any]:
+def _option(kind: str, option: Mapping[str, Any], recommend: bool, source: str = "", ledger: str = "") -> Dict[str, Any]:
     """一个选项。说明行（卡上选项名下面那行灰字）：产品给了 ``note`` 照带；没给时给文字键，接口层按本轮语言翻、翻得到的第一个用上——
-    推荐项是推荐来由（``guide.why.<类>.<来源>`` → ``guide.why.<来源>``），其余是这个选项是什么（``guide.desc.<类>.<码>``）。"""
+    推荐项是推荐来由（``guide.why.<类>.<来源>`` → ``guide.why.<来源>``），其余是这个选项是什么（``guide.desc.<类>.<码>``）。
+    「新建」说的是建在哪个账本里：账本不是 Express 的（``ledger``）用它自己那一句 ``guide.desc.<类>.__new__.<账本>``，没有那一句就不出说明行。"""
     code = str(option.get("code") or "")
     out: Dict[str, Any] = {"code": code}
     if recommend and option.get("recommended"):
@@ -51,7 +52,7 @@ def _option(kind: str, option: Mapping[str, Any], recommend: bool, source: str =
         out["hint"] = True  # 历史推荐：只标「推荐」、不选中（用户 12-17 存货题「保留推荐但不预选」）
     if not option.get("note"):
         keys = [f"guide.why.{kind}.{source}", f"guide.why.{source}"] if out.get("recommended") and source else []
-        keys.append(f"guide.desc.{kind}.{code}")
+        keys.append(f"guide.desc.{kind}.{code}.{ledger}" if ledger and code == c.NEW_ITEM else f"guide.desc.{kind}.{code}")
         out["note_keys"] = keys
     for field in ("name", "branch", "note"):
         if option.get(field):
@@ -80,7 +81,7 @@ ASK_TITLES = frozenset({"customer", "supplier", "item", "erp_item", "account", "
 def _question(item: Mapping[str, Any]) -> Dict[str, Any]:
     tier = tier_of(item)
     recommend = tier == HOW
-    options = [_option(item["kind"], option, recommend, str(item.get("source") or "")) for option in item.get("options") or ()]
+    options = [_option(item["kind"], option, recommend, str(item.get("source") or ""), str(item.get(c.LEDGER) or "")) for option in item.get("options") or ()]
     if not recommend:
         # 「做不做」：照原顺序列，不把后台给的值顶到第一个
         order = {str(option.get("code") or ""): index for index, option in enumerate(item.get("options") or ())}

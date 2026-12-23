@@ -29,6 +29,9 @@ IMPORTING = "mrerp.importing"                  # 已领、正在导入（进程�
 UNKNOWN = "mrerp.result_unknown"               # 导入受理了却查不到 / 发出后出错：可能已落库，不自动重推
 # 结果不明由人去 MR.ERP 核对后说「没有入账」（同 Cowork 推送记录的 ``confirmed_not_entered``）：可以再推 / 撤回
 CONFIRMED_NOT_ENTERED = "mrerp.confirmed_not_entered"
+# ERP 里作废以后才知道已经导入了（12-24 起自己的码，文案说 MR.ERP）；以前记的是 Express 那个码，两个都认
+VOIDED_AFTER_WRITE = "mrerp.voided_after_write"
+VOIDED = (VOIDED_AFTER_WRITE, "express.voided_after_write")
 DOCNUM_MAX = 140
 CHOICE = "choice_needed:mrerp"                 # 要人选一次导入菜单 / 主档默认值（以 `express.contracts.CHOICE` 开头）
 # 每分钟会自己好的（代录放开账号）

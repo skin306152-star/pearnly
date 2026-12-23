@@ -325,7 +325,7 @@ class World:
         elif kind == "void_importing":
             out["import_outcome"] = {"status": "imported", "docnum": state["ledger_docnum"]}
             if self.break_at != "void-clean":
-                state.update(status="void", ledger_state="held", ledger_reason="express.voided_after_write")
+                state.update(status="void", ledger_state="held", ledger_reason="mrerp.voided_after_write")
         elif kind in ("tax_purchase", "tax_sales"):
             invoice_no = "ACC-1-0"
             out["read"]["tax"] = {"invoice_no": invoice_no, "pending": [[invoice_no]], "passed": 200, "left_pending": 0,

@@ -29,7 +29,7 @@ from pearnly_core.assistant import direct_push
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import api, contracts, pending, push
+from pearnly_erp_portal.express import api, contracts, pending, push, target
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.masters import document_search, search_rules
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
@@ -212,7 +212,7 @@ def _written_held(row) -> bool:
     return row.get("ledger_state") == contracts.HELD and row.get("ledger_reason") == contracts.MOVED_DURING_WRITE
 
 
-CHOICE_WORDS = "express.reason.choiceNeeded"
+CHOICE_WORDS, MRERP_CHOICE_WORDS = "express.reason.choiceNeeded", "mrerp.reason.choiceNeeded"
 
 
 def reason_words(reason, state=contracts.HELD) -> str:
@@ -223,7 +223,7 @@ def reason_words(reason, state=contracts.HELD) -> str:
     if not reason:
         return ""
     if reason.startswith(contracts.CHOICE):
-        return _(CHOICE_WORDS)
+        return _(MRERP_CHOICE_WORDS if reason.startswith(mrerp_contracts.CHOICE) else CHOICE_WORDS)
     return pending.reason_label(state, reason)
 
 
@@ -241,7 +241,7 @@ def push_again(company, state, reason) -> bool:
         return False
     reason = str(reason)
     return not (reason.startswith(mrerp_contracts.UNKNOWN) or reason.startswith(contracts.CHOICE)
-                or reason == contracts.VOIDED_AFTER_WRITE)
+                or reason in mrerp_contracts.VOIDED)
 
 
 def _waiting(names) -> dict:
@@ -291,7 +291,8 @@ def _outcome(kind, name) -> dict:
             return {"status": direct_push.UNCONFIRMED, **_reason(state, reason)}
         if reason == mrerp_contracts.CHOICE:
             return {"status": direct_push.NEEDS_CHOICE, **_reason(state, reason)}
-        return {"status": direct_push.FAILED, **_reason(state, reason),
+        missing = target.mrerp_no_book(row.company, row.get("day")) if reason == contracts.NO_BOOK else ""
+        return {"status": direct_push.FAILED, **_reason(state, reason), **({"reason": missing} if missing else {}),
                 **({"push_again": True} if push_again(row.company, state, reason) else {})}
     if _written_held(row):
         return {"status": direct_push.ENTERED, "docnum": row.ledger_docnum or "", "needs_person": True,
@@ -705,6 +706,8 @@ def document_detail(tool_input) -> str:
            "url": pending._url({"doctype": kind.doctype, "name": name, "direction": ""})}
     if reason:
         out["push_reason_code"] = reason[:300]
+        out["push_reason"] = (target.mrerp_no_book(doc.get("company"), out["date"][:10]) if reason == contracts.NO_BOOK else "") \
+            or out["push_reason"]
     if push_again(doc.get("company"), state, reason):
         out["push_again"] = True
     if doc.get("ocr_review"):

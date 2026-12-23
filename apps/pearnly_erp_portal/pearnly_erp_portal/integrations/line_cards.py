@@ -399,7 +399,7 @@ def result(doc, created=None, *, final=False, name=""):
 
     doctype, name = recorded(doc, name or (created or {}).get("name") or "")
     row = frappe.db.get_value(doctype, name, ["name", "system_no", "ledger_state", "ledger_reason", "ledger_docnum",
-                                              "ledger_needed"], as_dict=True) if name else None
+                                              "ledger_needed", "doc_date"], as_dict=True) if name else None
     if not row:
         return saved(doc, created) if created else entering(doc) if final else None
     state, reason = row.get("ledger_state") or "", row.get("ledger_reason") or ""
@@ -427,6 +427,10 @@ def result(doc, created=None, *, final=False, name=""):
     why = _(express_contracts.MISMATCH_REASON) if state == express_contracts.MISMATCH else pending.reason_label(state, reason)
     if state == express_contracts.HELD and reason.startswith(express_contracts.CHOICE):
         why = choice_reason(row.get("ledger_needed")) or why
+    if reason == express_contracts.NO_BOOK:
+        from pearnly_erp_portal.express import target
+
+        why = target.mrerp_no_book(doc.get("company"), str(row.get("doc_date") or "")[:10]) or why  # 接 MR.ERP 的公司说 MR.ERP 的账套
     return stopped(doc, " · ".join(part for part in (_(word), why) if part))
 
 

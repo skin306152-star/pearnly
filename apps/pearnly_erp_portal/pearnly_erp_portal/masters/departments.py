@@ -128,7 +128,7 @@ def list_departments(company=None, include_inactive=True, start=0, limit=50, sea
                           order_by=f"{order} {direction}, name asc", limit_start=max(int(start or 0), 0),
                           limit_page_length=max(int(limit or 50), 1))
     total = list_filters.count(DOCTYPE, filters, or_filters, ignore_permissions=True)  # 同上面的列表：范围由条件给
-    return {"items": rows, "total": total, "managed": ledger_managed(company),
+    return {"items": rows, "total": total, "managed": ledger_managed(company), "ledger": ledger_of(company),
             "create_in": ledger_first(company) if ledger_managed(company) else "",
             "used": bool(frappe.db.exists(DOCTYPE, {"company": company, "is_active": 1}))}
 

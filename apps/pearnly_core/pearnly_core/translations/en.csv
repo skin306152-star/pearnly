@@ -235,6 +235,7 @@ Cowork Admin,Cowork Admin
 Cowork Intake,Cowork Intake
 Create a new {0},Create a new {0}
 Create it in Express,Create it in Express
+Create it in MR.ERP,Create it in MR.ERP
 Created At,Created At
 Created: {0},Created: {0}
 Credit,Credit
@@ -1336,6 +1337,7 @@ guide.business.purchase,Purchases
 guide.business.sales,Sales
 guide.desc.detail.amount_only,"Header and journal only, no stock"
 guide.desc.item.__new__,Create it in Express
+guide.desc.item.__new__.mrerp,Create it in MR.ERP
 guide.desc.party.__new__,Create it in Express
 guide.desc.payment.cash,Recorded as a cash purchase or sale
 guide.desc.payment.credit,Recorded as a credit purchase or sale

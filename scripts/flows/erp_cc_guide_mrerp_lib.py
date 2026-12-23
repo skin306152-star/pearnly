@@ -89,6 +89,17 @@ doc = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direc
                       "file_hash": hashlib.sha256(pixel).hexdigest(), "received_at": frappe.utils.now(),
                       "result": json.dumps(result, ensure_ascii=False)}}).insert(ignore_permissions=True)
 value = line_items.prepare(doc, result)
+# 这一行还没定时题卡会问哪件物料：把那几题照页面的翻法翻出来，看「新建」下面说的是哪个账本（12-24）
+frappe.db.set_value(intake.DOCTYPE, doc.name, "line_choices", json.dumps({{**value, "lines": [{{**line, "decided": False}} for line in value["lines"]]}}))
+from pearnly_core.assistant.guide import documents as guide_documents
+from pearnly_core.write_precheck import contracts as card, guide as card_guide
+from pearnly_erp_portal.express import operator
+frappe.local.lang = "zh"
+asked = {{"questions": [card_guide._question({{**card.normalize_item(raw), "docs": []}})
+                       for raw in operator.intake_items(co, frappe.get_doc(intake.DOCTYPE, doc.name), result)], "decided": []}}
+guide_documents._translate(asked)
+item_notes = [[option.get("code"), option.get("note") or ""] for question in asked["questions"] if question["kind"] == "item" for option in question["options"]]
+item_words = json.dumps(asked["questions"], ensure_ascii=False, default=str)
 value["lines"] = [{{**line, "item_type": "goods", "product": prod.name, "new": False, "decided": True}} for line in value["lines"]]
 value["warehouse"] = value.get("warehouse") or frappe.get_all("ERP Warehouse", filters={{"company": co, "is_active": 1}},
                                                               pluck="name", limit_page_length=1)[0]
@@ -117,7 +128,7 @@ except Exception as error:
     frappe.db.rollback()
     started = {"run": "", "error": repr(error)[:300]}
 print(json.dumps({"company": co, "connection": conn_name, "product": prod.name, "session": made["id"], "intake": doc.name,
-                  "started": started}, default=str))
+                  "item_notes": item_notes, "item_express": "Express" in item_words, "started": started}, default=str))
 """)
     except Exception:
         cleanup(lab, manifest, {"tag": tag, "business": business})
@@ -139,6 +150,8 @@ def judge(params, results, camera_code=None):
     business, doc = params["business"], params["doc_id"]
     rows = done.get("rows") or []
     return [
+        {"case": "接 MR.ERP 的公司：物料题「新建」下面写「在 MR.ERP 新建」，整张题卡不提 Express", "seen": [params.get("item_notes"), params.get("item_express")],
+         "ok": ["__new__", "在 MR.ERP 新建"] in (params.get("item_notes") or []) and params.get("item_express") is False},
         {"case": f"直写对话里开出来的是{WORD[business]}引导卡、不是代录卡；题卡问到这份 MR.ERP 账套的导入菜单，逐题点完没有卡住"
                  "（修好前这张票判「Express 未连接」开不出可写的卡）",
          "seen": {"started": params.get("started"), **asked},

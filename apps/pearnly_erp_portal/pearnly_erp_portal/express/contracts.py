@@ -100,7 +100,7 @@ REFUND_ORIGINAL_MANUAL = "express.pos_refund_original_manual"  # 原 HS 是人�
 WITHDRAWN = "express.withdrawn"  # 人撤回了还在等电脑的直写（`withdraw.pull_back`，12-22）：停下，点【重试】才从头再写
 DISCONNECTED = "express.disconnected"  # 断开 Express 时还没写进去（`push.detach`）
 # 采购单 / 销售单在 ERP 作废时电脑已在写，写完才回来：Express 里有这张、ERP 已作废——转人工，人去 Express 里处理（11-13）
-VOIDED_AFTER_WRITE = "express.voided_after_write"
+VOIDED_AFTER_WRITE = "express.voided_after_write"  # MR.ERP 的是 `mrerp.contracts.VOIDED_AFTER_WRITE`
 # 写成了、单据却已不在等这件的结果（被换掉的旧件迟到写成、现在那件写成时单据已被改成别的状态）：转人工、单号留着，同一张单不再
 # 自动写（`push.job_changed`，11-28 ④；同 MR.ERP 记结论遇到意外状态的 `mrerp.contracts.MOVED_DURING_IMPORT`）。以共用通道的
 # 「结果不明」码（:data:`LOST`）开头、后缀只有小写码（不原样露码），但不算结果不明（:func:`result_unknown` 排除它）。单号在单据上、确实写进去了：原因说「已写进

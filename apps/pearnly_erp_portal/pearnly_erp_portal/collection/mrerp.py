@@ -475,7 +475,7 @@ def _conclude(name, values):
     if row.status == contracts.WRITING and row.reason == mrerp_contracts.IMPORTING:
         pass  # 仍是本次领取：照导入结果写
     elif written and row.status == contracts.WITHDRAWN:
-        values = {"reason": express_contracts.VOIDED_AFTER_WRITE, "docnum": values["docnum"], "written_at": values["written_at"]}
+        values = {"reason": mrerp_contracts.VOIDED_AFTER_WRITE, "docnum": values["docnum"], "written_at": values["written_at"]}
     elif written and unknown_now:
         pass  # 巡检转成结果不明、其实写进了：照实记已写入
     elif not landed or unknown_now or row.status == contracts.WITHDRAWN:
@@ -495,14 +495,14 @@ def _conclude(name, values):
 
 def withdraw(doc) -> dict | None:
     """撤回的 MR.ERP 一半（`service.withdraw` 先问）：写入中的回 ``busy``（抛 `contracts.BUSY`）；已写进 MR.ERP 的不撤导入（MR.ERP
-    没有删除导入），标「已撤回」、转人工、单号留着（``express.voided_after_write``）回 True；其余照通常的撤回回 None。"""
-    from pearnly_erp_portal.express import contracts as express_contracts
+    没有删除导入），标「已撤回」、转人工、单号留着（`mrerp.contracts.VOIDED_AFTER_WRITE`）回 True；其余照通常的撤回回 None。"""
+    from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
 
     if doc.status == contracts.WRITING:
         raise contracts.CollectionError(contracts.BUSY)
     # 停在失败、却记着 MR.ERP 单号的（导入写进去时这笔已被改成意外状态，`_conclude`，11-28）同样算写进去了：撤回时照「写进去后撤回」
     if doc.status == contracts.WRITTEN or (doc.status == contracts.FAILED and doc.get("docnum")):
-        doc.update({"status": contracts.WITHDRAWN, "reason": express_contracts.VOIDED_AFTER_WRITE,
+        doc.update({"status": contracts.WITHDRAWN, "reason": mrerp_contracts.VOIDED_AFTER_WRITE,
                     "withdrawn_by": frappe.session.user, "withdrawn_at": now_datetime()})
         doc.save(ignore_permissions=True)
         return True
@@ -511,9 +511,9 @@ def withdraw(doc) -> dict | None:
 
 def voided(doc) -> bool:
     """这笔是不是「已写进 MR.ERP 后在 ERP 撤回」（:func:`withdraw` 记的；只有 MR.ERP 这条会记这个原因，不查库）。"""
-    from pearnly_erp_portal.express import contracts as express_contracts
+    from pearnly_erp_portal.mrerp import contracts as mrerp_contracts
 
-    return doc.get("status") == contracts.WITHDRAWN and doc.get("reason") == express_contracts.VOIDED_AFTER_WRITE \
+    return doc.get("status") == contracts.WITHDRAWN and doc.get("reason") in mrerp_contracts.VOIDED \
         and bool(doc.get("docnum"))
 
 

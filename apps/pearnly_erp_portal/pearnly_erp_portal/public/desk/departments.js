@@ -11,7 +11,7 @@
 	p.departments = async (page, t, wrapper, inline = null) => {
 		const api = "pearnly_erp_portal.masters.departments.";
 		const can_manage = () => Boolean(frappe.model.can_write("ERP Department"));
-		let list = null, managed = false;
+		let list = null, managed = false, ledger = "";
 		const can_create = () => can_manage() && !managed;
 
 		const status_options = () => [t("company.status.active"), t("company.status.inactive")].join("\n");
@@ -69,7 +69,7 @@
 				: t("company.action.bulkDisable", rows.length)),
 			// 账本读回的部门启停只认账本
 			when: () => can_manage() && !managed,
-			reason: () => (can_manage() ? __("Maintained in Express") : t("company.onlyAdmin")),
+			reason: () => (can_manage() ? (ledger === "mrerp" ? __("Maintained in MR.ERP") : __("Maintained in Express")) : t("company.onlyAdmin")),
 			run: async rows => {
 				const enabling = rows.every(row => !Number(row.is_active));
 				for (const row of rows) {
@@ -101,6 +101,7 @@
 					include_inactive: 1, start, limit: page_length, search: search.get_value() || "",
 					sort_by: sort_by || "department_code", sort_order: sort_order || "asc"});
 				managed = Boolean(found.managed);
+				ledger = found.ledger || "";
 				// 单据页按这个标记出不出「部门」一栏（`p.department.used`）：刚建第一个部门不用重新登录
 				const current = (frappe.boot.pearnly_companies || []).find(row => row.is_current);
 				if (current) current.departments = Boolean(found.used);

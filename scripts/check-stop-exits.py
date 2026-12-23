@@ -88,6 +88,7 @@ SOURCES = (
     (f"{K}/express_operator/limits.py", named(r"^(SERIAL_UNITS|POS_DAY)$")),  # 代录录不了、直写能写的
     (f"{K}/mrerp/push/user_data.py", keys_of("USER_DATA_ERROR_CODES")),
     (f"{E}/mrerp/contracts.py", keys_of("CHOICE_CODES")),
+    (f"{E}/mrerp/contracts.py", named(r"^VOIDED_AFTER_WRITE$")),
 )
 
 

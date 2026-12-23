@@ -235,6 +235,7 @@ Cowork Admin,ผู้ดูแลระบบ Cowork
 Cowork Intake,บันทึกข้อมูล Cowork
 Create a new {0},สร้าง {0} ใหม่
 Create it in Express,สร้างใหม่ใน Express
+Create it in MR.ERP,สร้างใหม่ใน MR.ERP
 Created At,สร้างเมื่อ
 Created: {0},บันทึกแล้ว: {0}
 Credit,เงินเชื่อ
@@ -1338,6 +1339,7 @@ guide.business.purchase,ซื้อ
 guide.business.sales,ขาย
 guide.desc.detail.amount_only,บันทึกหัวเอกสารและบัญชี ไม่เข้าสต็อก
 guide.desc.item.__new__,สร้างใหม่ใน Express
+guide.desc.item.__new__.mrerp,สร้างใหม่ใน MR.ERP
 guide.desc.party.__new__,สร้างใหม่ใน Express
 guide.desc.payment.cash,บันทึกเป็นซื้อ / ขายเงินสด
 guide.desc.payment.credit,บันทึกเป็นซื้อ / ขายเงินเชื่อ

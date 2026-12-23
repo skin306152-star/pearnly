@@ -87,7 +87,7 @@ REASONS = {
     # 账本是 MR.ERP 的公司（`mrerp.contracts`；开关 MRERP_LEDGER_ENABLED 关着时不会出现）
     "mrerp.not_configured": "mrerp.reason.notConfigured", "mrerp.login_missing": "mrerp.reason.loginMissing",
     "mrerp.account_busy": "mrerp.reason.accountBusy",
-    "mrerp.importing": "mrerp.reason.importing",
+    "mrerp.importing": "mrerp.reason.importing", "mrerp.voided_after_write": "mrerp.reason.voidedAfterWrite",
     # 写账件被撤下（共用通道 `cc_desktop.jobs.cancel` 的原因，11-15 线上右栏露出英文 cancelled）：撤销 / 换了一件 / 来源作废 → 已取消；
     # 断开 Express 时撤的 → 未写入（已断开）
     "cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
