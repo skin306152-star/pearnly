@@ -203,7 +203,7 @@ def precheck(company, doc_ids) -> dict:
         twin = written_twin(name)
         if twin:
             # 同一张票已由直写（或别的识别单）写进 Express：默认不再交，开始前卡片标出已写入的单号，人可以勾回再录（用户 11-09 定）
-            out.append({"doc_id": name, "state": "written", "docnum": twin["docnum"], "twin": twin["doc_id"]})
+            out.append({"doc_id": name, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc_id"]})
             continue
         out.append({"doc_id": name, **checking.operator_check(name, posting_kind=_settle(name, memory))})
     return {"documents": out}
@@ -225,8 +225,8 @@ def limit_of(pages) -> str:
 
 def written_twin(name) -> dict:
     """这张识别单是不是已经写进 Express 的那张票（11-08 生产：同一份 PDF 的 24 张在代录里等着，岳父又逐张截图直写了其中 4 张）：
-    同一工作区、同一条连接与账套里，另一张票号相同、对方税号相同、金额相同、已推送成功的识别单 → ``{doc_id, docnum}``（它在
-    Express 里的单号）；没有回空。只读。"""
+    同一工作区、同一条连接与账套里，另一张票号相同、对方税号相同、金额相同、已推送成功的识别单 → ``{doc_id, docnum, ref}``（它在
+    Express 里的单号、票号）；没有回空。只读。"""
     from decimal import Decimal, InvalidOperation
 
     row = frappe.db.get_value(HISTORY, name, ["name", "workspace", "invoice_no", "seller_tax", "buyer_tax", "total_amount",
@@ -253,7 +253,7 @@ def written_twin(name) -> dict:
         if same:
             docnum = frappe.db.get_value("Cowork Push Record", other.last_push_record, "external_docnum") \
                 if other.last_push_record else ""
-            return {"doc_id": other.name, "docnum": str(docnum or "")}
+            return {"doc_id": other.name, "docnum": str(docnum or ""), "ref": number}
     return {}
 
 
