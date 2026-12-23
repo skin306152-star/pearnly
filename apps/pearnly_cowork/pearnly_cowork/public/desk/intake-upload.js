@@ -953,7 +953,7 @@
 		const push_call = async (method, args) => {
 			try {
 				return {ok: true, message: (await frappe.call({method, args, type: "POST", silent: true})).message};
-			} catch (error) {
+			} catch (error) { globalThis.pearnlyCaught?.(error, "intake-upload");
 				return {ok: false, reason: failure(error, error?.status || "")};
 			}
 		};
@@ -1308,7 +1308,7 @@
 				try {
 					batch = (await frappe.call({method: OCR + "detail", args: {name}, type: "GET", silent: true})).message;
 					misses = 0;
-				} catch (error) {
+				} catch (error) { globalThis.pearnlyCaught?.(error, "intake-upload");
 					if (++misses >= POLL.soft_fails) return {state: "failed", last_code: "poll_unreachable"};
 				}
 				if (batch && (FINISHED.has(batch.state) || BROKEN.has(batch.state))) return batch;
@@ -1372,7 +1372,7 @@
 						if (checked) Object.assign(row, {checked: Number(latest.checked) || 0, to_check: Number(latest.to_check)});
 						if (reading || paged || checked) paint_progress();
 					});
-			} catch (error) {
+			} catch (error) { globalThis.pearnlyCaught?.(error, "intake-upload");
 				if (!error?._server_messages && !error?.responseJSON) console.error(error);
 				row.state = "failed";
 				row.message = failure(error, error?.status || "");
@@ -1398,7 +1398,7 @@
 					row.pages = source.page_count;
 					row.state = "uploaded";
 				}
-			} catch (error) {
+			} catch (error) { globalThis.pearnlyCaught?.(error, "intake-upload");
 				row.state = "failed";
 				// 断网等没有响应的失败（浏览器只给英文的「Failed to fetch」）说「网络错误」。
 				row.message = error?.status !== undefined ? failure(error, error.status) : __("intake.error.poll_unreachable");

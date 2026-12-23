@@ -520,7 +520,7 @@ frappe.provide("frappe.pearnly");
 			save_blob(await response.blob(), file_name(response));
 			return { status: "done" };
 		}
-		const body = await response.json().catch(() => null);
+		const body = await response.json().catch(window.pearnlyReported?.(() => null, "exports") || (() => null));
 		if (response.ok && body?.message?.export_job) return wait_export(body.message.export_job);
 		frappe.msgprint({ message: p.escape(server_message(body, response.status)), indicator: "red" });
 		return { status: "failed" };
@@ -568,7 +568,7 @@ frappe.provide("frappe.pearnly");
 					read = __("shell.wait.pages", [Math.min(done, total), total, Math.round(Math.min(done, total) * 100 / total)]);
 					paint();
 				}
-			} catch (error) {
+			} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 				// 进度只作展示：一时问不到就下次再问
 			} finally {
 				asking = false;
@@ -597,7 +597,7 @@ frappe.provide("frappe.pearnly");
 				d.disable_primary_action();
 				try {
 					await action(values, d);
-				} catch (error) {
+				} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 					if (!error?._server_messages && !error?.responseJSON) console.error(error);
 				} finally {
 					d.pearnly_busy = false;
@@ -973,7 +973,7 @@ frappe.provide("frappe.pearnly");
 			try {
 				const t = await p.texts(prefix);
 				await render(page, t, wrapper);
-			} catch (error) {
+			} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 				if (p.not_permitted(error)) return;
 				console.error(error);
 				page.set_title_sub(__("Unable to load this page. Please reload."), "red");
@@ -1328,7 +1328,7 @@ frappe.provide("frappe.pearnly");
 				get: () => current,
 				set: value => {current = minimal(value);},
 			});
-		} catch (error) {
+		} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 			// 理论上不会走到这里（`frappe.ui` 是我们自己的对象）。真发生了也把当前那一个
 			// 换掉，并留一条日志 —— 宁可少一层保险，也不要静默地什么都没做。
 			frappe.ui.FileUploader = current;
