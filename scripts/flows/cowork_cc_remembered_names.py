@@ -13,7 +13,7 @@ ROWS = [
     ("party", f"purchase|{TAX}|00000|flowd76", "__new__", ""), ("department", "*", "__none__", ""), ("payment", "purchase|name:flowshop", "credit", ""),
 ]
 EXPECT = {
-    "zh": ["服务税口径", "权责发生制", "收入科目", "新建", "不记部门", "flowshop"],
+    "zh": ["服务品进项税", "权责发生制", "收入科目", "新建", "不记部门", "flowshop"],
     "th": ["เกณฑ์สิทธิ", "สร้างใหม่", "ไม่ระบุแผนก", "flowshop"],
     "ja": ["新規", "flowshop"],
 }
