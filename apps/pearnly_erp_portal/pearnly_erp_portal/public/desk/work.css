@@ -118,11 +118,6 @@
 	cursor: auto;
 }
 
-/* 筛选区的下拉（成员 / 标签 / 到期）要盖在吸顶的视图页签上面，否则上半截被页签挡住（用户 2026-09-27 截图）。 */
-#page-pearnly-work .page-form .awesomplete > ul {
-	z-index: 6;
-}
-
 /* ── 列 ─────────────────────────────────────────────────────────────────────── */
 .pearnly-work-board .kanban-column {
 	flex: 0 0 272px;

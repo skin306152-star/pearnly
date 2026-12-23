@@ -452,6 +452,13 @@ body.pearnly-product-desk .awesomplete > ul > [role="option"]:has(.pearnly-link-
 body.pearnly-product-desk .modal .awesomplete > ul {
 	z-index: 4;
 }
+/* 页头筛选的下拉浮层要盖住它下面的内容（2026-12-23 用户：ERP 任务管理的看板下拉被挡住、看不全）：官方浮层层级是 4，
+   而紧跟在页头下面的吸顶页签（`.form-tabs-list`）是 5、表格冻结列的表头是 4 且排在后面，都会压住浮层。抬到与官方页头
+   （`.page-head`）同级的 6。三个产品所有页面共用这一条，不按页面名写：09-27 只写给 `#page-pearnly-work`，看板复制到
+   ERP 换了页面名（`pearnly-tasks`）就不生效了。只管页头筛选这一排，弹窗与表格行内的下拉不动。 */
+body.pearnly-product-desk .page-form .awesomplete > ul {
+	z-index: 6;
+}
 /* 弹窗里下方放不下的下拉向上展开（`select.js` 末段按可见区量过才加这个类，12-20）：
    官方浮层是紧跟输入框往下的绝对定位，这里只把它翻到输入框上方，几何的其余部分照官方。 */
 body.pearnly-product-desk .modal .awesomplete > ul.pearnly-awesomplete-up {
