@@ -6,6 +6,8 @@
 """
 import frappe
 
+from pearnly_erp_portal.access import guard
+
 # 产品往上挂附件的单据。新的一种在这里加；要登记了自己的列表条件（没登记等于不收窄，`tests/test_erp_file_scope.py` 逐个核）
 ATTACHED = ("Purchase Document", "ERP Sales Document", "ERP Collection", "ERP LINE Intake", "ERP Stock Entry",
             "ERP Stock Count Entry", "ERP Product")
@@ -15,16 +17,13 @@ QUIET = {"ERP Product": ["pearnly_erp_portal.masters.access.product_scope"]}
 
 def _scope(doctype, user) -> str:
     """这类单据的列表条件，加上原生 If Owner（框架列父单时另加的那一条：有一行不带的就不加）。"""
-    from pearnly_core.desk import own_records
-    from pearnly_erp_portal.access import rules
-
     paths = QUIET.get(doctype) or (frappe.get_hooks("permission_query_conditions", {}) or {}).get(doctype, [])
     try:
         found = [frappe.call(frappe.get_attr(path), user, doctype=doctype) for path in paths]
     except frappe.PermissionError:
         frappe.clear_last_message()
         return "1=0"  # 一家能用的公司都没有：这类附件一个都不列，别的文件（任务卡片等）照常
-    if own_records.own_only(doctype, user, admin_roles=rules.ADMIN_ROLES):
+    if guard.own_only(doctype, user):
         found.append(f"`tab{doctype}`.`owner` = {frappe.db.escape(user)}")
     return " and ".join(f"({condition})" for condition in found if condition)
 
