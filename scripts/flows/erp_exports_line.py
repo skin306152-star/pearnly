@@ -7,7 +7,7 @@ LINE 真会不会跳到手机浏览器要真机看，这里只核开出去的地
 from __future__ import annotations
 
 from desk_list import ACTION, IDLE
-from erp_lib import ensure_documents
+from erp_lib import company, ensure_documents
 
 TITLE = "从 LINE 打开的网页点导出 → 弹窗「下载」→ 手机浏览器凭签名取"
 AGENT = " Line/26.20.0 LIFF"
@@ -31,7 +31,9 @@ box.querySelector('.btn-modal-primary').click(); HTMLAnchorElement.prototype.cli
 // 切走再回来：先换一个新地址（隔开 1 秒以上，到期时刻不同），再点就是新的
 await new Promise(r=>setTimeout(r,1500)); document.dispatchEvent(new Event('visibilitychange')); await new Promise(r=>setTimeout(r,1500)); await idle();
 box.querySelector('.btn-modal-primary').click();
-return {text, alerts, opened, saved};"""}]
+// 当场就做好的文件（物料导入模板）从 LINE 来也是一份导出
+const spot=await (await fetch('/api/method/pearnly_erp_portal.products.service.api_import_template',{method:'POST',headers:{'X-Frappe-CSRF-Token':frappe.csrf_token}})).json();
+return {text, alerts, opened, saved, spot: spot.message?.export_job||''};"""}]
 
 
 def judge(params, results, camera_code=None):
@@ -50,18 +52,30 @@ def judge(params, results, camera_code=None):
     ]
 
 
+def cleanup(lab, manifest, params):
+    lab.python(manifest["site"], f"""
+from pearnly_erp_portal.masters import company as companies
+frappe.set_user({USER!r})
+companies.set_active_company({company(manifest)!r})
+frappe.db.commit()
+print(json.dumps({{"ok": True}}))
+""")
+
+
 def verify(lab, manifest, params, camera_code=None):
     site = manifest["site"]
     out = lab.python(site, f"""
 import requests
 from pearnly_core.exports import link
+from pearnly_erp_portal.masters import company as companies
 from frappe.deferred_insert import save_to_db
 frappe.set_user({USER!r})
-job = frappe.get_all("Pearnly Export", filters={{"user": {USER!r}, "status": "done"}}, pluck="name", order_by="creation desc", limit_page_length=1)[0]
+spot = frappe.get_all("Pearnly Export", filters={{"user": {USER!r}, "status": "done", "build_method": ["like", "%.given"]}}, pluck="name", order_by="creation desc", limit_page_length=1)[0]
+job = frappe.get_all("Pearnly Export", filters={{"user": {USER!r}, "status": "done", "build_method": ["not like", "%.given"]}}, pluck="name", order_by="creation desc", limit_page_length=1)[0]
 token = link.make(job)["url"].split("#")[1]
 wrong = token[:-1] + ("0" if token[-1] != "0" else "1")
-def get(path, token=""):
-    return requests.get("http://127.0.0.1:8000" + path, headers={{"Host": {site!r}, "Cookie": link.COOKIE + "=" + token}}, timeout=60)
+def get(path, token="", **headers):
+    return requests.get("http://127.0.0.1:8000" + path, headers={{"Host": {site!r}, "Cookie": link.COOKIE + "=" + token, **headers}}, timeout=60)
 page = get(link.PAGE)
 api = "/api/method/pearnly_core.exports.api.fetch"
 out = {{"page": [page.status_code, link.COOKIE + "=" in page.text, "{{{{" in page.text], "wrong": get(api, wrong).status_code, "none": get(api).status_code,
@@ -70,6 +84,28 @@ for _time in range(link.LIMIT + 1):
     got = get(api, token)
     out["right"].append([got.status_code, got.content[:2] == b"PK"])
     out["who"] = got.cookies.get("user_id") or out["who"]
+# 公司写在签名里：在甲公司做的，切到乙之后旧地址取不到、新地址不给（请求头带甲也不行）；切回来照常。后台做的、当场做好的一样
+A, B = {company(manifest)!r}, frappe.get_all("ERP Company", filters={{"is_active": 1, "name": ["!=", {company(manifest)!r}]}}, pluck="name", limit_page_length=1)[0]
+def use(company):
+    companies.set_active_company(company)
+    frappe.db.commit()
+def fresh(name):
+    try:
+        return link.make(name)["url"].split("#")[1]
+    except frappe.PermissionError as error:
+        return "refused: " + str(error)
+real, out["company"] = link.time.time, {{}}
+for kind, name in (("queued", job), ("spot", spot)):
+    link.time.time = lambda: real() + 60  # 与上面那几个地址的到期时刻不同：各有各的次数
+    mine = fresh(name)
+    before = get(api, mine)
+    use(B)
+    after, header, again = get(api, mine), get(api, mine, **{{"X-Pearnly-Company": A}}), fresh(name)
+    use(A)
+    link.time.time = lambda: real() - link.LIFE - 5
+    old = fresh(name)
+    link.time.time = real
+    out["company"][kind] = [before.status_code, before.content[:2] == b"PK", after.status_code, header.status_code, again, get(api, mine).status_code, get(api, old).status_code]
 frappe.set_user("Administrator")
 save_to_db()
 frappe.db.commit()
@@ -81,6 +117,9 @@ print(json.dumps(out))
         {"case": "the page opens without signing in and has its values filled in", "saved": out["page"], "ok": out["page"] == [200, True, False]},
         {"case": "the address gives the file a few times, then no more; a changed or missing signature gives nothing",
          "saved": out, "ok": out["right"] == [[200, True]] * out["limit"] + [[403, False]] and out["wrong"] == out["none"] == 403},
-        {"case": "the phone's browser is still nobody afterwards, and every download is noted", "saved": out,
-         "ok": out["who"] in ("", "Guest") and out["noted"] == out["limit"]},
+        {"case": "the phone's browser is still nobody afterwards, and every download is noted (two more for the company check below)", "saved": out,
+         "ok": out["who"] in ("", "Guest") and out["noted"] == out["limit"] + 2},
+        {"case": "the address belongs to the company the file was made in: after switching it gives nothing and no new one is made, a request header does not help; back again it works; an old one has expired",
+         "saved": out["company"], "ok": set(out["company"]) == {"queued", "spot"} and all(
+             row[:4] == [200, True, 403, 403] and row[4].startswith("refused: ") and row[5:] == [200, 403] for row in out["company"].values())},
     ]

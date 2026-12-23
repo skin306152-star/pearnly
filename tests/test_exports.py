@@ -23,6 +23,7 @@ if Path("/home/frappe/frappe-bench/sites").is_dir():
     os.chdir("/home/frappe/frappe-bench/sites")
 
 import frappe  # noqa: E402
+from redis.exceptions import ConnectionError as RedisConnectionError  # noqa: E402
 
 from pearnly_core.exports import link, service  # noqa: E402
 
@@ -72,6 +73,7 @@ class Harness(unittest.TestCase):
         self.folder = tempfile.mkdtemp()
         self.conf = {}
         self.roles, self.permitted = {"Desk User", "Reader", "All Records"}, []  # 本人的角色、User Permission（(DocType, 值)）
+        self.company = "CO-A"  # 本人此刻在哪家公司（产品在 hooks 里点名的那个函数回的）
 
         def get_doc(body):
             db = self.db
@@ -95,6 +97,7 @@ class Harness(unittest.TestCase):
             "publish_realtime": lambda event, message, user=None, **kwargs: self.pushed.append((event, message, user)),
             "set_user": lambda user: setattr(self.session, "user", user),
             "get_site_path": lambda *parts: os.path.join(self.folder, *parts[1:]),
+            "get_hooks": lambda name=None, **kwargs: ["here"] if name == "pearnly_export_company" else [],
             "log_error": lambda **kwargs: None, "conf": self.conf, "get_roles": lambda user=None: sorted(self.roles),
         }
         for name, value in patches.items():
@@ -104,7 +107,7 @@ class Harness(unittest.TestCase):
         p = patch.object(service, "now_datetime", datetime.now)  # 系统时区要读站点设置
         p.start()
         self.addCleanup(p.stop)
-        self.functions = {}
+        self.functions = {"here": lambda page=True: self.company}
         real = frappe.get_attr
         p = patch.object(service.frappe, "get_attr", lambda path: self.functions.get(path) or real(path))
         p.start()
@@ -298,11 +301,15 @@ class CoreExports(Harness):
             service.download(job)
 
     # ── 从 LINE 打开的网页（D-73）──
-    def phone(self, token, enabled=1):
-        """手机自己的浏览器（没登录）拿着签名来取。"""
+    @staticmethod
+    def sign(job, user, company, expires):
+        return hashlib.sha256(f"{job}|{user}|{company}|{expires}".encode()).hexdigest()
+
+    def phone(self, token, enabled=1, who="Guest"):
+        """手机自己的浏览器（没登录，或登录着 ``who``）拿着签名来取。"""
         counts = self.__dict__.setdefault("counts", {})
         self.db.rows[USER] = {"enabled": enabled}
-        self.session.user, self.session.sid, self.session.data = "Guest", "Guest", {}
+        self.session.user, self.session.sid, self.session.data = who, who, {}
         frappe.local.response = frappe._dict()
         with patch.object(link, "_taken", lambda signature: counts.__setitem__(signature, counts.get(signature, 0) + 1) or counts[signature]), \
                 patch.object(link, "make_access_log", lambda **kw: self.__dict__.setdefault("noted", []).append((self.session.user, kw["document"]))), \
@@ -311,12 +318,12 @@ class CoreExports(Harness):
                 link.fetch()
                 return frappe.local.response.filecontent
             finally:
-                self.assertEqual((self.session.user, self.session.sid), ("Guest", "Guest"))  # 取完还是没登录
+                self.assertEqual((self.session.user, self.session.sid), (who, who))  # 取完还是原来那个人（多半没登录）
                 self.session.user = USER
 
     def test_a_phone_browser_gets_the_file_with_the_address_and_nothing_in_the_logged_part(self):
         job = self.queued_job()
-        with patch.object(link, "_signature", lambda job, user, expires: hashlib.sha256(f"{job}|{user}|{expires}".encode()).hexdigest()):
+        with patch.object(link, "_signature", self.sign):
             found = link.make(job)
             path, token = found["url"].split("#")
             self.assertEqual((found["filename"], path.split("?")[0]), ("a.xlsx", link.PAGE))
@@ -329,7 +336,7 @@ class CoreExports(Harness):
 
     def test_a_wrong_old_or_narrowed_address_gets_nothing(self):
         job = self.queued_job()
-        with patch.object(link, "_signature", lambda job, user, expires: hashlib.sha256(f"{job}|{user}|{expires}".encode()).hexdigest()):
+        with patch.object(link, "_signature", self.sign):
             token = link.make(job)["url"].split("#")[1]
             number, expires, signature = token.split(".")
             for wrong in ("", "x", f"{number}.{int(expires) + 60}.{signature}", f"{'0' * 32}.{expires}.{signature}", token + "0"):
@@ -337,6 +344,9 @@ class CoreExports(Harness):
                     self.phone(wrong)
             with self.assertRaises(frappe.PermissionError):
                 self.phone(token, enabled=0)  # 人停用了
+            with self.assertRaises(frappe.PermissionError):
+                self.phone(token, who=OTHER)  # 别人登录着的浏览器拿到了地址
+            self.assertEqual(self.phone(token, who=USER), b"PK-file")
             with patch.object(link.time, "time", lambda: int(expires) + 1), self.assertRaises(frappe.PermissionError):
                 self.phone(token)
             self.assertEqual(self.phone(token), b"PK-file")
@@ -346,6 +356,77 @@ class CoreExports(Harness):
             self.session.user = OTHER
             with self.assertRaises(frappe.PermissionError):
                 link.make(job)
+
+    def test_the_address_belongs_to_the_company_the_file_was_made_in(self):
+        """主会话 12-24：公司写进签名。后台做的与当场做好的都一样：切到另一家，旧地址取不到、新地址也不给；切回来照常。"""
+        self.functions[service.HERE + "given"] = service.given
+        with patch.object(link, "from_line", lambda: True), \
+                patch.object(service.frappe, "request", SimpleNamespace(method="POST"), create=True):
+            spot = service.give("template.xlsx", b"PK-file")["export_job"]
+        for job in (self.queued_job(), spot):
+            with self.subTest(job=job), patch.object(link, "_signature", self.sign):
+                self.company = "CO-A"
+                token = link.make(job)["url"].split("#")[1]
+                self.assertEqual(self.phone(token), b"PK-file")
+                self.company = "CO-B"
+                for refused in (lambda: self.phone(token), lambda: link.make(job)):
+                    with self.assertRaises(frappe.PermissionError) as error:
+                        refused()
+                    self.assertIn("The company has changed", str(error.exception))
+                self.company = ""  # 一家都不能用了
+                with self.assertRaises(frappe.PermissionError):
+                    self.phone(token)
+                self.company = "CO-A"
+                self.assertEqual(self.phone(token), b"PK-file")
+                row = self.db.rows[job]
+                seen = json.loads(row["scope"])
+                self.company = "CO-B"
+                row["scope"] = json.dumps({**seen, "company": "CO-B"})  # 签名认的是导出时那家：任务上的公司换了，地址也就不对
+                with self.assertRaises(frappe.PermissionError) as error:
+                    self.phone(token)
+                self.assertIn("expired", str(error.exception))
+                row["scope"] = json.dumps({key: value for key, value in seen.items() if key != "company"})  # 没记下是哪家的
+                with self.assertRaises(frappe.PermissionError):
+                    link.make(job)
+
+    def test_a_new_address_checks_the_permission_again(self):
+        self.register(size=service.DEFAULT_SYNC_ROWS + 1)
+        job = self.queued_job()
+        with patch.object(link, "_signature", self.sign):
+            link.make(job)
+            for name in [name for name in self.functions if name not in ("here",)]:
+                self.functions[name] = denied  # 功能权限被收回：数行那一步就拒
+            with self.assertRaises(frappe.PermissionError):
+                link.make(job)
+
+    def test_downloads_that_cannot_be_counted_are_refused(self):
+        class Down:
+            make_key = staticmethod(lambda key: key)
+
+            def incrby(self, key, by):
+                raise RedisConnectionError("down")
+
+        class HalfDown(Down):
+            incrby = staticmethod(lambda key, by: 1)
+
+            def expire(self, key, seconds):
+                raise RedisConnectionError("down")
+
+        quiet = SimpleNamespace(exception=lambda *args, **kwargs: None, error=lambda *args, **kwargs: None)
+        for cache in (Down(), HalfDown()):
+            with self.subTest(type(cache).__name__), patch.object(link.frappe, "cache", cache, create=True), \
+                    patch.object(link.frappe, "logger", lambda *args, **kwargs: quiet), self.assertRaises(frappe.PermissionError):
+                link._taken("a" * 64)
+
+    def test_the_signature_covers_the_file_the_person_the_company_and_the_time(self):
+        with patch("frappe.utils.password.get_encryption_key", lambda: "site-key"):
+            asked = ("job", USER, "CO-A", 100)
+            right = link._signature(*asked)
+            self.assertEqual(right, link._signature(*asked))
+            for at, other in enumerate(("job2", OTHER, "CO-B", 101)):
+                self.assertNotEqual(right, link._signature(*(other if at == place else value for place, value in enumerate(asked))))
+            # 分隔不会混：一项的结尾挪到下一项开头，签名不同
+            self.assertNotEqual(link._signature("a", "b\nc", "d", 1), link._signature("a\nb", "c", "d", 1))
 
     def test_line_never_gets_a_file_on_the_spot(self):
         self.register(size=1)

@@ -36,8 +36,16 @@ def web(*, count, build, args=None, filename, content_type=None):
 
 def deliver(company, *, count, build, args, filename, content_type) -> dict:
     """``count`` / ``build`` = 网页导出接口点名的那两个函数。"""
-    return export_files.deliver(count=HERE + "count", build=HERE + "build", filename=filename, content_type=content_type,
-                                args=_args(company, count, build, args))
+    with companies.acting(company):  # 导出记录上的公司（:func:`current`）也是对话的那家
+        return export_files.deliver(count=HERE + "count", build=HERE + "build", filename=filename, content_type=content_type,
+                                    args=_args(company, count, build, args))
 
 
-__all__ = ["build", "count", "deliver", "web"]
+def current(page=True) -> str:
+    """（hooks ``pearnly_export_company``）本人此刻在哪家公司，一家都没有回空串。``page=False`` 只认本人选着的那家，不认请求头。"""
+    if not companies.allowed_companies():
+        return ""
+    return companies.active_company() if page else companies.selected_company()
+
+
+__all__ = ["build", "count", "current", "deliver", "web"]

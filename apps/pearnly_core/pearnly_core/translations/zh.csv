@@ -933,6 +933,7 @@ The bind code has expired — please regenerate,绑定码已过期，请重新�
 "The camera could not start. Try again, or enter the code.",相机无法启动。请重试，或手动输入编码。
 The camera is being used by another app. Close that app and try again.,相机正被其他应用占用。请关闭该应用后重试。
 The chosen account {0} cannot be posted in Express. Choose another account,所选科目 {0} 在 Express 中不能记账，请另选科目
+The company has changed. Export the file again.,公司已切换，请重新导出。
 The control plane is not affected,控制面不受影响
 The current password is wrong,当前密码不正确
 The customer records with this tax ID have a different branch from the document. Select one or create one.,此税号的客户档案分店号与票面不同，请选择对应档案或新建。

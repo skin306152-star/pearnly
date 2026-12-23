@@ -1312,3 +1312,4 @@ Not enough storage space. The export could not be created.	存储空间不足，
 Your permissions have changed. Export the file again.	权限已变更，请重新导出。	สิทธิ์การใช้งานมีการเปลี่ยนแปลง กรุณาส่งออกใหม่	権限が変更されました。もう一度エクスポートしてください。
 The record changed. Reload it before saving.	记录已被修改，请重新加载后再保存。	รายการมีการเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนบันทึก	レコードが変更されました。再読み込みしてから保存してください。	
 Download	下载	ดาวน์โหลด	ダウンロード
+The company has changed. Export the file again.	公司已切换，请重新导出。	บริษัทมีการเปลี่ยนแปลง กรุณาส่งออกใหม่	会社が変更されました。もう一度エクスポートしてください。	

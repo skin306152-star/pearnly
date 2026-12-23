@@ -209,7 +209,7 @@ def status(job):
     return {"job": row.name, "status": row.status, "error": (row.error or "") if row.status == "failed" else ""}
 
 
-def _ready(job):
+def ready(job):
     """本人做好的那条任务；没做好、过期、权限被收回的拒。"""
     row = own(job)
     if row.status != "done" or not row.file_key:
@@ -221,7 +221,7 @@ def _ready(job):
 
 def read(job) -> tuple:
     """本人做好的那份：``(文件名, 内容, 类型)``；下载与引导卡放进对话同用。没做好、过期、权限被收回的拒。"""
-    return _content(_ready(job))
+    return _content(ready(job))
 
 
 def _content(row) -> tuple:
@@ -234,7 +234,7 @@ def _content(row) -> tuple:
 
 
 def download(job):
-    row = _ready(job)
+    row = ready(job)
     if row.file_key == row.name:  # 分段做的（`exports.stepped`）：可能很大，从磁盘分段发
         from pearnly_core.exports import stepped
 
@@ -300,5 +300,5 @@ def encode_filename(response):
 
 
 __all__ = ["DEFAULT_SYNC_ROWS", "DOCTYPE", "DOWNLOAD_TYPES", "EVENT", "deliver", "download", "encode_filename", "enqueue",
-           "failure_text", "give", "given", "own", "read",
+           "failure_text", "give", "given", "own", "read", "ready",
            "respond", "run", "status", "sweep", "sync_rows", "unpack"]

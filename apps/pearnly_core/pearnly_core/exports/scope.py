@@ -6,28 +6,47 @@
 - User Permission：限定在哪几家公司。一条都没有 = 不限。
 
 少了任何一样就算变窄。收掉的若是与这份导出无关的岗位也会拒：重新导出一次就有，不去猜哪个岗位管哪份导出。
+
+一起记下的还有是在哪家公司导出的（:func:`made_in`）：它不参加「变窄」的比较，只给从 LINE 打开的下载地址用（`exports.link`，D-73）。
 """
 import json
 
 import frappe
 
 
-def snapshot(user=None) -> str:
-    """``{"roles": […], "only": {DocType: [值…]}}`` 的文本；同样的权限写出来一样（分段导出拿它认「同一条任务」）。"""
+def company(page=True) -> str:
+    """本人此刻在哪家公司：分公司的产品在 hooks ``pearnly_export_company`` 点名一个函数；不分公司的（Cowork、DMS）没有，回空串。
+    ``page=False`` 不认请求自己带的公司（页面级当前公司的请求头），给没登录就能调的下载口用。"""
+    for path in frappe.get_hooks("pearnly_export_company"):
+        return str(frappe.get_attr(path)(page=page) or "")
+    return ""
+
+
+def made_in(seen):
+    """``seen``（:func:`snapshot`）是在哪家公司导出的；没记下的回 ``None``。"""
+    return json.loads(seen or "{}").get("company")
+
+
+def snapshot() -> str:
+    """发起那一刻的 :func:`_seen` 加上公司，``{"roles": […], "only": {DocType: [值…]}, "company": 公司}`` 的文本；同样的权限、同一家公司
+    写出来一样（分段导出拿它认「同一条任务」）。"""
+    return json.dumps({**_seen(), "company": company()}, ensure_ascii=False, sort_keys=True)
+
+
+def _seen(user=None) -> dict:
     user = user or frappe.session.user
     only = {}
     for row in frappe.get_all("User Permission", filters={"user": user}, fields=["allow", "for_value"],  # bounded: 一个人的公司限定
                               limit_page_length=0):
         only.setdefault(row.allow, set()).add(row.for_value)
-    return json.dumps({"roles": sorted(set(frappe.get_roles(user))), "only": {key: sorted(values) for key, values in only.items()}},
-                      ensure_ascii=False, sort_keys=True)
+    return {"roles": sorted(set(frappe.get_roles(user))), "only": {key: sorted(values) for key, values in only.items()}}
 
 
 def narrowed(before, user=None) -> bool:
     """现在比发起时（:func:`snapshot`）窄了吗。没记下的（换上这一版之前发起的）按变窄算：最多一小时，重新导出一次。"""
     if not before:
         return True
-    before, now = json.loads(before), json.loads(snapshot(user))
+    before, now = json.loads(before), _seen(user)
     if set(before["roles"]) - set(now["roles"]):
         return True
     for doctype, allowed in now["only"].items():
@@ -37,4 +56,4 @@ def narrowed(before, user=None) -> bool:
     return False
 
 
-__all__ = ["narrowed", "snapshot"]
+__all__ = ["company", "made_in", "narrowed", "snapshot"]
