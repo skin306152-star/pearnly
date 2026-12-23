@@ -70,16 +70,19 @@ def forget():
 forget()
 DT = {{"purchase": "Purchase Document", "sales": "ERP Sales Document"}}
 documents, intakes = [], []
+from pearnly_core.tax_documents.amounts import valid_tax_id
+OWN = frappe.db.get_value("ERP Company", company, "tax_id") or ""
+OWN = OWN if valid_tax_id(OWN) else "0994000777001"
 def receive(direction, source="cc", **kw):
     t = uuid.uuid4().hex[:8]
     file = frappe.get_doc({{"doctype": "File", "file_name": "ud-%s.png" % t, "is_private": 1, "content": base64.b64decode({PIXEL!r})}}).insert(ignore_permissions=True)
     them = ({{"buyer_name": "Flow undecided", "buyer_tax_id": {TAX!r}, "party_type": "company", "doc_kind": "receipt", "vat_rate": 7}} if direction == "sales"
             else {{"supplier_name": "Flow undecided", "supplier_tax_id": {TAX!r}, "doc_kind": "purchase_invoice", "doc_no": "UD-" + t,
-                  "buyer_name": "Us", "buyer_tax_id": frappe.db.get_value("ERP Company", company, "tax_id")}})
+                  "buyer_name": "Us", "buyer_tax_id": OWN}})
     result = {{"doc_date": frappe.utils.nowdate(), "document_type": "tax_invoice", "has_vat": True, "read_has_vat": True, "price_mode": "exclusive",
               "price_includes_vat": 0, "printed": {{"subtotal": "100", "vat": "7", "total": "107"}}, **them,
               "lines": [{{"item_type": "service", "description": "Flow service", "qty": 1, "unit_price": 100, "vat_rate": 7}}], **kw}}
-    if direction == "purchase": recognition._finish(result)
+    if direction == "purchase": recognition._finish(result); result = recognition._against_own(result, OWN)
     chosen = {{"lines": [{{"item_type": "service", "product": None, "new": False, "decided": True}} for _row in result["lines"]]}}
     n = frappe.get_doc({{"doctype": intake.DOCTYPE, "status": intake.READY, "direction": direction, "sent_by": {USER!r}, "language": "en", "media_type": "image",
         "company": company, "party": "@doc", "source": source, "session_id": "flow-{tag}", "is_paid": 1, "payment_method": "cash", "source_file": file.file_url,
@@ -113,6 +116,14 @@ a, b = receive("purchase", **NONE), receive("purchase", **NONE)
 out["buy_asked"] = asked(a); say(a, vat="expense", payment="credit"); out["buy_expense"] = submit("purchase", a); out["buy_next"] = asked(b)
 say(b, vat="claim"); out["buy_claim"] = submit("purchase", b)
 c = receive("purchase"); out["buy_read"] = [asked(c), submit("purchase", c)]
+# 买方是别家公司（D-52）：问这一张
+OTHER = {{"buyer_name": "Other company", "buyer_tax_id": "0105561000071"}}
+o1, o2 = receive("purchase", **OTHER), receive("purchase", **OTHER)
+out["other"] = [asked(o1), (say(o1, vat="claim", payment="credit"), submit("purchase", o1))[1], asked(o2), (say(o2, vat="expense"), submit("purchase", o2))[1]]
+# 票上没写付款（用户 12-23 都不预选）：不答不写；答过一次这家不再问
+forget(); u1, u2 = receive("purchase"), receive("purchase")
+out["unwritten"] = [asked(u1), submit("purchase", u1)]; say(u1, payment="credit"); out["unwritten"] += [submit("purchase", u1), asked(u2), submit("purchase", u2)]
+forget()
 out["open"] = receive("purchase", **NONE)
 # 缺客户
 d = receive("sales", **NONE); out["sell_asked"] = asked(d); say(d, payment="credit"); out["sell_unanswered"] = submit("sales", d)
@@ -221,6 +232,12 @@ def judge(params, results, camera_code=None):
         {"case": "缺买方：问、不预选；记费用 → 税 0；同一家下一张照样问；抵 → 税 7", "seen": [p["buy_asked"], p["buy_expense"], p["buy_next"], p["buy_claim"]],
          "ok": vat_asked(p["buy_asked"]) == [["vat", "", ""]] and same(p["buy_expense"], payment="credit", vat=0)
          and vat_asked(p["buy_next"]) == [["vat", "", ""]] and same(p["buy_claim"], payment="credit", vat=7)},
+        {"case": "买方是别家公司：问、不预选；抵 → 税 7；下一张照样问；记费用 → 税 0", "seen": p["other"],
+         "ok": vat_asked(p["other"][0]) == [["vat", "", ""]] and same(p["other"][1], payment="credit", vat=7)
+         and vat_asked(p["other"][2]) == [["vat", "", ""]] and same(p["other"][3], payment="credit", vat=0)},
+        {"case": "票上没写付款：问、不预选、不答不写；答过一次，同一家下一张不再问、照记住的写", "seen": p["unwritten"],
+         "ok": ["payment", "", ""] in p["unwritten"][0] and bool(p["unwritten"][1].get("stop")) and same(p["unwritten"][2], payment="credit")
+         and ["payment", "credit", "remembered"] in p["unwritten"][3] and same(p["unwritten"][4], payment="credit")},
         {"case": "读到买方的不问抵不抵", "seen": p["buy_read"], "ok": vat_asked(p["buy_read"][0]) == []},
         {"case": "缺客户的税票：问、不预选；没选提交不了；选散客 → 账套的现金客户", "seen": [p["sell_asked"], p["sell_unanswered"], p["sell_walk_in"]],
          "ok": ["party", "", ""] in p["sell_asked"] and bool(p["sell_unanswered"].get("stop"))

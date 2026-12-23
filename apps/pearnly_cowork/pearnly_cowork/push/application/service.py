@@ -230,11 +230,11 @@ def prepare(history, connection, request_key, expected_history_version, expected
             frappe.throw(_("push.prior_document_number_missing"))
     pages = history_value.get("pages") or []
     primary = primary_page(pages)
-    fields = choice_rules.ticket_fields(primary.get("fields"), doc.name)
-    seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     flat = flatten_history_for_mrerp(history_value)
     invoice_date = parse_invoice_date(flat.get('invoice_date') or (flat.get('fields') or {}).get('date'))
     account_tax = _account_tax(_account_row(loaded, target))
+    fields = choice_rules.ticket_fields(primary.get("fields"), doc.name, _own_tax_ids(own_tax, own_company_name, account_tax))
+    seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     direction = resolve_account_direction(flat, history_value, own_tax_id=own_tax, account_tax_id=account_tax)
     _require_matching_account(loaded, target, fields, invoice_date)
     if direction and not explicit_direction(flat, history_value):
@@ -525,7 +525,7 @@ def _company_rules(connection, account_set, account_row):
 def expensed_vat_reader():
     """→ ``(票, 主页字段, 方向) → 这张票面的税额写进账本时是不是并进成本``（卡片显示要写的税额用，12-23）。答案 = 这份账套记过的 +
     这家公司的规则，同推送判定；一批单内同一份账套只取一次。推往哪还没定的回 False。"""
-    kept = {}
+    kept, owns = {}, {}
 
     def expensed(doc, fields, direction) -> bool:
         connection, account_set = doc.get("push_connection"), doc.get("push_account_set")
@@ -537,7 +537,11 @@ def expensed_vat_reader():
             merged, _sources = decide_rules.company_choices.overlay(choice_store.remembered(connection, account_set),
                                                                     (company or {}).get("rules") or (), (company or {}).get("branch") or "")
             kept[key] = merged.get("vat") or {}
-        return choice_rules.expensed_vat(choice_rules.ticket_fields(fields, doc.get("name")), kept[key])
+        own = (doc.get("workspace"), *key)
+        if own not in owns:
+            found = own_company.resolve(doc.get("workspace"), connection=connection, account_set=account_set)
+            owns[own] = _own_tax_ids(found[0], found[2])
+        return choice_rules.expensed_vat(choice_rules.ticket_fields(fields, doc.get("name"), owns[own]), kept[key])
 
     return expensed
 
@@ -736,8 +740,8 @@ def _mrerp_questions(doc, loaded, account_set, *, fixed=None) -> dict:
     from pearnly_cowork.push.mrerp import questions
 
     history_value = storage.project(doc)
-    fields = choice_rules.ticket_fields(primary_page(history_value.get("pages") or []).get("fields"), doc.name)
-    own = own_company.tax(doc.workspace, connection=loaded.doc.name, account_set=account_set)
+    own, own_id = _own_tax(doc, loaded.doc.name, account_set)
+    fields = choice_rules.ticket_fields(primary_page(history_value.get("pages") or []).get("fields"), doc.name, _own_tax_ids(own, own_id))
     direction = resolve_account_direction(flatten_history_for_mrerp(history_value), history_value, own_tax_id=own, account_tax_id=None) or ""
     return {**questions.view(doc, fields, direction, loaded.doc.name, account_set, fixed=fixed, original=original_url(doc)),
             "fields": fields, "direction": direction}
@@ -1223,16 +1227,16 @@ def _express_context(doc, loaded, account_set_key):
     except TargetSelectionError as error:
         frappe.throw(_(error.code), frappe.PermissionError if error.status_code == 403 else frappe.ValidationError)
     selected = endpoint_with_account_choice(deepcopy(loaded.endpoint), choice)
-    own_tax = _own_tax(doc, loaded.doc.name, target.account_set)[0]
+    own_tax, own_id = _own_tax(doc, loaded.doc.name, target.account_set)
     history_value = storage.project(doc, warn=not reuse.active())  # 一批单一起判定用不到疑似重复提醒，不逐张查
     history_value.update(id=doc.name, client_id=doc.client or None,
         tenant_id=loaded.access.tenant_id, workspace_client_id=doc.workspace)
     pages = history_value.get("pages") or []
     primary = primary_page(pages)
-    fields = choice_rules.ticket_fields(primary.get("fields"), doc.name)
     flat = flatten_history_for_mrerp(history_value)
     invoice_date = parse_invoice_date(flat.get('invoice_date') or (flat.get('fields') or {}).get('date'))
     account_row = _account_row(loaded, target)
+    fields = choice_rules.ticket_fields(primary.get("fields"), doc.name, _own_tax_ids(own_tax, own_id, _account_tax(account_row)))
     direction = resolve_account_direction(flat, history_value, own_tax_id=own_tax,
                                           account_tax_id=_account_tax(account_row))
     seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
@@ -1259,6 +1263,12 @@ def _own_tax(doc, connection, account_set, *, lock=False) -> tuple:
         frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id", for_update=True)
     found = own_company.resolve(doc.workspace, connection=connection, account_set=account_set)
     return found[0], found[2]
+
+
+def _own_tax_ids(own_tax, company, account_tax="") -> tuple:
+    """判票面买方是不是别家公司时拿来比的本公司税号：这份账套归到的公司的、账套自己上报的。归不到公司、只剩工作空间税号的不拿来比
+    （事务所的工作空间管几家客户公司，它的税号不是这家的；比了每张票都要问，12-23）。"""
+    return tuple(tax for tax in (own_tax if company else "", account_tax) if tax)
 
 
 def mrerp_basis(doc, loaded, account_set_key, catalog_request_id=None, catalog_revision=None, *, lock=True):

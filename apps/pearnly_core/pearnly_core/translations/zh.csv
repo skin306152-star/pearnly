@@ -933,6 +933,7 @@ The balance grows once the platform confirms the transfer.,平台确认到账后
 The barcode reader could not load. Refresh the page and try again.,扫码组件加载失败。请刷新页面后重试。
 The billing service returned HTTP {0},计费服务返回 HTTP {0}
 The bind code has expired — please regenerate,绑定码已过期，请重新生成
+The buyer is not this company. Select whether to claim input VAT or record it as an expense.,买方不是本公司，请选择抵扣进项税或记入费用。
 "The camera cannot open inside LINE. Tap Open in browser, or allow the camera for LINE in the phone settings and try again.",在 LINE 里打不开相机。请点「用浏览器打开」，或在手机设置里允许 LINE 使用相机后重试。
 "The camera could not start. Try again, or enter the code.",相机无法启动。请重试，或手动输入编码。
 The camera is being used by another app. Close that app and try again.,相机正被其他应用占用。请关闭该应用后重试。
@@ -1241,6 +1242,7 @@ choice.why.unit,无法确定这件新物料的单位，请选择单位。
 choice.why.unit_existing,票面单位不是该物料的单位，请选择单位或填写换算。
 choice.why.vat,这张小票印有税额，请选择抵扣进项税或记入费用。
 choice.why.vat_buyer,未读到买方，请选择抵扣进项税或记入费用。
+choice.why.vat_other_buyer,买方不是本公司，请选择抵扣进项税或记入费用。
 common.backHome,回到首页
 common.cancel,取消
 common.col.date,日期
