@@ -237,20 +237,13 @@ def _stopped(doc, result, found) -> str | None:
                                   result.get(checks.CONFIRMED_TOTAL))
 
 
-def _follows(result, agreed) -> bool:
-    """改了数后合计跟着人改的走：改之前对得上票面（``agreed``），或先前已经这样确认过。"""
-    from pearnly_erp_portal.recognition import checks
-
-    return agreed or checks.CONFIRMED_TOTAL in result
-
-
 def _confirm_total(doc, result, agreed) -> None:
-    """改了数量 / 单价 / 加删行之后：改之前合计对得上票面的（``agreed``，或先前已经这样确认过），差额就是人改出来的，记下改后的合计，
+    """改了数量 / 单价 / 加删行之后：改之前合计对得上票面的（``agreed``），差额就是人改出来的，记下改后的合计，
     写账按它（用户 11-09「可就地改、确定才录入」，D-23）。改之前就对不上的（读错、缺页）不记，照旧核票面合计。"""
     from pearnly_erp_portal.integrations import intake as chat_intake
     from pearnly_erp_portal.recognition import checks
 
-    if _follows(result, agreed):
+    if agreed:
         result[checks.CONFIRMED_TOTAL] = chat_intake.totals(doc, result).get("grand_total") or 0
 
 
@@ -258,7 +251,7 @@ def _keep_read(result, agreed) -> None:
     """第一次改数之前把识别读到的明细留一份：小票「抵不抵」重算时按它判（`purchasing.recognition.with_vat_choice`）。"""
     from pearnly_erp_portal.recognition import checks
 
-    if _follows(result, agreed) and checks.READ_LINES not in result:
+    if agreed and checks.READ_LINES not in result:
         result[checks.READ_LINES] = [dict(row) for row in result.get("lines") or ()]
 
 
@@ -285,7 +278,8 @@ def _row(doc_id, doc) -> dict:
     held = _stopped(doc, result, fields) if fields.get("total") is not None else None
     if held or (doc.get("source_file_name") and result.get(checks.PRINTED_BY_USER) is not None):
         # 识别读到的合计与明细对不上：写账前会停下的，这里就标出来、给「票面合计」一格改（同网页单据页那一栏），这一张先不写（D-23）
-        face[PRINTED] = card._text(checks.marks(result)["printed_total"])
+        printed = checks.marks(result)["printed_total"]
+        face[PRINTED] = "" if printed is None else f"{printed:.2f}"
     if held:
         marks["cells"][PRINTED] = card.AMOUNT
         marks["blocking"].append(PRINTED)
@@ -334,11 +328,14 @@ def edit(ctx, doc_id, field, value) -> dict:
     keys = FACE_KEYS[doc.direction]
     result = json.loads(doc.result or "{}")
     op, at = card.line_op(field)
-    before = chat_intake.totals(doc, result)
-    agreed = bool(before) and not _stopped(doc, result, before)
-    if field == PRINTED:
-        from pearnly_erp_portal.recognition import checks
+    from pearnly_erp_portal.recognition import checks
 
+    before = chat_intake.totals(doc, result)
+    # 改之前合计对不对得上（票面的，或人先前确认过的）；明细删光时合计是 0 / 算不出，记的也是 0，接着算人改的
+    agreed = bool(before) and not _stopped(doc, result, before) or (
+        checks.CONFIRMED_TOTAL in result
+        and checks.money(result[checks.CONFIRMED_TOTAL]) == checks.money(before.get("grand_total") or 0))
+    if field == PRINTED:
         value = card.amount(value)
         if not isinstance(value, Decimal) or value <= 0:
             return {"refused": BLOCKING}
@@ -352,7 +349,7 @@ def edit(ctx, doc_id, field, value) -> dict:
         lines = result.setdefault("lines", [])
         if op == "add":
             # 「不可抵扣的增值税」那一行始终在最后（`purchasing.recognition._finish`），新行加在它前面，每行的选择才不错位
-            at = len(lines) - int(bool(lines) and bool(lines[-1].get("non_claimable_vat")))
+            at = len(lines) - int(bool(lines) and bool(lines[-1].get(checks.NON_CLAIMABLE_VAT)))
             lines.insert(at, {"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细同样默认数量 1、单价 0
         elif op == card.REMOVE and at < len(lines):
             del lines[at]
