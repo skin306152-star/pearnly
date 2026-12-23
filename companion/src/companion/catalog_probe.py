@@ -156,8 +156,35 @@ def with_accounts(row: Dict[str, str], group: str, accounts: Dict[str, Tuple[str
     return {**row, **({"account": cost} if cost else {}), **({"income": income} if income else {})}
 
 
+# 库存品的包装单位（STMAS）→ 上报的键：与 ERP 整读（`express_masters._product`）同名同写法
+_PACK_FIELDS = (("sale_unit", "SQUCOD", "sale_factor", "SFACTOR"), ("purchase_unit", "PQUCOD", "purchase_factor", "PFACTOR"),
+                ("count_unit", "CQUCOD", "count_factor", "CFACTOR"))
+
+
+def item_units(value) -> Dict[str, str]:
+    """一件库存品的单位：库存单位 ``unit`` 与三个包装单位、换算（12-23，票面单位对不上时服务端据此出题）。``value(栏)`` 取这一行的值。
+    省体积：包装单位与库存单位同码、换算也是 1（或没填）的整对不带，换算是 0 或 1 的不带。没有这一栏的老表读出来是空，不带键。"""
+    from .express_masters import number
+
+    base = value("QUCOD")
+    out = {"unit": base} if base else {}
+    for unit_key, unit_field, factor_key, factor_field in _PACK_FIELDS:
+        code = value(unit_field)
+        try:
+            factor = number(value(factor_field))
+        except ValueError:
+            factor = "0"
+        if not code or (code == base and factor in ("0", "1")):
+            continue
+        out[unit_key] = code
+        if factor not in ("0", "1"):
+            out[factor_key] = factor
+    return out
+
+
 def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
-    """STMAS → ([{code,name,kind,account?,income?}], stock_master_count)。kind 按 STKTYP 是否 "0"；非库存品带挂的科目（:func:`with_accounts`）。"""
+    """STMAS → ([{code,name,kind,account?,income?,unit?…}], stock_master_count)。kind 按 STKTYP 是否 "0"；非库存品带挂的科目
+    （:func:`with_accounts`），库存品带单位（:func:`item_units`）。"""
     out: List[Dict[str, str]] = []
     stock_n = 0
     try:
@@ -179,6 +206,7 @@ def probe_products(account_dir) -> Tuple[List[Dict[str, str]], int]:
                 "code": code,
                 "name": name,
                 "kind": "stock" if is_stock else "non_stock",
+                **(item_units(lambda field, r=r: _gv(r, field)) if is_stock else {}),
             }, _gv(r, "ACCCOD"), accounts)
         )
     return out, stock_n
