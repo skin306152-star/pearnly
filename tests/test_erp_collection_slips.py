@@ -64,6 +64,13 @@ class Slips(unittest.TestCase):
         self.path = os.path.join(tempfile.mkdtemp(), "x.part")
         open(self.path, "wb").close()
 
+    def test_the_sheet_says_the_status_the_list_says(self):
+        said = [V._state(frappe._dict(row("C", status=status), reason=reason, withdraw_requested=asked)) for status, reason, asked in (
+            (contracts.DRAFT, "", 0), (contracts.QUEUED, "", 0), (contracts.WRITING, "", 1), (contracts.WRITTEN, "", 1),
+            (contracts.WITHDRAWN, "", 1))]
+        self.assertEqual(said, ["erp.collection.status.draft", contracts.STATUS_WORDS[contracts.QUEUED], contracts.WITHDRAWING,
+                                contracts.STATUS_WORDS[contracts.WRITTEN], contracts.STATUS_WORDS[contracts.WITHDRAWN]])
+
     def pack(self, params=None, more=lambda: True):
         state, done, turns = {}, False, 0
         while not done:
