@@ -17,6 +17,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from erp_purchase_due_date import CAPTURE  # noqa: E402
 from erp_lib import JS, void_documents  # noqa: E402
 from written_check_lib import same  # noqa: E402
 
@@ -205,7 +206,7 @@ print("{{}}")
 
 
 def steps(params, camera_code=None):
-    return [{"name": "编辑打开", "shot": True, "file": "1-buyer", "js": JS + f"""
+    return [{"name": "编辑打开", "shot": True, "file": "1-buyer", "js": JS + CAPTURE + f"""
 frappe.set_route('pearnly-purchase', 'line', {json.dumps(params['open'])});
 const d=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.choice&&cur_dialog, 30000);
 if(!d) return {{error:'no question'}};
@@ -219,10 +220,10 @@ const text=document.querySelector('.page-container:not([style*="display: none"])
 return {extra_line:text.includes('ภาษีซื้อที่ขอคืนไม่ได้')||[...document.querySelectorAll('input')].some(i=>i.value==='ภาษีซื้อที่ขอคืนไม่ได้'),
   ticked:[...document.querySelectorAll('[data-fieldname="has_vat"] input[type=checkbox]')].some(i=>i.checked)};"""}, {"name": "提交", "js": JS + """
 // 这条收单的付款没人定过：付款一栏空着，选已付、现金才能提交（用户 12-23；空着被拦见流程 erp.web.payment）
-const choose=async(key,value)=>{const el=await until(()=>all(`[data-fieldname="${key}"] select`).pop(),10000); if(!el) return null;
-  const was=el.value; $(el).val(value).trigger('change'); await sleep(900); return was;};
+const form=(window.__fgs||[]).filter(f=>f.fields_dict&&f.fields_dict.payment_choice&&vis(f.fields_dict.payment_choice.$wrapper[0])).pop();
+const choose=async(key,value)=>{if(!form) return null; const was=form.get_value(key)||''; await form.set_value(key,value); await sleep(900); return was;};
 const blank=[await choose('payment_choice','paid'), await choose('payment_method','cash')];
-if(blank.some(v=>v!=='')) return {error:'payment was not left blank', blank};
+if(blank.some(v=>v!=='')) return {error:'payment was not left blank '+JSON.stringify(blank)};
 const b=all('.page-head .primary-action, .page-head .btn-primary').find(e=>e.innerText.trim()===__('Submit')); if(!b) return {error:'no Submit'};
 b.click(); const left=await until(()=>frappe.get_route()[1]!=='line', 40000); await idle(); await sleep(600);
 return {went: frappe.get_route().join('/'), dialog: window.cur_dialog&&cur_dialog.display?cur_dialog.$wrapper.text().trim().slice(0,200):''};"""}]
