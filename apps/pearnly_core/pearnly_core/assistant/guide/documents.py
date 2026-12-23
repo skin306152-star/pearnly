@@ -1178,6 +1178,17 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
             text = reason_text(str(row["reason"]))
             if text:
                 row["reason_text"] = text
+    if stored.get("mode") == "operator" and doc is not None:
+        # 代录的单有了结论：照任务的单据行说，和上面的步骤行、收尾那句同一个来源（D-35；产品只说得出「单据在代录中」）。
+        # 产品已说写进账本、或在别处（单据页）又排上了的不改：任务的行等回执才更新，会比产品旧
+        from pearnly_core.express_operator import feed
+
+        for doc_id, seen in feed.outcomes(doc.session_id, write).items():
+            row = rows.get(doc_id)
+            if row and row.get("status") not in ("entered", "queued"):
+                for key in ("reason", "reason_code", "reason_text", "wait"):
+                    row.pop(key, None)
+                row.update(seen)
     out = {"status": stored.get("status") or "", "rows": [rows[doc_id] for doc_id in docs if doc_id in rows],
            "wait": bool(found.get("wait"))}
     if stored.get("mode") != "operator" and any(row.get("choose") for row in out["rows"]):

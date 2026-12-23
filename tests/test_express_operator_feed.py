@@ -375,7 +375,8 @@ class ProjectionTests(unittest.TestCase):
                     self.assertEqual((len(results), progress), (1, []))
                     value = json.loads(results[0]["content"][0]["text"])
                     self.assertEqual(value["state"], doc_state)
-                    self.assertEqual(results[0]["is_error"], doc_state == "not_done")
+                    # 结果不明不算失败（D-34：步骤标题按这个标记数「n 个失败」）
+                    self.assertEqual(results[0]["is_error"], doc_state == "not_done" and level != "unknown")
                     if doc_state == "not_done":
                         code = {"auto": "screen_locked", "auto_reported": "duplicate_ref", "human": "party_missing",
                                 "batch": "login_missing", "stopped": "stopped", "unknown": "push.result_unknown",
@@ -978,6 +979,66 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(results <= set(ids))
         self.assertTrue(any(i.startswith(f"pop_{name}_resume_") for i in ids))
         self.assertTrue(any(i.endswith("_r") and f"pop_{name}_resume_" in i for i in ids))  # 继续后那张卡收口
+
+    def test_the_result_card_reads_the_same_rows_as_the_steps(self):
+        """D-35：引导结果卡取任务的单据行（同步骤行、收尾那句）；没定下来的不给；别人的对话读不到。"""
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": f"H-{n}", "status": "sent"} for n in range(1, 6)], {}, "CCD-1", None)
+        self.state["statuses"] = {"H-1": {"state": "saved", "docnum": "RR1"}, "H-2": {"state": "not_done", "reason": REASONS["human"]},
+                                  "H-3": {"state": "not_done", "reason": "cc_desktop.result_unknown"},
+                                  "H-4": {"state": "not_done", "reason": REASONS["human"], "docnum": "RR4"}, "H-5": {"state": "queued"}}
+        self.tasks.settle(name)
+        ids = [f"H-{n}" for n in range(1, 6)]
+        reason = self.feed._reason_text("party_missing", lambda text: text)
+        self.assertEqual(self.feed.outcomes(f"op_{name}", ids), {
+            "H-1": {"status": "entered", "docnum": "RR1"}, "H-2": {"status": "failed", "reason_text": reason},
+            "H-3": {"status": "unconfirmed", "reason_text": "words:cc_desktop.result_un"},
+            "H-4": {"status": "failed", "reason_text": f"{reason} RR4"}})
+        self.assertEqual(self.feed.outcomes(f"op_{name}", ["H-1"]), {"H-1": {"status": "entered", "docnum": "RR1"}})
+        self.assertEqual((self.feed.outcomes("", ids), self.feed.outcomes(f"op_{name}", [])), ({}, {}))
+        self.state["frappe"].session.user = "b@example.com"
+        self.assertEqual(self.feed.outcomes(f"op_{name}", ids), {})
+
+    def test_the_waiting_card_keeps_its_number_once_the_others_are_entered(self):
+        """D-36（12-23 真机）：一张待处理、一张已停止，点继续、录成后，待处理那张卡的编号变回已收掉的那个，页面当成答过。"""
+        for first, second in ((REASONS["human"], REASONS["stopped"]), (REASONS["stopped"], REASONS["human"])):
+            with self.subTest(first=first):
+                self.setUp()
+                name = self.tasks.create("CO-1", "2026-10")["name"]
+                self.tasks.attach(name, [{"doc_id": d, "status": "sent"} for d in ("H-1", "H-2")], {}, "CCD-1", None)
+                seen = lambda: self.feed.project(self.state["frappe"].get_doc(TASK, name), None, TZ)  # noqa: E731
+                self.tick()
+                self.state["statuses"] = {"H-1": {"state": "not_done", "reason": first}}
+                self.tasks.settle(name)
+                self.tick()
+                self.state["statuses"]["H-2"] = {"state": "not_done", "reason": second}
+                self.tasks.settle(name)
+                self.tick()
+                halted = "H-1" if first == REASONS["stopped"] else "H-2"
+                self.state["statuses"][halted] = {"state": "queued"}
+                self.tasks.resume(name)
+                running = next(e for e in seen() if e["type"] == "session.status_running")
+                self.tick()
+                self.state["statuses"][halted] = {"state": "saved", "docnum": "RR1"}
+                self.tasks.settle(name)
+                self.assertEqual(self.feed.awaiting(seen()), running["operator_cards"])
+                self.assertEqual(len(running["operator_cards"]), 1)
+
+    def test_continue_pressed_twice_hands_in_once(self):
+        """确定 / 点继续后页面还没换掉旧卡的那一两秒里再点一次【继续】：不会多交一件（主会话 12-23 要求坐实）。"""
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": "H-1", "status": "sent"}], {}, "CCD-1", None)
+        self.tick()
+        self.state["statuses"] = {"H-1": {"state": "not_done", "reason": REASONS["stopped"]}}
+        self.tasks.settle(name)
+        self.tick()
+        self.state["statuses"] = {"H-1": {"state": "queued"}}
+        self.state["calls"].clear()
+        self.tasks.resume(name)
+        for _again in range(2):
+            with self.assertRaises(_Throw):
+                self.tasks.resume(name)
+        self.assertEqual([call[2] for call in self.state["calls"] if call[0] == "submit"], [["H-1"]])
 
     def test_stop_is_kept_only_while_the_task_is_queued_or_running(self):
         name = self.tasks.create("CO-1", "2026-10")["name"]

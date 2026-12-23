@@ -41,7 +41,7 @@
 // 还没重新开跑的那段空档，同服务端读回的状态一样算在跑（2026-10-13 iPhone：两段工具之间约 10 秒显示成已结束、出现复制按钮、
 // 发送键变回空闲）。
 
-import type { FeedEvent, GuideRunStatus, NoticeEvent, OperatorEnd, ProgressEvent, RunStatus, ToolRunStatus, ToolUseEvent, WritePlanStatus } from "./events";
+import type { FeedEvent, GuideRunStatus, NoticeEvent, OperatorEnd, OperatorRunning, ProgressEvent, RunStatus, ToolRunStatus, ToolUseEvent, WritePlanStatus } from "./events";
 import { operatorEndText, STOPPING } from "./progress";
 import { isOperatorTool, isPersisted, splitAttachmentNote } from "./events";
 import { stepDenied } from "@/lib/step-summary";
@@ -512,16 +512,38 @@ function withoutOldEnd(messages: readonly ThreadMessage[], id: string): readonly
   return next;
 }
 
-/** 代录任务停下来了（服务端 ``pop_<任务>_st_…``）：此刻还等人的卡只有它列的那几张。别的还开着的已经过时（那张单迟到的回执补上了
- *  单号、别处答过了，而收卡那条没推到），收掉不画，同重放（12-23）。 */
-function withoutPassedCards(messages: readonly ThreadMessage[], id: string, live: readonly string[]): readonly ThreadMessage[] {
+/** 代录的待答卡以服务端此刻的名单为准（停下的事件列在 event_ids，在录的列在 operator_cards），同重放：名单外还开着的已经过时
+ *  （那张单迟到的回执补上了单号、别处答过了，而收卡那条没推到），收掉不画（12-23）；名单里却已收掉的照旧画出来等人点——卡的编号
+ *  按停下的时刻算，同一个编号先收后开时，收过的留在本页，就成了「没有【重试】、状态行一直走」（D-36）。本页刚点过、结果还没回的不动。 */
+function withListedCards(state: Projection, id: string, live: readonly string[] | null): Projection {
+  if (!live) return state;  // 引擎自己的状态事件不带名单
   const task = /^(pop_.+_)st_/.exec(id)?.[1];
-  const passed = (part: ContentPart) => part.type === "tool-call" && part.result === undefined && !live.includes(part.toolCallId)
-    && !!task && part.toolCallId.startsWith(task) && (part.toolName === "operator_choose" || part.toolName === "operator_resume");
-  if (!task || !messages.some((message) => message.content.some(passed))) return messages;
-  return messages.map((message) => (message.content.some(passed)
-    ? withContent(message, message.content.map((part) => (passed(part) ? { ...(part as ToolPart), result: { text: '{"merged":true}', isError: false } } : part)))
+  const card = (part: ContentPart): part is ToolPart => part.type === "tool-call" && !!task && part.toolCallId.startsWith(task)
+    && (part.toolName === "operator_choose" || part.toolName === "operator_resume");
+  const passed = (part: ContentPart) => card(part) && part.result === undefined && !live.includes(part.toolCallId);
+  const back = (part: ContentPart) => card(part) && live.includes(part.toolCallId)
+    && (part.result !== undefined || part.run === "done");
+  const moved = (part: ContentPart) => passed(part) || back(part);
+  // 收卡那条先到、卡后到的也算（只记着答过，卡上没有结果）
+  const reopened = task ? live.filter((one) => one.startsWith(task) && (state.answeredCustomTools.has(one)
+    || state.messages.some((message) => message.content.some((part) => back(part) && (part as ToolPart).toolCallId === one)))) : [];
+  if (!reopened.length && !state.messages.some((message) => message.content.some(moved))) return state;
+  const messages = state.messages.map((message) => (message.content.some(moved)
+    ? withContent(message, message.content.map((part) => {
+      if (passed(part)) return { ...(part as ToolPart), result: { text: '{"merged":true}', isError: false } };
+      if (!back(part)) return part;
+      const { result: _result, isError: _isError, resultAt: _resultAt, approval: _approval, ...rest } = part as ToolPart;
+      return { ...rest, run: "awaiting_approval" as const };
+    }))
     : message));
+  if (!reopened.length) return { ...state, messages };
+  // 之前收掉它的那两条（结果 ``<卡>_r`` 与执行记录）忘掉：再收时编号一样，记着就收不掉了
+  const without = (ids: ReadonlySet<string>, gone: readonly string[]) => new Set([...ids].filter((one) => !gone.includes(one)));
+  return {
+    ...state, messages, seen: without(state.seen, reopened.flatMap((one) => [`${one}_r`, `ptoolrun_${one}_done`])),
+    answeredCustomTools: without(state.answeredCustomTools, reopened), confirmedIds: without(state.confirmedIds, reopened),
+    toolRuns: new Map([...state.toolRuns, ...reopened.map((one) => [one, "awaiting_approval"] as const)]),
+  };
 }
 
 /** 代录的一张单又排上了（进度比它的结论新）：旧结论撤掉，同重放。不撤的话步骤组标题还数着「1 个失败」（12-23）。 */
@@ -669,6 +691,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       // re-emits status_idle{requires_action} with the remainder (which
       // re-stamps those gates) rather than status_running; running fires
       // only after every parked id is answered.
+      state = withListedCards(state, event.id, (event as OperatorRunning).operator_cards ?? null);
       return {
         ...state,
         messages: withoutOldEnd(stripUnresolvedApprovals(state.messages), event.id),
@@ -693,12 +716,13 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
 
     case "session.status_idle": {
       const stop = event.stop_reason;
+      state = withListedCards(state, event.id, stop.type === "requires_action" ? stop.event_ids : []);
       if (stop.type !== "requires_action") {
         // The turn ended (or gave up) with no gate outstanding: any Allow/Deny
         // still on screen was abandoned (interrupted while parked).
         return {
           ...state,
-          messages: withoutPassedCards(stripUnresolvedApprovals(state.messages), event.id, []),
+          messages: stripUnresolvedApprovals(state.messages),
           isRunning: false,
           pendingApprovals: [],
           parkedIds: [],
@@ -713,7 +737,7 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       // tool the user must Allow/Deny, or a custom tool we must answer.
       // 停着等的调用里已经有了答复的（结果先到、已点过允许 / 拒绝）和还没收到的，都说明这一轮没完：算在跑（同 applyRunStatus）。
       state = { ...state, progress: withoutStopping(state.progress) };
-      const messages = draft(withoutPassedCards(state.messages, event.id, stop.event_ids));
+      const messages = draft(state.messages);
       const pendingApprovals: string[] = [];
       const pendingCustomTools: string[] = [];
       const parkedIds = [...stop.event_ids];
