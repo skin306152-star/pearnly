@@ -554,7 +554,7 @@ def unfit_line(reason) -> List[str]:
 
 
 def storable(value: Decimal) -> bool:
-    """这个数原样进得了 Express 的数量栏（小数不超过 :data:`STORED_DECIMALS` 位）。"""
+    """这个数原样进得了 Express 的数量 / 换算率栏（小数不超过 :data:`STORED_DECIMALS` 位）。"""
     return -value.normalize().as_tuple().exponent <= STORED_DECIMALS
 
 
@@ -575,6 +575,8 @@ def answer_problem(question: Mapping[str, Any], value) -> str:
     except (InvalidOperation, ValueError):
         return "entry_not_a_number"
     if not amount.is_finite() or ("min_exclusive" in entry and amount <= _dec(entry["min_exclusive"])):
+        return "entry_out_of_range"
+    if code == FACTOR and not storable(amount):
         return "entry_out_of_range"
     return ""
 

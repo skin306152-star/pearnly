@@ -19,6 +19,7 @@ from pearnly_core.express_rules.push import book_questions as rules
 from pearnly_core.express_rules.push.common import PACK_LINES_VERSION, STOCK_ITEM_MODES
 
 BASE_UNIT = "base_unit"
+# 写不进的原因：与桌面版同一个码、同「[码] 原文」的写法（ERP 只认带方括号的，同 `mrerp.new_units.STOP`），两个产品都有这一句
 _CENT = Decimal("0.01")
 
 
@@ -51,6 +52,19 @@ def mark(payload: Dict[str, Any], facts: Optional[Mapping[str, Any]]) -> Dict[st
     return payload
 
 
+def unfit(payload: Mapping[str, Any]) -> str:
+    """有一行的换算率、或换好的个数，小数位多到 Express 存不下（`book_questions.STORED_DECIMALS`）：这张不写，由人改单位或数量。
+    回停下原因（`book_questions.unfit_reason`：哪一行、哪个数、换成多少），都放得下回空串。
+    只看 :func:`mark` 记过的行：Express 主档自己有的包装按它的系数写，用不到行上的换算率。"""
+    for row, line in enumerate(payload.get("items") or [], start=1):
+        if not isinstance(line, dict) or BASE_UNIT not in line:
+            continue
+        factor, qty = rules._dec(line.get("factor")), rules.times(line.get("qty"), line.get("factor"))
+        if not (rules.storable(factor) and rules.storable(qty)):
+            return rules.unfit_reason(rules.UNFIT, row, line.get("qty"), line.get("unit"), qty, line[BASE_UNIT], line.get("name"))
+    return ""
+
+
 def for_desktop(payload: Mapping[str, Any], reported: Optional[int]) -> Dict[str, Any]:
     """交给领单那台电脑的载荷。``reported``：它报的最高载荷版本，没报过按旧版。没有记号的载荷原样回（同一个对象）。"""
     if not any(BASE_UNIT in line for line in _lines(payload)):
@@ -78,4 +92,4 @@ def _in_base_units(line: Dict[str, Any], unit: str) -> Dict[str, Any]:
     return {**kept, "qty": rules._num(qty), "unit": unit, "unit_price": f"{price:.2f}"}
 
 
-__all__ = ["BASE_UNIT", "for_desktop", "mark"]
+__all__ = ["BASE_UNIT", "for_desktop", "mark", "unfit"]
