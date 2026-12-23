@@ -1,12 +1,14 @@
 // 页面操作步骤驱动（回归实验室复核用）：一个无头 Chrome 带会话打开起始页，按顺序在页面里执行若干段 JS（可 await），
 // 每步输出一行 JSON（步骤名、返回值、这一步里的页面报错），可选截图。不点真实鼠标，步骤里直接调框架 / 产品的同一套函数。
+// 报错留证（12-24）：每步结果的 `errors` 带报错原文、来源文件与行、页面地址、步骤名、时刻；job.error_shots 给了目录就当场截图（每格最多 3 张）。
+// `page_errors` 照旧只有这一步里的（判过不过看它），步骤之间、页面加载时的只进 `errors`。
 // 用法：node scripts/regression/ui_steps.mjs '<JSON>'，JSON = {base, cookie_domain, sid, start, ready, preload, shots, mobile, width, video, steps: [{name, js, wait_ms, shot, full, file, width, height, pointer}]}
 // width：手机宽度（默认 390）；full：截图时把整张表单截全；height：手机宽度时这一步之前把视口高度改成它（模拟安卓键盘弹出整页变矮，0 = 还原 844）
 // 实验室站点的域名：SMOKE_CHROME_RULES="MAP erp.regression.localhost 127.0.0.1"
 import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
 import { HEAD_MENU_NOT_LAST } from "../smoke/head-menu.mjs";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +28,28 @@ const chrome = spawn(chromePath, ["--headless=new", DEVTOOLS_PORT_FLAG, `--user-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const logs = [];
 let ws, seq = 0;
+// 报错留证：noted 是还没随某一步打印出去的；截图在报错那一刻就发，takeErrors 等它落盘再交
+const noted = [], snapping = [];
+let stepName = "page load", pageUrl = "", pageSession, shotCount = 0;
+const note = (kind, detail) => {
+  const entry = { at: new Date().toISOString(), step: stepName, page: pageUrl.replace(/^https?:\/\/[^/]+/, ""), kind, ...detail };
+  noted.push(entry);
+  if (!job.error_shots || !pageSession || shotCount >= 3) return;
+  // 名字带时刻：一格里跑两遍（手输、相机）用同一个目录，只编号会互相盖掉
+  const file = `${entry.at.slice(11, 23).replace(/\D/g, "")}-${++shotCount}-${kind.replace(/\W+/g, "-")}.png`;
+  snapping.push(send("Page.captureScreenshot", { format: "png" }, pageSession, 5000).then((shot) => {
+    mkdirSync(job.error_shots, { recursive: true });
+    writeFileSync(join(job.error_shots, file), Buffer.from(shot.data, "base64"));
+    entry.shot = file;
+  }).catch(() => {}));  // 页面卡死、连接断了就没有图，报错原文照样留
+};
+const takeErrors = async () => { await Promise.all(snapping.splice(0)); return noted.splice(0); };
+const reported = (request) => {
+  try {
+    const text = request.postData ?? (request.postDataEntries || []).map((part) => Buffer.from(part.bytes || "", "base64").toString()).join("");
+    return text.startsWith("{") ? JSON.parse(text) : Object.fromEntries(new URLSearchParams(text));
+  } catch { return {}; }
+};
 const pending = new Map();
 // 每个调试调用都有上限：Chrome 卡住或调试连接断开时，挂起的调用不再无限等下去（11-12 满载时整格卡满 run.py 的 900 秒，
 // 杀掉时也看不出卡在哪一步）。超时 / 断开就带着调用名失败，外面按步骤记下、整格停下
@@ -61,16 +85,30 @@ try {
     if (message.method === "Runtime.exceptionThrown") {
       const details = message.params.exceptionDetails;
       logs.push(`${details.text} ${details.exception?.description || ""}`.slice(0, 300));
+      const top = details.stackTrace?.callFrames?.[0];
+      note("exception", { message: `${details.text} ${details.exception?.description || details.exception?.value || ""}`.slice(0, 1500),
+        source: details.url || top?.url || "", line: (details.lineNumber ?? top?.lineNumber ?? -1) + 1, column: (details.columnNumber ?? top?.columnNumber ?? -1) + 1 });
     }
+    // 页面自己接住、只回传给服务端的报错（`pearnly_core/public/desk/errors.js`）：不算异常，页面上看不出来，可站点 Error Log 会多一条
+    if (message.method === "Network.requestWillBeSent" && message.params.request.url.includes("client_errors.report")) {
+      const body = reported(message.params.request);
+      note("reported", { message: String(body.message || "(no body)").slice(0, 1500), source: body.source || "", line: Number(body.line) || 0,
+        column: Number(body.column) || 0, stack: String(body.stack || "").slice(0, 1500), route: body.route || "" });
+    }
+    if (message.method === "Page.frameNavigated" && !message.params.frame.parentId) pageUrl = message.params.frame.url;
+    if (message.method === "Page.navigatedWithinDocument") pageUrl = message.params.url;
     if (message.method === "Page.javascriptDialogOpening") {
+      note("native dialog", { message: `${message.params.type} ${String(message.params.message).slice(0, 500)}` });
       logs.push(`native dialog: ${message.params.type} ${String(message.params.message).slice(0, 200)}`);
       send("Page.handleJavaScriptDialog", { accept: false }, message.sessionId).catch(() => {});
     }
   });
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  pageSession = sessionId;
   await send("Runtime.enable", {}, sessionId);
   await send("Page.enable", {}, sessionId);
+  await send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 20000 }, sessionId);  // 只为看见报错回传的内容，不留响应
   // 浏览器时区按用户所在地（租户默认 Asia/Bangkok，`pearnly_core.provisioning.TENANT_DEFAULT_TIMEZONE`），不随跑的机器：页面按浏览器本地时间
   // 取「当月」，GitHub 机器是 UTC，曼谷 0:00–7:00（UTC 还是前一天）页面取上个月、站点取这个月，月初那几小时「本月」类格假红（12-01）
   await send("Emulation.setTimezoneOverride", { timezoneId: job.timezone || "Asia/Bangkok" }, sessionId);
@@ -94,6 +132,7 @@ try {
   await sleep(1500);
   for (const [index, step] of (job.steps || []).entries()) {
     logs.length = 0;
+    stepName = step.name;
     console.log(JSON.stringify({ progress: step.name }));  // 被外面整格杀掉时，run.py 据此说卡在哪一步
     // step.width：从这一步起换一个手机宽度（同一格里看 iPhone 375 与三星 412 两档，12-01 冻结列），之后的步骤沿用
     if (job.mobile && step.width) job.width = step.width;
@@ -142,6 +181,8 @@ try {
         && (e.innerText || '').trim() === text).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0] || null;`;
     const result = await send("Runtime.evaluate", { expression: `(async () => { ${helper} const p = window.frappe && frappe.pearnly; ${step.js} })()`, awaitPromise: true, returnByValue: true, timeout: 60000 }, sessionId, STEP_MS)
       .catch((error) => ({ exceptionDetails: { exception: { description: String(error) } }, driverError: /timed out|connection/.test(String(error)) }));
+    const failed = result.exceptionDetails?.exception?.description || result.result?.value?.error;
+    if (failed) note("step error", { message: String(failed).slice(0, 1500) });
     if (step.wait_ms) await sleep(step.wait_ms);
     if (step.shot && job.shots) {
       // step.full：整张表单截全（弹窗 / 页面比一屏长时把视口临时拉到内容的高度，截完还原）
@@ -220,7 +261,7 @@ try {
       error: result.exceptionDetails?.exception?.description?.slice(0, 300) || null, page_errors: [...logs],
       field_help: help?.result?.value?.below || [], field_icons: help?.result?.value?.icons || [],
       hscroll: hscroll?.result?.value || [], cards: cards?.result?.value ?? null,
-      head_menu: headMenu?.result?.value || [] }));
+      head_menu: headMenu?.result?.value || [], errors: await takeErrors() }));
     // 页面脚本本身超时或调试连接断了：后面的步骤都跑不了，整格停下（不再耗到外面的总超时）
     // 顺带探一下卡在哪一层：页面还能不能跑一句最简单的脚本（不能 = 页面自己忙死，例如脚本死循环，算产品问题）、浏览器本身还应不应答
     if (result.driverError) {
@@ -230,8 +271,9 @@ try {
     }
   }
 } catch (error) {
-  console.log(JSON.stringify({ error: `driver: ${error.message}` }));
+  console.log(JSON.stringify({ error: `driver: ${error.message}`, errors: await takeErrors() }));
 } finally {
+  if (noted.length) console.log(JSON.stringify({ late: true, errors: await takeErrors() }));  // 最后一步之后才冒出来的：不算一步
   try { ws?.close(); } catch {}
   chrome.kill("SIGKILL");
   await sleep(300);

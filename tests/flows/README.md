@@ -64,6 +64,17 @@ docker compose -p $PEARNLY_FLOWS_LAB -f infrastructure/compose/regression-lab.ym
 仓库仍私有时（标准机器计费）只有提交说明带 `[flows-on-github]` 的才跑。不跟 `pull_request`，不用自有机器。
 生产镜像是私有包，工作流用自带令牌（`packages: read`）拉，拉完登出。本机跑法照旧可用，是 GitHub 出问题时的后备。
 
+## 红了先看哪里（12-24）
+
+不通过的格，结果 JSON 里带 `evidence`，运行日志与 Actions 摘要里那一格下面也逐条列出：
+
+- `page`：驱动当场抓到的报错——原文、来源文件与行、当时的页面地址、哪一步、时刻（UTC）。含步骤之间与页面加载时的，也含页面自己接住、只回传给服务端的
+  （这种页面上看不出来，只表现为「client errors in Error Log」多一条）；
+- `browser_log` / `server_log`：这一格期间站点 Error Log 新增的前端回传与服务端报错原文（时刻是站点时间）；
+- `shots`：报错那一刻的截图，每格最多 3 张，在 `--out` 同一目录的 `evidence/<流程>-<数据集>-<宽度>/`；补跑的在 `evidence-rerun/`。通过的格不留。
+
+补跑过的格带 `first_run`：首轮不过的断言与上面这些原文，补跑绿了也查得到。GitHub 上的产物（`flows-result`）里 JSON 和截图都有，留 1 天。
+
 ## 为什么以前在本机跑
 
 生产镜像只有 linux/amd64；回归实验室在本机 Mac 上跑的就是线上同一个 amd64 镜像（colima 里经 Rosetta 转译；10-31 之前没装 Rosetta，走的是 qemu，慢三十多倍）。放到 free-arm-2 上同样要模拟，

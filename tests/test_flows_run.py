@@ -33,6 +33,15 @@ def cell(flow, dataset, viewport, ok=True):
 class FakeLab:
     fallbacks = []
 
+    def page_errors(self):
+        return []
+
+    def server_errors(self, site, since=None):
+        return "2026-12-24 00:00:00" if since is None else []
+
+    def error_log(self, site, since, browser=False):
+        return []
+
     def __init__(self, persistent=False):
         self.persistent = persistent
 

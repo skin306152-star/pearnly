@@ -128,6 +128,8 @@ def cell(r):
 
 def summary(path, before=None):
     """结果摘要：结论、不通过的格、补跑才过的格、留下了数据的格、常驻 Python 退回老路的次数。"""
+    import run
+
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     results = data["results"]
     lines = [f"### Flows {'passed' if data['ok'] else 'FAILED'}", "", f"`{data['summary']}`", ""]
@@ -137,10 +139,15 @@ def summary(path, before=None):
         for r in failed:
             bad = [c.get("case") for c in r.get("checks", []) if not c.get("ok")]
             lines.append(f"- {cell(r)} {r.get('error', '')[:200]} {', '.join(map(str, bad))[:200]}".rstrip())
+            lines += [f"  - `{line[:400].replace('`', chr(39))}`" for line in run.evidence_lines(r)[:6]]
         lines.append("")
     reran = [r for r in results if r.get("rerun") and r["ok"]]
     if reran:
-        lines += [f"**Passed only on the rerun ({len(reran)})**", ""] + [f"- {cell(r)}" for r in reran] + [""]
+        lines += [f"**Passed only on the rerun ({len(reran)})**", ""]
+        for r in reran:
+            lines.append(f"- {cell(r)}")
+            lines += [f"  - first run: `{line[:400].replace('`', chr(39))}`" for line in run.evidence_lines(r.get("first_run") or {})[:6]]
+        lines.append("")
     left = [r for r in results if r.get("left_data")]
     if left:
         lines += [f"**Left data behind ({len(left)}, recorded, not failed)**", ""]
