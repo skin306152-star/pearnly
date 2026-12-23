@@ -23,8 +23,8 @@ WORD = operator_lib.WORD
 DOCTYPES = intake_flow.DOCTYPES
 
 
-def prepare(lab, manifest, business):
-    params = intake_flow.prepare(lab, manifest, direction=business, mode="chat")
+def prepare(lab, manifest, business, new_item=False):
+    params = intake_flow.prepare(lab, manifest, direction=business, mode="chat", new_item=new_item)
     try:
         started = lab.python(manifest["site"], f"""
 from pearnly_core.assistant.guide import run
