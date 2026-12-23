@@ -24,6 +24,7 @@ from pearnly_core.cc_desktop.wire import ack_rules, link_contracts
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import choices as choice_rules, line_basis, pack_lines
+from pearnly_core.mrerp import item_units
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies, document_department
@@ -332,6 +333,7 @@ def _lines(doctype, doc):
     # （验收复核测试包 e2 10-26；同收银日汇总的免税行）。没勾税务发票的整张无税不标（供应商不开税票，原生 FLGVAT 0）
     exempt_rates = doctype == PURCHASE and (bool(getattr(doc, "has_vat", 0)) or any(_rate(line) > 0 for line in doc.lines))
     units = stock_entry.line_units(doc)
+    tables = _unit_tables(company, doc.lines) if mrerp_push.handles(company) else {}
     for index, line in enumerate(doc.lines, start=1):
         product = products.get(line.product)
         if line.product and product is None:
@@ -364,10 +366,33 @@ def _lines(doctype, doc):
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
                     **(pack_lines.pack(base, factor) if factor and not code else {}),  # 随单新建时按基本单位交（12-23 D-61）
+                    **({item_units.TABLE: _unit_table(product, tables.get(line.product), unit, factor)} if line.product in tables else {}),
                     **({"vat_exempt": True} if exempt_rates and not _rate(line) > 0 else {}),
                     **stock_entry.remarks_of(units.get(index), product)})
     return out
 
+
+
+def _unit_tables(company, lines) -> dict:
+    """这几件物料在 ERP 的包装换算 ``{物料: [(单位, 几个基本单位)]}``（MR.ERP 按它自己的进货 / 销售单位记数量，换算在共用层做）。"""
+    names = list(dict.fromkeys(line.product for line in lines if line.product))
+    out = {name: [] for name in names}
+    for row in frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": ["in", names]},  # bounded: 一张单的物料
+                              fields=["parent", "unit_name", "factor_to_base"], order_by="idx asc", limit_page_length=0) if names else []:
+        if row.unit_name and contracts.d(row.factor_to_base) > 0:
+            out[row.parent].append((row.unit_name, row.factor_to_base))
+    return out
+
+
+def _unit_table(product, packs, unit, factor) -> list:
+    """一件物料的单位表 ``[[单位, 几个基本单位], …]``，基本单位排第一；连同人给这个票面单位填过的换算。基本单位没人写过的（系统默认）不算。"""
+    base = ticket_units.base_of(product)
+    if not base or (ticket_units.unstated(product) and not packs):
+        return []
+    rows = {base: "1", **{name: str(contracts.d(value).normalize()) for name, value in packs or () if name != base}}
+    if unit and factor and contracts.d(factor) != 1:
+        rows.setdefault(unit, str(contracts.d(factor).normalize()))
+    return [[name, value] for name, value in rows.items()]
 
 
 def _rate(line):

@@ -39,6 +39,7 @@ EXTRA = {
     "push/stock.py": {"pearnly_core.session_lock"},
     # 调拨 / 调整照网页表单原生保存（经共用会话入口）
     "push/stock_form.py": {"pearnly_core.session_lock"},
+    "item_units.py": {"fractions"},  # 12-24 数量换成 MR.ERP 记账的单位：除不尽的换算率不能先舍入（D-80）
     "push/report_parser.py": {"openpyxl"},
     "push/xlsx/generator.py": {"openpyxl", "openpyxl.styles"},
 }

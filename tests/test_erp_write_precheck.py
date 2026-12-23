@@ -1352,9 +1352,9 @@ class MrErp(Precheck):
         with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["subject"]: "BOX"}):
             self.assertEqual(units(), [])
             row, book = self.precheck.mrerp_choices.company_row("CO-1"), self.picked["book"]
-            self.assertEqual(self.precheck.mrerp_push.new_units_of(row, book, self.body, "purchase_invoice")[0],
+            self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "purchase_invoice")["units"],
                              {new_units.product_code("Mug"): "BOX", new_units.product_code("Cup"): "BOX"})
-        self.assertEqual(self.precheck.mrerp_push.new_units_of(row, book, self.body, "expense"), ({}, []))
+        self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "expense"), {"units": {}, "answers": {}, "needed": []})
         from pearnly_erp_portal.express import api
 
         # 停在要人选、却没有要选的了（别处选过、主档刚读回）：能再推，不留成死路
