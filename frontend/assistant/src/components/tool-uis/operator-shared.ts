@@ -202,14 +202,16 @@ export const roundKey = (toolCallId: string): string => /^.*_round_\d+/.exec(too
 
 /** 同一任务里排在这张后面、还有这几张单之一的补问卡 / 继续卡（编号）：重交以后这张又停下，服务端按新停下的时刻出了新一轮的卡，
  *  前一轮那张的编号按第一次停下的时刻、重交后已算不回来，收不了口（12-19 cowork.cc.operator.rehand：「开始」时两张补问卡都在等答）。
- *  页面按它让位，同「已并入」。 */
+ *  页面按它让位，同「已并入」。只让给还开着的：后面那张已经收掉（它多带的那张单迟到的回执补上了单号，服务端名单又列回前一张）就不让，
+ *  不然还等人处理的单在开着的页面上没有卡，刷新才回来。 */
 export function laterRound(messages: readonly { content: readonly unknown[] }[], toolCallId: string, task: string, docIds: readonly string[]): boolean {
   let seen = false;
   for (const message of messages) {
     for (const raw of message.content) {
-      const part = raw as { type?: string; toolName?: string; toolCallId?: string; args?: unknown };
+      const part = raw as { type?: string; toolName?: string; toolCallId?: string; args?: unknown; result?: unknown };
       if (part.type !== "tool-call" || (part.toolName !== "operator_choose" && part.toolName !== "operator_resume")) continue;
       if (part.toolCallId === toolCallId) { seen = true; continue; }
+      if (part.result !== undefined) continue;
       const input = (part.args ?? {}) as ChooseInput & ResumeInput;
       const ids = part.toolName === "operator_resume" ? input.doc_ids ?? []
         : [...roundDocs(input).map((doc) => doc.doc_id), ...(input.stopped?.doc_ids ?? [])];

@@ -660,6 +660,9 @@ const thread = [{ content: [choose("r1", "T1", ["A"]), { type: "text", text: "x"
 assert.equal(laterRound(thread, "r1", "T1", ["A"]), true);    // 后面那张也有 A：前一张让位
 assert.equal(laterRound(thread, "r2", "T1", ["A", "B"]), false); // 最新那张照问
 assert.equal(laterRound(thread, "r1", "T2", ["A"]), false);   // 别的任务的不算
+// 12-24 后面那张已经收掉：不让位（等人的 A 与结果不明的 B 并过一张，B 迟到的回执补成已入账，服务端又列回只有 A 的那张）
+const closed = [{ content: [choose("r1", "T1", ["A"]), { ...choose("r2", "T1", ["A", "B"]), result: { text: '{"merged":true}' } }] }];
+assert.equal(laterRound(closed, "r1", "T1", ["A"]), false);
 // 12-23 同一时刻最多一张：并着已停止的单的补问卡、继续卡互相让位
 const resume = (id: string, task: string, ids: string[]) => ({ type: "tool-call", toolName: "operator_resume", toolCallId: id, args: { task, doc_ids: ids } });
 const both = { ...choose("b1", "T3", ["A"]), args: { task: "T3", docs: [{ doc_id: "A" }], stopped: { doc_ids: ["S"] } } };

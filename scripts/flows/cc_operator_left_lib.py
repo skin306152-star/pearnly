@@ -158,7 +158,9 @@ def look(lab, site, params) -> dict:
     return lab.python(site, LOOK.format(task=params["task"], rest=params["rest"], held=params["held"], plain=params["plain"], job_type=job_type, field=field))
 
 
-def prepare(lab, manifest, product, stopped_first):
+def seed(lab, manifest, product, stopped_first):
+    """造一个代录任务，两张单。回流程参数：``held`` / ``rest`` 是两张的 doc_id，``hand`` 是第一张的写账件。Cowork 的第一张总在电脑手上
+    （``claim``），用 ``HOLD`` 停下；ERP 只有 ``stopped_first`` 时才是，否则一开始就停在要人处理。"""
     site = manifest["site"]
     if product == ERP:
         params = erp.prepare(lab, manifest)
@@ -168,6 +170,12 @@ def prepare(lab, manifest, product, stopped_first):
         ref = "FLOW-LEFT-" + uuid.uuid4().hex[:6].upper()
         params = {"ref": ref, **lab.python(site, cowork.CLEANUP + sales(SEED) + COWORK_SET.format(user=COWORK_USER, ref=ref, why=HUMAN))}
     params.update(product=product, stopped_first=stopped_first)
+    return params
+
+
+def prepare(lab, manifest, product, stopped_first):
+    site = manifest["site"]
+    params = seed(lab, manifest, product, stopped_first)
     seen = {"stop": threading.Event()}
     WATCH[params["task"]] = seen
 

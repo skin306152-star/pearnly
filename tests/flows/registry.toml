@@ -891,6 +891,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.late-receipt"
+title = "代录一张待处理、另一张结果不明后迟到的回执补成已入账：不刷新，待处理那张的卡还在（12-24）"
+module = "scripts/flows/cc_operator_late_receipt.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "frontend/assistant/src/lib/managed-agents/reducer.ts",
+  "frontend/assistant/src/components/tool-uis/operator-shared.ts",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+]
+
+[[flow]]
 id = "cc.operator.one-card"
 title = "代录点停止后一张结果不明、一张已停止：并成一张待答卡，点【继续】只交已停止的那张、卡留着（12-23）"
 module = "scripts/flows/cc_operator_one_card.py"
@@ -2093,6 +2108,22 @@ covers = [
   "frontend/assistant/src/lib/managed-agents/progress.ts",
   "frontend/assistant/src/lib/managed-agents/session-controller.ts",
   "frontend/assistant/src/components/assistant-ui/thread.tsx",
+]
+
+[[flow]]
+id = "cowork.operator.late-receipt"
+title = "Cowork 代录销售、泰文页面：一张待处理、另一张结果不明后迟到的回执补成已入账，不刷新，待处理那张的卡还在（12-24）"
+module = "scripts/flows/cowork_operator_late_receipt.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "frontend/assistant/src/lib/managed-agents/reducer.ts",
+  "frontend/assistant/src/components/tool-uis/operator-shared.ts",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
 ]
 
 [[flow]]
