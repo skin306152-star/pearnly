@@ -2,7 +2,8 @@
 
 一个只勾收银岗位 + 「看全部记录」、只授权一家公司的人登录后，在自己的浏览器会话里直接调原生入口（列表、资源接口、报表、导出、计数、
 搜索框、取值、明细行、单张）：采购、销售一张都没有，收银小票与班次照看同事的。库里另核收单记录：限定了公司、勾了看全部的采购，
-看得到本公司同事交的，看不到别家公司的（原生 User Permission）。
+看得到本公司同事交的，看不到别家公司的（原生 User Permission）；勾了看全部的采购看不到
+销售单。两名只看自己的采购各有一张对方名含同样两个词的单（同事的顺序对、本人的反着）：按这两个词搜，本人只搜到自己那张。
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import uuid
 
 TITLE = "ERP 看全部记录：没有采购 / 销售功能的人从原生入口也看不到采购单、销售单"
 USER, BUYER = "seeall@erp.regression", "seeallbuyer@erp.regression"
+OWN, COLLEAGUE = "seeown@erp.regression", "seeowntwo@erp.regression"
 TABLES = {"Purchase Document": "Purchase Line", "ERP Sales Document": "ERP Sales Document Line", "ERP Sale": "ERP Sale Line",
           "ERP Shift": "ERP Shift Balance"}
 CLOSED = ("Purchase Document", "ERP Sales Document")
@@ -24,11 +26,12 @@ from pearnly_erp_portal.access import menu, rules
 from pearnly_erp_portal.masters import company as companies
 frappe.set_user("Administrator")
 frappe.local.conf.throttle_user_limit = 5000  # 框架一小时只准建 60 个用户，全套连着跑时别撞上（只在这段脚本里放宽）
-for email, keys in (({USER!r}, ("cashier", "pos-receipts", "pos-shifts")), ({BUYER!r}, ("purchase",))):
+for email, keys in (({USER!r}, ("cashier", "pos-receipts", "pos-shifts")), ({BUYER!r}, ("purchase",)), ({OWN!r}, ("purchase",)),
+                    ({COLLEAGUE!r}, ("purchase",))):
     if not frappe.db.exists("User", email):
         frappe.get_doc({{"doctype": "User", "email": email, "first_name": email.split("@")[0], "send_welcome_email": 0, "language": "zh",
                         "time_zone": "Asia/Bangkok", "roles": [{{"role": role}} for role in
-                        ("Desk User", rules.ALL_RECORDS_ROLE, *(menu.role(key) for key in keys))]}}).insert(ignore_permissions=True)
+                        ("Desk User", *([] if email in {(OWN, COLLEAGUE)!r} else [rules.ALL_RECORDS_ROLE]), *(menu.role(key) for key in keys))]}}).insert(ignore_permissions=True)
     if not frappe.db.exists("User Permission", {{"user": email, "allow": "ERP Company", "for_value": {company!r}}}):
         frappe.get_doc({{"doctype": "User Permission", "user": email, "allow": "ERP Company", "for_value": {company!r},
                         "apply_to_all_doctypes": 1}}).insert(ignore_permissions=True)
@@ -38,15 +41,16 @@ for key, place in (("mine", {company!r}), ("other", {other!r})):
     row = frappe.get_doc({{"doctype": "ERP LINE Intake", "source": "web", "status": "ready", "direction": "purchase", "note": {tag!r},
                           "sent_by": "admin@erp.regression", "company": place}}).insert(ignore_permissions=True)
     intakes[key] = row.name
+tills = frappe.get_all("ERP POS Terminal", filters={{"company": {company!r}}}, pluck="name") or [""]  # bounded: 一家公司的收银台
 there = {{table: frappe.get_all(table, limit_page_length=1, order_by="creation asc", pluck="name",
-                               **({{"filters": {{"company": {company!r}}}}} if table in {CLOSED!r} else {{}})) for table in {tuple(TABLES)!r}}}
+                               **({{"filters": {{"company": {company!r}}} if table in {CLOSED!r} else {{"terminal": ["in", tills]}}}})) for table in {tuple(TABLES)!r}}}
 frappe.db.commit()
 print(json.dumps({{"intakes": intakes, "there": {{key: value[0] if value else None for key, value in there.items()}}}}))
 """)
     missing = [table for table, name in out["there"].items() if not name]
     if missing:
         raise RuntimeError(f"数据集里没有 {missing}：没有单据就证明不了看不到")
-    return {**out, "company": company, "cases": []}
+    return {**out, "company": company, "tag": tag.replace("-", ""), "cases": []}
 
 
 def steps(params, camera_code=None):
@@ -78,10 +82,30 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 names = {params['intakes']!r}
+from pearnly_erp_portal.purchasing import entry, records
+first, second = {params['tag']!r} + "aa", {params['tag']!r} + "bb"
+def post(user, party):
+    frappe.set_user(user)
+    return entry.post({{"company": {params['company']!r}, "supplier_name": party, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
+                       "has_vat": 0, "price_mode": "exclusive", "doc_kind": "expense", "update_stock": 0, "doc_no": party[-12:],
+                       "lines": [{{"item_type": "service", "description": "flow", "qty": 1, "unit_price": 10}}]}}, request_id=party)["name"]
+def search():
+    frappe.set_user({OWN!r})
+    return [row.name for row in records.rows({{"q": first + " " + second}})]
+mine = post({OWN!r}, second + " " + first)
+alone = search()
+other = post({COLLEAGUE!r}, first + " " + second)
+words = {{"alone": alone == [mine], "with_colleague": search() == [mine], "different": mine != other}}
+frappe.db.commit()
 frappe.set_user({BUYER!r})
+cross = len(frappe.get_list("ERP Sales Document", limit_page_length=1)) + len(frappe.get_list("ERP Sales Document Line", parent_doctype="ERP Sales Document", limit_page_length=1))
 listed = frappe.get_list("ERP LINE Intake", filters={{"name": ["in", list(names.values())]}}, pluck="name")
 opened = [key for key, name in names.items() if frappe.has_permission("ERP LINE Intake", "read", doc=name)]
-print(json.dumps({{"listed": [key for key, name in names.items() if name in listed], "opened": opened}}))
+print(json.dumps({{"listed": [key for key, name in names.items() if name in listed], "opened": opened, "words": words, "cross": cross}}))
 """)
+    words, cross = got.pop("words"), got.pop("cross")
     return [{"case": "a buyer limited to one company sees its recognised documents only", "seen": got,
-             "ok": got == {"listed": ["mine"], "opened": ["mine"]}}]
+             "ok": got == {"listed": ["mine"], "opened": ["mine"]}},
+            {"case": "a buyer who sees all records still sees no sales", "seen": cross, "ok": cross == 0},
+            {"case": "two words find the member's own purchase whether or not a colleague's matches in order", "seen": words,
+             "ok": all(words.values())}]
