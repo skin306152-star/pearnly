@@ -40,7 +40,8 @@ def _priced(rec: W.Recorder) -> Dict[Tuple[str, str], List[Tuple[float, str, flo
         price = float(row.get("UNITPR") or 0)
         if action not in _FIELDS or not price:
             continue
-        value = (price, str(row.get("TQUCOD") or ""), float(row.get("TFACTOR") or 1), str(row.get("DISC") or ""))
+        # 倍数照明细那一行抄：进销货写行时一定记了（``stock_units.stamp``），没有就记 0，不编成 1
+        value = (price, str(row.get("TQUCOD") or ""), float(row.get("TFACTOR") or 0), str(row.get("DISC") or ""))
         out.setdefault((str(row.get("STKCOD") or "").strip(), action), []).append(value)
     return out
 
