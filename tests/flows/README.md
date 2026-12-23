@@ -47,14 +47,15 @@ docker compose -p $PEARNLY_FLOWS_LAB -f infrastructure/compose/regression-lab.ym
 
 ## 在 GitHub 上跑（11-16 起，仓库公开后自动生效）
 
-`.github/workflows/flows.yml`：推分支就在 GitHub 的标准 x86 机器上跑受影响的流程（同 `run.py --changed --base origin/main`，产品地图并集），
-按站点切份（`run.py --plan`，每份约 14 格、最多 20 份；一次运行最多同时占 12 台，全套全仓一次只跑一套，给别的检查留机器），每份一台机器起一套回归实验室、只建本份的站点（`scripts/flows/github-lab.sh`）；
-汇总（`run.py --merge`）后不通过的格在一台机器上依次补跑一次（`--rerun-failed`），回写同一个 `pearnly/flows`（部署闸、合入钩子、列车照认）。
+`.github/workflows/flows.yml`：推**集成分支**就在 GitHub 的标准 x86 机器上跑受影响的流程（同 `run.py --changed --base origin/main`，产品地图并集），
+按站点切份（`run.py --plan`，每份约 14 格、最多 20 份；全仓所有 Flows 的分片合计最多同时占 16 台，给别的检查留 4 台，多出的份排队；全套全仓一次只跑一套），每份一台机器起一套回归实验室、只建本份的站点（`scripts/flows/github-lab.sh`）；
+汇总（`run.py --merge`）后不通过的格在一台机器上依次补跑一次（`--rerun-failed`），回写同一个 `pearnly/flows`（发版预检、部署闸照认）。
 运行页摘要列出不通过的格、补跑才过的格、留下了数据的格。
 
 | 想做的 | 怎么做 |
 | --- | --- |
-| 分支受影响的 | 推分支即可；结果看提交状态 `pearnly/flows` 或 Actions 里的 Flows 运行 |
+| 集成分支受影响的 | 推分支即可（哪些算集成分支见 [流程](../../docs/development/workflow.md#推送后跑哪些检查)）；结果看提交状态 `pearnly/flows` 或 Actions 里的 Flows 运行 |
+| 其他分支受影响的 | 推分支后 `gh workflow run flows.yml --ref <分支>` |
 | 发布提交上的全套（部署闸要） | `gh workflow run flows.yml --ref <发布标记或分支> -f scope=all` |
 | 只跑几条（不回写状态） | `gh workflow run flows.yml --ref <分支> -f scope=flows -f flows=erp.stocktake.scan,cc.operator` |
 | 失败了重跑 | Actions 页面 Re-run failed jobs（只重跑失败的份），或推一个新提交 |

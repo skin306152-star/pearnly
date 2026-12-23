@@ -77,6 +77,20 @@ PR 使用 [模板](../../.github/PULL_REQUEST_TEMPLATE.md)。只改文档时允�
 
 合回 `main` 按 AGENTS.md“主线集成”的顺序：任务分支变基并通过 CI → 快进 `main` 到同一提交 → 立刻推送 → 回读远端；共享 `pre-commit` / `pre-push` 钩子拦截在 `main` 上提交、非快进推送和 CI 未通过的推送；任何分支推送时 `pre-push` 还对远端还没有的每个新提交跑公开扫描（`scripts/public-scan.py` + 本机字典），有拦截或字典缺失即拒绝。
 
+### 推送后跑哪些检查
+
+12-23 起按分支区分，GitHub 同时最多 20 台机器：
+
+| 分支 | 推送后自动跑 | 手动 |
+| --- | --- | --- |
+| 任务分支（默认） | Development checks；Candidate checks（只改文档时不跑）；改到 `companion/` 时 Companion checks | 流程用例 `gh workflow run flows.yml --ref <分支>` |
+| 集成分支 `pearnly/integ-<主题>` | 以上各项 + Flows（受影响的流程） | 全套 `gh workflow run flows.yml --ref <分支> -f scope=all` |
+
+- 新开的集成分支一律命名 `pearnly/integ-<主题>`，任务分支不用这个前缀；认不出的分支按任务分支处理。命名约定之前已开的四条逐条列在 `flows.yml` 里，合入后去掉，不再新增。
+- GitHub 按**被推提交里**的工作流文件判定：基线早于这条规则的分支，先带上这一笔再推，否则仍会自动跑 Flows。
+- 全仓的 Flows 分片合计最多占 16 台，多出的排队，不取消。
+- 任务分支不经集成分支直接合 `main` 时，先手动跑 Flows 并看到 `pearnly/flows` 通过；推送钩子只核对 Development checks，不核对 Flows。发版预检与部署闸要求发布提交有全套 Flows，不变。
+
 多个工作树收口时：列各分支独有提交 → 在隔离环境合并候选 → 核对组合后的入口和版本 → 按授权合回集成主线并推送 → 回读远端 SHA。Git 无文本冲突只说明可以自动拼合，不能代替组合验证。未合并的独有提交不清理；原工作树更新前确认其任务和运行挂载已不再占用。合并代码与部署服务器分别处理，不顺带切生产。
 
 ## 6. 发布与收尾
