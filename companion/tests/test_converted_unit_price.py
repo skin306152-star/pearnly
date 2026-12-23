@@ -18,9 +18,12 @@ def _untaxed(payload):
 
 
 def _entry(kind, item):
-    doctype, taxed = kind[:2], not kind.endswith("0")
+    doctype, taxed = "HS" if kind.startswith("POS") else kind[:2], not kind.endswith("0")
     made = _purchase([item], doctype=doctype) if doctype in ("RR", "HP") else {**_sale([item]), "doctype": doctype}
-    return made if taxed else _untaxed(made)
+    made = made if taxed else _untaxed(made)
+    if kind.startswith("POS"):  # 收银日汇总：全部收现金
+        made["pos"] = {"first": "B1", "last": "B9", "count": 9, "docnum": "auto", "cash": made["total_amount"], "transfers": []}
+    return made
 
 
 def _write(book, kind, item):
@@ -34,7 +37,7 @@ def _line(kind, qty, amount, **extra):
     return _item("ICE01", qty, amount, "stock_item" if kind[:2] in ("RR", "HP") else "stock_sale", unit="โหล", **extra)
 
 
-KINDS = ("RR", "RR0", "HP", "HP0", "IV", "IV0", "HS", "HS0")
+KINDS = ("RR", "RR0", "HP", "HP0", "IV", "IV0", "HS", "HS0", "POS", "POS0")
 
 
 @pytest.mark.parametrize("digits, price", [("2", 8.33), ("3", 8.333), ("4", 8.3333)])
@@ -44,7 +47,7 @@ def test_a_converted_line_is_priced_per_stock_unit(book, kind, digits, price):
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="Y", DSIMLPRI=digits)
     row = _write(book, kind, _line(kind, 1, 100.0, factor="12"))
     assert (row["TRNQTY"], row["TFACTOR"], row["XTRNQTY"], row["NETVAL"]) == (12.0, 1.0, 12.0, 100.0)
-    expected = round(107 / 12 + 1e-9, int(digits)) if kind in ("HP", "HS") else price
+    expected = round(107 / 12 + 1e-9, int(digits)) if kind in ("HP", "HS", "POS") else price
     assert row["UNITPR"] == expected
     assert abs(row["UNITPR"] * row["TRNQTY"] - row["TRNVAL"]) <= 12 * 0.5 * 10 ** -int(digits) + 1e-9
 
