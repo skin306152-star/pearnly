@@ -122,6 +122,7 @@
 | `check-product-map.py` 两行缺真机记录 | ERP LINE「保存」「取消」的结果文字改了 | LINE 真机各一张通过并补记录 |
 
 变基后（3abf26463，12-23）：本机全闸门只红上面这一条，价目那条已随第一批进 main 消掉；契约 178 过、桌面端全套 3439 过 63 跳过、公开扫描拦截 0。
+变基后的头 928f3ef63 在 GitHub 上：Flows 51195514105（19 份）、候选离线检查 51195514176、Companion checks 51195514213 通过；Development checks 51195514211 只停在产品地图缺真机记录那一步。
 下面是变基前各包的结果，当时另红一条价目（`tests/test_ai_usage.py`）。
 
 跨分钟偶发红（第一批 Companion checks 51175981485，`test_no_cost_carried_is_the_old_way_of_writing`，只有 GLJNLIT 的录入时刻不同）：3effd166e 修好，只动测试。
