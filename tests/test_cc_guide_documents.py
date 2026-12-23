@@ -1974,7 +1974,7 @@ class ManyDocuments(Base):
         name = run.start("S1", "purchase")["run"]
         found = run.answer(name, {"documents": ["F1", "F2"]})
         self.assertNotIn("uploads", found)   # 一份都没收下：照原来整次没收下说原因，不进「识别中」
-        self.assertEqual({item["code"] for item in found["refused"].values()}, {"queue_busy"})
+        self.assertEqual({item["code"] for item in found["refused"].values()}, {"not accepted"})
         self.assertEqual(QUEUED, [])
         self.assertEqual(STARTED, [["F1", "F2"]])   # 任务那几行也记下原因
 
