@@ -783,12 +783,13 @@ class FakeJobs:
         desktop.job_changed(self.view(name))
 
 
-# 用户 11-14：只有一个「收款」权限（`rules`：collection.view 与 collection.write 同一判据）——boss 是管理员（默认有收款），
-# sales 只有销售岗位、没勾收款：什么都看不到
-ROLES = {"a@x": {"collection.write"}, "b@x": {"collection.write"}, "boss@x": {"collection.write"},
+# 用户 11-14：只有一个「收款」权限（`rules`：collection.view 与 collection.write 同一判据）——boss 是主账号（默认有收款），
+# sales 只有销售岗位、没勾收款：什么都看不到。看谁的（用户 12-23）：a、b 只有自己录的，all（勾了「看全部记录」）与 boss 看全部
+ROLES = {"a@x": {"collection.write"}, "b@x": {"collection.write"}, "boss@x": {"collection.write"}, "all@x": {"collection.write"},
          "sales@x": {"sales.read"}, "nobody@x": set()}
 ALLOWED = {"a@x": ["CO-1"], "b@x": ["CO-1"], "boss@x": ["CO-1", "CO-2"], "sales@x": ["CO-1"], "nobody@x": ["CO-1"],
-           "other@x": ["CO-2"]}
+           "other@x": ["CO-2"], "all@x": ["CO-1"]}
+SEES_ALL = {"boss@x", "all@x"}  # 真的开关是权限行的 If Owner（`access.guard.own_only`），由 test_erp_record_scope 用真 guard 测
 ROLES["other@x"] = {"collection.write"}
 
 
@@ -814,6 +815,10 @@ def _ledger_rows(doctype, company, text, *, start=0, limit=20, filters=None, led
     return found[start:start + limit]
 
 
+def _own_only(doctype, user=None):
+    return (user or frappe.session.user) not in SEES_ALL
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         global S
@@ -834,6 +839,7 @@ class Base(unittest.TestCase):
         patches = [
             mock.patch("pearnly_erp_portal.access.guard.has", side_effect=_has),
             mock.patch("pearnly_erp_portal.access.guard.require", side_effect=_require),
+            mock.patch("pearnly_erp_portal.access.guard.own_only", side_effect=_own_only),
             mock.patch("pearnly_erp_portal.masters.company.allowed_companies",
                        side_effect=lambda user=None: list(ALLOWED.get(user or frappe.session.user, []))),
             mock.patch("pearnly_erp_portal.masters.company.active_company", side_effect=lambda user=None: "CO-1"),
@@ -883,6 +889,29 @@ class Reservations(Base):
             self.draft("500", user="b@x")
         self.assertEqual((caught.exception.code, caught.exception.detail), (C.OVER_COLLECTED, {"available": {"IV1": "400.00"}}))
         self.assertEqual(self.draft("400", user="b@x")["status"], C.DRAFT)
+
+    def test_the_balance_counts_a_colleagues_collection_without_telling_whose_it_is(self):
+        """用户 12-23 ③：看不到同事那笔，但一张发票还能收多少仍把它算进去；只回数，不回那笔的编号、收款员。主账号、勾了看全部的同一个数。"""
+        self.as_user("a@x")
+        first = self.draft("600")
+        service.release(first["name"], first["version"], "line:evt-1")
+        for user in ("b@x", "all@x", "boss@x"):
+            self.assertEqual(self.available(user), {"IV1": "400.00", "IV2": "500.00"}, user)
+        self.as_user("b@x")
+        seen = json.dumps(service.open_invoices("CO-1", "2100883"), default=str)
+        self.assertNotIn(first["name"], seen)
+        self.assertNotIn("a@x", seen)
+        self.assertEqual([set(row) for row in service.open_invoices("CO-1", "2100883")["items"]][0],
+                         {"docnum", "rectyp", "offset", "doc_date", "salesman", "department", "net", "received", "remaining",
+                          "reserved", "available"})
+        with self.assertRaises(PermissionError_):
+            service.status(first["name"])
+        with self.assertRaises(C.CollectionError) as caught:
+            self.draft("500", user="b@x")
+        self.assertEqual(caught.exception.detail, {"available": {"IV1": "400.00"}})
+        second = self.draft("400", user="b@x")
+        self.assertEqual(service.release(second["name"], 1, "line:evt-2")["status"], "released")
+        self.assertEqual(self.available("a@x"), {"IV2": "500.00"})  # 反过来也算：甲看到的余额里有乙收的
 
     def test_two_drafts_of_the_same_invoice_the_later_release_is_stopped(self):
         first, second = self.draft("600"), self.draft("600", user="b@x")
@@ -1116,12 +1145,16 @@ class WebCreate(Base):
         self.assertLessEqual(len(found), 20)
         self.assertEqual(api.api_collection_customer_search("2100", None), [])
 
-    def test_the_collections_page_withdraws_like_line_for_anyone_with_the_permission(self):
+    def test_the_collections_page_withdraws_like_line_for_the_collector_and_whoever_sees_everyones(self):
         from pearnly_erp_portal.collection import api
 
         self.as_user("a@x")
         made = self.submit()
-        self.as_user("b@x")  # 同公司、勾了收款的另一个人（用户 11-14：不分谁录的）
+        self.as_user("b@x")  # 同公司的另一位收款员：不是自己录的，撤不了（用户 12-23）
+        with self.assertRaises(PermissionError_):
+            api.api_collection_withdraw(made["name"])
+        self.assertEqual(self.jobs.rows["J-" + made["name"]]["status"], "queued")
+        self.as_user("all@x")  # 勾了「看全部记录」的
         self.assertEqual(api.api_collection_withdraw(made["name"])["status"], C.WITHDRAWN)
         self.assertEqual(self.jobs.rows["J-" + made["name"]]["status"], "cancelled")
         self.as_user("other@x")  # 别家公司的人：撤不了、也看不到
@@ -1159,26 +1192,26 @@ class Withdraw(Base):
         self.jobs.report("J-" + made["name"], "success", docnum="RE2403081")   # 原来那台核到已写进：照实记
         self.assertEqual(frappe.db.get_value("ERP Collection", made["name"], "docnum"), "RE2403081")
 
-    def test_a_status_change_tells_people_who_see_the_collections_page_by_record_name_only(self):
-        """11-15 真机：「待写入」写完不自己变。回执改了状态，推给有「收款·查看」的人一个只带单号的事件，收款页据此刷新。"""
+    def test_a_status_change_tells_only_the_people_who_see_this_collection_by_record_name_only(self):
+        """11-15 真机：「待写入」写完不自己变。回执改了状态，推给看得到这一笔的人一个只带单号的事件，收款页据此刷新；同事的、别家公司的
+        单号不推（12-23）。"""
         made = self.draft("100")
         sent = []
-        users = {"boss@example.com": True, "sales@example.com": False}
+        users = ("a@x", "b@x", "all@x", "boss@x", "sales@x", "nobody@x", "other@x")
         real_get_all = frappe.get_all
 
         def get_all(doctype, *args, **kwargs):
             return sorted(users) if doctype == "User" else real_get_all(doctype, *args, **kwargs)
 
         with mock.patch.object(frappe, "get_all", get_all), \
-                mock.patch.object(frappe, "publish_realtime", lambda event, data, **kw: sent.append((event, data, kw.get("user")))), \
-                mock.patch("pearnly_erp_portal.access.guard.has", lambda capability, user=None: users.get(user, False)):
+                mock.patch.object(frappe, "publish_realtime", lambda event, data, **kw: sent.append((event, data, kw.get("user")))):
             frappe.flags.pearnly_collection_live = None
             service.release(made["name"], 1, "line:evt-1")
             frappe.flags.pearnly_collection_live = None
             self.jobs.report("J-" + made["name"], "success", docnum="RE2403080")
         self.assertTrue(sent)
         self.assertEqual({(event, json.dumps(data), user) for event, data, user in sent},
-                         {(push.LIVE_EVENT, json.dumps({"name": made["name"]}), "boss@example.com")})
+                         {(push.LIVE_EVENT, json.dumps({"name": made["name"]}), user) for user in ("a@x", "all@x", "boss@x")})
 
     def test_withdraw_while_writing_waits_for_this_round_and_written_stays_written(self):
         """12-03 NLT #8：正在写的以前撤不了（退回排队歇 30 秒又被派出去）。现在记「撤回中」：这一轮写成照实记已写入、不能再撤；
@@ -1323,14 +1356,62 @@ class Permissions(Base):
         with self.assertRaises(PermissionError_):
             service.status(made["name"])
 
-    def test_anyone_with_the_permission_in_the_company_edits_releases_and_withdraws_any_collection(self):
-        """用户 11-14：勾了收款的人（或管理员）能改 / 放行 / 撤回本公司还没写进 Express 的任何一笔，不分谁录的。"""
+    def test_a_collector_neither_sees_nor_touches_a_colleagues_collection(self):
+        """用户 12-23：「收款员只能看和操作自己的」。同公司另一位收款员：看、改、补凭证、放行、撤回、重试、核对、作废草稿全部拒，那一笔不动。"""
+        made = self.draft("100", methods=[{"prefix": "BB", "amount": "100"}], cash=0)
+        self.as_user("b@x")
+        for call in (lambda: service.card(made["name"]), lambda: service.status(made["name"]), lambda: records.detail(made["name"]),
+                     lambda: service.edit_choices(made["name"]), lambda: service.staff_choices(made["name"]),
+                     lambda: service.update_draft(made["name"], 1, [{"docnum": "IV1", "amount": "90"}], cash="90"),
+                     lambda: service.set_voucher(made["name"], 1, "BB", service.store_voucher("x.jpg", b"jpeg")["file"]),
+                     lambda: service.release(made["name"], 1, "web:x"), lambda: service.withdraw(made["name"]),
+                     lambda: service.retry(made["name"]), lambda: service.check_unknown(made["name"], True, "FR1"),
+                     lambda: service.discard_draft(made["name"])):
+            with self.assertRaises(PermissionError_):
+                call()
+        row = S.table("ERP Collection")[made["name"]]
+        self.assertEqual((row["status"], row["draft_version"], row["collector"]), (C.DRAFT, 1, "a@x"))
+        self.assertEqual((service.listed("CO-1")["items"], service.listed("CO-1")["total"]), ([], 0))
+        self.assertEqual(service.listed("CO-1", collector="a@x")["total"], 0)  # 点名要同事的也没有
+        self.assertEqual((records.rows({}), records.total({}), records.total({"collector": "a@x"}), records.total({"q": "IV1"})),
+                         ([], 0, 0, 0))
+
+    def test_the_owner_account_and_people_who_see_everyones_change_a_draft_with_the_collectors_slip(self):
+        """D-46：转账凭证是收款员传的，主账号 / 勾了「看全部记录」的人改这笔原来被拒「请发送转账凭证照片」。已挂在这一笔上的都认；
+        没挂单的、挂在别的单上的照旧不认。"""
+        self.as_user("a@x")
+        slip = service.store_voucher("slip.jpg", b"jpeg")["file"]
+        made = self.draft("100", methods=[{"prefix": "BB", "amount": "100", "voucher": slip}], cash=0)
+        for version, user in enumerate(("all@x", "boss@x"), 1):
+            self.as_user(user)
+            card = service.card(made["name"])
+            self.assertEqual((card["ready"], card["problem"]), (True, ""))
+            changed = service.update_draft(made["name"], version, [{"docnum": "IV1", "amount": "90"}],
+                                           methods=[{"prefix": "BB", "amount": "90", "voucher": slip}])
+            self.assertEqual(changed["version"], version + 1)
+        # 主账号换上自己传的一张之后，收款员照样能接着改
+        mine = service.store_voucher("new.jpg", b"jpeg2")["file"]
+        service.set_voucher(made["name"], 3, "BB", mine)
+        self.as_user("a@x")
+        self.assertTrue(service.card(made["name"])["ready"])
+        loose = service.store_voucher("loose.jpg", b"jpeg3")["file"]
+        elsewhere = service.store_voucher("other.jpg", b"jpeg4")["file"]
+        self.draft("10", invoices=[{"docnum": "IV2", "amount": "10"}], methods=[{"prefix": "BB", "amount": "10", "voucher": elsewhere}])
+        self.as_user("boss@x")
+        for wrong in (loose, elsewhere):  # 收款员传了没挂单的、挂在他另一笔上的
+            with self.assertRaises(C.CollectionError) as caught:
+                service.set_voucher(made["name"], 4, "BB", wrong)
+            self.assertEqual(caught.exception.code, service.VOUCHER_INVALID)
+        self.assertEqual(service.release(made["name"], 4, "web:x")["status"], "released")
+
+    def test_the_owner_account_and_people_who_see_everyones_edit_release_and_withdraw_any_collection(self):
+        """用户 12-23：主账号与勾了「看全部记录」的人看全部并能操作（同采购 / 销售）。"""
         made = self.draft("100")
-        self.as_user("b@x")  # 同公司另一位
+        self.as_user("all@x")
         self.assertEqual(service.card(made["name"])["name"], made["name"])
         changed = service.update_draft(made["name"], 1, [{"docnum": "IV1", "amount": "90"}], cash="90")
         self.assertEqual(changed["version"], 2)
-        self.as_user("boss@x")  # 管理员
+        self.as_user("boss@x")  # 主账号
         self.assertEqual(service.release(made["name"], 2, "web:x")["status"], "released")
         self.assertEqual(service.withdraw(made["name"])["status"], C.WITHDRAWN)
         self.assertEqual(S.table("ERP Collection")[made["name"]]["collector"], "a@x")  # 谁录的照旧记着
@@ -1339,7 +1420,7 @@ class Permissions(Base):
         made = self.draft("100")
         self.as_user("a@x")
         service.update_draft(made["name"], 1, [{"docnum": "IV1", "amount": "80"}], cash="80")
-        self.as_user("b@x")  # 打开时也是版本 1
+        self.as_user("boss@x")  # 打开时也是版本 1
         with self.assertRaises(C.CollectionError) as caught:
             service.update_draft(made["name"], 1, [{"docnum": "IV1", "amount": "70"}], cash="70")
         self.assertEqual((caught.exception.code, caught.exception.detail), (C.CHANGED, {"version": 2}))
@@ -1407,11 +1488,14 @@ class Permissions(Base):
         doc = frappe.get_doc("ERP Collection", made["name"])
         self.assertTrue(access.record_permission(doc, "read", "a@x"))
         self.assertFalse(access.record_permission(doc, "write", "a@x"))
-        self.assertTrue(access.record_permission(doc, "read", "b@x"))  # 同公司勾了收款的：看全部（用户 11-14）
+        self.assertFalse(access.record_permission(doc, "read", "b@x"))  # 同公司另一位收款员（用户 12-23）
+        self.assertTrue(access.record_permission(doc, "read", "all@x"))
+        self.assertTrue(access.record_permission(doc, "read", "boss@x"))
         self.assertFalse(access.record_permission(doc, "read", "sales@x"))  # 只有销售岗位：看不到
         self.assertFalse(access.record_permission(doc, "read", "other@x"))  # 别家公司
         self.assertFalse(access.record_permission(doc, "read", "nobody@x"))
-        self.assertEqual(access.record_query("a@x"), "`tabERP Collection`.company in ('CO-1')")
+        self.assertEqual(access.record_query("a@x"), "`tabERP Collection`.company in ('CO-1') and `tabERP Collection`.`collector` = 'a@x'")
+        self.assertEqual(access.record_query("all@x"), "`tabERP Collection`.company in ('CO-1')")
         self.assertEqual(access.record_query("boss@x"), "`tabERP Collection`.company in ('CO-1', 'CO-2')")
         self.assertEqual(access.record_query("nobody@x"), "1=0")
 
@@ -1975,7 +2059,7 @@ class WebPage(Base):
             made = self.draft("10", user="a@x" if index % 2 else "b@x")
             if index == 4:
                 service.release(made["name"], 1, "line:evt")
-        self.as_user("a@x")  # 用户 11-14：勾了收款的人看本公司全部（不分谁录的）
+        self.as_user("boss@x")  # 主账号看本公司全部；收款员只有自己的（用户 12-23，下面单独核）
 
     def test_the_list_pages_on_the_server_with_a_total_and_search(self):
         first = records.page({}, start=0, limit=2)
@@ -2009,6 +2093,24 @@ class WebPage(Base):
         self.assertEqual([row for row in none if row[1] == "in"], [])
         self.assertFalse(asked.limit.called)
         qb.DocType.return_value.tax_id.like.assert_called_with("%01055%")
+
+    def test_a_collector_gets_only_their_own_rows_total_search_and_export(self):
+        from pearnly_erp_portal.collection import output
+
+        for user, mine in (("a@x", 2), ("b@x", 3)):
+            self.as_user(user)
+            page = records.page({}, limit=50)
+            self.assertEqual((len(page["items"]), page["total"], page["can_create"]), (mine, mine, True))
+            self.assertEqual({row["collector"] for row in page["items"]}, {user})
+            self.assertEqual((records.total({"q": "IV1"}), output.export_size({}), service.listed("CO-1")["total"]), (mine,) * 3)
+        self.as_user("all@x")
+        self.assertEqual((records.total({}), service.listed("CO-1")["total"]), (5, 5))
+
+    def test_words_in_any_order_are_not_judged_on_a_colleagues_collection(self):
+        # 「不论先后」只在按先后一条都没有时才放宽：先看的那一步也只看自己的，否则同事有一条对得上，自己的反而搜不出来
+        self.as_user("a@x")
+        filters, _or = records.query({"q": "zz yy"})
+        self.assertIn(["collector", "=", "a@x"], filters)
 
     def test_the_list_is_sorted_by_what_the_page_asks(self):
         names = [row["docnum"] for row in records.rows({}, sort_by="total", sort_order="desc")]

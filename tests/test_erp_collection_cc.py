@@ -430,16 +430,31 @@ class Rights(Base):
         self.assertEqual(self.call(cc_tools.customers, search="21")["reason"], "not_permitted")
         self.assertEqual(self.make("600", user="nobody@x")["reason"], "not_permitted")
 
-    def test_a_colleague_in_the_same_company_sees_plans_and_withdraws_it(self):
-        """用户 11-14：本公司有收款权限的人不分谁录的——同事的收款也能看、放行、撤回；别家公司的看不到。"""
+    def test_a_colleague_gets_nothing_of_it_in_the_conversation(self):
+        """用户 12-23：收款员只看自己的——同事的收款列不出、查不到、卡片打不开、进不了计划、撤不回，允许卡那一行也不说是哪家哪本账。"""
         made = self.make("600")
+        self.assertTrue(cc_tools.note_withdraw({"collection": made["name"]}))
         self.as_user("b@x")
         self.conversation("b@x")
+        self.assertEqual(self.plan_of(made["document"])["skipped"], [{"doc_id": made["document"], "reason": "not_found"}])
+        listed = self.call(cc_tools.recent)
+        self.assertEqual((listed["collections"], listed["total"]), ([], 0))
+        self.assertEqual(self.call(cc_tools.recent, collector="a@x")["collections"], [])
+        for tool in (cc_tools.status, cc_tools.card, cc_tools.withdraw):
+            self.assertEqual(self.call(tool, collection=made["name"])["reason"], "not_permitted", tool.__name__)
+        self.assertEqual(cc_tools.note_withdraw({"collection": made["name"]}), "")
+        self.assertEqual(frappe.db.get_value("ERP Collection", made["name"], "status"), "draft")
+
+    def test_someone_who_sees_everyones_plans_and_withdraws_it(self):
+        """主账号与勾了「看全部记录」的人：同事的收款能看、放进计划、撤回（用户 12-23）；别家公司的看不到。"""
+        made = self.make("600")
+        self.as_user("all@x")
+        self.conversation("all@x")
         planned = self.plan_of(made["document"])
         self.assertEqual(planned["skipped"], [])
         self.assertEqual(self.call(cc_tools.status, collection=made["name"])["name"], made["name"])
         listed = self.call(cc_tools.recent)
-        self.assertEqual([row["name"] for row in listed["collections"]], [made["name"]])  # 本公司全部，不分谁录的
+        self.assertEqual([row["name"] for row in listed["collections"]], [made["name"]])
         self.assertEqual(self.call(cc_tools.recent, collector="b@x")["collections"], [])  # 按「谁录的」筛
         self.assertEqual(self.call(cc_tools.withdraw, collection=made["name"])["status"], "withdrawn")
         self.as_user("other@x")

@@ -428,7 +428,7 @@ pearnly_navigation = [{'product': 'erp',
             ('nav.purchase', 'pearnly-purchase', 'shopping-cart', 'purchase'),
             ('nav.suppliers', 'pearnly-suppliers', 'store', 'purchase'),
             ('nav.sales', 'pearnly-sales', 'receipt-text', 'sales'),
-            # 收款（11-11 / 11-14）：一个「收款」权限——本公司全部收款、新建、改 / 撤回还没写进 Express 的（不分谁录的），
+            # 收款（11-11 / 11-14）：一个「收款」权限——看收款、新建、改 / 撤回还没写进 Express 的（收款员只有自己录的，用户 12-23），
             # LINE 确认卡【编辑】也打开这一页；看「收款」功能开没开（用户 11-14）
             ('erp.nav.collections', 'pearnly-collections', 'receipt-text', 'collection'),
             ('nav.cashier', 'pearnly-cashier', 'shopping-cart', 'cashier'),
@@ -612,7 +612,7 @@ has_permission["ERP POS Terminal"] = "pearnly_erp_portal.cashier.access.terminal
 # 还没建成单据的收单记录：原生接口与对应单据同一口径（只看自己的看自己交的）
 has_permission["ERP LINE Intake"] = "pearnly_erp_portal.integrations.access.record_permission"
 permission_query_conditions["ERP LINE Intake"] = "pearnly_erp_portal.integrations.access.record_query"
-# 收款记录：原生只读（收款员看自己的、能看收款的看本公司的；写只走 `collection.service`），凭证私有文件跟它判
+# 收款记录：原生只读（收款员看自己的，主账号与勾了「看全部记录」的看本公司的，用户 12-23；写只走 `collection.service`），凭证私有文件跟它判
 has_permission["ERP Collection"] = "pearnly_erp_portal.collection.access.record_permission"
 permission_query_conditions["ERP Collection"] = "pearnly_erp_portal.collection.access.record_query"
 # 主档按公司（`masters.access.master_query`）：从 Express 同步来的档只在那家公司看得到

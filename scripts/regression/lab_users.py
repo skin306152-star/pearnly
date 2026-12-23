@@ -40,6 +40,12 @@ try:
         {"erp": "pearnly_erp_portal", "cowork": "pearnly_cowork", "dms": "pearnly_dms"}[product], "features.json")))["features"]]
     print("ROLES", provisioning.ensure_feature_roles(json.dumps(catalog.roles_payload(product, codes)), admin_user=f"admin@{product}.regression"),
           flush=True)
+    if product == "erp":
+        # 正式开户发完功能角色还有「租户就绪」那一步（`ensure_product_workspace` → hooks ``pearnly_tenant_ready``）：刚建的岗位权限行在
+        # 那里勾上 If Owner。这里只补这一件（默认公司由 `datasets.py` 自己建）：不补的话只有老岗位的收款员在实验栈上看得到全部
+        from pearnly_erp_portal.access import setup
+
+        setup.own_rows()
     # 开户只发「产品管理员 + 功能角色」；团队管理里逐人勾的菜单角色（Cowork 的对账 / 盘点 / 个人页等）由团队服务另发——
     # 这里照岗位表补回管理员的那几项，等同管理员在团队管理里给自己全勾上
     admin = frappe.get_doc("User", f"admin@{product}.regression")

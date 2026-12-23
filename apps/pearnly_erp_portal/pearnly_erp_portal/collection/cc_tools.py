@@ -1,7 +1,7 @@
 """ERP 版 CC 对话里录收款（收款第 4 步，评估 docs/work/2026-11-11-collection-receipt-assessment.md §12-1、审定结论①②）。
 
 工具只调收款的服务函数（`collection.service`，LINE 收款同一组）：找客户、未收清发票、收款方式、建 / 改草稿（回确认卡）、补转账凭证、
-放行、查结果、本人最近的收款、撤回。权限、公司、账套、金额规则、预留、版本都在服务函数里判，这里不另写规则。
+放行、查结果、最近的收款（收款员只有自己的，用户 12-23）、撤回。权限、公司、账套、金额规则、预留、版本都在服务函数里判，这里不另写规则。
 
 - **公司**：本对话挂的那家（`masters.cc_tools.filed`）；没挂公司回 ``no_company``（同写入计划，先问录到哪家、挂上）。
 - **放行走写入计划**（`pearnly_core.assistant.write_plan`，与单据同一套）：草稿规则全过时结果带 ``document``（``R:<记录>@<版本>``，
@@ -471,10 +471,11 @@ def preview_withdraw(tool_input) -> list:
 
 
 def note_withdraw(tool_input) -> str:
-    """卡片问句下面那一行事实：这笔收款的公司与账套（名字，同 Cowork 的卡）。直接读这一笔记的公司与账套名（只是名字，撤回本身照旧由
-    `service.withdraw` 判权限）：11-16 真机这一行没出，经确认卡的读法一出错就整行不显示。账套名里已带公司名的不再重复。"""
-    row = frappe.db.get_value("ERP Collection", str(tool_input.get("collection") or ""), ["company", "book_label"], as_dict=True)
-    if not row:
+    """卡片问句下面那一行事实：这笔收款的公司与账套（名字，同 Cowork 的卡）。直接读这一笔记的公司与账套名（11-16 真机这一行没出，经确认卡
+    的读法一出错就整行不显示）；看不到的一笔回空串（`service.can_read`，12-23）。账套名里已带公司名的不再重复。"""
+    row = frappe.db.get_value("ERP Collection", str(tool_input.get("collection") or ""), ["company", "book_label", "collector"],
+                              as_dict=True)
+    if not row or not service.can_read(row):
         return ""
     company = str(frappe.db.get_value("ERP Company", row.company, "company_name") or row.company or "")
     book = str(row.book_label or "")
@@ -617,7 +618,9 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"collection": COLLECTION_PROP}, "required": ["collection"]},
      "handler": "pearnly_erp_portal.collection.cc_tools.status"},
     {"name": "erp_collection_list", "label": "Listed collections", "modes": ["chat"],
-     "description": f"This company's latest collections by anyone, newest first, up to {LIST_MAX} per call; pass "
+     "description": f"This company's latest collections the user may see, newest first, up to {LIST_MAX} per call: a "
+                    "collector sees only their own; the tenant's owner account and people granted See all records see everyone's. "
+                    "An empty list or a refusal never means nobody collected: another person's collections are not shown. Pass "
                     "collector (a user id, as in each item's collector) to list only that person's, and next_offset as "
                     "offset for the next page. " + RESULT_NOTE,
      "input_schema": {"type": "object", "properties": {

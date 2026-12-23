@@ -49,7 +49,7 @@ def sync_roles():
     _grant_admin_opened(read, write, dependencies)
     # LINE 开关就是这个角色（团队管理逐人勾选），不带任何单据权限。
     _ensure_role(rules.LINE_ROLE)
-    # 收款（11-11 / 11-14）：有「收款」权限的读本公司的（行由 `collection.access` 按公司过滤）；写只走服务层
+    # 收款（11-11 / 11-14）：有「收款」权限的可读（行由 `collection.access` 按公司与看谁的过滤，用户 12-23）；写只走服务层
     _ensure_role(rules.COLLECTOR_ROLE)
     if frappe.db.exists("DocType", "ERP Collection"):
         # 用户 11-14：只有「收款」权限（收款岗位、管理员）看得到收款；11-11 发给销售岗位的读权限收回（行仍按 `collection.access` 过滤）
@@ -67,16 +67,17 @@ def sync_roles():
 
 def own_rows():
     """只看自己的（用户 12-15）：`rules.PERSONAL` 几张表上，除主账号与「看全部记录」外每个岗位的权限行都勾原生 If Owner；「看全部记录」
-    一行不带、能读能改不能建（建单仍要那个功能的岗位）。`_grant` 不看也不改 If Owner，所以放在全部授权之后；每次迁移照此补齐。
+    一行不带、能读能改不能建（建单仍要那个功能的岗位；收款只读，写只走服务层）。`_grant` 不看也不改 If Owner，所以放在全部授权之后；每次迁移照此补齐。
     开户与后开通功能时控制面在装好之后才给旧岗位建行（`ensure_feature_roles`），所以也挂在「租户就绪」上再补一遍。
     **不给任何人勾这个角色**：由各租户的主账号 / 管理员在团队管理里自己勾。"""
     _ensure_role(rules.ALL_RECORDS_ROLE)
     keep = [*rules.ADMIN_ROLES, rules.ALL_RECORDS_ROLE]
     grant = {"read": 1, "select": 1, "write": 1, "report": 1, "export": 1}
     for doctype in rules.PERSONAL:
-        if frappe.db.exists("DocType", doctype):  # loop-query: 四张表
-            _grant(doctype, rules.ALL_RECORDS_ROLE, grant)  # loop-query: 四张表
-    for name in frappe.get_all("Custom DocPerm", pluck="name", filters={  # bounded: 四张表的岗位权限行
+        if frappe.db.exists("DocType", doctype):  # loop-query: 五张表
+            _grant(doctype, rules.ALL_RECORDS_ROLE,  # loop-query: 五张表
+                   {key: value for key, value in grant.items() if key != "write" or doctype not in rules.SERVICE_WRITTEN})
+    for name in frappe.get_all("Custom DocPerm", pluck="name", filters={  # bounded: 五张表的岗位权限行
             "parent": ["in", rules.PERSONAL], "role": ["not in", keep], "permlevel": 0, "if_owner": 0}):
         frappe.db.set_value("Custom DocPerm", name, "if_owner", 1)  # loop-query: 只补还没勾的行，补过之后没有
     frappe.clear_cache()

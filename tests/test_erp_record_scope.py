@@ -1,4 +1,4 @@
-"""ERP 看谁的记录：采购、销售、收银默认只看自己的，勾了「看全部记录」与主账号看全部（用户 12-15）；库存、盘点、收款不分人。
+"""ERP 看谁的记录：采购、销售、收银、收款（用户 12-23）默认只看自己的，勾了「看全部记录」与主账号看全部（用户 12-15）；库存、盘点不分人。
 
 开关是 Frappe 原生权限行的 If Owner（`access.guard.own_only`，行由 `access.setup.own_rows` 写）。这里用真的 guard 与
 采购 / 销售 / 收银的原生权限钩子，替身只换框架（权限表、角色、会话）与公司（原生 User Permission 那一层）。
@@ -107,6 +107,33 @@ class OwnOnlyFollowsNativeIfOwner(Base):
         self.assertTrue(guard.own_only(PURCHASE, "a@x"))
 
 
+class CollectionsFollowTheCollector(Base):
+    """收款接同一处判断：真的 `guard`、真的列表条件；岗位行勾了 If Owner，「看全部记录」一行不带。单张的 `service.can_read` 用同一个
+    `guard.in_scope`，在 `test_erp_collection` 逐个动作核。"""
+
+    def setUp(self):
+        super().setUp()
+        PERMS["ERP Collection"] = [perm(rules.ADMIN_ROLE), perm(rules.COLLECTOR_ROLE, if_owner=1), perm(rules.ALL_RECORDS_ROLE)]
+        ROLES.update({"a@x": {rules.COLLECTOR_ROLE}, "b@x": {rules.COLLECTOR_ROLE}, "all@x": {rules.COLLECTOR_ROLE, rules.ALL_RECORDS_ROLE},
+                      "only@x": {rules.ALL_RECORDS_ROLE}, "manager@x": {rules.COLLECTOR_ROLE, "ERP Menu team"}})
+        COMPANIES.update({user: ["CO-1"] for user in ("all@x", "only@x", "manager@x")})
+        CAPS.update({user: {"collection.view", "collection.write"} for user in ("a@x", "b@x", "all@x", "boss@x", "manager@x")})
+        CAPS["only@x"] = set()
+
+    def test_one_and_the_list_agree_for_everyone(self):
+        from pearnly_erp_portal.collection import access
+
+        mine = {"company": "CO-1", "owner": "someone@x", "collector": "a@x"}  # 按收款员认，不按录入人
+        # manager@x：只勾了「团队管理」、没勾「看全部记录」的，同采购 / 销售只看自己的（主会话 12-23）；only@x：没有收款功能
+        for user, sees in (("a@x", True), ("b@x", False), ("manager@x", False), ("all@x", True), ("boss@x", True)):
+            self.assertEqual(guard.in_scope("ERP Collection", mine, user), sees, user)
+        own = " and `tabERP Collection`.`collector` = "
+        self.assertTrue(access.record_query("b@x").endswith(own + "'b@x'"))
+        self.assertNotIn(own, access.record_query("all@x") + access.record_query("boss@x"))
+        self.assertEqual(access.record_query("only@x"), "1=0")
+        self.assertEqual(guard.scope_filters("ERP Collection", "a@x"), {"collector": "a@x"})
+
+
 class ThreeKindsOnTheNativeHooks(Base):
     """采购、销售的原生钩子（网页单张、打印、附件、`get_list`）：同事录的看得到 / 未授权公司看不到 / 没勾功能看不到。"""
 
@@ -208,13 +235,15 @@ class OwnRowsAreWritten(unittest.TestCase):
                 once = repr(table)
                 setup.own_rows()
         self.assertEqual(repr(table), once)
-        self.assertNotIn("ERP Collection", rules.PERSONAL)  # 收款看全部（用户 11-14）
-        for rows in table.values():
+        self.assertIn("ERP Collection", rules.PERSONAL)  # 收款员只看自己的（用户 12-23，11-14 的「看全部」作废）
+        for doctype, rows in table.items():
             found = {row["role"]: row for row in rows}
             self.assertEqual({role: row["if_owner"] for role, row in found.items()},
                              {"ERP Purchase": 1, "ERP Menu purchase": 1, rules.ADMIN_ROLE: 0, rules.SYSTEM_ADMIN_ROLE: 0,
                               rules.ALL_RECORDS_ROLE: 0})
-            self.assertEqual((found[rules.ALL_RECORDS_ROLE]["write"], found[rules.ALL_RECORDS_ROLE].get("create", 0)), (1, 0))
+            # 收款的写只走服务层：看全部的人在原生入口上也只读
+            self.assertEqual((found[rules.ALL_RECORDS_ROLE].get("write", 0), found[rules.ALL_RECORDS_ROLE].get("create", 0)),
+                             (0 if doctype == "ERP Collection" else 1, 0), doctype)
         hooks = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/hooks.py").read_text(encoding="utf-8")
         ready = next(line for line in hooks.splitlines() if line.startswith("pearnly_tenant_ready"))
         self.assertIn("access.setup.own_rows", ready)  # 开户 / 后开通功能：控制面后建的岗位行当场勾上

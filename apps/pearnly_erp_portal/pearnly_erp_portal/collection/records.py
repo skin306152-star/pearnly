@@ -1,6 +1,7 @@
 """网页「销售 → 收款」的取数：列表、合计、导出共用一份条件（只读；新建 / 修改 / 删除不在网页上）。
 
-能看收款（``collection.view``）的人看**当前公司**的全部收款（切换公司同销售记录）；服务端分页（``limit_start`` /
+能看收款（``collection.view``）的人看**当前公司**的收款（切换公司同销售记录）：收款员只有自己的，主账号与勾了「看全部记录」的是全部
+（`guard.scope_filters`，用户 12-23）；服务端分页（``limit_start`` /
 ``limit_page_length``）、白名单排序（`access.listing.order_by`）、原生筛选条件（`pearnly_core.desk.list_filters`）。
 """
 import frappe
@@ -42,7 +43,8 @@ def _by_customer_tax(company, digits) -> list:
 def query(params=None):
     guard.require(VIEW)
     params = params or {}
-    filters = [["company", "=", companies.active_company()]]
+    filters = [["company", "=", companies.active_company()],
+               *([field, "=", value] for field, value in guard.scope_filters(DOCTYPE).items())]
     for key in ("status", "source", "collector"):
         value = params.get(key)
         if value:

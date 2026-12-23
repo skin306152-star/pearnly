@@ -101,7 +101,7 @@ for customer in frappe.get_all("ERP Customer", filters={{"express_company": {par
     frappe.delete_doc("ERP Customer", customer, ignore_permissions=True, force=True)
 from pearnly_core import line_session
 line_session.clear_session({COLLECTOR_LINE!r})
-frappe.set_user({COLLECTOR!r})
+frappe.set_user("admin@erp.regression")  # 主账号撤得回任何人录的（收款员只动得了自己的，用户 12-23）
 for name in frappe.get_all("ERP Collection", filters={{"customer": {params["customer"]!r},
                                                        "status": ["in", [contracts.DRAFT, contracts.QUEUED, contracts.FAILED]]}},
                            pluck="name"):
