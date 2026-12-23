@@ -578,7 +578,10 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             qty = units.base_qty
             signed = -qty if kind == ISSUE else qty
             place = places[seq - 1]
-            given = _dec(item.get("unit_cost")) / (units.base_qty / units.qty if units.qty else 1)  # 每包成本 → 每个库存单位
+            # 载荷的成本是票面那个单位的（ERP 入库单每打 120）→ 每个库存单位：除以「库存数量 ÷ 票面数量」。不能用 ``units.qty``：Express 没有
+            # 这个包装、按来源换算率换过的行，它已经是个数，以前没除，2 打 × 120 记成 2,880（D-45 同类，12-23）
+            asked = _dec(item.get("qty"))
+            given = _dec(item.get("unit_cost")) / (units.base_qty / asked if asked else 1)
             unit = units.unit
             trn = units.qty if kind == ISSUE else (units.qty if signed >= 0 else -abs(units.qty))
             if count:
