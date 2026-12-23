@@ -620,6 +620,12 @@ def reask_held(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> bool:
     return True
 
 
+def _fresh_docs(ctx: Dict[str, Any], doc_ids: List[str], seen) -> set:
+    """这几张此刻判定要问的题里，有没问过的（键不在 ``seen``）→ 那几张。"""
+    _found, built = card_for(ctx["company"], doc_ids, ctx["session"], ctx["business"], mismatch_answered=True)
+    return {str(doc_id) for question in built["questions"] if question["key"] not in seen for doc_id in question.get("docs") or ()}
+
+
 def reask_written(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapping[str, Any] | None) -> List[str]:
     """直写确定后、写入时才停在要人选的那几张（结果行 ``choose``：Cowork 推送回要选、ERP 后台准备停在要选）回到这张卡出题（车 2，
     12-18）：这次只剩这几张（``only``），问过的题清掉（按此刻判定重出，停下的那一题就在其中），上一次写成 / 留下的记进 ``earlier``、
@@ -629,9 +635,13 @@ def reask_written(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], store
         return []
     found = result(guide_decl, doc, ctx, stored)
     st = state(doc)
-    # 每张只转回一次：再确定后还停在要选（判定出不了那一题）就照结果卡列着，不来回转（防死循环）
-    again = [str(row["doc_id"]) for row in found.get("rows") or ()
-             if row.get("choose") and str(row["doc_id"]) not in set(st.get("reasked") or ())]
+    # 转回过的那张再停：此刻判得出没问过的题（先缺导入菜单、读到单位表后又缺单位，12-24 D-70）才再转回；判定出不了新题的照结果卡
+    # 列着，不拿同一题来回转（防死循环）
+    seen = set(st.get("reasked_keys") or ()) | set(st.get("asked") or ())
+    stopped = [str(row["doc_id"]) for row in found.get("rows") or () if row.get("choose")]
+    before = [doc_id for doc_id in stopped if doc_id in set(st.get("reasked") or ())]
+    fresh = _fresh_docs(ctx, before, seen) if before else set()
+    again = [doc_id for doc_id in stopped if doc_id not in before or doc_id in fresh]
     if not again:
         return []
     earlier = st.get("earlier") or {}
@@ -643,6 +653,7 @@ def reask_written(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], store
                               if str(item.get("doc_id")) not in again]}
     st["only"] = again
     st["reasked"] = list(dict.fromkeys([*(st.get("reasked") or ()), *again]))
+    st["reasked_keys"] = sorted(seen)
     st["held"] = [doc_id for doc_id in st.get("held") or () if doc_id not in again]
     st["asked"] = []
     st.pop("at", None)
