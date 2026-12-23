@@ -88,7 +88,7 @@ one = ticket("sales", {{}})  # 收入科目记过（CC 里没记过要先问）�
 application.save_choices(one, conn["name"], "FLOWUD", json.dumps([{{"kind": "account", "subject": rules.REVENUE_SUBJECT, "value": "S", "label": ""}}])); frappe.db.commit()
 credit, empty = {{"posting_payment_manual": "credit"}}, {EMPTY!r}
 out["web_buy"] = ticket("purchase", {{**empty, **credit}}); account(out["web_buy"])
-out["web_sell"] = ticket("sales", empty)
+out["web_sell"] = ticket("sales", {{**empty, **credit}})
 # 缺买方：答记费用；同一家下一张照样问；读到买方的不问
 a, b, c = ticket("purchase", {{**empty, **credit}}), ticket("purchase", {{**empty, **credit}}), ticket("purchase", credit)
 out["buy_asked"] = kinds(asked(a))
@@ -100,16 +100,22 @@ x, y, z = ticket("purchase", other), ticket("purchase", other), ticket("purchase
 out["other"] = [kinds(asked(x)), push(ticket("purchase", other), fixed={{"vat": "claim"}}, unattended=True)]
 say(x, "vat", "claim"); out["other"] += [push(x), kinds(asked(y))]
 say(y, "vat", "expense"); out["other"] += [push(y), kinds(asked(z))]
-# 票上没写付款（用户 12-23 都不预选）：引导里问、没有预选；没人在场采购停下；答过一次这家不再问
+# 票上没写付款（用户 12-23：税票都不预选、销售和采购一样问）：网页弹窗 / LINE 与待处理 / CC 引导 / 没人在场，采购与销售逐格
 out["unwritten"] = {{}}
-for kind, tax in (("purchase", "0105561000098"), ("sales", None)):
-    n, m = ticket(kind, {{}}, tax=tax or {SHOP!r}), ticket(kind, {{}}, tax=tax or {SHOP!r})
-    if tax: application.save_choices(n, conn["name"], "FLOWUD", json.dumps([{{"kind": "account", "subject": "purchase|" + tax, "value": "5300", "label": ""}}])); frappe.db.commit()
-    with guided.within("flow-undecided"):
-        first = kinds(asked(n)); shown = [i for i in precheck_source.document(n)["items"] if i["kind"] == "payment"]; frappe.db.rollback()
-        stop = push(ticket(kind, {{}}, tax=tax or {SHOP!r}), fixed={{}}, unattended=True) if tax else {{}}
-        say(n, "payment", "cash"); out["unwritten"][kind] = [first, [i.get("value") or "" for i in shown], stop, push(n), kinds(asked(m))]
-    frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "payment"}}); frappe.db.commit()
+def shown(n):
+    rows = [i.get("value") or "" for i in precheck_source.document(n)["items"] if i["kind"] == "payment"]; frappe.db.rollback(); return rows
+for kind in ("purchase", "sales"):
+    tax = "0105561000098"
+    def blank(**more): return ticket(kind, more, tax=tax)
+    if kind == "purchase": application.save_choices(blank(), conn["name"], "FLOWUD", json.dumps([{{"kind": "account", "subject": "purchase|" + tax, "value": "5300", "label": ""}}])); frappe.db.commit()
+    n = blank(); cell = {{"web": [q[1] for q in kinds(asked(n)) if q[0] == "payment"], "line": shown(n), "task": push(blank(), fixed={{}}, unattended=True)}}
+    with guided.within("flow-undecided"): cell["cc"] = shown(n)
+    due = blank(due_date=str(frappe.utils.add_days(period + "-01", 30))); cell["due"] = [q[1] for q in kinds(asked(due)) if q[0] == "payment"]
+    for answer in ("cash", "credit"):
+        say(n, "payment", answer); cell[answer] = [push(n), [q for q in kinds(asked(blank())) if q[0] == "payment"], push(blank(), fixed={{}}, unattended=True)]
+        frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "payment"}}); frappe.db.commit(); n = blank()
+    r = blank(document_type="receipt"); cell["receipt"] = [[q[1] for q in kinds(asked(r)) if q[0] == "payment"], shown(r), push(blank(document_type="receipt"), fixed={{}}, unattended=True)]
+    out["unwritten"][kind] = cell
 frappe.local.lang = "en"
 def texts(x):
     if isinstance(x, dict):
@@ -125,7 +131,7 @@ def cc_face(n, business):
 d = ticket("purchase", {{**empty, **credit}}); out["cards_before"] = [cc_face(d, "purchase")]
 say(d, "vat", "expense"); out["cards"] = [line_card(d), cc_face(d, "purchase"), push(d)]
 # 缺客户
-e = ticket("sales", empty); out["sell_asked"] = kinds(asked(e)); out["sell_unattended"] = push(ticket("sales", empty), fixed={{}}, unattended=True)
+e = ticket("sales", {{**empty, **credit}}); out["sell_asked"] = kinds(asked(e)); out["sell_unattended"] = push(ticket("sales", {{**empty, **credit}}), fixed={{}}, unattended=True)
 say(e, "party", rules.WALK_IN_CODE); out["sell_cash_customer"] = push(e)
 out["walk_in"] = [push(ticket("sales", {{**empty, "document_type": kind}})) for kind in ("receipt", "simplified_tax_invoice")]
 # 付款写法：不问的直接推，问的答现金再推；卡上的付款与写进去的相同
@@ -170,11 +176,12 @@ for answer in ("claim", "expense"):
     n = one("purchase", empty); q = kinds(asked(n, mr_conn, K)); stop = push(n, mr_conn, K)
     say(n, "vat", answer, mr_conn, K); out["buy_" + answer] = [q, stop, push(n, mr_conn, K)]
 one("sales", {{}})
-n = one("sales", empty); q, stop = kinds(asked(n, mr_conn, K)), push(n, mr_conn, K)
+sold = {{**empty, "posting_payment_manual": "credit"}}
+n = one("sales", sold); q, stop = kinds(asked(n, mr_conn, K)), push(n, mr_conn, K)
 say(n, "party", {CLIENT!r}, mr_conn, K); out["sell"] = [q, stop, push(n, mr_conn, K)]
 # 点进去就弹的那张（停在要选择）；打一个没出现过的客户名称
-n = one("sales", empty); push(n, mr_conn, K); out["web"] = n
-n = one("sales", empty); asked(n, mr_conn, K)
+n = one("sales", sold); push(n, mr_conn, K); out["web"] = n
+n = one("sales", sold); asked(n, mr_conn, K)
 found = precheck_source.search("", n, "parties", "ร้านใหม่ ทดลอง", 0, 20)["options"]; frappe.db.rollback()
 if found: say(n, "party", found[-1]["code"], mr_conn, K)
 out["typed"] = [found, push(n, mr_conn, K)]
@@ -248,9 +255,15 @@ def judge(params, results, camera_code=None):
         {"case": "买方是别家公司：问且不预选，没人在场停下（任务预设不套用）；抵 7、记费用 0，下一张照样问；本公司分店、改过名的不问", "seen": p["other"],
          "ok": p["other"][0] == [["vat", ""]] and p["other"][1] == {"stop": "choice_needed:vat"} and same(p["other"][2], payment="credit", vat=7)
          and p["other"][3] == [["vat", ""]] and same(p["other"][4], payment="credit", vat=0) and p["other"][5] == []},
-        *({"case": f"{kind}：票上没写付款，问、不预选；答现金照写；同一家下一张不再问", "seen": rows,
-           "ok": ["payment", ""] in rows[0] and rows[1] == [""] and (kind == "sales" or "payment" in str(rows[2].get("stop")))
-           and same(rows[3], payment="cash") and "payment" not in [row[0] for row in rows[4]]} for kind, rows in p["unwritten"].items()),
+        *({"case": f"{kind} 税票没写付款：网页、LINE / 待处理、CC 都问且不预选，没人在场停下；到期日更晚的推荐赊", "seen": cell,
+           "ok": cell["web"] == cell["line"] == cell["cc"] == [""] and "payment" in str(cell["task"].get("stop")) and cell["due"] == ["credit"]}
+          for kind, cell in p["unwritten"].items()),
+        *({"case": f"{kind} 税票没写付款：答{answer} → 写账件单据类型跟着；同一家下一张不再问，没人在场也照记住的写", "seen": cell[answer],
+           "ok": same(cell[answer][0], payment=answer) and cell[answer][1] == [] and same(cell[answer][2], payment=answer)}
+          for kind, cell in p["unwritten"].items() for answer in ("cash", "credit")),
+        {"case": "收据没写付款：销售不问、写现销；采购照旧推荐现金", "seen": [cell["receipt"] for cell in p["unwritten"].values()],
+         "ok": p["unwritten"]["sales"]["receipt"][0] == [] and same(p["unwritten"]["sales"]["receipt"][2], payment="cash")
+         and p["unwritten"]["purchase"]["receipt"][1] == ["cash"]},
         {"case": "没人在场：缺买方（任务设了小票预设也一样）、缺客户都停在要人选", "seen": [p["buy_unattended"], p["sell_unattended"]],
          "ok": p["buy_unattended"] == {"stop": "choice_needed:vat"} and p["sell_unattended"] == {"stop": "choice_needed:party"}},
         {"case": "卡上的税额、付款 = 写账件的（答记费用后 LINE 卡、CC 复核卡都是 0.00）", "seen": [p["cards_before"], p["cards"]],
