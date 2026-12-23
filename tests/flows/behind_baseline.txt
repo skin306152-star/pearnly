@@ -25,9 +25,6 @@ apps/pearnly_core/pearnly_core/execution/work.py
 apps/pearnly_core/pearnly_core/ocr_models/__init__.py
 apps/pearnly_core/pearnly_core/ocr_models/orient.py
 apps/pearnly_core/pearnly_core/workspace.py
-apps/pearnly_cowork/pearnly_cowork/companion/request_access.py
-apps/pearnly_cowork/pearnly_cowork/companion/request_service.py
-apps/pearnly_cowork/pearnly_cowork/companion/request_store.py
 apps/pearnly_cowork/pearnly_cowork/connections/model.py
 apps/pearnly_cowork/pearnly_cowork/connections/reports.py
 apps/pearnly_cowork/pearnly_cowork/folder_intake/live.py

@@ -5,8 +5,7 @@ CC 网页按产品声明的 ``connect.logs`` 前缀调。权限、文件名、�
   GET  /api/method/pearnly_cowork.folder_intake.logs_api.status    ?request=
   GET  /api/method/pearnly_cowork.folder_intake.logs_api.download  ?request=                   → zip（记审计）
 
-哪台电脑、在不在线、版本都按「连接」里的电脑列表（`folder_intake.rules.computers`，管理员看得到池里全部电脑）判，
-列表里没有的一律按无权拒。
+哪台电脑、在不在线、版本都按本站启用的连接上的电脑（`folder_intake.rules.site_computers`）判，列表里没有的一律按无权拒。
 """
 import frappe
 from frappe import _
@@ -19,11 +18,12 @@ KIND = logs.KIND
 
 
 def computers() -> list:
-    """管理员看得到的电脑（同「连接」里的列表，`folder_intake.rules.computers`）；我们自己的脚本也用它。"""
+    """管理员能取日志的电脑：核过管理员就列本站启用的连接上的全部电脑（同 ERP）；我们自己的脚本也用它。"""
     from pearnly_cowork.folder_intake import rules
 
-    logs.require_admin()
-    return rules.computers()
+    if not frappe.db.get_value("User", logs.require_admin(), "enabled"):
+        frappe.throw(_("Not Permitted"), frappe.PermissionError)  # 停用的账号照旧拒（原来借「连接」的列表时那边核）
+    return rules.site_computers()
 
 
 def _computer(device, connection):

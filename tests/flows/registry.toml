@@ -5638,3 +5638,17 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/write_scope.py",
 ]
+
+[[flow]]
+id = "cowork.cc.logs-admin"
+title = "Cowork 取电脑日志只认是不是管理员：没有角色行的 Administrator 能列、能取、能下载；员工与停用账号照旧拒；「连接」页各人看到的不变（12-23）"
+module = "scripts/flows/cowork_cc_logs_admin.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/folder_intake/logs_api.py",
+  "apps/pearnly_cowork/pearnly_cowork/folder_intake/rules.py",
+]

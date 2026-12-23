@@ -109,6 +109,40 @@ class Computers(unittest.TestCase):
         self.assertEqual([(row["id"], row["can_remove"]) for row in boss], [("PC1", True)])
         self.assertEqual(self.run_computers(records, members=members, owners=owners, denied={"C-E"}), [])
 
+    def test_taking_logs_lists_every_enabled_connection_without_asking_who_it_is(self):
+        """取电脑日志（`logs_api`，12-23）：核过管理员就列本站启用的连接上的全部电脑，同 ERP。没有角色行的 Administrator 原来按连接逐条
+        核人被拒；每一行的样子与「连接」页同一份，已停用的连接不取。停用的账号、不是管理员的照旧拒。"""
+        from pearnly_cowork.folder_intake import logs_api
+
+        records = [{"name": "C-E", "adapter": "express", "enabled": 1}]
+        members = {"C-E": {"PC1": {"online": True}}}
+        page = self.run_computers(records, members=members)
+        asked = {}
+
+        def names(doctype, filters=None, **kwargs):
+            asked.update(filters)
+            return ["C-E"]
+
+        with mock.patch.object(rules.frappe, "get_all", side_effect=names), \
+                mock.patch.object(rules.frappe, "get_doc", side_effect=lambda _doctype, name: doc(name, "express")), \
+                mock.patch.object(rules.connections, "records", side_effect=AssertionError("asked who it is")), \
+                mock.patch.object(rules, "_connection", side_effect=AssertionError("asked who it is")), \
+                mock.patch.object(rules.readers, "members", side_effect=lambda name: members[name]), \
+                mock.patch.object(rules.devices, "owners", return_value={}), mock.patch.object(rules.devices, "links", return_value={}), \
+                mock.patch.object(rules.frappe, "session", SimpleNamespace(user="Administrator")), \
+                mock.patch.object(rules, "_reader_view", side_effect=lambda d, device="", peer=None: VIEWS[d.name]):
+            self.assertEqual(rules.site_computers(), page)
+            self.assertEqual((asked["enabled"], asked["adapter"], asked["client"]), (1, ["in", ["express", "mrerp"]], ["is", "not set"]))
+            with mock.patch.object(logs_api.logs, "require_admin", return_value="Administrator"), \
+                    mock.patch.object(logs_api.frappe, "db", mock.Mock(get_value=lambda *a: 1)):
+                self.assertEqual(logs_api.computers(), page)
+            for require, enabled in ((mock.Mock(side_effect=frappe.PermissionError), 1), (mock.Mock(return_value="left@example.com"), 0)):
+                with mock.patch.object(logs_api.logs, "require_admin", require), \
+                        mock.patch.object(logs_api.frappe, "db", mock.Mock(get_value=lambda *a, on=enabled: on)), \
+                        mock.patch.object(logs_api.frappe, "throw", side_effect=lambda _text, kind: (_ for _ in ()).throw(kind())), \
+                        self.assertRaises(frappe.PermissionError):
+                    logs_api.computers()
+
     def test_express_online_follows_the_heartbeat_not_the_folder_sync(self):
         result = self.run_computers([{"name": "C-E", "adapter": "express", "enabled": 1}], online=())
         self.assertFalse(result[0]["online"])

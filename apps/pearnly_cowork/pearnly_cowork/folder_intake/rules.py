@@ -220,7 +220,7 @@ def computers():
     _require()
     actor = frappe.session.user
     manager = None
-    result = []
+    docs = []
     for row in connections.records(None, None, 0, 100) or []:
         if row.get("adapter") not in ("express", "mrerp") or not row.get("enabled"):
             continue
@@ -237,6 +237,24 @@ def computers():
             doc = _managed_connection(row["name"]) if manager else None
             if doc is None:
                 continue
+        docs.append(doc)
+    return _computer_rows(docs, actor, manager)
+
+
+def site_computers():
+    """我们自己取日志用（`logs_api`，调用方先核过是管理员）：本站每条启用的 Express / MR.ERP 连接上的电脑，形状与挑哪几台同
+    :func:`computers`，不逐条核这个人的岗位与连接使用授权——同 ERP（`pearnly_core.cc_desktop.logs.computers`：核过管理员就列全部）。
+    Administrator 的权限是框架给的、库里没有角色行，按连接逐条核人会被拒（12-23 生产三个 Cowork 站点取不了日志）。"""
+    docs = [frappe.get_doc(CONNECTION, name) for name in frappe.get_all(  # loop-query: 一个站点的连接，管理员取日志时才走
+        CONNECTION, filters={"enabled": 1, "adapter": ["in", ["express", "mrerp"]], "binding_generation": 0, "client": ["is", "not set"]},
+        pluck="name", order_by="modified desc, name", limit_page_length=500)]
+    return _computer_rows(docs, frappe.session.user, None)
+
+
+def _computer_rows(docs, actor, manager):
+    """这几条连接上的电脑，一台一行（:func:`computers`）。``manager``：这个人是不是管理员，还没判过给 ``None``。"""
+    result = []
+    for doc in docs:
         peers = readers.members(doc.name)
         owners = devices.owners(list(peers))
         for device in sorted(peers):
