@@ -12,8 +12,8 @@ from decimal import Decimal
 import dbf
 import pytest
 
-from account_rules_fixture import cost_method, isinfo
-from companion import dbf_schema as S
+from account_rules_fixture import cost_method, isinfo, seed
+from companion import dbf_schema as S, dbf_transfer, dbf_void
 from test_dbf_stock import INVENTORY_ACC, OFFSET_ACC, _chain, _entry, _journal, _line, _receipt, _set_master, _write, book  # noqa: F401
 from test_stock_location import _rows, _stloc, acct  # noqa: F401
 from test_void_rechain import _void
@@ -190,3 +190,24 @@ def test_voiding_a_count_that_is_not_the_last_takes_only_its_own_part_out(book, 
     chain = (8.0, 800.0) if method == "F" else (20.0, 2700.0)
     assert (now["place"]["LOCBAL"], now["place"]["LOCVAL"], now["place"]["MREMBAL"], now["place"]["MREMVAL"]) == (20.0, 2700.0, *chain)
     assert (now["master"]["MREMBAL"], now["master"]["MREMVAL"]) == chain
+
+
+def test_voiding_a_transfer_puts_the_warehouse_chain_back_to_the_lot_of_the_count_before_it(book):
+    """平均成本、分仓：盘盈成了 01 仓的链头，再从 02 仓调进来（调入行记自己的批，说不出写前的链头）；作废调拨要回到盘盈那一批。"""
+    acct = book
+    _setup(acct, "A", True)
+    seed(acct, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": ""}])
+    other = _write(acct, _entry("JU", [_line("ICE01", 5, unit_cost="120")], loccod="02"))
+    assert other.ok, other.error
+    count, _row = _count(acct, 3)
+    before = _read(acct)["place"]
+    assert before["MLOTNUM"] == f"20260320:{count.docnum:<12}  1"
+    line = {"code": "ICE01", "name": "ICE01", "qty": "2", "unit": "ถัง", "loccod": "02"}
+    moved = dbf_transfer.write_transfer({"payload_version": 14, "direction": "stock", "doctype": "RL", "docdate_be": "690321", "ref_no": "T1",
+                                         "loccod": "02", "to_loccod": "01", "items": [line]}, acct, selected_dir=str(acct))
+    assert moved.ok, moved.error
+    assert _read(acct)["place"]["MLOTNUM"] != before["MLOTNUM"]
+    done = dbf_void.void_stock_entry({"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": moved.docnum,
+                                      "items": [{"seq": 1, "code": "ICE01", "loccod": "02", "qty": "2"}]}, acct, selected_dir=str(acct))
+    assert done.ok, done.error
+    assert _read(acct)["place"] == before
