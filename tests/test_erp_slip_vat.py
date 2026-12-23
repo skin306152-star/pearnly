@@ -94,6 +94,19 @@ class Recognition(unittest.TestCase):
             self.assertEqual([express_choices.slip_answer("CO-1", bill, name) for name in ("LI-1", "LI-2", "")], ["claim", "", ""])
         self.assertTrue(recognition.with_vat_choice(bill, "claim")["has_vat"])
 
+    def test_a_tax_invoice_made_out_to_another_company_is_asked_and_not_claimed_until_answered(self):
+        """D-52（12-23）：买方是别家公司，原来照抵。没答先不抵；抵 / 记费用照答案；是本公司、没填税号的照旧。"""
+        own, other = "0105546015062", "0105561000071"
+        bill = self.finished(document_type="tax_invoice", buyer_tax_id=other, buyer_name="Other Co")
+        self.assertTrue(bill["has_vat"])
+        asked = recognition._against_own(bill, own)
+        self.assertEqual((asked[recognition.SLIP_VAT]["undecided"], asked["has_vat"]), ("tax_invoice_other_buyer", False))
+        self.assertEqual([recognition.with_vat_choice(asked, answer)["has_vat"] for answer in ("claim", "expense")], [True, False])
+        self.assertEqual(recognition.web_question(asked)[recognition.SLIP_VAT]["why"], "choice.why.vat_other_buyer")
+        for buyer, tax in ((own, own), (other, ""), ("0105546015070", own)):
+            kept = recognition._against_own(self.finished(document_type="tax_invoice", buyer_tax_id=buyer, buyer_name="Co"), tax)
+            self.assertEqual((recognition.SLIP_VAT in kept, kept["has_vat"]), (False, True))
+
     def test_the_web_asks_once_after_recognition(self):
         bill = recognition.web_question(self.finished(document_type="tax_invoice"))[recognition.SLIP_VAT]
         self.assertEqual((bill["ask"], bill["value"], bill["adds_line"], bill["why"]), (1, "", 1, "choice.why.vat_buyer"))
@@ -249,7 +262,7 @@ class Intake(unittest.TestCase):
         self.assertIn("recognition.with_vat_choice(result, answer)", source)
         self.assertIn("payload[recognition.SLIP_VAT] = result[recognition.SLIP_VAT]", source)
         recognise = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/recognition.py").read_text()
-        self.assertIn("_answered(doc, company, prefill)", recognise)  # 网页（prefill）才按 Express 历史预选
+        self.assertIn("_answered(_against_own(doc, own_tax), company, prefill)", recognise)  # 网页（prefill）才按 Express 历史预选
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, R
                                                        norm_name, supplier_subject, without_blank_lines)
 from pearnly_core.tax_documents.amounts import quantity
 
-from pearnly_core.tax_documents.rules import REVIEW_TAX_INVOICE_WITHOUT_BUYER
+from pearnly_core.tax_documents.rules import REVIEW_OTHER_BUYER, REVIEW_TAX_INVOICE_WITHOUT_BUYER
 
 TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
@@ -122,6 +122,8 @@ def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direct
         return "choice.why.service_vat_sales"  # 进项那句说的是赊购单（12-18 起销项各入口都问）
     if kind == "vat" and item.get("undecided") == REVIEW_TAX_INVOICE_WITHOUT_BUYER:
         return "choice.why.vat_buyer"  # 完整税票没读到买方（12-23）；票种认不出的照用小票那句
+    if kind == "vat" and item.get("undecided") == REVIEW_OTHER_BUYER:
+        return "choice.why.vat_other_buyer"  # 买方是别家公司（12-23，D-52）
     found = _WHY_FIXED.get(kind)
     return f"choice.why.{found}" if found else ""
 

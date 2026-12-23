@@ -12,7 +12,7 @@
   `item_subject`）：这一行记过的 > 这家对方记过的（`supplier_subject`，人答「费用科目」题记的那一项）> 问；行上记的值在 CC 桌面版写成后按实际
   写的科目记下（`written_line_accounts`，直写、代录同一份），同一家对方开几类费用各记各的。
 - `payment`：进项现购还是赊购（按供应商）。复核页改过付款方式就记下。
-- `vat`：小票 / 简易税票上的税额抵不抵进项（按供应商）；完整税票没读到买方、票种认不出的也问，答案只管这一张（12-23）。
+- `vat`：小票 / 简易税票上的税额抵不抵进项（按供应商）；完整税票没读到买方、买方是别家公司、票种认不出的也问，答案只管这一张（12-23）。
 - `department`：部门码。Cowork 12-15 起按批选（经 ``fixed``，见 `resolve` 部门一段）；``*`` 归类键的账套记忆是 10-08 旧口径的存量兜底。
 - `receipt`：POS 导出按天录的销售里，非现金的付款方式（转账、QR、刷卡、外卖平台）收进哪个银行 / 清算科目（按付款方式，
   2026-10-13）。每天按付款方式另记一张日记账凭证「借 这个科目 / 贷 现金」（`contracts/pos.py`）。
@@ -197,11 +197,15 @@ def party_document_subject(fields, direction) -> str:
     return mark_subject(direction, tax, f"{MARK_DOC}{customer_ref(number)}|{norm_name(name)}")
 
 
-def ticket_fields(fields, name) -> Dict[str, Any]:
-    """票面字段 → 出题 / 判定用的那一份（新字典，不改原来的），带上这张票自己的记录名（``ticket_key``，见 :func:`party_document_subject`）。"""
+def ticket_fields(fields, name, own_tax_ids=()) -> Dict[str, Any]:
+    """票面字段 → 出题 / 判定用的那一份（新字典，不改原来的），带上这张票自己的记录名（``ticket_key``，见 :func:`party_document_subject`）
+    与本公司税号（``own_tax_ids``，判票面买方是不是别家公司，:func:`claim_undecided`）。"""
     fields = dict(fields) if isinstance(fields, Mapping) else {}
     if name:
         fields["ticket_key"] = str(name)
+    owns = [str(own) for own in own_tax_ids or () if own]
+    if owns:
+        fields["own_tax_ids"] = owns
     return fields
 
 
@@ -568,44 +572,10 @@ def with_line_kinds(fields: Mapping[str, Any], kinds: Optional[Mapping[str, str]
     return {**fields, "items": [{**item, "posting_kind": kind} for item, kind in zip(rows, declared)]}
 
 
-def _expense_only(needed, subject) -> Dict[str, Any]:
-    """这一行还等着选物料（``subject`` 的存货题在同一批里、能选「记费用」）时，费用科目题挂的条件：物料题答了「记费用」才问（12-22：
-    选了「新建」这一行就是库存品，科目题多余，却还留在同一张卡上写着「这一行费用…」）。选了已有的非库存物料，存下后重判时再问。
-    条件的形状同 `write_precheck` 卡片项的 ``when``；一次只出一题的入口照 ``needed`` 的顺序，存货题总在前。"""
-    waiting = any(item.get("kind") == "item" and item.get("subject") == subject and item.get("expense") for item in needed)
-    return {"when": {"kind": "item", "subject": subject, "value": EXPENSE}} if waiting else {}
-
-
-def _after_items(needed, expense_lines) -> Dict[str, Any]:
-    """整单一题的费用科目（说不清对哪一行）等这张票所有还没定的物料题答完（用户 12-22：费用科目题都等物料题答完）：其中有一行答了
-    「记费用」才问；已经有一行定为费用 / 服务的（``expense_lines``），答完就问。没有在问的物料题回空（直接问）。
-    只等一题时条件同 :func:`_expense_only`；等几题的写成 ``subjects``，没有 ``value`` = 答了什么都问。"""
-    asking = [item for item in needed if item.get("kind") == "item"]
-    subjects = list(dict.fromkeys(str(item["subject"]) for item in asking))
-    if not subjects or not (expense_lines or any(item.get("expense") for item in asking)):
-        return {}
-    if len(subjects) == 1 and not expense_lines:
-        return {"when": {"kind": "item", "subject": subjects[0], "value": EXPENSE}}
-    return {"when": {"kind": "item", "subjects": subjects, **({} if expense_lines else {"value": EXPENSE})}}
-
-
-def conditional(item, needed) -> bool:
-    """这一题此刻还不该问：挂着 ``when``、依赖的题有在同一批 ``needed`` 里的（还没答）。把要选的项直接列成文字的入口用它略过。"""
-    when = item.get("when") if isinstance(item, Mapping) else None
-    waits = (when.get("subjects") or [when.get("subject")]) if when else ()
-    return any(other.get("kind") == when["kind"] and other.get("subject") in waits
-               for other in needed or () if isinstance(other, Mapping)) if when else False
-
-
-def _payment_question(subject, label, fields, guided) -> Dict[str, Any]:
-    """付款方式那一题。引导模式下付款判断有把握（票种：收据 = 已付、完整税票 = 赊；漏斗 ``payment_verdict``）就作预选
-    （来源 ``rule``，「怎么录」类，要点了才算，主会话 11-12）；没把握不预选。"""
-    item = {"kind": "payment", "subject": subject, "label": label,
-            "options": [{"code": code} for code in PAYMENT_VALUES], "current": ""}
-    paid = payment_verdict(fields)[0] if guided else None
-    if paid is not None:
-        item.update(current="cash" if paid else "credit", source="rule")
-    return item
+def _payment_question(subject, label) -> Dict[str, Any]:
+    """付款方式那一题。不预选（用户 12-23「都不预选」）：票上没写付款，按票种猜现金或赊账会被顺手点过去；票面有到期日的由
+    `write_precheck.preselect` 给推荐。"""
+    return {"kind": "payment", "subject": subject, "label": label, "options": [{"code": code} for code in PAYMENT_VALUES], "current": ""}
 
 
 def _detail_status(fields) -> str:
@@ -635,7 +605,8 @@ def claim_undecided(fields) -> str:
             or tax_rules.is_debit_note(fields.get("doc_kind")):
         return ""
     return tax_rules.claim_undecided(fields.get("document_type"), vat=fields.get("vat"),
-                                     buyer_tax_id=fields.get("buyer_tax"), buyer_name=fields.get("buyer_name"))
+                                     buyer_tax_id=fields.get("buyer_tax"), buyer_name=fields.get("buyer_name"),
+                                     own_tax_ids=fields.get("own_tax_ids"))
 
 
 def vat_subject(fields) -> str:
@@ -763,7 +734,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
         elif guided or not str(fields.get("payment_status") or "").strip():
             # A1：引导模式下付款状态是别的值（判不出）也问，不落默认 RR
-            needed.append(_payment_question(party_key, name, fields, guided))
+            needed.append(_payment_question(party_key, name))
         # ── 小票 / 简易税票的税额抵不抵进项（按供应商记）；定不了抵不抵的完整税票等只管这一张：不看这家记过的、不看任务默认 ──
         undecided = claim_undecided(fields)
         if undecided or _expense_receipt(fields):
@@ -801,7 +772,7 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
         elif guided or sale_payment_unclear(fields) or (missing and str(fields.get("document_type") or "") != "tax_invoice"):
             # 票面写了付款、却定不出已收还是赊的，所有入口都问（12-23），不按票种写成赊销；一个字没写的照旧
-            needed.append(_payment_question(party_key, name, fields, guided))
+            needed.append(_payment_question(party_key, name))
         # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
         _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book)
 

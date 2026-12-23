@@ -87,7 +87,7 @@ NON_CLAIMABLE_VAT = "non_claimable_vat"
 # 小票 / 简易税票的税额抵不抵进项（共用题 `express_rules.push.choices.slip_vat_question`，用户 12-03 挪到提交前问）：
 # ``slip_vat`` = 这张要问（``{document_type, vat}``，提交前的写账判定据此出题）；``vat_choice`` = 已定的答案（``claim`` / ``expense``），
 # 抵就按税票记（不补「不可抵扣的增值税」行），ERP 单、库存成本、Express 一开始就按答案记。
-# 完整税票没读到买方、票种认不出的也问（``undecided`` = 原因码，12-23）：答案只管这一张，不按供应商记、不预选（有 Express 历史除外）。
+# 完整税票没读到买方、买方是别家公司（按 ``own_tax_id`` 比）、票种认不出的也问（``undecided`` = 原因码，12-23）：答案只管这一张，不按供应商记、不预选（有 Express 历史除外）。
 SLIP_VAT = "slip_vat"
 VAT_CHOICE = "vat_choice"
 VAT_CLAIM, VAT_EXPENSE = "claim", "expense"
@@ -213,7 +213,7 @@ def recognise(attachments, document_name=None, billing_reference=None, company=N
     result, issues, model = documents[0]
     # 小票 / 简易税票的税额抵不抵（用户 12-03 挪到提交前问）：这家选过就照选的重算；网页还没选过的按 Express 历史推荐预选
     # （勾选框照它带出，人可以改）；LINE / CC 没选过的带着「要问」（``slip_vat``）去出卡 / 复核前的题。
-    documents = [(_answered(doc, company, prefill), codes, used)  # loop-query: 一个文件里几张票，有上限（`segments`）
+    documents = [(_answered(_against_own(doc, own_tax), company, prefill), codes, used)  # loop-query: 一个文件里几张票，有上限（`segments`）
                  for doc, codes, used in documents]
     result = documents[0][0]
     # 识别成功才报账（同一 reference 只扣一次）；网页每次识别都是一次付费调用，各用一个编号。
@@ -329,7 +329,8 @@ def _finish(result):
 
     printed_vat = (result.get("printed") or {}).get("vat")
     undecided = tax_rules.claim_undecided(result.get("document_type"), vat=printed_vat, buyer_tax_id=result.get("buyer_tax_id"),
-                                          buyer_name=result.get("buyer_name"))
+                                          buyer_name=result.get("buyer_name"), own_tax_ids=result.get("own_tax_id"))
+    claims = treatment.claims_input_vat and not undecided  # 买方是别家公司的税票，还没答时先不抵（同没读到买方）
     # 小票没读出单号的不问：按税票记要有单号（`entry._post`「Supplier Invoice No is required」），照不抵记；完整税票照问，选了抵再补单号
     asks = bool(undecided) or not treatment.claims_input_vat and bool(str(result.get("doc_no") or "").strip()) and \
         choice_rules.slip_vat_question(result.get("document_type"), printed_vat, result.get("supplier_tax_id"))
@@ -343,7 +344,7 @@ def _finish(result):
         if not mode:
             # 明细认不出含税 / 不含税时，简易税票依法是含税价（ม.86/6，`tax_rules.INCLUDED_VAT_TYPES`）
             result["price_mode"] = result.get("price_mode") or "inclusive"
-    elif not treatment.claims_input_vat:
+    elif not claims:
         result["has_vat"] = False
     result["tax_review"] = list(treatment.review)
     _non_claimable_vat(result)
@@ -384,6 +385,17 @@ def fit_slip(payload, company):
         express_choices.remember(company, express_choices.SLIP_VAT, express_choices.slip_subject(payload),
                                  VAT_CLAIM if claim else VAT_EXPENSE)
     return payload
+
+
+def _against_own(result, own_tax):
+    """识别结果记下本公司税号；票面买方是别家公司的正式税票（`tax_rules.other_buyer`，12-23）按「要问」重算。没填税号的比不了，原样回。"""
+    if not own_tax:
+        return result
+    result = {**result, "own_tax_id": own_tax}
+    if tax_rules.claim_undecided(result.get("document_type"), vat=(result.get("printed") or {}).get("vat"), buyer_tax_id=result.get("buyer_tax_id"),
+                                 buyer_name=result.get("buyer_name"), own_tax_ids=own_tax) == tax_rules.REVIEW_OTHER_BUYER:
+        _finish(result)
+    return result
 
 
 def _answered(result, company, suggest):

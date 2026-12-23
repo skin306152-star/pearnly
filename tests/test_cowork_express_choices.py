@@ -764,6 +764,26 @@ class Undecided(unittest.TestCase):
             self.assertEqual((done["needed"], done["applied"]["vat"], done["applied"]["vat_subject"]), ([], answer, item["subject"]))
         self.assertEqual(kinds(self.ask(self.bill(), ticket="T2", remembered={"vat": {item["subject"]: "claim"}})), ["vat"])
 
+    def test_a_tax_invoice_made_out_to_another_company_is_asked_for_that_document_only(self):
+        """D-52（12-23）：买方是别家公司照抵、不提示。读到完整、过校验位、又不是本公司的税号才问；读不清的不算别家。"""
+        own, other = "0105546015062", "0105561000071"
+        ask = lambda buyer, owns, ticket="T1", **kw: self.ask({**C.ticket_fields(self.bill(buyer_name="Other Co", buyer_tax=buyer), ticket, owns)},
+                                                              ticket=ticket, **kw)
+        [item] = ask(other, (own,))["needed"]
+        self.assertEqual((item["kind"], item["undecided"], C.is_document_subject(item["subject"])), ("vat", "tax_invoice_other_buyer", True))
+        from pearnly_core.express_rules.push import question_context
+        from pearnly_core.write_precheck import preselect
+        self.assertEqual(question_context.why_key(item, {}, "purchase"), "choice.why.vat_other_buyer")
+        self.assertEqual((preselect.propose(item)[0], preselect.propose({**item, "history": "Y"})[0]), ("", "claim"))
+        for answer in C.VAT_VALUES:
+            done = ask(other, (own,), remembered={"vat": {item["subject"]: answer}})
+            self.assertEqual((done["needed"], done["applied"]["vat"]), ([], answer))
+        self.assertEqual(kinds(ask(other, (own,), ticket="T2", remembered={"vat": {item["subject"]: "claim"}})), ["vat"])
+        for buyer, owns, why in ((own, (own,), "本公司"), ("0105546015070", (own,), "差两位以内算读错"), (other, (), "没填税号比不了"),
+                                 (other, ("0000000000000",), "占位税号"), ("0105561000072", (own,), "校验位不对"), ("01055610", (own,), "不完整"),
+                                 (other, (own, other), "账套自己上报的就是它")):
+            self.assertEqual(kinds(ask(buyer, owns)), [], why)
+
     def test_what_is_and_is_not_asked(self):
         for fields, asked in (({"document_type": "other", "buyer_name": "Us Co", "buyer_tax": "0105500000123"}, True),
                               ({"vat": ""}, False), ({"posting_item_type_manual": "goods"}, False), ({"doc_kind": "debit_note"}, False),

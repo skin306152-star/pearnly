@@ -214,24 +214,30 @@ class LineParity(base.PushModule):
         self.assertEqual(preselect.propose({"kind": "item", "subject": "s", "label": "x"}, line="x", accounts=self.CHART,
                                            line_history={"kind": "goods", "product": "P-9"}), ("", "", ""))
 
-    def test_payment_falls_back_to_the_due_date_then_the_product_default(self):
-        """付款同一个分派：票面信号 → 到期日晚于单据日期 = 赊 → 产品口径兜底（ERP 采购 = 现金，Cowork 不给）。"""
+    def test_payment_not_written_is_never_preselected_except_for_a_later_due_date(self):
+        """付款同一个分派：票上没写就不预选，两个产品、采购与销售一样（用户 12-23「都不预选」，盖过 12-04 ERP 采购兜底「现金」、
+        Cowork 按票种推荐）；票面到期日晚于单据日期的推荐赊。"""
         methods = mock.patch.object(self.operator, "_methods", lambda direction: ("cash", "transfer"))  # LINE 付款方式表（要 requests）
         methods.start()
         self.addCleanup(methods.stop)
         self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02", "due_date": "2026-11-01"})[0],
                          "credit")
         # 复核卡上清空了到期日：识别抄下的那份不再当依据；人填的算
-        for printed, want in (("", "cash"), ("2026-11-01", self.operator.UNPAID)):
+        for printed, want in (("", ""), ("2026-11-01", self.operator.UNPAID)):
             self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02", "due_date": "2026-11-01" if not printed else None,
                                                                          "printed_due": printed})[0], want)
-        self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02"}), ("cash", card.RULE,
-                                                                                                    preselect.NOTE_RULE))
+        self.assertEqual(self.operator.payment_proposal("purchase", {"doc_date": "2026-10-02"}), ("", "", ""))
         self.assertEqual(self.operator.payment_proposal("sales", {"doc_date": "2026-10-02"}), ("", "", ""))
         cowork_due = self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={"date": "2026-10-02",
                                                                                        "due_date": "2026-11-01"}, direction="purchase")
         self.assertEqual(cowork_due, ("credit", card.RULE, preselect.NOTE_RULE))
         self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={}, direction="purchase"), ("", "", ""))
+        for kind in ("tax_invoice", "receipt", "simplified_tax_invoice"):
+            for direction in ("purchase", "sales"):
+                self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={"document_type": kind, "date": "2026-10-02"},
+                                                      direction=direction), ("", "", ""), (kind, direction))
+        self.assertEqual(self.cowork.proposal({"kind": "payment", "subject": "s"}, fields={"document_type": "receipt", "date": "2026-10-02",
+                                                                                           "due_date": "2026-11-01"}, direction="purchase"), ("", "", ""))
 
 
 class BatchRecommendation(unittest.TestCase):

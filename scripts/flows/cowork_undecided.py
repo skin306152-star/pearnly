@@ -25,7 +25,7 @@ from erp_lib import JS, js_value  # noqa: E402
 from written_check_lib import COWORK_WRITTEN, same  # noqa: E402
 
 TITLE = "Cowork 票上程序定不了的（缺买方、缺客户、认不准的付款）写入前问人；人确认的现赊、税额、客户与写账件一致"
-MY_LABEL, MY_TAX = "Flow undecided Express", "0994000777063"
+MY_LABEL, MY_TAX = "Flow undecided Express", "0994000777060"
 SHOP, CLIENT = "0107561000013", "0105546015062"
 EMPTY = {"buyer_name": "", "buyer_tax": "", "buyer_branch": ""}
 # 付款栏的写法 → 应有的现 / 赊；None = 要问人
@@ -94,6 +94,22 @@ a, b, c = ticket("purchase", {{**empty, **credit}}), ticket("purchase", {{**empt
 out["buy_asked"] = kinds(asked(a))
 out["buy_unattended"] = push(ticket("purchase", {{**empty, **credit}}), fixed={{"vat": "claim"}}, unattended=True)
 say(a, "vat", "expense"); out["buy_expense"], out["buy_next"], out["buy_read"] = push(a), kinds(asked(b)), [kinds(asked(c)), push(c)]
+# 买方是别家公司（D-52）：问这一张；本公司的分店不问
+other = {{"buyer_name": "Other company", "buyer_tax": "0105561000071", **credit}}
+x, y, z = ticket("purchase", other), ticket("purchase", other), ticket("purchase", {{**credit, "buyer_branch": "00003", "buyer_name": "Former name"}})
+out["other"] = [kinds(asked(x)), push(ticket("purchase", other), fixed={{"vat": "claim"}}, unattended=True)]
+say(x, "vat", "claim"); out["other"] += [push(x), kinds(asked(y))]
+say(y, "vat", "expense"); out["other"] += [push(y), kinds(asked(z))]
+# 票上没写付款（用户 12-23 都不预选）：引导里问、没有预选；没人在场采购停下；答过一次这家不再问
+out["unwritten"] = {{}}
+for kind, tax in (("purchase", "0105561000098"), ("sales", None)):
+    n, m = ticket(kind, {{}}, tax=tax or {SHOP!r}), ticket(kind, {{}}, tax=tax or {SHOP!r})
+    if tax: application.save_choices(n, conn["name"], "FLOWUD", json.dumps([{{"kind": "account", "subject": "purchase|" + tax, "value": "5300", "label": ""}}])); frappe.db.commit()
+    with guided.within("flow-undecided"):
+        first = kinds(asked(n)); shown = [i for i in precheck_source.document(n)["items"] if i["kind"] == "payment"]; frappe.db.rollback()
+        stop = push(ticket(kind, {{}}, tax=tax or {SHOP!r}), fixed={{}}, unattended=True) if tax else {{}}
+        say(n, "payment", "cash"); out["unwritten"][kind] = [first, [i.get("value") or "" for i in shown], stop, push(n), kinds(asked(m))]
+    frappe.db.delete("Cowork Express Choice", {{"connection": conn["name"], "kind": "payment"}}); frappe.db.commit()
 frappe.local.lang = "en"
 def texts(x):
     if isinstance(x, dict):
@@ -229,6 +245,12 @@ def judge(params, results, camera_code=None):
         {"case": "缺买方：问且不预选；答记费用税 0；同一家下一张照样问；读到买方的不问、抵 7", "seen": [p["buy_asked"], p["buy_expense"], p["buy_next"], p["buy_read"]],
          "ok": p["buy_asked"] == [["vat", ""]] and same(p["buy_expense"], payment="credit", vat=0) and p["buy_next"] == [["vat", ""]]
          and p["buy_read"][0] == [] and same(p["buy_read"][1], payment="credit", vat=7)},
+        {"case": "买方是别家公司：问且不预选，没人在场停下（任务预设不套用）；抵 7、记费用 0，下一张照样问；本公司分店、改过名的不问", "seen": p["other"],
+         "ok": p["other"][0] == [["vat", ""]] and p["other"][1] == {"stop": "choice_needed:vat"} and same(p["other"][2], payment="credit", vat=7)
+         and p["other"][3] == [["vat", ""]] and same(p["other"][4], payment="credit", vat=0) and p["other"][5] == []},
+        *({"case": f"{kind}：票上没写付款，问、不预选；答现金照写；同一家下一张不再问", "seen": rows,
+           "ok": ["payment", ""] in rows[0] and rows[1] == [""] and (kind == "sales" or "payment" in str(rows[2].get("stop")))
+           and same(rows[3], payment="cash") and "payment" not in [row[0] for row in rows[4]]} for kind, rows in p["unwritten"].items()),
         {"case": "没人在场：缺买方（任务设了小票预设也一样）、缺客户都停在要人选", "seen": [p["buy_unattended"], p["sell_unattended"]],
          "ok": p["buy_unattended"] == {"stop": "choice_needed:vat"} and p["sell_unattended"] == {"stop": "choice_needed:party"}},
         {"case": "卡上的税额、付款 = 写账件的（答记费用后 LINE 卡、CC 复核卡都是 0.00）", "seen": [p["cards_before"], p["cards"]],

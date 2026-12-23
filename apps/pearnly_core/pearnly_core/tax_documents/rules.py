@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Iterable, Optional, Tuple
 
-from pearnly_core.tax_documents.amounts import VAT_RATE, money
+from pearnly_core.tax_documents.amounts import VAT_RATE, money, valid_tax_id
 from pearnly_core.tax_documents.codes import (CREDIT_NOTE, DOCUMENT_TYPES, OTHER, RECEIPT,
                                               SIMPLIFIED_TAX_INVOICE, TAX_INVOICE)
 
@@ -44,6 +44,8 @@ REVIEW_UNKNOWN_TYPE = "document_type_unknown"
 REVIEW_TAX_INVOICE_WITHOUT_VAT = "tax_invoice_without_vat"
 REVIEW_TAX_INVOICE_WITHOUT_BUYER = "tax_invoice_without_buyer"
 REVIEW_CREDIT_NOTE = "credit_note"
+REVIEW_OTHER_BUYER = "tax_invoice_other_buyer"  # 正式税票上的买方是别家公司（12-23，D-52）
+OWN_TAX_TYPO_DIGITS = 2  # 买方税号与本公司差几位以内算读错、仍是本公司（`claude_kinds.own_buyer` 同一个数）
 
 
 def normalize(document_type) -> Optional[str]:
@@ -160,14 +162,26 @@ def purchase_treatment(document_type, *, vat=None, buyer_tax_id=None, buyer_name
                              paid_hint=paid_hint(kind), review=tuple(review))
 
 
-def claim_undecided(document_type, *, vat=None, buyer_tax_id=None, buyer_name=None) -> str:
+def other_buyer(buyer_tax_id, own_tax_ids) -> bool:
+    """票面买方税号是不是别家公司的：读到 13 位、过校验位，与本公司的哪个税号都不同、也不是差一两位读错的。本公司税号没填的比不了，回
+    False；分店、改过名的公司税号不变，不算别家。``own_tax_ids``：一个或几个（公司主档的、账套上报的）。"""
+    buyer = "".join(ch for ch in str(buyer_tax_id or "") if ch.isdigit())
+    owns = [own for own in ("".join(ch for ch in str(value or "") if ch.isdigit())
+                            for value in ([own_tax_ids] if isinstance(own_tax_ids, str) else own_tax_ids or ())) if valid_tax_id(own)]
+    return bool(owns) and len(buyer) == 13 and valid_tax_id(buyer) \
+        and all(sum(a != b for a, b in zip(buyer, own)) > OWN_TAX_TYPO_DIGITS for own in owns)
+
+
+def claim_undecided(document_type, *, vat=None, buyer_tax_id=None, buyer_name=None, own_tax_ids=()) -> str:
     """印了 VAT、程序却定不了抵不抵的采购票 → 原因码（12-23 用户：程序无法 100% 决定的事，写入前交给人）：完整税票没读到买方、
-    票种认不出。定得了的（写明买方的完整税票、小票 / 简式税票有自己那道题）与没印 VAT 的回空串。"""
+    买方是别家公司（:func:`other_buyer`）、票种认不出。定得了的（写明买方的完整税票、小票 / 简式税票有自己那道题）与没印 VAT 的回空串。"""
     kind = str(document_type or "").strip().lower()
     if _amount(vat) <= 0:
         return ""
     if kind == TAX_INVOICE and not has_buyer_identity(buyer_tax_id, buyer_name):
         return REVIEW_TAX_INVOICE_WITHOUT_BUYER
+    if kind == TAX_INVOICE and other_buyer(buyer_tax_id, own_tax_ids):
+        return REVIEW_OTHER_BUYER
     return REVIEW_UNKNOWN_TYPE if kind == OTHER else ""
 
 

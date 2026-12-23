@@ -49,15 +49,11 @@ class A1PurchasePayment(unittest.TestCase):
         self.assertNotIn("payment", kinds(resolve(fields)))          # 以前：落默认 RR，不问
         self.assertIn("payment", kinds(resolve(fields, guided=True)))
 
-    def test_confident_funnel_is_a_proposal_and_no_signal_is_not(self):
-        """主会话 11-12：付款判断有把握（票种：收据 = 已付、完整税票 = 赊）作「怎么录」的预选，要点了才算；没把握不预选。"""
-        def item(fields):
-            return next(i for i in resolve(fields, guided=True)["needed"] if i["kind"] == "payment")
-        self.assertEqual(item(purchase(payment_status="partial", document_type="receipt"))["current"], "cash")
-        self.assertEqual(item(purchase(payment_status="partial", document_type="receipt"))["source"], "rule")
-        self.assertEqual(item(purchase(payment_status="partial", document_type="tax_invoice"))["current"], "credit")
-        self.assertEqual(item(purchase(payment_status="partial"))["current"], "")
-        self.assertNotIn("source", item(purchase(payment_status="partial")))
+    def test_the_question_never_comes_with_a_guess(self):
+        """用户 12-23「都不预选」（盖过主会话 11-12 按票种预选）：票上没写付款，收据、完整税票都不带值。"""
+        for kind in ("receipt", "tax_invoice", ""):
+            item = next(i for i in resolve(purchase(payment_status="partial", document_type=kind), guided=True)["needed"] if i["kind"] == "payment")
+            self.assertEqual((item["current"], "source" in item), ("", False), kind)
 
     def test_written_or_remembered_is_not_asked(self):
         self.assertNotIn("payment", kinds(resolve(purchase(payment_status="paid"), guided=True)))
@@ -262,9 +258,9 @@ class A12SalesPayment(unittest.TestCase):
     def test_written_is_not_asked(self):
         self.assertNotIn("payment", kinds(resolve(sales(payment_status="paid"), "sales", guided=True)))
 
-    def test_sales_confident_funnel_is_a_proposal(self):
+    def test_the_sales_question_never_comes_with_a_guess(self):
         found = resolve(sales(document_type="receipt"), "sales", guided=True)["needed"]
-        self.assertEqual(next(i for i in found if i["kind"] == "payment")["current"], "cash")
+        self.assertEqual(next(i for i in found if i["kind"] == "payment")["current"], "")
 
     def test_remembered_is_applied(self):
         key = choices.supplier_subject("sales", "0105550000002", "Synthetic Customer")

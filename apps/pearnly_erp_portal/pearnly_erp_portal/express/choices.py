@@ -156,7 +156,7 @@ SLIP_CHOICE = "slip_vat_choice"  # 收单记录上记的这一张的答案（``l
 
 
 def slip_subject(result, ticket="") -> str:
-    """一张采购识别结果的「抵不抵」记忆键：小票按供应商（同共用写账规则 `supplier_subject`）；完整税票没读到买方、票种认不出的
+    """一张采购识别结果的「抵不抵」记忆键：小票按供应商（同共用写账规则 `supplier_subject`）；完整税票没读到买方、买方是别家公司、票种认不出的
     （``slip_vat.undecided``，12-23）只管这一张，键带收单记录名 ``ticket``（同写账判定的 `party_document_subject`），没有记录名回空串。"""
     from pearnly_core.express_rules.push import choices as choice_rules
 

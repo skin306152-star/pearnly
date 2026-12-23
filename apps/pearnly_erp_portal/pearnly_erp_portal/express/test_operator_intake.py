@@ -151,10 +151,10 @@ class Precheck(Base):
         with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
             items = operator.intake_items("CO-1", doc, json.loads(doc.result))
         payment, line, place = items
-        # 付款按「方向 + 对方」一题（几张同一对方的票合成一题）；采购没记住、票面没有到期日：预选「已付、现金」
-        # （ERP 采购单 = 已付 + 到货，用户 10-28 / P0-2 口径）；人可以改
+        # 付款按「方向 + 对方」一题（几张同一对方的票合成一题）；采购没记住、票面没写：不预选（用户 12-23，盖过
+        # 12-04 的兜底「现金」）
         self.assertEqual((payment["kind"], payment["subject"], payment["value"], payment["label"]),
-                         ("payment", "erp-intake-pay:purchase|name:ACME", "cash", "ACME"))
+                         ("payment", "erp-intake-pay:purchase|name:ACME", "", "ACME"))
         # 销售读不到付款条件：没记住就不预选，要人定（不再悄悄按「已付、现金」交单）
         sale = SimpleNamespace(**{**vars(doc), "direction": "sales"})
         with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
@@ -163,9 +163,9 @@ class Precheck(Base):
         self.assertEqual((line["kind"], line["subject"], line["label"], line["search"], line["value"]),
                          ("item", "erp-intake:LI-1:0", "Paper A4", "own_products", ""))  # 物料题不预选（12-16 必须点一次）
         self.assertEqual((place["kind"], place["subject"], place["value"]), ("location", "erp-intake:LI-1:warehouse", ""))
-        # 描述句（12-19，卡左上角 / LINE 第一行）：仓按方向问入哪个仓；票面判出了付款方式的不说「票面没有写明…」；物料题照旧
+        # 描述句（12-19，卡左上角 / LINE 第一行）：仓按方向问入哪个仓；付款没写的说「票面没有写明…」；物料题照旧
         self.assertEqual(place["context"], {"why": "choice.why.erp_location_in"})
-        self.assertNotIn("context", payment)
+        self.assertEqual(payment["context"], {"why": "choice.why.payment"})
         self.assertEqual(line["context"]["why"], "choice.why.erp_intake")
         with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]):
             pay, *_rest, out = operator.intake_items("CO-1", sale, {"buyer_name": "Big C"})
@@ -272,9 +272,9 @@ class Precheck(Base):
         self.enterContext(patch("pearnly_erp_portal.express.precheck.collect_form", return_value=found))
 
         first = operator._intake_precheck("CO-1", "I:LI-1")
-        self.assertEqual(first["state"], "choose")  # 预选「已付、现金」没人点过：照问
+        self.assertEqual(first["state"], "choose")  # 没人点过：照问，不预选
         need = first["needed"][0]
-        self.assertEqual((need["kind"], need["subject"], need["current"]), ("payment", "erp-intake-pay:purchase|name:ACME", "cash"))
+        self.assertEqual((need["kind"], need["subject"], need["current"]), ("payment", "erp-intake-pay:purchase|name:ACME", ""))
         for value in ("cash", "transfer"):
             # 卡片交回的（`ask-shared.docAnswers`）：{kind, subject, value, label}，值是选项编码
             rest = operator.apply_intake_answers("CO-1", "LI-1", [
@@ -857,9 +857,11 @@ class AgreedPlanSettlesTheRecord(Base):
 
         items = operator.intake_items("CO-1", self.record_doc, json.loads(self.record_doc.result))
         card = card_contracts.merge([{"doc_id": "I:LI-1", "state": "check", "items": items}])
-        # 物料题不预选（12-16 必须点一次）：人在卡上点了「新建并入库」，其余照预选
-        line = next(item for item in card_contracts.items_of(card) if item["kind"] == "item")
+        # 物料题（12-16）、付款题（用户 12-23）不预选：人在卡上点了「新建并入库」「现金」，其余照预选
+        line, payment = (next(item for item in card_contracts.items_of(card) if item["kind"] == kind) for kind in ("item", "payment"))
         answers = [*card_contracts.defaults(card), {"key": line["key"], "value": operator.card_new()}]
+        self.assertEqual(card_contracts.writable(card, answers), [])  # 付款没点：这张不写
+        answers.append({"key": payment["key"], "value": "cash"})
         self.assertIn("I:LI-1", card_contracts.writable(card, answers))
         expanded, errors = card_contracts.expand(card, answers)
         self.assertEqual(errors, [])
