@@ -28,6 +28,8 @@ FACE = {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplie
         "date": "doc_date"}
 # 复核卡「到期日」一格在收单记录 ``result`` 里的键（同 `express.guide_documents.FACE_KEYS`）：票面写的 / 人填的到期日，不是表单带出的默认
 DUE = "printed_due"
+# 提交载荷里的记号：``due_date`` 是票面写的或人填的（网页表单在人改过默认值时带、收单在票面有到期日时带）；不落库
+DUE_GIVEN = "due_given"
 PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
 ADDED = "added_here"  # 修改时加的那几行：拼载荷时用完即去（`integrations.intake.build_payload`）
@@ -92,8 +94,9 @@ def face(payload) -> dict:
 
 
 def due_of(document) -> str:
-    """采购单上票面写的 / 人填的到期日（口径见 `express.push.due_of`）；表单按设置带出的默认不算，回空。"""
-    if document.get("source") != "line":
+    """采购单上票面写的 / 人填的到期日（口径见 `express.push.due_of`）；表单按设置带出的默认不算，回空。还没存的表单看
+    :data:`DUE_GIVEN`，存下的单看识别标记里的 ``due``（:func:`with_due_mark`）。"""
+    if str(document.get(DUE_GIVEN) or "") not in ("1", "True", "true"):
         try:
             found = json.loads(document.get("ocr_review") or "null")
         except (TypeError, ValueError):
@@ -101,6 +104,13 @@ def due_of(document) -> str:
         if not (isinstance(found, dict) and found.get("due")):
             return ""
     return str(document.get("due_date") or "")[:10]
+
+
+def with_due_mark(payload) -> dict:
+    """提交的载荷里 :data:`DUE_GIVEN` 换成识别标记里的 ``due``（存下来的只有标记）；没有这一项的原样。"""
+    if str(payload.pop(DUE_GIVEN, None) or "") in ("1", "True", "true"):
+        payload["ocr_review"] = _marked(payload.get("ocr_review"), str(payload.get("due_date") or "")[:10])
+    return payload
 
 
 def _marked(review, due) -> str:
