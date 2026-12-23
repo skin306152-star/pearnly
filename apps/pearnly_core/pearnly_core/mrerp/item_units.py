@@ -25,15 +25,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from pearnly_core.express_rules.push import book_questions as rules
+from pearnly_core.express_rules.push import book_questions as rules, pack_lines
+from pearnly_core.mrerp.masters import ITEM_UNITS  # 主档观测里那一栏：下一张票开始前就能问
 
-ITEM_UNITS = "item_units"  # 主档观测里：``{物料代码: 单位}``，只存推送时读过的那几件（`masters.observe`），下一张票开始前就能问
 ANSWERS = "_mrerp_line_units"  # 冻结进载荷的 ``{归类键: 答案}``
 ASK = "ask"
 QTY_UNFIT = "ERR_MRERP_LINE_QTY_UNIT"  # 数量换成 MR.ERP 的单位后两位小数放不下（`mrerp.error.<码>` 四语）
-STORED_MAX = 500
 PER = "per"  # 填换算的另一个方向：``per:<1 标准单位 = 几票面单位>``；``factor:`` 同 Express（1 票面单位 = 几标准单位）
-TABLE, PRINTED = "unit_table", "printed"  # 来源行上带的：单位表 ``[[单位, 几个基本单位], …]``、票面原样 ``{"qty", "unit"}``
+TABLE, PRINTED = pack_lines.TABLE, "printed"  # 来源行上带的：单位表 ``[[单位, 几个基本单位], …]``、票面原样 ``{"qty", "unit"}``
 # 物料档完整资料（`stkmas/component/dupdata.php`）各栏位置
 _RECORD = {"std": (38, 39), "buy": (41, 44), "sell": (43, 45)}
 _CENT, _PRICE = Decimal("0.01"), Decimal("0.0001")
@@ -257,5 +256,5 @@ def judge(rows: Iterable[Tuple[Mapping[str, Any], str, str, Mapping[str, Any]]],
     return answers, list(needed.values())
 
 
-__all__ = ["ANSWERS", "ASK", "ITEM_UNITS", "PER", "PRINTED", "QTY_UNFIT", "STORED_MAX", "TABLE", "accepted", "apply", "fit", "fits", "in_stock_unit", "judge", "of_product", "of_record",
+__all__ = ["ANSWERS", "ASK", "ITEM_UNITS", "PER", "PRINTED", "QTY_UNFIT", "TABLE", "accepted", "apply", "fit", "fits", "in_stock_unit", "judge", "of_product", "of_record",
            "options", "printed", "question", "ratio", "refreshed", "rows_of", "subject", "uniform"]

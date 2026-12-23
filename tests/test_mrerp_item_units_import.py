@@ -132,10 +132,10 @@ class Stops(unittest.TestCase):
         self.assertNotIn(("POST", "/stkmas/component/dupdata.php"), fake.calls)
 
     def test_only_the_latest_items_are_kept(self):
-        many = {item_units.ITEM_UNITS: {f"A{i}": {"std": "PCS"} for i in range(item_units.STORED_MAX)}}
+        many = {item_units.ITEM_UNITS: {f"A{i}": {"std": "PCS"} for i in range(masters.ITEM_UNITS_MAX)}}
         raw = masters.observe(None, "k", many, at="1")
         kept = masters.observe(raw, "k", {item_units.ITEM_UNITS: {"NEW": {"std": "BOX"}}}, at="2")["k"]["fields"][item_units.ITEM_UNITS]
-        self.assertEqual((len(kept), "A0" in kept, "NEW" in kept), (item_units.STORED_MAX, False, True))
+        self.assertEqual((len(kept), "A0" in kept, "NEW" in kept), (masters.ITEM_UNITS_MAX, False, True))
 
 
 if __name__ == "__main__":

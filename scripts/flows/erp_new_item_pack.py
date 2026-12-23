@@ -31,6 +31,7 @@ from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.express import choices, facts, masters, push, target
 from pearnly_erp_portal.inventory import documents as stock_documents
 from pearnly_erp_portal.masters import company as companies
+from pearnly_core.mrerp import item_units
 from pearnly_erp_portal.mrerp import contracts as mrerp
 from pearnly_erp_portal.products import service as items
 from pearnly_erp_portal.purchasing import entry as buying, suppliers
@@ -137,6 +138,7 @@ for label, doctype in (("purchase", push.PURCHASE), ("sales", push.SALES)):
     if doctype == push.PURCHASE:
         out["open"] = name
         flat = mrerp.history(push.document(doctype, name), company_name="Flow")["fields"]["items"][0]
+        item_units.fit(flat, item_units.uniform("EA", flat.get("unit")), "purchase")  # 导入那一步按随单新建的物料换算（12-24 D-80 起只在这一处）
         out["mrerp"] = [flat.get("unit"), flat.get("qty"), flat.get("unit_price"), flat.get("amount")]
     sent, row["asked"] = payload(doctype, name)
     row["sent"], row["stopped"] = lines_of(sent), sent.get("stopped")
