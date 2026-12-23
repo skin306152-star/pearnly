@@ -200,7 +200,7 @@ def listed_entered(task: Mapping[str, Any]) -> List[Dict[str, Any]]:
     from pearnly_core.express_operator import tasks
 
     company = str(task.get("company") or "")
-    left = {*tasks.left_out(frappe._dict(left_out=task.get("left_out"))), *(tasks.entered_choices(task["name"]) or {})}
+    left = {*tasks.left_out(frappe._dict(left_out=task.get("left_out"))), *(tasks.entered_choices(task.get("name")) or {})}
     wanted = [str(row["doc_id"]) for row in _candidates(company, str(task.get("period") or "")) if str(row["doc_id"]) not in left]
     found = entered_before({"company": company}, wanted, []) if wanted else []
     return documents.translated(found)

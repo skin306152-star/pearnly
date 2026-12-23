@@ -351,6 +351,7 @@ Ended the guided entry,ガイド入力を終了しました
 Ending the guided entry,ガイド入力を終了しています
 Endpoint,接続先
 Enter again,もう一度入力
+Enter all again,すべてもう一度入力
 Enter conversion,換算を入力
 "Enter the display name, DMS account and password. Issue bind codes after saving.",表示名と DMS アカウント・パスワードを入力し、保存後に連携コードを発行します
 Enter the first name,名を入力してください
@@ -608,6 +609,7 @@ Nothing to show,表示する項目がありません
 "Number, date or amount is invalid",番号・日付・金額に誤り
 OK,OK
 Once disabled its DMS pushes stop and the LINE binding is released,無効にするとDMSへの送信が止まり、LINE連携も解除されます
+One by one,1件ずつ選ぶ
 One default connection per account and system type.,アカウントごと・システム種別ごとに既定の接続は1件のみ
 One row per salesperson/administrator: each has their own DMS credentials and gets their own LINE bind code,1行につき営業または管理者1名。各自のDMS資格情報を持ち、LINE連携コードも個別に発行します
 Only a company admin can top up or change the subscription,チャージとプラン変更は会社管理者のみ
@@ -847,6 +849,7 @@ Site finalization failed,サイトの仕上げに失敗しました
 Site is missing setting: {0},サイトに設定項目がありません：{0}
 Size And Permission Check,サイズと権限の確認
 Skip,記帳しない
+Skip all,すべて記帳しない
 Skipped,スキップ
 Source,ソース
 Source Attachment,元の添付ファイル
@@ -1352,6 +1355,7 @@ guide.line.search.mrerpMenu,メニュー名またはコードを入力して検�
 guide.line.search.party,名前・コード・納税者番号を入力して検索
 guide.line.search.stockGroup,在庫勘定グループ名または勘定科目コードを入力して検索
 guide.line.search.unit,単位名またはコードを入力して検索
+guide.more_documents,ほか {0} 件
 guide.option.business.follow,書類どおりに記帳
 guide.option.business.skip,記帳しない
 guide.option.cost_basis.given,単位原価を入力
@@ -1370,6 +1374,9 @@ guide.option.item.__expense__,費用
 guide.option.new,新規
 guide.option.operator_again.again,もう一度入力
 guide.option.operator_again.skip,記帳しない
+guide.option.operator_again_all.again,すべてもう一度入力
+guide.option.operator_again_all.each,1件ずつ選ぶ
+guide.option.operator_again_all.skip,すべて記帳しない
 guide.option.operator_month.stay,今月
 guide.option.operator_other.follow,伝票日付で今回の代行入力に含める
 guide.option.operator_other.skip,今回は入力しない
@@ -1402,6 +1409,7 @@ guide.q.mrerp_menu,MR.ERP の取込メニュー
 guide.q.new_item,新規商品
 guide.q.new_party,新規取引先
 guide.q.operator_again,記帳済み
+guide.q.operator_again_all,記帳済み
 guide.q.operator_dialog,Express の確認画面
 guide.q.operator_form,伝票メニュー
 guide.q.operator_month,月

@@ -351,6 +351,7 @@ Ended the guided entry,已结束引导录入
 Ending the guided entry,正在结束引导录入
 Endpoint,连接端点
 Enter again,再写一次
+Enter all again,全部再写一次
 Enter conversion,填换算
 "Enter the display name, DMS account and password. Issue bind codes after saving.",填写显示名及该操作员的 DMS 账号和密码，保存后分别生成绑定码
 Enter the first name,请填写名
@@ -608,6 +609,7 @@ Nothing to show,没有可显示的内容
 "Number, date or amount is invalid",单号、日期或金额有误
 OK,确定
 Once disabled its DMS pushes stop and the LINE binding is released,停用后其 DMS 推送停止并解除 LINE 绑定
+One by one,逐张选择
 One default connection per account and system type.,每个账号同一系统类型只能有一条默认连接
 One row per salesperson/administrator: each has their own DMS credentials and gets their own LINE bind code,每位销售或管理员使用各自的 DMS 账号，并分别生成 LINE 绑定码
 Only a company admin can top up or change the subscription,仅公司管理员可充值或变更订阅
@@ -847,6 +849,7 @@ Site finalization failed,站点收尾失败
 Site is missing setting: {0},站点缺少配置项：{0}
 Size And Permission Check,大小与权限检查
 Skip,不入账
+Skip all,全部不入账
 Skipped,已跳过
 Source,来源
 Source Attachment,原始附件
@@ -1352,6 +1355,7 @@ guide.line.search.mrerpMenu,输入菜单名称或代码查找
 guide.line.search.party,输入名称、编号或税号查找
 guide.line.search.stockGroup,输入存货科目组名称或科目编号查找
 guide.line.search.unit,输入单位名称或代码查找
+guide.more_documents,另有 {0} 张
 guide.option.business.follow,按票面入账
 guide.option.business.skip,不入账
 guide.option.cost_basis.given,填单位成本
@@ -1370,6 +1374,9 @@ guide.option.item.__expense__,记费用
 guide.option.new,新建
 guide.option.operator_again.again,再写一次
 guide.option.operator_again.skip,不入账
+guide.option.operator_again_all.again,全部再写一次
+guide.option.operator_again_all.each,逐张选择
+guide.option.operator_again_all.skip,全部不入账
 guide.option.operator_month.stay,本月
 guide.option.operator_other.follow,放进本次代录照录（按票面日期）
 guide.option.operator_other.skip,本次不录
@@ -1402,6 +1409,7 @@ guide.q.mrerp_menu,MR.ERP 导入菜单
 guide.q.new_item,新物料
 guide.q.new_party,新建对方
 guide.q.operator_again,已入账
+guide.q.operator_again_all,已入账
 guide.q.operator_dialog,Express 提示框
 guide.q.operator_form,单据菜单
 guide.q.operator_month,月份

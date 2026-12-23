@@ -351,6 +351,7 @@ Ended the guided entry,จบการบันทึกแบบนำทาง
 Ending the guided entry,กำลังจบการบันทึกแบบนำทาง
 Endpoint,ปลายทางการเชื่อมต่อ
 Enter again,บันทึกอีกครั้ง
+Enter all again,บันทึกอีกครั้งทั้งหมด
 Enter conversion,กรอกอัตราแปลง
 "Enter the display name, DMS account and password. Issue bind codes after saving.",กรอกชื่อที่แสดง บัญชีและรหัสผ่าน DMS ของพนักงานรายนี้ แล้วสร้างรหัสผูกแยกแต่ละรายหลังบันทึก
 Enter the first name,กรุณากรอกชื่อ
@@ -608,6 +609,7 @@ Nothing to show,ไม่มีข้อมูลให้แสดง
 "Number, date or amount is invalid",เลขที่ วันที่ หรือจำนวนเงินไม่ถูกต้อง
 OK,ตกลง
 Once disabled its DMS pushes stop and the LINE binding is released,เมื่อปิดใช้งาน การส่งไป DMS ของพนักงานรายนี้จะหยุดและยกเลิกการผูก LINE
+One by one,เลือกทีละรายการ
 One default connection per account and system type.,แต่ละบัญชีมีการเชื่อมต่อเริ่มต้นได้หนึ่งรายการต่อประเภทระบบ
 One row per salesperson/administrator: each has their own DMS credentials and gets their own LINE bind code,พนักงานขายหรือผู้ดูแลระบบแต่ละคนใช้บัญชี DMS ของตนเอง และสร้างรหัสผูก LINE แยกกัน
 Only a company admin can top up or change the subscription,เฉพาะผู้ดูแลระบบของบริษัทเท่านั้นที่สามารถเติมเงินหรือเปลี่ยนแพ็กเกจได้
@@ -847,6 +849,7 @@ Site finalization failed,ตั้งค่าเว็บไซต์ขั้�
 Site is missing setting: {0},เว็บไซต์ขาดการตั้งค่า: {0}
 Size And Permission Check,การตรวจขนาดและสิทธิ์
 Skip,ไม่บันทึกบัญชี
+Skip all,ไม่บันทึกบัญชีทั้งหมด
 Skipped,ข้ามแล้ว
 Source,ที่มา
 Source Attachment,ไฟล์แนบต้นฉบับ
@@ -1352,6 +1355,7 @@ guide.line.search.mrerpMenu,พิมพ์ชื่อหรือรหัส�
 guide.line.search.party,พิมพ์ชื่อ รหัส หรือเลขประจำตัวผู้เสียภาษีเพื่อค้นหา
 guide.line.search.stockGroup,พิมพ์ชื่อกลุ่มบัญชีสินค้าคงเหลือหรือรหัสบัญชีเพื่อค้นหา
 guide.line.search.unit,พิมพ์ชื่อหรือรหัสหน่วยนับเพื่อค้นหา
+guide.more_documents,และอีก {0} ใบ
 guide.option.business.follow,บันทึกบัญชีตามเอกสาร
 guide.option.business.skip,ไม่บันทึกบัญชี
 guide.option.cost_basis.given,กรอกต้นทุนต่อหน่วย
@@ -1370,6 +1374,9 @@ guide.option.item.__expense__,ค่าใช้จ่าย
 guide.option.new,สร้างใหม่
 guide.option.operator_again.again,บันทึกอีกครั้ง
 guide.option.operator_again.skip,ไม่บันทึกบัญชี
+guide.option.operator_again_all.again,บันทึกอีกครั้งทั้งหมด
+guide.option.operator_again_all.each,เลือกทีละรายการ
+guide.option.operator_again_all.skip,ไม่บันทึกบัญชีทั้งหมด
 guide.option.operator_month.stay,เดือนนี้
 guide.option.operator_other.follow,รวมในรอบนี้ตามวันที่ในเอกสาร
 guide.option.operator_other.skip,ไม่บันทึกครั้งนี้
@@ -1402,6 +1409,7 @@ guide.q.mrerp_menu,เมนูนำเข้า MR.ERP
 guide.q.new_item,สินค้าใหม่
 guide.q.new_party,คู่ค้าใหม่
 guide.q.operator_again,บันทึกบัญชีแล้ว
+guide.q.operator_again_all,บันทึกบัญชีแล้ว
 guide.q.operator_dialog,ข้อความถามของ Express
 guide.q.operator_form,เมนูเอกสาร
 guide.q.operator_month,เดือน
