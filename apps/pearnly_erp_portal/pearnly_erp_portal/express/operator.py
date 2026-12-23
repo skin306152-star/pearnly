@@ -523,7 +523,7 @@ def assume_on(company, doc, answers) -> tuple:
             continue
         if kind == "payment" and where == pay:
             if value == UNPAID or value in _methods(doc.direction):
-                doc.update(_payment_values(doc.direction, value))
+                doc.update(payment_values(doc.direction, value))
                 chosen["payment_decided"] = True
                 taken.add((kind, where))
             continue
@@ -1206,7 +1206,7 @@ def settle_payment(company, name, record=None) -> bool:
         return False
     # 写回前加锁重读选择：卡上别的答案可能刚提交，在当前值上并（MariaDB 关了快照隔离，11-23）
     chosen = json.loads(frappe.db.get_value(chat_intake.DOCTYPE, name, "line_choices", for_update=True) or "null") or {}
-    frappe.db.set_value(chat_intake.DOCTYPE, name, {**_payment_values(record.direction, value),
+    frappe.db.set_value(chat_intake.DOCTYPE, name, {**payment_values(record.direction, value),
                                                      "line_choices": json.dumps({**chosen, "payment_decided": True})})
     return True
 
@@ -1219,7 +1219,7 @@ def remembered_payment(company, record) -> str:
     return settled_payment(company, record.direction, json.loads(record.result or "{}"))
 
 
-def _payment_values(direction, value) -> dict:
+def payment_values(direction, value) -> dict:
     if value == UNPAID:
         return {"is_paid": 0}
     if value in _methods(direction):
@@ -1337,7 +1337,7 @@ def apply_intake_answers(company, name, answers) -> list:
             continue
         if isinstance(answer, dict) and answer.get("kind") == "payment" and answer.get("subject") == pay:
             value = str(answer.get("value") or "")
-            values.update(_payment_values(doc.direction, value))
+            values.update(payment_values(doc.direction, value))
             chosen["payment_decided"] = True
             if answer.get("remember") is not False and UNREAD_CUSTOMER not in pay:
                 # 按对方记住，下次预选；写入计划交来的预选（用户同意了复述，`write_plan.agreed_answers`）只用在这一张、不记
