@@ -168,7 +168,8 @@ def test_a_cash_refund_writes_every_table_like_the_recorded_sr(book):
     assert (line["TRNQTY"], line["UNITPR"], line["TRNVAL"]) == (1.0, 100.0, 100.0)  # 含税（照原生 SR）
     assert (line["NETVAL"], line["XSALVAL"]) == (93.46, 93.46)  # 税前
     assert (line["XTRNQTY"], line["XUNITPR"], line["XTRNVAL"]) == (1.0, 10.0, 10.0)  # 原单那一行的成本
-    assert (line["MREMBAL"], line["MREMVAL"]) == (4.0, 40.0)  # 期初 5 卖 2 退 1
+    # 期初 5 卖 2 退 1：明细记写前的链（3 / 30）与当前批的指针，退回的成为新的一批（原生 SR0000001：写前 10 / 45、LOT 1 / 4.5）
+    assert (line["MREMBAL"], line["MREMVAL"], line["LOTBAL"], line["LOTVAL"]) == (3.0, 30.0, 1.0, 10.0)
 
     master = _rows(book, "STMAS", STKCOD="ICE01")[0]
     assert (master["MREMBAL"], master["MREMVAL"], master["TOTBAL"], master["TOTVAL"]) == (4.0, 40.0, 4.0, 40.0)

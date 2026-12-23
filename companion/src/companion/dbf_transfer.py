@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -235,7 +236,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     lines: List[Dict] = []
     moves: List[stock_location.Move] = []
     # 原生调拨两行都带批次指针（主档当前那一批，11-18 实录 RL0000004）；Express 之后重算批次链时把调拨算进链里
-    from .stock_costing import average_cost as _cost, lot_heads as _lot_heads  # 与库存单、销货、进货共用一套取价
+    from .stock_costing import average_cost as _cost, lot_heads as _lot_heads, standard_cost  # 与库存单、销货、进货共用一套取价
     heads = _lot_heads(account_dir, {match["stkcod"] for match in found if match})
     # 分仓计价的账套（ISINFO.LOC_COST = Y）原生调拨带金额：两行按出库成本计价，调入那一行成为调入仓的新一批（11-18 先进先出、分仓计价测试账套
     # 实录 RL2300610；不分仓计价的 70EXP 实录 RL0000004 两行都不带金额）
@@ -245,11 +246,15 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     by_place = loc_cost and stock_chain.applies(account_dir)
     codes = {match["stkcod"] for match in found if match}
     chains = stock_chain.read(account_dir, {(code, loc) for code in codes for loc in (source, target)}) if by_place else {}
-    fifo = by_place and str((account_rules._first(account_dir, "ISINFO") or {}).get("COSMTD") or "").strip().upper() == "F"
-    place_lots = stock_chain.fifo_lots(account_dir, {key: chains[key] for key in chains if key[1] == source}) if fifo else {}
+    # 每件存货按自己的计价方法（存货科目组 ISACC.METHOD）走链，与出库同一套（``stock_chain.take`` / ``put``，12-23）
+    methods = stock_chain.methods(account_dir, codes, rec.pending("STMAS")) if by_place else {}
+    fifo = {key: chain for key, chain in chains.items() if chain.kept and chain.head and methods[key[0]] == stock_chain.FIFO}
+    place_lots: dict = {}
+    for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo).items():
+        chains[key], place_lots[key] = chain, lots
+    standards = {code: standard_cost(account_dir, code) for code in codes} if by_place else {}
     # 原生存单即重算当天（``stock_chain`` 11-20 实录）：调出行（4）排到调出仓当天已有行之前时记开日状态、按开日的批取价
-    firsts = stock_chain.day_firsts(account_dir, {(code, source) for code in codes}, docdat) if fifo else {}
-    early_lots: dict = {}
+    firsts = stock_chain.day_firsts(account_dir, {(code, source) for code in codes}, docdat) if by_place else {}
     early_state: dict = {}
     place_values: dict = {}
     total = Decimal(0)
@@ -264,22 +269,26 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
             out_key, in_key = (stkcod, source), (stkcod, target)
             # 两个仓都记着链才按仓走（老账套有的存货链在主档上，``stock_chain.Chain.kept``）
             by_wh = by_place and chains[out_key].kept and chains[in_key].kept
-            early = fifo and by_wh and (out_key in early_lots or stock_chain.ahead(
-                firsts.get(out_key), stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)))
-            if early and out_key not in early_lots:
-                start = stock_chain.opening(firsts[out_key])
-                early_lots[out_key] = stock_chain.fifo_lots(account_dir, {out_key: start}, before=docdat)[out_key]
-                early_state[out_key] = (firsts[out_key].head, start.bal, start.val)
-            out_before = early_state[out_key] if early else None
-            if fifo and by_wh:
-                from .stock_costing import fifo_cost as _fifo_cost, fifo_take as _fifo_take
-                pool = early_lots if early else place_lots
-                lots_left = pool.get(out_key, [])
-                unit_cost, value = _fifo_cost(lots_left, abs(units.base_qty), Decimal(0))  # 出超的部分按 0（同出库，原生）
-                pool[out_key] = _fifo_take(lots_left, abs(units.base_qty))
-            if early:
-                after = stock_chain.moved(stock_chain.opening(stock_chain.DayFirst((), *out_before)), -abs(units.base_qty), -value)
-                early_state[out_key] = (stock_chain.stored_head(after), after.bal, after.val)
+            method = methods.get(stkcod, "")
+            lot = stock_chain.lot_id(docdat, S.STCRD_POSOPR_TRANSFER_IN, docnum, seq)
+            out_before, out_after, out_lots = None, None, []
+            if by_wh:
+                if out_key not in early_state and stock_chain.ahead(
+                        firsts.get(out_key), stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_OUT, docnum, seq)):
+                    start = stock_chain.opening(firsts[out_key])
+                    early_state[out_key] = stock_chain.fifo_cards(account_dir, {out_key: start}, before=docdat)[out_key] \
+                        if method == stock_chain.FIFO else (start, [])
+                qty_out = abs(units.base_qty)
+                now, now_lots = chains[out_key], place_lots.get(out_key, [])
+                out_before, before_lots = early_state.get(out_key, (now, now_lots))
+                value, out_after, out_lots = stock_chain.take(out_before, qty_out, method=method, lots=before_lots,
+                                                              standard=standards[stkcod])
+                unit_cost = value / qty_out if qty_out else Decimal(0)
+                if out_key in early_state:
+                    early_state[out_key] = (out_after, out_lots)
+                    _own, out_after, out_lots = stock_chain.take(now, qty_out, method=method, lots=now_lots, standard=standards[stkcod])
+                    if method == stock_chain.AVERAGE:
+                        out_after = replace(out_after, val=now.val - value)
             total += value * 2 if loc_cost else value  # 原生单头货值 = 两行（调出 + 调入）之和（11-20 实录 RL2300610：2 × 712.8 = 1,425.6）
             for posopr, here, other, sign in ((S.STCRD_POSOPR_TRANSFER_OUT, source, target, -1),
                                               (S.STCRD_POSOPR_TRANSFER_IN, target, source, 1)):
@@ -291,27 +300,33 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                     "STKDES": remark or _fit(str(item.get("name") or ""), 50), "REIMBURSE": "\x00",
                     "MLOTNUM": stock_chain.row_head(heads.get(stkcod, ""), match["mrembal"]),
                 }, units.unit, here, keep_text=bool(remark))  # 有说明写说明（原生），没有才照主档品名
-                if out_before and sign < 0:  # 排在当天最前：记开日状态（原样）
-                    row.update({"MREMBAL": float(out_before[1]), "MREMVAL": float(out_before[2]),
-                                "MLOTNUM": stock_chain.row_head(out_before[0], out_before[1])})
-                elif by_wh and sign < 0:  # 调出行：调出仓的链写前结存与指针
-                    row.update({"MREMBAL": float(chains[out_key].bal), "MREMVAL": float(chains[out_key].val),
-                                "MLOTNUM": stock_chain.row_head(chains[out_key].head, chains[out_key].bal)})
+                if by_wh and sign < 0:  # 调出行：调出仓的链写前结存与指针（排在当天最前的记开日状态）
+                    row.update({"MREMBAL": float(out_before.bal), "MREMVAL": float(out_before.val),
+                                "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(out_before), out_before.bal)})
                 stock_units.stamp(row, units)
                 if loc_cost:
                     priced = {"UNITPR": float(unit_cost.quantize(Decimal("0.01"))), "TRNVAL": float(value),
                               "XUNITPR": float(unit_cost.quantize(Decimal("0.0001"))), "XTRNVAL": float(value),
                               "NETVAL": float(value) if sign > 0 else 0.0}
                     if sign > 0:  # 调入那一行成为新的一批（批号：日期 + 3 + 单号行号）
-                        priced.update({"MLOTNUM": f"{docdat:%Y%m%d}{S.STCRD_POSOPR_TRANSFER_IN}{docnum:<12}{S.seqnum_text(seq)}",
+                        priced.update({"MLOTNUM": lot,
                                        "MREMBAL": float(units.base_qty), "MREMVAL": float(value),
                                        "LOTBAL": float(units.base_qty), "LOTVAL": float(value),
-                                       "LUNITPR": float(unit_cost.quantize(Decimal("0.01")))})
+                                       "LUNITPR": float(stock_chain.lot_price(value, abs(units.base_qty)))})
+                    in_before = chains[in_key]
+                    if by_wh and sign > 0 and (in_before.head or method == stock_chain.AVERAGE):
+                        # 调入仓已经有链：照原生记它写前的链与指针；先进先出的空链记本单这一批自己（原生 RL2300610），平均的空链记 B/F
+                        # （12-23 客户账套副本 6 千多行调入明细）
+                        priced.update({"MREMBAL": float(in_before.bal), "MREMVAL": float(in_before.val),
+                                       "MLOTNUM": stock_chain.row_head(stock_chain.stored_head(in_before), in_before.bal)})
                     row.update(priced)
                 if by_wh:
                     key = out_key if sign < 0 else in_key
-                    chains[key] = stock_chain.moved(chains[key], sign * abs(units.base_qty), sign * value,
-                                                    row["MLOTNUM"] if sign > 0 else "")
+                    if sign < 0:
+                        chains[key], place_lots[key] = out_after, out_lots
+                    else:
+                        chains[key], place_lots[key] = stock_chain.put(
+                            chains[key], abs(units.base_qty), value, lot, method=method, lots=place_lots.get(key, []))
                     place_values[key] = place_values.get(key, Decimal(0)) + sign * value
                 rec.append("STCRD", _filtered(table, row))
                 # 分仓计价：两个仓的期桶金额随货值增减、调入仓记最后变动日（11-20 实录）；不分仓计价照旧不动金额、日期栏

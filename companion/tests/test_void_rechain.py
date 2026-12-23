@@ -10,8 +10,12 @@
 
 from __future__ import annotations
 
-from account_rules_fixture import isinfo
-from test_dbf_stock import _chain, _entry, _line, _set_master, _write, book  # noqa: F401
+import datetime as dt
+
+import pytest
+
+from account_rules_fixture import cost_method, isinfo
+from test_dbf_stock import _chain, _entry, _line, _receipt, _set_master, _write, book  # noqa: F401
 from test_dbf_void import _void
 from test_stock_location import _buy, _item, _purchase, _rows, _stloc, acct  # noqa: F401
 
@@ -368,3 +372,44 @@ def test_a_sale_on_a_master_chain_with_the_negative_mark_records_the_marked_lot(
     assert res.ok, res.error
     line = [r for r in _rows(acct, "STCRD", STKCOD="ICE01") if r["POSOPR"] == "9"][-1]
     assert (line["MREMBAL"], line["MREMVAL"], line["MLOTNUM"].rstrip()) == (-2.0, 0.0, "-/F")
+
+
+# —— 先进先出的链只记当前批的剩余（12-23）：作废照样回到写前 ——
+
+def _fifo_place(book):
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(book, "F")
+    _receipt(book, "RR0000009", dt.date(2026, 3, 1), 10, 400)
+    _receipt(book, "RR0000010", dt.date(2026, 3, 5), 10, 450)
+    head = "202603010RR0000009     1"
+    _chain(book, "ICE01", "01", MLOTNUM=head, MREMBAL=2.0, MREMVAL=80.0, LOCVAL=530.0, LOCBAL=12.0)
+    return head
+
+
+@pytest.mark.parametrize("kind, qty", [("OU", 1), ("OU", 2), ("OU", 5), ("OU", 14), ("JU", 3)])
+def test_voiding_in_a_fifo_place_goes_back_to_the_lot_before_it(book, kind, qty):
+    head = _fifo_place(book)
+    before = _stloc(book, "ICE01", "01")
+    line = _line("ICE01", qty, **({"unit_cost": "50"} if kind == "JU" else {}))
+    res = _write(book, _entry(kind, [line]))
+    assert res.ok, res.error
+    assert _void(book, res.docnum, kind, [{"code": "ICE01", "qty": str(qty)}]).ok
+    after = _stloc(book, "ICE01", "01")
+    assert (after["MLOTNUM"].strip(), after["MREMBAL"], after["MREMVAL"], after["LOCVAL"]) == (head, 2.0, 80.0, 530.0)
+    assert after["LOCBAL"] == before["LOCBAL"]
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+def test_voiding_an_earlier_increase_in_a_fifo_place_with_a_later_receipt(book, pooled):
+    """后面还有别的单：现行写法的调增没动当前批，作废也不动；12-23 前的 CC 把调增并进了结存栏（结存比当前批还大），照旧减回。"""
+    head = _fifo_place(book)
+    res = _write(book, _entry("JU", [_line("ICE01", 5, unit_cost="50")]))
+    assert res.ok, res.error
+    later = _write(book, _entry("JU", [_line("ICE01", 10, unit_cost="60")], docdate_be="690321"))
+    assert later.ok, later.error
+    if pooled:
+        head = f"202603211{later.docnum:<12}  1"
+        _chain(book, "ICE01", "01", MLOTNUM=head, MREMBAL=15.0, MREMVAL=850.0)
+    assert _void(book, res.docnum, "JU", [{"code": "ICE01", "qty": "5"}]).ok
+    after = _stloc(book, "ICE01", "01")
+    assert (after["MLOTNUM"].strip(), after["MREMBAL"], after["MREMVAL"]) == ((head, 10.0, 600.0) if pooled else (head, 2.0, 80.0))

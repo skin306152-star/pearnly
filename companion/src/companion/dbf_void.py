@@ -435,6 +435,34 @@ def _previous_lot(remaining: list, before_recno: int, place: bool = False) -> st
     return ""
 
 
+def _lot_size(remaining: list, head: str) -> Decimal:
+    """库存卡上 ``head`` 这一批进来时的数量；找不到（上一年度的批）当成不限。"""
+    for _order, posopr, docnum, seq, day, qty, _recno, _recorded in remaining:
+        if posopr in stock_chain.RECEIPT_POSOPR and stock_chain.lot_id(day, posopr, docnum, seq) == head:
+            return qty
+    return Decimal("Infinity")
+
+
+def _same_chain(one: stock_chain.Chain, other: stock_chain.Chain) -> bool:
+    return abs(one.bal - other.bal) <= Decimal("0.0001") and abs(one.val - other.val) <= Decimal("0.01")
+
+
+def _replay(account_dir: Path, key, start: stock_chain.Chain, rows: List[dict], docnum: str, method: str) -> stock_chain.Chain:
+    """从本单第一行记的写前链起，照现行写法（``stock_chain.take`` / ``put``）把本单各行再走一遍。减少行的货值用行上记的。"""
+    chain, lots = stock_chain.fifo_cards(account_dir, {key: start})[key] if method == stock_chain.FIFO else (start, [])
+    lots = [lot for lot in lots if not _own_lot(lot.head, docnum)]
+    for row in rows:
+        if row["qty"] > 0:
+            head = stock_chain.lot_id(row["DOCDAT"], row["POSOPR"], docnum, row["SEQNUM"]) if row["DOCDAT"] else ""
+            chain, lots = stock_chain.put(chain, row["qty"], row["value"], head, method=method, lots=lots)
+        else:
+            before = chain
+            _value, chain, lots = stock_chain.take(chain, -row["qty"], method=method, lots=lots)
+            if method == stock_chain.AVERAGE:
+                chain = replace(chain, val=before.val + row["value"])
+    return chain
+
+
 def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[dict], before: Dict, recorder: W.Recorder,
              voided=frozenset()) -> Dict:
     """批次链回写前（见模块说明）→ 仓链读回要核的值。"""
@@ -446,6 +474,7 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
     values: Dict = {}
     master_from: Dict[str, Any] = {}
     remaining = _chain_rows(account_dir, list(before), voided)
+    methods = stock_chain.methods(account_dir, {key[0] for key in before})
     # 主档链只回没记着仓链的那些行（记着仓链的行写入时是把主档设成仓链、不按差额动主档）；先回主档、再让仓链抄主档，
     # 同一件存货既有记链的仓又有没记链的仓（老账套部分存货）时，主档最后跟仓链走，与写入时一致
     for key, now in sorted(before.items(), key=lambda item: item[0][1] is not None):
@@ -469,7 +498,9 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 replay = stock_chain.moved(replay, row["qty"], row["value"], "x" if row["qty"] > 0 else "")
             else:
                 replay = replace(replay, bal=replay.bal + row["qty"], val=replay.val + row["value"])
-        fits = abs(replay.bal - now.bal) <= Decimal("0.0001") and abs(replay.val - now.val) <= Decimal("0.01")
+        fits = _same_chain(replay, now)
+        if not fits and not _own_lot(head, docnum):  # 行上记的是本单自己的批时（空仓调入的第一批）说不出写前的链，走下面按差额回
+            fits = _same_chain(_replay(account_dir, key, start, rows, docnum, methods[key[0]]), now)
         # 行上记的批号不是写前指针的两种：调入行记的是本单自己的新批；11-28 前的 CC 盘盈行记的是挂靠的进货批（= RDOCNUM）。写入时链头
         # 没换成本单的批就不动；换了就按库存卡写入顺序找本单之前的链头（_previous_lot）。原生盘盈行记的是写前指针、挂靠批只在 RDOCNUM
         # （11-28 70EXP\\test 原生 TK0000002 与其作废：主档回到行上记的批号），与其他行一样原样回写
@@ -492,6 +523,11 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
                 back = head if head and not linked else \
                     (_previous_lot(remaining[key], min(row["RECNO"] for row in rows), key[1] is not None) or stock_chain.EMPTY_HEAD)
             new = replace(now, bal=now.bal - qty, val=now.val - value, head=back, marked=False if back != now.head else now.marked)
+            if methods[key[0]] == stock_chain.FIFO and new.bal != now.bal:
+                if qty > 0 and back == now.head and now.bal <= _lot_size(remaining[key], now.head):
+                    new = now  # 先进先出：增加的行没动当前批，作废也不动（结存比这一批还大 = 12-23 前的 CC 把别的批并了进来，照旧减）
+                elif new.bal <= 0:
+                    new = replace(new, bal=Decimal(0), val=Decimal(0))  # 当前批就是本单这一批：回到之前那一批出完的样子
         if legacy_gain:  # 已知限制（11-28）：旧版行没记写前指针，主档批号按库存卡写入顺序推（清过卡回 B/F），结存货值不受影响
             log.info("旧版盘盈行 · 作废 %s · 存货 %s · 仓 %s · 行上批号 %r · 主档批号按写入顺序回到 %r",
                      docnum, key[0], key[1] or "-", first["MLOTNUM"], stock_chain.stored_head(new))

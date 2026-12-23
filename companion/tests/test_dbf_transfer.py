@@ -311,3 +311,26 @@ def test_voiding_a_transfer_in_a_book_costed_by_warehouse_puts_both_lot_chains_b
     assert (target["LOCBAL"], target["MLOTNUM"].strip(), target["MREMBAL"], target["MREMVAL"], target["LOCVAL"]) == (0.0, "B/F", 0.0, 0.0, 0.0)
     master = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]
     assert (master["TOTBAL"], master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (5.0, "B/F", 0.0, 0.0)
+
+
+@pytest.mark.parametrize("method", ["F", "A"])
+def test_voiding_a_transfer_into_an_empty_warehouse_leaves_it_empty(rl_book, method):
+    """空仓调入的第一批：先进先出的调入行记的是这一批自己（原生 RL2300610），作废不能把它当成写前的链回写（12-23，108 本回放 T7ASIAFC）；
+    调出仓没有任何批时出超：先进先出链停在 0、批号「-」，平均记负数、批号「-/F」（原生），作废后都回 0。"""
+    from account_rules_fixture import cost_method, isinfo
+    from test_dbf_stock import _chain
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(rl_book, method)
+    _chain(rl_book, "ICE01", "01", LOCBAL=0.0, MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0)
+    res = _write(rl_book, _transfer([_line("ICE01", 2)]))
+    assert res.ok, res.error
+    source, target = _stloc(rl_book, "ICE01", "01"), _stloc(rl_book, "ICE01", "02")
+    assert (source["MLOTNUM"].strip(), source["MREMBAL"]) == (("-", 0.0) if method == "F" else ("-/F", -2.0))
+    assert target["MREMBAL"] == 2.0
+    payload = {"payload_version": 14, "direction": "stock", "action": "void", "doctype": "RL", "docnum": res.docnum,
+               "items": [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "2"}]}
+    out = dbf_void.void_stock_entry(payload, rl_book, selected_dir=str(rl_book))
+    assert out.ok, out.error
+    for loc in ("01", "02"):
+        place = _stloc(rl_book, "ICE01", loc)
+        assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"]) == ("B/F", 0.0, 0.0), loc
