@@ -358,6 +358,29 @@ class CoreExports(Harness):
                 found = self.deliver()
                 self.assertEqual((found is None, frappe.local.response.filecontent), (spot, b"PK-file" if spot else None))
 
+    def test_a_template_made_on_the_spot_is_kept_only_for_line(self):
+        """导入模板、复核工作簿这类当场就做好的：平常直接给；从 LINE 来先存成一份做好的导出，再照样给地址。"""
+        self.functions[service.HERE + "given"] = service.given
+        phone = "Mozilla/5.0 (Linux; Android 14) Mobile Safari/537.36"
+        for agent, method, kept in ((phone, "POST", False), (phone + " Line/26.20.0 LIFF", "POST", True), (phone + " Line/26.20.0 LIFF", "GET", False)):
+            with self.subTest(agent=agent, method=method), patch.object(link.frappe.local, "request", object(), create=True), \
+                    patch.object(service.frappe, "request", SimpleNamespace(method=method), create=True), \
+                    patch.object(link.frappe, "get_request_header", lambda name: agent):
+                frappe.local.response = frappe._dict()
+                found = service.give("template.xlsx", b"PK-template", "application/x-test")
+                if not kept:
+                    self.assertEqual((found, frappe.local.response.filecontent, frappe.local.response.filename), (None, b"PK-template", "template.xlsx"))
+                    continue
+                self.assertNotIn("filecontent", frappe.local.response)
+                job = found["export_job"]
+                self.assertEqual(service.status(job)["status"], "done")
+                service.download(job)
+                self.assertEqual((frappe.local.response.filecontent, frappe.local.response.filename), (b"PK-template", "template.xlsx"))
+                self.session.user = OTHER
+                with self.assertRaises(frappe.PermissionError):
+                    service.download(job)
+                self.session.user = USER
+
     def test_expired_files_cannot_be_fetched_and_are_swept(self):
         job = self.queued_job()
         row = self.db.rows[job]

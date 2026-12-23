@@ -355,15 +355,19 @@ class ExportEveryUnit(unittest.TestCase):
         sheet = types.SimpleNamespace(append=rows.append)
         book = types.SimpleNamespace(active=sheet, save=lambda buffer: None)
         get_list = lambda doctype, limit_start=0, limit_page_length=0, **kw: units[limit_start:limit_start + limit_page_length]
-        with mock.patch.dict(sys.modules, {"openpyxl": types.SimpleNamespace(Workbook=lambda: book)}), \
-                mock.patch("pearnly_core.exports.print_setup.fit"), \
+        given = []
+        exports = types.ModuleType("pearnly_core.exports")
+        exports.service = types.SimpleNamespace(give=lambda name, content, kind: given.append(name))
+        exports.print_setup = types.SimpleNamespace(fit=lambda *a, **k: None)
+        with mock.patch.dict(sys.modules, {"openpyxl": types.SimpleNamespace(Workbook=lambda: book), "pearnly_core.exports": exports,
+                                          "pearnly_core.exports.print_setup": exports.print_setup}), \
                 mock.patch.multiple(S, _require_read=lambda: None, _list_filters=lambda *a, **k: ([], None),
                                     _labels=lambda kind: dict.fromkeys(S.WORKBOOK_FIELDS, "x"), _=lambda text: text), \
                 mock.patch.object(frappe, "get_list", get_list, create=True), \
                 mock.patch.object(frappe, "db", types.SimpleNamespace(get_value=lambda *a, **k: "Main")), \
                 mock.patch.object(frappe, "local", types.SimpleNamespace(response=types.SimpleNamespace())):
             S.api_export_units()
-        self.assertEqual(len(rows), 2301)
+        self.assertEqual((len(rows), given), (2301, ["units.xlsx"]))
 
 
 if __name__ == "__main__":

@@ -90,12 +90,12 @@ def api_create_stock_count(title, file_url=None, notes=None, warehouse=None):
             "problems": created["problems"]}
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["GET", "POST"])
 def api_stock_count_template(warehouse=None, name=None):
-    content = upload.template()
-    frappe.local.response.update(type="download", filename="cowork-stock-count-template.xlsx",
-        filecontent=content, display_content_as="attachment",
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    from pearnly_core.exports import service as exports
+
+    return exports.give("cowork-stock-count-template.xlsx", upload.template(),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 # ── 工作台：复核快照 ─────────────────────────────────────────────────────────

@@ -688,13 +688,13 @@ def api_stock_count_template(**kwargs):
 
     走 `binary` 直接回文件内容，不在租户里留 `File` 记录。
     """
+    from pearnly_core.exports import service as exports
+
     kwargs = _clean(kwargs)
     name = kwargs.get("name")
     rows = counts.template_rows(name=name, warehouse=kwargs.get("warehouse"))
     kind = counts.template_unit_kind(name=name, warehouse=kwargs.get("warehouse"))
-    frappe.local.response.filename = f"{name or 'stock-count'}-template.xlsx"
-    frappe.local.response.filecontent = workbook.build_bytes(_stock_headers(kind), rows, kind)
-    frappe.local.response.type = "binary"
+    return exports.give(f"{name or 'stock-count'}-template.xlsx", workbook.build_bytes(_stock_headers(kind), rows, kind), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def _stock_label_texts() -> dict:
@@ -903,10 +903,10 @@ def api_submit_stock_opening(warehouse, as_of_date, rows, review_token, note=Non
 
 @frappe.whitelist()
 def api_stock_opening_template(warehouse):
+    from pearnly_core.exports import service as exports
+
     content = opening_batch.template(warehouse)
-    frappe.local.response.filename = "stock-opening-template.xlsx"
-    frappe.local.response.filecontent = content
-    frappe.local.response.type = "binary"
+    return exports.give("stock-opening-template.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @frappe.whitelist(methods=["POST"])

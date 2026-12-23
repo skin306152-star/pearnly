@@ -579,6 +579,8 @@ def api_opening_template(product=None):
     import openpyxl
     from pearnly_core.exports import print_setup
 
+    from pearnly_core.exports import service as exports
+
     _require_manage()
     doc = frappe.get_doc(PRODUCT, product)
     labels = _labels(doc.serial_kind)
@@ -603,9 +605,8 @@ def api_opening_template(product=None):
     print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
-    frappe.local.response.filename = f"units-{doc.code or product}.xlsx"
-    frappe.local.response.filecontent = buffer.getvalue()
-    frappe.local.response.type = "binary"
+    return exports.give(f"units-{doc.code or product}.xlsx", buffer.getvalue(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def parse_workbook(data) -> list:
@@ -661,6 +662,8 @@ def api_export_units(product=None, status=None, warehouse=None, q=None):
     import openpyxl
     from pearnly_core.exports import print_setup
 
+    from pearnly_core.exports import service as exports
+
     _require_read()
     filters, or_filters = _list_filters(product, status, warehouse, q)
     kind = frappe.db.get_value(PRODUCT, product, "serial_kind") if product else "vehicle"
@@ -683,6 +686,5 @@ def api_export_units(product=None, status=None, warehouse=None, q=None):
     print_setup.fit(book, header=1)
     buffer = io.BytesIO()
     book.save(buffer)
-    frappe.local.response.filename = "units.xlsx"
-    frappe.local.response.filecontent = buffer.getvalue()
-    frappe.local.response.type = "binary"
+    return exports.give("units.xlsx", buffer.getvalue(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

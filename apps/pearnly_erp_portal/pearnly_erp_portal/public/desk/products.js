@@ -266,7 +266,7 @@
 				const dialog = p.dialog(__("serial.opening"), [
 					{ fieldtype: "HTML", fieldname: "stock" },
 					{ fieldtype: "Button", fieldname: "template", label: t("product.import.template"), click: () => {
-						window.location.assign(`/api/method/${SERIALS}api_opening_template?product=${encodeURIComponent(name)}`);
+						void p.export_file(`${SERIALS}api_opening_template`, { product: name });
 					} },
 					{ fieldtype: "Button", fieldname: "pick", label: t("product.import.pick"), click: () => {
 						new frappe.ui.FileUploader({ allow_multiple: false, allow_web_link: false, allow_google_drive: false,
@@ -303,8 +303,7 @@
 				{ fieldtype: "Section Break" },
 				{ fieldtype: "HTML", fieldname: "units" },
 			], __("Export"), () => {
-				const query = new URLSearchParams({ product: item.name, status: dialog.get_value("status") || "", q: dialog.get_value("q") || "" });
-				window.location.assign(`/api/method/${SERIALS}api_export_units?${query}`);
+				void p.export_file(`${SERIALS}api_export_units`, query());
 			});
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-xl");
 			const query = () => ({ product: item.name, status: dialog.get_value("status") || "", q: dialog.get_value("q") || "" });
@@ -744,8 +743,7 @@
 						label: t("product.import.template"), click: () => {
 							// 模板是服务端现生成的（表头跟着站点语言走），走下载口拿，
 							// 不在租户里留 File 记录。
-							window.location.assign(
-								"/api/method/pearnly_erp_portal.products.service.api_import_template");
+							void p.export_file("pearnly_erp_portal.products.service.api_import_template");
 						} },
 				],
 				t("product.action.import"),

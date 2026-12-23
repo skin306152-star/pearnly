@@ -576,8 +576,7 @@
 						read_only: 1, hidden: 1 },
 					{ fieldtype: "Button", fieldname: "template",
 						label: t("stock.count.template"), hidden: 1, click: () => {
-							window.location.assign(
-								`/api/method/${api}api_stock_count_template?warehouse=${encodeURIComponent(dialog.get_value("warehouse") || "")}`);
+							void p.export_file(`${api}api_stock_count_template`, { warehouse: dialog.get_value("warehouse") });
 						} },
 					{ fieldtype: "HTML",
 						options: `<p class="text-muted">${p.escape(t("stock.count.newHint"))}</p>` },
