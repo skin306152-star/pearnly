@@ -341,6 +341,31 @@ class ConfirmTests(Base):
             self.assertEqual((failed["status"], failed["reason"], failed["reason_text"]), ("failed", code, text))
             self.assertNotIn("Error Log", json.dumps(failed, ensure_ascii=False))
 
+    def test_a_save_conflict_never_puts_the_frameworks_english_on_the_card(self):
+        """12-23 实验栈真页面：确定时保存撞上别处的改动，卡上出「Error: … has been modified after you have opened it」。Frappe 保存前比对抛的
+        （按文件与函数名认）用通用那句；业务自己用同一类异常说的正式文案照旧原样上卡。"""
+        frappe.ValidationError = type("ValidationError", (Exception,), {})
+        frappe.TimestampMismatchError = type("TimestampMismatchError", (frappe.ValidationError,), {})
+        frappe._ = lambda text: {"guide.reason.failed": "处理出错"}.get(text, text)
+        self.addCleanup(setattr, frappe, "_", lambda text: text)
+        self.addCleanup(delattr, frappe, "ValidationError")
+        self.addCleanup(delattr, frappe, "TimestampMismatchError")
+        space = {}
+        exec(compile("def check_if_latest(error):\n    raise error\n", "/x/frappe/model/document.py", "exec"), space)
+        raw = "Error: 7rforml6bd (Pearnly Express Operator Task) has been modified after you have opened it"
+
+        def from_frappe(*args):
+            space["check_if_latest"](frappe.TimestampMismatchError(raw))
+
+        def from_business(*args):
+            raise frappe.TimestampMismatchError("记录已变，请刷新")
+
+        for refuse, said in ((from_frappe, "处理出错"), (from_business, "记录已变，请刷新")):
+            ATTRS["app.release"] = refuse
+            name, found = self.to_review()
+            failed = run.confirm(name, found["version"])["result"]
+            self.assertEqual((failed["status"], failed["reason"], failed["reason_text"]), ("failed", "TimestampMismatchError", said))
+
     def test_a_lock_wait_timeout_keeps_the_review_and_the_same_consent_for_the_next_click(self):
         """12-02 取号等锁：确定撞上等锁超时（入口已自己重来过）不记失败——回到复核、留着同意键，卡上回现成「请稍后重试」；
         再点「确定」用同一个键交（只出一张），成了照常完成。"""
