@@ -40,6 +40,7 @@ def made(kind, item):
     pages = [{"page_index": 1, "fields": fields}]
     name = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)["name"]
     storage.set_push_targets([name], conn["name"], "FLOWOP", "express")
+    frappe.db.commit()
     application.save_choices(name, conn["name"], "FLOWOP", json.dumps(
         [{"kind": "payment", "subject": kind + "|" + them["tax"], "value": "credit", "label": them["name"]}]))
     for _ in range(4):
