@@ -3,7 +3,7 @@
 
 - 每张推送过的单（单据日在本月的，以及会计改到本月的）按 Express 单号找 APTRN（进项）/ ARTRN（销项）：只剩软删行 =
   deleted；一行都没有 = missing；DOCSTAT 作废 = voided；否则逐项比日期、单别（RECTYP：进项 3 = RR / 1 = HP，销项 3 = IV /
-  1 = HS）、对方（码，推送时没有码比税号）、对方单号（进项 REFNUM、销项 YOUREF；进项按写入时缩短后的，见
+  1 = HS）、对方（码，推送时没有码比税号）、对方单号（进项 REFNUM、销项 YOUREF；按写入时缩短后的，见
   `push.express.pushed.fit_ref_no`）、未税 / 税额 / 含税（NETVAL / VATAMT / NETAMT，差 0.01 以上）、税务记录（ISVAT 在不在、
   AMT01 / VAT01）、分录（按科目的净额；存货单的库存行按物料科目组记，不比）。
 - 分录按 CC 桌面版实际写进 Express 的科目比（``_written``）：收付款那一行（进项第一条贷方、销项第一条借方）现购 / 现销记

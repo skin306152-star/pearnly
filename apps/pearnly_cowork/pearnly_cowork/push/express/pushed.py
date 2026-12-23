@@ -7,7 +7,7 @@
   载荷里没有，比对只比表头，不比分录。
 - 销货的收入（CC 桌面版 1.12.18 起照物料科目组记）：回执 ``meta.revenue`` 有实际记的收入贷方时，用它换掉载荷里的收入行
   （有 ``role`` 的载荷是 role = revenue 的几行，旧载荷是第一条贷方）；没有的旧记录照载荷。
-- 进项票号取写进 Express 时缩短后的（``fit_ref_no``）。
+- 票号取写进 Express 时缩短后的（``fit_ref_no``：进项 15 字节；销项 30 字节，只有代录会遇到，直写超 15 字节不写）。
 - POS 日汇总票（载荷 3 的 ``pos`` 块，现销 HS、单号由小助手自编）：同一次写入的付款方式转账凭证号在回执
   ``meta.pos_vouchers``（`common.sanitize_push_meta` 从小助手的 ``notes.pos_vouchers`` 留下），与 ``pos.transfers``
   逐张对应（同一顺序写）：``vouchers`` = [{voucher, acc, amount}]，回读据此不把它们算成直接录入、并比它们的分录。
@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 DIRECTIONS = {"purchase": "supplier", "sales": "customer"}
 REF_NO_BYTES = 15  # Express 的 REFNUM C(15)（APTRN / ISVAT），按账套编码 cp874 计
+SALES_REF_BYTES = 30  # Express 销售单的参考号栏 YOUREF C(30)（ARTRN）：代录的销项票号超长时缩到这么长
 
 
 def fit_ref_no(value: Any, limit: int = REF_NO_BYTES) -> str:
@@ -104,7 +105,7 @@ def project(name: str, history: Any, docnum: Any, payload: Any, response: Any) -
         lines = _written_revenue(payload, lines, meta.get("revenue"))
     return {"record": name, "history": str(history or ""), "docnum": docnum, "direction": direction,
             "doctype": str(payload.get("doctype") or "").upper(), "date": day.isoformat() if day else "",
-            "ref_no": fit_ref_no(ref) if direction == "purchase" else ref,
+            "ref_no": fit_ref_no(ref) if direction == "purchase" else fit_ref_no(ref, SALES_REF_BYTES),
             "party_code": str(meta.get("party_code") or party.get("code") or "").strip(),
             "party_name": str(party.get("name") or "").strip(), "party_tax_id": str(party.get("tax_id") or "").strip(),
             "base": _amount(payload.get("base_amount")), "vat": _amount(payload.get("vat_amount")),
@@ -228,7 +229,7 @@ def numbers(payload: Any, docnum: Any) -> Dict[str, Any]:
     自编号 HS690912-001，CC 只报了新单号）：
 
     - 销项（POS 日汇总除外，它本来就自编号）：单号就该是票面号，不同时给 ``printed_number``（票面号，Express 的参考号与销项税报
-      里仍是它）；超出单号宽度再给 ``number_reason: too_long``；
+      里仍是它）；超出单号宽度再给 ``number_reason: too_long``；参考号栏（30 字节）也放不下、被缩写的另给 ``reference_written``；
     - 进项：单号本来就由账套自己排；票面号超出参考号宽度（REFNUM 15 字节）被缩写时给 ``printed_number`` 与
       ``reference_written``（写进 Express 的参考号）、``number_reason: too_long``。
 
@@ -242,7 +243,9 @@ def numbers(payload: Any, docnum: Any) -> Dict[str, Any]:
     if direction == "sales":
         if isinstance(payload.get("pos"), dict) or ref.upper() == docnum.upper():
             return {}
-        return {"printed_number": ref, **({"number_reason": "too_long"} if size > DOCNUM_BYTES else {})}
+        written = fit_ref_no(ref, SALES_REF_BYTES)
+        return {"printed_number": ref, **({"reference_written": written} if written != ref else {}),
+                **({"number_reason": "too_long"} if size > DOCNUM_BYTES else {})}
     written = fit_ref_no(ref)
     if written == ref:
         return {}

@@ -479,9 +479,11 @@ class PushedRecords(unittest.TestCase):
                     "amount": "0", "netval": "0", "vatamt": "0", "netamt": "0", "docstat": "N", "userid": "PEARNLY",
                     "deleted": False}
         self.assertEqual(diff.compare([item], parsed(documents=[document]))["changes"], [])
-        # 销项的号是自家开的票：照原样（超长 CC 桌面版直接拦下，不缩）
+        # 销项进参考号栏 YOUREF 30 字节：放得下照原样，放不下的代录照同一种缩法（直写超 15 字节不写）
         sale = dict(payload, direction="sales", ref_no="IV-2026-05-000001", customer={"code": "C1"})
         self.assertEqual(pushed_rules.project("CWP-2", "H", "IV1", sale, {})["ref_no"], "IV-2026-05-000001")
+        sale["ref_no"] = "INV-2569/12-000124-ABCDEFGH-01234"
+        self.assertEqual(pushed_rules.project("CWP-2", "H", "IV1", sale, {})["ref_no"], "INV256912000124ABCDEFGH01234")
 
 
 class SalesRevenueByItemGroup(unittest.TestCase):

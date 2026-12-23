@@ -269,6 +269,11 @@ def from_payload(doc_id: str, payload: Dict) -> Draft:
         from ..purchase_adapter import fit_ref_no
 
         ref_no = fit_ref_no(ref_no)
+    else:
+        # 销售票号进参考号栏 YOUREF C(30)，超长照采购同一种缩法（主会话 12-23）；税表上的号是 Express 的单号，不受影响
+        from ..purchase_adapter import SALES_REF_BYTES, fit_ref_no
+
+        ref_no = fit_ref_no(ref_no, SALES_REF_BYTES)
     return Draft(doc_id=str(doc_id), doc_type=doc_type, date=_be_to_iso(payload.get("docdate_be")),
                  party_code=str(party.get("code") or "").strip(), lines=lines,
                  ref_no=ref_no, vat_rate=str(payload["vat_rate"]) if payload.get("vat_rate") not in (None, "") else "7",
