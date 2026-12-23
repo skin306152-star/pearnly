@@ -251,6 +251,7 @@ class Engine:
         # 不再给站点当候选（12-19 真机：记住的 OTHER-IO 每张票都开错窗口、交 AI 也接不住，用户在对话里没有出路）
         self._menu_wrong: Dict[str, List[str]] = {}
         # 关开错的窗口时弹了 1312（关的不是本批刚开的那个浏览态窗口）：放弃收尾不碰 Express，原样交人（:meth:`_close_wrong`）
+        self.user_form_kept = False  # 留住过用户开着的半张单（:meth:`_close_forms`）：它压在后面，这一批收尾不退出 Express
         self._hands_off = False
         self._ai_menu_path: Optional[List[str]] = None
         self.batch_id = ""  # 写日志用（批次给）
@@ -1075,6 +1076,7 @@ class Engine:
                 break
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
             if any("1312" in w.get("title", "") for w in self.windows):
+                self.user_form_kept = True
                 self.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 1000}])
                 self._event("user_form_kept", title=self._fg_title()[:120])
                 break

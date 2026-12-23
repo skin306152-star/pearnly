@@ -662,6 +662,8 @@ class Runner:
         if not self._leave_clean():
             self.engine.form_open = None
             return
+        if getattr(self.engine, "user_form_kept", False):
+            self.session.leave_open = True  # 后面还压着用户没存的半张单：退出 Express 就会丢掉它，留着、只放手
         try:
             self.session.close()
         except Exception:  # noqa: BLE001 — 退不掉不掩盖批次结果；Express 留着，下次开录前会核对公司

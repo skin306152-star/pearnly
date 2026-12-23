@@ -55,7 +55,7 @@ def main(argv=None) -> int:
     from companion.express_operator.draft import Draft
     from companion.express_operator.engine import Engine
     from companion.express_operator.evidence import Evidence, prune
-    from companion.express_operator.precheck import account_period, check
+    from companion.express_operator.precheck import before_open
     from companion.express_operator.presence import Presence, WindowsSignals
     from companion.express_operator.probe import probe_form
     from companion.express_operator.session import Session
@@ -99,9 +99,10 @@ def main(argv=None) -> int:
         return 2
     session = Session(desk, recipe, express_exe=args.express_exe, account_dir=args.book, company_name=COMPANY,
                       credential_target="lab")
+    # 同产品动 Express 之前的那一查；单价、折扣也在这里换成账套录得进的，所以在建批次之前
+    issues = {d.doc_id: [found] for d in drafts if (found := before_open(d, {}, args.book, book))}
     state = BT.BatchState.new(COMPANY, "TEST", args.book, drafts)
     store = BT.BatchStore(out)
-    issues = check(drafts, book, recipe, period=account_period(args.book))
     for d in state.docs:
         d.issues = issues.get(d.doc_id, [])
         if not args.keep_precheck_issues and any(i["reason"] != "duplicate_ref" for i in d.issues):
