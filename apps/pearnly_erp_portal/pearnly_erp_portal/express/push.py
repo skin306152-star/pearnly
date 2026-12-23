@@ -909,9 +909,9 @@ def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
     items = codes.get("items") or []
     units = ((prepared.get("payload") or {}).get("mappings") or {}).get(new_units.MAPPING) or {}
     table = (mrerp_push.choices.observed(prepared["company"], book) or {}).get("unit") or []
-    adopt_units(doctype, name, {"items": [{"name": line[1][:50], "unit_code": units.get(new_units.product_code(line[1])) or ""}
-                                          for line in _product_lines(doctype, name)]}, book,
-                {row["code"]: row.get("name") or row["code"] for row in table})
+    told = [{"name": line[1][:50], "unit_code": units.get(new_units.product_code(line[1])) or ""} for line in _product_lines(doctype, name)]
+    names = {row["code"]: row.get("name") or row["code"] for row in table}
+    adopt_units(doctype, name, {"items": told}, book, names)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写（同 Express 那处）
     link_products(doctype, name, company, [{"name": item["name"], "code": item["code"]} for item in items],
                   {item["code"] for item in items if item.get("created")})
     frappe.db.commit()
@@ -1289,7 +1289,7 @@ def link_products(doctype, name, company, codes, created=()):
         if not code or not line or not line[0]:
             continue
         product = frappe.db.get_value("ERP Product", line[0], ["product_name", "express_code", "express_company"],
-                                      as_dict=True)
+                                      as_dict=True, for_update=True)  # loop-query: 一张单里新建的几件
         # 接上时随单 / 盘点里建的档已归这家公司、还没有码（`count.create_product_here`）：同对方档（`link_party`）照挂
         if not product or product.express_code or (product.express_company or company) != company:
             continue
