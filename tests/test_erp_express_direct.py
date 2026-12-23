@@ -104,6 +104,52 @@ class Prepare(Base):
                          [("ลัง", "1.00", "12.00"), ("ถุง", "5.00", None)])
         self.assertEqual(payload["payload_version"], 7)
 
+    def test_a_new_item_with_a_pack_set_in_the_erp_is_handed_over_in_its_base_unit(self):
+        """12-23 D-61：电脑新建物料只认行上的单位、系数写 1，按箱交会建成以箱为库存单位、结存 2。换成基本单位的数量，行金额不变。"""
+        key, = self.computer([book()])
+        units = [{"code": "กล", "name": "กล่อง"}, {"code": "อน", "name": "อัน"}]
+        ready = {"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}}
+        self.masters(key, units=units, facts=ready)
+        for direction in ("purchase", "sales"):
+            with self.subTest(direction=direction):
+                body = doc(**({"direction": "sales", "party": {"code": "C01", "name": "ร้านป้าแดง", "tax_id": "", "branch": ""}}
+                              if direction == "sales" else {}))
+                amount = body["items"][0]["amount"]
+                body["items"][0].update(name="Pack item", code="", unit="กล่อง", qty="2", factor="0.3333",
+                                        stock_pack={"unit": "อัน", "factor": "0.3333"})
+                for need in self.prepare(body).get("needed") or []:
+                    if need["kind"] == "item":
+                        choices.remember(COMPANY["name"], "item", need["subject"], C.NEW)
+                result = self.prepare(body)
+                self.assertNotIn("hold", result, result)
+                item = result["payload"]["items"][0]
+                # 换算率取原数（0.3333，不是两位小数的 0.33）；不带换算率、不带只给服务端用的键
+                self.assertEqual((item["unit"], item["qty"], item["amount"]), ("อัน", "0.6666", amount))
+                self.assertFalse({"factor", "stock_pack", "unit_code"} & set(item), item)
+
+    def test_the_unit_asked_for_a_new_item_with_a_pack_is_its_base_unit(self):
+        key, = self.computer([book()])
+        self.masters(key, units=[{"code": "กล", "name": "กล่อง"}, {"code": "ชน", "name": "ชิ้น"}], facts={
+            "accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}})
+        body = doc()
+        body["items"][0].update(name="Pack item", code="", unit="กล่อง", qty="2", factor="12", stock_pack={"unit": "ก้อน", "factor": "12"})
+        subject = next(need["subject"] for need in self.prepare(body)["needed"] if need["kind"] == "unit")  # กล่อง 账套有，ก้อน 没有
+        choices.remember(COMPANY["name"], "item", subject, C.NEW)
+        choices.remember(COMPANY["name"], "unit", subject, "ชน")
+        item = self.prepare(body)["payload"]["items"][0]
+        self.assertEqual((item["unit_code"], item["qty"], item.get("factor")), ("ชน", "24", None))
+
+    def test_a_line_matched_to_an_item_of_the_books_keeps_its_pack(self):
+        """名字对得上、或人选了账套已有的物料：不换，电脑按那件物料自己的单位写。"""
+        key, = self.computer([book()])
+        self.masters(key)
+        name = PRODUCTS[0]["name"]
+        body = doc()
+        body["items"][0].update(name=name, code="", unit="กล่อง", qty="2", factor="12", stock_pack={"unit": "อัน", "factor": "12"})
+        item = self.prepare(body)["payload"]["items"][0]
+        self.assertEqual((item["unit"], item["qty"], item["factor"]), ("กล่อง", "2.00", "12.00"))
+        self.assertNotIn("stock_pack", item)
+
     def test_purchase_and_sales_payloads_from_the_shared_rules(self):
         key, = self.computer([book()])
         self.masters(key)
@@ -4738,6 +4784,20 @@ class StockEntries(Base):
             self.assertEqual(payload["payload_version"], 6 if doctype == "OU" else self.stock.TRANSFER_PAYLOAD_VERSION)
             self.assertEqual(payload["items"][0]["code"], "ICE-02")
             self.assertNotIn("new_ok", payload["items"][0])
+
+    def test_a_new_item_with_a_pack_is_received_in_its_base_unit(self):
+        """12-23 D-61：1 箱 = 12 个的新物料入 2 箱、每箱 100：交 24 个、每个 8.3333333333；选了账套现有的照原来带换算率交。"""
+        key = self.computer([book()])[0]
+        self.masters(key, units=[{"code": "กล", "name": "กล่อง"}, {"code": "อน", "name": "อัน"}])
+        line = {"qty": "2", "unit": "กล่อง", "factor": "12", "unit_cost": "100", "stock_pack": {"unit": "อัน", "factor": "12"}}
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        payload = self.prepared(self.body(doctype="OU", lines=[self.new_item(**line)]))["payload"]
+        self.assertEqual(payload["items"], [{"code": "", "name": "น้ำแข็งหลอด", "qty": "24", "unit": "อัน", "loccod": "02", "new_ok": True,
+                                             "unit_cost": "8.3333333333"}])
+        self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", "ICE-02")
+        item = self.prepared(self.body(doctype="OU", lines=[self.new_item(**line)]))["payload"]["items"][0]
+        self.assertEqual((item["code"], item["qty"], item["factor"], item["unit_cost"], "stock_pack" in item), ("ICE-02", "2", "12", "100", False))
 
     def test_a_new_item_carries_the_allow_negative_stock_answer_and_the_payload_goes_to_25(self):
         """12-17：选新建的行，这件商品答过「允许负库存」就带 ``negallow``、载荷盖 25；没答（默认跟账套）不带键、照旧 15。"""

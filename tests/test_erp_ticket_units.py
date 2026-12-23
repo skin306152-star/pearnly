@@ -94,6 +94,45 @@ class Adopted(unittest.TestCase):
         self.assertEqual(sorted(ast.unparse(node.args[1]) for node in writes), ["row.product", "same.name"])
 
 
+class KeptPacks(unittest.TestCase):
+    """主档同步重写单位表：ERP 里定的、账本没有的包装留着；从账本来的照账本增删（12-23 D-61）。"""
+    table = [{"code": "อน", "name": "อัน"}, {"code": "กล", "name": "กล่อง", "short": "กล."}, {"code": "ชน", "name": "ชิ้น"}]
+
+    def kept(self, units, *, base="อัน", ledger=None, raw=None, item=None):
+        row = {"base_unit": base, "ledger": ledger, "units": [{"unit_name": name, "factor": "12", **({"source": source} if source else {})}
+                                                                for name, source in units]}
+        raw = {"unit": "อน", **(raw or {})}
+        item = {"base_unit": "อัน", "unit": "อัน", "units": [], **(item or {})}
+        return [(unit["unit_name"], unit["source"]) for unit in ticket_units.kept_packs(row, item, raw, self.table)]
+
+    def test_the_first_sync_after_the_item_is_created_keeps_the_packs(self):
+        self.assertEqual(self.kept([("กล่อง", None)]), [("กล่อง", "erp")])
+        self.assertEqual(self.kept([("กล่อง", None)], base="อน"), [("กล่อง", "erp")])  # 基本单位写的是账本的单位码
+
+    def test_later_syncs_keep_only_what_the_erp_set(self):
+        self.assertEqual(self.kept([("กล่อง", "erp"), ("ลัง", None)], ledger="express"), [("กล่อง", "erp")])
+
+    def test_another_base_unit_does_not_carry_the_packs_over_unless_it_was_created_from_here(self):
+        self.assertEqual(self.kept([("กล่อง", None)], base="ก้อน"), [])
+        self.assertEqual(self.kept([("กล่อง", "erp")], base="ก้อน"), [("กล่อง", "erp")])
+
+    def test_the_books_win_when_they_have_the_unit(self):
+        self.assertEqual(self.kept([("กล่อง", "erp")], item={"units": [{"unit_name": "กล่อง", "factor": "10"}]}), [])
+        self.assertEqual(self.kept([("กล.", "erp")], raw={"purchase_unit": "กล"}), [])
+
+
+class MrerpUnit(unittest.TestCase):
+    def test_a_quantity_turned_into_the_base_unit_goes_with_the_base_unit(self):
+        from pearnly_erp_portal.mrerp import contracts
+
+        body = {"direction": "purchase", "number": "N-1", "date": "2026-12-23", "ref": "R", "subtotal": "3600.00", "vat": "0.00", "total": "3600.00",
+                "paid": False, "company": {"tax_id": "", "branch": ""}, "party": {"name": "S", "tax_id": "", "branch": ""},
+                "items": [{"name": "A", "qty": "2", "price": "1800", "amount": "3600.00", "unit": "กล่อง", "factor": "12",
+                           "stock_pack": {"unit": "อัน", "factor": "12"}}]}
+        line = contracts.history(body, company_name="CO")["fields"]["items"][0]
+        self.assertEqual((line["unit"], line["qty"], line["unit_price"]), ("อัน", "24", "150.0000"))
+
+
 class Settle(unittest.TestCase):
     item = types.SimpleNamespace(name="P-1", base_unit="ชิ้น", unit="ชิ้น", units=[types.SimpleNamespace(unit_name="กล่อง")])
 

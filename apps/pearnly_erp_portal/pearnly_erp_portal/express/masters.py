@@ -41,6 +41,7 @@ from pearnly_core.ledger_sync import emptied_masters
 from pearnly_erp_portal.express import bulk, contracts, facts, push, target
 from pearnly_erp_portal.inventory import contracts as stock_contracts
 from pearnly_erp_portal.inventory import stock
+from pearnly_erp_portal.products import ticket_units
 
 COMPANY = "ERP Company"
 CUSTOMER = "ERP Customer"
@@ -753,8 +754,22 @@ def _same(value):
 
 
 def _unit_rows(doc):
-    return [{"unit_name": row.unit_name, "factor": str(contracts.d(row.factor_to_base).normalize())}
-            for row in doc.get("units") or []]
+    return [_unit_row(row) for row in doc.get("units") or []]
+
+
+def _unit_row(row):
+    own = row.get(ticket_units.SOURCE)
+    return {"unit_name": row.unit_name, "factor": str(contracts.d(row.factor_to_base).normalize()),
+            **({ticket_units.SOURCE: own} if own else {})}
+
+
+def _set_units(doc, units):
+    """单位表照 ``units`` 重写；ERP 里定的那几行（`ticket_units.OWN`）连同条码、售价原样留着。"""
+    before = {row.unit_name: row for row in doc.get("units") or []}
+    kept = ("barcode", "price", "is_default_sell")
+    doc.set("units", [{"unit_name": row["unit_name"], "factor_to_base": float(row["factor"]),
+                       **({ticket_units.SOURCE: row[ticket_units.SOURCE], **{key: before[row["unit_name"]].get(key) for key in kept}}
+                          if row.get(ticket_units.SOURCE) else {})} for row in units])
 
 
 def _differs(current, values):
@@ -791,7 +806,7 @@ def _upsert(doctype, name, values, current=None):
             diff = {key: value for key, value in values.items() if key != "units" and _same(doc.get(key)) != _same(value)}
             units = values.get("units")
             if units is not None and _unit_rows(doc) != units:
-                doc.set("units", [{"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])} for row in units])
+                _set_units(doc, units)
                 diff["units"] = True
             if not diff:
                 return 0
@@ -983,14 +998,13 @@ def _products(company, book, data, ledger=None, book_key=""):
 
     units = contracts.unit_names(data)
     by_code, ours, free, current = _mine(PRODUCT, company, PRODUCT_FIELDS)
-    for row in frappe.db.sql(f"""select unit.parent, unit.unit_name, unit.factor_to_base
+    for row in frappe.db.sql(f"""select unit.parent, unit.unit_name, unit.factor_to_base, unit.source
             from `tabERP Product Unit` unit join `tab{PRODUCT}` product on product.name = unit.parent
             where unit.parenttype = %s and (product.express_company is null or product.express_company = ''
                 or product.express_company = %s)
             order by unit.parent asc, unit.idx asc""", (PRODUCT, company), as_dict=True):
         if row.parent in current:  # 与 `_unit_rows` 同一写法，比对时与要写的单位表直接比
-            current[row.parent].setdefault("units", []).append(
-                {"unit_name": row.unit_name, "factor": str(contracts.d(row.factor_to_base).normalize())})
+            current[row.parent].setdefault("units", []).append(_unit_row(row))
     for row in current.values():
         row.setdefault("units", [])
     free_code = {row.code: row.name for row in free if row.code}
@@ -1009,6 +1023,8 @@ def _products(company, book, data, ledger=None, book_key=""):
                       lambda: free_code.pop(item["code"], None),
                       lambda: free_name.pop(item["name"].casefold(), None))
         values = {**product_values(company, item, ledger), CLAIMED_FROM: None}
+        if name and current[name]["units"]:
+            values["units"] += ticket_units.kept_packs(current[name], item, raw, contracts.rows(data.get("units")))
         if not name and not products.taken("code", item["code"], owner=company):
             # 问库而不是在内存里比：按库的排序规则比（泰文声调符号等会被当成一样），内存逐字比会漏
             values["code"] = item["code"]
