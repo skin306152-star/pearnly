@@ -233,22 +233,34 @@ def detail(company, period=None) -> dict:
 CHOICE_KINDS = {"account_set": "current_book", "intake_payment": "payment", "stock_group": "stock_group"}
 
 
-def _choice_names(found, sets) -> dict:
-    """清单上要查名称的几样（:func:`remembered.subject_text` 的参数）：对方按税号、物料按编号各一次取回，账套名用公司页已取的。"""
-    taxes = {side: sorted({row["tax"] for row in found if row.get("tax") and row.get("direction", "purchase") == side})
-             for side in ("purchase", "sales")}
-    parties = {}
-    for side, doctype, field in (("sales", "ERP Customer", "customer_name"), ("purchase", "ERP Supplier", "supplier_name")):
-        if taxes[side]:
-            same = frappe.get_all(doctype, filters={"tax_id": ["in", taxes[side]]}, fields=["tax_id", field],  # bounded: 记住的那些税号  # loop-query: 客户、供应商各一次
-                                  order_by="modified asc", limit_page_length=0)
-            parties.update({row.tax_id: row[field] for row in same})
-    products = sorted({row["product"] for row in found if row.get("product")})
-    return {"parties": parties,
-            "products": {row.name: row.product_name for row in frappe.get_all(
-                "ERP Product", filters={"name": ["in", products]}, fields=["name", "product_name"],
-                limit_page_length=len(products))} if products else {},
-            "books": {item["key"]: item.get("label") or item["key"] for item in sets or () if item.get("key")}}
+def _choice_subject(kind, subject, names) -> str:
+    """对象换成人看得懂的写法（页面不出内部键）：账套记「会计年度」、存货科目组与代录子菜单记「账套名（· 单据种类）」、
+    收单付款方式记对方税号或名称；认不出的照原样。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_erp_portal.express import choices
+
+    subject = str(subject or "")
+    if kind == choices.ACCOUNT_SET and subject.startswith("year:"):
+        return subject[5:9]
+    if kind == choices.STOCK_GROUP:
+        return names.get(subject, subject)
+    if kind == choices.OPERATOR_FORM and "|" in subject:
+        book, doc_type = subject.rsplit("|", 1)
+        return " · ".join(part for part in (names.get(book, book), doc_type) if part)
+    if kind == "party" and subject.split("|")[1:2] == [choice_rules.WALK_IN]:
+        book = subject.split("|", 2)[2]  # 散客记到哪个客户档（按账套，12-23）：现金客户 · 账套名
+        return " · ".join(part for part in (choice_rules.WALK_IN_CODE, names.get(book, book)) if part)
+    if kind == "party" and subject.count("|") >= 3:
+        # 对方档（``方向|税号|分店|名称``）：写成「票面名称 · 分店」，不露内部键（12-14 用户同意）；名称取记下时的票面名称
+        _direction, _tax, branch, name = subject.split("|", 3)
+        name = names.get(("party_label", subject)) or (name[5:] if name.startswith("name:") else name)
+        return " · ".join(part for part in (name, branch if branch and branch != "00000" else "") if part)
+    if kind == "negallow" and "|" in subject:
+        return subject.rsplit("|", 1)[1]  # 新建物料的允许负库存（12-17）：归类键同存货题「方向|对方|品名」，写成品名
+    if kind == "intake_payment" and "|" in subject:
+        party = subject.rsplit("|", 1)[1]
+        return party[5:] if party.startswith("name:") else party
+    return subject
 
 
 def _choice_rows(row, sets) -> list:
