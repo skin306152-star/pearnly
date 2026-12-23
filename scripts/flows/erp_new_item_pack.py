@@ -172,14 +172,20 @@ print(json.dumps({{"company": company, "path": path, "backup": backup, "document
 
 
 def cleanup(lab, manifest, params):
-    for doctype in ("ERP Sales Document", "Purchase Document", "ERP Stock Entry"):
+    for doctype in ("ERP Sales Document", "Purchase Document"):
         void_documents(lab, manifest["site"], [name for kind, name in params.get("documents") or [] if kind == doctype], doctype)
     lab.python(manifest["site"], f"""
 import os
 from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.inventory import documents as stock_documents
+frappe.set_user({USER!r})
+for name in {[name for kind, name in params.get("documents") or [] if kind == "ERP Stock Entry"]!r}:
+    stock_documents.void_entry(name)
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if backup and os.path.exists(backup):
     os.replace(backup, path)
+elif path and os.path.exists(path):
+    os.remove(path)  # 原来没有资料：不留下这份编造的
 for row in frappe.get_all(choices.CHOICE, filters={{"company": {params.get("company")!r}}}, fields=["name", "subject"], limit_page_length=0):
     if {TAX!r} in (row.subject or "") or any(name in (row.subject or "") for name in {params.get("products") or []!r}):
         frappe.delete_doc(choices.CHOICE, row.name, ignore_permissions=True, force=True)
