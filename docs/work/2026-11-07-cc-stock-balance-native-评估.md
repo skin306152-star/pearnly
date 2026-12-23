@@ -221,7 +221,10 @@ STLOC 各仓结存（`stock_location`）一直是按增减记的，没受影响 
   补期初的「已有货跳过」、`stock_guard` 按全仓核负库存、`express_masters` 上报的 `balance` 一律用总结存；STCRD 行上的结存栏（批次链口径）不变。
   盘点 TK 在没有 STLOC 的账套里 `PHYBAL` 记写后总结存。
 - 对方余额：`master_create.move_party_balance`——赊购 RR 加 `APMAS.BALANCE`、`LASRCV` 只往后记（S 盘 75% 的供应商 LASRCV = 最晚一张赊购的日期）；
-  赊销 IV 加 `ARMAS.BALANCE`（原生 IV 不动 `LASIVC`：TEST 1b 客户第一张单也没记）；现购 HP、现销 HS 不动；退货 SR 改用同一个函数减余额（行为不变）。
+  赊销 IV 加 `ARMAS.BALANCE`（原生 IV 不动 `LASIVC`：TEST 1b 客户第一张单也没记）；
+  **12-23 更正：「原生 IV 不动 `LASIVC`」是错的，当时只看了一张。** 69EXP\NLTTEST 界面实录：同一位客户，Express 录的 IV2300022 把
+  `LASIVC` 从 2024-08-27 改成 2026-12-23，紧挨着的直写 IV2300021 没动；单据日比现有日期早的不改。一本真账副本 1,297 位客户，1,296 位的
+  `LASIVC` 等于最后一张赊销或现销的日期。直写至今不写这一栏，见 [原生比对](2026-12-23-cc-native-parity-check.md) 登记表的 `customer-last-sale`；现购 HP、现销 HS 不动；退货 SR 改用同一个函数减余额（行为不变）。
 - 索引：Express 的 APMAS / ARMAS / STMAS 索引只用代码、名称、类型（TEST 与 S 盘 20 本 CDX 里没有 BALANCE / TOTBAL / UNITPR），改这几栏不用额外重建索引。
 - 合成测试表规格补上真表就有的 `APMAS.BALANCE / LASRCV`、`STMAS.UNITPR`（只给测试建表用）。
 
