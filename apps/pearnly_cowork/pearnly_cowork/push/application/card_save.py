@@ -79,7 +79,9 @@ def save(name) -> dict:
         return {"stop": _("Choose the year and account set first.")}
     adapter = connections.adapter_of(connection)
     posting_kind = _stock(record)[1]
-    if adapter in ("express", "mrerp"):
+    if adapter == "mrerp" and application.choices_view(name, connection, account_set, posting_kind).get("needed"):
+        return {"stop": export_facts.reason_text("choice_needed")}
+    if adapter == "express":
         view = application.choices_view(name, connection, account_set, posting_kind)
         if view.get("wait"):
             # 科目表此刻不能用（`service.masters_wait`）：还在读的带 ``wait``，读好了 LINE 接着保存（`line.save`）；电脑离线、读不到等
