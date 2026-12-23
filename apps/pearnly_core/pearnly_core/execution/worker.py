@@ -64,6 +64,39 @@ def preload(names):
     return loaded
 
 
+class _Broadcast:
+    """把原生那条 ``CLIENT TRACKING ON …`` 加上 ``BCAST`` 再发，其余（读回应、报错处理）仍由原生代码做。"""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def send_command(self, *args):
+        return self._conn.send_command(*args, "BCAST")
+
+    def read_response(self):
+        return self._conn.read_response()
+
+
+def broadcast_tracking():
+    """fork 型 worker：任务子进程的 ``frappe.client_cache`` 用 Redis 的广播跟踪，不用默认的逐键登记（2026-12-24）。
+
+    默认方式下 Redis 记着「哪个连接读过哪个键」，连接断了不清，留到那个键被改写为止（Redis 6.2 ``tracking.c`` disableTracking）。
+    每个任务都是新进程、新连接，``app_hooks`` 这类几乎不改的键上就只增不减（实测每个空任务 5 条，活着的连接始终 3 个），
+    挤占 redis-cache 的上限，把各站点的缓存淘汰掉。广播方式服务端不记键（redis.conf「no memory is used in the server side」），
+    任何键改了都通知、连接断了自动注销；进程内缓存、失效处理都是原生那一套，别的进程改了照样看得到新值。
+    只在本模块起的 fork 型 worker 里生效；网页等常驻进程连接少、不会越积越多，不动。"""
+    from frappe.utils import redis_wrapper
+
+    mixin = redis_wrapper._ClientTrackingMixin
+    native = mixin._enable_client_tracking
+    mixin._enable_client_tracking = lambda self, conn: native(self, _Broadcast(conn))
+
+
+def forks():
+    """任务是不是每个 fork 一个子进程（同 Frappe ``start_worker_pool`` 的判断）；不 fork 的进程常驻，照旧用默认方式。"""
+    return os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK", "").lower() not in ("1", "true", "yes", "y", "t", "on")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="pearnly_core.execution.worker")
     parser.add_argument("--queue", required=True)
@@ -77,6 +110,8 @@ def main(argv=None):
     print(f"worker preload: {preload(names)}/{len(names)} modules", flush=True)
     from frappe.utils import background_jobs
 
+    if args.num_workers is None or forks():
+        broadcast_tracking()
     if args.num_workers is None:
         background_jobs.start_worker(queue=args.queue, quiet=args.quiet, burst=args.burst)
     else:
