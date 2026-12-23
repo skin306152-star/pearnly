@@ -198,7 +198,7 @@ class UnattendedWiringTest(unittest.TestCase):
         decisions = decisions[:decisions.index("\ndef ")]
         self.assertIn("unattended=unattended,", decisions)  # `_decisions` 交给 `decide`
         decide = (cowork / "push/express/decide.py").read_text(encoding="utf-8")
-        self.assertEqual(decide.count("unattended=unattended)"), 2)  # `decide` 两次 `resolve` 都带上
+        self.assertEqual(decide.count("unattended=unattended,\n"), 2)  # `decide` 两次 `resolve` 都带上
 
 class QuestionMarkWiringTest(unittest.TestCase):
     """题上的 ``no_negallow`` 一路带到每个出「允许负库存」的入口（12-19 真机 B6）。源码契约：这几处是框架里的取数 / 浏览器脚本，

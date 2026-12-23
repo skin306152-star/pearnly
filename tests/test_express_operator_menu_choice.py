@@ -333,7 +333,7 @@ class CompanyPage(unittest.TestCase):
 
         frappe = types.SimpleNamespace(throw=lambda *a, **k: (_ for _ in ()).throw(ValueError(a[0])), DoesNotExistError=LookupError)
         namespace = {"base64": base64, "binascii": binascii, "json": json, "frappe": frappe, "_": lambda t: t,
-                     "EDITABLE": {"payment": ("cash", "credit")},
+                     "EDITABLE": {"payment": ("cash", "credit")}, "KINDS": ("party", "item", "account", "payment"),
                      "remembered": importlib.import_module("pearnly_core.write_precheck.remembered"),
                      "express_choices": types.SimpleNamespace(OPERATOR_FORM=M.KIND)}
         exec(compile(ast.Module(body=body, type_ignores=[]), "choices.py", "exec"), namespace)

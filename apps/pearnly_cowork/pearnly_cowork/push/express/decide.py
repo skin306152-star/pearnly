@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
-from pearnly_core.express_rules.push import choices as choice_rules
+from pearnly_core.express_rules.push import choices as choice_rules, line_basis
 from pearnly_core.write_precheck.preselect import propose
 from pearnly_cowork.push.express import company_choices
 
@@ -25,10 +25,13 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
            rules_read: bool = True, account_resolved: bool = False, fixed: Optional[Mapping[str, str]] = None,
            receipts: Iterable = (), borrow: Optional[Callable] = None,
            settle: Optional[Callable] = None, undeclared_lines: bool = False,
-           guided: bool = False, unattended: bool = False) -> Tuple[Dict[str, Any], Dict[str, Dict[str, str]]]:
+           guided: bool = False, unattended: bool = False, ask_units: bool = False) -> Tuple[Dict[str, Any], Dict[str, Dict[str, str]]]:
     """→ ``(decision, sources)``（见文件头）。``posting_kind`` 是已解析的入账类型（`contracts.push.resolve_posting_kind`）；
     ``undeclared_lines``：没声明的行按行问存货对照（`choices.resolve` 同名参数，11-06）；``guided``：CC 对话里的判定与写入（引导式录入，同名参数）；
-    ``unattended``：无人在场的写账（文件夹 / 定时任务），同名参数：新建物料的「允许负库存」不写。"""
+    ``unattended``：无人在场的写账（文件夹 / 定时任务），同名参数：新建物料的「允许负库存」不写；
+    ``ask_units``：有人在场，已有物料的票面单位对不上时问按哪个单位记（`line_basis`，12-23；``config["book_facts"]`` 有物料单位时才判）。
+    不问的照写不停（用户 12-23），答过的都照用。"""
+    line_asks = {"asking": ask_units, "cost": line_basis.COST_OFF}
     remembered, sources = company_choices.overlay(remembered, rules, branch, config)
     # 科目表没读到而先没用的公司规则：这一项不拿 Express 历史顶替，照常要选、等电脑读科目表（`company_choices.held_back`）
     held = company_choices.held_back(remembered, rules, branch, config)
@@ -41,7 +44,8 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
     decision = choice_rules.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
                                     remembered=remembered, account_resolved=account_resolved, fixed=fixed,
                                     receipts=receipts, trace=trace, undeclared_lines=undeclared_lines,
-                                    guided=guided, party_account_ruled=ruled, unattended=unattended)
+                                    guided=guided, party_account_ruled=ruled, unattended=unattended,
+                                    line_asks=line_asks)
     # 这家对方的规则因科目表没读到先没用：不拿历史顶替（逐行的科目题也一样等）
     waiting = any(item.get("kind") == "account" and (item.get("subject") in held.get("account", ())
                                                      or supplier in held.get("account", ()))
@@ -58,7 +62,8 @@ def decide(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional[
         decision = choice_rules.resolve(fields, direction=direction, posting_kind=posting_kind, config=config,
                                         remembered=remembered, account_resolved=account_resolved, fixed=fixed,
                                         receipts=receipts, trace=trace, undeclared_lines=undeclared_lines,
-                                        guided=guided, party_account_ruled=ruled, unattended=unattended)
+                                        guided=guided, party_account_ruled=ruled, unattended=unattended,
+                                        line_asks=line_asks)
         decision["history"] = {"account": settled["code"], "docs": settled["docs"]}
         if settled.get("version"):
             # 汇总的版本（CC 桌面版 `account_history.RESULT_VERSION`）：只有排除了 Pearnly 自己写的行（v2）的「已定」才算

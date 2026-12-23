@@ -102,7 +102,8 @@ def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_de
         lambda kind, **more: service._decisions(connection, account_set, flat, fields, direction, kind, config, preparation,
                                         fixed, **more, siblings=lambda: service._same_company(loaded, account_set),
                                         account_row=account_row, since=getattr(doc, "creation", None),
-                                        refused=service._refused(doc)))  # 上次以对方档拒写的同样停在要人选（12-05）
+                                        refused=service._refused(doc),  # 上次以对方档拒写的同样停在要人选（12-05）
+                                        ask_units=False))  # 自动推没人在场：单位对不上照写，不因此停成提议（用户 12-23）
     payload, ready, reason = None, False, ""
     if not decision["needed"] and not blocked and not conflict:
         config["choices"] = decision["applied"]

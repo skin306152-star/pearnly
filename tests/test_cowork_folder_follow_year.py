@@ -97,7 +97,8 @@ class Push:
         self.submitted, self.failures, self.retargeted, self.views = [], [], [], []
         self.writer_state = "ready"
 
-    def choices_view(self, history, connection, account_set, posting_kind, fixed=None):
+    def choices_view(self, history, connection, account_set, posting_kind, fixed=None, ask_units=True):
+        assert ask_units is False  # 定时任务没人在场：票面单位对不上不问、照写（用户 12-23）
         # 12-05 起多仓账套没记过仓的行定时任务也停下进待处理（用户「a吧，进待处理就好了」），不再传 ask_location=False
         self.views.append(account_set)
         return {"needed": list(getattr(self, "needed", {}).get(history, [])), "account_set": account_set}

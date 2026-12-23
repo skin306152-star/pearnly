@@ -182,7 +182,8 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
     posting_kind = None if contracts.is_table(entry.filename) else (rule.posting_kind or None)
     try:
         # 多仓账套这一行没记过仓：停在「要人选」进待处理，不再照写主仓（用户 12-05「a吧，进待处理就好了」；11-08 的定法作废）
-        view = application.choices_view(history, rule.connection, account_set, posting_kind, fixed=fixed)
+        view = application.choices_view(history, rule.connection, account_set, posting_kind, fixed=fixed,
+                                        ask_units=False)  # 没人在场：票面单位对不上照写不停（用户 12-23），记过的照用
     except (frappe.ValidationError, frappe.PermissionError) as error:
         # 与网页「提交」失败同一做法：原因记在票上（列表照常显示「失败」+ 原因），这份文件照样往下走、出表格。
         reason = str(error)[:300]
