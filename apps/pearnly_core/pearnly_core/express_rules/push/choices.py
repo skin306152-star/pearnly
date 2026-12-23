@@ -372,11 +372,14 @@ def _plain(name) -> str:
 
 
 def walk_in_records(config) -> Tuple[List[str], bool]:
-    """这本账套的散客档 → ``(编码, 定下来了)``（主会话 12-23）：先看标准的现金客户，有就只看它们（另有「ลูกค้าทั่วไป」不影响，电脑端本来就
-    这么写、也写对）；没有才看别的散客档。正好一个就定下来；几个、或只有名称像的，要人定；一个都没有回空表。"""
+    """这本账套的散客档 → ``(编码, 定下来了)``（主会话 12-23）：有编码「เงินสด」就是它；再看标准的
+    现金客户，有就只看它们（另有「ลูกค้าทั่วไป」不影响，电脑端本来就
+    这么写、也写对，原来写对的不许变成问）；没有才看别的散客档。正好一个就定下来；几个、或只有名称像的，要人定；一个都没有回空表。"""
     rows = _rows((config or {}).get("reported_customers"))
     cash, general = {_plain(name) for name in CASH_CUSTOMER_NAMES}, {_plain(name) for name in _GENERAL_NAMES}
-    standard = [row["code"] for row in rows if row["code"] == WALK_IN_CODE or _plain(row.get("name")) in cash]
+    if WALK_IN_CODE in _codes(rows):
+        return [WALK_IN_CODE], True
+    standard = [row["code"] for row in rows if _plain(row.get("name")) in cash]
     if standard:
         return standard, len(standard) == 1
     known = [row["code"] for row in rows if _plain(row.get("name")) in general]
@@ -1913,7 +1916,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

@@ -1152,6 +1152,15 @@ class ChoiceTests(unittest.TestCase):
         rows = {row["kind"]: row for row in choices.listing(self.company, self.sets)}
         self.assertEqual((rows["payment"]["subject_label"], rows["item"]["subject_label"]), ("Makro", "น้ำมันดีเซล"))
 
+    def test_the_walk_in_customer_answer_is_listed_readably_and_can_be_deleted(self):
+        """12-23：散客记到哪个客户档按账套记住，答错了要看得见、删得掉（删了下次再问）。"""
+        express_choices.rows[:] = []
+        choice("party", "sales|walkin|", "K-1", day=5)
+        [row] = choices.listing(self.company, self.sets)
+        self.assertEqual((row["kind"], row["subject_label"], row["value"]), ("party", "เงินสด", "K-1"))
+        choices.forget(self.company, self.sets, row["key"])
+        self.assertEqual(choices.listing(self.company, self.sets), [])
+
     def test_forget_removes_every_year_and_branch_so_it_is_asked_again(self):
         rows = {row["kind"]: row for row in choices.listing(self.company, self.sets)}
         self.assertEqual(choices.forget(self.company, self.sets, rows["payment"]["key"]), {"removed": 2})

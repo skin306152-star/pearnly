@@ -572,6 +572,7 @@ class CompanyApiTests(unittest.TestCase):
             ("EXC-2", "stock_group", "K69", "ST01", "Stock group 1", "2026-11-11 09:00:00"),
             ("EXC-3", "operator_form", "K69|HP", "1. Cash purchase", "", "2026-11-12 09:00:00"),
             ("EXC-4", "intake_payment", "erp-intake-pay:purchase|0105500000009", "credit", "Credit", "2026-11-13 09:00:00"),
+            ("EXC-5", "party", "sales|walkin|K69", "K-1", "", "2026-11-13 10:00:00"),  # 散客记到哪个客户档（12-23）
         ]
         for name, kind, subject, value, label, modified in rows:
             table[name] = {"name": name, "company": "CO-00001", "kind": kind, "subject": subject, "value": value,
@@ -580,7 +581,8 @@ class CompanyApiTests(unittest.TestCase):
                           "value": "X", "label": "", "chosen_by": "boss@x", "modified": "2026-11-14 09:00:00"}
         found = cc_companies.detail("CO-00001", "2026-10")["choices"]
         self.assertEqual([(row["key"], row["kind"], row["subject_label"], row["value_label"]) for row in found], [
-            ("EXC-4", "payment", "0105500000009", "guide.option.payment.credit"),   # 词条按看的人的语言翻，不用记下时的那句
+            ("EXC-5", "party", "เงินสด · Siam 69", "K-1"),
+            ("EXC-4", "payment", "0105500000009", "Credit"),
             ("EXC-3", "operator_form", "Siam 69 · HP", "1. Cash purchase"),
             ("EXC-2", "stock_group", "Siam 69", "Stock group 1"),
             ("EXC-1", "current_book", "2026", "Siam 69"),
