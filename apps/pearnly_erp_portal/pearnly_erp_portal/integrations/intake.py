@@ -503,23 +503,18 @@ def _fallback_name(direction):
     return _(line_flow.FALLBACK_LABELS[direction], lang=channel_language())
 
 
-DEPARTMENT = "erp_department"   # 识别结果里记着的「部门」（CC 复核卡上选的；档名，空串 = 不记）；没有这一键 = 没人动过
+def customer_missing(doc, result=None) -> bool:
+    """这条销售收单没读到客户、要人选（12-23，同 Cowork 一个判据 `choices.customer_missing`）：完整税票，或票面有赊账迹象的收据；
+    已选了客户 / 散客的（``party``）不算。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
 
-
-def department_of(doc, result):
-    """这张票提交时单头会记的部门（档名或 None）：卡上选过的照选的；没动过的按提交同一个取法（「修改」照原单，其余取建议值，
-    `masters.document_department.settle`）。CC 复核卡、LINE 确认卡显示它。"""
-    from pearnly_erp_portal.masters import document_department
-
-    if DEPARTMENT in result:
-        return result[DEPARTMENT] or None
-    if doc.get("amends"):
-        return frappe.db.get_value("Purchase Document", doc.amends, "department")
-    # 仓同提交时单头的仓：有入库 / 出库行才有（:func:`_place`），只记账的票不按仓库绑的部门取
-    chosen = line_items.choices_of(doc)
-    warehouse = _place(chosen, [row for row in chosen["lines"] if row]).get("warehouse") if chosen \
-        else doc.get("warehouse") if doc.get("item_kind") == "goods" else None
-    return document_department.offered(doc.company, doc.direction, result.get("doc_date"), warehouse)
+    if doc.direction != "sales" or doc.party not in ("", None, line_flow.FROM_DOCUMENT):
+        return False
+    result = result if result is not None else json.loads(doc.result or "{}")
+    return choice_rules.customer_missing({
+        "document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": result.get("buyer_tax_id"),
+        "date": result.get("doc_date"), "due_date": result.get("printed_due"),
+        "payment_method": "เครดิต" if result.get("printed_payment") == "credit" else ""})
 
 
 def build_payload(doc, result=None) -> dict:
@@ -552,7 +547,10 @@ def _build_payload(doc, result) -> dict:
     attachments = [{"file": _file_name(doc), "kind": "bill"}] if _file_name(doc) else []
     marks = _recogniser(doc.direction).marks(result) if _file_name(doc) else {}
     party = doc.party if doc.party not in ("", None, line_flow.FROM_DOCUMENT, line_flow.FALLBACK) else None
-    fallback = doc.party == line_flow.FALLBACK
+    # 销售票面没有客户、又不用人选的（收据、简易税票）就是散客（12-23；原来写成「未知买方」、在 Express 新建这个客户）
+    walk_in = doc.direction == "sales" and not party and not str(result.get("buyer_name") or "").strip() \
+        and not str(result.get("buyer_tax_id") or "").strip()
+    fallback = doc.party == line_flow.FALLBACK or walk_in and not customer_missing(doc, result)
     if doc.direction == "purchase":
         from pearnly_erp_portal.express import choices as express_choices
         from pearnly_erp_portal.purchasing import recognition
@@ -640,8 +638,7 @@ def _build_payload(doc, result) -> dict:
         payload.pop("address", None)
         payload.update(buyer_name=_fallback_name("sales"), party_type="anonymous")
     else:
-        if not payload.get("buyer_name"):
-            payload["buyer_name"] = _("Unknown buyer")
+        # 没读到客户、还没选的：客户名空着，提交被「请填写客户」拦下（先在题里选，或在编辑页填）
         # 票面读出的买方税号 / 分店：按它预选客户（同网页识别 `sales.recognition._customer`），提交时再按它认或记进新客户
         from pearnly_erp_portal.sales import contracts as sales_contracts
         from pearnly_erp_portal.sales import recognition as sales_recognition

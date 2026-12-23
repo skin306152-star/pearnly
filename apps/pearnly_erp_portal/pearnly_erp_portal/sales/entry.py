@@ -494,6 +494,7 @@ def payment(name, *, paid=None, amount=None, method=None, date=None, note=None):
     doc.payment_note = (note or "").strip()[:500] or None if value > 0 else None
     doc.flags.sales_action = True
     doc.save()
+    express_push.payment_changed(DOCTYPE, doc.name)  # 已排的写账件跟着现 / 赊走（12-23）
     return {"name": doc.name, "payment_status": doc.payment_status, "paid_amount": str(doc.paid_amount)}
 
 

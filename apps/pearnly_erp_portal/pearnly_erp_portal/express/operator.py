@@ -557,6 +557,9 @@ def assume_on(company, doc, answers) -> tuple:
         elif kind == "location" and tail == ":warehouse" and value in warehouses.names_of(doc.company, include_inactive=False):
             chosen["warehouse"] = value
             taken.add((kind, where))
+        elif kind == "party" and tail == ":customer" and _own_customer(company, value):
+            doc.party = value
+            taken.add((kind, where))
     if answered and not chosen.get("warehouse"):
         line_items.place(doc, chosen)
     doc.line_choices = json.dumps(chosen, ensure_ascii=False)
@@ -915,6 +918,14 @@ def intake_items(company, doc, result) -> list:
               "options": [{**row, "note": _(why)} if why and row["code"] == value else row for row in methods],
               # 描述句（12-19，同 Cowork 付款题）：只在票面没判出付款方式时说「票面没有写明…」；按票面判出了预选的那句不成立，不带
               **({} if value else {"context": {"why": "choice.why.payment"}})}]
+    from pearnly_erp_portal.integrations import intake as chat_intake, line_flow
+
+    if chat_intake.customer_missing(doc, result):
+        # 没读到客户的完整税票（12-23）：选客户，或由人点「散客」；只管这一张、不预选
+        items.insert(0, {"kind": "party", "subject": f"{subject}:customer", "label": str(result.get("doc_no") or doc.name), "value": "",
+                         "direction": "sales", "search": OWN_CUSTOMERS,
+                         "options": [{"code": line_flow.FALLBACK, "name": _(line_flow.FALLBACK_LABELS["sales"])}],
+                         "context": {"why": "choice.why.customer_missing", "ask": "customer", "scope": "ticket"}})
     lines = result.get("lines") or []
     open_lines = [(index, line) for index, line in enumerate(chosen.get("lines") or []) if line and not line.get("decided")]
     if open_lines:
@@ -970,6 +981,20 @@ def intake_items(company, doc, result) -> list:
                       "source": source, "direction": doc.direction, "options": options,
                       "context": {"why": intake_lines.warehouse_why(doc.direction)}})  # 描述句：同 LINE 仓库那一步（12-19）
     return items
+
+
+OWN_CUSTOMERS = "own_customers"  # 收单「客户」题的搜索类型：这家公司能用的 ERP 客户（:func:`intake_search`）
+
+
+def _own_customer(company, value) -> bool:
+    """收单「客户」题的答案能不能用：「散客」，或这家公司能用、没停用的 ERP 客户。"""
+    from pearnly_erp_portal.integrations import line_flow
+    from pearnly_erp_portal.masters import access as master_access
+
+    if value == line_flow.FALLBACK:
+        return True
+    row = frappe.db.get_value("ERP Customer", value, ["is_active", master_access.OWNER], as_dict=True) if value else None
+    return bool(row) and bool(row.is_active) and master_access.usable(row.get(master_access.OWNER), company)
 
 
 def moving_lines(doc, chosen=None) -> bool:
@@ -1341,6 +1366,10 @@ def apply_intake_answers(company, name, answers) -> list:
             if value not in warehouses.names_of(company, include_inactive=False):
                 frappe.throw(_("Invalid request"))
             chosen["warehouse"] = value
+        elif kind == "party" and tail == ":customer":
+            if not _own_customer(company, value):
+                frappe.throw(_("Invalid request"))
+            values["party"] = value  # 同上传前选对方那一栏：提交时按它认客户
         else:
             frappe.throw(_("Invalid request"))
     if answered and not chosen.get("warehouse"):
@@ -1376,6 +1405,15 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
     if row is None:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), write_precheck.SEARCH_MAX))
+    if search == OWN_CUSTOMERS:
+        from pearnly_erp_portal.integrations import line_flow
+        from pearnly_erp_portal.masters import customers
+
+        with companies.acting(company):
+            rows = customers.list_customers(q=str(txt or "").strip() or None, start=start, limit=size + 1)
+        fixed = [{"code": line_flow.FALLBACK, "name": _(line_flow.FALLBACK_LABELS["sales"])}] if not start and not str(txt or "").strip() else []
+        return {"options": fixed + [{"code": item["name"], "name": item.get("customer_name") or item["name"]} for item in rows[:size]],
+                "more": len(rows) > size}
     if search == "own_products":
         with companies.acting(company):
             rows = products.list_products(search=str(txt or "").strip() or None, is_active=1, start=start, limit=size + 1)
