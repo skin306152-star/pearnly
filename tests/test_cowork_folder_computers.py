@@ -140,6 +140,7 @@ class Computers(unittest.TestCase):
                 with mock.patch.object(logs_api.logs, "require_admin", require), \
                         mock.patch.object(logs_api.frappe, "db", mock.Mock(get_value=lambda *a, on=enabled: on)), \
                         mock.patch.object(logs_api.frappe, "throw", side_effect=lambda _text, kind: (_ for _ in ()).throw(kind())), \
+                        mock.patch.object(logs_api, "_", side_effect=str), \
                         self.assertRaises(frappe.PermissionError):
                     logs_api.computers()
 
