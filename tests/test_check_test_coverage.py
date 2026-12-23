@@ -66,6 +66,28 @@ class Coverage(unittest.TestCase):
         problems, _ = self.check()
         self.assertTrue(any("test_helper.py" in line for line in problems))
 
+    def test_a_js_test_must_be_named_by_a_step(self):
+        """12-24：6 个 .cjs、1 个 .js 从没接进 CI，5 个红了没人知道。"""
+        self.tables()
+        for name in ("other.cjs", "test-forgotten.cjs", "test_old_page.js", "test-module.mjs"):
+            self.touch(name, "")
+        problems, state = self.check()
+        self.assertEqual(state["ran"].get("other.cjs"), "development.yml")
+        for name in ("test-forgotten.cjs", "test_old_page.js", "test-module.mjs"):
+            self.assertEqual(sum(line.startswith(name + "：没有 CI 步骤执行它") for line in problems), 1, name)
+        self.assertEqual(len(problems), 3)
+
+    def test_a_js_test_commented_out_or_only_part_of_another_name_is_not_run(self):
+        self.tables()
+        self.touch("other.cjs", "")
+        self.touch("test-a.cjs", "")
+        flow = self.root / ".github/workflows/development.yml"
+        for line in ("          # node tests/test-a.cjs\n", "          node tests/test-a.cjs.bak\n", "          node old/tests/test-a.cjs\n"):
+            flow.write_text(WORKFLOW + line)
+            self.assertTrue(any(problem.startswith("test-a.cjs") for problem in self.check()[0]), line)
+        flow.write_text(WORKFLOW + "          node --test tests/test-a.cjs\n")
+        self.assertEqual(self.check()[0], [])
+
     def test_exemption_needs_a_reason_and_must_stay_true(self):
         self.touch("test_tool.py")
         self.tables(exempt="test_tool.py\t\n")

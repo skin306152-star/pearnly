@@ -24,8 +24,9 @@ function element() {
 }
 
 // 弹窗里那套字段（去掉只读自动生成的 code），二级页面的列要与它对得上。
-const DIALOG_FIELDS = ['product_name', 'code', 'code_value', 'unit', 'base_unit', 'category_id',
-  'default_warehouse', 'unit_price', 'default_cost', 'min_stock',
+// 商品上的默认仓 09-24 删（6a76beada），分类由数字改成主档并加特性（11-01，5ca6ef9d7），内部编码 10-26 加（13658fc68）。
+const DIALOG_FIELDS = ['product_name', 'code', 'internal_code', 'code_value', 'unit', 'base_unit', 'category',
+  'attribute', 'unit_price', 'default_cost', 'min_stock',
   'vat_applicable', 'image_url'];
 
 function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
@@ -38,6 +39,14 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
     // 仓库/收银台的 Link 过滤来自 `transactions.js`（这几次测试只加载某几个页面脚本），
     // 所以在这里补一个同形状的桩：返回框架 Link 认的过滤对象。
     warehouse_query: () => ({filters: {}}),
+    // 就地新建 / 打开的编辑器登记处（core `link.js` 先建好，页面脚本往里挂）。
+    link_editors: {},
+    // 普通公司（不按台管理）、没接 Express、有物料修改权的人。
+    can_edit_master: () => true,
+    unit_tracking: () => false,
+    unit_kind: () => '',
+    express_company: () => false,
+    place: { prefill: async () => '' },
     escape: value => String(value ?? ''),
     money: value => String(value),
     success: message => successes.push(message),
@@ -63,7 +72,7 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
     breadcrumbs: () => {},
     redirect_up: (...parts) => { routes.push(parts); },
     // 这个测试只关心二级页面，所以进来就直接把它当成"当前是 /new"。
-    routed_page: ({ render }) => async () => { await render(['new']); },
+    routed_page: ({ render }) => async () => { await render(['new'], () => true); },
     layout: (_parent, fields) => {
       tableField = fields.find(field => field.fieldtype === 'Table');
       rows.splice(0, rows.length, ...(tableField.data || []));
@@ -71,7 +80,7 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
       // "没建成功的那几行"之后，再读出来就是那几行。
       grid = {
         df: { data: rows },
-        wrapper: { find: selector => (selector === '.grid-custom-buttons' ? customButtons : element()) },
+        wrapper: { find: selector => (selector === '.grid-custom-buttons' ? customButtons : element()), on() {} },
         refresh() {},
         add_new_row() { grid.df.data.push({ idx: grid.df.data.length + 1, __islocal: true, vat_applicable: 1 }); },
         get_data() { return grid.df.data; },
@@ -90,6 +99,7 @@ function boot({ create = async () => ({ name: 'P-1' }) } = {}) {
   };
   const frappe = {
     pearnly: p,
+    boot: {},
     model: { can_create: () => true, can_write: () => true },
     msgprint: message => messages.push(message),
     set_route: (...route) => routes.push(route),
