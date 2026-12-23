@@ -20,14 +20,14 @@ BY_COMPANY = ("ERP LINE Intake",)
 QUIET = {"ERP Product": ["pearnly_erp_portal.masters.access.product_scope"]}
 
 
-def _scope(doctype, user) -> str:
-    """这类单据的列表条件，加上原生 If Owner（框架列父单时另加的那一条：有一行不带的就不加）。"""
+def _scope(doctype, user, allowed) -> str:
+    """这类单据的列表条件，加上原生 If Owner（框架列父单时另加的那一条：有一行不带的就不加）。``allowed``：本人能用的公司。"""
     paths = QUIET.get(doctype) or (frappe.get_hooks("permission_query_conditions", {}) or {}).get(doctype, [])
     try:
         found = [frappe.call(frappe.get_attr(path), user, doctype=doctype) for path in paths]
         if doctype in BY_COMPANY:
-            allowed = ", ".join(frappe.db.escape(name) for name in ("", *companies.allowed_companies(user)))
-            found.append(f"ifnull(`tab{doctype}`.`company`, '') in ({allowed})")  # 没填公司的同原生：不按公司挡
+            places = ", ".join(frappe.db.escape(name) for name in ("", *allowed))
+            found.append(f"ifnull(`tab{doctype}`.`company`, '') in ({places})")  # 没填公司的同原生：不按公司挡
     except frappe.PermissionError:
         frappe.clear_last_message()
         return "1=0"  # 一家能用的公司都没有：这类附件一个都不列，别的文件（任务卡片等）照常
@@ -42,8 +42,9 @@ def file_query(user=None) -> str:
         return ""
     names = ", ".join(frappe.db.escape(doctype) for doctype in ATTACHED)
     parts = [f"COALESCE(`tabFile`.attached_to_doctype, '') not in ({names})"]
+    allowed = companies.allowed_companies(user)
     for doctype in ATTACHED:
-        condition = _scope(doctype, user)
+        condition = _scope(doctype, user, allowed)
         kind = f"`tabFile`.attached_to_doctype = {frappe.db.escape(doctype)}"
         parts.append(f"({kind} and `tabFile`.attached_to_name in (select `tab{doctype}`.name from `tab{doctype}` where {condition}))"
                      if condition else f"({kind})")
