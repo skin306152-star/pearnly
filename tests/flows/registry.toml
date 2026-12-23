@@ -486,7 +486,7 @@ covers = [
 
 [[flow]]
 id = "erp.exports.narrowed"
-title = "ERP 走后台的导出（采购 / 销售 / 收款 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）；后台没轮到就切公司，做的仍是点的时候那家（D-67）"
+title = "ERP 走后台的导出（采购 / 销售 / 收款 Excel、收款凭证包）打好后能看的范围变窄（取消「看全部记录」、移出公司、限定公司、收掉功能、停用）：原来那份不再给、提示重新导出，重新导出只有现在能看的；没变窄照给（D-66，12-23）"
 module = "scripts/flows/erp_exports_narrowed.py"
 product = "erp"
 start = "/desk/pearnly-home"
@@ -498,7 +498,26 @@ covers = [
   "apps/pearnly_core/pearnly_core/exports/stepped.py",
   "apps/pearnly_core/pearnly_core/exports/scope.py",
   "apps/pearnly_core/pearnly_core/exports/api.py",
+  "scripts/flows/exports_narrowed_lib.py",
+]
+
+[[flow]]
+id = "erp.exports.company"
+title = "ERP 点完走后台的导出就切到另一家公司：采购 / 销售 / 收款 / 库存 / 盘点 / 收发存 / 班次 / 任务管理，做出来的仍是点的时候那家公司的（D-67，12-23）"
+module = "scripts/flows/erp_exports_company.py"
+product = "erp"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["old"]
+viewports = ["desktop"]
+covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_export.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/sales/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/api.py",
+  "apps/pearnly_core/pearnly_core/exports/service.py",
   "scripts/flows/exports_narrowed_lib.py",
 ]
 
