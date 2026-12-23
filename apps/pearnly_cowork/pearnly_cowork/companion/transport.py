@@ -29,7 +29,7 @@ from frappe import _
 
 from pearnly_cowork.connections import pool as account_pool
 from pearnly_cowork.connections import refresh
-from pearnly_core.express_rules.push import wire_location
+from pearnly_core.express_rules.push import desktop_units, wire_location
 from pearnly_core.cc_desktop.wire.ack_rules import error_code
 from pearnly_cowork.push.native import service as ledger
 from pearnly_cowork.push.native.contracts import ReservationContext
@@ -202,9 +202,11 @@ def _deliver(credential, claim, spelling, uid, job, peer, *, connection=None):
     if spelling is None:
         record = dict(claim['record'])
     else:
-        record = {**claim['record'], 'frozen_payload': wire_location.localize(
-            claim['record']['frozen_payload'], path=spelling.path, root=spelling.root, row=spelling.registry_row,
-            uid=uid)}
+        payload = wire_location.localize(claim['record']['frozen_payload'], path=spelling.path, root=spelling.root,
+                                         row=spelling.registry_row, uid=uid)
+        # 带换算的行按这台电脑的新旧交（D-45）：只改交出去的这一份，存着的不动
+        record = {**claim['record'], 'frozen_payload': desktop_units.for_desktop(
+            payload, (peer or route_contracts.Peer()).payload_version)}
     delivery = delivery_store.create(credential=credential, claim=claim, **({'connection': connection} if connection else {}))
     # 自动推不弹「账套被占用」（第 3 期第 5 条）
     automated = isinstance((claim.get('target') or {}).get('automation'), dict)

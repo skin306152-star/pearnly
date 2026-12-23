@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.history import primary_page
-from pearnly_core.express_rules.push import line_basis
+from pearnly_core.express_rules.push import desktop_units, line_basis
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
 from pearnly_core.express_rules.push.choices import (LocationUndecided, apply_to_payload, catalog_line_accounts, new_items_in_base_units,
                                                      walk_in_sale, with_line_kinds)
@@ -472,6 +472,5 @@ def build_express_sales_payload(
         # 小助手建新库存主档时拿它填 STMAS.ACCCOD(→ISACC→存货资产 + 销货成本)。
         # 账里已有该品就用不上;定不下来就不发,别给老小助手塞没约定的空键。
         payload["stock_acccod"] = stock_acccod
-    return ExpressMapResult(
-        True, finalize_payload(attach_prior_docnum(payload, prior_docnum)), "ok"
-    )
+    payload = desktop_units.mark(attach_prior_docnum(payload, prior_docnum), config.get("book_facts"))
+    return ExpressMapResult(True, finalize_payload(payload), "ok")

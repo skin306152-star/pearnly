@@ -980,7 +980,8 @@ class NewMastersReachTheCatalog(unittest.TestCase):
             - {"STKCOD", "STKDES", "STKTYP", "NEGALLOW", "stock"}
         self.assertEqual(party_keys, {"code", "name", "tax_id", "branch"})
         self.assertLessEqual(party_keys, set(report_rules.SUPPLIER_KEYS) & set(report_rules.CUSTOMER_KEYS))
-        self.assertEqual(product_keys, set(report_rules.NEW_MASTER_PRODUCT_KEYS))  # 12-17 起另带库存品的 negallow
+        self.assertIn("out.update(item_units(", product)  # 12-23 起库存品另带自己的单位，与心跳目录同一个函数
+        self.assertEqual(product_keys | set(report_rules.PRODUCT_UNIT_KEYS), set(report_rules.NEW_MASTER_PRODUCT_KEYS))  # 12-17 起另带 negallow
         # 与定时读回的同一种行：分店同一个归一函数，物料库存 / 非库存同一个判据
         probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
         self.assertIn('S.orgnum_to_branch5(_gv(r, "ORGNUM"))', probe)
@@ -2129,17 +2130,27 @@ class ItemUnits(unittest.TestCase):
 
     KEYS = ("unit", "sale_unit", "sale_factor", "purchase_unit", "purchase_factor", "count_unit", "count_factor")
 
-    def test_both_reports_use_the_same_names(self):
+    def test_both_reports_and_the_server_use_the_same_names(self):
         probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
         full = method_source_of(COMPANION / "express_masters.py", "_product")
         for key in self.KEYS:
             self.assertTrue(quoted(probe, key) and quoted(full, key), key)
+        self.assertEqual(module_constants(WIRE / "report_rules.py")["PRODUCT_UNIT_KEYS"], self.KEYS)
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.cc_desktop.wire import report_rules
+        from pearnly_core.express_rules.push import referenced
+        self.assertLessEqual(set(self.KEYS), set(report_rules.PRODUCT_CATALOG_KEYS))
+        self.assertEqual(referenced.UNIT_COLUMNS, set(self.KEYS))  # 多报这几栏不算「推送目标已变更」
 
-    def test_the_server_keeps_the_same_names(self):
-        kept = module_constants(WIRE / "report_rules.py").get("PRODUCT_UNIT_KEYS")
-        if kept is None:
-            self.skipTest("the server half (item units) is not on this branch yet")
-        self.assertEqual(tuple(kept), self.KEYS)
+    def test_a_desktop_that_says_it_writes_pack_lines_means_the_same_version(self):
+        # D-45：报到这个版本的桌面版自己写对「主档没有的包装 + 换算」，服务端原样交票面的；桌面那半修好的同一个包里才能报
+        sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
+        from pearnly_core.express_rules.push.common import PACK_LINES_VERSION
+        known = module_constants(COMPANION / "payload_contract.py").get("PACK_LINES_PAYLOAD_VERSION")
+        if known is None:
+            self.assertLess(max(_literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS")), PACK_LINES_VERSION)
+        else:
+            self.assertEqual(known, PACK_LINES_VERSION)
 
 
 class OperatorReceiptDetail(unittest.TestCase):
