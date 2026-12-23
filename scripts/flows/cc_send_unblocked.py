@@ -24,6 +24,7 @@ import json
 import uuid
 
 from cc_lib import JS
+from cowork_operator_lib import close_company, open_company
 
 TITLE = "CC 输入框不被挂着的东西挡住：超限文件选中时拒收不留失败卡；提问卡浮着时打字即作答；允许卡挂着时打字当场发出，站点先结束那一轮、卡片作废（不执行）"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
@@ -56,6 +57,8 @@ def prepare(lab, manifest):
     site = manifest["site"]
     product = "cowork" if "cowork" in site else "erp"
     lab.python(site, f'frappe.db.set_value("User", "admin@{product}.regression", "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
+    if product == "cowork":
+        open_company(lab, site)  # ERP 站自带一家；Cowork 站没有，加票先选公司（12-22）选不了
     tag = "unb" + uuid.uuid4().hex[:6]
     start = lab.python(site, 'print(json.dumps({"now": str(frappe.utils.now_datetime())}))')["now"]
     call = {"name": NOTE_TOOL[product], "input": {"text": f"{tag} must not be saved"}}
@@ -198,3 +201,8 @@ print(json.dumps({{"runs": [[r.tool, r.status] for r in rows], "executed": int(n
         {"case": "执行记录：提问卡是答完的（done，打字即作答），写备注那次是 cancelled（作废），没有执行过", "seen": out,
          "ok": ["ask_user", "done"] in runs and [tool, "cancelled"] in runs and out.get("executed") == 0},
     ]
+
+
+def cleanup(lab, manifest, params):
+    if params["product"] == "cowork":
+        close_company(lab, manifest["site"])

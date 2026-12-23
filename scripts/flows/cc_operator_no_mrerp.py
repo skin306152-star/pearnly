@@ -4,7 +4,7 @@
 `erp_cc_guide_mrerp_lib` 的连接与公司），这家一段直写对话；再仿造上线前的样子（只在造数据的进程里把开关打开）建一段准备中的代录对话、
 一个排着队的代录任务，Cowork 另放一条排队中的 MR.ERP 代录推送记录。
 
-页面上：直写新对话选这家 → 选得到、菜单有采购 / 销售；带着它切到代录 → 下巴回到没选公司，草稿没有它；代录里点「公司」→ 没有「MR.ERP」
+页面上：直写新对话选这家 → 选得到、菜单有采购 / 销售；带着它切到代录 → 这家清掉（能代录的恰好一家就换成那家，否则下巴回到没选公司），草稿没有它；代录里点「公司」→ 没有「MR.ERP」
 标签、搜它的名字没有结果；侧栏这家的组：直写有「＋」、代录没有；直接调接口建代录对话被拒、说「MR.ERP 账套暂不支持代录」；切回直写再选
 这家照样选得到。库里：早先的代录对话不出采购 / 销售、不收文件、不交单、开引导被拒，都带原因；上线迁移把排着队的收尾并写明原因。
 
@@ -101,7 +101,8 @@ const ok=await pickCompany({title}); await sleep(2000);
 return {{ok, mode:mode(), chin:chin(), keys:await menuKeys(), side:await plus({title})}};"""},
         {"name": "带着它切到代录", "shot": True, "file": "2-operator", "js": PAGE + f"""
 await drawer(true); const switched=await toMode('operator'); await drawer(false); await sleep(1500);
-return {{switched, mode:mode(), chin:chin(), draft:sessionStorage.getItem('cc.draft-filing')||'', side:await plus({title})}};"""},
+return {{switched, mode:mode(), chin:chin(), draft:sessionStorage.getItem('cc.draft-filing')||'',
+  only:(await call('pearnly_core.assistant.api.projects')).only_operator||null, side:await plus({title})}};"""},
         {"name": "代录里选公司", "shot": True, "file": "3-picker", "js": PAGE + f"return await look({title});"},
         {"name": "直接调接口", "js": PAGE + f"""
 await shut(); const names=async mode=>{{const out=await call('{api}',mode?{{mode}}:{{}}); return {{adapters:out.adapters, mine:out.rows.some(r=>r.company==={company})}};}};
@@ -122,6 +123,14 @@ def _said(body) -> str:
         return ""
 
 
+def left(params, moved) -> bool:
+    """切到代录后不再是这家：能代录的公司恰好一家时自动选上那家（先选公司 12-22），零家、多家回到没选。"""
+    chin, only, draft = moved.get("chin") or {}, moved.get("only") or {}, moved.get("draft", params["company"])
+    return (moved.get("mode") == "operator" and params["company"] not in draft and params["title"] not in (chin.get("text") or "")
+            and (chin.get("chosen") is True and only["title"] in chin.get("text", "") and only["id"] in draft if only
+                 else chin.get("chosen") is False))
+
+
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     direct, moved, picker, api, again = (by.get(name) or {} for name in ("直写选这家", "带着它切到代录", "代录里选公司", "直接调接口", "切回直写再选"))
@@ -130,9 +139,8 @@ def judge(params, results, camera_code=None):
         {"case": "直写：选得到这家 MR.ERP 公司，菜单有采购、销售，组头有「＋」", "seen": direct,
          "ok": bool(direct.get("ok")) and {"purchase", "sales"} <= set(direct.get("keys") or [])
          and (direct.get("side") or {}) == {"group": True, "plus": True}},
-        {"case": "正选着它切到代录：公司清掉，下巴回到没选公司，草稿没有它", "seen": moved,
-         "ok": moved.get("mode") == "operator" and (moved.get("chin") or {}).get("there") is True
-         and (moved.get("chin") or {}).get("chosen") is False and params["company"] not in moved.get("draft", params["company"])},
+        {"case": "正选着它切到代录：这家清掉、草稿没有它；能代录的恰好一家就换成那家，否则下巴回到没选公司", "seen": moved,
+         "ok": (moved.get("chin") or {}).get("there") is True and left(params, moved)},
         {"case": "代录侧栏：这家的对话照列，组头没有「＋」", "seen": moved.get("side"), "ok": moved.get("side") == {"group": True, "plus": False}},
         {"case": "代录里选公司：没有 MR.ERP 标签，搜这家没有结果", "seen": picker,
          "ok": not picker.get("error") and "MR.ERP" not in (picker.get("tabs") or []) and bool(picker.get("empty"))

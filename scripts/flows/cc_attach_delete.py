@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cc_lib import JS  # noqa: E402
+from cowork_operator_lib import close_company, open_company  # noqa: E402
 
 TITLE = "CC 对话页：添加文件随消息发出、删除对话（假智能体后端）"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea.aui-composer-input')"
@@ -28,6 +29,8 @@ def _admin(manifest):
 def prepare(lab, manifest):
     admin = _admin(manifest)
     lab.python(manifest["site"], f'frappe.db.set_value("User", {admin!r}, "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
+    if manifest["site"].startswith("cowork"):
+        open_company(lab, manifest["site"])  # ERP 站自带一家；Cowork 站没有，加票先选公司（12-22）选不了
     tag = "flow" + uuid.uuid4().hex[:6]
     return {"tag": tag, "admin": admin, "file": f"{tag}-note.txt", "content": f"flow attachment {tag}", "cases": []}
 
@@ -101,3 +104,8 @@ print(json.dumps({{"rows": rows, "left_runs": left}}))
     return [{"case": "the deleted conversation is gone from the books", "saved": got["rows"], "ok": got["rows"] == []},
             {"case": "the guide card the attachment opened is deleted with the conversation", "saved": got["left_runs"],
              "ok": got["left_runs"] == []}]
+
+
+def cleanup(lab, manifest, params):
+    if manifest["site"].startswith("cowork"):
+        close_company(lab, manifest["site"])

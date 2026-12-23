@@ -102,9 +102,8 @@ def judge(params, results, camera_code=None):
     return [
         {"case": "直写：选得到这家账套全在云端的公司，菜单有采购、销售", "seen": direct,
          "ok": bool(direct.get("ok")) and {"purchase", "sales"} <= set(direct.get("keys") or [])},
-        {"case": "正选着它切到代录：公司清掉，下巴回到没选公司，草稿没有它", "seen": moved,
-         "ok": moved.get("mode") == "operator" and (moved.get("chin") or {}).get("chosen") is False
-         and params["company"] not in moved.get("draft", params["company"])},
+        {"case": "正选着它切到代录：这家清掉、草稿没有它；能代录的恰好一家就换成那家，否则下巴回到没选公司", "seen": moved,
+         "ok": base.left(params, moved)},
         {"case": "代录侧栏：这家的对话照列，组头没有「＋」", "seen": moved.get("side"), "ok": moved.get("side") == {"group": True, "plus": False}},
         {"case": "代录里选公司：没有「云端 Express」标签，搜这家没有结果", "seen": picker,
          "ok": not picker.get("error") and "云端 Express" not in (picker.get("tabs") or []) and bool(picker.get("empty"))

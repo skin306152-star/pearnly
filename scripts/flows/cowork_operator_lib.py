@@ -112,3 +112,13 @@ def prepared(name, operator=None):
     frappe.db.commit()
     return result["name"]
 '''
+
+
+def open_company(lab, site) -> dict:
+    """不管选哪家、但要有公司才走得下去的流程（加票先选公司，用户 12-22）自己造一家，不靠别的流程留下的；回 ``{company, title}``。"""
+    return lab.python(site, CLEANUP + BASE + 'frappe.db.commit()\nprint(json.dumps({"company": company["id"], "title": company["title"]}))')
+
+
+def close_company(lab, site) -> dict:
+    """删掉 ``open_company`` 造的公司、连接与账套（放在流程的 cleanup 里，成功失败都跑；没造过也能叫）。"""
+    return lab.python(site, CLEANUP + 'print(json.dumps({"gone": cleanup()}))')

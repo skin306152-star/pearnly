@@ -16,7 +16,7 @@ import json
 import uuid
 
 from cc_lib import JS
-from cowork_operator_lib import BASE, CLEANUP
+from cowork_operator_lib import close_company, open_company
 
 MODE = "direct"
 TITLE = "CC 对话识别挂在服务端等时在界面上点发送能发（直写，方案 B：模型空闲显示发送，状态行照常说识别这一步）"
@@ -33,9 +33,7 @@ def prepare(lab, manifest, mode=None):
     site = manifest["site"]
     tag = "wait" + uuid.uuid4().hex[:6]
     lab.python(site, f'frappe.db.set_value("User", {USER!r}, "language", "zh")\nfrappe.db.commit()\nprint("{{}}")')
-    company = {}
-    if mode == "operator":
-        company = lab.python(site, CLEANUP + BASE + 'frappe.db.commit()\nprint(json.dumps({"company": company["id"], "title": company["title"]}))')
+    company = open_company(lab, site)  # 直写也要：加票先选公司（12-22），站上一家都没有时选不了
     made = lab.python(site, f"""
 from frappe.utils.pdf import get_pdf
 html = "<h1>{tag} p1</h1><div style='page-break-after: always'></div><h1>{tag} p2</h1>"
@@ -140,10 +138,9 @@ def judge(params, results, camera_code=None):
 
 
 def verify(lab, manifest, params, camera_code=None):
-    out = lab.python(manifest["site"], (CLEANUP if params["mode"] == "operator" else "") + f"""
+    out = lab.python(manifest["site"], f"""
 left = frappe.db.sql("select count(*) from `tabPearnly Assistant Tool Run` where wait_until is not null and status='running' "
                      "and tool_input like %s", ("%{params['tag']}%",))[0][0]
-{"cleanup()" if params["mode"] == "operator" else ""}
 frappe.db.delete("File", {{"file_name": "{params['file']}"}})
 frappe.db.commit()
 print(json.dumps({{"parked_left": int(left)}}))
@@ -160,3 +157,4 @@ frappe.db.commit()
 print("{{}}")
 """)
     lab.site_config(manifest["site"], params["config_before"])
+    close_company(lab, manifest["site"])
