@@ -43,7 +43,7 @@ source_list() {
     | while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
 }
 source_manifest() { (cd "$src/apps" && source_list | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256); }
-source_label() { echo "$(git -C "$src" rev-parse --short=9 HEAD)$(git -C "$src" diff --quiet HEAD -- apps || echo ' + 未提交改动')（$src）"; }
+source_label() { echo "$(git -C "$src" rev-parse --short=9 HEAD)$(git -C "$src" diff --quiet HEAD -- apps || echo ' + 未提交改动')（${src}）"; }
 # 会迁移的远端动作都经它：把本次源码的指纹带过去，测试机上挂着的不是这一份就停下
 bash_remote_migrating() {
   source_hash=$(source_manifest | shasum -a 256 | cut -c1-64)
@@ -196,7 +196,7 @@ second_stack_guard() {
     echo "读不到测试机的剩余内存，不起第二套栈（已在跑：$(printf '%s' "$others" | paste -sd' ' -)）" >&2; exit 3
   fi
   if (( free_mb < floor )); then
-    echo "测试机 Windows 剩余内存 ${free_mb}MB，低于 ${floor}MB，不起 $target_app：已有 $(printf '%s' "$others" | paste -sd' ' -) 在跑，" >&2
+    echo "测试机 Windows 剩余内存 ${free_mb}MB，低于 ${floor}MB，不起 ${target_app}：已有 $(printf '%s' "$others" | paste -sd' ' -) 在跑，" >&2
     echo "再起一套会把整机内存挤满。先 lab-stop 一个产品，或关掉测试机上占内存的程序再试。" >&2
     exit 3
   fi
@@ -220,7 +220,7 @@ lab_start() {
   local site=${spec#*:}
   # 账本导入 / 升级跟着本产品的栈走，不能落回默认的 dms。
   export PEARNLY_TESTENV_APP=$first
-  echo "本次涉及产品：$apps（站点 $site）"
+  echo "本次涉及产品：${apps}（站点 ${site}）"
 
   echo "== 1/4 镜像：测试机上没有这个 digest 才拉"
   if has_image; then echo "· 已在测试机：$(image_from_env)"; else bash "$0" pull | tail -2; fi
@@ -236,7 +236,7 @@ lab_start() {
     echo "== 3/4 刷新租户数据：线上导出 → 只取本次这一组 → 导入 → 账本 → 再收尾"
     lab_refresh "$first" "$spec"
   else
-    echo "== 3/4 复用测试机上已导入的 $site（要最新线上数据：PEARNLY_TESTENV_REFRESH=1）"
+    echo "== 3/4 复用测试机上已导入的 ${site}（要最新线上数据：PEARNLY_TESTENV_REFRESH=1）"
   fi
 
   # 测试环境跑被测工作树的实时代码（用户 2026-09-27）：之后改代码只要 `testenv.sh live`，不必再构建镜像。
