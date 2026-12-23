@@ -179,7 +179,7 @@ def cleanup(lab, manifest, params):
     if params["product"] == ERP:
         erp.cleanup(lab, manifest, params)
         lab.python(manifest["site"], """
-for name in frappe.get_all("Pearnly CC Device", filters={"device_name": "FLOW-HAND", "retired_at": ["is", "not set"]}, pluck="name"):
+for name in frappe.get_all("Pearnly CC Device", filters={"device_label": "FLOW-HAND", "retired_at": ["is", "not set"]}, pluck="name"):
     frappe.db.set_value("Pearnly CC Device", name, {"retired_at": frappe.utils.now_datetime(), "token_digest": None}, update_modified=False)
 frappe.db.commit()
 print("{}")

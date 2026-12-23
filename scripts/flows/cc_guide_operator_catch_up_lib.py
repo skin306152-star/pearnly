@@ -121,17 +121,19 @@ def _watch(lab, site, params, seen):
     def run(body):
         return lab.python(site, look + body)
 
-    stop, stage, held_at = seen["stop"], "handed", 0.0
+    stop, stage, held_at, first = seen["stop"], "handed", 0.0, ""
     while not stop.wait(2):
         got = run(SEE)
         if stage == "handed" and got["state"] == "queued" and got["job"]:
             if late:
                 time.sleep(6)  # 等页面先画出交出去的那一版
                 lose(run, seen)
-            stage = "waiting"
+            stage, first = "waiting", got["job"]
         elif stage == "waiting" and got["state"] == "not_done":
             seen["stopped"], stage, held_at = got, "stopped", time.monotonic()
-        elif stage == "stopped" and got["job"] and (time.monotonic() - held_at > 25 if late else got["state"] == "queued"):
+        elif stage == "waiting" and not late and got["state"] == "queued" and got["job"] not in ("", first):
+            stage = "stopped"  # 停下与点继续挨得近，两次看之间已换成新的一件
+        if stage == "stopped" and got["job"] and (time.monotonic() - held_at > 25 if late else got["state"] == "queued"):
             time.sleep(3)
             seen["after"] = enter(run, seen)
             return
@@ -175,7 +177,7 @@ def steps(params, camera_code=None):
     if not late:
         out.append({"name": "点继续", "js": JS + HELP + read +
                     "const b=await until(()=>q('[data-slot=\"cc-op-resume\"]:is(button),button[data-slot=\"cc-op-resume\"]'),120); "
-                    "q('button[data-slot=\"cc-op-resume\"]')?.click(); return {clicked: !!b};"})
+                    "q('button[data-slot=\"cc-op-resume\"]')?.click(); const quiet=await until(()=>!bad().length,80); return {clicked: !!b, quiet, ...now()};"})
     out.append({"name": "录成后", "shot": True, "file": "4-entered", "js": JS + HELP + read +
                 "await until(()=>step()?.dataset.tone==='done',480); await until(()=>row()?.dataset.status==='entered'&&!bad().length,120); "
                 f"return {{...now(), numbers: thread().split({json.dumps(DOCNUM)}).length-1}};"})
@@ -190,6 +192,8 @@ def judge(params, results, camera_code=None):
                   "ok": (bool(stopped.get("stop")) or params["product"] == COWORK) and stopped.get("step") in ("failed", "unknown") and bool(stopped.get("bad"))})
     if params["scene"] == CONTINUE:
         cases.append({"case": "有「继续」，点得到", "seen": by.get("点继续"), "ok": bool((by.get("点继续") or {}).get("clicked"))})
+        cases.append({"case": "点继续后正在重录：步骤标题、收尾那句、结果卡都不再说上一轮的失败", "seen": by.get("点继续"),
+                      "ok": bool((by.get("点继续") or {}).get("quiet"))})
     cases.append({"case": "录成后不刷新页面：单据步骤、结果卡都是已录入带单号，整段对话没有一处还说没录成", "seen": done,
                   "ok": done.get("step") == "done" and done.get("row") == "entered" and DOCNUM in (done.get("rowText") or "")
                   and done.get("bad") == [] and not done.get("reloaded") and (done.get("numbers") or 0) >= 2})
@@ -214,7 +218,7 @@ def cleanup(lab, manifest, params):
     LIBS[params["product"]].cleanup(lab, manifest, params)
     if params["product"] == ERP:
         lab.python(manifest["site"], """
-for name in frappe.get_all("Pearnly CC Device", filters={"device_name": "FLOW-LOST", "retired_at": ["is", "not set"]}, pluck="name"):
+for name in frappe.get_all("Pearnly CC Device", filters={"device_label": "FLOW-LOST", "retired_at": ["is", "not set"]}, pluck="name"):
     frappe.db.set_value("Pearnly CC Device", name, {"retired_at": frappe.utils.now_datetime(), "token_digest": None}, update_modified=False)
 frappe.db.commit()
 print("{}")
