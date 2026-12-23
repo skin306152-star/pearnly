@@ -600,6 +600,9 @@ class ExpressReadback(unittest.TestCase):
         for value in ("", None, "INV-9", " G0012-69-0045871 ", "AB/CD.EF GH-IJKLMNOPQ", "ใบกำกับภาษีเลขที่-12345",
                       "x" * 40, "A B-C/D.E" * 3):
             self.assertEqual(pushed.fit_ref_no(value), helper(value), value)
+            self.assertEqual(pushed.fit_ref_no(value, pushed.SALES_REF_BYTES), helper(value, 30), value)
+        limits = number_constants(COMPANION / "purchase_adapter.py", ("SALES_REF_BYTES",))
+        self.assertEqual(limits["SALES_REF_BYTES"], pushed.SALES_REF_BYTES)
 
         collect = ast.parse(method_source_of(COMPANION / "express_read.py", "collect"))
         settings = next({key.value for key in node.keys} for node in ast.walk(collect) if isinstance(node, ast.Dict)
