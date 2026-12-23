@@ -200,3 +200,8 @@ guard = "本站密钥派生的 HMAC 签名（覆盖 File 名、过期时间、�
 method = "pearnly_dms.query.stock_files.page"
 reason = "操作员在手机系统浏览器里打开库存停放报表的下载页（卡片「下载文件」），没有本站登录态"
 guard = "本站密钥派生的 HMAC 签名（覆盖清单 File 名、过期时间、页面标记，与文件下载的签名不通用），24 小时过期；只认 dms-stock-…-page.json 的私有 File，其余一律 404；页面只读"
+
+[[guest]]
+method = "pearnly_core.exports.api.fetch"
+reason = "从 LINE 打开的网页存不下文件，跳到手机自己的浏览器去下，那里没有登录（D-73）"
+guard = "只给下载口的短时 cookie 里带 HMAC 签名（站点密钥，认一份文件、一个人、5 分钟、最多 5 次）；验过后以那个人的身份重走下载的全部核对，停用的人拒"
