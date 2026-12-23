@@ -182,3 +182,171 @@
 1. 列表筛选选部门时出现框架原生的「新建 ERP Department」。原因是部门没登记到「选择框去我们自己的哪一页」（`hooks.py` 的 `links`），选择框右边的箭头同样会进原生表单。已照仓库补上：新建与箭头都在原地开部门弹窗，接了账本的公司点新建只说「在账本里建」；筛选里的部门也只列当前公司的（原来多公司时会列出别家的）。流程 `erp.departments.documents`、`erp.departments.rules` 加了断言。
 2. 部门下拉每项带内部编号：没改。这是框架对所有选择框统一的拼法，仓库也一样，单改部门就成了两套。
 3. 销售卡「编辑」后客户为空、「已收款」被勾上：不是部门引起的，本分支基线早于两处修复。「已收款」是 4e65ec602；客户为空对应 539aa5ea4（税号对上几个客户时编辑页带出已答的客户），是按提交内容对上的，变基后要重看一次再做 A3。
+
+## 变基与重跑（12-23 夜到 12-24 凌晨，接手窗口）
+
+变基前留了备份分支（原头 6e3fd584a）。新起点是网页批二的本机集成头 1da5c8894（批二还没进 `main`），25 笔搬过来，其后加两笔修复。分支只在本机，不推。
+
+**手解的冲突**（都是两边各加一段，取并集，逐个看过完整函数）：`express/contracts.py`、`express/push.py`、`express/stock_entry.py`、`mrerp/push.py`、`printing/context.py`、出库单与收货单两份打印模板、`sales-form.js`、采购与销售的 `records.py`、共用件登记表、CC 引导的 `steps.py` 与 `guide_documents.py`、`integrations/line_cards.py`、CC 复核卡 `guide-review.tsx`、两份测试。
+
+**三条规矩**（读代码核过）：`own_rows()` 仍在全部 `_grant` 之后；`ERP Department` 不在 `rules.PERSONAL` 里；仓库页没有改动。
+
+**变基后新修的两处**
+
+| 问题 | 怎么发现 | 修法 |
+|---|---|---|
+| 一张部门空着的单再存一次（修改、重存），「不记部门」这个标记不照原单，而是按当下的建议重新判。原单特意清空的，重存后会被当成没选、写账时去取单据簿默认 | 代码审查 | 存单时带上原单的标记：没动部门那一格的照原单。采购、销售、出入库三个入口一起改 |
+| 部门页的搜索自己写了认哪几列，没走批二新加的统一声明（全闸门「搜索字段」一项不过） | 全闸门 | 部门的列登记进声明，部门页用共用取法；选择框的搜索字段补上英文名，与声明一致 |
+
+**同类核对**
+
+| 入口 | 结论 |
+|---|---|
+| 采购、销售、出入库与调整的存单 | 「不记部门」标记：本次一起修，同一个函数 |
+| 调拨 | 不带部门，不涉及 |
+| LINE 编辑页、CC 修改单 | 都经上面三个存单入口，已一致 |
+| 物料、客户、供应商、仓库的搜索 | 已走声明；部门本次补齐，几个词、`%` 按字面这些规则随之相同 |
+| CC 工具 `erp_departments` | 调同一个查询，随之一致 |
+
+**检查结果（实测）**
+
+| 检查 | 被测提交 | 结果 |
+|---|---|---|
+| 点名单测（权限范围、团队授权、部门、单据带部门、Express 直写、CC 引导、MR.ERP、列表筛选、单位） | f29d48676，改动处在后两笔上重跑 | 通过 |
+| 自己的实验栈流程 21 条（栈内读回提交一致、无未提交改动） | 76c098db6 | 全部通过：部门页、单据带部门、仓库页、采购新建与动作、销售动作、出库、调拨、调整、页面列表、打印全套、导出、LINE 卡片明细、CC 引导采购 / 销售 / 库存单 / 修改单、单位修法四条、LINE 销售多张 |
+| 全闸门 | 76c098db6 | 两项不过：搜索字段（已修）；产品地图（见下）。其余通过 |
+| 搜索字段修复后受影响的闸门步骤（搜索字段、搜索规则、无上限查询、架构、测试覆盖、未定义名、离线单测 66 组） | 4ce1aa26b | 通过 |
+| 搜索修复后重跑部门页、单据带部门、仓库页、页面列表四条流程 | 4ce1aa26b | 全部通过 |
+| 连带清单自动入口冒烟（本机栈） | 4ce1aa26b | 32 个通过；没有不通过；其余见下表 |
+| 公开扫描（起点到头） | 4ce1aa26b | 拦截 0 |
+| 代码审查 medium（起点到头，含解冲突） | f29d48676 | 1 个要修的，已修（上表第一行） |
+
+产品地图不过的几条里，属于这一批的是两条：LINE「保存」「取消」。卡片代码变基时解过冲突，原来绑 0346428bc 的真机记录按规矩不再算数，要在真机上重测。另一条（LINE 销售卡「编辑」页勾着已付款的旧记录）是基线上原有的。
+
+**连带回归清单**（`check-impact.py`，起点 1da5c8894 到 4ce1aa26b：命中 Link 选择框、ERP 单据共用、Express 与 MR.ERP 写账规则、打印、CC 对话、搜索声明等共用件，共 119 个入口）
+
+合计：通过 49，不通过 0，没测到 70。第一次冒烟排在流程之前，刚初始化的站里一家公司都没有，管理员没有可用公司，8 个页面显示无权限页；在栈里直接调读接口确认是这个原因，备好数据后重跑的结果记在下表。
+
+标「人工」没测到的入口，和这一批有关的已写进真机步骤（LINE 卡片保存 / 取消 / 编辑、采购与销售写部门、出入库写部门、导出、CC 复核卡与出库引导、打印）。其余是这些共用文件同时服务的别的入口（扫码、收款、盘点、Cowork、代录等），这一批没有改它们的行为，没点就是没测到，不写成通过。
+
+| 入口 | 方式 | 结果 |
+|---|---|---|
+| `erp.page.home` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.products` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.inventory` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.stock-in` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.stock-out` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.stock-transfer` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.stock-adjust` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.stock-card` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.stock-count` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.cashier` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.company` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.warehouses` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.team` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.purchase` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.suppliers` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.departments` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.sales` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.pos-receipts` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.pos-shifts` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.clients` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.page.tasks` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `cowork.page.intake` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.stock-in.item-scan` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.stock-out.item-scan` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.inventory.opening.item-scan` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.detail.sales.draft` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.sales.submitted` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.sales.void` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.purchase.draft` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.purchase.submitted` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.purchase.void` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.stock-in.submitted` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.detail.stock-out.void` | auto：doc_detail | 通过（冒烟，4ce1aa26b） |
+| `erp.place.header` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.products.new-dialog.opening` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.inventory.opening.row-warehouse` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.warehouses.express-new-hidden` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.report.stock-count-variance` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.write` | auto：express | 没测到（本机栈不是测试租户，脚本拒跑；要测试机） |
+| `erp.cc.stock-entry` | auto：express | 没测到（本机栈不是测试租户，脚本拒跑；要测试机） |
+| `erp.cc.pos-day` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.pos-refund` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.cc.channel` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.express.push` | auto：cowork_express | 没测到（本机栈不是测试租户，脚本拒跑；要测试机） |
+| `cowork.mrerp.push` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.companies` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.connections` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.history` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.cc-chat.push` | manual | 没测到（人工入口，本机没点；见下） |
+| `cc.operator.page` | offline | 通过（全闸门 76c098db6：`test_cc_operator.py`） |
+| `cowork.cc.troubleshooting` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.line.item-questions` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.item-questions` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.trade.line-stock` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.collection` | offline | 通过（全闸门 76c098db6：`test_erp_collection_cc.py`、`test_erp_write_precheck.py`） |
+| `erp.page.collections` | auto：page | 通过（冒烟，4ce1aa26b） |
+| `erp.mrerp.masters` | offline | 通过（`test_mrerp_master_export.py`，全闸门 76c098db6；网页那几步没测到） |
+| `cc.operator.start-card` | offline | 通过（全闸门 76c098db6：`test_express_operator_code_cc.py`） |
+| `erp.ocr` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.mrerp.catalog` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.cc.mrerp-setup` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.mrerp.direct` | offline | 通过（`test_erp_mrerp_direct.py` 60 条，f29d48676 单跑） |
+| `erp.collection.mrerp` | offline | 通过（全闸门 76c098db6：`test_erp_mrerp_collection.py`） |
+| `erp.mrerp.stock` | offline | 通过（全闸门 76c098db6：`test_erp_mrerp_stock.py`、`test_mrerp_stock_core.py`、`test_mrerp_stock_form.py`） |
+| `erp.print.stock-entry` | manual | 通过（流程 `erp.print.all`，76c098db6） |
+| `erp.print.purchase` | manual | 通过（流程 `erp.print.all`，76c098db6） |
+| `erp.print.sales` | manual | 通过（流程 `erp.print.all`，76c098db6） |
+| `erp.print.pos-receipt` | manual | 通过（流程 `erp.print.all`，76c098db6） |
+| `erp.print.pos-shift` | manual | 通过（流程 `erp.print.all`，76c098db6） |
+| `erp.print.stock-count` | manual | 通过（流程 `erp.print.all`，76c098db6） |
+| `erp.search.fields` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.search.parties` | offline | 通过（全闸门 76c098db6：`test_master_search_rules.py`） |
+| `erp.search.documents` | offline | 通过（全闸门 76c098db6：`test_check_search_fields.py`、`test_cowork_assistant_tools.py`、`test_cowork_companies.py`等） |
+| `erp.masters.scope` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.entry.choices` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.collection.server` | offline | 通过（全闸门 76c098db6：`test_erp_collection.py`） |
+| `erp.line.webhook-sim` | auto：line | 没测到（本机栈没有 LINE 频道配置，模拟事件发不出回复；LINE 走真机步骤） |
+| `erp.stock-count.code` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.stocktake` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cashier.search` | manual | 没测到（人工入口，本机没点；见下） |
+| `control.assistant` | manual | 没测到（人工入口，本机没点；见下） |
+| `shared.assistant` | manual | 没测到（人工入口，本机没点；见下） |
+| `cowork.assistant` | manual | 没测到（人工入口，本机没点；见下） |
+| `cc.assistant` | manual | 没测到（人工入口，本机没点；见下） |
+| `cc.operator.thread` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.companies` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.chat-push` | offline | 没测到（登记里没有点名的离线单测，对话里的步骤要人做） |
+| `erp.cc.stocktake` | offline | 没测到（登记里没有点名的离线单测，对话里的步骤要人做） |
+| `erp.company-menu` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.purchase.detail.not-permitted` | auto：not_permitted | 没测到（没配受限账号 SMOKE_USER_ERP_LIMITED） |
+| `erp.sales.detail.not-permitted` | auto：not_permitted | 没测到（没配受限账号 SMOKE_USER_ERP_LIMITED） |
+| `erp.stock-in.attach` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.purchase.item-scan` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.sales.item-scan` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.serials.dialog` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.scan.pick-product` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.report.stock-summary-qty-sort` | auto：api_time | 没测到（本机栈不是测试租户，脚本拒跑；要测试机） |
+| `erp.stock-out.attach` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.chat` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.precheck-questions` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.card-result` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.execution` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.binding` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.masters` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.connect` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.stock-void` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.exports` | manual | 通过（流程 `erp.exports`，76c098db6：销售、采购、库存、盘点、班次、收款导出；任务管理导出与各模板没测到） |
+| `shared.navigation` | manual | 没测到（人工入口，本机没点；见下） |
+| `shared.shell-gate` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.line.intake.submit` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.products.find-by-code` | auto：find_product | 通过（冒烟，4ce1aa26b） |
+| `erp.stock-count.adjust` | manual | 没测到（人工入口，本机没点；见下） |
+| `shared.team.members` | manual | 没测到（人工入口，本机没点；见下） |
+| `cc.guide.card` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.cc.stock-transfer` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.tax-documents` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.purchase.voucher` | manual | 没测到（人工入口，本机没点；见下） |
+| `shared.conflict-catch` | manual | 没测到（人工入口，本机没点；见下） |
+| `erp.provisioning` | manual | 没测到（人工入口，本机没点；见下） |
