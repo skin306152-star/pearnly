@@ -1219,12 +1219,11 @@ class Engine:
                 # 「不记部门」：Express 新建时按单据簿默认预填了部门，主动清空（实录：清空回车不弹框，保存后为空、不回填）
                 self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}],
                           header_text, hdr)
-                layer, seen = self.seen(self.state())
-                if layer == "none":
-                    self._layer("unreadable")
-                    self._unread += 1
-                elif not seen.strip():
-                    self._layer(layer)
+                # 要的就是空：读到空即清掉了，不算「没读到」（D-37：原来每张都因此去看一次图，AI 接不上就停下）。整屏读不到字的，
+                # 日期、对方那几格会记没读到，照旧看图；只有这一格没清掉又读成空的，存后读账套比部门会拦下
+                _layer, seen = self.seen(self.state())
+                if not seen.strip():
+                    self._layer("win32")
                 else:
                     self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want empty", header_text, hdr)
             self.step(f"header.{label}", [{"do": "keys", "text": "{ENTER}"},
