@@ -125,7 +125,7 @@ def test_a_new_supplier_gets_its_balance_on_the_pending_row_and_an_existing_one_
     def run(folder, rec):
         entry = _sup_entry()
         code = master_create.ensure_supplier(folder, entry, created_date=DAY, rec=rec)
-        assert master_create.move_party_balance(folder, "APMAS", code, Decimal("1070.00"), received=DAY, rec=rec)
+        assert master_create.move_party_balance(folder, "APMAS", code, Decimal("1070.00"), dated=DAY, rec=rec)
         cus = master_create.ensure_customer(folder, _cus_entry(), created_date=DAY, rec=rec)
         assert master_create.move_party_balance(folder, "ARMAS", cus, Decimal("1070.00"), rec=rec)
         return code, cus
@@ -141,14 +141,14 @@ def test_a_new_supplier_gets_its_balance_on_the_pending_row_and_an_existing_one_
 
     # 第二张单：档已在盘上 → 余额按增量加、最后进货日取较晚（只往后记）
     later = DAY + dt.timedelta(days=3)
-    master_create.move_party_balance(old, "APMAS", want[0], Decimal("-70"), received=later)
+    master_create.move_party_balance(old, "APMAS", want[0], Decimal("-70"), dated=later)
     rec = Recorder(new)
-    master_create.move_party_balance(new, "APMAS", want[0], Decimal("-70"), received=later, rec=rec)
+    master_create.move_party_balance(new, "APMAS", want[0], Decimal("-70"), dated=later, rec=rec)
     assert _kinds(rec) == ["Add", "Latest"] and rec.ops[1].dates == {"LASRCV": later}
     _apply(rec)
     _same(old, new, "APMAS")
     rec = Recorder(new)
-    master_create.move_party_balance(new, "APMAS", want[0], Decimal("1"), received=DAY, rec=rec)
+    master_create.move_party_balance(new, "APMAS", want[0], Decimal("1"), dated=DAY, rec=rec)
     assert _kinds(rec) == ["Add"]                                          # 早于现有最后进货日：不改
 
 
@@ -278,7 +278,7 @@ def test_a_later_last_received_date_saved_by_express_meanwhile_is_kept_not_a_con
     code = master_create.ensure_supplier(new, _sup_entry(), created_date=DAY)
     rec = Recorder(new)
     later, latest = DAY + dt.timedelta(days=3), DAY + dt.timedelta(days=9)
-    master_create.move_party_balance(new, "APMAS", code, Decimal("10"), received=later, rec=rec)
+    master_create.move_party_balance(new, "APMAS", code, Decimal("10"), dated=later, rec=rec)
     t = dbf.Table(str(new / "APMAS.DBF"), codepage=S.CODEPAGE)   # 记录之后、写之前 Express 存了更晚的一张
     t.open(dbf.READ_WRITE)
     try:
