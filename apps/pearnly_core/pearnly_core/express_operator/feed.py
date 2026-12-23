@@ -642,7 +642,7 @@ def stamp(doc, before, now) -> None:
 def stored_rows(name) -> dict:
     if not name:
         return {}
-    rows = frappe.get_all(tasks.DOCUMENT, filters={"parent": name, "parenttype": tasks.DOCTYPE},  # bounded: 一个任务 ≤ 200 张
+    rows = frappe.get_all(tasks.DOCUMENT, filters={"parent": name, "parenttype": tasks.DOCTYPE},  # bounded: 一个任务的单（最多一个月的清单 `api.SOURCES_MAX`）
                           fields=["name", "state", "reason", "docnum"], limit_page_length=0)
     return {row.name: row for row in rows}
 
