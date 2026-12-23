@@ -180,9 +180,17 @@ def no_book_texts(companies) -> dict:
         return {}
     rows = frappe.get_all("ERP Company", filters={"name": ["in", sorted(companies)]}, fields=["name", "tax_id", "branch"],
                           limit_page_length=len(companies))
-    listed = {row.name: (row, books_of(row)) for row in rows}  # loop-query: 待处理里出现的几家公司，各一次
-    return {name: (lambda day, name=name, found=found: mrerp_no_book(name, day) or no_book_text(found[0], day, every=found[1]))
-            for name, found in listed.items()}
+    from pearnly_erp_portal.mrerp import catalog, push as mrerp_push
+
+    out = {}
+    for row in rows:  # loop-query: 待处理里出现的几家公司，各查一次账套名单；一家几百张单共用
+        if mrerp_push.handles(row.name):  # loop-query: 同上
+            books = catalog.books_of(row.name)  # loop-query: 同上
+            out[row.name] = lambda day, name=row.name, books=books: catalog.no_book_text(name, day, books)
+        else:
+            books = books_of(row)  # loop-query: 同上
+            out[row.name] = lambda day, row=row, books=books: no_book_text(row, day, every=books)
+    return out
 
 
 def mrerp_no_book(company, day) -> str:

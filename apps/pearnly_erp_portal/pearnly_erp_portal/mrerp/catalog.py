@@ -269,10 +269,10 @@ def current(company, day) -> dict | None:
     return max(every, key=lambda item: (item["period_start"], int(item["comidyear"]) if item["comidyear"].isdigit() else -1))
 
 
-def no_book_text(company, day) -> str:
+def no_book_text(company, day, every=None) -> str:
     """「没有账套」给人看的一句：沿用收款 / Express 那两句的写法（`express.target.no_book_text`，用户 11-14 定），说出日期与这家公司
     各年度库的期间；期间读不到的年度库照列账套名、不写日期。一本都没有 → 没有已连接的 MR.ERP 账套。"""
-    every = books_of(company)
+    every = books_of(company) if every is None else every
     if not every:
         return _("This company has no connected MR.ERP account set")
     from pearnly_erp_portal.express import target
