@@ -87,9 +87,9 @@ def build(root: Path) -> Path:
 
 def seed_settings(acct: Path, digits: int = 3) -> None:
     """账套设置 ISINFO：单价留几位小数（真账套必有；读不到就不写单，``price_digits``）。要别的设置用 ``account_rules_fixture.isinfo`` 重建。"""
-    info = dbf.Table(str(acct / "ISINFO.DBF"), "THINAM C(60); DSIMLPRI N(1,0)", codepage=S.CODEPAGE, dbf_type=S.DBF_TYPE)
+    info = dbf.Table(str(acct / "ISINFO.DBF"), "THINAM C(60); DSIMLPRI N(1,0); DSIMLQTY N(1,0)", codepage=S.CODEPAGE, dbf_type=S.DBF_TYPE)
     info.open(dbf.READ_WRITE)
-    info.append({"THINAM": "", "DSIMLPRI": digits})
+    info.append({"THINAM": "", "DSIMLPRI": digits, "DSIMLQTY": 3})
     info.close()
 
 

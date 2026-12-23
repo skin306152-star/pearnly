@@ -193,6 +193,7 @@ def write_transfer(
             chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
             # 按台号码：一对明细同一个行号，说明挂一次
             remarks = dbf_remarks.write(account_dir, docnum, enumerate(items, start=1), rec=rec)
+            price_digits.check_quantities(account_dir, rec)
             created = _created(rec)
             clock.lap("plan")
     except Exception as exc:  # 记录阶段失败：一个字节没写

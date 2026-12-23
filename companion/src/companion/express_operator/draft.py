@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Dict, List, Optional
 
+from .. import price_digits
+
 CENT = Decimal("0.01")
 
 # 单种 → 表头表、对方栏、对方单号栏（与 dbf_fields 同一口径：NETVAL 税前、VATAMT 税、NETAMT 含税）
@@ -191,7 +193,7 @@ def fit_lines(draft: "Draft", price_places: int, qty_places: int) -> List[int]:
     draft.head_disc = ""
     for n, line in enumerate(draft.lines, start=1):
         qty, want = Decimal(line.qty), money(line.want) if line.want else line.amount
-        if qty != qty.quantize(Decimal(1).scaleb(-qty_places), ROUND_HALF_UP):
+        if not price_digits.quantity_fits(qty, qty_places):
             unfit.append(n)
             continue
         if qty <= 0 or want < 0:

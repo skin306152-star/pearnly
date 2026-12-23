@@ -745,6 +745,8 @@ def _outcome_for(error_code: Optional[str]) -> Optional[str]:
         "PERIOD_LOCKED": "needs_review",
         # 账套不允许负库存、库存不够(出入库第一期,stock_guard):重试结论一样,要人补货或改单
         "STOCK_INSUFFICIENT": "needs_review",
+        # 明细数量的小数位多于账套设置(price_digits):重试结论一样,要人改数量
+        "QTY_DECIMALS": "needs_review",
         # 正式包缺 Express 索引重建程序(10-25):重试结论一样,要重装 CC 桌面版
         "REINDEX_UNAVAILABLE": "needs_review",
         # 库存单(载荷 6):账套没有这个单别的单据簿 / 科目不能记账 / 存货认不出,重试结论一样(验收 10-25)

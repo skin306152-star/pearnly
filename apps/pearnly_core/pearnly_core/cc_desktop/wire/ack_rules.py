@@ -47,6 +47,8 @@ NEEDS_PERSON_CODES = frozenset({
     "PERIOD_LOCKED",
     # 账套不允许负库存（ISINFO.NEGALLOW = N）、写销货时库存不够（出入库第一期，CC 桌面版 stock_guard）
     "STOCK_INSUFFICIENT",
+    # 明细数量的小数位多于账套设置（ISINFO.DSIMLQTY，包 14 起直写也核，同代录的 qty_decimals）：要人改数量
+    "QTY_DECIMALS",
     # 正式包里没有索引重建程序 / 跑不起来（1.12.3 起拒写，不再只改 DBF 让 Express 读到对不上的索引）：要人重装
     "REINDEX_UNAVAILABLE",
     # 库存单（载荷 6）认不出 Express 的库存品：要人改单或在 Express 建品
