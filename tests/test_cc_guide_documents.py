@@ -1700,6 +1700,28 @@ class ResultSaysWhyAtConfirm(unittest.TestCase):
             frappe._ = saved
         self.assertEqual([(row["status"], row.get("reason_text")) for row in out["rows"]], [("queued", None), ("held", "已入账")])
 
+    def test_documents_the_background_has_not_handed_in_yet_show_as_queued_and_the_card_keeps_reading(self):
+        """代录一次交几百张：后几批由后台接着交，还没轮到的产品那边没有这一件、会说「没推过」。结果卡写排队、页面接着刷新；轮到以后照现状。"""
+        ids = [f"I:{n}" for n in range(300)]
+        stored = {"status": "started", "mode": "operator", "docs": ids, "write": ids, "held": [],
+                  "handed": {"batch": "TK1", "results": [{"doc_id": d, "status": "sent" if n < 200 else "handing_in"} for n, d in enumerate(ids)]}}
+        rows = [{"doc_id": "I:0", "status": "entered", "docnum": "RR1"},
+                *({"doc_id": d, "status": "queued" if n < 200 else "held"} for n, d in enumerate(ids) if n)]
+        asked, left = [], set(ids[220:])                 # 已又交了 20 张
+        handing = types.SimpleNamespace(handing=lambda task, late: asked.append((task, len(late))) or left & set(late))
+        with mock.patch.object(sys.modules["pearnly_core.express_operator"], "tasks", handing, create=True), \
+                mock.patch.dict(sys.modules, {"pearnly_core.express_operator.tasks": handing}), \
+                mock.patch.object(documents, "_call", lambda path, ctx, wanted: {"rows": [dict(row) for row in rows], "wait": False}):
+            found = documents.result.__wrapped__(PURCHASE, Doc(session_id="S1"), {}, stored)
+            by = {row["doc_id"]: row["status"] for row in found["rows"]}
+            self.assertEqual((asked, len(by), by["I:0"]), ([("TK1", 100)], 300, "entered"))
+            self.assertEqual({by[d] for d in left}, {"queued"})
+            self.assertEqual({by[d] for d in ids[200:220]}, {"held"})
+            self.assertTrue(found["wait"])
+            left.clear()                                 # 都轮到了：照产品说的，不再为它们刷新
+            found = documents.result.__wrapped__(PURCHASE, Doc(session_id="S1"), {}, stored)
+            self.assertEqual(({row["status"] for row in found["rows"][200:]}, found["wait"]), ({"held"}, False))
+
     def test_a_skipped_ticket_says_which_document_it_is_and_its_number_in_the_ledger(self):
         # D-24：同一张票再交，结果行只写「单据 · 已入账 · 已跳过」，看不出是哪张
         def product(hook, ctx, doc_ids):
