@@ -326,7 +326,7 @@ class CompanyPage(unittest.TestCase):
     def load(self):
         source = (ROOT / "apps/pearnly_cowork/pearnly_cowork/companies/choices.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
-        wanted = {"encode", "decode", "group_of", "subject_name", "tax_in", "merge_express", "menu_options"}
+        wanted = {"encode", "decode", "group_of", "subject_name", "tax_in", "merge_express", "menu_options", "_account_group"}
         body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
         import base64
         import binascii
@@ -334,6 +334,7 @@ class CompanyPage(unittest.TestCase):
         frappe = types.SimpleNamespace(throw=lambda *a, **k: (_ for _ in ()).throw(ValueError(a[0])), DoesNotExistError=LookupError)
         namespace = {"base64": base64, "binascii": binascii, "json": json, "frappe": frappe, "_": lambda t: t,
                      "EDITABLE": {"payment": ("cash", "credit")},
+                     "remembered": importlib.import_module("pearnly_core.write_precheck.remembered"),
                      "express_choices": types.SimpleNamespace(OPERATOR_FORM=M.KIND)}
         exec(compile(ast.Module(body=body, type_ignores=[]), "choices.py", "exec"), namespace)
         return types.SimpleNamespace(**namespace)
