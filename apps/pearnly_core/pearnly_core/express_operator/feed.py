@@ -239,15 +239,16 @@ def _stopped(base: dict, stopped: list) -> dict:
             "doc_ids": [view["doc_id"] for view in views]}
 
 
-def _round(out, p: str, base: dict, asked: list, anchor, requeued=(), stopped=(), resume="") -> list:
+def _round(out, p: str, base: dict, asked: list, anchor, handed_back=(), stopped=(), resume="") -> list:
     """这一轮停下等人的单（按停下先后）并成一张 ``operator_choose``：输入带 ``docs``（每张单号 · 对方 · 原因），页面一次预检、
     同一题（同对象、同一个 Express 框）只问一次、结果不明的每张一页、其余随提交一起交回。页面按编号去重、先到的为准，
     所以同一轮后到的单并进来时换新编号，这一轮之前出过的编号各补一条「已并入」把旧卡收掉（页面不画）。
-    排在开始那一行之后（``anchor``），不排到它上面。这一轮里已有单交回、剩下的还在等（结果不明的还没核对）：编号带上交回的时刻，
+    排在开始那一行之后（``anchor``），不排到它上面。``handed_back``：任务的全部单（看谁在这一轮之后交回过）。这一轮里已有单交回、剩下的还在等（结果不明的还没核对）：编号带上交回的时刻，
     不与交回前出过、已收掉的编号重名。回这一轮用过的编号（最后一个是这张卡）。"""
     asked = sorted(asked, key=lambda item: item["done"])
-    # 停下之后又交回过的（点了【继续】，或先答了一部分）同样换编号：并着已停止的单出过的那张已收掉
-    later = [item["queued"] for item in requeued if item["done"] >= asked[0]["done"] or item["queued"] > asked[-1]["done"]]
+    # 停下之后又交回过的（点了【继续】，或先答了一部分）同样换编号：并着已停止的单出过的那张已收掉。那几张录完了也算交回过，编号不变
+    # 回去——变回去就是一个已收掉的编号，页面当成答过，【重试】不出、状态行一直走（D-36）
+    later = [item["queued"] for item in handed_back if item["queued"] > asked[0]["done"]]
     tail = f"_{_ms(max(later))}" if later else ""
     ids = list(dict.fromkeys(_round_id(p, item["done"]) + tail for item in asked))
     card, last = ids[-1], max([asked[-1]["done"], *later])  # 换了编号的排在它顶替的那张后面（页面按先后让位，`laterRound`）
@@ -395,7 +396,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
                  # 这一行只管显示：ERP 的写账通道码也是结果不明，不标「失败」。待答卡仍按 ``unknown``：ERP 的那种能【重试】
                  "result_unknown": item["state"] == "not_done" and result_unknown(row), **view}
         out.result(f"{use}_r{item['state']}_{_ms(item['done'])}", use, value, item["done"],
-                   is_error=item["state"] == "not_done", bump=0)
+                   is_error=item["state"] == "not_done" and not result_unknown(row), bump=0)  # 结果不明不算失败：步骤标题按它数「n 个失败」（D-34）
         if item["state"] != "not_done":
             if item["done"]:
                 left.append(item)  # 结果不明核对成已入账等：它在过的补问卡要收口
@@ -415,7 +416,7 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
     halted = max((item["done"] for item in stopped), default=None)
     moved = _moved_on(halted, requeued, left) if stopped else None
     resume = _resume_id(p, halted, moved) if stopped else ""
-    live = _round(out, p, base, asked, anchor, requeued, stopped, resume) if asked else []
+    live = _round(out, p, base, asked, anchor, docs, stopped, resume) if asked else []
     awaiting += live[-1:]
     # 交回了（或核对完）的单：它在过的那张补问卡收口。编号按它停下的时刻（:func:`_round_id`，含这一轮有单交回后带上的时刻）；
     # 此刻这一轮还在用的编号不收（同一次保存里几张单停下的时刻相同）
@@ -460,7 +461,8 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         if cards:
             _status(out, p, "wait", {"type": "end_turn"}, last)
     elif status in ("queued", "running"):
-        out.add({"type": "session.status_running", "id": f"{p}st_run_{_ms(last)}"}, last, 5)
+        # 在录时也报此刻还等着人点的卡（停下时是 ``event_ids``）：页面以名单为准，不靠收卡那几条的编号对得上（D-36）
+        out.add({"type": "session.status_running", "id": f"{p}st_run_{_ms(last)}", "operator_cards": list(awaiting)}, last, 5)
         stopping = _moment(_get(task, "stopping_at")) if _get(task, "stopping_at") else None
         label = "stopping" if stopping else "waiting_computer" if status == "queued" else "entering"
         # 排着等电脑：带上在等的本人电脑名称（产品钩子，按任务主人；页面「等待电脑 · 名称」，A 线 11-12）
@@ -539,6 +541,27 @@ def result_unknown(row) -> bool:
 
 def _status(out, p, kind, stop, last) -> None:
     out.add({"type": "session.status_idle", "id": f"{p}st_{kind}_{_ms(last)}", "stop_reason": stop}, last, 5)
+
+
+def outcomes(session_id, doc_ids) -> dict:
+    """这段代录对话里，这几张中已有结论的单此刻怎样：``{单据: {status, docnum? / reason_text?}}``，状态词同引导结果卡（`assistant.guide.documents.result`）。
+    与步骤行、收尾那句同一个来源（任务的单据行）、同一套原因词：结果卡原来问产品，产品对还归代录的单只说「单据在代录中」，上面写待处理、
+    下面写已跳过（D-35）。还没定下来、跳过、作废的不在里面，照产品说的。"""
+    wanted = {str(doc_id) for doc_id in doc_ids or () if doc_id}
+    name = frappe.db.get_value(tasks.DOCTYPE, {"session_id": str(session_id or ""), "owner": frappe.session.user}, "name") \
+        if session_id and wanted else None
+    out = {}
+    for row in frappe.get_doc(tasks.DOCTYPE, name).get("documents") or () if name else ():
+        if row.doc_id not in wanted or row.state not in ("saved", "not_done"):
+            continue
+        if row.state == "saved":
+            out[row.doc_id] = {"status": "entered", "docnum": str(row.docnum or "")}
+        elif result_unknown(row):
+            out[row.doc_id] = {"status": "unconfirmed", "reason_text": products.reason_text(row.reason)}
+        else:
+            text = " ".join(part for part in (_reason_text(reason_code(row.reason) or "unknown", _), left_behind(row)) if part)
+            out[row.doc_id] = {"status": "failed", "reason_text": text}
+    return out
 
 
 def awaiting(events) -> list[str]:
@@ -805,5 +828,5 @@ def report(name):
 
 
 __all__ = ["PREFIX", "SESSION_PREFIX", "TOOL_NAMES", "awaiting", "events", "is_local", "last_time", "project", "publish",
-           "end_text", "reason_detail", "receipt", "reason_code", "refresh", "report", "report_csv", "report_rows", "run_state", "session_of", "since",
+           "end_text", "outcomes", "reason_detail", "receipt", "reason_code", "refresh", "report", "report_csv", "report_rows", "run_state", "session_of", "since",
            "stamp", "stored_rows"]

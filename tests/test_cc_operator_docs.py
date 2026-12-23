@@ -5,7 +5,11 @@
 
     python3 tests/test_cc_operator_docs.py
 """
+import datetime
+import json
+import random
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -131,7 +135,99 @@ assert.equal(isStopping(unmarkStopping(state, before)), true);
 """
 
 
+WALKS = 300
+# 一直开着的页面（逐条并推来的事件）与刚刷新的页面（并整段）：在不在跑、开着几张待答卡、各问哪几张，每一刻都一样
+REPLAY = r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { applyEvent, initialProjection } from "@/lib/managed-agents/reducer";
+import { enteredDocs } from "@/lib/operator-docs";
+
+const look = (s: any) => {
+  const entered = enteredDocs(s.messages);
+  const ask = (docs: any[]) => docs.filter((id) => !entered.has(id)).join(",");
+  const open = s.messages.flatMap((m: any) => m.content).filter((p: any) => p.type === "tool-call"
+    && ["operator_choose", "operator_resume"].includes(p.toolName) && p.result === undefined && p.run === "awaiting_approval");
+  return JSON.stringify({ running: s.isRunning, cards: open.map((p: any) => [p.toolName, ask((p.args.docs ?? []).map((d: any) => d.doc_id)),
+    ask(p.args.stopped?.doc_ids ?? p.args.doc_ids ?? [])]) });
+};
+let marks = 0;
+for (const walk of JSON.parse(readFileSync(__FILE__, "utf8"))) {
+  let live = initialProjection(), at = 0;
+  for (const mark of walk.marks) {
+    for (; at < mark.at; at++) live = applyEvent(live, walk.pushed[at]);
+    let fresh = initialProjection();
+    for (const event of mark.full) fresh = applyEvent(fresh, event);
+    assert.equal(look(live), look(fresh), `seed ${walk.seed}: ${mark.steps.join(" → ")}`);
+    marks += 1;
+  }
+}
+assert.ok(marks > __WALKS__ * 3);
+(globalThis as any).done();
+"""
+
+
+def walk(case, seed):
+    """一个任务随机走：2–4 张单随机停下（要人处理 / 已停止 / 结果不明 / 录成），随机重试、继续、迟到的回执补上单号；每次保存后记一刻。"""
+    import test_express_operator_feed as feed_tests
+
+    rnd, stopped, unknown = random.Random(seed), feed_tests.REASONS["stopped"], feed_tests.REASONS["unknown"]
+    tasks, feed, state = feed_tests._env(case)
+    name = tasks.create("CO-1", "2026-10", "Siam")["name"]
+    tasks.message_sent(name)
+    docs = [f"H-{n}" for n in range(rnd.randint(2, 4))]
+    now = state["statuses"] = {doc: {"state": "queued"} for doc in docs}
+    marks, steps = [], []
+
+    def mark(what):
+        steps.append(what)
+        full = feed.project(state["frappe"].get_doc(feed_tests.TASK, name), None, feed_tests.TZ)
+        marks.append({"steps": list(steps), "at": len(state["pushed"]), "full": full})
+        state["now"] += datetime.timedelta(seconds=rnd.randint(1, 90), microseconds=1234)
+
+    tasks.attach(name, [{"doc_id": doc, "status": "sent"} for doc in docs], {}, "CCD-1", None)
+    mark("hand in")
+    for _step in range(rnd.randint(3, 9)):
+        rows = {row.doc_id: row for row in state["frappe"].get_doc(feed_tests.TASK, name).documents}
+        by = lambda test: [doc for doc in docs if test(rows[doc])]  # noqa: E731
+        opened, lost = by(lambda r: r.state == "queued"), by(lambda r: r.reason == unknown)
+        held = by(lambda r: r.state == "not_done" and r.reason != unknown)
+        halted = by(lambda r: r.state == "not_done" and r.reason == stopped)
+        what = rnd.choice(["end"] * (3 if opened else 0) + ["retry"] * bool(held) + ["continue"] * bool(halted) + ["late"] * bool(lost) or [""])
+        if what == "end":
+            for doc in rnd.sample(opened, rnd.randint(1, len(opened))):
+                reason = rnd.choice([feed_tests.REASONS["human"], stopped, unknown, ""])
+                now[doc] = {"state": "not_done", "reason": reason} if reason else {"state": "saved", "docnum": "RR" + doc}
+            tasks.settle(name)
+        elif what == "late":
+            now[rnd.choice(lost)] = {"state": "saved", "docnum": "RR-LATE"}
+            tasks.settle(name)
+        elif what == "retry":
+            doc = rnd.choice(held)
+            now[doc] = {"state": "queued"}
+            tasks.answer(name, doc, [])
+        elif what == "continue":
+            now.update({doc: {"state": "queued"} for doc in halted})
+            try:
+                tasks.resume(name)
+            except feed_tests._Throw:  # 别的单还在录、停下后没人交回过什么：还不能继续
+                break
+        else:
+            break
+        mark(f"{what} {[(r.doc_id, r.state, r.reason) for r in state['frappe'].get_doc(feed_tests.TASK, name).documents]}")
+    pushed = [message["event"] if isinstance(message, dict) and message.get("event") else {"type": "none"} for _e, message, _u, _a in state["pushed"]]
+    return {"seed": seed, "marks": marks, "pushed": pushed}
+
+
 class OperatorDocsTests(unittest.TestCase):
+    def test_the_open_page_says_what_a_reload_says_at_every_moment(self):
+        """D-36（12-23 真机）：点继续录成后，开着的页面还在走、没有【重试】，刷新才对。两边都由同一份任务记录来，任何先后都该一样。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "walks.json"
+            file.write_text(json.dumps([walk(self, seed) for seed in range(WALKS)], ensure_ascii=False, default=str), encoding="utf-8")
+            run_ts(REPLAY.replace("__FILE__", json.dumps(str(file))).replace("__WALKS__", str(WALKS)), STUBS)
+
     def test_stop_is_answered_at_once(self):
         run_ts(STOPPING, STUBS)
         thread = (ROOT / "frontend/assistant/src/components/assistant-ui/thread.tsx").read_text(encoding="utf-8")
