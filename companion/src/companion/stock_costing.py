@@ -325,7 +325,7 @@ class Book:
             # 主档链上的增加行遇到负结存或「负」标记：只有调增（JU / PI，POSOPR 1）且当天还没有别的明细时照记写前原值（11-25 70EXP\\test
             # 原生 JU 实录：000004 主档 -/F、-2（10-26 起）→ 行记 -2 / -/F，原生作废按行原样回写）；当天已有出库把链扣负时记 0、指针去
             # 标记（11-18 实录 JU0000001：原生记的是开日状态）；进货、退货没有这种实录，照旧同后者
-            if str(posopr) != S.STCRD_POSOPR_RECEIVE or self._moved_today(stkcod):
+            if str(posopr) not in (S.STCRD_POSOPR_RECEIVE, S.STCRD_POSOPR_COUNT) or self._moved_today(stkcod):
                 bal, raw = max(bal, Decimal(0)), before.head
         fields: Dict[str, Any] = {
             # 批次链结存记写前（减少行照记，11-22 实录 IV0000051），指针指当前那一批，带「负」标记时照带（11-25 70EXP\\test 原生 OU0000002 /
