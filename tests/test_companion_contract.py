@@ -2104,6 +2104,24 @@ class UnitTableReport(unittest.TestCase):
         self.assertEqual(tuple(kept), self.KEYS)
 
 
+class ItemUnits(unittest.TestCase):
+    """物料自己的单位与换算（D-44，12-23）：心跳目录与整读同一套栏名，服务端留下来，两产品按它判票面单位要不要问。"""
+
+    KEYS = ("unit", "sale_unit", "sale_factor", "purchase_unit", "purchase_factor", "count_unit", "count_factor")
+
+    def test_both_reports_use_the_same_names(self):
+        probe = (COMPANION / "catalog_probe.py").read_text(encoding="utf-8")
+        full = method_source_of(COMPANION / "express_masters.py", "_product")
+        for key in self.KEYS:
+            self.assertTrue(quoted(probe, key) and quoted(full, key), key)
+
+    def test_the_server_keeps_the_same_names(self):
+        kept = module_constants(WIRE / "report_rules.py").get("PRODUCT_UNIT_KEYS")
+        if kept is None:
+            self.skipTest("the server half (item units) is not on this branch yet")
+        self.assertEqual(tuple(kept), self.KEYS)
+
+
 class OperatorReceiptDetail(unittest.TestCase):
     """代录回执（写账回执 ``ack_failure``，CC 桌面版 1.12.15 起）：说明（detail）以 AI 接手的结论原文开头
     （``ai: <结论> · <步骤>: <固定流程问题>``）、最多 2000 字，**不再以截图路径开头**；转人工那一刻的截图本机路径放在
