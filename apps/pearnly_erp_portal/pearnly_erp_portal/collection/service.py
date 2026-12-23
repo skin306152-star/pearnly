@@ -1,7 +1,8 @@
 """收款的服务函数：LINE（第 3 步）与 CC 工具（第 4 步）调同一组，权限、公司、账套、金额都在这里判（网页只读，见 `api`）。
 
 身份一律是当前会话用户（LINE 里是绑定的 ERP 账号，CC 里是登录的人）。写入要 ``collection.write``（收款员岗位），只在本人能用的
-公司里、只动本人的记录；看本公司全部要 ``collection.view``。
+公司里。看谁的、动谁的（用户 12-23）：收款员只有自己录的，主账号与勾了「看全部记录」的是本公司全部（:func:`can_read`，同采购 / 销售
+那一处 `guard.scope_filters`）。余额与预留不看是谁录的：别人收的照样占着（:func:`reserved`），只回数、不回别人那笔的内容。
 
 一笔收款的生命：建草稿（:func:`create_draft`，内容完整、规则全过；账套此刻按 `express.target.pick` 选定并冻结）→ 可改
 （:func:`update_draft`，每改一次版本 +1）→ 出确认卡（:func:`card`，带版本号）→ 用户明确同意后放行（:func:`release`：只认卡片
@@ -574,7 +575,7 @@ def _new_name():
 
 
 def _own(name, for_update=False):
-    """有「收款」权限的人能动的一笔：本人能用的公司里的，不分是谁录的（用户 11-14）；别家公司的、不存在的一律当没权限。
+    """有「收款」权限的人能动的一笔：看得到的才能动（:func:`can_read`）；别人的、别家公司的、不存在的一律当没权限。
     两个人同时改同一笔草稿由版本号拒后到的那个（:func:`update_draft` / :func:`release`）。``for_update``：先加锁、再做任何
     普通读（11-28 B ②），版本号判断按别人刚提交的值走。"""
     if for_update and name:
@@ -583,21 +584,23 @@ def _own(name, for_update=False):
     if not name or not frappe.db.exists(DOCTYPE, name):
         _not_permitted()
     doc = frappe.get_doc(DOCTYPE, name, for_update=for_update)
-    if doc.company not in companies.allowed_companies():
+    if not can_read(doc):
         _not_permitted()
     return doc
 
 
 def _vouchers_ok(methods_value, record=None):
-    """方式里引用的凭证：本人上传的私有文件，还没挂别的单（或就挂在这一笔上）。"""
+    """方式里引用的凭证（私有文件）：已经挂在这一笔上的，能动这一笔的人都认——主账号改收款员的草稿，凭证是收款员传的（D-46，12-23）；
+    还没挂单的只认本人传的；挂在别的单上的不认。"""
     for row in methods_value:
         file = str(row.get("voucher") or "").strip()
         if not file:
             continue
         found = frappe.db.get_value("File", file, ["owner", "attached_to_doctype", "attached_to_name", "is_private"],
                                     as_dict=True)
-        if not found or found.owner != frappe.session.user or not found.is_private or (
-                found.attached_to_doctype and (found.attached_to_doctype, found.attached_to_name) != (DOCTYPE, record)):
+        here = bool(record and found) and (found.attached_to_doctype, found.attached_to_name) == (DOCTYPE, record)
+        if not found or not found.is_private or not (
+                here or (found.owner == frappe.session.user and not found.attached_to_doctype)):
             raise contracts.CollectionError(VOUCHER_INVALID, {"voucher": file})
 
 
@@ -1115,7 +1118,7 @@ def discard_draft(name) -> bool:
 
 
 def status(name) -> dict:
-    """一笔收款此刻的样子（本人的；能看收款的人看本公司的）。"""
+    """一笔收款此刻的样子（看得到的，:func:`can_read`）。"""
     if not name or not frappe.db.exists(DOCTYPE, name):
         _not_permitted()
     doc = frappe.get_doc(DOCTYPE, name)
@@ -1125,9 +1128,12 @@ def status(name) -> dict:
 
 
 def can_read(doc, user=None) -> bool:
-    """本人能用的公司里、有「收款」权限（用户 11-14：看与录同一权限，不分谁录的）。"""
+    """看得到、也就动得了的一笔（用户 12-23）：本人能用的公司里、有「收款」权限，收款员只有自己录的，主账号与勾了「看全部记录」的不分谁录的。
+    单张的判定只有这一处：详情、凭证、改、放行、撤回、LINE、CC、原生读权限、刷新通知都经它。"""
     user = user or frappe.session.user
-    return doc.company in companies.allowed_companies(user) and guard.has(VIEW, user=user)
+    # 先看有没有这个功能：刷新通知逐个员工问（`push._live`），没有收款功能的不用再查公司
+    return (guard.has(VIEW, user=user) and doc.company in companies.allowed_companies(user)
+            and guard.in_scope(DOCTYPE, doc, user))
 
 
 def _waiting_jobs(docs) -> set:
@@ -1150,13 +1156,14 @@ def express_waiting(name) -> bool:
 
 
 def listed(company, start=0, limit=20, collector=None) -> dict:
-    """这家公司最近的收款（新的在前，不分谁录的；``collector`` 给了只看那个人录的，用户 11-14）：``{"items": [view… +
+    """这家公司最近的收款（新的在前；看谁的同网页列表，``collector`` 给了再只看那个人录的）：``{"items": [view… +
     express_wait], "total"}``；``express_wait``：待写入、此刻在等 Express 关闭。CC 的 ``erp_collection_list`` 用（网页同一份数据，
     网页列表另走 `records` 的原生筛选）。"""
     guard.require(VIEW)
     if not company or company not in companies.allowed_companies():
         _not_permitted()
-    filters = {"company": company, **({"collector": str(collector)} if collector else {})}
+    filters = [["company", "=", company], *([field, "=", value] for field, value in guard.scope_filters(DOCTYPE).items()),
+               *([["collector", "=", str(collector)]] if collector else [])]
     names = frappe.get_all(DOCTYPE, filters=filters, pluck="name", order_by="creation desc",
                            limit_start=max(0, int(start or 0)), limit_page_length=max(1, min(int(limit or 20), MINE_MAX)))
     from pearnly_core.desk import list_filters

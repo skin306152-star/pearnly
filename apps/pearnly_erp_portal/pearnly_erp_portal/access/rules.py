@@ -32,16 +32,19 @@ FEATURE_ROLES = {
     # 任务管理（看板，2026-10-23 从 Cowork 复制）：开通时发给租户管理员；员工在团队管理里逐人勾「任务管理」菜单。
     "tasks": "ERP Tasks",
     # 收款岗位（2026-11-11，收款写进 Express RE）：团队管理里逐人勾；管理员随功能开通就有（admin_held）。
-    # 用户 11-14：只有一个「收款」权限——勾了的人在 LINE / CC / 网页「销售 → 收款」录、看本公司全部、改 / 撤回还没写进 Express 的，
-    # 不分是谁录的；`collection.view` 与 `collection.write` 同一判据（保留两个码只为调用处读得清楚）。
+    # 用户 11-14：只有一个「收款」权限——勾了的人在 LINE / CC / 网页「销售 → 收款」录、看、改 / 撤回还没写进 Express 的；`collection.view`
+    # 与 `collection.write` 同一判据（保留两个码只为调用处读得清楚）。看谁的（用户 12-23 改定）：收款员只看、只动自己录的，见 PERSONAL。
     "collection": "ERP Collector",
 }
 COLLECTOR_ROLE = FEATURE_ROLES["collection"]
-# 看全部记录（用户 12-15，两产品同一口径）：员工与管理员（「团队管理」）默认只看自己录的采购、销售与自己收的小票、班次；团队管理里
+# 看全部记录（用户 12-15，两产品同一口径）：员工与管理员（「团队管理」）默认只看自己录的采购、销售、收款与自己收的小票、班次；团队管理里
 # 逐人勾这一项才看全部，主账号看全部。开关是那几张表权限行上的原生 If Owner（`access.setup.own_rows`、`guard.own_only`），这个角色
-# 只在那几张表上给一行不带 If Owner 的读写。不分人的：收款（用户 11-14）、库存与盘点（用户 12-15）、主档
+# 只在那几张表上给一行不带 If Owner 的读写（:data:`SERVICE_WRITTEN` 只给读）。收款 12-23 用户改定同此（11-14「看本公司全部」作废）。
+# 不分人的：库存与盘点（用户 12-15）、主档
 ALL_RECORDS_ROLE = "ERP All Records"
-PERSONAL = ("Purchase Document", "ERP Sales Document", "ERP Sale", "ERP Shift")
+PERSONAL = ("Purchase Document", "ERP Sales Document", "ERP Sale", "ERP Shift", "ERP Collection")
+# 上面几张里原生入口只读的：写一律只走服务层，哪个岗位都没有原生写权限，「看全部记录」也不给
+SERVICE_WRITTEN = ("ERP Collection",)
 
 # 能力 → 允许的功能码（可多个）。能力码属于 ERP 自己，不复用旧平台的
 # pos.* / accounting.* / workorder.* 码（`product_manifest.py` 的 must_not 仍禁止那些）。
@@ -78,7 +81,7 @@ CAPABILITY_FEATURES = {
     "tax.lookup": ("purchase", "clients", "sales"),
     # 用任务管理（进页面、调看板接口）。能看 / 改哪块看板再按看板成员与可见范围判（`work.access`）。
     "tasks.use": ("tasks",),
-    # 收款：录、看、改、撤回同一个权限——收款岗位与管理员（见 required_roles；用户 11-14）
+    # 收款：录、看、改、撤回同一个权限——收款岗位与管理员（见 required_roles；用户 11-14）；看谁的另按 PERSONAL（用户 12-23）
     "collection.write": ("collection",),
     "collection.view": ("collection",),
 }

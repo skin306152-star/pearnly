@@ -24,7 +24,7 @@ CATALOG = {
                  ("ERP Supplier", "ERP Purchase Settings", "ERP Purchase Category", *SERIALS)),
     "suppliers": ("purchase", "ERP Purchase", ("suppliers.read", "suppliers.write", "suppliers.create", "tax.lookup"),
                   ("ERP Supplier",), ()),
-    # 「收款」页只看「收款」这一个权限（用户 11-14：勾了收款的人都能看全部、能新建；只有销售岗位的不再看得到）
+    # 「收款」页只看「收款」这一个权限（用户 11-14：只有销售岗位的看不到）；看谁的同采购 / 销售（用户 12-23，`rules.PERSONAL`）
     "sales": ("sales", "ERP Sales", ("sales.read", "sales.write", "customers.create", "products.create", "tax.lookup"),
               ("ERP Sales Document", "ERP Sales Attachment", "ERP LINE Intake"), ("ERP Customer", *SERIALS)),
     "cashier": ("cashier", "ERP Cashier", ("cashier.read", "cashier.write", "customers.read"), ("ERP Sale", "ERP Shift"),

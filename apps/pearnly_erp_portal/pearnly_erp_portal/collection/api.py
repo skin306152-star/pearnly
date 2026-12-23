@@ -56,7 +56,7 @@ def api_collection_voucher_page(file, page=1):
         frappe.throw(_("Invalid value"))
 
 
-# ── 「收款」页点开一笔：还没写进 Express 的可改、可撤回，不分谁录的（用户 11-14）；LINE 确认卡【编辑】打开的也是这一页的弹窗 ──
+# ── 「收款」页点开一笔：看得到的、还没写进 Express 的可改、可撤回（收款员只有自己的，用户 12-23）；LINE 确认卡【编辑】打开的也是这一页的弹窗 ──
 
 
 def _explained(function, *args, **kwargs):
@@ -81,7 +81,7 @@ def _fresh(function, *args, **kwargs):
 
 @frappe.whitelist(methods=["POST"])
 def api_collection_card(name):
-    """一笔收款（本公司的，不分谁录的）：确认卡内容；草稿另带可改的范围（各张此刻能收多少、这本账套的收款方式）。POST：主档还没读过时
+    """一笔收款（看得到的，`service.can_read`）：确认卡内容；草稿另带可改的范围（各张此刻能收多少、这本账套的收款方式）。POST：主档还没读过时
     要排一次读取（`express.masters.ensure`），GET 里写库不提交。"""
     from pearnly_erp_portal.collection import contracts, service
 
@@ -198,7 +198,7 @@ def api_collection_submit(company, customer, invoices, request, cash=0, methods=
 
 @frappe.whitelist(methods=["POST"])
 def api_collection_retry(name):
-    """写进 Express 结果不明的一笔再写一次（本公司的，同撤回的权限；`service.retry`）。"""
+    """写进 Express 结果不明的一笔再写一次（同撤回的权限；`service.retry`）。"""
     from pearnly_erp_portal.collection import service
 
     return _explained(service.retry, name)
@@ -206,7 +206,7 @@ def api_collection_retry(name):
 
 @frappe.whitelist(methods=["POST"])
 def api_collection_check(name, entered, docnum=None):
-    """写进 MR.ERP 结果不明的一笔：人在 MR.ERP 核对后记下（本公司的，同撤回的权限；`service.check_unknown`）。"""
+    """写进 MR.ERP 结果不明的一笔：人在 MR.ERP 核对后记下（同撤回的权限；`service.check_unknown`）。"""
     from pearnly_erp_portal.collection import service
 
     found = {"1": True, "true": True, "0": False, "false": False}.get(str(entered).strip().lower())
@@ -215,7 +215,7 @@ def api_collection_check(name, entered, docnum=None):
 
 @frappe.whitelist(methods=["POST"])
 def api_collection_withdraw(name):
-    """撤回一笔（本公司的，不分谁录的；草稿、待写入、失败的；电脑正在写、已写入的不行），同 LINE【撤回】（`service.withdraw`）。"""
+    """撤回一笔（看得到的；草稿、待写入、失败的；电脑正在写、已写入的不行），同 LINE【撤回】（`service.withdraw`）。"""
     from pearnly_erp_portal.collection import service
 
     return _fresh(service.withdraw, name)

@@ -1353,7 +1353,7 @@ def _stale_card(line_user_id, nonce, name, reply_token):
         if found and found.status == contracts.WITHDRAWN and found.collector == frappe.session.user:
             return _text(reply_token, _status_text(found))
         return None
-    # 只作废自己录的：11-14 起本公司有收款权限的人都能改别人的草稿，但点的是自己 LINE 里没有的卡（别人的、伪造的），不动那一笔
+    # 只作废自己录的：主账号与勾了「看全部记录」的人能改别人的草稿，但点的是自己 LINE 里没有的卡（别人的、伪造的），不动那一笔
     if payload_of(line_user_id).get("name") != name and frappe.db.get_value(DOCTYPE, name, "collector") == frappe.session.user:
         _discard(name)
     return _text(reply_token, _(EXPIRED))
