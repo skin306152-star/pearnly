@@ -1153,6 +1153,8 @@ class OperatorStart(Base):
         self.extra = {}  # 资料行的其余字段（别月票带 other_month）
         tasks = _module("pearnly_core.express_operator.tasks", RESULT_UNKNOWN="push.result_unknown",
                         read=lambda name: {"company": "CO1", "period": self.now["period"], "status": "preparing", "session_id": "S1"})
+        self.noted = {}  # 记到代录任务上的「已入账」答案
+        tasks.choose_entered = lambda name, chosen: self.noted.setdefault(name, {}).update(chosen)
         products = _module("pearnly_core.express_operator.products",
                            written=lambda company, ids: [{"doc_id": d, **self.pre[d]} for d in ids if self.pre.get(d, {}).get("state") == "written"],
                            sources=lambda company, period, offset, limit: {
@@ -1361,6 +1363,11 @@ class OperatorStart(Base):
                 run.confirm(found["run"], found["version"], found["review"]["seen"])
                 self.assertEqual(HANDED[-1][2], [doc for doc in docs if doc not in held])
                 self.assertEqual(documents.state(self.docs[found["run"]]).get("again") or [], again)
+
+    def test_answers_on_the_guide_card_are_kept_on_the_task_so_the_start_card_does_not_ask_again(self):
+        docs = self.several(3)
+        self.answer_several(self.put_in(*docs), "each", {"I:2": "again", "I:3": "skip"})
+        self.assertEqual(self.noted, {"TK1": {"I:2": "again", "I:3": "skip"}})  # 没答的 I:4 不记，开始前卡照问
 
     def test_one_by_one_takes_each_answer_and_leaves_the_unanswered_out(self):
         docs = self.several(3)

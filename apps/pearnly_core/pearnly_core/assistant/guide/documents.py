@@ -981,6 +981,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         if not rows:
             return {"changed": stale}
     extra: Dict[str, Any] = {"again": [], "held": [], "follow": []}
+    note = lambda: None
     if st.get("operator"):
         from pearnly_core.express_operator import guide_start
 
@@ -1002,6 +1003,8 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         task = guide_start.conversation_task(ctx)
         if task:
             extra = guide_start.apply(ctx, mine, task)
+            # 判定只读、见到没提交的写会拒（下面 `record`）：答案收下以后再记到任务上
+            note = lambda: guide_start.note_entered(task, mine)
     card = {**now["card"], "questions": [q for q in now["card"].get("questions") or ()
                                           if not str(q.get("key") or "").startswith(("operator-", ))]}
     found = record(card, ctx["company"], now["doc_ids"], rows, assume=(now.get("found") or {}).get("_assume")) \
@@ -1013,6 +1016,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     base = (now.get("found") or {}).get("_base")
     answered = {row["key"] for row in rows}
     if stale:
+        note()
         # 只记下了对得上的几条：问过的只添它们，留下的只添代录自己题落下的（别的题、对不上的那几条在新卡上照问）
         _save_state(doc, {**st, "asked": list(dict.fromkeys([*st["asked"], *answered])),
                           "held": list(dict.fromkeys([*st["held"], *extra["held"]])),
@@ -1026,6 +1030,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
                                                 if not _not_reached(q, rows)
                                                 and (base is None or q["key"] in answered or q["key"] in base
                                                      or str(q["key"]).startswith((LEDGER_PREFIX, MISMATCH_PREFIX, "operator-"))))]))
+    note()
     _save_state(doc, {**st, "asked": asked, "held": list(dict.fromkeys([*found["held"], *extra["held"]])),
                       "follow": list(dict.fromkeys([*(st.get("follow") or []), *(extra.get("follow") or [])])),
                       "again": list(dict.fromkeys([*(st.get("again") or []), *extra["again"]])),
