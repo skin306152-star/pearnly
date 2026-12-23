@@ -1670,10 +1670,6 @@ class WriteGuardReasons(unittest.TestCase):
                           if f"express.fail.{c}" not in erp and f"mrerp.error.{c}" not in erp}, set())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DecidedNames(unittest.TestCase):
     """12-18 真机：Cowork 代录开始卡「已定 3 项」里付款方式露出原值 credit（题目上是翻好的名字）。「已定」的值名称与题目选项同一份翻法。"""
 
@@ -1694,3 +1690,7 @@ class DecidedNames(unittest.TestCase):
         names = {item["key"]: item.get("value_label") for item in built["decided"]}
         self.assertEqual(names, {"k1": "赊账", "k2": "权责发生制", "k3": "S1 · Shop", "k4": ""})
         self.assertEqual([o["label"] for o in built["decided"][0]["options"]], ["cash", "赊账"])  # 没有译文的照码
+
+
+if __name__ == "__main__":
+    unittest.main()

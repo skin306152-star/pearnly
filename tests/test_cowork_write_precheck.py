@@ -1648,10 +1648,6 @@ class LineAccountKeys(unittest.TestCase):
         self.assertEqual(self.accounts(after, lines=False), {key: (card.DECIDED, "53-05-02-00", card.EXPRESS_HISTORY)})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PartyPerDocument(unittest.TestCase):
     """同税号几个对方档（12-14 每批必选、不记忆）：CC 卡片上一题的答案（并题键 ``|grp:``）逐张落在每张票自己的键（``|doc:``）上，
     不进账套记忆；批里不属于这一题的票（别的分店 / 别的对方）跳过。两个方向（客户 / 供应商）同一套。"""
@@ -1674,7 +1670,8 @@ class PartyPerDocument(unittest.TestCase):
         docs = self._docs(direction)
         storage = sys.modules["pearnly_cowork.history.storage"]
         storage.read = lambda name: docs[name]
-        fields = {name: json.loads(doc.pages)[0]["fields"] for name, doc in docs.items()}
+        # 每张票自己的键认这张单的记录名，不认票面号（12-22 同税号按单记）
+        fields = {name: choice_rules.ticket_fields(json.loads(doc.pages)[0]["fields"], name) for name, doc in docs.items()}
         group = choice_rules.party_group_subject(fields["h1"], direction)
         own = {name: choice_rules.party_document_subject(fields[name], direction) for name in docs}
         out = module.remember("CO1", rows_for(group, own))
@@ -1713,3 +1710,7 @@ class PartyPerDocument(unittest.TestCase):
 
     def test_purchase_own_key_answer_lands_on_that_ticket_only(self):
         self._own_key_answer_lands_on_that_document_only("purchase")
+
+
+if __name__ == "__main__":
+    unittest.main()

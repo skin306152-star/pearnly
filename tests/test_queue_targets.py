@@ -109,10 +109,6 @@ class QueueTargets(unittest.TestCase):
         self.assertEqual([], bad, "排队目标解析不到：\n" + "\n".join(bad))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _scheduler_methods(hooks: Path) -> list:
     """`scheduler_events` 里登记的全部方法（常量串，以及指向模块级常量串的变量名）。"""
     tree = ast.parse(hooks.read_text(encoding="utf-8"))
@@ -148,3 +144,7 @@ class SchedulerMethods(unittest.TestCase):
                 bad.append(f"{hooks.relative_to(ROOT)}: {method} 登记了 {methods.count(method)} 次")
         self.assertTrue(seen_any, "一个定时任务都没扫到，说明扫描规则失效了")
         self.assertEqual([], bad, "同一方法被多次排进定时任务：\n" + "\n".join(bad))
+
+
+if __name__ == "__main__":
+    unittest.main()

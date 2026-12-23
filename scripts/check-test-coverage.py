@@ -8,6 +8,7 @@
 - `.github/workflows/*.yml` 的 run 行、`scripts/ci-candidate-checks.sh` 里点名的（文件名或模块名）；
 - 上面这些 run 行执行的脚本（`scripts/...`）里按路径 `tests/<文件>` 列出的（如 `check-dms-offline.py` 的清单）。
 只被别的测试 `import`（借样例数据）不算：它自己的用例没有跑。
+另查主入口 `if __name__ == "__main__"` 在文件末尾：写在它后面的测试类，直接执行这个文件时跑不到（12-23 查出 9 个文件漏了 29 条、其中 5 条早已不过）。
 
 两张表（`scripts/tests/`，制表符分隔，`#` 开头为注释）：
 - `not-in-ci.tsv`：长期不进 CI 的，每行「文件名<TAB>原因」，原因不能空（例：要传入旧仓固定提交的源码才能跑的迁移对照工具）。
@@ -21,6 +22,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import subprocess
 import sys
@@ -87,6 +89,13 @@ def executed(root: Path, tests: list[str]) -> dict[str, str]:
     return out
 
 
+def after_main(source: str) -> list[str]:
+    """写在主入口之后的顶层类、函数名：直接执行文件时 `unittest.main()` 已经跑完退出，它们不会被执行。"""
+    body = ast.parse(source).body
+    entry = next((i for i, node in enumerate(body) if isinstance(node, ast.If) and "__name__" in ast.unparse(node.test)), len(body))
+    return [node.name for node in body[entry + 1:] if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
 def read_exempt(text: str, label: str = "scripts/tests/not-in-ci.tsv") -> tuple[dict[str, str], list[str]]:
     rows, problems = {}, []
     for number, line in enumerate(text.splitlines(), 1):
@@ -126,6 +135,9 @@ def check(root: Path = ROOT, base: str = "origin/main") -> tuple[list[str], dict
         if name not in ran and name not in exempt and name not in baseline:
             problems.append(f"{name}：没有 CI 步骤执行它——接进 .github/workflows/development.yml（或候选检查），"
                             f"确实不进 CI 的写进 {exempt_label} 并写原因")
+        late = after_main((root / "tests" / name).read_text(encoding="utf-8"))
+        if late:
+            problems.append(f"{name}：{', '.join(late)} 写在主入口 if __name__ == \"__main__\" 之后，直接执行时跑不到——把主入口挪到文件末尾")
     for name in sorted(exempt):
         if name not in tests:
             problems.append(f"{exempt_label}：{name} 已不存在，删掉这一行")

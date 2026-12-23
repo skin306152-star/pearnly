@@ -5757,10 +5757,6 @@ class ItemOptionsListServicesWhenAsked(PushModule):
             self.assertEqual(codes({"kind": "item", "subject": "s", "non_stock": True}), ["ICE01", "SRV01", C.NEW])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _holds(condition, row) -> bool:
     """按 Frappe 16.33 查询引擎的口径解释一条（嵌套）条件：``!=`` / ``not in`` / ``not like`` 对空值按 ``IFNULL(列, '')``。"""
     if condition and isinstance(condition[0], (list, tuple)):
@@ -5902,3 +5898,7 @@ class LedgerGuardSkipsVirtualFields(unittest.TestCase):
                 ledger_guard.keep_current(doc)
             self.assertTrue(asked, doctype)
             self.assertFalse(virtual & set(asked), (doctype, virtual & set(asked)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -92,6 +92,14 @@ class Coverage(unittest.TestCase):
         self.tables(baseline="test_old.py\ntest_direct.py\n")
         self.assertTrue(any("test_direct.py" in line and "基线只许减少" in line for line in self.check("base")[0]))
 
+    def test_nothing_is_written_after_the_main_entry(self):
+        self.tables()
+        entry = 'if __name__ == "__main__":\n    unittest.main()\n'
+        self.touch("test_direct.py", "import unittest\n\n\n" + entry + "\n\nclass Late(unittest.TestCase):\n    pass\n")
+        self.assertTrue(any("test_direct.py" in line and "Late" in line for line in self.check()[0]))
+        self.touch("test_direct.py", "import unittest\n\n\nclass Fine(unittest.TestCase):\n    pass\n\n\n" + entry)
+        self.assertEqual([line for line in self.check()[0] if "Fine" in line], [])
+
     def test_this_repository_passes(self):
         problems, state = gate.check(ROOT)
         self.assertEqual(problems, [])
