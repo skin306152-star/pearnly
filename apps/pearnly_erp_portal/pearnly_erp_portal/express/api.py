@@ -160,6 +160,10 @@ def _options(item, data):
             rows.append({"code": choice_rules.NEW, "name": ""})
         return rows
     kind = item["kind"]
+    if kind == "party" and item.get("missing"):
+        # 没读到客户、散客的题：客户多时题上只带搜索，能选的是整份客户表加现金客户（12-23）
+        return [{"code": row["code"], "name": row["name"]} for row in choice_rules.customer_options(
+            [row for row in facts.reported(data).get("reported_customers") or [] if row.get("code")])]
     # 一批单一起判定时同一份账套同一类的选项只整理一次（整份科目表、物料目录各几千条）
     return list(reuse.once(("erp_options", id(data), kind, choice_rules.item_range(item) if kind == "item" else "",
                             item["subject"] if kind in ("account", "receipt", "refund") else ""),
