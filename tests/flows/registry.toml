@@ -4011,7 +4011,7 @@ covers = [
 
 [[flow]]
 id = "erp.cc.guide.operator-same-ticket"
-title = "ERP 版 CC 代录：同一张票再交自动跳过，结果行写出票号与账本里那张的单号（D-24，12-23）"
+title = "ERP 版 CC 代录对话交录过的票：出「已入账」一题，选不入账 → 只留下那张并写清票号与单号（D-24，用户 12-23 两个入口一致）"
 module = "scripts/flows/erp_cc_guide_operator_same_ticket.py"
 product = "erp"
 start = "/assistant"
@@ -4020,7 +4020,63 @@ datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "erp.cc.guide.operator-same-ticket-again"
+title = "ERP 版 CC 代录对话交录过的票：出「已入账」一题，选再写一次 → 两张都交、只有一件写账（D-24，用户 12-23 两个入口一致）"
+module = "scripts/flows/erp_cc_guide_operator_same_ticket_again.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.operator-same-ticket"
+title = "Cowork 版 CC 代录对话交录过的票：出「已入账」一题，选不入账 → 只留下那张并写清票号与单号（D-24，用户 12-23 两个入口一致）"
+module = "scripts/flows/cowork_cc_guide_operator_same_ticket.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
+  "apps/pearnly_core/pearnly_core/express_operator/api.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+]
+
+[[flow]]
+id = "cowork.cc.guide.operator-same-ticket-again"
+title = "Cowork 版 CC 代录对话交录过的票：出「已入账」一题，选再写一次 → 两张都交、只有一件写账（D-24，用户 12-23 两个入口一致）"
+module = "scripts/flows/cowork_cc_guide_operator_same_ticket_again.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_core/pearnly_core/express_operator/guide_start.py",
   "apps/pearnly_core/pearnly_core/express_operator/api.py",
   "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
 ]

@@ -1,70 +1,96 @@
-"""流程用例：ERP 版 CC 代录对话里又交一张已写进账本的票（D-24）：自动跳过（用户 11-09），结果行要说清是哪张——票号、「已入账」、
-账本里那张的单号（原来只写「单据 · 已入账 · 已跳过」）。备数把同一张票先提交成采购单、记成已写进 Express（只在库里记，不真写账本）。
-做法与限制见 `erp_cc_guide_operator_lib.py`。"""
+"""流程用例：ERP 版 CC 代录对话交票，录过的那张选「不入账」（D-24）。做法与判据见 `cc_guide_same_ticket_lib.py`；另一个选项见
+`erp_cc_guide_operator_same_ticket_again.py`。备数：录过的那张先用网页同一个入账函数提交成采购单、只在库里记成已写进 Express。"""
 from __future__ import annotations
 
+import json
+
+import cc_guide_same_ticket_lib as same
 import erp_cc_guide_operator_lib as lib
 from erp_lib import void_documents
 
-TITLE = "ERP 版 CC 代录：同一张票再交 → 自动跳过，结果行写出票号与账本里那张的单号"
-BUSINESS = "purchase"
-DOCNUM = "RR0009123"
+TITLE = "ERP 版 CC 代录对话交录过的票：出「已入账」一题，选不入账 → 只留下那张并写清票号与单号，另一张照常交"
+PICK = same.SKIP
 
 
-def prepare(lab, manifest):
-    params = lib.prepare(lab, manifest, BUSINESS)
+def prepare(lab, manifest, entered=1, plain=1):
+    params = lib.prepare(lab, manifest, "purchase")
     made = lab.python(manifest["site"], f"""
+import base64, hashlib
+from pearnly_core.assistant.guide import run
 from pearnly_erp_portal.express import push
 from pearnly_erp_portal.integrations import intake
 frappe.set_user({lib.USER!r})
-record = frappe.get_doc(intake.DOCTYPE, {params['intake']!r})
-twin = frappe.copy_doc(record)
-twin.update({{"request_key": record.request_key + "-twin", "session_id": "",
-             "line_choices": json.dumps({{**json.loads(record.line_choices or "{{}}"), "payment_decided": True}})}})
-twin.insert(ignore_permissions=True)
+first = frappe.get_doc(intake.DOCTYPE, {params['intake']!r})
+pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+def another(number, mark, decided=False):
+    content = pixel + mark.encode()
+    file = frappe.get_doc({{"doctype": "File", "file_name": mark + ".png", "is_private": 1, "content": content}}).insert()
+    doc = frappe.copy_doc(first)
+    result = {{**json.loads(first.result), "doc_no": number}}
+    chosen = json.loads(first.line_choices or "{{}}")
+    doc.update({{"request_key": first.request_key + mark, "source_file": file.file_url, "source_file_name": file.name,
+                 "file_hash": hashlib.sha256(content).hexdigest(), "result": json.dumps(result, ensure_ascii=False),
+                 "line_choices": json.dumps({{**chosen, **({{"payment_decided": True}} if decided else {{}})}})}})
+    return doc.insert(ignore_permissions=True).name
+base = json.loads(first.result)["doc_no"]
+entered, plain, posted, copies = {{"I:" + first.name: base}}, [], [], []
+for index in range(1, {entered!r}):
+    name = another(f"{{base}}-E{{index}}", f"{{first.name}}-e{{index}}")
+    entered["I:" + name] = f"{{base}}-E{{index}}"; copies.append(name)
+for index in range({plain!r}):
+    name = another(f"{{base}}-N{{index}}", f"{{first.name}}-n{{index}}")
+    plain.append("I:" + name); copies.append(name)
 queue, push.queue = push.queue, lambda doctype, name: None  # 备数提交不排写账（只在这个进程里）
 try:
-    name = intake.submit_chat(twin.name)["name"]
+    for index, number in enumerate(entered.values()):
+        twin = another(number, f"{{first.name}}-t{{index}}", decided=True); copies.append(twin)
+        document = intake.submit_chat(twin)["name"]
+        frappe.db.set_value("Purchase Document", document, {{"ledger_state": "written", "ledger_docnum": {same.DOCNUM!r}}}, update_modified=False)
+        posted.append(document)
 finally:
     push.queue = queue
-frappe.db.set_value("Purchase Document", name, {{"ledger_state": "written", "ledger_docnum": {DOCNUM!r}}}, update_modified=False)
 frappe.db.commit()
-print(json.dumps({{"twin": name, "twin_intake": twin.name, "number": json.loads(record.result)["doc_no"]}}))
+found = run.start({params['session']!r}, "purchase", doc_ids=[*entered, *plain], at="asking")
+frappe.db.commit()
+print(json.dumps({{"entered": entered, "plain": plain, "posted": posted, "copies": copies, "run": found["run"]}}, ensure_ascii=False))
 """)
     return {**params, **made}
 
 
-steps = lib.steps
+def steps(params, camera_code=None):
+    return same.steps(params, PICK)
 
 
 def judge(params, results, camera_code=None):
-    by = {r.get("step"): r.get("value") or {} for r in results}
-    done = by.get("确定") or {}
-    text = done.get("text") or ""
-    return [{"case": "点写入：这一张自动跳过，行上有票号、已入账、账本里那张的单号", "seen": done,
-             "ok": done.get("status") == "done" and [(r.get("doc"), r.get("status")) for r in done.get("rows") or []] == [(params["doc_id"], "held")]
-             and all(word in text for word in (params["number"], "已入账", "已跳过", DOCNUM))}]
+    return same.judge(params, results, PICK)
 
 
-def verify(lab, manifest, params, camera_code=None):
+def verify(lab, manifest, params, camera_code=None, pick=PICK):
     got = lab.python(manifest["site"], f"""
-row = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, ["status", "purchase"], as_dict=True) or {{}}
-print(json.dumps(row, default=str))
+out = {{}}
+for doc in {[*params['entered'], *params['plain']]!r}:
+    made = frappe.db.get_value("ERP LINE Intake", doc[2:], "purchase")
+    out[doc] = frappe.db.count("Pearnly CC Job", {{"source_name": made, "status": ["!=", "cancelled"]}}) if made else 0
+print(json.dumps(out))
 """)
-    return [{"case": "这一张没有再提交成单、没有交进写账", "seen": got, "ok": got.get("status") == "ready" and not got.get("purchase")}]
+    return same.verified(params, got, pick)
 
 
 def cleanup(lab, manifest, params):
-    if params.get("twin"):
-        lab.python(manifest["site"], f"""
-frappe.db.set_value("Purchase Document", {params['twin']!r}, {{"ledger_state": None, "ledger_docnum": None}}, update_modified=False)
+    if params.get("copies"):
+        made = lab.python(manifest["site"], f"""
+for name in {params['posted']!r}:
+    frappe.db.set_value("Purchase Document", name, {{"ledger_state": None, "ledger_docnum": None}}, update_modified=False)
 frappe.db.commit()
-print("{{}}")
+print(json.dumps([row for row in frappe.get_all("ERP LINE Intake", filters={{"name": ["in", {params['copies']!r}]}}, pluck="purchase") if row]))
 """)
-        void_documents(lab, manifest["site"], [params["twin"]], doctype="Purchase Document")
-        lab.python(manifest["site"], f"""
-frappe.delete_doc("ERP LINE Intake", {params['twin_intake']!r}, force=1, ignore_permissions=True)
-frappe.db.commit()
-print("{{}}")
-""")
+        if made:
+            void_documents(lab, manifest["site"], made, doctype="Purchase Document")
     lib.cleanup(lab, manifest, params)
+    if params.get("copies"):
+        lab.python(manifest["site"], f"""
+for name in {params['copies']!r}:
+    frappe.delete_doc("ERP LINE Intake", name, force=1, ignore_permissions=True)
+frappe.db.commit()
+print("{{}}")
+""")
