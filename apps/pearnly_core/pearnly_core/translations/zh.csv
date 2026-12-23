@@ -957,6 +957,7 @@ The provisioning target {0} has no account pool for {1},开户目标 {0} 未配�
 The push channel must be companion or cloud,推送渠道只能是 companion 或 cloud
 The recognition queue is full. Please try again later.,识别队列已满，请稍后重试。
 The recognition result is not confirmed yet. Refresh later to check.,识别结果尚未确认，请稍后刷新查看。
+The record changed. Reload it before saving.,记录已被修改，请重新加载后再保存。
 The result of each push,每次推送的结果
 The service account could not exchange its token: {0},服务账号换取令牌失败：{0}
 The subscription could not be activated,套餐未能开通

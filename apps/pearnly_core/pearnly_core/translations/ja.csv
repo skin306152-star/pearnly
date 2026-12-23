@@ -957,6 +957,7 @@ The provisioning target {0} has no account pool for {1},開通ターゲット {0
 The push channel must be companion or cloud,送信チャネルは companion または cloud のみです
 The recognition queue is full. Please try again later.,読み取り待ちがいっぱいです。後でもう一度お試しください。
 The recognition result is not confirmed yet. Refresh later to check.,読み取り結果はまだ確定していません。後で更新して確認してください。
+The record changed. Reload it before saving.,レコードが変更されました。再読み込みしてから保存してください。
 The result of each push,各連携の結果
 The service account could not exchange its token: {0},サービスアカウントのトークン交換に失敗: {0}
 The subscription could not be activated,プランを有効化できませんでした
