@@ -26,6 +26,7 @@ from . import account_rules
 from . import cdx_lookup
 from . import dbf_fields
 from . import dbf_schema as S
+from . import price_digits
 from . import product_master
 from . import stock_location
 from .logger import get_logger
@@ -280,6 +281,7 @@ def write_stcrd_detail(
             log.info("补建直接科目行要的商品 %s: %s", account_dir, ",".join(made))
     t = _open(account_dir, "STCRD", dbf.READ_ONLY)
     fields = {name.upper() for name in t.field_names}
+    digits = price_digits.places(account_dir)
 
     def put(row):
         rec.append("STCRD", row, native=True)   # 行号类字段照原生右对齐(同以前的 append_stcrd)
@@ -318,7 +320,7 @@ def write_stcrd_detail(
                     depcod=depcod,
                     ref_no=ref_no,
                     posopr=posopr,
-                ), unit, stock_location.location_at(locations, seq - 1) or location), it, fields), slmcod, fields)
+                ), unit, stock_location.location_at(locations, seq - 1) or location), it, fields, digits), slmcod, fields)
             )
             line_modes.append(
                 line_mode(

@@ -87,7 +87,7 @@ def test_a_sale_is_costed_from_the_total_and_adds_to_the_customer_balance(apart)
     # 有没有货看总结存（11-07）；取价照原生 4.2 按主档批次链（单价 20，K 系列 11-22 与库存单同一套 ``stock_costing``），
     # 以前按总结存均价 10
     assert (line["XUNITPR"], line["XTRNVAL"]) == (20.0, 40.0)
-    assert _master(apart) == {"TOTBAL": 43.0, "TOTVAL": 410.0, "MREMBAL": 1.0, "MREMVAL": 20.0, "UNITPR": 9.5349}
+    assert _master(apart) == {"TOTBAL": 43.0, "TOTVAL": 410.0, "MREMBAL": 1.0, "MREMVAL": 20.0, "UNITPR": 9.535}
     assert _balance(apart, "ARMAS", "CUSCOD", "C001") == pytest.approx(264.2)  # 200 + 含税 64.20
 
 
@@ -114,7 +114,7 @@ def test_a_stock_issue_and_its_void_move_the_total(apart):
     res = _write(apart, _entry("OU", [_line("ICE01", 2)]))
     assert res.ok, res.error
     assert _rows(apart, "STCRD", DOCNUM=res.docnum)[0]["XUNITPR"] == 20.0
-    assert _master(apart) == {"TOTBAL": 43.0, "TOTVAL": 410.0, "MREMBAL": 1.0, "MREMVAL": 20.0, "UNITPR": 9.5349}
+    assert _master(apart) == {"TOTBAL": 43.0, "TOTVAL": 410.0, "MREMBAL": 1.0, "MREMVAL": 20.0, "UNITPR": 9.535}
     out = _void(apart, res.docnum, "OU", [{"seq": 1, "code": "ICE01", "loccod": "01", "qty": "2"}])
     assert out.ok, out.error
     assert _master(apart) == {"TOTBAL": 45.0, "TOTVAL": 450.0, "MREMBAL": 3.0, "MREMVAL": 60.0, "UNITPR": 10.0}

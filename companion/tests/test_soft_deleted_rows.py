@@ -33,7 +33,7 @@ from companion import master_create as MC  # noqa: E402
 from companion import product_master as PM  # noqa: E402
 from companion import stock_sale as SS  # noqa: E402
 
-from _synth_account import seed_fiscal_year  # noqa: E402
+from _synth_account import seed_fiscal_year, seed_settings  # noqa: E402
 
 _REF = "IV690531-001"  # 现场那张票
 
@@ -51,6 +51,7 @@ def datat(tmp_path):
         t.close()
     # 账套会计期间(余额表月桶的列号读它)。本模块的票是佛历 69xx = 公历 2026。
     seed_fiscal_year(d, 2026)
+    seed_settings(d)
     return d
 
 
