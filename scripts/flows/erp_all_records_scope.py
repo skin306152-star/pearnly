@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import uuid
 
+from erp_lib import void_documents
+
 TITLE = "ERP 看全部记录：没有采购 / 销售功能的人从原生入口也看不到采购单、销售单"
 USER, BUYER = "seeall@erp.regression", "seeallbuyer@erp.regression"
 OWN, COLLEAGUE = "seeown@erp.regression", "seeowntwo@erp.regression"
@@ -51,6 +53,14 @@ print(json.dumps({{"intakes": intakes, "there": {{key: value[0] if value else No
     if missing:
         raise RuntimeError(f"数据集里没有 {missing}：没有单据就证明不了看不到")
     return {**out, "company": company, "tag": tag.replace("-", ""), "cases": []}
+
+
+def cleanup(lab, manifest, params):
+    """两名只看自己的采购各开的那张采购单（按这遍的对方名认）：作废（成功、失败、超时都跑），不积成这个月等着录的单。"""
+    names = lab.python(manifest["site"], f"""
+print(json.dumps(frappe.get_all("Purchase Document", filters={{"supplier_name": ["like", "%" + {params['tag']!r} + "%"]}}, pluck="name", limit_page_length=10)))
+""")
+    void_documents(lab, manifest["site"], names)
 
 
 def steps(params, camera_code=None):
