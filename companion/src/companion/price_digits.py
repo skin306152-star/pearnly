@@ -65,14 +65,20 @@ def quantity_fits(qty: Decimal, digits: int) -> bool:
 
 
 def check_quantities(account_dir, rec) -> None:
-    """记录器里本单的明细（所有单种同一处）：票面数量 ``TRNQTY`` 的小数位多于账套设置的，抛 :class:`QuantityTooFine`。在交 runner 之前
-    调，一个字节没写。只看录进数量格的那个数，库存单位数量是 Express 自己乘出来的。"""
+    """记录器里本单的明细（所有单种同一处）：库存行录进数量格的数 ``TRNQTY``（按来源换算率换过的，就是换好的个数）小数位多于账套设置的，
+    抛 :class:`QuantityTooFine`。在交 runner 之前调，一个字节没写。
+
+    - 不动库存的行（服务、费用、直接记科目）不核：数量只是照抄票面，加油票的升数常比账套设置细（主会话派 D-50，12-23）；
+    - 照主档包装记的行不核库存单位数量：那是 Express 自己拿系数乘出来的，真账套就有 1.408 这种比设置细的系数。"""
+    from . import stock_units
+
     rows = list(rec.pending("STCRD"))
     if not rows:
         return
     digits = places(account_dir, QTY_FIELD)
     quantities = [(str(row.get("STKCOD") or "").strip(), Decimal(repr(round(float(row.get("TRNQTY") or 0), 8)))) for row in rows]
-    unfit = [f"{code} · {format(qty.normalize(), 'f')}" for code, qty in quantities if not quantity_fits(qty, digits)]
+    unfit = [f"{code} · {format(qty.normalize(), 'f')}" for code, qty in quantities
+             if not quantity_fits(qty, digits) and str((stock_units._master(account_dir, code) or {}).get("STKTYP") or "").strip() == "0"]
     if unfit:
         raise QuantityTooFine(f"more than {digits} decimals in a quantity: {', '.join(dict.fromkeys(unfit))[:200]}")
 
