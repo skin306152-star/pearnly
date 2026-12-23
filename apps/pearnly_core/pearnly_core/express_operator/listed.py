@@ -102,7 +102,7 @@ def gone(company: str, snapshot: dict, current, period: str = "") -> list:
                     "party": str(row.get("party") or ""), "state": state,
                     "docnum": str(row.get("docnum") or "") if state == "saved" else "",
                     # 没写成里的「结果不明」（账本里可能有）：页面单独显示「结果不明」，不显示「失败」
-                    "result_unknown": state == "not_done" and str(row.get("reason") or "") == tasks.RESULT_UNKNOWN})
+                    "result_unknown": state == "not_done" and str(row.get("reason") or "") in tasks.UNKNOWN_REASONS})
     if unread:
         frappe.log_error(title="Operator listed document state unknown",
                          message=f"company={company} docs={unread[:20]}")

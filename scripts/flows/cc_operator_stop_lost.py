@@ -4,6 +4,8 @@
 - 页面：这张还在等原来那台电脑，点停止；写账件不撤、转成结果不明（人工），仍钉在原电脑，电脑来领单也领不到它。
 - 站点级：点停止后「继续」，还是这一件钉回原电脑去核，不另交；再停止照样转结果不明、单张重试还是这一件；
   停止后原来那台电脑的迟到回执照收，单据照实记单号，前后只有一件写账。
+- 迟到的回执落到单据后，这段代录对话里的这张也变成已录入、带单号；再点「重试」回同一个单号，不另交（12-23 真机：单据已写入、
+  对话一直「失败 1 张」，会让人去 Express 再录一张）。
 - 同一任务另一张也钉在那台、领走过，但电脑回的是「Express 开着、没写进去」又排着：点停止当场撤掉，不当成可能已写。
 
 准备与清理借 ``cc_operator_round``（同一套真采购单与账套资料）。只用 new 数据集。
@@ -91,6 +93,24 @@ tasks.push_control(task, tasks.STOP, [])
 # 停着的时候，原来那台电脑的迟到回执到了：已录进，回单号
 frappe.db.set_value("Pearnly CC Job", {params["lost_job"]!r}, {{"status": "success", "reason": "", "docnum": "RR-FLOW-1"}}, update_modified=False)
 jobs.products.job_changed(jobs.find_by_name({params["lost_job"]!r}))
+frappe.db.commit()
+import time
+from pearnly_core.express_operator import feed
+def row_now():
+    frappe.db.commit()
+    return next([r.state, r.reason, r.docnum] for r in frappe.get_doc(tasks.DOCTYPE, task).documents if r.doc_id == "P:" + name)
+for _ in range(40):  # 回执排的后台刷新自己做，这里只等
+    if row_now()[0] == "saved":
+        break
+    time.sleep(1)
+late = {{"row": row_now()}}
+if late["row"][0] != "saved":
+    late["retry"] = None
+else:
+    again_view = tasks.answer(task, "P:" + name, [])
+    late["retry"] = next([d["state"], d["docnum"]] for d in again_view["documents"] if d["doc_id"] == "P:" + name)
+late["said"] = [e["content"][0]["text"] for e in feed.project(frappe.get_doc(tasks.DOCTYPE, task)) if e["type"] == "agent.message"]
+frappe.db.commit()
 # 另一张：钉在同一台、领走过，电脑回「账套在 Express 里开着」后排着歇一会儿（`acknowledge` 的样子；代录归发起人那台时仍钉着）
 busy = {params["busy_doc"]!r}
 busy_job = frappe.db.get_value(push.PURCHASE, busy, "ledger_job")
@@ -111,7 +131,7 @@ busy = {{"job": frappe.db.get_value("Pearnly CC Job", busy_job, "status"),
          "row": [(r.state, r.reason) for r in frappe.get_doc(tasks.DOCTYPE, task).documents if r.doc_id == "P:" + busy]}}
 frappe.set_user("Administrator")
 push.poll()
-print(json.dumps({{"stopped": stopped, "busy": busy, "again": again, "retried": retried, "stopped_again": stopped_again, "done": look()}}, default=str))
+print(json.dumps({{"late": late, "stopped": stopped, "busy": busy, "again": again, "retried": retried, "stopped_again": stopped_again, "done": look()}}, default=str))
 """)
     job = params["lost_job"]
     before = {r["name"] for r in (seen["stopped"]["jobs"])}
@@ -131,6 +151,9 @@ print(json.dumps({{"stopped": stopped, "busy": busy, "again": again, "retried": 
         {"case": "单张重试：还是这一件，钉回原电脑", "seen": seen["retried"],
          "ok": same(seen["retried"], "queued") and seen["retried"]["row"][0][0] == "queued"},
         {"case": "继续后再点停止：还是不撤、不再派", "seen": seen["stopped_again"], "ok": same(seen["stopped_again"], "manual")},
+        {"case": "迟到的回执到了：对话里这张也是已录入、带单号；再点重试还是这个单号", "seen": seen["late"],
+         "ok": seen["late"]["row"][0] == "saved" and seen["late"]["row"][2] == "RR-FLOW-1" and seen["late"]["retry"] == ["saved", "RR-FLOW-1"]
+         and any("RR-FLOW-1" in text for text in seen["late"]["said"])},
         {"case": "停着时迟到的回执照收：照实记单号，前后只有一件", "seen": seen["done"],
          "ok": same(seen["done"], "success") and seen["done"]["doc"]["ledger_docnum"] == "RR-FLOW-1"},
     ]

@@ -491,6 +491,14 @@ class ProjectionTests(unittest.TestCase):
                          "结果不明 1 张 · 未完成 1 张：Express 中没有此对方")
         rows = self.feed.report_rows(_task("attention", [_doc(1, "not_done", REASONS["unknown"])]), lambda text: text)
         self.assertEqual((rows[1][3], rows[1][5]), ("operator.report.reason.result_unknown", ""))
+        # ERP 单据上记的是写账通道的码，同样不算失败（12-23 真机：写成「失败 1 张：需要处理」）
+        self.assertEqual(said("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]), "结果不明 1 张")
+        shown = self.project(_task("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]))
+        row = next(json.loads(e["content"][0]["text"]) for e in shown if e["type"] == "agent.tool_result"
+                   and "docnum" in e["content"][0]["text"])
+        self.assertTrue(row["result_unknown"])                    # 单据那一行也是「结果不明」
+        card = next(e for e in shown if e["type"] == "agent.custom_tool_use" and "docs" in e["input"])
+        self.assertFalse(card["input"]["docs"][0]["result_unknown"])  # 卡上仍是【重试】：交回原来那台电脑核
         self.feed._ = lambda text, lang=None: words.get(text, text)
         # 一张单只出一次：同一份记录（回执重放、重交后没变）投影出同一编号、同一句
         task = _task("finished", [_doc(1, "saved", docnum="HP0000090")])

@@ -424,6 +424,95 @@ class TaskTests(unittest.TestCase):
         self.tasks.update(made["name"], title="x")
         self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["state"], "saved")  # 定了的不再问
 
+    LOST = "cc_desktop.result_unknown"  # ERP 单据上记的结果不明（写账通道的码）
+
+    def _lost_task(self):
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": "h1", "status": "sent"}], {}, "CCD-1", None)
+        self.statuses = {"h1": {"state": "not_done", "reason": self.LOST}}
+        self.assertEqual(self.tasks.settle(name)["status"], "attention")
+        return name
+
+    def _refusing(self, now):
+        """交的那一刻产品才说这张已有一件、没有另交（ERP `push.send` 的 ``already_queued``），现状变成 ``now``。"""
+        def submit(company, ids, batch, computer, answers):
+            self.submitted.append(list(ids))
+            self.statuses = {i: now for i in ids}
+            return [{"doc_id": i, "status": "already_queued"} for i in ids]
+
+        self.package.products.submit = submit
+
+    def test_a_late_receipt_reaches_the_task_of_an_erp_document_too(self):
+        # 12-23 真机：停止后电脑补交了 RR0000677，单据已写入，对话一直「失败 1 张」、看不到单号
+        name = self._lost_task()
+        self.statuses = {"h1": {"state": "saved", "docnum": "RR0000677"}}
+        done = self.tasks.settle(name)
+        self.assertEqual((done["status"], done["documents"][0]["state"], done["documents"][0]["docnum"]), ("finished", "saved", "RR0000677"))
+
+    def test_an_unknown_one_sent_back_from_its_own_page_waits_again(self):
+        name = self._lost_task()
+        self.statuses = {"h1": {"state": "queued"}}
+        out = self.tasks.settle(name)
+        self.assertEqual((out["status"], out["documents"][0]["state"], out["finished_at"]), ("queued", "queued", ""))
+
+    def test_a_retry_of_a_document_already_written_returns_its_number(self):
+        saved = {"state": "saved", "docnum": "RR0000677"}
+        for late in (False, True):  # 点之前已写成；交的那一刻才写成
+            for many in (False, True):
+                name = self._lost_task()
+                self.submitted.clear()
+                self._refusing(saved)
+                if not late:
+                    self.statuses = {"h1": saved}
+                retry = (lambda: self.tasks.answer_many(name, {"h1": []})) if many else (lambda: self.tasks.answer(name, "h1", []))
+                for _again in range(2):  # 旧页面上再点一次：还是那个单号，不再交
+                    out = retry()
+                    self.assertEqual((out["status"], out["documents"][0]["state"], out["documents"][0]["docnum"]),
+                                     ("finished", "saved", "RR0000677"))
+                self.assertEqual(len(self.submitted), int(late))
+
+    def test_a_retry_of_a_document_already_waiting_stays_queued(self):
+        for late in (False, True):
+            name = self._lost_task()
+            self._refusing({"state": "queued"})
+            if not late:
+                self.statuses = {"h1": {"state": "queued"}}
+            out = self.tasks.answer(name, "h1", [])
+            self.assertEqual((out["status"], out["documents"][0]["state"]), ("queued", "queued"))
+
+    def test_a_task_left_at_already_queued_heals_when_it_is_read_again(self):
+        # 改之前点过重试的任务：记着 already_queued
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": "h1", "status": "already_queued"}], {}, "", None)
+        self.statuses = {"h1": {"state": "saved", "docnum": "RR0000677"}}
+        self.assertEqual(self.tasks.settle(name)["documents"][0]["docnum"], "RR0000677")
+
+    def test_the_write_plan_is_told_a_document_was_already_entered(self):
+        for refusing in (False, True):
+            name = self._lost_task()
+            doc = next(row for row in self.state["rows"] if row["name"] == name)
+            self.statuses = {"h1": {"state": "saved", "docnum": "RR0000677"}}
+            if refusing:  # 交的那一刻才写成
+                doc["documents"][0]["reason"] = "[OPERATOR_STOPPED] stopped"
+                self._refusing(self.statuses["h1"])
+            handed, skipped = self.tasks.rehand(doc, ["h1"])
+            self.assertEqual((handed, skipped), ([], [{"doc_id": "h1", "reason": "already_entered"}]))
+            self.assertEqual((doc["status"], doc["documents"][0]["docnum"]), ("finished", "RR0000677"))
+
+    def test_the_write_plan_puts_a_task_back_to_waiting_when_the_document_is_being_checked(self):
+        name = self._lost_task()
+        doc = next(row for row in self.state["rows"] if row["name"] == name)
+        self.statuses = {"h1": {"state": "queued"}}               # 单据页已交回去核
+        self.assertEqual(self.tasks.rehand(doc, ["h1"]), ([], [{"doc_id": "h1", "reason": "already_queued"}]))
+        self.assertEqual((doc["status"], self.submitted), ("queued", []))
+
+    def test_a_document_asked_for_again_that_was_not_handed_in_is_not_taken_for_entered(self):
+        # 用户说了「再录一次」、这次停下要人选：产品那边还是上一次的已入账，不能当成录好了
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": "h1", "status": "needs_choice", "reason": "choice_needed:item"}], {}, "", None)
+        self.statuses = {"h1": {"state": "saved", "docnum": "RR1"}}
+        self.assertEqual(self.tasks.settle(name)["documents"][0]["state"], "not_done")
+
     def test_all_entered_finishes_and_a_cancelled_one_stops(self):
         first = self.tasks.create("CO-1", "2026-10")
         self.tasks.attach(first["name"], [{"doc_id": "h1", "status": "sent"}], {}, "", None)
@@ -526,8 +615,8 @@ class TaskTests(unittest.TestCase):
         name = self._started()
         self.statuses = {"h1": {"state": "saved", "docnum": "RR1"}, "h2": {"state": "saved", "docnum": "RR2"}}
         self.assertEqual(self.tasks.settle(name)["status"], "attention")
-        with self.assertRaises(_Throw):
-            self.tasks.answer(name, "h1", [{"kind": "account", "subject": "x", "value": "1"}])  # 已入账的不再交
+        kept = self.tasks.answer(name, "h1", [{"kind": "account", "subject": "x", "value": "1"}])  # 已入账的不再交，回单号
+        self.assertEqual((kept["documents"][0]["state"], kept["documents"][0]["docnum"], self.submitted), ("saved", "RR1", []))
         choice = [{"kind": "supplier", "subject": "Siam", "value": "S001", "label": "Siam Co"}]
         out = self.tasks.answer(name, "h3", choice)
         self.assertEqual(self.submitted, [("CO-1", ["h3"], {"id": name, "total": 1, "start_at": 0, "task": name}, "CCD-1", {"h3": choice})])
@@ -686,8 +775,7 @@ class TaskTests(unittest.TestCase):
         with self.assertRaises(_Throw):
             self.tasks.answer(name, "h2", [])
         self.statuses = {"h2": {"state": "saved", "docnum": "RR2"}}
-        with self.assertRaises(_Throw):
-            self.tasks.answer(name, "h2", [])                     # 已入账的不再交
+        self.assertEqual(self.tasks.answer(name, "h2", [])["documents"][1]["docnum"], "RR2")  # 已入账的不再交，回单号
         self.assertEqual(len(self.submitted), 1)
 
     def _stopped_batch(self):
