@@ -31,7 +31,7 @@ from companion import dbf_schema as S  # noqa: E402
 from companion import dbf_sales as SA  # noqa: E402
 from companion import dbf_writer as W  # noqa: E402
 
-from _synth_account import seed_fiscal_year  # noqa: E402
+from _synth_account import seed_fiscal_year, seed_settings  # noqa: E402
 
 REF_NO = "TIV67/0640"  # 真账里的供应商票号形状(STCRD.REFNUM 存的就是它)
 PURCHASE_ACC = "51-01-00-00"
@@ -68,6 +68,7 @@ class StcrdRefnumTest(unittest.TestCase):
             t.open(dbf.READ_WRITE)
             t.close()
         seed_fiscal_year(self.acct, 2026)
+        seed_settings(self.acct)
         self._seed_stock_item()
 
     def _seed_stock_item(self):

@@ -27,7 +27,7 @@ from companion import dbf_schema as S  # noqa: E402
 from companion import dbf_writer as W  # noqa: E402
 from companion import purchase_lines  # noqa: E402
 
-from _synth_account import seed_fiscal_year  # noqa: E402
+from _synth_account import seed_fiscal_year, seed_settings  # noqa: E402
 
 PURCHASE_ACC = "51-01-00-00"
 INVENTORY_ACC = "11-04-02-00"
@@ -94,6 +94,7 @@ class PurchaseLineRoutingTest(unittest.TestCase):
             t.open(dbf.READ_WRITE)
             t.close()
         seed_fiscal_year(self.acct, 2026)  # 本模块的票是佛历 69xx = 公历 2026
+        seed_settings(self.acct)
         self._seed_stock_item()
 
     def _seed_stock_item(self):

@@ -129,7 +129,7 @@ def test_an_oversell_in_an_average_cost_book_writes_the_row_like_native_iv000005
     assert res.ok, res.error
     line = _rows(acct, "STCRD", DOCNUM=res.docnum)[0]
     assert (line["XTRNVAL"], line["XUNITPR"], line["MREMBAL"], line["MREMVAL"], line["MLOTNUM"].rstrip()) == \
-        (1200.0, 44.4444, 25.0, 1200.0, TK_HEAD)
+        (1200.0, 44.444, 25.0, 1200.0, TK_HEAD)
     master = _rows(acct, "STMAS", STKCOD="ICE01")[0]
     assert (master["TOTBAL"], master["TOTVAL"], master["MREMBAL"], master["MREMVAL"]) == (-2.0, 0.0, -2.0, 0.0)
     assert master["MLOTNUM"].rstrip() == "-" + TK_HEAD[1:] and master["LASUPD"] == dt.date(2026, 3, 20)
@@ -228,7 +228,7 @@ def test_the_cost_of_native_rows(method, qty, bal, val, price, lots, standard, c
         return D(str(value))
 
     chain = stock_chain.Chain("202311210RR2300246     8", d(bal), d(val), price=d(price))
-    value, left, _lots = stock_chain.take(chain, d(qty), method=method, standard=d(standard),
+    value, left, _lots = stock_chain.take(chain, d(qty), method=method, digits=3, standard=d(standard),
                                           lots=[stock_chain.Lot(head, d(n), d(v), d(p)) for head, n, v, p in lots])
     assert (value, left.bal, left.val) == (d(cost), d(after[0]), d(after[1]))
 

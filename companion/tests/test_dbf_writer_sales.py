@@ -21,7 +21,7 @@ from companion import dbf_sales as WS  # noqa: E402
 from companion import dbf_writer as WP  # noqa: E402
 
 from _corpus import native_documents, requires_corpus  # noqa: E402
-from _synth_account import seed_fiscal_year  # noqa: E402
+from _synth_account import seed_fiscal_year, seed_settings  # noqa: E402
 
 
 def _sale(**over):
@@ -66,6 +66,7 @@ def datat(tmp_path):
         t.close()
     # 账套会计期间(余额表月桶的列号读它)。本模块的票是佛历 58xx = 公历 2015。
     seed_fiscal_year(d, 2015)
+    seed_settings(d)
     # 真账套必有单位表:明细行单位码只写这套账里有的码(2026-10-08)
     from _synth_account import ISTAB_UNITS, _seed
 

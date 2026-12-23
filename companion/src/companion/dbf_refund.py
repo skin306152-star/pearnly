@@ -53,6 +53,7 @@ from . import fiscal_period
 from . import glbal_mark
 from . import master_create
 from . import pos_journal
+from . import price_digits
 from . import stock_costing
 from . import stock_location
 from . import stock_sale
@@ -374,12 +375,21 @@ def _returned(account_dir, against: str, origins: List[_Origin]) -> Dict[str, De
 _gross = dbf_fields.line_grosses  # 各行含税额（同 HS / HP 的价含税明细，见 dbf_fields）
 
 
+def _digits(account_dir) -> int:
+    """单价留几位小数；读不到就不写这张（一个字节没动）。"""
+    try:
+        return price_digits.places(account_dir)
+    except price_digits.Unknown as exc:
+        raise Refused(ERR_WRITE, str(exc)) from exc
+
+
 def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Line]:
     """每一行退货挂原单哪一行、成本多少（只读）。认不出 / 不够退抛 :class:`Refused`。"""
     against = entry.refund_against
     origins = _origins(account_dir, against)
     used = _returned(account_dir, against, origins)
     main = account_rules.main_location(account_dir)
+    digits = _digits(account_dir)
     grosses = _gross(items, Decimal(entry.total_amount))
     lines: List[_Line] = []
     for index, item in enumerate(items):
@@ -404,14 +414,15 @@ def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Li
             raise Refused(ERR_EXCEEDS, f"line {index + 1}: returning {units.base_qty} of {code} but only {left} "
                                        f"left to return on cash sale {against}")
         used[pick.seq] = used.get(pick.seq, Decimal(0)) + units.base_qty
-        cost = _q2(units.base_qty * pick.unit_cost)
+        unit_cost = price_digits.rounded(pick.unit_cost, digits)  # 先舍再乘（原生退货行的货值都是成本价 × 数量）
+        cost = _q2(units.base_qty * unit_cost)
         accounts = ("", "")
         if cost:
             try:
                 accounts = stock_sale.stock_accounts(account_dir, master.get("acccod") or "")
             except stock_sale.StockItemNotFound as exc:
                 raise Refused(ERR_STOCK_ITEM, f"line {index + 1}: {exc}") from exc
-        lines.append(_Line(len(lines) + 1, item, code, loccod, units, pick.unit_cost, cost, grosses[index],
+        lines.append(_Line(len(lines) + 1, item, code, loccod, units, unit_cost, cost, grosses[index],
                            _dec(item.get("amount")), rdocnum(against, pick.seq), accounts, index + 1))
     return lines
 
@@ -469,6 +480,7 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
     """原单在上一年度的账套（这本里没有）：照 Express 原生（B3b 实录点 ②）每行挂「AVGPR」、货回仓、按这件品此刻的平均成本回冲
     （没货按标准成本，再没有记 0），MLOTNUM 挂本账套现有的最新一批（STMAS.MLOTNUM）；不核原单、不核已退数量。"""
     main = account_rules.main_location(account_dir)
+    digits = _digits(account_dir)
     grosses = _gross(items, Decimal(entry.total_amount))
     lines: List[_Line] = []
     for index, item in enumerate(items):
@@ -485,7 +497,7 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
         units = stock_units.resolve(account_dir, code, str(item.get("unit") or ""), _dec(item.get("qty")),
                                     item.get("factor"))
         bal, val = _dec(master["totbal"]), _dec(master["totval"])  # 总结存的均价（= Express 的 UNITPR）
-        unit_cost = val / bal if bal > 0 else _dec(stock_sale.standard_cost(account_dir, code))
+        unit_cost = price_digits.rounded(val / bal if bal > 0 else _dec(stock_sale.standard_cost(account_dir, code)), digits)
         cost = _q2(units.base_qty * unit_cost)
         accounts = ("", "")
         if cost:
@@ -729,12 +741,12 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
         place = (line.stkcod, line.loccod or main)
         stock.extend([place])
         out = stock.add(line.stkcod, place, units.base_qty, line.cost, posopr=POSOPR, seq=line.seq, unit_cost=line.unit_cost)
-        unitpr = _q2(line.gross / units.qty) if units.qty else line.gross
+        unitpr = price_digits.rounded(line.gross / units.qty if units.qty else line.gross, stock.digits)
         row = account_rules.localize_stcrd(account_dir, {
             "STKCOD": line.stkcod, "DOCNUM": docnum, "SEQNUM": S.seqnum_text(line.seq), "DOCDAT": docdat, "REFNUM": "",
             "DEPCOD": depcod, "POSOPR": POSOPR, "PEOPLE": cuscod, "TRNQTY": float(units.qty),
             "UNITPR": float(unitpr), "DISCAMT": 0.0, "TRNVAL": float(line.gross), "NETVAL": float(line.net),
-            "XUNITPR": float(_q2(line.unit_cost)), "XTRNVAL": float(line.cost), "XSALVAL": float(line.net),
+            "XUNITPR": float(price_digits.rounded(line.unit_cost, stock.digits)), "XTRNVAL": float(line.cost), "XSALVAL": float(line.net),
             "STKDES": str(item.get("name") or "")[:50],
             **{name: value for name, value in out.fields.items() if name != "XUNITPR"},
             "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG,

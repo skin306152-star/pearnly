@@ -25,6 +25,7 @@ import dbf
 
 from . import account_rules
 from . import dbf_schema as S
+from . import price_digits
 from . import stock_chain
 from . import stock_location
 
@@ -150,6 +151,7 @@ class Book:
         self.docnum, self.docdat = docnum, docdat
         self.master_fields = dict(master_fields or {})  # 每一行都写进主档的栏（库存单：LASUPD）
         self.by_place = stock_chain.applies(account_dir)
+        self.digits = price_digits.places(account_dir)  # 单价留几位小数
         self.masters: Dict[str, Dict[str, Any]] = {}
         self.methods: Dict[str, str] = {}
         self.standards: Dict[str, Decimal] = {}
@@ -207,7 +209,7 @@ class Book:
             held = _dec(self.masters[slot[0]]["totbal"]) - start.bal if slot[1] is None else Decimal(0)
             lots = stock_chain.held_lots(lots, held)
         for qty, value, head in added:
-            chain, lots = stock_chain.put(chain, qty, value, head, method=stock_chain.FIFO, lots=lots)
+            chain, lots = stock_chain.put(chain, qty, value, head, method=stock_chain.FIFO, digits=self.digits, lots=lots)
         if early:
             self.early[slot] = chain, lots
         else:
@@ -221,7 +223,7 @@ class Book:
             return chain, []
         self._load(slot, early)
         chain, lots = self.early[slot] if early else (self.chains[slot], self.lots.get(slot, []))
-        return stock_chain.put(chain, qty, value, head, method=self.methods[slot[0]], lots=lots)
+        return stock_chain.put(chain, qty, value, head, method=self.methods[slot[0]], digits=self.digits, lots=lots)
 
     # —— 读状态 ——
     def kept(self, place) -> bool:
@@ -270,7 +272,8 @@ class Book:
 
     # —— 取价 ——
     def _take(self, stkcod: str, chain, lots, qty: Decimal):
-        return stock_chain.take(chain, qty, method=self.methods[stkcod], lots=lots, standard=self.standards.get(stkcod, Decimal(0)))
+        return stock_chain.take(chain, qty, method=self.methods[stkcod], digits=self.digits, lots=lots,
+                                standard=self.standards.get(stkcod, Decimal(0)))
 
     def price_out(self, stkcod: str, place, qty: Decimal, *, posopr: str, seq: int) -> Tuple[Decimal, Decimal]:
         """只算一行减少 ``qty``（库存单位，正数）的 (单价, 货值)，不动状态（预估用；写行用 ``take``）。"""
@@ -333,10 +336,10 @@ class Book:
             "MREMBAL": float(bal),
             "MREMVAL": float(before.val),
             "MLOTNUM": stock_chain.row_head(raw, before.bal),
-            "XUNITPR": float(unit_cost.quantize(Decimal("0.0001"), ROUND_HALF_UP)) if unit_cost else 0.0,
+            "XUNITPR": float(price_digits.rounded(unit_cost, self.digits)) if unit_cost else 0.0,
         }
         if increase:
-            fields.update({"LOTBAL": float(signed), "LOTVAL": float(value), "LUNITPR": float(stock_chain.lot_price(value, signed))})
+            fields.update({"LOTBAL": float(signed), "LOTVAL": float(value), "LUNITPR": float(stock_chain.lot_price(value, signed, self.digits))})
         self.chains[slot], self.lots[slot] = after, left
         if here:
             self.place_values[place] = self.place_values.get(place, Decimal(0)) + signed_value
