@@ -5429,7 +5429,8 @@ class PosDaySummaries(Base):
                 self.assertEqual(self.pos_day._exempt_mode("CO-1", "2026-10-24") or None, want, (initem, chosen))
 
     def test_the_vat_status_comes_from_the_revenue_department_and_is_unknown_on_any_failure(self):
-        """主会话 10-26：查到 VAT 登记 → 是；税号存在没登记 → 否；连不上、查不到、出错都记「未知」，走单据上问一次，不挡建公司和写单。"""
+        """查到 VAT 登记 → 是；其余都记「未知」，走单据上问一次，不挡建公司和写单（主会话 10-26）。税号存在没登记的也不替人记「不是」
+        （主会话 12-23）。按总店查，同公司页的「查询」，不看公司的分店号。"""
         import types
         utils = sys.modules.setdefault("frappe.utils", types.ModuleType("frappe.utils"))  # 替身没有的两个工具补上（只读不改）
         for name in ("add_days", "now_datetime"):
@@ -5437,16 +5438,40 @@ class PosDaySummaries(Base):
                 setattr(utils, name, lambda *a: None)
         from pearnly_core.revenue_department import service as core
         from pearnly_erp_portal.masters import company as companies, rd
-        for result, state in (({"ok": True, "data": {}}, "yes"), ({"ok": False, "error": "not_vat_registered"}, "no"),
+        for result, state in (({"ok": True, "data": {}}, "yes"), ({"ok": False, "error": "not_vat_registered"}, ""),
                               ({"ok": False, "error": "rd_unreachable"}, ""), ({"ok": False, "error": "not_found"}, "")):
-            with mock.patch.object(core, "lookup", lambda *a, result=result, **k: result), \
+            asked = []
+            with mock.patch.object(core, "lookup", lambda *a, result=result, **k: asked.append(a) or result), \
                     mock.patch.object(rd, "_DocTypeCache", lambda: None):
-                self.assertEqual(companies._rd_vat("0105545112901", "00000"), state)
+                self.assertEqual(companies._rd_vat("0105545112901"), state)
+            self.assertEqual(asked, [("0105545112901",)])
         with mock.patch.object(rd, "lookup", side_effect=TimeoutError("rd")), \
                 mock.patch.object(frappe, "log_error", lambda **k: None, create=True), \
                 mock.patch.object(frappe, "get_traceback", lambda: "tb", create=True):
-            self.assertEqual(companies._rd_vat("0105545112901", "00000", network=True), "")
-        self.assertEqual(companies._rd_vat("", "00000"), "")
+            self.assertEqual(companies._rd_vat("0105545112901", network=True), "")
+        self.assertEqual(companies._rd_vat(""), "")
+
+    def test_the_tax_office_is_asked_at_night_and_never_while_someone_waits(self):
+        """12-23：准备日汇总时当场问税务局，连不上时点一次提交要等 40 秒。单据准备只看记着的，每晚合成前才去问。"""
+        companies, asked = self.pos_day.companies, []
+        with mock.patch.object(companies, "vat_registered", lambda company, lookup=False: asked.append(lookup) or ""), \
+                mock.patch.object(frappe.db, "get_value", lambda *a, **k: types.SimpleNamespace(company="CO-1", doc_kind="HS"), create=True), \
+                mock.patch("pearnly_erp_portal.express.conversation.recorded", lambda row: ""):
+            self.assertEqual(self.pos_day.document("PDS-1", "x")["hold"], "choice_needed:vat_registered")
+        self.assertEqual(asked, [False])
+        for days, groups, want in ((["2026-10-24"], [], [("CO-1", True), "2026-10-24"]), ([], [], []),
+                                   ([], [types.SimpleNamespace(day="2026-10-25", against="PDS-7")], [("CO-1", True), "PDS-7"])):
+            done = []
+            with mock.patch.object(self.pos_day, "linked_companies", lambda: [types.SimpleNamespace(name="CO-1")]), \
+                    mock.patch.object(self.pos_day, "pending_days", lambda company, today: days), \
+                    mock.patch.object(self.pos_day, "refund_groups", lambda company, today: groups), \
+                    mock.patch.object(companies, "vat_registered", lambda company, lookup=False: done.append((company, lookup))), \
+                    mock.patch.object(self.pos_day, "summarize", lambda company, day: done.append(day)), \
+                    mock.patch.object(self.pos_day, "summarize_refunds", lambda company, day, against: done.append(against)), \
+                    mock.patch.object(frappe.utils, "nowdate", lambda: "2026-10-26", create=True), \
+                    mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+                self.pos_day.nightly()
+            self.assertEqual(done, want)
 
     def test_a_non_vat_company_keeps_every_receipt_line_at_zero(self):
         from pearnly_erp_portal.cashier import vat

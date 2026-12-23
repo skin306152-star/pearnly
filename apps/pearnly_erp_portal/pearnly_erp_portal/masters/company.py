@@ -652,38 +652,36 @@ def update_company(name, **fields) -> dict:
     return {"name": doc.name}
 
 
-def _rd_vat(tax_id, branch, *, network=False) -> str:
-    """税务局的增值税登记状态：查到 VAT 登记 → yes；税号存在但没登记 → no；查不到、连不上、出错 → 空（不猜，走「问一次」）。
-    ``network`` 为假只看缓存（存公司时不让人等外部接口）；为真时每次请求超时 5 秒、重试 1 次（`revenue_department.service`）。"""
+RD_FAILED_FOR = 600  # 后台没问到税务局结果的，十分钟内不再问（日汇总停下时每分钟会重试）
+
+
+def _rd_vat(tax_id, *, network=False) -> str:
+    """税务局查到这家有增值税登记 → yes；其余一律空（不猜，走「问一次」）：没登记也要人自己定，程序不替人记「不是」（主会话 12-23，
+    同题目预选规则 `write_precheck.preselect.vat_registered`）。按总店查，同公司页的「查询」：增值税登记是整家公司的身份，按分店号
+    查会把没单独登记的分店说成没登记。``network`` 为假只看缓存；为真时真去问，每次请求超时 5 秒、重试 1 次，只给后台用。"""
     from pearnly_core.revenue_department import service as core
     from pearnly_erp_portal.masters import rd
 
     if not str(tax_id or "").strip():
         return ""
     try:
-        branch_no = int(str(branch or "0").strip() or 0)
-    except ValueError:
-        branch_no = 0
-    try:
-        result = rd.lookup(tax_id, branch_no) if network else \
-            core.lookup(tax_id, branch_no, cache=rd._DocTypeCache(), post=lambda url, body: None)
+        result = rd.lookup(tax_id, failed_for=RD_FAILED_FOR) if network else \
+            core.lookup(tax_id, cache=rd._DocTypeCache(), post=lambda url, body: None)
     except Exception:  # noqa: BLE001  查询出任何错都记成「未知」、走单据上问一次，不挡建公司、不挡写单（主会话 10-26）
         frappe.log_error(title="ERP company VAT status lookup failed", message=frappe.get_traceback()[-2000:])
         return ""
-    if result.get("ok"):
-        return VAT_YES
-    return VAT_NO if result.get("error") == "not_vat_registered" else ""
+    return VAT_YES if result.get("ok") else ""
 
 
 def vat_registered(company, *, lookup=False) -> str:
-    """这家公司是不是增值税登记户：``yes`` / ``no`` / 空（还不知道）。公司上没记的按税务局查过的结果补记（``lookup`` 为真时
-    缓存没有就查一次税务局，后台用）。"""
-    row = frappe.db.get_value(DOCTYPE, company, ["vat_registered", "tax_id", "branch"], as_dict=True) if company else None
+    """这家公司是不是增值税登记户：``yes`` / ``no`` / 空（还不知道）。公司上没记的按税务局查过的结果补记「是」。``lookup`` 为真时
+    缓存没有就去问税务局：**只许后台用**，人等着的请求里问，税务局连不上一次要等 10 秒（12-23 收银日汇总点提交卡 40 秒）。"""
+    row = frappe.db.get_value(DOCTYPE, company, ["vat_registered", "tax_id"], as_dict=True) if company else None
     if not row:
         return ""
     if row.vat_registered in VAT_STATES:
         return row.vat_registered
-    state = _rd_vat(row.tax_id, row.branch, network=lookup)
+    state = _rd_vat(row.tax_id, network=lookup)
     if state:
         frappe.db.set_value(DOCTYPE, company, "vat_registered", state, update_modified=False)
         _vat_changed(company)
@@ -774,7 +772,7 @@ def _apply(doc, fields) -> None:
     if chosen:
         doc.vat_registered = chosen
     elif doc.get("tax_id") and (tax_changed or not doc.get("vat_registered")):
-        doc.vat_registered = _rd_vat(doc.tax_id, doc.get("branch"))  # 改了税号、或还没记：用税务局查过的结果（只看缓存）
+        doc.vat_registered = _rd_vat(doc.tax_id)  # 改了税号、或还没记：用税务局查过的结果（只看缓存）
     for field in ("is_default", "is_active"):
         if field in fields:
             doc.set(field, 1 if fields[field] in (True, 1, "1", "true") else 0)

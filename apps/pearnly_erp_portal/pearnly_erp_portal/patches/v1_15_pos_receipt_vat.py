@@ -13,11 +13,11 @@ def execute():
     from pearnly_erp_portal.masters import company as companies
 
     touched, receipts = 0, 0
-    for row in frappe.get_all("ERP Company", fields=["name", "vat_registered", "tax_id", "branch"],  # bounded: 这个租户的公司
+    for row in frappe.get_all("ERP Company", fields=["name", "vat_registered", "tax_id"],  # bounded: 这个租户的公司
                               limit_page_length=0):
         state = row.vat_registered
         if state not in companies.VAT_STATES:
-            state = companies._rd_vat(row.tax_id, row.branch)  # 只看缓存
+            state = companies._rd_vat(row.tax_id)  # 只看缓存
             if state:
                 frappe.db.set_value("ERP Company", row.name, "vat_registered", state, update_modified=False)
         if state != companies.VAT_YES:
