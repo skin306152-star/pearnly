@@ -475,5 +475,5 @@ def build_express_sales_payload(
     payload = desktop_units.mark(attach_prior_docnum(payload, prior_docnum), config.get("book_facts"))
     too_fine = desktop_units.unfit(payload)
     if too_fine:
-        return fail(too_fine, line_item_names(fields))  # 换算率小数太多，Express 存不下：不悄悄舍掉（D-48）
-    return ExpressMapResult(True, finalize_payload(payload), "ok")
+        return fail(too_fine, line_item_names(fields))  # 数量或换算率小数太多，Express 存不下：不悄悄舍掉（D-48、D-50）
+    return ExpressMapResult(True, finalize_payload(desktop_units.settle(payload)), "ok")

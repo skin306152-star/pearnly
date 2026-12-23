@@ -2147,6 +2147,11 @@ class ItemUnits(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
         from pearnly_core.express_rules.push.common import PACK_LINES_VERSION
         known = module_constants(COMPANION / "payload_contract.py").get("PACK_LINES_PAYLOAD_VERSION")
+        from pearnly_core.express_rules.push.common import FINE_QTY_PAYLOAD_VERSION
+        # 库存行数量超过两位小数的载荷（D-50）走同一道闸：报 28 的桌面版直写前按账套的数量位数设置核。这个设置只有一处读
+        self.assertEqual(FINE_QTY_PAYLOAD_VERSION, PACK_LINES_VERSION)
+        readers = sorted(path.name for path in COMPANION.rglob("*.py") if '"DSIMLQTY"' in path.read_text(encoding="utf-8"))
+        self.assertEqual(len(readers), 1, readers)
         if known is None:
             self.assertLess(max(_literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS")), PACK_LINES_VERSION)
         else:
