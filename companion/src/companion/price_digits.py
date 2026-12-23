@@ -15,8 +15,6 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import dbf_schema as S
-
 FIELD = "DSIMLPRI"
 QTY_FIELD = "DSIMLQTY"
 ERR_QTY_DECIMALS = "QTY_DECIMALS"
@@ -35,7 +33,8 @@ class QuantityTooFine(ValueError):
 
 def places(account_dir, field: str = FIELD) -> int:
     """这本账套单价（``field`` = :data:`QTY_FIELD` 时数量）留几位小数；读不到抛 :class:`Unknown`。入口一次调用内只读一次（``S.reuse_file_value``）。"""
-    from . import account_rules
+    from . import account_rules  # 用到时才引：代录的草稿只要 ``quantity_fits``，那边（契约测试、没装 dbf 的环境）不读表
+    from . import dbf_schema as S
 
     path = Path(account_dir) / "ISINFO.DBF"
     raw = S.reuse_file_value(path, f"digits-{field}", lambda: str((account_rules._first(account_dir, "ISINFO") or {}).get(field, "")).strip())
