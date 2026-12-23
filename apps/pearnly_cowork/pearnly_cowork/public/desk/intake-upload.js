@@ -901,16 +901,7 @@
 				body: new URLSearchParams({names: JSON.stringify(names)}),
 			});
 			if (!response.ok) return {error: failure(await response.json().catch(() => null), response.status)};
-			const disposition = response.headers.get("Content-Disposition") || "";
-			return {blob: await response.blob(),
-				file_name: disposition.match(/filename="?([^";]+)"?/)?.[1] || "cowork-review.xlsx"};
-		};
-		const save_file = ({blob, file_name}) => {
-			const url = URL.createObjectURL(blob);
-			const link = document.createElement("a");
-			link.href = url; link.download = file_name;
-			document.body.appendChild(link); link.click(); link.remove();
-			setTimeout(() => URL.revokeObjectURL(url), 1000);
+			return {response};
 		};
 		/** 仅识别：把这一批识别出来的票导出（一次最多 100 张，多了分成几份下载）；先存好当前这张的改动。
 		 *  工作簿要求每张票都能原样回导（缺金额等会被拒），一张不合格整份就出不来：这时逐张找出是哪几张，
@@ -934,7 +925,7 @@
 					rejected.push([names[0], result.error]);
 					result = null;
 				}
-				if (result?.blob) save_file(result);
+				if (result?.response) await p.receive_file(result.response);
 			}
 			if (rejected.length) {
 				frappe.msgprint({title: __("Export"), indicator: "orange", message: rejected.map(([record_name, reason]) =>

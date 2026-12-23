@@ -14,6 +14,7 @@ def export(names):
     except ExportError as exc:
         frappe.throw(_(exc.code))
     make_access_log(doctype="Cowork OCR History", file_type="review_workbook")
-    frappe.local.response.update(type="download", filename="cowork-review.xlsx", filecontent=content,
-        display_content_as="attachment", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     frappe.local.cowork_private_response = True
+    from pearnly_core.exports import service as exports
+
+    return exports.give("cowork-review.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

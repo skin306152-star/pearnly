@@ -520,7 +520,7 @@
 						read_only: 1 },
 					{ fieldtype: "Button", fieldname: "template",
 						label: t("cowork.stock.count.template"), click: () => {
-							window.location.assign(`/api/method/${api}api_stock_count_template`);
+							void p.export_file(`${api}api_stock_count_template`);
 						} },
 					{ fieldtype: "HTML",
 						options: `<p class="text-muted">${p.escape(t("cowork.stock.count.newHint"))}</p>` },

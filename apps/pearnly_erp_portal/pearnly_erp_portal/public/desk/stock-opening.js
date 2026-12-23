@@ -238,7 +238,7 @@
 		function download_template() {
 			const warehouse = form.get_value("warehouse");
 			if (!warehouse) { frappe.msgprint(w("headerRequired")); return; }
-			window.location.assign(`/api/method/${api}api_stock_opening_template?warehouse=${encodeURIComponent(warehouse)}`);
+			void p.export_file(`${api}api_stock_opening_template`, { warehouse });
 		}
 		function upload() {
 			if (busy || reviewed) return;

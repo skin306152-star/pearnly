@@ -36,6 +36,7 @@ LIFETIME = timedelta(hours=1)
 # 一个导出最多跑多久（后台任务时限）；没做完的到期一并清理。
 TIMEOUT_SECONDS = 25 * 60
 QUEUE = "default"
+HERE = "pearnly_core.exports.service."
 
 
 def sync_rows() -> int:
@@ -58,6 +59,37 @@ def respond(filename, content, content_type=None):
     if content_type:
         response["content_type"] = content_type
     frappe.local.response.update(response)
+
+
+def give(filename, content, content_type=None):
+    """当场就做好的文件（导入模板、复核工作簿）发给页面：接口直接回它的返回值，页面用 ``p.export_file`` 收。
+    从 LINE 来的存不下当场给的文件（D-73）：先存成一份做好的导出，页面照导出那样给「下载」。只在 POST 里存（GET 不提交）。"""
+    from pearnly_core.exports import link
+
+    if not (link.from_line() and frappe.request.method == "POST"):
+        respond(filename, content, content_type)
+        return None
+    name = secrets.token_hex(16)
+    content = content.encode("utf-8") if isinstance(content, str) else content
+    frappe.get_doc({"doctype": DOCTYPE, "name": name, "user": frappe.session.user, "status": "done", "count_method": HERE + "given",
+                    "build_method": HERE + "given", "arguments": "{}", "lang": frappe.local.lang or "", "filename": filename,
+                    "content_type": content_type or "", "scope": scope.snapshot(), "file_key": _store(content), "size": len(content),
+                    "expires_at": now_datetime() + LIFETIME}).insert(ignore_permissions=True)
+    return {"export_job": name}
+
+
+def given() -> int:
+    """`give` 存下的那份取的时候没有别的可重查：谁能取、权限变没变窄由 :func:`own` 判。"""
+    return 1
+
+
+def _store(content) -> str:
+    key = secrets.token_hex(16)
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    descriptor = os.open(path_of(key), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(content)
+    return key
 
 
 def unpack(result, filename):
@@ -140,11 +172,7 @@ def run(job):
             content = content.encode("utf-8")
         if not isinstance(content, (bytes, bytearray)):
             raise TypeError("export builder returned no file content")
-        key = secrets.token_hex(16)
-        os.makedirs(folder(), mode=0o700, exist_ok=True)
-        descriptor = os.open(path_of(key), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
+        key = _store(content)
     except Exception as error:
         frappe.db.rollback()
         frappe.local.message_log = []
@@ -272,5 +300,5 @@ def encode_filename(response):
 
 
 __all__ = ["DEFAULT_SYNC_ROWS", "DOCTYPE", "DOWNLOAD_TYPES", "EVENT", "deliver", "download", "encode_filename", "enqueue",
-           "failure_text", "own", "read",
+           "failure_text", "give", "given", "own", "read",
            "respond", "run", "status", "sweep", "sync_rows", "unpack"]

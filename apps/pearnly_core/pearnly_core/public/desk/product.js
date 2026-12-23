@@ -511,6 +511,10 @@ frappe.provide("frappe.pearnly");
 		}
 		const response = await fetch(`/api/method/${method}`, { credentials: "same-origin", method: "POST", body: query,
 			headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json, */*" } });
+		return p.receive_file(response);
+	};
+	/** 收一个发文件的接口的回应：是文件就存；是任务就等做好（从 LINE 打开时改给「下载」）；是报错就说原因。 */
+	p.receive_file = async (response) => {
 		const kind = response.headers.get("Content-Type") || "";
 		if (response.ok && !kind.includes("application/json")) {
 			save_blob(await response.blob(), file_name(response));

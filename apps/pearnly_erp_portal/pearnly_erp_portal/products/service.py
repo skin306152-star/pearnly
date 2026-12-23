@@ -615,10 +615,11 @@ def api_import_template():
     走 `binary` 直接回文件内容，不在租户里留 `File` 记录 —— 模板是产品自带的，
     不该在每位客户的库里各存一份。
     """
+    from pearnly_core.exports import service as exports
+
     guard.require("products.manage")
-    frappe.local.response.filename = TEMPLATE_FILE
-    frappe.local.response.filecontent = workbook.template_bytes(_template_headers())
-    frappe.local.response.type = "binary"
+    return exports.give(TEMPLATE_FILE, workbook.template_bytes(_template_headers()),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def import_products(data: bytes) -> dict:
