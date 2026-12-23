@@ -83,7 +83,7 @@ DEPARTMENT_NONE_PAYLOAD_VERSION = 24
 STOCK_NEGALLOW_PAYLOAD_VERSION = 25
 SERVICE_CHOICE_PAYLOAD_VERSION = 26  # 25 是允许负库存（库存单），两个号并存
 OPERATOR_DUE_DATE_PAYLOAD_VERSION = 27
-# 28 不是载荷的新格式，没有写账件盖这个号：报到它 = 这一版自己写得对「主档没有的包装 + 换算率」的行（换成库存单位后单价跟着换，
+# 28 不是载荷的新格式：库存行数量细过两位小数的写账件盖它（D-50，直写前按账套的数量位数设置核，``price_digits``），带换算的不盖。报到它 = 这一版自己写得对「主档没有的包装 + 换算率」的行（换成库存单位后单价跟着换，
 # ``stock_units.sale_price``，缺陷 D-45）。服务端据此原样交票面的单位与换算；没报到的电脑，交单时先换成个数。
 # 入库单人给的成本也一样（票面单位的成本折成每个的，``dbf_stock``，D-49）。必须与这两处修法在同一个包里。
 PACK_LINES_PAYLOAD_VERSION = 28
