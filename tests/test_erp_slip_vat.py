@@ -79,6 +79,31 @@ class Recognition(unittest.TestCase):
         self.assertNotIn(recognition.SLIP_VAT, full)
         self.assertTrue(full["has_vat"])
 
+    def test_a_tax_invoice_whose_buyer_was_not_read_is_asked_for_that_document_only(self):
+        """12-23：原来一声不响记成不抵。没单号也问（选了抵再补）；不看、也不改这家供应商记住的。"""
+        bill = self.finished(document_type="tax_invoice", doc_no="")
+        self.assertEqual(bill[recognition.SLIP_VAT]["undecided"], "tax_invoice_without_buyer")
+        self.assertFalse(bill["has_vat"])
+        self.assertEqual(self.finished(document_type="other")[recognition.SLIP_VAT]["undecided"], "document_type_unknown")
+        self.assertEqual(express_choices.slip_subject(bill), "")
+        first, second = (express_choices.slip_subject(bill, name) for name in ("LI-1", "LI-2"))
+        self.assertTrue(choice_rules.is_document_subject(first))
+        self.assertNotEqual(first, second)
+        with mock.patch.object(express_choices, "chosen", lambda company, kind, key: "claim" if key in (
+                first, choice_rules.supplier_subject("purchase", STATION, "ปั๊ม ก")) else ""):
+            self.assertEqual([express_choices.slip_answer("CO-1", bill, name) for name in ("LI-1", "LI-2", "")], ["claim", "", ""])
+        self.assertTrue(recognition.with_vat_choice(bill, "claim")["has_vat"])
+
+    def test_the_web_asks_once_after_recognition(self):
+        bill = recognition.web_question(self.finished(document_type="tax_invoice"))[recognition.SLIP_VAT]
+        self.assertEqual((bill["ask"], bill["value"], bill["adds_line"], bill["why"]), (1, "", 1, "choice.why.vat_buyer"))
+        slip_ = recognition.web_question(self.finished())[recognition.SLIP_VAT]
+        self.assertEqual((slip_["value"], slip_["why"]), ("expense", "choice.why.vat"))
+        known = recognition.web_question(self.finished(document_type="tax_invoice"), "claim")  # 这家在 Express 一贯抵
+        self.assertEqual((known["has_vat"], known[recognition.SLIP_VAT]["value"], known[recognition.SLIP_VAT]["adds_line"]), (True, "claim", 1))
+        answered = recognition.with_vat_choice(self.finished(), "claim")
+        self.assertIs(recognition.web_question(answered), answered)  # 记过的不再问
+
     def test_the_question_is_the_shared_one(self):
         self.assertTrue(choice_rules.slip_vat_question("simplified_tax_invoice", "1.00", STATION))
         self.assertTrue(choice_rules.slip_vat_question("receipt", "1.00", STATION))
@@ -177,6 +202,12 @@ class WebSubmit(unittest.TestCase):
         plain = {"has_vat": 1, "lines": [{"description": "x"}]}
         self.assertEqual(self.run_fit(dict(plain))[0], plain)
 
+    def test_an_answer_for_one_document_is_applied_but_not_remembered(self):
+        payload = self.payload(1)
+        payload["slip_vat"] = {"document_type": "tax_invoice", "vat": "65.85", "undecided": "tax_invoice_without_buyer"}
+        out, saved = self.run_fit(payload)
+        self.assertEqual((saved, [row["description"] for row in out["lines"]]), ([], ["ดีเซล"]))
+
     def test_the_web_precheck_does_not_ask_again(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text()
         self.assertIn('payload.get("source") in ("line", "cc")', source)
@@ -194,7 +225,7 @@ class WithoutExpress(unittest.TestCase):
         self.assertIn("_slip_item(company, doc, result)", own_view)
         item = source.split("def _slip_item", 1)[1].split("\ndef ", 1)[0]
         for needle in ("choices.slip_answer(company, result, doc.name)", "choices.slip_subject(result, doc.name)",
-                       '"value": suggested or recognition.VAT_EXPENSE', "card.RULE"):
+                       'value = suggested or ("" if undecided else recognition.VAT_EXPENSE)', "card.RULE"):
             self.assertIn(needle, item)
         # 接了 Express 的同样由收单自己出（12-03 E11-B：判定在等电脑 / 读主档时整张不出题），推荐按 Express 历史；交判定不再带 slip_vat
         self.assertIn("choices.slip_suggestion(company, result)", item)
