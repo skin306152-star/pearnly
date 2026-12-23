@@ -23,8 +23,7 @@ from pearnly_core.write_precheck import preselect
 from pearnly_cowork.push import choices as store
 
 CUSTOMERS_MAX = 2000
-NAMED = "name:"  # 按名称认的客户（没有税号，或人打的名称）：选项编码 = 前缀 + 名称
-NAME_MAX = 130  # 加前缀后放得进选择记忆的值（140）
+NAME_MAX = 130  # 按名称认的客户（没有税号，或人打的名称）：选项编码就是名称（各入口编码与名称相同时只写一次，不露内部写法），放得进选择记忆的值（140）
 KINDS = ("vat", "party", "payment")
 VALUES = {"vat": rules.VAT_VALUES, "payment": rules.PAYMENT_VALUES}
 
@@ -41,7 +40,7 @@ def customers(workspace, connection, account_set) -> list:
         code = str(row.code or "")
         if not name or code == own or tax_rules.printed_cash_buyer(name) or not tax_rules.has_buyer_identity(None, name):
             continue
-        found.setdefault(code if len(code) == 13 else NAMED + rules.norm_name(name), (code if len(code) == 13 else NAMED + name[:NAME_MAX], name))
+        found.setdefault(code if len(code) == 13 else "name:" + rules.norm_name(name), (code if len(code) == 13 else name[:NAME_MAX], name))
     return [{"code": code, "name": name} for code, name in sorted(found.values(), key=lambda pair: pair[1])] + \
         [{"code": rules.WALK_IN_CODE, "name": rules.WALK_IN_CODE}]
 
@@ -113,12 +112,12 @@ def save(doc, fields, direction, connection, account_set, items) -> int:
 
 def typed_customer(text):
     """人打的客户 → 选项 ``{code, name}``：13 位税号按税号，其余按名称；不是个名称的回 None。"""
-    name = " ".join(str(text or "").removeprefix(NAMED).split())[:NAME_MAX]
+    name = " ".join(str(text or "").split())[:NAME_MAX]
     if clean_tax_id(name):
         return {"code": clean_tax_id(name), "name": name}
     if not tax_rules.has_buyer_identity(None, name) or tax_rules.printed_cash_buyer(name):
         return None
-    return {"code": NAMED + name, "name": name}
+    return {"code": name, "name": name}
 
 
 def apply(fields, applied, connection, account_set, *, subject_of) -> dict:
@@ -133,8 +132,8 @@ def apply(fields, applied, connection, account_set, *, subject_of) -> dict:
         out["customer_picked"] = True  # 人选的：选了现金客户也不再改成现销（`mrerp.push.routing`）
         if applied["party"] != rules.WALK_IN_CODE:
             label = store.label(connection, account_set, "party", rules.party_document_subject(subject_of, "sales"))
-            named = applied["party"].startswith(NAMED)
-            out.update(buyer_tax="" if named else applied["party"], buyer_name=label or applied["party"].removeprefix(NAMED))
+            by_tax = len(applied["party"]) == 13 and applied["party"].isdigit()
+            out.update(buyer_tax=applied["party"] if by_tax else "", buyer_name=label or applied["party"])
     return out
 
 
