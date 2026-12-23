@@ -28,6 +28,7 @@ import re
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 NEW, EDIT, GROUP_NEW, GROUP_EDIT = "new", "edit", "category_new", "category_edit"
 IMPORT, SERIALS = "import", "serial_import"   # 物料页「Excel 导入」；按台期初登记（Excel 逐台导入后开按台）
@@ -407,7 +408,7 @@ def status_label(value) -> str:
 
 
 def confirm(ctx, values, draft, consent) -> dict:
-    """确定：新建物料转调 `create_product`；修改转调 `update_product`（只交答了的格）与 `set_active`（状态改了才调）；分类转调
+    """确定：新建物料转调 `create_product`；修改转调 `update_product`（只交答了的格，状态改了带 `is_active`，一次存）；分类转调
     `categories.create / update`。网页函数拒了退回那一步、原因原样。"""
     action = values["action"]
     try:
@@ -420,6 +421,7 @@ def confirm(ctx, values, draft, consent) -> dict:
                 return _confirm_serials(ctx, values)
             return _confirm_product(ctx, values)
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         return {"returned": {_refused_step(action, error): {"reason": "product_refused", "text": _plain(error)}}}
@@ -429,17 +431,18 @@ def _confirm_product(ctx, values) -> dict:
     service = _service()
     if values["action"] == NEW:
         payload = _payload(values)
-        done = service.create_product(**payload)
+        done = writes.write(service.create_product, **payload)
         return {"status": "entered", "product": done["name"], "label": payload.get("product_name", "")[:80]}
     product = _current(ctx, values.get("product"))
     if not product:
         return {"returned": {"product": {"reason": "not offered"}}}
     changes = _payload(values, product)
-    if changes:
-        service.update_product(product["name"], **changes)
     status = values.get("status")
-    if status in (ACTIVE, INACTIVE) and (status == ACTIVE) != bool(product.get("is_active")):
-        service.set_active(product["name"], 1 if status == ACTIVE else 0)
+    switched = {"is_active": 1 if status == ACTIVE else 0} \
+        if status in (ACTIVE, INACTIVE) and (status == ACTIVE) != bool(product.get("is_active")) else {}
+    if changes or switched:
+        # 资料与停用 / 启用一次存：分两次存时后一次撞上别人的改动，资料已经改了、卡却说被退回（12-24）
+        writes.write(service.update_product, product["name"], **changes, **switched)
     label = changes.get("product_name") or product.get("product_name") or ""
     return {"status": "entered", "product": product["name"], "label": str(label)[:80]}
 
@@ -448,10 +451,10 @@ def _confirm_group(values) -> dict:
     categories = _categories()
     name = str(values.get("group_name") or "").strip()
     if values["action"] == GROUP_NEW:
-        done = categories.create(name)
+        done = writes.write(categories.create, name)
     else:
         status = values.get("status")
-        done = categories.update(values.get("group"), category_name=name or None,
+        done = writes.write(categories.update, values.get("group"), category_name=name or None,
                                  is_active=None if status not in (ACTIVE, INACTIVE) else (1 if status == ACTIVE else 0))
     frappe.db.commit()
     return {"status": "entered", "category": done["name"], "label": str(done.get("category_name") or "")[:80]}
@@ -579,7 +582,7 @@ def _confirm_serials(ctx, values) -> dict:
     if not product:
         return {"returned": {"product": {"reason": "not offered"}}}
     _name, content = _file_of(ctx, values)
-    done = serials.turn_on(product["name"], serials.parse_workbook(content), values.get("kind"))
+    done = writes.write(serials.turn_on, product["name"], serials.parse_workbook(content), values.get("kind"))
     frappe.db.commit()
     return {"status": "entered", "product": product["name"],
             "label": f"{product.get('product_name') or ''} · {_('serial.track')} · {int(done.get('registered') or 0)}"}

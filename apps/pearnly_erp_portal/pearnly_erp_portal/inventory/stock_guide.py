@@ -31,6 +31,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 DOCTYPE = "ERP Stock Entry"
 PRODUCT = "ERP Product"
@@ -939,17 +940,17 @@ def _confirm_action(ctx, values, action) -> dict:
                 api.api_void_stock_entry(name=name)
                 return {"status": "entered", "name": name, "label": shown["name"], "voided": 1}
             if action == SUBMIT_DRAFT:
-                api.api_submit_stock_entry(name=name)
+                writes.write(api.api_submit_stock_entry, name=name)
                 return {"status": "entered", "name": name}
             if action == DELETE_DRAFT:
-                api.api_delete_stock_entry_draft(name)
+                writes.write(api.api_delete_stock_entry_draft, name)
                 return {"status": "entered", "deleted": 1, "label": shown["name"]}
             if action == ATTACH:
-                api.api_add_stock_entry_files(name, json.dumps(_stored_files(ctx, values.get("file") or ())))
+                writes.write(api.api_add_stock_entry_files, name, json.dumps(_stored_files(ctx, values.get("file") or ())))
                 return {"status": "entered", "label": shown["name"]}
             if action == DETACH:
                 for file in values.get("files") or ():
-                    api.api_remove_stock_entry_file(name, str(file))  # loop-query: 选了的那几份附件，每份同网页一次
+                    writes.write(api.api_remove_stock_entry_file, name, str(file))  # loop-query: 选了的那几份附件，每份同网页一次
                 return {"status": "entered", "deleted": len(values.get("files") or ()), "label": shown["name"]}
             if action == PRINT:
                 filename = f"{str(shown['name']).replace('/', '-')}.pdf"
@@ -958,6 +959,7 @@ def _confirm_action(ctx, values, action) -> dict:
                 return {"status": "entered", "label": shown["name"],
                         "files": [{"file": chat_files.resolve(path), "name": str(path).rsplit("/", 1)[-1] or filename}]}
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"item": {"reason": REFUSED, "text": str(error)[:300]}}}

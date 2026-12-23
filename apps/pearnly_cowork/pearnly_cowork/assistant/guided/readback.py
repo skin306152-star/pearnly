@@ -18,6 +18,7 @@ import contextlib
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 EXPRESS = "express"
 DRAFT_SEP = "@"
@@ -175,8 +176,9 @@ def confirm(ctx, values, draft, consent) -> dict:
         return {"returned": {"book": {"reason": "not_this_conversation_book"}}}
     with _conversation(ctx):
         try:
-            made = readback.request(found[0], found[1], period, None)
+            made = writes.write(readback.request, found[0], found[1], period, None)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+            writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
             return {"returned": {"book": {"reason": "readback_refused", "text": str(error)[:300]}}}

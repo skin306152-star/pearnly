@@ -18,6 +18,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import writes
 
 NEW, COUNT, NEW_PRODUCT, CLOSE, ADJUST, DELETE = "new", "count", "new_product", "close", "adjust", "delete"
 ACTIONS = ((NEW, "stock.count.new"), (COUNT, "stock.workbench.record"), (NEW_PRODUCT, "stock.mobile.newProduct"),
@@ -300,25 +301,25 @@ def confirm(ctx, values, draft, consent) -> dict:
     try:
         with _acting(ctx):
             if action == NEW:
-                made = counts.create_count(title=values["title"], warehouse=values["warehouse"])
+                made = writes.write(counts.create_count, title=values["title"], warehouse=values["warehouse"])
                 return {"status": "entered", "docnum": made["name"], "label": str(values["title"] or made["name"])[:80],
                         "rows": made.get("rows")}
             if action == COUNT:
                 return {"status": "entered", "docnum": count, "label": _label(count),
-                        "recorded": _record(ctx, count, values["rows"], values.get("mode") or ADD)}
+                        "recorded": writes.write(_record, ctx, count, values["rows"], values.get("mode") or ADD)}
             if action == NEW_PRODUCT:
-                return {**_new_product(ctx, count, values), "label": _label(count)}
+                return {**writes.write(_new_product, ctx, count, values), "label": _label(count)}
             if action == CLOSE:
-                review_token = counts.review_count(count).get("review_token")
-                done = counts.close_count(count, review_token=review_token)
+                done = writes.write(lambda: counts.close_count(count, review_token=counts.review_count(count).get("review_token")))
                 return {"status": "entered", "docnum": count, "label": _label(count), "count_status": done.get("status")}
             if action == ADJUST:
-                made = counts.adjustment_draft(count)
+                made = writes.write(counts.adjustment_draft, count)
                 return {"status": "entered", "docnum": made.get("doc_no") or made["name"], "adjustment": made["name"]}
             label = _label(count)  # 删掉之后就查不到了
-            counts.delete_count(count)
+            writes.write(counts.delete_count, count)
             return {"status": "entered", "deleted": [count], "label": label}
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+        writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
         step = "title" if action == NEW else "code" if action == NEW_PRODUCT else "count"
