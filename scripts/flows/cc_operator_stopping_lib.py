@@ -79,18 +79,10 @@ frappe.db.commit()
 print(json.dumps({{"docnum": frappe.db.get_value("Purchase Document", {hand!r}, "ledger_docnum")}}))
 """
 COWORK_ENTER = """
-from pearnly_cowork.push.native import service as native
-from pearnly_cowork.push.native.contracts import ReservationContext
-frappe.conf.pearnly_cowork_erp_push_enabled = True
-row = frappe.get_doc("Cowork Push Record", {job!r})
-frappe.set_user(row.actor)
-native.ack({job!r}, fence={fence!r}, attempt_token={token!r}, success=True, express_docnum={docnum!r},
-           context=ReservationContext(row.actor, row.workspace, row.client or "", row.history, int(row.history_version), row.connection,
-                                      row.account_key, branch=row.branch, binding_generation=int(row.binding_generation),
-                                      connection_revision=int(row.connection_revision)),
-           adapter=native.trusted_adapter_context(row.connection, "synthetic-writer"))
-frappe.db.commit()
-print(json.dumps({{"docnum": frappe.db.get_value("Cowork Push Record", {job!r}, "external_docnum")}}))
+import sys
+sys.path.insert(0, "/workspace/scripts/regression")
+import cowork_receipt
+print(json.dumps(cowork_receipt.written({job!r}, {{"fence": {fence!r}, "attempt_token": {token!r}}}, {docnum!r})))
 """
 ASKED, ENTER = {ERP: ERP_ASKED, COWORK: COWORK_ASKED}, {ERP: ERP_ENTER, COWORK: COWORK_ENTER}
 
