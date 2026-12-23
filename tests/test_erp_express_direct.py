@@ -4350,6 +4350,41 @@ class LinkProducts(PushModule):
                             "product": "PRD-1", "description": "น้ำแข็งก้อน"}
         self.assertEqual(self.link([{"name": "น้ำแข็งก้อน", "code": "ST-0099"}]), (None, None))
 
+    def test_a_name_the_ledger_cannot_spell_still_takes_its_code(self):
+        """账本只写得下泰文码页的字、最多 50 个：回执里的品名是删过、截过的（中文整个没了）。按行序号对上，品名两边都换成账本的样子再比
+        （12-24 预审：原来拿单据上的原文比，中日文品名永远挂不上码，主档同步另建一件同名的）。"""
+        for printed, reported in (("日本酒", ""), ("สาเก 日本酒 720ml", "สาเก  720ml"), ("น" * 60, "น" * 50)):
+            with self.subTest(printed=printed):
+                self.products["PRD-1"] = {"name": "PRD-1", "product_name": printed, "is_active": 1}
+                self.lines["L2"]["description"] = printed
+                self.assertEqual(self.link([{"seq": 2, "name": reported, "code": "ST-0099"}]), ("CO-1", "ST-0099"))
+        self.products["PRD-1"] = {"name": "PRD-1", "product_name": "日本酒", "is_active": 1}
+        self.lines["L2"]["description"] = "日本酒"
+        self.assertEqual(self.link([{"name": "", "code": "ST-0099"}]), (None, None))  # 代录回执没有序号、品名又没了：认不准，不挂
+        self.assertEqual(self.link([{"name": "日本酒", "code": "ST-0099"}]), ("CO-1", "ST-0099"))  # MR.ERP 收得下原文：照原文认
+
+    def test_two_names_the_ledger_spells_the_same_are_not_told_apart(self):
+        self.lines["L1"].update(product="PRD-2", description="สาเก")
+        self.products["PRD-2"] = {"name": "PRD-2", "product_name": "สาเก", "is_active": 1}
+        self.products["PRD-1"]["product_name"] = self.lines["L2"]["description"] = "สาเก 日本酒"
+        self.assertEqual(self.link([{"name": "สาเก", "code": "ST-0099"}]), (None, None))
+        self.assertIsNone(self.products["PRD-2"].get("express_code"))
+
+    def test_the_unit_someone_picked_goes_back_by_line_whatever_the_name_is(self):
+        """人选的单位按行写回（写账件一行对单据一行）；写账件里的品名已去掉泰文码页写不下的字，不能拿它和单据原文比（12-24 预审）。"""
+        from unittest import mock
+        for printed, sent in (("日本酒", ""), ("สาเก 日本酒", "สาเก "), ("น้ำแข็งก้อน", "น้ำแข็งก้อน")):
+            with self.subTest(printed=printed), \
+                    mock.patch.object(self.push.contracts, "unit_names", lambda data: {"กล": "กล่อง"}), \
+                    mock.patch.object(self.push.facts, "load", lambda key: {}), \
+                    mock.patch.object(self.push.ticket_units, "default_unit", lambda: "ชิ้น"):
+                self.products["PRD-1"] = {"name": "PRD-1", "product_name": printed, "base_unit": "ชิ้น", "unit": "", "is_active": 1}
+                self.lines["L2"].update(description=printed, unit="")
+                self.push.adopt_units("Purchase Document", "PUR-1", {"items": [{"name": "ค่าขนส่ง"}, {"name": sent, "unit_code": "กล"}]},
+                                      {"key": "B"})
+                self.assertEqual([self.products["PRD-1"]["unit"], self.products["PRD-1"]["base_unit"], self.lines["L2"]["unit"]],
+                                 ["กล่อง"] * 3)
+
     def test_a_line_that_does_not_line_up_is_left_alone(self):
         self.assertEqual(self.link([{"seq": 2, "name": "อื่น", "code": "ST-0099"}]), (None, None))
         self.assertEqual(self.link([{"seq": 3, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]), (None, None))

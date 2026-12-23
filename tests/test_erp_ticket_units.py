@@ -154,6 +154,23 @@ class PackedWithoutAUnit(unittest.TestCase):
             self.assertEqual(ticket_units.sent_unit(product, "", "P-1"), "")
 
 
+class FormerBase(unittest.TestCase):
+    """物料默认 ชิ้น 时过过账，后来选了 กล่อง：只有那张单自己的 ชิ้น 还按 1 算（12-24 预审：新单写 24 ชิ้น 被记成 24 กล่อง）。"""
+    item = {"unit": "กล่อง", "base_unit": "กล่อง"}
+
+    def sent(self, document):
+        moved = {"product": "P-1", "unit": "ชิ้น", "factor": 1, "ref_id": "OLD"}
+        exists = lambda doctype, filters: doctype == "ERP Stock Movement" and all(moved.get(key) == value for key, value in filters.items())
+        with mock.patch.object(ticket_units, "default_unit", return_value="ชิ้น"), \
+                mock.patch.object(ticket_units.frappe, "db", types.SimpleNamespace(exists=exists), create=True):
+            return ticket_units.sent_unit(self.item, "ชิ้น", "P-1", document)
+
+    def test_only_the_document_that_was_posted_that_way(self):
+        self.assertEqual(self.sent("OLD"), "กล่อง")
+        self.assertEqual(self.sent("NEW"), "ชิ้น")  # 新单写着的就是 ชิ้น：照写，由写账规则问
+        self.assertEqual(self.sent(None), "กล่อง")  # 收银日汇总：合起来的都是已过账的小票
+
+
 class Settle(unittest.TestCase):
     item = types.SimpleNamespace(name="P-1", base_unit="ชิ้น", unit="ชิ้น", units=[types.SimpleNamespace(unit_name="กล่อง")])
 

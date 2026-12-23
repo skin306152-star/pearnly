@@ -358,7 +358,7 @@ def _lines(doctype, doc):
         # 随单自动建的物料票面没写单位：不拿系统默认的单位当票面写的，用人选的（12-23 D-38）
         # 还没提交的收单行带着「票面读来的」记号（`ticket_units.READ`）：票面真印了那个默认单位，照票面
         printed = code or not (stock and line.product) or (line.unit and line.get(ticket_units.READ))
-        unit = line.unit if printed else ticket_units.sent_unit(product, line.unit, line.product)  # loop-query: 只有抄了默认单位的旧行才查一次
+        unit = line.unit if printed else ticket_units.sent_unit(product, line.unit, line.product, getattr(doc, "name", None) or "-")  # loop-query: 只有抄了默认单位的旧行才查一次
         out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit,
                     "qty": line.qty, "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
@@ -1243,12 +1243,31 @@ def _created_items(view) -> set:
     return {str(row.get("code") or "").strip() for row in (view.get("new_masters") or {}).get("products") or [] if isinstance(row, dict)} - {""}
 
 
+def _book_name(value) -> str:
+    """品名进账本后的样子（写账件与电脑回执里的就是它）：去掉泰文码页写不下的字（中文、日文整个没了）、截 50 字。两边都这样换过再比。"""
+    from pearnly_core.express_rules.push.common import thai_dbf_safe
+
+    return " ".join(thai_dbf_safe(str(value or "")[:50]).split())
+
+
+def _only_line_named(lines, label):
+    """没有行序号的回执按品名认行：唯一的那一行才算，回 None 是认不准。品名带着账本写不下的字的是没净化过的原文（MR.ERP 收得下），
+    照原文比；其余两边都换成账本的样子比，几行变成同一个样子的不认。"""
+    from pearnly_core.express_rules.push.common import thai_dbf_safe
+
+    if not label:
+        return None
+    same = [entry for entry in lines if entry[1] == label] if thai_dbf_safe(label) != label else \
+        [entry for entry in lines if _book_name(entry[1]) == _book_name(label)]
+    return same[0] if len(same) == 1 else None
+
+
 def link_products(doctype, name, company, codes, created=()):
     """写进 Express 后，把这张单随单自动建的本地商品挂上电脑实际用的存货码（同 :func:`link_party`；10-24：认不到的货物行
     提交时建本地档，电脑在 Express 里另建存货，几家公司的租户主档同步不认领本地档，会按新码再建一条同名档）。
     采购 / 销售只认领只被这张单用过的本地档；出入库、盘点、收银日汇总（P3x：库存单里新建的、收银卖的）只认领没在别家公司的仓里
     动过库存的本地档。这家公司已有挂这个码的档时不动（库存流水已记在本地档上，不改指）。逐行按序号对上（收银日汇总按品名）、
-    品名也一致才认。``created``（:func:`_created_items`）：账套里这件是照 ERP 的基本单位新建的，ERP 自己定的包装换算记下来，主档同步时留着（单位名改成了
+    品名（按 :func:`_book_name` 比）也一致才认。``created``（:func:`_created_items`）：账套里这件是照 ERP 的基本单位新建的，ERP 自己定的包装换算记下来，主档同步时留着（单位名改成了
     账套的也认得）。"""
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
     if lines is None:
@@ -1259,13 +1278,12 @@ def link_products(doctype, name, company, codes, created=()):
         seq, code = row.get("seq"), str(row.get("code") or "").strip()
         label = str(row.get("name") or "").strip()
         if isinstance(lines, dict):
-            line = lines.get(label)  # 收银日汇总：一行是几张小票合起来的，按品名认
+            line = _only_line_named(lines.values(), label)  # 收银日汇总：一行是几张小票合起来的，按品名认
         elif isinstance(seq, int):
             line = lines[seq - 1] if 1 <= seq <= len(lines) else None
         else:
             # 代录回执只报随单新建的存货 {name, code}、没有序号（`common.written_codes`）：按品名认，品名唯一的那一行才认
-            same = [entry for entry in lines if entry[1] == label]
-            line = same[0] if label and len(same) == 1 else None
+            line = _only_line_named(lines, label)
         if not code or not line or not line[0]:
             continue
         product = frappe.db.get_value("ERP Product", line[0], ["product_name", "express_code", "express_company"],
@@ -1273,7 +1291,7 @@ def link_products(doctype, name, company, codes, created=()):
         # 接上时随单 / 盘点里建的档已归这家公司、还没有码（`count.create_product_here`）：同对方档（`link_party`）照挂
         if not product or product.express_code or (product.express_company or company) != company:
             continue
-        if label not in {line[1], str(product.product_name or "").strip()}:
+        if _book_name(label) not in {_book_name(line[1]), _book_name(product.product_name)}:
             continue
         if frappe.db.get_value("ERP Product", {"express_company": company, "express_code": code}, "name"):
             continue
@@ -1297,9 +1315,10 @@ def adopt_units(doctype, name, payload, book) -> None:
     names = contracts.unit_names(facts.load(book["key"]) or {})
     rows = frappe.get_all(LINES[doctype], filters={"parent": name, "parenttype": doctype},  # bounded: 一张单的明细
                           fields=["name", "product", "description", "unit"], order_by="idx asc", limit_page_length=0)
+    aligned = len(rows) == len(items)  # 写账件一行对单据一行（同 `_told_lines`）；行数不同时按品名核过才认
     for row, item in zip(rows, items):
         code = str(item.get("unit_code") or "")
-        if not code or not row.product or str(row.description or "").strip()[:50] != str(item.get("name") or "").strip():
+        if not code or not row.product or not (aligned or _book_name(row.description) == _book_name(item.get("name"))):
             continue
         fields = ["express_code", "base_unit", "unit"]
         product = frappe.db.get_value("ERP Product", row.product, fields, as_dict=True, for_update=True)  # loop-query: 一张单里新建的几件
