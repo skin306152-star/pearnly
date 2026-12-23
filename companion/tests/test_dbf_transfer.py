@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
+from decimal import Decimal
 
 import dbf
 import pytest
@@ -209,6 +211,19 @@ def test_a_transfer_in_a_book_costed_by_warehouse_carries_the_value_and_makes_a_
     assert (out["XUNITPR"], out["XTRNVAL"], out["NETVAL"], out["LOTBAL"]) == (10.0, 20.0, 0.0, 0.0)
     assert (into["XTRNVAL"], into["NETVAL"], into["LOTBAL"], into["LOTVAL"], into["MREMBAL"]) == (20.0, 20.0, 2.0, 20.0, 2.0)
     assert into["MLOTNUM"].rstrip() == f"202610303{res.docnum:<12}  1"
+
+
+def test_a_costed_transfer_rounds_half_a_cent_up_when_the_chain_is_on_the_item_master(rl_book, monkeypatch):
+    """单价先舍到 3 位再乘，货值正好落在半分上时四舍五入（不是五成双）：12.345 × 1 记 12.35。"""
+    from account_rules_fixture import isinfo
+    from companion import stock_chain, stock_costing
+    isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", LOC_COST="Y")
+    read = stock_chain.read
+    monkeypatch.setattr(stock_chain, "read", lambda *args: {key: replace(chain, kept=False) for key, chain in read(*args).items()})
+    monkeypatch.setattr(stock_costing, "average_cost", lambda account_dir, item: Decimal("12.3451"))
+    res = _write(rl_book, _transfer([_line("ICE01", 1)]))
+    assert res.ok, res.error
+    assert [row["XTRNVAL"] for row in _rows(rl_book, "STCRD", DOCNUM=res.docnum)] == [12.35, 12.35]
 
 
 def test_a_transfer_in_a_book_costed_by_warehouse_keeps_both_lot_chains_in_stloc(rl_book):
