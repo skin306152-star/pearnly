@@ -271,6 +271,24 @@ class IdleTests(Base):
 
 
 class RunTests(Base):
+    def test_the_sync_keeps_the_unit_table_and_the_known_items_for_the_unit_question(self):
+        """D-41：原来只存「允许负库存」，刚接上的公司没有单位表，新物料的单位要等导入停下才问。"""
+        self.frappe.db.companies["CO-1"] = company()
+        seen = []
+        choices = types.ModuleType("pearnly_erp_portal.mrerp.choices")
+        choices.observe = lambda connection, key, pages, fields: seen.append((connection, key, pages, fields))
+        unit = [{"code": "BOX", "name": "box"}]
+        export = types.ModuleType("pearnly_core.mrerp.master_export")
+        for facts, wanted in (({"observed": {"unit": unit, "items": "ab"}, "settings": {"stock_negative": "2"}},
+                               {"unit": unit, "items": "ab", "stock_negative": "2"}),
+                              ({"observed": {"unit": unit, "items": ""}, "settings": {}}, {"unit": unit, "items": ""}), ({}, None)):
+            seen.clear()
+            export.read = lambda lease, key, manual, login=True, facts=facts: (facts, None, {})
+            with self.subTest(facts=facts), self.switch(), patch.object(self.mrerp, "choices", choices, create=True), patch.dict(
+                    sys.modules, {"pearnly_core.mrerp.master_export": export, "pearnly_erp_portal.mrerp.choices": choices}):
+                self.masters.run("CO-1")
+                self.assertEqual(seen, [("MRERP-1", "6:1", None, wanted)] if wanted else [])
+
     def test_read_lands_through_the_express_landing(self):
         self.frappe.db.companies["CO-1"] = company()
         export = types.ModuleType("pearnly_core.mrerp.master_export")
