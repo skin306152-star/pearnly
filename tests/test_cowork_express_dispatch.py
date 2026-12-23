@@ -1441,6 +1441,19 @@ class Ledger(unittest.TestCase):
         one = {**several, "reported_suppliers": several["reported_suppliers"][:1]}
         self.assertEqual(self._gate(one, unread=ALL, pending=pending, payload={"lines": [{"acc": "1100"}]})[0], None)
 
+    def test_a_walk_in_sale_queued_before_the_customers_were_read_is_settled_when_the_computer_claims_it(self):
+        """12-23：散客单在客户表没读到、电脑离线时照旧排队；读回后自己接着判：唯一的散客档就写，没有或有几个转人工选一次；还没读回继续等。"""
+        pending = [{"direction": "sales", "tax": "walkin"}]
+        read = lambda *rows: {"reported_accounts": [{"code": "1100"}], "reported_suppliers": [], "reported_customers": [{"code": "C-9", "name": "Somchai"}, *rows]}
+        payload = {"lines": [{"acc": "1100"}], "customer": {"code": "เงินสด", "name": "เงินสด"}}
+        own, named, other = {"code": "เงินสด", "name": "เงินสด"}, {"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าทั่วไป"}
+        for rows, expected in (([own], None), ([named], {"manual": "choice_needed:party"}), ([], {"manual": "choice_needed:party"}), ([other], {"manual": "choice_needed:party"}),
+                               ([own, named], {"manual": "choice_needed:party"})):
+            with self.subTest(rows=rows):
+                self.assertEqual(self._gate(read(*rows), unread=ALL, pending=pending, payload=payload)[0], expected)
+        self.assertEqual(self._gate({}, pending=pending, state={"state": "offline"})[0]["reason"], "waiting_masters")
+        self.assertEqual(self._gate({}, pending=pending, state={"state": "failed"})[0], {"manual": "cowork.masters.failed"})
+
     # ---- 12-15 b：同一请求号回放出走不通的旧准备，换派生号重新准备 ----
 
     def _retire(self, row, superseded=False, attempts=()):
