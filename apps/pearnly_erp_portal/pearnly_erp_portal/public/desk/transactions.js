@@ -91,6 +91,8 @@
 	// 建议值随 `p.place.defaults` 一起取；人清空了就是不记，提交时照空的交（`value`），服务端不再补。
 	p.department = {
 		used: () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.departments),
+		// 这家公司的部门归账本管（Express / MR.ERP，服务端 `masters.departments.ledger_managed`）：这里不建、不改名
+		managed: () => Boolean((frappe.boot.pearnly_companies || []).find(row => row.is_current)?.departments_managed),
 		async title(name) {
 			if (name && !frappe.utils.get_link_title("ERP Department", name)) await frappe.utils.fetch_link_title("ERP Department", name);
 		},

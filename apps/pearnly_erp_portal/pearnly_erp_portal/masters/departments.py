@@ -21,6 +21,7 @@ SHORT_LENGTH = 30  # Express SHORTNAM 15
 CODE_TAKEN = "This department code already exists"
 LEDGER_FIRST = "Create the department in Express, then use Sync Express on the company page"
 MRERP_FIRST = "Create the department in MR.ERP, then use Sync MR.ERP on the company page"
+NAME_FIELDS = ("department_code", "department_name", "name_alt", "short_name")  # 接了账本的公司这里不能改的那几栏
 FIELDS = ("name", "department_code", "department_name", "name_alt", "short_name", "company", "is_active",
           "ledger", "express_code")
 READ_TYPES = ("read", "select", "print", "export", "report")
