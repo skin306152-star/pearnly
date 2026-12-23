@@ -22,7 +22,7 @@ from companion import dbf_schema as S  # noqa: E402
 from companion import dbf_writer as W  # noqa: E402
 
 from _corpus import native_documents, requires_corpus  # noqa: E402
-from _synth_account import seed_fiscal_year  # noqa: E402
+from _synth_account import seed_fiscal_year, seed_settings  # noqa: E402
 
 
 def _payload(**over):
@@ -77,6 +77,7 @@ def datat(tmp_path):
         t.close()
     # 账套会计期间(余额表月桶的列号读它)。本模块的票是佛历 58xx = 公历 2015。
     seed_fiscal_year(d, 2015)
+    seed_settings(d)
     return d
 
 
@@ -171,7 +172,7 @@ def test_purchase_items_not_ok_get_one_account_line_instead(datat):
 
 
 def _write_isinfo(d, company):
-    t = dbf.Table(str(d / "ISINFO.DBF"), "THINAM C(40); TAXID C(15)",
+    t = dbf.Table(str(d / "ISINFO.DBF"), "THINAM C(40); TAXID C(15); DSIMLPRI C(1)",
                   codepage=S.CODEPAGE, dbf_type=S.DBF_TYPE)
     t.open(dbf.READ_WRITE)
     t.append({"THINAM": company})

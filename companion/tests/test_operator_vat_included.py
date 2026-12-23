@@ -45,7 +45,7 @@ def _direct_lines(payload):
                                       payload["vat_amount"], payload["total_amount"])[0]
     out = []
     for item in dbf_fields.inclusive_items(payload["items"], flgvat, payload["total_amount"]):
-        row = dbf_fields.priced_line({"TRNQTY": float(item["qty"]), "TRNVAL": float(item["amount"])}, item, set())
+        row = dbf_fields.priced_line({"TRNQTY": float(item["qty"]), "TRNVAL": float(item["amount"])}, item, set(), 3)
         out.append(Decimal(str(row["TRNVAL"])).quantize(Decimal("0.01")))
     return flgvat, out
 

@@ -28,6 +28,7 @@ from . import cdx_lookup
 from . import dbf_detail
 from . import dbf_fields
 from . import dbf_schema as S
+from . import price_digits
 from . import product_master
 from . import stock_location
 from . import stock_sale
@@ -174,7 +175,7 @@ def write_stock_in_lines(
             units = stock_units.resolve(account_dir, stkcod, unit, qty, it.get("factor"))
             loc = stock_location.location_at(locations, seq - 1)
             book.extend([(stkcod, loc or main)])
-            base_cost = _money(amount / units.base_qty)
+            base_cost = price_digits.rounded(amount / units.base_qty, book.digits)
             out = book.add(stkcod, (stkcod, loc or main), units.base_qty, amount, posopr=S.STCRD_POSOPR_PURCHASE, seq=seq,
                            unit_cost=base_cost)
             row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_in_row(
@@ -185,7 +186,7 @@ def write_stock_in_lines(
                     party_code,
                     name,
                     float(units.qty),
-                    float(_money(amount / units.qty)),
+                    float(price_digits.rounded(amount / units.qty, book.digits)),
                     val=float(amount),
                     rem_bal=out.fields["MREMBAL"],
                     rem_val=out.fields["MREMVAL"],
@@ -194,7 +195,7 @@ def write_stock_in_lines(
                     ref_no=ref_no,
                     posopr=S.STCRD_POSOPR_PURCHASE,
                 ), units.unit, loc)
-            row = dbf_fields.priced_line(row, it, st_fields)  # 现购 HP 价含税：UNITPR / TRNVAL 记含税，成本照税前
+            row = dbf_fields.priced_line(row, it, st_fields, book.digits)  # 现购 HP 价含税：UNITPR / TRNVAL 记含税，成本照税前
             # 进货的库存行没有售价：原生 RR / HP 的库存行 XSALVAL 是 0（S 盘 95 本人录的 15.9 万行里 93%，11-07 取证），
             # 非库存行才记税前额（那条路不经这里）
             row["XSALVAL"] = 0.0

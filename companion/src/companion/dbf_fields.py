@@ -12,6 +12,8 @@ import datetime as _dt
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List
 
+from . import price_digits
+
 
 def _f(v: Any) -> float:
     """decimal/str 金额 → VFP double。"""
@@ -96,14 +98,17 @@ def inclusive_items(items, flgvat: str, total) -> list:
     return [{**item, GROSS_KEY: gross} for item, gross in zip(items, line_grosses(items, total))]
 
 
-def priced_line(row: Dict[str, Any], item, fields) -> Dict[str, Any]:
+def priced_line(row: Dict[str, Any], item, fields, digits: int) -> Dict[str, Any]:
     """一条刚建好的明细行按单据的价格口径落：带含税额的（:func:`inclusive_items`）UNITPR / TRNVAL 记含税（UNITPR 按交易单位数量）、
-    NETVAL 不动；再按 :func:`exempt_line` 标免税行。"""
+    NETVAL 不动；单价与成本价舍到账套设置的 ``digits`` 位（``price_digits``，原生）；再按 :func:`exempt_line` 标免税行。"""
     gross = item.get(GROSS_KEY)
     if gross is not None:
         qty = Decimal(str(row.get("TRNQTY") or 0))
         row["TRNVAL"] = float(gross)
-        row["UNITPR"] = float(_q2(gross / qty)) if qty else float(gross)
+        row["UNITPR"] = float(gross / qty) if qty else float(gross)
+    for name in ("UNITPR", "XUNITPR"):
+        if row.get(name):
+            row[name] = float(price_digits.rounded(Decimal(repr(float(row[name]))), digits))
     return exempt_line(row, item, fields)
 
 

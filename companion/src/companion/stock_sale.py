@@ -37,6 +37,7 @@ from . import account_rules
 from . import dbf_fields
 from . import dbf_detail
 from . import dbf_schema as S
+from . import price_digits
 from . import product_master
 from . import shared_write as W
 from . import stock_location
@@ -424,7 +425,7 @@ def write_stock_lines(
                         depcod=depcod,
                     ), units.unit, loc)
                 row.update(_chain_fields(out, st_fields))
-                append_line(S.with_salesman(stock_units.stamp(dbf_fields.priced_line(row, it, st_fields), units), slmcod,
+                append_line(S.with_salesman(stock_units.stamp(dbf_fields.priced_line(row, it, st_fields, book.digits), units), slmcod,
                                                    st_fields))  # 明细行带单头销售员（照原生，11-12）
                 if moves is not None:
                     moves.append(stock_location.move(row, stock_location.KIND_SALE))
@@ -476,7 +477,7 @@ def write_stock_lines(
                         depcod=depcod,
                     ), units.unit, loc)
                 row.update({name_: value for name_, value in _chain_fields(out, st_fields).items() if name_ != "XUNITPR"})
-                append_line(S.with_salesman(stock_units.stamp(dbf_fields.priced_line(row, it, st_fields), units), slmcod,
+                append_line(S.with_salesman(stock_units.stamp(dbf_fields.priced_line(row, it, st_fields, book.digits), units), slmcod,
                                                    st_fields))  # 明细行带单头销售员（照原生，11-12）
                 if moves is not None:
                     moves.append(stock_location.move(row, stock_location.KIND_SALE))
@@ -531,7 +532,7 @@ def move_stmas(account_dir: Path, stkcod: str, qty, value, *, fields: Optional[D
 
     - ``TOTBAL / TOTVAL`` 是总结存：在**这一行现有值**上加 ``qty / value``（入为正、出为负）。以前写成「MREMBAL ± 本单」，
       两者不等的品（S 盘 95 本 18%）一写就把总结存改错（TEST 500603：45 → 4）。
-    - ``UNITPR``：总结存为正时 = TOTVAL / TOTBAL（4 位小数，Express 维护的移动均价，S 盘 94% 的有货品如此）；不为正时不动（同原生）。
+    - ``UNITPR``：总结存为正时 = TOTVAL / TOTBAL（小数位照账套设置，``price_digits``；Express 维护的移动均价，S 盘 94% 的有货品如此）；不为正时不动（同原生）。
     - ``MREMBAL / MREMVAL``（先进先出批次链）维持既有做法：同样增减；``lots`` 给了就直接设成这两个值（分仓计价抄仓链）。批次链与成本方案另定。
     - ``fields``：同时要写的其他栏（盘点的 LASUPD / MLOTNUM）。
     只改还算数的行（软删的同码旧档不碰）；老表没有的栏不写。找不到这件品返回 False。
@@ -545,7 +546,7 @@ def move_stmas(account_dir: Path, stkcod: str, qty, value, *, fields: Optional[D
     return _record_stmas(account_dir, stkcod, qty, value, fields, lots, _recorder(rec))
 
 
-def _stmas_moved(read, qty: Decimal, value: Decimal, fields: Optional[Dict], lots) -> Dict:
+def _stmas_moved(read, qty: Decimal, value: Decimal, fields: Optional[Dict], lots, digits: int) -> Dict:
     """一件品增减之后主档要写的栏（新旧两条写法共用这一段）。``read(栏)`` = 这一栏的当前值。"""
     def num(field):
         return Decimal(str(read(field) or 0))
@@ -556,7 +557,7 @@ def _stmas_moved(read, qty: Decimal, value: Decimal, fields: Optional[Dict], lot
     else:
         out.update({"MREMBAL": float(lots[0]), "MREMVAL": float(lots[1])})
     if total > 0:
-        out["UNITPR"] = float((worth / total).quantize(Decimal("0.0001"), ROUND_HALF_UP))
+        out["UNITPR"] = float(price_digits.rounded(worth / total, digits))
     out.update(fields or {})
     return out
 
@@ -570,6 +571,7 @@ def _as_stored(info, value):
 
 
 def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, fields, lots, rec) -> bool:
+    digits = price_digits.places(account_dir)
     t = S.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
@@ -586,7 +588,7 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
                 current = rec.current("STMAS", number, field, r[field])
                 return current.strip() if isinstance(current, str) else current
 
-            out = {key: _as_stored(info[key], val) for key, val in _stmas_moved(read, qty, value, fields, lots).items()
+            out = {key: _as_stored(info[key], val) for key, val in _stmas_moved(read, qty, value, fields, lots, digits).items()
                    if key in info}
             # 总结存 TOTBAL / TOTVAL 是纯累加栏：按增量加（带读到的旧值与算好的新值，无并发时 runner 照写新值、字节同以前；Express 同时
             # 存同一件品时两边都算进去，12-04 真机撞过 2 次）。增量为 0 的照样记（runner 照旧把算好的值写一遍，字节同以前）。
@@ -604,7 +606,7 @@ def _record_stmas(account_dir: Path, stkcod: str, qty: Decimal, value: Decimal, 
     for handle, row in _pending_rows(rec, "STMAS"):
         if str(row.get("STKCOD") or "").strip() != stkcod:
             continue
-        out = _stmas_moved(lambda field: row.get(field), qty, value, fields, lots)
+        out = _stmas_moved(lambda field: row.get(field), qty, value, fields, lots, digits)
         rec.update(handle, {key: _as_stored(info[key], val) for key, val in out.items() if key in info})
         return True
     return False
