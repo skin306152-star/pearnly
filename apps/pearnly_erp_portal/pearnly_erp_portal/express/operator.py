@@ -1109,6 +1109,7 @@ def line_choice(company, direction, result, rows) -> dict:
 # 用户 10-28 / P0-2 口径；主会话 11-09）→ 销售读不到付款条件，没记住就不预选、要人定，不再悄悄按「已付、现金」交单
 INTAKE_PAY = "erp-intake-pay:"
 PAYMENT_KIND = "intake_payment"
+UNREAD_CUSTOMER = "@unread"  # 付款题归类键里「没读到客户」的那一家：只管这一张，不记
 NO_PAYMENT_TEXT = "Payment not chosen yet"
 NO_WAREHOUSE_TEXT = "Choose the warehouse"
 
@@ -1134,6 +1135,8 @@ def payment_subject(direction, result) -> str:
     # 人把写明的改掉也只记给这一对方写着同样付款的票
     printed = printed_payment(direction, result)
     suffix = f"|face:{printed}" if printed else ""
+    if direction == "sales" and not tax and not name and result.get("document_type") == "tax_invoice":
+        name = UNREAD_CUSTOMER  # 没读到客户的完整税票（12-23）：不和散客共用「没有名字」那一个记忆，也不记（:func:`apply_intake_answers`）
     return f"{INTAKE_PAY}{direction}|{tax or 'name:' + name}"[:140 - len(suffix)] + suffix
 
 
@@ -1322,7 +1325,7 @@ def apply_intake_answers(company, name, answers) -> list:
             value = str(answer.get("value") or "")
             values.update(_payment_values(doc.direction, value))
             chosen["payment_decided"] = True
-            if answer.get("remember") is not False:
+            if answer.get("remember") is not False and UNREAD_CUSTOMER not in pay:
                 # 按对方记住，下次预选；写入计划交来的预选（用户同意了复述，`write_plan.agreed_answers`）只用在这一张、不记
                 choices.remember(company, PAYMENT_KIND, pay, value, str(answer.get("label") or ""))
             continue
