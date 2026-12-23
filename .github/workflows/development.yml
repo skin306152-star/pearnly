@@ -822,6 +822,14 @@ jobs:
         run: python3 tests/test_check_workflows.py && python3 scripts/check-workflows.py
       - name: The CC release matrix shards cover every book and type once, and an incomplete run writes no result
         run: python3 tests/test_express_matrix_ci.py
+      - name: Direct Express documents against native ones, the judging rules, the registry of known differences and the baseline without customer content
+        run: python3 tests/test_express_native_parity.py && python3 scripts/express-native-parity.py registry
+      - name: Is the Express corpus on this machine (never on GitHub, the next step then shows as skipped and a warning says NOT RUN)
+        id: express_corpus
+        run: python3 scripts/express-native-parity.py corpus
+      - name: Direct Express documents against native ones, every column of every kind (needs the corpus, run by the local gate)
+        if: steps.express_corpus.outputs.present == 'true'
+        run: python3 scripts/express-native-parity.py check
       - name: Check whitespace
         run: git diff --check
       # 下面几步红了要等用户点头（文案）或真机记录（产品地图、验收证据）才能消，不是改代码就能绿：放在最后，前面的步骤都已跑完；

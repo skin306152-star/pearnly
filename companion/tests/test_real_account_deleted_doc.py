@@ -9,7 +9,7 @@ RECTYP 全是真的,连号规则也是真的。2026-07-25 现场那张 IV690531-
 怎么跑:
     set PEARNLY_REAL_ACCT=<某个账套只读副本目录>
     python -m pytest tests/test_real_account_deleted_doc.py -q
-没配或目录不在 → 整个模块 skip(CI 上没有客户账套,不能因此变红)。
+没配就用语料里的一本测试账套（_corpus.real_book）；语料也没有 → 报「没跑（缺语料）」。
 用例一律先 copytree 到 tmp_path 再动,绝不写源目录。
 """
 
@@ -26,14 +26,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _corpus import NOT_RUN, real_book  # noqa: E402
 from companion import cdx_reindex  # noqa: E402
 from companion import dbf_sales as WS  # noqa: E402
 from companion import dbf_schema as S  # noqa: E402
 
-_SRC = os.environ.get("PEARNLY_REAL_ACCT", "")
+_SRC = real_book()
 pytestmark = pytest.mark.skipif(
     not (_SRC and (Path(_SRC) / "ARTRN.DBF").is_file()),
-    reason="需要真账套只读副本:设 PEARNLY_REAL_ACCT=<含 ARTRN.DBF 的目录>",
+    reason=f"{NOT_RUN}：设 PEARNLY_REAL_ACCT=<含 ARTRN.DBF 的目录> 或 PEARNLY_EXPRESS_CORPUS=<语料目录>",
 )
 
 _MAX_DOCNUM = 12  # ARTRN.DOCNUM C(12):票号超宽会退回自编号,那就照不出「新旧同号」

@@ -8,7 +8,7 @@ r"""对**真 Express 账套副本**跑的库存建档回归闸 —— 这三条�
 怎么跑:
     set PEARNLY_REAL_ACCT=<某个账套只读副本目录>   # 目录里直接是 STMAS.DBF/ISACC.DBF/…
     python -m pytest tests/test_real_account_stock.py -q
-没配或目录不在 → 整个模块 skip(CI 上没有客户账套,不能因此变红)。
+没配就用语料里的一本测试账套（_corpus.real_book）；语料也没有 → 报「没跑（缺语料）」。
 用例一律先 copytree 到 tmp_path 再动,绝不写源目录。
 """
 
@@ -28,11 +28,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from test_stock_purchase import _stock_in  # noqa: E402
+from _corpus import NOT_RUN, real_book  # noqa: E402
 from companion import cdx_reindex  # noqa: E402
 from companion import dbf_meta  # noqa: E402
 from companion import dbf_sales as WS  # noqa: E402
 from companion import dbf_schema as S  # noqa: E402
 from companion import product_master as PM  # noqa: E402
+from companion import shared_write as SW  # noqa: E402
 from companion import stock_lookup as SL  # noqa: E402
 from companion import stock_purchase as SP  # noqa: E402
 from companion import stock_sale as SS  # noqa: E402
@@ -40,10 +42,10 @@ from companion import stock_template as ST  # noqa: E402
 from companion import table_specs  # noqa: E402
 from companion import unit_code  # noqa: E402
 
-_SRC = os.environ.get("PEARNLY_REAL_ACCT", "")
+_SRC = real_book()
 pytestmark = pytest.mark.skipif(
     not (_SRC and (Path(_SRC) / "STMAS.DBF").is_file()),
-    reason="需要真账套只读副本:设 PEARNLY_REAL_ACCT=<含 STMAS.DBF 的目录>",
+    reason=f"{NOT_RUN}：设 PEARNLY_REAL_ACCT=<含 STMAS.DBF 的目录> 或 PEARNLY_EXPRESS_CORPUS=<语料目录>",
 )
 
 _DATE = dt.date(2026, 1, 15)
@@ -119,13 +121,18 @@ def _buy(acct, name, qty=100, amount="1000.00", docnum="RRREG-001", unit=_UNIT):
 
 
 def _sell(acct, name, qty=50, amount="1500.00", docnum="IVREG-001"):
-    return SS.write_stock_lines(
-        acct,
-        docnum,
-        _DATE,
-        [{"name": name, "qty": str(qty), "unit_price": "30", "amount": amount}],
-        "REGCUS",
-    )
+    rec = SW.Recorder(acct)  # 出库行只有记录式写入（同 _stock_in）；这条一直默认跳过，12-23 真跑才发现调用早已过时
+    with SW.recording(rec):
+        out = SS.write_stock_lines(
+            acct,
+            docnum,
+            _DATE,
+            [{"name": name, "qty": str(qty), "unit_price": "30", "amount": amount}],
+            "REGCUS",
+            rec=rec,
+        )
+    SW.commit(rec)
+    return out
 
 
 # ── P0 品名截断口径 ────────────────────────────────────────────────────────

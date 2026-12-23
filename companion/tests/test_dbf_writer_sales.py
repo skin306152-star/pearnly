@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +20,7 @@ from companion import dbf_schema as S  # noqa: E402
 from companion import dbf_sales as WS  # noqa: E402
 from companion import dbf_writer as WP  # noqa: E402
 
+from _corpus import native_documents, requires_corpus  # noqa: E402
 from _synth_account import seed_fiscal_year  # noqa: E402
 
 
@@ -97,7 +97,9 @@ def test_isvat_refnum_is_the_printed_invoice_no(datat):
     ar = _rows(datat, "ARTRN", DOCNUM="IV69/00475")[0]
     assert (ar.YOUREF or "").strip() == "IV69/00475"
     iv = _rows(datat, "ISVAT", DOCNUM="IV69/00475")[0]
-    assert (iv.REFNUM or "").strip() == "IV69/00475"  # ภ.พ.30 报税单号
+    # ภ.พ.30 报税单号。这是我们定的写法，不是照原生：Express 自己写的总是单号，会计在 Express 里改存这张也会被冲成单号
+    # （登记表 companion/express_native_differences.json 的 sales-tax-number）；本文件与 K2 几条断言 REFNUM = 票面号的都指这一条
+    assert (iv.REFNUM or "").strip() == "IV69/00475"
     # 换号后 6 表仍串得起来:GL 凭证与明细都挂同一个号,且借贷平
     assert _rows(datat, "GLJNL", VOUCHER="IV69/00475")
     gi = _rows(datat, "GLJNLIT", VOUCHER="IV69/00475")
@@ -195,7 +197,7 @@ def test_cash_sale_hs_received(datat):
     assert (ar.FLGVAT or "").strip() == "1"  # 现单价含税 → AMOUNT=含税
     assert float(ar.AMOUNT) == 9630.00 and float(ar.NETVAL) == 9000.00
     assert float(ar.RCVAMT) == 9630.00 and float(ar.REMAMT) == 0.0  # 现销已收
-    assert float(ar.CSHRCV) == 9630.00
+    assert float(ar.CSHRCV) == 9630.00  # 只对收现金的成立；转账收的原生不记这一栏（登记表的 transfer-payment，没改）
     assert (ar.CMPLAPP or "").strip() == "Y" and ar.CMPLDAT == ar.DOCDAT  # 现销当场收清
 
 
@@ -741,41 +743,20 @@ def test_dispatch_routes_by_direction(datat):
     assert len(_rows(datat, "ARTRN", DOCNUM="SO-9001")) == 1
 
 
-# ── gold 比对(真 DATAT 副本·无则 skip)──────────────────────
-def _gold_dir():
-    p = os.environ.get("PEARNLY_DATAT_COPY") or "D:/datat_dev_copy"
-    d = Path(p)
-    return d if (d / "ARTRN.DBF").exists() else None
-
-
-@pytest.mark.skipif(
-    _gold_dir() is None, reason="no DATAT copy (set PEARNLY_DATAT_COPY)"
-)
-def test_gold_sales_assumptions_hold():
-    """验证销项字段语义假设与 Express 实写(现销 HL580301-001·3 行非库存)一致。"""
-    d = _gold_dir()
-    DOC = "HL580301-001"
-    ar = _rows(d, "ARTRN", DOCNUM=DOC)[0]
-    amount, netval, vat, net = (
-        Decimal(str(ar.AMOUNT)),
-        Decimal(str(ar.NETVAL)),
-        Decimal(str(ar.VATAMT)),
-        Decimal(str(ar.NETAMT)),
-    )
-    assert (ar.RECTYP or "").strip() == "1"
-    assert amount == net  # AMOUNT = 含税
-    assert abs(netval + vat - net) <= Decimal("0.02")  # NETVAL=税前, NETAMT=含税
-    iv = [r for r in _rows(d, "ISVAT", DOCNUM=DOC) if (r.VATREC or "").strip() == "S"][
-        0
-    ]
-    assert (iv.REFNUM or "").strip() == DOC  # ISVAT.REFNUM = 本单号
-    assert abs(Decimal(str(iv.AMT01)) - netval) <= Decimal("0.02")  # AMT01 = 税前
-    gi = {(r.SEQIT or "").strip(): r for r in _rows(d, "GLJNLIT", VOUCHER=DOC)}
-    assert {"2", "5", "6"}.issubset(set(gi))
-    assert (gi["2"].TRNTYP or "").strip() == "0"  # 借 资产
-    assert (gi["5"].TRNTYP or "").strip() == "1"  # 贷 收入
-    assert (gi["6"].TRNTYP or "").strip() == "1"  # 贷 销项税
-    assert (_rows(d, "GLJNL", VOUCHER=DOC)[0].JNLTYP or "").strip() == "03"
+# ── 与 Express 自己录的单比（语料里的账套副本；没有语料报「没跑」，见 _corpus）────────────────────
+@requires_corpus
+def test_native_taxed_sales_carry_the_amounts_and_entries_we_assume():
+    """直写现销照的字段假设，拿语料里 Express 录的含税现销（价含税）逐张核。"""
+    found = native_documents("ARTRN", lambda r: r["RECTYP"] == "1" and r["FLGVAT"] == "1" and r["VATAMT"] and not r["AMTRAT0"])
+    assert len(found) >= 20
+    for name, head, taxes, lines in found:
+        assert abs(head["AFTDISC"] - head["NETAMT"]) < 0.02, name  # 价含税：折后额 = 含税
+        assert abs(head["NETVAL"] + head["VATAMT"] - head["NETAMT"]) < 0.02, name
+        # 原生的税表票号总是单号。直写写票面号是有意不同：登记表 companion/express_native_differences.json 的 sales-tax-number
+        assert all(r["REFNUM"] == head["DOCNUM"] and r["VATREC"] == "S" for r in taxes), name
+        sides = {(r["SEQIT"], r["TRNTYP"]) for r in lines}
+        if sides:  # 还没过账的没有分录
+            assert {("2", "0"), ("5", "1"), ("6", "1")} <= sides, (name, sides)  # 借资产、贷收入、贷销项税
 
 
 def test_same_tax_multi_branch_to_manual_and_branch_resolves(datat):

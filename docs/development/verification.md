@@ -50,6 +50,9 @@
 - **一步红、后面照跑**（12-23）：文案点头、验收证据、产品地图真机记录这三步红了要等人或真机才能消，放在 Development checks 最后，彼此与前面有红时都照跑，整项仍判失败；以前产品地图一红，后面约 20 步全跳过，集成分支带着已知欠的记录推送时看不全。其余步骤照旧：前面红了就停在那里。
 - **欠账当场可见**：Development checks 每次推送跑 `release-preflight.py --debt`，CC 发版矩阵的结果不属于当前 `companion/src` 源码树时出警告并写进运行摘要（「N/127 格作数，之后改了 M 个提交」）。仓库变量 `RELEASE_MATRIX_POLICY`：`debt`（默认，主会话 12-20 定：合入即欠账、发版前补）或 `block:<N>`（改了超过 N 个提交还没补矩阵就拦合入；保留可切换，不启用）。
 - **新服务端 + 线上旧版 CC**：`tests/test_companion_contract.py` 只拿仓库里当前的 companion 比；`python3 scripts/check-cc-version-skew.py` 另拿线上正式版（`scripts/release-live-cc.json` 登记的发版提交，`--web` 再对 latest.json）的 `payload_contract` 比本提交服务端 `apps/` 里每个 `*PAYLOAD_VERSION` 常量与引导键，线上版不认的逐个列出（常量、盖在哪、是不是上一个发布标记之后新加的）。分支检查只报告，预检里没登记处置的算「未满足」。只能静态看「会盖哪些版本」，哪些落在默认路径由盖版本处的条件判断。
+- **直写与 Express 原生逐栏比**：改了 CC 直写写法，`python3 scripts/express-native-parity.py check` 拿语料里人录的单逐栏比（本机全闸门真跑，约 1 分 40 秒；
+  GitHub 没有语料，那一步显示为跳过并出警告「NOT RUN」，不是通过）。允许不同的逐格登记在 `companion/express_native_differences.json`，写明原因、会计看到什么、
+  证据档、谁定的；「既有写法」不算原因。见 [说明](../work/2026-12-23-cc-native-parity-check.md)。
 
 格式按各 App 的 `pyproject.toml` 和已有配置；不要跨仓复制 Ruff 版本后批量改写全部文件。存量问题记清基线和影响，新增回归必须处理，不能假借存量问题忽略本次失败。
 
