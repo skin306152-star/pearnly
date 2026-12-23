@@ -17,6 +17,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -331,6 +332,17 @@ class Confirm(Base):
         found = G.confirm(CTX, ["I:LI-1"], "guide:RUN1:5")
         self.assertEqual(found["docs"], [{"doc_id": "I:LI-1", "status": "queued", "document": "PO-7"}])
         self.assertEqual(SUBMITTED, [("LI-1", ["S1"])])  # 提交时带着这段对话（排直写按它写）
+
+    def test_a_ticket_already_in_erp_is_pushed_again_instead_of_only_reported_as_a_duplicate(self):
+        """12-24 D-70：写入时停在要人选、答完再确定：不再建单，把那一张 ERP 单照对话推送重新交去写（原来只回「已有这张」，一直停着）。"""
+        pushed = []
+        tools = sys.modules["pearnly_erp_portal.express.cc_tools"]
+        for status, wanted in (("sent", "queued"), ("needs_choice", "held")):
+            pushed.clear()
+            with mock.patch.object(intake, "submit_chat", lambda name: {"name": "PO-7", "duplicate": True}), mock.patch.object(
+                    tools, "_push_one", lambda document, given: pushed.append(document) or {"status": status}, create=True):  # noqa: B023
+                [row] = G.confirm(CTX, ["I:LI-1"], "guide:RUN1:9")["docs"]
+            self.assertEqual((pushed, row["doc_id"], row["status"], row["document"]), (["P:PO-7"], "I:LI-1", wanted, "PO-7"))
 
     def test_a_payment_nobody_clicked_holds_that_ticket_with_the_existing_words(self):
         self.settled = False

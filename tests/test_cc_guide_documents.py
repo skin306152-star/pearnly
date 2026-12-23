@@ -759,7 +759,13 @@ class Walk(Base):
         found = run.confirm(name, found["version"], found["review"]["seen"])
         self.assertEqual(self.confirmed[-1][0], ["I:2"])
         self.assertEqual([row["doc_id"] for row in found["result"]["rows"]], ["I:1", "I:2"])
-        self.assertEqual(run.reask(name, found["version"])["outcome"], run.REFUSED)   # 每张只转回一次
+        found = run.reask(name, found["version"])
+        self.assertEqual(found["outcome"], run.REFUSED)   # 没有新题：不拿同一题来回转
+        # 又缺一样没问过的（先缺导入菜单、读到单位表后又缺单位，12-24 D-70）：再转回，只问新的那题
+        self.items["I:2"].append({**ACCOUNT, "subject": "purchase|mug", "label": "Mug"})
+        found = run.reask(name, found["version"])
+        self.assertEqual((found["status"], found["stage"]), (run.ASKING, documents.ASKING))
+        self.assertEqual([q["title_params"]["label"] for q in found["card"]["questions"]], ["Mug"])
 
     def test_confirm_in_an_operator_task_hands_the_same_tickets_to_the_computer(self):
         self.now["mode"] = "operator"
