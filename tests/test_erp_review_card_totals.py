@@ -6,7 +6,8 @@
 - 没改过的照原数写；没人改过而合计却不同的照旧停；确认之后单据合计又变的照旧停；
 - 识别就对不上的票（读错、缺页）：复核卡标出票面合计、给一格改、这一张先不写；改了别的数仍对不上照旧停，改对了才写；
 - 小票「抵不抵」在改数之后重算，改过的数不被票面折回去；
-- CC 里修改识别来的采购单：改明细后同一口径，不再停在「没有票面合计」。
+- CC 里修改识别来的采购单：改明细后同一口径，不再停在「没有票面合计」；
+- 网页表单与 LINE「编辑」页：改了数照旧核，把票面合计一起改对就写得进。
 
     python3 tests/test_erp_review_card_totals.py
 """
@@ -393,6 +394,27 @@ class Amend(Base):
         self.assertEqual((row["blocking"], "printed_total" in row["face"]), ([], False))
         self.edit("lines.0.qty", "3")
         self.assertEqual(self.amounts()[2], "577.80")
+
+
+class EditPages(Base):
+    """网页表单与 LINE「编辑」页不走「改过就放行」：页面上本来就有「票面合计」一栏。改了数没改它照旧停，改对了就写得进。"""
+
+    def page(self, direction, **changed):
+        """`integrations.intake.submit` 的提交：页面上的内容 + 服务端按这张卡补的识别标记。"""
+        form = intake.build_payload(self.doc)
+        form["lines"][0].update(changed.pop("line"))
+        form.update(changed)
+        found = (_purchase_totals if direction == "purchase" else _sales_totals)(form)
+        return contracts.printed_hold(True, form["printed_total"], found["grand_total"], found.get("net_payable"),
+                                      contracts.confirmed_total(form["ocr_review"])), float(found["grand_total"])
+
+    def test_a_changed_quantity_goes_through_once_the_printed_total_is_changed_too(self):
+        for direction, result, total in (("purchase", purchase(), 385.2), ("sales", sale(), 428.0)):
+            with self.subTest(direction=direction):
+                self.open(result, direction)
+                line = {"qty": 4 if direction == "sales" else 2}
+                self.assertEqual(self.page(direction, line=line), (contracts.PRINTED_TOTAL_MISMATCH, total))
+                self.assertEqual(self.page(direction, line=line, printed_total=total), (None, total))
 
 
 if __name__ == "__main__":
