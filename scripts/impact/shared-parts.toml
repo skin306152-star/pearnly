@@ -2045,8 +2045,8 @@ files = ["apps/pearnly_core/pearnly_core/login_redirect.py", "apps/pearnly_core/
 id = "control.issue-and-entry"
 product = "控制面"
 where = "开户链接 / 号池 / 智能体入口"
-steps = "控制面开户、repool、fatcc.com 入口登录"
-expect = "与 main 相同"
+steps = "控制面开户、repool、fatcc.com 入口登录；从某家公司的对话页送来（?site=）填两个账号池都有的账号（12-24）"
+expect = "登进输入的那个人；同名的两个人从自己公司进来各进各的站，密码不通用；没带公司按上次用过的池"
 check = "manual"
 files = ["apps/pearnly_control/pearnly_control/provisioning.py", "apps/pearnly_control/pearnly_control/www/pearnly-issue.py", "apps/pearnly_control/pearnly_control/account/repool.py", "apps/pearnly_control/pearnly_control/assistant_entry/entry.py", "apps/pearnly_control/pearnly_control/assistant_entry/contracts.py", "apps/pearnly_control/pearnly_control/account/member_service.py"]
 
@@ -2063,8 +2063,8 @@ files = ["apps/pearnly_erp_portal/pearnly_erp_portal/access/guard.py", "apps/pea
 id = "shared.team.members"
 product = "共用"
 where = "团队页建成员同步身份服务"
-steps = "ERP / Cowork 团队页新建成员、改语言"
-expect = "成员能登录；语言跟个人设置"
+steps = "ERP / Cowork 团队页新建成员、改语言；用别的产品、别家用过的用户名（12-24）"
+expect = "成员能登录；语言跟个人设置；不同产品可以同名，同产品别家用过的说「用户名 X 已存在」，换个名字马上能建"
 check = "manual"
 files = ["apps/pearnly_erp_portal/pearnly_erp_portal/team/service.py", "apps/pearnly_cowork/pearnly_cowork/team/service.py", "apps/pearnly_control/pearnly_control/account/member_service.py", "apps/pearnly_core/pearnly_core/identity.py", "apps/pearnly_core/pearnly_core/www/assistant.py", "frontend/src/components/AccountMenu.vue", "frontend/assistant/src/i18n.ts", "frontend/assistant/src/lib/frappe.ts", "apps/pearnly_cowork/pearnly_cowork/line/cards.py", "apps/pearnly_cowork/pearnly_cowork/line/menu.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_cards.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_flow.py", "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_menu.py", "apps/pearnly_control/pearnly_control/assistant_entry/contracts.py"]
 

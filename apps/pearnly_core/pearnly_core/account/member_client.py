@@ -41,6 +41,9 @@ def _post(payload, products):
     if not isinstance(result, dict) or not result.get("ok"):
         code = result.get("error") if isinstance(result, dict) else "unavailable"
         if code == "conflict":
+            # 撞的是用户名就说哪个用户名（与团队管理本站查重同一句）；其余（邮箱）仍是「已存在」
+            if result.get("field") == "username" and payload.get("username"):
+                frappe.throw(_("Username {0} already exists").format(payload["username"]))
             frappe.throw(_("Already exists"))
         if code in ("not_permitted", "invalid_request"):
             frappe.throw(_("Not permitted"), frappe.PermissionError)

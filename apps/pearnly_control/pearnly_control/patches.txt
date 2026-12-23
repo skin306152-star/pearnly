@@ -10,3 +10,4 @@ pearnly_control.patches.v0_0_2_ledger_indexes
 pearnly_control.patches.v0_0_3_line_link_realm
 pearnly_control.patches.v0_0_4_cc_settings_platform_wide
 pearnly_control.patches.v0_0_5_tenant_list_summary
+pearnly_control.patches.v0_0_6_member_identity_realm

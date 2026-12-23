@@ -1100,6 +1100,7 @@ User,User
 User Agent,User Agent
 User Turn,User Turn
 "Username must contain 3–30 letters, digits, dots, underscores or hyphens.","Username must contain 3–30 letters, digits, dots, underscores or hyphens."
+Username {0} already exists,Username {0} already exists
 VAT,VAT
 VAT %,VAT %
 VAT Amount,VAT Amount

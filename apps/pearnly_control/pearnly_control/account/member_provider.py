@@ -16,11 +16,14 @@ LINE_PERSON_DOMAIN = "line.invalid"
 
 
 class MemberError(Exception):
-    """Only these fixed codes can cross the account RPC boundary."""
+    """Only these fixed codes can cross the account RPC boundary.
 
-    def __init__(self, code):
+    `field`（username / email）：conflict 是因为这一项在这个账号池里已是别人的——号确定没有建。"""
+
+    def __init__(self, code, field=""):
         super().__init__(code)
         self.code = code
+        self.field = field
 
 
 def config_prefix(product="erp"):
@@ -149,13 +152,24 @@ class MemberProvider:
         if response.status_code not in (204, 404):
             raise MemberError("unavailable")
 
+    def _existing(self, *, email, username, owner):
+        """这个池里已有的同邮箱 / 同名的号：是本服务为这个人建的就回它，是别人的报 conflict 并带上是哪一项，都没有回 None。"""
+        for field, value in (("email", email), ("username", username)):
+            found = self.find(field, value)
+            if not found:
+                continue
+            try:
+                return self.verify(found, email=email, username=username, owner=owner)
+            except MemberError as error:
+                raise MemberError(error.code, field) from None
+        return None
+
     def create(self, *, email, username, password, owner, first_name="", last_name=""):
         """`password` 为 None：建一个没有密码的号（换账号池时搬过去的成员，由老板在团队管理里重设密码）。"""
         # An ordinary existing identity (including a tenant owner) is never adopted.
-        for field, value in (("email", email), ("username", username)):
-            found = self.find(field, value)
-            if found:
-                return self.verify(found, email=email, username=username, owner=owner)
+        found = self._existing(email=email, username=username, owner=owner)
+        if found:
+            return found
         body = {
             "email": email, "username": username, "firstName": first_name or username, "lastName": last_name or "",
             "enabled": True, "emailVerified": True, "requiredActions": [],
@@ -166,6 +180,10 @@ class MemberProvider:
         response = self._request("POST", "/users", json=body)
         if response.status_code not in (201, 204, 409):
             raise MemberError("unavailable")
+        if response.status_code == 409:  # 查完到建之间被别人占了：说清是哪一项；是我们自己的号就认回来
+            found = self._existing(email=email, username=username, owner=owner)
+            if found:
+                return found
         # Do not trust Location alone. A conflict or a retry after a lost response
         # succeeds only if the immutable, admin-only ownership proof matches.
         found = self.find("email", email)

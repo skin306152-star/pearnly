@@ -107,14 +107,15 @@ def _store():
     return pearnly_state.store()
 
 
-def _authorize(issuer: str, *, login_hint="", silent=False, site="", login="", ended=False) -> str:
+def _authorize(issuer: str, *, login_hint="", silent=False, site="", login="", ended=False, came="") -> str:
+    """`site`：登进去后要进的站点（静默确认用）。`came`：填账号的人是从哪家来的，只在登录中途断了、要回登录页时带上。"""
     from pearnly_core.identity import _pkce_pair
 
     verifier, challenge = _pkce_pair()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     _store().set_value(f"pearnly_ai_state:{state}", {"issuer": issuer, "verifier": verifier, "nonce": nonce,
                                                     "silent": silent, "site": site, "login": login,
-                                                    "ended": ended}, expires_in_sec=STATE_TTL)
+                                                    "ended": ended, "came": came}, expires_in_sec=STATE_TTL)
     return contracts.authorize_url(issuer, redirect_uri=redirect_uri(), state=state, nonce=nonce, challenge=challenge,
                                    login_hint=login_hint, locale=lang(), silent=silent)
 
@@ -147,18 +148,34 @@ def _redirect(location: str) -> None:
     frappe.local.response["location"] = location
 
 
-def start(login: str) -> str:
+def known_site(value) -> str:
+    """访客是从哪家公司站点来的（``?site=``）；不合形状的当没给。"""
+    try:
+        return contracts.site(value) if value else ""
+    except contracts.ContractError:
+        return ""
+
+
+def _sign_in_page(site="") -> str:
+    """入口登录页；知道是从哪家站点来的就一直带着，填了账号按那家的账号池登（`start`）。"""
+    return base_url() + "/?fresh=1" + (f"&site={site}" if site else "")
+
+
+def start(login: str, site: str = "") -> str:
     """第一步：返回该账号所在账号池的地址，先静默确认那里有没有人登着（结果在 `_sign_in_as`）。
+
+    不同产品的账号池里可以有同名的两个人（2026-12-24）：从哪家站点来的就按那家的池；没有站点按上次用过的池。
 
     不能直接去密码页：账号池里还有别人的登录时，登录服务不看输入的账号密码、直接沿用旧身份（2026-12-20 两台测试机：
     输 A 进了 B，错密码也进；退出只结束当前账号池，另一个账号池里上一个人的登录还在，照样串）。也不能只加
     prompt=login：旧登录还在时它忽略新账号，拿旧账号去核对密码（Keycloak 26.7.4 实测）。"""
     _require()
     login = contracts.login(login)
-    found = _billing("issuers", login=login).get("issuers") or []
-    issuers = contracts.ordered_issuers(found, _remembered(ISSUER_COOKIE))
+    site = known_site(site)
+    found = _billing("issuers", login=login, site=site).get("issuers") or []
+    issuers = found if site else contracts.ordered_issuers(found, _remembered(ISSUER_COOKIE))
     issuer = issuers[0] if issuers else contracts.issuer(frappe.conf.get("pearnly_assistant_entry_default_issuer"))
-    return _authorize(issuer, silent=True, login=login)
+    return _authorize(issuer, silent=True, login=login, came=site)
 
 
 def resume_url(site="") -> str:
@@ -167,11 +184,7 @@ def resume_url(site="") -> str:
     `site`：是哪家公司站点的对话页把访客送来的（`login_redirect.assistant_gate` 带的 ``?site=``，CC 里切换站点就是这样来的）。
     静默确认只说明这个账号池里谁登着，能不能进这家以回调里已验证身份能进的站点为准（`callback`）；不合形状的当没给。"""
     try:
-        want = contracts.site(site) if site else ""
-    except contracts.ContractError:
-        want = ""
-    try:
-        return _authorize(contracts.issuer(_remembered(ISSUER_COOKIE)), silent=True, site=want)
+        return _authorize(contracts.issuer(_remembered(ISSUER_COOKIE)), silent=True, site=known_site(site))
     except contracts.ContractError:
         return ""
 
@@ -196,12 +209,12 @@ def _verify(code: str, saved: dict) -> tuple[dict, str]:
 
 def _sign_in_as(saved: dict, code, error) -> None:
     """`start` 的静默确认回来了：没人登着就去密码页；有人登着（不管是谁）先结束那次登录，再去密码页。"""
-    issuer, login = saved["issuer"], saved["login"]
+    issuer, login, came = saved["issuer"], saved["login"], saved.get("came") or ""
     if error == "login_required":
-        return _redirect(_authorize(issuer, login_hint=login))
+        return _redirect(_authorize(issuer, login_hint=login, came=came))
     if saved.get("ended"):
         # 刚结束过还有人登着：不来回跳，也绝不沿用旧身份，回登录页重新填
-        return _redirect(base_url() + "/?fresh=1")
+        return _redirect(_sign_in_page(came))
     # 没给 code 的其他结果（如旧登录还有没做完的必需操作）拿不到凭据，由登录服务的退出确认页自动确认。换不到凭据也这样走：
     # 地址里带着密码（# 后面），停在本站的报错页上就露出来了，要一路跳到会抹掉它的页面。
     id_token = ""
@@ -210,13 +223,13 @@ def _sign_in_as(saved: dict, code, error) -> None:
             id_token = _verify(code, saved)[1]
         except Exception:
             frappe.logger("pearnly.identity").warning("entry: could not read the kept sign-in; ending it without a hint")
-    return _redirect(_end_session(issuer, login, id_token))
+    return _redirect(_end_session(issuer, login, id_token, came))
 
 
-def _end_session(issuer: str, login: str, id_token: str) -> str:
+def _end_session(issuer: str, login: str, id_token: str, came: str = "") -> str:
     """结束账号池里现有的登录，结束后回入口 `/?state=…` 接着登 `login`（`after_sign_out`）。"""
     token = secrets.token_urlsafe(24)
-    _store().set_value(f"pearnly_ai_switch:{token}", {"issuer": issuer, "login": login}, expires_in_sec=STATE_TTL)
+    _store().set_value(f"pearnly_ai_switch:{token}", {"issuer": issuer, "login": login, "came": came}, expires_in_sec=STATE_TTL)
     return contracts.end_session_url(_discovery(issuer)["end_session_endpoint"], back=base_url() + "/", state=token,
                                      id_token=id_token)
 
@@ -225,7 +238,8 @@ def after_sign_out(token: str) -> str:
     """旧登录结束后回到入口：接着去登录；记号不认得（过期、重复打开）返回空串，显示登录页。
     再静默确认一次而不是直接去密码页：万一没结束成，也不会沿用旧身份。"""
     saved = _take(f"pearnly_ai_switch:{token}")
-    return _authorize(saved["issuer"], silent=True, login=saved["login"], ended=True) if saved else ""
+    return _authorize(saved["issuer"], silent=True, login=saved["login"], ended=True,
+                      came=saved.get("came") or "") if saved else ""
 
 
 def _own_issuer(value) -> str:
@@ -250,7 +264,7 @@ def callback(code=None, state=None, error=None, iss=None) -> None:
         return _sign_in_as(saved, code, error)
     if error or not code:
         # 静默确认没过（登录状态已过期）或用户在登录页返回：回到入口重新填账号。
-        return _redirect(base_url() + "/?fresh=1")
+        return _redirect(_sign_in_page(saved.get("site") or saved.get("came") or ""))
     claims, _id_token = _verify(code, saved)
     sites = _billing("sites", issuer=saved["issuer"], subject=claims["sub"],
                      username=claims.get("preferred_username") or "").get("sites") or []
@@ -259,7 +273,7 @@ def callback(code=None, state=None, error=None, iss=None) -> None:
     if want:
         # 某家站点送来的：这个身份进得了就进那家；进不了（上次是另一个产品的账号，2026-11-03 CC 里切换站点先被送回原站、
         # 再点落到那家自己的登录页）就回入口登录页换账号
-        return go(want) if want in {s["site"] for s in sites} else _redirect(base_url() + "/?fresh=1")
+        return go(want) if want in {s["site"] for s in sites} else _redirect(_sign_in_page(want))
     if not sites:
         return _redirect(base_url() + "/?none=1")
     if len(sites) == 1:

@@ -30,7 +30,7 @@ def resolve(action: str, payload=None):
     payload = frappe.parse_json(payload) or {}
     try:
         if action == "issuers":
-            return {"issuers": registry.issuers_for(payload.get("login"))}
+            return {"issuers": registry.issuers_for(payload.get("login"), payload.get("site") or "")}
         if action == "sites":
             subject = str(payload.get("subject") or "").strip()
             if not subject:

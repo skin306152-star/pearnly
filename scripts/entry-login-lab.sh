@@ -34,8 +34,9 @@ case "$command" in
   up) up ;;
   setup) py entry-login-lab-keycloak.py && py entry-login-lab-sites.py ;;
   serve) serve ;;
+  members) py entry-login-lab-members.py ;;
   verify) verify "$@" ;;
-  all) up && py entry-login-lab-keycloak.py && py entry-login-lab-sites.py && serve && verify "$@" ;;
+  all) up && py entry-login-lab-keycloak.py && py entry-login-lab-sites.py && serve && py entry-login-lab-members.py && verify "$@" ;;
   down) dc down --volumes ;;
-  *) echo "usage: $0 up|setup|serve|verify|all|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|setup|serve|members|verify|all|down" >&2; exit 2 ;;
 esac

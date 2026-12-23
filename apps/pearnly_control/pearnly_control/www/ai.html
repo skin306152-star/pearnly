@@ -207,6 +207,8 @@ if(!reduce)addEventListener('pointermove',function(e){px=e.clientX;py=e.clientY;
   document.querySelectorAll('[data-toggle-password]').forEach(function(b){b.addEventListener('click',function(){
     var i=document.getElementById(b.getAttribute('data-toggle-password'));if(i)i.type=i.type==='password'?'text':'password'})});
   var form=document.getElementById('entry');if(!form)return;
+  // 从哪家公司的站点来的（?site=）：两个产品有同名的人时按那家登
+  var site=new URLSearchParams(location.search).get('site')||'';
   var input=document.getElementById('login'),pw=document.getElementById('password'),err=document.getElementById('err'),go=document.getElementById('go');
   var remember=document.getElementById('remember');remember.checked=true;try{remember.checked=localStorage.getItem('pn-remember')!=='0'}catch(e){}
   function fail(text){err.textContent=text;err.hidden=false;go.disabled=false}
@@ -215,7 +217,7 @@ if(!reduce)addEventListener('pointermove',function(e){px=e.clientX;py=e.clientY;
     if(!v){input.focus();return fail({{ _("Enter your username or email.") | tojson }})}
     go.disabled=true;if(window.pearnlyCheer)window.pearnlyCheer();
     fetch('/api/method/pearnly_control.assistant_entry.api.start',{method:'POST',credentials:'same-origin',
-      headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':{{ csrf_token | tojson }}},body:JSON.stringify({login:v})})
+      headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':{{ csrf_token | tojson }}},body:JSON.stringify({login:v,site:site})})
     .then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b}})})
     .then(function(x){if(x.ok&&x.b.message&&x.b.message.url){location.href=x.b.message.url+tail();return}
       fail({{ _("The sign-in service is not available. Try again later.") | tojson }})})

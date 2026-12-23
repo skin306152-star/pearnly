@@ -28,6 +28,14 @@ file = "apps/pearnly_core/pearnly_core/account/line_login.py"
 reason = "LINE 链接进网页的登录与绑定同步：要真身份服务与 LINE 登录；回归实验室没有身份服务。由登录实验栈 scripts/entry-login-lab.sh（真 Keycloak、假 LINE、真浏览器的 D1–D4）与 pearnly_core.account.test_line_login 候选检查守住"
 
 [[file]]
+file = "apps/pearnly_control/pearnly_control/assistant_entry/billing.py"
+reason = "计费服务给入口 fatcc.com 的内部查询（账号在哪个池、能进哪些站点）：只有入口登录时调用，要真身份服务；回归实验室没有身份服务。由登录实验栈 scripts/entry-login-lab.sh（A1–A15、B1、G1–G4）与 tests/test_assistant_entry.py 守住"
+
+[[file]]
+file = "apps/pearnly_control/pearnly_control/www/ai.html"
+reason = "入口 fatcc.com 的登录页（scripts/build-ai-entry.py 生成）：提交后要真身份服务；回归实验室没有身份服务。由登录实验栈 scripts/entry-login-lab.sh（A1–A15、B1、G1–G4，Chromium 与 WebKit）与 tests/test_assistant_entry.py 守住"
+
+[[file]]
 file = "apps/pearnly_control/pearnly_control/assistant_entry/api.py"
 reason = "智能体入口 fatcc.com 的登录接口：要真身份服务的两个账号池；回归实验室没有身份服务。由登录实验栈 scripts/entry-login-lab.sh（A1–A15、B1）与 tests/test_assistant_entry.py 守住，部署后由 e2e.erp.login / e2e.cowork.login / switch-site 实测"
 

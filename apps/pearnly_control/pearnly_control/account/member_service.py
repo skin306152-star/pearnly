@@ -11,6 +11,10 @@ The tenant row serializes member operations. Create/reset intent is durable befo
 IO; an ambiguous request cannot silently accept a different password. Keycloak's
 server HMAC ownership proof safely recovers a created account after a lost reply.
 No password or requesting user is stored.
+
+Usernames and emails are unique inside one realm, the same rule Keycloak has: people of
+different products may share one. A name already taken in the realm is refused with the
+field that collides, and leaves no record behind.
 """
 import hashlib
 import hmac
@@ -35,6 +39,8 @@ LINE_LINK = "Pearnly LINE Login Link"
 # ERP keys must stay byte-identical: ledger keys and owner stamps already exist.
 PRODUCTS = ("erp", "cowork")
 _CAPABILITY = object()
+# 没建成号的登记过了这么久，那次请求不可能还在身份服务里排着（单次请求最多等 15 秒）。
+ABANDONED_AFTER = 300
 
 
 def authorize(tenant, products=PRODUCTS):
@@ -78,6 +84,28 @@ def _pool_of(row):
     return realm_prefix(row.realm) if row.realm else config_prefix(row.product)
 
 
+def _refuse_taken(realm, email, username):
+    """同一个账号池里已登记的用户名 / 邮箱（不管哪家租户）；与身份服务同一条规则。"""
+    for field, value in (("email", email), ("username", username)):
+        if frappe.db.exists(IDENTITY, {"realm": realm, field: value}):
+            raise MemberError("conflict", field)
+
+
+def _abandoned(row, tenant, email, product):
+    """登记写了、号从来没建成的旧请求（2026-12-24 以前撞名会留下，之后换名重试一直报已存在）。
+    身份服务里确实没有它的号才算；有就照旧拒绝，不能悄悄换掉那次的密码。"""
+    if row.subject or frappe.utils.time_diff_in_seconds(frappe.utils.now(), row.creation) < ABANDONED_AFTER:
+        return False
+    owner = _digest("member-owner-v1", tenant, product, email, row.username.lower())
+    try:
+        return not MemberProvider(prefix=_pool_of(row)).lookup_owned(
+            None, email=email, username=row.username, owner=owner)
+    except MemberError as error:
+        if error.code == "conflict":  # 同名的号是别人的，不是这次请求建的
+            return True
+        raise
+
+
 def create(tenant, email, username, password, product="erp", issuer="", *, first_name="", last_name=""):
     if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9]+", username):
         raise MemberError("invalid_request")
@@ -90,29 +118,44 @@ def create(tenant, email, username, password, product="erp", issuer="", *, first
     key = _member_key(tenant, email, product)
     fingerprint = _digest("member-create-v1", key, username.lower(), password)
     existing = frappe.db.get_value(IDENTITY, key,
-        ["tenant", "product", "email", "username", "subject", "create_request_hash", "realm"],
+        ["tenant", "product", "email", "username", "subject", "create_request_hash", "realm", "creation"],
         as_dict=True, for_update=True)
     owner = _digest("member-owner-v1", tenant, product, email, username.lower())
+    if existing and (existing.tenant != tenant or existing.product != product or existing.email != email
+            or existing.username.lower() != username.lower()
+            or not hmac.compare_digest(existing.create_request_hash, fingerprint)
+            or _pool_of(existing) != pool):
+        if not _abandoned(existing, tenant, email, product):
+            raise MemberError("conflict", "email")
+        frappe.db.delete(IDENTITY, {"name": key})
+        existing = None
     if existing:
-        if (existing.tenant != tenant or existing.product != product or existing.email != email
-                or existing.username.lower() != username.lower()
-                or not hmac.compare_digest(existing.create_request_hash, fingerprint)
-                or _pool_of(existing) != pool):
-            raise MemberError("conflict")
         if existing.subject:
             provider.read_owned(existing.subject, email=email, username=existing.username, owner=owner)
             return {"subject": existing.subject, "email": email, "username": existing.username}
     else:
-        _insert({"doctype": IDENTITY, "name": key, "tenant": tenant, "product": product,
-            "email": email, "username": username, "subject": None, "create_request_hash": fingerprint,
-            "realm": provider.realm})
+        _refuse_taken(provider.realm, email, username)
+        try:
+            _insert({"doctype": IDENTITY, "name": key, "tenant": tenant, "product": product,
+                "email": email, "username": username, "subject": None, "create_request_hash": fingerprint,
+                "realm": provider.realm})
+        except (frappe.UniqueValidationError, frappe.DuplicateEntryError) as error:
+            # 查完到写之间被另一家抢先登记了（Frappe 抛错前会先弹一条英文提示，拿掉）
+            frappe.clear_last_message()
+            raise MemberError("conflict", "email" if "unique_realm_email" in str(error) else "username") from None
     frappe.db.commit()  # Retain the original create request even if Keycloak times out.
     _lock_tenant(tenant)
     subject = frappe.db.get_value(IDENTITY, key, "subject", for_update=True)
     if subject:
         provider.read_owned(subject, email=email, username=username, owner=owner)
         return {"subject": subject, "email": email, "username": username}
-    subject = provider.create(email=email, username=username, password=password, owner=owner, **names)
+    try:
+        subject = provider.create(email=email, username=username, password=password, owner=owner, **names)
+    except MemberError as error:
+        if error.field:  # 名字已是别人的，号确定没建：不留半截登记，换个名字马上能再试
+            frappe.db.delete(IDENTITY, {"name": key})
+            frappe.db.commit()
+        raise
     frappe.db.set_value(IDENTITY, key, "subject", subject)
     return {"subject": subject, "email": email, "username": username}
 
@@ -361,6 +404,7 @@ def move_members(tenant, product, issuer, *, dry_run=False):
             subject = provider.read_owned(row.subject, email=row.email, username=row.username, owner=owner)
             members.append({"email": row.email, "username": row.username, "subject": subject, "action": "kept"})
             continue
+        _refuse_taken(provider.realm, row.email, row.username)  # 新池里已登记给别家：试跑时就说出来
         found = provider.lookup_owned(None, email=row.email, username=row.username, owner=owner)
         if dry_run:
             members.append({"email": row.email, "username": row.username, "subject": found,

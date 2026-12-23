@@ -48,6 +48,7 @@ def execute(tenant=None, action=None, email=None, password=None, username="", re
     # Expected and unexpected errors stay inside this boundary. Frappe must not
     # persist a traceback with the credential-bearing request locals.
     _private_request()
+    field = ""
     try:
         result = member_service.execute(tenant, action, email, password, username, request_id,
                                         subject, line_user_id, login_channel, issuer, first_name, last_name)
@@ -55,7 +56,7 @@ def execute(tenant=None, action=None, email=None, password=None, username="", re
         _release_locks()
         return {"ok": True, **result}
     except MemberError as error:
-        code = error.code
+        code, field = error.code, error.field
     except Exception:
         code = "unavailable"
     finally:
@@ -66,7 +67,7 @@ def execute(tenant=None, action=None, email=None, password=None, username="", re
     except Exception:
         code = "unavailable"
     _release_locks()
-    return {"ok": False, "error": code}
+    return {"ok": False, "error": code, **({"field": field} if field and code == "conflict" else {})}
 
 
 def _release_locks():

@@ -1102,6 +1102,7 @@ User,ผู้ใช้
 User Agent,User Agent
 User Turn,ลำดับข้อความผู้ใช้
 "Username must contain 3–30 letters, digits, dots, underscores or hyphens.",ชื่อผู้ใช้ต้องมี 3–30 ตัว เป็นตัวอักษรอังกฤษ ตัวเลข จุด ขีดล่าง หรือขีดกลาง
+Username {0} already exists,ชื่อผู้ใช้ {0} มีอยู่แล้ว
 VAT,ภาษีมูลค่าเพิ่ม
 VAT %,อัตราภาษี %
 VAT Amount,ภาษีมูลค่าเพิ่ม
