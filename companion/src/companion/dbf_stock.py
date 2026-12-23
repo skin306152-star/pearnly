@@ -216,28 +216,6 @@ def _next_docnum(table, prefix: str, docdate_be: str, *, account_dir=None) -> st
 
 
 # 取价与批次栏共用 ``stock_costing``（库存单、调拨、销货、进货一套，K 系列 11-22）；这几个旧名留给本模块与调拨内部用
-_fifo = stock_costing.is_fifo
-
-
-def _stored_heads(account_dir, codes, rec: Optional[W.Recorder] = None) -> Dict[str, str]:
-    """各存货主档上此刻存的批号原样（STMAS.MLOTNUM，带「负」标记的照带）；主档没有批号栏时回空表（行上照旧记挂靠的批）。
-    本单新建、还在记录器里待追加的存货同样算（新档没有批号）。"""
-    out: Dict[str, str] = {}
-    table = _open(account_dir, "STMAS", dbf.READ_ONLY)
-    try:
-        if "MLOTNUM" not in {name.upper() for name in table.field_names}:
-            return out
-        for row in stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", codes):
-            code = (row.STKCOD or "").strip()
-            if code in codes:
-                out[code] = str(row.MLOTNUM or "").rstrip()
-    finally:
-        table.close()
-    for values in (rec.pending("STMAS") if rec is not None else ()):
-        code = str(values.get("STKCOD") or "").strip()
-        if code in codes:
-            out[code] = str(values.get("MLOTNUM") or "").rstrip()
-    return out
 
 
 def _lots(account_dir, keys, docdat=None) -> Dict[Tuple[str, str], Tuple[Decimal, str, str, Any]]:
@@ -265,19 +243,17 @@ def _lots(account_dir, keys, docdat=None) -> Dict[Tuple[str, str], Tuple[Decimal
     return out
 
 
-def _location_states(account_dir, keys) -> Dict[Tuple[str, str], Tuple[Decimal, Decimal]]:
-    """各 (商品, 仓) 写前的结存与货值：STLOC 的 LOCBAL 与 BEGVAL + 各期 VAL（同 ``stock_location`` 的口径）。没有这张表 / 这一行的不给。"""
-    out: Dict[Tuple[str, str], Tuple[Decimal, Decimal]] = {}
+def _location_balances(account_dir, keys) -> Dict[Tuple[str, str], Decimal]:
+    """各 (商品, 仓) 写前的结存（STLOC.LOCBAL）。没有这张表 / 这一行的不给。"""
+    out: Dict[Tuple[str, str], Decimal] = {}
     if not keys or stock_location._file(account_dir, stock_location.TABLE) is None:
         return out
     table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_ONLY)
     try:
-        values = [name for name in (field.upper() for field in table.field_names)
-                  if name == "BEGVAL" or re.fullmatch(r"VAL\d+(NY)?", name)]
         for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in keys}):
             key = ((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip())
             if key in keys:
-                out[key] = (_dec(rec.LOCBAL), sum((_dec(rec[name]) for name in values), Decimal(0)))
+                out[key] = _dec(rec.LOCBAL)
     finally:
         table.close()
     return out
@@ -578,25 +554,18 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
     perpetual = _perpetual(account_dir)  # 定期盘存账套不过账，也就不查存货科目组（验收 10-25：缺组时原来报笼统的写盘失败）
     main = account_rules.main_location(account_dir)
     places = [(match["stkcod"], stock_location.location_at(locations, index) or main) for index, match in enumerate(found)]
-    # 领用 / 调整（不含盘点 TK）照原生：取价、批次栏、分仓链都走 ``stock_costing``（与调拨、销货、进货同一套，K 系列 11-22）
-    native = not count
+    # 取价、批次栏、分仓链都走 ``stock_costing``（与调拨、销货、进货同一套，K 系列 11-22；盘点 12-23 并进来：以前盘亏按总均价、
+    # 当前批与仓货值不跟着走，之后的销货接着取错批）
     book = stock_costing.Book(account_dir, docnum, docdat, places, {match["stkcod"]: match for match in found},
-                              master_fields={"LASUPD": docdat}, rec=rec) if native else None
-    # 盘点调整 TK 照 Express 原生（实录第 9 条 TK0000001）：盘盈挂这个仓最近一次进货的那一批、取那一批的成本
-    # （S 盘先进先出 2,836 行、平均成本 96 行如此；实录 TK0000001 在平均成本账套也是批成本 45，不是这个仓的均价 50）；挂不上批次的
-    # 先进先出账套记 0（同原生），平均成本账套按商品均价（待核）。载荷带了单价就用它：ERP 只在人亲手填 / 改过单价时才带
+                              master_fields={"LASUPD": docdat}, rec=rec)
+    # 盘点 TK 照 Express 原生：盘亏（POSOPR ;）从当前批起出，同销货；盘盈（:）成为新的一批，取这个仓最近一次进货那一批的成本并在
+    # RDOCNUM 挂上它（S 盘先进先出 2,836 行、平均成本 96 行如此；实录 TK0000001 在平均成本账套也是批成本 45，不是这个仓的均价 50）；
+    # 挂不上的，先进先出的存货记 0（同原生），平均成本的按商品均价（待核）。载荷带了单价就用它：ERP 只在人亲手填 / 改过单价时才带
     # （`stock_entry._net`，11-06 审定 #5；盘点直写不带价），以人改过的价为准（主会话 11-10 定第 5 点）。明细带 PHYBAL（写后这个仓的结存）
     gains = {place for place, item in zip(places, items) if _dec(item.get("qty")) > 0}
     lots = _lots(account_dir, gains, docdat) if count else {}
-    # 盘盈行的 MLOTNUM 记写前主档那一批的原样批号（带「负」标记照带），挂靠的进货批只记 RDOCNUM（11-28 70EXP\\test 原生
-    # TK0000002：501780 写前 20261026:TK0000001 → 行记它、RDOCNUM RR0000014，原生作废主档按行原样回写）；同一件存货一张单里第二行盘盈
-    # 的写前批是前一行盘盈的新批
-    heads = _stored_heads(account_dir, {match["stkcod"] for match in found}, rec) if count and gains else {}
     has_stloc = stock_location._file(account_dir, stock_location.TABLE) is not None
-    located = _location_states(account_dir, set(places)) if count else {}
-    fifo = _fifo(account_dir)
-    balances: Dict[str, Tuple[Decimal, Decimal]] = {}  # 盘点：批次链结存（STCRD 行上的结存栏，既有写法）
-    totals: Dict[str, Tuple[Decimal, Decimal]] = {}  # 盘点：总结存（判成本、PHYBAL）
+    held = _location_balances(account_dir, set(places)) if count else {}  # 各 (存货, 仓) 的结存（PHYBAL）
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目（老账套缺的栏不写）；行记进记录器
     try:
         for seq, (item, match) in enumerate(zip(items, found), start=1):
@@ -610,77 +579,44 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             given = _dec(item.get("unit_cost")) / (units.base_qty / units.qty if units.qty else 1)  # 每包成本 → 每个库存单位
             unit = units.unit
             trn = units.qty if kind == ISSUE else (units.qty if signed >= 0 else -abs(units.qty))
-            if native:
-                line_posopr = S.STCRD_POSOPR_RECEIVE if signed > 0 and kind != ISSUE else posopr
-                if signed < 0:
-                    out = book.take(stkcod, place, abs(qty), posopr=line_posopr, seq=seq)
-                else:  # 增加用给的单价，没给是 0（原生单价格默认 0）
-                    cost = max(given, Decimal(0))
-                    out = book.add(stkcod, place, abs(qty), _q2(abs(qty) * cost), posopr=line_posopr, seq=seq, unit_cost=cost)
-                unit_cost, value = out.unit_cost, out.value
-                signed_value = -value if signed < 0 else value
-                row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_entry_row(
-                    docnum, seq, docdat, stkcod, str(item.get("name") or ""), float(trn),
-                    float(_q2(unit_cost) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
-                    rem_bal=out.fields["MREMBAL"], rem_val=out.fields["MREMVAL"], posopr=line_posopr,
-                    unit=unit, depcod=depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
-                    unit, stock_location.location_at(locations, seq - 1))
-                # 原生：明细的品名栏是单头备注（没写备注时原生写什么待实录，先照旧写品名），批次链指当前那一批、结存记写前；
-                # 增加的行成为新的一批（LOT*），NETVAL = 货值；减少的行 NETVAL 0；单价 0 的行 UNITPR / XUNITPR 空
-                row.update({"STKDES": remark or row["STKDES"], "NETVAL": float(value) if signed > 0 else 0.0, **out.fields})
-                stock_units.stamp(row, units if kind != ISSUE else stock_units.Units(units.unit, units.factor, units.qty,
-                                                                                      abs(units.base_qty)))
-                if units.factor != 1:
-                    row["UNITPR"] = float(_q2(unit_cost * units.factor))  # 交易单位（每包）的单价，同 Express 原生
-                row["XUNITPR"] = float(unit_cost.quantize(Decimal("0.0001"), ROUND_HALF_UP))  # 原生库存单位单价 4 位小数
-                rec.append("STCRD", _filtered(table, row))
-                if moves is not None:
-                    moves.append(stock_location.move(row, move_kind))
+            if count:
+                line_posopr = S.STCRD_POSOPR_COUNT if signed > 0 else S.STCRD_POSOPR_COUNT_LOSS
             else:
-                bal, val = balances.get(stkcod, (_dec(match["mrembal"]), _dec(match["mremval"])))
-                tot_bal, tot_val = totals.get(stkcod, (_dec(match["totbal"]), _dec(match["totval"])))
-                now = {**match, "totbal": tot_bal, "totval": tot_val}
-                unit_cost = given if (signed > 0 and given > 0) else _cost(account_dir, now)
-                lot = lots.get(place) if signed > 0 else None
-                if signed > 0 and given <= 0:
-                    unit_cost = lot[0] if lot else Decimal(0) if fifo else _cost(account_dir, now)
-                value = _q2(abs(qty) * unit_cost)
-                signed_value = -value if signed < 0 else value
-                new_bal, new_val = bal + signed, _q2(val + signed_value)
-                balances[stkcod] = (new_bal, new_val)
-                totals[stkcod] = (tot_bal + signed, _q2(tot_val + signed_value))
-                row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_entry_row(
-                    docnum, seq, docdat, stkcod, str(item.get("name") or ""), float(trn),
-                    float(_q2(unit_cost) if unit_cost else 0), val=float(signed_value),
-                    rem_bal=float(new_bal), rem_val=float(new_val), posopr=posopr,
-                    unit=unit, depcod=depcod, accnumdr="", accnumcr=account),
-                    unit, stock_location.location_at(locations, seq - 1))
-                stock_units.stamp(row, units)
-                if units.factor != 1:
-                    row["UNITPR"] = float(_q2(unit_cost * units.factor))  # 交易单位（每包）的单价，同 Express 原生
-                place_qty, place_val = located.get(place, (Decimal(0), Decimal(0)))
-                located[place] = (place_qty + signed, place_val + signed_value)
-                # 原生：MREMBAL / MREMVAL 是写前结存，FLAG 5，PHYBAL 写后这个仓的结存，没有对方科目与品名
-                # PHYBAL：这个仓写后的结存；账套没有 STLOC（不分仓）时就是商品主档写后的结存（复核 10-26）
-                row.update({"FLAG": S.STCRD_FLAG_COUNT, "PHYBAL": float(place_qty + signed if has_stloc else tot_bal + signed),
-                            "MREMBAL": float(bal),
-                            "MREMVAL": float(val), "ACCNUMCR": "", "STKDES": "", "NETVAL": float(signed_value)})
+                line_posopr = S.STCRD_POSOPR_RECEIVE if signed > 0 and kind != ISSUE else posopr
+            lot = lots.get(place) if signed > 0 else None
+            if signed < 0:
+                out = book.take(stkcod, place, abs(qty), posopr=line_posopr, seq=seq)
+            else:  # 增加用给的单价；没给的，盘盈取挂的那一批的，其余是 0（原生单价格默认 0）
+                cost = max(given, Decimal(0))
+                if count and not cost:
+                    cost = lot[0] if lot else Decimal(0) if book.methods[stkcod] == stock_chain.FIFO else \
+                        _cost(account_dir, book.now(stkcod))
+                out = book.add(stkcod, place, abs(qty), _q2(abs(qty) * cost), posopr=line_posopr, seq=seq, unit_cost=cost)
+            unit_cost, value = out.unit_cost, out.value
+            signed_value = -value if signed < 0 else value
+            row = account_rules.localize_stcrd(account_dir, S.stcrd_stock_entry_row(
+                docnum, seq, docdat, stkcod, str(item.get("name") or ""), float(trn),
+                float(_q2(unit_cost) if unit_cost else 0), val=float(value if kind == ISSUE else signed_value),
+                rem_bal=out.fields["MREMBAL"], rem_val=out.fields["MREMVAL"], posopr=line_posopr,
+                unit=unit, depcod=depcod, accnumdr=account if kind == ISSUE else "", accnumcr=account if kind != ISSUE else ""),
+                unit, stock_location.location_at(locations, seq - 1))
+            # 原生：明细的品名栏是单头备注（没写备注时原生写什么待实录，先照旧写品名），批次链指当前那一批、结存记写前；
+            # 增加的行成为新的一批（LOT*），NETVAL = 货值；减少的行 NETVAL 0；单价 0 的行 UNITPR / XUNITPR 空
+            row.update({"STKDES": remark or row["STKDES"], "NETVAL": float(value) if signed > 0 else 0.0, **out.fields})
+            stock_units.stamp(row, units if kind != ISSUE else stock_units.Units(units.unit, units.factor, units.qty,
+                                                                                  abs(units.base_qty)))
+            if units.factor != 1:
+                row["UNITPR"] = float(_q2(unit_cost * units.factor))  # 交易单位（每包）的单价，同 Express 原生
+            row["XUNITPR"] = float(unit_cost.quantize(Decimal("0.0001"), ROUND_HALF_UP))  # 原生库存单位单价 4 位小数
+            if count:  # 原生盘点：FLAG 5、没有对方科目与品名；PHYBAL 写后这个仓的结存（没有 STLOC 就是主档写后的结存，复核 10-26）
+                held[place] = held.get(place, Decimal(0)) + signed
+                row.update({"FLAG": S.STCRD_FLAG_COUNT, "ACCNUMCR": "", "STKDES": "",
+                            "PHYBAL": float(held[place] if has_stloc else book.total_balance(stkcod))})
                 if lot:
-                    link = f"{lot[1]:<12}{lot[2]}"
-                    row.update({"RDOCNUM": link, "MLOTNUM": f"{lot[3]:%Y%m%d}{S.STCRD_POSOPR_PURCHASE}{link}",
-                                "LOTBAL": float(qty), "LOTVAL": float(value), "LUNITPR": float(stock_chain.lot_price(value, qty))})
-                if signed > 0 and stkcod in heads:
-                    row["MLOTNUM"] = heads[stkcod] or stock_chain.row_head("", bal)
-                rec.append("STCRD", _filtered(table, row))
-                if moves is not None:
-                    moves.append(stock_location.move(row, move_kind))
-                # 原生盘点：主档的最后变动日记这一天，盘盈那一行成了这件品最新的一批（MLOTNUM = 日期 + ':' + 单号行号）
-                master = {"LASUPD": docdat}
-                if signed > 0:
-                    master["MLOTNUM"] = stock_costing.lot_number(docdat, S.STCRD_POSOPR_COUNT, docnum, seq)
-                    if stkcod in heads:
-                        heads[stkcod] = master["MLOTNUM"]
-                stock_sale.move_stmas(account_dir, stkcod, signed, signed_value, fields=master, rec=rec)
+                    row["RDOCNUM"] = f"{lot[1]:<12}{lot[2]}"
+            rec.append("STCRD", _filtered(table, row))
+            if moves is not None:
+                moves.append(stock_location.move(row, move_kind))
             total += signed_value
             if value and perpetual:
                 inventory_account = stock_sale.stock_accounts(account_dir, match.get("acccod") or "")[0]
@@ -688,7 +624,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
         table.close()
-    if book is not None and book.by_place and chain_out is not None:
+    if book.by_place and chain_out is not None:
         after, values = book.chain_writes()
         chain_out.update({"after": after, "values": values})
     head = _open(account_dir, "STTRN", dbf.READ_ONLY)
