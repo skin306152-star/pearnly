@@ -5,8 +5,10 @@
 发版步骤调用合入前没跑的脚本、合入前写的步骤不存在，都要红；预检的全套流程、候选车道、欠账策略判定。
 """
 import copy
+import hashlib
 import importlib.util
 import io
+import json
 import os
 import sys
 import unittest
@@ -276,6 +278,73 @@ class JudgeTest(unittest.TestCase):
         gh = FakeGitHub(checks={head: [only_offline]})
         status, note = self.preflight(gh).j_candidate_lane({"lane": "snapshot"})
         self.assertEqual(status, pf.MISS, note)
+
+    def ocr(self, records, *, now="new", released="old", **registry):
+        """识别代码在本提交、上一个发布标记上的内容号与登记表都给定，判识别真读评测这一关。"""
+        reg = {"paths": ["a", "b"], "evals": {"slip-buyer": "小票", "load": "压测"}, "records": records, **registry}
+        real = pf.show, pf.tree_of, pf.Preflight.previous_release
+        try:
+            pf.show = lambda ref, path: json.dumps(reg) if path == pf.OCR_EVALS else real[0](ref, path)
+            pf.tree_of = lambda ref, path: released if ref == "rel" else now
+            pf.Preflight.previous_release = lambda _self: "rel"
+            check = self.preflight(FakeGitHub())
+            marks = {tree: hashlib.sha256(f"a {tree}\nb {tree}".encode()).hexdigest()[:16] for tree in (now, released)}
+            for row in records:
+                row["fingerprint"] = marks.get(row["fingerprint"], row["fingerprint"])
+            return check.judge("ocr-paid-evals")
+        finally:
+            pf.show, pf.tree_of, pf.Preflight.previous_release = real
+
+    WAIVED = {"status": "waived", "by": "用户", "date": "2026-12-23", "quote": "先过", "scope": "这一批", "todo": "待测待补"}
+
+    def test_ocr_unchanged_since_the_release_is_inherited(self):
+        self.assertEqual(self.ocr([], now="same", released="same")[0], pf.INHERIT)
+
+    def test_ocr_changed_without_a_record_is_red(self):
+        status, note = self.ocr([])
+        self.assertEqual(status, pf.MISS)
+        self.assertIn("小票", note)
+        self.assertIn("压测", note)
+        one = [{"eval": "load", "fingerprint": "new", "status": "passed", "evidence": "150/150"}]
+        status, note = self.ocr(one)
+        self.assertEqual(status, pf.MISS)
+        self.assertNotIn("压测", note)
+
+    def test_ocr_changed_with_results_is_satisfied(self):
+        rows = [{"eval": key, "fingerprint": "new", "status": "passed", "evidence": "记录 x"} for key in ("slip-buyer", "load")]
+        self.assertEqual(self.ocr(rows)[0], pf.SAT)
+        self.assertEqual(self.ocr([{**row, "evidence": ""} for row in rows])[0], pf.MISS)  # 只写「过了」不算
+
+    def test_ocr_waiver_shows_who_and_when_and_dies_with_the_code(self):
+        rows = lambda mark: [{**self.WAIVED, "eval": key, "fingerprint": mark} for key in ("slip-buyer", "load")]
+        status, note = self.ocr(rows("new"))
+        self.assertEqual(status, pf.WAIVED)
+        self.assertIn("已豁免（用户 2026-12-23）", note)
+        self.assertEqual(self.ocr(rows("new"), now="new", released="new")[0], pf.WAIVED)  # 上线以后没补测，仍显示
+        self.assertEqual(self.ocr(rows("old"))[0], pf.MISS)   # 识别代码又改了：失效
+        self.assertEqual(self.ocr(rows(""))[0], pf.MISS)      # 没绑定代码
+        for field in pf.WAIVER_FIELDS:                        # 少写一栏都不算
+            self.assertEqual(self.ocr([{**row, field: ""} for row in rows("new")])[0], pf.MISS, field)
+
+    def test_ocr_registry_missing_is_red(self):
+        for broken in ({"evals": None}, {"evals": {}}, {"paths": []}):   # 清空清单不能当成都过了
+            self.assertEqual(self.ocr([], released="new", **broken)[0], pf.MISS, broken)
+        self.assertEqual(self.ocr([], now="", released="")[0], pf.MISS)  # 登记的代码路径不存在（搬了家）
+
+    def test_the_registered_waivers_are_complete(self):
+        reg = json.loads((ROOT / pf.OCR_EVALS).read_text(encoding="utf-8"))
+        for row in reg["records"]:
+            self.assertIn(row["eval"], reg["evals"])
+            need = pf.WAIVER_FIELDS if row["status"] == "waived" else ("evidence",)
+            self.assertTrue(all(row.get(field) for field in need), row)
+        self.assertEqual([path for path in reg["paths"] if not (ROOT / path).exists()], [])
+
+    def test_a_waiver_is_printed_apart_and_does_not_block(self):
+        gate = {"product": "server", "title": "识别", "remedy": "补测", "duration": "x", "needs": "y"}
+        text = pf.render(self.preflight(FakeGitHub()), [("g", gate, pf.WAIVED, "压测 已豁免（用户 2026-12-23）")])
+        self.assertIn("**已豁免（待测待补）**", text)
+        self.assertIn("已豁免、没有测过（写进部署记录）：压测", text)
+        self.assertIn("结论：可发", text)
 
     def test_debt_policy(self):
         real = pf.matrix_status
