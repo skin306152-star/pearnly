@@ -29,7 +29,7 @@ const DIALOG_FIELDS = ['product_name', 'code', 'internal_code', 'code_value', 'u
   'attribute', 'unit_price', 'default_cost', 'min_stock',
   'vat_applicable', 'image_url'];
 
-function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on = async () => null } = {}) {
+function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on = async () => null, can_edit = true } = {}) {
   const calls = [], messages = [], routes = [], successes = [], scans = [], sounds = [];
   const rows = [];
   const customButtons = element();
@@ -42,7 +42,7 @@ function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on 
     // 就地新建 / 打开的编辑器登记处（core `link.js` 先建好，页面脚本往里挂）。
     link_editors: {},
     // 普通公司（不按台管理）、没接 Express、有物料修改权的人。
-    can_edit_master: () => true,
+    can_edit_master: () => can_edit,
     unit_tracking: () => Boolean(unit_kind),
     unit_kind: () => unit_kind,
     express_company: () => false,
@@ -210,6 +210,9 @@ const row = (product_name, extra = {}) => ({ product_name, vat_applicable: 1,
     assert.equal(creates(units).length, 2);
     assert.deepEqual(units.routes.at(-1), ['pearnly-products']);
   }
+  const creator = boot({ unit_kind: 'vehicle', can_edit: false });
+  await creator.ready();
+  assert.ok(!creator.tableField.fields.some(field => field.fieldname.includes('serial')), '只能新建、不能改物料的人不出按台（同弹窗）');
   console.log('PASS unit-tracked items created here are tracked, as in the dialog');
 
   // 6) 扫码 = 新加一行并把码写进那一行（码型跟着解码器给的结果）。
