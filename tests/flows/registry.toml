@@ -3166,6 +3166,19 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.pos.day-item-unit"
+title = "ERP 收银日汇总：新物料的单位没人写过就停下选一次、选过都照用；按包装卖的新物料换成基本单位交（12-23）"
+module = "scripts/flows/erp_pos_day_item_unit.py"
+start = "/desk/pearnly-cashier"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pos_day.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/ticket_units.py",
+]
+
+[[flow]]
 id = "erp.express.new-item-pack"
 title = "ERP 定好包装换算的新物料随单新建：写进 Express 的是基本单位与换好的数量，主档同步后包装换算还在（12-23 D-61）"
 module = "scripts/flows/erp_new_item_pack.py"
