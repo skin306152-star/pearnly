@@ -84,7 +84,7 @@ class LabStart(unittest.TestCase):
         self.git(self.other, "add", "-A")
 
     def git(self, tree, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=tree, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "core.quotepath=off", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=tree, check=True, capture_output=True)
 
     def tree(self, name):
         tree = self.fake / name
