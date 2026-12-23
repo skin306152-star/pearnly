@@ -339,10 +339,11 @@ def _refresh(doc, rows) -> None:
         r = found.get(row.doc_id) or {}
         state = r.get("state")
         if state in ("saved", "not_done", "cancelled", "queued"):
-            row.state = state
             # 没录成的单号是账本里留下的那张未存完的（产品按最近一次回执给）：没给就是没留下，不留上一次的号
             row.docnum = str(r.get("docnum") or (row.docnum if state != "not_done" else "") or "")
-            row.reason = str(r.get("reason") or "")[:REASON_MAX] if state == "not_done" else row.reason
+            # 有了别的结论，「结果不明 / 已有一件」就不成立了：留着的话步骤行照旧写结果不明（12-23）
+            row.reason = str(r.get("reason") or "")[:REASON_MAX] if state == "not_done" else "" if _may_land(row) else row.reason
+            row.state = state
             # 排着的被同一份账套里哪张结果不明的单挡着（产品给 {ref, party}）：页面写成「单号 · 对方 · 结果不明」
             blocker = r.get("blocked_by") if state == "queued" and isinstance(r.get("blocked_by"), dict) else {}
             row.blocked_by = " · ".join(str(blocker.get(k) or "") for k in ("ref", "party") if blocker.get(k))[:140]

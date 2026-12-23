@@ -52,6 +52,13 @@ feed(result("r2", 6, { doc_id: "P:1", state: "saved", docnum: "RR0000679" }, fal
 assert.equal(state.messages.length, stopped.count);
 assert.notEqual(key(), queued);
 assert.deepEqual([...enteredDocs(state.messages)], [["P:1", "RR0000679"]]);
+// 收卡那条没推到、任务已停下来：服务端没列的那张收掉不画，列着的留着；别的任务、普通提问卡不动
+const ask = (id: string, name = "operator_choose") => ({ type: "agent.custom_tool_use", id, name, processed_at: at(5), input: { task: "t", docs: [] } });
+let cards = initialProjection();
+for (const event of [ask("pop_t_round_1"), ask("pop_t_round_2"), ask("pop_x_round_1"), ask("sevt_ask", "ask_user"),
+  { type: "session.status_idle", id: "pop_t_st_act_9", processed_at: at(9), stop_reason: { type: "requires_action", event_ids: ["pop_t_round_2"] } }] as any[]) cards = applyEvent(cards, event);
+const closed = cards.messages.flatMap((m: any) => m.content).filter((p: any) => p.result?.text === '{"merged":true}').map((p: any) => p.toolCallId);
+assert.deepEqual(closed, ["pop_t_round_1"]);
 // 模型在说话（别的消息变了）不算：不为它重取
 const settled = key();
 feed({ type: "agent.message", id: "sevt_1", processed_at: at(8), content: [{ type: "text", text: "好的" }] });
