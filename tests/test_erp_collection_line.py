@@ -731,7 +731,8 @@ class Steps(Base):
         self.tap("a=col&s=start")
         before = dict(self.payload())
         self.tap("a=col&s=method&v=%40cash")
-        self.assertEqual((self.last_text().splitlines()[0], self.step()), ("Choose the customer", "customer"))
+        # 先说一句已失效（同采购、销售），同一次回复里接着当前这一步
+        self.assertEqual((self.last_text().splitlines()[:2], self.step()), (["This option is no longer current", "Choose the customer"], "customer"))
         self.assertEqual(self.payload(), before)
         self.to_invoices(("IV1",))
         self.tap("a=col&s=customer&v=" + C1)  # 方式那一步点了客户按钮：再问方式
@@ -922,8 +923,12 @@ class Amounts(Base):
         self.tap("a=col&s=invoices&v=done")
         self.assertEqual(self.step(), "method")
         for data in old:
+            sent = len(LINE.replies)
             self.tap_old(data)
-            self.assertEqual(self.step(), "method")
+            self.assertEqual((self.step(), len(LINE.replies) - sent), ("method", 1))
+            self.assertEqual([message.get("text", "").splitlines()[0] for message in self.last()][0], "This option is no longer current")
+        self.pick("Cash")   # 点眼前的不说这句
+        self.assertNotIn("no longer current", self.last_text())
 
     def test_an_invoice_card_open_since_before_the_numbers_is_shown_again(self):
         """这版上线时正停在选发票卡上：卡上的按钮没带号，点了重出一张能点的卡，不卡住。"""

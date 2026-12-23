@@ -309,7 +309,7 @@ def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
             return _text(reply_token, _(EXPIRED))  # 会话过期 / 已结束：不是「旧步骤」
         handler = _ANSWERS.get(step)
         if handler is None or _STEP_OF.get(step, step) != payload["step"] or not _this_time(step, params, payload):
-            return _repeat(line_user_id, payload, reply_token)  # 旧步骤、旧一次提问的按钮：吃下、照当前这一步再问（同 DMS）
+            return _stale(line_user_id, payload, reply_token)  # 旧步骤、旧一次提问的按钮：说一句已失效、照当前这一步再问
         handler(line_user_id, payload, value, reply_token)
 
 
@@ -324,12 +324,12 @@ def _this_time(step, params, payload) -> bool:
 
 
 def _cancel_step(line_user_id, turn, reply_token):
-    """【取消】只认最新那条消息上的（步号对得上）；取消时这一笔没放行的草稿一并作废。旧消息上的照当前这一步再问，不动正在录的。"""
+    """【取消】只认最新那条消息上的（步号对得上）；取消时这一笔没放行的草稿一并作废。旧消息上的说一句已失效、照当前这一步再问，不动正在录的。"""
     payload = payload_of(line_user_id)
     if not payload.get("step"):
         return _text(reply_token, _(EXPIRED))
     if not turn or turn != payload.get("turn"):
-        return _repeat(line_user_id, payload, reply_token)
+        return _stale(line_user_id, payload, reply_token)
     _discard(payload.get("name"))
     _clear(line_user_id)
     _text(reply_token, _("Cancelled"))
@@ -1269,6 +1269,13 @@ def ask_again(line_user_id, user) -> list:
     except Exception:
         frappe.log_error(title="ERP LINE collection ask again failed", message=frappe.get_traceback()[-1500:])
         return []
+
+
+def _stale(line_user_id, payload, reply_token):
+    """点了旧消息上的按钮：先说这个选项已失效（同采购、销售 `line_flow.answer`），再照当前这一步问；放在同一次回复里。"""
+    frappe.local.pearnly_collection_prefix = [*(getattr(frappe.local, "pearnly_collection_prefix", None) or []),
+                                              {"type": "text", "text": _(STALE)}]
+    return _repeat(line_user_id, payload, reply_token)
 
 
 def _repeat(line_user_id, payload, reply_token):
