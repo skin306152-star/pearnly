@@ -24,7 +24,6 @@ from pearnly_core.cc_desktop.wire import ack_rules, link_contracts
 from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import choices as choice_rules, line_basis, pack_lines
-from pearnly_core.mrerp import item_units
 
 from pearnly_erp_portal.express import book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry
 from pearnly_erp_portal.masters import company as companies, document_department
@@ -366,7 +365,7 @@ def _lines(doctype, doc):
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
                     **(pack_lines.pack(base, factor) if factor and not code else {}),  # 随单新建时按基本单位交（12-23 D-61）
-                    **({item_units.TABLE: _unit_table(product, tables.get(line.product), unit, factor)} if line.product in tables else {}),
+                    **({pack_lines.TABLE: _unit_table(product, tables.get(line.product), unit, factor)} if line.product in tables else {}),
                     **({"vat_exempt": True} if exempt_rates and not _rate(line) > 0 else {}),
                     **stock_entry.remarks_of(units.get(index), product)})
     return out

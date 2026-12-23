@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, Mapping
 from pearnly_core.express_rules.push import book_questions as rules
 
 KEY = "stock_pack"
+TABLE = "unit_table"  # 行上带的物料单位表 ``[[单位, 几个基本单位], …]``：只给账本是 MR.ERP 的（换算由 MR.ERP 规则那边做），写 Express 不用
 _PRICE = Decimal("0.0001")
 _COST = Decimal("0.0000000001")  # 10 位：每箱 100、一箱 12 个，乘回来仍是 100
 
@@ -64,4 +65,4 @@ def settle(payload: Dict[str, Any], is_new: Callable[[Mapping[str, Any]], bool])
     return payload
 
 
-__all__ = ["KEY", "in_base", "of", "pack", "settle", "unit_text"]
+__all__ = ["KEY", "TABLE", "in_base", "of", "pack", "settle", "unit_text"]

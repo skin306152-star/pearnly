@@ -32,7 +32,6 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import codes as code_rules
-from pearnly_core.mrerp.item_units import ITEM_UNITS, STORED_MAX
 
 # 字段 → 从哪个 JSON 键读（多个模块的接口给的是同一张表，先到先用）。
 SOURCES: Dict[str, Tuple[str, ...]] = {
@@ -172,6 +171,8 @@ def known_codes(payload: Optional[Dict[str, Any]], key: str = "inpdupdata") -> D
 
 
 ITEMS = "items"  # 这份账套已有哪些物料的记号串（`new_units.item_marks`），只用来判「这件要不要新建」
+# 推送时读过单位的那几件 ``{物料代码: 单位}``（形状见 `mrerp.item_units`，D-80），只留最近的一批
+ITEM_UNITS, ITEM_UNITS_MAX = "item_units", 500
 # 导入停在「通用费用物料用哪个单位」时记下的标记：单位默认值只有它用得上，停过才问（`view`）；货品单不为它多问一题（12-23）
 EXPENSE_UNIT = "expense_unit"
 
@@ -432,7 +433,7 @@ def observe(raw: Any, account: str, fields: Optional[Dict[str, List[Dict[str, st
         if isinstance((fields or {}).get(ITEM_UNITS), dict):
             # 物料的单位按件并：这次读到的盖掉旧的、排到最后，只留最近的一批（只用来在开始前先问，写入时照现读的）
             kept = {**{k: v for k, v in (entry["fields"].get(ITEM_UNITS) or {}).items() if k not in fields[ITEM_UNITS]}, **fields[ITEM_UNITS]}
-            entry["fields"][ITEM_UNITS] = dict(list(kept.items())[-STORED_MAX:])
+            entry["fields"][ITEM_UNITS] = dict(list(kept.items())[-ITEM_UNITS_MAX:])
         if isinstance((fields or {}).get("suggested"), dict):
             # 按字段并：这次没抽样的那类档案的结论留着；抽过、没有多数的（空串）去掉
             merged = {**(entry["fields"].get("suggested") or {}), **fields["suggested"]}
@@ -480,7 +481,7 @@ def view(raw: Any, observed: Any, account: str) -> Dict[str, Any]:
             "error_at": entry.get("error_at"), "fields": fields}
 
 
-__all__ = ["EXPENSE_UNIT", "ITEMS", "ACCOUNT_FIELDS", "CHANGED", "CHOICE_REQUIRED", "DEPOSIT_ACCOUNT_NAME", "DISCOUNT_ACCOUNT_NAME",
+__all__ = ["EXPENSE_UNIT", "ITEMS", "ITEM_UNITS", "ITEM_UNITS_MAX", "ACCOUNT_FIELDS", "CHANGED", "CHOICE_REQUIRED", "DEPOSIT_ACCOUNT_NAME", "DISCOUNT_ACCOUNT_NAME",
            "DOCUMENT_DIRECTIONS", "FIELDS", "FIELDS_FOR_DIRECTION", "REFERENCE",
            "SAMPLE_COLUMNS", "SUGGESTED", "WEB_DEFAULT", "head_branch_id", "parse_company_tax", "parse_head_branch", "parse_stock_negative",
            "rule_default", "sampled", "suggest",
