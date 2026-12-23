@@ -156,6 +156,12 @@ for answer in ("claim", "expense"):
 one("sales", {{}})
 n = one("sales", empty); q, stop = kinds(asked(n, mr_conn, K)), push(n, mr_conn, K)
 say(n, "party", {CLIENT!r}, mr_conn, K); out["sell"] = [q, stop, push(n, mr_conn, K)]
+# 点进去就弹的那张（停在要选择）；打一个没出现过的客户名称
+n = one("sales", empty); push(n, mr_conn, K); out["web"] = n
+n = one("sales", empty); asked(n, mr_conn, K)
+found = precheck_source.search("", n, "parties", "ร้านใหม่ ทดลอง", 0, 20)["options"]; frappe.db.rollback()
+if found: say(n, "party", found[-1]["code"], mr_conn, K)
+out["typed"] = [found, push(n, mr_conn, K)]
 out["named"] = push(one("sales", {{"buyer_tax": "", "payment_method": "เครดิต 30 วัน"}}), mr_conn, K)
 out["walk_in"] = push(one("sales", {{**empty, "document_type": "receipt"}}), mr_conn, K)
 print(json.dumps(out, default=str))
@@ -190,11 +196,25 @@ await until(()=>!d.display, 20000); await until(()=>!document.querySelector('.fr
 return {{}};"""
 
 
+def _entry(record):
+    return JS + f"""
+frappe.pearnly.intake_choice=null;
+frappe.set_route('pearnly-intake', 'new', {js_value(record)});
+const d=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.c0&&cur_dialog, 25000);
+if(!d) return {{error:'no question'}};
+await sleep(400);
+await d.set_value('c0', 'ร้านใหม่ ทดลอง'); await sleep(300);
+const seen={{kept: d.get_value('c0'), options: (d.fields_dict.c0.df.options||[]).map(o=>o.value===undefined?o:o.value)}};
+d.hide(); await sleep(500);
+return seen;"""
+
+
 def steps(params, camera_code=None):
     return [{"name": "缺买方", "shot": True, "file": "1-buyer", "js": _submit(params["web_buy"])},
             {"name": "答抵扣", "js": _answer("claim")},
             {"name": "缺客户", "shot": True, "file": "2-customer", "js": _submit(params["web_sell"])},
-            {"name": "答客户", "js": _answer("C-1")}]
+            {"name": "答客户", "js": _answer("C-1")},
+            {"name": "MR.ERP 点进去就弹题", "shot": True, "file": "3-mrerp-entry", "js": _entry(params["mrerp"]["web"])}]
 
 
 def judge(params, results, camera_code=None):
@@ -236,6 +256,10 @@ def judge(params, results, camera_code=None):
         {"case": "MR.ERP 缺客户：问、没答停下；选了客户 → 赊销、记到它", "seen": m["sell"],
          "ok": m["sell"][0] == [["party", ""]] and m["sell"][1] == {"stop": "choice_needed:party"}
          and (m["sell"][2].get("menu"), m["sell"][2].get("party")) == (["sales_credit"], CLIENT)},
+        {"case": "MR.ERP 停在要选择的票点进去就弹题，能打没出现过的客户名称", "seen": seen.get("MR.ERP 点进去就弹题") or {},
+         "ok": (seen.get("MR.ERP 点进去就弹题") or {}).get("kept") == "ร้านใหม่ ทดลอง"},
+        {"case": "MR.ERP 客户没出现过：搜索给出打的名称，选了按它建客户、仍是赊销", "seen": m["typed"],
+         "ok": [row["name"] for row in m["typed"][0]] == ["ร้านใหม่ ทดลอง"] and m["typed"][1].get("menu") == ["sales_credit"]},
         {"case": "MR.ERP 有名字没税号、写明赊 30 天：赊销，不变成现销", "seen": m["named"], "ok": m["named"].get("menu") == ["sales_credit"]},
         {"case": "MR.ERP 收据散客：照旧现销", "seen": m["walk_in"], "ok": m["walk_in"].get("menu") == ["sales_cash"]},
     ]

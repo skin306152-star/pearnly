@@ -1161,7 +1161,7 @@
 			try {
 				const rows = (await p.call(CONNECTIONS + "records", {limit: 100})) || [];
 				const target = resolve_target(record, rows);
-				if (target.connection?.adapter !== "express" || !target.args.account_set_key) return;
+				if (!["express", "mrerp"].includes(target.connection?.adapter) || !target.args.account_set_key) return;
 				const view = await p.call(PUSH + "choices", {history: record.name, connection: target.connection.name,
 					account_set_key: target.args.account_set_key, options: "none"});
 				if (view?.wait || !(view?.needed || []).length || current?.name !== record.name) return;
