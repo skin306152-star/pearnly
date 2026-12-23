@@ -75,8 +75,8 @@
 				...(state.ocr_review ? {ocr_review: state.ocr_review} : {}),
 				// 小票 / 简易税票还没定「抵不抵」：交给服务端按 Tax Invoice 勾选重排「不可抵扣的增值税」行并按供应商记住（用户 12-03）
 				...(state.slip_vat ? {slip_vat: state.slip_vat} : {}),
-				// 到期日有默认值：收单带来票面的才写进账本（`purchasing.amendment.due_of`）
-				...(doc.due_given ? {due_given: 1} : {}),
+				// 到期日有默认值：收单带来票面的、或人改过的（与打开时显示的不同）才写进账本（`purchasing.amendment.due_of`）
+				...(doc.due_given || (values.due_date || "") !== state.due_shown ? {due_given: 1} : {}),
 				// 入不入库、认不到的物料新建与否按行定（11-06 按行选物料与库存），不再交整张的开关
 				source: state.source || doc.source || "web", ...values,
 				department: p.department.value(values), lines};
