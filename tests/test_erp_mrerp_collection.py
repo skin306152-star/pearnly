@@ -637,7 +637,7 @@ class SwitchedOn(unittest.TestCase):
         self.assertTrue(ledger.withdraw(doc))
         saved = DB.table("ERP Collection")["COL261116-AB12"]
         self.assertEqual((saved["status"], saved["reason"], saved["docnum"]),
-                         (contracts.WITHDRAWN, "express.voided_after_write", "FR1116-COL261116-AB12"))
+                         (contracts.WITHDRAWN, "mrerp.voided_after_write", "FR1116-COL261116-AB12"))
         facts = ledger.voided_facts(_get_doc("ERP Collection", "COL261116-AB12"))
         self.assertEqual({k: facts[k] for k in ("docnum", "menu", "invoices", "total")},
                          {"docnum": "FR1116-COL261116-AB12", "menu": "รับชำระหนี้",
@@ -750,7 +750,7 @@ class ConclusionConflict(unittest.TestCase):
         cases = (
             ({"status": "success", "docnum": "FR1"}, unknown, (contracts.WRITTEN, "", "FR1")),
             ({"status": "success", "docnum": "FR2"}, {"status": contracts.WITHDRAWN, "reason": ""},
-             (contracts.WITHDRAWN, "express.voided_after_write", "FR2")),
+             (contracts.WITHDRAWN, "mrerp.voided_after_write", "FR2")),
             ({"status": "failed", "reason": "ERR_BOOM"}, {"status": contracts.WITHDRAWN, "reason": ""},
              (contracts.WITHDRAWN, "", "")),
             ({"status": "failed", "reason": "ERR_BOOM"}, unknown, (unknown["status"], unknown["reason"], "")),
@@ -785,7 +785,7 @@ class ConclusionConflict(unittest.TestCase):
                     self.assertTrue(ledger.withdraw(_get_doc("ERP Collection", "COL261116-AB12")))
                     saved = DB.table("ERP Collection")["COL261116-AB12"]
                     self.assertEqual((saved["status"], saved["reason"], saved["docnum"]),
-                                     (contracts.WITHDRAWN, "express.voided_after_write", docnum))
+                                     (contracts.WITHDRAWN, "mrerp.voided_after_write", docnum))
 
     def test_the_poll_rechecks_under_the_lock_before_turning_a_write_unknown(self):
         """巡检普通读列出一笔超时的「写入中」，此间导入刚记成已写入：修前盖成结果不明；修后加锁按现值复核、不动。仍超时的照旧改。"""

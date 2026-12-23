@@ -169,6 +169,7 @@ EXITS: Dict[str, Dict[str, Any]] = {
     "express.pos_refund_original_manual": act("check_in_ledger", "p3"),  # 原单是人手工处理的：退货也要手工处理
     "VOID_DOCUMENT_CHANGED": act("check_in_ledger", "p4"),               # 作废库存单：原单被改过 / 找不到
     "VOID_DOCUMENT_NOT_FOUND": act("check_in_ledger", "p4"),
+    "mrerp.voided_after_write": act("check_in_ledger", "p2"),            # 同下，账本是 MR.ERP 的
     "express.voided_after_write": act("check_in_ledger", "p2"),          # ERP 已作废但 Express 里已写成：人去 Express 处理
     "collection.not_withdrawable": act("check_in_ledger", "p1"),         # 已写进 Express 的收款撤不了：在 Express 原生作废
     # 电脑 / 设置（D 类）：一句「在哪台电脑、哪里设」+ 再试

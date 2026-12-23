@@ -22,7 +22,12 @@ LOCKED = {
 }
 # 接了 Express 的公司（有 express_book）：抬头的名称、地址、电话以 Express 账套为准，同步时覆盖（主会话 10-26，打印抬头取自这里）
 COMPANY_LOCKED = ("company_name", "address", "phone")
-MESSAGE = "Maintained in Express"
+MESSAGE, MRERP_MESSAGE = "Maintained in Express", "Maintained in MR.ERP"
+
+
+def message(row) -> str:
+    """这一行由哪个账本维护（档上的 ``ledger``）：从 MR.ERP 读回的说 MR.ERP（12-24 D-81）。"""
+    return _(MRERP_MESSAGE if row.get("ledger") == "mrerp" else MESSAGE)
 
 
 def _same(left, right) -> bool:
@@ -47,4 +52,4 @@ def guard(doc):
     if doc.doctype == "ERP Product" and _units(before) != _units(doc):
         changed.append("units")
     if changed:
-        frappe.throw(_(MESSAGE))
+        frappe.throw(message(before))

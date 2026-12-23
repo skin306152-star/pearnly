@@ -354,7 +354,7 @@ class SwitchedOn(unittest.TestCase):
         from pearnly_erp_portal.express import contracts as E
 
         for outcome, expected in (({"status": "success", "docnum": "PG691113-000001"},
-                                   ("held", E.VOIDED_AFTER_WRITE, "PG691113-000001")),
+                                   ("held", "mrerp.voided_after_write", "PG691113-000001")),
                                   ({"status": "failed", "reason": "boom"}, (None, "", None))):
             reset()
             doc(ledger_state="queued", ledger_target="mrerp")
@@ -621,7 +621,7 @@ class ConclusionConflict(unittest.TestCase):
             push.run(PURCHASE, "PUR-1", document)
         saved = DB.table(PURCHASE)["PUR-1"]
         self.assertEqual((saved["ledger_state"], saved["ledger_reason"], saved["ledger_docnum"]),
-                         ("held", E.VOIDED_AFTER_WRITE, "PG691128-000002"))
+                         ("held", "mrerp.voided_after_write", "PG691128-000002"))
 
     def test_a_conclusion_taken_by_someone_else_is_not_overwritten_unless_it_was_written(self):
         """导入期间这张已不是本次领取（巡检转成了结果不明）：没写进 MR.ERP 的不盖；写进了的照实记已写入与单号。"""
@@ -648,7 +648,7 @@ class ConclusionConflict(unittest.TestCase):
         from pearnly_erp_portal.express import contracts as E
 
         for outcome, expected in (({"status": "success", "docnum": "PG691128-000005"},
-                                   ("held", E.VOIDED_AFTER_WRITE, "PG691128-000005")),
+                                   ("held", "mrerp.voided_after_write", "PG691128-000005")),
                                   ({"status": "failed", "reason": "ERR_BOOM"}, (None, "", None))):
             reset()
             doc(ledger_state="queued", ledger_target="mrerp")
@@ -733,7 +733,7 @@ class ConclusionConflict(unittest.TestCase):
             push.run(PURCHASE, "PUR-1", document)
         saved = DB.table(PURCHASE)["PUR-1"]
         self.assertEqual((saved["ledger_state"], saved["ledger_reason"], saved.get("ledger_docnum")),
-                         ("held", E.VOIDED_AFTER_WRITE, "PG691128-000010"))
+                         ("held", "mrerp.voided_after_write", "PG691128-000010"))
 
     def test_the_poll_rechecks_under_the_lock_before_turning_an_import_unknown(self):
         """巡检普通读列出一张超时的「正在导入」，此间导入刚记成已写入：修前按列出时的旧值盖成结果不明；修后加锁按现值再核、不动。

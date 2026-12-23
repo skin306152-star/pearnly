@@ -1372,6 +1372,7 @@ Sync failed	同步失败	ซิงค์ไม่สำเร็จ	同期に失
 Syncing	同步中	กำลังซิงค์	同期中	company.syncExpress.syncing
 Queued	排队中	อยู่ในคิว	待機中	company.syncExpress.queued
 Maintained in Express	由 Express 维护	จัดการใน Express	Express で管理
+Maintained in MR.ERP	由 MR.ERP 维护	จัดการใน MR.ERP	MR.ERP で管理
 Express Company	Express 公司	บริษัท Express	Express 会社
 The company has no 13-digit tax ID	公司没有 13 位税号	บริษัทไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก	会社に 13 桁の納税者番号がありません	express.reason.taxMissing
 No Express account set covers this date	没有覆盖此日期的 Express 账套	ไม่มีชุดบัญชี Express ที่ครอบคลุมวันที่นี้	この日付を含む Express 会計データがありません	express.reason.noBook
@@ -1919,6 +1920,8 @@ The เงินสด supplier in MR.ERP is not on a cash or bank account.	MR.E
 Could not create the cash supplier in MR.ERP.	未能在 MR.ERP 中建立现金供应商。	สร้างผู้จำหน่ายเงินสดใน MR.ERP ไม่สำเร็จ	MR.ERP に現金仕入先を作成できませんでした。	mrerp.error.ERR_MRERP_CASH_SUPPLIER_NOT_CREATED
 This MR.ERP account is in a proxy entry	此 MR.ERP 账号正在代录	บัญชี MR.ERP นี้กำลังบันทึกแทนอยู่	この MR.ERP アカウントは代行入力中です	mrerp.reason.accountBusy
 Importing into MR.ERP	正在导入 MR.ERP	กำลังนำเข้า MR.ERP	MR.ERP に取込中	mrerp.reason.importing
+Choose before writing to MR.ERP	写入 MR.ERP 前需要选择	ต้องเลือกก่อนบันทึกเข้า MR.ERP	MR.ERP に書き込む前に選択が必要です	mrerp.reason.choiceNeeded
+Written to MR.ERP after it was voided	作废后已写进 MR.ERP	บันทึกเข้า MR.ERP หลังยกเลิก	取消後に MR.ERP に書き込まれました	mrerp.reason.voidedAfterWrite
 The result is not confirmed. Check in Express before sending again	结果未确认，请先在 Express 中核对，再决定是否重新推送	ยังไม่ยืนยันผลการส่ง กรุณาตรวจสอบใน Express ก่อนตัดสินใจส่งใหม่	結果が確認できません。Express で確認してから再送信してください	express.reason.resultUnknown
 The result is not confirmed. Check in MR.ERP before sending again	结果未确认，请先在 MR.ERP 中核对，再决定是否重新推送	ยังไม่ยืนยันผล กรุณาตรวจสอบใน MR.ERP ก่อนตัดสินใจส่งใหม่	結果は未確認です。再送信する前に MR.ERP で確認してください	mrerp.reason.resultUnknown
 Checked in MR.ERP	已在 MR.ERP 核对	ตรวจใน MR.ERP แล้ว	MR.ERP で確認済み	mrerp.unknown.check

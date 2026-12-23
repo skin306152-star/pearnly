@@ -175,14 +175,22 @@ def company_no_book_text(company, day) -> str:
 
 
 def no_book_texts(companies) -> dict:
-    """列表用（待处理）：几家公司各查一次账套名单，回 ``{公司: 按日期出那句的函数}``，不逐行查。"""
+    """列表用（待处理）；账本是 MR.ERP 的公司说 MR.ERP 的账套：几家公司各查一次账套名单，回 ``{公司: 按日期出那句的函数}``，不逐行查。"""
     if not companies:
         return {}
     rows = frappe.get_all("ERP Company", filters={"name": ["in", sorted(companies)]}, fields=["name", "tax_id", "branch"],
                           limit_page_length=len(companies))
     listed = {row.name: (row, books_of(row)) for row in rows}  # loop-query: 待处理里出现的几家公司，各一次
-    return {name: (lambda day, found=found: no_book_text(found[0], day, every=found[1])) for name, found in listed.items()}
+    return {name: (lambda day, name=name, found=found: mrerp_no_book(name, day) or no_book_text(found[0], day, every=found[1]))
+            for name, found in listed.items()}
 
 
-__all__ = ["books_of", "candidates", "company_no_book_text", "current", "named", "no_book_text", "no_book_texts",
+def mrerp_no_book(company, day) -> str:
+    """账本是 MR.ERP 的公司「没有账套」那一句（`mrerp.catalog.no_book_text`）；不是的回空。"""
+    from pearnly_erp_portal.mrerp import catalog, push as mrerp_push
+
+    return catalog.no_book_text(company, day) if day and mrerp_push.handles(company) else ""
+
+
+__all__ = ["books_of", "candidates", "company_no_book_text", "current", "mrerp_no_book", "named", "no_book_text", "no_book_texts",
            "option_name", "pick", "recorded_missing_text", "year_subject"]

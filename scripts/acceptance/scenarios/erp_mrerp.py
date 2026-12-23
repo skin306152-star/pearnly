@@ -47,7 +47,7 @@ Unmet = sys.modules["acc_errors"].Unmet
 
 CHOICE = "choice_needed:mrerp"
 NO_LOGIN = "mrerp.login_missing"
-VOIDED = "express.voided_after_write"
+VOIDED = "mrerp.voided_after_write"
 SHAPE = {"menu_choice": "purchase_goods", "retry": "purchase_goods", "switch_off": "purchase_goods", "tax_purchase": "purchase_goods",
          "twice": "purchase_goods", "cc_push": "purchase_goods", "void_importing": "sales_credit", "tax_sales": "sales_credit"}
 SAY = {"zh": "把采购单 {number} 写进 MR.ERP", "th": "บันทึกใบซื้อ {number} เข้า MR.ERP"}

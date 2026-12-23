@@ -166,7 +166,7 @@
 		"cc_desktop.result_unknown:moved_during_write": "express.reason.writtenNeedsHandling",
 		"mrerp.not_configured": "mrerp.reason.notConfigured", "mrerp.login_missing": "mrerp.reason.loginMissing",
 		"mrerp.account_busy": "mrerp.reason.accountBusy",
-		"mrerp.importing": "mrerp.reason.importing",
+		"mrerp.importing": "mrerp.reason.importing", "mrerp.voided_after_write": "mrerp.reason.voidedAfterWrite",
 		"mrerp.confirmed_not_entered": "mrerp.reason.checkedNotEntered",
 		"cancelled": "Cancelled", "replaced": "Cancelled", "voided": "Cancelled", "express.withdrawn": "Cancelled",
 		"disconnected": "express.state.detached", "express.disconnected": "express.state.detached",

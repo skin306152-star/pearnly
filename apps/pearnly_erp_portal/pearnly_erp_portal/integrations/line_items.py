@@ -285,6 +285,14 @@ NEG_YES, NEG_NO = "ny", "nn"
 NEGALLOW_SEEN = "negallow_seen"
 
 
+def ledger_of(company) -> str:
+    """这家公司的账本：``express`` / ``mrerp`` / ``none``（没接账本）。"""
+    from pearnly_core.write_precheck import contracts as card
+
+    row = frappe.db.get_value("ERP Company", company, ["express_enabled", "mrerp_enabled"], as_dict=True) if company else None
+    return "express" if row and row.express_enabled else "mrerp" if row and row.mrerp_enabled else card.NO_LEDGER
+
+
 def asks_negallow(company) -> bool:
     """这家公司的新建物料问不问「允许负库存」：只有写进 Express 的问（接 MR.ERP、没接账本的物料上没有这一项，评估第 2 节，12-18）。"""
     row = frappe.db.get_value("ERP Company", company, ["express_enabled", "mrerp_enabled"], as_dict=True) if company else None

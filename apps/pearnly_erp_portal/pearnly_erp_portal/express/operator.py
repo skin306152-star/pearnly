@@ -891,6 +891,9 @@ def intake_items(company, doc, result) -> list:
 
         # 「新建并入库」下面的「允许负库存」勾选只给写进 Express 的公司（MR.ERP、没接账本的物料上没有这一项，12-18）
         quiet = {} if intake_lines.asks_negallow(company) else {card.NO_NEGALLOW: True}
+        # 「新建」下面说建在哪个账本里：跟着这家公司实际接的走（12-24 真机：接 MR.ERP 的公司写着「在 Express 新建」）
+        ledger = intake_lines.ledger_of(company)
+        quiet = {**quiet, **({card.LEDGER: ledger} if ledger != "express" else {})}
         # 行推荐与 Cowork 存货对照题同一个分派（`preselect.propose` 的按行物料，12-04）：科目表、这家的行历史循环外一次取回
         accounts = _intake_accounts(company, result)
         history = _line_history(company, doc.direction, result,
@@ -905,6 +908,8 @@ def intake_items(company, doc, result) -> list:
         value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(line_key(description)), line)
         # 这家这件以前记成的那一项：只标「推荐」、不预选（用户 12-17「保留推荐但不预选」）
         hint = line_hint(history.get(line_key(description)))
+        if note == "guide.why.history" and ledger != "express":
+            note = "guide.why.suggested"  # 依据是 ERP 自己以前的单，这家没接 Express，不说「按 Express 历史单据」
         name = (_new_label(doc.direction) if value == card_new() else _("Record only") if value == RECORD_ONLY
                 else frappe.db.get_value("ERP Product", value, "product_name") or value)  # loop-query: 一张收单的几行，只读推荐的那件物料名
         # 「新建并入库 / 只记账」是固定可点的选项（同 LINE 按行问的按钮，12-04 真机：卡上只有「新建并入库 · 推荐」和「其他」）；

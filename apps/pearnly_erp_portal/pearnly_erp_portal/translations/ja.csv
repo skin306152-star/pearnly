@@ -314,6 +314,7 @@ Choose an image attached to this card,このカードに添付した画像を選
 Choose at least one invoice,請求書を1件以上選択してください
 Choose at least one job role,機能権限を1つ以上選んでください
 Choose before writing to Express,Express に書き込む前に選択が必要です
+Choose before writing to MR.ERP,MR.ERP に書き込む前に選択が必要です
 Choose file,ファイルを選択
 Choose invoices,請求書を選択
 Choose one collection method,入金方法を1つ選択してください
@@ -952,6 +953,7 @@ MR.ERP settings,MR.ERP 設定
 MR.ERP sign-in is not authorized,MR.ERP のログインが未許可です
 Main,メイン倉庫
 Maintained in Express,Express で管理
+Maintained in MR.ERP,MR.ERP で管理
 Make template,テンプレートにする
 Manual,手動入力
 Manual Entry,手動入力
@@ -2090,6 +2092,7 @@ Written to Express by an earlier entry: {0},以前の書き込みが Express に
 "Written to Express twice: earlier {0}, current {1}",Express に2回書き込まれました：以前 {0}、現在 {1}
 "Written to Express, needs manual handling",Express に書き込み済み、手動処理が必要です
 Written to Express: {0},Express に書き込みました：{0}
+Written to MR.ERP after it was voided,取消後に MR.ERP に書き込まれました
 Written to MR.ERP: {0}. Void it in MR.ERP under {1},MR.ERP に書き込み済み：{0}。MR.ERP の「{1}」で取り消してください
 "Year, year-month or ALL, per the reset policy",年・年月・ALL のいずれか（リセット方針に従う）
 Yearly,毎年
@@ -3079,11 +3082,13 @@ mrerp.menu.sales_credit,掛売上
 mrerp.menu.title,MR.ERP 取込メニュー
 mrerp.reason.accountBusy,この MR.ERP アカウントは代行入力中です
 mrerp.reason.checkedNotEntered,確認済み・未計上
+mrerp.reason.choiceNeeded,MR.ERP に書き込む前に選択が必要です
 mrerp.reason.importing,MR.ERP に取込中
 mrerp.reason.loginMissing,MR.ERP のログインが未許可です
 mrerp.reason.notConfigured,会社に MR.ERP の会計データが設定されていません
 mrerp.reason.purchaseCash,MR.ERP の仕入は掛けでのみ登録できます。
 mrerp.reason.resultUnknown,結果は未確認です。再送信する前に MR.ERP で確認してください
+mrerp.reason.voidedAfterWrite,取消後に MR.ERP に書き込まれました
 mrerp.unknown.check,MR.ERP で確認済み
 mrerp.unknown.entered,計上されている
 mrerp.unknown.not_entered,計上されていない

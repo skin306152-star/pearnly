@@ -235,6 +235,7 @@ Cowork Admin,Cowork 管理员
 Cowork Intake,Cowork 录入
 Create a new {0},新建{0}
 Create it in Express,在 Express 新建
+Create it in MR.ERP,在 MR.ERP 新建
 Created At,创建时间
 Created: {0},已录入：{0}
 Credit,赊账
@@ -1338,6 +1339,7 @@ guide.business.purchase,采购
 guide.business.sales,销售
 guide.desc.detail.amount_only,只记表头与分录，不入库
 guide.desc.item.__new__,在 Express 新建
+guide.desc.item.__new__.mrerp,在 MR.ERP 新建
 guide.desc.party.__new__,在 Express 新建
 guide.desc.payment.cash,记为现购 / 现销
 guide.desc.payment.credit,记为赊购 / 赊销

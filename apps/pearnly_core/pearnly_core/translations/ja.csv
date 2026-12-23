@@ -235,6 +235,7 @@ Cowork Admin,Cowork 管理者
 Cowork Intake,Cowork 取り込み
 Create a new {0},新しい{0}を作成
 Create it in Express,Express で新規作成
+Create it in MR.ERP,MR.ERP で新規作成
 Created At,作成日時
 Created: {0},登録しました：{0}
 Credit,掛け
@@ -1338,6 +1339,7 @@ guide.business.purchase,仕入
 guide.business.sales,売上
 guide.desc.detail.amount_only,見出しと仕訳のみ、在庫に入れない
 guide.desc.item.__new__,Express で新規作成
+guide.desc.item.__new__.mrerp,MR.ERP で新規作成
 guide.desc.party.__new__,Express で新規作成
 guide.desc.payment.cash,現金仕入・現金売上として記帳
 guide.desc.payment.credit,掛仕入・掛売上として記帳
