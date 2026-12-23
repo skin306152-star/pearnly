@@ -503,13 +503,24 @@ class A12SalesMapperHonoursAnswer(unittest.TestCase):
                "fields": {"buyer_name": "Synthetic Customer", "subtotal": "100.00", "vat": "7.00",
                           "invoice_number": "IV581231-001"}}
 
-    def build(self, payment=None):
+    def build(self, payment=None, source="remembered", key="doctype"):
         from datetime import date
         from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
-        config = dict(self.CONFIG, **({"choices": {"payment": payment}} if payment else {}))
+        config = dict(self.CONFIG, **({"choices": {"payment": payment, "payment_from": source}} if payment else {}))
         result = build_express_sales_payload(self.HISTORY, config=config, today=date(2026, 9, 21))
         self.assertTrue(result.ok, result.reason)
-        return result.payload["doctype"]
+        return result.payload[key]
+
+    def test_what_decided_the_payment_is_recorded_as_it_was(self):
+        # 12-23：原来记住的 / 任务默认的都写成本票人工裁决，CC 说成「你选的」；进项一直是对的
+        self.assertEqual([self.build("credit", source, "doctype_src") for source in ("remembered", "task_default", "company_rule")],
+                         ["remembered", "task_default", "company_rule"])
+
+    def test_a_sale_whose_payment_cannot_be_read_is_asked_at_every_entry(self):
+        for method, kind, asked in (("ไม่ใช่เงินสด", "tax_invoice", True), ("□ เงินสด □ โอน", "tax_invoice", True), ("", "tax_invoice", False),
+                                    ("ชำระผ่านธนาคาร", "receipt", False), ("unpaid", "receipt", True), ("unpaid", "tax_invoice", False)):
+            result = resolve(sales(document_type=kind, payment_method=method, payment_status=""), "sales")
+            self.assertEqual("payment" in kinds(result), asked, (method, kind))
 
     def test_answer_cash_makes_hs(self):
         self.assertEqual(self.build(), "IV")
