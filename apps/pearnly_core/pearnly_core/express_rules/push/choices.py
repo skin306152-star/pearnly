@@ -351,7 +351,7 @@ def customer_missing(fields) -> bool:
 _WALK_IN_NAMES = frozenset({"เงินสด", "ขายสด", "ขายเงินสด", "ลูกค้าเงินสด", "ลูกค้าทั่วไป", "cash", "cashsale", "cashsales", "walk-in customer"})
 
 
-def _customer_options(rows) -> List[Dict[str, Any]]:
+def customer_options(rows) -> List[Dict[str, Any]]:
     """整份客户表作选项；账套里没有现金客户这一档时补上它（选了由 CC 桌面版认账套自己的现金客户）。"""
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
                for row in sorted(rows, key=lambda row: str(row.get("code") or ""))]
@@ -374,8 +374,8 @@ def _walk_in_customer(config, remembered, applied, needed, book) -> None:
     if value and (value == WALK_IN_CODE or value in _codes(rows)):
         applied["party"], applied["customer_picked"] = value, subject
         return
-    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else _customer_options(rows),
-                   "current": "", "missing": True, **({"unread": True} if raw is None else {})})
+    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else customer_options(rows),
+                   "current": "", "missing": True, "existing_only": True, **({"unread": True} if raw is None else {})})
 
 
 def _missing_customer(fields, config, remembered, applied, needed) -> None:
@@ -389,8 +389,8 @@ def _missing_customer(fields, config, remembered, applied, needed) -> None:
         applied["party"] = value
         applied["customer_picked"] = subject
         return
-    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else _customer_options(rows), "current": "",
-                   "missing": True, **({"unread": True} if raw is None else {})})
+    needed.append({"kind": "party", "subject": subject, "label": "", "options": [] if raw is None else customer_options(rows), "current": "",
+                   "missing": True, "existing_only": True, **({"unread": True} if raw is None else {})})
 
 
 def _decide_party(fields, direction, config, remembered, chosen, used, applied, needed, book="") -> None:
@@ -1905,7 +1905,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]

@@ -126,7 +126,7 @@ def _parties(doc, result):
     from pearnly_erp_portal.integrations import intake
 
     # 票面没有客户：不用人选的是散客，要选还没选的空着（12-23）
-    blank = "" if result.get("buyer_name") or intake.customer_missing(doc, result) else _(line_flow.FALLBACK_LABELS["sales"])
+    blank = "" if result.get("buyer_name") or intake.buyer_tax(result) or intake.customer_missing(doc, result) else _(line_flow.FALLBACK_LABELS["sales"])
     buyer = chosen or {"name": result.get("buyer_name") or blank, "tax_id": result.get("buyer_tax_id"),
                        "branch": result.get("buyer_branch_no"),
                        "address": result.get("buyer_address") or result.get("address")}

@@ -62,6 +62,7 @@ class Base(unittest.TestCase):
                                 side_effect=lambda *a, **kw: self.booked))
         self.claim = self.enterContext(patch("pearnly_erp_portal.express.book_match.party", return_value=None))
         self.enterContext(patch.object(sales_entry, "_unknown_buyers", return_value={"Unknown buyer"}))
+        self.enterContext(patch.object(push, "_walk_in_names", return_value={WALKIN, "Unknown buyer"}))
 
 
 class Sales(Base):

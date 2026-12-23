@@ -408,7 +408,7 @@
 		const base = {fieldname: `c${index}`, label, reqd: 1, default: item.current || item.preselect?.value || undefined};
 		if (item.kind === "party") {
 			// 票上没读到客户（12-23）：整份客户表里打字找；没有名字，不给「新建」
-			if (item.missing) return {...base, fieldtype: "Autocomplete", options: (item.options || []).map(row => ({value: row.code,
+			if (item.missing) return {...base, fieldtype: "Autocomplete", ...(item.typed ? {ignore_validation: true} : {}), options: (item.options || []).map(row => ({value: row.code,
 				label: [row.code, row.name === row.code ? "" : row.name].filter(Boolean).join(" · ")}))};
 			// 规则已带「新建」的（疑似重复的对方档题：已有档在前、末尾新建）不再加第二个（12-05 真机 LINE / 复核页两个「新建」）
 			return {...base, fieldtype: "Select", options: [...(item.options || []).filter(row => row.code !== NEW_CHOICE).map(row => ({value: row.code,

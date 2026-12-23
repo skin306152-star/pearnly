@@ -503,6 +503,13 @@ def _fallback_name(direction):
     return _(line_flow.FALLBACK_LABELS[direction], lang=channel_language())
 
 
+def buyer_tax(result) -> str:
+    """销售票面读出的买方税号（13 位、过校验位，同提交时认客户的那一份），认不出回空串。"""
+    from pearnly_erp_portal.sales import contracts as sales_contracts
+
+    return sales_contracts.buyer_tax(result.get("buyer_tax_id"))
+
+
 def customer_missing(doc, result=None) -> bool:
     """这条销售收单没读到客户、要人选（12-23，同 Cowork 一个判据 `choices.customer_missing`）：完整税票，或票面有赊账迹象的收据；
     已选了客户 / 散客的（``party``）不算。"""
@@ -511,8 +518,15 @@ def customer_missing(doc, result=None) -> bool:
     if doc.direction != "sales" or doc.party not in ("", None, line_flow.FROM_DOCUMENT):
         return False
     result = result if result is not None else json.loads(doc.result or "{}")
+    tax = buyer_tax(result)
+    if tax and not str(result.get("buyer_name") or "").strip():
+        # 只读到税号：ERP 或账套里认得出客户的照旧挂它；认不出的提交时没有名字可建，也要人选
+        from pearnly_erp_portal.sales import entry
+
+        return not any(entry._customer_key({"buyer_tax_id": tax, "buyer_branch_no": result.get("buyer_branch_no"),
+                                            "doc_date": result.get("doc_date")}, doc.company, claim=False))
     return choice_rules.customer_missing({
-        "document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": result.get("buyer_tax_id"),
+        "document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": tax,
         "date": result.get("doc_date"), "due_date": result.get("printed_due"),
         "payment_method": "เครดิต" if result.get("printed_payment") == "credit" else ""})
 
@@ -541,7 +555,7 @@ def _build_payload(doc, result) -> dict:
     party = doc.party if doc.party not in ("", None, line_flow.FROM_DOCUMENT, line_flow.FALLBACK) else None
     # 销售票面没有客户、又不用人选的（收据、简易税票）就是散客（12-23；原来写成「未知买方」、在 Express 新建这个客户）
     walk_in = doc.direction == "sales" and not party and not str(result.get("buyer_name") or "").strip() \
-        and not str(result.get("buyer_tax_id") or "").strip()
+        and not buyer_tax(result)
     fallback = doc.party == line_flow.FALLBACK or walk_in and not customer_missing(doc, result)
     if doc.direction == "purchase":
         from pearnly_erp_portal.express import choices as express_choices

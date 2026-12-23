@@ -907,11 +907,11 @@ class Payload(Base):
         self.assertEqual((sales["buyer_name"], sales["party_type"], "customer" in sales, "address" in sales),
                          ("Walk-in customer", "anonymous", False, False))
 
-    def test_sales_payload_is_unpaid_and_names_an_unknown_buyer(self):
+    def test_sales_payload_is_unpaid_and_a_receipt_without_a_customer_is_a_walk_in_sale(self):
         doc = _doc(direction="sales", party="@doc", is_paid=0, payment_method="",
                    result=json.dumps({"doc_date": "2026-09-25", "lines": [{"description": "Soap", "qty": 1, "unit_price": 5}]}))
         payload = intake.build_payload(doc)
-        self.assertEqual((payload["is_paid"], payload["paid_amount"], payload["buyer_name"]), (0, 0, "Unknown buyer"))
+        self.assertEqual((payload["is_paid"], payload["paid_amount"], payload["buyer_name"]), (0, 0, "Walk-in customer"))
         self.assertEqual(payload["lines"][0]["warehouse"], "WH-1")
 
 

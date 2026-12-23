@@ -593,9 +593,10 @@ def choice_items(view, fields, direction) -> list:
             entry["drives"] = True  # 物料定了才知道是不是库存行、问不问仓与科目：引导卡上点了就按暂答再判（:func:`check`）
         if item.get(card.NO_NEGALLOW):
             entry[card.NO_NEGALLOW] = True  # 「新建」建的不是库存品（销售服务行）：卡上不出「允许负库存」（12-19 真机 B6）
-        if item.get("when"):
-            entry["when"] = dict(item["when"])  # 另一题答成这个值才问（费用科目等物料题，12-22，同 ERP）
-        if len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
+        if item.get("typed"):
+            # 推 MR.ERP 的客户题：没有客户表可搜，候选直接列，打字先筛候选、没有的按打的名称（:func:`_mrerp_search`）
+            entry.update(search=SEARCH_OF[item["kind"]], options=rows[:card.SMALL_LIST])
+        elif len(rows) > card.SMALL_LIST and item["kind"] in SEARCH_OF and not item.get("record_subject"):
             # 同税号几个对方档那一题（``record_subject``，12-14）只在这几个候选里选，不走整张对方表搜索
             # 大列表（科目表、存货）：只给预选值与名称，其余经 `search` 服务端分页取
             entry["search"] = choice_rules.item_range(item) if item["kind"] == "item" else SEARCH_OF[item["kind"]]
@@ -668,13 +669,18 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
 
 
 def _mrerp_search(doc, kind, txt, start, page_length) -> dict:
-    """推往 MR.ERP 的票搜客户：题上给的那几个（`push.mrerp.questions.customers`）里按编码、名称筛。"""
+    """推往 MR.ERP 的票搜客户：题上给的那几个（`push.mrerp.questions.customers`）里按编码、名称筛；没有同名的，把打的名称列在
+    最后（选了按名称建客户，12-23）。"""
     from pearnly_cowork.push.application import service
+    from pearnly_cowork.push.mrerp import questions
 
     asked = service.choices_view(doc.name, doc.push_connection, doc.push_account_set)["needed"] if kind == "parties" else []
     frappe.db.rollback()
     needle = str(txt or "").strip().casefold()
     rows = [row for item in asked if item["kind"] == "party" for row in item["options"] if _search_hit(row, needle, kind)]
+    typed = questions.typed_customer(txt) if needle and any(item.get("typed") for item in asked) else None
+    if typed and not any(typed["code"] == row["code"] or str(row["name"]).casefold() == typed["name"].casefold() for row in rows):
+        rows.append(typed)
     return {"options": rows[start:start + page_length], "more": len(rows) > start + page_length}
 
 
