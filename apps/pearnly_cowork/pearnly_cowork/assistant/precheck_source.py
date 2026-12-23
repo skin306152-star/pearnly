@@ -658,9 +658,11 @@ def search(company, doc_id, kind, txt, start, page_length) -> dict:
     # 「新建」「记费用」在已有档之后（提问重做 12-16，各入口同一位置）；记费用只给进项（销项服务行选非库存品，用户 12-15）
     from pearnly_core.express_rules.push import choices as choice_rules
 
-    missing = kind == "parties" and found["direction"] == "sales" and choice_rules.customer_missing(found["fields"])
-    if missing and not needle and not any(row["code"] == choice_rules.WALK_IN_CODE for row in matched):
-        matched.append({"code": choice_rules.WALK_IN_CODE, "name": choice_rules.WALK_IN_CODE})  # 没读到客户：现金客户由人点（12-23）
+    missing = kind == "parties" and found["direction"] == "sales" and (
+        choice_rules.customer_missing(found["fields"]) or bool(found["fields"].get("walk_in")))
+    cash = {"code": choice_rules.WALK_IN_CODE, "name": choice_rules.WALK_IN_CODE}
+    if missing and _search_hit(cash, needle, kind) and not any(row["code"] == cash["code"] for row in matched):
+        matched.append(cash)  # 没读到客户、散客：现金客户由人点（12-23）
     if kind in ("products", "products_all", "parties") and not needle and not missing:
         matched.append({"code": NEW, "name": ""})
     if kind == "products_all" and not needle and found["direction"] != "sales":

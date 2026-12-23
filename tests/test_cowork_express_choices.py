@@ -820,6 +820,26 @@ class Undecided(unittest.TestCase):
         self.assertEqual(kinds(self.ask(self.sold(), "sales", ticket="T2", remembered={"party": {item["subject"]: "พ003"}})), ["party", "payment"])
         self.assertTrue(self.ask(self.sold(), "sales", config={})["needed"][0]["unread"])  # 客户表没读到：等，不当散客写
 
+    def test_a_walk_in_sale_goes_to_the_account_sets_own_walk_in_customer_or_asks_once(self):
+        """主会话 12-23：Cowork 与 ERP 一套。只有一个散客档就用它；没有或有几个问一次、按账套记住；不再由程序写「เงินสด」、让电脑端新建。"""
+        receipt = self.sold(document_type="receipt")
+        for fields, walk_in in ((receipt, True), ({**receipt, "buyer_name": "เงินสด"}, True), ({**receipt, "buyer_name": "ลูกค้า"}, True),
+                                ({**receipt, "buyer_name": "Somchai"}, False), ({**receipt, "buyer_tax": "0105562132302"}, False),
+                                (self.sold(), False), ({**receipt, "payment_method": "เครดิต 30 วัน"}, False), (self.sold(buyer_name="เงินสด"), True)):
+            self.assertEqual(C.walk_in_sale(fields), walk_in, fields)
+        cash = [{"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าเงินสด"}]
+        def sell(rows, remembered=None):
+            return self.ask({**receipt, "walk_in": True}, "sales", config={**CONFIG, "reported_customers": [*CUSTOMERS, *rows]}, remembered=remembered)
+        one = sell(cash[:1])
+        self.assertEqual((one["needed"], one["applied"]["party"]), ([], "K-1"))
+        for rows in ([], cash):
+            [item] = sell(rows)["needed"]
+            codes = [row["code"] for row in item["options"]]
+            self.assertEqual((item["kind"], C.is_document_subject(item["subject"]), C.NEW in codes), ("party", False, False))
+            self.assertEqual("เงินสด" in codes, not rows)
+            picked = sell(rows, {"party": {item["subject"]: codes[-1]}})
+            self.assertEqual((picked["needed"], picked["applied"]["party"]), ([], codes[-1]))
+
     def test_a_walk_in_sale_is_not_asked_unless_it_is_on_credit(self):
         for fields, asked in (({"document_type": "receipt"}, []), ({"document_type": "simplified_tax_invoice"}, []),
                               ({"buyer_name": "เงินสด"}, ["payment"]), ({"buyer_name": "Somchai"}, ["payment"]),

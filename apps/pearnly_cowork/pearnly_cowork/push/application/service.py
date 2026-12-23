@@ -236,6 +236,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
     fields = choice_rules.ticket_fields(primary.get("fields"), doc.name, _own_tax_ids(own_tax, own_company_name, account_tax))
     seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     direction = resolve_account_direction(flat, history_value, own_tax_id=own_tax, account_tax_id=account_tax)
+    _mark_walk_in(fields, direction, primary)
     _require_matching_account(loaded, target, fields, invoice_date)
     if direction and not explicit_direction(flat, history_value):
         # 按税号判出的方向交给预检当明确方向（预检与这里同一套判定，账套税号也给它）
@@ -1239,6 +1240,7 @@ def _express_context(doc, loaded, account_set_key):
     fields = choice_rules.ticket_fields(primary.get("fields"), doc.name, _own_tax_ids(own_tax, own_id, _account_tax(account_row)))
     direction = resolve_account_direction(flat, history_value, own_tax_id=own_tax,
                                           account_tax_id=_account_tax(account_row))
+    _mark_walk_in(fields, direction, primary)
     seller_tax = clean_tax_id(fields.get("seller_tax") or fields.get("seller_tax_id"))
     preparation, _evidence = preparation_sources.collect(loaded, target,
         seller_tax=seller_tax if direction == 'purchase' else '',
@@ -1263,6 +1265,13 @@ def _own_tax(doc, connection, account_set, *, lock=False) -> tuple:
         frappe.db.get_value("Cowork Workspace", doc.workspace, "tax_id", for_update=True)
     found = own_company.resolve(doc.workspace, connection=connection, account_set=account_set)
     return found[0], found[2]
+
+
+def _mark_walk_in(fields, direction, primary) -> None:
+    """散客的销售票标上 ``walk_in``：记到这本账套自己的散客档，定不下来问一次、按账套记住，同 ERP（主会话 12-23；原来一律写「เงินสด」，
+    账套里没有就由 CC 桌面版悄悄新建）。收银日汇总照旧（ERP 的日汇总也一样）。"""
+    if direction == "sales" and not pos_contract.present(primary) and choice_rules.walk_in_sale(fields):
+        fields["walk_in"] = True
 
 
 def _own_tax_ids(own_tax, company, account_tax="") -> tuple:
