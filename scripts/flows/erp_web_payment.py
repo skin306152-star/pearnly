@@ -15,7 +15,7 @@ from erp_lib import JS, void_documents
 
 TITLE = "ERP 网页识别的票没写付款：空着，选了才能提交"
 USER = "admin@erp.regression"
-PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"  # 能解开的 1×1 白图：坏图会让页面的原件预览多报一条前端错误
 DOCTYPES = {"purchase": "Purchase Document", "sales": "ERP Sales Document"}
 CAPTURE = ("window.__fgs=[];if(!frappe.ui.FieldGroup.prototype.__cap){const o=frappe.ui.FieldGroup.prototype.make;"
            "frappe.ui.FieldGroup.prototype.make=function(){window.__fgs.push(this);return o.apply(this,arguments)};"
@@ -43,7 +43,8 @@ import base64, importlib
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.recognition import background, payment, progress
 frappe.set_user({USER!r}); companies.set_active_company({company!r})
-file = frappe.get_doc({{"doctype": "File", "file_name": "pay-{tag}.png", "is_private": 1, "content": base64.b64decode({PIXEL!r})}}).insert(ignore_permissions=True)
+files = {{kind: frappe.get_doc({{"doctype": "File", "file_name": "pay-" + kind + "-{tag}.png", "is_private": 1,
+         "content": base64.b64decode({PIXEL!r}) + kind.encode()}}).insert(ignore_permissions=True) for kind in ("purchase", "sales")}}  # 一张票只属于一边：各用各的原件
 def ticket(kind, n, **more):
     who = {{"supplier_name": "flow pay {tag} " + n}} if kind == "purchase" else {{"buyer_name": "flow pay {tag} " + n}}
     lines = [{{"item_type": "service", "description": "ค่าบริการ {tag}", "qty": 1, "unit_price": 100, **({{"vat_rate": 7}} if kind == "purchase" else {{"vat_applicable": 1}})}}]
@@ -54,7 +55,7 @@ for kind in ("purchase", "sales"):
     module = importlib.import_module(background.MODULES[kind]); real = module.recognise
     token = "flowpay" + kind + "{tag}"
     module.recognise = lambda **kwargs: {{**ticket(kind, "A"), "additional": [ticket(kind, "B")]}}
-    try: background.run(kind, token, {USER!r}, "zh", {{"company": {company!r}, "attachments": [{{"file": file.name, "kind": "bill"}}], "document_name": None}})
+    try: background.run(kind, token, {USER!r}, "zh", {{"company": {company!r}, "attachments": [{{"file": files[kind].name, "kind": "bill"}}], "document_name": None}})
     finally: module.recognise = real
     done = progress.read(token)
     out["read"][kind] = done.get("result") or {{"error": str(done)[:300]}}

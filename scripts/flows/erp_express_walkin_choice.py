@@ -83,7 +83,7 @@ out = {{"company": company, "book": key, "backup": backup, "path": path, "custom
 # LINE 保存交的入参（`intake.build_payload` 的样子）：没选客户、散客、已付现金、一行认不到的新物料要出库
 payload = {{"company": company, "doc_date": frappe.utils.nowdate(), "has_vat": 1, "vat_rate": 7, "source": "line",
            "doc_kind": "receipt", "buyer_name": walkin, "party_type": "anonymous", "warehouse": {warehouse!r},
-           "paid_amount": 64.2, "payment_method": "cash", "payment_date": frappe.utils.nowdate(),
+           "is_paid": 1, "paid_amount": 64.2, "payment_method": "cash", "payment_date": frappe.utils.nowdate(),
            "lines": [{{"item_type": "goods", "description": "ของใหม่ 1202 {tag}", "qty": 3, "unit": "ชิ้น", "unit_price": 20,
                       "vat_applicable": 1, "warehouse": {warehouse!r}}}]}}
 def ask(source):
