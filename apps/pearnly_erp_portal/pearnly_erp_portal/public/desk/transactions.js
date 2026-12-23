@@ -956,10 +956,18 @@
 			if (values && key in values && values[key] === null && form.fields_dict[key]) form.set_df_property(key, "reqd", 1);
 		}
 	};
-	// 换一份文件再识别、这张没印到期日：上一张读出的那个不留在表单上（留着会随这一张写进账本）；人自己改过的不动
-	p.trade.reread_due = async (form, state, result) => {
-		if (!result.due_date && state.due_read && form.get_value("due_date") === state.due_read) await form.set_value("due_date", state.due_shown || null);
-		state.due_read = result.due_date || "";
+	// 票面写明的付款与到期日（12-22）只有票面有时识别才给：换一份文件再识别，上一张读出的先退回识别前表单上的值，人改过的不动——
+	// 留着的话会当成这一张票面写的记账、写进账本（12-23）。在识别回填之前调。
+	p.trade.PRINTED_FIELDS = ["due_date", "is_paid", "payment_method"];
+	p.trade.forget_printed = async (form, state, result) => {
+		const text = value => String(value ?? "");
+		const undo = {};
+		for (const [key, last] of Object.entries(state.printed || {})) {
+			if (text(form.get_value(key)) === text(last.read)) undo[key] = last.before;
+		}
+		if (Object.keys(undo).length) await form.set_values(undo);
+		state.printed = Object.fromEntries(p.trade.PRINTED_FIELDS.filter(key => text(result[key]) !== "")
+			.map(key => [key, {read: result[key], before: form.get_value(key)}]));
 	};
 	// 识别重读后仍定不下来的栏：服务端按共用规则（`tax_documents.unsure`）对好表单的格（`recognition.checks.unsure_fields`），
 	// 这里用官方的出错样式框出来，一改就去掉；不拦保存（12-14 识别第三车）。识别回填全部做完后再调（字段刷新会重算样式）。
