@@ -36,6 +36,31 @@ def test_the_printed_number_becomes_the_document_number(doc_type, number, inject
     assert sim.book["ISVAT"][0]["DOCNUM"] == number
 
 
+def test_a_gap_in_the_number_is_not_taken_for_the_number(monkeypatch):
+    """12-23 真机 D-28：格里是「IV  6912999」，忽略空格比就当成打对了，离开那一格 Express 补成 IV006912999。照旧打法（右移两格）也要在
+    占号之前改正，录成的就是票面号。"""
+    real = Engine.act
+    monkeypatch.setattr(Engine, "act", lambda self, acts, *a, **k: real(self, [
+        dict(x, text=x["text"].replace("{HOME}{DEL 12}", "{HOME}{RIGHT 2}{DEL 10}")) if x.get("do") == "keys" else x for x in acts], *a, **k))
+    draft = _sale()
+    rec, sim = _run(draft, docnum_free=True)
+    assert rec["outcome"] == "saved" and [head["DOCNUM"] for head in sim.book["ARTRN"]] == ["IV6912999"]
+    rec, sim = _run(_sale())  # 前缀锁着、怎么打都不对：停下，没占号
+    assert rec["outcome"] == "need_human" and not sim.book["ARTRN"], rec
+
+
+def test_a_number_express_changes_on_leaving_the_cell_stops_before_any_number_is_taken():
+    rec, sim = _run(_sale(), docnum_tail="0")
+    assert rec["outcome"] == "need_human" and not sim.book["ARTRN"], rec
+    assert "IV69129990" in rec["detail"]
+
+
+def test_a_printed_number_with_a_space_inside_is_left_to_express():
+    draft = _sale(number="IV 6912999")
+    rec, sim = _run(draft)
+    assert rec["outcome"] == "saved" and draft.docnum == "" and sim.book["ARTRN"][0]["DOCNUM"] == "IV0000001"
+
+
 def test_without_a_number_express_goes_on_counting():
     draft = _sale()
     draft.docnum = ""
