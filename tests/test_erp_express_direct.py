@@ -5332,6 +5332,19 @@ class PosDaySummaries(Base):
             self.assertEqual(companies._rd_vat("0105545112901", network=True), "")
         self.assertEqual(companies._rd_vat(""), "")
 
+    def test_what_a_person_chose_while_the_office_was_asked_stays(self):
+        """问税务局那几秒里有人在公司页选了「不是」或改了税号：查回来的「是」不盖上去。"""
+        companies = self.pos_day.companies
+        row = lambda state, tax_id="0105545112901": types.SimpleNamespace(vat_registered=state, tax_id=tax_id)  # noqa: E731
+        for after, want, saved in ((row(""), "yes", 1), (row("no"), "no", 0), (row("", "0105546015062"), "", 0), (None, "", 0)):
+            wrote = []
+            with mock.patch.object(frappe.db, "get_value", lambda *a, for_update=False, **k: after if for_update else row(""), create=True), \
+                    mock.patch.object(frappe.db, "set_value", lambda *a, **k: wrote.append(a), create=True), \
+                    mock.patch.object(companies, "_rd_vat", lambda tax_id, network=False: "yes"), \
+                    mock.patch.object(companies, "_vat_changed", lambda company: None):
+                self.assertEqual(companies.vat_registered("CO-1", lookup=True), want)
+            self.assertEqual(len(wrote), saved)
+
     def test_an_upgrade_drops_the_old_not_found_answers_only(self):
         """旧版误存的「查不到」升级时清掉，查到了的留着：不然人点「查询」核对，读到的还是旧的错结果。"""
         from pearnly_erp_portal.patches import v1_39_drop_failed_tax_lookups as patch
