@@ -267,6 +267,8 @@ def _structured(raw):
     result["buyer_name"] = raw.get("buyer_name")
     if raw.get("printed_payment"):
         result["printed_payment"] = raw["printed_payment"]  # 票面写明的现 / 赊（`recognition.claude.to_raw`）
+    if raw.get("printed_unpaid"):
+        result["printed_unpaid"] = True  # 收据上印着「未付」（`recognition.claude.to_raw`）
     if raw.get("printed_due"):
         result["printed_due"] = raw["printed_due"]
     if isinstance(raw.get("party_marks"), dict):

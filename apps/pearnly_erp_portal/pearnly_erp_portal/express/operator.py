@@ -905,7 +905,8 @@ def intake_items(company, doc, result) -> list:
     value = payment_default(company, doc.direction, result)
     # 卡上点过的（这一张写回了记录）、按对方记住过的（点过一次）是已定的，不再问；只按票面判出的是预选，点了才算（主会话 11-16）
     kept = bool(value) and choices.chosen(company, PAYMENT_KIND, payment_subject(doc.direction, result)) == value
-    printed = bool(value) and not kept and printed_payment(doc.direction, result) == value  # 票面写明的也是已定的（12-22）
+    # 票面写明的（12-22）、销售收据按现销的（12-23）也是已定的
+    printed = bool(value) and not kept and value in (printed_payment(doc.direction, result), receipt_payment(doc.direction, result))
     if chosen.get("payment_decided") or getattr(doc, "source", "") == SOURCE_LINE:
         # LINE 收单：付款在上传前已选（`line_flow` 的已付 / 未付、付款方式），是已定的
         value, kept, printed = (UNPAID if not doc.is_paid else str(doc.payment_method or "")), True, False
@@ -1105,8 +1106,8 @@ def line_choice(company, direction, result, rows) -> dict:
 
 
 # 付款这一项按「方向 + 对方」归类（同一对方的几张票合成一题、答一次按对方记住），不按每条记录（11-08：24 张同一买方会问 24 遍）。
-# 预选：这家公司对这个对方记住的 → 采购票面有晚于单据日期的到期日记「未付」，没有就「已付、现金」（ERP 采购单 = 已付 + 到货，
-# 用户 10-28 / P0-2 口径；主会话 11-09）→ 销售读不到付款条件，没记住就不预选、要人定，不再悄悄按「已付、现金」交单
+# 已定：这家公司对这个对方记住的 → 票面写明的 → 销售收据按现销（用户 12-23）。预选：采购收据推荐「现金」、到期日晚于单据日期推荐「未付」；
+# 税票没写又没记过的不预选、要人定（用户 12-23，盖过 11-09 的采购兜底「已付、现金」）
 INTAKE_PAY = "erp-intake-pay:"
 PAYMENT_KIND = "intake_payment"
 UNREAD_CUSTOMER = "@unread"  # 付款题归类键里「没读到客户」的那一家：只管这一张，不记
@@ -1148,14 +1149,32 @@ def printed_payment(direction, result) -> str:
     return "" if not found else found.get("payment_method") if found["is_paid"] else UNPAID
 
 
-def payment_default(company, direction, result) -> str:
-    """这张票的付款预选（没有把握回空）：按对方记住的；票面写明的；票面到期日晚于单据日期 = 未付；都没有回空（用户 12-23）。"""
+def receipt_payment(direction, result) -> str:
+    """销售收据、简易税票没写付款的直接按现销，不问（用户 12-23，同 Cowork `choices.resolve`）；印着「未付」的、没读到客户又有赊账迹象的回空，照旧要人定。"""
+    from pearnly_core.express_rules.push import choices as choice_rules
+    from pearnly_core.express_rules.push.payment import receipt_is_paid
+    from pearnly_erp_portal.integrations import intake as chat_intake
+
+    if direction != "sales":
+        return ""
+    fields = chat_intake.printed_fields(result)
+    return "cash" if receipt_is_paid(fields) and not choice_rules.customer_missing(fields) else ""
+
+
+def settled_payment(company, direction, result) -> str:
+    """不用再问的付款：按对方记住的（点过一次）；票面写明的；销售收据 = 现销（记住的「未付」是对税票说的，不套到收据上）。都没有回空。"""
     from pearnly_erp_portal.express import choices
 
-    remembered = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result))
-    if remembered == UNPAID or remembered in _methods(direction):
-        return remembered
-    return printed_payment(direction, result) or payment_proposal(direction, result)[0]
+    value = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result))
+    receipt = "" if printed_payment(direction, result) else receipt_payment(direction, result)
+    if value in _methods(direction) or value == UNPAID and not receipt:
+        return value
+    return printed_payment(direction, result) or receipt
+
+
+def payment_default(company, direction, result) -> str:
+    """这张票的付款预选（没有把握回空）：按对方记住的；票面写明的；销售收据 = 现销；票面到期日晚于单据日期 = 未付；都没有回空（用户 12-23）。"""
+    return settled_payment(company, direction, result) or payment_proposal(direction, result)[0]
 
 
 def payment_proposal(direction, result) -> tuple:
@@ -1165,7 +1184,7 @@ def payment_proposal(direction, result) -> tuple:
 
     # 复核卡改过的到期日以改后的为准，清空了就没有（同 `integrations.intake.build_payload`）
     fields = {"due_date": result.get("printed_due", result.get("due_date")), "date": result.get("doc_date"),
-              "document_type": result.get("document_type")}
+              "document_type": result.get("document_type"), **({"payment_method": "unpaid"} if result.get("printed_unpaid") else {})}
     value, source, note = preselect.propose({"kind": "payment", "subject": direction}, fields=fields, direction=direction)
     return (value, source, note) if value == UNPAID or value in _methods(direction) else ("", "", "")
 
@@ -1193,15 +1212,11 @@ def settle_payment(company, name, record=None) -> bool:
 
 
 def remembered_payment(company, record) -> str:
-    """这条收单记录的对方按公司记住的付款（点过一次的「已付哪种方式 / 未付」），没记住的按票面写明的；都没有回空。纯读：引导结果卡说
+    """这条收单记录的对方按公司记住的付款（点过一次的「已付哪种方式 / 未付」），没记住的按票面写明的、销售收据按现销；都没有回空（:func:`settled_payment`）。纯读：引导结果卡说
     「为什么留下」与提交前的 :func:`settle_payment` 同一个判法（记住的算已定）。"""
     import json
 
-    from pearnly_erp_portal.express import choices
-
-    result = json.loads(record.result or "{}")
-    value = choices.chosen(company, PAYMENT_KIND, payment_subject(record.direction, result))
-    return value if value == UNPAID or value in _methods(record.direction) else printed_payment(record.direction, result)
+    return settled_payment(company, record.direction, json.loads(record.result or "{}"))
 
 
 def _payment_values(direction, value) -> dict:

@@ -510,6 +510,13 @@ def buyer_tax(result) -> str:
     return sales_contracts.buyer_tax(result.get("buyer_tax_id"))
 
 
+def printed_fields(result) -> dict:
+    """销售识别结果 → 共用规则读的票面字段（判缺客户、收据是不是已付用；字段名同 Cowork）。"""
+    return {"document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": buyer_tax(result),
+            "date": result.get("doc_date"), "due_date": result.get("printed_due"),
+            "payment_method": "credit" if result.get("printed_payment") == "credit" else "unpaid" if result.get("printed_unpaid") else ""}
+
+
 def customer_missing(doc, result=None) -> bool:
     """这条销售收单没读到客户、要人选（12-23，同 Cowork 一个判据 `choices.customer_missing`）：完整税票，或票面有赊账迹象的收据；
     已选了客户 / 散客的（``party``）不算。"""
@@ -525,10 +532,7 @@ def customer_missing(doc, result=None) -> bool:
 
         return not any(entry._customer_key({"buyer_tax_id": tax, "buyer_branch_no": result.get("buyer_branch_no"),
                                             "doc_date": result.get("doc_date")}, doc.company, claim=False))
-    return choice_rules.customer_missing({
-        "document_type": result.get("document_type"), "buyer_name": result.get("buyer_name"), "buyer_tax": tax,
-        "date": result.get("doc_date"), "due_date": result.get("printed_due"),
-        "payment_method": "credit" if result.get("printed_payment") == "credit" else ""})
+    return choice_rules.customer_missing(printed_fields(result))
 
 
 def build_payload(doc, result=None) -> dict:

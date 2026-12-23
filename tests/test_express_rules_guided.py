@@ -257,16 +257,22 @@ class A12SalesPayment(unittest.TestCase):
             self.assertIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", guided=guided)))
             self.assertIn("payment", kinds(resolve(sales(), "sales", guided=guided)))
         for kind in ("receipt", "simplified_tax_invoice"):
-            self.assertNotIn("payment", kinds(resolve(sales(document_type=kind), "sales")))
+            for guided in (False, True):  # CC 对话里也不问（用户 12-23；原来只有这里多问一下）
+                self.assertNotIn("payment", kinds(resolve(sales(document_type=kind), "sales", guided=guided)))
+                self.assertIn("payment", kinds(resolve(sales(document_type=kind, payment_method="ค้างชำระ"), "sales", guided=guided)))
         key = choices.supplier_subject("sales", "0105550000002", "Synthetic Customer")
         self.assertNotIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", remembered={"payment": {key: "credit"}})))
         self.assertNotIn("payment", kinds(resolve(sales(document_type="tax_invoice"), "sales", fixed={"payment": "cash"})))
+        # 这家在税票上答过赊销：收据仍是现销，不套；任务默认照用
+        receipt = resolve(sales(document_type="receipt"), "sales", remembered={"payment": {key: "credit"}})
+        self.assertEqual((kinds(receipt), receipt["applied"].get("payment")), (kinds(resolve(sales(document_type="receipt"), "sales")), None))
+        self.assertEqual(resolve(sales(document_type="receipt"), "sales", fixed={"payment": "credit"})["applied"]["payment"], "credit")
 
     def test_written_is_not_asked(self):
         self.assertNotIn("payment", kinds(resolve(sales(payment_status="paid"), "sales", guided=True)))
 
     def test_the_sales_question_never_comes_with_a_guess(self):
-        found = resolve(sales(document_type="receipt"), "sales", guided=True)["needed"]
+        found = resolve(sales(document_type="tax_invoice"), "sales", guided=True)["needed"]
         self.assertEqual(next(i for i in found if i["kind"] == "payment")["current"], "")
 
     def test_remembered_is_applied(self):

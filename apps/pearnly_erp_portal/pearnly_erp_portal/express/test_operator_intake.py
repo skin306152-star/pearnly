@@ -244,6 +244,25 @@ class Precheck(Base):
             self.assertEqual((item["value"], item["source"]), ("transfer", "remembered"))
         self.assertLessEqual(len(operator.payment_subject("sales", {"buyer_name": "น" * 200, "printed_payment": "cash"})), 140)
 
+    def test_a_sales_receipt_is_a_cash_sale_and_is_not_asked(self):
+        """用户 12-23：销售收据直接按现销、不问（CC 对话、代录开录前、引导直写同一个判法）；印着「未付」的照旧要人定。"""
+        receipt = {"buyer_name": "Pearnly", "buyer_tax_id": "0105531092104", "doc_no": "ES-1", "document_type": "receipt"}
+        doc = self.doc(lines=[{"decided": True}])
+        doc.direction = "sales"
+        memory = {}
+        with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject: memory.get(subject, "")):
+            for kept, face, value, source in (("", receipt, "cash", "face"), (operator.UNPAID, receipt, "cash", "face"), ("transfer", receipt, "transfer", "remembered"),
+                                              ("", {**receipt, "document_type": "simplified_tax_invoice"}, "cash", "face"),
+                                              ("", {**receipt, "printed_unpaid": True}, "", ""), ("", {**receipt, "document_type": "tax_invoice"}, "", ""),
+                                              ("", {**receipt, "buyer_name": "", "buyer_tax_id": ""}, "cash", "face")):
+                memory = {operator.payment_subject("sales", face): kept}
+                item = operator.intake_items("CO-1", doc, face)[0]
+                self.assertEqual((item["kind"], item["value"], item["source"]), ("payment", value, source), (kept, face))
+                record = SimpleNamespace(direction="sales", result=json.dumps(face))
+                self.assertEqual(operator.remembered_payment("CO-1", record), value, (kept, face))
+            memory = {}
+            self.assertEqual(operator.remembered_payment("CO-1", SimpleNamespace(direction="purchase", result=json.dumps({"supplier_name": "A", "document_type": "receipt"}))), "")
+
     def test_payment_is_asked_even_when_express_asks_too(self):
         """11-08 复核（管钱）：Express 那边也要人选（例如同税号几个客户）时，原来只问 Express 那几项，付款没问、交单按默认已付现金。"""
         doc = self.doc()

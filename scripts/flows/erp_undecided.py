@@ -131,7 +131,7 @@ out["open"] = receive("purchase", **NONE)
 d = receive("sales", **NONE); out["sell_asked"] = asked(d); say(d, payment="credit"); out["sell_unanswered"] = submit("sales", d)
 say(d, party="@any"); out["sell_walk_in"] = submit("sales", d)
 e = receive("sales", **NONE); say(e, party=customer, payment="credit"); out["sell_customer"] = submit("sales", e)
-f = receive("sales", document_type="receipt", **NONE); out["receipt_asked"] = asked(f); say(f, payment="cash"); out["receipt"] = submit("sales", f)
+f = receive("sales", document_type="receipt", **NONE); out["receipt_asked"] = asked(f); out["receipt"] = submit("sales", f)
 book(CASH, {{**CASH, "code": "CASH-2", "name": "ขายสด"}})
 g = receive("sales", document_type="receipt", **NONE); say(g, payment="cash"); first = submit("sales", g)
 question = json.loads(frappe.db.get_value(DT["sales"], first.get("name"), "ledger_needed") or "[]") if first.get("name") else []
@@ -248,8 +248,8 @@ def judge(params, results, camera_code=None):
          "ok": ["party", "", ""] in p["sell_asked"] and bool(p["sell_unanswered"].get("stop"))
          and same(p["sell_walk_in"], payment="credit", vat=7, party="CASH-1") and p["sell_walk_in"].get("new") is False},
         {"case": "缺客户选了客户 → 写账件客户是它", "seen": p["sell_customer"], "ok": same(p["sell_customer"], payment="credit", party="C-UD")},
-        {"case": "收据没有客户：不问客户，付款不沿用上一张没读到客户的税票答的；记到账套的现金客户、不新建", "seen": [p["receipt_asked"], p["receipt"]],
-         "ok": ["payment", "cash", "rule"] in p["receipt_asked"] and not [row for row in p["receipt_asked"] if row[0] == "party"] and same(p["receipt"], payment="cash", party="CASH-1") and p["receipt"].get("new") is False},
+        {"case": "收据没有客户：不问客户、不问付款，直接现销（用户 12-23），不沿用上一张没读到客户的税票答的；记到账套的现金客户、不新建", "seen": [p["receipt_asked"], p["receipt"]],
+         "ok": ["payment", "cash", "face"] in p["receipt_asked"] and not [row for row in p["receipt_asked"] if row[0] == "party"] and same(p["receipt"], payment="cash", party="CASH-1") and p["receipt"].get("new") is False},
         {"case": "账套里有两个现金客户：问一次、之后照用", "seen": p["two_walk_in"],
          "ok": len(p["two_walk_in"]) == 4 and p["two_walk_in"][1] == [["party", 3]] and all(row.get("party") == "CASH-2" for row in p["two_walk_in"][2:])},
         {"case": "客户很多、没有现金客户档：搜得到现金客户、没有「新建」，答了照它写", "seen": p["wide"],
