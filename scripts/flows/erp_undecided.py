@@ -189,14 +189,19 @@ if(!d) return {{error:'no question'}};
 await sleep(400);
 const seen={{title:d.title, before:d.get_value('choice')||'', options:(d.fields_dict.choice.df.options||[]).map(o=>o.value),
   fits:d.$wrapper.find('.modal-dialog')[0].getBoundingClientRect().right<=innerWidth+1}};
+return seen;"""}, {"name": "答抵扣", "shot": True, "file": "2-claimed", "js": JS + """
+const d=window.cur_dialog; if(!d||!d.display) return {error:'no question'};
 await d.set_value('choice','claim'); d.get_primary_btn().click(); await until(()=>!d.display, 20000); await idle(); await sleep(1500);
 const text=document.querySelector('.page-container:not([style*="display: none"])')?.innerText||'';
-return {{...seen, extra_line:text.includes('ภาษีซื้อที่ขอคืนไม่ได้')||[...document.querySelectorAll('input')].some(i=>i.value==='ภาษีซื้อที่ขอคืนไม่ได้'),
-  ticked:[...document.querySelectorAll('[data-fieldname="has_vat"] input[type=checkbox]')].some(i=>i.checked)}};"""}]
+return {extra_line:text.includes('ภาษีซื้อที่ขอคืนไม่ได้')||[...document.querySelectorAll('input')].some(i=>i.value==='ภาษีซื้อที่ขอคืนไม่ได้'),
+  ticked:[...document.querySelectorAll('[data-fieldname="has_vat"] input[type=checkbox]')].some(i=>i.checked)};"""}, {"name": "提交", "js": JS + """
+const b=all('.page-head .primary-action, .page-head .btn-primary').find(e=>e.innerText.trim()===__('Submit')); if(!b) return {error:'no Submit'};
+b.click(); const left=await until(()=>frappe.get_route()[1]!=='line', 40000); await idle(); await sleep(600);
+return {went: frappe.get_route().join('/'), dialog: window.cur_dialog&&cur_dialog.display?cur_dialog.$wrapper.text().trim().slice(0,200):''};"""}]
 
 
 def judge(params, results, camera_code=None):
-    seen = next((r.get("value") or {} for r in results if r.get("step") == "编辑打开"), {})
+    seen = {key: value for r in results if r.get("step") in ("编辑打开", "答抵扣") for key, value in (r.get("value") or {}).items()}
     p = params
     vat_asked = lambda rows: [row for row in rows if row[0] == "vat"]  # noqa: E731
     cases = [
@@ -229,4 +234,18 @@ def judge(params, results, camera_code=None):
 
 
 def verify(lab, manifest, params, camera_code=None):
-    return []
+    got = lab.python(manifest["site"], f"""
+from pearnly_core.cc_desktop import jobs
+from pearnly_erp_portal.express import push
+from pearnly_erp_portal.integrations import intake
+frappe.set_user({USER!r})
+name = frappe.db.get_value(intake.DOCTYPE, {params["open"]!r}, "purchase")
+if name:
+    push.send("Purchase Document", name); frappe.db.commit()
+row = frappe.db.get_value("Purchase Document", name, ["ledger_job", "ledger_reason", "payment_status", "vat_amount"], as_dict=True) if name else frappe._dict()
+p = json.loads(frappe.db.get_value(jobs.JOB, row.ledger_job, "payload") or "{{}}") if row.get("ledger_job") else {{}}
+print(json.dumps({{"name": name, "doctype": p.get("doctype"), "vat": p.get("vat_amount"), "unit": row.get("payment_status"), "unit_vat": str(row.get("vat_amount")),
+                  "stop": "" if p else str(row.get("ledger_reason") or "not submitted")}}))
+""")
+    return [{"case": "页面选抵扣后提交 → 单据税额 7、已付，写账件现购、税额 7", "saved": got,
+             "ok": same(got, payment="cash", vat=7) and got.get("unit") == "paid" and float(got.get("unit_vat") or 0) == 7}]
