@@ -172,6 +172,10 @@ MENU_DEPTH = 3
 WM_NULL = 0x0000
 # Express 无响应时的读法（12-04 706 定因：锁重试中 Express 不处理消息，读字全回空、PrintWindow 卡到锁放开）
 READ_BUDGET_S = 1.5  # 一次读窗口清单里发消息读字最多花这么久；超了余下的只用不发消息的字（``partial``）
+# 系统自己画在 Express 上、从不等人回答的窗口（类名全小写）：气泡提示、输入法、窗口阴影。鼠标停在工具栏上就会出气泡，约 5 秒才消失，
+# 当成弹框会把好好的一张判成「认不出的框」（12-23 真机 D-17）。只按类名认，不按「没有字」：读不出字的真弹框仍要停下交人；
+# 菜单（#32768）会挡住 Express，也不在内
+PASSIVE_CLASSES = frozenset({"tooltips_class32", "ime", "msctfime ui", "sysshadow"})
 KIDS_MAX = 24  # 每个窗口记下前这么多个子控件的类名和相对位置（认框的结构 + 诊断日志）
 GATE_MS = 1000  # 发键 / 命令前先发一个空消息问 Express：这么久不回就当无响应，不发（不让按键排进队列、锁放开后补发）
 
@@ -332,11 +336,12 @@ class WindowsDesk:
         return list(found.values())
 
     def _tops(self, any_instance: bool = False) -> List:
-        """ExpressI 的可见顶层窗口句柄（只枚举，不给 Express 发任何消息）。"""
+        """ExpressI 的可见顶层窗口句柄（只枚举，不给 Express 发任何消息），不含 ``PASSIVE_CLASSES``。"""
         found: List = []
 
         def top(hwnd, _):
-            if user32.IsWindowVisible(hwnd) and self.is_express(hwnd, any_instance):
+            if (user32.IsWindowVisible(hwnd) and self.is_express(hwnd, any_instance)
+                    and self._cls(hwnd).lower() not in PASSIVE_CLASSES):
                 found.append(hwnd)
             return True
 

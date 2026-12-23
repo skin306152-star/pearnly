@@ -278,3 +278,18 @@ def test_a_select_all_that_does_not_arrive_hands_the_whole_rest_back(u):
     with pytest.raises(Hung) as hung:
         desk.sendkeys("{HOME}+{END}{DEL}")
     assert hung.value.rest == "{HOME}+{END}{DEL}"
+
+
+@pytest.mark.parametrize("cls, listed", [
+    ("tooltips_class32", False), ("IME", False), ("MSCTFIME UI", False), ("SysShadow", False),
+    ("#32770", True), ("#32768", True), ("Afx:400000:0", True)])
+def test_windows_the_system_draws_over_express_are_not_dialogs(u, monkeypatch, cls, listed):
+    """12-23 真机 D-17：换单位的框关掉后鼠标正好停在工具栏上，气泡提示（所属主窗口、没有字、约 5 秒）被当成认不出的框、作废整张。
+    按类名不列；没有字的真弹框、菜单、不认识的类照样列出来（引擎照旧停下交人）。"""
+    extra = 300
+    monkeypatch.setitem(CLS, extra, cls)
+    monkeypatch.setattr(win32_desk, "EnumProc", lambda f: f, raising=False)
+    u.EnumWindows = lambda callback, _: [callback(h, 0) for h in (extra, BOX, MAIN)]
+    desk = Desk()
+    monkeypatch.setattr(Desk, "_tops", win32_desk.WindowsDesk._tops)
+    assert [w["hwnd"] for w in desk.windows()] == ([extra] if listed else []) + [BOX, MAIN]
