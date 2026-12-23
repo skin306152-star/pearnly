@@ -7,7 +7,9 @@
 - 每段最多约 :data:`STEP_SECONDS` 秒，没做完就提交、把自己排到队尾：ERP 普通后台只有一个进程，写账回执、LINE 回复不用等整包打完，
   总时长也不受单个后台任务 :data:`service.TIMEOUT_SECONDS` 的限制；每段开头把过期时刻往后推，没做完不会过期。
 - 取文件之前、每段开头都看磁盘：``state["bytes"]`` 是预计还要写多少；放不下（还要留 :data:`KEEP_FREE` 给数据库与日志）就报没做成，
-  不写满磁盘、不截断。这是包大小唯一的上限；要更大就缩小条件分几次。
+  不写满磁盘、不截断。包大小只受这个限制（zip64，单包可超 4 GB）；放不下就缩小条件分几次。
+- 多少要多久（12-23 模拟：每张 300 KB、取一张 0.5 秒、同时取 4 张）：1000 张约 3 分钟、300 MB；10000 张约半小时、3 GB。取图快慢按比例变。
+  做好的只留 1 小时：几 GB 的包要在这之内开始下载，下载开始后到期清理不打断它。
 - 同一个人同样的条件还在做，回同一条任务，不重复打包；两个人各打各的。
 - 后台进程中途没了（部署、被系统杀掉）：再点一次、或每 10 分钟的定时（:func:`revive_silent`）接着做（:func:`revive`），从上一段做完的地方继续；
   一段没做成就连着断 :data:`MAX_REVIVALS` 次，明确报没做成。``step`` 要能在上一次写了一半的 ``path`` 上从 ``state`` 说的地方重来。
@@ -159,20 +161,24 @@ def run(job, turn=0):
             if not done:
                 _save(lock, {"turn": turn + 1, "revived": 0, "state": state})
                 frappe.db.commit()
-                _again(job, turn + 1)
-                frappe.db.commit()
-                return
-            size = os.path.getsize(part)
-            os.replace(part, final)
+            else:
+                size = os.path.getsize(part)
+                os.replace(part, final)
         except Exception as error:
             _failed(job, row.user, error)
             return
-        frappe.db.set_value(service.DOCTYPE, job, {"status": "done", "filename": state.get("filename") or row.filename,
-                                                   "size": min(size, 2 ** 31 - 1),  # 列是 int；只作记录，下载按磁盘上的实际大小
-                                                   "expires_at": now_datetime() + service.LIFETIME}, update_modified=False)
-        frappe.db.commit()
-        _remove(final + ".json")
-    service._publish(row.user, job, "done")
+        if done:
+            frappe.db.set_value(service.DOCTYPE, job, {"status": "done", "filename": state.get("filename") or row.filename,
+                                                       "size": min(size, 2 ** 31 - 1),  # 列是 int；只作记录，下载按磁盘上的实际大小
+                                                       "expires_at": now_datetime() + service.LIFETIME}, update_modified=False)
+            frappe.db.commit()
+            _remove(final + ".json")
+    if done:
+        service._publish(row.user, job, "done")
+        return
+    # 放开锁再排下一段：别的后台进程可能马上就领到，拿不到锁会当成「有人在做」放弃
+    _again(job, turn + 1)
+    frappe.db.commit()
 
 
 def _failed(job, user, error):
