@@ -119,7 +119,7 @@ try {
   if (job.mobile) {
     await send("Emulation.setDeviceMetricsOverride", { width: job.width || 390, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId);
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
-    await send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14; SM-A556E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36" }, sessionId);
+    await send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14; SM-A556E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36" + (job.agent || "") }, sessionId);  // job.agent：接在后面的标识（LINE 小窗）
   }
   await send("Page.navigate", { url: new URL(job.start || "/desk", job.base).href }, sessionId);
   for (let i = 0; i < 100; i++) {

@@ -851,10 +851,11 @@ def evidence_lines(result):
     return lines + [f"截图 {path}" for path in evidence.get("shots", [])] + ([f"证据没取到：{evidence['error']}"] if evidence.get("error") else [])
 
 
-def drive(site, sid, start, steps, mobile, video, ready=None, preload=None, shots="", error_shots=""):
+def drive(site, sid, start, steps, mobile, video, ready=None, preload=None, shots="", error_shots="", agent=""):
     job = {"base": f"http://{site}:{lab_port()}", "cookie_domain": site, "sid": sid, "start": start, "mobile": mobile,
            "video": video or "", "steps": steps, **({"ready": ready} if ready else {}), **({"preload": preload} if preload else {}),
-           **({"shots": shots} if shots else {}), **({"error_shots": str(error_shots)} if error_shots else {})}
+           **({"shots": shots} if shots else {}), **({"error_shots": str(error_shots)} if error_shots else {}),
+           **({"agent": agent} if agent else {})}
     env = dict(os.environ, SMOKE_CHROME_RULES=f"MAP {site} 127.0.0.1")
     # 步骤放文件里传（`@文件`）：Linux 单个命令行参数最长 128 KB，步骤多的流程直接传会 Argument list too long（11-16）
     with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="flow-job-", delete=False, encoding="utf-8") as handle:
@@ -942,7 +943,8 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
             steps, video = module.steps(run_params, code), barcode_video(code) if code else None
             driving = time.monotonic()
             results = drive(site, sid, start, steps, viewport == "mobile", video, getattr(module, "READY", None),
-                            getattr(module, "PRELOAD", None), shots, evidence_dir(flow, dataset, viewport) or "")
+                            getattr(module, "PRELOAD", None), shots, evidence_dir(flow, dataset, viewport) or "",
+                            agent=getattr(module, "AGENT", ""))
             lab.page_errors().extend(error for r in results for error in r.get("errors") or [])
             results = [r for r in results if set(r) != {"late", "errors"}]  # 最后一步之后才冒出来的报错：只留证，不当成一步
             settled += lab.settle(site, driving)
