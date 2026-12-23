@@ -1023,8 +1023,10 @@ def defer_unread(needed, masters) -> list:
     （`native.service.masters_gate`）。就地从 ``needed`` 拿掉这几题，回 ``[{direction, tax}]``；读不到 / 要更新等出不了结果的照旧等。"""
     masters = masters or {}
     state = masters.get("party_state") or masters.get("state") or "ready"
-    # 没读到客户的（``missing``，12-23）一定要人选，电脑读回了也判不出是谁：不延后，照旧等客户表读到再问
-    unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread") and not item.get("missing")]
+    # 没读到客户的（``missing``，12-23）一定要人选，电脑读回了也判不出是谁：不延后，照旧等客户表读到再问；散客记到哪个客户档（也带
+    # ``missing``）读回了就判得出，照旧排队
+    unread = [item for item in needed or () if item.get("kind") == "party" and item.get("unread")
+              and (not item.get("missing") or str(item.get("subject") or "").split("|")[1:2] == [choice_rules.WALK_IN])]
     if not unread or state not in QUEUE_STATES:
         return []
     needed[:] = [item for item in needed if not any(item is row for row in unread)]
