@@ -17,6 +17,8 @@ from urllib.parse import quote, urlencode
 
 import frappe
 
+from pearnly_core.originals import registered
+
 LINK_SECONDS = 24 * 3600
 # Flex 按钮 URI 上限 1000 字符，按钮还要加 `&openExternalBrowser=1`；留余量
 MAX_URL = 900
@@ -94,7 +96,7 @@ def download(f: str = "", e: str = "", d: str = "", s: str = ""):
         return _not_found()
     if str(row.file_name).endswith(_MANIFEST):
         return _not_found()
-    content = frappe.get_doc("File", str(f)).get_content()
+    content = registered.content(str(f))  # 原字节：官方默认读法会把小文件当文字转码
     extension = str(row.file_name).rsplit(".", 1)[-1]
     disposition = "inline" if extension == "jpg" else "attachment"
     headers = {"Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(str(d or row.file_name), safe='')}",
@@ -114,9 +116,8 @@ def _manifest(f: str, e: str, s: str):
     name = str((row or {}).get("file_name") or "")
     if not row or not row.is_private or not name.startswith(_PREFIX) or not name.endswith(_MANIFEST):
         return None
-    content = frappe.get_doc("File", str(f)).get_content()
     try:
-        return json.loads(content.decode() if isinstance(content, bytes) else content), expires
+        return json.loads(registered.content(str(f))), expires
     except ValueError:
         return None
 
