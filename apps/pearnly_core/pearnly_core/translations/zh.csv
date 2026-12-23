@@ -330,6 +330,7 @@ Document type not supported yet,此类单据暂不支持
 Documents,单据数
 Done At,完成时间
 Done · {0} ok · {1} failed,完成 · 成功 {0} · 失败 {1}
+Download,下载
 Download CC Desktop,下载 CC 桌面版
 Draft,草稿
 Due Date,到期日

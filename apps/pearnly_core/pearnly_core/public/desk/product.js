@@ -438,6 +438,20 @@ frappe.provide("frappe.pearnly");
 		if (encoded) { try { return decodeURIComponent(encoded[1]); } catch (error) { /* 照下面取 */ } }
 		return /filename="?([^";]+)"?/i.exec(header)?.[1] || "";
 	};
+	// 从 LINE 打开的网页存不下文件，点了也没有声响（D-73，12-24 三星实测）：做好后弹一个窗，人点「下载」由手机自己的浏览器去下。
+	// 只有点下去那一刻才跳得出去，所以不自动跳；地址 5 分钟有效，窗口开着就一直换新的。存没存下这里看不到，不说「已准备好」。
+	const in_line = () => /\bLine\//.test(navigator.userAgent);
+	const line_download = async (job) => {
+		let found = await p.call(EXPORT_API + "link", { job });
+		const dialog = new frappe.ui.Dialog({ title: __("Download"),
+			fields: [{ fieldtype: "HTML", fieldname: "file", options: `<p>${p.escape(found.filename)}</p>` }],
+			primary_action_label: __("Download"),
+			primary_action: () => window.open(new URL(found.url, location.origin).href, "_blank") });
+		const renew = setInterval(() => p.call(EXPORT_API + "link", { job }).then((next) => { found = next; })
+			.catch(() => clearInterval(renew)), 240000);
+		dialog.onhide = () => clearInterval(renew);
+		dialog.show();
+	};
 	const wait_export = (job) => new Promise((resolve) => {
 		const notice = frappe.show_alert({ message: p.escape(__("Preparing the file")), indicator: "yellow" }, 3600);
 		let timer = 0, finished = false;
@@ -448,7 +462,9 @@ frappe.provide("frappe.pearnly");
 			clearTimeout(timer);
 			frappe.realtime?.off?.("pearnly_export", handler);
 			notice?.remove?.();
-			if (state?.status === "done") {
+			if (state?.status === "done" && in_line()) {
+				line_download(job).catch(window.pearnlyReported?.(null, "exports"));
+			} else if (state?.status === "done") {
 				const link = document.createElement("a");
 				link.href = `/api/method/${EXPORT_API}download?job=${encodeURIComponent(job)}`;
 				document.body.appendChild(link); link.click(); link.remove();

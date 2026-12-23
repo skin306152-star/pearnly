@@ -1311,3 +1311,4 @@ receivable	应收	ลูกหนี้	売掛金	express.account.use.receivable
 Not enough storage space. The export could not be created.	存储空间不足，导出文件生成失败。	พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้	保存容量が不足しているため、エクスポートファイルを作成できませんでした。
 Your permissions have changed. Export the file again.	权限已变更，请重新导出。	สิทธิ์การใช้งานมีการเปลี่ยนแปลง กรุณาส่งออกใหม่	権限が変更されました。もう一度エクスポートしてください。
 The record changed. Reload it before saving.	记录已被修改，请重新加载后再保存。	รายการมีการเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนบันทึก	レコードが変更されました。再読み込みしてから保存してください。	
+Download	下载	ดาวน์โหลด	ダウンロード

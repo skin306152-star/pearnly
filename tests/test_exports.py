@@ -5,6 +5,7 @@
 在产品镜像里跑（要能 import Frappe 与各 App）；数据库、队列、推送都换成内存里的假的，不连站点。
 """
 from pathlib import Path
+import hashlib
 import importlib
 import json
 import os
@@ -23,7 +24,7 @@ if Path("/home/frappe/frappe-bench/sites").is_dir():
 
 import frappe  # noqa: E402
 
-from pearnly_core.exports import service  # noqa: E402
+from pearnly_core.exports import link, service  # noqa: E402
 
 USER, OTHER = "owner@example.com", "other@example.com"
 
@@ -295,6 +296,67 @@ class CoreExports(Harness):
         self.db.rows[job].pop("scope")
         with self.assertRaises(frappe.PermissionError):
             service.download(job)
+
+    # ── 从 LINE 打开的网页（D-73）──
+    def phone(self, token, enabled=1):
+        """手机自己的浏览器（没登录）拿着签名来取。"""
+        counts = self.__dict__.setdefault("counts", {})
+        self.db.rows[USER] = {"enabled": enabled}
+        self.session.user, self.session.sid, self.session.data = "Guest", "Guest", {}
+        frappe.local.response = frappe._dict()
+        with patch.object(link, "_taken", lambda signature: counts.__setitem__(signature, counts.get(signature, 0) + 1) or counts[signature]), \
+                patch.object(link, "make_access_log", lambda **kw: self.__dict__.setdefault("noted", []).append((self.session.user, kw["document"]))), \
+                patch.object(link.frappe, "request", SimpleNamespace(cookies={link.COOKIE: token}), create=True):
+            try:
+                link.fetch()
+                return frappe.local.response.filecontent
+            finally:
+                self.assertEqual((self.session.user, self.session.sid), ("Guest", "Guest"))  # 取完还是没登录
+                self.session.user = USER
+
+    def test_a_phone_browser_gets_the_file_with_the_address_and_nothing_in_the_logged_part(self):
+        job = self.queued_job()
+        with patch.object(link, "_signature", lambda job, user, expires: hashlib.sha256(f"{job}|{user}|{expires}".encode()).hexdigest()):
+            found = link.make(job)
+            path, token = found["url"].split("#")
+            self.assertEqual((found["filename"], path.split("?")[0]), ("a.xlsx", link.PAGE))
+            self.assertNotIn(job, path)  # 服务器日志里只有 # 前面这段
+            for _time in range(link.LIMIT):  # 手机浏览器会先探一次再下：不是一次即废
+                self.assertEqual(self.phone(token), b"PK-file")
+            with self.assertRaises(frappe.PermissionError):
+                self.phone(token)  # 超过次数
+            self.assertEqual(self.noted, [(USER, job)] * link.LIMIT)  # 每次下载记一笔：谁、哪一份
+
+    def test_a_wrong_old_or_narrowed_address_gets_nothing(self):
+        job = self.queued_job()
+        with patch.object(link, "_signature", lambda job, user, expires: hashlib.sha256(f"{job}|{user}|{expires}".encode()).hexdigest()):
+            token = link.make(job)["url"].split("#")[1]
+            number, expires, signature = token.split(".")
+            for wrong in ("", "x", f"{number}.{int(expires) + 60}.{signature}", f"{'0' * 32}.{expires}.{signature}", token + "0"):
+                with self.subTest(wrong), self.assertRaises(frappe.PermissionError):
+                    self.phone(wrong)
+            with self.assertRaises(frappe.PermissionError):
+                self.phone(token, enabled=0)  # 人停用了
+            with patch.object(link.time, "time", lambda: int(expires) + 1), self.assertRaises(frappe.PermissionError):
+                self.phone(token)
+            self.assertEqual(self.phone(token), b"PK-file")
+            self.roles.discard("All Records")  # 拿到地址之后被收了权限
+            with self.assertRaises(frappe.PermissionError):
+                self.phone(token)
+            self.session.user = OTHER
+            with self.assertRaises(frappe.PermissionError):
+                link.make(job)
+
+    def test_line_never_gets_a_file_on_the_spot(self):
+        self.register(size=1)
+        for agent, spot in (("Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36 Line/26.20.0 LIFF", False),
+                            ("Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36 Line/26.20.0/IAB", False),
+                            ("Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36", True)):
+            with self.subTest(agent), patch.object(link.frappe.local, "request", object(), create=True), \
+                    patch.object(link.frappe, "get_request_header", lambda name: agent):
+                frappe.local.response = frappe._dict()
+                found = self.deliver()
+                self.assertEqual((found is None, frappe.local.response.filecontent), (spot, b"PK-file" if spot else None))
 
     def test_expired_files_cannot_be_fetched_and_are_swept(self):
         job = self.queued_job()

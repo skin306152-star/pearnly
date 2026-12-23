@@ -330,6 +330,7 @@ Document type not supported yet,ยังไม่รองรับเอกส
 Documents,จำนวนเอกสาร
 Done At,เวลาที่เสร็จ
 Done · {0} ok · {1} failed,เสร็จสิ้น · สำเร็จ {0} · ล้มเหลว {1}
+Download,ดาวน์โหลด
 Download CC Desktop,ดาวน์โหลด CC เดสก์ท็อป
 Draft,ฉบับร่าง
 Due Date,วันครบกำหนด
