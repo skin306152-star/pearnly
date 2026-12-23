@@ -5743,13 +5743,15 @@ class PrintedTotal(PushModule):
             self.assertEqual(printed.recognised(review), want, review)
 
     def test_the_due_date_goes_down_only_when_the_document_or_a_person_gave_it(self):
-        """采购网页表单的到期日有按设置带出的默认：票面写了（标记 ``due``）才下发，改过的以改后的为准；销售单与收单提交的单没有默认，有就用。"""
+        """采购网页表单的到期日有按设置带出的默认：票面写了或人填了（标记 ``due``，提交时由 ``due_given`` 换成）才下发，改过的以改后的为准；销售单没有默认，有就用。"""
         mark = json.dumps({"codes": [], "due": "2027-01-14"})
         sales, purchase = self.push.SALES, self.push.PURCHASE
         for doctype, doc, want in ((sales, {"due_date": "2027-01-14"}, "2027-01-14"), (sales, {}, ""),
                                    (purchase, {"due_date": "2026-12-15"}, ""), (purchase, {"ocr_review": mark}, ""),
                                    (purchase, {"due_date": "2027-01-20", "ocr_review": mark}, "2027-01-20"),
-                                   (purchase, {"due_date": "2027-01-14", "source": "line"}, "2027-01-14"),
+                                   (purchase, {"due_date": "2027-01-14", "source": "line"}, ""),  # LINE 单在网页打开：默认值
+                                   (purchase, {"due_date": "2027-01-14", "due_given": 1}, "2027-01-14"),
+                                   (purchase, {"due_date": "2027-01-14", "due_given": 0}, ""),
                                    (purchase, {"due_date": "2027-01-14", "ocr_review": "bad"}, "")):
             self.assertEqual(self.push.due_of(doctype, doc), want, doc)
 
