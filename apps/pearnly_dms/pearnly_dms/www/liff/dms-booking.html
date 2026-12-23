@@ -203,9 +203,10 @@
         // `liff.init` 可能永远不返回：安卓的普通浏览器（含 LINE 内置浏览器）登录回来时，SDK 弹「登录成功」框，只等人点了开新标签页；
         // LINE 内置浏览器开不了新标签页（12-23 三星真机：一直「正在加载资料」）。这时登录已完成，拿得到身份就往下走；
         // 半分钟还没有结论就请他从 LINE 重新打开，不一直转圈。
+        // 登录回来有两跳：先到带登录参数的地址，SDK 随即再跳到只剩原参数的地址，这时登录参数只在来源地址里，SDK 照样弹框，所以两处都看。
         function initLiff() {
           return new Promise(function (resolve, reject) {
-            var back = new URLSearchParams(location.search).has("liffClientId");
+            var back = (location.search + document.referrer).indexOf("liffClientId=") >= 0;
             var waited = 0;
             var known = 0;
             var timer = setInterval(function () {

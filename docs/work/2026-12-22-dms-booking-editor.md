@@ -106,6 +106,14 @@
 - 同类核对：全仓自己调 `liff.login` 的只有这一页（订车 / 客户编辑、差异卡、扫身份证、账号入口都从它进，一次修好）；ERP 盘点页 `stocktake.html` 不调登录、地址不会带 `liffClientId`，不受影响；Cowork 没有 LIFF 页。
 - 用例：`tests/test-dms-liff-sign-in.cjs` 5 条（撤掉修复红 3 条）。真机没测到，见第 11 步。
 
+### 12-23 真机仍不通过，补上第二跳
+
+- 真机（三星，被测 `df83b7b14`）：登录后停在「登录成功」，不自己进；30 秒后显示 `dms.edit.liffUnavailable`。
+- 原因（访问日志原文）：登录回来先到带 `liff.state` 与 `liffClientId` 的地址，SDK 约 1 秒后按 `liff.state` 再跳到只剩 `draft` 的地址。第二跳的来源地址里带着 `liffClientId`，SDK 照样弹框、`init` 不返回；页面只看当前地址，「1.5 秒往下走」不生效。上次复现没带 `liff.state`，只有一跳，所以没查出。
+- 改法：判断「刚登录回来」时当前地址或来源地址带 `liffClientId` 都算，覆盖 SDK 会弹这个框的全部条件。LIFF 小窗两处都不带，照旧等 `init`。不动 LIFF 端点、子路径与共用层。
+- 本机：真 SDK 2.32.1 + 无头 Chrome 走两跳，改前 34 秒停在提示页，改后 2 秒进编辑页；用例补「第二跳」一条，撤掉修复变红。改后真机没测到，仍见第 11 步。
+- 正式租户的落地地址必须是 `/liff/dms-booking`（SDK 按它拼第二跳），本次没有新增要求；`deploy.sh` 部署前的 `liff_gate` 与 `deploy-readback.sh` 部署后各用 `check-liff-endpoints.py` 逐站核对。
+
 ## 验证
 
 见 `~/pearnly-devtools/1222/合入小表-dms-booking-editor.md`。
