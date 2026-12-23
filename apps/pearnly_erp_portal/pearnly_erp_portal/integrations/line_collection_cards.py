@@ -63,7 +63,7 @@ def _invoice_row(docnum, payload):
                   "color": "#FFFFFF" if picked else "#1B1B2B"}]}
     return {"type": "box", "layout": "horizontal", "margin": "md", "spacing": "sm", "alignItems": "center", "paddingAll": "xs",
             "cornerRadius": "md", "backgroundColor": PICKED_ROW if picked else "#FFFFFF",
-            "action": {"type": "postback", "label": label[:20], "data": _data("inv", docnum), "displayText": f"{label} {docnum}"[:300]},
+            "action": {"type": "postback", "label": label[:20], "data": _data("inv", docnum, k=payload.get("sheet") or ""), "displayText": f"{label} {docnum}"[:300]},
             "contents": [
                 {"type": "box", "layout": "vertical", "flex": 4, "contents": [
                     {"type": "text", "text": docnum, "size": "sm", "weight": "bold", "color": "#1B1B2B", "wrap": True},
@@ -87,7 +87,7 @@ def invoices(payload) -> dict:
         {"type": "text", "text": _("{0} selected · total {1}").format(len(payload.get("picked") or []),
                                                                        _money(_picked_total(payload))),
          "size": "sm", "weight": "bold", "color": ACCENT, "wrap": True},
-        _clean(_postback(_("Next step"), _data("invoices", "done"), "primary"))]}
+        _clean(_postback(_("Next step"), _data("invoices", "done", k=payload.get("sheet") or ""), "primary"))]}
     bubbles = []
     for start in range(0, len(order), PER_BUBBLE):
         rows = [_invoice_row(docnum, payload) for docnum in order[start:start + PER_BUBBLE]]

@@ -12,10 +12,12 @@ docs/work/2026-11-06-erp-line-item-stock-choice-评估.md 6.1）。
 （一张票问一次，同一批后面几张沿用；11-19 不再问仓位）。这几步问完交 `line_questions` 接着问写账前置判定剩下的项，全部问完才出卡。
 一批几张票一次只问一张（排队在 `line_questions`）。取消 = 这张作废（同卡片「取消」），接着问下一张。
 
-追问到哪张哪一步存在本人的 LINE 会话里（与上传前的选择同一个会话，键 ``ASKING``）；按钮只认当前这一张、这一步，旧按钮点了无效。
+追问到哪张哪一步存在本人的 LINE 会话里（与上传前的选择同一个会话，键 ``ASKING``）；按钮只认当前这一张、这一次提问（:func:`_turn`），旧按钮
+点了无效。
 权限：只有发这张票的本人能答（会话按 LINE 用户分、记录再核 ``sent_by``），找物料 / 仓库只在这家公司可用的档里找。
 """
 import json
+import secrets
 from urllib.parse import parse_qs, urlencode
 
 import frappe
@@ -45,9 +47,32 @@ def _button(label, **params):
                                          "data": urlencode({"a": "erp_item", **params})}}  # = ACTION（字面量：产品地图按它认入口）
 
 
-def _message(text, items, intake):
-    return {"type": "text", "text": text,
-            "quickReply": {"items": items[:MAX_CHOICES] + [_button(_("Cancel"), v="cancel", n=intake)]}}
+def _message(text, items, asking):
+    """一道题。按钮（含「取消」）都带票名 ``n`` 与这一次提问的号 ``q``（:func:`_turn`），:func:`_current` 只认对得上的。"""
+    items = items[:MAX_CHOICES] + [_button(_("Cancel"), v="cancel", n=asking.get("intake") or "")]
+    for item in items:
+        item["action"]["data"] += "&" + urlencode({"q": asking.get("q") or ""})
+    return {"type": "text", "text": text, "quickReply": {"items": items}}
+
+
+def _turn(asking):
+    """换一次提问（答了一步、又列了一组可选项）：之前发出去的按钮作废，列着的那一组也不留。D-42（12-23）：原来只带第几个，换了搜索词再点上一组
+    的序号会选成别的物料。"""
+    asking["q"] = secrets.token_hex(4)
+    for key in ("offered", "listed"):
+        asking.pop(key, None)
+
+
+def _list(asking, text, value, keys, labels, **extra) -> dict:
+    """列出一组带序号的可选项：值与整段文字记在 ``asking``，重出时照这一组原样出（重新查会与存着的次序对不上）。"""
+    asking.update(offered=list(keys), listed={"text": text, "v": value, "labels": list(labels), "extra": extra})
+    return _listed(asking)
+
+
+def _listed(asking) -> dict:
+    listed = asking["listed"]
+    return _message(listed["text"], [_button(label, v=listed["v"], n=asking["intake"], k=index, **listed["extra"])
+                                     for index, label in enumerate(listed["labels"])], asking)
 
 
 def _text(text):
@@ -382,6 +407,8 @@ def _question(doc, asking) -> dict | None:
     value, result = choices_of(doc) or {"lines": []}, _result(doc)
     step = asking.get("step")
     name = doc.name
+    if asking.get("listed"):
+        return _listed(asking)
     if step == "rows":
         rows = _undecided(value)
         # 文案第一行是描述句（用户 12-17，同网页弹窗标题、CC 卡左上角）
@@ -396,31 +423,29 @@ def _question(doc, asking) -> dict | None:
         first = {"new": "all_new", "none": "all_none", preselect.MIXED: "each"}.get(each, "")
         return _message(text, _first([_button(_moved(doc.direction, "all"), v="all_new", n=name),
                                       _button(_("erp.line.items.allNone"), v="all_none", n=name),
-                                      _button(_("erp.line.items.each"), v="each", n=name)], first), name)
+                                      _button(_("erp.line.items.each"), v="each", n=name)], first), asking)
     if step == "row":
         index = asking["i"]
         first = _recommended(doc, result, value, [index]).get(index, "")
         return _message(f"{_('choice.why.erp_intake')}\n{_title(doc, result)}\n{_ask(doc)}\n{index + 1}. {_label(result, index)}", _first([
             _button(_moved(doc.direction), v="new", n=name, i=index),
             _button(_("erp.line.tag.none"), v="none", n=name, i=index),
-            _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), name)
+            _button(_("erp.line.items.pick"), v="pick", n=name, i=index)], first), asking)
     if step == "negallow":
         index = _negallow_rows(value, doc.company)[0]
         # 同提问重做（12-16）的排法：哪张票、问什么、哪一行
         return _message(f"{_title(doc, result)}\n{_('express.item.negallow')}\n{index + 1}. {_label(result, index)}", [
             _button(_("express.item.negallow.yes"), v=NEG_YES, n=name, i=index),
-            _button(_("express.item.negallow.no"), v=NEG_NO, n=name, i=index)], name)
+            _button(_("express.item.negallow.no"), v=NEG_NO, n=name, i=index)], asking)
     if step == "pick":
         # 先取这家公司可用的物料 13 件判多少：不超过 12 件直接列序号按钮，多于 12 件请打字找（:func:`search`）
         first, second = _("Choose the item"), _("Type the item name, code or barcode to find it")
         rows = _product_list(doc)
         if not rows or not pick.listable(len(rows)):
             asking.pop("offered", None)
-            return _message(pick.ask(first, second, count=pick.LIMIT + 1), [], name)
-        asking["offered"] = [row[0] for row in rows]
-        return _message(pick.ask(first, second, [row[1] for row in rows]),
-                        [_button(str(index), v="o", n=name, k=index - 1, i=asking.get("i")) for index in range(1, len(rows) + 1)],
-                        name)
+            return _message(pick.ask(first, second, count=pick.LIMIT + 1), [], asking)
+        return _list(asking, pick.ask(first, second, [row[1] for row in rows]), "o", [row[0] for row in rows],
+                     [str(index) for index in range(1, len(rows) + 1)], i=asking.get("i"))
     if step == "warehouse":
         options = _warehouses(doc.company)
         # 第二行照打字找实际认的字段（`line_flow.find("warehouse")`：仓库名、编号、Express 仓库码）
@@ -429,11 +454,9 @@ def _question(doc, asking) -> dict | None:
                         [label for _key, label in options],
                         note="\n".join((_(warehouse_why(doc.direction)), _title(doc, result))))
         if not pick.listable(len(options)):
-            return _message(text, [], name)
-        asking["offered"] = [key for key, _label_text in options]
-        return _message(text,
-                        [_button(f"{index}. {label}", v="w", n=name, k=index - 1)
-                         for index, (_key, label) in enumerate(options, 1)], name)
+            return _message(text, [], asking)
+        return _list(asking, text, "w", [key for key, _label_text in options],
+                     [f"{index}. {label}" for index, (_key, label) in enumerate(options, 1)])
     return None
 
 
@@ -528,6 +551,7 @@ def start(doc, payload) -> dict | None:
     if not step:
         return None
     payload[ASKING] = {"intake": doc.name, "step": step, "i": None}
+    _turn(payload[ASKING])
     return _question(doc, payload[ASKING])
 
 
@@ -558,7 +582,7 @@ def _advance(line_user_id, payload, reply_token, doc):
     if not step:
         return _finish(line_user_id, payload, reply_token, doc)
     payload[ASKING].update(step=step, i=None)
-    payload[ASKING].pop("offered", None)
+    _turn(payload[ASKING])
     question = _question(doc, payload[ASKING])
     line_flow.keep(line_user_id, payload)
     return _reply(reply_token, question)
@@ -640,10 +664,16 @@ def _set_rows(doc, payload, indexes, **values):
 
 
 def _current(line_user_id, user, params):
-    """按钮点回来：只认当前在问的这一张（还没提交、是本人的）。"""
+    """按钮点回来：只认当前在问的这一张（还没提交、是本人的）、这一次提问（号对得上，打字的由 :func:`search` 带此刻的号）。"""
     payload = line_flow.choices(line_user_id)
     asking = payload.get(ASKING) or {}
     name = params.get("n") or ""
+    if asking.get("intake") and not asking.get("q"):  # 这版上线时正答到一半的：先给号，后面重带的那道题按钮才点得动
+        _turn(asking)
+        line_flow.keep(line_user_id, payload)  # overwrite-ok: LINE 事件按人串行（line_lane），上面刚读出的就是最新的一份，只添一个号
+        return payload, None
+    if not asking.get("q") or params.get("q") != asking["q"]:
+        return payload, None
     if not asking.get("intake") or name != asking["intake"] or not frappe.db.exists("ERP LINE Intake", name):
         return payload, None
     # 加锁读这张（④ 第二期 L7）：每行选择整列写回（`_save_choices`），与网页编辑、CC 代录记付款写同一列，读的必须是最新的
@@ -678,6 +708,7 @@ def answer(line_user_id, user, data, reply_token):
         rows = _undecided(choices_of(doc))
         if value == "each":
             asking.update(step="row", i=rows[0] if rows else None)
+            _turn(asking)
             line_flow.keep(line_user_id, payload)
             return _reply(reply_token, _question(doc, asking))
         if value == "all_new":
@@ -688,6 +719,7 @@ def answer(line_user_id, user, data, reply_token):
     if step in ("row", "pick") and str(params.get("i", "")) == str(asking.get("i")):
         if value == "pick":
             asking["step"] = "pick"
+            _turn(asking)
             message = _question(doc, asking)  # 列出的物料（不超过 12 件时）记进会话再存
             line_flow.keep(line_user_id, payload)
             return _reply(reply_token, message)
@@ -729,7 +761,7 @@ def _row_done(line_user_id, payload, reply_token, doc, **values):
     asking = payload[ASKING]
     _set_rows(doc, payload, [asking["i"]], **values)
     rows = _undecided(choices_of(doc))
-    asking.pop("offered", None)
+    _turn(asking)
     if rows:
         asking.update(step="row", i=rows[0])
         line_flow.keep(line_user_id, payload)
@@ -756,7 +788,10 @@ def search(line_user_id, user, text, reply_token) -> bool:
     step, wanted = asking.get("step"), str(text or "").strip()
     if step not in ("pick", "warehouse") or not wanted or not asking.get("intake"):
         return False
-    payload, doc = _current(line_user_id, user, {"n": asking["intake"]})
+    if not asking.get("q"):  # 这版上线时正答到一半的：打的字照常认
+        _turn(asking)
+        line_flow.keep(line_user_id, payload)
+    payload, doc = _current(line_user_id, user, {"n": asking["intake"], "q": asking["q"]})
     if not doc:
         return False
     # `_current` 重读了会话：下面记「列出的是哪几件」要记在重读的这份上，否则存回去的没有、打序号 / 点按钮都认不出
@@ -777,6 +812,7 @@ def search(line_user_id, user, text, reply_token) -> bool:
         if exact:
             return _chose_warehouse(line_user_id, payload, reply_token, doc, exact) or True
     if not found:
+        _turn(asking)  # 上一组已不在眼前：接着打的数字、点的按钮不再认它
         _reply(reply_token, [_text(_("No match for “{0}”").format(wanted[:40])), _question(doc, asking)])
         line_flow.keep(line_user_id, payload)
         return True
@@ -784,15 +820,15 @@ def search(line_user_id, user, text, reply_token) -> bool:
     more, found = len(found) > MAX_CHOICES, found[:MAX_CHOICES]
     if step == "pick" and len(found) == 1 and found[0][2]:
         return _picked(line_user_id, payload, reply_token, doc, found[0][0]) or True  # 编码准确命中
-    asking["offered"] = [row[0] for row in found]
-    line_flow.keep(line_user_id, payload)
-    value = {"pick": "o", "warehouse": "w"}[step]
+    _turn(asking)
     # 抬头写找到的总数：只多取了一件（`_products` 12 + 1）、不知道总数时写「12+」
     text = pick.results(_("Found {0}. Tap the number to choose:").format(f"{len(found)}+" if more else len(found)),
                         [row[1] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
     extra = {"i": asking.get("i")} if step == "pick" else {}
-    _reply(reply_token, _message(text, [_button(str(index), v=value, n=doc.name, k=index - 1, **extra)
-                                                    for index in range(1, len(found) + 1)], doc.name))
+    question = _list(asking, text, {"pick": "o", "warehouse": "w"}[step], [row[0] for row in found],
+                     [str(index) for index in range(1, len(found) + 1)], **extra)
+    line_flow.keep(line_user_id, payload)
+    _reply(reply_token, question)
     return True
 
 

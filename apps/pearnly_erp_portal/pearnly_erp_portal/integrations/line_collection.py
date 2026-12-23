@@ -86,7 +86,7 @@ def active(line_user_id) -> bool:
 
 
 def _save(line_user_id, payload, ttl_minutes=TTL_MINUTES):
-    """存这一步。每存一次换一个步号（``turn``）：【取消】只认最新那条消息上的（:func:`_cancel`）。"""
+    """存这一步。每存一次换一个步号（``turn``）：【取消】、金额按钮只认最新那条消息上的（:func:`_cancel`、:func:`_this_time`）。"""
     payload["turn"] = secrets.token_hex(4)
     frappe.local.pearnly_collection_turn = payload["turn"]
     line_session.set_session(line_user_id, STATE, payload, ttl_minutes=ttl_minutes)
@@ -308,9 +308,19 @@ def answer(line_user_id, user, data, reply_token, event_id="", picked=""):
         if not payload.get("step"):
             return _text(reply_token, _(EXPIRED))  # 会话过期 / 已结束：不是「旧步骤」
         handler = _ANSWERS.get(step)
-        if handler is None or _STEP_OF.get(step, step) != payload["step"]:
-            return _repeat(line_user_id, payload, reply_token)  # 旧步骤的按钮：吃下、照当前这一步再问（同 DMS）
+        if handler is None or _STEP_OF.get(step, step) != payload["step"] or not _this_time(step, params, payload):
+            return _repeat(line_user_id, payload, reply_token)  # 旧步骤、旧一次提问的按钮：吃下、照当前这一步再问（同 DMS）
         handler(line_user_id, payload, value, reply_token)
+
+
+def _this_time(step, params, payload) -> bool:
+    """这个按钮是不是当前这一次提问的（D-42，12-23）。金额按钮只有一个数：逐张填时第 1 张的会填到第 2 张、上一笔的会填进新的一笔，认步号；
+    选发票卡一张卡上要连着点好几张、勾一张换一次步号，所以整张卡认这一次选客户的号（``sheet``）。其余几步带的是值本身，不在可选里就不认。"""
+    if step in ("amount", "each"):
+        return bool(params.get("t")) and params["t"] == payload.get("turn")
+    if step in ("inv", "invoices"):
+        return bool(params.get("k")) and params["k"] == payload.get("sheet")
+    return True
 
 
 def _cancel_step(line_user_id, turn, reply_token):
@@ -665,7 +675,7 @@ def _pick_customer(line_user_id, payload, value, reply_token, note=""):
          if row["code"] == value), value)
     payload.pop("offered", None)
     kept = list(payload.get("picked") or []) if value == payload.get("customer") else []  # 点回同一位客户：勾过的还在
-    payload.update(customer=value, customer_name=name, direct="", picked=[], cash="0", methods=[], allocation=None,
+    payload.update(customer=value, customer_name=name, sheet=secrets.token_hex(4), direct="", picked=[], cash="0", methods=[], allocation=None,
                    due={row["docnum"]: row["available"] for row in found["items"]},
                    dates={row["docnum"]: row["doc_date"] for row in found["items"]},
                    # 抵减单（减项 / 定金，从合计里扣，列在发票下面）：单号 → 类型
@@ -800,7 +810,7 @@ def _answer_invoices_done(line_user_id, payload, value, reply_token):
         # 收款方式要的主档电脑还在读：先三个点，读好了接着问收款方式；等不到回「正在读取」+【查看结果】（点了接着出这一步）
         _wait_read(line_user_id, reply_token, _service().reading_topics(payload["company"], payload.get("day")), "invoices", "",
                    lambda: _send(reply_token, [{"type": "text", "text": _explain(error), "quickReply": {"items": [
-                       _button(_("View result"), _data("invoices")), _cancel()]}}]))
+                       _button(_("View result"), _data("invoices", k=payload.get("sheet") or "")), _cancel()]}}]))
 
 
 # ── 收款方式与金额 ───────────────────────────────────────────────────────────
@@ -882,7 +892,7 @@ def _ask_amount(payload, reply_token, note=""):
         lines.append(_("Enter the discount amount"))
     else:
         lines.append(_("Enter the amount for {0}").format(_pending_name(payload)))
-    _ask(reply_token, "\n".join(lines), [_button(rest, _data("amount", rest.replace(",", "")))])
+    _ask(reply_token, "\n".join(lines), [_button(rest, _data("amount", rest.replace(",", ""), t=payload.get("turn") or ""))])
 
 
 def _type_amount(line_user_id, payload, typed, reply_token):
@@ -1001,7 +1011,7 @@ def _ask_each(payload, reply_token, note=""):
     kind = _kind((payload.get("kinds") or {}).get(docnum))  # 抵减单标类型，金额照填正数（从合计里扣）
     lines += [" · ".join(part for part in (docnum, kind, _("Due {0}").format(money(due))) if part),
               _("Enter the amount for {0}").format(docnum)]
-    _ask(reply_token, "\n".join(lines), [_button(value, _data("each", value.replace(",", ""))) for value in choices])
+    _ask(reply_token, "\n".join(lines), [_button(value, _data("each", value.replace(",", ""), t=payload.get("turn") or "")) for value in choices])
 
 
 def _each_amount(line_user_id, payload, typed, reply_token):
@@ -1286,6 +1296,9 @@ def _repeat(line_user_id, payload, reply_token):
     if step == "pick":
         return _ask_pick(line_user_id, payload, reply_token)
     if step == "invoices":
+        if not payload.get("sheet"):  # 这版上线时正停在这张卡上的：卡上的按钮都没有号
+            payload["sheet"] = secrets.token_hex(4)
+            _save(line_user_id, payload)
         return _show_invoices(payload, reply_token)
     if step == "method":
         return _ask_method(line_user_id, payload, reply_token)
