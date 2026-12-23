@@ -66,6 +66,10 @@ _module("pearnly_erp_portal.express")
 _module("pearnly_erp_portal.integrations")
 intake = _module("pearnly_erp_portal.integrations.intake", DOCTYPE="ERP LINE Intake", READY="ready", CONFIRMED="confirmed", REJECTED="rejected",
                  FAILED="failed", SOURCE_CC="cc", DIRECTION_CAPABILITY={"purchase": "purchase.write", "sales": "sales.write"})
+for _part in ("purchasing", "recognition"):   # 票面合计的判据用真的（纯函数）；从改数到写账载荷见 test_erp_review_card_totals.py
+    _module(f"pearnly_erp_portal.{_part}").__path__ = [str(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / _part)]
+sys.modules["pearnly_erp_portal"].__path__ = []
+sys.modules["pearnly_erp_portal.express"].__path__ = [str(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express")]
 _module("pearnly_erp_portal.access")
 CAPABLE = {"purchase.write", "sales.write"}
 sys.modules["pearnly_erp_portal.access"].guard = _module("pearnly_erp_portal.access.guard", has=lambda capability, user=None: capability in CAPABLE)
@@ -274,6 +278,7 @@ class Review(Base):
         record.result = json.dumps({"doc_no": "IV-1", "doc_date": "2026-11-01", "lines": []})
         self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], ["party_name", "lines"])   # 手工新建：没有文件
         record.source_file_name = "F-1"                                                                # 识别来的照旧
+        record.result = json.dumps({**json.loads(record.result), "printed": {"total": 107}})
         self.assertEqual(G.review(CTX, ["I:LI-1"])["rows"][0]["blocking"], [])
 
     def test_lines_can_be_added_and_removed_and_each_line_choice_follows(self):

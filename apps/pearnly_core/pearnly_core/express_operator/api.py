@@ -251,7 +251,9 @@ def waiting(company, period, again, task="", details=None) -> tuple[list, dict, 
             if unknown or written:
                 held.add(str(doc.get("doc_id")))
                 skipped.append({"doc_id": str(doc.get("doc_id")),
-                                "reason": "last_write_result_unknown" if unknown else "already_entered"})
+                                "reason": "last_write_result_unknown" if unknown else "already_entered",
+                                # 已写进账本的是哪张：带那张的单号，结果卡、写入计划照它说（D-24）
+                                **({"docnum": str(doc["docnum"])} if written and doc.get("docnum") else {})})
     doc_ids = [doc_id for doc_id in candidates if doc_id not in held]
     groups = {str(row["doc_id"]): str(row.get("group") or row.get("kind") or "") for row in rows
               if str(row["doc_id"]) in doc_ids and (row.get("group") or row.get("kind"))}
@@ -321,8 +323,10 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
         doc_ids = [doc_id for doc_id in doc_ids if doc_id in set(wanted)]
         # 要交而没交的按清单给的原因（结果不明 / 已入账）说，其余是「不在待录清单里」；交了几张时也带上（12-14 拼车补验 P4：
         # 原来只有一张都没交时才回，结果卡上这几张只写「已跳过」）
-        reasons = {str(item.get("doc_id")): str(item.get("reason") or "") for item in listed}
-        left = [{"doc_id": doc_id, "reason": reasons.get(doc_id) or NOT_WAITING} for doc_id in wanted if doc_id not in doc_ids]
+        said = {str(item.get("doc_id")): item for item in listed}
+        left = [{"doc_id": doc_id, "reason": str(said.get(doc_id, {}).get("reason") or "") or NOT_WAITING,
+                 **({"docnum": said[doc_id]["docnum"]} if said.get(doc_id, {}).get("docnum") else {})}
+                for doc_id in wanted if doc_id not in doc_ids]
         if not doc_ids:
             # 一张都不在待录清单里：不建空批次
             return {"batch": str(task), "results": [], "status": NOTHING_HANDED_IN, "skipped": left}

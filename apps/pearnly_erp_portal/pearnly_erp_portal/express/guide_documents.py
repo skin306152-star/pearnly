@@ -35,6 +35,7 @@ FACE_KEYS = {
     "sales": {"doc_no": "doc_no", "party_name": "buyer_name", "party_tax": "buyer_tax_id",
               "party_branch": "buyer_branch_no", "date": "doc_date"},
 }
+PRINTED = "printed_total"      # 票面合计：只在识别读到的合计与明细对不上时给（`_row`）
 LINE_KEYS = ("description", "qty", "unit_price")   # 明细里能改的列（金额 = 数量 × 单价，网页同算）
 # 改不了的格（原因码给页面，页面按码出四语）
 COMPUTED = "computed"
@@ -211,7 +212,8 @@ def _fields(doc, result) -> dict:
     keys = FACE_KEYS[doc.direction]
     totals = chat_intake.totals(doc, result)
     fields = {face: result.get(key) for face, key in keys.items()}
-    fields.update(subtotal=totals.get("subtotal"), vat=totals.get("vat_amount"), total=totals.get("grand_total"))
+    fields.update(subtotal=totals.get("subtotal"), vat=totals.get("vat_amount"), total=totals.get("grand_total"),
+                  grand_total=totals.get("grand_total"), net_payable=totals.get("net_payable"))
     lines = []
     for row in result.get("lines") or ():
         qty, price = card.amount(row.get("qty")), card.amount(row.get("unit_price"))
@@ -222,13 +224,52 @@ def _fields(doc, result) -> dict:
     return fields
 
 
+def _stopped(doc, result, found) -> str | None:
+    """这张照此刻的数写账会不会停在票面合计上（写账前同一个判据 `contracts.printed_hold`，``found`` 是 `intake.totals`）。
+    手工新建的、修改手工单的不核。"""
+    from pearnly_erp_portal.express import contracts
+    from pearnly_erp_portal.purchasing import amendment
+    from pearnly_erp_portal.recognition import checks
+
+    marks = checks.marks(result)
+    return contracts.printed_hold(bool(doc.get("source_file_name") or result.get(amendment.RECOGNIZED)), marks["printed_total"],
+                                  found.get("grand_total"), found.get("net_payable") if doc.direction == "purchase" else None,
+                                  result.get(checks.CONFIRMED_TOTAL))
+
+
+def _follows(result, agreed) -> bool:
+    """改了数后合计跟着人改的走：改之前对得上票面（``agreed``），或先前已经这样确认过。"""
+    from pearnly_erp_portal.recognition import checks
+
+    return agreed or checks.CONFIRMED_TOTAL in result
+
+
+def _confirm_total(doc, result, agreed) -> None:
+    """改了数量 / 单价 / 加删行之后：改之前合计对得上票面的（``agreed``，或先前已经这样确认过），差额就是人改出来的，记下改后的合计，
+    写账按它（用户 11-09「可就地改、确定才录入」，D-23）。改之前就对不上的（读错、缺页）不记，照旧核票面合计。"""
+    from pearnly_erp_portal.integrations import intake as chat_intake
+    from pearnly_erp_portal.recognition import checks
+
+    if _follows(result, agreed):
+        result[checks.CONFIRMED_TOTAL] = chat_intake.totals(doc, result).get("grand_total") or 0
+
+
+def _keep_read(result, agreed) -> None:
+    """第一次改数之前把识别读到的明细留一份：小票「抵不抵」重算时按它判（`purchasing.recognition.with_vat_choice`）。"""
+    from pearnly_erp_portal.recognition import checks
+
+    if _follows(result, agreed) and checks.READ_LINES not in result:
+        result[checks.READ_LINES] = [dict(row) for row in result.get("lines") or ()]
+
+
 def _version(doc) -> str:
     return str(doc.modified or "")
 
 
 def _row(doc_id, doc) -> dict:
     result = json.loads(doc.result or "{}")
-    face = card.face(_fields(doc, result))
+    fields = _fields(doc, result)
+    face = card.face(fields)
     marks = card.check(face, card.unsettled_face(result.get("unsettled"), "seller" if doc.direction == "purchase" else "buyer",
                                                     {"invoice_number": result.get("doc_no"), "buyer_tax": result.get("buyer_tax_id"),
                                                      "seller_tax": result.get("supplier_tax_id") or result.get("seller_tax_id")}))
@@ -239,8 +280,19 @@ def _row(doc_id, doc) -> dict:
             marks["blocking"].append("party_name")
         if not any(line["description"] for line in face["lines"]):
             marks["blocking"].append("lines")
-    editable = [*FACE_KEYS[doc.direction], *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS),
-                card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
+    from pearnly_erp_portal.recognition import checks
+
+    held = _stopped(doc, result, fields) if fields.get("total") is not None else None
+    if held or (doc.get("source_file_name") and result.get(checks.PRINTED_BY_USER) is not None):
+        # 识别读到的合计与明细对不上：写账前会停下的，这里就标出来、给「票面合计」一格改（同网页单据页那一栏），这一张先不写（D-23）
+        face[PRINTED] = card._text(checks.marks(result)["printed_total"])
+    if held:
+        marks["cells"][PRINTED] = card.AMOUNT
+        marks["blocking"].append(PRINTED)
+        marks["marks"] = [code for code in card.MARKS if code in marks["marks"] or code == card.AMOUNT]
+    editable = [*FACE_KEYS[doc.direction], *((PRINTED,) if PRINTED in face else ()),
+                *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in LINE_KEYS), card.ADD_LINE,
+                *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
     return {"doc_id": doc_id, "direction": doc.direction, "version": _version(doc), "face": face, "marks": marks["marks"],
             "cells": marks["cells"], "blocking": marks["blocking"], "editable": editable}
 
@@ -282,19 +334,32 @@ def edit(ctx, doc_id, field, value) -> dict:
     keys = FACE_KEYS[doc.direction]
     result = json.loads(doc.result or "{}")
     op, at = card.line_op(field)
-    if field in keys:
+    before = chat_intake.totals(doc, result)
+    agreed = bool(before) and not _stopped(doc, result, before)
+    if field == PRINTED:
+        from pearnly_erp_portal.recognition import checks
+
+        value = card.amount(value)
+        if not isinstance(value, Decimal) or value <= 0:
+            return {"refused": BLOCKING}
+        result[checks.PRINTED_BY_USER] = str(value)
+    elif field in keys:
         face, _marks = card.edit(card.face(_fields(doc, result)), field, value)
         result[keys[field]] = face[field]
     elif op:
+        _keep_read(result, agreed)
         # 加一行 / 删一行（手工新建的空白票、改识别结果）：明细与每行的选择一起改，判定卡的行题按新的行问
         lines = result.setdefault("lines", [])
         if op == "add":
-            lines.append({"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细同样默认数量 1、单价 0
+            # 「不可抵扣的增值税」那一行始终在最后（`purchasing.recognition._finish`），新行加在它前面，每行的选择才不错位
+            at = len(lines) - int(bool(lines) and bool(lines[-1].get("non_claimable_vat")))
+            lines.insert(at, {"description": "", "qty": "1", "unit_price": "0"})   # 网页新明细同样默认数量 1、单价 0
         elif op == card.REMOVE and at < len(lines):
             del lines[at]
         else:
             frappe.throw(_("Invalid request"))
         _relined(doc, result, op, at)
+        _confirm_total(doc, result, agreed)
     else:
         head, _sep, rest = field.partition(".")
         index, _sep, column = rest.partition(".")
@@ -306,14 +371,17 @@ def edit(ctx, doc_id, field, value) -> dict:
         if column != "description" and card.amount(value) is card.NOT_A_NUMBER:
             # 数量 / 单价不是数字：不存（收单记录按网页同一算法算合计，存进去取卡、确定都会出错；12-04 真机 E9 填 abc）
             return {"refused": BLOCKING}
-        computed = bool(chat_intake.totals(doc, result))
+        if column != "description":
+            _keep_read(result, agreed)
         lines[int(index)][column] = card._text(value)
-        if computed and column != "description" and not chat_intake.totals(doc, result):
+        if before and column != "description" and not chat_intake.totals(doc, result):
             # 网页同一算法算不出（数量 0 / 负数等）：不存（12-14 拼车补验 P1：数量改成 0 存进去，之后取卡、确定、改都「值无效」，
             # 卡刷新后整张消失、改不回）
             return {"refused": BLOCKING}
         if column == "description":
             _relined(doc, result, "named", int(index))
+        else:
+            _confirm_total(doc, result, agreed)
     doc.result = json.dumps(result, ensure_ascii=False, default=str)
     doc.save(ignore_permissions=True)
     return _row(str(doc_id), doc)
@@ -321,7 +389,7 @@ def edit(ctx, doc_id, field, value) -> dict:
 
 def _relined(doc, result, op, index=-1) -> None:
     """复核卡改了明细：这张票上存的每行选择（`integrations.line_items` 存的 ``line_choices``）跟着对齐，判定卡的行题按新的行问。
-    ``op``：``add`` 末尾加一行（还没写名称，同识别时没名称的行：不选不问）、``remove`` 删第 ``index`` 行、``named`` 第 ``index`` 行
+    ``op``：``add`` 在第 ``index`` 行加一行（还没写名称，同识别时没名称的行：不选不问）、``remove`` 删第 ``index`` 行、``named`` 第 ``index`` 行
     写了名称（原来没选过的按识别时同一个预选补上：`line_memory.suggest`，对方按 `line_items._party`，有入库行补预填仓
     `line_items._place`）。改版前识别的票（没存选择）不动；改完写回 ``doc.line_choices``（调用方保存）。"""
     from pearnly_erp_portal.integrations import line_items
@@ -332,7 +400,7 @@ def _relined(doc, result, op, index=-1) -> None:
         return
     lines = value["lines"]
     if op == "add":
-        lines.append(None)
+        lines.insert(index, None)
     elif op == card.REMOVE and 0 <= index < len(lines):
         del lines[index]
     elif op == "named" and 0 <= index < len(lines) and lines[index] is None:
@@ -495,7 +563,10 @@ def result(ctx, doc_ids) -> dict:
         document = record.purchase if record.direction == "purchase" else record.sales_document
         if record.status != chat_intake.CONFIRMED or not document:
             text = _held_text(record) if record.status == chat_intake.READY else ""  # loop-query: 留下的那张查一次这家的仓数，最多 DOCS_MAX 张
-            rows.append({"doc_id": doc_id, "status": HELD, **({"reason_text": text} if text else {})})
+            # 还没提交成单据：票面单号从识别结果来（原来只写「单据」，看不出是哪张，D-24）
+            number = str((json.loads(record.result or "{}")).get("doc_no") or "") if prefix == INTAKE else ""
+            rows.append({"doc_id": doc_id, "status": HELD, **({"doc_no": number} if number else {}),
+                         **({"reason_text": text} if text else {})})
             continue
         bare = prefix not in DOCUMENT_PREFIXES and _ledgerless(record.company, ledgerless)  # loop-query: 按公司只判一次
         if bare:

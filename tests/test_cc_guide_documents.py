@@ -110,7 +110,7 @@ class Base(unittest.TestCase):
         self.waiting = {}   # 单 → 原因句：这几张在等电脑读账套（科目表还没读到）
         self.items = {"I:1": [dict(PAY)], "I:2": [dict(PAY)]}     # 每张票此刻要问的（判定替身）
         self.directions = {"I:1": "purchase", "I:2": "purchase"}
-        self.recorded, self.confirmed, self.edits = [], [], []
+        self.recorded, self.confirmed, self.edits, self.asked_results = [], [], [], []
         self.faces = {doc_id: {"doc_no": f"IV{doc_id[-1]}", "total": "107.00"} for doc_id in self.doc_ids}
         self.row_version = {doc_id: 1 for doc_id in self.doc_ids}
         COMMITTED.clear(), HANDED.clear(), PLANS.clear(), LOGGED.clear()
@@ -185,7 +185,7 @@ class Base(unittest.TestCase):
         return {"writable": [d for d in doc_ids if d not in held], "held": held}
 
     def result(self, ctx, doc_ids):
-        self.asked_results = list(doc_ids)
+        self.asked_results.append(list(doc_ids))
         return {"rows": [{"doc_id": d, "status": "queued"} for d in doc_ids], "wait": True}
 
     def from_page(self, session_id, company, doc_ids, consent):
@@ -602,7 +602,8 @@ class Walk(Base):
         rows = {row["doc_id"]: row for row in found["result"]["rows"]}
         self.assertEqual((rows["I:1"]["status"], rows["I:2"]["status"]), ("queued", "held"))  # 留下的那张结果行可见
         self.assertEqual(self.confirmed[0][0], ["I:1"])
-        self.assertEqual(self.asked_results, ["I:1"])  # 结果只向产品要交出去的那几张
+        # 写账状态只向产品要交出去的那几张；留下的另要一次，只取票号（D-24）
+        self.assertEqual(self.asked_results, [["I:1"], ["I:2"]])
         self.assertEqual(rows["I:2"]["reason"], "held")
 
     def test_tickets_held_for_an_unanswered_question_can_be_asked_again_from_the_review(self):
@@ -1452,6 +1453,18 @@ class ResultSaysWhyAtConfirm(unittest.TestCase):
         finally:
             frappe._ = saved
         self.assertEqual([(row["status"], row.get("reason_text")) for row in out["rows"]], [("queued", None), ("held", "已入账")])
+
+    def test_a_skipped_ticket_says_which_document_it_is_and_its_number_in_the_ledger(self):
+        # D-24：同一张票再交，结果行只写「单据 · 已入账 · 已跳过」，看不出是哪张
+        def product(hook, ctx, doc_ids):
+            return {"rows": [{"doc_id": doc_id, "status": "held", "doc_no": f"IV-{doc_id[-1]}"} for doc_id in doc_ids]}
+        stored = {"status": "started", "docs": ["I:1", "I:2", "I:3"], "write": ["I:1"],
+                  "held": [{"doc_id": "I:2", "reason": "already_entered", "docnum": "RR0000684"}, {"doc_id": "I:3", "reason": "held"}],
+                  "handed": {"results": [], "skipped": [{"doc_id": "I:1", "reason": "already_entered", "docnum": "RR0000685"}]}}
+        with mock.patch.object(documents, "_call", side_effect=product):
+            out = documents.result.__wrapped__({"result": "x"}, None, {}, stored)
+        self.assertEqual([(row["doc_no"], row.get("docnum"), row["status"]) for row in out["rows"]],
+                         [("IV-1", "RR0000685", "held"), ("IV-2", "RR0000684", "held"), ("IV-3", None, "held")])
 
     def test_a_product_sentence_on_an_unwritable_fact_is_what_the_card_says(self):
         # 12-14 拼车补验 P2：缺单号（low_confidence:invoice_no_missing）共用表里没有，复核卡只剩「无法写入」；产品给的那句照用

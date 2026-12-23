@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import json
 from decimal import Decimal, InvalidOperation
 
 # 原单 → 网页表单交给 `entry.post` 的单头键（`entry.post` / `_post` 读的，附件与明细另算）
@@ -28,10 +29,11 @@ FACE = {"doc_no": "doc_no", "party_name": "supplier_name", "party_tax": "supplie
 PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
 SRC = "src"          # 明细这一行来自原单第几行（加的行没有）
+RECOGNIZED = "recognized"   # 原单带识别标记（写账前核票面合计）
 HEAD_OFFICE = "00000"
-# 原单定死的合计：手工改的合计（``amount_override`` + ``override_*``）、票面合计（写账前核对用）。明细改了就不再对得上，
-# 网页修改表单里人能看见并改这几格，CC 复核卡上没有——明细一变就去掉，按行重算（同网页新录入）
-FIXED_TOTALS = ("amount_override", "override_subtotal", "override_discount", "override_vat", "override_grand", "printed_total")
+# 原单定死的合计（手工改的，``amount_override`` + ``override_*``）：明细改了就不再对得上，网页修改表单里人能看见并改这几格，CC 复核卡
+# 上没有——明细一变就去掉，按行重算（同网页新录入）
+FIXED_TOTALS = ("amount_override", "override_subtotal", "override_discount", "override_vat", "override_grand")
 
 
 def _text(value) -> str:
@@ -72,7 +74,29 @@ def face(payload) -> dict:
     out["doc_date"] = out["doc_date"][:10]
     out["lines"] = [{**{column: _text(row.get(column)) for column in LINE_COLUMNS}, SRC: index}
                     for index, row in enumerate(payload.get("lines") or ())]
+    if payload.get("ocr_review"):
+        # 原单是识别来的：写账前照样核票面合计（`express.contracts.printed_hold`），复核卡按它标、按它认人确认的合计（D-23）
+        from pearnly_erp_portal.express import contracts
+        from pearnly_erp_portal.recognition import checks
+
+        out[RECOGNIZED] = True
+        out[checks.PRINTED_BY_USER] = payload.get("printed_total")
+        confirmed = contracts.confirmed_total(payload["ocr_review"])
+        if confirmed:
+            out[checks.CONFIRMED_TOTAL] = confirmed
     return out
+
+
+def _marks(ocr_review, result) -> dict:
+    """新单的票面合计与识别标记：原单的标记照带，票面合计、人确认的合计按复核卡上此刻的。"""
+    from pearnly_erp_portal.recognition import checks
+
+    found = json.loads(ocr_review)
+    found.pop("confirmed", None)
+    if result.get(checks.CONFIRMED_TOTAL):
+        found["confirmed"] = result[checks.CONFIRMED_TOTAL]
+    return {"printed_total": result.get(checks.PRINTED_BY_USER),
+            "ocr_review": json.dumps(found, ensure_ascii=False, separators=(",", ":"))}
 
 
 def payload(name, result, chosen) -> dict:
@@ -114,6 +138,10 @@ def payload(name, result, chosen) -> dict:
     if lines != originals:
         for key in FIXED_TOTALS:
             out.pop(key, None)
+    if result.get(RECOGNIZED):
+        out.update(_marks(base["ocr_review"], result))
+    elif lines != originals:
+        out.pop("printed_total", None)  # 手工单不核票面合计：明细变了就不留旧数
     out["lines"] = lines
     return out
 

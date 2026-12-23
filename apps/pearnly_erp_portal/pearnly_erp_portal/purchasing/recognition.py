@@ -397,8 +397,36 @@ def with_vat_choice(result, choice):
 
     out = deepcopy(result)
     out[VAT_CHOICE] = choice
-    _finish(out)
+    if isinstance(out.get(checks.READ_LINES), list):
+        _finish_edited(out)
+    else:
+        _finish(out)
     return out
+
+
+def _finish_edited(result):
+    """人在复核卡上改过数量 / 单价的（D-23）：含税与否、整单折扣、预扣税率按识别读到的明细（`checks.READ_LINES`）与票面判，明细用人改过的。
+    直接拿改过的明细去对票面，人加的数会被当成整单折扣扣回去，「不可抵扣的增值税」那一行也会丢。那一行卡上看得见的照卡上的
+    （人改了、删了都算数），原来没有、这次答案要补的按改后的净额同比例算。"""
+    shown = [row for row in result.get("lines") or [] if row.get(NON_CLAIMABLE_VAT)]
+    listed = bool(shown) or any(row.get(NON_CLAIMABLE_VAT) for row in result[checks.READ_LINES])
+    edited = [row for row in result.get("lines") or [] if not row.get(NON_CLAIMABLE_VAT)]
+    result["lines"] = [dict(row) for row in result[checks.READ_LINES]]
+    _finish(result)
+    read = [row for row in result["lines"] if not row.get(NON_CLAIMABLE_VAT)]
+    vat = next((row for row in result["lines"] if row.get(NON_CLAIMABLE_VAT)), None)
+    rate = next((row["wht_rate"] for row in read if _number(row.get("wht_rate") or 0)), None)
+    if rate:
+        for row in edited:
+            row.setdefault("wht_rate", rate)
+    result["lines"] = edited
+    discount = checks.money(result.get("discount_total")) or 0
+    before, after = _line_sum(read), _line_sum(edited)
+    if vat and listed:
+        edited.extend(shown)
+    elif vat and before is not None and after is not None and before - discount > 0 and after - discount > 0:
+        price = checks.money(vat["unit_price"]) * (after - discount) / (before - discount)
+        edited.append({**vat, "unit_price": float(price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))})
 
 
 def _withholding(result):

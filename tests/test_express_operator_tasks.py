@@ -533,8 +533,18 @@ class TaskTests(unittest.TestCase):
                 doc["documents"][0]["reason"] = "[OPERATOR_STOPPED] stopped"
                 self._refusing(self.statuses["h1"])
             handed, skipped = self.tasks.rehand(doc, ["h1"])
-            self.assertEqual((handed, skipped), ([], [{"doc_id": "h1", "reason": "already_entered"}]))
+            self.assertEqual((handed, skipped), ([], [{"doc_id": "h1", "reason": "already_entered", "docnum": "RR0000677"}]))
             self.assertEqual((doc["status"], doc["documents"][0]["docnum"]), ("finished", "RR0000677"))
+
+    def test_the_same_ticket_sent_into_a_started_task_is_skipped_with_the_earlier_number(self):
+        # D-24：交过一次的任务里又交同一张票，产品回 written（原因是那张的单号）：跳过，不是没录成
+        name = self._lost_task()
+        doc = next(row for row in self.state["rows"] if row["name"] == name)
+        self.package.products.submit = lambda company, ids, *_a, **_k: [{"doc_id": i, "status": "written", "reason": "RR0000685"} for i in ids]
+        handed, skipped = self.tasks.rehand(doc, ["h9"], {}, (), fresh=["h9"], groups={"h9": "purchase"})
+        self.assertEqual((handed, skipped), ([], [{"doc_id": "h9", "reason": "already_entered", "docnum": "RR0000685"}]))
+        row = next(row for row in doc["documents"] if row["doc_id"] == "h9")
+        self.assertEqual((row["state"], row["reason"]), ("skipped", "RR0000685"))
 
     def test_the_write_plan_puts_a_task_back_to_waiting_when_the_document_is_being_checked(self):
         name = self._lost_task()

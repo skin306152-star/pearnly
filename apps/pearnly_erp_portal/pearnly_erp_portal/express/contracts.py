@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+import json
 import re
 
 VERSION = 1
@@ -130,12 +131,26 @@ POLL_REASONS = (NO_BOOK, *RETRY_REASONS)
 ATTENTION_STATES = (HELD, FAILED, MISMATCH)
 
 
-def printed_hold(recognized, printed_total, grand_total, net_payable=None):
+def confirmed_total(ocr_review):
+    """识别标记（单据 ``ocr_review`` 栏的 JSON）里人确认的合计（`recognition.checks.marks`）；没有、读不懂回 ``None``。"""
+    try:
+        found = json.loads(ocr_review) if ocr_review else {}
+    except (TypeError, ValueError):
+        return None
+    return found.get("confirmed") if isinstance(found, dict) else None
+
+
+def printed_hold(recognized, printed_total, grand_total, net_payable=None, confirmed=None):
     """识别来的单能不能写账（纯判断）：回停下的原因码，``None`` = 照常写。``recognized``：单上有识别标记；
-    ``net_payable``：采购单扣了预扣税后的实付额（票面合计印的可能是它，同识别时的核对 `amounts.computed_issues`，容差同）。"""
+    ``net_payable``：采购单扣了预扣税后的实付额（票面合计印的可能是它，同识别时的核对 `amounts.computed_issues`，容差同）。
+    ``confirmed``：人在复核卡上改过数、确认的合计（`confirmed_total`，D-23）：单据合计还是它（容差同上），照写；单据合计又变了的照旧核票面合计。"""
     if not recognized:
         return None
     from pearnly_core.tax_documents import amounts
+
+    agreed, total = amounts.money(confirmed), amounts.money(grand_total)
+    if agreed is not None and agreed > 0 and total is not None and abs(agreed - total) <= amounts.TOLERANCE:
+        return None
 
     printed = amounts.money(printed_total)
     if printed is None or printed <= 0:  # 金额栏空着存成 0

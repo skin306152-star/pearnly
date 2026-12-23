@@ -127,16 +127,25 @@ def unsure_fields(kind, result) -> list:
     return sorted(cells | {UNSURE_SHOWN_AS[cell] for cell in cells if cell in UNSURE_SHOWN_AS})
 
 
+# 复核卡上人定的两项（收单记录的识别结果里，D-23）：改过数后确认的合计（有这个键 = 改之前与票面合计对得上，此后跟着每次改动更新）；
+# 人改过的票面合计（识别读到的留在 ``printed`` 里不动）
+CONFIRMED_TOTAL = "confirmed_total"
+PRINTED_BY_USER = "printed_by_user"
+READ_LINES = "read_lines"       # 第一次改数之前、识别读到的明细（`purchasing.recognition._finish_edited`）
+
+
 def marks(result) -> dict:
     """识别结果落到单据上的两栏（2026-11-03「CC 通用疑难处理」）：``printed_total`` 票面印的合计（人可以改），``ocr_review``
     识别标记——这次识别的复核码与识别读到的合计（JSON，不给页面看）。有标记的单写账前核对票面合计（`express.contracts.printed_hold`），
-    识别读到的合计留在标记里，与人改过的值分得清。"""
+    识别读到的合计留在标记里，与人改过的值分得清；``confirmed`` 是人在复核卡上改过数、确认的合计。"""
     total = money((result.get("printed") or {}).get("total"))
     printed = float(total) if total is not None else None
     review = [str(code) for code in result.get("review") or []]
     marks = result.get("party_marks") if isinstance(result.get("party_marks"), dict) else {}
     marks = {key: str(marks[key]).strip()[:80] for key in ("customer_no", "branch_text") if str(marks.get(key) or "").strip()}
     # 票面对方记号（客户编号 / 分店原文，12-14）：写账时同税号几个 Express 档按它问、记（`express.push.party_of`）
-    return {"printed_total": printed,
-            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {})},
+    by_user, confirmed = money(result.get(PRINTED_BY_USER)), money(result.get(CONFIRMED_TOTAL))
+    return {"printed_total": float(by_user) if by_user is not None else printed,
+            "ocr_review": json.dumps({"codes": review, "total": printed, **({"party": marks} if marks else {}),
+                                      **({"confirmed": float(confirmed)} if confirmed else {})},
                                      ensure_ascii=False, separators=(",", ":"))}

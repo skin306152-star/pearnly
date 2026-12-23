@@ -1105,7 +1105,8 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     if plan.get("status") != write_plan.STARTED:
         return {"status": plan.get("status") or "failed", "docs": now["doc_ids"], "write": [], "held": held,
                 **({"reason": plan["reason"]} if plan.get("reason") else {})}
-    held += [{"doc_id": item["doc_id"], "reason": item.get("reason") or "skipped"} for item in plan.get("skipped") or ()]
+    held += [{"doc_id": item["doc_id"], "reason": item.get("reason") or "skipped",
+              **({"docnum": item["docnum"]} if item.get("docnum") else {})} for item in plan.get("skipped") or ()]
     write = list(plan.get("documents") or ())
     out = {"status": "started", "docs": now["doc_ids"], "write": write, "held": held, "plan": plan["plan"],
            "mode": plan["mode"]}
@@ -1138,6 +1139,10 @@ def result(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], stored: Mapp
                                                "reason": str(item.get("reason") or ""),
                                                **({"reason_text": str(item["reason_text"])} if item.get("reason_text") else {})})
     told = _told(stored)
+    _name_held(guide_decl, ctx, rows, write)
+    for doc_id, docnum in _entered_as(stored).items():
+        if rows.get(doc_id, {}).get("status") == "held":
+            rows[doc_id].setdefault("docnum", docnum)   # 跳过的是账本里的哪一张（D-24）
     for row in rows.values():
         status, said = told.get(str(row.get("doc_id") or ""), ("", "")) \
             if row.get("status") == "held" and not row.get("reason_text") else ("", "")
@@ -1172,6 +1177,23 @@ def _said(reason: Any, text: Any = "") -> str:
         return text
     reason = str(reason or "").strip()
     return reason_text(reason) or ("" if _CODE.fullmatch(reason) else reason)
+
+
+def _name_held(guide_decl, ctx, rows, write) -> None:
+    """确定时就留下的那几张（没交出去）：行上也写用户认得的单号，向产品要同一份结果、只取票号与账本单号（原来只写「单据」，D-24）。"""
+    nameless = [doc_id for doc_id, row in rows.items() if doc_id not in write and not row.get("doc_no")]
+    if not nameless or not guide_decl.get("result"):
+        return
+    for row in (_call(guide_decl["result"], ctx, nameless) or {}).get("rows") or ():
+        if str(row.get("doc_id")) in nameless:
+            rows[str(row["doc_id"])].update({key: row[key] for key in ("doc_no", "docnum") if row.get(key)})
+
+
+def _entered_as(stored: Mapping[str, Any]) -> Dict[str, str]:
+    """同一张票已写进账本、这次跳过的 → 那张在账本里的单号（写入计划与代录交单的 ``skipped`` 都带 ``docnum``）。"""
+    handed = stored.get("handed") if isinstance(stored.get("handed"), Mapping) else {}
+    return {str(item["doc_id"]): str(item["docnum"]) for item in (*(stored.get("held") or ()), *(handed.get("skipped") or ()))
+            if isinstance(item, Mapping) and item.get("doc_id") and item.get("docnum")}
 
 
 def _told(stored: Mapping[str, Any]) -> Dict[str, tuple]:

@@ -1358,7 +1358,7 @@ class HandInAgainTests(Base):
         out = api.hand_in("CO-1", self.task, ["D1", "D2"])
         self.assertEqual(self.submitted[-1], ["D2"])
         self.assertEqual(out["results"], [{"doc_id": "D2", "status": "not_done", "reason": "Some lines have no product yet"}])
-        self.assertEqual(out["skipped"], [{"doc_id": "D1", "reason": "already_entered"}])
+        self.assertEqual(out["skipped"], [{"doc_id": "D1", "reason": "already_entered", "docnum": "RR1"}])
         doc = frappe.get_doc("Pearnly Express Operator Task", self.task)
         next(row for row in doc.documents if row.doc_id == "D2").reason = tasks.RESULT_UNKNOWN
         doc.save()
