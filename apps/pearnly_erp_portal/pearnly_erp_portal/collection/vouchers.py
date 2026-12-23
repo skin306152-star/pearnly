@@ -18,6 +18,8 @@ from pearnly_erp_portal.collection import contracts, output, records
 from pearnly_erp_portal.masters import company as companies
 
 READERS = 4  # 同时取几张：原件在甲骨文，等的是网络
+BATCH_FILES, BATCH_BYTES = 2 * READERS, 24 * 1024 ** 2  # 一批最多几张、多大：一张可到 40 MB，取回途中要占三四倍内存，大的单独一批
+GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：后面排着写账
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
@@ -49,6 +51,12 @@ def selected(params=None):
                                limit_page_length=0):
         payments[item.parent].append(item)
     return rows, payments
+
+
+def total(params=None, company=None) -> int:
+    """选中几条。下载那一刻也用它再查一次权限与公司。"""
+    with companies.acting(company):
+        return records.total(params)
 
 
 def collectors() -> list:
@@ -226,15 +234,26 @@ def step(args, state, path, more):
     """（后台，`pearnly_core.exports.stepped`）打包：一个文件夹，汇总表排最前，后面是全部凭证，边取边写进磁盘上的 ``path``。
     第一次写好汇总表、定下要放哪些凭证与各自的文件名；之后每次取到时间用完为止。哪一张取不到就整次不成，不给少了图却不说的包。"""
     if not state:
-        return _begin(args.get("params"), path), False
+        with companies.acting(args.get("company")):
+            return _begin(args.get("params"), path), False
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         while state["at"] < len(state["files"]) and more():
-            chunk = state["files"][state["at"]:state["at"] + 2 * READERS]
-            for (_file, name, _number), content in zip(chunk, _read(chunk)):
+            chunk = _batch(state["files"], state["at"])
+            for (_file, name, _number, _size), content in zip(chunk, _read(chunk)):
                 pack.writestr(f"{state['folder']}/{name}", content)
                 state["bytes"] = max(0, state["bytes"] - len(content))
             state["at"] += len(chunk)
     return state, state["at"] >= len(state["files"])
+
+
+def _batch(files, start) -> list:
+    out, size = [], 0
+    for item in files[start:start + BATCH_FILES]:
+        if out and size + item[3] > BATCH_BYTES:
+            break
+        out.append(item)
+        size += item[3]
+    return out
 
 
 def _begin(params, path) -> dict:
@@ -254,7 +273,7 @@ def _begin(params, path) -> dict:
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         pack.writestr(f"{folder}/00_{_safe(_('Collection List'))}.xlsx", workbook(params, rows, payments, names))
     return {"at": 0, "folder": folder, "filename": folder + ".zip",
-            "files": [[file, name, numbers[file]] for file, name in names.items()],
+            "files": [[file, name, numbers[file], int(found[file][1] or 0)] for file, name in names.items()],
             "bytes": sum(int(size or 0) for _name, size in found.values())}
 
 
@@ -262,14 +281,15 @@ def _read(chunk) -> list:
     """一批凭证的内容，同时取几张。登记在主线程里读（要数据库），线程里只取原件；一时取不到的再试两次。"""
     from pearnly_core.originals import registered, store
 
-    refs = [registered.entry(file) for file, _name, _number in chunk]
+    refs = [registered.entry(file) for file, *_rest in chunk]
 
     def fetch(entry):
+        started = time.monotonic()
         for wait in (1, 3, None):
             try:
                 return store.read(entry["ref"])
             except Exception:
-                if wait is None:
+                if wait is None or time.monotonic() - started > GIVE_UP_SECONDS:
                     frappe.logger("pearnly.exports").warning("collection slip unreadable", exc_info=True)
                     return None
                 time.sleep(wait)
