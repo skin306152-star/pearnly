@@ -14,6 +14,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ERP = ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal"
 sys.path.insert(0, str(ROOT / "apps/pearnly_erp_portal"))
+sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
 
 def _read(path) -> str:

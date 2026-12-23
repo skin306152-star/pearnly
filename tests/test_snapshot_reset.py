@@ -52,6 +52,7 @@ REGISTERED = {
     ("pearnly_cowork/pearnly_cowork/push/application/line_items.py", "rows"): (1, "调用方已提交（LINE 会话写入自己提交）"),
     ("pearnly_cowork/pearnly_cowork/push/application/line_items.py", "search"): (1, "只读开头"),
     ("pearnly_cowork/pearnly_cowork/push/application/service.py", "_choices"): (1, "调用方都已先提交"),
+    ("pearnly_cowork/pearnly_cowork/push/application/service.py", "mrerp_choices_view"): (1, "同 _choices：只看要选什么的读取，调用方都已先提交"),
     ("pearnly_cowork/pearnly_cowork/push/application/service.py", "submission_failed"): (1, "调用方先提交或已回滚"),
     ("pearnly_cowork/pearnly_cowork/push/mrerp/runner.py", "run"): (1, "后台任务，只撤销自己的领取"),
     ("pearnly_cowork/pearnly_cowork/readback/ledger_check.py", "check"): (1, "紧跟在本函数自己的提交之后"),

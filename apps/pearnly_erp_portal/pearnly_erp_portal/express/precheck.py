@@ -828,6 +828,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
     for (kind, subject), value in checked:
         if kind in (choices.ACCOUNT_SET, choice_rules.UNIT):
             label = next((option["name"] for option in asked[(kind, subject)]["options"] if option["code"] == value), "")
+            # overwrite-ok: 前面读记过的单位只用来判哪几题要问；写的是人刚选的值，不是读出再算的，后选的为准
             choices.remember(company, kind, subject, value, label)  # loop-query: 一张卡片答的几项，同一项只记一次
             continue
         if mrerp_choices.choose(company, kind, subject, value, book) is None:
