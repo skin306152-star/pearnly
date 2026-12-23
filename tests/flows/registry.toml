@@ -504,6 +504,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.exports.line"
+title = "从 LINE 打开的网页点导出：不当场给文件、不说「已准备好」，弹窗点「下载」开签名地址；没登录的手机浏览器凭它取得到，超过次数、改过的取不到，每次有访问记录（D-73，12-24）"
+module = "scripts/flows/erp_exports_line.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["old"]
+viewports = ["mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/exports/link.py",
+  "apps/pearnly_core/pearnly_core/exports/api.py",
+  "apps/pearnly_core/pearnly_core/exports/service.py",
+  "apps/pearnly_core/pearnly_core/public/desk/product.js",
+  "apps/pearnly_core/pearnly_core/www/pearnly-download.html",
+  "apps/pearnly_core/pearnly_core/www/pearnly_download.py",
+]
+
+[[flow]]
 id = "erp.exports.company"
 title = "ERP 点完走后台的导出就切到另一家公司：采购 / 销售 / 收款 / 库存 / 盘点 / 收发存 / 班次 / 任务管理，做出来的仍是点的时候那家公司的（D-67，12-23）"
 module = "scripts/flows/erp_exports_company.py"

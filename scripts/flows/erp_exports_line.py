@@ -1,0 +1,80 @@
+"""流程用例：从 LINE 小窗打开的网页点导出（D-73，12-24）。小窗不存下载，所以：行数少的也不当场给文件；做好后弹窗只写文件名和「下载」，
+不说「已准备好」；点下去开一个签名地址（签名在 # 后面，不进服务器日志）。
+
+之后当成没登录的手机浏览器：小页面打得开、凭签名取得到文件（取完仍没登录）、每次有访问记录；超过次数、改过一位的取不到。
+LINE 真会不会跳到手机浏览器要真机看，这里只核开出去的地址。
+"""
+from __future__ import annotations
+
+from desk_list import ACTION, IDLE
+from erp_lib import ensure_documents
+
+TITLE = "从 LINE 打开的网页点导出 → 弹窗「下载」→ 手机浏览器凭签名取"
+AGENT = " Line/26.20.0 LIFF"
+USER = "admin@erp.regression"
+
+
+def prepare(lab, manifest):
+    ensure_documents(lab, manifest)
+    return {}
+
+
+def steps(params, camera_code=None):
+    return [{"name": "导出", "shot": True, "js": IDLE + ACTION + """
+await idle(); const until=async(fn,ms)=>{for(let t=0;t<ms;t+=250){const v=fn(); if(v) return v; await new Promise(r=>setTimeout(r,250));} return null;};
+const opened=[]; window.open=(...a)=>{opened.push(a); return {};}; const saved=[]; const real=HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click=function(){if(this.download||/exports/.test(this.href)){saved.push(this.href);return;} return real.apply(this,arguments);};
+if(!await action('导出')) return {error:'no export'};
+const box=await until(()=>[...document.querySelectorAll('.modal.show')].find(e=>/xlsx/.test(e.innerText)),60000); if(!box) return {error:'no dialog'};
+await new Promise(r=>setTimeout(r,600)); const text=box.innerText.replace(/\\s+/g,' ').trim(), alerts=[...document.querySelectorAll('.desk-alert')].map(e=>e.innerText.trim()).join('|');
+box.querySelector('.btn-modal-primary').click(); HTMLAnchorElement.prototype.click=real;
+return {text, alerts, opened, saved};"""}]
+
+
+def judge(params, results, camera_code=None):
+    seen = (results[0].get("value") if results else None) or {}
+    url, target = (seen.get("opened") or [["", ""]])[0][:2]
+    before, _hash, token = url.partition("#")
+    return [
+        {"case": "the dialog has the file name and Download; nothing says the file is ready and nothing is saved on the spot", "seen": seen,
+         "ok": "purchase.xlsx" in str(seen.get("text")) and "下载" in str(seen.get("text")) and "已准备好" not in str(seen.get("text")) + str(seen.get("alerts"))
+         and seen.get("saved") == []},
+        {"case": "Download opens the phone's own browser; the part the server logs carries no signature", "seen": [before, target],
+         "ok": target == "_blank" and "/pearnly-download?openExternalBrowser=1" in before and len(token) == 108 and token.split(".")[0] not in before},
+    ]
+
+
+def verify(lab, manifest, params, camera_code=None):
+    site = manifest["site"]
+    out = lab.python(site, f"""
+import requests
+from pearnly_core.exports import link
+from frappe.deferred_insert import save_to_db
+frappe.set_user({USER!r})
+job = frappe.get_all("Pearnly Export", filters={{"user": {USER!r}, "status": "done"}}, pluck="name", order_by="creation desc", limit_page_length=1)[0]
+token = link.make(job)["url"].split("#")[1]
+wrong = token[:-1] + ("0" if token[-1] != "0" else "1")
+def get(path, token=""):
+    return requests.get("http://127.0.0.1:8000" + path, headers={{"Host": {site!r}, "Cookie": link.COOKIE + "=" + token}}, timeout=60)
+page = get(link.PAGE)
+api = "/api/method/pearnly_core.exports.api.fetch"
+out = {{"page": [page.status_code, link.COOKIE + "=" in page.text, "{{{{" in page.text], "wrong": get(api, wrong).status_code, "none": get(api).status_code,
+       "right": [], "who": ""}}
+for _time in range(link.LIMIT + 1):
+    got = get(api, token)
+    out["right"].append([got.status_code, got.content[:2] == b"PK"])
+    out["who"] = got.cookies.get("user_id") or out["who"]
+frappe.set_user("Administrator")
+save_to_db()
+frappe.db.commit()
+out["noted"] = frappe.db.count("Access Log", {{"reference_document": job, "file_type": "link download", "user": {USER!r}}})
+out["limit"] = link.LIMIT
+print(json.dumps(out))
+""")
+    return [
+        {"case": "the page opens without signing in and has its values filled in", "saved": out["page"], "ok": out["page"] == [200, True, False]},
+        {"case": "the address gives the file a few times, then no more; a changed or missing signature gives nothing",
+         "saved": out, "ok": out["right"] == [[200, True]] * out["limit"] + [[403, False]] and out["wrong"] == out["none"] == 403},
+        {"case": "the phone's browser is still nobody afterwards, and every download is noted", "saved": out,
+         "ok": out["who"] in ("", "Guest") and out["noted"] == out["limit"]},
+    ]
