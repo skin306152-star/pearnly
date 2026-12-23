@@ -2962,6 +2962,29 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.collections.own"
+title = "收款员只看、只操作自己录的收款（用户 12-23）：列表、搜索、地址打开、详情、凭证图、导出、原生接口与子表、文件列表、LINE 按钮、CC 工具、刷新通知都没有同事的；主账号与勾了「看全部记录」的看全部、能改带凭证的草稿（D-46）；余额仍算上同事收的；采购 / 销售 / 收单附件也列不出同事的（D-47）"
+module = "scripts/flows/erp_collections_own.py"
+start = "/desk/pearnly-collections"
+user = "collector"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/rules.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/guard.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/setup.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/files.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/access.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/records.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/output.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/push.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/cc_tools.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js",
+]
+
+[[flow]]
 id = "erp.collections.refused"
 title = "没有收款岗位的人（采购）打不开「收款」与「我的收款」两页，两页的接口也拒（收款 11-11）"
 module = "scripts/flows/erp_collections_refused.py"

@@ -113,21 +113,35 @@ def ledger_filters(company) -> dict:
     return {OWNER: company, "express_code": ["is", "set"]}
 
 
+def _current(user):
+    try:
+        return company.active_company(user)
+    except frappe.PermissionError:
+        return None
+
+
+def _master_condition(doctype, current) -> str:
+    condition, values = scope_sql(current, f"tab{doctype}")
+    return condition.replace("%(master_scope_company)s", frappe.db.escape(values["master_scope_company"])) if values else condition
+
+
+def product_scope(user=None) -> str:
+    """物料列表的范围条件，只取条件、不顺手核账本（:func:`master_query` 会）：给物料附件的文件列表（`access.files`）。"""
+    user = user or frappe.session.user
+    return "" if user == "Administrator" else _master_condition("ERP Product", _current(user))
+
+
 def master_query(doctype, user=None):
     user = user or frappe.session.user
     if user == "Administrator":
         return ""
-    try:
-        current = company.active_company(user)
-    except frappe.PermissionError:
-        current = None
+    current = _current(user)
     if current:
         # 用时再核一次（11-22，不阻塞）：选择框搜主档 / 打开主档列表时请账本看一眼有没有变，变了读完列表自己刷新
         from pearnly_erp_portal.express import live
 
         live.touch(current)
-    condition, values = scope_sql(current, f"tab{doctype}")
-    return condition.replace("%(master_scope_company)s", frappe.db.escape(values["master_scope_company"])) if values else condition
+    return _master_condition(doctype, current)
 
 
 def master_permission(doc, ptype="read", user=None, **kwargs):

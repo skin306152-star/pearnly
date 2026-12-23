@@ -660,7 +660,8 @@ permission_query_conditions.update({
     "ERP Work Field": "pearnly_erp_portal.work.access.field_query",
     "ERP Work Mirror": "pearnly_erp_portal.work.access.mirror_query",
     "ERP Work Rule": "pearnly_erp_portal.work.access.rule_query",
-    "File": "pearnly_erp_portal.work.access.file_query",
+    # 两条都要满足：看板附件按看板，单据附件按那张单据自己的列表条件（D-47）
+    "File": ["pearnly_erp_portal.work.access.file_query", "pearnly_erp_portal.access.files.file_query"],
 })
 
 # 代录 Express（共用层 pearnly_core.express_operator，评估 docs/work/2026-10-26-express-operator-product-评估.md）：CC 里「代录」
