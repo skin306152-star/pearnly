@@ -103,3 +103,29 @@ def test_no_other_module_rounds_a_price_to_a_fixed_number_of_decimals():
     """单价位数只有 ``price_digits`` 一处；别处再写死 3 / 4 位小数的舍入就红。"""
     fixed = re.compile(r"quantize\(\s*Decimal\(\s*[\"']0?\.0{2,3}1[\"']")
     assert [path.name for path in sorted(SRC.glob("*.py")) if fixed.search(path.read_text(encoding="utf-8"))] == []
+
+
+@pytest.mark.parametrize("method, doctype, own", [("F", "RR", True), ("F", "HP", True), ("A", "RR", False), ("F", "JU", False)])
+@pytest.mark.parametrize("by_place", [True, False])
+def test_the_first_lot_of_a_first_in_first_out_item_records_itself(book, method, doctype, own, by_place):
+    """原生 RR0000113：空链的第一批进货，明细记自己这一批的 300 / 1,000.00；平均成本与调增记 0、B/F。取价不受影响。"""
+    _settings(book, "2", **({"LOC_COST": "Y"} if by_place else {}))
+    cost_method(book, method)
+    _set(book, "STMAS", "STKCOD", "ICE01", TOTBAL=0.0, TOTVAL=0.0, MREMBAL=0.0, MREMVAL=0.0)
+    _set(book, "STLOC", "STKCOD", "ICE01", LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
+    seed(book, "ARMAS", [{"CUSCOD": "C001", "CUSNAM": "ร้านป้าแดง"}])
+    res = _write(book, _entry("JU", [_line("ICE01", 300, unit_cost="3.33")])) if doctype == "JU" else \
+        _buy(book, _purchase([_item("ICE01", 300, 1000.0, "stock_item")], doctype=doctype))
+    assert res.ok, res.error
+    row = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    if own:
+        assert (row["MREMBAL"], row["MREMVAL"]) == (300.0, 1000.0) and row["MLOTNUM"][9:21].strip() == res.docnum[:12]
+        # 当天再写一张：第一批那一行不当成「当天开头就有 300 个」
+        first = stock_chain.day_firsts(book, {("ICE01", "01")}, row["DOCDAT"])["ICE01", "01"]
+        assert (first.head, first.bal, first.val) == ("", D(0), D(0))
+    else:
+        assert (row["MREMBAL"], row["MREMVAL"], row["MLOTNUM"].strip()) == (0.0, 0.0, "B/F")
+    sold = _sell(book, _sale([_item("ICE01", 200, 1000.0, "stock_sale")]))
+    assert sold.ok, sold.error
+    line = _rows(book, "STCRD", DOCNUM=sold.docnum)[0]
+    assert line["XTRNVAL"] == 666.0
