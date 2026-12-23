@@ -19,6 +19,8 @@
    被测提交要已包含触发要求的那次改动才算数，同一行以最新一条为准（12-22，`TestedCommits`）。存量不追溯，只管命中的。
 7. 真机不通过（主会话 12-23）：命中的行，全部真机记录里最新一条是「不通过」→ 失败，有没有自动测试、记录是不是这次写的都一样，有更新的「通过」才消；
    没命中的行只提醒，发版预检拦（release-preflight.py）。开头写了「真机记录 |」而格式认不出 → 失败，指到文件和行。
+本机任务分支可以加 --onto <集成分支>（12-24）：起点上本来就有、本分支没碰的真机缺口（只限规则 6、7 等真机的三类）单独列成「继承」、不让这一步红；
+在 GitHub 上、集成分支上不生效，默认判法不变（`onto_start`、`split_inherited`）。
 
     python3 scripts/check-product-map.py                      # 闸门 + 影响清单（相对 origin/main 的分叉点，含未提交）
     python3 scripts/check-product-map.py --markdown --out F   # 清单按 Markdown 写进 F（CI 摘要）
@@ -39,6 +41,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -556,6 +559,12 @@ def hits_for(base="auto", files=None, root=ROOT, triggers=None):
     found = pm.discover(repo)
     keys, _ = pm.discover_config(repo)
     endpoints = pm.discover_endpoints(repo)
+    changes, hits = hits_since(product_map, found, keys, endpoints, base, files, root, triggers)
+    return product_map, found, keys, endpoints, changes, hits
+
+
+def hits_since(product_map, found, keys, endpoints, base="auto", files=None, root=ROOT, triggers=None):
+    """地图与代码已经扫好，只按 `base` 的分叉点算改动与命中（同一次检查里换一个基线再算，不用重扫）。"""
     changes = files if files is not None else changed(base, root)
     functions, removed = {}, {}
     if files is None:
@@ -567,7 +576,57 @@ def hits_for(base="auto", files=None, root=ROOT, triggers=None):
         else:
             functions = {path: None for path in changes}
     hits, _ = impact_rows(product_map, found, keys, changes, root=root, endpoints=endpoints, functions=functions, removed=removed, triggers=triggers)
-    return product_map, found, keys, endpoints, changes, hits
+    return changes, hits
+
+
+# ── 任务分支：起点上本来就有的真机缺口单独列，不算本分支的（主会话 12-24）──────────────────────────────
+# 判法没有变松：默认（不给 --onto）、GitHub 上、集成分支上一律按 main 全量判；发版预检另看全部真机记录。
+# 只管本机任务分支的噪声：集成头等着补真机的那几条，不再让从它开出去的每条任务分支各红一遍。
+INTEGRATION = re.compile(r"^(?:origin/)?pearnly/integ-[\w.-]+$")
+# 只有等真机的三类能算继承；「要补测试」、未登记、已过期、对照组、记录认不出等一律照红
+WAITS_FOR_DEVICE = re.compile(r"^(?:真机不通过|真机没测到|命中要附真机记录)：([^（]+)（")
+
+
+def onto_start(onto: str, root=ROOT, env=os.environ) -> tuple[str | None, str]:
+    """(本分支从集成分支分出来的那个提交, "")；不该用时是 (None, 原因)，照旧全量判。"""
+    def git(*args):
+        result = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=root, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    if env.get("GITHUB_ACTIONS"):
+        return None, "GitHub 上的检查一律全量判"
+    if not INTEGRATION.match(onto):
+        return None, f"{onto} 不是集成分支（pearnly/integ-*）"
+    here = git("rev-parse", "--abbrev-ref", "HEAD") or ""
+    if INTEGRATION.match(here):
+        return None, f"当前就在集成分支 {here} 上"
+    ref = ("refs/remotes/" if onto.startswith("origin/") else "refs/heads/") + onto
+    start = git("merge-base", ref, "HEAD")
+    if not start:
+        return None, f"取不到 {onto} 与本分支的分叉点"
+    if start == git("rev-parse", "HEAD"):
+        return None, f"本分支在 {onto} 上没有自己的提交"
+    return start, ""
+
+
+def errors_at(start: str, main_fork: str, root=ROOT) -> set[str] | None:
+    """在起点那个提交上把检查真的重跑一遍，回它报的全部条目；跑不成回 None（按没有继承算）。
+    用共享对象库的临时克隆：不动本仓的工作树登记，记录里的提交号照样查得到。"""
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "PRODUCT_MAP_"))}
+    quiet = {"capture_output": True, "text": True, "env": env}
+    with tempfile.TemporaryDirectory(prefix="product-map-") as tmp:
+        for command in (["clone", "-q", "--shared", "--no-checkout", str(root), tmp], ["-C", tmp, "checkout", "-q", "--detach", start]):
+            if subprocess.run(["git", "-c", "core.quotepath=off", "-c", "core.hooksPath=/dev/null", *command], **quiet).returncode:
+                return None
+        result = subprocess.run([sys.executable, "scripts/check-product-map.py", "--base", main_fork], cwd=tmp, **quiet)
+    if result.returncode not in (0, 1) or "Traceback" in result.stderr:
+        return None
+    return {line[4:] for line in result.stderr.splitlines() if line.startswith("  - ")}
+
+
+def split_inherited(errors: list[str], own_hits: dict, at_start: set[str]) -> tuple[list[str], list[str]]:
+    """(算本分支的, 继承的)。三条都满足才算继承：只等真机的那三类、本分支没改到这个入口、起点上重跑有一字不差的同一条。"""
+    inherited = [error for error in errors if (match := WAITS_FOR_DEVICE.match(error)) and match.group(1) not in own_hits and error in at_start]
+    return [error for error in errors if error not in inherited], inherited
 
 
 def map_flows(base="auto", files=None, root=ROOT) -> list[str]:
@@ -694,6 +753,8 @@ def batch(product_map, hits) -> str:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="auto", help="影响清单的基线（默认 PRODUCT_MAP_BASE 或 origin/main 的分叉点）")
+    parser.add_argument("--onto", default=os.environ.get("PRODUCT_MAP_ONTO") or "",
+                        help="本机任务分支用：从哪个集成分支（pearnly/integ-*）开出来的；它起点上本来就有的真机缺口单独列出、不让这一步红")
     parser.add_argument("--files", nargs="*", help="不看 diff，按这些文件算影响")
     parser.add_argument("--markdown", action="store_true")
     parser.add_argument("--out", help="清单写到这个文件（GITHUB_STEP_SUMMARY 追加）")
@@ -736,6 +797,21 @@ def main(argv=None) -> int:
         with open(args.out, mode, encoding="utf-8") as handle:
             handle.write("## 产品地图影响清单\n\n" + report + "\n")
     elapsed = time.monotonic() - started
+    if errors and args.onto and args.files is None:
+        start, reason = onto_start(args.onto)
+        at_start = None
+        if start:
+            at_start = errors_at(start, merge_base(args.base) or args.base)
+            reason = "" if at_start is not None else f"起点 {start[:9]} 上重跑检查没跑成"
+        if at_start is None:
+            print(f"\n--onto {args.onto} 不生效（{reason}），按全量判。", file=sys.stderr)
+        else:
+            _, own_hits = hits_since(product_map, found, keys, endpoints, start)
+            errors, inherited = split_inherited(errors, own_hits, at_start)
+            print(f"\n继承自 {args.onto}（起点 {start[:9]}）{len(inherited)} 条、本分支新增 {len(errors)} 条。"
+                  "继承的：本分支没改到这个入口，起点上重跑检查也有一字不差的同一条；集成分支上、GitHub 上、进 main 照样拦：", file=sys.stderr)
+            for error in inherited:
+                print("  - [继承] " + error, file=sys.stderr)
     if errors:
         print(f"\n地图与代码对不上（共 {len(errors)} 处）：", file=sys.stderr)
         for error in errors:
