@@ -788,6 +788,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.left"
+title = "代录一张待处理、一张已停止：点继续录成后不刷新，上方不再说在录、待处理那张留着【重试】，连点【继续】只交一件（12-23 真机 D-36）"
+module = "scripts/flows/cc_operator_left.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/lib/managed-agents/reducer.ts",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+]
+
+[[flow]]
 id = "cc.operator.one-card"
 title = "代录点停止后一张结果不明、一张已停止：并成一张待答卡，点【继续】只交已停止的那张、卡留着（12-23）"
 module = "scripts/flows/cc_operator_one_card.py"
@@ -1890,6 +1905,22 @@ covers = [
   "frontend/assistant/src/lib/managed-agents/progress.ts",
   "frontend/assistant/src/lib/managed-agents/session-controller.ts",
   "frontend/assistant/src/components/assistant-ui/thread.tsx",
+]
+
+[[flow]]
+id = "cowork.operator.left"
+title = "Cowork 代录销售、泰文页面：一张待处理、一张已停止，点继续录成后不刷新，上方不再说在录、待处理那张留着【重试】（D-36）"
+module = "scripts/flows/cowork_operator_left.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/lib/managed-agents/reducer.ts",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
 ]
 
 [[flow]]
@@ -3825,6 +3856,21 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.operator-held"
+title = "Cowork 版 CC 代录采购引导：停在要人处理时，下面的结果卡与上面的步骤行同一个结论、同一句原因（12-23 真机 D-35）"
+module = "scripts/flows/cowork_cc_guide_operator_held.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guide_documents.py",
+]
+
+[[flow]]
 id = "cowork.cc.guide.operator-late"
 title = "Cowork 版 CC 代录引导：电脑失联成结果不明后，迟到的回执补上了单号，不刷新页面，单据步骤、结果卡、收尾那句都是已录入带单号，对话里没有一处还说失败（12-23 真机）"
 module = "scripts/flows/cowork_cc_guide_operator_late.py"
@@ -3935,6 +3981,21 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
   "frontend/assistant/src/lib/operator-docs.ts",
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
+]
+
+[[flow]]
+id = "erp.cc.guide.operator-held"
+title = "ERP 版 CC 代录销售引导：停在要人处理时，下面的结果卡与上面的步骤行同一个结论、同一句原因（12-23 真机 D-35）"
+module = "scripts/flows/erp_cc_guide_operator_held.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/guide_documents.py",
 ]
 
 [[flow]]

@@ -50,3 +50,10 @@ def written(job, claim, docnum, owner="synthetic-writer") -> dict:
     frappe.db.commit()
     state, number = frappe.db.get_value("Cowork Push Record", job, ["status", "external_docnum"])
     return {"state": state, "docnum": number}
+
+
+def stopped(job, claim, reason, owner="synthetic-writer") -> None:
+    """这一次领单停在要人处理（原因照 CC 桌面版回执的写法 ``[OPERATOR_<原因>] 说明``）。"""
+    native, scope = _scope(job, owner)
+    native.ack(job, fence=claim["fence"], attempt_token=claim["attempt_token"], success=False, outcome="needs_review", error=reason, **scope)
+    frappe.db.commit()
