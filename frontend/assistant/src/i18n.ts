@@ -1496,7 +1496,7 @@ export const op = (OPERATOR as Record<string, (typeof OPERATOR)["en"]>)[lang] ??
 // 对话里的上传状态卡片（components/run/upload-card.tsx）：上传中、排队中、识别中 n/m 页、已识别 N 张、失败
 const RUN = {
   en: {
-    queued: "Queued", reading: "Reading",
+    queued: "Queued", stopping: "Stopping", reading: "Reading",
     readingPages: (n: number, m: number) => `Reading ${n}/${m} pages`,
     checkingPages: (n: number, m: number) => `Checking ${n}/${m} pages`,
     readingTotal: (m: number) => `Reading · ${m} ${m === 1 ? "page" : "pages"}`,
@@ -1504,7 +1504,7 @@ const RUN = {
     outside: (n: number, month: string) => `${n} not in ${month}`,
   },
   zh: {
-    queued: "排队中", reading: "识别中",
+    queued: "排队中", stopping: "正在停止", reading: "识别中",
     readingPages: (n: number, m: number) => `识别中 ${n}/${m} 页`,
     checkingPages: (n: number, m: number) => `核对中 ${n}/${m} 页`,
     readingTotal: (m: number) => `识别中 · 共 ${m} 页`,
@@ -1512,7 +1512,7 @@ const RUN = {
     outside: (n: number, month: string) => `${n} 张不在 ${month}`,
   },
   th: {
-    queued: "อยู่ในคิว", reading: "กำลังอ่าน",
+    queued: "อยู่ในคิว", stopping: "กำลังหยุด", reading: "กำลังอ่าน",
     readingPages: (n: number, m: number) => `กำลังอ่าน ${n}/${m} หน้า`,
     checkingPages: (n: number, m: number) => `กำลังตรวจสอบ ${n}/${m} หน้า`,
     readingTotal: (m: number) => `กำลังอ่าน · ${m} หน้า`,
@@ -1520,7 +1520,7 @@ const RUN = {
     outside: (n: number, month: string) => `${n} ใบไม่อยู่ใน ${month}`,
   },
   ja: {
-    queued: "順番待ち", reading: "読み取り中",
+    queued: "順番待ち", stopping: "停止しています", reading: "読み取り中",
     readingPages: (n: number, m: number) => `読み取り中 ${n}/${m} ページ`,
     checkingPages: (n: number, m: number) => `確認中 ${n}/${m} ページ`,
     readingTotal: (m: number) => `読み取り中 · 全 ${m} ページ`,

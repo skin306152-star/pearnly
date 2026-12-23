@@ -459,14 +459,16 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
             _status(out, p, "wait", {"type": "end_turn"}, last)
     elif status in ("queued", "running"):
         out.add({"type": "session.status_running", "id": f"{p}st_run_{_ms(last)}"}, last, 5)
-        label = "waiting_computer" if status == "queued" else "entering"
+        stopping = _moment(_get(task, "stopping_at")) if _get(task, "stopping_at") else None
+        label = "stopping" if stopping else "waiting_computer" if status == "queued" else "entering"
         # 排着等电脑：带上在等的本人电脑名称（产品钩子，按任务主人；页面「等待电脑 · 名称」，A 线 11-12）
-        waiting_on = products.waiting_on(company, owner, computer) if status == "queued" else ""
-        if status == "queued" and not waiting_on:
+        waiting_on = products.waiting_on(company, owner, computer) if label == "waiting_computer" else ""
+        if label == "waiting_computer" and not waiting_on:
             # 没有本人的电脑在等（一台都没有 / 够不到账套 / 只有同事的在线）：写明为什么，用单据页同一句（11-16 H 组：只写「等待电脑」）
             waiting_on = no_computer
-        out.progress(f"{p}pg_{label}_{concluded}_{_ms(last)}", "", concluded, len(docs), label, last,
-                     detail=waiting_on, bump=6 if status == "queued" else 7)
+        shown = max(last, stopping) if stopping else last  # 点了停止、手上这张还没录完：当场换成「正在停止」（12-23 D-27）
+        out.progress(f"{p}pg_{label}_{concluded}_{_ms(shown)}", "", concluded, len(docs), label, shown,
+                     detail=waiting_on, bump=8 if stopping else 6 if status == "queued" else 7)
     else:
         if not open_docs:
             counts = {state: sum(1 for item in docs if item["state"] == state) for state in CONCLUDED}

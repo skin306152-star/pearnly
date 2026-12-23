@@ -70,7 +70,60 @@ assert.equal(nextPoll(done, 0, MISS_TRIES).kind, "none");
 """
 
 
+STOPPING = r"""
+import "cc-test-setup";
+import assert from "node:assert/strict";
+import { applyEvent, applyRunStatus, initialProjection, markStopping, unmarkStopping } from "@/lib/managed-agents/reducer";
+import { isStopping, progressText } from "@/lib/managed-agents/progress";
+
+const at = (s: number) => new Date(Date.UTC(2026, 11, 23, 2, 0, s)).toISOString();
+const progress = (id: string, s: number, label: string, done = 0) => ({ type: "pearnly.progress", id, processed_at: at(s), tool_use_id: "", done, total: 3, label, detail: "" });
+let state = initialProjection();
+const feed = (...events: any[]) => { for (const event of events) state = applyEvent(state, event); };
+const text = () => progressText(state.progress.get("")!);
+
+feed({ type: "session.status_running", id: "pop_t_run", processed_at: at(1) }, progress("pop_t_pg_entering", 1, "entering"));
+assert.equal(isStopping(state), false);
+// 点下去、服务端还没回话：当场换；没有整段进度的普通对话不动
+const plain = applyEvent(initialProjection(), { type: "session.status_running", id: "r", processed_at: at(1) } as any);
+assert.equal(markStopping(plain), plain);
+state = markStopping(state);
+assert.ok(isStopping(state) && text().includes("Stopping"));
+// 执行电脑的页面照桥合成的进度几秒一条：张数更新，仍是正在停止（本机时钟快也一样）
+feed(progress("local-b_1", 50, "entering", 1));
+assert.ok(isStopping(state) && text().startsWith(progressText({ done: 1, total: 3, label: "entering" })));
+// 停下了：不再说；接着继续时按新的进度来
+feed({ type: "session.status_idle", id: "pop_t_idle", processed_at: at(9), stop_reason: { type: "end_turn" } });
+assert.equal(isStopping(state), false);
+feed({ type: "session.status_running", id: "pop_t_run2", processed_at: at(20) }, progress("local-b_x", 90, "entering"));
+assert.equal(isStopping(state), false);
+// 别的设备点的停止：服务端那条盖过本机合成的（本机时钟快也一样）
+feed(progress("pop_t_pg_stopping", 22, "stopping"));
+assert.equal(isStopping(state), true);
+// 状态核对出已停下（断线期间停的、没收到那条事件）：同样不再说
+for (const status of ["idle", "requires_action", "terminated"]) {
+  assert.equal(isStopping(applyRunStatus(state, { status, as_of: at(100), parked: ["pop_t_c"], awaiting_approval: ["pop_t_c"], executing: [] } as any)), false, status);
+}
+assert.equal(isStopping(applyRunStatus(state, { status: "running", as_of: at(100) } as any)), true);
+// 停止没交上：本页标的换回来（期间本机进度又来过也一样，张数留最新的）；服务端已经说了正在停止的不动
+const before = { ...progress("pop_t_pg_entering2", 30, "entering"), type: "pearnly.progress" } as any;
+let failed = markStopping({ ...state, isRunning: true, progress: new Map([["", before]]) });
+failed = applyEvent(failed, progress("local-b_9", 95, "entering", 2) as any);
+assert.ok(isStopping(failed));
+failed = unmarkStopping(failed, before);
+assert.ok(!isStopping(failed) && failed.progress.get("")!.done === 2);
+assert.equal(isStopping(unmarkStopping(state, before)), true);
+(globalThis as any).done();
+"""
+
+
 class OperatorDocsTests(unittest.TestCase):
+    def test_stop_is_answered_at_once(self):
+        run_ts(STOPPING, STUBS)
+        thread = (ROOT / "frontend/assistant/src/components/assistant-ui/thread.tsx").read_text(encoding="utf-8")
+        self.assertIn("disabled={stopping}", thread)
+        self.assertIn("!running || stopping ||", thread)          # Esc 同停止键
+
     def test_cards_follow_the_document_step(self):
         run_ts(CODE, STUBS)
 

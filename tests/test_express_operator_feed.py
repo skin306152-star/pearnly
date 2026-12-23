@@ -425,6 +425,20 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual([label for _id, label in sent], ["queued"])
         self.assertNotEqual(waiting[0][0], sent[0][0])
 
+    def test_a_stop_while_one_is_in_hand_says_stopping_until_it_is_done(self):
+        # 12-23 D-27：点了停止、手上这张还没录完，整段进度当场换成「正在停止」（执行电脑的 CC 窗口没开时任务还记着排队，也一样）
+        self.state["waiting_on"] = {("CO-1", "a@example.com", "CCD-1"): "PC-ME"}
+        at = T0 + datetime.timedelta(minutes=9)
+        whole = lambda status, docs, **extra: [e for e in self.project(_task(status, docs, **extra))
+                                               if e["type"] == "pearnly.progress" and not e["tool_use_id"]]
+        for status in ("queued", "running"):
+            before, = whole(status, [_doc(1, "queued")])
+            after, = whole(status, [_doc(1, "queued")], stopping_at=at)
+            self.assertEqual((after["label"], after["detail"]), ("stopping", ""))
+            self.assertNotEqual(after["id"], before["id"])                    # 新编号才会推给页面
+            self.assertGreater(after["processed_at"], before["processed_at"])  # 时间在后，页面才换上
+        self.assertEqual(whole("attention", [_doc(1, "saved", docnum="RR1")], stopping_at=at), [])
+
     def test_a_task_waiting_for_the_computer_names_the_owners_computer(self):
         # A 线 11-12：任务排着等电脑时，整段进度带上在等的本人电脑名称（产品钩子 waiting_on，按任务主人；同事的电脑不算），
         # 页面写「等待电脑 · 名称」；在录、产品没给时不带

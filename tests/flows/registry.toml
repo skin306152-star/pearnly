@@ -740,6 +740,23 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.stopping"
+title = "ERP 代录录到一半点停止：当场显示「正在停止」、停止键不能再点，刷新还在；录完手上这张停下，出【继续】（12-23 D-27）"
+module = "scripts/flows/cc_operator_stopping.py"
+product = "erp"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "frontend/assistant/src/lib/managed-agents/progress.ts",
+  "frontend/assistant/src/lib/managed-agents/session-controller.ts",
+  "frontend/assistant/src/components/assistant-ui/thread.tsx",
+]
+
+[[flow]]
 id = "cc.operator.stop-mixed"
 title = "代录同一任务里点停止后一张结果不明、一张已停止：对话里只有一张待答卡（12-23）"
 module = "scripts/flows/cc_operator_stop_mixed.py"
@@ -1839,6 +1856,23 @@ viewports = ["mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/public/desk/keyboard.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html",
+]
+
+[[flow]]
+id = "cowork.operator.stopping"
+title = "Cowork 代录录到一半点停止：当场显示「正在停止」、停止键不能再点，刷新还在；录完手上这张停下，出【继续】（12-23 D-27）"
+module = "scripts/flows/cowork_operator_stopping.py"
+product = "cowork"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "frontend/assistant/src/lib/managed-agents/progress.ts",
+  "frontend/assistant/src/lib/managed-agents/session-controller.ts",
+  "frontend/assistant/src/components/assistant-ui/thread.tsx",
 ]
 
 [[flow]]

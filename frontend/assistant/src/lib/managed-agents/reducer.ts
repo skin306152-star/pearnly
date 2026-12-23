@@ -42,7 +42,7 @@
 // 发送键变回空闲）。
 
 import type { FeedEvent, GuideRunStatus, NoticeEvent, OperatorEnd, ProgressEvent, RunStatus, ToolRunStatus, ToolUseEvent, WritePlanStatus } from "./events";
-import { operatorEndText } from "./progress";
+import { operatorEndText, STOPPING } from "./progress";
 import { isOperatorTool, isPersisted, splitAttachmentNote } from "./events";
 import { stepDenied } from "@/lib/step-summary";
 
@@ -479,6 +479,28 @@ function withDerivedStatuses(state: Projection): Projection {
 // The fold
 // ---------------------------------------------------------------------------
 
+/** 停下来了：「正在停止」到此为止（再点继续时不闪一下旧的）。 */
+function withoutStopping(progress: Projection["progress"]): Projection["progress"] {
+  if (progress.get("")?.label !== STOPPING) return progress;
+  const next = new Map(progress);
+  next.delete("");
+  return next;
+}
+
+/** 点了停止、服务端还没回话：代录的整段进度当场换成「正在停止」（12-23 D-27）；没有整段进度的（普通对话）不动。 */
+export function markStopping(state: Projection): Projection {
+  const known = state.progress.get("");
+  if (!known || !state.isRunning || known.label === STOPPING) return state;
+  return { ...state, progress: new Map(state.progress).set("", { ...known, label: STOPPING, detail: "" }) };
+}
+
+/** 停止没交上：本页自己标的「正在停止」换回原来的说法，张数留最新的；服务端事件标的（编号不同）不动。 */
+export function unmarkStopping(state: Projection, before: ProgressEvent): Projection {
+  const known = state.progress.get("");
+  if (known?.label !== STOPPING || known.id !== before.id) return state;
+  return { ...state, progress: new Map(state.progress).set("", { ...before, done: known.done, total: known.total }) };
+}
+
 export function applyEvent(state: Projection, event: FeedEvent): Projection {
   // Replay and tail overlap by design (the stream opens before history is
   // fetched, so no gap can appear); dedupe on the persisted event id.
@@ -519,6 +541,14 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
       // 同一步只认 processed_at 最新的一条；相同时刻认后一段的（读完各页才逐页重读），同一段认 done 大的
       const key = event.tool_use_id ?? "";
       const known = state.progress.get(key);
+      const own = event.id.startsWith("local-"); // 执行电脑的页面照桥合成的（每几秒一条），桥不知道点没点停止
+      if (known?.label === STOPPING && own) {
+        // 只更新张数，仍是正在停止；时间留着服务端那一刻，之后的服务端事件照常盖过它
+        return { ...state, progress: new Map(state.progress).set(key, { ...known, done: event.done, total: event.total }) };
+      }
+      if (event.label === STOPPING && known?.id.startsWith("local-")) {
+        return { ...state, progress: new Map(state.progress).set(key, event) }; // 本机时钟可能比服务端快，不按时间比
+      }
       const at = serverTime(event.processed_at) ?? Infinity;
       const was = known ? (serverTime(known.processed_at) ?? -Infinity) : -Infinity;
       const stage = (label: string) => (label === "checking_pages" ? 1 : 0);
@@ -624,12 +654,14 @@ function applyEventInner(state: Projection, event: FeedEvent): Projection {
           pendingCustomTools: [],
           waitingIds: [],
           cutPreviews: [],
+          progress: withoutStopping(state.progress),
           lastError: clearRetrying(state.lastError),
         };
       }
       // The turn is parked on human input. Each blocked event id is either a
       // tool the user must Allow/Deny, or a custom tool we must answer.
       // 停着等的调用里已经有了答复的（结果先到、已点过允许 / 拒绝）和还没收到的，都说明这一轮没完：算在跑（同 applyRunStatus）。
+      state = { ...state, progress: withoutStopping(state.progress) };
       const messages = draft(state.messages);
       const pendingApprovals: string[] = [];
       const pendingCustomTools: string[] = [];
@@ -1261,13 +1293,14 @@ export function applyRunStatus(state: Projection, run: RunStatus): Projection {
     waitingIds: [] as string[],
     statusAt,
   };
+  const still = { progress: withoutStopping(state.progress) }; // 核对出已停下：同停下的事件，不留着「正在停止」
   switch (run.status) {
     case "terminated":
-      return withDerivedStatuses({ ...state, ...settled, isRunning: false, isDead: true });
+      return withDerivedStatuses({ ...state, ...settled, ...still, isRunning: false, isDead: true });
     case "running":
       return withDerivedStatuses({ ...state, ...settled, isRunning: true });
     case "idle":
-      return withDerivedStatuses({ ...state, ...settled, isRunning: false, lastError: clearRetrying(state.lastError) });
+      return withDerivedStatuses({ ...state, ...settled, ...still, isRunning: false, lastError: clearRetrying(state.lastError) });
     case "requires_action":
       break;
     default:
@@ -1321,6 +1354,7 @@ export function applyRunStatus(state: Projection, run: RunStatus): Projection {
   }
   return withDerivedStatuses({
     ...state,
+    ...still,
     messages,
     isRunning: working,
     pendingApprovals,

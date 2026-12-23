@@ -31,6 +31,8 @@ import {
   initialProjection,
   isBusy,
   markResuming,
+  markStopping,
+  unmarkStopping,
   restoreGates,
   clearSending,
   gateCustomTool,
@@ -756,9 +758,17 @@ export class SessionController {
   /** 停止按钮。无论打断成没成，都向服务端核对一次此刻的状态：本页卡在「在回复」而服务端早已空闲时，点一下停止就恢复发送。
    *  刚发出的那条还在路上：等它有了结果再打断（先到的打断落了空，服务端随后收下这条、回复照样出来）；它没发出去也照常核对状态。 */
   async interrupt(): Promise<void> {
+    const before = this.state.progress.get("");
+    const marked = markStopping(this.state);
+    const mine = marked !== this.state;
+    if (mine) this.set({ progress: marked.progress });
     try {
       await this.sendInFlight?.catch(withReport(() => undefined, "session-controller"));
       await interruptSession(this.sessionId);
+    } catch (error) {
+      // 没停成（原因写在输入框上方）：本页自己标的换回来，停止键能再点（服务端说了正在停止的不动）
+      if (mine && before) this.set({ progress: unmarkStopping(this.state, before).progress });
+      throw error;
     } finally {
       this.refreshStatus();
     }
