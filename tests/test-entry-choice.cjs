@@ -60,6 +60,8 @@ function fixture(config) {
     get_value: key => data[key], async set_values(values) { Object.assign(data, values); }};
   let refresh, searchRows = [], scanResponse, clears = 0;
   const p = {
+    // 哪几类主档带扫码按钮：与 `scan.js` 同一份声明（只有物料）
+    scan_doctypes: ['ERP Product'],
     link_editors: {},
     watch_master_control(_control, _doctype, callback) { refresh = callback; },
     open_link_create(...args) { opens.push(args); },
@@ -81,7 +83,7 @@ function fixture(config) {
       }}},
     $: value => {
       if (typeof value !== 'string') return value;
-      const element = new Element(); elements.push(element); return element;
+      const element = new Element(); element.markup = value; elements.push(element); return element;
     },
     __: text => text,
   });
@@ -109,8 +111,10 @@ function fixture(config) {
       // Native Autocomplete emits change and then selectcomplete for the same choice.
       input.trigger('change'); input.trigger('awesomplete-selectcomplete'); await flush();
     },
+    // 扫码按钮：供应商 / 客户没有码可扫，不放（09-25，5cc7d00c3）
+    get scanButton() { return elements.find(element => String(element.markup).includes('pearnly-link-scan')); },
     startScan() {
-      scanResponse = deferred(); elements[0].trigger('click');
+      scanResponse = deferred(); this.scanButton.trigger('click');
       return {session: scans.at(-1), response: scanResponse};
     },
     refresh: () => refresh(),
@@ -129,6 +133,11 @@ for (const config of contexts) {
     await f.search([a, b]); await f.select(b);
     assert.equal(f.data[config.reference], b.name);
     assert.equal(f.data[config.title], b[config.field]);
+    assert.equal(f.data.qty, 3); assert.equal(f.data.unit_price, 42);
+    assert.equal(f.clears, 0);
+    // Suppliers and customers have nothing to scan: no button, and only the native choice (5cc7d00c3).
+    assert.equal(Boolean(f.scanButton), config.kind === 'product');
+    if (!f.scanButton) return;
     const {session, response} = f.startScan();
     const result = session.on_result('A');
     // Focusing the original field can refresh suggestions without changing the choice.
@@ -139,7 +148,7 @@ for (const config of contexts) {
     assert.equal(f.clears, 0);
   });
 
-  for (const newer of ['typing', 'selection', 'OCR refill', 'removed field', 'master refresh']) {
+  if (config.kind === 'product') for (const newer of ['typing', 'selection', 'OCR refill', 'removed field', 'master refresh']) {
     test(`${name}: pending scan cannot overwrite ${newer}`, async () => {
       const f = fixture(config), a = f.row('A'), b = f.row('B');
       await f.search([a, b]);
@@ -156,7 +165,7 @@ for (const config of contexts) {
     });
   }
 
-  test(`${name}: later scan wins even when responses arrive out of order`, async () => {
+  if (config.kind === 'product') test(`${name}: later scan wins even when responses arrive out of order`, async () => {
     const f = fixture(config), a = f.row('A'), b = f.row('B');
     const first = f.startScan(), old = first.session.on_result('A');
     const second = f.startScan(), latest = second.session.on_result('B');
@@ -166,7 +175,7 @@ for (const config of contexts) {
     assert.equal(f.data[config.title], b[config.field]);
   });
 
-  test(`${name}: opening then cancelling the scanner does not discard a pending selection`, async () => {
+  if (config.kind === 'product') test(`${name}: opening then cancelling the scanner does not discard a pending selection`, async () => {
     const f = fixture(config), a = f.row('A');
     await f.search([a]);
     const selection = f.select(a);
@@ -176,7 +185,7 @@ for (const config of contexts) {
     assert.equal(f.data[config.title], a[config.field]);
   });
 
-  test(`${name}: an OCR refill also invalidates a camera result not yet decoded`, async () => {
+  if (config.kind === 'product') test(`${name}: an OCR refill also invalidates a camera result not yet decoded`, async () => {
     const f = fixture(config), scan = f.startScan();
     await f.show({[config.title]: 'OCR name', ...config.details});
     const result = scan.session.on_result('A');
@@ -204,7 +213,7 @@ for (const config of contexts) {
     assert.equal(f.data.note, 'keep draft');
   });
 
-  test(`${name}: missing or ambiguous scans remain text without a fabricated ID`, async () => {
+  if (config.kind === 'product') test(`${name}: missing or ambiguous scans remain text without a fabricated ID`, async () => {
     for (const count of [0, 2]) {
       const f = fixture(config), scan = f.startScan();
       const result = scan.session.on_result('unknown');

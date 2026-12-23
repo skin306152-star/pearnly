@@ -16,14 +16,18 @@ function element() {
     find() { return node; },
     prop(name, value) { node.props[name] = value; return node; },
     get_value() { return undefined; },
+    val() { return ''; },
+    one() { return node; },
   };
   return node;
 }
 
 // 新建弹窗会先向服务端要一个**编码预览**（`api_next_product_code`，只读不占号）。
 const PREVIEW_CODE = 'P-000042';
-const NEW_FIELDS = ['product_name', 'code', 'code_value', 'unit', 'base_unit', 'category_id',
-  'default_warehouse', 'unit_price', 'default_cost', 'min_stock',
+// 先后照 11-01 岳父手写的那张单（条码、名称、分类、特性在前，5ca6ef9d7）；内部编码 10-26 加（13658fc68），
+// 商品上的默认仓 09-24 删（6a76beada），分类由数字改成主档（5ca6ef9d7）。
+const NEW_FIELDS = ['code_value', 'product_name', 'category', 'attribute', 'code', 'internal_code',
+  'unit', 'base_unit', 'unit_price', 'default_cost', 'min_stock',
   'vat_applicable', 'image_url'];
 
 function boot({ product = null, supported = true, can_write = true } = {}) {
@@ -35,6 +39,14 @@ function boot({ product = null, supported = true, can_write = true } = {}) {
     // 仓库/收银台的 Link 过滤来自 `transactions.js`（这几次测试只加载某几个页面脚本），
     // 所以在这里补一个同形状的桩：返回框架 Link 认的过滤对象。
     warehouse_query: () => ({filters: {}}),
+    // 就地新建 / 打开的编辑器登记处（core `link.js` 先建好，页面脚本往里挂）。
+    link_editors: {},
+    // 普通公司（不按台管理）、没接 Express、有物料修改权的人。
+    can_edit_master: () => can_write,
+    unit_tracking: () => false,
+    unit_kind: () => '',
+    express_company: () => false,
+    place: { prefill: async () => '' },
     money: value => String(value),
     escape: value => String(value),
     success() {},
@@ -58,7 +70,7 @@ function boot({ product = null, supported = true, can_write = true } = {}) {
     subroute: (root, ...parts) => "/desk/" + [root, ...parts].filter(Boolean).join("/"),
     clear_page: () => {},
     breadcrumbs: () => {},
-    routed_page: ({ render }) => async () => { await render([]); },
+    routed_page: ({ render }) => async () => { await render([], () => true); },
     // 「选择框里的新建指过来」由共享层的 `link.js` 提供（`p.take_create`）：本页只在**别处
     // 指过来**时才开自己的新建弹窗。这里按同一份契约给个桩 —— 返回 false = 这次不是指过来的。
     take_create: async () => false,
@@ -77,11 +89,12 @@ function boot({ product = null, supported = true, can_write = true } = {}) {
         if (!field.fieldname) continue;
         by_name[field.fieldname] = { df: field,
           $wrapper: controls[field.fieldname] = element(),
-          $input: inputs[field.fieldname] = element() };
+          $input: inputs[field.fieldname] = element(),
+          get_value: () => values[field.fieldname] };
       }
       // 故意不提供 set_secondary_action：底部再挂一颗扫码按钮会直接抛错。
       const primary = element();
-      const dialog = { title, fields, label, on_save, values, by_name,
+      const dialog = { title, fields, label, on_save, values, by_name, fields_dict: by_name,
         $wrapper: { find: () => element() },
         hide() {},
         get_field: name => by_name[name],
@@ -98,13 +111,13 @@ function boot({ product = null, supported = true, can_write = true } = {}) {
     add_inner_button() {},
     set_primary_action: (_label, action) => { open_create = action; },
   };
-  const frappe = { pearnly: p, model: { can_create: () => true, can_write: () => can_write },
+  const frappe = { pearnly: p, boot: {}, model: { can_create: () => true, can_write: () => can_write },
     // 列表那一级的路由：`restore_primary` 只在列表页（长度 1）挂"新建商品"这颗主按钮 ——
     // 列表的异步刷新可能晚到，不能让它盖掉二级页面的按钮。
     get_route: () => ['pearnly-products'],
     msgprint: message => messages.push(message) };
   // $ 只用来建那颗图标按钮：把 HTML 留下来给断言看。
-  vm.runInNewContext(source, { frappe,
+  vm.runInNewContext(source, { frappe, __: key => key,
     $: html => { const node = element(); node.html = html; return node; } });
   return { p, page, calls, messages, scans, dialogs, inputs, controls, values, sounds,
     get editAll() { return editAll; },

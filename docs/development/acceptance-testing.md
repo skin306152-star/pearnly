@@ -277,7 +277,7 @@ run.json      提交、是否有未提交改动、环境、各端版本（服务
 两件相邻的事由谁拦（主会话 11-12 问）：
 - **产品地图里的测试引用与实际不符**（例：「提交」引用的流程不写 Express 也算绿）：这一行标上 `effect = ["ledger"]` 之后由本检查的规则 2 拦——它欠「真环境的正常主线」，
   不写账本的流程还不上这一项；只调接口的场景标 `via = "api"`，不算界面覆盖。其余引用问题仍归 `check-product-map.py`。
-- **写好的测试没人跑**：不归本检查。归 `scripts/check-test-coverage.py`——它现在只看 `tests/test_*.py`，要把 `apps/` 下与 `scripts/production/` 下的测试也纳入（主会话另排）。
+- **写好的测试没人跑**：不归本检查。归 `scripts/check-test-coverage.py`——它现在看 `tests/` 下的 `test_*.py` 与全部 JS 测试（`.cjs` / `.js` / `.mjs`，12-24），要把 `apps/` 下与 `scripts/production/` 下的测试也纳入（主会话另排）。
 
 与现有检查的衔接：`check-product-map.py` 仍管「入口有没有登记、有没有测试」；`check-impact.py` 仍管「改共用件要测哪些入口」；`flows/coverage.py` 仍管「改到入口文件有没有流程」；本检查只加一维——「该有的场景类别齐不齐、真环境证据新不新」。
 

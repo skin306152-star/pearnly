@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""测试必须有人跑（主会话 11-08）：`tests/` 下每个 `test_*.py` 要么被 CI 真正执行，要么登记在豁免表并写明原因。
+"""测试必须有人跑（主会话 11-08）：`tests/` 下每个 `test_*.py` 与每个 JS 测试（`.cjs` / `.js` / `.mjs`，12-24 加）要么被 CI 真正执行，要么登记在豁免表并写明原因。
 
 起因：11-08 查出期初报表的测试（test_opening_report）在 main 上 20 个错误却没人知道——它不在任何 CI 步骤里，接口改了没跟。
 一清点，431 个测试里有 154 个从来没被 CI 跑过。
+12-24 又查出 51 个 `.cjs` 里 6 个、2 个 `.js` 里 1 个从没接进来，其中 5 个早就红了（最早 09-24 起）——那时本检查只看 `test_*.py`。
 
 「被 CI 执行」的口径（与 `docs/work/2026-11-08-orphan-tests.md` 的清点同一套）：
 - `.github/workflows/*.yml` 的 run 行、`scripts/ci-candidate-checks.sh` 里点名的（文件名或模块名）；
+- JS 测试要在 run 行里写着 `tests/<文件>`（注释行不算）；
 - 上面这些 run 行执行的脚本（`scripts/...`）里按路径 `tests/<文件>` 列出的（如 `check-dms-offline.py` 的清单）。
 只被别的测试 `import`（借样例数据）不算：它自己的用例没有跑。
 另查主入口 `if __name__ == "__main__"` 在文件末尾：写在它后面的测试类，直接执行这个文件时跑不到（12-23 查出 9 个文件漏了 29 条、其中 5 条早已不过）。
@@ -66,6 +68,19 @@ def names_in(text: str, tests: list[str]) -> set[str]:
     return found & set(tests)
 
 
+JS_PATH = re.compile(r"(?<![\w./-])(?:\./)?tests/([\w.-]+\.(?:cjs|mjs|js))(?![\w.-])")
+
+
+def is_js(name: str) -> bool:
+    return not name.endswith(".py")
+
+
+def js_in(text: str, tests: list[str]) -> set[str]:
+    """命令文本里按路径写着的 JS 测试；整行注释掉的不算在跑。"""
+    live = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    return set(JS_PATH.findall(live)) & set(tests)
+
+
 def executed(root: Path, tests: list[str]) -> dict[str, str]:
     """{测试文件名: 由谁执行}。"""
     sources = [(wf.name, block) for wf in sorted((root / ".github" / "workflows").glob("*.yml")) for block in run_blocks(wf)]
@@ -75,7 +90,7 @@ def executed(root: Path, tests: list[str]) -> dict[str, str]:
     out: dict[str, str] = {}
     scripts: set[str] = set()
     for where, text in sources:
-        for name in names_in(text, tests):
+        for name in names_in(text, tests) | js_in(text, tests):
             out.setdefault(name, where)
         scripts |= set(re.findall(r"(scripts/[\w./-]+\.(?:py|sh|mjs|cjs))", text))
     for script in sorted(scripts):
@@ -84,8 +99,10 @@ def executed(root: Path, tests: list[str]) -> dict[str, str]:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         for name in tests:
-            if f"tests/{name}" in text:
+            if not is_js(name) and f"tests/{name}" in text:
                 out.setdefault(name, script)
+        for name in js_in(text, tests):
+            out.setdefault(name, script)
     return out
 
 
@@ -125,7 +142,7 @@ def base_text(root: Path, relative: str, base: str) -> str | None:
 
 
 def check(root: Path = ROOT, base: str = "origin/main") -> tuple[list[str], dict]:
-    tests = sorted(path.name for path in (root / "tests").glob("test_*.py"))
+    tests = sorted(path.name for pattern in ("test_*.py", "*.cjs", "*.js", "*.mjs") for path in (root / "tests").glob(pattern))
     ran = executed(root, tests)
     exempt_path, baseline_path = root / EXEMPT.relative_to(ROOT), root / BASELINE.relative_to(ROOT)
     exempt_label, baseline_label = str(EXEMPT.relative_to(ROOT)), str(BASELINE.relative_to(ROOT))
@@ -135,6 +152,8 @@ def check(root: Path = ROOT, base: str = "origin/main") -> tuple[list[str], dict
         if name not in ran and name not in exempt and name not in baseline:
             problems.append(f"{name}：没有 CI 步骤执行它——接进 .github/workflows/development.yml（或候选检查），"
                             f"确实不进 CI 的写进 {exempt_label} 并写原因")
+        if is_js(name):
+            continue
         late = after_main((root / "tests" / name).read_text(encoding="utf-8"))
         if late:
             problems.append(f"{name}：{', '.join(late)} 写在主入口 if __name__ == \"__main__\" 之后，直接执行时跑不到——把主入口挪到文件末尾")

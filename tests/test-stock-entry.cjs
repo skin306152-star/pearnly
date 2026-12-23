@@ -1,7 +1,8 @@
 // 入库/出库的交互：走真实 stock-entry.js，用假的 Page/Dialog/List。
 //
 // 用户 2026-09-22 口径：两级都只有一颗「提交」，提交即过账（服务端 `submit=1`），
-// 提交完回列表 —— 不停在弹窗、也不停在编辑页；仓库是**自由填写**，不再是官方选择器。
+// 提交完回列表 —— 不停在弹窗、也不停在编辑页。
+// 仓库按行选（11-19，b67518d9e，同 Express 原生）：入库 / 出库的仓在明细每一行，单头不放；只有调拨的两个仓在单头。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -12,7 +13,7 @@ const source = fs.readFileSync(
 function element() {
   const node = {
     handlers: {},
-    addClass() { return node; }, append() { return node; }, remove() { return node; },
+    addClass() { return node; }, after() { return node; }, append() { return node; }, remove() { return node; },
     on(event, handler) { node.handlers[event] = handler; return node; },
     off() { node.handlers = {}; return node; }, find() { return node; },
     prop() { return node; }, attr() { return node; }, text() { return node; },
@@ -22,7 +23,7 @@ function element() {
 }
 
 // `route` = [] 时停在列表，['new'] 时直接进二级页面。
-function boot({ direction = 'in', route = [], doc = null, can_write = true } = {}) {
+function boot({ direction = 'in', route = [], doc = null, can_write = true, suggested = '', single = false } = {}) {
   const calls = [], dialogs = [], routes = [], successes = [], editors = [];
   const dialog_values = {}, page_fields = {};
   let list_options, list_reloads = 0, primary = null, form_values = null;
@@ -31,6 +32,14 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true } = {
     // 仓库/收银台的 Link 过滤来自 `transactions.js`（这几次测试只加载某几个页面脚本），
     // 所以在这里补一个同形状的桩：返回框架 Link 认的过滤对象。
     warehouse_query: () => ({filters: {}}),
+    // 没接 Express 的公司：列表不出 Express 列，提交前没有要问的。
+    express_used: () => false,
+    express_preflight: async () => true,
+    // 不按台管理的物料：不登记、不选台，明细原样回来。
+    serials: { collect: async lines => lines },
+    // 建议仓（`transactions.js` 的 `p.place`，服务端 `warehouses.prefill`）。
+    place: { defaults: async () => ({ warehouse: suggested, single }), titles: async () => {}, track: () => null, put() {},
+      field: options => ({ fieldtype: "Link", options: "ERP Warehouse", fieldname: "warehouse", ...options }) },
     escape: value => String(value ?? ""),
     number: value => String(value),
     money: value => String(value),
@@ -41,6 +50,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true } = {
         return { doc_no: direction === "in" ? "IR2569-000009" : "IS2569-000009" };
       }
       if (String(method).endsWith("api_get_stock_entry")) return doc;
+      if (String(method).endsWith("api_stock_entry_files")) return [];
       return { name: "STE-1", doc_no: "IR2569-000010", status: "submitted" };
     },
     dialog: (title, fields, label, action) => {
@@ -67,7 +77,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true } = {
     selection_action: () => () => {},
     add_refresh: () => element(),
     subroute: (root, ...parts) => "/desk/" + [root, ...parts].filter(Boolean).join("/"),
-    routed_page: ({ render }) => async () => { await render([...route]); },
+    routed_page: ({ render }) => async () => { await render([...route], () => true); },
     clear_page: () => {}, breadcrumbs: () => {}, edit_all: () => {},
     redirect_up: (...parts) => { routes.push(parts); },
     layout: (_parent, fields) => {
@@ -87,10 +97,8 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true } = {
       lines_editor: (_t, options = {}) => {
         const added = [];
         const editor = {
-          host: element(), options, warehouse_seen: [],
+          host: element(), options, rows: () => [],
           add(values = {}) { added.push({ ...values }); return editor; },
-          // 行里的仓库是表头的镜像：同步过来时记一笔，测试据此断言"表头变、行跟着变"。
-          set_warehouse(name) { editor.warehouse_seen.push(name); },
           values({ check = true } = {}) {
             const kept = added.filter(row => String(row.product || "").trim() || String(row.description || "").trim());
             if (check && kept.some(row => !String(row.product || "").trim())) return null;
@@ -102,6 +110,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true } = {
       },
       clean: lines => (lines || []).filter(row => row && row.product),
       load: (api, method, total, query) => async ({ start, page_length }) => ({ items: [], total: 0 }),
+      show_lines: async () => {},
       act: async (_dialog, callback) => { await callback(); },
     },
   };
@@ -115,7 +124,7 @@ function boot({ direction = 'in', route = [], doc = null, can_write = true } = {
     datetime: { get_today: () => "2026-09-22" },
     get_route: () => ["pearnly-stock-" + direction, ...route],
     set_route: (...parts) => routes.push(parts),
-    confirm: () => {}, msgprint: () => {},
+    confirm: () => {}, msgprint: () => {}, boot: {}, utils: { get_random: () => "key", play_sound() {} },
   };
   vm.runInNewContext(source, { frappe, __: key => key, $: () => element() });
   return { calls, dialogs, routes, successes, page,
@@ -154,13 +163,7 @@ async function settle(env) {
   await env.primary.action();
   const dialog = env.dialogs.at(-1);
   assert.equal(dialog.label, "trade.action.submit", "主按钮叫提交，不叫保存草稿");
-  const warehouse = dialog.fields.find(field => field.fieldname === "warehouse");
-  // 用户 2026-09-23 收回"仓库自由填写"那条口径（"我说用官方原生，这是第四遍了"）：
-  // 仓库改回**官方原生 Link**（下拉只列当前公司的仓，不许现场新建 —— only_select）。
-  assert.equal(warehouse.fieldtype, "Link", "仓库是官方 Link 选择器，不是自由填写");
-  assert.equal(warehouse.options, "ERP Warehouse");
-  assert.equal(warehouse.only_select, true, "下拉里不给「新建 ERP Warehouse」，免得跳去原生表单");
-  assert.equal(warehouse.reqd, 1);
+  assert.ok(!dialog.fields.some(field => field.fieldname === "warehouse"), "入库的仓在每一行上选，单头不放");
   const doc_no = dialog.fields.find(field => field.fieldname === "doc_no");
   assert.equal(doc_no.default, "IR2569-000009", "新建时显示当前要发的单据号");
   assert.equal(doc_no.read_only, 1);
@@ -170,32 +173,30 @@ async function settle(env) {
   assert.ok(!dialog.fields.some(field => field.fieldtype === "Table"), "录入界面不再有表格");
   assert.equal(dialog.fields.find(field => field.fieldname === "lines").fieldtype, "HTML");
   assert.equal(dialog.fields.find(field => field.fieldname === "add_line").fieldtype, "Button");
-  // 仓库只有**一个源**：表头那格。行里那格是它的镜像（只读、跟着表头变）——
-  // 用户 2026-09-23 先指出"仓库重复了"，接着说"去掉了后把上面那个加进去。出入库同步"。
-  assert.equal(typeof env.lines.options.suggest_warehouse, "function");
-  assert.deepEqual(env.lines.warehouse_seen, [""], "挂上来先按表头的现值同步一次");
-  assert.equal(env.lines.options.warehouse(), "", "行里那格读的就是表头的值");
-  env.lines.options.suggest_warehouse("WH-00009");
-  assert.equal(env.dialog_fields.warehouse, "WH-00009", "表头空着 → 用主档默认仓建议");
-  assert.equal(env.lines.warehouse_seen.at(-1), "WH-00009", "建议进表头之后，行里的镜像跟着变");
-  env.lines.options.suggest_warehouse("WH-00010");
-  assert.equal(env.dialog_fields.warehouse, "WH-00009", "表头已有值 → 不覆盖");
-  // 用户自己改表头（框架在 Link 变值后调 `df.onchange`）：行里的镜像同步过去。
-  env.dialog_fields.warehouse = "WH-00011";
-  dialog.fields_dict.warehouse.df.onchange();
-  assert.equal(env.lines.warehouse_seen.at(-1), "WH-00011", "表头一改 → 每一行的仓库跟着走");
-  console.log("PASS the dialog shows the number, takes a free-text warehouse and submits");
+  // 第一行用服务端给的建议仓；没有建议就空着让人选（不替人猜仓）。
+  assert.equal(env.lines.options.warehouse(), "", "没有建议仓 → 行上空着");
+  assert.equal(env.lines.options.single, false);
+  const suggested = boot({ direction: "in", suggested: "WH-00009" });
+  await suggested.ready();
+  await suggested.primary.action();
+  assert.equal(suggested.lines.options.warehouse(), "WH-00009", "有建议仓 → 行上用它");
+  const single = boot({ direction: "in", suggested: "WH-00009", single: true });
+  await single.ready();
+  await single.primary.action();
+  assert.equal(single.lines.options.single, true, "只有一个仓的公司：告诉明细不出仓库栏");
+  console.log("PASS the dialog shows the number, leaves the warehouse to each line and submits");
 
   // 2) 提交：一次调用就建单 + 过账，关掉弹窗、刷新列表，**不再打开编辑器**。
   // 明细从**编辑器**里取（不再是被 `get_values()` 收走的表格）；空着的那条不算填过。
-  env.values = { posting_date: "2026-09-22", warehouse: "验收仓库", reason: "n" };
-  env.lines.add({ product: "PRD-00001", qty: 2 });
+  env.values = { posting_date: "2026-09-22", reason: "n" };
+  env.lines.add({ product: "PRD-00001", qty: 2, warehouse: "WH-00003" });
   await dialog.action(env.values, dialog);
   const created = the_call(env, "api_create_stock_entry");
   assert.equal(created.args.submit, 1, "建单即过账");
   assert.equal(created.args.direction, "in");
-  assert.equal(created.args.warehouse, "验收仓库", "仓库按自由填写的名字发给服务端");
+  assert.ok(!("warehouse" in created.args), "单头不交仓：单头存的默认仓由服务端取第一行的仓");
   assert.equal(created.args.lines.length, 1);
+  assert.equal(created.args.lines[0].warehouse, "WH-00003", "行上选的仓原样交给服务端");
   assert.equal(dialog.hidden, true, "提交完弹窗关掉");
   assert.equal(env.list_reloads, 1, "列表跟着刷新");
   assert.equal(call_names(env).filter(name => name === "api_get_stock_entry").length, 0,
@@ -231,21 +232,38 @@ async function settle(env) {
   console.log("PASS a submitted entry opens read-only");
 
   // 5) 二级页面：同一套字段，主按钮「提交」；提交后回列表。
-  const full = boot({ direction: "out", route: ["new"] });
+  const full = boot({ direction: "out", route: ["new"], suggested: "WH-00012" });
   await full.ready();
   assert.equal(full.primary.label, "trade.action.submit");
-  full.values = { posting_date: "2026-09-22", warehouse: "自由填写仓" };
-  full.lines.add({ product: "PRD-00001", qty: 1 });
-  full.lines.options.suggest_warehouse("WH-00012");
-  assert.equal(full.page_fields.warehouse, "WH-00012", "整页里表头空着 → 建议填上");
-  full.lines.options.suggest_warehouse("WH-00013");
-  assert.equal(full.page_fields.warehouse, "WH-00012", "整页里表头已有值 → 不覆盖");
+  assert.equal(full.lines.options.warehouse(), "WH-00012", "整页同弹窗：行上用建议仓");
+  full.values = { posting_date: "2026-09-22" };
+  full.lines.add({ product: "PRD-00001", qty: 1, warehouse: "WH-00013" });
   await full.primary.action();
   await settle(full);
   const page_call = the_call(full, "api_create_stock_entry");
   assert.equal(page_call.args.submit, 1);
   assert.equal(page_call.args.direction, "out");
+  assert.equal(page_call.args.lines[0].warehouse, "WH-00013", "行上改过的仓不被建议仓盖掉");
   assert.deepEqual(full.routes.at(-1), ["pearnly-stock-out"], "提交后回列表页");
   assert.equal(full.successes.at(-1), "trade.notice.submitted");
   console.log("PASS the full-page form submits, posts and goes back to the list");
+
+  // 6) 调拨：调出仓、调入仓在单头且都必填，行跟着单头调出仓，提交时两个仓一起交。
+  const move = boot({ direction: "transfer" });
+  await move.ready();
+  await move.primary.action();
+  const move_dialog = move.dialogs.at(-1);
+  for (const name of ["warehouse", "to_warehouse"]) {
+    const field = move_dialog.fields.find(row => row.fieldname === name);
+    assert.ok(field?.reqd, `调拨单头的 ${name} 必填`);
+  }
+  move.dialog_fields.warehouse = "WH-00001";
+  assert.equal(move.lines.options.warehouse(), "WH-00001", "行上的仓就是单头调出仓");
+  move.values = { posting_date: "2026-09-22", warehouse: "WH-00001", to_warehouse: "WH-00002" };
+  move.lines.add({ product: "PRD-00001", qty: 1 });
+  await move_dialog.action(move.values, move_dialog);
+  const moved = the_call(move, "api_create_stock_entry");
+  assert.equal(moved.args.warehouse, "WH-00001");
+  assert.equal(moved.args.to_warehouse, "WH-00002");
+  console.log("PASS a transfer keeps both warehouses on the header");
 })().catch(error => { console.error(error); process.exitCode = 1; });

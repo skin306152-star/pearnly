@@ -79,6 +79,7 @@ function fixture({inventory = false, allowed = true, initialRoute, delayTotals =
     set_indicator(value) { this.indicator = value; },
     set_primary_action(label, run) { this.primary = {label, run}; },
     set_secondary_action(label, run) { this.secondary = {label, run}; },
+    clear_primary_action() { this.primary = null; },
     clear_secondary_action() { this.secondary = null; },
     add_inner_button(label, run) { this.buttons.push({label, run}); },
     add_field(df) { return {df, get_value: () => ''}; },
@@ -132,7 +133,19 @@ function fixture({inventory = false, allowed = true, initialRoute, delayTotals =
     clear_page() { page.buttons = []; page.primary = null; page.indicator = null; },
     routed_page({render}) { renderRoute = render; return dispatch; },
     filter_values: () => ({}), selection_action: () => () => {},
-    money: String, number: String,
+    money: String, number: String, unit_kind: () => '', express_company: () => false,
+    // 同 core `p.quantity_text`：整数不带多余的小数零
+    quantity_text(value) {
+      const text = String(value ?? '').trim();
+      return /^-?[\d,]+\.\d+$/.test(text) ? text.replace(/\.?0+$/, '') : text;
+    },
+    // 表头仓由服务端建议（`warehouses.prefill`），页面建好后同步写进还空着的那一格
+    place: {prefill: () => ({then: done => done('WAREHOUSE-A')}),  // 当场回来：下面的用例都从「仓已经填好」开始
+      put(form, name, warehouse, {notify} = {}) {
+      const control = form.fields_dict[name];
+      if (!warehouse || control.value) return;
+      control.value = warehouse; if (notify) control.df.onchange?.call(control);
+    }},
     list() {
       const list = {ready: Promise.resolve(), destroyed: false,
         destroy() { this.destroyed = true; }, async reload() {}};
@@ -200,7 +213,7 @@ function fixture({inventory = false, allowed = true, initialRoute, delayTotals =
       .map(form => form.sections[0]); },
     get layoutsMade() { return forms.length; },
     get rows() { return this.lineForms.map(form => Object.fromEntries(
-      ['product', 'unit', 'qty', 'unit_cost', 'product_code', 'barcode', 'location']
+      ['product', 'unit', 'qty', 'unit_cost', 'product_code', 'barcode', 'warehouse']
         .map(name => [name, form.get_value(name)])
         .filter(([name, value]) => ['product', 'unit', 'qty', 'unit_cost'].includes(name) || value !== '')
     )); },
