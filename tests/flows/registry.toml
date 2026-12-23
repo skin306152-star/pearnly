@@ -2064,20 +2064,20 @@ covers = [
 ]
 
 [[flow]]
-id = "cowork.push.result-unknown"
-title = "Cowork 推送结果不明：原来那台电脑能核的给重试，核不了的问人；只有一台且关机也收得回；迟到的回执不丢（12-24）"
-module = "scripts/flows/cowork_push_unknown.py"
+id = "cowork.ocr.missed-buyer"
+title = "Cowork 采购票首读漏了买方：那一页再读一次补上、按税票记；两次都没有照原来不抵（12-23 买方漏读 ①，假识别）"
+module = "scripts/flows/cowork_ocr_missed_buyer.py"
 product = "cowork"
 start = "/desk/pearnly-intake/new/{record}"
 user = "admin"
 datasets = ["new"]
 viewports = ["desktop", "mobile"]
 covers = [
-  "apps/pearnly_cowork/pearnly_cowork/push/recheck.py",
-  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
-  "apps/pearnly_cowork/pearnly_cowork/push/mrerp/runner.py",
-  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-upload.js",
-  "apps/pearnly_core/pearnly_core/cc_desktop/wire/unknown_rules.py",
+  "apps/pearnly_core/pearnly_core/claude_ocr/segments.py",
+  "apps/pearnly_core/pearnly_core/claude_ocr/client.py",
+  "scripts/scenarios/ocr_stub.py",
+  "apps/pearnly_cowork/pearnly_cowork/ocr/execution/claude.py",
+  "apps/pearnly_cowork/pearnly_cowork/ocr/execution/workflow.py",
 ]
 
 [[flow]]
@@ -3600,6 +3600,22 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/selection.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/entry-choice.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/purchase-form.js",
+]
+
+[[flow]]
+id = "erp.ocr.missed-buyer"
+title = "ERP 采购票首读漏了买方：那一页再读一次补上、税额照抵；两次都没有照原来不抵（12-23 买方漏读 ①，假识别）"
+module = "scripts/flows/erp_ocr_missed_buyer.py"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/claude_ocr/segments.py",
+  "apps/pearnly_core/pearnly_core/claude_ocr/client.py",
+  "scripts/scenarios/ocr_stub.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/claude.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/purchasing/recognition.py",
 ]
 
 [[flow]]
