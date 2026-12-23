@@ -128,7 +128,7 @@ def written(doctype, name, product, sent):
     frappe.db.commit()
     doc = frappe.get_doc("ERP Product", product)
     moved = frappe.db.sql("select sum(qty_base) from `tabERP Stock Movement` where product=%s", product)[0][0]
-    return {{"express": [stock_unit, str(qty)], "item": [doc.express_code == code, doc.base_unit, doc.unit], "erp_qty": abs(float(moved or 0)),
+    return {{"express": [stock_unit, f"{{qty.normalize():f}}"], "item": [doc.express_code == code, doc.base_unit, doc.unit], "erp_qty": abs(float(moved or 0)),
             "packs": [[row.unit_name, float(row.factor_to_base), bool(row.barcode)] for row in doc.units], "again": again}}
 
 for label, doctype in (("purchase", push.PURCHASE), ("sales", push.SALES)):
