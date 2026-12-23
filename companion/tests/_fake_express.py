@@ -353,10 +353,13 @@ class FakeExpress:
             if label == PRICE:
                 self.head[label] = PRICE_TEXT.get(text[:1], self.head.get(label, ""))
             elif label == self.docnum_label():
-                # 单号格（销售）：前缀锁着，整格重打也只落在前缀后面；最多 12 个字。inject「docnum_free」= 前缀不锁
-                free = self.inject.get("docnum_free")
-                kept = "" if free and self.select_all else self.head.get(label, "")[:2] if self.select_all else self.head.get(label, "")
-                self.head[label] = (kept + text)[:12]
+                # 单号格（销售）：12 位的格式格，前缀锁着，从光标处往里插（12-23 真机 D-28）；全选重打也只落在前缀后面。
+                # inject「docnum_free」= 前缀不锁
+                cell, at = self._docnum_cell(), self.docnum_at
+                if self.select_all:
+                    cell, at = cell[:self._docnum_home()], self._docnum_home()
+                self.head[label] = (cell[:at] + text + cell[at:])[:12].ljust(12)
+                self.docnum_at = at + len(text)
             elif label in DATES and self.select_all:
                 self.head[label] = _date_text(text)
             else:
@@ -374,8 +377,14 @@ class FakeExpress:
                 cell[col] = cell[col][:3]  # 行号栏只收 3 个字（11-19 测试机2：品码读回「000」「53-」）
         self.select_all = False
 
+    def _docnum_home(self) -> int:
+        return 0 if self.inject.get("docnum_free") else 2
+
+    def _docnum_cell(self) -> str:
+        return self.head.get(self.docnum_label(), "").ljust(12)
+
     def _set_focus(self, focus) -> None:
-        self.focus = focus
+        self.focus, self.docnum_at = focus, 2
         self.select_all = False
 
     def _enter(self) -> None:
@@ -404,6 +413,10 @@ class FakeExpress:
         if self.focus[0] == "head":
             label = self.focus[1]
             order = self.labels()
+            if label == self.docnum_label() and self.head.get(label, "")[2:].strip() and "NEW" not in self.head[label]:
+                number = self.head[label].rstrip()
+                self.head[label] = number[:2] + number[2:].replace(" ", "0")  # 离开单号格：中间空着的位补 0（12-23 真机 D-28）
+                self.head[label] += self.inject.get("docnum_tail", "")
             if label == PARTY[self.form]:
                 code = self.head.get(label, "").strip()
                 for key, box in (("hung_lock_at:party", True), ("hung_no_box:party", False)):
@@ -596,7 +609,16 @@ class FakeExpress:
             else:
                 self.menu_active, self.menu = True, [name]
             return
-        if name == "{ENTER}" or name == "{TAB}":
+        if self.focus and self.focus[0] == "head" and self.focus[1] == self.docnum_label() \
+                and name in ("{HOME}", "{RIGHT}", "{DEL}", "{DELETE}") and not self.dialogs:
+            if name == "{HOME}":
+                self.docnum_at, self.select_all = self._docnum_home(), False
+            elif name == "{RIGHT}":
+                self.docnum_at, self.select_all = min(self.docnum_at + 1, 12), False
+            else:
+                cell = self._docnum_cell()
+                self.head[self.focus[1]] = (cell[:self.docnum_at] + cell[self.docnum_at + 1:]).ljust(12)
+        elif name == "{ENTER}" or name == "{TAB}":
             self._enter()
         elif name == "{ESC}":
             self.esc_pressed += 1
