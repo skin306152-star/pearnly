@@ -83,7 +83,7 @@ def _discount(value, base):
     return float(amount) if amount is not None else value
 
 
-NON_CLAIMABLE_VAT = "non_claimable_vat"
+NON_CLAIMABLE_VAT = checks.NON_CLAIMABLE_VAT
 # 小票 / 简易税票的税额抵不抵进项（共用题 `express_rules.push.choices.slip_vat_question`，用户 12-03 挪到提交前问）：
 # ``slip_vat`` = 这张要问（``{document_type, vat}``，提交前的写账判定据此出题）；``vat_choice`` = 已定的答案（``claim`` / ``expense``），
 # 抵就按税票记（不补「不可抵扣的增值税」行），ERP 单、库存成本、Express 一开始就按答案记。
@@ -418,7 +418,8 @@ def _finish_edited(result):
     rate = next((row["wht_rate"] for row in read if _number(row.get("wht_rate") or 0)), None)
     if rate:
         for row in edited:
-            row.setdefault("wht_rate", rate)
+            if not _number(row.get("wht_rate") or 0):
+                row["wht_rate"] = rate
     result["lines"] = edited
     discount = checks.money(result.get("discount_total")) or 0
     before, after = _line_sum(read), _line_sum(edited)

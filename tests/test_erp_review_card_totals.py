@@ -246,7 +246,7 @@ class Misread(Base):
     def test_the_card_marks_it_and_offers_the_printed_total(self):
         row = self.open(purchase(total=1070))
         self.assertEqual((row["face"]["printed_total"], row["cells"].get("printed_total"), row["blocking"]),
-                         ("1070.0", "amount", ["printed_total"]))
+                         ("1070.00", "amount", ["printed_total"]))
         self.assertIn("printed_total", row["editable"])
         self.assertIn("amount", row["marks"])
         self.assertEqual(self.written()[0], contracts.PRINTED_TOTAL_MISMATCH)
@@ -269,7 +269,7 @@ class Misread(Base):
 
         self.open(purchase(total=1070))
         row = self.edit("printed_total", "192.60")
-        self.assertEqual((row["blocking"], row["face"]["printed_total"]), ([], "192.6"))
+        self.assertEqual((row["blocking"], row["face"]["printed_total"]), ([], "192.60"))
         self.assertEqual(self.amounts()[2], "192.60")
         review = json.loads(intake.build_payload(self.doc)["ocr_review"])
         self.assertEqual(review["total"], 1070)     # 识别读到的留着，与人改的分得清
@@ -310,6 +310,17 @@ class Slip(Base):
         self.assertEqual(self.amounts(), ("214.00", "0.00", "214.00", [("2", "200.00"), ("1", "14.00")]))
         SLIP["answer"] = "claim"          # 回去改答案：税记进项，那一行不要了，合计不变
         self.assertEqual(self.amounts(), ("200.00", "14.00", "214.00", [("2", "200.00")]))
+
+    def test_the_withholding_found_when_the_vat_is_claimed_reaches_the_changed_line(self):
+        """票面 100 + 7 − 预扣 3 = 104，行上读成 wht_rate 0：选抵之后才认得出 3%，改过的行也要带上。"""
+        self.open(self.slip({"subtotal": 100, "vat": 7, "total": 104}, [
+            {"description": "บริการ", "qty": 1, "unit_price": 100, "vat_rate": 7, "wht_rate": 0}], price_mode="exclusive"))
+        SLIP["answer"] = "claim"
+        self.edit("lines.0.qty", "2")
+        payload = intake.build_payload(self.doc)
+        self.assertEqual([row["wht_rate"] for row in payload["lines"]], [3.0])
+        self.assertEqual(float(_purchase_totals(payload)["net_payable"]), 208.0)
+        self.assertIsNone(self.written()[0])
 
     def test_a_line_added_to_an_exclusive_slip_keeps_its_own_choice(self):
         """税那一行留在最后，新行加在它前面：选抵、税那一行去掉后，每行的选择不错位（错位会把入库的行记成服务）。"""
@@ -369,6 +380,13 @@ class Amend(Base):
         self.assertEqual(self.written()[0], contracts.PRINTED_TOTAL_MISMATCH)
         self.assertEqual(self.edit("printed_total", "577.80")["blocking"], [])
         self.assertEqual(self.amounts()[2], "577.80")
+
+    def test_an_earlier_confirmation_does_not_cover_a_later_mismatch(self):
+        """确认过 385.20 的单后来在别处改成 540 停下：再在 CC 里改一格不算人确认过那段差额。"""
+        self.assertEqual(self.amend(ocr_review='{"codes":[],"total":192.6,"confirmed":385.2}', lines=[
+            {"item_type": "service", "description": "a", "qty": 3.0, "unit_price": 180.0, "vat_rate": 7}])["blocking"], ["printed_total"])
+        self.assertEqual(self.edit("lines.0.qty", "4")["blocking"], ["printed_total"])
+        self.assertEqual(self.written()[0], contracts.PRINTED_TOTAL_MISMATCH)
 
     def test_a_hand_entered_document_is_not_checked(self):
         row = self.amend(ocr_review=None, printed_total=0)
