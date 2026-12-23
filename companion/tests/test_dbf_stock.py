@@ -15,7 +15,7 @@ from unittest import mock
 
 import pytest
 
-from account_rules_fixture import glacc, isinfo, seed
+from account_rules_fixture import cost_method, glacc, isinfo, seed
 from companion import dbf_stock
 from companion import payload_contract
 from companion import stock_guard
@@ -608,14 +608,15 @@ def test_an_increase_in_a_fifo_book_is_a_native_lot_too(book):
 
 def test_an_issue_in_a_fifo_book_takes_the_earliest_lot_still_left(book):
     """先进先出账套的领用按最早仍有剩余的批取价（11-18 先进先出测试账套 4 件物料实录，差在第 4 位小数）：进 3 @10、再进 4 @20，
-    主档总结存 5（已出 2）→ 最早那批剩 1；领 2 = 1 × 10 + 1 × 20 = 30。只读这件存货的库存卡，不改别的行。"""
+    主档总结存 5（已出 2）→ 当前批（第一批）剩 1；领 2 = 1 × 10 + 1 × 20 = 30。只读这件存货的库存卡，不改别的行。"""
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F")
+    cost_method(book, "F")
     seed(book, "STCRD", [
         {"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": "RR0000001", "SEQNUM": "  1", "DOCDAT": dt.date(2026, 1, 5), "POSOPR": "0",
          "XTRNQTY": 3.0, "XUNITPR": 10.0, "XTRNVAL": 30.0},
         {"STKCOD": "ICE01", "LOCCOD": "01", "DOCNUM": "RR0000002", "SEQNUM": "  1", "DOCDAT": dt.date(2026, 2, 5), "POSOPR": "0",
          "XTRNQTY": 4.0, "XUNITPR": 20.0, "XTRNVAL": 80.0}])
-    _set_master(book, TOTBAL=5.0, TOTVAL=90.0)
+    _set_master(book, TOTBAL=5.0, TOTVAL=90.0, MLOTNUM="202601050RR0000001     1", MREMBAL=1.0, MREMVAL=10.0)
     before = len(_rows(book, "STCRD"))
     res = _write(book, _entry("OU", [_line("ICE01", 2)]))
     assert res.ok, res.error
@@ -643,32 +644,32 @@ def _chain(acct, code, loc, **fields):
 
 def test_a_book_costed_by_warehouse_reads_and_keeps_the_lot_chain_of_that_warehouse(book):
     """11-19 实录（先进先出 + 分仓计价测试账套）：批次链按仓记在 STLOC，主档上那条可能是陈旧的。出库按这个仓的链取最早仍有剩余的批，
-    明细记这个仓的链写前结存与指针；写后这个仓的链与主档都是写后的值（主档抄这个仓的链），LOCVAL 随单增减。别的仓的批不算。"""
+    明细记这个仓的链写前结存与指针；写后这个仓的链与主档都是写后的值（主档抄这个仓的链），LOCVAL 随单增减。别的仓的批不算。先进先出的链只记当前批的剩余（12-23）。"""
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
+    cost_method(book, "F")
     _receipt(book, "RR0000009", dt.date(2026, 3, 1), 10, 400)
     _receipt(book, "RR0000010", dt.date(2026, 3, 5), 10, 450)
     _receipt(book, "RR0000011", dt.date(2026, 3, 9), 10, 600, loc="02")
-    head = "202603050RR0000010     1"
-    _chain(book, "ICE01", "01", MLOTNUM=head, MREMBAL=12.0, MREMVAL=530.0, LOCVAL=530.0, LOCBAL=12.0)
+    head, after = "202603010RR0000009     1", "202603050RR0000010     1"
+    _chain(book, "ICE01", "01", MLOTNUM=head, MREMBAL=2.0, MREMVAL=80.0, LOCVAL=530.0, LOCBAL=12.0)
     res = _write(book, _entry("OU", [_line("ICE01", 3)]))
     assert res.ok, res.error
     line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
-    # 链 12 = RR0000010 的 10 + RR0000009 剩 2：出 3 = 2 × 40 + 1 × 45
-    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (125.0, head, 12.0, 530.0)
+    # 当前批 RR0000009 剩 2，后面是 RR0000010 的 10：出 3 = 2 × 40 + 1 × 45
+    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (125.0, head, 2.0, 80.0)
     place = _stloc(book, "ICE01", "01")
-    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (head, 9.0, 405.0, 405.0)
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (after, 9.0, 405.0, 405.0)
     master = _rows(book, "STMAS", STKCOD="ICE01")[0]
-    assert (master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (head, 9.0, 405.0)
+    assert (master["MLOTNUM"].strip(), master["MREMBAL"], master["MREMVAL"]) == (after, 9.0, 405.0)
 
     res = _write(book, _entry("JU", [_line("ICE01", 2, unit_cost="50")]))
     assert res.ok, res.error
     line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
     # 同一天：调增（1）排在出库（6）之前，原生记开日的状态（11-20 实录 P3），不是出库后的 9
-    assert (line["POSOPR"], line["MLOTNUM"].strip(), line["MREMBAL"], line["LOTBAL"]) == ("1", head, 12.0, 2.0)
-    lot = f"202603201{res.docnum:<12}  1"
+    assert (line["POSOPR"], line["MLOTNUM"].strip(), line["MREMBAL"], line["LOTBAL"]) == ("1", head, 2.0, 2.0)
     place = _stloc(book, "ICE01", "01")
-    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (lot, 11.0, 505.0, 505.0)
-    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["MLOTNUM"].strip() == lot
+    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == (after, 9.0, 405.0, 505.0)
+    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["MLOTNUM"].strip() == after
 
 
 def test_a_warehouse_holding_stock_without_a_lot_chain_keeps_the_master_chain(book):
@@ -687,6 +688,7 @@ def test_issuing_more_than_the_warehouse_chain_values_only_its_lots_and_stops_th
     """11-19 允许负库存实录（先进先出 + 分仓计价）：出超时原生只按这个仓现有的批计价、多出的按 0，这个仓的链停在 0 / 0，不记负数；
     批号首字符改「-」（11-20 逐张实录 P1：仓库与主档都是「-01606292EC0000051」）。"""
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(book, "F")
     _receipt(book, "RR0000010", dt.date(2026, 3, 5), 5, 250)
     head = "202603050RR0000010     1"
     _chain(book, "ICE01", "01", MLOTNUM=head, MREMBAL=5.0, MREMVAL=250.0, LOCVAL=250.0)
