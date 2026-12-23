@@ -1269,6 +1269,23 @@ class OperatorStart(Base):
         found = run.reopen(found["run"], run.HELD_KEY, found["version"])
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["operator_again"])
 
+    def test_a_ticket_with_broken_data_does_not_close_the_card_for_the_others(self):
+        products = sys.modules["pearnly_core.express_operator"].products
+        check = products.precheck
+        self.addCleanup(setattr, products, "precheck", check)
+
+        def precheck(company, ids):
+            if "I:1" in ids:
+                raise ArithmeticError("abc")
+            return check(company, ids)
+
+        products.precheck = precheck
+        with mock.patch.object(frappe, "log_error", lambda **kw: None, create=True), \
+                mock.patch.object(frappe, "get_traceback", lambda *a, **k: "tb", create=True), \
+                mock.patch.object(frappe, "clear_messages", lambda: None, create=True):
+            found = self.put_in("I:1", "I:2")
+        self.assertEqual([q["docs"] for q in found["card"]["questions"] if q["kind"] == "operator_again"], [["I:2"]])
+
     def test_a_direct_conversation_does_not_ask(self):
         sessions = sys.modules["pearnly_core.assistant.sessions"]
         self.put_in("I:1")

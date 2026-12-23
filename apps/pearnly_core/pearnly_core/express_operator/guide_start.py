@@ -75,12 +75,14 @@ def start(task_name: str) -> Dict[str, Any]:
 
 
 def _precheck(company: str, doc_ids: List[str]) -> List[Dict[str, Any]]:
-    from pearnly_core.express_operator import api, products
+    from pearnly_core.express_operator import api, isolate, products
 
     out = []
     for start_at in range(0, len(doc_ids), api.BATCH_MAX):
-        out += [doc for doc in products.precheck(company, doc_ids[start_at:start_at + api.BATCH_MAX]).get("documents") or []
-                if isinstance(doc, dict)]  # loop-query: 按批预检（同写入计划 `api.waiting`），最多 SOURCES_MAX 张
+        # 一张单数据读坏只少它自己这几题（同 `api.waiting`），不让整张卡打不开；它写不写得了由写账判定说
+        found, _broken = isolate.each(lambda ids: products.precheck(company, ids).get("documents") or [],  # loop-query: 按批预检，最多 SOURCES_MAX 张
+                                      doc_ids[start_at:start_at + api.BATCH_MAX], "operator.precheck")
+        out += [doc for doc in found if isinstance(doc, dict)]
     return out
 
 
