@@ -185,6 +185,14 @@ class Payload(Framework):
         self.prepare()
         self.assertEqual((self.reserved[0]["disposition"], self.reserved[0]["frozen_payload"]["mappings"][item_units.ANSWERS]),
                          ("prepared", {asked["subject"]: "factor:12"}))
+        # 方向要到导入时才判得出的票（事务所替客户记账）：不出题，记住的答案照样带上，不让每张新票都先停一次
+        fields.update(direction="", buyer_tax="0105550000002")
+        for remembered, sent in (({asked["subject"]: "factor:12"}, {asked["subject"]: "factor:12"}), ({}, None)):
+            with self.subTest(remembered=bool(remembered)):
+                self.reserved.clear()
+                self.remembered = remembered
+                self.prepare()
+                self.assertEqual((self.reserved[0]["disposition"], self.reserved[0]["frozen_payload"]["mappings"].get(item_units.ANSWERS)), ("prepared", sent))
 
     def test_a_new_item_without_a_known_unit_waits_for_a_choice_and_the_choice_goes_with_the_import(self):
         """12-23：推往 MR.ERP 的票，新物料的单位认不出就停在「要人选」（同 Express 的原因写法），选过按账套记住、随载荷带走；

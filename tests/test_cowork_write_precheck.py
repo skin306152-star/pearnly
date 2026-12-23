@@ -862,6 +862,20 @@ class BigLists(unittest.TestCase):
         self.assertEqual((item["value"], item["value_label"], item["search"]), ("", "", "products"))
         self.assertEqual([row["code"] for row in item["options"]], ["__new__"])  # 「新建存货」固定可点（12-04），「选已有」走搜索
 
+    def test_an_option_that_also_takes_a_number_keeps_saying_so_on_the_card(self):
+        """D-80：MR.ERP 已有物料的「填换算」。原来只留代码与名称，引导卡、LINE 上选了没地方填数，交回去被拒。"""
+        from pearnly_core.mrerp import item_units
+
+        units = {"std": "BOX", "buy": "BOX", "buy_factor": "1", "sell": "BOX", "sell_factor": "1", "names": {"BOX": "กล่อง"}}
+        asked = item_units.question({"unit": "ชิ้น", "qty": "24"}, "A1", "Mug", units, "purchase")
+        module, _calls, patcher = load()
+        self.addCleanup(patcher.stop)
+        item, = module.choice_items({"needed": [asked]}, {}, "purchase")
+        self.assertEqual([(o["code"], o["name"], "entry" in o) for o in item["options"]],
+                         [("BOX", "กล่อง", False), ("per", "1 กล่อง = ? ชิ้น", True), ("factor", "1 ชิ้น = ? กล่อง", True)])
+        self.assertEqual(card.entry_answer(item["options"], "per:12"), "per:12")
+        self.assertIsNone(card.entry_answer(item["options"], "per"))
+
     def test_a_big_list_line_without_a_posting_kind_offers_new_and_expense_as_options_and_recommends_by_name(self):
         """12-04（同 ERP 收单的「ERP 物料」题）：大存货表的按行题也直接列「新建存货」「记费用」；12-16 起存货题不预选（必须点一次），
         品名配得上费用科目也不推荐。"""
