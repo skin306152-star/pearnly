@@ -30,6 +30,7 @@ erp_operator = "closed:12-22 用户定代录不做云端 Express（express_opera
 
 # 引导相关、但不对应某一格的流程 / 真机记录 / 验收场景（写为什么）
 [unlinked.flows]
+"cowork.undecided" = "验的是写入前要人定的题（抵扣、选客户、付款、散客）各入口出不出、答案与写账件一致，直接调入口函数与录入工作台弹窗，不走哪项引导业务从题到结果"
 "cc.operator-no-mrerp" = "验的是代录里选不到 MR.ERP 的公司、带着它切到代录会清掉、直接调接口被拒并说原因（12-22 用户定代录不做 MR.ERP），不从题走到结果"
 "cowork.cc.operator-no-mrerp" = "同 cc.operator-no-mrerp（Cowork）：另核早先挂着 MR.ERP 公司的代录对话不出业务、不收文件不交单，排着队的由上线迁移收尾"
 "cc.operator-no-cloud" = "验的是代录里选不到云端 Express 的公司与账套、直接调接口被拒并说原因、早先选着云端账套的对话不收文件不交单（12-22 用户定），不从题走到结果"

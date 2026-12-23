@@ -108,7 +108,7 @@ def save(doc, fields, direction, connection, account_set, items) -> int:
         if option is None:
             frappe.throw(frappe._("cowork.choice.invalid"))
         chosen.append((found["kind"], found["subject"], option["code"], option.get("name") or found.get("label") or ""))
-    return sum(int(store.record(connection, account_set, *answer)) for answer in chosen)
+    return sum(int(store.record(connection, account_set, *answer)) for answer in chosen)  # loop-query: 一张票最多三题（抵扣、客户、付款）
 
 
 def typed_customer(text):

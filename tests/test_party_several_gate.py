@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 from pearnly_core.express_rules.push import choices as C  # noqa: E402
 
 CHOICES = ROOT / "apps/pearnly_core/pearnly_core/express_rules/push/choices.py"
-ALLOWED = {(CHOICES, "_decide_party"), (CHOICES, "_several_parties")}
+ALLOWED = {(CHOICES, "_decide_party"), (CHOICES, "_several_parties"),
+           (CHOICES, "_missing_customer")}  # 没读到客户的票没有税号，谈不上同税号几个档；由 _decide_party 过了那道闸才调（12-23）
 RESULT_NAMES = {"applied", "decision_applied"}
 
 
