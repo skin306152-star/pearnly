@@ -22,6 +22,7 @@ ERP 这一格要先把这家公司的「接 Express」关掉（识别后不去�
 2.1 / 2.2 秒间隔连点同一个按钮三下只回第一下、隔 20 秒再点照常回，0.8 秒双击另一个按钮只回一次（同 ① 的同时 10 张都收下）。① 另记跑格期间新增的
 「识别完出题撞了、降级直接出卡」错误日志（第二期 L6），应为 0。DMS 身份证 × 手机号（第二期）实验栈上没有 DMS 站点，只有离线单测。
 """
+import glob
 import json
 import os
 import random
@@ -427,12 +428,51 @@ def frappe_now(site) -> str:
         frappe.destroy()
 
 
-def connections(site) -> int:
-    """这个站点的库此刻有几个连接（不算查它这一个）。"""
+CONNECTION_WAIT = 5  # 秒：后台任务的连接几十到几百毫秒就还，真漏的不会自己走
+
+
+def _connection_rows() -> list:
+    """这个站点的库此刻的连接（不算查它这一个）：``[编号, 来自, 命令, 毫秒, 在做什么]``。"""
+    frappe.db.rollback()
+    return [list(row) for row in frappe.db.sql(
+        "select id, host, command, round(time_ms), left(ifnull(info, ''), 120) from information_schema.processlist "
+        "where db=%s and id<>connection_id()", (frappe.conf.db_name,))]
+
+
+def _connection_owner(host) -> tuple:
+    """连接这头是本容器的哪个进程：``(进程号, 命令行)``；找不到（刚关、不是本容器的）回 ``(0, "")``。"""
+    try:
+        port = int(str(host).rsplit(":", 1)[1])
+        inode = next((row.split()[9] for row in open("/proc/net/tcp").read().splitlines()[1:]
+                      if int(row.split()[1].split(":")[1], 16) == port), "0")
+    except (IndexError, ValueError, OSError):
+        return 0, ""
+    for fd in glob.glob("/proc/[0-9]*/fd/*") if inode != "0" else ():
+        try:
+            if os.readlink(fd) == f"socket:[{inode}]":
+                pid = int(fd.split("/")[2])
+                with open(f"/proc/{pid}/cmdline") as line:
+                    return pid, line.read().replace("\0", " ").strip()[:160]
+        except OSError:
+            continue
+    return 0, ""
+
+
+def connections(site) -> dict:
+    """这个站点的库此刻有几个连接（不算查它这一个）。同站点的后台任务进程正好在跑一件时也连着（流程自己建的 6 个账号每个都让 Frappe 排一件
+    「建联系人」，D-59）：多了先记下是谁的，再等 :data:`CONNECTION_WAIT` 秒，还在的才算没还。回 ``{"left": 还在的条数, "seen": [[谁, 在做什么, 多久后没了]]}``。"""
     connect(site)
     try:
-        return int(frappe.db.sql("select count(*) from information_schema.processlist where db=%s",
-                                 (frappe.conf.db_name,))[0][0]) - 1
+        started, first = time.time(), _connection_rows()
+        seen = {row[0]: [*_connection_owner(row[1]), *row[2:], None] for row in first}
+        left = set(seen)
+        while left and time.time() - started < CONNECTION_WAIT:
+            time.sleep(0.02)
+            now = {row[0] for row in _connection_rows()}
+            for gone in left - now:
+                seen[gone][-1] = round((time.time() - started) * 1000)
+            left &= now
+        return {"left": len(left), "seen": list(seen.values())}
     finally:
         frappe.destroy()
 
@@ -732,9 +772,9 @@ def run(argv) -> dict:
                 lab.burst([users[0]], count)
             lab.settle()
             one = lab.outcome(users[0], count)
-            # 道的排空线程、模拟请求、识别线程都自建自关连接：跑完回到跑之前的数
+            # 道的排空线程、模拟请求、识别线程都自建自关连接：跑完没有多出不还的
             one["connections"] = {"before": before, "after": connections(site)}
-            one["ok"] = one["ok"] and one["connections"]["after"] <= one["connections"]["before"]
+            one["ok"] = one["ok"] and one["connections"]["after"]["left"] <= one["connections"]["before"]["left"]
             if tap is not None:
                 answered = [m.get("text") for o in lab.rec.out if o.get("kind") == "reply"
                             and o.get("token") == tap["tap_token"] for m in o["messages"]]
