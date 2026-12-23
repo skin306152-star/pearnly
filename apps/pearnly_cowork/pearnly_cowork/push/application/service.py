@@ -32,7 +32,7 @@ from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_cowork.push.express import decide as decide_rules
 from pearnly_cowork.push.express import goods_posting
 from pearnly_core.express_rules.push import payment as payment_rules
-from pearnly_core.express_rules.push import new_item_negallow, service_vat
+from pearnly_core.express_rules.push import book_questions, line_basis, new_item_negallow, service_vat
 from pearnly_cowork.push.express import pushed as pushed_rules
 from pearnly_core.express_rules.push import address_cut, written_check
 from pearnly_core.express_rules.push import question_context
@@ -245,6 +245,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
         invoice_date=invoice_date.isoformat() if invoice_date else None)
     # Choice clears other-account caches before applying attributed observations.
     selected['config'].update(deepcopy(preparation['reported_config']))
+    selected['config']['book_facts'] = _book_facts(preparation['reported_config'])
     _apply_stock_group(selected['config'], loaded.doc, target.account_set)
     today = site_time.today()
     # 商品单的入账方式这家公司选过就照选的（没声明、会交人的那类，`push.express.goods_posting`）；意图里仍是调用方给的值
@@ -523,7 +524,8 @@ def _company_rules(connection, account_set, account_row):
 
 
 def _decisions(connection, account_set, flat, fields, direction, posting_kind, config, preparation, fixed=None,
-               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused="", unattended=False):
+               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused="", unattended=False,
+               ask_units=None):
     """这张票在这份账套里的选择（规则见 `push/express/choices.py`）：记过的套用，缺的列出来要人选。
 
     票上会计明确改过的付款方式按对方记下（「按对方记住会计第一次的选择」，用户 2026-09-28）。
@@ -535,7 +537,8 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
     公司规则因这份账套科目表没读到先没用的那一项也不用历史已定（等电脑读到科目表再按规则定）。
     结果带 ``decided_by`` ``{kind: source}`` 与用上的公司规则 ``company_rules``（准备推送时冻结进目标，CC 据此说清按什么定的、
     按哪一条）。多仓账套定不了仓的行每个入口都按行问（自动推也停在「要人选」进待处理，不再照写主仓：用户 12-05「a吧，进待处理就好了」，
-    11-08 的定法作废）；行上人选的仓按这一行记下（同付款方式，`remember_locations`）。"""
+    11-08 的定法作废）；行上人选的仓按这一行记下（同付款方式，`remember_locations`）。
+    ``ask_units``：已有物料的票面单位对不上时问不问（没给 = 有人在场就问）；不问的照写不停（用户 12-23），记过的都照用。"""
     category = str(flat.get("category") or (flat.get("fields") or {}).get("category") or "").strip()
     _, source = resolve_account_sourced((preparation.get("mappings") or {}).get("accounts") or [], category, None)
     company, rules_read = _company_rules(connection, account_set, account_row)
@@ -547,6 +550,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         fixed=fixed, receipts=_pos_receipts(flat), undeclared_lines=undeclared_lines,
         guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
         unattended=unattended,  # 无人在场（文件夹 / 定时任务）：新建物料的「允许负库存」不写，记住的 Y 也不用（12-18）
+        ask_units=not unattended if ask_units is None else ask_units,
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
     applied = decision["applied"]
@@ -676,12 +680,13 @@ def _borrow_receipts(remembered, connection, siblings, receipts, config):
     choice_rules.borrow_receipts(remembered, receipts, borrowed, config.get("reported_accounts"))
 
 
-def choices_view(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, hint=None):
+def choices_view(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, hint=None, ask_units=True):
     """复核页提交前 / 退回后要人选的项与可选值（与准备同一套判定，不建推送记录）。
 
     要人选费用科目时那一项带 ``suggested``（最多 2 个，见 `_suggest`）；``hint`` 是会计员在对话里明说的费用类别（CC 传），
     命中的科目排第一。这本账套近 12 个月的常用科目正在由电脑读时回 ``history: "reading"``。
-    多仓账套定不了仓的行都列「仓库」（按行问，每个入口都一样；用户 12-05）。"""
+    多仓账套定不了仓的行都列「仓库」（按行问，每个入口都一样；用户 12-05）。
+    ``ask_units=False``：没人在场（文件夹定时任务），已有物料的票面单位对不上不问、照写（用户 12-23）。"""
     scope.require("intake")
     doc = storage.read(history)
     loaded = connections.read_for_push(connection, doc.workspace, doc.client, lock=True)
@@ -692,7 +697,7 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
         return mrerp_choices_view(doc, loaded, account_set_key)
     found = _express_context(doc, loaded, account_set_key)
     fixed = _fixed(doc.name, loaded.doc.name, found["target"].account_set, fixed)
-    return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
+    return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint, ask_units=ask_units)[0]
 
 
 def mrerp_choices_view(doc, loaded, account_set_key) -> dict:
@@ -779,7 +784,7 @@ def original_url(doc) -> str:
     return "/api/method/pearnly_cowork.files.api.page?" + urlencode({"history_name": doc.name, "physical_page": pages[0]})
 
 
-def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
+def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_units=True):
     """`choices_view` 取完数之后的那一段（写账前置判定 `assistant.precheck_source.document` 同一段）→
     (回包, 判定, (入账类型, 来源, 今天))。``fixed`` 是调用方已按 `_fixed` 取好的这张票已定的选择。"""
     target, flat, fields, direction, preparation = (found["target"], found["flat"], found["fields"],
@@ -791,7 +796,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
         today,
         lambda kind, **more: _decisions(loaded.doc.name, target.account_set, flat, fields, direction, kind, config,
                                 preparation, fixed, **more, siblings=lambda: _same_company(loaded, target.account_set),
-                                account_row=lambda: _account_row(loaded, target), refused=_refused(doc)))
+                                account_row=lambda: _account_row(loaded, target), refused=_refused(doc), ask_units=ask_units))
     trial = {}
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)
     frappe.db.rollback()  # 只是看：记付款方式的那一笔不在这里落
@@ -1110,6 +1115,12 @@ def save_choices(history, connection, account_set_key, items):
             pass
         elif kind == "item" and value == choice_rules.EXPENSE:
             pass  # 这一行记费用（不建存货，11-06 按行选）
+        elif kind == choice_rules.UNIT and (answer := line_basis.unit_answer(
+                config.get("book_facts"), item.get("subject"), str(item.get("value") or ""))) is not None:
+            # 已有物料按哪个单位记（12-23）：值是这件物料的一个单位，或「填换算」``factor:<数>``，不是整张单位表
+            if not answer:
+                frappe.throw(_("cowork.choice.invalid"))
+            value = answer
         elif not value or (options and value not in options) or (kind in ("payment", "vat", service_vat.KIND, choice_rules.LOCATION, "detail",
                                                                                      new_item_negallow.KIND, choice_rules.UNIT)
                                                                  and value not in options):
@@ -1211,6 +1222,15 @@ def face_stop(doc, adapter="") -> str:
                          today=site_time.today()) or ""
 
 
+def _book_facts(reported):
+    """这份账套的物料单位（`book_questions.facts_of_catalog`）：判票面单位、标记带换算的行用；旧版桌面版没报物料单位回 None。一批单一起
+    判定时整份目录只整理一次。"""
+    products = reported.get("reported_products")
+    if not isinstance(products, list):
+        return None
+    return reuse.derived(products, "book_facts", lambda: book_questions.facts_of_catalog(reported))
+
+
 def _express_facts(doc, loaded, account_set_key):
     """与准备同一套取数：冻结目标、推送准备主档、方向、主页面字段。"""
     found = _express_context(doc, loaded, account_set_key)
@@ -1249,6 +1269,7 @@ def _express_context(doc, loaded, account_set_key):
         invoice_date=invoice_date.isoformat() if invoice_date else None)
     reported = preparation['reported_config']
     selected['config'].update(reported if reuse.active() else deepcopy(reported))  # 一批单一起判定时共用一份、只读
+    selected['config']['book_facts'] = _book_facts(reported)
     return {"target": target, "flat": flat, "fields": fields, "direction": direction, "preparation": preparation,
             "selected": selected, "history_value": history_value, "own_tax": own_tax, "account_row": account_row,
             "invoice_date": invoice_date}

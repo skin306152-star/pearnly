@@ -181,6 +181,8 @@ jobs:
         run: python3 tests/test_erp_ticket_units.py
       - name: ERP asks in the CC card for the unit of an existing item and the cost of a sale without one
         run: python3 tests/test_express_line_basis.py
+      - name: Verify a line with a conversion leaves as pieces for an older CC Desktop and as printed for a newer one, and Cowork asks the unit of a known item only when someone is there
+        run: python3 tests/test_express_desktop_units.py && python3 tests/test_cowork_item_units.py
       - name: ERP master records synced from Express keep their identity fields
         run: python3 tests/test_erp_express_locks.py
       - name: ERP departments are read back from the books by code, cannot be built here for a company on books, stay inside their company, and CC lists the same rows

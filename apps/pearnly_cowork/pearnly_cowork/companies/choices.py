@@ -50,7 +50,7 @@ from pearnly_cowork.access import scope
 from pearnly_cowork.companies import rules
 from pearnly_cowork.push import choices as express_choices
 from pearnly_cowork.push.express import company_choices
-from pearnly_core.express_rules.push import service_vat
+from pearnly_core.express_rules.push import book_questions, service_vat
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push.choices import KINDS, PAYMENT_VALUES, VAT_VALUES
 from pearnly_core.write_precheck import remembered
@@ -136,7 +136,7 @@ def merge_express(rows, connection, years) -> list:
             "value": row.get("value") or "", "editable": row["kind"] in EDITABLE,
             "year_label": years.get((connection, str(row.get("account_set") or "").casefold()), ""),
             "set_by": row.get("chosen_by") or "", "set_at": str(row.get("chosen_at") or ""), "merged": 1,
-            "promotable": row["kind"] != express_choices.OPERATOR_FORM}
+            "promotable": row["kind"] in KINDS}  # 能存成公司规则的那几类（`_save_rule` 只收它们）；单位、代录菜单这些不能
     return list(merged.values())
 
 
@@ -304,6 +304,9 @@ def history_rows(company, sets) -> list:
 
 def value_label(kind, value) -> str:
     label = VALUE_LABELS.get((kind, value)) or remembered.value_term(kind, value)
+    code, sep, number = str(value or "").partition(":")
+    if kind == "unit" and sep and code == book_questions.FACTOR:
+        return f"× {number}"  # 单位题填的换算（1 票面单位 = 几个库存单位），写法同 ERP
     return _(label) if label else ""
 
 
