@@ -18,6 +18,8 @@ TITLE = "LINE 一次发几张票：同一道题只出一次，答完接着出下
 SIZES = {"two": 2, "four": 4, "later": 2, "slow": 2, "slow_batch": 3}
 WAITS = {"slow": 0, "slow_batch": 0}  # 这几格第一轮没有「排队中」：题还没被看见，直接出题 / 都在待取箱里
 VIEW = "a=line_outbox"
+# 两个产品同一句（12-24 真机：Cowork 原来取到自己对账页的「排队等待」）；四语照 ERP LINE 原有的那句
+QUEUED = {"en": "Queued", "zh": "排队中", "ja": "待機中", "th": "รอคิว"}
 MY_LABEL, MY_TAX = "Flow batch question", "0994000777088"
 
 
@@ -76,8 +78,11 @@ def verify(lab, manifest, params, camera_code=None):
 import types
 lane = types.ModuleType("line_lane_lib"); exec(compile({lane!r}, "line_lane_lib.py", "exec"), lane.__dict__)
 mine = types.ModuleType("line_batch_question_lib"); exec(compile({mine!r}, "line_batch_question_lib.py", "exec"), mine.__dict__)
-frappe.local.lang = "th"
-said = {{"queued": frappe._("Queued"), "stale": frappe._("This option is no longer current")}}
+from pearnly_core.line_ui import question
+words = {{}}
+for frappe.local.lang in ("en", "zh", "ja", "th"):
+    words[frappe.local.lang] = question.queued_text()
+said = {{"queued": question.queued_text(), "stale": frappe._("This option is no longer current"), "words": words}}
 print(json.dumps({{**mine.run(lane, {params["product"]!r}, {params["site"]!r}, {params["user"]!r}, {params["company"]!r}, tickets), "said": said}},
                  ensure_ascii=False, default=str))
 """)
@@ -86,7 +91,8 @@ print(json.dumps({{**mine.run(lane, {params["product"]!r}, {params["site"]!r}, {
 
 def _checks(got) -> list:
     queued, stale = got["said"]["queued"], got["said"]["stale"]
-    out = [{"case": "no job or webhook failed", "seen": got.get("errors"), "ok": not got.get("errors")}]
+    out = [{"case": "no job or webhook failed", "seen": got.get("errors"), "ok": not got.get("errors")},
+           {"case": "queued reads the same in every product, in each language", "seen": got["said"]["words"], "ok": got["said"]["words"] == QUEUED}]
     for cell, count in SIZES.items():
         seen = got.get(cell) or {}
         first, rounds = seen.get("first") or [], seen.get("answers") or []

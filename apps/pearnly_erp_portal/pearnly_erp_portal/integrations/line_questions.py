@@ -490,7 +490,7 @@ def begin(line_user_id, names):
 
             asked = open_question(line_user_id)
             messages = (question.queued(line_user_id, asked) if (asked or {}).get("quickReply")
-                        else [_text(_("Queued")), *([asked] if asked else [])])
+                        else [_text(question.queued_text()), *([asked] if asked else [])])
         return _keep(line_user_id, payload, seen, messages, known)  # overwrite-ok: messages 是发给 LINE 的消息，不写回收单
 
 
