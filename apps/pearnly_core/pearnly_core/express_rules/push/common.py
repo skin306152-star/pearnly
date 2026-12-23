@@ -260,6 +260,9 @@ SERVICE_CHOICES = ("code", "name", "new")
 # 不是付现金的现购 / 现销带账套的付款方式（``pay_method``，12-24 D-56）：旧版 CC 桌面版不认、照旧记成付现金，盖 30 让它诚实拒收
 # （27 代录到期日、28 数量超位、29 调拨带部门）；付现金的不带、不升
 PAY_METHOD_PAYLOAD_VERSION = 30
+# 报到这个版本的 CC 桌面版自己写得对「主档没有的包装 + 换算」的行（换成库存单位后单价跟着换，D-45）；没报到的交单时由服务端先换成个数。
+# 只看电脑报的最高版本，写账件不盖这个号：不挡旧版领单
+PACK_LINES_VERSION = 28
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
     "line": ("unit_code", "acccod", "stkgrp", "cost_choice", "cost", "negallow"),
