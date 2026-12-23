@@ -188,22 +188,19 @@ def test_the_general_journal_book_is_the_gl_00_row_not_the_jnltyp_00_rows():
     assert [row for row in REAL_SHAPED_ISRUN if row[:2] == ("GL", "00")] == [("GL", "00", "JV", "", "")]
 
 
-def test_counters_other_than_the_general_book_are_untouched_and_its_empty_counter_stays_empty(datat):
+def test_no_running_number_is_moved_by_a_day_written_under_its_own_number(datat):
     before = _isrun(datat)
     res = _write(datat, _pos_sale())
     assert res.ok, res.error
-    after = dict(((row[0], row[1], row[2]), row[3]) for row in _isrun(datat))
-    expected = dict(((row[0], row[1], row[2]), row[3]) for row in before)
-    expected[("HS", "", "HS")] = "0000002"  # 销售单照旧动 HS 计数器
-    assert after == expected  # GL/00/JV 空着(Express 自己也不记数),JNLTYP 00 的那一串一行没动
+    assert _isrun(datat) == before  # HS 日汇总、JV 凭证都是自己的日期号（照原生，12-23 D-25）；GL/00/JV 空着照旧空着
 
 
-def test_a_numbered_general_book_counter_goes_up_once_per_voucher(datat):
+def test_a_numbered_general_book_counter_is_left_alone(datat):
     _set_counter(datat, "GL", "00", "0000010")
     res = _write(datat, _pos_sale())
     assert res.ok, res.error
     counters = {(row[0], row[1], row[2]): row[3] for row in _isrun(datat)}
-    assert counters[("GL", "00", "JV")] == "0000012"
+    assert counters[("GL", "00", "JV")] == "0000010"
     assert counters[("BD", "", "BD")] == "0000001" and counters[("BT", "", "BT")] == "0000002"
 
 
@@ -259,7 +256,7 @@ def test_a_single_general_journal_book_is_used_whatever_its_prefix(datat):
     assert res.notes["pos_vouchers"] == ["GJ691013-001", "GJ691013-002"]
     heads = {(r.VOUCHER or "").strip(): (r.JNLTYP or "").strip() for r in _rows(datat, "GLJNL")}
     assert heads["GJ691013-001"] == heads["GJ691013-002"] == "00"  # 凭证本身仍记普通日记账
-    assert [row[3] for row in _isrun(datat) if row[:3] == ("GL", "00", "GJ")] == ["0000003"]
+    assert [row[3] for row in _isrun(datat) if row[:3] == ("GL", "00", "GJ")] == ["0000001"]  # 凭证号是自己的日期号
 
 
 def test_a_receiving_account_that_cannot_be_posted_stops_before_writing(datat):
@@ -292,7 +289,7 @@ def test_a_failure_while_writing_vouchers_rolls_back_the_sale(datat, monkeypatch
     def broken(*args, **kwargs):
         raise OSError("share dropped")
 
-    monkeypatch.setattr(PJ, "_bump_general_book", broken)
+    monkeypatch.setattr(PJ, "_gl_line", broken)
     res = _write(datat, _pos_sale(), make_backup=True)
     assert not res.ok
     assert _rows(datat, "ARTRN") == [] and _rows(datat, "GLJNL") == [] and _rows(datat, "ISVAT") == []

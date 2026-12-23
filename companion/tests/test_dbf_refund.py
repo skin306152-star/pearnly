@@ -190,7 +190,7 @@ def test_a_cash_refund_writes_every_table_like_the_recorded_sr(book):
     assert vat["REFNUM"].strip() == docnum and vat["DESCRP"].strip() == CUSTOMER and vat["DOCSTAT"] == "N"
     assert vat["VATPRD"] == dt.date(2026, 10, 1)
 
-    assert _rows(book, "ISRUN", PREFIX="SR")[0]["DOCNUM"].strip() == "0000002"
+    assert _rows(book, "ISRUN", PREFIX="SR")[0]["DOCNUM"].strip() == "0000001"  # 日期号是自己的号，不动下一个号（12-23 D-25）
     assert _sr_bucket(book) == 100.0
     assert _rows(book, "ARMAS", CUSCOD=CUSTOMER)[0]["BALANCE"] == 60.5  # 实录：160.5 → 60.5
     assert [mode["mode"] for mode in res.line_modes] == ["stock_sale"]
@@ -338,9 +338,8 @@ def test_an_exclusive_open_touches_nothing_and_waits(book):
     assert _state(book) == before
 
 
-def test_a_number_taken_meanwhile_undoes_the_refund_and_waits(book):
-    """记下之后、写进去之前别人（Express）刚动了 SR 计数器：整单撤回，按「等账套」稍后再写，还算数的行与写前一样。"""
-    before = _live(book)
+def test_express_taking_a_number_meanwhile_does_not_hold_up_the_refund(book):
+    """记下之后、写进去之前 Express 刚存了一张（SR 计数走了一位）：我们用的是日期号、不碰计数，照写，Express 的计数留着。"""
     real = shared_write.apply
 
     def bumped(account_dir, ops):
@@ -357,15 +356,12 @@ def test_a_number_taken_meanwhile_undoes_the_refund_and_waits(book):
 
     with mock.patch.object(shared_write, "apply", bumped):
         res = _write(book, _refund())
-    assert not res.ok and res.error_code == "ACCOUNT_BUSY_LOCKED"
-    after = _live(book)
-    assert [r for r in after["ISRUN"] if r["PREFIX"].strip() == "SR"][0]["DOCNUM"].strip() == "0000002"
-    after["ISRUN"], before["ISRUN"] = [], []
-    assert after == before
+    assert res.ok, res.error
+    assert _rows(book, "ISRUN", PREFIX="SR")[0]["DOCNUM"].strip() == "0000002"
 
 
 def test_the_refund_is_one_commit_and_never_backs_up_or_rebuilds_indexes(book):
-    """照写（12-03）：整张退货单（单头、明细、结存、销项税、凭证、退款转账凭证、计数器、月桶、客户余额、各仓、行说明）一次交 runner，
+    """照写（12-03）：整张退货单（单头、明细、结存、销项税、凭证、退款转账凭证、月桶、客户余额、各仓、行说明）一次交 runner，
     不整表备份、不重建索引。"""
     from companion import cdx_reindex
 
@@ -382,7 +378,8 @@ def test_the_refund_is_one_commit_and_never_backs_up_or_rebuilds_indexes(book):
         res = _write(book, _refund(transfers=[{"acc": QR_ACC, "amount": "60.00", "label": "พร้อมเพย์"}]))
     assert res.ok, res.error
     assert len(calls) == 1
-    assert {"ARTRN", "STCRD", "STMAS", "GLJNL", "GLJNLIT", "ISRUN", "ARBAL", "ARMAS"} <= set(calls[0])
+    assert {"ARTRN", "STCRD", "STMAS", "GLJNL", "GLJNLIT", "ARBAL", "ARMAS"} <= set(calls[0])
+    assert "ISRUN" not in calls[0]
 
 
 @pytest.mark.parametrize("change", [
