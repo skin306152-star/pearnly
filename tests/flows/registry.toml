@@ -3466,6 +3466,20 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.push.new-items-batch"
+title = "Cowork 同一批两张都新建库存品：前一张写成、主档重读后，后一张照样领走写成（采购 / 销售、直写 / 代录）；科目组没了照旧停（12-23 D-29）"
+module = "scripts/flows/cowork_push_new_items_batch.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+  "apps/pearnly_core/pearnly_core/express_rules/push/referenced.py",
+]
+
+[[flow]]
 id = "cowork.writer-at-claim"
 title = "Cowork 领单时判写账人（11-17 定稿，同 ERP）：两台电脑同时抢同一张只领到一次、只开一次写入；本人与同事同时来领时本人的领到"
 module = "scripts/flows/cowork_writer_at_claim.py"
