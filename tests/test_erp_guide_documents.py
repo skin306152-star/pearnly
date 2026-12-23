@@ -385,9 +385,10 @@ class Confirm(Base):
         self.records["LI-1"].update(status="confirmed", purchase="PO-7")
         asked = []
         with mock.patch.object(G, "_document_row", lambda doc_id: asked.append(doc_id) or ("kind", "doc")), \
-                mock.patch.object(G, "_document_review", lambda doc_id, kind, doc: {"doc_id": doc_id, "editable": []}):
+                mock.patch.object(G, "_document_review", lambda doc_id, kind, doc: {"doc_id": doc_id, "face": {}, "editable": []}):
             found = G.review(CTX, ["I:LI-1"])
-        self.assertEqual((asked, found["rows"]), (["P:PO-7"], [{"doc_id": "I:LI-1", "editable": []}]))
+        # 行照真的 `_document_review` 带着票面（``face``）：复核卡要从它看这张记的部门
+        self.assertEqual((asked, found["rows"]), (["P:PO-7"], [{"doc_id": "I:LI-1", "face": {}, "editable": []}]))
 
     def test_a_payment_nobody_clicked_holds_that_ticket_with_the_existing_words(self):
         self.settled = False
