@@ -270,12 +270,13 @@ class Cards:
         missing = codes - set(self._receipts)
         if missing:
             found: Dict[str, List[Receipt]] = {code: [] for code in missing}
+            digits = self.digits  # 循环外取一次：每取一次都要问一遍文件信息，共享盘上就是一次网络往返
             table = self._table()
             try:
                 names = {name.upper() for name in table.field_names}
                 for rec in stock_location.rows_where(self.account_dir, table, "STCRD", "STKCOD", missing):
                     code = (rec.STKCOD or "").strip()
-                    receipt = _receipt(rec, names, self.digits) if code in found else None
+                    receipt = _receipt(rec, names, digits) if code in found else None
                     if receipt is not None:
                         found[code].append(receipt)
             finally:
