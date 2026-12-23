@@ -1091,6 +1091,11 @@ This month	本月	เดือนนี้	今月	guide.option.operator_month.st
 Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.q.operator_again
 Skip	不入账	ไม่บันทึกบัญชี	記帳しない	guide.option.operator_again.skip
 Enter again	再写一次	บันทึกอีกครั้ง	もう一度入力	guide.option.operator_again.again
+Posted	已入账	บันทึกบัญชีแล้ว	記帳済み	guide.q.operator_again_all
+Skip all	全部不入账	ไม่บันทึกบัญชีทั้งหมด	すべて記帳しない	guide.option.operator_again_all.skip
+Enter all again	全部再写一次	บันทึกอีกครั้งทั้งหมด	すべてもう一度入力	guide.option.operator_again_all.again
+One by one	逐张选择	เลือกทีละรายการ	1件ずつ選ぶ	guide.option.operator_again_all.each
+{0} more documents	另有 {0} 张	และอีก {0} ใบ	ほか {0} 件	guide.more_documents
 Dated {month} · this conversation {period}	票面 {month} · 本对话 {period}	เอกสารเดือน {month} · บทสนทนานี้ {period}	伝票 {month} · この会話 {period}	guide.q.operator_other
 Include in this entry by invoice date	放进本次代录照录（按票面日期）	รวมในรอบนี้ตามวันที่ในเอกสาร	伝票日付で今回の代行入力に含める	guide.option.operator_other.follow
 Not this time	本次不录	ไม่บันทึกครั้งนี้	今回は入力しない	guide.option.operator_other.skip

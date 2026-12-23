@@ -1310,6 +1310,88 @@ class OperatorStart(Base):
         found = run.reopen(found["run"], run.HELD_KEY, found["version"])
         self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["operator_again"])
 
+    def several(self, count=3):
+        """已写进账本的 ``count`` 张（I:2 起）加一张没写过的 I:1；回全部单号。"""
+        for index in range(2, count + 2):
+            doc_id = f"I:{index}"
+            self.pre[doc_id] = {"state": "written", "docnum": f"RR000{index}", "ref": f"IV{index}"}
+            self.items[doc_id], self.directions[doc_id] = [dict(PAY)], "purchase"
+            self.faces[doc_id], self.row_version[doc_id] = {"doc_no": f"IV{index}", "total": "107.00"}, 1
+        self.sources = ["I:1", *(f"I:{index}" for index in range(2, count + 2))]
+        return list(self.sources)
+
+    def again_of(self, found):
+        return [q for q in found["card"]["questions"] if q["kind"].startswith("operator_again")]
+
+    def answer_several(self, found, whole, each=None):
+        """总题答 ``whole``，每张那题照 ``each``（{单: 值}）；别的题照现金。"""
+        rows = []
+        for q in found["card"]["questions"]:
+            value = whole if q["kind"] == "operator_again_all" else (each or {}).get(q["docs"][0], "") if q["kind"] == "operator_again" else "cash"
+            rows += [{"key": q["key"], "value": value}] if value else []
+        return self.answer_card(found["run"], rows)
+
+    def test_several_tickets_already_entered_are_asked_once_for_all_or_one_by_one_in_both_entrances(self):
+        # 用户 12-23「合并和逐张做成可选」：两张起前面加总题；逐张那几题等总题答「逐张选择」才出
+        docs = self.several(3)
+        listed, asked = self.again_of(self.guide_start.start("TK1")), self.again_of(self.put_in(*docs))
+        self.assertEqual(listed, asked)
+        whole, *each = asked
+        self.assertEqual((whole["kind"], whole["docs"], whole["preselected"], [o["code"] for o in whole["options"]]),
+                         ("operator_again_all", ["I:2", "I:3", "I:4"], "", ["skip", "again", "each"]))
+        self.assertEqual(whole["title_params"]["label"], "IV2 · RR0002、IV3 · RR0003、IV4 · RR0004")
+        self.assertEqual([(q["docs"], q["when"], q["detail"]) for q in each],
+                         [([f"I:{n}"], {"key": whole["key"], "value": "each"}, f"RR000{n}") for n in (2, 3, 4)])
+
+    def test_one_ticket_already_entered_has_no_question_for_all(self):
+        asked = self.again_of(self.put_in(*self.several(1)))
+        self.assertEqual([(q["kind"], "when" in q) for q in asked], [("operator_again", False)])
+
+    def test_more_than_five_say_how_many_are_not_listed_and_each_still_has_its_own_question(self):
+        whole, *each = self.again_of(self.put_in(*self.several(7)))
+        self.assertTrue(whole["title_params"]["label"].endswith("IV6 · RR0006、guide.more_documents"))
+        self.assertEqual((whole["count"], len(each)), (7, 7))
+
+    def test_all_left_out_or_all_entered_again_is_one_answer(self):
+        docs = self.several(3)
+        for value, held, again in (("skip", docs[1:], []), ("again", [], docs[1:])):
+            with self.subTest(value=value):
+                found = self.answer_several(self.put_in(*docs), value)
+                self.assertEqual((found["stage"], found["review"]["held"]), (documents.REVIEW, held))  # 每张那题不再追问
+                run.confirm(found["run"], found["version"], found["review"]["seen"])
+                self.assertEqual(HANDED[-1][2], [doc for doc in docs if doc not in held])
+                self.assertEqual(documents.state(self.docs[found["run"]]).get("again") or [], again)
+
+    def test_one_by_one_takes_each_answer_and_leaves_the_unanswered_out(self):
+        docs = self.several(3)
+        found = self.answer_several(self.put_in(*docs), "each", {"I:2": "again", "I:3": "skip"})
+        self.assertEqual((found["stage"], found["review"]["held"]), (documents.REVIEW, ["I:3", "I:4"]))
+        self.assertEqual([g["text"] for g in found["review"]["held_reasons"]][0].split(" · ")[0], "IV3")
+
+    def test_an_answer_for_all_is_not_overridden_by_single_answers_sent_with_it(self):
+        docs = self.several(2)
+        found = self.answer_several(self.put_in(*docs), "skip", {"I:2": "again"})
+        self.assertEqual(found["review"]["held"], ["I:2", "I:3"])
+
+    def test_a_ticket_entered_while_the_card_is_open_is_not_covered_by_the_earlier_answer(self):
+        docs = self.several(3)
+        self.pre["I:4"] = {"state": "ready"}
+        found = self.put_in(*docs)
+        before = self.again_of(found)[0]
+        self.pre["I:4"] = {"state": "written", "docnum": "RR0004", "ref": "IV4"}  # 别处刚写进账本
+        found = self.answer_card(found["run"], [{"key": before["key"], "value": "again"}])
+        self.assertEqual(found["stage"], documents.ASKING)
+        self.assertEqual(self.again_of(found)[0]["docs"], ["I:2", "I:3", "I:4"])
+        self.assertFalse(documents.state(self.docs[found["run"]]).get("again"))
+
+    def test_several_left_out_are_asked_again_the_same_way_from_the_review(self):
+        docs = self.several(2)
+        found = self.answer_several(self.put_in(*docs), "skip")
+        found = run.reopen(found["run"], run.HELD_KEY, found["version"])
+        self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["operator_again_all", "operator_again", "operator_again"])
+        found = self.answer_several(found, "again")
+        self.assertEqual((found["stage"], found["review"]["held"]), (documents.REVIEW, []))
+
     def test_a_ticket_with_broken_data_does_not_close_the_card_for_the_others(self):
         products = sys.modules["pearnly_core.express_operator"].products
         check = products.written

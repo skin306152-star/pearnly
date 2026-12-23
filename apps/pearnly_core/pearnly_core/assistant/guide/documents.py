@@ -523,8 +523,9 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
     # 问过、这次没点的题不再追问（第 1 期口径：没点过的那几张这次留下）
     # 本对话账套题例外：账套没定什么都写不了，问过没答 / 没存上也一直挂着，直到选定（12-05：原来问过一次就不再出，卡停在
     # 「未选账套」、没有入口）
-    fresh = [q for q in built["questions"]
-             if q["key"] not in set(st["asked"]) or str(q.get("key") or "").startswith(LEDGER_PREFIX)]
+    # 几张已入账的总题只是每张那几题的合并问法：有没有没问过的看每张那题，不看它（它的键随剩下哪几张变）
+    fresh = [q for q in built["questions"] if (q["key"] not in set(st["asked"]) and q.get("kind") != "operator_again_all")
+             or str(q.get("key") or "").startswith(LEDGER_PREFIX)]
     if fresh and (needs_card(built) or built["questions"]) and st.get("at") != REVIEW:
         return {"stage": ASKING, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found, "held": held}
     writable = [doc_id for doc_id in guide.writable(found, []) if doc_id in doc_ids and doc_id not in held] if found else []
@@ -978,7 +979,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
     if st.get("operator"):
         from pearnly_core.express_operator import guide_start
 
-        mine = [row for row in rows if guide_start.own(row["key"])]
+        mine = guide_start.one_by_one([row for row in rows if guide_start.own(row["key"])], now["card"].get("questions") or [])
         rows = [row for row in rows if not guide_start.own(row["key"])]
         extra = guide_start.apply(ctx, mine, st["operator"])
         # 卡上这次代录自己的题到此落定（已入账 / 没有入账走产品核对、改月份），提交后再进写账判定（11-25）：这几笔是人对 Express 现状的
@@ -991,7 +992,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
         # 代录对话里按菜单交的票：卡上只会有别月那一题（:func:`stage`），照开始卡同一个落法
         from pearnly_core.express_operator import guide_start
 
-        mine = [row for row in rows if guide_start.own(row["key"])]
+        mine = guide_start.one_by_one([row for row in rows if guide_start.own(row["key"])], now["card"].get("questions") or [])
         rows = [row for row in rows if not guide_start.own(row["key"])]
         task = guide_start.conversation_task(ctx)
         if task:

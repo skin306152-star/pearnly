@@ -62,12 +62,16 @@ def judge(params, results, camera_code=None):
     return same.judge(params, results, PICK)
 
 
-def verify(lab, manifest, params, camera_code=None, pick=PICK):
-    got = lab.python(manifest["site"], f"""
+def written(lab, manifest, params):
+    """``{单: 没撤的写账件几件}``。"""
+    return lab.python(manifest["site"], f"""
 print(json.dumps({{doc: frappe.db.count("Cowork Push Record", {{"history": doc, "status": ["!=", "cancelled"]}})
                   for doc in {[*params['entered'], *params['plain']]!r}}}))
 """)
-    return same.verified(params, got, pick)
+
+
+def verify(lab, manifest, params, camera_code=None, pick=PICK):
+    return same.verified(params, written(lab, manifest, params), pick)
 
 
 cleanup = lib.cleanup

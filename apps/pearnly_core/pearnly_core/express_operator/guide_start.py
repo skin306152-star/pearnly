@@ -12,25 +12,34 @@
   日期）/ 这次不录。原来不问就交（ERP）或交不进（Cowork 引导交的文件没记进任务批次，整批「请求无效」）。照录写进本对话账套：
   票面日期不在它的会计期间里时推送停在「期间不符」，不会写进别的账套。
 
+已写进账本的同一张票有两张起，前面加一道总题（用户 12-23「合并和逐张做成可选」）：全部不入账 / 全部再写一次 / 逐张选择，选逐张才
+接着出每张一题；只有一张时没有总题（:func:`_again_questions`）。
+
 都不预选（「做不做」类）。月份与张数是服务端数的，卡上的字照它出。
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Any, Dict, List, Mapping
 
 import frappe
 from frappe import _
 
 AGAIN_PREFIX = "operator-again|"
+AGAIN_ALL_PREFIX = "operator-again-all|"
 RESOLVE_PREFIX = "operator-resolve|"
 MONTH_KEY = "operator-month"
 OTHER_PREFIX = "operator-other|"
 FOLLOW = "follow"
 AGAIN, SKIP = "again", "skip"
+EACH = "each"
+ALL = "operator_again_all"  # 总题的类
 ENTERED, NOT_ENTERED = "entered", "not_entered"
 STAY = "stay"
 MONTHS_SHOWN = 3
 PAGE = 50
+# 总题题下先列几张（票号 · 账本单号），其余写「另有 N 张」：手机一屏放得下题下说明与三个选项；每张的都能在「逐张选择」里看到
+AGAIN_LISTED = 5
 
 
 def _candidates(company: str, period: str) -> List[Dict[str, Any]]:
@@ -110,18 +119,50 @@ def questions(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
         options = [{"code": item["month"], "name": f"{item['month']} · {item['count']}"} for item in months]
         options.append({"code": STAY, "label_key": "guide.option.operator_month.stay"})
         return [_whether(MONTH_KEY, "operator_month", [], options, {"count": sum(item["count"] for item in months)})]
-    out = other_month(ctx, doc_ids, operator, follow)
-    for doc in _precheck(company, doc_ids):
+    found = _precheck(company, doc_ids)
+    out = [*other_month(ctx, doc_ids, operator, follow),
+           *_again_questions([doc for doc in found if doc.get("state") == "written" and str(doc.get("doc_id") or "") not in again])]
+    for doc in found:
         doc_id = str(doc.get("doc_id") or "")
         label = str(doc.get("ref") or doc_id)
-        if doc.get("state") == "written" and doc_id not in again:
-            out.append(_again_question(doc))
-        elif doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN:
+        if doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN:
             out.append(_whether(RESOLVE_PREFIX + doc_id, "operator_resolve", [doc_id],
                                 [{"code": ENTERED, "label_key": "guide.option.operator_resolve.entered"},
                                  {"code": NOT_ENTERED, "label_key": "guide.option.operator_resolve.not_entered"}],
                                 {"label": label}))
     return out
+
+
+def _again_questions(docs: List[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """已写进账本的几张怎么问（两个入口都经这里）：一张照旧一题；两张起前面加总题，每张那题等总题答「逐张选择」才出（``when``）。
+    总题的键带这几张票的指纹：出题到作答之间又多一张，旧的「全部」对不上此刻的卡、不收，不会算到人没看见的那张头上。"""
+    each = [_again_question(doc) for doc in docs]
+    if len(each) < 2:
+        return each
+    ids = [question["docs"][0] for question in each]
+    key = AGAIN_ALL_PREFIX + hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()[:20]
+    named = [" · ".join(part for part in (q["title_params"]["label"], q["detail"]) if part) for q in each[:AGAIN_LISTED]]
+    more = len(each) - len(named)
+    if more:
+        named.append(_("guide.more_documents").format(more))
+    whole = _whether(key, ALL, ids,
+                     [{"code": SKIP, "label_key": "guide.option.operator_again_all.skip"},
+                      {"code": AGAIN, "label_key": "guide.option.operator_again_all.again"},
+                      {"code": EACH, "label_key": "guide.option.operator_again_all.each"}],
+                     {"label": "、".join(named)})
+    return [whole, *({**question, "when": {"key": key, "value": EACH}} for question in each)]
+
+
+def one_by_one(rows: List[Mapping[str, str]], questions: List[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """总题的答案摊成每张的答案（之后全照每张那题落）：答「全部…」的按题上的单逐张填、随它交来的每张答案不算；答「逐张选择」、
+    或没答总题的，每张照各自交来的。"""
+    whole = {str(q["key"]): list(q.get("docs") or ()) for q in questions if q.get("kind") == ALL}
+    picked = next((row for row in rows if row["key"] in whole), None)
+    rest = [dict(row) for row in rows if row["key"] not in whole]
+    if picked is None or picked["value"] == EACH:
+        return rest
+    return [*(row for row in rest if not row["key"].startswith(AGAIN_PREFIX)),
+            *({"key": AGAIN_PREFIX + doc_id, "value": picked["value"]} for doc_id in whole[picked["key"]])]
 
 
 def _again_question(doc: Mapping[str, Any]) -> Dict[str, Any]:
@@ -140,7 +181,7 @@ def entered_before(ctx: Mapping[str, Any], doc_ids: List[str], again: List[str])
     from pearnly_core.express_operator import products
 
     company, wanted = str(ctx.get("company") or ""), [doc_id for doc_id in doc_ids if doc_id not in set(again or ())]
-    return [_again_question(doc) for doc in _each(wanted, lambda ids: products.written(company, ids), "operator.written")]
+    return _again_questions(_each(wanted, lambda ids: products.written(company, ids), "operator.written"))
 
 
 def other_month(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str, Any], follow=()) -> List[Dict[str, Any]]:
@@ -170,7 +211,7 @@ def conversation_task(ctx: Mapping[str, Any]) -> Dict[str, str] | None:
 
 
 def own(key: str) -> bool:
-    return key == MONTH_KEY or key.startswith((AGAIN_PREFIX, RESOLVE_PREFIX, OTHER_PREFIX))
+    return key == MONTH_KEY or key.startswith((AGAIN_PREFIX, AGAIN_ALL_PREFIX, RESOLVE_PREFIX, OTHER_PREFIX))
 
 
 def apply(ctx: Mapping[str, Any], rows: List[Dict[str, str]], operator: Mapping[str, Any]) -> Dict[str, Any]:
@@ -215,5 +256,5 @@ def card_head(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
     return {"targets": list(found.get("targets") or ()), **({"computer": words} if words else {})}
 
 
-__all__ = ["AGAIN", "AGAIN_PREFIX", "ENTERED", "MONTH_KEY", "NOT_ENTERED", "RESOLVE_PREFIX", "SKIP", "STAY", "apply", "card_head",
-           "entered_before", "own", "questions", "start"]
+__all__ = ["AGAIN", "AGAIN_ALL_PREFIX", "AGAIN_PREFIX", "ALL", "EACH", "ENTERED", "MONTH_KEY", "NOT_ENTERED", "RESOLVE_PREFIX", "SKIP", "STAY", "apply", "card_head",
+           "entered_before", "one_by_one", "own", "questions", "start"]
