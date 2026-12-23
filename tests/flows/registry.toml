@@ -531,7 +531,7 @@ covers = [
 
 [[flow]]
 id = "cc.keyboard"
-title = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（可见区 330 / 最矮 250）后输入框整块露在键盘上方、收起后仍在屏内（12-02 iPhone 截图：首页输入框被键盘挡住）"
+title = "CC 手机键盘：新对话首页与已有对话里，键盘弹出（可见区 330 / 最矮 250）后输入框整块露在键盘上方、收起后仍在屏内；手机横屏另量键盘开着转屏、引导卡在场（12-02 iPhone 截图：首页输入框被键盘挡住）"
 module = "scripts/flows/cc_keyboard.py"
 start = "/assistant"
 user = "admin"
@@ -541,6 +541,9 @@ covers = [
   "frontend/assistant/src/components/assistant-ui/thread.tsx",
   "frontend/assistant/src/lib/viewport.ts",
   "frontend/assistant/src/components/mobile-shell.tsx",
+  # 输入框下面那一行（公司、月份）与底栏的留白、收起规则（12-23：先选公司那笔改了 projects.tsx，这条没被选上，过了两轮全套才露出）
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
+  "frontend/assistant/src/globals.css",
   "scripts/flows/cc_keyboard.py",
 ]
 
@@ -2845,6 +2848,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/target.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_projects.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
