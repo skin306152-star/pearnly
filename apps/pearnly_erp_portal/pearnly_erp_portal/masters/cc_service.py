@@ -255,6 +255,7 @@ def _choice_rows(row, sets) -> list:
     """公司页「记住的选择」卡的行（形状同 Cowork：``source`` express、只能删）。对象与固定选项的写法两个产品共用
     （`write_precheck.remembered`，沿用出题时的选项词条），不出内部键。"""
     from pearnly_core.account.names import display_names
+    from pearnly_core.express_rules.push.choices import norm_name
     from pearnly_core.write_precheck import remembered as wording
     from pearnly_erp_portal.express import choices
 
@@ -268,6 +269,8 @@ def _choice_rows(row, sets) -> list:
         by, value, label = item.chosen_by or "", item.value or "", item.label or ""
         if item.kind == "party" and label:
             parts = {**parts, "party": label}  # 对方档记下时的 label 是票面名称
+        elif label and parts.get("item") and norm_name(label[:50]) == parts["item"]:
+            parts = {**parts, "item": label}   # 归类键里的品名去掉了空格与标点，记下的 label 就是它时写原来的
         subject = wording.subject_text(parts, _, **names)
         if item.kind == choices.OPERATOR_DIALOG:
             subject, label = label, value  # 代录中途的选择框：记下的 label 是框上的字，值是点的按钮

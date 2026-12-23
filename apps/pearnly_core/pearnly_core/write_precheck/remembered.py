@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional
 
+from pearnly_core.mrerp import masters
 from pearnly_core.write_precheck import contracts
 
 # 整家公司（或整份账套）一个答案：没有对象可写
@@ -43,6 +44,7 @@ _MENU = {"purchase": ("mrerp.menu.purchase",), "purchase_expense": ("mrerp.menu.
          "sales_credit": ("mrerp.menu.sales_credit",), "sales_cash": ("mrerp.menu.sales_cash",),
          "receipt": ("guide.business.collection",), "stock_in": ("nav.stockIn",),
          "stock_transfer": ("guide.business.stock_transfer",), "stock_adjust": ("guide.business.stock_adjust",)}
+_MRERP_FIELDS = frozenset(field for fields in masters.FIELDS_FOR_DIRECTION.values() for field in fields)  # 出过题的字段都有词条
 _PURPOSES = ("return", "internal_use", "damage", "sample", "production", "other")
 
 
@@ -50,7 +52,7 @@ def mrerp_terms(kind: str, subject: str) -> tuple:
     """MR.ERP 导入菜单 / 主档默认值那一项的名字（ERP 术语表的词条，几段用「 · 」连）；认不出回空。单据弹窗、题目、清单同一份。"""
     subject = str(subject or "")
     if kind == "mrerp_default":
-        return (f"mrerp.default.{subject}",) if re.fullmatch(r"[a-z_]+", subject) else ()
+        return (f"mrerp.default.{subject}",) if subject in _MRERP_FIELDS else ()
     if subject.startswith("stock_out."):
         purpose = subject.partition(".")[2]
         return ("nav.stockOut", f"stock.purpose.{purpose}") if purpose in _PURPOSES else ("nav.stockOut",)

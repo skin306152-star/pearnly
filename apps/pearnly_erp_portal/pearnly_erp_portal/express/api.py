@@ -89,7 +89,7 @@ def doc_ledger(row) -> str:
 
 def mrerp_label(item) -> str:
     """MR.ERP 要人选的一项（导入菜单按单据类型、默认值按主档字段）的名字，单据弹窗、题目、CC「记住的选择」同一份（`remembered.mrerp_terms`）。"""
-    return " · ".join(_(term) for term in remembered.mrerp_terms(item["kind"], item["subject"])) or _("mrerp.menu.title")
+    return " · ".join(_(term) for term in remembered.mrerp_terms(item["kind"], item["subject"])) or _("mrerp.default.title" if item["kind"] == mrerp_choices.DEFAULT else "mrerp.menu.title")
 
 
 def _mrerp_view(doctype, row):

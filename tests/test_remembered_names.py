@@ -110,6 +110,7 @@ class RememberedNames(unittest.TestCase):
                 shown = remembered.subject_text(remembered.subject_of(kind, subject), str)
                 self.assertNotIn("|", shown, (kind, subject))
                 self.assertNotIn("name:", shown, (kind, subject))
+        self.assertEqual(remembered.mrerp_terms("mrerp_default", "discount_account"), ())   # 没有词条的字段
         self.assertEqual(remembered.subject_text(remembered.subject_of("payment", PARTY), str), TAX)
         self.assertEqual(remembered.subject_text(remembered.subject_of("item", "stock|PRD-1"), str), "")
 

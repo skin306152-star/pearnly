@@ -15,14 +15,14 @@ ROWS = [
 ]
 EXPECT = {
     "zh": ["免税商品写法", "按商品免税拆开写", "销货退回科目", "服务税口径", "新建", "应付科目", "采购（费用）", "Flow D76 Supplier"],
-    "th": ["สินค้ายกเว้นภาษี", "แยกสินค้ายกเว้นภาษี", "บัญชีรับคืนสินค้า", "สร้างใหม่", "บัญชีเจ้าหนี้", "Flow D76 Supplier"],
+    "th": ["สินค้ายกเว้นภาษี", "แยกสินค้ายกเว้นภาษี", "บัญชีรับคืนสินค้า", "สร้างใหม่", "กระดาษ A4", "บัญชีเจ้าหนี้", "Flow D76 Supplier"],
     "ja": ["免税品の記帳", "免税品を分けて記帳", "売上返品勘定", "新規", "Flow D76 Supplier"],
 }
 steps, judge = names.steps, names.judge
 
 
 def prepare(lab, manifest):
-    company = manifest["companies"][0]
+    company = manifest.get("company") or manifest["companies"][0]
     made = lab.python(manifest["site"], f"""
 from pearnly_core.assistant import sessions
 from pearnly_erp_portal.express import choices

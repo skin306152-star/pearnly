@@ -609,7 +609,7 @@ class CompanyApiTests(unittest.TestCase):
             ("account", "purchase|0105500000009", "5320", "Repairs", ("ACME Co.", "Repairs")),
             ("account", "purchase|0105500000009|papera4", "5320", "ACME Co.", ("ACME Co. · papera4", "5320")),
             ("account", "revenue", "4100", "Sales income", ("", "Sales income")),
-            ("item", "purchase|0105500000009|papera4", "__new__", "Paper A4", ("papera4", "guide.option.new")),
+            ("item", "purchase|0105500000009|papera4", "__new__", "Paper A4", ("Paper A4", "guide.option.new")),
             ("vat", "purchase|0105500000009", "claim", "", ("ACME Co.", "guide.option.vat.claim")),
             ("operator_dialog", "0123456789abcdef", "ใช่", "บันทึกซ้ำหรือไม่", ("บันทึกซ้ำหรือไม่", "ใช่")),
             ("mrerp_menu", "purchase_expense", "68", "ซื้อ-ค่าใช้จ่าย", ("mrerp.menu.purchase_expense", "ซื้อ-ค่าใช้จ่าย")),
