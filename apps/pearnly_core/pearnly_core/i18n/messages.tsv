@@ -1301,3 +1301,4 @@ The {0} account {1} cannot be posted in Express. Change it to a postable account
 undue input VAT	未到期进项税	ภาษีซื้อ-ยังไม่ถึงกำหนด	期日未到来の仮払付加価値税	express.account.use.deferred_input_vat
 undue output VAT	未到期销项税	ภาษีขาย-รอเรียกเก็บ	期日未到来の仮受付加価値税	express.account.use.deferred_output_vat
 receivable	应收	ลูกหนี้	売掛金	express.account.use.receivable
+Not enough storage space. The export could not be created.	存储空间不足，导出文件生成失败。	พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้	保存容量が不足しているため、エクスポートファイルを作成できませんでした。

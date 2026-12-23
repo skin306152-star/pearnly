@@ -263,6 +263,7 @@ Cash account not set,Cash account not set
 Cash basis,Cash basis
 Cash is not set up for this account set,Cash is not set up for this account set
 Cash sales,Cash sales
+"Cash, no slip","Cash, no slip"
 Cashier,Cashier
 Cashier (POS),Cashier (POS)
 Cashier Records,Cashier Records
@@ -365,8 +366,10 @@ Collect later,Collect later
 Collected {0},Collected {0}
 Collection,Collection
 Collection Date,Collection Date
+Collection List,Collection List
 Collection Method,Collection Method
 Collection Remarks,Collection Remarks
+Collection Slips,Collection Slips
 Collection Status,Collection Status
 Collections,Collections
 Collector,Collector
@@ -497,6 +500,7 @@ Damaged / written off,Damaged / written off
 Date,Date
 Date  {0}  to  {1},Date  {0}  to  {1}
 Date (BE),Date (BE)
+Date Type,Date Type
 Date created (newest first),Date created (newest first)
 Date created (oldest first),Date created (oldest first)
 Date must be in ascending order,Date must be in ascending order
@@ -582,8 +586,12 @@ Document total,Document total
 Document type,Document type
 Documents,Documents
 Done list (cards moved here are complete),Done list (cards moved here are complete)
+Download,Download
+Download Collection Slips,Download Collection Slips
+Download Time,Download Time
 Download opening template,Download opening template
 Download template,Download template
+Downloaded By,Downloaded By
 Draft,Draft
 Draft not found,Draft not found
 Dropdown,Dropdown
@@ -664,6 +672,7 @@ Enter {0} amount.,Enter {0} amount.
 Entries,Entries
 Entries from a stock count cannot be voided alone,Entries from a stock count cannot be voided alone
 Entries — {0},Entries — {0}
+Entry Date,Entry Date
 Entry Method,Entry Method
 Entry does not balance,Entry does not balance
 Excel file,Excel file
@@ -1004,6 +1013,7 @@ No Express account set covers this date,No Express account set covers this date
 No MR.ERP import result was returned. Check in MR.ERP,No MR.ERP import result was returned. Check in MR.ERP
 No Open Shift,No Open Shift
 No account set chosen,No account set chosen
+"No amount received, no slip","No amount received, no slip"
 No attachments,No attachments
 No cards are assigned to you,No cards are assigned to you
 No cash account is set in Express,No cash account is set in Express
@@ -1519,6 +1529,10 @@ Show only,Show only
 Show zero stock,Show zero stock
 Skipped {0} row(s),Skipped {0} row(s)
 Skipped {0} row(s); the first ones are listed above,Skipped {0} row(s); the first ones are listed above
+Slip Count,Slip Count
+Slip attached,Slip attached
+"Slip attached, cash part has none","Slip attached, cash part has none"
+Slips,Slips
 Sold,Sold
 Sold At,Sold At
 Sold by,Sold by
@@ -1734,6 +1748,7 @@ The returned quantity is more than the quantity sold,The returned quantity is mo
 The row has no product code or barcode,The row has no product code or barcode
 The sheet needs a product name column,The sheet needs a product name column
 The sheet needs a unit number column and a warehouse column,The sheet needs a unit number column and a warehouse column
+The slip of {0} could not be read. Please try again shortly.,The slip of {0} could not be read. Please try again shortly.
 The start date is after the due date,The start date is after the due date
 The stock count changed. Review the differences again.,The stock count changed. Review the differences again.
 "The stock lines could not be posted. Check the items, quantities and prices","The stock lines could not be posted. Check the items, quantities and prices"
@@ -1897,6 +1912,10 @@ Tracking by unit can only be turned off when every unit is sold or void,Tracking
 Transaction type,Transaction type
 Transfer,Transfer
 Transfer Slip,Transfer Slip
+Transfer Slips,Transfer Slips
+Transfer without a slip,Transfer without a slip
+"Transfer, {0} slips","Transfer, {0} slips"
+"Transfer, {0} slips; cash part has none","Transfer, {0} slips; cash part has none"
 Tried Computers,Tried Computers
 Type,Type
 Type a word from the company name to find it,Type a word from the company name to find it
@@ -2227,6 +2246,11 @@ count,Stock Count
 discount applied,discount applied
 draft,Draft
 due,Due
+erp.collection.dateBasis,Date Type
+erp.collection.slips.action,Download
+erp.collection.slips.download,Download Collection Slips
+erp.collection.slips.files,{0} files
+erp.collection.slips.records,{0} records
 erp.collection.source.cc,CC
 erp.collection.source.line,LINE
 erp.collection.source.web,Web
@@ -3714,6 +3738,7 @@ void,Voided
 {0} added you to {1},{0} added you to {1}
 {0} commented on {1},{0} commented on {1}
 {0} completed {1},{0} completed {1}
+{0} files,{0} files
 {0} is outside the periods of the connected account sets: {1},{0} is outside the periods of the connected account sets: {1}
 {0} mentioned you on {1},{0} mentioned you on {1}
 {0} more documents,{0} more documents
@@ -3721,6 +3746,7 @@ void,Voided
 {0} moved {1} to {2},{0} moved {1} to {2}
 {0} of {1} units,{0} of {1} units
 {0} receipts,{0} receipts
+{0} records,{0} records
 {0} rows were not imported,{0} rows were not imported
 {0} selected · total {1},{0} selected · total {1}
 "{0} · Warehouse {1}: need {2}, have {3}","{0} · Warehouse {1}: need {2}, have {3}"

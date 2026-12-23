@@ -2486,3 +2486,20 @@ Type the date, e.g. 31/12/2569	输入日期，例如 31/12/2569	พิมพ์�
 Choose the item	选择物料	เลือกสินค้า	品目を選択
 Type the item name, code or barcode to find it	输入物料名称、编码或条码查找	พิมพ์ชื่อสินค้า รหัส หรือบาร์โค้ดเพื่อค้นหา	品目名・コード・バーコードを入力して検索
 Type the customer name, code, tax ID, phone or document number to find it	输入客户名称、编号、税号、电话或单号查找	พิมพ์ชื่อลูกค้า รหัส เลขประจำตัวผู้เสียภาษี เบอร์โทร หรือเลขที่เอกสารเพื่อค้นหา	顧客名・コード・納税者番号・電話番号・伝票番号を入力して検索
+Entry Date	录入日期	วันที่บันทึก	登録日
+Download Collection Slips	下载收款凭证	ดาวน์โหลดหลักฐานการรับชำระหนี้	入金証憑をダウンロード	erp.collection.slips.download
+Download	下载	ดาวน์โหลด	ダウンロード	erp.collection.slips.action
+Collection Slips	收款凭证	หลักฐานการรับชำระหนี้	入金証憑
+Collection List	收款汇总	สรุปรับชำระหนี้	入金集計
+Transfer Slips	转账凭证	สลิปการโอน	振込明細
+Slips	凭证说明	หลักฐาน	証憑
+Slip Count	凭证张数	จำนวนไฟล์	証憑数
+Downloaded By	下载人	ผู้ดาวน์โหลด	ダウンロード者
+Transfer, {0} slips	转账，凭证 {0} 张	โอนเงิน มีสลิป {0} ไฟล์	振込、証憑 {0} 点
+Transfer, {0} slips; cash part has none	转账，凭证 {0} 张；现金部分无凭证	โอนเงิน มีสลิป {0} ไฟล์ ส่วนเงินสดไม่มีสลิป	振込、証憑 {0} 点（現金分は証憑なし）
+Cash, no slip	现金收款，无凭证	รับเงินสด ไม่มีสลิป	現金入金、証憑なし
+Transfer without a slip	转账但未上传凭证	โอนเงินแต่ไม่มีสลิป	振込の証憑なし
+No amount received, no slip	未收款项，无凭证	ไม่มียอดรับเงิน ไม่มีสลิป	入金額なし、証憑なし
+Download Time	下载时间	เวลาดาวน์โหลด	ダウンロード日時
+Date Type	日期类型	ประเภทวันที่	日付の種類	erp.collection.dateBasis
+The slip of {0} could not be read. Please try again shortly.	{0} 的凭证读取失败，请稍后重试。	อ่านหลักฐานของ {0} ไม่สำเร็จ กรุณาลองใหม่ภายหลัง	{0} の証憑を読み取れませんでした。しばらくしてからもう一度お試しください。
