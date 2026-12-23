@@ -147,9 +147,8 @@ class SharedLookupTests(unittest.TestCase):
         self.assertEqual(self.service.lookup("0105546015062", cache=cache, post=lambda u, b: None)["error"],
                          "rd_unreachable")
 
-    # 税局「查不到」的原话在 vmsgerr 里（真实响应里查到时这一格是空的）；原话取自官网税号工具的测试，没有另拿到真的「查不到」响应
-    NOT_FOUND = ('<ServiceResult><vNID /><vmsgerr><anyType>ไม่พบข้อมูลที่ต้องการค้นหา &lt;br&gt; Data not found </anyType></vmsgerr>'
-                 '</ServiceResult>')
+    # 税局「查不到」的真实响应（2026-12-23 拿一个编造的税号问的，响应里不带税号）：各格都空，原话在 vmsgerr 里
+    NOT_FOUND = fixture("rd_vat_not_found.xml")
 
     def _posts(self, vat):
         return lambda url, body: vat if url == rd.VAT_ENDPOINT else fixture("rd_tin_0105546015062.xml")
