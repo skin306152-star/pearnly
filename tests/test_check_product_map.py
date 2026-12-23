@@ -1,7 +1,10 @@
 """产品地图闸门 scripts/check-product-map.py 的四条规则（评估与审定 docs/work/2026-11-04-product-map.md）。纯离线。
 真实地图与代码是否一致不在这里核：同一 CI 步骤紧接着跑闸门本身。"""
 import importlib.util
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -442,6 +445,103 @@ E2E = {"e2e.erp.login": {"id": "e2e.erp.login", "product": "ERP", "runs": ["desk
        "e2e.erp.planned": {"id": "e2e.erp.planned", "product": "ERP", "runs": ["desktop", "mobile"], "where": "还没跑通",
                            "asserts": ["x"]}}
 EXT = {"kc:pearnly-business:remember-me": {"class": "shape", "where": "production", "check": "记住我 30 天", "reads": "GET realm"}}
+
+
+class InheritedFromTheIntegrationHead(unittest.TestCase):
+    """--onto（主会话 12-24）：任务分支不替集成头报真机缺口；判法不变松，三条判据各一条、反例各一条。"""
+    DEVICE = "2026-12-23 | {sha} | 三星 | {result}"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.git("init", "-q", "-b", "main")
+        (self.root / "docs/work").mkdir(parents=True)
+        self.commit("base", {"a.js": "1", "b.js": "1"})
+        self.git("checkout", "-qb", "pearnly/integ-web9")
+        self.start = self.commit("batch", {"a.js": "2", "b.js": "2"})
+        self.commit("device run", {"docs/work/device.md": self.record("erp.a", "不通过：白屏")})
+        self.start = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-qb", "pearnly/task-1")
+        self.map = pm.Map({name: row("nav:" + name.replace(".", ":"), id=name, parts=["line"], tests=[], device_only="要真 LINE App", device="点卡片")
+                           for name in ("erp.a", "erp.b")}, {}, {}, [], [])
+
+    def git(self, *args):
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+        return subprocess.run(["git", "-c", "core.quotepath=off", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.root, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, message, files):
+        for name, text in files.items():
+            (self.root / name).write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def record(self, row_id, result):
+        return f"真机记录 | {row_id} | {self.DEVICE.format(sha=self.start, result=result)}\n"
+
+    def errors(self):
+        """此刻按 main 全量判：两个入口都被这一批改到，erp.a 真机不通过、erp.b 还没有记录。"""
+        changes = ["a.js", "b.js"] + [f"docs/work/{path.name}" for path in (self.root / "docs/work").glob("*.md")]
+        return gate.enforce_hits(self.map, {"erp.a": ["改到入口文件"], "erp.b": ["改到入口文件"]}, FLOWS, IMPACT, changes, self.root,
+                                 gate.TestedCommits({}, None, self.root))
+
+    def test_device_gaps_already_at_the_start_are_listed_apart(self):
+        at_start = self.errors()
+        self.assertEqual(len(at_start), 2)
+        self.commit("something else", {"c.js": "1"})
+        self.assertEqual(gate.split_inherited(self.errors(), {}, set(at_start)), ([], at_start))
+
+    def test_an_entry_this_branch_changed_is_its_own(self):
+        at_start = self.errors()
+        own, inherited = gate.split_inherited(at_start, {"erp.a": ["改到入口文件"]}, set(at_start))
+        self.assertEqual([len(own), len(inherited)], [1, 1])
+        self.assertIn("真机不通过：erp.a", own[0])
+
+    def test_a_failure_this_branch_wrote_is_its_own(self):
+        at_start = self.errors()
+        self.commit("a new failure", {"docs/work/task.md": self.record("erp.b", "不通过：卡片不出")})
+        own, inherited = gate.split_inherited(self.errors(), {}, set(at_start))
+        self.assertEqual([len(own), len(inherited)], [1, 1])
+        self.assertIn("真机不通过：erp.b", own[0])
+        # 同一个入口又测出一次不通过：不是起点上那一条，也算自己的
+        self.commit("the same entry fails again", {"docs/work/task.md": self.record("erp.a", "不通过：换了一种白屏").replace("12-23", "12-24")})
+        own, _ = gate.split_inherited(self.errors(), {}, set(at_start))
+        self.assertIn("换了一种白屏", "\n".join(own))
+
+    def test_only_gaps_waiting_for_a_device_can_be_inherited(self):
+        others = ["命中要补测试：erp.a（上线必验；侧栏）这次被改到", "未登记：ERP nav-page nav:erp:b", "真机记录认不出：docs/work/a.md:3（erp.a）：没写原因",
+                  "已过期：行 erp.gone 的锚点 nav:erp:gone"]
+        self.assertEqual(gate.split_inherited(others, {}, set(others)), (others, []))
+
+    def test_where_it_takes_effect(self):
+        onto = "pearnly/integ-web9"
+        self.assertIn("没有自己的提交", gate.onto_start(onto, self.root, {})[1])
+        self.commit("task", {"c.js": "1"})
+        self.assertEqual(gate.onto_start(onto, self.root, {}), (self.start, ""))
+        self.git("update-ref", "refs/remotes/origin/" + onto, self.start)
+        self.assertEqual(gate.onto_start("origin/" + onto, self.root, {}), (self.start, ""))
+        for given, env, reason in ((onto, {"GITHUB_ACTIONS": "true"}, "GitHub"), ("main", {}, "不是集成分支"), (self.start, {}, "不是集成分支"),
+                                   ("pearnly/task-1", {}, "不是集成分支"), ("pearnly/integ-gone", {}, "取不到")):
+            start, why = gate.onto_start(given, self.root, env)
+            self.assertIsNone(start, given)
+            self.assertIn(reason, why)
+        self.git("checkout", "-q", onto)
+        self.commit("the integration head moves on", {"d.js": "1"})
+        self.assertEqual(gate.onto_start("pearnly/integ-web8", self.root, {})[0], None)
+        self.assertIn("当前就在集成分支", gate.onto_start(onto, self.root, {})[1])
+
+    def test_the_start_is_checked_by_running_it_for_real(self):
+        (self.root / "scripts").mkdir()
+        script = "import sys\nprint('  - 真机不通过：erp.a（x）', file=sys.stderr)\nprint(sys.argv[2], file=sys.stderr)\nsys.exit(1)\n"
+        start = self.commit("a checker", {"scripts/check-product-map.py": script})
+        self.commit("the branch changes the checker", {"scripts/check-product-map.py": "raise SystemExit(0)\n"})
+        self.assertEqual(gate.errors_at(start, "main", self.root), {"真机不通过：erp.a（x）"})
+        broken = self.commit("a checker that crashes", {"scripts/check-product-map.py": "boom\n"})
+        self.assertIsNone(gate.errors_at(broken, "main", self.root))   # 跑不成不当成「起点上没有」，由调用处按全量判
+        self.assertIsNone(gate.errors_at("0" * 40, "main", self.root))
+        self.assertEqual(self.git("worktree", "list").count("\n"), 0)
 
 
 class LoginEndToEndAndExternalSettings(unittest.TestCase):
