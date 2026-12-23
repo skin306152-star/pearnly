@@ -917,6 +917,20 @@ class BigLists(unittest.TestCase):
         codes = [r["code"] for r in module.search("CO1", "h1", "accounts", "", 0, 20)["options"]]
         self.assertEqual(codes, ["53-05-02-00", "11-01-01-00", "11-02-01-00", "41-01"])
 
+    def test_search_for_a_walk_in_customer_adds_the_cash_customer_only_when_there_is_none(self):
+        # 代码审查 12-23：同题上的选项（`choices.customer_options`）与 ERP 搜索；已有现金客户时另列一个，选了会多建一个
+        page = document()
+        rows = json.loads(page.pages)
+        rows[0]["fields"].update(document_type="tax_invoice", buyer_name="", buyer_tax="")
+        page.pages = json.dumps(rows)
+        for names, codes in ((["VIP"], ["K0", "เงินสด"]), (["ลูกค้าเงินสด", "ขายเงินสด"], ["K0", "K1"])):
+            config = {"reported_customers": [{"code": f"K{index}", "name": name} for index, name in enumerate(names)]}
+            module, _calls, patcher = load(doc=page, config=config, direction="sales")
+            self.assertEqual([r["code"] for r in module.search("CO1", "h1", "parties", "", 0, 20)["options"]], codes)
+            if len(names) > 1:
+                self.assertNotIn("เงินสด", [r["code"] for r in module.search("CO1", "h1", "parties", "เงินสด", 0, 20)["options"]])
+            patcher.stop()
+
     def test_search_pages_the_chart_of_the_document_account_set(self):
         config = {"reported_accounts": self.CHART, "reported_products": [{"code": "P1", "name": "LED", "kind": "stock"},
                                                                         {"code": "S1", "name": "Fee", "kind": "service"}],

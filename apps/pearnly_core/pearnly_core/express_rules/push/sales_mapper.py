@@ -38,7 +38,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.contracts.history import primary_page
 from pearnly_core.express_rules.push import line_basis
 from pearnly_core.express_rules.push.prior_doc import attach_prior_docnum
-from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, catalog_line_accounts, new_items_in_base_units, with_line_kinds
+from pearnly_core.express_rules.push.choices import LocationUndecided, apply_to_payload, catalog_line_accounts, walk_in_sale, with_line_kinds
 from datetime import date
 from pearnly_core.express_rules.push.posting_kind import (
     POSTING_KIND_SERVICE,
@@ -277,7 +277,9 @@ def build_express_sales_payload(
     branch = clean_branch_no(fields.get("buyer_branch"))
     # 票面没有买方（门店简易税票开给散客：没名字也没税号）同现金客户：记到账套的现金客户，不建新客户、不拦
     # （10-09 实测停在 vendor_missing）。有税号却没名字的照旧按客户找 / 建。
-    walk_in = not clean_seller(raw_buyer) and not tax_id
+    # 「ลูกค้า」「Walk-in」这类泛称与散客判定同一个判法（`choices.walk_in_sale`）：客户表没读到时先排队的单不带客户编码，照泛称写会新建
+    # 一个叫「ลูกค้า」的客户（12-23）
+    walk_in = not clean_seller(raw_buyer) and not tax_id or walk_in_sale({**fields, "buyer_name": raw_buyer, "buyer_tax": tax_id or fields.get("buyer_tax")})
     if walk_in or _is_cash_buyer(raw_buyer):
         name = CASH_CUSTOMER_NAME
         # 现金/散客客户用现成档(不新建)→ 不带地址(简易税票无须买方地址)。
