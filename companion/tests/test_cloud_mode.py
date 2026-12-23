@@ -174,6 +174,7 @@ class _Link:
         self.members_code = ""
         self.waits = []
         self.quit = threading.Event()   # 段 ③：自升级 / 断开删安装时置位，循环退出
+        self.removed = False            # 因「移除」退出
 
     def wait_change(self, generation, stop):
         self.waits.append(generation)
@@ -230,6 +231,25 @@ def test_the_cloud_loop_waits_for_members_then_runs_the_write_loop(cloud):
     assert link.busy() is False                                         # 不录单、不交请求：可以自升级
     assert events == [("tunnel",), ("ctl",), ("requests",), ("poll", ["p-express"]), ("requests-stopped",),
                       ("tunnel-stopped",)]
+
+
+def test_the_cloud_loop_forgets_the_credentials_only_after_a_removal_and_after_the_writes_stop(cloud):
+    from src.companion.cloud_link import cloud_self
+
+    def run(removed):
+        link, forgot = _Link(), []
+        cloud.setattr(cloud_self, "forget_credentials", lambda: forgot.append(1) or 0)
+
+        def poll(events, configs, stop):
+            link.removed = removed
+            link.quit.set()
+            assert stop() and not forgot      # 正在写的那张还要读录入人：循环停下之前不删
+
+        _cloud_loop(cloud, link, [[_member("p-express")]], poll)
+        return forgot
+
+    assert run(True) == [1]
+    assert run(False) == []                   # 自升级也走退出，不删
 
 
 def test_the_cloud_loop_starts_the_real_request_worker_once_members_arrive(cloud):
