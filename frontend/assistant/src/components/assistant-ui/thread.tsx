@@ -18,7 +18,7 @@ import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button
 import { cn } from "@/lib/utils";
 import { usePush } from "@/lib/push";
 import { touchOnly } from "@/lib/touch";
-import { dayLabel, guide, lang, op, st, steps, t } from "@/i18n";
+import { dayLabel, guide, lang, op, run, st, steps, t } from "@/i18n";
 import {
   ActionBarPrimitive,
   AuiIf,
@@ -54,7 +54,7 @@ import { fileUrl } from "@/lib/managed-agents/api";
 import { clearPending, lastSendAt, pendingLanded, setDraft, takeHandoff, usePendingSend } from "@/lib/managed-agents/pending-send";
 import { useSendFailure } from "@/lib/managed-agents/send-failure";
 import { stopRun } from "@/lib/managed-agents/stop-run";
-import { useActiveSessionSnapshot, useOpenState, useRecordOffered } from "@/lib/managed-agents/runtime-provider";
+import { useActiveSessionSnapshot, useOpenState, useRecordOffered, useStopping } from "@/lib/managed-agents/runtime-provider";
 import { statusText, ThinkingClock, turnActivity, turnStartedAt } from "@/lib/managed-agents/turn";
 import { NearBottom, OpenSettler, type OpenState } from "@/lib/follow-scroll";
 import { holdImeEnter } from "@/lib/ime";
@@ -659,9 +659,10 @@ export const Composer: FC<{ placeholder?: string; draft?: boolean; chin?: Compon
   const thread = useAuiState((s) => s.threadListItem.id);
   const threadRunning = useAuiState((s) => s.thread.isRunning);
   const running = stop ? stop.running : threadRunning;
+  const stopping = useStopping();
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     holdImeEnter(event); // Safari 选字结束的回车（keyCode 229）不发送，lib/ime.ts
-    if (event.key !== "Escape" || !running || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (event.key !== "Escape" || !running || stopping || event.nativeEvent.isComposing || event.defaultPrevented) return;
     event.preventDefault();
     if (stop) stop.onStop();
     else void stopRun(thread);
@@ -755,13 +756,16 @@ const ComposerQueue: FC = () => (
 /** 停止键：真正的打断，消息留在对话里、字不放回输入框（不经组件库的 cancelRun，stop-run.ts）。onStop：调用方自己的停止（实操停这一批）。 */
 const StopButton: FC<{ onStop?: () => void }> = ({ onStop }) => {
   const thread = useAuiState((s) => s.threadListItem.id);
+  const stopping = useStopping();
+  const label = stopping ? run.stopping : t("stop");
   return (
     <button
       type="button"
       className="aui-composer-cancel cc-send"
       data-stop=""
-      aria-label={t("stop")}
-      title={t("stop")}
+      disabled={stopping}
+      aria-label={label}
+      title={label}
       onClick={() => (onStop ? onStop() : void stopRun(thread))}
     >
       <SquareIcon className="aui-composer-cancel-icon fill-current" />

@@ -36,6 +36,7 @@ import { watchList } from "./list-sync";
 import { NewChatSend } from "./new-chat-send";
 import { createSendQueue } from "./send-queue";
 import { attemptSend, attemptStop, clearStopFailure, type ComposerLike, noteRefusedFile, noteUnavailable, sendLanded } from "./send-failure";
+import { isStopping } from "./progress";
 import { registerStop } from "./stop-run";
 import { sessionListAdapter } from "./session-list-adapter";
 import {
@@ -298,6 +299,14 @@ export function useActiveSessionSnapshot(): ControllerSnapshot & { sessionId: st
   const controller = sessionId ? getSessionController(sessionId) : null;
   const snapshot = useControllerSnapshot(controller);
   return { ...snapshot, sessionId };
+}
+
+const NO_SUBSCRIBE = () => () => {};
+/** 代录点了停止、手上这张还没录完（12-23 D-27）：停止键不能再点，状态行写「正在停止」。只取这一个值，回复每来一段不重画输入框。 */
+export function useStopping(): boolean {
+  const id = useShownSessionId();
+  const controller = id ? getSessionController(id) : null;
+  return useSyncExternalStore(controller?.subscribe ?? NO_SUBSCRIBE, () => !!controller && isStopping(controller.getSnapshot()));
 }
 
 /** 打开对话停在哪儿要用的（thread.tsx 的 useSettleOnOpen、lib/follow-scroll.ts）：这一轮在跑时它的提问的消息编号，状态核对过没有。

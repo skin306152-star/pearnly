@@ -7,6 +7,10 @@
 import { co, op, run } from "@/i18n";
 import type { OperatorEnd, ProgressEvent } from "./events";
 
+/** 点了停止、手上这张还没录完（12-23 D-27）：状态行写「第 n/N 张 · 正在停止」，停止键不能再点。 */
+export const STOPPING = "stopping";
+export const isStopping = (state: { progress: ReadonlyMap<string, ProgressEvent> }): boolean => state.progress.get("")?.label === STOPPING;
+
 /** 服务端时间 → 毫秒（解析不了回 null）。 */
 const ms = (iso: string | null | undefined) => {
   const at = Date.parse(String(iso ?? "").replace(/(\.\d{3})\d+/, "$1"));
@@ -52,6 +56,8 @@ export function progressText(event: Pick<ProgressEvent, "done" | "total" | "labe
       return run.checkingPages(Math.min(done, total), total);
     case "queued":
       return run.queued;
+    case STOPPING:
+      return [total > 0 ? op.nth(Math.min(done + 1, total), total) : "", run.stopping].filter(Boolean).join(" · ");
     case "blocked":
       return [event.detail, co.ledger.code.result_unknown].filter(Boolean).join(" · ");
     default: {

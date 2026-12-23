@@ -374,7 +374,7 @@ def _conclude(doc) -> None:
 def _reopen(doc) -> None:
     """要人处理的任务里，结果不明的那张在单据页又交回去核了：任务回到等电脑。"""
     if doc.status == "attention" and any(row.state in OPEN_STATES for row in doc.get("documents") or []):
-        doc.status, doc.finished_at = "queued", None
+        doc.status, doc.finished_at, doc.stopping_at = "queued", None, None
 
 
 def _wrap_up(doc) -> None:
@@ -508,6 +508,7 @@ def push_control(name, action: str, doc_ids) -> dict:
             # 照旧把停止交给那台电脑（12-22 流程 cc.operator.stop：清了指令、任务却还在录，电脑收不到停止）
             _save(doc)
             return {"queued": [], "computer": doc.computer or ""}
+        doc.stopping_at = now_datetime()  # 手上这张录完才停：对话当场显示正在停止（12-23 D-27），再交、收尾就不看它了
     else:
         known = {row.doc_id for row in doc.get("documents") or []}
         wanted = [str(d) for d in doc_ids or [] if str(d) in known]
@@ -616,6 +617,7 @@ def _resubmit(doc, rows, answers=None, again=()) -> None:
         else:
             row.state = "not_done"  # 等电脑的那张再交时停下了（要人选等）：同交单当场没收
             row.reason = str(result.get("reason") or result.get("status") or "")[:REASON_MAX]
+    doc.stopping_at = None  # 又交出去了：先前那次停止到此为止（点停止时还排着的都已撤回，不会走到这里）
     # 没有另交、因为已有一件：在排的照实写排队，已写成的写已入账与单号，不记成没录成
     _refresh(doc, [row for row in rows if row.state == "not_done" and row.reason == ALREADY_QUEUED])
     if any(row.state == "queued" for row in rows) and doc.status in ("attention", "finished", "stopped"):

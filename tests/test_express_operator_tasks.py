@@ -526,6 +526,22 @@ class TaskTests(unittest.TestCase):
         self.statuses = {"h1": {"state": "saved", "docnum": "RR1"}}
         self.assertEqual(self.tasks.settle(name)["documents"][0]["state"], "not_done")
 
+    def test_a_stop_while_one_is_in_hand_is_noted_until_it_is_handed_in_again(self):
+        # 12-23 D-27：点停止后手上这张录完才停，对话要当场看得出收到了（`feed` 按 stopping_at 写「正在停止」）
+        name = self._started()
+        doc = next(row for row in self.state["rows"] if row["name"] == name)
+        self.withdrawn = {"h1": "writing", "h2": "withdrawn"}
+        self.tasks.push_control(name, self.tasks.STOP, [])
+        self.assertTrue(doc["stopping_at"])
+        self.statuses = {"h1": {"state": "saved", "docnum": "RR1"}, "h2": {"state": "not_done", "reason": self.tasks.STOPPED_REASON}}
+        self.assertEqual(self.tasks.settle(name)["status"], "attention")
+        self.tasks.resume(name)
+        self.assertFalse(doc["stopping_at"])                      # 点了继续：不再说正在停止
+        self.withdrawn = {"h2": "withdrawn"}
+        self.statuses = {}
+        self.tasks.push_control(name, self.tasks.STOP, [])        # 手上没有在录的：当场就停了，没有「正在停止」
+        self.assertFalse(doc["stopping_at"])
+
     def test_all_entered_finishes_and_a_cancelled_one_stops(self):
         first = self.tasks.create("CO-1", "2026-10")
         self.tasks.attach(first["name"], [{"doc_id": "h1", "status": "sent"}], {}, "", None)
