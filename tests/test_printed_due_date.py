@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "apps/pearnly_core"), str(ROOT / "companion/src")]
+sys.path[:0] = [str(ROOT / "apps/pearnly_core"), str(ROOT / "apps/pearnly_erp_portal"), str(ROOT / "companion/src")]
 from companion import guided_keys, payload_contract  # noqa: E402
 from pearnly_core.express_operator import contracts as operator  # noqa: E402
 from pearnly_core.express_rules.push.mapper import build_express_payload  # noqa: E402
@@ -73,6 +73,35 @@ class DueDate(unittest.TestCase):
             self.assertNotIn("due_date_be", plain)
             self.assertEqual(plain["payload_version"], 16)
             self.assertTrue(supports(Peer(payload_version=26), plain["payload_version"]))
+
+    def test_an_erp_purchase_sends_the_due_date_someone_typed_and_never_the_form_default(self):
+        """ERP 采购单（12-23，D-01 / D-10）：表单带的默认到期日不下发；人填的随单写账，直写 21、代录 27，现结的不带。"""
+        from pearnly_erp_portal.express import contracts
+        from pearnly_erp_portal.purchasing import amendment
+
+        batch = {"id": "b", "index": 1, "total": 1}
+        for given, paid, want in ((1, False, "700114"), (0, False, None), (None, False, None), (1, True, None)):
+            stored = amendment.with_due_mark({"due_date": "2027-01-14", **({} if given is None else {"due_given": given})})
+            self.assertNotIn(amendment.DUE_GIVEN, stored)
+            body = contracts.document(
+                ref="PI-1", direction="purchase", doc_date="2026-12-15", number="IV-1", company={"tax_id": "0105548082417", "branch": ""},
+                party={"name": "บริษัท ทดสอบ จำกัด", "tax_id": "0105546015062", "branch": "00000"}, paid=paid, has_vat=True, total="107.00",
+                vat="7.00", lines=[{"name": "ปูน", "qty": 1, "amount": 100, "stock": False}], due=amendment.due_of(stored))
+            fields = contracts.pages(body)[0]["fields"]
+            made = build_express_payload({"id": "h", "invoice_date": fields["date"], "invoice_no": "IV-1", "total_amount": "107.00",
+                                          "direction": "purchase", "fields": fields}, config=CONFIG, today=TODAY)
+            self.assertTrue(made.ok, made)
+            self.assertEqual((made.payload["doctype"], made.payload.get("due_date_be")), ("HP" if paid else "RR", want))
+            sent = operator.for_operator(made.payload, batch)
+            self.assertEqual((sent.get("due_date_be"), sent["payload_version"]), (want, 27 if want else 16))
+
+    def test_a_due_date_typed_on_a_recognised_document_keeps_its_other_marks(self):
+        from pearnly_erp_portal.purchasing import amendment
+
+        review = '{"codes":["x"],"total":107.0,"due":"2027-01-14"}'
+        for due, want in (("2027-02-01", {"codes": ["x"], "total": 107.0, "due": "2027-02-01"}), ("", {"codes": ["x"], "total": 107.0})):
+            stored = amendment.with_due_mark({"due_date": due, "due_given": 1, "ocr_review": review})
+            self.assertEqual((json.loads(stored["ocr_review"]), amendment.due_of(stored)), (want, due))
 
     def test_the_review_card_shows_it_and_marks_an_impossible_one(self):
         from pearnly_core.write_precheck import review
