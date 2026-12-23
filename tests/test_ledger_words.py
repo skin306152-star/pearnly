@@ -91,6 +91,18 @@ class Reasons(unittest.TestCase):
             self.assertIn('ledger_target === "mrerp" ? __("MR.ERP") : __("Express")', (ERP / "public/desk" / name).read_text(encoding="utf-8"), name)
 
 
+class NoBook(unittest.TestCase):
+    def test_the_list_reads_each_company_once_and_names_its_own_ledger(self):
+        """待处理列表：一家几百张单，账套名单只查一次；接 MR.ERP 的公司说 MR.ERP。"""
+        tree = ast.parse((ERP / "express/target.py").read_text(encoding="utf-8"))
+        body = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "no_book_texts")
+        called = {ast.unparse(call.func) for one in ast.walk(body) if isinstance(one, ast.Lambda)
+                  for call in ast.walk(one.body) if isinstance(call, ast.Call)}
+        self.assertEqual(called, {"catalog.no_book_text", "no_book_text"})  # 每行只拼那句话，不再查公司、读目录
+        for call in (call for one in ast.walk(body) if isinstance(one, ast.Lambda) for call in ast.walk(one.body) if isinstance(call, ast.Call)):
+            self.assertIn("books", ast.unparse(call))
+
+
 class Locked(unittest.TestCase):
     def test_a_record_read_from_mrerp_says_mrerp_maintains_it(self):
         from unittest import mock
