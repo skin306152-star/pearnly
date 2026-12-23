@@ -154,6 +154,18 @@ class Stepped(shared.Harness):
         self.drain(job)
         self.assertEqual(self.db.rows[job]["status"], "done")
 
+    def test_the_next_turn_is_queued_only_after_the_lock_is_let_go(self):
+        held = []
+
+        def enqueue(method, **options):
+            if options["turn"]:
+                with stepped._alone(service.path_of(options["job"])) as lock:
+                    held.append(lock is None)
+            self.queued.append((method, options))
+        with patch.object(service.frappe, "enqueue", enqueue):
+            self.drain(self.order())
+        self.assertEqual(held, [False])
+
     def test_one_still_being_made_is_left_alone(self):
         job, _lost = self.begun()
         self.silence(job)
