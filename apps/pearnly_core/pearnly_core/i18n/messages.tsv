@@ -1308,3 +1308,4 @@ undue input VAT	未到期进项税	ภาษีซื้อ-ยังไม่�
 undue output VAT	未到期销项税	ภาษีขาย-รอเรียกเก็บ	期日未到来の仮受付加価値税	express.account.use.deferred_output_vat
 receivable	应收	ลูกหนี้	売掛金	express.account.use.receivable
 Address of {0} exceeds the Express fields. Not entered: {1}	{0} 的地址超出 Express 栏位长度，未写入：{1}	ที่อยู่ของ {0} ยาวเกินช่องของ Express ส่วนที่ไม่ได้บันทึก: {1}	{0} の住所が Express の欄に収まりません。未入力：{1}	push.address_cut
+Not enough storage space. The export could not be created.	存储空间不足，导出文件生成失败。	พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้	保存容量が不足しているため、エクスポートファイルを作成できませんでした。

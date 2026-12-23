@@ -11,4 +11,4 @@ def status(job):
 
 @frappe.whitelist(methods=["GET"])
 def download(job):
-    service.download(job)
+    return service.download(job)  # 大文件回分段响应，其余照旧放进原生下载响应（回 None）
