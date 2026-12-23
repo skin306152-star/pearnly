@@ -56,7 +56,8 @@
 		let selection = null;
 
 		// 填税号 → 点查询 → 抬头 / 税号 / 地址带出来（与供应商页同一套写法、同一个接口）。
-		async function lookup_tax(form) {
+		// vat_only：接了账本的公司，名称、地址以账本为准，只回填「增值税登记户」这一格，其余一格都不碰（12-24 D-72）。
+		async function lookup_tax(form, vat_only = false) {
 			const tax_id = form.get_value("tax_id");
 			if (!String(tax_id || "").replace(/\D/g, "").length) {
 				frappe.msgprint(t("company.lookup.needTaxId"));
@@ -74,6 +75,11 @@
 					return;
 				}
 				const data = result.data || {};
+				if (vat_only) {
+					await form.set_value("vat_registered", "yes");
+					p.success(t("company.lookup.found", data.name || data.tax_id || ""), null);
+					return;
+				}
 				await form.set_value("tax_id", data.tax_id || tax_id);
 				await form.set_value("company_name", data.name || form.get_value("company_name") || "");
 				await form.set_value("address", data.address || form.get_value("address") || "");
@@ -459,9 +465,9 @@
 				f("short_name", "company.field.shortName", "Data",
 					{default: data.short_name || "", ...ro}),
 				f("tax_id", "company.field.taxId", "Data", {default: data.tax_id || "", ...ro}),
-				// 接了 Express 的公司名称、地址以 Express 为准：不给按税号查税务局回填
-				...(data.can_lookup && !data.express_locked ? [f("lookup", "company.lookup.action", "Button",
-					{click: () => lookup_tax(form)})] : []),
+				// 接了 Express 的公司名称、地址以 Express 为准：查税务局只回填登记户那一格
+				...(data.can_lookup ? [f("lookup", "company.lookup.action", "Button",
+					{click: () => lookup_tax(form, Boolean(data.express_locked))})] : []),
 				f("branch", "company.field.branch", "Data", {default: data.branch || "", ...ro}),
 				f("vat_registered", "company.field.vatRegistered", "Select",
 					{options: VAT_OPTIONS, default: data.vat_registered || "", ...ro}),

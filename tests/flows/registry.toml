@@ -3336,6 +3336,19 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.pos.day-vat-state"
+title = "ERP 收银日汇总：没记增值税登记户的公司，夜里查得到就自动记，查不到停下问人一次并记住（12-24 D-72）"
+module = "scripts/flows/erp_pos_day_vat_state.py"
+start = "/desk/pearnly-cashier"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/pos_day.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company.py",
+]
+
+[[flow]]
 id = "erp.pos.day-item-unit"
 title = "ERP 收银日汇总：新物料的单位没人写过就停下选一次、选过都照用；按包装卖的新物料换成基本单位交（12-23）"
 module = "scripts/flows/erp_pos_day_item_unit.py"
