@@ -524,13 +524,15 @@ class Preflight:
                 passed.append(f"{title}：{row['evidence']}")
             elif row.get("status") == "waived" and all(str(row.get(field) or "").strip() for field in WAIVER_FIELDS):
                 waived.append(f"{title} —— **已豁免（{row['by']} {row['date']}）**，{row['todo']}；原话「{row['quote']}」；范围：{row['scope']}")
+            elif row.get("status") == "failed":
+                open_.append(f"{title}（**跑过、没过**：{row.get('evidence') or '没写结果'}）")
             else:
                 open_.append(title + ("（登记没写全，不算）" if row else ""))
         if open_:
             before = self.previous_release()
             if not held and before and self.ocr_fingerprint(before, paths) == mine:
                 return INHERIT, f"识别代码与上一个发布标记 {before[:9]} 相同（指纹 {mine}）"
-            return MISS, f"识别代码改了（指纹 {mine}），没有结果也没有豁免：" + "、".join(open_)
+            return MISS, f"识别代码改了（指纹 {mine}），没过，或没有结果也没有豁免：" + "、".join(open_)
         if waived:
             return WAIVED, "；".join(waived + passed)
         return SAT, f"指纹 {mine}；" + "；".join(passed)
