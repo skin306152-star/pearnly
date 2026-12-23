@@ -108,6 +108,12 @@ def subject_name(kind, subject, label) -> str:
     return remembered.subject_text(found, _)
 
 
+def _account_group(kind, subject) -> dict:
+    """收入科目与费用科目是同一类，页面按它分开写标题。"""
+    group = remembered.account_group(kind, subject)
+    return {"account_group": group} if group else {}
+
+
 def _year_of(sets) -> dict:
     return {(item["connection"], item["key"].casefold()): item.get("year_label") or "" for item in sets}
 
@@ -126,7 +132,7 @@ def merge_express(rows, connection, years) -> list:
             "_tax": tax_in(row["subject"]),
             **({"direction": str(row["subject"]).split("|")[0]} if row["kind"] == "party" else {}),
             "subject_label": subject_name(row["kind"], row["subject"], row.get("label")),
-            **({"account_group": account_group} if (account_group := remembered.account_group(row["kind"], row["subject"])) else {}),
+            **_account_group(row["kind"], row["subject"]),
             "value": row.get("value") or "", "editable": row["kind"] in EDITABLE,
             "year_label": years.get((connection, str(row.get("account_set") or "").casefold()), ""),
             "set_by": row.get("chosen_by") or "", "set_at": str(row.get("chosen_at") or ""), "merged": 1,
@@ -308,6 +314,7 @@ def rule_rows(company) -> list:
         out.append({"key": encode("rule", row["id"]), "source": "rule", "kind": row["kind"], "_tax": tax_in(row["subject"]),
                     **({"direction": str(row["subject"]).split("|")[0]} if row["kind"] == "party" else {}),
                     "subject_label": subject_name(row["kind"], row["subject"], row["subject_label"]), "value": row["value"],
+                    **_account_group(row["kind"], row["subject"]),
                     "value_label": value_label(row["kind"], row["value"]) or row["value_label"] or row["value"],
                     "editable": row["kind"] in EDITABLE, "branch": row["branch"], "year_label": "",
                     "set_by": row["set_by"], "set_at": row["set_at"], "merged": 1})
