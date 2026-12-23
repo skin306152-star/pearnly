@@ -18,6 +18,26 @@
 		const state = {page, doc, defaults, editable, amended_from, intake, can_write: frappe.model.can_write("Purchase Document"),
 			attachments: (doc.attachments || []).map(row => ({...row})), request_id: frappe.utils.get_random(32),
 			form: null, lines: [], ready: false, busy: false, disposed: false, revision: 0};
+		state.slip_vat = doc.slip_vat || null; // LINE / 网页拆单收的票在这里打开：还没答的「抵不抵」一并带来
+		// 小票、没读到买方的税票抵不抵（12-23）：识别后弹一次，结果落到 Tax Invoice 勾选；关掉没答的，提交时再问，不答不提交
+		state.ask_vat = () => new Promise(resolve => {
+			const slip = state.slip_vat;
+			if (!slip?.ask || slip.answered) return resolve(true);
+			const dialog = p.dialog(__(slip.why), [u.field("choice", "guide.q.vat", "Select", {reqd: 1, default: slip.value || "",
+				options: [{value: "", label: ""}, ...["claim", "expense"].map(value => ({value, label: __(`guide.option.vat.${value}`)}))]})],
+			__("Save"), async ({choice}) => {
+				const spare = state.lines.filter(line => line.form.get_value("description") === slip.line
+					&& Math.abs(Number(line.form.get_value("unit_price")) - Number(slip.vat)) < 0.01);
+				if (choice === "claim") spare.forEach(line => state.remove_line(line));
+				else if (slip.adds_line && !spare.length)
+					await state.add_line({item_type: "service", description: slip.line, qty: 1, unit_price: Number(slip.vat), vat_rate: 0});
+				slip.answered = choice;
+				await state.form.set_value("has_vat", choice === "claim" ? 1 : 0);
+				dialog.hide();
+				changes();
+			});
+			dialog.onhide = () => resolve(Boolean(slip.answered));
+		});
 		const changes = frappe.utils.debounce(async () => {
 			if (!state.ready || !editable || state.disposed) return;
 			const form = state.form, values = state.values(true);
@@ -218,6 +238,7 @@
 		};
 		if (editable) {
 			page.set_primary_action(__("Submit"), () => state.can_submit() && act(async () => {
+				if (!(await state.ask_vat())) return;
 				await state.party_choice.sync();
 				for (const line of state.lines) await line.choice.sync();
 				await state.follow_department?.settled();
@@ -265,7 +286,7 @@
 					state.source = result.source;
 					state.ocr_hash = result.image_sha256;
 					state.ocr_review = result.ocr_review; // 识别标记随提交带上；票面合计（上面已填）此后显示
-					state.slip_vat = result.slip_vat || null; // 抵不抵：勾选已按记过的答案 / Express 历史带出，提交时服务端按勾选定
+					state.slip_vat = result.slip_vat || null; // 抵不抵：记过答案的已算好；没记过的下面弹一次，提交时服务端按勾选定
 					form.set_df_property("printed_total", "hidden", 0);
 					if (result.lines) await state.set_lines(result.lines);
 					state.ocr_complete = true;
@@ -275,6 +296,7 @@
 					p.trade.mark_unsettled(form, result); // 识别定不下来的格框出来（改了就去掉）
 					changes(); state.sync_entry();
 					layout.navigate("information");
+					await state.ask_vat();
 					await state.party_choice.require(several, result.supplier_tax_id); // 同税号几个供应商档：供应商栏留空聚焦
 				} catch (error) { globalThis.pearnlyCaught?.(error, "purchase-form");
 					state.ocr_failed = true;
@@ -340,6 +362,7 @@
 		state.ready = true; state.sync_entry();
 		if (editable) changes();
 		// LINE 卡片「编辑」打开、同税号几个对方档还没选（服务端 `intake.open_for_edit` 的 `party_several`）：栏留空聚焦
+		if (editable) await state.ask_vat();
 		if (editable && doc.party_several) await state.party_choice.require(true, doc.supplier_tax_id);
 		return () => {state.disposed = true; cleanup_entry(); preview.destroy(); layout.destroy(); attachment_list?.destroy();};
 	};

@@ -13,14 +13,28 @@ import frappe
 from frappe import _
 
 from pearnly_core.account import line_login
-from pearnly_core.express_rules.push import doc_sanity
-from pearnly_core.tax_documents import codes as tax_codes, unsure
+from pearnly_core.tax_documents import codes as tax_codes, payment_terms, unsure
 
 COLORS = {"purchase": "#16873E", "sales": "#B11B50"}
 PAYMENTS = {"cash": "Cash", "credit": "Credit", "transfer": "Transfer", "promptpay": "PromptPay",
             "cheque": "Cheque", "card": "Card"}
 # 一张气泡的 JSON 有大小上限（LINE 30 KB）：明细按实际大小列，放不下的报「还有 N 项」（ERP 同法）。
 MAX_BYTES = 28 * 1024
+
+
+def _payment(fields, direction, target) -> str:
+    """票面写明的付款方式（认法只有 `tax_documents.payment_terms` 一份）；没写明的销售票写进账本的现 / 赊按票种定，照实写出来。写进去的
+    与卡上的同一个判定（12-23：卡上照抄票面「Card」，写进去却是赊销）。采购没写明的出卡前已问过；还没定的回空。"""
+    from pearnly_core.express_rules.push import payment
+
+    paid, source = payment.payment_verdict(fields, direction=direction)
+    if source == payment.SRC_EXPLICIT:
+        code = payment_terms.settled(fields, fields.get("document_type"))
+        return "credit" if not paid else "card" if code == "other" and payment_terms.is_card(fields.get("payment_method")) \
+            else code if code in PAYMENTS else "cash"
+    if direction != "sales" or target not in ("express", "mrerp"):
+        return ""
+    return "cash" if paid else "credit"
 
 
 def _money(value) -> str:
@@ -138,7 +152,10 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
     kind = doc_sanity.shown_type(fields)  # 判成借项 / 贷项的照判出来的写，和卡底原因、编辑页对得上（12-22）
     kinds = {**tax_codes.LABELS, **tax_codes.NOTE_LABELS}
     # 这张单上人定的 > 出卡前答过的 / 这家记住的（``pending["payment"]``，`line.ask._final`；记在账套里、不在票面上，12-22）> 票面写的
-    payment = fields.get("posting_payment_manual") or pending.get("payment") or fields.get("payment_method")
+    payment = fields.get("posting_payment_manual") or pending.get("payment") or _payment(fields, direction, record.get("intake_target"))
+    total = fields.get("total_amount") or record.total_amount
+    # 税额并进成本的写要记的数（`line.ask._final`，12-23）；付款方式写判出来的结果，不照抄票面的字
+    subtotal, vat = (total, "0") if pending.get("vat_expensed") else (fields.get("subtotal"), fields.get("vat"))
     party = "buyer" if direction == "sales" else "seller"
     flagged = unsure.card_rows(fields.get(unsure.KEY), party, fields)  # 识别拿不准、还是读出值的行（共用 `tax_documents.unsure`）
     body = [
@@ -158,9 +175,9 @@ def _card(record, pending, shown, labels=None, answered=(), stop=""):
         _separator(),
         _items(items, shown),
         _separator(),
-        _kv(_("Subtotal"), _money(fields.get("subtotal")), unsure_row="subtotal" in flagged),
+        _kv(_("Subtotal"), _money(subtotal), unsure_row="subtotal" in flagged),
         _kv(_("Discount"), _money(fields.get("discount")) if fields.get("discount") not in (None, "", "0", 0) else "-"),
-        _kv(_("VAT"), _money(fields.get("vat")), unsure_row="vat" in flagged),
+        _kv(_("VAT"), _money(vat), unsure_row="vat" in flagged),
         _kv(_("WHT amount"), _money(fields.get("wht_amount")) if fields.get("wht_amount") not in (None, "") else "-"),
         _kv(_("Document total"), _money(fields.get("total_amount") or record.total_amount), accent=accent,
             unsure_row="total" in flagged),

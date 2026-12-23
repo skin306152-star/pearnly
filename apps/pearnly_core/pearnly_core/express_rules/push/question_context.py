@@ -24,6 +24,8 @@ from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, R
                                                        norm_name, supplier_subject, without_blank_lines)
 from pearnly_core.tax_documents.amounts import quantity
 
+from pearnly_core.tax_documents.rules import REVIEW_TAX_INVOICE_WITHOUT_BUYER
+
 TICKET, BATCH, PARTY, BOOK = "ticket", "batch", "party", "book"
 SCOPES = (TICKET, BATCH, PARTY, BOOK)
 # 只管这一张的类（同 `write_precheck.contracts.PER_DOCUMENT_KINDS`；纯规则层不反向依赖写账前置，测试守两边一致）
@@ -106,6 +108,8 @@ def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direct
     direction = "sales" if direction == "sales" else "purchase"
     if kind == "party":
         who = "customer" if direction == "sales" else "supplier"
+        if item.get("missing"):
+            return "choice.why.customer_missing"  # 销售票没读到客户（12-23）
         reason = "several" if item.get("record_subject") else "similar" if item.get("similar") else "branch"
         return f"choice.why.{who}_{reason}"
     if kind == "item":
@@ -116,8 +120,8 @@ def why_key(item: Mapping[str, Any], fields: Optional[Mapping[str, Any]], direct
         return "choice.why.account_line" if _line(item, fields or {}, direction) else "choice.why.account_party"
     if kind == "service_vat" and direction == "sales":
         return "choice.why.service_vat_sales"  # 进项那句说的是赊购单（12-18 起销项各入口都问）
-    if kind == UNIT and item.get("existing"):
-        return "choice.why.unit_existing"  # 已有物料、票面单位不是它的单位（12-22）
+    if kind == "vat" and item.get("undecided") == REVIEW_TAX_INVOICE_WITHOUT_BUYER:
+        return "choice.why.vat_buyer"  # 完整税票没读到买方（12-23）；票种认不出的照用小票那句
     found = _WHY_FIXED.get(kind)
     return f"choice.why.{found}" if found else ""
 
