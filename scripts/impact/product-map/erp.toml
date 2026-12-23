@@ -957,7 +957,7 @@ kind = "nav-page"
 anchor = "nav:erp:pearnly-purchase"
 where = "侧栏「pearnly-purchase」"
 cc = ["erp_list_documents"]
-tests = ["flow:erp.document.express", "flow:erp.purchase.create", "flow:erp.purchase.due-date", "flow:erp.express.service_vat", "impact:erp.page.purchase", "impact:erp.detail.purchase.draft", "impact:erp.detail.purchase.submitted", "impact:erp.detail.purchase.void", "impact:erp.purchase.detail.not-permitted"]
+tests = ["flow:erp.undecided", "flow:erp.document.express", "flow:erp.purchase.create", "flow:erp.purchase.due-date", "flow:erp.express.service_vat", "impact:erp.page.purchase", "impact:erp.detail.purchase.draft", "impact:erp.detail.purchase.submitted", "impact:erp.detail.purchase.void", "impact:erp.purchase.detail.not-permitted"]
 
 [[row]]
 id = "erp.desk.pearnly-sales"
@@ -1512,7 +1512,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Payment"
 where = "pearnly-purchase 页头「Payment」"
 cc_na = "付款先不做（用户 11-12 定，覆盖总表 not_now 行）"
-tests = ["flow:erp.purchase.actions"]
+tests = ["flow:erp.undecided", "flow:erp.purchase.actions"]
 
 [[row]]
 id = "erp.desk.pearnly-purchase.action.Print"
@@ -1533,7 +1533,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-purchase:Submit"
 where = "pearnly-purchase 页头「Submit」"
-tests = ["flow:erp.purchase.create"]
+tests = ["flow:erp.undecided", "flow:erp.purchase.create"]
 
 [[row]]
 id = "erp.desk.pearnly-purchase.action.substitute_receipt"
