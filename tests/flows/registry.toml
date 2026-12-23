@@ -5802,6 +5802,50 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.page-filter-lists"
+title = "ERP 页头筛选的下拉点开后整张看得见，不被下面的页签、表头盖住：全部页面逐个点开（用户 12-23）"
+module = "scripts/flows/desk_page_filter_lists.py"
+product = "erp"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/work.css",
+]
+
+[[flow]]
+id = "cowork.page-filter-lists"
+title = "Cowork 页头筛选的下拉点开后整张看得见，不被下面的页签、表头盖住：全部页面逐个点开（用户 12-23）"
+module = "scripts/flows/desk_page_filter_lists.py"
+product = "cowork"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/work.css",
+]
+
+[[flow]]
+id = "dms.page-filter-lists"
+title = "DMS 页头筛选的下拉点开后整张看得见，不被下面的页签、表头盖住：全部页面逐个点开（用户 12-23）"
+module = "scripts/flows/desk_page_filter_lists.py"
+product = "dms"
+start = "/desk/pearnly-home"
+user = "admin"
+datasets = ["old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/public/desk/product.css",
+  "apps/pearnly_core/pearnly_core/public/desk/select.js",
+]
+
+[[flow]]
 id = "cowork.intake.submit-expense-after-item"
 title = "Cowork 录入编辑页「提交」：采购票物料题答「记费用」才出费用科目题，选「新建」不出、不必填（12-22）"
 module = "scripts/flows/cowork_intake_submit_expense_after_item.py"

@@ -127,6 +127,16 @@ class NativeDeskContract(unittest.TestCase):
         for driver in ('scripts/regression/ui_steps.mjs', 'scripts/smoke/drive.mjs'):
             self.assertIn('expression: HEAD_MENU_NOT_LAST', (ROOT/driver).read_text())
 
+    def test_page_filter_lists_share_one_layer_rule(self):
+        # 用户 2026-12-23：页头筛选的下拉被吸顶页签盖住。09-27 那次只按页面名写给 Cowork 看板，复制到 ERP 换了页面名就不生效：
+        # 规则只在共用样式里写一条，产品样式不再按页面写。真浏览器里量有没有被盖住在流程 `*.page-filter-lists`。
+        skin = (ROOT/'apps/pearnly_core/pearnly_core/public/desk/product.css').read_text()
+        self.assertIn('body.pearnly-product-desk .page-form .awesomplete > ul {\n\tz-index: 6;\n}', skin)
+        for path in (ROOT/'apps').glob('*/*/public/desk/**/*.css'):
+            css = re.sub(r'/\*.*?\*/', '', path.read_text(), flags=re.DOTALL)
+            with self.subTest(path=path.name):
+                self.assertNotRegex(css, r'#page-[\w-]+[^{}]*awesomplete')
+
     def test_only_ticket_based_line_editor_and_account_keep_standalone_routes(self):
         source = (ROOT/'frontend/src/router.ts').read_text()
         # 三个都是 LINE 一次性票据页：编辑草稿、账号、扫身份证（2026-10-04）。
