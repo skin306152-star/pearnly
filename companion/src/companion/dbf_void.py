@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -443,6 +444,42 @@ def _lot_size(remaining: list, head: str) -> Decimal:
     return Decimal("Infinity")
 
 
+def _count_moved_place(account_dir: Path, key, now: stock_chain.Chain, chain_rows: List[dict], remaining: list, docnum: str,
+                       method: str) -> bool:
+    """盘点写入时动没动这个仓的链。12-23 起照原生动（``dbf_stock`` 走 ``stock_costing``）；以前的 CC 只动仓结存、期货值与主档，
+    仓链三栏和 LOCVAL 都没动，作废也就不回它们。
+
+    盘亏行一看便知：新写法照原生记 ``;``，旧写法记 ``:``。只有盘盈的单：平均成本的新写法把链头换成本单的批，之后的行又会记下它；
+    先进先出的当前批两种写法都不动，看 LOCVAL——旧写法没加，正好比这个仓的期初加各期货值少本单这一笔。"""
+    counts = [row for row in chain_rows if row["POSOPR"] in (S.STCRD_POSOPR_COUNT, S.STCRD_POSOPR_COUNT_LOSS)]
+    if any(row["POSOPR"] == S.STCRD_POSOPR_COUNT_LOSS for row in counts):
+        return True
+    if any(row["qty"] < 0 for row in counts):
+        return False
+    if _own_lot(now.head, docnum) or any(_own_lot(entry[7], docnum) for entry in remaining if entry[7]):
+        return True
+    if method != stock_chain.FIFO:
+        return False
+    main = account_rules.main_location(account_dir)
+    value = sum((row["value"] for row in counts if (row["STKCOD"], row["LOCCOD"] or main) == key), Decimal(0))
+    return not value or abs(_place_value_gap(account_dir, key) + value) > Decimal("0.01")
+
+
+def _place_value_gap(account_dir: Path, key) -> Decimal:
+    """这个仓的 LOCVAL 减去「期初 + 各期货值」（原生两边相等）。没有这一行回 0。"""
+    table = stock_location._open(account_dir, stock_location.TABLE, dbf.READ_ONLY)
+    if table is None:
+        return Decimal(0)
+    try:
+        names = [name for name in (field.upper() for field in table.field_names) if name == "BEGVAL" or re.fullmatch(r"VAL\d+(NY)?", name)]
+        for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0]}):
+            if (_text(rec, "STKCOD"), _text(rec, "LOCCOD")) == key:
+                return _dec(rec["LOCVAL"]) - sum((_dec(rec[name]) for name in names), Decimal(0))
+    finally:
+        table.close()
+    return Decimal(0)
+
+
 def _same_chain(one: stock_chain.Chain, other: stock_chain.Chain) -> bool:
     return abs(one.bal - other.bal) <= Decimal("0.0001") and abs(one.val - other.val) <= Decimal("0.01")
 
@@ -480,10 +517,11 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
     # 主档链只回没记着仓链的那些行（记着仓链的行写入时是把主档设成仓链、不按差额动主档）；先回主档、再让仓链抄主档，
     # 同一件存货既有记链的仓又有没记链的仓（老账套部分存货）时，主档最后跟仓链走，与写入时一致
     for key, now in sorted(before.items(), key=lambda item: item[0][1] is not None):
-        # 盘点的行写入时不动仓链（只动仓结存与主档），作废也不回仓链：分仓链只回非盘点的行，盘点行的主档由 _restore_masters 按差额回
+        # 旧写法的盘点写入时不动仓链（只动仓结存与主档），作废也不回仓链，主档由 _restore_masters 按差额回；新写法同其他单（12-23）
+        counted = key[1] is not None and _count_moved_place(account_dir, key, now, chain_rows, remaining[key], docnum, methods[key[0]])
         rows = [row for row in chain_rows if row["STKCOD"] == key[0]
                 and ((row["STKCOD"], row["LOCCOD"] or main) not in before if key[1] is None
-                     else (row["LOCCOD"] or main) == key[1] and row["POSOPR"] != S.STCRD_POSOPR_COUNT)]
+                     else (row["LOCCOD"] or main) == key[1] and (counted or row["POSOPR"] != S.STCRD_POSOPR_COUNT))]
         if not rows:
             if key[1] is not None and any(row["STKCOD"] == key[0] and (row["LOCCOD"] or main) == key[1] for row in chain_rows):
                 master_from[key[0]] = now  # 只有盘点行：仓链没动，主档重抄它（盘盈写入时把主档批号换成了本单的批）

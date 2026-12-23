@@ -811,8 +811,10 @@ STCRD_POSOPR_ADJUST = "8"
 # （11-18 服务器测试账套实录 JU0000001 / PI0000001，docs/work/2026-11-18-stock-express-parity.md 2.4 D3）。10-25 S 盘真账样本里也有
 # 增加行写 "8" 的（来源未查清），以界面原生录入为准。
 STCRD_POSOPR_RECEIVE = "1"
-# 盘点调整 TK：Express 原生「ปรับปรุงยอดสินค้าตามที่ตรวจนับ」写 POSOPR ':'、FLAG 5（实录第 9 条 TK0000001）
+# 盘点调整 TK：Express 原生「ปรับปรุงยอดสินค้าตามที่ตรวจนับ」写 POSOPR ':'、FLAG 5（实录第 9 条 TK0000001）；
+# 单头恒是 ':'，明细盘盈 ':'、盘亏 ';'（12-23 69EXP\\NLTTEST 原生 TK2400001；以前 CC 盘亏也写 ':'）
 STCRD_POSOPR_COUNT = ":"
+STCRD_POSOPR_COUNT_LOSS = ";"
 STCRD_FLAG_COUNT = "5"
 # 仓间调拨 RL：每件一对，调出那行 4、调入那行 3（单头 STTRN 也是 4；实录 RL0000001–0000003，4.6 / 4.6b）
 STCRD_POSOPR_TRANSFER_OUT = "4"

@@ -188,15 +188,19 @@ def test_a_purchase_on_a_master_chain_left_negative_keeps_recording_zero_and_the
     assert (line["MREMBAL"], line["MLOTNUM"].rstrip()) == (0.0, "B/F")
 
 
-def test_voiding_a_count_loss_keeps_the_master_lot_since_count_rows_record_none(book):
-    """盘点的减少行不记批号（行上 MLOTNUM 空）：作废时主档批号留着现在的，不回成空（审查 11-25：以前按行回写把主档批号清空）。"""
-    for head in (TK_LOT, "-/F"):
+def test_voiding_a_count_loss_puts_the_master_lot_back_whether_or_not_the_row_records_it(book):
+    """盘亏行照原生记写前的批号（12-23 原生 TK2400001）；以前的 CC 不记，那种行作废时主档批号留着现在的，不回成空（审查 11-25）。"""
+    lot = "20261026:TK0000099     1"  # 写前那一批；不用 TK_LOT：夹具这张新单也编成 TK0000001
+    for head, old in ((lot, False), ("-/F", False), (lot, True), ("-/F", True)):
         isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", NEGALLOW="Y")
         _set_master(book, MLOTNUM=head, MREMBAL=5.0, MREMVAL=50.0, TOTBAL=5.0, TOTVAL=50.0, UNITPR=10.0)
         before = _master(book)
         res = _write(book, _entry("TK", [_line("ICE01", -2)]))
         assert res.ok, res.error
-        assert _rows(book, "STCRD", DOCNUM=res.docnum)[0]["MLOTNUM"].strip() == ""
+        assert _rows(book, "STCRD", DOCNUM=res.docnum)[0]["MLOTNUM"].strip() == head
+        if old:
+            _patch_rows(book, res.docnum, MLOTNUM="", POSOPR=":")
+            _set_master(book, MLOTNUM=head)  # 旧写法盘亏不碰主档批号
         assert _void(book, res.docnum, "TK", [{"code": "ICE01", "qty": "-2"}]).ok
         assert _master(book) == before
 
@@ -237,8 +241,8 @@ def test_voiding_an_older_cc_count_gain_that_recorded_the_linked_lot_finds_the_l
     assert _master(book) == before
 
 
-def test_voiding_a_count_in_a_book_costed_by_warehouse_leaves_the_warehouse_chain_alone(book):
-    """盘点的行写入时不动仓链（只动仓结存与主档）：作废也不回仓链、不动 LOCVAL，主档按差额回写前（101 本回放 T7HENG15：以前倒扣成 -84）。"""
+def test_voiding_a_count_in_a_book_costed_by_warehouse_puts_the_warehouse_chain_back(book):
+    """盘点再作废：仓链、LOCVAL 与主档都回写前（101 本回放 T7HENG15：以前倒扣成 -84）。旧写法的盘点见 ``test_count_lots``。"""
     acct = _by_place(book)
     first = _write(acct, _entry("JU", [_line("ICE01", 2, unit_cost="15")]))
     assert first.ok, first.error
@@ -353,11 +357,11 @@ def test_an_issue_on_a_master_chain_with_the_negative_mark_records_the_marked_lo
 
 
 def test_a_count_loss_on_a_master_chain_with_the_negative_mark_keeps_the_mark_through_a_void(book):
-    """盘点不走这条写法：盘亏行照旧不记批号（原生实录第 9 条没有盘亏行的批号，按原写法），作废后主档批号带标记原样留着。"""
+    """盘亏行同领用，记写前的批号、带「负」标记；作废后主档批号带标记原样留着。"""
     before = _marked_master(book, 5)
     res = _write(book, _entry("TK", [_line("ICE01", -2)]))
     assert res.ok, res.error
-    assert _rows(book, "STCRD", DOCNUM=res.docnum)[0]["MLOTNUM"].strip() == ""
+    assert _rows(book, "STCRD", DOCNUM=res.docnum)[0]["MLOTNUM"].strip() == "-/F"
     assert _void(book, res.docnum, "TK", [{"code": "ICE01", "qty": "-2"}]).ok
     assert _master(book) == before
 
