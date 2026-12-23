@@ -119,7 +119,7 @@ def base_unit(product_name, product, unit, strict=True, company=None, document=N
     if not factor or contracts.d(factor) <= 0:
         # 人给这件物料填过的换算（票面单位不在单位表里）；已过账的单（``document``）按过账那次的
         factor = ticket_units.posted_factor(document, product_name, unit) or ticket_units.factor_of(company, product_name, unit, base)
-    if (not factor or contracts.d(factor) <= 0) and (not strict or ticket_units.former_base(product_name, unit)):
+    if (not factor or contracts.d(factor) <= 0) and not strict:
         return base, contracts.d(1)
     if not factor or contracts.d(factor) <= 0:
         frappe.throw(frappe._("Unit {0} is not defined on {1}").format(unit, product.get("product_name") or product_name))
@@ -193,12 +193,12 @@ def document(name, ref, base=False) -> dict:
         if warehouse and warehouse not in warehouses:
             warehouses[warehouse] = book_match.warehouse_code(warehouse, doc.posting_date)
         # 行上可以是包装单位（箱 = 12；验收 10-25：原来按 1 写进 Express）：照行上单位交，带上 ERP 的换算率，CC 按 Express 主档换
-        stock_unit, factor = base_unit(line.product, product, line.unit, company=company)
+        stock_unit, factor = base_unit(line.product, product, line.unit, company=company, document=name)
         qty, unit, cost = contracts.d(line.qty), str(line.unit or "").strip() or stock_unit, contracts.d(line.unit_cost)
         if base:
             qty, unit, cost = qty * factor, stock_unit, cost / factor
         if not product.get("express_code"):  # 单位没人写过的让人选；以前抄了默认单位、后来选过的用选的（12-23 D-38）
-            unit = ticket_units.sent_unit(product, unit, line.product)  # loop-query: 只有抄了默认单位的旧行才查一次
+            unit = ticket_units.sent_unit(product, unit, line.product, name)  # loop-query: 只有抄了默认单位的旧行才查一次
         if doctype == COUNT and doc.direction == "out":
             qty = -qty  # 历史盘点生成的出库单（物料调整单的数量本来就带正负）
         # ``product``：ERP 商品（选存货、回填编码用），进载荷前去掉

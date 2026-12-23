@@ -40,13 +40,16 @@ def _product(product: str, *, allow_inactive=False):
     return doc
 
 
-def resolve_factor(product_doc, unit_name=None, company=None) -> tuple[str, object]:
+def resolve_factor(product_doc, unit_name=None, company=None, source=None) -> tuple[str, object]:
     """返回 (基准单位, 系数)。没给单位或就是基准单位 → 1；给了别的单位必须在该商品
     的单位表里，或这家公司的人给这件商品填过换算（`products.ticket_units`），否则报错（旧线上同样口径，避免随手写个单位就把数量算错）。
 
     基准单位是商品的**库存单位**（`base_unit`）—— 旧线上 `services/inventory/ledger.py`
     折算成 `base_unit` 落账，`unit` 只是默认售卖单位。库存单位没填才退回售卖单位，
     免得同一批数量被解释成另一个单位。
+
+    ``source``：这张单冲的原单（收银退货的原小票）。原单上的单位照原单过账那次的换算——人后来给物料选了单位、改了换算，退回来的仍是当时
+    那么多。别的单（含采购「修改」）写着没定义过的单位照旧报错，由人改单位，不按以前的单猜（12-24）。
     """
     base = (product_doc.base_unit or product_doc.unit or "").strip()
     if not unit_name or unit_name == base:
@@ -56,11 +59,10 @@ def resolve_factor(product_doc, unit_name=None, company=None) -> tuple[str, obje
             return base, contracts.factor(row.factor_to_base)
     from pearnly_erp_portal.products import ticket_units
 
-    told = ticket_units.factor_of(company, product_doc.name, unit_name, base)
+    told = ticket_units.posted_factor(source, product_doc.name, unit_name) or \
+        ticket_units.factor_of(company, product_doc.name, unit_name, base)
     if told:
         return base, contracts.factor(told)
-    if ticket_units.former_base(product_doc.name, unit_name):
-        return base, contracts.factor(1)
     frappe.throw(_("Unit {0} is not defined on {1}").format(unit_name, product_doc.product_name or product_doc.name))
 
 
@@ -101,7 +103,7 @@ def apply_movement(*, product: str, warehouse: str, movement_type: str, qty, uni
                    unit_cost=None, posting_date=None, posting_time=None, ref_type=None,
                    ref_id=None, doc_no=None, reason=None, client_uuid=None,
                    allow_negative=True, internal=False, allow_inactive=False,
-                   company=None, system=False, base_unit_cost=None) -> dict:
+                   company=None, system=False, base_unit_cost=None, source=None) -> dict:
     """写一笔流水并推进结存。`client_uuid` 是整请求的幂等锚：命中即原样返回，不重复记账。
 
     `allow_negative` 默认与旧线上一致（允许超卖，告警在上层）；要拦负库存时显式传 False。
@@ -137,7 +139,7 @@ def apply_movement(*, product: str, warehouse: str, movement_type: str, qty, uni
             return {"movement": existing, "deduped": True,
                     "qty_on_hand": float(current_balance(row["product"], row["warehouse"]).qty)}
 
-    base_unit, factor = resolve_factor(product_doc, unit, company)
+    base_unit, factor = resolve_factor(product_doc, unit, company, source)
     try:
         base_qty = contracts.signed_base(movement_type, qty, factor)
         if base_unit_cost not in (None, ""):
@@ -209,10 +211,11 @@ def _movement_company(warehouse, company, internal):
 
 def apply_lines(*, warehouse: str, movement_type: str, lines, posting_date=None,
                 ref_type=None, ref_id=None, doc_no=None, reason=None, client_uuid=None,
-                allow_negative=True, internal=False, company=None, units=True) -> dict:
+                allow_negative=True, internal=False, company=None, units=True, source=None) -> dict:
     """整单动库存：逐行换算并落流水；首行带幂等锚，重复整单提交直接跳过。行上的仓为准，没写的用 ``warehouse``。
 
-    `units=False`：不经按台登记 / 出台（盘点生成的物料调整单照盘点口径，盘到别处的台由盘点自己换位）。"""
+    `units=False`：不经按台登记 / 出台（盘点生成的物料调整单照盘点口径，盘到别处的台由盘点自己换位）。
+    `source`：冲的原单（:func:`resolve_factor`）。"""
     if not isinstance(lines, list) or not lines:
         frappe.throw(_("Provide at least one line item"))
 
@@ -228,7 +231,7 @@ def apply_lines(*, warehouse: str, movement_type: str, lines, posting_date=None,
 
     if units:
         serials.apply(lines=lines, movement_type=movement_type, ref_type=ref_type, ref_id=ref_id, company=company,
-                      posting_date=posting_date)
+                      posting_date=posting_date, source=source)
 
     movements, updated = [], []
     for index, line in enumerate(lines):  # series-ok: 一张单的明细，一张单一个事务（取号等锁评估 15.1 不拆）
@@ -238,7 +241,7 @@ def apply_lines(*, warehouse: str, movement_type: str, lines, posting_date=None,
             qty=line["qty"], unit=line.get("unit"), unit_cost=line.get("unit_cost"),
             posting_date=posting_date, ref_type=ref_type, ref_id=ref_id, doc_no=doc_no,
             reason=reason, client_uuid=client_uuid if index == 0 else None,
-            allow_negative=allow_negative, internal=True, company=company,
+            allow_negative=allow_negative, internal=True, company=company, source=source,
         )
         movements.append(result["movement"])
         updated.append({"product": line["product"], "warehouse": line["warehouse"],
