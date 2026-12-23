@@ -19,6 +19,7 @@
 读改写经 `line_session.serialized` 串行（三个产品同一把；识别完的后台任务与 LINE 事件可能同时改）。
 """
 import contextvars
+import secrets
 from urllib.parse import parse_qs, urlencode
 
 import frappe
@@ -102,9 +103,17 @@ def _text(reply_token, text):
     _reply(reply_token, [{"type": "text", "text": text}])
 
 
-def _ask(reply_token, text, items):
+def _ask(line_user_id, payload, reply_token, text, items):
+    """问一步：每次提问换一个号（``turn``），按钮（含「取消」）都带着它，:func:`answer` 只认最新这一次的（D-42：按钮只带第几个，换了搜索词再点
+    上一组的序号会选成别的账套，整批进错）。整条问题记进会话 ``asked``：重问时原样再发，按钮与 ``offered`` 对得上。"""
+    turn = secrets.token_hex(4)
     items = items[:MAX_CHOICES] + [_button(_("Cancel"), "a=cowork&s=cancel")]
-    _reply(reply_token, [{"type": "text", "text": text, "quickReply": {"items": items}}])
+    for item in items:
+        item["action"]["data"] += f"&t={turn}"
+    message = {"type": "text", "text": text, "quickReply": {"items": items}}
+    payload.update(turn=turn, asked=message)
+    _save(line_user_id, payload)
+    _reply(reply_token, [message])
 
 
 # ── 各步 ────────────────────────────────────────────────────────────────────
@@ -129,6 +138,9 @@ def ask_again(line_user_id, reply_token) -> bool:
     payload = choices(line_user_id)
     if not choosing(payload):
         return False
+    if payload.get("asked"):
+        _reply(reply_token, [payload["asked"]])
+        return True
     token = _READ_ONLY.set(True)
     try:
         # overwrite-ok: _READ_ONLY 期间 _save / _clear 不写，只重问（读出的会话只用来出题）
@@ -161,18 +173,31 @@ def cancel(line_user_id, reply_token):
     _text(reply_token, _("Cancelled"))
 
 
-def answer(line_user_id, data, reply_token, note=""):
-    """按钮点回来的一步。``note``：打字只对上一项、直接选上的那项名称，写在下一问的第一行（没有按钮字可看）。"""
+def answer(line_user_id, data, reply_token):
+    """按钮点回来的一步，只认最新那次提问的（:func:`_ask` 的号；「取消」也一样）；旧的、没带号的不动已选的，回已失效、把当前这一步再问一次。"""
+    params = {key: values[0] for key, values in parse_qs(data or "").items()}
+    payload = choices(line_user_id)
+    if not payload.get("turn") or params.get("t") != payload["turn"]:
+        _text(reply_token, _("This option is no longer current"))
+        if choosing(payload):
+            if payload.get("asked"):
+                _reply(reply_token, [payload["asked"]])
+            else:  # 这版上线时正选到一半：存着的那一步没有号，重新问一次
+                # overwrite-ok: LINE 事件按人串行（line_lane），读出的就是最新的一份
+                _next(line_user_id, payload, reply_token)
+        return None
+    if params.get("s") == "cancel":
+        return cancel(line_user_id, reply_token)
+    return _choose(line_user_id, payload, params.get("s") or "", params.get("v", ""), reply_token)
+
+
+def _choose(line_user_id, payload, step, picked, reply_token, note=""):
+    """选上这一步此刻列着的第 ``picked`` 个（点的按钮、打的序号）。``note``：打字只对上一项、直接选上的那项名称，写在下一问的第一行。"""
     from pearnly_cowork.connections import batch_fields
 
-    params = {key: values[0] for key, values in parse_qs(data or "").items()}
-    step = params.get("s") or ""
-    if step == "cancel":
-        return cancel(line_user_id, reply_token)
-    payload = choices(line_user_id)
     offered = (payload.get("offered") or {}).get(step) or []
     try:
-        value = offered[int(params.get("v", ""))]
+        value = offered[int(picked)]
     except (ValueError, IndexError):
         value = None
     if not payload.get("offered") or step != _pending(payload) or value is None:
@@ -184,13 +209,13 @@ def answer(line_user_id, data, reply_token, note=""):
             payload["connection"] = connection["name"]
     elif step == "account":
         labels = (payload.get("offered_labels") or {}).get("account") or []
-        index = int(params.get("v"))
+        index = int(picked)
         payload.update(account_set_key=value, account_label=labels[index] if index < len(labels) else "")
         payload.pop("offered_labels", None)
         _prefetch_account(payload)
     elif step == batch_fields.KIND:
         labels = (payload.get("offered_labels") or {}).get(step) or []
-        index = int(params.get("v"))
+        index = int(picked)
         payload.update(department=value, department_label=labels[index] if index < len(labels) else "")
         payload.pop("offered_labels", None)
         payload.pop("department_view", None)
@@ -249,17 +274,16 @@ def _next(line_user_id, payload, reply_token, note=""):
             continue
         break
     payload["offered"] = {step: [key for key, _label in options]}
-    _save(line_user_id, payload)
     items = [_button(label, urlencode({"a": "cowork", "s": step, "v": index}))
              for index, (_key, label) in enumerate(options[:MAX_CHOICES])]
     question = (picked + "\n" if picked else "") + _QUESTIONS[step]()
-    _ask(reply_token, question + ("\n" + note if note else ""), items)
+    _ask(line_user_id, payload, reply_token, question + ("\n" + note if note else ""), items)
 
 
 def _upload(line_user_id, payload, reply_token):
     """选完了：存下这组选择；先发的文件按这组选择交识别（O1），没有就请用户上传。"""
-    payload.pop("offered", None)
-    payload.pop("offered_labels", None)
+    for key in ("offered", "offered_labels", "turn", "asked"):
+        payload.pop(key, None)
     held = []
     if _READ_ONLY.get():
         _save(line_user_id, payload)
@@ -374,11 +398,10 @@ def _ask_department_search(line_user_id, payload, reply_token, note=""):
     labels = [_department_label(option) for option in options]
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in options]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
-    _save(line_user_id, payload)
     # 第二行照这一步实际能搜的字段（:func:`_search_department`：部门编码、名称）
     text = pick.ask(_("Choose the department"), _("Type the department name or code to find it"),
                     count=len(_department_ordered(payload)), note=note)
-    _ask(reply_token, text, [_button(label, urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
+    _ask(line_user_id, payload, reply_token, text, [_button(label, urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
                                          for index, label in enumerate(labels)])
 
 
@@ -389,7 +412,7 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     offered = (payload.get("offered") or {}).get(batch_fields.KIND) or []
     index = typed_number(text, len(offered))
     if index is not None:
-        answer(line_user_id, urlencode({"s": batch_fields.KIND, "v": index}), reply_token)
+        _choose(line_user_id, payload, batch_fields.KIND, index, reply_token)
         return True
     words = str(text or "").strip().lower()
     found = [option for option in _department_ordered(payload)
@@ -403,14 +426,13 @@ def _search_department(line_user_id, payload, text, reply_token) -> bool:
     labels = [_department_label(option) for option in found]
     payload["offered"] = {batch_fields.KIND: [option["code"] for option in found]}
     payload["offered_labels"] = {batch_fields.KIND: labels}
-    _save(line_user_id, payload)
     if total == 1 and (pick.sure(words) or words == found[0]["code"].lower()):  # 只对上一个：直接选上（用户 12-22：结果唯一不再让人点）
-        answer(line_user_id, urlencode({"s": batch_fields.KIND, "v": 0}), reply_token, note=labels[0])
+        _choose(line_user_id, payload, batch_fields.KIND, 0, reply_token, note=labels[0])
         return True
     # 抬头写「找到 N 个部门」（12-17 真机：共用账套那条写成「个账套」，用户同意改）
     text = pick.results(_("Found {0} departments. Tap the number to choose:").format(total), labels, more,
                         _("Too many matches; type a few more letters to narrow it down"))
-    _ask(reply_token, text, [_button(str(index + 1), urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
+    _ask(line_user_id, payload, reply_token, text, [_button(str(index + 1), urlencode({"a": "cowork", "s": batch_fields.KIND, "v": index}))
                                          for index in range(len(found))])
     return True
 
@@ -443,10 +465,10 @@ def _last_used(payload, rows):
     return ""
 
 
-def _offer(line_user_id, payload, keys, labels):
+def _offer(payload, keys, labels):
+    """此刻列着的几本；:func:`_ask` 连同问题一起存。"""
     payload["offered"] = {"account": keys}
     payload["offered_labels"] = {"account": labels}
-    _save(line_user_id, payload)
 
 
 def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
@@ -473,16 +495,16 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
     if pick.listable(len(rows)):
         # 不超过 12 份：直接列出来按序号点，不用打字（打了字没找到也照这样再列一次）
         labels = account_search.labels(payload["target"], rows)  # 仍同名的带位置（同 CC 账套下拉）
-        _offer(line_user_id, payload, [str(row["source_id"]) for row in rows], labels)
-        _ask(reply_token, pick.ask(first, second, labels, note=note),
+        _offer(payload, [str(row["source_id"]) for row in rows], labels)
+        _ask(line_user_id, payload, reply_token, pick.ask(first, second, labels, note=note),
              [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index})) for index in range(len(rows))])
         return True
     last = _last_used(payload, rows)
     last_label = next((account_search.label(payload["target"], row) for row in rows
                        if str(row.get("source_id")) == last), "")
-    _offer(line_user_id, payload, [last] if last else [], [last_label] if last else [])
+    _offer(payload, [last] if last else [], [last_label] if last else [])
     items = [_button(_("Last used"), urlencode({"a": "cowork", "s": "account", "v": 0}))] if last else []
-    _ask(reply_token, pick.ask(first, second, count=len(rows), note=note,
+    _ask(line_user_id, payload, reply_token, pick.ask(first, second, count=len(rows), note=note,
                                extra=[f"{_('Last used')}: {last_label}"] if last else []), items)
     return True
 
@@ -501,7 +523,7 @@ def search(line_user_id, text, reply_token) -> bool:
     index = typed_number(text, len((payload.get("offered") or {}).get("account") or []))
     if index is not None:
         # 列着序号时打数字＝点第几个按钮（共用 `line_ui.labels.typed_number`，12-03 真机：打数字被当关键字搜）
-        answer(line_user_id, urlencode({"s": "account", "v": index}), reply_token)
+        _choose(line_user_id, payload, "account", index, reply_token)
         return True
     rows = _account_rows(payload)
     found = account_search.search(payload["target"], rows, text)
@@ -510,15 +532,15 @@ def search(line_user_id, text, reply_token) -> bool:
         return True
     # 结果太多：先列前 12 个可点，末行再请多打几个字（同共用层 `write_precheck.line_ask`，NLT 12-03 #11）
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
-    _offer(line_user_id, payload, [row["value"] for row in found], [row["label"] for row in found])
+    _offer(payload, [row["value"] for row in found], [row["label"] for row in found])
     if total == 1 and pick.sure(text):  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
-        answer(line_user_id, urlencode({"s": "account", "v": 0}), reply_token, note=found[0]["label"])
+        _choose(line_user_id, payload, "account", 0, reply_token, note=found[0]["label"])
         return True
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数
                         [row["label"] for row in found], more, _("Too many matches; type a few more letters to narrow it down"))
     items = [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index}))
              for index in range(len(found))]
-    _ask(reply_token, text, items)
+    _ask(line_user_id, payload, reply_token, text, items)
     return True
 
 

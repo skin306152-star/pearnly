@@ -302,10 +302,63 @@ class LineFlowTest(unittest.TestCase):
         flow.start("U1", "tok")
         stale = self.last()["quickReply"]["items"][0]["action"]["data"]
         self.tap("MR.ERP")
-        flow.answer("U1", stale, "tok")
-        self.assertEqual(self.last()["text"], "This option is no longer current")
-        flow.answer("U1", "a=cowork&s=year&v=9", "tok")
-        self.assertEqual(self.last()["text"], "This option is no longer current")
+        question = self.last()
+        for data in (stale, "a=cowork&s=year&v=9", "a=cowork&s=cancel"):
+            before = flow.choices("U1")
+            flow.answer("U1", data, "tok")
+            self.assertEqual(self.replies[-2]["text"], "This option is no longer current")
+            self.assertEqual(self.last(), question)              # 接着把当前这一步原样再问一次，按钮照样能点
+            self.assertEqual(flow.choices("U1"), before)
+        self.tap("2")
+        self.assertEqual(flow.choices("U1")["account_set_key"], "16:1")
+
+    def test_a_number_from_an_earlier_search_does_not_choose_another_account_set(self):
+        """D-42：换了搜索词，点上一组结果的序号原来会选成新一组里的那本，整批票进错账套。选中的、打的序号都只认此刻这一组。"""
+        self.books = self.many_books(25)
+        flow.start("U1", "tok")
+        self.tap("MR.ERP")
+        self.search("251")                       # 2510–2519
+        old = self.last()["quickReply"]["items"]
+        self.search("252")                       # 2520–2525
+        question = self.last()
+        for button in old:                       # 含【取消】
+            flow.answer("U1", button["action"]["data"], "tok")
+            self.assertEqual(self.replies[-2]["text"], "This option is no longer current")
+            self.assertEqual(self.last(), question)
+            self.assertNotIn("account_set_key", flow.choices("U1"))
+        flow.ask_again("U1", "tok")              # 打「เมนู」后重问：还是这一组，按钮对得上
+        self.assertEqual(self.last(), question)
+        self.search("2")                         # 打序号：此刻这一组的第 2 份
+        chosen = flow.choices("U1")
+        self.assertIn(chosen["account_label"], question["text"].splitlines()[2])
+        flow.answer("U1", old[0]["action"]["data"], "tok")   # 已经选好再点旧的：选定的不变
+        self.assertEqual(flow.choices("U1"), chosen)
+
+    def test_an_old_cancel_does_not_drop_the_new_choice_or_the_documents_kept_with_it(self):
+        """旧那条上的【取消】：不清正在选的，也不丢先发的、还没识别的文件（D-42）。"""
+        flow.start("U1", "tok")
+        old = self.last()["quickReply"]["items"][-1]["action"]["data"]
+        self.held_received()
+        flow.not_ready("U1", {"type": "image", "id": "M1"}, "tok")
+        flow.start("U1", "tok")
+        before = flow.choices("U1")
+        flow.answer("U1", old, "tok")
+        self.assertEqual(flow.choices("U1"), before)
+        self.assertIn("held_files", before)
+        self.tap("Cancel")                       # 眼前这条上的照常
+        self.assertEqual(flow.choices("U1"), {})
+
+    def test_a_choice_half_made_before_the_buttons_had_numbers_is_asked_again(self):
+        """这版上线那一刻正选到一半：旧按钮没带号，点了回已失效、随即重新问这一步，新按钮能点，不会卡住。"""
+        flow.start("U1", "tok")
+        self.tap("MR.ERP")
+        payload = {key: value for key, value in flow.choices("U1").items() if key not in ("turn", "asked")}
+        flow.line_session.set_session("U1", flow.STATE, payload)
+        flow.answer("U1", "a=cowork&s=account&v=1", "tok")
+        self.assertEqual(self.replies[-2]["text"], "This option is no longer current")
+        self.assertNotIn("account_set_key", flow.choices("U1"))
+        self.tap("2")
+        self.assertEqual(flow.choices("U1")["account_set_key"], "16:1")
 
     def test_ask_again_repeats_the_waiting_step_without_writing_the_session(self):
         """真机 12-01 第 6 行（Cowork 同类）：回菜单卡时停在上传前某一步，把这一步连按钮再问一遍，会话一个字不改。"""
