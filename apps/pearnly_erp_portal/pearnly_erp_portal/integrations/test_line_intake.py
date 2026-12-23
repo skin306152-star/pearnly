@@ -1476,8 +1476,8 @@ class LineItems(Base):
         self.add("LI-2", [self.row(True, product="P2")], warehouse="WH-1")
         self.add("LI-3", [self.row(True, product="P3")], warehouse="WH-1")
         self.begin("LI-1")
-        again = line_questions._again
-        with patch.object(line_questions, "_again", side_effect=lambda payload: self.arrives_meanwhile("LI-3") or again(payload)):
+        asked = line_questions.open_question
+        with patch.object(line_questions, "open_question", side_effect=lambda user: self.arrives_meanwhile("LI-3") or asked(user)):
             queued, = self.begin("LI-2")
         self.assertEqual(queued["text"], "Queued")
         self.assertEqual(self.sessions["U1"]["payload"][line_questions.WAITING], ["LI-2", "LI-3"])

@@ -125,6 +125,7 @@ class LineAskTest(unittest.TestCase):
             mock.patch.object(flow.line_session, "get_session", side_effect=lambda user: store.get(user)),
             mock.patch.object(flow.line_session, "set_session", side_effect=set_session),
             mock.patch.object(ask, "_", side_effect=lambda text, *a, **k: text),
+            mock.patch.object(ask.question, "_", side_effect=lambda text, *a, **k: text),
             mock.patch.object(items, "_", side_effect=lambda text, *a, **k: TEXTS.get(text, text)),
             mock.patch.object(line_more, "_", side_effect=lambda text, *a, **k: text),
             mock.patch.object(items, "_side", side_effect=lambda name: getattr(side, name)),
@@ -274,8 +275,9 @@ class LineAskTest(unittest.TestCase):
         self.backend.docs = {"H1": [PAY], "H2": [{**PAY, "subject": "purchase|2"}]}
         self.arrive("H1")
         question = self.last()
-        self.assertEqual(self.arrive("H2"), [question])  # 正在问 H1：H2 排在后面，这次只重带 H1 这道题
-        self.assertEqual(self.sent[-1][0]["text"].splitlines()[0], "ABC · H1")
+        self.assertEqual(question["text"].splitlines()[0], "ABC · H1")
+        queued, = self.arrive("H2")  # 正在问 H1：H2 排在后面，只回「排队中」，H1 那道题的按钮挂在这句上
+        self.assertEqual((queued["text"], queued["quickReply"]), ("Queued", question["quickReply"]))
         self.tap("Cancel")
         self.assertEqual(self.dropped, ["H1"])
         self.assertEqual(self.sent[-1][0], {"type": "text", "text": "Cancelled"})
@@ -286,8 +288,11 @@ class LineAskTest(unittest.TestCase):
         self.backend.docs = {"H1": [PAY], "H2": [GROUP]}
         self.arrive("H1")
         question = self.last()
-        self.assertEqual(self.arrive("H2"), [question])  # 排队：重带当前这道题，按钮挂在最后一条上
-        self.tap("Cash", self.sent[-1][-1])  # 重带的那条按钮照样有效
+        # 排队：只回「排队中」，H1 那道题的按钮挂在这句上，不整道题再发一遍（D-74：一次发 4 张连出 4 遍）
+        self.assertEqual(self.arrive("H2"), [{"type": "text", "text": "Queued", "quickReply": question["quickReply"]}])
+        self.type("abc xyz")
+        self.assertEqual(self.last()["text"].splitlines()[-3:], question["text"].splitlines()[-3:])  # 打了别的字：重出的是题，不是「排队中」
+        self.tap("Cash")
         batch = self.sent[-1]
         self.assertEqual(batch[0]["card"], "H1")  # 先出 H1 的卡
         self.assertEqual(batch[-1]["text"].splitlines()[:2], ["ABC · H2", "Inventory account group"])  # 再问 H2
@@ -295,6 +300,15 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual(self.sent[-1][0]["card"], "H2")
         self.assertEqual([row[1] for row in self.backend.records], [["H1"], ["H2"]])
         self.assertEqual(self.sent[-1][0]["answered"], [{"label": "Inventory account group", "value": "1 · 1141 · สินค้า"}])
+
+    def test_a_question_nobody_saw_yet_comes_whole_with_the_next_document(self):
+        """第一张识别太久、兜底已回过：题在待取箱里、本人没看见。下一张好了时出整道题，不能只回「排队中」挂着没见过的按钮。"""
+        self.backend.docs = {"H1": [PAY], "H2": [GROUP]}
+        self.arrive("H1")
+        question = self.last()
+        with mock.patch("pearnly_core.line_ui.outbox.withdraw", return_value=[question]) as withdraw:
+            self.assertEqual(self.arrive("H2"), [question])
+        withdraw.assert_called_once_with("U1", question)
 
     def arrives_meanwhile(self, name):
         """另一张识别完、在本次读会话之后写回会话时排进来（`arrive` 的那次写）：直接改存着的会话。"""
