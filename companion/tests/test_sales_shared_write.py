@@ -276,7 +276,7 @@ def test_a_refusal_while_recording_writes_nothing(acct, monkeypatch):
 
 def test_the_master_total_is_an_add_while_the_unit_price_and_lot_chain_stay_compared(acct):
     """STMAS：TOTBAL / TOTVAL 按增量加（带读到的旧值与算好的新值，无并发时字节同以前）；UNITPR（派生）、MREMBAL / MREMVAL（批次链）、
-    LASUPD（单据日，不是取较晚）照旧比对后改。"""
+    照旧比对后改；LASUPD 取较晚（12-23）。"""
     from decimal import Decimal
 
     from companion import stock_sale
@@ -287,7 +287,9 @@ def test_the_master_total_is_an_add_while_the_unit_price_and_lot_chain_stay_comp
     [swap] = [op for op in rec.ops if isinstance(op, SW.Swap)]
     assert add.table == "STMAS" and add.deltas == {"TOTBAL": Decimal(-2), "TOTVAL": Decimal(-20)}
     assert add.expect == {"TOTBAL": (5.0, 3.0), "TOTVAL": (50.0, 30.0)}
-    assert set(swap.changes) == {"UNITPR", "MREMBAL", "MREMVAL", "LASUPD"}
+    [moved] = [op for op in rec.ops if isinstance(op, SW.Latest)]
+    assert set(swap.changes) == {"UNITPR", "MREMBAL", "MREMVAL"}
+    assert (moved.table, moved.recno, moved.dates) == ("STMAS", add.recno, {"LASUPD": dt.date(2026, 3, 20)})
     assert rec.current("STMAS", add.recno, "TOTBAL", 5.0) == 3.0
     stock_sale.move_stmas(acct, "ICE01", 0, 0, fields={"MLOTNUM": "X"}, rec=rec)   # 增量 0：照样记（字节同以前），合并进同一条
     [merged] = [op for op in rec.ops if isinstance(op, SW.Add)]
