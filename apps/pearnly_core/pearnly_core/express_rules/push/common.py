@@ -416,8 +416,8 @@ def extract_line_items(
             factor = _d(it.get("factor"))
             if factor is not None and factor > 0 and factor != 1:
                 # 来源（ERP）自己的包装单位换算率：CC 桌面版认不出 Express 主档的包装单位时按它换成库存单位（验收 10-25）
-                # 电脑照这个数换：0.0625 取成 0.06 数量就变了（D-97），两位写不下的原样带
-                row["factor"] = _s(factor) if factor == _q(factor) else format(factor.normalize(), "f")
+                # 换算率原样带，不照金额取两位（0.005 会变成 0.00、0.125 变成 0.12，D-48）；Express 存不下的由 `desktop_units.unfit` 停下
+                row["factor"] = format(factor.normalize(), "f")
             if pack_lines.of(it):
                 row[pack_lines.KEY] = dict(it[pack_lines.KEY])  # 随单新建时换成基本单位用（`choices.new_items_in_base_units` 用完去掉）
         if it.get("vat_exempt"):

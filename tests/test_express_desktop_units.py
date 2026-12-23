@@ -9,6 +9,7 @@ import pathlib
 import sys
 import unittest
 from datetime import date
+from decimal import Decimal
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
@@ -118,6 +119,20 @@ class EverySourceOfAConversion(unittest.TestCase):
             old, new = (desktop_units.for_desktop(payload, version)["items"][0] for version in (27, 28))
             self.assertEqual((old["qty"], old["unit"], old["unit_price"], old["amount"], "factor" in old), ("24", "ชน", "10.00", "240.00", False), source)
             self.assertEqual((new["qty"], new["unit"], float(new["factor"]), new["unit_price"]), ("2.00", "โหล", 12.0, "120.00"), source)
+
+    def test_a_small_conversion_keeps_its_decimals(self):
+        for factor, qty in (("0.005", "0.01"), ("0.125", "0.25"), ("0.0625", "0.125"), ("1.3", "2.6"), ("12", "24"), ("1000", "2000")):
+            payload = self.payload("โหล", factor)
+            self.assertEqual((payload["items"][0]["factor"], desktop_units.for_desktop(payload, 26)["items"][0]["qty"]), (factor, qty))
+
+    def test_a_conversion_express_cannot_hold_stops_instead_of_being_shortened(self):
+        for factor, qty in (("0.333333", "2"), ("0.00005", "2"), ("0.0005", "0.05")):  # 1/3 录成六位；第三行：0.05 × 0.0005 有六位
+            found = self.built("โหล", factor, qty=qty)
+            self.assertEqual((found.ok, book_questions.unfit_line(found.reason)[:3]), (False, ["1", book_questions._num(Decimal(qty)), "โหล"]), factor)
+        self.assertTrue(self.built("แพ็ค", "0.333333").ok)  # Express 主档自己有的包装：按它的系数写，用不到这个换算率
+        options = {"options": [{"code": "factor", "entry": dict(book_questions.NUMBER_ENTRY)}]}
+        self.assertEqual([book_questions.answer_problem(options, "factor:" + typed) for typed in ("0.3333", "0.33333", "12.50000")],
+                         ["", "entry_out_of_range", ""])
 
     def test_a_line_already_turned_into_pieces_before_it_was_stored_is_not_converted_twice(self):
         # ERP 今晚这一趟在 `express/push._send` 里先换好再存（12-23 过渡做法）：没有换算率了，这里只去掉记号

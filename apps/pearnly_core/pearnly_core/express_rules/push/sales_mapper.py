@@ -461,4 +461,7 @@ def build_express_sales_payload(
         # 账里已有该品就用不上;定不下来就不发,别给老小助手塞没约定的空键。
         payload["stock_acccod"] = stock_acccod
     payload = desktop_units.mark(attach_prior_docnum(payload, prior_docnum), config.get("book_facts"))
+    too_fine = desktop_units.unfit(payload)
+    if too_fine:
+        return fail(too_fine, line_item_names(fields))  # 换算率小数太多，Express 存不下：不悄悄舍掉（D-48）
     return ExpressMapResult(True, finalize_payload(payload), "ok")
