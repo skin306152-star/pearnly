@@ -1925,6 +1925,7 @@ covers = [
   "scripts/flows/cc_lib.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
   "apps/pearnly_cowork/pearnly_cowork/push/lifecycle.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -1981,6 +1982,7 @@ covers = [
   "frontend/assistant/src/lib/month.ts",
   "frontend/assistant/src/components/tool-uis/ask-*.ts",
   "frontend/assistant/src/components/tool-uis/ask-*.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2096,6 +2098,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/sessions.py",
   "frontend/assistant/src/components/assistant-ui/thread-list.tsx",
   "scripts/flows/cc_lib.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2127,6 +2130,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/sessions.py",
   "frontend/assistant/src/components/assistant-ui/thread-list.tsx",
   "scripts/flows/cc_lib.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2384,6 +2388,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "apps/pearnly_core/pearnly_core/assistant/waits.py",
   "frontend/assistant/src/lib/managed-agents/turn.ts",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2710,6 +2715,7 @@ viewports = ["desktop", "mobile"]
 covers = [
   "frontend/assistant/src/lib/record-reply.ts",
   "apps/pearnly_core/pearnly_core/assistant/write_plan.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2796,6 +2802,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/assistant/operator_source.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/precheck_source.py",
   "apps/pearnly_core/pearnly_core/transaction/snapshot.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2830,6 +2837,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
   "frontend/assistant/src/lib/conversation-ledger.ts",
   "frontend/assistant/src/components/period-chip.tsx",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2933,6 +2941,7 @@ covers = [
   "frontend/assistant/src/lib/plain-text.ts",
   "frontend/assistant/src/components/tool-uis/approval-sheet.tsx",
   "frontend/assistant/src/lib/approval-card.ts",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -2969,6 +2978,7 @@ covers = [
   "frontend/assistant/src/lib/guide-inputs.ts",
   "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -3003,6 +3013,7 @@ covers = [
   "frontend/assistant/src/components/tool-uis/guide-run-card.tsx",
   "frontend/assistant/src/lib/guide-act.ts",
   "frontend/assistant/src/components/tool-uis/guide-drafts.ts",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -3513,6 +3524,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
   "apps/pearnly_core/pearnly_core/assistant/api.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -4382,6 +4394,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/assistant/guided.py",
   "apps/pearnly_core/pearnly_core/assistant/guide/registry.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/express/conversation.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
@@ -5747,6 +5760,7 @@ covers = [
   "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
   "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py",
   "apps/pearnly_cowork/pearnly_cowork/assistant/write_scope.py",
+  "frontend/assistant/src/components/assistant-ui/projects.tsx",
 ]
 
 [[flow]]
