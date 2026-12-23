@@ -400,7 +400,7 @@ persistent_cache_keys = ["pearnly_oidc_session:*", "pearnly_oidc_state:*"]
 scheduler_events = {"cron": {"* * * * *": ["pearnly_core.execution.work.sweep", "pearnly_core.assistant.waits.sweep",
                                            "pearnly_core.line_lane.lane.sweep"],
                              # 导出文件 1 小时过期：每 10 分钟删一次过期的。
-                             "*/10 * * * *": ["pearnly_core.exports.service.sweep"]},
+                             "*/10 * * * *": ["pearnly_core.exports.service.sweep", "pearnly_core.exports.stepped.revive_silent"]},
                     "hourly": ["pearnly_core.account.line_login.reconcile"],
                     # 取来的电脑日志 7 天后删（不靠下一次建请求顺手删，cc_desktop/logs.py）
                     "daily": ["pearnly_core.execution.work.prune_checkpoints", "pearnly_core.line_lane.lane.prune",
