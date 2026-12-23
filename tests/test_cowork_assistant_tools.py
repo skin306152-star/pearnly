@@ -2994,6 +2994,9 @@ class PrintedNumberTests(unittest.TestCase):
         pushed = _pushed_module()
         self.assertEqual(pushed.numbers(self.SALE, "HS690912-001"),
                          {"printed_number": "ABB6909-00007", "number_reason": "too_long"})
+        self.assertEqual(pushed.numbers({**self.SALE, "ref_no": "INV-2569/12-000124-ABCDEFGH-01234"}, "HS0000012"),
+                         {"printed_number": "INV-2569/12-000124-ABCDEFGH-01234",
+                          "reference_written": "INV256912000124ABCDEFGH01234", "number_reason": "too_long"})
         # 票面号就是单号（平常的销项）、POS 日汇总（本来就自编号）、没有单号：不说
         self.assertEqual(pushed.numbers({**self.SALE, "ref_no": "IV6909-0009"}, "IV6909-0009"), {})
         self.assertEqual(pushed.numbers({**self.SALE, "pos": {"days": 1}}, "HS690912-001"), {})

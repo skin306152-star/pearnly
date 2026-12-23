@@ -286,11 +286,11 @@ def _decide(payload: Dict, account_dir: Path, side: str, plan) -> tuple:
     不开 Express、不占号。回 ``(载荷, 拒收的 Prepared 或 None)``。
 
     - 会计期已关账（ERP 的单带 ``respect_period_lock``）→ 不录；
-    - 销售票号超过参考号栏 YOUREF 的宽度 → 不录（截短就不是票面的号了）。直写限 15 位是因为它把票面号写进税表 REFNUM；代录的税表票号
-      由 Express 按单号写，票面号只进参考号栏，15 到 30 位的照录（单号由 Express 编，``precheck.before_open``）；
+    - 销售票号超长不在这里拦：直写限 15 位是因为它把票面号写进税表 REFNUM；代录的税表票号由 Express 按单号写，票面号只进参考号栏，
+      放不下的照采购的缩法缩短（``draft.from_payload``），单号由 Express 编（``precheck.before_open``）；
     - 赊购单有服务品的进项税口径：供应商历史 → 整本账历史 → 载荷里人选的，定不了 → 不录、让人选（原来没带就点默认钮）；
     - 没指定仓的库存行 → 主仓（原来用 Express 表单带出的）。只在这本账不止一个仓时写。"""
-    from .. import account_rules, dbf_sales, dbf_schema, dbf_writer, fiscal_period, service_vat, stock_location, stock_units
+    from .. import account_rules, dbf_schema, dbf_writer, fiscal_period, service_vat, stock_location, stock_units
 
     def refuse(code: str, detail: str) -> tuple:
         return payload, Prepared(False, payload, error_code=code, error=detail, outcome="needs_review")
@@ -298,9 +298,6 @@ def _decide(payload: Dict, account_dir: Path, side: str, plan) -> tuple:
     day = dbf_schema.be_yymmdd_to_greg(str(payload["docdate_be"]))
     if payload.get("respect_period_lock") and fiscal_period.locked(account_dir, day):
         return refuse(fiscal_period.ERR_PERIOD_LOCKED, f"accounting period of {day} is locked in Express")
-    ref = str(payload.get("ref_no") or "").strip()
-    if side == "sales" and len(ref.encode("cp874", "replace")) > dbf_sales._MAX_YOUREF:
-        return refuse(dbf_writer.ERR_FIELD_WIDTH, f"ref_no exceeds {dbf_sales._MAX_YOUREF} bytes: {ref!r}")
     items = [it for it in payload.get("items") or [] if isinstance(it, dict)]
     if str(payload.get("doctype") or "").strip().upper() == "RR":
         has_vat = stock_units._dec(payload.get("vat_amount")) > 0 or bool(payload.get("vat_fields"))
