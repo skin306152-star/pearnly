@@ -465,7 +465,7 @@ def _print(ctx, direction, code, kind) -> dict:
                 from pearnly_erp_portal.purchasing import output
 
                 made = output.voucher(row["name"], kind)
-                content = frappe.get_doc("File", made["file"]).get_content()
+                content = frappe.get_doc("File", made["file"]).get_content(encodings=())
             path = chat_files.add_to_conversation(filename, content, PDF)
             filename = str(path).rsplit("/", 1)[-1] or filename   # 对话里存下的名字（放进对话时会把空格等换成 _）
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:

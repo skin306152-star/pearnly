@@ -34,7 +34,7 @@ def stub(entry=ENTRY, name=None):
     import json
 
     content = registered.PREFIX + json.dumps(entry).encode()
-    return types.SimpleNamespace(name=name or "F1", file_name=ID + ".bin", content_hash="h1", get_content=lambda: content)
+    return types.SimpleNamespace(name=name or "F1", file_name=ID + ".bin", content_hash="h1", get_content=lambda encodings=None: content)
 
 
 def pdf(count=2):
@@ -55,12 +55,33 @@ def jpeg():
 
 
 class Registration(unittest.TestCase):
+    def test_a_small_picture_is_copied_and_hashed_byte_for_byte(self):
+        """官方 ``File.get_content`` 默认把恰好能按文字编码解开的内容转成 ``str``；复制与算指纹要原字节（12-24）。"""
+        import base64
+
+        raw = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+        def get_content(encodings=None):
+            for encoding in ("utf-8-sig", "utf-8", "windows-1250", "windows-1252") if encodings is None else encodings:
+                try:
+                    return raw.decode(encoding)
+                except UnicodeDecodeError:
+                    continue
+            return raw
+
+        self.assertIsInstance(get_content(), str)  # 这张图真的会被官方当文字
+        doc, inserted = types.SimpleNamespace(file_name="slip.png", get_content=get_content), []
+        with mock.patch.object(registered.frappe, "get_doc", side_effect=lambda values: inserted.append(values) or mock.Mock()):
+            registered.copy(doc)
+        self.assertEqual(inserted[0]["content"], raw)
+        self.assertEqual(registered.sha256(doc), hashlib.sha256(raw).hexdigest())
+
     def test_only_registration_files_are_read_as_registrations(self):
         self.assertEqual(registered.entry(stub()), ENTRY)
         self.assertEqual(registered.filename(stub()), "Bill 7.pdf")
         self.assertEqual(registered.sha256(stub()), SHA)
         self.assertEqual(registered.stored(stub()), (OBJECT, SHA))
-        local = types.SimpleNamespace(file_name="bill.pdf", get_content=lambda: b"%PDF-1.4 x")
+        local = types.SimpleNamespace(file_name="bill.pdf", get_content=lambda encodings=None: b"%PDF-1.4 x")
         self.assertIsNone(registered.entry(local))
         self.assertEqual(registered.filename(local), "bill.pdf")
         self.assertEqual(registered.content(local), b"%PDF-1.4 x")
