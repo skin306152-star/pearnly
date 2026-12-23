@@ -1,11 +1,9 @@
 """Explicit per-Site invoice configuration, frozen before queue admission."""
 from copy import deepcopy
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from pearnly_core import ocr
+from pearnly_core import ocr, site_time
 from pearnly_cowork.ocr.policy import invoice_policy
 from pearnly_cowork.ocr.engine.config import config_from_environment
 
@@ -46,7 +44,7 @@ def snapshot(*, deterministic=False):
     try:
         selected = invoice_policy(environment, policy)
         config_from_environment(environment, selected)
-        today = datetime.now(ZoneInfo(environment.get("TZ") or "UTC")).date()
+        today = site_time.today()
     except (ValueError, TypeError, KeyError) as exc:
         frappe.throw(_("Invalid Cowork OCR configuration."))
     if deterministic:

@@ -1420,7 +1420,7 @@ def _expense_lane_now(fields, applied) -> bool:
     from pearnly_core.express_rules.push.field_rules import lane_verdict
 
     try:
-        return lane_verdict(dict(fields), today=date.today(), vat_choice=applied.get("vat"))[0]
+        return lane_verdict(dict(fields), today=_LANE_TODAY, vat_choice=applied.get("vat"))[0]
     except Exception:  # noqa: BLE001 — 判不出：当费用车道，不用按行记的（照旧按对方问）
         return True
 

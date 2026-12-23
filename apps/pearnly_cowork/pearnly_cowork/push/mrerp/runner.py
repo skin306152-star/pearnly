@@ -23,11 +23,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import frappe
 
+from pearnly_core import site_time
 from pearnly_core.express_operator.contracts import is_operator
 from pearnly_core.mrerp.push.readback import AMOUNT_MISMATCH
 from pearnly_core.mrerp.session import lock_key
@@ -128,7 +127,7 @@ def run(record):
         return
     frappe.db.commit()  # 领取落定、行锁释放，之后才对外请求
 
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     outcome = execute(claim["payload"], target, secrets, system_url, today)
     _remember_menus(row.connection, target.get("account_set"), outcome.get("menus"), outcome.get("masters"))
     # 记结论（④ B6，11-28）：导入已经发出、结果在 ``outcome`` 里，这一段撞冲突（1213 / 保存前比对）只整笔重来这一段，不再导入。

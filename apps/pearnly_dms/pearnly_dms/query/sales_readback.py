@@ -16,6 +16,7 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
+from pearnly_core import site_time
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.ocr.ocr_service import resolve_dms_endpoint
 from pearnly_dms.query.query_access import can_query
@@ -307,7 +308,7 @@ def query_capabilities(user_id):
 
 def _period_default() -> tuple:
     """默认期间：本月 1 号 → 今天，**佛历**（与 DMS 界面同一口径）。"""
-    today = date.today()
+    today = site_time.today()
     year_be = today.year + 543
     return f"01/{today.month:02d}/{year_be}", f"{today.day:02d}/{today.month:02d}/{year_be}"
 

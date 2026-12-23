@@ -14,11 +14,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Dict, Iterable, List
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
+from pearnly_core import site_time
 from pearnly_dms import i18n
 
 ACT_QUERY_TYPE = "query_type"
@@ -221,13 +220,13 @@ def _now_label() -> str:
     ⚠️ 这里用公历年（`%Y`），不是佛历 —— 线上就是 `strftime("%d/%m/%Y %H:%M")`。
     别顺手改成佛历：同一张卡上"数据时间"和"期间"（佛历）本来就是两套口径。
     """
-    return datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y %H:%M")
+    return site_time.now().strftime("%d/%m/%Y %H:%M")
 
 
 def _snapshot_label(result: dict) -> str:
     """Show source capture time, never pretend an old snapshot was just read."""
     if result.get("as_of") is not None:
-        return datetime.fromtimestamp(float(result["as_of"]), ZoneInfo("Asia/Bangkok")).strftime("%d/%m/%Y %H:%M")
+        return site_time.at(result["as_of"]).strftime("%d/%m/%Y %H:%M")
     return _t("LBL_UNKNOWN_TIME")
 
 

@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import re
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
+from pearnly_core import site_time
 from pearnly_core.execution.work import step
 from pearnly_cowork.access import scope
 from .push_state import FIELDS as PUSH_FIELDS
@@ -52,7 +52,7 @@ def revision(value):
 
 
 def anchor_year():
-    return datetime.now(ZoneInfo("Asia/Bangkok")).year
+    return site_time.now().year
 
 
 def now_utc():

@@ -27,6 +27,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any, Callable, Dict, List, Optional
 
+from pearnly_core import site_time
 from pearnly_dms.booking.booking_org import BookingOrganization
 from pearnly_dms.contracts.client_base import DmsClientError, to_be_date
 from pearnly_dms.masters.master_rows import ref_from_row, row_by_id
@@ -121,7 +122,7 @@ def payload_from_refs(
     交车日用端点默认值推算基线，逐问值由调用方 `dataclasses.replace` 覆盖
     （身份/地址由建单层 `create_booking_via_form` 的 `card` 参数回显，不进载荷）。
     """
-    today = today or date.today()
+    today = today or site_time.today()
     delivery = today + timedelta(days=defaults.delivery_days)
     return DMSBookingPayload(
         doc_date_be=to_be_date(today),

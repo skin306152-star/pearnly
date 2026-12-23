@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date
 from typing import Optional
 
 import frappe
 
-from pearnly_core import line_session as store
+from pearnly_core import line_session as store, site_time
 from pearnly_dms.line import cards as cards
 from pearnly_dms.query import query_access as query_access
 from pearnly_dms.query import query_cards as query_cards
@@ -287,7 +286,7 @@ def _pick_top_period(
         store.set_session(line_user_id, "query_top_custom", {"group": group, "metric": metric})
         _send(line_user_id, query_cards.top_custom_prompt(), reply_token)
         return
-    today = date.today()
+    today = site_time.today()
     year_be = today.year + 543
     date_from = f"01/{today.month:02d}/{year_be}" if period == "month" else f"01/01/{year_be}"
     date_to = f"{today.day:02d}/{today.month:02d}/{year_be}"

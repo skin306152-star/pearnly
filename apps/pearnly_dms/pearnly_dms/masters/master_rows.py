@@ -15,6 +15,7 @@ from datetime import date
 import logging
 from typing import Any, Dict, List, Optional
 
+from pearnly_core import site_time
 from pearnly_dms.contracts.models import DMSMasterRef
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ def valid_manuyear(text: str, *, today: Optional[date] = None) -> str:
     value = str(text or "").strip()
     if not (len(value) == 4 and value.isascii() and value.isdigit()):
         return ""
-    year, current = int(value), (today or date.today()).year
+    year, current = int(value), (today or site_time.today()).year
     if 2400 <= year <= current + BUDDHIST_OFFSET + 1:
         return str(year - BUDDHIST_OFFSET)
     if year > current + 1:

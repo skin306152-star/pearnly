@@ -3,11 +3,11 @@ from copy import deepcopy
 import json
 from dataclasses import asdict
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope
 from pearnly_cowork.connections import access as connection_access
@@ -240,7 +240,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
     # Choice clears other-account caches before applying attributed observations.
     selected['config'].update(deepcopy(preparation['reported_config']))
     _apply_stock_group(selected['config'], loaded.doc, target.account_set)
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     # 商品单的入账方式这家公司选过就照选的（没声明、会交人的那类，`push.express.goods_posting`）；意图里仍是调用方给的值
     posting_kind, _posting_from, decision = _posting_decision(
         doc, loaded.doc.name, lambda: _account_row(loaded, target), posting_kind, flat, direction, selected['config'],
@@ -269,7 +269,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         row = ledger.reserve(context=context, request_key=request_key, frozen_target={**asdict(target),
             "request_intent": intent, "connection_revision": loaded.revision, "original_history": prior,
-            "preparation_date": datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat(),
+            "preparation_date": site_time.today().isoformat(),
             "own_tax_id": own_tax, "own_tax_basis": OWN_TAX_BASIS, "own_company": own_company_name,
             "preparation_evidence": evidence,
             **ledger.writer_scope(loaded.doc.name, target.account_set)},
@@ -715,7 +715,7 @@ def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
 
     observed, mappings, flat = connections.mrerp_observed(loaded, account_set), payload["mappings"], payload["histories"][0]
     kind = routing.choose_doc_type(flat, flat, own_tax_id=mappings.get("_own_tax_id"), mappings=mappings,
-                                   today=datetime.now(ZoneInfo("Asia/Bangkok")).date())
+                                   today=site_time.today())
     stopped = ack_rules.error_code(getattr(doc, "last_push_reason", "")) == ack_rules.UNIT_CHOICE
     if kind == "purchase_expense" or str(mappings.get("_mrerp_generic_product") or "").strip():
         return {}, [], {}
@@ -779,7 +779,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     target, flat, fields, direction, preparation = (found["target"], found["flat"], found["fields"],
                                                     found["direction"], found["preparation"])
     config = found["selected"]["config"]
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     posting_kind, posting_from, decision = _posting_decision(
         doc, loaded.doc.name, lambda: _account_row(loaded, target), posting_kind, flat, direction, config,
         today,
@@ -1202,7 +1202,7 @@ def face_stop(doc, adapter="") -> str:
     history_value = storage.project(doc)
     history_value.update(id=doc.name, client_id=doc.client or None, workspace_client_id=doc.workspace)
     return face_rules.of(adapter, flatten_history_for_mrerp(history_value),
-                         today=datetime.now(ZoneInfo("Asia/Bangkok")).date()) or ""
+                         today=site_time.today()) or ""
 
 
 def _express_facts(doc, loaded, account_set_key):
@@ -1290,7 +1290,7 @@ def mrerp_basis(doc, loaded, account_set_key, catalog_request_id=None, catalog_r
     mappings["_mrerp_menus"] = connections.mrerp_chosen_menus(loaded, target.account_set)
     # 主档默认值（部门 / 员工 / 科目等，选一次记住，用户 2026-10-08）；推送时按这次读到的主档核对，失效就停下。
     mappings["_mrerp_defaults"] = connections.mrerp_chosen_defaults(loaded, target.account_set)
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     frozen = asdict(target)
     frozen.update(request_intent=None, connection_revision=loaded.revision, original_history=prior,
         preparation_date=today.isoformat(), own_tax_id=own_tax, own_tax_basis=OWN_TAX_BASIS,

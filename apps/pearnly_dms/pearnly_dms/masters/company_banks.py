@@ -24,10 +24,10 @@
 from __future__ import annotations
 
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from pearnly_core import site_time
 from pearnly_dms.contracts.client_base import DmsClientError
 from pearnly_dms.contracts.payments import MANUAL_BANK_FLAG
 
@@ -326,7 +326,7 @@ def _failure_screenshot(adapter: Any) -> str:
         return str(path)
     folder = Path(tempfile.gettempdir()) / "pearnly-dms-failures"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"company-bank-{datetime.now().strftime('%Y%m%d-%H%M%S')}.png"
+    path = folder / f"company-bank-{site_time.now().strftime('%Y%m%d-%H%M%S')}.png"
     try:
         adapter.page.screenshot(path=str(path), full_page=True)
         return str(path)

@@ -31,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 import frappe
 
+from pearnly_core import site_time
 from pearnly_cowork.companion import request_service
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.readback import history_rules as rules
@@ -177,10 +178,10 @@ def for_push(connection, account_set, seller=None, refresh=False) -> dict:
         no_accounts, no_posting = _dropped(_forgotten(slot), rules.supplier_key(seller.get("tax"), seller.get("name")))
         if not no_accounts:
             out["accounts"] = rules.supplier_accounts(stored, seller.get("tax"), seller.get("name"))
-            out["settled"] = rules.stamp(rules.settled(out["accounts"], now.date(), stored.get("taken_at")), stored)
+            out["settled"] = rules.stamp(rules.settled(out["accounts"], site_time.today(), stored.get("taken_at")), stored)
         if not no_posting:
             out["posting"] = rules.stamp(rules.posting_settled(
-                rules.supplier_posting(stored, seller.get("tax"), seller.get("name")), now.date(), stored.get("taken_at")),
+                rules.supplier_posting(stored, seller.get("tax"), seller.get("name")), site_time.today(), stored.get("taken_at")),
                 stored)
     except Exception:  # noqa: BLE001 — 建议是锦上添花：任何意外都不挡推送
         frappe.log_error(title="Cowork account history failed", message=frappe.get_traceback()[-1500:])
@@ -206,7 +207,7 @@ def company_choices(company_tax, sets) -> list:
     ``name:…``；科目行 ``posting`` 为空，入账方式行 ``account`` 为空、``posting`` 是 ``stock`` / ``service``）。只看存着的，
     不请电脑；调用方已核过录入权限，账套只来自本人能用的连接。"""
     del company_tax  # 归属已由账套定（同一法人各分店、各年度）
-    today, merged, names = _now().date(), {}, {}
+    today, merged, names = site_time.today(), {}, {}
     for slot in dict.fromkeys(_express_slots(sets)):
         stored, forgotten = _load(slot), _forgotten(slot)
         for key, found in rules.suppliers_of(stored).items():
@@ -268,7 +269,7 @@ def _refresh(connection, key, slot, stored, now):
     if not account:
         return NONE, False
     try:
-        params = rules.read_params(account["path"], account["root"], now.date())
+        params = rules.read_params(account["path"], account["root"], site_time.today())
     except ContractError:
         return NONE, False
     made = request_service.create(KIND, connection, params, "account_history:" + slot, account_key=account["key"])

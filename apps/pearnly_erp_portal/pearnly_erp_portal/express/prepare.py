@@ -11,11 +11,10 @@
 回 ``{"payload", "book"}``（准备好了）或 ``{"hold": 原因码, "needed": [...]}``（停下）或 ``{"failed": 原因码}``（单据本身不对）。
 不排队、不写库（读主档的请求除外，交给 `masters.ensure`）。
 """
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import frappe
 
+from pearnly_core import site_time
 from pearnly_core.assistant import guided as assistant_guided
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push import book_questions, line_basis, question_context, reuse
@@ -290,7 +289,7 @@ def prepare(doc, company_row, ensure_masters):
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}
     config["choices"] = decision["applied"]
     history = {"id": doc["ref"], "source": SOURCE, "direction": doc["direction"], "pages": pages}
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     prepared = prepare_express({"adapter": "express", "config": config}, history, context=ExpressContext(
         enabled=True, today=today, own_tax_id=doc["company"]["tax_id"], tenant_id=frappe.local.site,
         mappings=dict(_NO_MAPPINGS), account_tax_id=book.get("tax_id") or ""))

@@ -34,6 +34,8 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
+from pearnly_core import site_time
+
 logger = logging.getLogger(__name__)
 
 TRANSFER, ADJUST = "transfer", "adjust"
@@ -269,7 +271,7 @@ def execute(entry: Dict[str, Any], target: Dict[str, Any], secrets: Dict[str, st
         with mrerp_account.use(system_url, secrets.get("username") or "", secrets.get("password") or "", manual=False,
                                lock_wait=LOCK_WAIT_SECONDS) as session:
             session.select(comidyear, seldb, probe="impstktranrec/formupload.php?idmenu=356")
-            return _run(session, entry, comidyear, seldb, state, today or date.today())
+            return _run(session, entry, comidyear, seldb, state, today or site_time.today())
     except mrerp_account.Marked:
         return _outcome("failed", mrerp_account.IN_USE)
     except SessionLockUnavailable:

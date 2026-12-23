@@ -60,7 +60,7 @@ class Isolated(unittest.TestCase):
             if name == "frappe" or name.startswith(("frappe.", "pearnly_core", "pearnly_dms")):
                 del sys.modules[name]
         self.stub("frappe", _=lambda text: text)
-        self.stub("pearnly_core", __path__=[])
+        self.stub("pearnly_core", __path__=[str(ROOT / "apps/pearnly_core/pearnly_core")])
         self.store = Store()
         self.stub("pearnly_core.line_session", verify_nonce=self.store.verify_nonce,
                   replace_session_snapshot=self.store.replace_session_snapshot)

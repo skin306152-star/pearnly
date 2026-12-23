@@ -7,6 +7,8 @@
 import re
 from datetime import date, timedelta
 
+from pearnly_core import site_time
+
 _NUMERIC = re.compile(r"^\s*(\d{1,4})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{1,4})\s*$")
 
 
@@ -23,7 +25,7 @@ def printed(raw, today=None, *, after=None):
     if not match:
         return None
     first, second, third = match.groups()
-    anchor = today or date.today()
+    anchor = today or site_time.today()
     plausible = (lambda value: after <= value <= after + timedelta(days=366 * 2)) if after else (
         lambda value: _plausible(value, anchor))
     if len(first) == 4:

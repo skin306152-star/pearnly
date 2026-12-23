@@ -7,12 +7,11 @@
 只推 Express（付款方式拆分按 Express 原生记法写凭证）。不查重（用户 2026-10-08）：同一份导出换名再放会再记一次。
 """
 import json
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_cowork.access import scope
 from pearnly_cowork.connections import service as connections
 from pearnly_cowork.files import service as files
@@ -27,7 +26,7 @@ TARGET = "express"
 
 
 def _today_year() -> int:
-    return datetime.now(ZoneInfo("Asia/Bangkok")).year
+    return site_time.now().year
 
 
 def company_key(connection, account_set_key) -> str:

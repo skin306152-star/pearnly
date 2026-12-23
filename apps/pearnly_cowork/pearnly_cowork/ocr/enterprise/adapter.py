@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from datetime import date
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
+from pearnly_core import site_time
 from pearnly_cowork.ocr.schema import ThaiInvoice, validate_invoice
 from pearnly_cowork.ocr.schema.documents import (
     BankStatementDocument,
@@ -57,7 +57,7 @@ class PipelineResult(BaseModel):
 def _not_invoice():
     # The platform's ThaiInvoice is only built through validate_invoice with an explicit anchor year;
     # this placeholder carries no date, so the year only satisfies the contract (deployed: ThaiInvoice()).
-    return validate_invoice({"is_not_invoice": True}, anchor_year=date.today().year)
+    return validate_invoice({"is_not_invoice": True}, anchor_year=site_time.today().year)
 
 
 def make_page(

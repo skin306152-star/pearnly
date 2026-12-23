@@ -368,6 +368,7 @@ class HistoryHarness:
             self.history = _load("account_history_under_test", APP / "readback/history.py")
         self.now = datetime(2026, 10, 15, 2, 0, 0)
         self.history._now = lambda: self.now
+        self.history.site_time = types.SimpleNamespace(today=lambda: (self.now + timedelta(hours=7)).date())  # 站点在曼谷
 
     def create(self, kind, connection, params, key, account_key=""):
         self.calls.append(("create", kind, connection, params, key))
@@ -431,6 +432,12 @@ class History(unittest.TestCase):
         self.assertEqual(self.push("C1", "S:\\EXP69\\DN", {"tax": "", "name": "ร้านป้าแดง"})["accounts"][0]["code"],
                          "5340-01")
         self.assertEqual(self.push("C1", "S:\\EXP69\\OTHER", SELLER)["state"], "none")
+
+    def test_just_after_midnight_in_bangkok_the_year_is_counted_from_the_new_day(self):
+        """12-24：曼谷 00:30（UTC 前一天 17:30）请电脑读近一年的历史，起点按站点的今天算。"""
+        self.h.now = datetime(2026, 10, 14, 17, 30)
+        self.push("C1", "S:\\EXP69\\DN", SELLER, True)
+        self.assertEqual(self.h.made()[0][3]["since"], "2025-10-15")
 
     def test_preparing_a_push_only_reads_what_is_kept(self):
         self.assertEqual(self.push("C1", "S:\\EXP69\\DN", SELLER, False),

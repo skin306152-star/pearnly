@@ -10,6 +10,7 @@
 """
 import frappe
 from frappe.utils import now
+from pearnly_core import site_time
 
 TTL = 24 * 3600
 
@@ -129,7 +130,7 @@ def _plain_date(value):
         day = datetime.date.fromisoformat(text)
     except ValueError:
         return ""
-    return text if abs(day.year - datetime.date.today().year) <= 1 else ""
+    return text if abs(day.year - site_time.today().year) <= 1 else ""
 
 
 def page_summary(document, name, page, amounts=True):

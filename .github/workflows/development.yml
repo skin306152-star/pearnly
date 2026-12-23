@@ -263,6 +263,8 @@ jobs:
         run: python3 scripts/release-preflight.py --debt
       - name: "New server with the live CC Desktop: payload versions this server stamps that the released CC does not accept (report only; disposition in the merge sheet)"
         run: python3 scripts/check-cc-version-skew.py --report && python3 tests/test_cc_version_skew.py
+      - name: "Today and now in product code come from the site's time zone in one place, never from the container clock (UTC)"
+        run: python3 scripts/check-container-clock.py && python3 tests/test_container_clock.py
       - name: Every catch in product front-end code rethrows or goes to the shared error report; expected ones are registered with a reason
         run: python3 scripts/check-swallowed-errors.py && python3 tests/test_check_swallowed_errors.py && python3 tests/test_js_source.py
       - name: Changed product entry files must be covered by a registered flow case (the flows themselves run in the local regression lab)

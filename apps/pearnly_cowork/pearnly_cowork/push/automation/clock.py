@@ -23,13 +23,12 @@ from __future__ import annotations
 
 import datetime as dt
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 import frappe
+from pearnly_core import site_time
 from pearnly_core.execution.replay import TEST_SITES
 
 CONFIG = "pearnly_da_today"
-BANGKOK = ZoneInfo("Asia/Bangkok")
 _REFUSED = "pearnly:da-today-refused"
 
 
@@ -52,8 +51,8 @@ def simulated() -> Optional[dt.date]:
 
 
 def today() -> dt.date:
-    """判单据日子用的今天（曼谷）：测试租户配了模拟日子就是它，否则真实的今天。"""
-    return simulated() or dt.datetime.now(BANGKOK).date()
+    """判单据日子用的今天（站点时区）：测试租户配了模拟日子就是它，否则真实的今天。"""
+    return simulated() or site_time.today()
 
 
 def now() -> dt.datetime:

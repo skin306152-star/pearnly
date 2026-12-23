@@ -50,6 +50,7 @@ except ImportError:
     Workbook = None  # type: ignore
 
 # 字段格式工具 + 校验上限常量 · derive_mrerp_invoice_no 用 fmt_date · 余为 re-export 契约
+from pearnly_core import site_time
 from pearnly_core.mrerp.push.xlsx.fmt import (  # noqa: F401  facade public re-export
     MAX_AMOUNT,
     MRERP_INVOICE_NO_MAX,
@@ -125,9 +126,7 @@ def derive_mrerp_invoice_no(history: Dict[str, Any]) -> str:
         except Exception:
             date_part = "690101"
     else:
-        from datetime import datetime as _dt
-
-        d = _dt.utcnow()
+        d = site_time.today()
         date_part = f"{(d.year + 543) % 100:02d}{d.month:02d}{d.day:02d}"
 
     # v118.34.31 (Zihao 2026-05-19 拍板) · seq 升级到 history.id 末 8 位 hex
@@ -266,7 +265,7 @@ def validate_history_for_sales_credit(
         except Exception:
             parsed_inv = None
     if parsed_inv is not None:
-        today = date.today()
+        today = site_time.today()
         delta = (parsed_inv - today).days
         if delta > MRERP_DATE_FUTURE_HARD_REJECT_DAYS:
             return False, "ERR_DATE_FUTURE", []
@@ -452,7 +451,7 @@ def make_filename(sheet_kind: str, history_id: str) -> str:
     """
     schema = MRERP_SHEET_SCHEMAS.get(sheet_kind, {})
     is_stub = bool(schema.get("stub"))
-    today = datetime.utcnow().strftime("%Y%m%d")
+    today = site_time.today().strftime("%Y%m%d")
     sid = (history_id or "")[:8]
     suffix = "-DRAFT" if is_stub else ""
     return f"Pearnly_MRERP_{sheet_kind}_{today}_{sid}{suffix}.xlsx"

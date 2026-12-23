@@ -11,13 +11,12 @@ of its accounts, its seller's profile, the master rows it references; no bank wi
 picked by `push.express.referenced.used_facts`, handed in by the push ledger as ``used``.
 """
 from copy import deepcopy
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
 from pymysql.err import OperationalError, ProgrammingError
 
+from pearnly_core import site_time
 from pearnly_cowork.masters import push_inputs
 from pearnly_cowork.reconciliation import bank_evidence
 from pearnly_core.express_rules.push import reuse
@@ -120,7 +119,7 @@ def collect(loaded, target, *, seller_tax='', invoice_date=None):
         'states': {'mappings': map_state, 'supplier_profiles': profile_state,
             'bank_index': bank_state, 'reported_config': 'present' if reported else 'empty'},
         'facts_hash': model.fingerprint(facts),
-        'date': datetime.now(ZoneInfo('Asia/Bangkok')).date().isoformat()}
+        'date': site_time.today().isoformat()}
     return facts, evidence
 
 

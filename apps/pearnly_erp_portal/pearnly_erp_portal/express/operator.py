@@ -15,6 +15,7 @@ import calendar
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.express_operator import isolate, limits
@@ -687,14 +688,12 @@ def _intake_picked(company, row) -> dict:
     """MR.ERP 公司里这条收单记录提交后写进哪本（`mrerp.push.picked_for`，同已存单据 `mrerp.push.picked`：本对话账套 → 按单据日期；
     票面没读出日期按今天，同提交时的默认）。"""
     import json
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
 
     from pearnly_erp_portal.mrerp import push as mrerp_push
 
     raw = frappe.db.get_value(INTAKE_DOCTYPE, row.name, "result")
     day = str((json.loads(raw) if isinstance(raw, str) and raw else {}).get("doc_date") or "")[:10]
-    return mrerp_push.picked_for(company, day or datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat())
+    return mrerp_push.picked_for(company, day or site_time.today().isoformat())
 
 
 def intake_mrerp_view(company, doc_id, row) -> dict:

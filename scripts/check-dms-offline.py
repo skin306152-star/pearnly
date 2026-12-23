@@ -54,7 +54,7 @@ UNIT_TESTS = (
 )
 
 if __name__ == "__main__":
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "apps/pearnly_dms"))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(ROOT / "apps" / app) for app in ("pearnly_dms", "pearnly_core")))
     failed = False
     for case in CASES:
         result = subprocess.run([sys.executable, str(ROOT / f"scripts/sample-verify-dms-{case}.py")],

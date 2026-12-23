@@ -383,3 +383,7 @@ reason = "CC 设置 → 连接里电脑那一行的「取日志」：点了要�
 [[file]]
 file = "frontend/assistant/src/lib/notify.ts"
 reason = "系统通知（Notification / service worker showNotification）在无头浏览器里不显示、点不到，流程没法看弹没弹、响没响；弹不弹（看着这段就不弹）由 tests/test_cc_attention.py、账户静音带 silent 由 tests/test_assistant_ui.py 离线守住"
+
+[[file]]
+file = "apps/pearnly_cowork/pearnly_cowork/pearnly_cowork/doctype/cowork_bank_reconciliation/cowork_bank_reconciliation.py"
+reason = "银行对账把模型识别出的行转成对账行（补年份、纠佛历）：只有扫描件 / PDF 走付费识别时才到，回归实验室不调付费识别；表格直读那条路由流程 cowork.recon.run 跑，这里由 tests/test_cowork_recon_scanned_docs.py 候选检查守住"

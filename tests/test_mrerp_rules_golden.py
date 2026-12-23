@@ -112,7 +112,7 @@ class _ZipClock:
 
 @contextlib.contextmanager
 def fixed_clock():
-    with patch.object(zipfile, "time", _ZipClock()), patch.object(generator, "date", _FixedDate):
+    with patch.object(zipfile, "time", _ZipClock()), patch.object(generator.site_time, "today", _FixedDate.today):
         yield
 
 

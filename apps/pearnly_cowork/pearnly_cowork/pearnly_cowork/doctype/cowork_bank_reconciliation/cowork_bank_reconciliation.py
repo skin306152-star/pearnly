@@ -19,6 +19,7 @@ from datetime import date
 
 import frappe
 
+from pearnly_core import site_time
 from pearnly_cowork.files import service as files_service
 from pearnly_cowork.ocr.engine import document_tier
 from pearnly_cowork.ocr.engine.errors import ContentError
@@ -88,11 +89,11 @@ def _entry_date(entry):
 	明年是公历，否则佛历」读；没有原文才用模型的日期，早于 1990 的按两位公历年纠正（+43 年）。"""
 	from pearnly_cowork.ocr.enterprise.header_bank import parse_date
 
-	printed = parse_date(entry.get("transaction_date_raw") or "", date.today().year)
+	printed = parse_date(entry.get("transaction_date_raw") or "", site_time.today().year)
 	if printed:
 		return date.fromisoformat(printed)
 	value = _date(entry.get("transaction_date"))
-	if value and value.year < 1990 and value.year + 43 <= date.today().year + 1:
+	if value and value.year < 1990 and value.year + 43 <= site_time.today().year + 1:
 		try:
 			return value.replace(year=value.year + 43)
 		except ValueError:

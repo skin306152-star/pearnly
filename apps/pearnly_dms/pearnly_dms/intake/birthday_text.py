@@ -16,6 +16,8 @@ import re
 from datetime import date
 from typing import Optional
 
+from pearnly_core import site_time
+
 _MONTHS = {}
 for _number, _names in enumerate((
     ("มกราคม", "ม.ค.", "มค", "jan", "january"),
@@ -65,6 +67,6 @@ def parse_birthday(text: str, today: Optional[date] = None) -> Optional[str]:
         born = date(gregorian, month, day)
     except ValueError:
         return None
-    if born > (today or date.today()):
+    if born > (today or site_time.today()):
         return None  # 生日不会在未来（主会话 12-01）
     return f"{day:02d}/{month:02d}/{gregorian + 543}"

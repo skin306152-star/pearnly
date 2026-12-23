@@ -30,6 +30,7 @@ def _load(name, path):
 
 
 CONTRACTS = _load("ola_contracts", CORE / "express_operator/contracts.py")
+SITE_TIME = _load("ola_site_time", CORE / "site_time/__init__.py")
 
 
 def _package(name, **attrs):
@@ -77,7 +78,7 @@ class Hooks(unittest.TestCase):
         frappe.PermissionError, frappe.DoesNotExistError = PermissionError, LookupError
         operator = _package("pearnly_core.express_operator", contracts=CONTRACTS)
         patcher = mock.patch.dict(sys.modules, {
-            "frappe": frappe, "pearnly_core": _package("pearnly_core"), "pearnly_core.express_operator": operator,
+            "frappe": frappe, "pearnly_core": _package("pearnly_core", site_time=SITE_TIME), "pearnly_core.express_operator": operator,
             "pearnly_core.express_operator.contracts": CONTRACTS, **more})
         patcher.start()
         self.addCleanup(patcher.stop)

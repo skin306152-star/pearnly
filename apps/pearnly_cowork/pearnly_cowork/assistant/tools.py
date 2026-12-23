@@ -13,13 +13,12 @@ import re
 import sys
 import time
 import uuid
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_core.assistant import direct_push, projects, waits
 from pearnly_cowork.access import own_company
 from pearnly_cowork.access import scope, search_rules
@@ -919,7 +918,7 @@ def _mrerp_entry(doc, connection, account_set, direction) -> dict | None:
         return None
     from pearnly_core.express_rules.push.field_rules import item_verdict
 
-    today = datetime.now(ZoneInfo(frappe.utils.get_system_timezone())).date()
+    today = site_time.today()
     expense, _source = item_verdict(_page_fields(doc), today=today)
     kind = "purchase_expense" if expense else "purchase"
     try:

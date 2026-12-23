@@ -16,6 +16,7 @@
 from datetime import date, timedelta
 import json
 
+from pearnly_core import site_time
 from pearnly_core.tax_documents import rules as tax_rules, unsure
 # 票面核对的纯规则 2026-09-27 起在共用层（Cowork 同用）；这里只留 ERP 的提示语、重读策略与提示词片段。
 from pearnly_core.tax_documents.amounts import (  # noqa: F401 - ERP 各处按 checks.<名字> 调用
@@ -78,7 +79,7 @@ def date_issues(value, today=None) -> list:
         parsed = date(year, month, day)
     except (ValueError, TypeError):
         return []
-    anchor = today or date.today()
+    anchor = today or site_time.today()
     if parsed > anchor + timedelta(days=MAX_FUTURE_DAYS):
         return ["date_future"]
     if parsed < anchor - timedelta(days=365 * MAX_BACKDATE_YEARS):

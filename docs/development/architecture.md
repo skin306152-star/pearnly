@@ -325,6 +325,10 @@ Cowork 3.8 视觉复核 `OCR_LAYER3_ENABLED` 仍默认关。识别前都用 `ocr
 
 `booking.delivery` 使用自有原生 `DMS Booking Delivery` 持久化已经独立回读确认的订单结果、原身份版本和稳定回执key。先保存后释放当前LINE草稿，后台只补附件及LINE回执，不调用建单入口。回执不等附件：缺附件时回执照常当场发，之后后台只补附件（补齐不发消息），补满6次仍失败才发一次“单号+附件失败”提示并转Review（2026-10-13有意变化，见[建单执行体](../p4/44-booking-flow.md)）。其权限仅System Manager只读，不新增产品导航；未核实订单仍保留原提交标记。`booking.attachments` 负责已选择消息的内容获取，`client.attachments` 负责原生完整表单上传与逐件回读，依赖方向不反转。
 
+### 业务上的「今天 / 现在」
+
+`pearnly_core.site_time`（`today` / `now` / `at`）按站点时区给出今天、此刻和时间戳对应的站点时刻，三个产品都从这里取；没有站点的地方（Cloud Run 识别镜像、离线测试）按开户默认时区。容器时钟是 UTC，曼谷 00:00–07:00 之间还是前一天，产品代码直接取它由 `scripts/check-container-clock.py` 拦住，确有理由的在脚本里登记并写明。库里按 UTC 存的时刻照旧用 `datetime.now(timezone.utc)`；计费的月份固定按曼谷，不随站点。
+
 ### 三产品共享识别执行
 
 Core 的 `execution` 域负责持久工作单、容量准入、供应商并发/速率、输入与模型检查点、原生 RQ 投递及有界修复。产品通过 `pearnly_ocr_handlers` 和失败通知 hook 登记自己的幂等工作流；Core 不导入 DMS/ERP/Cowork 的业务模块。DMS、Cowork（`cowork.invoice` 等）与 ERP 的 LINE 收单（`erp.line_intake`）都已接入并在生产运行；ERP 网页上传识别 2026-10-02 起是 `ocr` 队列里的普通后台任务（`recognition.background`，进度与结果存不淘汰的状态存储，页面推送优先、轮询兜底：在线 20 秒、断开 5 秒），不走共享工作单。

@@ -447,6 +447,18 @@ E2E = {"e2e.erp.login": {"id": "e2e.erp.login", "product": "ERP", "runs": ["desk
 EXT = {"kc:pearnly-business:remember-me": {"class": "shape", "where": "production", "check": "记住我 30 天", "reads": "GET realm"}}
 
 
+class Imports(unittest.TestCase):
+    def test_every_import_line_counts_and_brackets_span_lines(self):
+        """12-24：不带括号的导入曾把下一行的 ``from`` 一起吞掉，隔一行漏一行——多加一行导入，别的接口有没有调用方就翻过来。"""
+        lines = ["from pearnly_x import one", "from pearnly_x.a import api as x_api", "from pearnly_x.b import two, three",
+                 "from pearnly_x.c import (", "    four,", "    five,", ")", "", "    scope = 1"]
+        for text in ("\n".join(lines), "\n".join(lines[1:])):
+            found = {module: (several or one).split() for module, several, one in pm.FROM_IMPORT.findall(text)}
+            self.assertEqual(found["pearnly_x.a"], ["api", "as", "x_api"])
+            self.assertEqual(found["pearnly_x.b"], ["two,", "three"])
+            self.assertEqual(found["pearnly_x.c"], ["four,", "five,"])
+
+
 class InheritedFromTheIntegrationHead(unittest.TestCase):
     """--onto（主会话 12-24）：任务分支不替集成头报真机缺口；判法不变松，三条判据各一条、反例各一条。"""
     DEVICE = "2026-12-23 | {sha} | 三星 | {result}"

@@ -92,17 +92,6 @@ class Isolated(unittest.TestCase):
         return module
 
 
-def frozen(day):
-    """``date`` whose ``today()`` is ``day`` (patched into the editor module only)."""
-
-    class Today(date):
-        @classmethod
-        def today(cls):
-            return day
-
-    return Today
-
-
 def be(day: date) -> str:
     return f"{day.day:02d}/{day.month:02d}/{day.year + 543}"
 
@@ -155,7 +144,7 @@ class EditorDeliveryDateTests(Isolated):
         self.today(self.TODAY)
 
     def today(self, day):
-        seam = patch.object(self.edit, "date", frozen(day), create=True)
+        seam = patch.object(self.edit.site_time, "today", lambda: day)
         seam.start()
         self.addCleanup(seam.stop)
 

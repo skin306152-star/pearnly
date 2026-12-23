@@ -12,7 +12,8 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "apps/pearnly_core/pearnly_core/mrerp"
 PRODUCTS = ("frappe", "pearnly_cowork", "pearnly_erp_portal", "pearnly_dms", "pearnly_control")
-SHARED = ("pearnly_core.mrerp", "pearnly_core.express_rules", "pearnly_core.tax_documents")
+SHARED = ("pearnly_core.mrerp", "pearnly_core.express_rules", "pearnly_core.tax_documents",
+          "pearnly_core.site_time")  # 12-24 业务上的「今天」只有这一处（容器时钟是 UTC）
 STDLIB = {"__future__", "collections", "copy", "dataclasses", "datetime", "decimal", "hashlib", "html", "io",
           "ipaddress", "json", "logging", "os", "re", "typing", "urllib.parse", "zipfile"}
 # 有外部副作用或第三方依赖的，逐个登记
@@ -56,6 +57,9 @@ def imports(path):
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 raise AssertionError(f"{path}: use absolute imports inside pearnly_core.mrerp")
+            if node.module == "pearnly_core":  # ``from pearnly_core import 某一件`` 按那一件算，不放行整个包
+                names |= {f"pearnly_core.{alias.name}" for alias in node.names}
+                continue
             names.add(node.module or "")
     return names
 

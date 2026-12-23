@@ -22,12 +22,12 @@
 import copy
 import json
 from contextlib import contextmanager
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.express_operator import contracts as operator_contracts, menu_choice
 from pearnly_core.express_rules.contracts import codes as code_rules
@@ -374,7 +374,7 @@ def _account_history(company, party) -> list:
 
 
 def _read_history(company, match, value) -> list:
-    since = (datetime.now(ZoneInfo("Asia/Bangkok")) - timedelta(days=HISTORY_DAYS)).strftime("%Y-%m-%d")
+    since = (site_time.now() - timedelta(days=HISTORY_DAYS)).strftime("%Y-%m-%d")
     rows = frappe.db.sql(f"""SELECT TRIM(JSON_VALUE(j.payload, '$.items_account')) AS code, COUNT(*) AS docs,
             MAX(j.written_at) AS at
         FROM `tabPurchase Document` p JOIN `tab{jobs.JOB}` j ON j.name = p.ledger_job
@@ -1101,7 +1101,7 @@ def _book_of(doctype, name, company):
         return "" if wanted == conversation.NO_LEDGER else wanted
     if row.get("ledger_book"):  # 准备停下时记的那本（按日期选出、要问的项按它出）
         return row["ledger_book"]
-    day = str(row.get(DATES[doctype]) or "")[:10] or datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat()
+    day = str(row.get(DATES[doctype]) or "")[:10] or site_time.today().isoformat()
     found = target.current(company_row, day)
     return (found or {}).get("key") or ""
 

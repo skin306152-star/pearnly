@@ -40,12 +40,12 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_cowork.access import scope
 from pearnly_cowork.companies import rules
 from pearnly_cowork.push import choices as express_choices
@@ -704,7 +704,7 @@ def set_value(company, sets, key, value, period="") -> dict:
 
 
 def _this_month() -> str:
-    return datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%Y-%m")
+    return site_time.now().strftime("%Y-%m")
 
 
 def _require_any_connection(sets):

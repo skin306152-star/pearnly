@@ -38,6 +38,8 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from pearnly_core import site_time
+
 logger = logging.getLogger(__name__)
 
 
@@ -231,7 +233,7 @@ class BrowserSession:
             return None
         self._shot_count += 1
         slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-") or "shot"
-        ts = time.strftime("%H%M%S")
+        ts = site_time.now().strftime("%H%M%S")
         fname = f"{self._shot_count:02d}-{ts}-{slug}.png"
         path = self.screenshot_dir / fname
         try:

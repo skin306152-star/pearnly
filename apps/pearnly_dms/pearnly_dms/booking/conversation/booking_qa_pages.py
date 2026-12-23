@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from pearnly_core import site_time
 from pearnly_dms.booking.conversation import qa_cards as qa_cards
 from pearnly_dms.booking.conversation import booking_qa_transfer as booking_qa_transfer
 from pearnly_dms.masters.company_banks import PAYMENT_CHANNEL_BANKS
@@ -36,13 +37,12 @@ PAGED_MASTER = {
 
 def static_question(step, qa) -> Optional[Dict[str, Any]]:
     """不需要查主档的问法（查表即出，不碰 DMS）。"""
-    from datetime import date
 
     channel = (qa.get("pending_channel") or {}).get("channel", "")
     return {
         "slip": qa_cards.ask_slip(),
         "car_search": qa_cards.ask_car(),
-        "date": qa_cards.ask_date(date.today()),
+        "date": qa_cards.ask_date(site_time.today()),
         "regis_name": qa_cards.ask_regis_name(),
         "manuyear": qa_cards.ask_manuyear(),
         "pay_channel": qa_cards.ask_pay_channel(qa.get("payments") or []),

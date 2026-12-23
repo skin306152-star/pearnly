@@ -11,11 +11,10 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import frappe
 
+from pearnly_core import site_time
 from pearnly_core.mrerp.push import operator_draft
 from pearnly_core.mrerp.push.models import MRERPAccountInUseError, MRERPAuthError, MRERPBusinessError, MRERPTechnicalError
 from pearnly_core.mrerp.push.transport import MrErpImport
@@ -59,7 +58,7 @@ def stage(name, connection, account_set_key=None) -> dict:
     username = secrets.get("username") or ""
     if username and operator_holds(lock_key(system_url, username)):
         return {"status": "waiting", "reason": ACCOUNT_BUSY}
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     try:
         importer = MrErpImport(system_url=system_url, username=username, password=secrets.get("password") or "",
                                comidyear=account["comidyear"], seldb=account["seldb"])

@@ -34,7 +34,7 @@ class Isolated(unittest.TestCase):
             if name == "frappe" or name.startswith(("frappe.", "pearnly_core", "pearnly_dms")):
                 del sys.modules[name]
         self.stub("frappe", _=lambda text: text)
-        self.stub("pearnly_core", __path__=[])
+        self.stub("pearnly_core", __path__=[str(ROOT / "apps/pearnly_core/pearnly_core")])
         self.stub("pearnly_dms.i18n", t=lambda key, lang=None, **kw: key, line_lang=lambda: "th")
         self.draft = importlib.import_module("pearnly_dms.intake.draft")
         self.qa_cards = importlib.import_module("pearnly_dms.booking.conversation.qa_cards")

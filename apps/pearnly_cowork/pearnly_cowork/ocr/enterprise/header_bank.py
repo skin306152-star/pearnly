@@ -26,6 +26,7 @@ import statistics
 import unicodedata
 from decimal import Decimal
 
+from pearnly_core import site_time
 from pearnly_cowork.ocr.enterprise.local.bank_chain import _infer_bank_directions, _repair_bank
 from pearnly_cowork.ocr.enterprise.local.common import TIME_RE, _line_direction, _loose_money, money, norm_text
 from pearnly_cowork.ocr.enterprise.local.result import Reconstruction, check_document
@@ -238,7 +239,7 @@ def _page_rows(page, tokens, lines, zones, top, reference_year, period=None):
 
 def reconstruct(tokens_by_page, lines_by_page, pages, *, reference_year=None, trace=None):
     """``tokens_by_page`` / ``lines_by_page``: {page: [TokenBox]} / {page: [RowBox]} → Reconstruction or None."""
-    reference_year = reference_year or datetime.date.today().year
+    reference_year = reference_year or site_time.today().year
     trace = trace if trace is not None else []
     period = statement_period(lines_by_page, reference_year)  # 只印「日/月」的行据此补年份
 

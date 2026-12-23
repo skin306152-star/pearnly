@@ -13,11 +13,11 @@
 进度在执行的那台电脑上（CC 窗口经桥看）；每张的结论照产品原来的写账回执回到单据上。
 """
 import uuid
-from datetime import datetime
 
 import frappe
 from frappe import _
 
+from pearnly_core import site_time
 from pearnly_core.execution.errors import Deferred
 from pearnly_core.express_operator import isolate, limits, listed, products, shapes, tasks, uploads
 from pearnly_core.originals import local_file, upload_limits
@@ -408,7 +408,7 @@ def start(company, doc_ids, computer="", start_at=0, answers=None, task="", grou
     computer = tasks.computer_of(results) or str(computer or "")
     if task:
         tasks.attach(task, results, groups, computer,
-                     datetime.fromtimestamp(float(start_at)) if float(start_at or 0) else None)
+                     site_time.at(start_at) if float(start_at or 0) else None)
     return {"batch": batch["id"], "results": results, **({"skipped": left} if left else {})}
 
 

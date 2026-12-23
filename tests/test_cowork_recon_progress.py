@@ -50,8 +50,7 @@ class Progress(unittest.TestCase):
 	def test_a_page_summary_is_the_last_line_actually_read(self):
 		document = {"entries": [{"transaction_date": "2026-05-16", "deposit": "", "withdrawal": "100.00"},
 			{"transaction_date": "2026-05-17T09:47:29", "deposit": "11,556.00", "withdrawal": ""}]}
-		with mock.patch("datetime.date", wraps=__import__("datetime").date) as clock:
-			clock.today.return_value = __import__("datetime").date(2026, 9, 30)
+		with mock.patch.object(progress.site_time, "today", return_value=__import__("datetime").date(2026, 9, 30)):
 			self.assertEqual(progress.page_summary(document, "stmt.pdf", 5), {"name": "stmt.pdf", "page": 5, "rows": 2,
 				"date": "2026-05-17", "kind": "deposit", "amount": "11,556.00"})
 			# 3.8 逐页抽取的页还没经余额链校正：只说读出几笔，不给金额（压测第 25 轮 B01：200,449.37 其实是 450）

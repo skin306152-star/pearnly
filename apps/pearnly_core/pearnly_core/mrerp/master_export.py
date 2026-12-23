@@ -28,6 +28,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Optional
 from xml.etree import ElementTree
 
+from pearnly_core import site_time
 from pearnly_core.mrerp import masters as rules, new_units
 from pearnly_core.mrerp.session import SessionError
 
@@ -309,7 +310,7 @@ def read_session(session, today: Optional[date] = None) -> tuple:
     # 新物料的单位在开始前就能问（`new_units.judge`）：单位表与已有物料的记号，同一份回应里带的，不多发请求（12-23 D-41）
     unit, items = rules.masters([listed_items]).get("unit"), new_units.item_marks(listed_items)
     facts["observed"] = {**({"unit": unit} if unit else {}), rules.ITEMS: items}
-    facts["warehouses"], facts["stock"] = reader.stock(today or date.today())
+    facts["warehouses"], facts["stock"] = reader.stock(today or site_time.today())
     found = reader.departments()
     if found is not None:  # 读不到（账号没开这两页的菜单）就不带这一键：ERP 落库时部门一条不动，不当成「账本里没有部门」
         facts["departments"] = found

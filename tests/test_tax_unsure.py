@@ -27,6 +27,7 @@ def _load(name, path):
 for package in ("pearnly_core", "pearnly_core.tax_documents", "pearnly_erp_portal", "pearnly_erp_portal.recognition"):
     sys.modules.setdefault(package, types.ModuleType(package))
 tax = sys.modules["pearnly_core.tax_documents"]
+sys.modules["pearnly_core"].site_time = _load("pearnly_core.site_time", CORE / "site_time/__init__.py")
 tax.amounts = _load("pearnly_core.tax_documents.amounts", CORE / "tax_documents/amounts.py")
 tax.codes = _load("pearnly_core.tax_documents.codes", CORE / "tax_documents/codes.py")
 tax.rules = _load("pearnly_core.tax_documents.rules", CORE / "tax_documents/rules.py")

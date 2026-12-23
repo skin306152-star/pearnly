@@ -18,12 +18,12 @@
 - 推送不查重、不拦（用户 10-08）。
 """
 import json
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 import frappe
 from frappe.utils import now_datetime
 
+from pearnly_core import site_time
 from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.choices import UNIT
 from pearnly_core.mrerp import item_units
@@ -350,7 +350,7 @@ def run(doctype, name, document, link=None):
     _set(doctype, name, {"ledger_reason": contracts.IMPORTING, "ledger_sent_at": now_datetime(), "ledger_book": book["key"]})
     frappe.db.commit()  # 领取落定、行锁释放，之后才对外请求
 
-    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    today = site_time.today()
     secrets = {"username": lease["username"], "password": lease["password"]}
     if prepared.get("stock"):
         from pearnly_core.mrerp.push import stock as stock_push  # 库存入库 / 出库导入（同上，只在任务里载入）

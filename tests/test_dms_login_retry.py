@@ -380,7 +380,7 @@ class IntakeRetry(unittest.TestCase):
         tables = {lang: _table(lang) for lang in ("th", "en", "zh", "ja")}
         self.tables = tables
         _stub("frappe", db=SimpleNamespace(commit=lambda: None))
-        _stub("pearnly_core", __path__=[])
+        _stub("pearnly_core", __path__=[str(ROOT / "apps/pearnly_core/pearnly_core")])
         line = _stub("pearnly_core.line", reply=lambda token, messages: None)
         def update_session(uid, change, ttl_minutes=None):
             """同 `line_session.update_session`：（串行块里）读此刻的会话 → change → 写回 / 不写。"""

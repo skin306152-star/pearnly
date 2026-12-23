@@ -66,7 +66,11 @@ class LeftOutWaitingTests(unittest.TestCase):
         rules.UPLOAD_MAX_BYTES = 1
         errors = types.ModuleType("pearnly_core.execution.errors")
         errors.Deferred = type("Deferred", (Exception,), {})
-        stubs = {"frappe": frappe, "pearnly_core": types.ModuleType("pearnly_core"),
+        core = types.ModuleType("pearnly_core")
+        spec_time = importlib.util.spec_from_file_location("lo_site_time", ROOT / "apps/pearnly_core/pearnly_core/site_time/__init__.py")
+        core.site_time = importlib.util.module_from_spec(spec_time)
+        spec_time.loader.exec_module(core.site_time)
+        stubs = {"frappe": frappe, "pearnly_core": core,
                  "pearnly_core.express_operator": package, "pearnly_core.originals": originals,
                  "pearnly_core.originals.rules": rules, "pearnly_core.execution": types.ModuleType("pearnly_core.execution"),
                  "pearnly_core.execution.errors": errors}

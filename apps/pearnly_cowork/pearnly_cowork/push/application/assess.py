@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 import frappe
 
+from pearnly_core import site_time
 from pearnly_cowork.access import scope
 from pearnly_cowork.connections import service as connections
 from pearnly_core.express_rules.contracts.push import clean_tax_id
@@ -31,7 +31,6 @@ from pearnly_core.express_rules.push.preflight import ExpressContext
 from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.targets import account_match
 
-BANGKOK = ZoneInfo("Asia/Bangkok")
 PRIOR_MAX = 50
 # 重复分流算进去的推送记录状态：除作废（cancelled）以外都算（manual 是结果不明或推送失败待人看，宁严）
 PRIOR_STATUSES = ("prepared", "pending", "leased", "manual", "success")
@@ -132,7 +131,7 @@ def _assess(doc, loaded, account_set_key, posting_kind, fixed, trigger, route_de
         ready=ready, blocked=blocked or conflict or reason, pages=pages, review_reasons=_list(doc.review_reasons),
         text=text_layer.text(doc, page_texts), page_texts=page_texts, account=account_row,
         day_books=automation_service.day_books(connection, account_row, day, catalog),
-        uploaded=simulated or _day(doc.creation), now=datetime.now(BANGKOK).date() if simulated else None,
+        uploaded=simulated or _day(doc.creation), now=site_time.today() if simulated else None,
         history_read=_read_day((decision.get("history") or {}).get("read")),
         source_total=int(doc.source_total or 1), prior_pushes=_prior(connection, account_set, doc, direction),
         posting_from=posting_from, posting_kind=posting_kind or "", posting_history=posting_history,

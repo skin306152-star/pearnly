@@ -1327,7 +1327,7 @@ class PilotClock(unittest.TestCase):
             self.assertIsNone(clock.simulated(), value)
             self.assertEqual(stub.logged, [], value)
         clock, _stub = self.clock("testcowork.pearnly.com")
-        self.assertEqual(clock.today(), dt.datetime.now(clock.BANGKOK).date())
+        self.assertEqual(clock.today(), clock.site_time.today())
 
     def test_the_judgement_uses_the_simulated_day_for_dates_and_the_upload_day(self):
         """压缩时间试点：票是现在（10-21）传的、单据是两个月以前的：真实日子判 ``date_stale``；测试租户给了模拟日子时，上传日与今天
@@ -1340,7 +1340,7 @@ class PilotClock(unittest.TestCase):
         found, _seen = _assess(fields_over=old, today=None, simulated=dt.date(2026, 7, 31))
         self.assertIn("date_future", found["reasons"])
         source = (APP / "push/application/assess.py").read_text(encoding="utf-8")
-        self.assertIn("uploaded=simulated or _day(doc.creation), now=datetime.now(BANGKOK).date() if simulated else None,",
+        self.assertIn("uploaded=simulated or _day(doc.creation), now=site_time.today() if simulated else None,",
                       source)
         self.assertIn("today or clock.today()", source)
 
