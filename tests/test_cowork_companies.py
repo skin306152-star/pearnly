@@ -939,7 +939,7 @@ class CompanyTests(unittest.TestCase):
     def test_a_company_without_tax_id_is_matched_by_name_on_its_own_connection_and_filled_later(self):
         made = make(key="S:\\69EXP\\NOTAX")
         row = service.get(made["id"])
-        self.assertEqual((row.identity, row.tax_id), ("name:express:C1:no tax co", ""))
+        self.assertEqual((row.identity, row.tax_id, service.tax_id(made["id"])), ("name:express:C1:no tax co", "", ""))
         # 别的连接上同名的不串进来
         connections.catalogs["C2"].append(express_row("S:\\70EXP\\NOTAX", "No Tax 70", company="No Tax Co", tax=""))
         fresh_request()
@@ -949,6 +949,8 @@ class CompanyTests(unittest.TestCase):
                                                       tax="0994000165510", year="70EXP", start="2027-01-01",
                                                       end="2027-12-31"))
         fresh_request()
+        self.assertEqual(service.tax_id(made["id"]), "0994000165510")   # 只问税号（预扣税）：看得到账本报的，不写主档
+        self.assertEqual(frappe.db.tables[COMPANY][made["id"]]["tax_id"], "")
         labels = [item["label"] for item in service.books(row)]
         self.assertEqual(labels, ["No Tax 70", "No Tax Co"])
         self.assertEqual(frappe.db.tables[COMPANY][made["id"]]["identity"], "tax:0994000165510")
@@ -963,6 +965,7 @@ class CompanyTests(unittest.TestCase):
         service.books(service.get(made["id"]))
         self.assertEqual(frappe.db.tables[COMPANY][made["id"]]["tax_id"], "")
         self.assertIn("Cowork company tax ID taken", frappe.errors)
+        self.assertEqual(service.tax_id(made["id"]), "0994000165510")   # 主档补不上，付款公司的税号仍是账本报的
 
     def test_listing_puts_my_companies_first_and_permissions_hold(self):
         abc, xyz = make(), make(key="S:\\69EXP\\XYZ")

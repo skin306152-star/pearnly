@@ -392,7 +392,8 @@ erp_operator = ["out:ERP 无此业务"]
 [[row.link]]
 cell = "cowork_direct"
 basis = "Cowork 声明 wht（form 源，月份 → 逐行复核（没有所得类型的收款方按税号记住）→ 确定出本对话公司的一份草稿；cc-guided-wht / wht-review 6bd5a3af0、2f0af96bf、5b35678ce；11-23 补结果步骤：现算草稿还在不在）；真页面菜单 → 本月 → 复核卡 → 确定 → 结果卡已就绪带工作簿，草稿删了取卡时未完成（11-23 实验栈电脑 / 手机两格）；另有离线单测 test_cowork_wht_guide"
-page_flows = ["cowork.cc.guide.wht"]
+page_flows = ["cowork.cc.guide.wht",
+              "cowork.cc.guide.wht-no-tax-id"]  # 12-24：公司和账本都没有税号时点开就写原因
 
 [[row]]
 id = "readback"

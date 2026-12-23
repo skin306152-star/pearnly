@@ -4576,6 +4576,24 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.cc.guide.wht-no-tax-id"
+title = "Cowork 版 CC 预扣税引导：公司和账本都没有税号时点开就写原因，不出月份题、不出草稿"
+module = "scripts/flows/cowork_cc_guide_wht_no_tax_id.py"
+product = "cowork"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/wht.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/service.py",
+  "frontend/assistant/src/components/tool-uis/guide-review.tsx",
+  "frontend/assistant/src/components/connect-button.tsx",
+  "frontend/assistant/src/lib/guide-run.ts",
+]
+
+[[flow]]
 id = "dms.roster.search"
 title = "DMS 操作员名册：按显示名 / DMS 用户名搜索，分页与「加载更多」照旧，清空回到全部（客户 11-23 员工近 100 人）"
 module = "scripts/flows/dms_roster_search.py"

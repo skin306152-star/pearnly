@@ -1087,6 +1087,7 @@ The tax month is not valid.	税期无效。	เดือนภาษีไม่
 Choose a connection and account set.	请选择连接与账套。	กรุณาเลือกการเชื่อมต่อและชุดบัญชี	接続と会計データを選んでください。	tax.request_invalid
 The option is not valid.	选项无效。	ตัวเลือกไม่ถูกต้อง	オプションが無効です。	tax.option_invalid
 Enter the company's 13-digit tax ID.	请输入公司的 13 位税号。	กรุณาระบุเลขประจำตัวผู้เสียภาษี 13 หลักของบริษัท	会社の 13 桁の納税者番号を入力してください。	tax.company_invalid
+This company has no 13-digit tax ID. Enter it in the ledger's company information first.	此公司没有 13 位税号，请先在账本的公司资料中填写。	บริษัทนี้ไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก กรุณากรอกในข้อมูลบริษัทของโปรแกรมบัญชีก่อน	この会社には 13 桁の納税者番号がありません。先に会計ソフトの会社情報に入力してください。	tax.company_no_tax_id
 The answer is not valid.	回答无效。	คำตอบไม่ถูกต้อง	回答が無効です。	tax.answer_invalid
 {0} files	{0} 个文件	{0} ไฟล์	{0} 件のファイル	cowork.recon.files
 Period	期间	งวด	期間	cowork.recon.col.period

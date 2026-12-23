@@ -712,7 +712,11 @@ def start(session_id: str, business: str, doc_ids=None, at: str = "asking", oper
         old = _locked(name)  # loop-query: 一段对话同一时刻最多一条开着的引导（开新的先把旧的取消），按行锁逐条取
         if old is not None and old.status in OPEN:
             _end(old, CANCELLED, "replaced")
-    doc = _insert({"session_id": now["session_id"], "user": frappe.session.user, "business": business, "status": ASKING,
+    stop = _call(guide["stop"], {"session": now["session_id"], "user": frappe.session.user, "business": business, "company": now["company"],
+                                 "ledger": now["ledger"], "period": now["period"], "answers": {}, "run": "", "draft": ""}) \
+        if guide.get("stop") else ""   # 点开时就办不了：不出题，直接是没办成的结果
+    doc = _insert({"session_id": now["session_id"], "user": frappe.session.user, "business": business, "status": FAILED if stop else ASKING,
+                   **({"result": json.dumps({"status": "failed", "reason": stop, "reason_text": _t(stop)}, ensure_ascii=False)} if stop else {}),
                    "company": now["company"], "ledger": now["ledger"], "period": now["period"], "answers": "{}", "version": 1,
                    "acted_at": frappe.utils.now_datetime(),
                    **({"hint": " ".join(str(hint).split())[:140]} if str(hint or "").strip() else {}),

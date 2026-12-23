@@ -2089,6 +2089,7 @@ This board no longer exists,ไม่พบบอร์ดนี้
 This channel is not open yet,ช่องทางนี้ยังไม่เปิดใช้งาน
 This choice cannot be saved,บันทึกตัวเลือกนี้ไม่ได้
 This client still has {0} invoice record(s). Reassign them first.,ลูกค้ารายนี้ยังมีรายการใบกำกับภาษี {0} รายการ กรุณาย้ายไปยังลูกค้ารายอื่นก่อน
+This company has no 13-digit tax ID. Enter it in the ledger's company information first.,บริษัทนี้ไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก กรุณากรอกในข้อมูลบริษัทของโปรแกรมบัญชีก่อน
 This computer can no longer handle this document,คอมพิวเตอร์เครื่องนี้ไม่สามารถดำเนินการเอกสารนี้ได้แล้ว
 This computer cannot enter documents into Express,คอมพิวเตอร์เครื่องนี้บันทึกแทนใน Express ไม่ได้
 This connection does not support an Express CC Desktop credential.,การเชื่อมต่อนี้ไม่รองรับข้อมูลรับรอง CC เดสก์ท็อปสำหรับ Express
@@ -4143,6 +4144,7 @@ summary_table_batch,นำเข้าตารางสรุป
 task off or no access,งานปิดอยู่หรือไม่มีสิทธิ์
 tax.answer_invalid,คำตอบไม่ถูกต้อง
 tax.company_invalid,กรุณาระบุเลขประจำตัวผู้เสียภาษี 13 หลักของบริษัท
+tax.company_no_tax_id,บริษัทนี้ไม่มีเลขประจำตัวผู้เสียภาษี 13 หลัก กรุณากรอกในข้อมูลบริษัทของโปรแกรมบัญชีก่อน
 tax.option_invalid,ตัวเลือกไม่ถูกต้อง
 tax.period_invalid,เดือนภาษีไม่ถูกต้อง
 tax.request_invalid,กรุณาเลือกการเชื่อมต่อและชุดบัญชี

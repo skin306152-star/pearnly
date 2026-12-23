@@ -2,20 +2,34 @@
 
 造数据同 `cowork_cc_guide_form_lib`（本对话公司这个月没有费用票：草稿是空的也照出）。页面上（不经模型）：业务菜单「预扣税申报表」→
 月份填本月 → 提交 → 复核卡 → 点确定那一下 → 结果卡：已就绪、工作簿在对话里。库里：引导运行 done、同意来自页面；草稿的付款公司就是
-本对话公司；草稿删了以后按页面同一个取卡接口读结果是未完成、不再给工作簿（结果每次取卡时现算）。
+本对话公司（主档没有税号，从账套目录取）；草稿删了以后按页面同一个取卡接口读结果是未完成、不再给工作簿（结果每次取卡时现算）。
 """
 from __future__ import annotations
+
+from unittest import mock
 
 import cowork_cc_guide_form_lib as lib
 
 TITLE = "Cowork 版 CC 预扣税引导：菜单 → 本月 → 复核卡 → 确定 → 结果卡已就绪带工作簿；草稿删了取卡时结果未完成"
 
 
+# 编造（实验室专用号段），过泰国税号校验位：`cc_conversation_ledger.MY_TAX` 不过，产品当没有税号
+TAX = "0994000777159"
+
+
 def prepare(lab, manifest):
-    # 预扣税按本对话公司的 13 位税号出草稿：造的公司补上税号（同目录里这本账套的税号；`lab.set_fields` 记原值、格结束时还原）
-    params = lib.prepare(lab, manifest, "", "wht")
-    lab.set_fields(manifest["site"], "Cowork Company", params["company"], {"tax_id": lib.ledger.MY_TAX})
-    return {**params, "tax_id": lib.ledger.MY_TAX}
+    # 预扣税按本对话公司的 13 位税号出草稿。主档造成按名称建、当时没有税号的样子，账套目录后来报了有效税号：开卡时照公司页的规则
+    # 从账套目录补（12-24；`lab.set_fields` 记原值、格结束时还原）
+    seed = lib.seed().replace(repr(lib.ledger.MY_TAX), repr(TAX))
+    with mock.patch.object(lib, "seed", lambda: seed):
+        params = lib.prepare(lab, manifest, "", "wht")
+    named = lab.python(manifest["site"], f"""
+from pearnly_cowork.companies import identity
+row = frappe.db.get_value("Cowork Company", {params['company']!r}, ["seed_connection", "name_key"], as_dict=True)
+print(json.dumps({{"identity": identity.name_identity(row.seed_connection, row.name_key)}}))
+""")
+    lab.set_fields(manifest["site"], "Cowork Company", params["company"], {"tax_id": "", **named})
+    return {**params, "tax_id": TAX}
 
 
 def steps(params, camera_code=None):
