@@ -558,6 +558,16 @@
       "remedy": "合入小表写处置（先发 CC / 服务端按对端版本降级 / 接受并告知），定了登记进 scripts/release-live-cc.json 的 accepted；CC 正式版发出后更新那份登记",
       "duration": "登记几分钟；先发 CC 则按 CC 发版（含矩阵）",
       "needs": "主会话定处置"
+    },
+    "ocr-paid-evals": {
+      "product": "server",
+      "title": "识别改动的真读评测（小票买方与票种 3 遍、3 租户 × 10 人并发压测）",
+      "judge": "ocr_paid_evals",
+      "standalone": "要花钱真识别、不进工作流，结果或豁免登记在 scripts/release-ocr-evals.json；识别代码与上一个发布标记相同时不用重跑",
+      "release_only": "真识别按量付费，不在 GitHub 上自动跑；合入前由识别窗口跑完登记，没跑的要有写明谁定、哪天、原话、范围的豁免",
+      "remedy": "按 docs/development/verification.md「识别改动上线闸门」跑完，把结果登记进 scripts/release-ocr-evals.json；定了先不跑的登记豁免。登记绑定识别代码指纹，代码再改就失效",
+      "duration": "小票 3 遍约 10 分钟，并发压测约 20 分钟",
+      "needs": "用户同意花费的评测密钥"
     }
   },
   "other_workflows": {
