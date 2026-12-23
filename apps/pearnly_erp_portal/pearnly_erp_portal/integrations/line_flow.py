@@ -16,6 +16,7 @@
 这里只管问与记；识别、预览卡、入账在 `intake`。权限全部按绑定的这个账号在服务端判。
 """
 import re
+import secrets
 from urllib.parse import parse_qs, urlencode
 
 import frappe
@@ -96,6 +97,7 @@ def _questions(line_user_id) -> dict:
 
 
 def cancel(line_user_id, reply_token):
+    """清掉上传前的选择（含先发的、还没识别的文件）；识别后在问的题留着。"""
     kept = _questions(line_user_id)
     if kept:
         _save(line_user_id, kept)
@@ -113,9 +115,14 @@ def _button(label, data):
                                          "displayText": label}}
 
 
-def _ask(reply_token, text, items):
-    items = items[:MAX_CHOICES] + [_button(_("Cancel"), "a=erp&s=cancel")]
+def _ask(reply_token, text, items, payload):
+    """问一步。选项按钮带的是值本身；【取消】没有值，带这一次提问的号（:func:`_turn`），旧那条上的不清正在选的（D-42，12-23）。"""
+    items = items[:MAX_CHOICES] + [_button(_("Cancel"), urlencode({"a": "erp", "s": "cancel", "t": payload.get("turn") or ""}))]
     line_out.reply(reply_token, [{"type": "text", "text": text, "quickReply": {"items": items}}])
+
+
+def _turn(payload):
+    payload["turn"] = secrets.token_hex(4)
 
 
 def _text(reply_token, text):
@@ -193,9 +200,14 @@ def answer(line_user_id, user, data, reply_token):
     """快捷回复按钮点回来的一步。只接受「当前正在问的那一步」，旧按钮点了不生效。"""
     params = {key: values[0] for key, values in parse_qs(data).items()}
     step, value = params.get("s"), params.get("v", "")
-    if step == "cancel":
-        return cancel(line_user_id, reply_token)
     payload = choices(line_user_id)
+    if step == "cancel":
+        if payload.get("turn") and params.get("t") == payload["turn"]:
+            return cancel(line_user_id, reply_token)
+        _text(reply_token, _("This option is no longer current"))
+        if choosing(payload) and guard.has(payload["direction"] + ".write", user=user):
+            _next(line_user_id, user, payload, reply_token)  # 当前这一步再问一次（这版上线时正选到一半的，存着的也没有号）
+        return None
     if not payload.get("direction"):
         return menu(user, reply_token, _("Choose a type first"))  # 方向已失效（会话过期）的旧按钮：同没选类型
     if step != _pending(payload):
@@ -287,9 +299,13 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
     """问下一步；``note``（打字找没找到时的那句）放在问题前面，按钮照这一步原来的给。``save=False``：只重问，不写会话。"""
     _prepare_books(payload)
     step = _pending(payload)
+    if save and step == "upload":
+        payload.pop("turn", None)  # 选完了：前面几步上的【取消】都已失效
     if save and step == "upload" and _receive_held(line_user_id, user, payload, reply_token):
         return  # 先发的文件已按这组选择交识别：不再请用户上传（O1）
     if save:
+        if step != "upload":
+            _turn(payload)
         _save(line_user_id, payload)
     if step == "upload":
         # 上传前的拍摄提示（用户 2026-09-26）：侧着的照片会读错商品名，不另花识别费去转正。
@@ -309,7 +325,7 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
                   "uri": line_login.entry_url(f"/desk/{root}/new?entry=manual")}}
         return _ask(reply_token, _QUESTIONS[step](payload),
                     [_button(label, urlencode({"a": "erp", "s": step, "v": key})) for key, label in options]
-                    + [manual])
+                    + [manual], payload)
     if step == "book":
         # 账套按钮只放序号（同 Cowork 账套步）：同名副本只差位置，20 字的按钮放不下，区分靠问句里的编号全名（真机 12-18）
         texts = [str(index) for index in range(1, len(options) + 1)]
@@ -319,7 +335,7 @@ def _next(line_user_id, user, payload, reply_token, note="", save=True):
     question = pick.ask(_QUESTIONS[step](payload), "", [label for _key, label in options], note=note, listed=numbered)
     if step == "party" and _more_parties(payload, len(options) - 2):
         question += "\n" + _SEARCH_PROMPTS["party"](payload)  # 列出的只是最近用过的几个：随时可以打字找
-    _ask(reply_token, question, items)
+    _ask(reply_token, question, items, payload)
 
 
 # ── 打字找（选项放不下一屏时）────────────────────────────────────────────────────
@@ -355,7 +371,7 @@ def _ask_search(reply_token, step, payload, user, note=""):
         if current:
             label = frappe.db.get_value("ERP Company", current, "company_name") or current
             items.append(_button(short_name(label), urlencode({"a": "erp", "s": step, "v": current})))
-    _ask(reply_token, text, items)
+    _ask(reply_token, text, items, payload)
 
 
 def _listed(step, payload, user) -> list:
@@ -415,13 +431,14 @@ def search(line_user_id, user, text, reply_token) -> bool:
     # 列出的名称也记下：打序号选上时下一问第一行写这家（12-03 拼车真机 #8：找出来的对方不在按钮选项里，首行是空的）
     payload["offered"] = {step: [key for key, _label in found], "names": {key: label for key, label in found},
                           "typed": str(text or "").strip()[:80]}  # 打的字（选公司时可能是账套名，选了那家后据此直接定账套）
+    _turn(payload)
     _save(line_user_id, payload)
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数（拼车真机：对上 31 个写成 12）
                         [label for _key, label in found], more, _("Too many matches; type a few more letters to narrow it down"))
     texts = ([str(index) for index in range(1, len(found) + 1)] if step == "book"  # 账套只放序号（同上）
              else choice_labels([short_name(label) for _key, label in found]))
     items = [_button(label, urlencode({"a": "erp", "s": step, "v": key})) for label, (key, _label) in zip(texts, found)]
-    _ask(reply_token, text, items)
+    _ask(reply_token, text, items, payload)
     return True
 
 
