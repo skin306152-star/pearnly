@@ -124,6 +124,16 @@ def _count_all(acct: Path, table: str) -> int:
         t.close()
 
 
+def _isrun_numbers(acct: Path) -> list:
+    """ISRUN 每一行（含软删行）→ [(是否软删, 下一个号)]，按行序。"""
+    t = dbf.Table(str(acct / "ISRUN.DBF"), codepage=S.CODEPAGE)
+    t.open(dbf.READ_ONLY)
+    try:
+        return [(dbf.is_deleted(r), (r["DOCNUM"] or "").strip()) for r in t]
+    finally:
+        t.close()
+
+
 def _count_deleted_rows(table):
     """变异用:把 S.live_rows 换成"软删行照算"的旧行为。"""
     return iter(list(table))
@@ -359,18 +369,24 @@ def test_payable_balance_goes_to_a_live_row_not_the_ghost(datat):
 
 
 def test_document_counter_ignores_the_ghost_row(datat):
-    """ISRUN:活的计数器行才 +1;软删那条一动不动(它不是 Express 在用的那条)。"""
-    _seed(
-        datat,
-        "ISRUN",
-        {"PREFIX": "RR", "JNLTYP": "04", "DOCNUM": "0000010"},
-        deleted=True,
-    )
-    _seed(datat, "ISRUN", {"PREFIX": "RR", "JNLTYP": "04", "DOCNUM": "0000020"})
+    """ISRUN：单号由簿往下编时取活的计数器行、只把它 +1；软删那条一动不动（它不是 Express 在用的那条）。"""
+    _seed(datat, "ISRUN", {"DOCTYP": "IV", "PREFIX": "IV", "JNLTYP": "02", "DOCNUM": "0000010"}, deleted=True)
+    _seed(datat, "ISRUN", {"DOCTYP": "IV", "PREFIX": "IV", "JNLTYP": "02", "DOCNUM": "0000020"})
 
-    _push_purchase(datat)
-    assert [r["DOCNUM"] for r in _live(datat, "ISRUN", PREFIX="RR")] == ["0000021"]
-    assert _count_all(datat, "ISRUN") == 2  # 幽灵行还在,值没被动过
+    result = _push_sale(datat, _sale(ref_no="SSIVA02001"))  # 不以 IV 簿前缀开头 → 照原生由簿往下编
+    assert result.ok, (result.error_code, result.error)
+    assert result.docnum == "IV0000020"
+    assert _isrun_numbers(datat) == [(True, "0000010"), (False, "0000021")]
+
+
+def test_own_number_leaves_both_the_live_and_the_ghost_counter_alone(datat):
+    """自己编的日期号不动 Express 的下一个号（12-23 D-25），活行、软删行都不动。"""
+    _seed(datat, "ISRUN", {"DOCTYP": "RR", "PREFIX": "RR", "JNLTYP": "04", "DOCNUM": "0000010"}, deleted=True)
+    _seed(datat, "ISRUN", {"DOCTYP": "RR", "PREFIX": "RR", "JNLTYP": "04", "DOCNUM": "0000020"})
+
+    result = _push_purchase(datat)
+    assert result.ok, (result.error_code, result.error)
+    assert _isrun_numbers(datat) == [(True, "0000010"), (False, "0000020")]
 
 
 def test_deleted_customer_is_not_reused_as_the_counterparty(datat):

@@ -326,14 +326,15 @@ def test_apbal_accumulates_month_bucket(datat):
     assert float(ab.HP12 or 0) == 0.0  # 现购桶不沾赊购单
 
 
-def test_isrun_incremented(datat):
+def test_our_own_number_leaves_the_express_running_number_alone(datat):
+    """日期号是 CC 自己的号：RR 簿的下一个号不动（照原生；以前每张 +1，Express 的连号空一个，12-23 D-25）。"""
     t = dbf.Table(str(datat / "ISRUN.DBF"), codepage=S.CODEPAGE)
     t.open(dbf.READ_WRITE)
     t.append({"DOCTYP": "RR", "PREFIX": "RR", "DOCNUM": "0000024", "JNLTYP": "04"})
     t.close()
     W.write_purchase(_payload(), datat, allowed_sets=("DATAT",), selected_dir=str(datat), make_backup=False)
     r = _rows(datat, "ISRUN", PREFIX="RR")[0]
-    assert (r.DOCNUM or "").strip() == "0000025"
+    assert (r.DOCNUM or "").strip() == "0000024"
 
 
 def test_docnum_daily_sequence(datat):

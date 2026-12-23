@@ -265,12 +265,31 @@ def _ref_kept(d, docnum, ticket):
 
 
 def test_k2_ticket_with_the_book_prefix_is_the_docnum(datat):
-    """票面号以销货簿前缀开头（财务的做法：IV 后面打纸面发票号）→ 单号 = 票面号，计数器照旧加一。"""
+    """票面号以销货簿前缀开头（财务的做法：IV 后面打纸面发票号）→ 单号 = 票面号；是自己打的号，不动簿的下一个号
+    （照原生，12-23 D-25）。"""
     _books(datat, ("IV", "IV", "0000277", "03"), ("HS", "HS", "0000001", "03"))
     res = _write(datat, ref_no="IV69/10-042")
     assert res.docnum == "IV69/10-042"
     _ref_kept(datat, "IV69/10-042", "IV69/10-042")
-    assert _running(datat, "IV", "IV") == ["0000278"]
+    assert _running(datat, "IV", "IV") == ["0000277"]
+
+
+@pytest.mark.parametrize("ticket", ("IV0000276", "IV0000277", "IV0000278", "IV691223-901"))
+def test_a_ticket_number_never_moves_the_running_number(datat, ticket):
+    """票面号是流水样子时也一样：比下一个号小、正好等于、比它大都不动。依据 12-23 69EXP\\TEST2 原生实录：手打 IV0000030（正好是下一个号）、
+    IV0000032、IV691223-901 存盘，单据簿的计数都没动；赊购簿 RR 同样。"""
+    _books(datat, ("IV", "IV", "0000277", "03"), ("HS", "HS", "0000001", "03"))
+    assert _write(datat, ref_no=ticket).docnum == ticket
+    assert _running(datat, "IV", "IV") == ["0000277"] and _running(datat, "HS", "HS") == ["0000001"]
+
+
+def test_an_automatic_number_skips_the_ticket_numbers_already_used_like_express(datat):
+    """票面号用掉了下一个号之后由簿往下编：跳到没用过的，计数记成它的下一个。同原生（TEST2：计数 32、IV0000032 已用 → 提示后给
+    IV0000033、计数 34）。"""
+    _books(datat, ("IV", "IV", "0000277", "03"))
+    _write(datat, ref_no="IV0000277")
+    assert _write(datat, ref_no="SS-1").docnum == "IV0000278"
+    assert _running(datat, "IV", "IV") == ["0000279"]
 
 
 def test_k2_ticket_without_a_book_prefix_takes_the_native_running_number(datat):
@@ -302,11 +321,12 @@ def test_k2_running_number_with_a_year_segment_counts_on(datat):
 
 
 def test_k2_several_sales_books_use_the_one_the_ticket_starts_with(datat):
-    """一个账套多本销货簿（NLTTEST：IV / IO / IE …）：票面号以哪本的前缀开头就记哪本，只动那本的计数器。"""
-    _books(datat, ("IV", "IV", "2300002", "03"), ("IV", "IO", "2400040", "03"), ("IV", "I", "0000001", "03"))
+    """一个账套多本销货簿（NLTTEST：IV / IO / IE …）：票面号以哪本的前缀开头就用哪本的日记账；自己的号，哪本的计数都不动。"""
+    _books(datat, ("IV", "IV", "2300002", "03"), ("IV", "IO", "2400040", "13"), ("IV", "I", "0000001", "03"))
     res = _write(datat, ref_no="IO2400040")
     assert res.docnum == "IO2400040"
-    assert _running(datat, "IV", "IO") == ["2400041"]
+    assert _rows(datat, "GLJNL", VOUCHER="IO2400040")[0].JNLTYP.strip() == "13"
+    assert _running(datat, "IV", "IO") == ["2400040"]
     assert _running(datat, "IV", "IV") == ["2300002"] and _running(datat, "IV", "I") == ["0000001"]
 
 

@@ -165,34 +165,6 @@ def _next_docnum(aptrn, prefix: str, docdate_be: str, *, account_dir=None, name:
     return f"{head}{docno.scan_max(S.all_rows(aptrn), head) + 1:03d}"
 
 
-def _bump_isrun(
-    account_dir: Path, prefix: str, jnltyp: str = S.JNLTYP_PURCHASE, *, rec: W.Recorder
-) -> None:
-    """该单别计数器 +1(Express 内部连号;DOCNUM 仍按当日序号生成)。无该行则跳过。
-
-    软删的计数器行不是 Express 在用的那条,写它等于计数器白涨(且掩盖"这套账没有该单别"
-    这个事实)。找不到活行就跳过 —— 与原行为一致,只是不再往幽灵行上写。
-
-    记进记录器 ``rec``,记成比对后改——锁内还是读到的那个号才换,Express 同时存了这个单别的单(改过计数器)→ 冲突整单撤回、稍后再写。
-    """
-    t = _open(account_dir, "ISRUN", dbf.READ_ONLY)
-    try:
-        for r in S.live_rows(t):
-            if (r.PREFIX or "").strip() == prefix and (
-                r.JNLTYP or ""
-            ).strip() == jnltyp:
-                cur = (r.DOCNUM or "").strip()
-                width = len(cur) or 7
-                try:
-                    nxt = int(cur) + 1
-                except ValueError:
-                    return
-                rec.swap("ISRUN", W.recno(r), {"DOCNUM": (r["DOCNUM"], str(nxt).zfill(width))})
-                return
-    finally:
-        t.close()
-
-
 class StepClock:
     """一张单写盘各步耗时(秒),写进日志一行 `[timing]`,用来找推送慢在哪(2026-09-28 压测:约 10 秒一张、
     每第三张 30–35 秒,现有日志看不出卡在哪一步)。只计时,不改任何写盘行为。"""
@@ -712,7 +684,6 @@ def _write_all(
         gi.close()
     rec.extend(glbal_mark.ops(account_dir, written))  # 科目余额对应格标待重算（照 Express 原生，11-12）
 
-    _bump_isrun(account_dir, prefix, jnltyp, rec=rec)
     notes = _update_apbal(account_dir, prefix, entry.supplier_code, docdat, total, rec=rec)
     if prefix == "RR":
         # 赊购加供应商余额、记最后进货日（原生；现购 HP 不动，``master_create.move_party_balance``）

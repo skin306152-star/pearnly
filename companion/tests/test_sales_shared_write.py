@@ -147,11 +147,12 @@ def test_stock_lines_with_warehouse_balances_are_written(acct):
     assert [row["LOCBAL"] for row in _rows(acct, "STLOC", STKCOD=new)] == [-1.0]
 
 
-def test_a_pos_day_with_transfer_vouchers_counts_the_book_once_per_voucher(datat):
-    POS._set_counter(datat, "GL", "00", "0000007")  # 计数器有号：每张凭证 +1，两次合成一条比对后改
+@pytest.mark.parametrize("number", ("0000007", ""))
+def test_a_pos_day_with_transfer_vouchers_leaves_the_journal_book_number_alone(datat, number):
+    POS._set_counter(datat, "GL", "00", number)  # 凭证号是自己的日期号：有号、空着都不动（12-23 D-25）
     res = _written(datat, POS._pos_sale())
     assert len(res.notes["pos_vouchers"]) == 2
-    assert ("GL", "00", "JV", "0000009", "") in POS._isrun(datat)
+    assert ("GL", "00", "JV", number, "") in POS._isrun(datat)
 
 
 # ── 冲突与读回 ─────────────────────────────────────────────────────────────────────────────────────────
@@ -169,9 +170,8 @@ def _live(folder: Path, name: str):
 _TABLES = ("ARTRN", "GLJNL", "GLJNLIT", "ISVAT", "STCRD", "STMAS", "ARBAL", "ARMAS", "ISRUN")
 
 
-def test_express_taking_a_journal_number_meanwhile_leaves_nothing_and_waits(datat, monkeypatch):
+def test_express_taking_a_journal_number_meanwhile_does_not_hold_up_the_day(datat, monkeypatch):
     POS._set_counter(datat, "GL", "00", "0000007")
-    before = {name: _live(datat, name) for name in ("ARTRN", "GLJNL", "GLJNLIT", "ISVAT", "ARBAL")}
     real = SW.apply
 
     def express_saved_first(account_dir, ops):
@@ -179,9 +179,9 @@ def test_express_taking_a_journal_number_meanwhile_leaves_nothing_and_waits(data
         return real(account_dir, ops)
 
     monkeypatch.setattr(SW, "apply", express_saved_first)
-    res = _write(datat, POS._pos_sale())
-    assert not res.ok and res.error_code == W.ERR_WAITING_LOCK
-    assert {name: _live(datat, name) for name in before} == before
+    res = _written(datat, POS._pos_sale())
+    assert len(res.notes["pos_vouchers"]) == 2
+    assert ("GL", "00", "JV", "0000008", "") in POS._isrun(datat)
 
 
 def _express_sells_one_first(monkeypatch, *, chain: bool):
