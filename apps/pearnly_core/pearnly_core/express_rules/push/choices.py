@@ -394,11 +394,18 @@ def walk_in_settled(config, day=False) -> bool:
     return day and not found or settled and found == [WALK_IN_CODE]
 
 
+def cash_customer_missing(rows) -> bool:
+    """账套里没有现金客户这一档（编码「เงินสด」，或名称是 :data:`CASH_CUSTOMER_NAMES`）：选客户的题要补上它。已有的不补——名称是
+    「ลูกค้าเงินสด」的有两个时再选补的那项，电脑端认不出唯一的一个，会新建第三个（12-23）。"""
+    cash = {_plain(name) for name in CASH_CUSTOMER_NAMES}
+    return not any(str(row.get("code") or "").strip() == WALK_IN_CODE or _plain(row.get("name")) in cash for row in rows)
+
+
 def customer_options(rows) -> List[Dict[str, Any]]:
     """整份客户表作选项；账套里没有现金客户这一档时补上它（选了由 CC 桌面版认账套自己的现金客户）。"""
     options = [{"code": row["code"], "name": row.get("name") or "", "branch": branch5(row.get("branch"))}
                for row in sorted(rows, key=lambda row: str(row.get("code") or ""))]
-    if not any(tax_rules.printed_cash_buyer(row.get("name")) or row["code"] == WALK_IN_CODE for row in rows):
+    if cash_customer_missing(rows):
         options.append({"code": WALK_IN_CODE, "name": WALK_IN_CODE, "branch": "00000"})
     return options
 
@@ -1920,7 +1927,7 @@ def borrow_receipts(remembered: Dict[str, Dict[str, str]], receipts: Iterable, b
             mine[subject] = value
 
 
-__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
+__all__ = ["DEPARTMENT_NONE", "WALK_IN_CODE", "cash_customer_missing", "customer_missing", "customer_options", "walk_in_sale", "walk_in_settled", "walk_in_records", "WALK_IN", "CASH_CUSTOMER_NAMES", "POS_DAY", "expensed_vat", "vat_subject", "ticket_fields", "MARK_BRANCH", "MARK_DOC", "MARK_GROUP", "MARK_REF", "branch_mark", "customer_ref", "is_document_subject", "mark_subject", "party_document_subject", "party_group_subject", "party_marks", "party_review_item", "same_entity_possible", "several_party_question",
            "EXPENSE", "KINDS", "LOCATION", "LOCATION_DEFAULT", "LocationUndecided", "MAX_REJECTED", "NEW", "WRITTEN_ROW", "rejected_parties", "main_warehouse", "warehouses_in_use", "PAYMENT_VALUES", "REFUND", "VAT_VALUES", "apply_to_payload", "borrow_receipts", "catalog_accounts", "catalog_line_accounts", "line_account_overrides", "item_subject", "norm_name",
            "line_kinds", "party_subject", "resolve", "service_vat_subject", "supplier_subject", "with_line_kinds",
            "written_line_accounts"]
