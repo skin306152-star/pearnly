@@ -1,0 +1,11 @@
+{
+  "说明": "带着已知限制合入 main、收掉之前不许发版的事。发版预检（release-preflight.py --ref）读被判提交里的这一份：还有一条就不通过。收掉它的那一件在自己的提交里把条目整条删掉。不挡分支检查与合入。每条四栏：name 短名（小写英文、数字、连字符）、summary 一句话说明、registered 登记日期、cleared_by 由哪一件收掉。",
+  "blockers": [
+    {
+      "name": "mrerp-existing-item-unit",
+      "summary": "写进 MR.ERP 时，已有物料在 MR.ERP 里的单位与单据上的单位不同，数量会差一个换算率",
+      "registered": "2026-12-24",
+      "cleared_by": "mrerp-unit-match（批三）"
+    }
+  ]
+}

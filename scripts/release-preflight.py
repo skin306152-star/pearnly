@@ -33,6 +33,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "scripts" / "release-gates.json"
+BLOCKERS = "scripts/release-blockers.json"
+BLOCKER_KEYS = ("name", "summary", "registered", "cleared_by")
 
 SAT, MISS, INHERIT, RELEASE, UNKNOWN = "已满足", "未满足", "可沿用", "只能发版时才知道", "查不到"
 ORDER = {MISS: 0, UNKNOWN: 1, INHERIT: 2, RELEASE: 3, SAT: 4}
@@ -322,6 +324,16 @@ class Preflight:
         return False
 
     # -- 各判定
+    def j_release_blockers(self, gate):
+        """带着已知限制的提交不许发版：读被判提交里的登记，不读工作树的。"""
+        rows, bad = release_blockers(show(self.sha, BLOCKERS))
+        if bad:
+            return MISS, "登记格式不对：" + "；".join(bad)
+        if rows:
+            return MISS, f"还有 {len(rows)} 条没收掉：" + "；".join(
+                f"{row['name']}：{row['summary']}（{row['registered']} 登记，由 {row['cleared_by']} 收掉）" for row in rows)
+        return SAT, "没有登记未收掉的限制"
+
     def j_check_run(self, gate):
         run = self.latest_check(self.sha, name=gate["check_run"])
         if run is None:
@@ -541,6 +553,46 @@ WAIVER_KEYS = ("row", "date", "sha", "device", "quote", "agreed_on")
 def waives(waiver: dict, row: str, item: dict) -> bool:
     """放行只对写明的那一条「不通过」有效（行、日期、被测提交、设备都对上）：别的设备、之后又记的要重新问用户。"""
     return item["result"] == "不通过" and row == waiver.get("row") and all(waiver.get(key) == item[key] for key in ("date", "sha", "device"))
+
+
+def release_blockers(text: str | None) -> tuple:
+    """登记的「没收掉不许发版」→ ``(条目, 格式问题)``。文件没了、读不懂、多栏少栏都算格式问题：不能靠删文件或写错放行。"""
+    if not text:
+        return [], [f"这个提交里没有 {BLOCKERS}（一条都没有也要留着空表）"]
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        return [], [f"{BLOCKERS} 不是合法 JSON：{error}"]
+    rows = data.get("blockers") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return [], [f"{BLOCKERS} 缺 blockers 列表"]
+    out, bad, seen = [], [], set()
+    for at, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            bad.append(f"第 {at} 条不是对象")
+            continue
+        where = f"第 {at} 条（{row.get('name') or '没有短名'}）"
+        lacking = [key for key in BLOCKER_KEYS if not isinstance(row.get(key), str) or not row[key].strip()]
+        extra = sorted(set(row) - set(BLOCKER_KEYS))
+        if lacking:
+            bad.append(f"{where}缺 {'、'.join(lacking)}")
+        if extra:
+            bad.append(f"{where}多出 {'、'.join(extra)}（收掉了就整条删，没有「已收」标记）")
+        if "name" not in lacking:
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", row["name"]):
+                bad.append(f"{where}短名只用小写英文、数字、连字符")
+            if row["name"] in seen:
+                bad.append(f"{where}短名重复")
+            seen.add(row["name"])
+        if "registered" not in lacking:
+            try:
+                ok = dt.date.fromisoformat(row["registered"]).isoformat() == row["registered"]
+            except ValueError:
+                ok = False
+            if not ok:
+                bad.append(f"{where}登记日期要写成 2026-12-24 这样")
+        out.append(row)
+    return out, bad
 
 
 def products_of(gate: dict) -> list:
