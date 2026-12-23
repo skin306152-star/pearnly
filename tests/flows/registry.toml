@@ -786,6 +786,23 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
   "frontend/assistant/src/lib/managed-agents/reducer.ts",
   "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
+]
+
+[[flow]]
+id = "cc.operator.left-stopped-first"
+title = "代录先停止、手上那张后停在待处理（12-23 真机那次的次序）：点继续录成后不刷新，上方不再说在录、待处理那张留着【重试】，连点【继续】只交一件（12-23 真机 D-36）"
+module = "scripts/flows/cc_operator_left_stopped_first.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/lib/managed-agents/reducer.ts",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
 ]
 
 [[flow]]
@@ -1895,7 +1912,7 @@ covers = [
 
 [[flow]]
 id = "cowork.operator.left"
-title = "Cowork 代录销售、泰文页面：一张待处理、一张已停止，点继续录成后不刷新，上方不再说在录、待处理那张留着【重试】（D-36）"
+title = "Cowork 代录销售、泰文页面：先停止、手上那张后停在待处理（真机那次的次序），点继续录成后不刷新，上方不再说在录、待处理那张留着【重试】（D-36）"
 module = "scripts/flows/cowork_operator_left.py"
 product = "cowork"
 start = "/assistant?c={session}"
@@ -1907,6 +1924,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
   "frontend/assistant/src/lib/managed-agents/reducer.ts",
   "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "apps/pearnly_core/pearnly_core/assistant/guide/documents.py",
 ]
 
 [[flow]]
