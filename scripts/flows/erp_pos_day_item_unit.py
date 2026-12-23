@@ -20,6 +20,7 @@ USER = "admin@erp.regression"
 def prepare(lab, manifest):
     tag = uuid.uuid4().hex[:6]
     company = manifest["company"]
+    lab.set_fields(manifest["site"], "ERP Company", company, {"vat_registered": "yes"})  # 不去外面查；格结束时由 run_flow 还原
     return lab.python(manifest["site"], f"""
 import os, uuid
 from pearnly_core.cc_desktop import jobs
@@ -52,9 +53,6 @@ if not frappe.db.get_value("ERP POS Terminal", till, "warehouse"):
 for shift in frappe.get_all("ERP Shift", filters={{"status": "open", "terminal": till}}, pluck="name"):
     shifts.close_shift(shift, counted={{"cash": shifts.summary(shift, own_only=False)["expected_cash"]}})
 shift = shifts.open_shift(terminal=till, opening_float=500)["name"]
-vat_before = frappe.db.get_value("ERP Company", company, "vat_registered")
-if not vat_before:
-    frappe.db.set_value("ERP Company", company, "vat_registered", "yes", update_modified=False)  # 不去外面查
 plain = items.create_product(product_name="Flow pos plain " + tag, unit_price=100, default_cost=10)["name"]
 packed = items.create_product(product_name="Flow pos pack " + tag, unit="อัน", unit_price=100, default_cost=10)["name"]
 items.add_unit(packed, unit_name="กล่อง", factor_to_base=12)
@@ -93,8 +91,7 @@ def settle(name, unit):
             if need["kind"] == "unit" and not unit:
                 continue
             value = {{"item": "__new__", "unit": unit}}.get(need["kind"]) or need["options"][0]["code"]
-            choices.remember(company, need["kind"], need["subject"], value) if need["kind"] != "vat_registered" else \\
-                frappe.db.set_value("ERP Company", company, "vat_registered", value, update_modified=False)
+            choices.remember(company, need["kind"], need["subject"], value)
             asked.append(need["kind"])
         push.send(pos_day.DOCTYPE, name)
         frappe.db.commit()
@@ -112,7 +109,7 @@ out["pack"] = settle(name, "กล")
 shifts.close_shift(shift, counted={{"cash": shifts.summary(shift, own_only=False)["expected_cash"]}})
 frappe.db.commit()
 print(json.dumps({{"company": company, "path": path, "backup": backup, "sales": sales, "days": days, "products": [plain, packed],
-                  "vat_before": vat_before, "rows": out}}, default=str, ensure_ascii=False))
+                  "rows": out}}, default=str, ensure_ascii=False))
 """)
 
 
@@ -141,7 +138,6 @@ for name in {params.get("products") or []!r}:
     frappe.db.set_value("ERP Product", name, "is_active", 0, update_modified=False)
 for row in frappe.get_all(choices.CHOICE, filters={{"company": {params.get("company")!r}, "subject": ["like", "%flowpos%"]}}, pluck="name", limit_page_length=0):
     frappe.delete_doc(choices.CHOICE, row, ignore_permissions=True, force=True)
-frappe.db.set_value("ERP Company", {params.get("company")!r}, "vat_registered", {params.get("vat_before")!r}, update_modified=False)
 frappe.db.commit()
 print("{{}}")
 """)

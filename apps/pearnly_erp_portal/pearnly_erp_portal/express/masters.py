@@ -763,13 +763,13 @@ def _unit_row(row):
             **({ticket_units.SOURCE: own} if own else {})}
 
 
-def _set_units(doc, units):
-    """单位表照 ``units`` 重写；ERP 里定的那几行（`ticket_units.OWN`）连同条码、售价原样留着。"""
+def _unit_table(doc, units) -> list:
+    """单位表照 ``units`` 重写成的行；ERP 里定的那几行（`ticket_units.OWN`）连同条码、售价原样留着。"""
     before = {row.unit_name: row for row in doc.get("units") or []}
     kept = ("barcode", "price", "is_default_sell")
-    doc.set("units", [{"unit_name": row["unit_name"], "factor_to_base": float(row["factor"]),
-                       **({ticket_units.SOURCE: row[ticket_units.SOURCE], **{key: (before.get(row["unit_name"]) or {}).get(key) for key in kept}}
-                          if row.get(ticket_units.SOURCE) else {})} for row in units])
+    return [{"unit_name": row["unit_name"], "factor_to_base": float(row["factor"]),
+             **({ticket_units.SOURCE: row[ticket_units.SOURCE], **{key: (before.get(row["unit_name"]) or {}).get(key) for key in kept}}
+                if row.get(ticket_units.SOURCE) else {})} for row in units]
 
 
 def _differs(current, values):
@@ -806,7 +806,7 @@ def _upsert(doctype, name, values, current=None):
             diff = {key: value for key, value in values.items() if key != "units" and _same(doc.get(key)) != _same(value)}
             units = values.get("units")
             if units is not None and _unit_rows(doc) != units:
-                _set_units(doc, units)
+                doc.set("units", _unit_table(doc, units))
                 diff["units"] = True
             if not diff:
                 return 0
