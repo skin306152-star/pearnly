@@ -4,6 +4,7 @@ Runs in the pinned Frappe runtime via unittest. No Site, database, credentials, 
 outbound LINE or DMS call is used: collaborators are replaced and network is blocked.
 """
 import contextlib
+import copy
 import json
 from types import SimpleNamespace
 import unittest
@@ -1465,6 +1466,59 @@ class LineItems(Base):
         self.tap("a=erp_item&v=all_none&n=LI-1")
         self.assertEqual(self.last_text(), "This option is no longer current")
         self.assertFalse(self.lines("LI-1")[0]["decided"])
+
+    def other_taps(self, data):
+        """另一个绑定了自己账号的 LINE 用户（乙，U2）点这个按钮；回乙收到的消息。"""
+        before = len(self.replies)
+        with patch("pearnly_core.line_binding.user_of", side_effect={"U1": "buyer", "U2": "someone"}.get):
+            handlers.handle({"type": "postback", "source": {"userId": "U2"}, "replyToken": "r2", "postback": {"data": data}})
+        return [message for batch in self.replies[before:] for message in batch]
+
+    def test_another_line_user_cannot_answer_or_cancel_the_question_before_the_card(self):
+        """甲（U1）的票正等着答，乙（U2）拿到甲的按钮去点（物料题、写账判定的题，选项与【取消】；乙没有会话、有自己的会话、正答着自己的票、
+        甲的会话过期只剩名单）：不记答案、不取消，甲的题原样在等、照旧能答；乙收到的话里没有甲的票。"""
+        self.enterContext(patch("pearnly_core.line_ui.waiting._bound", side_effect={"U1": "buyer", "U2": "someone"}.get))
+        self.roles["someone"] = set(self.roles["buyer"])
+        self.judge.allowed = lambda user, company: True   # 乙对这家公司同样有权限：不靠「没权限」挡下
+        self.express_book = False
+        mine = {"state": line_flow.STATE, "payload": {"direction": "purchase", "entry": "upload", "company": "CO-1",
+                                                      "party": "@doc", "is_paid": 0, "payment_method": ""}}
+        for stage in ("items", "precheck"):
+            for other in ("no session", "own session", "own question", "expired"):
+                with self.subTest(stage=stage, other=other):
+                    self.docs.clear()
+                    self.kept.clear()
+                    self.judge.docs, self.judge.records, self.judge.memory, self.cancelled[:] = {}, [], {}, []
+                    self.sessions.clear()
+                    self.sessions["U1"] = copy.deepcopy(mine)
+                    if other != "no session":
+                        self.sessions["U2"] = copy.deepcopy(mine)
+                    if stage == "items":
+                        self.add("LI-1", [self.row()], warehouse="WH-1")
+                    else:
+                        self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
+                        self.judge.docs["I:LI-1"] = [{**VAT, "subject": "LI-1|freight"}]
+                    question = self.begin("LI-1")[-1]
+                    if other == "own question":
+                        self.add("LI-2", [self.row()], warehouse="WH-1").sent_by = "someone"
+                        frappe.session.user = "someone"
+                        line_questions.begin("U2", ["LI-2"])
+                        frappe.session.user = "Guest"
+                    if other == "expired":
+                        self.sessions.pop("U1")
+                    held, waiting = copy.deepcopy(self.sessions.get("U1")), self.waiting()
+                    self.assertEqual(waiting, ["LI-1"])
+                    lines = self.docs["LI-1"].line_choices
+                    for button in question["quickReply"]["items"]:
+                        said = self.other_taps(button["action"]["data"])
+                        self.assertEqual(said[0]["text"], "This option is no longer current", button)
+                        self.assertNotIn("LI-1", json.dumps(said, ensure_ascii=False))
+                        self.assertEqual((self.judge.records, self.cancelled, self.docs["LI-1"].line_choices, self.docs["LI-1"].status,
+                                          self.sessions.get("U1"), self.waiting()), ([], [], lines, "ready", held, waiting))
+                    self.press(question, 1)             # 甲点自己的：过期的从这张重新问，没过期的当场记下、出卡
+                    if other == "expired":
+                        self.press(self.replies[-1][-1], 1)
+                    self.assertIn({"card": "LI-1"}, self.replies[-1])
 
     # ── 写账前置判定的题：出卡前问完（用户 11-19，共用出题器 `line_ask`）──
 
@@ -3605,6 +3659,21 @@ class CardSave(Web):
         handlers._postback("U2", "someone", "a=erp_save&n=LI-1", "tok")
         self.post.assert_not_called()
         self.assertEqual(self.replies[-1][0], {"type": "text", "text": "Not permitted"})
+
+    def test_only_the_sender_can_cancel(self):
+        """乙（U2）拿到甲（U1）那张卡的【取消】去点：拒绝，单据状态不动、源文件没删；甲自己照样能取消。"""
+        self.roles["someone"] = {"purchase.write", "integration.read"}
+        removed = self.enterContext(patch.object(frappe, "delete_doc", create=True))
+        handlers._postback("U2", "someone", "a=erp_cancel&n=LI-1", "tok")
+        self.assertEqual(self.replies[-1], [{"type": "text", "text": "Not permitted"}])
+        self.assertEqual(self.doc.status, "ready")
+        removed.assert_not_called()
+        frappe.db.set_value.assert_not_called()
+        frappe.db.get_value.side_effect = lambda doctype, name, fields=None, **kw: name if kw.get("for_update") else None
+        handlers._postback("U1", "buyer", "a=erp_cancel&n=LI-1", "tok")
+        self.assertEqual(self.replies[-1], [{"type": "text", "text": "Cancelled"}])
+        self.assertEqual(removed.call_args.args[:2], ("File", "FILE-1"))
+        self.assertEqual(frappe.db.set_value.call_args.args[2]["status"], "cancelled")
 
     def test_cancel_does_nothing_and_a_later_save_only_says_cancelled(self):
         drop = self.enterContext(patch.object(intake, "_drop"))

@@ -742,6 +742,47 @@ class LineAskTest(unittest.TestCase):
             self.arrive("H1")
         self.assertEqual(previews.call_args.args[1]["payment"], "credit")
 
+    def test_another_line_user_cannot_answer_or_cancel_the_question_before_the_card(self):
+        """甲（U1）的票正等着答，乙（U2）拿到甲的按钮去点（选物料、写账判定的题，选项与【取消】；乙没有会话、正答着自己的票、甲的会话过期
+        只剩名单）：不记答案、不取消，甲的题原样在等、照旧能答；乙收到的话里没有甲的票。这里没有单独核上传人，只靠会话与没出卡的名单
+        都按 LINE 用户分。"""
+        accounts = {"U1": "a@x", "U2": "b@x"}
+        acting = self.enterContext(mock.patch("pearnly_core.line_ui.outbox._acting", return_value="a@x"))
+        self.enterContext(mock.patch("pearnly_core.line_ui.waiting._bound", side_effect=accounts.get))
+        listed = "pearnly:line:waiting:" + flow.STATE + ":U1"
+        self.assertEqual(listed, "pearnly:line:waiting:cowork_intake:U1")
+        for stage in ("items", "precheck"):
+            for other in ("no session", "own question", "expired"):
+                with self.subTest(stage=stage, other=other):
+                    self.store.clear()
+                    self.kept.clear()
+                    self.saved.clear()
+                    self.dropped.clear()
+                    self.backend.records, self.backend.memory = [], {}
+                    self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]} if stage == "items" else {}
+                    self.backend.docs = {"H1": [] if stage == "items" else [PAY], "H2": [GROUP]}
+                    self.arrive("H1")
+                    question = self.last()
+                    if other == "own question":
+                        acting.return_value = "b@x"
+                        ask.arrive("U2", ["H2"], {"direction": "purchase", "target": "Express", "mode": "", "push": True})
+                    if other == "expired":
+                        self.store.pop("U1")
+                    held, names = json.dumps(self.store.get("U1")), self.kept[listed]
+                    self.assertEqual([row["name"] for row in json.loads(names)], ["H1"])
+                    acting.return_value = "b@x"
+                    for button in question["quickReply"]["items"]:
+                        ask.step("U2", button["action"]["data"], "tok2")
+                        self.assertEqual(self.sent[-1][0], {"type": "text", "text": "This option is no longer current"}, button)
+                        self.assertNotIn("H1", json.dumps(self.sent[-1], ensure_ascii=False))
+                        self.assertEqual((self.backend.records, self.saved, self.dropped, json.dumps(self.store.get("U1")),
+                                          self.kept.get(listed)), ([], [], [], held, names))
+                    acting.return_value = "a@x"
+                    ask.step("U1", question["quickReply"]["items"][1]["action"]["data"], "tok")  # 甲点自己的：当场记下、出卡
+                    if other == "expired":              # 过期的先从这张重新问
+                        ask.step("U1", self.last()["quickReply"]["items"][1]["action"]["data"], "tok")
+                    self.assertEqual([message["card"] for message in self.sent[-1] if message.get("type") == "flex"], ["H1"])
+
     def test_line_reaches_assistant_only_through_line_ticket(self):
         """架构登记 line → assistant（11-19）只为出卡前的提问：line 域只许导入 `assistant.precheck_source`、只调它的 `line_ticket`。"""
         import ast
