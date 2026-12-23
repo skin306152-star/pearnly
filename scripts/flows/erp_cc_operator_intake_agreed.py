@@ -8,8 +8,9 @@
 不点卡时计划回 ``nothing_to_write · undecided_items``（测试前提随口径改，主会话 12-18 同意）。现在的走法：
 1. 准备：这家供应商以前在 ERP 记过同名行（一张已提交的采购单，行物料 = 一件已有物料），卡上物料题那一项标「推荐」、不选中；
 2. 不点卡片先说写入：计划不写这张，原因 ``undecided_items``；
-3. 只答物料题（选「新建并入库」，同卡片 / LINE 记答案的同一个接口 `express_operator.api.remember`），付款题一下不点；
-4. 再说写入：付款预选「现金」随开始交下，提交成 ERP 采购单、交进写账，付款不按这家记住（11-30 那几条断言一条不少）。
+3. 只答物料题（选「新建并入库」，同卡片 / LINE 记答案的同一个接口 `express_operator.api.remember`）：付款没答，计划仍不写
+   （用户 12-23「都不预选」；原来付款预选「现金」随开始交下）；
+4. 再答付款「现金」：计划写这张，提交成 ERP 采购单、交进写账，付款按这家记住。
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ import erp_cc_operator_intake as purchase
 from erp_cc_operator_intake import CARD, USER  # noqa: F401  同一套准备与收尾
 from cc_lib import JS
 
-TITLE = "ERP CC 代录放票：物料题带历史推荐不预选、不答不写；只答物料题、付款不点，计划复述过的付款预选（现金）随开始交下，提交成 ERP 采购单（11-30 云端真机循环）"
+TITLE = "ERP CC 代录放票：物料题带历史推荐不预选、付款题不预选（用户 12-23），缺哪题都不写；两题都答了，开始交下、提交成 ERP 采购单（11-30 云端真机循环）"
 HISTORY = "PUR-FLOW-AG-"  # 准备时造的那张历史采购单（编号前缀 + 标签，收尾删）
 
 
@@ -28,6 +29,7 @@ def prepare(lab, manifest):
     # 这家供应商以前在 ERP 记过同名行：一张已提交的采购单，行物料是这家公司的一件已有物料（`operator._line_history` 按单头供应商名、
     # 已提交、行品名找）。直接落库，不走提交（不进写账队列）
     made = lab.python(manifest["site"], f"""
+from pearnly_erp_portal.express import operator
 co, tag = {params['company']!r}, {params['tag']!r}
 # 同 `erp_cc_operator_intake` 认成的那件：这家公司从 Express 同步来的一件启用物料
 product = frappe.db.get_value("ERP Product", {{"express_company": co, "express_code": ["is", "set"], "is_active": 1}}, "name")
@@ -41,7 +43,8 @@ line.update({{"parent": name, "parenttype": "Purchase Document", "parentfield": 
              "item_type": "goods", "product": product, "qty": 1, "unit_price": 100}})
 line.db_insert()
 frappe.db.commit()
-print(json.dumps({{"history": name, "hint": product, "hint_name": frappe.db.get_value("ERP Product", product, "product_name") or product}}))
+print(json.dumps({{"history": name, "hint": product, "hint_name": frappe.db.get_value("ERP Product", product, "product_name") or product,
+    "pay_subject": operator.payment_subject("purchase", json.loads(frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "result") or "{{}}"))}}))
 """)
     return {**params, **made}
 
@@ -71,6 +74,7 @@ def steps(params, camera_code=None):
     tag = params["tag"]
     full = purchase.steps(params, camera_code)
     by = {step["name"]: step for step in full}
+    pay = {"kind": "payment", "subject": params["pay_subject"], "value": "cash", "label": "flow"}
     item = {"kind": "item", "subject": f"erp-intake:{params['intake']}:0", "value": "__new__", "label": "ของใหม่ " + tag}
     return [
         # 同真机：先说一句要录，开始前卡片出来（不点它）
@@ -89,6 +93,11 @@ def steps(params, camera_code=None):
         {"name": "只答物料题", "js": JS +
          f"const r=await call('pearnly_core.express_operator.api.remember', {{company: {json.dumps(params['company'])}, "
          f"answers: JSON.stringify({{{json.dumps(params['doc_id'])}: [{json.dumps(item)}]}}), task: {json.dumps(params.get('task') or '')}}}, true); "
+         "return {saved: r===undefined?null:r};"},
+        {"name": "付款没答先写入", "js": _plan(tag)},
+        {"name": "答付款", "js": JS +
+         f"const r=await call('pearnly_core.express_operator.api.remember', {{company: {json.dumps(params['company'])}, "
+         f"answers: JSON.stringify({{{json.dumps(params['doc_id'])}: [{json.dumps(pay)}]}}), task: {json.dumps(params.get('task') or '')}}}, true); "
          "return {saved: r===undefined?null:r};"},
         {"name": "建写入计划", "js": _plan(tag)},
         by["开始"],
@@ -116,7 +125,11 @@ def judge(params, results, camera_code=None):
         # 记答接口只收 POST、回 {saved: n}（n 是 Express 那边记了几项，记录自己的物料行不计）：回了对象就是收下了
         {"case": "answering only the item question is saved", "seen": by.get("只答物料题"),
          "ok": isinstance((by.get("只答物料题") or {}).get("saved"), dict)},
-        {"case": "with the item answered and payment not clicked the plan still writes the ticket with its proposals", "seen": planned,
+        {"case": "with the item answered and the payment not answered the plan does not write the ticket (no payment is proposed)",
+         "seen": by.get("付款没答先写入") or {},
+         "ok": doc_id not in ((by.get("付款没答先写入") or {}).get("documents") or [])
+         and any(row.get("doc_id") == doc_id and row.get("reason") == "undecided_items" for row in (by.get("付款没答先写入") or {}).get("skipped") or [])},
+        {"case": "with the item and the payment answered the plan writes the ticket", "seen": planned,
          "ok": planned.get("status") == "ready" and doc_id in (planned.get("documents") or [])},
         {"case": "starting hands the ticket in (not held as Some lines have no product yet)", "seen": started,
          "ok": started.get("status") == "started" and handed.get(doc_id, {}).get("status") in ("sent", "queued")},
@@ -133,9 +146,8 @@ print(json.dumps({{"remembered": choices.chosen(row.company, operator.PAYMENT_KI
                   "is_paid": row.is_paid, "payment_method": row.payment_method or ""}}))
 """)
     return checks + [
-        # 11-30：付款预选（现金）随开始交下、收单记录照它记成已定（`purchase.verify` 的 payment_decided 那条）；这里再核方式是现金
-        {"case": "the proposed payment (cash) went in with the start", "saved": got,
+        {"case": "the payment answered (cash) went in with the start", "saved": got,
          "ok": got.get("is_paid") == 1 and got.get("payment_method") == "cash"},
-        {"case": "the proposed payment is used for this ticket only, not remembered for the supplier", "saved": got,
-         "ok": got.get("remembered") == ""},
+        {"case": "the payment answered is remembered for the supplier", "saved": got,
+         "ok": got.get("remembered") == "cash"},
     ]
