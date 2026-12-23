@@ -5,7 +5,7 @@
 
 **结构是约定**（验收体系 ``docs/development/acceptance-testing.md`` §6）：顶层常量 :data:`REQUIRED_FIELDS` 是一个**字典字面量**，
 键 ``"mrerp:<单据>"``，值是字段行列表。验收的检查按语法树读它、不导入，所以键与每行的 ``ask`` 必须写成字符串字面量；``ask`` 是题目
-代号（与 ``write_precheck.contracts.KINDS`` 一致，不是文案），MR.ERP 用到的是 ``mrerp_menu``（导入菜单）与 ``mrerp_default``
+代号（与 ``write_precheck.contracts.KINDS`` 一致，不是文案），MR.ERP 用到的是 ``mrerp_menu``（导入菜单）、``unit``（新物料的单位，`mrerp.new_units`）与 ``mrerp_default``
 （主档默认值，`pearnly_erp_portal.mrerp.contracts.needed` / `pearnly_core.mrerp.needs`），**改名要先告诉主会话转验收窗口**。
 
 **MR.ERP 按位置登记**：导入表是泰文表头、而且有重名（采购表头两个「วันที่」、主档两个「คำนำหน้า」），所以 ``field`` 写
@@ -191,7 +191,7 @@ REQUIRED_FIELDS = {
     "mrerp:STKMAS": [
         {"field": "1.A", "label": "ประเภทสินค้า", "auto": ["constant"], "note": "货品固定「จัดทำสต๊อค」（库存型）；费用物料由 autocreate 换成费用类型"},  # product._DEFAULTS['type'] / autocreate._EXPENSE_ITEM_TYPE
         {"field": "1.B", "label": "รหัสหมวดสินค้า", "auto": ["remembered", "book_mode"], "ask": "mrerp_default", "note": "这份账套选过的分类 → 现有物料最常用的"},  # _mrerp_product_category
-        {"field": "1.C", "label": "รหัสสินค้า", "auto": ["computed", "constant"], "note": "货品按行名推导（autocreate._product_code_from_name）；费用物料 EXPENSE（可覆盖）"},  # product.build_product_row code
+        {"field": "1.C", "label": "รหัสสินค้า", "auto": ["computed", "constant"], "note": "货品按行名推导（new_units.product_code）；费用物料 EXPENSE（可覆盖）"},  # product.build_product_row code
         {"field": "1.D", "label": "ชื่อสินค้า", "auto": ["face", "constant"], "note": "票面行名（≤50 字），缺了写 -；费用物料 ค่าใช้จ่าย"},  # product.build_product_row name
         {"field": "1.E", "label": "รหัสสินค้าเพื่อซื้อ", "auto": ["computed"], "note": "采购码 = 第 C 列"},  # product.build_product_row
         {"field": "1.F", "label": "ชื่อสินค้าเพื่อซื้อ", "auto": ["computed"], "note": "采购名 = 第 D 列"},  # product.build_product_row
@@ -199,11 +199,11 @@ REQUIRED_FIELDS = {
         {"field": "1.H", "label": "ชื่อสินค้าเพื่อขาย", "auto": ["computed"], "note": "销售名 = 第 D 列"},  # product.build_product_row
         {"field": "1.I", "label": "ราคาขาย", "auto": ["face", "constant"], "note": "票面单价，缺了 0；费用物料 0"},  # product.build_product_row price
         {"field": "1.J", "label": "วิธีคำนวณต้นทุนสินค้า", "auto": ["constant"], "note": "固定 Average（MR.ERP 系统表，各公司相同）"},  # product._DEFAULTS['cost_method']
-        {"field": "1.K", "label": "รหัสจำนวนนับ", "auto": ["remembered", "book_mode"], "ask": "mrerp_default", "note": "计数单位：这份账套选过的单位 → 现有物料最常用的；四个单位同一个"},  # _mrerp_product_unit_*
-        {"field": "1.L", "label": "รหัสหน่วยนับมาตรฐาน", "auto": ["remembered", "book_mode"], "ask": "mrerp_default", "note": "标准单位：这份账套选过的单位 → 现有物料最常用的；四个单位同一个"},  # _mrerp_product_unit_*
-        {"field": "1.M", "label": "หน่วยนับซื้อ", "auto": ["remembered", "book_mode"], "ask": "mrerp_default", "note": "采购单位：这份账套选过的单位 → 现有物料最常用的；四个单位同一个"},  # _mrerp_product_unit_*
+        {"field": "1.K", "label": "รหัสจำนวนนับ", "auto": ["face", "remembered"], "ask": "unit", "note": "计数单位：票面单位在这份账套的单位表里就用它，否则按物料选一次；四个单位同一个。费用物料用这份账套的单位默认值"},  # _mrerp_product_unit_*
+        {"field": "1.L", "label": "รหัสหน่วยนับมาตรฐาน", "auto": ["face", "remembered"], "ask": "unit", "note": "标准单位：票面单位在这份账套的单位表里就用它，否则按物料选一次；四个单位同一个。费用物料用这份账套的单位默认值"},  # _mrerp_product_unit_*
+        {"field": "1.M", "label": "หน่วยนับซื้อ", "auto": ["face", "remembered"], "ask": "unit", "note": "采购单位：票面单位在这份账套的单位表里就用它，否则按物料选一次；四个单位同一个。费用物料用这份账套的单位默认值"},  # _mrerp_product_unit_*
         {"field": "1.N", "label": "จำนวนต่อหน่วยนับซื้อ", "auto": ["constant"], "note": "固定 1"},  # product.build_product_row
-        {"field": "1.O", "label": "หน่วยนับขาย", "auto": ["remembered", "book_mode"], "ask": "mrerp_default", "note": "销售单位：这份账套选过的单位 → 现有物料最常用的；四个单位同一个"},  # _mrerp_product_unit_*
+        {"field": "1.O", "label": "หน่วยนับขาย", "auto": ["face", "remembered"], "ask": "unit", "note": "销售单位：票面单位在这份账套的单位表里就用它，否则按物料选一次；四个单位同一个。费用物料用这份账套的单位默认值"},  # _mrerp_product_unit_*
         {"field": "1.P", "label": "จำนวนต่อหน่วยนับขาย", "auto": ["constant"], "note": "固定 1"},  # product.build_product_row
         {"field": "1.Q", "label": "ต้นทุนมาตรฐาน", "auto": ["constant"], "note": "标准成本固定 0"},  # product.build_product_row
         {"field": "1.R", "label": "อายุ-วัน", "auto": ["constant"], "note": "寿命固定 365 天"},  # product.build_product_row

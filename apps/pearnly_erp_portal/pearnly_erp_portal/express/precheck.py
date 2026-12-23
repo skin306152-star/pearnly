@@ -735,11 +735,12 @@ def mrerp_picked(doctype, name):
     return mrerp_push.picked(doctype, name) if mrerp_push.INVOICES.get(doctype) else None
 
 
-def mrerp_needed(company, doctype, picked=None):
+def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
     """这家公司这类单导入 MR.ERP 前此刻要人选的导入菜单（``mrerp_menu`` / 单据类型）与主档默认值（``mrerp_default`` / 主档字段），
     卡片项的形状；选一次记在公司上那本账套名下，大家共用（同单据上「选一次」`mrerp.push.answer`）。``picked``：这张单选账套的结论
     （:func:`mrerp_picked`）——同期两本没选过只问选哪本（同 Express 那项、同一个记忆），选中了按那本的菜单与默认值问；没给时是公司上
-    记的那本。MR.ERP 不导的单据类型回 None。"""
+    记的那本。``body``（写账单据，`push.document` / `push.form_document`）给了连随单新建物料的单位（``unit``）一起问（`mrerp.push.new_units_of`）。
+    MR.ERP 不导的单据类型回 None。"""
     direction = mrerp_push.INVOICES.get(doctype)  # 库存单在单据上停下问（`mrerp.stock.needed`），不进 CC 预选卡
     row = mrerp_choices.company_row(company) if direction else None
     if not row:
@@ -755,7 +756,16 @@ def mrerp_needed(company, doctype, picked=None):
     return [{"kind": raw["kind"], "subject": raw["subject"], "label": _(api.MRERP_SUBJECTS.get(raw["subject"], raw["subject"])),
              "value": "", "source": "",
              "options": [_option({**option, "name": _coded(option)}) for option in raw.get("options") or ()]}
-            for raw in mrerp_contracts.needed(menu_view, master_view, direction)]
+            for raw in mrerp_contracts.needed(menu_view, master_view, direction)] + \
+        ([{**raw, "value": "", "source": "", "direction": direction}
+          for raw in mrerp_push.new_units_of(row, (picked or {}).get("book"), body, doc_kind)[1]] if body else [])
+
+
+def mrerp_body(doctype, name) -> tuple:
+    """（写账单据, 单据种类）：:func:`mrerp_needed` 判随单新建物料的单位用；MR.ERP 不导的单据类型回 (None, None)。"""
+    if not mrerp_push.INVOICES.get(doctype):
+        return None, None
+    return push.document(doctype, name), frappe.db.get_value(doctype, name, "doc_kind")
 
 
 def _coded(option) -> str:
@@ -786,19 +796,21 @@ def mrerp_view(doc_id, doctype, name) -> dict:
                           "writers": []}
     if picked and picked["reason"] == contracts.NO_BOOK:
         return {**view, "state": card.NOT_WRITABLE, "reason": NO_ACCOUNT_SET}  # 没有覆盖单据日期的年度账套（同 Express）
-    items = mrerp_needed(push.company_of(doctype, name), doctype, picked)
+    items = mrerp_needed(push.company_of(doctype, name), doctype, picked, *mrerp_body(doctype, name))
     if items is None:
         return {**view, "state": card.NOT_WRITABLE, "reason": contracts.DISCONNECTED}
     return {**view, "state": card.CHECK, "items": items}
 
 
-def save_mrerp(company, doctype, answers, seen, name=None, picked=None) -> int:
+def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(None, None)) -> int:
     """记 MR.ERP 的导入菜单 / 主档默认值：只认此刻要选的那几项、最近一次读到的可用值（不是就整批拒），记在公司上这张单那本账套名下
     （`mrerp.choices.choose`）；同期两本选哪本记进与 Express 同一个记忆（`express.choices`）。同一项（``seen``）只记一次。
-    ``picked``：还没存成单据的（LINE 收单记录，`operator.remember_intake_mrerp`）按票面日期选好的那本；给了 ``name`` 按单据选。"""
-    picked = mrerp_picked(doctype, name) if name else picked
+    ``picked``：还没存成单据的（LINE 收单记录，`operator.remember_intake_mrerp`）按票面日期选好的那本（``body`` 是它将成为的
+    写账单据，同 :func:`mrerp_body`）；给了 ``name`` 按单据选。新物料的单位记在公司的选择里（同 Express）。"""
+    if name:
+        picked, body = mrerp_picked(doctype, name), mrerp_body(doctype, name)
     book = (picked or {}).get("book")
-    asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked) or ()}
+    asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked, *body) or ()}
     checked = []
     for answer in answers or ():
         if not isinstance(answer, dict):
@@ -814,7 +826,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None) -> int:
         seen.add(key)
         checked.append((key, value))
     for (kind, subject), value in checked:
-        if kind == choices.ACCOUNT_SET:
+        if kind in (choices.ACCOUNT_SET, choice_rules.UNIT):
             label = next((option["name"] for option in asked[(kind, subject)]["options"] if option["code"] == value), "")
             choices.remember(company, kind, subject, value, label)  # loop-query: 一张卡片答的几项，同一项只记一次
             continue

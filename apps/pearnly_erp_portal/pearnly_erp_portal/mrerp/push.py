@@ -24,6 +24,8 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.utils import now_datetime
 
+from pearnly_core.express_rules.push import question_context
+from pearnly_core.express_rules.push.choices import UNIT
 from pearnly_core.transaction import conflicts
 
 from pearnly_erp_portal import mrerp
@@ -135,17 +137,35 @@ def prepare(doctype, name, document) -> dict:
     if doctype == STOCK:
         return stock.prepare(name, body, row, book)
     menu_view, master_view = choices.views(row, book)
-    needed = contracts.needed(menu_view, master_view, body["direction"])
-    if needed:
-        return {"hold": contracts.CHOICE, "needed": needed, "book": book}
     party_field = "supplier" if body["direction"] == "purchase" else "customer"
     found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field], as_dict=True) or {}
+    units, unasked = new_units_of(row, book, body, found.get("doc_kind"))
+    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *unasked]  # 一次问齐
+    if needed:
+        return {"hold": contracts.CHOICE, "needed": needed, "book": book}
     flat = contracts.history(body, company_name=row.company_name, doc_kind=found.get("doc_kind") or "",
                              payment_method=found.get("payment_method") or "", party_id=found.get(party_field) or "")
     menus, defaults = choices.chosen(row, book)
     return {"payload": contracts.payload(flat, own_tax_id=body["company"]["tax_id"], menus=menus, defaults=defaults,
-                                         products=contracts.products(body, _ledger_codes(row.name, body))),
-            "company": row, "direction": body["direction"], "book": book}
+                                         products=contracts.products(body, _ledger_codes(row.name, body)), units=units),
+            "company": row, "direction": body["direction"], "book": book, "body": body, "doc_kind": found.get("doc_kind")}
+
+
+def new_units_of(row, book, body, doc_kind) -> tuple:
+    """这张单随单新建到 MR.ERP 的物料用哪个单位 → (``{自建代码: 单位}``, 要人选的)；判法在共用层（`pearnly_core.mrerp.new_units`，与 Cowork
+    同一份）。费用采购只用一件通用费用物料，不逐件定。选过的记在公司的选择里（同 Express 的 ``unit``）。"""
+    from pearnly_core.mrerp import new_units
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+
+    direction = body["direction"]
+    if direction == "purchase" and doc_kind in contracts.EXPENSE_KINDS:
+        return {}, []
+    fields = express_contracts.pages(body)[0]["fields"]
+    known = {"observed": choices.observed(row, book), "mapped": contracts.products(body, _ledger_codes(row.name, body))}
+    subjects = new_units.subjects(fields, direction)
+    units, needed = new_units.judge(fields, direction, remembered=express_choices.chosen_many(row.name, new_units.UNIT, subjects)
+                                    if subjects else {}, **known)
+    return units, question_context.with_context(needed, fields, direction)
 
 
 def _ledger_codes(company, body) -> set:
@@ -325,7 +345,8 @@ def _conclude(doctype, name, values, prepared, book, company):
             needed = stock.needed(fresh, book, prepared["menu_kind"])
         else:
             menu_view, master_view = choices.views(fresh, book)
-            needed = contracts.needed(menu_view, master_view, prepared["direction"])
+            needed = [*contracts.needed(menu_view, master_view, prepared["direction"]),
+                      *new_units_of(fresh, book, prepared["body"], prepared["doc_kind"])[1]]
         values["ledger_needed"] = json.dumps(needed, ensure_ascii=False)
     else:
         values["ledger_needed"] = None
@@ -411,6 +432,9 @@ def answer(doctype, name, answers) -> bool:
             express_choices.remember(row.company, item["kind"], item["subject"], value,  # loop-query: 停在单据上的几项
                                      options[value] or item.get("label") or "")
             continue
+        if item["kind"] == UNIT:
+            express_choices.remember(row.company, UNIT, item["subject"], value, options[value] or value)  # loop-query: 一张单几件新物料
+            continue
         if (row.ledger_book and book is None) or choices.choose(row.company, item["kind"], item["subject"], value, book) is None:
             return False
     send(doctype, name)
@@ -451,4 +475,4 @@ def _interrupted(doctype, name, stale):
     return True
 
 
-__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send"]
+__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send"]

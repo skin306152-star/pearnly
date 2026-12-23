@@ -1266,6 +1266,7 @@ class MrErp(Precheck):
         docs["PI-1"] = {"name": "PI-1", "company": "CO-1", "owner": "staff@x", "system_no": "PE-1", "supplier_name": "S",
                         "ledger_state": E.HELD, "ledger_reason": self.precheck.mrerp_contracts.CHOICE, "ledger_job": None}
         self.chosen, self.sent, self.viewed, self.remembered = [], [], [], []
+        self.body, self.observed = base.doc(), None  # 写账单据；这本账套读回的主档（没读过不问单位）
         # 这张单写进哪本（`mrerp.push.picked` → 公司接入 `catalog.pick`，规则在那边测）：默认是公司上那一本
         self.picked = {"book": {"key": "12:3", "connection": "MR1"}, "reason": "", "options": [], "subject": ""}
         for patch in (
@@ -1283,6 +1284,9 @@ class MrErp(Precheck):
                                   lambda company, kind, subject, value, book=None:
                                   self.chosen.append((company, kind, subject, value, (book or {}).get("key")))
                                   or {"picked": value}),
+                mock.patch.object(self.push, "document", lambda doctype, name: self.body),
+                mock.patch.object(self.precheck.mrerp_choices, "observed", lambda row, book=None: self.observed),
+                mock.patch.object(self.precheck.mrerp_push, "_ledger_codes", lambda company, body: {"SM-1"}),
                 mock.patch.object(self.precheck.mrerp_push, "send",
                                   lambda doctype, name: self.sent.append(name) or {"status": "sent"})):
             patch.start()
@@ -1325,6 +1329,41 @@ class MrErp(Precheck):
         self.assertEqual(self.precheck.resume("CO-1", ["P:PI-1", "P:PI-2"]),
                          [{"doc_id": "P:PI-1", "status": "sent", "reason": ""}])
         self.assertEqual(self.sent, ["PI-1"])
+
+    def test_the_unit_of_a_new_item_is_asked_with_the_rest_and_items_mrerp_already_has_are_not(self):
+        """12-23：随单新建到 MR.ERP 的物料，票面单位不在单位表里就问一次、不预选，记在公司的选择里；票面单位认得出的、MR.ERP 已有的
+        （同名、以前自动建过、对着代码的）不问；费用采购不问。"""
+        from pearnly_core.mrerp import new_units
+
+        self.switch(True)
+        payload = {"inpdupdata": [[1, "X-9", "Known"], [2, new_units.product_code("Renamed"), "Other name"]]}
+        self.observed = {"unit": [{"code": "PCS", "name": "ชิ้น"}, {"code": "BOX", "name": "กล่อง"}], "items": new_units.item_marks(payload)}
+        line = {"code": "", "qty": "1", "price": "10", "amount": "10", "loccod": "", "stock": True}
+        self.body["items"] = [{**line, "name": name, "unit": unit, **more} for name, unit, more in (
+            ("Mug", "โหล", {}), ("Cup", "กล่อง", {}), ("KNOWN", "", {}), ("Renamed", "", {}), ("Linked", "", {"code": "SM-1"}))]
+        units = lambda: [item for item in self.precheck.check("CO-1", ["P:PI-1"])["documents"][0]["items"] if item["kind"] == "unit"]  # noqa: E731
+        asked, = units()
+        self.assertEqual((asked["label"], asked["value"], [o["code"] for o in asked["options"]], asked["context"]["ask"]),
+                         ("Mug", "", ["PCS", "BOX"], "unit"))
+        with self.assertRaises(Exception):
+            self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "XX"}]})
+        self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "BOX"}]}), {"saved": 1})
+        self.assertEqual(self.remembered, [("CO-1", "unit", asked["subject"], "BOX")])
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["subject"]: "BOX"}):
+            self.assertEqual(units(), [])
+            row, book = self.precheck.mrerp_choices.company_row("CO-1"), self.picked["book"]
+            self.assertEqual(self.precheck.mrerp_push.new_units_of(row, book, self.body, "purchase_invoice")[0],
+                             {new_units.product_code("Mug"): "BOX", new_units.product_code("Cup"): "BOX"})
+        self.assertEqual(self.precheck.mrerp_push.new_units_of(row, book, self.body, "expense"), ({}, []))
+        from pearnly_erp_portal.express import api
+
+        # 停在要人选、却没有要选的了（别处选过、主档刚读回）：能再推，不留成死路
+        stuck = types.SimpleNamespace(ledger_state=E.HELD, ledger_reason=self.precheck.mrerp_contracts.CHOICE, ledger_needed="[]")
+        self.assertTrue(api._mrerp_retryable(stuck))
+        stuck.ledger_needed = json.dumps([asked])
+        self.assertFalse(api._mrerp_retryable(stuck))
+        self.observed = {key: value for key, value in self.observed.items() if key != "items"}   # 旧的读回没有物料清单：判不了，不问
+        self.assertEqual(units(), [])
 
     def test_the_card_names_the_account_set_the_document_goes_into(self):
         """MR.ERP 单的判定带上按日期选出的那本（同 Express 单的 target）：写入计划不再说「没有指定账套」（11-16 testerp T11）。"""

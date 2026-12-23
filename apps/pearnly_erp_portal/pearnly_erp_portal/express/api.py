@@ -18,7 +18,7 @@ from pearnly_core.write_precheck import choice_pages
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
+from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
 
 CAPABILITIES = {push.SALES: ("sales.read", "sales.write"), push.PURCHASE: ("purchase.read", "purchase.write"),
                 push.STOCK: ("stock.read", "stock.write"), push.POS_DAY: ("cashier.read", "cashier.write"),
@@ -106,8 +106,9 @@ def _mrerp_view(doctype, row):
     （`mrerp.push.send`，人点的、清被踢标记）；结果不明的不再推（可能已写进 MR.ERP）；已写入、排队中、正在导入的只看。"""
     reason = str(row.ledger_reason or "")
     # 导入菜单 / 默认值写 MR.ERP 的项目名；同期两本选哪本（`mrerp.catalog.pick`）同 Express 那项，标签是公司名
+    # 新物料的单位那一题自带品名与上下文（`mrerp.push.new_units_of`）
     needed = [dict(item, label=_(MRERP_SUBJECTS.get(item["subject"], item["subject"])))
-              if item["kind"] != choices.ACCOUNT_SET else item
+              if item["kind"] in (mrerp_choices.MENU, mrerp_choices.DEFAULT) else item
               for item in _needed(row)] if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
     writer = guard.has(CAPABILITIES[doctype][1])
     from pearnly_erp_portal.mrerp import catalog  # 公司接入一侧：用到时导入（同 `mrerp.push`）
@@ -131,7 +132,8 @@ def _mrerp_unknown(row) -> bool:
 
 def _mrerp_retryable(row) -> bool:
     reason = str(row.ledger_reason or "")
-    return row.ledger_state in (contracts.FAILED, contracts.HELD) and reason != mrerp_contracts.CHOICE \
+    # 停在要人选、却已经没有要选的（别处刚选过、主档刚读回）：能再推，不留成死路
+    return row.ledger_state in (contracts.FAILED, contracts.HELD) and (reason != mrerp_contracts.CHOICE or not _needed(row)) \
         and not reason.startswith(mrerp_contracts.UNKNOWN)
 
 

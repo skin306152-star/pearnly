@@ -58,6 +58,12 @@ def views(row, book=None) -> tuple:
             master_rules.view(row.mrerp_defaults, master_options, account))
 
 
+def observed(row, book=None):
+    """这本账套最近读回的主档可用值（`masters.observed_for`：单位表、已有物料的记号等）；没读过回 None。"""
+    connection, account = place(row, book)
+    return master_rules.observed_for(_options(connection)[1], account)
+
+
 def chosen(row, book=None) -> tuple:
     """准备导入时冻结进载荷的：（{单据类型: 菜单号}, {主档字段: 代码}）。"""
     account = place(row, book)[1]
@@ -153,5 +159,5 @@ def choose(company, kind, subject, value, book=None):
     return picked
 
 
-__all__ = ["DEFAULT", "MENU", "chosen", "choose", "company_row", "menu_options_of", "observe", "place", "request_read",
+__all__ = ["DEFAULT", "MENU", "observed", "chosen", "choose", "company_row", "menu_options_of", "observe", "place", "request_read",
            "run_read", "views"]

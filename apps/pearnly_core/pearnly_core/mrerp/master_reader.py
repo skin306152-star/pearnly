@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Callable, Dict, Optional
 
-from pearnly_core.mrerp import masters as rules
+from pearnly_core.mrerp import masters as rules, new_units
 
 # 模块 → 列表接口。小主档最轻的读法（MR.ERP 源码核对，2026-10-08）：
 #   fabillrev：部门 / 工作 / 本公司分店 / 员工，不带大表；armas：销售区 / 运输 / 客户类型 / 科目表（带全部客户的码与名）；
@@ -160,6 +160,9 @@ def read_for_choices(request: Request, base: str):
     fields = reader.fields(*FOR_CHOICES)
     if not fields:
         return None, rules.UNREADABLE
+    items = new_units.item_marks(reader.listbox("stkmas"))  # 上面已读过的同一份回应，不多发请求
+    if items is not None:
+        fields[rules.ITEMS] = items
     fields["head_branch"] = reader.head_branch()
     fields["suggested"] = reader.suggested("armas", "apmas", "stkmas")
     return fields, None
