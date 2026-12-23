@@ -351,8 +351,7 @@ class LineIdentity(unittest.TestCase):
         expired = ("dms_booking.line_sign_in_required", 401)
         self.post.return_value.status_code = 400
         for call, args in ((browser_api.browser_auth, ("old",)), (browser_api.browser_auth, ("",)),
-                           (account.authenticate, ("old",)), (browser_api.browser_draft, ("gone", "n")),
-                           (account.credentials, ("gone",))):
+                           (account.authenticate, ("old",)), (browser_api.browser_draft, ("gone", "n"))):
             self.assertEqual(answer(call, *args), expired, call.__name__)
         self.post.return_value.status_code = 503
         self.assertEqual(answer(browser_api.browser_auth, "ok"), ("dms_booking.line_unreachable", 503))

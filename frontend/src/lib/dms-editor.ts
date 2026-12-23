@@ -226,15 +226,6 @@ export function reenter(err: unknown, editor: EditorMode | "scan", draft = ""): 
   return true;
 }
 
-/** 换到的票据用得上了：下次过期时可以再回交接页。 */
-export function entered(): void {
-  try {
-    sessionStorage.removeItem(REENTER_KEY);
-  } catch {
-    /* 存不了也就没有要清的 */
-  }
-}
-
 /** 上传扫描到的身份证（data URL）。返回要替业务员发回聊天的那句话与短码。 */
 export function uploadScan(ticket: string, image: string): Promise<{ code: string; marker: string }> {
   return call<{ code: string; marker: string }>(`${API}browser_scan`, { ticket, image }, { method: "POST" });

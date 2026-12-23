@@ -267,6 +267,8 @@ viewports = ["mobile"]
 camera = false
 covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/www/stocktake.html",
+  # 实验室没有 LIFF，走的是本站登录换票那条；LINE 登录与令牌过期由 tests/test-line-sign-in-expired.cjs 守
+  "apps/pearnly_core/pearnly_core/public/line/sign-in.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/line_mobile.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/locations.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/categories.py",

@@ -480,3 +480,13 @@ reason = "浏览器存储不可用（无痕窗口、存满）或内容坏了时�
 file = "frontend/assistant/src/lib/managed-agents/projects.ts"
 match = "if (draft.project) window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));"
 reason = "浏览器存储不可用（无痕窗口、存满）时按没有存过处理，不是错误"
+
+[[allow]]
+file = "apps/pearnly_core/pearnly_core/public/line/sign-in.js"
+match = "/* 还没初始化到能问的地步 */"
+reason = "LIFF 初始化完成前每半秒问一次登录状态，还不能问时 SDK 抛错是常态；一直没有结论由半分钟的上限报出去"
+
+[[allow]]
+file = "frontend/src/lib/dms-editor.ts"
+match = "return false; // 记不住就不跳，免得来回跳"
+reason = "浏览器存储不可用时不自动回交接页，原来的错误照常显示并回传"

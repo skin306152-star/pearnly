@@ -13,7 +13,6 @@ import LineLayout from "../../components/LineLayout.vue";
 import { ApiError } from "../../lib/api";
 import {
   ensureTicket,
-  entered,
   forgetTicket,
   loadConfig,
   loadReview,
@@ -107,7 +106,6 @@ onMounted(async () => {
       ticket = await ensureTicket(draft, "review");
       data = await loadReview(ticket, draft);
     }
-    entered();
     bookingNo.value = data.booking_no;
     items.value = data.items;
     for (const item of data.items) {
