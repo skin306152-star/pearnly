@@ -323,7 +323,7 @@ ENTRY_UNIT = "entry_unit"  # 明细行键：单位框里要填的 {"code", "fact
 
 def _with_units(account_dir, payload: Dict) -> Dict:
     """库存行按哪个单位录：与直写同一个 ``stock_units.resolve``（库存单位、主档的包装单位与系数、来源自己的换算率）定好写回载荷，
-    录单照填、读回照比。来源换算率折成库存单位的行，数量换成折好的、单价按行金额反推。主档没有单位的不写（开工前另有一道拦）。"""
+    录单照填、读回照比。主档没有、单位表里有的单位照票面录（单位框填它与换算率）；折成库存单位的行，数量换成折好的、单价按行金额反推。主档没有单位的不写（开工前另有一道拦）。"""
     from decimal import ROUND_HALF_UP, Decimal
 
     from .. import stock_lookup, stock_units
@@ -340,7 +340,7 @@ def _with_units(account_dir, payload: Dict) -> Dict:
             rows.append(item)
             continue
         qty = stock_units._dec(item.get("qty")) or Decimal(1)
-        units = stock_units.resolve(account_dir, code, str(item.get("unit") or ""), qty, item.get("factor"))
+        units = stock_units.resolve(account_dir, code, str(item.get("unit") or ""), qty, item.get("factor"), printed=True)
         if not units.unit:
             rows.append(item)
             continue

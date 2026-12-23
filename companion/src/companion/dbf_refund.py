@@ -407,7 +407,7 @@ def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Li
         if not candidates:
             raise Refused(ERR_LINE_NOT_FOUND, f"line {index + 1}: {code} at {loccod} is not on cash sale {against}")
         units = stock_units.resolve(account_dir, code, str(item.get("unit") or ""), _dec(item.get("qty")),
-                                    item.get("factor"))
+                                    item.get("factor"), printed=True)
         pick = next((row for row in candidates if row.qty - used.get(row.seq, Decimal(0)) >= units.base_qty), None)
         if pick is None:
             left = sum((row.qty - used.get(row.seq, Decimal(0)) for row in candidates), Decimal(0))
@@ -495,7 +495,7 @@ def plan_cross_year(account_dir, entry, items: List[Dict[str, Any]], locations) 
         if not master:
             raise Refused(ERR_STOCK_ITEM, f"line {index + 1}: {code!r} is not a stock item in Express")
         units = stock_units.resolve(account_dir, code, str(item.get("unit") or ""), _dec(item.get("qty")),
-                                    item.get("factor"))
+                                    item.get("factor"), printed=True)
         bal, val = _dec(master["totbal"]), _dec(master["totval"])  # 总结存的均价（= Express 的 UNITPR）
         unit_cost = price_digits.rounded(val / bal if bal > 0 else _dec(stock_sale.standard_cost(account_dir, code)), digits)
         cost = _q2(units.base_qty * unit_cost)
