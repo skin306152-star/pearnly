@@ -1,12 +1,14 @@
 """下载收款凭证（网页「收款」页头按钮，用户 12-23）：按录入日期 / 收款日期 / 收款员选一批收款，打一个压缩包——全部凭证（文件名是
 Express 单号）和一张清单。清单一条收款一行，写明每条有没有凭证、没有的是现金还是缺；取数与权限同列表（`records.query`）。
 """
+import base64
 import contextvars
 import os
 import re
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from io import BytesIO
 
 import frappe
@@ -181,6 +183,10 @@ def workbook(params, rows, payments, names) -> bytes:
             ("customer_name", "Customer Name", 32), ("invoice_summary", "Invoices", 34), ("cash", "Cash", 13),
             ("transfer", "Bank Transfer", 14), ("discount", "Discount", 11), ("total", "Total", 13), ("slips", "Slip Count", 9),
             ("files", "File Name", 22), ("note", "Slips", 34), ("state", "Status", 11))
+    # openpyxl 每设一次样式都要整份算一遍哈希，一万条要 20 秒：每列每种样子只设一次，其余格照抄
+    styles = {}
+    bold, edge, grey = Font(bold=True), _border(), _grey()
+    plain, wrapped = Alignment(vertical="top"), Alignment(vertical="top", wrap_text=True)
     book = Workbook()
     sheet = book.active
     sheet.title = _("Collection List")[:31]
@@ -188,7 +194,7 @@ def workbook(params, rows, payments, names) -> bytes:
     header = _top(sheet, params or {}, rows, payments, list(kinds.values())) + 2
     for index, (_key, label, width) in enumerate(head, 1):
         cell = sheet.cell(header, index, _(label))
-        cell.font, cell.fill, cell.border = Font(bold=True), _grey(), _border()
+        cell.font, cell.fill, cell.border = bold, grey, edge
         cell.alignment = Alignment(vertical="center", wrap_text=True)
         sheet.column_dimensions[get_column_letter(index)].width = width
     collectors_named = display_names([row.collector for row in rows])
@@ -198,8 +204,12 @@ def workbook(params, rows, payments, names) -> bytes:
                  "note": _(kind).format(len(files)), "slips": len(files), "files": "\n".join(files), "state": _state(row)}
         for index, (key, _label, _width) in enumerate(head, 1):
             cell = sheet.cell(line, index, output._value(found.get(key)))
-            cell.border = _border()
-            cell.alignment = Alignment(vertical="top", wrap_text=key in ("customer_name", "invoice_summary", "note", "files"))
+            ready = styles.get((key, kind == MISSING))
+            if ready is not None:
+                cell._style = copy(ready)
+                continue
+            cell.border = edge
+            cell.alignment = wrapped if key in ("customer_name", "invoice_summary", "note", "files") else plain
             if key in ("cash", "transfer", "discount", "total"):
                 cell.number_format = '#,##0.00;-#,##0.00;""'  # 没用到的方式留空，一眼看出是哪种
             elif key in ("doc_date", "creation"):
@@ -208,6 +218,7 @@ def workbook(params, rows, payments, names) -> bytes:
                 cell.fill = alert
                 if key == "note":
                     cell.font = alert_font
+            styles[key, kind == MISSING] = cell._style
     sheet.auto_filter.ref = f"A{header}:{get_column_letter(len(head))}{header + len(rows)}"
     sheet.freeze_panes = f"B{header + 1}"
     sheet.page_setup.orientation, sheet.page_setup.paperSize = "landscape", 9
@@ -232,10 +243,11 @@ def _label(params) -> str:
 
 def step(args, state, path, more):
     """（后台，`pearnly_core.exports.stepped`）打包：一个文件夹，汇总表排最前，后面是全部凭证，边取边写进磁盘上的 ``path``。
-    第一次写好汇总表、定下要放哪些凭证与各自的文件名；之后每次取到时间用完为止。哪一张取不到就整次不成，不给少了图却不说的包。"""
+    第一次写好汇总表、定下要放哪些凭证与各自的文件名；之后每次取到时间用完为止。上一段写到一半断了，从那段的开头重写。哪一张取不到就整次不成，不给少了图却不说的包。"""
     if not state:
         with companies.acting(args.get("company")):
             return _begin(args.get("params"), path), False
+    _rewind(path, state)
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         while state["at"] < len(state["files"]) and more():
             chunk = _batch(state["files"], state["at"])
@@ -243,7 +255,28 @@ def step(args, state, path, more):
                 pack.writestr(f"{state['folder']}/{name}", content)
                 state["bytes"] = max(0, state["bytes"] - len(content))
             state["at"] += len(chunk)
-    return state, state["at"] >= len(state["files"])
+        cut = _end(pack)
+    return _remember(path, state, cut), state["at"] >= len(state["files"])
+
+
+def _end(pack) -> int:
+    """最后一张图写完的位置：目录从这里开始。"""
+    return pack.start_dir
+
+
+def _remember(path, state, cut) -> dict:
+    """记下目录从哪里开始、目录本身：接着写的那一段会盖掉目录，写到一半进程没了就靠它退回这一段做完时的样子。"""
+    with open(path, "rb") as handle:
+        handle.seek(cut)
+        state.update(cut=cut, tail=base64.b64encode(handle.read()).decode("ascii"))
+    return state
+
+
+def _rewind(path, state):
+    with open(path, "r+b") as handle:
+        handle.truncate(state["cut"])
+        handle.seek(state["cut"])
+        handle.write(base64.b64decode(state["tail"]))
 
 
 def _batch(files, start) -> list:
@@ -260,34 +293,39 @@ def _begin(params, path) -> dict:
     from pearnly_core.originals import registered
 
     rows, payments = selected(params)
-    found = {}
-    for row in rows:
-        for item in payments[row.name]:
-            if item.voucher:
-                entry = registered.entry(item.voucher)
-                found[item.voucher] = ((entry["filename"], entry["byte_size"]) if entry else
-                                       (registered.filename(item.voucher), frappe.db.get_value("File", item.voucher, "file_size") or 0))
-    names = file_names(rows, payments, lambda file: os.path.splitext(found[file][0])[1].lower() or ".jpg")
-    numbers = {item.voucher: row.docnum or row.name for row in rows for item in payments[row.name] if item.voucher}
+    owners = {item.voucher: row for row in rows for item in payments[row.name] if item.voucher}
+    found = registered.entries(owners)
+    for file, row in owners.items():
+        # 能看哪几条收款已由列表同一个判定定下；凭证还得真挂在这一条上，才取它的原件
+        if found.get(file, {}).get("attached_to") != (records.DOCTYPE, row.name):
+            _unreadable(row.docnum or row.name)
+    names = file_names(rows, payments, lambda file: os.path.splitext(found[file]["filename"])[1].lower() or ".jpg")
     folder = _label(params)
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         pack.writestr(f"{folder}/00_{_safe(_('Collection List'))}.xlsx", workbook(params, rows, payments, names))
-    return {"at": 0, "folder": folder, "filename": folder + ".zip",
-            "files": [[file, name, numbers[file], int(found[file][1] or 0)] for file, name in names.items()],
-            "bytes": sum(int(size or 0) for _name, size in found.values())}
+        cut = _end(pack)
+    return _remember(path, {"at": 0, "folder": folder, "filename": folder + ".zip",
+                            "files": [[file, name, owners[file].docnum or owners[file].name, found[file]["byte_size"]]
+                                      for file, name in names.items()],
+                            "bytes": sum(item["byte_size"] for item in found.values())}, cut)
+
+
+def _unreadable(number):
+    frappe.throw(_("The slip of {0} could not be read. Please try again shortly.").format(number))
 
 
 def _read(chunk) -> list:
     """一批凭证的内容，同时取几张。登记在主线程里读（要数据库），线程里只取原件；一时取不到的再试两次。"""
     from pearnly_core.originals import registered, store
 
-    refs = [registered.entry(file) for file, *_rest in chunk]
+    found = registered.entries([file for file, *_rest in chunk])
+    refs = [(found.get(file) or {}).get("ref") for file, *_rest in chunk]
 
-    def fetch(entry):
+    def fetch(ref):
         started = time.monotonic()
         for wait in (1, 3, None):
             try:
-                return store.read(entry["ref"])
+                return store.read(ref)
             except Exception:
                 if wait is None or time.monotonic() - started > GIVE_UP_SECONDS:
                     frappe.logger("pearnly.exports").warning("collection slip unreadable", exc_info=True)
@@ -296,9 +334,9 @@ def _read(chunk) -> list:
 
     with ThreadPoolExecutor(READERS) as pool:
         # 每个线程带上当前站点的上下文（取图通道写日志要它）
-        jobs = [pool.submit(contextvars.copy_context().run, fetch, entry) if entry else None for entry in refs]
+        jobs = [pool.submit(contextvars.copy_context().run, fetch, ref) if ref else None for ref in refs]
         out = [job.result() if job else registered.content(item[0]) for job, item in zip(jobs, chunk)]
     for content, item in zip(out, chunk):
         if content is None:
-            frappe.throw(_("The slip of {0} could not be read. Please try again shortly.").format(item[2]))
+            _unreadable(item[2])
     return out

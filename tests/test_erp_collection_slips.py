@@ -4,6 +4,7 @@
 """
 from datetime import date, datetime
 from io import BytesIO
+import json
 from pathlib import Path
 import os
 import sys
@@ -54,7 +55,9 @@ class Slips(unittest.TestCase):
                 (V.frappe.utils, "now_datetime", lambda: datetime(2026, 12, 23, 16, 0)),
                 (V.frappe.utils, "format_datetime", lambda value, form: str(value)[:16]),
                 (V.frappe.utils, "nowdate", lambda: "2026-12-23"), (V.time, "sleep", lambda seconds: None),
-                (registered, "entry", lambda file: {"filename": "slip.JPG", "byte_size": 3, "ref": file})):
+                (registered, "entries", lambda files: {file: {"filename": "slip.JPG", "byte_size": 3, "ref": file, "attached_to": (
+                    records.DOCTYPE, next((name for name, items in PAYMENTS.items() if any(i.voucher == file for i in items)), None))}
+                                                       for file in files})):
             p = patch.object(target, name, value, create=True)
             p.start()
             self.addCleanup(p.stop)
@@ -139,6 +142,34 @@ class Slips(unittest.TestCase):
             self.pack()
         self.assertIn("RE3", str(caught.exception))
         self.assertEqual(len(tries), 3)
+
+    def test_a_file_that_hangs_on_something_else_is_not_fetched(self):
+        # 记录里指着的文件真挂在别的单据上：不能借这个包把它带出去
+        asked = []
+        with patch.object(registered, "entries", lambda files: {file: {"filename": "x.jpg", "byte_size": 1, "ref": file, "attached_to": (
+                "Purchase Document", "PUR-1")} for file in files}), patch.object(store, "read", lambda ref: asked.append(ref) or b"x"), \
+                self.assertRaises(frappe.ValidationError):
+            self.pack()
+        self.assertEqual(asked, [])
+
+    def test_a_step_cut_off_midway_is_written_again_from_its_start(self):
+        with patch.object(store, "read", lambda ref: ref.encode()):
+            state, _done = V.step({"params": {}}, {}, self.path, lambda: True)
+            turns = iter([True, False])
+            with patch.object(V, "BATCH_FILES", 2):
+                state, done = V.step({"params": {}}, state, self.path, lambda: next(turns))
+            self.assertFalse(done)
+            saved = json.dumps(state)
+            # 接着写时进程没了：目录被盖掉一半，文件尾巴是残的
+            with open(self.path, "r+b") as handle:
+                handle.seek(state["cut"])
+                handle.write(b"garbage" * 500)
+            state, done = V.step({"params": {}}, json.loads(saved), self.path, lambda: True)
+        self.assertTrue(done)
+        pack = zipfile.ZipFile(self.path)
+        self.assertIsNone(pack.testzip())
+        self.assertEqual({name.split("/")[1]: pack.read(name).decode() for name in pack.namelist()[1:]}, {v: k for k, v in NAMES.items()})
+        self.assertEqual(len(pack.namelist()), len(set(pack.namelist())))
 
     def test_a_short_outage_is_ridden_out(self):
         failed = set()
