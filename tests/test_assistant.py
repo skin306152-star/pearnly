@@ -3538,6 +3538,15 @@ class BrandAndLoginTests(unittest.TestCase):
         for hostile in ("//evil.example/x", "/\\evil", "/x\ny"):
             self.assertEqual(gate.liff_target(hostile), "", hostile)
         self.assertEqual(gate.liff_target("https://evil.example"), "/https://evil.example", "an absolute URL stays a path on this site")
+        # 登录回来的把登录参数带到目标页（D-79）；平常的深链不加东西
+        back = {"liff.state": "/stocktake", "code": "c/1", "state": "s", "liffClientId": "1", "liffRedirectUri": "https://a.example/stocktake"}
+        self.assertEqual(gate.liff_landing(back), "/stocktake?code=c%2F1&state=s&liffClientId=1&liffRedirectUri=https%3A%2F%2Fa.example%2Fstocktake")
+        self.assertEqual(gate.liff_landing({**back, "liff.state": "/x?a=1#top", "liffRedirectUri": ""}), "/x?a=1&code=c%2F1&state=s&liffClientId=1#top")
+        self.assertEqual(gate.liff_landing({"liff.state": "/x", "error": "access_denied", "liffOAuth2Error": "true"}),
+                         "/x?error=access_denied&liffOAuth2Error=true")
+        self.assertEqual(gate.liff_landing({"liff.state": "/x", "state": "s", "code": "c"}), "/x")
+        self.assertEqual(gate.liff_landing({**back, "liff.state": "//evil.example"}), "")
+        self.assertEqual(gate.liff_landing({**back, "liff.state": ""}), "")
         self.assertEqual(gate.guest_gate("/desk/pearnly-stock-count/C1", "pearnly_liff=1&pearnly_scan=1"),
                          gate.BEGIN_LOGIN + "/desk/pearnly-stock-count/C1%3Fpearnly_liff%3D1%26pearnly_scan%3D1")
         self.assertEqual(gate.guest_gate("/desk", "x=1"), gate.BEGIN_LOGIN + "/desk", "site doors keep the plain landing")

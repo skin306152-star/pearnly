@@ -39,7 +39,7 @@ async function open(search, liff, seconds, referrer = "") {
     },
   };
   context.window = context;
-  context.liff = { login: () => calls.push(["login"]), ...liff };
+  context.liff = { login: () => calls.push(["login"]), logout() {}, isInClient: () => false, ...liff };
   vm.createContext(context);
   vm.runInContext(SIGN_IN, context);
   vm.runInContext(SCRIPT, context);

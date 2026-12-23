@@ -8,17 +8,16 @@
 (function () {
 	"use strict";
 
-	// 刚因为被拒重新登录过的记号：五分钟内又被拒就不再登，交给页面说清楚，不来回跳。放 localStorage：
-	// 安卓登录回来可能是新标签页。换到票就清掉。
-	// 不另接存储报错：浏览器存储用不了时 SDK 自己先失败（令牌存在 localStorage，小窗里存在 sessionStorage），走不到这里。
+	// 去过几次 LINE 登录的记号（时刻，逗号分开）：五分钟内到了上限就不再去，交给页面说清楚。每条去登录的路都经它，不靠「登录回来一定算
+	// 登录」（D-79：ERP 的落地地址是站点根，登录参数丢在半路，两秒一轮来回跳不停）。换到票、或本人取消了登录就清掉。放 localStorage：
+	// 安卓登录回来可能是新标签页。不另接存储报错：浏览器存储用不了时 SDK 自己先失败（令牌存在 localStorage，小窗里存在 sessionStorage），走不到这里。
 	const MARK = "pearnly_line_sign_in_again";
 	const MARK_MS = 5 * 60 * 1000;
+	const RENEW = 1; // 有令牌但被拒：重新登录一次还被拒，再登也没用
+	const FIRST = 2; // 没登录：登录页开了又关掉的，还能再去一次
 	const RETURNED = ["liffClientId", "liffRedirectUri", "liffOAuth2Error", "code", "state", "error", "error_description"];
 
-	function tried() {
-		const age = Date.now() - Number(localStorage.getItem(MARK) || 0);
-		return age >= 0 && age < MARK_MS;
-	}
+	const visits = () => (localStorage.getItem(MARK) || "").split(",").map(Number).filter((at) => at > Date.now() - MARK_MS && at <= Date.now());
 
 	// 登录后回到这一页：去掉上一次登录留在地址里的参数（用过的 code 再带回去没有用）。
 	function here() {
@@ -56,20 +55,24 @@
 		});
 	}
 
+	// 去 LINE 登录；五分钟内去过 `limit` 次就不去、回 false。先退出旧的，登录回来 `init` 才会兑换新令牌。
 	// LINE 小窗里不能调 `login()`：登录由 `init()` 自己做（LINE 文档），清掉旧令牌重开这一页即可。
-	function again() {
-		localStorage.setItem(MARK, String(Date.now()));
+	function signIn(limit) {
+		const before = visits();
+		if (before.length >= limit) return false;
+		localStorage.setItem(MARK, [...before, Date.now()].join(","));
 		window.liff.logout();
 		if (window.liff.isInClient()) {
 			// 地址 # 后面若还留着旧令牌（`init` 没成功过），SDK 会再用它，先去掉
 			history.replaceState(null, "", here());
 			location.reload();
 		} else window.liff.login({ redirectUri: here() });
+		return true;
 	}
 
 	// 拿 LINE 身份换票。`send(id_token)` 是页面自己的换票请求，被拒时抛出的错误要带 `status`。
 	// 返回 `send` 的结果；返回 null 表示正在跳去登录，页面什么都不用做。
-	// 登不上（初始化失败、取消登录、重新登录后仍被拒）时抛出的错误带 `signIn: true`。
+	// 登不上（初始化失败、取消登录、重新登录后仍被拒、登录回来仍算没登录）时抛出的错误带 `signIn: true`。
 	// `session`：没登录 LINE 时先不带令牌问一次（页面允许用本站登录的账号），服务端不认再去登录。
 	async function exchange(liffId, send, { session = false } = {}) {
 		// 没配 LIFF 或 SDK 没载入：只剩本站登录的账号这一条路，认不认由服务端定
@@ -79,17 +82,16 @@
 			await init(liffId);
 		} catch (error) {
 			// SDK 自己也验令牌（地址里带来的、还没验过的那张），过期时 `init` 就失败，到不了服务端
-			if (error && error.code === "INVALID_ID_TOKEN" && !tried()) {
-				again();
-				return null;
-			}
+			if (error && error.code === "INVALID_ID_TOKEN" && signIn(RENEW)) return null;
+			// 本人在 LINE 登录页取消：这一次停下说明，下次打开照常能登录
+			if (new URLSearchParams(location.search).has("liffOAuth2Error")) localStorage.removeItem(MARK);
 			if (!session) throw Object.assign(error instanceof Error ? error : new Error(String(error)), { signIn: true });
 			ready = false;
 		}
 		const signedIn = ready && window.liff.isLoggedIn();
 		if (ready && !signedIn && !session) {
-			window.liff.login({ redirectUri: here() });
-			return null;
+			if (signIn(FIRST)) return null;
+			throw Object.assign(new Error("LINE sign-in did not take"), { signIn: true });
 		}
 		try {
 			const result = await send((signedIn && window.liff.getIDToken()) || "");
@@ -97,15 +99,11 @@
 			return result;
 		} catch (error) {
 			if (!error || error.status !== 401) throw error;
-			// 没登录的人直接去登录：登上了就不是没登录，取消了 `init` 会失败，都不会来回跳
-			if (ready && (!signedIn || !tried())) {
-				again();
-				return null;
-			}
+			if (ready && signIn(signedIn ? RENEW : FIRST)) return null;
 			error.signIn = true;
 			throw error;
 		}
 	}
 
-	window.PearnlyLineSignIn = { exchange };
+	window.PearnlyLineSignIn = { exchange, here };
 })();

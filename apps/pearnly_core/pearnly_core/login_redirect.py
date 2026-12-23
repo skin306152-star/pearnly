@@ -16,7 +16,7 @@
 判断依据是有没有 `pearnly_product`（开通时写入，控制面没有）。
 """
 
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import frappe
 from werkzeug.exceptions import HTTPException
@@ -111,6 +111,21 @@ def liff_target(state) -> str:
     return target
 
 
+# LINE 登录回来时 LINE 加在落地地址上的参数（LIFF SDK 2.32.1 `init` 读的就是这几个）：换令牌、报登录出错都靠它们
+LIFF_LOGIN_PARAMS = ("code", "state", "liffClientId", "liffRedirectUri", "error", "error_description", "liffOAuth2Error")
+
+
+def liff_landing(args) -> str:
+    """站点根收到的 LIFF 深链 → 该去的站内地址；没有 `liff.state` 回空串。登录回来的（带 `liffClientId` 或 `liffOAuth2Error`）把登录参数
+    一起带到目标页：SDK 在那一页才初始化，丢了就换不到令牌，页面以为还没登录、又去登录（D-79，2026-12-24 三星真机来回跳不停）。"""
+    target = liff_target(args.get("liff.state"))
+    if not target or not (args.get("liffClientId") or args.get("liffOAuth2Error")):
+        return target
+    path, hash_mark, fragment = target.partition("#")
+    carried = urlencode({name: args.get(name) for name in LIFF_LOGIN_PARAMS if args.get(name)})
+    return f"{path}{'&' if '?' in path else '?'}{carried}{hash_mark}{fragment}"
+
+
 def follow_liff_state() -> None:
     """before_request 钩子：LINE 用 LIFF 打开深链时先落站点根 `/?liff.state=<站内路径>`（LIFF 的约定，本该由
     页面里的 LIFF SDK 读出再跳；后台页面不加载 SDK）。这里直接跳到那个站内地址，未登录的再由下一个钩子带着它去登录。
@@ -122,7 +137,7 @@ def follow_liff_state() -> None:
         return
     if (frappe.request.path.rstrip("/") or "/") not in {"/", "/desk", "/app"}:
         return
-    target = liff_target(frappe.request.args.get("liff.state"))
+    target = liff_landing(frappe.request.args)
     if target:
         raise _Redirect(target, 302)
 
