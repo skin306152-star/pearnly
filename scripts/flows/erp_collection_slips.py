@@ -58,7 +58,7 @@ for index, (key, (day, entered, who, docnum, cash, slips, status)) in enumerate(
         frappe.db.set_value("File", file, {{"attached_to_doctype": "ERP Collection", "attached_to_name": name}}, update_modified=False)
     out[key] = name
 frappe.db.commit()
-print(json.dumps({{"names": out, "exports": frappe.get_all("Pearnly Export", pluck="name", limit_page_length=0)}}))
+print(json.dumps({{"names": out, "collector_name": frappe.utils.get_fullname({COLLECTOR!r}), "exports": frappe.get_all("Pearnly Export", pluck="name", limit_page_length=0)}}))
 """)
     return {**params, **made}
 
@@ -199,7 +199,7 @@ def judge(params, results, camera_code=None):
             others = [name for name in pictures if re.match(rf"(RE|COLSLIP){params['tag']}", name, re.I) and name not in want]
             ok = (got.get("status") == 200 and got.get("name") == folder + ".zip" and inside[0] == "00_收款汇总.xlsx" and rows == sorted(keys)
                   and not others and all(pictures.get(name, b"").endswith(tail.encode()) for name, tail in want.items())
-                  and all(name in text for name in want))
+                  and all(name in text for name in want) and params["collector_name"] in text)  # 下载人是点的人，不是后台身份
         except Exception as error:  # noqa: BLE001 - 打不开、少东西都是不通过
             detail = {**{k: v for k, v in got.items() if k != "b64"}, "unreadable": repr(error)[:200]}
         checks.append({"case": f"archive: {step}", "seen": detail, "ok": ok})
@@ -216,6 +216,16 @@ from pearnly_erp_portal.collection import api, records
 new = [row for row in frappe.get_all("Pearnly Export", fields=["name", "user", "status"], limit_page_length=0) if row.name not in {params["exports"]!r}]
 frappe.set_user("purchase@erp.regression")
 refused = {{}}
+# 打好的包只有发起的人能取：同公司另一个能看收款的人、没有收款权限的人、没登录的，拿着同一个任务号都取不到
+from pearnly_core.exports import api as exports
+for user in ("admin@erp.regression", "purchase@erp.regression", "Guest"):
+    frappe.set_user(user)
+    for call in (exports.status, exports.download):
+        try:
+            call(new[0].name if new else ""); refused[f"{{user}} {{call.__name__}}"] = "allowed"
+        except frappe.PermissionError:
+            refused[f"{{user}} {{call.__name__}}"] = "refused"
+frappe.set_user("purchase@erp.regression")
 for key, call in (("download", lambda: api.api_collection_slips_download({{}})), ("collectors", api.api_collection_collectors),
                   ("count", lambda: records.total({{}}))):
     try:
@@ -228,6 +238,6 @@ print(json.dumps({{"jobs": [[row.user, row.status] for row in new], "refused": r
     return [
         {"case": "one finished job per archive, the collector's own, none for the empty choice", "seen": out["jobs"],
          "ok": out["jobs"] == [[COLLECTOR, "done"]] * len(PACKS)},
-        {"case": "someone without collections cannot list collectors, count or download", "seen": out["refused"],
+        {"case": "someone without collections cannot list collectors, count or download, and nobody else gets a finished archive by its number", "seen": out["refused"],
          "ok": set(out["refused"].values()) == {"refused"}},
     ]
