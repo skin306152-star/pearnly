@@ -154,17 +154,49 @@ class Slips(unittest.TestCase):
 
     def test_nothing_matching_makes_no_archive(self):
         from pearnly_core.exports import stepped
-        with patch.object(records, "total", lambda params: 0), patch.object(stepped, "enqueue") as queued, \
+        with patch.object(V, "total", lambda params, company: 0), patch.object(stepped, "enqueue") as queued, \
                 self.assertRaises(frappe.ValidationError):
             api.api_collection_slips_download('{"date_from": "2025-01-01"}')
         queued.assert_not_called()
 
-    def test_the_job_checks_the_permission_with_the_list(self):
+    def test_the_job_carries_its_company_and_checks_it_again(self):
         from pearnly_core.exports import stepped
-        with patch.object(records, "total", lambda params: 3), patch.object(stepped, "enqueue", return_value="J") as queued:
+        with patch.object(V, "total", lambda params, company: 3), patch.object(stepped, "enqueue", return_value="J") as queued:
             self.assertEqual(api.api_collection_slips_download('{"collector": "a@x"}'), {"export_job": "J"})
-        self.assertEqual(queued.call_args.kwargs, {"count": "pearnly_erp_portal.collection.records.total",
-                                                   "step": "pearnly_erp_portal.collection.vouchers.step", "args": {"params": {"collector": "a@x"}}})
+        self.assertEqual(queued.call_args.kwargs, {"count": "pearnly_erp_portal.collection.vouchers.total",
+                                                   "step": "pearnly_erp_portal.collection.vouchers.step",
+                                                   "args": {"params": {"collector": "a@x"}, "company": "CO"}})
+        # 后台做、下载前再查都按任务里的公司：人切到别家（当前公司 CO）也还是 B；不再能用 B 就拒
+        seen = []
+        with patch.object(V, "selected", lambda params=None: seen.append(getattr(frappe.local, V.companies._ACTING)[1]) or ([ROWS[1]], {"COL2": []})), \
+                patch.object(V.companies, "allowed_companies", lambda user=None: ["CO", "B"]):
+            V.step({"params": {}, "company": "B"}, {}, self.path, lambda: True)
+            with patch.object(records, "total", lambda params: seen.append(getattr(frappe.local, V.companies._ACTING)[1]) or 1):
+                self.assertEqual(V.total({}, company="B"), 1)
+        self.assertEqual(seen, ["B", "B"])
+        with patch.object(V.companies, "allowed_companies", lambda user=None: ["CO"]), self.assertRaises(frappe.PermissionError):
+            V.total({}, company="B")
+
+    def test_large_slips_are_fetched_a_few_at_a_time(self):
+        mb = 1024 ** 2
+        files = [[str(n), "", "", size * mb] for n, size in enumerate((40, 10, 10, 10, 1, 1, 1, 1, 1, 1, 1, 1))]
+        sizes, at = [], 0
+        while at < len(files):
+            sizes.append(len(V._batch(files, at)))
+            at += sizes[-1]
+        self.assertEqual(sizes, [1, 2, 8, 1])
+
+    def test_a_hanging_server_is_not_asked_again_and_again(self):
+        clock, tries = [0.0], []
+
+        def read(ref):
+            tries.append(ref)
+            clock[0] += 100
+            raise OSError("timed out")
+        with patch.object(V.time, "monotonic", lambda: clock[0]), patch.object(V, "selected", lambda params=None: ([ROWS[0]], {"COL1": PAYMENTS["COL1"]})), \
+                patch.object(store, "read", read), self.assertRaises(frappe.ValidationError):
+            self.pack()
+        self.assertEqual(len(tries), 1)
 
 
 class EntryDate(unittest.TestCase):

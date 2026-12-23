@@ -38,7 +38,8 @@
 		const settle = promise => promise.catch(window.pearnlyReported(null, "collections"));
 		const waiting = row => (row?.status === "queued" && row?.express_wait ? __("express.error.ACCOUNT_BUSY_LOCKED") : "");
 		let list, creating = false;
-		const staff = await p.call(api + "api_collection_collectors");
+		// 取不到收款员名单只是少了那一格的选项，页面与 LINE 卡打开的那一笔照常
+		const staff = await p.call(api + "api_collection_collectors").catch(window.pearnlyReported([], "collections"));
 		page.set_title(__("erp.nav.collections"));
 		p.breadcrumbs({label: __("erp.nav.collections"), route: p.subroute(root)});
 		const search = page.add_field({fieldname: "q", label: __("Search"), fieldtype: "Data",

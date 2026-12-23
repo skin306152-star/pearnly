@@ -101,6 +101,13 @@ class Stepped(shared.Harness):
         self.drain(job)
         self.assertNotEqual(self.order(day="1", who="x"), job)  # 做完了的不顶替：数据可能变了
 
+    def test_a_job_whose_worker_is_gone_does_not_hold_the_same_conditions(self):
+        job = self.order(day="1")
+        self.db.rows[job]["status"] = "running"
+        self.assertEqual(self.order(day="1"), job)
+        self.db.rows[job]["expires_at"] -= timedelta(seconds=stepped.SILENT_SECONDS + 1)  # 几分钟没有新的一段
+        self.assertNotEqual(self.order(day="1"), job)
+
     def test_a_full_disk_is_said_before_anything_is_fetched(self):
         with patch.object(stepped.shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(0, 0, stepped.KEEP_FREE + 4)):
             job = self.order()
