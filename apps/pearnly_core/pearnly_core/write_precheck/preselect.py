@@ -8,7 +8,7 @@
 |---|---|---|
 | :func:`party` | 对方档 | 同税号的档里这本账套用得最多的；没有次数时分店一致的唯一档；只有一个同税号档就它；一个都没有就「新建」 |
 | :func:`most_used` | 存货科目组等 | 次数最多的（只在给定范围里），平手取编码小的 |
-| :func:`vat` / :func:`vat_from_history` | 小票 / 简易税票的税额抵不抵 | 这家在 Express 里有税额的单一贯一种就照它（12-03，`input_vat`），否则「不抵」（简易税票一般不能抵进项，CC 在对话里提醒会计核对，Q7） |
+| :func:`vat` / :func:`vat_from_history` | 小票 / 简易税票的税额抵不抵 | 这家在 Express 里有税额的单一贯一种就照它（12-03，`input_vat`），否则「不抵」（简易税票一般不能抵进项，CC 在对话里提醒会计核对，Q7）；完整税票没读到买方、票种认不出的没有历史就不预选（12-23） |
 | :func:`payment` | 现购 / 赊购 | 共用付款判定漏斗（票种：收据 = 已付，只有税票 = 赊） |
 | :func:`refund_account` | 收银退货科目 | 科目表里名称含「รับคืน / ลดหนี้」的唯一科目 |
 | :func:`vat_registered` | 是否增值税登记户 | 公司税号 13 位、有过带税的销售 → 是 |
@@ -219,6 +219,8 @@ def service_vat_history(subject: Any, config: Optional[Mapping[str, Any]]) -> st
 
 def _party(item, data):
     rows = [row for row in item.get("options") or () if _code(row) and _code(row) != NEW]
+    if item.get("missing"):
+        return "", "", ""  # 票上没读到客户：客户表里只有一个也不预选，由人点（12-23）
     if "|name:" in str(item.get("subject") or "") or item.get("similar"):
         # ``similar``：票上有税号、账套里没有这个税号的档，候选只是名称相近的（`choices.same_entity_possible`）：同上不推荐，
         # 不按分店当成「税号和分店都对得上」（12-14 真机 P8）
@@ -257,6 +259,8 @@ def _account(item, data):
 
 def _vat(item, data):
     value, from_history = vat_from_history(item.get("history"))
+    if item.get("undecided") and not from_history:
+        return "", "", ""  # 程序定不了的（完整税票没读到买方、票种认不出）：没有这家的历史就不预选，免得顺手点过去（12-23）
     return (value, card.HISTORY, NOTE_VAT_HISTORY) if from_history else (value, card.RULE, NOTE_VAT_EXPENSE)
 
 

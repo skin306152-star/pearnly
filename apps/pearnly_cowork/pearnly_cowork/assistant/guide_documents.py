@@ -184,7 +184,7 @@ def _face(fields, direction: str) -> dict:
     return out
 
 
-def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
+def _row(doc_id, doc, business: str = "", anchors=None, expensed=None) -> dict:
     index, pages = _primary(doc)
     fields = (pages[index].get("fields") or {}) if index is not None else {}
     direction = _direction(doc, fields, business, anchors)
@@ -192,21 +192,30 @@ def _row(doc_id, doc, business: str = "", anchors=None) -> dict:
     marks = card.check(face, card.unsettled_face(fields.get("unsettled"), PARTY[direction][1].split("_")[0], fields))
     editable = [*card.EDITABLE, *(f"lines.{index}.{column}" for index in range(len(face["lines"])) for column in card.LINE_FIELDS),
                 card.ADD_LINE, *(f"lines.{index}.{card.REMOVE}" for index in range(len(face["lines"])))]
-    row = {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
-           "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
-    return card.with_type(row, doc_sanity.shown_type(fields), doc_sanity.note_kind(fields), _,
-                          chosen=bool(fields.get(doc_sanity.TYPE_MANUAL)))
+    if (expensed or _expensed())(doc, fields, direction):
+        # 税额并进成本的（选了记费用、小票不抵……）：卡上显示要写的数，同 ERP（12-23：卡上 7.00、写进去 0）；标记照票面算
+        face = {**face, "subtotal": face["total"], "vat": "0.00"}
+        editable = [field for field in editable if field not in ("subtotal", "vat")]
+    return {"doc_id": doc_id, "direction": direction, "version": str(doc.get("record_version") or ""), "face": face,
+            "marks": marks["marks"], "cells": marks["cells"], "blocking": marks["blocking"], "editable": sorted(editable)}
+
+
+def _expensed():
+    from pearnly_cowork.push.application import service
+
+    return service.expensed_vat_reader()
 
 
 def review(ctx, doc_ids) -> dict:
     """复核卡：每张一行票面与标记（标记不拦；``blocking`` 那几格写不进账本、这一张这次不写）。读不到的不列。"""
     from pearnly_cowork.assistant import tools
 
+    expensed = _expensed()  # 一批内同一份账套只取一次
     rows, anchors = [], tools.direction_anchors()   # 判方向的本方税号一批内按工作空间 / 账套缓存
     for doc_id in _ids(doc_ids):
         doc = _read(doc_id)  # loop-query: 单据带各页字段，按存储同一个读法逐张读（同复核页），一次引导最多一张卡（引擎 DOCS_MAX）
         if doc and doc.get("pages"):
-            rows.append(_row(doc_id, doc, str(ctx.get("business") or ""), anchors))  # loop-query: 最多一张卡（引擎 DOCS_MAX），税号一批内缓存
+            rows.append(_row(doc_id, doc, str(ctx.get("business") or ""), anchors, expensed))  # loop-query: 最多一张卡（引擎 DOCS_MAX），税号一批内缓存
     return {"rows": rows}
 
 

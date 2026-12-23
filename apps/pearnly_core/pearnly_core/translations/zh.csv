@@ -106,6 +106,7 @@ Business Key,业务键
 Business number,业务编号
 Buyer,买方
 Buyer Tax ID,买方税号
+Buyer not read. Select whether to claim input VAT or record it as an expense.,未读到买方，请选择抵扣进项税或记入费用。
 By rule,按规则判断
 Bytes,字节数
 CC Desktop,CC 桌面版
@@ -257,6 +258,7 @@ Customer Name,客户名
 Customer master data,客户基础资料
 Customer matching is required before confirming,确认前必须完成客户匹配
 Customer matching must be done before confirming,必须先完成客户匹配才能确认
+Customer not read. Select a customer.,未读到客户，请选择客户。
 Customers,客户名录
 "Customers, suppliers, accounts and other reference data",客户、供应商、科目等基础资料
 DMS Admin,DMS 管理员
@@ -1215,6 +1217,7 @@ choice.why.account_party,这家供应商的费用还没有对应的科目，请�
 choice.why.account_revenue,此账套还没有记过收入科目，请选择销售记入的科目。
 choice.why.cost_basis,该物料没有可结转的成本，请选择成本的记法。
 choice.why.customer_branch,此税号的客户档案分店号与票面不同，请选择对应档案或新建。
+choice.why.customer_missing,未读到客户，请选择客户。
 choice.why.customer_several,此税号在账套里有多个客户档案，请选择这张票对应的档案。
 choice.why.customer_similar,账套里有名称相近的客户档案，请确认是否同一家，或新建。
 choice.why.detail,票面明细与合计对不上，请选择只记金额或不入账。
@@ -1237,6 +1240,7 @@ choice.why.supplier_similar,账套里有名称相近的供应商档案，请确�
 choice.why.unit,无法确定这件新物料的单位，请选择单位。
 choice.why.unit_existing,票面单位不是该物料的单位，请选择单位或填写换算。
 choice.why.vat,这张小票印有税额，请选择抵扣进项税或记入费用。
+choice.why.vat_buyer,未读到买方，请选择抵扣进项税或记入费用。
 common.backHome,回到首页
 common.cancel,取消
 common.col.date,日期

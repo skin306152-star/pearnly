@@ -106,6 +106,7 @@ Business Key,Business Key
 Business number,Business number
 Buyer,Buyer
 Buyer Tax ID,Buyer Tax ID
+Buyer not read. Select whether to claim input VAT or record it as an expense.,Buyer not read. Select whether to claim input VAT or record it as an expense.
 By rule,By rule
 Bytes,Bytes
 CC Desktop,CC Desktop
@@ -257,6 +258,7 @@ Customer Name,Customer Name
 Customer master data,Customer master data
 Customer matching is required before confirming,Customer matching is required before confirming
 Customer matching must be done before confirming,Customer matching must be done before confirming
+Customer not read. Select a customer.,Customer not read. Select a customer.
 Customers,Customers
 "Customers, suppliers, accounts and other reference data","Customers, suppliers, accounts and other reference data"
 DMS Admin,DMS Admin
@@ -1213,6 +1215,7 @@ choice.why.account_party,This supplier's expenses have no account yet. Select th
 choice.why.account_revenue,No revenue account has been set for this account set. Select the account for sales.
 choice.why.cost_basis,This item has no cost to post. Select how to record the cost.
 choice.why.customer_branch,The customer records with this tax ID have a different branch from the document. Select one or create one.
+choice.why.customer_missing,Customer not read. Select a customer.
 choice.why.customer_several,This tax ID has several customer records. Select the one for this document.
 choice.why.customer_similar,"A customer with a similar name exists. Confirm it is the same one, or create a new one."
 choice.why.detail,"The lines on the document do not add up to the total. Select record the amount only, or do not record."
@@ -1235,6 +1238,7 @@ choice.why.supplier_similar,"A supplier with a similar name exists. Confirm it i
 choice.why.unit,The unit of this new item could not be determined. Select a unit.
 choice.why.unit_existing,The unit on the document is not a unit of this item. Select a unit or enter a conversion.
 choice.why.vat,This receipt shows VAT. Select whether to claim input VAT or record it as an expense.
+choice.why.vat_buyer,Buyer not read. Select whether to claim input VAT or record it as an expense.
 common.backHome,Back to home
 common.cancel,Cancel
 common.col.date,Date
