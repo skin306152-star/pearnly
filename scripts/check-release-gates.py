@@ -134,6 +134,10 @@ def problems(manifest: dict, read=_read, workflow_files=None) -> list:
             texts = [read(p) for p in workflow_files]
             if not any(f"\n  {name.strip()}:" in t or f"name: {name}" in t for t in texts):
                 out.append(f"关卡 {gate_id}：判定用的 GitHub 检查名「{name}」在工作流里找不到（job 改名了就同步清单）")
+        for waiver in gate.get("waivers") or []:
+            lacking = [key for key in pf.WAIVER_KEYS if not str(waiver.get(key) or "").strip()]
+            if lacking:
+                out.append(f"关卡 {gate_id}：放行 {waiver.get('row') or '?'} 缺 {'、'.join(lacking)}（要写明是哪一条记录、用户原话与日期）")
         for key in ("title", "product", "remedy", "duration", "needs"):
             if not gate.get(key):
                 out.append(f"关卡 {gate_id}：缺 {key}")

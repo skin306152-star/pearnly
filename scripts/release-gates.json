@@ -509,6 +509,22 @@
       "duration": "GitHub Windows 约 5 分钟（随 Companion checks）",
       "needs": "GitHub 托管 Windows 机器"
     },
+    "device-records": {
+      "product": ["server", "companion"],
+      "title": "真机记录没有未了结的「不通过」（地图里任何入口，不管这次改没改到）",
+      "judge": "device_records",
+      "standalone": "发版工作流里本来没有这一关：分支上的产品地图检查只拦本次改到的入口，没人再碰的旧「不通过」靠这里拦（主会话 12-23）",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/development.yml",
+          "step": "Product map gate (every entry registered, still in the code and tested on each end; untested baseline only shrinks) and the entries this change touches"
+        }
+      ],
+      "waivers": [],
+      "remedy": "修好后在真机上重测，在 docs/work/ 补一条更新的「通过」（旧记录不删不改）；用户同意带着上的，在本关卡 waivers 写 row、date、sha、device（那条记录的行、日期、被测提交、设备，照原文）、quote（用户原话）、agreed_on（同意日期）",
+      "duration": "每个入口真机约 3–10 分钟",
+      "needs": "测试机与三星；放行要用户同意"
+    },
     "cc-version-skew": {
       "product": "server",
       "title": "新服务端 + 线上旧版 CC 过渡期（本提交服务端会盖、线上正式版 CC 不认的载荷版本 / 引导键）",
