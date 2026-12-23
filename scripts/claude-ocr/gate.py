@@ -128,11 +128,11 @@ def seen():
     return _local.items
 
 
-def _recording_read(kind, files, own_tax=None, text=None, on_pages=None):
+def _recording_read(kind, files, *args, **options):  # 参数原样透传：站点侧加了参数，这里不用跟着改
     handed = getattr(_local, "hand_back", None)
     if handed is not None:  # ERP 那半：交回这一线程刚读到的结果，不再付费（见 ``erp_read``）
         return handed
-    outcome = _real_read(kind, files, own_tax, text, on_pages)
+    outcome = _real_read(kind, files, *args, **options)
     seen().append(outcome)
     return outcome
 
