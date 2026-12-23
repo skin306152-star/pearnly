@@ -2192,7 +2192,11 @@ class OperatorSourceTests(unittest.TestCase):
 
         with mock.patch.object(frappe.db, "get_value", value, create=True), \
                 mock.patch.object(frappe, "get_all", listed, create=True):
-            self.assertEqual(module.written_twin("h1"), {"doc_id": "h9", "docnum": "IV/69/0753"})
+            self.assertEqual(module.written_twin("h1"), {"doc_id": "h9", "docnum": "IV/69/0753", "ref": "IV69/00753"})
+            # 对话里交票时每次取卡只问这一件（不做整套预检），与预检里那一项同一个判法
+            self.assertEqual(module.written("CO1", ["h1"]), [{"doc_id": "h1", "ref": "IV69/00753", "docnum": "IV/69/0753"}])
+            [checked] = module.precheck("CO1", ["h1"])["documents"]
+            self.assertEqual((checked["state"], checked["ref"], checked["docnum"]), ("written", "IV69/00753", "IV/69/0753"))
         self.assertEqual((seen[0]["invoice_no"], seen[0]["last_push_status"], seen[0]["push_connection"]),
                          ("IV69/00753", "success", "C1"))
 

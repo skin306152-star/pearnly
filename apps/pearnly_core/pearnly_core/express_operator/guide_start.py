@@ -75,13 +75,18 @@ def start(task_name: str) -> Dict[str, Any]:
 
 
 def _precheck(company: str, doc_ids: List[str]) -> List[Dict[str, Any]]:
-    from pearnly_core.express_operator import api, isolate, products
+    from pearnly_core.express_operator import products
+
+    return _each(doc_ids, lambda ids: products.precheck(company, ids).get("documents") or [], "operator.precheck")
+
+
+def _each(doc_ids: List[str], read, where: str) -> List[Dict[str, Any]]:
+    """按批问产品；一张单数据读坏只少它自己这几题（同 `api.waiting`），不让整张卡打不开——它写不写得了由写账判定说。"""
+    from pearnly_core.express_operator import api, isolate
 
     out = []
     for start_at in range(0, len(doc_ids), api.BATCH_MAX):
-        # 一张单数据读坏只少它自己这几题（同 `api.waiting`），不让整张卡打不开；它写不写得了由写账判定说
-        found, _broken = isolate.each(lambda ids: products.precheck(company, ids).get("documents") or [],  # loop-query: 按批预检，最多 SOURCES_MAX 张
-                                      doc_ids[start_at:start_at + api.BATCH_MAX], "operator.precheck")
+        found, _broken = isolate.each(read, doc_ids[start_at:start_at + api.BATCH_MAX], where)  # loop-query: 按批问，最多 SOURCES_MAX 张
         out += [doc for doc in found if isinstance(doc, dict)]
     return out
 
@@ -131,10 +136,11 @@ def _again_question(doc: Mapping[str, Any]) -> Dict[str, Any]:
 
 def entered_before(ctx: Mapping[str, Any], doc_ids: List[str], again: List[str]) -> List[Dict[str, Any]]:
     """在代录对话里交的票（不是开始前那张卡）：同一张票已写进账本的，出开始前卡那同一道题（用户 12-23：「也问一句，两个入口保持一致」）。
-    ``again``：这次已答了再写一次的，不再问。"""
-    wanted = [doc_id for doc_id in doc_ids if doc_id not in set(again or ())]
-    return [_again_question(doc) for doc in _precheck(str(ctx.get("company") or ""), wanted) if doc.get("state") == "written"] \
-        if wanted else []
+    ``again``：这次已答了再写一次的，不再问。只问产品「是不是已写进账本」（`products.written`），不做整套预检：取卡、作答都要经这里。"""
+    from pearnly_core.express_operator import products
+
+    company, wanted = str(ctx.get("company") or ""), [doc_id for doc_id in doc_ids if doc_id not in set(again or ())]
+    return [_again_question(doc) for doc in _each(wanted, lambda ids: products.written(company, ids), "operator.written")]
 
 
 def other_month(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str, Any], follow=()) -> List[Dict[str, Any]]:

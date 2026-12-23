@@ -1121,6 +1121,7 @@ class OperatorStart(Base):
         tasks = _module("pearnly_core.express_operator.tasks", RESULT_UNKNOWN="push.result_unknown",
                         read=lambda name: {"company": "CO1", "period": self.now["period"], "status": "preparing", "session_id": "S1"})
         products = _module("pearnly_core.express_operator.products",
+                           written=lambda company, ids: [{"doc_id": d, **self.pre[d]} for d in ids if self.pre.get(d, {}).get("state") == "written"],
                            sources=lambda company, period, offset, limit: {
                                "documents": [{"doc_id": d, "kind": "purchase", **self.extra.get(d, {})} for d in self.sources]
                                if offset == 0 else [],
@@ -1229,6 +1230,13 @@ class OperatorStart(Base):
         self.assertEqual((asked["docs"], asked["preselected"], asked["title_params"]["label"], asked["detail"]), (["I:2"], "", "IV2", "RR0007"))
         self.assertEqual([o["code"] for o in asked["options"]], ["skip", "again"])
 
+    def test_fetching_the_card_does_not_run_the_whole_precheck_again(self):
+        """12-23 量过：200 张时整套预检让取一次卡从 1.2 秒变 3–5 秒。对话里交票只问「是不是已写进账本」。"""
+        products = sys.modules["pearnly_core.express_operator"].products
+        products.precheck = lambda company, ids: self.fail("whole precheck on every card")
+        found = self.put_in("I:1", "I:2")
+        self.assertEqual([q["docs"] for q in found["card"]["questions"] if q["kind"] == "operator_again"], [["I:2"]])
+
     def answer_again(self, value):
         words = {"guide.reason.already_entered": "已入账", "guide.reason.held": "待选择"}
         saved = frappe._
@@ -1271,15 +1279,15 @@ class OperatorStart(Base):
 
     def test_a_ticket_with_broken_data_does_not_close_the_card_for_the_others(self):
         products = sys.modules["pearnly_core.express_operator"].products
-        check = products.precheck
-        self.addCleanup(setattr, products, "precheck", check)
+        check = products.written
+        self.addCleanup(setattr, products, "written", check)
 
-        def precheck(company, ids):
+        def written(company, ids):
             if "I:1" in ids:
                 raise ArithmeticError("abc")
             return check(company, ids)
 
-        products.precheck = precheck
+        products.written = written
         with mock.patch.object(frappe, "log_error", lambda **kw: None, create=True), \
                 mock.patch.object(frappe, "get_traceback", lambda *a, **k: "tb", create=True), \
                 mock.patch.object(frappe, "clear_messages", lambda: None, create=True):

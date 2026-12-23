@@ -25,6 +25,8 @@
                                  # 载荷，经 ``contracts.for_operator`` 加代录标记，交进产品自己的写账队列，钉在一台电脑上
                                  # （``cc_desktop.wire.route_contracts.pin``，``computer`` 是任务已钉过的；回执带钉的那台）。
                                  # ``batch["target"]`` 是这家公司的执行目标（见 ``target``），产品出载荷时交给 ``for_operator(target=…)``
+        "written": "<点路径>",   # 可选：(company, doc_ids) -> [{"doc_id", "ref", "docnum"}]：同一张票已写进账本的那几张（预检里 ``written``
+                                 # 那一项单独问，:func:`written`）
         "target": "<点路径>",    # 可选：(company) -> "express" / "mrerp"：这家公司代录录到哪种账本（ADR-026）；没声明 = Express。
                                  # 产品要先有那个目标的准备与派单才声明（MR.ERP：Cowork 第 3 步、ERP 第 6 步）
         "unavailable": "<点路径>",  # 可选：(company, user) -> 原因码：这家公司的账本不能代录（MR.ERP、账套全在云端 Express，
@@ -107,6 +109,15 @@ def precheck(company, doc_ids) -> dict:
     if not path:
         return {"documents": [{"doc_id": doc_id, "state": "ready"} for doc_id in doc_ids]}
     return frappe.get_attr(path)(company, list(doc_ids))
+
+
+def written(company, doc_ids) -> list:
+    """这几张里同一张票已写进账本的（``written`` 钩子）：``[{doc_id, ref, docnum}]``，别的不在里面。只查这一件事，不做整套预检——
+    引导卡每次取卡都要问（12-23 量过：200 张整套预检多 1.5–3.5 秒）。没声明的产品退回预检里挑。"""
+    path = _path("written")
+    if path:
+        return list(frappe.get_attr(path)(company, list(doc_ids)) or [])
+    return [doc for doc in precheck(company, doc_ids).get("documents") or [] if isinstance(doc, dict) and doc.get("state") == "written"]
 
 
 def unavailable(company, user) -> str:

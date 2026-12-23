@@ -671,6 +671,8 @@ pearnly_express_operator = {
     # 这个月以外还等着录的单按月计数（代录计划这个月为空时 CC 说清、问要不要改月份，A 线 11-15）
     "elsewhere": "pearnly_erp_portal.express.operator.elsewhere",
     "precheck": "pearnly_erp_portal.express.operator.precheck",
+    # 同一张票已写进 Express 的（对话里交票时每次取卡都问，不做整套预检，12-23）
+    "written": "pearnly_erp_portal.express.operator.written",
     # 放文件（A 批 1，ADR-027 代录完整）：交 ERP 对话收单识别、识别状态现读；目标只有 Express
     "intake": "pearnly_erp_portal.express.operator.intake",
     "uploads": "pearnly_erp_portal.express.operator.uploads",
