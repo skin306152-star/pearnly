@@ -87,6 +87,11 @@ def _prices(price: Decimal) -> Dict[str, str]:
     exact = price.quantize(_PRICE_STEP, rounding=ROUND_HALF_UP)
     return {"unit_price": _s(price), **({"price_exact": format(exact.normalize(), "f")} if exact != _q(price) else {})}
 
+def _stock_qty(v: Decimal) -> str:
+    """库存行的数量：两位以内照旧写成两位，更细的原样带——照金额取两位会把 1.234 悄悄写成 1.23、0.004 写成 0.00（D-50）。
+    不动库存的行（加油票的升数常有三位）仍取两位：数量在那里只是照抄票面，不影响结存。"""
+    return _s(v) if v == _q(v) else format(v.normalize(), "f")
+
 
 def fail(reason: str, items: Optional[List[Dict[str, Any]]] = None) -> ExpressMapResult:
     return ExpressMapResult(False, None, reason, items)
@@ -270,8 +275,11 @@ SERVICE_CHOICES = ("code", "name", "new")
 # （27 代录到期日、28 数量超位、29 调拨带部门）；付现金的不带、不升
 PAY_METHOD_PAYLOAD_VERSION = 30
 # 报到这个版本的 CC 桌面版自己写得对「主档没有的包装 + 换算」的行（换成库存单位后单价跟着换，D-45）；没报到的交单时先换成个数
-# （`desktop_units.for_desktop`）。只看电脑报的最高版本，载荷不盖这个号：不挡旧版领单
+# （`desktop_units.for_desktop`）。只看电脑报的最高版本，带换算的载荷不因此盖这个号：不挡旧版领单
 PACK_LINES_VERSION = 28
+# 库存行的数量（或换好的个数）小数超过两位的载荷盖它（`desktop_units.settle`，D-50）：报到 28 的桌面版直写前按账套的数量位数设置
+# （ISINFO.DSIMLQTY，代录同一个判定）核，超过就停；旧版不看这个设置、会把超位的数写进账，所以不给它，显示「CC 桌面版版本过旧」
+FINE_QTY_PAYLOAD_VERSION = 28
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),
     "line": ("unit_code", "acccod", "stkgrp", "cost_choice", "cost", "negallow"),
@@ -438,7 +446,7 @@ def extract_line_items(
         row = {
             "name": name[:50],
             # 已换成库存单位的行（``converted``，18 个 ÷ 16 = 1.125 箱）原样带：取两位就把数量改了（D-97）
-            "qty": format(qty.normalize(), "f") if converted else _s(qty),
+            "qty": format(qty.normalize(), "f") if converted else _stock_qty(qty) if mode in _STOCK_MODES else _s(qty),
             "unit": str(it.get("unit") or it.get("uom") or "").strip()[:10],
             # 换成库存单位的行单价是按行金额反推的，``unit_price`` 给四位（同 `pack_lines.in_base`，旧版 CC 只看它）：取两位，3 × 33.33 就不是 100
             **(_prices(price) if not converted else

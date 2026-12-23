@@ -99,14 +99,14 @@ class EverySourceOfAConversion(unittest.TestCase):
         self.assertTrue(found.ok, found.reason)
         return found.payload
 
-    def built(self, unit, factor=None, remembered=None, qty="2"):
+    def built(self, unit, factor=None, remembered=None, qty="2", kind="stock"):
         from pearnly_core.express_rules.push import choices
         from pearnly_core.express_rules.push.sales_mapper import build_express_sales_payload
 
         fields = {"direction": "sales", "seller_name": "Us", "seller_tax": "0105551000001", "buyer_name": "Buyer", "buyer_tax": "0107561000013",
                   "invoice_number": "D45-1", "date": "2026-01-15", "subtotal": "240", "vat": "16.80", "total_amount": "256.80",
                   "document_type": "tax_invoice", "payment_status": "unpaid",
-                  "items": [{"name": "Tea", "code": "P1", "qty": qty, "unit": unit, "price": "120", "subtotal": "240", "posting_kind": "stock",
+                  "items": [{"name": "Tea", "code": "P1", "qty": qty, "unit": unit, "price": "120", "subtotal": "240", "posting_kind": kind,
                              **({"factor": factor} if factor else {})}]}
         decision = choices.resolve(fields, direction="sales", posting_kind="stock", config=self.CONFIG, remembered={"unit": remembered or {}},
                                    line_asks={"asking": False, "cost": ""})
@@ -142,6 +142,38 @@ class EverySourceOfAConversion(unittest.TestCase):
             sent = desktop_units.for_desktop(stored, version)["items"][0]
             self.assertEqual((sent["qty"], sent["unit"], sent["unit_price"]), ("24", "ชิ้น", "10.0000"))
             self.assertNotIn(desktop_units.BASE_UNIT, sent)
+
+class QuantityDecimals(EverySourceOfAConversion):
+    """库存行数量的小数（D-50）：不照金额取两位；超过两位的只交给会按账套位数设置核的桌面版。"""
+
+    test_a_conversion_from_the_product_or_the_ticket_and_one_the_rules_asked_for_are_both_handed_over_right = None
+    test_a_small_conversion_keeps_its_decimals = None
+    test_a_conversion_express_cannot_hold_stops_instead_of_being_shortened = None
+    test_a_line_already_turned_into_pieces_before_it_was_stored_is_not_converted_twice = None
+
+    def test_two_decimals_or_fewer_are_written_as_before_and_an_older_desktop_still_takes_them(self):
+        for qty, sent in (("2", "2.00"), ("2.5", "2.50"), ("1.23", "1.23"), ("1.230", "1.23")):
+            payload = self.payload("ชิ้น") if qty == "2" else self.built("ชิ้น", qty=qty).payload
+            self.assertEqual((payload["items"][0]["qty"], payload["payload_version"] < 28), (sent, True), qty)
+
+    def test_finer_quantities_go_as_printed_and_only_to_a_desktop_that_checks_them(self):
+        from pearnly_core.cc_desktop.wire import route_contracts
+
+        for qty in ("1.234", "0.004", "0.0625"):
+            payload = self.built("ชิ้น", qty=qty).payload
+            self.assertEqual((payload["items"][0]["qty"], payload["payload_version"]), (qty, 28), qty)
+            able = [route_contracts.supports(route_contracts.Peer(payload_version=version), payload["payload_version"]) for version in (26, 27, 28)]
+            self.assertEqual(able, [False, False, True])
+        self.assertEqual(self.payload("โหล", "0.0625")["payload_version"], 28)   # 2 × 0.0625 = 0.125：换出来的个数超过两位也算
+        self.assertLess(self.payload("โหล", "0.125")["payload_version"], 28)     # 0.25：两位
+
+    def test_more_decimals_than_express_can_hold_stops(self):
+        self.assertFalse(self.built("ชิ้น", qty="0.33333").ok)
+
+    def test_a_line_that_moves_no_stock_is_as_before(self):
+        # 加油票的升数常有三位小数、走费用行：数量只是照抄票面，不因此挡旧版、不停
+        payload = self.built("ลิตร", qty="45.678", kind="service").payload
+        self.assertEqual((payload["items"][0]["qty"], payload["payload_version"] < 28), ("45.68", True))
 
 if __name__ == "__main__":
     unittest.main()
