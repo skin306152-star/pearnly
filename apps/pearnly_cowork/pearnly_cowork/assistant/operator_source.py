@@ -257,6 +257,12 @@ def written_twin(name) -> dict:
     return {}
 
 
+def written(company, doc_ids) -> list:
+    """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，同一个 :func:`written_twin`）：``[{doc_id, ref, docnum}]``。只读。"""
+    found = {name: written_twin(name) for name in doc_ids}  # loop-query: 逐张按票号查一次，一次引导最多 200 张
+    return [{"doc_id": name, "ref": twin["ref"], "docnum": twin["docnum"]} for name, twin in found.items() if twin]
+
+
 HISTORY = "Cowork OCR History"
 TWIN_SCAN = 20
 

@@ -359,7 +359,7 @@ TWIN_SCAN = 20
 
 def written_twin(company, direction, result, grand_total) -> dict:
     """这条收单记录是不是已经写进 Express 的那张票（11-08 生产 Cowork：代录等着的单，其中几张又被直写写进了真账）：这家公司里
-    另一张票号相同、供应商税号相同、金额相同、已写进 Express 的采购单 → ``{doc, docnum}``；没有回空。销售单上没有对方的票号
+    另一张票号相同、供应商税号相同、金额相同、已写进 Express 的采购单 → ``{doc, docnum, ref}``；没有回空。销售单上没有对方的票号
     与税号，不判。``grand_total``：算这条记录合计的函数（同网页表单的算法，有同票号的单才算）。只读。"""
     from decimal import Decimal, InvalidOperation
 
@@ -383,7 +383,7 @@ def written_twin(company, direction, result, grand_total) -> dict:
         return {}
     for other in found:
         if str(other.supplier_tax_id or "").strip() == tax and amount(other.grand_total) == total:
-            return {"doc": other.name, "docnum": str(other.ledger_docnum or "")}
+            return {"doc": other.name, "docnum": str(other.ledger_docnum or ""), "ref": number}
     return {}
 
 
@@ -419,7 +419,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         if twins else {}
     if twin:
         # 同一张票已写进 Express（直写或网页）：默认不再交，开始前卡片标出它在 Express 里的单号，人可以勾回再录（同 Cowork，用户 11-09 定）
-        return {"doc_id": doc_id, "ref": str(result.get("doc_no") or ""), "state": "written", "docnum": twin["docnum"], "twin": twin["doc"]}
+        return {"doc_id": doc_id, "ref": twin["ref"], "state": "written", "docnum": twin["docnum"], "twin": twin["doc"]}
     party = result.get("supplier_name") if row.direction == "purchase" else result.get("buyer_name")
     view = {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
             **({"party": party} if party else {})}
@@ -1496,6 +1496,17 @@ def _intake_twin(company, doc_id) -> dict:
     result = json.loads(raw) if isinstance(raw, str) and raw else {}
     return written_twin(company, row.direction, result,
                         lambda: chat_intake.totals(frappe.get_doc(chat_intake.DOCTYPE, row.name), result).get("grand_total"))
+
+
+def written(company, doc_ids) -> list:
+    """这几张里同一张票已写进 Express 的（预检 ``written`` 那一项单独问，判据同 :func:`_intake_twin`）：``[{doc_id, ref, docnum}]``。
+    只有还没提交的收单记录会是。只读。"""
+    out = []
+    for doc_id in doc_ids:
+        twin = _intake_twin(company, doc_id) if str(doc_id).startswith(INTAKE + ":") else {}  # loop-query: 逐张按票号查一次，一次引导最多 200 张
+        if twin:
+            out.append({"doc_id": doc_id, "ref": twin["ref"], "docnum": twin["docnum"]})
+    return out
 
 
 def _submit_intake(company, doc_id, answers=None, task=""):
