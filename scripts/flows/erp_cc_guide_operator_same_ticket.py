@@ -65,15 +65,19 @@ def judge(params, results, camera_code=None):
     return same.judge(params, results, PICK)
 
 
-def verify(lab, manifest, params, camera_code=None, pick=PICK):
-    got = lab.python(manifest["site"], f"""
+def written(lab, manifest, params):
+    """``{单: 没撤的写账件几件}``。"""
+    return lab.python(manifest["site"], f"""
 out = {{}}
 for doc in {[*params['entered'], *params['plain']]!r}:
     made = frappe.db.get_value("ERP LINE Intake", doc[2:], "purchase")
     out[doc] = frappe.db.count("Pearnly CC Job", {{"source_name": made, "status": ["!=", "cancelled"]}}) if made else 0
 print(json.dumps(out))
 """)
-    return same.verified(params, got, pick)
+
+
+def verify(lab, manifest, params, camera_code=None, pick=PICK):
+    return same.verified(params, written(lab, manifest, params), pick)
 
 
 def cleanup(lab, manifest, params):
