@@ -60,3 +60,11 @@
 | 作答（`task_answer` / `task_answer_many`） | 已有 `_fresh` |
 
 守住的测试：`test_express_operator_code_cc.py` 的 `CollidingHandInTests`，交单完那一刻让后台先存一次；去掉保护、或不认上一次放行的单，测试都不过。
+
+## 引导卡「确定」撞上保存冲突时露出英文原文（随后续小批）
+**现象**：上一节修前复现时卡上出的那行英文，是 Frappe 保存前比对自己抛的，`guide/reasons.py` 把它当成产品写的正式文案原样上了卡。线上原有，
+没有发生概率的数。
+**做法**：用现成的 `transaction.conflicts.is_conflict` 认出这一种，改用现成的通用句 `guide.reason.failed`，新文案 0 条；业务自己
+`frappe.throw` 的正式文案照旧原样用。
+**只是推断**：别的引导（收款、库存、主档……）确定时撞上同样会露英文——同一个取文字的函数，没人造过。
+**待评估（只列不做）**：别的引导确定时是不是也该有整笔重来的保护。

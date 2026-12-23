@@ -5,6 +5,7 @@
 
 确定时出错（`run._confirm_documents` / `run.confirm` 的兜底）：
 - 产品用 ``frappe.throw`` 拒的（``ValidationError`` 一族、``PermissionError``），正式文案就是原因，原样用（去掉标签、截长）；
+- 保存撞上别处的改动（`transaction.conflicts.is_conflict`）是框架自己的英文原文，不当正式文案，用通用那句；
 - 带码的按表；
 - 都没有（程序出错）回一句通用的「处理出错」（``guide.reason.failed``）。错误编号只进运行记录（Error Log），不上卡片。
 """
@@ -45,7 +46,12 @@ def _formal(exc: BaseException) -> str:
 
 def failure(exc: BaseException) -> Tuple[str, str]:
     """确定时出错 → ``(原因码, 原因文字)``：码同原来（异常的 ``code``，没有用类名）；文字按正式文案 → 表 → 通用一句。"""
+    from pearnly_core.transaction import conflicts
+
     code = str(getattr(exc, "code", "") or type(exc).__name__)
+    if conflicts.is_conflict(exc):
+        # 保存时记录已被别处改过：Frappe 自己抛的英文技术原文，也是 ``ValidationError`` 一族，不是产品写的正式文案，不上卡（12-23 实验栈造出）
+        return code, text(FAILED)
     return code, _formal(exc) or text(code) or text(FAILED)
 
 
