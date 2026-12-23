@@ -8,7 +8,8 @@
   摘要「ตรวจนับสินค้า + 单号」；
 - 明细 STCRD（``dbf_schema.stcrd_stock_entry_row``）+ 主档 STMAS 结存 + 各仓 STLOC（只记 LMOVDAT）；
 - 编号：ISRUN 里 DOCTYP OU / JU、单别 = 载荷的 ``doctype`` 那一行（没有就停下，不猜）；单号同其他 CC 写的单：
-  单别 + 佛历年月日 + '-' + 当日序号；科目没给就用那一行的默认科目（领用 ACCNUM01、调整 ACCNUM02），必须可记账；
+  单别 + 佛历年月日 + '-' + 当日序号；科目没给就用那一行的默认科目（领用 ACCNUM01、调整 ACCNUM02），必须可记账。盘点 TK 例外：
+  没给科目时对方科目按每件存货的科目组取销货成本科目（ISACC.ACCNUM02），不看 TK 簿（12-23 原生 TK2400001、TK0000005）；
 - 过账：一张 JNLTYP 00 普通日记账，VOUCHER = 单号，摘要 = 备注（没写是「จ่ายสินค้าภายใน / ปรับปรุงสินค้า + 单号」），每行
   SEQIT '1'；领用借科目、贷各物料的存货科目，调整为正借存货、贷对方科目，为负反过来。**定期盘存账套（ISINFO.ISPERPETUA ≠ Y）
   与零金额的单不过账**（样本里一律如此）。
@@ -334,8 +335,9 @@ def write_stock_entry(
     if book is None:
         return DbfWriteResult(False, error_code=ERR_BOOK,
                               error=f"no single {payload.get('book') or doctype} book (DOCTYP {kind}) in ISRUN")
-    account = str(payload.get("account") or "").strip() or book["account"]
-    if not account_rules.postable_account(account_dir, account):
+    # 盘点没给科目：对方科目按存货的科目组取（见 ``_write``），这里留空、不查 TK 簿的默认科目；人在 ERP 里选过的照旧用
+    account = str(payload.get("account") or "").strip() or ("" if doctype == COUNT else book["account"])
+    if (account or doctype != COUNT) and not account_rules.postable_account(account_dir, account):
         return DbfWriteResult(False, error_code=ERR_ACCOUNT,
                               error=f"{doctype} account {account!r} is not a postable account")
     items = payload["items"]
@@ -378,14 +380,14 @@ def write_stock_entry(
             docnum, following = native_docnum(account_dir, kind, book["prefix"])
             create_new_items(account_dir, items, found, userid=userid, acccod=str(payload.get("stock_acccod") or "").strip(),
                              rec=rec)
-            docnum, lines, total, inventory = _write(account_dir, doctype, kind, docdate_be, docdat, account, remark,
+            docnum, lines, total, inventory, by_group = _write(account_dir, doctype, kind, docdate_be, docdat, account, remark,
                                                      items, found, locations, moves, depcod=depcod, userid=userid,
                                                      ref_no=str(payload.get("ref_no") or ""), today=today,
                                                      header_loc=str(payload.get("loccod") or "").strip(), prefix=book["prefix"],
                                                      docnum=docnum, chain_out=chain_out, rec=rec)
             posted = _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, depcod=depcod,
                            userid=userid, today=today, doctype=doctype,
-                           jnltyp=book["jnltyp"] if doctype == COUNT else "", rec=rec)  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
+                           jnltyp=book["jnltyp"] if doctype == COUNT else "", by_group=by_group, rec=rec)  # 领用 / 调整照旧 00（已验收），盘点照原生取 ISRUN 的
             set_running(account_dir, kind, book["prefix"], following, rec)
             stloc_expected, notes = record_locations(account_dir, moves, None, rec)
             chain_expected = stock_chain.write(account_dir, chain_out.get("after", {}), chain_out.get("values", {}), rec=rec)
@@ -548,6 +550,7 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             head.close()
     total = Decimal(0)
     inventory: Dict[str, Decimal] = {}
+    by_group: Dict[Tuple[bool, str], Decimal] = {}  # 盘点：(是不是对方科目, 科目) → 借方金额（贷方为负），按明细先后排，同原生
     lines: List[Dict] = []
     perpetual = _perpetual(account_dir)  # 定期盘存账套不过账，也就不查存货科目组（验收 10-25：缺组时原来报笼统的写盘失败）
     main = account_rules.main_location(account_dir)
@@ -617,8 +620,13 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                 moves.append(stock_location.move(row, move_kind))
             total += signed_value
             if value and perpetual:
-                inventory_account = stock_sale.stock_accounts(account_dir, match.get("acccod") or "")[0]
+                inventory_account, cost_account = stock_sale.stock_accounts(account_dir, match.get("acccod") or "")
                 inventory[inventory_account] = inventory.get(inventory_account, Decimal(0)) + signed_value
+                if count and not account:
+                    if (True, cost_account) not in by_group and not account_rules.postable_account(account_dir, cost_account):
+                        raise _WriteError(f"{doctype} account {cost_account!r} of item {stkcod} is not a postable account", ERR_ACCOUNT)
+                    for key, amount in (((False, inventory_account), signed_value), ((True, cost_account), -signed_value)):
+                        by_group[key] = by_group.get(key, Decimal(0)) + amount
             lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
     finally:
         table.close()
@@ -638,18 +646,20 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             "USERID": userid, "CHGDAT": today}))
     finally:
         head.close()
-    return docnum, lines, total, inventory
+    return docnum, lines, total, inventory, [(acc, amount) for (_counter, acc), amount in by_group.items() if amount]
 
 
 def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, *, depcod, userid, today, doctype="",
-          jnltyp="", rec: W.Recorder) -> List[Tuple]:
+          jnltyp="", by_group=(), rec: W.Recorder) -> List[Tuple]:
     """凭证（日记账取 ISRUN 那一行的，没有是 00）。定期盘存账套、零金额不过账 → []；否则回写下的分录 ``[(借贷, 科目, 金额)]``。
-    盘点调整 TK 的摘要照原生「ตรวจนับสินค้า + 单号」（实录第 9 条），不用备注。"""
-    if not _perpetual(account_dir) or not any(inventory.values()):
+    盘点调整 TK 的摘要照原生「ตรวจนับสินค้า + 单号」（实录第 9 条），不用备注；``by_group``：盘点按科目组分好的 ``[(科目, 借方金额)]``。"""
+    if not _perpetual(account_dir) or not (by_group or any(inventory.values())):
         return []
     descrp = _fit(f"{_DESCRIPTION[COUNT]} {docnum}" if doctype == COUNT else remark or f"{_DESCRIPTION[kind]} {docnum}", 50)
     rows: List[Tuple[str, str, Decimal]] = []
-    if kind == ISSUE:
+    if by_group:
+        rows += [(S.TRNTYP_DEBIT if amount > 0 else S.TRNTYP_CREDIT, acc, abs(amount)) for acc, amount in by_group]
+    elif kind == ISSUE:
         rows.append((S.TRNTYP_DEBIT, account, -total))
         rows += [(S.TRNTYP_CREDIT, acc, -amount) for acc, amount in inventory.items() if amount]
     else:
