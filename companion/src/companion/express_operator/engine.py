@@ -43,6 +43,7 @@ SLOW_SAVE_S = 60
 LOCK_WAIT_S = 120
 # 一张单里各次等待加起来的上限（按 LOCK_WAIT_S 的倍数）：反复卡、反复恢复时不无限等下去，满了照同样的规则交人
 WAIT_TOTAL_ROUNDS = 3
+NUMBER_WAIT_S = 3  # 号码格读到的不对时最多再读这么久（画面慢半拍），还不对就停下交人
 BLANK_DIALOG_S = 5  # 新框读不出字 / 认不出、Express 却有响应时多重读一会儿再认（锁重试框重画时常读到空串或泛用片段）
 UNIT_WAIT_S = 10  # 录完数量回车后等单位框（或光标到单价格）
 SLOW_ACTION_S = 10  # 一次 desk 动作超过这么久写一行日志（排查哪个调用慢）
@@ -192,6 +193,13 @@ def same(want: str, seen: str) -> bool:
         return Decimal(a) == Decimal(b)
     except Exception:  # noqa: BLE001
         return a == b
+
+
+def same_number(want: str, seen: str) -> bool:
+    """号码格（单号、对方单号）读到的是不是原样那个号：空格、逗号、前面的 0、大小写都算数，同存盘后读回的比法（``book.compare``）。
+    :func:`same` 是给金额和有主档可查的码用的，会把「IV  6912999」当成「IV6912999」、「0012」当成「12」（12-23 真机 D-28）。"""
+    want, seen = (str(text or "").replace("•", " ").replace("\u00a0", " ").strip() for text in (want, seen))
+    return seen == want
 
 
 class Engine:
@@ -1164,6 +1172,8 @@ class Engine:
             return bool(seen.split()) and same(value, seen.split()[0])
         if label in self.form.header.get("dates", []):
             return re.sub(r"\D", "", seen) == self.draft.date.replace("-", "")
+        if self.form.values.get(label) == "ref":
+            return same_number(value, seen)
         return same(value, seen)
 
     def walk_header(self, header_text: str) -> None:
@@ -1201,8 +1211,8 @@ class Engine:
                 elif self._value_seen(label, value, seen):
                     self._layer(layer)
                 else:
-                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{value}'",
-                                  header_text, hdr)
+                    self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{value}'", header_text, hdr,
+                                  reverify=(lambda: not self._wrong_numbers()) if self.form.values.get(label) == "ref" else None)
             elif self.form.values.get(label) == "department" and d.department_none:
                 # 「不记部门」：Express 新建时按单据簿默认预填了部门，主动清空（实录：清空回车不弹框，保存后为空、不回填）
                 self.step(f"header.{label}", [{"do": "keys", "text": "{HOME}+{END}{DEL}"}, {"do": "wait", "ms": 200}],
@@ -1222,7 +1232,7 @@ class Engine:
             if label == self.form.stop_after:
                 if d.due and "credit" not in filled:  # 光标没经过账期格：不能带着对方档的账期存下去
                     self._recover("header.credit", "the credit days cell was not reached", header_text, hdr)
-                self._check_docnum(header_text, hdr)
+                self._check_numbers()
                 self._fill_footer(header_text)
                 return
         self._recover("header", "30 Enters did not reach the last header field", header_text, hdr)
@@ -1248,10 +1258,8 @@ class Engine:
             self._event("docnum_left_to_express", used=d.docnum)
             d.docnum = ""
             return
-        if re.search(r"\s", d.docnum):  # 中间带空格的号这一格留不住（离开时补成 0）：同放不进 12 位的，由 Express 往下编
-            self._event("docnum_left_to_express", printed=d.docnum)
-            d.docnum = ""
-            return
+        if re.search(r"\s", d.docnum):  # 中间带空格的号这一格留不住（离开时补成 0）：不换成别的号录，停下交人
+            self._number_stop(f"{label}: {d.docnum}")
         if seen.strip() and seen.strip() != d.docnum[:2]:
             self._event("docnum_left_to_express", seen=seen.strip()[:20])
             d.docnum = ""
@@ -1265,24 +1273,38 @@ class Engine:
                 self._layer("unreadable")
                 self._unread += 1
                 return
-            if seen.strip().upper() == d.docnum.upper():
+            if same_number(d.docnum, seen):
                 self._layer(layer)
                 self._event("docnum_typed", docnum=d.docnum)
                 return
-        self._recover(f"header.{label}", f"'{label}' is '{seen.strip()[:40]}', want '{d.docnum}'", header_text, hdr,
-                      reverify=self._docnum_right)
+        self._number_stop(f"{label}: {seen.strip()[:40]} ≠ {d.docnum}")
 
-    def _docnum_right(self) -> bool:
-        """单号格此刻就是要的票面号（按原样比）。"""
-        return self.docnum_text().upper() == self.draft.docnum.upper()
+    def _number_stop(self, problem: str) -> None:
+        """号码写不进原样：停下交人，不交 AI。人在 Express 里动过的如实说是被打断（同 :meth:`_recover`），对话里给「继续 / 停止」。"""
+        if getattr(self, "_touched", False):
+            self._event("interrupted", where=self._stage, problem=problem[:200])
+            raise Interrupted(str(self._stage or ""), problem)
+        raise NeedHuman("unknown_screen", problem)
 
-    def _check_docnum(self, header_text: str, hdr: Dict) -> None:
-        """表头走完、进明细占号之前再看一眼单号格：离开那一格时 Express 会自己改（补 0），不是票面号就不往下走。读不到照旧，录完读回还会比。"""
-        shown = self.docnum_text() if self.draft.docnum else ""
-        if shown and shown.upper() != self.draft.docnum.upper():
-            label = self.form.docnum_label
-            self._recover(f"header.{label}", f"'{label}' became '{shown[:40]}', want '{self.draft.docnum}'", header_text, hdr,
-                          reverify=self._docnum_right)
+    def _wrong_numbers(self) -> List[str]:
+        """画面上的号码格（票面号当单号时的单号格、对方单号格）哪几个不是原样那个号：``["格名: 画面上的 ≠ 要的"]``。
+        整屏一个字都读不出的（那种画面由截图与存后读回把关）不下结论；别的格读得到、只有它是空的，算不对。"""
+        d = self.draft
+        want = {label: d.ref_no for label, key in self.form.values.items() if key == "ref" and d.ref_no}
+        if d.docnum:
+            want[self.form.docnum_label] = d.docnum
+        cells = list(self.field_map().values()) if want else []
+        if not any(str(f.get("text") or "").strip() for f in cells):
+            return []
+        shown = {f["label"]: str(f.get("text") or "") for f in cells if f["label"] in want}
+        return [f"{label}: {shown.get(label, '').strip()[:40]} ≠ {number}" for label, number in want.items()
+                if not same_number(number, shown.get(label, ""))]
+
+    def _check_numbers(self) -> None:
+        """号码必须原样进账套（主会话 12-23）：离开一格时 Express 会自己改（补 0）、别的电脑先用了同一个号时会换号。进明细占号之前、
+        按「保存」之前各看一眼，不是原样就停下交人，不存一张号码不对的单再报不符。读得慢就多读几次。"""
+        if not self._wait_for(lambda: not self._wrong_numbers(), NUMBER_WAIT_S):
+            self._number_stop(" · ".join(self._wrong_numbers()))
 
     def _fill_footer(self, header_text: str) -> None:
         """单头底部要填的格（凑整的单头折扣、供应商档上是 0 的税率）：表头走完再回车依次是 单头折扣 → 定金单 → 税率 → 税额，
@@ -1654,6 +1676,7 @@ class Engine:
         total = d.totals()["total"]
         before_text = f"新建中的 {T} 单，明细共 {len(d.lines)} 行，含税合计 {total}，没有弹窗，还没保存。"
         looked = self.check_totals(before_text)
+        self._check_numbers()
         if not looked and self._unread:
             self.checkpoint("before_save", before_text, {"stage": "before_save", "lines": len(d.lines),
                                                          "total": str(total)})
