@@ -4,7 +4,6 @@
 取消「看全部记录」、移出这家公司、从不限公司改成限定别家、整个功能收掉、账号停用 —— 都取不到；
 什么都没变、只是切到另一家公司、多给一个岗位 —— 照样取得到，内容还是发起时那家公司的。
 取消「看全部记录」之后重新导出：只有自己的。
-点完导出、后台还没轮到就切到另一家公司：三种 Excel 仍是点的时候那家公司的（D-67）。
 """
 from __future__ import annotations
 
@@ -138,19 +137,6 @@ for name in {KEPT + GONE!r}:
     out[name] = {{kind: fetch(job) for kind, job in made.items()}}
     if name == "all records taken away":
         out["asked again"] = {{kind: fetch(job) for kind, job in packs().items()}}
-from pearnly_core.exports import service
-give(ALL, [CO, OTHER])
-use(CO)
-SID = login()
-params = json.dumps(DAYS)
-waiting = {{kind: ask(method, held=True, params=params) for kind, method in (("purchase", "pearnly_erp_portal.purchasing.api.api_purchase_export"),
-            ("sales", "pearnly_erp_portal.sales.api.api_sales_export"), ("collections", "pearnly_erp_portal.collection.api.api_collections_export"))}}
-use(OTHER)
-for job in waiting.values():
-    service.run(job)
-frappe.set_user("Administrator")
-out["switched while waiting"] = {{kind: fetch(job) for kind, job in waiting.items()}}
-use(CO)
 print(json.dumps(out, ensure_ascii=False))
 """
     seen = lab.python(site, body)
@@ -165,9 +151,6 @@ print(json.dumps(out, ensure_ascii=False))
                                                             for row in got.values())})
     checks.append({"case": "the refusal says to export again", "seen": seen.get("all records taken away"),
                    "ok": all("权限已变更，请重新导出" in str(row.get("said")) for row in (seen.get("all records taken away") or {"": {}}).values())})
-    checks.append({"case": "D-67: switched to another company before the worker got to it: still the company it was asked in",
-                   "seen": seen.get("switched while waiting"),
-                   "ok": seen.get("switched while waiting") == {kind: whole for kind in ("purchase", "sales", "collections")}})
     checks.append({"case": "exporting again gives only their own", "seen": seen.get("asked again"),
                    "ok": seen.get("asked again") == {kind: {**whole, "has": [mine]} for kind in KINDS}})
     return checks

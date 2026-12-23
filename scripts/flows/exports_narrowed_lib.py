@@ -24,8 +24,11 @@ def ask(method, held=False, **args):
     if held:
         frappe.enqueue = lambda *a, **k: None
     try:
-        job = frappe.get_attr(method)(**args)["export_job"]
+        found = frappe.get_attr(method)(**args)
         frappe.db.commit()
+        if found is None:  # 一行都没有：当场给了空表，不排后台
+            return "empty"
+        job = found["export_job"]
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback()
         return "refused: " + str(error)[:120]
@@ -40,7 +43,9 @@ def ask(method, held=False, **args):
         time.sleep(0.5)
     return job
 def text(content):
-    # Excel 与凭证包：包里的 Excel 取出来读，图按文件名
+    # Excel、CSV 与凭证包：包里的 Excel 取出来读，图按文件名
+    if content[:2] != b"PK":
+        return content.decode("utf-8-sig")
     pack = zipfile.ZipFile(io.BytesIO(content))
     names = pack.namelist()
     if "xl/workbook.xml" not in names:
