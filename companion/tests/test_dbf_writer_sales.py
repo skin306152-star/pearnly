@@ -138,7 +138,7 @@ def test_write_sale_creates_all_rows(datat):
     assert float(ar.RCVAMT) == 0.0  # IV 赊销未收
     assert float(ar.REMAMT) == 9630.00
     # Express GUI 自填、外部直写必补的可见性字段(缺则报表/放大镜看不到)
-    assert (ar.CMPLAPP or "").strip() == "Y"
+    assert (ar.CMPLAPP or "").strip() == "N" and ar.CMPLDAT is None  # 还没收：不记完成（同原生，12-23）
     assert (ar.BILNUM or "").strip() == "~"
     assert (ar.SRV_VATTYP or "").strip() == "1"
     assert int(ar.ORGNUM or 0) == 0
@@ -196,6 +196,7 @@ def test_cash_sale_hs_received(datat):
     assert float(ar.AMOUNT) == 9630.00 and float(ar.NETVAL) == 9000.00
     assert float(ar.RCVAMT) == 9630.00 and float(ar.REMAMT) == 0.0  # 现销已收
     assert float(ar.CSHRCV) == 9630.00
+    assert (ar.CMPLAPP or "").strip() == "Y" and ar.CMPLDAT == ar.DOCDAT  # 现销当场收清
 
 
 def test_arbal_iv_month_bucket(datat):

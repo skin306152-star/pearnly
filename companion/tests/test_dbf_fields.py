@@ -27,10 +27,12 @@ def test_amount_fields_no_vat():
 
 
 def test_audit_fields_visibility_keys():
-    f = audit_fields("D", "01", has_vat=True)
-    assert f["CMPLAPP"] == "Y"  # 报表可见性关键
+    f = audit_fields("D", "01", has_vat=True, settled=True)
+    assert (f["CMPLAPP"], f["CMPLDAT"]) == ("Y", "D")  # 付清的记完成
+    f = audit_fields("D", "01", has_vat=True, settled=False)
+    assert (f["CMPLAPP"], f["CMPLDAT"]) == ("N", None)  # 还欠着的不记：记了 Y，Express 的未清报表就没有这张（12-23 实录）
     assert f["BILNUM"] == "~" and f["ORGNUM"] == 0 and f["SRV_VATTYP"] == "1"
-    assert audit_fields("D", "", has_vat=False)["SRV_VATTYP"] == "-"
+    assert audit_fields("D", "", has_vat=False, settled=True)["SRV_VATTYP"] == "-"
 
 
 def test_reexported_from_dbf_writer():
