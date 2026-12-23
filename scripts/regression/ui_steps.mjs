@@ -44,7 +44,11 @@ try {
   const info = await devtoolsVersion(profile, chrome);
   if (!info) throw new Error(`Chrome did not start: ${chromePath}`);
   ws = new WebSocket(info.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); setTimeout(() => reject(new Error("debug connection did not open")), 30000); });
+  // 连上就把这个兜底定时器清掉：不清的话 Node 要等它到点才退出，30 秒内跑完的流程每格都干等到满 30 秒（12-23 全套 702 格里 423 格）
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("debug connection did not open")), 30000);
+    ws.addEventListener("open", () => { clearTimeout(timer); resolve(); });
+  });
   // 连接断开（Chrome 崩溃 / 被杀）：挂着的调用全部立即失败
   ws.addEventListener("close", () => { for (const [, call] of pending) call.reject(new Error("debug connection closed")); pending.clear(); });
   ws.addEventListener("message", (event) => {

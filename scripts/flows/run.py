@@ -477,6 +477,19 @@ print("{{}}")
                                                    roles=start_print.get("_roles"), before_files=files, extra=FOOTPRINT_EXTRA,
                                                    skip=FOOTPRINT_SKIP_DIRS))
 
+    def settle(self, site, since):
+        """页面步骤跑完、核对落库之前，等这个站点的后台任务做完；从开始跑步骤（``since``，单调时钟）算最多 `DRIVE_GRACE` 秒。
+        以前驱动有个没清的 30 秒定时器，短流程跑完总要干等到满 30 秒，后台任务顺带有了做完的时间；定时器清掉后（12-23）只在真有任务时才等，
+        上限同以前。问不到有没有任务时照旧等满。回等了几秒。"""
+        limit = DRIVE_GRACE - (time.monotonic() - since)
+        if limit <= 0:
+            return 0
+        try:
+            return self.python(site, f"limit = {limit!r}\n{SETTLE_CODE}")["settled"]
+        except Exception:  # noqa: BLE001 - 这一问本身出错不改变这一格的判定
+            time.sleep(max(0, DRIVE_GRACE - (time.monotonic() - since)))
+            return round(limit, 1)
+
     def footprint(self, site):
         """这个站点里后面的流程看得到的那部分（`FOOTPRINT_CODE`）：本仓 App 的单据表与 Single、用户与岗位的行数，站点私有目录
         （账套读回的资料等，不含上传原件与备份）每个文件的摘要。一格跑前跑后各取一次，不一样就是这条流程留下了数据。"""
@@ -528,27 +541,40 @@ out["_roles"] = sorted(p + "|" + r for p, r in frappe.db.sql("SELECT parent, rol
 print(json.dumps(out))
 """
 
-# 一格结束后的通用收尾（11-16 列车 D：79 / 137 格跑完和跑前不一样，前一格的单、公司、权限被后面的格看到）：
-# 本格期间新建的行（守护数的那些表，creation 不早于这一格开始）按新到旧用框架的 delete_doc 删——查链接（原有数据还连着它的不删、
-# 照样列进 left_data）、连子表和附件一起删；产品自己的 on_trash 拒删的（已作废的单据等，流程已冲回库存）跳过 on_trash 再删一次。
-# 删掉的库存流水所在的「商品 + 仓库 + 仓位」原来就有结存的，用产品的 rebuild_balance 按剩下的流水重算。
-# private 下这格新出现的文件（守护的文件清单里跑前没有的）删掉；跑前就有、被改了的文件内容没法还原，照样列出。
-SWEEP_CODE = """
-import os, re, time, urllib.parse
-since, db_since, counts, roles, before_files = {since!r}, {db_since!r}, {counts!r}, {roles!r}, set({before_files!r})
-site = frappe.local.site
-# 先等这个站点排着、在跑的后台任务做完（最多 60 秒）：任务在收尾之后才建的行会漏到下一格（11-16 GitHub 全套：导出、AI 记账）
+# 这个站点排着、在跑的后台任务数（`SWEEP_CODE` 收尾前、`SETTLE_CODE` 核对落库前共用）
+BUSY_CODE = """
+import time
 from frappe.utils.background_jobs import get_queues
 from rq.job import Job
 from rq.registry import StartedJobRegistry
+site = frappe.local.site
 def busy():
     n = 0
     for q in get_queues():
         ids = list(q.job_ids) + list(StartedJobRegistry(queue=q).get_job_ids())
         for job in Job.fetch_many(ids, connection=q.connection):
-            if job and (job.kwargs or {{}}).get("site") == site:
+            if job and (job.kwargs or {}).get("site") == site:
                 n += 1
     return n
+"""
+
+# 页面步骤跑完、核对落库之前：后台任务还没做完就等，最多等到 `limit` 秒。
+SETTLE_CODE = BUSY_CODE + """
+started = time.monotonic()
+while time.monotonic() - started < limit and busy():
+    time.sleep(0.5)
+print(json.dumps({"settled": round(time.monotonic() - started, 1)}))
+"""
+
+# 一格结束后的通用收尾（11-16 列车 D：79 / 137 格跑完和跑前不一样，前一格的单、公司、权限被后面的格看到）：
+# 本格期间新建的行（守护数的那些表，creation 不早于这一格开始）按新到旧用框架的 delete_doc 删——查链接（原有数据还连着它的不删、
+# 照样列进 left_data）、连子表和附件一起删；产品自己的 on_trash 拒删的（已作废的单据等，流程已冲回库存）跳过 on_trash 再删一次。
+# 删掉的库存流水所在的「商品 + 仓库 + 仓位」原来就有结存的，用产品的 rebuild_balance 按剩下的流水重算。
+# private 下这格新出现的文件（守护的文件清单里跑前没有的）删掉；跑前就有、被改了的文件内容没法还原，照样列出。
+SWEEP_CODE = BUSY_CODE.replace("{", "{{").replace("}", "}}") + """
+import os, re, urllib.parse
+since, db_since, counts, roles, before_files = {since!r}, {db_since!r}, {counts!r}, {roles!r}, set({before_files!r})
+# 先等这个站点排着、在跑的后台任务做完（最多 60 秒）：任务在收尾之后才建的行会漏到下一格（11-16 GitHub 全套：导出、AI 记账）
 waited = 0
 while waited < 60 and busy():
     time.sleep(1)
@@ -736,6 +762,9 @@ class StepsTimeout(RuntimeError):
     steps: list = []
 
 
+DRIVE_GRACE = 31  # 秒：`Lab.settle` 的上限（起 Chrome 约 1 秒 + 以前驱动干等到的 30 秒）
+
+
 def drive(site, sid, start, steps, mobile, video, ready=None, preload=None, shots=""):
     job = {"base": f"http://{site}:{lab_port()}", "cookie_domain": site, "sid": sid, "start": start, "mobile": mobile,
            "video": video or "", "steps": steps, **({"ready": ready} if ready else {}), **({"preload": preload} if preload else {}),
@@ -813,6 +842,7 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
         prepared.append(params_camera)
         # 相机那一遍读的是它自己那份准备里的码（每次准备都换新码的流程，例如盘点当场新建物料）
         runs.append((params_camera, next(c for c in params_camera["cases"] if c["key"] == "by_barcode")["scan"]))
+    settled = 0
     checks, page_errors, below, icons, hscroll, asking, live, menu = [], [], set(), set(), set(), set(), set(), set()
     for run_params, code in runs:
         run_params = run_params or params
@@ -823,9 +853,11 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
             if SHOTS:
                 shots = os.path.join(SHOTS, f"{flow['id']}-{dataset}-{viewport}")
                 os.makedirs(shots, exist_ok=True)
-            results = drive(site, sid, start, module.steps(run_params, code), viewport == "mobile",
-                            barcode_video(code) if code else None, getattr(module, "READY", None),
+            steps, video = module.steps(run_params, code), barcode_video(code) if code else None
+            driving = time.monotonic()
+            results = drive(site, sid, start, steps, viewport == "mobile", video, getattr(module, "READY", None),
                             getattr(module, "PRELOAD", None), shots)
+            settled += lab.settle(site, driving)
         finally:
             lab.drop(site, user, sid)
         # 页面报错、步骤本身出错、步骤自己判出的错（返回 {error}）都算
@@ -857,7 +889,7 @@ def _run_prepared(lab, flow, module, manifest, dataset, viewport, site, user, be
     checks.append({"case": "client errors in Error Log", "seen": after - before["client"], "ok": after == before["client"]})
     checks.append({"case": "server errors in Error Log (record only)", "seen": lab.server_errors(site, before["at"]), "ok": True})
     return {"flow": flow["id"], "dataset": dataset, "viewport": viewport, "ok": all(c["ok"] for c in checks),
-            "seconds": round(time.monotonic() - started, 1), "checks": checks}
+            "seconds": round(time.monotonic() - started, 1), "settled": round(settled, 1), "checks": checks}
 
 
 def port_slots(jobs):

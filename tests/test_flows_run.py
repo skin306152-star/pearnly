@@ -715,6 +715,53 @@ class DriveTimeout(unittest.TestCase):
             self.drive("")
         self.assertIn("before the first step", str(stopped.exception))
 
+
+class SettleBeforeVerify(unittest.TestCase):
+    """页面步骤跑完不再干等满 30 秒（12-23），核对落库前只等这个站点真在跑的后台任务，上限同以前。"""
+
+    def lab(self, python):
+        lab = run.Lab.__new__(run.Lab)
+        lab.python = python
+        return lab
+
+    def test_the_driver_clears_its_connect_timer(self):
+        text = (ROOT / "scripts/regression/ui_steps.mjs").read_text()
+        self.assertIn('const timer = setTimeout(() => reject(new Error("debug connection did not open")), 30000);', text)
+        self.assertIn('ws.addEventListener("open", () => { clearTimeout(timer); resolve(); });', text)
+
+    def test_waits_only_for_what_is_left_of_the_old_wait(self):
+        asked = []
+        lab = self.lab(lambda site, body: asked.append((site, body)) or {"settled": 1.5})
+        self.assertEqual(lab.settle("s1", time.monotonic() - 10), 1.5)
+        self.assertEqual(asked[0][0], "s1")
+        self.assertAlmostEqual(float(re.match(r"limit = (\S+)", asked[0][1])[1]), run.DRIVE_GRACE - 10, delta=0.5)
+        self.assertEqual(lab.settle("s1", time.monotonic() - 40), 0)
+        self.assertEqual(len(asked), 1, "步骤本来就跑过 30 秒的，以前也没有多等")
+
+    def test_a_failed_question_waits_the_old_time_and_changes_nothing_else(self):
+        from unittest import mock
+
+        def broken(site, body):
+            raise RuntimeError("lab python failed")
+        with mock.patch.object(run.time, "sleep") as slept:
+            self.lab(broken).settle("s1", time.monotonic() - 10)
+        self.assertAlmostEqual(slept.call_args[0][0], run.DRIVE_GRACE - 10, delta=0.5)
+
+    def test_the_code_waits_until_idle_or_the_limit(self):
+        for jobs, limit, waited in (([1, 1, 0], 9, 1.0), ([0], 9, 0), ([1] * 99, 2, 2.0)):
+            clock, left, out = [0.0], list(jobs), []
+
+            class Clock:
+                monotonic = staticmethod(lambda: clock[0])
+
+                @staticmethod
+                def sleep(seconds):
+                    clock[0] += seconds
+            loop = run.SETTLE_CODE.removeprefix(run.BUSY_CODE)
+            exec(loop, {"time": Clock, "busy": lambda: left.pop(0), "limit": limit, "json": json, "print": out.append})
+            self.assertEqual(json.loads(out[0]), {"settled": waited})
+
+
 class ChromeDebugPort(unittest.TestCase):
     """无头 Chrome 一律用系统分配的调试端口（`scripts/smoke/devtools.mjs`）：随机挑端口时并行的两格会连到同一个 Chrome，
     一格跑完关掉它，另一格报 debug connection closed（11-16 列车 A、D 并行反复挂、串行补跑就过）。"""
