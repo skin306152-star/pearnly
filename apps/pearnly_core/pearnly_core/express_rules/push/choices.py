@@ -43,7 +43,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import reuse, new_item_negallow, posting_profile, service_vat
-from pearnly_core.express_rules.push.payment import payment_verdict, payment_written, sale_payment_unclear
+from pearnly_core.express_rules.push.payment import payment_verdict, payment_written, receipt_is_paid, sale_payment_unclear
 from pearnly_core.tax_documents import payment_terms, rules as tax_rules
 from pearnly_core.tax_documents.printed_parties import fields_without_blank_lines, without_blank_lines  # 原件自带的全空行不算一行（12-14）
 
@@ -810,19 +810,22 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
 
     else:
         # A12：销项没有付款信号（人定的 / 票面写明的）时，这家记过的现销 / 赊销**所有口径都用**（主会话 11-17 定 C）；没记过：
-        # 税票等各入口都问，和采购一样（用户 12-23；原来只有引导模式问，网页、定时任务按票种写成赊销）；收据按现销
+        # 税票等各入口都问，和采购一样（用户 12-23；原来只有引导模式问，网页、定时任务按票种写成赊销）；收据直接按现销，各入口都不问，
+        # 这家在税票上记过的赊也不套到收据上（任务默认照用；同推 MR.ERP，`push.mrerp.questions`）
         explicit = str(fields.get("posting_payment_manual") or "").strip()
         missing = customer_missing(fields)
         if missing:
             party_key = party_document_subject(fields, direction)  # 没读到客户的票不共用「没有名字」那一个记忆，只管这一张
         value = chosen("payment", party_key)
+        if receipt_is_paid(fields) and not missing:
+            value = str((fixed or {}).get("payment") or "").strip()
         if explicit in PAYMENT_VALUES or payment_written(fields):
             pass
         elif value in PAYMENT_VALUES:
             applied["payment"] = value
             used("payment", party_key)
             applied["payment_from"] = "task_default" if str((fixed or {}).get("payment") or "").strip() else "remembered"
-        elif guided or sale_payment_unclear(fields) or (missing and str(fields.get("document_type") or "") != "tax_invoice"):
+        elif sale_payment_unclear(fields) or (missing and str(fields.get("document_type") or "") != "tax_invoice"):
             needed.append(_payment_question(party_key, name))
         # 销项服务品税口径：记过的照用；历史定不了的不分入口都问（12-18 主会话，同 12-04 进项）
         _sales_service_vat(fields, posting_kind, config, applied, needed, chosen, used, explicit, book)
