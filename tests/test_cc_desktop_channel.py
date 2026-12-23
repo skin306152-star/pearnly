@@ -510,6 +510,25 @@ class Queue(Base):
         self.ack(self.office, head["job"])
         self.assertEqual((jobs.held_by_many(names), jobs.held_by_many([])), ({}, {}))
 
+    def test_a_half_entered_document_that_waits_for_the_book_still_explains_the_queue_behind_it(self):
+        # 录到一半又在等账套的排头，原因记的是「结果不明」：后面排着的照样要说清在等什么、等哪张
+        head, behind = self.enqueue(name="SD-1"), self.enqueue(name="SD-2")
+        names = [head["job"], behind["job"]]
+        for meta, holder in (({"operator": {"batch": "b1", "maybe_written": True, "held": {"computer": "PC-1", "doc": "P:PI-9"}}}, "P:PI-9"),
+                             ({"operator": {"batch": "b1", "maybe_written": True}}, "")):
+            with self.subTest(holder=holder):
+                fake.STATE.db.table(documents.JOB)[head["job"]]["lease_expires_at"] = None
+                self.lease(self.office)
+                self.ack(self.office, head["job"], result="failed", express_docnum=None, outcome="waiting_lock",
+                         error="[ACCOUNT_BUSY_LOCKED] Express has this account set open", meta=meta)
+                self.assertEqual(jobs.find_by_name(head["job"])["reason"], jobs.LOST)
+                self.assertEqual(jobs.held_by_many(names), {name: holder for name in names})
+        fake.STATE.db.table(documents.JOB)[head["job"]]["lease_expires_at"] = None
+        self.lease(self.office)
+        self.ack(self.office, head["job"], result="failed", express_docnum=None, outcome="waiting_lock",
+                 error="[ACCOUNT_WRITER_BUSY] another computer is writing", meta={"operator": {"maybe_written": True}})
+        self.assertEqual(jobs.held_by_many(names), {})   # 等的不是 Express
+
     def test_waiting_for_express_is_readable_per_job_and_per_book_and_expires(self):
         # 给各产品显示「Express 正在使用此账套…」：读的时候算，不另存；电脑不再回报 90 秒后不再说在等 Express
         key = contracts.book_key(contracts.book_identity(PATH, "vsn:1234/5"))

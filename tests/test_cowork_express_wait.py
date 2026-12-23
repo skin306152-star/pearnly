@@ -10,6 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "apps/pearnly_cowork"), str(ROOT / "apps/pearnly_core")]
 
 ROWS = []
+TRIES = []   # 推送尝试（Cowork Push Attempt）
 
 
 def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_length=None, or_filters=None):
@@ -24,9 +25,9 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_lengt
             elif row.get(key) != want:
                 return False
         return not or_filters or any(want.strip("%") in str(row.get(key) or "") for key, _like, want in or_filters)
-    found = [dict(row) for row in ROWS if match(row)]
-    if order_by == "updated_at desc":
-        found.sort(key=lambda row: row["updated_at"], reverse=True)
+    found = [dict(row) for row in (TRIES if doctype == "Cowork Push Attempt" else ROWS) if match(row)]
+    if order_by in ("updated_at desc", "completed_at desc"):
+        found.sort(key=lambda row: row[order_by.split()[0]], reverse=True)
     return found[:limit_page_length]
 
 
@@ -46,6 +47,7 @@ def row(name, *, status="pending", reason=ack_rules.EXPRESS_OPEN, ago=10, key="s
 
 class ExpressWait(unittest.TestCase):
     def setUp(self):
+        TRIES[:] = []
         ROWS[:] = [row("CWP-1"), row("CWP-2", reason="[DBF_WRITE_FAILED] io"), row("CWP-3", status="manual"),
                    row("CWP-4", ago=ack_rules.EXPRESS_OPEN_SHOWN_SECONDS + 1, key="s2"), row("CWP-5", status="leased")]
 
@@ -69,6 +71,31 @@ class ExpressWait(unittest.TestCase):
         self.assertEqual(express_wait.held_by(names, NOW), {"CWP-1": "", "CWP-2": ""})
         self.assertEqual(express_wait.held_by(names, NOW + timedelta(seconds=ack_rules.EXPRESS_OPEN_SHOWN_SECONDS)), {})
         self.assertEqual(express_wait.held_by([], NOW), {})
+
+    def test_a_half_entered_ticket_that_waits_for_the_book_still_explains_the_queue_behind_it(self):
+        # 录到一半又在等账套的排头是「结果不明」（manual），在等什么记在那一次尝试里：后面排着的照样要说清
+        def told(waiting_for, holder="h9", ago=10):
+            meta = {"waiting_for": waiting_for, **({"operator": {"held": {"doc": holder}}} if holder else {})}
+            TRIES[:] = [{"push_record": "CWP-1", "status": "unknown", "outcome": "waiting_lock",
+                         "completed_at": NOW - timedelta(seconds=ago), "response_json": json.dumps({"meta": meta})}]
+
+        head = {**row("CWP-1", status="manual", reason="ERP_CONFIRMED_PUSH_RESULT_UNKNOWN"), "result_unknown": 1, "response_json": None}
+        ROWS[:] = [head, {**row("CWP-2", reason=""), "response_json": None}, {**row("CWP-3", reason="", key="s2"), "response_json": None}]
+        names = ["CWP-1", "CWP-2", "CWP-3"]
+        told(ack_rules.EXPRESS_OPEN)
+        self.assertEqual(express_wait.held_by(names, NOW), {"CWP-2": "h9"})
+        head["status"] = "leased"                                        # 又领去问的那一两秒不来回变
+        ROWS[0] = head
+        self.assertEqual(express_wait.held_by(names, NOW), {"CWP-1": "h9", "CWP-2": "h9"})
+        head["status"] = "manual"
+        told(ack_rules.EXPRESS_OPEN, holder="")                          # 人自己开着 Express
+        self.assertEqual(express_wait.held_by(names, NOW), {"CWP-2": ""})
+        told(ack_rules.WRITER_BUSY)                                      # 在等的不是 Express
+        self.assertEqual(express_wait.held_by(names, NOW), {})
+        told(ack_rules.EXPRESS_OPEN, ago=ack_rules.EXPRESS_OPEN_SHOWN_SECONDS)   # 电脑不再回报
+        self.assertEqual(express_wait.held_by(names, NOW), {})
+        TRIES[:] = []                                                    # 租约过期的结果不明，没说在等
+        self.assertEqual(express_wait.held_by(names, NOW), {})
 
     def test_ticket_rows_get_a_read_only_mark_in_one_query(self):
         # 录入列表 / 详情：票的行按 last_push_record 一次查完，在等的多带只读的 push_waiting；票的失败原因栏不动
