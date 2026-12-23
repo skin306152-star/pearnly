@@ -97,8 +97,8 @@ class Question(unittest.TestCase):
         self.assertEqual(self.ask(there={}), ({}, []))
 
     def test_the_answer_reads_as_a_sentence(self):
-        self.assertEqual(rules.answer_label("per:12", "ชิ้น", BOX_ONLY, "purchase"), "1 กล่อง = 12 ชิ้น")
-        self.assertEqual(rules.answer_label("BOX", "ชิ้น", BOX_ONLY, "purchase"), "กล่อง")
+        self.assertEqual(rules.accepted(self.ask()[1][0], "per:12"), ("per:12", "1 กล่อง = 12 ชิ้น"))
+        self.assertEqual(rules.accepted(self.ask()[1][0], "BOX"), ("BOX", "กล่อง"))
 
 
 class Record(unittest.TestCase):

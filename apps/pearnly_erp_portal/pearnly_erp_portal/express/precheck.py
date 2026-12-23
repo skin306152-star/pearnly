@@ -35,6 +35,7 @@ from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import common as receipt_rules
 from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.express_rules.push import book_questions, new_item_negallow, service_vat as service_vat_rules
+from pearnly_core.mrerp import item_units
 from pearnly_core.express_rules.targets import account_match
 from pearnly_core.write_precheck import account_suggest
 from pearnly_core.write_precheck import contracts as card
@@ -739,7 +740,7 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
     """这家公司这类单导入 MR.ERP 前此刻要人选的导入菜单（``mrerp_menu`` / 单据类型）与主档默认值（``mrerp_default`` / 主档字段），
     卡片项的形状；选一次记在公司上那本账套名下，大家共用（同单据上「选一次」`mrerp.push.answer`）。``picked``：这张单选账套的结论
     （:func:`mrerp_picked`）——同期两本没选过只问选哪本（同 Express 那项、同一个记忆），选中了按那本的菜单与默认值问；没给时是公司上
-    记的那本。``body``（写账单据，`push.document` / `push.form_document`）给了连随单新建物料的单位（``unit``）一起问（`mrerp.push.new_units_of`）。
+    记的那本。``body``（写账单据，`push.document` / `push.form_document`）给了连物料的单位（``unit``：随单新建的、已有但换不过去的）一起问（`mrerp.push.units_of`）。
     MR.ERP 不导的单据类型回 None。"""
     direction = mrerp_push.INVOICES.get(doctype)  # 库存单在单据上停下问（`mrerp.stock.needed`），不进 CC 预选卡
     row = mrerp_choices.company_row(company) if direction else None
@@ -758,7 +759,7 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None):
              "options": [_option({**option, "name": _coded(option)}) for option in raw.get("options") or ()]}
             for raw in mrerp_contracts.needed(menu_view, master_view, direction)] + \
         ([{**raw, "value": "", "source": "", "direction": direction}
-          for raw in mrerp_push.new_units_of(row, (picked or {}).get("book"), body, doc_kind)[1]] if body else [])
+          for raw in mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind)["needed"]] if body else [])
 
 
 def mrerp_body(doctype, name) -> tuple:
@@ -819,15 +820,16 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         if key in seen or answer.get("remember") is False:
             continue
         item = asked.get(key)
-        offered = [option["code"] for option in item["options"]] if item is not None else []
-        value = code_rules.choose(answer.get("value"), offered)
-        if item is None or value not in offered:
+        offered = {option["code"]: option["name"] for option in item["options"]} if item is not None else {}
+        value = code_rules.choose(answer.get("value"), list(offered))
+        told = item_units.accepted(item, value) if item is not None and key[0] == choice_rules.UNIT else \
+            (value, offered[value]) if value in offered else None
+        if told is None:
             frappe.throw(_("Invalid request"))
         seen.add(key)
-        checked.append((key, value))
-    for (kind, subject), value in checked:
+        checked.append((key, *told))
+    for (kind, subject), value, label in checked:
         if kind in (choices.ACCOUNT_SET, choice_rules.UNIT):
-            label = next((option["name"] for option in asked[(kind, subject)]["options"] if option["code"] == value), "")
             # overwrite-ok: 前面读记过的单位只用来判哪几题要问；写的是人刚选的值，不是读出再算的，后选的为准
             choices.remember(company, kind, subject, value, label)  # loop-query: 一张卡片答的几项，同一项只记一次
             continue

@@ -19,6 +19,7 @@ import json
 import re
 
 from pearnly_core.express_rules.push import pack_lines
+from pearnly_core.mrerp import item_units
 
 VERSION = 1
 CENT = Decimal("0.01")
@@ -437,6 +438,8 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
                       # 包装单位：ERP 商品单位表的换算率（CC 桌面版认不出 Express 主档的包装单位时按它换成库存单位）
                       **({"factor": str(line["factor"])} if line.get("stock") and d(line.get("factor")) not in (0, 1) else {}),
                       **({pack_lines.KEY: dict(line[pack_lines.KEY])} if line.get("stock") and pack_lines.of(line) else {}),
+                      # ERP 物料的单位表，只给账本是 MR.ERP 的（`mrerp.contracts`）
+                      **({item_units.TABLE: [list(row) for row in line[item_units.TABLE]]} if line.get(item_units.TABLE) else {}),
                       # 免税行（收银日汇总 / 退货单在增值税登记户的单里标）：CC 桌面版不摊税给它、明细记 VATCOD '0'
                       **({"vat_exempt": True} if line.get("vat_exempt") else {}),
                       # 按台号码（:func:`unit_remarks` 拼好）：CC 桌面版写进 Express 这一行的附加说明（载荷 17）

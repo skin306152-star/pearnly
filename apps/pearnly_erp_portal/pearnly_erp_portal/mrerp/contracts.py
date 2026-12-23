@@ -18,6 +18,7 @@ import json
 
 from pearnly_core.cc_desktop.wire import ack_rules
 from pearnly_core.express_rules.push import pack_lines
+from pearnly_core.mrerp import item_units
 
 LEDGER_MRERP = "mrerp"
 # 单据上的账本原因码（``ledger_reason``）：MR.ERP 这一条自己的
@@ -44,16 +45,15 @@ def history_id(ref: str) -> str:
     return "ERP-" + hashlib.sha256(str(ref or "").encode("utf-8")).hexdigest()[:24]
 
 
-def _base_qty(item) -> dict:
-    """数量与单价：MR.ERP 的明细没有单位栏，数量按物料自己的单位算，带换算率的行（1 打 = 12）换成基本单位的数量，行金额不变。"""
-    from decimal import Decimal
-
-    factor = Decimal(str(item.get("factor") or 1))
-    if factor in (0, 1):
-        return {"qty": item["qty"], "unit_price": item["price"]}
-    qty = Decimal(str(item["qty"])) * factor
-    price = (Decimal(str(item["amount"])) / qty).quantize(Decimal("0.0001")) if qty else item["price"]
-    return {"qty": format(qty.normalize(), "f"), "unit_price": format(price, "f") if qty else price}
+def _quantity(item) -> dict:
+    """数量、单价照票面交，连同这件物料在 ERP 的单位表：换成 MR.ERP 那件物料记账的单位只在共用层一处做（`pearnly_core.mrerp.item_units`，
+    D-80），那时才知道它在 MR.ERP 按什么单位买、卖。随单新建的物料建档用基本单位（``unit``，D-61），票面单位另记在 ``printed``。"""
+    unit, printed, pack = pack_lines.unit_text(item), str(item.get("unit") or "").strip(), pack_lines.of(item)
+    table = item.get(item_units.TABLE) or ([[pack["unit"], "1"], [printed, pack["factor"]]] if pack else [])
+    return {"qty": item["qty"], "unit_price": item["price"], "amount": item["amount"],
+            **({"unit": unit} if printed else {}),
+            **({item_units.PRINTED: {"qty": item["qty"], "unit": printed}} if printed and printed != unit else {}),
+            **({item_units.TABLE: [list(row) for row in table]} if table else {})}
 
 
 def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method: str = "", party_id: str = "") -> dict:
@@ -66,9 +66,7 @@ def history(body: dict, *, company_name: str, doc_kind: str = "", payment_method
     own = {"name": str(company_name or "").strip(), "tax": body["company"]["tax_id"], "branch": body["company"]["branch"]}
     party = {"name": body["party"]["name"], "tax": body["party"]["tax_id"], "branch": body["party"]["branch"]}
     seller, buyer = (party, own) if direction == "purchase" else (own, party)
-    items = [{"name": item["name"], **_base_qty(item), "amount": item["amount"],
-              **({"unit": pack_lines.unit_text(item)} if item.get("unit") else {})}  # 新建物料用票面单位；数量换成了基本单位的用基本单位
-             for item in body["items"]]
+    items = [{"name": item["name"], **_quantity(item)} for item in body["items"]]
     fields = {"invoice_number": body["number"], "date": body["date"], "subtotal": body["subtotal"], "vat": body["vat"],
               "total_amount": body["total"], "direction": direction, "items": items,
               "seller_name": seller["name"], "seller_tax": seller["tax"],
@@ -103,14 +101,17 @@ def products(body: dict, ledger_codes=None) -> list:
     return [{"item_name": name, "erp_code": next(iter(found))} for name, found in codes.items() if len(found) == 1]
 
 
-def payload(flat: dict, *, own_tax_id: str, menus: dict, defaults: dict, products: list = (), units: dict = None) -> dict:
+def payload(flat: dict, *, own_tax_id: str, menus: dict, defaults: dict, products: list = (), units: dict = None, answers: dict = None) -> dict:
     """规范载荷（纯 JSON，同 Cowork 冻结进账本前的 ``json.dumps(..., default=str)``）。``products``：:func:`products`，没有就不放；
-    ``units``：随单新建的物料用哪个单位（`pearnly_core.mrerp.new_units.judge`），没有就不放。"""
+    ``units``：随单新建的物料用哪个单位（`pearnly_core.mrerp.new_units.judge`），没有就不放；
+    ``answers``：已有物料那道单位题答过的（`item_units.judge`），同上。"""
     from pearnly_core.mrerp import new_units
 
     mappings = {"accounts": [], "clients": []}
     if units:
         mappings[new_units.MAPPING] = dict(units)
+    if answers:
+        mappings[item_units.ANSWERS] = dict(answers)
     if products:
         mappings["products"] = list(products)
     if own_tax_id:

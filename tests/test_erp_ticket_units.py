@@ -130,7 +130,11 @@ class MrerpUnit(unittest.TestCase):
                 "items": [{"name": "A", "qty": "2", "price": "1800", "amount": "3600.00", "unit": "กล่อง", "factor": "12",
                            "stock_pack": {"unit": "อัน", "factor": "12"}}]}
         line = contracts.history(body, company_name="CO")["fields"]["items"][0]
-        self.assertEqual((line["unit"], line["qty"], line["unit_price"]), ("อัน", "24", "150.0000"))
+        self.assertEqual(line["unit"], "อัน")  # 建档用的单位
+        from pearnly_core.mrerp import item_units
+
+        self.assertEqual(item_units.fit(line, item_units.uniform("EA", line["unit"]), "purchase"), "")
+        self.assertEqual((line["qty"], line["unit_price"], line["amount"]), ("24", "150.0000", "3600.00"))
 
     def test_the_unit_settled_for_the_new_item_is_the_base_unit_too(self):
         """推送前逐件定单位的是 `new_units.judge`，它放进载荷的单位盖过票面。"""
@@ -222,12 +226,15 @@ class HandedOver(unittest.TestCase):
                 self.assertEqual((out["items"][0]["qty"], out["items"][0]["unit_price"], out["items"][0]["amount"], out["total"]),
                                  (qty, price, "20.00", "21.40"))
 
-    def test_mr_erp_gets_the_quantity_in_the_base_unit_and_the_same_amount(self):
+    def test_mr_erp_is_told_the_printed_quantity_and_the_units_of_the_item(self):
+        """换成哪个单位在共用层一处定（`pearnly_core.mrerp.item_units`，D-80），这里不先换。"""
         from pearnly_erp_portal.mrerp import contracts
 
-        self.assertEqual(contracts._base_qty({"qty": "2.00", "price": "50.0000", "amount": "100.00", "factor": "12"}),
-                         {"qty": "24", "unit_price": "4.1667"})
-        self.assertEqual(contracts._base_qty({"qty": "2.00", "price": "50.0000", "amount": "100.00"}), {"qty": "2.00", "unit_price": "50.0000"})
+        table = [["ชิ้น", "1"], ["โหล", "12"]]
+        item = {"qty": "2.00", "price": "50.0000", "amount": "100.00", "unit": "โหล", "factor": "12", "unit_table": table}
+        self.assertEqual(contracts._quantity(item), {"qty": "2.00", "unit_price": "50.0000", "amount": "100.00", "unit": "โหล", "unit_table": table})
+        self.assertEqual(contracts._quantity({"qty": "2.00", "price": "50.0000", "amount": "100.00"}),
+                         {"qty": "2.00", "unit_price": "50.0000", "amount": "100.00"})
 
 
 if __name__ == "__main__":

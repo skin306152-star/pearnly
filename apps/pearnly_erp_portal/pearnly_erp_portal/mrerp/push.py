@@ -26,6 +26,7 @@ from frappe.utils import now_datetime
 
 from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.choices import UNIT
+from pearnly_core.mrerp import item_units
 from pearnly_core.transaction import conflicts
 
 from pearnly_erp_portal import mrerp
@@ -139,8 +140,8 @@ def prepare(doctype, name, document) -> dict:
     menu_view, master_view = choices.views(row, book)
     party_field = "supplier" if body["direction"] == "purchase" else "customer"
     found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field], as_dict=True) or {}
-    units, unasked = new_units_of(row, book, body, found.get("doc_kind"))
-    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *unasked]  # 一次问齐
+    settled = units_of(row, book, body, found.get("doc_kind"))
+    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *settled["needed"]]  # 一次问齐
     if needed:
         return {"hold": contracts.CHOICE, "needed": needed, "book": book}
     flat = contracts.history(body, company_name=row.company_name, doc_kind=found.get("doc_kind") or "",
@@ -148,19 +149,77 @@ def prepare(doctype, name, document) -> dict:
     menus, defaults = choices.chosen(row, book)
     return {"payload": contracts.payload(flat, own_tax_id=body["company"]["tax_id"], menus=menus,
                                          defaults=choices.with_department(defaults, body),
-                                         products=contracts.products(body, _ledger_codes(row.name, body)), units=units),
+                                         products=contracts.products(body, _ledger_codes(row.name, body)),
+                                         units=settled["units"], answers=settled["answers"]),
             "company": row, "direction": body["direction"], "book": book, "body": body, "doc_kind": found.get("doc_kind")}
 
 
-def new_units_of(row, book, body, doc_kind) -> tuple:
+def units_of(row, book, body, doc_kind) -> dict:
+    """这张单各行在 MR.ERP 的单位：随单新建的用哪个（``units``），已有物料换不过去时人答过的（``answers``），要人选的（``needed``）。"""
+    if body["direction"] == "purchase" and doc_kind in contracts.EXPENSE_KINDS:
+        return {"units": {}, "answers": {}, "needed": []}
+    units, asked = new_units_of(row, book, body)
+    answers, more = _line_units_of(row, book, body)
+    return {"units": units, "answers": answers, "needed": [*asked, *more]}
+
+
+def _line_units_of(row, book, body) -> tuple:
+    """已有物料、票面单位与它在 MR.ERP 的单位换不过去的 → (答过的, 要人选的)（`pearnly_core.mrerp.item_units`，D-80，与 Cowork 同一份）。
+    单位取这本账套推送时读过的，没读过的按同步来的物料；都没有的不在这里问，导入那一步现读，定不了就停下、记下，回来再问。"""
+    from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
+    from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
+
+    direction, observed = body["direction"], choices.observed(row, book) or {}
+    lookup = _build_product_lookup({"products": contracts.products(body, _ledger_codes(row.name, body))})
+    stored = {**_synced_units(row.name, body, observed.get("unit") or ()), **(observed.get(item_units.ITEM_UNITS) or {})}
+    items = contracts.history(body, company_name="")["fields"]["items"]
+    rows = item_units.rows_of(items, lambda name: _resolve_product_code(name, lookup), stored)
+    subjects = [item_units.subject(direction, code, item_units.printed(item)[0], units) for item, code, _label, units in rows]
+    remembered = express_choices.chosen_many(row.name, UNIT, subjects) if subjects else {}
+    answers, needed = item_units.judge(rows, direction, remembered)
+    return answers, question_context.with_context(needed, express_contracts.pages(body)[0]["fields"], direction)
+
+
+def _synced_units(company, body, table) -> dict:
+    """这张单的物料里从 MR.ERP 同步来的（按代码，没挂代码的按同名）→ ``{代码: 单位}``（形状同 `item_units.of_record`）。ERP 物料档不分
+    进货 / 销售单位，这里只用来判「认不认得票面单位」，换多少由导入那一步现读的定。``table``：账套单位表，名称对不上代码的不给。"""
+    from pearnly_erp_portal.masters import access  # 主档归属口径唯一的家
+
+    names = sorted({str(item.get("name") or "").strip() for item in body.get("items") or ()} - {""})
+    codes = sorted({str(item.get("code") or "").strip() for item in body.get("items") or ()} - {""})
+    filters = {**access.ledger_filters(company), "ledger": contracts.LEDGER_MRERP, "is_active": 1}
+    fields, found = ["name", "product_name", "express_code", "base_unit", "unit"], {}
+    if codes:
+        found.update({r.name: r for r in frappe.get_all("ERP Product", filters={**filters, "express_code": ["in", codes]}, fields=fields,
+                                                       limit_page_length=len(codes) * 4)})
+    if names:
+        found.update({r.name: r for r in frappe.get_all("ERP Product", filters={**filters, "product_name": ["in", names]}, fields=fields,
+                                                       limit_page_length=len(names) * 4)})
+    packs = {}
+    for r in frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": ["in", list(found)]},  # bounded: 一张单的物料
+                            fields=["parent", "unit_name", "factor_to_base"], order_by="idx asc", limit_page_length=0) if found else []:
+        packs.setdefault(r.parent, []).append((r.unit_name, r.factor_to_base))
+    code_of = {str(r.get("name") or "").strip()[:20]: r["code"] for r in table if r.get("code")}
+    out = {}
+    for r in found.values():
+        sale, every = r.unit or r.base_unit, dict(packs.get(r.name) or ())
+        buy = next((name for name in every if name != sale), sale)
+        named = [r.base_unit, buy, sale]
+        if any(name not in code_of for name in named):
+            continue
+        out[r.express_code] = {**item_units.of_product({
+            "unit": code_of[r.base_unit], "purchase_unit": code_of[buy], "purchase_factor": every.get(buy) or 1,
+            "sale_unit": code_of[sale], "sale_factor": every.get(sale) or 1, "names": {code_of[name]: name for name in named}}), "name": r.product_name}
+    return out
+
+
+def new_units_of(row, book, body) -> tuple:
     """这张单随单新建到 MR.ERP 的物料用哪个单位 → (``{自建代码: 单位}``, 要人选的)；判法在共用层（`pearnly_core.mrerp.new_units`，与 Cowork
-    同一份）。费用采购只用一件通用费用物料，不逐件定。选过的记在公司的选择里（同 Express 的 ``unit``）。"""
+    同一份）。选过的记在公司的选择里（同 Express 的 ``unit``）。"""
     from pearnly_core.mrerp import new_units
     from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
 
     direction = body["direction"]
-    if direction == "purchase" and doc_kind in contracts.EXPENSE_KINDS:
-        return {}, []
     fields = express_contracts.pages(body)[0]["fields"]
     known = {"observed": choices.observed(row, book), "mapped": contracts.products(body, _ledger_codes(row.name, body))}
     subjects = new_units.subjects(fields, direction)
@@ -355,7 +414,7 @@ def _conclude(doctype, name, values, prepared, book, company):
         else:
             menu_view, master_view = choices.views(fresh, book)
             needed = [*contracts.needed(menu_view, master_view, prepared["direction"]),
-                      *new_units_of(fresh, book, prepared["body"], prepared["doc_kind"])[1]]
+                      *units_of(fresh, book, prepared["body"], prepared["doc_kind"])["needed"]]
         values["ledger_needed"] = json.dumps(needed, ensure_ascii=False)
     else:
         values["ledger_needed"] = None
@@ -433,6 +492,12 @@ def answer(doctype, name, answers) -> bool:
     for given in answers or []:
         item = needed.get((given.get("kind"), given.get("subject"))) if isinstance(given, dict) else None
         value = str(given.get("value") or "").strip() if item else ""
+        if item and item["kind"] == UNIT:
+            told = item_units.accepted(item, value)  # 选一个单位，或填换算（已有物料，D-80）
+            if told is None:
+                return False
+            express_choices.remember(row.company, UNIT, item["subject"], *told)  # loop-query: 一张单几件单位要人定的物料
+            continue
         options = {option["code"]: option.get("name") or "" for option in (item or {}).get("options") or []}
         if not item or value not in options:
             return False
@@ -440,9 +505,6 @@ def answer(doctype, name, answers) -> bool:
             # 同期两本选哪本：与 Express 同一个记忆（这家公司 × 这个会计年度），`catalog.pick` 下次照它选
             express_choices.remember(row.company, item["kind"], item["subject"], value,  # loop-query: 停在单据上的几项
                                      options[value] or item.get("label") or "")
-            continue
-        if item["kind"] == UNIT:
-            express_choices.remember(row.company, UNIT, item["subject"], value, options[value] or value)  # loop-query: 一张单几件新物料
             continue
         if (row.ledger_book and book is None) or choices.choose(row.company, item["kind"], item["subject"], value, book) is None:
             return False
@@ -484,4 +546,4 @@ def _interrupted(doctype, name, stale):
     return True
 
 
-__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send"]
+__all__ = ["DIRECTIONS", "INVOICES", "STOCK", "answer", "dispatch", "handles", "new_units_of", "picked", "picked_for", "poll", "prepare", "queue", "release_kick", "run", "send", "units_of"]

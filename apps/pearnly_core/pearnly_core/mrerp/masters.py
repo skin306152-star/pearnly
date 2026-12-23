@@ -32,6 +32,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from pearnly_core.express_rules.contracts import codes as code_rules
+from pearnly_core.mrerp.item_units import ITEM_UNITS, STORED_MAX
 
 # 字段 → 从哪个 JSON 键读（多个模块的接口给的是同一张表，先到先用）。
 SOURCES: Dict[str, Tuple[str, ...]] = {
@@ -428,6 +429,10 @@ def observe(raw: Any, account: str, fields: Optional[Dict[str, List[Dict[str, st
         entry["fields"] = {**entry["fields"], **{k: v for k, v in (fields or {}).items()
                                                  if (k in (*SOURCES, "chart") and isinstance(v, list))
                                                  or (k in ("head_branch", "stock_negative", ITEMS, EXPENSE_UNIT) and isinstance(v, str))}}
+        if isinstance((fields or {}).get(ITEM_UNITS), dict):
+            # 物料的单位按件并：这次读到的盖掉旧的、排到最后，只留最近的一批（只用来在开始前先问，写入时照现读的）
+            kept = {**{k: v for k, v in (entry["fields"].get(ITEM_UNITS) or {}).items() if k not in fields[ITEM_UNITS]}, **fields[ITEM_UNITS]}
+            entry["fields"][ITEM_UNITS] = dict(list(kept.items())[-STORED_MAX:])
         if isinstance((fields or {}).get("suggested"), dict):
             # 按字段并：这次没抽样的那类档案的结论留着；抽过、没有多数的（空串）去掉
             merged = {**(entry["fields"].get("suggested") or {}), **fields["suggested"]}

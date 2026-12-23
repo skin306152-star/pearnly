@@ -14,6 +14,9 @@ MR.ERP 单据导入表的明细没有单位栏（源码 `impaptran` / `impartran
 归类键同 `book_questions.unit_subject`，另带标准单位——换算是对它说的，MR.ERP 改了标准单位就重新问。填换算有两个方向（「1 ชิ้น = ? กล่อง」
 「1 กล่อง = ? ชิ้น」）：MR.ERP 按箱记、票面按个写时，只能填「1 箱 = 12 个」，反过来写成小数除不尽。
 
+出入库（`impstktranrec` / `impstktraniss` 与网页的调拨、调整）记的就是标准单位（:func:`in_stock_unit`）。随单新建的物料四个单位是同一个（:func:`uniform`）。
+采购、销售、现销都走 :func:`fit`；交给 MR.ERP 的数量只在本模块折算。
+
 MR.ERP 的数量只存两位小数：换算后放不下的（1 个 ÷ 12）停下（:data:`QTY_UNFIT`），不写成 0.08。
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ from pearnly_core.express_rules.push import book_questions as rules
 
 ITEM_UNITS = "item_units"  # 主档观测里：``{物料代码: 单位}``，只存推送时读过的那几件（`masters.observe`），下一张票开始前就能问
 ANSWERS = "_mrerp_line_units"  # 冻结进载荷的 ``{归类键: 答案}``
+ASK = "ask"
 QTY_UNFIT = "ERR_MRERP_LINE_QTY_UNIT"  # 数量换成 MR.ERP 的单位后两位小数放不下（`mrerp.error.<码>` 四语）
 STORED_MAX = 500
 PER = "per"  # 填换算的另一个方向：``per:<1 标准单位 = 几票面单位>``；``factor:`` 同 Express（1 票面单位 = 几标准单位）
@@ -63,11 +67,17 @@ def of_product(row: Mapping[str, Any]) -> Dict[str, Any]:
     return {**out, **{key: rules._num(value) for key, value in factors.items()}, "names": {code: str(names.get(code) or code) for code in dict.fromkeys(out.values())}}
 
 
+def uniform(code: str, name: str = "") -> Dict[str, Any]:
+    """四个单位都是同一个（随单新建的物料；``name``：这个单位说的是来源的哪个单位）。"""
+    return {"std": code, "buy": code, "buy_factor": "1", "sell": code, "sell_factor": "1", "names": {code: name or code}}
+
+
 def _known(units: Mapping[str, Any], direction: str) -> List[Tuple[str, Fraction]]:
     """这件物料在 MR.ERP 的各单位 ``[(代码, 几个标准单位)]``：这个方向记账用的那个排第一（同码时以它的换算率为准），再是标准单位、另一个。"""
     first, other = ("sell", "buy") if direction == "sales" else ("buy", "sell")
+    rows = [(units[first], _fraction(units[f"{first}_factor"])), (units["std"], Fraction(1)), (units[other], _fraction(units[f"{other}_factor"]))]
     out: Dict[str, Fraction] = {}
-    for code, factor in ((units[first], _fraction(units[f"{first}_factor"])), (units["std"], Fraction(1)), (units[other], _fraction(units[f"{other}_factor"]))):
+    for code, factor in rows:
         out.setdefault(code, factor)
     return list(out.items())
 
@@ -99,13 +109,6 @@ def options(unit: str, units: Mapping[str, Any], direction: str) -> List[Dict[st
     out = [{"code": code, "name": names.get(code) or code if factor == 1 else f"{names.get(code) or code} × {_text(factor)}"} for code, factor in rows]
     entry = dict(rules.NUMBER_ENTRY)
     return [*out, {"code": PER, "name": f"1 {std} = ? {unit}", "entry": entry}, {"code": rules.FACTOR, "name": f"1 {unit} = ? {std}", "entry": dict(entry)}]
-
-
-def answer_label(value: str, unit: str, units: Mapping[str, Any], direction: str) -> str:
-    """记住的选择里显示的字：选了单位是它的名称，填了换算是「1 กล่อง = 12 ชิ้น」。"""
-    code, _sep, number = str(value or "").partition(":")
-    found = next((row for row in options(unit, units, direction) if row["code"] == code), None)
-    return str(found["name"]).replace("?", number, 1) if found else str(value or "")
 
 
 def _text(value: Fraction) -> str:
@@ -171,11 +174,50 @@ def apply(item: Dict[str, Any], value: Fraction, amount: Any) -> None:
     _price(item, rules._dec(item["qty"]), amount)
 
 
+def fit(item: Dict[str, Any], units: Mapping[str, Any], direction: str, *, answer: str = "", amount: Any = None) -> str:
+    """把一行就地换成 MR.ERP 记账的单位。成了回空串；要人选回 :data:`ASK`；两位小数放不下回 :data:`QTY_UNFIT`（都不动这一行）。"""
+    value = ratio(item, units, direction, answer)
+    if value is None:
+        return ASK
+    if not fits(printed(item)[1], value):
+        return QTY_UNFIT
+    apply(item, value, amount if amount is not None else item.get("amount"))
+    return ""
+
+
+def in_stock_unit(qty: Any, factor: Any) -> Decimal:
+    """出入库、调拨、调整的数量：换成标准单位。来源的物料挂着 MR.ERP 代码，基本单位就是那件的标准单位（同步来、改不了）。"""
+    return rules._dec(qty) * (rules._dec(factor) or Decimal(1))
+
+
 def _price(item: Dict[str, Any], qty: Decimal, amount: Any) -> None:
     if qty and amount is not None:
         item["amount"] = item.get("amount") if item.get("amount") not in (None, "") else format(rules._dec(amount), "f")
         item["unit_price"] = format((rules._dec(amount) / qty).quantize(_PRICE, ROUND_HALF_UP), "f")
         item.pop("price", None)
+
+
+def rows_of(items: Iterable[Mapping[str, Any]], code_of, stored: Mapping[str, Any]) -> List[tuple]:
+    """票面行 → :func:`judge` 的 ``rows``：代码按对照（``code_of(品名)``），没有的按读到过的同名物料认（``stored``：``{代码: {…单位, "name": 品名}}``）。"""
+    stored = stored if isinstance(stored, Mapping) else {}
+    named = {rules.norm(row.get("name")): code for code, row in stored.items() if isinstance(row, Mapping) and row.get("name")}
+    out = []
+    for item in items or ():
+        label = str(item.get("name") or item.get("description") or "").strip()
+        code = str(code_of(label) or named.get(rules.norm(label)) or "")
+        if isinstance(stored.get(code), Mapping) and stored[code].get("std"):
+            out.append((item, code, label, stored[code]))
+    return out
+
+
+def accepted(asked: Mapping[str, Any], value: Any) -> Optional[Tuple[str, str]]:
+    """人答的值 → （记下的值, 显示的字）；不是这道题能答的回 None。两个产品记答案同一处核。"""
+    text = str(value or "").strip()
+    if not text or rules.answer_problem(asked, text):
+        return None
+    code, sep, number = text.partition(":")
+    name = next((str(row.get("name") or code) for row in asked.get("options") or () if str(row.get("code") or "") == code), code)
+    return (f"{code}:{number.strip()}", name.replace("?", number.strip(), 1)) if sep else (code, name)
 
 
 def question(item: Mapping[str, Any], code: str, label: str, units: Mapping[str, Any], direction: str) -> Dict[str, Any]:
@@ -202,5 +244,5 @@ def judge(rows: Iterable[Tuple[Mapping[str, Any], str, str, Mapping[str, Any]]],
     return answers, list(needed.values())
 
 
-__all__ = ["ANSWERS", "ITEM_UNITS", "PER", "PRINTED", "QTY_UNFIT", "STORED_MAX", "TABLE", "answer_label", "apply", "fits", "judge", "of_product", "of_record",
-           "options", "printed", "question", "ratio", "subject"]
+__all__ = ["ANSWERS", "ASK", "ITEM_UNITS", "PER", "PRINTED", "QTY_UNFIT", "STORED_MAX", "TABLE", "accepted", "apply", "fit", "fits", "in_stock_unit", "judge", "of_product", "of_record",
+           "options", "printed", "question", "ratio", "rows_of", "subject", "uniform"]

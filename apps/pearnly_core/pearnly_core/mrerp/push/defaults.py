@@ -16,7 +16,9 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from pearnly_core.mrerp.master_reader import MasterReader
-from pearnly_core.mrerp import masters as rules, new_units
+from pearnly_core.mrerp import item_units, masters as rules, new_units
+from pearnly_core.mrerp.push.xlsx.fmt import fmt_number, line_amount
+from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
 
 # 字段 → 从哪些接口读（先用这次会话里已经读过的，都没读过就读第一个）。
 _MODULES = {
@@ -50,6 +52,15 @@ def tag_default_changed(reasons: List[Any]) -> List[str]:
     if any(p in r for r in out for p in MASTER_MISMATCH) and rules.CHANGED not in out:
         return [rules.CHANGED] + out
     return out
+
+
+def _line_total(item: Dict[str, Any]) -> Any:
+    """行金额，同导入表各生成器的取法：票面有就用它，没有按数量 × 单价。"""
+    amount = line_amount(item)
+    if amount is not None:
+        return amount
+    qty, price = fmt_number(item.get("qty") or item.get("quantity")), fmt_number(item.get("unit_price") or item.get("price"))
+    return round(qty * price, 2) if qty is not None and price is not None else None
 
 
 class Missing(Exception):
@@ -198,6 +209,51 @@ class AccountDefaults:
         """这次建成的物料并进存回去的清单：同一件下一张票不再问单位。"""
         known = new_units.known_items(self.observed.get(rules.ITEMS))
         self.observed[rules.ITEMS] = "".join(sorted(known | {new_units.item_mark(name) for name in names}))
+
+    def line_units(self, history: Dict[str, Any], mappings: Dict[str, Any], *, sales: bool, fresh: Dict[str, str]) -> str:
+        """这张票各行的数量换成 MR.ERP 记账的单位（`item_units.fit`，就地改）；写不了回原因码（一行都不改的那张票停下）。
+
+        物料列表（单据页同一个接口，表头取税率时已读过）带着每件的进货 / 销售单位名：与票面单位相同的不再多读；不同的读那件物料的
+        完整资料取换算率，读到的记进观测，下一张票开始前就能问。``fresh``：这次随单新建的 ``{代码: 单位}``。"""
+        direction, lookup = "sales" if sales else "purchase", _build_product_lookup(mappings)
+        generic = str((mappings or {}).get("_mrerp_generic_product") or "").strip()
+        answers = (mappings or {}).get(item_units.ANSWERS) or {}
+        listed = {str(row[1]).strip(): row for row in (self.reader.listbox("artran" if sales else "aptran") or {}).get("txtcode[]") or []
+                  if isinstance(row, list) and len(row) >= 5 and row[1]}
+        done, reasons = [], []
+        for item in new_units.items_of(history):
+            name = new_units.line_name(item)
+            code = str(_resolve_product_code(name, lookup) or "") if name else ""
+            if not code or code == generic or not item_units.printed(item)[0]:
+                continue
+            units = item_units.uniform(fresh[code], str(item.get("unit") or "")) if code in fresh else self._item_units(code, listed.get(code), item, direction)
+            if units is None:
+                return rules.UNREADABLE
+            key = item_units.subject(direction, code, item_units.printed(item)[0], units)
+            row = dict(item)
+            reasons.append(item_units.fit(row, units, direction, answer=str(answers.get(key) or ""), amount=_line_total(item)))
+            done.append((item, row))
+        if item_units.ASK in reasons:
+            return new_units.STOP
+        if any(reasons):
+            return item_units.QTY_UNFIT
+        for item, row in done:
+            item.clear()
+            item.update(row)
+        return ""
+
+    def _item_units(self, code: str, row: Optional[list], item: Dict[str, Any], direction: str) -> Optional[Dict[str, Any]]:
+        """已有物料在 MR.ERP 的单位；读不到回 None。列表里那个名称就是票面单位时不用再读（换算率用不上）。"""
+        if row is None:
+            return None
+        same = item_units.uniform(str(row[4] or "").strip())
+        if same["std"] and item_units.ratio({"unit": item_units.printed(item)[0]}, same, direction) is not None:
+            return same
+        found = item_units.of_record(self.reader.record("stkmas", row[0]), self._options("unit") or [])
+        if not found:
+            return None
+        self.observed.setdefault(item_units.ITEM_UNITS, {})[code] = {**found, "name": str(row[2] or "").strip()}
+        return found
 
     def _expense_unit(self) -> str:
         """通用费用物料的单位：选过的，或公司现有物料里有明显多数的；都没有才停下问（记下标记，各入口据此出这一题）。"""

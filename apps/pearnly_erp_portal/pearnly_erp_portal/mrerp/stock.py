@@ -20,6 +20,8 @@ from decimal import Decimal
 
 import frappe
 
+from pearnly_core.mrerp import item_units
+
 from pearnly_erp_portal.mrerp import contracts
 
 DOCTYPE = "ERP Stock Entry"  # = `express.stock_entry.DOCTYPE`（那边连着 Express 一侧，用到时才导入）
@@ -85,9 +87,10 @@ def needed(row, book, kind) -> list:
 
 
 def _base(item) -> tuple:
-    """行 → （库存单位数量, 每库存单位单价或 None）：载荷照行上单位交、带换算率（`stock_entry.document`），MR.ERP 记标准单位。"""
+    """行 → （库存单位数量, 每库存单位单价或 None）：载荷照行上单位交、带换算率（`stock_entry.document`），MR.ERP 记标准单位——挂着 MR.ERP
+    代码的物料，基本单位就是它的标准单位（同步来的、在 ERP 改不了，`express.locks`）。折算同采购 / 销售一处（`item_units`）。"""
     factor = Decimal(str(item.get("factor") or "1"))
-    qty = Decimal(str(item.get("qty") or "0")) * factor
+    qty = item_units.in_stock_unit(item.get("qty") or "0", factor)
     cost = item.get("unit_cost")
     return qty, (Decimal(str(cost)) / factor if cost not in (None, "") else None)
 

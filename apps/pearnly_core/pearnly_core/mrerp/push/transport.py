@@ -87,6 +87,7 @@ class MrErpImport:
         # 这家公司的导入值（推送时按主档算，见 mrerp/push/defaults.py）；自建主档要的值定不下来时记下原因码。
         self.account_defaults: Optional[AccountDefaults] = None
         self.default_reason: Optional[str] = None
+        self._fresh_items: Dict[str, str] = {}  # 这次会话随单新建的物料 → 建档用的单位
 
     # ---- lifecycle ---------------------------------------------------
 
@@ -287,8 +288,25 @@ class MrErpImport:
             if self.default_reason:
                 return [], unsettled_failed + preflight_failed + [self._fail_row(h, [self.default_reason])
                                                                  for h in valid], None
+            if not m.expense:  # 数量换成 MR.ERP 那件物料记账的单位（D-80）；费用只用一件通用费用物料，不换
+                valid, unit_failed = self._line_units(valid, mappings, sales=m.doc_type.startswith("sales"))
+                preflight_failed = preflight_failed + unit_failed
+                if not valid:
+                    return [], unsettled_failed + preflight_failed, None
 
         return valid, unsettled_failed + preflight_failed, selmenu
+
+    def _line_units(self, histories: List[Dict[str, Any]], mappings: Dict[str, Any], *, sales: bool
+                    ) -> Tuple[List[Dict[str, Any]], List[FailedRow]]:
+        """各票的数量换成 MR.ERP 记账的单位（`defaults.line_units`）→ (能写的, 挡下的)：只挡单位定不了的那几张。"""
+        kept, failed = [], []
+        for history in histories:
+            reason = self.account_defaults.line_units(history, mappings, sales=sales, fresh=self._fresh_items)
+            if reason:
+                failed.append(self._fail_row(history, [reason]))
+            else:
+                kept.append(history)
+        return kept, failed
 
     def _cash_supplier(self, histories: List[Dict[str, Any]], mappings: Dict[str, Any]
                        ) -> Tuple[List[Dict[str, Any]], List[FailedRow]]:
@@ -356,7 +374,9 @@ class MrErpImport:
             return self._not_created(products, missing)
         results = self._import_masters(get_module("master_product"), products, {**mappings, **values}, "C")
         if not expense:
-            defaults.created([row["name"] for row in products if results.get(row["code"])])
+            made = [row for row in products if results.get(row["code"])]
+            defaults.created([row["name"] for row in made])
+            self._fresh_items.update({row["code"]: row["unit"] for row in made})
         return {**results, **there}
 
     def create_suppliers(self, suppliers: List[Dict[str, Any]], mappings: Dict[str, Any]) -> Dict[str, bool]:
