@@ -110,6 +110,8 @@ export function optionLabel(kind: string, option: ChoiceOption): string {
   if (option.code === EXPENSE_CODE) return op.option.expense!;
   const name = (option.name ?? "").trim();
   // 名称里已带编码的（部门「01 · 名称」、存货科目组「1 · 1141 · 名称」）照原样，同 `accountFull`（12-17 真机：待处理卡「01 01 · …」）
+  // 编码就是名称的（现金客户「เงินสด」、推 MR.ERP 按名称认的客户，12-23）只写一次
+  if (name && name === option.code) return name;
   if (name && option.code && !isMarkerCode(option.code) && name.startsWith(`${option.code} `)) return name;
   if (isMarkerCode(option.code)) return name || codeText(option.code, kind);
   if (!name && CODED_BY_KIND[kind]?.[option.code]) return CODED_BY_KIND[kind]![option.code]!();
