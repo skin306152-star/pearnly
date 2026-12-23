@@ -499,7 +499,7 @@ frappe.provide("frappe.pearnly");
 			schedule();
 		}
 		frappe.realtime?.on?.("pearnly_export", handler);
-		schedule();
+		void check();  // 当场就做好的（从 LINE 来的模板）不用等下一次
 	});
 	/** 导出：`method` 是导出接口。一律 POST：导出可能排后台任务（建一条导出记录），Frappe 不提交 GET 请求（10-29）。
 	 * 当场给的文件直接存；排了任务就等推送后下载。 */
