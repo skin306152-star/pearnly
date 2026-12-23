@@ -10,7 +10,8 @@
   报表只列有过库存流水的物料；没列到的物料结存当 0（同 Express 没有 STLOC 行）。
 
 输出（同 `pearnly_erp_portal.express.contracts` 读的 Express 主档）：
-``{customers, suppliers, products, units, warehouses, stock, settings}``（``settings`` 只有 ``mainloc``），各行 ``code`` 必有；不交 ``mark``（MR.ERP 没有文件
+``{customers, suppliers, products, units, warehouses, stock, settings, observed}``（``settings`` 只有 ``mainloc``；``observed`` 是记到连接上
+的主档可用值，形状同 `masters.observe`），各行 ``code`` 必有；不交 ``mark``（MR.ERP 没有文件
 标记可看，ERP 一侧按定时整读比对）。物料的 ``balance`` 不交（只有各仓结存一个来源，不做 Express 那种全仓 / 各仓互核）。
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Optional
 from xml.etree import ElementTree
 
-from pearnly_core.mrerp import masters as rules
+from pearnly_core.mrerp import masters as rules, new_units
 from pearnly_core.mrerp.session import SessionError
 
 logger = logging.getLogger(__name__)
@@ -289,7 +290,11 @@ def read_session(session, today: Optional[date] = None) -> tuple:
     for kind, (module, code_key, prefix) in EXPORTS.items():
         rows, listed[kind] = reader.export(kind, module, code_key, prefix)
         facts[kind] = products(rows) if kind == "products" else parties(rows, customer=kind == "customers")
-    facts["units"] = units(reader.listbox(UNIT_LIST))
+    listed_items = reader.listbox(UNIT_LIST)
+    facts["units"] = units(listed_items)
+    # 新物料的单位在开始前就能问（`new_units.judge`）：单位表与已有物料的记号，同一份回应里带的，不多发请求（12-23 D-41）
+    unit, items = rules.masters([listed_items]).get("unit"), new_units.item_marks(listed_items)
+    facts["observed"] = {**({"unit": unit} if unit else {}), rules.ITEMS: items}
     facts["warehouses"], facts["stock"] = reader.stock(today or date.today())
     # 主仓：MR.ERP 网页新建单据默认取编码排第一的仓（`artran/component/javascript/allform.js`，见 `masters.py` 文件头）；
     # ERP 建公司时自带的那一个没编码的仓第一次落库认作它（同 Express 的 mainloc）
