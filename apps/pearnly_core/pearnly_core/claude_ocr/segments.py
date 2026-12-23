@@ -18,6 +18,9 @@
 页内少票（2026-12-22，70 页油票 173 / 176）：一页印着三张、一次读法只交两张时，页有着落、上面几道都看不出来。读完后张数少于
 这份文件多数页的页单独再读一次（:func:`recount`），多读出来的票补进来；定向重读（:func:`reconcile`）多读出来的同样补，
 不再因为「张数不同」整页丢掉。
+
+漏读买方（2026-12-23，一页三联的油票三遍里一遍漏了两张）：同一卖方的票有的读到买方是本公司、有的买方全空，空着的那一页也在
+:func:`recount` 里单独再读一次，读到同一个买方才补上（:func:`fill_buyers`）；仍没有就是没印，不改、不标。整份一张都没读到买方的看不出来。
 """
 import collections
 import copy
@@ -200,8 +203,9 @@ def merge(parts, total, unread=(), spent=()):
     return result
 
 
-def read_all(total, read_part, on_pages=None):
+def read_all(total, read_part, on_pages=None, own_tax=None):
     """按段读完一份 ``total`` 页的文件：``read_part(首页, 末页)`` → 这一段的结果（同 ``engine.run``）。
+    ``own_tax``：本公司税号，给了才查漏读的买方（:func:`buyer_pages`）。
     第一段的末页由 ``total`` 定；``total`` 事先不知道时（原件在甲骨文）传 ``None``，第一段的结果里带 ``page_total``。
     ``on_pages(已读完几页, 共几页)``：每段读完报一次真实进度（下一段从第 N 页重读时前 N−1 页已读完；读完 = 共几页），
     只作展示，出错不影响读（2026-11-06：代录卡片识别期间一直「0 / 12 页」）。只有一段的文件读完才报。
@@ -250,7 +254,7 @@ def read_all(total, read_part, on_pages=None):
         first = last + 1 if short and last == span else next_first(first, last, read, outcome.get("call_last"))
         _report(on_pages, first - 1, total)
     checking = _Checking(on_pages, total)
-    return reconcile(recount(merge(parts, total, unread, spent), read_part, checking), read_part, checking)
+    return reconcile(recount(merge(parts, total, unread, spent), read_part, checking, own_tax), read_part, checking)
 
 
 def short_pages(documents):
@@ -288,6 +292,53 @@ def missed(old, new, others):
             return []
         known.add(number)
         out.append((max((i for at, i in where.items() if at < k), default=-1), doc))
+    return out
+
+
+BUYER_SHARE = 1 / 3  # 实测的样子是一页三张只读到一张（1/3）；多数都读到的归一致性定向重读（``consensus``，够 5 张）
+_BUYER = ("buyer_tax", "buyer_name", "buyer_branch", "buyer_branch_text", "buyer_address", "buyer_customer_no")
+
+
+def _buyerless(doc):
+    """买方一栏都没读到（读到名称、没有税号的是票面就这么印的，不算漏）。"""
+    return not any(str(doc.get(field) or "").strip() for field in ("buyer_tax", "buyer_name"))
+
+
+def buyer_pages(documents, own_tax):
+    """漏读买方的嫌疑页（升序）：同一卖方的票有的读到买方是本公司、这张买方全空。没给本公司税号、卖方就是本公司的不算。
+    读到的不到这个卖方的 :data:`BUYER_SHARE` 也不算：大叠小票里只有几张开了抬头，其余本来就没印，逐页再读要几分钟、读不出东西。"""
+    own = consensus._digits(own_tax)
+    if len(own) != 13 or own == "0" * 13:
+        return []
+    seller = lambda doc: consensus._digits(doc.get("seller_tax"))
+    every = collections.Counter(seller(doc) for doc in documents or [])
+    named = collections.Counter(seller(doc) for doc in documents or [] if consensus._digits(doc.get("buyer_tax")) == own)
+    known = {key for key, n in named.items() if key not in ("", own) and n >= every[key] * BUYER_SHARE}
+    return sorted({doc["page"] for doc in documents or [] if type(doc.get("page")) is int and seller(doc) in known and _buyerless(doc)})
+
+
+def fill_buyers(old, new, own_tax):
+    """单独再读一次的 ``new`` 里同一张票读到了买方是本公司的，把买方几栏补给 ``old``；别的栏、已经有买方的票都不动。→ 新的一份 ``old``。
+    同一张 = 两次的合计按次序逐张相同，或票号 / 合计在两边都只有一张；对不准的不补。"""
+    own, total = consensus._digits(own_tax), lambda doc: consensus._digits(doc.get("total"))
+    in_order = len(old) == len(new) and all(total(a) and total(a) == total(b) for a, b in zip(old, new))
+
+    def same(at, doc):
+        if in_order:
+            return new[at]
+        for key in (_number, total):
+            if key(doc) and sum(key(d) == key(doc) for d in old) == 1:
+                hits = [d for d in new if key(d) == key(doc)]
+                if len(hits) == 1:
+                    return hits[0]
+        return {}
+
+    out = []
+    for at, doc in enumerate(old):
+        found = same(at, doc) if _buyerless(doc) else {}
+        if consensus._digits(found.get("buyer_tax")) == own and consensus._digits(found.get("seller_tax")) in ("", consensus._digits(doc.get("seller_tax"))):
+            doc = dict(doc, **{field: found[field] for field in _BUYER if found.get(field) and not doc.get(field)})
+        out.append(doc)
     return out
 
 
@@ -334,24 +385,34 @@ def _own(result):
                 stages=list(result.get("stages") or []))
 
 
-def recount(result, read_part, checking=None):
-    """页内少票：张数少于多数页的页单独再读一次（同级、不带提示），多出来的票补进来（:func:`missed`），原来读出的不动。
-    同样张数 = 两次独立读法一致，就是这么多。普通文件（多数页一张）不触发，原样返回。"""
+def recount(result, read_part, checking=None, own_tax=None):
+    """单独再读一次的页（同级、不带提示），原来读出的不动、只补缺的，一页只再读一次：
+    - 页内少票：张数少于多数页的，多出来的票补进来（:func:`missed`）。同样张数 = 两次独立读法一致，就是这么多；
+    - 漏读买方：同卖方的票有的读到本公司、有的买方全空（:func:`buyer_pages`），读到了才补（:func:`fill_buyers`）。这一页可能就是首读的
+      那一次（单页文件），要另读一次、不拿回同一个检查点（``fresh``）。
+    普通文件（多数页一张、买方都读到或都没印）不触发，原样返回。"""
     read = result.get("read")
     if not read or read.get("entry") != "enter":
         return result
     # 本来就要定向重读的页不在这里再读：:func:`reconcile` 读它时一样会补漏掉的票
     suspects = suspected(read.get("documents"))[2]
-    pages = [(page, count) for page, count in short_pages(read.get("documents")) if page not in suspects]
+    short = dict(short_pages(read.get("documents")))
+    checking = checking or _Checking(None, 0)
+    # 只有一段的文件，票上的页号是模型写的原样：超出这份文件的不拿去读
+    buyers = {page for page in buyer_pages(read.get("documents"), own_tax) if page >= 1 and page <= (checking.total or page)}
+    pages = sorted((short.keys() | buyers) - set(suspects))
     if not pages:
         return result
-    checking = checking or _Checking(None, 0)
     checking.plan(len(pages) + len(suspects))
     result = _own(result)
-    for page, count in pages:
-        found = _spend(result, read_part(page, page), page)
+    for page in pages:
+        found = _spend(result, read_part(page, page, fresh=True) if page in buyers else read_part(page, page), page)
         docs = result["read"]["documents"]
-        extras = missed([doc for doc in docs if doc.get("page") == page], found, _numbers(docs, page)) if len(found) > count else []
+        if page in buyers:
+            where = [i for i, doc in enumerate(docs) if doc.get("page") == page]
+            for i, doc in zip(where, fill_buyers([docs[i] for i in where], found, own_tax)):
+                docs[i] = doc
+        extras = missed([doc for doc in docs if doc.get("page") == page], found, _numbers(docs, page)) if len(found) > short.get(page, len(found)) else []
         if extras:
             _insert(result, page, extras)
         checking.step()
