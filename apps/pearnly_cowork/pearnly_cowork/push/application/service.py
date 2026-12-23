@@ -1033,7 +1033,7 @@ def defer_unread(needed, masters) -> list:
     out = []
     for item in unread:
         direction, tax = (str(item.get("subject") or "").split("|") + ["", ""])[:2]
-        entry = {"direction": "sales" if direction == "sales" else "purchase", "tax": tax}
+        entry = {"direction": "sales" if direction == "sales" else "purchase", "tax": tax, **({"day": True} if item.get("day") else {})}
         if entry not in out:
             out.append(entry)
     return out
@@ -1271,8 +1271,12 @@ def _own_tax(doc, connection, account_set, *, lock=False) -> tuple:
 
 def _mark_walk_in(fields, direction, primary) -> None:
     """散客的销售票标上 ``walk_in``：记到这本账套自己的散客档，定不下来问一次、按账套记住，同 ERP（主会话 12-23；原来一律写「เงินสด」，
-    账套里没有就由 CC 桌面版悄悄新建）。收银日汇总照旧（ERP 的日汇总也一样）。"""
-    if direction == "sales" and not pos_contract.present(primary) and choice_rules.walk_in_sale(fields):
+    账套里没有就由 CC 桌面版悄悄新建）。收银日汇总（POS 导入）同一套，没有散客档的照旧新建（D-54）。"""
+    if direction != "sales":
+        return
+    if pos_contract.present(primary):
+        fields["walk_in"] = choice_rules.POS_DAY
+    elif choice_rules.walk_in_sale(fields):
         fields["walk_in"] = True
 
 
