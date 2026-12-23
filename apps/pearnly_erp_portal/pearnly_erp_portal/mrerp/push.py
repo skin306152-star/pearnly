@@ -255,8 +255,9 @@ def _claim(doctype, name):
     return row
 
 
-def run(doctype, name, document):
-    """（后台任务，经 `express.push.mrerp_run`）领一张、准备、导入（不持行锁）、记结论。重复排队无副作用。"""
+def run(doctype, name, document, link=None):
+    """（后台任务，经 `express.push.mrerp_run`）领一张、准备、导入（不持行锁）、记结论。重复排队无副作用。``link``：写成后把 MR.ERP 里
+    实际用的代码挂回单据上的物料与对方（`express.push.link_mrerp`，本域不反向导入 express.push）。"""
     if not mrerp.enabled():
         return
     # 连网的共用层（requests / openpyxl / Redis）只在导入任务里载入：本模块在只有标准库的离线检查里也要能导入（Express 入口导入它）
@@ -312,6 +313,13 @@ def run(doctype, name, document):
     # 用尽照旧抛出（同修前：停在「正在导入」，由巡检转结果不明）。
     values = conflicts.retried(_conclude, doctype, name, contracts.settle(outcome), prepared, book, company.name)
     if values and values.get("ledger_state") in (express_contracts.WRITTEN, express_contracts.MISMATCH):
+        if link is not None and (outcome.get("meta") or {}).get("codes"):
+            try:
+                # 先挂码再排主档整读：读回来按代码认这一件，不另建同名的（12-24 D-71）
+                conflicts.retried(link, doctype, name, company.name, outcome["meta"]["codes"], prepared, book)
+            except Exception:  # noqa: BLE001 — 单已写进 MR.ERP、结论已记：挂不上只记日志
+                frappe.db.rollback()
+                frappe.log_error(title="ERP MR.ERP codes not linked", message=frappe.get_traceback()[-1500:])
         # 写进了 MR.ERP（含写入核不上）：排一次主档整读（公司接入 `mrerp.masters.after_write`：去重、只排队、出错只记日志不抛）
         from pearnly_erp_portal.mrerp import masters  # 主档整读那一侧在写账之后才用到（同上，用到时导入）
 

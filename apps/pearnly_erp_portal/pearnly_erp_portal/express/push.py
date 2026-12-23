@@ -895,7 +895,26 @@ PAYMENT_ROWS_MAX = 200  # 一张采购单的付款明细（正常几行）
 
 def mrerp_run(doctype, name):
     """（后台任务）账本是 MR.ERP 的单导入一次（`mrerp.push.run`）：建单据仍用本模块的 :func:`document`（交给写账规则的同一形状）。"""
-    return mrerp_push.run(doctype, name, document)
+    return mrerp_push.run(doctype, name, document, link_mrerp)
+
+
+def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
+    """写进 MR.ERP 后，把那边实际用的代码挂回这张单的对方与随单建的本地物料（:func:`link_party` / :func:`link_products`，与写 Express
+    同一条规则），人选的单位写回物料与单据行（:func:`adopt_units`）。不挂的话主档同步认不出，会另建一件同名的（12-24 D-71）。"""
+    from pearnly_core.mrerp import new_units
+
+    if doctype not in LINES:
+        return
+    link_party(doctype, name, company, codes.get("party"))
+    items = codes.get("items") or []
+    units = ((prepared.get("payload") or {}).get("mappings") or {}).get(new_units.MAPPING) or {}
+    table = (mrerp_push.choices.observed(prepared["company"], book) or {}).get("unit") or []
+    adopt_units(doctype, name, {"items": [{"name": line[1][:50], "unit_code": units.get(new_units.product_code(line[1])) or ""}
+                                          for line in _product_lines(doctype, name)]}, book,
+                {row["code"]: row.get("name") or row["code"] for row in table})
+    link_products(doctype, name, company, [{"name": item["name"], "code": item["code"]} for item in items],
+                  {item["code"] for item in items if item.get("created")})
+    frappe.db.commit()
 
 
 def detach(company) -> int:
@@ -1289,13 +1308,14 @@ def link_products(doctype, name, company, codes, created=()):
                                 ticket_units.OWN, update_modified=False)
 
 
-def adopt_units(doctype, name, payload, book) -> None:
+def adopt_units(doctype, name, payload, book, names=None) -> None:
     """随单新建、票面没写单位的物料：人选的单位（载荷行 ``unit_code``）写回 ERP 的物料与单据行，ERP 里显示的与写进 Express 的是同一个
-    （12-23 D-38：原来留着系统默认的「ชิ้น」）。单位已有人写过的不动。单位名取这本账套的单位表。"""
+    （12-23 D-38：原来留着系统默认的「ชิ้น」）。单位已有人写过的不动。单位名取这本账套的单位表
+    （``names`` ``{码: 名}`` 给了就用它，MR.ERP 的）。"""
     items = (payload or {}).get("items") or []
     if doctype not in LINES or not any(item.get("unit_code") for item in items):
         return
-    names = contracts.unit_names(facts.load(book["key"]) or {})
+    names = contracts.unit_names(facts.load(book["key"]) or {}) if names is None else names
     rows = frappe.get_all(LINES[doctype], filters={"parent": name, "parenttype": doctype},  # bounded: 一张单的明细
                           fields=["name", "product", "description", "unit"], order_by="idx asc", limit_page_length=0)
     for row, item in zip(rows, items):

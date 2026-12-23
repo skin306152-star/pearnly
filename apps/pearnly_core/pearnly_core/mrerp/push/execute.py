@@ -10,7 +10,7 @@ import logging
 from copy import deepcopy
 
 from pearnly_core.session_lock import SessionLockUnavailable
-from pearnly_core.mrerp.push import readback
+from pearnly_core.mrerp.push import readback, used_codes
 from pearnly_core.mrerp.push.models import MRERPAccountInUseError, MRERPAuthError, MRERPBusinessError, MRERPTechnicalError
 from pearnly_core.mrerp.push.transport import MrErpImport
 from pearnly_core.mrerp.push.user_data import is_user_data_error
@@ -27,8 +27,8 @@ def execute(payload, target, secrets, system_url, today):
         importer = MrErpImport(system_url=system_url, username=secrets.get("username") or "",
                                password=secrets.get("password") or "", comidyear=comidyear, seldb=seldb)
         with importer:
-            result = importer.upload_routed_batch(deepcopy(payload.get("histories") or []),
-                                                  deepcopy(payload.get("mappings") or {}), today=today)
+            histories, mappings = deepcopy(payload.get("histories") or []), deepcopy(payload.get("mappings") or {})
+            result = importer.upload_routed_batch(histories, mappings, today=today)
     except (MRERPAuthError, MRERPBusinessError, MRERPTechnicalError, SessionLockUnavailable) as error:
         code = {MRERPAccountInUseError: "ERR_MRERP_ACCOUNT_IN_USE", MRERPAuthError: "ERR_AUTH",
                 MRERPBusinessError: "ERR_BUSINESS", MRERPTechnicalError: "ERR_TECHNICAL"}.get(type(error), "ERR_SESSION_LOCK")
@@ -50,6 +50,11 @@ def execute(payload, target, secrets, system_url, today):
             meta["already_pushed"] = True
         # 进了哪类单据、哪个导入菜单：记进推送回执，CC 说得出「记成现销，进了 ใบขายเงินสด」（`application.service._entered`）
         meta.update({key: value for key, value in (("doc_type", row.doc_type), ("mrerp_menu", row.menu)) if value})
+        # 这一张在 MR.ERP 里实际用的对方与物料代码（建档时注入了 mappings）：产品挂回自己随单建的档（`used_codes`，12-24 D-71）
+        try:
+            meta["codes"] = used_codes.of(histories[0], mappings)
+        except Exception:  # noqa: BLE001 — 单已写进去：取不到代码只是不挂，不改结论
+            logger.exception("MR.ERP codes of the written document could not be read")
         # 写后核对（同 Express 的 ``meta.verify``，只记不拦）：列表金额对票面总额；两个产品照各自的「写入核不上」显示
         meta["verify"] = readback.amount_check(row.listed_amount, history_number(row.original, "total_amount"))
         return {"status": "success", "docnum": row.mrerp_bill_no, "reason": "", "meta": meta, "menus": menus,
