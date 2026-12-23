@@ -39,9 +39,12 @@ def hand(guide_decl: Mapping[str, Any], ctx: Dict[str, Any], files: List[str]) -
     except (QueueFull, Deferred):
         # 交到一半满了 / 识别服务一时连不上：全部留着再交，已经交进去的按文件编号认回原来那件
         frappe.db.rollback()
+        if not work.limited():
+            _record(ctx, files)
+            return {"batches": [], "refused": {item: READ_FAILED for item in files}, "todo": []}
         return {"batches": [], "refused": {}, "todo": list(files)}
     refused = {str(item): str(reason) for item, reason in (made.get("refused") or {}).items()}
-    busy = [item for item in now if refused.get(item) in BUSY]
+    busy = [item for item in now if refused.get(item) in BUSY] if work.limited() else []   # 没配名额库的站点等不来：照没收下说原因
     _record(ctx, [item for item in now if item not in busy])   # 没收下的也走一遍：由它把原因记在任务那一行上（没识别、不扣费）
     return {"batches": [str(batch) for batch in made.get("batches") or ()],
             "refused": {item: reason for item, reason in refused.items() if item not in busy}, "todo": [*busy, *todo]}

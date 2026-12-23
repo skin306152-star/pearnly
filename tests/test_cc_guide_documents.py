@@ -66,7 +66,7 @@ def _module(name, **attrs):
 _module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event")
 COMMITTED, HANDED, PLANS, STARTED, QUEUED = [], [], [], [], []
 ROOM = {"left": 50}      # 识别队列还剩几个名额
-_module("pearnly_core.execution.work", room=lambda: ROOM["left"])
+_module("pearnly_core.execution.work", room=lambda: ROOM["left"], limited=lambda: ROOM.get("limited", True))
 frappe.enqueue = lambda job, **kw: QUEUED.append((job, kw))
 _module("pearnly_core.assistant.files", commit=lambda row, ids, via, guided=(): COMMITTED.append((row, list(ids), via)),
         start_handed=lambda row, ids: STARTED.append(list(ids)))
@@ -1966,6 +1966,17 @@ class ManyDocuments(Base):
         found = run.answer(name, {"documents": ["F1", "F2"]})
         self.assertNotIn("refused", found)
         self.assertEqual([f["state"] for f in found["uploads"]["files"]], ["queued", "queued"])
+
+    def test_a_site_without_a_capacity_store_says_the_files_were_not_taken(self):
+        ROOM["limited"] = False   # 名额库没配：没有名额会腾出来，不一直排着
+        self.addCleanup(ROOM.pop, "limited")
+        ATTRS["app.intake"] = lambda ctx, files: {"batches": [], "refused": {item: "queue_busy" for item in files}}
+        name = run.start("S1", "purchase")["run"]
+        found = run.answer(name, {"documents": ["F1", "F2"]})
+        self.assertNotIn("uploads", found)   # 一份都没收下：照原来整次没收下说原因，不进「识别中」
+        self.assertEqual({item["code"] for item in found["refused"].values()}, {"queue_busy"})
+        self.assertEqual(QUEUED, [])
+        self.assertEqual(STARTED, [["F1", "F2"]])   # 任务那几行也记下原因
 
     def test_nothing_more_is_handed_in_once_the_card_is_refused(self):
         taken = []

@@ -54,6 +54,11 @@ def submit(kind, reference, arguments, user):
         raise Deferred("capacity_unavailable", 15) from exc
 
 
+def limited() -> bool:
+    """这个站点配了识别名额库：满了会腾出来，等得来。没配的站点等不来名额，交不进去就该把原因说出来。"""
+    return bool(frappe.conf.get("pearnly_ocr_budget_redis"))
+
+
 def room() -> int:
     """这个站点此刻还能再排几份识别：同 :func:`submit` 受理的几道——识别没暂停、本站没落定的、本商户与全部商户已占的名额；读不到按没有
     名额。交之前先看，不够就等：有的产品要先建记录、存原件才知道交不进去（ERP 收单），撞一次留一条失败记录。
@@ -62,11 +67,10 @@ def room() -> int:
         return 0
     cfg, now = budget.config(), utcnow().replace(tzinfo=timezone.utc).timestamp()
     pending = budget.PREFIX + "pending"
-    try:
-        client = budget.redis()
-    except Deferred:   # 只有没配置才抛
+    if not limited():
         return cfg["tenant_pending"]
     try:
+        client = budget.redis()
         everyone, mine = client.zcount(pending, now, "+inf"), client.zcount(pending + ":" + budget.tenant(), now, "+inf")
     except RedisError:
         return 0

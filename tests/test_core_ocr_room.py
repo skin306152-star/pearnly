@@ -16,15 +16,16 @@ class RedisError(Exception):
     pass
 
 
-def room(*, conf=None, site=0, everyone=0, active=0, client=None):
+def room(*, conf=None, store=True, site=0, everyone=0, active=0, client=None):
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "room"]
+    tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ("limited", "room")]
 
     class Client:
         def zcount(self, key, _low, _high):
             return site if key.endswith(":me") else everyone
 
-    settings = types.SimpleNamespace(get=(conf or {}).get, maintenance_mode=(conf or {}).get("maintenance_mode"))
+    conf = {**({"pearnly_ocr_budget_redis": "redis://x"} if store else {}), **(conf or {})}
+    settings = types.SimpleNamespace(get=conf.get, maintenance_mode=conf.get("maintenance_mode"))
     scope = {
         "frappe": types.SimpleNamespace(conf=settings, db=types.SimpleNamespace(count=lambda *_a: active)),
         "budget": types.SimpleNamespace(config=lambda: {"tenant_pending": 50, "pending": 300}, PREFIX="p:", tenant=lambda: "me",
@@ -58,7 +59,7 @@ class RoomTests(unittest.TestCase):
         def missing():
             raise Deferred("capacity_not_configured")
 
-        self.assertEqual(room(client=missing), 50)
+        self.assertEqual(room(store=False, client=missing), 50)
 
 
 if __name__ == "__main__":
