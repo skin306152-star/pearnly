@@ -1502,6 +1502,14 @@ class CollidingHandInTests(Base):
         self.assertEqual(out["skipped"], [{"doc_id": "D1", "reason": "already_queued"}])
         self.assertEqual([row["doc_id"] for row in out["results"]], ["D2"])
 
+    def test_enter_again_leaves_one_ledger_job_however_often_it_is_handed_in(self):
+        """「再写一次」：撞上重来、或同一下又点一次，都只有一件写账。"""
+        self.collide = 2
+        api.hand_in("CO-1", self.task, ["D2"], again=["D2"])
+        out = api.hand_in("CO-1", self.task, ["D2"], again=["D2"])
+        self.assertEqual(self.jobs, {"D2": 1})
+        self.assertEqual(out["skipped"], [{"doc_id": "D2", "reason": "already_queued"}])
+
     def test_too_many_collisions_ask_to_try_again_later(self):
         self.collide = 9
         with self.assertRaises(ValidationError_) as caught:

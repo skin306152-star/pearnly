@@ -1212,6 +1212,70 @@ class OperatorStart(Base):
         found = run.start("S1", "purchase", doc_ids=["I:1"])
         self.assertNotIn("operator_other", [q["kind"] for q in found["card"]["questions"]])
 
+    def put_in(self, *doc_ids):
+        """在代录对话里交的票（不是开始前那张卡）。"""
+        sessions = sys.modules["pearnly_core.assistant.sessions"]
+        self.addCleanup(setattr, sessions, "owned", sessions.owned)
+        sessions.owned = lambda session_id: {"session_id": session_id, "operator_task": "TK1"}
+        return run.start("S1", "purchase", doc_ids=list(doc_ids))
+
+    def test_a_ticket_already_entered_put_in_the_conversation_is_asked_like_on_the_start_card(self):
+        # D-24，用户 12-23「也问一句，两个入口保持一致」：同一道题、同两个选项、不预选、每张一题；没重复的票照常走
+        self.pre["I:2"]["ref"] = "IV2"
+        listed = next(q for q in self.guide_start.start("TK1")["card"]["questions"] if q["kind"] == "operator_again")
+        found = self.put_in("I:1", "I:2")
+        asked = next(q for q in found["card"]["questions"] if q["kind"] == "operator_again")
+        self.assertEqual(asked, listed)
+        self.assertEqual((asked["docs"], asked["preselected"], asked["title_params"]["label"], asked["detail"]), (["I:2"], "", "IV2", "RR0007"))
+        self.assertEqual([o["code"] for o in asked["options"]], ["skip", "again"])
+
+    def answer_again(self, value):
+        words = {"guide.reason.already_entered": "已入账", "guide.reason.held": "待选择"}
+        saved = frappe._
+        frappe._ = lambda text: words.get(text, saved(text))
+        self.addCleanup(setattr, frappe, "_", saved)
+        handed = []
+        api = sys.modules["pearnly_core.express_operator.api"]
+        self.addCleanup(setattr, api, "hand_in", api.hand_in)
+        api.hand_in = lambda company, task, doc_ids, again=None: handed.append((list(doc_ids), list(again or ()))) or {"results": [
+            {"doc_id": d, "status": "queued"} for d in doc_ids]}
+        found = self.put_in("I:1", "I:2")
+        rows = [{"key": q["key"], "value": value} if q["kind"] == "operator_again" else {"key": q["key"], "value": "cash"}
+                for q in found["card"]["questions"] if value or q["kind"] != "operator_again"]
+        found = self.answer_card(found["run"], rows)
+        self.assertEqual(found["stage"], documents.REVIEW)
+        done = run.confirm(found["run"], found["version"], found["review"]["seen"])
+        return found["review"], done, handed
+
+    def test_enter_again_writes_it_with_the_others(self):
+        review, _done, handed = self.answer_again("again")
+        self.assertEqual((review["held"], handed), ([], [(["I:1", "I:2"], ["I:2"])]))
+
+    def test_skip_or_no_answer_leaves_only_that_ticket_out_and_says_which(self):
+        for value in ("skip", ""):
+            with self.subTest(value=value):
+                review, done, handed = self.answer_again(value)
+                self.assertEqual([(g["reason"], g["text"], g["docs"]) for g in review["held_reasons"]],
+                                 [("held", "IV2 · 待选择 · RR0007", ["I:2"])])
+                self.assertEqual(handed, [(["I:1"], [])])
+                row = next(row for row in done["result"]["rows"] if row["doc_id"] == "I:2")
+                self.assertEqual((row["status"], row["reason_text"], row["docnum"]), ("held", "已入账", "RR0007"))
+                self.setUp()
+
+    def test_a_ticket_left_out_can_be_asked_again_from_the_review(self):
+        found = self.put_in("I:1", "I:2")
+        found = self.answer_card(found["run"], [{"key": q["key"], "value": "skip" if q["kind"] == "operator_again" else "cash"}
+                                                for q in found["card"]["questions"]])
+        found = run.reopen(found["run"], run.HELD_KEY, found["version"])
+        self.assertEqual([q["kind"] for q in found["card"]["questions"]], ["operator_again"])
+
+    def test_a_direct_conversation_does_not_ask(self):
+        sessions = sys.modules["pearnly_core.assistant.sessions"]
+        self.put_in("I:1")
+        sessions.owned = lambda session_id: {"session_id": session_id, "operator_task": ""}
+        found = run.start("S1", "purchase", doc_ids=["I:1", "I:2"])
+        self.assertNotIn("operator_again", [q["kind"] for q in found["card"]["questions"]])
+
     def test_a_written_ticket_left_as_skip_is_not_handed_in(self):
         found = self.guide_start.start("TK1")
         again, pay = found["card"]["questions"]

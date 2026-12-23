@@ -108,16 +108,31 @@ def questions(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
         doc_id = str(doc.get("doc_id") or "")
         label = str(doc.get("ref") or doc_id)
         if doc.get("state") == "written" and doc_id not in again:
-            out.append(_whether(AGAIN_PREFIX + doc_id, "operator_again", [doc_id],
-                                [{"code": SKIP, "label_key": "guide.option.operator_again.skip"},
-                                 {"code": AGAIN, "label_key": "guide.option.operator_again.again"}],
-                                {"label": label, "docnum": str(doc.get("docnum") or "")}))
+            out.append(_again_question(doc))
         elif doc.get("state") == "blocked" and doc.get("reason") == tasks.RESULT_UNKNOWN:
             out.append(_whether(RESOLVE_PREFIX + doc_id, "operator_resolve", [doc_id],
                                 [{"code": ENTERED, "label_key": "guide.option.operator_resolve.entered"},
                                  {"code": NOT_ENTERED, "label_key": "guide.option.operator_resolve.not_entered"}],
                                 {"label": label}))
     return out
+
+
+def _again_question(doc: Mapping[str, Any]) -> Dict[str, Any]:
+    """同一张票已写进账本：「已入账」——不入账 / 再写一次，每张一题、不预选。题下说清是哪张：票号 · 账本里那张的单号（D-24）。"""
+    doc_id, ref, docnum = (str(doc.get(key) or "") for key in ("doc_id", "ref", "docnum"))
+    found = _whether(AGAIN_PREFIX + doc_id, "operator_again", [doc_id],
+                     [{"code": SKIP, "label_key": "guide.option.operator_again.skip"},
+                      {"code": AGAIN, "label_key": "guide.option.operator_again.again"}],
+                     {"label": ref or doc_id, "docnum": docnum})
+    return {**found, "detail": docnum}  # 页面在题下写「票号 · 单号」（票号即 ``label``）
+
+
+def entered_before(ctx: Mapping[str, Any], doc_ids: List[str], again: List[str]) -> List[Dict[str, Any]]:
+    """在代录对话里交的票（不是开始前那张卡）：同一张票已写进账本的，出开始前卡那同一道题（用户 12-23：「也问一句，两个入口保持一致」）。
+    ``again``：这次已答了再写一次的，不再问。"""
+    wanted = [doc_id for doc_id in doc_ids if doc_id not in set(again or ())]
+    return [_again_question(doc) for doc in _precheck(str(ctx.get("company") or ""), wanted) if doc.get("state") == "written"] \
+        if wanted else []
 
 
 def other_month(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str, Any], follow=()) -> List[Dict[str, Any]]:
@@ -193,4 +208,4 @@ def card_head(ctx: Mapping[str, Any], doc_ids: List[str], operator: Mapping[str,
 
 
 __all__ = ["AGAIN", "AGAIN_PREFIX", "ENTERED", "MONTH_KEY", "NOT_ENTERED", "RESOLVE_PREFIX", "SKIP", "STAY", "apply", "card_head",
-           "own", "questions", "start"]
+           "entered_before", "own", "questions", "start"]

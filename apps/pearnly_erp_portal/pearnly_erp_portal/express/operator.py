@@ -419,7 +419,7 @@ def _intake_precheck(company, doc_id, twins=True, judged=False) -> dict:
         if twins else {}
     if twin:
         # 同一张票已写进 Express（直写或网页）：默认不再交，开始前卡片标出它在 Express 里的单号，人可以勾回再录（同 Cowork，用户 11-09 定）
-        return {"doc_id": doc_id, "state": "written", "docnum": twin["docnum"], "twin": twin["doc"]}
+        return {"doc_id": doc_id, "ref": str(result.get("doc_no") or ""), "state": "written", "docnum": twin["docnum"], "twin": twin["doc"]}
     party = result.get("supplier_name") if row.direction == "purchase" else result.get("buyer_name")
     view = {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
             **({"party": party} if party else {})}

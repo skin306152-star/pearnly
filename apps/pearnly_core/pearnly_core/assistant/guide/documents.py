@@ -489,6 +489,7 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
         return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": empty, "found": {}, "review_docs": doc_ids,
                 "held": [], "fill": True}
     held = [doc_id for doc_id in st["held"] if doc_id in doc_ids]
+    own: List[Dict[str, Any]] = []
     if doc_ids:
         # 没点业务交的票（guessed）方向按票面定、改投（:func:`route`），不出「业务对不上」那题
         found, built = card_for(ctx["company"], doc_ids, ctx["session"], ctx["business"],
@@ -510,7 +511,9 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
         from pearnly_core.express_operator import guide_start
 
         task = guide_start.conversation_task(ctx)
-        own = guide_start.other_month(ctx, doc_ids, task, st.get("follow") or []) if task else []
+        # 已写进账本的同一张票：开始前那张卡同一道题（不入账 / 再写一次，用户 12-23 两个入口一致）
+        own = [*guide_start.other_month(ctx, doc_ids, task, st.get("follow") or []),
+               *guide_start.entered_before(ctx, doc_ids, st.get("again") or [])] if task else []
         own = _translate({"questions": own, "decided": []})["questions"]
         built["questions"][:0] = own
         built["counts"]["questions"] = len(built["questions"])
@@ -531,7 +534,15 @@ def stage(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], answers=None)
     retype = [doc_id for doc_id in _retype(found) if doc_id in doc_ids]
     return {"stage": REVIEW, "uploads": uploads, "doc_ids": doc_ids, "card": built, "found": found,
             "review_docs": [doc_id for doc_id in doc_ids if doc_id in {*writable, *retype}], "waiting": waiting,
+            "entered": _entered_docs(own),
             "held": [doc_id for doc_id in doc_ids if doc_id not in {*writable, *waiting, *retype}]}
+
+
+def _entered_docs(own: List[Mapping[str, Any]]) -> Dict[str, Dict[str, str]]:
+    """代录自己的题里「已入账」那几张（没答再写一次的）→ ``{单: {ref, docnum}}``：留下的行说清是哪张、账本里的单号（D-24）。"""
+    return {str(doc_id): {"ref": str((q.get("title_params") or {}).get("label") or ""),
+                          "docnum": str((q.get("title_params") or {}).get("docnum") or "")}
+            for q in own if q.get("kind") == "operator_again" for doc_id in q.get("docs") or ()}
 
 
 def _retype(found: Mapping[str, Any]) -> Dict[str, str]:
@@ -768,14 +779,21 @@ def connect_reasons(found: Mapping[str, Any], doc_ids: List[str]) -> List[Dict[s
             if group.get("act") == CONNECT]
 
 
-def _held_reasons(found: Mapping[str, Any], held: List[str]) -> List[Dict[str, Any]]:
+def _held_reasons(found: Mapping[str, Any], held: List[str], entered: Mapping[str, Mapping[str, str]] | None = None) -> List[Dict[str, Any]]:
     """复核卡上留下的单为什么留下（按原因分组，页面一行一个原因带张数）：Express 也写不了、上次结果不明，其余是这次没答的题。
-    「未选账套」写不了的归进没答的题（「待选择」，点了重新出账套题，12-05）；要人去连接账套的组带 ``act``（:data:`CONNECT`）。"""
+    「未选账套」写不了的归进没答的题（「待选择」，点了重新出账套题，12-05）；要人去连接账套的组带 ``act``（:data:`CONNECT`）。``entered``（:func:`_entered_docs`）：
+    已写进账本的同一张票每张一行「票号 · 待选择 · 单号」（状态词不换，只说清是哪张，主会话 12-23），照旧能点开重新选。"""
     asking = {str(fact.get("doc_id")) for fact in (found or {}).get(card_contracts.NOT_WRITABLE) or () if _ledger_needed(fact)}
     told_here = [doc_id for doc_id in held if doc_id not in asking]
     groups = [*_reasons(found, told_here, card_contracts.NOT_WRITABLE, "not_writable"),
               *_reasons(found, told_here, card_contracts.UNKNOWN, "last_write_result_unknown")]
     told = {doc_id for group in groups for doc_id in group["docs"]}
+    for doc_id in held:
+        if doc_id in (entered or {}) and doc_id not in told:
+            seen = entered[doc_id]
+            told.add(doc_id)
+            groups.append({"reason": "held", "docs": [doc_id], "text": " · ".join(
+                part for part in (seen.get("ref"), reason_text("held"), seen.get("docnum")) if part)})
     rest = [doc_id for doc_id in held if doc_id not in told]
     if rest:
         groups.append({"reason": "held", "text": reason_text("held"), "docs": rest})
@@ -870,7 +888,7 @@ def view(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any]) -> Dict[str, A
     out["review"] = {"rows": rows, "held": now["held"], "seen": _fingerprint(rows, versions),
                      "ready": any(not row.get("blocking") for row in rows), **({"facts": facts} if facts else {}),
                      # 留下的按原因一行一个；等电脑读账套的单另列、带 wait（页面过一会儿再取，读到了这一批再判、该问的出题）
-                     "held_reasons": _held_reasons(found, now["held"]),
+                     "held_reasons": _held_reasons(found, now["held"], now.get("entered")),
                      **({"waiting": waiting} if waiting else {}),
                      **({"wait": True} if any(group["wait"] for group in waiting) else {}),
                      **({"fill": True} if now.get("fill") else {})}
@@ -1094,10 +1112,13 @@ def confirm(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], consent: st
     retype = _retype(now.get("found") or {})
     held = [{"doc_id": doc_id, "reason": BLOCKING, **({"reason_text": retype[doc_id]} if retype.get(doc_id) else {})}
             for doc_id in blocked]
+    entered = now.get("entered") or {}
     # 留下的按复核卡上那一行的原因记（写不了 / 结果不明 / 待选择，带已翻好的那句）：原来一律记「待选择」，写不了的（已入账、
     # 缺单号…）在结果卡上也成了「待选择 · 已跳过」（12-14 拼车补验 P3）
     held += [{"doc_id": doc_id, "reason": group["reason"], **({"reason_text": group["text"]} if group.get("text") else {})}
-             for group in _held_reasons(now.get("found") or {}, now["held"]) for doc_id in group["docs"]]
+             for group in _held_reasons(now.get("found") or {}, [d for d in now["held"] if d not in entered]) for doc_id in group["docs"]]
+    held += [{"doc_id": doc_id, "reason": "already_entered", **({"docnum": entered[doc_id]["docnum"]} if entered[doc_id]["docnum"] else {})}
+             for doc_id in now["held"] if doc_id in entered]
     held += [{"doc_id": doc_id, "reason": "waiting_for_computer"} for doc_id in now.get("waiting") or ()]
     if not docs:
         return {"status": "nothing_to_write", "docs": now["doc_ids"], "write": [], "held": held}
