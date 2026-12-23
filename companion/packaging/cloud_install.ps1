@@ -56,7 +56,8 @@ function Close-Session([string]$Outcome = '') {
     if ($Logoff -and $script:freshSession) {
         if (-not $Outcome) { $Outcome = 'logoff' }
         Write-Done $Outcome
-        try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
+        # 写明会话号：装到一半断线时会话是断开状态，不带会话号的 logoff.exe 返回 0 却不生效（12-23 真机，同 cloud_self 移除后的注销）
+        try { & (Join-Path $env:SystemRoot 'System32\logoff.exe') (Get-Process -Id $PID).SessionId; if ($LASTEXITCODE -ne 0) { throw 'logoff' } } catch { & (Join-Path $env:SystemRoot 'System32\shutdown.exe') /l }
     }
     elseif ($Logoff) {
         if (-not $Outcome) { $Outcome = 'kept' }

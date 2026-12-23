@@ -418,6 +418,7 @@ def test_the_install_connection_command_logs_its_session_off():
     assert "return (($Started - $oldest).TotalMinutes -le 2)" in script
     assert ("    if ($Logoff -and $script:freshSession) {\n        if (-not $Outcome) { $Outcome = 'logoff' }\n"
             "        Write-Done $Outcome") in script
+    assert "System32\\logoff.exe') (Get-Process -Id $PID).SessionId; if ($LASTEXITCODE -ne 0) { throw 'logoff' } } catch" in script   # 12-23：断开状态下不带会话号不生效
     assert "        if (-not $Outcome) { $Outcome = 'kept' }\n        Write-Done $Outcome" in script
     assert "if (-not $Logoff) {\n    # 人手动装" in script
 
