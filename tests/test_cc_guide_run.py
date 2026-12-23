@@ -158,6 +158,22 @@ class StartTests(Base):
         self.assertEqual((self.docs[first].status, self.docs[first].ended_reason), ("cancelled", "replaced"))
         self.assertEqual(self.docs[second].status, "asking")
 
+    def test_a_business_that_cannot_be_done_now_ends_at_once_with_its_reason(self):
+        """声明的 ``stop``（预扣税：公司没有税号，12-24）：不出题，直接是没办成的结果、写原因；补好以后从菜单重开照常出题。"""
+        reason = ["app.no_tax_id"]
+        ATTRS["app.stop"] = lambda ctx: (self.assertEqual((ctx["session"], ctx["company"]), ("S1", "CO1")), reason[0])[1]
+        ATTRS["app.GUIDES"] = [{**GUIDE, "stop": "app.stop"}]
+        words = mock.patch.object(run, "_", lambda text: "No tax ID" if text == "app.no_tax_id" else text)
+        words.start(), self.addCleanup(words.stop)
+        found = run.start("S1", "collection")
+        self.assertEqual((found["status"], found["result"]), ("failed", {"status": "failed", "reason": "app.no_tax_id",
+                                                                         "reason_text": "No tax ID"}))
+        self.assertNotIn("card", found)
+        self.assertEqual(run.answer(found["run"], {"customer": "C001"})["outcome"], "refused")
+        self.assertEqual(self.open_runs("S1"), [])   # 没有开着的引导：菜单照出
+        reason[0] = ""
+        self.assertEqual(run.start("S1", "collection")["status"], "asking")
+
     def test_a_business_this_mode_or_this_person_cannot_do_does_not_start(self):
         self.now["mode"] = "operator"
         self.assertRaises(ValueError, run.start, "S1", "collection")

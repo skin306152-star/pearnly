@@ -5,7 +5,8 @@
 - 月份（推荐对话月份）→ 出草稿 → **复核卡逐行改**（用户 11-16「都按建议」：待确认行在 CC 引导里逐行复核，网页不另加页面）：
   还没定所得类型的收款方（改所得类型 = 按税号记住，整个工作空间，同 CC 工具）、待确认的行（算不算、日期、类型、税率、基数、税额、
   收款方税号、表）→ 确定 → 工作簿进对话、结果卡给两张表的收款方数与税额。
-- **付款公司只认本对话公司**：税号由服务端从对话挂的公司主档取，卡上不选公司（主会话 11-16）。
+- **付款公司只认本对话公司**：税号由服务端从对话挂的公司主档取，卡上不选公司（主会话 11-16）。主档没有的先从账本补（同公司页，
+  `companies.service.tax_id`）；账本里也没有，点开就是一张没办成的结果卡、写原因，不出月份题（12-24；原来原因挂在月份题下面、交了被拒）。
 - 改一格要引擎的 ``edit``（guided-erp 的 run.edit 对表单源分派）与前端行内可改的复核表，都进 main 后接上；只出草稿、不代为申报。
 """
 from __future__ import annotations
@@ -35,12 +36,13 @@ def allowed(user) -> bool:
 
 
 def _company(ctx) -> dict:
-    """本对话挂的公司：``{tax_id, name, branch}``；没挂或没有税号回空的税号。"""
+    """本对话挂的公司：``{tax_id, name, branch}``；没挂、主档和账本都没有税号的回空的税号。"""
     from pearnly_core.assistant import projects
+    from pearnly_cowork.companies import service
 
     filed, _period, branch = projects.of_session(str(ctx.get("session") or ""))
-    row = frappe.db.get_value("Cowork Company", filed, ["tax_id", "title"], as_dict=True) if filed else None
-    return {"tax_id": str((row or {}).get("tax_id") or ""), "name": str((row or {}).get("title") or ""), "branch": branch or ""}
+    title = frappe.db.get_value("Cowork Company", filed, "title") if filed else ""
+    return {"tax_id": service.tax_id(filed) if title else "", "name": str(title or ""), "branch": branch or ""}
 
 
 def _tax_id(value) -> str:
@@ -49,16 +51,9 @@ def _tax_id(value) -> str:
     return wht.tax_id(value)
 
 
-def period_facts(ctx) -> list:
-    """对话公司没有 13 位税号：一行事实（服务的原因词条），出不了草稿。"""
-    return [] if len(_tax_id(_company(ctx)["tax_id"])) == 13 else [_("tax.company_invalid")]
-
-
-def period_check(ctx, value) -> str:
-    found = recon.period_check(ctx, value)
-    if found:
-        return found
-    return "" if len(_tax_id(_company(ctx)["tax_id"])) == 13 else "tax.company_invalid"
+def stop(ctx) -> str:
+    """点开时就出不了草稿的原因：对话公司没有 13 位税号（账本里也没有）。没有原因回空。"""
+    return "" if len(_tax_id(_company(ctx)["tax_id"])) == 13 else "tax.company_no_tax_id"
 
 
 def _income_name(code) -> str:
@@ -253,13 +248,12 @@ GUIDES = [
     {"id": "wht", "label_key": "guide.business.wht", "icon": "receipt", "order": 80,
      "modes": ["chat"], "ledgers": ["express_local", "express_cloud", "mrerp"],
      "needs_company": True,  # 只认本对话公司：没选公司时菜单上不出（12-19）
-     "allowed": "pearnly_cowork.assistant.guided.wht.allowed",
+     "allowed": "pearnly_cowork.assistant.guided.wht.allowed", "stop": "pearnly_cowork.assistant.guided.wht.stop",
      "opening_key": "guide.open.wht", "source": "form", "writes": False,
      "steps": [
          {"key": "period", "input": "month", "rule": "always",
           "default": "pearnly_cowork.assistant.guided.recon.period_default",
-          "check": "pearnly_cowork.assistant.guided.wht.period_check",
-          "facts": "pearnly_cowork.assistant.guided.wht.period_facts"},
+          "check": "pearnly_cowork.assistant.guided.recon.period_check"},
      ],
      "draft": "pearnly_cowork.assistant.guided.wht.draft", "review": "pearnly_cowork.assistant.guided.wht.review",
      "confirm": "pearnly_cowork.assistant.guided.wht.confirm", "result": "pearnly_cowork.assistant.guided.wht.result",

@@ -4,7 +4,7 @@
 
 断言的是应有状态（主会话 11-16 批的口径）：
 - 有报税草稿功能且能读识别记录的人才见「预扣税」；
-- 月份推荐对话月份；对话公司没有 13 位税号：题目下一行事实、确定不了；
+- 月份推荐对话月份；对话公司没有 13 位税号（主档和账本都没有）：不出题，直接是没办成的结果、写原因；
 - 答了月份出草稿（**付款公司就是本对话公司**，税号由服务端取，卡上没有公司可选），进复核卡；
 - 复核卡两张表、每行可改：没定所得类型的收款方（只一种税率时推荐；改了按税号记住、重出草稿，那位不再出现）、待确认的行
   （算不算、日期、类型、税率、基数、税额、收款方税号、表；改动交给草稿的逐行改动，服务不收的回 refused）；
@@ -61,11 +61,15 @@ R._module("pearnly_cowork.tax.service", wht_draft=_wht_draft, answer=_answer, DO
 R._module("pearnly_core.assistant.projects", of_session=lambda session: ("CO-1", "2026-10", "00000"))
 R._module("pearnly_cowork.access.scope", require=lambda capability: None, default_workspace=lambda: "WS1",
           require_read=lambda: None if STATE.get("read", True) else (_ for _ in ()).throw(PermissionError("x")))
+R._module("pearnly_cowork.companies")
+R._module("pearnly_cowork.companies.service", tax_id=lambda company: STATE["company_tax"])   # 主档没有就看账本（`test_cowork_companies`）
+
+
 def _get_value(doctype, name, fields, as_dict=False):
     if doctype == "Cowork Tax Draft":   # 结果现算（`wht.result`）读的草稿记录
         row = (STATE.get("draft_rows") or {}).get(name)
         return R.types.SimpleNamespace(**row) if row else None
-    return {"tax_id": STATE["company_tax"], "title": "T9 Sincer"} if as_dict else STATE["company_tax"]
+    return "T9 Sincer"
 
 
 R.frappe.db.get_value = _get_value
@@ -109,12 +113,14 @@ class Month(Base):
         self.assertEqual(self.asked(found)["period"]["preselected"], "2026-10")
         self.assertNotIn("facts", self.asked(found)["period"])
 
-    def test_a_conversation_company_without_a_tax_id_cannot_draft(self):
+    def test_a_company_whose_ledger_has_no_tax_id_either_is_told_at_once_and_asked_nothing(self):
         STATE["company_tax"] = ""
         found = run.start(SESSION, "wht")
-        self.assertEqual(self.asked(found)["period"]["facts"], ["tax.company_invalid"])
-        refused = run.answer(found["run"], {"period": "2026-10"})
-        self.assertEqual(_codes(refused), {"period": "tax.company_invalid"})
+        self.assertEqual((found["status"], found["result"]["status"], found["result"]["reason"]), (run.FAILED, "failed", "tax.company_no_tax_id"))
+        self.assertNotIn("card", found)
+        self.assertEqual(STATE["drafts"], [])
+        STATE["company_tax"] = "0105556000009"   # 账本补上了：从菜单重开照常
+        self.assertEqual(list(self.asked(run.start(SESSION, "wht"))), ["period"])
 
 
 class Review(Base):

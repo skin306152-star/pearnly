@@ -2089,6 +2089,7 @@ This board no longer exists,このボードはもう存在しません
 This channel is not open yet,このチャンネルはまだ開放していません
 This choice cannot be saved,この選択は保存できません
 This client still has {0} invoice record(s). Reassign them first.,この顧客には請求書の記録が {0} 件残っています。先に別の顧客へ付け替えてください。
+This company has no 13-digit tax ID. Enter it in the ledger's company information first.,この会社には 13 桁の納税者番号がありません。先に会計ソフトの会社情報に入力してください。
 This computer can no longer handle this document,このパソコンではこの書類を処理できなくなりました
 This computer cannot enter documents into Express,このパソコンでは Express の代行入力ができません
 This connection does not support an Express CC Desktop credential.,この接続は Express 用の CC デスクトップ認証情報に対応していません。
@@ -4143,6 +4144,7 @@ summary_table_batch,集計表の取り込み
 task off or no access,タスク停止中または権限なし
 tax.answer_invalid,回答が無効です。
 tax.company_invalid,会社の 13 桁の納税者番号を入力してください。
+tax.company_no_tax_id,この会社には 13 桁の納税者番号がありません。先に会計ソフトの会社情報に入力してください。
 tax.option_invalid,オプションが無効です。
 tax.period_invalid,課税月が無効です。
 tax.request_invalid,接続と会計データを選んでください。

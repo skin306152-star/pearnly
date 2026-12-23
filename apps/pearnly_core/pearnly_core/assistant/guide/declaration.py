@@ -41,7 +41,7 @@ ICONS = frozenset({"shopping-cart", "tag", "wallet", "landmark", "scale", "store
 
 GUIDE_KEYS = frozenset({"id", "label_key", "icon", "order", "modes", "ledgers", "allowed", "opening_key", "source", "steps", "writes",
                         "draft", "review", "confirm", "result", "tool", "expires", "judge", "consent", "follow", "intake", "uploads", "edit", "note", "reject", "restore",
-                        "needs_company", "handed"})
+                        "needs_company", "handed", "stop"})
 # ``handed: True``（按单据的业务，12-22）：只办别处交来的已有单据（待处理里停下的单），不上业务菜单、不能空手开（`registry.opens`、
 # `run.start`）。没有交文件与识别，票面也不在卡上改，所以只点名 :data:`HANDED_HOOKS`；其余业务的规矩不变
 # ``needs_company: True``：这项业务只认本对话公司（预扣税的付款公司、公司资料），对话还没挂公司时菜单上不出（同只对某几种账本的业务
@@ -53,6 +53,8 @@ CONSENTS = ("allow",)
 # 确定卡（允许卡）的问句（同线上允许卡「要……吗」）不写在声明里：按约定取产品术语表的 ``guide.consent.<id>``（四语）；
 # 用允许卡的引导（``consent`` 是 ``allow`` 或字典）四语必须齐（scripts/check-cc-guides.py 拦）。
 # ``note(ctx, draft) -> 一行事实``：问句下面那行浅色事实（会动到哪家公司、哪本账套，同允许卡的 ``note``）；没有就空串
+# ``stop(ctx) -> 原因的词条键 | ""``（按表单的业务，12-24）：点开时就办不了的（预扣税：公司没有税号），不出题，这次引导直接是没办成的
+# 结果、写这一句；用户补好以后从菜单重开
 # ``follow(ctx, draft, answers) -> 新的结果``：确定之后结果里冒出来的问题（结果带 ``questions``，同 ``questions`` 输入的子题）的作答
 # 按单据办、会写账本的业务要点名的产品函数（documents 出题源，约定「引导式-documents源-约定-11-16」）：交识别、识别到哪、复核、
 # 复核里改一格、直写的确定、结果。还没点名的声明照旧只有菜单（页面上开不了这一格的引导）
@@ -62,7 +64,7 @@ HANDED_HOOKS = ("review", "confirm", "result")
 # （标「已拒绝」，任何待录 / 待处理都不再捞）；``restore(ctx, doc_ids) -> {"doc_ids": [...]}``——撤回，回到待录（不重识别、不扣费）。
 # 没点名的产品拒绝照旧只结束卡（12-03 主会话定口径）
 REJECT_HOOKS = ("reject", "restore")
-PATH_KEYS = ("allowed", "draft", "review", "confirm", "result", "follow", "intake", "uploads", "edit", "note", "reject", "restore")
+PATH_KEYS = ("allowed", "draft", "review", "confirm", "result", "follow", "intake", "uploads", "edit", "note", "reject", "restore", "stop")
 STEP_KEYS = frozenset({"key", "input", "rule", "tier", "options", "search", "default", "after", "when", "remember", "required",
                        "check", "apply", "facts", "zero", "qty"})
 # ``check(ctx, value) -> 原因码 | ""``：作答时服务端再核一遍（选项里有、形状对之外的业务规则：金额合计、日期在期间里）；
@@ -171,6 +173,8 @@ def problems(guide: Any) -> List[str]:
     # 表单业务的 ``edit(ctx, draft, row, field, value)``：复核卡上表格就地改一格（预扣税逐行复核），所以要有 ``review``
     if source == FORM and "edit" in guide and "review" not in guide:
         out.append("edit on a form guide needs review (it edits a cell of the review card)")
+    if source != FORM and "stop" in guide:
+        out.append("stop is for form guides")
     if source == CHAT and "edit" in guide:
         out.append("a chat guide has no edit")
     named = tuple(key for key in DOCUMENT_HOOKS if key in guide)

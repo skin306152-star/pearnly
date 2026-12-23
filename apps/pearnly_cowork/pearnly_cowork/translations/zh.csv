@@ -2089,6 +2089,7 @@ This board no longer exists,该看板不存在
 This channel is not open yet,此渠道尚未开放
 This choice cannot be saved,无法保存此选择
 This client still has {0} invoice record(s). Reassign them first.,该客户仍有 {0} 条发票记录，请先将其转移给其他客户。
+This company has no 13-digit tax ID. Enter it in the ledger's company information first.,此公司没有 13 位税号，请先在账本的公司资料中填写。
 This computer can no longer handle this document,此电脑已不能处理该单据
 This computer cannot enter documents into Express,此电脑不能代录 Express
 This connection does not support an Express CC Desktop credential.,此连接不支持 Express CC 桌面版凭据。
@@ -4143,6 +4144,7 @@ summary_table_batch,汇总表导入
 task off or no access,任务已停用或无权限
 tax.answer_invalid,回答无效。
 tax.company_invalid,请输入公司的 13 位税号。
+tax.company_no_tax_id,此公司没有 13 位税号，请先在账本的公司资料中填写。
 tax.option_invalid,选项无效。
 tax.period_invalid,税期无效。
 tax.request_invalid,请选择连接与账套。

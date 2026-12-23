@@ -2089,6 +2089,7 @@ This board no longer exists,This board no longer exists
 This channel is not open yet,This channel is not open yet
 This choice cannot be saved,This choice cannot be saved
 This client still has {0} invoice record(s). Reassign them first.,This client still has {0} invoice record(s). Reassign them first.
+This company has no 13-digit tax ID. Enter it in the ledger's company information first.,This company has no 13-digit tax ID. Enter it in the ledger's company information first.
 This computer can no longer handle this document,This computer can no longer handle this document
 This computer cannot enter documents into Express,This computer cannot enter documents into Express
 This connection does not support an Express CC Desktop credential.,This connection does not support an Express CC Desktop credential.
@@ -4143,6 +4144,7 @@ summary_table_batch,Summary table import
 task off or no access,task off or no access
 tax.answer_invalid,The answer is not valid.
 tax.company_invalid,Enter the company's 13-digit tax ID.
+tax.company_no_tax_id,This company has no 13-digit tax ID. Enter it in the ledger's company information first.
 tax.option_invalid,The option is not valid.
 tax.period_invalid,The tax month is not valid.
 tax.request_invalid,Choose a connection and account set.
