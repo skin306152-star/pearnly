@@ -765,6 +765,17 @@ def _sold_with_services(book, *, service_first=False):
     return sold.docnum
 
 
+def test_the_original_is_sorted_into_services_once_however_many_service_lines_come_back(book, monkeypatch):
+    original = _sold_with_services(book)
+    payload = _mixed()
+    payload["refund"].update(against=original, against_total="174.90")
+    payload["items"][0].update(amount="93.46", unit_price="93.46")
+    calls, real = [], dbf_refund._service_rows
+    monkeypatch.setattr(dbf_refund, "_service_rows", lambda *args: calls.append(1) or real(*args))
+    assert _write(book, payload).ok
+    assert calls == [1]
+
+
 @pytest.mark.parametrize("service_first", [False, True])
 def test_service_lines_of_a_refund_are_written_and_hung_on_the_original_like_native(book, service_first):
     """原生 SR0000006：服务行 POSOPR 2、挂原单行号、含税价、成本 0，两个标记空；单头行数数全部行。行号照载荷顺序。"""

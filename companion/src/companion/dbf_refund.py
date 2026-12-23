@@ -388,15 +388,26 @@ def _digits(account_dir) -> int:
         raise Refused(ERR_WRITE, str(exc)) from exc
 
 
-def _service_origin(account_dir, item, origins: List[_Origin], used: Dict[str, Decimal]) -> Optional[_Origin]:
-    """服务行对到原单的哪一行：只在原单不动库存的行里找，依次按商品码、品名、科目码（直接记科目的行商品码就是科目码），先挑还够退的。
+def _service_rows(account_dir, origins: List[_Origin]) -> List[_Origin]:
+    """原单里不动库存的行（主档不是库存品，或没有这个码的直接科目行）。一张退货只算一次，几百行的日汇总按商品码去重、一次读齐。"""
+    stock = set()
+    table = _open(Path(account_dir), "STMAS", dbf.READ_ONLY)
+    try:
+        for r in stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", {row.stkcod for row in origins}):
+            if _text(r, "STKTYP") == "0":
+                stock.add(_text(r, "STKCOD"))
+    finally:
+        table.close()
+    return [row for row in origins if row.stkcod not in stock]
+
+
+def _service_origin(account_dir, item, services: List[_Origin], used: Dict[str, Decimal]) -> Optional[_Origin]:
+    """服务行对到原单的哪一行：在原单不动库存的行（:func:`_service_rows`）里依次按商品码、品名、科目码（直接记科目的行商品码就是科目码），先挑还够退的。
     对不上回 None：这一行照旧只记金额与总账（原单是没有明细的旧日汇总时就是这样），不拦退货。"""
     name = stock_lookup.match_key(account_dir, str(item.get("name") or ""))
     keys = ((lambda row: row.stkcod, str(item.get("code") or "").strip()),
             (lambda row: stock_lookup.match_key(account_dir, row.name), name),
             (lambda row: row.stkcod, str(item.get("account") or "").strip()))
-    services = [row for row in origins
-                if str((stock_units._master(account_dir, row.stkcod) or {}).get("STKTYP") or "").strip() != "0"]
     qty = _dec(item.get("qty")) or Decimal(1)
     for read, wanted in keys:
         found = [row for row in services if wanted and read(row) == wanted]
@@ -414,10 +425,12 @@ def plan(account_dir, entry, items: List[Dict[str, Any]], locations) -> List[_Li
     digits = _digits(account_dir)
     grosses = _gross(items, Decimal(entry.total_amount))
     lines: List[_Line] = []
+    services: Optional[List[_Origin]] = None  # 有服务行才去读
     for index, item in enumerate(items):
         if str(item.get("item_mode") or "") != STOCK_MODE:
             # 不动库存的行：照原生也写一行明细、挂原单那一行（SR0000006 与语料 61 行）；分录在载荷里，不回仓、没有成本
-            pick = _service_origin(account_dir, item, origins, used)
+            services = _service_rows(account_dir, origins) if services is None else services
+            pick = _service_origin(account_dir, item, services, used)
             if pick is None:
                 log.info("refund of %s: line %d is not on the original, only its amount is recorded", against, index + 1)
                 continue
