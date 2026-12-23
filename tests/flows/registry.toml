@@ -2963,7 +2963,7 @@ covers = [
 
 [[flow]]
 id = "erp.collection.slips"
-title = "ERP「销售 → 收款」：列表按收款日期 / 录入日期筛选（只要一天、只填一边、清空恢复）→ 下载收款凭证（默认当天、改一种自动清空另一种；按收款日期、录入日期、收款员与组合各下一次并解开包核对；没有符合的不出包）（用户 12-23）"
+title = "ERP「销售 → 收款」：列表按收款日期 / 录入日期筛选（只要一天、只填一边、清空恢复）→ 下载收款凭证（默认当天、改一种自动清空另一种；按收款日期、录入日期、收款员与组合各下一次并解开包核对；没有符合的不出包）；下到的与自己列表同一范围：收款员、没勾「看全部记录」的管理员只有自己的，主账号与勾了的是全部（用户 12-23）"
 module = "scripts/flows/erp_collection_slips.py"
 start = "/desk/pearnly-collections"
 user = "collector"
@@ -2977,6 +2977,7 @@ covers = [
   "apps/pearnly_core/pearnly_core/exports/api.py",
   "apps/pearnly_core/pearnly_core/exports/stepped.py",
   "apps/pearnly_core/pearnly_core/exports/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/access/guard.py",
 ]
 
 [[flow]]
