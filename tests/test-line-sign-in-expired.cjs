@@ -26,6 +26,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
   const local = new Map(), session = new Map();
   if (token) local.set("access", "a").set("id", token);
   const seen = { asked: [], logins: [], reloads: 0, shown: "", went: "" };
+  const addresses = [];
   let returning = false, issued = 0;
 
   async function open(href = PAGES[page].url) {
@@ -39,7 +40,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
     };
     const context = {
       URL, URLSearchParams, console, setTimeout, clearTimeout, setInterval, clearInterval, location,
-      navigator: { language: "zh", userAgent: "Chrome" }, history: { replaceState() {} },
+      navigator: { language: "zh", userAgent: "Chrome" }, history: { replaceState: (_state, _title, url) => addresses.push(url) },
       document: { referrer: "", getElementById: element, createElement: element, addEventListener() {}, visibilityState: "visible" },
       localStorage: storage(local), sessionStorage: storage(session), addEventListener() {},
       fetch: async (url, options = {}) => {
@@ -84,7 +85,7 @@ function browser(page, { token = "", accepts, refuse = { status: 401, message: "
     }
     throw new Error("the page keeps reloading");
   }
-  return { run, seen, local };
+  return { run, seen, local, addresses };
 }
 
 const fresh = (id) => id.startsWith("fresh");
@@ -138,6 +139,21 @@ test("the SDK itself refuses the stored identity in init: also signs in again on
       const seen = await browser(page, { token: "old", accepts: fresh, checked: true, inClient }).run();
       assert.deepEqual([seen.asked, seen.logins.length + seen.reloads], [["fresh1"], 1], page);
     }
+});
+
+test("inside LINE an old identity left in the address is dropped before the page opens again", async () => {
+  const { run, addresses } = browser("dms", { token: "old", accepts: fresh, checked: true, inClient: true });
+  await run(PAGES.dms.url + "#id_token=old");
+  assert.deepEqual(addresses.slice(0, 1), [PAGES.dms.url]);
+});
+
+test("sign-in cancelled, then the page is opened again at once: it goes to sign-in", async () => {
+  for (const page of ["dms", "erp"]) {
+    const { run, seen } = browser(page, { token: "old", accepts: fresh, cancel: true });
+    await run();
+    await run();
+    assert.ok(seen.logins.length > 1, page);
+  }
 });
 
 test("a site without LINE pages still says the entry is not enabled", async () => {
