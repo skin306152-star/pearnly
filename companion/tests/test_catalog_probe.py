@@ -404,3 +404,22 @@ def test_the_unit_table_is_reported_like_the_full_read_and_left_out_when_it_cann
 
     monkeypatch.setattr(CP, "probe_units", broken)
     assert "units" not in CP.catalog_payload(acct)
+
+
+def test_stock_items_report_their_own_units_and_nothing_that_says_nothing(acct):
+    """D-44：服务端拿它判票面单位是不是这件物料的单位。空的、与库存单位同码且换算 1 的不带；非库存品不带。"""
+    _add(acct, "STMAS", STKCOD="A", STKDES="a", STKTYP="0", QUCOD="ชน", SQUCOD="กล", SFACTOR=12.0, PQUCOD="ชน", PFACTOR=1.0)
+    _add(acct, "STMAS", STKCOD="B", STKDES="b", STKTYP="0", QUCOD="ชน", SQUCOD="ชน", SFACTOR=30.0, PQUCOD="ลง", PFACTOR=1.0)
+    _add(acct, "STMAS", STKCOD="C", STKDES="c", STKTYP="3", QUCOD="ชน", SQUCOD="กล", SFACTOR=12.0)
+    rows = {row["code"]: {key: value for key, value in row.items() if key not in ("code", "name", "kind")}
+            for row in CP.probe_products(acct)[0]}
+    assert rows == {"A": {"unit": "ชน", "sale_unit": "กล", "sale_factor": "12"},
+                    "B": {"unit": "ชน", "sale_unit": "ชน", "sale_factor": "30", "purchase_unit": "ลง"}, "C": {}}
+
+
+def test_an_old_item_table_without_unit_columns_reports_items_as_before(tmp_path):
+    class Old(dict):
+        pass
+
+    assert CP.item_units(lambda field: CP._gv(Old(STKCOD="A"), field)) == {}
+    assert CP.item_units({"QUCOD": "ชน", "SQUCOD": "กล", "SFACTOR": "."}.get) == {"unit": "ชน", "sale_unit": "กล"}
