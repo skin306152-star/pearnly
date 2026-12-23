@@ -1448,12 +1448,12 @@ class Ledger(unittest.TestCase):
         payload = {"lines": [{"acc": "1100"}], "customer": {"code": "เงินสด", "name": "เงินสด"}}
         own, named, other = {"code": "เงินสด", "name": "เงินสด"}, {"code": "K-1", "name": "ขายสด"}, {"code": "K-2", "name": "ลูกค้าทั่วไป"}
         for rows, expected in (([own], None), ([named], {"manual": "choice_needed:party"}), ([], {"manual": "choice_needed:party"}), ([other], {"manual": "choice_needed:party"}),
-                               ([own, named], {"manual": "choice_needed:party"})):
+                               ([own, named], None), ([named, {"code": "K-3", "name": "เงินสด"}], {"manual": "choice_needed:party"})):
             with self.subTest(rows=rows):
                 self.assertEqual(self._gate(read(*rows), unread=ALL, pending=pending, payload=payload)[0], expected)
         day = [{**pending[0], "day": True}]  # 收银日汇总（D-54）：没有散客档的照新建
         self.assertEqual(self._gate(read(), pending=day, payload=payload)[0], None)
-        for rows in ([other], [{"code": "G-2", "name": "เงินสดหน้าร้าน"}], [own, named]):
+        for rows in ([other], [{"code": "G-2", "name": "เงินสดหน้าร้าน"}]):
             self.assertEqual(self._gate(read(*rows), pending=day, payload=payload)[0], {"manual": "choice_needed:party"}, rows)
         self.assertEqual(self._gate({}, pending=pending, state={"state": "offline"})[0]["reason"], "waiting_masters")
         self.assertEqual(self._gate({}, pending=pending, state={"state": "failed"})[0], {"manual": "cowork.masters.failed"})
