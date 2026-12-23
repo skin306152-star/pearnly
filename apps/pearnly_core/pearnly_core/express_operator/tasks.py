@@ -41,7 +41,7 @@ ALREADY = (ALREADY_QUEUED, "already_pending", "already_success")
 # 任务等着；之后每次收尾先再交一次（线上 11-10 testcowork 代录：当场记「未完成」收尾，之后没人再交）
 WAITING_FOR_CC = "waiting_for_cc"
 # 一次请求里交给产品几张（每张都跑一遍写账准备）。一次开始 / 重交超过这么多：先交这些，其余记成排队、原因 HANDING_IN，提交后由后台
-# 接着按批交完（:func:`_conclude`），不整批拒、不要人分几次点（12-22；原来 201–1000 张开始时整批「请求无效」）
+# 接着按批交完（:func:`hand_next`），不整批拒、不要人分几次点（12-22；原来 201–1000 张开始时整批「请求无效」）
 HAND_MAX = 200
 HANDING_IN = "handing_in"
 HAND_STEP = 20  # 后台每交这么多张记一次、看一眼停止没有

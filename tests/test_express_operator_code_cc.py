@@ -1299,6 +1299,17 @@ class HandsInByBatches(Base):
             tasks.hand_next(self.task)
         self.assertEqual({row.state for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}, {"queued"})
 
+    def test_a_document_already_in_the_ledger_is_skipped_with_its_number_in_a_later_round_too(self):
+        # 后台接着交的与当场交的同一套：同一张票已写进 Express，记「已跳过」带那张的单号，不是「未完成」
+        api.hand_in("CO-1", self.task, self.ids)
+        STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [
+            {"doc_id": i, "status": "written", "reason": "RR0000007"} if i == "D0205" else {"doc_id": i, "status": "sent"} for i in ids]
+        while self.waiting():
+            tasks.hand_next(self.task)
+        rows = {row.doc_id: (row.state, row.reason) for row in frappe.get_doc("Pearnly Express Operator Task", self.task).documents}
+        self.assertEqual(rows.pop("D0205"), ("skipped", "RR0000007"))
+        self.assertEqual(set(rows.values()), {("queued", "")})
+
     def test_the_computer_pinned_by_a_later_round_is_kept_on_the_task(self):
         api.hand_in("CO-1", self.task, self.ids)
         STATE["attrs"]["p.submit"] = lambda company, ids, *rest: [{"doc_id": i, "status": "sent", "computer": "PC-2"} for i in ids]
